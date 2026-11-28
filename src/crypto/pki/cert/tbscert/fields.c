@@ -8,11 +8,6 @@
 /* RFC 5280 4.1.2.9. extensions is [3] EXPLICIT. */
 #define TBS_EXTENSIONS_TAG 0xa3
 
-/* True if the next element at the cursor carries the explicit tag want. */
-static int peek_is(derseq* c, u8 want) {
-  return c->off < c->len && c->p[c->off] == want;
-}
-
 /* Read an EXPLICIT wrapper, descending to its inner element value. */
 static int take_wrapped(derseq* c, wired_span* inner) {
   u8         tag;
@@ -30,7 +25,7 @@ static int take_wrapped(derseq* c, wired_span* inner) {
 
 /* RFC 5280 4.1.2.1. Optional version: present only with the [0] tag. */
 static int opt_version(derseq* c, tbscert* o) {
-  if (peek_is(c, TBS_VERSION_TAG)) {
+  if (derseq_at(c, TBS_VERSION_TAG)) {
     return take_wrapped(c, &o->version);
   }
   return 1;
@@ -57,7 +52,7 @@ static int take_body(derseq* c, tbscert* o) {
 
 /* RFC 5280 4.1.2.9. Optional extensions: present only with the [3] tag. */
 static int opt_extensions(derseq* c, tbscert* o) {
-  if (peek_is(c, TBS_EXTENSIONS_TAG)) {
+  if (derseq_at(c, TBS_EXTENSIONS_TAG)) {
     return take_wrapped(c, &o->extensions);
   }
   return 1;

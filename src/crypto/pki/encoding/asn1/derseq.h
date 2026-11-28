@@ -27,4 +27,9 @@ int derseq_next_tagged(derseq* c, u8 want, wired_span* val);
 /* Advance the cursor past n elements. Returns 1 if all were present. */
 int derseq_skip(derseq* c, usz n);
 
+/* True if the next element at the cursor carries tag want. */
+static inline int derseq_at(const derseq* c, u8 want) {
+  return c->off < c->len && c->p[c->off] == want;
+}
+
 #endif
