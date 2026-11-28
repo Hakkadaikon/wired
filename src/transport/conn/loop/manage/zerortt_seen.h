@@ -6,7 +6,7 @@
 /* RFC 8446 8.1 / RFC 9001 9.2: a server MUST NOT accept 0-RTT for a ticket it
  * has already accepted 0-RTT for once -- single-use enforcement. This is a
  * bounded, process-lifetime tracker of ticket identities, shared by every
- * thread of the process (srvthreads workers) under one spinlock
+ * thread of the process (srvthreads workers) under one futex lock
  * (the sealed pre_shared_key identity bytes, which are unique per issuance
  * since ticket_seal draws a fresh random nonce every call); it feeds
  * zerortt_replay_ok's ticket_first_use argument (zerortt_policy.h).
@@ -24,10 +24,13 @@
  * one-second clock up. */
 #define ZERORTT_SEEN_LIVE_SECS 21
 
-/* Lock attempts before a check gives up and refuses: far above one
- * critical section (a 4096-entry scan), so only a lock left held by a
- * killed worker reaches it. */
-#define ZERORTT_SEEN_SPIN (1U << 20)
+/* Milliseconds a check sleeps on a held lock before it gives up and
+ * refuses: orders of magnitude above one critical section (a 4096-entry
+ * scan) plus a scheduler delay on a loaded box. Meant for a lock left held
+ * by a killed worker; a live holder stopped that long, or a waiter losing
+ * the lock to others that long under sustained contention, reaches it too
+ * (it refuses, never accepts twice). */
+#define ZERORTT_SEEN_WAIT_MS 1000
 
 /** Fixed-capacity ring of seen 0-RTT ticket identity digests, for
  * single-use enforcement (RFC 8446 8.1 / RFC 9001 9.2). */
@@ -40,10 +43,11 @@ typedef struct {
   u64 at[ZERORTT_SEEN_CAP];
   /** entries filled so far (<= CAP) */
   usz count;
-  /** 1 while one thread runs zerortt_seen_check's find+record */
+  /** 0 free, 1 held (zerortt_seen_check's find+record), 2 held with
+   * futex waiters */
   int lock;
   /** 1 once a check timed out on lock: every later check refuses without
-   * spinning (the lock is presumed held by a dead worker for good) */
+   * waiting (the lock is presumed held by a dead worker for good) */
   int stuck;
   /** epoch secs the recording window opened (0 = not yet): see
    * zerortt_seen_pre_start */
@@ -65,7 +69,7 @@ int zerortt_seen_check_at(zerortt_seen* s, wired_span identity, u64 now_secs);
 /* zerortt_seen_check_at with entries live for life_secs instead of
  * ZERORTT_SEEN_LIVE_SECS: a full ring evicts its oldest only once that
  * entry is life_secs old (the NEW_TOKEN record passes the token lifetime).
- * Also 0 when the lock stays held past ZERORTT_SEEN_SPIN tries (a worker
+ * Also 0 when the lock stays held past ZERORTT_SEEN_WAIT_MS (a worker
  * died holding it): refusing is the safe side. */
 int zerortt_seen_check_live(
     zerortt_seen* s, wired_span identity, u64 now_secs, u64 life_secs);

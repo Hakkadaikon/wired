@@ -1,3 +1,4 @@
+#include "common/platform/clock/mono.h"
 #include "common/platform/thread/thread.h"
 #include "test.h"
 
@@ -88,10 +89,10 @@ static void test_seen_full_refuses_long_life(void) {
 }
 
 /* A lock left held (a worker killed inside the critical section) refuses
- * after a bounded spin instead of wedging every worker. That timeout marks
+ * after a bounded wait instead of wedging every worker. That timeout marks
  * the tracker stuck: later checks refuse at once without taking the lock
- * (even once it reads free), so repeated Initials do not each spin
- * ZERORTT_SEEN_SPIN tries. */
+ * (even once it reads free), so repeated Initials do not each wait
+ * ZERORTT_SEEN_WAIT_MS. */
 static void test_seen_stuck_lock_refuses(void) {
   zerortt_seen s;
   const u8     id[4] = {8, 8, 8, 8};
@@ -150,6 +151,34 @@ static void test_seen_two_threads_accept_once(void) {
   }
 }
 
+/* Issue #342: a holder descheduled for a while (here: 200 ms) only delays
+ * a waiter; the waiter still gets the lock once it is released, and the
+ * tracker is not latched stuck. */
+static zerortt_seen g_zrs_slow;
+static int          g_zrs_slow_first;
+
+static void zrs_slow_fn(void* p) {
+  const u8 id[4] = {9, 9, 9, 9};
+  (void)p;
+  g_zrs_slow_first =
+      zerortt_seen_check_at(&g_zrs_slow, zerortt_seen_span(id, 4), 100);
+}
+
+static void test_seen_slow_holder_waits(void) {
+  wired_thread t;
+  u64          end = clock_mono_ms() + 200;
+  zerortt_seen_init(&g_zrs_slow);
+  g_zrs_slow.lock = 1;
+  CHECK(wired_thread_start(&t, zrs_slow_fn, 0) == 0);
+  while (clock_mono_ms() < end) {
+  }
+  CHECK(g_zrs_slow.count == 0); /* the waiter has not got in yet */
+  zerortt_seen_unlock(&g_zrs_slow);
+  wired_thread_join(&t);
+  CHECK(g_zrs_slow_first == 1);
+  CHECK(g_zrs_slow.stuck == 0);
+}
+
 /* RFC 8446 8.2: the recording window opens once (the first open/query
  * wins); within ZERORTT_SEEN_LIVE_SECS of it only a ticket issued before it
  * is pre-start, and an explicit start time moves it. */
@@ -172,6 +201,7 @@ static void test_seen_pre_start_window(void) {
 void test_zerortt_seen(void) {
   test_seen_pre_start_window();
   test_seen_two_threads_accept_once();
+  test_seen_slow_holder_waits();
   test_seen_fresh_is_first_use();
   test_seen_replay_is_not_first_use();
   test_seen_distinct_identities_independent();

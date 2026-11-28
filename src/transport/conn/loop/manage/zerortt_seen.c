@@ -4,12 +4,16 @@
 #include "common/bytes/util/bytes.h"
 #include "common/bytes/util/ct.h"
 #include "common/platform/clock/clock.h"
+#include "common/platform/clock/mono.h"
 #include "crypto/symmetric/hash/hash/sha256.h"
 
 /* mmap(2) flags for a region fork(2) children keep sharing with the parent
  * (Linux <sys/mman.h>). */
 #define ZERORTT_SEEN_PROT_RW 0x3
 #define ZERORTT_SEEN_MAP_SHARED_ANON 0x21
+
+/* A waiter's futex timeout: how often it re-checks its deadline. */
+#define ZERORTT_SEEN_NAP_MS 10
 
 void zerortt_seen_init(zerortt_seen* s) {
   s->next    = 0;
@@ -43,35 +47,65 @@ static void zerortt_seen_record(zerortt_seen* s, const u8 digest[32], u64 now) {
   }
 }
 
-/* ponytail: one spinlock over the whole table (a 0-RTT attempt is rare and
- * the critical section is one bounded scan); stripe it by digest byte if
- * 0-RTT contention ever shows up in a profile. The spin is bounded: a
- * worker killed while holding the lock (shared across fork) leaves it set
- * forever, so after ZERORTT_SEEN_SPIN tries give up (0) and the caller
- * refuses. */
-static int zerortt_seen_spin(zerortt_seen* s) {
-  for (u32 n = 0; n < ZERORTT_SEEN_SPIN; n++) {
-    if (!__atomic_exchange_n(&s->lock, 1, __ATOMIC_ACQUIRE)) {
-      return 1;
-    }
-    wired_arch_pause();
-  }
-  return 0;
+/* Take the lock marking it contended (2), so its unlock wakes waiters. */
+static int zerortt_seen_grab(zerortt_seen* s) {
+  return __atomic_exchange_n(&s->lock, 2, __ATOMIC_ACQUIRE) == 0;
 }
 
-/* One timeout marks s stuck for good, so a client resending Initials does
- * not stall the worker ZERORTT_SEEN_SPIN tries per check. shortcut: a
- * timeout under mere contention also disables s until restart; clear stuck
- * on a lease/owner check if that ever happens. */
+/* Stop waiting: the deadline passed, or another waiter already latched s
+ * stuck. */
+static int zerortt_seen_give_up(const zerortt_seen* s, u64 end) {
+  return __atomic_load_n(&s->stuck, __ATOMIC_ACQUIRE) || clock_mono_ms() >= end;
+}
+
+/* Sleep on the futex (non-private: the lock is shared across fork) until
+ * the lock is free, re-checking every ZERORTT_SEEN_NAP_MS; 0 once
+ * ZERORTT_SEEN_WAIT_MS pass without it. shortcut: clock_mono_ms() reads 0
+ * on a clock_gettime failure, which would leave the wait unbounded;
+ * CLOCK_MONOTONIC does not fail on Linux, bound by a nap count if it does. */
+static int zerortt_seen_wait(zerortt_seen* s) {
+  timespec ts  = {0, (i64)ZERORTT_SEEN_NAP_MS * 1000000};
+  u64      end = clock_mono_ms() + ZERORTT_SEEN_WAIT_MS;
+  while (!zerortt_seen_grab(s)) {
+    if (zerortt_seen_give_up(s, end)) {
+      return 0;
+    }
+    wired_arch_futex(&s->lock, WIRED_ARCH_FUTEX_WAIT, 2, &ts, 0, 0);
+  }
+  return 1;
+}
+
+/* The uncontended fast path (0 -> 1, no syscall), else wait. */
+static int zerortt_seen_acquire(zerortt_seen* s) {
+  int free = 0;
+  return __atomic_compare_exchange_n(
+             &s->lock, &free, 1, 0, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED) ||
+         zerortt_seen_wait(s);
+}
+
+/* One lock over the whole table (a 0-RTT attempt is rare and the critical
+ * section is one bounded scan): 0 free, 1 held, 2 held with waiters. A
+ * timeout marks s stuck for good, so a client resending Initials does not
+ * stall the worker ZERORTT_SEEN_WAIT_MS per check. shortcut: a live holder
+ * stopped (SIGSTOP) past ZERORTT_SEEN_WAIT_MS, or a waiter that keeps
+ * losing the lock to others under sustained contention for that long, also
+ * latches s until restart -- safe (it refuses, never accepts twice) but it
+ * disables 0-RTT; check the owner's liveness instead if that ever shows. */
 static int zerortt_seen_lock(zerortt_seen* s) {
   if (__atomic_load_n(&s->stuck, __ATOMIC_ACQUIRE)) {
     return 0;
   }
-  if (zerortt_seen_spin(s)) {
+  if (zerortt_seen_acquire(s)) {
     return 1;
   }
   __atomic_store_n(&s->stuck, 1, __ATOMIC_RELEASE);
   return 0;
+}
+
+static void zerortt_seen_unlock(zerortt_seen* s) {
+  if (__atomic_exchange_n(&s->lock, 0, __ATOMIC_RELEASE) == 2) {
+    wired_arch_futex(&s->lock, WIRED_ARCH_FUTEX_WAKE, 1, 0, 0, 0);
+  }
 }
 
 /* The ring is full and its oldest entry (next to be overwritten) could
@@ -113,7 +147,7 @@ int zerortt_seen_check_live(
     return 0;
   }
   first = zerortt_seen_find_or_record(s, digest, now_secs, life_secs);
-  __atomic_store_n(&s->lock, 0, __ATOMIC_RELEASE);
+  zerortt_seen_unlock(s);
   return first;
 }
 
