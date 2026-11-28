@@ -28,6 +28,7 @@
 #include "common/bytes/varint/varint.c"
 #include "common/diag/error/error.c"
 #include "common/platform/clock/clock.c"
+#include "common/platform/clock/mono.c"
 #include "common/platform/rng/rng.c"
 #include "crypto/asymmetric/ecc/ecdsasig/der_int.c"
 #include "crypto/asymmetric/ecc/ecdsasig/sig_value.c"
