@@ -12,9 +12,10 @@ int srvrun_conn_is_raw(const srvrun_conn* c) {
 }
 
 /* RFC 8899 4.4 / RFC 9000 14: the Maximum Packet Size c's DPLPMTUD search
- * has validated so far, in stream bytes per packet. pmtu_mps is the WHOLE
- * plaintext of the acked probe (srvrun_pmtu_probe_len seals exactly that
- * much PING+PADDING), so a slice gets that minus the worst-case STREAM
+ * has validated so far, in stream bytes per packet. pmtu_mps is the acked
+ * probe's plaintext at the worst-case 20-byte DCID (srvrun_pmtu_probe_len
+ * pads a shorter DCID's probe up to the same wire size), so a slice gets
+ * that minus the worst-case STREAM
  * header: header + slice (+ any piggybacked ACK, srvrun_slice_ack_peek)
  * then never outgrows the validated probe's wire size, for any DCID length
  * (the same short header wraps both). Spending pmtu_mps on stream bytes

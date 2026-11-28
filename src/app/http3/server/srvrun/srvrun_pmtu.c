@@ -83,21 +83,21 @@ static usz srvrun_pmtu_probe_payload(u8* buf, usz cap, usz len) {
   return len;
 }
 
-/* RFC 8899 4.4/DPLPMTUD: `size` is the target WIRE size -- the UDP datagram
- * byte count DPLPMTUD is asking the path to carry -- not a plaintext frame
- * length. Sealing adds the short header (1 flags + dcid + 4-byte pn) and the
- * AEAD tag on top of the payload, so the plaintext PING+PADDING built below
- * must be shorter than `size` by that overhead or the sealed packet would
- * overshoot the probe's own target. PMTU_OVERHEAD already is this SDK's
- * one worst-case figure for that overhead (max 20-byte dcid + 16-byte tag,
- * see pmtu.h), the same constant pmtu_mps subtracts for the same
- * reason -- reused here instead of a second hand-derived margin. Returns 0
- * if size is at or below the overhead (no room for even a 1-byte PING). */
-usz srvrun_pmtu_probe_len(usz size) {
-  if (size <= PMTU_OVERHEAD) {
+/* RFC 8899 4.4/5.1.3: `size` is the target WIRE size -- PROBED_SIZE, which
+ * an acked probe makes the PLPMTU -- so the plaintext PING+PADDING is size
+ * minus this packet's own short header (1 flags + dcid_len + the fixed
+ * 4-byte pn, see hspkt onertt.c) and the 16-byte AEAD tag. PMTU_OVERHEAD
+ * is that sum at the worst-case 20-byte dcid; a shorter dcid pads the
+ * probe by the difference so the datagram is exactly size (RFC 9000 14.4).
+ * Data packets keep reserving PMTU_OVERHEAD (pmtu_mps), so they stay
+ * within size for any dcid length. Returns 0 if there is no room for even
+ * a 1-byte PING. */
+usz srvrun_pmtu_probe_len(usz size, usz dcid_len) {
+  usz over = PMTU_OVERHEAD - WIRED_MAX_CID_LEN + dcid_len;
+  if (size <= over) {
     return 0;
   }
-  return size - PMTU_OVERHEAD;
+  return size - over;
 }
 
 /* Seal the PING+PADDING payload above into out as its own 1-RTT packet,
@@ -109,7 +109,7 @@ static int srvrun_seal_pmtu_probe(
     srvrun_conn* c, usz size, wired_obuf* out, u64* pn) {
   u8                    pl[PMTU_MAX];
   wired_srvloop_send_in sin;
-  usz                   len = srvrun_pmtu_probe_len(size);
+  usz                   len = srvrun_pmtu_probe_len(size, c->l.cli_scid_len);
   usz                   pln = srvrun_pmtu_probe_payload(pl, sizeof pl, len);
   if (!pln) {
     return 0;
@@ -194,7 +194,7 @@ static usz srvrun_pmtu_probe_candidate(srvrun_conn* c, u64 now_us) {
  * without this 0, a seal failure at one size would starve every other send
  * on the connection in a tight retry loop, opportunity after opportunity,
  * for as long as that size keeps failing to seal (this is the defensive
- * half of the PMTU_OVERHEAD fix above: with that fix in place this
+ * half of srvrun_pmtu_probe_len's per-dcid overhead above: with it this
  * path should not be reachable in practice, but srvrun_pmtu_send_probe must
  * not itself become a hang if it ever is). */
 static int srvrun_pmtu_send_probe(
