@@ -83,9 +83,80 @@ static int take_fields(wired_span seq, x509* out) {
   return take_tbs(&c, out) && take_alg(&c, out) && take_sig(&c, out);
 }
 
+/* RFC 5280 4.1.2.1. Version ::= INTEGER { v1(0), v2(1), v3(2) }. An
+ * explicit v1 (DEFAULT) is accepted deliberately, as common stacks do. */
+static int x509v_value_ok(der_tlv t) {
+  return t.tag == DER_INTEGER && t.val.n == 1 && t.val.p[0] <= 2;
+}
+
+/* The INTEGER is valid and fills the [0] wrapper w exactly. */
+static int x509v_int_ok(der_tlv t, wired_span w) {
+  return x509v_value_ok(t) && t.used == w.n;
+}
+
+/* Read the INTEGER inside the [0] EXPLICIT wrapper w into *v. */
+static int x509v_int(wired_span w, u8* v) {
+  der_tlv t;
+  if (!der_read(w, &t) || !x509v_int_ok(t, w)) {
+    return 0;
+  }
+  *v = t.val.p[0];
+  return 1;
+}
+
+/* RFC 5280 4.1.2.1. An absent version means v1 (0). */
+static int x509v_take(derseq* c, u8* v) {
+  wired_span w;
+  *v = 0;
+  if (!derseq_at(c, X509_VERSION_TAG)) {
+    return 1;
+  }
+  return derseq_next_tagged(c, X509_VERSION_TAG, &w) && x509v_int(w, v);
+}
+
+/* Optional element tag, allowed only when version v >= need. */
+static int x509v_opt(derseq* c, u8 tag, u8 need, u8 v) {
+  wired_span val;
+  if (!derseq_at(c, tag)) {
+    return 1;
+  }
+  return v >= need && derseq_next_tagged(c, tag, &val);
+}
+
+/* RFC 5280 4.1.2.8. issuerUniqueID [1], subjectUniqueID [2]: v2 or v3. */
+static int x509v_uids_ok(derseq* c, u8 v) {
+  return x509v_opt(c, X509_ISSUER_UID_TAG, 1, v) &&
+         x509v_opt(c, X509_SUBJECT_UID_TAG, 1, v);
+}
+
+/* RFC 5280 4.1 / 4.1.2.9. [1], [2], then extensions [3] (v3 only), each at
+ * most once and in order, and nothing after them. */
+static int x509v_tail_ok(derseq* c, u8 v) {
+  return x509v_uids_ok(c, v) && x509v_opt(c, X509_EXTENSIONS_TAG, 2, v) &&
+         c->off == c->len;
+}
+
+static int x509v_walk(derseq* c) {
+  u8 v;
+  return x509v_take(c, &v) && derseq_skip(c, X509_EXT_SKIP) &&
+         x509v_tail_ok(c, v);
+}
+
+/* RFC 5280 4.1.2.1: the version agrees with the fields the tbs carries. */
+static int x509v_consistent(wired_span tbs) {
+  wired_span s;
+  derseq     c;
+  if (!der_seq(tbs, &s)) {
+    return 0;
+  }
+  derseq_init(&c, s);
+  return x509v_walk(&c);
+}
+
 int x509_parse(wired_span cert, x509* out) {
   wired_span seq;
-  return der_seq(cert, &seq) && take_fields(seq, out);
+  return der_seq(cert, &seq) && take_fields(seq, out) &&
+         x509v_consistent(out->tbs);
 }
 
 /* Drop one optional IMPLICIT/EXPLICIT-tagged context element if the cursor
@@ -95,7 +166,7 @@ int x509_parse(wired_span cert, x509* out) {
  * positions. */
 static int skip_tagged_if_present(derseq* c, u8 want_tag) {
   wired_span val;
-  if (c->off < c->len && c->p[c->off] == want_tag) {
+  if (derseq_at(c, want_tag)) {
     return derseq_next_tagged(c, want_tag, &val);
   }
   return 1;

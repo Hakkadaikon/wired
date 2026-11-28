@@ -1,5 +1,6 @@
 #include "crypto/pki/encoding/x509/x509.h"
 
+#include "common/bytes/util/bytes.h"
 #include "crypto/pki/encoding/asn1/derval.h"
 #include "crypto/pki/encoding/x509/x509_impl.h"
 #include "test.h"
@@ -303,7 +304,81 @@ static void test_x509_ext_is_critical_short(void) {
   CHECK(x509_ext_is_critical(X509T_SPAN(oid_only)) == 0);
 }
 
+/* Certificate { tbs { ver ++ dummy6 ++ tail }, alg { OID 1.2 }, BIT STRING {}
+ * } into out; x509_parse does not check the signature. */
+static wired_span x509t_cert(wired_span ver, wired_span tail, u8 out[64]) {
+  static const u8 sig[] = {0x30, 0x03, 0x06, 0x01, 0x2a, 0x03, 0x01, 0x00};
+  static const u8 d6[]  = {X509T_DUMMY6};
+  usz             tn    = ver.n + sizeof d6 + tail.n;
+  out[0]                = 0x30;
+  out[1]                = (u8)(2 + tn + sizeof sig);
+  out[2]                = 0x30;
+  out[3]                = (u8)tn;
+  bytes_memcpy(out + 4, ver.p, ver.n);
+  bytes_memcpy(out + 4 + ver.n, d6, sizeof d6);
+  bytes_memcpy(out + 4 + ver.n + sizeof d6, tail.p, tail.n);
+  bytes_memcpy(out + 4 + tn, sig, sizeof sig);
+  return wired_span_of(out, 4 + tn + sizeof sig);
+}
+
+static int x509t_ver_parses(wired_span ver, wired_span tail) {
+  u8   buf[64];
+  x509 c;
+  return x509_parse(x509t_cert(ver, tail, buf), &c);
+}
+
+/* RFC 5280 4.1.2.1 / 4.1.2.8 / 4.1.2.9: version is absent (v1) or 0..2;
+ * extensions [3] need v3 (2), unique IDs [1]/[2] need v2 or v3. */
+static void test_x509_version_gates_fields(void) {
+  static const u8 v1[]   = {0xa0, 0x03, 0x02, 0x01, 0x00};
+  static const u8 v2[]   = {0xa0, 0x03, 0x02, 0x01, 0x01};
+  static const u8 v3[]   = {0xa0, 0x03, 0x02, 0x01, 0x02};
+  static const u8 v4[]   = {0xa0, 0x03, 0x02, 0x01, 0x03};
+  static const u8 ext[]  = {0xa3, 0x02, 0x30, 0x00};
+  static const u8 iuid[] = {0xa1, 0x02, 0x00, 0xff};
+  static const u8 suid[] = {0xa2, 0x02, 0x00, 0xff};
+  wired_span      none   = wired_span_of(0, 0);
+  CHECK(x509t_ver_parses(none, X509T_SPAN(ext)) == 0);
+  CHECK(x509t_ver_parses(X509T_SPAN(v1), X509T_SPAN(ext)) == 0);
+  CHECK(x509t_ver_parses(X509T_SPAN(v2), X509T_SPAN(ext)) == 0);
+  CHECK(x509t_ver_parses(X509T_SPAN(v3), X509T_SPAN(ext)) == 1);
+  CHECK(x509t_ver_parses(none, none) == 1);
+  CHECK(x509t_ver_parses(X509T_SPAN(v4), none) == 0);
+  CHECK(x509t_ver_parses(none, X509T_SPAN(iuid)) == 0);
+  CHECK(x509t_ver_parses(none, X509T_SPAN(suid)) == 0);
+  CHECK(x509t_ver_parses(X509T_SPAN(v2), X509T_SPAN(iuid)) == 1);
+  CHECK(x509t_ver_parses(X509T_SPAN(v3), X509T_SPAN(suid)) == 1);
+  CHECK(x509t_ver_parses(X509T_SPAN(v1), none) == 1);
+}
+
+/* RFC 5280 4.1 / 4.1.2.1: version is one INTEGER of 0..2 filling [0]; the
+ * optional [1], [2], [3] come once each, in order, and end the tbs. */
+static void test_x509_version_malformed(void) {
+  static const u8 trail[] = {0xa0, 0x05, 0x02, 0x01, 0x02, 0x05, 0x00};
+  static const u8 multi[] = {0xa0, 0x04, 0x02, 0x02, 0x00, 0x02};
+  static const u8 octs[]  = {0xa0, 0x03, 0x04, 0x01, 0x02};
+  static const u8 empty[] = {0xa0, 0x02, 0x02, 0x00};
+  static const u8 neg[]   = {0xa0, 0x03, 0x02, 0x01, 0x80};
+  static const u8 v3[]    = {0xa0, 0x03, 0x02, 0x01, 0x02};
+  static const u8 order[] = {0xa3, 0x02, 0x30, 0x00, 0xa1, 0x02, 0x00, 0xff};
+  static const u8 dup[]   = {0xa1, 0x02, 0x00, 0xff, 0xa1, 0x02, 0x00, 0xff};
+  static const u8 unk[]   = {0xa4, 0x00};
+  static const u8 after[] = {0xa3, 0x02, 0x30, 0x00, 0x05, 0x00};
+  wired_span      none    = wired_span_of(0, 0);
+  CHECK(x509t_ver_parses(X509T_SPAN(trail), none) == 0);
+  CHECK(x509t_ver_parses(X509T_SPAN(multi), none) == 0);
+  CHECK(x509t_ver_parses(X509T_SPAN(octs), none) == 0);
+  CHECK(x509t_ver_parses(X509T_SPAN(empty), none) == 0);
+  CHECK(x509t_ver_parses(X509T_SPAN(neg), none) == 0);
+  CHECK(x509t_ver_parses(X509T_SPAN(v3), X509T_SPAN(order)) == 0);
+  CHECK(x509t_ver_parses(X509T_SPAN(v3), X509T_SPAN(dup)) == 0);
+  CHECK(x509t_ver_parses(X509T_SPAN(v3), X509T_SPAN(unk)) == 0);
+  CHECK(x509t_ver_parses(X509T_SPAN(v3), X509T_SPAN(after)) == 0);
+}
+
 void test_x509(void) {
+  test_x509_version_gates_fields();
+  test_x509_version_malformed();
   test_x509_missing_fields();
   test_x509_at_extensions_malformed();
   test_x509_extension_missing_parts();

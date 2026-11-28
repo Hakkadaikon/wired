@@ -11,9 +11,8 @@
  * are the same on every run). Each row varies ONE field of an otherwise
  * valid path [leaf, mids..] under the root built by pvr_validate. Where the
  * validator reads the field, a paired row that must fail shows it is read;
- * version and serialNumber are skipped unread, so those rows show
- * acceptance only. Keys are 32-byte seeds filled
- * with pvr_seed_byte(k). */
+ * serialNumber is skipped unread, so its rows show acceptance only. Keys
+ * are 32-byte seeds filled with pvr_seed_byte(k). */
 
 /* Inside every validity window below (decimal YYYYMMDDHHMMSS). */
 #define PVR_NOW 20261101000000ULL
@@ -299,8 +298,8 @@ static int pvr_validate(const pvr_spec* chain, usz n) {
 
 /* RFC 5280 4.1.2.1: certificates of any version are accepted -- a leaf
  * without the version field, a v2 and a v3 leaf all validate, the fields
- * after the optional version found either way. The parser skips version
- * unread, so this does not show that an absent version means v1. */
+ * after the optional version found either way (the leaf has no extensions;
+ * the version-vs-fields gate is test_x509_version_gates_fields). */
 static void test_pvr_version_any(void) {
   const wired_span vers[] = {
       wired_span_of(0, 0), PVR_SPAN(pvr_v2), PVR_SPAN(pvr_v3)};
