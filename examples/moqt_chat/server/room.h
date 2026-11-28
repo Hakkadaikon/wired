@@ -22,11 +22,11 @@
 #include "app/nostr/nip98/nip98.h"
 #include "common/bytes/text/text.h"
 
-/* D5: rooms per hub; the room build profile (moqt_room.h) sets it too. */
+/* Rooms per hub; the room build profile (moqt_room.h) sets it too. */
 #ifndef WIRED_MOQT_CHAT_MAX_ROOMS
 #define WIRED_MOQT_CHAT_MAX_ROOMS 3
 #endif
-#define CHATROOM_PEOPLE 4       /* D5: participants per room, user1..user4 */
+#define CHATROOM_PEOPLE 4       /* participants per room, user1..user4 */
 #define CHATROOM_ID_LEN 22      /* 16 random bytes, unpadded base64url */
 #define CHATROOM_HOST_LEN 64    /* lowercase hex of the host's pubkey */
 #define CHATROOM_NIP05_MAX 320  /* 64-byte local part + 253-byte domain + @ */

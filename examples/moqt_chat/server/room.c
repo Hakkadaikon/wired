@@ -42,7 +42,7 @@ u32 chatroom_reason_code(chatroom_reason r) { return chatroom_codes[r]; }
 void chatroom_init(chatroom_table* t) {
   bytes_memset(t, 0, sizeof *t);
   nip98_replay_init(&t->replay, 0);
-  t->lifetime_ms = 5ULL * 3600 * 1000; /* D6 */
+  t->lifetime_ms = 5ULL * 3600 * 1000;
   t->alone_ms    = 30ULL * 60 * 1000;
   t->empty_ms    = 60ULL * 1000;
   t->nonce_next  = 1;

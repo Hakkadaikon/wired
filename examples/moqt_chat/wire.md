@@ -58,13 +58,13 @@ Nostr でログインしたクライアントは、接続のたびに NIP-98 の
 
 トークンは 1 回しか使えないので、クライアントは作成、参加、自動の再参加のどれでも署名し直す。ハブはセッションの入室を認めてから、自分の SETUP を送る。
 
-イベントの `nip05` を NIP-05 として確かめるのはハブの側(nip05d)である。`/.well-known/nostr.json` を取りに行く先の制限(SSRF の対策: 443 番の https だけ、私的なアドレスを拒むなど)は nip05d が受け持つ(tasks/moqt-chat-rooms.md の P4)。
+イベントの `nip05` を NIP-05 として確かめるのはハブの側(nip05d)である。`/.well-known/nostr.json` を取りに行く先の制限(SSRF の対策: 443 番の https だけ、私的なアドレスを拒むなど)は nip05d が受け持つ(nip05d/README.md)。
 
 **NIP-98 との違い:** NIP-98 は HTTP の要求の認証である。ブラウザーは WebTransport の CONNECT に `Authorization` ヘッダーを付けられないので、同じイベントを SETUP で送り、`u` を WebTransport の URL、`method` を `CONNECT` とする。
 
 ### 2.2 閉じるときの理由
 
-ハブは参加を断るときとルームを終えるときに、WebTransport のセッションを閉じ、理由(reason)に次のトークンを入れる(tasks/moqt-chat-rooms.md)。クライアントは `WebTransport.closed` が解決したときの理由を、参加の前と後のどちらでも読む(`MoqtChatClient` の `onCloseReason`)。
+ハブは参加を断るときとルームを終えるときに、WebTransport のセッションを閉じ、理由(reason)に次のトークンを入れる。クライアントは `WebTransport.closed` が解決したときの理由を、参加の前と後のどちらでも読む(`MoqtChatClient` の `onCloseReason`)。
 
 | 場合 | コード | 理由 | クライアント |
 |---|---|---|---|
@@ -99,7 +99,7 @@ Nostr でログインしたクライアントは、接続のたびに NIP-98 の
 
 ホストが送る 30313(`nostr-30313` の Track)はハブも読む。署名がホストのもので、`a` がそのルームの space、`status` が `ended` で、ルームを作ったあとの最新の 30313 なら、ハブはルームを終える(`room-ended`)。読むのは Subgroup のストリームの Object だけで、データグラムは読まない。
 
-**計画との違い:** 計画(tasks/moqt-chat-rooms.md)の表では、PUBLISH の名前空間を `wired/moqt_chat/<room>/<id>` としていた。フロントエンドは名前空間 `wired/moqt_chat/<room>` と Track の名前 `<id>[/<種類>]` で PUBLISH するので、ハブはこの形を許す。また、PUBLISH_NAMESPACE だけでなく PUBLISH でも参加者 ID が決まる。
+**計画との違い:** 設計の初期案では、PUBLISH の名前空間を `wired/moqt_chat/<room>/<id>` としていた。フロントエンドは名前空間 `wired/moqt_chat/<room>` と Track の名前 `<id>[/<種類>]` で PUBLISH するので、ハブはこの形を許す。また、PUBLISH_NAMESPACE だけでなく PUBLISH でも参加者 ID が決まる。
 
 ## 3. 名前空間の発見(4.1〜4.2)
 

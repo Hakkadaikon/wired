@@ -31,8 +31,8 @@ export function nip98Template(
 	return { kind: NIP98_KIND, created_at: now, content: "", tags };
 }
 
-/** The hub keeps a creator's token in 1 KiB while it verifies the NIP-05
- * (tasks/moqt-chat-rooms.md); a join's token is held to the same bound. */
+/** The hub keeps a creator's token in 1 KiB while it verifies the NIP-05;
+ * a join's token is held to the same bound. */
 export const TOKEN_MAX_BYTES = 1024;
 
 /** The token: the 7 NIP-01 fields in a fixed order, whatever else the

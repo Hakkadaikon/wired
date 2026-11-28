@@ -7,7 +7,7 @@
 | 目的 | NIP-05 の照合を wired_server の代わりに行う補助プロセスの、プロトコルと制限を示す |
 | 読む人 | moqt_chat のサーバーと補助プロセスを動かす・変更するコントリビューター |
 | 前提文書 | [moqt_chat](../README.md) |
-| 関連文書 | tasks/moqt-chat-rooms.md の OD1 と P4 |
+| 関連文書 | ../server.md(5. ルーム) |
 
 libc を使わない wired_server は、外向きの HTTPS クライアントを持たない。
 そこで Go の標準ライブラリだけで書いたこのプロセスが、`name@domain` と公開鍵の対応を照合する。

@@ -1,4 +1,4 @@
-// Rooms in e2e (tasks/moqt-chat-rooms.md P8). The hub always runs rooms
+// Rooms in e2e. The hub always runs rooms
 // (--public-url --nip05), so every run also starts a NIP-05 fixture
 // (HTTPS, self-signed, on loopback) and nip05d pointed at it with its
 // test-only -allow-host flag. A creator page gets a fake profile relay

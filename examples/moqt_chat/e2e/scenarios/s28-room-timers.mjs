@@ -1,4 +1,4 @@
-// S28 room timers (tasks/moqt-chat-rooms.md P8), on short durations
+// S28 room timers, on short durations
 // (serverArgs): each room ends, every member lands on the room-ended final
 // screen, and the hub logs the end's why.
 //   alone        key 1 creates a room and stays alone past the timeout

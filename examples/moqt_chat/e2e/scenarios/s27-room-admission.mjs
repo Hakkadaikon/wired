@@ -1,4 +1,4 @@
-// S27 room admission (tasks/moqt-chat-rooms.md P8): who the hub lets into
+// S27 room admission: who the hub lets into
 // a room, and the final screen each refusal shows (data-reason = the
 // close reason token, roomAuth.ts).
 //   create -> live   key 1 creates open room R1 as user1 (hub logs live)

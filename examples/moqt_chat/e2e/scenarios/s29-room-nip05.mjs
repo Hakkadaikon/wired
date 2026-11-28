@@ -1,4 +1,4 @@
-// S29 room NIP-05 (tasks/moqt-chat-rooms.md P8): the create depends on
+// S29 room NIP-05: the create depends on
 // nip05d, and losing nip05d ends only the room being verified.
 //   nip05d running   key 1 creates a room, it goes live, user2 joins
 //   nip05d stopped   key 2 creates a room: no verdict, so after 3 s the
