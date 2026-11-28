@@ -24,7 +24,7 @@ static void srvrun_resend_flight_on_hs_probe(
     int                    booting,
     wired_mspan            dg,
     const srvrun_rxmark*   mark) {
-  int hs    = srvrun_rx_hs_processed(mark, &c->l);
+  int hs    = srvrun_rx_hs_eliciting(mark, &c->l);
   int fired = c->boot_pto_count + 1;
   if (srvrun_hs_probe_pending(c, booting, dg, hs, ctx->now_ms) &&
       srvrun_boot_hs_pto_probe(ctx, c)) {

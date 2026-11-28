@@ -34,6 +34,7 @@ void srvrun_feed_acks(
     const srvrun_step_ctx* ctx, const srvrun_cfg* cfg, srvrun_conn* c) {
   u64 largest_before = c->largest_acked;
   c->ackstep         = (srvrun_ackstep){0};
+  srvrun_reconfirm_on_acks(c);
   for (usz i = 0; i < c->l.ack_n; i++) {
     srvrun_feed_ack_range(c, c->l.ack_lo[i], c->l.ack_hi[i]);
   }

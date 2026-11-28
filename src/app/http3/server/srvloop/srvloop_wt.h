@@ -580,6 +580,9 @@ typedef struct {
   /** RFC 9002 A.7: bit i set once the peer acknowledged our Handshake
    * packet number i (i < 32: the boot flight's own numbers, srvboot). */
   u32 hs_acked;
+  /** RFC 9002 6.2.4: ack-eliciting Handshake packets admitted; a change
+   * across a step marks a client probe (srvrun_rx_hs_eliciting). */
+  u32 hs_rx_elicit;
   /** RFC 9000 10.1 / 12.3: packets admitted per level (opened, not a
    * duplicate, not refused), indexed by LEVEL_*; a change across a step is
    * what "received and processed successfully" means to the caller. */

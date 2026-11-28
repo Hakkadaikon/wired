@@ -76,6 +76,7 @@ void srvloop_step_note_ack_owed(wired_srvloop* l, int eliciting, int level) {
         l->now_ms, srvloop_app_ack_urgent(l));
   }
   if (level == LEVEL_HANDSHAKE) {
+    l->hs_rx_elicit += (u32)(eliciting != 0);
     srvloop_note_ack_owed(
         &l->ack_recv, PNS_HANDSHAKE, &l->ackst.hs_ack_policy, eliciting,
         l->hs_rx_pn, l->now_ms, 0);

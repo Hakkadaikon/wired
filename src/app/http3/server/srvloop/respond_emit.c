@@ -10,6 +10,10 @@ static int produce_confirmed(
 static int emit_confirm_then_maybe_200(
     const wired_srvloop_conn* c, int got_request, wired_obuf* out);
 static int confirm_pending(const wired_srvloop* l);
+static int srvloop_send_hs_done(
+    const wired_srvloop_conn*    c,
+    const wired_srvloop_send_in* sin,
+    wired_obuf*                  out);
 
 /* Seal the confirmation 1-RTT packet (SETTINGS + HANDSHAKE_DONE, and the 200 +
  * received-packet ACK when a GET was decoded) into out, in one 1-RTT packet. */
@@ -32,7 +36,20 @@ static int seal_confirm_onertt(
       0,
       0,
       0};
-  return srvloop_send_onertt_rec(c->l, c->s, &sin, out);
+  return srvloop_send_hs_done(c, &sin, out);
+}
+
+/* RFC 9000 13.3: send sin, then record it as the latest packet carrying
+ * HANDSHAKE_DONE -- only once it was actually sealed. */
+static int srvloop_send_hs_done(
+    const wired_srvloop_conn*    c,
+    const wired_srvloop_send_in* sin,
+    wired_obuf*                  out) {
+  if (!srvloop_send_onertt_rec(c->l, c->s, sin, out)) {
+    return 0;
+  }
+  c->l->ackst.hs_done_pn1 = sin->pn + 1;
+  return 1;
 }
 
 /* RFC 9000 12.2: at confirmation, coalesce a long-header Handshake ACK and the
@@ -161,5 +178,5 @@ int wired_srvloop_reconfirm(const wired_srvloop_conn* conn, wired_obuf* out) {
       0,
       0,
       0};
-  return srvloop_send_onertt_rec(conn->l, conn->s, &sin, out);
+  return srvloop_send_hs_done(conn, &sin, out);
 }

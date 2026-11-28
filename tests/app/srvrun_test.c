@@ -27635,6 +27635,61 @@ static usz sr_np_ack(u8* pl, usz cap, u64 lo, u64 hi) {
   return ack_encode(pl, cap, &a);
 }
 
+/* RFC 9000 13.3: HANDSHAKE_DONE is retransmitted only until acknowledged.
+ * Once the client's 1-RTT ACK covers the packet that carried it, a
+ * header-only Handshake datagram draws no replay. */
+static void test_srvrun_reconfirm_stops_once_acked(void) {
+  srvrun_conn* c      = sr_sl_fixture();
+  u8           hs[40] = {0xe0, 0, 0, 0, 1}; /* v1 Handshake long header */
+  u8           pl[64];
+  CHECK(c->l.tx_pn > 0);
+  bytes_memset(c->l.pn_skipped1, 0, sizeof c->l.pn_skipped1);
+  sr_sl_step(c, pl, sr_np_ack(pl, sizeof pl, 0, c->l.tx_pn - 1));
+  srvrun_test_reset_send_count();
+  srvrun_reconfirm_on_hs_probe(&g_sl_ctx, c, wired_mspan_of(hs, sizeof hs));
+  CHECK(srvrun_test_send_count() == 0);
+}
+
+/* RFC 9002 6.2.1: while unacknowledged, each re-send doubles the wait for
+ * the next, driven by header-only Handshake datagrams alone (no PTO fires
+ * in between to raise pto_count). */
+static void test_srvrun_reconfirm_backs_off(void) {
+  srvrun_conn* c      = sr_sl_fixture();
+  u8           hs[40] = {0xe0, 0, 0, 0, 1};
+  wired_mspan  dg     = wired_mspan_of(hs, sizeof hs);
+  u64          gap0;
+  srvrun_test_reset_send_count();
+  srvrun_reconfirm_on_hs_probe(&g_sl_ctx, c, dg);
+  CHECK(srvrun_test_send_count() == 1);
+  gap0            = c->l.ackst.reconfirm_at_ms;
+  g_sl_ctx.now_ms = gap0;
+  srvrun_reconfirm_on_hs_probe(&g_sl_ctx, c, dg);
+  CHECK(srvrun_test_send_count() == 2);
+  CHECK(c->l.ackst.reconfirm_at_ms - gap0 >= 2 * gap0);
+  g_sl_ctx.now_ms = 0;
+}
+
+/* RFC 9000 13.3: an ACK that covers only the earlier copy, not the latest
+ * packet carrying HANDSHAKE_DONE, does not stop the re-sends. */
+static void test_srvrun_reconfirm_older_ack_keeps_resending(void) {
+  srvrun_conn* c      = sr_sl_fixture();
+  u8           hs[40] = {0xe0, 0, 0, 0, 1};
+  wired_mspan  dg     = wired_mspan_of(hs, sizeof hs);
+  u8           pl[64];
+  srvrun_test_reset_send_count();
+  srvrun_reconfirm_on_hs_probe(&g_sl_ctx, c, dg);
+  CHECK(srvrun_test_send_count() == 1);
+  CHECK(c->l.ackst.hs_done_pn1 >= 2);
+  bytes_memset(c->l.pn_skipped1, 0, sizeof c->l.pn_skipped1);
+  sr_sl_step(c, pl, sr_np_ack(pl, sizeof pl, 0, c->l.ackst.hs_done_pn1 - 2));
+  CHECK(c->l.ackst.hs_done_pn1 != 0);
+  g_sl_ctx.now_ms = c->l.ackst.reconfirm_at_ms;
+  srvrun_test_reset_send_count();
+  srvrun_reconfirm_on_hs_probe(&g_sl_ctx, c, dg);
+  CHECK(srvrun_test_send_count() == 1);
+  g_sl_ctx.now_ms = 0;
+}
+
 /* An ACK of everything the server sent from lo on, NEW_CONNECTION_ID
  * retiring every earlier peer ID, and RETIRE_CONNECTION_ID of the spare ID:
  * each packet makes the server switch IDs, retire the old one and issue a
@@ -32129,6 +32184,9 @@ void test_srvrun(void) {
   test_srvrun_serve_slot_reconfirms_on_handshake_probe();
   test_srvrun_serve_slot_reconfirms_on_greased_probe();
   test_srvrun_reconfirm_once_per_pto();
+  test_srvrun_reconfirm_stops_once_acked();
+  test_srvrun_reconfirm_backs_off();
+  test_srvrun_reconfirm_older_ack_keeps_resending();
   test_srvrun_pto_probe_bypasses_pacing_too();
   test_srvrun_slot_release_grants_one_more_stream();
   test_srvrun_stream_limit_never_decreases();

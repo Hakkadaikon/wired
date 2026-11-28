@@ -78,6 +78,13 @@ typedef struct {
    * draw the cached confirmation (confirm_frames) again, paced like a probe
    * (srvrun_reconfirm_on_hs_probe); 0 lets the first one go at once. */
   u64 reconfirm_at_ms;
+  /** RFC 9000 13.3: 1 + the packet number of the latest 1-RTT packet that
+   * carried HANDSHAKE_DONE; 0 once acknowledged (or never sent), which
+   * ends the replays (srvrun_reconfirm_on_acks). */
+  u64 hs_done_pn1;
+  /** RFC 9002 6.2.1: HANDSHAKE_DONE re-sends since the last send that was
+   * acknowledged; doubles the wait to the next one (reconfirm_at_ms). */
+  int reconfirm_n;
   /** RFC 9002 7.5: PTO probe packets still allowed past the congestion
    * window and pacing; each ack-eliciting send uses one. 0 outside a PTO. */
   u8 probe_n;

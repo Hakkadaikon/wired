@@ -46,11 +46,12 @@ typedef struct {
   u64 app_pn;
   int hs_seen;
   u64 hs_pn;
-  u32 hs_acked; /**< wired_srvloop.hs_acked before the step */
-  u32 hs_adm;   /**< wired_srvloop.rx_admitted[LEVEL_HANDSHAKE] */
-  u32 app_adm;  /**< wired_srvloop.rx_admitted[LEVEL_ONERTT] */
-  u64 rx_fresh; /**< wired_srvloop.ackst.rx_fresh (RFC 9000 21.9) */
-  usz rx_dg;    /**< wired_srvloop.rx_datagram_n (RFC 9000 21.9) */
+  u32 hs_acked;  /**< wired_srvloop.hs_acked before the step */
+  u32 hs_adm;    /**< wired_srvloop.rx_admitted[LEVEL_HANDSHAKE] */
+  u32 app_adm;   /**< wired_srvloop.rx_admitted[LEVEL_ONERTT] */
+  u64 rx_fresh;  /**< wired_srvloop.ackst.rx_fresh (RFC 9000 21.9) */
+  usz rx_dg;     /**< wired_srvloop.rx_datagram_n (RFC 9000 21.9) */
+  u32 hs_elicit; /**< wired_srvloop.hs_rx_elicit (RFC 9002 6.2.4) */
 } srvrun_rxmark;
 
 /* srvrun_on_initial: the datagram was absorbed but the ClientHello is not
@@ -293,6 +294,7 @@ void          srvrun_boot_on_rx(srvrun_conn* c, const srvrun_rxmark* m);
 int           srvrun_rx_app_adv(const srvrun_rxmark* m, const wired_srvloop* l);
 int  srvrun_rx_processed(const srvrun_rxmark* m, const wired_srvloop* l);
 int  srvrun_rx_hs_processed(const srvrun_rxmark* m, const wired_srvloop* l);
+int  srvrun_rx_hs_eliciting(const srvrun_rxmark* m, const wired_srvloop* l);
 void srvrun_note_recv(
     const srvrun_step_ctx* ctx,
     const srvrun_rxmark*   m,

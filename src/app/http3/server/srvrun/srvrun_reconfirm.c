@@ -70,22 +70,47 @@ static void srvrun_reconfirm(const srvrun_step_ctx* ctx, srvrun_conn* c) {
       ctx->cfg, c, wired_span_of(ob.p, ob.len), "confirmation resent\n");
 }
 
+/* RFC 9000 13.3: HANDSHAKE_DONE is retransmitted until acknowledged --
+ * confirmed, and the latest packet carrying it not yet acknowledged. */
+static int srvrun_reconfirm_owed(const srvrun_conn* c) {
+  return wired_server_is_confirmed(&c->s) && c->l.ackst.hs_done_pn1 != 0;
+}
+
 /* RFC 9002 6.2: the replay is paced like a probe -- at most once per PTO
  * period (reconfirm_at_ms), so header-only datagrams cannot draw a stream
  * of replays toward the validated path. */
 static int srvrun_reconfirm_due(
     const srvrun_step_ctx* ctx, const srvrun_conn* c, wired_mspan dg) {
-  return wired_server_is_confirmed(&c->s) && srvrun_leads_handshake(dg) &&
+  return srvrun_reconfirm_owed(c) && srvrun_leads_handshake(dg) &&
          ctx->now_ms >= c->l.ackst.reconfirm_at_ms;
 }
 
+/* RFC 9002 6.2.1: each re-send doubles the wait to the next, on its own
+ * count (reconfirm_n, capped at SRVRUN_PTO_MAX): the receive path runs
+ * before the PTO timer, so a peer streaming header-only datagrams would
+ * draw every re-send before pto_count ever rose. */
 void srvrun_reconfirm_on_hs_probe(
     const srvrun_step_ctx* ctx, srvrun_conn* c, wired_mspan dg) {
+  srvloop_ackst* a = &c->l.ackst;
   if (!srvrun_reconfirm_due(ctx, c, dg)) {
     return;
   }
-  c->l.ackst.reconfirm_at_ms = ctx->now_ms + srvrun_pto_deadline_ms(c, 0);
+  a->reconfirm_at_ms = ctx->now_ms + srvrun_pto_deadline_ms(c, a->reconfirm_n);
+  a->reconfirm_n     = (int)u64_min((u64)a->reconfirm_n + 1, SRVRUN_PTO_MAX);
   srvrun_reconfirm(ctx, c);
+}
+
+/* RFC 9000 13.3: this step's ACK of the latest HANDSHAKE_DONE carrier ends
+ * the re-sends (hs_done_pn1 0 names no packet, so it stays 0).
+ * shortcut: only the latest copy counts, so an ACK of an older copy is
+ * missed; the re-sends still end once a later copy is delivered and acked,
+ * and a real client drops its Handshake keys after the first copy, so it
+ * stops drawing them anyway. */
+void srvrun_reconfirm_on_acks(srvrun_conn* c) {
+  if (srvrun_pn_acked(c, c->l.ackst.hs_done_pn1 - 1)) {
+    c->l.ackst.hs_done_pn1 = 0;
+    c->l.ackst.reconfirm_n = 0;
+  }
 }
 
 /* RFC 9002 6.2.1: a datagram LEADING with a Handshake packet while c still
@@ -101,14 +126,16 @@ void srvrun_reconfirm_on_hs_probe(
  * srvrun_boot_hs_armed re-checks the POST-step state, and with every
  * Handshake packet acknowledged there is nothing to replay (a PING in its
  * place would answer each client ACK with a packet it must ACK again).
- * The probe's own Handshake packet must have been processed this step
- * (hs_processed, RFC 9000 12.3): a genuine probe always opens, while a
- * header alone needs no key -- once the address is validated no 3x limit
- * bounds the replay, so an unopened header would be an amplifier. The
- * boot probe budget (SRVRUN_BOOT_PTO_MAX) bounds the replays too. */
+ * The probe's own Handshake packet must have been processed this step and
+ * be ack-eliciting (hs_eliciting, RFC 9000 12.3 / RFC 9002 6.2.4): a
+ * genuine probe always opens, while a header alone needs no key -- once
+ * the address is validated no 3x limit bounds the replay, so an unopened
+ * header would be an amplifier -- and an ACK-only packet is no probe:
+ * answering it drew a probe -> ACK -> replay cycle each RTT. The boot
+ * probe budget (SRVRUN_BOOT_PTO_MAX) bounds the replays too. */
 static int srvrun_hs_probe_genuine(
-    const srvrun_conn* c, int booting, int hs_processed) {
-  return booting && hs_processed && c->boot_pto_count < SRVRUN_BOOT_PTO_MAX;
+    const srvrun_conn* c, int booting, int hs_eliciting) {
+  return booting && hs_eliciting && c->boot_pto_count < SRVRUN_BOOT_PTO_MAX;
 }
 
 /* RFC 9002 6.2.4: a probe answer is itself a probe -- at most
@@ -126,9 +153,9 @@ int srvrun_hs_probe_pending(
     const srvrun_conn* c,
     int                booting,
     wired_mspan        dg,
-    int                hs_processed,
+    int                hs_eliciting,
     u64                now_ms) {
-  return srvrun_hs_probe_genuine(c, booting, hs_processed) &&
+  return srvrun_hs_probe_genuine(c, booting, hs_eliciting) &&
          srvrun_hs_probe_ready(c, dg, now_ms);
 }
 

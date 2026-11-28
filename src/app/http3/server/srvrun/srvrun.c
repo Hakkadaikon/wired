@@ -123,7 +123,14 @@ srvrun_rxmark srvrun_rx_mark(const wired_srvloop* l) {
       l->rx_admitted[LEVEL_HANDSHAKE],
       l->rx_admitted[LEVEL_ONERTT],
       l->ackst.rx_fresh,
-      l->rx_datagram_n};
+      l->rx_datagram_n,
+      l->hs_rx_elicit};
+}
+
+/* RFC 9002 6.2.4: 1 if an ack-eliciting Handshake packet was admitted
+ * since m -- a client probe; an ACK-only packet is not one. */
+int srvrun_rx_hs_eliciting(const srvrun_rxmark* m, const wired_srvloop* l) {
+  return l->hs_rx_elicit != m->hs_elicit;
 }
 
 /* RFC 9000 10.1 / 12.3: 1 if a Handshake packet was admitted since m (opened

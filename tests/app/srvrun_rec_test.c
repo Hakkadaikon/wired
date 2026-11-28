@@ -942,6 +942,26 @@ static void test_srvrun_boot_unopened_hs_header_no_replay(void) {
   CHECK(f.c->up == 1);
 }
 
+/* RFC 9002 6.2.1: only an ack-eliciting client Handshake packet is a probe.
+ * An ACK-only one is answered by nothing -- answering it drew a probe ->
+ * ACK -> replay cycle each RTT on paths slower than the replay window. */
+static void test_srvrun_boot_hs_ack_only_no_replay(void) {
+  srvrec_bootfix f;
+  u8             ack[PMTU_MAX];
+  usz            n;
+  u64            tx;
+  srvrec_boot(&f, 3 * 1220, 0, 0);
+  f.c->boot_rx_bytes  = 100000;
+  f.c->peer_at_onertt = 1; /* keep the Handshake space armed after the ACK */
+  f.ctx.now_ms        = SRVRUN_BOOT_RESEND_CAP_MS;
+  n                   = srvrec_client_hs_ack(f.c, 0, ack);
+  tx                  = f.c->boot_tx_bytes;
+  srvrun_serve(&f.ctx, wired_mspan_of(ack, n));
+  CHECK(f.c->l.hs_acked == 1);
+  CHECK(srvrun_boot_hs_armed(f.c) == 1);
+  CHECK(f.c->boot_tx_bytes == tx);
+}
+
 /* RFC 9002 6.2.1: a replay triggered by a processed client Handshake probe
  * counts toward SRVRUN_BOOT_PTO_MAX like a PTO probe; with the budget
  * spent a probe replays nothing, and the next boot PTO ends the
@@ -1934,6 +1954,7 @@ void test_srvrun_rec(void) {
   test_srvrun_boot_pto_handshake_only_after_initial_acked();
   test_srvrun_boot_pto_skips_acked_handshake();
   test_srvrun_boot_unopened_hs_header_no_replay();
+  test_srvrun_boot_hs_ack_only_no_replay();
   test_srvrun_boot_probe_budget_ends_exempt_boot();
   test_srvrun_boot_probe_burst_one_answer();
   test_srvrun_boot_pto_within_antiamp();
