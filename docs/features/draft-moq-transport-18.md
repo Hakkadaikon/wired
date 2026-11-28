@@ -12,7 +12,7 @@
 - `[~]`: 間接的に確認(専用のテストはなく、evidence 行で確かめ方を説明)
 - `[ ]`: まだどのテストでも確認していない
 
-**カバレッジ: テスト済み 232/248、間接 16、未テスト 0。**
+**カバレッジ: テスト済み 233/248、間接 15、未テスト 0。**
 
 ## SS1.4.1 可変長整数
 
@@ -768,9 +768,9 @@
 
 - [x] MQ18-144 実装は、Subgroup の Object の Object ID Delta、Payload Length、そして明示的な Object Status(ペイロードが空のとき)またはペイロードのバイト列を、ワイヤー形式とバイト単位で一致するようにエンコードしなければならない。
   - test: `tests/app/moqdata_test.c` — `test_moqdata_obj_put`
-- [~] MQ18-145 1 メッセージのビルダーは、Object を 1 つ運ぶ 1 つの SUBGROUP_HEADER をワイヤー形式とバイト単位で一致するように組み立てなければならず、出力先バッファーが小さすぎるときは途中まで書かずに失敗しなければならない。
+- [x] MQ18-145 1 メッセージのビルダーは、Object を 1 つ運ぶ 1 つの SUBGROUP_HEADER をワイヤー形式とバイト単位で一致するように組み立てなければならず、出力先バッファーが小さすぎるときは途中まで書かずに失敗しなければならない。
   - test: `tests/app/moqdata_test.c` — `test_moqdata_blob_build_golden`
-  - gap: 本番は `moqdata_blob_build` と `moqtrun_live_head` で SUBGROUP_HEADER と Object を組み立てる。バイト列はゴールデンと一致することを確かめているが、`moqdata_blob_build` は小さすぎるバッファーに途中まで書くことがある。
+  - test: `tests/app/moqdata_test.c` — `test_moqdata_blob_build_all_or_nothing`
   - test: `tests/app/moqdata_test.c` —
     `test_moqdata_put_path_status_eog_golden`
 

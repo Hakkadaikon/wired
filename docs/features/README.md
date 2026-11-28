@@ -71,8 +71,8 @@ flowchart TD
 
 ## 5. 仕様ごとのカバレッジ
 
-**合計: 2599/2599 件の要件を確認済み(100.0%)。内訳は直接テスト 2394 件、
-間接 205 件、未テスト 0 件。**
+**合計: 2599/2599 件の要件を確認済み(100.0%)。内訳は直接テスト 2396 件、
+間接 203 件、未テスト 0 件。**
 
 
 ### 5.1 QUIC のコア
@@ -155,8 +155,8 @@ flowchart TD
 
 | 仕様 | 確認済み | テスト済み | 間接 | 未テスト |
 |---|---|---|---|---|
-| [draft-ietf-moq-transport-18](draft-moq-transport-18.md) | 248/248 | 232 | 16 | 0 |
-| [draft-ietf-moq-transport-19](draft-moq-transport.md) | 248/248 | 230 | 18 | 0 |
+| [draft-ietf-moq-transport-18](draft-moq-transport-18.md) | 248/248 | 233 | 15 | 0 |
+| [draft-ietf-moq-transport-19](draft-moq-transport.md) | 248/248 | 231 | 17 | 0 |
 | [draft-ietf-moq-transport-22](draft-moq-transport-22.md) | 259/259 | 246 | 13 | 0 |
 | [draft-ietf-moq-transport-23](draft-moq-transport-23.md) | 299/299 | 282 | 17 | 0 |
 
