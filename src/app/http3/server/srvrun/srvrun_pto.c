@@ -65,14 +65,25 @@ void srvrun_step_and_reap(
     srvrun_peer_reset_drain(ctx, slot);
     return;
   }
-  if (c->l.peer_closed) {
-    srvrun_log_close_alert(
-        "conn closed by peer (CONNECTION_CLOSE)", c->l.peer_close_code);
-    srvrun_note_ghost(ctx, c); /* swallow its closing-period stragglers */
-    srvrun_free_slot(ctx->cfg, ctx->st, slot);
+  if (srvrun_reap_peer_closed(ctx, slot)) {
     return;
   }
   srvrun_sess_on_step(ctx, slot);
+}
+
+/* RFC 9000 10.2.2: a slot that saw a peer CONNECTION_CLOSE is done -- its
+ * state is discarded and its scid kept as a ghost so the draining period's
+ * stragglers draw nothing. 1 iff slot was reaped. */
+int srvrun_reap_peer_closed(const srvrun_step_ctx* ctx, int slot) {
+  srvrun_conn* c = &ctx->st->conns[slot];
+  if (!c->l.peer_closed) {
+    return 0;
+  }
+  srvrun_log_close_alert(
+      "conn closed by peer (CONNECTION_CLOSE)", c->l.peer_close_code);
+  srvrun_note_ghost(ctx, c); /* swallow its closing-period stragglers */
+  srvrun_free_slot(ctx->cfg, ctx->st, slot);
+  return 1;
 }
 
 /* Drive one received datagram against its resolved slot: a new Initial

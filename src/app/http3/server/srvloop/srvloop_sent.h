@@ -26,6 +26,10 @@ void srvloop_ackd_on_acked(wired_srvloop* l, u64 lo, u64 hi);
  * small (srvboot). */
 u32 srvloop_acked_bits(wired_span pl);
 
+/** RFC 9000 10.2.2: 1 if the opened payload pl carries a CONNECTION_CLOSE
+ * (either variant, any level), its error code in *code for the close log. */
+int srvloop_has_close(wired_span pl, u64* code);
+
 /** Test-only: force the packet-number-skip RNG (RFC 9000 21.4) to fail,
  * so no number is ever skipped. The test harness entries set 1 at startup
  * to keep unit runs deterministic; skip tests set 0 for their own scope
