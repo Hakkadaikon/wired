@@ -33,15 +33,16 @@ static int srvrun_loss_counts(
 void srvrun_feed_acks(
     const srvrun_step_ctx* ctx, const srvrun_cfg* cfg, srvrun_conn* c) {
   u64 largest_before = c->largest_acked;
-  c->ecn_newly       = 0;
-  c->ecn_sent_ms     = 0;
+  c->ackstep         = (srvrun_ackstep){0};
   for (usz i = 0; i < c->l.ack_n; i++) {
-    srvrun_feed_ack_range(c, c->l.ack_lo[i], c->l.ack_hi[i], ctx->now_ms);
+    srvrun_feed_ack_range(c, c->l.ack_lo[i], c->l.ack_hi[i]);
   }
-  srvrun_cc_on_acks(c, ctx->now_ms); /* before the record drops them */
+  srvrun_ackstep_scan(c, ctx->now_ms); /* before the record drops them */
   srvrun_rec_on_acks(c, ctx->now_ms);
   srvrun_feed_ecn(c, largest_before, ctx->now_ms);
+  /* RFC 9002 A.7: lost packets are removed before OnPacketsAcked */
   srvrun_loss_pass(cfg, c, ctx->now_ms, largest_before);
+  srvrun_ackstep_grow(c, ctx->now_ms);
 }
 
 /* RFC 9002 A.10 + OnPacketsLost: the loss pass after an ACK step or a loss

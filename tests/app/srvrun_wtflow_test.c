@@ -454,12 +454,12 @@ static void test_srvrun_ack_walk_reaches_live_sessions(void) {
   rq->requeue[0]    = sl;
   rq->requeue_pn[0] = 7 + 1; /* lost on pn 7 */
   rq->requeue_n     = 1;
-  srvrun_ack_range_wt(c, 6, 7, 200); /* covers the requeued one only */
+  srvrun_ack_range_wt(c, 6, 7); /* covers the requeued one only */
   CHECK(rq->requeue_n == 0 && wired_sendsess_inflight(fl) == 1);
   CHECK(wired_sendsess_sent(fl, &sl, 9, 100));
   c->largest_acked = 9;
   bytes_memset(&span, 0, sizeof span);
-  srvrun_ack_range_wt(c, 9, 9, 200);
+  srvrun_ack_range_wt(c, 9, 9);
   CHECK(wired_sendsess_inflight(fl) == 1); /* pn 5 is still out */
   c->largest_acked = 5 + 3; /* RFC 9002 6.1.1: pn 5 is past the threshold */
   CHECK(srvrun_reap_losses_wt(&cfg, c, 200, &span) == 1);

@@ -1,7 +1,6 @@
 #include "transport/recovery/congestion/cc/cc.h"
 
 #include "common/bytes/util/num.h"
-#include "transport/recovery/congestion/cc/ccloss.h"
 #include "transport/recovery/congestion/cc/cubic.h"
 #include "transport/recovery/congestion/cc/pacing.h"
 

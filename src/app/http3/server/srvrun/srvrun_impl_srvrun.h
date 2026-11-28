@@ -1,6 +1,7 @@
 #ifndef APP_HTTP3_SERVER_SRVRUN_SRVRUN_IMPL_SRVRUN_H
 #define APP_HTTP3_SERVER_SRVRUN_SRVRUN_IMPL_SRVRUN_H
 
+#include "app/http3/server/srvrun/srvrun_impl_ackstep.h"
 #include "app/http3/server/srvrun/srvrun_impl_cid.h"
 #include "app/http3/server/srvrun/srvrun_impl_dgent.h"
 #include "app/http3/server/srvrun/srvrun_impl_load.h"
@@ -382,17 +383,11 @@ typedef struct {
    * disables ECN consumption (srvrun_feed_ecn). {0} fixtures leave it
    * disabled; srvrun_open_slot enables it. */
   ecn_track ecn;
-  /** Per-step scratch for srvrun_feed_ecn, reset by srvrun_feed_acks: how
-   * many logged packets this step's ACK ranges newly acknowledged (RFC 9000
-   * 13.4.2.1's lower bound on the ECN count increase) and the newest send
-   * time among them (RFC 9002 7.1.2's sent_time for the CE congestion
-   * event). Both only count resp[]/wtsend[] log entries, so the bound is
-   * lenient, never a false failure. */
-  u64     ecn_newly;
-  u64     ecn_sent_ms;
-  hystart hs;           /**< slow-start exit detector (RFC 9406) */
-  u64     srtt_ms;      /**< smoothed RTT of this connection's acks (pacing) */
-  u64     next_send_ms; /**< pacing: earliest time to send again */
+  /** This step's newly acked packets, reset by srvrun_feed_acks. */
+  srvrun_ackstep ackstep;
+  hystart        hs; /**< slow-start exit detector (RFC 9406) */
+  u64 srtt_ms;       /**< smoothed RTT of this connection's acks (pacing) */
+  u64 next_send_ms;  /**< pacing: earliest time to send again */
   /** RFC 9002 6.1.1: highest pn ACKed anywhere on this connection's ONE
    * packet number space (monotone) -- every resp[]'s packet-loss threshold
    * check must compare against this, not a per-stream value. Packet numbers

@@ -1,12 +1,8 @@
-#include "transport/recovery/congestion/cc/ccloss.h"
-
 #include "common/bytes/util/num.h"
 #include "transport/recovery/congestion/cc/cc.h"
 #include "transport/recovery/congestion/cc/cubic.h"
 
-int cc_in_recovery(u64 sent_time, u64 recovery_start) {
-  return sent_time <= recovery_start;
-}
+static int cc_loss_ignored(const cc* c, u64 sent_time);
 
 /* RFC 9002 B.8: collapse to kMinimumWindow and clear the recovery period
  * (congestion_recovery_start_time = 0). BBR sizes cwnd from its own model
@@ -40,14 +36,23 @@ static u64 loss_window(cc* c, u64 now) {
   return u64_max(c->cwnd / 2, CC_MIN_WINDOW);
 }
 
-/* RFC 9002 B.5 InCongestionRecovery: sent at or before the current period
- * began (recovery_start 0: no period, B.8). */
-static int cc_in_period(const cc* c, u64 sent_time) {
-  return c->recovery_start && cc_in_recovery(sent_time, c->recovery_start);
+/* No period: recovery_start 0 and not in recovery (B.8). */
+int cc_in_period(const cc* c, u64 sent_time) {
+  return (c->in_recovery | (c->recovery_start != 0)) &&
+         sent_time <= c->recovery_start;
 }
 
+/* BBR keeps no recovery period and sizes cwnd from its own model
+ * (bbr_set_cwnd), as cc_on_persistent; Reno/Cubic once per period. */
+static int cc_loss_ignored(const cc* c, u64 sent_time) {
+  return c->algo == CC_ALGO_BBR || cc_in_period(c, sent_time);
+}
+
+/* RFC 9002 B.6 OnCongestionEvent: once per period, decided by the send
+ * time alone -- a packet sent after the period began starts a new one even
+ * before an ACK has ended the old (in_recovery still set). */
 void cc_on_loss(cc* c, u64 sent_time, u64 now) {
-  if (c->in_recovery || cc_in_period(c, sent_time)) {
+  if (cc_loss_ignored(c, sent_time)) {
     return; /* once/window */
   }
   c->ssthresh       = loss_window(c, now);

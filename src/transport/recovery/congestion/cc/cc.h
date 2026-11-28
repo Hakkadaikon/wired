@@ -60,8 +60,13 @@ void cc_set_mss(cc* c, u64 size);
 void cc_on_ack(cc* c, u64 acked, u64 sent_time, u64 now);
 
 /* On detected loss of a packet sent at `sent_time`: enter recovery and halve
- * the window (never below kMinimumWindow), once per recovery period. */
+ * the window (never below kMinimumWindow), once per recovery period. BBR
+ * keeps no period and is left alone (its model sizes cwnd). */
 void cc_on_loss(cc* c, u64 sent_time, u64 now);
+
+/* RFC 9002 B.5 InCongestionRecovery: a packet sent at `sent_time` was sent
+ * at or before the current recovery period began (none after B.8). */
+int cc_in_period(const cc* c, u64 sent_time);
 
 /* Persistent congestion: collapse the window to kMinimumWindow and end the
  * recovery period (RFC 9002 B.8); a no-op under BBR. */

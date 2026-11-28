@@ -2,10 +2,11 @@
 
 static usz srvrun_reap_losses_resps(
     const srvrun_cfg* cfg, srvrun_conn* c, u64 now_ms, srvrun_loss_span* span);
-static int srvrun_pmtu_probe_in_range(const srvrun_conn* c, u64 lo, u64 hi);
-static int srvrun_acked_between(const srvrun_conn* c, u64 lo, u64 hi);
-static int srvrun_cc_fresh(const srvrun_conn* c, const sentmeta_pkt* p);
-static int srvrun_cc_counts(const srvrun_conn* c, const sentmeta_pkt* p);
+static int  srvrun_pmtu_probe_in_range(const srvrun_conn* c, u64 lo, u64 hi);
+static int  srvrun_acked_between(const srvrun_conn* c, u64 lo, u64 hi);
+static int  srvrun_cc_fresh(const srvrun_conn* c, const sentmeta_pkt* p);
+static int  srvrun_ackstep_grows(const srvrun_conn* c);
+static void srvrun_ackstep_rtt(srvrun_conn* c, u64 now_ms);
 
 /* The resp[] half of the loss pass. */
 static usz srvrun_reap_losses_resps(
@@ -54,22 +55,22 @@ void srvrun_pmtu_reap_ack(srvrun_conn* c, u64 lo, u64 hi) {
  * (resp[] and wtsend alike), after raising the connection's shared
  * largest_acked (RFC 9002 6.1.1: one packet number space, one
  * largest_acked -- never regresses). Accounting only -- no loss pass. */
-void srvrun_feed_ack_range(srvrun_conn* c, u64 lo, u64 hi, u64 now_ms) {
+void srvrun_feed_ack_range(srvrun_conn* c, u64 lo, u64 hi) {
   if (hi > c->largest_acked) {
     c->largest_acked = hi;
   }
-  srvrun_ack_range_wt(c, lo, hi, now_ms);
-  srvrun_ack_range_resps(c, lo, hi, now_ms);
+  srvrun_ack_range_wt(c, lo, hi);
+  srvrun_ack_range_resps(c, lo, hi);
   srvrun_rst_ack(c, lo, hi);
   srvrun_pmtu_reap_ack(c, lo, hi);
 }
 
-/* RFC 9002 B.5 InCongestionRecovery(sent_ms): sent before the current
- * recovery period began. BBR keeps no recovery period of its own (its
- * samples are fed regardless, cc_on_ack). */
+/* RFC 9002 B.5 InCongestionRecovery(sent_ms): sent at or before the
+ * current recovery period began, even once an ACK has exited it. BBR keeps
+ * no recovery period of its own (its samples are fed regardless,
+ * cc_on_ack). */
 int srvrun_cc_recovering(const srvrun_conn* c, u64 sent_ms) {
-  return c->cc.algo != CC_ALGO_BBR && c->cc.in_recovery &&
-         sent_ms <= c->cc.recovery_start;
+  return c->cc.algo != CC_ALGO_BBR && cc_in_period(&c->cc, sent_ms);
 }
 
 /* An in-flight packet this step acks; RFC 9000 9.4: not one sent before cc
@@ -79,37 +80,61 @@ static int srvrun_cc_fresh(const srvrun_conn* c, const sentmeta_pkt* p) {
          srvrun_pn_acked(c, p->pn);
 }
 
-/* RFC 9002 B.5: the acked packets that grow cwnd. */
-static int srvrun_cc_counts(const srvrun_conn* c, const sentmeta_pkt* p) {
-  return srvrun_cc_fresh(c, p) && !srvrun_cc_recovering(c, p->time_sent);
-}
-
-void srvrun_cc_grow(srvrun_conn* c, u64 bytes, u64 sent_ms, u64 now) {
-  if (bytes) {
-    cc_on_ack(&c->cc, srvrun_css_acked(c, bytes), sent_ms, now);
+/* One packet this step newly acks into the step scratch: the ECN bound
+ * and CE send time (RFC 9000 13.4.2.1 / RFC 9002 B.4), and unless it was
+ * sent before the recovery period its bytes for growth (B.5). */
+void srvrun_ackstep_note(srvrun_conn* c, u64 sent_ms, u64 bytes) {
+  srvrun_ackstep* s = &c->ackstep;
+  s->newly++;
+  s->newest_ms = u64_max(s->newest_ms, sent_ms);
+  if (!srvrun_cc_recovering(c, sent_ms)) {
+    s->cc_bytes += bytes;
+    s->cc_sent_ms = u64_max(s->cc_sent_ms, sent_ms);
   }
 }
 
-/* RFC 9002 7.3 / B.5 OnPacketsAcked: grow cwnd by the sent_bytes of every
- * packet the step's ACKs newly acknowledge -- STREAM, DATAGRAM, control
- * frames, PMTU probes alike, those sent before the recovery period left
- * out -- in one call, so congestion avoidance's mss * acked / cwnd is not
- * truncated per part. HyStart++'s CSS divisor applies (srvrun_css_acked).
- * Runs before srvrun_rec_on_acks reclaims the packets from the record; a
- * STREAM packet the full record refused is credited by its send session
- * instead (srvrun_cc_unrecorded). */
-void srvrun_cc_on_acks(srvrun_conn* c, u64 now_ms) {
-  const sentmeta* m       = &c->l.ackst.sent;
-  u64             bytes   = 0;
-  u64             sent_ms = 0;
+/* RFC 9406 4.2: one RTT sample per step (one even if the step carries
+ * several ACK frames), from the newest packet it newly acks; the step's
+ * largest acknowledged marks the round boundary. */
+static void srvrun_ackstep_rtt(srvrun_conn* c, u64 now_ms) {
+  if (c->ackstep.newly) {
+    srvrun_hystart_ack(c, c->largest_acked, c->ackstep.newest_ms, now_ms);
+  }
+}
+
+/* RFC 9002 A.7 / B.5: the packets the step's ACKs newly acknowledge --
+ * STREAM, DATAGRAM, control frames, PMTU probes alike -- by their full
+ * sent_bytes. Runs before srvrun_rec_on_acks reclaims them from the
+ * record; a STREAM packet the full record refused is noted by its send
+ * session instead (srvrun_ackstep_unrecorded). */
+void srvrun_ackstep_scan(srvrun_conn* c, u64 now_ms) {
+  const sentmeta* m = &c->l.ackst.sent;
   for (usz i = sentmeta_next(m, 0); i < SENTMETA_CAP;
        i     = sentmeta_next(m, i + 1)) {
-    if (srvrun_cc_counts(c, &m->pkts[i])) {
-      bytes += m->pkts[i].sent_bytes;
-      sent_ms = u64_max(sent_ms, m->pkts[i].time_sent);
+    const sentmeta_pkt* p = &m->pkts[i];
+    if (srvrun_cc_fresh(c, p)) {
+      srvrun_ackstep_note(c, p->time_sent, p->sent_bytes);
     }
   }
-  srvrun_cc_grow(c, bytes, sent_ms, now_ms);
+  srvrun_ackstep_rtt(c, now_ms);
+}
+
+/* The step's bytes still grow cwnd after its loss pass and ECN response. */
+static int srvrun_ackstep_grows(const srvrun_conn* c) {
+  return c->ackstep.cc_bytes && !srvrun_cc_recovering(c, c->ackstep.cc_sent_ms);
+}
+
+/* RFC 9002 A.7 OnPacketsAcked, after the loss pass: one cc_on_ack for the
+ * whole step, so congestion avoidance's mss * acked / cwnd is not
+ * truncated per part (HyStart++'s CSS divisor applies, srvrun_css_acked).
+ * A recovery period the step itself started began at now, after every
+ * packet it acks, so re-checking the newest one drops them all (B.5). */
+void srvrun_ackstep_grow(srvrun_conn* c, u64 now_ms) {
+  if (srvrun_ackstep_grows(c)) {
+    cc_on_ack(
+        &c->cc, srvrun_css_acked(c, c->ackstep.cc_bytes), c->ackstep.cc_sent_ms,
+        now_ms);
+  }
 }
 
 /* Consume a step's ACK ranges, THEN run one loss pass over the whole
@@ -131,7 +156,7 @@ void srvrun_cc_on_acks(srvrun_conn* c, u64 now_ms) {
  * l.tx_pn -- at or above the 1-RTT packets sealed so far (purposely
  * skipped numbers included, RFC 9000 21.4) -- bounds the ECT(0) counts the
  * peer can truthfully report, and the packets the step newly acked
- * (ecn_newly) bound the increase from below. A step whose ACKs carried no
+ * (ackstep.newly) bound the increase from below. A step whose ACKs carried no
  * ECN counts while marked packets are out fails validation instead
  * (13.4.2.1: the path or peer dropped the marks). A failed validation
  * also stops marking this connection's packets (srvrun_ecn_unmarked). */
@@ -147,8 +172,8 @@ void srvrun_feed_ecn(srvrun_conn* c, u64 largest_before, u64 now_ms) {
       {c->l.ecn_ack_ce, c->l.ecn_ack_ect0},
       c->l.ecn_ack_ect1,
       c->l.tx_pn,
-      c->ecn_newly};
-  ecn_track_on_counts(&c->ecn, &c->cc, &r, c->ecn_sent_ms, now_ms);
+      c->ackstep.newly};
+  ecn_track_on_counts(&c->ecn, &c->cc, &r, c->ackstep.newest_ms, now_ms);
 }
 
 /* 1 if this step's ACK frame acknowledges some pn strictly between lo and

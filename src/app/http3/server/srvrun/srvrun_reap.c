@@ -1,91 +1,74 @@
 #include "app/http3/server/srvrun/srvrun_impl.h"
 #include "common/bytes/util/bits.h"
 
-static void srvrun_ecn_note_acked(srvrun_conn* c, u64 hits, u64 newest_ms);
-static int  srvrun_cc_unrecorded(
+static int srvrun_unrecorded(
     const srvrun_conn* c, const wired_sent_slice* e, u64 lo, u64 hi);
-static void srvrun_cc_unrecorded_ack(
-    srvrun_conn* c, const wired_sendsess* sess, u64 lo, u64 hi, u64 now_ms);
-static void srvrun_cc_sample(
-    srvrun_conn* c, wired_sendsess* sess, u64 lo, u64 hi, u64 now_ms);
+static void srvrun_ackstep_unrecorded(
+    srvrun_conn* c, const wired_sendsess* sess, u64 lo, u64 hi);
+static void srvrun_sess_ack_note(
+    srvrun_conn* c, wired_sendsess* sess, u64 lo, u64 hi);
 static void srvrun_cc_range(
-    srvrun_conn* c, wired_sendsess* sess, u64 lo, u64 hi, u64 now_ms);
+    srvrun_conn* c, wired_sendsess* sess, u64 lo, u64 hi);
 static void srvrun_loss_span_add(
     srvrun_loss_span* s, const wired_sendsess_lost_slice* l);
 static int srvrun_sess_ackable(int in_use, const wired_sendsess* sess);
 static int srvrun_sess_losable(const srvrun_wtsend* w);
 
-/* Accumulate one range's newly-acked packets into the step's ECN scratch
- * (srvrun_conn.ecn_newly/ecn_sent_ms), before wired_sendsess_ack clears
- * the entries it would count. */
-static void srvrun_ecn_note_acked(srvrun_conn* c, u64 hits, u64 newest_ms) {
-  c->ecn_newly += hits;
-  if (newest_ms > c->ecn_sent_ms) {
-    c->ecn_sent_ms = newest_ms;
-  }
-}
-
-/* A slice of sess [lo, hi] acks that grows cwnd but whose packet the full
- * sent-packet record refused (sentmeta_on_sent), so srvrun_cc_on_acks
- * cannot see it.
+/* A slice of sess [lo, hi] acks whose packet the full sent-packet record
+ * refused (sentmeta_on_sent), so srvrun_ackstep_scan cannot see it.
  * shortcut: a lost slice the full requeue (requeue_n >= WIRED_SENDSESS_LOG)
  * could not take stays in flight while its record is reclaimed, so a late
- * ACK of it grows cwnd by that one slice here; rare and bounded, so left
- * as is. */
-static int srvrun_cc_unrecorded(
+ * ACK of it is noted here as one slice; rare and bounded, so left as is.
+ * shortcut: newly counts slices, so a packet carrying several (only while
+ * the record is full) over-counts the ECN lower bound -- stricter, could
+ * fail a valid report; count per pn if the record ever fills in practice. */
+static int srvrun_unrecorded(
     const srvrun_conn* c, const wired_sent_slice* e, u64 lo, u64 hi) {
   return wired_sendsess_covered(e, lo, hi) &&
-         !srvrun_cc_recovering(c, e->sent_ms) &&
          sentmeta_find(&c->l.ackst.sent, e->pn) == SENTMETA_CAP;
 }
 
-/* RFC 9002 B.5 for those packets: their slices, the rest of the packet
- * being unknown. More packets can be in flight than SENTMETA_CAP (every
- * send session logs WIRED_SENDSESS_LOG), and without this slow start
- * would stop growing there. */
-static void srvrun_cc_unrecorded_ack(
-    srvrun_conn* c, const wired_sendsess* sess, u64 lo, u64 hi, u64 now_ms) {
-  u64 bytes   = 0;
-  u64 sent_ms = 0;
+/* srvrun_ackstep_note for those packets by their slices, the rest of the
+ * packet being unknown. More packets can be in flight than SENTMETA_CAP
+ * (every send session logs WIRED_SENDSESS_LOG), and without this slow
+ * start would stop growing there. */
+static void srvrun_ackstep_unrecorded(
+    srvrun_conn* c, const wired_sendsess* sess, u64 lo, u64 hi) {
   for (usz i = 0; i < sess->log_hi; i++) {
-    if (srvrun_cc_unrecorded(c, &sess->log[i], lo, hi)) {
-      bytes += sess->log[i].sl.len;
-      sent_ms = u64_max(sent_ms, sess->log[i].sent_ms);
+    const wired_sent_slice* e = &sess->log[i];
+    if (srvrun_unrecorded(c, e, lo, hi)) {
+      srvrun_ackstep_note(c, e->sent_ms, e->sl.len);
     }
   }
-  srvrun_cc_grow(c, bytes, sent_ms, now_ms);
 }
 
-/* The ECN and congestion inputs of the packets [lo, hi] acked (the RTT
+/* The PMTU and step inputs of sess's packets [lo, hi] acked (the RTT
  * sample is per ACK frame, srvrun_rec_on_acks). */
-static void srvrun_cc_sample(
-    srvrun_conn* c, wired_sendsess* sess, u64 lo, u64 hi, u64 now_ms) {
+static void srvrun_sess_ack_note(
+    srvrun_conn* c, wired_sendsess* sess, u64 lo, u64 hi) {
   u64 newest = 0;
-  u64 hits;
   usz bytes;
   if (lo > hi) {
     return;
   }
   bytes = wired_sendsess_peek_ack(sess, lo, hi, &newest);
-  hits  = srvrun_range_hits(sess, lo, hi);
-  srvrun_ecn_note_acked(c, hits, newest);
-  srvrun_pmtu_note_ack(c, bytes, hits, hi);
-  if (bytes) {
-    srvrun_hystart_range(c, sess, lo, hi, now_ms);
-    srvrun_cc_unrecorded_ack(c, sess, lo, hi, now_ms);
-  }
+  srvrun_pmtu_note_ack(c, bytes, srvrun_range_hits(sess, lo, hi), hi);
+  srvrun_ackstep_unrecorded(c, sess, lo, hi);
 }
 
 /* RFC 9000 9.4: packets sent before the congestion controller and RTT
  * estimator were reset for a new path (below cc_from_pn) are acknowledged
- * but feed neither. */
+ * but feed neither. A range is broadcast to every session, and
+ * wired_sendsess_ack raises the session's largest_acked to hi even when hi
+ * is another session's pn -- falsely advancing its packet threshold (RFC
+ * 9002 6.1.1) -- so only a range that hits sess's own log is applied. */
 static void srvrun_cc_range(
-    srvrun_conn* c, wired_sendsess* sess, u64 lo, u64 hi, u64 now_ms) {
+    srvrun_conn* c, wired_sendsess* sess, u64 lo, u64 hi) {
   wired_sendsess_ack_requeued(sess, lo, hi); /* RFC 9000 13.3 */
   if (!srvrun_range_hits(sess, lo, hi)) {
     return;
   }
-  srvrun_cc_sample(c, sess, u64_max(lo, c->mig.cc_from_pn), hi, now_ms);
+  srvrun_sess_ack_note(c, sess, u64_max(lo, c->mig.cc_from_pn), hi);
   wired_sendsess_ack(sess, lo, hi);
 }
 
@@ -138,20 +121,20 @@ static int srvrun_sess_ackable(int in_use, const wired_sendsess* sess) {
 
 /* Ack/cc accounting for one range on every in-use wtsend session. Loss
  * reaping deliberately does NOT happen here -- see srvrun_feed_acks. */
-void srvrun_ack_range_wt(srvrun_conn* c, u64 lo, u64 hi, u64 now_ms) {
+void srvrun_ack_range_wt(srvrun_conn* c, u64 lo, u64 hi) {
   for (u64 b = srvrun_wtsend_maybe(c); b; b &= b - 1) {
     srvrun_wtsend* w = &c->wtsend[bits_ctz64(b)];
     if (srvrun_sess_ackable(w->in_use, &w->sess)) {
-      srvrun_cc_range(c, &w->sess, lo, hi, now_ms);
+      srvrun_cc_range(c, &w->sess, lo, hi);
     }
   }
 }
 
 /* The resp[] half of the ACK-range broadcast, mirroring the wtsend loop. */
-void srvrun_ack_range_resps(srvrun_conn* c, u64 lo, u64 hi, u64 now_ms) {
+void srvrun_ack_range_resps(srvrun_conn* c, u64 lo, u64 hi) {
   for (usz i = 0; i < SRVRUN_RESP_SLOTS; i++) {
     if (srvrun_sess_ackable(c->resp[i].in_use, &c->resp[i].sess)) {
-      srvrun_cc_range(c, &c->resp[i].sess, lo, hi, now_ms);
+      srvrun_cc_range(c, &c->resp[i].sess, lo, hi);
     }
   }
 }

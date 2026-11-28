@@ -4,7 +4,6 @@ static u64  srvrun_pace_rate_raw(const srvrun_conn* c);
 static u64  srvrun_pace_rate(const srvrun_conn* c);
 static u64  srvrun_pace_new_tokens(const srvrun_conn* c, u64 now_ms);
 static int  srvrun_hystart_paces(const srvrun_conn* c);
-static void srvrun_hystart_ack(srvrun_conn* c, u64 pn, u64 sent_ms, u64 now);
 static void srvrun_pace_refill_at(srvrun_conn* c, u64 now_ms);
 
 /* Bytes per ms the pacer refills at: BBR paces at its own model's
@@ -135,12 +134,12 @@ u64 srvrun_css_acked(const srvrun_conn* c, u64 bytes) {
   return srvrun_hystart_paces(c) ? hystart_acked(&c->hs, bytes) : bytes;
 }
 
-/* Feed one acked packet's sample to the slow-start exit detector (RFC 9406,
- * which explicitly samples every ACKed packet in a round, not just the
- * newest); on the verdict, end slow start by dropping ssthresh to the
- * current window. Round boundary: the next pn to be sent. Does NOT touch
- * the RTT estimator -- see srvrun_hystart_range's comment for why. */
-static void srvrun_hystart_ack(srvrun_conn* c, u64 pn, u64 sent_ms, u64 now) {
+/* Feed the step's one RTT sample (srvrun_ackstep_rtt, RFC 9406 4.2) to
+ * the slow-start exit detector; on the verdict, end slow start by dropping
+ * ssthresh to the current window. Round boundary: the next pn to be sent.
+ * Does NOT touch the RTT estimator, which takes its own sample per step
+ * from the largest acknowledged (RFC 9002 5.1, srvrun_rec_on_acks). */
+void srvrun_hystart_ack(srvrun_conn* c, u64 pn, u64 sent_ms, u64 now) {
   if (!srvrun_hystart_paces(c)) {
     return;
   }
@@ -149,39 +148,6 @@ static void srvrun_hystart_ack(srvrun_conn* c, u64 pn, u64 sent_ms, u64 now) {
   }
 }
 
-/* Feed every in-flight packet an ACK range covers to the hystart detector
- * (RFC 9406 intends every sample in the round, unlike RTT estimation) --
- * the RTT estimator itself is fed separately, once, from the range's newest
- * send time (RFC 9002 5.1: "an endpoint... SHOULD generate an RTT sample
- * using only the largest acknowledged packet in the received ACK frame").
- * Feeding every hit here fed the SAME range's older, already-in-flight-a-
- * while slices as separate samples too -- under round-robin pumping
- * (srvrun_pump_round) a slot's own slices spread further apart in real send
- * time than under the old drain-then-next order, so those older samples'
- * inflated (now - sent_ms) dragged smoothed_rtt further from the true RTT
- * every ACK, observed as srtt climbing from ~36ms to ~55ms over a run whose
- * simulated RTT never changed. */
-void srvrun_hystart_range(
-    srvrun_conn* c, const wired_sendsess* sess, u64 lo, u64 hi, u64 now) {
-  for (usz i = 0; i < sess->log_hi; i++) {
-    const wired_sent_slice* e = &sess->log[i];
-    if (wired_sendsess_covered(e, lo, hi)) {
-      srvrun_hystart_ack(c, e->pn, e->sent_ms, now);
-    }
-  }
-}
-
-/* Credit one ACK range against r's log to the congestion controller before
- * consuming it (RFC 9002 7.3.2: growth per acked bytes; the newest send
- * time among the hits drives recovery exit). A range is broadcast to every
- * resp[] slot, and wired_sendsess_ack only clears the log entries that hit
- * ITS OWN log (sendsess.c) -- but it also unconditionally raises
- * largest_acked to the range's hi, even when hi belongs to another slot's
- * pn (pn is a single monotonic per-connection space, so a broadcast range
- * routinely names pns this slot never sent). That falsely advances this
- * slot's packet-loss threshold (RFC 9002 6.1.1) and requeues in-flight
- * slices that were never actually lost. Only forward the range when it
- * actually hits something in r's own log. */
 /* How many of sess's own in-flight log entries [lo, hi] covers, regardless
  * of byte length -- wired_sendsess_peek_ack's own bytes==0 return (a
  * bare-FIN round's synthetic 0-byte slice, srvrun_pump_wt_fin_ only) must
@@ -189,7 +155,8 @@ void srvrun_hystart_range(
  * for a resp[]/wtsend slot with no in-flight data at all: a 0-byte slice
  * still needs its own wired_sendsess_ack, or its log entry never clears
  * and the slot never reaps (wired_sendsess_done keeps seeing it as pending
- * forever). The count also feeds RFC 9000 13.4.2.1's ECN bound. */
+ * forever). The count also feeds the PMTU big-ACK check
+ * (srvrun_pmtu_note_ack). */
 u64 srvrun_range_hits(const wired_sendsess* sess, u64 lo, u64 hi) {
   u64 n = 0;
   for (usz i = 0; i < sess->log_hi; i++) {

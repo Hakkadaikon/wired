@@ -1583,6 +1583,150 @@ static void test_srvrun_cc_unrecorded_skips_recovery(void) {
   CHECK(c.cc.in_recovery == 1);
 }
 
+/* RFC 9002 A.7: OnAckReceived removes lost packets (OnPacketsLost) before
+ * OnPacketsAcked, so one step that loses resp[0]'s slice and acks three
+ * DATAGRAM packets ends at the reduced window: the acked packets were sent
+ * before the recovery period the loss starts (B.5) and grow nothing. */
+static void test_srvrun_cc_loss_before_growth(void) {
+  static u8     body[SRVRUN_CHUNK];
+  struct lp_fix f;
+  srvrun_conn   c;
+  u8            obuf[1024];
+  wired_obuf    ob = {obuf, sizeof obuf, 0};
+  u64           pn, w;
+  srvrec_conn(&c, &f, body, sizeof body, &ob);
+  c.cc.algo        = CC_ALGO_NEWRENO;
+  c.cc.app_limited = 0;
+  pn               = c.l.tx_pn;
+  srvrec_log(&c, pn, 0);
+  c.l.tx_pn = pn + 1;
+  for (int i = 0; i < 3; i++) {
+    (void)srvrec_dg(&c, 0);
+  }
+  w = c.cc.cwnd;
+  srvrec_ack(&c, pn + 1, pn + 3, 10); /* kPacketThreshold: pn is lost */
+  CHECK(c.cc.in_recovery == 1);
+  CHECK(c.cc.cwnd == w / 2);
+}
+
+/* RFC 9002 B.5 InCongestionRecovery(sent_time) is sent_time <=
+ * recovery_start alone: after the period was exited, an ACK of a packet
+ * sent before it began still grows nothing. BBR keeps no period, so the
+ * same ACK feeds it. */
+static void test_srvrun_cc_pre_recovery_after_exit(void) {
+  struct lp_fix f;
+  srvrun_conn   c;
+  u64           cwnd;
+  srvrec_reno(&c, &f);
+  (void)srvrec_dg(&c, 0);
+  c.cc.in_recovery    = 0;
+  c.cc.recovery_start = 5;
+  cwnd                = c.cc.cwnd;
+  srvrec_ack(&c, 0, c.l.tx_pn - 1, 20);
+  CHECK(c.cc.cwnd == cwnd);
+  srvrec_reno(&c, &f);
+  c.cc.algo = CC_ALGO_BBR;
+  (void)srvrec_dg(&c, 0);
+  c.cc.recovery_start = 5;
+  CHECK(srvrun_cc_recovering(&c, 0) == 0);
+}
+
+/* RFC 9002 B.6: OnCongestionEvent decides by the lost packet's send time
+ * alone. In a recovery period begun at 5, a slice sent at 10 lost in the
+ * same step as the first ACK of later packets starts a new period at the
+ * step's time and reduces the window again; that ACK grows nothing. */
+static void test_srvrun_cc_loss_in_recovery_new_period(void) {
+  static u8     body[SRVRUN_CHUNK];
+  struct lp_fix f;
+  srvrun_conn   c;
+  u8            obuf[1024];
+  wired_obuf    ob = {obuf, sizeof obuf, 0};
+  u64           pn, w;
+  srvrec_conn(&c, &f, body, sizeof body, &ob);
+  c.cc.algo           = CC_ALGO_NEWRENO;
+  c.cc.app_limited    = 0;
+  c.cc.in_recovery    = 1;
+  c.cc.recovery_start = 5;
+  pn                  = c.l.tx_pn;
+  srvrec_log(&c, pn, 10);
+  c.l.tx_pn = pn + 1;
+  for (int i = 0; i < 3; i++) {
+    (void)srvrec_dg(&c, 10);
+  }
+  w = c.cc.cwnd;
+  srvrec_ack(&c, pn + 1, pn + 3, 20);
+  CHECK(c.cc.in_recovery == 1);
+  CHECK(c.cc.recovery_start == 20);
+  CHECK(c.cc.cwnd == w / 2);
+}
+
+/* n DATAGRAM packets sent at t; the first one's pn. */
+static u64 srvrec_dg_n(srvrun_conn* c, int n, u64 t) {
+  u64 pn = c->l.tx_pn;
+  for (int i = 0; i < n; i++) {
+    (void)srvrec_dg(c, t);
+  }
+  return pn;
+}
+
+/* RFC 9406 4.2: one RTT sample per received ACK feeds HyStart++, ACKs of
+ * DATAGRAM packets too: a round of eight 10ms ACKs, then 30ms ones (past
+ * lastRoundMinRTT + eta = 14ms). An ACK of eight packets is one sample,
+ * so the round leaves slow start for CSS only at its eighth ACK. */
+static void test_srvrun_hystart_datagram_rtt(void) {
+  struct lp_fix f;
+  srvrun_conn   c;
+  u64           pn;
+  srvrec_reno(&c, &f);
+  hystart_init(&c.hs);
+  pn = srvrec_dg_n(&c, 8, 0);
+  for (u64 i = 0; i < 8; i++) {
+    srvrec_ack(&c, pn + i, pn + i, 10);
+  }
+  pn = srvrec_dg_n(&c, 15, 100);
+  srvrec_ack(&c, pn, pn + 7, 130);
+  CHECK(c.hs.css == 0);
+  for (u64 i = 8; i < 14; i++) {
+    srvrec_ack(&c, pn + i, pn + i, 130);
+  }
+  CHECK(c.hs.css == 0);
+  srvrec_ack(&c, pn + 14, pn + 14, 130);
+  CHECK(c.hs.css == 1);
+}
+
+/* An ACK of every DATAGRAM packet sent, carrying ECN counts ce/ect0. */
+static void srvrec_ecn_ack(srvrun_conn* c, u64 ce, u64 ect0, u64 now_ms) {
+  c->l.ecn_ack_seen = 1;
+  c->l.ecn_ack_ce   = ce;
+  c->l.ecn_ack_ect0 = ect0;
+  c->l.ecn_ack_ect1 = 0;
+  srvrec_ack(c, 0, c->l.tx_pn - 1, now_ms);
+}
+
+/* RFC 9002 B.4 / 7.1.2: a CE increase on an ACK of a DATAGRAM packet sent
+ * after the last recovery period starts a new one from that packet's send
+ * time; RFC 9000 13.4.2.1: the DATAGRAM packets newly acked bound the
+ * count increase, so two acked with one counted fails validation. */
+static void test_srvrun_ecn_datagram(void) {
+  struct lp_fix f;
+  srvrun_conn   c;
+  u64           w;
+  srvrec_reno(&c, &f);
+  ecn_track_init(&c.ecn);
+  c.cc.recovery_start = 5; /* a past period, already left */
+  (void)srvrec_dg(&c, 10);
+  w = c.cc.cwnd;
+  srvrec_ecn_ack(&c, 1, 0, 20);
+  CHECK(c.cc.in_recovery == 1);
+  CHECK(c.cc.cwnd == w / 2);
+  srvrec_reno(&c, &f);
+  ecn_track_init(&c.ecn);
+  (void)srvrec_dg(&c, 10);
+  (void)srvrec_dg(&c, 10);
+  srvrec_ecn_ack(&c, 0, 1, 20);
+  CHECK(c.ecn.enabled == 0);
+}
+
 /* RFC 9002 7.8 (9002-071): a pass ended by pacing, with data left and the
  * window open, is not application limited. */
 static void test_srvrun_cc_paced_not_app_limited(void) {
@@ -1761,6 +1905,11 @@ void test_srvrun_rec(void) {
   test_srvrun_cc_skips_pre_recovery();
   test_srvrun_cc_grows_unrecorded_stream();
   test_srvrun_cc_unrecorded_skips_recovery();
+  test_srvrun_cc_loss_before_growth();
+  test_srvrun_cc_loss_in_recovery_new_period();
+  test_srvrun_cc_pre_recovery_after_exit();
+  test_srvrun_hystart_datagram_rtt();
+  test_srvrun_ecn_datagram();
   test_srvrun_rec_granularity_floor();
   test_srvrun_rec_spurious_loss_not_resent();
   test_srvrun_rec_control_packet_counts_inflight();

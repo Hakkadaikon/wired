@@ -1029,7 +1029,7 @@ static void test_srvrun_feed_ack_range_writes_stream_frame_lost(void) {
     CHECK(wired_sendsess_sent(&c.resp[0].sess, &sl, pn0 + i, ctx.now_ms));
   }
   /* ack only pn0+4: pns pn0,pn0+1 are 3+ behind, past the packet threshold */
-  srvrun_feed_ack_range(&c, pn0 + 4, pn0 + 4, ctx.now_ms);
+  srvrun_feed_ack_range(&c, pn0 + 4, pn0 + 4);
   srvrun_reap_losses_all(&cfg, &c, ctx.now_ms, &SRVRUN_LOSS_SPAN0);
   CHECK(
       sr_qlog_count(
@@ -1104,7 +1104,7 @@ static void test_srvrun_wt_unacked_round_loss_detected(void) {
   /* the peer acks a LATER packet only (some other stream's): past the
    * packet threshold, pn0 must be declared lost despite this session never
    * having been acked itself */
-  srvrun_feed_ack_range(&c, pn0 + 4, pn0 + 4, ctx.now_ms);
+  srvrun_feed_ack_range(&c, pn0 + 4, pn0 + 4);
   srvrun_reap_losses_all(&cfg, &c, ctx.now_ms, &SRVRUN_LOSS_SPAN0);
   CHECK(sr_qlog_count("\"name\":\"stream_frame_lost\",\"stream_id\":19,") == 1);
   srvrunt_qlog_unlink();
@@ -1173,7 +1173,7 @@ static void test_srvrun_wt_lost_bare_fin_redetected_and_resent(void) {
   CHECK(wired_sendsess_take(&c.wtsend[0].sess, &sl) == 1);
   pn_data = c.l.tx_pn;
   CHECK(srvrun_send_stream_slice(&ctx, &c, &c.wtsend[0].sess, 23, &sl, 0));
-  srvrun_feed_ack_range(&c, pn_data, pn_data, ctx.now_ms);
+  srvrun_feed_ack_range(&c, pn_data, pn_data);
   /* bare-FIN round: sent (re-arming the session), then dropped on the wire */
   srvrun_wtsend_start_fin_now(&c, &c.wtsend[0]);
   pn_fin = c.l.tx_pn;
@@ -1183,7 +1183,7 @@ static void test_srvrun_wt_lost_bare_fin_redetected_and_resent(void) {
           "\"name\":\"stream_frame_sent\",\"stream_id\":23,\"offset\":19,"
           "\"length\":0,\"fin\":1,") == 1);
   /* later connection ACKs (voice traffic) must declare the FIN lost... */
-  srvrun_feed_ack_range(&c, pn_fin + 4, pn_fin + 4, ctx.now_ms);
+  srvrun_feed_ack_range(&c, pn_fin + 4, pn_fin + 4);
   srvrun_reap_losses_all(&cfg, &c, ctx.now_ms, &SRVRUN_LOSS_SPAN0);
   CHECK(
       sr_qlog_count(
@@ -7380,7 +7380,7 @@ static void test_srvrun_hystart_ends_slow_start(void) {
 }
 
 /* RFC 9406 4.2: an ACK on the real accounting path (srvrun_cc_range, then
- * the step's growth in srvrun_cc_on_acks) grows cwnd by only a quarter of
+ * the step's growth in srvrun_ackstep_grow) grows cwnd by only a quarter of
  * the acked packet's bytes while in CSS. */
 static void test_srvrun_css_quarter_growth_on_ack(void) {
   srvrun_conn* c = &g_srvrun_state.conns[3];
@@ -7398,8 +7398,9 @@ static void test_srvrun_css_quarter_growth_on_ack(void) {
     sentmeta_on_sent(&c->l.ackst.sent, &(sentmeta_out){0, 0, 1, 1, 100, 1});
     c->l.tx_pn = 1;
     c->l.ack_n = 1; /* ack_lo/hi[0] = 0 */
-    srvrun_cc_range(c, &c->resp[0].sess, 0, 0, 40);
-    srvrun_cc_on_acks(c, 40);
+    srvrun_cc_range(c, &c->resp[0].sess, 0, 0);
+    srvrun_ackstep_scan(c, 40);
+    srvrun_ackstep_grow(c, 40);
     CHECK(c->cc.cwnd == w0 + 25);
   }
   c->up = 0;
@@ -16552,7 +16553,7 @@ static void test_srvrun_sibling_ack_does_not_lose_other_slot(void) {
     /* ACK only slot 1's range. Slot 0's log must be untouched: still all 8
      * in flight, no requeue, largest_acked never set (slot 0 has not
      * actually been acked yet). */
-    srvrun_feed_ack_range(&c, pn0_b, pn0_b + 3, ctx.now_ms);
+    srvrun_feed_ack_range(&c, pn0_b, pn0_b + 3);
     CHECK(wired_sendsess_inflight(&c.resp[0].sess) == 8);
     CHECK(c.resp[0].sess.requeue_n == 0);
     CHECK(c.resp[0].sess.has_acked == 0);
@@ -16609,7 +16610,7 @@ static void test_srvrun_ack_ranges_batched_before_loss_pass(void) {
 }
 
 /* Take resp[0]'s next slice and send it as pn at t, recorded in the
- * sent-packet record too (the cc growth reads it, srvrun_cc_on_acks). */
+ * sent-packet record too (the cc growth reads it, srvrun_ackstep_scan). */
 static void sr_take_sent_rec(srvrun_conn* c, u64 pn, u64 t) {
   wired_sendq_slice sl;
   CHECK(wired_sendsess_take(&c->resp[0].sess, &sl) == 1);
@@ -17008,8 +17009,7 @@ static void test_srvrun_loss_and_retransmit_across_two_responses(void) {
     /* slot 0: a clean ACK sweep of its whole log -- no loss, pump drains
      * the remaining 4 slices. A range naming slot 0's pns must not touch
      * slot 1's still-untouched log (guard 5). */
-    srvrun_feed_ack_range(
-        &c, pn0_a, pn0_a + WIRED_SENDSESS_LOG - 1, ctx.now_ms);
+    srvrun_feed_ack_range(&c, pn0_a, pn0_a + WIRED_SENDSESS_LOG - 1);
     CHECK(wired_sendsess_inflight(&c.resp[1].sess) == WIRED_SENDSESS_LOG);
     /* hystart_ack's srtt sample would otherwise arm pacing and block the
      * very next pump at this fixed now_ms; reset it so only the log/cwnd
@@ -17025,8 +17025,7 @@ static void test_srvrun_loss_and_retransmit_across_two_responses(void) {
      * packet-loss threshold, so the detector must requeue all of them
      * rather than silently drop them. */
     srvrun_feed_ack_range(
-        &c, pn0_b + WIRED_SENDSESS_LOG - 1, pn0_b + WIRED_SENDSESS_LOG - 1,
-        ctx.now_ms);
+        &c, pn0_b + WIRED_SENDSESS_LOG - 1, pn0_b + WIRED_SENDSESS_LOG - 1);
     srvrun_reap_losses_all(&cfg, &c, ctx.now_ms, &SRVRUN_LOSS_SPAN0);
     CHECK(c.resp[1].sess.requeue_n > 0);
     c.srtt_ms      = 0;
@@ -17055,7 +17054,7 @@ static void test_srvrun_loss_and_retransmit_across_two_responses(void) {
         found = 1;
       }
       if (found) {
-        srvrun_feed_ack_range(&c, lo, hi, ctx.now_ms);
+        srvrun_feed_ack_range(&c, lo, hi);
         c.srtt_ms      = 0;
         c.next_send_ms = 0;
       }
@@ -17088,7 +17087,7 @@ static void test_srvrun_pmtu_ack_raises_validated(void) {
     c.pmtu_probe_size    = PMTU_BASE + PMTU_STEP;
     c.pmtu_probe_sent_ms = 0;
 
-    srvrun_feed_ack_range(&c, probe_pn, probe_pn, 10);
+    srvrun_feed_ack_range(&c, probe_pn, probe_pn);
 
     CHECK(c.pmtu.validated == PMTU_BASE + PMTU_STEP);
     CHECK(c.pmtu_probe_pn == SRVRUN_PMTU_NO_PROBE);
@@ -17115,7 +17114,7 @@ static void test_srvrun_pmtu_ack_raises_armed_sessions(void) {
   c.pmtu_probe_pn      = c.l.tx_pn++;
   c.pmtu_probe_size    = PMTU_BASE + PMTU_STEP;
   c.pmtu_probe_sent_ms = 0;
-  srvrun_feed_ack_range(&c, c.pmtu_probe_pn, c.pmtu_probe_pn, 10);
+  srvrun_feed_ack_range(&c, c.pmtu_probe_pn, c.pmtu_probe_pn);
   CHECK(srvrun_mps(&c) == base + PMTU_STEP);
   CHECK(c.resp[0].sess.q.chunk == base + PMTU_STEP);
   CHECK(c.resp[1].sess.q.chunk == 0);
@@ -17144,7 +17143,7 @@ static void test_srvrun_pmtu_ack_outside_range_no_effect(void) {
     c.pmtu_probe_size    = PMTU_BASE + PMTU_STEP;
     c.pmtu_probe_sent_ms = 0;
 
-    srvrun_feed_ack_range(&c, probe_pn + 1, probe_pn + 5, 10);
+    srvrun_feed_ack_range(&c, probe_pn + 1, probe_pn + 5);
 
     CHECK(c.pmtu.validated == PMTU_BASE);
     CHECK(c.pmtu_probe_pn == probe_pn);
@@ -19948,9 +19947,11 @@ static void sr_wtsend_ack_all_inflight(
   c->l.ack_lo[0] = lo;
   c->l.ack_hi[0] = hi;
   c->l.ack_n     = 1;
-  srvrun_feed_ack_range(c, lo, hi, now);
-  srvrun_cc_on_acks(c, now); /* production order: srvrun_feed_acks */
+  c->ackstep     = (srvrun_ackstep){0};
+  srvrun_feed_ack_range(c, lo, hi);
+  srvrun_ackstep_scan(c, now); /* production order: srvrun_feed_acks */
   srvrun_rec_on_acks(c, now);
+  srvrun_ackstep_grow(c, now);
   c->srtt_ms      = 0;
   c->next_send_ms = 0;
 }
@@ -22854,7 +22855,7 @@ static void test_srvrun_wt_open_slot_exhaustion_and_reuse(void) {
     srvrun_state    st  = {g_srvrun_table, g_srvrun_state.conns};
     srvrun_step_ctx ctx = {&cfg, 0, &st, 1, 0};
     srvrun_pump_sess(&ctx, 0);
-    srvrun_feed_ack_range(c, 0, c->l.tx_pn, 1); /* covers every pn */
+    srvrun_feed_ack_range(c, 0, c->l.tx_pn); /* covers every pn */
   }
   srvrun_reap_wtsends(c);
   for (int i = 0; i < SRVRUN_WT_SEND_SLOTS; i++) {
@@ -24760,7 +24761,7 @@ static void test_srvrun_control_packets_kept_until_acked(void) {
   c->wt_stream_reset_n           = 1;
   srvrun_drain_wt_stream_reset(&cfg, c);
   CHECK(srvrun_slot_waiting(c)); /* app RESET_STREAM kept */
-  srvrun_feed_ack_range(c, 0, c->l.tx_pn, ctx.now_ms);
+  srvrun_feed_ack_range(c, 0, c->l.tx_pn);
   srvrun_send_stop_sending(&cfg, c, 8);
   CHECK(srvrun_slot_waiting(c)); /* STOP_SENDING kept */
 }
@@ -26110,7 +26111,7 @@ static void sr_wtsend_drive_all_acked(srvrun_conn* c) {
     pn++;
   }
   CHECK(pn > lo);
-  srvrun_feed_ack_range(c, lo, pn - 1, 0);
+  srvrun_feed_ack_range(c, lo, pn - 1);
 }
 
 /* A stream just opened on a live session's connection is in flight: the

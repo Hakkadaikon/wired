@@ -91,6 +91,18 @@ static void test_cc_persistent_ends_recovery(void) {
   CHECK(c.in_recovery == 1 && c.recovery_start == 160);
 }
 
+/* BBR keeps no recovery period (RFC 9002 7.3 leaves the controller's
+ * response to it): losses in two separate periods leave cwnd and the
+ * period state alone. */
+static void test_cc_loss_skips_bbr(void) {
+  cc c;
+  cc_init_algo(&c, CC_ALGO_BBR);
+  cc_on_loss(&c, 5, 100);
+  cc_on_loss(&c, 200, 300);
+  CHECK(c.cwnd == CC_INIT_WINDOW);
+  CHECK(c.in_recovery == 0 && c.recovery_start == 0);
+}
+
 /* BBR sizes cwnd from its own model; persistent congestion leaves it. */
 static void test_cc_persistent_skips_bbr(void) {
   cc c;
@@ -310,6 +322,7 @@ void test_cc(void) {
   test_cc_persistent_collapse();
   test_cc_persistent_ends_recovery();
   test_cc_persistent_skips_bbr();
+  test_cc_loss_skips_bbr();
   test_cc_bbr_no_estimate_yet();
   test_cc_pacing_floors_at_1ms_once_rtt_known();
   test_cc_pacing_zero_srtt_stays_unfloored();

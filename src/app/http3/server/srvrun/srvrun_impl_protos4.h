@@ -37,24 +37,23 @@ int  srvrun_pace_ok(const srvrun_step_ctx* ctx, const srvrun_conn* c);
 int  srvrun_pace_within_poll_tick(const srvrun_conn* c);
 void srvrun_pace_next(const srvrun_step_ctx* ctx, srvrun_conn* c);
 u64  srvrun_css_acked(const srvrun_conn* c, u64 bytes);
-void srvrun_hystart_range(
-    srvrun_conn* c, const wired_sendsess* sess, u64 lo, u64 hi, u64 now);
-u64 srvrun_range_hits(const wired_sendsess* sess, u64 lo, u64 hi);
-usz srvrun_reap_losses(
+void srvrun_hystart_ack(srvrun_conn* c, u64 pn, u64 sent_ms, u64 now);
+u64  srvrun_range_hits(const wired_sendsess* sess, u64 lo, u64 hi);
+usz  srvrun_reap_losses(
     const srvrun_cfg*  cfg,
     const srvrun_conn* c,
     wired_sendsess*    sess,
     u64                stream_id,
     u64                now_ms,
     srvrun_loss_span*  span);
-void srvrun_ack_range_wt(srvrun_conn* c, u64 lo, u64 hi, u64 now_ms);
-void srvrun_ack_range_resps(srvrun_conn* c, u64 lo, u64 hi, u64 now_ms);
+void srvrun_ack_range_wt(srvrun_conn* c, u64 lo, u64 hi);
+void srvrun_ack_range_resps(srvrun_conn* c, u64 lo, u64 hi);
 usz  srvrun_reap_losses_wt(
     const srvrun_cfg* cfg, srvrun_conn* c, u64 now_ms, srvrun_loss_span* span);
 usz srvrun_reap_losses_all(
     const srvrun_cfg* cfg, srvrun_conn* c, u64 now_ms, srvrun_loss_span* span);
 void srvrun_pmtu_reap_ack(srvrun_conn* c, u64 lo, u64 hi);
-void srvrun_feed_ack_range(srvrun_conn* c, u64 lo, u64 hi, u64 now_ms);
+void srvrun_feed_ack_range(srvrun_conn* c, u64 lo, u64 hi);
 void srvrun_feed_ecn(srvrun_conn* c, u64 largest_before, u64 now_ms);
 int  srvrun_loss_unbroken(
     const srvrun_conn* c, const srvrun_loss_span* s, u64 largest_before);
