@@ -201,10 +201,13 @@ static void test_srvrun_rec_control_packet_counts_inflight(void) {
      * and AEAD tag (16) at least. */
     i = sentmeta_find(&c.l.ackst.sent, c.l.tx_pn - 1);
     CHECK(i < SENTMETA_CAP);
-    CHECK(c.l.ackst.sent.pkts[i].sent_bytes >= 21u + c.l.cli_scid_len);
+    CHECK(c.l.ackst.sent.pkts[i].held == SRVRUN_CHUNK);
+    CHECK(
+        c.l.ackst.sent.pkts[i].sent_bytes >=
+        SRVRUN_CHUNK + 21u + c.l.cli_scid_len);
     CHECK(
         c.l.ackst.sent.total_in_flight ==
-        before + c.l.ackst.sent.pkts[i].sent_bytes);
+        before + c.l.ackst.sent.pkts[i].sent_bytes - SRVRUN_CHUNK);
     CHECK(
         srvrun_bytes_in_flight(&c) ==
         SRVRUN_CHUNK + c.l.ackst.sent.total_in_flight);
@@ -1388,6 +1391,103 @@ static void test_srvrun_dg_blocked_by_cwnd(void) {
   CHECK(srvrun_bytes_in_flight(&c) == dob.len); /* the whole packet */
 }
 
+/* One 1000-byte DATAGRAM-only packet sent at t; the bytes in flight it
+ * adds (RFC 9002 A.1 sent_bytes). */
+static u64 srvrec_dg(srvrun_conn* c, u64 t) {
+  u8         dg[1500] = {0};
+  wired_obuf dob      = obuf_of(dg, sizeof dg);
+  srvrun_cfg cfg      = srvrec_cfg();
+  u64        before   = srvrun_bytes_in_flight(c);
+  c->l.now_ms         = t;
+  CHECK(srvrun_send_datagram_now(&cfg, c, wired_span_of(dg, 1000), &dob));
+  return srvrun_bytes_in_flight(c) - before;
+}
+
+/* A bare NewReno connection, not application limited. */
+static void srvrec_reno(srvrun_conn* c, struct lp_fix* f) {
+  u8         obuf[1024];
+  wired_obuf ob = {obuf, sizeof obuf, 0};
+  srvrec_bare(c, f, &ob);
+  c->cc.algo        = CC_ALGO_NEWRENO;
+  c->cc.app_limited = 0;
+}
+
+/* Four DATAGRAM-only packets sent at 0 under NewReno; their bytes. */
+static u64 srvrec_dg_window(srvrun_conn* c, struct lp_fix* f) {
+  u64 w = 0;
+  srvrec_reno(c, f);
+  for (int i = 0; i < 4; i++) {
+    w += srvrec_dg(c, 0);
+  }
+  return w;
+}
+
+/* RFC 9002 7.3.1 / B.5 OnPacketsAcked: every acknowledged in-flight packet
+ * grows cwnd by its sent_bytes, stream data or not. Slow start: a window of
+ * four DATAGRAM-only packets acknowledged grows cwnd by their bytes, as
+ * the same bytes of STREAM packets do (test_srvrun_cc_no_growth_app_limited);
+ * congestion avoidance (cwnd = ssthresh = that window): by one max datagram
+ * size, as test_srvrun_rfc9002_ca_one_datagram_per_window. */
+static void test_srvrun_cc_grows_on_datagram_ack(void) {
+  struct lp_fix f;
+  srvrun_conn   c;
+  u64           w    = srvrec_dg_window(&c, &f);
+  u64           cwnd = c.cc.cwnd;
+  CHECK(w > 4000);
+  srvrec_ack(&c, 0, c.l.tx_pn - 1, 10);
+  CHECK(c.cc.cwnd == cwnd + w);
+  w             = srvrec_dg_window(&c, &f);
+  c.cc.cwnd     = w;
+  c.cc.ssthresh = w;
+  srvrec_ack(&c, 0, c.l.tx_pn - 1, 10);
+  CHECK(c.cc.cwnd == w + MAX_DATAGRAM);
+}
+
+/* RFC 9002 B.5: a packet grows cwnd once -- two ranges of one step covering
+ * it count it once, and an ACK of it in a later step grows nothing. */
+static void test_srvrun_cc_ack_counts_once(void) {
+  struct lp_fix f;
+  srvrun_conn   c;
+  u64           w       = srvrec_dg_window(&c, &f);
+  u64           cwnd    = c.cc.cwnd;
+  const u64     r[2][2] = {{0, c.l.tx_pn - 1}, {0, c.l.tx_pn - 1}};
+  srvrec_ack_n(&c, r, 2, 0, 10);
+  CHECK(c.cc.cwnd == cwnd + w);
+  srvrec_ack(&c, 0, c.l.tx_pn - 1, 20);
+  CHECK(c.cc.cwnd == cwnd + w);
+}
+
+/* RFC 9000 9.4: DATAGRAM packets sent before cc was reset for a new path
+ * (below mig.cc_from_pn) do not grow the new path's cwnd. */
+static void test_srvrun_cc_skips_old_path(void) {
+  struct lp_fix f;
+  srvrun_conn   c;
+  u64           cwnd;
+  (void)srvrec_dg_window(&c, &f);
+  c.mig.cc_from_pn = c.l.tx_pn;
+  cwnd             = c.cc.cwnd;
+  srvrec_ack(&c, 0, c.l.tx_pn - 1, 10);
+  CHECK(c.cc.cwnd == cwnd);
+}
+
+/* RFC 9002 B.5: an acked packet sent before the recovery period began
+ * (InCongestionRecovery(time_sent)) is skipped; one sent after it ends the
+ * period and grows cwnd by its own bytes only. */
+static void test_srvrun_cc_skips_pre_recovery(void) {
+  struct lp_fix f;
+  srvrun_conn   c;
+  u64           cwnd, b;
+  srvrec_reno(&c, &f);
+  (void)srvrec_dg(&c, 0);
+  c.cc.in_recovery    = 1;
+  c.cc.recovery_start = 5;
+  b                   = srvrec_dg(&c, 10);
+  cwnd                = c.cc.cwnd;
+  srvrec_ack(&c, 0, c.l.tx_pn - 1, 20);
+  CHECK(c.cc.in_recovery == 0);
+  CHECK(c.cc.cwnd == cwnd + b);
+}
+
 /* One pump pass of c at now_ms. */
 static void srvrec_pump(srvrun_conn* c, u64 now_ms) {
   srvrun_cfg      cfg = srvrec_cfg();
@@ -1422,10 +1522,65 @@ static void test_srvrun_cc_no_growth_app_limited(void) {
   CHECK(wired_sendsess_inflight(&c.resp[0].sess) == 2);
   CHECK(c.cc.app_limited == 0);
   w   = c.cc.cwnd;
-  pkt = SRVRUN_CHUNK + sentmeta_bytes(&c.l.ackst.sent, pn);
+  pkt = c.l.ackst.sent.pkts[sentmeta_find(&c.l.ackst.sent, pn)].sent_bytes;
   srvrec_ack(&c, pn, pn, 10);
   CHECK(pkt > SRVRUN_CHUNK);
-  CHECK(c.cc.cwnd == w + pkt); /* slow start: + acked packet bytes */
+  /* slow start: + the whole real-path STREAM packet, exactly once */
+  CHECK(c.cc.cwnd == w + pkt);
+}
+
+/* Fill c's sent-packet record with SENTMETA_CAP entries no ACK covers and
+ * nothing counts, so the packets sent next go unrecorded. */
+static void srvrec_record_full(srvrun_conn* c) {
+  for (u64 i = 0; i < SENTMETA_CAP; i++) {
+    CHECK(sentmeta_on_sent(
+        &c->l.ackst.sent, &(sentmeta_out){1000000 + i, 0, 0, 0, 0, 0}));
+  }
+}
+
+/* Two STREAM packets of resp[0] pumped at 0 with the record full, so
+ * neither is recorded; the first one's pn. */
+static u64 srvrec_unrecorded_pair(srvrun_conn* c, struct lp_fix* f) {
+  static u8  body[4 * SRVRUN_CHUNK];
+  u8         obuf[1024];
+  wired_obuf ob = {obuf, sizeof obuf, 0};
+  u64        pn;
+  srvrec_conn(c, f, body, sizeof body, &ob);
+  srvrec_record_full(c);
+  c->resp[0].stream_credit = sizeof body;
+  c->cc.cwnd               = 2 * srvrun_pkt_max(c);
+  pn                       = c->l.tx_pn;
+  srvrec_pump(c, 0);
+  CHECK(wired_sendsess_inflight(&c->resp[0].sess) == 2);
+  CHECK(sentmeta_find(&c->l.ackst.sent, pn) == SENTMETA_CAP);
+  CHECK(c->cc.app_limited == 0);
+  return pn;
+}
+
+/* RFC 9002 B.5 with more packets in flight than the record holds: a STREAM
+ * packet sentmeta_on_sent refused still grows cwnd by its slice once
+ * acknowledged (slow start stays exponential past SENTMETA_CAP). */
+static void test_srvrun_cc_grows_unrecorded_stream(void) {
+  struct lp_fix f;
+  srvrun_conn   c;
+  u64           pn = srvrec_unrecorded_pair(&c, &f);
+  u64           w  = c.cc.cwnd;
+  srvrec_ack(&c, pn, pn, 10);
+  CHECK(c.cc.cwnd == w + SRVRUN_CHUNK);
+}
+
+/* RFC 9002 B.5 on the unrecorded path too: a slice sent at or before the
+ * recovery period's start grows nothing and does not end the period. */
+static void test_srvrun_cc_unrecorded_skips_recovery(void) {
+  struct lp_fix f;
+  srvrun_conn   c;
+  u64           pn    = srvrec_unrecorded_pair(&c, &f);
+  u64           w     = c.cc.cwnd;
+  c.cc.in_recovery    = 1;
+  c.cc.recovery_start = 0; /* the slices went out at 0 */
+  srvrec_ack(&c, pn, pn, 10);
+  CHECK(c.cc.cwnd == w);
+  CHECK(c.cc.in_recovery == 1);
 }
 
 /* RFC 9002 7.8 (9002-071): a pass ended by pacing, with data left and the
@@ -1600,6 +1755,12 @@ static void test_srvrun_rec_skip_long_transfer_completes(void) {
 
 void test_srvrun_rec(void) {
   test_srvrun_rec_time_threshold_latest_rtt();
+  test_srvrun_cc_grows_on_datagram_ack();
+  test_srvrun_cc_ack_counts_once();
+  test_srvrun_cc_skips_old_path();
+  test_srvrun_cc_skips_pre_recovery();
+  test_srvrun_cc_grows_unrecorded_stream();
+  test_srvrun_cc_unrecorded_skips_recovery();
   test_srvrun_rec_granularity_floor();
   test_srvrun_rec_spurious_loss_not_resent();
   test_srvrun_rec_control_packet_counts_inflight();

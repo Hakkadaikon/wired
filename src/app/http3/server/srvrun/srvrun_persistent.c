@@ -38,6 +38,7 @@ void srvrun_feed_acks(
   for (usz i = 0; i < c->l.ack_n; i++) {
     srvrun_feed_ack_range(c, c->l.ack_lo[i], c->l.ack_hi[i], ctx->now_ms);
   }
+  srvrun_cc_on_acks(c, ctx->now_ms); /* before the record drops them */
   srvrun_rec_on_acks(c, ctx->now_ms);
   srvrun_feed_ecn(c, largest_before, ctx->now_ms);
   srvrun_loss_pass(cfg, c, ctx->now_ms, largest_before);

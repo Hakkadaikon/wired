@@ -7379,8 +7379,9 @@ static void test_srvrun_hystart_ends_slow_start(void) {
   c->up = 0;
 }
 
-/* RFC 9406 4.2: an ACK on the real accounting path (srvrun_cc_range) grows
- * cwnd by only a quarter of the acked bytes while in CSS. */
+/* RFC 9406 4.2: an ACK on the real accounting path (srvrun_cc_range, then
+ * the step's growth in srvrun_cc_on_acks) grows cwnd by only a quarter of
+ * the acked packet's bytes while in CSS. */
 static void test_srvrun_css_quarter_growth_on_ack(void) {
   srvrun_conn* c = &g_srvrun_state.conns[3];
   *c             = (srvrun_conn){0};
@@ -7394,8 +7395,11 @@ static void test_srvrun_css_quarter_growth_on_ack(void) {
     u64               w0 = c->cc.cwnd;
     CHECK(wired_sendsess_take(&c->resp[0].sess, &sl) == 1);
     CHECK(wired_sendsess_sent(&c->resp[0].sess, &sl, 0, 0) == 1);
+    sentmeta_on_sent(&c->l.ackst.sent, &(sentmeta_out){0, 0, 1, 1, 100, 1});
     c->l.tx_pn = 1;
+    c->l.ack_n = 1; /* ack_lo/hi[0] = 0 */
     srvrun_cc_range(c, &c->resp[0].sess, 0, 0, 40);
+    srvrun_cc_on_acks(c, 40);
     CHECK(c->cc.cwnd == w0 + 25);
   }
   c->up = 0;
@@ -16604,6 +16608,16 @@ static void test_srvrun_ack_ranges_batched_before_loss_pass(void) {
   }
 }
 
+/* Take resp[0]'s next slice and send it as pn at t, recorded in the
+ * sent-packet record too (the cc growth reads it, srvrun_cc_on_acks). */
+static void sr_take_sent_rec(srvrun_conn* c, u64 pn, u64 t) {
+  wired_sendq_slice sl;
+  CHECK(wired_sendsess_take(&c->resp[0].sess, &sl) == 1);
+  CHECK(wired_sendsess_sent(&c->resp[0].sess, &sl, pn, t) == 1);
+  sentmeta_on_sent(
+      &c->l.ackst.sent, &(sentmeta_out){pn, t, 1, 1, SRVRUN_CHUNK, 1});
+}
+
 /* RFC 9002 7.3.1/7.3.2: a loss event starts a new recovery period ONLY when
  * the lost packet was sent after the previous period began -- cwnd is
  * reduced once per period, keyed on the lost packet's own SEND time, not on
@@ -16630,14 +16644,12 @@ static void test_srvrun_pre_recovery_loss_keeps_cwnd(void) {
     srvrun_cfg cfg = {
         -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, &g_srvrun_env, 0, 0, 0,
         0,  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
-    srvrun_state      st  = {0, &c};
-    srvrun_step_ctx   ctx = {&cfg, 0, &st, 2000, 0};
-    wired_sendq_slice sl;
-    u64               w1, w2;
+    srvrun_state    st  = {0, &c};
+    srvrun_step_ctx ctx = {&cfg, 0, &st, 2000, 0};
+    u64             w1, w2;
     /* pns 0..7 all sent at t=1000, before any recovery period */
     for (u64 pn = 0; pn < 8; pn++) {
-      CHECK(wired_sendsess_take(&c.resp[0].sess, &sl) == 1);
-      CHECK(wired_sendsess_sent(&c.resp[0].sess, &sl, pn, 1000) == 1);
+      sr_take_sent_rec(&c, pn, 1000);
     }
     /* t1=2000: ACK pn 7 only -- pns 0..4 trip the packet threshold in one
      * batch; the (equal) send times all read 1000, so the one cc_on_loss
@@ -16655,8 +16667,7 @@ static void test_srvrun_pre_recovery_loss_keeps_cwnd(void) {
      * The SAME step's loss pass then declares pns 5,6 lost -- but they were
      * sent at 1000, BEFORE this recovery period, so cwnd must not shrink
      * again and the connection must stay out of recovery. */
-    CHECK(wired_sendsess_take(&c.resp[0].sess, &sl) == 1);
-    CHECK(wired_sendsess_sent(&c.resp[0].sess, &sl, 20, 3000) == 1);
+    sr_take_sent_rec(&c, 20, 3000);
     ctx.now_ms    = 4000;
     c.l.ack_lo[0] = 20;
     c.l.ack_hi[0] = 20;
@@ -16670,8 +16681,7 @@ static void test_srvrun_pre_recovery_loss_keeps_cwnd(void) {
      * at t=6000 is a fresh congestion signal -- cwnd halves again and a new
      * recovery period starts at t=6000. */
     for (u64 pn = 30; pn < 34; pn++) {
-      CHECK(wired_sendsess_take(&c.resp[0].sess, &sl) == 1);
-      CHECK(wired_sendsess_sent(&c.resp[0].sess, &sl, pn, 5000) == 1);
+      sr_take_sent_rec(&c, pn, 5000);
     }
     ctx.now_ms    = 6000;
     c.l.ack_lo[0] = 33;
@@ -19935,7 +19945,12 @@ static void sr_wtsend_ack_all_inflight(
   if (!found) {
     return;
   }
+  c->l.ack_lo[0] = lo;
+  c->l.ack_hi[0] = hi;
+  c->l.ack_n     = 1;
   srvrun_feed_ack_range(c, lo, hi, now);
+  srvrun_cc_on_acks(c, now); /* production order: srvrun_feed_acks */
+  srvrun_rec_on_acks(c, now);
   c->srtt_ms      = 0;
   c->next_send_ms = 0;
 }

@@ -14,6 +14,7 @@ typedef struct {
   u64 pn;            /**< packet number */
   u64 time_sent;     /**< send time, in the caller's clock unit */
   usz sent_bytes;    /**< packet size */
+  usz held;          /**< bytes of it counted elsewhere (sentmeta_uncount) */
   int ack_eliciting; /**< 1 if it carried an ack-eliciting frame */
   int in_flight;     /**< 1 if its bytes count in total_in_flight */
   int used;          /**< 1 while the slot holds a packet */
@@ -55,10 +56,6 @@ void sentmeta_reclaim(sentmeta* m, usz i);
  * total_in_flight -- their owner accounts for them some other way. No-op if
  * pn is not tracked or not in flight. */
 void sentmeta_uncount(sentmeta* m, u64 pn, usz n);
-
-/* The bytes pn still counts in total_in_flight, 0 if it is not tracked or
- * not in flight. */
-usz sentmeta_bytes(const sentmeta* m, u64 pn);
 
 /* Index of the first live slot at or after from, or SENTMETA_CAP when
  * there is none: for (i = sentmeta_next(m, 0); i < SENTMETA_CAP;

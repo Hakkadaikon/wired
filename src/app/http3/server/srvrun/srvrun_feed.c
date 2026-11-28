@@ -4,6 +4,8 @@ static usz srvrun_reap_losses_resps(
     const srvrun_cfg* cfg, srvrun_conn* c, u64 now_ms, srvrun_loss_span* span);
 static int srvrun_pmtu_probe_in_range(const srvrun_conn* c, u64 lo, u64 hi);
 static int srvrun_acked_between(const srvrun_conn* c, u64 lo, u64 hi);
+static int srvrun_cc_fresh(const srvrun_conn* c, const sentmeta_pkt* p);
+static int srvrun_cc_counts(const srvrun_conn* c, const sentmeta_pkt* p);
 
 /* The resp[] half of the loss pass. */
 static usz srvrun_reap_losses_resps(
@@ -60,6 +62,54 @@ void srvrun_feed_ack_range(srvrun_conn* c, u64 lo, u64 hi, u64 now_ms) {
   srvrun_ack_range_resps(c, lo, hi, now_ms);
   srvrun_rst_ack(c, lo, hi);
   srvrun_pmtu_reap_ack(c, lo, hi);
+}
+
+/* RFC 9002 B.5 InCongestionRecovery(sent_ms): sent before the current
+ * recovery period began. BBR keeps no recovery period of its own (its
+ * samples are fed regardless, cc_on_ack). */
+int srvrun_cc_recovering(const srvrun_conn* c, u64 sent_ms) {
+  return c->cc.algo != CC_ALGO_BBR && c->cc.in_recovery &&
+         sent_ms <= c->cc.recovery_start;
+}
+
+/* An in-flight packet this step acks; RFC 9000 9.4: not one sent before cc
+ * was reset for a new path. */
+static int srvrun_cc_fresh(const srvrun_conn* c, const sentmeta_pkt* p) {
+  return p->in_flight && p->pn >= c->mig.cc_from_pn &&
+         srvrun_pn_acked(c, p->pn);
+}
+
+/* RFC 9002 B.5: the acked packets that grow cwnd. */
+static int srvrun_cc_counts(const srvrun_conn* c, const sentmeta_pkt* p) {
+  return srvrun_cc_fresh(c, p) && !srvrun_cc_recovering(c, p->time_sent);
+}
+
+void srvrun_cc_grow(srvrun_conn* c, u64 bytes, u64 sent_ms, u64 now) {
+  if (bytes) {
+    cc_on_ack(&c->cc, srvrun_css_acked(c, bytes), sent_ms, now);
+  }
+}
+
+/* RFC 9002 7.3 / B.5 OnPacketsAcked: grow cwnd by the sent_bytes of every
+ * packet the step's ACKs newly acknowledge -- STREAM, DATAGRAM, control
+ * frames, PMTU probes alike, those sent before the recovery period left
+ * out -- in one call, so congestion avoidance's mss * acked / cwnd is not
+ * truncated per part. HyStart++'s CSS divisor applies (srvrun_css_acked).
+ * Runs before srvrun_rec_on_acks reclaims the packets from the record; a
+ * STREAM packet the full record refused is credited by its send session
+ * instead (srvrun_cc_unrecorded). */
+void srvrun_cc_on_acks(srvrun_conn* c, u64 now_ms) {
+  const sentmeta* m       = &c->l.ackst.sent;
+  u64             bytes   = 0;
+  u64             sent_ms = 0;
+  for (usz i = sentmeta_next(m, 0); i < SENTMETA_CAP;
+       i     = sentmeta_next(m, i + 1)) {
+    if (srvrun_cc_counts(c, &m->pkts[i])) {
+      bytes += m->pkts[i].sent_bytes;
+      sent_ms = u64_max(sent_ms, m->pkts[i].time_sent);
+    }
+  }
+  srvrun_cc_grow(c, bytes, sent_ms, now_ms);
 }
 
 /* Consume a step's ACK ranges, THEN run one loss pass over the whole

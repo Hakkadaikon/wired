@@ -47,10 +47,15 @@ static void sentmeta_store(sentmeta_pkt* p, const sentmeta_out* pkt) {
   p->ack_eliciting = pkt->ack_eliciting != 0;
   p->in_flight     = pkt->in_flight != 0;
   p->sent_bytes    = pkt->sent_bytes;
+  p->held          = 0;
   p->used          = 1;
   p->app           = pkt->app != 0;
 }
 
+/* shortcut: a packet sent while all SENTMETA_CAP slots are live is not
+ * recorded (callers ignore the 0), so its non-STREAM bytes are not in
+ * flight and grow no cwnd (a STREAM slice is still credited by its send
+ * session); grow the cap or evict if that ever matters. */
 int sentmeta_on_sent(sentmeta* m, const sentmeta_out* pkt) {
   usz i = sentmeta_free_slot(m);
   if (i == SENTMETA_CAP) {
@@ -67,7 +72,7 @@ int sentmeta_on_sent(sentmeta* m, const sentmeta_out* pkt) {
 
 void sentmeta_reclaim(sentmeta* m, usz i) {
   if (m->pkts[i].in_flight) {
-    m->total_in_flight -= m->pkts[i].sent_bytes;
+    m->total_in_flight -= m->pkts[i].sent_bytes - m->pkts[i].held;
   }
   m->pkts[i].used = 0;
   m->live[i / 64] &= ~((u64)1 << (i % 64));
@@ -82,21 +87,12 @@ usz sentmeta_find(const sentmeta* m, u64 pn) {
   return i;
 }
 
-/* shortcut: a packet sent while all SENTMETA_CAP slots were live was never
- * recorded (sentmeta_on_sent's 0 is ignored), so its overhead is neither in
- * flight nor credited here; grow the cap or evict once 256 in-flight 1-RTT
- * packets per connection is reachable. */
-usz sentmeta_bytes(const sentmeta* m, u64 pn) {
-  usz i = sentmeta_find(m, pn);
-  return i < SENTMETA_CAP && m->pkts[i].in_flight ? m->pkts[i].sent_bytes : 0;
-}
-
 void sentmeta_uncount(sentmeta* m, u64 pn, usz n) {
   usz i = sentmeta_find(m, pn);
   if (i >= SENTMETA_CAP || !m->pkts[i].in_flight) {
     return;
   }
-  n = (usz)u64_min(n, m->pkts[i].sent_bytes);
-  m->pkts[i].sent_bytes -= n;
+  n = (usz)u64_min(n, m->pkts[i].sent_bytes - m->pkts[i].held);
+  m->pkts[i].held += n;
   m->total_in_flight -= n;
 }

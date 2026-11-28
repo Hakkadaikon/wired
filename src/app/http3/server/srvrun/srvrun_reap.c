@@ -2,8 +2,10 @@
 #include "common/bytes/util/bits.h"
 
 static void srvrun_ecn_note_acked(srvrun_conn* c, u64 hits, u64 newest_ms);
-static usz  srvrun_pkt_overhead(
-    const srvrun_conn* c, const wired_sendsess* sess, u64 lo, u64 hi);
+static int  srvrun_cc_unrecorded(
+    const srvrun_conn* c, const wired_sent_slice* e, u64 lo, u64 hi);
+static void srvrun_cc_unrecorded_ack(
+    srvrun_conn* c, const wired_sendsess* sess, u64 lo, u64 hi, u64 now_ms);
 static void srvrun_cc_sample(
     srvrun_conn* c, wired_sendsess* sess, u64 lo, u64 hi, u64 now_ms);
 static void srvrun_cc_range(
@@ -23,18 +25,35 @@ static void srvrun_ecn_note_acked(srvrun_conn* c, u64 hits, u64 newest_ms) {
   }
 }
 
-/* RFC 9002 A.1 sent_bytes: the rest of each packet of sess [lo, hi]
- * acknowledges beyond its STREAM slice -- headers, other frames, AEAD tag
- * -- which the sent-packet record still holds (srvrun_slice_logged). */
-static usz srvrun_pkt_overhead(
-    const srvrun_conn* c, const wired_sendsess* sess, u64 lo, u64 hi) {
-  usz n = 0;
+/* A slice of sess [lo, hi] acks that grows cwnd but whose packet the full
+ * sent-packet record refused (sentmeta_on_sent), so srvrun_cc_on_acks
+ * cannot see it.
+ * shortcut: a lost slice the full requeue (requeue_n >= WIRED_SENDSESS_LOG)
+ * could not take stays in flight while its record is reclaimed, so a late
+ * ACK of it grows cwnd by that one slice here; rare and bounded, so left
+ * as is. */
+static int srvrun_cc_unrecorded(
+    const srvrun_conn* c, const wired_sent_slice* e, u64 lo, u64 hi) {
+  return wired_sendsess_covered(e, lo, hi) &&
+         !srvrun_cc_recovering(c, e->sent_ms) &&
+         sentmeta_find(&c->l.ackst.sent, e->pn) == SENTMETA_CAP;
+}
+
+/* RFC 9002 B.5 for those packets: their slices, the rest of the packet
+ * being unknown. More packets can be in flight than SENTMETA_CAP (every
+ * send session logs WIRED_SENDSESS_LOG), and without this slow start
+ * would stop growing there. */
+static void srvrun_cc_unrecorded_ack(
+    srvrun_conn* c, const wired_sendsess* sess, u64 lo, u64 hi, u64 now_ms) {
+  u64 bytes   = 0;
+  u64 sent_ms = 0;
   for (usz i = 0; i < sess->log_hi; i++) {
-    if (wired_sendsess_covered(&sess->log[i], lo, hi)) {
-      n += sentmeta_bytes(&c->l.ackst.sent, sess->log[i].pn);
+    if (srvrun_cc_unrecorded(c, &sess->log[i], lo, hi)) {
+      bytes += sess->log[i].sl.len;
+      sent_ms = u64_max(sent_ms, sess->log[i].sent_ms);
     }
   }
-  return n;
+  srvrun_cc_grow(c, bytes, sent_ms, now_ms);
 }
 
 /* The ECN and congestion inputs of the packets [lo, hi] acked (the RTT
@@ -53,11 +72,7 @@ static void srvrun_cc_sample(
   srvrun_pmtu_note_ack(c, bytes, hits, hi);
   if (bytes) {
     srvrun_hystart_range(c, sess, lo, hi, now_ms);
-    /* RFC 9002 7.3: the window grows by whole packets, not slices */
-    cc_on_ack(
-        &c->cc,
-        srvrun_css_acked(c, bytes + srvrun_pkt_overhead(c, sess, lo, hi)),
-        newest, now_ms);
+    srvrun_cc_unrecorded_ack(c, sess, lo, hi, now_ms);
   }
 }
 

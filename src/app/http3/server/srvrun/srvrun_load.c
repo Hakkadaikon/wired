@@ -10,7 +10,6 @@
 
 static u32 srvrun_reset_limit(const srvrun_cfg* cfg);
 static int srvrun_reset_flooded(const srvrun_cfg* cfg, const srvrun_conn* c);
-static int srvrun_pn_acked(const srvrun_conn* c, u64 pn);
 static int srvrun_ack_hits_sent(const srvrun_conn* c);
 static int srvrun_sess_hit(int in_use, const wired_sendsess* s, u64 lo, u64 hi);
 static int srvrun_sess_acked(const srvrun_conn* c, u64 lo, u64 hi);
@@ -47,7 +46,7 @@ static int srvrun_reset_flooded(const srvrun_cfg* cfg, const srvrun_conn* c) {
 }
 
 /* 1 if one of this step's ACK ranges covers pn. */
-static int srvrun_pn_acked(const srvrun_conn* c, u64 pn) {
+int srvrun_pn_acked(const srvrun_conn* c, u64 pn) {
   int hit = 0;
   for (usz r = 0; r < c->l.ack_n; r++) {
     hit |= u64_pn1_in(pn + 1, c->l.ack_lo[r], c->l.ack_hi[r]);
