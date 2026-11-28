@@ -172,6 +172,7 @@ int srvrun_serve_boot(const srvrun_step_ctx* ctx, int slot, wired_mspan dg) {
   }
   if (srvrun_is_boot_retransmit(c, dg)) {
     srvrun_boot_on_client_initial(ctx, c, dg);
+    srvrun_reap_peer_closed(ctx, slot);
     return 1;
   }
   return srvrun_boot_hold_early(c, dg);

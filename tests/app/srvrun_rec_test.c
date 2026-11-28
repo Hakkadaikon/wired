@@ -1092,6 +1092,61 @@ static void test_srvrun_boot_ack_only_initial_releases_tail(void) {
   CHECK(srvrun_test_send_count() == 1);
 }
 
+/* A client packet under k (byte0 as srvrec_client_pkt) carrying one
+ * CONNECTION_CLOSE (is_app: 0x1d, else 0x1c), led by a PING when ping is
+ * set (an ack-eliciting close), PADDING after it. */
+static usz srvrec_client_close(
+    const srvrun_conn*  c,
+    const initial_keys* k,
+    u8                  byte0,
+    u8                  is_app,
+    u8                  ping,
+    u8*                 out) {
+  conn_close_frame cc       = {is_app, 0x0a, 0, 0, 0};
+  u8               pl[1170] = {0};
+  pl[0]                     = ping; /* 0x01 PING, or 0x00 PADDING */
+  CHECK(frame_put_conn_close(pl + 1, sizeof pl - 1, &cc) != 0);
+  return srvrec_client_pkt(
+      c, k, byte0, wired_span_of(pl, byte0 == 0xc0 ? sizeof pl : 24), out);
+}
+
+/* RFC 9000 10.2.2: a CONNECTION_CLOSE on a boot slot (flight out, not
+ * confirmed) enters draining -- the held tail an ACK-only Initial would
+ * release stays unsent, the slot is freed, no boot PTO fires after and a
+ * delayed copy to the same scid draws nothing (the ghost absorbs it). */
+static void srvrec_boot_close_case(u8 byte0, u8 is_app, u8 ping) {
+  srvrec_bootfix      f;
+  u8                  dg[PMTU_MAX], late[PMTU_MAX];
+  usz                 n, ln;
+  initial_keys        ck = srvrec_client_ini_keys();
+  const initial_keys* k  = &ck;
+  srvrec_boot(&f, 3 * 1220, 0, 0);
+  f.c->boot_dgram_sent = 0;
+  f.c->boot_tx_bytes   = 3 * f.c->boot_rx_bytes - 100;
+  if (byte0 == 0xe0) {
+    CHECK(keysched_get(&f.c->s.sched, KS_CLIENT_HS, &k) == 1);
+  }
+  n  = srvrec_client_close(f.c, k, byte0, is_app, ping, dg);
+  ln = srvrec_client_close(f.c, k, byte0, is_app, ping, late);
+  srvrun_test_reset_send_count();
+  srvrun_serve(&f.ctx, wired_mspan_of(dg, n));
+  CHECK(srvrun_test_send_count() == 0);
+  CHECK(srvrun_slot_busy(f.c) == 0);
+  f.ctx.now_ms = SRVRUN_BOOT_RESEND_CAP_MS;
+  srvrun_boot_pto_slot(&f.ctx, 0);
+  srvrun_serve(&f.ctx, wired_mspan_of(late, ln));
+  CHECK(srvrun_test_send_count() == 0);
+}
+
+static void test_srvrun_boot_peer_close_drains(void) {
+  srvrec_boot_close_case(0xc0, 0, 0);
+  srvrec_boot_close_case(0xc0, 1, 0);
+  srvrec_boot_close_case(0xc0, 0, 0x01); /* CLOSE + PING: ack-eliciting */
+  /* characterisation: a Handshake close already took the step path
+   * (srvrun_step_and_reap) before the boot Initial fix */
+  srvrec_boot_close_case(0xe0, 0, 0);
+}
+
 /* RFC 9001 4.1.3: a client Initial reaching a slot whose Handshake keys are
  * installed, with CRYPTO past the ClientHello, closes the connection with
  * PROTOCOL_VIOLATION; RFC 9000 13.3: one inside the ClientHello is a
@@ -1534,6 +1589,7 @@ void test_srvrun_rec(void) {
   test_srvrun_boot_pto_prefers_held_tail();
   test_srvrun_boot_pto_skips_partially_acked();
   test_srvrun_boot_ack_only_initial_releases_tail();
+  test_srvrun_boot_peer_close_drains();
   test_srvrun_late_initial_crypto_past_ch_closes();
   test_srvrun_pto_restarts_on_send();
   test_srvrun_pto_count_resets_on_ack();

@@ -161,11 +161,30 @@ static int srvrun_boot_ini_ack_only(srvrun_conn* c, wired_mspan dg) {
     return 0;
   }
   wired_server_crypto_level_ok(&c->s, LEVEL_INITIAL, out.payload);
+  /* RFC 9000 10.2.2 / RFC 9001 7: an Initial close drains the boot too.
+   * shortcut: only the datagram's first Initial is opened, so a CLOSE in a
+   * second coalesced Initial is missed; walk them all if a peer does that. */
+  c->l.peer_closed |= srvloop_has_close(out.payload, &c->l.peer_close_code);
   if (srvrun_boot_ini_newly_acked(c, out.payload, pn)) {
     c->boot_ini_acked = 1;
     c->boot_pto_count = 0; /* RFC 9002 6.2.1: reset on an acknowledgment */
   }
   return !framewalk_kinds_ack_eliciting(framewalk_kinds(out.payload));
+}
+
+/* An Initial carrying a peer CONNECTION_CLOSE (RFC 9000 10.2.2: nothing
+ * more is sent) or only ACKs asks for no resend; an ACK-only one's bytes
+ * raised the budget a held tail may need (RFC 9000 8.1). 1 iff quiet. */
+static int srvrun_boot_ini_quiet(
+    const srvrun_step_ctx* ctx, srvrun_conn* c, wired_mspan dg) {
+  int ack_only = srvrun_boot_ini_ack_only(c, dg);
+  if (c->l.peer_closed) {
+    return 1;
+  }
+  if (ack_only) {
+    srvrun_boot_release_pending(ctx, c);
+  }
+  return ack_only;
 }
 
 /* A client Initial on a slot whose flight is out: an ACK-only one is no
@@ -177,9 +196,7 @@ static int srvrun_boot_ini_ack_only(srvrun_conn* c, wired_mspan dg) {
 void srvrun_boot_on_client_initial(
     const srvrun_step_ctx* ctx, srvrun_conn* c, wired_mspan dg) {
   srvrun_boot_flip_from_dcid(ctx, c, dg);
-  if (srvrun_boot_ini_ack_only(c, dg)) {
-    /* RFC 9000 8.1: its bytes raised the budget a held tail may need */
-    srvrun_boot_release_pending(ctx, c);
+  if (srvrun_boot_ini_quiet(ctx, c, dg)) {
     return;
   }
   if (srvrun_close_on_hs_error(ctx->cfg, c)) {
