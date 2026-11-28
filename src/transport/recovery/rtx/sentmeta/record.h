@@ -56,6 +56,10 @@ void sentmeta_reclaim(sentmeta* m, usz i);
  * pn is not tracked or not in flight. */
 void sentmeta_uncount(sentmeta* m, u64 pn, usz n);
 
+/* The bytes pn still counts in total_in_flight, 0 if it is not tracked or
+ * not in flight. */
+usz sentmeta_bytes(const sentmeta* m, u64 pn);
+
 /* Index of the first live slot at or after from, or SENTMETA_CAP when
  * there is none: for (i = sentmeta_next(m, 0); i < SENTMETA_CAP;
  * i = sentmeta_next(m, i + 1)) visits the live slots in index order, also

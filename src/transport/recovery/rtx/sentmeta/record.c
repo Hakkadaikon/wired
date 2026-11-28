@@ -82,6 +82,15 @@ usz sentmeta_find(const sentmeta* m, u64 pn) {
   return i;
 }
 
+/* shortcut: a packet sent while all SENTMETA_CAP slots were live was never
+ * recorded (sentmeta_on_sent's 0 is ignored), so its overhead is neither in
+ * flight nor credited here; grow the cap or evict once 256 in-flight 1-RTT
+ * packets per connection is reachable. */
+usz sentmeta_bytes(const sentmeta* m, u64 pn) {
+  usz i = sentmeta_find(m, pn);
+  return i < SENTMETA_CAP && m->pkts[i].in_flight ? m->pkts[i].sent_bytes : 0;
+}
+
 void sentmeta_uncount(sentmeta* m, u64 pn, usz n) {
   usz i = sentmeta_find(m, pn);
   if (i >= SENTMETA_CAP || !m->pkts[i].in_flight) {
