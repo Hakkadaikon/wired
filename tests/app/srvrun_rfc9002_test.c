@@ -110,7 +110,7 @@ static void test_srvrun_rfc9002_pto_probes_ack_eliciting(void) {
   srvrec_conn(&c, &f, body, sizeof body, &ob);
   sr_net_open(&n, &c);
   c.resp[0].stream_credit = sizeof body;
-  c.cc.cwnd               = SRVRUN_CHUNK; /* room for one slice */
+  c.cc.cwnd               = srvrun_pkt_max(&c); /* room for one packet */
   rfcpin_pump(&c, n.sfd, 0);
   CHECK(rfcpin_drain_eliciting(&f, n.afd) == 1);
   rfcpin_pto_tick(&c, n.sfd, srvrun_pto_deadline_ms(&c, 0));
@@ -238,26 +238,64 @@ static void test_srvrun_rfc9002_ack_only_not_in_flight(void) {
   }
 }
 
-/* RFC 9002 7.3.3 (9002-058): in congestion avoidance an ACK of one whole
- * window grows cwnd by exactly one max datagram size: cwnd = ssthresh =
- * four slices, all four acknowledged in one ACK -> inc = 1200 * 4400 / 4400
- * = 1200 (B.5). The bytes credited are the acknowledged slices' (the
- * session log's unit). */
+/* Pump resp[0] of a fresh connection (body, n bytes) once under cwnd and
+ * sum the datagrams that left (UDP payload: the QUIC packets, RFC 9002 A.1
+ * sent_bytes); *pkts receives how many. */
+static usz rfcpin_wire_bytes(
+    srvrun_conn* c, struct lp_fix* f, u8* body, usz n, u64 cwnd, int* pkts) {
+  u8         obuf[1024], pkt[PMTU_MAX];
+  wired_obuf ob = {obuf, sizeof obuf, 0};
+  sr_net     net;
+  usz        sum = 0, k;
+  srvrec_conn(c, f, body, n, &ob);
+  sr_net_open(&net, c);
+  c->resp[0].stream_credit = n;
+  c->cc.algo               = CC_ALGO_NEWRENO;
+  c->cc.cwnd               = cwnd;
+  rfcpin_pump(c, net.sfd, 0);
+  *pkts = 0;
+  while ((k = rfcpin_recv(net.afd, pkt)) != 0) {
+    sum += k;
+    ++*pkts;
+  }
+  sr_net_close(&net);
+  return sum;
+}
+
+/* RFC 9002 7 / A.1 (9002-044): bytes in flight -- whole packets, QUIC
+ * framing and AEAD tag included -- never exceed cwnd. Every window from
+ * four slices to four slices + 300 bytes (it crosses the point where a
+ * slice-sized room admits a packet the window cannot hold): the datagrams
+ * one pump pass puts on the wire sum to at most cwnd. */
+static void test_srvrun_rfc9002_wire_bytes_within_cwnd(void) {
+  static u8     body[8 * SRVRUN_CHUNK];
+  struct lp_fix f;
+  srvrun_conn   c;
+  int           pkts;
+  for (u64 w = 4 * SRVRUN_CHUNK; w <= 4 * SRVRUN_CHUNK + 300; w += 10) {
+    usz sum = rfcpin_wire_bytes(&c, &f, body, sizeof body, w, &pkts);
+    CHECK(pkts >= 3);
+    CHECK(sum <= w);
+  }
+}
+
+/* RFC 9002 7.3.3 / B.5 (9002-058): in congestion avoidance an ACK of one
+ * whole window grows cwnd by exactly one max datagram size, the window
+ * counted in packet bytes: four packets of W bytes on the wire, cwnd =
+ * ssthresh = W, all four acknowledged in one ACK -> inc = 1200 * W / W =
+ * 1200. Credited with the slices alone (4400 < W) it grows less. */
 static void test_srvrun_rfc9002_ca_one_datagram_per_window(void) {
   static u8     body[4 * SRVRUN_CHUNK];
   struct lp_fix f;
   srvrun_conn   c;
-  u8            obuf[1024];
-  wired_obuf    ob = {obuf, sizeof obuf, 0};
-  u64           w  = 4 * SRVRUN_CHUNK;
-  srvrec_conn(&c, &f, body, sizeof body, &ob);
-  for (u64 pn = 100; pn < 104; pn++) {
-    srvrec_log(&c, pn, 1);
-  }
+  int           pkts;
+  u64 w = rfcpin_wire_bytes(&c, &f, body, sizeof body, 1u << 20, &pkts);
+  CHECK(pkts == 4);
+  CHECK(w > sizeof body);
   c.cc.cwnd        = w;
   c.cc.ssthresh    = w;
   c.cc.app_limited = 0;
-  srvrec_ack(&c, 100, 103, 10);
+  srvrec_ack(&c, 0, c.l.tx_pn - 1, 10);
   CHECK(c.cc.cwnd == w + MAX_DATAGRAM);
 }
 
@@ -347,6 +385,7 @@ void test_srvrun_rfc9002(void) {
   test_srvrun_rfc9002_pto_probes_ack_eliciting();
   test_srvrun_rfc9002_boot_probes_eliciting_at_level();
   test_srvrun_rfc9002_ack_only_not_in_flight();
+  test_srvrun_rfc9002_wire_bytes_within_cwnd();
   test_srvrun_rfc9002_ca_one_datagram_per_window();
   test_srvrun_rfc9002_losses_after_first_acked();
   test_srvrun_rfc9002_largest_acked_never_regresses();

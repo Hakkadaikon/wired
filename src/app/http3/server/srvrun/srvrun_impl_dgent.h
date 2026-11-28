@@ -3,6 +3,7 @@
 
 #include "app/datagram/dgpriority/dgpriority.h"
 #include "common/platform/sys/syscall.h"
+#include "transport/conn/cid/pmtu/pmtu.h"
 
 /* RFC 9297 5 / RFC 9221 5: one queued session-addressed HTTP Datagram
  * (wired_server_wt_send_datagram_to) -- the qsid prefix is already applied
@@ -15,7 +16,7 @@
  * its payload -- short header (1 flag byte + up to a 20-byte DCID + up to a
  * 4-byte packet number, RFC 9000 17.3.1) + the 16-byte AEAD tag (RFC 9001
  * 5.3) + the DATAGRAM frame type and a 2-byte length (RFC 9221 4). */
-#define SRVRUN_DG_PKT_OVERHEAD (1 + 20 + 4 + 16 + 1 + 2)
+#define SRVRUN_DG_PKT_OVERHEAD (PMTU_OVERHEAD + 1 + 2)
 
 typedef struct {
   int conn_slot; /**< target connection's slot index in env->conns */

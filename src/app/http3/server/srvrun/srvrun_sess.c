@@ -40,9 +40,10 @@ static int srvrun_cwnd_has_room(const srvrun_conn* c) {
   return c->l.ackst.probe_n || srvrun_cwnd_fits(c);
 }
 
-/* 1 when the window itself has room for one more chunk. */
+/* 1 when the window itself has room for one more packet (RFC 9002 7:
+ * bytes in flight -- whole packets -- MUST NOT exceed cwnd). */
 static int srvrun_cwnd_fits(const srvrun_conn* c) {
-  return srvrun_bytes_in_flight(c) + srvrun_mps(c) <= c->cc.cwnd;
+  return srvrun_bytes_in_flight(c) + srvrun_pkt_max(c) <= c->cc.cwnd;
 }
 
 /* RFC 9002 7.8: after a send pass the window is underutilized when it

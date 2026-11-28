@@ -1237,7 +1237,7 @@ static void test_srvrun_pto_probe_sends_new_data(void) {
   srvrun_state  st  = {0, &c};
   srvrec_conn(&c, &f, body, sizeof body, &ob);
   c.resp[0].stream_credit = sizeof body;
-  c.cc.cwnd               = SRVRUN_CHUNK; /* room for one slice */
+  c.cc.cwnd               = srvrun_pkt_max(&c); /* room for one packet */
   {
     srvrun_step_ctx ctx = {&cfg, 0, &st, 0, 0};
     c.l.now_ms          = 0;
@@ -1299,6 +1299,44 @@ static void test_srvrun_datagram_carries_pending_ack(void) {
   dob                        = obuf_of(dg, sizeof dg);
   srvrun_send_datagram_now(&cfg, &c, wired_span_of(dg, room - 9), &dob);
   CHECK(c.l.app_ack_policy.pending == 1);
+}
+
+/* A pending App-space ACK of 21 ranges (every other pn 0..40). */
+static void srvrec_ack_pending_ranges(srvrun_conn* c) {
+  for (u64 pn = 0; pn <= 40; pn += 2) {
+    pnspaces_on_recv(&c->l.ack_recv, PNS_APP, pn);
+  }
+  c->l.app_ack_policy.pending = 1;
+}
+
+/* RFC 9002 7 / RFC 9221 5.4: the ACK a DATAGRAM's packet carries counts
+ * against cwnd too. A window with room for the bare 10-byte DATAGRAM's
+ * packet only: the packet that leaves, if any, fits it. A wide window
+ * proves the ACK did ride (the packet outgrows the narrow one). */
+static void test_srvrun_dg_piggyback_within_cwnd(void) {
+  struct lp_fix f;
+  srvrun_conn   c;
+  u8            obuf[1024], dg[1500] = {0};
+  wired_obuf    ob  = {obuf, sizeof obuf, 0};
+  wired_obuf    dob = obuf_of(dg, sizeof dg);
+  srvrun_cfg    cfg = srvrec_cfg();
+  u64           w   = PMTU_OVERHEAD + 1 + 1 + 10; /* header, tag, frame */
+  int           sent;
+  srvrec_bare(&c, &f, &ob);
+  c.l.now_ms = 0;
+  srvrec_ack_pending_ranges(&c);
+  c.cc.cwnd = w;
+  sent      = srvrun_send_datagram_now(&cfg, &c, wired_span_of(dg, 10), &dob);
+  CHECK(sent);
+  CHECK(dob.len <= w);
+  CHECK(c.l.app_ack_policy.pending == 1); /* the ACK waits */
+  CHECK(srvrun_bytes_in_flight(&c) <= w);
+  srvrec_bare(&c, &f, &ob);
+  srvrec_ack_pending_ranges(&c);
+  dob = obuf_of(dg, sizeof dg);
+  CHECK(srvrun_send_datagram_now(&cfg, &c, wired_span_of(dg, 10), &dob));
+  CHECK(c.l.app_ack_policy.pending == 0);
+  CHECK(dob.len > w);
 }
 
 /* RFC 9221 5.2 (9221-028) / RFC 9002 6.2.4: an unacknowledged DATAGRAM-only
@@ -1368,7 +1406,7 @@ static void test_srvrun_cc_no_growth_app_limited(void) {
   srvrun_conn   c;
   u8            obuf[1024];
   wired_obuf    ob = {obuf, sizeof obuf, 0};
-  u64           w, pn;
+  u64           w, pn, pkt;
   srvrec_conn(&c, &f, body, SRVRUN_CHUNK, &ob);
   pn = c.l.tx_pn;
   srvrec_pump(&c, 0);
@@ -1378,14 +1416,16 @@ static void test_srvrun_cc_no_growth_app_limited(void) {
   CHECK(c.cc.cwnd == w);
   srvrec_conn(&c, &f, body, sizeof body, &ob);
   c.resp[0].stream_credit = sizeof body;
-  c.cc.cwnd               = 2 * SRVRUN_CHUNK + 100; /* two packets */
+  c.cc.cwnd               = 2 * srvrun_pkt_max(&c); /* two packets */
   pn                      = c.l.tx_pn;
   srvrec_pump(&c, 0);
   CHECK(wired_sendsess_inflight(&c.resp[0].sess) == 2);
   CHECK(c.cc.app_limited == 0);
-  w = c.cc.cwnd;
+  w   = c.cc.cwnd;
+  pkt = SRVRUN_CHUNK + sentmeta_bytes(&c.l.ackst.sent, pn);
   srvrec_ack(&c, pn, pn, 10);
-  CHECK(c.cc.cwnd == w + SRVRUN_CHUNK); /* slow start: + acked bytes */
+  CHECK(pkt > SRVRUN_CHUNK);
+  CHECK(c.cc.cwnd == w + pkt); /* slow start: + acked packet bytes */
 }
 
 /* RFC 9002 7.8 (9002-071): a pass ended by pacing, with data left and the
@@ -1426,7 +1466,7 @@ static void srvrec_dg_vs_stream(srvrun_conn* c, int datagram_first) {
   c->wt.state                            = WIRED_WT_ESTABLISHED;
   c->wt.connect_stream_id                = 4;
   CHECK(srvrun_queue_datagram(c, wired_span_of(dg, sizeof dg)) == 1);
-  c->cc.cwnd                  = SRVRUN_CHUNK;
+  c->cc.cwnd                  = srvrun_pkt_max(c);
   c->l.now_ms                 = 0;
   g_srvrun_env.datagram_first = datagram_first;
   srvrun_sess_on_step(&ctx, 0);
@@ -1466,7 +1506,8 @@ static void test_srvrun_dg_pending_by_urgency(void) {
   CHECK(srvrun_queue_datagram_prio(&c, wired_span_of(a, sizeof a), 3) == 1);
   CHECK(srvrun_queue_datagram_prio(&c, wired_span_of(b, sizeof b), 0) == 1);
   CHECK(srvrun_queue_datagram_prio(&c, wired_span_of(d, sizeof d), 3) == 1);
-  c.cc.cwnd  = 1 + 2 + 1 + sizeof a; /* one frame: type, length, qsid, a */
+  /* one packet: header and tag, then type, length, qsid, a */
+  c.cc.cwnd  = PMTU_OVERHEAD + 1 + 2 + 1 + sizeof a;
   c.l.now_ms = 0;
   srvrun_sess_on_step(&ctx, 0);
   CHECK(c.dg_pending == 2);
@@ -1597,6 +1638,7 @@ void test_srvrun_rec(void) {
   test_srvrun_pto_probe_retransmits_when_no_new_data();
   test_srvrun_pto_pings_datagram_only();
   test_srvrun_datagram_carries_pending_ack();
+  test_srvrun_dg_piggyback_within_cwnd();
   test_srvrun_dg_blocked_by_cwnd();
   test_srvrun_cc_no_growth_app_limited();
   test_srvrun_cc_paced_not_app_limited();

@@ -278,6 +278,7 @@ wired_span srvrun_dcid(wired_mspan dg, u8 short_hdr_len);
 
 int  srvrun_conn_is_raw(const srvrun_conn* c);
 usz  srvrun_mps(const srvrun_conn* c);
+usz  srvrun_pkt_max(const srvrun_conn* c);
 void srvrun_qlog_sent(const srvrun_cfg* cfg, const srvrun_conn* c, usz bytes);
 void srvrun_qlog_recv(
     const srvrun_cfg* cfg, const srvrun_conn* c, u64 pn, usz bytes);

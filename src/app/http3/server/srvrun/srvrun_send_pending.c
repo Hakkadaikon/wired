@@ -2,6 +2,7 @@
 
 static usz srvrun_dg_room(const srvrun_conn* c, usz cap);
 static usz srvrun_dg_ack_peek(srvrun_conn* c, usz data_n, u8* pl, usz room);
+static int srvrun_dg_ack_fits(const srvrun_conn* c, usz n, usz room);
 static int srvrun_dg_emit(
     const srvrun_cfg* cfg, srvrun_conn* c, const wired_obuf* out, usz al);
 static int srvrun_dg_build(
@@ -29,23 +30,25 @@ static usz srvrun_dg_room(const srvrun_conn* c, usz cap) {
 }
 
 /* Build the DATAGRAM frame into plb when the congestion window has room
- * for it (RFC 9221 5.4: DATAGRAM frames are congestion controlled; a
- * refused one is delayed by the pending queue, dropped by the ring). */
+ * for its packet -- frame, short header and AEAD tag (RFC 9221 5.4:
+ * DATAGRAM frames are congestion controlled; a refused one is delayed by
+ * the pending queue, dropped by the ring). A piggybacked ACK's bytes are
+ * bounded before this, by srvrun_dg_ack_peek / srvrun_dg_ack_fits. */
 static int srvrun_dg_build(
     const srvrun_conn*    c,
     wired_span            data,
     const dgdeliver_opts* o,
     wired_obuf*           plb) {
   return dgdeliver_frame(data, o, plb) &&
-         srvrun_bytes_in_flight(c) + plb->len <= c->cc.cwnd;
+         srvrun_bytes_in_flight(c) + plb->len + PMTU_OVERHEAD <= c->cc.cwnd;
 }
 
 /* RFC 9221 5.4: 1 iff a DATAGRAM of len payload bytes cannot fit the
  * congestion window now (frame type + an 8-byte Length bound included).
- * Frame bytes, not SRVRUN_DG_PKT_OVERHEAD: it mirrors srvrun_dg_build's
- * frame-only window check, so an entry admitted here is not refused there. */
+ * Frame bytes plus PMTU_OVERHEAD: it mirrors srvrun_dg_build's window
+ * check, so an entry admitted here is not refused there. */
 int srvrun_dg_cwnd_blocked(const srvrun_conn* c, usz len) {
-  return srvrun_bytes_in_flight(c) + len + 9 > c->cc.cwnd;
+  return srvrun_bytes_in_flight(c) + len + 9 + PMTU_OVERHEAD > c->cc.cwnd;
 }
 
 /* Seal one QUIC DATAGRAM (RFC 9221 5) carrying data into a 1-RTT packet and
@@ -67,11 +70,18 @@ int srvrun_dg_cwnd_blocked(const srvrun_conn* c, usz len) {
  * Length bound included). A hub's fan-out sends to a connection far more
  * often than that connection's own packets fall due for an ACK, so this
  * takes the place of most ACK-only packets. Returns the ACK bytes written,
- * 0 when nothing is pending or it does not fit (the DATAGRAM then goes
- * bare and the ACK stays pending). */
+ * 0 when nothing is pending or it does not fit the packet or the window
+ * (the DATAGRAM then goes bare and the ACK stays pending; RFC 9002 7: the
+ * ACK's bytes count in flight too). */
 static usz srvrun_dg_ack_peek(srvrun_conn* c, usz data_n, u8* pl, usz room) {
   usz al = wired_srvloop_ack_peek(&c->l, pl, SRVRUN_ACK_ROOM);
-  return al + data_n + 9 <= room ? al : 0;
+  return srvrun_dg_ack_fits(c, al + data_n + 9, room) ? al : 0;
+}
+
+/* 1 when n plaintext bytes fit both the packet's room and the window. */
+static int srvrun_dg_ack_fits(const srvrun_conn* c, usz n, usz room) {
+  return n <= room &&
+         srvrun_bytes_in_flight(c) + n + PMTU_OVERHEAD <= c->cc.cwnd;
 }
 
 /* The sealed DATAGRAM packet goes out; a piggybacked ACK (al != 0) is

@@ -2,6 +2,8 @@
 #include "common/bytes/util/bits.h"
 
 static void srvrun_ecn_note_acked(srvrun_conn* c, u64 hits, u64 newest_ms);
+static usz  srvrun_pkt_overhead(
+    const srvrun_conn* c, const wired_sendsess* sess, u64 lo, u64 hi);
 static void srvrun_cc_sample(
     srvrun_conn* c, wired_sendsess* sess, u64 lo, u64 hi, u64 now_ms);
 static void srvrun_cc_range(
@@ -21,6 +23,20 @@ static void srvrun_ecn_note_acked(srvrun_conn* c, u64 hits, u64 newest_ms) {
   }
 }
 
+/* RFC 9002 A.1 sent_bytes: the rest of each packet of sess [lo, hi]
+ * acknowledges beyond its STREAM slice -- headers, other frames, AEAD tag
+ * -- which the sent-packet record still holds (srvrun_slice_logged). */
+static usz srvrun_pkt_overhead(
+    const srvrun_conn* c, const wired_sendsess* sess, u64 lo, u64 hi) {
+  usz n = 0;
+  for (usz i = 0; i < sess->log_hi; i++) {
+    if (wired_sendsess_covered(&sess->log[i], lo, hi)) {
+      n += sentmeta_bytes(&c->l.ackst.sent, sess->log[i].pn);
+    }
+  }
+  return n;
+}
+
 /* The ECN and congestion inputs of the packets [lo, hi] acked (the RTT
  * sample is per ACK frame, srvrun_rec_on_acks). */
 static void srvrun_cc_sample(
@@ -37,7 +53,11 @@ static void srvrun_cc_sample(
   srvrun_pmtu_note_ack(c, bytes, hits, hi);
   if (bytes) {
     srvrun_hystart_range(c, sess, lo, hi, now_ms);
-    cc_on_ack(&c->cc, srvrun_css_acked(c, bytes), newest, now_ms);
+    /* RFC 9002 7.3: the window grows by whole packets, not slices */
+    cc_on_ack(
+        &c->cc,
+        srvrun_css_acked(c, bytes + srvrun_pkt_overhead(c, sess, lo, hi)),
+        newest, now_ms);
   }
 }
 

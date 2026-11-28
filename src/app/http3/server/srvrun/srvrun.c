@@ -33,6 +33,13 @@ usz srvrun_mps(const srvrun_conn* c) {
                            : SRVRUN_CHUNK;
 }
 
+/* The largest 1-RTT packet a slice can make: a full chunk, its STREAM
+ * header, the short header and the AEAD tag (RFC 9002 7: the unit cwnd
+ * must have room for). */
+usz srvrun_pkt_max(const srvrun_conn* c) {
+  return srvrun_mps(c) + SRVRUN_STREAM_HDR_MAX + PMTU_OVERHEAD;
+}
+
 /* The one process-wide instance wired_server_run/wired_server_run_opt drive
  * -- a single-threaded server needs exactly one. wired_srvrun_serve_env lets
  * a caller supply its own instead, for more than one independent loop. */
