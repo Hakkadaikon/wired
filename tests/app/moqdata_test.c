@@ -477,7 +477,7 @@ static void test_moqdata_obj_put(void) {
 /* TEST: a one-chunk blob frames as the basic golden stream: Type 0x70,
  * alias 1, Group 0, one Object "hi" (FIRST_OBJECT set, ID Delta 0). */
 static void test_moqdata_blob_build_golden(void) {
-  u8  out[MOQDATA_BLOB_WIRE_CAP(2)];
+  u8  out[G_MOQT_DATA_SUBGROUP_STREAM_BASIC_LEN];
   usz n = moqdata_blob_build(
       wired_mspan_of(out, sizeof out), 1, wired_span_of((const u8*)"hi", 2));
   CHECK(span_eq(
@@ -594,6 +594,50 @@ static void test_moqdata_blob_build_rejects_empty_and_short_buf(void) {
       moqdata_blob_build(
           wired_mspan_of(small, sizeof small), 8,
           wired_span_of(g_moqdata_blob, 100)) == 0);
+}
+
+/* blob_build into wire[0..cap) with wire pre-filled by a 0xA5 sentinel. */
+static usz moqdata_test_blob_build_sentinel(usz cap, usz n) {
+  for (usz i = 0; i < sizeof g_moqdata_blob_wire; i++) {
+    g_moqdata_blob_wire[i] = 0xA5;
+  }
+  return moqdata_blob_build(
+      wired_mspan_of(g_moqdata_blob_wire, cap), 8,
+      wired_span_of(g_moqdata_blob, n));
+}
+
+static int moqdata_test_blob_wire_untouched(void) {
+  for (usz i = 0; i < sizeof g_moqdata_blob_wire; i++) {
+    if (g_moqdata_blob_wire[i] != 0xA5) {
+      return 0;
+    }
+  }
+  return 1;
+}
+
+/* Issue #312: all-or-nothing. Every cap below the framed length fails
+ * leaving buf untouched; the exact length reproduces the reference. */
+static void moqdata_test_blob_all_or_nothing_n(usz n) {
+  usz total = moqdata_test_blob_build_sentinel(sizeof g_moqdata_blob_wire, n);
+  CHECK(total > n);
+  for (usz i = 0; i < total; i++) {
+    g_moqdata_blob_back[i] = g_moqdata_blob_wire[i];
+  }
+  const usz caps[] = {total - 1, total - 2, total / 2, 3, 1, 0};
+  for (usz k = 0; k < sizeof caps / sizeof caps[0]; k++) {
+    CHECK(moqdata_test_blob_build_sentinel(caps[k], n) == 0);
+    CHECK(moqdata_test_blob_wire_untouched());
+  }
+  CHECK(moqdata_test_blob_build_sentinel(total, n) == total);
+  CHECK(ct_diffn(g_moqdata_blob_wire, g_moqdata_blob_back, total) == 0);
+}
+
+static void test_moqdata_blob_build_all_or_nothing(void) {
+  moqdata_test_blob_all_or_nothing_n(2);
+  moqdata_test_blob_all_or_nothing_n(127); /* 1/2-byte Length varint edge */
+  moqdata_test_blob_all_or_nothing_n(128);
+  moqdata_test_blob_all_or_nothing_n(MOQDATA_BLOB_CHUNK - 1);
+  moqdata_test_blob_all_or_nothing_n(MOQDATA_BLOB_CHUNK + 1);
 }
 
 static void check_obj_take_rejects(const u8* in, usz n, u64 type) {
@@ -718,6 +762,7 @@ void test_moqdata(void) {
   test_moqdata_put_cut_short();
   test_moqdata_blob_build_roundtrip_at_boundaries();
   test_moqdata_blob_build_rejects_empty_and_short_buf();
+  test_moqdata_blob_build_all_or_nothing();
   test_moqdata_classify_golden();
   test_moqdata_classify_truncated();
   test_moqdata_type_valid_golden();

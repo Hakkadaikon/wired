@@ -8,6 +8,9 @@ static int moqdata_blob_put_objects(wired_mspan buf, usz* at, wired_span blob);
 static int moqdata_blob_put_header(wired_mspan buf, usz* at, u64 track_alias);
 static int moqdata_blob_put_all(
     wired_mspan buf, usz* at, u64 track_alias, wired_span blob);
+static usz moqdata_blob_objs_len(usz n);
+static usz moqdata_blob_hdr_len(u64 track_alias);
+static int moqdata_blob_fits(wired_mspan buf, u64 track_alias, wired_span b);
 
 static int moqdata_span_copy(wired_mspan buf, usz* at, wired_span payload) {
   if (payload.n > buf.n - *at) {
@@ -96,9 +99,36 @@ static int moqdata_blob_put_all(
          moqdata_blob_put_objects(buf, at, blob);
 }
 
+/* Framed length of the Objects: Delta(1) + Length varint + payload each. */
+static usz moqdata_blob_objs_len(usz n) {
+  usz t = 0;
+  for (usz pos = 0; pos < n;) {
+    usz len = moqdata_blob_chunk_len(n - pos);
+    t += 1 + moqvi_len(len) + len;
+    pos += len;
+  }
+  return t;
+}
+
+/* Header length, learned by framing it into a scratch of the worst case;
+ * (usz)-1 (never fits) if even that fails. */
+static usz moqdata_blob_hdr_len(u64 track_alias) {
+  u8  s[MOQDATA_MSG_OVERHEAD];
+  usz at = 0;
+  if (!moqdata_blob_put_header(wired_mspan_of(s, sizeof s), &at, track_alias)) {
+    return (usz)-1;
+  }
+  return at;
+}
+
+static int moqdata_blob_fits(wired_mspan buf, u64 track_alias, wired_span b) {
+  usz h = moqdata_blob_hdr_len(track_alias);
+  return b.n != 0 && h <= buf.n && moqdata_blob_objs_len(b.n) <= buf.n - h;
+}
+
 usz moqdata_blob_build(wired_mspan buf, u64 track_alias, wired_span blob) {
   usz at = 0;
-  if (blob.n == 0) {
+  if (!moqdata_blob_fits(buf, track_alias, blob)) {
     return 0;
   }
   if (!moqdata_blob_put_all(buf, &at, track_alias, blob)) {

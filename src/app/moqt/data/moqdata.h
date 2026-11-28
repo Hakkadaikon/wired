@@ -212,7 +212,7 @@ int moqdata_obj_put_status(wired_mspan buf, usz* off, u64 id_delta, u64 status);
  * @param track_alias Track Alias carried by the header
  * @param blob the bytes to frame (non-empty)
  * @return framed length, or 0 when blob is empty or buf is too small (buf
- *   may then hold a partial write) */
+ *   is then left untouched) */
 usz moqdata_blob_build(wired_mspan buf, u64 track_alias, wired_span blob);
 
 #endif
