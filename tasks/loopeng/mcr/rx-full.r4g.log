@@ -1,0 +1,82 @@
+# 1148 mutants on /home/hakkadaikon/repos/hakkadaikon/wired/tasks/loopeng/MoqtChatRooms.tla
+SURVIVOR   lt->le#4@11892 line=260 region=design :: /\ evicted' = IF rst[r] = "live" /\ gid[gnext] # NoRoom /\ gage[gnext] :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:pass _limit:pass _cachefull:pass _gone:pass
+SURVIVOR   lt->le#10@22080 line=491 region=design :: /\ evicted' = {q \in evicted : lastEnd[q] + 1 < Gone} :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:pass _limit:pass _cachefull:pass _gone:pass
+EQ-property-text lt->le#11@32993 line=735 region=property :: \A j \in GSlots : gid[j] # NoRoom /\ gage[j] < Gone]_vars :: main:pass
+invalid    gt->ge#10@2714 line=51 region=design :: [] k = "gone" -> "room-ended" :: main:invalid
+invalid    gt->ge#27@4038 line=70 region=design :: [] t = "tC"  -> T("p2", "C", "p2", TRUE,  "open", "d2")  \* p2 creates :: main:invalid
+invalid    gt->ge#122@32671 line=730 region=property :: /\ gage' = [j \in GSlots |-> IF gid[j] # NoRoom THEN Min(gage[j] + 1,  :: main:invalid
+invalid    gt->ge#130@35596 line=781 region=property :: [] OTHER -> "?") :: main:invalid
+invalid    gt->ge#135@35915 line=786 region=property :: [] k = "gone"    -> (t = NoTok \/ spendable) /\ gone /\ blocked :: main:invalid
+killed     eq->neq#12@2704 line=51 region=design :: [] k = "gone" -> "room-ended" :: main:violation
+SURVIVOR   eq->neq#23@4029 line=70 region=design :: [] t = "tC"  -> T("p2", "C", "p2", TRUE,  "open", "d2")  \* p2 creates :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:pass _limit:pass _cachefull:pass
+UNVERIFIED eq->neq#60@7954 line=168 region=design :: /\ evicted = {} :: main:error
+killed     eq->neq#80@9696 line=209 region=design :: IF rst[r] = "live" :: main:violation
+UNVERIFIED eq->neq#81@9720 line=210 region=design :: THEN /\ gid' = [gid EXCEPT ![gnext] = RoomId(r)] :: main:error
+invalid    eq->neq#82@9743 line=210 region=design :: THEN /\ gid' = [gid EXCEPT ![gnext] = RoomId(r)] :: main:invalid
+UNVERIFIED eq->neq#83@9772 line=211 region=design :: /\ gage' = [gage EXCEPT ![gnext] = 0] :: main:error
+invalid    eq->neq#84@9796 line=211 region=design :: /\ gage' = [gage EXCEPT ![gnext] = 0] :: main:invalid
+UNVERIFIED eq->neq#85@9818 line=212 region=design :: /\ gnext' = (gnext % GoneCap) + 1 :: main:error
+UNVERIFIED eq->neq#106@10999 line=243 region=design :: IF r = NoSlot \/ rst[r] = "ending" THEN IF Recently(q) THEN "gone" ELS :: main:error
+killed     eq->neq#107@11018 line=243 region=design :: IF r = NoSlot \/ rst[r] = "ending" THEN IF Recently(q) THEN "gone" ELS :: main:violation
+UNVERIFIED eq->neq#117@11746 line=259 region=design :: /\ lastEnd' = IF rst[r] = "live" THEN [lastEnd EXCEPT ![RoomId(r)] = 0 :: main:error
+killed     eq->neq#118@11758 line=259 region=design :: /\ lastEnd' = IF rst[r] = "live" THEN [lastEnd EXCEPT ![RoomId(r)] = 0 :: main:violation
+invalid    eq->neq#119@11801 line=259 region=design :: /\ lastEnd' = IF rst[r] = "live" THEN [lastEnd EXCEPT ![RoomId(r)] = 0 :: main:invalid
+UNVERIFIED eq->neq#120@11833 line=260 region=design :: /\ evicted' = IF rst[r] = "live" /\ gid[gnext] # NoRoom /\ gage[gnext] :: main:error
+SURVIVOR   eq->neq#121@11845 line=260 region=design :: /\ evicted' = IF rst[r] = "live" /\ gid[gnext] # NoRoom /\ gage[gnext] :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:pass _limit:pass _cachefull:pass _gone:pass
+UNVERIFIED eq->neq#228@22046 line=491 region=design :: /\ evicted' = {q \in evicted : lastEnd[q] + 1 < Gone} :: main:error
+SURVIVOR   eq->neq#279@27127 line=602 region=design :: RingScenario == \A s \in Sessions : (sst[s] = "gone" => sreq[s].k = "n :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:pass _limit:pass _cachefull:pass
+SURVIVOR   eq->neq#280@27149 line=602 region=design :: RingScenario == \A s \in Sessions : (sst[s] = "gone" => sreq[s].k = "n :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:pass _limit:pass _cachefull:pass
+SURVIVOR   eq->neq#281@27170 line=602 region=design :: RingScenario == \A s \in Sessions : (sst[s] = "gone" => sreq[s].k = "n :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:pass _limit:pass _cachefull:pass
+killed     eq->neq#326@32256 line=721 region=property :: IF rst[r] # "live" THEN gid' = gid /\ gage' = gage :: main:violation
+killed     eq->neq#327@32271 line=721 region=property :: IF rst[r] # "live" THEN gid' = gid /\ gage' = gage :: main:violation
+killed     eq->neq#330@32535 line=727 region=property :: [][\/ gid' = gid /\ gage' = gage :: main:violation
+killed     eq->neq#331@32550 line=727 region=property :: [][\/ gid' = gid /\ gage' = gage :: main:violation
+killed     eq->neq#332@32603 line=728 region=property :: \/ \E r \in Slots : Active(r) /\ rst'[r] = "ending" :: main:violation
+killed     eq->neq#333@32630 line=729 region=property :: \/ /\ gid' = gid :: main:violation
+killed     eq->neq#334@32653 line=730 region=property :: /\ gage' = [j \in GSlots |-> IF gid[j] # NoRoom THEN Min(gage[j] + 1,  :: main:violation
+killed     eq->neq#353@34696 line=770 region=property :: r == IF \E x \in Slots : rst[x] # "free" /\ Tok(rtok[x]).room = q :: main:violation
+UNVERIFIED eq->neq#354@34781 line=771 region=property :: THEN CHOOSE x \in Slots : rst[x] # "free" /\ Tok(rtok[x]).room = q ELS :: main:error
+UNVERIFIED eq->neq#357@35049 line=775 region=property :: gone == r = NoSlot \/ rst[r] = "ending" IN :: main:error
+killed     eq->neq#358@35068 line=775 region=property :: gone == r = NoSlot \/ rst[r] = "ending" IN :: main:violation
+killed     eq->neq#370@35902 line=786 region=property :: [] k = "gone"    -> (t = NoTok \/ spendable) /\ gone /\ blocked :: main:violation
+killed     eq->neq#371@35920 line=786 region=property :: [] k = "gone"    -> (t = NoTok \/ spendable) /\ gone /\ blocked :: main:violation
+killed     eq->neq#382@36624 line=794 region=property :: \/ /\ ~gone /\ Host(r) = h :: main:violation
+killed     eq->neq#383@36678 line=795 region=property :: /\ rst[r] = "verifying" /\ (t = NoTok \/ pk # Host(r)) :: main:violation
+EQ-property-text eq->neq#384@36698 line=795 region=property :: /\ rst[r] = "verifying" /\ (t = NoTok \/ pk # Host(r)) :: main:pass
+SURVIVOR   and->or#11@1374 line=21 region=design :: /\ Gone \in Nat \ {0} :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:pass _limit:pass _cachefull:pass
+SURVIVOR   and->or#46@6783 line=131 region=design :: /\ evicted \subseteq RoomIds :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:pass _limit:pass _cachefull:pass
+UNVERIFIED and->or#81@7943 line=168 region=design :: /\ evicted = {} :: main:error
+SURVIVOR   and->or#99@9712 line=210 region=design :: THEN /\ gid' = [gid EXCEPT ![gnext] = RoomId(r)] :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:pass _limit:pass _cachefull:pass _gone:pass
+invalid    and->or#100@9763 line=211 region=design :: /\ gage' = [gage EXCEPT ![gnext] = 0] :: main:invalid
+UNVERIFIED and->or#101@9808 line=212 region=design :: /\ gnext' = (gnext % GoneCap) + 1 :: main:error
+invalid    and->or#125@11551 line=256 region=design :: /\ NoteGone(r) :: main:invalid
+UNVERIFIED and->or#126@11734 line=259 region=design :: /\ lastEnd' = IF rst[r] = "live" THEN [lastEnd EXCEPT ![RoomId(r)] = 0 :: main:error
+UNVERIFIED and->or#127@11821 line=260 region=design :: /\ evicted' = IF rst[r] = "live" /\ gid[gnext] # NoRoom /\ gage[gnext] :: main:error
+invalid    and->or#128@11854 line=260 region=design :: /\ evicted' = IF rst[r] = "live" /\ gid[gnext] # NoRoom /\ gage[gnext] :: main:invalid
+invalid    and->or#129@11877 line=260 region=design :: /\ evicted' = IF rst[r] = "live" /\ gid[gnext] # NoRoom /\ gage[gnext] :: main:invalid
+invalid    and->or#291@22034 line=491 region=design :: /\ evicted' = {q \in evicted : lastEnd[q] + 1 < Gone} :: main:invalid
+SURVIVOR   and->or#356@27159 line=602 region=design :: RingScenario == \A s \in Sessions : (sst[s] = "gone" => sreq[s].k = "n :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:pass _limit:pass _cachefull:pass
+EQ-property-text and->or#393@32262 line=721 region=property :: IF rst[r] # "live" THEN gid' = gid /\ gage' = gage :: main:pass
+EQ-property-text and->or#395@32541 line=727 region=property :: [][\/ gid' = gid /\ gage' = gage :: main:pass
+EQ-property-text and->or#396@32592 line=728 region=property :: \/ \E r \in Slots : Active(r) /\ rst'[r] = "ending" :: main:pass
+EQ-property-text and->or#397@32622 line=729 region=property :: \/ /\ gid' = gid :: main:pass
+EQ-first-bullet and->or#398@32644 line=730 region=property :: /\ gage' = [j \in GSlots |-> IF gid[j] # NoRoom THEN Min(gage[j] + 1,  :: main:pass
+killed     and->or#399@32917 line=734 region=property :: [][(\E q \in RoomIds : q \in evicted' /\ q \notin evicted) => :: main:violation
+EQ-property-text and->or#400@32982 line=735 region=property :: \A j \in GSlots : gid[j] # NoRoom /\ gage[j] < Gone]_vars :: main:pass
+UNVERIFIED and->or#419@34675 line=770 region=property :: r == IF \E x \in Slots : rst[x] # "free" /\ Tok(rtok[x]).room = q :: main:error
+EQ-property-text and->or#420@34760 line=771 region=property :: THEN CHOOSE x \in Slots : rst[x] # "free" /\ Tok(rtok[x]).room = q ELS :: main:pass
+invalid    and->or#433@35942 line=786 region=property :: [] k = "gone"    -> (t = NoTok \/ spendable) /\ gone /\ blocked :: main:invalid
+invalid    and->or#434@35950 line=786 region=property :: [] k = "gone"    -> (t = NoTok \/ spendable) /\ gone /\ blocked :: main:invalid
+invalid    and->or#443@36218 line=789 region=property :: /\ ~blocked :: main:invalid
+EQ-first-bullet and->or#449@36541 line=793 region=property :: /\ \/ gone /\ ~blocked :: main:pass
+EQ-property-text and->or#450@36552 line=793 region=property :: /\ \/ gone /\ ~blocked :: main:pass
+EQ-property-text and->or#451@36604 line=794 region=property :: \/ /\ ~gone /\ Host(r) = h :: main:pass
+EQ-property-text and->or#452@36613 line=794 region=property :: \/ /\ ~gone /\ Host(r) = h :: main:pass
+invalid    and->or#453@36668 line=795 region=property :: /\ rst[r] = "verifying" /\ (t = NoTok \/ pk # Host(r)) :: main:invalid
+EQ-property-text and->or#454@36692 line=795 region=property :: /\ rst[r] = "verifying" /\ (t = NoTok \/ pk # Host(r)) :: main:pass
+invalid    and->or#456@36817 line=797 region=property :: /\ ~gone /\ Host(r) # h :: main:invalid
+EQ-property-text and->or#457@36826 line=797 region=property :: /\ ~gone /\ Host(r) # h :: main:pass
+killed     plus->minus#1@9838 line=212 region=design :: /\ gnext' = (gnext % GoneCap) + 1 :: main:violation
+SURVIVOR   plus->minus#9@22076 line=491 region=design :: /\ evicted' = {q \in evicted : lastEnd[q] + 1 < Gone} :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:pass _limit:pass _cachefull:pass _gone:pass
+killed     plus->minus#14@32709 line=730 region=property :: /\ gage' = [j \in GSlots |-> IF gid[j] # NoRoom THEN Min(gage[j] + 1,  :: main:violation
+rx-done

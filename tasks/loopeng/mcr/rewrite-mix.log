@@ -1,0 +1,59 @@
+MANUAL           eq->neq#4@1700 line=37 :: CASE t = "tA1" -> T("p1", "A", "p1", TRUE,  "open", "d1")  \* p1 creates A
+MANUAL           eq->neq#5@1777 line=38 :: [] t = "tA2" -> T("p1", "A", "p1", TRUE,  "open", "d1")  \* p1 re-signs (reconnect)
+MANUAL           eq->neq#7@1947 line=40 :: [] t = "tJ"  -> T("p1", "B", "p2", FALSE, "open", "d1")  \* p1 joins B
+MANUAL           eq->neq#8@2022 line=41 :: [] t = "tXA" -> T("pX", "A", "pX", TRUE,  "open", "d1")  \* pX re-creates A, claims d1
+MANUAL           eq->neq#9@2113 line=42 :: [] t = "tXB" -> T("pX", "B", "p2", FALSE, "open", "d1")  \* pX joins auth B
+MANUAL           eq->neq#12@4070 line=88 :: /\ rst = [r \in Slots |-> "free"]
+MANUAL           eq->neq#13@4107 line=89 :: /\ rtok = [r \in Slots |-> NoTok]
+MANUAL           eq->neq#14@4144 line=90 :: /\ rinst = [r \in Slots |-> NoSess]
+MANUAL           eq->neq#15@4180 line=91 :: /\ mem = [r \in Slots |-> {}]
+MANUAL           eq->neq#16@4214 line=92 :: /\ claim = [r \in Slots |-> [i \in PIds |-> NoSess]]
+MANUAL           eq->neq#17@4267 line=93 :: /\ age = [r \in Slots |-> 0]
+MANUAL           eq->neq#18@4300 line=94 :: /\ alone = [r \in Slots |-> Off]
+MANUAL           eq->neq#19@4335 line=95 :: /\ empty = [r \in Slots |-> Off]
+MANUAL           eq->neq#20@4369 line=96 :: /\ vage = [r \in Slots |-> 0]
+MANUAL           eq->neq#21@4401 line=97 :: /\ seen = [r \in Slots |-> 0]
+MANUAL           eq->neq#22@4432 line=98 :: /\ why = [r \in Slots |-> "none"]
+MANUAL           eq->neq#23@4468 line=99 :: /\ sst = [s \in Sessions |-> "idle"]
+MANUAL           eq->neq#24@4509 line=100 :: /\ sroom = [s \in Sessions |-> NoSlot]
+MANUAL           eq->neq#25@4549 line=101 :: /\ stok = [s \in Sessions |-> NoTok]
+MANUAL           eq->neq#26@4588 line=102 :: /\ spid = [s \in Sessions |-> NoId]
+MANUAL           eq->neq#27@4629 line=103 :: /\ sreason = [s \in Sessions |-> ""]
+MANUAL           eq->neq#28@4666 line=104 :: /\ shost = [s \in Sessions |-> "nohost"]
+MANUAL           eq->neq#29@4709 line=105 :: /\ cache = {}
+MANUAL           eq->neq#30@4725 line=106 :: /\ fresh = [t \in TokIds |-> TRUE]
+MANUAL           eq->neq#31@4761 line=107 :: /\ pend = {}
+MANUAL           eq->neq#32@4780 line=108 :: /\ verified = {}
+MANUAL           eq->neq#33@4795 line=109 :: /\ accN = [t \in TokIds |-> 0]
+MANUAL           eq->neq#34@4829 line=110 :: /\ freeN = [s \in Sessions |-> 0]
+MANUAL           eq->neq#35@4866 line=111 :: /\ endedI = {}
+MANUAL           eq->neq#36@4881 line=112 :: /\ hend = [r \in Slots |-> 0]
+MANUAL           eq->neq#38@5348 line=124 :: THEN CHOOSE r \in Slots : Occupied(r) /\ RoomId(r) = q
+MANUAL           eq->neq#80@7342 line=179 :: /\ LET r == CHOOSE x \in Slots : rst[x] = "free" IN
+MANUAL           eq->neq#117@10865 line=274 :: /\ sst[s] = "member" /\ Active(r) /\ spid[s] = NoId /\ claim[r][i] = NoSess
+MANUAL           eq->neq#124@11287 line=283 :: /\ sst[s] = "member" /\ Active(r) /\ spid[s] = NoId
+MANUAL           eq->neq#199@18722 line=464 :: /\ \A s \in Sessions : sst[s] = "member" => s \in mem[sroom[s]]
+MANUAL           eq->neq#207@19355 line=483 :: \A r \in Slots : rst[r] = "live" => <<Dom(r), Host(r)>> \in Owns
+MANUAL           and->or#49@4873 line=112 :: /\ hend = [r \in Slots |-> 0]
+MANUAL           and->or#50@5267 line=123 :: SlotOf(q) == IF \E r \in Slots : Occupied(r) /\ RoomId(r) = q
+MANUAL           and->or#69@6294 line=149 :: /\ ~\E r \in Slots : Active(r) /\ (Host(r) = Tok(t).pk \/ Dom(r) = Tok(t).dom)
+MANUAL           and->or#87@7302 line=179 :: /\ LET r == CHOOSE x \in Slots : rst[x] = "free" IN
+MANUAL           and->or#99@7832 line=191 :: /\ Admit(s, r, t, Tok(t).host)
+MANUAL           and->or#113@8381 line=204 :: /\ LET r == SlotOf(Tok(t).room) IN
+MANUAL           and->or#115@8456 line=206 :: /\ Admit(s, r, t, Tok(t).host)
+MANUAL           and->or#123@8820 line=214 :: /\ Refuse(s) /\ Accept(t)
+MANUAL           and->or#291@19534 line=489 :: /\ \A r \in Slots : Occupied(r) /\ Mode(r) = "auth" =>
+SURVIVOR         and->or#108@8159 line=199 rewrite='reset seen to Init' MoqtChatRooms_mix.cfg:pass
+killed           and->or#117@8504 line=208 rewrite='reset seen to Init' MoqtChatRooms_mix.cfg:violation
+SURVIVOR         and->or#117@8504 line=208 rewrite='reset why to Init' MoqtChatRooms_mix.cfg:pass
+SURVIVOR         and->or#117@8504 line=208 rewrite='reset sreason to Init' MoqtChatRooms_mix.cfg:pass
+killed           and->or#124@8835 line=215 rewrite='reset seen to Init' MoqtChatRooms_mix.cfg:violation
+SURVIVOR         and->or#131@9159 line=223 rewrite='reset why to Init' MoqtChatRooms_mix.cfg:pass
+SURVIVOR         and->or#131@9159 line=223 rewrite='reset sreason to Init' MoqtChatRooms_mix.cfg:pass
+SURVIVOR         and->or#144@9851 line=244 rewrite='reset seen to Init' MoqtChatRooms_mix.cfg:pass
+SURVIVOR         and->or#155@10240 line=256 rewrite='reset seen to Init' MoqtChatRooms_mix.cfg:pass
+SURVIVOR         and->or#159@10509 line=263 rewrite='reset seen to Init' MoqtChatRooms_mix.cfg:pass
+SURVIVOR         and->or#163@10640 line=268 rewrite='reset seen to Init' MoqtChatRooms_mix.cfg:pass
+SURVIVOR         and->or#178@11489 line=288 rewrite='reset why to Init' MoqtChatRooms_mix.cfg:pass
+killed           and->or#233@15105 line=375 rewrite='reset why to Init' MoqtChatRooms_mix.cfg:violation
+killed           and->or#239@15450 line=383 rewrite='reset stok to Init' MoqtChatRooms_mix.cfg:violation

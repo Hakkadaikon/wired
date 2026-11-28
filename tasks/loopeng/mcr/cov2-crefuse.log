@@ -1,0 +1,3 @@
+SURVIVOR         and->or#118@8763 line=213 rewrite='reset seen to Init' MoqtChatRooms_host.cfg:pass MoqtChatRooms_auth.cfg:pass MoqtChatRooms_wide.cfg:pass
+SURVIVOR         and->or#118@8763 line=213 rewrite='reset seen to Init' MoqtChatRooms_host.cfg:pass MoqtChatRooms_auth.cfg:pass MoqtChatRooms_wide.cfg:pass
+SURVIVOR         and->or#118@8763 line=213 rewrite='reset born to Init' MoqtChatRooms_host.cfg:pass

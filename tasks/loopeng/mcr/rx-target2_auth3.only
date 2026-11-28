@@ -1,0 +1,3 @@
+SURVIVOR x line=416 rewrite='reset why to Init' MoqtChatRooms_auth3.cfg
+SURVIVOR x line=416 rewrite='reset gid to Init' MoqtChatRooms_auth3.cfg
+SURVIVOR x line=416 rewrite='reset gage to Init' MoqtChatRooms_auth3.cfg

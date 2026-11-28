@@ -1,0 +1,373 @@
+G01 killed     cfg=MoqtChatRooms.cfg guard='create: room id must be unused' expect=RoomIdsUnique / MemberConsistent :: Error: Invariant RoomIdsUnique is violated.
+G02 killed     cfg=MoqtChatRooms.cfg guard='create: needs a free slot (pick any slot)' expect=MemberConsistent / FreedOnce :: Error: Invariant MemberConsistent is violated.
+G03 killed     cfg=MoqtChatRooms.cfg guard='create: one active room per key/domain' expect=OnePerHostAndDomain :: Error: Invariant OnePerHostAndDomain is violated.
+G04 killed     cfg=MoqtChatRooms.cfg guard='create: per key/domain counted over live rooms only' expect=OnePerHostAndDomain :: Error: Invariant OnePerHostAndDomain is violated.
+G05 killed     cfg=MoqtChatRooms.cfg guard='create: host query must equal signer' expect=HostQueryIsCreator :: Error: Invariant HostQueryIsCreator is violated.
+G06 killed     cfg=MoqtChatRooms_full.cfg guard='join: member cap' expect=MembersCap :: Error: Invariant MembersCap is violated.
+G07 killed     cfg=MoqtChatRooms_auth.cfg guard='join: verifying room admits only its creator' expect=VerifyingOnlyCreator :: Error: Invariant VerifyingOnlyCreator is violated.
+G08 killed     cfg=MoqtChatRooms.cfg guard='join: no join into an ending room' expect=NoJoinIntoEnding :: Error: Action property NoJoinIntoEnding is violated.
+G09 killed     cfg=MoqtChatRooms_auth.cfg guard='join: auth room needs an accepted token' expect=AuthRoomTokens :: Error: Invariant AuthRoomTokens is violated.
+G10 killed     cfg=MoqtChatRooms.cfg guard='join (token): host query must match' expect=MembersHostMatch :: Error: Invariant MembersHostMatch is violated.
+G11 killed     cfg=MoqtChatRooms.cfg guard='join (open): host query must match' expect=MembersHostMatch :: Error: Invariant MembersHostMatch is violated.
+G12 killed     cfg=MoqtChatRooms_replay.cfg guard='token: replay check' expect=TokenOnce :: Error: Invariant TokenOnce is violated.
+G13 killed     cfg=MoqtChatRooms_replay.cfg guard='token: cache full refuses' expect=CacheVerified (cap) :: Error: Invariant CacheVerified is violated.
+G14 killed     cfg=MoqtChatRooms_replay.cfg guard='cache: evict only stale ids' expect=TokenOnce :: Error: Invariant TokenOnce is violated.
+G15 killed     cfg=MoqtChatRooms_replay.cfg guard='token: freshness (expired)' expect=TokenOnce :: Error: Invariant TokenOnce is violated.
+G16 killed     cfg=MoqtChatRooms.cfg guard='forged token must not enter the cache' expect=CacheVerified :: Error: Invariant CacheVerified is violated.
+G17 killed     cfg=MoqtChatRooms.cfg guard='claim: id must be free' expect=ClaimsConsistent :: Error: Invariant ClaimsConsistent is violated.
+G18 killed     cfg=MoqtChatRooms.cfg guard='claim: one id per session' expect=ClaimsConsistent :: Error: Invariant ClaimsConsistent is violated.
+G19 killed     cfg=MoqtChatRooms.cfg guard='leave: release the claim' expect=ClaimsConsistent :: Error: Invariant ClaimsConsistent is violated.
+G20 killed     cfg=MoqtChatRooms.cfg guard='a join resets the alone timer' expect=TimerShape :: Error: Invariant TimerShape is violated.
+G21 killed     cfg=MoqtChatRooms.cfg guard='verdict: match slot AND instance (slot only)' expect=LiveCreatorVerified :: Error: Invariant LiveCreatorVerified is violated.
+G22 killed     cfg=MoqtChatRooms.cfg guard='verdict: match by room id instead of instance' expect=LiveCreatorVerified :: Error: Invariant LiveCreatorVerified is violated.
+G23 killed     cfg=MoqtChatRooms.cfg guard='verdict: only while verifying (late ok on ending room)' expect=EndedStaysEnding :: Error: Invariant EndedStaysEnding is violated.
+G24 killed     cfg=MoqtChatRooms_host.cfg guard='host end: newest wins' expect=HostEndValid :: Error: Invariant HostEndValid is violated.
+G25 killed     cfg=MoqtChatRooms.cfg guard='free: only when no member remains' expect=MemberConsistent :: Error: Invariant MemberConsistent is violated.
+G26 killed     cfg=MoqtChatRooms.cfg guard='free: only an ending room' expect=FreedOnce :: Error: Invariant FreedOnce is violated.
+G27 killed     cfg=MoqtChatRooms.cfg guard='end closes with a reason token' expect=ClosingHasReason :: Error: Invariant ClosingHasReason is violated.
+G28 killed     cfg=MoqtChatRooms.cfg guard='authorize: closing session acts nowhere' expect=Confined :: Error: Invariant Confined is violated.
+G29 killed     cfg=MoqtChatRooms.cfg guard='authorize: own room only' expect=Confined :: Error: Invariant Confined is violated.
+G30 killed     cfg=MoqtChatRooms.cfg guard='authorize: publish only the claimed id' expect=Confined :: Error: Invariant Confined is violated.
+G31 killed     cfg=MoqtChatRooms.cfg guard='authorize: ending room members act nowhere' expect=Confined :: Error: Invariant Confined is violated.
+G32 killed     cfg=MoqtChatRooms.cfg guard='close member: detach from the room' expect=MemberConsistent :: Error: Invariant MemberConsistent is violated.
+G33 killed     cfg=MoqtChatRooms_live.cfg guard='lifetime end action exists (liveness)' expect=LifeEnds :: Error: Temporal property LifeEnds was violated.
+G34 killed     cfg=MoqtChatRooms_live.cfg guard='ending closes every member (liveness)' expect=EndedMembersClosed / EndingFreed :: Error: Temporal properties EndedMembersClosed and EndingFreed were violated.
+===== round 2 (final spec) 2026-11-24T21:11:33+09:00
+G01 killed     cfg=MoqtChatRooms.cfg guard='create: room id must be unused' expect=RoomIdsUnique / MemberConsistent :: Error: Invariant RoomIdsUnique is violated.
+G02 killed     cfg=MoqtChatRooms.cfg guard='create: needs a free slot (pick any slot)' expect=MemberConsistent / FreedOnce :: Error: Invariant MemberConsistent is violated.
+G03 killed     cfg=MoqtChatRooms.cfg guard='create: one active room per key/domain' expect=OnePerHostAndDomain :: Error: Invariant OnePerHostAndDomain is violated.
+G04 killed     cfg=MoqtChatRooms.cfg guard='create: per key/domain counted over live rooms only' expect=OnePerHostAndDomain :: Error: Invariant OnePerHostAndDomain is violated.
+G05 killed     cfg=MoqtChatRooms.cfg guard='create: host query must equal signer' expect=HostQueryIsCreator :: Error: Invariant HostQueryIsCreator is violated.
+G06 killed     cfg=MoqtChatRooms_full.cfg guard='join: member cap' expect=MembersCap :: Error: Invariant MembersCap is violated.
+G07 killed     cfg=MoqtChatRooms_auth.cfg guard='join: verifying room admits only its creator' expect=VerifyingOnlyCreator :: Error: Invariant VerifyingOnlyCreator is violated.
+G08 killed     cfg=MoqtChatRooms.cfg guard='join: no join into an ending room' expect=NoJoinIntoEnding :: Error: Action property NoJoinIntoEnding is violated.
+G09 killed     cfg=MoqtChatRooms_auth.cfg guard='join: auth room needs an accepted token' expect=AuthRoomTokens :: Error: Invariant AuthRoomTokens is violated.
+G10 killed     cfg=MoqtChatRooms.cfg guard='join (token): host query must match' expect=MembersHostMatch :: Error: Invariant MembersHostMatch is violated.
+G11 killed     cfg=MoqtChatRooms.cfg guard='join (open): host query must match' expect=MembersHostMatch :: Error: Invariant MembersHostMatch is violated.
+G12 killed     cfg=MoqtChatRooms_replay.cfg guard='token: replay check' expect=TokenOnce :: Error: Invariant TokenOnce is violated.
+G13 killed     cfg=MoqtChatRooms_replay.cfg guard='token: cache full refuses' expect=CacheVerified (cap) :: Error: Invariant CacheVerified is violated.
+G14 killed     cfg=MoqtChatRooms_replay.cfg guard='cache: evict only stale ids' expect=TokenOnce :: Error: Invariant CacheHoldsVerified is violated.
+G15 killed     cfg=MoqtChatRooms_replay.cfg guard='token: freshness (expired)' expect=TokenOnce :: Error: Invariant TokenOnce is violated.
+G16 UNVERIFIED cfg=MoqtChatRooms.cfg guard='forged token must not enter the cache' expect=CacheVerified :: Error: Successor state is not completely specified by action ForgedRefused of the next-state relation. The following variable is not defined: epoch.
+G17 killed     cfg=MoqtChatRooms.cfg guard='claim: id must be free' expect=ClaimsConsistent :: Error: Invariant ClaimsConsistent is violated.
+G18 killed     cfg=MoqtChatRooms.cfg guard='claim: one id per session' expect=ClaimsConsistent :: Error: Invariant ClaimsConsistent is violated.
+G19 killed     cfg=MoqtChatRooms.cfg guard='leave: release the claim' expect=ClaimsConsistent :: Error: Invariant ClaimsConsistent is violated.
+G20 killed     cfg=MoqtChatRooms.cfg guard='a join resets the alone timer' expect=TimerShape :: Error: Invariant TimerShape is violated.
+G21 killed     cfg=MoqtChatRooms.cfg guard='verdict: match slot AND instance (slot only)' expect=LiveCreatorVerified :: Error: Invariant LiveCreatorVerified is violated.
+G22 killed     cfg=MoqtChatRooms.cfg guard='verdict: match by room id instead of instance' expect=LiveCreatorVerified :: Error: Invariant LiveCreatorVerified is violated.
+G23 killed     cfg=MoqtChatRooms.cfg guard='verdict: only while verifying (late ok on ending room)' expect=EndedStaysEnding :: Error: Invariant EndedStaysEnding is violated.
+G24 killed     cfg=MoqtChatRooms_host.cfg guard='host end: newest wins' expect=HostEndValid :: Error: Invariant HostEndValid is violated.
+G25 killed     cfg=MoqtChatRooms.cfg guard='free: only when no member remains' expect=MemberConsistent :: Error: Invariant MemberConsistent is violated.
+G26 killed     cfg=MoqtChatRooms.cfg guard='free: only an ending room' expect=FreedOnce :: Error: Invariant FreedOnce is violated.
+G27 killed     cfg=MoqtChatRooms.cfg guard='end closes with a reason token' expect=ClosingHasReason :: Error: Invariant ClosingHasReason is violated.
+G28 killed     cfg=MoqtChatRooms.cfg guard='authorize: closing session acts nowhere' expect=Confined :: Error: Invariant Confined is violated.
+G29 killed     cfg=MoqtChatRooms.cfg guard='authorize: own room only' expect=Confined :: Error: Invariant Confined is violated.
+G30 killed     cfg=MoqtChatRooms.cfg guard='authorize: publish only the claimed id' expect=Confined :: Error: Invariant Confined is violated.
+G31 killed     cfg=MoqtChatRooms.cfg guard='authorize: ending room members act nowhere' expect=Confined :: Error: Invariant Confined is violated.
+G32 killed     cfg=MoqtChatRooms.cfg guard='close member: detach from the room' expect=MemberConsistent :: Error: Invariant MemberConsistent is violated.
+G33 killed     cfg=MoqtChatRooms_live.cfg guard='lifetime end action exists (liveness)' expect=LifeEnds :: Error: Temporal property LifeEnds was violated.
+G34 killed     cfg=MoqtChatRooms_live.cfg guard='ending closes every member (liveness)' expect=EndedMembersClosed / EndingFreed :: Error: Temporal properties EndedMembersClosed and EndingFreed were violated.
+G35 killed     cfg=MoqtChatRooms_host.cfg guard='host end: created at or after the room (re-created room id + host)' expect=HostEndValid :: Error: Invariant HostEndValid is violated.
+G36 killed     cfg=MoqtChatRooms_crefuse.cfg guard='a refused create must not spend its token' expect=RefusalSpendsNothing / CacheVerified :: Error: Invariant CacheVerified is violated.
+G37 killed     cfg=MoqtChatRooms_auth.cfg guard='a refused join must not spend its token' expect=RefusalSpendsNothing / CacheVerified :: Error: Invariant CacheVerified is violated.
+G38 killed     cfg=MoqtChatRooms.cfg guard='create issues the NIP-05 request' expect=VerifyingHasRequest :: Error: Invariant VerifyingHasRequest is violated.
+G39 killed     cfg=MoqtChatRooms_host.cfg guard='the newest open created_at is recorded' expect=HostEndValid :: Error: Invariant HostEndValid is violated.
+G40 SURVIVOR   cfg=MoqtChatRooms_live.cfg guard='alone end is taken (liveness)' expect=AloneEnds :: 
+===== round 2b (final spec) 2026-11-24T21:59:02+09:00
+G01 killed     cfg=MoqtChatRooms.cfg guard='create: room id must be unused' expect=RoomIdsUnique / MemberConsistent :: Error: Invariant RoomIdsUnique is violated.
+G02 killed     cfg=MoqtChatRooms.cfg guard='create: needs a free slot (pick any slot)' expect=MemberConsistent / FreedOnce :: Error: Invariant MemberConsistent is violated.
+G03 killed     cfg=MoqtChatRooms.cfg guard='create: one active room per key/domain' expect=OnePerHostAndDomain :: Error: Invariant OnePerHostAndDomain is violated.
+G04 killed     cfg=MoqtChatRooms.cfg guard='create: per key/domain counted over live rooms only' expect=OnePerHostAndDomain :: Error: Invariant OnePerHostAndDomain is violated.
+G05 killed     cfg=MoqtChatRooms.cfg guard='create: host query must equal signer' expect=HostQueryIsCreator :: Error: Invariant HostQueryIsCreator is violated.
+G06 killed     cfg=MoqtChatRooms_full.cfg guard='join: member cap' expect=MembersCap :: Error: Invariant MembersCap is violated.
+G07 killed     cfg=MoqtChatRooms_auth.cfg guard='join: verifying room admits only its creator' expect=VerifyingOnlyCreator :: Error: Invariant VerifyingOnlyCreator is violated.
+G08 killed     cfg=MoqtChatRooms.cfg guard='join: no join into an ending room' expect=NoJoinIntoEnding :: Error: Action property NoJoinIntoEnding is violated.
+G09 killed     cfg=MoqtChatRooms_auth.cfg guard='join: auth room needs an accepted token' expect=AuthRoomTokens :: Error: Invariant AuthRoomTokens is violated.
+G10 killed     cfg=MoqtChatRooms.cfg guard='join (token): host query must match' expect=MembersHostMatch :: Error: Invariant MembersHostMatch is violated.
+G11 killed     cfg=MoqtChatRooms.cfg guard='join (open): host query must match' expect=MembersHostMatch :: Error: Invariant MembersHostMatch is violated.
+G12 killed     cfg=MoqtChatRooms_replay.cfg guard='token: replay check' expect=TokenOnce :: Error: Invariant TokenOnce is violated.
+G13 killed     cfg=MoqtChatRooms_replay.cfg guard='token: cache full refuses' expect=CacheVerified (cap) :: Error: Invariant CacheVerified is violated.
+G14 killed     cfg=MoqtChatRooms_replay.cfg guard='cache: evict only stale ids' expect=TokenOnce :: Error: Invariant CacheHoldsVerified is violated.
+G15 killed     cfg=MoqtChatRooms_replay.cfg guard='token: freshness (expired)' expect=TokenOnce :: Error: Invariant TokenOnce is violated.
+G16 killed     cfg=MoqtChatRooms.cfg guard='forged token must not enter the cache' expect=CacheVerified :: Error: Invariant CacheVerified is violated.
+G17 killed     cfg=MoqtChatRooms.cfg guard='claim: id must be free' expect=ClaimsConsistent :: Error: Invariant ClaimsConsistent is violated.
+G18 killed     cfg=MoqtChatRooms.cfg guard='claim: one id per session' expect=ClaimsConsistent :: Error: Invariant ClaimsConsistent is violated.
+G19 killed     cfg=MoqtChatRooms.cfg guard='leave: release the claim' expect=ClaimsConsistent :: Error: Invariant ClaimsConsistent is violated.
+G20 killed     cfg=MoqtChatRooms.cfg guard='a join resets the alone timer' expect=TimerShape :: Error: Invariant TimerShape is violated.
+G21 killed     cfg=MoqtChatRooms.cfg guard='verdict: match slot AND instance (slot only)' expect=LiveCreatorVerified :: Error: Action property EndJustified is violated.
+G22 killed     cfg=MoqtChatRooms.cfg guard='verdict: match by room id instead of instance' expect=LiveCreatorVerified :: Error: Invariant LiveCreatorVerified is violated.
+G23 killed     cfg=MoqtChatRooms.cfg guard='verdict: only while verifying (late ok on ending room)' expect=EndedStaysEnding :: Error: Invariant EndedStaysEnding is violated.
+G24 killed     cfg=MoqtChatRooms_host.cfg guard='host end: newest wins' expect=HostEndValid :: Error: Invariant HostEndValid is violated.
+G25 killed     cfg=MoqtChatRooms.cfg guard='free: only when no member remains' expect=MemberConsistent :: Error: Invariant MemberConsistent is violated.
+G26 killed     cfg=MoqtChatRooms.cfg guard='free: only an ending room' expect=FreedOnce :: Error: Invariant FreedOnce is violated.
+G27 killed     cfg=MoqtChatRooms.cfg guard='end closes with a reason token' expect=ClosingHasReason :: Error: Invariant ClosingHasReason is violated.
+G28 killed     cfg=MoqtChatRooms.cfg guard='authorize: closing session acts nowhere' expect=Confined :: Error: Invariant Confined is violated.
+G29 killed     cfg=MoqtChatRooms.cfg guard='authorize: own room only' expect=Confined :: Error: Invariant Confined is violated.
+G30 killed     cfg=MoqtChatRooms.cfg guard='authorize: publish only the claimed id' expect=Confined :: Error: Invariant Confined is violated.
+G31 killed     cfg=MoqtChatRooms.cfg guard='authorize: ending room members act nowhere' expect=Confined :: Error: Invariant Confined is violated.
+G32 killed     cfg=MoqtChatRooms.cfg guard='close member: detach from the room' expect=MemberConsistent :: Error: Invariant MemberConsistent is violated.
+G33 killed     cfg=MoqtChatRooms_live.cfg guard='lifetime end action exists (liveness)' expect=LifeEnds :: Error: Temporal properties LifeEnds and TimeAdvances were violated.
+G34 killed     cfg=MoqtChatRooms_live.cfg guard='ending closes every member (liveness)' expect=EndedMembersClosed / EndingFreed :: Error: Temporal properties EndedMembersClosed and EndingFreed were violated.
+G35 killed     cfg=MoqtChatRooms_host.cfg guard='host end: created at or after the room (re-created room id + host)' expect=HostEndValid :: Error: Invariant HostEndValid is violated.
+G36 killed     cfg=MoqtChatRooms_crefuse.cfg guard='a refused create must not spend its token' expect=RefusalSpendsNothing / CacheVerified :: Error: Invariant CacheVerified is violated.
+G37 killed     cfg=MoqtChatRooms_auth.cfg guard='a refused join must not spend its token' expect=RefusalSpendsNothing / CacheVerified :: Error: Invariant CacheVerified is violated.
+G38 killed     cfg=MoqtChatRooms.cfg guard='create issues the NIP-05 request' expect=VerifyingHasRequest :: Error: Invariant VerifyingHasRequest is violated.
+G39 killed     cfg=MoqtChatRooms_host.cfg guard='the newest open created_at is recorded' expect=HostEndValid :: Error: Invariant HostEndValid is violated.
+G40 killed     cfg=MoqtChatRooms_live.cfg guard='alone end is taken (liveness)' expect=AloneEnds :: Error: Temporal property AloneEnds was violated.
+G41 killed     cfg=MoqtChatRooms_live.cfg guard='empty end is taken (liveness)' expect=EmptyEnds :: Error: Temporal property EmptyEnds was violated.
+G42 killed     cfg=MoqtChatRooms_slots.cfg guard='create: needs a free slot (refusal path exercised)' expect=MemberConsistent / RoomIdsUnique :: Error: Invariant MemberConsistent is violated.
+G43 killed     cfg=MoqtChatRooms.cfg guard='time waits for due timer ends' expect=TimeWaitsForDueEnds :: Error: Action property TimeWaitsForDueEnds is violated.
+===== round 3 (final spec) 2026-11-24T23:45:01+09:00
+G01 killed     cfg=MoqtChatRooms.cfg guard='create: room id must be unused' expect=RoomIdsUnique / MemberConsistent :: Error: Invariant RoomIdsUnique is violated.
+G02 killed     cfg=MoqtChatRooms.cfg guard='create: needs a free slot (pick any slot)' expect=MemberConsistent / FreedOnce :: Error: Invariant MemberConsistent is violated.
+G03 killed     cfg=MoqtChatRooms.cfg guard='create: one active room per key/domain' expect=OnePerHostAndDomain :: Error: Invariant OnePerHostAndDomain is violated.
+G04 killed     cfg=MoqtChatRooms.cfg guard='create: per key/domain counted over live rooms only' expect=OnePerHostAndDomain :: Error: Invariant OnePerHostAndDomain is violated.
+G05 killed     cfg=MoqtChatRooms.cfg guard='create: host query must equal signer' expect=HostQueryIsCreator :: Error: Invariant HostQueryIsCreator is violated.
+G06 killed     cfg=MoqtChatRooms_full.cfg guard='join: member cap' expect=MembersCap :: Error: Invariant MembersCap is violated.
+G07 killed     cfg=MoqtChatRooms_auth.cfg guard='join: verifying room admits only its creator' expect=VerifyingOnlyCreator :: Error: Invariant VerifyingOnlyCreator is violated.
+G08 killed     cfg=MoqtChatRooms.cfg guard='join: no join into an ending room' expect=NoJoinIntoEnding :: Error: Action property NoJoinIntoEnding is violated.
+G09 killed     cfg=MoqtChatRooms_auth.cfg guard='join: auth room needs an accepted token' expect=AuthRoomTokens :: Error: Invariant AuthRoomTokens is violated.
+G10 killed     cfg=MoqtChatRooms.cfg guard='join (token): host query must match' expect=MembersHostMatch :: Error: Invariant MembersHostMatch is violated.
+G11 killed     cfg=MoqtChatRooms.cfg guard='join (open): host query must match' expect=MembersHostMatch :: Error: Invariant MembersHostMatch is violated.
+G12 killed     cfg=MoqtChatRooms_replay.cfg guard='token: replay check' expect=TokenOnce :: Error: Invariant TokenOnce is violated.
+G13 killed     cfg=MoqtChatRooms_replay.cfg guard='token: cache full refuses' expect=CacheVerified (cap) :: Error: Invariant CacheVerified is violated.
+G14 killed     cfg=MoqtChatRooms_replay.cfg guard='cache: evict only stale ids' expect=TokenOnce :: Error: Invariant CacheHoldsVerified is violated.
+G15 killed     cfg=MoqtChatRooms_replay.cfg guard='token: freshness (expired)' expect=TokenOnce :: Error: Invariant TokenOnce is violated.
+G16 killed     cfg=MoqtChatRooms.cfg guard='forged token must not enter the cache' expect=CacheVerified :: Error: Invariant CacheVerified is violated.
+G17 killed     cfg=MoqtChatRooms.cfg guard='claim: id must be free' expect=ClaimsConsistent :: Error: Invariant ClaimsConsistent is violated.
+G18 killed     cfg=MoqtChatRooms.cfg guard='claim: one id per session' expect=ClaimsConsistent :: Error: Invariant ClaimsConsistent is violated.
+G19 killed     cfg=MoqtChatRooms.cfg guard='leave: release the claim' expect=ClaimsConsistent :: Error: Invariant ClaimsConsistent is violated.
+G20 killed     cfg=MoqtChatRooms.cfg guard='a join resets the alone timer' expect=TimerShape :: Error: Invariant TimerShape is violated.
+G21 killed     cfg=MoqtChatRooms.cfg guard='verdict: match slot AND instance (slot only)' expect=LiveCreatorVerified :: Error: Invariant LiveCreatorVerified is violated.
+G22 killed     cfg=MoqtChatRooms.cfg guard='verdict: match by room id instead of instance' expect=LiveCreatorVerified :: Error: Invariant LiveCreatorVerified is violated.
+G23 killed     cfg=MoqtChatRooms.cfg guard='verdict: only while verifying (late ok on ending room)' expect=EndedStaysEnding :: Error: Invariant EndedStaysEnding is violated.
+G24 killed     cfg=MoqtChatRooms_host.cfg guard='host end: newest wins' expect=HostEndValid :: Error: Invariant HostEndValid is violated.
+G25 killed     cfg=MoqtChatRooms.cfg guard='free: only when no member remains' expect=MemberConsistent :: Error: Invariant MemberConsistent is violated.
+G26 killed     cfg=MoqtChatRooms.cfg guard='free: only an ending room' expect=FreedOnce :: Error: Invariant FreedOnce is violated.
+G27 killed     cfg=MoqtChatRooms.cfg guard='end closes with a reason token' expect=ClosingHasReason :: Error: Invariant ClosingHasReason is violated.
+G28 killed     cfg=MoqtChatRooms.cfg guard='authorize: closing session acts nowhere' expect=Confined :: Error: Invariant Confined is violated.
+G29 killed     cfg=MoqtChatRooms.cfg guard='authorize: own room only' expect=Confined :: Error: Invariant Confined is violated.
+G30 killed     cfg=MoqtChatRooms.cfg guard='authorize: publish only the claimed id' expect=Confined :: Error: Invariant Confined is violated.
+G31 killed     cfg=MoqtChatRooms.cfg guard='authorize: ending room members act nowhere' expect=Confined :: Error: Invariant Confined is violated.
+G32 killed     cfg=MoqtChatRooms.cfg guard='close member: detach from the room' expect=MemberConsistent :: Error: Invariant MemberConsistent is violated.
+G33 killed     cfg=MoqtChatRooms_live.cfg guard='lifetime end action exists (liveness)' expect=LifeEnds :: Error: Temporal properties LifeEnds and TimeAdvances were violated.
+G34 killed     cfg=MoqtChatRooms_live.cfg guard='ending closes every member (liveness)' expect=EndedMembersClosed / EndingFreed :: Error: Temporal properties EndedMembersClosed and EndingFreed were violated.
+G35 killed     cfg=MoqtChatRooms_host.cfg guard='host end: created at or after the room (re-created room id + host)' expect=HostEndValid :: Error: Invariant HostEndValid is violated.
+G36 killed     cfg=MoqtChatRooms_crefuse.cfg guard='a refused create must not spend its token' expect=RefusalSpendsNothing / CacheVerified :: Error: Invariant CacheVerified is violated.
+G37 killed     cfg=MoqtChatRooms_auth.cfg guard='a refused join must not spend its token' expect=RefusalSpendsNothing / CacheVerified :: Error: Invariant CacheVerified is violated.
+G38 killed     cfg=MoqtChatRooms.cfg guard='create issues the NIP-05 request' expect=VerifyingHasRequest :: Error: Invariant VerifyingHasRequest is violated.
+G39 killed     cfg=MoqtChatRooms_host.cfg guard='the newest open created_at is recorded' expect=HostEndValid :: Error: Invariant HostEndValid is violated.
+G40 killed     cfg=MoqtChatRooms_live.cfg guard='alone end is taken (liveness)' expect=AloneEnds :: Error: Temporal properties AloneEnds and TimeAdvances were violated.
+G41 killed     cfg=MoqtChatRooms_live.cfg guard='empty end is taken (liveness)' expect=EmptyEnds :: Error: Temporal properties EmptyEnds and TimeAdvances were violated.
+G42 killed     cfg=MoqtChatRooms_slots.cfg guard='create: needs a free slot (refusal path exercised)' expect=MemberConsistent / RoomIdsUnique :: Error: Invariant MemberConsistent is violated.
+G43 killed     cfg=MoqtChatRooms.cfg guard='time waits for due timer ends' expect=TimeWaitsForDueEnds :: Error: Action property TimeWaitsForDueEnds is violated.
+G44 killed     cfg=MoqtChatRooms_host.cfg guard='creation second recorded at create' expect=HostEndValid (ghost bornG) :: Error: Invariant HostEndValid is violated.
+G45 killed     cfg=MoqtChatRooms.cfg guard='Due includes the lifetime term' expect=TimeWaitsForDueEnds :: Error: Action property TimeWaitsForDueEnds is violated.
+G46 killed     cfg=MoqtChatRooms.cfg guard='Due includes the alone term' expect=TimeWaitsForDueEnds :: Error: Action property TimeWaitsForDueEnds is violated.
+G47 killed     cfg=MoqtChatRooms.cfg guard='Due includes the empty term' expect=TimeWaitsForDueEnds :: Error: Action property TimeWaitsForDueEnds is violated.
+G48 killed     cfg=MoqtChatRooms.cfg guard='Due includes the verify-timeout term' expect=TimeWaitsForDueEnds :: Error: Action property TimeWaitsForDueEnds is violated.
+===== round 4 (final spec) 2026-11-25T11:30:28+09:00
+G01 killed     cfg=MoqtChatRooms.cfg guard='create: room id must be unused' expect=RoomIdsUnique / MemberConsistent :: Error: Action property RefusalJustified is violated.
+G02 killed     cfg=MoqtChatRooms.cfg guard='create: needs a free slot (pick any slot)' expect=MemberConsistent / FreedOnce :: Error: Invariant MemberConsistent is violated.
+G03 killed     cfg=MoqtChatRooms.cfg guard='create: one active room per key/domain' expect=OnePerHostAndDomain :: Error: Invariant OnePerHostAndDomain is violated.
+G04 killed     cfg=MoqtChatRooms.cfg guard='create: per key/domain counted over live rooms only' expect=OnePerHostAndDomain :: Error: Invariant OnePerHostAndDomain is violated.
+G05 killed     cfg=MoqtChatRooms.cfg guard='create: host query must equal signer' expect=HostQueryIsCreator :: Error: Invariant HostQueryIsCreator is violated.
+G06 killed     cfg=MoqtChatRooms_full.cfg guard='join: member cap' expect=MembersCap :: Error: Invariant MembersCap is violated.
+G07 killed     cfg=MoqtChatRooms_auth.cfg guard='join: verifying room admits only its creator' expect=VerifyingOnlyCreator :: Error: Invariant VerifyingOnlyCreator is violated.
+G08 killed     cfg=MoqtChatRooms.cfg guard='join: no join into an ending room' expect=NoJoinIntoEnding :: Error: Action property NoJoinIntoEnding is violated.
+G09 killed     cfg=MoqtChatRooms_auth.cfg guard='join: auth room needs an accepted token' expect=AuthRoomTokens :: Error: Invariant AuthRoomTokens is violated.
+G10 killed     cfg=MoqtChatRooms.cfg guard='join (token): host query must match' expect=MembersHostMatch :: Error: Invariant MembersHostMatch is violated.
+G11 killed     cfg=MoqtChatRooms.cfg guard='join (open): host query must match' expect=MembersHostMatch :: Error: Invariant MembersHostMatch is violated.
+G12 killed     cfg=MoqtChatRooms_replay.cfg guard='token: replay check' expect=TokenOnce :: Error: Invariant TokenOnce is violated.
+G13 killed     cfg=MoqtChatRooms_replay.cfg guard='token: cache full refuses' expect=CacheVerified (cap) :: Error: Invariant CacheVerified is violated.
+G14 killed     cfg=MoqtChatRooms_replay.cfg guard='cache: evict only stale ids' expect=TokenOnce :: Error: Invariant CacheHoldsVerified is violated.
+G15 killed     cfg=MoqtChatRooms_replay.cfg guard='token: freshness (expired)' expect=TokenOnce :: Error: Invariant TokenOnce is violated.
+G16 killed     cfg=MoqtChatRooms.cfg guard='forged token must not enter the cache' expect=CacheVerified :: Error: Invariant CacheVerified is violated.
+G17 killed     cfg=MoqtChatRooms.cfg guard='claim: id must be free' expect=ClaimsConsistent :: Error: Invariant ClaimsConsistent is violated.
+G18 killed     cfg=MoqtChatRooms.cfg guard='claim: one id per session' expect=ClaimsConsistent :: Error: Invariant ClaimsConsistent is violated.
+G19 killed     cfg=MoqtChatRooms.cfg guard='leave: release the claim' expect=ClaimsConsistent :: Error: Invariant ClaimsConsistent is violated.
+G20 killed     cfg=MoqtChatRooms.cfg guard='a join resets the alone timer' expect=TimerShape :: Error: Invariant TimerShape is violated.
+G21 killed     cfg=MoqtChatRooms.cfg guard='verdict: match slot AND instance (slot only)' expect=LiveCreatorVerified :: Error: Invariant LiveCreatorVerified is violated.
+G22 killed     cfg=MoqtChatRooms.cfg guard='verdict: match by room id instead of instance' expect=LiveCreatorVerified :: Error: Invariant LiveCreatorVerified is violated.
+G23 killed     cfg=MoqtChatRooms.cfg guard='verdict: only while verifying (late ok on ending room)' expect=EndedStaysEnding :: Error: Invariant EndedStaysEnding is violated.
+G24 killed     cfg=MoqtChatRooms_host.cfg guard='host end: newest wins' expect=HostEndValid :: Error: Invariant HostEndValid is violated.
+G25 killed     cfg=MoqtChatRooms.cfg guard='free: only when no member remains' expect=MemberConsistent :: Error: Invariant MemberConsistent is violated.
+G26 killed     cfg=MoqtChatRooms.cfg guard='free: only an ending room' expect=FreedOnce :: Error: Invariant FreedOnce is violated.
+G27 killed     cfg=MoqtChatRooms.cfg guard='end closes with a reason token' expect=ClosingHasReason :: Error: Invariant ClosingHasReason is violated.
+G32 killed     cfg=MoqtChatRooms.cfg guard='close member: detach from the room' expect=MemberConsistent :: Error: Invariant MemberConsistent is violated.
+G33 killed     cfg=MoqtChatRooms_live.cfg guard='lifetime end action exists (liveness)' expect=LifeEnds :: Error: Temporal property LifeEnds was violated.
+G34 killed     cfg=MoqtChatRooms_live.cfg guard='ending closes every member (liveness)' expect=EndedMembersClosed / EndingFreed :: Error: Temporal properties EndedMembersClosed and EndingFreed were violated.
+G35 killed     cfg=MoqtChatRooms_host.cfg guard='host end: created at or after the room (re-created room id + host)' expect=HostEndValid :: Error: Invariant HostEndValid is violated.
+G36 killed     cfg=MoqtChatRooms_crefuse.cfg guard='a refused create must not spend its token' expect=RefusalSpendsNothing / CacheVerified :: Error: Invariant CacheVerified is violated.
+G37 killed     cfg=MoqtChatRooms_auth.cfg guard='a refused join must not spend its token' expect=RefusalSpendsNothing / CacheVerified :: Error: Invariant CacheVerified is violated.
+G38 killed     cfg=MoqtChatRooms.cfg guard='create issues the NIP-05 request' expect=VerifyingHasRequest :: Error: Invariant VerifyingHasRequest is violated.
+G39 killed     cfg=MoqtChatRooms_host.cfg guard='the newest open created_at is recorded' expect=HostEndValid :: Error: Invariant HostEndValid is violated.
+G40 killed     cfg=MoqtChatRooms_live.cfg guard='alone end is taken (liveness)' expect=AloneEnds :: Error: Temporal properties AloneEnds and TimeAdvances were violated.
+G41 killed     cfg=MoqtChatRooms_live.cfg guard='empty end is taken (liveness)' expect=EmptyEnds :: Error: Temporal properties EmptyEnds and TimeAdvances were violated.
+G42 killed     cfg=MoqtChatRooms_slots.cfg guard='create: needs a free slot (refusal path exercised)' expect=MemberConsistent / RoomIdsUnique :: Error: Invariant MemberConsistent is violated.
+G43 killed     cfg=MoqtChatRooms.cfg guard='time waits for due timer ends' expect=TimeWaitsForDueEnds :: Error: Action property TimeWaitsForDueEnds is violated.
+G44 killed     cfg=MoqtChatRooms_host.cfg guard='creation second recorded at create' expect=HostEndValid (ghost bornG) :: Error: Invariant HostEndValid is violated.
+G45 killed     cfg=MoqtChatRooms.cfg guard='Due includes the lifetime term' expect=TimeWaitsForDueEnds :: Error: Action property TimeWaitsForDueEnds is violated.
+G46 killed     cfg=MoqtChatRooms.cfg guard='Due includes the alone term' expect=TimeWaitsForDueEnds :: Error: Action property TimeWaitsForDueEnds is violated.
+G47 killed     cfg=MoqtChatRooms.cfg guard='Due includes the empty term' expect=TimeWaitsForDueEnds :: Error: Action property TimeWaitsForDueEnds is violated.
+G48 killed     cfg=MoqtChatRooms.cfg guard='Due includes the verify-timeout term' expect=TimeWaitsForDueEnds :: Error: Action property TimeWaitsForDueEnds is violated.
+G49 killed     cfg=MoqtChatRooms_replay.cfg guard='expired refusal only for a stale token' expect=RefusalJustified :: Error: Action property RefusalJustified is violated.
+G50 killed     cfg=MoqtChatRooms_replay.cfg guard='replay refusal only for a cached id' expect=RefusalJustified :: Error: Action property RefusalJustified is violated.
+G51 killed     cfg=MoqtChatRooms_replay.cfg guard='busy refusal only when the cache is full' expect=RefusalJustified :: Error: Action property RefusalJustified is violated.
+G52 killed     cfg=MoqtChatRooms.cfg guard='create refusal only when the create rules fail' expect=RefusalJustified :: Error: Action property RefusalJustified is violated.
+G53 SURVIVOR   cfg=MoqtChatRooms.cfg guard='token join refusal only when the join rules fail' expect=RefusalJustified :: 
+G54 killed     cfg=MoqtChatRooms.cfg guard='open join refusal only when the join rules fail' expect=RefusalJustified :: Error: Action property RefusalJustified is violated.
+G55 killed     cfg=MoqtChatRooms_auth.cfg guard='id-taken only for another key (auth room)' expect=CloseJustified :: Error: Action property CloseJustified is violated.
+G56 killed     cfg=MoqtChatRooms_auth.cfg guard='replace only for the same key' expect=CloseJustified :: Error: Action property CloseJustified is violated.
+G57 SURVIVOR   cfg=MoqtChatRooms.cfg guard='replace only in an auth room' expect=CloseJustified :: 
+G58 killed     cfg=MoqtChatRooms.cfg guard='a session never goes back (leave -> idle)' expect=SessionsOneShot :: Error: Action property SessionsOneShot is violated.
+G59 killed     cfg=MoqtChatRooms_live.cfg guard='the transport finishes a close (liveness)' expect=ClosingGone :: Error: Temporal property ClosingGone was violated.
+===== round 4 final R1-R10 2026-11-25T20:09:36+09:00
+G01 killed     cfg=MoqtChatRooms.cfg guard='create: room id must be unused' expect=RoomIdsUnique / MemberConsistent :: Error: Action property RefusalJustified is violated.
+G02 killed     cfg=MoqtChatRooms.cfg guard='create: needs a free slot (pick any slot)' expect=MemberConsistent / FreedOnce :: Error: Invariant MemberConsistent is violated.
+G03 killed     cfg=MoqtChatRooms.cfg guard='create: one active room per key/domain' expect=OnePerHostAndDomain :: Error: Invariant OnePerHostAndDomain is violated.
+G04 killed     cfg=MoqtChatRooms.cfg guard='create: per key/domain counted over live rooms only' expect=OnePerHostAndDomain :: Error: Invariant OnePerHostAndDomain is violated.
+G05 killed     cfg=MoqtChatRooms.cfg guard='create: host query must equal signer' expect=HostQueryIsCreator :: Error: Invariant HostQueryIsCreator is violated.
+G06 killed     cfg=MoqtChatRooms_full.cfg guard='join: member cap' expect=MembersCap :: Error: Invariant MembersCap is violated.
+G07 killed     cfg=MoqtChatRooms_auth.cfg guard='join: verifying room admits only its creator' expect=VerifyingOnlyCreator :: Error: Invariant VerifyingOnlyCreator is violated.
+G08 killed     cfg=MoqtChatRooms.cfg guard='join: no join into an ending room' expect=NoJoinIntoEnding :: Error: Action property NoJoinIntoEnding is violated.
+G09 killed     cfg=MoqtChatRooms_auth.cfg guard='join: auth room needs an accepted token' expect=AuthRoomTokens :: Error: Invariant AuthRoomTokens is violated.
+G10 killed     cfg=MoqtChatRooms.cfg guard='join (token): host query must match' expect=MembersHostMatch :: Error: Invariant MembersHostMatch is violated.
+G11 killed     cfg=MoqtChatRooms.cfg guard='join (open): host query must match' expect=MembersHostMatch :: Error: Invariant MembersHostMatch is violated.
+G12 killed     cfg=MoqtChatRooms_replay.cfg guard='token: replay check' expect=TokenOnce :: Error: Invariant TokenOnce is violated.
+G13 killed     cfg=MoqtChatRooms_replay.cfg guard='token: cache full refuses' expect=CacheVerified (cap) :: Error: Invariant CacheVerified is violated.
+G14 killed     cfg=MoqtChatRooms_replay.cfg guard='cache: evict only stale ids' expect=TokenOnce :: Error: Invariant CacheHoldsVerified is violated.
+G15 killed     cfg=MoqtChatRooms_replay.cfg guard='token: freshness (expired)' expect=TokenOnce :: Error: Invariant TokenOnce is violated.
+G16 killed     cfg=MoqtChatRooms.cfg guard='forged token must not enter the cache' expect=CacheVerified :: Error: Invariant CacheVerified is violated.
+G17 killed     cfg=MoqtChatRooms.cfg guard='claim: id must be free' expect=ClaimsConsistent :: Error: Invariant ClaimsConsistent is violated.
+G18 killed     cfg=MoqtChatRooms.cfg guard='claim: one id per session' expect=ClaimsConsistent :: Error: Invariant ClaimsConsistent is violated.
+G19 NOT-APPLIED (pattern not unique) leave: release the claim
+G20 killed     cfg=MoqtChatRooms.cfg guard='a join resets the alone timer' expect=TimerShape :: Error: Invariant TimerShape is violated.
+G21 killed     cfg=MoqtChatRooms.cfg guard='verdict: match slot AND instance (slot only)' expect=LiveCreatorVerified :: Error: Invariant LiveCreatorVerified is violated.
+G22 killed     cfg=MoqtChatRooms.cfg guard='verdict: match by room id instead of instance' expect=LiveCreatorVerified :: Error: Invariant LiveCreatorVerified is violated.
+G23 killed     cfg=MoqtChatRooms.cfg guard='verdict: only while verifying (late ok on ending room)' expect=EndedStaysEnding :: Error: Invariant EndedStaysEnding is violated.
+G24 killed     cfg=MoqtChatRooms_host.cfg guard='host end: newest wins' expect=HostEndValid :: Error: Invariant HostEndValid is violated.
+G25 killed     cfg=MoqtChatRooms.cfg guard='free: only when no member remains' expect=MemberConsistent :: Error: Invariant MemberConsistent is violated.
+G26 killed     cfg=MoqtChatRooms.cfg guard='free: only an ending room' expect=FreedOnce :: Error: Invariant FreedOnce is violated.
+G27 killed     cfg=MoqtChatRooms.cfg guard='end closes with a reason token' expect=ClosingHasReason :: Error: Invariant ClosingHasReason is violated.
+G32 NOT-APPLIED (pattern not unique) close member: detach from the room
+G33 killed     cfg=MoqtChatRooms_live.cfg guard='lifetime end action exists (liveness)' expect=LifeEnds :: Error: Temporal property LifeEnds was violated.
+G34 killed     cfg=MoqtChatRooms_live.cfg guard='ending closes every member (liveness)' expect=EndedMembersClosed / EndingFreed :: Error: Temporal properties EndedMembersClosed and EndingFreed were violated.
+G35 killed     cfg=MoqtChatRooms_host.cfg guard='host end: created at or after the room (re-created room id + host)' expect=HostEndValid :: Error: Invariant HostEndValid is violated.
+G36 NOT-APPLIED (pattern not unique) a refused create must not spend its token
+G37 killed     cfg=MoqtChatRooms_auth.cfg guard='a refused join must not spend its token' expect=RefusalSpendsNothing / CacheVerified :: Error: Invariant CacheVerified is violated.
+G38 killed     cfg=MoqtChatRooms.cfg guard='create issues the NIP-05 request' expect=VerifyingHasRequest :: Error: Invariant VerifyingHasRequest is violated.
+G39 killed     cfg=MoqtChatRooms_host.cfg guard='the newest open created_at is recorded' expect=HostEndValid :: Error: Invariant HostEndValid is violated.
+G40 killed     cfg=MoqtChatRooms_live.cfg guard='alone end is taken (liveness)' expect=AloneEnds :: Error: Temporal properties AloneEnds and TimeAdvances were violated.
+G41 killed     cfg=MoqtChatRooms_live.cfg guard='empty end is taken (liveness)' expect=EmptyEnds :: Error: Temporal properties EmptyEnds and TimeAdvances were violated.
+G42 killed     cfg=MoqtChatRooms_slots.cfg guard='create: needs a free slot (refusal path exercised)' expect=MemberConsistent / RoomIdsUnique :: Error: Invariant MemberConsistent is violated.
+G43 NOT-APPLIED (pattern not unique) time waits for due timer ends
+G44 killed     cfg=MoqtChatRooms_host.cfg guard='creation second recorded at create' expect=HostEndValid (ghost bornG) :: Error: Invariant HostEndValid is violated.
+G45 killed     cfg=MoqtChatRooms.cfg guard='Due includes the lifetime term' expect=TimeWaitsForDueEnds :: Error: Action property TimeWaitsForDueEnds is violated.
+G46 killed     cfg=MoqtChatRooms.cfg guard='Due includes the alone term' expect=TimeWaitsForDueEnds :: Error: Action property TimeWaitsForDueEnds is violated.
+G47 killed     cfg=MoqtChatRooms.cfg guard='Due includes the empty term' expect=TimeWaitsForDueEnds :: Error: Action property TimeWaitsForDueEnds is violated.
+G48 killed     cfg=MoqtChatRooms.cfg guard='Due includes the verify-timeout term' expect=TimeWaitsForDueEnds :: Error: Action property TimeWaitsForDueEnds is violated.
+G49 killed     cfg=MoqtChatRooms_replay.cfg guard='expired refusal only for a stale token' expect=RefusalJustified :: Error: Action property RefusalJustified is violated.
+G50 killed     cfg=MoqtChatRooms_replay.cfg guard='replay refusal only for a cached id' expect=RefusalJustified :: Error: Action property RefusalJustified is violated.
+G51 killed     cfg=MoqtChatRooms_replay.cfg guard='busy refusal only when the cache is full' expect=RefusalJustified :: Error: Action property RefusalJustified is violated.
+G52 killed     cfg=MoqtChatRooms.cfg guard='create refusal only when the create rules fail' expect=RefusalJustified :: Error: Action property RefusalJustified is violated.
+G53 killed     cfg=MoqtChatRooms_auth.cfg guard='token join refusal only when the join rules fail' expect=RefusalJustified :: Error: Action property RefusalJustified is violated.
+G54 killed     cfg=MoqtChatRooms.cfg guard='open join refusal only when the join rules fail' expect=RefusalJustified :: Error: Action property RefusalJustified is violated.
+G55 killed     cfg=MoqtChatRooms_auth.cfg guard='id-taken only for another key (auth room)' expect=CloseJustified :: Error: Action property CloseJustified is violated.
+G56 killed     cfg=MoqtChatRooms_auth.cfg guard='replace only for the same key' expect=CloseJustified :: Error: Action property CloseJustified is violated.
+G57 killed     cfg=MoqtChatRooms_host.cfg guard='replace only in an auth room' expect=CloseJustified :: Error: Action property CloseJustified is violated.
+G58 killed     cfg=MoqtChatRooms.cfg guard='a session never goes back (leave -> idle)' expect=SessionsOneShot :: Error: Action property SessionsOneShot is violated.
+G59 killed     cfg=MoqtChatRooms_live.cfg guard='the transport finishes a close (liveness)' expect=ClosingGone :: Error: Temporal property ClosingGone was violated.
+G60 killed     cfg=MoqtChatRooms_gone.cfg guard='create refused for a recently ended id' expect=NoEarlyRecreate :: Error: Invariant NoEarlyRecreate is violated.
+G61 killed     cfg=MoqtChatRooms_gone.cfg guard='a NIP-05 end is exempt from the table' expect=GoneRecorded :: Error: Action property GoneRecorded is violated.
+G62 killed     cfg=MoqtChatRooms.cfg guard='an end writes its id to the table' expect=GoneRecorded / NoEarlyRecreate :: Error: Action property GoneRecorded is violated.
+G63 SURVIVOR   cfg=MoqtChatRooms_gone.cfg guard='a create needs a free entry for its own end' expect=GoneReserve :: 
+G64 killed     cfg=MoqtChatRooms_gone.cfg guard='an end overwrites only an unused or expired entry' expect=NoEarlyRecreate :: Error: Invariant NoEarlyRecreate is violated.
+G65 killed     cfg=MoqtChatRooms_live.cfg guard='Tick ages the table' expect=GoneExpires :: Error: Temporal property GoneExpires was violated.
+G66 killed     cfg=MoqtChatRooms_live.cfg guard='time runs while an ended id is blocked' expect=GoneExpires :: Error: Temporal property GoneExpires was violated.
+G67 killed     cfg=MoqtChatRooms_gone.cfg guard='room-ended is checked before the creator and capacity rules' expect=RefusalJustified :: Error: Action property RefusalJustified is violated.
+round4-all-done
+===== round 4 final R1-R10 follow-up (repaired patterns; _gone with tB) 2026-11-26T18:41:49+09:00
+G19 killed     cfg=MoqtChatRooms.cfg guard='leave: release the claim' expect=ClaimsConsistent :: Error: Invariant ClaimsConsistent is violated.
+G32 killed     cfg=MoqtChatRooms.cfg guard='close member: detach from the room' expect=MemberConsistent :: Error: Invariant MemberConsistent is violated.
+G36 killed     cfg=MoqtChatRooms_crefuse.cfg guard='a refused create must not spend its token' expect=RefusalSpendsNothing / CacheVerified :: Error: Invariant CacheVerified is violated.
+G43 killed     cfg=MoqtChatRooms.cfg guard='time waits for due timer ends' expect=TimeWaitsForDueEnds :: Error: Action property TimeWaitsForDueEnds is violated.
+G60 killed     cfg=MoqtChatRooms_gone.cfg guard='create refused for a recently ended id' expect=NoEarlyRecreate :: Error: Invariant NoEarlyRecreate is violated.
+G61 killed     cfg=MoqtChatRooms_gone.cfg guard='a NIP-05 end is exempt from the table' expect=GoneRecorded :: Error: Action property GoneRecorded is violated.
+G63 killed     cfg=MoqtChatRooms_gone.cfg guard='a create needs a free entry for its own end' expect=GoneReserve :: Error: Action property RefusalJustified is violated.
+G64 killed     cfg=MoqtChatRooms_gone.cfg guard='an end overwrites only an unused or expired entry' expect=NoEarlyRecreate :: Error: Invariant NoEarlyRecreate is violated.
+G67 killed     cfg=MoqtChatRooms_gone.cfg guard='room-ended is checked before the creator and capacity rules' expect=RefusalJustified :: Error: Action property RefusalJustified is violated.
+G68 SURVIVOR   cfg=MoqtChatRooms_mix.cfg guard='SlotOf picks the slot of that room (oracle and->or#84 survivor)' expect=RefusalJustified :: 
+round4e-done
+===== round 4 final R1-R10: G68 on _wide (mix has no third session to join the second room) 2026-11-26T20:47:45+09:00
+G68 killed     cfg=MoqtChatRooms_wide.cfg guard='SlotOf picks the slot of that room (oracle and->or#84 survivor)' expect=RefusalJustified :: Error: Action property RefusalJustified is violated.
+round4f-done
+===== round 4 S-056 ruling: tombstone guards 2026-11-27T10:16:17+09:00
+/home/hakkadaikon/repos/hakkadaikon/wired/tasks/loopeng/mcr/guard_mutants.py:186: SyntaxWarning: 'str' object is not callable; perhaps you missed a comma?
+  "-config", "MoqtChatRooms.cfg", "MoqtChatRooms.tla" ("G61", "_gone", "only a room that reached live leaves an entry",
+Traceback (most recent call last):
+  File "/home/hakkadaikon/repos/hakkadaikon/wired/tasks/loopeng/mcr/guard_mutants.py", line 205, in <module>
+    main()
+    ~~~~^^
+  File "/home/hakkadaikon/repos/hakkadaikon/wired/tasks/loopeng/mcr/guard_mutants.py", line 186, in main
+                                    "-config", "MoqtChatRooms.cfg", "MoqtChatRooms.tla" ("G61", "_gone", "only a room that reached live leaves an entry",
+                                                                    ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    "  IF rst[r] = \"live\"\n  THEN /\\ gid'", "  IF TRUE\n  THEN /\\ gid'", "GoneRecorded"),
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: 'str' object is not callable
+round4k-done
+===== round 4 S-056 ruling: tombstone guards (rerun; the first call failed on a broken guard table) 2026-11-27T13:07:11+09:00
+G36 killed     cfg=MoqtChatRooms_crefuse.cfg guard='a refused create must not spend its token' expect=RefusalSpendsNothing / CacheVerified :: Error: Invariant CacheVerified is violated.
+G60 killed     cfg=MoqtChatRooms_gone.cfg guard='create refused for a recently ended id' expect=NoEarlyRecreate :: Error: Invariant NoEarlyRecreate is violated.
+G66 killed     cfg=MoqtChatRooms_live.cfg guard='time runs while an ended id is blocked' expect=GoneExpires :: Error: Temporal property GoneExpires was violated.
+G67 killed     cfg=MoqtChatRooms_gone.cfg guard='room-ended is checked before the creator and capacity rules' expect=RefusalJustified :: Error: Action property RefusalJustified is violated.
+G61 killed     cfg=MoqtChatRooms_gone.cfg guard='only a room that reached live leaves an entry' expect=GoneRecorded :: Error: Action property GoneRecorded is violated.
+G62 killed     cfg=MoqtChatRooms.cfg guard='an end writes its id to the table' expect=GoneRecorded / NoEarlyRecreate :: Error: Action property GoneRecorded is violated.
+G64 killed     cfg=MoqtChatRooms_gone.cfg guard='the ring cursor advances (oldest-first eviction)' expect=RingEvictsOnlyWhenFull :: Error: Action property RingEvictsOnlyWhenFull is violated.
+G65 killed     cfg=MoqtChatRooms_live.cfg guard='Tick ages the table' expect=GoneExpires :: Error: Temporal property GoneExpires was violated.
+G69 killed     cfg=MoqtChatRooms_gone.cfg guard='a missing or ending room is room-ended while its id is recently ended' expect=RefusalJustified :: Error: Action property RefusalJustified is violated.
+round4k-guards-done
+===== round 5: guards of the changed operators 2026-11-27T21:51:14+09:00
+G43 killed     cfg=MoqtChatRooms.cfg guard='time waits for due timer ends' expect=TimeWaitsForDueEnds :: Error: Action property TimeWaitsForDueEnds is violated.
+G45 killed     cfg=MoqtChatRooms.cfg guard='Due includes the lifetime term' expect=TimeWaitsForDueEnds :: Error: Action property TimeWaitsForDueEnds is violated.
+G46 killed     cfg=MoqtChatRooms.cfg guard='Due includes the alone term' expect=TimeWaitsForDueEnds :: Error: Action property TimeWaitsForDueEnds is violated.
+G47 killed     cfg=MoqtChatRooms.cfg guard='Due includes the empty term' expect=TimeWaitsForDueEnds :: Error: Action property TimeWaitsForDueEnds is violated.
+G48 killed     cfg=MoqtChatRooms.cfg guard='Due includes the verify-timeout term' expect=TimeWaitsForDueEnds :: Error: Action property TimeWaitsForDueEnds is violated.
+G56 killed     cfg=MoqtChatRooms_auth.cfg guard='replace only for the same key' expect=CloseJustified :: Error: Action property CloseJustified is violated.
+G59 killed     cfg=MoqtChatRooms_live.cfg guard='the transport finishes a close (liveness)' expect=ClosingGone :: Error: Temporal property ClosingGone was violated.
+G60 killed     cfg=MoqtChatRooms_gone.cfg guard='create refused for a recently ended id' expect=NoEarlyRecreate :: Error: Invariant NoEarlyRecreate is violated.
+G66 killed     cfg=MoqtChatRooms_live.cfg guard='time runs while an ended id is blocked' expect=GoneExpires :: Error: Temporal property GoneExpires was violated.
+G67 killed     cfg=MoqtChatRooms_gone.cfg guard='room-ended is checked before the creator and capacity rules' expect=RefusalJustified :: Error: Action property RefusalJustified is violated.
+G61 killed     cfg=MoqtChatRooms_gone.cfg guard='only a room that reached live leaves an entry' expect=GoneRecorded :: Error: Action property GoneRecorded is violated.
+G62 killed     cfg=MoqtChatRooms.cfg guard='an end writes its id to the table' expect=GoneRecorded / NoEarlyRecreate :: Error: Action property GoneRecorded is violated.
+G64 killed     cfg=MoqtChatRooms_gone.cfg guard='the ring cursor advances (oldest-first eviction)' expect=RingEvictsOnlyWhenFull :: Error: Action property GoneRecorded is violated.
+G65 killed     cfg=MoqtChatRooms_live.cfg guard='Tick ages the table' expect=GoneExpires :: Error: Temporal property GoneExpires was violated.
+G69 killed     cfg=MoqtChatRooms_gone.cfg guard='a missing or ending room is room-ended while its id is recently ended' expect=RefusalJustified :: Error: Action property RefusalJustified is violated.
+G70 killed     cfg=MoqtChatRooms_live.cfg guard='late verdicts are dropped (the resolver drains pend)' expect=PendDrains :: Error: Temporal property PendDrains was violated.
+round5-done
+===== round 5: oracle UNVERIFIED as meaningful rewrites (G71 fairness removed, G72 evicted not updated) 2026-11-27T23:07:45+09:00
+G71 killed     cfg=MoqtChatRooms_live.cfg guard='the resolver answers (fairness for PendDrains; oracle UNVERIFIED and->or#354)' expect=PendDrains :: Error: Temporal property PendDrains was violated.
+G72 killed     cfg=MoqtChatRooms_ring.cfg guard='StartEnding records evictions (oracle UNVERIFIED on the evicted update)' expect=NoEarlyRecreate :: Error: Invariant NoEarlyRecreate is violated.
+round5b-done
+===== round 6: B5a guards and the host-event guards on the changed lines 2026-11-27T23:46:15+09:00
+G24 killed     cfg=MoqtChatRooms_host.cfg guard='host end: newest wins' expect=HostEndValid :: Error: Invariant HostEndValid is violated.
+G35 killed     cfg=MoqtChatRooms_host.cfg guard='host end: created at or after the room (re-created room id + host)' expect=HostEndValid :: Error: Invariant HostEndValid is violated.
+G39 killed     cfg=MoqtChatRooms_host.cfg guard='the newest open created_at is recorded' expect=HostEndValid :: Error: Invariant HostEndValid is violated.
+G44 killed     cfg=MoqtChatRooms_host.cfg guard='creation second recorded at create' expect=HostEndValid (ghost bornG) :: Error: Invariant HostEndValid is violated.
+G73 killed     cfg=MoqtChatRooms_host.cfg guard='host ended: not beyond now + skew (B5a, chatroom_host_news)' expect=HostEndValid / EndJustified :: Error: Invariant HostEndValid is violated.
+G74 killed     cfg=MoqtChatRooms_host.cfg guard='host open: not beyond now + skew (B5a, chatroom_host_news)' expect=OpenInRange :: Error: Invariant OpenInRange is violated.
+===== round 6: due-timer guards re-run on _timers (real order) 2026-11-27T23:46:27+09:00
+G43 killed     cfg=MoqtChatRooms_timers.cfg guard='time waits for due timer ends' expect=TimeWaitsForDueEnds :: Error: Action property TimeWaitsForDueEnds is violated.
+G45 killed     cfg=MoqtChatRooms_timers.cfg guard='Due includes the lifetime term' expect=TimeWaitsForDueEnds :: Error: Action property TimeWaitsForDueEnds is violated.
+G46 killed     cfg=MoqtChatRooms_timers.cfg guard='Due includes the alone term' expect=TimeWaitsForDueEnds :: Error: Action property TimeWaitsForDueEnds is violated.
+G47 killed     cfg=MoqtChatRooms_timers.cfg guard='Due includes the empty term' expect=TimeWaitsForDueEnds :: Error: Action property TimeWaitsForDueEnds is violated.
+G48 killed     cfg=MoqtChatRooms_timers.cfg guard='Due includes the verify-timeout term' expect=TimeWaitsForDueEnds :: Error: Action property TimeWaitsForDueEnds is violated.
+===== round 6c: host-event guards incl. restricting rewrites 2026-11-28T00:42:28+09:00
+G73 killed     cfg=MoqtChatRooms_host.cfg guard='host ended: not beyond now + skew (B5a, chatroom_host_news)' expect=HostEndValid / EndJustified :: Error: Invariant HostEndValid is violated.
+G74 killed     cfg=MoqtChatRooms_host.cfg guard='host open: not beyond now + skew (B5a, chatroom_host_news)' expect=OpenInRange :: Error: Invariant OpenInRange is violated.
+G75 killed     cfg=MoqtChatRooms_host.cfg guard='open: ghost openMax recorded (rx r6 UNVERIFIED eq->neq#233 rewritten: not updated)' expect=HostEndValid / OpenInRange (ghost class if green) :: Error: Invariant HostNewsHonoured is violated.
+G76 killed     cfg=MoqtChatRooms_host.cfg guard='open: seen records ts (rx r6 UNVERIFIED eq->neq#231 rewritten: one second less)' expect=HostEndValid :: Error: Invariant HostEndValid is violated.
+G77 killed     cfg=MoqtChatRooms_host.cfg guard='open: seen records ts (one second more: blocks an equal-dated ended)' expect=HostNewsHonoured :: Error: Invariant HostNewsHonoured is violated.
+G78 killed     cfg=MoqtChatRooms_host.cfg guard='ended: an equal created_at goes to ended (tie restricted to >)' expect=HostNewsHonoured :: Error: Invariant HostNewsHonoured is violated.
+G79 killed     cfg=MoqtChatRooms.cfg guard='ended: accepted up to now + Skew (bound restricted to now - Skew; rx r6 plus->minus survivor)' expect=HostNewsHonoured :: Error: Invariant HostNewsHonoured is violated.
+G80 SURVIVOR   cfg=MoqtChatRooms.cfg guard='open: accepted up to now + Skew (bound restricted to now - Skew; rx r6 plus->minus#10 survivor)' expect=HostNewsHonoured :: 

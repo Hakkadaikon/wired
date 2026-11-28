@@ -1,0 +1,12 @@
+R01 killed     cfg=MoqtChatRooms,_limit,_replay.cfg guard='SlotOf returns any occupied slot' expect=eq->neq#38 :: main:killed :: Error: Invariant Confined is violated.
+R02 killed     cfg=MoqtChatRooms,_full.cfg guard='Claim by a closing session' expect=eq->neq#117 :: main:killed :: Error: Invariant ClaimsConsistent is violated.
+R03 killed     cfg=MoqtChatRooms,_full.cfg guard='ClaimTaken by a closing session' expect=eq->neq#124 :: main:killed :: Error: Action property TimersMonotone is violated.
+R04 killed     cfg=MoqtChatRooms,_replay.cfg guard='Create forgets to admit the session' expect=and->or#99 :: main:killed :: Error: Invariant MemberConsistent is violated.
+R05 killed     cfg=MoqtChatRooms,_auth,_replay.cfg guard='JoinTok forgets to admit the session' expect=and->or#115 :: main:SURVIVOR _auth:killed :: Error: Invariant MemberConsistent is violated.
+R06 killed     cfg=MoqtChatRooms,_auth,_replay.cfg guard='JoinTok forgets to consume the token' expect=and->or#113 :: main:SURVIVOR _auth:killed :: Error: Invariant AuthRoomTokens is violated.
+R07 SURVIVOR   cfg=MoqtChatRooms,_limit.cfg guard='CreateRefused refuses without consuming the token' expect=and->or#107 (198) :: main:SURVIVOR _limit:SURVIVOR :: 
+R08 SURVIVOR   cfg=MoqtChatRooms,_limit.cfg guard='CreateRefused consumes the token but leaves the session idle' expect=and->or#107 (198) :: main:SURVIVOR _limit:SURVIVOR :: 
+R09 SURVIVOR   cfg=MoqtChatRooms,_auth,_full.cfg guard='JoinTokRefused refuses without consuming the token' expect=and->or#123 (214) :: main:SURVIVOR _auth:SURVIVOR _full:SURVIVOR :: 
+R10 SURVIVOR   cfg=MoqtChatRooms,_auth,_full.cfg guard='JoinTokRefused consumes the token but leaves the session idle' expect=and->or#123 (214) :: main:SURVIVOR _auth:SURVIVOR _full:SURVIVOR :: 
+R11 killed     cfg=MoqtChatRooms_limit.cfg guard='per key/domain check: any differing room blocks (eq->neq#59 at 149) [with tQ]' expect=eq->neq#59 :: _limit:killed :: Error: Invariant OnePerHostAndDomain is violated.
+R12 killed     cfg=MoqtChatRooms_limit.cfg guard='G03 again with tQ (same key and domain)' expect=- :: _limit:killed :: Error: Invariant OnePerHostAndDomain is violated.

@@ -1,0 +1,39 @@
+Picked up JAVA_TOOL_OPTIONS: -Xmx768m
+TLC2 Version 2026.10.24.013619 (rev: 2ef2af8)
+Warning: Please run the Java VM, which executes TLC with a throughput optimized garbage collector, by passing the "-XX:+UseParallelGC" property.
+(Use the -nowarning option to disable this warning.)
+Running breadth-first search Model-Checking with fp 2 and seed 3426566367286460101 with 1 worker on 4 cores with 768MB heap and 64MB offheap memory [pid: 1504870] (Linux 6.8.0-149-generic amd64, N/A 21.0.12.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/hakkadaikon/repos/hakkadaikon/wired/tasks/loopeng/MoqtChatRooms.tla
+Parsing file /tmp/tlc-7095469083843597848/Integers.tla (jar:file:/nix/store/y10xjkjzb0wdqvf17w3aqi55xzpcfqig-tlaplus-1.8.0/share/tlaplus/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Parsing file /tmp/tlc-7095469083843597848/FiniteSets.tla (jar:file:/nix/store/y10xjkjzb0wdqvf17w3aqi55xzpcfqig-tlaplus-1.8.0/share/tlaplus/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file /tmp/tlc-7095469083843597848/TLC.tla (jar:file:/nix/store/y10xjkjzb0wdqvf17w3aqi55xzpcfqig-tlaplus-1.8.0/share/tlaplus/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file /tmp/tlc-7095469083843597848/_TLCTrace.tla (jar:file:/nix/store/y10xjkjzb0wdqvf17w3aqi55xzpcfqig-tlaplus-1.8.0/share/tlaplus/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file /tmp/tlc-7095469083843597848/Naturals.tla (jar:file:/nix/store/y10xjkjzb0wdqvf17w3aqi55xzpcfqig-tlaplus-1.8.0/share/tlaplus/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /tmp/tlc-7095469083843597848/Sequences.tla (jar:file:/nix/store/y10xjkjzb0wdqvf17w3aqi55xzpcfqig-tlaplus-1.8.0/share/tlaplus/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file /tmp/tlc-7095469083843597848/TLCExt.tla (jar:file:/nix/store/y10xjkjzb0wdqvf17w3aqi55xzpcfqig-tlaplus-1.8.0/share/tlaplus/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Semantic processing of module Naturals
+Semantic processing of module Integers
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module MoqtChatRooms
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module MoqtChatRooms
+Starting... (2026-11-28 00:38:45)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-28 00:38:45.
+Progress(6) at 2026-11-28 00:38:48: 29,815 states generated (29,815 s/min), 12,598 distinct states found (12,598 ds/min), 9,426 states left on queue.
+Progress(11) at 2026-11-28 00:39:48: 1,072,941 states generated (1,043,126 s/min), 300,534 distinct states found (287,936 ds/min), 94,652 states left on queue.
+Progress(14) at 2026-11-28 00:40:48: 2,239,356 states generated (1,166,415 s/min), 547,960 distinct states found (247,426 ds/min), 53,664 states left on queue.
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 6.3E-8
+  based on the actual fingerprints:  val = 1.3E-8
+2563432 states generated, 591670 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 18.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 23 and the 95th percentile is 3).
+Finished in 02min 19s at (2026-11-28 00:41:05)

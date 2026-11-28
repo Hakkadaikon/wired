@@ -1,0 +1,203 @@
+===== baseline round 2 2026-11-24T20:36:06+09:00
+cfg rc=0 24s 823121 states generated, 148933 distinct states found, 0 states left on queue. 
+cfg_auth rc=0 2s 11853 states generated, 2453 distinct states found, 0 states left on queue. 
+cfg_replay rc=0 7s 254571 states generated, 47864 distinct states found, 0 states left on queue. 
+cfg_host rc=0 55s 1368914 states generated, 272449 distinct states found, 0 states left on queue. 
+cfg_full rc=0 4s 28410 states generated, 6129 distinct states found, 0 states left on queue. 
+cfg_slots rc=0 2s 33771 states generated, 7154 distinct states found, 0 states left on queue. 
+cfg_limit rc=0 28s 880054 states generated, 164338 distinct states found, 0 states left on queue. 
+cfg_oracle rc=0 53s 2201635 states generated, 351888 distinct states found, 0 states left on queue. 
+cfg_cachefull rc=0 60s 1831285 states generated, 314824 distinct states found, 0 states left on queue. 
+cfg_crefuse rc=0 166s 7586899 states generated, 1266202 distinct states found, 0 states left on queue. 
+cfg_mix rc=0 324s 12188796 states generated, 1867174 distinct states found, 0 states left on queue. 
+cfg_live rc=0 1170s 1266647 states generated, 216030 distinct states found, 0 states left on queue. 
+cfg_wide rc=0 229s 7618882 states generated, 998145 distinct states found, 0 states left on queue. 
+===== baseline round 2b (urgent timer ends) 2026-11-24T21:33:48+09:00
+cfg rc=0 19s 634869 states generated, 117090 distinct states found, 0 states left on queue. 
+cfg_auth rc=0 2s 10887 states generated, 2377 distinct states found, 0 states left on queue. 
+cfg_replay rc=0 7s 225077 states generated, 43652 distinct states found, 0 states left on queue. 
+cfg_host rc=0 31s 1224428 states generated, 250957 distinct states found, 0 states left on queue. 
+cfg_full rc=0 3s 24036 states generated, 5317 distinct states found, 0 states left on queue. 
+cfg_slots rc=0 2s 28658 states generated, 6242 distinct states found, 0 states left on queue. 
+cfg_limit rc=0 20s 659496 states generated, 125115 distinct states found, 0 states left on queue. 
+cfg_oracle rc=0 41s 1936081 states generated, 314556 distinct states found, 0 states left on queue. 
+cfg_cachefull rc=0 37s 1638543 states generated, 289456 distinct states found, 0 states left on queue. 
+cfg_crefuse rc=0 137s 5897593 states generated, 989834 distinct states found, 0 states left on queue. 
+cfg_mix rc=0 231s 8600304 states generated, 1387462 distinct states found, 0 states left on queue. 
+cfg_wide rc=0 179s 5854228 states generated, 818037 distinct states found, 0 states left on queue. 
+cfg_live rc=0 805s 876641 states generated, 158118 distinct states found, 0 states left on queue. 
+===== baseline round 3 (bornG ghost, independent urgency property, TimeAdvances all k) 2026-11-24T23:21:04+09:00
+cfg rc=0 19s 634869 states generated, 117090 distinct states found, 0 states left on queue. 
+cfg_auth rc=0 3s 10887 states generated, 2377 distinct states found, 0 states left on queue. 
+cfg_replay rc=0 6s 225077 states generated, 43652 distinct states found, 0 states left on queue. 
+cfg_host rc=0 29s 1224428 states generated, 250957 distinct states found, 0 states left on queue. 
+cfg_full rc=0 3s 24036 states generated, 5317 distinct states found, 0 states left on queue. 
+cfg_slots rc=0 2s 28658 states generated, 6242 distinct states found, 0 states left on queue. 
+cfg_limit rc=0 20s 659496 states generated, 125115 distinct states found, 0 states left on queue. 
+cfg_oracle rc=0 41s 1936081 states generated, 314556 distinct states found, 0 states left on queue. 
+cfg_cachefull rc=0 36s 1638543 states generated, 289456 distinct states found, 0 states left on queue. 
+cfg_crefuse rc=0 145s 5897593 states generated, 989834 distinct states found, 0 states left on queue. 
+cfg_mix rc=0 239s 8600304 states generated, 1387462 distinct states found, 0 states left on queue. 
+cfg_wide rc=0 170s 5854228 states generated, 818037 distinct states found, 0 states left on queue. 
+cfg_live rc=0 724s 876641 states generated, 158118 distinct states found, 0 states left on queue. 
+===== baseline round 4 (Replace, refusal kinds, one-way sessions, ClosingGone, -workers 1) 2026-11-25T10:25:20+09:00
+cfg rc=0 34s 667173 states generated, 128114 distinct states found, 0 states left on queue. 
+cfg_auth rc=0 6s 86498 states generated, 24180 distinct states found, 0 states left on queue. 
+cfg_replay rc=0 20s 421061 states generated, 92337 distinct states found, 0 states left on queue. 
+cfg_host rc=0 86s 1758534 states generated, 399006 distinct states found, 0 states left on queue. 
+cfg_full rc=0 4s 41268 states generated, 11392 distinct states found, 0 states left on queue. 
+cfg_slots rc=0 3s 48221 states generated, 12944 distinct states found, 0 states left on queue. 
+cfg_limit rc=0 32s 691114 states generated, 135915 distinct states found, 0 states left on queue. 
+cfg_oracle rc=0 119s 3116212 states generated, 572824 distinct states found, 0 states left on queue. 
+cfg_cachefull rc=0 113s 3075042 states generated, 605642 distinct states found, 0 states left on queue. 
+cfg_crefuse rc=0 272s 6034276 states generated, 1029740 distinct states found, 0 states left on queue. 
+cfg_mix rc=0 357s 8765523 states generated, 1435632 distinct states found, 0 states left on queue. 
+cfg_wide rc=0 837s 15092225 states generated, 2534393 distinct states found, 0 states left on queue. 
+cfg_live rc=0 2025s 913163 states generated, 170616 distinct states found, 0 states left on queue. 
+===== baseline round 4 final (RefusalJustified states the close table itself, -workers 1) 2026-11-25T14:56:48+09:00
+cfg rc=0 38s 667173 states generated, 128114 distinct states found, 0 states left on queue. 
+cfg_auth rc=0 7s 86498 states generated, 24180 distinct states found, 0 states left on queue. 
+cfg_replay rc=0 20s 421061 states generated, 92337 distinct states found, 0 states left on queue. 
+cfg_host rc=0 76s 1758534 states generated, 399006 distinct states found, 0 states left on queue. 
+cfg_full rc=0 3s 41268 states generated, 11392 distinct states found, 0 states left on queue. 
+cfg_slots rc=0 5s 48221 states generated, 12944 distinct states found, 0 states left on queue. 
+cfg_limit rc=0 32s 691114 states generated, 135915 distinct states found, 0 states left on queue. 
+cfg_oracle rc=0 130s 3116212 states generated, 572824 distinct states found, 0 states left on queue. 
+cfg_cachefull rc=0 121s 3075042 states generated, 605642 distinct states found, 0 states left on queue. 
+cfg_crefuse rc=0 288s 6034276 states generated, 1029740 distinct states found, 0 states left on queue. 
+cfg_mix rc=0 419s 8765523 states generated, 1435632 distinct states found, 0 states left on queue. 
+cfg_wide rc=0 860s 15092225 states generated, 2534393 distinct states found, 0 states left on queue. 
+===== baseline round 4 final R1-R10 (recently-ended table, -workers 1) 2026-11-25T16:26:54+09:00
+cfg rc=0 86s 1431333 states generated, 256876 distinct states found, 0 states left on queue. 
+cfg_auth rc=0 10s 141828 states generated, 37520 distinct states found, 0 states left on queue. 
+cfg_replay rc=0 33s 666477 states generated, 139891 distinct states found, 0 states left on queue. 
+cfg_host rc=0 143s 2777494 states generated, 598820 distinct states found, 0 states left on queue. 
+cfg_full rc=0 5s 62566 states generated, 16428 distinct states found, 0 states left on queue. 
+cfg_slots rc=0 6s 78241 states generated, 20184 distinct states found, 0 states left on queue. 
+cfg_limit rc=0 84s 1450073 states generated, 267842 distinct states found, 0 states left on queue. 
+cfg_gone rc=0 302s 3836424 states generated, 787010 distinct states found, 0 states left on queue. 
+cfg_oracle rc=0 212s 4516698 states generated, 793920 distinct states found, 0 states left on queue. 
+cfg_cachefull rc=0 217s 4813518 states generated, 907174 distinct states found, 0 states left on queue. 
+cfg_crefuse rc=0 600s 12167897 states generated, 1951890 distinct states found, 0 states left on queue. 
+cfg_mix rc=0 1132s 23197036 states generated, 3627476 distinct states found, 0 states left on queue. 
+===== baseline round 4 final R1-R10 (recently-ended table; Gone = 1 except _gone/_ring, -workers 1) 2026-11-25T17:39:55+09:00
+cfg rc=0 55s 917198 states generated, 171426 distinct states found, 0 states left on queue. 
+cfg_auth rc=0 9s 109096 states generated, 29118 distinct states found, 0 states left on queue. 
+cfg_replay rc=0 26s 515151 states generated, 109033 distinct states found, 0 states left on queue. 
+cfg_host rc=0 120s 2162076 states generated, 468156 distinct states found, 0 states left on queue. 
+cfg_full rc=0 4s 48676 states generated, 12936 distinct states found, 0 states left on queue. 
+cfg_slots rc=0 5s 60902 states generated, 15874 distinct states found, 0 states left on queue. 
+cfg_limit rc=0 46s 870522 states generated, 166765 distinct states found, 0 states left on queue. 
+cfg_gone rc=0 283s 3836424 states generated, 787010 distinct states found, 0 states left on queue. 
+cfg_oracle rc=0 181s 3577443 states generated, 634212 distinct states found, 0 states left on queue. 
+cfg_cachefull rc=0 183s 3732290 states generated, 707218 distinct states found, 0 states left on queue. 
+cfg_crefuse rc=0 396s 7344115 states generated, 1212344 distinct states found, 0 states left on queue. 
+cfg_mix rc=0 847s 14829993 states generated, 2386782 distinct states found, 0 states left on queue. 
+cfg_wide rc=0 2152s 29055899 states generated, 4799114 distinct states found, 0 states left on queue. 
+cfg_live rc=0 4631s 1529113 states generated, 279612 distinct states found, 0 states left on queue. 
+cfg_ring rc=12 43s  Error: Invariant NoEarlyRecreate is violated.
+Error: The behavior up to this point is:
+===== baseline round 4 final R1-R10, RefusalJustified independent of SlotOf, _gone with tB 2026-11-26T16:12:30+09:00
+cfg rc=0 56s 917198 states generated, 171426 distinct states found, 0 states left on queue. 
+cfg_auth rc=0 9s 109096 states generated, 29118 distinct states found, 0 states left on queue. 
+cfg_replay rc=0 24s 515151 states generated, 109033 distinct states found, 0 states left on queue. 
+cfg_host rc=0 134s 2162076 states generated, 468156 distinct states found, 0 states left on queue. 
+cfg_full rc=0 5s 48676 states generated, 12936 distinct states found, 0 states left on queue. 
+cfg_slots rc=0 4s 60902 states generated, 15874 distinct states found, 0 states left on queue. 
+cfg_limit rc=0 44s 870522 states generated, 166765 distinct states found, 0 states left on queue. 
+cfg_gone rc=0 707s 11730086 states generated, 2369136 distinct states found, 0 states left on queue. 
+cfg_oracle rc=0 163s 3577443 states generated, 634212 distinct states found, 0 states left on queue. 
+cfg_cachefull rc=0 168s 3732290 states generated, 707218 distinct states found, 0 states left on queue. 
+cfg_crefuse rc=0 407s 7344115 states generated, 1212344 distinct states found, 0 states left on queue. 
+cfg_mix rc=0 770s 14829993 states generated, 2386782 distinct states found, 0 states left on queue. 
+cfg_wide rc=0 2237s 29055899 states generated, 4799114 distinct states found, 0 states left on queue. 
+cfg_live rc=0 4190s 1529113 states generated, 279612 distinct states found, 0 states left on queue. 
+cfg_ring rc=12 40s  Error: Invariant NoEarlyRecreate is violated.
+Error: The behavior up to this point is:
+===== baseline round 4 final R1-R10 + GoneTableFrame 2026-11-26T23:06:02+09:00
+cfg_auth rc=0 9s 109096 states generated, 29118 distinct states found, 0 states left on queue. 
+cfg_auth1 rc=0 56s 814195 states generated, 189676 distinct states found, 0 states left on queue. 
+cfg_full rc=0 4s 48676 states generated, 12936 distinct states found, 0 states left on queue. 
+cfg_slots rc=0 5s 60902 states generated, 15874 distinct states found, 0 states left on queue. 
+cfg_replay rc=0 25s 515151 states generated, 109033 distinct states found, 0 states left on queue. 
+cfg rc=0 52s 917198 states generated, 171426 distinct states found, 0 states left on queue. 
+cfg_limit rc=0 48s 870522 states generated, 166765 distinct states found, 0 states left on queue. 
+cfg_host rc=0 105s 2162076 states generated, 468156 distinct states found, 0 states left on queue. 
+cfg_gone3 rc=0 257s 3836424 states generated, 787010 distinct states found, 0 states left on queue. 
+cfg_gone rc=0 739s 11730086 states generated, 2369136 distinct states found, 0 states left on queue. 
+cfg_oracle rc=0 167s 3577443 states generated, 634212 distinct states found, 0 states left on queue. 
+cfg_cachefull rc=0 166s 3732290 states generated, 707218 distinct states found, 0 states left on queue. 
+cfg_crefuse rc=0 376s 7344115 states generated, 1212344 distinct states found, 0 states left on queue. 
+cfg_mix rc=0 764s 14829993 states generated, 2386782 distinct states found, 0 states left on queue. 
+cfg_wide rc=0 2253s 29055899 states generated, 4799114 distinct states found, 0 states left on queue. 
+cfg_live rc=0 4568s 1529113 states generated, 279612 distinct states found, 0 states left on queue. 
+cfg_ring rc=12 43s  Error: Invariant NoEarlyRecreate is violated.
+Error: The behavior up to this point is:
+===== baseline coverage-only _auth3 2026-11-27T02:04:26+09:00
+cfg_auth3 rc=0 6755s 102119125 states generated, 16415116 distinct states found, 0 states left on queue. 
+===== baseline round 4 S-056 ruling (ring 2 x MaxRooms, accepted residual) 2026-11-27T04:26:19+09:00
+cfg_ringstrong rc=12 278s  Error: Invariant NoEarlyRecreateStrong is violated.
+Error: The behavior up to this point is:
+cfg_ring rc=0 3331s 39711050 states generated, 5072615 distinct states found, 0 states left on queue. 
+cfg_auth rc=0 10s 129046 states generated, 35904 distinct states found, 0 states left on queue. 
+cfg_full rc=0 5s 61356 states generated, 17278 distinct states found, 0 states left on queue. 
+cfg_slots rc=0 5s 73498 states generated, 19974 distinct states found, 0 states left on queue. 
+cfg_replay rc=0 34s 613957 states generated, 134875 distinct states found, 0 states left on queue. 
+cfg rc=0 46s 774513 states generated, 150263 distinct states found, 0 states left on queue. 
+cfg_limit rc=0 61s 1048815 states generated, 207749 distinct states found, 0 states left on queue. 
+cfg_host rc=0 145s 2695616 states generated, 617146 distinct states found, 0 states left on queue. 
+cfg_gone rc=0 450s 6781587 states generated, 1505394 distinct states found, 0 states left on queue. 
+cfg_oracle rc=0 202s 4100612 states generated, 762048 distinct states found, 0 states left on queue. 
+cfg_cachefull rc=0 218s 4546244 states generated, 898382 distinct states found, 0 states left on queue. 
+cfg_crefuse rc=0 455s 8059790 states generated, 1382666 distinct states found, 0 states left on queue. 
+cfg_mix rc=0 870s 16844440 states generated, 2788114 distinct states found, 0 states left on queue. 
+cfg_wide rc=0 2060s 31996667 states generated, 5371706 distinct states found, 0 states left on queue. 
+cfg_live rc=0 4859s 1682313 states generated, 316264 distinct states found, 0 states left on queue. 
+cfg_gone3 rc=0 175s 2363352 states generated, 533375 distinct states found, 0 states left on queue. 
+cfg_auth1 rc=0 67s 983019 states generated, 239760 distinct states found, 0 states left on queue. 
+cfg_auth3 rc=0 7726s 115232933 states generated, 18941490 distinct states found, 0 states left on queue. 
+===== baseline round 5 2026-11-27T14:14:54+09:00
+cfg_ringstrong rc=12 304s  Error: Invariant NoEarlyRecreateStrong is violated.
+Error: The behavior up to this point is:
+cfg_auth rc=0 10s 123470 states generated, 34128 distinct states found, 0 states left on queue. 
+cfg_full rc=0 5s 61356 states generated, 17278 distinct states found, 0 states left on queue. 
+cfg_slots rc=0 5s 73498 states generated, 19974 distinct states found, 0 states left on queue. 
+cfg_timers rc=0 31s 617723 states generated, 147059 distinct states found, 0 states left on queue. 
+cfg_replay rc=0 32s 613957 states generated, 134875 distinct states found, 0 states left on queue. 
+cfg rc=0 46s 774513 states generated, 150263 distinct states found, 0 states left on queue. 
+cfg_limit rc=0 59s 1048815 states generated, 207749 distinct states found, 0 states left on queue. 
+cfg_host rc=0 138s 2695616 states generated, 617146 distinct states found, 0 states left on queue. 
+cfg_gone rc=0 471s 6781587 states generated, 1505394 distinct states found, 0 states left on queue. 
+cfg_oracle rc=0 202s 4100612 states generated, 762048 distinct states found, 0 states left on queue. 
+cfg_cachefull rc=0 222s 4546244 states generated, 898382 distinct states found, 0 states left on queue. 
+cfg_crefuse rc=0 464s 8059790 states generated, 1382666 distinct states found, 0 states left on queue. 
+cfg_mix rc=0 909s 16844440 states generated, 2788114 distinct states found, 0 states left on queue. 
+cfg_gone3 rc=0 152s 2363352 states generated, 533375 distinct states found, 0 states left on queue. 
+cfg_auth1 rc=0 58s 940891 states generated, 228224 distinct states found, 0 states left on queue. 
+cfg_wide rc=0 2259s 31996667 states generated, 5371706 distinct states found, 0 states left on queue. 
+cfg_live rc=0 7134s 1682313 states generated, 316264 distinct states found, 0 states left on queue. 
+cfg_live2 rc=143 3570s  
+  (cfg_live2 stopped by hand at the 1 h budget: 469,084 distinct states, 186,502 still queued, no violation in the periodic temporal checks; log mcr/tlc_live2.stopped-1h.log)
+cfg_ring rc=0 3441s 39699278 states generated, 5069591 distinct states found, 0 states left on queue. 
+cfg_auth3 rc=0 7868s 110008737 states generated, 18009002 distinct states found, 0 states left on queue. 
+cfg_timers rc=0 30s 564546 states generated, 137863 distinct states found, 0 states left on queue.  (read-back r5 F5: VerifyTO = 2)
+===== baseline round 6 2026-11-27T23:42:25+09:00
+cfg_timers rc=0 39s 706417 states generated, 163885 distinct states found, 0 states left on queue. 
+cfg rc=0 47s 774513 states generated, 150263 distinct states found, 0 states left on queue. 
+cfg_host rc=0 144s 2563432 states generated, 591670 distinct states found, 0 states left on queue. 
+cfg_auth1 rc=0 63s 940891 states generated, 228224 distinct states found, 0 states left on queue. 
+cfg_oracle rc=0 190s 4100612 states generated, 762048 distinct states found, 0 states left on queue. 
+cfg_cachefull rc=0 235s 4546244 states generated, 898382 distinct states found, 0 states left on queue. 
+cfg_crefuse rc=0 478s 8059790 states generated, 1382666 distinct states found, 0 states left on queue. 
+cfg_mix rc=0 1006s 16844440 states generated, 2788114 distinct states found, 0 states left on queue. 
+round6-done
+===== baseline round 6c (HostNewsHonoured) 2026-11-28T00:38:44+09:00
+cfg_host rc=0 141s 2563432 states generated, 591670 distinct states found, 0 states left on queue. 
+cfg rc=0 46s 774513 states generated, 150263 distinct states found, 0 states left on queue. 
+cfg_timers rc=0 37s 706417 states generated, 163885 distinct states found, 0 states left on queue. 
+cfg_auth1 rc=0 60s 940891 states generated, 228224 distinct states found, 0 states left on queue. 
+cfg_oracle rc=0 212s 4100612 states generated, 762048 distinct states found, 0 states left on queue. 
+cfg_cachefull rc=0 268s 4546244 states generated, 898382 distinct states found, 0 states left on queue. 
+cfg_crefuse rc=0 429s 8059790 states generated, 1382666 distinct states found, 0 states left on queue. 
+cfg_mix rc=0 972s 16844440 states generated, 2788114 distinct states found, 0 states left on queue. 
+round6c-done

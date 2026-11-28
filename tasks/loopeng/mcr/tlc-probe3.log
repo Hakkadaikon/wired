@@ -1,0 +1,34 @@
+Picked up JAVA_TOOL_OPTIONS: -Xmx768m
+TLC2 Version 2026.10.24.013619 (rev: 2ef2af8)
+Warning: Please run the Java VM, which executes TLC with a throughput optimized garbage collector, by passing the "-XX:+UseParallelGC" property.
+(Use the -nowarning option to disable this warning.)
+Running breadth-first search Model-Checking with fp 19 and seed -863865547857140711 with 2 workers on 4 cores with 768MB heap and 64MB offheap memory [pid: 3536588] (Linux 6.8.0-149-generic amd64, N/A 21.0.12.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/hakkadaikon/repos/hakkadaikon/wired/tasks/loopeng/MoqtChatRooms.tla
+Parsing file /tmp/tlc-15068972162508913298/Integers.tla (jar:file:/nix/store/y10xjkjzb0wdqvf17w3aqi55xzpcfqig-tlaplus-1.8.0/share/tlaplus/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Parsing file /tmp/tlc-15068972162508913298/FiniteSets.tla (jar:file:/nix/store/y10xjkjzb0wdqvf17w3aqi55xzpcfqig-tlaplus-1.8.0/share/tlaplus/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file /tmp/tlc-15068972162508913298/_TLCTrace.tla (jar:file:/nix/store/y10xjkjzb0wdqvf17w3aqi55xzpcfqig-tlaplus-1.8.0/share/tlaplus/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file /tmp/tlc-15068972162508913298/Naturals.tla (jar:file:/nix/store/y10xjkjzb0wdqvf17w3aqi55xzpcfqig-tlaplus-1.8.0/share/tlaplus/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /tmp/tlc-15068972162508913298/Sequences.tla (jar:file:/nix/store/y10xjkjzb0wdqvf17w3aqi55xzpcfqig-tlaplus-1.8.0/share/tlaplus/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file /tmp/tlc-15068972162508913298/TLC.tla (jar:file:/nix/store/y10xjkjzb0wdqvf17w3aqi55xzpcfqig-tlaplus-1.8.0/share/tlaplus/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file /tmp/tlc-15068972162508913298/TLCExt.tla (jar:file:/nix/store/y10xjkjzb0wdqvf17w3aqi55xzpcfqig-tlaplus-1.8.0/share/tlaplus/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Semantic processing of module Naturals
+Semantic processing of module Integers
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module MoqtChatRooms
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module MoqtChatRooms
+Starting... (2026-11-24 16:04:59)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-24 16:05:00.
+Progress(6) at 2026-11-24 16:05:03: 21,343 states generated (21,343 s/min), 4,022 distinct states found (4,022 ds/min), 3,168 states left on queue.
+Progress(10) at 2026-11-24 16:06:03: 1,705,741 states generated (1,684,398 s/min), 296,738 distinct states found (292,716 ds/min), 184,257 states left on queue.
+Progress(11) at 2026-11-24 16:07:03: 4,462,498 states generated (2,756,757 s/min), 679,887 distinct states found (383,149 ds/min), 344,654 states left on queue.
+Progress(12) at 2026-11-24 16:08:03: 7,483,244 states generated (3,020,746 s/min), 1,086,754 distinct states found (406,867 ds/min), 441,022 states left on queue.
+Progress(13) at 2026-11-24 16:09:03: 10,449,074 states generated (2,965,830 s/min), 1,490,820 distinct states found (404,066 ds/min), 478,572 states left on queue.
+Progress(13) at 2026-11-24 16:10:03: 12,623,544 states generated (2,174,470 s/min), 1,816,283 distinct states found (325,463 ds/min), 514,375 states left on queue.
+Progress(14) at 2026-11-24 16:11:03: 15,674,711 states generated (3,051,167 s/min), 2,273,364 distinct states found (457,081 ds/min), 460,522 states left on queue.

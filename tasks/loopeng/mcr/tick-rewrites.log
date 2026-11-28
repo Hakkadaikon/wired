@@ -1,0 +1,34 @@
+T01 killed     cfg=MoqtChatRooms_clock.cfg guard='Tick forgets age (oracle eq->neq#148)' expect=eq->neq#148 :: _clock:killed :: Error: Invariant VerifyClock is violated.
+T02 killed     cfg=MoqtChatRooms_clock.cfg guard='Tick forgets alone (eq->neq#149)' expect=eq->neq#149 :: _clock:killed :: Error: Action property ClocksTickTogether is violated.
+T03 killed     cfg=MoqtChatRooms_clock.cfg guard='Tick forgets empty (eq->neq#150)' expect=eq->neq#150 :: _clock:killed :: Error: Action property ClocksTickTogether is violated.
+T04 killed     cfg=MoqtChatRooms_clock.cfg guard='Tick forgets vage (eq->neq#151)' expect=eq->neq#151 :: _clock:killed :: Error: Invariant VerifyClock is violated.
+T05 killed     cfg=MoqtChatRooms_clock.cfg guard='vage advances for non-verifying rooms (eq->neq#152)' expect=eq->neq#152 :: _clock:killed :: Error: Invariant VerifyClock is violated.
+T06 killed     cfg=MoqtChatRooms_limit.cfg guard='per key/domain: Dom compare flipped (eq->neq#59) with tR' expect=eq->neq#59 :: _limit:killed :: Error: Invariant OnePerHostAndDomain is violated.
+===== round 2b (final spec) 2026-11-24T22:03:26+09:00
+T01 killed     cfg=MoqtChatRooms_clock.cfg guard='Tick forgets age (oracle eq->neq#148)' expect=eq->neq#148 :: _clock:killed :: Error: Invariant VerifyClock is violated.
+T02 killed     cfg=MoqtChatRooms_clock.cfg guard='Tick forgets alone (eq->neq#149)' expect=eq->neq#149 :: _clock:killed :: Error: Action property ClocksTickTogether is violated.
+T03 killed     cfg=MoqtChatRooms_clock.cfg guard='Tick forgets empty (eq->neq#150)' expect=eq->neq#150 :: _clock:killed :: Error: Action property ClocksTickTogether is violated.
+T04 killed     cfg=MoqtChatRooms_clock.cfg guard='Tick forgets vage (eq->neq#151)' expect=eq->neq#151 :: _clock:killed :: Error: Invariant VerifyClock is violated.
+T05 killed     cfg=MoqtChatRooms_clock.cfg guard='vage advances for non-verifying rooms (eq->neq#152)' expect=eq->neq#152 :: _clock:killed :: Error: Invariant VerifyClock is violated.
+T06 killed     cfg=MoqtChatRooms_limit.cfg guard='per key/domain: Dom compare flipped (eq->neq#59) with tR' expect=eq->neq#59 :: _limit:killed :: Error: Invariant OnePerHostAndDomain is violated.
+===== round 3 (final spec) 2026-11-24T23:48:19+09:00
+T01 killed     cfg=MoqtChatRooms.cfg guard='Tick forgets age (oracle eq->neq#148)' expect=eq->neq#148 :: main:killed :: Error: Invariant VerifyClock is violated.
+T02 killed     cfg=MoqtChatRooms.cfg guard='Tick forgets alone (eq->neq#149)' expect=eq->neq#149 :: main:killed :: Error: Action property ClocksTickTogether is violated.
+T03 killed     cfg=MoqtChatRooms.cfg guard='Tick forgets empty (eq->neq#150)' expect=eq->neq#150 :: main:killed :: Error: Action property ClocksTickTogether is violated.
+T04 killed     cfg=MoqtChatRooms.cfg guard='Tick forgets vage (eq->neq#151)' expect=eq->neq#151 :: main:killed :: Error: Invariant VerifyClock is violated.
+T05 killed     cfg=MoqtChatRooms.cfg guard='vage advances for non-verifying rooms (eq->neq#152)' expect=eq->neq#152 :: main:killed :: Error: Invariant VerifyClock is violated.
+T06 killed     cfg=MoqtChatRooms_limit.cfg guard='per key/domain: Dom compare flipped (eq->neq#59) with tR' expect=eq->neq#59 :: _limit:killed :: Error: Invariant OnePerHostAndDomain is violated.
+===== round 4 (final spec) 2026-11-25T11:39:08+09:00
+T01 killed     cfg=MoqtChatRooms.cfg guard='Tick forgets age (oracle eq->neq#148)' expect=eq->neq#148 :: main:killed :: Error: Invariant VerifyClock is violated.
+T02 killed     cfg=MoqtChatRooms.cfg guard='Tick forgets alone (eq->neq#149)' expect=eq->neq#149 :: main:killed :: Error: Action property ClocksTickTogether is violated.
+T03 killed     cfg=MoqtChatRooms.cfg guard='Tick forgets empty (eq->neq#150)' expect=eq->neq#150 :: main:killed :: Error: Action property ClocksTickTogether is violated.
+T04 killed     cfg=MoqtChatRooms.cfg guard='Tick forgets vage (eq->neq#151)' expect=eq->neq#151 :: main:killed :: Error: Invariant VerifyClock is violated.
+T05 killed     cfg=MoqtChatRooms.cfg guard='vage advances for non-verifying rooms (eq->neq#152)' expect=eq->neq#152 :: main:killed :: Error: Invariant VerifyClock is violated.
+T06 killed     cfg=MoqtChatRooms_limit.cfg guard='per key/domain: Dom compare flipped (eq->neq#59) with tR' expect=eq->neq#59 :: _limit:killed :: Error: Invariant OnePerHostAndDomain is violated.
+===== round 4 final R1-R10 2026-11-25T20:25:09+09:00
+T01 killed     cfg=MoqtChatRooms.cfg guard='Tick forgets age (oracle eq->neq#148)' expect=eq->neq#148 :: main:killed :: Error: Invariant VerifyClock is violated.
+T02 killed     cfg=MoqtChatRooms.cfg guard='Tick forgets alone (eq->neq#149)' expect=eq->neq#149 :: main:killed :: Error: Action property ClocksTickTogether is violated.
+T03 killed     cfg=MoqtChatRooms.cfg guard='Tick forgets empty (eq->neq#150)' expect=eq->neq#150 :: main:killed :: Error: Action property ClocksTickTogether is violated.
+T04 killed     cfg=MoqtChatRooms.cfg guard='Tick forgets vage (eq->neq#151)' expect=eq->neq#151 :: main:killed :: Error: Invariant VerifyClock is violated.
+T05 killed     cfg=MoqtChatRooms.cfg guard='vage advances for non-verifying rooms (eq->neq#152)' expect=eq->neq#152 :: main:killed :: Error: Invariant VerifyClock is violated.
+T06 killed     cfg=MoqtChatRooms_limit.cfg guard='per key/domain: Dom compare flipped (eq->neq#59) with tR' expect=eq->neq#59 :: _limit:killed :: Error: Invariant OnePerHostAndDomain is violated.

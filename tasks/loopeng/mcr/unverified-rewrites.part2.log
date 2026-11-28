@@ -1,0 +1,173 @@
+MANUAL           eq->neq#4@1700 line=37 :: CASE t = "tA1" -> T("p1", "A", "p1", TRUE,  "open", "d1")  \* p1 creates A
+MANUAL           eq->neq#5@1777 line=38 :: [] t = "tA2" -> T("p1", "A", "p1", TRUE,  "open", "d1")  \* p1 re-signs (reconnect)
+MANUAL           eq->neq#7@1947 line=40 :: [] t = "tJ"  -> T("p1", "B", "p2", FALSE, "open", "d1")  \* p1 joins B
+MANUAL           eq->neq#8@2022 line=41 :: [] t = "tXA" -> T("pX", "A", "pX", TRUE,  "open", "d1")  \* pX re-creates A, claims d1
+MANUAL           eq->neq#9@2113 line=42 :: [] t = "tXB" -> T("pX", "B", "p2", FALSE, "open", "d1")  \* pX joins auth B
+MANUAL           eq->neq#12@4070 line=88 :: /\ rst = [r \in Slots |-> "free"]
+MANUAL           eq->neq#13@4107 line=89 :: /\ rtok = [r \in Slots |-> NoTok]
+MANUAL           eq->neq#14@4144 line=90 :: /\ rinst = [r \in Slots |-> NoSess]
+MANUAL           eq->neq#15@4180 line=91 :: /\ mem = [r \in Slots |-> {}]
+MANUAL           eq->neq#16@4214 line=92 :: /\ claim = [r \in Slots |-> [i \in PIds |-> NoSess]]
+MANUAL           eq->neq#17@4267 line=93 :: /\ age = [r \in Slots |-> 0]
+MANUAL           eq->neq#18@4300 line=94 :: /\ alone = [r \in Slots |-> Off]
+MANUAL           eq->neq#19@4335 line=95 :: /\ empty = [r \in Slots |-> Off]
+MANUAL           eq->neq#20@4369 line=96 :: /\ vage = [r \in Slots |-> 0]
+MANUAL           eq->neq#21@4401 line=97 :: /\ seen = [r \in Slots |-> 0]
+MANUAL           eq->neq#22@4432 line=98 :: /\ why = [r \in Slots |-> "none"]
+MANUAL           eq->neq#23@4468 line=99 :: /\ sst = [s \in Sessions |-> "idle"]
+MANUAL           eq->neq#24@4509 line=100 :: /\ sroom = [s \in Sessions |-> NoSlot]
+MANUAL           eq->neq#25@4549 line=101 :: /\ stok = [s \in Sessions |-> NoTok]
+MANUAL           eq->neq#26@4588 line=102 :: /\ spid = [s \in Sessions |-> NoId]
+MANUAL           eq->neq#27@4629 line=103 :: /\ sreason = [s \in Sessions |-> ""]
+MANUAL           eq->neq#28@4666 line=104 :: /\ shost = [s \in Sessions |-> "nohost"]
+MANUAL           eq->neq#29@4709 line=105 :: /\ cache = {}
+MANUAL           eq->neq#30@4725 line=106 :: /\ fresh = [t \in TokIds |-> TRUE]
+MANUAL           eq->neq#31@4761 line=107 :: /\ pend = {}
+MANUAL           eq->neq#32@4780 line=108 :: /\ verified = {}
+MANUAL           eq->neq#33@4795 line=109 :: /\ accN = [t \in TokIds |-> 0]
+MANUAL           eq->neq#34@4829 line=110 :: /\ freeN = [s \in Sessions |-> 0]
+MANUAL           eq->neq#35@4866 line=111 :: /\ endedI = {}
+MANUAL           eq->neq#36@4881 line=112 :: /\ hend = [r \in Slots |-> 0]
+MANUAL           eq->neq#38@5348 line=124 :: THEN CHOOSE r \in Slots : Occupied(r) /\ RoomId(r) = q
+MANUAL           eq->neq#80@7342 line=179 :: /\ LET r == CHOOSE x \in Slots : rst[x] = "free" IN
+MANUAL           eq->neq#117@10865 line=274 :: /\ sst[s] = "member" /\ Active(r) /\ spid[s] = NoId /\ claim[r][i] = NoSess
+MANUAL           eq->neq#124@11287 line=283 :: /\ sst[s] = "member" /\ Active(r) /\ spid[s] = NoId
+MANUAL           eq->neq#199@18722 line=464 :: /\ \A s \in Sessions : sst[s] = "member" => s \in mem[sroom[s]]
+MANUAL           eq->neq#207@19355 line=483 :: \A r \in Slots : rst[r] = "live" => <<Dom(r), Host(r)>> \in Owns
+MANUAL           and->or#49@4873 line=112 :: /\ hend = [r \in Slots |-> 0]
+MANUAL           and->or#50@5267 line=123 :: SlotOf(q) == IF \E r \in Slots : Occupied(r) /\ RoomId(r) = q
+MANUAL           and->or#69@6294 line=149 :: /\ ~\E r \in Slots : Active(r) /\ (Host(r) = Tok(t).pk \/ Dom(r) = Tok(t).dom)
+MANUAL           and->or#87@7302 line=179 :: /\ LET r == CHOOSE x \in Slots : rst[x] = "free" IN
+MANUAL           and->or#99@7832 line=191 :: /\ Admit(s, r, t, Tok(t).host)
+MANUAL           and->or#113@8381 line=204 :: /\ LET r == SlotOf(Tok(t).room) IN
+MANUAL           and->or#115@8456 line=206 :: /\ Admit(s, r, t, Tok(t).host)
+MANUAL           and->or#123@8820 line=214 :: /\ Refuse(s) /\ Accept(t)
+MANUAL           and->or#291@19534 line=489 :: /\ \A r \in Slots : Occupied(r) /\ Mode(r) = "auth" =>
+SURVIVOR         eq->neq#99@7777 line=190 rewrite='forget pend' update' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass MoqtChatRooms_auth.cfg:pass
+SURVIVOR         eq->neq#114@10477 line=262 rewrite='forget fresh' update' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass MoqtChatRooms_auth.cfg:pass
+SURVIVOR         eq->neq#116@10624 line=267 rewrite='forget cache' update' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass MoqtChatRooms_auth.cfg:pass
+killed           eq->neq#120@10943 line=275 rewrite='forget claim' update' MoqtChatRooms.cfg:violation
+killed           eq->neq#122@10983 line=276 rewrite='forget spid' update' MoqtChatRooms.cfg:violation
+killed           eq->neq#126@11375 line=285 rewrite='forget sst' update' MoqtChatRooms.cfg:violation
+killed           eq->neq#128@11421 line=286 rewrite='forget sreason' update' MoqtChatRooms.cfg:violation
+killed           eq->neq#130@11642 line=292 rewrite='forget claim' update' MoqtChatRooms.cfg:violation
+killed           eq->neq#134@11841 line=298 rewrite='forget sst' update' MoqtChatRooms.cfg:violation
+killed           eq->neq#136@11881 line=299 rewrite='forget spid' update' MoqtChatRooms.cfg:violation
+SURVIVOR         eq->neq#140@12477 line=312 rewrite='forget pend' update' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass MoqtChatRooms_auth.cfg:pass
+SURVIVOR         eq->neq#141@12500 line=313 rewrite='forget rst' update' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass MoqtChatRooms_auth.cfg:pass
+killed           eq->neq#143@12725 line=319 rewrite='forget pend' update' MoqtChatRooms.cfg:violation
+SURVIVOR         eq->neq#144@13049 line=327 rewrite='forget pend' update' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass MoqtChatRooms_auth.cfg:pass
+SURVIVOR         eq->neq#148@13693 line=344 rewrite='forget age' update' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass MoqtChatRooms_auth.cfg:pass
+SURVIVOR         eq->neq#149@13779 line=345 rewrite='forget alone' update' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass MoqtChatRooms_auth.cfg:pass
+SURVIVOR         eq->neq#150@13919 line=347 rewrite='forget empty' update' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass MoqtChatRooms_auth.cfg:pass
+SURVIVOR         eq->neq#151@14058 line=349 rewrite='forget vage' update' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass MoqtChatRooms_auth.cfg:pass
+SURVIVOR         eq->neq#156@15077 line=374 rewrite='forget seen' update' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass MoqtChatRooms_auth.cfg:pass
+killed           eq->neq#158@15422 line=382 rewrite='forget hend' update' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:violation
+killed           eq->neq#161@15764 line=390 rewrite='forget sst' update' MoqtChatRooms.cfg:violation
+killed           eq->neq#163@15810 line=391 rewrite='forget sreason' update' MoqtChatRooms.cfg:violation
+killed           eq->neq#165@15864 line=392 rewrite='forget spid' update' MoqtChatRooms.cfg:violation
+SURVIVOR         eq->neq#168@16110 line=400 rewrite='forget sst' update' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass MoqtChatRooms_auth.cfg:pass
+UNVERIFIED       eq->neq#172@16286 line=405 rewrite='forget rst' update' MoqtChatRooms.cfg:error MoqtChatRooms_replay.cfg:error MoqtChatRooms_host.cfg:error MoqtChatRooms_auth.cfg:error
+SURVIVOR         eq->neq#174@16327 line=406 rewrite='forget freeN' update' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass MoqtChatRooms_auth.cfg:pass
+SURVIVOR         eq->neq#176@16383 line=407 rewrite='forget rtok' update' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass MoqtChatRooms_auth.cfg:pass
+killed           eq->neq#178@16424 line=408 rewrite='forget rinst' update' MoqtChatRooms.cfg:violation
+SURVIVOR         eq->neq#180@16467 line=409 rewrite='forget alone' update' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass MoqtChatRooms_auth.cfg:pass
+SURVIVOR         eq->neq#182@16507 line=410 rewrite='forget empty' update' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass MoqtChatRooms_auth.cfg:pass
+SURVIVOR         eq->neq#184@16545 line=411 rewrite='forget age' update' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass MoqtChatRooms_auth.cfg:pass
+SURVIVOR         eq->neq#186@16580 line=412 rewrite='forget vage' update' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass MoqtChatRooms_auth.cfg:pass
+SURVIVOR         eq->neq#188@16616 line=413 rewrite='forget seen' update' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass MoqtChatRooms_auth.cfg:pass
+SURVIVOR         eq->neq#190@16651 line=414 rewrite='forget why' update' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass MoqtChatRooms_auth.cfg:pass
+SURVIVOR         eq->neq#192@16691 line=415 rewrite='forget hend' update' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass MoqtChatRooms_auth.cfg:pass
+invalid          and->or#79@6744 line=164 rewrite='reset sroom to Init' MoqtChatRooms.cfg:invalid MoqtChatRooms_replay.cfg:invalid MoqtChatRooms_host.cfg:invalid MoqtChatRooms_auth.cfg:invalid
+invalid          and->or#79@6744 line=164 rewrite='reset stok to Init' MoqtChatRooms.cfg:invalid MoqtChatRooms_replay.cfg:invalid MoqtChatRooms_host.cfg:invalid MoqtChatRooms_auth.cfg:invalid
+invalid          and->or#79@6744 line=164 rewrite='reset spid to Init' MoqtChatRooms.cfg:invalid MoqtChatRooms_replay.cfg:invalid MoqtChatRooms_host.cfg:invalid MoqtChatRooms_auth.cfg:invalid
+invalid          and->or#79@6744 line=164 rewrite='reset shost to Init' MoqtChatRooms.cfg:invalid MoqtChatRooms_replay.cfg:invalid MoqtChatRooms_host.cfg:invalid MoqtChatRooms_auth.cfg:invalid
+invalid          and->or#101@7880 line=193 rewrite='reset spid to Init' MoqtChatRooms.cfg:invalid MoqtChatRooms_replay.cfg:invalid MoqtChatRooms_host.cfg:invalid MoqtChatRooms_auth.cfg:invalid
+invalid          and->or#101@7880 line=193 rewrite='reset sreason to Init' MoqtChatRooms.cfg:invalid MoqtChatRooms_replay.cfg:invalid MoqtChatRooms_host.cfg:invalid MoqtChatRooms_auth.cfg:invalid
+invalid          and->or#101@7880 line=193 rewrite='reset fresh to Init' MoqtChatRooms.cfg:invalid MoqtChatRooms_replay.cfg:invalid MoqtChatRooms_host.cfg:invalid MoqtChatRooms_auth.cfg:invalid
+killed           and->or#108@8159 line=199 rewrite='reset rst to Init' MoqtChatRooms.cfg:violation
+UNVERIFIED       and->or#108@8159 line=199 rewrite='reset rtok to Init' MoqtChatRooms.cfg:error MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass MoqtChatRooms_auth.cfg:pass
+killed           and->or#108@8159 line=199 rewrite='reset rinst to Init' MoqtChatRooms.cfg:violation
+killed           and->or#108@8159 line=199 rewrite='reset mem to Init' MoqtChatRooms.cfg:violation
+killed           and->or#108@8159 line=199 rewrite='reset claim to Init' MoqtChatRooms.cfg:violation
+SURVIVOR         and->or#108@8159 line=199 rewrite='reset age to Init' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass MoqtChatRooms_auth.cfg:pass
+killed           and->or#108@8159 line=199 rewrite='reset alone to Init' MoqtChatRooms.cfg:violation
+killed           and->or#108@8159 line=199 rewrite='reset empty to Init' MoqtChatRooms.cfg:violation
+SURVIVOR         and->or#108@8159 line=199 rewrite='reset vage to Init' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass MoqtChatRooms_auth.cfg:pass
+SURVIVOR         and->or#108@8159 line=199 rewrite='reset seen to Init' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass MoqtChatRooms_auth.cfg:pass
+killed           and->or#108@8159 line=199 rewrite='reset why to Init' MoqtChatRooms.cfg:violation
+invalid          and->or#108@8159 line=199 rewrite='reset fresh to Init' MoqtChatRooms.cfg:invalid MoqtChatRooms_replay.cfg:invalid MoqtChatRooms_host.cfg:invalid MoqtChatRooms_auth.cfg:invalid
+SURVIVOR         and->or#108@8159 line=199 rewrite='reset pend to Init' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass MoqtChatRooms_auth.cfg:pass
+killed           and->or#117@8504 line=208 rewrite='reset rst to Init' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:violation
+UNVERIFIED       and->or#117@8504 line=208 rewrite='reset rtok to Init' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:error MoqtChatRooms_host.cfg:pass MoqtChatRooms_auth.cfg:error
+killed           and->or#117@8504 line=208 rewrite='reset rinst to Init' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:violation
+killed           and->or#117@8504 line=208 rewrite='reset claim to Init' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:violation
+SURVIVOR         and->or#117@8504 line=208 rewrite='reset age to Init' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass MoqtChatRooms_auth.cfg:pass
+SURVIVOR         and->or#117@8504 line=208 rewrite='reset vage to Init' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass MoqtChatRooms_auth.cfg:pass
+SURVIVOR         and->or#117@8504 line=208 rewrite='reset seen to Init' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass MoqtChatRooms_auth.cfg:pass
+SURVIVOR         and->or#117@8504 line=208 rewrite='reset why to Init' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass MoqtChatRooms_auth.cfg:pass
+invalid          and->or#117@8504 line=208 rewrite='reset spid to Init' MoqtChatRooms.cfg:invalid MoqtChatRooms_replay.cfg:invalid MoqtChatRooms_host.cfg:invalid MoqtChatRooms_auth.cfg:invalid
+invalid          and->or#117@8504 line=208 rewrite='reset sreason to Init' MoqtChatRooms.cfg:invalid MoqtChatRooms_replay.cfg:invalid MoqtChatRooms_host.cfg:invalid MoqtChatRooms_auth.cfg:invalid
+invalid          and->or#117@8504 line=208 rewrite='reset fresh to Init' MoqtChatRooms.cfg:invalid MoqtChatRooms_replay.cfg:invalid MoqtChatRooms_host.cfg:invalid MoqtChatRooms_auth.cfg:invalid
+SURVIVOR         and->or#117@8504 line=208 rewrite='reset pend to Init' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass MoqtChatRooms_auth.cfg:pass
+killed           and->or#124@8835 line=215 rewrite='reset rst to Init' MoqtChatRooms.cfg:violation
+UNVERIFIED       and->or#124@8835 line=215 rewrite='reset rtok to Init' MoqtChatRooms.cfg:error MoqtChatRooms_replay.cfg:error MoqtChatRooms_host.cfg:pass MoqtChatRooms_auth.cfg:error
+killed           and->or#124@8835 line=215 rewrite='reset rinst to Init' MoqtChatRooms.cfg:violation
+killed           and->or#124@8835 line=215 rewrite='reset mem to Init' MoqtChatRooms.cfg:violation
+killed           and->or#124@8835 line=215 rewrite='reset claim to Init' MoqtChatRooms.cfg:violation
+SURVIVOR         and->or#124@8835 line=215 rewrite='reset age to Init' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass MoqtChatRooms_auth.cfg:pass
+killed           and->or#124@8835 line=215 rewrite='reset alone to Init' MoqtChatRooms.cfg:violation
+killed           and->or#124@8835 line=215 rewrite='reset empty to Init' MoqtChatRooms.cfg:violation
+SURVIVOR         and->or#124@8835 line=215 rewrite='reset vage to Init' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass MoqtChatRooms_auth.cfg:pass
+SURVIVOR         and->or#124@8835 line=215 rewrite='reset seen to Init' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass MoqtChatRooms_auth.cfg:pass
+killed           and->or#124@8835 line=215 rewrite='reset why to Init' MoqtChatRooms.cfg:violation
+invalid          and->or#124@8835 line=215 rewrite='reset fresh to Init' MoqtChatRooms.cfg:invalid MoqtChatRooms_replay.cfg:invalid MoqtChatRooms_host.cfg:invalid MoqtChatRooms_auth.cfg:invalid
+SURVIVOR         and->or#124@8835 line=215 rewrite='reset pend to Init' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass MoqtChatRooms_auth.cfg:pass
+invalid          and->or#131@9159 line=223 rewrite='reset rst to Init' MoqtChatRooms.cfg:invalid MoqtChatRooms_replay.cfg:invalid MoqtChatRooms_host.cfg:invalid MoqtChatRooms_auth.cfg:invalid
+invalid          and->or#131@9159 line=223 rewrite='reset rtok to Init' MoqtChatRooms.cfg:invalid MoqtChatRooms_replay.cfg:invalid MoqtChatRooms_host.cfg:invalid MoqtChatRooms_auth.cfg:invalid
+invalid          and->or#131@9159 line=223 rewrite='reset rinst to Init' MoqtChatRooms.cfg:invalid MoqtChatRooms_replay.cfg:invalid MoqtChatRooms_host.cfg:invalid MoqtChatRooms_auth.cfg:invalid
+invalid          and->or#131@9159 line=223 rewrite='reset claim to Init' MoqtChatRooms.cfg:invalid MoqtChatRooms_replay.cfg:invalid MoqtChatRooms_host.cfg:invalid MoqtChatRooms_auth.cfg:invalid
+invalid          and->or#131@9159 line=223 rewrite='reset age to Init' MoqtChatRooms.cfg:invalid MoqtChatRooms_replay.cfg:invalid MoqtChatRooms_host.cfg:invalid MoqtChatRooms_auth.cfg:invalid
+invalid          and->or#131@9159 line=223 rewrite='reset vage to Init' MoqtChatRooms.cfg:invalid MoqtChatRooms_replay.cfg:invalid MoqtChatRooms_host.cfg:invalid MoqtChatRooms_auth.cfg:invalid
+invalid          and->or#131@9159 line=223 rewrite='reset seen to Init' MoqtChatRooms.cfg:invalid MoqtChatRooms_replay.cfg:invalid MoqtChatRooms_host.cfg:invalid MoqtChatRooms_auth.cfg:invalid
+invalid          and->or#131@9159 line=223 rewrite='reset why to Init' MoqtChatRooms.cfg:invalid MoqtChatRooms_replay.cfg:invalid MoqtChatRooms_host.cfg:invalid MoqtChatRooms_auth.cfg:invalid
+invalid          and->or#131@9159 line=223 rewrite='reset spid to Init' MoqtChatRooms.cfg:invalid MoqtChatRooms_replay.cfg:invalid MoqtChatRooms_host.cfg:invalid MoqtChatRooms_auth.cfg:invalid
+invalid          and->or#131@9159 line=223 rewrite='reset sreason to Init' MoqtChatRooms.cfg:invalid MoqtChatRooms_replay.cfg:invalid MoqtChatRooms_host.cfg:invalid MoqtChatRooms_auth.cfg:invalid
+invalid          and->or#137@9481 line=232 rewrite='reset rst to Init' MoqtChatRooms.cfg:invalid MoqtChatRooms_replay.cfg:invalid MoqtChatRooms_host.cfg:invalid MoqtChatRooms_auth.cfg:invalid
+invalid          and->or#137@9481 line=232 rewrite='reset rtok to Init' MoqtChatRooms.cfg:invalid MoqtChatRooms_replay.cfg:invalid MoqtChatRooms_host.cfg:invalid MoqtChatRooms_auth.cfg:invalid
+invalid          and->or#137@9481 line=232 rewrite='reset rinst to Init' MoqtChatRooms.cfg:invalid MoqtChatRooms_replay.cfg:invalid MoqtChatRooms_host.cfg:invalid MoqtChatRooms_auth.cfg:invalid
+invalid          and->or#137@9481 line=232 rewrite='reset mem to Init' MoqtChatRooms.cfg:invalid MoqtChatRooms_replay.cfg:invalid MoqtChatRooms_host.cfg:invalid MoqtChatRooms_auth.cfg:invalid
+invalid          and->or#137@9481 line=232 rewrite='reset claim to Init' MoqtChatRooms.cfg:invalid MoqtChatRooms_replay.cfg:invalid MoqtChatRooms_host.cfg:invalid MoqtChatRooms_auth.cfg:invalid
+invalid          and->or#137@9481 line=232 rewrite='reset age to Init' MoqtChatRooms.cfg:invalid MoqtChatRooms_replay.cfg:invalid MoqtChatRooms_host.cfg:invalid MoqtChatRooms_auth.cfg:invalid
+invalid          and->or#137@9481 line=232 rewrite='reset alone to Init' MoqtChatRooms.cfg:invalid MoqtChatRooms_replay.cfg:invalid MoqtChatRooms_host.cfg:invalid MoqtChatRooms_auth.cfg:invalid
+invalid          and->or#137@9481 line=232 rewrite='reset empty to Init' MoqtChatRooms.cfg:invalid MoqtChatRooms_replay.cfg:invalid MoqtChatRooms_host.cfg:invalid MoqtChatRooms_auth.cfg:invalid
+invalid          and->or#137@9481 line=232 rewrite='reset vage to Init' MoqtChatRooms.cfg:invalid MoqtChatRooms_replay.cfg:invalid MoqtChatRooms_host.cfg:invalid MoqtChatRooms_auth.cfg:invalid
+invalid          and->or#137@9481 line=232 rewrite='reset seen to Init' MoqtChatRooms.cfg:invalid MoqtChatRooms_replay.cfg:invalid MoqtChatRooms_host.cfg:invalid MoqtChatRooms_auth.cfg:invalid
+invalid          and->or#137@9481 line=232 rewrite='reset why to Init' MoqtChatRooms.cfg:invalid MoqtChatRooms_replay.cfg:invalid MoqtChatRooms_host.cfg:invalid MoqtChatRooms_auth.cfg:invalid
+killed           and->or#140@9677 line=238 rewrite='reset rst to Init' MoqtChatRooms.cfg:violation
+UNVERIFIED       and->or#140@9677 line=238 rewrite='reset rtok to Init' MoqtChatRooms.cfg:error MoqtChatRooms_replay.cfg:error MoqtChatRooms_host.cfg:error MoqtChatRooms_auth.cfg:error
+killed           and->or#140@9677 line=238 rewrite='reset rinst to Init' MoqtChatRooms.cfg:violation
+killed           and->or#140@9677 line=238 rewrite='reset mem to Init' MoqtChatRooms.cfg:violation
+killed           and->or#140@9677 line=238 rewrite='reset claim to Init' MoqtChatRooms.cfg:violation
+SURVIVOR         and->or#140@9677 line=238 rewrite='reset age to Init' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass MoqtChatRooms_auth.cfg:pass
+killed           and->or#140@9677 line=238 rewrite='reset alone to Init' MoqtChatRooms.cfg:violation
+killed           and->or#140@9677 line=238 rewrite='reset empty to Init' MoqtChatRooms.cfg:violation
+SURVIVOR         and->or#140@9677 line=238 rewrite='reset vage to Init' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass MoqtChatRooms_auth.cfg:pass
+SURVIVOR         and->or#140@9677 line=238 rewrite='reset seen to Init' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass MoqtChatRooms_auth.cfg:pass
+killed           and->or#140@9677 line=238 rewrite='reset why to Init' MoqtChatRooms.cfg:violation
+killed           and->or#144@9851 line=244 rewrite='reset rst to Init' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:violation
+UNVERIFIED       and->or#144@9851 line=244 rewrite='reset rtok to Init' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:error MoqtChatRooms_host.cfg:pass MoqtChatRooms_auth.cfg:pass
+killed           and->or#144@9851 line=244 rewrite='reset rinst to Init' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:violation
+killed           and->or#144@9851 line=244 rewrite='reset mem to Init' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:violation
+killed           and->or#144@9851 line=244 rewrite='reset claim to Init' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:violation
+SURVIVOR         and->or#144@9851 line=244 rewrite='reset age to Init' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass MoqtChatRooms_auth.cfg:pass
+killed           and->or#144@9851 line=244 rewrite='reset alone to Init' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:violation
+killed           and->or#144@9851 line=244 rewrite='reset empty to Init' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:violation
+SURVIVOR         and->or#144@9851 line=244 rewrite='reset vage to Init' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass MoqtChatRooms_auth.cfg:pass
+SURVIVOR         and->or#144@9851 line=244 rewrite='reset seen to Init' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass MoqtChatRooms_auth.cfg:pass
+killed           and->or#144@9851 line=244 rewrite='reset why to Init' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:violation
+killed           and->or#149@10008 line=250 rewrite='reset rst to Init' MoqtChatRooms.cfg:violation
+UNVERIFIED       and->or#149@10008 line=250 rewrite='reset rtok to Init' MoqtChatRooms.cfg:error MoqtChatRooms_replay.cfg:error MoqtChatRooms_host.cfg:error MoqtChatRooms_auth.cfg:error
+killed           and->or#149@10008 line=250 rewrite='reset rinst to Init' MoqtChatRooms.cfg:violation
+killed           and->or#149@10008 line=250 rewrite='reset mem to Init' MoqtChatRooms.cfg:violation
+killed           and->or#149@10008 line=250 rewrite='reset claim to Init' MoqtChatRooms.cfg:violation

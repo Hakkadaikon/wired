@@ -1,0 +1,8 @@
+SURVIVOR x line=343 rewrite='reset gid to Init' MoqtChatRooms_cachefull.cfg
+SURVIVOR x line=343 rewrite='reset gage to Init' MoqtChatRooms_cachefull.cfg
+SURVIVOR x line=355 rewrite='reset gid to Init' MoqtChatRooms_cachefull.cfg
+SURVIVOR x line=355 rewrite='reset gage to Init' MoqtChatRooms_cachefull.cfg
+SURVIVOR x line=362 rewrite='reset gage to Init' MoqtChatRooms_cachefull.cfg
+SURVIVOR x line=367 rewrite='reset gage to Init' MoqtChatRooms_cachefull.cfg
+SURVIVOR x line=372 rewrite='reset gid to Init' MoqtChatRooms_cachefull.cfg
+SURVIVOR x line=372 rewrite='reset gage to Init' MoqtChatRooms_cachefull.cfg

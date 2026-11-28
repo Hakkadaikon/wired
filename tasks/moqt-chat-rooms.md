@@ -260,7 +260,7 @@ name before any check (low value: room ids are random).
 
 ### P5 TLA+ room lifecycle — est. 1 day
 - [x] Requirements into the loop-engineering ledger (tasks/loopeng/MoqtChatRooms.extract.md, S-001..S-052)
-- [~] Spec + TLC + mutation oracle; Gherkin (round 3: creation-second ghost, per-term due checks, full oracle rerun on the final text; readback round 2 passed on the round-2 text)
+- [x] Spec + TLC + mutation oracle; Gherkin -- closed 2026-11-28 after round 6 under the user's stop rule (only behaviour findings reopen the model): tasks/loopeng/MoqtChatRooms.* (57 requirements, 21 cfgs, judgment table MoqtChatRooms.faithfulness.md, read-backs r5/r6), loop-engineering-reviewer PASS and verifiability-reviewer PASS (2026-11-28). Code fix found on the way: 781d824c3 (host 30313 beyond now + 30 s ignored). Residuals accepted by the user 2026-11-28: S-056 young ring entry eviction, a far-future `ended` that turns valid once the clock reaches it; S-057 full-room same-key takeover recorded, not modeled (test_chatroom_full_takeover). Not exhaustive: _live2 (clock + expiry liveness) stopped after 1 h.
 
 ### P3 hub / SDK hooks — est. 2-3 days
 - [x] `moqctl_setup` keeps the auth token value (view) -- done (a92990472/90534740d) (test_mthk_setup_keeps_first_token, test_mthk_setup_token_alias_types)

@@ -1,0 +1,6 @@
+SURVIVOR         and->or#175@11507 line=288 rewrite='reset why to Init' MoqtChatRooms_wide.cfg:pass
+SURVIVOR         and->or#175@11507 line=288 rewrite='reset stok to Init' MoqtChatRooms_auth.cfg:pass
+SURVIVOR         and->or#175@11507 line=288 rewrite='reset sreason to Init' MoqtChatRooms_wide.cfg:pass
+SURVIVOR         and->or#250@16578 line=406 rewrite='reset why to Init' MoqtChatRooms_wide.cfg:pass
+SURVIVOR         and->or#250@16578 line=406 rewrite='reset stok to Init' MoqtChatRooms_auth.cfg:pass
+SURVIVOR         and->or#250@16578 line=406 rewrite='reset sreason to Init' MoqtChatRooms_wide.cfg:pass

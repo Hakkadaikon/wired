@@ -1,0 +1,232 @@
+I-rst              UNVERIFIED Init: rst starts dirty :: main:UNVERIFIED _host:UNVERIFIED _replay:UNVERIFIED _auth:UNVERIFIED :: Error: Attempted to evaluate a CASE with no conditions true.
+I-rtok             SURVIVOR   Init: rtok starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-rinst            SURVIVOR   Init: rinst starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-mem              killed     Init: mem starts dirty :: main:killed :: Error: Invariant MemberConsistent is violated by the initial state:
+I-claim            killed     Init: claim starts dirty :: main:killed :: Error: Invariant ClaimsConsistent is violated by the initial state:
+I-age              SURVIVOR   Init: age starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-alone            SURVIVOR   Init: alone starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-empty            SURVIVOR   Init: empty starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-vage             SURVIVOR   Init: vage starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-seen             SURVIVOR   Init: seen starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-why              SURVIVOR   Init: why starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-born             SURVIVOR   Init: born starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-sst              SURVIVOR   Init: sst starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-sroom            SURVIVOR   Init: sroom starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-stok             killed     Init: stok starts dirty :: main:killed :: Error: Invariant AuthRoomTokens is violated by the initial state:
+I-spid             killed     Init: spid starts dirty :: main:killed :: Error: Invariant ClaimsConsistent is violated by the initial state:
+I-sreason          SURVIVOR   Init: sreason starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-shost            SURVIVOR   Init: shost starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-cache            killed     Init: cache starts dirty :: main:killed :: Error: Invariant CacheVerified is violated by the initial state:
+I-fresh            SURVIVOR   Init: fresh starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-pend             killed     Init: pend starts dirty :: main:killed :: Error: Invariant LiveCreatorVerified is violated.
+I-epoch            SURVIVOR   Init: epoch starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-admitted         killed     Init: admitted starts dirty :: main:killed :: Error: Invariant CacheHoldsVerified is violated by the initial state:
+I-accN             killed     Init: accN starts dirty :: main:killed :: Error: Invariant TokenOnce is violated.
+I-freeN            killed     Init: freeN starts dirty :: main:killed :: Error: Invariant FreedOnce is violated by the initial state:
+I-endedI           killed     Init: endedI starts dirty :: main:killed :: Error: Invariant EndedStaysEnding is violated.
+I-hend             SURVIVOR   Init: hend starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-openMax          SURVIVOR   Init: openMax starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+K-tA1              killed(timeout) token tA1 carries another record :: main:SURVIVOR _auth:SURVIVOR _replay:SURVIVOR _host:TIMEOUT :: 
+K-tA2              killed(timeout) token tA2 carries another record :: main:SURVIVOR _auth:SURVIVOR _replay:SURVIVOR _host:TIMEOUT :: 
+K-tB               SURVIVOR   token tB carries another record :: main:SURVIVOR _auth:SURVIVOR _replay:SURVIVOR _host:SURVIVOR :: 
+K-tJ               SURVIVOR   token tJ carries another record :: main:SURVIVOR _auth:SURVIVOR _replay:SURVIVOR _host:SURVIVOR :: 
+K-tXA              SURVIVOR   token tXA carries another record :: main:SURVIVOR _auth:SURVIVOR _replay:SURVIVOR _host:SURVIVOR :: 
+K-tXB              SURVIVOR   token tXB carries another record :: main:SURVIVOR _auth:SURVIVOR _replay:SURVIVOR _host:SURVIVOR :: 
+K-tP               SURVIVOR   token tP carries another record :: main:SURVIVOR _auth:SURVIVOR _replay:SURVIVOR _host:SURVIVOR :: 
+K-tH               SURVIVOR   token tH carries another record :: main:SURVIVOR _auth:SURVIVOR _replay:SURVIVOR _host:SURVIVOR :: 
+K-tR               SURVIVOR   token tR carries another record :: main:SURVIVOR _auth:SURVIVOR _replay:SURVIVOR _host:SURVIVOR :: 
+T-JoinTok          killed     rtok of occupied rooms rebound in JoinTok :: main:SURVIVOR _auth:killed :: Error: Invariant HostQueryIsCreator is violated.
+T-JoinOpen         invalid    rtok of occupied rooms rebound in JoinOpen :: main:invalid _auth:invalid :: 
+T-ExpiredRefused   killed     rtok of occupied rooms rebound in ExpiredRefused :: _replay:killed :: Error: Invariant VerifyingHasRequest is violated.
+T-CacheFullRefused killed     rtok of occupied rooms rebound in CacheFullRefused :: _cachefull:killed :: Error: Invariant VerifyingHasRequest is violated.
+T-TokenStale       killed     rtok of occupied rooms rebound in TokenStale :: _replay:killed :: Error: Invariant VerifyingHasRequest is violated.
+T-Evict            killed     rtok of occupied rooms rebound in Evict :: _replay:killed :: Error: Invariant VerifyingHasRequest is violated.
+T-ClaimTaken       invalid    rtok of occupied rooms rebound in ClaimTaken :: main:invalid _auth:invalid :: 
+T-HostOpenSeen     invalid    rtok of occupied rooms rebound in HostOpenSeen :: _host:invalid :: 
+T-HostEnded        invalid    rtok of occupied rooms rebound in HostEnded :: _host:invalid :: 
+F-405              killed     FreeSlot keeps the room (no state change but counts a free) :: main:killed :: Error: Invariant TimerShape is violated.
+S-ExpiredRefused   killed     seen reset in ExpiredRefused :: _cachefull:killed :: Error: Action property ClocksMonotone is violated.
+S-TokenStale       killed     seen reset in TokenStale :: _cachefull:killed :: Error: Action property ClocksMonotone is violated.
+S-Evict            killed     seen reset in Evict :: _cachefull:killed :: Error: Action property ClocksMonotone is violated.
+S-CacheFullRefused killed     seen reset in CacheFullRefused :: _cachefull:killed :: Error: Action property ClocksMonotone is violated.
+S-CreateRefused    killed     seen reset in CreateRefused :: _crefuse:killed :: Error: Action property ClocksMonotone is violated.
+round2-done
+===== rerun of the 4 invalid rtok rewrites (bound name r clashed) 2026-11-24T22:37:36+09:00
+T-JoinOpen         killed     rtok of occupied rooms rebound in JoinOpen :: main:killed :: Error: Invariant LiveCreatorVerified is violated.
+T-ClaimTaken       killed     rtok of occupied rooms rebound in ClaimTaken :: main:killed :: Error: Invariant LiveCreatorVerified is violated.
+T-HostOpenSeen     killed     rtok of occupied rooms rebound in HostOpenSeen :: _host:killed :: Error: Invariant VerifyingHasRequest is violated.
+T-HostEnded        SURVIVOR   rtok of occupied rooms rebound in HostEnded :: _host:SURVIVOR :: 
+===== T-HostEnded with the _mix cfg added (tA1 and tA2 are the same record in _host) 2026-11-24T22:38:36+09:00
+T-HostEnded        killed     rtok of occupied rooms rebound in HostEnded :: _host:SURVIVOR _mix:killed :: Error: Invariant MembersHostMatch is violated.
+===== round 3 (final spec) 2026-11-25T08:34:21+09:00
+I-rst              UNVERIFIED Init: rst starts dirty :: main:UNVERIFIED _host:UNVERIFIED _replay:UNVERIFIED _auth:UNVERIFIED :: Error: Attempted to evaluate a CASE with no conditions true.
+I-rtok             SURVIVOR   Init: rtok starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-rinst            SURVIVOR   Init: rinst starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-mem              killed     Init: mem starts dirty :: main:killed :: Error: Invariant MemberConsistent is violated by the initial state:
+I-claim            killed     Init: claim starts dirty :: main:killed :: Error: Invariant ClaimsConsistent is violated by the initial state:
+I-age              SURVIVOR   Init: age starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-alone            SURVIVOR   Init: alone starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-empty            SURVIVOR   Init: empty starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-vage             SURVIVOR   Init: vage starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-seen             SURVIVOR   Init: seen starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-why              SURVIVOR   Init: why starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-born             SURVIVOR   Init: born starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-sst              SURVIVOR   Init: sst starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-sroom            SURVIVOR   Init: sroom starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-stok             killed     Init: stok starts dirty :: main:killed :: Error: Invariant AuthRoomTokens is violated by the initial state:
+I-spid             killed     Init: spid starts dirty :: main:killed :: Error: Invariant ClaimsConsistent is violated by the initial state:
+I-sreason          SURVIVOR   Init: sreason starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-shost            SURVIVOR   Init: shost starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-cache            killed     Init: cache starts dirty :: main:killed :: Error: Invariant CacheVerified is violated by the initial state:
+I-fresh            SURVIVOR   Init: fresh starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-pend             killed     Init: pend starts dirty :: main:killed :: Error: Invariant LiveCreatorVerified is violated.
+I-epoch            SURVIVOR   Init: epoch starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-admitted         killed     Init: admitted starts dirty :: main:killed :: Error: Invariant CacheHoldsVerified is violated by the initial state:
+I-accN             killed     Init: accN starts dirty :: main:killed :: Error: Invariant TokenOnce is violated.
+I-freeN            killed     Init: freeN starts dirty :: main:killed :: Error: Invariant FreedOnce is violated by the initial state:
+I-endedI           killed     Init: endedI starts dirty :: main:killed :: Error: Invariant EndedStaysEnding is violated.
+I-hend             SURVIVOR   Init: hend starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-openMax          SURVIVOR   Init: openMax starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-bornG            SURVIVOR   Init: bornG starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+K-tA1              killed(timeout) token tA1 carries another record :: main:SURVIVOR _auth:SURVIVOR _replay:SURVIVOR _host:TIMEOUT :: 
+===== round 3 continued (token rows on main, auth, replay only) 2026-11-25T09:12:13+09:00
+K-tA2              SURVIVOR   token tA2 carries another record :: main:SURVIVOR _auth:SURVIVOR _replay:SURVIVOR :: 
+K-tB               SURVIVOR   token tB carries another record :: main:SURVIVOR _auth:SURVIVOR _replay:SURVIVOR :: 
+K-tJ               SURVIVOR   token tJ carries another record :: main:SURVIVOR _auth:SURVIVOR _replay:SURVIVOR :: 
+K-tXA              SURVIVOR   token tXA carries another record :: main:SURVIVOR _auth:SURVIVOR _replay:SURVIVOR :: 
+K-tXB              SURVIVOR   token tXB carries another record :: main:SURVIVOR _auth:SURVIVOR _replay:SURVIVOR :: 
+K-tP               SURVIVOR   token tP carries another record :: main:SURVIVOR _auth:SURVIVOR _replay:SURVIVOR :: 
+K-tH               SURVIVOR   token tH carries another record :: main:SURVIVOR _auth:SURVIVOR _replay:SURVIVOR :: 
+K-tR               SURVIVOR   token tR carries another record :: main:SURVIVOR _auth:SURVIVOR _replay:SURVIVOR :: 
+T-JoinTok          killed     rtok of occupied rooms rebound in JoinTok :: main:SURVIVOR _auth:killed :: Error: Invariant HostQueryIsCreator is violated.
+T-JoinOpen         killed     rtok of occupied rooms rebound in JoinOpen :: main:killed :: Error: Invariant LiveCreatorVerified is violated.
+T-ExpiredRefused   killed     rtok of occupied rooms rebound in ExpiredRefused :: _replay:killed :: Error: Invariant VerifyingHasRequest is violated.
+T-CacheFullRefused killed     rtok of occupied rooms rebound in CacheFullRefused :: _cachefull:killed :: Error: Invariant VerifyingHasRequest is violated.
+T-TokenStale       killed     rtok of occupied rooms rebound in TokenStale :: _replay:killed :: Error: Invariant VerifyingHasRequest is violated.
+T-Evict            killed     rtok of occupied rooms rebound in Evict :: _replay:killed :: Error: Invariant VerifyingHasRequest is violated.
+T-ClaimTaken       killed     rtok of occupied rooms rebound in ClaimTaken :: main:killed :: Error: Invariant LiveCreatorVerified is violated.
+T-HostOpenSeen     killed     rtok of occupied rooms rebound in HostOpenSeen :: _host:killed :: Error: Invariant VerifyingHasRequest is violated.
+T-HostEnded        killed     rtok of occupied rooms rebound in HostEnded :: _host:SURVIVOR _mix:killed :: Error: Invariant MembersHostMatch is violated.
+F-405              killed     FreeSlot keeps the room (no state change but counts a free) :: main:killed :: Error: Invariant TimerShape is violated.
+S-ExpiredRefused   killed     seen reset in ExpiredRefused :: _cachefull:killed :: Error: Action property ClocksMonotone is violated.
+S-TokenStale       killed     seen reset in TokenStale :: _cachefull:killed :: Error: Action property ClocksMonotone is violated.
+S-Evict            killed     seen reset in Evict :: _cachefull:killed :: Error: Action property ClocksMonotone is violated.
+S-CacheFullRefused killed     seen reset in CacheFullRefused :: _cachefull:killed :: Error: Action property ClocksMonotone is violated.
+S-CreateRefused    killed     seen reset in CreateRefused :: _crefuse:killed :: Error: Action property ClocksMonotone is violated.
+round3-recheck-done
+===== round 3: rtok rebinding extended to every action with rtok in its frame 2026-11-25T10:11:52+09:00
+T-Claim            killed     rtok of occupied rooms rebound in Claim :: main:killed :: Error: Invariant VerifyingOnlyCreator is violated.
+T-CloseMember      killed     rtok of occupied rooms rebound in CloseMember :: main:killed :: Error: Invariant RoomIdsUnique is violated.
+T-CreateRefused    killed     rtok of occupied rooms rebound in CreateRefused :: main:killed :: Error: Invariant VerifyingOnlyCreator is violated.
+T-EndAlone         killed     rtok of occupied rooms rebound in EndAlone :: main:killed :: Error: Invariant MembersHostMatch is violated.
+T-EndEmpty         killed     rtok of occupied rooms rebound in EndEmpty :: main:killed :: Error: Invariant RoomIdsUnique is violated.
+T-EndLife          killed     rtok of occupied rooms rebound in EndLife :: main:killed :: Error: Invariant MembersHostMatch is violated.
+T-ForgedRefused    killed     rtok of occupied rooms rebound in ForgedRefused :: main:killed :: Error: Invariant VerifyingOnlyCreator is violated.
+T-JoinOpenRefused  killed     rtok of occupied rooms rebound in JoinOpenRefused :: main:killed :: Error: Invariant VerifyingOnlyCreator is violated.
+T-JoinTokRefused   killed     rtok of occupied rooms rebound in JoinTokRefused :: main:killed :: Error: Invariant VerifyingOnlyCreator is violated.
+T-ReplayRefused    killed     rtok of occupied rooms rebound in ReplayRefused :: _replay:killed :: Error: Invariant VerifyingHasRequest is violated.
+T-Second           killed     rtok of occupied rooms rebound in Second :: _host:killed :: Error: Invariant VerifyingHasRequest is violated.
+T-Tick             killed     rtok of occupied rooms rebound in Tick :: main:killed :: Error: Invariant VerifyingOnlyCreator is violated.
+T-TransportGone    killed     rtok of occupied rooms rebound in TransportGone :: main:killed :: Error: Invariant RoomIdsUnique is violated.
+T-VerdictFail      killed     rtok of occupied rooms rebound in VerdictFail :: main:killed :: Error: Invariant MembersHostMatch is violated.
+T-VerdictIgnored   killed     rtok of occupied rooms rebound in VerdictIgnored :: main:killed :: Error: Invariant MembersHostMatch is violated.
+T-VerdictOk        killed     rtok of occupied rooms rebound in VerdictOk :: main:killed :: Error: Invariant LiveCreatorVerified is violated.
+T-VerifyTimeout    killed     rtok of occupied rooms rebound in VerifyTimeout :: main:killed :: Error: Invariant MembersHostMatch is violated.
+===== round 4 final R1-R10 2026-11-26T14:47:52+09:00
+I-rst              killed     Init: rst starts dirty :: main:killed :: Error: Invariant HostQueryIsCreator is violated by the initial state:
+I-rtok             SURVIVOR   Init: rtok starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-rinst            SURVIVOR   Init: rinst starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-mem              killed     Init: mem starts dirty :: main:killed :: Error: Invariant MemberConsistent is violated by the initial state:
+I-claim            killed     Init: claim starts dirty :: main:killed :: Error: Invariant ClaimsConsistent is violated by the initial state:
+I-age              SURVIVOR   Init: age starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-alone            SURVIVOR   Init: alone starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-empty            SURVIVOR   Init: empty starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-vage             SURVIVOR   Init: vage starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-seen             SURVIVOR   Init: seen starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-why              SURVIVOR   Init: why starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-born             SURVIVOR   Init: born starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-sst              SURVIVOR   Init: sst starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-sroom            SURVIVOR   Init: sroom starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-stok             killed     Init: stok starts dirty :: main:killed :: Error: Invariant AuthRoomTokens is violated by the initial state:
+I-spid             killed     Init: spid starts dirty :: main:killed :: Error: Invariant ClaimsConsistent is violated by the initial state:
+I-sreason          killed     Init: sreason starts dirty :: main:killed :: Error: Invariant TypeOK is violated by the initial state:
+I-shost            SURVIVOR   Init: shost starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-cache            killed     Init: cache starts dirty :: main:killed :: Error: Invariant CacheVerified is violated by the initial state:
+I-fresh            SURVIVOR   Init: fresh starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-pend             killed     Init: pend starts dirty :: main:killed :: Error: Invariant LiveCreatorVerified is violated.
+I-epoch            SURVIVOR   Init: epoch starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-admitted         killed     Init: admitted starts dirty :: main:killed :: Error: Invariant CacheHoldsVerified is violated by the initial state:
+I-accN             killed     Init: accN starts dirty :: main:killed :: Error: Invariant TokenOnce is violated.
+I-freeN            killed     Init: freeN starts dirty :: main:killed :: Error: Invariant FreedOnce is violated by the initial state:
+I-endedI           killed     Init: endedI starts dirty :: main:killed :: Error: Invariant EndedStaysEnding is violated.
+I-hend             SURVIVOR   Init: hend starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-openMax          SURVIVOR   Init: openMax starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-bornG            SURVIVOR   Init: bornG starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-gid              SURVIVOR   Init: gid starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-gage             SURVIVOR   Init: gage starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-gnext            SURVIVOR   Init: gnext starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+I-lastEnd          killed     Init: lastEnd starts dirty :: main:killed :: Error: Invariant NoEarlyRecreate is violated.
+I-sreq             SURVIVOR   Init: sreq starts dirty :: main:SURVIVOR _host:SURVIVOR _replay:SURVIVOR _auth:SURVIVOR :: 
+K-tA1              SURVIVOR   token tA1 carries another record :: main:SURVIVOR _auth:SURVIVOR _replay:SURVIVOR :: 
+K-tA2              SURVIVOR   token tA2 carries another record :: main:SURVIVOR _auth:SURVIVOR _replay:SURVIVOR :: 
+K-tB               SURVIVOR   token tB carries another record :: main:SURVIVOR _auth:SURVIVOR _replay:SURVIVOR :: 
+K-tB2              SURVIVOR   token tB2 carries another record :: main:SURVIVOR _auth:SURVIVOR _replay:SURVIVOR :: 
+K-tJ               SURVIVOR   token tJ carries another record :: main:SURVIVOR _auth:SURVIVOR _replay:SURVIVOR :: 
+K-tXA              SURVIVOR   token tXA carries another record :: main:SURVIVOR _auth:SURVIVOR _replay:SURVIVOR :: 
+K-tXB              SURVIVOR   token tXB carries another record :: main:SURVIVOR _auth:SURVIVOR _replay:SURVIVOR :: 
+K-tP               SURVIVOR   token tP carries another record :: main:SURVIVOR _auth:SURVIVOR _replay:SURVIVOR :: 
+K-tH               SURVIVOR   token tH carries another record :: main:SURVIVOR _auth:SURVIVOR _replay:SURVIVOR :: 
+K-tR               SURVIVOR   token tR carries another record :: main:SURVIVOR _auth:SURVIVOR _replay:SURVIVOR :: 
+K-tA1              SURVIVOR   token tA1 carries another record :: main:SURVIVOR _auth:SURVIVOR _replay:SURVIVOR :: 
+T-JoinTok          killed     rtok of occupied rooms rebound in JoinTok :: main:SURVIVOR _auth:killed :: Error: Invariant VerifyingHasRequest is violated.
+T-JoinOpen         killed     rtok of occupied rooms rebound in JoinOpen :: main:killed :: Error: Invariant LiveCreatorVerified is violated.
+T-ExpiredRefused   UNVERIFIED rtok of occupied rooms rebound in ExpiredRefused :: _replay:UNVERIFIED _cachefull:UNVERIFIED :: Error: Successor state is not completely specified by action ExpiredRefused of the next-state relation. The following variables are not defined: gage, gid, gnext.
+T-CacheFullRefused UNVERIFIED rtok of occupied rooms rebound in CacheFullRefused :: _cachefull:UNVERIFIED :: Error: Successor state is not completely specified by action CacheFullRefused of the next-state relation. The following variables are not defined: gage, gid, gnext.
+T-TokenStale       UNVERIFIED rtok of occupied rooms rebound in TokenStale :: _replay:UNVERIFIED :: Error: Successor state is not completely specified by action TokenStale of the next-state relation. The following variables are not defined: gage, gid, gnext.
+T-Evict            UNVERIFIED rtok of occupied rooms rebound in Evict :: _replay:UNVERIFIED :: Error: Successor state is not completely specified by action Evict of the next-state relation. The following variables are not defined: gage, gid, gnext.
+T-ClaimTaken       killed     rtok of occupied rooms rebound in ClaimTaken :: main:killed :: Error: Invariant LiveCreatorVerified is violated.
+T-HostOpenSeen     killed     rtok of occupied rooms rebound in HostOpenSeen :: _host:killed :: Error: Invariant VerifyingHasRequest is violated.
+T-HostEnded        killed     rtok of occupied rooms rebound in HostEnded :: _host:SURVIVOR _mix:killed :: Error: Invariant MembersHostMatch is violated.
+T-Claim            killed     rtok of occupied rooms rebound in Claim :: main:killed :: Error: Invariant VerifyingOnlyCreator is violated.
+T-CloseMember      killed     rtok of occupied rooms rebound in CloseMember :: main:killed :: Error: Invariant RoomIdsUnique is violated.
+T-CreateRefused    UNVERIFIED rtok of occupied rooms rebound in CreateRefused :: main:UNVERIFIED _crefuse:UNVERIFIED :: Error: Successor state is not completely specified by action CreateRefused of the next-state relation. The following variables are not defined: gage, gid, gnext.
+T-EndAlone         killed     rtok of occupied rooms rebound in EndAlone :: main:killed :: Error: Invariant MembersHostMatch is violated.
+T-EndEmpty         killed     rtok of occupied rooms rebound in EndEmpty :: main:killed :: Error: Invariant RoomIdsUnique is violated.
+T-EndLife          killed     rtok of occupied rooms rebound in EndLife :: main:killed :: Error: Invariant MembersHostMatch is violated.
+T-ForgedRefused    UNVERIFIED rtok of occupied rooms rebound in ForgedRefused :: main:UNVERIFIED _auth:UNVERIFIED :: Error: Successor state is not completely specified by action ForgedRefused of the next-state relation. The following variables are not defined: gage, gid, gnext.
+T-JoinOpenRefused  UNVERIFIED rtok of occupied rooms rebound in JoinOpenRefused :: main:UNVERIFIED _auth:UNVERIFIED :: Error: Successor state is not completely specified by action JoinOpenRefused of the next-state relation. The following variables are not defined: gage, gid, gnext.
+T-JoinTokRefused   UNVERIFIED rtok of occupied rooms rebound in JoinTokRefused :: main:UNVERIFIED _auth:UNVERIFIED :: Error: Successor state is not completely specified by action JoinTokRefused of the next-state relation. The following variables are not defined: gage, gid, gnext.
+T-ReplayRefused    UNVERIFIED rtok of occupied rooms rebound in ReplayRefused :: _replay:UNVERIFIED _auth:UNVERIFIED :: Error: Successor state is not completely specified by action ReplayRefused of the next-state relation. The following variables are not defined: gage, gid, gnext.
+T-Second           UNVERIFIED rtok of occupied rooms rebound in Second :: _host:UNVERIFIED _mix:UNVERIFIED :: Error: Successor state is not completely specified by action Second of the next-state relation. The following variables are not defined: gage, gid, gnext.
+T-Tick             killed     rtok of occupied rooms rebound in Tick :: main:killed :: Error: Invariant VerifyingOnlyCreator is violated.
+T-TransportGone    UNVERIFIED rtok of occupied rooms rebound in TransportGone :: main:UNVERIFIED _auth:UNVERIFIED :: Error: Successor state is not completely specified by action TransportGone of the next-state relation. The following variables are not defined: gage, gid, gnext.
+T-VerdictFail      killed     rtok of occupied rooms rebound in VerdictFail :: main:killed :: Error: Invariant MembersHostMatch is violated.
+T-VerdictIgnored   UNVERIFIED rtok of occupied rooms rebound in VerdictIgnored :: main:UNVERIFIED _auth:UNVERIFIED :: Error: Successor state is not completely specified by action Next of the next-state relation. The following variables are not defined: gage, gid, gnext.
+T-VerdictOk        killed     rtok of occupied rooms rebound in VerdictOk :: main:killed :: Error: Invariant LiveCreatorVerified is violated.
+T-VerifyTimeout    killed     rtok of occupied rooms rebound in VerifyTimeout :: main:killed :: Error: Invariant MembersHostMatch is violated.
+F-405              killed     FreeSlot keeps the room (no state change but counts a free) :: main:killed :: Error: Invariant TimerShape is violated.
+S-ExpiredRefused   UNVERIFIED seen reset in ExpiredRefused :: _cachefull:UNVERIFIED :: Error: Successor state is not completely specified by action ExpiredRefused of the next-state relation. The following variables are not defined: gage, gid, gnext.
+S-TokenStale       UNVERIFIED seen reset in TokenStale :: _cachefull:UNVERIFIED :: Error: Successor state is not completely specified by action TokenStale of the next-state relation. The following variables are not defined: gage, gid, gnext.
+S-Evict            UNVERIFIED seen reset in Evict :: _cachefull:UNVERIFIED :: Error: Successor state is not completely specified by action Evict of the next-state relation. The following variables are not defined: gage, gid, gnext.
+S-CacheFullRefused UNVERIFIED seen reset in CacheFullRefused :: _cachefull:UNVERIFIED :: Error: Successor state is not completely specified by action CacheFullRefused of the next-state relation. The following variables are not defined: gage, gid, gnext.
+S-CreateRefused    UNVERIFIED seen reset in CreateRefused :: _crefuse:UNVERIFIED :: Error: Successor state is not completely specified by action CreateRefused of the next-state relation. The following variables are not defined: gage, gid, gnext.
+round4-recheck-done
+===== round 4 final R1-R10: T-*/S-* rerun (roomVars now also holds gid, gage, gnext; the first run left them out of the expanded frame) 2026-11-26T20:47:21+09:00
+T-ExpiredRefused   killed     rtok of occupied rooms rebound in ExpiredRefused :: _replay:killed :: Error: Invariant VerifyingHasRequest is violated.
+T-CacheFullRefused killed     rtok of occupied rooms rebound in CacheFullRefused :: _cachefull:killed :: Error: Invariant VerifyingHasRequest is violated.
+T-TokenStale       killed     rtok of occupied rooms rebound in TokenStale :: _replay:killed :: Error: Invariant VerifyingHasRequest is violated.
+T-Evict            killed     rtok of occupied rooms rebound in Evict :: _replay:killed :: Error: Invariant VerifyingHasRequest is violated.
+T-CreateRefused    killed     rtok of occupied rooms rebound in CreateRefused :: main:killed :: Error: Invariant VerifyingOnlyCreator is violated.
+T-ForgedRefused    killed     rtok of occupied rooms rebound in ForgedRefused :: main:killed :: Error: Invariant VerifyingOnlyCreator is violated.
+T-JoinOpenRefused  killed     rtok of occupied rooms rebound in JoinOpenRefused :: main:killed :: Error: Invariant VerifyingOnlyCreator is violated.
+T-JoinTokRefused   killed     rtok of occupied rooms rebound in JoinTokRefused :: main:killed :: Error: Invariant VerifyingOnlyCreator is violated.
+T-ReplayRefused    killed     rtok of occupied rooms rebound in ReplayRefused :: _replay:killed :: Error: Invariant VerifyingHasRequest is violated.
+T-Second           killed     rtok of occupied rooms rebound in Second :: _host:killed :: Error: Invariant VerifyingHasRequest is violated.
+T-TransportGone    killed     rtok of occupied rooms rebound in TransportGone :: main:killed :: Error: Invariant RoomIdsUnique is violated.
+T-VerdictIgnored   killed     rtok of occupied rooms rebound in VerdictIgnored :: main:killed :: Error: Invariant MembersHostMatch is violated.
+S-ExpiredRefused   killed     seen reset in ExpiredRefused :: _cachefull:killed :: Error: Action property ClocksMonotone is violated.
+S-TokenStale       killed     seen reset in TokenStale :: _cachefull:killed :: Error: Action property ClocksMonotone is violated.
+S-Evict            killed     seen reset in Evict :: _cachefull:killed :: Error: Action property ClocksMonotone is violated.
+S-CacheFullRefused killed     seen reset in CacheFullRefused :: _cachefull:killed :: Error: Action property ClocksMonotone is violated.
+S-CreateRefused    killed     seen reset in CreateRefused :: _crefuse:killed :: Error: Action property ClocksMonotone is violated.
+round4-recheck-TS-done

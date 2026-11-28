@@ -1,0 +1,8 @@
+SURVIVOR x line=416 rewrite='reset age to Init' MoqtChatRooms_auth.cfg
+SURVIVOR x line=416 rewrite='reset rinst to Init' MoqtChatRooms_auth.cfg
+SURVIVOR x line=416 rewrite='reset rst to Init' MoqtChatRooms_auth.cfg
+SURVIVOR x line=416 rewrite='reset rtok to Init' MoqtChatRooms_auth.cfg
+SURVIVOR x line=416 rewrite='reset shost to Init' MoqtChatRooms_auth.cfg
+SURVIVOR x line=416 rewrite='reset sroom to Init' MoqtChatRooms_auth.cfg
+SURVIVOR x line=416 rewrite='reset vage to Init' MoqtChatRooms_auth.cfg
+SURVIVOR x line=416 rewrite='reset why to Init' MoqtChatRooms_auth.cfg

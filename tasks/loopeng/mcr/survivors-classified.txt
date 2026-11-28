@@ -1,0 +1,113 @@
+ANALYZE SURVIVOR lt->le#0@5013 116 Min(a, b) == IF a < b THEN a ELSE b
+ANALYZE SURVIVOR lt->le#3@13533 340 \/ age[r] < Life
+ANALYZE SURVIVOR lt->le#4@13577 341 \/ alone[r] # Off /\ alone[r] < Alone
+ANALYZE SURVIVOR lt->le#5@13622 342 \/ empty[r] # Off /\ empty[r] < Grace
+ANALYZE SURVIVOR lt->le#6@13672 343 \/ rst[r] = "verifying" /\ vage[r] < VerifyTO
+EQ-comment SURVIVOR gt->ge#62@9590 234 \* S-018, S-037: forged / malformed / wrong u / wrong method -> refuse, cache un
+EQ-comment SURVIVOR gt->ge#63@10077 252 \* S-019: cache full -> refuse, never evict a live entry
+EQ-comment SURVIVOR gt->ge#64@11188 280 \* id held by another session -> the hub closes the claimant with id-taken
+ANALYZE SURVIVOR gt->ge#70@15056 373 /\ Active(r) /\ ts >= 1 /\ ts > seen[r]
+EQ-comment SURVIVOR eq->neq#0@283 4 Source: tasks/loopeng/MoqtChatRooms.extract.md (S-xxx = R-xxx). *)
+EQ-comment SURVIVOR eq->neq#1@403 7 CONSTANTS Sessions,      \* one-shot WebTransport sessions (a reconnect = new on
+EQ-comment SURVIVOR eq->neq#2@799 13 TsMax,         \* host 30313 created_at values 1..TsMax (0 = no host events)
+EQ-comment SURVIVOR eq->neq#3@1344 31 (* A token = one signed NIP-98 event: signer, the room/host in its u, whether
+ANALYZE SURVIVOR eq->neq#10@2193 43 [] t = "tP"  -> T("p1", "C", "p1", TRUE,  "open", "d2")  \* p1 second room, clai
+ANALYZE SURVIVOR eq->neq#11@2283 44 [] t = "tH"  -> T("pX", "C", "p1", TRUE,  "open", "d2")  \* pX creates C for hos
+ANALYZE SURVIVOR eq->neq#55@6165 145 IsCreate(t) == Tok(t).create /\ SlotOf(Tok(t).room) = NoSlot
+ANALYZE SURVIVOR eq->neq#57@6252 148 /\ \E r \in Slots : rst[r] = "free"
+ANALYZE SURVIVOR eq->neq#59@6328 149 /\ ~\E r \in Slots : Active(r) /\ (Host(r) = Tok(t).pk \/ Dom(r) = Tok(t).dom)
+ANALYZE SURVIVOR eq->neq#78@6942 171 EndToken(w) == IF w = "nip05" THEN "nip05-unverified" ELSE "room-ended"
+EQ-comment SURVIVOR eq->neq#100@8025 195 \* S-002, S-024, S-042: create refused (no slot / key or domain already has a ro
+ANALYZE SURVIVOR eq->neq#102@8327 203 /\ sst[s] = "idle" /\ TokenOk(t) /\ ~IsCreate(t) /\ JoinOk(t)
+EQ-comment SURVIVOR eq->neq#104@8936 217 \* open join without a token: path ?room=q&host=h chosen freely by the client
+EQ-comment SURVIVOR eq->neq#105@8943 217 \* open join without a token: path ?room=q&host=h chosen freely by the client
+ANALYZE SURVIVOR eq->neq#109@9430 230 /\ ~(r # NoSlot /\ Host(r) = h /\ CanJoin(r, "anon", FALSE))
+ANALYZE SURVIVOR eq->neq#118@10900 274 /\ sst[s] = "member" /\ Active(r) /\ spid[s] = NoId /\ claim[r][i] = NoSess
+ANALYZE SURVIVOR eq->neq#119@10922 274 /\ sst[s] = "member" /\ Active(r) /\ spid[s] = NoId /\ claim[r][i] = NoSess
+ANALYZE SURVIVOR eq->neq#133@11820 297 /\ sst[s] = "member"
+ANALYZE SURVIVOR eq->neq#145@13158 331 /\ rst[r] = "verifying" /\ vage[r] = VerifyTO
+ANALYZE SURVIVOR eq->neq#146@13183 331 /\ rst[r] = "verifying" /\ vage[r] = VerifyTO
+ANALYZE SURVIVOR eq->neq#147@13647 343 \/ rst[r] = "verifying" /\ vage[r] < VerifyTO
+ANALYZE SURVIVOR eq->neq#152@14087 349 /\ vage' = [r \in Slots |-> IF rst[r] = "verifying"
+ANALYZE SURVIVOR eq->neq#153@14306 354 /\ Active(r) /\ age[r] = Life
+ANALYZE SURVIVOR eq->neq#154@14523 360 /\ Active(r) /\ alone[r] = Alone
+ANALYZE SURVIVOR eq->neq#155@14742 366 /\ Active(r) /\ empty[r] = Grace
+ANALYZE SURVIVOR eq->neq#160@15727 389 /\ rst[r] = "ending" /\ s \in mem[r]
+ANALYZE SURVIVOR eq->neq#213@20188 509 \A r \in Slots : rst[r] = "ending" /\ why[r] = "host" => hend[r] >= 1 /\ hend[r]
+ANALYZE SURVIVOR eq->neq#221@21342 537 LifeEnds == \A r \in Slots : (Active(r) /\ age[r] = Life) ~> ~Active(r)
+ANALYZE SURVIVOR eq->neq#222@21420 540 (sst[s] = "member" /\ rst[sroom[s]] = "ending") ~> sst[s] \in {"closing", "gone"
+ANALYZE SURVIVOR eq->neq#223@21448 540 (sst[s] = "member" /\ rst[sroom[s]] = "ending") ~> sst[s] \in {"closing", "gone"
+ANALYZE SURVIVOR eq->neq#224@21533 541 EndingFreed == \A r \in Slots : rst[r] = "ending" ~> rst[r] = "free"
+ANALYZE SURVIVOR eq->neq#225@21554 541 EndingFreed == \A r \in Slots : rst[r] = "ending" ~> rst[r] = "free"
+EQ-first-bullet SURVIVOR and->or#0@3054 61 /\ rst \in [Slots -> RoomStates]
+ANALYZE SURVIVOR and->or#24@4020 85 /\ hend \in [Slots -> 0..TsMax]
+EQ-first-bullet SURVIVOR and->or#25@4063 88 /\ rst = [r \in Slots |-> "free"]
+EQ-first-bullet SURVIVOR and->or#54@5546 130 /\ cache' = cache \cup {t}
+EQ-first-bullet SURVIVOR and->or#57@5756 136 /\ mem' = [mem EXCEPT ![r] = m]
+EQ-first-bullet SURVIVOR and->or#60@5965 141 /\ Cardinality(mem[r]) < MaxMembers
+EQ-first-bullet SURVIVOR and->or#70@6391 152 /\ r # NoSlot
+EQ-first-bullet SURVIVOR and->or#73@6489 157 /\ sst' = [sst EXCEPT ![s] = "member"]
+EQ-first-bullet SURVIVOR and->or#77@6655 162 /\ sst' = [sst EXCEPT ![s] = "gone"]
+EQ-first-bullet SURVIVOR and->or#80@6810 167 /\ rst' = [rst EXCEPT ![r] = "ending"]
+EQ-first-bullet SURVIVOR and->or#83@7232 178 /\ sst[s] = "idle" /\ TokenOk(t) /\ IsCreate(t) /\ CreateAllowed(t)
+EQ-first-bullet SURVIVOR and->or#88@7359 180 /\ rst' = [rst EXCEPT ![r] = "verifying"]
+EQ-first-bullet SURVIVOR and->or#102@8060 197 /\ sst[s] = "idle" /\ TokenOk(t) /\ IsCreate(t) /\ ~CreateAllowed(t)
+ANALYZE SURVIVOR and->or#107@8144 198 /\ Refuse(s) /\ Accept(t)
+EQ-first-bullet SURVIVOR and->or#109@8317 203 /\ sst[s] = "idle" /\ TokenOk(t) /\ ~IsCreate(t) /\ JoinOk(t)
+EQ-first-bullet SURVIVOR and->or#114@8421 205 /\ SetMem(r, mem[r] \cup {s})
+EQ-first-bullet SURVIVOR and->or#118@8742 213 /\ sst[s] = "idle" /\ TokenOk(t) /\ ~IsCreate(t) /\ ~JoinOk(t)
+EQ-first-bullet SURVIVOR and->or#125@9021 220 /\ sst[s] = "idle" /\ r # NoSlot /\ Host(r) = h /\ CanJoin(r, "anon", FALSE)
+EQ-first-bullet SURVIVOR and->or#132@9382 229 /\ sst[s] = "idle"
+EQ-first-bullet SURVIVOR and->or#138@9641 236 /\ sst[s] = "idle"
+EQ-first-bullet SURVIVOR and->or#141@9802 242 /\ sst[s] = "idle" /\ ~fresh[t]
+EQ-first-bullet SURVIVOR and->or#145@9945 248 /\ sst[s] = "idle" /\ fresh[t] /\ t \in cache
+EQ-first-bullet SURVIVOR and->or#150@10140 254 /\ sst[s] = "idle" /\ fresh[t] /\ t \notin cache /\ Cardinality(cache) >= CacheC
+EQ-first-bullet SURVIVOR and->or#156@10443 261 /\ Expiry /\ fresh[t]
+EQ-first-bullet SURVIVOR and->or#160@10584 266 /\ t \in cache /\ ~fresh[t]
+EQ-first-bullet SURVIVOR and->or#164@10855 274 /\ sst[s] = "member" /\ Active(r) /\ spid[s] = NoId /\ claim[r][i] = NoSess
+EQ-first-bullet SURVIVOR and->or#171@11277 283 /\ sst[s] = "member" /\ Active(r) /\ spid[s] = NoId
+EQ-first-bullet SURVIVOR and->or#179@11810 297 /\ sst[s] = "member"
+EQ-first-bullet SURVIVOR and->or#186@12392 311 /\ p \in pend /\ Matches(p) /\ <<Tok(p.tok).dom, Tok(p.tok).pk>> \in Owns
+EQ-first-bullet SURVIVOR and->or#192@12686 318 /\ p \in pend /\ Matches(p)
+EQ-first-bullet SURVIVOR and->or#197@13009 326 /\ p \in pend /\ ~Matches(p)
+ANALYZE SURVIVOR and->or#198@13023 326 /\ p \in pend /\ ~Matches(p)
+EQ-first-bullet SURVIVOR and->or#201@13148 331 /\ rst[r] = "verifying" /\ vage[r] = VerifyTO
+ANALYZE SURVIVOR and->or#202@13172 331 /\ rst[r] = "verifying" /\ vage[r] = VerifyTO
+EQ-first-bullet SURVIVOR and->or#205@13481 339 /\ \E r \in Slots : Occupied(r) /\
+ANALYZE SURVIVOR and->or#206@13513 339 /\ \E r \in Slots : Occupied(r) /\
+ANALYZE SURVIVOR and->or#207@13565 341 \/ alone[r] # Off /\ alone[r] < Alone
+ANALYZE SURVIVOR and->or#208@13610 342 \/ empty[r] # Off /\ empty[r] < Grace
+ANALYZE SURVIVOR and->or#209@13661 343 \/ rst[r] = "verifying" /\ vage[r] < VerifyTO
+EQ-first-bullet SURVIVOR and->or#217@14283 354 /\ Active(r) /\ age[r] = Life
+ANALYZE SURVIVOR and->or#218@14296 354 /\ Active(r) /\ age[r] = Life
+EQ-first-bullet SURVIVOR and->or#221@14498 360 /\ Active(r) /\ alone[r] = Alone
+ANALYZE SURVIVOR and->or#222@14511 360 /\ Active(r) /\ alone[r] = Alone
+EQ-first-bullet SURVIVOR and->or#225@14717 366 /\ Active(r) /\ empty[r] = Grace
+ANALYZE SURVIVOR and->or#226@14730 366 /\ Active(r) /\ empty[r] = Grace
+EQ-first-bullet SURVIVOR and->or#229@15026 373 /\ Active(r) /\ ts >= 1 /\ ts > seen[r]
+EQ-first-bullet SURVIVOR and->or#234@15342 380 /\ Active(r) /\ ts >= 1 /\ ts >= seen[r]
+EQ-first-bullet SURVIVOR and->or#240@15717 389 /\ rst[r] = "ending" /\ s \in mem[r]
+EQ-first-bullet SURVIVOR and->or#248@16078 399 /\ sst[s] = "closing"
+EQ-first-bullet SURVIVOR and->or#251@16240 404 /\ rst[r] = "ending" /\ mem[r] = {}
+ANALYZE SURVIVOR and->or#267@17786 440 /\ \A r \in Slots : WF_vars(EndLife(r)) /\ WF_vars(FreeSlot(r))
+ANALYZE SURVIVOR and->or#268@17812 441 /\ \A r \in Slots, s \in Sessions : WF_vars(CloseMember(r, s))
+EQ-first-bullet SURVIVOR and->or#279@18582 462 /\ \A r \in Slots, s \in Sessions :
+EQ-first-bullet SURVIVOR and->or#282@18692 464 /\ \A s \in Sessions : sst[s] = "member" => s \in mem[sroom[s]]
+ANALYZE SURVIVOR and->or#283@18806 467 \A i \in Sessions : freeN[i] <= 1 /\ (freeN[i] = 1 => i \in endedI)
+EQ-first-bullet SURVIVOR and->or#285@18959 473 /\ \A r \in Slots, i \in PIds :
+ANALYZE SURVIVOR and->or#286@19045 474 claim[r][i] # NoSess => claim[r][i] \in mem[r] /\ spid[claim[r][i]] = i
+EQ-first-bullet SURVIVOR and->or#287@19072 475 /\ \A s \in Sessions :
+ANALYZE SURVIVOR and->or#288@19138 476 spid[s] # NoId => sst[s] = "member" /\ claim[sroom[s]][spid[s]] = s
+ANALYZE SURVIVOR and->or#289@19276 480 \A s \in mem[r] : stok[s] # NoTok /\ Tok(stok[s]).pk = Host(r)
+EQ-first-bullet SURVIVOR and->or#290@19502 489 /\ \A r \in Slots : Occupied(r) /\ Mode(r) = "auth" =>
+EQ-first-bullet SURVIVOR and->or#292@19600 491 /\ \A s \in Sessions : stok[s] # NoTok => stok[s] \in verified
+ANALYZE SURVIVOR and->or#293@19751 495 CacheVerified == cache \subseteq verified /\ Cardinality(cache) <= CacheCap
+ANALYZE SURVIVOR and->or#296@19971 501 Host(r1) # Host(r2) /\ Dom(r1) # Dom(r2)
+EQ-first-bullet SURVIVOR and->or#297@20045 505 /\ (alone[r] # Off) <=> Cardinality(mem[r]) = 1
+ANALYZE SURVIVOR and->or#300@20234 509 \A r \in Slots : rst[r] = "ending" /\ why[r] = "host" => hend[r] >= 1 /\ hend[r]
+EQ-first-bullet SURVIVOR and->or#301@20475 518 /\ r # NoSlot /\ s \in mem[r] /\ Active(r)
+EQ-first-bullet SURVIVOR and->or#305@20579 522 /\ TypeOK /\ RoomIdsUnique /\ MembersCap /\ MemberConsistent /\ FreedOnce
+ANALYZE SURVIVOR and->or#325@21134 532 sroom'[s] # NoSlot /\
+ANALYZE SURVIVOR and->or#326@21226 534 \/ rst[sroom'[s]] = "free" /\ rinst'[sroom'[s]] = s]_vars  \* its own create
+ANALYZE SURVIVOR and->or#327@21332 537 LifeEnds == \A r \in Slots : (Active(r) /\ age[r] = Life) ~> ~Active(r)
+ANALYZE SURVIVOR and->or#328@21431 540 (sst[s] = "member" /\ rst[sroom[s]] = "ending") ~> sst[s] \in {"closing", "gone"

@@ -1,0 +1,770 @@
+Picked up JAVA_TOOL_OPTIONS: -Xmx768m
+TLC2 Version 2026.10.24.013619 (rev: 2ef2af8)
+Warning: Please run the Java VM, which executes TLC with a throughput optimized garbage collector, by passing the "-XX:+UseParallelGC" property.
+(Use the -nowarning option to disable this warning.)
+Running breadth-first search Model-Checking with fp 115 and seed 4988745721953407249 with 1 worker on 4 cores with 768MB heap and 64MB offheap memory [pid: 1374222] (Linux 6.8.0-149-generic amd64, N/A 21.0.12.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/hakkadaikon/repos/hakkadaikon/wired/tasks/loopeng/MoqtChatRooms.tla
+Parsing file /tmp/tlc-1938057682774698749/Integers.tla (jar:file:/nix/store/y10xjkjzb0wdqvf17w3aqi55xzpcfqig-tlaplus-1.8.0/share/tlaplus/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Parsing file /tmp/tlc-1938057682774698749/FiniteSets.tla (jar:file:/nix/store/y10xjkjzb0wdqvf17w3aqi55xzpcfqig-tlaplus-1.8.0/share/tlaplus/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file /tmp/tlc-1938057682774698749/TLC.tla (jar:file:/nix/store/y10xjkjzb0wdqvf17w3aqi55xzpcfqig-tlaplus-1.8.0/share/tlaplus/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file /tmp/tlc-1938057682774698749/_TLCTrace.tla (jar:file:/nix/store/y10xjkjzb0wdqvf17w3aqi55xzpcfqig-tlaplus-1.8.0/share/tlaplus/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file /tmp/tlc-1938057682774698749/Naturals.tla (jar:file:/nix/store/y10xjkjzb0wdqvf17w3aqi55xzpcfqig-tlaplus-1.8.0/share/tlaplus/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /tmp/tlc-1938057682774698749/Sequences.tla (jar:file:/nix/store/y10xjkjzb0wdqvf17w3aqi55xzpcfqig-tlaplus-1.8.0/share/tlaplus/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file /tmp/tlc-1938057682774698749/TLCExt.tla (jar:file:/nix/store/y10xjkjzb0wdqvf17w3aqi55xzpcfqig-tlaplus-1.8.0/share/tlaplus/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Semantic processing of module Naturals
+Semantic processing of module Integers
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module MoqtChatRooms
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module MoqtChatRooms
+Starting... (2026-11-27 14:14:55)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-27 14:14:55.
+Progress(8) at 2026-11-27 14:14:58: 61,087 states generated (61,087 s/min), 2,660 distinct states found (2,660 ds/min), 1,403 states left on queue.
+Progress(13) at 2026-11-27 14:15:58: 1,599,256 states generated (1,538,169 s/min), 90,787 distinct states found (88,127 ds/min), 41,666 states left on queue.
+Progress(15) at 2026-11-27 14:16:58: 3,142,595 states generated (1,543,339 s/min), 208,867 distinct states found (118,080 ds/min), 93,524 states left on queue.
+Progress(15) at 2026-11-27 14:17:58: 4,756,626 states generated (1,614,031 s/min), 349,578 distinct states found (140,711 ds/min), 156,553 states left on queue.
+Progress(16) at 2026-11-27 14:18:58: 6,339,082 states generated (1,582,456 s/min), 484,948 distinct states found (135,370 ds/min), 203,919 states left on queue.
+Progress(17) at 2026-11-27 14:19:58: 7,935,496 states generated (1,596,414 s/min), 633,897 distinct states found (148,949 ds/min), 256,399 states left on queue.
+Error: Invariant NoEarlyRecreateStrong is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ vage = <<0>>
+/\ gnext = 1
+/\ alone = <<-1>>
+/\ born = <<0>>
+/\ fresh = [tA1 |-> TRUE, tA2 |-> TRUE, tB |-> TRUE, tC |-> TRUE]
+/\ sreason = (s1 :> "" @@ s2 :> "" @@ s3 :> "" @@ s4 :> "")
+/\ shost = (s1 :> "nohost" @@ s2 :> "nohost" @@ s3 :> "nohost" @@ s4 :> "nohost")
+/\ pend = {}
+/\ epoch = 0
+/\ spid = (s1 :> 0 @@ s2 :> 0 @@ s3 :> 0 @@ s4 :> 0)
+/\ gid = <<"none", "none">>
+/\ endedI = {}
+/\ gage = <<0, 0>>
+/\ why = <<"none">>
+/\ seen = <<0>>
+/\ lastEnd = [A |-> -1, B |-> -1, C |-> -1]
+/\ bornG = <<0>>
+/\ sroom = (s1 :> 0 @@ s2 :> 0 @@ s3 :> 0 @@ s4 :> 0)
+/\ hend = <<0>>
+/\ claim = <<<<"nos">>>>
+/\ rst = <<"free">>
+/\ freeN = (s1 :> 0 @@ s2 :> 0 @@ s3 :> 0 @@ s4 :> 0)
+/\ stok = (s1 :> "notok" @@ s2 :> "notok" @@ s3 :> "notok" @@ s4 :> "notok")
+/\ accN = [tA1 |-> 0, tA2 |-> 0, tB |-> 0, tC |-> 0]
+/\ openMax = <<0>>
+/\ sreq = ( s1 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s2 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s3 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s4 :> [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] )
+/\ evicted = {}
+/\ cache = {}
+/\ mem = <<{}>>
+/\ rinst = <<"nos">>
+/\ empty = <<-1>>
+/\ age = <<0>>
+/\ rtok = <<"notok">>
+/\ sst = (s1 :> "idle" @@ s2 :> "idle" @@ s3 :> "idle" @@ s4 :> "idle")
+/\ admitted = {}
+
+State 2: <Create(s1,"tA1") line 274, col 3 to line 292, col 77 of module MoqtChatRooms>
+/\ vage = <<0>>
+/\ gnext = 1
+/\ alone = <<0>>
+/\ born = <<0>>
+/\ fresh = [tA1 |-> TRUE, tA2 |-> TRUE, tB |-> TRUE, tC |-> TRUE]
+/\ sreason = (s1 :> "" @@ s2 :> "" @@ s3 :> "" @@ s4 :> "")
+/\ shost = (s1 :> "p1" @@ s2 :> "nohost" @@ s3 :> "nohost" @@ s4 :> "nohost")
+/\ pend = {[slot |-> 1, inst |-> s1, tok |-> "tA1"]}
+/\ epoch = 0
+/\ spid = (s1 :> 0 @@ s2 :> 0 @@ s3 :> 0 @@ s4 :> 0)
+/\ gid = <<"none", "none">>
+/\ endedI = {}
+/\ gage = <<0, 0>>
+/\ why = <<"none">>
+/\ seen = <<0>>
+/\ lastEnd = [A |-> -1, B |-> -1, C |-> -1]
+/\ bornG = <<0>>
+/\ sroom = (s1 :> 1 @@ s2 :> 0 @@ s3 :> 0 @@ s4 :> 0)
+/\ hend = <<0>>
+/\ claim = <<<<"nos">>>>
+/\ rst = <<"verifying">>
+/\ freeN = (s1 :> 0 @@ s2 :> 0 @@ s3 :> 0 @@ s4 :> 0)
+/\ stok = (s1 :> "tA1" @@ s2 :> "notok" @@ s3 :> "notok" @@ s4 :> "notok")
+/\ accN = [tA1 |-> 1, tA2 |-> 0, tB |-> 0, tC |-> 0]
+/\ openMax = <<0>>
+/\ sreq = ( s1 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s2 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s3 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s4 :> [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] )
+/\ evicted = {}
+/\ cache = {"tA1"}
+/\ mem = <<{s1}>>
+/\ rinst = <<s1>>
+/\ empty = <<-1>>
+/\ age = <<0>>
+/\ rtok = <<"tA1">>
+/\ sst = (s1 :> "member" @@ s2 :> "idle" @@ s3 :> "idle" @@ s4 :> "idle")
+/\ admitted = {"tA1"}
+
+State 3: <Leave(s1) line 428, col 3 to line 434, col 72 of module MoqtChatRooms>
+/\ vage = <<0>>
+/\ gnext = 1
+/\ alone = <<-1>>
+/\ born = <<0>>
+/\ fresh = [tA1 |-> TRUE, tA2 |-> TRUE, tB |-> TRUE, tC |-> TRUE]
+/\ sreason = (s1 :> "" @@ s2 :> "" @@ s3 :> "" @@ s4 :> "")
+/\ shost = (s1 :> "p1" @@ s2 :> "nohost" @@ s3 :> "nohost" @@ s4 :> "nohost")
+/\ pend = {[slot |-> 1, inst |-> s1, tok |-> "tA1"]}
+/\ epoch = 0
+/\ spid = (s1 :> 0 @@ s2 :> 0 @@ s3 :> 0 @@ s4 :> 0)
+/\ gid = <<"none", "none">>
+/\ endedI = {}
+/\ gage = <<0, 0>>
+/\ why = <<"none">>
+/\ seen = <<0>>
+/\ lastEnd = [A |-> -1, B |-> -1, C |-> -1]
+/\ bornG = <<0>>
+/\ sroom = (s1 :> 1 @@ s2 :> 0 @@ s3 :> 0 @@ s4 :> 0)
+/\ hend = <<0>>
+/\ claim = <<<<"nos">>>>
+/\ rst = <<"verifying">>
+/\ freeN = (s1 :> 0 @@ s2 :> 0 @@ s3 :> 0 @@ s4 :> 0)
+/\ stok = (s1 :> "tA1" @@ s2 :> "notok" @@ s3 :> "notok" @@ s4 :> "notok")
+/\ accN = [tA1 |-> 1, tA2 |-> 0, tB |-> 0, tC |-> 0]
+/\ openMax = <<0>>
+/\ sreq = ( s1 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s2 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s3 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s4 :> [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] )
+/\ evicted = {}
+/\ cache = {"tA1"}
+/\ mem = <<{}>>
+/\ rinst = <<s1>>
+/\ empty = <<0>>
+/\ age = <<0>>
+/\ rtok = <<"tA1">>
+/\ sst = (s1 :> "gone" @@ s2 :> "idle" @@ s3 :> "idle" @@ s4 :> "idle")
+/\ admitted = {"tA1"}
+
+State 4: <Next line 582, col 6 to line 582, col 72 of module MoqtChatRooms>
+/\ vage = <<0>>
+/\ gnext = 1
+/\ alone = <<-1>>
+/\ born = <<0>>
+/\ fresh = [tA1 |-> TRUE, tA2 |-> TRUE, tB |-> TRUE, tC |-> TRUE]
+/\ sreason = (s1 :> "" @@ s2 :> "" @@ s3 :> "" @@ s4 :> "")
+/\ shost = (s1 :> "p1" @@ s2 :> "nohost" @@ s3 :> "nohost" @@ s4 :> "nohost")
+/\ pend = {}
+/\ epoch = 0
+/\ spid = (s1 :> 0 @@ s2 :> 0 @@ s3 :> 0 @@ s4 :> 0)
+/\ gid = <<"none", "none">>
+/\ endedI = {}
+/\ gage = <<0, 0>>
+/\ why = <<"none">>
+/\ seen = <<0>>
+/\ lastEnd = [A |-> -1, B |-> -1, C |-> -1]
+/\ bornG = <<0>>
+/\ sroom = (s1 :> 1 @@ s2 :> 0 @@ s3 :> 0 @@ s4 :> 0)
+/\ hend = <<0>>
+/\ claim = <<<<"nos">>>>
+/\ rst = <<"live">>
+/\ freeN = (s1 :> 0 @@ s2 :> 0 @@ s3 :> 0 @@ s4 :> 0)
+/\ stok = (s1 :> "tA1" @@ s2 :> "notok" @@ s3 :> "notok" @@ s4 :> "notok")
+/\ accN = [tA1 |-> 1, tA2 |-> 0, tB |-> 0, tC |-> 0]
+/\ openMax = <<0>>
+/\ sreq = ( s1 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s2 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s3 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s4 :> [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] )
+/\ evicted = {}
+/\ cache = {"tA1"}
+/\ mem = <<{}>>
+/\ rinst = <<s1>>
+/\ empty = <<0>>
+/\ age = <<0>>
+/\ rtok = <<"tA1">>
+/\ sst = (s1 :> "gone" @@ s2 :> "idle" @@ s3 :> "idle" @@ s4 :> "idle")
+/\ admitted = {"tA1"}
+
+State 5: <HostEnded(1,0) line 528, col 3 to line 532, col 75 of module MoqtChatRooms>
+/\ vage = <<0>>
+/\ gnext = 2
+/\ alone = <<-1>>
+/\ born = <<0>>
+/\ fresh = [tA1 |-> TRUE, tA2 |-> TRUE, tB |-> TRUE, tC |-> TRUE]
+/\ sreason = (s1 :> "" @@ s2 :> "" @@ s3 :> "" @@ s4 :> "")
+/\ shost = (s1 :> "p1" @@ s2 :> "nohost" @@ s3 :> "nohost" @@ s4 :> "nohost")
+/\ pend = {}
+/\ epoch = 0
+/\ spid = (s1 :> 0 @@ s2 :> 0 @@ s3 :> 0 @@ s4 :> 0)
+/\ gid = <<"A", "none">>
+/\ endedI = {s1}
+/\ gage = <<0, 0>>
+/\ why = <<"host">>
+/\ seen = <<0>>
+/\ lastEnd = [A |-> 0, B |-> -1, C |-> -1]
+/\ bornG = <<0>>
+/\ sroom = (s1 :> 1 @@ s2 :> 0 @@ s3 :> 0 @@ s4 :> 0)
+/\ hend = <<0>>
+/\ claim = <<<<"nos">>>>
+/\ rst = <<"ending">>
+/\ freeN = (s1 :> 0 @@ s2 :> 0 @@ s3 :> 0 @@ s4 :> 0)
+/\ stok = (s1 :> "tA1" @@ s2 :> "notok" @@ s3 :> "notok" @@ s4 :> "notok")
+/\ accN = [tA1 |-> 1, tA2 |-> 0, tB |-> 0, tC |-> 0]
+/\ openMax = <<0>>
+/\ sreq = ( s1 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s2 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s3 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s4 :> [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] )
+/\ evicted = {}
+/\ cache = {"tA1"}
+/\ mem = <<{}>>
+/\ rinst = <<s1>>
+/\ empty = <<0>>
+/\ age = <<0>>
+/\ rtok = <<"tA1">>
+/\ sst = (s1 :> "gone" @@ s2 :> "idle" @@ s3 :> "idle" @@ s4 :> "idle")
+/\ admitted = {"tA1"}
+
+State 6: <FreeSlot(1) line 552, col 3 to line 567, col 82 of module MoqtChatRooms>
+/\ vage = <<0>>
+/\ gnext = 2
+/\ alone = <<-1>>
+/\ born = <<0>>
+/\ fresh = [tA1 |-> TRUE, tA2 |-> TRUE, tB |-> TRUE, tC |-> TRUE]
+/\ sreason = (s1 :> "" @@ s2 :> "" @@ s3 :> "" @@ s4 :> "")
+/\ shost = (s1 :> "p1" @@ s2 :> "nohost" @@ s3 :> "nohost" @@ s4 :> "nohost")
+/\ pend = {}
+/\ epoch = 0
+/\ spid = (s1 :> 0 @@ s2 :> 0 @@ s3 :> 0 @@ s4 :> 0)
+/\ gid = <<"A", "none">>
+/\ endedI = {s1}
+/\ gage = <<0, 0>>
+/\ why = <<"none">>
+/\ seen = <<0>>
+/\ lastEnd = [A |-> 0, B |-> -1, C |-> -1]
+/\ bornG = <<0>>
+/\ sroom = (s1 :> 1 @@ s2 :> 0 @@ s3 :> 0 @@ s4 :> 0)
+/\ hend = <<0>>
+/\ claim = <<<<"nos">>>>
+/\ rst = <<"free">>
+/\ freeN = (s1 :> 1 @@ s2 :> 0 @@ s3 :> 0 @@ s4 :> 0)
+/\ stok = (s1 :> "tA1" @@ s2 :> "notok" @@ s3 :> "notok" @@ s4 :> "notok")
+/\ accN = [tA1 |-> 1, tA2 |-> 0, tB |-> 0, tC |-> 0]
+/\ openMax = <<0>>
+/\ sreq = ( s1 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s2 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s3 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s4 :> [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] )
+/\ evicted = {}
+/\ cache = {"tA1"}
+/\ mem = <<{}>>
+/\ rinst = <<"nos">>
+/\ empty = <<-1>>
+/\ age = <<0>>
+/\ rtok = <<"notok">>
+/\ sst = (s1 :> "gone" @@ s2 :> "idle" @@ s3 :> "idle" @@ s4 :> "idle")
+/\ admitted = {"tA1"}
+
+State 7: <Create(s2,"tB") line 274, col 3 to line 292, col 77 of module MoqtChatRooms>
+/\ vage = <<0>>
+/\ gnext = 2
+/\ alone = <<0>>
+/\ born = <<0>>
+/\ fresh = [tA1 |-> TRUE, tA2 |-> TRUE, tB |-> TRUE, tC |-> TRUE]
+/\ sreason = (s1 :> "" @@ s2 :> "" @@ s3 :> "" @@ s4 :> "")
+/\ shost = (s1 :> "p1" @@ s2 :> "p2" @@ s3 :> "nohost" @@ s4 :> "nohost")
+/\ pend = {[slot |-> 1, inst |-> s2, tok |-> "tB"]}
+/\ epoch = 0
+/\ spid = (s1 :> 0 @@ s2 :> 0 @@ s3 :> 0 @@ s4 :> 0)
+/\ gid = <<"A", "none">>
+/\ endedI = {s1}
+/\ gage = <<0, 0>>
+/\ why = <<"none">>
+/\ seen = <<0>>
+/\ lastEnd = [A |-> 0, B |-> -1, C |-> -1]
+/\ bornG = <<0>>
+/\ sroom = (s1 :> 1 @@ s2 :> 1 @@ s3 :> 0 @@ s4 :> 0)
+/\ hend = <<0>>
+/\ claim = <<<<"nos">>>>
+/\ rst = <<"verifying">>
+/\ freeN = (s1 :> 1 @@ s2 :> 0 @@ s3 :> 0 @@ s4 :> 0)
+/\ stok = (s1 :> "tA1" @@ s2 :> "tB" @@ s3 :> "notok" @@ s4 :> "notok")
+/\ accN = [tA1 |-> 1, tA2 |-> 0, tB |-> 1, tC |-> 0]
+/\ openMax = <<0>>
+/\ sreq = ( s1 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s2 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s3 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s4 :> [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] )
+/\ evicted = {}
+/\ cache = {"tA1", "tB"}
+/\ mem = <<{s2}>>
+/\ rinst = <<s2>>
+/\ empty = <<-1>>
+/\ age = <<0>>
+/\ rtok = <<"tB">>
+/\ sst = (s1 :> "gone" @@ s2 :> "member" @@ s3 :> "idle" @@ s4 :> "idle")
+/\ admitted = {"tA1", "tB"}
+
+State 8: <Leave(s2) line 428, col 3 to line 434, col 72 of module MoqtChatRooms>
+/\ vage = <<0>>
+/\ gnext = 2
+/\ alone = <<-1>>
+/\ born = <<0>>
+/\ fresh = [tA1 |-> TRUE, tA2 |-> TRUE, tB |-> TRUE, tC |-> TRUE]
+/\ sreason = (s1 :> "" @@ s2 :> "" @@ s3 :> "" @@ s4 :> "")
+/\ shost = (s1 :> "p1" @@ s2 :> "p2" @@ s3 :> "nohost" @@ s4 :> "nohost")
+/\ pend = {[slot |-> 1, inst |-> s2, tok |-> "tB"]}
+/\ epoch = 0
+/\ spid = (s1 :> 0 @@ s2 :> 0 @@ s3 :> 0 @@ s4 :> 0)
+/\ gid = <<"A", "none">>
+/\ endedI = {s1}
+/\ gage = <<0, 0>>
+/\ why = <<"none">>
+/\ seen = <<0>>
+/\ lastEnd = [A |-> 0, B |-> -1, C |-> -1]
+/\ bornG = <<0>>
+/\ sroom = (s1 :> 1 @@ s2 :> 1 @@ s3 :> 0 @@ s4 :> 0)
+/\ hend = <<0>>
+/\ claim = <<<<"nos">>>>
+/\ rst = <<"verifying">>
+/\ freeN = (s1 :> 1 @@ s2 :> 0 @@ s3 :> 0 @@ s4 :> 0)
+/\ stok = (s1 :> "tA1" @@ s2 :> "tB" @@ s3 :> "notok" @@ s4 :> "notok")
+/\ accN = [tA1 |-> 1, tA2 |-> 0, tB |-> 1, tC |-> 0]
+/\ openMax = <<0>>
+/\ sreq = ( s1 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s2 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s3 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s4 :> [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] )
+/\ evicted = {}
+/\ cache = {"tA1", "tB"}
+/\ mem = <<{}>>
+/\ rinst = <<s2>>
+/\ empty = <<0>>
+/\ age = <<0>>
+/\ rtok = <<"tB">>
+/\ sst = (s1 :> "gone" @@ s2 :> "gone" @@ s3 :> "idle" @@ s4 :> "idle")
+/\ admitted = {"tA1", "tB"}
+
+State 9: <Next line 582, col 6 to line 582, col 72 of module MoqtChatRooms>
+/\ vage = <<0>>
+/\ gnext = 2
+/\ alone = <<-1>>
+/\ born = <<0>>
+/\ fresh = [tA1 |-> TRUE, tA2 |-> TRUE, tB |-> TRUE, tC |-> TRUE]
+/\ sreason = (s1 :> "" @@ s2 :> "" @@ s3 :> "" @@ s4 :> "")
+/\ shost = (s1 :> "p1" @@ s2 :> "p2" @@ s3 :> "nohost" @@ s4 :> "nohost")
+/\ pend = {}
+/\ epoch = 0
+/\ spid = (s1 :> 0 @@ s2 :> 0 @@ s3 :> 0 @@ s4 :> 0)
+/\ gid = <<"A", "none">>
+/\ endedI = {s1}
+/\ gage = <<0, 0>>
+/\ why = <<"none">>
+/\ seen = <<0>>
+/\ lastEnd = [A |-> 0, B |-> -1, C |-> -1]
+/\ bornG = <<0>>
+/\ sroom = (s1 :> 1 @@ s2 :> 1 @@ s3 :> 0 @@ s4 :> 0)
+/\ hend = <<0>>
+/\ claim = <<<<"nos">>>>
+/\ rst = <<"live">>
+/\ freeN = (s1 :> 1 @@ s2 :> 0 @@ s3 :> 0 @@ s4 :> 0)
+/\ stok = (s1 :> "tA1" @@ s2 :> "tB" @@ s3 :> "notok" @@ s4 :> "notok")
+/\ accN = [tA1 |-> 1, tA2 |-> 0, tB |-> 1, tC |-> 0]
+/\ openMax = <<0>>
+/\ sreq = ( s1 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s2 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s3 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s4 :> [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] )
+/\ evicted = {}
+/\ cache = {"tA1", "tB"}
+/\ mem = <<{}>>
+/\ rinst = <<s2>>
+/\ empty = <<0>>
+/\ age = <<0>>
+/\ rtok = <<"tB">>
+/\ sst = (s1 :> "gone" @@ s2 :> "gone" @@ s3 :> "idle" @@ s4 :> "idle")
+/\ admitted = {"tA1", "tB"}
+
+State 10: <HostEnded(1,0) line 528, col 3 to line 532, col 75 of module MoqtChatRooms>
+/\ vage = <<0>>
+/\ gnext = 1
+/\ alone = <<-1>>
+/\ born = <<0>>
+/\ fresh = [tA1 |-> TRUE, tA2 |-> TRUE, tB |-> TRUE, tC |-> TRUE]
+/\ sreason = (s1 :> "" @@ s2 :> "" @@ s3 :> "" @@ s4 :> "")
+/\ shost = (s1 :> "p1" @@ s2 :> "p2" @@ s3 :> "nohost" @@ s4 :> "nohost")
+/\ pend = {}
+/\ epoch = 0
+/\ spid = (s1 :> 0 @@ s2 :> 0 @@ s3 :> 0 @@ s4 :> 0)
+/\ gid = <<"A", "B">>
+/\ endedI = {s1, s2}
+/\ gage = <<0, 0>>
+/\ why = <<"host">>
+/\ seen = <<0>>
+/\ lastEnd = [A |-> 0, B |-> 0, C |-> -1]
+/\ bornG = <<0>>
+/\ sroom = (s1 :> 1 @@ s2 :> 1 @@ s3 :> 0 @@ s4 :> 0)
+/\ hend = <<0>>
+/\ claim = <<<<"nos">>>>
+/\ rst = <<"ending">>
+/\ freeN = (s1 :> 1 @@ s2 :> 0 @@ s3 :> 0 @@ s4 :> 0)
+/\ stok = (s1 :> "tA1" @@ s2 :> "tB" @@ s3 :> "notok" @@ s4 :> "notok")
+/\ accN = [tA1 |-> 1, tA2 |-> 0, tB |-> 1, tC |-> 0]
+/\ openMax = <<0>>
+/\ sreq = ( s1 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s2 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s3 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s4 :> [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] )
+/\ evicted = {}
+/\ cache = {"tA1", "tB"}
+/\ mem = <<{}>>
+/\ rinst = <<s2>>
+/\ empty = <<0>>
+/\ age = <<0>>
+/\ rtok = <<"tB">>
+/\ sst = (s1 :> "gone" @@ s2 :> "gone" @@ s3 :> "idle" @@ s4 :> "idle")
+/\ admitted = {"tA1", "tB"}
+
+State 11: <FreeSlot(1) line 552, col 3 to line 567, col 82 of module MoqtChatRooms>
+/\ vage = <<0>>
+/\ gnext = 1
+/\ alone = <<-1>>
+/\ born = <<0>>
+/\ fresh = [tA1 |-> TRUE, tA2 |-> TRUE, tB |-> TRUE, tC |-> TRUE]
+/\ sreason = (s1 :> "" @@ s2 :> "" @@ s3 :> "" @@ s4 :> "")
+/\ shost = (s1 :> "p1" @@ s2 :> "p2" @@ s3 :> "nohost" @@ s4 :> "nohost")
+/\ pend = {}
+/\ epoch = 0
+/\ spid = (s1 :> 0 @@ s2 :> 0 @@ s3 :> 0 @@ s4 :> 0)
+/\ gid = <<"A", "B">>
+/\ endedI = {s1, s2}
+/\ gage = <<0, 0>>
+/\ why = <<"none">>
+/\ seen = <<0>>
+/\ lastEnd = [A |-> 0, B |-> 0, C |-> -1]
+/\ bornG = <<0>>
+/\ sroom = (s1 :> 1 @@ s2 :> 1 @@ s3 :> 0 @@ s4 :> 0)
+/\ hend = <<0>>
+/\ claim = <<<<"nos">>>>
+/\ rst = <<"free">>
+/\ freeN = (s1 :> 1 @@ s2 :> 1 @@ s3 :> 0 @@ s4 :> 0)
+/\ stok = (s1 :> "tA1" @@ s2 :> "tB" @@ s3 :> "notok" @@ s4 :> "notok")
+/\ accN = [tA1 |-> 1, tA2 |-> 0, tB |-> 1, tC |-> 0]
+/\ openMax = <<0>>
+/\ sreq = ( s1 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s2 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s3 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s4 :> [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] )
+/\ evicted = {}
+/\ cache = {"tA1", "tB"}
+/\ mem = <<{}>>
+/\ rinst = <<"nos">>
+/\ empty = <<-1>>
+/\ age = <<0>>
+/\ rtok = <<"notok">>
+/\ sst = (s1 :> "gone" @@ s2 :> "gone" @@ s3 :> "idle" @@ s4 :> "idle")
+/\ admitted = {"tA1", "tB"}
+
+State 12: <Create(s3,"tC") line 274, col 3 to line 292, col 77 of module MoqtChatRooms>
+/\ vage = <<0>>
+/\ gnext = 1
+/\ alone = <<0>>
+/\ born = <<0>>
+/\ fresh = [tA1 |-> TRUE, tA2 |-> TRUE, tB |-> TRUE, tC |-> TRUE]
+/\ sreason = (s1 :> "" @@ s2 :> "" @@ s3 :> "" @@ s4 :> "")
+/\ shost = (s1 :> "p1" @@ s2 :> "p2" @@ s3 :> "p2" @@ s4 :> "nohost")
+/\ pend = {[slot |-> 1, inst |-> s3, tok |-> "tC"]}
+/\ epoch = 0
+/\ spid = (s1 :> 0 @@ s2 :> 0 @@ s3 :> 0 @@ s4 :> 0)
+/\ gid = <<"A", "B">>
+/\ endedI = {s1, s2}
+/\ gage = <<0, 0>>
+/\ why = <<"none">>
+/\ seen = <<0>>
+/\ lastEnd = [A |-> 0, B |-> 0, C |-> -1]
+/\ bornG = <<0>>
+/\ sroom = (s1 :> 1 @@ s2 :> 1 @@ s3 :> 1 @@ s4 :> 0)
+/\ hend = <<0>>
+/\ claim = <<<<"nos">>>>
+/\ rst = <<"verifying">>
+/\ freeN = (s1 :> 1 @@ s2 :> 1 @@ s3 :> 0 @@ s4 :> 0)
+/\ stok = (s1 :> "tA1" @@ s2 :> "tB" @@ s3 :> "tC" @@ s4 :> "notok")
+/\ accN = [tA1 |-> 1, tA2 |-> 0, tB |-> 1, tC |-> 1]
+/\ openMax = <<0>>
+/\ sreq = ( s1 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s2 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s3 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s4 :> [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] )
+/\ evicted = {}
+/\ cache = {"tA1", "tB", "tC"}
+/\ mem = <<{s3}>>
+/\ rinst = <<s3>>
+/\ empty = <<-1>>
+/\ age = <<0>>
+/\ rtok = <<"tC">>
+/\ sst = (s1 :> "gone" @@ s2 :> "gone" @@ s3 :> "member" @@ s4 :> "idle")
+/\ admitted = {"tA1", "tB", "tC"}
+
+State 13: <Leave(s3) line 428, col 3 to line 434, col 72 of module MoqtChatRooms>
+/\ vage = <<0>>
+/\ gnext = 1
+/\ alone = <<-1>>
+/\ born = <<0>>
+/\ fresh = [tA1 |-> TRUE, tA2 |-> TRUE, tB |-> TRUE, tC |-> TRUE]
+/\ sreason = (s1 :> "" @@ s2 :> "" @@ s3 :> "" @@ s4 :> "")
+/\ shost = (s1 :> "p1" @@ s2 :> "p2" @@ s3 :> "p2" @@ s4 :> "nohost")
+/\ pend = {[slot |-> 1, inst |-> s3, tok |-> "tC"]}
+/\ epoch = 0
+/\ spid = (s1 :> 0 @@ s2 :> 0 @@ s3 :> 0 @@ s4 :> 0)
+/\ gid = <<"A", "B">>
+/\ endedI = {s1, s2}
+/\ gage = <<0, 0>>
+/\ why = <<"none">>
+/\ seen = <<0>>
+/\ lastEnd = [A |-> 0, B |-> 0, C |-> -1]
+/\ bornG = <<0>>
+/\ sroom = (s1 :> 1 @@ s2 :> 1 @@ s3 :> 1 @@ s4 :> 0)
+/\ hend = <<0>>
+/\ claim = <<<<"nos">>>>
+/\ rst = <<"verifying">>
+/\ freeN = (s1 :> 1 @@ s2 :> 1 @@ s3 :> 0 @@ s4 :> 0)
+/\ stok = (s1 :> "tA1" @@ s2 :> "tB" @@ s3 :> "tC" @@ s4 :> "notok")
+/\ accN = [tA1 |-> 1, tA2 |-> 0, tB |-> 1, tC |-> 1]
+/\ openMax = <<0>>
+/\ sreq = ( s1 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s2 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s3 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s4 :> [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] )
+/\ evicted = {}
+/\ cache = {"tA1", "tB", "tC"}
+/\ mem = <<{}>>
+/\ rinst = <<s3>>
+/\ empty = <<0>>
+/\ age = <<0>>
+/\ rtok = <<"tC">>
+/\ sst = (s1 :> "gone" @@ s2 :> "gone" @@ s3 :> "gone" @@ s4 :> "idle")
+/\ admitted = {"tA1", "tB", "tC"}
+
+State 14: <Next line 582, col 6 to line 582, col 72 of module MoqtChatRooms>
+/\ vage = <<0>>
+/\ gnext = 1
+/\ alone = <<-1>>
+/\ born = <<0>>
+/\ fresh = [tA1 |-> TRUE, tA2 |-> TRUE, tB |-> TRUE, tC |-> TRUE]
+/\ sreason = (s1 :> "" @@ s2 :> "" @@ s3 :> "" @@ s4 :> "")
+/\ shost = (s1 :> "p1" @@ s2 :> "p2" @@ s3 :> "p2" @@ s4 :> "nohost")
+/\ pend = {}
+/\ epoch = 0
+/\ spid = (s1 :> 0 @@ s2 :> 0 @@ s3 :> 0 @@ s4 :> 0)
+/\ gid = <<"A", "B">>
+/\ endedI = {s1, s2}
+/\ gage = <<0, 0>>
+/\ why = <<"none">>
+/\ seen = <<0>>
+/\ lastEnd = [A |-> 0, B |-> 0, C |-> -1]
+/\ bornG = <<0>>
+/\ sroom = (s1 :> 1 @@ s2 :> 1 @@ s3 :> 1 @@ s4 :> 0)
+/\ hend = <<0>>
+/\ claim = <<<<"nos">>>>
+/\ rst = <<"live">>
+/\ freeN = (s1 :> 1 @@ s2 :> 1 @@ s3 :> 0 @@ s4 :> 0)
+/\ stok = (s1 :> "tA1" @@ s2 :> "tB" @@ s3 :> "tC" @@ s4 :> "notok")
+/\ accN = [tA1 |-> 1, tA2 |-> 0, tB |-> 1, tC |-> 1]
+/\ openMax = <<0>>
+/\ sreq = ( s1 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s2 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s3 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s4 :> [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] )
+/\ evicted = {}
+/\ cache = {"tA1", "tB", "tC"}
+/\ mem = <<{}>>
+/\ rinst = <<s3>>
+/\ empty = <<0>>
+/\ age = <<0>>
+/\ rtok = <<"tC">>
+/\ sst = (s1 :> "gone" @@ s2 :> "gone" @@ s3 :> "gone" @@ s4 :> "idle")
+/\ admitted = {"tA1", "tB", "tC"}
+
+State 15: <HostEnded(1,0) line 528, col 3 to line 532, col 75 of module MoqtChatRooms>
+/\ vage = <<0>>
+/\ gnext = 2
+/\ alone = <<-1>>
+/\ born = <<0>>
+/\ fresh = [tA1 |-> TRUE, tA2 |-> TRUE, tB |-> TRUE, tC |-> TRUE]
+/\ sreason = (s1 :> "" @@ s2 :> "" @@ s3 :> "" @@ s4 :> "")
+/\ shost = (s1 :> "p1" @@ s2 :> "p2" @@ s3 :> "p2" @@ s4 :> "nohost")
+/\ pend = {}
+/\ epoch = 0
+/\ spid = (s1 :> 0 @@ s2 :> 0 @@ s3 :> 0 @@ s4 :> 0)
+/\ gid = <<"C", "B">>
+/\ endedI = {s1, s2, s3}
+/\ gage = <<0, 0>>
+/\ why = <<"host">>
+/\ seen = <<0>>
+/\ lastEnd = [A |-> 0, B |-> 0, C |-> 0]
+/\ bornG = <<0>>
+/\ sroom = (s1 :> 1 @@ s2 :> 1 @@ s3 :> 1 @@ s4 :> 0)
+/\ hend = <<0>>
+/\ claim = <<<<"nos">>>>
+/\ rst = <<"ending">>
+/\ freeN = (s1 :> 1 @@ s2 :> 1 @@ s3 :> 0 @@ s4 :> 0)
+/\ stok = (s1 :> "tA1" @@ s2 :> "tB" @@ s3 :> "tC" @@ s4 :> "notok")
+/\ accN = [tA1 |-> 1, tA2 |-> 0, tB |-> 1, tC |-> 1]
+/\ openMax = <<0>>
+/\ sreq = ( s1 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s2 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s3 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s4 :> [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] )
+/\ evicted = {"A"}
+/\ cache = {"tA1", "tB", "tC"}
+/\ mem = <<{}>>
+/\ rinst = <<s3>>
+/\ empty = <<0>>
+/\ age = <<0>>
+/\ rtok = <<"tC">>
+/\ sst = (s1 :> "gone" @@ s2 :> "gone" @@ s3 :> "gone" @@ s4 :> "idle")
+/\ admitted = {"tA1", "tB", "tC"}
+
+State 16: <FreeSlot(1) line 552, col 3 to line 567, col 82 of module MoqtChatRooms>
+/\ vage = <<0>>
+/\ gnext = 2
+/\ alone = <<-1>>
+/\ born = <<0>>
+/\ fresh = [tA1 |-> TRUE, tA2 |-> TRUE, tB |-> TRUE, tC |-> TRUE]
+/\ sreason = (s1 :> "" @@ s2 :> "" @@ s3 :> "" @@ s4 :> "")
+/\ shost = (s1 :> "p1" @@ s2 :> "p2" @@ s3 :> "p2" @@ s4 :> "nohost")
+/\ pend = {}
+/\ epoch = 0
+/\ spid = (s1 :> 0 @@ s2 :> 0 @@ s3 :> 0 @@ s4 :> 0)
+/\ gid = <<"C", "B">>
+/\ endedI = {s1, s2, s3}
+/\ gage = <<0, 0>>
+/\ why = <<"none">>
+/\ seen = <<0>>
+/\ lastEnd = [A |-> 0, B |-> 0, C |-> 0]
+/\ bornG = <<0>>
+/\ sroom = (s1 :> 1 @@ s2 :> 1 @@ s3 :> 1 @@ s4 :> 0)
+/\ hend = <<0>>
+/\ claim = <<<<"nos">>>>
+/\ rst = <<"free">>
+/\ freeN = (s1 :> 1 @@ s2 :> 1 @@ s3 :> 1 @@ s4 :> 0)
+/\ stok = (s1 :> "tA1" @@ s2 :> "tB" @@ s3 :> "tC" @@ s4 :> "notok")
+/\ accN = [tA1 |-> 1, tA2 |-> 0, tB |-> 1, tC |-> 1]
+/\ openMax = <<0>>
+/\ sreq = ( s1 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s2 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s3 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s4 :> [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] )
+/\ evicted = {"A"}
+/\ cache = {"tA1", "tB", "tC"}
+/\ mem = <<{}>>
+/\ rinst = <<"nos">>
+/\ empty = <<-1>>
+/\ age = <<0>>
+/\ rtok = <<"notok">>
+/\ sst = (s1 :> "gone" @@ s2 :> "gone" @@ s3 :> "gone" @@ s4 :> "idle")
+/\ admitted = {"tA1", "tB", "tC"}
+
+State 17: <Create(s4,"tA2") line 274, col 3 to line 292, col 77 of module MoqtChatRooms>
+/\ vage = <<0>>
+/\ gnext = 2
+/\ alone = <<0>>
+/\ born = <<0>>
+/\ fresh = [tA1 |-> TRUE, tA2 |-> TRUE, tB |-> TRUE, tC |-> TRUE]
+/\ sreason = (s1 :> "" @@ s2 :> "" @@ s3 :> "" @@ s4 :> "")
+/\ shost = (s1 :> "p1" @@ s2 :> "p2" @@ s3 :> "p2" @@ s4 :> "p1")
+/\ pend = {[slot |-> 1, inst |-> s4, tok |-> "tA2"]}
+/\ epoch = 0
+/\ spid = (s1 :> 0 @@ s2 :> 0 @@ s3 :> 0 @@ s4 :> 0)
+/\ gid = <<"C", "B">>
+/\ endedI = {s1, s2, s3}
+/\ gage = <<0, 0>>
+/\ why = <<"none">>
+/\ seen = <<0>>
+/\ lastEnd = [A |-> 0, B |-> 0, C |-> 0]
+/\ bornG = <<0>>
+/\ sroom = (s1 :> 1 @@ s2 :> 1 @@ s3 :> 1 @@ s4 :> 1)
+/\ hend = <<0>>
+/\ claim = <<<<"nos">>>>
+/\ rst = <<"verifying">>
+/\ freeN = (s1 :> 1 @@ s2 :> 1 @@ s3 :> 1 @@ s4 :> 0)
+/\ stok = (s1 :> "tA1" @@ s2 :> "tB" @@ s3 :> "tC" @@ s4 :> "tA2")
+/\ accN = [tA1 |-> 1, tA2 |-> 1, tB |-> 1, tC |-> 1]
+/\ openMax = <<0>>
+/\ sreq = ( s1 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s2 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s3 :>
+      [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] @@
+  s4 :> [k |-> "none", t |-> "notok", q |-> "noroom", h |-> "nohost", i |-> 0] )
+/\ evicted = {"A"}
+/\ cache = {"tA1", "tA2", "tB", "tC"}
+/\ mem = <<{s4}>>
+/\ rinst = <<s4>>
+/\ empty = <<-1>>
+/\ age = <<0>>
+/\ rtok = <<"tA2">>
+/\ sst = (s1 :> "gone" @@ s2 :> "gone" @@ s3 :> "gone" @@ s4 :> "member")
+/\ admitted = {"tA1", "tA2", "tB", "tC"}
+
+7936184 states generated, 633943 distinct states found, 256408 states left on queue.
+The depth of the complete state graph search is 17.
+Finished in 05min 03s at (2026-11-27 14:19:58)
+Trace exploration spec path: ./MoqtChatRooms_TTrace_1795756494.tla

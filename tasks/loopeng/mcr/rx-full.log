@@ -1,0 +1,812 @@
+# 806 mutants on /home/hakkadaikon/repos/hakkadaikon/wired/tasks/loopeng/MoqtChatRooms.tla
+SURVIVOR   lt->le#0@5320 line=125 region=design :: Min(a, b) == IF a < b THEN a ELSE b :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:pass _limit:pass _cachefull:pass _oracle:pass _crefuse:pass _wide:pass _mix:pass
+killed     lt->le#1@5940 line=139 region=design :: TokenOk(t) == fresh[t] /\ t \notin cache /\ Cardinality(cache) < Cache :: main:pass _auth:pass _full:pass _slots:pass _replay:violation
+killed     lt->le#2@6408 line=152 region=design :: /\ Cardinality(mem[r]) < MaxMembers :: main:pass _auth:pass _full:violation
+killed     lt->le#3@11473 line=286 region=design :: /\ epoch < TsMax :: main:violation
+SURVIVOR   lt->le#4@14780 line=369 region=design :: \/ age[r] < Life :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:pass _limit:pass _cachefull:pass _oracle:pass _crefuse:pass _wide:pass _mix:pass
+# 806 mutants on /home/hakkadaikon/repos/hakkadaikon/wired/tasks/loopeng/MoqtChatRooms.tla
+SURVIVOR   lt->le#5@14824 line=370 region=design :: \/ alone[r] # Off /\ alone[r] < Alone :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:pass _limit:pass _cachefull:pass _oracle:pass _crefuse:pass _wide:pass
+SURVIVOR   lt->le#6@14869 line=371 region=design :: \/ empty[r] # Off /\ empty[r] < Grace :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:pass _limit:pass _cachefull:pass _oracle:pass _crefuse:pass _wide:pass
+SURVIVOR   lt->le#7@14919 line=372 region=design :: \/ rst[r] = "verifying" /\ vage[r] < VerifyTO :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:pass _limit:pass _cachefull:pass _oracle:pass _crefuse:pass _wide:pass
+killed     lt->le#8@25741 line=629 region=property :: /\ (alone[r] # Off /\ alone[r] < Alone) => alone'[r] = alone[r] + 1 :: main:violation
+killed     lt->le#9@25818 line=630 region=property :: /\ (empty[r] # Off /\ empty[r] < Grace) => empty'[r] = empty[r] + 1]_v :: main:violation
+invalid    gt->ge#0@1563 line=35 region=design :: [pk |-> pk, room |-> room, host |-> host, create |-> create, mode |->  :: main:invalid
+invalid    gt->ge#1@1576 line=35 region=design :: [pk |-> pk, room |-> room, host |-> host, create |-> create, mode |->  :: main:invalid
+invalid    gt->ge#2@1591 line=35 region=design :: [pk |-> pk, room |-> room, host |-> host, create |-> create, mode |->  :: main:invalid
+invalid    gt->ge#3@1608 line=35 region=design :: [pk |-> pk, room |-> room, host |-> host, create |-> create, mode |->  :: main:invalid
+invalid    gt->ge#4@1625 line=35 region=design :: [pk |-> pk, room |-> room, host |-> host, create |-> create, mode |->  :: main:invalid
+invalid    gt->ge#5@1639 line=35 region=design :: [pk |-> pk, room |-> room, host |-> host, create |-> create, mode |->  :: main:invalid
+invalid    gt->ge#6@1738 line=38 region=design :: CASE t = "tA1" -> T("p1", "A", "p1", TRUE,  "open", "d1")  \* p1 creat :: main:invalid
+invalid    gt->ge#7@1815 line=39 region=design :: [] t = "tA2" -> T("p1", "A", "p1", TRUE,  "open", "d1")  \* p1 re-sign :: main:invalid
+invalid    gt->ge#8@1915 line=40 region=design :: [] t = "tB"  -> T("p2", "B", "p2", TRUE,  "auth", "d2")  \* p2 creates :: main:invalid
+invalid    gt->ge#9@1997 line=41 region=design :: [] t = "tJ"  -> T("p1", "B", "p2", FALSE, "open", "d1")  \* p1 joins B :: main:invalid
+invalid    gt->ge#10@2072 line=42 region=design :: [] t = "tXA" -> T("pX", "A", "pX", TRUE,  "open", "d1")  \* pX re-crea :: main:invalid
+invalid    gt->ge#11@2163 line=43 region=design :: [] t = "tXB" -> T("pX", "B", "p2", FALSE, "open", "d1")  \* pX joins a :: main:invalid
+invalid    gt->ge#12@2243 line=44 region=design :: [] t = "tP"  -> T("p1", "C", "p1", TRUE,  "open", "d2")  \* p1 second  :: main:invalid
+invalid    gt->ge#13@2333 line=45 region=design :: [] t = "tH"  -> T("pX", "C", "p1", TRUE,  "open", "d2")  \* pX creates :: main:invalid
+invalid    gt->ge#14@3171 line=62 region=design :: /\ rst \in [Slots -> RoomStates] :: main:invalid
+invalid    gt->ge#15@3207 line=63 region=design :: /\ rtok \in [Slots -> AllToks \cup {NoTok}] :: main:invalid
+invalid    gt->ge#16@3254 line=64 region=design :: /\ rinst \in [Slots -> Sessions \cup {NoSess}] :: main:invalid
+invalid    gt->ge#17@3301 line=65 region=design :: /\ mem \in [Slots -> SUBSET Sessions] :: main:invalid
+invalid    gt->ge#18@3343 line=66 region=design :: /\ claim \in [Slots -> [PIds -> Sessions \cup {NoSess}]] :: main:invalid
+invalid    gt->ge#19@3352 line=66 region=design :: /\ claim \in [Slots -> [PIds -> Sessions \cup {NoSess}]] :: main:invalid
+invalid    gt->ge#20@3400 line=67 region=design :: /\ age \in [Slots -> 0..Life] :: main:invalid
+invalid    gt->ge#21@3434 line=68 region=design :: /\ alone \in [Slots -> {Off} \cup 0..Alone] :: main:invalid
+invalid    gt->ge#22@3480 line=69 region=design :: /\ empty \in [Slots -> {Off} \cup 0..Grace] :: main:invalid
+invalid    gt->ge#23@3525 line=70 region=design :: /\ vage \in [Slots -> 0..VerifyTO] :: main:invalid
+invalid    gt->ge#24@3562 line=71 region=design :: /\ seen \in [Slots -> Ts] :: main:invalid
+invalid    gt->ge#25@3589 line=72 region=design :: /\ why \in [Slots -> EndWhy] :: main:invalid
+invalid    gt->ge#26@3621 line=73 region=design :: /\ born \in [Slots -> Ts] :: main:invalid
+invalid    gt->ge#27@3651 line=74 region=design :: /\ sst \in [Sessions -> {"idle", "member", "closing", "gone"}] :: main:invalid
+invalid    gt->ge#28@3718 line=75 region=design :: /\ sroom \in [Sessions -> Slots \cup {NoSlot}] :: main:invalid
+invalid    gt->ge#29@3766 line=76 region=design :: /\ stok \in [Sessions -> AllToks \cup {NoTok}] :: main:invalid
+invalid    gt->ge#30@3815 line=77 region=design :: /\ spid \in [Sessions -> PIds \cup {NoId}] :: main:invalid
+invalid    gt->ge#31@3863 line=78 region=design :: /\ sreason \in [Sessions -> Reasons] :: main:invalid
+invalid    gt->ge#32@3900 line=79 region=design :: /\ shost \in [Sessions -> Keys \cup {"nohost"}] :: main:invalid
+invalid    gt->ge#33@3976 line=81 region=design :: /\ fresh \in [TokIds -> BOOLEAN] :: main:invalid
+invalid    gt->ge#34@4083 line=85 region=design :: /\ accN \in [TokIds -> 0..2] :: main:invalid
+invalid    gt->ge#35@4117 line=86 region=design :: /\ freeN \in [Sessions -> 0..2] :: main:invalid
+invalid    gt->ge#36@4178 line=88 region=design :: /\ hend \in [Slots -> Ts] :: main:invalid
+invalid    gt->ge#37@4209 line=89 region=design :: /\ openMax \in [Slots -> Ts] :: main:invalid
+invalid    gt->ge#38@4238 line=90 region=design :: /\ bornG \in [Slots -> Ts] :: main:invalid
+invalid    gt->ge#39@4279 line=93 region=design :: /\ rst = [r \in Slots |-> "free"] :: main:invalid
+invalid    gt->ge#40@4316 line=94 region=design :: /\ rtok = [r \in Slots |-> NoTok] :: main:invalid
+invalid    gt->ge#41@4353 line=95 region=design :: /\ rinst = [r \in Slots |-> NoSess] :: main:invalid
+invalid    gt->ge#42@4389 line=96 region=design :: /\ mem = [r \in Slots |-> {}] :: main:invalid
+invalid    gt->ge#43@4423 line=97 region=design :: /\ claim = [r \in Slots |-> [i \in PIds |-> NoSess]] :: main:invalid
+invalid    gt->ge#44@4439 line=97 region=design :: /\ claim = [r \in Slots |-> [i \in PIds |-> NoSess]] :: main:invalid
+invalid    gt->ge#45@4476 line=98 region=design :: /\ age = [r \in Slots |-> 0] :: main:invalid
+invalid    gt->ge#46@4509 line=99 region=design :: /\ alone = [r \in Slots |-> Off] :: main:invalid
+invalid    gt->ge#47@4544 line=100 region=design :: /\ empty = [r \in Slots |-> Off] :: main:invalid
+invalid    gt->ge#48@4578 line=101 region=design :: /\ vage = [r \in Slots |-> 0] :: main:invalid
+invalid    gt->ge#49@4610 line=102 region=design :: /\ seen = [r \in Slots |-> 0] :: main:invalid
+invalid    gt->ge#50@4641 line=103 region=design :: /\ why = [r \in Slots |-> "none"] :: main:invalid
+invalid    gt->ge#51@4678 line=104 region=design :: /\ born = [r \in Slots |-> 0] :: main:invalid
+invalid    gt->ge#52@4712 line=105 region=design :: /\ sst = [s \in Sessions |-> "idle"] :: main:invalid
+invalid    gt->ge#53@4753 line=106 region=design :: /\ sroom = [s \in Sessions |-> NoSlot] :: main:invalid
+invalid    gt->ge#54@4793 line=107 region=design :: /\ stok = [s \in Sessions |-> NoTok] :: main:invalid
+invalid    gt->ge#55@4832 line=108 region=design :: /\ spid = [s \in Sessions |-> NoId] :: main:invalid
+invalid    gt->ge#56@4873 line=109 region=design :: /\ sreason = [s \in Sessions |-> ""] :: main:invalid
+invalid    gt->ge#57@4910 line=110 region=design :: /\ shost = [s \in Sessions |-> "nohost"] :: main:invalid
+invalid    gt->ge#58@4967 line=112 region=design :: /\ fresh = [t \in TokIds |-> TRUE] :: main:invalid
+invalid    gt->ge#59@5052 line=116 region=design :: /\ accN = [t \in TokIds |-> 0] :: main:invalid
+invalid    gt->ge#60@5088 line=117 region=design :: /\ freeN = [s \in Sessions |-> 0] :: main:invalid
+invalid    gt->ge#61@5137 line=119 region=design :: /\ hend = [r \in Slots |-> 0] :: main:invalid
+invalid    gt->ge#62@5172 line=120 region=design :: /\ openMax = [r \in Slots |-> 0] :: main:invalid
+invalid    gt->ge#63@5205 line=121 region=design :: /\ bornG = [r \in Slots |-> 0] :: main:invalid
+SURVIVOR   gt->ge#64@5356 line=126 region=design :: Max(a, b) == IF a > b THEN a ELSE b :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:pass _limit:pass _cachefull:pass _oracle:pass _crefuse:pass _wide:pass
+invalid    gt->ge#65@7976 line=195 region=design :: /\ claim' = [claim EXCEPT ![r] = [i \in PIds |-> NoSess]] :: main:invalid
+invalid    gt->ge#66@8398 line=204 region=design :: /\ pend' = pend \cup {[slot |-> r, inst |-> s, tok |-> t]} :: main:invalid
+invalid    gt->ge#67@8410 line=204 region=design :: /\ pend' = pend \cup {[slot |-> r, inst |-> s, tok |-> t]} :: main:invalid
+invalid    gt->ge#68@8421 line=204 region=design :: /\ pend' = pend \cup {[slot |-> r, inst |-> s, tok |-> t]} :: main:invalid
+EQ-comment gt->ge#69@10205 line=248 :: \* S-018: forged / malformed / wrong u / wrong method -> refuse, cache
+EQ-comment gt->ge#70@10774 line=267 :: \* S-019: cache full -> refuse (server-busy), never evict a live entry
+EQ-comment gt->ge#71@12068 line=300 :: \* id held by another session -> the hub closes the claimant with id-t
+invalid    gt->ge#72@12565 line=312 region=design :: claim' = [claim EXCEPT ![r] = [i \in PIds |-> IF @[i] = s THEN NoSess  :: main:invalid
+invalid    gt->ge#73@14957 line=373 region=design :: /\ age' = [r \in Slots |-> IF Occupied(r) THEN Min(age[r] + 1, Life) E :: main:invalid
+invalid    gt->ge#74@15043 line=374 region=design :: /\ alone' = [r \in Slots |-> IF Occupied(r) /\ alone[r] # Off :: main:invalid
+invalid    gt->ge#75@15183 line=376 region=design :: /\ empty' = [r \in Slots |-> IF Occupied(r) /\ empty[r] # Off :: main:invalid
+invalid    gt->ge#76@15322 line=378 region=design :: /\ vage' = [r \in Slots |-> IF rst[r] = "verifying" :: main:invalid
+SURVIVOR   gt->ge#77@16478 line=403 region=design :: /\ Active(r) /\ ts >= born[r] /\ ts > seen[r] :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:pass _limit:pass _cachefull:pass _oracle:pass _crefuse:pass _wide:pass _mix:pass
+invalid    gt->ge#78@21408 line=525 region=property :: [slot |-> r, inst |-> rinst[r], tok |-> rtok[r]] \in pend :: main:invalid
+invalid    gt->ge#79@21420 line=525 region=property :: [slot |-> r, inst |-> rinst[r], tok |-> rtok[r]] \in pend :: main:invalid
+invalid    gt->ge#80@21438 line=525 region=property :: [slot |-> r, inst |-> rinst[r], tok |-> rtok[r]] \in pend :: main:invalid
+invalid    gt->ge#81@23892 line=592 region=property :: /\ CASE why'[r] = "life"  -> age[r] = Life :: main:invalid
+invalid    gt->ge#82@23944 line=593 region=property :: [] why'[r] = "alone" -> alone[r] = Alone /\ Cardinality(mem[r]) = 1 :: main:invalid
+invalid    gt->ge#83@24026 line=594 region=property :: [] why'[r] = "empty" -> empty[r] = Grace /\ mem[r] = {} :: main:invalid
+invalid    gt->ge#84@24096 line=595 region=property :: [] why'[r] = "nip05" -> rst[r] = "verifying" /\ :: main:invalid
+invalid    gt->ge#85@24275 line=597 region=property :: [] why'[r] = "host"  -> hend'[r] >= bornG[r] /\ hend'[r] >= openMax[r] :: main:invalid
+invalid    gt->ge#86@24348 line=598 region=property :: [] OTHER -> FALSE]_vars :: main:invalid
+invalid    gt->ge#87@26835 line=654 region=temporal :: LifeEnds == \A r \in Slots : (Active(r) /\ age[r] = Life) ~> ~Active(r :: main:invalid
+invalid    gt->ge#88@26911 line=655 region=temporal :: AloneEnds == \A r \in Slots : (Active(r) /\ alone[r] = Alone) ~> (~Act :: main:invalid
+invalid    gt->ge#89@27009 line=656 region=temporal :: EmptyEnds == \A r \in Slots : (Active(r) /\ empty[r] = Grace) ~> (~Act :: main:invalid
+invalid    gt->ge#90@27141 line=659 region=temporal :: (sst[s] = "member" /\ rst[sroom[s]] = "ending") ~> sst[s] \in {"closin :: main:invalid
+invalid    gt->ge#91@27225 line=660 region=temporal :: EndingFreed == \A r \in Slots : rst[r] = "ending" ~> rst[r] = "free" :: main:invalid
+invalid    gt->ge#92@27300 line=661 region=temporal :: VerifyResolves == \A r \in Slots : rst[r] = "verifying" ~> rst[r] # "v :: main:invalid
+invalid    gt->ge#93@27506 line=665 region=temporal :: /\ \A k \in 0..(Life - 1) : (Active(r) /\ age[r] = k) ~> (age[r] # k \ :: main:invalid
+invalid    gt->ge#94@27597 line=666 region=temporal :: /\ \A k \in 0..(Alone - 1) : (Active(r) /\ alone[r] = k) ~> (alone[r]  :: main:invalid
+invalid    gt->ge#95@27690 line=667 region=temporal :: /\ \A k \in 0..(Grace - 1) : (Active(r) /\ empty[r] = k) ~> (empty[r]  :: main:invalid
+invalid    gt->ge#96@27921 line=671 region=property :: TokQ(t) == CASE t = "tQ" -> T("p1", "C", "p1", TRUE, "open", "d1")   \ :: main:invalid
+invalid    gt->ge#97@28014 line=672 region=property :: [] t = "tR" -> T("pX", "C", "pX", TRUE, "open", "d1")   \* pX squats p :: main:invalid
+invalid    gt->ge#98@28105 line=673 region=property :: [] OTHER -> T("p1", "A", "p1", TRUE, "open", "d1")      \* only for To :: main:invalid
+EQ-comment eq->neq#0@283 line=4 :: Source: tasks/loopeng/MoqtChatRooms.extract.md (S-xxx = R-xxx). *)
+EQ-comment eq->neq#1@403 line=7 :: CONSTANTS Sessions,      \* one-shot WebTransport sessions (a reconnec
+EQ-comment eq->neq#2@1373 line=32 :: (* A token = one signed NIP-98 event: signer, the room/host in its u, 
+UNVERIFIED eq->neq#3@1729 line=38 region=design :: CASE t = "tA1" -> T("p1", "A", "p1", TRUE,  "open", "d1")  \* p1 creat :: main:error _auth:pass _full:error _slots:error _replay:error _host:error _limit:pass _cachefull:error _oracle:error _crefuse:error _wide:error
+UNVERIFIED eq->neq#4@1806 line=39 region=design :: [] t = "tA2" -> T("p1", "A", "p1", TRUE,  "open", "d1")  \* p1 re-sign :: main:pass _auth:pass _full:error _slots:pass _replay:error _host:error _limit:pass _cachefull:error _oracle:pass _crefuse:pass _wide:pass
+TIMEOUT    eq->neq#5@1906 line=40 region=design :: [] t = "tB"  -> T("p2", "B", "p2", TRUE,  "auth", "d2")  \* p2 creates :: main:pass _auth:error _full:pass _slots:error _replay:pass _host:pass _limit:pass _cachefull:pass _oracle:timeout
+UNVERIFIED eq->neq#6@1988 line=41 region=design :: [] t = "tJ"  -> T("p1", "B", "p2", FALSE, "open", "d1")  \* p1 joins B :: main:pass _auth:error _full:pass _slots:pass _replay:pass _host:pass _limit:pass _cachefull:pass _oracle:pass _crefuse:pass _wide:error
+# 806 mutants on /home/hakkadaikon/repos/hakkadaikon/wired/tasks/loopeng/MoqtChatRooms.tla
+UNVERIFIED eq->neq#7@2063 line=42 region=design :: [] t = "tXA" -> T("pX", "A", "pX", TRUE,  "open", "d1")  \* pX re-crea :: main:error
+UNVERIFIED eq->neq#8@2154 line=43 region=design :: [] t = "tXB" -> T("pX", "B", "p2", FALSE, "open", "d1")  \* pX joins a :: main:pass _auth:error
+UNVERIFIED eq->neq#9@2234 line=44 region=design :: [] t = "tP"  -> T("p1", "C", "p1", TRUE,  "open", "d2")  \* p1 second  :: main:error
+UNVERIFIED eq->neq#10@2324 line=45 region=design :: [] t = "tH"  -> T("pX", "C", "p1", TRUE,  "open", "d2")  \* pX creates :: main:error
+UNVERIFIED eq->neq#11@4262 line=93 region=design :: /\ rst = [r \in Slots |-> "free"] :: main:error
+UNVERIFIED eq->neq#12@4299 line=94 region=design :: /\ rtok = [r \in Slots |-> NoTok] :: main:error
+UNVERIFIED eq->neq#13@4336 line=95 region=design :: /\ rinst = [r \in Slots |-> NoSess] :: main:error
+UNVERIFIED eq->neq#14@4372 line=96 region=design :: /\ mem = [r \in Slots |-> {}] :: main:error
+UNVERIFIED eq->neq#15@4406 line=97 region=design :: /\ claim = [r \in Slots |-> [i \in PIds |-> NoSess]] :: main:error
+UNVERIFIED eq->neq#16@4459 line=98 region=design :: /\ age = [r \in Slots |-> 0] :: main:error
+UNVERIFIED eq->neq#17@4492 line=99 region=design :: /\ alone = [r \in Slots |-> Off] :: main:error
+UNVERIFIED eq->neq#18@4527 line=100 region=design :: /\ empty = [r \in Slots |-> Off] :: main:error
+UNVERIFIED eq->neq#19@4561 line=101 region=design :: /\ vage = [r \in Slots |-> 0] :: main:error
+UNVERIFIED eq->neq#20@4593 line=102 region=design :: /\ seen = [r \in Slots |-> 0] :: main:error
+UNVERIFIED eq->neq#21@4624 line=103 region=design :: /\ why = [r \in Slots |-> "none"] :: main:error
+UNVERIFIED eq->neq#22@4661 line=104 region=design :: /\ born = [r \in Slots |-> 0] :: main:error
+UNVERIFIED eq->neq#23@4692 line=105 region=design :: /\ sst = [s \in Sessions |-> "idle"] :: main:error
+UNVERIFIED eq->neq#24@4733 line=106 region=design :: /\ sroom = [s \in Sessions |-> NoSlot] :: main:error
+UNVERIFIED eq->neq#25@4773 line=107 region=design :: /\ stok = [s \in Sessions |-> NoTok] :: main:error
+UNVERIFIED eq->neq#26@4812 line=108 region=design :: /\ spid = [s \in Sessions |-> NoId] :: main:error
+UNVERIFIED eq->neq#27@4853 line=109 region=design :: /\ sreason = [s \in Sessions |-> ""] :: main:error
+UNVERIFIED eq->neq#28@4890 line=110 region=design :: /\ shost = [s \in Sessions |-> "nohost"] :: main:error
+UNVERIFIED eq->neq#29@4933 line=111 region=design :: /\ cache = {} :: main:error
+UNVERIFIED eq->neq#30@4949 line=112 region=design :: /\ fresh = [t \in TokIds |-> TRUE] :: main:error
+UNVERIFIED eq->neq#31@4985 line=113 region=design :: /\ pend = {} :: main:error
+UNVERIFIED eq->neq#32@5001 line=114 region=design :: /\ epoch = 0 :: main:error
+UNVERIFIED eq->neq#33@5019 line=115 region=design :: /\ admitted = {} :: main:error
+UNVERIFIED eq->neq#34@5034 line=116 region=design :: /\ accN = [t \in TokIds |-> 0] :: main:error
+UNVERIFIED eq->neq#35@5068 line=117 region=design :: /\ freeN = [s \in Sessions |-> 0] :: main:error
+UNVERIFIED eq->neq#36@5105 line=118 region=design :: /\ endedI = {} :: main:error
+UNVERIFIED eq->neq#37@5120 line=119 region=design :: /\ hend = [r \in Slots |-> 0] :: main:error
+UNVERIFIED eq->neq#38@5155 line=120 region=design :: /\ openMax = [r \in Slots |-> 0] :: main:error
+UNVERIFIED eq->neq#39@5188 line=121 region=design :: /\ bornG = [r \in Slots |-> 0] :: main:error
+killed     eq->neq#40@5623 line=133 region=design :: SlotOf(q) == IF \E r \in Slots : Occupied(r) /\ RoomId(r) = q :: main:violation
+UNVERIFIED eq->neq#41@5691 line=134 region=design :: THEN CHOOSE r \in Slots : Occupied(r) /\ RoomId(r) = q :: main:error
+UNVERIFIED eq->neq#42@5976 line=141 region=design :: /\ cache' = cache \cup {t} :: main:error
+UNVERIFIED eq->neq#43@6008 line=142 region=design :: /\ admitted' = admitted \cup {t} :: main:error
+UNVERIFIED eq->neq#44@6039 line=143 region=design :: /\ accN' = [accN EXCEPT ![t] = Min(@ + 1, 2)] :: main:error
+invalid    eq->neq#45@6059 line=143 region=design :: /\ accN' = [accN EXCEPT ![t] = Min(@ + 1, 2)] :: main:invalid
+UNVERIFIED eq->neq#46@6184 line=147 region=design :: /\ mem' = [mem EXCEPT ![r] = m] :: main:error
+invalid    eq->neq#47@6203 line=147 region=design :: /\ mem' = [mem EXCEPT ![r] = m] :: main:invalid
+UNVERIFIED eq->neq#48@6220 line=148 region=design :: /\ alone' = [alone EXCEPT ![r] = IF Cardinality(m) = 1 THEN 0 ELSE Off :: main:error
+invalid    eq->neq#49@6241 line=148 region=design :: /\ alone' = [alone EXCEPT ![r] = IF Cardinality(m) = 1 THEN 0 ELSE Off :: main:invalid
+killed     eq->neq#50@6261 line=148 region=design :: /\ alone' = [alone EXCEPT ![r] = IF Cardinality(m) = 1 THEN 0 ELSE Off :: main:violation
+UNVERIFIED eq->neq#51@6294 line=149 region=design :: /\ empty' = [empty EXCEPT ![r] = IF Cardinality(m) = 0 THEN 0 ELSE Off :: main:error
+invalid    eq->neq#52@6315 line=149 region=design :: /\ empty' = [empty EXCEPT ![r] = IF Cardinality(m) = 0 THEN 0 ELSE Off :: main:invalid
+killed     eq->neq#53@6335 line=149 region=design :: /\ empty' = [empty EXCEPT ![r] = IF Cardinality(m) = 0 THEN 0 ELSE Off :: main:violation
+killed     eq->neq#54@6436 line=153 region=design :: /\ \/ rst[r] = "verifying" /\ authed /\ pk = Host(r) :: main:pass _auth:pass _full:violation
+killed     eq->neq#55@6466 line=153 region=design :: /\ \/ rst[r] = "verifying" /\ authed /\ pk = Host(r) :: main:violation
+killed     eq->neq#56@6491 line=154 region=design :: \/ rst[r] = "live" /\ (Mode(r) = "open" \/ authed) :: main:violation
+killed     eq->neq#57@6512 line=154 region=design :: \/ rst[r] = "live" /\ (Mode(r) = "open" \/ authed) :: main:pass _auth:violation
+SURVIVOR   eq->neq#58@6585 line=156 region=design :: IsCreate(t) == Tok(t).create /\ SlotOf(Tok(t).room) = NoSlot :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:pass _limit:pass _cachefull:pass _crefuse:pass _wide:pass
+killed     eq->neq#59@6631 line=158 region=design :: /\ Tok(t).host = Tok(t).pk :: main:violation
+SURVIVOR   eq->neq#60@6672 line=159 region=design :: /\ \E r \in Slots : rst[r] = "free" :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:pass _limit:pass _cachefull:pass _crefuse:pass _wide:pass
+killed     eq->neq#61@6726 line=160 region=design :: /\ ~\E r \in Slots : Active(r) /\ (Host(r) = Tok(t).pk \/ Dom(r) = Tok :: main:violation
+killed     eq->neq#62@6748 line=160 region=design :: /\ ~\E r \in Slots : Active(r) /\ (Host(r) = Tok(t).pk \/ Dom(r) = Tok :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:pass _limit:violation
+killed     eq->neq#63@6838 line=164 region=design :: /\ Host(r) = Tok(t).host :: main:violation
+UNVERIFIED eq->neq#64@6917 line=168 region=design :: /\ sst' = [sst EXCEPT ![s] = "member"] :: main:error
+invalid    eq->neq#65@6936 line=168 region=design :: /\ sst' = [sst EXCEPT ![s] = "member"] :: main:invalid
+UNVERIFIED eq->neq#66@6960 line=169 region=design :: /\ shost' = [shost EXCEPT ![s] = h] :: main:error
+invalid    eq->neq#67@6981 line=169 region=design :: /\ shost' = [shost EXCEPT ![s] = h] :: main:invalid
+UNVERIFIED eq->neq#68@6998 line=170 region=design :: /\ sroom' = [sroom EXCEPT ![s] = r] :: main:error
+invalid    eq->neq#69@7019 line=170 region=design :: /\ sroom' = [sroom EXCEPT ![s] = r] :: main:invalid
+UNVERIFIED eq->neq#70@7035 line=171 region=design :: /\ stok' = [stok EXCEPT ![s] = t] :: main:error
+invalid    eq->neq#71@7055 line=171 region=design :: /\ stok' = [stok EXCEPT ![s] = t] :: main:invalid
+UNVERIFIED eq->neq#72@7083 line=173 region=design :: /\ sst' = [sst EXCEPT ![s] = "gone"] :: main:error
+invalid    eq->neq#73@7102 line=173 region=design :: /\ sst' = [sst EXCEPT ![s] = "gone"] :: main:invalid
+UNVERIFIED eq->neq#74@7126 line=174 region=design :: /\ sreason' = [sreason EXCEPT ![s] = "refused"] :: main:error
+invalid    eq->neq#75@7149 line=174 region=design :: /\ sreason' = [sreason EXCEPT ![s] = "refused"] :: main:invalid
+UNVERIFIED eq->neq#76@7238 line=178 region=design :: /\ rst' = [rst EXCEPT ![r] = "ending"] :: main:error
+invalid    eq->neq#77@7257 line=178 region=design :: /\ rst' = [rst EXCEPT ![r] = "ending"] :: main:invalid
+UNVERIFIED eq->neq#78@7279 line=179 region=design :: /\ why' = [why EXCEPT ![r] = w] :: main:error
+invalid    eq->neq#79@7298 line=179 region=design :: /\ why' = [why EXCEPT ![r] = w] :: main:invalid
+UNVERIFIED eq->neq#80@7316 line=180 region=design :: /\ endedI' = endedI \cup {rinst[r]} :: main:error
+killed     eq->neq#81@7362 line=182 region=design :: EndToken(w) == IF w = "nip05" THEN "nip05-unverified" ELSE "room-ended :: main:violation
+killed     eq->neq#82@7662 line=189 region=design :: /\ sst[s] = "idle" /\ TokenOk(t) /\ IsCreate(t) /\ CreateAllowed(t) :: main:violation
+UNVERIFIED eq->neq#83@7762 line=190 region=design :: /\ LET r == CHOOSE x \in Slots : rst[x] = "free" IN :: main:error
+UNVERIFIED eq->neq#84@7787 line=191 region=design :: /\ rst' = [rst EXCEPT ![r] = "verifying"] :: main:error
+invalid    eq->neq#85@7806 line=191 region=design :: /\ rst' = [rst EXCEPT ![r] = "verifying"] :: main:invalid
+UNVERIFIED eq->neq#86@7835 line=192 region=design :: /\ rtok' = [rtok EXCEPT ![r] = t] :: main:error
+invalid    eq->neq#87@7855 line=192 region=design :: /\ rtok' = [rtok EXCEPT ![r] = t] :: main:invalid
+UNVERIFIED eq->neq#88@7875 line=193 region=design :: /\ rinst' = [rinst EXCEPT ![r] = s] :: main:error
+invalid    eq->neq#89@7896 line=193 region=design :: /\ rinst' = [rinst EXCEPT ![r] = s] :: main:invalid
+UNVERIFIED eq->neq#90@7939 line=195 region=design :: /\ claim' = [claim EXCEPT ![r] = [i \in PIds |-> NoSess]] :: main:error
+invalid    eq->neq#91@7960 line=195 region=design :: /\ claim' = [claim EXCEPT ![r] = [i \in PIds |-> NoSess]] :: main:invalid
+UNVERIFIED eq->neq#92@8000 line=196 region=design :: /\ age' = [age EXCEPT ![r] = 0] :: main:error
+invalid    eq->neq#93@8019 line=196 region=design :: /\ age' = [age EXCEPT ![r] = 0] :: main:invalid
+UNVERIFIED eq->neq#94@8038 line=197 region=design :: /\ vage' = [vage EXCEPT ![r] = 0] :: main:error
+invalid    eq->neq#95@8058 line=197 region=design :: /\ vage' = [vage EXCEPT ![r] = 0] :: main:invalid
+UNVERIFIED eq->neq#96@8077 line=198 region=design :: /\ seen' = [seen EXCEPT ![r] = 0] :: main:error
+invalid    eq->neq#97@8097 line=198 region=design :: /\ seen' = [seen EXCEPT ![r] = 0] :: main:invalid
+UNVERIFIED eq->neq#98@8115 line=199 region=design :: /\ why' = [why EXCEPT ![r] = "none"] :: main:error
+invalid    eq->neq#99@8134 line=199 region=design :: /\ why' = [why EXCEPT ![r] = "none"] :: main:invalid
+UNVERIFIED eq->neq#100@8158 line=200 region=design :: /\ born' = [born EXCEPT ![r] = epoch] :: main:error
+invalid    eq->neq#101@8178 line=200 region=design :: /\ born' = [born EXCEPT ![r] = epoch] :: main:invalid
+UNVERIFIED eq->neq#102@8201 line=201 region=design :: /\ hend' = [hend EXCEPT ![r] = 0] :: main:error
+invalid    eq->neq#103@8221 line=201 region=design :: /\ hend' = [hend EXCEPT ![r] = 0] :: main:invalid
+UNVERIFIED eq->neq#104@8243 line=202 region=design :: /\ openMax' = [openMax EXCEPT ![r] = 0] :: main:error
+invalid    eq->neq#105@8266 line=202 region=design :: /\ openMax' = [openMax EXCEPT ![r] = 0] :: main:invalid
+UNVERIFIED eq->neq#106@8286 line=203 region=design :: /\ bornG' = [bornG EXCEPT ![r] = epoch]   \* checker's own copy of the :: main:error
+invalid    eq->neq#107@8307 line=203 region=design :: /\ bornG' = [bornG EXCEPT ![r] = epoch]   \* checker's own copy of the :: main:invalid
+UNVERIFIED eq->neq#108@8377 line=204 region=design :: /\ pend' = pend \cup {[slot |-> r, inst |-> s, tok |-> t]} :: main:error
+EQ-comment eq->neq#109@8625 line=209 :: \* S-002, S-024, S-042, S-048: create refused (no slot / key or domain
+killed     eq->neq#110@8687 line=211 region=design :: /\ sst[s] = "idle" /\ TokenOk(t) /\ IsCreate(t) /\ ~CreateAllowed(t) :: main:violation
+killed     eq->neq#111@8917 line=217 region=design :: /\ sst[s] = "idle" /\ TokenOk(t) /\ ~IsCreate(t) /\ JoinOk(t) :: main:pass _auth:violation
+killed     eq->neq#112@9395 line=227 region=design :: /\ sst[s] = "idle" /\ TokenOk(t) /\ ~IsCreate(t) /\ ~JoinOk(t) :: main:violation
+EQ-comment eq->neq#113@9552 line=231 :: \* open join without a token: path ?room=q&host=h chosen freely by the
+EQ-comment eq->neq#114@9559 line=231 :: \* open join without a token: path ?room=q&host=h chosen freely by the
+killed     eq->neq#115@9647 line=234 region=design :: /\ sst[s] = "idle" /\ r # NoSlot /\ Host(r) = h /\ CanJoin(r, "anon",  :: main:violation
+killed     eq->neq#116@9681 line=234 region=design :: /\ sst[s] = "idle" /\ r # NoSlot /\ Host(r) = h /\ CanJoin(r, "anon",  :: main:violation
+killed     eq->neq#117@10014 line=243 region=design :: /\ sst[s] = "idle" :: main:violation
+SURVIVOR   eq->neq#118@10052 line=244 region=design :: /\ ~(r # NoSlot /\ Host(r) = h /\ CanJoin(r, "anon", FALSE)) :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:pass _limit:pass _cachefull:pass _crefuse:pass _wide:pass
+killed     eq->neq#119@10348 line=251 region=design :: /\ sst[s] = "idle" :: main:violation
+killed     eq->neq#120@10509 line=257 region=design :: /\ sst[s] = "idle" /\ ~fresh[t] :: main:pass _auth:pass _full:pass _slots:pass _replay:violation
+killed     eq->neq#121@10652 line=263 region=design :: /\ sst[s] = "idle" /\ fresh[t] /\ t \in cache :: main:violation
+killed     eq->neq#122@10861 line=269 region=design :: /\ sst[s] = "idle" /\ fresh[t] /\ t \notin cache /\ Cardinality(cache) :: main:pass _auth:pass _full:pass _slots:pass _replay:violation
+UNVERIFIED eq->neq#123@11214 line=277 region=design :: /\ fresh' = [fresh EXCEPT ![t] = FALSE] :: main:pass _auth:pass _full:pass _slots:pass _replay:error
+invalid    eq->neq#124@11235 line=277 region=design :: /\ fresh' = [fresh EXCEPT ![t] = FALSE] :: main:invalid
+UNVERIFIED eq->neq#125@11368 line=282 region=design :: /\ cache' = cache \ {t} :: main:pass _auth:pass _full:pass _slots:pass _replay:error
+UNVERIFIED eq->neq#126@11493 line=287 region=design :: /\ epoch' = epoch + 1 :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:error
+UNVERIFIED eq->neq#127@11739 line=294 region=design :: /\ sst[s] = "member" /\ Active(r) /\ spid[s] = NoId /\ claim[r][i] = N :: main:error
+SURVIVOR   eq->neq#128@11774 line=294 region=design :: /\ sst[s] = "member" /\ Active(r) /\ spid[s] = NoId /\ claim[r][i] = N :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:pass _limit:pass _cachefull:pass _crefuse:pass _wide:pass
+SURVIVOR   eq->neq#129@11796 line=294 region=design :: /\ sst[s] = "member" /\ Active(r) /\ spid[s] = NoId /\ claim[r][i] = N :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:pass _limit:pass _cachefull:pass _crefuse:pass _wide:pass
+UNVERIFIED eq->neq#130@11817 line=295 region=design :: /\ claim' = [claim EXCEPT ![r][i] = s] :: main:error
+invalid    eq->neq#131@11841 line=295 region=design :: /\ claim' = [claim EXCEPT ![r][i] = s] :: main:invalid
+UNVERIFIED eq->neq#132@11857 line=296 region=design :: /\ spid' = [spid EXCEPT ![s] = i] :: main:error
+invalid    eq->neq#133@11877 line=296 region=design :: /\ spid' = [spid EXCEPT ![s] = i] :: main:invalid
+UNVERIFIED eq->neq#134@12167 line=303 region=design :: /\ sst[s] = "member" /\ Active(r) /\ spid[s] = NoId :: main:error
+killed     eq->neq#135@12202 line=303 region=design :: /\ sst[s] = "member" /\ Active(r) /\ spid[s] = NoId :: main:violation
+UNVERIFIED eq->neq#136@12255 line=305 region=design :: /\ sst' = [sst EXCEPT ![s] = "closing"] :: main:error
+invalid    eq->neq#137@12274 line=305 region=design :: /\ sst' = [sst EXCEPT ![s] = "closing"] :: main:invalid
+UNVERIFIED eq->neq#138@12301 line=306 region=design :: /\ sreason' = [sreason EXCEPT ![s] = "id-taken"] :: main:error
+invalid    eq->neq#139@12324 line=306 region=design :: /\ sreason' = [sreason EXCEPT ![s] = "id-taken"] :: main:invalid
+UNVERIFIED eq->neq#140@12528 line=312 region=design :: claim' = [claim EXCEPT ![r] = [i \in PIds |-> IF @[i] = s THEN NoSess  :: main:error
+invalid    eq->neq#141@12549 line=312 region=design :: claim' = [claim EXCEPT ![r] = [i \in PIds |-> IF @[i] = s THEN NoSess  :: main:invalid
+killed     eq->neq#142@12575 line=312 region=design :: claim' = [claim EXCEPT ![r] = [i \in PIds |-> IF @[i] = s THEN NoSess  :: main:violation
+killed     eq->neq#143@12706 line=317 region=design :: /\ sst[s] = "member" :: main:violation
+UNVERIFIED eq->neq#144@12727 line=318 region=design :: /\ sst' = [sst EXCEPT ![s] = "gone"] :: main:error
+invalid    eq->neq#145@12746 line=318 region=design :: /\ sst' = [sst EXCEPT ![s] = "gone"] :: main:invalid
+UNVERIFIED eq->neq#146@12767 line=319 region=design :: /\ spid' = [spid EXCEPT ![s] = NoId] :: main:error
+invalid    eq->neq#147@12787 line=319 region=design :: /\ spid' = [spid EXCEPT ![s] = NoId] :: main:invalid
+killed     eq->neq#148@13225 line=328 region=design :: Matches(p) == rst[p.slot] = "verifying" /\ rinst[p.slot] = p.inst :: main:violation
+killed     eq->neq#149@13256 line=328 region=design :: Matches(p) == rst[p.slot] = "verifying" /\ rinst[p.slot] = p.inst :: main:violation
+UNVERIFIED eq->neq#150@13369 line=332 region=design :: /\ pend' = pend \ {p} :: main:error
+UNVERIFIED eq->neq#151@13392 line=333 region=design :: /\ rst' = [rst EXCEPT ![p.slot] = "live"] :: main:error
+invalid    eq->neq#152@13416 line=333 region=design :: /\ rst' = [rst EXCEPT ![p.slot] = "live"] :: main:invalid
+UNVERIFIED eq->neq#153@13630 line=339 region=design :: /\ pend' = pend \ {p} :: main:error
+UNVERIFIED eq->neq#154@13983 line=347 region=design :: /\ pend' = pend \ {p} :: main:error
+killed     eq->neq#155@14099 line=351 region=design :: /\ rst[r] = "verifying" /\ vage[r] = VerifyTO :: main:violation
+killed     eq->neq#156@14124 line=351 region=design :: /\ rst[r] = "verifying" /\ vage[r] = VerifyTO :: main:violation
+killed     eq->neq#157@14579 line=361 region=timing :: /\ \/ age[r] = Life :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:pass _limit:pass _cachefull:pass _crefuse:pass _wide:pass _live:violation
+killed     eq->neq#158@14603 line=362 region=timing :: \/ alone[r] = Alone :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:pass _limit:pass _cachefull:pass _crefuse:pass _wide:pass _live:violation
+killed     eq->neq#159@14628 line=363 region=timing :: \/ empty[r] = Grace :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:pass _limit:pass _cachefull:pass _crefuse:pass _wide:pass _live:violation
+killed     eq->neq#160@14651 line=364 region=timing :: \/ rst[r] = "verifying" /\ vage[r] = VerifyTO :: main:violation
+killed     eq->neq#161@14676 line=364 region=timing :: \/ rst[r] = "verifying" /\ vage[r] = VerifyTO :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:pass _limit:pass _cachefull:pass _crefuse:pass _wide:pass _live:violation
+SURVIVOR   eq->neq#162@14894 line=372 region=design :: \/ rst[r] = "verifying" /\ vage[r] < VerifyTO :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:pass _limit:pass _cachefull:pass _crefuse:pass _wide:pass
+UNVERIFIED eq->neq#163@14940 line=373 region=design :: /\ age' = [r \in Slots |-> IF Occupied(r) THEN Min(age[r] + 1, Life) E :: main:error
+UNVERIFIED eq->neq#164@15026 line=374 region=design :: /\ alone' = [r \in Slots |-> IF Occupied(r) /\ alone[r] # Off :: main:error
+UNVERIFIED eq->neq#165@15166 line=376 region=design :: /\ empty' = [r \in Slots |-> IF Occupied(r) /\ empty[r] # Off :: main:error
+UNVERIFIED eq->neq#166@15305 line=378 region=design :: /\ vage' = [r \in Slots |-> IF rst[r] = "verifying" :: main:error
+killed     eq->neq#167@15334 line=378 region=design :: /\ vage' = [r \in Slots |-> IF rst[r] = "verifying" :: main:violation
+killed     eq->neq#168@15559 line=383 region=design :: /\ Active(r) /\ age[r] = Life :: main:violation
+killed     eq->neq#169@15798 line=389 region=design :: /\ Active(r) /\ alone[r] = Alone :: main:violation
+killed     eq->neq#170@16039 line=395 region=design :: /\ Active(r) /\ empty[r] = Grace :: main:violation
+UNVERIFIED eq->neq#171@16499 line=404 region=design :: /\ seen' = [seen EXCEPT ![r] = ts] :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:error
+invalid    eq->neq#172@16519 line=404 region=design :: /\ seen' = [seen EXCEPT ![r] = ts] :: main:invalid
+UNVERIFIED eq->neq#173@16539 line=405 region=design :: /\ openMax' = [openMax EXCEPT ![r] = Max(@, ts)] :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:error
+invalid    eq->neq#174@16562 line=405 region=design :: /\ openMax' = [openMax EXCEPT ![r] = Max(@, ts)] :: main:invalid
+UNVERIFIED eq->neq#175@16998 line=414 region=design :: /\ hend' = [hend EXCEPT ![r] = ts] :: main:error
+invalid    eq->neq#176@17018 line=414 region=design :: /\ hend' = [hend EXCEPT ![r] = ts] :: main:invalid
+killed     eq->neq#177@17325 line=421 region=design :: /\ rst[r] = "ending" /\ s \in mem[r] :: main:violation
+UNVERIFIED eq->neq#178@17362 line=422 region=design :: /\ sst' = [sst EXCEPT ![s] = "closing"] :: main:error
+invalid    eq->neq#179@17381 line=422 region=design :: /\ sst' = [sst EXCEPT ![s] = "closing"] :: main:invalid
+UNVERIFIED eq->neq#180@17408 line=423 region=design :: /\ sreason' = [sreason EXCEPT ![s] = EndToken(why[r])] :: main:error
+invalid    eq->neq#181@17431 line=423 region=design :: /\ sreason' = [sreason EXCEPT ![s] = EndToken(why[r])] :: main:invalid
+UNVERIFIED eq->neq#182@17462 line=424 region=design :: /\ spid' = [spid EXCEPT ![s] = NoId] :: main:error
+invalid    eq->neq#183@17482 line=424 region=design :: /\ spid' = [spid EXCEPT ![s] = NoId] :: main:invalid
+killed     eq->neq#184@17692 line=431 region=design :: /\ sst[s] = "closing" :: main:violation
+UNVERIFIED eq->neq#185@17714 line=432 region=design :: /\ sst' = [sst EXCEPT ![s] = "gone"] :: main:error
+invalid    eq->neq#186@17733 line=432 region=design :: /\ sst' = [sst EXCEPT ![s] = "gone"] :: main:invalid
+killed     eq->neq#187@17854 line=436 region=design :: /\ rst[r] = "ending" /\ mem[r] = {} :: main:violation
+killed     eq->neq#188@17875 line=436 region=design :: /\ rst[r] = "ending" /\ mem[r] = {} :: main:violation
+UNVERIFIED eq->neq#189@17890 line=437 region=design :: /\ rst' = [rst EXCEPT ![r] = "free"] :: main:error
+invalid    eq->neq#190@17909 line=437 region=design :: /\ rst' = [rst EXCEPT ![r] = "free"] :: main:invalid
+UNVERIFIED eq->neq#191@17931 line=438 region=design :: /\ freeN' = [freeN EXCEPT ![rinst[r]] = Min(@ + 1, 2)] :: main:error
+invalid    eq->neq#192@17959 line=438 region=design :: /\ freeN' = [freeN EXCEPT ![rinst[r]] = Min(@ + 1, 2)] :: main:invalid
+UNVERIFIED eq->neq#193@17987 line=439 region=design :: /\ rtok' = [rtok EXCEPT ![r] = NoTok] :: main:error
+invalid    eq->neq#194@18007 line=439 region=design :: /\ rtok' = [rtok EXCEPT ![r] = NoTok] :: main:invalid
+UNVERIFIED eq->neq#195@18028 line=440 region=design :: /\ rinst' = [rinst EXCEPT ![r] = NoSess] :: main:error
+invalid    eq->neq#196@18049 line=440 region=design :: /\ rinst' = [rinst EXCEPT ![r] = NoSess] :: main:invalid
+UNVERIFIED eq->neq#197@18071 line=441 region=design :: /\ alone' = [alone EXCEPT ![r] = Off] :: main:error
+invalid    eq->neq#198@18092 line=441 region=design :: /\ alone' = [alone EXCEPT ![r] = Off] :: main:invalid
+UNVERIFIED eq->neq#199@18111 line=442 region=design :: /\ empty' = [empty EXCEPT ![r] = Off] :: main:error
+invalid    eq->neq#200@18132 line=442 region=design :: /\ empty' = [empty EXCEPT ![r] = Off] :: main:invalid
+UNVERIFIED eq->neq#201@18149 line=443 region=design :: /\ age' = [age EXCEPT ![r] = 0] :: main:error
+invalid    eq->neq#202@18168 line=443 region=design :: /\ age' = [age EXCEPT ![r] = 0] :: main:invalid
+UNVERIFIED eq->neq#203@18184 line=444 region=design :: /\ vage' = [vage EXCEPT ![r] = 0] :: main:error
+invalid    eq->neq#204@18204 line=444 region=design :: /\ vage' = [vage EXCEPT ![r] = 0] :: main:invalid
+UNVERIFIED eq->neq#205@18220 line=445 region=design :: /\ seen' = [seen EXCEPT ![r] = 0] :: main:error
+invalid    eq->neq#206@18240 line=445 region=design :: /\ seen' = [seen EXCEPT ![r] = 0] :: main:invalid
+UNVERIFIED eq->neq#207@18255 line=446 region=design :: /\ why' = [why EXCEPT ![r] = "none"] :: main:error
+invalid    eq->neq#208@18274 line=446 region=design :: /\ why' = [why EXCEPT ![r] = "none"] :: main:invalid
+UNVERIFIED eq->neq#209@18295 line=447 region=design :: /\ born' = [born EXCEPT ![r] = 0] :: main:error
+invalid    eq->neq#210@18315 line=447 region=design :: /\ born' = [born EXCEPT ![r] = 0] :: main:invalid
+UNVERIFIED eq->neq#211@18331 line=448 region=design :: /\ hend' = [hend EXCEPT ![r] = 0] :: main:error
+invalid    eq->neq#212@18351 line=448 region=design :: /\ hend' = [hend EXCEPT ![r] = 0] :: main:invalid
+UNVERIFIED eq->neq#213@18370 line=449 region=design :: /\ openMax' = [openMax EXCEPT ![r] = 0] :: main:error
+invalid    eq->neq#214@18393 line=449 region=design :: /\ openMax' = [openMax EXCEPT ![r] = 0] :: main:invalid
+UNVERIFIED eq->neq#215@18410 line=450 region=design :: /\ bornG' = [bornG EXCEPT ![r] = 0] :: main:error
+invalid    eq->neq#216@18431 line=450 region=design :: /\ bornG' = [bornG EXCEPT ![r] = 0] :: main:invalid
+killed     eq->neq#217@20199 line=492 region=design :: /\ sst[s] = "member" /\ r # NoSlot /\ Active(r) /\ RoomId(r) = q :: main:violation
+killed     eq->neq#218@20250 line=492 region=design :: /\ sst[s] = "member" /\ r # NoSlot /\ Active(r) /\ RoomId(r) = q :: main:violation
+killed     eq->neq#219@20294 line=493 region=design :: /\ k \in {"pubns", "pub"} => (spid[s] = i /\ i # NoId) :: main:violation
+killed     eq->neq#220@20600 line=503 region=property :: s \in mem[r] => sst[s] = "member" /\ sroom[s] = r /\ Occupied(r) :: main:violation
+killed     eq->neq#221@20623 line=503 region=property :: s \in mem[r] => sst[s] = "member" /\ sroom[s] = r /\ Occupied(r) :: main:violation
+UNVERIFIED eq->neq#222@20674 line=504 region=property :: /\ \A s \in Sessions : sst[s] = "member" => s \in mem[sroom[s]] :: main:error
+killed     eq->neq#223@20771 line=507 region=property :: \A i \in Sessions : freeN[i] <= 1 /\ (freeN[i] = 1 => i \in endedI) :: main:violation
+killed     eq->neq#224@20877 line=510 region=property :: \A r \in Slots : Occupied(r) /\ rinst[r] \in endedI => rst[r] = "endin :: main:violation
+killed     eq->neq#225@21018 line=514 region=property :: claim[r][i] # NoSess => claim[r][i] \in mem[r] /\ spid[claim[r][i]] =  :: main:violation
+killed     eq->neq#226@21079 line=516 region=property :: spid[s] # NoId => sst[s] = "member" /\ claim[sroom[s]][spid[s]] = s :: main:violation
+killed     eq->neq#227@21118 line=516 region=property :: spid[s] # NoId => sst[s] = "member" /\ claim[sroom[s]][spid[s]] = s :: main:violation
+killed     eq->neq#228@21173 line=519 region=property :: \A r \in Slots : rst[r] = "verifying" => :: main:violation
+killed     eq->neq#229@21247 line=520 region=property :: \A s \in mem[r] : stok[s] # NoTok /\ Tok(stok[s]).pk = Host(r) :: main:violation
+killed     eq->neq#230@21379 line=524 region=property :: \A r \in Slots : rst[r] = "verifying" => :: main:violation
+UNVERIFIED eq->neq#231@21508 line=528 region=property :: \A r \in Slots : rst[r] = "live" => <<Dom(r), Host(r)>> \in Owns :: main:error
+killed     eq->neq#232@21624 line=531 region=property :: \A r \in Slots : Occupied(r) => Tok(rtok[r]).host = Host(r) :: main:violation
+killed     eq->neq#233@21698 line=534 region=property :: /\ \A r \in Slots : Occupied(r) /\ Mode(r) = "auth" => :: main:violation
+killed     eq->neq#234@22238 line=546 region=property :: MembersHostMatch == \A r \in Slots : \A s \in mem[r] : shost[s] = Host :: main:violation
+killed     eq->neq#235@22477 line=554 region=property :: /\ (alone[r] # Off) <=> Cardinality(mem[r]) = 1 :: main:violation
+killed     eq->neq#236@22529 line=555 region=property :: /\ (empty[r] # Off) <=> Cardinality(mem[r]) = 0 :: main:violation
+EQ-property-text eq->neq#237@22736 line=560 region=property :: \A r \in Slots : rst[r] = "ending" /\ why[r] = "host" => :: main:pass
+EQ-property-text eq->neq#238@22757 line=560 region=property :: \A r \in Slots : rst[r] = "ending" /\ why[r] = "host" => :: main:pass
+killed     eq->neq#239@22868 line=564 region=property :: \A s \in Sessions : sst[s] = "closing" => sreason[s] # "" :: main:violation
+killed     eq->neq#240@23127 line=571 region=property :: /\ k \in {"pubns", "pub"} => claim[r][i] = s :: main:violation
+killed     eq->neq#241@23243 line=575 region=property :: \A r \in Slots : rst[r] = "verifying" => vage[r] = Min(age[r], VerifyT :: main:violation
+killed     eq->neq#242@23268 line=575 region=property :: \A r \in Slots : rst[r] = "verifying" => vage[r] = Min(age[r], VerifyT :: main:violation
+killed     eq->neq#243@23351 line=577 region=property :: ActiveHasNoReason == \A r \in Slots : Active(r) => why[r] = "none" :: main:violation
+killed     eq->neq#244@23452 line=582 region=property :: sst[s] = "idle" /\ sst'[s] = "member" => :: main:violation
+killed     eq->neq#245@23472 line=582 region=property :: sst[s] = "idle" /\ sst'[s] = "member" => :: main:violation
+killed     eq->neq#246@23597 line=585 region=property :: \/ rst[sroom'[s]] = "free" /\ rinst'[sroom'[s]] = s]_vars  \* its own  :: main:violation
+killed     eq->neq#247@23627 line=585 region=property :: \/ rst[sroom'[s]] = "free" /\ rinst'[sroom'[s]] = s]_vars  \* its own  :: main:violation
+killed     eq->neq#248@23809 line=590 region=property :: Active(r) /\ rst'[r] = "ending" => :: main:violation
+killed     eq->neq#249@23845 line=591 region=property :: /\ rinst'[r] = rinst[r] :: main:violation
+killed     eq->neq#250@23881 line=592 region=property :: /\ CASE why'[r] = "life"  -> age[r] = Life :: main:violation
+killed     eq->neq#251@23901 line=592 region=property :: /\ CASE why'[r] = "life"  -> age[r] = Life :: main:violation
+killed     eq->neq#252@23933 line=593 region=property :: [] why'[r] = "alone" -> alone[r] = Alone /\ Cardinality(mem[r]) = 1 :: main:violation
+killed     eq->neq#253@23955 line=593 region=property :: [] why'[r] = "alone" -> alone[r] = Alone /\ Cardinality(mem[r]) = 1 :: main:violation
+killed     eq->neq#254@23986 line=593 region=property :: [] why'[r] = "alone" -> alone[r] = Alone /\ Cardinality(mem[r]) = 1 :: main:violation
+killed     eq->neq#255@24015 line=594 region=property :: [] why'[r] = "empty" -> empty[r] = Grace /\ mem[r] = {} :: main:violation
+killed     eq->neq#256@24037 line=594 region=property :: [] why'[r] = "empty" -> empty[r] = Grace /\ mem[r] = {} :: main:violation
+killed     eq->neq#257@24055 line=594 region=property :: [] why'[r] = "empty" -> empty[r] = Grace /\ mem[r] = {} :: main:violation
+killed     eq->neq#258@24085 line=595 region=property :: [] why'[r] = "nip05" -> rst[r] = "verifying" /\ :: main:violation
+killed     eq->neq#259@24105 line=595 region=property :: [] why'[r] = "nip05" -> rst[r] = "verifying" /\ :: main:violation
+killed     eq->neq#260@24168 line=596 region=property :: (vage[r] = VerifyTO \/ \E p \in pend \ pend' : p.slot = r /\ p.inst =  :: main:violation
+killed     eq->neq#261@24213 line=596 region=property :: (vage[r] = VerifyTO \/ \E p \in pend \ pend' : p.slot = r /\ p.inst =  :: main:violation
+killed     eq->neq#262@24227 line=596 region=property :: (vage[r] = VerifyTO \/ \E p \in pend \ pend' : p.slot = r /\ p.inst =  :: main:violation
+killed     eq->neq#263@24264 line=597 region=property :: [] why'[r] = "host"  -> hend'[r] >= bornG[r] /\ hend'[r] >= openMax[r] :: main:violation
+killed     eq->neq#264@24411 line=601 region=property :: [][\A r \in Slots : rst[r] = "ending" /\ rst'[r] = "ending" => why'[r] :: main:violation
+killed     eq->neq#265@24433 line=601 region=property :: [][\A r \in Slots : rst[r] = "ending" /\ rst'[r] = "ending" => why'[r] :: main:violation
+killed     eq->neq#266@24455 line=601 region=property :: [][\A r \in Slots : rst[r] = "ending" /\ rst'[r] = "ending" => why'[r] :: main:violation
+killed     eq->neq#267@24626 line=606 region=property :: sst[s] = "member" /\ sst'[s] = "closing" => :: main:violation
+killed     eq->neq#268@24648 line=606 region=property :: sst[s] = "member" /\ sst'[s] = "closing" => :: main:violation
+killed     eq->neq#269@24687 line=607 region=property :: \/ sreason'[s] = "id-taken" :: main:violation
+killed     eq->neq#270@24729 line=608 region=property :: \/ /\ rst[sroom[s]] = "ending" :: main:violation
+killed     eq->neq#271@24767 line=609 region=property :: /\ sreason'[s] = IF why[sroom[s]] = "nip05" THEN "nip05-unverified" EL :: main:violation
+killed     eq->neq#272@24786 line=609 region=property :: /\ sreason'[s] = IF why[sroom[s]] = "nip05" THEN "nip05-unverified" EL :: main:violation
+killed     eq->neq#273@25186 line=617 region=property :: [][\A s \in Sessions : sst[s] = "idle" /\ sst'[s] = "gone" => cache' = :: main:violation
+killed     eq->neq#274@25206 line=617 region=property :: [][\A s \in Sessions : sst[s] = "idle" /\ sst'[s] = "gone" => cache' = :: main:violation
+killed     eq->neq#275@25225 line=617 region=property :: [][\A s \in Sessions : sst[s] = "idle" /\ sst'[s] = "gone" => cache' = :: main:violation
+killed     eq->neq#276@25393 line=622 region=property :: Occupied(r) /\ rinst'[r] = rinst[r] /\ mem'[r] = mem[r] => :: main:violation
+killed     eq->neq#277@25415 line=622 region=property :: Occupied(r) /\ rinst'[r] = rinst[r] /\ mem'[r] = mem[r] => :: main:violation
+EQ-property-text eq->neq#278@25643 line=628 region=property :: Occupied(r) /\ rinst'[r] = rinst[r] /\ mem'[r] = mem[r] /\ age'[r] = a :: main:pass
+EQ-property-text eq->neq#279@25665 line=628 region=property :: Occupied(r) /\ rinst'[r] = rinst[r] /\ mem'[r] = mem[r] /\ age'[r] = a :: main:pass
+killed     eq->neq#280@25685 line=628 region=property :: Occupied(r) /\ rinst'[r] = rinst[r] /\ mem'[r] = mem[r] /\ age'[r] = a :: main:violation
+killed     eq->neq#281@25763 line=629 region=property :: /\ (alone[r] # Off /\ alone[r] < Alone) => alone'[r] = alone[r] + 1 :: main:violation
+killed     eq->neq#282@25840 line=630 region=property :: /\ (empty[r] # Off /\ empty[r] < Grace) => empty'[r] = empty[r] + 1]_v :: main:violation
+killed     eq->neq#283@26031 line=635 region=property :: Occupied(r) /\ rinst'[r] = rinst[r] => :: main:violation
+killed     eq->neq#284@26142 line=637 region=property :: /\ born'[r] = born[r]]_vars :: main:violation
+EQ-property-text eq->neq#285@26470 line=645 region=property :: /\ Active(r) /\ rinst'[r] = rinst[r] /\ mem'[r] = mem[r] :: main:pass
+killed     eq->neq#286@26492 line=645 region=property :: /\ Active(r) /\ rinst'[r] = rinst[r] /\ mem'[r] = mem[r] :: main:violation
+killed     eq->neq#287@26521 line=646 region=property :: /\ \/ age[r] = Life :: main:violation
+killed     eq->neq#288@26550 line=647 region=property :: \/ alone[r] = Alone :: main:violation
+killed     eq->neq#289@26580 line=648 region=property :: \/ empty[r] = Grace :: main:violation
+killed     eq->neq#290@26608 line=649 region=property :: \/ rst[r] = "verifying" /\ vage[r] = VerifyTO :: main:violation
+killed     eq->neq#291@26633 line=649 region=property :: \/ rst[r] = "verifying" /\ vage[r] = VerifyTO :: main:violation
+killed     eq->neq#292@26665 line=650 region=property :: => /\ age'[r] = age[r] /\ alone'[r] = alone[r] :: main:violation
+killed     eq->neq#293@26687 line=650 region=property :: => /\ age'[r] = age[r] /\ alone'[r] = alone[r] :: main:violation
+killed     eq->neq#294@26721 line=651 region=property :: /\ empty'[r] = empty[r] /\ vage'[r] = vage[r]]_vars :: main:violation
+killed     eq->neq#295@26744 line=651 region=property :: /\ empty'[r] = empty[r] /\ vage'[r] = vage[r]]_vars :: main:violation
+EQ-property-text eq->neq#296@26826 line=654 region=temporal :: LifeEnds == \A r \in Slots : (Active(r) /\ age[r] = Life) ~> ~Active(r :: main:pass
+EQ-property-text eq->neq#297@26901 line=655 region=temporal :: AloneEnds == \A r \in Slots : (Active(r) /\ alone[r] = Alone) ~> (~Act :: main:pass
+EQ-property-text eq->neq#298@26999 line=656 region=temporal :: EmptyEnds == \A r \in Slots : (Active(r) /\ empty[r] = Grace) ~> (~Act :: main:pass
+EQ-property-text eq->neq#299@27100 line=659 region=temporal :: (sst[s] = "member" /\ rst[sroom[s]] = "ending") ~> sst[s] \in {"closin :: main:pass
+EQ-property-text eq->neq#300@27128 line=659 region=temporal :: (sst[s] = "member" /\ rst[sroom[s]] = "ending") ~> sst[s] \in {"closin :: main:pass
+EQ-property-text eq->neq#301@27213 line=660 region=temporal :: EndingFreed == \A r \in Slots : rst[r] = "ending" ~> rst[r] = "free" :: main:pass
+EQ-property-text eq->neq#302@27234 line=660 region=temporal :: EndingFreed == \A r \in Slots : rst[r] = "ending" ~> rst[r] = "free" :: main:pass
+EQ-property-text eq->neq#303@27285 line=661 region=temporal :: VerifyResolves == \A r \in Slots : rst[r] = "verifying" ~> rst[r] # "v :: main:pass
+EQ-property-text eq->neq#304@27500 line=665 region=temporal :: /\ \A k \in 0..(Life - 1) : (Active(r) /\ age[r] = k) ~> (age[r] # k \ :: main:pass
+EQ-property-text eq->neq#305@27591 line=666 region=temporal :: /\ \A k \in 0..(Alone - 1) : (Active(r) /\ alone[r] = k) ~> (alone[r]  :: main:pass
+EQ-property-text eq->neq#306@27684 line=667 region=temporal :: /\ \A k \in 0..(Grace - 1) : (Active(r) /\ empty[r] = k) ~> (empty[r]  :: main:pass
+EQ-property-text eq->neq#307@27913 line=671 region=property :: TokQ(t) == CASE t = "tQ" -> T("p1", "C", "p1", TRUE, "open", "d1")   \ :: main:pass
+EQ-property-text eq->neq#308@28006 line=672 region=property :: [] t = "tR" -> T("pX", "C", "pX", TRUE, "open", "d1")   \* pX squats p :: main:pass
+EQ-first-bullet and->or#0@3152 line=62 region=design :: /\ rst \in [Slots -> RoomStates] :: main:pass _crefuse:pass _wide:pass
+invalid    and->or#1@3187 line=63 region=design :: /\ rtok \in [Slots -> AllToks \cup {NoTok}] :: main:invalid
+invalid    and->or#2@3233 line=64 region=design :: /\ rinst \in [Slots -> Sessions \cup {NoSess}] :: main:invalid
+invalid    and->or#3@3282 line=65 region=design :: /\ mem \in [Slots -> SUBSET Sessions] :: main:invalid
+invalid    and->or#4@3322 line=66 region=design :: /\ claim \in [Slots -> [PIds -> Sessions \cup {NoSess}]] :: main:invalid
+invalid    and->or#5@3381 line=67 region=design :: /\ age \in [Slots -> 0..Life] :: main:invalid
+invalid    and->or#6@3413 line=68 region=design :: /\ alone \in [Slots -> {Off} \cup 0..Alone] :: main:invalid
+invalid    and->or#7@3459 line=69 region=design :: /\ empty \in [Slots -> {Off} \cup 0..Grace] :: main:invalid
+invalid    and->or#8@3505 line=70 region=design :: /\ vage \in [Slots -> 0..VerifyTO] :: main:invalid
+invalid    and->or#9@3542 line=71 region=design :: /\ seen \in [Slots -> Ts] :: main:invalid
+invalid    and->or#10@3570 line=72 region=design :: /\ why \in [Slots -> EndWhy] :: main:invalid
+invalid    and->or#11@3601 line=73 region=design :: /\ born \in [Slots -> Ts] :: main:invalid
+invalid    and->or#12@3629 line=74 region=design :: /\ sst \in [Sessions -> {"idle", "member", "closing", "gone"}] :: main:invalid
+invalid    and->or#13@3694 line=75 region=design :: /\ sroom \in [Sessions -> Slots \cup {NoSlot}] :: main:invalid
+invalid    and->or#14@3743 line=76 region=design :: /\ stok \in [Sessions -> AllToks \cup {NoTok}] :: main:invalid
+invalid    and->or#15@3792 line=77 region=design :: /\ spid \in [Sessions -> PIds \cup {NoId}] :: main:invalid
+invalid    and->or#16@3837 line=78 region=design :: /\ sreason \in [Sessions -> Reasons] :: main:invalid
+invalid    and->or#17@3876 line=79 region=design :: /\ shost \in [Sessions -> Keys \cup {"nohost"}] :: main:invalid
+invalid    and->or#18@3926 line=80 region=design :: /\ cache \subseteq TokIds :: main:invalid
+invalid    and->or#19@3954 line=81 region=design :: /\ fresh \in [TokIds -> BOOLEAN] :: main:invalid
+invalid    and->or#20@3989 line=82 region=design :: /\ pend \subseteq Req :: main:invalid
+invalid    and->or#21@4013 line=83 region=design :: /\ epoch \in Ts :: main:invalid
+invalid    and->or#22@4031 line=84 region=design :: /\ admitted \subseteq TokIds :: main:invalid
+invalid    and->or#23@4062 line=85 region=design :: /\ accN \in [TokIds -> 0..2] :: main:invalid
+invalid    and->or#24@4093 line=86 region=design :: /\ freeN \in [Sessions -> 0..2] :: main:invalid
+invalid    and->or#25@4127 line=87 region=design :: /\ endedI \subseteq Sessions :: main:invalid
+invalid    and->or#26@4158 line=88 region=design :: /\ hend \in [Slots -> Ts] :: main:invalid
+invalid    and->or#27@4186 line=89 region=design :: /\ openMax \in [Slots -> Ts] :: main:invalid
+SURVIVOR   and->or#28@4217 line=90 region=design :: /\ bornG \in [Slots -> Ts] :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:pass _limit:pass _cachefull:pass _crefuse:pass _wide:pass
+EQ-first-bullet and->or#29@4255 line=93 region=design :: /\ rst = [r \in Slots |-> "free"] :: main:pass _crefuse:pass _wide:pass
+invalid    and->or#30@4291 line=94 region=design :: /\ rtok = [r \in Slots |-> NoTok] :: main:invalid
+invalid    and->or#31@4327 line=95 region=design :: /\ rinst = [r \in Slots |-> NoSess] :: main:invalid
+invalid    and->or#32@4365 line=96 region=design :: /\ mem = [r \in Slots |-> {}] :: main:invalid
+invalid    and->or#33@4397 line=97 region=design :: /\ claim = [r \in Slots |-> [i \in PIds |-> NoSess]] :: main:invalid
+invalid    and->or#34@4452 line=98 region=design :: /\ age = [r \in Slots |-> 0] :: main:invalid
+invalid    and->or#35@4483 line=99 region=design :: /\ alone = [r \in Slots |-> Off] :: main:invalid
+invalid    and->or#36@4518 line=100 region=design :: /\ empty = [r \in Slots |-> Off] :: main:invalid
+invalid    and->or#37@4553 line=101 region=design :: /\ vage = [r \in Slots |-> 0] :: main:invalid
+invalid    and->or#38@4585 line=102 region=design :: /\ seen = [r \in Slots |-> 0] :: main:invalid
+invalid    and->or#39@4617 line=103 region=design :: /\ why = [r \in Slots |-> "none"] :: main:invalid
+invalid    and->or#40@4653 line=104 region=design :: /\ born = [r \in Slots |-> 0] :: main:invalid
+invalid    and->or#41@4685 line=105 region=design :: /\ sst = [s \in Sessions |-> "idle"] :: main:invalid
+invalid    and->or#42@4724 line=106 region=design :: /\ sroom = [s \in Sessions |-> NoSlot] :: main:invalid
+invalid    and->or#43@4765 line=107 region=design :: /\ stok = [s \in Sessions |-> NoTok] :: main:invalid
+invalid    and->or#44@4804 line=108 region=design :: /\ spid = [s \in Sessions |-> NoId] :: main:invalid
+invalid    and->or#45@4842 line=109 region=design :: /\ sreason = [s \in Sessions |-> ""] :: main:invalid
+invalid    and->or#46@4881 line=110 region=design :: /\ shost = [s \in Sessions |-> "nohost"] :: main:invalid
+invalid    and->or#47@4924 line=111 region=design :: /\ cache = {} :: main:invalid
+invalid    and->or#48@4940 line=112 region=design :: /\ fresh = [t \in TokIds |-> TRUE] :: main:invalid
+invalid    and->or#49@4977 line=113 region=design :: /\ pend = {} :: main:invalid
+invalid    and->or#50@4992 line=114 region=design :: /\ epoch = 0 :: main:invalid
+invalid    and->or#51@5007 line=115 region=design :: /\ admitted = {} :: main:invalid
+invalid    and->or#52@5026 line=116 region=design :: /\ accN = [t \in TokIds |-> 0] :: main:invalid
+invalid    and->or#53@5059 line=117 region=design :: /\ freeN = [s \in Sessions |-> 0] :: main:invalid
+invalid    and->or#54@5095 line=118 region=design :: /\ endedI = {} :: main:invalid
+invalid    and->or#55@5112 line=119 region=design :: /\ hend = [r \in Slots |-> 0] :: main:invalid
+invalid    and->or#56@5144 line=120 region=design :: /\ openMax = [r \in Slots |-> 0] :: main:invalid
+UNVERIFIED and->or#57@5179 line=121 region=design :: /\ bornG = [r \in Slots |-> 0] :: main:error
+UNVERIFIED and->or#58@5610 line=133 region=design :: SlotOf(q) == IF \E r \in Slots : Occupied(r) /\ RoomId(r) = q :: main:error
+killed     and->or#59@5678 line=134 region=design :: THEN CHOOSE r \in Slots : Occupied(r) /\ RoomId(r) = q :: main:violation
+invalid    and->or#60@5900 line=139 region=design :: TokenOk(t) == fresh[t] /\ t \notin cache /\ Cardinality(cache) < Cache :: main:invalid
+invalid    and->or#61@5918 line=139 region=design :: TokenOk(t) == fresh[t] /\ t \notin cache /\ Cardinality(cache) < Cache :: main:invalid
+EQ-first-bullet and->or#62@5966 line=141 region=design :: /\ cache' = cache \cup {t} :: main:pass _crefuse:pass _wide:pass
+invalid    and->or#63@5995 line=142 region=design :: /\ admitted' = admitted \cup {t} :: main:invalid
+UNVERIFIED and->or#64@6030 line=143 region=design :: /\ accN' = [accN EXCEPT ![t] = Min(@ + 1, 2)] :: main:error
+EQ-first-bullet and->or#65@6176 line=147 region=design :: /\ mem' = [mem EXCEPT ![r] = m] :: main:pass _crefuse:pass _wide:pass
+invalid    and->or#66@6210 line=148 region=design :: /\ alone' = [alone EXCEPT ![r] = IF Cardinality(m) = 1 THEN 0 ELSE Off :: main:invalid
+UNVERIFIED and->or#67@6284 line=149 region=design :: /\ empty' = [empty EXCEPT ![r] = IF Cardinality(m) = 0 THEN 0 ELSE Off :: main:error
+EQ-first-bullet and->or#68@6385 line=152 region=design :: /\ Cardinality(mem[r]) < MaxMembers :: main:pass _crefuse:pass _wide:pass
+killed     and->or#69@6423 line=153 region=design :: /\ \/ rst[r] = "verifying" /\ authed /\ pk = Host(r) :: main:violation
+invalid    and->or#70@6450 line=153 region=design :: /\ \/ rst[r] = "verifying" /\ authed /\ pk = Host(r) :: main:invalid
+invalid    and->or#71@6460 line=153 region=design :: /\ \/ rst[r] = "verifying" /\ authed /\ pk = Host(r) :: main:invalid
+killed     and->or#72@6500 line=154 region=design :: \/ rst[r] = "live" /\ (Mode(r) = "open" \/ authed) :: main:violation
+killed     and->or#73@6562 line=156 region=design :: IsCreate(t) == Tok(t).create /\ SlotOf(Tok(t).room) = NoSlot :: main:violation
+invalid    and->or#74@6616 line=158 region=design :: /\ Tok(t).host = Tok(t).pk :: main:invalid
+invalid    and->or#75@6645 line=159 region=design :: /\ \E r \in Slots : rst[r] = "free" :: main:invalid
+killed     and->or#76@6683 line=160 region=design :: /\ ~\E r \in Slots : Active(r) /\ (Host(r) = Tok(t).pk \/ Dom(r) = Tok :: main:violation
+UNVERIFIED and->or#77@6714 line=160 region=design :: /\ ~\E r \in Slots : Active(r) /\ (Host(r) = Tok(t).pk \/ Dom(r) = Tok :: main:error
+EQ-first-bullet and->or#78@6811 line=163 region=design :: /\ r # NoSlot :: main:pass _crefuse:pass _wide:pass
+invalid    and->or#79@6827 line=164 region=design :: /\ Host(r) = Tok(t).host :: main:invalid
+killed     and->or#80@6854 line=165 region=design :: /\ CanJoin(r, Tok(t).pk, TRUE) :: main:violation
+EQ-first-bullet and->or#81@6909 line=168 region=design :: /\ sst' = [sst EXCEPT ![s] = "member"] :: main:pass _crefuse:pass _wide:pass
+invalid    and->or#82@6950 line=169 region=design :: /\ shost' = [shost EXCEPT ![s] = h] :: main:invalid
+invalid    and->or#83@6988 line=170 region=design :: /\ sroom' = [sroom EXCEPT ![s] = r] :: main:invalid
+UNVERIFIED and->or#84@7026 line=171 region=design :: /\ stok' = [stok EXCEPT ![s] = t] :: main:error
+# 806 mutants on /home/hakkadaikon/repos/hakkadaikon/wired/tasks/loopeng/MoqtChatRooms.tla
+EQ-first-bullet and->or#85@7075 line=173 region=design :: /\ sst' = [sst EXCEPT ![s] = "gone"] :: main:pass
+invalid    and->or#86@7114 line=174 region=design :: /\ sreason' = [sreason EXCEPT ![s] = "refused"] :: main:invalid
+UNVERIFIED and->or#87@7164 line=175 region=design :: /\ UNCHANGED <<sroom, stok, spid, shost>> :: main:error
+EQ-first-bullet and->or#88@7230 line=178 region=design :: /\ rst' = [rst EXCEPT ![r] = "ending"] :: main:pass
+invalid    and->or#89@7271 line=179 region=design :: /\ why' = [why EXCEPT ![r] = w] :: main:invalid
+UNVERIFIED and->or#90@7305 line=180 region=design :: /\ endedI' = endedI \cup {rinst[r]} :: main:error
+EQ-first-bullet and->or#91@7652 line=189 region=design :: /\ sst[s] = "idle" /\ TokenOk(t) /\ IsCreate(t) /\ CreateAllowed(t) :: main:pass
+invalid    and->or#92@7671 line=189 region=design :: /\ sst[s] = "idle" /\ TokenOk(t) /\ IsCreate(t) /\ CreateAllowed(t) :: main:invalid
+invalid    and->or#93@7685 line=189 region=design :: /\ sst[s] = "idle" /\ TokenOk(t) /\ IsCreate(t) /\ CreateAllowed(t) :: main:invalid
+invalid    and->or#94@7700 line=189 region=design :: /\ sst[s] = "idle" /\ TokenOk(t) /\ IsCreate(t) /\ CreateAllowed(t) :: main:invalid
+UNVERIFIED and->or#95@7722 line=190 region=design :: /\ LET r == CHOOSE x \in Slots : rst[x] = "free" IN :: main:error
+EQ-first-bullet and->or#96@7779 line=191 region=design :: /\ rst' = [rst EXCEPT ![r] = "verifying"] :: main:pass
+invalid    and->or#97@7826 line=192 region=design :: /\ rtok' = [rtok EXCEPT ![r] = t] :: main:invalid
+invalid    and->or#98@7865 line=193 region=design :: /\ rinst' = [rinst EXCEPT ![r] = s] :: main:invalid
+invalid    and->or#99@7906 line=194 region=design :: /\ SetMem(r, {s}) :: main:invalid
+invalid    and->or#100@7929 line=195 region=design :: /\ claim' = [claim EXCEPT ![r] = [i \in PIds |-> NoSess]] :: main:invalid
+invalid    and->or#101@7992 line=196 region=design :: /\ age' = [age EXCEPT ![r] = 0] :: main:invalid
+invalid    and->or#102@8029 line=197 region=design :: /\ vage' = [vage EXCEPT ![r] = 0] :: main:invalid
+invalid    and->or#103@8068 line=198 region=design :: /\ seen' = [seen EXCEPT ![r] = 0] :: main:invalid
+invalid    and->or#104@8107 line=199 region=design :: /\ why' = [why EXCEPT ![r] = "none"] :: main:invalid
+invalid    and->or#105@8149 line=200 region=design :: /\ born' = [born EXCEPT ![r] = epoch] :: main:invalid
+invalid    and->or#106@8192 line=201 region=design :: /\ hend' = [hend EXCEPT ![r] = 0] :: main:invalid
+invalid    and->or#107@8231 line=202 region=design :: /\ openMax' = [openMax EXCEPT ![r] = 0] :: main:invalid
+invalid    and->or#108@8276 line=203 region=design :: /\ bornG' = [bornG EXCEPT ![r] = epoch]   \* checker's own copy of the :: main:invalid
+invalid    and->or#109@8368 line=204 region=design :: /\ pend' = pend \cup {[slot |-> r, inst |-> s, tok |-> t]} :: main:invalid
+UNVERIFIED and->or#110@8432 line=205 region=design :: /\ Admit(s, r, t, Tok(t).host) :: main:error
+invalid    and->or#111@8465 line=206 region=design :: /\ Accept(t) :: main:invalid
+UNVERIFIED and->or#112@8480 line=207 region=design :: /\ UNCHANGED <<spid, sreason, fresh, epoch, freeN, endedI>> :: main:error
+EQ-first-bullet and->or#113@8677 line=211 region=design :: /\ sst[s] = "idle" /\ TokenOk(t) /\ IsCreate(t) /\ ~CreateAllowed(t) :: main:pass
+invalid    and->or#114@8696 line=211 region=design :: /\ sst[s] = "idle" /\ TokenOk(t) /\ IsCreate(t) /\ ~CreateAllowed(t) :: main:invalid
+invalid    and->or#115@8710 line=211 region=design :: /\ sst[s] = "idle" /\ TokenOk(t) /\ IsCreate(t) /\ ~CreateAllowed(t) :: main:invalid
+invalid    and->or#116@8725 line=211 region=design :: /\ sst[s] = "idle" /\ TokenOk(t) /\ IsCreate(t) /\ ~CreateAllowed(t) :: main:invalid
+invalid    and->or#117@8748 line=212 region=design :: /\ Refuse(s) :: main:invalid
+UNVERIFIED and->or#118@8763 line=213 region=design :: /\ UNCHANGED <<roomVars, envVars, ghostVars>> :: main:error
+EQ-first-bullet and->or#119@8907 line=217 region=design :: /\ sst[s] = "idle" /\ TokenOk(t) /\ ~IsCreate(t) /\ JoinOk(t) :: main:pass
+invalid    and->or#120@8926 line=217 region=design :: /\ sst[s] = "idle" /\ TokenOk(t) /\ ~IsCreate(t) /\ JoinOk(t) :: main:invalid
+invalid    and->or#121@8940 line=217 region=design :: /\ sst[s] = "idle" /\ TokenOk(t) /\ ~IsCreate(t) /\ JoinOk(t) :: main:invalid
+invalid    and->or#122@8956 line=217 region=design :: /\ sst[s] = "idle" /\ TokenOk(t) /\ ~IsCreate(t) /\ JoinOk(t) :: main:invalid
+killed     and->or#123@8971 line=218 region=design :: /\ LET r == SlotOf(Tok(t).room) IN :: main:violation
+EQ-first-bullet and->or#124@9011 line=219 region=design :: /\ SetMem(r, mem[r] \cup {s}) :: main:pass
+UNVERIFIED and->or#125@9046 line=220 region=design :: /\ Admit(s, r, t, Tok(t).host) :: main:pass _auth:error
+invalid    and->or#126@9079 line=221 region=design :: /\ Accept(t) :: main:invalid
+UNVERIFIED and->or#127@9094 line=222 region=design :: /\ UNCHANGED <<rst, rtok, rinst, claim, age, vage, seen, why, born, sp :: main:error
+EQ-first-bullet and->or#128@9385 line=227 region=design :: /\ sst[s] = "idle" /\ TokenOk(t) /\ ~IsCreate(t) /\ ~JoinOk(t) :: main:pass
+invalid    and->or#129@9404 line=227 region=design :: /\ sst[s] = "idle" /\ TokenOk(t) /\ ~IsCreate(t) /\ ~JoinOk(t) :: main:invalid
+invalid    and->or#130@9418 line=227 region=design :: /\ sst[s] = "idle" /\ TokenOk(t) /\ ~IsCreate(t) /\ ~JoinOk(t) :: main:invalid
+invalid    and->or#131@9434 line=227 region=design :: /\ sst[s] = "idle" /\ TokenOk(t) /\ ~IsCreate(t) /\ ~JoinOk(t) :: main:invalid
+invalid    and->or#132@9450 line=228 region=design :: /\ Refuse(s) :: main:invalid
+UNVERIFIED and->or#133@9465 line=229 region=design :: /\ UNCHANGED <<roomVars, envVars, ghostVars>> :: main:error
+EQ-first-bullet and->or#134@9637 line=234 region=design :: /\ sst[s] = "idle" /\ r # NoSlot /\ Host(r) = h /\ CanJoin(r, "anon",  :: main:pass
+invalid    and->or#135@9656 line=234 region=design :: /\ sst[s] = "idle" /\ r # NoSlot /\ Host(r) = h /\ CanJoin(r, "anon",  :: main:invalid
+invalid    and->or#136@9670 line=234 region=design :: /\ sst[s] = "idle" /\ r # NoSlot /\ Host(r) = h /\ CanJoin(r, "anon",  :: main:invalid
+invalid    and->or#137@9685 line=234 region=design :: /\ sst[s] = "idle" /\ r # NoSlot /\ Host(r) = h /\ CanJoin(r, "anon",  :: main:invalid
+invalid    and->or#138@9716 line=235 region=design :: /\ SetMem(r, mem[r] \cup {s}) :: main:invalid
+invalid    and->or#139@9748 line=236 region=design :: /\ Admit(s, r, NoTok, h) :: main:invalid
+UNVERIFIED and->or#140@9775 line=237 region=design :: /\ UNCHANGED <<rst, rtok, rinst, claim, age, vage, seen, why, born, sp :: main:error
+EQ-first-bullet and->or#141@10004 line=243 region=design :: /\ sst[s] = "idle" :: main:pass
+invalid    and->or#142@10025 line=244 region=design :: /\ ~(r # NoSlot /\ Host(r) = h /\ CanJoin(r, "anon", FALSE)) :: main:invalid
+invalid    and->or#143@10041 line=244 region=design :: /\ ~(r # NoSlot /\ Host(r) = h /\ CanJoin(r, "anon", FALSE)) :: main:invalid
+invalid    and->or#144@10056 line=244 region=design :: /\ ~(r # NoSlot /\ Host(r) = h /\ CanJoin(r, "anon", FALSE)) :: main:invalid
+invalid    and->or#145@10088 line=245 region=design :: /\ Refuse(s) :: main:invalid
+UNVERIFIED and->or#146@10103 line=246 region=design :: /\ UNCHANGED <<roomVars, envVars, ghostVars>> :: main:error
+EQ-first-bullet and->or#147@10338 line=251 region=design :: /\ sst[s] = "idle" :: main:pass
+invalid    and->or#148@10359 line=252 region=design :: /\ Refuse(s) :: main:invalid
+UNVERIFIED and->or#149@10374 line=253 region=design :: /\ UNCHANGED <<roomVars, envVars, ghostVars>> :: main:error
+EQ-first-bullet and->or#150@10499 line=257 region=design :: /\ sst[s] = "idle" /\ ~fresh[t] :: main:pass
+killed     and->or#151@10518 line=257 region=design :: /\ sst[s] = "idle" /\ ~fresh[t] :: main:pass _auth:pass _full:pass _slots:pass _replay:violation
+invalid    and->or#152@10533 line=258 region=design :: /\ Refuse(s) :: main:invalid
+UNVERIFIED and->or#153@10548 line=259 region=design :: /\ UNCHANGED <<roomVars, envVars, ghostVars>> :: main:error
+EQ-first-bullet and->or#154@10642 line=263 region=design :: /\ sst[s] = "idle" /\ fresh[t] /\ t \in cache :: main:pass
+invalid    and->or#155@10661 line=263 region=design :: /\ sst[s] = "idle" /\ fresh[t] /\ t \in cache :: main:invalid
+invalid    and->or#156@10673 line=263 region=design :: /\ sst[s] = "idle" /\ fresh[t] /\ t \in cache :: main:invalid
+invalid    and->or#157@10690 line=264 region=design :: /\ Refuse(s) :: main:invalid
+UNVERIFIED and->or#158@10705 line=265 region=design :: /\ UNCHANGED <<roomVars, envVars, ghostVars>> :: main:error
+EQ-first-bullet and->or#159@10851 line=269 region=design :: /\ sst[s] = "idle" /\ fresh[t] /\ t \notin cache /\ Cardinality(cache) :: main:pass
+invalid    and->or#160@10870 line=269 region=design :: /\ sst[s] = "idle" /\ fresh[t] /\ t \notin cache /\ Cardinality(cache) :: main:invalid
+invalid    and->or#161@10882 line=269 region=design :: /\ sst[s] = "idle" /\ fresh[t] /\ t \notin cache /\ Cardinality(cache) :: main:invalid
+invalid    and->or#162@10900 line=269 region=design :: /\ sst[s] = "idle" /\ fresh[t] /\ t \notin cache /\ Cardinality(cache) :: main:invalid
+invalid    and->or#163@10936 line=270 region=design :: /\ Refuse(s) :: main:invalid
+UNVERIFIED and->or#164@10951 line=271 region=design :: /\ UNCHANGED <<roomVars, envVars, ghostVars>> :: main:error
+EQ-first-bullet and->or#165@11180 line=276 region=design :: /\ Expiry /\ fresh[t] :: main:pass
+TIMEOUT    and->or#166@11190 line=276 region=design :: /\ Expiry /\ fresh[t] :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:pass _limit:pass _cachefull:pass _crefuse:timeout
+invalid    and->or#167@11204 line=277 region=design :: /\ fresh' = [fresh EXCEPT ![t] = FALSE] :: main:invalid
+UNVERIFIED and->or#168@11246 line=278 region=design :: /\ UNCHANGED <<roomVars, sessVars, cache, pend, epoch, ghostVars>> :: main:error
+EQ-first-bullet and->or#169@11328 line=281 region=design :: /\ t \in cache /\ ~fresh[t] :: main:pass
+killed     and->or#170@11343 line=281 region=design :: /\ t \in cache /\ ~fresh[t] :: main:violation
+invalid    and->or#171@11358 line=282 region=design :: /\ cache' = cache \ {t} :: main:invalid
+UNVERIFIED and->or#172@11384 line=283 region=design :: /\ UNCHANGED <<roomVars, sessVars, fresh, pend, epoch, ghostVars>> :: main:error
+EQ-first-bullet and->or#173@11464 line=286 region=design :: /\ epoch < TsMax :: main:pass
+invalid    and->or#174@11483 line=287 region=design :: /\ epoch' = epoch + 1 :: main:invalid
+UNVERIFIED and->or#175@11507 line=288 region=design :: /\ UNCHANGED <<roomVars, sessVars, cache, fresh, pend, ghostVars>> :: main:error
+EQ-first-bullet and->or#176@11729 line=294 region=design :: /\ sst[s] = "member" /\ Active(r) /\ spid[s] = NoId /\ claim[r][i] = N :: main:pass
+invalid    and->or#177@11750 line=294 region=design :: /\ sst[s] = "member" /\ Active(r) /\ spid[s] = NoId /\ claim[r][i] = N :: main:invalid
+invalid    and->or#178@11763 line=294 region=design :: /\ sst[s] = "member" /\ Active(r) /\ spid[s] = NoId /\ claim[r][i] = N :: main:invalid
+invalid    and->or#179@11781 line=294 region=design :: /\ sst[s] = "member" /\ Active(r) /\ spid[s] = NoId /\ claim[r][i] = N :: main:invalid
+invalid    and->or#180@11807 line=295 region=design :: /\ claim' = [claim EXCEPT ![r][i] = s] :: main:invalid
+invalid    and->or#181@11848 line=296 region=design :: /\ spid' = [spid EXCEPT ![s] = i] :: main:invalid
+UNVERIFIED and->or#182@11884 line=297 region=design :: /\ UNCHANGED <<rst, rtok, rinst, mem, age, alone, empty, vage, seen, w :: main:error
+EQ-first-bullet and->or#183@12157 line=303 region=design :: /\ sst[s] = "member" /\ Active(r) /\ spid[s] = NoId :: main:pass
+invalid    and->or#184@12178 line=303 region=design :: /\ sst[s] = "member" /\ Active(r) /\ spid[s] = NoId :: main:invalid
+invalid    and->or#185@12191 line=303 region=design :: /\ sst[s] = "member" /\ Active(r) /\ spid[s] = NoId :: main:invalid
+invalid    and->or#186@12211 line=304 region=design :: /\ claim[r][i] \notin {NoSess, s} :: main:invalid
+invalid    and->or#187@12247 line=305 region=design :: /\ sst' = [sst EXCEPT ![s] = "closing"] :: main:invalid
+invalid    and->or#188@12289 line=306 region=design :: /\ sreason' = [sreason EXCEPT ![s] = "id-taken"] :: main:invalid
+invalid    and->or#189@12340 line=307 region=design :: /\ SetMem(r, mem[r] \ {s}) :: main:invalid
+UNVERIFIED and->or#190@12369 line=308 region=design :: /\ UNCHANGED <<rst, rtok, rinst, claim, age, vage, seen, why, born, :: main:error
+EQ-first-bullet and->or#191@12696 line=317 region=design :: /\ sst[s] = "member" :: main:pass
+invalid    and->or#192@12719 line=318 region=design :: /\ sst' = [sst EXCEPT ![s] = "gone"] :: main:invalid
+invalid    and->or#193@12758 line=319 region=design :: /\ spid' = [spid EXCEPT ![s] = NoId] :: main:invalid
+invalid    and->or#194@12797 line=320 region=design :: /\ SetMem(r, mem[r] \ {s}) :: main:invalid
+invalid    and->or#195@12826 line=321 region=design :: /\ Release(r, s) :: main:invalid
+UNVERIFIED and->or#196@12845 line=322 region=design :: /\ UNCHANGED <<rst, rtok, rinst, age, vage, seen, why, born, :: main:error
+killed     and->or#197@13239 line=328 region=design :: Matches(p) == rst[p.slot] = "verifying" /\ rinst[p.slot] = p.inst :: main:violation
+EQ-first-bullet and->or#198@13284 line=331 region=design :: /\ p \in pend /\ Matches(p) /\ <<Tok(p.tok).dom, Tok(p.tok).pk>> \in O :: main:pass
+invalid    and->or#199@13298 line=331 region=design :: /\ p \in pend /\ Matches(p) /\ <<Tok(p.tok).dom, Tok(p.tok).pk>> \in O :: main:invalid
+invalid    and->or#200@13312 line=331 region=design :: /\ p \in pend /\ Matches(p) /\ <<Tok(p.tok).dom, Tok(p.tok).pk>> \in O :: main:invalid
+invalid    and->or#201@13360 line=332 region=design :: /\ pend' = pend \ {p} :: main:invalid
+invalid    and->or#202@13384 line=333 region=design :: /\ rst' = [rst EXCEPT ![p.slot] = "live"] :: main:invalid
+UNVERIFIED and->or#203@13428 line=334 region=design :: /\ UNCHANGED <<rtok, rinst, mem, claim, age, alone, empty, vage, seen, :: main:error
+EQ-first-bullet and->or#204@13591 line=338 region=design :: /\ p \in pend /\ Matches(p) :: main:pass
+killed     and->or#205@13605 line=338 region=design :: /\ p \in pend /\ Matches(p) :: main:violation
+invalid    and->or#206@13621 line=339 region=design :: /\ pend' = pend \ {p} :: main:invalid
+invalid    and->or#207@13645 line=340 region=design :: /\ StartEnding(p.slot, "nip05") :: main:invalid
+UNVERIFIED and->or#208@13679 line=341 region=design :: /\ UNCHANGED <<rtok, rinst, mem, claim, age, alone, empty, vage, seen, :: main:error
+EQ-first-bullet and->or#209@13943 line=346 region=design :: /\ p \in pend /\ ~Matches(p) :: main:pass
+killed     and->or#210@13957 line=346 region=design :: /\ p \in pend /\ ~Matches(p) :: main:violation
+invalid    and->or#211@13974 line=347 region=design :: /\ pend' = pend \ {p} :: main:invalid
+UNVERIFIED and->or#212@13998 line=348 region=design :: /\ UNCHANGED <<roomVars, sessVars, cache, fresh, epoch, ghostVars>> :: main:error
+EQ-first-bullet and->or#213@14089 line=351 region=design :: /\ rst[r] = "verifying" /\ vage[r] = VerifyTO :: main:pass
+killed     and->or#214@14113 line=351 region=design :: /\ rst[r] = "verifying" /\ vage[r] = VerifyTO :: main:violation
+invalid    and->or#215@14137 line=352 region=design :: /\ StartEnding(r, "nip05") :: main:invalid
+UNVERIFIED and->or#216@14166 line=353 region=design :: /\ UNCHANGED <<rtok, rinst, mem, claim, age, alone, empty, vage, seen, :: main:error
+EQ-first-bullet and->or#217@14551 line=360 region=timing :: /\ Active(r) :: main:pass _live:pass
+killed     and->or#218@14566 line=361 region=timing :: /\ \/ age[r] = Life :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:pass _limit:pass _cachefull:pass _crefuse:pass _wide:pass _live:violation
+killed     and->or#219@14665 line=364 region=timing :: \/ rst[r] = "verifying" /\ vage[r] = VerifyTO :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:pass _limit:pass _cachefull:pass _crefuse:pass _wide:pass _live:violation
+invalid    and->or#220@14698 line=367 region=design :: /\ ~\E r \in Slots : Due(r) :: main:invalid
+invalid    and->or#221@14728 line=368 region=design :: /\ \E r \in Slots : Occupied(r) /\ :: main:invalid
+SURVIVOR   and->or#222@14760 line=368 region=design :: /\ \E r \in Slots : Occupied(r) /\ :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:pass _limit:pass _cachefull:pass _crefuse:pass _wide:pass
+SURVIVOR   and->or#223@14812 line=370 region=design :: \/ alone[r] # Off /\ alone[r] < Alone :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:pass _limit:pass _cachefull:pass _crefuse:pass _wide:pass
+SURVIVOR   and->or#224@14857 line=371 region=design :: \/ empty[r] # Off /\ empty[r] < Grace :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:pass _limit:pass _cachefull:pass _crefuse:pass _wide:pass
+SURVIVOR   and->or#225@14908 line=372 region=design :: \/ rst[r] = "verifying" /\ vage[r] < VerifyTO :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:pass _limit:pass _cachefull:pass _crefuse:pass _wide:pass
+invalid    and->or#226@14932 line=373 region=design :: /\ age' = [r \in Slots |-> IF Occupied(r) THEN Min(age[r] + 1, Life) E :: main:invalid
+invalid    and->or#227@15016 line=374 region=design :: /\ alone' = [r \in Slots |-> IF Occupied(r) /\ alone[r] # Off :: main:invalid
+killed     and->or#228@15060 line=374 region=design :: /\ alone' = [r \in Slots |-> IF Occupied(r) /\ alone[r] # Off :: main:violation
+invalid    and->or#229@15156 line=376 region=design :: /\ empty' = [r \in Slots |-> IF Occupied(r) /\ empty[r] # Off :: main:invalid
+killed     and->or#230@15200 line=376 region=design :: /\ empty' = [r \in Slots |-> IF Occupied(r) /\ empty[r] # Off :: main:violation
+invalid    and->or#231@15296 line=378 region=design :: /\ vage' = [r \in Slots |-> IF rst[r] = "verifying" :: main:invalid
+UNVERIFIED and->or#232@15426 line=380 region=design :: /\ UNCHANGED <<rst, rtok, rinst, mem, claim, seen, why, born, sessVars :: main:error
+EQ-first-bullet and->or#233@15536 line=383 region=design :: /\ Active(r) /\ age[r] = Life :: main:pass
+killed     and->or#234@15549 line=383 region=design :: /\ Active(r) /\ age[r] = Life :: main:violation
+invalid    and->or#235@15568 line=384 region=design :: /\ StartEnding(r, "life") :: main:invalid
+UNVERIFIED and->or#236@15596 line=385 region=design :: /\ UNCHANGED <<rtok, rinst, mem, claim, age, alone, empty, vage, seen, :: main:error
+EQ-first-bullet and->or#237@15773 line=389 region=design :: /\ Active(r) /\ alone[r] = Alone :: main:pass
+killed     and->or#238@15786 line=389 region=design :: /\ Active(r) /\ alone[r] = Alone :: main:violation
+invalid    and->or#239@15808 line=390 region=design :: /\ StartEnding(r, "alone") :: main:invalid
+UNVERIFIED and->or#240@15837 line=391 region=design :: /\ UNCHANGED <<rtok, rinst, mem, claim, age, alone, empty, vage, seen, :: main:error
+EQ-first-bullet and->or#241@16014 line=395 region=design :: /\ Active(r) /\ empty[r] = Grace :: main:pass
+killed     and->or#242@16027 line=395 region=design :: /\ Active(r) /\ empty[r] = Grace :: main:violation
+invalid    and->or#243@16049 line=396 region=design :: /\ StartEnding(r, "empty") :: main:invalid
+UNVERIFIED and->or#244@16078 line=397 region=design :: /\ UNCHANGED <<rtok, rinst, mem, claim, age, alone, empty, vage, seen, :: main:error
+EQ-first-bullet and->or#245@16442 line=403 region=design :: /\ Active(r) /\ ts >= born[r] /\ ts > seen[r] :: main:pass
+invalid    and->or#246@16455 line=403 region=design :: /\ Active(r) /\ ts >= born[r] /\ ts > seen[r] :: main:invalid
+invalid    and->or#247@16472 line=403 region=design :: /\ Active(r) /\ ts >= born[r] /\ ts > seen[r] :: main:invalid
+invalid    and->or#248@16490 line=404 region=design :: /\ seen' = [seen EXCEPT ![r] = ts] :: main:invalid
+invalid    and->or#249@16527 line=405 region=design :: /\ openMax' = [openMax EXCEPT ![r] = Max(@, ts)] :: main:invalid
+UNVERIFIED and->or#250@16578 line=406 region=design :: /\ UNCHANGED <<rst, rtok, rinst, mem, claim, age, alone, empty, vage,  :: main:error
+EQ-first-bullet and->or#251@16912 line=412 region=design :: /\ Active(r) /\ ts >= born[r] /\ ts >= seen[r] :: main:pass
+invalid    and->or#252@16925 line=412 region=design :: /\ Active(r) /\ ts >= born[r] /\ ts >= seen[r] :: main:invalid
+invalid    and->or#253@16942 line=412 region=design :: /\ Active(r) /\ ts >= born[r] /\ ts >= seen[r] :: main:invalid
+invalid    and->or#254@16961 line=413 region=design :: /\ StartEnding(r, "host") :: main:invalid
+invalid    and->or#255@16989 line=414 region=design :: /\ hend' = [hend EXCEPT ![r] = ts] :: main:invalid
+UNVERIFIED and->or#256@17026 line=415 region=design :: /\ UNCHANGED <<rtok, rinst, mem, claim, age, alone, empty, vage, seen, :: main:error
+EQ-first-bullet and->or#257@17315 line=421 region=design :: /\ rst[r] = "ending" /\ s \in mem[r] :: main:pass
+killed     and->or#258@17336 line=421 region=design :: /\ rst[r] = "ending" /\ s \in mem[r] :: main:violation
+invalid    and->or#259@17354 line=422 region=design :: /\ sst' = [sst EXCEPT ![s] = "closing"] :: main:invalid
+invalid    and->or#260@17396 line=423 region=design :: /\ sreason' = [sreason EXCEPT ![s] = EndToken(why[r])] :: main:invalid
+invalid    and->or#261@17453 line=424 region=design :: /\ spid' = [spid EXCEPT ![s] = NoId] :: main:invalid
+invalid    and->or#262@17492 line=425 region=design :: /\ SetMem(r, mem[r] \ {s}) :: main:invalid
+invalid    and->or#263@17521 line=426 region=design :: /\ Release(r, s) :: main:invalid
+UNVERIFIED and->or#264@17540 line=427 region=design :: /\ UNCHANGED <<rst, rtok, rinst, age, vage, seen, why, born, :: main:error
+EQ-first-bullet and->or#265@17682 line=431 region=design :: /\ sst[s] = "closing" :: main:pass
+invalid    and->or#266@17706 line=432 region=design :: /\ sst' = [sst EXCEPT ![s] = "gone"] :: main:invalid
+UNVERIFIED and->or#267@17745 line=433 region=design :: /\ UNCHANGED <<roomVars, sroom, stok, spid, sreason, shost, envVars, g :: main:error
+EQ-first-bullet and->or#268@17844 line=436 region=design :: /\ rst[r] = "ending" /\ mem[r] = {} :: main:pass
+killed     and->or#269@17865 line=436 region=design :: /\ rst[r] = "ending" /\ mem[r] = {} :: main:violation
+invalid    and->or#270@17882 line=437 region=design :: /\ rst' = [rst EXCEPT ![r] = "free"] :: main:invalid
+invalid    and->or#271@17921 line=438 region=design :: /\ freeN' = [freeN EXCEPT ![rinst[r]] = Min(@ + 1, 2)] :: main:invalid
+invalid    and->or#272@17978 line=439 region=design :: /\ rtok' = [rtok EXCEPT ![r] = NoTok] :: main:invalid
+invalid    and->or#273@18018 line=440 region=design :: /\ rinst' = [rinst EXCEPT ![r] = NoSess] :: main:invalid
+invalid    and->or#274@18061 line=441 region=design :: /\ alone' = [alone EXCEPT ![r] = Off] :: main:invalid
+invalid    and->or#275@18101 line=442 region=design :: /\ empty' = [empty EXCEPT ![r] = Off] :: main:invalid
+invalid    and->or#276@18141 line=443 region=design :: /\ age' = [age EXCEPT ![r] = 0] :: main:invalid
+invalid    and->or#277@18175 line=444 region=design :: /\ vage' = [vage EXCEPT ![r] = 0] :: main:invalid
+invalid    and->or#278@18211 line=445 region=design :: /\ seen' = [seen EXCEPT ![r] = 0] :: main:invalid
+invalid    and->or#279@18247 line=446 region=design :: /\ why' = [why EXCEPT ![r] = "none"] :: main:invalid
+invalid    and->or#280@18286 line=447 region=design :: /\ born' = [born EXCEPT ![r] = 0] :: main:invalid
+invalid    and->or#281@18322 line=448 region=design :: /\ hend' = [hend EXCEPT ![r] = 0] :: main:invalid
+invalid    and->or#282@18358 line=449 region=design :: /\ openMax' = [openMax EXCEPT ![r] = 0] :: main:invalid
+invalid    and->or#283@18400 line=450 region=design :: /\ bornG' = [bornG EXCEPT ![r] = 0] :: main:invalid
+UNVERIFIED and->or#284@18438 line=451 region=design :: /\ UNCHANGED <<mem, claim, sessVars, envVars, admitted, accN, endedI>> :: main:error
+invalid    and->or#285@19453 line=475 region=timing :: /\ WF_vars(Tick) :: main:invalid
+invalid    and->or#286@19472 line=476 region=timing :: /\ \A r \in Slots : WF_vars(EndLife(r)) /\ WF_vars(FreeSlot(r)) :: main:invalid
+killed     and->or#287@19512 line=476 region=timing :: /\ \A r \in Slots : WF_vars(EndLife(r)) /\ WF_vars(FreeSlot(r)) :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:pass _limit:pass _cachefull:pass _crefuse:pass _wide:pass _live:violation
+# 806 mutants on /home/hakkadaikon/repos/hakkadaikon/wired/tasks/loopeng/MoqtChatRooms.tla
+killed     and->or#288@19538 line=477 region=timing :: /\ \A r \in Slots, s \in Sessions : WF_vars(CloseMember(r, s)) :: _live:violation
+invalid    and->or#289@19615 line=479 region=timing :: Spec == Init /\ [][Next]_vars /\ Fairness :: _live:invalid
+invalid    and->or#290@19632 line=479 region=timing :: Spec == Init /\ [][Next]_vars /\ Fairness :: _live:invalid
+UNVERIFIED and->or#291@19750 line=482 region=timing :: LiveSpec == Spec /\ \A r \in Slots : :: _live:error
+invalid    and->or#292@19810 line=483 region=timing :: WF_vars(VerifyTimeout(r)) /\ WF_vars(EndAlone(r)) /\ WF_vars(EndEmpty( :: _live:invalid
+invalid    and->or#293@19834 line=483 region=timing :: WF_vars(VerifyTimeout(r)) /\ WF_vars(EndAlone(r)) /\ WF_vars(EndEmpty( :: _live:invalid
+killed     and->or#294@20189 line=492 region=design :: /\ sst[s] = "member" /\ r # NoSlot /\ Active(r) /\ RoomId(r) = q :: main:violation
+invalid    and->or#295@20210 line=492 region=design :: /\ sst[s] = "member" /\ r # NoSlot /\ Active(r) /\ RoomId(r) = q :: main:invalid
+invalid    and->or#296@20224 line=492 region=design :: /\ sst[s] = "member" /\ r # NoSlot /\ Active(r) /\ RoomId(r) = q :: main:invalid
+invalid    and->or#297@20237 line=492 region=design :: /\ sst[s] = "member" /\ r # NoSlot /\ Active(r) /\ RoomId(r) = q :: main:invalid
+killed     and->or#298@20256 line=493 region=design :: /\ k \in {"pubns", "pub"} => (spid[s] = i /\ i # NoId) :: main:violation
+killed     and->or#299@20298 line=493 region=design :: /\ k \in {"pubns", "pub"} => (spid[s] = i /\ i # NoId) :: main:violation
+invalid    and->or#300@20386 line=497 region=property :: \A r1, r2 \in Slots : r1 # r2 /\ Occupied(r1) /\ Occupied(r2) => RoomI :: main:invalid
+invalid    and->or#301@20402 line=497 region=property :: \A r1, r2 \in Slots : r1 # r2 /\ Occupied(r1) /\ Occupied(r2) => RoomI :: main:invalid
+EQ-first-bullet and->or#302@20534 line=502 region=property :: /\ \A r \in Slots, s \in Sessions : :: main:pass
+invalid    and->or#303@20611 line=503 region=property :: s \in mem[r] => sst[s] = "member" /\ sroom[s] = r /\ Occupied(r) :: main:invalid
+invalid    and->or#304@20627 line=503 region=property :: s \in mem[r] => sst[s] = "member" /\ sroom[s] = r /\ Occupied(r) :: main:invalid
+EQ-first-bullet and->or#305@20644 line=504 region=property :: /\ \A s \in Sessions : sst[s] = "member" => s \in mem[sroom[s]] :: main:pass
+EQ-property-text and->or#306@20758 line=507 region=property :: \A i \in Sessions : freeN[i] <= 1 /\ (freeN[i] = 1 => i \in endedI) :: main:pass
+killed     and->or#307@20844 line=510 region=property :: \A r \in Slots : Occupied(r) /\ rinst[r] \in endedI => rst[r] = "endin :: main:violation
+EQ-first-bullet and->or#308@20911 line=513 region=property :: /\ \A r \in Slots, i \in PIds : :: main:pass
+EQ-property-text and->or#309@20997 line=514 region=property :: claim[r][i] # NoSess => claim[r][i] \in mem[r] /\ spid[claim[r][i]] =  :: main:pass
+EQ-first-bullet and->or#310@21024 line=515 region=property :: /\ \A s \in Sessions : :: main:pass
+EQ-property-text and->or#311@21090 line=516 region=property :: spid[s] # NoId => sst[s] = "member" /\ claim[sroom[s]][spid[s]] = s :: main:pass
+EQ-property-text and->or#312@21228 line=520 region=property :: \A s \in mem[r] : stok[s] # NoTok /\ Tok(stok[s]).pk = Host(r) :: main:pass
+EQ-first-bullet and->or#313@21655 line=534 region=property :: /\ \A r \in Slots : Occupied(r) /\ Mode(r) = "auth" => :: main:pass
+UNVERIFIED and->or#314@21687 line=534 region=property :: /\ \A r \in Slots : Occupied(r) /\ Mode(r) = "auth" => :: main:error
+EQ-first-bullet and->or#315@21753 line=536 region=property :: /\ \A s \in Sessions : stok[s] # NoTok => stok[s] \in admitted :: main:pass
+EQ-property-text and->or#316@21996 line=541 region=property :: CacheVerified == cache \subseteq admitted /\ Cardinality(cache) <= Cac :: main:pass
+invalid    and->or#317@22304 line=549 region=property :: \A r1, r2 \in Slots : r1 # r2 /\ Active(r1) /\ Active(r2) => :: main:invalid
+invalid    and->or#318@22318 line=549 region=property :: \A r1, r2 \in Slots : r1 # r2 /\ Active(r1) /\ Active(r2) => :: main:invalid
+EQ-property-text and->or#319@22359 line=550 region=property :: Host(r1) # Host(r2) /\ Dom(r1) # Dom(r2) :: main:pass
+EQ-first-bullet and->or#320@22433 line=554 region=property :: /\ (alone[r] # Off) <=> Cardinality(mem[r]) = 1 :: main:pass
+killed     and->or#321@22485 line=555 region=property :: /\ (empty[r] # Off) <=> Cardinality(mem[r]) = 0 :: main:violation
+EQ-property-text and->or#322@22747 line=560 region=property :: \A r \in Slots : rst[r] = "ending" /\ why[r] = "host" => :: main:pass
+EQ-property-text and->or#323@22793 line=561 region=property :: hend[r] >= bornG[r] /\ hend[r] >= openMax[r] :: main:pass
+EQ-first-bullet and->or#324@23037 line=570 region=property :: /\ r # NoSlot /\ s \in mem[r] /\ Active(r) :: main:pass
+invalid    and->or#325@23051 line=570 region=property :: /\ r # NoSlot /\ s \in mem[r] /\ Active(r) :: main:invalid
+invalid    and->or#326@23067 line=570 region=property :: /\ r # NoSlot /\ s \in mem[r] /\ Active(r) :: main:invalid
+killed     and->or#327@23086 line=571 region=property :: /\ k \in {"pubns", "pub"} => claim[r][i] = s :: main:violation
+killed     and->or#328@23461 line=582 region=property :: sst[s] = "idle" /\ sst'[s] = "member" => :: main:violation
+EQ-property-text and->or#329@23514 line=583 region=property :: sroom'[s] # NoSlot /\ :: main:pass
+EQ-property-text and->or#330@23606 line=585 region=property :: \/ rst[sroom'[s]] = "free" /\ rinst'[sroom'[s]] = s]_vars  \* its own  :: main:pass
+killed     and->or#331@23798 line=590 region=property :: Active(r) /\ rst'[r] = "ending" => :: main:violation
+EQ-first-bullet and->or#332@23832 line=591 region=property :: /\ rinst'[r] = rinst[r] :: main:pass
+EQ-property-text and->or#333@23865 line=592 region=property :: /\ CASE why'[r] = "life"  -> age[r] = Life :: main:pass
+EQ-property-text and->or#334@23963 line=593 region=property :: [] why'[r] = "alone" -> alone[r] = Alone /\ Cardinality(mem[r]) = 1 :: main:pass
+EQ-property-text and->or#335@24045 line=594 region=property :: [] why'[r] = "empty" -> empty[r] = Grace /\ mem[r] = {} :: main:pass
+EQ-property-text and->or#336@24119 line=595 region=property :: [] why'[r] = "nip05" -> rst[r] = "verifying" /\ :: main:pass
+EQ-property-text and->or#337@24217 line=596 region=property :: (vage[r] = VerifyTO \/ \E p \in pend \ pend' : p.slot = r /\ p.inst =  :: main:pass
+EQ-property-text and->or#338@24298 line=597 region=property :: [] why'[r] = "host"  -> hend'[r] >= bornG[r] /\ hend'[r] >= openMax[r] :: main:pass
+killed     and->or#339@24422 line=601 region=property :: [][\A r \in Slots : rst[r] = "ending" /\ rst'[r] = "ending" => why'[r] :: main:violation
+killed     and->or#340@24637 line=606 region=property :: sst[s] = "member" /\ sst'[s] = "closing" => :: main:violation
+EQ-property-text and->or#341@24712 line=608 region=property :: \/ /\ rst[sroom[s]] = "ending" :: main:pass
+EQ-first-bullet and->or#342@24752 line=609 region=property :: /\ sreason'[s] = IF why[sroom[s]] = "nip05" THEN "nip05-unverified" EL :: main:pass
+killed     and->or#343@25195 line=617 region=property :: [][\A s \in Sessions : sst[s] = "idle" /\ sst'[s] = "gone" => cache' = :: main:violation
+invalid    and->or#344@25380 line=622 region=property :: Occupied(r) /\ rinst'[r] = rinst[r] /\ mem'[r] = mem[r] => :: main:invalid
+invalid    and->or#345@25404 line=622 region=property :: Occupied(r) /\ rinst'[r] = rinst[r] /\ mem'[r] = mem[r] => :: main:invalid
+EQ-property-text and->or#346@25458 line=623 region=property :: alone'[r] >= alone[r] /\ empty'[r] >= empty[r]]_vars :: main:pass
+invalid    and->or#347@25630 line=628 region=property :: Occupied(r) /\ rinst'[r] = rinst[r] /\ mem'[r] = mem[r] /\ age'[r] = a :: main:invalid
+invalid    and->or#348@25654 line=628 region=property :: Occupied(r) /\ rinst'[r] = rinst[r] /\ mem'[r] = mem[r] /\ age'[r] = a :: main:invalid
+invalid    and->or#349@25674 line=628 region=property :: Occupied(r) /\ rinst'[r] = rinst[r] /\ mem'[r] = mem[r] /\ age'[r] = a :: main:invalid
+invalid    and->or#350@25710 line=629 region=property :: /\ (alone[r] # Off /\ alone[r] < Alone) => alone'[r] = alone[r] + 1 :: main:invalid
+killed     and->or#351@25729 line=629 region=property :: /\ (alone[r] # Off /\ alone[r] < Alone) => alone'[r] = alone[r] + 1 :: main:violation
+invalid    and->or#352@25787 line=630 region=property :: /\ (empty[r] # Off /\ empty[r] < Grace) => empty'[r] = empty[r] + 1]_v :: main:invalid
+killed     and->or#353@25806 line=630 region=property :: /\ (empty[r] # Off /\ empty[r] < Grace) => empty'[r] = empty[r] + 1]_v :: main:violation
+killed     and->or#354@26018 line=635 region=property :: Occupied(r) /\ rinst'[r] = rinst[r] => :: main:violation
+EQ-first-bullet and->or#355@26054 line=636 region=property :: /\ age'[r] >= age[r] /\ vage'[r] >= vage[r] /\ seen'[r] >= seen[r] :: main:pass
+invalid    and->or#356@26075 line=636 region=property :: /\ age'[r] >= age[r] /\ vage'[r] >= vage[r] /\ seen'[r] >= seen[r] :: main:invalid
+invalid    and->or#357@26098 line=636 region=property :: /\ age'[r] >= age[r] /\ vage'[r] >= vage[r] /\ seen'[r] >= seen[r] :: main:invalid
+EQ-property-text and->or#358@26130 line=637 region=property :: /\ born'[r] = born[r]]_vars :: main:pass
+EQ-first-bullet and->or#359@26444 line=645 region=property :: /\ Active(r) /\ rinst'[r] = rinst[r] /\ mem'[r] = mem[r] :: main:pass
+invalid    and->or#360@26457 line=645 region=property :: /\ Active(r) /\ rinst'[r] = rinst[r] /\ mem'[r] = mem[r] :: main:invalid
+invalid    and->or#361@26481 line=645 region=property :: /\ Active(r) /\ rinst'[r] = rinst[r] /\ mem'[r] = mem[r] :: main:invalid
+killed     and->or#362@26508 line=646 region=property :: /\ \/ age[r] = Life :: main:violation
+killed     and->or#363@26622 line=649 region=property :: \/ rst[r] = "verifying" /\ vage[r] = VerifyTO :: main:violation
+EQ-property-text and->or#364@26654 line=650 region=property :: => /\ age'[r] = age[r] /\ alone'[r] = alone[r] :: main:pass
+EQ-property-text and->or#365@26674 line=650 region=property :: => /\ age'[r] = age[r] /\ alone'[r] = alone[r] :: main:pass
+invalid    and->or#366@26708 line=651 region=property :: /\ empty'[r] = empty[r] /\ vage'[r] = vage[r]]_vars :: main:invalid
+EQ-property-text and->or#367@26732 line=651 region=property :: /\ empty'[r] = empty[r] /\ vage'[r] = vage[r]]_vars :: main:pass
+EQ-property-text and->or#368@26816 line=654 region=temporal :: LifeEnds == \A r \in Slots : (Active(r) /\ age[r] = Life) ~> ~Active(r :: main:pass
+EQ-property-text and->or#369@26889 line=655 region=temporal :: AloneEnds == \A r \in Slots : (Active(r) /\ alone[r] = Alone) ~> (~Act :: main:pass
+EQ-property-text and->or#370@26987 line=656 region=temporal :: EmptyEnds == \A r \in Slots : (Active(r) /\ empty[r] = Grace) ~> (~Act :: main:pass
+EQ-property-text and->or#371@27111 line=659 region=temporal :: (sst[s] = "member" /\ rst[sroom[s]] = "ending") ~> sst[s] \in {"closin :: main:pass
+invalid    and->or#372@27451 line=665 region=temporal :: /\ \A k \in 0..(Life - 1) : (Active(r) /\ age[r] = k) ~> (age[r] # k \ :: main:invalid
+EQ-property-text and->or#373@27490 line=665 region=temporal :: /\ \A k \in 0..(Life - 1) : (Active(r) /\ age[r] = k) ~> (age[r] # k \ :: main:pass
+invalid    and->or#374@27539 line=666 region=temporal :: /\ \A k \in 0..(Alone - 1) : (Active(r) /\ alone[r] = k) ~> (alone[r]  :: main:invalid
+EQ-property-text and->or#375@27579 line=666 region=temporal :: /\ \A k \in 0..(Alone - 1) : (Active(r) /\ alone[r] = k) ~> (alone[r]  :: main:pass
+EQ-property-text and->or#376@27632 line=667 region=temporal :: /\ \A k \in 0..(Grace - 1) : (Active(r) /\ empty[r] = k) ~> (empty[r]  :: main:pass
+EQ-property-text and->or#377@27672 line=667 region=temporal :: /\ \A k \in 0..(Grace - 1) : (Active(r) /\ empty[r] = k) ~> (empty[r]  :: main:pass
+killed     plus->minus#0@6067 line=143 region=design :: /\ accN' = [accN EXCEPT ![t] = Min(@ + 1, 2)] :: main:violation
+killed     plus->minus#1@11501 line=287 region=design :: /\ epoch' = epoch + 1 :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:violation
+killed     plus->minus#2@14990 line=373 region=design :: /\ age' = [r \in Slots |-> IF Occupied(r) THEN Min(age[r] + 1, Life) E :: main:violation
+killed     plus->minus#3@15127 line=375 region=design :: THEN Min(alone[r] + 1, Alone) ELSE alone[r]] :: main:violation
+killed     plus->minus#4@15267 line=377 region=design :: THEN Min(empty[r] + 1, Grace) ELSE empty[r]] :: main:violation
+killed     plus->minus#5@15395 line=379 region=design :: THEN Min(vage[r] + 1, VerifyTO) ELSE vage[r]] :: main:violation
+killed     plus->minus#6@17967 line=438 region=design :: /\ freeN' = [freeN EXCEPT ![rinst[r]] = Min(@ + 1, 2)] :: main:violation
+EQ-property-text plus->minus#7@25694 line=628 region=property :: Occupied(r) /\ rinst'[r] = rinst[r] /\ mem'[r] = mem[r] /\ age'[r] = a :: main:pass
+killed     plus->minus#8@25774 line=629 region=property :: /\ (alone[r] # Off /\ alone[r] < Alone) => alone'[r] = alone[r] + 1 :: main:violation
+killed     plus->minus#9@25851 line=630 region=property :: /\ (empty[r] # Off /\ empty[r] < Grace) => empty'[r] = empty[r] + 1]_v :: main:violation
+rx-done

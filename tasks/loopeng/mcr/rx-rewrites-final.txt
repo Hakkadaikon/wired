@@ -1,0 +1,42 @@
+Counter({'killed': 430, 'SURVIVOR': 37, 'UNVERIFIED': 28}) 495
+('SURVIVOR', 'Accept') f:accN
+('SURVIVOR', 'Create') f:age f:bornG f:claim f:hend f:openMax f:seen f:vage f:why r:epoch
+('SURVIVOR', 'Evict') f:cache r:epoch
+('SURVIVOR', 'FreeSlot') f:age f:alone f:born f:bornG f:empty f:freeN f:hend f:openMax f:rtok f:seen f:vage f:why
+('SURVIVOR', 'HostOpenSeen') f:openMax
+('SURVIVOR', 'JoinTok') r:epoch
+('SURVIVOR', 'Refuse') f:sreason f:sst
+('SURVIVOR', 'Second') f:epoch
+('SURVIVOR', 'TokenStale') f:fresh r:epoch
+('SURVIVOR', 'TransportGone') f:sst
+('SURVIVOR', 'VerdictFail') r:epoch
+('SURVIVOR', 'VerdictIgnored') f:pend r:epoch
+('SURVIVOR', 'VerdictOk') f:pend r:epoch
+('UNVERIFIED', 'CacheFullRefused') r:rtok
+('UNVERIFIED', 'Claim') r:rtok
+('UNVERIFIED', 'ClaimTaken') r:rtok
+('UNVERIFIED', 'CloseMember') r:rtok
+('UNVERIFIED', 'Create') f:rtok
+('UNVERIFIED', 'CreateRefused') r:rtok
+('UNVERIFIED', 'EndAlone') r:rtok
+('UNVERIFIED', 'EndEmpty') r:rtok
+('UNVERIFIED', 'EndLife') r:rtok
+('UNVERIFIED', 'Evict') r:rtok
+('UNVERIFIED', 'ExpiredRefused') r:rtok
+('UNVERIFIED', 'ForgedRefused') r:rtok
+('UNVERIFIED', 'FreeSlot') f:rst
+('UNVERIFIED', 'HostEnded') r:rtok
+('UNVERIFIED', 'HostOpenSeen') r:rtok
+('UNVERIFIED', 'JoinOpen') r:rtok
+('UNVERIFIED', 'JoinOpenRefused') r:rtok
+('UNVERIFIED', 'JoinTok') r:rtok
+('UNVERIFIED', 'JoinTokRefused') r:rtok
+('UNVERIFIED', 'ReplayRefused') r:rtok
+('UNVERIFIED', 'Second') r:rtok
+('UNVERIFIED', 'Tick') r:rtok
+('UNVERIFIED', 'TokenStale') r:rtok
+('UNVERIFIED', 'TransportGone') r:rtok
+('UNVERIFIED', 'VerdictFail') r:rtok
+('UNVERIFIED', 'VerdictIgnored') r:rtok
+('UNVERIFIED', 'VerdictOk') r:rtok
+('UNVERIFIED', 'VerifyTimeout') r:rtok

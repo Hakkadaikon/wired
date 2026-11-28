@@ -1,0 +1,2 @@
+SURVIVOR x line=518 rewrite='reset gid to Init' MoqtChatRooms_host.cfg
+SURVIVOR x line=518 rewrite='reset gage to Init' MoqtChatRooms_host.cfg

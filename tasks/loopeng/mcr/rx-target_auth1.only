@@ -1,0 +1,2 @@
+SURVIVOR x line=416 rewrite='reset born to Init' MoqtChatRooms_auth1.cfg
+SURVIVOR x line=416 rewrite='reset seen to Init' MoqtChatRooms_auth1.cfg

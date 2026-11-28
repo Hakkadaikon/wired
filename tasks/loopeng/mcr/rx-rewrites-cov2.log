@@ -1,0 +1,19 @@
+===== remaining reset survivors on the cfg where their action fires (crefuse / cachefull / mix) 2026-11-25T10:11:01+09:00
+killed           and->or#118@8763 line=213 rewrite='reset seen to Init' MoqtChatRooms_crefuse.cfg:violation
+killed           and->or#118@8763 line=213 rewrite='reset born to Init' MoqtChatRooms_crefuse.cfg:violation
+killed           and->or#153@10548 line=259 rewrite='reset seen to Init' MoqtChatRooms_cachefull.cfg:violation
+killed           and->or#153@10548 line=259 rewrite='reset born to Init' MoqtChatRooms_cachefull.cfg:violation
+killed           and->or#164@10951 line=271 rewrite='reset seen to Init' MoqtChatRooms_cachefull.cfg:violation
+killed           and->or#164@10951 line=271 rewrite='reset born to Init' MoqtChatRooms_cachefull.cfg:violation
+killed           and->or#168@11246 line=278 rewrite='reset seen to Init' MoqtChatRooms_cachefull.cfg:violation
+killed           and->or#168@11246 line=278 rewrite='reset born to Init' MoqtChatRooms_cachefull.cfg:violation
+killed           and->or#172@11384 line=283 rewrite='reset seen to Init' MoqtChatRooms_cachefull.cfg:violation
+killed           and->or#172@11384 line=283 rewrite='reset born to Init' MoqtChatRooms_cachefull.cfg:violation
+killed           and->or#175@11507 line=288 rewrite='reset fresh to Init' MoqtChatRooms_cachefull.cfg:violation
+killed           and->or#175@11507 line=288 rewrite='reset why to Init' MoqtChatRooms_mix.cfg:violation
+killed           and->or#175@11507 line=288 rewrite='reset stok to Init' MoqtChatRooms_mix.cfg:violation
+killed           and->or#175@11507 line=288 rewrite='reset sreason to Init' MoqtChatRooms_mix.cfg:violation
+killed           and->or#250@16578 line=406 rewrite='reset why to Init' MoqtChatRooms_mix.cfg:violation
+killed           and->or#250@16578 line=406 rewrite='reset stok to Init' MoqtChatRooms_mix.cfg:violation
+killed           and->or#250@16578 line=406 rewrite='reset sreason to Init' MoqtChatRooms_mix.cfg:violation
+cov2-done

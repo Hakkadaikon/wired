@@ -1,0 +1,94 @@
+MoqtChatRooms mutation evidence index. CURRENT = round 3 (2026-11-25), on the FINAL MoqtChatRooms.tla
+(bornG ghost, independent TimeWaitsForDueEnds, TimeAdvances for every k). Rounds 1-2 are kept below as
+HISTORY; their numbers refer to older texts and are superseded.
+
+CURRENT (round 3, final text) ---------------------------------------------------------------------------
+Configurations: 13 (main, auth, replay, host, full, slots, limit, oracle, cachefull, crefuse, mix, wide, live).
+MoqtChatRooms_clock.cfg was identical to main and was removed (the clock rewrites now run on main).
+
+  baseline-runs.log ("baseline round 3")   13/13 No error
+  guard-mutants.log ("round 3")            G01-G48: 48/48 killed by the expected property
+                                           (G44 creation second not recorded -> HostEndValid via bornG;
+                                            G45-G48 one Due term removed each -> TimeWaitsForDueEnds)
+  tick-rewrites.log ("round 3")            T01-T06: 6/6 killed (main and limit)
+  MoqtChatRooms.reach.log ("round 3")      35/35 antecedents reachable; every header names the antecedent
+                                           formula and the property it witnesses (reach-summary.round3.txt)
+
+  rx-full.log  full regex oracle (plugin MUTATIONS) on the final text: 806 mutation sites, one TLC at a time.
+    cascade: main, auth, full, slots, replay, host, limit, cachefull; design-line survivors then crefuse, wide
+    (+ mix for Create/FreeSlot/Second/HostOpenSeen/HostEnded lines); Due-line survivors then _live;
+    Fairness/Spec/LiveSpec lines straight under _live; first-bullet, property-text and temporal-property-text
+    mutants judged on main only. A cfg that errors ends the cascade (the site goes to the rewrite stage).
+    The mutants that ran before the cascade was narrowed (first ~600 lines of the log) also ran _oracle /
+    _mix / _crefuse; their result lines show every cfg that ran.
+    result: killed 169, TIMEOUT 2, invalid 356, EQ-comment 9, EQ-first-bullet 52, EQ-property-text 49,
+            UNVERIFIED 151, SURVIVOR 18
+    SURVIVOR classification (all equivalent; none is a design hole):
+      algebraic: Min `<`->`\leq`, Max `>`->`\geq` (same value at equality)
+      Tick guard widened (lt->le x4, and->or x4 on the Tick enabling disjuncts, eq->neq on its verify clause):
+        only adds Tick steps that change nothing (every update is Min-saturated; free slots are not updated)
+      HostOpenSeen `ts > seen` -> `>=`: re-recording the same timestamp is a no-op
+      state space only shrinks: IsCreate `= NoSlot` -> `#` and CreateAllowed `rst = "free"` -> `#` (no room can
+        ever be created), Claim `spid = NoId` / `claim = NoSess` -> `#` (no id can ever be claimed)
+      refusal guard: JoinOpenRefused `Host(r) = h` -> `#` only changes which idle sessions are refused; the
+        room table is untouched (admission completeness is a P6 unit test, not a safety property)
+      TypeOK last conjunct (bornG range) /\ -> \/ : weakens TypeOK only (checker text)
+    TIMEOUT (counted killed by the oracle; classified here, not trusted as kills):
+      token tB row `t = "tB"` -> `#`: scenario data (token table), see the token-table class below
+      TokenStale `Expiry /\ fresh` -> `\/`: lets tokens go stale with Expiry = FALSE, i.e. the same behaviour as
+        the Expiry = TRUE cfgs (replay, oracle, cachefull), which pass; the blow-up is state space, not a property
+  rx-rewrites.log  meaningful rewrites of all 151 UNVERIFIED sites (incl. Create `born' = ...` eq->neq):
+    "forget the update" (v' = v) for primed-update sites on main, replay, auth, host;
+    "reset one frame variable to its Init value" (one variable at a time, ghosts excluded) on main, replay;
+    sites with no rule (Init conjuncts, token table, CHOOSE/LET heads, property text) are MANUAL and
+    covered by recheck2.log (Init one-variable-dirty, token-table swap, rtok rebinding, FreeSlot, seen resets).
+    survivors of the first pass were re-run where their action actually fires (rx-rewrites-cov.log: host for
+    born/seen/epoch and HostOpenSeen/Second, wide for why/sreason, auth for stok; rx-rewrites-cov2.log:
+    crefuse / cachefull / mix for the remaining refusal-, expiry- and host-event steps).
+    final per (site, rewrite), later runs override earlier survivors (rx-rewrites-final.txt):
+      495 rewrites: killed 430, SURVIVOR 37, UNVERIFIED 28
+    SURVIVOR classification (equivalent):
+      ghost bookkeeping only: Accept forgets accN; Create / FreeSlot / HostOpenSeen forget bornG, openMax, hend,
+        freeN (the checker's own copies, not hub state)
+      redundant reset: Create forgets resetting age/vage/seen/why/claim, FreeSlot forgets resetting
+        age/alone/empty/born/seen/vage/why/rtok - each field is reset by the other action as well (FreeSlot
+        zeroes the slot, Create assigns every field), and a free slot's fields are read only after Create
+      environment clock: epoch reset to 0 in Create/JoinTok/Evict/TokenStale/Verdict*, Second forgets to
+        advance epoch - the wall clock is the environment, not hub state; creation seconds stay consistent
+        with the checker copy (bornG = born)
+      shrink: Evict forgets cache, TokenStale forgets fresh (no eviction / no expiry)
+      duplicate verdict: VerdictOk / VerdictIgnored forget to remove the request (a second delivery is
+        dropped by Matches)
+      session state without room effect: Refuse forgets sst/sreason (refused session stays idle; SETUP timeout,
+        outside the model), TransportGone forgets sst (closing vs gone after the close was sent)
+    UNVERIFIED (28): reset rtok of every slot to NoTok (Tok(NoTok) undefined for an occupied slot) in 27 actions,
+      and FreeSlot forgetting rst (ending slot left with NoTok). Meaningful rewrites in recheck2.log: rtok
+      rebound to another token in every one of those actions (T-*, 26/26 killed) and FreeSlot that counts a free
+      without freeing (F-405, killed).
+  recheck2.log ("round 3 (final spec)", "round 3 continued", "rtok rebinding extended")
+    Init one variable dirty: killed mem, claim, stok, spid, cache, pend, admitted, accN, freeN, endedI;
+      survivors are fields of a free slot (rtok, rinst, age, alone, empty, vage, seen, why, born, hend, openMax,
+      bornG: assigned by Create before being read), sst all gone / fresh all FALSE / epoch at TsMax (shrink),
+      sroom / sreason / shost of an idle session (assigned before being read); rst = ending without a token is
+      not representable (UNVERIFIED, structural)
+    token table K-*: K-tA1 timed out under _host (not counted as a kill); K-tA2 .. K-tR survived on main,
+      auth and replay (the host cfg was dropped for them after the timeout) - token-table class below
+    rtok rebinding T-*: 26/26 killed (every action that keeps rtok in its frame)
+    FreeSlot F-405: killed; seen resets S-* (Expired/TokenStale/Evict/CacheFull on cachefull, CreateRefused on
+      crefuse): 5/5 killed
+
+Token-table class (K-*, eq->neq on `t = "..."` rows): a different record for a token id is a different
+scenario, not a different design; the invariants must hold for any token data, so these are expected to
+pass (K-tA1 timed out on the larger host cfg as the state space grew; K-tA2..K-tR survived on
+main / auth / replay). Neither outcome is counted as a kill.
+
+HISTORY (superseded) -------------------------------------------------------------------------------------
+Round 1 (first spec): regex oracle 642 sites on the round-1 text, guard mutants G01-G34, rewrite sweeps;
+  findings led to EndJustified, EndReasonStable, CloseJustified, SessionsOneShot, TimersMonotone,
+  CacheHoldsVerified, VerifyResolves, VerifyClock, TimeAdvances, ClocksTickTogether, ClocksMonotone,
+  FreshMonotone, ActiveHasNoReason.
+Round 2 (review 1): Q6 (refused token not spent), openMax ghost, VerifyingHasRequest, WF on EndAlone /
+  EndEmpty with urgent due ends, timestamps vs creation second; guard mutants G01-G43 and the reviewer's
+  unverified classes re-run on the round-2 text (14 cfg files then, one of them the duplicate _clock).
+  The round-2 note "all evidence re-run on the FINAL text" was not accurate: the regex oracle had not been
+  re-run on that text. Round 3 above is the first full regex oracle on the final text.

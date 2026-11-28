@@ -1,0 +1,3 @@
+===== reset rewrites that survived main/replay, re-run on host (TsMax 2), auth, wide 2026-11-25T09:17:32+09:00
+SURVIVOR         and->or#112@8480 line=207 rewrite='reset epoch to Init' MoqtChatRooms_host.cfg:pass MoqtChatRooms_auth.cfg:pass MoqtChatRooms_wide.cfg:pass
+SURVIVOR         and->or#118@8763 line=213 rewrite='reset seen to Init' MoqtChatRooms_host.cfg:pass MoqtChatRooms_auth.cfg:pass MoqtChatRooms_wide.cfg:pass

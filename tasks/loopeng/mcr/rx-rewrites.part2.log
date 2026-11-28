@@ -1,0 +1,17 @@
+===== resumed with cfgs main, auth, replay, host 2026-11-25T05:53:07+09:00
+===== resumed with cfgs main, auth, replay, host 2026-11-25T05:53:19+09:00
+SURVIVOR         eq->neq#74@7126 line=174 rewrite='forget sreason' update' MoqtChatRooms.cfg:pass MoqtChatRooms_auth.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass
+killed           eq->neq#76@7238 line=178 rewrite='forget rst' update' MoqtChatRooms.cfg:violation
+killed           eq->neq#78@7279 line=179 rewrite='forget why' update' MoqtChatRooms.cfg:violation
+killed           eq->neq#80@7316 line=180 rewrite='forget endedI' update' MoqtChatRooms.cfg:violation
+killed           eq->neq#84@7787 line=191 rewrite='forget rst' update' MoqtChatRooms.cfg:violation
+UNVERIFIED       eq->neq#86@7835 line=192 rewrite='forget rtok' update' MoqtChatRooms.cfg:error MoqtChatRooms_auth.cfg:error MoqtChatRooms_replay.cfg:error MoqtChatRooms_host.cfg:error
+killed           eq->neq#88@7875 line=193 rewrite='forget rinst' update' MoqtChatRooms.cfg:violation
+SURVIVOR         eq->neq#90@7939 line=195 rewrite='forget claim' update' MoqtChatRooms.cfg:pass MoqtChatRooms_auth.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass
+SURVIVOR         eq->neq#92@8000 line=196 rewrite='forget age' update' MoqtChatRooms.cfg:pass MoqtChatRooms_auth.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass
+SURVIVOR         eq->neq#94@8038 line=197 rewrite='forget vage' update' MoqtChatRooms.cfg:pass MoqtChatRooms_auth.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass
+SURVIVOR         eq->neq#96@8077 line=198 rewrite='forget seen' update' MoqtChatRooms.cfg:pass MoqtChatRooms_auth.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass
+SURVIVOR         eq->neq#98@8115 line=199 rewrite='forget why' update' MoqtChatRooms.cfg:pass MoqtChatRooms_auth.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass
+killed           eq->neq#100@8158 line=200 rewrite='forget born' update' MoqtChatRooms.cfg:pass MoqtChatRooms_auth.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:violation
+SURVIVOR         eq->neq#102@8201 line=201 rewrite='forget hend' update' MoqtChatRooms.cfg:pass MoqtChatRooms_auth.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass
+SURVIVOR         eq->neq#104@8243 line=202 rewrite='forget openMax' update' MoqtChatRooms.cfg:pass MoqtChatRooms_auth.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass

@@ -1,0 +1,20 @@
+# 1185 mutants on /home/hakkadaikon/repos/hakkadaikon/wired/tasks/loopeng/MoqtChatRooms.tla
+killed     gt->ge#116@31559 line=700 region=property :: /\ (ts > openMax[r] => ENABLED HostOpenSeen(r, ts)) :: main:violation
+UNVERIFIED eq->neq#231@23686 line=523 region=design :: /\ seen' = [seen EXCEPT ![r] = ts] :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:error
+invalid    eq->neq#232@23706 line=523 region=design :: /\ seen' = [seen EXCEPT ![r] = ts] :: main:invalid
+UNVERIFIED eq->neq#233@23726 line=524 region=design :: /\ openMax' = [openMax EXCEPT ![r] = Max(@, ts)] :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:error
+invalid    eq->neq#234@23749 line=524 region=design :: /\ openMax' = [openMax EXCEPT ![r] = Max(@, ts)] :: main:invalid
+invalid    and->or#306@23620 line=522 region=design :: /\ ts <= epoch + Skew   \* open: not beyond now + skew :: main:invalid
+invalid    and->or#307@23677 line=523 region=design :: /\ seen' = [seen EXCEPT ![r] = ts] :: main:invalid
+invalid    and->or#308@23714 line=524 region=design :: /\ openMax' = [openMax EXCEPT ![r] = Max(@, ts)] :: main:invalid
+invalid    and->or#313@24193 line=532 region=design :: /\ ts <= epoch + Skew   \* ended: not beyond now + skew :: main:invalid
+invalid    and->or#383@31503 line=699 region=property :: Active(r) /\ ts >= bornG[r] /\ ts <= epoch + Skew => :: main:invalid
+invalid    and->or#384@31521 line=699 region=property :: Active(r) /\ ts >= bornG[r] /\ ts <= epoch + Skew => :: main:invalid
+EQ-first-bullet and->or#385@31552 line=700 region=property :: /\ (ts > openMax[r] => ENABLED HostOpenSeen(r, ts)) :: main:pass
+EQ-property-text and->or#386@31610 line=701 region=property :: /\ (ts >= openMax[r] => ENABLED HostEnded(r, ts)) :: main:pass
+killed     plus->minus#10@23635 line=522 region=design :: /\ ts <= epoch + Skew   \* open: not beyond now + skew :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:violation
+EQ-comment plus->minus#11@23668 line=522 :: /\ ts <= epoch + Skew   \* open: not beyond now + skew
+killed     plus->minus#12@24208 line=532 region=design :: /\ ts <= epoch + Skew   \* ended: not beyond now + skew :: main:violation
+EQ-comment plus->minus#13@24242 line=532 :: /\ ts <= epoch + Skew   \* ended: not beyond now + skew
+EQ-property-text plus->minus#20@31536 line=699 region=property :: Active(r) /\ ts >= bornG[r] /\ ts <= epoch + Skew => :: main:pass
+rx-done

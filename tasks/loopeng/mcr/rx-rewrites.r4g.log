@@ -1,0 +1,18 @@
+===== round 4 S-056 ruling: rewrites of rx-full.r4g UNVERIFIED (forget on _gone then main; reset on _gone) 2026-11-27T13:13:03+09:00
+MANUAL           eq->neq#60@7954 line=168 :: /\ evicted = {}
+MANUAL           eq->neq#106@10999 line=243 :: IF r = NoSlot \/ rst[r] = "ending" THEN IF Recently(q) THEN "gone" ELSE "nosuch"
+MANUAL           eq->neq#354@34781 line=771 :: THEN CHOOSE x \in Slots : rst[x] # "free" /\ Tok(rtok[x]).room = q ELSE NoSlot
+MANUAL           eq->neq#357@35049 line=775 :: gone == r = NoSlot \/ rst[r] = "ending" IN
+MANUAL           and->or#81@7943 line=168 :: /\ evicted = {}
+MANUAL           and->or#419@34675 line=770 :: r == IF \E x \in Slots : rst[x] # "free" /\ Tok(rtok[x]).room = q
+killed           eq->neq#81@9720 line=210 rewrite='forget gid' update' MoqtChatRooms_gone.cfg:violation
+SURVIVOR         eq->neq#83@9772 line=211 rewrite='forget gage' update' MoqtChatRooms_gone.cfg:pass MoqtChatRooms.cfg:pass
+killed           eq->neq#85@9818 line=212 rewrite='forget gnext' update' MoqtChatRooms_gone.cfg:violation
+SURVIVOR         eq->neq#117@11746 line=259 rewrite='forget lastEnd' update' MoqtChatRooms_gone.cfg:pass MoqtChatRooms.cfg:pass
+SURVIVOR         eq->neq#120@11833 line=260 rewrite='forget evicted' update' MoqtChatRooms_gone.cfg:pass MoqtChatRooms.cfg:pass
+SURVIVOR         eq->neq#228@22046 line=491 rewrite='forget evicted' update' MoqtChatRooms_gone.cfg:pass MoqtChatRooms.cfg:pass
+rw-r4g-done
+===== ring-only rewrites on _ring 2026-11-27T13:47:08+09:00
+killed           eq->neq#83@9772 line=211 rewrite='forget gage' update' MoqtChatRooms_ring.cfg:violation
+killed           eq->neq#120@11833 line=260 rewrite='forget evicted' update' MoqtChatRooms_ring.cfg:violation
+rw-r4g-ring-done

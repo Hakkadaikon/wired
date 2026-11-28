@@ -1,0 +1,19 @@
+# 1178 mutants on /home/hakkadaikon/repos/hakkadaikon/wired/tasks/loopeng/MoqtChatRooms.tla
+invalid    gt->ge#120@32916 line=728 region=property :: [] why'[r] = "host"  -> hend'[r] >= bornG[r] /\ hend'[r] >= openMax[r] :: main:invalid
+UNVERIFIED eq->neq#231@23686 line=523 region=design :: /\ seen' = [seen EXCEPT ![r] = ts] :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:error
+invalid    eq->neq#232@23706 line=523 region=design :: /\ seen' = [seen EXCEPT ![r] = ts] :: main:invalid
+UNVERIFIED eq->neq#233@23726 line=524 region=design :: /\ openMax' = [openMax EXCEPT ![r] = Max(@, ts)] :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:error
+invalid    eq->neq#234@23749 line=524 region=design :: /\ openMax' = [openMax EXCEPT ![r] = Max(@, ts)] :: main:invalid
+killed     eq->neq#322@32905 line=728 region=property :: [] why'[r] = "host"  -> hend'[r] >= bornG[r] /\ hend'[r] >= openMax[r] :: main:violation
+invalid    and->or#306@23620 line=522 region=design :: /\ ts <= epoch + Skew   \* open: not beyond now + skew :: main:invalid
+invalid    and->or#307@23677 line=523 region=design :: /\ seen' = [seen EXCEPT ![r] = ts] :: main:invalid
+invalid    and->or#308@23714 line=524 region=design :: /\ openMax' = [openMax EXCEPT ![r] = Max(@, ts)] :: main:invalid
+invalid    and->or#313@24193 line=532 region=design :: /\ ts <= epoch + Skew   \* ended: not beyond now + skew :: main:invalid
+invalid    and->or#381@30945 line=689 region=property :: hend[r] >= bornG[r] /\ hend[r] >= openMax[r] /\ hend[r] <= epoch + Ske :: main:invalid
+invalid    and->or#382@30970 line=689 region=property :: hend[r] >= bornG[r] /\ hend[r] >= openMax[r] /\ hend[r] <= epoch + Ske :: main:invalid
+invalid    and->or#393@32939 line=728 region=property :: [] why'[r] = "host"  -> hend'[r] >= bornG[r] /\ hend'[r] >= openMax[r] :: main:invalid
+invalid    and->or#394@32965 line=728 region=property :: [] why'[r] = "host"  -> hend'[r] >= bornG[r] /\ hend'[r] >= openMax[r] :: main:invalid
+SURVIVOR   plus->minus#10@23635 line=522 region=design :: /\ ts <= epoch + Skew   \* open: not beyond now + skew :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:pass _limit:pass _cachefull:pass _mix:pass
+EQ-comment plus->minus#11@23668 line=522 :: /\ ts <= epoch + Skew   \* open: not beyond now + skew
+rx-done
+# (round 6) rx_full stopped by hand after plus->minus#11: the run was cut to add HostNewsHonoured; lines 522/532 re-judged in rx-full.r6b.log

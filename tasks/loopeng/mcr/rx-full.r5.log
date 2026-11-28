@@ -1,0 +1,64 @@
+# 1169 mutants on /home/hakkadaikon/repos/hakkadaikon/wired/tasks/loopeng/MoqtChatRooms.tla
+SURVIVOR   lt->le#4@12119 line=263 region=design :: THEN (IF gid[gnext] # NoRoom /\ gage[gnext] < Gone THEN evicted \cup { :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:pass _limit:pass _cachefull:pass _gone:pass
+invalid    gt->ge#157@41502 line=877 region=property :: PendDrains == \A p \in [slot : Slots, inst : Sessions, tok : TokIds] : :: main:invalid
+UNVERIFIED eq->neq#121@12038 line=262 region=design :: /\ evicted' = IF rst[r] = "live" :: main:error
+SURVIVOR   eq->neq#122@12050 line=262 region=design :: /\ evicted' = IF rst[r] = "live" :: main:pass _auth:pass _full:pass _slots:pass _replay:pass _host:pass _limit:pass _cachefull:pass _gone:pass
+killed     eq->neq#325@32718 line=727 region=property :: IF rst[r] # "live" THEN gid' = gid /\ gage' = gage /\ gnext' = gnext :: main:violation
+killed     eq->neq#326@32733 line=727 region=property :: IF rst[r] # "live" THEN gid' = gid /\ gage' = gage /\ gnext' = gnext :: main:violation
+killed     eq->neq#327@32750 line=727 region=property :: IF rst[r] # "live" THEN gid' = gid /\ gage' = gage /\ gnext' = gnext :: main:violation
+killed     eq->neq#328@32881 line=729 region=property :: /\ gid'[gnext] = RoomId(r) /\ gage'[gnext] = 0 :: main:violation
+killed     eq->neq#329@32909 line=729 region=property :: /\ gid'[gnext] = RoomId(r) /\ gage'[gnext] = 0 :: main:violation
+killed     eq->neq#330@32966 line=730 region=property :: /\ \A j \in GSlots \ {gnext} : gid'[j] = gid[j] /\ gage'[j] = gage[j] :: main:violation
+killed     eq->neq#331@32987 line=730 region=property :: /\ \A j \in GSlots \ {gnext} : gid'[j] = gid[j] /\ gage'[j] = gage[j] :: main:violation
+killed     eq->neq#332@33021 line=731 region=property :: /\ gnext' = IF gnext = GoneCap THEN 1 ELSE gnext + 1]_vars :: main:violation
+killed     eq->neq#333@33032 line=731 region=property :: /\ gnext' = IF gnext = GoneCap THEN 1 ELSE gnext + 1]_vars :: main:violation
+killed     eq->neq#334@33272 line=736 region=property :: [][\/ gid' = gid /\ gage' = gage /\ gnext' = gnext :: main:violation
+killed     eq->neq#335@33287 line=736 region=property :: [][\/ gid' = gid /\ gage' = gage /\ gnext' = gnext :: main:violation
+killed     eq->neq#336@33304 line=736 region=property :: [][\/ gid' = gid /\ gage' = gage /\ gnext' = gnext :: main:violation
+killed     eq->neq#337@33361 line=737 region=property :: \/ /\ \E r \in Slots : Active(r) /\ rst'[r] = "ending" :: main:violation
+killed     eq->neq#338@33433 line=738 region=property :: /\ \E j \in GSlots : \A k \in GSlots \ {j} : gid'[k] = gid[k] /\ gage' :: main:violation
+killed     eq->neq#339@33454 line=738 region=property :: /\ \E j \in GSlots : \A k \in GSlots \ {j} : gid'[k] = gid[k] /\ gage' :: main:violation
+killed     eq->neq#340@33480 line=739 region=property :: \/ /\ gid' = gid /\ gnext' = gnext :: main:violation
+killed     eq->neq#341@33496 line=739 region=property :: \/ /\ gid' = gid /\ gnext' = gnext :: main:violation
+killed     eq->neq#423@40198 line=855 region=property :: /\ \/ age[r] = Life :: main:violation
+killed     eq->neq#424@40228 line=856 region=property :: \/ alone[r] = Alone :: main:violation
+killed     eq->neq#425@40259 line=857 region=property :: \/ empty[r] = Grace :: main:violation
+killed     eq->neq#426@40288 line=858 region=property :: \/ rst[r] = "verifying" /\ vage[r] = VerifyTO) :: main:violation
+killed     eq->neq#427@40313 line=858 region=property :: \/ rst[r] = "verifying" /\ vage[r] = VerifyTO) :: main:violation
+killed     eq->neq#428@40378 line=859 region=property :: => /\ \A x \in Slots : Occupied(x) /\ rinst'[x] = rinst[x] /\ mem'[x]  :: main:violation
+killed     eq->neq#429@40400 line=859 region=property :: => /\ \A x \in Slots : Occupied(x) /\ rinst'[x] = rinst[x] /\ mem'[x]  :: main:violation
+killed     eq->neq#430@40436 line=860 region=property :: /\ age'[x] = age[x] /\ alone'[x] = alone[x] :: main:violation
+killed     eq->neq#431@40458 line=860 region=property :: /\ age'[x] = age[x] /\ alone'[x] = alone[x] :: main:violation
+killed     eq->neq#432@40495 line=861 region=property :: /\ empty'[x] = empty[x] /\ vage'[x] = vage[x] :: main:violation
+killed     eq->neq#433@40518 line=861 region=property :: /\ empty'[x] = empty[x] /\ vage'[x] = vage[x] :: main:violation
+UNVERIFIED and->or#127@12026 line=262 region=design :: /\ evicted' = IF rst[r] = "live" :: main:error
+killed     and->or#128@12104 line=263 region=design :: THEN (IF gid[gnext] # NoRoom /\ gage[gnext] < Gone THEN evicted \cup { :: main:violation
+UNVERIFIED and->or#354@27196 line=603 region=timing :: /\ \A p \in [slot : Slots, inst : Sessions, tok : TokIds] : :: _live:error
+invalid    and->or#392@32724 line=727 region=property :: IF rst[r] # "live" THEN gid' = gid /\ gage' = gage /\ gnext' = gnext :: main:invalid
+invalid    and->or#393@32740 line=727 region=property :: IF rst[r] # "live" THEN gid' = gid /\ gage' = gage /\ gnext' = gnext :: main:invalid
+EQ-first-bullet and->or#394@32866 line=729 region=property :: /\ gid'[gnext] = RoomId(r) /\ gage'[gnext] = 0 :: main:pass
+EQ-property-text and->or#395@32893 line=729 region=property :: /\ gid'[gnext] = RoomId(r) /\ gage'[gnext] = 0 :: main:pass
+EQ-property-text and->or#396@32927 line=730 region=property :: /\ \A j \in GSlots \ {gnext} : gid'[j] = gid[j] /\ gage'[j] = gage[j] :: main:pass
+EQ-property-text and->or#397@32975 line=730 region=property :: /\ \A j \in GSlots \ {gnext} : gid'[j] = gid[j] /\ gage'[j] = gage[j] :: main:pass
+EQ-property-text and->or#398@33011 line=731 region=property :: /\ gnext' = IF gnext = GoneCap THEN 1 ELSE gnext + 1]_vars :: main:pass
+invalid    and->or#399@33278 line=736 region=property :: [][\/ gid' = gid /\ gage' = gage /\ gnext' = gnext :: main:invalid
+invalid    and->or#400@33294 line=736 region=property :: [][\/ gid' = gid /\ gage' = gage /\ gnext' = gnext :: main:invalid
+EQ-property-text and->or#401@33320 line=737 region=property :: \/ /\ \E r \in Slots : Active(r) /\ rst'[r] = "ending" :: main:pass
+EQ-property-text and->or#402@33350 line=737 region=property :: \/ /\ \E r \in Slots : Active(r) /\ rst'[r] = "ending" :: main:pass
+EQ-first-bullet and->or#403@33380 line=738 region=property :: /\ \E j \in GSlots : \A k \in GSlots \ {j} : gid'[k] = gid[k] /\ gage' :: main:pass
+EQ-property-text and->or#404@33442 line=738 region=property :: /\ \E j \in GSlots : \A k \in GSlots \ {j} : gid'[k] = gid[k] /\ gage' :: main:pass
+EQ-property-text and->or#405@33472 line=739 region=property :: \/ /\ gid' = gid /\ gnext' = gnext :: main:pass
+EQ-property-text and->or#406@33486 line=739 region=property :: \/ /\ gid' = gid /\ gnext' = gnext :: main:pass
+EQ-first-bullet and->or#497@40164 line=854 region=property :: /\ Active(r) :: main:pass
+killed     and->or#498@40185 line=855 region=property :: /\ \/ age[r] = Life :: main:violation
+killed     and->or#499@40302 line=858 region=property :: \/ rst[r] = "verifying" /\ vage[r] = VerifyTO) :: main:violation
+EQ-property-text and->or#500@40333 line=859 region=property :: => /\ \A x \in Slots : Occupied(x) /\ rinst'[x] = rinst[x] /\ mem'[x]  :: main:pass
+invalid    and->or#501@40365 line=859 region=property :: => /\ \A x \in Slots : Occupied(x) /\ rinst'[x] = rinst[x] /\ mem'[x]  :: main:invalid
+invalid    and->or#502@40389 line=859 region=property :: => /\ \A x \in Slots : Occupied(x) /\ rinst'[x] = rinst[x] /\ mem'[x]  :: main:invalid
+EQ-first-bullet and->or#503@40425 line=860 region=property :: /\ age'[x] = age[x] /\ alone'[x] = alone[x] :: main:pass
+EQ-property-text and->or#504@40445 line=860 region=property :: /\ age'[x] = age[x] /\ alone'[x] = alone[x] :: main:pass
+invalid    and->or#505@40482 line=861 region=property :: /\ empty'[x] = empty[x] /\ vage'[x] = vage[x] :: main:invalid
+EQ-property-text and->or#506@40506 line=861 region=property :: /\ empty'[x] = empty[x] /\ vage'[x] = vage[x] :: main:pass
+EQ-first-bullet and->or#507@40536 line=862 region=property :: /\ \A j \in GSlots : gage'[j] \in {gage[j], 0}]_vars :: main:pass
+killed     plus->minus#14@33060 line=731 region=property :: /\ gnext' = IF gnext = GoneCap THEN 1 ELSE gnext + 1]_vars :: main:violation
+rx-done

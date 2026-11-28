@@ -1,0 +1,62 @@
+===== round 3 rewrites of the final-text oracle's UNVERIFIED sites 2026-11-25T05:40:16+09:00
+MANUAL           eq->neq#3@1729 line=38 :: CASE t = "tA1" -> T("p1", "A", "p1", TRUE,  "open", "d1")  \* p1 creates A
+MANUAL           eq->neq#4@1806 line=39 :: [] t = "tA2" -> T("p1", "A", "p1", TRUE,  "open", "d1")  \* p1 re-signs (reconnect / re-create)
+MANUAL           eq->neq#6@1988 line=41 :: [] t = "tJ"  -> T("p1", "B", "p2", FALSE, "open", "d1")  \* p1 joins B
+MANUAL           eq->neq#7@2063 line=42 :: [] t = "tXA" -> T("pX", "A", "pX", TRUE,  "open", "d1")  \* pX re-creates A, claims d1
+MANUAL           eq->neq#8@2154 line=43 :: [] t = "tXB" -> T("pX", "B", "p2", FALSE, "open", "d1")  \* pX joins auth B
+MANUAL           eq->neq#9@2234 line=44 :: [] t = "tP"  -> T("p1", "C", "p1", TRUE,  "open", "d2")  \* p1 second room, claims d2
+MANUAL           eq->neq#10@2324 line=45 :: [] t = "tH"  -> T("pX", "C", "p1", TRUE,  "open", "d2")  \* pX creates C for host p1
+MANUAL           eq->neq#11@4262 line=93 :: /\ rst = [r \in Slots |-> "free"]
+MANUAL           eq->neq#12@4299 line=94 :: /\ rtok = [r \in Slots |-> NoTok]
+MANUAL           eq->neq#13@4336 line=95 :: /\ rinst = [r \in Slots |-> NoSess]
+MANUAL           eq->neq#14@4372 line=96 :: /\ mem = [r \in Slots |-> {}]
+MANUAL           eq->neq#15@4406 line=97 :: /\ claim = [r \in Slots |-> [i \in PIds |-> NoSess]]
+MANUAL           eq->neq#16@4459 line=98 :: /\ age = [r \in Slots |-> 0]
+MANUAL           eq->neq#17@4492 line=99 :: /\ alone = [r \in Slots |-> Off]
+MANUAL           eq->neq#18@4527 line=100 :: /\ empty = [r \in Slots |-> Off]
+MANUAL           eq->neq#19@4561 line=101 :: /\ vage = [r \in Slots |-> 0]
+MANUAL           eq->neq#20@4593 line=102 :: /\ seen = [r \in Slots |-> 0]
+MANUAL           eq->neq#21@4624 line=103 :: /\ why = [r \in Slots |-> "none"]
+MANUAL           eq->neq#22@4661 line=104 :: /\ born = [r \in Slots |-> 0]
+MANUAL           eq->neq#23@4692 line=105 :: /\ sst = [s \in Sessions |-> "idle"]
+MANUAL           eq->neq#24@4733 line=106 :: /\ sroom = [s \in Sessions |-> NoSlot]
+MANUAL           eq->neq#25@4773 line=107 :: /\ stok = [s \in Sessions |-> NoTok]
+MANUAL           eq->neq#26@4812 line=108 :: /\ spid = [s \in Sessions |-> NoId]
+MANUAL           eq->neq#27@4853 line=109 :: /\ sreason = [s \in Sessions |-> ""]
+MANUAL           eq->neq#28@4890 line=110 :: /\ shost = [s \in Sessions |-> "nohost"]
+MANUAL           eq->neq#29@4933 line=111 :: /\ cache = {}
+MANUAL           eq->neq#30@4949 line=112 :: /\ fresh = [t \in TokIds |-> TRUE]
+MANUAL           eq->neq#31@4985 line=113 :: /\ pend = {}
+MANUAL           eq->neq#32@5001 line=114 :: /\ epoch = 0
+MANUAL           eq->neq#33@5019 line=115 :: /\ admitted = {}
+MANUAL           eq->neq#34@5034 line=116 :: /\ accN = [t \in TokIds |-> 0]
+MANUAL           eq->neq#35@5068 line=117 :: /\ freeN = [s \in Sessions |-> 0]
+MANUAL           eq->neq#36@5105 line=118 :: /\ endedI = {}
+MANUAL           eq->neq#37@5120 line=119 :: /\ hend = [r \in Slots |-> 0]
+MANUAL           eq->neq#38@5155 line=120 :: /\ openMax = [r \in Slots |-> 0]
+MANUAL           eq->neq#39@5188 line=121 :: /\ bornG = [r \in Slots |-> 0]
+MANUAL           eq->neq#41@5691 line=134 :: THEN CHOOSE r \in Slots : Occupied(r) /\ RoomId(r) = q
+MANUAL           eq->neq#83@7762 line=190 :: /\ LET r == CHOOSE x \in Slots : rst[x] = "free" IN
+MANUAL           eq->neq#127@11739 line=294 :: /\ sst[s] = "member" /\ Active(r) /\ spid[s] = NoId /\ claim[r][i] = NoSess
+MANUAL           eq->neq#134@12167 line=303 :: /\ sst[s] = "member" /\ Active(r) /\ spid[s] = NoId
+MANUAL           eq->neq#222@20674 line=504 :: /\ \A s \in Sessions : sst[s] = "member" => s \in mem[sroom[s]]
+MANUAL           eq->neq#231@21508 line=528 :: \A r \in Slots : rst[r] = "live" => <<Dom(r), Host(r)>> \in Owns
+MANUAL           and->or#57@5179 line=121 :: /\ bornG = [r \in Slots |-> 0]
+MANUAL           and->or#58@5610 line=133 :: SlotOf(q) == IF \E r \in Slots : Occupied(r) /\ RoomId(r) = q
+MANUAL           and->or#77@6714 line=160 :: /\ ~\E r \in Slots : Active(r) /\ (Host(r) = Tok(t).pk \/ Dom(r) = Tok(t).dom)
+MANUAL           and->or#95@7722 line=190 :: /\ LET r == CHOOSE x \in Slots : rst[x] = "free" IN
+MANUAL           and->or#110@8432 line=205 :: /\ Admit(s, r, t, Tok(t).host)
+MANUAL           and->or#125@9046 line=220 :: /\ Admit(s, r, t, Tok(t).host)
+MANUAL           and->or#291@19750 line=482 :: LiveSpec == Spec /\ \A r \in Slots :
+MANUAL           and->or#314@21687 line=534 :: /\ \A r \in Slots : Occupied(r) /\ Mode(r) = "auth" =>
+killed           eq->neq#42@5976 line=141 rewrite='forget cache' update' MoqtChatRooms.cfg:violation
+killed           eq->neq#43@6008 line=142 rewrite='forget admitted' update' MoqtChatRooms.cfg:violation
+SURVIVOR         eq->neq#44@6039 line=143 rewrite='forget accN' update' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass MoqtChatRooms_auth.cfg:pass MoqtChatRooms_full.cfg:pass MoqtChatRooms_limit.cfg:pass MoqtChatRooms_cachefull.cfg:pass
+killed           eq->neq#46@6184 line=147 rewrite='forget mem' update' MoqtChatRooms.cfg:violation
+killed           eq->neq#48@6220 line=148 rewrite='forget alone' update' MoqtChatRooms.cfg:violation
+killed           eq->neq#51@6294 line=149 rewrite='forget empty' update' MoqtChatRooms.cfg:violation
+killed           eq->neq#64@6917 line=168 rewrite='forget sst' update' MoqtChatRooms.cfg:violation
+killed           eq->neq#66@6960 line=169 rewrite='forget shost' update' MoqtChatRooms.cfg:violation
+killed           eq->neq#68@6998 line=170 rewrite='forget sroom' update' MoqtChatRooms.cfg:violation
+killed           eq->neq#70@7035 line=171 rewrite='forget stok' update' MoqtChatRooms.cfg:violation
+SURVIVOR         eq->neq#72@7083 line=173 rewrite='forget sst' update' MoqtChatRooms.cfg:pass MoqtChatRooms_replay.cfg:pass MoqtChatRooms_host.cfg:pass MoqtChatRooms_auth.cfg:pass MoqtChatRooms_full.cfg:pass MoqtChatRooms_limit.cfg:pass MoqtChatRooms_cachefull.cfg:pass

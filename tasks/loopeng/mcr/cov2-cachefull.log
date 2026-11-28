@@ -1,0 +1,9 @@
+SURVIVOR         and->or#153@10548 line=259 rewrite='reset seen to Init' MoqtChatRooms_host.cfg:pass
+SURVIVOR         and->or#153@10548 line=259 rewrite='reset born to Init' MoqtChatRooms_host.cfg:pass
+SURVIVOR         and->or#164@10951 line=271 rewrite='reset seen to Init' MoqtChatRooms_host.cfg:pass
+SURVIVOR         and->or#164@10951 line=271 rewrite='reset born to Init' MoqtChatRooms_host.cfg:pass
+SURVIVOR         and->or#168@11246 line=278 rewrite='reset seen to Init' MoqtChatRooms_host.cfg:pass
+SURVIVOR         and->or#168@11246 line=278 rewrite='reset born to Init' MoqtChatRooms_host.cfg:pass
+SURVIVOR         and->or#172@11384 line=283 rewrite='reset seen to Init' MoqtChatRooms_host.cfg:pass
+SURVIVOR         and->or#172@11384 line=283 rewrite='reset born to Init' MoqtChatRooms_host.cfg:pass
+SURVIVOR         and->or#175@11507 line=288 rewrite='reset fresh to Init' MoqtChatRooms_host.cfg:pass

@@ -1,0 +1,44 @@
+Picked up JAVA_TOOL_OPTIONS: -Xmx768m
+TLC2 Version 2026.10.24.013619 (rev: 2ef2af8)
+Warning: Please run the Java VM, which executes TLC with a throughput optimized garbage collector, by passing the "-XX:+UseParallelGC" property.
+(Use the -nowarning option to disable this warning.)
+Running breadth-first search Model-Checking with fp 4 and seed 634170914341866728 with 1 worker on 4 cores with 768MB heap and 64MB offheap memory [pid: 1376497] (Linux 6.8.0-149-generic amd64, N/A 21.0.12.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/hakkadaikon/repos/hakkadaikon/wired/tasks/loopeng/MoqtChatRooms.tla
+Parsing file /tmp/tlc-8217777886582354251/Integers.tla (jar:file:/nix/store/y10xjkjzb0wdqvf17w3aqi55xzpcfqig-tlaplus-1.8.0/share/tlaplus/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Parsing file /tmp/tlc-8217777886582354251/FiniteSets.tla (jar:file:/nix/store/y10xjkjzb0wdqvf17w3aqi55xzpcfqig-tlaplus-1.8.0/share/tlaplus/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file /tmp/tlc-8217777886582354251/TLC.tla (jar:file:/nix/store/y10xjkjzb0wdqvf17w3aqi55xzpcfqig-tlaplus-1.8.0/share/tlaplus/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file /tmp/tlc-8217777886582354251/_TLCTrace.tla (jar:file:/nix/store/y10xjkjzb0wdqvf17w3aqi55xzpcfqig-tlaplus-1.8.0/share/tlaplus/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file /tmp/tlc-8217777886582354251/Naturals.tla (jar:file:/nix/store/y10xjkjzb0wdqvf17w3aqi55xzpcfqig-tlaplus-1.8.0/share/tlaplus/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /tmp/tlc-8217777886582354251/Sequences.tla (jar:file:/nix/store/y10xjkjzb0wdqvf17w3aqi55xzpcfqig-tlaplus-1.8.0/share/tlaplus/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file /tmp/tlc-8217777886582354251/TLCExt.tla (jar:file:/nix/store/y10xjkjzb0wdqvf17w3aqi55xzpcfqig-tlaplus-1.8.0/share/tlaplus/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Semantic processing of module Naturals
+Semantic processing of module Integers
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module MoqtChatRooms
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module MoqtChatRooms
+Starting... (2026-11-27 14:25:24)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-27 14:25:25.
+Progress(6) at 2026-11-27 14:25:28: 26,118 states generated (26,118 s/min), 9,260 distinct states found (9,260 ds/min), 6,950 states left on queue.
+Progress(9) at 2026-11-27 14:26:28: 816,992 states generated (790,874 s/min), 227,497 distinct states found (218,237 ds/min), 84,776 states left on queue.
+Progress(11) at 2026-11-27 14:27:28: 1,654,747 states generated (837,755 s/min), 478,200 distinct states found (250,703 ds/min), 160,738 states left on queue.
+Progress(12) at 2026-11-27 14:28:28: 2,578,607 states generated (923,860 s/min), 726,852 distinct states found (248,652 ds/min), 223,092 states left on queue.
+Progress(13) at 2026-11-27 14:29:28: 3,524,281 states generated (945,674 s/min), 934,635 distinct states found (207,783 ds/min), 222,822 states left on queue.
+Progress(14) at 2026-11-27 14:30:28: 4,501,008 states generated (976,727 s/min), 1,121,505 distinct states found (186,870 ds/min), 173,621 states left on queue.
+Progress(16) at 2026-11-27 14:31:28: 5,518,085 states generated (1,017,077 s/min), 1,312,281 distinct states found (190,776 ds/min), 107,690 states left on queue.
+Progress(18) at 2026-11-27 14:32:28: 6,318,732 states generated (800,647 s/min), 1,454,396 distinct states found (142,115 ds/min), 68,204 states left on queue.
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 4.3E-7
+  based on the actual fingerprints:  val = 1.7E-7
+6781587 states generated, 1505394 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 22.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 23 and the 95th percentile is 3).
+Finished in 07min 51s at (2026-11-27 14:33:15)

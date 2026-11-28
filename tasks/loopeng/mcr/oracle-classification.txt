@@ -1,0 +1,236 @@
+MoqtChatRooms mutation evidence index. CURRENT = round 4 (R1-R10, 2026-11-25..27), on the FINAL MoqtChatRooms.tla
+(Replace, refusal kinds, one-way sessions, ClosingGone, clamp, recently-ended table with the reservation fix,
+RefusalJustified independent of WireToken/SlotOf, GoneTableFrame). Rounds 1-3 are kept below as HISTORY.
+
+CURRENT (round 6, 2026-11-27) ---------------------------------------------------------------------------
+Changes: B5a HostOpenSeen / HostEnded guard ts <= epoch + Skew, seen' = ts (no clamp, as the final code), ghost
+openMax' = Max(@, ts); HostEndValid and EndJustified host gain hend <= epoch + Skew; new INV OpenInRange.
+B5b MoqtChatRooms_timers.cfg = VerifyTO 1 < Grace 2 < Alone 3 < Life 4.
+  baseline-runs.log ("baseline round 6")  _timers 163885 distinct No error; base 150263 (= round 5); _host 591670;
+                                      _auth1 228224 / _oracle 762048 (= round 5); _cachefull, _crefuse, _mix: see log.
+                                      Other cfgs not re-run: TsMax <= Skew there, so the new guards are always true
+                                      (extract 設計メモ 21).
+  guard-mutants.log ("round 6")       G73 G74 (new skew guards) killed by HostEndValid / OpenInRange on _host;
+                                      G24 G35 G39 G44 killed on the new text; G43 G45-G48 re-run on _timers: killed
+  reach-summary.round6.txt            NotP06 NotP22 NotP31 NotP33 NotP46 NotP59 (_host), NotP58-NotP61 NotP09-NotP11
+                                      (_timers): all reachable
+  reach-summary.round6-live.txt       leads-to antecedents under _live (N7)
+  rx-full.r6.log                      regex oracle on the 7 lines B5a changed (changed-lines.r6.txt): stopped by hand after
+                                      SURVIVOR plus->minus#10 (open bound now - Skew passes every cfg: nothing required a
+                                      valid host event to be acted on). Fix: INV HostNewsHonoured (round 6c).
+  rx-full.r6b.log                     the same lines + HostNewsHonoured (changed-lines.r6b.txt): killed 3 (plus->minus#10
+                                      on _host, #12 on base, the property's gt->ge), invalid 8, EQ-comment 2,
+                                      EQ-first-bullet 1, EQ-property-text 2, SURVIVOR 0, UNVERIFIED 2 (eq->neq#231 on
+                                      seen', #233 on openMax': re-judged as G76 / G75, both killed)
+  guard-mutants.log ("round 6c")      G73-G79 killed; G80 = plus->minus#10 on base (no open possible at TsMax 0): green
+                                      there, killed on _host as rx plus->minus#10
+
+PREVIOUS: CURRENT (round 5, 2026-11-27) ---------------------------------------------------------------------------
+Changes: evicted ghost (F3), GoneRecorded / GoneTableFrame pin the cursor and one entry (F7), global
+TimeWaitsForDueEnds (F12), MoqtChatRooms_timers.cfg (F5), PendDrains + resolver fairness and _live2 (F13),
+Replace's dead sreq write removed (F11).
+  baseline-runs.log ("baseline round 5")  21 cfgs: every safety and coverage cfg No error, _live No error (PendDrains
+                                      included, 7134 s), _ring No error, _ringstrong violated as expected (eviction);
+                                      _live2 stopped at the 1 h budget (469,084 distinct, 186,502 queued, no violation
+                                      in the 21 periodic temporal checks; tlc_live2.stopped-1h.log)
+  guard-mutants.log ("round 5: guards")  G43 G45-G48 G56 G59 G60-G62 G64-G67 G69 G70: 16/16 killed
+                                      (G43/G45-G48 by the global TimeWaitsForDueEnds, G64 now by GoneRecorded,
+                                      G70 = late verdicts never dropped -> PendDrains)
+  reach-summary.round5.txt             57/57 antecedents reachable (NotP56 lifetime due with two members, NotP57 pend on
+                                      _live2, NotP58 empty grace mid-count on _timers)
+  rx-full.r5.log  oracle on the 27 lines changed since the ruling text (changed-lines.r5.txt): killed 32, invalid 8,
+    EQ-first-bullet 5, EQ-property-text 12, SURVIVOR 2, UNVERIFIED 3
+    SURVIVOR: both on the `evicted` ghost update (gage < Gone -> <=, live test -> #): ghost class
+    UNVERIFIED: the evicted update and the resolver fairness are re-judged as G72 (evicted not updated, _ring) and
+      G71 (fairness removed, _live): both killed (NoEarlyRecreate, PendDrains)
+
+PREVIOUS: CURRENT (round 4 + S-056 ruling, 2026-11-27, HEAD 50ca33aae) --------------------------------------------
+The tombstone part now follows room_life.c at HEAD and the coordinator ruling: ring of GoneCap = 2 x MaxRooms
+with oldest-first eviction, only rooms that reached live are recorded, the reservation rule (GoneReserve /
+gonefull) is gone, NoEarlyRecreate excludes evicted ids (ghost `evicted`), RingEvictsOnlyWhenFull added,
+JoinKind / CreateRefused answer room-ended for a missing or ending room first, token tC (third verified id).
+  baseline-runs.log ("S-056 ruling")  green set 14/14 No error; coverage gone3 / auth1 / auth3 No error;
+                                      _ring (weak NoEarlyRecreate + all properties, RingScenario constraint) No error;
+                                      _ringstrong EXPECTED violation of NoEarlyRecreateStrong, reached only through
+                                      an eviction (tlc_ringstrong.residual.log: A, B, C end live, C overwrites A's
+                                      young entry, evicted = {"A"}, A re-created)
+  guard-mutants.log ("tombstone guards (rerun")  G36 G60 G61 G62 G64 G65 G66 G67 G69: 9/9 killed (G63, the old
+                                      reservation guard, retired with the rule)
+  MoqtChatRooms.reach.log ("S-056 ruling reach")  54/54 antecedents reachable (NotP48 = an eviction on _ring,
+                                      NotP54 verifying room ended by host leaves no entry, NotP55 tokenless room-ended)
+  rx-full.r4g.log  regex oracle on the 48 lines changed since rx-full.r4f (changed-lines.r4g.txt; includes
+    GoneTableFrame, RingEvictsOnlyWhenFull and the RefusalJustified rewrite): killed 20, invalid 18,
+    EQ-first-bullet 2, EQ-property-text 13, UNVERIFIED 15, SURVIVOR 12
+    SURVIVOR classification (equivalent): ghost arithmetic on `evicted` (lines 260 / 491, the checker's own
+      record); token row tC (token-table class); RingScenario (a CONSTRAINT used only by the residual cfgs);
+      ASSUME / TypeOK text (Gone range, evicted range); `THEN /\ gid' = ...` first bullet after THEN
+    UNVERIFIED: forget-the-update rewrites in rx-rewrites.r4g.log (forget gid, gnext killed on _gone; forget gage
+      and forget evicted in StartEnding re-run on _ring where the ring wraps / evicts: both killed (GoneRecorded, NoEarlyRecreate); forget lastEnd and
+      Tick forgetting evicted: ghost class); the rest are MANUAL: Init evicted (ghost), JoinKind's gone branch
+      (= G69, killed), RefusalJustified's slot lookup and `gone` LET (property text)
+
+PREVIOUS: CURRENT (round 4, final text) ---------------------------------------------------------------------------
+Configurations: 14 in the green set (main, auth, replay, host, full, slots, limit, gone, oracle, cachefull,
+crefuse, mix, wide, live), MoqtChatRooms_ring.cfg (the server's ring table, EXPECTED to violate
+NoEarlyRecreate: the counterexample, tlc_ring.counterexample.log), and two coverage-only cfgs used to re-run
+survivors where their action fires (gone3 = gone without tB, auth1 = auth with TsMax = 1). All -workers 1.
+
+  baseline-runs.log ("+ GoneTableFrame")   green set 14/14 No error, gone3/auth1 No error, ring violated as expected
+  guard-mutants.log ("round 4 final R1-R10" + "follow-up" + "G68 on _wide")
+                                           G01-G68 (G08/G28-G31 retired earlier): every one killed by the expected
+                                           property. G19/G32/G36/G43 were NOT-APPLIED in the first run (their text
+                                           changed with the R10 frames), repaired and killed in the follow-up;
+                                           G63 survived on the first _gone (no third room id), killed after tB was
+                                           added; G68 (SlotOf picks the wrong slot) survived on _mix (no third
+                                           session), killed on _wide once RefusalJustified stopped calling SlotOf.
+  tick-rewrites.log ("round 4 final")      T01-T06: 6/6 killed
+  MoqtChatRooms.reach.log ("round 4 final R1-R10 reach")  52/52 antecedents reachable (reach-summary.round4.txt),
+                                           incl. NotP47-53 for R10 (room-ended refusal, full table, re-create after
+                                           the block, NIP-05 exemption, GoneExpires, ticking with no room open)
+
+  rx-full.r4f.log  full regex oracle on the R10 text (1138 sites; the text before the SlotOf-independence and
+    GoneTableFrame property edits is kept as MoqtChatRooms.oracle-r4f.tla; both edits only strengthen properties).
+    result: killed 244, TIMEOUT 2, invalid 509, EQ-comment 16, EQ-first-bullet 61, EQ-property-text 105,
+            UNVERIFIED 169, SURVIVOR 32
+    SURVIVOR classification:
+      equivalent, as in round 3: Min/Max at equality; Tick enabling widened (lt->le x4, and->or x4, eq->neq on the
+        verify clause): only adds Tick steps that change nothing; HostOpenSeen `ts > seen` -> `>=`; Claim
+        `spid = NoId` / `claim = NoSess` -> `#` (no id can be claimed: state space only shrinks); token table rows
+        (9, scenario data, see the token-table class)
+      equivalent, new: ASSUME text (and->or on the ASSUME list, `GoneRing => GoneCap = MaxRooms` eq->neq: constant
+        checks only); TypeOK last conjunct (lastEnd range) weakened; `ELSE /\ gid' = ...` first bullet after ELSE
+        (same formula); gnext arithmetic (read only when GoneRing = TRUE, never in the checked design); ghost
+        arithmetic in Tick's lastEnd and HostOpenSeen's openMax (the checker's own copies)
+      fixed in the spec: SlotOf CHOOSE `/\` -> `\/` (and->or#84) survived because RefusalJustified called SlotOf;
+        RefusalJustified now looks the slot up itself and G68 kills the mutant on _wide
+    TIMEOUT: TokenStale `Expiry /\ fresh` -> `\/` (round-3 class: same behaviour as the Expiry cfgs, state
+      blow-up only); Due's first bullet `/\ Active(r)` -> `\/` (first-bullet: same formula; _live only timed out)
+  rx-rewrites.r4f.log  meaningful rewrites of all 169 UNVERIFIED sites: "forget the update" on main, replay,
+    auth, host; "reset one frame variable to Init" on replay then main; reset survivors re-run where the
+    variable matters (coverage part 1/2: host, auth, gone3) and, for actions that never fired there, on the
+    cfg where they do (targeted reruns, see below). Final per (site, rewrite): rx-rewrites-final.r4f.txt.
+    targeted reruns (rx-target*.only, rx-target2*.only): Replace on _auth / _auth1 / _auth3, born and fresh
+      resets in token steps on _cachefull / _crefuse, stok / why / sreason in Second / HostOpenSeen on _mix,
+      ClaimTaken why on _wide, every gid / gage reset on main then on the cfg where its action follows an end
+      (_wide, _cachefull, _auth3, _host): 49 (site, rewrite) pairs re-run, 49 killed (GoneTableFrame / EndReasonStable /
+      NoEarlyRecreate / HostEndValid / AuthRoomTokens / FreshMonotone ...)
+    rerun 3: TransportGone forgets sst (a close never finishes) only shows under LiveSpec: killed on _live
+      (ClosingGone)
+    final per (site, rewrite), later runs override earlier survivors: 611 rewrites, killed 522,
+      killed(timeout) 1, SURVIVOR 88, all classified below
+    SURVIVOR classification (equivalent):
+      ring only: every gnext reset / forget (25) - gnext is read only when GoneRing = TRUE
+      checker record: sreq resets / forget (22) - sreq is written and read in the same refusal / id-taken step
+      environment clock: epoch reset / Second forgets epoch (8) - round-3 class
+      ghost bookkeeping: Accept accN, StartEnding lastEnd, Create / FreeSlot / HostOpenSeen hend / openMax /
+        bornG / freeN - the checker's own copies
+      redundant reset: Create forgets claim / age / vage / seen / why, FreeSlot forgets rtok / alone / empty /
+        age / vage / seen / why / born - each field is set by the other action too
+      shrink: TokenStale forgets fresh, Evict forgets cache; duplicate verdict: VerdictOk / VerdictIgnored forget
+        pend; Tick forgets gage = G65 (killed by GoneExpires under _live)
+      same mutation already killed elsewhere: seen reset in CreateRefused / ExpiredRefused / CacheFullRefused /
+        TokenStale / Evict = recheck2 S-* (killed on _cachefull / _crefuse)
+    killed(timeout) 1: Refuse forgets sst (round-3 class: the refused session stays idle; state blow-up only)
+  recheck2.log ("round 4 final R1-R10", "T-*/S-* rerun")
+    Init one variable dirty: killed rst, mem, claim, stok, spid, sreason, cache, pend, admitted, accN, freeN, endedI,
+      lastEnd; survivors are fields of a free slot or an idle session (assigned before read), sst all gone /
+      fresh all FALSE / epoch at TsMax / gid all A young (shrink), gage of empty entries, gnext (ring only),
+      sreq (the checker's record, written in the step that reads it) - round-3 classes plus the table
+    token table K-*: survived (token-table class)
+    rtok rebinding T-* and seen resets S-*: the first run left gid/gage/gnext out of the expanded roomVars frame
+      (UNVERIFIED, not a result); re-run with the full frame: 17/17 killed
+
+Token-table class (K-*, eq->neq on `t = "..."` rows): a different record for a token id is a different
+scenario, not a different design; the invariants must hold for any token data, so these are expected to pass.
+
+ROUND 3 (superseded by round 4; its numbers refer to the round-3 text) ------------------------------ ---------------------------------------------------------------------------
+Configurations: 13 (main, auth, replay, host, full, slots, limit, oracle, cachefull, crefuse, mix, wide, live).
+MoqtChatRooms_clock.cfg was identical to main and was removed (the clock rewrites now run on main).
+
+  baseline-runs.log ("baseline round 3")   13/13 No error
+  guard-mutants.log ("round 3")            G01-G48: 48/48 killed by the expected property
+                                           (G44 creation second not recorded -> HostEndValid via bornG;
+                                            G45-G48 one Due term removed each -> TimeWaitsForDueEnds)
+  tick-rewrites.log ("round 3")            T01-T06: 6/6 killed (main and limit)
+  MoqtChatRooms.reach.log ("round 3")      35/35 antecedents reachable; every header names the antecedent
+                                           formula and the property it witnesses (reach-summary.round3.txt)
+
+  rx-full.log  full regex oracle (plugin MUTATIONS) on the final text: 806 mutation sites, one TLC at a time.
+    cascade: main, auth, full, slots, replay, host, limit, cachefull; design-line survivors then crefuse, wide
+    (+ mix for Create/FreeSlot/Second/HostOpenSeen/HostEnded lines); Due-line survivors then _live;
+    Fairness/Spec/LiveSpec lines straight under _live; first-bullet, property-text and temporal-property-text
+    mutants judged on main only. A cfg that errors ends the cascade (the site goes to the rewrite stage).
+    The mutants that ran before the cascade was narrowed (first ~600 lines of the log) also ran _oracle /
+    _mix / _crefuse; their result lines show every cfg that ran.
+    result: killed 169, TIMEOUT 2, invalid 356, EQ-comment 9, EQ-first-bullet 52, EQ-property-text 49,
+            UNVERIFIED 151, SURVIVOR 18
+    SURVIVOR classification (all equivalent; none is a design hole):
+      algebraic: Min `<`->`\leq`, Max `>`->`\geq` (same value at equality)
+      Tick guard widened (lt->le x4, and->or x4 on the Tick enabling disjuncts, eq->neq on its verify clause):
+        only adds Tick steps that change nothing (every update is Min-saturated; free slots are not updated)
+      HostOpenSeen `ts > seen` -> `>=`: re-recording the same timestamp is a no-op
+      state space only shrinks: IsCreate `= NoSlot` -> `#` and CreateAllowed `rst = "free"` -> `#` (no room can
+        ever be created), Claim `spid = NoId` / `claim = NoSess` -> `#` (no id can ever be claimed)
+      refusal guard: JoinOpenRefused `Host(r) = h` -> `#` only changes which idle sessions are refused; the
+        room table is untouched (admission completeness is a P6 unit test, not a safety property)
+      TypeOK last conjunct (bornG range) /\ -> \/ : weakens TypeOK only (checker text)
+    TIMEOUT (counted killed by the oracle; classified here, not trusted as kills):
+      token tB row `t = "tB"` -> `#`: scenario data (token table), see the token-table class below
+      TokenStale `Expiry /\ fresh` -> `\/`: lets tokens go stale with Expiry = FALSE, i.e. the same behaviour as
+        the Expiry = TRUE cfgs (replay, oracle, cachefull), which pass; the blow-up is state space, not a property
+  rx-rewrites.log  meaningful rewrites of all 151 UNVERIFIED sites (incl. Create `born' = ...` eq->neq):
+    "forget the update" (v' = v) for primed-update sites on main, replay, auth, host;
+    "reset one frame variable to its Init value" (one variable at a time, ghosts excluded) on main, replay;
+    sites with no rule (Init conjuncts, token table, CHOOSE/LET heads, property text) are MANUAL and
+    covered by recheck2.log (Init one-variable-dirty, token-table swap, rtok rebinding, FreeSlot, seen resets).
+    survivors of the first pass were re-run where their action actually fires (rx-rewrites-cov.log: host for
+    born/seen/epoch and HostOpenSeen/Second, wide for why/sreason, auth for stok; rx-rewrites-cov2.log:
+    crefuse / cachefull / mix for the remaining refusal-, expiry- and host-event steps).
+    final per (site, rewrite), later runs override earlier survivors (rx-rewrites-final.txt):
+      495 rewrites: killed 430, SURVIVOR 37, UNVERIFIED 28
+    SURVIVOR classification (equivalent):
+      ghost bookkeeping only: Accept forgets accN; Create / FreeSlot / HostOpenSeen forget bornG, openMax, hend,
+        freeN (the checker's own copies, not hub state)
+      redundant reset: Create forgets resetting age/vage/seen/why/claim, FreeSlot forgets resetting
+        age/alone/empty/born/seen/vage/why/rtok - each field is reset by the other action as well (FreeSlot
+        zeroes the slot, Create assigns every field), and a free slot's fields are read only after Create
+      environment clock: epoch reset to 0 in Create/JoinTok/Evict/TokenStale/Verdict*, Second forgets to
+        advance epoch - the wall clock is the environment, not hub state; creation seconds stay consistent
+        with the checker copy (bornG = born)
+      shrink: Evict forgets cache, TokenStale forgets fresh (no eviction / no expiry)
+      duplicate verdict: VerdictOk / VerdictIgnored forget to remove the request (a second delivery is
+        dropped by Matches)
+      session state without room effect: Refuse forgets sst/sreason (refused session stays idle; SETUP timeout,
+        outside the model), TransportGone forgets sst (closing vs gone after the close was sent)
+    UNVERIFIED (28): reset rtok of every slot to NoTok (Tok(NoTok) undefined for an occupied slot) in 27 actions,
+      and FreeSlot forgetting rst (ending slot left with NoTok). Meaningful rewrites in recheck2.log: rtok
+      rebound to another token in every one of those actions (T-*, 26/26 killed) and FreeSlot that counts a free
+      without freeing (F-405, killed).
+  recheck2.log ("round 3 (final spec)", "round 3 continued", "rtok rebinding extended")
+    Init one variable dirty: killed mem, claim, stok, spid, cache, pend, admitted, accN, freeN, endedI;
+      survivors are fields of a free slot (rtok, rinst, age, alone, empty, vage, seen, why, born, hend, openMax,
+      bornG: assigned by Create before being read), sst all gone / fresh all FALSE / epoch at TsMax (shrink),
+      sroom / sreason / shost of an idle session (assigned before being read); rst = ending without a token is
+      not representable (UNVERIFIED, structural)
+    token table K-*: K-tA1 timed out under _host (not counted as a kill); K-tA2 .. K-tR survived on main,
+      auth and replay (the host cfg was dropped for them after the timeout) - token-table class below
+    rtok rebinding T-*: 26/26 killed (every action that keeps rtok in its frame)
+    FreeSlot F-405: killed; seen resets S-* (Expired/TokenStale/Evict/CacheFull on cachefull, CreateRefused on
+      crefuse): 5/5 killed
+
+Token-table class (K-*, eq->neq on `t = "..."` rows): a different record for a token id is a different
+scenario, not a different design; the invariants must hold for any token data, so these are expected to
+pass (K-tA1 timed out on the larger host cfg as the state space grew; K-tA2..K-tR survived on
+main / auth / replay). Neither outcome is counted as a kill.
+
+
+HISTORY (superseded) -------------------------------------------------------------------------------------
+Round 1 (first spec): regex oracle 642 sites on the round-1 text, guard mutants G01-G34, rewrite sweeps;
+  findings led to EndJustified, EndReasonStable, CloseJustified, SessionsOneShot, TimersMonotone,
+  CacheHoldsVerified, VerifyResolves, VerifyClock, TimeAdvances, ClocksTickTogether, ClocksMonotone,
+  FreshMonotone, ActiveHasNoReason.
+Round 2 (review 1): Q6 (refused token not spent), openMax ghost, VerifyingHasRequest, WF on EndAlone /
+  EndEmpty with urgent due ends, timestamps vs creation second; guard mutants G01-G43 and the reviewer's
+  unverified classes re-run on the round-2 text (14 cfg files then, one of them the duplicate _clock).
+  The round-2 note "all evidence re-run on the FINAL text" was not accurate: the regex oracle had not been
+  re-run on that text. Round 3 above is the first full regex oracle on the final text.
