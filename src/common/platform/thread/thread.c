@@ -22,9 +22,6 @@
 #define THREAD_CLONE_FLAGS \
   (0x100 | 0x200 | 0x400 | 0x800 | 0x10000 | 0x40000 | 0x100000 | 0x200000)
 
-/* FUTEX_WAIT, Linux <linux/futex.h>. */
-#define THREAD_FUTEX_WAIT 0
-
 #ifdef WIRED_THREAD_PTHREAD
 /* glibc's, declared here rather than included: src/ includes no libc
  * header, and this path exists only in the hosted ASan build. */
@@ -105,7 +102,7 @@ i64 wired_thread_start(wired_thread* t, void (*fn)(void*), void* arg) {
 static void thread_wait_tid(i32* tid) {
   i32 v;
   while ((v = __atomic_load_n(tid, __ATOMIC_ACQUIRE)) != 0) {
-    wired_arch_futex(tid, THREAD_FUTEX_WAIT, v, 0, 0, 0);
+    wired_arch_futex(tid, WIRED_ARCH_FUTEX_WAIT, v, 0, 0, 0);
   }
 }
 

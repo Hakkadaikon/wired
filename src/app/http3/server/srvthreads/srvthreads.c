@@ -5,8 +5,6 @@
  * <asm-generic/mman-common.h>): PROT_READ|PROT_WRITE, MAP_PRIVATE|
  * MAP_ANONYMOUS. */
 
-/* FUTEX_WAIT, Linux <linux/futex.h>. */
-
 /* Control's timed wait granularity must be a timeout-armed futex, not any
  * particular value -- liveness does not depend on this number, only on it
  * being finite. */

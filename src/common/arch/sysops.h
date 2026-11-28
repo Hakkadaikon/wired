@@ -181,6 +181,12 @@ static inline i64 wired_arch_prctl(i64 op, i64 arg2) {
 /** gettid(2). */
 static inline i64 wired_arch_gettid(void) { return syscall1(SYS_gettid, 0); }
 
+/** futex(2) op FUTEX_WAIT (linux/futex.h; not _PRIVATE, so it also works
+ * on a MAP_SHARED word across fork). */
+#define WIRED_ARCH_FUTEX_WAIT 0
+/** futex(2) op FUTEX_WAKE (linux/futex.h). */
+#define WIRED_ARCH_FUTEX_WAKE 1
+
 /** futex(2). */
 static inline i64 wired_arch_futex(
     void* uaddr, i64 op, i64 val, void* timeout, void* uaddr2, i64 val3) {

@@ -17,7 +17,6 @@
 
 #define SRVTHREADS_PROT_RW 0x3
 #define SRVTHREADS_MAP_PRIVATE_ANON 0x22
-#define SRVTHREADS_FUTEX_WAIT 0
 #define SRVTHREADS_WAIT_MS 1000
 
 /* Everything one worker thread needs, laid out in the caller's stack frame

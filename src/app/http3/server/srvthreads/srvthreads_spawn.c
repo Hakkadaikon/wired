@@ -74,7 +74,7 @@ static void srvthreads_wait_shutdown(int* word) {
   timespec ts = {
       SRVTHREADS_WAIT_MS / 1000, (i64)(SRVTHREADS_WAIT_MS % 1000) * 1000000};
   while (__atomic_load_n(word, __ATOMIC_ACQUIRE) == 0) {
-    wired_arch_futex(word, SRVTHREADS_FUTEX_WAIT, 0, &ts, 0, 0);
+    wired_arch_futex(word, WIRED_ARCH_FUTEX_WAIT, 0, &ts, 0, 0);
   }
 }
 
