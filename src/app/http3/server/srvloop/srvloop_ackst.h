@@ -26,6 +26,11 @@
  * srvloop_pn_skip_arm (srvloop_sent.c). */
 #define WIRED_SRVLOOP_PN_GAP_MAX 512
 
+/** RFC 9000 13.2.4 / 13.2.7: after this many 1-RTT packets in a row with no
+ * ack-eliciting frame, the next bare ACK carries a PING so the peer
+ * acknowledges them (the value quic-go uses, maxNonAckElicitingAcks). */
+#define WIRED_SRVLOOP_ELICIT_EVERY 19
+
 /** The sent-packet record and ACK state loss recovery reads and the
  * receive path keeps. */
 typedef struct {
@@ -88,6 +93,9 @@ typedef struct {
   /** RFC 9002 7.5: PTO probe packets still allowed past the congestion
    * window and pacing; each ack-eliciting send uses one. 0 outside a PTO. */
   u8 probe_n;
+  /** RFC 9000 13.2.4 / 13.2.7: 1-RTT packets sent since the last ack-eliciting
+   * one (srvloop_ack_ping reads it). */
+  u32 nonelicit_n;
   /** RFC 9002 A.8/A.9 pto_count of the 1-RTT space: probes fired since the
    * last newly acknowledged packet; scales the PTO backoff. */
   int pto_count;

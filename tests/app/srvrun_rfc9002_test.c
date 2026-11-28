@@ -238,6 +238,55 @@ static void test_srvrun_rfc9002_ack_only_not_in_flight(void) {
   }
 }
 
+/* One poll-tick bare ACK of a fresh received pn; 1 if it was ack-eliciting
+ * (restarted last_elicit_ms at this tick's distinct now_ms). */
+static int rfcpin_ack_tick(srvrun_conn* c, srvrun_step_ctx* ctx, u64 pn) {
+  pnspaces_on_recv(&c->l.ack_recv, PNS_APP, pn);
+  ackpolicy_on_eliciting(&c->l.app_ack_policy, 0);
+  ctx->now_ms += WIRED_SRVLOOP_MAX_ACK_DELAY_MS;
+  c->l.now_ms = ctx->now_ms;
+  srvrun_ack_tick_slot(ctx, 0);
+  return c->l.ackst.last_elicit_ms == ctx->now_ms;
+}
+
+/* RFC 9000 13.2.4 / 13.2.7: after WIRED_SRVLOOP_ELICIT_EVERY packets with no
+ * ack-eliciting frame (bare ACKs, padded under a zero-length client CID and a
+ * 20-byte server CID), the
+ * next one carries a PING, so the peer's ACK drains their bytes in flight;
+ * an ack-eliciting send in between restarts the count. */
+static void test_srvrun_rfc9002_ack_run_elicits(void) {
+  struct lp_fix   f;
+  srvrun_conn     c;
+  u8              obuf[1024];
+  wired_obuf      ob  = {obuf, sizeof obuf, 0};
+  srvrun_cfg      cfg = srvrec_cfg();
+  srvrun_state    st  = {0, &c};
+  srvrun_step_ctx ctx = {&cfg, 0, &st, 1000, 0};
+  u64             pn  = 40, first;
+  int             el  = 0;
+  srvrec_bare(&c, &f, &ob);
+  c.l.cli_scid_len   = 0; /* RFC 9000 10.3 padding: a bare ACK is in flight */
+  c.s.sdrv.iscid_len = 20;
+  ackpolicy_on_ack_sent(&c.l.app_ack_policy);
+  first = c.l.tx_pn;
+  for (int i = 0; i < WIRED_SRVLOOP_ELICIT_EVERY; i++) {
+    el |= rfcpin_ack_tick(&c, &ctx, pn++);
+  }
+  CHECK(el == 0);
+  CHECK(srvrun_bytes_in_flight(&c) != 0);
+  CHECK(rfcpin_ack_tick(&c, &ctx, pn++) == 1);
+  srvrec_ack(&c, first, c.l.tx_pn - 1, ctx.now_ms);
+  CHECK(srvrun_bytes_in_flight(&c) == 0);
+  for (int i = 0; i < WIRED_SRVLOOP_ELICIT_EVERY - 1; i++) {
+    el |= rfcpin_ack_tick(&c, &ctx, pn++);
+  }
+  (void)srvrec_ctrl(&c, ctx.now_ms);
+  for (int i = 0; i < WIRED_SRVLOOP_ELICIT_EVERY; i++) {
+    el |= rfcpin_ack_tick(&c, &ctx, pn++);
+  }
+  CHECK(el == 0);
+}
+
 /* Pump resp[0] of a fresh connection (body, n bytes) once under cwnd and
  * sum the datagrams that left (UDP payload: the QUIC packets, RFC 9002 A.1
  * sent_bytes); *pkts receives how many. */
@@ -385,6 +434,7 @@ void test_srvrun_rfc9002(void) {
   test_srvrun_rfc9002_pto_probes_ack_eliciting();
   test_srvrun_rfc9002_boot_probes_eliciting_at_level();
   test_srvrun_rfc9002_ack_only_not_in_flight();
+  test_srvrun_rfc9002_ack_run_elicits();
   test_srvrun_rfc9002_wire_bytes_within_cwnd();
   test_srvrun_rfc9002_ca_one_datagram_per_window();
   test_srvrun_rfc9002_losses_after_first_acked();

@@ -134,6 +134,11 @@ void wired_srvloop_ack_mark_sent(wired_srvloop* l) {
   ackpolicy_on_ack_sent(&l->app_ack_policy);
 }
 
+usz srvloop_ack_ping(const wired_srvloop* l, u8* buf) {
+  buf[0] = 0x01; /* PING (RFC 9000 19.2); unused when 0 is returned */
+  return l->ackst.nonelicit_n >= WIRED_SRVLOOP_ELICIT_EVERY;
+}
+
 /* RFC 9110 9.3: ask the registered handler to build the response body for the
  * decoded request. No handler (or it declines) -> a body-less 200. The body is
  * written into the caller's buffer; *body_len is 0 when there is none.

@@ -5508,6 +5508,46 @@ static void test_srvloop_produce_ack_only_ignores_pacing(void) {
   }
 }
 
+/* Open the server's 1-RTT packet and check its first non-PADDING frame is a
+ * PING (0x01, RFC 9000 19.2) followed by an ACK (0x02/0x03, 19.3) when
+ * ping, else the ACK itself. */
+static void ack_only_check_lead(struct lp_fix* f, u8* pkt, usz len, int ping) {
+  const u8* pl;
+  usz       pll, i = 0;
+  CHECK(client_open_onertt(f, pkt, len, &pl, &pll) == 1);
+  while (i < pll && pl[i] == 0x00) {
+    i++;
+  }
+  CHECK(i + 1 < pll);
+  if (ping) {
+    CHECK(pl[i++] == 0x01);
+  }
+  CHECK((pl[i] | 1) == 0x03);
+}
+
+/* RFC 9000 13.2.4: after WIRED_SRVLOOP_ELICIT_EVERY non-ack-eliciting
+ * packets, srvloop_emit_ack_only's bare ACK leads with a PING; the
+ * one before it does not. */
+static void test_srvloop_ack_only_pings_after_run(void) {
+  struct lp_fix f;
+  u8            out[1024], ping[1] = {0x01}, spkt[1024];
+  wired_obuf    ob = {out, sizeof out, 0};
+  lp_confirm(&f, &ob);
+  for (u32 n = WIRED_SRVLOOP_ELICIT_EVERY - 1; n <= WIRED_SRVLOOP_ELICIT_EVERY;
+       n++) {
+    usz slen = client_seal_onertt_pn(&f, 7 + n, ping, 1, spkt, sizeof spkt);
+    ob       = (wired_obuf){out, sizeof out, 0};
+    wired_srvloop_step(
+        &(wired_srvloop_conn){&f.l, &f.s}, wired_mspan_of(spkt, slen), &ob);
+    f.l.now_ms += WIRED_SRVLOOP_MAX_ACK_DELAY_MS;
+    f.l.ackst.nonelicit_n = n;
+    ob                    = (wired_obuf){out, sizeof out, 0};
+    CHECK(wired_srvloop_produce(&(wired_srvloop_conn){&f.l, &f.s}, 0, &ob));
+    CHECK((f.l.ackst.nonelicit_n == 0) == (n == WIRED_SRVLOOP_ELICIT_EVERY));
+    ack_only_check_lead(&f, out, ob.len, n == WIRED_SRVLOOP_ELICIT_EVERY);
+  }
+}
+
 /* RFC 9000 19.9: a MAX_DATA frame in a 1-RTT payload latches its value onto
  * max_data_seen -- the connection-level send credit ceiling the caller
  * (srvrun.c) may now raise its own running credit to. */
@@ -8758,6 +8798,7 @@ void test_srvloop(void) {
   test_srvloop_ack_second_eliciting_forces_immediate();
   test_srvloop_ack_sent_clears_pending_state();
   test_srvloop_produce_ack_only_ignores_pacing();
+  test_srvloop_ack_only_pings_after_run();
   test_srvloop_gather_max_data_raises_credit();
   test_srvloop_gather_max_data_keeps_running_high();
   test_srvloop_streams_blocked_uni_sets_uni_flag();

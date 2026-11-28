@@ -114,14 +114,19 @@ void srvrun_ack_tick_slot(const srvrun_step_ctx* ctx, int slot) {
  * an ACK past the pre-existing upper bound (the delay window still gates
  * this packet, exactly like respond.c's emit_ack_only did). */
 void srvrun_flush_deferred_ack(const srvrun_step_ctx* ctx, srvrun_conn* c) {
-  u8  pl[SRVRUN_ACK_ROOM];
-  usz al;
+  /* RFC 9000 13.2.4 / 13.2.7: a PING ahead of the ACK */
+  u8  pl[1 + SRVRUN_ACK_ROOM];
+  usz al, pg;
   if (!srvrun_deferred_ack_due(c)) {
     return;
   }
-  al = wired_srvloop_ack_peek(&c->l, pl, sizeof pl);
+  /* shortcut: the PING rides the bare ACK past cwnd/pacing (RFC 9002 7),
+   * one small packet per 20; gate on cwnd if it ever matters. */
+  pg = srvloop_ack_ping(&c->l, pl);
+  al = wired_srvloop_ack_peek(&c->l, pl + pg, SRVRUN_ACK_ROOM);
   if (al) {
-    srvrun_seal_send_slice(ctx, c, wired_span_of(pl, al), c->l.tx_pn++, al);
+    srvrun_seal_send_slice(
+        ctx, c, wired_span_of(pl, pg + al), c->l.tx_pn++, al);
   }
   srvrun_stage_flush(ctx->cfg); /* the bare ACK stages like a slice; nothing
                                  * later this step would flush it */

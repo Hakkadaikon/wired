@@ -104,8 +104,10 @@ static int emit_response(const wired_srvloop_conn* c, wired_obuf* out) {
  * 13.2.1/13.2.2) -- unlike the piggyback callers above, this packet exists
  * solely to carry the ACK, so the delay window matters here. */
 int srvloop_emit_ack_only(const wired_srvloop_conn* c, wired_obuf* out) {
-  u8  pl[288]; /* room for ACK_MAX_RANGES ranges, not just one pn */
-  usz a = srvloop_app_ack_append_if_due(c->l, pl, sizeof pl);
+  /* RFC 9000 13.2.4 / 13.2.7: a PING, then ACK_MAX_RANGES ranges */
+  u8  pl[1 + 288];
+  usz pg = srvloop_ack_ping(c->l, pl);
+  usz a  = srvloop_app_ack_append_if_due(c->l, pl + pg, sizeof pl - 1);
   if (a == 0) {
     return 0;
   }
@@ -113,7 +115,7 @@ int srvloop_emit_ack_only(const wired_srvloop_conn* c, wired_obuf* out) {
       wired_span_of(c->l->cli_scid, c->l->cli_scid_len),
       c->l->tx_pn++,
       -1,
-      wired_span_of(pl, a),
+      wired_span_of(pl, pg + a),
       0,
       0,
       0,

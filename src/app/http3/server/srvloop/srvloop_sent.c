@@ -197,6 +197,7 @@ int srvloop_send_onertt_rec(
           out->len, k.app});
   srvloop_ackd_note(l, in->pn, k.ack_largest1);
   srvloop_sent_elicit(l, k.eliciting);
+  l->ackst.nonelicit_n = k.eliciting ? 0 : l->ackst.nonelicit_n + 1;
   srvloop_pn_skip_maybe(l);
   return 1;
 }

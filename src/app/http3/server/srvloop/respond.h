@@ -37,6 +37,11 @@ usz wired_srvloop_ack_peek(wired_srvloop* l, u8* buf, usz cap);
  * out on the wire, so the next step's due-check starts fresh. */
 void wired_srvloop_ack_mark_sent(wired_srvloop* l);
 
+/* RFC 9000 13.2.4 / 13.2.7: write a PING (0x01) at buf and return 1 once
+ * WIRED_SRVLOOP_ELICIT_EVERY packets in a row went out without an
+ * ack-eliciting frame, else 0 -- for a bare-ACK packet to lead with. */
+usz srvloop_ack_ping(const wired_srvloop* l, u8* buf);
+
 /* RFC 9000 19.20: replay the confirmation (SETTINGS + session ticket +
  * HANDSHAKE_DONE) captured at its one-time emit, re-sealed under a fresh pn
  * -- the recovery when the single confirmation datagram was lost and the
