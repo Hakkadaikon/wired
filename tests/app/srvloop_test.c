@@ -6193,7 +6193,8 @@ static void test_srvloop_accepts_cleared_quic_bit(void) {
 
 /* RFC 9000 17.4: the server reflects the spin bit of the highest-numbered
  * 1-RTT packet it received; a reordered older packet does not change it,
- * and a connection that drew spin disablement sends 0. */
+ * and a connection that drew spin disablement sends its per-CID random
+ * value whatever it received. */
 static void test_srvloop_spin_reflects_highest_pn(void) {
   struct lp_fix f;
   u8            out[1024], pkt[256];
@@ -6212,10 +6213,15 @@ static void test_srvloop_spin_reflects_highest_pn(void) {
   lp_step(&f, pkt, n);
   n = lp_seal_ping(&f, 51, pkt, sizeof pkt);
   CHECK(n > 0 && spin_get(pkt[0]) == 0);
-  f.s.spin_rx  = 1;
-  f.s.spin_off = 1;
-  n            = lp_seal_ping(&f, 52, pkt, sizeof pkt);
-  CHECK(n > 0 && spin_get(pkt[0]) == 0);
+  f.s.spin_rx   = 1;
+  f.s.spin_off  = 1;
+  f.s.spin_rand = 0;
+  n             = lp_seal_ping(&f, 52, pkt, sizeof pkt);
+  CHECK(n > 0 && spin_get(pkt[0]) == 0); /* the peer's 1 is ignored */
+  f.s.spin_rx   = 0;
+  f.s.spin_rand = 1;
+  n             = lp_seal_ping(&f, 53, pkt, sizeof pkt);
+  CHECK(n > 0 && spin_get(pkt[0]) == 1); /* the per-CID random value */
 }
 
 /* RFC 9287 3.1: toward a client that advertised grease_quic_bit the server

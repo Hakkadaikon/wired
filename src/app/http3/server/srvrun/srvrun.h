@@ -499,9 +499,9 @@ typedef struct {
    * does not fit is dropped, RFC 9221 5.4). */
   int datagram_first;
   /** RFC 9000 17.4: 1 disables the latency spin bit on every connection
-   * (an administrator's global switch; each packet then carries 0). 0, the
-   * default, keeps it on except for the random 1 in 8 connections that
-   * opt out on their own. */
+   * (an administrator's global switch; each packet then carries a random
+   * value per peer ID). 0, the default, keeps it on except for the random
+   * 1 in 8 paths / peer IDs that opt out on their own. */
   int spin_off;
   /** Credit-returned notification for a refused server-initiated WT open,
    * 0 to disable (the default). See wired_wt_on_stream_credit. */

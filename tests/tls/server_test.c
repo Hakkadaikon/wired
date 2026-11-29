@@ -306,6 +306,20 @@ static void test_server_flight_before_ch(void) {
   }
 }
 
+/* RFC 9000 17.4: wired_server_init draws this connection's spin decision
+ * and disabled-state random value (sentinel 7 becomes a 0/1 draw). */
+static void test_server_init_draws_spin(void) {
+  static struct srv_fix f;
+  u8                    priv[32] = {1}, pub[32], seed[32] = {2};
+  wired_server_init_in  sin = {priv, pub, seed, 0, 0, 0, 0, 0};
+  wired_x25519_base(pub, priv);
+  f.s.spin_off  = 7;
+  f.s.spin_rand = 7;
+  wired_server_init(&f.s, &sin);
+  CHECK(f.s.spin_off == 0 || f.s.spin_off == 1);
+  CHECK(f.s.spin_rand == 0 || f.s.spin_rand == 1);
+}
+
 /* Forbidden order: a client Finished before the flight is rejected. */
 static void test_server_fin_before_flight(void) {
   struct srv_fix f;
@@ -1032,6 +1046,7 @@ static void test_server_build_hrr_guards(void) {
 void test_server(void) {
   test_server_build_hrr_guards();
   test_server_happy();
+  test_server_init_draws_spin();
   test_wired_server_exposes_early_data_used();
   test_server_finished_trailing_bytes_not_in_transcript();
   test_server_single_ecdhe();

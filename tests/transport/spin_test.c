@@ -26,14 +26,15 @@ static void test_spin_cycle(void) {
   CHECK(client_out == 1 && server_out == 1 && next == 0); /* back to start */
 }
 
-/* spin_outgoing_ex matches spin_outgoing when not disabled, and
- * always sends 0 when disabled. */
+/* spin_outgoing_ex matches spin_outgoing when not disabled, and sends the
+ * per-CID random value (ignoring the peer's bit) when disabled. */
 static void test_spin_outgoing_ex(void) {
-  CHECK(spin_outgoing_ex(1, 0, 0) == spin_outgoing(1, 0));
-  CHECK(spin_outgoing_ex(1, 1, 0) == spin_outgoing(1, 1));
-  CHECK(spin_outgoing_ex(0, 0, 0) == spin_outgoing(0, 0));
-  CHECK(spin_outgoing_ex(1, 1, 1) == 0); /* disabled: always 0 */
-  CHECK(spin_outgoing_ex(0, 1, 1) == 0); /* disabled: always 0 */
+  CHECK(spin_outgoing_ex(1, 0, 0, 1) == spin_outgoing(1, 0));
+  CHECK(spin_outgoing_ex(1, 1, 0, 0) == spin_outgoing(1, 1));
+  CHECK(spin_outgoing_ex(0, 0, 0, 0) == spin_outgoing(0, 0));
+  CHECK(spin_outgoing_ex(1, 1, 1, 0) == 0); /* disabled: the random value */
+  CHECK(spin_outgoing_ex(1, 0, 1, 1) == 1);
+  CHECK(spin_outgoing_ex(0, 1, 1, 1) == 1);
 }
 
 /* Exactly 1/8 of the byte value space selects disablement (RFC 9312 3.8.2
@@ -46,6 +47,16 @@ static void test_spin_disabled_selects_one_in_8(void) {
     }
   }
   CHECK(count == 32); /* 256/8 */
+}
+
+/* RFC 9000 17.4: the random value sent while disabled comes from a bit the
+ * 1-in-8 decision does not use, so half the disabled draws send 1. */
+static void test_spin_random_independent_of_disable(void) {
+  int ones = 0;
+  for (int v = 0; v < 256; v++) {
+    ones += spin_disabled((u8)v) & spin_random((u8)v);
+  }
+  CHECK(ones == 16);
 }
 
 /* With the client's own independent 1/8 draw the combined disable rate is
@@ -77,4 +88,5 @@ void test_spin(void) {
   test_spin_outgoing_ex();
   test_spin_disabled_selects_one_in_8();
   test_spin_disabled_combined_rate();
+  test_spin_random_independent_of_disable();
 }

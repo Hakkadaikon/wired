@@ -22,15 +22,18 @@ int spin_get(u8 byte0);
 u8 spin_set(u8 byte0, int spin);
 
 /* RFC 9000 17.4 / RFC 9312 3.8.2: an endpoint disables its participation in
- * the spin bit for a random selection of connections, sending 0 on every
- * packet for those. RFC 9000's MUST is at least 1 in 16; RFC 9312 asks every
- * endpoint for at least 1 in 8, so this draws 1 in 8. `rand_byte` is one
- * uniformly random byte (e.g. from rng_bytes); 1/8 of its values select
- * disablement. */
+ * the spin bit for a random selection of paths / connection IDs. RFC 9000's
+ * MUST is at least 1 in 16; RFC 9312 asks every endpoint for at least 1 in 8,
+ * so this draws 1 in 8. `rand_byte` is one uniformly random byte (e.g. from
+ * rng_bytes); 1/8 of its values select disablement. */
 int spin_disabled(u8 rand_byte);
 
-/* Like spin_outgoing, but sends 0 unconditionally when `disabled` (the
- * connection's own spin_disabled draw) is set. */
-int spin_outgoing_ex(int is_server, int peer_spin, int disabled);
+/* RFC 9000 17.4: the random spin value sent while disabled, from bit 7 of
+ * the same `rand_byte` -- a bit spin_disabled does not read. */
+int spin_random(u8 rand_byte);
+
+/* Like spin_outgoing, but when `disabled` (the spin_disabled draw) is set
+ * it ignores `peer_spin` and sends `rnd` (the spin_random draw). */
+int spin_outgoing_ex(int is_server, int peer_spin, int disabled, int rnd);
 
 #endif

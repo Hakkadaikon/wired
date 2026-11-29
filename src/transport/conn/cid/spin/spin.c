@@ -14,6 +14,8 @@ u8 spin_set(u8 byte0, int spin) {
 
 int spin_disabled(u8 rand_byte) { return (rand_byte % 8) == 0; }
 
-int spin_outgoing_ex(int is_server, int peer_spin, int disabled) {
-  return disabled ? 0 : spin_outgoing(is_server, peer_spin);
+int spin_random(u8 rand_byte) { return rand_byte >> 7; }
+
+int spin_outgoing_ex(int is_server, int peer_spin, int disabled, int rnd) {
+  return disabled ? (rnd & 1) : spin_outgoing(is_server, peer_spin);
 }

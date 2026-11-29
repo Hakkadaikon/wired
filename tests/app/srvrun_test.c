@@ -31950,6 +31950,35 @@ static void test_srvrun_path_move_resets_spin(void) {
   sr_net_close(&n);
 }
 
+/* RFC 9000 17.4: moving the send path re-draws the spin decision and the
+ * disabled-state random value (sentinel 7 becomes a fresh 0/1 draw), and
+ * the administrator's switch still forces it off afterwards; a "move" to
+ * the same path and peer ID (every datagram's srvrun_path_take_cids) keeps
+ * the draw. */
+static void test_srvrun_path_move_redraws_spin(void) {
+  struct lp_fix f;
+  srvrun_conn   c;
+  u8            obuf[1024];
+  wired_obuf    ob  = {obuf, sizeof obuf, 0};
+  srvrun_cfg    cfg = {.fd = -1, .env = &g_srvrun_env, 0};
+  pathsel_key   to;
+  sr_make_confirmed_conn(&c, &f, &ob);
+  to            = srvrun_send_key(&cfg, &c);
+  c.s.spin_off  = 7;
+  c.s.spin_rand = 7;
+  srvrun_path_move(&cfg, &c, &to);
+  CHECK(c.s.spin_off == 7 && c.s.spin_rand == 7); /* nothing changed */
+  to.peer.addr[15] ^= 1;
+  srvrun_path_move(&cfg, &c, &to);
+  CHECK(c.s.spin_off == 0 || c.s.spin_off == 1);
+  CHECK(c.s.spin_rand == 0 || c.s.spin_rand == 1);
+  g_srvrun_env.spin_off = 1;
+  to.peer.addr[15] ^= 1;
+  srvrun_path_move(&cfg, &c, &to);
+  g_srvrun_env.spin_off = 0;
+  CHECK(c.s.spin_off == 1);
+}
+
 /* RFC 9000 17.4: wired_srvrun_opt.spin_off (held in the env) turns the
  * spin bit off on every connection the server accepts. */
 static void test_srvrun_spin_off_opt_applies_on_accept(void) {
@@ -32577,6 +32606,7 @@ void test_srvrun(void) {
   test_srvrun_pmtu_lost_probe_no_cc_reaction();
   test_srvrun_path_move_resets_spin();
   test_srvrun_spin_off_opt_applies_on_accept();
+  test_srvrun_path_move_redraws_spin();
   test_srvrun_refuses_bad_scid_len();
   test_srvrun_serve_env_salts_reset_seed_with_core_id();
   test_srvrun_session_consumer_needs_datagram();

@@ -1,4 +1,5 @@
 #include "app/http3/server/srvrun/srvrun_impl.h"
+#include "transport/conn/cid/spin/spin.h"
 
 static void srvrun_send_to(
     const srvrun_cfg*  cfg,
@@ -8,11 +9,42 @@ static void srvrun_send_to(
 static int srvrun_cid_is(const srvrun_conn* c, const peercid_entry* e);
 static int srvrun_path_np(
     const srvrun_cfg* cfg, const srvrun_conn* c, const pathsel_key* k, u8 t);
+static int srvrun_spin_moved(
+    const pathsel_key*   from,
+    const pathsel_key*   to,
+    const srvrun_conn*   c,
+    const peercid_entry* e);
+static void srvrun_spin_redraw(
+    const srvrun_cfg* cfg, srvrun_conn* c, int moved);
 
 /* 1 if e is the peer ID the send path already uses. */
 static int srvrun_cid_is(const srvrun_conn* c, const peercid_entry* e) {
   return e->len == c->l.cli_scid_len &&
          ct_diffn(e->cid, c->l.cli_scid, e->len) == 0;
+}
+
+/* RFC 9000 17.4: the path changed, or the send path takes a new peer ID
+ * (e, when one is left). */
+static int srvrun_spin_moved(
+    const pathsel_key*   from,
+    const pathsel_key*   to,
+    const srvrun_conn*   c,
+    const peercid_entry* e) {
+  return !pathsel_key_eq(from, to) || (e && !srvrun_cid_is(c, e));
+}
+
+/* RFC 9000 17.4: a fresh disable draw (and disabled value) per path /
+ * peer ID; the administrator's switch still forces it off. A failed RNG
+ * leaves 0: disabled, sending 0. */
+static void srvrun_spin_redraw(
+    const srvrun_cfg* cfg, srvrun_conn* c, int moved) {
+  u8 r = 0;
+  if (!moved) {
+    return;
+  }
+  rng_bytes(&r, 1);
+  c->s.spin_off  = spin_disabled(r) | cfg->env->spin_off;
+  c->s.spin_rand = spin_random(r);
 }
 
 /* The send path becomes k; every later packet carries k's peer ID (RFC
@@ -26,6 +58,7 @@ void srvrun_path_move(
   c->tx_fd = to.fd;
   srvrun_pmtu_path_reset(c, &from, &to);
   e = srvrun_path_cid(cfg, c, &to, 0);
+  srvrun_spin_redraw(cfg, c, srvrun_spin_moved(&from, &to, c, e));
   /* ponytail: with no ID left the old one stays; the peer must issue more */
   if (!e) {
     return;

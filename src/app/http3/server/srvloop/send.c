@@ -187,10 +187,10 @@ static int send_onertt_clear_bit(const wired_server* s, u64 pn) {
   return greasebit_may_clear(s->sdrv.peer_grease_quic_bit) && (x >> 63);
 }
 
-/* RFC 9000 17.4: the server reflects the spin bit it last saw, unless this
- * connection drew spin disablement (then 0 throughout). */
+/* RFC 9000 17.4: the server reflects the spin bit it last saw, unless the
+ * current path / peer ID drew spin disablement (then its random value). */
 static int send_onertt_spin(const wired_server* s) {
-  return spin_outgoing_ex(1, s->spin_rx, s->spin_off);
+  return spin_outgoing_ex(1, s->spin_rx, s->spin_off, s->spin_rand);
 }
 
 static int send_onertt_seal(
