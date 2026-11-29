@@ -12,7 +12,7 @@
 - `[~]`: 間接的に確認(専用のテストはなく、evidence 行で確かめ方を説明)
 - `[ ]`: まだどのテストでも確認していない
 
-**カバレッジ: テスト済み 246/259、間接 13、未テスト 0。**
+**カバレッジ: テスト済み 247/259、間接 12、未テスト 0。**
 
 ## SS8.1 可変長整数
 
@@ -284,7 +284,7 @@
     `test_moqtrun_upsub_own_namespace`, `test_moqtrun_upsub_prefix`,
     `test_moqtrun_upsub_cross_draft`
   - note: 上流の SUBSCRIBE は Full Track Name ごとに 1 つで、最初に一致した告知元へ送ります。ただし `multi_publisher` が有効なら、一致するパブリッシャーのそれぞれ(後から告知したものも含む)へ 1 つずつ送ります(MQ22-229)。下流の誰も必要としなくなった上流の購読は取り消します(`test_moqtrun_upsub_last_cancel_cancels_upstream`)。上流がパブリッシャー側で終わったときは、下流の購読を終えずに、別の告知元を待ちます(MQ22-208〜MQ22-212)。
-- [~] MQ22-052 複数の購読者が同じ Track を要求するとき、リレーはその Track についての認可済みの購読を集約し、上流からの 1 つの Object を一致する下流の購読者すべてへ転送してもよい。
+- [x] MQ22-052 複数の購読者が同じ Track を要求するとき、リレーはその Track についての認可済みの購読を集約し、上流からの 1 つの Object を一致する下流の購読者すべてへ転送してもよい。
   - test: `tests/app/moqtrun_test.c` —
     `test_moqtrun_chat_object_relays_to_all_three_subscribers`
   - test: `tests/app/moqtrun_upsub_test.c` —
@@ -853,7 +853,8 @@
   - test: `tests/app/moqtrun_test.c` — `test_moqtrun_padding_stream_discarded`
   - test: `tests/app/moqdata_test.c` — `test_moqdata_classify_golden`
 - [x] MQ22-239 (SS11.5.2) 実装は、パディングのデータグラム(型 0x132B3E29)を捨てなければならない。
-  - test: `tests/app/moqtrun_bycons_test.c` — `test_moqtrun_bycons`
+  - test: `tests/app/moqtrun_bycons_test.c` — `test_moqtrun_bycons` (何も中継せず、後続の Object のデータグラムは届く)
+  - test: `tests/app/moqtrun_sess_test.c` — `test_mtss_datagram_invalid_closes` (パディングのデータグラムではセッションを閉じない。既定のドラフト(draft-19)でだけ実行する)
 
 ## SS7.6/11.4.1.2 リレーの FETCH の欠落の扱い(draft-22)
 

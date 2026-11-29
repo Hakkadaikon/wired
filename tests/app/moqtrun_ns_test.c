@@ -92,13 +92,34 @@ static void mtns_put_msg(u64 type, wired_span body) {
 }
 
 /* draft-23 9.15: a NAMESPACE ends with Number of Parameters, 0 from the
- * hub; stripped so the rest reads as the bare suffix. */
+ * hub (pinned by test_moqtrun_ns_params_zero_d23); stripped so the rest
+ * reads as the bare suffix. */
 static wired_span mtns_ns_body(u64 type, wired_span body, int ver) {
   if (type == MOQNS_T_NAMESPACE && (moqver_caps(ver) & MOQVER_CAP_NS_PARAMS)) {
     CHECK(body.n && body.p[body.n - 1] == 0);
     body.n -= body.n != 0;
   }
   return body;
+}
+
+/* The body of the first NAMESPACE the hub delivered on s's stream sid
+ * (the calls mtns_log reads) equals want byte for byte. */
+static int mtns_raw_is(wired_wt_session* s, u64 sid, const u8* want, usz n) {
+  for (usz i = 0; i < g_n_calls; i++) {
+    const moqtrun_test_call* c   = &g_calls[i];
+    wired_span               all = wired_span_of(c->payload, c->payload_len);
+    usz                      off = 0;
+    u64                      type;
+    wired_span               body;
+    int                      on = (c->kind == 12 || c->kind == 3) && c->s == s;
+    while (on && c->stream_id == sid && !c->refused && off < all.n &&
+           mt_peek_type(all, &off, &type, &body) != MOQCTL_INSUFFICIENT) {
+      if (type == MOQNS_T_NAMESPACE) {
+        return body.n == n && !ct_diffn(body.p, want, n);
+      }
+    }
+  }
+  return 0;
 }
 
 static void mtns_put_call(const moqtrun_test_call* c) {
@@ -183,6 +204,17 @@ static void test_moqtrun_ns_empty_prefix(void) {
   mtst_join(SESS_C);
   mtns_sub(SESS_C, MTRQ_S1, "video/x");
   CHECK(mtns_is(SESS_C, MTRQ_S1, "OK|NS:|"));
+}
+
+/* draft-23 9.15 / 8.7 (MQ23-285): NAMESPACE is Track Namespace Suffix,
+ * then Number of Parameters, which the hub sends as 0: "chat/room1" under
+ * prefix "chat" is 1 field, length 5, "room1", then 0x00. */
+static void test_moqtrun_ns_params_zero_d23(void) {
+  static const u8 want[] = {0x01, 0x05, 'r', 'o', 'o', 'm', '1', 0x00};
+  mtns_init();
+  mtns_pub(SESS_A, MTRQ_S1, "chat/room1");
+  mtns_sub(SESS_B, MTRQ_S1, "chat");
+  CHECK(mtns_raw_is(SESS_B, MTRQ_S1, want, sizeof want));
 }
 
 /* draft-19 2.4.2/2.4.3: a namespace (or prefix) whose first field is
@@ -545,7 +577,7 @@ static void test_moqtrun_req_fin_keeps_subscribe_d18(void) {
   CHECK(mtst_sub(SESS_A, SESS_B) != 0);
 }
 
-/* Version-invariant scenarios: every supported draft (ledger 7-4). */
+/* Version-invariant scenarios: every supported draft. */
 static void mtall_ns(void) {
   test_moqtrun_ns_publish_accepted();
   test_moqtrun_ns_reserved_rejected();
@@ -683,6 +715,7 @@ void test_moqtrun_ns(void) {
   test_moqtrun_ns_pub_fin_is_not_withdrawal_d22();
   test_moqtrun_req_fin_keeps_subscribe_d18();
   moqtrun_test_allver(mtall_ns);
+  moqtrun_test_vers(MOQVER_CAP_NS_PARAMS, 0, test_moqtrun_ns_params_zero_d23);
   /* draft-23 3.6 / 4.2 accept overlaps (moqtrun_nsx_test.c) */
   moqtrun_test_vers(
       MOQVER_CAP_PREFIX_OVERLAP, 0, test_moqtrun_ns_prefix_overlap);

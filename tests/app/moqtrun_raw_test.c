@@ -1,9 +1,9 @@
-/* Raw-QUIC MoQT sessions in the hub (ledger 13-9, plan S10, T-F1..F4):
- * wired_moqt_on_session_raw, the per-peer raw bit and the PATH/AUTHORITY
- * verdict delegated to moqraw (draft-ietf-moq-transport-18/19 3.1.4-5 +
- * 10.3.1.1-2, -22 6.2.2 + 9.1.1-2). Shares the recording io stubs and the
- * SETUP fixtures of moqtrun_test.c, and the moqrawio recorder backend of
- * moqraw_test.c, in the same unity TU. */
+/* Raw-QUIC MoQT sessions in the hub: wired_moqt_on_session_raw, the
+ * per-peer raw bit and the PATH/AUTHORITY verdict delegated to moqraw
+ * (draft-ietf-moq-transport-18/19 3.1.4-5 + 10.3.1.1-2, -22 6.2.2 +
+ * 9.1.1-2). Shares the recording io stubs and the SETUP fixtures of
+ * moqtrun_test.c, and the moqrawio recorder backend of moqraw_test.c, in
+ * the same unity TU. */
 
 static wired_moqt_hub mtraw_hub;
 
@@ -30,7 +30,7 @@ static u64 mtraw_close_code(void) {
   return c->stream_id;
 }
 
-/* T-F1, -22 6.2 (-18/-19 3.1): "moqt-NN" is the version negotiation on
+/* -22 6.2 (-18/-19 3.1): "moqt-NN" is the version negotiation on
  * native QUIC, through the same moqver table as the WT subprotocol. The
  * session is raw and never legacy, so the hub's SETUP goes out on a
  * keep-open uni stream (-22 6.3/6.4.1), never a bidi, its first bytes the
@@ -71,7 +71,7 @@ static void test_moqtrun_raw_duplicate_ignored(void) {
 static const u8 mtraw_path_auth[] = {0x01, 0x01, '/', 0x04, 0x0A, 'r', 'e', 'l',
                                      'a',  'y',  ':', '4',  '4',  '4', '3'};
 
-/* T-F2 (REQ-B), -22 6.2.2 "the authority, path-abempty and query are sent
+/* -22 6.2.2 "the authority, path-abempty and query are sent
  * in Setup Options": a raw SETUP with PATH and AUTHORITY establishes. */
 static void test_moqtrun_raw_path_authority_established(void) {
   mtraw_join("moqt-22");
@@ -80,7 +80,7 @@ static void test_moqtrun_raw_path_authority_established(void) {
   CHECK(moqsess_established(&mtraw_hub.peers[0].sess));
 }
 
-/* T-F2: the same bytes on a WebTransport session still close
+/* The same bytes on a WebTransport session still close
  * INVALID_PATH (-22 9.1.2: PATH "received ... over WebTransport"). */
 static void test_moqtrun_raw_same_setup_on_wt_closes(void) {
   wired_moqt_hub* hub = &mtraw_hub;
@@ -91,7 +91,7 @@ static void test_moqtrun_raw_same_setup_on_wt_closes(void) {
   CHECK(!moqsess_established(&hub->peers[0].sess));
 }
 
-/* T-F3, -22 9.1.2 / 9.1.1: a PATH that is no path-abempty closes
+/* -22 9.1.2 / 9.1.1: a PATH that is no path-abempty closes
  * MALFORMED_PATH (0x9); an AUTHORITY with an empty host closes
  * MALFORMED_AUTHORITY (0x1A) -- through io.close_session, unestablished. */
 static void test_moqtrun_raw_malformed_closes(void) {
@@ -164,7 +164,7 @@ static void test_moqtrun_raw_full_hub_no_close_io(void) {
   CHECK(!moqtrun_find_by_wt(&mtraw_hub, SESS_B));
 }
 
-/* T-F4: every close code the hub can hand io.close_session is a MoQT
+/* Every close code the hub can hand io.close_session is a MoQT
  * Session Termination code (-22 12.2: 0x0..0x1B), never a WT/HTTP/3
  * mapped value -- the backend carries it verbatim on raw (CONNECTION_CLOSE
  * 0x1d, RFC 9000 19.19). */
@@ -220,12 +220,14 @@ static wired_span mtraw_goaway_uri(const wired_moqtrun_peer* p) {
 static void test_moqtrun_raw_goaway_uri_empty(void) {
   static const u8 uri[] = "https://relay:4443/moq";
   wired_span      u     = wired_span_of(uri, sizeof uri - 1);
+  wired_span      g;
   mtraw_join("moqt-22");
   CHECK(wired_moqt_goaway(&mtraw_hub, u, 0) == 1);
   CHECK(mtraw_goaway_uri(&mtraw_hub.peers[0]).n == 0);
   mtctl_session_with_setup(&mtraw_hub, "moqt-22", 0, 0);
   CHECK(wired_moqt_goaway(&mtraw_hub, u, 0) == 1);
-  CHECK(mtraw_goaway_uri(&mtraw_hub.peers[0]).n == u.n);
+  g = mtraw_goaway_uri(&mtraw_hub.peers[0]);
+  CHECK(g.n == u.n && !ct_diffn(g.p, uri, u.n));
 }
 
 static wired_wt_session mtraw_sess;

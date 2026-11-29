@@ -218,7 +218,8 @@ static void test_srvrun_rec_control_packet_counts_inflight(void) {
 
 /* RFC 9002 2 (9002-002): the boot flight counts in bytes in flight -- the
  * Initial (100) and the Handshake datagrams sent so far (300 of 300+200)
- * -- until each half's keys are discarded (RFC 9002 6.2.2). */
+ * -- until each half's keys are discarded (RFC 9002 6.2.2), when it leaves
+ * bytes in flight (RFC 9002 6.4 / 9002-043). */
 static void test_srvrun_rec_boot_flight_counts_inflight(void) {
   srvrun_conn c;
   sr_make_boot_conn(&c, 0);

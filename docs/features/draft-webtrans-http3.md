@@ -115,7 +115,7 @@
     `test_srvrun_wt_resource_check_redirect_3xx_with_location`
   - evidence: 同じ `wired_wt_resource_check` コールバック(WTH3-016)が、Location の値とともに 3xx ステータスを報告できます。`srvrun_reject_wt_redirect` は、Location ヘッダーを Literal Field Line With Literal Name で載せたリダイレクトレスポンスを組み立てます。
 - [~] WTH3-019 (§3.2) 0-RTT を受け入れる場合、サーバーは WebTransport に関する初期のフロー制御の SETTINGS の値を、前のセッションでネゴシエートした値より小さくしてはならない。
-  - evidence: サーバーの SETTINGS_WT_INITIAL_* の値はコンパイル時の定数(`DEFAULT_WT_INITIAL_*`、control_settings.c)なので、セッションをまたいで下がることはありません。`h3settings_zerortt_compatible` も「下げない」規則を検査しますが、`tests/app/h3settings_control_settings_test.c` にあるその WebTransport 向けのテスト関数は `tests/run.c` から呼ばれていません。
+  - evidence: サーバーの SETTINGS_WT_INITIAL_* の値はコンパイル時の定数(`DEFAULT_WT_INITIAL_*`、control_settings.c)なので、セッションをまたいで下がることはありません。`h3settings_zerortt_compatible` も「下げない」規則を検査し、`tests/app/h3settings_control_settings_test.c` の `test_h3settings_zerortt_compatible_wt_sessions_lowered` と `test_h3settings_zerortt_compatible_wt_flow_control_lowered_rejected` がそれを確かめます(`tests/run.c` から呼ばれています)。
   - gap: 再開用のチケットを発行したときに送った設定を保存する場所がなく、実際の 0-RTT の受け入れ経路で `prior` 引数に渡す値を用意できません(9114-066 と同じギャップ)。
 - [x] WTH3-020 (§3.2) サーバーが 2xx レスポンスを送ると、"webtransport-h3" アップグレードトークンについてカプセルプロトコルがネゴシエートされる。
   - test: `tests/app/srvrun_test.c` —

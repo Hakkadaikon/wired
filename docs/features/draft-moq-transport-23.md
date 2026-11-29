@@ -14,7 +14,7 @@ draft-22 と変わらない要件は、draft-22 の台帳の文言とテスト�
 - `[~]`: 間接的に確認(専用のテストはなく、evidence 行で確かめ方を説明)
 - `[ ]`: まだどのテストでも確認していない
 
-**カバレッジ: テスト済み 282/299、間接 17、未テスト 0。**
+**カバレッジ: テスト済み 284/299、間接 15、未テスト 0。**
 
 
 ## SS8.1 可変長整数
@@ -310,7 +310,7 @@ draft-22 と変わらない要件は、draft-22 の台帳の文言とテスト�
     `test_moqtrun_upsub_cross_draft`
   - test: `tests/app/moqtrun_errdet_test.c` — `test_mted_upsub_redirect_relayed`
   - note: 上流の SUBSCRIBE は Full Track Name ごとに 1 つで、最初に一致した告知元へ送ります。ただし `multi_publisher` が有効なら、一致するパブリッシャーのそれぞれ(後から告知したものも含む)へ 1 つずつ送ります(MQ23-229)。下流の誰も必要としなくなった上流の購読は取り消します(`test_moqtrun_upsub_last_cancel_cancels_upstream`)。上流がパブリッシャー側で終わったときは、下流の購読を終えずに、別の告知元を待ちます(MQ23-208〜MQ23-212)。
-- [~] MQ23-052 複数の購読者が同じ Track を要求するとき、リレーはその Track についての認可済みの購読を集約し、上流からの 1 つの Object を一致する下流の購読者すべてへ転送してもよい。
+- [x] MQ23-052 複数の購読者が同じ Track を要求するとき、リレーはその Track についての認可済みの購読を集約し、上流からの 1 つの Object を一致する下流の購読者すべてへ転送してもよい。
   - test: `tests/app/moqtrun_test.c` —
     `test_moqtrun_chat_object_relays_to_all_three_subscribers`
   - test: `tests/app/moqtrun_upsub_test.c` —
@@ -925,7 +925,8 @@ draft-22 と変わらない要件は、draft-22 の台帳の文言とテスト�
   - test: `tests/app/moqtrun_test.c` — `test_moqtrun_padding_stream_discarded`
   - test: `tests/app/moqdata_test.c` — `test_moqdata_classify_golden`
 - [x] MQ23-239 (SS11.5.2) 実装は、パディングのデータグラム(型 0x132B3E29)を捨てなければならない。
-  - test: `tests/app/moqtrun_bycons_test.c` — `test_moqtrun_bycons`
+  - test: `tests/app/moqtrun_bycons_test.c` — `test_moqtrun_bycons` (何も中継せず、後続の Object のデータグラムは届く)
+  - test: `tests/app/moqtrun_sess_test.c` — `test_mtss_datagram_invalid_closes` (パディングのデータグラムではセッションを閉じない。既定のドラフト(draft-19)でだけ実行する)
 
 ## SS7.7/11.4.2 リレーの FETCH の欠落の扱い
 
@@ -1406,8 +1407,8 @@ draft-22 と変わらない要件は、draft-22 の台帳の文言とテスト�
   - test: `tests/app/moqtrun_nsx_test.c` — `test_moqtrun_nsx_redsub_while_pending`
   - test: `tests/app/moqtrun_nsx_test.c` — `test_moqtrun_nsx_reannounce_while_sub`
   - test: `tests/app/moqtrun_nsx_test.c` — `test_moqtrun_nsx_other_pubns_keeps_refusal`
-- [~] MQ23-285 (SS9.15) NAMESPACE は Track Namespace Suffix の後に Number of Parameters と Parameters を持つ。ハブは Number of Parameters を 0 として送らなければならない。
-  - evidence: `moqtrun_ns_test.c` の補助関数 `mtns_ns_body` は、draft-23 のセッションへの NAMESPACE の最後のバイトが 0 であることを確かめてから、残りを Suffix として読みます。専用のテスト関数はありません。
+- [x] MQ23-285 (SS9.15) NAMESPACE は Track Namespace Suffix の後に Number of Parameters と Parameters を持つ。ハブは Number of Parameters を 0 として送らなければならない。
+  - test: `tests/app/moqtrun_ns_test.c` — `test_moqtrun_ns_params_zero_d23` (draft-23 のセッションへの NAMESPACE の本体を、SS8.7 と SS9.15 から手で組んだバイト列 `01 05 "room1" 00` と比べる)
 
 ## ハブのリレー: GOAWAY と PUBLISH_DONE
 

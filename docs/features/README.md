@@ -71,8 +71,8 @@ flowchart TD
 
 ## 5. 仕様ごとのカバレッジ
 
-**合計: 2599/2599 件の要件を確認済み(100.0%)。内訳は直接テスト 2412 件、
-間接 187 件、未テスト 0 件。**
+**合計: 2599/2599 件の要件を確認済み(100.0%)。内訳は直接テスト 2418 件、
+間接 181 件、未テスト 0 件。**
 
 
 ### 5.1 QUIC のコア
@@ -81,7 +81,7 @@ flowchart TD
 |---|---|---|---|---|
 | [RFC 9000: QUIC トランスポート](rfc9000.md) | 274/274 | 259 | 15 | 0 |
 | [RFC 9001: TLS を使った QUIC の保護](rfc9001.md) | 78/78 | 76 | 2 | 0 |
-| [RFC 9002: 損失検出と輻輳制御](rfc9002.md) | 75/75 | 71 | 4 | 0 |
+| [RFC 9002: 損失検出と輻輳制御](rfc9002.md) | 75/75 | 72 | 3 | 0 |
 | [RFC 8999: バージョンに依存しない性質](rfc8999.md) | 16/16 | 14 | 2 | 0 |
 
 
@@ -102,7 +102,7 @@ flowchart TD
 
 | 仕様 | 確認済み | テスト済み | 間接 | 未テスト |
 |---|---|---|---|---|
-| [RFC 8446: TLS 1.3](rfc8446.md) | 139/139 | 125 | 14 | 0 |
+| [RFC 8446: TLS 1.3](rfc8446.md) | 139/139 | 126 | 13 | 0 |
 | [RFC 5280: X.509 / PKI](rfc5280.md) | 57/57 | 56 | 1 | 0 |
 | [RFC 5480: 証明書の楕円曲線公開鍵](rfc5480.md) | 21/21 | 21 | 0 | 0 |
 | [RFC 5758: ECDSA / SHA-2 の署名 OID](rfc5758.md) | 9/9 | 9 | 0 | 0 |
@@ -156,9 +156,9 @@ flowchart TD
 | 仕様 | 確認済み | テスト済み | 間接 | 未テスト |
 |---|---|---|---|---|
 | [draft-ietf-moq-transport-18](draft-moq-transport-18.md) | 248/248 | 233 | 15 | 0 |
-| [draft-ietf-moq-transport-19](draft-moq-transport.md) | 248/248 | 231 | 17 | 0 |
-| [draft-ietf-moq-transport-22](draft-moq-transport-22.md) | 259/259 | 246 | 13 | 0 |
-| [draft-ietf-moq-transport-23](draft-moq-transport-23.md) | 299/299 | 282 | 17 | 0 |
+| [draft-ietf-moq-transport-19](draft-moq-transport.md) | 248/248 | 232 | 16 | 0 |
+| [draft-ietf-moq-transport-22](draft-moq-transport-22.md) | 259/259 | 247 | 12 | 0 |
+| [draft-ietf-moq-transport-23](draft-moq-transport-23.md) | 299/299 | 284 | 15 | 0 |
 
 上の表は実験的な機能を数えない。[MoQT の Track 切り替え](moqt-track-switching.md) は moqtail 互換のオプトインの拡張(SWITCH_FROM 0x24、SWITCHING_SET_ASSIGNMENT 0x41、SSTS_ALGORITHMS 0x09)で、draft-22 のセッションで使える。draft-23 のセッションでは SSTS_ALGORITHMS を 0x3F01 に移す。
 

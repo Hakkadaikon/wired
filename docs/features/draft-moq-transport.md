@@ -12,7 +12,7 @@
 - `[~]`: 間接的に確認(専用のテストはなく、evidence 行で確かめ方を説明)
 - `[ ]`: まだどのテストでも確認していない
 
-**カバレッジ: テスト済み 231/248、間接 17、未テスト 0。**
+**カバレッジ: テスト済み 232/248、間接 16、未テスト 0。**
 
 ## SS1.4.1 可変長整数
 
@@ -440,8 +440,9 @@
   - test: `tests/app/moqtrun_cc_test.c` — `test_moqtrun_cc`
   - test: `tests/app/moqtrun_malformed_test.c` — `test_moqtrun_malformed`
   - note: サーバー側では、空でない URI を拒否する役割の規則(PROTOCOL_VIOLATION)が長さの規則を包含します。8192 バイトの URI も 8193 バイトの URI も同じコードで閉じるので、このドラフトでは長さの検査を外してもテストは落ちません。
-- [~] MOQT-081 (SS10.4) ハブの GOAWAY は、WebTransport のセッションではアプリケーションの New Session URI を、ネイティブ QUIC のセッションでは長さ 0 の URI(現在の URI を再利用)を持ち、現在のスキームを保たなければならない。
-  - evidence: `test_moqtrun_raw_goaway_uri_empty`(セッションは moqt-22 で参加しているが、エンコードはドラフトに依存しない)と `test_moqtrun_goaway_once_per_session`。
+- [x] MOQT-081 (SS10.4) ハブの GOAWAY は、WebTransport のセッションではアプリケーションの New Session URI を、ネイティブ QUIC のセッションでは長さ 0 の URI(現在の URI を再利用)を持ち、現在のスキームを保たなければならない。
+  - test: `tests/app/moqtrun_raw_test.c` — `test_moqtrun_raw_goaway_uri_empty` (ネイティブ QUIC のセッションには長さ 0、WebTransport のセッションにはアプリケーションの URI。セッションは moqt-22 で参加しているが、エンコードはドラフトに依存しない)
+  - test: `tests/app/moqtrun_drain_test.c` — `test_moqtrun_goaway_once_per_session`
 
 ## SS10.5 REQUEST_OK
 
