@@ -124,6 +124,13 @@ static void test_rsa_pss_sizes(void) {
       emsa_pss_verify(
           (wired_span){pss_sig, 256}, 2047, (wired_span){pss_hash, 20},
           &s256) == 0);
+  /* a modulus wider than the bignum (BN_LIMBS * 8 = 512 octets) is refused
+   * by pss_inputs_ok before it reaches the 512-octet buffers */
+  static const u8      pssv_n513[513] = {0x80};
+  static const rsa_pub big            = {{pssv_n513, 513}, {pvt_e, 3}};
+  CHECK(
+      rsa_pss_verify(
+          &big, (wired_span){pssv_big, 513}, (wired_span){pss_hash, 32}) == 0);
 }
 
 /* RFC 8017 8.1.2: modBits of a modulus with leading zero octets and a short

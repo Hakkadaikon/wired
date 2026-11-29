@@ -26,6 +26,7 @@ static void test_ec_pubkey_bad(void) {
   CHECK(x509_ec_pubkey(wired_span_of(key, sizeof(key)), x, y) == 0);
   key[1] = 0x04;
   CHECK(x509_ec_pubkey(wired_span_of(key, 65), x, y) == 0); /* short */
+  CHECK(x509_ec_pubkey(wired_span_of(key, 0), x, y) == 0);  /* empty */
 }
 
 /* FIPS 186-4 D.1.2.3 P-256 base point G, big-endian X/Y (hand-verified: Y is
