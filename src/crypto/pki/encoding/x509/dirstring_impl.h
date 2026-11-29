@@ -29,4 +29,14 @@ typedef struct {
  * "the two sequences differ, stop and reject". */
 typedef int (*dirstring_elem_eq)(wired_span, wired_span);
 
+/* 1 if pred holds for any octet of s. */
+static inline int dirstring_any_byte(wired_span s, int (*pred)(u8)) {
+  for (usz i = 0; i < s.n; i++) {
+    if (pred(s.p[i])) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
 #endif

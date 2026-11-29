@@ -155,6 +155,183 @@ static void test_nc_permitted_dn_case_mismatch_ok(void) {
           wired_span_of(nct_name_a_lower, sizeof(nct_name_a_lower))) == 1);
 }
 
+/* Same shape, excluded base Name { RDN { commonName = UTF8String "ZÉ" } }
+ * (U+00C9). Subjects: CN "Zé" (U+00E9, RFC 4518 caseIgnoreMatch-equal), CN
+ * "Bé" (different leading character), OU "Zé" (different attribute type). */
+static const u8 nct_tbs_excl_ze_upper[] = {
+    0x30, 0x31, 0x05, 0x00, 0x05, 0x00, 0x05, 0x00, 0x05, 0x00, 0x05,
+    0x00, 0x05, 0x00, 0xa3, 0x23, 0x30, 0x21, 0x30, 0x1f, 0x06, 0x03,
+    0x55, 0x1d, 0x1e, 0x04, 0x18, 0x30, 0x16, 0xa1, 0x14, 0x30, 0x12,
+    0xa4, 0x10, 0x30, 0x0e, 0x31, 0x0c, 0x30, 0x0a, 0x06, 0x03, 0x55,
+    0x04, 0x03, 0x0c, 0x03, 0x5a, 0xc3, 0x89,
+};
+static const u8 nct_name_ze_lower[] = {
+    0x30, 0x0e, 0x31, 0x0c, 0x30, 0x0a, 0x06, 0x03,
+    0x55, 0x04, 0x03, 0x0c, 0x03, 0x5a, 0xc3, 0xa9,
+};
+static const u8 nct_name_be_lower[] = {
+    0x30, 0x0e, 0x31, 0x0c, 0x30, 0x0a, 0x06, 0x03,
+    0x55, 0x04, 0x03, 0x0c, 0x03, 0x42, 0xc3, 0xa9,
+};
+static const u8 nct_name_ou_ze_lower[] = {
+    0x30, 0x0e, 0x31, 0x0c, 0x30, 0x0a, 0x06, 0x03,
+    0x55, 0x04, 0x0b, 0x0c, 0x03, 0x5a, 0xc3, 0xa9,
+};
+
+/* RFC 5280 4.2.1.10 / RFC 4518: a non-ASCII value this SDK cannot fold is
+ * treated as possibly within an excluded base of the same type. */
+static void test_nc_excluded_dn_non_ascii_case_rejects(void) {
+  CHECK(
+      nct_admit_subject(
+          wired_span_of(nct_tbs_excl_ze_upper, sizeof(nct_tbs_excl_ze_upper)),
+          wired_span_of(nct_name_ze_lower, sizeof(nct_name_ze_lower))) == 0);
+}
+
+/* A different leading ASCII character, or a different attribute type,
+ * still decides the name is outside the excluded base. */
+static void test_nc_excluded_dn_non_ascii_unrelated_ok(void) {
+  wired_span tbs =
+      wired_span_of(nct_tbs_excl_ze_upper, sizeof(nct_tbs_excl_ze_upper));
+  CHECK(
+      nct_admit_subject(
+          tbs, wired_span_of(nct_name_be_lower, sizeof(nct_name_be_lower))) ==
+      1);
+  CHECK(
+      nct_admit_subject(
+          tbs, wired_span_of(
+                   nct_name_ou_ze_lower, sizeof(nct_name_ou_ze_lower))) == 1);
+}
+
+/* Permitted handling is unchanged: "Zé" is not admitted by a permitted
+ * "ZÉ" (byte-exact for non-ASCII, fails closed). */
+static void test_nc_permitted_dn_non_ascii_case_rejects(void) {
+  u8 tbs[sizeof(nct_tbs_excl_ze_upper)];
+  bytes_memcpy(tbs, nct_tbs_excl_ze_upper, sizeof(tbs));
+  tbs[29] = NC_PERMITTED_TAG;
+  CHECK(
+      nct_admit_subject(
+          wired_span_of(tbs, sizeof(tbs)),
+          wired_span_of(nct_name_ze_lower, sizeof(nct_name_ze_lower))) == 0);
+}
+
+/* Same shape, excluded base Name { RDN { CN = "A", OU = "B" } } (one
+ * multi-valued RDN). Subjects: the same RDN with its two ATVs in the other
+ * order, and { OU = "B", CN = "C" }. */
+static const u8 nct_tbs_excl_mv[] = {
+    0x30, 0x39, 0x05, 0x00, 0x05, 0x00, 0x05, 0x00, 0x05, 0x00, 0x05, 0x00,
+    0x05, 0x00, 0xa3, 0x2b, 0x30, 0x29, 0x30, 0x27, 0x06, 0x03, 0x55, 0x1d,
+    0x1e, 0x04, 0x20, 0x30, 0x1e, 0xa1, 0x1c, 0x30, 0x1a, 0xa4, 0x18, 0x30,
+    0x16, 0x31, 0x14, 0x30, 0x08, 0x06, 0x03, 0x55, 0x04, 0x03, 0x13, 0x01,
+    0x41, 0x30, 0x08, 0x06, 0x03, 0x55, 0x04, 0x0b, 0x13, 0x01, 0x42,
+};
+static const u8 nct_name_mv_swap[] = {
+    0x30, 0x16, 0x31, 0x14, 0x30, 0x08, 0x06, 0x03, 0x55, 0x04, 0x0b, 0x13,
+    0x01, 0x42, 0x30, 0x08, 0x06, 0x03, 0x55, 0x04, 0x03, 0x13, 0x01, 0x41,
+};
+static const u8 nct_name_mv_other[] = {
+    0x30, 0x16, 0x31, 0x14, 0x30, 0x08, 0x06, 0x03, 0x55, 0x04, 0x0b, 0x13,
+    0x01, 0x42, 0x30, 0x08, 0x06, 0x03, 0x55, 0x04, 0x03, 0x13, 0x01, 0x43,
+};
+/* Name { RDN { SEQUENCE { NULL, "A" } } }: the ATV type is not an OID. */
+static const u8 nct_name_bad_atv[] = {
+    0x30, 0x09, 0x31, 0x07, 0x30, 0x05, 0x05, 0x00, 0x13, 0x01, 0x41,
+};
+
+/* X.501 RDN is a SET: an excluded multi-valued RDN matches its ATVs in
+ * any order; a different value still falls outside. */
+static void test_nc_excluded_dn_rdn_set_order_rejects(void) {
+  wired_span tbs = wired_span_of(nct_tbs_excl_mv, sizeof(nct_tbs_excl_mv));
+  CHECK(
+      nct_admit_subject(
+          tbs, wired_span_of(nct_name_mv_swap, sizeof(nct_name_mv_swap))) == 0);
+  CHECK(
+      nct_admit_subject(
+          tbs, wired_span_of(nct_name_mv_other, sizeof(nct_name_mv_other))) ==
+      1);
+}
+
+/* Permitted handling is unchanged: RDN ATVs compare in encoded order. */
+static void test_nc_permitted_dn_rdn_set_order_rejects(void) {
+  u8 tbs[sizeof(nct_tbs_excl_mv)];
+  bytes_memcpy(tbs, nct_tbs_excl_mv, sizeof(tbs));
+  tbs[29] = NC_PERMITTED_TAG;
+  CHECK(
+      nct_admit_subject(
+          wired_span_of(tbs, sizeof(tbs)),
+          wired_span_of(nct_name_mv_swap, sizeof(nct_name_mv_swap))) == 0);
+}
+
+/* A subject Name that does not parse cannot be shown outside an excluded
+ * subtree, so it is rejected; a permitted subtree rejects it as before. */
+static void test_nc_dn_malformed_subject_rejects(void) {
+  wired_span bad = wired_span_of(nct_name_bad_atv, sizeof(nct_name_bad_atv));
+  CHECK(
+      nct_admit_subject(
+          wired_span_of(nct_tbs_excluded_a, sizeof(nct_tbs_excluded_a)), bad) ==
+      0);
+  CHECK(
+      nct_admit_subject(
+          wired_span_of(nct_tbs_permitted_a, sizeof(nct_tbs_permitted_a)),
+          bad) == 0);
+}
+
+/* Child: subject { CN = "B" }, SAN { directoryName { CN = UTF8 "Zé" } }. */
+static const u8 nct_child_san_dn_ze[] = {
+    0x30, 0x39, 0x05, 0x00, 0x05, 0x00, 0x30, 0x00, 0x05, 0x00, 0x30, 0x0c,
+    0x31, 0x0a, 0x30, 0x08, 0x06, 0x03, 0x55, 0x04, 0x03, 0x13, 0x01, 0x42,
+    0x05, 0x00, 0xa3, 0x1f, 0x30, 0x1d, 0x30, 0x1b, 0x06, 0x03, 0x55, 0x1d,
+    0x11, 0x04, 0x14, 0x30, 0x12, 0xa4, 0x10, 0x30, 0x0e, 0x31, 0x0c, 0x30,
+    0x0a, 0x06, 0x03, 0x55, 0x04, 0x03, 0x0c, 0x03, 0x5a, 0xc3, 0xa9,
+};
+
+/* A SAN directoryName goes through the same excluded matcher as the
+ * subject: "Zé" under an excluded "ZÉ" rejects, while the subject "B"
+ * alone is outside it. */
+static void test_nc_excluded_san_dn_non_ascii_rejects(void) {
+  wired_span tbs =
+      wired_span_of(nct_tbs_excl_ze_upper, sizeof(nct_tbs_excl_ze_upper));
+  CHECK(
+      nct_admit_subject(tbs, wired_span_of(nct_name_b, sizeof(nct_name_b))) ==
+      1);
+  CHECK(
+      x509_name_constraints_admit(
+          tbs, wired_span_of(
+                   nct_child_san_dn_ze, sizeof(nct_child_san_dn_ze))) == 0);
+}
+
+#define NCX(a) wired_span_of(a, sizeof(a))
+
+/* RFC 5280 4.1.2.4 Name shape: a Name or base that does not parse is
+ * within an excluded subtree. Covers an ATV with a trailing element, an
+ * RDN that is not a SET, an empty RDN (SET SIZE (1..MAX)), and a
+ * malformed base. */
+static void test_nc_excluded_dn_malformed_shapes(void) {
+  static const u8 trailing[] = {0x30, 0x0e, 0x31, 0x0c, 0x30, 0x0a, 0x06, 0x03,
+                                0x55, 0x04, 0x03, 0x13, 0x01, 0x41, 0x05, 0x00};
+  static const u8 rdn_seq[]  = {0x30, 0x0c, 0x30, 0x0a, 0x30, 0x08, 0x06,
+                                0x03, 0x55, 0x04, 0x03, 0x13, 0x01, 0x41};
+  static const u8 empty_rdn[] = {0x30, 0x02, 0x31, 0x00};
+  CHECK(x509_dn_within_excluded(NCX(nct_name_b), NCX(trailing)) == 1);
+  CHECK(x509_dn_within_excluded(NCX(nct_name_b), NCX(rdn_seq)) == 1);
+  CHECK(x509_dn_within_excluded(NCX(nct_name_b), NCX(empty_rdn)) == 1);
+  CHECK(x509_dn_within_excluded(NCX(nct_name_bad_atv), NCX(nct_name_a)) == 1);
+  CHECK(x509_dn_within_excluded(NCX(nct_name_b), NCX(nct_name_a)) == 0);
+}
+
+/* UniversalString values are undecided; an RDN that is a strict superset
+ * or subset of the base RDN is a different RDN (X.501 SET equality). */
+static void test_nc_excluded_dn_universal_and_superset(void) {
+  static const u8 uni_a[] = {0x30, 0x0f, 0x31, 0x0d, 0x30, 0x0b,
+                             0x06, 0x03, 0x55, 0x04, 0x03, 0x1c,
+                             0x04, 0x00, 0x00, 0x00, 0x41};
+  static const u8 uni_b[] = {0x30, 0x0f, 0x31, 0x0d, 0x30, 0x0b,
+                             0x06, 0x03, 0x55, 0x04, 0x03, 0x1c,
+                             0x04, 0x00, 0x00, 0x00, 0x42};
+  CHECK(x509_dn_within_excluded(NCX(uni_a), NCX(uni_b)) == 1);
+  CHECK(x509_dn_within_excluded(NCX(nct_name_a), NCX(nct_name_mv_swap)) == 0);
+  CHECK(x509_dn_within_excluded(NCX(nct_name_mv_swap), NCX(nct_name_a)) == 0);
+}
+
 static const u8 nct_tbs_perm_dns[] = {
     0x30, 0x2c, 0x05, 0x00, 0x05, 0x00, 0x05, 0x00, 0x05, 0x00, 0x05, 0x00,
     0x05, 0x00, 0xa3, 0x1e, 0x30, 0x1c, 0x30, 0x1a, 0x06, 0x03, 0x55, 0x1d,
@@ -710,6 +887,15 @@ void test_nameconstraints(void) {
   test_nc_excluded_unrelated_ok();
   test_nc_excluded_dn_case_mismatch_rejects();
   test_nc_permitted_dn_case_mismatch_ok();
+  test_nc_excluded_dn_non_ascii_case_rejects();
+  test_nc_excluded_dn_non_ascii_unrelated_ok();
+  test_nc_permitted_dn_non_ascii_case_rejects();
+  test_nc_excluded_dn_rdn_set_order_rejects();
+  test_nc_permitted_dn_rdn_set_order_rejects();
+  test_nc_dn_malformed_subject_rejects();
+  test_nc_excluded_san_dn_non_ascii_rejects();
+  test_nc_excluded_dn_malformed_shapes();
+  test_nc_excluded_dn_universal_and_superset();
   test_ncsan_permitted_dns_outside_rejects();
   test_ncsan_permitted_dns_subdomain_ok();
   test_ncsan_permitted_dns_apex_ok();

@@ -1,6 +1,7 @@
 #include "crypto/pki/encoding/x509/dirstring_impl.h"
 
 static int  is_space(u8 c);
+static int  is_high(u8 c);
 static int  has_non_ascii(wired_span s);
 static void cursor_init(dirstring_cursor* c, wired_span s);
 static void cursor_skip_space_run(dirstring_cursor* c);
@@ -10,6 +11,10 @@ static int  step_equal(dirstring_cursor* a, dirstring_cursor* b, int* more);
 static int  dirstring_bytes_eq(wired_span a, wired_span b);
 static int  either_non_ascii(wired_span a, wired_span b);
 static int  cursors_equal(dirstring_cursor* a, dirstring_cursor* b);
+static int  is_unprepared(u8 c);
+static int  either_unprepared(wired_span a, wired_span b);
+static int  lead_char(wired_span s, u8* c);
+static int  leads_differ(wired_span a, wired_span b);
 
 /* RFC 4518 2.6.1 (ASCII scope, see dirstring.h). Only the plain space
  * (0x20) is treated as insignificant whitespace; tab/newline are not
@@ -21,13 +26,10 @@ static int is_space(u8 c) { return c == 0x20; }
  * BMPString, UniversalString, TeletexString 8-bit) this SDK does not
  * decode. */
 static int has_non_ascii(wired_span s) {
-  for (usz i = 0; i < s.n; i++) {
-    if (s.p[i] & 0x80) {
-      return 1;
-    }
-  }
-  return 0;
+  return dirstring_any_byte(s, is_high);
 }
+
+static int is_high(u8 c) { return (c & 0x80) != 0; }
 
 static void cursor_init(dirstring_cursor* c, wired_span s) {
   c->s       = s;
@@ -128,4 +130,41 @@ int x509_dirstring_ci_equal(wired_span a, wired_span b) {
   cursor_init(&ca, a);
   cursor_init(&cb, b);
   return cursors_equal(&ca, &cb);
+}
+
+/* RFC 4518 2.2-2.4: an octet outside printable ASCII (0x20..0x7e) is one the
+ * Map/Normalize steps may rewrite (controls map to nothing, non-ASCII is
+ * case-folded and NFKC-normalized); this SDK implements neither step. */
+static int is_unprepared(u8 c) { return c < 0x20 || c > 0x7e; }
+
+static int either_unprepared(wired_span a, wired_span b) {
+  return dirstring_any_byte(a, is_unprepared) ||
+         dirstring_any_byte(b, is_unprepared);
+}
+
+/* The first character, when printable ASCII: RFC 4518 keeps it (NFKC may
+ * only compose it with a following mark, whose decomposition still starts
+ * with this letter). */
+static int lead_char(wired_span s, u8* c) {
+  dirstring_cursor k;
+  cursor_init(&k, s);
+  return cursor_next(&k, c) && !is_unprepared(*c);
+}
+
+static int leads_differ(wired_span a, wired_span b) {
+  u8 ca, cb;
+  if (!lead_char(a, &ca)) {
+    return 0;
+  }
+  if (!lead_char(b, &cb)) {
+    return 0;
+  }
+  return ca != cb;
+}
+
+int x509_dirstring_maybe_equal(wired_span a, wired_span b) {
+  if (x509_dirstring_ci_equal(a, b)) {
+    return 1;
+  }
+  return either_unprepared(a, b) && !leads_differ(a, b);
 }

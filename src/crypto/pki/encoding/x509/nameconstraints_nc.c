@@ -20,7 +20,8 @@ static int san_entry_ok(wired_span seq, u8 tag, wired_span e, int* has_dns) {
     return x509_san_other_entry_ok(seq, tag, e);
   }
   *has_dns = 1;
-  return x509_typed_name_ok(seq, tag, e, x509_nc_dns_within);
+  return x509_typed_name_ok(
+      seq, tag, e, x509_nc_dns_within, x509_nc_dns_within);
 }
 
 /* Every entry of the child's SAN GeneralNames is admitted. */
@@ -91,7 +92,8 @@ static int cn_fallback_ok(wired_span seq, wired_span child_tbs) {
   if (!nc_dns_shaped(cn)) {
     return 1;
   }
-  return x509_typed_name_ok(seq, NC_DNSNAME_TAG, cn, x509_nc_dns_within);
+  return x509_typed_name_ok(
+      seq, NC_DNSNAME_TAG, cn, x509_nc_dns_within, x509_nc_dns_within);
 }
 
 /* The child's SAN entries and, when no SAN dNSName exists, its CN. */
@@ -114,7 +116,8 @@ static int child_subject_ok(wired_span seq, wired_span child_tbs) {
     return 0;
   }
   return x509_typed_name_ok(
-      seq, NC_DIRECTORYNAME_TAG, subj, x509_dn_within_base);
+      seq, NC_DIRECTORYNAME_TAG, subj, x509_dn_within_base,
+      x509_dn_within_excluded);
 }
 
 /* The extension is one this SDK will evaluate at all: no malformed

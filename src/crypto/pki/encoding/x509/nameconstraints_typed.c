@@ -57,12 +57,15 @@ static int typed_excluded_ok(
   return !typed_scan(excluded, want, name, m, &any);
 }
 
-/* Both halves of the constraint, for one name of one GeneralName form. */
-int x509_typed_name_ok(wired_span seq, u8 want, wired_span name, nc_matcher m) {
+/* Both halves of the constraint, for one name of one GeneralName form: m
+ * against permittedSubtrees, mx against excludedSubtrees (mx may count an
+ * undecided comparison as a match, RFC 5280 4.2.1.10 fail-closed). */
+int x509_typed_name_ok(
+    wired_span seq, u8 want, wired_span name, nc_matcher m, nc_matcher mx) {
   if (!typed_permitted_ok(seq, want, name, m)) {
     return 0;
   }
-  return typed_excluded_ok(seq, want, name, m);
+  return typed_excluded_ok(seq, want, name, mx);
 }
 
 /* Number of GeneralSubtree elements in one half (0 if the half is absent). */
@@ -137,9 +140,10 @@ static int uri_san_ok(wired_span seq) {
 static const struct {
   u8         tag;
   nc_matcher m;
+  nc_matcher mx;
 } san_typed_forms[] = {
-    {NC_IPADDR_TAG, x509_nc_ip_within},
-    {NC_DIRECTORYNAME_TAG, x509_dn_within_base},
+    {NC_IPADDR_TAG, x509_nc_ip_within, x509_nc_ip_within},
+    {NC_DIRECTORYNAME_TAG, x509_dn_within_base, x509_dn_within_excluded},
 };
 #define SAN_TYPED_FORM_COUNT \
   (sizeof(san_typed_forms) / sizeof(san_typed_forms[0]))
@@ -149,7 +153,8 @@ static const struct {
 static int san_typed_entry_ok(wired_span seq, u8 tag, wired_span e) {
   for (usz i = 0; i < SAN_TYPED_FORM_COUNT; i++) {
     if (san_typed_forms[i].tag == tag) {
-      return x509_typed_name_ok(seq, tag, e, san_typed_forms[i].m);
+      return x509_typed_name_ok(
+          seq, tag, e, san_typed_forms[i].m, san_typed_forms[i].mx);
     }
   }
   return 1;

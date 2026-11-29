@@ -228,7 +228,44 @@ static void test_dn_prefix_short_or_overrun_rejects(void) {
   CHECK(x509_dn_prefix_ci(DST_SPAN(one_rdn), DST_SPAN(one_rdn)) == 1);
 }
 
+/* RFC 4518 2.2-2.4 are not implemented: a value with an octet outside
+ * printable ASCII is undecided (maybe equal) unless the leading printable
+ * characters differ; an all-printable pair is decided by ci-equality. */
+static void test_dirstring_maybe_equal(void) {
+  static const u8 ctl_a[]    = {0x01, 'A'}; /* RFC 4518 2.2 maps 0x01 away */
+  static const u8 a[]        = {'a'};
+  static const u8 b_e[]      = {'B', 0xc3, 0xa9};
+  static const u8 sp_b_e[]   = {' ', 'B', 0xc3, 0xa9}; /* leading space */
+  static const u8 sp_ctl_a[] = {' ', 0x01, 'A'};
+  CHECK(x509_dirstring_maybe_equal(DST_SPAN(ctl_a), DST_SPAN(a)) == 1);
+  CHECK(
+      x509_dirstring_maybe_equal(
+          DST_SPAN(dst_non_ascii_a), DST_SPAN(dst_non_ascii_c)) == 1);
+  CHECK(x509_dirstring_maybe_equal(DST_SPAN(b_e), DST_SPAN(a)) == 0);
+  CHECK(x509_dirstring_maybe_equal(DST_SPAN(sp_b_e), DST_SPAN(a)) == 0);
+  CHECK(x509_dirstring_maybe_equal(DST_SPAN(sp_ctl_a), DST_SPAN(a)) == 1);
+  CHECK(x509_dirstring_maybe_equal(DST_SPAN(dst_hello), DST_SPAN(a)) == 0);
+  CHECK(
+      x509_dirstring_maybe_equal(
+          DST_SPAN(dst_hello), DST_SPAN(dst_hello_lower)) == 1);
+}
+
+/* CN = BMPString U+2160 vs U+2170 (NFKC + case fold both give "i"): all
+ * octets printable, so only the BMPString tag makes the pair undecided. */
+static void test_dn_prefix_maybe_bmp(void) {
+  static const u8 upper[] = {0x30, 0x0d, 0x31, 0x0b, 0x30, 0x09, 0x06, 0x03,
+                             0x55, 0x04, 0x03, 0x1e, 0x02, 0x21, 0x60};
+  static const u8 lower[] = {0x30, 0x0d, 0x31, 0x0b, 0x30, 0x09, 0x06, 0x03,
+                             0x55, 0x04, 0x03, 0x1e, 0x02, 0x21, 0x70};
+  CHECK(x509_dn_prefix_ci(DST_SPAN(upper), DST_SPAN(lower)) == 0);
+  CHECK(x509_dn_prefix_maybe(DST_SPAN(upper), DST_SPAN(lower)) == 1);
+  CHECK(x509_dn_prefix_maybe(DST_SPAN(dst_n1), DST_SPAN(dst_n6)) == 0);
+  CHECK(x509_dn_prefix_maybe(DST_SPAN(dst_n1), DST_SPAN(dst_n5)) == 0);
+}
+
 void test_dirstring(void) {
+  test_dirstring_maybe_equal();
+  test_dn_prefix_maybe_bmp();
   test_dirstring_prefix_rejects();
   test_dn_ci_malformed_rejects();
   test_dn_prefix_short_or_overrun_rejects();

@@ -35,6 +35,7 @@ typedef int (*nc_matcher)(wired_span base, wired_span name);
 int  x509_nc_locate(wired_span tbs, wired_span* val);
 int  x509_nc_half(wired_span seq, u8 want_tag, wired_span* subtrees);
 int  x509_dn_within_base(wired_span base, wired_span name);
+int  x509_dn_within_excluded(wired_span base, wired_span name);
 int  x509_nc_dns_within(wired_span base, wired_span name);
 int  x509_nc_ip_within(wired_span base, wired_span name);
 void x509_typed_fold(
@@ -44,7 +45,8 @@ void x509_typed_fold(
     nc_matcher m,
     int*       any,
     int*       covered);
-int x509_typed_name_ok(wired_span seq, u8 want, wired_span name, nc_matcher m);
+int x509_typed_name_ok(
+    wired_span seq, u8 want, wired_span name, nc_matcher m, nc_matcher mx);
 int x509_nc_too_many(wired_span seq);
 int x509_nc_bounded(wired_span seq);
 int x509_ip_bases_malformed(wired_span seq);
