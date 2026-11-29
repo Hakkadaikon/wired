@@ -189,6 +189,10 @@ static void lp_make_client_hello_chacha(struct lp_fix* f) {
   f->ch[LP_CH_CIPHER_SUITE_OFF + 1] = (u8)TLS_CHACHA20_POLY1305_SHA256;
 }
 
+/* The version the fixture's client speaks (RFC 9369 3): 0 = QUIC v1, or
+ * VERSION_2 to replay the round trips over v2. */
+static u32 g_lp_version;
+
 /* 1 = the next lp_drive_to_flight configures no ticket key (resumption
  * off). */
 static int g_lp_no_ticket_key;
@@ -230,6 +234,8 @@ static void lp_drive_to_flight(struct lp_fix* f) {
   /* srvrun wipes the slot ({0}) before init; a stack fixture must too. */
   f->l.spare_cid_len   = 0;
   f->l.spare_cid_in_tp = 0;
+  /* the client Initial's version, as srvboot_accept records it */
+  sdrv_set_client_version(&f->s.sdrv, g_lp_version);
   CHECK(wired_server_recv_initial(&f->s, f->ch, f->ch_len) == 1);
   CHECK(wired_server_build_flight(&f->s, f->srv_random, &fo) == 1);
   f->sh_len     = sh_ob.len;
@@ -266,7 +272,7 @@ static void lp_make_client_finished(struct lp_fix* f) {
 }
 
 /* A client Handshake packet's seal input: msg as CRYPTO at offset 0, pn
- * `pn`, QUIC v1 -- callers adjust crypto_off / version. */
+ * `pn`, the fixture's version -- callers adjust crypto_off / version. */
 static srvwire_seal_in lp_hs_seal_in(
     const struct lp_fix* f, u64 pn, const u8* msg, usz mlen) {
   srvwire_seal_in in = {
@@ -280,7 +286,7 @@ static srvwire_seal_in lp_hs_seal_in(
       0,
       0,
       0,
-      0};
+      g_lp_version};
   return in;
 }
 
@@ -307,7 +313,7 @@ static usz client_seal_handshake_ver(
 
 static usz client_seal_handshake(
     struct lp_fix* f, const u8* msg, usz mlen, u8* pkt, usz cap) {
-  return client_seal_handshake_ver(f, 0, msg, mlen, pkt, cap);
+  return client_seal_handshake_ver(f, g_lp_version, msg, mlen, pkt, cap);
 }
 
 /* The same, with msg placed at Handshake CRYPTO stream offset `off`. */
@@ -8726,7 +8732,53 @@ static void test_srvloop_rxgap_full_split_drops_right(void) {
   CHECK(srvloop_rxgap_fresh(&g, hi, 106, 110) == 0); /* right part dropped */
 }
 
+/* RFC 9369 3: v2 differs from v1 only in the listed constants, so the
+ * buffer round trips (Finished -> confirmed -> SETTINGS + HANDSHAKE_DONE,
+ * GET -> 200 under AES-128-GCM, Handshake key discard, tickets) replayed
+ * with the fixture's client speaking v2 hold unchanged (the ChaCha20 and
+ * AES-256 round trips hand-build v1 packets, so they stay v1-only). The
+ * connection is really v2, and it negotiated h3 (RFC 9368 6 / RFC 9369
+ * 7: v1's ALPN tokens run over v2). */
+static void test_srvloop_roundtrips_over_v2(void) {
+  struct lp_fix f;
+  u8            out[1500];
+  wired_obuf    ob = {out, sizeof out, 0};
+  ticket        t[SRVLOOP_TICKET_COUNT];
+  g_lp_version = VERSION_2;
+  lp_confirm(&f, &ob);
+  CHECK(sdrv_wire_version(&f.s.sdrv) == VERSION_2);
+  CHECK(wired_server_is_confirmed(&f.s) == 1);
+  CHECK(f.s.sdrv.alpn == SALPN_H3);
+  CHECK(
+      lp_confirm_tickets(&f, out, ob.len, t, SRVLOOP_TICKET_COUNT) ==
+      SRVLOOP_TICKET_COUNT);
+  CHECK(t[0].version == VERSION_2);
+  test_srvloop_full_roundtrip();
+  test_srvloop_handshake_keys_discarded();
+  test_srvloop_ticket_seals_version_and_limits();
+  g_lp_version = 0;
+}
+
+/* RFC 9369 5: on a connection switched v1 -> v2 by compatible
+ * negotiation, every session ticket the confirmation issues is bound to
+ * the negotiated v2, not the client's original v1. */
+static void test_srvloop_switched_tickets_bound_to_v2(void) {
+  struct lp_fix f;
+  u8            out[1500];
+  wired_obuf    ob = {out, sizeof out, 0};
+  ticket        t[SRVLOOP_TICKET_COUNT];
+  lp_confirm_v2(&f, &ob);
+  CHECK(
+      lp_confirm_tickets(&f, out, ob.len, t, SRVLOOP_TICKET_COUNT) ==
+      SRVLOOP_TICKET_COUNT);
+  for (usz i = 0; i < SRVLOOP_TICKET_COUNT; i++) {
+    CHECK(t[i].version == VERSION_2);
+  }
+}
+
 void test_srvloop(void) {
+  test_srvloop_roundtrips_over_v2();
+  test_srvloop_switched_tickets_bound_to_v2();
   test_srvloop_rxgap_split_middle();
   test_srvloop_rxgap_span_several();
   test_srvloop_rxgap_partial_overlap();

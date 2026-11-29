@@ -1,3 +1,4 @@
+#include "common/arch/sysops.h"
 #include "test.h"
 
 /* The struct is the kernel's sockaddr_in6: 2+2+4+16+4 = 28 bytes, the
@@ -90,6 +91,33 @@ static void test_udp_pmtu_probe_enable_sets_pmtudisc_probe(void) {
             SYS_getsockopt, fd, WIRED_IPPROTO_IPV6, WIRED_IPV6_MTU_DISCOVER,
             (i64)&val, (i64)&len, 0) == 0);
     CHECK(val == WIRED_IP_PMTUDISC_PROBE);
+  }
+  wired_udp_close(fd);
+}
+
+/* RFC 9308 12: one DSCP for every packet of a connection. The listen
+ * socket's TOS / traffic-class byte reads back as ECT(0) alone -- DSCP
+ * (the upper six bits, RFC 2474 3) 0 and ECN bits 0b10 (RFC 3168 5) -- and
+ * the only per-send override (srvrun's Not-ECT, TOS 0) has the same DSCP
+ * 0, so marking on and off never changes the DSCP. */
+static void test_udp_ect0_enable_keeps_dscp_zero(void) {
+  int val = -1;
+  u64 len = sizeof(val);
+  i64 fd  = wired_udp_socket();
+  if (fd < 0) {
+    return;
+  }
+  CHECK(wired_udp_ect0_enable(fd) == 0);
+  CHECK(
+      wired_arch_getsockopt(fd, WIRED_IPPROTO_IP, WIRED_IP_TOS, &val, &len) ==
+      0);
+  CHECK((val >> 2) == 0 && (val & 3) == 2);
+  if (udp_family == WIRED_AF_INET6) {
+    val = -1;
+    CHECK(
+        wired_arch_getsockopt(
+            fd, WIRED_IPPROTO_IPV6, WIRED_IPV6_TCLASS, &val, &len) == 0);
+    CHECK(val == 0x02);
   }
   wired_udp_close(fd);
 }
@@ -210,6 +238,7 @@ void test_udp(void) {
   test_udp_socket_dualstack();
   test_udp_pmtu_probe_enable_sets_pmtudisc_probe();
   test_udp_path_mtu_loopback();
+  test_udp_ect0_enable_keeps_dscp_zero();
   test_udp_cmsg_ecn_ipv6_tclass();
   test_udp_recvmmsg_malformed_cmsg_len_no_oob_read();
   test_udp_recvmmsg_cmsg_len_overflow_no_oob_read();

@@ -2,11 +2,17 @@
 #include "app/http3/server/srvwire/wire.h"
 #include "common/bytes/util/be.h"
 #include "test.h"
+#include "tls/ext/tparam/tpblob.h"
 #include "tls/handshake/core/tls/clienthello.h"
+#include "tls/handshake/core/tls/handshake.h"
 #include "tls/handshake/core/tls/x25519.h"
+#include "tls/keys/schedule_drive/keyschedule.h"
+#include "transport/packet/build/hspkt/hspkt_open.h"
 #include "transport/packet/build/initpkt/initkeys.h"
 #include "transport/packet/build/initpkt/initopen.h"
 #include "transport/packet/build/initpkt/initpkt.h"
+#include "transport/packet/frame/frame/frame.h"
+#include "transport/packet/frame/pipeline/framewalk.h"
 #include "transport/packet/header/packet/ptype.h"
 #include "transport/version/version/version.h"
 
@@ -530,7 +536,348 @@ static void test_srvboot_flight_pn_continues_past_partial_ack(void) {
   CHECK(wired_srvboot_flight_pn(&a) == 3); /* the ack spent pn 2 */
 }
 
+/* ---- the server's own first flight, decoded off the wire ---- */
+
+/* One boot of g_sbv_fix: the client Initial's version, its extra transport
+ * parameters, the accepted-version mask and, when non-0, the Retry's
+ * ODCID (8 bytes) the Initial follows. */
+typedef struct {
+  u32        ver;
+  wired_span tp;
+  u32        versions;
+  const u8*  retry_odcid;
+} sbv_boot_in;
+
+static const u8 g_sbv_dcid[8]  = {0x41, 0x42, 0x43, 0x44,
+                                  0x45, 0x46, 0x47, 0x48};
+static const u8 g_sbv_cscid[4] = {0xaa, 0xbb, 0xcc, 0xdd};
+/* Production's reply buffers: one MTU Initial, a flight of datagrams. */
+static u8                g_sbv_ini[1500], g_sbv_hs[4096];
+static wired_obuf        g_sbv_iob, g_sbv_hob;
+static wired_srvboot_out g_sbv_out;
+
+/* The fixed identity every sbv boot below uses. */
+static void sbv_id(wired_srvboot_id* id, u8 priv[32], u8 pub[32], u8 seed[32]) {
+  for (usz i = 0; i < 32; i++) {
+    priv[i] = (u8)(0x40 + i);
+    seed[i] = (u8)(0x80 + i);
+  }
+  wired_x25519_base(pub, priv);
+  *id           = (wired_srvboot_id){0};
+  id->priv      = priv;
+  id->pub       = pub;
+  id->cert_seed = seed;
+  id->scid      = (const u8*)"SRVI";
+  id->scid_len  = 4;
+  id->random    = priv;
+}
+
+static void sbv_out_reset(void) {
+  g_sbv_iob = obuf_of(g_sbv_ini, sizeof g_sbv_ini);
+  g_sbv_hob = obuf_of(g_sbv_hs, sizeof g_sbv_hs);
+  g_sbv_out = (wired_srvboot_out){&g_sbv_iob, &g_sbv_hob, {0}, 0, 0};
+}
+
+/* Boot the zeroed g_sbv_fix from one client Initial; returns
+ * wired_srvboot_accept's verdict. */
+static int sbv_boot(const sbv_boot_in* b) {
+  u8           ch[512], pkt[1300], priv[32], pub[32], seed[32];
+  usz          n = sbv_make_client_hello_tp(ch, sizeof ch, b->tp);
+  initpkt_desc d = {
+      wired_span_of(g_sbv_dcid, 8), wired_span_of(g_sbv_cscid, 4),
+      wired_span_of(ch, n), 0, 0};
+  wired_obuf         o = obuf_of(pkt, sizeof pkt);
+  wired_srvboot_id   id;
+  wired_srvboot_conn conn = {&g_sbv_fix.s, &g_sbv_fix.l};
+  wired_srvboot_in   in;
+  CHECK(initpkt_build_ver(b->ver, &d, &o));
+  sbv_id(&id, priv, pub, seed);
+  id.versions        = b->versions;
+  id.retry_odcid     = b->retry_odcid;
+  id.retry_odcid_len = b->retry_odcid ? 8 : 0;
+  bytes_memset(&g_sbv_fix, 0, sizeof g_sbv_fix);
+  sbv_out_reset();
+  in = (wired_srvboot_in){&id, wired_mspan_of(pkt, o.len)};
+  return wired_srvboot_accept(&conn, &in, &g_sbv_out);
+}
+
+/* The first CRYPTO frame of the server's first Handshake datagram, opened
+ * as the client would with the SERVER_HS keys: it starts with
+ * EncryptedExtensions (RFC 8446 4.3.1). */
+static wired_span sbv_server_ee(void) {
+  const initial_keys* k;
+  aes128              hp;
+  wired_span          frames = {0, 0};
+  framewalk           it;
+  framewalk_item      fr = {0};
+  crypto_frame        cf = {0};
+  CHECK(keysched_get(&g_sbv_fix.s.sched, KS_SERVER_HS, &k) == 1);
+  aes128_init(&hp, k->hp);
+  protect_keys pk = {k, &hp, 0};
+  CHECK(
+      hspkt_open(
+          &pk, wired_mspan_of(g_sbv_hs, g_sbv_out.dgram_len[0]), 0, &frames) ==
+      1);
+  framewalk_init(&it, frames.p, frames.n);
+  while (framewalk_next(&it, &fr) && fr.type != FRAME_CRYPTO) {
+  }
+  CHECK(fr.type == FRAME_CRYPTO);
+  CHECK(frame_get_crypto(fr.start, fr.remaining, &cf) != 0);
+  CHECK(cf.offset == 0 && cf.length > 6);
+  if (cf.length <= 6) {
+    return wired_span_of(0, 0); /* already FAILed above */
+  }
+  CHECK(cf.data[0] == HS_ENCRYPTED_EXT);
+  return wired_span_of(cf.data, cf.length);
+}
+
+/* The body of extension `type` in EncryptedExtensions ee (handshake
+ * header(4) + extensions length(2), then type(2) length(2) body), or an
+ * empty span. */
+static wired_span sbv_ee_ext(wired_span ee, u16 type) {
+  usz p = 6;
+  while (p + 4 <= ee.n) {
+    usz len = be_get_be16(ee.p + p + 2);
+    if (be_get_be16(ee.p + p) == type) {
+      return wired_span_of(ee.p + p + 4, len);
+    }
+    p += 4 + len;
+  }
+  return wired_span_of(0, 0);
+}
+
+/* The server's quic_transport_parameters (extension 0x39, RFC 9001 8.2). */
+static wired_span sbv_server_tps(void) {
+  return sbv_ee_ext(sbv_server_ee(), 0x39);
+}
+
+/* The whole TLV of transport parameter `want` in tps; 0 when absent. */
+static int sbv_tp_find(wired_span tps, u64 want, wired_span* tlv) {
+  usz        off = 0, n = 1;
+  u64        id;
+  wired_span val;
+  while (off < tps.n && n != 0) {
+    n    = tparam_get_blob(wired_span_of(tps.p + off, tps.n - off), &id, &val);
+    *tlv = wired_span_of(tps.p + off, n);
+    if (n != 0 && id == want) {
+      return 1;
+    }
+    off += n;
+  }
+  return 0;
+}
+
+/* RFC 9368 3 version_information TLVs, derived by hand: id 0x11 and the
+ * length are one-byte varints (< 64, RFC 9000 16), then 4-byte big-endian
+ * versions -- v2 = 0x6b3343cf (RFC 9369 3.1), v1 = 0x00000001. */
+static const u8 g_sbv_vi_v2[14] = {0x11, 0x0c, 0x6b, 0x33, 0x43, 0xcf, 0x6b,
+                                   0x33, 0x43, 0xcf, 0x00, 0x00, 0x00, 0x01};
+static const u8 g_sbv_vi_v1[14] = {0x11, 0x0c, 0x00, 0x00, 0x00, 0x01, 0x6b,
+                                   0x33, 0x43, 0xcf, 0x00, 0x00, 0x00, 0x01};
+static const u8 g_sbv_vi_v1only[10] = {0x11, 0x08, 0x00, 0x00, 0x00,
+                                       0x01, 0x00, 0x00, 0x00, 0x01};
+
+/* CHECK the version_information TLV in server tps is byte-for-byte want. */
+static void sbv_check_vi(wired_span tps, const u8* want, usz n) {
+  wired_span tlv = {0, 0};
+  CHECK(sbv_tp_find(tps, TP_VERSION_INFORMATION, &tlv) == 1);
+  CHECK(tlv.n == n && ct_diffn(tlv.p, want, n) == 0);
+}
+
+/* RFC 9368 3 / 5, RFC 9369 4: the version_information in the
+ * EncryptedExtensions the server actually sealed is Chosen = the
+ * negotiated version, Available = its accepted set in its preference
+ * order (v2, v1) -- on a native v2 connection, after a v1 -> v2 switch, on
+ * a plain v1 connection, and narrowed to v1 by the version mask. */
+static void test_srvboot_emits_version_info(void) {
+  u8           tp[64];
+  version_info cvi = {VERSION_1, 2, {VERSION_2, VERSION_1}};
+  wired_span   vi_tp =
+      wired_span_of(tp, version_info_encode(tp, sizeof tp, &cvi));
+  CHECK(sbv_boot(&(sbv_boot_in){VERSION_2, {0, 0}, 0, 0}) == 1);
+  sbv_check_vi(sbv_server_tps(), g_sbv_vi_v2, sizeof g_sbv_vi_v2);
+  CHECK(sbv_boot(&(sbv_boot_in){VERSION_1, vi_tp, 0, 0}) == 1);
+  sbv_check_vi(sbv_server_tps(), g_sbv_vi_v2, sizeof g_sbv_vi_v2);
+  CHECK(sbv_boot(&(sbv_boot_in){VERSION_1, {0, 0}, 0, 0}) == 1);
+  sbv_check_vi(sbv_server_tps(), g_sbv_vi_v1, sizeof g_sbv_vi_v1);
+  CHECK(sbv_boot(&(sbv_boot_in){VERSION_1, vi_tp, WIRED_VERSIONS_V1, 0}) == 1);
+  sbv_check_vi(sbv_server_tps(), g_sbv_vi_v1only, sizeof g_sbv_vi_v1only);
+}
+
+/* RFC 9368 6 / RFC 9369 7: on a v2 connection the server's
+ * EncryptedExtensions selects "h3" (RFC 7301 3.1 ALPN body: list length 3,
+ * name length 2, "h3") -- the v1 ALPN token runs unchanged over v2. */
+static void test_srvboot_v2_selects_h3_alpn(void) {
+  static const u8 want[5] = {0x00, 0x03, 0x02, 'h', '3'};
+  wired_span      alpn;
+  CHECK(sbv_boot(&(sbv_boot_in){VERSION_2, {0, 0}, 0, 0}) == 1);
+  alpn = sbv_ee_ext(sbv_server_ee(), 16);
+  CHECK(alpn.n == 5 && ct_diffn(alpn.p, want, 5) == 0);
+  CHECK(g_sbv_fix.s.sdrv.alpn == SALPN_H3);
+}
+
+/* CHECK the TLV of transport parameter id in tps carries exactly want. */
+static void sbv_check_tp_blob(wired_span tps, u64 id, wired_span want) {
+  wired_span tlv, val;
+  u64        got;
+  CHECK(sbv_tp_find(tps, id, &tlv) == 1);
+  CHECK(tparam_get_blob(tlv, &got, &val) == tlv.n);
+  CHECK(val.n == want.n && ct_diffn(val.p, want.p, want.n) == 0);
+}
+
+/* RFC 9368 2.3 / RFC 9369 4.1: a v1 Initial that follows a Retry and offers
+ * v2 switches the flight to v2, and the v2 flight's transport parameters
+ * still carry the Retry's CIDs: original_destination_connection_id = the
+ * pre-Retry DCID, retry_source_connection_id = this Initial's DCID (the
+ * Retry's SCID), initial_source_connection_id = the server SCID (RFC 9000
+ * 7.3). */
+static void test_srvboot_retry_then_v2_switch_binds_cids(void) {
+  static const u8 odcid[8] = {0xd1, 0xd2, 0xd3, 0xd4, 0xd5, 0xd6, 0xd7, 0xd8};
+  u8              tp[64];
+  version_info    cvi = {VERSION_1, 2, {VERSION_2, VERSION_1}};
+  wired_span      vi_tp =
+      wired_span_of(tp, version_info_encode(tp, sizeof tp, &cvi));
+  wired_span tps;
+  CHECK(sbv_boot(&(sbv_boot_in){VERSION_1, vi_tp, 0, odcid}) == 1);
+  CHECK(be_get_be32(g_sbv_ini + 1) == VERSION_2);
+  CHECK((g_sbv_ini[0] & 0x30) == 0x10); /* RFC 9369 3.2: v2 Initial 0b01 */
+  tps = sbv_server_tps();
+  sbv_check_tp_blob(
+      tps, TP_ORIGINAL_DESTINATION_CONNECTION_ID, wired_span_of(odcid, 8));
+  sbv_check_tp_blob(
+      tps, TP_RETRY_SOURCE_CONNECTION_ID, wired_span_of(g_sbv_dcid, 8));
+  sbv_check_tp_blob(
+      tps, TP_INITIAL_SOURCE_CONNECTION_ID,
+      wired_span_of((const u8*)"SRVI", 4));
+  sbv_check_vi(tps, g_sbv_vi_v2, sizeof g_sbv_vi_v2);
+}
+
+/* RFC 9368 2.3: the converted first flight gets the negotiated version's
+ * handshake validations. v2 keeps RFC 9000 7.3: a v1 Initial offering v2
+ * whose header SCID differs from the ClientHello's
+ * initial_source_connection_id is refused with TRANSPORT_PARAMETER_ERROR
+ * instead of being switched; the matching SCID switches to v2. */
+static void test_srvboot_converted_flight_validates_iscid(void) {
+  static const u8 bad[4] = {0xaa, 0xbb, 0xcc, 0xde};
+  u8              tp[64], ch[512];
+  version_info    cvi = {VERSION_1, 2, {VERSION_2, VERSION_1}};
+  usz             tn  = version_info_encode(tp, sizeof tp, &cvi);
+  usz n = sbv_make_client_hello_tp(ch, sizeof ch, wired_span_of(tp, tn));
+  bytes_memset(&g_sbv_fix, 0, sizeof g_sbv_fix);
+  CHECK(
+      sbv_boot_ch(&g_sbv_fix, wired_span_of(ch, n), wired_span_of(bad, 4)) ==
+      0);
+  CHECK(sdrv_last_error(&g_sbv_fix.s.sdrv) == ERR_TRANSPORT_PARAMETER_ERROR);
+  bytes_memset(&g_sbv_fix, 0, sizeof g_sbv_fix);
+  CHECK(
+      sbv_boot_ch(
+          &g_sbv_fix, wired_span_of(ch, n), wired_span_of(g_sbv_cscid, 4)) ==
+      1);
+  CHECK(sdrv_wire_version(&g_sbv_fix.s.sdrv) == VERSION_2);
+}
+
+/* RFC 9369 4.1: a ClientHello split over two v1 Initials, offering v2. The
+ * ACK for the first (partial) chunk is sent before the transport
+ * parameters are processed, so its long header carries the client's
+ * original version (v1) with v1's Initial type bits; once the second chunk
+ * completes the ClientHello the accept flight switches to v2. */
+static void test_srvboot_partial_ack_keeps_original_version(void) {
+  u8           tp[64], ch[512], dg1[1400], dg2[1400], ack[288];
+  u8           priv[32], pub[32], seed[32];
+  version_info cvi = {VERSION_1, 2, {VERSION_2, VERSION_1}};
+  usz          tn  = version_info_encode(tp, sizeof tp, &cvi);
+  usz n = sbv_make_client_hello_tp(ch, sizeof ch, wired_span_of(tp, tn));
+  initpkt_desc d1 = {
+      wired_span_of(g_sbv_dcid, 8), wired_span_of(g_sbv_cscid, 4),
+      wired_span_of(ch, 60), 0, 0};
+  initpkt_desc d2 = {
+      wired_span_of(g_sbv_dcid, 8), wired_span_of(g_sbv_cscid, 4),
+      wired_span_of(ch + 60, n - 60), 1, 60};
+  wired_obuf o1 = obuf_of(dg1, sizeof dg1), o2 = obuf_of(dg2, sizeof dg2);
+  wired_srvboot_acc  a = {0};
+  wired_srvboot_id   id;
+  wired_srvboot_conn conn = {&g_sbv_fix.s, &g_sbv_fix.l};
+  CHECK(initpkt_build(&d1, &o1) && initpkt_build(&d2, &o2));
+  wired_srvboot_acc_reset(&a);
+  CHECK(wired_srvboot_acc_feed(&a, wired_mspan_of(dg1, o1.len)) == 1);
+  CHECK(wired_srvboot_acc_complete(&a) == 0);
+  CHECK(
+      wired_srvboot_partial_ack(
+          &a, wired_span_of((const u8*)"SRVI", 4), ack, sizeof ack) > 0);
+  CHECK(be_get_be32(ack + 1) == VERSION_1);
+  CHECK((ack[0] & 0x30) == 0x00); /* RFC 9000 17.2.2: v1 Initial type 0b00 */
+  CHECK(wired_srvboot_acc_feed(&a, wired_mspan_of(dg2, o2.len)) == 1);
+  CHECK(wired_srvboot_acc_complete(&a) == 1);
+  sbv_id(&id, priv, pub, seed);
+  bytes_memset(&g_sbv_fix, 0, sizeof g_sbv_fix);
+  sbv_out_reset();
+  CHECK(wired_srvboot_accept_acc(&conn, &id, &a, &g_sbv_out) == 1);
+  CHECK(be_get_be32(g_sbv_ini + 1) == VERSION_2);
+  CHECK((g_sbv_ini[0] & 0x30) == 0x10); /* RFC 9369 3.2: v2 Initial 0b01 */
+}
+
+/* RFC 9368 2.1 / RFC 9000 6.1: a Version Negotiation packet (version 0)
+ * sent to the server -- full-sized, listing v1 -- draws no Version
+ * Negotiation, is not an Initial, does not feed the boot accumulator and
+ * boots no connection. */
+static void test_srvboot_ignores_version_negotiation(void) {
+  u8                 dg[1200] = {0}, out[WIRED_SRVBOOT_VN_MAX];
+  u8                 priv[32], pub[32], seed[32];
+  wired_srvboot_acc  a = {0};
+  wired_srvboot_id   id;
+  wired_srvboot_conn conn = {&g_sbv_fix.s, &g_sbv_fix.l};
+  wired_srvboot_in   in;
+  dg[0]  = 0xc0; /* long header; RFC 8999 6: the remaining bits are unused */
+  dg[5]  = 8;    /* DCID length, then 8 DCID bytes (zero) */
+  dg[14] = 4;    /* SCID length, then 4 SCID bytes (zero) */
+  be_put_be32(dg + 19, VERSION_1); /* Supported Version */
+  CHECK(be_get_be32(dg + 1) == 0);
+  CHECK(
+      wired_srvboot_vneg(wired_span_of(dg, sizeof dg), 0, out, sizeof out) ==
+      0);
+  CHECK(wired_srvboot_is_initial(dg, sizeof dg) == 0);
+  wired_srvboot_acc_reset(&a);
+  CHECK(wired_srvboot_acc_feed(&a, wired_mspan_of(dg, sizeof dg)) == 0);
+  CHECK(wired_srvboot_acc_complete(&a) == 0);
+  sbv_id(&id, priv, pub, seed);
+  bytes_memset(&g_sbv_fix, 0, sizeof g_sbv_fix);
+  sbv_out_reset();
+  in = (wired_srvboot_in){&id, wired_mspan_of(dg, sizeof dg)};
+  CHECK(wired_srvboot_accept(&conn, &in, &g_sbv_out) == 0);
+  CHECK(g_sbv_iob.len == 0 && g_sbv_hob.len == 0);
+}
+
+/* RFC 9287 3.1: a later connection booted in the same (not wiped) slot
+ * does not inherit the earlier peer's grease_quic_bit -- the flag is
+ * per-handshake, so the QUIC bit stays 1 until this handshake negotiates
+ * it (tickets carry no grease state either). */
+static void test_srvboot_grease_bit_not_inherited(void) {
+  u8         tp[8], ch[512];
+  wired_obuf tob = obuf_of(tp, sizeof tp);
+  usz tn = tparam_put_blob(&tob, TP_GREASE_QUIC_BIT, wired_span_of(0, 0));
+  usz n  = sbv_make_client_hello_tp(ch, sizeof ch, wired_span_of(tp, tn));
+  bytes_memset(&g_sbv_fix, 0, sizeof g_sbv_fix);
+  CHECK(
+      sbv_boot_ch(
+          &g_sbv_fix, wired_span_of(ch, n), wired_span_of(g_sbv_cscid, 4)) ==
+      1);
+  CHECK(g_sbv_fix.s.sdrv.peer_grease_quic_bit == 1);
+  n = sbv_make_client_hello(ch, sizeof ch);
+  CHECK(
+      sbv_boot_ch(
+          &g_sbv_fix, wired_span_of(ch, n), wired_span_of(g_sbv_cscid, 4)) ==
+      1);
+  CHECK(g_sbv_fix.s.sdrv.peer_grease_quic_bit == 0);
+}
+
 void test_srvboot_version(void) {
+  test_srvboot_emits_version_info();
+  test_srvboot_v2_selects_h3_alpn();
+  test_srvboot_retry_then_v2_switch_binds_cids();
+  test_srvboot_converted_flight_validates_iscid();
+  test_srvboot_partial_ack_keeps_original_version();
+  test_srvboot_ignores_version_negotiation();
+  test_srvboot_grease_bit_not_inherited();
   test_derive_ver_v1_matches_default();
   test_derive_ver_v2_differs_from_v1();
   test_initpkt_ver_v2_roundtrip();

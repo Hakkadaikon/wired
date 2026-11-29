@@ -4565,6 +4565,33 @@ static int sr_newtok_accepted(
  * to the client's address, which its own Initial gate accepts; RFC 9000
  * 9.3: again once a new client address is validated -- never twice for one
  * path, never before confirmation. */
+/* RFC 9369 5: on a connection switched v1 -> v2 the NEW_TOKEN token the
+ * server sends is bound to the negotiated v2 -- its own Initial gate
+ * accepts it on a v2 Initial and refuses it on the original v1. */
+static void test_srvrun_new_token_bound_to_switched_version(void) {
+  struct lp_fix   f;
+  srvrun_conn     c;
+  u8              obuf[1024], out[128];
+  wired_obuf      ob = {obuf, sizeof obuf, 0};
+  const u8*       pl;
+  usz             pll, n;
+  new_token_frame nt;
+  u64             now = wired_clock_epoch_secs();
+  sr_make_confirmed_conn(&c, &f, &ob);
+  wired_udp_addr(&c.peer, 4433, (const u8[4]){127, 0, 0, 1});
+  c.s.sdrv.client_version     = VERSION_1;
+  c.s.sdrv.negotiated_version = VERSION_2;
+  n                           = srvrun_newtok_seal(&c, now, out, sizeof out);
+  CHECK(n != 0);
+  CHECK(client_open_onertt(&f, out, n, &pl, &pll) == 1);
+  CHECK(new_token_decode(pl, pll, &nt) != 0);
+  /* v1 first: a use is recorded only once a token opens (single use) */
+  CHECK(!srvrun_newtok_ok(
+      &c.peer, VERSION_1, wired_span_of(nt.token, nt.length), now));
+  CHECK(srvrun_newtok_ok(
+      &c.peer, VERSION_2, wired_span_of(nt.token, nt.length), now));
+}
+
 static void test_srvrun_new_token_after_confirm_and_migration(void) {
   struct lp_fix      f;
   srvrun_conn        c;
@@ -32391,6 +32418,7 @@ void test_srvrun(void) {
   test_srvrun_path_challenge_generated_on_rebind();
   test_srvrun_path_challenge_sent_to_new_peer();
   test_srvrun_new_token_after_confirm_and_migration();
+  test_srvrun_new_token_bound_to_switched_version();
   test_srvrun_new_token_resent_until_acked();
   test_srvrun_new_token_single_use_across_fork();
   test_srvrun_path_response_matching_validates();
