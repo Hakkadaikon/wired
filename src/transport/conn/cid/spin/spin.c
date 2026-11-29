@@ -12,7 +12,7 @@ u8 spin_set(u8 byte0, int spin) {
   return spin ? (cleared | SPIN_BIT) : cleared;
 }
 
-int spin_disabled(u8 rand_byte) { return (rand_byte % 16) == 0; }
+int spin_disabled(u8 rand_byte) { return (rand_byte % 8) == 0; }
 
 int spin_outgoing_ex(int is_server, int peer_spin, int disabled) {
   return disabled ? 0 : spin_outgoing(is_server, peer_spin);

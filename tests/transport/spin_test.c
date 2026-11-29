@@ -36,29 +36,22 @@ static void test_spin_outgoing_ex(void) {
   CHECK(spin_outgoing_ex(0, 1, 1) == 0); /* disabled: always 0 */
 }
 
-/* Exactly 1/16 of the byte value space selects disablement. */
-static void test_spin_disabled_selects_one_in_16(void) {
+/* Exactly 1/8 of the byte value space selects disablement (RFC 9312 3.8.2
+ * "at least one eighth"; also meets RFC 9000 17.4 "at least one in 16"). */
+static void test_spin_disabled_selects_one_in_8(void) {
   int count = 0;
   for (int v = 0; v < 256; v++) {
     if (spin_disabled((u8)v)) {
       count++;
     }
   }
-  CHECK(count == 16); /* 256/16 */
+  CHECK(count == 32); /* 256/8 */
 }
 
-/* RFC 9000 17.4: each endpoint independently disables spinning for a random
- * 1/16 of its own connections/paths (the MUST value this SDK implements);
- * the RFC states this "ensures that the spin bit signal is disabled on
- * approximately one in eight network paths" combining both independent
- * draws. The exact combined rate is 1 - (15/16)^2 = 31/256 ~= 12.11%, just
- * under the nominal 1/8 (12.5%) -- consistent with the RFC's own wording of
- * "approximately", not "at least" (that stronger phrasing is RFC 9312
- * 3.8.2's own paraphrase of this RFC 9000 mechanism, not an independent
- * requirement this SDK derives a different value for). This test pins that
- * combined rate to the hand-computed 31/256 exactly, rather than asserting
- * an "at least 1/8" bound the RFC's own math does not actually reach. */
-static void test_spin_disabled_combined_rate_matches_rfc9000_math(void) {
+/* With the client's own independent 1/8 draw the combined disable rate is
+ * 1 - (7/8)^2 = 15/64; the server alone already reaches 1/8 even when the
+ * client spins on every connection. */
+static void test_spin_disabled_combined_rate(void) {
   int client_disabled = 0, either_disabled = 0;
   for (int c = 0; c < 256; c++) {
     for (int s = 0; s < 256; s++) {
@@ -72,9 +65,9 @@ static void test_spin_disabled_combined_rate_matches_rfc9000_math(void) {
       }
     }
   }
-  CHECK(client_disabled == 16 * 256); /* 1/16 of the client's own draws */
-  /* 1 - (15/16)^2 over 256*256 draws = (256*256 - 240*240) = 31*256. */
-  CHECK(either_disabled == 31 * 256);
+  CHECK(client_disabled == 32 * 256); /* 1/8 of the client's own draws */
+  /* 256*256 - 224*224 = 15360 = 60*256. */
+  CHECK(either_disabled == 60 * 256);
 }
 
 void test_spin(void) {
@@ -82,6 +75,6 @@ void test_spin(void) {
   test_spin_byte();
   test_spin_cycle();
   test_spin_outgoing_ex();
-  test_spin_disabled_selects_one_in_16();
-  test_spin_disabled_combined_rate_matches_rfc9000_math();
+  test_spin_disabled_selects_one_in_8();
+  test_spin_disabled_combined_rate();
 }

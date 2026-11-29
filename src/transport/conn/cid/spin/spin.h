@@ -21,11 +21,12 @@ int spin_get(u8 byte0);
 /* Set or clear the spin bit in a short-header first byte. */
 u8 spin_set(u8 byte0, int spin);
 
-/* RFC 9000 17.4: an endpoint SHOULD disable its participation in the spin
- * bit for a random selection of about 1 in 16 connections, sending 0 on
- * every packet for those, so on-path observers cannot rely solely on the
- * spin bit for RTT measurement. `rand_byte` is one uniformly random byte
- * (e.g. from rng_bytes); 1/16 of its values select disablement. */
+/* RFC 9000 17.4 / RFC 9312 3.8.2: an endpoint disables its participation in
+ * the spin bit for a random selection of connections, sending 0 on every
+ * packet for those. RFC 9000's MUST is at least 1 in 16; RFC 9312 asks every
+ * endpoint for at least 1 in 8, so this draws 1 in 8. `rand_byte` is one
+ * uniformly random byte (e.g. from rng_bytes); 1/8 of its values select
+ * disablement. */
 int spin_disabled(u8 rand_byte);
 
 /* Like spin_outgoing, but sends 0 unconditionally when `disabled` (the

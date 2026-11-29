@@ -132,7 +132,7 @@ typedef struct {
   /** RFC 9000 17.4: spin bit of the highest-numbered 1-RTT packet received,
    * which the server reflects on its own 1-RTT packets. */
   int spin_rx;
-  /** RFC 9000 17.4: 1 when this connection's random draw (about 1 in 16)
+  /** RFC 9000 17.4: 1 when this connection's random draw (1 in 8)
    * disabled spin participation; it then sends spin 0 throughout. */
   int spin_off;
   /** RFC 9287 3.1: per-connection random seed the greased QUIC Bit of each

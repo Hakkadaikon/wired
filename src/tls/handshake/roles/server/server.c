@@ -39,7 +39,7 @@ usz server_srv_tr_add(wired_server* s, const u8* msg, usz len) {
 }
 
 /* RFC 9000 17.4 / RFC 9287 3.1: this connection's random draws -- spin
- * participation (1 in 16 disable) and the QUIC Bit grease seed. A failed
+ * participation (1 in 8 disable) and the QUIC Bit grease seed. A failed
  * RNG leaves zeros: spin disabled, a fixed (still legal) grease pattern. */
 static void srv_draw_wire_seeds(wired_server* s) {
   u8 r[9] = {0};

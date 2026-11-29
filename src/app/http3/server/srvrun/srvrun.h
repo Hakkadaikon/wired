@@ -493,7 +493,7 @@ typedef struct {
   int datagram_first;
   /** RFC 9000 17.4: 1 disables the latency spin bit on every connection
    * (an administrator's global switch; each packet then carries 0). 0, the
-   * default, keeps it on except for the random 1 in 16 connections that
+   * default, keeps it on except for the random 1 in 8 connections that
    * opt out on their own. */
   int spin_off;
   /** Credit-returned notification for a refused server-initiated WT open,
