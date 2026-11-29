@@ -393,13 +393,13 @@ static wired_span x509t_ext_tbs(u8 arc, const u8* val, usz vn, u8 out[64]) {
 
 /* 1 if x509_ski accepts the SKI extnValue val, its key id in *kid. */
 static int x509t_ski(const u8* val, usz vn, wired_span* kid) {
-  u8 buf[64];
+  static u8 buf[64]; /* *kid points into it after return */
   return x509_ski(x509t_ext_tbs(0x0e, val, vn, buf), kid);
 }
 
 /* 1 if x509_akid accepts the AKI extnValue val, its key id in *kid. */
 static int x509t_akid(const u8* val, usz vn, wired_span* kid) {
-  u8 buf[64];
+  static u8 buf[64]; /* *kid points into it after return */
   return x509_akid(x509t_ext_tbs(0x23, val, vn, buf), kid);
 }
 
