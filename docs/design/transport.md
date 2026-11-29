@@ -102,8 +102,7 @@ flowchart TD
 | 項目 | 内容 |
 |---|---|
 | アルゴリズム | CUBIC(既定)、NewReno、BBR |
-| 選び方 | 実行ごとに `wired_srvrun_obs.cc_algo`。`cc_algo = 0` は既定値を意味する |
-| NewReno | 番号は 0 なので、ビルド時に既定値を変える(`-DWIRED_CC_ALGO_DEFAULT=0`)ときだけ選べる |
+| 選び方 | 実行ごとに `wired_srvrun_obs.cc_algo`(`CC_ALGO_CUBIC` 1、`CC_ALGO_BBR` 2、`CC_ALGO_NEWRENO` 3)。`0` とどのアルゴリズムも指さない値は既定値を意味する |
 | 初期ウィンドウ | 最大サイズのデータグラム 10 個分、10 × 1200 = 12000 バイト(`CC_INIT_WINDOW`) |
 | CUBIC と NewReno の縮小 | 損失の判定で縮める。回復期間(縮めてから、その後に送ったパケットが確認応答されるまで)ごとに最大 1 回 |
 
