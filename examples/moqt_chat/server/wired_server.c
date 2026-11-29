@@ -23,7 +23,6 @@
 #include "app/moqt/qraw/moqrawio.h"
 #include "common/platform/clock/mono.h"
 #include "moqt_chat.h"
-#include "transport/recovery/congestion/cc/cc.h"
 
 /* Track aliases below this limit get the reliable relay; the rest stay
  * lossy. The chat tracks use aliases 0..3 -- one per entry of the
@@ -97,22 +96,22 @@ static void load_san_ipv4(int argc, char** argv, u8 san_ipv4[4], int* have_it) {
   }
 }
 
-/* --cc cubic|bbr: parsed into CC_ALGO_* (cc.h) for wired_srvrun_obs.cc_algo.
- * NewReno is not selectable here -- CC_ALGO_NEWRENO == 0 is also "unset" in
- * that field (srvrun.h), so a runtime "--cc newreno" would be silently
- * indistinguishable from the default and is refused instead. */
+/* --cc cubic|bbr|newreno: parsed into WIRED_CC_ALGO_* for
+ * wired_srvrun_obs.cc_algo; any other name is a usage error. */
 static int cc_algo_of(const char* name) {
   static const struct {
     const char* name;
     int         algo;
-  } table[] = {{"cubic", CC_ALGO_CUBIC}, {"bbr", CC_ALGO_BBR}};
+  } table[] = {
+      {"cubic", WIRED_CC_ALGO_CUBIC},
+      {"bbr", WIRED_CC_ALGO_BBR},
+      {"newreno", WIRED_CC_ALGO_NEWRENO}};
   for (usz i = 0; i < sizeof table / sizeof table[0]; i++) {
     if (wired_cstr_eq(name, table[i].name)) {
       return table[i].algo;
     }
   }
-  wired_die(
-      "--cc: expected cubic or bbr (NewReno is not selectable via --cc)\n");
+  wired_die("--cc: expected cubic, bbr or newreno\n");
   return 0;
 }
 

@@ -42,8 +42,8 @@ int wired_main(int argc, char** argv) {
       "demo.keylog", /* SSLKEYLOGFILE, decrypts a capture in Wireshark */
       0,
       0,
-      1, /* CC_ALGO_CUBIC (see transport/recovery/congestion/cc/cc.h);
-          * 0 = NewReno, 2 = BBR */
+      WIRED_CC_ALGO_CUBIC, /* or WIRED_CC_ALGO_BBR / WIRED_CC_ALGO_NEWRENO;
+                            * 0 = the default (Cubic) */
   };
 
   u16 port               = (u16)wired_cliargs_int(argc, argv, "--port", 4433);

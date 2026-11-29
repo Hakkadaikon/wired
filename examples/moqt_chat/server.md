@@ -62,7 +62,7 @@ NAT の内側では、既定の経路のアドレスはプライベートアド�
 |---|---|---|
 | `--port N` | 4433 | UDP のポート |
 | `--san-ipv4 a.b.c.d` / `WIRED_SAN_IPV4`(`just up` だけが読む) | 127.0.0.1(`just up` ではこのホストのアドレス) | 自己署名の証明書の IP SAN。ほかの IP アドレスへの WebTransport の CONNECT には 421 を返す |
-| `--cc cubic\|bbr` | `cubic` | 新しい接続の輻輳制御。ほかの値(`newreno` を含む)は使い方のエラーで終了する |
+| `--cc cubic\|bbr\|newreno` | `cubic` | 新しい接続の輻輳制御。ほかの値は使い方のエラーで終了する |
 | `--cert PATH` / `WIRED_CERT` | なし(メモリの自己署名の証明書) | 送る証明書チェーンの PEM。リーフを先頭に置く |
 | `--key PATH` / `WIRED_KEY` | なし | 証明書の P-256 の秘密鍵の PEM。`--cert` と一緒に必要 |
 | `WIRED_ALLOWED_ORIGINS` | なし(すべての Origin を受ける) | カンマ区切りの Origin の一覧(例 `https://chat.example,https://hakkadaikon.github.io`)。ほかの Origin からの WebTransport の CONNECT には 403 を返す(draft-ietf-webtrans-http3-15 3.1) |

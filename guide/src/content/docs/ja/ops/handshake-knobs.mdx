@@ -38,14 +38,9 @@ import Example from '../../../../components/Example.astro';
   quic-interop-runner の retry テストケースにおけるサーバー側の動作です。
   実際のクライアントはこれを自動で処理するので、往復が 1 回増えるだけで、ハンドシェイクは普通に完了します。
 - `obs.cc_algo` は、新しい接続の輻輳制御アルゴリズムを選びます
-  （`CC_ALGO_NEWRENO` が 0、`CC_ALGO_CUBIC` が 1、`CC_ALGO_BBR` が 2。
-  `transport/recovery/congestion/cc/cc.h` を参照）。
-  ビルド側で上書きしない限り、`0` は Cubic（srvrun.c の
-  `WIRED_CC_ALGO_DEFAULT`）を意味します。
-  実行時に NewReno を明示的に指定しても値は同じ `0` で、
-  「未指定」と区別できないためです。
-  デフォルトを NewReno にしたいビルドは、代わりに
-  `-DWIRED_CC_ALGO_DEFAULT=0` を上書きします。
+  （`wired.h` の `WIRED_CC_ALGO_CUBIC`、`WIRED_CC_ALGO_BBR`、`WIRED_CC_ALGO_NEWRENO` のどれか）。
+  `0` や、どのアルゴリズムにも当たらない値を渡すと、ビルドの既定値になります。
+  ビルド側で `WIRED_CC_ALGO_DEFAULT`（srvrun_impl_wt2.h）を上書きしない限り、既定値は Cubic です。
 - `obs.qlog_path` と `obs.keylog_path` は、qlog（RFC 9002 の形式に沿った
   `packet_sent` / `packet_received` イベント）と、
   Wireshark などのツールがキャプチャの復号に使う NSS key log（`SSLKEYLOGFILE` 形式）を書き出します。

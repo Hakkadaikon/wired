@@ -40,12 +40,10 @@ key log output.
   retry testcase's server mode. A real client handles this transparently;
   the handshake still completes, just with one extra round trip.
 - `obs.cc_algo` picks the congestion controller for fresh connections
-  (`CC_ALGO_NEWRENO` 0, `CC_ALGO_CUBIC` 1, `CC_ALGO_BBR` 2, see
-  `transport/recovery/congestion/cc/cc.h`); `0` with no build override
-  means Cubic (`WIRED_CC_ALGO_DEFAULT` in srvrun.c), since an explicit
-  runtime NewReno request is itself `0` and indistinguishable from
-  "unset" -- a build wanting NewReno by default overrides
-  `-DWIRED_CC_ALGO_DEFAULT=0` instead.
+  (`WIRED_CC_ALGO_CUBIC`, `WIRED_CC_ALGO_BBR`, `WIRED_CC_ALGO_NEWRENO`,
+  from `wired.h`); `0`, or any value naming no algorithm, means the
+  build's default -- Cubic unless the build overrides
+  `WIRED_CC_ALGO_DEFAULT` (srvrun_impl_wt2.h).
 - `obs.qlog_path` / `obs.keylog_path` write a qlog (RFC 9002-shaped
   `packet_sent`/`packet_received` events) and an NSS key log
   (`SSLKEYLOGFILE` format) a tool like Wireshark reads to decrypt a
