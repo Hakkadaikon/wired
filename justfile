@@ -78,7 +78,7 @@ halstead *paths="src":
     sh scripts/just/rca.sh {{ paths }}
 
 # Halstead/MI/exits/parameter limits per function and file (rust-code-analysis).
-halstead-check *paths="src examples/*/*.c examples/*/*.h examples/*/*/*.c examples/*/*/*.h scripts":
+halstead-check *paths="src examples/*/*.c examples/*/*.h examples/*/*/*.c examples/*/*/*.h scripts .claude/hooks":
     sh scripts/just/rca.sh --check {{ paths }}
 
 # Report only: per-function cognitive complexity; 0 scores are not listed.

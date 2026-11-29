@@ -41,7 +41,7 @@ jobs:
       - name: halstead-check (Halstead, MI, exits, parameters)
         run: nix develop -c just halstead-check
 
-      - name: py-check (ruff, unittests, CCN <= 3 for scripts/)
+      - name: py-check (ruff, unittests, CCN <= 3 for scripts/ and .claude/hooks/)
         run: nix develop -c just py-check
 
       - name: sh-check (shellcheck, justfile format)
