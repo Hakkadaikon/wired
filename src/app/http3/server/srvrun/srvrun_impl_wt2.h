@@ -196,15 +196,21 @@ typedef struct {
 #define SRVRUN_LOSS_SPAN0 ((srvrun_loss_span){0, ~(u64)0, ~(u64)0, 0, 0})
 
 /* The congestion controller a fresh connection starts with (RFC 9002 7):
- * cfg->cc_algo == 0 means the build's default; a non-zero runtime choice
- * (--cc-algo) wins. Cubic by default, matching what the mainstream stacks
- * (quic-go, quiche) run out of the box, so untuned benchmark preconditions
- * are equal; a build wanting NewReno overrides -DWIRED_CC_ALGO_DEFAULT=0
- * (an explicit runtime NewReno request is indistinguishable from "unset"
- * because CC_ALGO_NEWRENO is itself 0). */
+ * cfg->cc_algo == 0 (or a value naming no CC_ALGO_*) means the build's
+ * default; a CC_ALGO_* runtime choice (--cc-algo) wins. Cubic by default,
+ * matching what the mainstream stacks (quic-go, quiche) run out of the box,
+ * so untuned benchmark preconditions are equal. */
 #ifndef WIRED_CC_ALGO_DEFAULT
 #define WIRED_CC_ALGO_DEFAULT CC_ALGO_CUBIC
 #endif
+_Static_assert(
+    WIRED_CC_ALGO_DEFAULT >= CC_ALGO_CUBIC &&
+        WIRED_CC_ALGO_DEFAULT <= CC_ALGO_NEWRENO,
+    "WIRED_CC_ALGO_DEFAULT names a CC_ALGO_*");
+_Static_assert(
+    WIRED_CC_ALGO_CUBIC == CC_ALGO_CUBIC && WIRED_CC_ALGO_BBR == CC_ALGO_BBR &&
+        WIRED_CC_ALGO_NEWRENO == CC_ALGO_NEWRENO,
+    "public WIRED_CC_ALGO_* match the transport's CC_ALGO_*");
 
 /* RFC 9000 10.1: how long a slot must have been idle before a full table may
  * reclaim it for a new client. 1s keeps anything actually talking (voice

@@ -10,10 +10,11 @@
 #define CC_MIN_WINDOW (2 * MAX_DATAGRAM)   /* kMinimumWindow */
 #define CC_INIT_WINDOW (10 * MAX_DATAGRAM) /* kInitialWindow */
 
-/* Window-growth algorithm (RFC 9002 7 NewReno, RFC 9438 CUBIC). */
-#define CC_ALGO_NEWRENO 0
+/* Window-growth algorithm (RFC 9002 7 NewReno, RFC 9438 CUBIC). Non-zero
+ * and contiguous: 0 is "unset" in wired_srvrun_obs.cc_algo. */
 #define CC_ALGO_CUBIC 1
 #define CC_ALGO_BBR 2
+#define CC_ALGO_NEWRENO 3
 
 /** RFC 9002 7 congestion controller state: cwnd/ssthresh plus per-algorithm
  * fields for NewReno recovery tracking, CUBIC's epoch/window, and BBR's

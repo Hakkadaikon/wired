@@ -284,6 +284,15 @@ typedef struct {
   wired_srvloop_on_body_abort on_body_abort;
 } wired_srvrun_handler;
 
+/* wired_srvrun_obs.cc_algo values, equal to the transport's CC_ALGO_*
+ * (checked in srvrun_impl_wt2.h). */
+/** wired_srvrun_obs.cc_algo: RFC 9438 CUBIC. */
+#define WIRED_CC_ALGO_CUBIC 1
+/** wired_srvrun_obs.cc_algo: BBR. */
+#define WIRED_CC_ALGO_BBR 2
+/** wired_srvrun_obs.cc_algo: RFC 9002 7 NewReno. */
+#define WIRED_CC_ALGO_NEWRENO 3
+
 /** Optional debug-log file paths, each 0 to disable (the default): a qlog
  * (RFC 9002-shaped packet_sent/packet_received events, JSON-SEQ framed) and an
  * NSS key log (SSLKEYLOGFILE format) for decrypting a capture in Wireshark.
@@ -294,11 +303,9 @@ typedef struct {
   const char* keylog_path; /**< NSS key log file path, or 0 to disable */
   const char* cert_path;   /**< cert.pem path, or 0 to disable SIGHUP reload */
   const char* key_path;    /**< key.pem path, or 0 to disable SIGHUP reload */
-  /** CC_ALGO_* for fresh connections. 0 selects the build's default
-   * (WIRED_CC_ALGO_DEFAULT in srvrun.c -- Cubic unless the build overrides
-   * it); a build wanting NewReno overrides -DWIRED_CC_ALGO_DEFAULT=0, since
-   * an explicit runtime NewReno request (CC_ALGO_NEWRENO == 0) is
-   * indistinguishable from "unset". */
+  /** WIRED_CC_ALGO_* for fresh connections. 0, or any value naming no
+   * algorithm, selects the build's default (WIRED_CC_ALGO_DEFAULT in
+   * srvrun_impl_wt2.h -- Cubic unless the build overrides it). */
   int cc_algo;
 } wired_srvrun_obs;
 

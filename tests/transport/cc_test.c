@@ -91,6 +91,19 @@ static void test_cc_persistent_ends_recovery(void) {
   CHECK(c.in_recovery == 1 && c.recovery_start == 160);
 }
 
+/* RFC 9002 7.3.2 / 7.3.3: an explicitly selected NewReno halves on loss
+ * (CUBIC would keep 0.7x) and then grows one MSS per window's worth of
+ * acked bytes in congestion avoidance. */
+static void test_cc_newreno_avoidance_one_mss_per_window(void) {
+  cc c;
+  cc_init_algo(&c, CC_ALGO_NEWRENO);
+  cc_on_loss(&c, 5, 100);
+  CHECK(c.cwnd == CC_INIT_WINDOW / 2);
+  u64 w = c.cwnd;
+  cc_on_ack(&c, w, 200, 200); /* exits recovery, then avoidance */
+  CHECK(c.algo == CC_ALGO_NEWRENO && c.cwnd == w + MAX_DATAGRAM);
+}
+
 /* BBR keeps no recovery period (RFC 9002 7.3 leaves the controller's
  * response to it): losses in two separate periods leave cwnd and the
  * period state alone. */
@@ -316,6 +329,7 @@ void test_cc(void) {
   test_cc_cubic_reno_friendly_region();
   test_cc_mss_scales_avoidance_growth();
   test_cc_slow_start();
+  test_cc_newreno_avoidance_one_mss_per_window();
   test_cc_loss_halves_floor();
   test_cc_no_grow_in_recovery();
   test_cc_recovery_exit();

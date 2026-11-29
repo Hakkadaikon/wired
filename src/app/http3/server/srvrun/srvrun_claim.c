@@ -235,8 +235,13 @@ int srvrun_issue_cid(
   return 0;
 }
 
+static int srvrun_cc_algo_known(int algo) {
+  return algo >= CC_ALGO_CUBIC && algo <= CC_ALGO_NEWRENO;
+}
+
 int srvrun_cc_algo(const srvrun_cfg* cfg) {
-  return cfg->cc_algo ? cfg->cc_algo : WIRED_CC_ALGO_DEFAULT;
+  return srvrun_cc_algo_known(cfg->cc_algo) ? cfg->cc_algo
+                                            : WIRED_CC_ALGO_DEFAULT;
 }
 
 /* RFC 9000 5.1.1: the one spare CID this slot's NEW_CONNECTION_ID frame

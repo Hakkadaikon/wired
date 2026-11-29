@@ -7350,8 +7350,8 @@ static void test_srvrun_takeover_streams_large_body(void) {
 }
 
 /* CC SELECTION: the run config's algorithm choice reaches each fresh
- * connection's controller; the zero default stays NewReno. */
-static void test_srvrun_cc_algo_selected(void) {
+ * connection's controller (Cubic and, #337, NewReno). */
+static void sr_cc_algo_reaches_conn(int algo) {
   wired_srvboot_id id;
   u8               priv[32], pub[32], seed[32], rnd[32], dg[1500];
   conntable        table[WIRED_CONNTABLE_CAP];
@@ -7361,47 +7361,21 @@ static void test_srvrun_cc_algo_selected(void) {
   sr_make_id(&id, priv, pub, seed, rnd);
   {
     srvrun_cfg cfg = {
-        -1,
-        &id,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        CC_ALGO_CUBIC,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        &g_srvrun_env,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0};
+        -1, &id, 0, 0, 0, 0, 0, 0, algo, 0, 0, 0, 0, 0, 0, &g_srvrun_env,
+        0,  0,   0, 0, 0, 0, 0, 0, 0,    0, 0, 0, 0, 0, 0, 0,
+        0,  0};
     srvrun_step_ctx ctx = {&cfg, &peer, &st, 0, 0};
     conntable_init(table, WIRED_CONNTABLE_CAP);
     srvrun_serve(&ctx, wired_mspan_of(dg, total));
   }
   CHECK(st.conns[0].up == 1);
-  CHECK(st.conns[0].cc.algo == CC_ALGO_CUBIC);
+  CHECK(st.conns[0].cc.algo == algo);
   CHECK(st.conns[0].cc.cwnd == CC_INIT_WINDOW);
+}
+
+static void test_srvrun_cc_algo_selected(void) {
+  sr_cc_algo_reaches_conn(CC_ALGO_CUBIC);
+  sr_cc_algo_reaches_conn(CC_ALGO_NEWRENO);
 }
 
 /* HYSTART WIRING: rising round RTTs feed the detector and end slow start
@@ -17517,16 +17491,20 @@ static void test_srvrun_pmtu_probe_at_ceiling_does_not_spin(void) {
 /* cfg->cc_algo == 0 selects the build's default congestion controller
  * (WIRED_CC_ALGO_DEFAULT -- Cubic out of the box, aligning the untuned
  * benchmark preconditions with the mainstream stacks, which all default to
- * Cubic); a non-zero runtime choice still wins. A build wanting NewReno as
- * its default overrides -DWIRED_CC_ALGO_DEFAULT=0 instead (an explicit
- * runtime NewReno request is indistinguishable from "unset" because
- * CC_ALGO_NEWRENO is itself 0). */
+ * Cubic); any CC_ALGO_* runtime choice wins, NewReno included (#337). A
+ * value naming no algorithm falls back to the default. */
 static void test_srvrun_cc_algo_zero_means_build_default(void) {
   srvrun_cfg cfg = {0};
   CHECK(srvrun_cc_algo(&cfg) == CC_ALGO_CUBIC);
   cfg.cc_algo = CC_ALGO_BBR;
   CHECK(srvrun_cc_algo(&cfg) == CC_ALGO_BBR);
   cfg.cc_algo = CC_ALGO_CUBIC;
+  CHECK(srvrun_cc_algo(&cfg) == CC_ALGO_CUBIC);
+  cfg.cc_algo = CC_ALGO_NEWRENO;
+  CHECK(srvrun_cc_algo(&cfg) == CC_ALGO_NEWRENO);
+  cfg.cc_algo = CC_ALGO_NEWRENO + 1;
+  CHECK(srvrun_cc_algo(&cfg) == CC_ALGO_CUBIC);
+  cfg.cc_algo = -1;
   CHECK(srvrun_cc_algo(&cfg) == CC_ALGO_CUBIC);
 }
 
