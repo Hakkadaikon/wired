@@ -142,6 +142,40 @@ iPAddress の名前制約のサブツリーは、IP アドレスをそのまま�
 
 参照: [BoringSSL のベクターの README](../../../tests/vectors/boringssl/README.md)、`ec_pubkey.c`
 
+### 2.3 RSA の発行者の署名では、法に対するハッシュの強度を強制しない
+
+影響: 法が 3072 ビットを超える RSA の発行者を含むチェーン。
+
+ECDSA の発行者には曲線に見合う強度のハッシュを求める(P-384 には SHA-384 以上、P-521 には SHA-512)。RSA の発行者には、PKCS#1 v1.5 と RSASSA-PSS のどちらの署名でも、法の長さに対する条件を課さない。
+
+許可リストのハッシュ(SHA-256 以上)は 3072 ビットまでの法に見合う強度を持つが、RSA-4096 の発行者が SHA-256 で付けた署名も検証を通る。これを拒否すると、SHA-256 で署名する RSA-4096 の CA のような一般的なルートが使えなくなるので、意図して強制していない。
+
+参照: `verify_rsa_key`、`chv_verify_rsa`、`verify_pss_key`(`chainverify.c`)、`chv_curves`(`chainverify_ecdsa.c`)、[fips186-4.md](../../features/fips186-4.md) の F186-028
+
+### 2.4 識別名の比較は、RFC 4518 のうち ASCII の大文字小文字と空白だけを扱う
+
+影響: ASCII 以外の文字か BMPString の値を識別名に持つ証明書のチェーン(issuer と subject の連鎖、directoryName の名前制約)。
+
+識別名の比較で行う準備処理は、ASCII の大文字と小文字の畳み込み、先頭と末尾の空白(0x20)の除去、連続する空白の圧縮だけである。RFC 4518 の対応表による Map と NFKC の正規化はない。この比較で一致か不一致かを決められない値の組は、用途ごとにチェーンを拒否する側に倒す。
+
+| 項目 | issuer と subject の連鎖、permittedSubtrees | excludedSubtrees |
+|---|---|---|
+| 決められない値の組 | どちらかの値に 0x80 以上のバイトがあれば、バイト列の完全一致で比べる | 一致するものとして扱う |
+| 複数の値を持つ RDN | 符号化された順に比べる | 集合として比べる(順序を問わない) |
+| DN として解析できない名前 | 一致しない | サブツリーの内側として扱う |
+| RFC 4518 との差 | RFC 4518 では一致する ASCII 以外の名前も、バイト列が違えば拒否する | 除外の対象と関係のない名前も、決められない値の組ができれば拒否する |
+
+excludedSubtrees で決められない値の組は、属性の型が同じで、次のどちらかに当たる組である。
+
+- どちらかの値が BMPString である。
+- どちらかの値に印字可能な ASCII(0x20 から 0x7e)以外のバイトがある。ただし、先頭の文字が両方とも印字可能な ASCII で互いに異なる組は、一致しないと決める。
+
+どちらの用途でも誤りは拒否の側だけに出る。RFC 4518 で一致しない名前を permittedSubtrees の内側として受け入れることも、一致する名前を excludedSubtrees の外側として受け入れることもない。
+
+完全な RFC 4518 の文字列準備には Unicode の対応表と正規化の表が要るので、実装していない。完全な準備処理を入れたら、この節を消す。
+
+参照: `x509_dirstring_ci_equal`、`x509_dirstring_maybe_equal`(`dirstring.c`)、`x509_dn_equal_ci`、`x509_dn_prefix_ci`、`x509_dn_prefix_maybe`(`dirstring_atv.c`)、`x509_dn_within_base`(`nameconstraints.c`)、`x509_dn_within_excluded`(`nameconstraints_bounds.c`)、[rfc5280.md](../../features/rfc5280.md) の 5280-044(7.1)
+
 ## 3. 暗号プリミティブ
 
 ### 3.1 ハッシュと MAC の種類
