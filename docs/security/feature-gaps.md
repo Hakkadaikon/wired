@@ -57,6 +57,7 @@ MoQT の行のフックは、アプリケーションが購読を 1 件ずつ承
 | TLS 1.2 以前: extended_master_secret、middlebox compatibility mode、SSLv2 CLIENT-HELLO | V-0347, V-0360, V-0366 | wired は TLS 1.3 だけを、QUIC の中でだけ話す |
 | クライアント側の、パラメーターを変えて再試行するループ | V-0351 | 追加したら再トリアージ |
 | ECN の自分で CE を付けるプローブ | V-0223 | CE の報告を抑えるピアは、RFC 9000 13.4.2.1 のカウントの下限で引き続き検出できる。送信ごとの TOS の cmsg はあるが、CE を付けたサーバーのパケットは quic-interop-runner の `ecn` テストケースを不合格にする |
+| ACK 頻度の拡張(draft-ietf-quic-ack-frequency の ACK_FREQUENCY / IMMEDIATE_ACK フレームと `min_ack_delay` トランスポートパラメーター。いまは、この 2 つのフレームを未知のフレーム種別として扱い、FRAME_ENCODING_ERROR で接続を閉じる) | V-0231, V-0232, V-0233, V-0234 | 追加したら再トリアージ。そのときは、ピアが要求する ACK の頻度に上限があること、ACK_FREQUENCY / IMMEDIATE_ACK の処理コストを RFC 9000 21.9 と同様に抑えていること、ACK の頻度を最終的に決めるのが受信側の方針のままであることを確かめる |
 | DSA | V-0576, V-0655, V-0677, V-0687 | 追加したら再トリアージ |
 | Curve448 / Ed448 / Ed25519ctx-ph のコンテキストパラメーター | V-0718, V-0729, V-0730, V-0732, V-0734, V-0766 | 追加したら再トリアージ |
 | Init/Update/Finish(ストリーミング)の署名 API(単一バッファーのみ) | V-0736, V-0737 | 追加したら再トリアージ |
@@ -72,4 +73,4 @@ MoQT の行のフックは、アプリケーションが購読を 1 件ずつ承
 | クライアント側での WebTransport セッションの開始 | V-0510 | 追加したら再トリアージ |
 | MoQT の認可トークン方式(CAT / Privacy Pass)。トークンはデコードして authorize フックに渡す | V-0794 | 認可はリレーが wired_moqt_hub.authorize_subscribe で判断する |
 
-この表は 25 のグループに台帳の 51 行を挙げる(2026-11-07)。台帳のほかの行は `fixed` か `already-safe`、または機能の欠落によらない理由(情報の行や設計レベルの行など)による `n/a` である。
+この表は 26 のグループに台帳の 55 行を挙げる(2026-11-29)。台帳のほかの行は `fixed` か `already-safe`、または機能の欠落によらない理由(情報の行や設計レベルの行など)による `n/a` である。
