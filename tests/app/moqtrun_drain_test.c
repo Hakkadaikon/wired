@@ -440,7 +440,7 @@ static void test_moqtrun_goaway_request_id_saturates(void) {
 }
 
 /* A request whose body cannot be decoded closes the session
- * PROTOCOL_VIOLATION (draft-18 10.2, ledger 12-13): no GOAWAY follows. */
+ * PROTOCOL_VIOLATION (draft-18 10.2): no GOAWAY follows. */
 static void test_moqtrun_goaway_request_id_ignores_malformed(void) {
   moqctl_goaway g;
   moqctl_ftn    f                            = mtrq_setup();
@@ -899,7 +899,7 @@ static void test_moqtrun_goaway_retried_on_tick(void) {
   CHECK(moqtrun_test_last_kind(3)->refused == 0);
 }
 
-/* Version-invariant scenarios: every supported draft (ledger 7-4). */
+/* Version-invariant scenarios: every supported draft. */
 static void mtall_drain(void) {
   test_moqtrun_done_resets_streams_first();
   test_moqtrun_goaway_retried_on_tick();

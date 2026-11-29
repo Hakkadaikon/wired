@@ -1,8 +1,8 @@
 /* Several publishers of one Track (hub->multi_publisher; draft-18 9.3,
  * draft-22 7.6 "Relays MUST send SUBSCRIBE messages to all matching
  * publishers", "SHOULD attempt to deduplicate Objects"). Scenarios map to
- * tasks/loopeng/MoqtMultiPub (NoDup, NoStaleClaim, NoFwdAfterCancel,
- * Complete). Reuses moqtrun_upsub_test.c's fixtures (same unity TU):
+ * the model-checked NoDup, NoStaleClaim, NoFwdAfterCancel and Complete.
+ * Reuses moqtrun_upsub_test.c's fixtures (same unity TU):
  * A and C both announce chat/room1, B subscribes. */
 
 /* A, B, C joined, merging on; A and C announced chat/room1. */

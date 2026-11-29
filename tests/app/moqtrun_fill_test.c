@@ -951,7 +951,7 @@ static void test_moqtrun_fill_inbound_fetch_unknown_rid(void) {
   CHECK(moqtrun_find_by_wt(&mtst_hub, SESS_B) != 0);
 }
 
-/* Version-invariant scenarios: every supported draft (ledger 7-4). */
+/* Version-invariant scenarios: every supported draft. */
 static void mtall_fill(void) {
   test_moqtrun_fill_subscribe_opens();
   test_moqtrun_fill_subscribe_opens_d23();

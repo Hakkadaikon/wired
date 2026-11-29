@@ -1193,7 +1193,7 @@ static void test_moqtrun_upd_ns_prefix_overlap_refused(void) {
   CHECK(mtrq_fin_on(MTRQ_S2) == 1); /* 10.9.1: refusal closes the stream */
 }
 
-/* Version-invariant scenarios: every supported draft (ledger 7-4). */
+/* Version-invariant scenarios: every supported draft. */
 static void mtall_upd(void) {
   test_moqtrun_upd_credit_restored_by_flush();
   test_moqtrun_upd_credit_reply_unqueued();

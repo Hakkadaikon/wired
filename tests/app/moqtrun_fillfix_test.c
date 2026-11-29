@@ -1,10 +1,10 @@
-/* Fill fetch stream fixes from the MoqtFillLife TLC counterexamples
- * (ledger 12-14..12-16): an omitted fill LOCATION_FILTER inherits the
- * subscription's (draft-22 SS3.4), a malformed FILL_PARAMETERS closes the
- * session before any reply (SS9.20.15, SS9.20), a fill the full tables
- * cannot hold is refused before the reply (SS3.4.1), and a retired track
- * resets its fills INTERNAL_ERROR (ruling Q-08). Reuses the fill fixtures
- * of moqtrun_fill_test.c in the same unity TU. */
+/* Fill fetch stream fixes found by model checking: an omitted fill
+ * LOCATION_FILTER inherits the subscription's (draft-22 SS3.4), a
+ * malformed FILL_PARAMETERS closes the session before any reply
+ * (SS9.20.15, SS9.20), a fill the full tables cannot hold is refused
+ * before the reply (SS3.4.1), and a retired track resets its fills
+ * INTERNAL_ERROR. Reuses the fill fixtures of moqtrun_fill_test.c in the
+ * same unity TU. */
 
 static u8 mffx_val[16];
 
@@ -43,9 +43,9 @@ static moqctl_params mffx_sub_filter(moqctl_rsk sk, u64 g) {
   return mt22_filter(1, mt22_rl(sk, g, 0, MOQCTL_REK_UNBOUNDED, 0, 0));
 }
 
-/* 12-14: omitted fill filter under a Next Object subscription -- the
- * fill range is Next Object evaluated as a Fetch: past Largest, so no
- * fill stream opens; the subscription itself is accepted. */
+/* draft-22 3.4: omitted fill filter under a Next Object subscription --
+ * the fill range is Next Object evaluated as a Fetch: past Largest, so
+ * no fill stream opens; the subscription itself is accepted. */
 static void test_moqtrun_fillfix_omitted_next_object(void) {
   moqctl_params base = mffx_sub_filter(MOQCTL_RSK_NEXT_OBJ, 0);
   mffx_three_groups();
@@ -56,8 +56,8 @@ static void test_moqtrun_fillfix_omitted_next_object(void) {
   CHECK(mfill_opens() == 0);
 }
 
-/* 12-14: omitted fill filter under AbsoluteStart{1,0}: the fill starts
- * at group 1, never group 0. */
+/* draft-22 3.4: omitted fill filter under AbsoluteStart{1,0}: the fill
+ * starts at group 1, never group 0. */
 static void test_moqtrun_fillfix_omitted_abs_start(void) {
   moqctl_params base = mffx_sub_filter(MOQCTL_RSK_ABS, 1);
   mffx_three_groups();
@@ -69,7 +69,7 @@ static void test_moqtrun_fillfix_omitted_abs_start(void) {
   CHECK(mf_fin);
 }
 
-/* 12-14 guard (Q-02): an explicit 0x00 fill filter, and a zero-length
+/* draft-22 3.4: an explicit 0x00 fill filter, and a zero-length
  * FILL_PARAMETERS value, both fill the whole track whatever the
  * subscription's own filter. */
 static void test_moqtrun_fillfix_explicit_none_whole(void) {
@@ -88,7 +88,7 @@ static void test_moqtrun_fillfix_explicit_none_whole(void) {
   CHECK(mf_n == 3 && mf_is_obj(0, 0, 0, 1));
 }
 
-/* 12-14 on REQUEST_UPDATE: an omitted fill filter inherits the
+/* draft-22 3.4 on REQUEST_UPDATE: an omitted fill filter inherits the
  * subscription's filter as the update left it. */
 static void test_moqtrun_fillfix_omitted_update(void) {
   moqctl_params base = mffx_sub_filter(MOQCTL_RSK_ABS, 2);
@@ -115,8 +115,8 @@ static usz mffx_pv_closes(void) {
   return n;
 }
 
-/* 12-15: a malformed FILL_PARAMETERS on SUBSCRIBE closes the session
- * with PROTOCOL_VIOLATION and no SUBSCRIBE_OK goes out. */
+/* draft-22 9.20.15: a malformed FILL_PARAMETERS on SUBSCRIBE closes the
+ * session with PROTOCOL_VIOLATION and no SUBSCRIBE_OK goes out. */
 static void mffx_malformed_sub(wired_span v) {
   mffx_three_groups();
   moqctl_params sub = mffx_raw(v, 0);
@@ -133,7 +133,8 @@ static void test_moqtrun_fillfix_malformed_subscribe(void) {
   mffx_malformed_sub(wired_span_of(MFFX_UNKNOWN, sizeof MFFX_UNKNOWN));
 }
 
-/* 12-15: the same on REQUEST_UPDATE -- closed, no REQUEST_OK for it. */
+/* draft-22 9.20.15: the same on REQUEST_UPDATE -- closed, no REQUEST_OK
+ * for it. */
 static void test_moqtrun_fillfix_malformed_update(void) {
   mffx_three_groups();
   mfill_subscribe_req(0);
@@ -158,8 +159,8 @@ static void mffx_fill_tables(void) {
   }
 }
 
-/* 12-16: a fill neither table can hold is refused before SUBSCRIBE_OK:
- * REQUEST_ERROR INTERNAL_ERROR, no subscription, no stream. */
+/* draft-22 3.4.1: a fill neither table can hold is refused before
+ * SUBSCRIBE_OK: REQUEST_ERROR INTERNAL_ERROR, no subscription, no stream. */
 static void test_moqtrun_fillfix_full_subscribe_refused(void) {
   moqfetch_fill fill = {0};
   mffx_three_groups();
@@ -171,8 +172,8 @@ static void test_moqtrun_fillfix_full_subscribe_refused(void) {
   CHECK(mfill_opens() == WIRED_MOQTRUN_MAX_FETCHES);
 }
 
-/* 12-16: a SUBSCRIBE whose fill would open nothing (an empty range)
- * needs no room and is accepted with full tables. */
+/* draft-22 3.4.1: a SUBSCRIBE whose fill would open nothing (an empty
+ * range) needs no room and is accepted with full tables. */
 static void test_moqtrun_fillfix_full_empty_fill_ok(void) {
   moqfetch_fill fill     = {0};
   fill.has_filter        = 1;
@@ -186,7 +187,7 @@ static void test_moqtrun_fillfix_full_empty_fill_ok(void) {
   CHECK(mtrq_type_on(12, MTRQ_S1) == MOQCTL_T_SUBSCRIBE_OK);
 }
 
-/* 12-16 on REQUEST_UPDATE: refused with REQUEST_ERROR before any
+/* draft-22 3.4.1 on REQUEST_UPDATE: refused with REQUEST_ERROR before any
  * REQUEST_OK, no fill stream; the failed update ends the subscription
  * (draft-22 9.5). */
 static void test_moqtrun_fillfix_full_update_refused(void) {
@@ -204,7 +205,7 @@ static void test_moqtrun_fillfix_full_update_refused(void) {
   CHECK(mtrq_fin_on(MTRQ_S1));
 }
 
-/* Q-08: the upstream track retired (superseded by a newer PUBLISH of the
+/* The upstream track retired (superseded by a newer PUBLISH of the
  * name) resets an open fill INTERNAL_ERROR rather than ending it with a
  * Timed-Out marker and FIN. */
 static void test_moqtrun_fillfix_retire_resets(void) {

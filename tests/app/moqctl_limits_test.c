@@ -3,7 +3,7 @@
 #include "app/moqt/vi/moqvi.h"
 #include "test.h"
 
-/* Codec limits found by the Lean proofs (ledger 7-2 D2/D3). */
+/* Codec limits found by the Lean proofs. */
 
 /* draft-22 FETCH body: Request ID 0, NS of one ns_len-byte field, a
  * name_len-byte Track Name, 0 Parameters. */

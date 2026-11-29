@@ -81,10 +81,10 @@ static void moqtrun_track_keep_counts(
 
 /* Frees a superseded track: its subscribers' still-open relay streams are
  * reset (moqtrun_track_reset_stale_relays' own doc), its fills reset
- * INTERNAL_ERROR as upstream failures (ruling Q-08, in
- * moqtrun_track_cache_drop), its rings go back to the pool (holds
- * released), and the slot stops matching any name or Track Alias, so the
- * lingering session's stray Objects are dropped instead of relayed. */
+ * INTERNAL_ERROR as upstream failures (in moqtrun_track_cache_drop), its
+ * rings go back to the pool (holds released), and the slot stops matching
+ * any name or Track Alias, so the lingering session's stray Objects are
+ * dropped instead of relayed. */
 void moqtrun_track_retire(wired_moqt_hub* hub, wired_moqtrun_track* t) {
   moqtrun_resume_gone(hub, t);
   moqtrun_track_keep_counts(hub, t);

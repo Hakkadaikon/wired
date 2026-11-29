@@ -144,7 +144,7 @@ int moqfetch_fill_take(wired_span value, moqfetch_fill* out) {
   moqctl_params p;
   p.n = 0; /* a zero-length value is "no parameters" */
   bytes_memset(out, 0, sizeof *out);
-  if (value.n != 0) { /* zero-length: the whole track (Q-02) */
+  if (value.n != 0) { /* zero-length: the whole track */
     int r = moqfetch_fill_params(value, &p);
     if (r != MOQCTL_OK) {
       return r;

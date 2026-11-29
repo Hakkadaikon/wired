@@ -10,8 +10,7 @@
  * switching, draft-22 sessions only, opt-in through
  * wired_moqt_hub.switch_track): a SUBSCRIBE (or a REQUEST_UPDATE of a
  * subscription) carrying SWITCH_FROM activates its own subscription B and
- * stops the same session's subscription A named by the Request ID
- * (tasks/moqt-trackswitch-plan.md 1, model tasks/loopeng/moqt/TrackSwitch).
+ * stops the same session's subscription A named by the Request ID.
  *
  * Boundary (TS-1): G = max(A's Largest.group, B's Largest.group) + 1, 0
  * when neither track has any Object. A ends at G-1 (only ever earlier),

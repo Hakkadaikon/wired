@@ -1,9 +1,8 @@
-/* Control-stream fixes from the 7-1 TLC counterexamples (ledger 12-12,
- * 12-13). Shares the recording io stubs and fixtures of moqtrun_test.c,
- * moqtrun_sub_test.c, moqtrun_fetch_test.c and moqtrun_fill_test.c (same
- * unity TU). */
+/* Control-stream fixes found by model checking. Shares the recording io
+ * stubs and fixtures of moqtrun_test.c, moqtrun_sub_test.c,
+ * moqtrun_fetch_test.c and moqtrun_fill_test.c (same unity TU). */
 
-/* ====== 12-12: SETUP split inside its Type varint (RFC 9000 2.2) ====== */
+/* ====== SETUP split inside its Type varint (RFC 9000 2.2) ====== */
 
 /* A token session (moqt-NN for the current draft) on SESS_A. */
 static void mtcf_token_session(wired_moqt_hub* hub) {
@@ -85,7 +84,7 @@ static void test_mtcf_uni_byte_at_a_time(void) {
   CHECK(moqtrun_test_count_kind(11) == 0);
 }
 
-/* == 12-13: a parameter outside the sender's draft closes the session == */
+/* ==== a parameter outside the sender's draft closes the session ==== */
 
 /* draft-19 10.2 (draft-18 10.2, draft-22 9.20): an unknown Message
  * Parameter MUST close the session with PROTOCOL_VIOLATION. A and B

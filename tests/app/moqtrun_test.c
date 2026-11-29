@@ -159,9 +159,9 @@ static void moqtrun_test_reset(void) {
 }
 
 /* The MOQT draft (MOQVER_* id) every harness-joined session runs.
- * moqtrun_test_allver() re-runs a scenario list once per draft (ledger
- * 7-4), so version-invariant hub behavior is pinned under all of them;
- * outside that driver it stays draft-19, the empty-token default. */
+ * moqtrun_test_allver() re-runs a scenario list once per draft, so
+ * version-invariant hub behavior is pinned under all of them; outside
+ * that driver it stays draft-19, the empty-token default. */
 static int g_moqtrun_test_ver = MOQVER_D19;
 
 /* The session close code a scenario expects where draft-23 12.2 names
@@ -6786,7 +6786,7 @@ static void test_moqtrun_reattach_unknown_name_claims_no_slot(void) {
   }
 }
 
-/* Version-invariant scenarios: every supported draft (ledger 7-4). */
+/* Version-invariant scenarios: every supported draft. */
 static void mtall_main(void) {
   test_moqtrun_recording_overflow_counts_and_does_not_crash();
   test_moqtrun_payload_hash_detects_tail_past_truncation();

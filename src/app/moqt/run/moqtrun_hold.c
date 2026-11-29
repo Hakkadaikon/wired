@@ -74,10 +74,9 @@ static int moqtrun_pre_short(
 
 /* RFC 9000 2.2: a fresh stream's first delivery may end inside its first
  * varint (SETUP's Type AF 00 cut after 0xAF). Classified as is, the
- * control stream is missed for good (ledger 12-12, TLC MoqtVerCtl F-A1),
- * so the bytes wait in p->pre until the varint is whole
- * (moqtrun_pre_feed). One pending stream per peer; a second, or one
- * ending in FIN, takes the unsplit path. 1 when kept. */
+ * control stream is missed for good, so the bytes wait in p->pre until
+ * the varint is whole (moqtrun_pre_feed). One pending stream per peer; a
+ * second, or one ending in FIN, takes the unsplit path. 1 when kept. */
 int moqtrun_pre_stash(
     wired_moqtrun_peer* p, u64 sid, wired_span data, int fin) {
   if (!moqtrun_pre_short(p, data, fin)) {

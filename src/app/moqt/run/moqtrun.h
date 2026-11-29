@@ -231,8 +231,8 @@ typedef struct {
   int early_fin;
   /** A fresh stream whose first delivery ended inside its first varint
    * or SUBGROUP_HEADER (RFC 9000 2.2): its bytes so far wait in pre (pre_n
-   * of them) until that head is whole, so the stream is classified once
-   * (ledger 12-12). Valid while pre_n is non-zero. */
+   * of them) until that head is whole, so the stream is classified once.
+   * Valid while pre_n is non-zero. */
   u64 pre_sid;
   /* --- 8-byte aligned: Request IDs and session clocks --- */
   /** Next Request ID this hub sends on the session: odd, 1-origin, +2

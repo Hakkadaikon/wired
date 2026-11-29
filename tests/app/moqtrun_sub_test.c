@@ -2360,7 +2360,7 @@ static void test_moqtrun_sub_subgroup_timeout_after_fin(void) {
   mtst_sgt_case(0, 0);
 }
 
-/* Version-invariant scenarios: every supported draft (ledger 7-4). */
+/* Version-invariant scenarios: every supported draft. */
 static void mtall_sub(void) {
   test_moqtrun_sub_filter22_starts();
   test_moqtrun_sub_filter22_ends();

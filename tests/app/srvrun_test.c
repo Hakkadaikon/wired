@@ -23048,7 +23048,7 @@ static void test_srvrun_wt_send_conn_credit_shared_with_resp(void) {
   CHECK(c->wtsend[0].sess.q.cur == 0);
 }
 
-/* C2 (S3 chat-loss investigation, tasks/moqt-voice-stability-plan.md):
+/* C2 (chat-loss investigation):
  * a real 1%-loss run's server.log showed a chat-sized one-shot uni stream
  * occasionally split into TWO packets -- "off=0,len=N,fin=0" followed by a
  * separate "off=N,len=0,fin=1" -- instead of the single fin=1 slice

@@ -20,7 +20,7 @@ static void mtst_subtracks(wired_wt_session* s, u64 sid, const char* z) {
   mtst_send(s, sid, MOQCTL_T_SUBSCRIBE_TRACKS, mtst_enc_subtracks, &m);
 }
 
-/* Same, but with FORWARD 0 (10.19.1/T-12). */
+/* Same, but with FORWARD 0 (10.19.1). */
 static void mtst_subtracks_fwd0(wired_wt_session* s, u64 sid, const char* z) {
   static moqctl_param  items[1];
   static moqctl_params p;
@@ -222,7 +222,7 @@ static void mtst_pub_err(wired_wt_session* s, u64 sid, u64 code) {
  * test would double-register it under two peer slots. */
 static void mtst_subtracks_init(void) { mtst_init(); }
 
-/* T-01/T-09: REQUEST_OK is the one and only message on SUBSCRIBE_TRACKS's
+/* REQUEST_OK is the one and only message on SUBSCRIBE_TRACKS's
  * own response stream, when nothing matches yet. */
 static void test_subtracks_ok_once(void) {
   mtst_subtracks_init();
@@ -261,7 +261,7 @@ static void test_subtracks_authorization(void) {
   CHECK(mtst_pub_opens(SESS_B, got, 2) == 1);
 }
 
-/* T-02: a Track Namespace Prefix overlapping an established
+/* A Track Namespace Prefix overlapping an established
  * SUBSCRIBE_TRACKS is PREFIX_OVERLAP, and the refused one gets no PUBLISH
  * even once a matching track appears. */
 static void test_subtracks_prefix_overlap(void) {
@@ -278,7 +278,7 @@ static void test_subtracks_prefix_overlap(void) {
   CHECK(mtst_stlog_is(SESS_B, MTRQ_S2, "ERR:30|"));
 }
 
-/* T-03/T-04/T-05: a matching track (not the subscriber's own) gets exactly
+/* A matching track (not the subscriber's own) gets exactly
  * one PUBLISH, naming the track's namespace/name/alias; a track the
  * subscriber itself publishes is excluded. */
 static void test_subtracks_publish_match_excludes_self(void) {
@@ -315,7 +315,7 @@ static void test_subtracks_publish_carries_props(void) {
   CHECK(mtst_props_eq(got[0].track_properties, p));
 }
 
-/* T-06: once a PUBLISH_SKIPPED has gone out for a (subscriber, track)
+/* Once a PUBLISH_SKIPPED has gone out for a (subscriber, track)
  * pair, no PUBLISH follows on a later sync for the SAME track
  * incarnation. */
 static void test_subtracks_skip_then_no_publish(void) {
@@ -353,7 +353,7 @@ static void test_subtracks_skip_then_republish_targeted(void) {
   CHECK(mtst_pub_opens(SESS_B, got, 4) == 1);
 }
 
-/* T-07/T-08: the track vanishing (unpublish) while its hub-opened PUBLISH
+/* The track vanishing (unpublish) while its hub-opened PUBLISH
  * awaits a reply resets that stream with a consistent error code; a
  * REQUEST_OK delivered afterward on the same (now-freed) stream id is not
  * accepted as establishing anything (the slot is no longer in use). */
@@ -379,7 +379,7 @@ static void test_subtracks_track_vanishes_resets_publish(void) {
   mtst_pub_ok(SESS_B, (u64)sid);
 }
 
-/* T-10: cancelling SUBSCRIBE_TRACKS stops new PUBLISH/PUBLISH_SKIPPED, but
+/* Cancelling SUBSCRIBE_TRACKS stops new PUBLISH/PUBLISH_SKIPPED, but
  * a subscription already established (REQUEST_OK received) continues. */
 static void test_subtracks_cancel_keeps_established(void) {
   moqctl_ftn     f = mtst_ftn("chat", "room1", "alice");
@@ -406,7 +406,7 @@ static void test_subtracks_cancel_keeps_established(void) {
   CHECK(mtrq_reset_code((u64)sid) == -1);
 }
 
-/* T-11: a matching, existing track is eventually attempted (PUBLISH or
+/* A matching, existing track is eventually attempted (PUBLISH or
  * PUBLISH_SKIPPED) -- never left notstarted across a tick. */
 static void test_subtracks_liveness_eventually_attempted(void) {
   moqctl_ftn     f = mtst_ftn("chat", "room1", "alice");
@@ -457,7 +457,7 @@ static void test_subtracks_subscribe_crosses_publish(void) {
   CHECK((mtst_sub(SESS_A, SESS_B) == 0) == dup);
 }
 
-/* T-12: FORWARD 0 on SUBSCRIBE_TRACKS is reflected as FORWARD 0 on the
+/* FORWARD 0 on SUBSCRIBE_TRACKS is reflected as FORWARD 0 on the
  * generated PUBLISH. */
 static void test_subtracks_forward_zero_reflected(void) {
   moqctl_ftn     f = mtst_ftn("chat", "room1", "alice");
@@ -492,7 +492,7 @@ static void test_subtracks_req_table_full_skips(void) {
   CHECK(mtst_pub_opens(SESS_B, got, 2) == 0);
 }
 
-/* Version-invariant scenarios: every supported draft (ledger 7-4). */
+/* Version-invariant scenarios: every supported draft. */
 static void mtall_subtracks(void) {
   test_subtracks_req_table_full_skips();
   test_subtracks_ok_once();

@@ -1,9 +1,9 @@
 /* Hub side of SWITCH_FROM (0x24, moqtail-compatible experimental track
  * switching, draft-22 only, opt-in wired_moqt_hub.switch_track): the
- * predicates of tasks/loopeng/moqt/TrackSwitch/RESULT.md's invariant ->
- * test table (TS-n of design.md). Every SWITCH_FROM goes out as its pinned
- * wire bytes `24 03 <rid> <mode> <flags>` (plan 1), built by hand here, not
- * by the codec under test. Shares the recording io stubs (moqtrun_test.c),
+ * predicates of the model's invariants (TS-n, listed in moqtswitch.h).
+ * Every SWITCH_FROM goes out as its pinned wire bytes
+ * `24 03 <rid> <mode> <flags>`, built by hand here, not by the codec
+ * under test. Shares the recording io stubs (moqtrun_test.c),
  * the subscription / request-stream fixtures (moqtrun_sub_test.c) and the
  * PUBLISH_DONE reader (moqtrun_drain_test.c) of the same unity TU.
  *

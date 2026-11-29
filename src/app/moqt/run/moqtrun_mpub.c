@@ -9,8 +9,8 @@
  * each publisher's Objects fan out through the unchanged relay paths, and
  * hub->dd drops a Location a sibling mirror already forwarded. A mirror
  * whose publisher ends folds into a surviving one with no message; the
- * last one ends with the subscription's PUBLISH_DONE. Model:
- * tasks/loopeng/MoqtMultiPub (NoDup, NoStaleClaim, Complete). */
+ * last one ends with the subscription's PUBLISH_DONE. Model-checked
+ * properties: NoDup, NoStaleClaim, Complete. */
 
 static int moqtrun_mirror_is(
     const wired_moqtrun_sub* m, const wired_moqtrun_sub* s);

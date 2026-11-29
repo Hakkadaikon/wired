@@ -1,4 +1,4 @@
-/* Upstream SUBSCRIBE (ledger 12-3): a SUBSCRIBE missing every PUBLISHed
+/* Upstream SUBSCRIBE: a SUBSCRIBE missing every PUBLISHed
  * track whose namespace a session announced with PUBLISH_NAMESPACE is
  * sent upstream to that publisher, and answered SUBSCRIBE_OK only once
  * the upstream subscription is Established (draft-ietf-moq-transport-

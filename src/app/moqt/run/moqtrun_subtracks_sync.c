@@ -181,12 +181,12 @@ void moqtrun_subtracks_sync(wired_moqt_hub* hub) {
   }
 }
 
-/* A track's retirement (unpublish / slot reuse, T-07/T-08): every PUBLISH
+/* A track's retirement (unpublish / slot reuse): every PUBLISH
  * stream this hub opened for it is reset, dangling-free, the same
  * fill-design pattern moqtrun_fills_upstream_gone uses for fetch fills.
  * Already-answered (q->live, REQUEST_OK) slots are reset too -- the
  * SUBSCRIBE_TRACKS-established subscription cannot outlive the track that
- * no longer exists, unlike a SUBSCRIBE_TRACKS cancel (T-10), which leaves
+ * no longer exists, unlike a SUBSCRIBE_TRACKS cancel, which leaves
  * them alone. */
 int moqtrun_subtracks_pub_of_tag(const wired_moqtrun_req* q, u64 tag) {
   return q->in_use && q->pub_origin_rid && q->pub_track_tag == tag;

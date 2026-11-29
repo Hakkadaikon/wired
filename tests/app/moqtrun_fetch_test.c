@@ -1041,7 +1041,7 @@ static void test_moqtrun_fetch_no_replay_before_start(void) {
   CHECK(moqtrun_test_last_kind(5)->s == SESS_C);
 }
 
-/* Version-invariant scenarios: every supported draft (ledger 7-4). */
+/* Version-invariant scenarios: every supported draft. */
 static void mtall_fetch(void) {
   test_moqtrun_fetch_cache_attach();
   test_moqtrun_fetch_late_nonexistent_not_cached();

@@ -169,7 +169,7 @@ void moqtrun_publish_checked(
 /* draft-19 10.2 (draft-18 10.2, draft-22 9.20): a request body that fails
  * to decode -- a Message Parameter the session's draft does not define
  * among the causes -- closes the session PROTOCOL_VIOLATION, as FETCH and
- * REQUEST_UPDATE do (ledger 12-13); a known parameter whose Value does not
+ * REQUEST_UPDATE do; a known parameter whose Value does not
  * match its encoding (an undecodable AUTHORIZATION TOKEN, say) closes it
  * KEY_VALUE_FORMATTING_ERROR instead (draft-19 1.4.3, 10.2.2), as SETUP
  * does (moqtrun_setup_take_code). draft-23 12.2 names a code per cause

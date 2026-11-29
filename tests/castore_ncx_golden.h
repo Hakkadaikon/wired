@@ -4,8 +4,7 @@
 #include "common/platform/sys/syscall.h"
 
 /* RFC 5280 4.2.1.10/6.1.4 (g) nameConstraints accumulation fixture
- * (OpenSSL 3.0.13, ECDSA P-256; regenerate with
- * tasks/vuln/gen_ncx_golden.sh or the equivalent `openssl req/x509`
+ * (OpenSSL 3.0.13, ECDSA P-256; regenerate with `openssl req/x509`
  * calls): intermediate a carries ONLY an excludedSubtrees, intermediate b
  * ONLY a permittedSubtrees, so a leaf must satisfy the running union of
  * excluded subtrees and the running intersection of permitted subtrees.

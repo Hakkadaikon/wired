@@ -86,7 +86,7 @@ static void moqtrun_subtracks_u8_add(moqctl_params* out, u64 type, u8 v) {
   out->n++;
 }
 
-/* T-12: the Parameters this SUBSCRIBE_TRACKS recorded (moqtrun_subtracks_
+/* The Parameters this SUBSCRIBE_TRACKS recorded (moqtrun_subtracks_
  * note_params), reflected into one generated PUBLISH. Of what d22 9.18
  * admits on SUBSCRIBE_TRACKS, 9.8 lets only FORWARD and GROUP_ORDER into a
  * PUBLISH (AUTHORIZATION_TOKEN "MUST NOT be copied", 9.20.2), so these two

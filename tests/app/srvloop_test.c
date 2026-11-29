@@ -3190,7 +3190,7 @@ static void test_srvloop_wt_uni_stream_reassembled(void) {
   }
 }
 
-/* C6 (S3 chat-loss investigation, tasks/moqt-voice-stability-plan.md):
+/* C6 (chat-loss investigation):
  * a real browser's WebTransport writer.write()+writer.close() can arrive
  * as TWO separate STREAM frames on the wire -- a data frame (fin=0), then
  * a SEPARATE trailing 0-byte frame carrying only FIN (the same split

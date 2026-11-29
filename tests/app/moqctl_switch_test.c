@@ -7,8 +7,8 @@
  * sessions only: Message Parameters SWITCH_FROM (0x24) and
  * SWITCHING_SET_ASSIGNMENT (0x41), Setup Option SSTS_ALGORITHMS (0x09),
  * and the REQUEST_ERROR / PUBLISH_DONE codes they use. Wire bytes are
- * hand-derived from the contract in tasks/moqt-trackswitch-plan.md SS1
- * (Type delta, Length, fields). MOQT varints (moqvi, 1..9 bytes, leading
+ * hand-derived from the SWITCH_FROM contract (Type delta, Length,
+ * fields). MOQT varints (moqvi, 1..9 bytes, leading
  * 1 bits = extra bytes): 0..127 one byte, 300 = 81 2c, 0xff01 (> 16383)
  * = c0 ff 01. */
 

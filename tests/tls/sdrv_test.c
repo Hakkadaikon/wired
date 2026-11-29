@@ -3033,7 +3033,7 @@ static void test_sdrv_ee_tp_no_duplicates(void) {
   s.pref_cid_len = 0;
 }
 
-/* Raw-QUIC MoQT ALPN through the driver (plan S6, RFC 7301 3.1/3.2):
+/* Raw-QUIC MoQT ALPN through the driver (RFC 7301 3.1/3.2):
  * rewrite the ClientHello's only ALPN entry, "h3", to the same-length raw
  * id "m9" in place (the length fields stay valid). */
 static void sdrv_test_alpn_to_m9(u8* ch, usz ch_len) {

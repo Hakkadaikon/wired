@@ -246,8 +246,8 @@ _Static_assert(WIRED_MOQTRUN_MAX_SUBS <= 32, "sub_expired: one bit per sub");
  * client request (moqtrun_asm_push/pop) since a real transport may deliver
  * it split; anything else is ignored. REQUEST_OK marks the slot live and
  * opens the subscription (it stays open, continuing past a later
- * SUBSCRIBE_TRACKS cancel per 1784-1787/T-10); REQUEST_ERROR completes
- * the request: the settle FINs the hub's side (12-29, d19 3.3.2 / d22
+ * SUBSCRIBE_TRACKS cancel); REQUEST_ERROR completes
+ * the request: the settle FINs the hub's side (d19 3.3.2 / d22
  * 6.4.2.2 "the requester SHOULD then send a FIN on its direction"; d18
  * 3.3.2) and frees the slot once the peer's side has ended too; either
  * after the first closes the session (moqtrun_pubst_repeat). */

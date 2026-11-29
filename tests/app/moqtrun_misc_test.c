@@ -1,5 +1,5 @@
-/* Hub-opened PUBLISH subscriptions and stray REQUEST_UPDATEs (ledger
- * 12-11/12-17/12-18/12-19; draft-ietf-moq-transport-18/19 10.9/10.19,
+/* Hub-opened PUBLISH subscriptions and stray REQUEST_UPDATEs
+ * (draft-ietf-moq-transport-18/19 10.9/10.19,
  * draft-22 3.6.2/9.5/9.8). Shares the recording io stubs (moqtrun_test.c)
  * and the request-stream / update / SUBSCRIBE_TRACKS fixtures
  * (moqtrun_sub_test.c, moqtrun_upd_test.c, moqtrun_subtracks_test.c) of
@@ -95,7 +95,7 @@ static usz mtmi_dg_to_b(void) {
   return n;
 }
 
-/* 12-26, d22 3.6.1 "Objects published in the resulting Subscriptions can
+/* d22 3.6.1 "Objects published in the resulting Subscriptions can
  * be filtered by any Range Filter" and 3.6.2 "These parameters are used by
  * the publisher as the initial Subscription parameters" (d19 10.19.1
  * "copied over as the default Subscription parameters"): an
@@ -146,7 +146,7 @@ static void test_moqtrun_misc_subtracks_track_prop_filter(void) {
   }
 }
 
-/* 12-26, d22 3.3.2 / d19 5.1.3: "If this limit is exceeded, an endpoint
+/* d22 3.3.2 / d19 5.1.3: "If this limit is exceeded, an endpoint
  * MUST reject this with REQUEST_ERROR with error code INVALID_FILTER" --
  * SUBSCRIBE_TRACKS included; no PUBLISH follows. */
 static void test_moqtrun_misc_subtracks_rngf_limit(void) {
@@ -167,15 +167,14 @@ static void test_moqtrun_misc_subtracks_rngf_limit(void) {
   CHECK(mtst_pub_opens(SESS_B, &pub, 1) == 0);
 }
 
-/* 12-27, d19 10.9.1 / d22 9.5.1: a failed update "MUST also terminate the
+/* d19 10.9.1 / d22 9.5.1: a failed update "MUST also terminate the
  * subscription by sending a PUBLISH_DONE with error code UPDATE_FAILED",
  * and "A publisher sends a PUBLISH_DONE message as the final message
  * before closing the subscription's bidi stream" (d19 10.11, d22 9.9; d18
  * 10.11 "A sender SHOULD send FIN on the subscription's bidi stream
  * immediately after sending PUBLISH_DONE") -- the hub FINs the PUBLISH
- * stream. 12-28: a
- * REQUEST_OK after that is a second response and closes the session
- * instead of reopening the subscription. */
+ * stream. A REQUEST_OK after that is a second response and closes the
+ * session instead of reopening the subscription. */
 static void test_moqtrun_misc_pub_update_failed_fins(void) {
   moqctl_params      bad = {0}, none = {0};
   moqctl_rangefilter f0 = mtst_rngf1(0, 0, 4, 1);
@@ -191,7 +190,7 @@ static void test_moqtrun_misc_pub_update_failed_fins(void) {
   CHECK(mtmi_dg_to_b() == 0);
 }
 
-/* 12-28, d18/d19 5.1 / d22 3.1 (Subscriptions): "A subscriber
+/* d18/d19 5.1 / d22 3.1 (Subscriptions): "A subscriber
  * MUST send exactly one PUBLISH_OK ... or REQUEST_ERROR in response to a
  * PUBLISH. The peer SHOULD close the session with a protocol error if it
  * receives more than one." -- the same sentence in all three drafts, so
@@ -205,7 +204,7 @@ static void test_moqtrun_misc_pub_second_ok_closes(void) {
   CHECK(mtrq_closes_cc(WIRED_MOQTRUN_CLOSE_UNEXPECTED_MESSAGE) == 1);
 }
 
-/* 12-28: a REQUEST_ERROR after the REQUEST_OK is the same "more than
+/* A REQUEST_ERROR after the REQUEST_OK is the same "more than
  * one". */
 static void test_moqtrun_misc_pub_error_after_ok_closes(void) {
   moqctl_publish pub;
@@ -247,7 +246,7 @@ static int mtmi_pub_ok_p(u64 sid, const moqctl_params* sp) {
  * which the hub then FINs; where it does not (d22 9.3: PUBLISH_OK admits
  * EXPIRES only, "Subscription parameters appear in REQUEST_UPDATE, not
  * PUBLISH_OK"), the body is malformed and the session closes
- * PROTOCOL_VIOLATION (12-13). Either way no subscription opens. */
+ * PROTOCOL_VIOLATION. Either way no subscription opens. */
 static void mtmi_pub_ok_refused(u64 sid, int decodes) {
   CHECK(g_moqtrun_test_ver != MOQVER_D19 || decodes);
   if (decodes) {
@@ -261,7 +260,7 @@ static void mtmi_pub_ok_refused(u64 sid, int decodes) {
   CHECK(mtmi_dg_to_b() == 0);
 }
 
-/* 12-30, d19 5.1.3: filter parameters "MAY appear multiple times in a
+/* d19 5.1.3: filter parameters "MAY appear multiple times in a
  * ... PUBLISH_OK ... If the same combination of Parameter Type, SetID,
  * and Property Type ... repeat in any message, an endpoint MUST reject
  * this with REQUEST_ERROR with error code INVALID_FILTER". */
@@ -276,7 +275,7 @@ static void test_moqtrun_misc_pub_ok_bad_filter(void) {
   mtmi_pub_ok_refused((u64)sid, mtmi_pub_ok_p((u64)sid, &bad));
 }
 
-/* 12-30, d19 5.1.3 "Range Filters ... limits the total number of Ranges
+/* d19 5.1.3 "Range Filters ... limits the total number of Ranges
  * allowed in all Range Filter parameters for a given subscription ... If
  * this limit is exceeded, an endpoint MUST reject this with REQUEST_ERROR
  * with error code INVALID_FILTER": SUBSCRIBE_TRACKS's one Range plus a
@@ -299,7 +298,7 @@ static void test_moqtrun_misc_pub_ok_filter_over(void) {
   mtmi_pub_ok_refused((u64)sid, mtmi_pub_ok_p((u64)sid, &over));
 }
 
-/* 12-30: within the limit the same PUBLISH_OK filter is applied (d19
+/* Within the limit the same PUBLISH_OK filter is applied (d19
  * 10.19.1 / 5.1.3), so the hub's check does not refuse a good one. */
 static void test_moqtrun_misc_pub_ok_filter_ok(void) {
   moqctl_params      lo = {0}, none = {0};
@@ -326,7 +325,7 @@ static void mtrf_misc(void) {
   test_moqtrun_misc_pub_ok_filter_ok();
 }
 
-/* 12-11, d18/d19 10.19 + 10.10, d22 3.6/9.8: the PUBLISH_OK (REQUEST_OK)
+/* d18/d19 10.19 + 10.10, d22 3.6/9.8: the PUBLISH_OK (REQUEST_OK)
  * of a SUBSCRIBE_TRACKS-generated PUBLISH establishes a subscription, so
  * the track's Objects reach the subscriber under the PUBLISH's alias. */
 static void test_moqtrun_misc_pub_ok_relays(void) {
@@ -338,9 +337,9 @@ static void test_moqtrun_misc_pub_ok_relays(void) {
   CHECK(mtmi_relayed_alias(SESS_B) == pub.track_alias);
 }
 
-/* 12-11: FORWARD 0 carried by the PUBLISH (10.19.1/T-12) holds Objects
+/* FORWARD 0 carried by the PUBLISH (10.19.1) holds Objects
  * back after PUBLISH_OK (d18 SS5 "The publisher does not send Objects if
- * the Forward State is 0"); 12-18: the subscriber's REQUEST_UPDATE
+ * the Forward State is 0"); the subscriber's REQUEST_UPDATE
  * FORWARD 1 on the PUBLISH stream ("A subscriber can also send
  * REQUEST_UPDATE to modify parameters of a subscription established with
  * PUBLISH", d18/d19 10.9, d22 9.5) is answered REQUEST_OK there and
@@ -360,7 +359,7 @@ static void test_moqtrun_misc_pub_forward0_then_update(void) {
   CHECK(mtrq_closes() == 0);
 }
 
-/* 12-18: "MUST respond with exactly one REQUEST_OK or REQUEST_ERROR"
+/* "MUST respond with exactly one REQUEST_OK or REQUEST_ERROR"
  * (d18/d19 10.9; d22 9.5 REQUEST_UPDATE_OK/ERROR) -- an update before the
  * PUBLISH_OK has no subscription to modify and is refused, not dropped. */
 static void test_moqtrun_misc_pub_update_before_ok(void) {
@@ -372,7 +371,7 @@ static void test_moqtrun_misc_pub_update_before_ok(void) {
   CHECK(mtrq_closes() == 0);
 }
 
-/* 12-29, d19 3.3.2 / d22 6.4.2.2: "An endpoint SHOULD send a FIN promptly
+/* d19 3.3.2 / d22 6.4.2.2: "An endpoint SHOULD send a FIN promptly
  * after a message when it has nothing further to send on that direction"
  * and, once the responder is done, "the requester SHOULD then send a FIN
  * on its direction" (d18 3.3.2: a rejection is "a REQUEST_ERROR and FIN
@@ -400,7 +399,7 @@ static void mtall_misc(void) {
   test_moqtrun_misc_pub_error_after_ok_closes();
 }
 
-/* 12-17, d19 10.9 / d22 9.5: "An endpoint that receives a REQUEST_UPDATE
+/* d19 10.9 / d22 9.5: "An endpoint that receives a REQUEST_UPDATE
  * other than in the two cases above MUST close the session with a
  * PROTOCOL_VIOLATION" -- one on the control stream updates no request. */
 static void mtmi_update_on_ctl_closes(void) {
@@ -411,7 +410,7 @@ static void mtmi_update_on_ctl_closes(void) {
   CHECK(mtrq_closes_cc(WIRED_MOQTRUN_CLOSE_UNEXPECTED_MESSAGE) == 1);
 }
 
-/* 12-17, d18 10.9 has no such sentence (only "MUST respond with exactly
+/* d18 10.9 has no such sentence (only "MUST respond with exactly
  * one REQUEST_OK or REQUEST_ERROR"): the hub keeps answering
  * NOT_SUPPORTED and the session stays up. */
 static void mtmi_update_on_ctl_refused(void) {
@@ -423,7 +422,7 @@ static void mtmi_update_on_ctl_refused(void) {
   CHECK(mtrq_err_on(cb) == MOQCTL_ERR_NOT_SUPPORTED);
 }
 
-/* 12-17: TRACK_STATUS is not in 10.9's list of updatable requests either. */
+/* TRACK_STATUS is not in 10.9's list of updatable requests either. */
 static void mtmi_update_on_tstat_closes(void) {
   moqctl_params p1 = mtst_params_u8(MOQCTL_PARAM_FORWARD, 1);
   moqctl_ftn    f  = mtrq_setup();
@@ -461,7 +460,7 @@ static void mtmi_subtracks_fwd1_go2(void) {
   mtst_send(SESS_B, MTRQ_S1, MOQCTL_T_SUBSCRIBE_TRACKS, mtst_enc_subtracks, &m);
 }
 
-/* 12-19, d22 3.6.2: SUBSCRIBE_TRACKS parameters are "explicitly
+/* d22 3.6.2: SUBSCRIBE_TRACKS parameters are "explicitly
  * communicated in the PUBLISH"; of the ones d22 9.18 admits there, 9.8
  * lets FORWARD and GROUP_ORDER into a PUBLISH (AUTHORIZATION_TOKEN "MUST
  * NOT be copied", 9.20.2; the Range Filters and INCLUDE_PROPERTIES are
