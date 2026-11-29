@@ -27,7 +27,7 @@
 
 Issue #24 では、何からも呼ばれないコードを削除し、ファズハーネス、guide のスニペット、例、出荷する経路の動作テストが使うものだけを残すと決めた。
 
-以下の 60 個のソースファイルはライブラリにコンパイルされるが、`examples/` のどのサーバーからも関数が 1 つも到達しない。呼び出し元は、サーバーを相手にするテストのピア(TLS と HTTP/3 のクライアント側)、ファズハーネス、`examples/` が使わない公開 API、単体テストである。
+以下の 56 個のソースファイルはライブラリにコンパイルされるが、`examples/` のどのサーバーからも関数が 1 つも到達しない。呼び出し元は、サーバーを相手にするテストのピア(TLS と HTTP/3 のクライアント側)、ファズハーネス、`examples/` が使わない公開 API、単体テストである。
 
 これらのどれか 1 つだけを根拠に挙げている台帳の行は、出荷するサーバーの裏付けにならない。
 
@@ -51,12 +51,10 @@ Issue #24 では、何からも呼ばれないコードを削除し、ファズ�
 - `crypto/asymmetric/ecc/p256/`: `p256_field_fe.c`
 - `crypto/asymmetric/ecc/p256fixed/`: `p256fixed_table.c`
 - `crypto/asymmetric/ecc/secp256k1/`: `secp256k1_field.c`, `secp256k1_mul.c`, `secp256k1_point.c`
-- `crypto/kdf/keys/`: `discard_driver.c`
 - `crypto/symmetric/aead/chacha/`: `poly1305_poly.c`
 - `crypto/symmetric/aead/gcm/`: `gcm.c`
 - `tls/ext/tparam/`: `tpblob_pa.c`
 - `tls/ext/tpverify/`: `iscid.c`, `odcid.c`, `rscid.c`
-- `tls/handshake/core/fullhs/`: `fullhs.c`, `fullhs_chain.c`, `fullhs_confirmed.c`
 - `tls/handshake/core/hrr/`: `hrr_detect.c`
 - `tls/handshake/core/tls/`: `alpn.c`, `clienthello.c`, `hs_message.c`, `hsdriver.c`, `msgassembly.c`, `serverhello.c`
 - `tls/handshake/core/tlsdriver/`: `tlsdriver.c`, `tlsdriver_ch.c`, `tlsdriver_derive.c`
