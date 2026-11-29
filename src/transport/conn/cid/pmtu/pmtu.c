@@ -3,17 +3,11 @@
 #include "common/bytes/util/num.h"
 
 void pmtu_init(pmtu* p) {
-  p->validated     = PMTU_BASE;
-  p->probe         = 0;
-  p->ceiling       = PMTU_MAX;
-  p->lost          = 0;
-  p->max           = PMTU_MAX;
-  p->phase         = PMTU_PHASE_SEARCHING;
-  p->probe_count   = 0;
-  p->big_lost      = 0;
-  p->big_acked_pn  = 0;
-  p->probe_sent_at = 0;
-  p->complete_at   = 0;
+  *p = (pmtu){
+      .validated = PMTU_BASE,
+      .ceiling   = PMTU_MAX,
+      .max       = PMTU_MAX,
+      .phase     = PMTU_PHASE_SEARCHING};
 }
 
 void pmtu_set_max(pmtu* p, usz max) {
@@ -22,16 +16,26 @@ void pmtu_set_max(pmtu* p, usz max) {
   p->ceiling = (usz)u64_min(p->ceiling, m);
 }
 
-/* The next candidate size above the validated PMTU, capped at the ceiling. */
-static usz candidate(const pmtu* p) {
-  return (usz)u64_min(p->validated + PMTU_STEP, p->ceiling);
+/* RFC 8899 5.3.2: halve the range between the validated size and the
+ * smallest size known to fail; a range under PMTU_STEP (the minimum useful
+ * gain) yields the validated size itself, which ends the search.
+ * Precondition: ceiling is the size declared failed (pmtu_set_max only runs
+ * right after init, before any loss). */
+static usz pmtu_bisect(const pmtu* p) {
+  if (p->ceiling < p->validated + PMTU_STEP) {
+    return p->validated;
+  }
+  return p->validated + (p->ceiling - p->validated) / 2;
 }
 
-/* A candidate is worth probing only above the validated size and never at a
- * size already concluded unsupported (re-probing it would loop). */
-static int pmtu_viable(const pmtu* p, usz next) {
-  return next > p->validated && next != p->lost;
+/* RFC 8899 5.3.2 (largest gain per probe): the ceiling first, then bisect
+ * once a size has been lost. */
+static usz candidate(const pmtu* p) {
+  return p->lost ? pmtu_bisect(p) : p->ceiling;
 }
+
+/* A candidate is worth probing only above the validated size. */
+static int pmtu_viable(const pmtu* p, usz next) { return next > p->validated; }
 
 /* Start the PROBE_TIMER for a probe of `size` (RFC 8899 5.1.1: "each time a
  * probe packet is sent, the PROBE_TIMER is started"). */
@@ -117,7 +121,8 @@ static void pmtu_verdict_base(pmtu* p, usz size) {
 
 /* RFC 8899 5.2 SEARCHING/SEARCH_COMPLETE: `size` is unsupported. At the
  * validated PLPMTU that is a black hole (4.3, successive loss of PLPMTU-
- * sized probes); above it, it caps the search, which then completes. */
+ * sized probes); above it, it becomes the upper bound the search keeps
+ * bisecting below (5.3.2). */
 static void pmtu_verdict_search(pmtu* p, usz size) {
   if (size == p->validated) {
     pmtu_black_hole(p, size);

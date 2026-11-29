@@ -1,14 +1,14 @@
 #include "test.h"
 
-/* Probing starts above the base and the validated PMTU rises as probes are
- * acknowledged. */
+/* RFC 8899 5.3.2: the first probe is the ceiling (the largest possible
+ * gain), and the validated PMTU rises to it once acknowledged. */
 static void test_pmtu_grow(void) {
   pmtu p;
   pmtu_init(&p);
   CHECK(p.validated == PMTU_BASE);
 
   usz probe = pmtu_next_probe(&p, 0);
-  CHECK(probe == PMTU_BASE + PMTU_STEP);
+  CHECK(probe == PMTU_MAX);
   pmtu_on_ack(&p, probe);
   CHECK(p.validated == probe); /* path confirmed at the larger size */
 }
@@ -21,10 +21,89 @@ static void pmtu_lose_max(pmtu* p, usz size) {
   }
 }
 
+/* A path that carries every datagram up to `mtu`: drive the search to its
+ * end, recording each probe sent into seq. Returns the probe count;
+ * PMTU_WALK_CAP means the search did not terminate. */
+#define PMTU_WALK_CAP 32
+
+static void pmtu_path(pmtu* p, usz size, usz mtu) {
+  if (size <= mtu) {
+    pmtu_on_ack(p, size);
+    return;
+  }
+  pmtu_on_loss(p, size);
+}
+
+static int pmtu_walk(pmtu* p, usz mtu, usz* seq) {
+  int n = 0;
+  usz s;
+  while (n < PMTU_WALK_CAP && (s = pmtu_next_probe(p, 0)) != 0) {
+    seq[n++] = s;
+    pmtu_path(p, s, mtu);
+  }
+  return n;
+}
+
+/* RFC 8899 5.3.2 (8899-029), every probe acknowledged: one probe at the
+ * ceiling ends the search; 64-byte steps took four (1264/1328/1392/1452). */
+static void test_pmtu_search_all_acked(void) {
+  pmtu p;
+  usz  seq[PMTU_WALK_CAP];
+  pmtu_init(&p);
+  CHECK(pmtu_walk(&p, PMTU_MAX, seq) == 1);
+  CHECK(seq[0] == PMTU_MAX);
+  CHECK(p.validated == PMTU_MAX);
+  CHECK(p.phase == PMTU_PHASE_COMPLETE);
+}
+
+/* RFC 8899 5.3.2, a path that drops anything above 1400: the ceiling is lost
+ * MAX_PROBES times, then bisection between validated and the lost size
+ * (1200+252/2 = 1326, 1326+126/2 = 1389) until the gap is under PMTU_STEP
+ * (1452-1389 = 63). Five probes for 1389; 64-byte steps took six
+ * (1264/1328/1392, then 1452 x3) for 1392. */
+static void test_pmtu_search_mid_hole(void) {
+  static const usz want[] = {PMTU_MAX, PMTU_MAX, PMTU_MAX, 1326, 1389};
+  pmtu             p;
+  usz              seq[PMTU_WALK_CAP];
+  pmtu_init(&p);
+  CHECK(pmtu_walk(&p, 1400, seq) == 5);
+  for (usz i = 0; i < sizeof want / sizeof want[0]; i++) {
+    CHECK(seq[i] == want[i]);
+  }
+  CHECK(p.validated == 1389);
+  CHECK(p.phase == PMTU_PHASE_COMPLETE);
+}
+
+/* For every real path MTU in [BASE, MAX]: the search terminates within 9
+ * probes, never probes above PMTU_MAX, never validates above the real MTU,
+ * and ends within PMTU_STEP of it; a path carrying the ceiling takes 1.
+ * Ceiling-first is NOT always faster than 64-byte steps: below ~1388 it
+ * spends 3 ceiling losses first (PLPMTU stays at BASE meanwhile), up to 9
+ * probes at MTU 1200 (1452 x3, 1326 x3, 1263 x3) where steps took 3. */
+static void pmtu_check_mtu(usz mtu) {
+  pmtu p;
+  usz  seq[PMTU_WALK_CAP];
+  pmtu_init(&p);
+  int n = pmtu_walk(&p, mtu, seq);
+  CHECK(n <= 3 * PMTU_MAX_PROBES);
+  CHECK(mtu < PMTU_MAX || n == 1);
+  for (int i = 0; i < n; i++) {
+    CHECK(seq[i] <= PMTU_MAX);
+  }
+  CHECK(p.validated <= mtu);
+  CHECK(mtu - p.validated < PMTU_STEP);
+}
+
+static void test_pmtu_search_terminates_every_mtu(void) {
+  for (usz mtu = PMTU_BASE; mtu <= PMTU_MAX; mtu++) {
+    pmtu_check_mtu(mtu);
+  }
+}
+
 /* RFC 8899 5.2/5.3.3: a lost probe is retried -- PROBE_COUNT < MAX_PROBES
  * re-offers the same size (a loss for any other reason must not end the
- * search); the MAX_PROBES-th loss caps the ceiling, and once the candidate
- * cannot exceed validated, probing stops. validated is never touched. */
+ * search); the MAX_PROBES-th loss caps the ceiling and the search bisects
+ * below it (5.3.2). validated is never touched. */
 static void test_pmtu_loss_retries_until_max_probes(void) {
   pmtu p;
   pmtu_init(&p);
@@ -36,8 +115,8 @@ static void test_pmtu_loss_retries_until_max_probes(void) {
   }
   pmtu_on_loss(&p, probe);
   CHECK(p.ceiling == probe);
-  CHECK(pmtu_next_probe(&p, 0) == 0); /* candidate == lost: search ends */
-  CHECK(p.phase == PMTU_PHASE_COMPLETE);
+  CHECK(pmtu_next_probe(&p, 0) == PMTU_BASE + (probe - PMTU_BASE) / 2);
+  CHECK(p.phase == PMTU_PHASE_SEARCHING);
   CHECK(p.validated == PMTU_BASE); /* never drops below base */
 }
 
@@ -235,7 +314,7 @@ static void test_pmtu_raise_timer_due_after_elapsed(void) {
   pmtu p;
   pmtu_init(&p);
   usz probe = pmtu_next_probe(&p, 100);
-  pmtu_lose_max(&p, probe); /* this size is too big -> caps the search */
+  pmtu_on_ack(&p, probe);               /* the ceiling itself got through */
   CHECK(pmtu_next_probe(&p, 100) == 0); /* search concluded at t=100 */
   CHECK(p.phase == PMTU_PHASE_COMPLETE);
   CHECK(pmtu_raise_timer_due(&p, 100 + PMTU_RAISE_TIMER_US - 1) == 0);
@@ -246,11 +325,11 @@ static void test_pmtu_raise_timer_due_after_elapsed(void) {
  * bound and PROBE_COUNT so a fresh, larger candidate can be probed again. */
 static void test_pmtu_resume_search_clears_bounds(void) {
   pmtu p;
+  usz  seq[PMTU_WALK_CAP];
   pmtu_init(&p);
-  usz probe = pmtu_next_probe(&p, 0);
-  pmtu_lose_max(&p, probe);
-  CHECK(pmtu_next_probe(&p, 0) == 0); /* Search Complete */
+  pmtu_walk(&p, PMTU_BASE, seq); /* every probe lost: Search Complete */
   CHECK(p.phase == PMTU_PHASE_COMPLETE);
+  CHECK(p.lost != 0);
 
   pmtu_resume_search(&p);
   CHECK(p.phase == PMTU_PHASE_SEARCHING);
@@ -299,7 +378,6 @@ typedef struct {
 #define PMTU_EV_RAISE 4   /* PMTU_RAISE_TIMER expiry handled */
 
 #define PMTU_V1 (PMTU_BASE + PMTU_STEP)
-#define PMTU_V2 (PMTU_BASE + 2 * PMTU_STEP)
 
 /* The size the phase probes (the validated size in SEARCH_COMPLETE, where
  * only a loss at the PLPMTU itself is meaningful). */
@@ -329,23 +407,23 @@ static void test_pmtu_state_event_table(void) {
       {PMTU_PHASE_DISABLED, PMTU_EV_LOSSMAX, PMTU_PHASE_DISABLED, 0},
       {PMTU_PHASE_DISABLED, PMTU_EV_BIGLOSS, PMTU_PHASE_DISABLED, 0},
       {PMTU_PHASE_DISABLED, PMTU_EV_RAISE, PMTU_PHASE_DISABLED, 0},
-      {PMTU_PHASE_BASE, PMTU_EV_ACK, PMTU_PHASE_SEARCHING, PMTU_V2},
+      {PMTU_PHASE_BASE, PMTU_EV_ACK, PMTU_PHASE_SEARCHING, PMTU_MAX},
       {PMTU_PHASE_BASE, PMTU_EV_LOSS1, PMTU_PHASE_BASE, PMTU_BASE},
       {PMTU_PHASE_BASE, PMTU_EV_LOSSMAX, PMTU_PHASE_ERROR, PMTU_BASE},
       {PMTU_PHASE_BASE, PMTU_EV_BIGLOSS, PMTU_PHASE_BASE, PMTU_BASE},
       {PMTU_PHASE_BASE, PMTU_EV_RAISE, PMTU_PHASE_BASE, PMTU_BASE},
-      {PMTU_PHASE_SEARCHING, PMTU_EV_ACK, PMTU_PHASE_SEARCHING,
-       PMTU_V2 + PMTU_STEP},
-      {PMTU_PHASE_SEARCHING, PMTU_EV_LOSS1, PMTU_PHASE_SEARCHING, PMTU_V2},
-      {PMTU_PHASE_SEARCHING, PMTU_EV_LOSSMAX, PMTU_PHASE_COMPLETE, 0},
+      {PMTU_PHASE_SEARCHING, PMTU_EV_ACK, PMTU_PHASE_COMPLETE, 0},
+      {PMTU_PHASE_SEARCHING, PMTU_EV_LOSS1, PMTU_PHASE_SEARCHING, PMTU_MAX},
+      {PMTU_PHASE_SEARCHING, PMTU_EV_LOSSMAX, PMTU_PHASE_SEARCHING,
+       PMTU_V1 + (PMTU_MAX - PMTU_V1) / 2},
       {PMTU_PHASE_SEARCHING, PMTU_EV_BIGLOSS, PMTU_PHASE_BASE, PMTU_BASE},
-      {PMTU_PHASE_SEARCHING, PMTU_EV_RAISE, PMTU_PHASE_SEARCHING, PMTU_V2},
+      {PMTU_PHASE_SEARCHING, PMTU_EV_RAISE, PMTU_PHASE_SEARCHING, PMTU_MAX},
       {PMTU_PHASE_COMPLETE, PMTU_EV_ACK, PMTU_PHASE_COMPLETE, 0},
       {PMTU_PHASE_COMPLETE, PMTU_EV_LOSS1, PMTU_PHASE_COMPLETE, 0},
       {PMTU_PHASE_COMPLETE, PMTU_EV_LOSSMAX, PMTU_PHASE_BASE, PMTU_BASE},
       {PMTU_PHASE_COMPLETE, PMTU_EV_BIGLOSS, PMTU_PHASE_BASE, PMTU_BASE},
-      {PMTU_PHASE_COMPLETE, PMTU_EV_RAISE, PMTU_PHASE_SEARCHING, PMTU_V2},
-      {PMTU_PHASE_ERROR, PMTU_EV_ACK, PMTU_PHASE_SEARCHING, PMTU_V2},
+      {PMTU_PHASE_COMPLETE, PMTU_EV_RAISE, PMTU_PHASE_SEARCHING, PMTU_MAX},
+      {PMTU_PHASE_ERROR, PMTU_EV_ACK, PMTU_PHASE_SEARCHING, PMTU_MAX},
       {PMTU_PHASE_ERROR, PMTU_EV_LOSS1, PMTU_PHASE_ERROR, PMTU_BASE},
       {PMTU_PHASE_ERROR, PMTU_EV_LOSSMAX, PMTU_PHASE_ERROR, PMTU_BASE},
       {PMTU_PHASE_ERROR, PMTU_EV_BIGLOSS, PMTU_PHASE_ERROR, PMTU_BASE},
@@ -366,6 +444,9 @@ void test_pmtu(void) {
   test_pmtu_grow();
   test_pmtu_loss_retries_until_max_probes();
   test_pmtu_reaches_max();
+  test_pmtu_search_all_acked();
+  test_pmtu_search_mid_hole();
+  test_pmtu_search_terminates_every_mtu();
   test_pmtu_probe_count_tracks_losses();
   test_pmtu_ack_resets_probe_count();
   test_pmtu_black_hole_lowers_validated();

@@ -11,6 +11,9 @@
 
 #define PMTU_BASE 1200
 #define PMTU_MAX 1452 /* a common Ethernet-minus-overhead ceiling */
+/* RFC 8899 5.3.2 minimum useful gain: the search probes the ceiling, then
+ * bisects between the validated and the lost size until they are closer
+ * than this. */
 #define PMTU_STEP 64
 
 /* RFC 8899 5.1.2: the default limit on consecutive unsuccessful probes of any

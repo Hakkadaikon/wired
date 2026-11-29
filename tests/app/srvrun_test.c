@@ -17278,7 +17278,7 @@ static void sr_pmtu_outstanding(srvrun_conn* c, usz size) {
  * acked leaves it outstanding. */
 static void test_srvrun_pmtu_lost_probe_retried(void) {
   srvrun_conn c;
-  usz         size = PMTU_BASE + PMTU_STEP;
+  usz         size = PMTU_MAX; /* RFC 8899 5.3.2: the first probe */
   sr_pmtu_outstanding(&c, size);
   c.largest_acked = 9;
   CHECK(srvrun_pmtu_probe_candidate(&c, 1000) == 0); /* still outstanding */
@@ -17293,9 +17293,12 @@ static void test_srvrun_pmtu_lost_probe_retried(void) {
     c.pmtu_probe_size = size;
   }
   c.largest_acked = c.pmtu_probe_pn + 3;
-  CHECK(srvrun_pmtu_probe_candidate(&c, 1000) == 0); /* MAX_PROBES: done */
+  /* MAX_PROBES: size caps the search, which bisects below it */
+  CHECK(
+      srvrun_pmtu_probe_candidate(&c, 1000) ==
+      PMTU_BASE + (size - PMTU_BASE) / 2);
   CHECK(c.pmtu.ceiling == size);
-  CHECK(c.pmtu.phase == PMTU_PHASE_COMPLETE);
+  CHECK(c.pmtu.phase == PMTU_PHASE_SEARCHING);
 }
 
 /* RFC 8899 5.2: in SEARCH_COMPLETE the server loop resumes the search once
@@ -17303,7 +17306,7 @@ static void test_srvrun_pmtu_lost_probe_retried(void) {
  * again instead of capping the PMTU for the connection's lifetime. */
 static void test_srvrun_pmtu_raise_timer_resumes_search(void) {
   srvrun_conn c  = {0};
-  usz         v2 = PMTU_BASE + 2 * PMTU_STEP;
+  usz         v2 = PMTU_BASE + 2 * PMTU_STEP - 1; /* under a step away */
   pmtu_init(&c.pmtu);
   c.pmtu_probe_pn  = SRVRUN_PMTU_NO_PROBE;
   c.pmtu.validated = PMTU_BASE + PMTU_STEP;
@@ -17312,7 +17315,7 @@ static void test_srvrun_pmtu_raise_timer_resumes_search(void) {
   CHECK(srvrun_pmtu_probe_candidate(&c, 5) == 0);
   CHECK(c.pmtu.phase == PMTU_PHASE_COMPLETE);
   CHECK(srvrun_pmtu_probe_candidate(&c, 5 + PMTU_RAISE_TIMER_US - 1) == 0);
-  CHECK(srvrun_pmtu_probe_candidate(&c, 5 + PMTU_RAISE_TIMER_US) == v2);
+  CHECK(srvrun_pmtu_probe_candidate(&c, 5 + PMTU_RAISE_TIMER_US) == PMTU_MAX);
   CHECK(c.pmtu.phase == PMTU_PHASE_SEARCHING);
 }
 
@@ -17455,8 +17458,8 @@ static void test_srvrun_path_move_resets_pmtu(void) {
  * room in its size-`size` buffer for the short header (1 + dcid.n + 4) and
  * the AEAD tag on top of the PING+PADDING payload it builds. Drive
  * c.pmtu.validated to the point where pmtu_next_probe's candidate is
- * PMTU_MAX itself (the worst case: validated + PMTU_STEP >=
- * ceiling) and call srvrun_pmtu_try_probe through a real, key-bearing
+ * PMTU_MAX itself (the ceiling, offered first while nothing was
+ * lost) and call srvrun_pmtu_try_probe through a real, key-bearing
  * connection (sr_make_confirmed_conn) so the only way this can fail is the
  * seal-vs-buffer-size bug, not missing keys.
  *
@@ -17482,9 +17485,9 @@ static void test_srvrun_pmtu_probe_at_ceiling_does_not_spin(void) {
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&c, &f, &ob);
   pmtu_init(&c.pmtu);
-  /* candidate() = min(validated + PMTU_STEP, ceiling); pushing
-   * validated to PMTU_MAX - 1 makes that min resolve to the ceiling
-   * (PMTU_MAX) itself -- the exact size that used to overflow buf[]. */
+  /* candidate() offers the ceiling (PMTU_MAX) while no size was lost;
+   * with validated at PMTU_MAX - 1 it is the only viable probe -- the
+   * exact size that used to overflow buf[]. */
   c.pmtu.validated = PMTU_MAX - 1;
   /* sr_make_confirmed_conn zeroes srvrun_conn, leaving pmtu_probe_pn at 0 --
    * a real pn, not "no probe outstanding". Without this,
@@ -31929,7 +31932,7 @@ static void test_srvrun_live_slot_never_reset(void) {
  * window and recovery state are untouched while the probe is retried. */
 static void test_srvrun_pmtu_lost_probe_no_cc_reaction(void) {
   srvrun_conn c;
-  usz         size = PMTU_BASE + PMTU_STEP;
+  usz         size = PMTU_MAX; /* RFC 8899 5.3.2: the first probe */
   u64         cwnd;
   sr_pmtu_outstanding(&c, size);
   c.cc.cwnd       = 50000;
