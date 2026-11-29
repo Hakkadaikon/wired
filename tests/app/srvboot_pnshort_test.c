@@ -245,7 +245,7 @@ static wired_mspan pnshort_copy(u8* dst, const u8* src, usz n) {
  * the switched DCID, then feed the real tail fragment (pn 731, ONE-byte
  * encoding): the accumulator must absorb it and complete the ClientHello. */
 static void test_srvboot_absorbs_short_pn_retransmit(void) {
-  wired_srvboot_acc a;
+  wired_srvboot_acc a = {0};
   u8                ack[288];
   wired_srvboot_acc_reset(&a);
   CHECK(wired_srvboot_acc_feed(
@@ -269,7 +269,7 @@ static void test_srvboot_absorbs_short_pn_retransmit(void) {
  * fragment that fails Initial AEAD are both refused without moving the
  * accumulator. */
 static void test_srvboot_acc_rejects_bad_initials(void) {
-  wired_srvboot_acc a;
+  wired_srvboot_acc a = {0};
   wired_mspan       bad =
       pnshort_copy(pnshort_tail, neqo_ch_head_dg, sizeof(neqo_ch_head_dg));
   wired_srvboot_acc_reset(&a);

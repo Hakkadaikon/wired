@@ -5108,6 +5108,87 @@ static void test_srvrun_path_replay_does_not_move(void) {
   CHECK(recvpn_seen(&c.l.ack_recv.r[PNS_APP], 3) == 1);
 }
 
+/* Seal a 0-RTT PING at pn under c's (white-box) early keys into pkt. */
+static usz sr_seal_zerortt_ping(srvrun_conn* c, u64 pn, u8* pkt, usz cap) {
+  u8     psk[32] = {0}, ch[8] = {0};
+  aes128 hp;
+  tls_early_keys(psk, ch, sizeof ch, &c->s.sdrv.early_keys);
+  c->s.sdrv.early_data_accepted = 1;
+  c->s.sdrv.early_keys_dropped  = 0; /* as if still mid-boot */
+  aes128_init(&hp, c->s.sdrv.early_keys.hp);
+  protect_keys pk = {&c->s.sdrv.early_keys, &hp, 0};
+  tx_desc      d  = {
+      0xd3,
+      wired_span_of(g_cli_scid, 6),
+      wired_span_of(g_cli_scid, 6),
+      0,
+      wired_span_of(0, 0),
+      pn,
+      wired_span_of(g_sr_ping, 1),
+      0};
+  return tx_packet_suite(
+      c->s.sdrv.cipher_suite, &pk, &d, wired_mspan_of(pkt, cap));
+}
+
+/* RFC 9000 13.2.5: a 0-RTT packet held 50 ms for its keys (arrived at 100,
+ * replayed at 150, past max_ack_delay so the replay step ACKs at once)
+ * reports that wait in the ACK Delay of the 1-RTT packet actually sent,
+ * read off the client socket, opened, and decoded (exponent 3). */
+static void test_srvrun_zerortt_wait_in_ack_delay(void) {
+  struct lp_fix   f;
+  srvrun_conn     c;
+  conntable       table[WIRED_CONNTABLE_CAP];
+  sockaddr        peer, other, srv;
+  srvrun_state    st  = {table, &c};
+  i64             sfd = wired_udp_socket();
+  i64             cfd = wired_udp_socket();
+  u8              pkt[PMTU_MAX], buf[288];
+  const u8*       pl = 0;
+  usz             n, pll = 0;
+  ack_frame       a   = {0};
+  srvrun_cfg      cfg = rfcpin_cfg(sfd);
+  srvrun_step_ctx ctx = {&cfg, &peer, &st, 150, 0};
+  sr_path_setup(&c, &f, table, &peer, &other);
+  wired_udp_addr(&srv, 4471, (const u8[4]){127, 0, 0, 1});
+  wired_udp_addr(&peer, 4472, (const u8[4]){127, 0, 0, 1});
+  CHECK(wired_udp_bind(sfd, &srv) >= 0);
+  CHECK(wired_udp_bind(cfd, &peer) >= 0);
+  c.peer = peer;
+  srvloop_app_ack_append(&c.l, buf, sizeof buf); /* nothing owed before */
+  n            = sr_seal_zerortt_ping(&c, 9, pkt, sizeof pkt);
+  c.boot.rx_ms = 100; /* the clock srvrun_serve_slot stamps on arrival */
+  wired_srvboot_acc_hold(&c.boot, wired_mspan_of(pkt, n));
+  srvrun_boot_flush_zerortt(&ctx, &c, 0);
+  n = rfcpin_recv(cfd, pkt);
+  CHECK(n && client_open_onertt(&f, pkt, n, &pl, &pll) == 1);
+  CHECK(find_ack_frame(pl, pll, &a) == 1);
+  CHECK(a.ranges[0].hi == 9);
+  CHECK((a.ack_delay << ACK_DELAY_EXPONENT_DEFAULT) == 50000);
+  CHECK(c.l.rx_wait_ms == 0); /* a live step after the replay waits none */
+  wired_udp_close(sfd);
+  wired_udp_close(cfd);
+}
+
+/* RFC 9000 13.2.5: srvrun_serve_slot stamps each received datagram's
+ * arrival clock where a held copy records it. */
+static void test_srvrun_serve_stamps_boot_rx_ms(void) {
+  struct lp_fix f;
+  srvrun_conn   c;
+  conntable     table[WIRED_CONNTABLE_CAP];
+  sockaddr      old_peer, new_peer;
+  srvrun_state  st = {table, &c};
+  u8            spkt[256];
+  usz           n;
+  srvrun_cfg cfg = {-1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, &g_srvrun_env,
+                    0,  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                    0,  0};
+  srvrun_step_ctx ctx = {&cfg, &old_peer, &st, 77, 0};
+  sr_path_setup(&c, &f, table, &old_peer, &new_peer);
+  n = client_seal_onertt_pn(&f, 3, g_sr_ping, 1, spkt, sizeof spkt);
+  srvrun_serve_slot(&ctx, 0, wired_mspan_of(spkt, n));
+  CHECK(c.boot.rx_ms == 77);
+}
+
 /* RFC 9000 9.3: the step that moves the path sends its ACK on the new
  * path; the old one gets only its PATH_CHALLENGE (9.3.3). */
 static void test_srvrun_path_ack_goes_to_new_path(void) {
@@ -32317,6 +32398,8 @@ void test_srvrun(void) {
   test_srvrun_path_duplicate_elsewhere_stays();
   test_srvrun_path_pref_drops_newer_on_old_socket();
   test_srvrun_path_replay_does_not_move();
+  test_srvrun_zerortt_wait_in_ack_delay();
+  test_srvrun_serve_stamps_boot_rx_ms();
   test_srvrun_path_ack_goes_to_new_path();
   test_srvrun_path_final_straggler_stays();
   test_srvrun_path_late_probe_stays();

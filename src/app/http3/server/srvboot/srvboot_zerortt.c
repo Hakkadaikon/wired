@@ -63,6 +63,7 @@ static void srvboot_zerortt_buffer(wired_srvboot_acc* a, wired_mspan dg) {
     a->zerortt_dg[a->zerortt_n][i] = dg.p[i];
   }
   a->zerortt_len[a->zerortt_n] = dg.n;
+  a->zerortt_ms[a->zerortt_n]  = a->rx_ms;
   a->zerortt_n++;
 }
 

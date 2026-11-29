@@ -604,7 +604,11 @@ typedef struct {
    * path still fires). Living on wired_srvloop rather than
    * wired_srvloop_conn keeps wired_srvloop_step's existing signature and
    * every current struct-literal call site unchanged. */
-  u64           now_ms;
+  u64 now_ms;
+  /** How long (ms) the datagram being stepped already waited for its keys
+   * before this step; the App delayed-ACK timer starts that much before
+   * now_ms (RFC 9000 13.2.5). 0 except during a held-datagram replay. */
+  u64           rx_wait_ms;
   srvloop_ackst ackst; /**< loss-recovery and ACK state */
   int hs_done_sent;    /**< 1 once the confirmation (HANDSHAKE_DONE) has been
                         * emitted */

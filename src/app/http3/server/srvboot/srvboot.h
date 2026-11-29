@@ -325,8 +325,16 @@ typedef struct {
   u8 zerortt_dg[WIRED_SRVBOOT_ZERORTT_MAX][WIRED_SRVBOOT_ZERORTT_DG_MAX];
   /** Byte length of each held 0-RTT datagram in zerortt_dg. */
   usz zerortt_len[WIRED_SRVBOOT_ZERORTT_MAX];
+  /** Arrival clock (ms) of each held datagram in zerortt_dg, so the
+   * replay reports the wait in its ACK Delay (RFC 9000 13.2.5). */
+  u64 zerortt_ms[WIRED_SRVBOOT_ZERORTT_MAX];
   /** Number of 0-RTT datagrams currently held. */
   usz zerortt_n;
+  /** Arrival clock (ms) of the datagram being fed, set by the caller
+   * before each feed/hold; a held copy records it in zerortt_ms.
+   * wired_srvboot_acc_reset keeps it: srvrun_serve_slot stamps it before
+   * srvrun_boot_feed resets the accumulator. */
+  u64 rx_ms;
 } wired_srvboot_acc;
 
 /** Empty the accumulator for a fresh connection attempt.

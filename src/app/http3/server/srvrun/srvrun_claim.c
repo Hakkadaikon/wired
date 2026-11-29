@@ -87,8 +87,9 @@ static void srvrun_serve_slot_rx(
    * (srvrun_flush_held_on_confirm) carry this datagram's codepoint.
    * shortcut: held datagrams do not keep their own mark; store it beside
    * zerortt_dg if a path ever remarks mid-handshake. */
-  c->l.rx_ecn  = ctx->ecn;
-  int consumed = srvrun_serve_boot(ctx, slot, dg);
+  c->l.rx_ecn   = ctx->ecn;
+  c->boot.rx_ms = ctx->now_ms; /* a held copy keeps it (RFC 9000 13.2.5) */
+  int consumed  = srvrun_serve_boot(ctx, slot, dg);
   /* confirm may have landed inside serve_boot: seed the RTT estimators
    * from the boot flight's round trip either way (no-op off the edge). */
   srvrun_seed_boot_rtt(c, booting, ctx->now_ms);

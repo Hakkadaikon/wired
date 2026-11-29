@@ -207,10 +207,13 @@ void srvrun_boot_flush_zerortt(
   c->replay = 1;
   for (usz i = 0; i < n && !c->l.peer_closed; i++) {
     wired_span dg = wired_srvboot_acc_zerortt_take(&c->boot, i);
+    /* RFC 9000 13.2.5: the ACK Delay includes the wait for keys */
+    c->l.rx_wait_ms = ctx->now_ms - c->boot.zerortt_ms[i];
     srvrun_on_step(ctx, c, wired_mspan_of((u8*)dg.p, dg.n));
     srvrun_sess_on_step(ctx, slot);
   }
-  c->replay = 0;
+  c->replay       = 0;
+  c->l.rx_wait_ms = 0;
   /* spent: the confirmation-time flush (srvrun_flush_held_on_confirm) must
    * not replay what this call already stepped. */
   c->boot.zerortt_n = 0;

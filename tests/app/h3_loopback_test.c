@@ -811,8 +811,8 @@ static void test_bootacc_split_two_datagrams(void) {
   wired_obuf        iob = {ini, sizeof ini, 0};
   wired_obuf        hob = {hs, sizeof hs, 0};
   wired_srvboot_out out = {&iob, &hob, {0}, 0, 0};
-  wired_srvboot_acc a;
-  usz               n = sb_build_raw_ch(&c, ch, sizeof ch);
+  wired_srvboot_acc a   = {0};
+  usz               n   = sb_build_raw_ch(&c, ch, sizeof ch);
   usz n1 = sb_seal_ch_chunk(dg1, sizeof dg1, wired_span_of(ch, 60), 0, 0);
   usz n2 =
       sb_seal_ch_chunk(dg2, sizeof dg2, wired_span_of(ch + 60, n - 60), 60, 1);
@@ -855,9 +855,9 @@ static usz sb_build_zerortt_dg(u8* dg, usz cap, u8 fingerprint) {
 static void test_bootacc_zerortt_buffered_verbatim(void) {
   u8                dg0[12], dg1[12];
   usz               n0, n1;
-  wired_srvboot_acc a;
-  n0 = sb_build_zerortt_dg(dg0, sizeof dg0, 0xaa);
-  n1 = sb_build_zerortt_dg(dg1, sizeof dg1, 0xbb);
+  wired_srvboot_acc a = {0};
+  n0                  = sb_build_zerortt_dg(dg0, sizeof dg0, 0xaa);
+  n1                  = sb_build_zerortt_dg(dg1, sizeof dg1, 0xbb);
   wired_srvboot_acc_reset(&a);
   CHECK(wired_srvboot_acc_zerortt_count(&a) == 0);
   CHECK(wired_srvboot_acc_feed(&a, wired_mspan_of(dg0, n0)) == 1);
@@ -885,8 +885,8 @@ static void test_bootacc_zerortt_coalesced_with_initial_buffered(void) {
   client            c;
   u8                ch[512], dg[1400], z[12];
   usz               n, nd, nz;
-  wired_srvboot_acc a;
-  n  = sb_build_raw_ch(&c, ch, sizeof ch);
+  wired_srvboot_acc a = {0};
+  n                   = sb_build_raw_ch(&c, ch, sizeof ch);
   nd = sb_seal_ch_chunk(dg, sizeof dg, wired_span_of(ch, n), 0, 3);
   nz = sb_build_zerortt_dg(z, sizeof z, 0xcc);
   CHECK(nd + nz <= sizeof dg);
@@ -906,7 +906,7 @@ static void test_bootacc_zerortt_coalesced_with_initial_buffered(void) {
 static void test_bootacc_zerortt_overflow_dropped(void) {
   u8                dg[12];
   usz               n;
-  wired_srvboot_acc a;
+  wired_srvboot_acc a = {0};
   wired_srvboot_acc_reset(&a);
   for (usz i = 0; i < WIRED_SRVBOOT_ZERORTT_MAX; i++) {
     n = sb_build_zerortt_dg(dg, sizeof dg, (u8)i);
@@ -931,7 +931,7 @@ static void test_bootacc_zerortt_overflow_dropped(void) {
 static void test_bootacc_zerortt_cleared_on_reset(void) {
   u8                dg0[12];
   usz               n0 = sb_build_zerortt_dg(dg0, sizeof dg0, 0xcc);
-  wired_srvboot_acc a;
+  wired_srvboot_acc a  = {0};
   wired_srvboot_acc_reset(&a);
   CHECK(wired_srvboot_acc_feed(&a, wired_mspan_of(dg0, n0)) == 1);
   CHECK(wired_srvboot_acc_zerortt_count(&a) == 1);
@@ -947,7 +947,7 @@ static void test_bootacc_zerortt_interleaved_with_initial(void) {
   client            c;
   u8                ch[2048], dg1[1400], dg2[1400], dgz[12];
   usz               nz;
-  wired_srvboot_acc a;
+  wired_srvboot_acc a = {0};
   usz               n = sb_build_raw_ch(&c, ch, sizeof ch);
   usz n1 = sb_seal_ch_chunk(dg1, sizeof dg1, wired_span_of(ch, 60), 0, 0);
   usz n2 =
@@ -968,7 +968,7 @@ static void test_bootacc_zerortt_interleaved_with_initial(void) {
 static void test_bootacc_out_of_order(void) {
   client            c;
   u8                ch[2048], dg1[1400], dg2[1400];
-  wired_srvboot_acc a;
+  wired_srvboot_acc a = {0};
   usz               n = sb_build_raw_ch(&c, ch, sizeof ch);
   usz n1 = sb_seal_ch_chunk(dg1, sizeof dg1, wired_span_of(ch, 60), 0, 0);
   usz n2 =
@@ -986,7 +986,7 @@ static void test_bootacc_out_of_order(void) {
 static void test_bootacc_foreign_dcid_ignored(void) {
   client            c;
   u8                ch[2048], dg1[1400], alien[1400];
-  wired_srvboot_acc a;
+  wired_srvboot_acc a = {0};
   usz               n = sb_build_raw_ch(&c, ch, sizeof ch);
   usz n1 = sb_seal_ch_chunk(dg1, sizeof dg1, wired_span_of(ch, 60), 0, 0);
   usz na;
@@ -1016,7 +1016,7 @@ static void test_bootacc_foreign_dcid_ignored(void) {
 static void test_bootacc_duplicate_idempotent(void) {
   client            c;
   u8                ch[2048], dg1[1400], dg2[1400];
-  wired_srvboot_acc a;
+  wired_srvboot_acc a = {0};
   usz               n = sb_build_raw_ch(&c, ch, sizeof ch);
   usz n1 = sb_seal_ch_chunk(dg1, sizeof dg1, wired_span_of(ch, 60), 0, 0);
   usz n2 =
@@ -1043,8 +1043,8 @@ static void test_bootacc_pn_monotone_ack_max(void) {
   wired_obuf        iob = {ini, sizeof ini, 0};
   wired_obuf        hob = {hs, sizeof hs, 0};
   wired_srvboot_out out = {&iob, &hob, {0}, 0, 0};
-  wired_srvboot_acc a;
-  usz               n = sb_build_raw_ch(&c, ch, sizeof ch);
+  wired_srvboot_acc a   = {0};
+  usz               n   = sb_build_raw_ch(&c, ch, sizeof ch);
   usz n1 = sb_seal_ch_chunk(dg1, sizeof dg1, wired_span_of(ch, 60), 0, 1);
   usz n2 =
       sb_seal_ch_chunk(dg2, sizeof dg2, wired_span_of(ch + 60, n - 60), 60, 2);
@@ -1062,7 +1062,7 @@ static void test_bootacc_pn_monotone_ack_max(void) {
 static void test_bootacc_overflow_chunk_ignored(void) {
   client            c;
   u8                ch[2048], dg1[1400], wild[1400];
-  wired_srvboot_acc a;
+  wired_srvboot_acc a = {0};
   usz               n = sb_build_raw_ch(&c, ch, sizeof ch);
   usz               n1, nw;
   (void)n;
@@ -1080,7 +1080,7 @@ static void test_bootacc_overflow_chunk_ignored(void) {
 static void test_bootacc_coalesced_initials(void) {
   client            c;
   u8                ch[2048], dg[2900];
-  wired_srvboot_acc a;
+  wired_srvboot_acc a = {0};
   usz               n = sb_build_raw_ch(&c, ch, sizeof ch);
   usz n1 = sb_seal_ch_chunk(dg, sizeof dg, wired_span_of(ch, 60), 0, 0);
   usz n2 = sb_seal_ch_chunk(
@@ -1101,7 +1101,7 @@ static void test_bootacc_coalesced_initials(void) {
 static void test_srvboot_partial_ack_builds_and_advances_pn(void) {
   client            c;
   u8                ch[2048], dg1[1400], out[1400];
-  wired_srvboot_acc a;
+  wired_srvboot_acc a = {0};
   usz               n = sb_build_raw_ch(&c, ch, sizeof ch);
   usz n1 = sb_seal_ch_chunk(dg1, sizeof dg1, wired_span_of(ch, 60), 0, 7);
   (void)n;
@@ -1126,7 +1126,7 @@ static void test_srvboot_partial_ack_builds_and_advances_pn(void) {
 /* Nothing authenticated yet: no ack may be reflected (an unauthenticated
  * source address must not draw amplified traffic, RFC 9000 8.1). */
 static void test_srvboot_partial_ack_needs_opened_packet(void) {
-  wired_srvboot_acc a;
+  wired_srvboot_acc a = {0};
   u8                out[1400];
   wired_srvboot_acc_reset(&a);
   CHECK(
@@ -1143,8 +1143,8 @@ static void test_srvboot_acc_allows_switched_dcid(void) {
   client            c;
   u8                ch[2048], dg1[1400], dga[1400];
   u8                alt[6] = {9, 9, 9, 9, 9, 9};
-  wired_srvboot_acc a;
-  usz               n = sb_build_raw_ch(&c, ch, sizeof ch);
+  wired_srvboot_acc a      = {0};
+  usz               n      = sb_build_raw_ch(&c, ch, sizeof ch);
   usz n1 = sb_seal_ch_chunk(dg1, sizeof dg1, wired_span_of(ch, 60), 0, 0);
   initpkt_desc d = {
       wired_span_of(alt, 6), wired_span_of(g_scid, 6),
@@ -1165,8 +1165,8 @@ static void test_srvboot_acc_rejects_other_scid(void) {
   client            c;
   u8                ch[2048], dg1[1400], dgb[1400];
   u8                other[6] = {7, 7, 7, 7, 7, 7};
-  wired_srvboot_acc a;
-  usz               n = sb_build_raw_ch(&c, ch, sizeof ch);
+  wired_srvboot_acc a        = {0};
+  usz               n        = sb_build_raw_ch(&c, ch, sizeof ch);
   usz n1 = sb_seal_ch_chunk(dg1, sizeof dg1, wired_span_of(ch, 60), 0, 0);
   initpkt_desc d = {
       wired_span_of(g_scid, 6), wired_span_of(other, 6),
@@ -1191,8 +1191,8 @@ static void test_srvboot_refusal_closes_unservable(void) {
   wired_obuf        iob = {ini, sizeof ini, 0};
   wired_obuf        hob = {hs, sizeof hs, 0};
   wired_srvboot_out out = {&iob, &hob, {0}, 0, 0};
-  wired_srvboot_acc a;
-  usz               n = sb_build_raw_ch(&c, ch, sizeof ch);
+  wired_srvboot_acc a   = {0};
+  usz               n   = sb_build_raw_ch(&c, ch, sizeof ch);
   usz               nd, nr, hit = 0;
   /* rewrite the x25519 key_share entry's group to a hybrid id the server
    * does not implement (entry header 001d 0020 -> 11ec 0020) */
@@ -1255,7 +1255,7 @@ static void test_srvboot_hrr_then_ch2_accepts(void) {
   wired_obuf         iob = {ini, sizeof ini, 0};
   wired_obuf         hob = {hs, sizeof hs, 0};
   wired_srvboot_out  out = {&iob, &hob, {0}, 0, 0};
-  wired_srvboot_acc  a;
+  wired_srvboot_acc  a   = {0};
   usz                n1, n2, nd;
   bytes_memset(&s, 0, sizeof s);
   bytes_memset(&l, 0, sizeof l);
@@ -1303,8 +1303,8 @@ static void test_srvboot_hrr_v2_switch_accepts_ch2_with_v1_chosen(void) {
   wired_obuf         iob = {ini, sizeof ini, 0};
   wired_obuf         hob = {hs, sizeof hs, 0};
   wired_srvboot_out  out = {&iob, &hob, {0}, 0, 0};
-  wired_srvboot_acc  a;
-  version_info       vi = {VERSION_1, 2, {VERSION_2, VERSION_1}};
+  wired_srvboot_acc  a   = {0};
+  version_info       vi  = {VERSION_1, 2, {VERSION_2, VERSION_1}};
   usz                tp_len, n1, n2, nd;
   bytes_memset(&s, 0, sizeof s);
   bytes_memset(&l, 0, sizeof l);
@@ -1468,7 +1468,7 @@ static void test_srvboot_initial_ack_carries_ecn_counts(void) {
   wired_obuf         iob = {ini, sizeof ini, 0};
   wired_obuf         hob = {hs, sizeof hs, 0};
   wired_srvboot_out  out = {&iob, &hob, {0}, 0, 0};
-  wired_srvboot_acc  a;
+  wired_srvboot_acc  a   = {0};
   usz                n;
   bytes_memset(&s, 0, sizeof s);
   bytes_memset(&l, 0, sizeof l);
@@ -1555,7 +1555,7 @@ static void test_srvboot_refusal_reports_missing_tp_ext(void) {
   wired_obuf         iob = {ini, sizeof ini, 0};
   wired_obuf         hob = {hs, sizeof hs, 0};
   wired_srvboot_out  out = {&iob, &hob, {0}, 0, 0};
-  wired_srvboot_acc  a;
+  wired_srvboot_acc  a   = {0};
   wired_server       s;
   wired_srvloop      l;
   wired_srvboot_id   id;

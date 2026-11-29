@@ -12,6 +12,7 @@ int wired_srvboot_accept(
     wired_srvboot_out*        out) {
   wired_srvboot_acc a; /* single-datagram fast path, caller-stack lifetime */
   wired_srvboot_acc_reset(&a);
+  a.rx_ms = 0; /* reset keeps rx_ms; a held copy must not read garbage */
   if (!wired_srvboot_acc_feed(&a, in->dgram)) {
     return 0;
   }

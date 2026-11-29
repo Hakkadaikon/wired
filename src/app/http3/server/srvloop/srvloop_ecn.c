@@ -51,7 +51,8 @@ int wired_srvloop_init(wired_srvloop* l, const u8* cli_scid, u8 cli_scid_len) {
   pnspaces_recv_init(&l->ack_recv);
   ackpolicy_init(&l->app_ack_policy);
   ackpolicy_init(&l->ackst.hs_ack_policy);
-  l->now_ms = 0;
+  l->now_ms     = 0;
+  l->rx_wait_ms = 0;
   sentmeta_init(&l->ackst.sent);
   srvloop_streams_reset(l);
   srvloop_wt_streams_reset(l);
