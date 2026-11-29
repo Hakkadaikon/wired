@@ -75,6 +75,9 @@ Judge progress by ARTIFACTS, not notifications (#19/#22):
   re-launched — but an earlier coder may have left unwired `src/` behind. On
   resume, don't trust notifications: `comm` the source list against `tests/run.c`
   to find generated-but-unwired files and pick them up before moving on (#27).
+- A `file:line` a subagent reports is a claim, not a fact. Open the file and
+  confirm the line says what the report says before the reference goes into a
+  commit message, a ledger row or an issue.
 
 ## Commits: conventional micro-commits
 

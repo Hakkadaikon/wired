@@ -27,3 +27,6 @@ concretes.
   or superseded, add one line at the top — `closed (YYYY-MM-DD), successor: X`.
   A resume document points at ONE current entry point, never a chain of
   redirects.
+- **"Can be ignored" in a handoff is re-checked, not inherited.** Before
+  relying on a handoff note that calls a failure, warning or diff harmless,
+  reproduce it and confirm the reason still holds in the current tree.
