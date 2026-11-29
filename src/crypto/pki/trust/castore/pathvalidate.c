@@ -259,11 +259,15 @@ int castore_link_ok(wired_span child, wired_span parent) {
   return castore_verify_signed_by(child, parent);
 }
 
-/* RFC 5280 6.1.4. Find the registered anchor for issuer name and require it
- * to be a CA permitted to issue certs. */
-int castore_find_ca_anchor(const castore* s, wired_span iss, wired_span* root) {
-  if (!castore_find_by_subject(s, iss, root)) {
+/* RFC 5280 6.1 / 6.1.4. anchor is a trust anchor for child: its subject
+ * is child's issuer name, it is a CA permitted to issue certs, and it signs
+ * child. */
+int castore_anchor_signs(wired_span child, wired_span anchor) {
+  if (!names_chain(child, anchor)) {
     return 0;
   }
-  return cert_can_issue(*root);
+  if (!cert_can_issue(anchor)) {
+    return 0;
+  }
+  return castore_verify_signed_by(child, anchor);
 }

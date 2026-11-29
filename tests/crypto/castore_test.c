@@ -2,68 +2,45 @@
 
 #include "castore_golden.h"
 #include "common/bytes/util/bytes.h"
-#include "crypto/pki/encoding/x509/chain.h"
-#include "crypto/pki/encoding/x509/x509.h"
+#include "crypto/pki/trust/castore/pathvalidate.h"
 #include "test.h"
 
 static wired_span cst_root_span(void) {
   return wired_span_of(castore_root_der, sizeof(castore_root_der));
 }
 
-/* Subject Name of the registered root (CN=Test Root CA). */
-static void root_subject(wired_span* dn) {
-  x509 c;
-  CHECK(x509_parse(cst_root_span(), &c) == 1);
-  CHECK(x509_subject(c.tbs, dn) == 1);
-}
-
-/* Issuer Name of the leaf (equals the root's subject). */
-static void leaf_issuer(wired_span* dn) {
-  x509 c;
-  CHECK(
-      x509_parse(
-          wired_span_of(castore_leaf_der, sizeof(castore_leaf_der)), &c) == 1);
-  CHECK(x509_issuer(c.tbs, dn) == 1);
+/* 1 if the lone leaf (issuer CN=Test Root CA) validates against s. */
+static int cst_leaf_ok(const castore* s) {
+  wired_span certs[1] = {
+      wired_span_of(castore_leaf_der, sizeof(castore_leaf_der))};
+  return castore_validate_chain(s, certs, 1, 0);
 }
 
 static void test_init_is_empty(void) {
   castore       s;
   castore_entry roots[2];
-  wired_span    root, dn;
   castore_init(&s, roots, 2);
-  root_subject(&dn);
-  CHECK(castore_find_by_subject(&s, dn, &root) == 0);
+  CHECK(cst_leaf_ok(&s) == 0);
 }
 
 static void test_add_then_find_by_leaf_issuer(void) {
   castore       s;
   castore_entry roots[2];
-  wired_span    root, dn;
   castore_init(&s, roots, 2);
   CHECK(castore_add(&s, cst_root_span()) == 1);
-  leaf_issuer(&dn);
-  CHECK(castore_find_by_subject(&s, dn, &root) == 1);
-  CHECK(root.p == castore_root_der);
-  CHECK(root.n == sizeof(castore_root_der));
+  CHECK(cst_leaf_ok(&s) == 1);
 }
 
-/* A DN with no matching subject in the store is not found. */
+/* A store whose only subject (CN=leaf.example) is not the leaf's issuer
+ * yields no anchor. */
 static void test_find_unknown_subject_fails(void) {
   castore       s;
   castore_entry roots[2];
-  wired_span    root, dn;
   castore_init(&s, roots, 2);
-  CHECK(castore_add(&s, cst_root_span()) == 1);
-  /* The leaf's own subject (CN=leaf.example) is no root subject. */
-  {
-    x509 c;
-    CHECK(
-        x509_parse(
-            wired_span_of(castore_leaf_der, sizeof(castore_leaf_der)), &c) ==
-        1);
-    CHECK(x509_subject(c.tbs, &dn) == 1);
-  }
-  CHECK(castore_find_by_subject(&s, dn, &root) == 0);
+  CHECK(
+      castore_add(
+          &s, wired_span_of(castore_leaf_der, sizeof(castore_leaf_der))) == 1);
+  CHECK(cst_leaf_ok(&s) == 0);
 }
 
 static void test_add_rejects_malformed(void) {
@@ -89,13 +66,11 @@ static void test_add_full_store_fails(void) {
 static void test_castore_cap(void) {
   castore       s;
   castore_entry roots[150];
-  wired_span    root, dn;
   castore_init(&s, roots, 150);
   for (usz i = 0; i < 150; i++) {
     CHECK(castore_add(&s, cst_root_span()) == 1);
   }
-  leaf_issuer(&dn);
-  CHECK(castore_find_by_subject(&s, dn, &root) == 1);
+  CHECK(cst_leaf_ok(&s) == 1);
 }
 
 /* RFC 5280 4.1.2.6: a registered root whose subject Name is not a SEQUENCE
@@ -104,15 +79,13 @@ static void test_castore_cap(void) {
 static void test_find_skips_root_without_subject(void) {
   castore       s;
   castore_entry roots[1];
-  wired_span    dn, found;
   u8            bad[sizeof(castore_root_der)];
   bytes_memcpy(bad, castore_root_der, sizeof(bad));
   CHECK(bad[104] == 0x30);
   bad[104] = 0x31;
-  leaf_issuer(&dn);
   castore_init(&s, roots, 1);
   CHECK(castore_add(&s, wired_span_of(bad, sizeof(bad))) == 1);
-  CHECK(castore_find_by_subject(&s, dn, &found) == 0);
+  CHECK(cst_leaf_ok(&s) == 0);
 }
 
 void test_castore(void) {

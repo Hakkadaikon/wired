@@ -1,25 +1,56 @@
 #include "crypto/pki/trust/castore/pathvalidate_impl.h"
 
-static int cert_pathlen_ok(wired_span cert, usz below);
-static usz non_self_issued_below(const wired_span* certs, usz i);
-static int step_ok(const wired_span* certs, usz i);
+static int        cert_pathlen_ok(wired_span cert, usz below);
+static usz        non_self_issued_below(const wired_span* certs, usz i);
+static int        step_ok(const wired_span* certs, usz i);
+static wired_span tail_akid(wired_span tail);
+static int keyed_anchor(const castore* s, wired_span tail, wired_span* root);
+static int any_anchor(const castore* s, wired_span tail, wired_span* root);
 static int subject_admitted(wired_span issuer, wired_span child);
 static int nc_skipped(const wired_span* certs, usz k);
 static int below_admitted(const wired_span* certs, usz j, usz k);
 static int issuer_constrains_below(const wired_span* certs, usz j);
 
+/* RFC 5280 4.2.1.1. tail's AKI keyIdentifier, empty when absent. */
+static wired_span tail_akid(wired_span tail) {
+  x509       c;
+  wired_span kid;
+  wired_span none = {0};
+  if (x509_parse(tail, &c) && x509_akid(c.tbs, &kid)) {
+    return kid;
+  }
+  return none;
+}
+
+/* The registered root whose SKI equals tail's AKI, if it is tail's anchor. */
+static int keyed_anchor(const castore* s, wired_span tail, wired_span* root) {
+  if (!castore_find_by_ski(s, tail_akid(tail), root)) {
+    return 0;
+  }
+  return castore_anchor_signs(tail, *root);
+}
+
+/* The first registered root, in store order, that is tail's anchor. */
+static int any_anchor(const castore* s, wired_span tail, wired_span* root) {
+  for (usz i = 0; i < s->count; i++) {
+    if (castore_anchor_signs(tail, s->roots[i])) {
+      *root = s->roots[i];
+      return 1;
+    }
+  }
+  return 0;
+}
+
 /* RFC 5280 6.1. The tail must chain to a registered CA trust anchor: a root
- * whose subject equals the tail's issuer, and which signs the tail. Views
- * the matched root in *root. */
+ * whose subject equals the tail's issuer, and which signs the tail. Key
+ * identifiers rank the candidates, they do not exclude any (RFC 4158
+ * 3.5.12): the root matching tail's AKI is tried first, then every root in
+ * store order. Views the matched root in *root. */
 int castore_tail_anchor(const castore* s, wired_span tail, wired_span* root) {
-  wired_span iss;
-  if (!castore_cert_issuer(tail, &iss)) {
-    return 0;
+  if (keyed_anchor(s, tail, root)) {
+    return 1;
   }
-  if (!castore_find_ca_anchor(s, iss, root)) {
-    return 0;
-  }
-  return castore_verify_signed_by(tail, *root);
+  return any_anchor(s, tail, root);
 }
 
 /* RFC 5280 6.1.4 (m). The issuer's pathLenConstraint must admit the number of

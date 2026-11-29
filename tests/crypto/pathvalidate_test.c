@@ -1,5 +1,6 @@
 #include "crypto/pki/trust/castore/pathvalidate.h"
 
+#include "castore_akid_golden.h"
 #include "castore_golden.h"
 #include "castore_ku_golden.h"
 #include "castore_nc_golden.h"
@@ -583,6 +584,84 @@ static void test_pv_policy_step_malformed_rejects(void) {
           0) == 0);
 }
 
+/* Store holding two same-subject roots, first then second. */
+static void store_two_roots(castore* s, wired_span first, wired_span second) {
+  castore_init(s, pv_roots, 4);
+  CHECK(castore_add(s, first) == 1);
+  CHECK(castore_add(s, second) == 1);
+}
+
+/* 1 if the lone leaf validates against the store {first, second}. */
+static int akid_leaf_ok(wired_span leaf, wired_span first, wired_span second) {
+  castore    s;
+  wired_span certs[1] = {leaf};
+  store_two_roots(&s, first, second);
+  return castore_validate_chain(&s, certs, 1, 0);
+}
+
+/* RFC 5280 4.2.1.1/4.2.1.2. The child's AKI keyIdentifier selects the
+ * same-subject root whose SKI matches, in either store order. */
+static void test_akid_selects_issuer(void) {
+  wired_span a = PV_SPAN(castore_akid_root_a_der);
+  wired_span b = PV_SPAN(castore_akid_root_b_der);
+  wired_span l = PV_SPAN(castore_akid_leaf_a_der);
+  CHECK(akid_leaf_ok(l, a, b) == 1);
+  CHECK(akid_leaf_ok(l, b, a) == 1);
+}
+
+/* RFC 4158 3.5.12. Without an AKI every same-name anchor is still tried,
+ * so the one whose key verifies is found in either store order. */
+static void test_akid_absent_tries_all(void) {
+  wired_span a = PV_SPAN(castore_akid_root_a_der);
+  wired_span b = PV_SPAN(castore_akid_root_b_der);
+  wired_span l = PV_SPAN(castore_akid_leaf_noaki_der);
+  CHECK(akid_leaf_ok(l, a, b) == 1);
+  CHECK(akid_leaf_ok(l, b, a) == 1);
+}
+
+/* An AKI matching no SKI in the store (the right anchor has no SKI) falls
+ * back to the same-name anchors and still finds the one that verifies. */
+static void test_akid_unmatched_falls_back(void) {
+  wired_span n = PV_SPAN(castore_akid_root_a_noski_der);
+  wired_span b = PV_SPAN(castore_akid_root_b_der);
+  wired_span l = PV_SPAN(castore_akid_leaf_a_der);
+  CHECK(akid_leaf_ok(l, b, n) == 1);
+  CHECK(akid_leaf_ok(l, n, b) == 1);
+}
+
+/* AKI is only a hint: a leaf signed by an untrusted key that claims root_a's
+ * key identifier still fails the signature check. */
+static void test_akid_forged_rejects(void) {
+  wired_span a = PV_SPAN(castore_akid_root_a_der);
+  wired_span b = PV_SPAN(castore_akid_root_b_der);
+  wired_span l = PV_SPAN(castore_akid_leaf_forged_der);
+  CHECK(akid_leaf_ok(l, a, b) == 0);
+  CHECK(akid_leaf_ok(l, b, a) == 0);
+}
+
+/* The SKI match is only a ranking: a same-SKI root under another DN is
+ * not taken even though its key signs the leaf; the scan still finds the
+ * right-DN anchor, or none. */
+static void test_akid_keyed_dn_mismatch_not_chosen(void) {
+  wired_span o = PV_SPAN(castore_akid_root_a_otherdn_der);
+  wired_span a = PV_SPAN(castore_akid_root_a_der);
+  wired_span b = PV_SPAN(castore_akid_root_b_der);
+  wired_span l = PV_SPAN(castore_akid_leaf_a_der);
+  CHECK(akid_leaf_ok(l, o, b) == 0);
+  CHECK(akid_leaf_ok(l, o, a) == 1);
+}
+
+/* A same-SKI, same-DN root that is not a CA is rejected on the keyed path;
+ * the scan still finds the CA anchor, or none. */
+static void test_akid_keyed_non_ca_rejects(void) {
+  wired_span n = PV_SPAN(castore_akid_root_a_nonca_der);
+  wired_span a = PV_SPAN(castore_akid_root_a_der);
+  wired_span b = PV_SPAN(castore_akid_root_b_der);
+  wired_span l = PV_SPAN(castore_akid_leaf_a_der);
+  CHECK(akid_leaf_ok(l, n, b) == 0);
+  CHECK(akid_leaf_ok(l, n, a) == 1);
+}
+
 void test_pathvalidate(void) {
   test_pv_unparsable_cert_rejects();
   test_pv_bad_subject_or_spki_rejects();
@@ -618,4 +697,10 @@ void test_pathvalidate(void) {
   test_chain_at_cap_ok();
   test_chain_over_cap_rejects();
   test_duplicate_extension_rejects();
+  test_akid_selects_issuer();
+  test_akid_absent_tries_all();
+  test_akid_unmatched_falls_back();
+  test_akid_forged_rejects();
+  test_akid_keyed_dn_mismatch_not_chosen();
+  test_akid_keyed_non_ca_rejects();
 }

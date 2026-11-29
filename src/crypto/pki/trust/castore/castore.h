@@ -52,14 +52,14 @@ static inline int wired_castore_add(castore* s, wired_span cert_der) {
   return castore_add(s, cert_der);
 }
 
-/** RFC 5280 6.1. Find a registered root whose subject Name equals issuer_dn
- * (a Name SEQUENCE view, header included) under the RFC 5280 7.1
- * caseIgnoreMatch rules (x509_dn_equal_ci).
+/** RFC 5280 4.2.1.2. Find the first registered root whose
+ * subjectKeyIdentifier equals kid (an authorityKeyIdentifier keyIdentifier).
+ * Only a ranking hint for issuer selection (RFC 4158 3.5.12): the caller
+ * still checks the name binding and the signature.
  * @param s the store
- * @param issuer_dn the Name to look up
+ * @param kid the key identifier octets; empty never matches
  * @param root receives the matching root DER view
  * @return 1 on a match, 0 if none matches. */
-int castore_find_by_subject(
-    const castore* s, wired_span issuer_dn, wired_span* root);
+int castore_find_by_ski(const castore* s, wired_span kid, wired_span* root);
 
 #endif

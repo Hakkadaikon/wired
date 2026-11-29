@@ -1,7 +1,6 @@
 #include "crypto/pki/trust/castore/castore.h"
 
-#include "crypto/pki/encoding/x509/chain.h"
-#include "crypto/pki/encoding/x509/dirstring.h"
+#include "common/bytes/util/bytes.h"
 #include "crypto/pki/encoding/x509/x509.h"
 
 void castore_init(castore* s, castore_entry* roots, usz cap) {
@@ -28,28 +27,31 @@ int castore_add(castore* s, wired_span cert_der) {
   return 1;
 }
 
-/* RFC 5280 6.1 / 7.1. 1 if the entry's subject Name equals issuer_dn under
- * RFC 4518 caseIgnoreMatch. */
-static int entry_subject_matches(wired_span entry, wired_span issuer_dn) {
+/* A non-empty kid equal to ski: an empty (absent) AKI never matches. */
+static int ski_matches(wired_span ski, wired_span kid) {
+  return kid.n != 0 && bytes_span_eq(ski, kid);
+}
+
+/* RFC 5280 4.2.1.2. 1 if the entry carries a subjectKeyIdentifier equal to
+ * kid. */
+static int entry_ski_is(wired_span entry, wired_span kid) {
   x509       c;
-  wired_span subj;
+  wired_span ski;
   if (!x509_parse(entry, &c)) {
     return 0;
   }
-  if (!x509_subject(c.tbs, &subj)) {
+  if (!x509_ski(c.tbs, &ski)) {
     return 0;
   }
-  return x509_dn_equal_ci(issuer_dn, subj);
+  return ski_matches(ski, kid);
 }
 
-int castore_find_by_subject(
-    const castore* s, wired_span issuer_dn, wired_span* root) {
+int castore_find_by_ski(const castore* s, wired_span kid, wired_span* root) {
   for (usz i = 0; i < s->count; i++) {
-    if (!entry_subject_matches(s->roots[i], issuer_dn)) {
-      continue;
+    if (entry_ski_is(s->roots[i], kid)) {
+      *root = s->roots[i];
+      return 1;
     }
-    *root = s->roots[i];
-    return 1;
   }
   return 0;
 }
