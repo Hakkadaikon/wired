@@ -81,10 +81,7 @@ static void fuzz_messages(wired_span msg) {
 
 /* The same bytes as ClientHello body / raw extension_data. */
 static void fuzz_ch_extensions(wired_span msg) {
-  legacy_check_client_hello(msg.p, msg.n);
-  const u8* sid;
-  u8        sid_len;
-  legacy_session_id(msg, &sid, &sid_len);
+  legacy_compression_ok(msg.p, msg.n);
 
   static const u16 ext_types[] = {0x0000, 0x0010, 0x0029, 0x002a,
                                   0x002b, 0x002d, 0x0033, 0x0039};

@@ -51,40 +51,9 @@ static int comp_is_null_only(const u8* b, usz n, usz p) {
   return b[p + 1] == 0;
 }
 
-/* RFC 8446 4.1.2: legacy_version is frozen at 0x0303. */
-static int version_ok(const u8* b, usz n) {
-  return n >= 2 && b[0] == 0x03 && b[1] == 0x03;
-}
-
-/* version_ok plus a single null compression method, over a validated body. */
-static int legacy_body_ok(const u8* b, usz n) {
-  usz p;
-  if (!version_ok(b, n) || !comp_offset(b, n, &p)) {
-    return 0;
-  }
-  return comp_is_null_only(b, n, p);
-}
-
-int legacy_check_client_hello(const u8* ch_msg, usz len) {
-  usz       body_len;
-  const u8* b = ch_body(ch_msg, len, &body_len);
-  return b != 0 && legacy_body_ok(b, body_len);
-}
-
 int legacy_compression_ok(const u8* ch_msg, usz len) {
   usz       body_len, p;
   const u8* b = ch_body(ch_msg, len, &body_len);
   return b != 0 && comp_offset(b, body_len, &p) &&
          comp_is_null_only(b, body_len, p);
-}
-
-int legacy_session_id(wired_span ch_msg, const u8** sid, u8* sid_len) {
-  usz       body_len;
-  const u8* b = ch_body(ch_msg.p, ch_msg.n, &body_len);
-  if (b == 0 || !sid_fits(b, body_len)) {
-    return 0;
-  }
-  *sid     = b + 35;
-  *sid_len = b[34];
-  return 1;
 }

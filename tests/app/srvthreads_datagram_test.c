@@ -12,7 +12,6 @@
 #include "test.h"
 #include "test_sys.h"
 #include "tls/ext/tparam/tparam.h"
-#include "tls/handshake/core/fullhs/fullhs.h"
 #include "tls/handshake/core/tls/clienthello.h"
 #include "tls/handshake/core/tls/handshake.h"
 #include "tls/handshake/core/tls/hs_message.h"
@@ -38,7 +37,7 @@
  * process wired_server_run_opt path works.
  *
  * This drives a genuinely independent client role (client + clientwire's
- * real-AEAD codec + fullhs, none of which peek into wired_server/
+ * real-AEAD codec + its own Finished, none of which peek into wired_server/
  * wired_srvloop internals) over a real 127.0.0.1 UDP socket against a real
  * wired_srvthreads_run(...) worker thread, so the reproduction exercises the
  * exact code path a browser would: Initial -> ServerHello -> Handshake
@@ -156,8 +155,8 @@ static void sdt_server_thread(void* argp) {
 /* --- independent client role: real AEAD wire, own key schedule -----------
  * Every seal/open below goes through client's own c.tls.ks (derived
  * from OUR ECDHE exchange with the server, via tlsdriver_recv_crypto /
- * fullhs), never wired_server's. This is the "hard mode" the task asks
- * for: a peer that only ever sees the server's bytes on the wire. */
+ * keysched_advance_master), never wired_server's. This is the "hard mode" the
+ * task asks for: a peer that only ever sees the server's bytes on the wire. */
 
 struct sdt_client {
   client   c;
@@ -166,8 +165,9 @@ struct sdt_client {
   u8       priv[32], pub[32];
   u8       ch[512]; /* our own raw ClientHello, saved for the transcript */
   usz      ch_len;
-  u8       chsh[900]; /* CH||SH, growing to CH||SH||EE below */
+  u8       tr[3072]; /* CH||SH, then the server's Handshake flight */
   usz      chsh_len;
+  usz      tr_len;
   /** RFC 9000 7.2: the server's chosen SCID, captured from its first
    * Initial -- every 1-RTT packet this client sends addresses it (the
    * server drops the Initial's original DCID from its routing table once
@@ -402,9 +402,7 @@ static int sdt_do_initial(
 /* Open the server's Initial reply (ServerHello) and feed it to our own
  * tlsdriver (recovers the peer key_share, agrees the ECDHE secret, advances
  * the hsdriver order machine -- all correct). Does NOT yet derive final
- * Handshake keys or seed fullhs: both need the transcript extended with
- * EncryptedExtensions first (RFC 8446 4.4 -- see sdt_finish_hs_secrets),
- * which only arrives in the Handshake packet opened next.
+ * Handshake keys: sdt_rederive_hs_keys recomputes them over CH||SH.
  *
  * ponytail-adjacent finding, not a fix: tlsdriver_recv_crypto (src/tls/
  * handshake/core/tlsdriver/tlsdriver.c) derives Handshake traffic keys using
@@ -413,7 +411,7 @@ static int sdt_do_initial(
  * unit test pairs two tlsdriver instances that both make this same
  * substitution, so it cancels out and looks correct there; it only surfaces
  * against a real peer (like wired_server here) whose own transcript
- * genuinely folds in every prior message. sdt_finish_hs_secrets below
+ * genuinely folds in every prior message. sdt_rederive_hs_keys below
  * recomputes it correctly via the public keysched_advance_handshake
  * entry point -- enough to get this reproduction past the handshake; fixing
  * tlsdriver.c itself is a separate, pre-existing SDK gap outside this task's
@@ -423,13 +421,13 @@ static int sdt_do_initial(
  * unwrapped one -- re-wrap the recovered ServerHello bytes into a synthetic
  * CRYPTO frame at offset 0 so the driver can reassemble+consume it (the
  * crypto_stream_emit encoder). Also captures
- * CH||SH into cx->chsh for sdt_rederive_hs_keys below. */
-/* Append tls onto cx->ch to build cx->chsh (CH||SH); cx->ch_len bytes of
+ * CH||SH into cx->tr for sdt_rederive_hs_keys below. */
+/* Append tls onto cx->ch to build cx->tr (CH||SH); cx->ch_len bytes of
  * ClientHello, then tls.n bytes of ServerHello. Returns 0 if it would
  * overflow. */
 static int sdt_append_chsh(struct sdt_client* cx, wired_span tls) {
   usz         off = 0;
-  wired_mspan buf = wired_mspan_of(cx->chsh, sizeof cx->chsh);
+  wired_mspan buf = wired_mspan_of(cx->tr, sizeof cx->tr);
   if (!bytes_put(buf, &off, wired_span_of(cx->ch, cx->ch_len))) {
     return 0;
   }
@@ -437,6 +435,7 @@ static int sdt_append_chsh(struct sdt_client* cx, wired_span tls) {
     return 0;
   }
   cx->chsh_len = off;
+  cx->tr_len   = off;
   return 1;
 }
 
@@ -456,9 +455,7 @@ static int sdt_feed_serverhello(struct sdt_client* cx, wired_span tls) {
 /* RFC 8446 7.1: client_/server_handshake_traffic_secret only need
  * Transcript-Hash(ClientHello..ServerHello) -- EncryptedExtensions is not
  * part of this input, so the Handshake AEAD keys can (and must) be corrected
- * here, before the Handshake packet carrying EE is even opened.
- * fullhs's own transcript (needing CH||SH||EE) is seeded separately,
- * once EE's bytes are available -- see sdt_finish_hs_secrets. */
+ * here, before the Handshake packet carrying EE is even opened. */
 static int sdt_rederive_hs_keys(struct sdt_client* cx) {
   const u8* shared;
   if (!tlsdriver_shared_secret(&cx->c.tls, &shared)) {
@@ -467,7 +464,7 @@ static int sdt_rederive_hs_keys(struct sdt_client* cx) {
   keysched_init(&cx->c.tls.ks); /* undo the wrong-transcript stage */
   return keysched_advance_handshake(
       &cx->c.tls.ks, wired_span_of(shared, 32),
-      wired_span_of(cx->chsh, cx->chsh_len));
+      wired_span_of(cx->tr, cx->chsh_len));
 }
 
 /* RFC 9000 7.2/17.2: capture the server's chosen SCID off its Initial's
@@ -499,231 +496,68 @@ static int sdt_open_initial(struct sdt_client* cx, u8* pkt, usz len) {
   return sdt_rederive_hs_keys(cx);
 }
 
-/* RFC 8446 4.4: EncryptedExtensions (msg type 8, the first message of the
- * Handshake flight) carries no cryptographic content fullhs needs to
- * verify, but its bytes DO belong in the Certificate/CertificateVerify/
- * Finished transcript hash (RFC 8446 4.4.1's Transcript-Hash runs over every
- * handshake message in order, EE included) -- fullhs_init's `sh` param
- * seeds exactly that running transcript (h->tr), so EE must be folded in
- * here, before Certificate.
- *
- * fullhs_init also derives hs_traffic_peer/hs_traffic_self (RFC 8446
- * 7.1 client_/server_handshake_traffic_secret, used only for each side's
- * Finished verify_data) from that SAME `sh` span -- but per RFC 8446 7.1
- * those secrets are Transcript-Hash(ClientHello..ServerHello) alone, EE
- * excluded (the real server's sdrv_flight.c sdrv_flight_derive_secret()
- * computes s_hs_traffic from s->tr right after build_server_hello, strictly
- * before emit_hs_flight/EE exist). So fullhs_init's internal seed_secrets ends
- * up deriving hs_traffic_peer/self from CH||SH||EE, which will never match the
- * real peer's CH||SH-only secret -- this is the same pre-existing transcript
- * gap as tlsdriver_recv_crypto (see sdt_open_initial's doc), just one call
- * layer up, and not something a caller can route around via fullhs's
- * public API (there is no separate "extend the transcript without touching
- * hs_traffic" entry point). Recomputing hs_traffic_peer/self directly here
- * and overwriting the two fields is the workaround: it reuses the exact RFC
- * 8446 7.1 formula (tls_derive_secret, "c hs traffic"/"s hs traffic"
- * over CH||SH only) that tls_handshake_keys already applies correctly
- * for the AEAD keys in sdt_open_initial. */
-/* cx->c.sh_transcript <- SH||EE (the ServerHello bytes alone, out of
- * cx->chsh = CH||SH via cx->ch_len as the split point, then EE) -- NOT
- * CH||SH||EE: fullhs_init's own seed_secrets (RFC 8446 7.1) prepends
- * tls->transcript_ch (our saved ClientHello) itself, so a caller-supplied
- * `sh` must start at ServerHello or the ClientHello ends up folded in twice.
- * Returns 0 if it would overflow. */
-static int sdt_build_chshee(struct sdt_client* cx, const u8* ee, usz ee_len) {
-  usz         off    = 0;
-  usz         sh_len = cx->chsh_len - cx->ch_len;
-  wired_mspan buf =
-      wired_mspan_of(cx->c.sh_transcript, sizeof cx->c.sh_transcript);
-  if (!bytes_put(buf, &off, wired_span_of(cx->chsh + cx->ch_len, sh_len))) {
+/* RFC 8446 4.4.1: fold the server's whole decrypted Handshake flight (EE,
+ * Certificate, CertificateVerify, Finished -- one CRYPTO frame for this SDK's
+ * identity) onto CH||SH; our Finished and the application secrets both hash
+ * the transcript through the server Finished. This peer does not
+ * authenticate the server: the server's flight has its own tests, and a
+ * wrong transcript here makes the server reject our Finished. */
+static int sdt_open_handshake(struct sdt_client* cx, u8* pkt, usz len) {
+  wired_span  tls;
+  appdata_pkt in  = {wired_mspan_of(pkt, len), 6};
+  usz         off = cx->chsh_len;
+  if (!client_open_handshake_wire(&cx->c, &in, &tls)) {
     return 0;
   }
-  if (!bytes_put(buf, &off, wired_span_of(ee, ee_len))) {
+  if (!bytes_put(wired_mspan_of(cx->tr, sizeof cx->tr), &off, tls)) {
     return 0;
   }
-  cx->c.sh_len = off;
+  cx->tr_len = off;
   return 1;
 }
 
-/* Extend cx->c.sh_transcript to SH||EE and seed fullhs from it. */
-static int sdt_seed_fullhs(struct sdt_client* cx, const u8* ee, usz ee_len) {
-  if (!sdt_build_chshee(cx, ee, ee_len)) {
-    return 0;
-  }
-  return fullhs_init(
-      &cx->c.hs, &cx->c.tls, wired_span_of(cx->c.sh_transcript, cx->c.sh_len));
-}
-
-/* Recompute hs_traffic_peer/self per RFC 8446 7.1 (label + CH||SH only) and
- * overwrite fullhs_init's CH||SH||EE-tainted versions -- see this
- * function group's file-level doc for why. */
-static int sdt_rederive_finished_secrets(struct sdt_client* cx) {
-  u8               hs[HKDF_PRK];
-  const u8*        shared;
-  derive_secret_in peer_in, self_in;
+/* RFC 8446 4.4.4 / 7.1: our Finished, keyed by client_handshake_traffic_
+ * secret (Derive-Secret over CH||SH), over Transcript-Hash(CH..server
+ * Finished). Returns the message length, 0 if shared is not ready. */
+static usz sdt_build_finished(struct sdt_client* cx, u8* out, usz cap) {
+  u8        hs[HKDF_PRK], c_hs[HKDF_PRK], th[SHA256_DIGEST];
+  const u8* shared;
+  usz       off;
   if (!tlsdriver_shared_secret(&cx->c.tls, &shared)) {
     return 0;
   }
   tls_handshake_secret(shared, hs);
-  peer_in = (derive_secret_in){
-      hs, wired_span_of((const u8*)"s hs traffic", 12),
-      wired_span_of(cx->chsh, cx->chsh_len), 0};
-  self_in = (derive_secret_in){
-      hs, wired_span_of((const u8*)"c hs traffic", 12),
-      wired_span_of(cx->chsh, cx->chsh_len), 0};
-  tls_derive_secret(&peer_in, cx->c.hs.hs_traffic_peer);
-  tls_derive_secret(&self_in, cx->c.hs.hs_traffic_self);
-  return 1;
-}
-
-static int sdt_finish_hs_secrets(
-    struct sdt_client* cx, const u8* ee, usz ee_len) {
-  if (!sdt_seed_fullhs(cx, ee, ee_len)) {
-    return 0;
-  }
-  return sdt_rederive_finished_secrets(cx);
-}
-
-/* Open the server's Handshake reply (Certificate/CertificateVerify/Finished,
- * all in one CRYPTO frame for this SDK's self-signed identity -- confirmed
- * by tests/app/h3_loopback_test.c's test_srvboot_accept, out.dgram_count==1)
- * and drive fullhs through it message by message. */
-static int sdt_feed_cert(struct sdt_client* cx, const u8* m, usz n) {
-  return fullhs_recv_cert(&cx->c.hs, m, n);
-}
-static int sdt_feed_certverify(struct sdt_client* cx, const u8* m, usz n) {
-  u16 scheme = (u16)((m[HS_HEADER] << 8) | m[HS_HEADER + 1]);
-  return fullhs_recv_certverify(&cx->c.hs, wired_span_of(m, n), scheme);
-}
-static int sdt_feed_finished(struct sdt_client* cx, const u8* m, usz n) {
-  return fullhs_recv_finished(&cx->c.hs, m, n);
-}
-
-static const struct {
-  u8 type;
-  int (*fn)(struct sdt_client*, const u8*, usz);
-} sdt_hs_feed_table[] = {
-    {HSD_CERTIFICATE, sdt_feed_cert},
-    {HSD_CERT_VERIFY, sdt_feed_certverify},
-    {HS_FINISHED, sdt_feed_finished},
-};
-
-static int sdt_feed_one_hs_msg(struct sdt_client* cx, const u8* m, usz n) {
-  u8 t = m[0];
-  for (usz i = 0; i < sizeof sdt_hs_feed_table / sizeof sdt_hs_feed_table[0];
-       i++) {
-    if (sdt_hs_feed_table[i].type == t) {
-      return sdt_hs_feed_table[i].fn(cx, m, n);
-    }
-  }
-  return 0;
-}
-
-/* RFC 8446 4: one TLS handshake message's total length (header + body) at
- * p[off..), or 0 if the length prefix overruns n. */
-static usz sdt_hs_msg_total(const u8* p, usz off, usz n) {
-  usz mlen, total;
-  if (off + 4 > n) {
-    return 0;
-  }
-  mlen  = ((usz)p[off + 1] << 16) | ((usz)p[off + 2] << 8) | p[off + 3];
-  total = 4 + mlen;
-  return off + total <= n ? total : 0;
-}
-
-/* The first message in this SDK's Handshake flight is always
- * EncryptedExtensions (RFC 8446 4.4, sdrv_flight.c's emit_ee_cert); it
- * carries nothing fullhs needs to verify, but its bytes must reach the
- * transcript before fullhs_init runs (see sdt_finish_hs_secrets) -- so
- * it is consumed here, not dispatched through sdt_feed_one_hs_msg. Returns
- * the byte offset just past EE, or 0 on a malformed flight. */
-/* total is a well-formed, in-bounds EncryptedExtensions message at p[0..). */
-static int sdt_is_ee(const u8* p, usz total) {
-  return total != 0 && p[0] == HSD_ENCRYPTED_EXT;
-}
-
-static usz sdt_consume_ee(struct sdt_client* cx, const u8* p, usz n) {
-  usz total = sdt_hs_msg_total(p, 0, n);
-  if (!sdt_is_ee(p, total)) {
-    return 0;
-  }
-  if (!sdt_finish_hs_secrets(cx, p, total)) {
-    return 0;
-  }
-  return total;
-}
-
-/* One message step within sdt_feed_rest's walk: feeds the message at p[off..)
- * and returns the offset just past it, or 0 (== off's only valid "done"
- * value when off > 0) on a malformed/rejected message. */
-static usz sdt_feed_rest_step(
-    struct sdt_client* cx, const u8* p, usz off, usz n) {
-  usz total = sdt_hs_msg_total(p, off, n);
-  if (total == 0) {
-    return 0;
-  }
-  if (!sdt_feed_one_hs_msg(cx, p + off, total)) {
-    return 0;
-  }
-  return off + total;
-}
-
-/* Every message after EncryptedExtensions (Certificate, CertificateVerify,
- * Finished), fed to fullhs in order. */
-static int sdt_feed_rest(struct sdt_client* cx, const u8* p, usz off, usz n) {
-  while (off < n) {
-    usz next = sdt_feed_rest_step(cx, p, off, n);
-    if (next == 0) {
-      return 0;
-    }
-    off = next;
-  }
-  return off == n;
-}
-
-static int sdt_drive_hs_flight(struct sdt_client* cx, const u8* p, usz n) {
-  usz ee_end = sdt_consume_ee(cx, p, n);
-  if (ee_end == 0) {
-    return 0;
-  }
-  return sdt_feed_rest(cx, p, ee_end, n);
-}
-
-static int sdt_open_handshake(struct sdt_client* cx, u8* pkt, usz len) {
-  wired_span  tls;
-  appdata_pkt in = {wired_mspan_of(pkt, len), 6};
-  if (!client_open_handshake_wire(&cx->c, &in, &tls)) {
-    return 0;
-  }
-  return sdt_drive_hs_flight(cx, tls.p, tls.n);
+  tls_derive_secret(
+      &(derive_secret_in){
+          hs, wired_span_of((const u8*)"c hs traffic", 12),
+          wired_span_of(cx->tr, cx->chsh_len), 0},
+      c_hs);
+  wired_sha256(cx->tr, cx->tr_len, th);
+  off = hs_begin(out, cap, HS_FINISHED);
+  tls_finished_verify_data(c_hs, th, out + off);
+  hs_finish(out, off + TLS_VERIFY_DATA);
+  return off + TLS_VERIFY_DATA;
 }
 
 /* Seal our own Finished into a Handshake packet (CLIENT_HS, our own
  * direction) and send it. */
 static int sdt_send_finished(struct sdt_client* cx) {
   u8                 fin[128], pkt[512];
-  wired_obuf         fob = obuf_of(fin, sizeof fin);
+  usz                fin_len = sdt_build_finished(cx, fin, sizeof fin);
   wired_obuf         pkt_ob;
   clientwire_seal_in sin;
-  if (!fullhs_send_finished(&cx->c.hs, &fob)) {
+  if (fin_len == 0) {
     return 0;
   }
   pkt_ob = obuf_of(pkt, sizeof pkt);
   sin    = (clientwire_seal_in){
       {wired_span_of(g_sdt_cli_scid, 6), wired_span_of(g_sdt_cli_scid, 6), 0},
-      wired_span_of(fin, fob.len)};
+      wired_span_of(fin, fin_len)};
   if (!client_seal_handshake_wire(&cx->c, &sin, &pkt_ob)) {
     return 0;
   }
   return wired_udp_send(cx->fd, &cx->srv, wired_span_of(pkt, pkt_ob.len)) ==
          (i64)pkt_ob.len;
-}
-
-/* Confirm (RFC 9001 4.1.2): the 1-RTT keys were already derived right after
- * the server's Finished verified (sdt_handshake's advance_application call),
- * so this only needs the HANDSHAKE_DONE frame to have been observed. */
-static int sdt_confirm(struct sdt_client* cx) {
-  return fullhs_confirmed(&cx->c.hs);
 }
 
 /* Open a 1-RTT reply payload (raw, so multiple coalesced frames can be
@@ -848,7 +682,7 @@ static int sdt_recv_accept_flight(struct sdt_client* cx) {
  * sdt_wait_hs_done, whose reply IS a 1-RTT packet (derive, then confirm,
  * split across two calls since this test drives the wire directly). */
 static int sdt_send_own_finished(struct sdt_client* cx) {
-  if (!fullhs_advance_application(&cx->c.hs)) {
+  if (!keysched_advance_master(&cx->c.tls.ks, cx->tr, cx->tr_len)) {
     return 0;
   }
   return sdt_send_finished(cx);
@@ -873,7 +707,7 @@ static int sdt_handshake_over_socket(struct sdt_client* cx) {
     wired_log_str("sdt: STAGE handshake_done never observed\n");
     return 0;
   }
-  return sdt_confirm(cx);
+  return 1;
 }
 
 /* Bring the client all the way to a confirmed 1-RTT connection over the real

@@ -5,11 +5,10 @@ static usz  build_transcript(
     const tlsdriver* d, const u8* msg, usz n, u8* buf, usz cap);
 static int derive_handshake_secret(
     tlsdriver* d, const u8* msg, usz n, const u8 peer_pub[ECDHE_LEN]);
-static void save_server_side_transcript_ch(tlsdriver* d, const u8* msg, usz n);
-static int  derive_handshake(tlsdriver* d, const u8* msg, usz n);
-static int  feed_one(tlsdriver* d, wired_span frame, usz* p);
-static int  feed_all(tlsdriver* d, wired_span frame);
-static int  reassemble(tlsdriver* d, wired_span frame, wired_obuf* out);
+static int derive_handshake(tlsdriver* d, const u8* msg, usz n);
+static int feed_one(tlsdriver* d, wired_span frame, usz* p);
+static int feed_all(tlsdriver* d, wired_span frame);
+static int reassemble(tlsdriver* d, wired_span frame, wired_obuf* out);
 
 /* Install the derived client-handshake keys at the Handshake level. */
 static void install_handshake_keys(tlsdriver* d) {
@@ -58,25 +57,6 @@ static int derive_handshake_secret(
       &d->ks, wired_span_of(d->shared, 32), wired_span_of(transcript, tn));
 }
 
-/* RFC 8446 4.4.1: the server side has no ClientHello of its own emission to
- * prepend (tlsdriver_client_hello is a client-only call) -- msg here
- * IS the peer's ClientHello, the first message of the transcript, so save
- * it the same way the client side's tlsdriver_client_hello does for
- * its own emitted bytes -- AFTER the handshake-secret transcript is built
- * (build_transcript's own transcript_ch||msg shape must not see msg twice,
- * once as transcript_ch and once as msg itself). This is for the layer
- * above (fullhs's own transcript, seeded from this same ClientHello);
- * a no-op on the client side (msg there is the ServerHello, already the
- * second message; transcript_ch was set when this side's own ClientHello
- * was built). */
-static void save_server_side_transcript_ch(tlsdriver* d, const u8* msg, usz n) {
-  if (!d->is_server) {
-    return;
-  }
-  bytes_memcpy(d->transcript_ch, msg, n);
-  d->transcript_ch_len = n;
-}
-
 /* Derive the ECDHE shared secret and advance the key schedule to the
  * handshake secret, installing Handshake keys. Returns 1 on success. */
 static int derive_handshake(tlsdriver* d, const u8* msg, usz n) {
@@ -88,7 +68,6 @@ static int derive_handshake(tlsdriver* d, const u8* msg, usz n) {
     return 0;
   }
   install_handshake_keys(d);
-  save_server_side_transcript_ch(d, msg, n);
   return 1;
 }
 

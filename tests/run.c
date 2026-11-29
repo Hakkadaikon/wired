@@ -41,9 +41,6 @@
 #include "tls/ext/tpverify/odcid.c"
 #include "tls/ext/tpverify/iscid.c"
 #include "tls/ext/tpverify/rscid.c"
-#include "tls/handshake/core/fullhs/fullhs.c"
-#include "tls/handshake/core/fullhs/fullhs_chain.c"
-#include "tls/handshake/core/fullhs/fullhs_confirmed.c"
 #include "tls/handshake/core/tlsdriver/tlsdriver.c"
 #include "tls/handshake/core/tlsdriver/tlsdriver_ch.c"
 #include "tls/handshake/core/tlsdriver/tlsdriver_derive.c"
@@ -54,7 +51,6 @@
 #include "transport/packet/protect/protect_suite/aead_suite.c"
 #include "transport/packet/protect/protect_suite/hp_suite.c"
 #include "tls/keys/schedule_drive/keyschedule.c"
-#include "crypto/kdf/keys/discard_driver.c"
 #include "crypto/kdf/keys/keyset.c"
 #include "transport/packet/frame/pipeline/framewalk.c"
 #include "transport/packet/frame/pipeline/rxpacket.c"
@@ -1168,7 +1164,6 @@
 #include "transport/rxpacket_test.c"
 #include "transport/framewalk_test.c"
 #include "crypto/keyset_test.c"
-#include "crypto/discard_driver_test.c"
 #include "crypto/chain_test.c"
 #include "crypto/basicconstraints_test.c"
 #include "crypto/san_test.c"
@@ -1663,7 +1658,6 @@ int main(void) {
   test_rxpacket();
   test_framewalk();
   test_keyset();
-  test_discard_driver();
   test_chain();
   test_basicconstraints();
   test_san();
