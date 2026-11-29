@@ -73,6 +73,7 @@
 #include "crypto/pki/encoding/x509/validity.c"
 #include "crypto/pki/encoding/x509/spki.c"
 #include "crypto/pki/encoding/x509/x509.c"
+#include "crypto/pki/encoding/x509/x509_cursor.c"
 #include "crypto/pki/encoding/x509/x509_ext.c"
 #include "crypto/pki/encoding/x509/x509_ext_crit.c"
 #include "crypto/pki/encoding/x509/keyusage.c"
@@ -481,8 +482,6 @@
 #include "app/http3/request/h3reqenc/pseudo_encode.c"
 #include "app/http3/request/h3reqenc/header_encode.c"
 #include "app/http3/request/h3reqenc/request_headers.c"
-#include "crypto/pki/cert/tbscert/fields.c"
-#include "crypto/pki/cert/tbscert/sigalg.c"
 #include "transport/recovery/rtx/sentmeta/record.c"
 #include "crypto/asymmetric/ecc/p256fixed/p256fixed.c"
 #include "crypto/asymmetric/ecc/p256fixed/p256fixed_table.c"
@@ -1261,8 +1260,6 @@
 #include "tls/xkeys_test.c"
 #include "app/pseudo_encode_test.c"
 #include "app/header_encode_test.c"
-#include "crypto/fields_test.c"
-#include "crypto/sigalg_test.c"
 #include "transport/sentmeta_test.c"
 #include "tls/keyring_test.c"
 #include "crypto/rfc6979_test.c"
@@ -1798,8 +1795,6 @@ int main(void) {
   test_xkeys();
   test_pseudo_encode();
   test_header_encode();
-  test_fields();
-  test_sigalg();
   test_sentmeta();
   test_keyring();
   test_rfc6979();

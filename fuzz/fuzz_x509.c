@@ -1,20 +1,18 @@
 /* libFuzzer harness for the X.509 certificate parser (RFC 5280 4.1) and the
- * TBSCertificate field extractor (RFC 5280 4.1.2). Hosted build only —
+ * TBSCertificate walk it performs (RFC 5280 4.1.2). Hosted build only —
  * mirrors tests/run.c's unity-include style, but this file itself may use
  * the standard library since it lives outside src/.
  *
  * A certificate parser's job is to safely reject arbitrary bytes, so no
  * structured seed is needed: raw DER bytes drive both x509_parse and,
  * on success, the signatureAlgorithm allowlist (RFC 4055 RSASSA-PSS
- * parameters included), the tbsCertificate sub-parsers, the inner/outer
- * signatureAlgorithm comparison, extension lookup, and the RFC 5280
- * 4.2.1.5 policyMappings parser feeding the RFC 9618 policy graph, and
- * subjectAltName matching of a reference identity taken from the input. */
+ * parameters included), the inner/outer signatureAlgorithm comparison,
+ * extension lookup, and the RFC 5280 4.2.1.5 policyMappings parser feeding the
+ * RFC 9618 policy graph, and subjectAltName matching of a reference identity
+ * taken from the input. */
 #include <stddef.h>
 #include <stdint.h>
 
-#include "crypto/pki/cert/tbscert/fields.c"
-#include "crypto/pki/cert/tbscert/sigalg.c"
 #include "crypto/pki/encoding/asn1/der.c"
 #include "crypto/pki/encoding/asn1/derseq.c"
 #include "crypto/pki/encoding/asn1/derval.c"
@@ -31,6 +29,7 @@
 #include "crypto/pki/encoding/x509/sigalgoid.c"
 #include "crypto/pki/encoding/x509/sigalgoid_pss.c"
 #include "crypto/pki/encoding/x509/x509.c"
+#include "crypto/pki/encoding/x509/x509_cursor.c"
 #include "crypto/pki/encoding/x509/x509_ext.c"
 #include "crypto/pki/encoding/x509/x509_ext_crit.c"
 
@@ -46,12 +45,8 @@ int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
   x509_sigalg a;
   x509_sigalg_lookup(x.sig_alg_oid, x.sig_alg_params, &a);
 
-  /* tbsCertificate is well-formed enough to have been sliced out above;
-   * fuzz its own structured sub-parsers on the same bytes. */
-  tbscert tbs;
-  if (tbscert_parse(x.tbs, &tbs)) {
-    tbscert_sigalg_matches(&tbs, x.sig_alg_oid, x.sig_alg_params);
-  }
+  /* RFC 5280 4.1.1.2 inner/outer signatureAlgorithm comparison. */
+  x509_sigalg_consistent(&x);
 
   derseq c;
   x509_tbs_cursor(x.tbs, &c);

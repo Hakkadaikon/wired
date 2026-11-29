@@ -20,6 +20,51 @@ static void test_x509_parse_golden(void) {
                              sizeof(x509_golden_oid_ecdsa_sha256))) == 1);
   /* signatureValue BIT STRING value is 71 octets (at offset 323). */
   CHECK(c.sig.p == x509_golden + 323 && c.sig.n == 71);
+  /* RFC 5280 4.1.2.3: tbs signature AlgorithmIdentifier value, offset 37. */
+  CHECK(c.tbs_sig_alg.p == x509_golden + 37 && c.tbs_sig_alg.n == 10);
+  CHECK(x509_sigalg_consistent(&c) == 1);
+  /* RFC 5280 4.1.2.2: the 20-octet serialNumber at offset 15 follows [0]. */
+  derseq     cur;
+  u8         tag;
+  wired_span serial;
+  CHECK(x509_tbs_cursor(c.tbs, &cur) == 1);
+  CHECK(derseq_next(&cur, &tag, &serial) == 1);
+  CHECK(serial.p == x509_golden + 15 && serial.n == 20);
+}
+
+/* RFC 5280 4.1.1.2: OID and parameter octets must both match; an inner
+ * AlgorithmIdentifier with no OID (a NULL here) matches nothing. */
+static void test_x509_sigalg_params_and_no_oid(void) {
+  static const u8 null[] = {0x05, 0x00};
+  x509            c;
+  CHECK(x509_parse(wired_span_of(x509_golden, sizeof(x509_golden)), &c) == 1);
+  c.sig_alg_params = wired_span_of(null, 2);
+  CHECK(x509_sigalg_consistent(&c) == 0);
+  c.sig_alg_params = wired_span_of(0, 0);
+  c.tbs_sig_alg    = wired_span_of(null, 2);
+  CHECK(x509_sigalg_consistent(&c) == 0);
+}
+
+/* v2 Certificate { tbs { [0] v2, NULL, alg { OID 2a|inner }, NULL x4,
+ * [1] issuerUniqueID, [2] subjectUniqueID }, alg { OID 2a }, BIT STRING }. */
+#define X509T_UID_CERT(inner)                                   \
+  {0x30, 0x26, 0x30, 0x1c, 0xa0, 0x03,  0x02, 0x01, 0x01, 0x05, \
+   0x00, 0x30, 0x03, 0x06, 0x01, inner, 0x05, 0x00, 0x05, 0x00, \
+   0x05, 0x00, 0x05, 0x00, 0xa1, 0x02,  0x00, 0xff, 0xa2, 0x02, \
+   0x00, 0xff, 0x30, 0x03, 0x06, 0x01,  0x2a, 0x03, 0x01, 0x00}
+
+/* RFC 5280 4.1.2.3 / 4.1.2.8: with issuerUniqueID and subjectUniqueID
+ * present the inner sigalg is still the tbs's second element, and an inner
+ * OID differing from the outer one is still a mismatch. */
+static void test_x509_sigalg_with_unique_ids(void) {
+  static const u8 same[] = X509T_UID_CERT(0x2a);
+  static const u8 diff[] = X509T_UID_CERT(0x2b);
+  x509            c;
+  CHECK(x509_parse(wired_span_of(same, sizeof same), &c) == 1);
+  CHECK(c.tbs_sig_alg.p == same + 13 && c.tbs_sig_alg.n == 3);
+  CHECK(x509_sigalg_consistent(&c) == 1);
+  CHECK(x509_parse(wired_span_of(diff, sizeof diff), &c) == 1);
+  CHECK(x509_sigalg_consistent(&c) == 0);
 }
 
 static void test_x509_truncated(void) {
@@ -304,11 +349,17 @@ static void test_x509_ext_is_critical_short(void) {
   CHECK(x509_ext_is_critical(X509T_SPAN(oid_only)) == 0);
 }
 
-/* Certificate { tbs { ver ++ dummy6 ++ tail }, alg { OID 1.2 }, BIT STRING {}
- * } into out; x509_parse does not check the signature. */
+/* [3] { SEQUENCE { Extension { basicConstraints, OCTET STRING {} } } }. */
+#define X509T_EXT_ONE \
+  0xa3, 0x0b, 0x30, 0x09, 0x30, 0x07, 0x06, 0x03, 0x55, 0x1d, 0x13, 0x04, 0x00
+
+/* Certificate { tbs { ver ++ body6 ++ tail }, alg { OID 1.2 }, BIT STRING {}
+ * } into out; x509_parse does not check the signature. body6 is NULLs with
+ * an empty SEQUENCE in the signature AlgorithmIdentifier slot. */
 static wired_span x509t_cert(wired_span ver, wired_span tail, u8 out[64]) {
   static const u8 sig[] = {0x30, 0x03, 0x06, 0x01, 0x2a, 0x03, 0x01, 0x00};
-  static const u8 d6[]  = {X509T_DUMMY6};
+  static const u8 d6[]  = {0x05, 0x00, 0x30, 0x00, 0x05, 0x00,
+                           0x05, 0x00, 0x05, 0x00, 0x05, 0x00};
   usz             tn    = ver.n + sizeof d6 + tail.n;
   out[0]                = 0x30;
   out[1]                = (u8)(2 + tn + sizeof sig);
@@ -334,7 +385,7 @@ static void test_x509_version_gates_fields(void) {
   static const u8 v2[]   = {0xa0, 0x03, 0x02, 0x01, 0x01};
   static const u8 v3[]   = {0xa0, 0x03, 0x02, 0x01, 0x02};
   static const u8 v4[]   = {0xa0, 0x03, 0x02, 0x01, 0x03};
-  static const u8 ext[]  = {0xa3, 0x02, 0x30, 0x00};
+  static const u8 ext[]  = {X509T_EXT_ONE};
   static const u8 iuid[] = {0xa1, 0x02, 0x00, 0xff};
   static const u8 suid[] = {0xa2, 0x02, 0x00, 0xff};
   wired_span      none   = wired_span_of(0, 0);
@@ -352,19 +403,25 @@ static void test_x509_version_gates_fields(void) {
 }
 
 /* RFC 5280 4.1 / 4.1.2.1: version is one INTEGER of 0..2 filling [0]; the
- * optional [1], [2], [3] come once each, in order, and end the tbs. */
+ * optional [1], [2], [3] come once each, in order, and end the tbs.
+ * RFC 5280 4.1: [3] holds Extensions ::= SEQUENCE SIZE (1..MAX), so an
+ * empty, truncated, zero-length or non-SEQUENCE [3] body is refused. */
 static void test_x509_version_malformed(void) {
-  static const u8 trail[] = {0xa0, 0x05, 0x02, 0x01, 0x02, 0x05, 0x00};
-  static const u8 multi[] = {0xa0, 0x04, 0x02, 0x02, 0x00, 0x02};
-  static const u8 octs[]  = {0xa0, 0x03, 0x04, 0x01, 0x02};
-  static const u8 empty[] = {0xa0, 0x02, 0x02, 0x00};
-  static const u8 neg[]   = {0xa0, 0x03, 0x02, 0x01, 0x80};
-  static const u8 v3[]    = {0xa0, 0x03, 0x02, 0x01, 0x02};
-  static const u8 order[] = {0xa3, 0x02, 0x30, 0x00, 0xa1, 0x02, 0x00, 0xff};
-  static const u8 dup[]   = {0xa1, 0x02, 0x00, 0xff, 0xa1, 0x02, 0x00, 0xff};
-  static const u8 unk[]   = {0xa4, 0x00};
-  static const u8 after[] = {0xa3, 0x02, 0x30, 0x00, 0x05, 0x00};
-  wired_span      none    = wired_span_of(0, 0);
+  static const u8 trail[]  = {0xa0, 0x05, 0x02, 0x01, 0x02, 0x05, 0x00};
+  static const u8 multi[]  = {0xa0, 0x04, 0x02, 0x02, 0x00, 0x02};
+  static const u8 octs[]   = {0xa0, 0x03, 0x04, 0x01, 0x02};
+  static const u8 empty[]  = {0xa0, 0x02, 0x02, 0x00};
+  static const u8 neg[]    = {0xa0, 0x03, 0x02, 0x01, 0x80};
+  static const u8 v3[]     = {0xa0, 0x03, 0x02, 0x01, 0x02};
+  static const u8 order[]  = {0xa3, 0x02, 0x30, 0x00, 0xa1, 0x02, 0x00, 0xff};
+  static const u8 dup[]    = {0xa1, 0x02, 0x00, 0xff, 0xa1, 0x02, 0x00, 0xff};
+  static const u8 unk[]    = {0xa4, 0x00};
+  static const u8 after[]  = {X509T_EXT_ONE, 0x05, 0x00};
+  static const u8 noseq[]  = {0xa3, 0x00};
+  static const u8 cut[]    = {0xa3, 0x01, 0x00};
+  static const u8 nil[]    = {0xa3, 0x02, 0x30, 0x00};
+  static const u8 notseq[] = {0xa3, 0x02, 0x05, 0x00};
+  wired_span      none     = wired_span_of(0, 0);
   CHECK(x509t_ver_parses(X509T_SPAN(trail), none) == 0);
   CHECK(x509t_ver_parses(X509T_SPAN(multi), none) == 0);
   CHECK(x509t_ver_parses(X509T_SPAN(octs), none) == 0);
@@ -374,6 +431,10 @@ static void test_x509_version_malformed(void) {
   CHECK(x509t_ver_parses(X509T_SPAN(v3), X509T_SPAN(dup)) == 0);
   CHECK(x509t_ver_parses(X509T_SPAN(v3), X509T_SPAN(unk)) == 0);
   CHECK(x509t_ver_parses(X509T_SPAN(v3), X509T_SPAN(after)) == 0);
+  CHECK(x509t_ver_parses(X509T_SPAN(v3), X509T_SPAN(noseq)) == 0);
+  CHECK(x509t_ver_parses(X509T_SPAN(v3), X509T_SPAN(cut)) == 0);
+  CHECK(x509t_ver_parses(X509T_SPAN(v3), X509T_SPAN(nil)) == 0);
+  CHECK(x509t_ver_parses(X509T_SPAN(v3), X509T_SPAN(notseq)) == 0);
 }
 
 /* tbs = dummy6 ++ [3] { SEQUENCE { Extension { oid 2.5.29.<arc>,
@@ -448,6 +509,8 @@ void test_x509(void) {
   test_x509_extension_missing_parts();
   test_x509_ext_is_critical_short();
   test_x509_parse_golden();
+  test_x509_sigalg_params_and_no_oid();
+  test_x509_sigalg_with_unique_ids();
   test_x509_truncated();
   test_x509_not_tbs_seq();
   test_x509_not_seq();

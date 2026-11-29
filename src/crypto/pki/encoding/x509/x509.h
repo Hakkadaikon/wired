@@ -15,10 +15,18 @@ typedef struct {
    * when absent). */
   wired_span sig_alg_params;
   wired_span sig; /* signatureValue BIT STRING value */
+  /* RFC 5280 4.1.2.3. The tbsCertificate signature AlgorithmIdentifier
+   * SEQUENCE value (its OID is checked by x509_sigalg_consistent). */
+  wired_span tbs_sig_alg;
 } x509;
 
 /* Parse the top-level certificate. Returns 1 ok, 0 on malformed input. */
 int x509_parse(wired_span cert, x509* out);
+
+/* RFC 5280 4.1.1.2. 1 if the parsed c's tbs signature AlgorithmIdentifier
+ * byte-equals the outer signatureAlgorithm -- its OID and its parameter
+ * octets; 0 otherwise (a mismatch is a malformed certificate). */
+int x509_sigalg_consistent(const x509* c);
 
 /* RFC 5280 4.1. Open a cursor inside the tbs SEQUENCE value, past the
  * optional [0] version, before serialNumber. Returns 1 ok, 0 on malformed

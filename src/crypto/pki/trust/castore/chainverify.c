@@ -3,8 +3,6 @@
 #include "crypto/asymmetric/ecc/ed25519/ed25519.h"
 #include "crypto/asymmetric/rsa/rsa_pss_verify.h"
 #include "crypto/asymmetric/rsa/rsa_verify.h"
-#include "crypto/pki/cert/tbscert/fields.h"
-#include "crypto/pki/cert/tbscert/sigalg.h"
 #include "crypto/pki/encoding/x509/rsa_pubkey.h"
 #include "crypto/pki/encoding/x509/sigalgoid.h"
 #include "crypto/pki/encoding/x509/spki.h"
@@ -175,21 +173,10 @@ static int verify_by_key(const chv_signed* sg, const chv_issuer* is) {
   return chv_verifiers[sg->sa.key_kind](sg, is);
 }
 
-/* RFC 5280 4.1.1.2. The inner tbsCertificate.signatureAlgorithm must equal
- * the outer signatureAlgorithm -- OID and parameters -- or the certificate
- * is malformed. */
-static int sigalg_consistent(const x509* c) {
-  tbscert t;
-  if (!tbscert_parse(c->tbs, &t)) {
-    return 0;
-  }
-  return tbscert_sigalg_matches(&t, c->sig_alg_oid, c->sig_alg_params);
-}
-
 /* The signed bytes of parsed c: consistent sig algs, its tbs hash under the
  * sigAlg's digest, and its raw signature. */
 static int parsed_signed(const x509* c, chv_signed* sg) {
-  if (!sigalg_consistent(c)) {
+  if (!x509_sigalg_consistent(c)) {
     return 0;
   }
   if (!tbs_hash(c, sg)) {

@@ -66,6 +66,7 @@
 #include "crypto/pki/encoding/x509/sigalgoid_pss.c"
 #include "crypto/pki/encoding/x509/validity.c"
 #include "crypto/pki/encoding/x509/x509.c"
+#include "crypto/pki/encoding/x509/x509_cursor.c"
 #include "crypto/pki/encoding/x509/x509_ext.c"
 #include "crypto/symmetric/aead/aes/aes.c"
 #include "crypto/symmetric/aead/aes/aes_sbox.c"
