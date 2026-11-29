@@ -4,7 +4,9 @@
 Rules: a `done` row needs Verdict `fixed|already-safe` with Test and Commit
 filled, or Verdict `n/a` with a Rationale (rows: ledger_table.py), and a
 closed `fixed`/`already-safe` row must cite production-path code and a wired
-test that reaches it (reach.py). Exits 1 on any violation or duplicate id.
+test that reaches it (reach.py). On every row each cited file must exist and
+each `path:symbol` must name a symbol that file defines; every reach.APP_ROOTS
+entry must be defined. Exits 1 on any violation or duplicate id.
 Usage: ledger_check.py <ledger.md>
 """
 

@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "vulnaudit"))
@@ -41,6 +42,8 @@ class InTmp(unittest.TestCase):
         self.old = os.getcwd()
         self.tmp = tempfile.TemporaryDirectory()
         os.chdir(self.tmp.name)
+        # fixture trees define none of the real roots; tests set their own
+        self.enterContext(mock.patch.object(reach, "APP_ROOTS", []))
 
     def tearDown(self):
         os.chdir(self.old)
@@ -148,6 +151,7 @@ class ReachTest(InTmp):
             "examples/e/main.c",
             "__attribute__((noreturn)) void entry(void) { tbl[0](1); VIA_MACRO(2); }\n",
         )
+        self.write("src/m/n.c", "int other_fn(void) { return live_fn(1); }\n")
         self.write("tests/m_test.c", "void test_live(void) { live_fn(1); }\n")
         self.write("tests/u_test.c", "void test_unwired(void) { live_fn(1); }\n")
         self.write("tests/d_test.c", "void test_dead(void) { dead_fn(); }\n")
@@ -189,6 +193,49 @@ class ReachTest(InTmp):
     def test_comment_opener_inside_string_ignored(self):
         # "*/*" (an Accept value) once opened a comment that swallowed braces
         self.assertEqual(reach.strip("a(\"*/*\"); /* c */ b('{');"), 'a("");   b("");')
+
+    def na_errors(self, ours, why="w"):
+        return reach.check([row(status="done", verdict="n/a", ours=ours, why=why)])
+
+    def test_pointer_to_wrong_file_flagged(self):
+        # other_fn calls live_fn but does not define it (#339)
+        self.assertEqual(
+            self.na_errors("src/m/n.c:live_fn"),
+            ["V-0001: src/m/n.c does not define live_fn"],
+        )
+        self.assertEqual(self.na_errors("src/m/m.c:live_fn"), [])
+        self.assertEqual(
+            self.na_errors("m.c:live_fn/dead_fn, tabled_fn; src/m/n.c:other_fn"), []
+        )
+
+    def test_missing_file_flagged_on_any_row(self):
+        # one error per missing file, no "does not define" on top
+        self.assertEqual(
+            self.na_errors("src/m/gone.c:gone_fn (header comment)"),
+            ["V-0001: cited file missing: src/m/gone.c"],
+        )
+
+    def test_prose_after_colon_is_not_a_symbol(self):
+        self.assertEqual(self.na_errors("src/m/n.c: live_fn is called here"), [])
+
+    def test_test_file_pointer_resolves(self):
+        self.assertEqual(self.na_errors("tests/m_test.c:test_live"), [])
+
+    def test_no_caller_claim_needs_dead_code(self):
+        claim = "引用したコードには examples/ から到達する呼び出し元がない"
+        self.assertEqual(
+            self.na_errors("src/m/m.c:live_fn, dead_fn", claim),
+            ["V-0001: reason claims no caller, but reach.py marks live: live_fn"],
+        )
+        self.assertEqual(self.na_errors("src/m/m.c:dead_fn", claim), [])
+        self.assertEqual(self.na_errors("src/m/m.c:live_fn"), [])
+
+    def test_misspelt_app_root_flagged(self):
+        with mock.patch.object(reach, "APP_ROOTS", ["live_fn", "live_fnn"]):
+            self.assertEqual(
+                reach.check([]),
+                ["APP_ROOTS: live_fnn is not defined in src/ or examples/"],
+            )
 
     def test_open_and_na_rows_skipped(self):
         r = row(status="done", verdict="n/a", ours="dead_fn")

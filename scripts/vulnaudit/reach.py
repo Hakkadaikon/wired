@@ -5,7 +5,9 @@ code must be on the production path (examples/ -> srvrun / srvloop / sdrv /
 moqtrun) and the cited test must be wired into tests/run.c and reach the
 cited code. This module builds a textual call graph of the C tree (every
 top-level definition -> the identifiers its body uses, macros and
-initializer tables included) and walks it forward from the roots.
+initializer tables included) and walks it forward from the roots. Every
+row's file pointers are checked by pointers.py, every APP_ROOTS entry by
+root_errors.
 
 shortcut: names are global (two `static put` helpers merge into one node),
 so the closure over-approximates; an "unreachable" finding is reliable, a
@@ -17,6 +19,8 @@ import os
 import pathlib
 import re
 
+from pointers import PATH, pointer_errors
+
 _ATTR = re.compile(r"__attribute__\s*\(\((?:[^()]|\([^()]*\))*\)\)")
 # one pass, leftmost wins: a "/*" inside a string literal opens no comment
 _LEXEME = re.compile(
@@ -27,7 +31,6 @@ _DEFINE = re.compile(r"#\s*define\s+(\w+)(.*)", re.S)
 _IDENT = re.compile(r"\b[A-Za-z_]\w*\b")
 _CHUNK = re.compile(r"[{};]")
 _FUNC_NAME = re.compile(r"(\w+)\s*\($")
-_PATH = re.compile(r"[\w./-]+\.[ch]\b")
 _SYMBOL = re.compile(r"\b[A-Za-z]\w*_\w+\b")
 
 
@@ -106,7 +109,7 @@ def build(paths):
         g = file_graph(
             pathlib.Path(p).read_text(encoding="utf-8", errors="replace"), {}
         )
-        defined.update(dict.fromkeys(g, p))
+        defined[p] = set(g)
         for k, v in g.items():
             graph.setdefault(k, set()).update(v)
     return graph, defined
@@ -155,9 +158,8 @@ class Tree:
         # (`moqt_chat`) are not dead pointers even though they define nothing
         self.words = set(self.prod).union(*self.prod.values(), _path_words(self.files))
         self.live = closure(self.prod, list(build(ex)[0]) + APP_ROOTS)
-        self.test, self.test_defined = build(
-            src + _sources("tests/**/*.c", "tests/**/*.h")
-        )
+        self.test, test_defined = build(src + _sources("tests/**/*.c", "tests/**/*.h"))
+        self.defined |= test_defined  # a `tests/...:test_x` pointer resolves too
         self.wired = closure(self.test, build(_sources("tests/run.c"))[0])
         self._reach = {}
 
@@ -172,32 +174,22 @@ def _path_words(files):
 
 
 def cited(text):
-    """(paths, symbols) named in an `Our code` cell."""
-    paths = _PATH.findall(text)
-    rest = _PATH.sub(" ", text)
-    return paths, _SYMBOL.findall(rest)
-
-
-def _exists(tree, path):
-    """A cited path may be repo-relative or a unique-enough tail
-    (`srvloop/dispatch_max.c`, `srvrun_dcid.c`)."""
-    return any(f == path or f.endswith("/" + path) for f in tree.files)
+    """Symbols named in an `Our code` cell (paths are pointers.py's)."""
+    return _SYMBOL.findall(PATH.sub(" ", text))
 
 
 def _flag(msg, items, pred):
     return [f"{msg}: {x}" for x in items if pred(x)]
 
 
-def _code_errors(tree, paths, symbols):
-    return (
-        _flag("cited file missing", paths, lambda p: not _exists(tree, p))
-        + _flag("unknown symbol", symbols, lambda s: s not in tree.words)
-        + _flag("not on production path", symbols, lambda s: _dead(tree, s))
+def _code_errors(tree, symbols):
+    return _flag("unknown symbol", symbols, lambda s: s not in tree.words) + _flag(
+        "not on production path", symbols, lambda s: _dead(tree, s)
     )
 
 
 def _dead(tree, s):
-    return s in tree.defined and s not in tree.live
+    return s in tree.prod and s not in tree.live
 
 
 def _test_errors(tree, tests, symbols):
@@ -215,15 +207,46 @@ def _closed(row):
     return row["status"] == "done" and row["verdict"] in ("fixed", "already-safe")
 
 
-def row_errors(tree, row):
+def _closed_errors(tree, row):
     if not _closed(row):
         return []
-    paths, symbols = cited(row["ours"])
+    symbols = cited(row["ours"])
     tests = re.findall(r"\btest_\w+", row["test"])
-    bad = _code_errors(tree, paths, symbols) + _test_errors(tree, tests, symbols)
+    return _code_errors(tree, symbols) + _test_errors(tree, tests, symbols)
+
+
+# an n/a reason resting on reach.py's "no caller" verdict
+_NO_CALLER = re.compile(r"呼び出し元が(?:ない|無い|なく)|到達(?:し|でき)ない|reach\.py")
+
+
+def _claims_dead(row):
+    return row["verdict"] == "n/a" and bool(_NO_CALLER.search(row["why"]))
+
+
+def _claim_errors(tree, row):
+    if not _claims_dead(row):
+        return []
+    return _flag(
+        "reason claims no caller, but reach.py marks live",
+        cited(row["ours"]),
+        lambda s: s in tree.live,
+    )
+
+
+def row_errors(tree, row):
+    bad = pointer_errors(tree, row["ours"]) + _closed_errors(tree, row)
+    bad += _claim_errors(tree, row)
     return [f"{row['id']}: {b}" for b in bad]
+
+
+def root_errors(tree):
+    return [
+        f"APP_ROOTS: {r} is not defined in src/ or examples/"
+        for r in APP_ROOTS
+        if r not in tree.prod
+    ]
 
 
 def check(rows, root="."):
     tree = Tree(root)
-    return [e for r in rows for e in row_errors(tree, r)]
+    return root_errors(tree) + [e for r in rows for e in row_errors(tree, r)]
