@@ -62,6 +62,10 @@ int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
   wired_span      val;
   x509_find_ext(x.tbs, wired_span_of(basic_constraints_oid, 3), &val);
 
+  /* RFC 5280 4.2.1.1/4.2.1.2 authority/subject key identifiers. */
+  x509_ski(x.tbs, &val);
+  x509_akid(x.tbs, &val);
+
   /* The signatureValue octets as a peer-chosen reference identity: drives
    * the IPv4/IPv6 literal parsers (RFC 4291 2.2) and the SAN matchers
    * (RFC 9525 6.3) against this certificate's own SAN and subject. */

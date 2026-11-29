@@ -376,6 +376,70 @@ static void test_x509_version_malformed(void) {
   CHECK(x509t_ver_parses(X509T_SPAN(v3), X509T_SPAN(after)) == 0);
 }
 
+/* tbs = dummy6 ++ [3] { SEQUENCE { Extension { oid 2.5.29.<arc>,
+ * extnValue OCTET STRING val } } }, built into out (val short). */
+static wired_span x509t_ext_tbs(u8 arc, const u8* val, usz vn, u8 out[64]) {
+  static const u8 dummy6[] = {X509T_DUMMY6};
+  const u8 ext[] = {0xa3,         (u8)(vn + 11), 0x30,  (u8)(vn + 9), 0x30,
+                    (u8)(vn + 7), 0x06,          0x03,  0x55,         0x1d,
+                    arc,          0x04,          (u8)vn};
+  out[0]         = 0x30;
+  out[1]         = (u8)(vn + 25);
+  bytes_memcpy(out + 2, dummy6, sizeof(dummy6));
+  bytes_memcpy(out + 14, ext, sizeof(ext));
+  bytes_memcpy(out + 27, val, vn);
+  return wired_span_of(out, 27 + vn);
+}
+
+/* 1 if x509_ski accepts the SKI extnValue val, its key id in *kid. */
+static int x509t_ski(const u8* val, usz vn, wired_span* kid) {
+  u8 buf[64];
+  return x509_ski(x509t_ext_tbs(0x0e, val, vn, buf), kid);
+}
+
+/* 1 if x509_akid accepts the AKI extnValue val, its key id in *kid. */
+static int x509t_akid(const u8* val, usz vn, wired_span* kid) {
+  u8 buf[64];
+  return x509_akid(x509t_ext_tbs(0x23, val, vn, buf), kid);
+}
+
+/* RFC 5280 4.2.1.2. SubjectKeyIdentifier: exactly one OCTET STRING. */
+static void test_x509_ski_parse(void) {
+  static const u8 ok[]    = {0x04, 0x02, 0xaa, 0xbb};
+  static const u8 tag[]   = {0x05, 0x02, 0xaa, 0xbb};
+  static const u8 trunc[] = {0x04, 0x05, 0xaa, 0xbb};
+  static const u8 trail[] = {0x04, 0x01, 0xaa, 0xbb};
+  static const u8 want[]  = {0xaa, 0xbb};
+  wired_span      kid;
+  CHECK(x509t_ski(ok, sizeof(ok), &kid) == 1);
+  CHECK(bytes_span_eq(kid, wired_span_of(want, 2)) == 1);
+  CHECK(x509t_ski(tag, sizeof(tag), &kid) == 0);
+  CHECK(x509t_ski(trunc, sizeof(trunc), &kid) == 0);
+  CHECK(x509t_ski(trail, sizeof(trail), &kid) == 0);
+  CHECK(
+      x509_ski(
+          wired_span_of(x509t_tbs_no_ext, sizeof(x509t_tbs_no_ext)), &kid) ==
+      0);
+}
+
+/* RFC 5280 4.2.1.1. AuthorityKeyIdentifier: one SEQUENCE whose first field
+ * is keyIdentifier [0]. */
+static void test_x509_akid_parse(void) {
+  static const u8 ok[]    = {0x30, 0x04, 0x80, 0x02, 0xaa, 0xbb};
+  static const u8 tag[]   = {0x31, 0x04, 0x80, 0x02, 0xaa, 0xbb};
+  static const u8 only1[] = {0x30, 0x02, 0xa1, 0x00};
+  static const u8 trunc[] = {0x30, 0x04, 0x80, 0x03, 0xaa, 0xbb};
+  static const u8 trail[] = {0x30, 0x04, 0x80, 0x02, 0xaa, 0xbb, 0x00};
+  static const u8 want[]  = {0xaa, 0xbb};
+  wired_span      kid;
+  CHECK(x509t_akid(ok, sizeof(ok), &kid) == 1);
+  CHECK(bytes_span_eq(kid, wired_span_of(want, 2)) == 1);
+  CHECK(x509t_akid(tag, sizeof(tag), &kid) == 0);
+  CHECK(x509t_akid(only1, sizeof(only1), &kid) == 0);
+  CHECK(x509t_akid(trunc, sizeof(trunc), &kid) == 0);
+  CHECK(x509t_akid(trail, sizeof(trail), &kid) == 0);
+}
+
 void test_x509(void) {
   test_x509_version_gates_fields();
   test_x509_version_malformed();
@@ -399,4 +463,6 @@ void test_x509(void) {
   test_unique_id_subject_only_reaches_extensions();
   test_x509_duplicate_extension_rejected();
   test_x509_distinct_extensions_not_duplicate();
+  test_x509_ski_parse();
+  test_x509_akid_parse();
 }

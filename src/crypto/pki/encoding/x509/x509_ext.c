@@ -224,3 +224,44 @@ int x509_has_duplicate_ext(wired_span tbs) {
   }
   return scan_duplicates(ext);
 }
+
+static const u8 oid_ski_[] = {0x55, 0x1d, 0x0e}; /* 2.5.29.14 subjectKeyId */
+
+static const u8 oid_aki_[] = {0x55, 0x1d, 0x23}; /* 2.5.29.35 authorityKeyId */
+
+/* RFC 5280 4.2.1.1. AuthorityKeyIdentifier keyIdentifier [0] IMPLICIT. */
+#define X509_AKI_KEYID_TAG 0x80
+
+/* in is exactly one TLV of tag want (no trailing bytes); views its value. */
+static int x509ext_only(wired_span in, u8 want, wired_span* out) {
+  der_tlv t;
+  if (!der_read(in, &t)) {
+    return 0;
+  }
+  *out = t.val;
+  return t.tag == want && t.used == in.n;
+}
+
+/* RFC 5280 4.2.1.2. SubjectKeyIdentifier ::= KeyIdentifier (OCTET STRING). */
+int x509_ski(wired_span tbs, wired_span* kid) {
+  wired_span val;
+  if (!x509_find_ext(tbs, wired_span_of(oid_ski_, sizeof(oid_ski_)), &val)) {
+    return 0;
+  }
+  return x509ext_only(val, DER_OCTET_STRING, kid);
+}
+
+/* RFC 5280 4.2.1.1. keyIdentifier, the optional first field of the
+ * AuthorityKeyIdentifier SEQUENCE. */
+int x509_akid(wired_span tbs, wired_span* kid) {
+  derseq     c;
+  wired_span val, aki;
+  if (!x509_find_ext(tbs, wired_span_of(oid_aki_, sizeof(oid_aki_)), &val)) {
+    return 0;
+  }
+  if (!x509ext_only(val, DER_SEQUENCE, &aki)) {
+    return 0;
+  }
+  derseq_init(&c, aki);
+  return derseq_next_tagged(&c, X509_AKI_KEYID_TAG, kid);
+}

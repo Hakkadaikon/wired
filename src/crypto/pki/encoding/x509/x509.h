@@ -52,4 +52,14 @@ extern const u8 x509_oid_policy_mappings[3];
  * are no extensions at all. */
 int x509_has_duplicate_ext(wired_span tbs);
 
+/* RFC 5280 4.2.1.2. The subjectKeyIdentifier of tbs. Returns 1 and views
+ * the key identifier octets in *kid, 0 if absent or malformed (*kid is then
+ * unspecified). */
+int x509_ski(wired_span tbs, wired_span* kid);
+
+/* RFC 5280 4.2.1.1. The keyIdentifier of tbs's authorityKeyIdentifier.
+ * Returns 1 and views the octets in *kid, 0 if the extension or its
+ * keyIdentifier is absent or malformed (*kid is then unspecified). */
+int x509_akid(wired_span tbs, wired_span* kid);
+
 #endif
