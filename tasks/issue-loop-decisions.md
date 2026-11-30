@@ -59,3 +59,9 @@ Format: date, issue, decision, why, who (user / coordinator).
   linted by CI and its pki holds keys) produced the captures; the committed
   evidence is test_srvcauth_ngtcp2_trace. The ngtcp2 image digest was not
   recorded. Coordinator.
+- 2026-11-30, #319: 8446-114 -> [x] on a wolfSSL capture; to force HRR the
+  cached session's namedGroup was patched (CH still wolfSSL-generated) and the
+  ticket was issued under a clock shifted +6e9 s so the golden lives until
+  2217. 005/041/104 stay partial (no client can send psk_ke-only or omit
+  signature_algorithms). Accepting future-issued tickets filed as #347;
+  fixing it will need the golden re-captured or a clock seam. Coordinator.
