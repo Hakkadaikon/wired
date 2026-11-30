@@ -125,6 +125,28 @@ CLIENT_PARAMS=--ciphers=TLS_AES_256_GCM_SHA384 python3 run.py -s wired -c ngtcp2
 
 4 回とも、サーバーの 1-RTT パケットに CRYPTO フレームはなく、CertificateRequest はハンドシェイクのフライトの 1 つだけだった。各接続の ClientHello、ServerHello、サーバーのフライト、クライアントの Certificate、CertificateVerify、Finished を `test_srvcauth_ngtcp2_trace` に固定した。サーバーの x25519 の一時秘密鍵も固定した。この鍵は、ハーネスが乱数を引くたびにログへ出した値から取った。テストはサーバードライバーに ClientHello とこの鍵から ServerHello を作らせ、キャプチャと同じバイト列になることを確かめる。クライアントのハンドシェイクシークレットが keys.log と一致することも確かめる。そのうえで、Certificate と CertificateVerify、Finished の順にクライアントのフライトを通す。取り直しの手順は `tasks/i322-cauth/README.md` にある。結果は [RFC 8446 の台帳](../features/rfc8446.md)の 8446-135、136、138、139 と、[RFC 9001 の台帳](../features/rfc9001.md)の 9001-014 の行にある。
 
+### 2.6 HelloRetryRequest のあとで再開する ngtcp2 クライアント
+
+ランナーの `resumption` では HelloRetryRequest が起きない。2026-11-30 に `c4b09a970` の SDK でハーネスのサーバー(`tasks/i319-psk/server/`)を作り、2.5 と同じ `wsslclient` をホストのループバックで動かした。サーバーはデモの身元で、チケット鍵の種は固定値である。
+
+1. 1 回目の接続(`--groups=X25519`)でチケットを受け取る。
+2. セッションファイルにキャッシュされたグループを secp384r1 に書き換える。wolfSSL は再開のとき、このグループのキーシェアだけを送る。
+3. 2 回目の接続(`--groups=P-384:X25519`)で再開する。
+
+| 接続 | ClientHello | サーバーの応答 | ログ |
+|---|---|---|---|
+| 1 回目 | x25519 のキーシェア | 完全なハンドシェイクで 200 | `tasks/i319-psk/runs/hrr3` |
+| 2 回目 | ClientHello1 は P-384 のキーシェアと pre_shared_key | HelloRetryRequest(x25519) | 同上 |
+| 2 回目 | ClientHello2 は x25519 のキーシェアと cookie、pre_shared_key | PSK で再開(Certificate なし)して 200 | 同上 |
+
+ハーネスの時計は実時間より 6000000000 秒進めてある。チケットの寿命は 7200 秒で、テストが再生するときもチケットは有効である(2217 年 1 月まで)。ハーネスはチケット鍵をログに出す。
+
+ClientHello1、HelloRetryRequest、ClientHello2 とチケット鍵を `test_sdrv_hrr_ngtcp2_psk_resumes` に固定した。cookie は乱数なので、テストはキャプチャの cookie を使う。binder の最後のバイトを反転すると decrypt_error になることを `test_sdrv_hrr_ngtcp2_bad_binder_rejected` で確かめる。
+
+wolfSSL の psk_key_exchange_modes は psk_ke と psk_dhe_ke の両方で、サーバーは psk_dhe_ke を選んだ。psk_ke だけの ClientHello と、signature_algorithms のない再開の ClientHello は得られなかった。イメージの QUIC クライアントは wolfSSL の `wsslclient` と `wsslhqclient` だけで、どちらもこの 2 つを設定できない。
+
+イメージの OpenSSL は 3.0.13 で、QUIC のクライアントを持たない。取り直しの手順は `tasks/i319-psk/README.md` にある。結果は [RFC 8446 の台帳](../features/rfc8446.md)の 8446-114、005、041、104 の行にある。
+
 ## 3. QUIC のテストケース(サーバー: wired、クライアント: quic-go)
 
 ほかのクライアントで結果が違う場合は備考に書く。
@@ -307,3 +329,4 @@ mvfst は、クライアントのイメージを取得できず、2026-11-17 の
 
 - QUIC の 22 テストケースのうち 3 つは、quic-go に対する合格がない。`ecn` と `v2` は quic-go クライアントが拒否し、どちらも ngtcp2 などほかのクライアントでは合格する。`connectionmigration` はほかのクライアント 5 種で合格する。計測のテストケースは 2 つとも合格している。
 - RSA-PSS と ECDSA P-384/P-521 の証明書は、実際のピアに対して試していない。PRIORITY_UPDATE フレームは、送るクライアントが手元になく、単体テストだけである。
+- psk_ke だけを挙げる ClientHello と、signature_algorithms のない再開の ClientHello は、送るクライアントが手元になく、単体テストだけである(2.6)。
