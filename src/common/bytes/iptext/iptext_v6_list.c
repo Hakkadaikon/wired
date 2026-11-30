@@ -4,7 +4,6 @@
 /* RFC 4291 2.2: the ':'-separated pieces of an IPv6 text address, for
  * iptext_v6.c, which handles the "::" split. */
 
-static int iptext6_hex(u8 c);
 static int iptext6_hex_value(wired_span g, u32* out);
 static int iptext6_group(wired_span g, u8* out);
 static int iptext6_room(usz n, usz k);
@@ -13,17 +12,11 @@ static int iptext6_put4(wired_span g, u8* out, usz* n);
 static int iptext6_put(wired_span g, u8* out, usz* n, int v4);
 static int iptext6_piece(wired_span s, usz* off, u8* out, usz* n, int v4);
 
-/* One ASCII hex digit's value (either case), or -1. */
-static int iptext6_hex(u8 c) {
-  u8 l = ascii_lower(c);
-  return (l >= 'a' && l <= 'f') ? l - 'a' + 10 : ascii_dec(c);
-}
-
 /* Value of g's hex digits; 0 on a non-hex octet. */
 static int iptext6_hex_value(wired_span g, u32* out) {
   u32 v = 0;
   for (usz i = 0; i < g.n; i++) {
-    int d = iptext6_hex(g.p[i]);
+    int d = ascii_hex(g.p[i]);
     if (d < 0) {
       return 0;
     }

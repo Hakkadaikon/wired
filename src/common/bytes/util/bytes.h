@@ -183,6 +183,17 @@ static inline int ascii_dec(u8 c) {
 }
 
 /**
+ * Value of one ASCII hex digit, either case.
+ *
+ * @param c input octet
+ * @return 0-15, or -1 if c is not a hex digit.
+ */
+static inline int ascii_hex(u8 c) {
+  u8 l = ascii_lower(c);
+  return (l >= 'a' && l <= 'f') ? l - 'a' + 10 : ascii_dec(c);
+}
+
+/**
  * Offset of the first c in s at or after from.
  *
  * @param s span to search
