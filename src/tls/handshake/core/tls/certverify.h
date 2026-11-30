@@ -7,6 +7,7 @@
 /* RFC 8446 4.4.3. SignatureScheme codepoints handled here. */
 #define TLS_SCHEME_RSA_PSS_SHA256 0x0804
 #define TLS_SCHEME_ECDSA_P256 0x0403
+#define TLS_SCHEME_ECDSA_P384 0x0503
 #define TLS_SCHEME_ED25519 0x0807
 
 /** RFC 8446 4.4.3: a CertificateVerify to authenticate. cert is the

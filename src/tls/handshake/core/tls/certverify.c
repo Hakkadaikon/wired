@@ -3,6 +3,7 @@
 #include "crypto/asymmetric/ecc/ecdsasig/sig_value.h"
 #include "crypto/asymmetric/ecc/ed25519/ed25519.h"
 #include "crypto/asymmetric/ecc/p256/ecdsa_verify.h"
+#include "crypto/asymmetric/ecc/p384/ecdsa_verify.h"
 #include "crypto/asymmetric/rsa/rsa_pss_verify.h"
 #include "crypto/asymmetric/rsa/rsa_verify.h"
 #include "crypto/pki/encoding/x509/ec_pubkey.h"
@@ -10,6 +11,7 @@
 #include "crypto/pki/encoding/x509/spki.h"
 #include "crypto/pki/encoding/x509/x509.h"
 #include "crypto/symmetric/hash/hash/sha256.h"
+#include "crypto/symmetric/hash/hash/sha384.h"
 
 /* RFC 8446 4.4.3. The signed content: 64*0x20, the context string, a 0x00
  * separator, then the transcript hash (Hash.length: 32 or 48). Indexed by
@@ -57,6 +59,14 @@ static int cv_alg_p256(wired_span tbs, wired_span alg_oid) {
   wired_span curve;
   return x509_is_ec(alg_oid) && x509_ec_curve(tbs, &curve) &&
          x509_is_p256(curve);
+}
+
+/* RFC 8446 4.2.3: ecdsa_secp384r1_sha384 needs a secp384r1 key (RFC 5480
+ * 2.1.1, as for P-256). */
+static int cv_alg_p384(wired_span tbs, wired_span alg_oid) {
+  wired_span curve;
+  return x509_is_ec(alg_oid) && x509_ec_curve(tbs, &curve) &&
+         x509_is_p384(curve);
 }
 
 /* RFC 8446 4.2.3: rsa_pss_rsae_* needs an rsaEncryption key. */
@@ -156,15 +166,60 @@ static int verify_ed25519(wired_span cert, wired_span sig, wired_span content) {
   return ed25519_verify(sig.p, content.p, content.n, key);
 }
 
-/* RFC 8446 4.4.3. Hash branches (ecdsa/rsa over SHA-256 of the content). */
-static int verify_hashed(const certverify_in* in, wired_span content) {
+/* RFC 8446 4.2.3: ecdsa_secp384r1_sha384 over SHA-384 of the content. */
+/* A P-384 public key + (r, s) signature, all fixed 48-byte fields. */
+typedef struct {
+  u8 x[48], y[48], r[48], s[48];
+} certverify_p384_fields;
+
+static int p384_inputs(
+    wired_span cert, wired_span sig, certverify_p384_fields* f) {
+  wired_span key;
+  if (!cert_spki_key(cert, cv_alg_p384, &key)) {
+    return 0;
+  }
+  return x509_ec_pubkey384(key, f->x, f->y) &&
+         ecdsasig_decode(sig, f->r, f->s, 48);
+}
+
+static int verify_p384(wired_span cert, wired_span sig, wired_span content) {
+  certverify_p384_fields f;
+  u8                     h[48];
+  if (!p384_inputs(cert, sig, &f)) {
+    return 0;
+  }
+  sha384(content.p, content.n, h);
+  return ecdsa_p384_verify(f.x, f.y, f.r, f.s, h);
+}
+
+static int verify_p256(wired_span cert, wired_span sig, wired_span content) {
   u8 hash[32];
   wired_sha256(content.p, content.n, hash);
-  if (in->scheme == TLS_SCHEME_ECDSA_P256) {
-    return verify_ecdsa(in->cert, in->sig, hash);
-  }
-  if (in->scheme == TLS_SCHEME_RSA_PSS_SHA256) {
-    return verify_rsa(in->cert, in->sig, hash);
+  return verify_ecdsa(cert, sig, hash);
+}
+
+static int verify_pss(wired_span cert, wired_span sig, wired_span content) {
+  u8 hash[32];
+  wired_sha256(content.p, content.n, hash);
+  return verify_rsa(cert, sig, hash);
+}
+
+/* RFC 8446 4.4.3: each SignatureScheme this SDK verifies. */
+static const struct {
+  u16 scheme;
+  int (*verify)(wired_span cert, wired_span sig, wired_span content);
+} cv_schemes[] = {
+    {TLS_SCHEME_ECDSA_P256, verify_p256},
+    {TLS_SCHEME_ECDSA_P384, verify_p384},
+    {TLS_SCHEME_RSA_PSS_SHA256, verify_pss},
+    {TLS_SCHEME_ED25519, verify_ed25519},
+};
+
+static int verify_scheme(const certverify_in* in, wired_span content) {
+  for (usz i = 0; i < sizeof(cv_schemes) / sizeof(cv_schemes[0]); i++) {
+    if (cv_schemes[i].scheme == in->scheme) {
+      return cv_schemes[i].verify(in->cert, in->sig, content);
+    }
   }
   return 0;
 }
@@ -182,8 +237,5 @@ int tls_verify_cert_signature_ctx(
   }
   content = wired_span_of(
       buf, cv_build_signed(in->transcript_hash, hash_len, client != 0, buf));
-  if (in->scheme == TLS_SCHEME_ED25519) {
-    return verify_ed25519(in->cert, in->sig, content);
-  }
-  return verify_hashed(in, content);
+  return verify_scheme(in, content);
 }

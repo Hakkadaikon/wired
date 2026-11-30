@@ -75,7 +75,8 @@ static int emit_ee(sdrv* s, wired_obuf* flight) {
   return sdrv_flight_emit_msg(s, wired_span_of(msg, mob.len), flight);
 }
 
-/* RFC 8446 4.3.2: the schemes tls_verify_cert_signature_ctx verifies. */
+/* RFC 8446 4.3.2: the client-certificate schemes this server requests (a
+ * subset of what tls_verify_cert_signature_ctx verifies). */
 static const u8 sdrv_certreq_algs[] = {0x04, 0x03, 0x08, 0x04, 0x08, 0x07};
 
 /* RFC 8446 4.3.2: under client authentication, a CertificateRequest right
