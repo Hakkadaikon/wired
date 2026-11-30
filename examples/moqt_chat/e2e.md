@@ -59,18 +59,18 @@ E2E_RNNOISE=1 just e2e-stability s9-survivor-hears-rejoin
 
 ### 2.5 ルーム
 
-ハブはルームを必ず確かめる([サーバー](server.md) 5 節)。`run-scenario.mjs` は毎回、次を起動してからハブを `--public-url https://localhost:<port> --nip05 <nip05d>` で起動する(`e2e/lib/roomsE2e.mjs`)。
+ハブはルームを必ず確かめる([サーバー](server.md) 5 節)。`run-scenario.mjs` は毎回、次を起動してからハブを `--public-url https://localhost:<port> --nip05-ca <試験用の CA> --nip05-resolver 127.0.0.1:<DNS のポート> --nip05-e2e-pin 127.0.0.1:<HTTPS のポート>` で起動する(`e2e/lib/roomsE2e.mjs`)。
 
 | 部品 | 内容 |
 |---|---|
-| NIP-05 のフィクスチャ | ループバックの HTTPS(`openssl` で作る自己署名の証明書)。`Host` が `k<n>.e2e.test` なら `{"names":{"user":<試験用の鍵 n の公開鍵>}}` を返す |
-| nip05d | `run-stability.sh` がビルドし、`-allow-host 127.0.0.1:<フィクスチャのポート>` で起動する。このフラグは e2e 専用で、ふだんの SSRF の制限はそのまま残る([nip05d](nip05d/README.md)) |
+| NIP-05 のフィクスチャ | ループバックの HTTPS(Node の `https`)。`openssl` で試験用の CA と、その CA が署名した `*.e2e.test` の証明書を作る。`Host` が `k<n>.e2e.test` なら `{"names":{"user":<試験用の鍵 n の公開鍵>}}` を返す。`setNip05(n, mode)` で、別の鍵を返す(`wrong`)、302 を返す(`redirect`)、答えない(`hang`)、信頼しない CA の証明書を出す(`untrusted`)、`*.other.test` の証明書を出す(`wrong-name`)に切り替える。証明書は SNI で選ぶ |
+| DNS の応答役 | ループバックの UDP(Node の `dgram`)。`*.e2e.test` の A の問い合わせに 127.0.0.1 を返す。ハブの `--nip05-e2e-pin` は e2e 専用で、ふだんの SSRF の制限はそのまま残る([サーバー 5.4](server.md#54-nip-05-の確認)) |
 | NIP-07 の模擬 | `nostrE2e.mjs` の `nostrLogin`。署名は Node が試験用の鍵(`keyOf(n)`、32 バイトすべて n)で行う |
 | プロフィールのリレーの模擬 | 作成者のページだけ、`window.WebSocket` を差し替え、kind 0(`nip05` = `user@k<n>.e2e.test`)を返す。ドメインを鍵ごとに分けるのは、ハブがドメインごとに 1 つのルームしか作らせないためである |
 
 ルームを作るのは `stabilityClient.mjs` の `createRoomClient(opts, n, mode)` である。鍵 n でログインし、"Create room" を押して接続し、ハブのログに `moqt room: live` が出るまで待つ。`client.link` が参加者の使うリンクになる。ページの URL に `room` のないシナリオ(s1〜s23)は、最初の参加者が鍵 9 で既定のルームを作り(`args.mjs` の `defaultRoom`)、残りの参加者はそこに入る。
 
-`e2e-load`、`run-voice.sh`、`e2e-screen` も同じように、最初の参加者が既定のルームを作る(`roomsE2e.mjs` の `defaultRoomJoin`)。`run.sh` と `run-voice.sh` は `node e2e/lib/roomsE2e.mjs` でフィクスチャと nip05d を起動し、ハブのフラグを受け取る。
+`e2e-load`、`run-voice.sh`、`e2e-screen` も同じように、最初の参加者が既定のルームを作る(`roomsE2e.mjs` の `defaultRoomJoin`)。`run.sh` と `run-voice.sh` は `node e2e/lib/roomsE2e.mjs` でフィクスチャを起動し、ハブのフラグを受け取る。
 
 ハブを再起動するとルームが消える。s5b では作成者が新しいページで既定のルームを作り直してから、ゲストが入る。s12 と s21 では、作成者のタブが同じルームを作り直す。ゲストはそれより先に着けば `no-such-room` の画面から手で参加し直す(`roomsE2e.mjs` の `guestBack`)。
 
@@ -113,7 +113,7 @@ E2E_RNNOISE=1 just e2e-stability s9-survivor-hears-rejoin
 
 | `s27-room-admission` | 入室の規則と終わりの画面。作成で `live` になり、参加でき、同じ参加者 ID は `id-taken`、5 人目は `room-full`、別のホストのリンクは `unauthorized`、Login required のルームへのログインなしの参加は `unauthorized`(ログインすれば入れる)、3 つのルームがあるときの 4 つ目の作成は `no-room-slots` |
 | `s28-room-timers` | 短くした時間でルームが終わる。1 人だけ(`alone`)、全員が去ってからの猶予(`empty`。そのあとリンクで来た参加者は `room-ended`)、寿命(`lifetime`)。メンバーは `room-ended` の終わりの画面を出す |
-| `s29-room-nip05` | nip05d が動いていればルームが開き、止めたあとの作成は 3 秒後に `nip05-unverified` で終わる。その間も、すでに開いているルームの 2 人は接続を保ち、メッセージが届く |
+| `s29-room-nip05` | ハブの HTTPS クライアントが Node と OpenSSL のフィクスチャで NIP-05 を確かめ、ルームが開く。別の鍵を返すドメイン、302 を返すドメイン、答えないドメイン、信頼しない CA の証明書のドメイン、名前の合わない証明書のドメインの作成は `nip05-unverified` で終わる。答えないときは 2.5 秒の打ち切りで終わる。ハブのログの `why` と `err` の語も確かめる。その間も、すでに開いているルームの 2 人は接続を保ち、メッセージが届く |
 
 ハブが SETUP の時点でセッションを閉じたとき(`room-full`、`no-such-room`、`no-room-slots`)に Chrome 146 のレンダラーが SEGV で落ちる問題は、ハブが入室を決めるまで自分の SETUP を送らず、クライアントがハブの SETUP を待ってからリクエストを開くことで直した。いま残る失敗は Chrome のブラウザープロセスの起動の失敗で、ハーネスは 1 回だけ起動をやり直す(`stabilityClient.mjs` の `launchChrome`)。
 

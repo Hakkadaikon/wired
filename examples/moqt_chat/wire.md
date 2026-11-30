@@ -58,7 +58,7 @@ Nostr でログインしたクライアントは、接続のたびに NIP-98 の
 
 トークンは 1 回しか使えないので、クライアントは作成、参加、自動の再参加のどれでも署名し直す。ハブはセッションの入室を認めてから、自分の SETUP を送る。
 
-イベントの `nip05` を NIP-05 として確かめるのはハブの側(nip05d)である。`/.well-known/nostr.json` を取りに行く先の制限(SSRF の対策: 443 番の https だけ、私的なアドレスを拒むなど)は nip05d が受け持つ(nip05d/README.md)。
+イベントの `nip05` を NIP-05 として確かめるのはハブの側である。`/.well-known/nostr.json` を取りに行く先の制限(SSRF の対策: 443 番の https だけ、私的なアドレスを拒むなど)もハブが受け持つ([サーバー 5.4](server.md#54-nip-05-の確認))。
 
 **NIP-98 との違い:** NIP-98 は HTTP の要求の認証である。ブラウザーは WebTransport の CONNECT に `Authorization` ヘッダーを付けられないので、同じイベントを SETUP で送り、`u` を WebTransport の URL、`method` を `CONNECT` とする。
 

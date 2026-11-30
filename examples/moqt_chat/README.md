@@ -34,7 +34,7 @@ graph LR
 | 項目 | 値 |
 |---|---|
 | MoQT のドラフト | draft-ietf-moq-transport-23。クライアントは `moqt-23` だけを提示する |
-| ルーム | ページの URL の `?room=<id>&host=<pubkey>` で決まる。1 つのハブに 3 つまでのルームが入り、1 つのルームに 4 人まで入れる。ルームを作るには Nostr のログインと NIP-05 が要り、ハブは nip05d で NIP-05 を確かめる([フロントエンド](frontend.md) 2.1 節、[サーバー](server.md) 5 節) |
+| ルーム | ページの URL の `?room=<id>&host=<pubkey>` で決まる。1 つのハブに 3 つまでのルームが入り、1 つのルームに 4 人まで入れる。ルームを作るには Nostr のログインと NIP-05 が要り、ハブは自分の HTTPS クライアントで NIP-05 を確かめる([フロントエンド](frontend.md) 2.1 節、[サーバー](server.md) 5 節) |
 | 参加者 ID | `user1`〜`user4` の 4 つ(`CANDIDATE_PARTICIPANT_IDS`、`moqtClient.ts`) |
 | 名前空間 | `wired/moqt_chat/<ルーム ID>` |
 | フロントエンド | Next.js と React の静的エクスポート。GitHub Pages にだけデプロイする |
@@ -50,7 +50,6 @@ sequenceDiagram
     participant X as NIP-07 の拡張機能
     participant B as ブラウザー (ホスト)
     participant H as ハブ
-    participant N as nip05d
     participant D as NIP-05 のドメイン
     B->>X: 公開鍵を求める (ログイン)
     X-->>B: 公開鍵
@@ -62,14 +61,12 @@ sequenceDiagram
     H->>H: 署名、u、method、再利用、host を確かめる
     H->>H: ルームを作る (確認中、作った人だけが入れる)
     H->>B: SETUP (セッションを受け入れる)
-    H->>N: 作った人の nip05 の確認を頼む
-    N->>D: GET /.well-known/nostr.json
-    D-->>N: names
-    N-->>H: 確認の成功
+    H->>D: GET /.well-known/nostr.json?name=<ローカル部>
+    D-->>H: 200 と names
     H->>H: ルームを使える状態にする
 ```
 
-nip05d の確認の結果が 3 秒以内に来なければ、ハブはルームを終える。トークンの形は [MoQT の使い方 2.1](wire.md#21-setup-の-authorization-token) にある。作成の条件は [サーバー 5.1](server.md#51-作成と参加) にある。
+NIP-05 を 3 秒以内に確かめられなければ、ハブはルームを終える(確認そのものは 2.5 秒で打ち切る。[サーバー 5.4](server.md#54-nip-05-の確認))。トークンの形は [MoQT の使い方 2.1](wire.md#21-setup-の-authorization-token) にある。作成の条件は [サーバー 5.1](server.md#51-作成と参加) にある。
 
 ### 3.2 参加
 
@@ -189,8 +186,7 @@ sequenceDiagram
 |---|---|
 | `server/wired_server.c` | ハブの初期化、WebTransport のコールバックの接続、証明書、CLI |
 | `server/access.c` | Origin の許可リスト |
-| `server/room*.c`、`server/room.h` | ルーム。入室、参加者 ID、名前空間の閉じ込め、NIP-98、nip05d との通信、ルームの終わり |
-| `nip05d/` | NIP-05 を照合する Go の補助プロセス |
+| `server/room*.c`、`server/room.h` | ルーム。入室、参加者 ID、名前空間の閉じ込め、NIP-98、NIP-05 の確認、ルームの終わり |
 | `server/live.c` | `wired_moqt_io` の `send_uni2`。セッションごとのリングに送信を溜める |
 | `server/relay.c` | セッションの数え上げ、GOAWAY、10 秒ごとの中継の統計のログ |
 | `server/moqt_chat.h` | サーバーの各ファイルが共有する宣言 |

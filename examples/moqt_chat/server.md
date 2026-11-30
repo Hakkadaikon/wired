@@ -23,18 +23,17 @@
 Docker を使わないときは、リポジトリのルートで次を実行する。
 
 1. `just ninja examples/moqt_chat/server/wired_server` でバイナリを作る。
-2. nip05d を起動する(`nip05d -tcp 127.0.0.1:4480`。[nip05d](nip05d/README.md))。
-3. `examples/moqt_chat/server/wired_server --public-url https://<host>:4433 --nip05 127.0.0.1:4480` を実行する。`--public-url` がないと起動しない。
+2. `examples/moqt_chat/server/wired_server --public-url https://<host>:4433` を実行する。`--public-url` がないと起動しない。NIP-05 の確認には、CA のバンドル(既定 `/etc/ssl/certs/ca-certificates.crt`)と `/etc/resolv.conf` のネームサーバーを使う([5.4](#54-nip-05-の確認))。
 
 ### 1.1 コンテナ
 
 | 項目 | 内容 |
 |---|---|
-| ベースイメージ | `scratch`。イメージにあるのは `wired_server` だけである。nip05d は別のサービス(`nip05d/Dockerfile`)で、CA のバンドルと一緒に scratch に置く |
+| ベースイメージ | `scratch`。イメージにあるのは `wired_server` と、NIP-05 の確認に使う CA のバンドル(ダイジェストで固定した `alpine:3.24` の `/etc/ssl/certs/ca-certificates.crt`)だけである |
 | バイナリ | `-ffreestanding -nostdlib -static` でリンクした静的バイナリ |
-| ファイルシステム | 既定では実行中に読まない。自己署名の証明書は起動ごとにメモリで作る |
+| ファイルシステム | 起動のときに CA のバンドルと `/etc/resolv.conf`(Docker が用意する)を読む。読めないときは、パスと理由を出して起動しない。自己署名の証明書は起動ごとにメモリで作る |
 | ネットワーク | `network_mode: host`(`server/docker-compose.yml`)。ホストの `4433/udp` で直接待ち受ける |
-| 引数 | `--san-ipv4 ${WIRED_SAN_IPV4:-127.0.0.1} --public-url ${WIRED_PUBLIC_URL:-https://127.0.0.1:4433} --nip05 127.0.0.1:4480`。`just up` は `WIRED_PUBLIC_URL` を `https://<IP SAN>:4433` にする。ドメイン名で接続させるときは `WIRED_PUBLIC_URL` を渡す |
+| 引数 | `--san-ipv4 ${WIRED_SAN_IPV4:-127.0.0.1} --public-url ${WIRED_PUBLIC_URL:-https://127.0.0.1:4433}`。`just up` は `WIRED_PUBLIC_URL` を `https://<IP SAN>:4433` にする。ドメイン名で接続させるときは `WIRED_PUBLIC_URL` を渡す |
 
 Docker のブリッジとポートの割り当て(`-p 4433:4433/udp`)では、QUIC のハンドシェイクが終わらない。そのためホストのネットワークを使う。
 
@@ -68,7 +67,9 @@ NAT の内側では、既定の経路のアドレスはプライベートアド�
 | `WIRED_ALLOWED_ORIGINS` | なし(すべての Origin を受ける) | カンマ区切りの Origin の一覧(例 `https://chat.example,https://hakkadaikon.github.io`)。ほかの Origin からの WebTransport の CONNECT には 403 を返す(draft-ietf-webtrans-http3-15 3.1) |
 | `--goaway-uri URI` / `WIRED_GOAWAY_URI` | なし(同じ URI に再接続する) | 終了時の GOAWAY に入れる New Session URI。8192 バイトまで |
 | `--public-url URL` | なし(必須) | ブラウザーが接続する URL の scheme と authority(例 `https://chat.example:4433`)。NIP-98 の `u` と比べる([MoQT の使い方 2.1](wire.md#21-setup-の-authorization-token))。ないと起動しない |
-| `--nip05 127.x.x.x:port` | なし | nip05d のアドレス。ループバックだけを受け付ける。ないとルームを作れない(作成はすべて 3 秒後に `nip05-unverified` で終わる) |
+| `--nip05-ca PATH` | `/etc/ssl/certs/ca-certificates.crt` | NIP-05 の確認で信頼する CA のバンドルの PEM。読めないときと、使えるルート証明書が 1 つもないときは起動しない |
+| `--nip05-resolver a.b.c.d:port` | `/etc/resolv.conf` の最初の `nameserver`(IPv4 か IPv6、ポート 53) | NIP-05 のドメインを引く DNS サーバー。フラグは IPv4 だけを受け付ける。既定のネームサーバーが見つからないと起動しない |
+| `--nip05-e2e-pin 127.x.x.x:port` | なし | e2e の試験専用。DNS が返したアドレスがこのアドレスと同じときだけ、確認の接続先をこのポートにする。ループバックだけを受け付け、警告をログに出す |
 | `--room-lifetime S` | 18000(5 時間) | ルームを作ってから終えるまでの秒数 |
 | `--room-alone-timeout S` | 1800(30 分) | 1 人だけの状態がこの秒数続くとルームを終える |
 | `--room-empty-grace S` | 60 | だれもいない状態がこの秒数続くとルームを終える |
@@ -163,7 +164,7 @@ sequenceDiagram
 |---|---|
 | `?room=&host=` のない接続 | すぐに閉じる |
 | SETUP を 5 秒以内に送らない | 理由なしで閉じる |
-| 作成 | NIP-98 のトークンに `nip05` と `wired-room` のタグがあり、署名者がリンクの `host` と同じ。ルームは「確認中」で始まり、作成者だけが入れる。nip05d が `ok` を返すと開く。3 秒以内に `ok` がなければ `nip05-unverified` で終える |
+| 作成 | NIP-98 のトークンに `nip05` と `wired-room` のタグがあり、署名者がリンクの `host` と同じ。ルームは「確認中」で始まり、作成者だけが入れる。NIP-05 を確かめられると開く([5.4](#54-nip-05-の確認))。3 秒以内に確かめられなければ `nip05-unverified` で終える |
 | 参加 | 開いているルームで、`host` がルームのホストと同じ。Login required のルームはトークンが要る |
 | 作成の制限 | 確認中か開いているルームは、作成者の公開鍵ごと、NIP-05 のドメインごとに 1 つ。`--room-allow` があれば、そこに載ったドメインか公開鍵だけが作れる |
 | NIP-98 の確認 | 1 回のステップで BIP-340 の検証は 8 回まで。超えたら `server-busy`。使ったトークンの id は、入室を認めたときだけ記録する |
@@ -172,12 +173,13 @@ sequenceDiagram
 
 ```
 moqt room: create qJ3AFX slot=0 mode=open
+moqt room: nip05 qJ3AFX slot=0 ok=1 why=ok err=none status=200
 moqt room: live qJ3AFX slot=0 nip05=ok
 moqt room: end qJ3AFX slot=0 host
 moqt rooms: admitted=5 refused malformed-auth=0 ... room-full=1 id-taken=1 ...
 ```
 
-`end` のあとの語は終えた理由で、`nip05`、`host`(ホストの 30313 の ended)、`lifetime`、`alone`、`empty` のどれかである。
+`nip05` の行は確認の結果である。`why` は判定の理由で、`ok`、`mismatch`(別の鍵)、`no-name`(名前がない)、`bad-json`(JSON として読めない)、`fetch`(200 の応答を得られない)のどれかである。`err` は `wired_https_err` の名前(`none`、`dns`、`connect`、`tls`、`cert`、`policy`、`http`、`too-large`、`timeout`、`status`)で、`status` は HTTP の状態コードである。`end` のあとの語は終えた理由で、`nip05`、`host`(ホストの 30313 の ended)、`lifetime`、`alone`、`empty` のどれかである。
 
 ### 5.2 ルームの終わり
 
@@ -204,6 +206,19 @@ moqt rooms: admitted=5 refused malformed-auth=0 ... room-full=1 id-taken=1 ...
 | 強制終了した参加者 | 強制終了したブラウザーのセッションは、QUIC のアイドルタイムアウト(30 秒。サーバーが広告する max_idle_timeout、`STP_DEFAULT_IDLE_TIMEOUT_MS`)まで残り、参加者 ID と席を持ち続ける。Login required のルームでは、同じ鍵の新しいセッションが ID を引き継ぎ、古いセッションを `replaced` で閉じる。満員でも同じ鍵なら入室を認め、入室の時点で古いセッションと入れ替えるので、人数は 4 を超えない。Open のルームでは引き継がず、クライアントが次の空いている ID で入り直す。満員の Open のルームでは、古いセッションが消えるまで `room-full` になる |
 | 容量とキャッシュの共有 | リクエストストリーム、fill の枠、Object のキャッシュはハブ全体で 1 つである。混んだルームがほかのルームの途中参加を遅らせ、履歴を押し出すことがある(3 章) |
 | ドメインを多く持つ人 | 作成の制限はドメインごとに 1 つなので、ドメインを 3 つ持つ人は 3 つのルームを 5 時間ふさげる。ほかの人のドメインを名乗った作成は、照合の 3 秒の間そのドメインをふさぐ。運用者は `--room-allow` で作れる人を絞れる |
-| NIP-05 への依存 | ルームの作成には nip05d と、作成者のドメインの `/.well-known/nostr.json` が要る。どちらかに届かないと、作成は `nip05-unverified` で終わる。すでに開いているルームには影響しない |
+| NIP-05 への依存 | ルームの作成には、作成者のドメインの `/.well-known/nostr.json` が要る。届かないと、作成は `nip05-unverified` で終わる。すでに開いているルームには影響しない |
+| NIP-05 のサーバー | TLS 1.3 で `TLS_AES_128_GCM_SHA256` と X25519 を受け付けるサーバーだけを確かめられる。TLS 1.2 だけのサーバーのドメインでは作成できない |
 | 接続の上限 | 接続の表は 16 である(3 章)。満杯の間に来た接続には理由を返せない |
 
+### 5.4 NIP-05 の確認
+
+ハブは作成のたびに、SDK の HTTPS クライアント(`wired_https_get`)で `https://<ドメイン>/.well-known/nostr.json?name=<ローカル部>` を 1 回取りに行く(`server/room_nip05.c`)。ローカル部とドメインは小文字にし、使える文字を限ってから URL に入れる(5.1)。
+
+| 項目 | 内容 |
+|---|---|
+| 開く条件 | 状態コードが 200 で、本文の `names` のローカル部の値が作成者の公開鍵(小文字の hex)と同じ。リダイレクト(3xx)も含め、ほかはすべて失敗 |
+| 時間 | DNS、TCP、TLS、HTTP を合わせて 2.5 秒。ルームの 3 秒より先に失敗として終える |
+| 本文 | 64 KiB まで。`names` 以外のメンバーには RFC 8259 のどの値も置ける。文字列は正しい UTF-8 で、入れ子は 8 段までとする |
+| 接続先の制限 | https で 443 番だけ。IP アドレスのリテラル、ポート、ユーザー情報は拒む。DNS が返した最初のアドレスが私的なアドレス(10/8、127/8、169.254/16 など)なら接続しない |
+| 確認中にルームが終わったとき | 次のステップで確認を打ち切り、ソケットを閉じる |
+| キャッシュ | なし。作成のたびに取りに行く |
