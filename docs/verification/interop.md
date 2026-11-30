@@ -127,7 +127,9 @@ CLIENT_PARAMS=--ciphers=TLS_AES_256_GCM_SHA384 python3 run.py -s wired -c ngtcp2
 
 ### 2.6 HelloRetryRequest のあとで再開する ngtcp2 クライアント
 
-ランナーの `resumption` では HelloRetryRequest が起きない。2026-11-30 に `c4b09a970` の SDK でハーネスのサーバー(`tasks/i319-psk/server/`)を作り、2.5 と同じ `wsslclient` をホストのループバックで動かした。サーバーはデモの身元で、チケット鍵の種は固定値である。
+ランナーの `resumption` では HelloRetryRequest が起きない。2026-11-30 に `c4b09a970` の SDK でハーネスのサーバー(`tasks/i319-psk/server/`)を作り、2.5 と同じ `wsslclient` をホストのループバックで動かした。
+
+サーバーはデモの身元で、チケット鍵の種は固定値である。
 
 1. 1 回目の接続(`--groups=X25519`)でチケットを受け取る。
 2. セッションファイルにキャッシュされたグループを secp384r1 に書き換える。wolfSSL は再開のとき、このグループのキーシェアだけを送る。
@@ -146,6 +148,31 @@ ClientHello1、HelloRetryRequest、ClientHello2 とチケット鍵を `test_sdrv
 wolfSSL の psk_key_exchange_modes は psk_ke と psk_dhe_ke の両方で、サーバーは psk_dhe_ke を選んだ。psk_ke だけの ClientHello と、signature_algorithms のない再開の ClientHello は得られなかった。イメージの QUIC クライアントは wolfSSL の `wsslclient` と `wsslhqclient` だけで、どちらもこの 2 つを設定できない。
 
 イメージの OpenSSL は 3.0.13 で、QUIC のクライアントを持たない。取り直しの手順は `tasks/i319-psk/README.md` にある。結果は [RFC 8446 の台帳](../features/rfc8446.md)の 8446-114、005、041、104 の行にある。
+
+### 2.7 QPACK の動的テーブルを使う ngtcp2 クライアント
+
+ランナーのテストケースは QPACK の動的テーブルへの挿入と追い出しを確かめない。2026-11-30 に `f0c59ad47` の SDK でハーネスのサーバー(`tasks/i318-qpack/server/`)を作り、2.5 と同じ `wsslclient`(QPACK は nghttp3)をホストのループバックで動かした。
+
+サーバーはデモの身元で、`/k` に 60 バイトの content-type(末尾の文字が k ごとに違う)を付けて答える。この値は静的テーブルになく、エントリは 104 バイトなので、2016 バイトのテーブルには 19 個まで入る。クライアントは `/0 /0 /1 /1 … /23 /23` の 48 本を 1 つの接続で送る。
+
+両者とも SETTINGS_QPACK_MAX_TABLE_CAPACITY は 0 でない。サーバーは 2016、クライアントは 4096 を送った。SETTINGS_QPACK_BLOCKED_STREAMS は、サーバーが 0、クライアントが 100 である。
+
+| 実行 | 送り方 | サーバーのエンコーダーストリーム | クライアントのデコーダーストリーム | ログ |
+|---|---|---|---|---|
+| 逐次 | 1 本ずつ(サーバーの initial_max_streams_bidi を 1) | 挿入 24 個。最初の 5 個を追い出し、2 本目の `/k` は確認応答済みのエントリを参照 | Section Acknowledgment 23 個、Insert Count Increment の合計 24 | `tasks/i318-qpack/runs/c` |
+| 一斉 | 48 本を同時に | 挿入 20 個。19 個でテーブルが埋まり、20 個目は 19 個すべての確認応答のあとで 1 つを追い出す。参照はしない | Section Acknowledgment 0 個、Insert Count Increment の合計 19 | `tasks/i318-qpack/runs/d` |
+
+どちらの実行も、クライアントは H3_NO_ERROR で接続を閉じた。QPACK_DECOMPRESSION_FAILED、QPACK_ENCODER_STREAM_ERROR、QPACK_DECODER_STREAM_ERROR は、どちら側にも出なかった。クライアントのエンコーダーストリームは、容量 2016 の Set Dynamic Table Capacity と挿入 2 個だった。逐次の実行では、サーバーは最初の 2 本を除く 46 本のリクエストで、そのエントリへの参照をデコードした。
+
+2 つの実行について、クライアントの STREAM フレームをパケットの順にサーバーの経路へ通し直すと、サーバーのエンコーダーストリームとデコーダーストリームはキャプチャと 1 バイトも違わない。このことを `test_srvrun_rfc9204_ngtcp2_serial` と `test_srvrun_rfc9204_ngtcp2_burst` に固定した。クライアントの Section Acknowledgment と Insert Count Increment もすべて受け入れる。
+
+追い出しの前に確認応答を待つ条件を外すと、一斉の実行のエンコーダーストリームが変わってテストが落ちる。確認応答を受けていないエントリを参照させても落ちる。逐次の実行では、どちらの変更でも出力は変わらない。
+
+キャプチャは同じイメージの tcpdump で取り、クライアントの keys.log で復号した。ループバックでは GSO のデータグラムが分割されないまま記録されるので、復号の前に `tasks/i318-qpack/gsosplit.py` で分割した。
+
+クライアントの挿入は 2 個だけなので、サーバーのデコーダー側の追い出しは起きていない。`wsslclient` にはリクエストのヘッダーを足すオプションがない。
+
+取り直しの手順は `tasks/i318-qpack/README.md` にある。結果は [RFC 9204 の台帳](../features/rfc9204.md)の 9204-066、067 の行にある。
 
 ## 3. QUIC のテストケース(サーバー: wired、クライアント: quic-go)
 
