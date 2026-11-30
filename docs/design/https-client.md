@@ -168,7 +168,8 @@ IPv6 は許可リストなので、IPv4 射影アドレス、NAT64、ULA、リ�
 | 検査する対象 | `connect` に渡す `sockaddr` そのもの。名前解決の結果を検査した後で別のアドレスに接続する経路はない | `https_allowed`、`https_connect` |
 | 使うアドレス | DNS の応答の最初のアドレスだけ。それが拒まれたら `WIRED_HTTPS_E_POLICY` で失敗し、ほかのアドレスを試さない | `https_connect` |
 | A と AAAA の順 | 先に A を問い合わせる。AAAA を問い合わせるのは、A の問い合わせに応答があり、使えるアドレスがなかったときだけである | `https_aaaa_next` |
-| A が期限切れかソケットのエラーで終わったとき | AAAA を問い合わせず、`WIRED_HTTPS_E_DNS` で失敗する | `https_dns_none` |
+| A がソケットのエラーで終わったとき | AAAA を問い合わせず、`WIRED_HTTPS_E_DNS` で失敗する | `https_dns_none` |
+| A の応答が期限までに来ないとき | `wired_https_step` がステージより先に期限を確かめるので、`WIRED_HTTPS_E_TIMEOUT` で失敗する。DNS の問い合わせは再送しない | `wired_https_step` |
 
 ### 4.3 試験用の pin
 
