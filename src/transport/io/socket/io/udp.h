@@ -16,6 +16,11 @@
 #define WIRED_SOCK_DGRAM 2
 /** SOCK_NONBLOCK socket type flag (Linux, equal to O_NONBLOCK). */
 #define WIRED_SOCK_NONBLOCK 0x800
+/** SOL_SOCKET setsockopt/getsockopt level constant (Linux). */
+#define WIRED_SOL_SOCKET 1
+/** Linux errno EAGAIN (asm-generic/errno-base.h): a non-blocking socket
+ * call would block. */
+#define WIRED_EAGAIN 11
 
 /** A sockaddr_in6 laid out for the kernel (big-endian port; a 16-byte
  * address that is either native IPv6 or an IPv4-mapped \::ffff:a.b.c.d).

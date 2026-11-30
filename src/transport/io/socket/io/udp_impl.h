@@ -126,8 +126,6 @@ typedef struct {
  * loop asking for a full batch would hang on a single arriving datagram. */
 #define WIRED_MSG_WAITFORONE 0x10000
 
-/* SOL_SOCKET setsockopt level constant (Linux). */
-#define WIRED_SOL_SOCKET 1
 /* SO_REUSEPORT setsockopt name (Linux, kernel >= 3.9). */
 #define WIRED_SO_REUSEPORT 15
 /* SO_ATTACH_REUSEPORT_CBPF setsockopt name (Linux, kernel >= 4.5). */

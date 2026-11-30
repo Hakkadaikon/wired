@@ -3,7 +3,8 @@
 
 #include "common/platform/sys/syscall.h"
 
-#define POLLIN 0x001 /* POLLIN: data to read */
+#define POLLIN 0x001  /* POLLIN: data to read */
+#define POLLOUT 0x004 /* POLLOUT: writable (a connect finished) */
 
 /** struct pollfd as the kernel expects it (events/revents are short). */
 typedef struct {

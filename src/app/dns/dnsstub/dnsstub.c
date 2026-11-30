@@ -6,9 +6,6 @@
 #include "common/platform/rng/rng.h"
 #include "transport/io/socket/io/udp.h"
 
-/* Linux errno EAGAIN (asm-generic/errno-base.h). */
-#define DNSSTUB_EAGAIN 11
-
 static u32 dnsstub_kaddr(sockaddr* k, const dnsstub_ns* ns);
 static int dnsstub_send(const dnsstub* s, const sockaddr* k, u32 klen);
 static int dnsstub_open(dnsstub* s, const dnsstub_ns* ns);
@@ -94,7 +91,7 @@ static int dnsstub_reply(dnsstub* s, wired_span resp, u64 now_ms, u8* addr) {
 int dnsstub_step(dnsstub* s, u64 now_ms, u8 addr[16]) {
   u8  buf[DNSMSG_UDP_MAX];
   i64 n = wired_arch_recvfrom(s->fd, buf, sizeof(buf), 0, 0, 0);
-  if (n == -DNSSTUB_EAGAIN) {
+  if (n == -WIRED_EAGAIN) {
     return dnsstub_wait(s, now_ms);
   }
   if (n < 0) { /* e.g. ECONNREFUSED from an ICMP unreachable */
