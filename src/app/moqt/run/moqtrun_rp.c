@@ -54,7 +54,7 @@ void moqtrun_sub_done_slot(
  * subscription without one (control stream) just stops. */
 static void moqtrun_sw_done(
     wired_moqt_hub* hub, wired_moqtrun_track* t, usz si) {
-  moqtrun_sub_done_slot(hub, t, si, MOQTSW_DONE_SWITCHED);
+  moqtrun_sub_done_slot(hub, t, si, MOQCTL_DONE_TRACK_ENDED);
 }
 
 static void moqtrun_sw_stop_streams(

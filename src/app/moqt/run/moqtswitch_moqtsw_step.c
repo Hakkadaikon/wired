@@ -52,8 +52,3 @@ int moqtsw_step(wired_moqt_hub* hub, const moqtsw_ops* ops) {
   hub->sw_live = live;
   return n;
 }
-
-u64 moqtsw_done_code(int ver, u64 status) {
-  return status == MOQTSW_DONE_SWITCHED ? MOQCTL_DONE_SWITCHED
-                                        : moqctl_publish_done_for(ver, status);
-}

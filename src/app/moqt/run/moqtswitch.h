@@ -26,8 +26,8 @@
  * may be a switching-set member (SSTS), and FORWARD, FILL_PARAMETERS or
  * SWITCHING_SET_ASSIGNMENT beside SWITCH_FROM is INVALID_SWITCH.
  *
- * Ending A: with Publish Done (flag 0x80) A gets PUBLISH_DONE status 0x3
- * ("switched", MOQCTL_DONE_SWITCHED) and its request stream FINs; without
+ * Ending A: with Publish Done (flag 0x80) A gets PUBLISH_DONE TRACK_ENDED
+ * and its request stream FINs; without
  * it A is suspended as moqtail does (subscription.rs finish_soft_drain /
  * cut_suspending): FORWARD 0, open streams reset, request stream kept, no
  * PUBLISH_DONE -- the subscriber may switch back to it later (a
@@ -47,11 +47,6 @@
 /** Not a REQUEST_ERROR code: the request may proceed. */
 #define MOQTSW_ACCEPT (~(u64)0)
 
-/** Hub-internal PUBLISH_DONE status asking moqtsw_done_code for the raw
- * draft-22 "switched" code 0x3 (moqctl_publish_done_for would remap it).
- * Above any varint, so never a real code. */
-#define MOQTSW_DONE_SWITCHED ((1ULL << 63) | MOQCTL_DONE_SWITCHED)
-
 /** Soft give-up: wall clock (wired_moqt_tick) from the switch after which
  * A stops waiting for its track to reach G-1; the give-up itself happens
  * only while nothing of A below G is live. Two of the chat share's 2 s
@@ -64,7 +59,7 @@ typedef struct {
    * else 0. */
   wired_moqtrun_sub* (*find)(
       wired_moqt_hub* hub, usz idx, u64 rid, wired_moqtrun_track** t);
-  /** Ends slot si of t with PUBLISH_DONE MOQTSW_DONE_SWITCHED (its open
+  /** Ends slot si of t with PUBLISH_DONE TRACK_ENDED (its open
    * streams reset CANCELLED first). */
   void (*done)(wired_moqt_hub* hub, wired_moqtrun_track* t, usz si);
   /** Resets slot si's open relay streams CANCELLED; the subscription
@@ -144,10 +139,5 @@ void moqtsw_reattached(
 /** Ends every switched-away subscription now due (Soft drained / timed
  * out, Hard cut). Returns how many ended. */
 int moqtsw_step(wired_moqt_hub* hub, const moqtsw_ops* ops);
-
-/** PUBLISH_DONE Status Code on the wire for a session of draft ver:
- * MOQTSW_DONE_SWITCHED is 0x3 as is, anything else via
- * moqctl_publish_done_for. */
-u64 moqtsw_done_code(int ver, u64 status);
 
 #endif

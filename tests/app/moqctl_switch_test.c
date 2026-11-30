@@ -523,7 +523,6 @@ static void test_mcsw_codes(void) {
   CHECK(MOQCTL_ERR_INVALID_SWITCH == 0x32);
   CHECK(MOQCTL_ERR_INVALID_SWITCH == MOQCTL_ERR_INVALID_JOINING_REQUEST_ID);
   CHECK(MOQCTL_ERR_UNSUPPORTED_EXTENSION == 0x33);
-  CHECK(MOQCTL_DONE_SWITCHED == 0x3);
   CHECK(MOQCTL_SSTS_ALG_DEFAULT == 0);
   CHECK(MOQCTL_SSTS_ALG_BACKPRESSURE == 0xff01);
   /* Send side passes the d22-only request errors through unchanged. */
@@ -533,12 +532,6 @@ static void test_mcsw_codes(void) {
   CHECK(
       moqctl_request_error_for(MOQVER_D22, MOQCTL_ERR_UNSUPPORTED_EXTENSION) ==
       MOQCTL_ERR_UNSUPPORTED_EXTENSION);
-  /* moqctl_publish_done_for keeps mapping wire 0x3 to TRACK_ENDED on d22
-   * (it reads 0x3 as SUBSCRIPTION_ENDED): a "switched" PUBLISH_DONE must
-   * be written as MOQCTL_DONE_SWITCHED directly, never through it. */
-  CHECK(
-      moqctl_publish_done_for(MOQVER_D22, MOQCTL_DONE_SWITCHED) ==
-      MOQCTL_DONE_TRACK_ENDED);
 }
 
 void test_moqctl_switch(void) {

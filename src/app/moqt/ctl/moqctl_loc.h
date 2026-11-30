@@ -177,12 +177,9 @@
 /** PUBLISH_DONE MALFORMED_TRACK (draft-18/19/22, 0x12 in each): a relay
  * detected the track violates MOQT (draft-22 12.1). */
 #define MOQCTL_DONE_MALFORMED_TRACK 0x12ULL
-/** draft-22 only, moqtail-compatible: "switched away from" (SWITCH_FROM
- * with Publish Done). Same wire value as draft-18/19 SUBSCRIPTION_ENDED,
- * which moqctl_publish_done_for maps to TRACK_ENDED on draft-22, so the
- * sender writes this code directly and never passes it through
- * moqctl_publish_done_for. */
-#define MOQCTL_DONE_SWITCHED 0x3ULL
+/* draft-22 has no "switched" PUBLISH_DONE code: a SWITCH_FROM with Publish
+ * Done ends the old subscription with TRACK_ENDED, as moqtail does
+ * (ba39077, #426). */
 
 /** Session-level termination codes referenced by this codec (SS17.1). */
 #define MOQCTL_CLOSE_INVALID_AUTHORITY 0x19ULL

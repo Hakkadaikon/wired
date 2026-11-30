@@ -34,7 +34,7 @@
 
 テスト: `test_moqtrun_switch_off_closes`、`test_moqtrun_switch_old_drafts_close`、`test_moqtrun_ssts_off_violates`。
 
-検証はすべてプロセス内(ループバック)の実行と、moqtail-rs の単体テストから写したコーデックのベクターである。**第三者の実装と組み合わせて動かしたことはない。** 項目ごとの状況は draft-22 の要件台帳に、制限は [既知の制限: MoQT の Track 切り替え](../security/limitations/moqt-switching.md) にある。
+コーデックは moqtail-rs の単体テストから写したベクターで固定している。SWITCH_FROM の Hard と Soft は moqtail `af2bc0d` のクライアントと動かし、ハブが送ったバイト列を `test_moqtrun_moqtail_switch` で固定した([相互接続性の検証](../verification/interop.md) 2.9)。SSTS は第三者の実装と動かしていない。項目ごとの状況は draft-22 の要件台帳に、制限は [既知の制限: MoQT の Track 切り替え](../security/limitations/moqt-switching.md) にある。
 
 
 ## 2. ワイヤー形式
@@ -61,7 +61,7 @@
 | 0x09 | Setup Option SSTS_ALGORITHMS(奇数: Length + バイト列) | アルゴリズム ID の vi をつなげたもの。数は持たない | `MOQCTL_OPT_SSTS_ALGORITHMS` |
 | 0x32 | REQUEST_ERROR INVALID_SWITCH | 不正な SWITCH_FROM | `MOQCTL_ERR_INVALID_SWITCH` |
 | 0x33 | REQUEST_ERROR UNSUPPORTED_EXTENSION | ネゴシエートしていないアルゴリズム、またはすでに別のセットに入っている Track | `MOQCTL_ERR_UNSUPPORTED_EXTENSION` |
-| 0x3 | PUBLISH_DONE "switched" | Publish Done 付きの SWITCH_FROM での古い購読 | `MOQCTL_DONE_SWITCHED` |
+| 0x2 | PUBLISH_DONE TRACK_ENDED | Publish Done 付きの SWITCH_FROM での古い購読。moqtail(`ba39077` 以降)と同じ | `MOQCTL_DONE_TRACK_ENDED` |
 
 ### 2.3 ゴールデンベクター
 
@@ -89,7 +89,7 @@
 
 ハブは PUBLISH_DONE の各ステータスを `moqctl_publish_done_for` に通し、セッションのドラフトに合わせて変換する。
 
-draft-22 ではこの関数が 0x3(draft-18/19 の SUBSCRIPTION_ENDED)を TRACK_ENDED に対応させるので、"switched" が別のコードになる。そのため 0x3 は専用の経路(`src/app/moqt/run/moqtswitch.h` の `moqtsw_done_code`)で書き、変換せずに送る。
+draft-22 には "switched" のコードがない。古い購読は TRACK_ENDED(0x2)で終え、moqtail(`ba39077`、#426)に合わせる。
 
 
 ## 3. SWITCH_FROM
@@ -135,7 +135,7 @@ sequenceDiagram
     PB->>H: Group 8
     H->>S: Group 8 on B, from Object 0
     Note over H: Hard: B's track reached G, so A ends:<br/>A's open streams reset (CANCELLED)
-    H->>S: PUBLISH_DONE 0x3 on A, request stream FIN
+    H->>S: PUBLISH_DONE TRACK_ENDED on A, request stream FIN
     PA->>H: Group 8
     Note over H: past A's end: not sent
 ```
@@ -165,7 +165,7 @@ A の終わり方は Publish Done フラグで決まる。
 
 | フラグ 0x80 | A の終わり方 |
 |---|---|
-| 立っている | A のストリームをリセットし、A は PUBLISH_DONE 0x3("switched")を受け取り、A のリクエストストリームは FIN で閉じる。パブリッシャーの TRACK_ENDED が切り替えと競合しても、A が受け取る PUBLISH_DONE は最大 1 つ(`test_moqtrun_switch_done_once_track_ended`)。制御ストリームで作った購読は PUBLISH_DONE を運ぶリクエストストリームがないので、止まるだけである |
+| 立っている | A のストリームをリセットし、A は PUBLISH_DONE TRACK_ENDED("switched")を受け取り、A のリクエストストリームは FIN で閉じる。パブリッシャーの TRACK_ENDED が切り替えと競合しても、A が受け取る PUBLISH_DONE は最大 1 つ(`test_moqtrun_switch_done_once_track_ended`)。制御ストリームで作った購読は PUBLISH_DONE を運ぶリクエストストリームがないので、止まるだけである |
 | 立っていない | moqtail と同じく A は *一時停止* する。A のストリームをリセットし、A は FORWARD 0 を受け取り(ハブは A に Object を送るのをやめる)、A のリクエストストリームは PUBLISH_DONE なしで開いたままになる。B の SWITCH_FROM を持つ REQUEST_UPDATE を A に送ると元に戻る(`test_moqtrun_switch_back`) |
 
 次の状態遷移図は切り替えの A の側である。ハブはスイープのたびに(`moqtsw_step`)、切り替え中のすべての A を確かめ直す。A の Track が取り下げられている間、A はその再 PUBLISH を待ち続ける。
@@ -183,7 +183,7 @@ stateDiagram-v2
     mode --> Switching: not yet
     state flag <<choice>>
     Due --> flag: Publish Done flag (0x80)?
-    flag --> Ended: set: streams reset,<br/>PUBLISH_DONE 0x3 (none on<br/>a control-stream subscription)
+    flag --> Ended: set: streams reset,<br/>PUBLISH_DONE TRACK_ENDED (none on<br/>a control-stream subscription)
     flag --> Suspended: clear: streams reset,<br/>FORWARD 0, request stream kept
     Suspended --> Active: REQUEST_UPDATE on A<br/>with SWITCH_FROM of B
     Switching --> Gone: A cancelled or its<br/>publisher ended it

@@ -349,8 +349,8 @@ static void test_moqtrun_switch_soft_drains_old(void) {
 }
 
 /* PUBLISH_DONE never precedes hi's last stream: it follows right after
- * its G-1 stream's FIN, once, status byte 0x3 ("switched", d22 raw --
- * never remapped to TRACK_ENDED), Stream Count the streams B got for hi;
+ * its G-1 stream's FIN, once, status TRACK_ENDED ("switched", as moqtail
+ * sends it), Stream Count the streams B got for hi;
  * the request stream FINs. */
 static void test_moqtrun_switch_soft_done_after_fin(void) {
   u64 count = 0;
@@ -366,7 +366,7 @@ static void test_moqtrun_switch_soft_done_after_fin(void) {
   CHECK(mtsw_fin_seen(hs));
   CHECK(mtsw_dones(MTRQ_S1, &first) == 1);
   CHECK(mtsw_call_at(6, hs) < first);
-  CHECK(mtdr_done_on(MTRQ_S1, &count) == 0x3);
+  CHECK(mtdr_done_on(MTRQ_S1, &count) == 0x2);
   CHECK(count == 2);
   CHECK(mtrq_fin_on(MTRQ_S1) == 1);
   CHECK(mtsw_hi() == 0);
@@ -427,7 +427,7 @@ static void test_moqtrun_switch_soft_g0_ends_now(void) {
 /* ===================== Hard (TS-4) ===================== */
 
 /* In the dispatch lo's Group G opens to B, hi's open stream is reset
- * CANCELLED and PUBLISH_DONE 0x3 follows the reset. */
+ * CANCELLED and PUBLISH_DONE TRACK_ENDED follows the reset. */
 static void test_moqtrun_switch_hard_resets_old(void) {
   usz first;
   mtsw_setup();
@@ -443,7 +443,7 @@ static void test_moqtrun_switch_hard_resets_old(void) {
   CHECK(mtsw_dones(MTRQ_S1, &first) == 1);
   CHECK(mtsw_call_at(7, hs) < first);
   u64 count = 0;
-  CHECK(mtdr_done_on(MTRQ_S1, &count) == 0x3);
+  CHECK(mtdr_done_on(MTRQ_S1, &count) == 0x2);
   CHECK(mtsw_hi() == 0);
 }
 
@@ -520,7 +520,10 @@ static void test_moqtrun_switch_done_once_track_ended(void) {
   mtst_send(SESS_A, MTSW_PUB_HI, MOQCTL_T_PUBLISH_DONE, mtdn_enc_done, &d);
   wired_moqt_tick(&mtst_hub, 100000);
   CHECK(mtsw_done_n(MTRQ_S1) == 1);
-  CHECK(mtdr_done_on(MTRQ_S1, &count) == 0x3);
+  /* the switch's own: already there before hi's publisher ended (above),
+   * Stream Count the one hi stream B got */
+  CHECK(mtdr_done_on(MTRQ_S1, &count) == MOQCTL_DONE_TRACK_ENDED);
+  CHECK(count == 1);
 
   mtsw_setup();
   mtsw_group(mtsw_sid(MTSW_HI, 1), MTSW_HI, 1, 1);

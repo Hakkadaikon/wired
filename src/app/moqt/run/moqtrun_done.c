@@ -51,10 +51,9 @@ void moqtrun_done_emit(
     wired_moqtrun_peer* p, wired_moqtrun_req* q, u64 status, u64 count) {
   u8                  msg[WIRED_MOQTRUN_CTL_REPLY_MAX];
   moqctl_publish_done d = {0};
-  /* SWITCH_FROM (moqtswitch.c): its "switched" 0x3 goes out raw */
-  d.status_code  = moqtsw_done_code(p->ver, status);
-  d.stream_count = count;
-  usz n          = moqtrun_envelope_put(
+  d.status_code         = moqctl_publish_done_for(p->ver, status);
+  d.stream_count        = count;
+  usz n                 = moqtrun_envelope_put(
       p->ver, wired_mspan_of(msg, sizeof msg), MOQCTL_T_PUBLISH_DONE,
       moqtrun_encode_publish_done, &d);
   moqtrun_req_queue(q, wired_span_of(msg, n));
