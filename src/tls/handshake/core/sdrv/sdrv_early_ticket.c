@@ -21,9 +21,13 @@ int sdrv_early_limits_ok(const sdrv* s, const ticket* t) {
 
 /* RFC 8446 4.6.1: a ticket is valid only for ticket_lifetime seconds from
  * issuance, for 1-RTT resumption as much as for 0-RTT -- past it the
- * keying material it carries is no longer usable. */
-int sdrv_ticket_live(const ticket* t) {
-  return wired_clock_epoch_secs() < t->issued_at + t->lifetime_secs;
+ * keying material it carries is no longer usable. Lifetime counts from
+ * issuance, so an issued_at later than now (the clock stepped back) is
+ * refused too, as newtoken's within_lifetime does. */
+int sdrv_ticket_live(const sdrv* s, const ticket* t) {
+  u64 now = s->ticket_now_secs ? s->ticket_now_secs : wired_clock_epoch_secs();
+  /* a failed clock read (0) refuses every ticket: full handshake */
+  return t->issued_at <= now && now < t->issued_at + t->lifetime_secs;
 }
 
 /* RFC 6066 3: issued under this server_name (or none); RFC 9369 5: from

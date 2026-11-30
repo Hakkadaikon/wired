@@ -242,6 +242,10 @@ typedef struct {
    * not open under ticket_key is tried under this one. sdrv_init sets it
    * to ticket_key; sdrv_set_ticket_key_prev overrides it. */
   u8 ticket_key_prev[TICKET_KEY_LEN];
+  /** RFC 8446 4.6.1: UNIX epoch seconds a presented ticket's lifetime is
+   * checked against; 0 (sdrv_init's default) reads wired_clock_epoch_secs()
+   * at each check. sdrv_set_ticket_now overrides it. */
+  u64 ticket_now_secs;
   /** The opened ticket's resumption secret; meaningful when psk_accepted. */
   u8 psk_secret[TICKET_SECRET_LEN];
   /** RFC 8446 4.2.10 / RFC 9001 4.6.1: the 0-RTT packet-protection keys,
@@ -447,6 +451,15 @@ int sdrv_set_peer_scid(sdrv* s, wired_span scid);
  * @param s driver state
  * @param prev the previous ticket key */
 void sdrv_set_ticket_key_prev(sdrv* s, const u8* prev);
+
+/** Pin the clock presented tickets' lifetimes are checked against. Test
+ * seam; production never calls it (a non-zero value freezes the clock so
+ * tickets never expire). Pins only the ticket lifetime check -- 0-RTT
+ * freshness and the replay window read the real clock. Call after
+ * sdrv_init.
+ * @param s driver state
+ * @param secs UNIX epoch seconds; 0 reads the real clock */
+void sdrv_set_ticket_now(sdrv* s, u64 secs);
 
 /** RFC 8446 Appendix E.5: "TLS implementations MUST NOT enable 0-RTT ...
  * unless specifically requested by the application." on = 1 accepts

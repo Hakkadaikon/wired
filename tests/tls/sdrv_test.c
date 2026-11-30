@@ -1887,23 +1887,26 @@ static void test_sdrv_psk_hash_mismatch_falls_back(void) {
   CHECK(s.psk_accepted == 0);
 }
 
-/* f's ticket re-sealed as issued age_secs ago (lifetime 7200 s) and
- * offered with f's PSK binder; returns whether the PSK was accepted. */
+/* f's ticket re-sealed as issued age_secs before a pinned now (lifetime
+ * 7200 s) and offered with f's PSK binder; returns whether the PSK was
+ * accepted. */
 static int sdrv_test_psk_aged(u64 age_secs) {
   sdrv_psk_fixture f;
   sdrv             s;
   u8               ch2[800];
   usz              ch2_len;
-  ticket           t = {{0}, 0, 7200,      0,  0, 0, TLS_AES_128_GCM_SHA256,
-                        {0}, 0, VERSION_1, {0}};
+  u64              now = wired_clock_epoch_secs();
+  ticket           t   = {{0}, 0, 7200,      0,  0, 0, TLS_AES_128_GCM_SHA256,
+                          {0}, 0, VERSION_1, {0}};
   sdrv_psk_fixture_init(&f);
-  t.issued_at = wired_clock_epoch_secs() - age_secs;
+  t.issued_at = now - age_secs;
   bytes_memcpy(t.secret, f.secret, TICKET_SECRET_LEN);
   ticket_seal(&t, f.ticket_key, f.sealed);
   ch2_len = sdrv_test_psk_ch_suite(
       &f, TLS_AES_128_GCM_SHA256, TLS_AES_128_GCM_SHA256, f.psk, ch2,
       sizeof ch2);
   sdrv_test_psk_init_srv(&s, &f);
+  sdrv_set_ticket_now(&s, now);
   CHECK(sdrv_recv_client_hello(&s, ch2, ch2_len) == 1);
   return s.psk_accepted;
 }
@@ -1916,6 +1919,15 @@ static void test_sdrv_psk_expired_ticket_falls_back(void) {
   CHECK(sdrv_test_psk_aged(7200 - 60) == 1);
   CHECK(sdrv_test_psk_aged(7200) == 0);
   CHECK(sdrv_test_psk_aged(7200 * 10) == 0);
+}
+
+/* RFC 8446 4.6.1: lifetime counts from issuance, so a ticket sealed with
+ * an issued_at later than now (the server's clock stepped back) is ignored
+ * like an unknown identity, as newtoken's within_lifetime does. Boundary:
+ * issued == now resumes, issued == now + 1 does not. */
+static void test_sdrv_psk_future_ticket_falls_back(void) {
+  CHECK(sdrv_test_psk_aged(0) == 1);
+  CHECK(sdrv_test_psk_aged((u64)0 - 1) == 0);
 }
 
 /* A ticket issued under TLS_AES_256_GCM_SHA384 resumes under it: PSK =
@@ -4560,6 +4572,7 @@ void test_sdrv(void) {
   test_sdrv_psk_hash_mismatch_falls_back();
   test_sdrv_psk_sha384_ticket_accepted();
   test_sdrv_psk_expired_ticket_falls_back();
+  test_sdrv_psk_future_ticket_falls_back();
   test_sdrv_psk_valid_ticket_and_binder_accepted();
   test_sdrv_psk_without_modes_rejected();
   test_sdrv_psk_ke_only_falls_back_full_handshake();

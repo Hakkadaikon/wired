@@ -98,6 +98,8 @@ void sdrv_set_ticket_key_prev(sdrv* s, const u8* prev) {
   sdrv_copy_key(s->ticket_key_prev, prev);
 }
 
+void sdrv_set_ticket_now(sdrv* s, u64 secs) { s->ticket_now_secs = secs; }
+
 void sdrv_set_early_data(sdrv* s, int on) { s->early_data_enabled = on; }
 
 /* A known WIRED_CLIENT_AUTH_* mode that, unless off, comes with a trust
@@ -180,6 +182,7 @@ void sdrv_init(sdrv* s, const sdrv_init_in* in) {
   sdrv_copy32(s->p256_priv, in->sign_priv);
   sdrv_copy_san_ipv4(s, in->san_ipv4);
   sdrv_copy_ticket_key(s, in->ticket_key);
+  s->ticket_now_secs = 0;
   if (sdrv_use_chain(in)) {
     sdrv_take_chain(s, in);
   } else {

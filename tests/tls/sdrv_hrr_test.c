@@ -546,6 +546,7 @@ static void sdrv_hrr_ngtcp2_round1(sdrv* s) {
                         0,        0,       0,         nghrrpsk_ticket_key};
     sdrv_init(s, &din);
   }
+  sdrv_set_ticket_now(s, NGHRRPSK_NOW_SECS);
   CHECK(sdrv_recv_client_hello(s, nghrrpsk_ch1, sizeof nghrrpsk_ch1) == 1);
   CHECK(sdrv_hrr_pending(s) == 1);
   CHECK(sdrv_build_hrr(s, &hob) == 1);

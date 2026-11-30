@@ -9,11 +9,14 @@
  * the wired server, host loopback; harness, logs and the regeneration steps
  * in tasks/i319-psk/ (runs/hrr3). The session's cached group was rewritten
  * to secp384r1 so ClientHello1 offers only a P-384 share and the server
- * answers with a HelloRetryRequest for x25519. The harness clock runs
- * 6000000000 s ahead, so the ticket (lifetime 7200 s) stays live: it
- * expires 2217-01; relies on sdrv_ticket_live accepting a ticket issued in
- * the future (no lower bound). Each array
- * is a whole TLS handshake message reassembled from the CRYPTO frames. */
+ * answers with a HelloRetryRequest for x25519. Each array is a whole TLS
+ * handshake message reassembled from the CRYPTO frames. */
+
+/* The harness clock ran 6000000000 s ahead; its server started at
+ * 7796026073 (runs/hrr3/server.log) and issued the ticket (lifetime 7200 s)
+ * moments later. The replay pins the driver's ticket clock 60 s after that
+ * start (sdrv_set_ticket_now), inside the ticket's lifetime. */
+#define NGHRRPSK_NOW_SECS (7796026073ULL + 60)
 
 /* the ticket key that sealed the presented ticket */
 static const u8 nghrrpsk_ticket_key[] = {

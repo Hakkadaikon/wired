@@ -173,7 +173,7 @@ static void sdrv_psk_accept_opened(
  * falls back the same way (no 0-RTT either). */
 static int sdrv_ticket_usable(const sdrv* s, const ticket* t) {
   return tls_hash_of(t->suite)->len == tls_hash_of(s->cipher_suite)->len &&
-         sdrv_ticket_bound(s, t) && sdrv_ticket_live(t);
+         sdrv_ticket_bound(s, t) && sdrv_ticket_live(s, t);
 }
 
 /* The ticket opens and is usable (sdrv_ticket_usable); otherwise it is

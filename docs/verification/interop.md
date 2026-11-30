@@ -139,7 +139,7 @@ CLIENT_PARAMS=--ciphers=TLS_AES_256_GCM_SHA384 python3 run.py -s wired -c ngtcp2
 | 2 回目 | ClientHello1 は P-384 のキーシェアと pre_shared_key | HelloRetryRequest(x25519) | 同上 |
 | 2 回目 | ClientHello2 は x25519 のキーシェアと cookie、pre_shared_key | PSK で再開(Certificate なし)して 200 | 同上 |
 
-ハーネスの時計は実時間より 6000000000 秒進めてある。チケットの寿命は 7200 秒で、テストが再生するときもチケットは有効である(2217 年 1 月まで)。ハーネスはチケット鍵をログに出す。
+ハーネスの時計は実時間より 6000000000 秒進めてある。チケットの寿命は 7200 秒である。テストは `sdrv_set_ticket_now` でチケットを確かめる時刻をキャプチャの 60 秒後に固定し、チケットを寿命の中で再生する。ハーネスはチケット鍵をログに出す。
 
 ClientHello1、HelloRetryRequest、ClientHello2 とチケット鍵を `test_sdrv_hrr_ngtcp2_psk_resumes` に固定した。cookie は乱数なので、テストはキャプチャの cookie を使う。binder の最後のバイトを反転すると decrypt_error になることを `test_sdrv_hrr_ngtcp2_bad_binder_rejected` で確かめる。
 
