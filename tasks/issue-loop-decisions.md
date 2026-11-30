@@ -65,3 +65,11 @@ Format: date, issue, decision, why, who (user / coordinator).
   2217. 005/041/104 stay partial (no client can send psk_ke-only or omit
   signature_algorithms). Accepting future-issued tickets filed as #347;
   fixing it will need the golden re-captured or a clock seam. Coordinator.
+- 2026-11-30, #318: the QPACK replay tests compare the server's encoder and
+  decoder streams byte for byte with the ngtcp2 capture; kept exact (the
+  captured acks are valid only for that insert sequence, so property checks
+  would need a re-capture too). Server-decoder eviction not exercised (the
+  client cannot add request headers). Coordinator.
+- 2026-11-30, #347: no clock-skew tolerance for future-issued tickets (same
+  host shares the clock; a refused ticket only means a full handshake).
+  Coordinator.
