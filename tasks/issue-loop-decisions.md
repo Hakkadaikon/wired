@@ -50,3 +50,7 @@ Format: date, issue, decision, why, who (user / coordinator).
   exhaustion, old-address discard and zero-length CIDs, which no runner
   client exercises. Logs stay outside the repo (~/.cache/wired-interop/),
   as for earlier rows. Coordinator.
+- 2026-11-30, #320: 8446-099 -> [x] on the ngtcp2 AES-256-only run (all ✓)
+  plus the pinned CH / client Finished test; the driver's own ECDHE key
+  schedule is not replayed (server randomness), covered by the run and
+  test_suitehash. Coordinator.
