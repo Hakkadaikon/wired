@@ -218,6 +218,12 @@
 #include "tls/record/tlsrec.c"
 #include "tls/record/tlsrec_keys.c"
 #include "tls/record/tlsrec_open.c"
+#include "tls/handshake/roles/tcpclient/tlsc.c"
+#include "tls/handshake/roles/tcpclient/tlsc_msgbuf.c"
+#include "tls/handshake/roles/tcpclient/tlsc_flight.c"
+#include "tls/handshake/roles/tcpclient/tlsc_cert.c"
+#include "tls/handshake/roles/tcpclient/tlsc_ee.c"
+#include "tls/handshake/roles/tcpclient/tlsc_record.c"
 #include "common/diag/error/error.c"
 #include "transport/stream/flow/flow/finalsize.c"
 #include "transport/stream/flow/flow/reassemble.c"
@@ -1437,6 +1443,7 @@
 #include "app/dnsstub_test.c"
 #include "transport/tcpc_test.c"
 #include "tls/tlsrec_test.c"
+#include "tls/tlsc_test.c"
 #include "app/chatroom_test.c"
 // clang-format on
 
@@ -1981,6 +1988,7 @@ int main(void) {
   test_dnsstub();
   test_tcpc();
   test_tlsrec();
+  test_tlsc();
   test_chatroom();
   return TEST_REPORT();
 }

@@ -1,0 +1,94 @@
+#ifndef TLS_HANDSHAKE_ROLES_TCPCLIENT_TLSC_H
+#define TLS_HANDSHAKE_ROLES_TCPCLIENT_TLSC_H
+
+/* RFC 8446: a TLS 1.3 client over a byte stream (TCP), pure (no I/O): the
+ * caller moves bytes between the socket and tlsc_room / the out buffers.
+ * TLS_AES_128_GCM_SHA256 and x25519 only; a HelloRetryRequest, a TLS 1.2
+ * ServerHello, a CertificateRequest and a KeyUpdate end the connection
+ * (shortcut: add them if a real server needs them). NewSessionTicket is
+ * ignored, a middlebox ChangeCipherSpec before the server Finished is
+ * dropped, close_notify ends the stream. */
+
+#include "common/bytes/span/span.h"
+#include "common/platform/sys/syscall.h"
+#include "crypto/pki/trust/castore/castore.h"
+#include "tls/handshake/core/tls/cert.h"
+#include "tls/handshake/core/tls/transcript.h"
+#include "tls/record/tlsrec.h"
+
+/* tlsc_take / tlsc state: negative values are final errors */
+#define TLSC_ERR_CERT (-2) /* chain, host name or CertificateVerify */
+#define TLSC_ERR (-1)      /* any other protocol or framing failure */
+#define TLSC_HANDSHAKE 0   /* handshake in progress */
+#define TLSC_OPEN 1        /* handshake done: application data flows */
+#define TLSC_CLOSED 2      /* the server's close_notify arrived */
+
+/* RFC 1035 2.3.4: the longest host name */
+#define TLSC_HOST_MAX 253
+/* One whole record: tlsc_room never offers more than this. */
+#define TLSC_RX_CAP (TLSREC_HDR + TLSREC_CT_MAX)
+/* The server's handshake flight (ServerHello through Finished) is kept
+ * whole until the Finished: the CertificateVerify needs the leaf it
+ * views. Sized for the longest chain tls_cert_chain walks
+ * (TLS_CERT_CHAIN_MAX certificates) of up to 8 KiB each (a web leaf with
+ * many SANs runs 2-6 KiB; RSA-4096 intermediates ~1.5 KiB), plus 4 KiB
+ * for the other messages and the per-entry framing. A longer flight
+ * fails (TLSC_ERR) rather than overflowing. */
+#define TLSC_MSGBUF_CAP (TLS_CERT_CHAIN_MAX * 8192 + 4096)
+
+/* What tlsc_start needs: trust anchors, the host (SNI and the RFC 6125
+ * name check; copied) and the time for validity (YYYYMMDDHHMMSS, e.g.
+ * clock_ymdhms(); 0 is refused). */
+typedef struct {
+  const castore* trust;
+  wired_span     host;
+  u64            now;
+} tlsc_cfg;
+
+/* One client connection, about 103 KiB (rx and msg): keep it in static
+ * or slot storage, never on the stack. views: trust=caller, leaf=own */
+typedef struct {
+  int            state;       /* TLSC_* */
+  u8             stage;       /* next handshake message expected */
+  u8             chain_tries; /* path validations run on the chain */
+  const castore* trust;
+  u64            now;
+  usz            host_n;
+  u8             host[TLSC_HOST_MAX];
+  u8             priv[32];
+  transcript     tr;
+  u8             hs[32];   /* Handshake Secret */
+  u8             c_hs[32]; /* client_handshake_traffic_secret */
+  u8             s_hs[32]; /* server_handshake_traffic_secret */
+  tlsrec_dir     rd;       /* server -> client */
+  tlsrec_dir     wr;       /* client -> server */
+  wired_span     leaf;     /* the end-entity certificate, inside msg */
+  usz            rx_n;
+  usz            msg_n;
+  usz            msg_off;
+  u8             rx[TLSC_RX_CAP];
+  u8             msg[TLSC_MSGBUF_CAP];
+} tlsc;
+
+/* Start a connection: the random and the x25519 key come from the
+ * kernel RNG. Appends the ClientHello record to out. Returns 1, or 0 when
+ * the host is empty or too long, cfg->now is 0, the RNG fails or out has
+ * no room. */
+int tlsc_start(tlsc* c, const tlsc_cfg* cfg, wired_obuf* out);
+
+/* Where the next received bytes go (never empty while the state is not
+ * final); report how many were written with tlsc_take. */
+wired_mspan tlsc_room(tlsc* c);
+
+/* Process n bytes just written into tlsc_room: records to send (the
+ * client Finished, 58 bytes) are appended to out, application data to
+ * app; app needs TLSC_RX_CAP bytes of room (a record that does not fit is
+ * a TLSC_ERR). Returns the state. */
+int tlsc_take(tlsc* c, usz n, wired_obuf* out, wired_obuf* app);
+
+/* Seal application data (<= TLSREC_PLAIN_MAX) into one record appended
+ * to out. Returns its length, or 0 unless the state is TLSC_OPEN or when
+ * out has no room. */
+usz tlsc_seal(tlsc* c, wired_span pt, wired_obuf* out);
+
+#endif

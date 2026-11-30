@@ -1,0 +1,93 @@
+#include "common/bytes/util/bytes.h"
+#include "tls/handshake/roles/tcpclient/tlsc_impl.h"
+
+/* RFC 8446 6: AlertDescription close_notify */
+#define TLSC_CLOSE_NOTIFY 0
+
+/* RFC 8446 5: a ChangeCipherSpec of the single byte 0x01, received
+ * before the server Finished and between handshake messages (5.1), is
+ * dropped; any other is unexpected_message. */
+static int tlsc_ccs_ok(const tlsc* c, wired_span body) {
+  return body.n == 1 && body.p[0] == 1 && c->stage <= TLSC_WAIT_FIN;
+}
+
+static void tlsc_on_ccs(tlsc* c, wired_span body) {
+  if (!tlsc_ccs_ok(c, body) || !tlsc_at_boundary(c)) {
+    tlsc_fail(c, TLSC_ERR);
+  }
+}
+
+/* RFC 8446 6.1: close_notify after the handshake ends the stream; any
+ * other alert, or one during the handshake, is an error. */
+static int tlsc_closing(const tlsc* c, wired_span body) {
+  return body.n == 2 && body.p[1] == TLSC_CLOSE_NOTIFY && c->stage == TLSC_DONE;
+}
+
+static void tlsc_on_alert(tlsc* c, wired_span body, tlsc_io* io) {
+  (void)io;
+  if (!tlsc_closing(c, body)) {
+    tlsc_fail(c, TLSC_ERR);
+    return;
+  }
+  c->state = TLSC_CLOSED;
+}
+
+static void tlsc_on_hs(tlsc* c, wired_span body, tlsc_io* io) {
+  tlsc_hs_bytes(c, body, io);
+}
+
+static void tlsc_on_app(tlsc* c, wired_span body, tlsc_io* io) {
+  wired_obuf* a = io->app;
+  if (c->stage != TLSC_DONE || a->cap - a->len < body.n) {
+    tlsc_fail(c, TLSC_ERR);
+    return;
+  }
+  bytes_memcpy(a->p + a->len, body.p, body.n);
+  a->len += body.n;
+}
+
+/* RFC 8446 5.1: other record types may not interleave with a handshake
+ * message split across records. */
+static int tlsc_split_ok(const tlsc* c, u8 type) {
+  return type == TLSREC_HANDSHAKE || tlsc_at_boundary(c);
+}
+
+/* RFC 8446 5.1 ContentType 21..23 inside a protected record. */
+typedef void (*tlsc_content_fn)(tlsc* c, wired_span body, tlsc_io* io);
+static const tlsc_content_fn tlsc_contents[3] = {
+    tlsc_on_alert, tlsc_on_hs, tlsc_on_app};
+
+static void tlsc_content(tlsc* c, u8 type, wired_span body, tlsc_io* io) {
+  usz k = (usz)type - TLSREC_ALERT;
+  if (k >= 3 || !tlsc_split_ok(c, type)) {
+    tlsc_fail(c, TLSC_ERR);
+    return;
+  }
+  tlsc_contents[k](c, body, io);
+}
+
+/* RFC 8446 5: only the ServerHello travels in plaintext (handshake or
+ * alert records); once keys are in use every record but a
+ * ChangeCipherSpec is protected. */
+static int tlsc_outer_ok(const tlsc* c, u8 outer) {
+  return (outer == TLSREC_APPDATA) == (c->stage != TLSC_WAIT_SH);
+}
+
+static int tlsc_unprotect(
+    tlsc* c, wired_mspan rec, u8* type, wired_span* body) {
+  return tlsc_outer_ok(c, rec.p[0]) && tlsrec_open(&c->rd, rec, type, body);
+}
+
+void tlsc_record(tlsc* c, wired_mspan rec, tlsc_io* io) {
+  u8         type;
+  wired_span body;
+  if (rec.p[0] == TLSREC_CCS) {
+    tlsc_on_ccs(c, wired_span_of(rec.p + TLSREC_HDR, rec.n - TLSREC_HDR));
+    return;
+  }
+  if (!tlsc_unprotect(c, rec, &type, &body)) {
+    tlsc_fail(c, TLSC_ERR);
+    return;
+  }
+  tlsc_content(c, type, body, io);
+}
