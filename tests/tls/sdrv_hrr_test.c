@@ -5,6 +5,7 @@
 #include "crypto/asymmetric/ecc/p256/p256_ecdhe.h"
 #include "crypto/symmetric/hash/hash/sha256.h"
 #include "ee_find.h"
+#include "ngtcp2_hrrpsk_golden.h"
 #include "test.h"
 #include "tls/handshake/core/hrr/hrr_build.h"
 #include "tls/handshake/core/hrr/hrr_detect.h"
@@ -12,6 +13,7 @@
 #include "tls/handshake/core/tls/cipher.h"
 #include "tls/handshake/core/tls/clienthello.h"
 #include "tls/handshake/core/tls/handshake.h"
+#include "tls/handshake/core/tls/suitehash.h"
 #include "tls/handshake/core/tls/transcript.h"
 #include "tls/handshake/core/tls/x25519.h"
 
@@ -524,7 +526,69 @@ static void test_sdrv_hrr_cookie_without_hrr_rejected(void) {
   CHECK(sdrv_last_error(&s) == err_crypto(47));
 }
 
+/* #319, a third-party client resuming after an HRR (ngtcp2_hrrpsk_golden.h):
+ * the captured ClientHello1 arms the HRR; the HRR rebuilt here is the wire
+ * one but for its random cookie, so the captured cookie is adopted and the
+ * transcript reset to message_hash(ClientHello1) || that HRR (RFC 8446
+ * 4.4.1), as sdrv_build_hrr does with its own. */
+static void sdrv_hrr_ngtcp2_round1(sdrv* s) {
+  u8         srv_priv[32], srv_pub[32], cert_priv[32], hrr[256];
+  u8         mh[4 + TLS_HASH_MAX];
+  wired_obuf hob = obuf_of(hrr, sizeof(hrr));
+  usz        n   = sizeof nghrrpsk_hrr, mh_len;
+  for (usz i = 0; i < 32; i++) {
+    srv_priv[i]  = (u8)(0x40 + i);
+    cert_priv[i] = (u8)(0x80 + i);
+  }
+  wired_x25519_base(srv_pub, srv_priv);
+  {
+    sdrv_init_in din = {srv_priv, srv_pub, cert_priv, 0,
+                        0,        0,       0,         nghrrpsk_ticket_key};
+    sdrv_init(s, &din);
+  }
+  CHECK(sdrv_recv_client_hello(s, nghrrpsk_ch1, sizeof nghrrpsk_ch1) == 1);
+  CHECK(sdrv_hrr_pending(s) == 1);
+  CHECK(sdrv_build_hrr(s, &hob) == 1);
+  CHECK(hob.len == n);
+  CHECK(ct_diffn(hrr, nghrrpsk_hrr, n - SDRV_HRR_COOKIE_LEN) == 0);
+  bytes_memcpy(
+      s->hrr_cookie, nghrrpsk_hrr + n - SDRV_HRR_COOKIE_LEN,
+      SDRV_HRR_COOKIE_LEN);
+  /* sdrv_hrr_reset_transcript redone over the captured HRR (production path:
+   * test_sdrv_psk_binder_after_hrr_accepted) */
+  mh_len = hrr_message_hash(
+      s->ch1_hash, tls_hash_of(s->cipher_suite)->len, mh, sizeof mh);
+  transcript_init(&s->tr);
+  transcript_add(&s->tr, mh, mh_len);
+  transcript_add(&s->tr, nghrrpsk_hrr, n);
+}
+
+/* RFC 8446 4.2.11.2: wolfSSL's ClientHello2 binder, over message_hash(CH1)
+ * || HRR || Truncate(CH2), verifies and the PSK is selected. RFC 8446 4.2.9:
+ * it lists psk_ke and psk_dhe_ke; the server resumes with psk_dhe_ke. */
+static void test_sdrv_hrr_ngtcp2_psk_resumes(void) {
+  sdrv s;
+  sdrv_hrr_ngtcp2_round1(&s);
+  CHECK(sdrv_recv_client_hello(&s, nghrrpsk_ch2, sizeof nghrrpsk_ch2) == 1);
+  CHECK(s.psk_accepted == 1);
+  CHECK(s.psk_dhe_ke == 1);
+}
+
+/* The same ClientHello2 with its binder's last byte (the message's last
+ * byte: pre_shared_key is the last extension) flipped: decrypt_error. */
+static void test_sdrv_hrr_ngtcp2_bad_binder_rejected(void) {
+  sdrv s;
+  u8   ch2[sizeof nghrrpsk_ch2];
+  bytes_memcpy(ch2, nghrrpsk_ch2, sizeof ch2);
+  ch2[sizeof ch2 - 1] ^= 1;
+  sdrv_hrr_ngtcp2_round1(&s);
+  CHECK(sdrv_recv_client_hello(&s, ch2, sizeof ch2) == 0);
+  CHECK(sdrv_last_error(&s) == err_crypto(51));
+}
+
 void test_sdrv_hrr(void) {
+  test_sdrv_hrr_ngtcp2_psk_resumes();
+  test_sdrv_hrr_ngtcp2_bad_binder_rejected();
   test_sdrv_hrr_normal_ch_no_hrr_pending();
   test_sdrv_hrr_no_x25519_triggers_hrr();
   test_sdrv_hrr_second_ch_same_cipher_accepted();
