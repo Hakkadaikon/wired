@@ -48,21 +48,21 @@ async function within<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
   }
 }
 
-/** Whether something has UDP port `port` bound (the server is ready once it does). */
-function udpBound(): boolean {
-  const hex = `:${port.toString(16).toUpperCase().padStart(4, '0')} `;
+/** Whether something has UDP port `p` bound (a process is ready once it does). */
+function udpBound(p = port): boolean {
+  const hex = `:${p.toString(16).toUpperCase().padStart(4, '0')} `;
   return ['/proc/net/udp', '/proc/net/udp6'].some(
     (f) => existsSync(f) && readFileSync(f, 'utf8').includes(hex),
   );
 }
 
-async function waitBound(server: Proc): Promise<void> {
+async function waitBound(server: Proc, p = port): Promise<void> {
   for (let i = 0; i < 50; i++) {
-    if (udpBound()) return;
-    if (server.child.exitCode !== null) throw new Error('server exited before binding');
+    if (udpBound(p)) return;
+    if (server.child.exitCode !== null) throw new Error(`process on udp ${p} exited before binding\n${(await server.out).stderr}`);
     await sleep(100);
   }
-  throw new Error(`server did not bind udp ${port} within 5s`);
+  throw new Error(`nothing bound udp ${p} within 5s`);
 }
 
 function signal(p: Proc, sig: NodeJS.Signals) {
@@ -119,16 +119,21 @@ async function execute(id: string, run: Run): Promise<string> {
     return `$ ${['./' + id, ...(run.serverArgs ?? [])].join(' ')}\n${res.stderr}${res.stdout}`;
   }
   if (udpBound()) throw new Error(`udp ${port} already in use (set GUIDE_PORT)`);
+  // The snippet's local peer (fixture.go), up before the snippet starts.
+  if (run.fixture && udpBound(run.fixture)) throw new Error(`fixture udp ${run.fixture} already in use`);
+  const fx = run.fixture ? start(join(bin, `${id}-fixture`), [`127.0.0.1:${run.fixture}`], dir) : undefined;
   const sargs = ['--port', String(port), ...(run.serverArgs ?? [])];
-  const srv = start(server, sargs, dir);
+  let srv: Proc | undefined;
   try {
+    if (fx) await waitBound(fx, run.fixture);
+    srv = start(server, sargs, dir);
     await waitBound(srv);
     let out = '';
     for (const step of expandSteps(run)) out += await runStep(id, dir, srv, step);
     const s = await stop(srv);
     return `$ ./${id} ${sargs.join(' ')}\n${s.stderr}${out}`;
   } finally {
-    signal(srv, 'SIGKILL');
+    for (const p of [srv, fx]) if (p) signal(p, 'SIGKILL');
   }
 }
 
@@ -137,6 +142,7 @@ function buildGo(ids: string[], runs: Map<string, Run>) {
   const clientSteps = (id: string) => expandSteps(runs.get(id)!).filter((s): s is ClientStep => 'client' in s);
   if (ids.some((id) => clientSteps(id).some((s) => s.client === 'probe'))) go('probe', './probe');
   for (const id of ids) if (clientSteps(id).some((s) => s.client === 'go')) go(`${id}-client`, `./snippets/${id}/client.go`);
+  for (const id of ids) if (runs.get(id)!.fixture) go(`${id}-fixture`, `./snippets/${id}/fixture.go`);
 }
 
 function diff(goldenPath: string, got: string): string {
