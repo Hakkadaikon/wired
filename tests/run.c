@@ -224,6 +224,11 @@
 #include "tls/handshake/roles/tcpclient/tlsc_cert.c"
 #include "tls/handshake/roles/tcpclient/tlsc_ee.c"
 #include "tls/handshake/roles/tcpclient/tlsc_record.c"
+#include "app/http1/h1/h1req.c"
+#include "app/http1/h1/h1resp.c"
+#include "app/http1/h1/h1resp_head.c"
+#include "app/http1/h1/h1resp_field.c"
+#include "app/http1/h1/h1resp_chunk.c"
 #include "common/diag/error/error.c"
 #include "transport/stream/flow/flow/finalsize.c"
 #include "transport/stream/flow/flow/reassemble.c"
@@ -1444,6 +1449,7 @@
 #include "transport/tcpc_test.c"
 #include "tls/tlsrec_test.c"
 #include "tls/tlsc_test.c"
+#include "app/h1_test.c"
 #include "app/chatroom_test.c"
 // clang-format on
 
@@ -1989,6 +1995,7 @@ int main(void) {
   test_tcpc();
   test_tlsrec();
   test_tlsc();
+  test_h1();
   test_chatroom();
   return TEST_REPORT();
 }
