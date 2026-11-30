@@ -124,3 +124,12 @@ Format: date, issue, decision, why, who (user / coordinator).
   Alpine CA stage pinned by digest. Accepted regressions vs nip05d: TLS
   1.2-only hosts, no result cache. Guide page split out as #348.
   Coordinator.
+- 2026-12-01, #348: the guide snippet runs real GETs against a local
+  fixture (Go DNS + HTTPS, CA generated in memory each run, so no key is
+  committed and nothing expires) rather than only showing refusals; the
+  runner gained a `fixture` field. Fixture port 4434 stays fixed (runner is
+  sequential). sleep 3000 / timeout 4000 for sanitizer builds (san-check
+  passed locally). Coordinator.
+- 2026-12-01, remaining open: #321, #319, #316 stay open (partial; their
+  rest needs a peer that can send what is missing). #292 is the Renovate
+  dashboard. Loop ends here unless a new issue appears. Coordinator.
