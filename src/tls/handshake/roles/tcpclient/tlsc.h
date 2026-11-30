@@ -36,38 +36,38 @@
  * fails (TLSC_ERR) rather than overflowing. */
 #define TLSC_MSGBUF_CAP (TLS_CERT_CHAIN_MAX * 8192 + 4096)
 
-/* What tlsc_start needs: trust anchors, the host (SNI and the RFC 6125
+/** What tlsc_start needs: trust anchors, the host (SNI and the RFC 6125
  * name check; copied) and the time for validity (YYYYMMDDHHMMSS, e.g.
  * clock_ymdhms(); 0 is refused). */
 typedef struct {
-  const castore* trust;
-  wired_span     host;
-  u64            now;
+  const castore* trust; /**< trust anchors */
+  wired_span     host;  /**< server host name */
+  u64            now;   /**< YYYYMMDDHHMMSS */
 } tlsc_cfg;
 
-/* One client connection, about 103 KiB (rx and msg): keep it in static
+/** One client connection, about 103 KiB (rx and msg): keep it in static
  * or slot storage, never on the stack. views: trust=caller, leaf=own */
 typedef struct {
-  int            state;       /* TLSC_* */
-  u8             stage;       /* next handshake message expected */
-  u8             chain_tries; /* path validations run on the chain */
-  const castore* trust;
-  u64            now;
-  usz            host_n;
-  u8             host[TLSC_HOST_MAX];
-  u8             priv[32];
-  transcript     tr;
-  u8             hs[32];   /* Handshake Secret */
-  u8             c_hs[32]; /* client_handshake_traffic_secret */
-  u8             s_hs[32]; /* server_handshake_traffic_secret */
-  tlsrec_dir     rd;       /* server -> client */
-  tlsrec_dir     wr;       /* client -> server */
-  wired_span     leaf;     /* the end-entity certificate, inside msg */
-  usz            rx_n;
-  usz            msg_n;
-  usz            msg_off;
-  u8             rx[TLSC_RX_CAP];
-  u8             msg[TLSC_MSGBUF_CAP];
+  int            state;               /**< TLSC_* */
+  u8             stage;               /**< next handshake message expected */
+  u8             chain_tries;         /**< path validations run on the chain */
+  const castore* trust;               /**< tlsc_cfg trust */
+  u64            now;                 /**< tlsc_cfg now */
+  usz            host_n;              /**< bytes in host */
+  u8             host[TLSC_HOST_MAX]; /**< copied host name */
+  u8             priv[32];            /**< x25519 private key */
+  transcript     tr;                  /**< handshake transcript hash */
+  u8             hs[32];              /**< Handshake Secret */
+  u8             c_hs[32];            /**< client_handshake_traffic_secret */
+  u8             s_hs[32];            /**< server_handshake_traffic_secret */
+  tlsrec_dir     rd;                  /**< server -> client */
+  tlsrec_dir     wr;                  /**< client -> server */
+  wired_span     leaf;            /**< the end-entity certificate, inside msg */
+  usz            rx_n;            /**< bytes in rx */
+  usz            msg_n;           /**< bytes in msg */
+  usz            msg_off;         /**< next unprocessed message in msg */
+  u8             rx[TLSC_RX_CAP]; /**< one record being received */
+  u8             msg[TLSC_MSGBUF_CAP]; /**< handshake reassembly */
 } tlsc;
 
 /* Start a connection: the random and the x25519 key come from the

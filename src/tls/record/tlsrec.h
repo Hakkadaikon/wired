@@ -19,12 +19,12 @@
 #define TLSREC_HANDSHAKE 22
 #define TLSREC_APPDATA 23
 
-/* One direction's traffic keys (RFC 8446 7.3) and its 64-bit record
+/** One direction's traffic keys (RFC 8446 7.3) and its 64-bit record
  * sequence number (RFC 8446 5.3). */
 typedef struct {
-  u8  key[16];
-  u8  iv[12];
-  u64 seq;
+  u8  key[16]; /**< AES-128-GCM key */
+  u8  iv[12];  /**< write IV (the per-record nonce base) */
+  u64 seq;     /**< next record sequence number */
 } tlsrec_dir;
 
 /* RFC 8446 7.3: key = HKDF-Expand-Label(secret, "key", "", 16) and

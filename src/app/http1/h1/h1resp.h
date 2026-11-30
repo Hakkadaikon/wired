@@ -29,22 +29,22 @@
  * ~1 GiB of reading. */
 #define H1RESP_CHUNK_LINE_MAX 256
 
-/* About 16.4 KiB (the line buffer): keep it in the request's own storage
+/** About 16.4 KiB (the line buffer): keep it in the request's own storage
  * (static or a slot), not on the stack.
  * views: body=caller */
 typedef struct {
-  wired_mspan body;   /* caller buffer; body.n is the body cap */
-  usz         len;    /* body bytes written so far */
-  u64         cl;     /* Content-Length value (has_cl) */
-  u64         left;   /* bytes left in the Content-Length body or chunk */
-  usz         ln;     /* bytes in line */
-  usz         blk;    /* header and trailer bytes so far */
-  u16         status; /* last status code seen */
-  u8          st;
-  u8          has_cl;
-  u8          has_te;
-  u8          http10; /* the status line said HTTP/1.0 */
-  u8          line[H1RESP_HDR_MAX];
+  wired_mspan body;   /**< caller buffer; body.n is the body cap */
+  usz         len;    /**< body bytes written so far */
+  u64         cl;     /**< Content-Length value (has_cl) */
+  u64         left;   /**< bytes left in the Content-Length body or chunk */
+  usz         ln;     /**< bytes in line */
+  usz         blk;    /**< header and trailer bytes so far */
+  u16         status; /**< last status code seen */
+  u8          st;     /**< parser state */
+  u8          has_cl; /**< a Content-Length field was seen */
+  u8          has_te; /**< Transfer-Encoding: chunked was seen */
+  u8          http10; /**< the status line said HTTP/1.0 */
+  u8          line[H1RESP_HDR_MAX]; /**< the line being read */
 } h1resp;
 
 /* Start a response whose body goes into body (body.n bytes at most). */

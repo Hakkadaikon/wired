@@ -18,20 +18,20 @@
 #define DNSSTUB_NOADDR (-2)
 #define DNSSTUB_PORT 53
 
-/* A name server: ip[0..4) for WIRED_AF_INET, ip[0..16) for WIRED_AF_INET6;
+/** A name server: ip[0..4) for WIRED_AF_INET, ip[0..16) for WIRED_AF_INET6;
  * port in host order. */
 typedef struct {
-  u8  ip[16];
-  u8  family;
-  u16 port;
+  u8  ip[16]; /**< address octets */
+  u8  family; /**< WIRED_AF_INET or WIRED_AF_INET6 */
+  u16 port;   /**< UDP port, host order */
 } dnsstub_ns;
 
-/* One in-flight query. */
+/** One in-flight query. */
 typedef struct {
-  i64 fd;          /* connected UDP socket, -1 when closed */
-  u64 deadline_ms; /* step fails once now_ms reaches it */
-  usz qlen;
-  u8  q[DNSMSG_QUERY_MAX]; /* the query sent, to check the response */
+  i64 fd;                  /**< connected UDP socket, -1 when closed */
+  u64 deadline_ms;         /**< step fails once now_ms reaches it */
+  usz qlen;                /**< bytes in q */
+  u8  q[DNSMSG_QUERY_MAX]; /**< the query sent, to check the response */
 } dnsstub;
 
 /* Open a socket to ns and send the qtype (A or AAAA) query for host.
@@ -57,5 +57,17 @@ void dnsstub_close(dnsstub* s);
  * IPv6, no scope), port 53. Returns 1, or 0 when there is no such line or
  * its address does not parse. */
 int dnsstub_resolvconf_first_ns(wired_span text, dnsstub_ns* ns);
+
+/** Application-facing name of dnsstub_resolvconf_first_ns: the first
+ * `nameserver` line of resolv.conf text (e.g. /etc/resolv.conf read with
+ * wired_fio_read) as the wired_https_opt name server, port 53.
+ * @param text the resolv.conf text
+ * @param ns   receives the name server
+ * @return 1, or 0 when there is no such line or its address does not
+ *   parse */
+static inline int wired_dnsstub_resolvconf_first_ns(
+    wired_span text, dnsstub_ns* ns) {
+  return dnsstub_resolvconf_first_ns(text, ns);
+}
 
 #endif
