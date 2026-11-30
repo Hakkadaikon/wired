@@ -209,6 +209,11 @@
 #include "app/nostr/nip98/nip98_replay.c"
 #include "app/nostr/nip98/nip98.c"
 #include "app/nostr/nip98/nip98_tag.c"
+#include "app/dns/dnsmsg/dnsmsg.c"
+#include "app/dns/dnsmsg/dnsmsg_parse.c"
+#include "app/dns/dnsmsg/dnsmsg_rr.c"
+#include "app/dns/dnsstub/dnsstub.c"
+#include "app/dns/dnsstub/dnsstub_resolvconf.c"
 #include "common/diag/error/error.c"
 #include "transport/stream/flow/flow/finalsize.c"
 #include "transport/stream/flow/flow/reassemble.c"
@@ -1424,6 +1429,8 @@
 #include "crypto/bip340_test.c"
 #include "app/nostrev_test.c"
 #include "app/nip98_test.c"
+#include "app/dnsmsg_test.c"
+#include "app/dnsstub_test.c"
 #include "app/chatroom_test.c"
 // clang-format on
 
@@ -1964,6 +1971,8 @@ int main(void) {
   test_bip340();
   test_nostrev();
   test_nip98();
+  test_dnsmsg();
+  test_dnsstub();
   test_chatroom();
   return TEST_REPORT();
 }
