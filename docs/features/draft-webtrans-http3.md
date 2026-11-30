@@ -281,6 +281,7 @@
   - test: `tests/app/srvrun_test.c` —
     `test_srvrun_wt_drain_rx_with_value_closes`
   - evidence: GOAWAY を送ると、`srvrun_send_wt_drain_all` が有効な各 WebTransport セッションに WT_DRAIN_SESSION カプセルを送り、各セッションの `wired_wt_session_drain` による ESTABLISHED->DRAINING の遷移を起こします。`wired_server_wt_drain_session` は 1 つのセッションを最大 1 回ドレインします。相手の WT_DRAIN_SESSION は `wt_on_session_draining` でアプリケーションに届き、値を持つ DRAIN はセッションを不正な形式として閉じます。
+  - evidence: SIGTERM で終了するハブは、MOQT の GOAWAY、HTTP/3 の GOAWAY、WT_DRAIN_SESSION(`80 00 78 ae 00`)を同じミリ秒に送りました。moqtail `af2bc0d` のクライアント(wtransport)はそのパケットに確認応答し、エラーなしで接続を閉じました([相互接続性の検証](../verification/interop.md) 2.9)。
 - [x] WTH3-049 (§4.7) WT_DRAIN_SESSION カプセルを送った、または受け取ったあとも、エンドポイントはそのセッションを使い続け、新しい WebTransport ストリームを開いてもよい(ドレインは通知にすぎず、セッションを終わらせるものではない)。
   - test: `tests/app/wt_session_test.c` —
     `test_drain_is_advisory_not_terminal`
@@ -539,7 +540,7 @@
     `test_srvrun_wt_shutdown_waits_for_connect_close`
   - test: `tests/app/srvrun_wtflow_test.c` —
     `test_srvrun_wt_shutdown_wait_ends_on_reset_or_closing`
-  - evidence: グレースフルシャットダウン(srvrun_loop)では、GOAWAY のドレインのあとにすべての生きているセッションに WT_CLOSE_SESSION を送り、相手がそれらの CONNECT ストリームを閉じるまで(上限は SRVRUN_WT_CLOSE_TICKS)処理を続けてから、H3_NO_ERROR の CONNECTION_CLOSE を送ります。エラーによるクローズは即座のままです。
+  - evidence: グレースフルシャットダウン(srvrun_loop)では、GOAWAY のドレインのあとにすべての生きているセッションに WT_CLOSE_SESSION を送り、相手がそれらの CONNECT ストリームを閉じるまで(上限は SRVRUN_WT_CLOSE_MS の 2 秒)処理を続けてから、H3_NO_ERROR の CONNECTION_CLOSE を送ります。エラーによるクローズは即座のままです。
 
 ## §8 セキュリティに関する考慮事項
 

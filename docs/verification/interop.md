@@ -215,6 +215,55 @@ wolfSSL の psk_key_exchange_modes は psk_ke と psk_dhe_ke の両方で、サ�
 
 取り直しの手順は `tasks/i317-reqstream/README.md` にある。結果は [RFC 9297 の台帳](../features/rfc9297.md)の 9297-024、[RFC 9114 の台帳](../features/rfc9114.md)の 9114-082、[RFC 9000 の台帳](../features/rfc9000.md)の 3.5 の行にある。
 
+### 2.9 moqtail と動かした MoQT のハブ
+
+moq-interop-runner には、データグラム、GOAWAY、WT_DRAIN_SESSION、PREFIX_OVERLAP、Track の切り替えのテストケースがない。2026-11-30 に moqtail `af2bc0d` の `apps/client`(draft-22、WebTransport)を、ホストのループバックでハブに対して動かした。
+
+ハブはハーネスのサーバー(`tasks/i316-moqt/server/main.c`)である。`examples/moqt_interop` に、`examples/moqt_chat` のハブの設定(Track の切り替え、SSTS、`newest_group_only`)と、SIGTERM で GOAWAY を送る処理(Timeout 2000 ms)を足した。`examples/moqt_chat` そのものは、ルームの NIP-98 の認可が moqtail の名前空間を通さないので使えない。
+
+| 実行 | moqtail が送ったもの | ハブの動作と moqtail の結果 | ログ |
+|---|---|---|---|
+| dg | パブリッシャーが OBJECT_DATAGRAM 18 個(型 0x00、0x02、0x04、Track Alias 7)。購読者は 1 秒後に SUBSCRIBE | 購読後の 14 個をバイト列のまま購読者へ中継した。購読者は 14 個を欠けと重複なしで受けた | `tasks/i316-moqt/runs/dg` |
+| goaway | パブリッシャーが Group を 250 ms ごとに送る。ハブに SIGTERM | 同じミリ秒に MOQT の GOAWAY(New Session URI `moqt://127.0.0.1:14481`)、HTTP/3 の GOAWAY、WT_DRAIN_SESSION を送った。moqtail は確認応答し、コード 0 で接続を閉じ、新しい URI へ移って公開を続けた | `tasks/i316-moqt/runs/goaway` |
+| timeout | goaway と同じ。パブリッシャーは GOAWAY を無視するよう改造した | GOAWAY の 3.05 秒後(Timeout 2000 ms と猶予 1000 ms の後)に、WT_CLOSE_SESSION の GOAWAY_TIMEOUT(0x10)で閉じた | `tasks/i316-moqt/runs/timeout` |
+| overlap | 1 つのセッションで SUBSCRIBE_NAMESPACE を 2 つ。`i316/a` と `i316/b`、次に `i316/a` と `i316/a/x` | 前者は 2 つとも REQUEST_OK、後者の 2 つ目は REQUEST_ERROR PREFIX_OVERLAP。moqtail のリレーも同じ応答だった | `tasks/i316-moqt/runs/overlap`、`runs/overlap-moqtail` |
+| soft、hard | パブリッシャー 2 つ(`hi`、`lo`)。購読者が 2 秒後に `hi` から `lo` へ SWITCH_FROM(Publish Done 付き) | `hi` は Group 4 の後に PUBLISH_DONE TRACK_ENDED(Stream Count 4)、`lo` は Group 5 から。購読者は 24 個の Object を欠けと重複なしで受けた | `tasks/i316-moqt/runs/soft`、`runs/hard` |
+
+timeout のパブリッシャーと overlap の 2 つ目のプレフィックスは、moqtail のクライアントに環境変数で切り替える 2 か所の改造を入れた(`I316_IGNORE_GOAWAY`、`I316_OVERLAP_PREFIX`)。ワイヤーの符号化には手を入れていない。
+
+実行ごとに、moqtail のパケットをキャプチャーの時刻の順にハブの入口へ通し直すテストを作った。srvrun が外すもの(WebTransport のストリームの合図、HTTP/3 のストリーム、データグラムの Quarter Stream ID)はキャプチャーからも外した。ハブが各セッションに送ったバイト列を、ライブのハブが moqtail に送ったものと比べる。
+
+| テスト | 確かめること |
+|---|---|
+| `test_moqtrun_moqtail_datagram` | 中継した 14 個のデータグラムと、両方のセッションへの応答がキャプチャーと同じ |
+| `test_moqtrun_moqtail_goaway` | 制御ストリームの GOAWAY のバイト列がキャプチャーと同じで、ハブはセッションを閉じない |
+| `test_moqtrun_moqtail_goaway_timeout` | GOAWAY のバイト列と、GOAWAY_TIMEOUT による 1 回だけのクローズ |
+| `test_moqtrun_moqtail_prefix_overlap` | 4 つの SUBSCRIBE_NAMESPACE への応答のバイト列 |
+| `test_moqtrun_moqtail_switch` | Soft と Hard の両方で、購読者へのデータストリーム 9 本、SUBSCRIBE_OK、PUBLISH_DONE のバイト列。ハブのリセットは比べないので、Hard に固有の CANCELLED のリセットは固定していない(hard と soft の固定値は同じ) |
+| `test_srvrun_drain_over_counts_time_not_ticks`、`test_srvrun_wt_close_over_deadline` | ドレインと WT_CLOSE_SESSION の後の待ちが、ポーリングの回数ではなく単調時計の期限で終わる |
+
+次の 6 か所を 1 回の実行で同時に変えて、上のテストがすべて落ちることを確かめた。変更ごとに分けた実行はしていないので、表はその変更が当たる比較を示す。`test_srvrun_wt_close_over_deadline` はこの確認の後に足した。
+
+| 変更 | 当たる比較 |
+|---|---|
+| 中継するデータグラムを 1 バイト短くする | `test_moqtrun_moqtail_datagram` のデータグラムの長さとバイト列 |
+| GOAWAY の Timeout に 1 を足す | GOAWAY の Timeout のバイト `87 d0`(goaway と timeout) |
+| GOAWAY の期限切れのクローズを NO_ERROR にする | `test_moqtrun_moqtail_goaway_timeout` のクローズのコード 0x10 |
+| 同じセッションのプレフィックスをすべて重なりとみなす | 兄弟プレフィックスへの REQUEST_OK(誤ると `05 00 03 30 ...`) |
+| 「switched」の PUBLISH_DONE を 0x3 に戻す | `0b 00 03 02 04 00`(soft と hard) |
+| ドレインを 25 回のポーリングで打ち切る | `test_srvrun_drain_over_counts_time_not_ticks` の期限の手前 |
+
+この確認で、サーバーの不具合が 2 つ分かった。
+
+| 不具合 | 直し方 |
+|---|---|
+| シャットダウンのドレインが 200 ms のポーリング 25 回で終わる。ポーリングはデータグラムが届くたびに早く終わるので、送り続けるパブリッシャーがいると GOAWAY の 1.75 秒後に WT_CLOSE_SESSION(コード 0)で切った。2000 ms の GOAWAY Timeout は効かなかった | ドレインを `SRVRUN_DRAIN_MS`(5 秒)、WT_CLOSE_SESSION の後の待ちを `SRVRUN_WT_CLOSE_MS`(2 秒)の単調時計の期限で区切る |
+| 切り替えの PUBLISH_DONE を 0x3 で送る。moqtail は `ba39077` で 0x3(SUBSCRIPTION_ENDED)を外し、今は TRACK_ENDED を送る。moqtail の購読者は 0x3 を INTERNAL_ERROR として読んだ | 古い購読を TRACK_ENDED で終える |
+
+moxygen は、公開されているイメージにリレーとランナー用のテストクライアントしかなく、ここで使えるクライアントがない。PREFIX_OVERLAP の読み方だけ、moxygen `69266dd` の `MoQRelay::hasOverlappingSubscription` のコードで確かめた。祖先か子孫のプレフィックスだけを重なりとする。
+
+取り直しの手順は `tasks/i316-moqt/README.md` にある。結果は [draft-22 の台帳](../features/draft-moq-transport-22.md)の MQ22-187、MQ22-188、MQ22-192、MQ22-233、MQ22-X06〜X13 の行と、[WebTransport over HTTP/3 の台帳](../features/draft-webtrans-http3.md)の WTH3-048 の行にある。
+
 ## 3. QUIC のテストケース(サーバー: wired、クライアント: quic-go)
 
 ほかのクライアントで結果が違う場合は備考に書く。
@@ -385,7 +434,7 @@ mvfst は、クライアントのイメージを取得できず、2026-11-17 の
 | クライアント証明書(RSA、ECDSA P-256、Ed25519) | quic-go v0.62.0(Go の crypto/tls) | 3 種とも検証して 200。信頼しない CA の Ed25519 は `bad_certificate`、証明書なしは `certificate_required` | ハーネスと出力は `tasks/f06-peer-checks/`(`client-final.log`)。ngtcp2 クライアントでの確認は 2.5 |
 | QUIC ビットのグリース([RFC 9287](../features/rfc9287.md)) | quinn(grease_quic_bit を広告する) | `handshake`、`transfer` とも ✓。`transfer` で wired が送ったショートヘッダー 7,657 個のうち 3,828 個が QUIC ビット 0 | `logs_2026-11-18T13:31:03`(pcap の先頭バイトを数えた) |
 | リクエストの優先度([RFC 9218](../features/rfc9218.md)) | quic-go v0.62.0。`priority: u=7` の GET 3 本のあと、300 ms 遅れて `u=0` の GET 1 本。20 Mbps のユーザー空間の中継を挟む | u=0 は u=7 の 1 本を追い越す。全部 u=3 の対照では最後に終わる | `tasks/f06-peer-checks/prio/prio-shaped-after.log` |
-| MoQT の Track 切り替え(SWITCH_FROM の Hard) | moqtail `7412a2f` の `apps/client`(WebTransport、draft-22) | 切り替えのあとも新しい Track の Object を欠けずに受け取った。Soft と SSTS は動かしていない([MoQT の Track 切り替えの既知の制限](../security/limitations/moqt-switching.md) 2.1) | `tasks/f07-moqtail/` |
+| MoQT の Track 切り替え(SWITCH_FROM の Hard) | moqtail `7412a2f` の `apps/client`(WebTransport、draft-22) | 切り替えのあとも新しい Track の Object を欠けずに受け取った。Soft も含めた固定は 2.9、SSTS は動かしていない([MoQT の Track 切り替えの既知の制限](../security/limitations/moqt-switching.md) 2.1) | `tasks/f07-moqtail/` |
 | AF_XDP の経路(wired が IP/UDP ヘッダーを自分で組み立てるカーネルバイパスの経路) | quic-go(ランナーのイメージ)。サーバーは `SERVER_PARAMS=af_xdp` で eth0 の AF_XDP(汎用モード)に切り替え、クライアントのパケットは模擬ネットワークを通る | `handshake`、`transfer`、`http3` とも ✓。CI の `AF_XDP` ワークフローの `interop` ジョブで毎回実行する | 実行 44375728547 のアーティファクト `interop-af-xdp` |
 
 - Ed25519 で署名した証明書のチェーンは、この確認で検証できないと分かり、`f26e88fc2` で直した。
@@ -399,3 +448,4 @@ mvfst は、クライアントのイメージを取得できず、2026-11-17 の
 - RSA-PSS と ECDSA P-384/P-521 の証明書は、実際のピアに対して試していない。PRIORITY_UPDATE フレームは、送るクライアントが手元になく、単体テストだけである。
 - psk_ke だけを挙げる ClientHello と、signature_algorithms のない再開の ClientHello は、送るクライアントが手元になく、単体テストだけである(2.6)。
 - サードパーティのクライアントから受けたカプセルは WT_CLOSE_SESSION だけである。ブラウザーの WebTransport クライアントからのカプセルは試していない(2.8)。
+- MoQT の SSTS は、SSTS を送るクライアントが moqtail のブラウザーのプレイヤーしかなく、第三者の相手と動かしていない。ピアからの WT_DRAIN_SESSION と、moxygen のクライアントとの実行もない(2.9)。

@@ -1240,7 +1240,9 @@ draft-22 では、購読者は、すでに購読している Track の範囲を�
   - test: `tests/app/moqtrun_ns_test.c` — `test_moqtrun_ns_multiple_publishers`
   - test: `tests/app/moqtrun_ns_test.c` — `test_moqtrun_ns_prefix_overlap`
   - test: `tests/app/moqtrun_ns_test.c` — `test_moqtrun_ns_sibling_prefixes_not_overlap`
-  - evidence: PREFIX_OVERLAP は「片方がもう片方のフィールド単位のプレフィックスである(等しい場合と空のプレフィックスを含む)」ときだけ重なりとみなします。「shares a common prefix」の解釈は第三者の実装での確認待ちです。
+  - test: `tests/app/moqtrun_rawpeer_test.c` —
+    `test_moqtrun_moqtail_prefix_overlap`
+  - evidence: PREFIX_OVERLAP は「片方がもう片方のフィールド単位のプレフィックスである(等しい場合と空のプレフィックスを含む)」ときだけ重なりとみなします。moqtail `af2bc0d` のリレー(`namespace_prefixes_overlap`)と moxygen `69266dd` のリレー(`hasOverlappingSubscription`)も同じ読み方です。moqtail のクライアントの `i316/a` と `i316/b` は両方受け入れ、`i316/a` と `i316/a/x` は PREFIX_OVERLAP で拒否しました。moqtail のリレーも同じ応答でした([相互接続性の検証](../verification/interop.md) 2.9)。NAMESPACE と NAMESPACE_DONE の配送は、第三者の相手でまだ起こしていません。
 
 ## ハブのリレー: GOAWAY と PUBLISH_DONE
 
@@ -1251,7 +1253,12 @@ draft-22 では、購読者は、すでに購読している Track の範囲を�
   - test: `tests/app/moqtrun_drain_test.c` —
     `test_moqtrun_goaway_timeout_flush_then_close`
   - test: `tests/app/moqtrun_drain_test.c` — `test_moqtrun_goaway_retried_on_tick`
-  - evidence: io テーブルに対する単体テストだけです。GOAWAY とドレインの手順を、サードパーティの MOQT のピアと動かしたことはまだありません。
+  - test: `tests/app/moqtrun_rawpeer_test.c` — `test_moqtrun_moqtail_goaway`
+  - test: `tests/app/moqtrun_rawpeer_test.c` —
+    `test_moqtrun_moqtail_goaway_timeout`
+  - test: `tests/app/srvrun_test.c` —
+    `test_srvrun_drain_over_counts_time_not_ticks`
+  - evidence: moqtail `af2bc0d` のパブリッシャーは GOAWAY の New Session URI へ移って公開を続けました。GOAWAY を無視するよう改造したパブリッシャーは、2000 ms の Timeout と猶予の後に GOAWAY_TIMEOUT で閉じられました([相互接続性の検証](../verification/interop.md) 2.9)。固定したのは、1 つのセッションへの GOAWAY 1 回と GOAWAY_TIMEOUT のクローズです。GOAWAY の後のリクエストの GOING_AWAY での拒否、期限切れのときの PUBLISH_DONE、処理中のリクエストへの応答は、第三者の相手で起こしていません(`moqtrun_drain_test.c` だけ)。
 - [x] MQ22-189 ピアからの 2 回目の GOAWAY や、クライアントからの New Session URI を含む GOAWAY を受信したら、プロトコル違反でセッションを閉じなければならない。
   - test: `tests/app/moqtrun_drain_test.c` — `test_moqtrun_peer_goaway_twice`
   - test: `tests/app/moqtrun_drain_test.c` — `test_moqtrun_peer_goaway_uri`
@@ -1261,7 +1268,7 @@ draft-22 では、購読者は、すでに購読している Track の範囲を�
   - test: `tests/app/moqtrun_drain_test.c` — `test_moqtrun_done_track_ended`
 - [~] MQ22-191 ピアからの WebTransport の WT_DRAIN_SESSION(`wired_moqt_on_session_draining`)は、そのセッションについてだけ MOQT の GOAWAY の手順を始めなければならない。
   - test: `tests/app/moqtrun_drain_test.c` — `test_moqtrun_drain_one_session`
-  - evidence: 単体テストだけです。実際のピアとはまだ動かしていません。
+  - evidence: 単体テストだけです。moqtail は WT_DRAIN_SESSION を送らないので、ピアからのドレインは動かしていません。ハブの終了時に送る側は moqtail と動かしました(WTH3-048)。
 
 ## ハブのリレー: Object Datagram
 
@@ -1272,12 +1279,15 @@ draft-22 では、購読者は、すでに購読している Track の範囲を�
   - test: `tests/app/moqtrun_test.c` —
     `test_moqtrun_dg_relays_to_all_three_subscribers`
   - test: `tests/app/moqtrun_test.c` — `test_moqtrun_dg_unknown_alias_counts_bad`
+  - test: `tests/app/moqtrun_rawpeer_test.c` — `test_moqtrun_moqtail_datagram`
 - [x] MQ22-233 (SS11.2.1) 実装は、OBJECT_DATAGRAM を、その Type Flags が選ぶフィールド(PROPERTIES 0x01、END_OF_GROUP 0x02、ZERO_OBJECT_ID 0x04、DEFAULT_PRIORITY 0x08、STATUS 0x20)とともにデコード・エンコードし、ビット 4、未規定のビット、END_OF_GROUP を伴う STATUS、Properties Length が 0 の PROPERTIES、Normal でないステータスでの Properties を違反に分類しなければならない。
   - test: `tests/app/moqdg_test.c` — `test_moqdg_type_valid_accepts`
   - test: `tests/app/moqdg_test.c` — `test_moqdg_type_valid_rejects`
   - test: `tests/app/moqdg_test.c` — `test_moqdg_take_props`
   - test: `tests/app/moqdg_test.c` — `test_moqdg_put_golden`
   - test: `tests/app/moqdg_test.c` — `test_moqdg_take_reject_golden`
+  - test: `tests/app/moqtrun_rawpeer_test.c` — `test_moqtrun_moqtail_datagram`
+  - evidence: moqtail `af2bc0d` のパブリッシャーの型 0x00、0x02、0x04 のデータグラム 18 個をデコードし、購読後の 14 個をそのまま moqtail の購読者へ中継しました([相互接続性の検証](../verification/interop.md) 2.9)。
 - [x] MQ22-234 (SS11, SS11.2.1) データグラムが未知の型か無効な Type Flags を持つ場合、ハブは PROTOCOL_VIOLATION でセッションを閉じなければならない。
   - test: `tests/app/moqtrun_sess_test.c` — `test_mtss_datagram_invalid_closes`
 
@@ -1391,7 +1401,7 @@ draft-22 では、購読者は、すでに購読している Track の範囲を�
 
 ここに挙げる項目は **draft-22 の要件ではありません。** 以下のコードポイントは、draft-22 ではどれも未割り当てです。これらは、2 つの実装が相互接続できるように moqtail(`ee9753c`)の値を使う、明示的に有効にする拡張を記述しています。上のカバレッジの行と、[機能の索引](README.md)の合計からは除いています。概要: [MoQT の Track 切り替え](moqt-track-switching.md)。
 
-どれも draft-22 のセッションに限られ、ハブが有効にしたとき(`wired_moqt_hub.switch_track`、`ssts_algs` / `ssts_alg_n`)にだけ動きます。ワイヤーの状況: コーデックは moqtail-rs の単体テストから写したバイトベクターで固定していて、ハブの振る舞いはプロセス内(ループバック)でしかテストしていません。**moqtail やほかのサードパーティの実装とは、まだ一度も動かしていません。** ワイヤー形式の規則(`.claude/rules/rfc-and-verification-layers.md`)により、ハブの項目は、テストが通っていても、そのような実行ができるまで `[~]` のままにします。
+どれも draft-22 のセッションに限られ、ハブが有効にしたとき(`wired_moqt_hub.switch_track`、`ssts_algs` / `ssts_alg_n`)にだけ動きます。ワイヤーの状況: コーデックは moqtail-rs の単体テストから写したバイトベクターで固定しています。SWITCH_FROM の Hard と Soft は moqtail `af2bc0d` のクライアントと動かし、ハブが送ったバイト列を `test_moqtrun_moqtail_switch` で固定しました([相互接続性の検証](../verification/interop.md) 2.9)。SSTS は第三者の実装と動かしていません。ワイヤー形式の規則(`.claude/rules/rfc-and-verification-layers.md`)により、第三者の実行を固定したテストのない項目は `[~]` のままにします。
 
 - [x] MQ22-X01 (0x24 SWITCH_FROM, codec) コーデックは、draft-22 に限り、SUBSCRIBE と REQUEST_UPDATE(購読)の SWITCH_FROM {Request ID, Mode 0 Hard / 1 Soft, Flags 0x80 Publish Done} をデコード・エンコードしなければならない。末尾の余分なバイト、未知の Mode、ほかの Flags のビットは違反とする。
   - test: `tests/app/moqctl_switch_test.c` —
@@ -1414,7 +1424,7 @@ draft-22 では、購読者は、すでに購読している Track の範囲を�
   - test: `tests/app/moqctl_switch_test.c` — `test_mcsw_ssts_absent`,
     `test_mcsw_ssts_two`, `test_mcsw_ssts_cap_keeps_known`,
     `test_mcsw_ssts_malformed`
-- [x] MQ22-X04 (コード 0x32、0x33、PUBLISH_DONE 0x3) コードポイントは moqtail のものと一致する。draft-22 では、`moqctl_request_error_for` は INVALID_SWITCH 0x32 と UNSUPPORTED_EXTENSION 0x33 をそのまま通す。PUBLISH_DONE の「switched」0x3 は、`moqctl_publish_done_for` が draft-22 でそれを TRACK_ENDED に写すので、直接書かなければならない。
+- [x] MQ22-X04 (コード 0x32、0x33、PUBLISH_DONE TRACK_ENDED) コードポイントは moqtail のものと一致する。draft-22 では、`moqctl_request_error_for` は INVALID_SWITCH 0x32 と UNSUPPORTED_EXTENSION 0x33 をそのまま通す。PUBLISH_DONE の「switched」は TRACK_ENDED 0x2 で送る(moqtail は `ba39077` で SUBSCRIPTION_ENDED 0x3 を外した)。
   - test: `tests/app/moqctl_switch_test.c` — `test_mcsw_codes`
   - note: draft-18/19 では 0x24 そのものが PROTOCOL_VIOLATION になる(MQ22-X05)ので、0x32 が draft-18/19 のセッションに届くことはありません。
 - [~] MQ22-X05 (オプトインの判定) `switch_track` が 0 か `ssts_alg_n` が 0 の場合、または draft-18/19 のセッションでは、0x24 か 0x41 を含む SUBSCRIBE は、拡張の導入前と同じく PROTOCOL_VIOLATION でセッションを閉じなければならない。
@@ -1424,7 +1434,7 @@ draft-22 では、購読者は、すでに購読している Track の範囲を�
   - test: `tests/app/moqtrun_ssts_test.c` — `test_moqtrun_ssts_off_violates`
   - test: `tests/app/moqtrun_ssts_test.c` —
     `test_moqtrun_ssts_nonmember_and_d19`
-- [~] MQ22-X06 (SWITCH_FROM の境界と有効化の判定、TS-1/TS-2) G = max(両方の Track の Largest) + 1 とする。古い購読は G−1 で終わり、新しい購読は {G, 0} から始まる。2 回配送される Group も、飛ばされる Group もない。
+- [x] MQ22-X06 (SWITCH_FROM の境界と有効化の判定、TS-1/TS-2) G = max(両方の Track の Largest) + 1 とする。古い購読は G−1 で終わり、新しい購読は {G, 0} から始まる。2 回配送される Group も、飛ばされる Group もない。
   - test: `tests/app/moqtrun_switch_test.c` —
     `test_moqtrun_switch_boundary_plus_one`,
     `test_moqtrun_switch_boundary_b_ahead`,
@@ -1432,6 +1442,8 @@ draft-22 では、購読者は、すでに購読している Track の範囲を�
     `test_moqtrun_switch_no_group_twice`, `test_moqtrun_switch_soft_no_gap`,
     `test_moqtrun_switch_reattach_keeps_bounds`,
     `test_moqtrun_switch_filter_update_keeps_bounds`
+  - test: `tests/app/moqtrun_rawpeer_test.c` — `test_moqtrun_moqtail_switch`
+  - evidence: moqtail `af2bc0d` の購読者が Soft と Hard で `hi` から `lo` へ切り替え、`hi` は Group 4 まで、`lo` は Group 5 から届きました(2026-11-30、`tasks/i316-moqt/runs/soft/`、`runs/hard/`)。
   - note: TLA+ の `TrackSwitch.tla`(`tasks/loopeng/moqt/TrackSwitch/`。git には含まない)。
 - [~] MQ22-X07 (Soft / Hard、TS-3/TS-4) Soft は、古い購読を G−1 まで送り切り、`WIRED_MOQTSW_SOFT_WAIT_MS` を過ぎたらあきらめる。Hard は、新しい Track の Group G(またはそれ以降)がハブに届いた時点、または新しい購読がなくなった時点で、古い購読の開いているストリームを CANCELLED でリセットする。
   - test: `tests/app/moqtrun_switch_test.c` —
@@ -1444,12 +1456,14 @@ draft-22 では、購読者は、すでに購読している Track の範囲を�
     `test_moqtrun_switch_hard_no_silent_gap`,
     `test_moqtrun_switch_hard_b_gone_cuts_old`,
     `test_moqtrun_switch_hard_datagram_b`
-- [~] MQ22-X08 (古い購読の終了、TS-5/TS-6) Publish Done があれば、古い購読は、最後のストリームの後に PUBLISH_DONE 0x3 をちょうど 1 つ受け取る。なければ、古い購読は一時停止され(ストリームはリセット、FORWARD 0、リクエストストリームは開いたまま、PUBLISH_DONE なし)、後の SWITCH_FROM でそこへ切り替え直せる。
+  - evidence: moqtail との Soft と Hard の実行は `test_moqtrun_moqtail_switch` で固定しています(MQ22-X06)。比べるのは送ったバイト列で、ハブのリセットは比べないので、Hard に固有の CANCELLED のリセットは固定していません(hard と soft の固定値は同じです)。Soft のあきらめ(`WIRED_MOQTSW_SOFT_WAIT_MS`)と、新しい購読がなくなったときの Hard の切断は、第三者の相手で起こしていません。
+- [~] MQ22-X08 (古い購読の終了、TS-5/TS-6) Publish Done があれば、古い購読は、最後のストリームの後に PUBLISH_DONE TRACK_ENDED をちょうど 1 つ受け取る。なければ、古い購読は一時停止され(ストリームはリセット、FORWARD 0、リクエストストリームは開いたまま、PUBLISH_DONE なし)、後の SWITCH_FROM でそこへ切り替え直せる。
   - test: `tests/app/moqtrun_switch_test.c` —
     `test_moqtrun_switch_no_flag_no_done`,
     `test_moqtrun_switch_done_once_track_ended`,
     `test_moqtrun_switch_hard_no_flag_suspends`,
     `test_moqtrun_switch_back`, `test_moqtrun_switch_no_leak`
+  - evidence: Publish Done 付きの切り替えは moqtail と動かし、PUBLISH_DONE TRACK_ENDED(Stream Count 4)を `test_moqtrun_moqtail_switch` で固定しています。Publish Done なしの一時停止は、第三者の相手で起こしていません。
 - [~] MQ22-X09 (拒否、TS-9) FORWARD を伴う SWITCH_FROM、自分自身や存在しないか終わった購読、同じ Track、ハブが所有する Track を名指す SWITCH_FROM、PUBLISH の更新に載った SWITCH_FROM、FILL_PARAMETERS を伴う SWITCH_FROM は、REQUEST_ERROR 0x32 で拒否し、何も変えない。
   - test: `tests/app/moqtrun_switch_test.c` —
     `test_moqtrun_switch_rejects_ended_old`,
@@ -1457,6 +1471,7 @@ draft-22 では、購読者は、すでに購読している Track の範囲を�
     `test_moqtrun_switch_publish_update_refused`,
     `test_moqtrun_switch_fill_refused`,
     `test_moqtrun_switch_ssts_member_refused`
+  - evidence: moqtail の CLI は不正な SWITCH_FROM を送れないので、拒否は第三者の相手で起こしていません。
 - [~] MQ22-X10 (SSTS negotiation and membership) ハブは 0x09 を draft-22 でだけ広告し、ネゴシエートしたアルゴリズムは 2 つのリストの共通部分とする。ネゴシエートしていないアルゴリズムを名指す割り当てや、すでに別のセットにある Track は、0x33 で拒否する。
   - test: `tests/app/moqtrun_ssts_test.c` — `test_moqtrun_ssts_setup_option`,
     `test_moqtrun_ssts_negotiation`,
@@ -1480,8 +1495,10 @@ draft-22 では、購読者は、すでに購読している Track の範囲を�
   - test: `tests/app/moqssts_test.c` — `test_moqssts`(moqtail のテストケースを移植)、例: `test_moqssts_rises_one_tier_per_five_clear_groups`、`test_moqssts_falls_one_tier_at_the_downshift_depth`、`test_moqssts_two_sets_of_the_same_rank_split_by_weight`
   - test: `tests/app/moqtrun_ssts_test.c` — `test_moqtrun_ssts_bp_upshift`,
     `test_moqtrun_ssts_bp_downshift`, `test_moqtrun_ssts_default_cap`
+  - evidence: SSTS を送るのは moqtail のブラウザーのプレイヤーだけで、ヘッドレスでは動かしていません。
 - [~] MQ22-X13 (相互接続性) moqtail(またはこれらのコードポイントを実装したほかの実装)とのサードパーティの相互接続性。
-  - evidence: moqtail `7412a2f` の `apps/client` を相手に、`examples/moqt_chat` のハブで SWITCH_FROM(Hard)の切り替えを動かしました([MoQT の Track 切り替えの既知の制限](../security/limitations/moqt-switching.md) 2.1)。Soft と SSTS は動かしていません。自動のテストはありません。
+  - test: `tests/app/moqtrun_rawpeer_test.c` — `test_moqtrun_moqtail_switch`
+  - evidence: moqtail `af2bc0d` の `apps/client` を相手に、SWITCH_FROM の Hard と Soft を動かし、ハブが送ったバイト列を固定しました([相互接続性の検証](../verification/interop.md) 2.9)。この実行で、PUBLISH_DONE の「switched」を moqtail が読む TRACK_ENDED に直しました。SSTS は動かしていません(MQ22-X12)。
 - 未実装: PUBLISH_OK / REQUEST_OK での SWITCHING_SET_ASSIGNMENT(moqtail は許している)と、講演で述べられた切り替えの促し、GOP の拡張、遅延の予算。後の 3 つは moqtail のコードにもない。
 
 ## 未実装
