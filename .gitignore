@@ -16,6 +16,7 @@
 /fuzz/fuzz_mp4frag
 /fuzz/fuzz_nostrev
 /fuzz/fuzz_nip98
+/fuzz/fuzz_dnsmsg
 /fuzz/crash-*
 /fuzz/leak-*
 /fuzz/oom-*
