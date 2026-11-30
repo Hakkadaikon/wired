@@ -133,11 +133,13 @@ void srvrun_start_wt_resource_status(
     srvrun_resp*                      r,
     const wired_wt_resource_decision* d);
 
-/* Shutdown waits (srvrun_recv.c): over once nothing is left to wait for or
+/* Shutdown waits (srvrun_recv_shut.c): over once nothing is left to wait for or
  * the monotonic clock reached end_ms. */
 int srvrun_drain_over(
     const srvrun_cfg* cfg, const srvrun_state* st, u64 end_ms);
 int srvrun_wt_close_over(
     const srvrun_cfg* cfg, const srvrun_state* st, u64 end_ms);
+/* GOAWAY, the bounded drain, WT close wait, then close what is still up. */
+void srvrun_shut_drain(const srvrun_cfg* cfg, srvrun_state* st, mmsg_buf* bufs);
 
 #endif

@@ -658,6 +658,7 @@
 #include "app/http3/server/srvrun/srvrun_rebind.c"
 #include "app/http3/server/srvrun/srvrun_reconfirm.c"
 #include "app/http3/server/srvrun/srvrun_recv.c"
+#include "app/http3/server/srvrun/srvrun_recv_shut.c"
 #include "app/http3/server/srvrun/srvrun_refuse.c"
 #include "app/http3/server/srvrun/srvrun_reload.c"
 #include "app/http3/server/srvrun/srvrun_req.c"
