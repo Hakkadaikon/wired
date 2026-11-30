@@ -32,7 +32,7 @@ guide の「現在の上限」は、アプリケーションが最初に突き�
 | 制限 | 影響を受ける人 | 文書 |
 |---|---|---|
 | 動作環境は Linux x86-64 だけ | ほかの OS と CPU | [プラットフォームと I/O](platform.md) |
-| クライアント役を出荷していない(TLS/QUIC/HTTP/3/WebTransport/MoQT) | クライアントが必要なアプリケーション | [対象外と予定なし](scope.md) |
+| QUIC のクライアント役を出荷していない(QUIC とその上の TLS/HTTP/3/WebTransport/MoQT)。クライアントとして動くのは TCP 上の HTTPS GET(`wired_https_*`)だけである | QUIC のクライアントが必要なアプリケーション | [対象外と予定なし](scope.md)、[HTTPS クライアント](https-client.md) |
 | 接続テーブルは通常のビルドで 4 接続(`WIRED_CONNTABLE_CAP`。interop のイメージは 64) | 多くの接続が必要なサーバー | [QUIC](quic.md)、[容量の上限](capacity.md) |
 | 固定のレスポンスの body は 1 回 15744 バイトまで | 大きなレスポンスを返すハンドラー | [HTTP/3 と WebTransport](http3.md) |
 | `ticket_key` のシードを共有すると、0-RTT はサーバーごとに 1 回リプレイできる | 複数のサーバーで早期データを受け付ける運用 | [QUIC](quic.md)、[TLS と暗号](crypto.md) |
@@ -46,6 +46,7 @@ guide の「現在の上限」は、アプリケーションが最初に突き�
 | MoQT の Filter Type 250 を Largest Object として受け付ける(仕様からの逸脱) | 250 の拒否を期待する相手 | [MoQT のドラフトと raw QUIC](moqt-drafts.md) |
 | Track 切り替えはループバックでしかテストしていない | 第三者の相手と組み合わせる人 | [MoQT の Track 切り替え](moqt-switching.md) |
 | MoQT の相互運用性はこのプロジェクト自身の実行による | 相互運用性の結果を読む人 | [テストと検証](testing.md) |
+| 外向きの HTTPS クライアントは GET だけで、TLS 1.3 の `TLS_AES_128_GCM_SHA256` と x25519 だけを話す | `wired_https_get` で外部のホストへ問い合わせるアプリケーション | [HTTPS クライアント](https-client.md) |
 | HTTP/3 のサーバープッシュとプロキシはない | プロキシやプッシュが必要なアプリケーション | [HTTP/3 と WebTransport](http3.md)、[対象外と予定なし](scope.md) |
 
 ## 4. 文書の一覧
@@ -58,6 +59,7 @@ guide の「現在の上限」は、アプリケーションが最初に突き�
 | [HTTP/3 と WebTransport](http3.md) | WebTransport、HTTP/3、QPACK |
 | [QUIC](quic.md) | 損失回復、パスと接続 ID、ECN と IP、0-RTT とトークンの記録 |
 | [TLS と暗号](crypto.md) | TLS 1.3、証明書、暗号プリミティブ |
+| [HTTPS クライアント](https-client.md) | 外向きの HTTPS GET、stub resolver、TCP 上の TLS クライアント、HTTP/1.1 のレスポンス、CA バンドル |
 | [プラットフォームと I/O](platform.md) | 動作環境、ソケット、AF_XDP、`printf` 互換関数 |
 | [容量の上限](capacity.md) | 固定長のテーブルとバッファーの一覧 |
 | [テストと検証](testing.md) | テストと検証の抜け、出荷するサーバーから呼ばれないライブラリコード |

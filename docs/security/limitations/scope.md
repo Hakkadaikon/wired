@@ -15,14 +15,14 @@
 
 | 項目 | 影響を受ける人 | 内容 | 参照 |
 |---|---|---|---|
-| クライアント役 | クライアントが必要なアプリケーション | クライアント側の TLS/QUIC/HTTP/3/WebTransport/MoQT の動作は出荷していない。クライアントのパケット処理、ClientHello の組み立て、Version Negotiation への反応、0-RTT のクライアントの規則、リダイレクトの追跡、WT-Available-Protocols の組み立てである。サーバーは受け取った Version Negotiation パケットを無視する | [rfc9000.md](../../features/rfc9000.md)、[rfc9368.md](../../features/rfc9368.md)、[rfc9369.md](../../features/rfc9369.md)、[rfc8999.md](../../features/rfc8999.md)、[draft-webtrans-http3.md](../../features/draft-webtrans-http3.md) の対象外 |
+| QUIC のクライアント役 | QUIC のクライアントが必要なアプリケーション | クライアント側の QUIC と、その上の TLS/HTTP/3/WebTransport/MoQT の動作は出荷していない。クライアントのパケット処理、QUIC 用の ClientHello の組み立て、Version Negotiation への反応、0-RTT のクライアントの規則、リダイレクトの追跡、WT-Available-Protocols の組み立てである。サーバーは受け取った Version Negotiation パケットを無視する。TCP 上の TLS 1.3 クライアント(`tlsc`)は `wired_https_*` のためだけにあり、制限は [HTTPS クライアント](https-client.md) にある | [rfc9000.md](../../features/rfc9000.md)、[rfc9368.md](../../features/rfc9368.md)、[rfc9369.md](../../features/rfc9369.md)、[rfc8999.md](../../features/rfc8999.md)、[draft-webtrans-http3.md](../../features/draft-webtrans-http3.md) の対象外 |
 | 仲介者とプロキシの動作 | プロキシが必要な運用 | HTTP のキャッシュ、Via/Forwarded、TCP への CONNECT、カプセルの表し直し、QPACK の再符号化、リレー同士の連携、Session Migration | 各台帳 |
 | 運用者向けの指針 | 運用者 | ロードバランサーの接続 ID によるルーティング、Alt-Svc、DSCP/QoS、NAT のタイムアウト、鍵のライフサイクル、プロトコルをまたぐ考慮事項とプライバシーの考慮事項(RFC 9312、RFC 9308、MoQT のセキュリティの節) | 各台帳 |
 | 従来の制御ストリームでの PUBLISH_DONE | 共有の制御ストリームで購読する購読者 | そうした購読は PUBLISH_DONE を受け取らない。このメッセージは draft-18/19/22 では Request ID を持たず(載っているリクエストストリームで購読を指す)、複数の購読が共有するストリームではどの購読が終わったかを示せない。ハブは代わりにその購読を残し、パブリッシャーが戻ったときに通知なしでつなぎ直す(`moqtrun_reattach_subs`) | `moqctl_publish_done` |
 | MoQT の URI と名前の表示 | クライアント | `moqt://` の URI を解析して参照先を引くことや、SVCB/HTTPS の DNS レコードでの名前解決はクライアントの関心事で、実装していない。名前は生のバイト列として比べ、人が読む形に表示しない | MoQT の台帳 |
 | Object のエンドツーエンド暗号化(SFRAME / Secure Objects) | エンドツーエンドの暗号化が必要なアプリケーション | 外部の仕組みである | [draft-moq-transport-22.md](../../features/draft-moq-transport-22.md) |
 | 失効と PKI の運用 | 証明書を管理する運用者 | CRL、OCSP、CA の発行規則、ピン留め、参照識別子の組み立ては呼び出し側の方針である | [rfc5280.md](../../features/rfc5280.md)、[rfc6125.md](../../features/rfc6125.md) |
-| 古い TLS | TLS 1.3 を使えないクライアント | TLS 1.2 以前、レコード層、KeyUpdate メッセージ、EndOfEarlyData、ミドルボックス互換モード。QUIC がこれらを置き換える | [rfc8446.md](../../features/rfc8446.md) |
+| 古い TLS と QUIC が置き換える部分 | TLS 1.3 を使えないクライアント | TLS 1.2 以前は実装していない。QUIC の経路ではレコード層、KeyUpdate メッセージ、EndOfEarlyData、ミドルボックス互換モードを使わない。QUIC がこれらを置き換える。レコード層(`tlsrec`)は TCP 上の `wired_https_*` だけが使い、そこでも KeyUpdate を受け取ると失敗する([HTTPS クライアント 3.4](https-client.md#34-ハンドシェイク後のメッセージは-newsessionticket-だけを受け付ける)) | [rfc8446.md](../../features/rfc8446.md) |
 
 MoQT について記録した、対象に戻す条件は次のとおりである。どれかが生じると、対応する対象外の項目が対象に戻る。
 

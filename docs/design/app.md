@@ -134,6 +134,8 @@ MoQT ハブ(`src/app/moqt/run/`)は、`wired_moqt_init` が用意するサーバ
 
 HTTP/3 のフレームと制御ストリーム、リクエストとレスポンスの組み立て、QPACK のエンコードとデコード、DATAGRAM、WebTransport、MoQT(WebTransport 上と生の QUIC 上)、生の QUIC のバインディング用ヘルパー、フラグメント化 MP4 の解析、Nostr のイベントと NIP-98 の検証。
 
+外向きの HTTPS GET(`src/app/https/`)と、それが使う stub resolver(`src/app/dns/`)、HTTP/1.1(`src/app/http1/`)もこの層にある。QUIC のストリームを使わず TCP の上で動く。設計は [HTTPS クライアント](https-client.md) にある。
+
 ## 11. ガイドの関連ページ
 
 | 内容 | ページ |

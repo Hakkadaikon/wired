@@ -42,3 +42,5 @@ QUIC の接続の設定は TLS の拡張に入れてハンドシェイクで運�
 ## 4. ドメイン
 
 ClientHello と ServerHello の組み立てと解析、鍵スケジュール、証明書と CertificateVerify の検証、鍵更新、トランスポートパラメーター拡張。
+
+TCP 上の TLS 1.3 のレコード層(`src/tls/record/`、`tlsrec`)とクライアント(`src/tls/handshake/roles/tcpclient/`、`tlsc`)もこの層にある。使うのは [HTTPS クライアント](https-client.md) だけで、QUIC の経路からは呼ばれない。
