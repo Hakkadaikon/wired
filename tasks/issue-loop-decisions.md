@@ -113,3 +113,14 @@ Format: date, issue, decision, why, who (user / coordinator).
   (halstead-check is not in the local three-point gate). Fix: move the drain
   helpers into a sibling file. From now on run halstead-check before pushing
   any src/ change. Coordinator.
+- 2026-12-01, #341 P1-P7 done (908154297..docs commit; plan closed). Review
+  calls taken: DNS ignores not-for-us datagrams (RFC 5452 9.1); IP text
+  parsers hoisted to common/bytes/iptext; prefix chain tries limited to
+  prefixes whose tail names a stored issuer (CPU bound); EE extension
+  allowlist; h1req refuses octets outside 0x21..0x7e; status line without a
+  reason accepted, obs-fold still rejected; User-Agent added; tls_seed test
+  seam kept out of the public struct; zeroed wired_https_req is idle;
+  nip05json skips numbers leniently (nesting > 8 still fails: accepted);
+  Alpine CA stage pinned by digest. Accepted regressions vs nip05d: TLS
+  1.2-only hosts, no result cache. Guide page split out as #348.
+  Coordinator.

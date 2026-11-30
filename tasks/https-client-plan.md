@@ -1,3 +1,5 @@
+closed (2026-12-01), successor: none (#348 tracks the guide page)
+
 # Native outbound HTTPS client (#341) — plan + ledger
 
 Legend: [ ] open, [~] partial (needs evidence), [x] done (commit + test name).
@@ -216,9 +218,9 @@ tcpc lands with P3 as its first rows; see P3.
 - [x] syscall-docs: read/close/socket/connect/sendto rows lose the nip05d client; read/openat/socket rows name the moqt_chat call sites (room_nip05_flags.c: CA bundle + resolv.conf, re-read once on failure for the error message; room_nip05.c through wired_https_get). Commit: aaa9f16e7
 
 ### P7 Docs + ledgers
-- [ ] docs/ https client page (Japanese): API, SSRF, trust bundle, limits
+- [x] docs/ https client page (Japanese): API, SSRF, trust bundle, limits. Commit: 43c9c7bef (docs/design/https-client.md, docs/security/limitations/https-client.md; scope.md and the limitations index updated). guide/ page tracked in #348
 - [x] tasks/moqt-chat-rooms.md: OD1 B done; P4 rows point here (done in P6). Commit: b7f59cbc5..aaa9f16e7
-- [ ] close #341; close this document
+- [x] close #341; close this document (2026-12-01)
 
 ## Risks
 - TLS 1.2-only hosts fail (a regression vs the Go nip05d, which spoke 1.2; accepted).
