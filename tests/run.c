@@ -206,6 +206,7 @@
 #include "app/nostr/event/nostrev_obj.c"
 #include "app/nostr/event/nostrev_tags.c"
 #include "app/nostr/event/nostrev_ser.c"
+#include "app/nostr/nip05/nip05json.c"
 #include "app/nostr/nip98/nip98_replay.c"
 #include "app/nostr/nip98/nip98.c"
 #include "app/nostr/nip98/nip98_tag.c"
@@ -1449,6 +1450,7 @@
 #include "crypto/secp256k1_test.c"
 #include "crypto/bip340_test.c"
 #include "app/nostrev_test.c"
+#include "app/nip05json_test.c"
 #include "app/nip98_test.c"
 #include "app/dnsmsg_test.c"
 #include "app/dnsstub_test.c"
@@ -1997,6 +1999,7 @@ int main(void) {
   test_secp256k1();
   test_bip340();
   test_nostrev();
+  test_nip05json();
   test_nip98();
   test_dnsmsg();
   test_dnsstub();
