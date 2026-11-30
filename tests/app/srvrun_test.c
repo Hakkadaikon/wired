@@ -5909,6 +5909,8 @@ typedef struct {
   int chal_max;   /* most PATH_CHALLENGEs seen in one packet */
   u8  dcid0;
   u8  retire_dcid0; /* DCID byte 0 of the packet carrying a RETIRE */
+  u64 retire_seq;   /* sequence number the last RETIRE retired */
+  u8  resp_dcid0;   /* DCID byte 0 of the packet carrying a PATH_RESPONSE */
   u16 port_be;
   usz len;
 } sr_rx;
@@ -5922,7 +5924,24 @@ static void sr_rx_note(sr_rx* r, const u8* pl, usz pll) {
                 sr_count_frames(pl, pll, FK_PING);
 }
 
-static sr_rx sr_drain(struct lp_fix* f, i64 fd) {
+/* The sequence number of the last RETIRE_CONNECTION_ID in pl (~0 if
+ * none). */
+static u64 sr_retire_seq(const u8* pl, usz pll) {
+  framewalk      it;
+  framewalk_item fr;
+  u64            seq = ~(u64)0;
+  framewalk_init(&it, pl, pll);
+  while (framewalk_next(&it, &fr)) {
+    if (frame_classify(fr.type) == FK_RETIRE_CONNECTION_ID) {
+      CHECK(retire_cid_decode(fr.start, fr.remaining, &seq) != 0);
+    }
+  }
+  return seq;
+}
+
+/* What fd received since the last drain, opening packets whose DCID is
+ * dcid_len bytes. */
+static sr_rx sr_drain_dcid(struct lp_fix* f, i64 fd, u8 dcid_len) {
   sr_rx r = {0};
   while (poll_wait_readable(fd, 0) > 0) {
     u8        pkt[1500];
@@ -5937,7 +5956,7 @@ static sr_rx sr_drain(struct lp_fix* f, i64 fd) {
     r.dcid0   = pkt[1];
     r.port_be = from.port_be;
     r.len     = (usz)n;
-    if (client_open_onertt(f, pkt, (usz)n, &pl, &pll) != 1) {
+    if (client_open_onertt_dcid(f, pkt, (usz)n, dcid_len, &pl, &pll) != 1) {
       continue;
     }
     if (sr_count_frames(pl, pll, FK_PATH_CHALLENGE)) {
@@ -5948,6 +5967,10 @@ static sr_rx sr_drain(struct lp_fix* f, i64 fd) {
     }
     if (sr_count_frames(pl, pll, FK_RETIRE_CONNECTION_ID)) {
       r.retire_dcid0 = pkt[1];
+      r.retire_seq   = sr_retire_seq(pl, pll);
+    }
+    if (sr_count_frames(pl, pll, FK_PATH_RESPONSE)) {
+      r.resp_dcid0 = pkt[1];
     }
     sr_rx_note(&r, pl, pll);
     if (r.n == 1) {
@@ -5955,6 +5978,10 @@ static sr_rx sr_drain(struct lp_fix* f, i64 fd) {
     }
   }
   return r;
+}
+
+static sr_rx sr_drain(struct lp_fix* f, i64 fd) {
+  return sr_drain_dcid(f, fd, 6);
 }
 
 /* RFC 9000 9.3/9.3.3: a migration challenges the new path and the path
@@ -6206,6 +6233,71 @@ static void test_srvrun_path_wire_retire_unused(void) {
     sr_serve_at(&f, &st, &a1, 7, wired_span_of(fr, fl));
   }
   CHECK(sr_drain(&f, n.bfd).retire == 1);
+  sr_net_close(&n);
+}
+
+/* The ngtcp2 client's first 1-RTT frames in a real connectionmigration run
+ * (quic-interop-runner, 2026-11-30, decrypted with its keys.log from
+ * logs_2026-11-30_i321_ngtcp2/wired_ngtcp2/connectionmigration/sim/
+ * trace_node_right.pcap): NEW_CONNECTION_ID seq 3, 2, 1, Retire Prior To 0,
+ * 17-byte IDs. The STREAM frame that followed is cut off. */
+static const u8 g_sr_ngtcp2_ncids[111] = {
+    0x18, 0x03, 0x00, 0x11, 0xb6, 0x7b, 0x2a, 0x07, 0x8c, 0xa4, 0xe6, 0x3d,
+    0xf5, 0x3b, 0x2f, 0xb7, 0xeb, 0x42, 0xaf, 0x0c, 0xb6, 0xa6, 0x14, 0x08,
+    0x71, 0x61, 0xbb, 0xa9, 0x17, 0x4b, 0xb0, 0xcb, 0xb8, 0x5a, 0xef, 0x6a,
+    0xfb, 0x18, 0x02, 0x00, 0x11, 0xde, 0x63, 0x92, 0xcf, 0xf1, 0x38, 0xc5,
+    0xbb, 0xef, 0xdf, 0xa1, 0x79, 0xe5, 0x4d, 0xbb, 0xce, 0x95, 0x30, 0xd9,
+    0x1e, 0xb5, 0xc9, 0xba, 0x92, 0x1a, 0xa0, 0xf4, 0xa1, 0xe2, 0x7d, 0x36,
+    0x6c, 0x53, 0x18, 0x01, 0x00, 0x11, 0x92, 0x2d, 0x8b, 0x22, 0x72, 0x6b,
+    0x8d, 0xaa, 0x5f, 0x11, 0xb6, 0x01, 0x6e, 0xd8, 0x8e, 0x72, 0x42, 0xd6,
+    0x64, 0xac, 0x87, 0x8f, 0x5f, 0xf0, 0x40, 0x5a, 0x4f, 0xef, 0x33, 0xd2,
+    0x28, 0x1e, 0x07};
+
+/* ngtcp2's Source Connection ID in the same run (the DCID of every server
+ * packet on the original path). */
+static const u8 g_sr_ngtcp2_scid[17] = {0x75, 0x26, 0x5a, 0xb5, 0xa2, 0xdd,
+                                        0xf1, 0x50, 0xf5, 0x0f, 0xf6, 0xe7,
+                                        0x6f, 0x6d, 0x62, 0xa6, 0x96};
+
+/* RFC 9000 9.5/5.1.2, replaying the same run: the ngtcp2 probe of the
+ * preferred address (its PATH_CHALLENGE a55fd98b...) is answered once, under
+ * its sequence-1 ID 922d8b22..., not the original path's ID 75265ab5...;
+ * once that path validates nothing uses sequence 1 any more, and the server
+ * retires it in a packet to 75265ab5... -- as the run's server did. */
+static void test_srvrun_path_wire_ngtcp2_trace(void) {
+  struct lp_fix f;
+  srvrun_conn   c;
+  conntable     table[WIRED_CONNTABLE_CAP];
+  sockaddr      old_peer, new_peer;
+  srvrun_state  st = {table, &c};
+  sr_net        n;
+  sr_rx         r;
+  u8 probe[9] = {0x1a, 0xa5, 0x5f, 0xd9, 0x8b, 0xe8, 0x7d, 0xf4, 0x01};
+  sr_path_setup(&c, &f, table, &old_peer, &new_peer);
+  sr_net_open(&n, &c);
+  /* ngtcp2's handshake ID (sequence 0) in that run, for the fixture's */
+  c.l.cli_scid_len = sizeof g_sr_ngtcp2_scid;
+  bytes_memcpy(c.l.cli_scid, g_sr_ngtcp2_scid, sizeof g_sr_ngtcp2_scid);
+  {
+    sr_arrival a0 = {&n.a, n.sfd, 0, 0, 0};
+    sr_arrival a2 = {&n.a, n.sfd, n.pfd, 1, 0};
+    u8         fr[64];
+    usz        fl;
+    sr_serve_at(&f, &st, &a0, 4, wired_span_of(g_sr_ngtcp2_ncids, 111));
+    (void)sr_drain_dcid(&f, n.afd, 17);
+    sr_serve_at(&f, &st, &a2, 5, wired_span_of(probe, sizeof probe));
+    r = sr_drain_dcid(&f, n.afd, 17);
+    CHECK(r.resp == 1 && r.resp_dcid0 == 0x92);
+    fl = path_encode(
+        fr, sizeof fr, FRAME_PATH_RESPONSE, sr_chal(&c, n.pfd, &n.a)->data);
+    sr_serve_at(&f, &st, &a2, 6, wired_span_of(fr, fl));
+  }
+  r = sr_drain_dcid(&f, n.afd, 17);
+  CHECK(r.retire == 1 && r.retire_seq == 1);
+  CHECK(r.retire_dcid0 == 0x75);
+  for (usz i = 0; i < PEERCID_CAP; i++) {
+    CHECK(!c.pcid.e[i].in_use || c.pcid.e[i].seq != 1);
+  }
   sr_net_close(&n);
 }
 
@@ -32472,6 +32564,7 @@ void test_srvrun(void) {
   test_srvrun_path_wire_probe_challenged_first();
   test_srvrun_path_wire_retire();
   test_srvrun_path_wire_retire_unused();
+  test_srvrun_path_wire_ngtcp2_trace();
   test_srvrun_path_wire_active_answer_non_probing();
   test_srvrun_path_retire_kept();
   test_srvrun_retired_cid_replenished();

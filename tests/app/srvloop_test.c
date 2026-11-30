@@ -856,16 +856,17 @@ static void test_srvloop_forged_finished_no_promote(void) {
   }
 }
 
-/* Client role: open a server-sealed 1-RTT packet with the peer SERVER_AP key
- * (the client's view) and view its raw frame payload. */
-static int client_open_onertt(
-    struct lp_fix* f, u8* pkt, usz len, const u8** pl, usz* pll) {
+/* Client role: open a server-sealed 1-RTT packet whose DCID is dcid_len
+ * bytes with the peer SERVER_AP key (the client's view) and view its raw
+ * frame payload. */
+static int client_open_onertt_dcid(
+    struct lp_fix* f, u8* pkt, usz len, u8 dcid_len, const u8** pl, usz* pll) {
   const initial_keys* k;
   aes128              hp;
   CHECK(keysched_get(&f->s.sched, KS_SERVER_AP, &k) == 1);
   aes128_init(&hp, k->hp);
   protect_keys           pk = {k, &hp, 0};
-  hspkt_onertt_open_desc d  = {wired_mspan_of(pkt, len), 6, 0};
+  hspkt_onertt_open_desc d  = {wired_mspan_of(pkt, len), dcid_len, 0};
   wired_span             v;
   if (!hspkt_onertt_open(&pk, &d, &v)) {
     return 0;
@@ -873,6 +874,12 @@ static int client_open_onertt(
   *pl  = v.p;
   *pll = v.n;
   return 1;
+}
+
+/* client_open_onertt_dcid for the fixture's 6-byte client ID. */
+static int client_open_onertt(
+    struct lp_fix* f, u8* pkt, usz len, const u8** pl, usz* pll) {
+  return client_open_onertt_dcid(f, pkt, len, 6, pl, pll);
 }
 
 /* The confirmation 1-RTT payload carries a STREAM frame on the server control
