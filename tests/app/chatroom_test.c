@@ -11,10 +11,15 @@
 #include "../../examples/moqt_chat/server/room_pend.c"
 #include "../../examples/moqt_chat/server/room_admit.c"
 #include "../../examples/moqt_chat/server/room_nip05.c"
+#include "../../examples/moqt_chat/server/room_nip05_flags.c"
 #include "../../examples/moqt_chat/server/room_server.c"
 // clang-format on
+#include "app/https/client/https_impl.h"
 #include "chatroom_fixtures.h"
+#include "common/bytes/util/be.h"
 #include "test.h"
+#include "test_sys.h"
+#include "transport/io/socket/io/udp.h"
 
 #define CHR_T 1732400000ULL /* the fixtures' created_at */
 #define CHR_RA "AAAAAAAAAAAAAAAAAAAAAA"
@@ -860,25 +865,6 @@ static void test_chatroom_tap_host_end(void) {
   CHECK(wired_cstr_eq(chr_close_why, "room-ended"));
 }
 
-static void test_chatroom_nip05_lines(void) {
-  static chatroom_nip05 c;
-  static const char     two[] = "ok\nfail mism";
-  chr_init();
-  chr_t.ask     = chatroom_nip05_ask;
-  chr_t.ask_ctx = &c;
-  chatroom_nip05_init(&c);
-  chr_enter(CHR_S(1), chr_create(CHR_RA, chrfx_pk1, "alice@d1.example", 0));
-  chr_enter(CHR_S(2), chr_create(CHR_RB, chrfx_pk2, "bob@d2.example", 0));
-  CHECK(c.q_n == 2);
-  CHECK(chr_same(c.out, "check alice@d1.example 1b84", 27));
-  chatroom_nip05_feed(&c, &chr_t, (const u8*)two, sizeof two - 1);
-  CHECK(chr_state(0) == CHATROOM_LIVE && chr_state(1) == CHATROOM_VERIFYING);
-  chatroom_nip05_feed(&c, &chr_t, (const u8*)"atch\n", 5);
-  CHECK(chr_state(1) == CHATROOM_FREE && c.q_n == 0);
-  chatroom_nip05_feed(&c, &chr_t, (const u8*)"ok\n", 3);
-  CHECK(chr_state(0) == CHATROOM_LIVE);
-}
-
 static void test_chatroom_goaway_uri(void) {
   char out[256];
   chr_live_a();
@@ -894,8 +880,8 @@ static void test_chatroom_goaway_uri(void) {
   CHECK(wired_cstr_eq(out, "https://h2/"));
 }
 
-/* A NIP-05 that could split the nip05d line is refused, and
- * nothing is written for it; a good one writes exactly one line. */
+/* A NIP-05 that could leave the URL's host or query is refused and no
+ * lookup is queued for it; a good one queues exactly its URL, lowercased. */
 static void test_chatroom_nip05_chars(void) {
   static chatroom_nip05    c;
   static const char* const bad[] = {
@@ -904,7 +890,6 @@ static void test_chatroom_nip05_chars(void) {
       "a%41@d1.x", "\xc3\xa9@d1.x", "a@d\xc3\xa9.x"};
   chatroom_who nul = chr_create(CHR_RA, chrfx_pk1, "", 0);
   chr_init();
-  chatroom_nip05_init(&c);
   chr_t.ask     = chatroom_nip05_ask;
   chr_t.ask_ctx = &c;
   for (usz i = 0; i < sizeof bad / sizeof bad[0]; i++) {
@@ -914,13 +899,177 @@ static void test_chatroom_nip05_chars(void) {
   }
   nul.nip05 = wired_span_of((const u8*)"a\0b@d1.x", 8); /* NUL inside */
   CHECK(chr_enter(CHR_S(1), nul) == CHATROOM_R_UNAUTHORIZED);
-  CHECK(c.out_n == 0 && c.q_n == 0);
+  CHECK(!c.ask[0].queued);
   CHECK(
       chr_enter(
           CHR_S(1), chr_create(CHR_RA, chrfx_pk1, "A.b_c-d@d-1.example", 0)) ==
       CHATROOM_R_NONE);
-  CHECK(c.q_n == 1 && c.out_n > 0);
-  CHECK(bytes_find(wired_span_of(c.out, c.out_n), 0, '\n') == c.out_n - 1);
+  CHECK(c.ask[0].queued && c.ask[0].nonce == chr_t.room[0].nonce);
+  CHECK(wired_cstr_eq(
+      c.ask[0].url, "https://d-1.example/.well-known/nostr.json?name=a.b_c-d"));
+  CHECK(c.ask[0].url_n == wired_cstr_len(c.ask[0].url));
+  CHECK(c.ask[0].local_n == 7);
+  CHECK(chr_same(c.ask[0].host, chrfx_pk1, CHATROOM_HOST_LEN));
+}
+
+static chatroom_nip05 chr_n5;
+
+/* Room A verifying, its lookup queued in chr_n5 (no resolver: 0.0.0.0). */
+static void chr_n5_room(const char* nip05) {
+  bytes_memset(&chr_n5, 0, sizeof chr_n5);
+  chr_init();
+  chr_t.log             = 0;
+  chr_t.ask             = chatroom_nip05_ask;
+  chr_t.ask_ctx         = &chr_n5;
+  chr_n5.opt.timeout_ms = CHATROOM_NIP05_TIMEOUT_MS;
+  chr_enter(CHR_S(1), chr_create(CHR_RA, chrfx_pk1, nip05, 0));
+}
+
+/* A finished lookup with status and body, as wired_https_step leaves it. */
+static void chr_n5_result(int res, u16 status, const char* body) {
+  wired_https_req* r   = &chr_n5.ask[0].req;
+  chr_n5.ask[0].queued = 0;
+  r->stage             = HTTPS_ST_END;
+  r->res               = res;
+  r->status            = status;
+  r->body              = wired_span_cstr(body);
+}
+
+static int chr_n5_verdict(int res, u16 status, const char* body) {
+  chr_n5_room("alice@d1.example");
+  chr_n5_result(res, status, body);
+  chatroom_nip05_poll(&chr_n5, &chr_t, 1001);
+  return chr_state(0);
+}
+
+/* {"names":{"<name>":"<key>"}} into out. */
+static const char* chr_n5_json(
+    char* out, usz cap, const char* name, const char* key) {
+  usz n = wired_cstr_append(out, cap, 0, wired_span_cstr("{\"names\":{\""));
+  n     = wired_cstr_append(out, cap, n, wired_span_cstr(name));
+  n     = wired_cstr_append(out, cap, n, wired_span_cstr("\":\""));
+  n     = wired_cstr_append(out, cap, n, wired_span_cstr(key));
+  wired_cstr_append(out, cap, n, wired_span_cstr("\"}}"));
+  return out;
+}
+
+/* Only a 200 whose names[local] is the room's host key verifies. */
+static void test_chatroom_nip05_verdicts(void) {
+  static char ok[128], other[128], wrong[128];
+  chr_n5_json(ok, sizeof ok, "alice", chrfx_pk1);
+  chr_n5_json(other, sizeof other, "bob", chrfx_pk1);
+  chr_n5_json(wrong, sizeof wrong, "alice", CHR_K4);
+  CHECK(chr_n5_verdict(WIRED_HTTPS_DONE, 200, ok) == CHATROOM_LIVE);
+  CHECK(chr_n5_verdict(WIRED_HTTPS_DONE, 204, ok) == CHATROOM_FREE);
+  CHECK(chr_n5_verdict(WIRED_HTTPS_ERR, 302, ok) == CHATROOM_FREE);
+  CHECK(chr_n5_verdict(WIRED_HTTPS_ERR, 0, ok) == CHATROOM_FREE);
+  /* a 200 whose body failed (cut short, too large) */
+  CHECK(chr_n5_verdict(WIRED_HTTPS_ERR, 200, ok) == CHATROOM_FREE);
+  CHECK(chr_n5_verdict(WIRED_HTTPS_DONE, 200, wrong) == CHATROOM_FREE);
+  CHECK(chr_n5_verdict(WIRED_HTTPS_DONE, 200, other) == CHATROOM_FREE);
+  CHECK(
+      chr_n5_verdict(WIRED_HTTPS_DONE, 200, "{\"names\":[]}") == CHATROOM_FREE);
+  CHECK(wired_cstr_eq(chr_close_why, "nip05-unverified"));
+}
+
+/* The logged reason: bad JSON, no such name and another key apart. */
+static int chr_n5_rank(int res, u16 status, const char* body) {
+  chr_n5_room("alice@d1.example");
+  chr_n5_result(res, status, body);
+  return chatroom_nip05_rank(&chr_n5, &chr_n5.ask[0]);
+}
+
+/* The hex compare is exact, as nip05d's (the room's key is lowercase), so
+ * an uppercase key in nostr.json does not verify. */
+static void test_chatroom_nip05_ranks(void) {
+  static char ok[128], upper[128], other[128];
+  static char up_pk[CHATROOM_HOST_LEN + 1];
+  for (usz i = 0; i < CHATROOM_HOST_LEN; i++) {
+    up_pk[i] = (char)(chrfx_pk1[i] >= 'a' ? chrfx_pk1[i] - 0x20 : chrfx_pk1[i]);
+  }
+  chr_n5_json(ok, sizeof ok, "alice", chrfx_pk1);
+  chr_n5_json(upper, sizeof upper, "alice", up_pk);
+  chr_n5_json(other, sizeof other, "bob", chrfx_pk1);
+  CHECK(chr_n5_rank(WIRED_HTTPS_DONE, 200, ok) == 3);
+  CHECK(chr_n5_rank(WIRED_HTTPS_DONE, 200, upper) == 2);
+  CHECK(chr_n5_verdict(WIRED_HTTPS_DONE, 200, upper) == CHATROOM_FREE);
+  CHECK(chr_n5_rank(WIRED_HTTPS_DONE, 200, other) == 1);
+  CHECK(chr_n5_rank(WIRED_HTTPS_DONE, 200, "{\"names\":[]}") == 0);
+  CHECK(chr_n5_rank(WIRED_HTTPS_DONE, 204, ok) == -1);
+  CHECK(chr_n5_rank(WIRED_HTTPS_ERR, 200, ok) == -1);
+  CHECK(wired_cstr_eq(chatroom_nip05_whys[2 + 1], "mismatch"));
+  CHECK(wired_cstr_eq(chatroom_nip05_errs[WIRED_HTTPS_E_TIMEOUT], "timeout"));
+  CHECK(wired_cstr_eq(chatroom_nip05_errs[WIRED_HTTPS_E_STATUS], "status"));
+}
+
+/* A URL the client refuses (single-label domain) fails the room at the
+ * first poll, with no I/O. */
+static void test_chatroom_nip05_refused_url(void) {
+  chr_n5_room("alice@localhost");
+  CHECK(chr_n5.ask[0].queued);
+  chatroom_nip05_poll(&chr_n5, &chr_t, 1001);
+  CHECK(chr_state(0) == CHATROOM_FREE && !chr_n5.ask[0].queued);
+  CHECK(chr_n5.ask[0].req.err == WIRED_HTTPS_E_POLICY);
+}
+
+/* A silent UDP "name server" on 127.0.0.1 for chr_n5 (-1 if none). */
+static i64 chr_n5_silent_ns(void) {
+  static const u8 lo[4] = {127, 0, 0, 1};
+  sockaddr        sa;
+  u64             len = sizeof sa;
+  i64             fd  = wired_udp_socket();
+  wired_udp_addr(&sa, 0, lo);
+  if (fd < 0 || wired_udp_bind(fd, &sa) < 0) {
+    return -1;
+  }
+  syscall3(TEST_SYS_getsockname, fd, (i64)&sa, (i64)&len);
+  chr_n5.opt.ns = (dnsstub_ns){.family = WIRED_AF_INET, .ip = {127, 0, 0, 1}};
+  chr_n5.opt.ns.port = be_get_be16((const u8*)&sa.port_be);
+  return fd;
+}
+
+/* A running lookup is aborted (its DNS socket closed) once its room stops
+ * verifying; a pending one leaves the room verifying. */
+static void test_chatroom_nip05_abort_on_end(void) {
+  i64 fd;
+  chr_n5_room("alice@d1.example");
+  fd = chr_n5_silent_ns();
+  CHECK(fd >= 0);
+  chatroom_nip05_poll(&chr_n5, &chr_t, 1001);
+  CHECK(chr_state(0) == CHATROOM_VERIFYING && !chr_n5.ask[0].queued);
+  CHECK(chr_n5.ask[0].req.dns.fd >= 0);
+  chatroom_nip05_poll(&chr_n5, &chr_t, 1002);
+  CHECK(chr_state(0) == CHATROOM_VERIFYING && chr_n5.ask[0].req.dns.fd >= 0);
+  chatroom_tick(&chr_t, 1000 + CHATROOM_VERIFY_MS, CHR_T + 3);
+  CHECK(chr_state(0) == CHATROOM_FREE);
+  chatroom_nip05_poll(&chr_n5, &chr_t, 1000 + CHATROOM_VERIFY_MS);
+  CHECK(chr_n5.ask[0].req.dns.fd == -1);
+  CHECK(chr_n5.ask[0].req.res == WIRED_HTTPS_ERR);
+  CHECK(chr_n5.ask[0].req.err == WIRED_HTTPS_E_NONE);
+  wired_udp_close(fd);
+}
+
+/* A new ask on a slot whose lookup still runs (its room ended, the slot
+ * was taken again before the next poll): the poll aborts the old lookup
+ * before starting the new one, so the new DNS socket reuses the old,
+ * lowest free, descriptor and the old one is not leaked. */
+static void test_chatroom_nip05_reask_live_slot(void) {
+  i64 fd, old;
+  chr_n5_room("alice@d1.example");
+  fd = chr_n5_silent_ns();
+  CHECK(fd >= 0);
+  chatroom_nip05_poll(&chr_n5, &chr_t, 1001);
+  old = chr_n5.ask[0].req.dns.fd;
+  CHECK(old >= 0);
+  chatroom_verdict(&chr_t, 0, chr_t.room[0].nonce, 0);
+  chr_enter(CHR_S(1), chr_create(CHR_RB, chrfx_pk1, "alice@d1.example", 0));
+  CHECK(chr_state(0) == CHATROOM_VERIFYING);
+  CHECK(chr_n5.ask[0].queued && chr_n5.ask[0].nonce == chr_t.room[0].nonce);
+  chatroom_nip05_poll(&chr_n5, &chr_t, 1002);
+  CHECK(!chr_n5.ask[0].queued && chr_n5.ask[0].req.dns.fd == old);
+  CHECK(chr_state(0) == CHATROOM_VERIFYING);
+  wired_https_abort(&chr_n5.ask[0].req);
+  wired_udp_close(fd);
 }
 
 /* A wired-room mode other than open / auth is refused. */
@@ -1026,40 +1175,6 @@ static void test_chatroom_future_ended_replay(void) {
   CHECK(chr_state(0) == CHATROOM_LIVE);
 }
 
-/* Which syscall results keep the nip05d connection. */
-static void test_chatroom_nip05_fail_table(void) {
-  static chatroom_nip05 c;
-  static const i64      keep[] = {-WIRED_EAGAIN, -TCPC_EINPROGRESS, 0};
-  static const i64      drop[] = {-111 /* ECONNREFUSED */, -1 /* EOF */};
-  chatroom_nip05_init(&c);
-  for (usz i = 0; i < sizeof drop / sizeof drop[0]; i++) {
-    c.fd  = wired_arch_socket(WIRED_AF_INET, TCPC_SOCK_STREAM, 0);
-    c.q_n = 2, c.out_n = 3, c.in_n = 1;
-    for (usz k = 0; k < sizeof keep / sizeof keep[0]; k++) {
-      chatroom_nip05_fail(&c, keep[k]);
-    }
-    CHECK(c.fd >= 0 && c.q_n == 2 && c.out_n == 3 && c.in_n == 1);
-    chatroom_nip05_fail(&c, drop[i]);
-    CHECK(c.fd == -1 && c.q_n == 0 && c.out_n == 0 && c.in_n == 0);
-  }
-  CHECK(chatroom_nip05_err(0) == -1 && chatroom_nip05_err(5) == 5);
-}
-
-/* A full request queue drops the ask (that room times out). */
-static void test_chatroom_nip05_queue_full(void) {
-  static chatroom_nip05 c;
-  usz                   out;
-  chatroom_nip05_init(&c);
-  for (usz i = 0; i < CHATROOM_ASK_MAX; i++) {
-    chatroom_nip05_ask(
-        &c, 0, i, wired_span_cstr("a@d.x"), wired_span_cstr(chrfx_pk1));
-  }
-  out = c.out_n;
-  chatroom_nip05_ask(
-      &c, 1, 99, wired_span_cstr("a@d.x"), wired_span_cstr(chrfx_pk1));
-  CHECK(c.q_n == CHATROOM_ASK_MAX && c.out_n == out);
-}
-
 /* --public-url: one trailing '/' is dropped (in place); a path is refused
  * (the NIP-98 "u" is the URL plus the CONNECT :path). */
 static void test_chatroom_public_url(void) {
@@ -1075,19 +1190,27 @@ static void test_chatroom_public_url(void) {
   CHECK(!chatroom_public_url(u5) && !chatroom_public_url(u6));
 }
 
-/* --nip05 parsing: a port 1..65535, loopback (127/8) only. */
+/* --nip05-resolver / --nip05-e2e-pin parsing: a.b.c.d with a port
+ * 1..65535; the pin is loopback (127/8) only. */
 static void test_chatroom_port_parse(void) {
+  static wired_https_opt o;
+  u8                     ip[4] = {0};
+  u16                    port  = 0;
   CHECK(chat_port_of("4480") == 4480 && chat_port_of("65535") == 65535);
   CHECK(chat_port_of("65536") == 0 && chat_port_of("") == 0);
   CHECK(chat_port_of("12a") == 0 && chat_port_of("99999999999") == 0);
-  CHECK(chat_nip05_addr("127.0.0.1:4480") && chat_rooms_nip05.port == 4480);
-  CHECK(chat_rooms_nip05.ip[0] == 127 && chat_rooms_nip05.ip[3] == 1);
-  CHECK(chat_nip05_addr("127.9.9.9:1"));
-  CHECK(!chat_nip05_addr("127.0.0.1"));
-  CHECK(!chat_nip05_addr("10.0.0.1:4480"));
-  CHECK(!chat_nip05_addr("127.0.0.1:0"));
-  CHECK(!chat_nip05_addr("127.0.0.1:x"));
-  CHECK(!chat_nip05_addr("127.000.000.0001:1"));
+  CHECK(chat_ipv4_port("10.0.0.53:5353", ip, &port) && port == 5353);
+  CHECK(ip[0] == 10 && ip[3] == 53);
+  CHECK(!chat_ipv4_port("127.0.0.1", ip, &port));
+  CHECK(!chat_ipv4_port("127.0.0.1:0", ip, &port));
+  CHECK(!chat_ipv4_port("127.0.0.1:x", ip, &port));
+  CHECK(!chat_ipv4_port("127.000.000.0001:1", ip, &port));
+  CHECK(!chat_ipv4_port("::1:53", ip, &port));
+  CHECK(chat_pin_ok("127.0.0.1:4443", &o) && o.pin_port == 4443);
+  CHECK(o.pin_ip[0] == 127 && o.pin_ip[3] == 1);
+  CHECK(chat_pin_ok("127.9.9.9:1", &o));
+  CHECK(!chat_pin_ok("10.0.0.1:4443", &o));
+  CHECK(!chat_pin_ok("127.0.0.1", &o));
 }
 
 /* An auth room by token: p2 creates B, pX joins with a token, a
@@ -1110,8 +1233,11 @@ void test_chatroom(void) {
   test_chatroom_tap_budget_apart();
   test_chatroom_host_future_ignored();
   test_chatroom_future_ended_replay();
-  test_chatroom_nip05_fail_table();
-  test_chatroom_nip05_queue_full();
+  test_chatroom_nip05_verdicts();
+  test_chatroom_nip05_refused_url();
+  test_chatroom_nip05_abort_on_end();
+  test_chatroom_nip05_reask_live_slot();
+  test_chatroom_nip05_ranks();
   test_chatroom_port_parse();
   test_chatroom_auth_room_token_join();
   test_chatroom_create_goes_live();
@@ -1154,6 +1280,5 @@ void test_chatroom(void) {
   test_chatroom_verify_cap();
   test_chatroom_token_codes();
   test_chatroom_tap_host_end();
-  test_chatroom_nip05_lines();
   test_chatroom_goaway_uri();
 }

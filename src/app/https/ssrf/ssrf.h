@@ -2,8 +2,7 @@
 #define APP_HTTPS_SSRF_SSRF_H
 
 /* Outbound HTTPS target policy (SSRF): which URLs and which resolved
- * addresses the client may reach. Ported from the moqt_chat nip05d rules
- * (validDomain and forbidden), see tasks/https-client-plan.md D7. */
+ * addresses the client may reach (tasks/https-client-plan.md D7). */
 
 #include "common/bytes/span/span.h"
 #include "common/platform/sys/syscall.h"
@@ -15,7 +14,7 @@
 /* An ASCII LDH host name: 1..253 octets, at least two labels, each label
  * 1..63 of a-z 0-9 '-' and not starting or ending with '-', the last label
  * not starting with a digit (so no IPv4 literal or 0x7f.1 form passes).
- * Upper case fails: the caller lower-cases (nip05d lower-cased too). No
+ * Upper case fails: the caller lower-cases. No
  * IDNA: a U-label fails, send the A-label. 1 ok. */
 int ssrf_host_ok(wired_span host);
 

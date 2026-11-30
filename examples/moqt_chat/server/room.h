@@ -10,13 +10,15 @@
  * room_tap.c   the Object tap: the host's 30313
  * room_pend.c  the CONNECT query, pending sessions (SETUP timeout), GOAWAY
  * room_admit.c the NIP-98 token at SETUP
- * room_nip05.c the line client of nip05d (loopback TCP, non-blocking)
+ * room_nip05.c the NIP-05 lookups (wired_https_get, non-blocking)
+ * room_nip05_flags.c the --nip05-* flags
  *
  * Sessions are closed only through chatroom_table.close (wired_moqt_close in
  * the server, a recorder in the tests), so the logic never needs a hub. */
 #ifndef MOQT_CHAT_ROOM_H
 #define MOQT_CHAT_ROOM_H
 
+#include "app/https/client/https.h"
 #include "app/moqt/ns/moqns.h"
 #include "app/moqt/run/moqtrun.h"
 #include "app/nostr/nip98/nip98.h"
@@ -228,6 +230,8 @@ void chatroom_end(chatroom_table* t, chatroom* r, chatroom_end_why why);
 
 /* --- room_life.c --- */
 void chatroom_tick(chatroom_table* t, u64 now_ms, u64 now_s);
+/* 1 while room slot is still verifying instance nonce. */
+int  chatroom_awaits(const chatroom_table* t, usz slot, u64 nonce);
 void chatroom_verdict(chatroom_table* t, usz slot, u64 nonce, int ok);
 /* A host-signed 30313 of r: ended or not, created_at. 1 when it would
  * change r (worth verifying), see chatroom_host. */
@@ -292,35 +296,45 @@ usz chatroom_goaway_uri(
     usz                     cap);
 
 /* --- room_nip05.c --- */
-typedef struct {
-  usz slot;
-  u64 nonce;
-} chatroom_asked;
+/* The whole lookup (DNS, TCP, TLS, HTTP), under CHATROOM_VERIFY_MS so a
+ * slow host ends as a failed lookup, not as the room's own timeout. */
+#define CHATROOM_NIP05_TIMEOUT_MS 2500
+/* nostr.json body cap, 64 KiB; a larger body fails the lookup. */
+#define CHATROOM_NIP05_BODY (64u * 1024u)
+/* "https://" + domain + "/.well-known/nostr.json?name=" + local + NUL. */
+#define CHATROOM_NIP05_URL (8 + 29 + CHATROOM_NIP05_MAX + 1)
 
-#define CHATROOM_ASK_MAX 16
-#define CHATROOM_ASK_LINE 512 /* nip05d's line limit */
-
-/* The nip05d client: requests queue in out, each answered line pops q. */
+/* One room slot's lookup: queued by the ask, started and stepped by the
+ * poll; zeroed is idle. */
 typedef struct {
-  i64            fd; /* -1: not connected */
-  u8             ip[4];
-  u16            port; /* 0: no resolver configured */
-  u8             out[CHATROOM_ASK_MAX * CHATROOM_ASK_LINE];
-  usz            out_n;
-  u8             in[CHATROOM_ASK_LINE];
-  usz            in_n;
-  chatroom_asked q[CHATROOM_ASK_MAX];
-  usz            q_n;
+  u8              queued;
+  u16             url_n, local_n; /* the local part ends url */
+  u64             nonce;
+  u8              host[CHATROOM_HOST_LEN];
+  char            url[CHATROOM_NIP05_URL];
+  u8              body[CHATROOM_NIP05_BODY];
+  wired_https_req req;
+} chatroom_lookup;
+
+/* The NIP-05 client: one HTTPS GET per verifying room, about 210 KiB per
+ * room, so static storage only. opt.body is set per request. */
+typedef struct {
+  wired_https_opt opt;
+  u8              json[CHATROOM_NIP05_BODY]; /* nip05json's decode buffer */
+  chatroom_lookup ask[WIRED_MOQT_CHAT_MAX_ROOMS];
 } chatroom_nip05;
 
-void chatroom_nip05_init(chatroom_nip05* c);
-/* chatroom_ask_fn (ctx = the client). */
+/* --nip05-ca, --nip05-resolver, --nip05-e2e-pin and the timeout into c's
+ * options (room_nip05_flags.c); dies on a bad flag, no trust anchor or no
+ * name server. */
+void chatroom_nip05_flags(chatroom_nip05* c, int argc, char** argv);
+/* chatroom_ask_fn (ctx = the client): queues the lookup of slot. */
 void chatroom_nip05_ask(
     void* ctx, usz slot, u64 nonce, wired_span nip05, wired_span pubkey);
-/* Feeds received bytes; each whole line is the verdict of the oldest ask. */
-void chatroom_nip05_feed(
-    chatroom_nip05* c, chatroom_table* t, const u8* p, usz n);
-/* Connects, writes and reads without blocking (from on_step). */
-void chatroom_nip05_poll(chatroom_nip05* c, chatroom_table* t);
+/* Starts queued lookups, steps running ones without blocking and hands
+ * each result to chatroom_verdict: only a 200 whose names[local] is the
+ * room's host key verifies. A lookup whose room stopped verifying (ended,
+ * timed out, slot reused) is aborted. From on_step. */
+void chatroom_nip05_poll(chatroom_nip05* c, chatroom_table* t, u64 now_ms);
 
 #endif

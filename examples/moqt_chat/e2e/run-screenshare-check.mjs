@@ -35,7 +35,6 @@
 
 import { spawn } from "node:child_process";
 import { writeFileSync } from "node:fs";
-import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import puppeteer from "puppeteer-core";
 import { arg, E2E_PORT, setServerUrl } from "./lib/args.mjs";
@@ -124,7 +123,7 @@ const summary = {
 	errors: [],
 };
 try {
-	rooms = await startRoomServices(path.dirname(logPath));
+	rooms = await startRoomServices();
 	hubLog.path = logPath;
 	writeFileSync(logPath, "");
 	server = await startServer({

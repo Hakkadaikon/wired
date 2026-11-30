@@ -68,7 +68,7 @@ void chatroom_tick(chatroom_table* t, u64 now_ms, u64 now_s) {
 /* A verdict counts only for the room instance it was asked
  * for, still verifying; late ones (after timeout, end, slot reuse, the
  * same id re-created) are dropped. */
-static int chatroom_awaits(const chatroom_table* t, usz slot, u64 nonce) {
+int chatroom_awaits(const chatroom_table* t, usz slot, u64 nonce) {
   return slot < WIRED_MOQT_CHAT_MAX_ROOMS &&
          t->room[slot].state == CHATROOM_VERIFYING &&
          t->room[slot].nonce == nonce;

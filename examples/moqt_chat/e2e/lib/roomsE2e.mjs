@@ -1,24 +1,29 @@
-// Rooms in e2e. The hub always runs rooms
-// (--public-url --nip05), so every run also starts a NIP-05 fixture
-// (HTTPS, self-signed, on loopback) and nip05d pointed at it with its
-// test-only -allow-host flag. A creator page gets a fake profile relay
-// (kind 0 with nip05) and creates the room through the Create room UI.
+// Rooms in e2e. The hub always runs rooms (--public-url) and checks
+// every creator's NIP-05 with its own HTTPS client, so every run also
+// starts the NIP-05 fixture: a test CA, an HTTPS server with a *.e2e.test
+// certificate it signed, serving nostr.json (Node/OpenSSL, the independent
+// peer for the hub's TLS 1.3 client), and a UDP DNS responder answering
+// 127.0.0.1 for every *.e2e.test name. The hub trusts only the test CA
+// (--nip05-ca), asks the responder (--nip05-resolver) and connects to the
+// HTTPS server's port (--nip05-e2e-pin). A creator page gets a fake
+// profile relay (kind 0 with nip05) and creates the room through the
+// Create room UI.
 //
 // Test key n has the NIP-05 user@k<n>.e2e.test: one domain per key, since
 // the hub allows one room per creator domain.
 
-import { execFileSync, spawn } from "node:child_process";
-import { appendFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { createSocket } from "node:dgram";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:https";
 import os from "node:os";
 import path from "node:path";
+import { createSecureContext } from "node:tls";
 import { fileURLToPath } from "node:url";
 import { finalizeEvent } from "nostr-tools/pure";
 import { defaultRoom, withDefaultRoom } from "./args.mjs";
 import { keyOf, nostrLogin, pubkeyOf, WAIT_MS } from "./nostrE2e.mjs";
 
-const e2eDir = path.dirname(path.dirname(new URL(import.meta.url).pathname));
-const NIP05D_BIN = path.join(e2eDir, "..", "nip05d", "nip05d");
 const FAKE_RELAY = "wss://relay.e2e.test/";
 
 export const nip05Of = (n) => `user@k${n}.e2e.test`;
@@ -30,82 +35,159 @@ export const hubLog = { path: process.env.WIRED_E2E_HUB_LOG ?? "" };
 /** The default room's host: a test key no scenario logs in with. */
 export const DEFAULT_HOST_KEY = 9;
 
-// nostr.json for user@k<n>.e2e.test: nip05d sends Host k<n>.e2e.test.
+/** How the fixture answers key n's nostr.json (setNip05): "ok" (its own
+ * key), "wrong" (another key's), "redirect" (302), "hang" (no reply);
+ * "untrusted" (a leaf from a CA the hub does not trust) and "wrong-name"
+ * (a trusted leaf for *.other.test) fail in TLS before any reply. */
+const nip05Modes = new Map();
+
+const fixtureReplies = {
+	ok: (res, n) => res.end(JSON.stringify({ names: { user: pubkeyOf(n) } })),
+	wrong: (res, n) =>
+		res.end(JSON.stringify({ names: { user: pubkeyOf(n + 1) } })),
+	redirect: (res) => {
+		res.statusCode = 302;
+		res.setHeader("location", "https://elsewhere.e2e.test/");
+		res.end();
+	},
+	hang: () => {},
+};
+
+const keyOfHost = (host) => Number(/^k(\d+)\.e2e\.test$/.exec(host)?.[1]);
+
+// nostr.json for user@k<n>.e2e.test: the hub sends Host k<n>.e2e.test.
 function fixtureReply(req, res) {
-	const n = Number(/^k(\d+)\.e2e\.test$/.exec(req.headers.host ?? "")?.[1]);
+	const n = keyOfHost(req.headers.host ?? "");
 	res.setHeader("content-type", "application/json");
-	res.end(JSON.stringify({ names: n ? { user: pubkeyOf(n) } : {} }));
+	if (!n || !req.url?.endsWith("/.well-known/nostr.json?name=user"))
+		return res.end(JSON.stringify({ names: {} }));
+	(fixtureReplies[nip05Modes.get(n)] ?? fixtureReplies.ok)(res, n);
 }
 
-async function startFixture() {
-	const dir = mkdtempSync(path.join(os.tmpdir(), "nip05-fixture-"));
-	const key = path.join(dir, "key.pem");
-	const cert = path.join(dir, "cert.pem");
-	execFileSync(
-		"openssl",
-		[
-			...["req", "-x509", "-newkey", "ec", "-pkeyopt"],
-			...["ec_paramgen_curve:prime256v1", "-nodes", "-days", "1"],
-			...["-subj", "/CN=e2e.test", "-keyout", key, "-out", cert],
-		],
-		{ stdio: "ignore" },
+const openssl = (...args) => execFileSync("openssl", args, { stdio: "ignore" });
+const EC = ["-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1"];
+
+// A self-signed CA <name>.pem / <name>.key in dir.
+function makeCa(f, name) {
+	openssl(
+		...["req", "-x509", ...EC, "-nodes", "-days", "2"],
+		...["-subj", `/CN=wired e2e ${name}`, "-keyout", f(`${name}.key`)],
+		...["-addext", "basicConstraints=critical,CA:TRUE"],
+		...["-addext", "keyUsage=critical,keyCertSign,cRLSign"],
+		...["-out", f(`${name}.pem`)],
 	);
+}
+
+// A serverAuth leaf <name>.pem / <name>.key for DNS:san, signed by ca.
+function makeLeaf(f, name, ca, san, serial) {
+	writeFileSync(
+		f(`${name}.ext`),
+		"basicConstraints=critical,CA:FALSE\n" +
+			"keyUsage=critical,digitalSignature\n" +
+			`extendedKeyUsage=serverAuth\nsubjectAltName=DNS:${san}\n`,
+	);
+	openssl(
+		...["req", "-new", ...EC, "-nodes", "-subj", `/CN=${name}`],
+		...["-keyout", f(`${name}.key`), "-out", f(`${name}.csr`)],
+	);
+	openssl(
+		...["x509", "-req", "-in", f(`${name}.csr`), "-CA", f(`${ca}.pem`)],
+		...["-CAkey", f(`${ca}.key`), "-set_serial", serial, "-days", "1"],
+		...["-sha256", "-extfile", f(`${name}.ext`), "-out", f(`${name}.pem`)],
+	);
+	return {
+		key: readFileSync(f(`${name}.key`)),
+		cert: readFileSync(f(`${name}.pem`)),
+	};
+}
+
+// The trusted test CA with a *.e2e.test leaf, a *.other.test leaf from
+// the same CA, and a *.e2e.test leaf from a second, untrusted CA.
+function makePki(dir) {
+	const f = (name) => path.join(dir, name);
+	makeCa(f, "ca");
+	makeCa(f, "ca2");
+	return {
+		ca: f("ca.pem"),
+		ok: makeLeaf(f, "leaf", "ca", "*.e2e.test", "2"),
+		"wrong-name": makeLeaf(f, "other", "ca", "*.other.test", "3"),
+		untrusted: makeLeaf(f, "stranger", "ca2", "*.e2e.test", "4"),
+	};
+}
+
+// RFC 1035 4.1: the reply to one query. A *.e2e.test A question gets one
+// answer, 127.0.0.1 (a pointer to the question name); anything else is
+// answered with no records.
+export function dnsReply(q) {
+	let i = 12;
+	while (i < q.length && q[i]) i += q[i] + 1;
+	const qend = i + 5; // the root byte, QTYPE, QCLASS
+	if (q.length < qend || q.readUInt16BE(4) !== 1) return null;
+	const labels = [];
+	for (let k = 12; q[k]; k += q[k] + 1)
+		labels.push(q.subarray(k + 1, k + 1 + q[k]).toString("latin1"));
+	const name = labels.join(".").toLowerCase();
+	const hit = q.readUInt16BE(i + 1) === 1 && name.endsWith(".e2e.test");
+	const head = Buffer.from(q.subarray(0, qend));
+	head.writeUInt16BE(0x8180, 2); // QR, RD, RA, NOERROR
+	head.writeUInt16BE(hit ? 1 : 0, 6);
+	head.writeUInt32BE(0, 8); // NSCOUNT, ARCOUNT
+	if (!hit) return head;
+	const rr = Buffer.from([
+		0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 127, 0, 0, 1,
+	]);
+	return Buffer.concat([head, rr]);
+}
+
+async function startDns() {
+	const sock = createSocket("udp4");
+	sock.on("message", (q, from) => {
+		const r = dnsReply(q);
+		if (r) sock.send(r, from.port, from.address);
+	});
+	await new Promise((r) => sock.bind(0, "127.0.0.1", r));
+	return sock;
+}
+
+// The certificate is picked by SNI, so a key's mode can make TLS fail.
+async function startFixture(dir) {
+	const pki = makePki(dir);
+	const ctx = (mode) => createSecureContext(pki[mode] ?? pki.ok);
 	const srv = createServer(
-		{ key: readFileSync(key), cert: readFileSync(cert) },
+		{
+			...pki.ok,
+			SNICallback: (name, cb) => cb(null, ctx(nip05Modes.get(keyOfHost(name)))),
+		},
 		fixtureReply,
 	);
 	await new Promise((r) => srv.listen(0, "127.0.0.1", r));
-	// The directory holds the fixture's private key: gone with the run.
+	return { srv, ca: pki.ca };
+}
+
+/** The NIP-05 fixture; `args(publicUrl)` are the hub's room flags
+ * (publicUrl: the scheme://host:port the creating page connects to, the
+ * NIP-98 "u"); setNip05(n, mode) changes how key n's lookup is answered. */
+export async function startRoomServices() {
+	// The directory holds the fixture's private keys: gone with the run.
+	const dir = mkdtempSync(path.join(os.tmpdir(), "nip05-fixture-"));
 	const removeDir = () => rmSync(dir, { recursive: true, force: true });
 	process.on("exit", removeDir);
-	srv.on("close", removeDir);
-	return srv;
-}
-
-// nip05d on a free loopback port; resolves its ip:port from its log line.
-function startNip05d(fixturePort, logPath) {
-	const proc = spawn(
-		NIP05D_BIN,
-		["-tcp", "127.0.0.1:0", "-allow-host", `127.0.0.1:${fixturePort}`],
-		{ stdio: ["ignore", "ignore", "pipe"] },
-	);
-	// A runner that dies without stop() must not leave nip05d behind.
-	process.on("exit", () => proc.kill());
-	let seen = "";
-	const addr = new Promise((resolve, reject) => {
-		proc.stderr.on("data", (chunk) => {
-			appendFileSync(logPath, chunk);
-			seen += chunk;
-			const m = /listening on (127\.0\.0\.1:\d+)/.exec(seen);
-			if (m) resolve(m[1]);
-		});
-		proc.on("exit", (code) => reject(new Error(`nip05d exited ${code}`)));
-	});
-	return { proc, addr };
-}
-
-/** The fixture and nip05d; `args(publicUrl)` are the hub's room flags
- * (publicUrl: the scheme://host:port the creating page connects to, the
- * NIP-98 "u"). */
-export async function startRoomServices(evidenceDir) {
-	const fixture = await startFixture();
-	const nip05d = startNip05d(
-		fixture.address().port,
-		path.join(evidenceDir, "nip05d.log"),
-	);
-	const addr = await nip05d.addr;
-	const stopNip05d = async () => {
-		if (nip05d.proc.exitCode !== null || nip05d.proc.signalCode) return;
-		const exited = new Promise((r) => nip05d.proc.once("exit", r));
-		nip05d.proc.kill("SIGTERM");
-		await exited;
-	};
+	const fixture = await startFixture(dir);
+	const dns = await startDns();
+	const addr = (port) => `127.0.0.1:${port}`;
 	return {
-		args: (publicUrl) => [...["--public-url", publicUrl], ...["--nip05", addr]],
-		stopNip05d,
+		args: (publicUrl) => [
+			...["--public-url", publicUrl],
+			...["--nip05-ca", fixture.ca],
+			...["--nip05-resolver", addr(dns.address().port)],
+			...["--nip05-e2e-pin", addr(fixture.srv.address().port)],
+		],
+		setNip05: (n, mode) => nip05Modes.set(n, mode),
 		async stop() {
-			await stopNip05d();
-			fixture.close();
+			dns.close();
+			fixture.srv.closeAllConnections();
+			await new Promise((r) => fixture.srv.close(r));
+			removeDir();
 		},
 	};
 }
@@ -313,10 +395,10 @@ export async function defaultRoomJoin(page, pageUrl) {
 }
 
 // `node roomsE2e.mjs <dir> <hub port>` (run.sh, run-voice.sh): starts the
-// fixture and nip05d, prints the hub's room flags on one line, and stops
-// both on SIGTERM.
+// NIP-05 fixture, prints the hub's room flags on one line, and stops it on
+// SIGTERM.
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-	const rooms = await startRoomServices(process.argv[2]);
+	const rooms = await startRoomServices();
 	console.log(rooms.args(`https://localhost:${process.argv[3]}`).join(" "));
 	process.on("SIGTERM", () => rooms.stop().then(() => process.exit(0)));
 }

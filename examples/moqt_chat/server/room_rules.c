@@ -103,7 +103,7 @@ static int chatroom_allowed(const chatroom_table* t, const chatroom_who* w) {
 }
 
 /* NIP-05 local part [A-Za-z0-9._-] and domain [A-Za-z0-9.-]: no byte that
- * could end or split the nip05d request line (no LF, space or '@'). */
+ * could leave the lookup URL's host or query (room_nip05.c). */
 static int chatroom_one_of(u8 c, const char* set) {
   wired_span s = wired_span_cstr(set);
   return bytes_find(s, 0, c) < s.n;

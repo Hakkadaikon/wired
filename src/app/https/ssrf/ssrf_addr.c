@@ -8,7 +8,7 @@ typedef struct {
   u8 bits;
 } ssrf_pfx;
 
-/* nip05d forbidden(): IsGlobalUnicast, IsPrivate and the denied list,
+/* Not global unicast, private, or in the denied list (Go net/netip terms),
  * flattened for IPv4. 255.255.255.255 falls in 240/4. */
 static const ssrf_pfx ssrf_v4_deny[] = {
     {{0, 0, 0, 0}, 8},      /* this network, 0.0.0.0 */

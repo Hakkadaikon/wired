@@ -3,8 +3,7 @@
  * scheme and authority the hub never sees.
  *
  *   --public-url https://host:4433   the URL clients connect to
- *   --nip05 127.0.0.1:4480           nip05d (loopback TCP); none: no room
- *                                    is ever verified
+ *   --nip05-ca / --nip05-resolver / --nip05-e2e-pin  room_nip05_flags.c
  *   --room-lifetime / --room-alone-timeout / --room-empty-grace <seconds>
  *   --room-allow <domain|pubkey-hex>[,...]  only these may create */
 
@@ -18,51 +17,6 @@ static wired_moqt_hub* chat_rooms_hub;
 static void chat_room_close(
     void* ctx, wired_wt_session* s, u32 code, wired_span reason) {
   wired_moqt_close((wired_moqt_hub*)ctx, s, code, reason);
-}
-
-/* One decimal digit more of a port; past 65535 it stays out of range. */
-static u32 chat_port_step(u32 p, u8 c) {
-  int d = ascii_dec(c);
-  return d < 0 || p > 65535 ? 1u << 20 : p * 10 + (u32)d;
-}
-
-/* s as a port 1..65535, else 0. */
-static u16 chat_port_of(const char* s) {
-  u32 p = 0;
-  for (; *s; s++) {
-    p = chat_port_step(p, (u8)*s);
-  }
-  return p <= 65535 ? (u16)p : 0;
-}
-
-/* nip05d must be on this host: 127/8 only (any process here can reach a
- * loopback port, but nothing off the box can). */
-static int chat_nip05_ip(const char* ip) {
-  return wired_cliargs_ipv4(ip, chat_rooms_nip05.ip) && chat_rooms_nip05.port &&
-         chat_rooms_nip05.ip[0] == 127;
-}
-
-/* "127.x.x.x:port" into the nip05d client; 0 when malformed. */
-static int chat_nip05_addr(const char* v) {
-  char ip[16];
-  ssz  colon = wired_span_find(wired_span_cstr(v), ':');
-  if (colon < 0 || colon >= (ssz)sizeof ip) {
-    return 0;
-  }
-  wired_span_to_cstr(ip, sizeof ip, wired_span_of((const u8*)v, (usz)colon));
-  chat_rooms_nip05.port = chat_port_of(v + colon + 1);
-  return chat_nip05_ip(ip);
-}
-
-static void chat_nip05_flag(int argc, char** argv) {
-  const char* v = wired_cliargs_str(argc, argv, "--nip05", 0);
-  if (!v) {
-    wired_log_str("moqt rooms: WARNING no --nip05: no room can be verified\n");
-    return;
-  }
-  if (!chat_nip05_addr(v)) {
-    wired_die("--nip05: expected 127.x.x.x:port (loopback only)\n");
-  }
 }
 
 /* A duration flag in seconds (> 0), as milliseconds. */
@@ -82,7 +36,7 @@ static void chat_room_flags(int argc, char** argv) {
   chat_rooms_tab.empty_ms =
       chat_room_secs(argc, argv, "--room-empty-grace", chat_rooms_tab.empty_ms);
   chat_rooms_tab.allow = wired_cliargs_str(argc, argv, "--room-allow", 0);
-  chat_nip05_flag(argc, argv);
+  chatroom_nip05_flags(&chat_rooms_nip05, argc, argv);
 }
 
 /* Admission, the three authorizers, and the tap on wired/moqt_chat for
@@ -120,7 +74,6 @@ void chat_rooms_setup(wired_moqt_hub* hub, int argc, char** argv) {
     wired_die("--public-url: scheme://host[:port] only, no path\n");
   }
   chatroom_init(&chat_rooms_tab);
-  chatroom_nip05_init(&chat_rooms_nip05);
   chat_rooms_tab.public_url = url;
   chat_rooms_tab.log        = 1;
   chat_rooms_tab.close      = chat_room_close;
@@ -143,7 +96,7 @@ void chat_rooms_closed(wired_wt_session* s) {
 
 void chat_rooms_step(u64 now_ms) {
   chatroom_tick(&chat_rooms_tab, now_ms, wired_clock_epoch_secs());
-  chatroom_nip05_poll(&chat_rooms_nip05, &chat_rooms_tab);
+  chatroom_nip05_poll(&chat_rooms_nip05, &chat_rooms_tab, now_ms);
 }
 
 static void chat_room_goaway(const chatroom* r, const char* uri, u64 timeout) {

@@ -4,8 +4,8 @@
 #include "common/bytes/util/bytes.h"
 #include "test.h"
 
-/* SSRF policy, ported from examples/moqt_chat/nip05d: the TestHandle
- * domain rows, TestDomain253Accepted and the TestForbidden table. */
+/* SSRF policy: the bad-domain rows, the 253-octet domain and the
+ * forbidden-address table of the former Go NIP-05 helper's tests. */
 
 static wired_span ssrft_s(const char* s) {
   return wired_span_of((const u8*)s, wired_cstr_len(s));
@@ -38,7 +38,7 @@ static void test_ssrf_url_scheme(void) {
   CHECK(!ssrft_url(""));
 }
 
-/* nip05d TestHandle bad-domain rows, as the URL authority */
+/* The bad-domain rows, as the URL authority */
 static void test_ssrf_url_authority(void) {
   CHECK(!ssrft_url("https://127.0.0.1/"));
   CHECK(!ssrft_url("https://[::1]/"));
@@ -97,7 +97,7 @@ static void test_ssrf_url_lengths(void) {
   CHECK(ssrf_host_ok(wired_span_of(ssrft_long + 1, 67))); /* label 63 */
 }
 
-/* 1 when the address text is forbidden (nip05d forbidden()). */
+/* 1 when the address text is forbidden. */
 static int ssrft_forbidden(const char* text) {
   sockaddr   sa = {0};
   wired_span s  = ssrft_s(text);

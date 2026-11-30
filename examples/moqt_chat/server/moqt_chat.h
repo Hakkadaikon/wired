@@ -33,7 +33,7 @@ void chat_rooms_setup(wired_moqt_hub* hub, int argc, char** argv);
 /* A new session with its CONNECT :path; the session is gone. */
 void chat_rooms_opened(wired_wt_session* s, wired_span path);
 void chat_rooms_closed(wired_wt_session* s);
-/* Room timers and the nip05d client, once per step. */
+/* Room timers and the NIP-05 lookups, once per step. */
 void chat_rooms_step(u64 now_ms);
 /* GOAWAY to each room member with uri plus its ?room=&host=. */
 void chat_rooms_goaway(const char* uri, u64 timeout_ms);

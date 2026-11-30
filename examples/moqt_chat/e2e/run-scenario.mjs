@@ -90,7 +90,7 @@ const launchRunner = () =>
 		],
 	});
 
-// Rooms: the NIP-05 fixture and nip05d, then the hub's room flags plus the
+// Rooms: the NIP-05 fixture, then the hub's room flags plus the
 // scenario's own (serverArgs, e.g. short --room-* durations). Started in
 // the try, so a failed start still stops what did start.
 hubLog.path = path.join(evidenceDir, "server.log");
@@ -102,7 +102,7 @@ let server;
 let browser;
 let outcome;
 try {
-	rooms = await startRoomServices(evidenceDir);
+	rooms = await startRoomServices();
 	server = await startHub(rooms);
 	browser = await launchRunner();
 	outcome = await mod.run({

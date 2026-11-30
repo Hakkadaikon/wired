@@ -1,158 +1,105 @@
-/* moqt_chat rooms: the nip05d client (examples/moqt_chat/nip05d/README.md
- * section 2). One loopback TCP connection, opened on demand, never
- * blocking: requests "check <name@domain> <pubkey>\n" queue in out, and
- * nip05d answers each in order, so each whole line is the verdict of the
- * oldest outstanding (slot, nonce). Only "ok" verifies; "fail" and
- * "unknown" end the room. nip05d echoes neither the name nor the key in its
- * reply, so lines match requests by order only (the protocol is left as
- * is); the (slot, nonce) still keeps a verdict to its room instance. A
- * broken connection drops every outstanding
- * request: those rooms reach the 3 s timeout and end nip05-unverified. */
+/* moqt_chat rooms: the NIP-05 lookups (room.h). Each verifying room gets
+ * one GET of https://<domain>/.well-known/nostr.json?name=<local> through
+ * the SDK's HTTPS client (wired_https_*), stepped from on_step; only a 200
+ * whose names[local] equals the room's host key verifies (NIP-05). The
+ * room's copy of the identifier is already lowercased and limited to
+ * [a-z0-9._-] @ [a-z0-9.-] (room_rules.c), so it is safe in the URL; the
+ * host is checked again by the client's SSRF policy. */
 
-#include "common/arch/sysops.h"
+#include "app/nostr/nip05/nip05json.h"
+#include "common/fmt/fmt.h"
 #include "room.h"
-#include "transport/io/socket/io/udp.h"
-#include "transport/io/socket/tcp/tcpc.h"
 
-/* The kernel's sockaddr_in. */
-typedef struct {
-  u16 family;
-  u16 port_be;
-  u8  addr[4];
-  u8  zero[8];
-} chatroom_sin;
-
-void chatroom_nip05_init(chatroom_nip05* c) {
-  bytes_memset(c, 0, sizeof *c);
-  c->fd = -1;
+static usz chatroom_nip05_url(char* url, wired_span nip05, usz at) {
+  wired_span domain = wired_span_of(nip05.p + at + 1, nip05.n - at - 1);
+  usz        n      = wired_cstr_append(
+      url, CHATROOM_NIP05_URL, 0, wired_span_cstr("https://"));
+  n = wired_cstr_append(url, CHATROOM_NIP05_URL, n, domain);
+  n = wired_cstr_append(
+      url, CHATROOM_NIP05_URL, n,
+      wired_span_cstr("/.well-known/nostr.json?name="));
+  return wired_cstr_append(
+      url, CHATROOM_NIP05_URL, n, wired_span_of(nip05.p, at));
 }
 
 void chatroom_nip05_ask(
     void* ctx, usz slot, u64 nonce, wired_span nip05, wired_span pubkey) {
-  chatroom_nip05* c = (chatroom_nip05*)ctx;
-  char            line[CHATROOM_ASK_LINE];
-  usz             n;
-  if (c->q_n >= CHATROOM_ASK_MAX) {
-    return; /* the room times out */
-  }
-  n = wired_cstr_append(line, sizeof line, 0, wired_span_cstr("check "));
-  n = wired_cstr_append(line, sizeof line, n, nip05);
-  n = wired_cstr_append(line, sizeof line, n, wired_span_cstr(" "));
-  n = wired_cstr_append(line, sizeof line, n, pubkey);
-  n = wired_cstr_append(line, sizeof line, n, wired_span_cstr("\n"));
-  bytes_memcpy(c->out + c->out_n, line, n);
-  c->out_n += n;
-  c->q[c->q_n++] = (chatroom_asked){slot, nonce};
+  chatroom_lookup* a  = &((chatroom_nip05*)ctx)->ask[slot];
+  usz              at = bytes_find(nip05, 0, '@');
+  a->nonce            = nonce;
+  a->local_n          = (u16)at;
+  a->url_n            = (u16)chatroom_nip05_url(a->url, nip05, at);
+  bytes_memcpy(a->host, pubkey.p, CHATROOM_HOST_LEN);
+  a->queued = 1;
 }
 
-static void chatroom_nip05_line(chatroom_nip05* c, chatroom_table* t) {
-  int            ok = wired_span_eq_cstr(wired_span_of(c->in, c->in_n), "ok");
-  chatroom_asked a  = c->q[0];
-  c->in_n           = 0;
-  if (!c->q_n) {
-    return;
-  }
-  c->q_n--;
-  bytes_move_down(c->q, c->q + 1, c->q_n * sizeof c->q[0]);
-  chatroom_verdict(t, a.slot, a.nonce, ok);
+static int chatroom_nip05_got(const chatroom_lookup* a) {
+  return a->req.res == WIRED_HTTPS_DONE && a->req.status == 200;
 }
 
-static void chatroom_nip05_byte(chatroom_nip05* c, chatroom_table* t, u8 b) {
-  if (b == '\n') {
-    chatroom_nip05_line(c, t);
-    return;
+/* wired_https_err as a log word, by value. */
+static const char* const chatroom_nip05_errs[] = {
+    "none",   "dns",  "connect",   "tls",     "cert",
+    "policy", "http", "too-large", "timeout", "status"};
+_Static_assert(
+    sizeof chatroom_nip05_errs / sizeof chatroom_nip05_errs[0] ==
+        WIRED_HTTPS_E_STATUS + 1,
+    "one word per wired_https_err");
+
+/* The verdict, rank + 1 indexing it: no 200 response, malformed JSON, no
+ * such name, another key, the room's host key. */
+static const char* const chatroom_nip05_whys[] = {
+    "fetch", "bad-json", "no-name", "mismatch", "ok"};
+
+/* -1 without a 200 response, else nip05json_lookup's -1 / 0 / 1 plus 1,
+ * and 3 when the name's value is the host key. */
+static int chatroom_nip05_rank(chatroom_nip05* c, const chatroom_lookup* a) {
+  wired_span v = {0, 0};
+  wired_span local =
+      wired_span_of((const u8*)a->url + a->url_n - a->local_n, a->local_n);
+  int r;
+  if (!chatroom_nip05_got(a)) {
+    return -1;
   }
-  if (c->in_n < sizeof c->in) {
-    c->in[c->in_n++] = b;
-  }
+  r = nip05json_lookup(a->req.body, local, c->json, sizeof c->json, &v);
+  return r + 1 +
+         (r == 1 &&
+          bytes_span_eq(v, wired_span_of(a->host, CHATROOM_HOST_LEN)));
 }
 
-void chatroom_nip05_feed(
-    chatroom_nip05* c, chatroom_table* t, const u8* p, usz n) {
-  for (usz i = 0; i < n; i++) {
-    chatroom_nip05_byte(c, t, p[i]);
+static void chatroom_nip05_done(chatroom_nip05* c, chatroom_table* t, usz i) {
+  chatroom_lookup* a    = &c->ask[i];
+  int              rank = chatroom_nip05_rank(c, a);
+  char             tail[64];
+  wired_snprintf(
+      tail, sizeof tail, "ok=%d why=%s err=%s status=%u", rank == 3,
+      chatroom_nip05_whys[rank + 1], chatroom_nip05_errs[a->req.err],
+      (u32)a->req.status);
+  chatroom_log(t, &t->room[i], "nip05", tail);
+  chatroom_verdict(t, i, a->nonce, rank == 3);
+}
+
+static void chatroom_nip05_run(
+    chatroom_nip05* c, chatroom_table* t, usz i, u64 now_ms) {
+  chatroom_lookup* a = &c->ask[i];
+  if (a->queued) {
+    c->opt.body = wired_mspan_of(a->body, sizeof a->body);
+    a->queued   = 0;
+    (void)wired_https_get(
+        &a->req, &c->opt, wired_span_of((const u8*)a->url, a->url_n),
+        now_ms); /* a refused URL ends at once: the step reports it */
   }
-}
-
-static int chatroom_nip05_transient(i64 err) {
-  return err == -WIRED_EAGAIN || err == -TCPC_EINPROGRESS;
-}
-
-/* A syscall result: success (>= 0), still connecting or nothing yet keeps
- * the connection; any error (EOF is passed as one) drops it with every
- * outstanding request. */
-static void chatroom_nip05_fail(chatroom_nip05* c, i64 err) {
-  if (err >= 0 || chatroom_nip05_transient(err)) {
-    return;
-  }
-  wired_arch_close(c->fd);
-  c->fd    = -1;
-  c->out_n = 0;
-  c->in_n  = 0;
-  c->q_n   = 0;
-}
-
-static void chatroom_nip05_connect(chatroom_nip05* c) {
-  chatroom_sin sa = {
-      WIRED_AF_INET, (u16)((c->port >> 8) | (c->port << 8)), {0}, {0}};
-  bytes_memcpy(sa.addr, c->ip, 4);
-  c->fd = wired_arch_socket(
-      WIRED_AF_INET, TCPC_SOCK_STREAM | WIRED_SOCK_NONBLOCK, 0);
-  if (c->fd >= 0) {
-    chatroom_nip05_fail(c, wired_arch_connect(c->fd, &sa, sizeof sa));
+  if (wired_https_step(&a->req, now_ms) != WIRED_HTTPS_PENDING) {
+    chatroom_nip05_done(c, t, i);
   }
 }
 
-/* A syscall result as an error: EOF (0) is one too. */
-static i64 chatroom_nip05_err(i64 n) { return n ? n : -1; }
-
-static void chatroom_nip05_send(chatroom_nip05* c) {
-  i64 n;
-  if (!c->out_n) {
-    return;
+void chatroom_nip05_poll(chatroom_nip05* c, chatroom_table* t, u64 now_ms) {
+  for (usz i = 0; i < WIRED_MOQT_CHAT_MAX_ROOMS; i++) {
+    if (chatroom_awaits(t, i, c->ask[i].nonce)) {
+      chatroom_nip05_run(c, t, i, now_ms);
+    } else {
+      wired_https_abort(&c->ask[i].req);
+    }
   }
-  n = wired_arch_sendto(c->fd, c->out, c->out_n, TCPC_MSG_NOSIGNAL, 0, 0);
-  if (n <= 0) {
-    chatroom_nip05_fail(c, chatroom_nip05_err(n));
-    return;
-  }
-  c->out_n -= (usz)n;
-  bytes_move_down(c->out, c->out + n, c->out_n);
-}
-
-static void chatroom_nip05_recv(chatroom_nip05* c, chatroom_table* t) {
-  /* zeroed: the analyzer cannot see read(2) fill it */
-  u8  buf[CHATROOM_ASK_LINE] = {0};
-  i64 n                      = wired_arch_read(c->fd, buf, sizeof buf);
-  if (n <= 0) {
-    chatroom_nip05_fail(c, chatroom_nip05_err(n));
-    return;
-  }
-  chatroom_nip05_feed(c, t, buf, (usz)n);
-}
-
-static void chatroom_nip05_io(chatroom_nip05* c, chatroom_table* t) {
-  if (c->fd < 0) {
-    return;
-  }
-  chatroom_nip05_send(c);
-  if (c->fd >= 0) {
-    chatroom_nip05_recv(c, t);
-  }
-}
-
-/* Work to do: a resolver is set and a request waits or a connection is
- * open (an idle one is read so its EOF is noticed). */
-static int chatroom_nip05_busy(const chatroom_nip05* c) {
-  return c->port && (c->q_n || c->fd >= 0);
-}
-
-void chatroom_nip05_poll(chatroom_nip05* c, chatroom_table* t) {
-  if (!chatroom_nip05_busy(c)) {
-    return;
-  }
-  if (c->fd < 0) {
-    chatroom_nip05_connect(c);
-  }
-  chatroom_nip05_io(c, t);
 }
