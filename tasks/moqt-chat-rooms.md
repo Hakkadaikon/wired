@@ -28,7 +28,7 @@ same line). Related: #340 (per-room containers, deferred).
 
 ## Open decision (needs the user)
 
-- [x] OD1 (decided 2026-11-24: A now — a Go helper process; B long term, tracked in #341) Who fetches `/.well-known/nostr.json` for NIP-05 (D4)? The
+- [x] OD1 (decided 2026-11-24: A now — a Go helper process; B long term, tracked in #341. B done 2026-12-01: the hub verifies through the SDK's wired_https_* client, nip05d deleted; tasks/https-client-plan.md P6, Commit: ) Who fetches `/.well-known/nostr.json` for NIP-05 (D4)? The
   libc-free SDK has no outbound HTTPS client (no DNS stub, no TCP TLS record
   layer, no HTTP/1.1). Verifying in the browser is not trustworthy (the
   client controls what it reports).
@@ -239,6 +239,7 @@ name before any check (low value: room ids are random).
 
 ### P0 decisions
 - [x] OD1 NIP-05 resolver option chosen: A (Go helper) now, B (native SDK HTTPS client) later in #341
+- [x] OD1 B: native SDK HTTPS client replaces nip05d (tasks/https-client-plan.md P6; s29-room-nip05 PASS 2026-12-01; commits 7b815f623..aaa9f16e7). Commit: 
 
 ### P1 frontend room links (no rebuild per host) — est. 0.5 day
 - [x] Room id + host from `?room=&host=`; namespace includes the room;
@@ -275,6 +276,7 @@ name before any check (low value: room ids are random).
 - [x] Docs: guide moqt/authorize (admit, close, tap) and concepts/responsibilities (en/ja), docs/features/draft-moq-transport.md, docs/security/protocols.md -- done (a92990472/90534740d)
 
 ### P4 NIP-05 resolver (Go helper, option A) — est. 1-1.5 days
+Superseded 2026-12-01 by OD1 B: nip05d is deleted; every row below now holds for the native client and is tracked in tasks/https-client-plan.md (SSRF: P5 ssrf_* rows; JSON lookup, 200-only, 2.5 s, abort: P6 rows). The Go test names below are history.
 - [x] https on 443 only; no IP literals / ports; domain <= 253, punycode (3f036b8c9; nip05d main_test.go)
 - [x] Connect only to the checked address (dial-time check; stops DNS (3f036b8c9; nip05d main_test.go)
       rebinding); refuse loopback, private, link-local, CGNAT, ULA,
@@ -283,8 +285,8 @@ name before any check (low value: room ids are random).
       concurrency cap; positive and negative cache
 - [x] Local part `[a-z0-9-_.]` lowercased, `_` root; value = 64-char (3f036b8c9; nip05d main_test.go)
       lowercase hex = pubkey
-- [~] Unix socket 0600 (or loopback TCP), unprivileged; build + lint in CI (3f036b8c9, e9dd8806e; CI build+test done — shipping next to the scratch image is left for P6/P8)
-      (examples.yml) and shipping next to the scratch image
+- [x] Unix socket 0600 (or loopback TCP), unprivileged; build + lint in CI (3f036b8c9, e9dd8806e; CI build+test done — shipping next to the scratch image is left for P6/P8)
+      (examples.yml) and shipping next to the scratch image -- moot 2026-12-01: no helper process; the scratch image carries the CA bundle (server/Dockerfile; tasks/https-client-plan.md P6). Commit: 
 - [x] Tests: timeout, oversized, redirect, private address, wrong pubkey, (3f036b8c9; nip05d main_test.go)
       missing name
 
