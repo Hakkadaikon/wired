@@ -1,0 +1,123 @@
+---
+title: Outbound HTTPS requests
+description: Fetch a URL over HTTPS from the event loop with wired_https_get and wired_https_step.
+sidebar:
+  order: 5
+---
+import Example from '../../../../components/Example.astro';
+
+A server sometimes has to ask another server something, such as a
+NIP-05 `nostr.json` that proves who owns a public key. `wired_https_*` sends
+one HTTPS GET and reads the response without ever blocking the event loop:
+you start the request once, then push it forward a little on every loop
+step.
+
+The snippet below runs against a local stand-in for the internet: a small
+Go program,
+[`fixture.go`](https://github.com/hakkadaikon/wired/blob/main/guide/snippets/ops-https-client/fixture.go),
+that answers every DNS A query with `127.0.0.1` and serves HTTPS for
+`api.guide.test` with a certificate from a test CA it writes to `ca.pem`.
+To run it by hand, start `go run fixture.go 127.0.0.1:4434` in
+`guide/snippets/ops-https-client/` first. The snippet sends five GETs one
+after another.
+
+<Example id="ops-https-client" />
+
+## How it works
+
+- `wired_https_load_trust(path, pem, der, &store, &skipped)` reads a PEM
+  bundle of trusted root certificates into a `castore` and returns how many
+  it stored; 0 means none, so refuse to start. The store's entries point
+  into `der`, so `pem`, `der`, the entry array and the store are all
+  `static`. The capacity macros (`WIRED_HTTPS_TRUST_*`) fit the system
+  bundle.
+- `wired_https_opt` holds the settings: the trust store (`trust`), the DNS server
+  (`ns`), a deadline for the whole request (`timeout_ms`) and the buffer
+  the body is read into (`body`; its size is the body limit).
+- A `wired_https_req` is about 140 KiB, so it is `static` too. A zeroed one
+  is idle.
+- `wired_https_get(&req, &opt, url, now_ms)` copies the host and path out
+  of `url` and sends the DNS query; a request still running in `req` is
+  aborted first. It returns 0 when the request failed at
+  once; you do not have to handle that separately, because the next
+  `wired_https_step` returns `WIRED_HTTPS_ERR` for it.
+- `on_step` (see [App timers](../timers/)) calls
+  `wired_https_step(&req, now_ms)`, which makes one non-blocking attempt
+  and returns `WIRED_HTTPS_PENDING` until the request ends. Then `status`,
+  `err` and `body` hold the result; `body` points into `opt.body`.
+- `wired_https_abort(&req)` closes the sockets of a request that is still
+  running. Call it on teardown, or when the answer is no longer wanted
+  (moqt_chat aborts a lookup when its room ends). It does nothing to an
+  idle or finished request.
+- `pin_ip`/`pin_port` exist for tests like this page. With `pin_port`
+  set, the request connects only when DNS returned exactly `pin_ip`, which
+  must be IPv4 in 127/8 (any other `pin_ip` makes `wired_https_get` fail
+  with `WIRED_HTTPS_E_POLICY`). The pin changes the port from 443 to
+  `pin_port` and skips the SSRF address check for that one address. Leave
+  `pin_port` 0 in production.
+
+## What the caller sees
+
+`wired_https_step` ends in `WIRED_HTTPS_DONE` only for a 2xx response.
+Everything else is `WIRED_HTTPS_ERR`, and `err` says where it failed:
+
+| `err` | When |
+|---|---|
+| `WIRED_HTTPS_E_POLICY` | The URL is not `https://` + a lower-case host name (no port, no IP literal); the path is over 512 octets or has `#`, a space or a control character; the pin is refused; or the host resolved to a private, loopback or other internal address. A refused URL, path or pin fails before any I/O. |
+| `WIRED_HTTPS_E_DNS` | No address, an invalid answer, or a socket error. |
+| `WIRED_HTTPS_E_CONNECT` | The TCP connection failed or was cut. |
+| `WIRED_HTTPS_E_TLS` | The TLS handshake or a record failed. |
+| `WIRED_HTTPS_E_CERT` | The certificate does not chain to the trust store, is expired, or is for another host name. |
+| `WIRED_HTTPS_E_HTTP` | The response is malformed or uses something unsupported. |
+| `WIRED_HTTPS_E_TOO_LARGE` | The body did not fit in `opt.body`. |
+| `WIRED_HTTPS_E_TIMEOUT` | `timeout_ms` passed, including a DNS server that never answers (queries are not retransmitted). |
+| `WIRED_HTTPS_E_STATUS` | The status was not 2xx; `status` holds it. Redirects (3xx) are not followed. |
+| `WIRED_HTTPS_E_NONE` | The request was aborted. |
+
+`E_POLICY` is the SSRF check: it keeps a URL built from outside input from
+reaching your internal network. Four of the snippet's five GETs fail: `http://` is refused before any I/O; the
+unpinned GET is refused because `api.guide.test` resolved to `127.0.0.1`;
+`/missing` is a 404; `www.guide.test` presents a certificate for
+`api.guide.test`.
+
+## What you still check yourself
+
+- **The exact status.** `DONE` means any 2xx. If your protocol requires
+  200 (NIP-05 does), compare `status` yourself, as the snippet's `ok` does.
+- **The body.** It is bytes from another server: parse it as untrusted
+  input. moqt_chat parses `nostr.json` with `nip05json_lookup` and compares
+  the key itself.
+- **The URL you build.** Lower-case the host before calling (upper case is
+  refused) and use the A-label (`xn--...`) for an internationalized name.
+  The SSRF policy still checks the host, but only you know which hosts
+  make sense.
+
+## In production
+
+Production code reads the DNS server from `/etc/resolv.conf` and trusts
+the system bundle, and leaves the pin unset:
+
+```c
+static u8 conf[8192];
+ssz n = wired_fio_read("/etc/resolv.conf", wired_mspan_of(conf, sizeof conf));
+if (n < 0 ||
+    !wired_dnsstub_resolvconf_first_ns(wired_span_of(conf, (usz)n), &g_opt.ns)) {
+  return 1; /* no nameserver line: refuse to start */
+}
+usz roots = wired_https_load_trust(
+    "/etc/ssl/certs/ca-certificates.crt", wired_mspan_of(g_pem, sizeof g_pem),
+    wired_mspan_of(g_der, sizeof g_der), &g_trust, &skipped);
+```
+
+`wired_dnsstub_resolvconf_first_ns` takes the first `nameserver` line
+(IPv4 or IPv6) and uses port 53. moqt_chat's `--nip05-ca`,
+`--nip05-resolver` and `--nip05-e2e-pin` flags
+(`examples/moqt_chat/server/room_nip05_flags.c`) wrap exactly these calls.
+
+The client sends only GET with fixed headers, uses only the first
+address, port 443 and TLS 1.3, and does not check revocation. The full
+list is in
+[the design document](https://github.com/hakkadaikon/wired/blob/main/docs/design/https-client.md)
+and
+[the known limitations](https://github.com/hakkadaikon/wired/blob/main/docs/security/limitations/https-client.md)
+(both in Japanese).

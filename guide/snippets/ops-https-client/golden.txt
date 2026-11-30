@@ -1,0 +1,12 @@
+$ ./ops-https-client --port 4433 --ca ca.pem --dns-port 4434 --pin-port 4434
+trust roots=1 skipped=0
+GET http://api.guide.test/
+  ok=0 err=policy status=0 body=
+GET https://api.guide.test/.well-known/nostr.json?name=alice
+  ok=0 err=policy status=0 body=
+GET https://api.guide.test/.well-known/nostr.json?name=alice
+  ok=1 err=none status=200 body={"names":{"alice":"b0635d6a9851d3aed0cd6c495b282167acf761729078d975fc341b22650b07b9"}}
+GET https://api.guide.test/missing
+  ok=0 err=status status=404 body=
+GET https://www.guide.test/
+  ok=0 err=cert status=0 body=

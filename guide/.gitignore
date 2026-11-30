@@ -11,3 +11,6 @@ snippets/*/demo.keylog
 # (CERT_A/CERT_B in main.c are)
 snippets/*/live-cert.pem
 snippets/*/live-key.pem
+
+# ops-https-client's fixture.go writes its test CA here on every run
+snippets/*/ca.pem

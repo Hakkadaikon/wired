@@ -1,0 +1,6 @@
+{
+  "client": "probe",
+  "fixture": 4434,
+  "serverArgs": ["--ca", "ca.pem", "--dns-port", "4434", "--pin-port", "4434"],
+  "steps": [{ "sleep": 3000 }]
+}

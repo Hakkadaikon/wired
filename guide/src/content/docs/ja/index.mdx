@@ -19,7 +19,7 @@ wired は、libc（C の標準ライブラリー）に依存しない、C で書
 | HTTP/3 | [はじめての HTTP/3](./h3/hello/)、[パスによる振り分け](./h3/routing/)、[大きなボディのストリーミング](./h3/streaming/)、[静的ファイルの配信](./h3/static-files/)、[ステータスコードとヘッダー](./h3/status-headers/)、[POST ボディのストリーミング](./h3/post-body/)、[統計エンドポイント](./h3/stats/) |
 | WebTransport | [データグラム](./wt/datagram/)、[ストリーム](./wt/streams/)、[セッション](./wt/session/)、[ブラウザーが必要とするもの](./wt/browser/)、[ブロードキャスト](./wt/broadcast/)、[開いたままのストリーム](./wt/open-streams/)、[バックプレッシャー](./wt/backpressure/)、[Origin ヘッダーの検査](./wt/origin/)、[セッションのライフサイクル](./wt/session-lifecycle/) |
 | MoQT | [リレーハブ](./moqt/hub/)、[パブリッシュ](./moqt/publish/)、[ライブトラック](./moqt/live/)、[購読者の認可](./moqt/authorize/)、[データグラムとストリームの配送](./moqt/delivery/)、[過去の Object の取得](./moqt/fetch/)、[名前空間の発見](./moqt/discovery/)、[優先度と GOAWAY](./moqt/priority-goaway/) |
-| 運用 | [ハンドシェイクのつまみ](./ops/handshake-knobs/)、[アプリ側のタイマー](./ops/timers/)、[証明書のホットリロード](./ops/cert-reload/)、[SIGTERM によるグレースフルストップ](./ops/shutdown/) |
+| 運用 | [ハンドシェイクのつまみ](./ops/handshake-knobs/)、[アプリ側のタイマー](./ops/timers/)、[証明書のホットリロード](./ops/cert-reload/)、[SIGTERM によるグレースフルストップ](./ops/shutdown/)、[外部への HTTPS リクエスト](./ops/https-client/) |
 
 各層は、表で一つ上にある層の上に成り立っています。
 HTTP/3 のページは下で QUIC と TLS を動かしており、WebTransport は HTTP/3 の上で、メディア配信プロトコルの MoQT は WebTransport の上で動きます。

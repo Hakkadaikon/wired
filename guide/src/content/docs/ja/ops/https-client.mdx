@@ -1,0 +1,120 @@
+---
+title: 外部への HTTPS リクエスト
+description: wired_https_get と wired_https_step で、イベントループから URL を HTTPS で取得する。
+sidebar:
+  order: 5
+---
+import Example from '../../../../components/Example.astro';
+
+サーバーがほかのサーバーに問い合わせたいことがあります。たとえば NIP-05（Nostr の
+公開鍵の持ち主をドメインで確かめる仕組み）では、相手のドメインにある `nostr.json` を
+取得します。`wired_https_*` は HTTPS の GET を 1 回送り、レスポンスを読みます。
+イベントループを止めないように、リクエストを 1 回始めたら、あとはループが回るたびに
+少しずつ進めます。
+
+下のスニペットはインターネットの代わりにローカルの試験用サーバーへ接続します。
+小さな Go のプログラム
+[`fixture.go`](https://github.com/hakkadaikon/wired/blob/main/guide/snippets/ops-https-client/fixture.go)
+が、DNS の A の問い合わせにはどの名前でも `127.0.0.1` を返し、`api.guide.test` として
+HTTPS で応答します。証明書は、このプログラムが作る試験用の CA（認証局）が発行したもので、
+CA の証明書を `ca.pem` に書き出します。手元で動かすときは、先に
+`guide/snippets/ops-https-client/` で `go run fixture.go 127.0.0.1:4434` を起動します。
+スニペットは GET を 5 回、順に送ります。
+
+<Example id="ops-https-client" />
+
+## 仕組み
+
+- `wired_https_load_trust(path, pem, der, &store, &skipped)` は、信頼するルート証明書の
+  PEM のバンドルを読み、`castore`（信頼するルート証明書の一覧）に入れます。戻り値は
+  入れた証明書の数です。0 なら 1 つも入っていないので、起動を止めてください。
+  `castore` のエントリは `der` の中を指すので、`pem`、`der`、エントリの配列、`castore` を
+  すべて `static` にします。容量のマクロ（`WIRED_HTTPS_TRUST_*`）は、OS の標準の
+  バンドルが収まる大きさです。
+- `wired_https_opt` に設定を入れます。信頼するルート証明書（`trust`）、DNS サーバー（`ns`）、
+  リクエスト全体の期限（`timeout_ms`）、ボディを読み込むバッファー（`body`。その大きさが
+  ボディの上限になります）です。
+- `wired_https_req` は 1 つで約 140 KiB あるので、これも `static` にします。
+  0 で埋めた `wired_https_req` は何もしていない状態です。
+- `wired_https_get(&req, &opt, url, now_ms)` は、`url` からホストとパスをコピーし、
+  DNS の問い合わせを送ります。`req` で実行中のリクエストがあれば、先に打ち切ります。その場で失敗すると 0 を返します。ただし、次の
+  `wired_https_step` が `WIRED_HTTPS_ERR` を返すので、0 の場合を別に扱う必要は
+  ありません。
+- `on_step`（[アプリ側のタイマー](../timers/)を参照）から `wired_https_step(&req, now_ms)` を
+  呼びます。1 回の呼び出しで、ブロックせずに 1 回だけ処理を試します。リクエストが
+  終わるまでは `WIRED_HTTPS_PENDING` を返します。終わったら、結果が `status`、`err`、
+  `body` に入ります。`body` は `opt.body` の中を指します。
+- `wired_https_abort(&req)` は、実行中のリクエストのソケットを閉じます。終了処理のときや、
+  答えが要らなくなったときに呼びます（moqt_chat は、ルームが終わるとその問い合わせを
+  打ち切ります）。何もしていないリクエストや、終わったリクエストには何もしません。
+- `pin_ip` と `pin_port` はこのページのような試験のためのものです。`pin_port` を設定すると、
+  DNS が返したアドレスが `pin_ip` と一致するときだけ接続します。`pin_ip` に使えるのは
+  IPv4 の 127/8 だけで、ほかのアドレスでは `wired_https_get` が `WIRED_HTTPS_E_POLICY` で
+  失敗します。pin はポートを 443 から `pin_port` に変え、そのアドレスに限って SSRF の
+  アドレスの検査を省きます。本番では `pin_port` を 0 のままにします。
+
+## 呼び出し側に返る結果
+
+`wired_https_step` が `WIRED_HTTPS_DONE` を返すのは、ステータスコードが 2xx のときだけです。
+それ以外はすべて `WIRED_HTTPS_ERR` になり、`err` が失敗した場所を示します。
+
+| `err` | 起きるとき |
+|---|---|
+| `WIRED_HTTPS_E_POLICY` | URL が `https://` と小文字のホスト名の形ではない（ポートや IP アドレスを含む）。パスが 512 オクテットを超える、または `#`、空白、制御文字を含む。pin を拒んだ。または、ホスト名がプライベート、ループバックなどの内部のアドレスに解決された。URL、パス、pin を拒むときは、通信の前に失敗する |
+| `WIRED_HTTPS_E_DNS` | アドレスがない、応答が正しくない、またはソケットのエラー |
+| `WIRED_HTTPS_E_CONNECT` | TCP の接続に失敗した、または接続が切れた |
+| `WIRED_HTTPS_E_TLS` | TLS のハンドシェイクかレコードの処理に失敗した |
+| `WIRED_HTTPS_E_CERT` | 証明書が信頼するルート証明書につながらない、期限が切れている、または別のホスト名のものである |
+| `WIRED_HTTPS_E_HTTP` | レスポンスの形が誤っている、または対応していない形である |
+| `WIRED_HTTPS_E_TOO_LARGE` | ボディが `opt.body` に収まらない |
+| `WIRED_HTTPS_E_TIMEOUT` | `timeout_ms` を過ぎた。DNS サーバーが応答しない場合も含む（問い合わせは再送しない） |
+| `WIRED_HTTPS_E_STATUS` | ステータスコードが 2xx ではない。`status` にその値が入る。リダイレクト（3xx）はたどらない |
+| `WIRED_HTTPS_E_NONE` | `wired_https_abort` で打ち切った |
+
+1 つ目の `E_POLICY` は内部のネットワークへリクエストを送らされる攻撃（SSRF）を防ぐ
+ための検査です。スニペットでは 5 回の GET のうち次の 4 つが失敗します。
+
+- `http://` の URL は通信の前に拒まれます。
+- pin なしの GET は、`api.guide.test` が `127.0.0.1` に解決されたので拒まれます。
+- `/missing` は 404 です。
+- `www.guide.test` には `api.guide.test` の証明書が返るので、証明書の検証で失敗します。
+
+## 呼び出し側が自分で確かめること
+
+- `DONE` は、ステータスコードが 2xx のどれかであることを意味します。NIP-05 のように 200 だけを
+  受け付けるなら、スニペットの `ok` のように `status` を自分で比べます。
+- ボディは外部のサーバーから届いたバイト列なので、信頼できない入力として
+  解析します。moqt_chat は `nip05json_lookup` で `nostr.json` を解析し、公開鍵が
+  一致するかを自分で比べます。
+- 大文字のホスト名は拒まれるので、URL を組み立てるときはホスト名を小文字にします。
+  日本語などのドメイン名は `xn--` で始まる形（A-label）に変換して渡します。
+  SSRF の検査はホスト名も確かめますが、どのホストに問い合わせてよいかを知っているのは
+  呼び出し側だけです。
+
+## 本番での設定
+
+本番では DNS サーバーを `/etc/resolv.conf` から読み、OS の標準のバンドルを信頼し、
+pin は設定しません。
+
+```c
+static u8 conf[8192];
+ssz n = wired_fio_read("/etc/resolv.conf", wired_mspan_of(conf, sizeof conf));
+if (n < 0 ||
+    !wired_dnsstub_resolvconf_first_ns(wired_span_of(conf, (usz)n), &g_opt.ns)) {
+  return 1; /* nameserver の行がない: 起動しない */
+}
+usz roots = wired_https_load_trust(
+    "/etc/ssl/certs/ca-certificates.crt", wired_mspan_of(g_pem, sizeof g_pem),
+    wired_mspan_of(g_der, sizeof g_der), &g_trust, &skipped);
+```
+
+`wired_dnsstub_resolvconf_first_ns` は、最初の `nameserver` の行（IPv4 か IPv6）を取り、
+ポートを 53 にします。moqt_chat の `--nip05-ca`、`--nip05-resolver`、`--nip05-e2e-pin` の
+フラグ（`examples/moqt_chat/server/room_nip05_flags.c`）は、これらの呼び出しを
+そのまま包んだものです。
+
+このクライアントが送るのは、ヘッダーが決まった GET だけです。DNS が返した最初の
+アドレスとポート 443 だけを使い、TLS 1.3 だけで接続し、証明書の失効は確かめません。
+制限の一覧は [詳細設計](https://github.com/hakkadaikon/wired/blob/main/docs/design/https-client.md)と
+[既知の制限](https://github.com/hakkadaikon/wired/blob/main/docs/security/limitations/https-client.md)に
+あります。
