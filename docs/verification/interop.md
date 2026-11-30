@@ -174,6 +174,47 @@ wolfSSL の psk_key_exchange_modes は psk_ke と psk_dhe_ke の両方で、サ�
 
 取り直しの手順は `tasks/i318-qpack/README.md` にある。結果は [RFC 9204 の台帳](../features/rfc9204.md)の 9204-066、067 の行にある。
 
+### 2.8 リクエストストリームに送るクライアント
+
+ランナーのテストケースはリクエストの body を `on_body` で受ける経路、DATA フレームに入ったカプセル、レスポンスの途中の STOP_SENDING を確かめない。2026-11-30 に `5ccc4c19c` の SDK でハーネスのサーバー(`tasks/i317-reqstream/server/`)を作り、ホストのループバックでクライアントを動かした。
+
+サーバーはデモの身元である。`on_body` は受けた chunk をパターンと照らし、chunk ごとの長さをログに出す。GET /big は 1 MiB、GET /small は 5 バイトを返す。
+
+| 実行 | クライアント | クライアントが送ったもの | サーバーの動作 | ログ |
+|---|---|---|---|---|
+| upload | 2.5 と同じ `wsslclient`(`-d`) | 2 MiB の POST(バイト i は i % 251)。body 全体が 1 個の DATA フレームで、1639 個の STREAM フレームに分かれる | `on_body` を 1640 回呼ぶ。バイト列はパターンと一致し、fin=1 は最後の 1 回だけ | `tasks/i317-reqstream/runs/upload` |
+| close | webtransport-go v0.13.0 の `CloseWithError(4242, "i317 bye")` | STOP_SENDING(WT_SESSION_GONE)と、DATA フレーム 1 個に入れた WT_CLOSE_SESSION と FIN を、1 つのパケットで送る | セッションを閉じる。STOP_SENDING には同じコードの RESET_STREAM を返す | `tasks/i317-reqstream/runs/close` |
+| split | quic-go v0.62.0 の http3 | Extended CONNECT のあと、WT_CLOSE_SESSION 1 個を DATA フレーム 3 個(1、8、8 バイト)に分けて送る。1 個目は型の可変長整数の途中で切れる | 3 個目の DATA フレームでセッションを閉じ、CONNECT ストリームに FIN を送る | `tasks/i317-reqstream/runs/split` |
+| stop | quic-go v0.62.0 の http3 | GET /big を 4 KiB だけ読んで body を閉じる(STOP_SENDING、H3_REQUEST_CANCELLED)。これを 1 本ずつ 48 回繰り返したあと、同じ接続で GET /small を送る | 48 本すべてに同じコードの RESET_STREAM を返す。/small には 200 で答える | `tasks/i317-reqstream/runs/stop` |
+
+4 つの実行について、クライアントの STREAM フレームと、STOP_SENDING などのストリームの制御フレームを、パケットの順にサーバーの経路へ通し直すテストを作った。ACK と接続 ID のフレームは実行ごとに違うので通さない。STREAM フレームは、こちらの `frame_put_stream` で組み直し、こちらの鍵で封をし直す。このため固定されるのはペイロードのバイト列とその順序で、ピアの STREAM フレームのヘッダーの符号化は固定されない。
+
+| テスト | 確かめること |
+|---|---|
+| `test_srvrun_rfc9114_ngtcp2_upload_chunks` | `on_body` が受ける chunk の長さの並びが、ライブのサーバーのログと一致する。バイト列はパターンと一致し、fin=1 は最後だけで、ハンドラーは 1 回だけ答える |
+| `test_srvrun_rfc9114_quicgo_stop_sending_frees_slot` | 48 本すべてが H3_REQUEST_CANCELLED の RESET_STREAM で終わり、リクエストとレスポンスのスロットがすべて空く(既定のプロファイルでは、48 本は WIRED_SRVLOOP_MAX_STREAMS を超える)。/small には FIN まで答える |
+| `test_srvrun_rfc9297_webtransportgo_close_capsule` | 最後のパケットでセッションが閉じ、RESET_STREAM は WT_SESSION_GONE を写す。接続は閉じない。正しい WT_CLOSE_SESSION カプセルを不正として扱わないことは確かめるが、カプセルの解析は証明しない。同じパケットでカプセルより前にある STOP_SENDING だけでセッションが閉じるためである。カプセルを組み立て直せることは `test_srvrun_rfc9297_quicgo_capsule_split` で確かめる |
+| `test_srvrun_rfc9297_quicgo_capsule_split` | 1 個目と 2 個目の DATA フレームのあと、カプセルは 1 バイト、9 バイトと溜まり、セッションは続く。3 個目でセッションが閉じ、サーバーは FIN を送り、RESET_STREAM は送らない |
+
+サーバーのコードを 1 か所ずつ変えて、テストが落ちることを確かめた。
+
+| 変更 | 落ちるテスト |
+|---|---|
+| `on_body` に渡す chunk を 1024 バイトで切る(バイト列は変わらない) | `test_srvrun_rfc9114_ngtcp2_upload_chunks`(chunk の長さの並びだけ) |
+| STOP_SENDING に答える RESET_STREAM のコードを 0 にする | `test_srvrun_rfc9114_quicgo_stop_sending_frees_slot` |
+| STOP_SENDING に答えたあとレスポンスのスロットを空けない | `test_srvrun_rfc9114_quicgo_stop_sending_frees_slot` |
+| STOP_SENDING に答えたあとリクエストのスロットを空けない(`srvrun_resp_stop` の `srvrun_resp_release_stream` を消す) | `test_srvrun_rfc9114_quicgo_stop_sending_frees_slot`、`test_srvrun_rfc9114_unknown_codes_as_no_error` |
+| 新しい DATA フレームの chunk が来たら、途中まで溜めたカプセルを捨てる | `test_srvrun_rfc9297_quicgo_capsule_split` |
+| WT_CLOSE_SESSION の body をすべて不正として扱う | `test_srvrun_rfc9297_webtransportgo_close_capsule`、`test_srvrun_rfc9297_quicgo_capsule_split` |
+
+クライアントの動かし方には、次の 3 つの制約がある。
+
+- quic-go は既定で長さ 0 の接続 ID を使う。この場合 `tasks/i318-qpack/gsosplit.py` がサーバーのデータグラムを分けられないので、ハーネスのクライアントは 8 バイトの接続 ID で接続する。
+- webtransport-go の `Transport.Dial` は、セッションが終わるとすぐに QUIC 接続を閉じる。このため WT_CLOSE_SESSION が送られないまま接続が終わることがあった。ハーネスは接続を自分で開き、`NewClientConn` でセッションを作る。
+- split のカプセルのバイト列はハーネスが決めた。DATA フレームへの分割と符号化は quic-go が行う。ブラウザーの WebTransport クライアントからのカプセルは試していない。
+
+取り直しの手順は `tasks/i317-reqstream/README.md` にある。結果は [RFC 9297 の台帳](../features/rfc9297.md)の 9297-024、[RFC 9114 の台帳](../features/rfc9114.md)の 9114-082、[RFC 9000 の台帳](../features/rfc9000.md)の 3.5 の行にある。
+
 ## 3. QUIC のテストケース(サーバー: wired、クライアント: quic-go)
 
 ほかのクライアントで結果が違う場合は備考に書く。
@@ -357,3 +398,4 @@ mvfst は、クライアントのイメージを取得できず、2026-11-17 の
 - QUIC の 22 テストケースのうち 3 つは、quic-go に対する合格がない。`ecn` と `v2` は quic-go クライアントが拒否し、どちらも ngtcp2 などほかのクライアントでは合格する。`connectionmigration` はほかのクライアント 5 種で合格する。計測のテストケースは 2 つとも合格している。
 - RSA-PSS と ECDSA P-384/P-521 の証明書は、実際のピアに対して試していない。PRIORITY_UPDATE フレームは、送るクライアントが手元になく、単体テストだけである。
 - psk_ke だけを挙げる ClientHello と、signature_algorithms のない再開の ClientHello は、送るクライアントが手元になく、単体テストだけである(2.6)。
+- サードパーティのクライアントから受けたカプセルは WT_CLOSE_SESSION だけである。ブラウザーの WebTransport クライアントからのカプセルは試していない(2.8)。
