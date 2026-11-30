@@ -231,6 +231,10 @@
 #include "app/http1/h1/h1resp_chunk.c"
 #include "app/https/ssrf/ssrf_url.c"
 #include "app/https/ssrf/ssrf_addr.c"
+#include "app/https/client/https.c"
+#include "app/https/client/https_stage.c"
+#include "app/https/client/https_io.c"
+#include "app/https/client/https_trust.c"
 #include "common/diag/error/error.c"
 #include "transport/stream/flow/flow/finalsize.c"
 #include "transport/stream/flow/flow/reassemble.c"
@@ -1453,6 +1457,7 @@
 #include "tls/tlsc_test.c"
 #include "app/h1_test.c"
 #include "app/ssrf_test.c"
+#include "app/https_test.c"
 #include "app/chatroom_test.c"
 // clang-format on
 
@@ -2000,6 +2005,7 @@ int main(void) {
   test_tlsc();
   test_h1();
   test_ssrf();
+  test_https();
   test_chatroom();
   return TEST_REPORT();
 }

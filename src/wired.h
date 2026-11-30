@@ -21,6 +21,7 @@
 #include "app/http3/server/srvrun/httpx.h"
 #include "app/http3/server/srvrun/srvrun.h"
 #include "app/http3/server/staticfile/staticfile.h"
+#include "app/https/client/https.h"
 #include "app/media/mp4frag/mp4frag.h"
 #include "app/moqt/data/moqdata.h"
 #include "app/moqt/dgram/moqdg.h"
