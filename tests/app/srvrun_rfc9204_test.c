@@ -1,3 +1,4 @@
+#include "ngtcp2_qpack_golden.h"
 #include "test.h"
 
 /* RFC 9204 rows pinned on the server's shipping path: the client's QPACK
@@ -242,6 +243,173 @@ static void test_srvrun_rfc9204_past_scratch_fails_cleanly(void) {
   sr_net_close(&n);
 }
 
+/* ===== #318: the dynamic table against nghttp3 (ngtcp2_qpack_golden.h) */
+
+/* The harness's (tasks/i318-qpack) content-type for /k, k < 24: 60 bytes,
+ * text/x-i318- then letter k then 'p' padding, so an entry is 104 bytes
+ * (RFC 9204 3.2.1) and the 2016-byte table holds 19. */
+static char qp318_ct[24][61];
+static int  qp318_calls;
+
+static int qp318_handler(
+    void*                       hctx,
+    const wired_h3reqdrive_req* req,
+    u64                         offset,
+    wired_obuf*                 body_out,
+    const char**                ct,
+    int*                        more,
+    u64*                        total_size) {
+  u64 k = 0;
+  (void)hctx;
+  (void)offset;
+  (void)more;
+  (void)total_size;
+  for (usz i = 1; i < req->path_len; i++) {
+    k = k * 10 + (u64)(req->path[i] - '0');
+  }
+  qp318_calls++;
+  *ct           = qp318_ct[k % 24];
+  body_out->len = 0;
+  return 1;
+}
+
+/* The server's QPACK encoder (s[0], stream 7) and decoder (s[1], stream
+ * 11) streams as read back so far: bytes at their stream offsets. */
+typedef struct {
+  u8  b[2][RFCPIN_WIRE_CAP];
+  usz end[2];
+} qp318_qstreams;
+
+/* Note sf into q when it is on one of the server's QPACK streams. */
+static void qp318_note(qp318_qstreams* q, const stream_frame* sf) {
+  int i = sf->stream_id == SRVRUN_QDEC_STREAM;
+  if (sf->stream_id != SRVRUN_QENC_STREAM && !i) {
+    return;
+  }
+  CHECK(sf->offset + sf->length <= RFCPIN_WIRE_CAP);
+  bytes_memcpy(q->b[i] + sf->offset, sf->data, (usz)sf->length);
+  q->end[i] = (usz)u64_max(q->end[i], sf->offset + sf->length);
+}
+
+/* Every datagram waiting on fd opened as a 1-RTT packet, its STREAM frames
+ * noted into q. */
+static void qp318_drain(qp318_qstreams* q, i64 fd) {
+  u8  pkt[PMTU_MAX];
+  usz n;
+  while ((n = rfcpin_recv(fd, pkt)) != 0) {
+    const u8*      pl;
+    usz            pll;
+    framewalk      it;
+    framewalk_item fr;
+    CHECK(client_open_onertt(&g_sl_f, pkt, n, &pl, &pll) == 1);
+    framewalk_init(&it, pl, pll);
+    while (framewalk_next(&it, &fr)) {
+      stream_frame sf;
+      if (frame_classify(fr.type) == FK_STREAM) {
+        CHECK(frame_get_stream(fr.start, fr.remaining, &sf) != 0);
+        qp318_note(q, &sf);
+      }
+    }
+  }
+}
+
+/* Client packet pkt's captured STREAM frames from g->fr[*fi] on, sealed
+ * as one packet and stepped; then everything the server sent is
+ * acknowledged and its QPACK streams read back into q. */
+static void qp318_packet(
+    const ngqp_case* g,
+    srvrun_conn*     c,
+    const sr_net*    n,
+    usz*             fi,
+    u16              pkt,
+    qp318_qstreams*  q) {
+  u8  pl[1400];
+  usz len = 0;
+  u64 lo  = c->l.tx_pn;
+  for (; *fi < g->nfr && g->fr[*fi].pkt == pkt; (*fi)++) {
+    const ngqp_frame* f  = &g->fr[*fi];
+    stream_frame      sf = {f->id, f->off, f->len, g->cdata + f->at, f->fin};
+    usz               k  = frame_put_stream(pl + len, sizeof pl - len, &sf);
+    CHECK(k != 0);
+    len += k;
+  }
+  sr_sl_step(c, pl, len);
+  if (c->l.tx_pn > lo) {
+    sr_sl_ack_from(c, lo);
+  }
+  qp318_drain(q, n->afd);
+}
+
+/* Replay capture g's client frames packet by packet through the server
+ * path (the harness's handler, tasks/i318-qpack), checking that the
+ * server's QPACK encoder and decoder streams come out byte for byte as
+ * captured. Returns the connection, still open on n. A mismatch after an
+ * intended encoder change means re-capturing (tasks/i318-qpack/README.md);
+ * otherwise it is a regression. */
+static srvrun_conn* qp318_replay(const ngqp_case* g, sr_net* n) {
+  static qp318_qstreams q;
+  usz                   fi = 0;
+  srvrun_conn*          c  = rfch3_fixture(n);
+  bytes_memset(&q, 0, sizeof q);
+  for (int k = 0; k < 24; k++) {
+    bytes_memcpy(qp318_ct[k], "text/x-i318-", 12);
+    qp318_ct[k][12] = (char)('a' + k);
+    bytes_memset(qp318_ct[k] + 13, 'p', 47);
+    qp318_ct[k][60] = 0;
+  }
+  qp318_calls                    = 0;
+  g_sl_cfg.handler               = qp318_handler;
+  c->l.h3peer.ctrl.settings_seen = 0; /* the captured SETTINGS come next */
+  c->s.sdrv.cert_count           = 0; /* :authority 127.0.0.1:4433, no 421 */
+  for (u16 p = 0; p < g->pkts; p++) {
+    qp318_packet(g, c, n, &fi, p, &q);
+  }
+  CHECK(!c->closing && qp318_calls == 48);
+  CHECK(bytes_span_eq(
+      wired_span_of(q.b[0], q.end[0]), wired_span_of(g->enc, g->enc_n)));
+  CHECK(bytes_span_eq(
+      wired_span_of(q.b[1], q.end[1]), wired_span_of(g->dec, g->dec_n)));
+  return c;
+}
+
+/* RFC 9204 3.2 / 4.3 / 4.4 / 2.1.1 (9204-066), against a third-party peer:
+ * nghttp3 (ngtcp2's wsslclient) asked /0 /0 /1 /1 ... /23 /23 one at a
+ * time, both sides advertising a table. Replayed, the server decodes all
+ * 48 requests (all but the first two reference the client's two inserts)
+ * and answers with the very encoder stream the client accepted -- capacity
+ * 2016, 24 inserts, the first 5 evicted, each repeat referencing its
+ * acknowledged entry -- and the very decoder stream it sent (46 Section
+ * Acknowledgments, Insert Count Increment 2), while every captured client
+ * Section Acknowledgment and Insert Count Increment is accepted: no QPACK
+ * error closes either side. */
+static void test_srvrun_rfc9204_ngtcp2_serial(void) {
+  sr_net       n;
+  srvrun_conn* c = qp318_replay(&ngqp_serial, &n);
+  CHECK(c->l.h3.qdyn.count == 2);
+  CHECK(c->l.h3.qenc.total_inserts == 24 && c->l.h3.qenc.dyn.dropped == 5);
+  /* every insert acknowledged; the last /23's section, which referenced
+   * its entry, was still unacknowledged when the client closed */
+  CHECK(c->l.h3.qenc.known_received == 24 && c->l.h3.qenc.pending_acks == 1);
+  sr_net_close(&n);
+}
+
+/* RFC 9204 2.1.1 (9204-066) and 2.1.2 / 2.1.4 (9204-067), against the same
+ * peer with all 48 GETs in flight at once. Each repeat /k is answered
+ * before the client acknowledged /k's insert, so it must not reference it
+ * (the server advertises SETTINGS_QPACK_BLOCKED_STREAMS 0) and the full
+ * table must not evict an unacknowledged entry: the captured encoder
+ * stream -- 19 inserts filling the table, then a 20th only after all 19
+ * were acknowledged, evicting one -- is what the server writes, it never
+ * referenced the table (no Section Acknowledgment came back), and nghttp3
+ * accepted it. */
+static void test_srvrun_rfc9204_ngtcp2_burst(void) {
+  sr_net       n;
+  srvrun_conn* c = qp318_replay(&ngqp_burst, &n);
+  CHECK(c->l.h3.qenc.total_inserts == 20 && c->l.h3.qenc.dyn.dropped == 1);
+  CHECK(c->l.h3.qenc.known_received == 19 && c->l.h3.qenc.pending_acks == 0);
+  sr_net_close(&n);
+}
+
 void test_srvrun_rfc9204(void) {
   test_srvrun_rfc9204_field_lines_in_order();
   test_srvrun_rfc9204_duplicate_entries_ok();
@@ -250,4 +418,6 @@ void test_srvrun_rfc9204(void) {
   test_srvrun_rfc9204_qpack_streams_never_closed();
   test_srvrun_rfc9204_max_field_section_decodes();
   test_srvrun_rfc9204_past_scratch_fails_cleanly();
+  test_srvrun_rfc9204_ngtcp2_serial();
+  test_srvrun_rfc9204_ngtcp2_burst();
 }
