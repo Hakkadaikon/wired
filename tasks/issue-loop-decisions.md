@@ -54,3 +54,8 @@ Format: date, issue, decision, why, who (user / coordinator).
   plus the pinned CH / client Finished test; the driver's own ECDHE key
   schedule is not replayed (server randomness), covered by the run and
   test_suitehash. Coordinator.
+- 2026-11-30, #322: the interop image cannot enable client auth, so a
+  hand-run harness (tasks/i322-cauth/, not committed: its .py/.sh would be
+  linted by CI and its pki holds keys) produced the captures; the committed
+  evidence is test_srvcauth_ngtcp2_trace. The ngtcp2 image digest was not
+  recorded. Coordinator.
