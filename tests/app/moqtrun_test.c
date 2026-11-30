@@ -24,7 +24,8 @@ typedef struct {
              * 5=open_uni_stream 6=stream_fin 7=stream_reset
              * 8=send_uni2 9=send_datagram 10=stream_hold
              * 11=close_session (error code in stream_id)
-             * 12=stream_reply_open */
+             * 12=stream_reply_open
+             * 13=stream_stop (error code in fin) */
   wired_wt_session* s;
   u64               stream_id; /* stream_send/stream_fin/stream_reset only */
   int               fin;       /* stream_send only */
