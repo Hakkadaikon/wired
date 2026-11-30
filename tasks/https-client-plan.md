@@ -34,7 +34,8 @@ D1 Domain layout (one domain = one dir, own module token; planned files
   listed for the Halstead per-file limits, split further if a file nears
   volume 8000):
   - src/app/dns/dnsmsg/            dnsmsg_*   DNS query build + response parse (RFC 1035)
-      dnsmsg.c (query build), dnsmsg_parse.c (answer walk), dnsmsg_impl.h
+      dnsmsg.c (query build), dnsmsg_parse.c (header + question checks),
+      dnsmsg_rr.c (answer walk), dnsmsg_impl.h
   - src/app/dns/dnsstub/           dnsstub_*  non-blocking UDP stub resolver + resolv.conf
       dnsstub.c (state machine), dnsstub_resolvconf.c
   - src/transport/io/socket/tcp/   tcpc_*     non-blocking TCP client
@@ -159,12 +160,13 @@ D12 CI/docs: syscall-docs skill for new call sites; examples.yml loses the
 ## Phases
 
 ### P1 DNS message codec + stub resolver — src/app/dns/{dnsmsg,dnsstub}
-- [ ] dnsmsg_build_query (RD=1, one question, A/AAAA). Tests: test_dnsmsg_query_bytes, test_dnsmsg_query_name_bounds
-- [ ] dnsmsg_parse_answer. Tests: test_dnsmsg_a, _aaaa, _a_after_cname_picked, _txid_mismatch, _question_mismatch, _question_compressed_rejected, _case_insensitive, _rcode_nxdomain, _truncated_tc, _short_rdata, _trailing_garbage
-- [ ] dnsstub_resolvconf_first_ns (first nameserver line, v4 or v6). Tests: test_dnsstub_resolvconf_*
-- [ ] dnsstub state machine. Tests: test_dnsstub_loopback, test_dnsstub_timeout
-- [ ] fuzz/fuzz_dnsmsg.c + corpus
-- [ ] run.c wiring; syscall-docs
+- [x] dnsmsg_build_query (RD=1, one question, A/AAAA only: other qtypes refused). Commit: 908154297. Tests: test_dnsmsg_query_bytes (hand-derived RFC 1035 4.1.1/4.1.2 bytes), test_dnsmsg_query_name_bounds, test_dnsmsg_class_and_rdlength (qtype guard)
+- [x] dnsmsg_parse_answer + dnsmsg_for_query (dnsmsg_rr.c answer walk, split for Halstead file bugs). Commit: 908154297. Pinned: test_dnsmsg_systemd_resolved_vector (systemd-resolved response to this codec's query for www.github.com A, captured 2026-11-30: CNAME then A). Tests: test_dnsmsg_a, _aaaa, _a_after_cname_picked, _txid_mismatch, _question_mismatch, _question_compressed_rejected, _case_insensitive, _rcode_nxdomain, _truncated_tc, _short_rdata, _trailing_garbage (bytes after the chosen answer are accepted unread: authority/additional/OPT may follow; garbage in place of a promised RR fails), _owner_labels, _short_message, _class_and_rdlength. Mutation-checked (skip-name loop, length guard, RDLENGTH, class, qtype guard, stub spoof drop: each killed)
+- [x] dnsstub_resolvconf_first_ns (first nameserver line, v4 or v6; IP text via the hoisted common/bytes/iptext, shared with x509 SAN). Commit: 908154297. Tests: test_dnsstub_resolvconf_v4, _v6, _rejects
+- [~] dnsstub state machine (dnsstub_start/step/close, dnsstub_ns; a datagram not for our query is dropped and the wait goes on; DNSSTUB_NOADDR (answered, no address: D6 A->AAAA fallback) vs DNSSTUB_ERR (deadline/socket)). Commit: 908154297. Tests: test_dnsstub_loopback, _loopback_v6 (::1), _noaddr, _spoof_ignored, _timeout. Loopback only (own responder); the independent-peer pin is the P6 Node dgram responder
+- [x] fuzz/fuzz_dnsmsg.c + corpus (6 seeds incl. label-form owner and the systemd-resolved capture; response in an exact-size heap block for ASan); docs/verification/coverage.md 12 -> 13 harnesses. Commit: 6371c789a. just fuzz-smoke green
+- [x] refactor: IP text parsers moved from x509 san_ipv4.c/san_ipv6.c/san_ipv6_list.c to src/common/bytes/iptext (iptext_v4_parse, iptext_v6_parse, iptext_v6_shaped); x509 behavior unchanged (tests/crypto/san_ipv6_test.c green). Commit: dbd4576b1
+- [x] run.c wiring; syscall-docs (socket/connect/sendto/recvfrom/close/getrandom rows). Commit: 908154297, a3c37656e
 
 ### P2 (merged into P3)
 tcpc lands with P3 as its first rows; see P3.
