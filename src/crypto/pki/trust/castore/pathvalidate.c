@@ -56,6 +56,15 @@ static int names_chain(wired_span child, wired_span parent) {
   return x509_dn_equal_ci(iss, subj);
 }
 
+int castore_names_issuer(const castore* s, wired_span cert) {
+  for (usz i = 0; i < s->count; i++) {
+    if (names_chain(cert, s->roots[i])) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
 /* RFC 5280 6.1: "a certificate is self-issued if the DNs that appear in the
  * subject and issuer fields are identical" -- compared by the 7.1 rules
  * (caseIgnoreMatch), the same as name chaining. Malformed Name fields are not

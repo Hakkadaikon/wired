@@ -31,6 +31,12 @@
 int castore_validate_chain(
     const castore* s, const wired_span* certs, usz n_certs, u64 now);
 
+/* RFC 5280 6.1 / 7.1: 1 if a registered root's subject names cert's
+ * issuer (caseIgnoreMatch, as castore_validate_chain compares), so a path
+ * ending at cert can reach an anchor at all. A name match only: no
+ * signature is checked. */
+int castore_names_issuer(const castore* s, wired_span cert);
+
 /* castore_validate_chain with the leaf's required extKeyUsage purpose given
  * (RFC 5280 4.2.1.12): x509_oid_client_auth to validate a TLS client's
  * chain. purpose is an OID body view, e.g. of x509_oid_server_auth. */
