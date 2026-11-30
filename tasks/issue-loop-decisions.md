@@ -81,3 +81,13 @@ Format: date, issue, decision, why, who (user / coordinator).
   request-slot check did not discriminate; the coder disproved it by mutation
   and kept it. Browser capsules not tried; closed the issue (1098c828c).
   Coordinator.
+- 2026-11-30, #316: peer is moqtail af2bc0d only (moxygen's public image
+  has no usable client; its PREFIX_OVERLAP reading checked in source).
+  examples/moqt_chat's NIP-98 room auth rejects moqtail's namespaces, so a
+  harness hub (moqt_interop + chat hub settings) was used. The switched
+  PUBLISH_DONE code moved 0x3 -> TRACK_ENDED to match moqtail #426 (draft-22
+  defines no "switched" code); alias and indirection deleted (no-compat).
+  MQ22-188 kept [~] (GOING_AWAY rejection, PUBLISH_DONE on expiry and
+  in-flight answers are loopback-only). Issue left open for SSTS (needs the
+  browser player), moxygen client and peer-sent WT_DRAIN_SESSION.
+  Coordinator.
