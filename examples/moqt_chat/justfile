@@ -21,7 +21,7 @@ up *flags: build
     # The cert's IP SAN is this host's default-route source address (override
     # with WIRED_SAN_IPV4=a.b.c.d), so dialing https://<that IP>:4433/ is not
     # answered 421 (RFC 9110 7.4). The hub's --public-url is https://<SAN>:4433
-    # unless WIRED_PUBLIC_URL names the URL browsers use; nip05d runs beside it.
+    # unless WIRED_PUBLIC_URL names the URL browsers use.
     san="${WIRED_SAN_IPV4:-$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')}"; \
     url="${WIRED_PUBLIC_URL:-https://${san:-127.0.0.1}:4433}"; \
     echo "cert IP SAN: ${san:-127.0.0.1}, public URL: $url"; \

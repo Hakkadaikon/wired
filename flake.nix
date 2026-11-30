@@ -32,7 +32,7 @@
             # memcheck and its client-request header (`just ct-check`,
             # `just valgrind`)
             pkgs.valgrind
-            # moqt_chat's NIP-05 resolver helper (examples/moqt_chat/nip05d)
+            # the guide's quic-go HTTP/3 probe (guide/probe)
             pkgs.go
           ];
         };
