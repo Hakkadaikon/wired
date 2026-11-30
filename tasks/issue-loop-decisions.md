@@ -45,3 +45,8 @@ Format: date, issue, decision, why, who (user / coordinator).
   chose the recommended option.
 - 2026-11-30, process: from now on take the recommended option on open
   questions without asking; log here. User.
+- 2026-11-30, #321: committed the ngtcp2/picoquic migration runs and the
+  pinned ngtcp2 trace; issue left open (commented) for Retire Prior To, CID
+  exhaustion, old-address discard and zero-length CIDs, which no runner
+  client exercises. Logs stay outside the repo (~/.cache/wired-interop/),
+  as for earlier rows. Coordinator.
