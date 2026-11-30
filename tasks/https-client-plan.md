@@ -1,0 +1,218 @@
+# Native outbound HTTPS client (#341) — plan + ledger
+
+Legend: [ ] open, [~] partial (needs evidence), [x] done (commit + test name).
+Every phase lands as a few micro-commits with all gates green: `just test`,
+`just ninja`, `just ccn`, `just wire-check`, `just lint`, `just fmt-check`,
+`just halstead-check`, `just py-check` (view-check), `just fuzz-smoke` when a
+phase adds or changes a harness, `just docs` when a header changes.
+Before each new name: `grep -rn '<token>_' src/`. Tokens grepped free on
+2026-11-30: dnsmsg_ dnsstub_ tcpc_ tlsrec_ tlsc_ h1resp_ h1req_
+ssrf_ https_ wired_https nip05json_.
+
+Planner: Opus 5.5 (2026-11-30). Decisions are the planner's recommended
+options, taken without asking per the user's standing instruction; see
+tasks/issue-loop-decisions.md.
+
+Note: shared helpers live in `src/common/bytes/util/` (there is no
+`src/util/`). No new SYS_* numbers and no new wired_arch_* wrappers: the
+tcpc test's listening side is hosted and uses libc listen/accept.
+
+## Decisions
+
+Review 2026-11-30 (Fable): clienthello keeps every existing caller (new
+tls_client_hello_tcp entry); TLS offers 0x1301 only; tlsrec pinned to RFC
+8448 3 records, tlsc pinned by an `openssl s_server` trace replay; chain
+prefixes tried k=n..1; handshake reassembly buffer sized from the chain
+max; request copies host/path; tcpc folded into P3 (no listen/accept
+wrappers, CHATROOM_SOCK_* moved to tcpc); one err enum, no result cache;
+DNS takes the first A/AAAA with no pointer following, no retransmit; pin
+is IPv4 loopback only; IPv6 kept; trust bundle uses two buffers (in-place
+decode unsafe); P-384 CertificateVerify added; TLS 1.2-only hosts fail
+(accepted); moqt_chat docs/justfile moved into P6; fuzz_tlsrec dropped.
+
+D1 Domain layout (one domain = one dir, own module token; planned files
+  listed for the Halstead per-file limits, split further if a file nears
+  volume 8000):
+  - src/app/dns/dnsmsg/            dnsmsg_*   DNS query build + response parse (RFC 1035)
+      dnsmsg.c (query build), dnsmsg_parse.c (answer walk), dnsmsg_impl.h
+  - src/app/dns/dnsstub/           dnsstub_*  non-blocking UDP stub resolver + resolv.conf
+      dnsstub.c (state machine), dnsstub_resolvconf.c
+  - src/transport/io/socket/tcp/   tcpc_*     non-blocking TCP client
+      tcpc.c, tcpc.h (also the SOCK_STREAM/SOCK_NONBLOCK/EINPROGRESS
+      constants moved from room_nip05.c's CHATROOM_SOCK_* / CHATROOM_EINPROGRESS)
+  - src/tls/record/                tlsrec_*   TLS 1.3 record layer over a byte stream (RFC 8446 5)
+      tlsrec.c (seal/open), tlsrec_keys.c ("key"/"iv" derivation)
+  - src/tls/handshake/roles/tcpclient/ tlsc_* TLS 1.3 client handshake over tlsrec
+      tlsc.c (stage table), tlsc_flight.c (EE/Cert/CV/Fin), tlsc_cert.c
+      (chain prefix + SAN), tlsc_msgbuf.c (reassembly), tlsc_impl.h
+  - src/app/http1/h1/              h1req_* / h1resp_* HTTP/1.1 GET + response parser (RFC 9112)
+      h1req.c, h1resp.c (status + headers), h1resp_chunk.c, h1resp_impl.h
+  - src/app/https/ssrf/            ssrf_*     address and URL policy
+      ssrf_url.c, ssrf_addr.c
+  - src/app/https/client/          https_* internal, wired_https_* public: request state machine
+      https.c (stage table), https_stage.c, https_trust.c, https_impl.h
+  - src/app/nostr/nip05/           nip05json_* nostr.json `names` lookup (nostrev lexer)
+      nip05json.c
+
+D2 Public API: caller-owned storage (no heap), non-blocking, polled.
+    typedef struct { const castore* trust; u8 ns_ip[16]; u8 ns_family; u16 ns_port;
+                     u32 timeout_ms; wired_mspan body; /* e2e only: */ u8 pin_ip[4];
+                     u16 pin_port; } wired_https_opt;
+    int  wired_https_get(wired_https_req* r, const wired_https_opt* o,
+                         wired_span url, u64 now_ms);   /* 0: URL refused (no I/O) */
+    int  wired_https_step(wired_https_req* r, u64 now_ms); /* PENDING / DONE / ERR */
+    void wired_https_abort(wired_https_req* r);          /* closes any fd */
+    r->status, r->err, r->body (view into o->body; views: body=caller)
+  wired_https_get copies host (<= 253 bytes) and path into the request; it
+  keeps no view of url. One err enum (DNS, CONNECT, TLS, CERT, POLICY,
+  HTTP_FRAMING, TOO_LARGE, TIMEOUT, STATUS) for logs only; no
+  transient/definitive split, the caller maps any error to "fail". No
+  result cache (accepted: each room create does one outbound fetch).
+  Table of stage handlers (DNS_A -> DNS_AAAA? -> CONNECT -> TLS -> SEND ->
+  RECV -> DONE), one non-blocking attempt per step.
+
+D3 Event loop: the request owns its fd until DONE/ERR/abort; the app calls
+  wired_https_step from on_step (room_nip05.c pattern). No srvrun change.
+
+D4 Trust store: system bundle read libc-free (wired_fio_read into a PEM
+  buffer; wired_pem_next/pem_b64_decode into a separate DER buffer),
+  castore_add per root into a caller castore_entry array; rejected roots
+  skipped and counted; zero roots fatal; WIRED_FIO_ETOOBIG fatal. In-place
+  decode is not used: pem_b64_decode writes der->p[der->len] after every
+  quad and wired_pem_next returns the label as a view into the text, so
+  with der->p == text.p the first block's DER overwrites its own label
+  (the bundle starts with the BEGIN line at offset 0). Capacities, sized
+  from the host bundle measured 2026-11-30 (/etc/ssl/certs/ca-certificates.crt
+  180744 B, 120 roots, DER total 128549 B, max 2007 B): PEM 256 KiB, DER
+  192 KiB, 256 castore entries (~2x headroom each). Default
+  /etc/ssl/certs/ca-certificates.crt, `--nip05-ca <pem>` override. Scratch
+  Dockerfile copies the builder's bundle.
+
+D5 Resolver: first `nameserver` line of /etc/resolv.conf (v4 or v6);
+  `--nip05-resolver ip:port` override. Loopback nameserver allowed (SSRF
+  applies to the HTTPS target only). RNG TXID, fresh connect()ed UDP socket
+  per query, response checks (QR, opcode, TXID, QDCOUNT 1, RCODE 0). The
+  question is compared uncompressed byte for byte (ASCII case-insensitive);
+  a compressed question name is rejected. Answer section: skip each RR's
+  name without following pointers (a 2-byte pointer terminates it), take
+  the first RR whose type is the asked A/AAAA (so an A after a CNAME is
+  picked). TC=1 fails (shortcut: no TCP fallback, add if a real
+  nostr.json host needs it). No retransmit: a lost datagram fails at the
+  request deadline.
+
+D6 IPv6: kept (issue scope requires A/AAAA). A first, AAAA only if no A.
+  No Happy Eyeballs. IPv6 allowlist 2000::/3 minus 2001::/32,
+  2001:db8::/32, 2002::/16 (nip05d rule).
+
+D7 SSRF: https only; no port, userinfo, IP literal; LDH host 1..253, labels
+  <= 63, TLD not starting with a digit; printable-ASCII path/query checked
+  in ssrf_url_ok only (h1req trusts its input). Check on the sockaddr passed
+  to connect() (stops rebinding). Multiple A records: the first one only;
+  forbidden -> fail (no fallback to the next). IPv4 deny: 0/8, 10/8,
+  100.64/10, 127/8, 169.254/16, 172.16/12, 192.0.0/24, 192.168/16,
+  198.18/15, 224/4, 240/4. E2e pin: IPv4 loopback only (u8 pin_ip[4]),
+  enforced in the SDK as the single SSRF exception — a pin outside 127/8 is
+  refused by wired_https_get; accepted only if DNS returned exactly pin_ip;
+  `--nip05-e2e-pin 127.0.0.1:port`, warning logged.
+
+D8 TLS client: TLS_AES_128_GCM_SHA256 (0x1301) only (shortcut: one suite,
+  every TLS 1.3 server must support it per RFC 8446 9.1; add suites if a
+  host refuses). x25519 only, HRR fails (shortcut); sig algs 0x0403,
+  0x0503, 0x0804, 0x0807 (0x0503 via p384/ecdsa_verify.h). SNI, ALPN
+  http/1.1, no quic tp: clienthello_exts_in gains alpn + a "no tp" flag
+  and a third entry tls_client_hello_tcp is added; tls_client_hello and
+  tls_client_hello_group keep h3 + tp, so their 36 call sites do not
+  change (sdrv_ch_require_tp_ext, sdrv_p256.c, requires the tp ext for
+  QUIC). A server with no ALPN in EE is accepted. TLS 1.2 ServerHello (no
+  supported_versions 0x0304) is an error, never a hang. TLS 1.3 "key"/"iv"
+  labels are derived in tlsrec (new: schedule.c only builds the "quic "
+  prefixed labels). hsdriver order/gate. Handshake messages are reassembled
+  in tlsc's buffer TLSC_MSGBUF_CAP (rationale next to the constant:
+  TLS_CERT_CHAIN_MAX (10) certs x max DER + framing). Cert: tls_cert_chain,
+  then castore_validate_chain(now=clock_ymdhms()) on prefixes k=n..1 of
+  the server's list (servers may append extra cross-signs), first pass
+  wins; x509_san_matches, tls_verify_cert_signature. NST ignored, KeyUpdate
+  fails (shortcut), CCS 0x01 before Finished dropped, close_notify ends
+  stream, other alerts error.
+
+D9 HTTP/1.1: GET, Host, Accept: application/json, Connection: close. 3xx is a
+  failure. Incremental parser; header block <= 16 KiB; 1xx skipped; single
+  CL; TE exactly `chunked`; TE+CL fails (RFC 9112 6.3); chunk size overflow
+  fails; chunk ext and trailers skipped/capped; close-delimited body only
+  with TLS close_notify; body cap = opt.body.n.
+
+D10 Verification: TDD only (linear single-threaded machine; hsdriver already
+  covered). Pins: tlsrec against the four RFC 8448 3 records, extracted by
+  script into tests/rfc8448_golden.h (key/iv included); tlsc by replaying a
+  captured `openssl s_server` trace with the client random and x25519
+  private key injected through a test seam (production draws them from
+  wired_arch_getrandom via rng_bytes). The RFC 8448 server cert is RSA-1024,
+  which rsa_pubkey.h rejects (< 2048 bits), so it is never a trust anchor.
+  The P6 e2e against Node/OpenSSL is the second pin. Loopback alone never
+  flips a wire row to [x].
+
+D11 Fuzz: fuzz_dnsmsg, fuzz_h1resp, fuzz_nip05json (+ corpus).
+
+D12 CI/docs: syscall-docs skill for new call sites; examples.yml loses the
+  nip05d job in P6; three run.c edits per domain; docs in Japanese.
+
+## Phases
+
+### P1 DNS message codec + stub resolver — src/app/dns/{dnsmsg,dnsstub}
+- [ ] dnsmsg_build_query (RD=1, one question, A/AAAA). Tests: test_dnsmsg_query_bytes, test_dnsmsg_query_name_bounds
+- [ ] dnsmsg_parse_answer. Tests: test_dnsmsg_a, _aaaa, _a_after_cname_picked, _txid_mismatch, _question_mismatch, _question_compressed_rejected, _case_insensitive, _rcode_nxdomain, _truncated_tc, _short_rdata, _trailing_garbage
+- [ ] dnsstub_resolvconf_first_ns (first nameserver line, v4 or v6). Tests: test_dnsstub_resolvconf_*
+- [ ] dnsstub state machine. Tests: test_dnsstub_loopback, test_dnsstub_timeout
+- [ ] fuzz/fuzz_dnsmsg.c + corpus
+- [ ] run.c wiring; syscall-docs
+
+### P2 (merged into P3)
+tcpc lands with P3 as its first rows; see P3.
+
+### P3 TCP client + TLS 1.3 record layer + client over TCP — src/transport/io/socket/tcp, src/tls/record, src/tls/handshake/roles/tcpclient
+- [ ] tcpc_open/ready/send/recv/close; CHATROOM_SOCK_* / CHATROOM_EINPROGRESS moved from room_nip05.c into tcpc.h. Tests (hosted listener via libc listen/accept): test_tcpc_loopback_echo, test_tcpc_refused, test_tcpc_eagain
+- [ ] machine-extract the RFC 8448 3 records (4) and write key/iv into tests/rfc8448_golden.h
+- [ ] clienthello: alpn + "no tp" in clienthello_exts_in, new tls_client_hello_tcp; existing entries unchanged. Tests: test_clienthello_tcp_no_tp, test_clienthello_tcp_alpn_http11, test_clienthello_tcp_suite_1301_only
+- [ ] tlsrec (+ "key"/"iv" derivation). Tests: test_tlsrec_rfc8448_server_hs_record, _client_fin_record, _app_records, _oversize, _all_zero_inner, _bad_tag, _ccs_passthrough
+- [ ] tlsc handshake, pinned by the `openssl s_server` trace replay. Tests: test_tlsc_openssl_trace, _bad_finished, _cv_wrong_key, _cv_p384, _hrr_fails, _tls12_serverhello, _no_alpn_accepted, _untrusted_root, _extra_cross_cert_tail, _hostname_mismatch, _expired, _out_of_order, _alert, _keyupdate_fails, _nst_ignored, _msgs_coalesced_one_record, _cert_split_across_records (both use TLSC_MSGBUF_CAP)
+- [ ] measure one handshake's verify CPU time inside on_step; decide on splitting verify across steps by the number
+- [ ] run.c wiring; syscall-docs
+
+### P4 HTTP/1.1 GET — src/app/http1/h1
+- [ ] h1req_build_get (trusts its input; checked by ssrf_url_ok). Tests: test_h1req_bytes
+- [ ] h1resp. Tests: test_h1resp_cl, _chunked, _chunk_ext_trailers, _chunk_size_overflow, _1xx_skipped, _cl_and_te_rejected, _dup_cl_conflict, _te_gzip_rejected, _body_at_cap, _body_over_cap, _header_block_cap, _split_every_byte, _close_delimited_needs_close_notify, _bad_status_line
+- [ ] fuzz/fuzz_h1resp.c + corpus
+- [ ] run.c wiring
+
+### P5 SSRF + public API + trust bundle — src/app/https/{ssrf,client}
+- [ ] ssrf_url_ok / ssrf_host_ok (port nip05d cases; printable-ASCII path). Tests: test_ssrf_url_*
+- [ ] ssrf_addr_ok (port nip05d TestForbidden table). Tests: test_ssrf_v4_table, test_ssrf_v6_table
+- [ ] wired_https_load_trust (PEM + DER buffers, entry cap, ETOOBIG fatal). Tests: test_https_trust_bundle, test_https_trust_too_big
+- [ ] wired_https_get/step/abort. Tests: test_https_refuses_before_io, _copies_host_path, _dns_answer_forbidden, _first_a_only, _pin_requires_dns_match, _pin_non_loopback_refused, _deadline, _abort_closes_fd
+- [ ] wired.h export + doxygen; view-check entry (views: body=caller)
+- [ ] run.c wiring
+
+### P6 moqt_chat switch + nip05d deletion
+- [ ] nip05json_lookup (port nip05d TestHandle JSON rows); fuzz/fuzz_nip05json.c
+- [ ] room_nip05.c rewrite on wired_https_req slots (timeout 2500 ms)
+- [ ] room_server.c flags: drop `--nip05`; add `--nip05-ca`, `--nip05-resolver`, `--nip05-e2e-pin`
+- [ ] tests/app/chatroom_test.c updated
+- [ ] e2e: test CA + leaf SAN *.e2e.test, Node dgram DNS responder, s29 green (+ wrong-pubkey / 302 case). Second independent-peer pin for P3
+- [ ] delete examples/moqt_chat/nip05d/ (.gitignore, README.md, main.go, Dockerfile, go.mod), and in the same change update every nip05d reference (grep 2026-11-30, `--exclude-dir=node_modules`; none under guide/):
+      .github/workflows/examples.yml (job), flake.nix, docs/syscalls.md,
+      examples/moqt_chat/justfile, examples/moqt_chat/{README,server,e2e,wire,frontend}.md,
+      examples/moqt_chat/server/{docker-compose.yml,moqt_chat.h,room.h,room_nip05.c,room_server.c,room_rules.c},
+      examples/moqt_chat/e2e/{run.sh,run-stability.sh,run-voice.sh,run-scenario.mjs,lib/roomsE2e.mjs,scenarios/s29-room-nip05.mjs},
+      tests/app/chatroom_test.c. Dockerfile copies the CA bundle
+- [ ] syscall-docs
+
+### P7 Docs + ledgers
+- [ ] docs/ https client page (Japanese): API, SSRF, trust bundle, limits
+- [ ] tasks/moqt-chat-rooms.md: OD1 B done; P4 rows point here
+- [ ] close #341; close this document
+
+## Risks
+- TLS 1.2-only hosts fail (a regression vs the Go nip05d, which spoke 1.2; accepted).
+- Hosts that refuse 0x1301 or x25519 fail.
+- castore_add may reject some system roots; check the count in P5.
+- No result cache: every room create costs one DNS + TLS fetch.
