@@ -1,0 +1,47 @@
+# Issue loop: decisions log
+
+Started 2026-11-29. The user asked to work open issues in priority order with an
+agent loop (Opus 5.5 coders, Fable 5.2 reviewers), and from 2026-11-30 to take
+the recommended option on any open question without asking, recording each
+decision here.
+
+Format: date, issue, decision, why, who (user / coordinator).
+
+## Order
+
+- 2026-11-29, all: no priority labels exist. Order chosen: bugs by impact
+  (#335, #334, #336, #338, #342, then follow-ups #343, #345), #312, then
+  protocol enhancements (#333, #295, #294, #297, #298, #337), X.509 / cleanup
+  (#305, #344, #306, #300, #346), docs and tooling (#324–#328, #331, #332,
+  #339), interop (#316–#322), large features (#340, #341) last. Coordinator.
+
+## Decisions
+
+- 2026-11-29, #334 review: grow cwnd for non-stream packets filed separately
+  as #343. Coordinator.
+- 2026-11-29, #343 review: HyStart++/ECN from the record and loss-before-growth
+  order filed as #345. Coordinator.
+- 2026-11-29, #345: BBR has no recovery period, so cc_on_loss is a no-op for
+  BBR (matches cc_on_persistent). Side effect: BBR ignores ECN-CE. Coordinator.
+- 2026-11-29, #338: explicit DEFAULT v1 (`a0 03 02 01 00`) stays accepted, as
+  common implementations do. Coordinator.
+- 2026-11-29, #338 review: duplicate TBSCertificate parser filed as #344.
+  Coordinator.
+- 2026-11-29, #297 review: per-path/CID spin re-draw filed as #346; the
+  spin rows went to [~] until #346 added the init/move tests. Coordinator.
+- 2026-11-29, #298: keep ceiling-first probing (the issue asks for it; a path
+  that carries the ceiling converges in one probe); record that paths below
+  ~1388 take up to 9 probes. Coordinator.
+- 2026-11-29, #337: CC_ALGO_NEWRENO renumbered 0 -> 3 so 0 means unset;
+  unknown values fall back to the build default; public names
+  WIRED_CC_ALGO_*. Coordinator.
+- 2026-11-29, #305: try every same-name anchor (AKI/SKI match first) instead
+  of one; key ids rank, never exclude (RFC 4158 3.5.12). Coordinator.
+- 2026-11-30, name constraints: a weakness found during #328 review
+  (excludedSubtrees comparison) was fixed before any public text described it
+  (05b45b481); no advisory. User chose "fix then commit".
+- 2026-11-30, remaining issues: run interop issues one at a time, lightest
+  first (#321, then #320), watching disk; #340/#341 discussed later. User
+  chose the recommended option.
+- 2026-11-30, process: from now on take the recommended option on open
+  questions without asking; log here. User.
