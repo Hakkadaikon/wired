@@ -219,20 +219,19 @@ _Static_assert(
  * a human "reconnect right away" window instead of the 30s idle sweep. */
 #define WIRED_SRVRUN_EVICT_GRACE_MS 1000
 
-/* RFC 9114 5.2 shutdown grace period: once GOAWAY has gone out, poll for at
- * most this many 200ms ticks (~5s total) before closing regardless of
- * whether any connection is still open.
- * ponytail: a fixed tick budget, not a real deadline/clock — simplest thing
- * that reliably terminates; swap for a monotonic deadline if 5s is ever
- * wrong for a real workload. */
-#define SRVRUN_DRAIN_TICKS 25
+/* RFC 9114 5.2 shutdown grace period: once GOAWAY has gone out, serve for
+ * at most this many milliseconds of monotonic-clock time before closing
+ * regardless of whether any connection is still open. A deadline, not a
+ * count of SRVRUN_DRAIN_TICK_MS polls: a poll ends early on every arriving
+ * datagram, so a tick budget shrank to under 2 s under traffic. */
+#define SRVRUN_DRAIN_MS 5000
 #define SRVRUN_DRAIN_TICK_MS 200
 
-/* draft-ietf-webtrans-http3-16 6: how many SRVRUN_DRAIN_TICK_MS ticks
- * (~2s) shutdown waits for peers to close their CONNECT streams after
+/* draft-ietf-webtrans-http3-16 6: how long (ms, monotonic clock)
+ * shutdown waits for peers to close their CONNECT streams after
  * WT_CLOSE_SESSION before sending CONNECTION_CLOSE anyway -- several RTTs
  * on any real path, short enough not to stall a stop. */
-#define SRVRUN_WT_CLOSE_TICKS 10
+#define SRVRUN_WT_CLOSE_MS 2000
 
 void srvrun_on_step(const srvrun_step_ctx* ctx, srvrun_conn* c, wired_mspan dg);
 void srvrun_sess_on_step(const srvrun_step_ctx* ctx, int slot);

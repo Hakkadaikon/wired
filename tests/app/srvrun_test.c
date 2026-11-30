@@ -597,6 +597,52 @@ static void test_srvrun_all_drained_false_when_one_up(void) {
   CHECK(srvrun_all_drained(&st) == 0);
 }
 
+/* RFC 9114 5.2 grace period is wall-clock time, not a count of loop ticks:
+ * a tick ends early on every arriving datagram, and the 25-tick budget ran
+ * out 1.75 s after GOAWAY while a moqtail publisher kept sending (#316),
+ * before the hub's 2 s MOQT GOAWAY Timeout could run. */
+static void test_srvrun_drain_over_counts_time_not_ticks(void) {
+  srvrun_state st;
+  conntable    table[WIRED_CONNTABLE_CAP];
+  srvrun_conn* conns       = sr_test_conns();
+  srvrun_cfg   cfg         = {.env = &g_srvrun_env};
+  int          over        = 0;
+  conns[3].up              = 1;
+  st                       = (srvrun_state){table, conns};
+  g_srvrun_env.step_now_on = 1;
+  g_srvrun_env.step_now_ms = 1000 + SRVRUN_DRAIN_MS - 1;
+  for (int i = 0; i < 100; i++) {
+    over |= srvrun_drain_over(&cfg, &st, 1000 + SRVRUN_DRAIN_MS);
+  }
+  CHECK(over == 0);
+  g_srvrun_env.step_now_ms = 1000 + SRVRUN_DRAIN_MS;
+  CHECK(srvrun_drain_over(&cfg, &st, 1000 + SRVRUN_DRAIN_MS) == 1);
+  g_srvrun_env.step_now_on = 0;
+  CHECK(SRVRUN_DRAIN_MS >= 5000);
+}
+
+/* draft-ietf-webtrans-http3-16 6: the wait for a CONNECT stream after
+ * WT_CLOSE_SESSION ends at end_ms on the monotonic clock, not before, or
+ * as soon as nothing is left to wait for. */
+static void test_srvrun_wt_close_over_deadline(void) {
+  srvrun_state st;
+  conntable    table[WIRED_CONNTABLE_CAP];
+  srvrun_conn* conns         = sr_test_conns();
+  srvrun_cfg   cfg           = {.env = &g_srvrun_env};
+  conns[3].up                = 1;
+  conns[3].wtx.close_wait[0] = 1;
+  st                         = (srvrun_state){table, conns};
+  g_srvrun_env.step_now_on   = 1;
+  g_srvrun_env.step_now_ms   = 1000 + SRVRUN_WT_CLOSE_MS - 1;
+  CHECK(srvrun_wt_close_over(&cfg, &st, 1000 + SRVRUN_WT_CLOSE_MS) == 0);
+  g_srvrun_env.step_now_ms = 1000 + SRVRUN_WT_CLOSE_MS;
+  CHECK(srvrun_wt_close_over(&cfg, &st, 1000 + SRVRUN_WT_CLOSE_MS) == 1);
+  g_srvrun_env.step_now_ms   = 0;
+  conns[3].wtx.close_wait[0] = 0;
+  CHECK(srvrun_wt_close_over(&cfg, &st, 1000 + SRVRUN_WT_CLOSE_MS) == 1);
+  g_srvrun_env.step_now_on = 0;
+}
+
 /* RFC 9114 5.2 (9114-040): srvrun_close_drained seals an application-level
  * CONNECTION_CLOSE carrying H3_NO_ERROR for a connection still up -- the
  * graceful shutdown's own completion signal, distinct from GOAWAY. Checked
@@ -32730,6 +32776,8 @@ void test_srvrun(void) {
   test_srvrun_unconfirmed_owes_nothing();
   test_srvrun_all_drained_true_when_all_down();
   test_srvrun_all_drained_false_when_one_up();
+  test_srvrun_drain_over_counts_time_not_ticks();
+  test_srvrun_wt_close_over_deadline();
   test_srvrun_close_drained_seals_h3_no_error();
   test_srvrun_close_drained_dispatch();
   test_srvrun_reap_batches_max_streams();

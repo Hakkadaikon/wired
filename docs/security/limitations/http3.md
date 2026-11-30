@@ -289,15 +289,17 @@ RFC 9110 4.1 は少なくとも 8000 オクテットの URI を受け付ける�
 
 参照: `connect_headers_complete`、`route_note_incomplete_append`、`h3reqdrive_line_fail`、`reset_request_stream`、`srvrun_abort_incomplete_reqs`、`srvrun_free_reset_reqs`
 
-### 2.9 グレースフルシャットダウンは tick の回数で区切る
+### 2.9 グレースフルシャットダウンは 5 秒で区切る
 
 影響: SIGTERM でサーバーを止める運用者。
 
-サーバーは GOAWAY を送り、閉じる前に最大 `SRVRUN_DRAIN_TICKS`(25)x 200 ミリ秒(約 5 秒)待つ。ハンドラーを設定する前に届いた SIGTERM は既定の動作になる(GOAWAY は送らない)。
+サーバーは GOAWAY を送り、閉じる前に最大 `SRVRUN_DRAIN_MS`(5 秒、単調時計)待つ。ハンドラーを設定する前に届いた SIGTERM は既定の動作になる(GOAWAY は送らない)。
+
+ドレインの間、アプリケーションの tick はデータグラムが届いたときにしか回らない。何も送らないセッションには MOQT の GOAWAY_TIMEOUT が届かず、5 秒後に `srvrun_close_drained` が閉じる。
 
 運用の手順は guide の「[SIGTERM によるグレースフルストップ](https://hakkadaikon.github.io/wired/guide/ja/ops/shutdown/)」にある。
 
-参照: `srvrun_drain_tick`(ponytail)
+参照: `srvrun_drain_tick`、`srvrun_drain_over`
 
 ### 2.10 スピンの待ち時間は回数で決める
 

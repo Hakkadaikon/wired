@@ -9,12 +9,12 @@ static void srvrun_step_clock(const srvrun_cfg* cfg);
 static i64  srvrun_recv_fresh(
     const srvrun_cfg* cfg, srvrun_state* st, mmsg_buf* bufs, usz nbufs);
 static int srvrun_drain_tick(
-    const srvrun_cfg* cfg, srvrun_state* st, mmsg_buf* bufs, int tick);
+    const srvrun_cfg* cfg, srvrun_state* st, mmsg_buf* bufs, u64 end_ms);
 static void srvrun_rx_init(wired_srvrun_env* env, mmsg_buf* bufs);
 static u64  srvrun_close_grease_id(void);
 static void srvrun_close_drained(const srvrun_cfg* cfg, srvrun_state* st);
 static int  srvrun_wt_close_tick(
-    const srvrun_cfg* cfg, srvrun_state* st, mmsg_buf* bufs, int tick);
+    const srvrun_cfg* cfg, srvrun_state* st, mmsg_buf* bufs, u64 end_ms);
 static void srvrun_wt_close_and_wait(
     const srvrun_cfg* cfg, srvrun_state* st, mmsg_buf* bufs);
 
@@ -115,40 +115,54 @@ void srvrun_step(
 
 /* Drain phase (RFC 9114 5.2): GOAWAY already sent to every live connection:
  * poll with a timeout instead of blocking forever, so the loop keeps making
- * progress toward the tick budget even if the peer sends nothing more.
- * Returns 1 once every connection has drained or the tick budget is spent
- * (the caller should stop), 0 to keep draining. */
+ * progress toward the deadline even if the peer sends nothing more.
+ * Returns 1 once every connection has drained or the deadline end_ms has
+ * passed (the caller should stop), 0 to keep draining. */
 static int srvrun_drain_tick(
-    const srvrun_cfg* cfg, srvrun_state* st, mmsg_buf* bufs, int tick) {
+    const srvrun_cfg* cfg, srvrun_state* st, mmsg_buf* bufs, u64 end_ms) {
   if (poll_wait_readable(cfg->fd, SRVRUN_DRAIN_TICK_MS) > 0) {
     srvrun_step(cfg, st, bufs, SRVRUN_RX_BATCH);
   }
-  return srvrun_all_drained(st) || tick >= SRVRUN_DRAIN_TICKS;
+  return srvrun_drain_over(cfg, st, end_ms);
+}
+
+/* The drain ends once every connection is down or the monotonic clock
+ * reached end_ms (SRVRUN_DRAIN_MS after GOAWAY). */
+int srvrun_drain_over(
+    const srvrun_cfg* cfg, const srvrun_state* st, u64 end_ms) {
+  return srvrun_all_drained(st) || srvrun_now_ms(cfg) >= end_ms;
 }
 
 /* draft-ietf-webtrans-http3-16 6 (WTH3-081): after WT_CLOSE_SESSION went
  * out, keep serving (receive, or tick the slots so the capsules and their
  * resends go out) until the peer closed every CONNECT stream, bounded by
- * SRVRUN_WT_CLOSE_TICKS. Returns 1 when the wait is over. */
+ * SRVRUN_WT_CLOSE_MS. Returns 1 when the wait is over. */
 static int srvrun_wt_close_tick(
-    const srvrun_cfg* cfg, srvrun_state* st, mmsg_buf* bufs, int tick) {
+    const srvrun_cfg* cfg, srvrun_state* st, mmsg_buf* bufs, u64 end_ms) {
   if (poll_wait_readable(cfg->fd, SRVRUN_DRAIN_TICK_MS) > 0) {
     srvrun_step(cfg, st, bufs, SRVRUN_RX_BATCH);
   } else {
     srvrun_fire_ptos(cfg, st);
   }
-  return !srvrun_wt_close_waiting(st) || tick >= SRVRUN_WT_CLOSE_TICKS;
+  return srvrun_wt_close_over(cfg, st, end_ms);
+}
+
+/* The wait after WT_CLOSE_SESSION ends once no CONNECT stream is still
+ * open or the monotonic clock reached end_ms (SRVRUN_WT_CLOSE_MS later). */
+int srvrun_wt_close_over(
+    const srvrun_cfg* cfg, const srvrun_state* st, u64 end_ms) {
+  return !srvrun_wt_close_waiting(st) || srvrun_now_ms(cfg) >= end_ms;
 }
 
 /* WT_CLOSE_SESSION on every live session, pushed out now, then the
  * bounded wait for the peers' CONNECT-stream closes (srvrun_wt_close_tick). */
 static void srvrun_wt_close_and_wait(
     const srvrun_cfg* cfg, srvrun_state* st, mmsg_buf* bufs) {
-  int tick = 0;
+  u64 end_ms = srvrun_now_ms(cfg) + SRVRUN_WT_CLOSE_MS;
   srvrun_wt_close_all_live(cfg, st);
   srvrun_fire_ptos(cfg, st);
-  while (!srvrun_wt_close_tick(cfg, st, bufs, tick)) {
-    tick++;
+  while (!srvrun_wt_close_tick(cfg, st, bufs, end_ms)) {
+    /* each tick serves; the deadline ends it */
   }
 }
 
@@ -213,7 +227,7 @@ static u32 srvrun_table_seed(void) {
 void srvrun_loop(const srvrun_cfg* cfg) {
   srvrun_state st = {cfg->env->table, cfg->env->conns};
   mmsg_buf     bufs[SRVRUN_RX_BATCH];
-  int          tick = 0;
+  u64          end_ms;
   conntable_init(st.table, WIRED_CONNTABLE_CAP);
   conntable_seed(st.table, WIRED_CONNTABLE_CAP, srvrun_table_seed());
   srvrun_rx_init(cfg->env, bufs);
@@ -221,8 +235,9 @@ void srvrun_loop(const srvrun_cfg* cfg) {
     srvrun_step(cfg, &st, bufs, SRVRUN_RX_BATCH);
   }
   srvrun_goaway_all(cfg, &st);
-  while (!srvrun_drain_tick(cfg, &st, bufs, tick)) {
-    tick++;
+  end_ms = srvrun_now_ms(cfg) + SRVRUN_DRAIN_MS;
+  while (!srvrun_drain_tick(cfg, &st, bufs, end_ms)) {
+    /* each tick serves; the deadline ends it */
   }
   srvrun_wt_close_and_wait(cfg, &st, bufs);
   srvrun_close_drained(cfg, &st);

@@ -91,7 +91,7 @@ static int relay_stats_moved(void) {
 
 /* Graceful restart (draft-ietf-moq-transport-22 6.6.1 / 9.2): on SIGTERM
  * the SDK stops accepting connections and drains for about 5 s
- * (srvrun.c SRVRUN_DRAIN_TICKS) before it closes what is left. Within that
+ * (srvrun SRVRUN_DRAIN_MS) before it closes what is left. Within that
  * window every MOQT session is sent GOAWAY -- New Session URI from
  * WIRED_GOAWAY_URI, empty (reconnect to the same URI) when unset -- so
  * clients move to the next hub themselves; a session still open after

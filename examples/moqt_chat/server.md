@@ -148,7 +148,7 @@ sequenceDiagram
 | 項目 | 値 |
 |---|---|
 | GOAWAY のタイムアウト | 2000 ms(`GOAWAY_TIMEOUT_MS`、`relay.c`)。過ぎても開いているセッションはハブが閉じる |
-| SDK のドレイン | 約 5 秒(`SRVRUN_DRAIN_TICKS`) |
+| SDK のドレイン | 5 秒(`SRVRUN_DRAIN_MS`) |
 | 再接続の間隔 | 1、2、4、8、10 秒(`reconnectDelayMs`、`useMoqtChat.ts`)。5 回で止める |
 
 ブラウザーは GOAWAY か WebTransport のドレインを受けるとすぐに再接続し、新しいセッションですべてを配信、告知、購読し直す。同じ UTC の日の再起動では、フィンガープリントが同じなので固定したハッシュがそのまま使える。
