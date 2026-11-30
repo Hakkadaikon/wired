@@ -19,6 +19,7 @@
 /fuzz/fuzz_dnsmsg
 /fuzz/fuzz_tlsc
 /fuzz/fuzz_h1resp
+/fuzz/fuzz_nip05json
 /fuzz/crash-*
 /fuzz/leak-*
 /fuzz/oom-*
