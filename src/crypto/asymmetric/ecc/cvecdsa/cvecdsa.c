@@ -9,8 +9,6 @@
 #include "tls/handshake/core/tls/ext_algs.h"
 #include "tls/handshake/core/tls/handshake.h"
 
-#define HS_CERTIFICATE_VERIFY 15
-
 /* Sign the signed content and DER-encode (r, s). p256sign_sign cannot fail
  * and the at most 72-octet ECDSA-Sig-Value always fits der[72]. */
 static void cvec_sign(

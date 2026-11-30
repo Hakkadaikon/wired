@@ -5,7 +5,6 @@
 #include "tls/handshake/core/tls/handshake.h"
 
 /* RFC 8446 4.4.2 CertificateEntry: cert_data<3> + extensions<2>=empty. */
-#define HS_CERTIFICATE 11
 
 /* Write a 24-bit big-endian length at p. */
 static void put_be24(u8* p, u32 v) {
