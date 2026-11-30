@@ -86,6 +86,17 @@ CI の実行のあとに入れた修正は、同じ日にローカルのラン�
 | `transfercorruption` | quic-go | 合格 | 合格 | `logs_2026-11-17T07:45:46` |
 | `zerortt` | quinn | 不合格 | 合格 | `logs_2026-11-17T07:23:52` |
 
+### 2.3 移行のテストケースのログ
+
+CI の実行はログを残さない。2026-11-30 に `ff7f26ec6` のイメージで、移行の 3 テストケースをローカルで実行した。ログは 2.2 と同じディレクトリにある。ngtcp2 のディレクトリは実行の後に改名したので、中の `result.json` の `log_dir` は `logs_i321_ngtcp2_mig` のままである。
+
+| クライアント | `rebind-port` | `rebind-addr` | `connectionmigration` | ログ |
+|---|---|---|---|---|
+| ngtcp2 | 合格 | 合格 | 合格 | `logs_2026-11-30_i321_ngtcp2` |
+| picoquic | 合格 | 合格 | 合格 | `logs_2026-11-30_i321_picoquic` |
+
+ランナーが判定しない接続 ID の規則は、キャプチャをクライアントの keys.log で復号して確かめた。結果は [RFC 9000 の台帳](../features/rfc9000.md)の §5.1.2、§8.2.2、§9.3.3、§9.5 の行にある。ngtcp2 の NEW_CONNECTION_ID のバイト列は `test_srvrun_path_wire_ngtcp2_trace` に固定した。
+
 ## 3. QUIC のテストケース(サーバー: wired、クライアント: quic-go)
 
 ほかのクライアントで結果が違う場合は備考に書く。
@@ -112,8 +123,8 @@ CI の実行のあとに入れた修正は、同じ日にローカルのラン�
 | `ecn` | 判定なし | quic-go クライアントが `unsupported test case: ecn` を宣言。ngtcp2、picoquic、neqo、lsquic、quinn、s2n-quic では合格(2026-11-17) |
 | `ipv6` | 合格 | ネイティブ IPv6 での転送 |
 | `v2` | 判定なし | quic-go クライアントが `unsupported test case: v2` を宣言。ngtcp2、kwik、picoquic、aioquic、neqo、lsquic では合格(2026-11-17)。msquic はローカルの再実行で合格(2.2)。quinn では不合格(6 章) |
-| `rebind-port` / `rebind-addr` | 合格 | これらを実行するクライアント 13 種すべてで合格(2026-11-17) |
-| `connectionmigration` | 不合格 | quic-go とほか 7 種のクライアントで不合格(6 章)。ngtcp2、picoquic、aioquic、neqo、lsquic では合格(2026-11-17) |
+| `rebind-port` / `rebind-addr` | 合格 | これらを実行するクライアント 13 種すべてで合格(2026-11-17)。ngtcp2 と picoquic のログは 2.3 |
+| `connectionmigration` | 不合格 | quic-go とほか 7 種のクライアントで不合格(6 章)。ngtcp2、picoquic、aioquic、neqo、lsquic では合格(2026-11-17)。ngtcp2 と picoquic のログは 2.3 |
 | `crosstraffic`(計測) | 合格 | 競合する TCP cubic フローと並べて 25 MB。quic-go に対して、CI の実行で 1633(± 108)kbps、輻輳制御と送信の修正(`ae2474b47`、`e83e35035`、`52f772d7e`)のあとのローカルの実行で 4870(± 373)kbps、ACK の同乗の修正(`4a0d5542c`)も入れた最終の状態で 4370〜4676 kbps(4 回)。go-x-net に対しては修正後に 3661(± 41)kbps で合格。msquic と xquic では不合格(6 章) |
 
 ## 4. WebTransport のテストケース(サーバー: wired、クライアント: webtransport-go)
