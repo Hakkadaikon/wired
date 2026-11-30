@@ -9,6 +9,7 @@
 #include "crypto/pki/trust/castore/pathvalidate.h"
 #include "crypto/symmetric/hash/hash/sha256.h"
 #include "mtls_golden.h"
+#include "ngtcp2_cauth_golden.h"
 #include "test.h"
 #include "tls/handshake/core/tls/clienthello.h"
 #include "tls/handshake/core/tls/handshake.h"
@@ -775,7 +776,114 @@ static void test_srvcauth_one_certreq_late_cert_refused(void) {
   CHECK(wired_server_take_hs_error(&f.s) == 0x10a);
 }
 
+/* One captured ngtcp2 connection (ngtcp2_cauth_golden.h) and what the
+ * server must make of its client flight. */
+typedef struct {
+  int        mode;
+  wired_span ch, priv, sh, sflight, cflight, chs;
+  u64        err;      /* the alert, as CRYPTO_ERROR, 0 when none */
+  int        has_cert; /* the client sent its certificate */
+} ngca_case;
+
+#define NGCA_CASE(m, n, err, cert)   \
+  {m,                                \
+   MTLS_SPAN(ngcauth_##n##_ch),      \
+   MTLS_SPAN(ngcauth_##n##_priv),    \
+   MTLS_SPAN(ngcauth_##n##_sh),      \
+   MTLS_SPAN(ngcauth_##n##_sflight), \
+   MTLS_SPAN(ngcauth_##n##_cflight), \
+   MTLS_SPAN(ngcauth_##n##_chs),     \
+   err,                              \
+   cert}
+
+/* RFC 8446 4.3.2 / RFC 9001 4.4: EE, CertificateRequest (the only one),
+ * Certificate, CertificateVerify, Finished. */
+static const u8 ngca_flight_types[] = {8, 13, 11, 15, 20};
+
+/* The client Finished under TLS_AES_128_GCM_SHA256: header(4) + 32. */
+#define NGCA_FIN_LEN 36
+
+static int ngca_flight_ok(const mtls_fix* f) {
+  u8 t[8];
+  return mtls_types_eq(
+      t, mtls_flight_types(f, t, sizeof t), ngca_flight_types,
+      sizeof ngca_flight_types);
+}
+
+/* The server driver replays the captured ClientHello with the run's
+ * ephemeral key and ServerHello.random, so the ServerHello and the
+ * handshake secret are the run's own (checked against the capture and the
+ * client's keys.log); the server flight is then the captured one, since its
+ * EncryptedExtensions carry that connection's ids. */
+static void ngca_start(mtls_fix* f, const ngca_case* c) {
+  u8               pub[32], seed[32] = {0x80}, ct[48], sh[256];
+  const u8*        hs;
+  wired_obuf       sh_ob = obuf_of(sh, sizeof sh);
+  wired_obuf       fl_ob = obuf_of(f->flight, sizeof f->flight);
+  sdrv_flight_out  fo    = {&sh_ob, &fl_ob};
+  derive_secret_in d;
+  wired_x25519_base(pub, c->priv.p);
+  wired_castore_init(&f->ca, f->roots, 1);
+  CHECK(wired_castore_add(&f->ca, MTLS_SPAN(ngcauth_ca)));
+  wired_server_init(
+      &f->s, &(wired_server_init_in){c->priv.p, pub, seed, 0, 0, 0, 0, 0});
+  CHECK(sdrv_set_client_auth(&f->s.sdrv, c->mode, &f->ca) == 1);
+  f->s.cauth_clock = mtls_now_2030;
+  CHECK(wired_server_recv_initial(&f->s, c->ch.p, c->ch.n) == 1);
+  CHECK(wired_server_build_flight(&f->s, c->sh.p + 6, &fo) == 1);
+  CHECK(sh_ob.len == c->sh.n && ct_diffn(sh, c->sh.p, c->sh.n) == 0);
+  f->flight_len = fl_ob.len;
+  CHECK(ngca_flight_ok(f)); /* the driver's own flight */
+  CHECK(sdrv_handshake_secret(&f->s.sdrv, &hs));
+  d = (derive_secret_in){
+      hs, wired_span_of((const u8*)"c hs traffic", 12),
+      wired_span_of(f->s.tr, f->s.tr_through_sh), f->s.sdrv.cipher_suite};
+  tls_derive_secret(&d, ct);
+  CHECK(ct_diffn(ct, c->chs.p, c->chs.n) == 0);
+  bytes_memcpy(f->flight, c->sflight.p, c->sflight.n);
+  f->flight_len          = c->sflight.n;
+  f->s.tr_len            = f->s.tr_through_sh;
+  f->s.tr_through_flight = server_srv_tr_add(&f->s, f->flight, f->flight_len);
+  f->hs_off              = 0;
+}
+
+/* RFC 8446 4.4.2 / 4.4.2.4 / 4.4.3 / 4.4.4, RFC 9001 4.4 against a real
+ * peer: ngtcp2's Certificate and CertificateVerify (one CRYPTO frame), then
+ * its Finished, go through the server driver in REQUIRED and OPTIONAL mode
+ * -- with a certificate it is authenticated (identity = the leaf it sent)
+ * only once the Finished verifies, without one REQUIRED closes with
+ * certificate_required (0x174) and OPTIONAL completes unauthenticated. */
+static void test_srvcauth_ngtcp2_trace(void) {
+  const ngca_case cases[] = {
+      NGCA_CASE(WIRED_CLIENT_AUTH_REQUIRED, req_cert, 0, 1),
+      NGCA_CASE(WIRED_CLIENT_AUTH_OPTIONAL, opt_cert, 0, 1),
+      NGCA_CASE(WIRED_CLIENT_AUTH_REQUIRED, req_none, 0x174, 0),
+      NGCA_CASE(WIRED_CLIENT_AUTH_OPTIONAL, opt_none, 0, 0),
+  };
+  for (usz i = 0; i < sizeof cases / sizeof *cases; i++) {
+    static mtls_fix  f;
+    const ngca_case* c    = &cases[i];
+    const u8*        leaf = c->cflight.p + 11; /* 4.4.2: certificate_list[0] */
+    usz leaf_n            = (usz)leaf[-3] << 16 | (usz)leaf[-2] << 8 | leaf[-1];
+    usz pre               = c->cflight.n - NGCA_FIN_LEN;
+    ngca_start(&f, c);
+    CHECK(ngca_flight_ok(&f)); /* the captured flight */
+    /* 4.4.4: everything before the Finished gives no identity yet */
+    CHECK(mtlsf_feed(&f, c->cflight.p, pre) == (c->err == 0));
+    CHECK(wired_server_take_hs_error(&f.s) == c->err);
+    CHECK(mtls_no_peer(&f.s));
+    CHECK(wired_server_is_confirmed(&f.s) == 0);
+    if (c->err) {
+      continue;
+    }
+    CHECK(mtlsf_feed(&f, c->cflight.p + pre, NGCA_FIN_LEN) == 1);
+    CHECK(wired_server_is_confirmed(&f.s) == 1);
+    CHECK(c->has_cert ? mtls_peer_is(&f.s, leaf, leaf_n) : mtls_no_peer(&f.s));
+  }
+}
+
 void test_srvcauth(void) {
+  test_srvcauth_ngtcp2_trace();
   test_srvcauth_flight_has_certreq();
   test_srvcauth_certreq_bytes();
   test_srvcauth_off_flight_unchanged();
