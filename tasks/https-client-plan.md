@@ -47,7 +47,8 @@ D1 Domain layout (one domain = one dir, own module token; planned files
       tlsc.c (stage table), tlsc_flight.c (EE/Cert/CV/Fin), tlsc_cert.c
       (chain prefix + SAN), tlsc_msgbuf.c (reassembly), tlsc_impl.h
   - src/app/http1/h1/              h1req_* / h1resp_* HTTP/1.1 GET + response parser (RFC 9112)
-      h1req.c, h1resp.c (status + headers), h1resp_chunk.c, h1resp_impl.h
+      h1req.c, h1resp.c (byte driver + body), h1resp_head.c (status line,
+      1xx, framing), h1resp_field.c (field lines), h1resp_chunk.c, h1resp_impl.h
   - src/app/https/ssrf/            ssrf_*     address and URL policy
       ssrf_url.c, ssrf_addr.c
   - src/app/https/client/          https_* internal, wired_https_* public: request state machine
@@ -106,8 +107,10 @@ D6 IPv6: kept (issue scope requires A/AAAA). A first, AAAA only if no A.
   2001:db8::/32, 2002::/16 (nip05d rule).
 
 D7 SSRF: https only; no port, userinfo, IP literal; LDH host 1..253, labels
-  <= 63, TLD not starting with a digit; printable-ASCII path/query checked
-  in ssrf_url_ok only (h1req trusts its input). Check on the sockaddr passed
+  <= 63, TLD not starting with a digit; path/query octets 0x21..0x7e (SP
+  excluded) checked in ssrf_url_ok, and again in h1req_build_get (0x21..0x7e,
+  non-empty host, path starting with '/'), so CR/LF can never inject a
+  second request. Check on the sockaddr passed
   to connect() (stops rebinding). Multiple A records: the first one only;
   forbidden -> fail (no fallback to the next). IPv4 deny: 0/8, 10/8,
   100.64/10, 127/8, 169.254/16, 172.16/12, 192.0.0/24, 192.168/16,
@@ -136,10 +139,12 @@ D8 TLS client: TLS_AES_128_GCM_SHA256 (0x1301) only (shortcut: one suite,
   fails (shortcut), CCS 0x01 before Finished dropped, close_notify ends
   stream, other alerts error.
 
-D9 HTTP/1.1: GET, Host, Accept: application/json, Connection: close. 3xx is a
+D9 HTTP/1.1: GET, Host, User-Agent: wired (RFC 9110 10.1.5; some CDNs 403
+  without it), Accept: application/json, Connection: close. 3xx is a
   failure. Incremental parser; header block <= 16 KiB; 1xx skipped; single
   CL; TE exactly `chunked`; TE+CL fails (RFC 9112 6.3); chunk size overflow
-  fails; chunk ext and trailers skipped/capped; close-delimited body only
+  fails; chunk ext skipped, chunk-size line <= 256 B; trailers skipped and
+  counted in the 16 KiB; HTTP/1.0 + TE fails (RFC 9112 6.1); close-delimited body only
   with TLS close_notify; body cap = opt.body.n.
 
 D10 Verification: TDD only (linear single-threaded machine; hsdriver already
@@ -182,13 +187,13 @@ tcpc lands with P3 as its first rows; see P3.
 - [x] fuzz/fuzz_tlsc.c (fixed-seed client, input as the server stream) + 5 seeds from the OpenSSL traces; docs/verification/coverage.md 13 -> 14 harnesses. Commit: a3012ae6f.
 
 ### P4 HTTP/1.1 GET — src/app/http1/h1
-- [ ] h1req_build_get (trusts its input; checked by ssrf_url_ok). Tests: test_h1req_bytes
-- [ ] h1resp. Tests: test_h1resp_cl, _chunked, _chunk_ext_trailers, _chunk_size_overflow, _1xx_skipped, _cl_and_te_rejected, _dup_cl_conflict, _te_gzip_rejected, _body_at_cap, _body_over_cap, _header_block_cap, _split_every_byte, _close_delimited_needs_close_notify, _bad_status_line
-- [ ] fuzz/fuzz_h1resp.c + corpus
-- [ ] run.c wiring
+- [x] h1req_build_get (src/app/http1/h1/h1req.{h,c}; GET, Host, User-Agent: wired, Accept: application/json, Connection: close; rechecks its input: octets 0x21..0x7e, non-empty host, path starting with '/'). Commit: 808504623. Tests: test_h1req_bytes (byte-exact request; one byte short of the exact fit -> 0), test_h1req_rejects (CRLF injection, SP, DEL, 0x80, empty host, path without '/')
+- [x] h1resp (h1resp.c byte-driven state table + body, h1resp_head.c status line / 1xx / RFC 9112 6.3 framing, h1resp_field.c field lines (Content-Length as a same-value list, Transfer-Encoding exactly `chunked`), h1resp_chunk.c chunked + chunk-size number reader, h1resp_impl.h; header block + 1xx blocks + trailers <= H1RESP_HDR_MAX 16 KiB together, also the line buffer; strict CRLF; field names must be tokens (so obs-fold and whitespace before the colon fail; shortcut: obs-fold not unfolded); status line without the SP + reason accepted; chunk-size lines <= H1RESP_CHUNK_LINE_MAX 256 B; HTTP/1.0 + Transfer-Encoding fails (RFC 9112 6.1); 204/304 bodiless; close-delimited body DONE only via h1resp_eof(r, close_notify=1), RFC 9112 9.8; `ascii_hex` hoisted to common/bytes/util/bytes.h, iptext's copy removed). Commit: 808504623. Tests: test_h1resp_cl, _chunked, _chunk_ext_trailers, _chunk_size_overflow, _1xx_skipped, _cl_and_te_rejected, _dup_cl_conflict, _te_gzip_rejected, _body_at_cap, _body_over_cap, _header_block_cap (exactly 16384 ok, 16385 fails; with a 1xx in front too), _split_every_byte (every response is also run one byte per take and must agree; corpus cut in two at every offset), _close_delimited_needs_close_notify, _bad_status_line. Pinned: test_h1resp_peer_captures (Node 24.21 node:http chunked and Python 3.13 http.server HTTP/1.0 Content-Length responses to this module's own request, captured 2026-11-30; both servers also accepted the h1req bytes, re-run after User-Agent was added; commands in tasks/i341-h1/README.md). 55 mutations, all killed
+- [x] fuzz/fuzz_h1resp.c (whole vs 1..7-byte pieces must agree; end with no close, close_notify or an unclean close; a final result must not move on more bytes; else abort; stream in an exact-size heap block) + 9 seeds in fuzz/corpus/fuzz_h1resp/ (incl. the two peer captures); docs/verification/coverage.md 14 -> 15 harnesses; .gitignore. Commit: c0991c55b. just fuzz-smoke green; 60 s local run (1.5M execs) clean
+- [x] run.c wiring (h1req.c, h1resp.c, h1resp_head.c, h1resp_field.c, h1resp_chunk.c, app/h1_test.c, test_h1()). Commit: 808504623
 
 ### P5 SSRF + public API + trust bundle — src/app/https/{ssrf,client}
-- [ ] ssrf_url_ok / ssrf_host_ok (port nip05d cases; printable-ASCII path). Tests: test_ssrf_url_*
+- [ ] ssrf_url_ok / ssrf_host_ok (port nip05d cases; path octets 0x21..0x7e). Tests: test_ssrf_url_*
 - [ ] ssrf_addr_ok (port nip05d TestForbidden table). Tests: test_ssrf_v4_table, test_ssrf_v6_table
 - [ ] wired_https_load_trust (PEM + DER buffers, entry cap, ETOOBIG fatal). Tests: test_https_trust_bundle, test_https_trust_too_big
 - [ ] wired_https_get/step/abort. Tests: test_https_refuses_before_io, _copies_host_path, _dns_answer_forbidden, _first_a_only, _pin_requires_dns_match, _pin_non_loopback_refused, _deadline, _abort_closes_fd
