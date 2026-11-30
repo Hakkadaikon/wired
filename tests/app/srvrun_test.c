@@ -263,9 +263,10 @@ static void rfcpin_pump(srvrun_conn* c, i64 fd, u64 now_ms) {
 /* Everything the server sent, read back the way a client would: every
  * opened 1-RTT payload's STREAM frames reassembled per stream id, plus the
  * RESET_STREAM frames and the union of frame kinds. */
-#define RFCPIN_WIRE_STREAMS 16
+/* 64: #317's stop capture (rqs_*) answers 49 requests and resets 48 */
+#define RFCPIN_WIRE_STREAMS 64
 #define RFCPIN_WIRE_CAP 4096
-#define RFCPIN_WIRE_RESETS 16
+#define RFCPIN_WIRE_RESETS 64
 typedef struct {
   u64 id;
   usz end; /* largest offset + length seen */
@@ -27228,6 +27229,103 @@ static void rfch3_life(rfcpin_wire* w) {
       &g_sl_cfg, c, H3_NO_ERROR, wired_span_of((const u8*)"bye", 3));
   rfch3_wire(w, &n);
   sr_net_close(&n);
+}
+
+/* ===== rqs_*: #317's third-party captures (reqstream_golden.h) replayed
+ * through the server path, shared by srvrun_rfc9114 and srvrun_rfc9297. */
+#include "reqstream_golden.h"
+
+/* Byte k of client stream id in capture g: literal, else the upload body
+ * pattern (rqs_stream). */
+static u8 rqs_byte(const rqs_case* g, u32 id, u32 k) {
+  const rqs_stream* s = g->st;
+  const rqs_stream* e = g->st + g->nst;
+  while (s < e && s->id != id) {
+    s++;
+  }
+  CHECK(s < e); /* CHECK does not abort: never read past a bad golden */
+  if (s == e) {
+    return 0;
+  }
+  CHECK(k < s->n);
+  return k < s->lit ? g->sdata[s->at + k] : (u8)((k - s->lit) % 251);
+}
+
+/* Append capture frame f to pl[*len..cap): a STREAM frame rebuilt from
+ * the client's stream bytes, any other frame copied as captured. */
+static void rqs_frame_put(
+    const rqs_case* g, const rqs_frame* f, u8* pl, usz cap, usz* len) {
+  static u8    d[PMTU_MAX];
+  stream_frame sf = {f->id, f->off, f->len, d, f->fin};
+  if (f->kind) {
+    CHECK(*len + f->len <= cap);
+    bytes_memcpy(pl + *len, g->raw + f->off, f->len);
+    *len += f->len;
+    return;
+  }
+  CHECK(f->len <= sizeof d);
+  for (u32 i = 0; i < f->len; i++) {
+    d[i] = rqs_byte(g, f->id, f->off + i);
+  }
+  {
+    usz k = frame_put_stream(pl + *len, cap - *len, &sf);
+    CHECK(k != 0);
+    *len += k;
+  }
+}
+
+/* Client packet pkt's kept frames from g->fr[*fi] on, sealed as one
+ * full-size 1-RTT packet (the captured STREAM frames run to ~1410 bytes,
+ * past sr_sl_step's buffer) and stepped; then everything the server sent
+ * is acknowledged and noted into w. */
+static void rqs_packet(
+    const rqs_case* g,
+    srvrun_conn*    c,
+    const sr_net*   n,
+    usz*            fi,
+    u16             pkt,
+    rfcpin_wire*    w) {
+  u8  pl[PMTU_MAX], spkt[PMTU_MAX + 64];
+  usz len = 0, slen;
+  u64 lo  = c->l.tx_pn;
+  for (; *fi < g->nfr && g->fr[*fi].pkt == pkt; (*fi)++) {
+    rqs_frame_put(g, &g->fr[*fi], pl, sizeof pl, &len);
+  }
+  slen = client_seal_onertt_pn(&g_sl_f, g_sl_pn++, pl, len, spkt, sizeof spkt);
+  CHECK(slen != 0);
+  srvrun_on_step(&g_sl_ctx, c, wired_mspan_of(spkt, slen));
+  srvrun_sess_on_step(&g_sl_ctx, 0);
+  if (c->l.tx_pn > lo) {
+    sr_sl_ack_from(c, lo);
+  }
+  rfcpin_wire_drain(w, &g_sl_f, n->afd);
+}
+
+/* rfch3_fixture ready for capture g: its SETTINGS replace the fixture's
+ * (settings_seen 0), and :authority 127.0.0.1:4433 draws no 421. */
+static srvrun_conn* rqs_fixture(sr_net* n, rfcpin_wire* w) {
+  srvrun_conn* c                 = rfch3_fixture(n);
+  c->l.h3peer.ctrl.settings_seen = 0;
+  c->s.sdrv.cert_count           = 0;
+  bytes_memset(w, 0, sizeof *w);
+  return c;
+}
+
+/* Replay client packets [from, to) of g through c. */
+static void rqs_replay(
+    const rqs_case* g,
+    srvrun_conn*    c,
+    const sr_net*   n,
+    rfcpin_wire*    w,
+    u16             from,
+    u16             to) {
+  usz fi = 0;
+  while (fi < g->nfr && g->fr[fi].pkt < from) {
+    fi++;
+  }
+  for (u16 p = from; p < to; p++) {
+    rqs_packet(g, c, n, &fi, p, w);
+  }
 }
 
 /* An established CONNECT stream (no FIN) whose 200 was acknowledged and

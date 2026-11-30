@@ -363,9 +363,10 @@ static rfch3_outcome rfch3_peer_code(u64 code) {
   sr_sl_step(c, fr, reset_stream_encode(fr, sizeof fr, &rs));
   o.reset_freed = !sr_sl_has_slot(c, 0);
   sr_sl_send_headers(c, 4, "GET", 1);
-  CHECK(srvrun_resp_find(c, 4) != 0);
+  CHECK(srvrun_resp_find(c, 4) != 0 && sr_sl_has_slot(c, 4));
   sr_sl_step(c, fr, stop_sending_encode(fr, sizeof fr, &ss));
   o.stop_freed = srvrun_resp_find(c, 4) == 0;
+  CHECK(!sr_sl_has_slot(c, 4)); /* the request slot goes with the response */
   rfch3_wire(&w, &n);
   o.stop_answered = rfcpin_wire_reset_code(&w, 4) == code;
   o.closing       = c->closing;
@@ -448,6 +449,115 @@ static void test_srvrun_rfc9114_no_push(void) {
   sr_net_close(&n);
 }
 
+/* ===== #317: request streams from third-party clients (rqs_*, srvrun_test.c;
+ * reqstream_golden.h) */
+
+typedef struct {
+  usz calls, fins, same, bad;
+  u64 got;
+} rqs_body_rec;
+
+static rqs_body_rec g_rqs_body;
+
+/* Checks each chunk against the upload pattern and the live server's chunk
+ * length at the same position. */
+static int rqs_on_body(
+    void*                       ctx,
+    const wired_h3reqdrive_req* req,
+    u64                         stream_id,
+    wired_span                  chunk,
+    int                         fin) {
+  usz nc = sizeof rqs_upload_chunks / sizeof rqs_upload_chunks[0];
+  (void)ctx;
+  (void)req;
+  CHECK(stream_id == 0);
+  for (usz i = 0; i < chunk.n; i++) {
+    g_rqs_body.bad += chunk.p[i] != (u8)((g_rqs_body.got + i) % 251);
+  }
+  if (g_rqs_body.calls < nc) {
+    g_rqs_body.same += chunk.n == rqs_upload_chunks[g_rqs_body.calls];
+  }
+  g_rqs_body.got += chunk.n;
+  g_rqs_body.calls++;
+  g_rqs_body.fins += (usz)fin;
+  return 1;
+}
+
+/* RFC 9114 4.1 (#317), against a third-party peer: ngtcp2's wsslclient
+ * (nghttp3) POSTed 2 MiB as one DATA frame in 1639 STREAM frames under the
+ * server's flow control. Replayed packet by packet, on_body receives every
+ * byte in order, in exactly the chunks the live server logged (1640: one per
+ * STREAM frame, one frame split where the window wrapped), fin=1 only on the
+ * last; then the handler answers once. */
+static void test_srvrun_rfc9114_ngtcp2_upload_chunks(void) {
+  static rfcpin_wire w;
+  sr_net             n;
+  srvrun_conn*       c = rqs_fixture(&n, &w);
+  usz nc               = sizeof rqs_upload_chunks / sizeof rqs_upload_chunks[0];
+  g_rqs_body           = (rqs_body_rec){0};
+  c->l.on_body         = rqs_on_body;
+  rqs_replay(&rqs_upload, c, &n, &w, 0, rqs_upload.pkts);
+  CHECK(!c->closing);
+  CHECK(g_rqs_body.got == 2u << 20 && g_rqs_body.bad == 0);
+  CHECK(g_rqs_body.calls == nc && g_rqs_body.same == nc);
+  CHECK(g_rqs_body.fins == 1 && g_rfch3.calls == 1);
+  CHECK(rfcpin_wire_stream(&w, 0) && rfcpin_wire_stream(&w, 0)->fin);
+  sr_net_close(&n);
+}
+
+static int rqs_stop_calls;
+
+/* /big answers 1 MiB of 'b' over as many rounds as it takes; any other path
+ * 5 bytes of 's'. */
+static int rqs_stop_handler(
+    void*                       hctx,
+    const wired_h3reqdrive_req* req,
+    u64                         offset,
+    wired_obuf*                 body_out,
+    const char**                ct,
+    int*                        more,
+    u64*                        total_size) {
+  usz k =
+      req->path_len == 4 ? (usz)u64_min(body_out->cap, (1u << 20) - offset) : 5;
+  (void)hctx;
+  (void)ct;
+  rqs_stop_calls += offset == 0;
+  bytes_memset(body_out->p, req->path_len == 4 ? 'b' : 's', k);
+  body_out->len = k;
+  *more         = req->path_len == 4 && offset + k < (1u << 20);
+  *total_size   = req->path_len == 4 ? 1u << 20 : 5;
+  return 1;
+}
+
+/* RFC 9000 3.5 / RFC 9114 4.1.2 (#317), against a third-party peer:
+ * quic-go's http3 client read 4 KiB of a 1 MiB response and closed the body
+ * (STOP_SENDING, H3_REQUEST_CANCELLED) 48 times, one request at a time,
+ * then asked /small on the same connection. Replayed, every stopped
+ * response is reset with the client's code, its request and response slots
+ * are free afterwards (48 is past WIRED_SRVLOOP_MAX_STREAMS under the
+ * default profile), and /small is answered whole. */
+static void test_srvrun_rfc9114_quicgo_stop_sending_frees_slot(void) {
+  static rfcpin_wire w;
+  sr_net             n;
+  srvrun_conn*       c = rqs_fixture(&n, &w);
+  rfcpin_stream*     s;
+  rqs_stop_calls   = 0;
+  g_sl_cfg.handler = rqs_stop_handler;
+  rqs_replay(&rqs_stop, c, &n, &w, 0, rqs_stop.pkts);
+  CHECK(!c->closing && rqs_stop_calls == 49);
+  for (u64 id = 0; id < 4 * 48; id += 4) {
+    CHECK(rfcpin_wire_reset_code(&w, id) == H3_REQUEST_CANCELLED);
+    CHECK(srvrun_req_slot_of(c, id) == 0);
+  }
+  for (usz i = 0; i < SRVRUN_RESP_SLOTS; i++) {
+    CHECK(!c->resp[i].in_use);
+  }
+  s = rfcpin_wire_stream(&w, 4 * 48);
+  CHECK(s && s->fin == 1 && rfcpin_wire_reset_code(&w, 4 * 48) == ~0ULL);
+  CHECK(s->end >= 5 && s->b[s->end - 1] == 's');
+  sr_net_close(&n);
+}
+
 void test_srvrun_rfc9114(void) {
   test_srvrun_rfc9110_trailers_not_in_headers();
   test_srvrun_rfc9114_rejected_only_unseen();
@@ -460,4 +570,6 @@ void test_srvrun_rfc9114(void) {
   test_srvrun_rfc9114_nondefault_settings_sent();
   test_srvrun_rfc9114_unknown_codes_as_no_error();
   test_srvrun_rfc9114_no_push();
+  test_srvrun_rfc9114_ngtcp2_upload_chunks();
+  test_srvrun_rfc9114_quicgo_stop_sending_frees_slot();
 }
