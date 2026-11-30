@@ -97,6 +97,21 @@ CI の実行はログを残さない。2026-11-30 に `ff7f26ec6` のイメー�
 
 ランナーが判定しない接続 ID の規則は、キャプチャをクライアントの keys.log で復号して確かめた。結果は [RFC 9000 の台帳](../features/rfc9000.md)の §5.1.2、§8.2.2、§9.3.3、§9.5 の行にある。ngtcp2 の NEW_CONNECTION_ID のバイト列は `test_srvrun_path_wire_ngtcp2_trace` に固定した。
 
+### 2.4 TLS_AES_256_GCM_SHA384 だけを提示するクライアント
+
+ランナーには AES-256 を強制するテストケースがない。2026-11-30 に `9f47fa68f` のイメージで、ngtcp2 クライアントに `CLIENT_PARAMS` で暗号スイートを 1 つだけ渡して実行した。ログは 2.2 と同じディレクトリにある。
+
+```sh
+CLIENT_PARAMS=--ciphers=TLS_AES_256_GCM_SHA384 python3 run.py -s wired -c ngtcp2 \
+  -t handshake,transfer,keyupdate -l logs_2026-11-30_i320_ngtcp2_aes256
+```
+
+| クライアント | `handshake` | `transfer` | `keyupdate` | ログ |
+|---|---|---|---|---|
+| ngtcp2 | 合格 | 合格 | 合格 | `logs_2026-11-30_i320_ngtcp2_aes256` |
+
+3 テストケースとも、キャプチャをクライアントの keys.log で復号すると、ClientHello の cipher_suites は 0x1302 だけで、ServerHello も 0x1302 だった。handshake のキャプチャの ClientHello、ServerHello、サーバーのフライト、クライアントの Finished は `test_srvfin_ngtcp2_aes256_trace` に固定した。結果は [RFC 8446 の台帳](../features/rfc8446.md)の 8446-099 の行にある。
+
 ## 3. QUIC のテストケース(サーバー: wired、クライアント: quic-go)
 
 ほかのクライアントで結果が違う場合は備考に書く。
