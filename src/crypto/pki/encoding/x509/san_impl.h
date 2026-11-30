@@ -4,6 +4,7 @@
 /* Internal to the san*.c pieces of this directory: shared types, macros
  * and the functions and tables more than one piece uses. Not public API. */
 
+#include "common/bytes/iptext/iptext.h"
 #include "common/bytes/util/bytes.h"
 #include "common/bytes/util/ct.h"
 #include "crypto/pki/encoding/asn1/der.h"
@@ -26,10 +27,6 @@
 #define SAN_SUBJECT_SKIP 4
 
 int x509_entry_matches(wired_span e, wired_span host);
-int san_ipv4_parse(wired_span host, u8 out[SAN_IPV4_LEN]);
-int san_ipv6_parse(wired_span host, u8 out[SAN_IPV6_LEN]);
-int san_ipv6_shaped(wired_span host);
-int san6_list(wired_span s, u8* out, usz* n, int v4);
 int san_names(wired_span tbs, wired_span* names);
 int x509_names_match(wired_span gn, wired_span host, int* found_id);
 int san_presented_id(u8 tag, wired_span e);

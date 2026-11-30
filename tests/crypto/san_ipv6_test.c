@@ -3,7 +3,7 @@
 
 /* Parse a string literal as an IPv6 reference identity. */
 static int s6_parse(const char* s, u8 out[SAN_IPV6_LEN]) {
-  return san_ipv6_parse(wired_span_of((const u8*)s, wired_cstr_len(s)), out);
+  return iptext_v6_parse(wired_span_of((const u8*)s, wired_cstr_len(s)), out);
 }
 
 /* s parses and yields exactly want. */
@@ -56,8 +56,8 @@ static void test_san_ipv6_parse_dcolon_boundary(void) {
  * own or as an IPv6 tail. */
 static void test_san_ipv4_trailing_dot(void) {
   u8 v4[SAN_IPV4_LEN];
-  CHECK(san_ipv4_parse(wired_span_of((const u8*)"1.2.3.4.", 8), v4) == 0);
-  CHECK(san_ipv4_parse(wired_span_of((const u8*)"1.2.3.4", 7), v4) == 1);
+  CHECK(iptext_v4_parse(wired_span_of((const u8*)"1.2.3.4.", 8), v4) == 0);
+  CHECK(iptext_v4_parse(wired_span_of((const u8*)"1.2.3.4", 7), v4) == 1);
   CHECK(s6_bad("::1.2.3.4."));
 }
 

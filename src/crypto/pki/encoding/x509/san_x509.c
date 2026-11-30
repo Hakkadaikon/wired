@@ -129,16 +129,16 @@ static int dns_san_matches(wired_span tbs, wired_span hostname) {
  * that does not parse (an RFC 6874 zone ID included) matches nothing. */
 static int ipv6_san_matches(wired_span tbs, wired_span hostname) {
   u8 ip[SAN_IPV6_LEN];
-  return san_ipv6_parse(hostname, ip) &&
+  return iptext_v6_parse(hostname, ip) &&
          ip_san_matches(tbs, wired_span_of(ip, SAN_IPV6_LEN));
 }
 
 int x509_san_matches(wired_span tbs, wired_span hostname) {
   u8 ipv4[SAN_IPV4_LEN];
-  if (san_ipv4_parse(hostname, ipv4)) {
+  if (iptext_v4_parse(hostname, ipv4)) {
     return ip_san_matches(tbs, wired_span_of(ipv4, SAN_IPV4_LEN));
   }
-  if (san_ipv6_shaped(hostname)) {
+  if (iptext_v6_shaped(hostname)) {
     return ipv6_san_matches(tbs, hostname);
   }
   return dns_san_matches(tbs, hostname);

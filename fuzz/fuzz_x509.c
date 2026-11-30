@@ -13,6 +13,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "common/bytes/iptext/iptext_v4.c"
+#include "common/bytes/iptext/iptext_v6.c"
+#include "common/bytes/iptext/iptext_v6_list.c"
 #include "crypto/pki/encoding/asn1/der.c"
 #include "crypto/pki/encoding/asn1/derseq.c"
 #include "crypto/pki/encoding/asn1/derval.c"
@@ -23,8 +26,6 @@
 #include "crypto/pki/encoding/x509/policytree_node.c"
 #include "crypto/pki/encoding/x509/san.c"
 #include "crypto/pki/encoding/x509/san_ipv4.c"
-#include "crypto/pki/encoding/x509/san_ipv6.c"
-#include "crypto/pki/encoding/x509/san_ipv6_list.c"
 #include "crypto/pki/encoding/x509/san_x509.c"
 #include "crypto/pki/encoding/x509/sigalgoid.c"
 #include "crypto/pki/encoding/x509/sigalgoid_pss.c"
