@@ -1,6 +1,11 @@
+#include "ngtcp2_aes256_golden.h"
 #include "test.h"
+#include "tls/handshake/core/sdrv/sdrv.h"
+#include "tls/handshake/core/tls/cipher.h"
 #include "tls/handshake/core/tls/finished.h"
 #include "tls/handshake/core/tls/handshake.h"
+#include "tls/handshake/core/tls/transcript.h"
+#include "tls/handshake/core/tls/x25519.h"
 #include "tls/handshake/roles/srvfin/verify.h"
 
 /* The production check under TLS_AES_128_GCM_SHA256 (SHA-256). */
@@ -8,6 +13,44 @@ static int srvfint_check_client_finished(
     wired_span msg, const u8* secret, const u8* th) {
   return srvfin_verify_client_finished_suite(
       TLS_AES_128_GCM_SHA256, msg, secret, th);
+}
+
+static void srvfint_sdrv_init(sdrv* s) {
+  u8 srv_priv[32], srv_pub[32], cert_priv[32];
+  for (usz i = 0; i < 32; i++) {
+    srv_priv[i]  = (u8)(0x40 + i);
+    cert_priv[i] = (u8)(0x80 + i);
+  }
+  wired_x25519_base(srv_pub, srv_priv);
+  {
+    sdrv_init_in din = {srv_priv, srv_pub, cert_priv, 0, 0, 0, 0, 0};
+    sdrv_init(s, &din);
+  }
+}
+
+/* RFC 8446 9.1 / 4.4.1 / 4.4.4 against a real peer: the ngtcp2 ClientHello
+ * offering only TLS_AES_256_GCM_SHA384 goes through the server driver, which
+ * selects 0x1302; the captured ServerHello and server flight are then folded
+ * into the driver's own transcript, and ngtcp2's Finished verifies under
+ * SHA-384 with the client handshake secret from its keys.log. The server's
+ * ECDHE share and signature were random in that run, so the secret comes
+ * from the key log rather than from this driver's key schedule. */
+static void test_srvfin_ngtcp2_aes256_trace(void) {
+  sdrv s;
+  u8   th[TLS_HASH_MAX];
+  srvfint_sdrv_init(&s);
+  CHECK(
+      sdrv_recv_client_hello(&s, ngtcp2_aes256_ch, sizeof ngtcp2_aes256_ch) ==
+      1);
+  CHECK(s.cipher_suite == TLS_AES_256_GCM_SHA384);
+  transcript_add(&s.tr, ngtcp2_aes256_sh, sizeof ngtcp2_aes256_sh);
+  transcript_add(&s.tr, ngtcp2_aes256_flight, sizeof ngtcp2_aes256_flight);
+  transcript_hash_suite(&s.tr, s.cipher_suite, th);
+  CHECK(
+      srvfin_verify_client_finished_suite(
+          s.cipher_suite,
+          wired_span_of(ngtcp2_aes256_cfin, sizeof ngtcp2_aes256_cfin),
+          ngtcp2_aes256_c_hs, th) == 1);
 }
 
 /* Build a client Finished message the way the client would: verify_data =
@@ -80,4 +123,5 @@ void test_srvfin_verify(void) {
   CHECK(
       srvfint_check_client_finished(
           wired_span_of(shortmsg, so + 16), secret, th) == 0);
+  test_srvfin_ngtcp2_aes256_trace();
 }
