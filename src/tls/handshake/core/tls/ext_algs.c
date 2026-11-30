@@ -32,6 +32,20 @@ usz tls_ext_sig_algs(u8* buf, usz cap) {
   return 12;
 }
 
+usz tls_ext_sig_algs_tcp(u8* buf, usz cap) {
+  if (cap < 14) {
+    return 0;
+  }
+  be_put_be16(buf, EXT_SIGNATURE_ALGORITHMS);
+  be_put_be16(buf + 2, 10);
+  be_put_be16(buf + 4, 8);
+  be_put_be16(buf + 6, SIG_ECDSA_SECP256R1_SHA256);
+  be_put_be16(buf + 8, SIG_ECDSA_SECP384R1_SHA384);
+  be_put_be16(buf + 10, SIG_RSA_PSS_RSAE_SHA256);
+  be_put_be16(buf + 12, SIG_ED25519);
+  return 14;
+}
+
 /* The 4-byte header names `type` and its declared ext_data length fits n. */
 static int ext16_header_ok(const u8* buf, usz n, u16 type) {
   usz dlen = (usz)buf[2] << 8 | buf[3];

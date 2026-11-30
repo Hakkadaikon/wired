@@ -10,6 +10,22 @@
 #include "tls/handshake/core/tls/sni.h"
 #include "tls/handshake/core/tls/tpext.h"
 
+/* Every append_* argument set beyond the shared out cursor and pub key:
+ * tcp 1 drops quic_transport_parameters and offers the TCP signature
+ * algorithms. */
+typedef struct {
+  wired_span sni;
+  wired_span tp;
+  wired_span alpn;
+  u16        group;
+  usz        pub_len;
+  int        tcp;
+} clienthello_exts_in;
+
+/* RFC 7301 3.1 protocol ids: h3 (RFC 9114 3.1), http/1.1 (IANA). */
+#define CH_ALPN_H3 wired_span_of((const u8*)"h3", 2)
+#define CH_ALPN_HTTP11 wired_span_of((const u8*)"http/1.1", 8)
+
 /* legacy_version(2) random(32) session_id_len(1)=0 cipher_suites(2+2)
  * compression(1+1). RFC 8446 4.1.2. */
 static usz put_prefix(u8* out, usz off, const u8 random[32]) {
@@ -47,13 +63,15 @@ static int append_self(wired_obuf* out, ext_enc enc) {
 /* The mandatory extensions: supported_versions, supported_groups,
  * signature_algorithms, key_share. ks[75] fits the widest supported group
  * (secp256r1: 4 + 2 + 4 + 65). */
-static int append_core(wired_obuf* out, const u8* pub, u16 group, usz pub_len) {
-  u8  ks[75], gr[8];
-  usz kw = tls_ext_key_share(ks, sizeof(ks), group, pub, pub_len);
-  usz gw = tls_ext_supported_group(gr, sizeof(gr), group);
+static int append_core(
+    wired_obuf* out, const u8* pub, const clienthello_exts_in* in) {
+  static const ext_enc sig_algs[2] = {tls_ext_sig_algs, tls_ext_sig_algs_tcp};
+  u8                   ks[75], gr[8];
+  usz kw = tls_ext_key_share(ks, sizeof(ks), in->group, pub, in->pub_len);
+  usz gw = tls_ext_supported_group(gr, sizeof(gr), in->group);
   int ok = append_self(out, tls_ext_supported_versions);
   ok &= (gw != 0) & tls_ext_append(out, wired_span_of(gr, gw));
-  ok &= append_self(out, tls_ext_sig_algs);
+  ok &= append_self(out, sig_algs[in->tcp]);
   return ok & (kw != 0) & tls_ext_append(out, wired_span_of(ks, kw));
 }
 
@@ -70,37 +88,33 @@ static int append_sni(wired_obuf* out, wired_span sni) {
   return (e != 0) & append_wrapped(out, SNI_TYPE, wired_span_of(body, e + 2));
 }
 
-/* ALPN offering h3 (RFC 7301). */
-static int append_alpn(wired_obuf* out) {
+/* ALPN offering one protocol (RFC 7301). */
+static int append_alpn(wired_obuf* out, wired_span proto) {
   u8         body[16];
   wired_obuf bob = obuf_of(body, sizeof(body));
-  usz        a   = tls_alpn_encode(&bob, wired_span_of((const u8*)"h3", 2));
+  usz        a   = tls_alpn_encode(&bob, proto);
   return (a != 0) & append_wrapped(out, ALPN_TYPE, wired_span_of(body, a));
 }
 
-/* quic_transport_parameters (RFC 9001 8.2). */
-static int append_tp(wired_obuf* out, wired_span tp) {
+/* quic_transport_parameters (RFC 9001 8.2); none over TCP (tcp 1). */
+static int append_tp(wired_obuf* out, wired_span tp, int tcp) {
   u8         ext[2048];
   wired_obuf eob = obuf_of(ext, sizeof(ext));
-  usz        w   = tpext_encode(&eob, tp);
+  usz        w;
+  if (tcp) {
+    return 1;
+  }
+  w = tpext_encode(&eob, tp);
   return (w != 0) & tls_ext_append(out, wired_span_of(ext, w));
 }
-
-/* Every append_* argument set beyond the shared out cursor and pub key. */
-typedef struct {
-  wired_span sni;
-  wired_span tp;
-  u16        group;
-  usz        pub_len;
-} clienthello_exts_in;
 
 /* Append every extension and return the body end offset, or 0 on overflow. */
 static usz append_exts(
     wired_obuf* out, const u8* pub, const clienthello_exts_in* in) {
-  int ok = append_core(out, pub, in->group, in->pub_len);
+  int ok = append_core(out, pub, in);
   ok &= append_sni(out, in->sni);
-  ok &= append_alpn(out);
-  ok &= append_tp(out, in->tp);
+  ok &= append_alpn(out, in->alpn);
+  ok &= append_tp(out, in->tp, in->tcp);
   return ok ? out->len : 0;
 }
 
@@ -137,11 +151,18 @@ static usz build_client_hello(
 }
 
 usz tls_client_hello(const clienthello_in* in, wired_obuf* out) {
-  clienthello_exts_in exts = {in->sni, in->tp, GROUP_X25519, 32};
+  clienthello_exts_in exts = {in->sni, in->tp, CH_ALPN_H3, GROUP_X25519, 32, 0};
   return build_client_hello(in->random, in->pub, &exts, out);
 }
 
 usz tls_client_hello_group(const clienthello_group_in* in, wired_obuf* out) {
-  clienthello_exts_in exts = {in->sni, in->tp, in->group, in->pub_len};
+  clienthello_exts_in exts = {in->sni,   in->tp,      CH_ALPN_H3,
+                              in->group, in->pub_len, 0};
+  return build_client_hello(in->random, in->pub, &exts, out);
+}
+
+usz tls_client_hello_tcp(const clienthello_tcp_in* in, wired_obuf* out) {
+  clienthello_exts_in exts = {
+      in->sni, wired_span_of(0, 0), CH_ALPN_HTTP11, GROUP_X25519, 32, 1};
   return build_client_hello(in->random, in->pub, &exts, out);
 }

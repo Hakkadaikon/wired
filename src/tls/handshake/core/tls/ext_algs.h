@@ -14,6 +14,7 @@
 #define EXT_SIGNATURE_ALGORITHMS_CERT 0x0032
 
 #define SIG_ECDSA_SECP256R1_SHA256 0x0403
+#define SIG_ECDSA_SECP384R1_SHA384 0x0503
 #define SIG_RSA_PSS_RSAE_SHA256 0x0804
 #define SIG_ED25519 0x0807
 
@@ -29,6 +30,10 @@ usz tls_ext_supported_group(u8* buf, usz cap, u16 group);
 /* Encode signature_algorithms offering ecdsa_secp256r1_sha256,
  * rsa_pss_rsae_sha256 and ed25519. Returns bytes written, or 0 if no room. */
 usz tls_ext_sig_algs(u8* buf, usz cap);
+
+/* tls_ext_sig_algs plus ecdsa_secp384r1_sha384 (the TLS-over-TCP client's
+ * offer: web servers commonly hold P-384 keys). */
+usz tls_ext_sig_algs_tcp(u8* buf, usz cap);
 
 /* RFC 8446 4.4.3 / 4.2.3: does the ClientHello's signature_algorithms
  * extension (buf, header included, n readable) name `scheme`? Used by the
