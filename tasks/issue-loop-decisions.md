@@ -91,3 +91,25 @@ Format: date, issue, decision, why, who (user / coordinator).
   in-flight answers are loopback-only). Issue left open for SSTS (needs the
   browser player), moxygen client and peer-sent WT_DRAIN_SESSION.
   Coordinator.
+- 2026-11-30, #340: closed as superseded. The no-container multi-room hub
+  (tasks/moqt-chat-rooms.md, 0086cdae7..a2b77e6d8) already gives UI room
+  creation, host identity, all end conditions, ended screens and abuse caps.
+  Containers would only add isolation and >3 rooms/host at the cost of a
+  port per room, per-container cert hashes and a Docker-socket launcher.
+  Reopen condition written in the close comment. Coordinator.
+- 2026-11-30, #341: implement. A planner writes tasks/https-client-plan.md
+  (phased, each phase lands on its own); decisions inside the plan are the
+  planner's recommended options, reviewed by Fable before coding.
+  Coordinator.
+- 2026-11-30, #341 plan review: took all blocking fixes (separate
+  ClientHello entry, 0x1301 only, openssl s_server trace pin for the client,
+  prefix chain validation, record reassembly, host/path copied, docs moved
+  into the nip05d-deletion phase). Also: no listen/accept wrappers, single
+  error enum and no NIP-05 cache, simpler DNS (first A/AAAA, no CNAME walk,
+  no retransmit), IPv4-loopback-only e2e pin, P-384 CertificateVerify added.
+  Kept IPv6 (the issue asks for A/AAAA). Accepted regression: TLS 1.2-only
+  hosts fail (Go helper accepted them). Coordinator.
+- 2026-11-30, CI: 453f2e6f1 pushed srvrun_recv.c to Halstead bugs 2.11
+  (halstead-check is not in the local three-point gate). Fix: move the drain
+  helpers into a sibling file. From now on run halstead-check before pushing
+  any src/ change. Coordinator.
