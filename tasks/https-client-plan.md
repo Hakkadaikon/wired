@@ -52,7 +52,8 @@ D1 Domain layout (one domain = one dir, own module token; planned files
   - src/app/https/ssrf/            ssrf_*     address and URL policy
       ssrf_url.c, ssrf_addr.c
   - src/app/https/client/          https_* internal, wired_https_* public: request state machine
-      https.c (stage table), https_stage.c, https_trust.c, https_impl.h
+      https.c (entry, end), https_stage.c (DNS, CONNECT, stage table),
+      https_io.c (TLS, HTTP), https_trust.c, https_impl.h
   - src/app/nostr/nip05/           nip05json_* nostr.json `names` lookup (nostrev lexer)
       nip05json.c
 
@@ -193,12 +194,12 @@ tcpc lands with P3 as its first rows; see P3.
 - [x] run.c wiring (h1req.c, h1resp.c, h1resp_head.c, h1resp_field.c, h1resp_chunk.c, app/h1_test.c, test_h1()). Commit: 808504623
 
 ### P5 SSRF + public API + trust bundle — src/app/https/{ssrf,client}
-- [ ] ssrf_url_ok / ssrf_host_ok (port nip05d cases; path octets 0x21..0x7e). Tests: test_ssrf_url_*
-- [ ] ssrf_addr_ok (port nip05d TestForbidden table). Tests: test_ssrf_v4_table, test_ssrf_v6_table
-- [ ] wired_https_load_trust (PEM + DER buffers, entry cap, ETOOBIG fatal). Tests: test_https_trust_bundle, test_https_trust_too_big
-- [ ] wired_https_get/step/abort. Tests: test_https_refuses_before_io, _copies_host_path, _dns_answer_forbidden, _first_a_only, _pin_requires_dns_match, _pin_non_loopback_refused, _deadline, _abort_closes_fd
-- [ ] wired.h export + doxygen; view-check entry (views: body=caller)
-- [ ] run.c wiring
+- [x] ssrf_url_ok / ssrf_host_ok (src/app/https/ssrf/ssrf_url.c; every nip05d TestHandle bad-domain row and TestDomain253Accepted ported; host must be lower case (the caller lower-cases, as nip05d did); path octets 0x21..0x7e minus '#' (RFC 9112 3.2 origin-form), missing path = "/"). Commit: 931adab2c. Tests: test_ssrf_url_split, _scheme, _authority (IP literals, port, userinfo, non-ASCII), _path_octets (SP, CRLF, DEL, 0x80, '#'), _host_rows, _lengths (253 ok / 254, label 63 ok / 64). Mutation: 17 mutants, 1 survivor (the url.n >= 8 guard: memory safety only, same verdict)
+- [x] ssrf_addr_ok (src/app/https/ssrf/ssrf_addr.c; prefix tables: IPv4 deny = D7 list, IPv6 2000::/3 minus 2001::/32, 2001:db8::/32, 2002::/16; checked on the sockaddr + family handed to tcpc_open). Commit: 931adab2c. Tests: test_ssrf_v4_table (nip05d TestForbidden rows + both edges of every deny prefix), test_ssrf_v6_table (TestForbidden rows + edges), test_ssrf_addr_zone_family. Mutation: 24 mutants, 1 survivor (224/4 -> 224/3, equivalent: 240/4 covers the rest)
+- [x] wired_https_load_trust (https_trust.c; wired_fio_read into pem, wired_pem_next into a separate der buffer, castore_add per CERTIFICATE block (other labels ignored); a block that does not decode ends the walk (fail closed: later roots are not loaded); refuses der < 3/4 pem (base64 bound, so the DER buffer never overflows); certificates castore_add refuses (malformed or store full) counted in *skipped; zero roots, unreadable and WIRED_FIO_ETOOBIG fatal; WIRED_HTTPS_TRUST_PEM_MAX 256 KiB / _DER_MAX 192 KiB / _ROOTS 256 with sizing notes in https.h). Commit: 1ab9c904e. Tests: test_https_trust_bundle (i341-root + junk CERTIFICATE block + PRIVATE KEY block + i341-root2: 2 roots, 1 skipped, DER byte-equal to the golden roots; junk only -> 0; missing file -> 0), test_https_trust_too_big (pem one byte short -> 0; der 3/4 - 1 -> 0, 3/4 -> 2), test_https_trust_host_bundle (logs the host count)
+- [x] wired_https_get/step/abort (https.c entry + end/fail, https_stage.c DNS_A -> DNS_AAAA -> CONNECT + stage table, https_io.c TLS/HTTP: one send attempt of the append-only tx (partial send keeps the rest; a send error is left to the receive), one receive through tlsc into h1resp, close_notify ends a close-delimited body; first address only; pin = IPv4 127/8 only, accepted only when DNS returned exactly pin_ip; err enum NONE/DNS/CONNECT/TLS/CERT/POLICY/HTTP/TOO_LARGE/TIMEOUT/STATUS; DONE only for 2xx; end closes both sockets and wipes the tlsc state; stage 0 = IDLE: a zeroed request is idle, step returns ERR and abort does nothing on IDLE/END (fd 0 is never closed); abort on a live request wipes it; get aborts a live request first). Test seam (no production branch): https_tls_started, the tx/stage half of https_tls_begin; the e2e starts tlsc itself with tlsc_start_seeded and a fixed now (20270101000000, the trace's). Commit: 1ab9c904e. Tests: test_https_refuses_before_io (bad URL, path 513 vs 512), _pin_non_loopback_refused, _copies_host_path, _dns_answer_forbidden, _first_a_only, _pin_requires_dns_match, _noaddr_then_aaaa (::1 refused), _aaaa_noaddr_fails (and pinned ::7f00:1 refused), _dns_error_no_aaaa, _connect_refused (no ClientHello queued), _tls_start_queues_hello (production tlsc_start), _deadline, _abort_closes_fd, _zeroed_is_idle (a pipe dup'ed onto fd 0 survives abort + step), _get_aborts_live, _done_status (204/200 DONE, 302/404 E_STATUS), _status_ok. Pinned end to end: test_https_e2e_openssl_replay (in-test DNS responder + TCP listener replaying the OpenSSL s_server p256 trace; ClientHello and client Finished byte-exact against tests/tlsc_openssl_golden.h, HTTP/1.0 close-delimited 200 body, one GET queued, tlsc state wiped, a further step changes nothing), _e2e_body_too_large, _e2e_untrusted_root (E_CERT), _e2e_fin_without_close_notify (E_CONNECT). Mutation: 52 applicable mutants; survivors: v6 = n != 4 (equivalent), tcpc_ready "still connecting" (loopback connects at once), partial send / EAGAIN on send (unreachable on loopback with ~1 KiB), the empty-tx send guard (saves a syscall only). E_TOO_LARGE is inferred from a failure with the body buffer exactly full (h1resp reports no reason; shortcut commented). Callers needing one exact status (NIP-05: 200) check r->status
+- [x] wired.h export (app/https/client/https.h) + doxygen; wired_dnsstub_resolvconf_first_ns inline alias (P6 calls it); host[] sized SSRF_HOST_MAX, _Static_assert(TLSC_HOST_MAX >= SSRF_HOST_MAX); doxygen comments added to the dnsstub/h1resp/tlsc/tlsrec structs (wired.h now reaches them); views comments (wired_https_opt: trust, body = caller; wired_https_req: body, trust = caller; not yet reachable from a view-check root, P6 adds the slots). Commit: 1bcd0b472, 1ab9c904e
+- [x] run.c wiring (ssrf_url.c, ssrf_addr.c, https.c, https_stage.c, https_io.c, https_trust.c, app/ssrf_test.c, app/https_test.c, test_ssrf(), test_https()); docs/syscalls.md openat row gains wired_https_load_trust. Commit: 931adab2c, 1ab9c904e, 505876542
 
 ### P6 moqt_chat switch + nip05d deletion
 - [ ] nip05json_lookup (port nip05d TestHandle JSON rows); fuzz/fuzz_nip05json.c
@@ -222,5 +223,5 @@ tcpc lands with P3 as its first rows; see P3.
 ## Risks
 - TLS 1.2-only hosts fail (a regression vs the Go nip05d, which spoke 1.2; accepted).
 - Hosts that refuse 0x1301 or x25519 fail.
-- castore_add may reject some system roots; check the count in P5.
+- castore_add may reject some system roots: checked in P5 (2026-12-01), the host bundle /etc/ssl/certs/ca-certificates.crt gave 120 roots accepted, 0 skipped (test_https_trust_host_bundle).
 - No result cache: every room create costs one DNS + TLS fetch.
