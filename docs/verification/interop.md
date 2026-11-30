@@ -112,6 +112,19 @@ CLIENT_PARAMS=--ciphers=TLS_AES_256_GCM_SHA384 python3 run.py -s wired -c ngtcp2
 
 3 テストケースとも、キャプチャをクライアントの keys.log で復号すると、ClientHello の cipher_suites は 0x1302 だけで、ServerHello も 0x1302 だった。handshake のキャプチャの ClientHello、ServerHello、サーバーのフライト、クライアントの Finished は `test_srvfin_ngtcp2_aes256_trace` に固定した。結果は [RFC 8446 の台帳](../features/rfc8446.md)の 8446-099 の行にある。
 
+### 2.5 クライアント証明書を送る ngtcp2 クライアント
+
+ランナーにはクライアント認証のテストケースがなく、サーバーのイメージもクライアント認証を有効にできない。そこで 2026-11-30 に `c4499b45f` の SDK でハーネスのサーバー(`tasks/i322-cauth/server/`。デモの身元で、クライアント用の CA を 1 つ読む)を作り、2026-11-30 に取得した `ghcr.io/ngtcp2/ngtcp2-interop:latest` のクライアント(`wsslclient`、wolfSSL)をホストのループバックで直接動かした。イメージのダイジェストと ngtcp2 の版は記録していない。クライアントの CA とリーフ(P-256、extendedKeyUsage は clientAuth)は使い捨てで、秘密鍵はリポジトリに入れていない。キャプチャは同じイメージの tcpdump で取り、クライアントの keys.log で復号した。
+
+| サーバーのモード | クライアント証明書 | 結果 | ログ |
+|---|---|---|---|
+| required | あり(`--key`/`--cert`) | 検証して 200 | `tasks/i322-cauth/runs/req_cert` |
+| optional | あり | 検証して 200 | `tasks/i322-cauth/runs/opt_cert` |
+| required | なし(空の Certificate) | `certificate_required`(0x174) | `tasks/i322-cauth/runs/req_none` |
+| optional | なし(空の Certificate) | 未認証のまま 200 | `tasks/i322-cauth/runs/opt_none` |
+
+4 回とも、サーバーの 1-RTT パケットに CRYPTO フレームはなく、CertificateRequest はハンドシェイクのフライトの 1 つだけだった。各接続の ClientHello、ServerHello、サーバーのフライト、クライアントの Certificate、CertificateVerify、Finished を `test_srvcauth_ngtcp2_trace` に固定した。サーバーの x25519 の一時秘密鍵も固定した。この鍵は、ハーネスが乱数を引くたびにログへ出した値から取った。テストはサーバードライバーに ClientHello とこの鍵から ServerHello を作らせ、キャプチャと同じバイト列になることを確かめる。クライアントのハンドシェイクシークレットが keys.log と一致することも確かめる。そのうえで、Certificate と CertificateVerify、Finished の順にクライアントのフライトを通す。取り直しの手順は `tasks/i322-cauth/README.md` にある。結果は [RFC 8446 の台帳](../features/rfc8446.md)の 8446-135、136、138、139 と、[RFC 9001 の台帳](../features/rfc9001.md)の 9001-014 の行にある。
+
 ## 3. QUIC のテストケース(サーバー: wired、クライアント: quic-go)
 
 ほかのクライアントで結果が違う場合は備考に書く。
@@ -279,7 +292,7 @@ mvfst は、クライアントのイメージを取得できず、2026-11-17 の
 
 | 機能 | 相手 | 結果 | 証拠 |
 |---|---|---|---|
-| クライアント証明書(RSA、ECDSA P-256、Ed25519) | quic-go v0.62.0(Go の crypto/tls) | 3 種とも検証して 200。信頼しない CA の Ed25519 は `bad_certificate`、証明書なしは `certificate_required` | ハーネスと出力は `tasks/f06-peer-checks/`(`client-final.log`) |
+| クライアント証明書(RSA、ECDSA P-256、Ed25519) | quic-go v0.62.0(Go の crypto/tls) | 3 種とも検証して 200。信頼しない CA の Ed25519 は `bad_certificate`、証明書なしは `certificate_required` | ハーネスと出力は `tasks/f06-peer-checks/`(`client-final.log`)。ngtcp2 クライアントでの確認は 2.5 |
 | QUIC ビットのグリース([RFC 9287](../features/rfc9287.md)) | quinn(grease_quic_bit を広告する) | `handshake`、`transfer` とも ✓。`transfer` で wired が送ったショートヘッダー 7,657 個のうち 3,828 個が QUIC ビット 0 | `logs_2026-11-18T13:31:03`(pcap の先頭バイトを数えた) |
 | リクエストの優先度([RFC 9218](../features/rfc9218.md)) | quic-go v0.62.0。`priority: u=7` の GET 3 本のあと、300 ms 遅れて `u=0` の GET 1 本。20 Mbps のユーザー空間の中継を挟む | u=0 は u=7 の 1 本を追い越す。全部 u=3 の対照では最後に終わる | `tasks/f06-peer-checks/prio/prio-shaped-after.log` |
 | MoQT の Track 切り替え(SWITCH_FROM の Hard) | moqtail `7412a2f` の `apps/client`(WebTransport、draft-22) | 切り替えのあとも新しい Track の Object を欠けずに受け取った。Soft と SSTS は動かしていない([MoQT の Track 切り替えの既知の制限](../security/limitations/moqt-switching.md) 2.1) | `tasks/f07-moqtail/` |
