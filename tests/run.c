@@ -214,6 +214,7 @@
 #include "app/dns/dnsmsg/dnsmsg_rr.c"
 #include "app/dns/dnsstub/dnsstub.c"
 #include "app/dns/dnsstub/dnsstub_resolvconf.c"
+#include "transport/io/socket/tcp/tcpc.c"
 #include "common/diag/error/error.c"
 #include "transport/stream/flow/flow/finalsize.c"
 #include "transport/stream/flow/flow/reassemble.c"
@@ -1431,6 +1432,7 @@
 #include "app/nip98_test.c"
 #include "app/dnsmsg_test.c"
 #include "app/dnsstub_test.c"
+#include "transport/tcpc_test.c"
 #include "app/chatroom_test.c"
 // clang-format on
 
@@ -1973,6 +1975,7 @@ int main(void) {
   test_nip98();
   test_dnsmsg();
   test_dnsstub();
+  test_tcpc();
   test_chatroom();
   return TEST_REPORT();
 }

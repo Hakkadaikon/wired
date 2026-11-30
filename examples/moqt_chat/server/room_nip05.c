@@ -12,12 +12,7 @@
 #include "common/arch/sysops.h"
 #include "room.h"
 #include "transport/io/socket/io/udp.h"
-
-#define CHATROOM_SOCK_STREAM 1
-#define CHATROOM_SOCK_NONBLOCK 0x800
-#define CHATROOM_MSG_NOSIGNAL 0x4000 /* a reset peer must not SIGPIPE us */
-#define CHATROOM_EAGAIN 11
-#define CHATROOM_EINPROGRESS 115
+#include "transport/io/socket/tcp/tcpc.h"
 
 /* The kernel's sockaddr_in. */
 typedef struct {
@@ -80,7 +75,7 @@ void chatroom_nip05_feed(
 }
 
 static int chatroom_nip05_transient(i64 err) {
-  return err == -CHATROOM_EAGAIN || err == -CHATROOM_EINPROGRESS;
+  return err == -WIRED_EAGAIN || err == -TCPC_EINPROGRESS;
 }
 
 /* A syscall result: success (>= 0), still connecting or nothing yet keeps
@@ -102,7 +97,7 @@ static void chatroom_nip05_connect(chatroom_nip05* c) {
       WIRED_AF_INET, (u16)((c->port >> 8) | (c->port << 8)), {0}, {0}};
   bytes_memcpy(sa.addr, c->ip, 4);
   c->fd = wired_arch_socket(
-      WIRED_AF_INET, CHATROOM_SOCK_STREAM | CHATROOM_SOCK_NONBLOCK, 0);
+      WIRED_AF_INET, TCPC_SOCK_STREAM | WIRED_SOCK_NONBLOCK, 0);
   if (c->fd >= 0) {
     chatroom_nip05_fail(c, wired_arch_connect(c->fd, &sa, sizeof sa));
   }
@@ -116,7 +111,7 @@ static void chatroom_nip05_send(chatroom_nip05* c) {
   if (!c->out_n) {
     return;
   }
-  n = wired_arch_sendto(c->fd, c->out, c->out_n, CHATROOM_MSG_NOSIGNAL, 0, 0);
+  n = wired_arch_sendto(c->fd, c->out, c->out_n, TCPC_MSG_NOSIGNAL, 0, 0);
   if (n <= 0) {
     chatroom_nip05_fail(c, chatroom_nip05_err(n));
     return;

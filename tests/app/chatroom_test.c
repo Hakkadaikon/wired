@@ -1029,11 +1029,11 @@ static void test_chatroom_future_ended_replay(void) {
 /* Which syscall results keep the nip05d connection. */
 static void test_chatroom_nip05_fail_table(void) {
   static chatroom_nip05 c;
-  static const i64      keep[] = {-CHATROOM_EAGAIN, -CHATROOM_EINPROGRESS, 0};
+  static const i64      keep[] = {-WIRED_EAGAIN, -TCPC_EINPROGRESS, 0};
   static const i64      drop[] = {-111 /* ECONNREFUSED */, -1 /* EOF */};
   chatroom_nip05_init(&c);
   for (usz i = 0; i < sizeof drop / sizeof drop[0]; i++) {
-    c.fd  = wired_arch_socket(WIRED_AF_INET, CHATROOM_SOCK_STREAM, 0);
+    c.fd  = wired_arch_socket(WIRED_AF_INET, TCPC_SOCK_STREAM, 0);
     c.q_n = 2, c.out_n = 3, c.in_n = 1;
     for (usz k = 0; k < sizeof keep / sizeof keep[0]; k++) {
       chatroom_nip05_fail(&c, keep[k]);
