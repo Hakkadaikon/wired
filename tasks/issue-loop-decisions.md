@@ -73,3 +73,11 @@ Format: date, issue, decision, why, who (user / coordinator).
 - 2026-11-30, #347: no clock-skew tolerance for future-issued tickets (same
   host shares the clock; a refused ticket only means a full handshake).
   Coordinator.
+- 2026-11-30, #317: ngtcp2's client cannot stop a stream or send capsules,
+  so (b)/(c) used quic-go v0.62.0 and webtransport-go v0.13.0 from the local
+  module cache. The close test only shows a valid capsule is not rejected
+  (STOP_SENDING arrives first and closes the session); reassembly rests on
+  the split test, which is enough for 9297-024 [x]. Reviewer said the
+  request-slot check did not discriminate; the coder disproved it by mutation
+  and kept it. Browser capsules not tried; closed the issue (1098c828c).
+  Coordinator.
