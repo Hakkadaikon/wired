@@ -114,6 +114,7 @@ E2E_RNNOISE=1 just e2e-stability s9-survivor-hears-rejoin
 | `s27-room-admission` | 入室の規則と終わりの画面。作成で `live` になり、参加でき、同じ参加者 ID は `id-taken`、5 人目は `room-full`、別のホストのリンクは `unauthorized`、Login required のルームへのログインなしの参加は `unauthorized`(ログインすれば入れる)、3 つのルームがあるときの 4 つ目の作成は `no-room-slots` |
 | `s28-room-timers` | 短くした時間でルームが終わる。1 人だけ(`alone`)、全員が去ってからの猶予(`empty`。そのあとリンクで来た参加者は `room-ended`)、寿命(`lifetime`)。メンバーは `room-ended` の終わりの画面を出す |
 | `s29-room-nip05` | ハブの HTTPS クライアントが Node と OpenSSL のフィクスチャで NIP-05 を確かめ、ルームが開く。別の鍵を返すドメイン、302 を返すドメイン、答えないドメイン、信頼しない CA の証明書のドメイン、名前の合わない証明書のドメインの作成は `nip05-unverified` で終わる。答えないときは 2.5 秒の打ち切りで終わる。ハブのログの `why` と `err` の語も確かめる。その間も、すでに開いているルームの 2 人は接続を保ち、メッセージが届く |
+| `s30-lobby` | ハブを `--lobby-port 4434` で起動し、参加画面の Rooms と Talking を確かめる。空のハブで `Rooms 0/3` と `Talking 0/12` を出す。ルームを 1 つ作ってから `visibilitychange` を送ると、取り直して `Rooms 1/3` と `Talking 1/12` を出す。ハブの統計の行の `lobby=` が 2 以上になる |
 
 ハブが SETUP の時点でセッションを閉じたとき(`room-full`、`no-such-room`、`no-room-slots`)に Chrome 146 のレンダラーが SEGV で落ちる問題は、ハブが入室を決めるまで自分の SETUP を送らず、クライアントがハブの SETUP を待ってからリクエストを開くことで直した。いま残る失敗は Chrome のブラウザープロセスの起動の失敗で、ハーネスは 1 回だけ起動をやり直す(`stabilityClient.mjs` の `launchChrome`)。
 
