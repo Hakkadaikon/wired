@@ -41,6 +41,11 @@
         verify = pkgs.mkShell {
           packages = [ pkgs.cbmc ];
         };
+        # Deploy-time tools for the hosted moqt_chat server
+        # (examples/moqt_chat/server/fly.toml): `nix develop .#deploy`.
+        deploy = pkgs.mkShell {
+          packages = [ pkgs.flyctl ];
+        };
       };
     in {
       devShells = nixpkgs.lib.genAttrs systems shells;

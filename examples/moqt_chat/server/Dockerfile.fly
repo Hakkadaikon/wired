@@ -1,0 +1,16 @@
+# moqt_chat's wired_server for Fly.io (fly.toml next to this file). Unlike
+# Dockerfile (scratch), this image needs a shell: Fly routes UDP only to a
+# socket bound to the fly-global-services address, which is per machine,
+# so the entrypoint looks it up in /etc/hosts and passes it to --bind.
+# The certificate and key come from Fly secrets as files under /certs
+# (fly.toml [[files]]); .github/workflows/moqt-chat-cert.yml renews them.
+# Build the binary first, then deploy from this directory:
+#
+#   nix develop -c just ninja examples/moqt_chat/server/wired_server
+#   cd examples/moqt_chat/server && fly deploy
+FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+
+COPY wired_server /wired_server
+COPY fly-entry.sh /fly-entry.sh
+
+ENTRYPOINT ["/fly-entry.sh"]

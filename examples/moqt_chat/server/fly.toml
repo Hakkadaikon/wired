@@ -1,0 +1,39 @@
+# Fly.io app for the hosted moqt_chat server (see Dockerfile.fly).
+app = "wired-moqt-chat"
+primary_region = "nrt"
+
+[build]
+  dockerfile = "Dockerfile.fly"
+
+[env]
+  PUBLIC_HOST = "wired-moqt-chat.duckdns.org"
+  WIRED_ALLOWED_ORIGINS = "https://hakkadaikon.github.io"
+
+# UDP 443 on both sides (Fly may not translate UDP ports). Always on: a
+# stopped machine cannot be woken by UDP. Needs a dedicated IPv4
+# (`fly ips allocate-v4`); the DuckDNS name carries only that A record.
+# On the first deploy, run the cert workflow before `fly deploy`.
+[[services]]
+  protocol = "udp"
+  internal_port = 443
+  auto_stop_machines = "off"
+  auto_start_machines = false
+  min_machines_running = 1
+
+  [[services.ports]]
+    port = 443
+
+# Secrets hold base64 PEM; the cert workflow sets them.
+[[files]]
+  guest_path = "/certs/fullchain.pem"
+  secret_name = "TLS_CERT_B64"
+
+[[files]]
+  guest_path = "/certs/key.pem"
+  secret_name = "TLS_KEY_B64"
+
+# Idle RSS is ~13 MB, but the binary reserves ~320 MB of zeroed tables
+# that fill under load; 512 MB leaves room for that.
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

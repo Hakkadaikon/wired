@@ -1,0 +1,12 @@
+#!/bin/sh
+# Fly.io entrypoint (Dockerfile.fly): bind the fly-global-services address,
+# the only local address Fly delivers UDP to and accepts replies from.
+set -eu
+bind=$(awk '$2 == "fly-global-services" { print $1; exit }' /etc/hosts)
+if [ -z "$bind" ]; then
+	echo "fly-entry: fly-global-services not in /etc/hosts" >&2
+	exit 1
+fi
+exec /wired_server --bind "$bind" --port 443 \
+	--cert /certs/fullchain.pem --key /certs/key.pem \
+	--public-url "https://$PUBLIC_HOST" "$@"
