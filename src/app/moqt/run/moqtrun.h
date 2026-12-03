@@ -910,22 +910,40 @@ void wired_moqt_on_session_draining(void* app_ctx, wired_wt_session* s);
  * peer is answered SUBSCRIBE_OK -- carrying track_alias, the alias the
  * framed header itself has, so the subscriber can bind the stream to its
  * subscription -- and the framed bytes go to that peer once, on one uni
- * stream (a single io.send_uni call: the SDK paces an oversized payload
- * itself, holding it as a view). A repeat SUBSCRIBE from the same peer gets
- * SUBSCRIBE_OK again but no second copy; a session close forgets the peer,
- * so a reconnect receives it afresh. A refused send_uni answers
+ * stream (a single io.send_uni call). A repeat SUBSCRIBE from the same peer
+ * gets SUBSCRIBE_OK again but no second copy; a session close forgets the
+ * peer, so a reconnect receives it afresh. A refused send_uni answers
  * REQUEST_ERROR (counted on stat_open_drop) and records nothing, so the
  * peer's next SUBSCRIBE tries again. The hub-owned name wins over a peer
  * track of the same name.
  *
- * May be called again later with the same name and track_alias to
- * re-publish: a peer that SUBSCRIBEs afterward gets the new framed bytes; a
- * peer already sent the old ones is not sent a second copy. A call that
- * fails (blob empty, wire too small, name too long) leaves the previous
- * publish live and the hub's state unchanged. wire must outlive the hub
- * until superseded, and the PREVIOUS wire must stay valid after a
- * re-publish too -- an earlier send may still hold it as a view -- so a
- * caller that republishes alternates between two wire buffers.
+ * The hub holds exactly one blob slot (hub->blob_track / hub->blob_wire):
+ * a call with a DIFFERENT name does not add a second track, it replaces
+ * the one there, and a SUBSCRIBE still naming the old name is thereafter
+ * refused the same way an unknown track is.
+ *
+ * May be called again later, same name or not, to re-publish: a peer that
+ * SUBSCRIBEs afterward gets the new framed bytes; a peer already sent the
+ * old ones is not sent a second copy. A call that fails (blob empty, wire
+ * too small, name too long) leaves the previous publish live and the hub's
+ * state unchanged. wire must outlive the hub until superseded by the next
+ * successful publish. This SDK's own io.send_uni (moqrawio_send_uni,
+ * src/app/moqt/qraw/moqrawio.c, wired via wired_moqraw_io) copies the framed
+ * bytes into the stream's own send buffer before returning -- it stages
+ * into a bounded buffer and hands that to wired_server_wt_open_uni, whose
+ * own copy threshold (SRVRUN_WTSEND_BUF) is larger still, so the copy
+ * always happens before send_uni returns, and it refuses outright (-1) a
+ * framed length over MOQRAWIO_STAGE_BUF (65536 bytes) rather than holding
+ * it as a view. With that adapter, ONE wire buffer reused in place across
+ * every re-publish is enough -- wire need not outlive the send_uni call at
+ * all. A caller that wires io.send_uni straight onto wired_server_wt_open_
+ * uni instead (bypassing moqrawio's stage) loses that guarantee for a
+ * payload over SRVRUN_WTSEND_BUF (131072 bytes): that path holds the
+ * oversized payload as a view and the caller must keep wire alive and
+ * unmoved until every byte already sent from it has been acknowledged
+ * (wired_server_wt_open_uni's own doc), not just until the next publish
+ * call returns -- alternating buffers would not even be enough if the
+ * blob changes again before that ACK.
  * @param hub the hub
  * @param name Track Name subscribers ask for (copied; at most
  *   WIRED_MOQTRUN_MAX_NAME bytes)

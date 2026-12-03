@@ -15,12 +15,15 @@ The hub can publish a track of its own. This page publishes `hello` as track
 
 - `wired_moqt_publish_blob(&hub, name, alias, blob, wire)` frames `blob` into
   `wire`. `MOQDATA_BLOB_WIRE_CAP(n)` sizes `wire`, and `wire` must outlive the
-  hub. It may be called again later with the same `name` and `alias` to
+  hub until superseded. It may be called again later, same `name` or not, to
   replace the published bytes: a peer that SUBSCRIBEs afterward gets the new
   bytes, while a peer already sent the old ones is not sent a second copy. A
-  failed re-publish leaves the previous bytes live, so a caller that
-  republishes repeatedly should alternate between two `wire` buffers rather
-  than reuse one.
+  failed re-publish leaves the previous bytes live. The hub holds only one
+  blob track, so re-publishing under a different `name` replaces it outright
+  -- a SUBSCRIBE for the old name is then refused like an unknown track. This
+  SDK's own `send_uni` (`wired_moqraw_io`) copies the framed bytes into the
+  stream's send buffer before returning, so one `wire` buffer, reused for
+  every re-publish, is enough.
 - The SUBSCRIBE arrives on its own client-opened bidirectional request
   stream (draft-ietf-moq-transport-22 6.4.2) and is answered there. One that
   names the track gets SUBSCRIBE_OK (9.7) with that Track Alias.

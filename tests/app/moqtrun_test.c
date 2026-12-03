@@ -5186,6 +5186,72 @@ static void test_moqtrun_blob_republish_failure_keeps_old(void) {
   CHECK(ct_diffn(sent->payload, g_test_wire, wl) == 0);
 }
 
+/* A re-publish with an empty blob also fails to fit (moqdata_blob_fits:
+ * b.n != 0) and leaves the previous framed bytes live. */
+static void test_moqtrun_blob_republish_empty_keeps_old(void) {
+  moqtrun_test_reset();
+  wired_moqt_hub* hub = &mt_hub_shared;
+  wired_moqt_init(hub, moqtrun_test_io());
+  usz wl = moqtrun_test_publish_small_blob(hub, 100);
+
+  CHECK(
+      wired_moqt_publish_blob(
+          hub, wired_span_of(MOVIE_NAME, 5), 8, wired_span_of(g_test_blob, 0),
+          wired_mspan_of(g_test_wire2, sizeof g_test_wire2)) == 0);
+
+  moqtrun_test_subscribe_movie(hub, SESS_B);
+  const moqtrun_test_call* sent = moqtrun_test_last_kind(4);
+  CHECK(sent->payload_len == wl);
+  CHECK(ct_diffn(sent->payload, g_test_wire, wl) == 0);
+}
+
+/* A re-publish with a Track Name past WIRED_MOQTRUN_MAX_NAME is refused
+ * before the wire is ever touched (moqtrun_key_oversized, checked ahead of
+ * moqdata_blob_build) and leaves the previous framed bytes live. */
+static void test_moqtrun_blob_republish_name_oversized_keeps_old(void) {
+  moqtrun_test_reset();
+  wired_moqt_hub* hub = &mt_hub_shared;
+  wired_moqt_init(hub, moqtrun_test_io());
+  usz wl = moqtrun_test_publish_small_blob(hub, 100);
+
+  static u8 long_name[WIRED_MOQTRUN_MAX_NAME + 1];
+  CHECK(
+      wired_moqt_publish_blob(
+          hub, wired_span_of(long_name, sizeof long_name), 8,
+          wired_span_of(g_test_blob, 100),
+          wired_mspan_of(g_test_wire2, sizeof g_test_wire2)) == 0);
+
+  moqtrun_test_subscribe_movie(hub, SESS_B);
+  const moqtrun_test_call* sent = moqtrun_test_last_kind(4);
+  CHECK(sent->payload_len == wl);
+  CHECK(ct_diffn(sent->payload, g_test_wire, wl) == 0);
+}
+
+static const u8 MOVIE2_NAME[8] = {'m', 'o', 'v', 'i', 'e', '/', 'v', '2'};
+
+/* The hub holds exactly one blob slot (hub->blob_track / hub->blob_wire): a
+ * re-publish under a DIFFERENT name replaces it outright, rather than
+ * adding a second track. An old-name SUBSCRIBE afterward is refused the
+ * same way an unknown track is -- it does not still see the old bytes. */
+static void test_moqtrun_blob_republish_different_name_replaces(void) {
+  moqtrun_test_reset();
+  wired_moqt_hub* hub = &mt_hub_shared;
+  wired_moqt_init(hub, moqtrun_test_io());
+  moqtrun_test_publish_small_blob(hub, 100);
+  moqtrun_test_subscribe_movie(hub, SESS_A);
+  CHECK(moqtrun_test_count_kind(4) == 1);
+
+  CHECK(
+      wired_moqt_publish_blob(
+          hub, wired_span_of(MOVIE2_NAME, 8), 9,
+          wired_span_of(g_test_blob, 100),
+          wired_mspan_of(g_test_wire2, sizeof g_test_wire2)) > 0);
+
+  moqtrun_test_subscribe_movie(hub, SESS_B); /* still asks for "movie" */
+  CHECK(moqtrun_test_last_reply_type() == MOQCTL_T_REQUEST_ERROR);
+  CHECK(moqtrun_test_count_kind(4) == 1); /* no send for the gone old name */
+}
+
 /* Two peers each get their own copy on their own session. */
 static void test_moqtrun_blob_two_peers_each_get_copy(void) {
   moqtrun_test_reset();
@@ -6986,6 +7052,9 @@ static void mtall_main(void) {
   test_moqtrun_blob_resubscribe_no_resend();
   test_moqtrun_blob_republish_later_subscriber_gets_new();
   test_moqtrun_blob_republish_failure_keeps_old();
+  test_moqtrun_blob_republish_empty_keeps_old();
+  test_moqtrun_blob_republish_name_oversized_keeps_old();
+  test_moqtrun_blob_republish_different_name_replaces();
   test_moqtrun_blob_two_peers_each_get_copy();
   test_moqtrun_blob_send_refused_then_retry();
   test_moqtrun_blob_close_then_reconnect_resends();
