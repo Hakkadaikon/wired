@@ -327,16 +327,19 @@ textarea {
 }
 
 /* Lobby stats: a ruled line of two counts, flush left; the numerator in
-   primary, "/max" muted, so the reading is "how full". Wraps on phones. */
+   primary, "/max" muted, so the reading is "how full". One line on a
+   phone (the decorative icons drop out); the (i) sits at the row end, its
+   tip opening leftward. Narrower still, the counts wrap, never overflow. */
 .lobby {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: var(--s-1) var(--s-4);
-	margin-top: var(--s-3);
-	padding: var(--s-2) 0;
-	border-top: 1px solid var(--line);
-	border-bottom: 1px solid var(--line);
+	gap: 0 var(--s-3);
+	min-width: 0;
+	margin: var(--s-3) 0 0;
+	padding: var(--s-1) 0;
+	border: 0;
+	border-block: 1px solid var(--line);
 	color: var(--muted-strong);
 }
 
@@ -344,6 +347,29 @@ textarea {
 	display: inline-flex;
 	align-items: center;
 	gap: var(--s-1);
+	white-space: nowrap;
+}
+
+/* :where keeps these at .tip / .icon-button specificity. */
+:where(.lobby) > .tip {
+	margin-left: auto;
+}
+
+/* The 44px target stays, but overhangs the rules instead of setting the
+   band's height. */
+:where(.lobby) .icon-button {
+	margin-block: calc((1.5rem - var(--control-h)) / 2);
+	margin-right: calc((1.2em - var(--control-h)) / 2);
+}
+
+@media (max-width: 30rem) {
+	.lobby {
+		column-gap: var(--s-2);
+	}
+
+	.lobby__stat > .icon {
+		display: none;
+	}
 }
 
 .lobby__count {
@@ -1468,6 +1494,7 @@ textarea {
 :where(
 		.field__row,
 		.compose,
+		.lobby,
 		.tiles .tip:nth-child(n + 3),
 		.room-head > .tip:last-child
 	)

@@ -50,17 +50,43 @@ describe("LobbyStatsView", () => {
 		expect(text(el, "lobby-talking")).toBe("Talking —");
 		expect(el.querySelector('[role="alert"]')).toBeNull();
 		expect(el.querySelector('[data-testid="toast"]')).toBeNull();
+		const dashes = el.querySelectorAll('[aria-label="unknown"]');
+		expect([...dashes].map((d) => d.textContent)).toEqual(["—", "—"]);
+	});
+
+	it("is a group named Server status", async () => {
+		const el = await mount(<LobbyStatsView stats={STATS} />);
+		const g = el.querySelector("fieldset");
+		expect(g?.getAttribute("aria-label")).toBe("Server status");
+		expect(el.querySelector('[aria-label="unknown"]')).toBeNull();
 	});
 });
+
+const HASH = "ab".repeat(32);
 
 describe("LobbyStats", () => {
 	it("pins the form's hash when the lobby shares its host", async () => {
 		fetchMock.mockResolvedValue(STATS);
 		const el = await mount(
-			<LobbyStats formUrl="https://localhost:4433/" certHash="ab" />,
+			<LobbyStats formUrl="https://localhost:4433/" certHash={HASH} />,
 		);
-		expect(fetchMock).toHaveBeenCalledWith(LOBBY_URL, ["ab"]);
+		expect(fetchMock).toHaveBeenCalledWith(LOBBY_URL, [HASH]);
 		expect(text(el, "lobby-rooms")).toBe("Rooms 1/3");
+	});
+
+	it("does not pin a hash that is not 64 hex digits", async () => {
+		fetchMock.mockResolvedValue(STATS);
+		await mount(<LobbyStats formUrl="https://localhost:4433/" certHash="ab" />);
+		expect(fetchMock).toHaveBeenCalledWith(LOBBY_URL, []);
+	});
+
+	it("does not reopen a session while typing an unpinned URL", async () => {
+		fetchMock.mockResolvedValue(STATS);
+		const at = (u: string) => <LobbyStats formUrl={u} certHash={HASH} />;
+		await mount(at("https://example.org/"));
+		await act(async () => root?.render(at("https://example.org:1/")));
+		await act(async () => root?.render(at("https://example.net/")));
+		expect(fetchMock).toHaveBeenCalledTimes(1);
 	});
 
 	it("keeps one poller under StrictMode and stops it on unmount", async () => {
