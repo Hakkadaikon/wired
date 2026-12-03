@@ -13,9 +13,12 @@ import Example from '../../../../components/Example.astro';
 
 ## 仕組み
 
-- `wired_moqt_publish_blob(&hub, name, alias, blob, wire)` は、起動時に一度だけ `blob` をフレーム化して `wire` に書きます。
-  `wire` の大きさは `MOQDATA_BLOB_WIRE_CAP(n)` で決めます。
-  `wire` は、ハブより長く生きている必要があります。
+- `wired_moqt_publish_blob(&hub, name, alias, blob, wire)` は `blob` をフレーム化して `wire` に書きます。
+  `wire` の大きさは `MOQDATA_BLOB_WIRE_CAP(n)` で決め、`wire` はハブより長く生きている必要があります。
+  同じ `name` と `alias` を使って後から呼び直すと、公開する内容を入れ替えられます。
+  呼び直した後に SUBSCRIBE したピアは新しい内容を受け取り、すでに送信済みのピアへは再送されません。
+  呼び直しが失敗した場合は、それまでの内容がそのまま有効です。前の内容を壊さないため、
+  呼び直すたびに 2 つの `wire` バッファを交互に使います。
 - SUBSCRIBE は、クライアントが開く専用の双方向リクエストストリーム（draft-ietf-moq-transport-22 の 6.4.2）に載って届き、その上で応答されます。
   このトラックを指定した SUBSCRIBE には、その Track Alias（トラックを指す数値の別名）を載せた SUBSCRIBE_OK（9.7）が返ります。
   続いて、フレーム化したバイト列が io 表の `send_uni` を通じ、新しい単方向ストリームでそのピアに送られます。

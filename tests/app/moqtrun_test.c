@@ -5011,6 +5011,10 @@ static usz moqtrun_test_subscribe_movie_msg(u8* buf) {
 
 static u8 g_test_blob[256];
 static u8 g_test_wire[MOQDATA_BLOB_WIRE_CAP(sizeof g_test_blob)];
+/* A re-publish frames into its own buffer (callers alternate two wires)
+ * while the earlier wire may still be held as a view by an already-sent
+ * subscriber. */
+static u8 g_test_wire2[MOQDATA_BLOB_WIRE_CAP(sizeof g_test_blob)];
 
 /* Publishes a small (recorder-sized) blob and returns its framed length
  * (the framing itself is moqdata_blob_build's, pinned in moqdata_test). */
@@ -5125,6 +5129,61 @@ static void test_moqtrun_blob_resubscribe_no_resend(void) {
 
   CHECK(moqtrun_test_last_reply_type() == moqtrun_test_resub_reply());
   CHECK(moqtrun_test_count_kind(4) == 1);
+}
+
+/* A re-publish (same name, same alias) reframes into a second wire; a
+ * subscriber already sent the first copy is not resent, but a subscriber
+ * arriving after the re-publish gets the new bytes. */
+static void test_moqtrun_blob_republish_later_subscriber_gets_new(void) {
+  moqtrun_test_reset();
+  wired_moqt_hub* hub = &mt_hub_shared;
+  wired_moqt_init(hub, moqtrun_test_io());
+  moqtrun_test_publish_small_blob(hub, 100);
+  moqtrun_test_subscribe_movie(hub, SESS_A);
+
+  for (usz i = 0; i < 100; i++) {
+    g_test_blob[i] = 0x5a;
+  }
+  usz wl2 = wired_moqt_publish_blob(
+      hub, wired_span_of(MOVIE_NAME, 5), 8, wired_span_of(g_test_blob, 100),
+      wired_mspan_of(g_test_wire2, sizeof g_test_wire2));
+  CHECK(wl2 > 100);
+
+  moqtrun_test_subscribe_movie(hub, SESS_B);
+
+  wired_span body;
+  CHECK(moqtrun_test_last_reply(&body) == MOQCTL_T_SUBSCRIBE_OK);
+  moqctl_subscribe_ok ok;
+  usz                 body_off = 0;
+  CHECK(
+      moqctl_subscribe_ok_take(g_moqtrun_test_ver, body, &body_off, &ok) ==
+      MOQCTL_OK);
+  CHECK(ok.track_alias == 8);
+  CHECK(moqtrun_test_count_kind(4) == 2);
+  const moqtrun_test_call* sent = moqtrun_test_last_kind(4);
+  CHECK(sent->s == SESS_B);
+  CHECK(sent->payload_len == wl2);
+  CHECK(ct_diffn(sent->payload, g_test_wire2, wl2) == 0);
+}
+
+/* A re-publish that fails to fit (wire too small) leaves the previous
+ * framed bytes live: a later subscriber still gets the original blob. */
+static void test_moqtrun_blob_republish_failure_keeps_old(void) {
+  moqtrun_test_reset();
+  wired_moqt_hub* hub = &mt_hub_shared;
+  wired_moqt_init(hub, moqtrun_test_io());
+  usz wl = moqtrun_test_publish_small_blob(hub, 100);
+
+  u8 tiny[4];
+  CHECK(
+      wired_moqt_publish_blob(
+          hub, wired_span_of(MOVIE_NAME, 5), 8, wired_span_of(g_test_blob, 100),
+          wired_mspan_of(tiny, sizeof tiny)) == 0);
+
+  moqtrun_test_subscribe_movie(hub, SESS_B);
+  const moqtrun_test_call* sent = moqtrun_test_last_kind(4);
+  CHECK(sent->payload_len == wl);
+  CHECK(ct_diffn(sent->payload, g_test_wire, wl) == 0);
 }
 
 /* Two peers each get their own copy on their own session. */
@@ -6925,6 +6984,8 @@ static void mtall_main(void) {
   test_moqtrun_blob_wire_too_small();
   test_moqtrun_blob_subscribe_sends_once();
   test_moqtrun_blob_resubscribe_no_resend();
+  test_moqtrun_blob_republish_later_subscriber_gets_new();
+  test_moqtrun_blob_republish_failure_keeps_old();
   test_moqtrun_blob_two_peers_each_get_copy();
   test_moqtrun_blob_send_refused_then_retry();
   test_moqtrun_blob_close_then_reconnect_resends();

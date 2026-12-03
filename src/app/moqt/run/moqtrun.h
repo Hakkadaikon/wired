@@ -916,8 +916,16 @@ void wired_moqt_on_session_draining(void* app_ctx, wired_wt_session* s);
  * so a reconnect receives it afresh. A refused send_uni answers
  * REQUEST_ERROR (counted on stat_open_drop) and records nothing, so the
  * peer's next SUBSCRIBE tries again. The hub-owned name wins over a peer
- * track of the same name. Call once at boot, before any session; wire must
- * outlive the hub (the framed bytes are held as a view).
+ * track of the same name.
+ *
+ * May be called again later with the same name and track_alias to
+ * re-publish: a peer that SUBSCRIBEs afterward gets the new framed bytes; a
+ * peer already sent the old ones is not sent a second copy. A call that
+ * fails (blob empty, wire too small, name too long) leaves the previous
+ * publish live and the hub's state unchanged. wire must outlive the hub
+ * until superseded, and the PREVIOUS wire must stay valid after a
+ * re-publish too -- an earlier send may still hold it as a view -- so a
+ * caller that republishes alternates between two wire buffers.
  * @param hub the hub
  * @param name Track Name subscribers ask for (copied; at most
  *   WIRED_MOQTRUN_MAX_NAME bytes)
