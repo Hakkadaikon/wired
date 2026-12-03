@@ -35,9 +35,9 @@
  *   the WT limit (refused with WT_FLOW_CONTROL_ERROR, not a connection
  *   STREAM_LIMIT_ERROR).
  * - Peers (WIRED_MOQTRUN_MAX_SESSIONS 32) and subscribers per track (31)
- *   keep their SDK defaults, above 3 x 4. The connection table is 16
- *   (3 x 4 plus 4 spare), set with the profile flag in
- *   scripts/just/flags.sh. */
+ *   keep their SDK defaults, above 3 x 4. The connection table is 20
+ *   (3 x 4 plus 4 spare, plus 4 for the lobby listener), set with the
+ *   profile flag in scripts/just/flags.sh. */
 
 #ifdef WIRED_PROFILE_MOQT_ROOM
 /** Rooms one hub serves (moqt_chat D5). */

@@ -3,7 +3,7 @@
 # Max simultaneous connections per server process: each slot is a fixed
 # array (~10 MiB/conn of BSS, docs/architecture/memory.md 3). Override:
 # `CONNTABLE_CAP=256 just ninja`. The moqt_chat server does not use it:
-# its room profile sets 16 (ROOMCONNFLAG below).
+# its room profile sets 20 (ROOMCONNFLAG below).
 
 CC=clang
 # The ISA to build for: the host's (x86_64 or aarch64), or WIRED_ARCH to
@@ -57,8 +57,9 @@ ROOMFLAG="-DWIRED_PROFILE_MOQT_ROOM"
 # The room server's connection table (not the room test, whose fixtures
 # are sized for CONNFLAGS): 3 rooms x 4 people plus 4 spare for joins being
 # refused (4 would refuse a 5th connection before the room logic could say
-# room-full). -U first: CONNFLAGS already defined it.
-ROOMCONNFLAG="-UWIRED_CONNTABLE_CAP -DWIRED_CONNTABLE_CAP=16"
+# room-full), +4 lobby (CHATROOM_LOBBY_CONNS, the --lobby-port listener's
+# share). -U first: CONNFLAGS already defined it.
+ROOMCONNFLAG="-UWIRED_CONNTABLE_CAP -DWIRED_CONNTABLE_CAP=20"
 # clang-tidy: CERT C + bug finders, minus this repo's unavoidable noise --
 # `_start` is a required entry point (reserved-identifier, dcl37) and every
 # p256_fe is `const u64*` (easily-swappable-parameters). readability checks
