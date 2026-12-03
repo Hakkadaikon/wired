@@ -89,7 +89,7 @@ whether a session is a lobby viewer, so the split has to happen by port:
 
 - The hub listens on a second UDP port for lobby viewers (`--lobby-port N`,
   default 0 = off; the hosted server uses 4434). That port has its own small
-  connection pool (2 slots); the participants' port keeps its full table
+  connection pool (4 slots; user chose 4 over 2 on 2026-12-04); the participants' port keeps its full table
   (16), and no lobby connection can ever occupy one of those. When the lobby
   pool is full, a new lobby connection is refused at the QUIC level and the
   page shows "—".
@@ -116,7 +116,7 @@ whether a session is a lobby viewer, so the split has to happen by port:
 - One-shot: the page connects, subscribes, reads the one Object, and closes
   the session. The hub closes any lobby session after 10 s regardless, so a
   viewer never holds a slot for long.
-- Cap: the lobby port's own pool (2 connections). The 10 s limit keeps that
+- Cap: the lobby port's own pool (4 connections). The 10 s limit keeps that
   pool turning over so many viewers polling every 30 s mostly get through.
 - Counted in the hub's 10 s stats line (e.g. `lobby=N lobby_busy=N`).
 

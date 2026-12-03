@@ -5,7 +5,7 @@
 
 **Goal:** Before joining, the landing page's join card shows "Rooms <open>/<max>" and "Talking <n>/<max>", published by the hub as an unsigned Nostr-shaped MoQ Object and read on a separate lobby port with its own connection pool.
 
-**Architecture:** `wired_srvrun_opt` gains a second listening socket (`aux_port`) with its own connection cap (`aux_conns`), counted per listener over the shared table; the main listener's cap is `WIRED_CONNTABLE_CAP - aux_conns`, eviction picks only within the arriving listener's pool, and an aux connection may hold one WebTransport session. moqt_chat's table grows 16 -> 18 so participants keep 16. `wired_moqt_publish_blob` may be re-published (same name + alias, later subscribers get the new bytes); the hub re-publishes from its step when (open, people) changes.
+**Architecture:** `wired_srvrun_opt` gains a second listening socket (`aux_port`) with its own connection cap (`aux_conns`), counted per listener over the shared table; the main listener's cap is `WIRED_CONNTABLE_CAP - aux_conns`, eviction picks only within the arriving listener's pool, and an aux connection may hold one WebTransport session. moqt_chat's table grows 16 -> 20 so participants keep 16. `wired_moqt_publish_blob` may be re-published (same name + alias, later subscribers get the new bytes); the hub re-publishes from its step when (open, people) changes.
 
 **Tech Stack:** libc-free C (unity build tests/run.c), Next.js 16 / React 19 + vitest, puppeteer e2e, Fly.io.
 
@@ -16,10 +16,10 @@
 - Event: `{"kind":20312,"created_at":<s>,"pubkey":"","content":"","tags":[["rooms","<open>","<max>"],["people","<n>","<max>"]]}`, field order fixed, no `id`, no `sig`.
 - Namespace `wired/moqt_chat/lobby` (3 fields), Track `status`, hub Track Alias `1000` (`CHATROOM_LOBBY_ALIAS`, TS `LOBBY_TRACK_ALIAS = 1000n`).
 - Lobby CONNECT `:path` exactly `/?lobby=1`, accepted only on the lobby port.
-- Lobby pool 2 connections (`CHATROOM_LOBBY_CONNS 2`); max 1 WebTransport session per aux connection.
+- Lobby pool 4 connections (`CHATROOM_LOBBY_CONNS 4`); max 1 WebTransport session per aux connection.
 - Hub closes each lobby session 10 s after open (`CHATROOM_LOBBY_MS 10000`), code `0x0`, empty reason.
 - Open = VERIFYING or LIVE (`chatroom_open`); people = sum of `n` over open rooms; room max = `WIRED_MOQT_CHAT_MAX_ROOMS` (3); people max = `WIRED_MOQT_CHAT_MAX_ROOMS * CHATROOM_PEOPLE` (12).
-- `ROOMCONNFLAG` `WIRED_CONNTABLE_CAP=18` (16 participants + 2 lobby).
+- `ROOMCONNFLAG` `WIRED_CONNTABLE_CAP=20` (16 participants + 4 lobby).
 - Page: fetch on load, every 30 s (`LOBBY_POLL_MS = 30_000`) while visible, once on becoming visible; one in flight; client timeout 5 s (`LOBBY_TIMEOUT_MS = 5_000`).
 - Labels (English): `Rooms <open>/<max>`, `Talking <n>/<max>`; unreachable -> both values `—`, no toast.
 - `--lobby-port N` default 0 (off); hosted 4434; equal to `--port` is a startup error.
@@ -121,7 +121,7 @@ Without `aux_port` nothing changes (all `aux=0`, `srvrun_pool_full` 0).
 #define CHATROOM_LOBBY_KIND 20312
 #define CHATROOM_LOBBY_ALIAS 1000
 #define CHATROOM_LOBBY_MS 10000
-#define CHATROOM_LOBBY_CONNS 2
+#define CHATROOM_LOBBY_CONNS 4
 #define CHATROOM_LOBBY_PATH "/?lobby=1"
 #define CHATROOM_LOBBY_NS "lobby"
 #define CHATROOM_LOBBY_TRACK "status"
@@ -143,7 +143,7 @@ int  chatroom_lobby_changed(chatroom_table* t, u32 open, u32 people); /* 1 and s
 
 ### Task 5: Hub — lobby port, admission, rules, 10 s close, publish, counters
 
-**Files:** Modify `room_lobby.c`, `room.h`, `room_pend.c` (`chatroom_opened`, `chatroom_pend_due`), `room_admit.c` (`chatroom_admit`), `room_hooks.c` (`chatroom_authorize_sub`), `room_server.c` (publish on step, `chat_rooms_log`, `chat_lobby_flags`, `chat_rooms_opened`), `moqt_chat.h`, `wired_server.c` (`run_setup` calls `chat_lobby_flags`), `scripts/just/flags.sh` (`ROOMCONNFLAG ... -DWIRED_CONNTABLE_CAP=18`, comment "+2 lobby"), `src/common/profile/moqt_room.h` (comment 16 -> 18). Test: `tests/app/chatroom_test.c` (existing `chatroom_opened` calls get a trailing `, 0`).
+**Files:** Modify `room_lobby.c`, `room.h`, `room_pend.c` (`chatroom_opened`, `chatroom_pend_due`), `room_admit.c` (`chatroom_admit`), `room_hooks.c` (`chatroom_authorize_sub`), `room_server.c` (publish on step, `chat_rooms_log`, `chat_lobby_flags`, `chat_rooms_opened`), `moqt_chat.h`, `wired_server.c` (`run_setup` calls `chat_lobby_flags`), `scripts/just/flags.sh` (`ROOMCONNFLAG ... -DWIRED_CONNTABLE_CAP=20`, comment "+4 lobby"), `src/common/profile/moqt_room.h` (comment 16 -> 20). Test: `tests/app/chatroom_test.c` (existing `chatroom_opened` calls get a trailing `, 0`).
 
 **Interfaces:**
 ```c
@@ -174,7 +174,7 @@ Rules:
 - [ ] **Step 2:** `nix develop -c just test-fast` -> build errors, then CHECK failures.
 - [ ] **Step 3:** implement; every `&&`/`||` in a predicate helper (CCN <= 3).
 - [ ] **Step 4:** C gate; smoke: `nix develop -c just ninja examples/moqt_chat/server/wired_server && examples/moqt_chat/server/wired_server --public-url https://localhost:4433 --lobby-port 4434` logs `moqt lobby: port 4434`; `--lobby-port 4433` dies.
-- [ ] **Step 5: Commits** `feat(moqt_chat): lobby session on --lobby-port`, `build(moqt_chat): connection table 18 (16 + lobby 2)`
+- [ ] **Step 5: Commits** `feat(moqt_chat): lobby session on --lobby-port`, `build(moqt_chat): connection table 20 (16 + lobby 4)`
 
 ### Task 6: Frontend — lobby client, parse, poller
 
@@ -239,7 +239,7 @@ export function LobbyStats({ formUrl, certHash }: { formUrl: string; certHash: s
 
 ### Task 9: Docs, Fly, CI build env
 
-**Files:** Modify `examples/moqt_chat/wire.md` (new 2.4 ロビー: namespace/track, room id 22 chars vs `lobby` 5, alias 1000, event JSON, session rules; 2.3 notes members cannot SUBSCRIBE `status`), `examples/moqt_chat/server.md` (`--lobby-port N | 0(なし)` row; limits 16 + lobby 2, 1 session per lobby connection, 10 s; stats `lobby=`, `lobby_busy=`), `examples/moqt_chat/frontend.md` (stats block; `NEXT_PUBLIC_LOBBY_URL`), `examples/moqt_chat/server/fly.toml` (second `[[services]]` udp 4434->4434, always on; memory comment ~360 MB for 18 slots, keep 512mb), `fly-entry.sh` (`--lobby-port 4434`), `docker-compose.yml`, `Dockerfile` (`EXPOSE 4434/udp`), `.github/workflows/docs.yml` (`NEXT_PUBLIC_LOBBY_URL: https://wired-moqt-chat.duckdns.org:4434/`), `docs/ubiquitous/` (ロビー row if missing).
+**Files:** Modify `examples/moqt_chat/wire.md` (new 2.4 ロビー: namespace/track, room id 22 chars vs `lobby` 5, alias 1000, event JSON, session rules; 2.3 notes members cannot SUBSCRIBE `status`), `examples/moqt_chat/server.md` (`--lobby-port N | 0(なし)` row; limits 16 + lobby 4, 1 session per lobby connection, 10 s; stats `lobby=`, `lobby_busy=`), `examples/moqt_chat/frontend.md` (stats block; `NEXT_PUBLIC_LOBBY_URL`), `examples/moqt_chat/server/fly.toml` (second `[[services]]` udp 4434->4434, always on; memory comment ~400 MB reserved for 20 slots, keep 512mb), `fly-entry.sh` (`--lobby-port 4434`), `docker-compose.yml`, `Dockerfile` (`EXPOSE 4434/udp`), `.github/workflows/docs.yml` (`NEXT_PUBLIC_LOBBY_URL: https://wired-moqt-chat.duckdns.org:4434/`), `docs/ubiquitous/` (ロビー row if missing).
 
 - [ ] **Step 1:** write the docs in Japanese (である調, .claude/rules/docs-ja.md, no line numbers or counts), polish with yomiyasu.
 - [ ] **Step 2:** `nix develop -c just docs`, `nix develop -c just sh-check`, `nix develop -c just js-check`, `sh -n examples/moqt_chat/server/fly-entry.sh`, `just features-check`.
@@ -258,7 +258,7 @@ Deviations / gaps (accepted):
 3. VERIFYING -> LIVE changes neither number, so it triggers no re-publish.
 4. `lobby_busy` counts QUIC-level refusals on the lobby port only.
 5. aux listener is single-process only (documented; moqt_chat is single-process).
-6. BSS grows by 2 slots (~360 MB reserved); measure RSS after deploy.
+6. BSS grows by 4 slots (~400 MB reserved); measure RSS after deploy.
 7. e2e does not exercise a full lobby pool; C unit tests do.
 8. Alias 1000 guarded on the TS side only.
 9. Visual design decided in Task 7 by the frontend-design skill.
