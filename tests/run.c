@@ -643,6 +643,7 @@
 #include "app/http3/server/srvrun/srvrun_feed.c"
 #include "app/http3/server/srvrun/srvrun_free.c"
 #include "app/http3/server/srvrun/srvrun_ghost.c"
+#include "app/http3/server/srvrun/srvrun_aux.c"
 #include "app/http3/server/srvrun/srvrun_goaway.c"
 #include "app/http3/server/srvrun/srvrun_grant.c"
 #include "app/http3/server/srvrun/srvrun_sess_pto.c"

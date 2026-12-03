@@ -21,10 +21,25 @@ i64 poll_wait_readable(i64 fd, u64 timeout_ms) {
   return poll_result(r, p.revents);
 }
 
-i64 poll_wait_readable2(i64 fd, i64 fd2, u64 timeout_ms) {
-  pollfd p[2];
-  poll_fill_readable(&p[0], fd);
-  poll_fill_readable(&p[1], fd2);
-  i64 r = wired_arch_poll(p, 2, (i32)timeout_ms);
-  return poll_result(r, p[0].revents | p[1].revents);
+/* poll(2) ignores a negative fd; map "none" (<= 0) onto it. */
+static i64 poll_fd_or_skip(i64 fd) { return fd > 0 ? fd : -1; }
+
+static u16 poll_revents_any(const pollfd* p, usz n) {
+  u16 rev = 0;
+  for (usz i = 0; i < n; i++) {
+    rev |= p[i].revents;
+  }
+  return rev;
+}
+
+i64 poll_wait_readable_n(const i64* fds, usz n, u64 timeout_ms) {
+  pollfd p[POLL_WAIT_MAX];
+  if (n > POLL_WAIT_MAX) {
+    return -22;
+  }
+  for (usz i = 0; i < n; i++) {
+    poll_fill_readable(&p[i], poll_fd_or_skip(fds[i]));
+  }
+  i64 r = wired_arch_poll(p, (i64)n, (i32)timeout_ms);
+  return poll_result(r, poll_revents_any(p, n));
 }

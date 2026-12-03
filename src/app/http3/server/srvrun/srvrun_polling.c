@@ -164,28 +164,30 @@ int srvrun_may_block_unbounded(const srvrun_cfg* cfg, srvrun_state* st) {
  * recvmmsg on the single socket with nothing in flight (srvrun_wait_input
  * returned at once). Only then is the step's clock reading stale. */
 int srvrun_recv_blocks_unbounded(const srvrun_cfg* cfg, srvrun_state* st) {
-  return !srvrun_polling(cfg) && !cfg->env->pref_fd &&
+  i64 fds[POLL_WAIT_MAX];
+  return !srvrun_polling(cfg) && srvrun_listen_fds(cfg, fds) == 1 &&
          srvrun_may_block_unbounded(cfg, st);
 }
 
-/* The bounded readable-wait over the primary socket, or over both when the
- * preferred-address socket exists (one poll syscall either way). */
+/* The bounded readable-wait over every listening socket (one poll
+ * syscall). */
 static int srvrun_poll_sockets(const srvrun_cfg* cfg) {
-  if (cfg->env->pref_fd) {
-    return poll_wait_readable2(cfg->fd, cfg->env->pref_fd, SRVRUN_PTO_MS) > 0;
-  }
-  return poll_wait_readable(cfg->fd, SRVRUN_PTO_MS) > 0;
+  i64 fds[POLL_WAIT_MAX];
+  usz n = srvrun_listen_fds(cfg, fds);
+  return poll_wait_readable_n(fds, n, SRVRUN_PTO_MS) > 0;
 }
 
 /* Nothing in flight: the single socket's own blocking recvmmsg is the wait.
- * With the preferred-address socket both are drained non-blocking
- * (srvrun_recv_serve_one), so wait on both here with no timeout (poll(2)
+ * With more listening sockets each is drained non-blocking
+ * (srvrun_recv_serve_one), so wait on all here with no timeout (poll(2)
  * -1), or the idle loop spins. */
 static int srvrun_wait_unbounded(const srvrun_cfg* cfg) {
-  if (!cfg->env->pref_fd) {
+  i64 fds[POLL_WAIT_MAX];
+  usz n = srvrun_listen_fds(cfg, fds);
+  if (n == 1) {
     return 1;
   }
-  return poll_wait_readable2(cfg->fd, cfg->env->pref_fd, (u64)-1) > 0;
+  return poll_wait_readable_n(fds, n, (u64)-1) > 0;
 }
 
 int srvrun_wait_input(const srvrun_cfg* cfg, srvrun_state* st) {

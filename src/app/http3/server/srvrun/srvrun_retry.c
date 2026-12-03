@@ -98,6 +98,7 @@ static void srvrun_conn_fresh(
   srvrun_resp_rows_clear(c);
   c->pmtu_probe_pn = SRVRUN_PMTU_NO_PROBE;
   c->tx_fd         = srvrun_rx_fd(ctx->cfg);
+  c->aux           = (u8)srvrun_rx_aux(ctx->cfg);
 }
 
 /* Claim and initialize a fresh slot for dcid: record the peer, and generate

@@ -8607,9 +8607,9 @@ static void test_srvrun_polling_pto_tick(void) {
  * the srvrun_cfg they build. Both must produce busy_poll=0, proving
  * wired_server_run's internal default_opt wrapper is wired correctly. */
 static void test_srvrun_opt_zeroed_matches_plain_default(void) {
-  wired_srvrun_opt opt = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,   0,
-                          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,   0,
-                          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, {0}, 0};
+  wired_srvrun_opt opt = {0, 0, 0, 0, 0, 0, 0, 0, 0,   0, 0, 0, 0,
+                          0, 0, 0, 0, 0, 0, 0, 0, 0,   0, 0, 0, 0,
+                          0, 0, 0, 0, 0, 0, 0, 0, {0}, 0, 0, 0};
   CHECK(opt.busy_poll == 0);
   CHECK(opt.so_busy_poll_us == 0);
   CHECK(opt.so_prefer_busy_poll == 0);
@@ -8627,9 +8627,9 @@ static void test_srvrun_opt_zeroed_matches_plain_default(void) {
  * covers so_prefer_busy_poll/so_busy_poll_budget/incoming_cpu at their
  * disabled defaults (0/0/-1) in the same call. */
 static void test_srvrun_so_busy_poll_zero_still_binds(void) {
-  wired_srvrun_opt opt = {0, 0, 0, 0, 0, 0, 0, 0, -1, 0, 0,   -1,
-                          0, 0, 0, 0, 0, 0, 0, 0, 0,  0, 0,   0,
-                          0, 0, 0, 0, 0, 0, 0, 0, 0,  0, {0}, 0};
+  wired_srvrun_opt opt = {0, 0, 0, 0, 0, 0, 0, 0, -1,  0, 0, -1, 0,
+                          0, 0, 0, 0, 0, 0, 0, 0, 0,   0, 0, 0,  0,
+                          0, 0, 0, 0, 0, 0, 0, 0, {0}, 0, 0, 0};
   i64              fd  = srvrun_listen(4492, &opt);
   CHECK(fd >= 0);
   wired_udp_close(fd);
@@ -20747,6 +20747,23 @@ static void test_srvrun_wt_est_kbps(void) {
   CHECK(wired_server_wt_est_kbps(&stray) == 0);
 }
 
+/* wired_server_wt_aux reads the arrival listener off s's connection; a
+ * session on no live connection is never aux. */
+static void test_srvrun_wt_aux(void) {
+  struct lp_fix    f;
+  wired_obuf       ob = {0};
+  u8               obuf[1024];
+  srvrun_conn*     c;
+  wired_wt_session stray = {0};
+  ob                     = (wired_obuf){obuf, sizeof obuf, 0};
+  c                      = sr_wtsend_fixture(&f, &ob);
+  CHECK(wired_server_wt_aux(&c->wt) == 0);
+  c->aux = 1;
+  CHECK(wired_server_wt_aux(&c->wt) == 1);
+  CHECK(wired_server_wt_aux(&stray) == 0);
+  c->aux = 0;
+}
+
 /* A payload larger than the receive window (WIRED_SRVLOOP_WT_BUF_CAP,
  * 49152) plus the held relay fragment (WIRED_MOQTRUN_RELAY_FRAG_MAX, 512) --
  * e.g. one screen-share frame delivered in a single window -- must still be
@@ -30288,6 +30305,72 @@ static void test_srvrun_open_slot_bumps_generation(void) {
   st.conns[0] = (srvrun_conn){0};
 }
 
+/* The listening fds a wait covers, in order: the primary, then the
+ * preferred-address socket, then the aux listener (each only when open). */
+static void test_srvrun_listen_fds_order(void) {
+  srvrun_cfg cfg = {0};
+  i64        f[POLL_WAIT_MAX];
+  cfg.fd  = 5;
+  cfg.env = &g_srvrun_env;
+  CHECK(srvrun_listen_fds(&cfg, f) == 1 && f[0] == 5);
+  g_srvrun_env.pref_fd = 6;
+  CHECK(srvrun_listen_fds(&cfg, f) == 2 && f[1] == 6);
+  g_srvrun_env.aux_fd = 7;
+  CHECK(srvrun_listen_fds(&cfg, f) == 3 && f[2] == 7);
+  g_srvrun_env.pref_fd = 0;
+  g_srvrun_env.aux_fd  = 0;
+}
+
+/* aux_conns must leave the primary listener at least one slot and give the
+ * aux listener at least one; aux_port 0 opens nothing. */
+static void test_srvrun_aux_listen_rejects_bad_cap(void) {
+  srvrun_cfg       cfg = {0};
+  wired_srvrun_opt opt = {.incoming_cpu = -1, .aux_port = 4999};
+  cfg.env              = &g_srvrun_env;
+  CHECK(srvrun_aux_listen(&cfg, &opt) == 0);
+  opt.aux_conns = WIRED_CONNTABLE_CAP;
+  CHECK(srvrun_aux_listen(&cfg, &opt) == 0);
+  opt.aux_port = 0;
+  CHECK(srvrun_aux_listen(&cfg, &opt) == 1 && g_srvrun_env.aux_fd == 0);
+  opt.aux_port  = 4934;
+  opt.aux_conns = 1;
+  CHECK(srvrun_aux_listen(&cfg, &opt) == 1 && g_srvrun_env.aux_fd > 0);
+  CHECK(g_srvrun_env.aux_cap == 1);
+  wired_udp_close(g_srvrun_env.aux_fd);
+  g_srvrun_env.aux_fd  = 0;
+  g_srvrun_env.aux_cap = 0;
+}
+
+/* A connection claimed from a datagram that arrived on the aux listener is
+ * marked aux and replies through it; one from the primary is not. */
+static void test_srvrun_aux_open_slot_marks_conn(void) {
+  wired_srvboot_id id;
+  u8               priv[32], pub[32], seed[32], rnd[32];
+  u8               dcid[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+  conntable        table[WIRED_CONNTABLE_CAP];
+  sockaddr         peer = {0};
+  srvrun_state     st   = {table, g_srvrun_state.conns};
+  srvrun_cfg       cfg  = {0};
+  srvrun_step_ctx  ctx  = {&cfg, &peer, &st, 0, 0};
+  int              slot;
+  sr_make_id(&id, priv, pub, seed, rnd);
+  conntable_init(table, WIRED_CONNTABLE_CAP);
+  cfg.fd              = -1;
+  cfg.id              = &id;
+  cfg.env             = &g_srvrun_env;
+  g_srvrun_env.aux_fd = 77;
+  g_srvrun_env.rx_fd  = 77;
+  slot = srvrun_open_slot(&ctx, wired_span_of(dcid, sizeof dcid), 1);
+  CHECK(slot >= 0 && st.conns[slot].aux == 1 && st.conns[slot].tx_fd == 77);
+  st.conns[slot]     = (srvrun_conn){0};
+  g_srvrun_env.rx_fd = 0;
+  conntable_init(table, WIRED_CONNTABLE_CAP);
+  slot = srvrun_open_slot(&ctx, wired_span_of(dcid, sizeof dcid), 1);
+  CHECK(slot >= 0 && st.conns[slot].aux == 0);
+  st.conns[slot]      = (srvrun_conn){0};
+  g_srvrun_env.aux_fd = 0;
+}
+
 /* RFC 9221 5 / RFC 9297 2.1: a session-addressed datagram queued for one
  * connection is never delivered to the next client that claims the same
  * slot before the ring drains -- that would hand one client's data to
@@ -33001,6 +33084,7 @@ void test_srvrun(void) {
   test_srvrun_wt_sched_reschedule_demotes();
   test_srvrun_wt_sched_rejects_bad_args();
   test_srvrun_wt_est_kbps();
+  test_srvrun_wt_aux();
   test_srvrun_wt_open_uni_stream_appends_then_finishes();
   test_srvrun_wt_stopped_stream_sends_nothing();
   test_srvrun_wt_stream_send_queue_bound();
@@ -33283,6 +33367,9 @@ void test_srvrun(void) {
   test_srvrun_wt_held_connect_rejected_after_settings();
   test_srvrun_confirmed_slot_ignores_initial();
   test_srvrun_open_slot_bumps_generation();
+  test_srvrun_listen_fds_order();
+  test_srvrun_aux_listen_rejects_bad_cap();
+  test_srvrun_aux_open_slot_marks_conn();
   test_srvrun_dgring_skips_reused_slot();
   test_srvrun_peer_stop_on_critical_stream_closes();
   test_srvrun_peer_stop_on_raw_stream3_no_close();

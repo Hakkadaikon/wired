@@ -20,9 +20,14 @@ void poll_fill_readable(pollfd* p, i64 fd);
  * Returns 1 if readable, 0 on timeout, negative errno on error. */
 i64 poll_wait_readable(i64 fd, u64 timeout_ms);
 
-/* Wait until either fd is readable or timeout_ms elapses (one poll syscall
- * over both). Returns 1 if at least one is readable, 0 on timeout,
- * negative errno on error. */
-i64 poll_wait_readable2(i64 fd, i64 fd2, u64 timeout_ms);
+/* Most fds poll_wait_readable_n waits on at once (a server's primary,
+ * preferred-address and aux listeners). */
+#define POLL_WAIT_MAX 3
+
+/* Wait until any of fds[0..n) is readable or timeout_ms elapses (one poll
+ * syscall over all of them; an fd <= 0 is skipped). Returns 1 if at least
+ * one is readable, 0 on timeout, negative errno on error, -22 (EINVAL)
+ * when n > POLL_WAIT_MAX. */
+i64 poll_wait_readable_n(const i64* fds, usz n, u64 timeout_ms);
 
 #endif

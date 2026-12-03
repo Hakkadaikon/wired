@@ -2,6 +2,8 @@
 
 static void srvrun_recv_serve_one(
     const srvrun_cfg* cfg, srvrun_state* st, mmsg_buf* bufs, usz nbufs, i64 fd);
+static void srvrun_recv_serve_single(
+    const srvrun_cfg* cfg, srvrun_state* st, mmsg_buf* bufs, usz nbufs);
 static void srvrun_recv_serve(
     const srvrun_cfg* cfg, srvrun_state* st, mmsg_buf* bufs, usz nbufs);
 static void srvrun_app_step(const srvrun_cfg* cfg);
@@ -10,10 +12,11 @@ static i64  srvrun_recv_fresh(
     const srvrun_cfg* cfg, srvrun_state* st, mmsg_buf* bufs, usz nbufs);
 static void srvrun_rx_init(wired_srvrun_env* env, mmsg_buf* bufs);
 
-/* RFC 9000 9.6.2 two-socket receive: with a preferred-address socket bound,
- * the wait covers both fds, so neither may block the other -- drain each
- * with a non-blocking batch, marking env->rx_fd so slot claims, stateless
- * replies and rebind detection know which path a datagram arrived on. */
+/* RFC 9000 9.6.2 two-socket receive: with a preferred-address (or aux)
+ * socket bound, the wait covers every fd, so neither may block the other --
+ * drain each with a non-blocking batch, marking env->rx_fd so slot claims,
+ * stateless replies and rebind detection know which path a datagram arrived on.
+ */
 static void srvrun_recv_serve_one(
     const srvrun_cfg* cfg,
     srvrun_state*     st,
@@ -43,17 +46,26 @@ static i64 srvrun_recv_fresh(
   return r;
 }
 
-static void srvrun_recv_serve(
+static void srvrun_recv_serve_single(
     const srvrun_cfg* cfg, srvrun_state* st, mmsg_buf* bufs, usz nbufs) {
-  i64 r;
-  if (cfg->env->pref_fd) {
-    srvrun_recv_serve_one(cfg, st, bufs, nbufs, cfg->fd);
-    srvrun_recv_serve_one(cfg, st, bufs, nbufs, cfg->env->pref_fd);
-    return;
-  }
-  r = srvrun_recv_fresh(cfg, st, bufs, nbufs);
+  i64 r = srvrun_recv_fresh(cfg, st, bufs, nbufs);
   if (r > 0) {
     srvrun_serve_batch(cfg, st, bufs, r);
+  }
+}
+
+/* One socket: its own (possibly blocking) receive. Several (the
+ * preferred-address and/or aux listener): each drained non-blocking. */
+static void srvrun_recv_serve(
+    const srvrun_cfg* cfg, srvrun_state* st, mmsg_buf* bufs, usz nbufs) {
+  i64 fds[POLL_WAIT_MAX];
+  usz n = srvrun_listen_fds(cfg, fds);
+  if (n == 1) {
+    srvrun_recv_serve_single(cfg, st, bufs, nbufs);
+    return;
+  }
+  for (usz i = 0; i < n; i++) {
+    srvrun_recv_serve_one(cfg, st, bufs, nbufs, fds[i]);
   }
 }
 

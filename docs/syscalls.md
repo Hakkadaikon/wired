@@ -107,7 +107,7 @@ flowchart LR
 | `openat` | 257 | `syscall.h` | ディレクトリ fd からの相対でファイルを開く(または作る)。 | `fio.c`: `wired_fio_read`/`wired_fio_open` がファイルを読み取り専用で開く(例: 証明書・鍵の PEM、流し込む静的ファイル)。`wired_fio_append` がファイルを追記用に開く(なければ作る。例: チケット・ログの保存)。`wired_fio_write_new` が `O_TRUNC`(モード 0644)で開き、ファイルの中身を置き換える(例: 受け取った WebTransport のアップロードの保存)。どれも `AT_FDCWD` からの相対で開く。 `wired_https_load_trust`(`app/https/client/https_trust.c`)が `wired_fio_read` で HTTPS クライアントの信頼アンカーの PEM バンドル(例: `/etc/ssl/certs/ca-certificates.crt`)を読む。`examples/moqt_chat` は起動のときにこれで `--nip05-ca` のバンドルを、`wired_fio_read` で `/etc/resolv.conf` を読む(`server/room_nip05_flags.c`)。失敗のときはもう一度 `wired_fio_read` で読み、理由を出して終了する。 |
 | `mkdirat` | 258 | `syscall.h` | ディレクトリ fd からの相対でディレクトリを作る。 | `fio.c`: `wired_fio_mkdir` が出力先のディレクトリ(モード 0755。`EEXIST` は成功として扱う)を `AT_FDCWD` からの相対で作る。例: `wired_fio_write_new` の結果を置く、エンドポイントごとのダウンロードディレクトリ。 |
 | `newfstatat` | 262 | `syscall.h` | ディレクトリ fd からの相対でファイルの stat を取る。 | `fio.c`: `wired_fio_size` が配信する前にファイルのサイズを読む。これで、静的ファイルのレスポンスはファイル全体を先に読まなくても、サイズを決めてチャンクに分けられる。 |
-| `ppoll` | 271 | `syscall.h` | 少数のファイルディスクリプターのイベントをタイムアウト付きで待つ。`wired_arch_poll` が `poll` と同じ意味(ミリ秒のタイムアウト、負なら無期限)で呼ぶ。aarch64 に `poll` はない。 | `poll_wait_readable`(`transport/io/socket/poll/wait.c`)が 1 つの fd(UDP ソケット)で、読めるようになるか `timeout_ms` が過ぎるまでブロックし、サーバーのワイヤーループ(`app/http3/server/srvrun/srvrun.c`)を動かす。サーバーが優先アドレスのソケットでも待ち受けるときは、`poll_wait_readable2` が 1 回の呼び出しで両方を見張る。`srvworkers.c` のスーパーバイザーは、`wait4` が失敗したとき(例: `ECHILD`)だけ、fd 0 個の `ppoll` で 100 ms 休む。 `tcpc_ready`(`transport/io/socket/tcp/tcpc.c`)がタイムアウト 0 の `POLLOUT` で、ノンブロッキング接続が終わったか(書き込み可能か)を待たずに確かめる。 |
+| `ppoll` | 271 | `syscall.h` | 少数のファイルディスクリプターのイベントをタイムアウト付きで待つ。`wired_arch_poll` が `poll` と同じ意味(ミリ秒のタイムアウト、負なら無期限)で呼ぶ。aarch64 に `poll` はない。 | `poll_wait_readable`(`transport/io/socket/poll/wait.c`)が 1 つの fd(UDP ソケット)で、読めるようになるか `timeout_ms` が過ぎるまでブロックし、サーバーのワイヤーループ(`app/http3/server/srvrun/srvrun.c`)を動かす。サーバーが優先アドレスや aux ポート(`wired_srvrun_opt.aux_port`)のソケットでも待ち受けるときは、`poll_wait_readable_n` が 1 回の呼び出しで最大 3 つを見張る。`srvworkers.c` のスーパーバイザーは、`wait4` が失敗したとき(例: `ECHILD`)だけ、fd 0 個の `ppoll` で 100 ms 休む。 `tcpc_ready`(`transport/io/socket/tcp/tcpc.c`)がタイムアウト 0 の `POLLOUT` で、ノンブロッキング接続が終わったか(書き込み可能か)を待たずに確かめる。 |
 | `recvmmsg` | 299 | `syscall.h` | 1 回のシステムコールで複数のデータグラムを受け取る。 | `wired_udp_recvmmsg`(`udp.c`)が 1 回の呼び出しで最大 `WIRED_RECVMMSG_MAX` 個(64。スタックに置ける大きさの固定の上限。QUIC で一度にまとめて読む数は少ない)のデータグラムを取り出し、負荷が高いときのシステムコールのオーバーヘッドを減らす。`wired_udp_recvmmsg_nowait` は同じことを `MSG_DONTWAIT` 付きで行い、キューに何もなければすぐ戻る。 |
 | `getrandom` | 318 | `syscall.h` | カーネルの CSPRNG(暗号論的に安全な乱数生成器)の乱数でバッファーを埋める。 | `common/platform/rng/rng.c` の `rng_bytes` が SDK の唯一の乱数源で、接続 ID、鍵の材料、nonce に使う。求めた長さが埋まるまでループする。 DNS 問い合わせの TXID(`dnsstub_start`)にも使う。 TLS-over-TCP クライアントの ClientHello の random と x25519 秘密鍵(`tlsc_start`、`tls/handshake/roles/tcpclient/tlsc.c`)にも使う。 |
 | `bpf` | 321 | `syscall.h` | `bpf(2)` のコマンドを発行する(マップの作成・更新、プログラムのロード、リンクの作成)。 | `transport/io/xdp/xdpbpf/xdpbpf.c` が AF_XDP へのリダイレクトを用意する。`xdpbpf_map_create`(`BPF_MAP_CREATE`)が XSKMAP を作り、`xdpbpf_map_set`(`BPF_MAP_UPDATE_ELEM`)が 1 つのキューのソケット fd をそこに入れ、`xdpbpf_prog_load`(`BPF_PROG_LOAD`)が `xdpbpf_prog_build` で組み立てた XDP プログラムをロードし、`xdpbpf_link_create`(`BPF_LINK_CREATE`)がそれをインターフェースに取り付ける。 |
@@ -129,11 +129,11 @@ flowchart LR
 
 `epoll` が `poll` より有利なのは、1 つのループが多くの fd を見張るときである。カーネルが見張りのリストを持つので、待つたびにリストを渡し直さずに済む。その代わり、fd が 1 つ増え、用意のために `epoll_create`/`epoll_ctl` の呼び出しが要る。
 
-`wired` のワイヤーループが見張る fd は 1 つか 2 つである。QUIC はすべての接続を 1 つの UDP ソケットで運び、接続 ID で区別するので、サーバーのループ(`srvrun.c`)は 1 つのソケットで待つ。
+`wired` のワイヤーループが見張る fd は 1 つから 3 つである。QUIC はすべての接続を 1 つの UDP ソケットで運び、接続 ID で区別するので、サーバーのループ(`srvrun.c`)は 1 つのソケットで待つ。
 
-2 つ目のソケットを足すのは優先アドレス(RFC 9000 9.6)を広告するときだけで、そのときは `poll_wait_readable2` が同じ呼び出しで両方を見張る。
+ソケットを足すのは優先アドレス(RFC 9000 9.6)を広告するときと aux ポートを開くときだけで、そのときは `poll_wait_readable_n` が同じ呼び出しですべてを見張る。
 
-`poll` の意味は `ppoll` で得る(4 章)。fd が 1 つか 2 つなら、`poll` の負担は `epoll` と変わらず、管理する fd も増えない。マルチコアのドライバーは 1 つのループに見張らせる fd を増やさずに、それぞれ自分のソケットを持つループの数を増やす。この選択を見直す条件は、1 つのループが多くの fd を待つようになったときである。
+`poll` の意味は `ppoll` で得る(4 章)。fd が 3 つまでなら、`poll` の負担は `epoll` と変わらず、管理する fd も増えない。マルチコアのドライバーは 1 つのループに見張らせる fd を増やさずに、それぞれ自分のソケットを持つループの数を増やす。この選択を見直す条件は、1 つのループが多くの fd を待つようになったときである。
 
 
 ## 7. 新しいシステムコールの追加

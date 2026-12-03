@@ -524,6 +524,15 @@ typedef struct {
    * itself, so --no-df with --ifindex is a usage error. 0, the default,
    * keeps DF set. */
   int no_df;
+  /** A second UDP port to listen on (bound like port, including
+   * bind_ipv4); 0, the default, opens none. A connection that arrives on
+   * it replies through it and reads as aux (wired_server_wt_aux), so an
+   * app can serve two audiences from one run. */
+  u16 aux_port;
+  /** The aux listener's share of the connection slots, 1 to
+   * WIRED_CONNTABLE_CAP - 1 when aux_port is set (the run is refused
+   * otherwise). Single-process runs only. */
+  u16 aux_conns;
 } wired_srvrun_opt;
 
 /** Same as wired_server_run, plus opt-in polling-driver behavior. `opt` must
@@ -573,6 +582,11 @@ typedef struct {
    * connection's (wired_server_wt_send_datagram_to): never sent */
   u64 datagrams_evicted;
 } wired_srvrun_wt_usage;
+
+/** 1 when s's connection arrived on wired_srvrun_opt.aux_port, 0 when it
+ * arrived on the main port or s resolves to no live connection.
+ * @param s the session */
+int wired_server_wt_aux(wired_wt_session* s);
 
 /** Snapshot env's WebTransport usage counters into *out.
  * @param env the loop instance (the process-wide one for wired_server_run

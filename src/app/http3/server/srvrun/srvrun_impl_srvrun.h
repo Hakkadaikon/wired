@@ -3,6 +3,7 @@
 
 #include "app/http3/server/srvrun/srvrun_impl_ackstep.h"
 #include "app/http3/server/srvrun/srvrun_impl_boot.h"
+#include "app/http3/server/srvrun/srvrun_impl_cfg.h"
 #include "app/http3/server/srvrun/srvrun_impl_cid.h"
 #include "app/http3/server/srvrun/srvrun_impl_dgent.h"
 #include "app/http3/server/srvrun/srvrun_impl_load.h"
@@ -15,86 +16,6 @@
 #include "transport/stream/data/appdata/stream_send.h"
 #include "transport/stream/data/maxstreams/maxstreams.h"
 #include "transport/stream/data/stream/stream_role.h"
-
-/* The server's fixed run context: the bound socket and the application's
- * identity + request handler. `id` points at the caller's identity struct
- * (examples/word_list's wired_main owns it) and is NOT const: a SIGHUP
- * reload (RFC 9114 5.2 note; see srvrun_reload_if_requested) overwrites
- * id->chain/chain_count/cert_seed in place so every later cold-started
- * connection (wired_srvboot_accept, via srvrun_slot_id) picks up the new
- * material. Live connections never re-read id after their handshake keys are
- * derived, so a reload never disturbs them (RFC 9001 4). cert_path/key_path
- * are 0 unless --cert/--key were given, disabling reload entirely. Passed by
- * pointer so no per-datagram copy (a Parameter Object folds what were 4
- * separate args threaded through every step).
- * views: qlog_path=own, keylog_path=own, cert_path=own, key_path=own,
- * wt_protocols=own */
-typedef struct {
-  i64                   fd;
-  wired_srvboot_id*     id;
-  wired_srvloop_handler handler;
-  void*                 ctx;
-  const char*           qlog_path;   /**< qlog file path, or 0 to disable */
-  const char*           keylog_path; /**< NSS key log path, or 0 to disable */
-  const char*           cert_path; /**< cert.pem path, or 0 to disable reload */
-  const char*           key_path;  /**< key.pem path, or 0 to disable reload */
-  int                   cc_algo;   /**< CC_ALGO_* for fresh connections */
-  int                   busy_poll; /**< 1: nonblocking spin instead of poll */
-  wired_wt_on_datagram  wt_on_datagram;    /**< app WT datagram callback, 0 to
-                                            * disable */
-  void*                   wt_datagram_ctx; /**< opaque ctx for wt_on_datagram */
-  wired_wt_on_stream_data wt_on_stream_data; /**< app WT stream-data callback,
-                                              * 0 to disable */
-  void*         wt_stream_data_ctx; /**< opaque ctx for wt_on_stream_data */
-  wired_srvxdp* xdp; /**< 0 = UDP socket path; non-0 = AF_XDP driver */
-  /** The mutable server state this run drives -- g_srvrun_env for
-   * wired_server_run/wired_server_run_opt, or a caller-supplied instance for
-   * wired_srvrun_serve_env. Never 0 once srvrun_loop is reached. */
-  wired_srvrun_env* env;
-  /** 1 when this instance does not own SIGTERM/SIGHUP (a srvthreads worker:
-   * the control thread installs the handlers and owns the shutdown word,
-   * this instance only polls it). Such an instance keeps SIGTERM/SIGHUP
-   * blocked for its whole lifetime (srvthreads blocks before cloning), so an
-   * unbounded blocking wait -- plain recvmmsg with nothing in flight -- would
-   * never be interrupted and would never observe shutdown. Forces the same
-   * timeout-bounded wait busy_poll/xdp already use, so the loop head's
-   * shutdown poll (srvrun_step) is reached at least once per SRVRUN_PTO_MS
-   * even when idle. */
-  int no_signal_handlers;
-  /** AF_XDP core-routing: -1 disabled, >= 0 (only meaningful when xdp is
-   * also set) is this worker's own core/queue index, see
-   * wired_srvrun_opt.core_id. */
-  int core_id;
-  /** WebTransport subprotocol negotiation (draft-ietf-webtrans-http3-15
-   * SS3.4): space-separated server subprotocol list, 0 to disable. */
-  const char* wt_protocols;
-  /** Session-established notification, 0 to disable. */
-  wired_wt_on_session wt_on_session;
-  void*               wt_session_ctx; /**< opaque ctx for wt_on_session */
-  /** RFC 9000 8.1.2 forced address validation, see wired_srvrun_opt. */
-  int force_retry;
-  /** WT resource lookup, 0 to disable, see wired_srvrun_opt. */
-  wired_wt_resource_check wt_resource_check;
-  void*                   wt_resource_ctx; /**< opaque ctx for
-                                            * wt_resource_check */
-  /** WT stream-reset delivery, 0 to disable, see wired_srvrun_opt. */
-  wired_wt_on_stream_reset wt_on_stream_reset;
-  void* wt_stream_reset_ctx; /**< opaque ctx for wt_on_stream_reset */
-  /** WT session-ended delivery, 0 to disable, see wired_srvrun_opt. */
-  wired_wt_on_session_close wt_on_session_close;
-  void* wt_session_close_ctx; /**< opaque ctx for wt_on_session_close */
-  /** Per-step app hook, 0 to disable, see wired_srvrun_opt. */
-  wired_srvrun_on_step on_step;
-  void*                on_step_ctx; /**< opaque ctx for on_step */
-  /** status/header-aware app responder, used instead of handler when set
-   * (wired_srvrun_handler.http) */
-  wired_http_handler http;
-  /** request-body streaming callback (wired_srvrun_handler.on_body) */
-  wired_srvloop_on_body on_body;
-  /** WT Origin verdict, 0 to disable, see wired_srvrun_opt. */
-  int (*wt_origin_check)(void* ctx, wired_span origin, wired_span authority);
-  void* wt_origin_ctx; /**< opaque ctx for wt_origin_check */
-} srvrun_cfg;
 
 /* One live connection's mutable state: the orchestrator, the HTTP/3 loop,
  * whether it has completed its first (Initial) reply, the peer address to
@@ -883,6 +804,9 @@ typedef struct {
    * slot, or one released since), so the next claim need not rewrite --
    * and fault back in -- megabytes of zeros. */
   u8 tables_dirty;
+  /** 1 when this connection was claimed from a datagram that arrived on
+   * the aux listener (wired_server_wt_aux). */
+  u8 aux;
 } srvrun_conn;
 
 _Static_assert(
@@ -1101,6 +1025,9 @@ struct wired_srvrun_env {
    * single-socket NAT redirect left the reply source flapping between
    * ports and the client discarded the challenges). 0 = none configured. */
   i64 pref_fd;
+  /** The aux listener (wired_srvrun_opt.aux_port), 0 = none; its slot
+   * share is aux_cap. */
+  i64 aux_fd;
   /* The fd the batch currently being served arrived on (0 = the primary
    * cfg->fd). Set around srvrun_serve_batch by the two-socket receive
    * path; single-threaded, so a plain field, not a parameter, keeps every
@@ -1146,6 +1073,8 @@ struct wired_srvrun_env {
   /* wired_srvrun_opt.no_df, read at each PMTU search start
    * (srvrun_pmtu_start). */
   int no_df;
+  /* wired_srvrun_opt.aux_conns: the aux listener's share of the slots. */
+  u16 aux_cap;
 };
 
 #endif

@@ -111,14 +111,36 @@ static void srvrun_env_take(
  * would, in thread mode, drop it out of the live group and remap the
  * remaining workers' indices, and leave srvsteer_close to close a reused
  * fd number). */
+static void srvrun_close_fd(i64* fd) {
+  if (*fd) {
+    wired_udp_close(*fd);
+    *fd = 0;
+  }
+}
+
 void srvrun_close_listen(srvrun_cfg* cfg) {
   if (!srvsteer_owned(cfg->fd)) {
     wired_udp_close(cfg->fd);
   }
-  if (cfg->env->pref_fd) {
-    wired_udp_close(cfg->env->pref_fd);
-    cfg->env->pref_fd = 0;
+  srvrun_close_fd(&cfg->env->pref_fd);
+  srvrun_close_fd(&cfg->env->aux_fd);
+}
+
+/* The preferred-address and aux sockets beside cfg->fd; 0, every socket
+ * closed, when the aux listener is refused. */
+static int srvrun_listen_rest(
+    srvrun_cfg* cfg, wired_srvboot_id* id, const wired_srvrun_opt* opt) {
+  srvrun_pref_listen(cfg, id, opt);
+  if (srvrun_aux_listen(cfg, opt)) {
+    return 1;
   }
+  srvrun_close_listen(cfg);
+  return 0;
+}
+
+static int srvrun_listen_all(
+    srvrun_cfg* cfg, wired_srvboot_id* id, const wired_srvrun_opt* opt) {
+  return cfg->fd >= 0 && srvrun_listen_rest(cfg, id, opt);
 }
 
 int wired_srvrun_serve_env(
@@ -134,12 +156,11 @@ int wired_srvrun_serve_env(
     return 0;
   }
   cfg = srvrun_build_cfg(env, port, id, h, obs, opt, wt);
-  if (cfg.fd < 0) {
+  if (!srvrun_listen_all(&cfg, id, opt)) {
     return 0;
   }
   srvrun_pin_reset_seed(env, id, srvrun_reset_worker(&cfg));
   srvrun_env_take(env, h, opt);
-  srvrun_pref_listen(&cfg, id, opt);
   wired_certcache_prime(&env->certcache, id);
   srvrun_install_signals(&cfg, opt);
   WIRED_LOG("listening\n");
@@ -169,7 +190,7 @@ int wired_server_run(
     wired_srvrun_handler h,
     wired_srvrun_obs     obs) {
   static const wired_srvrun_opt default_opt = {
-      0, 0, 0, 0, 0, 0, 0, 0, -1, 0, 0, -1, 0, 0, 0, 0, 0,   0,
-      0, 0, 0, 0, 0, 0, 0, 0, 0,  0, 0, 0,  0, 0, 0, 0, {0}, 0};
+      0, 0, 0, 0, 0, 0, 0, 0, -1, 0, 0, -1, 0, 0, 0, 0,   0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0, 0,  0, 0, 0,  0, 0, 0, {0}, 0, 0, 0};
   return wired_server_run_opt(port, id, h, obs, &default_opt);
 }
