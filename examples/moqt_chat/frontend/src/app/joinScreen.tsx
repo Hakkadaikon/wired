@@ -22,7 +22,8 @@ import { NostrAuthor } from "./rawNostrEvent";
 import { RoomPicker } from "./roomPicker";
 import { InfoTip, Tooltip } from "./tooltip";
 
-export const DEFAULT_URL = "https://localhost:4433/";
+export const DEFAULT_URL =
+	process.env.NEXT_PUBLIC_DEFAULT_URL || "https://localhost:4433/";
 export const DEFAULT_RELAYS_TEXT = DEFAULT_NOSTR_RELAYS.join("\n");
 const LOGIN_TIMEOUT_MS = 30_000;
 

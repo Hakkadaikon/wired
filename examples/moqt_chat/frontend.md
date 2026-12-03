@@ -119,7 +119,7 @@
 
 `http://localhost` はスキームによらず secure context なので、開発サーバーからも WebTransport で接続できる。
 
-GitHub Pages のサイトはルートに Doxygen の API リファレンス、`/guide/` にガイド、`/moqt_chat/` にこのフロントエンドを置く。ビルドでは `NEXT_PUBLIC_BASE_PATH=/wired/moqt_chat` を渡す。GitHub Pages は静的ファイルだけを配信するので、`wired_server` は別のホストで動かす。自己署名の証明書のフィンガープリントは UTC の日が変わると変わるので、公開ページからも毎回入れる。
+GitHub Pages のサイトはルートに Doxygen の API リファレンス、`/guide/` にガイド、`/moqt_chat/` にこのフロントエンドを置く。ビルドでは `NEXT_PUBLIC_BASE_PATH=/wired/moqt_chat` を渡す。GitHub Pages は静的ファイルだけを配信するので、`wired_server` は別のホストで動かす。参加画面のサーバー URL の初期値は `NEXT_PUBLIC_DEFAULT_URL` で決まり、未指定なら `https://localhost:4433/` になる。値はビルド時に埋め込まれる。前回の訪問で保存した URL があれば、そちらが優先される。サーバーが CA 署名の証明書を使うなら、証明書ハッシュは空のままで参加できる。自己署名の証明書のフィンガープリントは UTC の日が変わると変わるので、その場合は公開ページからも毎回入れる。
 
 ## 4. フォーマット、リント、単体テスト
 
