@@ -14,6 +14,7 @@ export function startLobbyPoll(o: {
 }): () => void {
 	const doc = o.doc ?? document;
 	let busy = false;
+	let stopped = false;
 	const tick = () => {
 		if (busy || doc.visibilityState === "hidden") return;
 		busy = true;
@@ -21,13 +22,14 @@ export function startLobbyPoll(o: {
 			.catch(() => null)
 			.then((s) => {
 				busy = false;
-				o.onStats(s);
+				if (!stopped) o.onStats(s);
 			});
 	};
 	const timer = setInterval(tick, o.intervalMs ?? LOBBY_POLL_MS);
 	doc.addEventListener("visibilitychange", tick);
 	tick();
 	return () => {
+		stopped = true;
 		clearInterval(timer);
 		doc.removeEventListener("visibilitychange", tick);
 	};

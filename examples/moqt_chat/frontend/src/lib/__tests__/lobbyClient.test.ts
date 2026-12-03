@@ -6,7 +6,11 @@ import {
 	parseLobbyEvent,
 } from "../lobbyClient";
 import { NOSTR_TRACKS } from "../moqNostr";
-import { CANDIDATE_PARTICIPANT_IDS, nostrTrackAlias } from "../moqtClient";
+import {
+	CANDIDATE_PARTICIPANT_IDS,
+	MOQT_WT_PROTOCOL,
+	nostrTrackAlias,
+} from "../moqtClient";
 import { CAMERA_ALIAS_OFFSET } from "../moqtScreenClient";
 import {
 	bytesToUtf8,
@@ -25,7 +29,7 @@ import {
 
 // The hub's event for 1 of 3 rooms open, 2 of 12 people
 // (chatroom_lobby_event, tests/app/chatroom_test.c).
-const event = (rooms: string[], people: string[], kind = 20312) =>
+const event = (rooms: string[], people: string[], kind: unknown = 20312) =>
 	JSON.stringify({
 		kind,
 		created_at: 1700000000,
@@ -59,11 +63,31 @@ describe("parseLobbyEvent", () => {
 		["non-numeric count", event(["x", "3"], ["2", "12"])],
 		["count above max", event(["4", "3"], ["2", "12"])],
 		["max 0", event(["0", "0"], ["2", "12"])],
+		["people count above max", event(["1", "3"], ["13", "12"])],
+		["people max 0", event(["1", "3"], ["0", "0"])],
+		["negative count", event(["-1", "3"], ["2", "12"])],
+		["fractional count", event(["1.5", "3"], ["2", "12"])],
+		["empty count", event(["", "3"], ["2", "12"])],
+		["kind as a string", event(["1", "3"], ["2", "12"], "20312")],
+		["unsafe integer", event(["1", "9".repeat(400)], ["2", "12"])],
+		["count above 2^53", event(["1", "9007199254740993"], ["2", "12"])],
 		["tags not a list", JSON.stringify({ kind: 20312, tags: {} })],
 		["non-JSON", "{nope"],
 		["JSON null", "null"],
 	])("parseLobbyEvent rejects %s", (_, json) => {
 		expect(parseLobbyEvent(json)).toBeNull();
+	});
+
+	it("takes the first of duplicate tags", () => {
+		const json = JSON.stringify({
+			kind: 20312,
+			tags: [
+				["rooms", "1", "3"],
+				["rooms", "2", "3"],
+				["people", "2", "12"],
+			],
+		});
+		expect(parseLobbyEvent(json)).toMatchObject({ rooms: 1 });
 	});
 });
 
@@ -104,11 +128,13 @@ const objectStream = (alias: bigint, payload: string) => {
 function setup() {
 	const wt = new FakeWebTransport();
 	let url = "";
-	stubWebTransport((u) => {
+	let opts: Record<string, unknown> = {};
+	stubWebTransport((u, o) => {
 		url = String(u);
+		opts = o;
 		return wt;
 	});
-	return { wt, url: () => url };
+	return { wt, url: () => url, opts: () => opts };
 }
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
@@ -120,12 +146,14 @@ describe("fetchLobbyStats", () => {
 	});
 
 	it("reads one object and closes", async () => {
-		const { wt, url } = setup();
+		const { wt, url, opts } = setup();
 		wt.autoControl = false;
 		const p = fetchLobbyStats("https://localhost:4434/", []);
 		wt.resolveReady();
 		await flush();
 		expect(url()).toBe("https://localhost:4434/?lobby=1");
+		expect(opts().protocols).toEqual([MOQT_WT_PROTOCOL]);
+		expect(opts().serverCertificateHashes).toBeUndefined();
 		const setupFrame = decodeControlFrame(
 			concatBytes(wt.uniStreams[0].written),
 		);
@@ -198,9 +226,26 @@ describe("fetchLobbyStats", () => {
 		vi.useFakeTimers();
 		const { wt } = setup();
 		const p = fetchLobbyStats("https://localhost:4434/", []);
-		await vi.advanceTimersByTimeAsync(5000);
+		let settled = false;
+		p.then(() => {
+			settled = true;
+		});
+		await vi.advanceTimersByTimeAsync(4999);
+		expect(settled).toBe(false);
+		expect(wt.closeCalls).toBe(0);
+		await vi.advanceTimersByTimeAsync(1);
 		await expect(p).resolves.toBeNull();
 		expect(wt.closeCalls).toBe(1);
+	});
+
+	it("pins the cert hash it is given", async () => {
+		vi.useFakeTimers();
+		const { opts } = setup();
+		const p = fetchLobbyStats("https://localhost:4434/", ["ab".repeat(32)]);
+		expect(opts().protocols).toEqual([MOQT_WT_PROTOCOL]);
+		expect(opts().serverCertificateHashes).toHaveLength(1);
+		await vi.advanceTimersByTimeAsync(5000);
+		await p;
 	});
 
 	it("returns null on a bad pin without throwing", async () => {

@@ -36,14 +36,20 @@ export interface LobbyStats {
 	peopleMax: number;
 }
 
-/** The ["name", "<n>", "<max>"] tag as numbers; null unless 0 <= n <= max, max > 0. */
+/** A decimal digit string within Number's safe integers; NaN otherwise. */
+function safeCount(v: unknown): number {
+	const n = typeof v === "string" && /^\d+$/.test(v) ? Number(v) : Number.NaN;
+	return Number.isSafeInteger(n) ? n : Number.NaN;
+}
+
+/** The first ["name", "<n>", "<max>"] tag as numbers (a duplicate is
+ * ignored); null unless 0 <= n <= max, max > 0. */
 function countTag(tags: unknown, name: string): [number, number] | null {
 	const tag = Array.isArray(tags)
 		? tags.find((t) => Array.isArray(t) && t[0] === name)
 		: undefined;
-	const [n, max] = [tag?.[1], tag?.[2]].map((v) =>
-		typeof v === "string" && /^\d+$/.test(v) ? Number(v) : Number.NaN,
-	);
+	const n = safeCount(tag?.[1]);
+	const max = safeCount(tag?.[2]);
 	return n <= max && max > 0 ? [n, max] : null;
 }
 

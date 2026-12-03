@@ -81,6 +81,21 @@ describe("startLobbyPoll", () => {
 		expect(load).toHaveBeenCalledTimes(1);
 	});
 
+	it("no onStats after stop", async () => {
+		let resolve: (s: LobbyStats | null) => void = () => {};
+		const load = vi.fn(
+			() =>
+				new Promise<LobbyStats | null>((r) => {
+					resolve = r;
+				}),
+		);
+		const { onStats } = start(load);
+		stop();
+		resolve(STATS);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(onStats).not.toHaveBeenCalled();
+	});
+
 	it("onStats(null) on load failure", async () => {
 		const { onStats } = start(vi.fn(async () => Promise.reject(new Error())));
 		await vi.advanceTimersByTimeAsync(0);
