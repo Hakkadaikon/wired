@@ -1,0 +1,64 @@
+# Builds moqt_chat's wired_server and deploys it to Fly.io
+# (examples/moqt_chat/server/fly.toml, Dockerfile.fly). Runs only when a
+# push to main touches what goes into the binary or the image. The port and
+# public URL come from the repository variables MOQT_CHAT_HOST /
+# MOQT_CHAT_PORT; the rest of the server's settings live in fly.toml [env].
+# The certificate is moqt-chat-cert.yml's job.
+name: moqt_chat deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "examples/moqt_chat/server/**"
+      - "justfile"
+      - "scripts/just/**"
+      - "flake.nix"
+      - "flake.lock"
+      - ".github/workflows/moqt-chat-deploy.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: moqt-chat-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      HOST: ${{ vars.MOQT_CHAT_HOST }}
+      PORT: ${{ vars.MOQT_CHAT_PORT }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # clang/ninja and flyctl both come from flake.lock.
+      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+      - name: Check the variables
+        run: |
+          case "$PORT" in
+            '' | *[!0-9]*) echo "MOQT_CHAT_PORT: not a port: $PORT" >&2; exit 1 ;;
+          esac
+          case "$HOST" in
+            '' | *[!A-Za-z0-9.-]*) echo "MOQT_CHAT_HOST: not a host name: $HOST" >&2; exit 1 ;;
+          esac
+      - name: Build wired_server
+        run: nix develop -c just ninja examples/moqt_chat/server/wired_server
+      # Fly does not translate UDP ports: the service listens on the same
+      # port it is reached on, so both lines follow MOQT_CHAT_PORT.
+      - name: Point fly.toml's UDP service at MOQT_CHAT_PORT
+        working-directory: examples/moqt_chat/server
+        run: |
+          sed -i -E "s/^( *(internal_port|port) = )[0-9]+\$/\\1$PORT/" fly.toml
+          test "$(grep -cE "^ *(internal_port|port) = $PORT\$" fly.toml)" = 2
+      - name: Deploy
+        working-directory: examples/moqt_chat/server
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          nix develop ../../..#deploy -c flyctl deploy --remote-only \
+            --env "WIRED_PORT=$PORT" \
+            --env "WIRED_PUBLIC_URL=https://$HOST:$PORT"

@@ -48,8 +48,8 @@ jobs:
         working-directory: examples/moqt_chat/frontend
         env:
           NEXT_PUBLIC_BASE_PATH: /wired/moqt_chat
-          # the hosted server (examples/moqt_chat/server/fly.toml)
-          NEXT_PUBLIC_DEFAULT_URL: https://wired-moqt-chat.duckdns.org:4433/
+          # the hosted server (moqt-chat-deploy.yml, same repository variables)
+          NEXT_PUBLIC_DEFAULT_URL: https://${{ vars.MOQT_CHAT_HOST }}:${{ vars.MOQT_CHAT_PORT }}/
         run: |
           pnpm install --frozen-lockfile
           pnpm build

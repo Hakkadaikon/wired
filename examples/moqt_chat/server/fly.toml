@@ -5,15 +5,25 @@ primary_region = "nrt"
 [build]
   dockerfile = "Dockerfile.fly"
 
+# WIRED_PORT and WIRED_PUBLIC_URL come from the deploy workflow's --env
+# (repository variables MOQT_CHAT_HOST / MOQT_CHAT_PORT).
+# WIRED_BIND: Fly delivers UDP only to (and accepts replies only from) the
+# per-machine fly-global-services address; the server resolves the name
+# through /etc/hosts. WIRED_NO_DF: Fly's UDP egress silently drops
+# ~1167+ byte IPv4 DF datagrams.
 [env]
-  PUBLIC_HOST = "wired-moqt-chat.duckdns.org"
+  WIRED_BIND = "fly-global-services"
+  WIRED_NO_DF = "1"
+  WIRED_CERT = "/certs/fullchain.pem"
+  WIRED_KEY = "/certs/key.pem"
   WIRED_ALLOWED_ORIGINS = "https://hakkadaikon.github.io"
 
-# UDP 4433 on both sides: Fly does not translate UDP ports, and its docs
-# warn that HTTP/3 on udp 443 does not work as expected. Always on: a
+# The same UDP port on both sides: Fly does not translate UDP ports, and
+# its docs warn that HTTP/3 on udp 443 does not work as expected. The deploy
+# workflow rewrites both 4433s below to MOQT_CHAT_PORT. Always on: a
 # stopped machine cannot be woken by UDP. Needs a dedicated IPv4
 # (`fly ips allocate-v4`); the DuckDNS name carries only that A record.
-# On the first deploy, run the cert workflow before `fly deploy`.
+# On the first deploy, run the cert workflow before the deploy workflow.
 [[services]]
   protocol = "udp"
   internal_port = 4433
