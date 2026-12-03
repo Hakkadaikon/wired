@@ -18,6 +18,7 @@ import type { RoomLink } from "@/lib/roomLink";
 import { lookupNostrName, useMoqtChatStore } from "@/stores/moqtChatStore";
 import { CopyButton } from "./copyButton";
 import { Icon } from "./icons";
+import { LobbyStats } from "./lobbyStats";
 import { NostrAuthor } from "./rawNostrEvent";
 import { RoomPicker } from "./roomPicker";
 import { InfoTip, Tooltip } from "./tooltip";
@@ -416,6 +417,7 @@ export function JoinScreen(
 				<p className="cover__lede">
 					Voice, screen sharing and text over one MOQT session.
 				</p>
+				<LobbyStats formUrl={props.url} certHash={props.certHash} />
 				<RoomPicker
 					room={props.room}
 					error={props.roomError}
