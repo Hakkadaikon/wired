@@ -32,7 +32,7 @@ permissions:
 
 jobs:
   deploy:
-    if: github.ref == 'refs/heads/main'
+    if: github.repository == 'Hakkadaikon/wired' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # Job-level, shared with moqt-chat-cert.yml's renew job: anything that

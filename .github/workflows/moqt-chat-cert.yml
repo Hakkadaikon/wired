@@ -2,9 +2,9 @@
 # server (examples/moqt_chat/server/fly.toml) by DNS-01 on DuckDNS, and
 # stages it as Fly secrets (no restart), then runs moqt-chat-deploy.yml,
 # whose deploy restarts the machine (rooms drop) with the new certificate
-# and the same WIRED_PORT / WIRED_PUBLIC_URL as every other deploy. A fresh
-# certificate twice a month keeps no state between runs and leaves a retry
-# inside even a 45-day lifetime.
+# and the same WIRED_PORT / WIRED_LOBBY_PORT / WIRED_PUBLIC_URL as every
+# other deploy. A fresh certificate twice a month keeps no state between
+# runs and leaves a retry inside even a 45-day lifetime.
 name: moqt_chat cert
 
 on:
@@ -24,6 +24,7 @@ env:
 
 jobs:
   renew:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # Job-level, shared with moqt-chat-deploy.yml's deploy job (see there).
