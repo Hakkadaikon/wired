@@ -1,5 +1,7 @@
 #include "common/platform/cliargs/cliargs.h"
 
+#include "common/bytes/util/bytes.h"
+
 /* NOTE on scope: this file only parses an argc/argv already materialized as
  * pointers (a test double array, or a real argv handed down by whatever
  * built it). It deliberately does NOT read the raw kernel stack that a
@@ -155,5 +157,22 @@ int wired_cliargs_ipv4(const char* s, u8 out[4]) {
   out[1] = parsed[1];
   out[2] = parsed[2];
   out[3] = parsed[3];
+  return 1;
+}
+
+static int cli_port_range(int ok, i64 v) { return ok && v > 0 && v <= 65535; }
+
+/* The length cap keeps cli_parse_u64 far from i64 overflow. */
+int wired_cliargs_port(const char* s, u16* out) {
+  int ok;
+  i64 v;
+  if (wired_cstr_nlen(s, 6) > 5) {
+    return 0;
+  }
+  v = cli_parse_u64(s, &ok);
+  if (!cli_port_range(ok, v)) {
+    return 0;
+  }
+  *out = (u16)v;
   return 1;
 }

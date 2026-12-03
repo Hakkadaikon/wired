@@ -62,4 +62,13 @@ int wired_cliargs_flag(int argc, char** argv, const char* flag);
  */
 int wired_cliargs_ipv4(const char* s, u8 out[4]);
 
+/**
+ * Parse a UDP/TCP port: 1 to 5 decimal digits, value 1-65535.
+ *
+ * @param s   NUL-terminated text, e.g. a --port value or WIRED_PORT
+ * @param out receives the port; untouched on failure
+ * @return 1 on success, 0 on anything else (empty, non-digit, 0, > 65535)
+ */
+int wired_cliargs_port(const char* s, u16* out);
+
 #endif

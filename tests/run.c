@@ -133,6 +133,7 @@
 #include "common/platform/keylog/keylog.c"
 #include "common/platform/cliargs/cliargs.c"
 #include "common/platform/envp/envp.c"
+#include "common/platform/hosts/hosts.c"
 #include "common/platform/exit/exit.c"
 #include "common/platform/rng/challenge.c"
 #include "common/platform/rng/cidgen.c"
@@ -1134,6 +1135,7 @@
 #include "common/keylog_test.c"
 #include "common/cliargs_test.c"
 #include "common/envp_test.c"
+#include "common/hosts_test.c"
 #include "common/clock_test.c"
 #include "common/debug_test.c"
 #include "common/fmt_test.c"
@@ -1637,6 +1639,7 @@ int main(void) {
   test_keylog();
   test_cliargs();
   test_envp();
+  test_hosts();
   test_rng();
   test_clock();
   test_debug();

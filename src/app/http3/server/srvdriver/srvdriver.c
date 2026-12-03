@@ -177,6 +177,14 @@ int srvdriver_load_kind(int argc, char** argv, wired_srvdriver_opt* opt) {
   return SRVDRIVER_LOAD_BY_KIND[opt->kind](argc, argv, opt);
 }
 
+/* --port, else WIRED_PORT, else 4433; a malformed value is a usage error. */
+static int srvdriver_load_port(int argc, char** argv, u16* port) {
+  const char* s = wired_cliargs_str(
+      argc, argv, "--port", wired_envp_get(argc, argv, "WIRED_PORT"));
+  *port = 4433;
+  return !s || wired_cliargs_port(s, port);
+}
+
 /* opt is zeroed and its port/kind/pin_core resolved up front (all trivially
  * revertible on failure), then filled in place by srvdriver_load_kind --
  * NOT via a local wired_srvdriver_opt copied in at the end, since
@@ -198,7 +206,7 @@ int srvdriver_parse_head(int argc, char** argv, wired_srvdriver_opt* opt) {
    * defaults, whichever fields the app then overrides post-parse. */
   opt->run.incoming_cpu = -1;
   opt->run.core_id      = -1;
-  opt->port             = (u16)wired_cliargs_int(argc, argv, "--port", 4433);
   opt->kind             = srvdriver_select(has_workers, has_xdp, has_cores);
-  return srvdriver_load_pin_core(argc, argv, opt->kind, &opt->pin_core);
+  return srvdriver_load_port(argc, argv, &opt->port) &&
+         srvdriver_load_pin_core(argc, argv, opt->kind, &opt->pin_core);
 }

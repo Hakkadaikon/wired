@@ -16,11 +16,30 @@ static int srvdriver_run_xdp(
     wired_srvrun_obs           obs,
     const wired_srvdriver_opt* opt);
 
-/* --bind a.b.c.d into out (left all zero, the :: wildcard, when absent);
- * 0 on a malformed address, so a typo is a usage error, not a wildcard. */
+/* --bind, else WIRED_BIND: an IPv4 literal, or a name looked up in
+ * /etc/hosts (Fly's fly-global-services). Absent leaves out all zero, the
+ * :: wildcard; anything unresolvable is a usage error, not a wildcard. */
 static int srvdriver_load_bind(int argc, char** argv, u8 out[4]) {
-  const char* s = wired_cliargs_str(argc, argv, "--bind", 0);
-  return !s || wired_cliargs_ipv4(s, out);
+  const char* s = wired_cliargs_str(
+      argc, argv, "--bind", wired_envp_get(argc, argv, "WIRED_BIND"));
+  return !s || wired_cliargs_ipv4(s, out) ||
+         hosts_file_v4("/etc/hosts", s, out);
+}
+
+/* "1" on, "0" off, anything else malformed. */
+static int srvdriver_env_bit(const char* e, int* on) {
+  *on = e[0] == '1';
+  return (*on || e[0] == '0') && e[1] == 0;
+}
+
+/* --no-df, else WIRED_NO_DF (srvdriver_env_bit), else off. */
+static int srvdriver_load_no_df(int argc, char** argv, int* no_df) {
+  const char* e = wired_envp_get(argc, argv, "WIRED_NO_DF");
+  *no_df        = wired_cliargs_flag(argc, argv, "--no-df");
+  if (*no_df || !e) {
+    return 1;
+  }
+  return srvdriver_env_bit(e, no_df);
 }
 
 /* --no-df cannot combine with --ifindex: AF_XDP writes its own IPv4 header
@@ -32,8 +51,8 @@ static int srvdriver_no_df_ok(int argc, char** argv, int no_df) {
 /* The wired_srvrun_opt flags: --force-retry, --no-df, --bind. */
 static int srvdriver_load_run(int argc, char** argv, wired_srvrun_opt* run) {
   run->force_retry = wired_cliargs_flag(argc, argv, "--force-retry");
-  run->no_df       = wired_cliargs_flag(argc, argv, "--no-df");
-  return srvdriver_load_bind(argc, argv, run->bind_ipv4) &&
+  return srvdriver_load_no_df(argc, argv, &run->no_df) &&
+         srvdriver_load_bind(argc, argv, run->bind_ipv4) &&
          srvdriver_no_df_ok(argc, argv, run->no_df);
 }
 

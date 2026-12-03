@@ -7,7 +7,9 @@
 #include "app/http3/server/srvdriver/srvdriver.h"
 #include "app/http3/server/srvpin/srvpin.h"
 #include "common/platform/cliargs/cliargs.h"
+#include "common/platform/envp/envp.h"
 #include "common/platform/exit/exit.h"
+#include "common/platform/hosts/hosts.h"
 
 typedef int (*srvdriver_load_fn)(int, char**, wired_srvdriver_opt*);
 

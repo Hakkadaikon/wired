@@ -59,6 +59,11 @@ typedef struct {
  * no dedicated flag of its own, only `--ifindex` deciding WIRED_SRVDRIVER_XDP
  * when `--cores` is absent.
  *
+ * `--port`, `--bind` and `--no-df` fall back to the environment variables
+ * `WIRED_PORT`, `WIRED_BIND` and `WIRED_NO_DF` ("1" on, "0" off) when the
+ * flag is absent; a malformed value is a usage error either way. A `--bind`
+ * value that is not an IPv4 literal is looked up in /etc/hosts.
+ *
  * opt->port/run/workers/threads are populated only for the fields this
  * parses; a caller that also wants qlog/keylog paths, app callbacks
  * (wt_on_datagram, etc.), or cert-reload paths sets those directly on

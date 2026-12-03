@@ -29,10 +29,17 @@
  * - --bind malformed (short, octet > 255, IPv6, hostname) -> returns 0
  * - --no-df -> opt.run.no_df = 1; absent -> 0
  * - --no-df + --ifindex -> conflict, returns 0 (AF_XDP's DF is fixed)
+ * - WIRED_PORT / WIRED_BIND / WIRED_NO_DF stand in for an absent flag; the
+ *   flag wins when both are set; a malformed value returns 0 (also a
+ *   malformed --port, which used to fall back to 4433 silently)
+ * - --bind <hostname> resolves via /etc/hosts (localhost)
+ *
+ * argv arrays end in NULL, NULL: argv[argc] and the empty environ block
+ * wired_envp_get scans.
  */
 
 static void test_srvdriver_parse_default_is_plain(void) {
-  char*               argv[] = {"prog"};
+  char*               argv[] = {"prog", 0, 0};
   wired_srvdriver_opt opt    = {0};
   CHECK(wired_srvdriver_parse(1, argv, &opt) == 1);
   CHECK(opt.kind == WIRED_SRVDRIVER_PLAIN);
@@ -40,14 +47,14 @@ static void test_srvdriver_parse_default_is_plain(void) {
 }
 
 static void test_srvdriver_parse_port(void) {
-  char*               argv[] = {"prog", "--port", "8443"};
+  char*               argv[] = {"prog", "--port", "8443", 0, 0};
   wired_srvdriver_opt opt    = {0};
   CHECK(wired_srvdriver_parse(3, argv, &opt) == 1);
   CHECK(opt.port == 8443);
 }
 
 static void test_srvdriver_parse_workers(void) {
-  char*               argv[] = {"prog", "--workers", "4"};
+  char*               argv[] = {"prog", "--workers", "4", 0, 0};
   wired_srvdriver_opt opt    = {0};
   CHECK(wired_srvdriver_parse(3, argv, &opt) == 1);
   CHECK(opt.kind == WIRED_SRVDRIVER_WORKERS);
@@ -55,7 +62,7 @@ static void test_srvdriver_parse_workers(void) {
 }
 
 static void test_srvdriver_parse_threads(void) {
-  char*               argv[] = {"prog", "--cores", "2,3"};
+  char*               argv[] = {"prog", "--cores", "2,3", 0, 0};
   wired_srvdriver_opt opt    = {0};
   CHECK(wired_srvdriver_parse(3, argv, &opt) == 1);
   CHECK(opt.kind == WIRED_SRVDRIVER_THREADS);
@@ -73,7 +80,7 @@ static void test_srvdriver_parse_threads(void) {
  * silently matched port 0 and dropped every real packet before it ever
  * reached the QUIC stack. */
 static void test_srvdriver_parse_xdp(void) {
-  char*               argv[] = {"prog", "--ifindex", "3"};
+  char*               argv[] = {"prog", "--ifindex", "3", 0, 0};
   wired_srvdriver_opt opt    = {0};
   CHECK(wired_srvdriver_parse(3, argv, &opt) == 1);
   CHECK(opt.kind == WIRED_SRVDRIVER_XDP);
@@ -85,15 +92,15 @@ static void test_srvdriver_parse_xdp(void) {
 
 /* --skip-udp-csum is the explicit veth CHECKSUM_PARTIAL opt-out. */
 static void test_srvdriver_parse_xdp_skip_udp_csum(void) {
-  char*               argv[] = {"prog", "--ifindex", "3", "--skip-udp-csum"};
-  wired_srvdriver_opt opt    = {0};
+  char* argv[]            = {"prog", "--ifindex", "3", "--skip-udp-csum", 0, 0};
+  wired_srvdriver_opt opt = {0};
   CHECK(wired_srvdriver_parse(4, argv, &opt) == 1);
   CHECK(opt.xdp.skip_udp_csum == 1);
 }
 
 static void test_srvdriver_parse_threads_with_xdp(void) {
-  char*               argv[] = {"prog", "--cores", "0,1", "--ifindex", "2"};
-  wired_srvdriver_opt opt    = {0};
+  char* argv[]            = {"prog", "--cores", "0,1", "--ifindex", "2", 0, 0};
+  wired_srvdriver_opt opt = {0};
   CHECK(wired_srvdriver_parse(5, argv, &opt) == 1);
   CHECK(opt.kind == WIRED_SRVDRIVER_THREADS);
   CHECK(opt.threads.xdp == &opt.xdp);
@@ -102,31 +109,31 @@ static void test_srvdriver_parse_threads_with_xdp(void) {
 }
 
 static void test_srvdriver_parse_workers_cores_conflict(void) {
-  char*               argv[] = {"prog", "--workers", "2", "--cores", "0,1"};
-  wired_srvdriver_opt opt    = {0};
+  char* argv[]            = {"prog", "--workers", "2", "--cores", "0,1", 0, 0};
+  wired_srvdriver_opt opt = {0};
   CHECK(wired_srvdriver_parse(5, argv, &opt) == 0);
 }
 
 static void test_srvdriver_parse_workers_ifindex_conflict(void) {
-  char*               argv[] = {"prog", "--workers", "2", "--ifindex", "0"};
-  wired_srvdriver_opt opt    = {0};
+  char* argv[]            = {"prog", "--workers", "2", "--ifindex", "0", 0, 0};
+  wired_srvdriver_opt opt = {0};
   CHECK(wired_srvdriver_parse(5, argv, &opt) == 0);
 }
 
 static void test_srvdriver_parse_pin_core_workers_conflict(void) {
-  char*               argv[] = {"prog", "--pin-core", "1", "--workers", "2"};
-  wired_srvdriver_opt opt    = {0};
+  char* argv[]            = {"prog", "--pin-core", "1", "--workers", "2", 0, 0};
+  wired_srvdriver_opt opt = {0};
   CHECK(wired_srvdriver_parse(5, argv, &opt) == 0);
 }
 
 static void test_srvdriver_parse_pin_core_cores_conflict(void) {
-  char*               argv[] = {"prog", "--pin-core", "1", "--cores", "0,1"};
-  wired_srvdriver_opt opt    = {0};
+  char* argv[]            = {"prog", "--pin-core", "1", "--cores", "0,1", 0, 0};
+  wired_srvdriver_opt opt = {0};
   CHECK(wired_srvdriver_parse(5, argv, &opt) == 0);
 }
 
 static void test_srvdriver_parse_pin_core_alone(void) {
-  char*               argv[] = {"prog", "--pin-core", "2"};
+  char*               argv[] = {"prog", "--pin-core", "2", 0, 0};
   wired_srvdriver_opt opt    = {0};
   CHECK(wired_srvdriver_parse(3, argv, &opt) == 1);
   CHECK(opt.kind == WIRED_SRVDRIVER_PLAIN);
@@ -134,14 +141,14 @@ static void test_srvdriver_parse_pin_core_alone(void) {
 }
 
 static void test_srvdriver_parse_cores_malformed(void) {
-  char*               argv[] = {"prog", "--cores", "x"};
+  char*               argv[] = {"prog", "--cores", "x", 0, 0};
   wired_srvdriver_opt opt    = {0};
   CHECK(wired_srvdriver_parse(3, argv, &opt) == 0);
 }
 
 static void test_srvdriver_parse_bind(void) {
-  char*               argv[] = {"prog", "--bind", "10.1.2.255"};
-  char*               none[] = {"prog"};
+  char*               argv[] = {"prog", "--bind", "10.1.2.255", 0, 0};
+  char*               none[] = {"prog", 0, 0};
   wired_srvdriver_opt opt    = {0};
   CHECK(wired_srvdriver_parse(3, argv, &opt) == 1);
   CHECK(opt.run.bind_ipv4[0] == 10 && opt.run.bind_ipv4[1] == 1);
@@ -151,8 +158,8 @@ static void test_srvdriver_parse_bind(void) {
 }
 
 static void test_srvdriver_parse_no_df(void) {
-  char*               argv[] = {"prog", "--no-df"};
-  char*               none[] = {"prog"};
+  char*               argv[] = {"prog", "--no-df", 0, 0};
+  char*               none[] = {"prog", 0, 0};
   wired_srvdriver_opt opt    = {0};
   CHECK(wired_srvdriver_parse(2, argv, &opt) == 1);
   CHECK(opt.run.no_df == 1);
@@ -163,22 +170,79 @@ static void test_srvdriver_parse_no_df(void) {
 /* AF_XDP builds its own IPv4 header with DF fixed, so --no-df is refused
  * there rather than half-applied. */
 static void test_srvdriver_parse_no_df_ifindex_conflict(void) {
-  char*               argv[] = {"prog", "--no-df", "--ifindex", "2"};
+  char*               argv[] = {"prog", "--no-df", "--ifindex", "2", 0, 0};
   wired_srvdriver_opt opt    = {0};
   CHECK(wired_srvdriver_parse(4, argv, &opt) == 0);
 }
 
 /* A malformed --bind is a usage error, never a silent wildcard bind. */
 static void test_srvdriver_parse_bind_malformed(void) {
-  char* bad[][3] = {
-      {"prog", "--bind", "1.2.3"},
-      {"prog", "--bind", "256.0.0.1"},
-      {"prog", "--bind", "::1"},
-      {"prog", "--bind", "fly-global-services"}};
+  char* bad[][5] = {
+      {"prog", "--bind", "1.2.3", 0, 0},
+      {"prog", "--bind", "256.0.0.1", 0, 0},
+      {"prog", "--bind", "::1", 0, 0},
+      {"prog", "--bind", "no-such-host.invalid", 0, 0}};
   for (int i = 0; i < 4; i++) {
     wired_srvdriver_opt opt = {0};
     CHECK(wired_srvdriver_parse(3, bad[i], &opt) == 0);
   }
+}
+
+/* Env fallbacks (argv layout: args, NULL, environ, NULL): each WIRED_* var
+ * stands in for its absent flag; a present flag wins; a malformed value is
+ * a usage error like a malformed flag. */
+static void test_srvdriver_env_port(void) {
+  char* env[]             = {"prog", 0, "WIRED_PORT=8444", 0};
+  char* both[]            = {"prog", "--port", "8443", 0, "WIRED_PORT=8444", 0};
+  char* bad[]             = {"prog", 0, "WIRED_PORT=44x", 0};
+  char* big[]             = {"prog", 0, "WIRED_PORT=65536", 0};
+  char* flag[]            = {"prog", "--port", "x", 0, 0};
+  wired_srvdriver_opt opt = {0};
+  CHECK(wired_srvdriver_parse(1, env, &opt) == 1);
+  CHECK(opt.port == 8444);
+  CHECK(wired_srvdriver_parse(3, both, &opt) == 1);
+  CHECK(opt.port == 8443);
+  CHECK(wired_srvdriver_parse(1, bad, &opt) == 0);
+  CHECK(wired_srvdriver_parse(1, big, &opt) == 0);
+  CHECK(wired_srvdriver_parse(3, flag, &opt) == 0);
+}
+
+static void test_srvdriver_env_bind(void) {
+  char* env[]  = {"prog", 0, "WIRED_BIND=10.0.0.9", 0};
+  char* both[] = {"prog", "--bind", "10.0.0.8", 0, "WIRED_BIND=10.0.0.9", 0};
+  char* bad[]  = {"prog", 0, "WIRED_BIND=no-such-host.invalid", 0};
+  wired_srvdriver_opt opt = {0};
+  CHECK(wired_srvdriver_parse(1, env, &opt) == 1);
+  CHECK(opt.run.bind_ipv4[3] == 9);
+  CHECK(wired_srvdriver_parse(3, both, &opt) == 1);
+  CHECK(opt.run.bind_ipv4[3] == 8);
+  CHECK(wired_srvdriver_parse(1, bad, &opt) == 0);
+}
+
+static void test_srvdriver_env_no_df(void) {
+  char*               on[]   = {"prog", 0, "WIRED_NO_DF=1", 0};
+  char*               off[]  = {"prog", 0, "WIRED_NO_DF=0", 0};
+  char*               both[] = {"prog", "--no-df", 0, "WIRED_NO_DF=0", 0};
+  char*               bad[]  = {"prog", 0, "WIRED_NO_DF=yes", 0};
+  char*               xdp[] = {"prog", "--ifindex", "2", 0, "WIRED_NO_DF=1", 0};
+  wired_srvdriver_opt opt   = {0};
+  CHECK(wired_srvdriver_parse(1, on, &opt) == 1);
+  CHECK(opt.run.no_df == 1);
+  CHECK(wired_srvdriver_parse(1, off, &opt) == 1);
+  CHECK(opt.run.no_df == 0);
+  CHECK(wired_srvdriver_parse(2, both, &opt) == 1);
+  CHECK(opt.run.no_df == 1);
+  CHECK(wired_srvdriver_parse(1, bad, &opt) == 0);
+  CHECK(wired_srvdriver_parse(3, xdp, &opt) == 0);
+}
+
+/* A hostname --bind resolves through /etc/hosts; localhost is the one name
+ * every Linux hosts file carries. */
+static void test_srvdriver_bind_hostname(void) {
+  char*               argv[] = {"prog", "--bind", "localhost", 0, 0};
+  wired_srvdriver_opt opt    = {0};
+  CHECK(wired_srvdriver_parse(3, argv, &opt) == 1);
+  CHECK(opt.run.bind_ipv4[0] == 127);
 }
 
 /* App-facing run options set on opt.run AFTER wired_srvdriver_parse (the
@@ -210,11 +274,11 @@ static void sd_request_shutdown(void* argp) {
 }
 
 static void test_srvdriver_threads_propagates_run_opts(void) {
-  char*                argv[] = {"prog", "--cores", "0", "--port", "14461"};
-  wired_srvdriver_opt  opt    = {0};
-  wired_srvboot_id     id     = {0};
-  wired_srvrun_handler h      = {0};
-  wired_srvrun_obs     obs    = {0};
+  char* argv[]             = {"prog", "--cores", "0", "--port", "14461", 0, 0};
+  wired_srvdriver_opt  opt = {0};
+  wired_srvboot_id     id  = {0};
+  wired_srvrun_handler h   = {0};
+  wired_srvrun_obs     obs = {0};
   wired_thread         requester;
   int                  ctx_probe;
 
@@ -256,5 +320,9 @@ void test_srvdriver(void) {
   test_srvdriver_parse_bind_malformed();
   test_srvdriver_parse_no_df();
   test_srvdriver_parse_no_df_ifindex_conflict();
+  test_srvdriver_env_port();
+  test_srvdriver_env_bind();
+  test_srvdriver_env_no_df();
+  test_srvdriver_bind_hostname();
   test_srvdriver_threads_propagates_run_opts();
 }
