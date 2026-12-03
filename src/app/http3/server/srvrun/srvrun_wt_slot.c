@@ -163,12 +163,23 @@ static int srvrun_wt_conn_full(const srvrun_conn* c) {
   return srvrun_wt_free_slot(c) < 0 || (c->aux && srvrun_wt_active_on(c) > 0);
 }
 
+/* Active WT sessions across env's connections on listener aux. */
+static usz srvrun_wt_active_pool(const wired_srvrun_env* env, int aux) {
+  usz n = 0;
+  for (usz i = 0; i < WIRED_CONNTABLE_CAP; i++) {
+    n += (usz)(env->conns[i].aux == aux) * srvrun_wt_active_on(&env->conns[i]);
+  }
+  return n;
+}
+
 /* RFC 9114 10.5.2: 1 if a new session cannot open -- c is full
- * (srvrun_wt_conn_full), or SRVRUN_MAX_WT_SESSIONS_GLOBAL is reached
- * server-wide. */
+ * (srvrun_wt_conn_full), or c's listener holds its share
+ * (srvrun_pool_cap) of SRVRUN_MAX_WT_SESSIONS_GLOBAL, so one listener's
+ * sessions never starve the other's. */
 int srvrun_wt_no_room(const srvrun_cfg* cfg, const srvrun_conn* c) {
   return srvrun_wt_conn_full(c) ||
-         srvrun_wt_active_total(cfg->env) >= SRVRUN_MAX_WT_SESSIONS_GLOBAL ||
+         srvrun_wt_active_pool(cfg->env, c->aux) >=
+             srvrun_pool_cap(cfg->env, c->aux) ||
          c->wt_sess_window_count >= SRVRUN_MAX_WT_SESSIONS_PER_WINDOW;
 }
 

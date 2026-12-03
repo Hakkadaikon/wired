@@ -30504,6 +30504,43 @@ static void test_srvrun_aux_one_wt_session(void) {
   *c = (srvrun_conn){0};
 }
 
+/* The table has room and only the aux pool is full: an aux Initial still
+ * evicts the aged aux connection (whose old cid stops routing). */
+static void test_srvrun_aux_evict_pool_full_table_room(void) {
+  conntable    table[WIRED_CONNTABLE_CAP];
+  srvrun_state st      = {table, g_srvrun_state.conns};
+  u8           cid0[8] = {0, 1, 2, 3, 4, 5, 6, 7};
+  sr_aux_fill(table, st.conns, 1, 1);
+  st.conns[0].up      = 1;
+  st.conns[0].last_ms = 100;
+  CHECK(sr_aux_route(&st, 77) >= 0);
+  CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, cid0, 8) == -1);
+  sr_aux_pool_reset();
+  st.conns[0] = (srvrun_conn){0};
+}
+
+/* The global WebTransport session cap is split by pool: the main pool's
+ * sessions at its share refuse a main connection, never an aux one. */
+static void test_srvrun_aux_wt_cap_per_pool(void) {
+  srvrun_cfg   cfg     = {.env = &g_srvrun_env};
+  srvrun_conn* cs      = g_srvrun_state.conns;
+  usz          aux     = WIRED_CONNTABLE_CAP - 1;
+  g_srvrun_env.aux_cap = 1;
+  for (usz i = 0; i < WIRED_CONNTABLE_CAP; i++) {
+    cs[i]                      = (srvrun_conn){0};
+    cs[i].l.peer_wt_initial[0] = 1; /* flow control on: two slots each */
+    cs[i].wt_slot_active[0]    = (u8)(i < aux);
+  }
+  cs[0].wt_slot_active[1] = 1; /* main holds CAP: the old global cap */
+  cs[aux].aux             = 1;
+  CHECK(srvrun_wt_no_room(&cfg, &cs[aux]) == 0);
+  CHECK(srvrun_wt_no_room(&cfg, &cs[1]) == 1);
+  for (usz i = 0; i < WIRED_CONNTABLE_CAP; i++) {
+    cs[i] = (srvrun_conn){0};
+  }
+  g_srvrun_env.aux_cap = 0;
+}
+
 /* A refusal of an Initial that arrived on the aux listener is counted;
  * one on the main listener is not. fd -1 so the close goes nowhere. */
 static void test_srvrun_aux_refusal_counted(void) {
@@ -33528,6 +33565,8 @@ void test_srvrun(void) {
   test_srvrun_aux_main_full_admits_aux();
   test_srvrun_aux_evict_stays_in_pool();
   test_srvrun_aux_one_wt_session();
+  test_srvrun_aux_evict_pool_full_table_room();
+  test_srvrun_aux_wt_cap_per_pool();
   test_srvrun_aux_refusal_counted();
   test_srvrun_dgring_skips_reused_slot();
   test_srvrun_peer_stop_on_critical_stream_closes();
