@@ -186,12 +186,17 @@ static int mtup_deny(
   return 0;
 }
 
-/* The SUBSCRIBE authorizer judges TRACK_STATUS too (13.3). */
+/* The SUBSCRIBE authorizer judges TRACK_STATUS too (13.3), before the
+ * track is looked up: a refused peer gets UNAUTHORIZED whether or not the
+ * track exists, so it cannot probe which tracks do. */
 static void test_moqtrun_tstat_authorized(void) {
   moqctl_ftn f                 = mtup_setup();
+  moqctl_ftn g                 = mtst_ftn("chat", "room1", "nobody");
   mtst_hub.authorize_subscribe = mtup_deny;
   mtup_tstat(SESS_B, MTRQ_S1, &f);
   CHECK(mtup_err_code(MTRQ_S1) == MOQCTL_ERR_UNAUTHORIZED);
+  mtup_tstat(SESS_B, MTRQ_S2, &g);
+  CHECK(mtup_err_code(MTRQ_S2) == MOQCTL_ERR_UNAUTHORIZED);
 }
 
 /* ===================== REQUEST_UPDATE (10.9) ===================== */

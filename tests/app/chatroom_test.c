@@ -1321,6 +1321,21 @@ static void test_chatlobby_closes_after_10s_even_after_admit(void) {
   CHECK(chr_close_code == CHATROOM_NO_ERROR && chr_close_why[0] == 0);
   CHECK(!chatroom_lobby_of(&chr_t, CHR_S(1)));
   CHECK(chr_t.refused[CHATROOM_R_NONE] == 0);
+  /* The peer leaves first: nothing is left to close at 10 s. */
+  chr_lobby_open(CHR_S(2), "/?lobby=1", 1);
+  chatroom_closed(&chr_t, CHR_S(2));
+  chatroom_tick(&chr_t, 30000, CHR_T + 29);
+  CHECK(chr_closes == 1);
+}
+
+/* A lobby session is refused a live room's track exactly like a missing
+ * room's (with the hub authorizing TRACK_STATUS before the lookup, no
+ * room-existence oracle). */
+static void test_chatlobby_no_room_oracle(void) {
+  chr_live_a();
+  chr_lobby_open(CHR_S(2), "/?lobby=1", 1);
+  CHECK(!chr_sub(CHR_S(2), CHR_RA, "user1"));
+  CHECK(!chr_sub(CHR_S(2), CHR_RB, "user1"));
 }
 
 static void test_chatlobby_sub_only_status(void) {
@@ -1424,6 +1439,7 @@ void test_chatroom(void) {
   test_chatlobby_path_by_port();
   test_chatlobby_closes_after_10s_even_after_admit();
   test_chatlobby_sub_only_status();
+  test_chatlobby_no_room_oracle();
   test_chatlobby_member_cannot_sub_status();
   test_chatlobby_log_fields();
   test_chatlobby_port_flag();

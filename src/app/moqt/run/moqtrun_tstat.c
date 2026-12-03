@@ -114,20 +114,19 @@ static wired_moqtrun_track* moqtrun_tstat_track(
 
 /* Treated as a SUBSCRIBE that creates no state and sends no Objects:
  * TRACK_STATUS_OK carries what SUBSCRIBE_OK would (the Largest Location),
- * and the request, answered without going live, is FINed. */
+ * and the request, answered without going live, is FINed. Authorization
+ * comes before the lookup, so a refused peer gets the same answer whether
+ * or not the track exists (no existence oracle). */
 static u64 moqtrun_tstat_verdict(
     const wired_moqt_hub*      hub,
     wired_wt_session*          s,
     const moqctl_subscribe*    m,
     const wired_moqtrun_track* t) {
-  u64 code = MOQCTL_ERR_DOES_NOT_EXIST;
-  if (!t) {
-    return code;
-  }
+  u64 code;
   if (moqtrun_subscribe_refused(hub, s, m, &code)) {
     return code;
   }
-  return MOQTRUN_REQ_ACCEPT;
+  return t ? MOQTRUN_REQ_ACCEPT : MOQCTL_ERR_DOES_NOT_EXIST;
 }
 
 /* An accepted TRACK_STATUS for t: TRACK_STATUS_OK now, or -- a paused
