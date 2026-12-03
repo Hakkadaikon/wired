@@ -927,23 +927,10 @@ void wired_moqt_on_session_draining(void* app_ctx, wired_wt_session* s);
  * old ones is not sent a second copy. A call that fails (blob empty, wire
  * too small, name too long) leaves the previous publish live and the hub's
  * state unchanged. wire must outlive the hub until superseded by the next
- * successful publish. This SDK's own io.send_uni (moqrawio_send_uni,
- * src/app/moqt/qraw/moqrawio.c, wired via wired_moqraw_io) copies the framed
- * bytes into the stream's own send buffer before returning -- it stages
- * into a bounded buffer and hands that to wired_server_wt_open_uni, whose
- * own copy threshold (SRVRUN_WTSEND_BUF) is larger still, so the copy
- * always happens before send_uni returns, and it refuses outright (-1) a
- * framed length over MOQRAWIO_STAGE_BUF (65536 bytes) rather than holding
- * it as a view. With that adapter, ONE wire buffer reused in place across
- * every re-publish is enough -- wire need not outlive the send_uni call at
- * all. A caller that wires io.send_uni straight onto wired_server_wt_open_
- * uni instead (bypassing moqrawio's stage) loses that guarantee for a
- * payload over SRVRUN_WTSEND_BUF (131072 bytes): that path holds the
- * oversized payload as a view and the caller must keep wire alive and
- * unmoved until every byte already sent from it has been acknowledged
- * (wired_server_wt_open_uni's own doc), not just until the next publish
- * call returns -- alternating buffers would not even be enough if the
- * blob changes again before that ACK.
+ * successful publish. wired_moqraw_io's send_uni copies the framed bytes
+ * before it returns, so one wire buffer, reused across every re-publish, is
+ * enough; any other io.send_uni follows wired_server_wt_open_uni's own
+ * view-until-acknowledged contract instead (srvrun.h).
  * @param hub the hub
  * @param name Track Name subscribers ask for (copied; at most
  *   WIRED_MOQTRUN_MAX_NAME bytes)

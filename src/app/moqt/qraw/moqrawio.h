@@ -16,11 +16,13 @@
  * (reset code mapping, datagram qsid, session close shape) itself. */
 
 /** Staging capacity for one prefixed stream-opening payload (signal +
- * payload, copied once before the open call). Sized to srvrun's per-stream
- * send staging (SRVRUN_WTSEND_BUF, 65536), the most one opening round can
- * carry anyway, and equal to the moqt_interop example's former private
- * buffer it replaces. A larger payload is refused (-1) on both
- * transports. */
+ * payload, copied once before the open call), well under srvrun's own
+ * per-stream send staging (SRVRUN_WTSEND_BUF, 131072) so that staged copy
+ * always lands inside srvrun's copy threshold rather than its
+ * view-until-acknowledged one, and equal to the moqt_interop example's
+ * former private buffer it replaces. A larger payload is refused (-1) on
+ * both transports, counting the WT signal prefix on a WT session (signal +
+ * payload must together fit, moqrawio_open). */
 #define MOQRAWIO_STAGE_BUF 65536
 
 /** The srvrun operations the mux forwards prefixed stream opens to, as a
