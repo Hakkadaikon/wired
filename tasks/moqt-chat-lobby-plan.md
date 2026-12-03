@@ -1,3 +1,5 @@
+closed (2026-12-04), successor: none — all 9 tasks done (398ae6b..94ee597), side item S1 (scratch Fly image, WIRED_* env, Actions deploy) done
+
 # moqt_chat lobby stats Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
@@ -262,3 +264,40 @@ Deviations / gaps (accepted):
 7. e2e does not exercise a full lobby pool; C unit tests do.
 8. Alias 1000 guarded on the TS side only.
 9. Visual design decided in Task 7 by the frontend-design skill.
+
+## Rulings and parked findings (from the SDD ledger)
+
+- Ruling: work on main, coordinator commits and pushes after each task and checks CI — the user's standing workflow for this repo (every item pushed to main, CI checked) — cost if wrong: commits on main instead of a branch, all small and reverted easily.
+- Ruling: FETCH of lobby/status is authorized (returns no Objects) though the spec says FETCH is refused — the SDK judges FETCH with the subscribe hook, and the spec's intent (no room data to a viewer) holds — cost if wrong: one extra hook branch later.
+- Ruling: VERIFYING -> LIVE triggers no re-publish — neither number changes under the spec's definition of open — cost if wrong: none observable.
+- Ruling: user asked (2026-12-04) for a scratch Fly image, env-var config (WIRED_BIND name via /etc/hosts, WIRED_PORT, WIRED_NO_DF, WIRED_PUBLIC_URL, WIRED_LOBBY_PORT), GitHub variables MOQT_CHAT_HOST/PORT/LOBBY_PORT (registered), and a path-filtered GitHub Actions deploy to Fly. Run as side item S1 after Task 1's review, before Task 2; Task 9 then edits fly.toml/[env] and the deploy workflow instead of fly-entry.sh — cost if wrong: Task 9 brief needs a manual adjustment.
+- Task 1: minor (deferred): aux_port == port (or pref port) is not rejected in the SDK (SO_REUSEPORT splits flows); Task 5 rejects it in chat_lobby_flags
+- Task 1: minor (deferred): srvrun_aux_listen leaves env->aux_cap stale when aux_port == 0 (reset it first)
+- Task 1: minor (deferred): "single-process only" note sits on aux_conns, belongs on aux_port (srvrun.h:537-540)
+- Task 1: minor (deferred): fixed-port bind CHECKs in poll_test.c:32 / srvrun_test.c:30335 should skip on bind failure like udp_recvmmsg_test.c
+- Task 1: minor (deferred): stale "Close the run's sockets" comment above srvrun_close_fd (srvrun_pin.c:111-118); busy_poll + aux path not documented
+- Task 1: minor (deferred): aux refusal log merges two reasons ("aux_conns out of range or AF_XDP")
+- Side S1: minor (deferred): cert renew job lacks the main-only guard (dispatch from another branch stages secrets, deploy skipped)
+- Side S1: minor (deferred): shared concurrency group keeps one pending run, a queued renew can be cancelled by a push deploy (next cron recovers)
+- Side S1: minor (deferred): four static copies of ascii_blank remain (h1resp_ws, wtwire_is_blank, rd_ows, sfield_ws)
+- Ruling: Task 9 adapts to S1 — lobby port via WIRED_LOBBY_PORT env, deploy workflow rewrites the second UDP service to MOQT_CHAT_LOBBY_PORT, docs.yml builds NEXT_PUBLIC_LOBBY_URL from vars, no fly-entry.sh — cost if wrong: Task 9 brief edit
+- Task 2: minor (deferred): aux_refused counts refused Initial datagrams, not connections (retransmits double-count; lobby_busy overstates) — fix the doc
+- Task 2: minor (deferred): single-process note not enforced in srvrun_aux_ok (multi-worker = per-worker pools)
+- Task 2: minor (deferred): bind-skip in aux tests also hides a real listen regression; connection-refusal counter lives in the WT usage struct
+- Task 2: minor (deferred): boot-time aux connection with a >1 s handshake can be evicted by the next aux Initial (existing grace rule, bites more in a 4-slot pool)
+- Task 2: minor (deferred): wired_server_wt_occupancy peer_streams/peer_streams_cap still span every connection
+- Ruling: Task 3 showed the blob send path copies (moqrawio + srvrun_wtsend roundbuf), so Task 5 uses one wire buffer; plan Task 3/5 text updated — cost if wrong: corrupted lobby objects under rapid change
+- Ruling: round 2 re-review done by the coordinator reading the 2-comment diff (no code) — cost if wrong: a doc wording slip
+- Task 3: minor (deferred): re-publish alias is not checked against other hub-owned track aliases (moqtrun_own_alias_clash)
+- Task 4: minor (deferred): room_lobby.c banner says "Pure" though chatroom_lobby_changed stores; CHATROOM_LOBBY_EVENT_MAX 192 not tied to MAX_ROOMS by an assertion
+- Task 5: minor (deferred): --lobby-port 0 is a usage error (cannot disable via flag when WIRED_LOBBY_PORT is set) — Task 9 documents "0 is not allowed"
+- Task 5: minor (deferred): a failed chatroom_lobby_event leaves lobby_changed recorded, no retry (cannot happen at 192 bytes today)
+- Task 5: minor (deferred): without --lobby-port the main pool cap is 20, not 16 (spare 8) — harmless, note in docs
+- Task 6: minor (deferred): wt.protocol not checked; REQUEST_ERROR not read (both end in null after up to 5 s); onStats throw -> unhandled rejection; stream-type varint split across chunks -> null
+- Task 7: minor (deferred): below ~360 px the stats row wraps (no overflow)
+- Task 8: minor (deferred): fixed lobby port 4434 in e2e; synthetic visibilitychange only
+- Task 9: minor (deferred): wire.md says FETCH of status "returns no Object" — the hub answers DOES_NOT_EXIST; frontend.md "restarts only when the hash changes" should say "when the pin in use changes"
+- Task 9: minor (deferred): Dockerfile / docker-compose.yml changes under server/** also trigger a Fly redeploy
+- Ruling: final-review I1 (a lobby viewer can reopen sessions on one aux connection and hold the 4 lobby slots) is fixed now by closing the aux QUIC connection when its WebTransport session ends — the design promises the pool turns over — cost if wrong: an extra handshake per lobby fetch (already one per fetch)
+- Ruling: parked (no second fix wave) — aux_conns doc does not say that ending a session closes the connection with H3_NO_ERROR so the close code/reason never reach the peer; wire.md 2.4 still says lobby closes carry 0x0/empty and no-such-room — cost if wrong: an integrator misreads the close reason on the lobby port (docs only)
+- Ruling: parked — srvrun_aux.c comment "free its slot now" (freed after the closing period); hub-close path's single wt_on_session_close not pinned by a test; an aux connection that never opens a session holds a lobby slot until idle timeout — cost if wrong: a stale comment, a missing test, a slot held up to the idle timeout

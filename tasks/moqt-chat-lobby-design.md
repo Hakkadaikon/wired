@@ -1,5 +1,7 @@
 # moqt_chat lobby stats: design
 
+closed (2026-12-04): implemented, see tasks/moqt-chat-lobby-plan.md
+
 Status: approved by the user 2026-12-04 (labels on the join card in
 English: "Rooms 1/3", "Talking 2/12"). Progress: tasks/moqt-chat-lobby-plan.md.
 
