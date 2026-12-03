@@ -507,6 +507,12 @@ typedef struct {
    * 0 to disable (the default). See wired_wt_on_stream_credit. */
   wired_wt_on_stream_credit wt_on_stream_credit;
   void* wt_stream_credit_ctx; /**< opaque ctx passed to it */
+  /** IPv4 address a.b.c.d every UDP listening socket binds (--bind), so
+   * replies leave from it (e.g. Fly.io's fly-global-services address).
+   * All zero, the default, binds the dual-stack wildcard ::. The
+   * preferred-address listener binds it too, so set it equal to pref_v4.
+   * The AF_XDP driver (--ifindex) ignores it. */
+  u8 bind_ipv4[4];
 } wired_srvrun_opt;
 
 /** Same as wired_server_run, plus opt-in polling-driver behavior. `opt` must

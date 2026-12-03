@@ -16,6 +16,13 @@ static int srvdriver_run_xdp(
     wired_srvrun_obs           obs,
     const wired_srvdriver_opt* opt);
 
+/* --bind a.b.c.d into out (left all zero, the :: wildcard, when absent);
+ * 0 on a malformed address, so a typo is a usage error, not a wildcard. */
+static int srvdriver_load_bind(int argc, char** argv, u8 out[4]) {
+  const char* s = wired_cliargs_str(argc, argv, "--bind", 0);
+  return !s || wired_cliargs_ipv4(s, out);
+}
+
 int wired_srvdriver_parse(int argc, char** argv, wired_srvdriver_opt* opt) {
   if (!srvdriver_parse_head(argc, argv, opt)) {
     return 0;
@@ -24,7 +31,7 @@ int wired_srvdriver_parse(int argc, char** argv, wired_srvdriver_opt* opt) {
     return 0;
   }
   opt->run.force_retry = wired_cliargs_flag(argc, argv, "--force-retry");
-  return 1;
+  return srvdriver_load_bind(argc, argv, opt->run.bind_ipv4);
 }
 
 static int srvdriver_run_plain(

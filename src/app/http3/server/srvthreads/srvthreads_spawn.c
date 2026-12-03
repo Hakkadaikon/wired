@@ -185,7 +185,7 @@ static void srvthreads_pin_control(int control_core) {
 static void srvthreads_steer(
     u16 port, const wired_srvboot_id* id, const wired_srvthreads_opt* opt) {
   if (!opt->xdp) {
-    srvsteer_open(port, opt->n_cores, id->scid_len);
+    srvsteer_open(port, opt->run.bind_ipv4, opt->n_cores, id->scid_len);
   }
 }
 

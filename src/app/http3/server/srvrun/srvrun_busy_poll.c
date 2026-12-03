@@ -180,7 +180,7 @@ i64 srvrun_listen_new(u16 port, const wired_srvrun_opt* opt) {
    * fall through to bind unconditionally. */
   wired_udp_reuseport_enable(fd);
   srvrun_listen_opts(fd, opt);
-  wired_udp_addr(&sa, port, (const u8[4]){0, 0, 0, 0});
+  wired_udp_addr(&sa, port, opt->bind_ipv4);
   if (wired_udp_bind(fd, &sa) < 0) {
     wired_udp_close(fd);
     return -1;

@@ -1,10 +1,14 @@
 #include "app/http3/server/srvsteer/srvsteer.h"
 
 #include "app/http3/server/srvrun/srvrun_impl.h"
+#include "common/bytes/util/ct.h"
 #include "test.h"
 #include "test_sys.h"
 #include "transport/io/socket/io/udp.h"
 #include "transport/io/socket/rpsteer/rpsteer.h"
+
+#define SST_ANY ((const u8[4]){0, 0, 0, 0})
+#define SST_LOOPBACK ((const u8[4]){127, 0, 0, 1})
 
 /* A free local UDP port: bind port 0, read the kernel's pick, release it.
  * The tiny reuse race until srvsteer_open rebinds it is acceptable in a
@@ -30,10 +34,12 @@ static u16 sst_free_port(void) {
  * carry the routing byte cannot be steered, and an inactive srvsteer hands
  * out neither fds nor a key nor ownership. */
 static void test_srvsteer_refusals(void) {
-  CHECK(srvsteer_open(0, 2, 8) == 0); /* port 0: N unrelated ephemerals */
-  CHECK(srvsteer_open(4433, 1, 8) == 0);
-  CHECK(srvsteer_open(4433, 2, (u8)(NCID_ROUTE_MIN_LEN - 1)) == 0);
-  CHECK(srvsteer_open(4433, SRVSTEER_MAX + 1, 8) == 0);
+  CHECK(
+      srvsteer_open(0, SST_ANY, 2, 8) ==
+      0); /* port 0: N unrelated ephemerals */
+  CHECK(srvsteer_open(4433, SST_ANY, 1, 8) == 0);
+  CHECK(srvsteer_open(4433, SST_ANY, 2, (u8)(NCID_ROUTE_MIN_LEN - 1)) == 0);
+  CHECK(srvsteer_open(4433, SST_ANY, SRVSTEER_MAX + 1, 8) == 0);
   CHECK(srvsteer_fd(0, 0) == -1);
   CHECK(srvsteer_key() == 0);
   CHECK(srvsteer_owns(3, 0) == 0);
@@ -214,7 +220,7 @@ static void sst_check_close_keeps_steered(u16 port) {
 static u16 sst_open_group(void) {
   for (int i = 0; i < 2; i++) {
     u16 port = sst_free_port();
-    if (port == 0 || srvsteer_open(port, 2, 8)) {
+    if (port == 0 || srvsteer_open(port, SST_ANY, 2, 8)) {
       return port;
     }
   }
@@ -281,7 +287,9 @@ static void test_srvsteer_restart_neutralises(void) {
   CHECK(ncid_route_keygen(&key));
   old0 = sst_old_member(port, &key);
   old1 = sst_old_member(port, 0);
-  CHECK(srvsteer_open(port, 2, 8) == 0); /* EADDRINUSE: a foreign group */
+  CHECK(
+      srvsteer_open(port, SST_ANY, 2, 8) ==
+      0); /* EADDRINUSE: a foreign group */
   opt.core_id      = -1;
   opt.incoming_cpu = -1;
   w0               = srvrun_listen(port, &opt);
@@ -301,8 +309,45 @@ static void test_srvsteer_restart_neutralises(void) {
   wired_udp_close(w1);
 }
 
+/* fd's bound local address equals the v4-mapped 127.0.0.1 (getsockname,
+ * normalised the way the AF_INET fallback reads it back). */
+static int sst_bound_loopback(i64 fd) {
+  sockaddr sa;
+  sockaddr want;
+  u64      len = sizeof(sockaddr);
+  CHECK(syscall3(TEST_SYS_getsockname, fd, (i64)&sa, (i64)&len) == 0);
+  udp_kaddr_in(&sa);
+  wired_udp_addr(&want, 0, SST_LOOPBACK);
+  return ct_diff16(sa.addr, want.addr) == 0;
+}
+
+/* --bind: srvrun_listen_new and every steered member bind the configured
+ * IPv4 address, not the wildcard; all-zero keeps the dual-stack :: bind. */
+static void test_srvsteer_bind_address(void) {
+  wired_srvrun_opt opt  = {0};
+  u16              port = sst_free_port();
+  i64              fd;
+  if (port == 0) {
+    return;
+  }
+  opt.core_id      = -1;
+  opt.incoming_cpu = -1;
+  fd               = srvrun_listen_new(port, &opt);
+  CHECK(!sst_bound_loopback(fd));
+  wired_udp_close(fd);
+  bytes_memcpy(opt.bind_ipv4, SST_LOOPBACK, 4);
+  fd = srvrun_listen_new(port, &opt);
+  CHECK(sst_bound_loopback(fd));
+  wired_udp_close(fd);
+  CHECK(srvsteer_open(port, SST_LOOPBACK, 2, 8) == 1);
+  CHECK(sst_bound_loopback(srvsteer_fd(port, 0)));
+  CHECK(sst_bound_loopback(srvsteer_fd(port, 1)));
+  srvsteer_close();
+}
+
 void test_srvsteer(void) {
   test_srvsteer_refusals();
+  test_srvsteer_bind_address();
   test_srvsteer_open_issue_close();
   test_srvsteer_restart_neutralises();
 }

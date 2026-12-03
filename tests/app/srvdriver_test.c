@@ -25,6 +25,8 @@
  * - --pin-core alone (PLAIN) -> success, opt.pin_core set
  * - --cores malformed (e.g. "x") -> returns 0 (wired_srvthreads_parse_cores
  *   itself rejects it)
+ * - --bind a.b.c.d -> opt.run.bind_ipv4; absent -> all zero (wildcard)
+ * - --bind malformed (short, octet > 255, IPv6, hostname) -> returns 0
  */
 
 static void test_srvdriver_parse_default_is_plain(void) {
@@ -135,6 +137,30 @@ static void test_srvdriver_parse_cores_malformed(void) {
   CHECK(wired_srvdriver_parse(3, argv, &opt) == 0);
 }
 
+static void test_srvdriver_parse_bind(void) {
+  char*               argv[] = {"prog", "--bind", "10.1.2.255"};
+  char*               none[] = {"prog"};
+  wired_srvdriver_opt opt    = {0};
+  CHECK(wired_srvdriver_parse(3, argv, &opt) == 1);
+  CHECK(opt.run.bind_ipv4[0] == 10 && opt.run.bind_ipv4[1] == 1);
+  CHECK(opt.run.bind_ipv4[2] == 2 && opt.run.bind_ipv4[3] == 255);
+  CHECK(wired_srvdriver_parse(1, none, &opt) == 1);
+  CHECK(opt.run.bind_ipv4[0] == 0 && opt.run.bind_ipv4[3] == 0);
+}
+
+/* A malformed --bind is a usage error, never a silent wildcard bind. */
+static void test_srvdriver_parse_bind_malformed(void) {
+  char* bad[][3] = {
+      {"prog", "--bind", "1.2.3"},
+      {"prog", "--bind", "256.0.0.1"},
+      {"prog", "--bind", "::1"},
+      {"prog", "--bind", "fly-global-services"}};
+  for (int i = 0; i < 4; i++) {
+    wired_srvdriver_opt opt = {0};
+    CHECK(wired_srvdriver_parse(3, bad[i], &opt) == 0);
+  }
+}
+
 /* App-facing run options set on opt.run AFTER wired_srvdriver_parse (the
  * documented pattern every example uses: parse, then opt.run.wt_on_datagram
  * = cb) must reach the worker threads of the --cores driver. They did not:
@@ -206,5 +232,7 @@ void test_srvdriver(void) {
   test_srvdriver_parse_pin_core_cores_conflict();
   test_srvdriver_parse_pin_core_alone();
   test_srvdriver_parse_cores_malformed();
+  test_srvdriver_parse_bind();
+  test_srvdriver_parse_bind_malformed();
   test_srvdriver_threads_propagates_run_opts();
 }

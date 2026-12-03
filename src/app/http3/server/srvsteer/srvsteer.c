@@ -1,6 +1,7 @@
 #include "app/http3/server/srvsteer/srvsteer.h"
 
 #include "app/http3/server/srvsteer/srvsteer_check.h"
+#include "common/bytes/util/bytes.h"
 #include "transport/io/socket/io/udp.h"
 #include "transport/io/socket/rpsteer/rpsteer.h"
 
@@ -9,8 +10,9 @@
 typedef struct {
   ncid_route_key key;
   i64            fds[SRVSTEER_MAX];
-  u16            port; /* the port the group was opened for */
-  int            n;    /* 0 = inactive */
+  u16            port;  /* the port the group was opened for */
+  u8             ip[4]; /* the IPv4 address it binds, all zero = :: */
+  int            n;     /* 0 = inactive */
 } srvsteer_state;
 
 static srvsteer_state g_srvsteer;
@@ -39,7 +41,7 @@ static int srvsteer_attach(i64 fd, int n) {
 /* Bind fd to port, closing it on failure. Returns fd or -1. */
 static i64 srvsteer_finish_bind(i64 fd, u16 port) {
   sockaddr sa;
-  wired_udp_addr(&sa, port, (const u8[4]){0, 0, 0, 0});
+  wired_udp_addr(&sa, port, g_srvsteer.ip);
   if (wired_udp_bind(fd, &sa) < 0) {
     wired_udp_close(fd);
     return -1;
@@ -118,10 +120,11 @@ static void srvsteer_neutralise(u16 port) {
   }
 }
 
-int srvsteer_open(u16 port, int n, u8 scid_len) {
+int srvsteer_open(u16 port, const u8 ip[4], int n, u8 scid_len) {
   if (!srvsteer_want(port, n, scid_len)) {
     return 0;
   }
+  bytes_memcpy(g_srvsteer.ip, ip, 4);
   g_srvsteer.port = port;
   g_srvsteer.n    = 0;
   if (srvsteer_setup(port, n)) {

@@ -49,21 +49,21 @@
  * WIRED_SRVTHREADS_MAX (16). */
 #define SRVSTEER_MAX 64
 
-/** Draw the routing key, open + bind n SO_REUSEPORT sockets on port in
- * worker order (the selection program attached before the first bind), and
- * remember the port. port 0 (N binds would draw N unrelated ephemeral
- * ports), n < 2, n > SRVSTEER_MAX, a scid_len too short to carry a routing
- * byte (< NCID_ROUTE_MIN_LEN, RFC 9000 5.1: CIDs may be 1..20 bytes), or
- * any socket/attach failure leaves steering inactive and returns 0. A
- * reuseport group already on the port (an overlapping restart) fails the
- * program-carrying first bind with EADDRINUSE; the workers' own fallback
- * binds then JOIN that group, whose program outlives the old process and
- * decodes under the old key, so on a failure after the size checks this
- * replaces the group's program with one selecting nobody (kernel hash
- * only) -- for the old, still-draining instance too, whose issued CIDs
- * stop being steered from then on.
+/** Draw the routing key, open + bind n SO_REUSEPORT sockets on ip:port
+ * (ip all zero = the dual-stack ::, as wired_udp_addr) in worker order (the
+ * selection program attached before the first bind), and remember the port.
+ * port 0 (N binds would draw N unrelated ephemeral ports), n < 2, n >
+ * SRVSTEER_MAX, a scid_len too short to carry a routing byte (<
+ * NCID_ROUTE_MIN_LEN, RFC 9000 5.1: CIDs may be 1..20 bytes), or any
+ * socket/attach failure leaves steering inactive and returns 0. A reuseport
+ * group already on the port (an overlapping restart) fails the program-carrying
+ * first bind with EADDRINUSE; the workers' own fallback binds then JOIN that
+ * group, whose program outlives the old process and decodes under the old key,
+ * so on a failure after the size checks this replaces the group's program with
+ * one selecting nobody (kernel hash only) -- for the old, still-draining
+ * instance too, whose issued CIDs stop being steered from then on.
  * @return 1 when steering is active, else 0. */
-int srvsteer_open(u16 port, int n, u8 scid_len);
+int srvsteer_open(u16 port, const u8 ip[4], int n, u8 scid_len);
 
 /** Worker idx's pre-bound socket for port, or -1 when steering is
  * inactive, was opened for a different port, or idx is out of range. */

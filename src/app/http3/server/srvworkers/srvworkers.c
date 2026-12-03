@@ -343,7 +343,7 @@ static int srvworkers_start(
    * inherit the key, the fds and a group whose member index == worker
    * index (srvsteer.h). Best-effort like SO_REUSEPORT itself: on failure
    * (or workers == 1) each child binds its own socket as before. */
-  srvsteer_open(port, opt->workers, id->scid_len);
+  srvsteer_open(port, opt->run.bind_ipv4, opt->workers, id->scid_len);
   wired_sigterm_install(srvworkers_on_term);
   return srvworkers_fork_all(t, port, id, h, obs, opt);
 }
