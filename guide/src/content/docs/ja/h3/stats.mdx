@@ -18,6 +18,8 @@ import Example from '../../../../components/Example.astro';
   今開いている WT（WebTransport）セッションとクライアント起点のストリームの数を、それぞれのコンパイル時の上限と合わせて返します。
   `peer_streams` が数えるのは、クライアントが開いたストリームだけです。
   サーバー自身が開いたストリームは数えません。
+  `wired_srvrun_opt.aux_port` を設定した場合、`sessions` と `sessions_cap` はメインポートに割り当てたスロット分だけを表します。
+  aux リスナー側のセッションは数えません。
 - `wired_srvrun_env_wt_usage(env, &usage)` は、`wired_srvrun_env_init` からの累計です。
   これまで確立したセッション、提供したストリーム、受信したデータグラムのすべてを数えます。
   値は減ることがありません。

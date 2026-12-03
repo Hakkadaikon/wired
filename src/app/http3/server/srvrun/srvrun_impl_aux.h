@@ -18,5 +18,7 @@ usz srvrun_listen_fds(const srvrun_cfg* cfg, i64 fds[POLL_WAIT_MAX]);
  * without an aux listener). */
 usz srvrun_pool_cap(const wired_srvrun_env* env, int aux);
 int srvrun_pool_full(const srvrun_step_ctx* ctx);
+/* Active WT sessions on listener aux's connections (srvrun_wt_slot.c). */
+usz srvrun_wt_active_pool(const wired_srvrun_env* env, int aux);
 
 #endif

@@ -18,7 +18,10 @@ have ever existed since boot.
 - `wired_server_wt_occupancy(&occ)` is a point-in-time snapshot: WT sessions
   and client-opened streams open right now, against the compile-time
   capacity each is bounded by. `peer_streams` counts only streams the client
-  opened; streams the server itself opens are not counted.
+  opened; streams the server itself opens are not counted. With
+  `wired_srvrun_opt.aux_port` set, `sessions` and `sessions_cap` cover the
+  main port's share of the slots only; the aux listener's sessions are not
+  counted.
 - `wired_srvrun_env_wt_usage(env, &usage)` is the cumulative total since
   `wired_srvrun_env_init`: every session ever established, every stream ever
   offered, every datagram ever received. It never decreases.

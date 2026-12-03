@@ -29062,6 +29062,23 @@ static void test_srvrun_wt_occupancy_counts_open(void) {
   sr_reset_global_table();
 }
 
+/* With an aux listener the sessions describe the main pool only: its share
+ * as the cap, aux connections' sessions left out. */
+static void test_srvrun_wt_occupancy_main_pool(void) {
+  wired_wt_occupancy u;
+  srvrun_conn*       c = g_srvrun_state.conns;
+  sr_reset_global_table();
+  g_srvrun_env.aux_cap = 1;
+  c[0].wt_active       = 1;
+  c[0].wt1_active      = 1;
+  c[1].wt_active       = 1;
+  c[1].aux             = 1;
+  CHECK(wired_server_wt_occupancy(&u) == 1);
+  CHECK(u.sessions == 2 && u.sessions_cap == WIRED_CONNTABLE_CAP - 1);
+  g_srvrun_env.aux_cap = 0;
+  sr_reset_global_table();
+}
+
 /* A WT bidi stream the app holds before its first credit grant still gets
  * the WT buffer's credit once: the hold freezes raises past it, it does not
  * leave the stream at the request window it started with. */
@@ -33527,6 +33544,7 @@ void test_srvrun(void) {
   test_srvrun_wt_drain_session_closed_refused();
   test_srvrun_wt_occupancy_empty();
   test_srvrun_wt_occupancy_counts_open();
+  test_srvrun_wt_occupancy_main_pool();
   test_srvrun_wt_bidi_held_before_first_grant_gets_wt_window();
   test_srvrun_on_body_frame_unexpected();
   test_srvrun_on_body_data_after_trailer_closes();

@@ -63,8 +63,8 @@ static usz srvrun_wt_streams_open(const srvrun_conn* c) {
 
 int wired_server_wt_occupancy(wired_wt_occupancy* out) {
   wired_srvrun_env* env = srvrun_caller_env();
-  out->sessions         = srvrun_wt_active_total(env);
-  out->sessions_cap     = SRVRUN_MAX_WT_SESSIONS_GLOBAL;
+  out->sessions         = srvrun_wt_active_pool(env, 0);
+  out->sessions_cap     = srvrun_pool_cap(env, 0);
   out->peer_streams     = 0;
   for (usz i = 0; i < WIRED_CONNTABLE_CAP; i++) {
     out->peer_streams += srvrun_wt_streams_open(&env->conns[i]);

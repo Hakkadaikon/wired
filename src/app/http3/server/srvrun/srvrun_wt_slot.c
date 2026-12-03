@@ -148,23 +148,15 @@ static usz srvrun_wt_active_on(const srvrun_conn* c) {
   return n;
 }
 
-/* Active WT sessions (every slot) across every connection of env. */
-usz srvrun_wt_active_total(const wired_srvrun_env* env) {
-  usz n = 0;
-  for (usz i = 0; i < WIRED_CONNTABLE_CAP; i++) {
-    n += srvrun_wt_active_on(&env->conns[i]);
-  }
-  return n;
-}
-
 /* c holds no more sessions: every slot taken, or an aux connection
  * (wired_srvrun_opt.aux_conns) already holds its one. */
 static int srvrun_wt_conn_full(const srvrun_conn* c) {
   return srvrun_wt_free_slot(c) < 0 || (c->aux && srvrun_wt_active_on(c) > 0);
 }
 
-/* Active WT sessions across env's connections on listener aux. */
-static usz srvrun_wt_active_pool(const wired_srvrun_env* env, int aux) {
+/* Active WT sessions across env's connections on listener aux (every
+ * connection when there is no aux listener). */
+usz srvrun_wt_active_pool(const wired_srvrun_env* env, int aux) {
   usz n = 0;
   for (usz i = 0; i < WIRED_CONNTABLE_CAP; i++) {
     n += (usz)(env->conns[i].aux == aux) * srvrun_wt_active_on(&env->conns[i]);

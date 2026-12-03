@@ -1044,8 +1044,11 @@ int wired_server_session_is_raw(wired_wt_session* s);
  * point-in-time snapshot, unlike wired_srvrun_env_wt_usage's cumulative
  * totals. */
 typedef struct {
-  usz sessions;         /**< WT sessions open now, across all connections */
-  usz sessions_cap;     /**< most sessions the server holds at once */
+  /** WT sessions open now on main-port connections (all of them without
+   * wired_srvrun_opt.aux_port; the aux listener's are not counted) */
+  usz sessions;
+  /** most sessions the main port holds at once: its share of the slots */
+  usz sessions_cap;
   usz peer_streams;     /**< client-opened WT bidi/uni streams open now */
   usz peer_streams_cap; /**< most such streams the server holds at once */
 } wired_wt_occupancy;
