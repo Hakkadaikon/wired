@@ -527,7 +527,8 @@ typedef struct {
   /** A second UDP port to listen on (bound like port, including
    * bind_ipv4); 0, the default, opens none. A connection that arrives on
    * it replies through it and reads as aux (wired_server_wt_aux), so an
-   * app can serve two audiences from one run. */
+   * app can serve two audiences from one run. Not with AF_XDP (xdp): the
+   * run is refused. */
   u16 aux_port;
   /** The aux listener's share of the connection slots, 1 to
    * WIRED_CONNTABLE_CAP - 1 when aux_port is set (the run is refused

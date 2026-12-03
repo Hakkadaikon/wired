@@ -30341,6 +30341,19 @@ static void test_srvrun_aux_listen_rejects_bad_cap(void) {
   g_srvrun_env.aux_cap = 0;
 }
 
+/* AF_XDP receives and sends through its own driver, never the aux socket
+ * (as the preferred-address socket, srvrun_pref_wanted): refuse. */
+static void test_srvrun_aux_listen_rejects_xdp(void) {
+  wired_srvxdp     x   = {0};
+  srvrun_cfg       cfg = {0};
+  wired_srvrun_opt opt = {.incoming_cpu = -1, .aux_port = 4934};
+  opt.aux_conns        = 1;
+  opt.xdp              = &x;
+  cfg.xdp              = &x;
+  cfg.env              = &g_srvrun_env;
+  CHECK(srvrun_aux_listen(&cfg, &opt) == 0 && g_srvrun_env.aux_fd == 0);
+}
+
 /* A connection claimed from a datagram that arrived on the aux listener is
  * marked aux and replies through it; one from the primary is not. */
 static void test_srvrun_aux_open_slot_marks_conn(void) {
@@ -33369,6 +33382,7 @@ void test_srvrun(void) {
   test_srvrun_open_slot_bumps_generation();
   test_srvrun_listen_fds_order();
   test_srvrun_aux_listen_rejects_bad_cap();
+  test_srvrun_aux_listen_rejects_xdp();
   test_srvrun_aux_open_slot_marks_conn();
   test_srvrun_dgring_skips_reused_slot();
   test_srvrun_peer_stop_on_critical_stream_closes();

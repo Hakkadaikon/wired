@@ -4,9 +4,11 @@
  * connections reply through it (srvrun_conn.tx_fd, as for the
  * preferred-address socket) and are marked srvrun_conn.aux. */
 
-/* Both listeners keep at least one slot. */
-static int srvrun_aux_cap_ok(u16 n) {
-  return n >= 1 && n < WIRED_CONNTABLE_CAP;
+/* Both listeners keep at least one slot, and the run is not AF_XDP (its
+ * driver receives and sends past every socket, as srvrun_pref_wanted). */
+static int srvrun_aux_ok(const srvrun_cfg* cfg, const wired_srvrun_opt* opt) {
+  u16 n = opt->aux_conns;
+  return !cfg->xdp && n >= 1 && n < WIRED_CONNTABLE_CAP;
 }
 
 static int srvrun_aux_open(srvrun_cfg* cfg, const wired_srvrun_opt* opt) {
@@ -23,8 +25,8 @@ int srvrun_aux_listen(srvrun_cfg* cfg, const wired_srvrun_opt* opt) {
   if (!opt->aux_port) {
     return 1;
   }
-  if (!srvrun_aux_cap_ok(opt->aux_conns)) {
-    WIRED_LOG("aux_conns out of range\n");
+  if (!srvrun_aux_ok(cfg, opt)) {
+    WIRED_LOG("aux_port refused: aux_conns out of range or AF_XDP\n");
     return 0;
   }
   return srvrun_aux_open(cfg, opt);
