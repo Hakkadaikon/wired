@@ -30,6 +30,8 @@ static void test_hosts_match(void) {
   u8 ip[4] = {0};
   CHECK(hostst_find("127.0.0.1 localhost\n10.0.0.7\tfly\n", "fly", ip) == 1);
   CHECK(ip[0] == 10 && ip[1] == 0 && ip[2] == 0 && ip[3] == 7);
+  CHECK(hostst_find("10.0.0.8 fly\r\n", "fly", ip) == 1); /* CRLF file */
+  CHECK(ip[3] == 8);
 }
 
 static void test_hosts_multi_names(void) {
