@@ -207,7 +207,8 @@ static void run_setup(wired_srvdriver_opt* opt, int argc, char** argv) {
   static char wt_protocols[64];
   if (!wired_srvdriver_parse(argc, argv, opt)) {
     wired_die(
-        "bad CLI flags (moqt_chat is single-process only: do not pass "
+        "bad --port/--bind/--no-df or WIRED_PORT/WIRED_BIND/WIRED_NO_DF "
+        "value (moqt_chat is single-process only: do not pass "
         "--workers/--cores/--ifindex)\n");
   }
   if (!wired_moqt_wt_protocols(wt_protocols, sizeof wt_protocols)) {

@@ -2,7 +2,8 @@
  * the per-step work. --public-url is required: the NIP-98 "u" needs the
  * scheme and authority the hub never sees.
  *
- *   --public-url https://host:4433   the URL clients connect to
+ *   --public-url https://host:4433   the URL clients connect to (env
+ *                                    WIRED_PUBLIC_URL when absent)
  *   --nip05-ca / --nip05-resolver / --nip05-e2e-pin  room_nip05_flags.c
  *   --room-lifetime / --room-alone-timeout / --room-empty-grace <seconds>
  *   --room-allow <domain|pubkey-hex>[,...]  only these may create */
@@ -64,11 +65,16 @@ static void chat_room_hooks(wired_moqt_hub* hub) {
 }
 
 void chat_rooms_setup(wired_moqt_hub* hub, int argc, char** argv) {
-  /* The value points into argv, which is writable (C11 5.1.2.2.1p2):
-   * chatroom_public_url trims its trailing '/' in place. */
-  char* url = (char*)wired_cliargs_str(argc, argv, "--public-url", 0);
+  /* --public-url, else WIRED_PUBLIC_URL. Both point into the writable
+   * initial stack (argv/environ, C11 5.1.2.2.1p2): chatroom_public_url trims
+   * its trailing '/' in place. */
+  char* url = (char*)wired_cliargs_str(
+      argc, argv, "--public-url",
+      wired_envp_get(argc, argv, "WIRED_PUBLIC_URL"));
   if (!url) {
-    wired_die("--public-url https://host:port is required (NIP-98 u)\n");
+    wired_die(
+        "--public-url (or WIRED_PUBLIC_URL) https://host:port is required "
+        "(NIP-98 u)\n");
   }
   if (!chatroom_public_url(url)) {
     wired_die("--public-url: scheme://host[:port] only, no path\n");
