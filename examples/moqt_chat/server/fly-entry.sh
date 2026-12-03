@@ -7,6 +7,7 @@ if [ -z "$bind" ]; then
 	echo "fly-entry: fly-global-services not in /etc/hosts" >&2
 	exit 1
 fi
-exec /wired_server --bind "$bind" --port 4433 \
+# --no-df: Fly's UDP egress silently drops ~1167+ byte IPv4 DF datagrams.
+exec /wired_server --bind "$bind" --no-df --port 4433 \
 	--cert /certs/fullchain.pem --key /certs/key.pem \
 	--public-url "https://$PUBLIC_HOST:4433" "$@"
