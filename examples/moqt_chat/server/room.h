@@ -57,6 +57,17 @@
 /* What chatroom_goaway_uri adds to --goaway-uri: ?room=<22>&host=<64>. */
 #define CHATROOM_GOAWAY_EXTRA (6 + CHATROOM_ID_LEN + 6 + CHATROOM_HOST_LEN)
 
+/* The lobby: a nostr-shaped (kind 20312) status event published on a
+ * fixed track so a page outside any room can show hub occupancy. */
+#define CHATROOM_LOBBY_KIND 20312
+#define CHATROOM_LOBBY_ALIAS 1000
+#define CHATROOM_LOBBY_MS 10000
+#define CHATROOM_LOBBY_CONNS 4
+#define CHATROOM_LOBBY_PATH "/?lobby=1"
+#define CHATROOM_LOBBY_NS "lobby"
+#define CHATROOM_LOBBY_TRACK "status"
+#define CHATROOM_LOBBY_EVENT_MAX 192
+
 /* Session close codes (draft-ietf-moq-transport-23 13.1.1). */
 #define CHATROOM_NO_ERROR 0x0
 #define CHATROOM_UNAUTHORIZED 0x2
@@ -181,6 +192,9 @@ typedef struct {
   chatroom_ask_fn   ask;
   void*             ask_ctx;
   u64               refused[CHATROOM_R_N];
+  u32               lobby_open, lobby_people; /* last published */
+  u8                lobby_sent;
+  u64               lobby_opened; /* when the lobby track was opened */
 } chatroom_table;
 
 /* --- room.c, room_rules.c, room_enter.c --- */
@@ -227,6 +241,15 @@ void chatroom_note_gone(chatroom_table* t, const chatroom* r);
 int chatroom_recently_gone(const chatroom_table* t, wired_span id);
 /* Closes every member with why's reason, then frees the slot. */
 void chatroom_end(chatroom_table* t, chatroom* r, chatroom_end_why why);
+
+/* --- room_lobby.c --- */
+/* Rooms open (verifying or live) and their people, across every slot. */
+void chatroom_stats(const chatroom_table* t, u32* open, u32* people);
+/* The lobby's kind-20312 status event body; 0 when it does not fit cap. */
+usz chatroom_lobby_event(char* out, usz cap, u32 open, u32 people, u64 now_s);
+/* 1 and stores (open, people) when first called or they differ from the
+ * last stored values. */
+int chatroom_lobby_changed(chatroom_table* t, u32 open, u32 people);
 
 /* --- room_life.c --- */
 void chatroom_tick(chatroom_table* t, u64 now_ms, u64 now_s);

@@ -10,6 +10,7 @@
 #include "../../examples/moqt_chat/server/room_tap.c"
 #include "../../examples/moqt_chat/server/room_pend.c"
 #include "../../examples/moqt_chat/server/room_admit.c"
+#include "../../examples/moqt_chat/server/room_lobby.c"
 #include "../../examples/moqt_chat/server/room_nip05.c"
 #include "../../examples/moqt_chat/server/room_nip05_flags.c"
 #include "../../examples/moqt_chat/server/room_server.c"
@@ -1226,6 +1227,58 @@ static void test_chatroom_auth_room_token_join(void) {
   CHECK(chr_t.room[0].n == 2);
 }
 
+static void test_chatlobby_event_json(void) {
+  char buf[CHATROOM_LOBBY_EVENT_MAX];
+  usz  n = chatroom_lobby_event(buf, sizeof buf, 0, 0, CHR_T);
+  CHECK(
+      n > 0 && wired_cstr_eq(
+                   buf,
+                   "{\"kind\":20312,\"created_at\":1732400000,\"pubkey\":\"\","
+                   "\"content\":\"\",\"tags\":[[\"rooms\",\"0\",\"3\"],"
+                   "[\"people\",\"0\",\"12\"]]}"));
+  n = chatroom_lobby_event(buf, sizeof buf, 3, 3, CHR_T);
+  CHECK(
+      n > 0 && wired_cstr_eq(
+                   buf,
+                   "{\"kind\":20312,\"created_at\":1732400000,\"pubkey\":\"\","
+                   "\"content\":\"\",\"tags\":[[\"rooms\",\"3\",\"3\"],"
+                   "[\"people\",\"3\",\"12\"]]}"));
+  n = chatroom_lobby_event(buf, sizeof buf, 3, 12, CHR_T);
+  CHECK(
+      n > 0 && wired_cstr_eq(
+                   buf,
+                   "{\"kind\":20312,\"created_at\":1732400000,\"pubkey\":\"\","
+                   "\"content\":\"\",\"tags\":[[\"rooms\",\"3\",\"3\"],"
+                   "[\"people\",\"12\",\"12\"]]}"));
+  CHECK(chatroom_lobby_event(buf, 10, 0, 0, CHR_T) == 0);
+}
+
+static void test_chatlobby_stats_counts_open_rooms(void) {
+  u32 open, people;
+  chr_fill();
+  chatroom_stats(&chr_t, &open, &people);
+  CHECK(open == 3 && people == 3);
+  chatroom_end(&chr_t, &chr_t.room[0], CHATROOM_END_HOST);
+  chatroom_stats(&chr_t, &open, &people);
+  CHECK(open == 2 && people == 2);
+  chr_t.room[1].n = chr_t.room[2].n = 4;
+  chatroom_stats(&chr_t, &open, &people);
+  CHECK(open == 2 && people == 8);
+  chr_t.room[1].state = CHATROOM_ENDING; /* ending room not counted */
+  chr_t.room[1].n     = 2;
+  chatroom_stats(&chr_t, &open, &people);
+  CHECK(open == 1 && people == 4);
+}
+
+static void test_chatlobby_changed_once(void) {
+  chr_init();
+  CHECK(chatroom_lobby_changed(&chr_t, 0, 0) == 1);
+  CHECK(chatroom_lobby_changed(&chr_t, 0, 0) == 0);
+  CHECK(chatroom_lobby_changed(&chr_t, 1, 1) == 1);
+  chr_init();
+  CHECK(chatroom_lobby_changed(&chr_t, 1, 1) == 1);
+}
+
 void test_chatroom(void) {
   test_chatroom_nip05_chars();
   test_chatroom_bad_mode();
@@ -1281,4 +1334,7 @@ void test_chatroom(void) {
   test_chatroom_token_codes();
   test_chatroom_tap_host_end();
   test_chatroom_goaway_uri();
+  test_chatlobby_event_json();
+  test_chatlobby_stats_counts_open_rooms();
+  test_chatlobby_changed_once();
 }
