@@ -60,7 +60,7 @@ MAX_DATA は接続全体のフロー制御の上限である。この上限で�
 | 上限 | 値 |
 |---|---|
 | 接続あたり | `WIRED_SRVRUN_MAX_WT_SESSIONS`(2。`-D` で変えられるビルド時の設定で、最小 2) |
-| 全接続 | `SRVRUN_MAX_WT_SESSIONS_GLOBAL`(`WIRED_CONNTABLE_CAP` と同じ。既定は 4、interop のイメージでは 64) |
+| 全接続 | `WIRED_CONNTABLE_CAP`(既定は 4、interop のイメージでは 64。aux リスナーがあれば両リスナーで分け合う) |
 | 新しいセッション | 接続ごとに 1 秒あたり `SRVRUN_MAX_WT_SESSIONS_PER_WINDOW`(10) |
 
 参照: これらのマクロ
