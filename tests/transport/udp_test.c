@@ -67,32 +67,39 @@ static void test_udp_socket_dualstack(void) {
   wired_udp_close(fd);
 }
 
-/* RFC 8899 4.5/3.2: enabling the DPLPMTUD probe socket option sets
- * IP_MTU_DISCOVER=IP_PMTUDISC_PROBE (DF set, the kernel's cached PMTU not
- * applied), which the kernel reads back unchanged -- and IPV6_MTU_DISCOVER
- * likewise on a dual-stack socket. */
-static void test_udp_pmtu_probe_enable_sets_pmtudisc_probe(void) {
-  int val = 0;
-  u64 len = sizeof(val);
-  i64 fd  = wired_udp_socket();
+/* IP_MTU_DISCOVER (and IPV6_MTU_DISCOVER on a dual-stack socket) as the
+ * kernel reads it back, or -1 when the read fails. */
+static int udp_test_mtu_discover(i64 fd, int level, int name) {
+  int val = -1;
+  i32 len = sizeof(val);
+  return wired_arch_getsockopt(fd, level, name, &val, &len) == 0 ? val : -1;
+}
+
+/* wired_udp_df_set(fd, df) leaves both the v4 and (dual stack) v6 option at
+ * want. */
+static void udp_test_df_reads(int df, int want) {
+  i64 fd = wired_udp_socket();
   if (fd < 0) {
     return;
   }
-  CHECK(wired_udp_pmtu_probe_enable(fd) == 0);
+  CHECK(wired_udp_df_set(fd, df) == 0);
   CHECK(
-      syscall6(
-          SYS_getsockopt, fd, WIRED_IPPROTO_IP, WIRED_IP_MTU_DISCOVER,
-          (i64)&val, (i64)&len, 0) == 0);
-  CHECK(val == WIRED_IP_PMTUDISC_PROBE);
+      udp_test_mtu_discover(fd, WIRED_IPPROTO_IP, WIRED_IP_MTU_DISCOVER) ==
+      want);
   if (udp_family == WIRED_AF_INET6) {
-    val = 0;
     CHECK(
-        syscall6(
-            SYS_getsockopt, fd, WIRED_IPPROTO_IPV6, WIRED_IPV6_MTU_DISCOVER,
-            (i64)&val, (i64)&len, 0) == 0);
-    CHECK(val == WIRED_IP_PMTUDISC_PROBE);
+        udp_test_mtu_discover(
+            fd, WIRED_IPPROTO_IPV6, WIRED_IPV6_MTU_DISCOVER) == want);
   }
   wired_udp_close(fd);
+}
+
+/* RFC 8899 4.5/3.2: df=1 sets IP_MTU_DISCOVER=IP_PMTUDISC_PROBE (DF set,
+ * the kernel's cached PMTU not applied). RFC 9000 14 opt-out (--no-df):
+ * df=0 sets IP_PMTUDISC_DONT (DF clear). */
+static void test_udp_df_set_probe_or_dont(void) {
+  udp_test_df_reads(1, WIRED_IP_PMTUDISC_PROBE);
+  udp_test_df_reads(0, WIRED_IP_PMTUDISC_DONT);
 }
 
 /* RFC 9308 12: one DSCP for every packet of a connection. The listen
@@ -236,7 +243,7 @@ void test_udp(void) {
   test_udp_addr4_be_roundtrip();
   test_udp_hton();
   test_udp_socket_dualstack();
-  test_udp_pmtu_probe_enable_sets_pmtudisc_probe();
+  test_udp_df_set_probe_or_dont();
   test_udp_path_mtu_loopback();
   test_udp_ect0_enable_keeps_dscp_zero();
   test_udp_cmsg_ecn_ipv6_tclass();

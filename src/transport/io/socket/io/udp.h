@@ -231,18 +231,21 @@ i64 wired_udp_recvmmsg_fallback(i64 fd, mmsg_buf* bufs, usz count);
  * @return 0 on success, or a negative errno. */
 i64 wired_udp_ect0_enable(i64 fd);
 
-/** Enable IP_MTU_DISCOVER=IP_PMTUDISC_PROBE (and IPV6_MTU_DISCOVER, best
- * effort) on fd (Linux ip(7)/ipv6(7)): the kernel sets the IPv4 DF bit,
- * never fragments outgoing datagrams on this socket, and does not apply its
- * own cached path MTU to them (RFC 8899 4.5) -- the flow's PLPMTU search
- * (pmtu) owns path MTU discovery instead of the kernel, so a probe above a
- * stale kernel PMTU still reaches the wire.
+/** Set IP_MTU_DISCOVER (and IPV6_MTU_DISCOVER, best effort) on fd (Linux
+ * ip(7)/ipv6(7)). df=1 sets IP_PMTUDISC_PROBE: the kernel sets the IPv4 DF
+ * bit, never fragments outgoing datagrams on this socket, and does not
+ * apply its own cached path MTU to them (RFC 8899 4.5) -- the flow's PLPMTU
+ * search (pmtu) owns path MTU discovery instead of the kernel, so a probe
+ * above a stale kernel PMTU still reaches the wire. df=0 sets
+ * IP_PMTUDISC_DONT (DF clear, the kernel may fragment): the opt-in RFC 9000
+ * 14 deviation behind wired_srvrun_opt.no_df.
  * ponytail: no fallback path on setsockopt failure, same scope note as
  * wired_udp_ect0_enable -- the quic-interop-runner's Linux container has this
  * option unconditionally.
  * @param fd the socket fd
+ * @param df 1 to set the DF bit (PROBE), 0 to clear it (DONT)
  * @return 0 on success, or a negative errno. */
-i64 wired_udp_pmtu_probe_enable(i64 fd);
+i64 wired_udp_df_set(i64 fd, int df);
 
 /** RFC 8899 3.5: the largest UDP payload the local link toward peer can
  * carry -- the kernel's path MTU for that destination (its route's MTU,

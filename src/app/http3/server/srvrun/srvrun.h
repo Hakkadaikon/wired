@@ -513,6 +513,17 @@ typedef struct {
    * preferred-address listener binds it too, so set it equal to pref_v4.
    * The AF_XDP driver (--ifindex) ignores it. */
   u8 bind_ipv4[4];
+  /** 1 (--no-df) clears the IPv4 DF bit on every UDP listening socket
+   * (IP_PMTUDISC_DONT) and pins each connection's PLPMTU at BASE_PLPMTU
+   * (1200-byte UDP payload, a 1228-byte IPv4 packet; no DPLPMTUD probes).
+   * An opt-in deviation from RFC 9000 14 (DF MUST be set if possible, no
+   * IP fragmentation): on a path whose MTU is under 1228 bytes, it RELIES
+   * on IP fragmentation. For a path that silently drops large DF datagrams
+   * with no ICMP back (Fly.io's UDP egress drops them from ~1167 bytes, so
+   * a 1200-byte Initial never arrived). The AF_XDP driver writes DF
+   * itself, so --no-df with --ifindex is a usage error. 0, the default,
+   * keeps DF set. */
+  int no_df;
 } wired_srvrun_opt;
 
 /** Same as wired_server_run, plus opt-in polling-driver behavior. `opt` must

@@ -56,7 +56,7 @@ void srvrun_path_move(
   const peercid_entry* e;
   c->peer  = to.peer;
   c->tx_fd = to.fd;
-  srvrun_pmtu_path_reset(c, &from, &to);
+  srvrun_pmtu_path_reset(c, &from, &to, cfg->env->no_df);
   e = srvrun_path_cid(cfg, c, &to, 0);
   srvrun_spin_redraw(cfg, c, srvrun_spin_moved(&from, &to, c, e));
   /* ponytail: with no ID left the old one stays; the peer must issue more */

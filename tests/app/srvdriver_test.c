@@ -27,6 +27,8 @@
  *   itself rejects it)
  * - --bind a.b.c.d -> opt.run.bind_ipv4; absent -> all zero (wildcard)
  * - --bind malformed (short, octet > 255, IPv6, hostname) -> returns 0
+ * - --no-df -> opt.run.no_df = 1; absent -> 0
+ * - --no-df + --ifindex -> conflict, returns 0 (AF_XDP's DF is fixed)
  */
 
 static void test_srvdriver_parse_default_is_plain(void) {
@@ -148,6 +150,24 @@ static void test_srvdriver_parse_bind(void) {
   CHECK(opt.run.bind_ipv4[0] == 0 && opt.run.bind_ipv4[3] == 0);
 }
 
+static void test_srvdriver_parse_no_df(void) {
+  char*               argv[] = {"prog", "--no-df"};
+  char*               none[] = {"prog"};
+  wired_srvdriver_opt opt    = {0};
+  CHECK(wired_srvdriver_parse(2, argv, &opt) == 1);
+  CHECK(opt.run.no_df == 1);
+  CHECK(wired_srvdriver_parse(1, none, &opt) == 1);
+  CHECK(opt.run.no_df == 0);
+}
+
+/* AF_XDP builds its own IPv4 header with DF fixed, so --no-df is refused
+ * there rather than half-applied. */
+static void test_srvdriver_parse_no_df_ifindex_conflict(void) {
+  char*               argv[] = {"prog", "--no-df", "--ifindex", "2"};
+  wired_srvdriver_opt opt    = {0};
+  CHECK(wired_srvdriver_parse(4, argv, &opt) == 0);
+}
+
 /* A malformed --bind is a usage error, never a silent wildcard bind. */
 static void test_srvdriver_parse_bind_malformed(void) {
   char* bad[][3] = {
@@ -234,5 +254,7 @@ void test_srvdriver(void) {
   test_srvdriver_parse_cores_malformed();
   test_srvdriver_parse_bind();
   test_srvdriver_parse_bind_malformed();
+  test_srvdriver_parse_no_df();
+  test_srvdriver_parse_no_df_ifindex_conflict();
   test_srvdriver_threads_propagates_run_opts();
 }

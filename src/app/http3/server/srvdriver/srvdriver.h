@@ -49,8 +49,9 @@ typedef struct {
 /** Parse `--port`/`--bind`/`--workers`/`--ifindex`/`--queue`/`--skb-mode`/
  * `--skip-udp-csum`/`--cores`/`--control-core`/`--pin-core` from argv into
  * *opt (`--bind a.b.c.d` fills opt->run.bind_ipv4; a malformed address
- * returns 0), applying the same exclusive-combination rules as
- * examples/word_list's driver_select:
+ * returns 0; `--no-df` sets opt->run.no_df and cannot combine with
+ * `--ifindex`), applying the same
+ * exclusive-combination rules as examples/word_list's driver_select:
  * `--workers` cannot combine with `--cores` or `--ifindex`; `--pin-core`
  * cannot combine with `--workers` (use its own `--pin-cores`) or `--cores`
  * (use `--control-core`). `--ifindex` alone still composes with `--cores`

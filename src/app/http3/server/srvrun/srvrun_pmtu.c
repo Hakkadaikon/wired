@@ -312,14 +312,22 @@ void srvrun_pmtu_feed_losses(srvrun_conn* c, usz big) {
   srvrun_pmtu_probe_clear(c);
 }
 
+/* RFC 8899 5.1.2 MAX_PLPMTU toward c's peer: what the local link carries
+ * (PMTU_MAX when the kernel cannot tell). With DF clear (no_df) a probe
+ * above the path MTU may arrive fragmented and be acked, validating a size
+ * the path cannot carry whole (RFC 9000 14), so the search stays at
+ * BASE_PLPMTU. */
+static usz srvrun_pmtu_link(const srvrun_conn* c, int no_df) {
+  usz link = no_df ? PMTU_BASE : wired_udp_path_mtu(&c->peer);
+  return link ? link : PMTU_MAX;
+}
+
 /* RFC 8899 3.5/5.1.2: c's search starts over for its current peer -- the
- * handshake (or the new path's validation) confirmed BASE_PLPMTU, and
- * MAX_PLPMTU is what the local link toward that peer carries (PMTU_MAX
- * when the kernel cannot tell). */
-void srvrun_pmtu_start(srvrun_conn* c) {
-  usz link = wired_udp_path_mtu(&c->peer);
+ * handshake (or the new path's validation) confirmed BASE_PLPMTU, up to
+ * srvrun_pmtu_link. */
+void srvrun_pmtu_start(srvrun_conn* c, int no_df) {
   pmtu_init(&c->pmtu);
-  pmtu_set_max(&c->pmtu, link ? link : PMTU_MAX);
+  pmtu_set_max(&c->pmtu, srvrun_pmtu_link(c, no_df));
   srvrun_pmtu_probe_clear(c);
 }
 
@@ -329,10 +337,10 @@ void srvrun_pmtu_start(srvrun_conn* c) {
  * 9.4) restarts the search at BASE_PLPMTU and re-slices at the base MPS
  * until the new path validates a larger size. */
 void srvrun_pmtu_path_reset(
-    srvrun_conn* c, const pathsel_key* from, const pathsel_key* to) {
+    srvrun_conn* c, const pathsel_key* from, const pathsel_key* to, int no_df) {
   if (srvrun_path_port_only(from, to)) {
     return;
   }
-  srvrun_pmtu_start(c);
+  srvrun_pmtu_start(c, no_df);
   srvrun_pmtu_rechunk(c);
 }

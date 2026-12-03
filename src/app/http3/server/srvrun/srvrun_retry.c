@@ -21,7 +21,7 @@ static void srvrun_conn_cc_init(const srvrun_cfg* cfg, srvrun_conn* c) {
   ecn_track_init(&c->ecn);
   hystart_init(&c->hs);
   rtt_init(&c->rtt);
-  srvrun_pmtu_start(c);
+  srvrun_pmtu_start(c, cfg->env->no_df);
 }
 
 /* The tables srvrun_release_tables zeroes, in member order. */

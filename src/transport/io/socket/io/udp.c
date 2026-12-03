@@ -158,8 +158,8 @@ i64 wired_udp_ect0_enable(i64 fd) {
       fd, WIRED_IPPROTO_IP, WIRED_IP_TOS, &val, sizeof(val));
 }
 
-i64 wired_udp_pmtu_probe_enable(i64 fd) {
-  int val = WIRED_IP_PMTUDISC_PROBE;
+i64 wired_udp_df_set(i64 fd, int df) {
+  int val = df ? WIRED_IP_PMTUDISC_PROBE : WIRED_IP_PMTUDISC_DONT;
   /* same dual-stack pairing as wired_udp_ect0_enable: the v6 option covers
    * native v6 peers and is best-effort. */
   wired_arch_setsockopt(

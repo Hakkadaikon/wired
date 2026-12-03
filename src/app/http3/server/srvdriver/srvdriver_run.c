@@ -23,6 +23,20 @@ static int srvdriver_load_bind(int argc, char** argv, u8 out[4]) {
   return !s || wired_cliargs_ipv4(s, out);
 }
 
+/* --no-df cannot combine with --ifindex: AF_XDP writes its own IPv4 header
+ * with DF fixed (ipv4.c), so the flag would only half-apply. */
+static int srvdriver_no_df_ok(int argc, char** argv, int no_df) {
+  return !no_df || wired_cliargs_int(argc, argv, "--ifindex", -1) < 0;
+}
+
+/* The wired_srvrun_opt flags: --force-retry, --no-df, --bind. */
+static int srvdriver_load_run(int argc, char** argv, wired_srvrun_opt* run) {
+  run->force_retry = wired_cliargs_flag(argc, argv, "--force-retry");
+  run->no_df       = wired_cliargs_flag(argc, argv, "--no-df");
+  return srvdriver_load_bind(argc, argv, run->bind_ipv4) &&
+         srvdriver_no_df_ok(argc, argv, run->no_df);
+}
+
 int wired_srvdriver_parse(int argc, char** argv, wired_srvdriver_opt* opt) {
   if (!srvdriver_parse_head(argc, argv, opt)) {
     return 0;
@@ -30,8 +44,7 @@ int wired_srvdriver_parse(int argc, char** argv, wired_srvdriver_opt* opt) {
   if (!srvdriver_load_kind(argc, argv, opt)) {
     return 0;
   }
-  opt->run.force_retry = wired_cliargs_flag(argc, argv, "--force-retry");
-  return srvdriver_load_bind(argc, argv, opt->run.bind_ipv4);
+  return srvdriver_load_run(argc, argv, &opt->run);
 }
 
 static int srvdriver_run_plain(

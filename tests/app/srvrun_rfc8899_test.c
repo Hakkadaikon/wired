@@ -14,7 +14,7 @@ static void rfc8899_probe_conn_dcid(
   bytes_memset(c->l.cli_scid, 0xc1, dcid_len);
   c->l.cli_scid_len = dcid_len;
   sr_net_open(n, c);
-  srvrun_pmtu_start(c);
+  srvrun_pmtu_start(c, 0);
   rfcpin_pump(c, n->sfd, 0);
   CHECK(srvrun_pmtu_probe_outstanding(c));
 }
@@ -92,7 +92,7 @@ static void test_srvrun_rfc8899_probe_takes_no_credit(void) {
   sr_net        n;
   srvrec_bare(&c, &f, &ob);
   sr_net_open(&n, &c);
-  srvrun_pmtu_start(&c);
+  srvrun_pmtu_start(&c, 0);
   c.conn_credit = 0;
   rfcpin_pump(&c, n.sfd, 0);
   CHECK(srvrun_pmtu_probe_outstanding(&c));
@@ -127,10 +127,29 @@ static void test_srvrun_rfc8899_probe_exact_dcid0(void) {
   sr_net_close(&n);
 }
 
+/* RFC 9000 14: with DF clear (--no-df) a probe above the path MTU could be
+ * fragmented and still acked, so the search stays at BASE_PLPMTU and the
+ * first pump pass sends no probe. */
+static void test_srvrun_rfc8899_no_df_never_probes(void) {
+  struct lp_fix f;
+  srvrun_conn   c;
+  u8            obuf[1024];
+  wired_obuf    ob = {obuf, sizeof obuf, 0};
+  sr_net        n;
+  srvrec_bare(&c, &f, &ob);
+  sr_net_open(&n, &c);
+  srvrun_pmtu_start(&c, 1);
+  rfcpin_pump(&c, n.sfd, 0);
+  CHECK(!srvrun_pmtu_probe_outstanding(&c));
+  CHECK(c.pmtu.validated == PMTU_BASE);
+  sr_net_close(&n);
+}
+
 void test_srvrun_rfc8899(void) {
   test_srvrun_rfc8899_probe_is_ping_padding();
   test_srvrun_rfc8899_probe_exact_dcid20();
   test_srvrun_rfc8899_probe_exact_dcid0();
   test_srvrun_rfc8899_lost_probe_keeps_cwnd();
   test_srvrun_rfc8899_probe_takes_no_credit();
+  test_srvrun_rfc8899_no_df_never_probes();
 }

@@ -65,6 +65,9 @@ typedef struct {
  * PMTU still leaves instead of failing locally with EMSGSIZE. The IPv6
  * option (IPV6_PMTUDISC_PROBE) shares the value. */
 #define WIRED_IP_PMTUDISC_PROBE 3
+/* IP_PMTUDISC_DONT (Linux uapi in.h, ip(7)): DF clear, the kernel may
+ * fragment; IPV6_PMTUDISC_DONT shares the value (wired_udp_df_set). */
+#define WIRED_IP_PMTUDISC_DONT 0
 /* IP_MTU / IPV6_MTU getsockopt names (Linux ip(7)/ipv6(7)): the path MTU
  * the kernel knows toward a connected socket's peer -- its route's (the
  * egress link's) MTU unless a smaller one was learned. */

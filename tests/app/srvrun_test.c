@@ -8607,8 +8607,9 @@ static void test_srvrun_polling_pto_tick(void) {
  * the srvrun_cfg they build. Both must produce busy_poll=0, proving
  * wired_server_run's internal default_opt wrapper is wired correctly. */
 static void test_srvrun_opt_zeroed_matches_plain_default(void) {
-  wired_srvrun_opt opt = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,  0,
-                          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, {0}};
+  wired_srvrun_opt opt = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,   0,
+                          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,   0,
+                          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, {0}, 0};
   CHECK(opt.busy_poll == 0);
   CHECK(opt.so_busy_poll_us == 0);
   CHECK(opt.so_prefer_busy_poll == 0);
@@ -8626,12 +8627,33 @@ static void test_srvrun_opt_zeroed_matches_plain_default(void) {
  * covers so_prefer_busy_poll/so_busy_poll_budget/incoming_cpu at their
  * disabled defaults (0/0/-1) in the same call. */
 static void test_srvrun_so_busy_poll_zero_still_binds(void) {
-  wired_srvrun_opt opt = {0, 0, 0, 0, 0, 0, 0, 0, -1, 0, 0,  -1,
-                          0, 0, 0, 0, 0, 0, 0, 0, 0,  0, 0,  0,
-                          0, 0, 0, 0, 0, 0, 0, 0, 0,  0, {0}};
+  wired_srvrun_opt opt = {0, 0, 0, 0, 0, 0, 0, 0, -1, 0, 0,   -1,
+                          0, 0, 0, 0, 0, 0, 0, 0, 0,  0, 0,   0,
+                          0, 0, 0, 0, 0, 0, 0, 0, 0,  0, {0}, 0};
   i64              fd  = srvrun_listen(4492, &opt);
   CHECK(fd >= 0);
   wired_udp_close(fd);
+}
+
+/* RFC 9000 14 / RFC 8899 4.5: a listening socket sends with DF set
+ * (IP_PMTUDISC_PROBE) unless opt.no_df (--no-df) clears it
+ * (IP_PMTUDISC_DONT). */
+static int sr_listen_mtu_discover(int no_df) {
+  wired_srvrun_opt opt = {.incoming_cpu = -1, .no_df = no_df};
+  int              val = -1;
+  i32              len = sizeof(val);
+  i64              fd  = srvrun_listen_new(4493, &opt);
+  CHECK(fd >= 0);
+  CHECK(
+      wired_arch_getsockopt(
+          fd, WIRED_IPPROTO_IP, WIRED_IP_MTU_DISCOVER, &val, &len) == 0);
+  wired_udp_close(fd);
+  return val;
+}
+
+static void test_srvrun_listen_df_follows_no_df(void) {
+  CHECK(sr_listen_mtu_discover(0) == WIRED_IP_PMTUDISC_PROBE);
+  CHECK(sr_listen_mtu_discover(1) == WIRED_IP_PMTUDISC_DONT);
 }
 
 /* WEBTRANSPORT EXTENDED CONNECT: srvrun_start_resp establishes a
@@ -32318,6 +32340,38 @@ static int sr_start_once(wired_srvboot_id* id, const wired_srvrun_opt* opt) {
   return ok;
 }
 
+/* END-TO-END WIRING (--no-df): opt.no_df reaches the env through a real
+ * serve_env start, and from there every accepted connection's PMTU search
+ * (MAX_PLPMTU = BASE_PLPMTU, srvrun_conn_cc_init) and every restart after
+ * a path move (srvrun_path_move). */
+static void test_srvrun_no_df_caps_pmtu_on_accept_and_move(void) {
+  wired_srvboot_id id;
+  u8               priv[32], pub[32], seed[32], rnd[32], dg[1500];
+  conntable        table[WIRED_CONNTABLE_CAP];
+  sockaddr         peer = {0};
+  srvrun_state     st   = {table, g_srvrun_state.conns};
+  wired_srvrun_opt opt  = {.incoming_cpu = -1, .no_df = 1};
+  usz             total = sr_build_client_initial(dg, sizeof dg, g_sr_odcid, 8);
+  srvrun_cfg      cfg   = {.fd = -1, .id = &id, .env = &g_srvrun_env, 0};
+  srvrun_step_ctx ctx   = {&cfg, &peer, &st, 0, 0};
+  pathsel_key     to;
+  sr_make_id(&id, priv, pub, seed, rnd);
+  opt.no_signal_handlers = 1;
+  CHECK(sr_start_once(&id, &opt) == 1);
+  conntable_init(table, WIRED_CONNTABLE_CAP);
+  st.conns[0] = (srvrun_conn){0};
+  srvrun_serve(&ctx, wired_mspan_of(dg, total));
+  CHECK(st.conns[0].up == 1);
+  CHECK(st.conns[0].pmtu.max == PMTU_BASE);
+  st.conns[0].pmtu.max = PMTU_MAX;
+  to                   = srvrun_send_key(&cfg, &st.conns[0]);
+  to.peer.addr[15] ^= 1;
+  srvrun_path_move(&cfg, &st.conns[0], &to);
+  CHECK(st.conns[0].pmtu.max == PMTU_BASE);
+  g_srvrun_env.no_df = 0;
+  st.conns[0]        = (srvrun_conn){0};
+}
+
 /* draft-ietf-moq-transport-22/-23 6.2 (-18/-19 3.1): the QUIC DATAGRAM
  * extension MUST be negotiated on a connection carrying MOQT;
  * draft-ietf-webtrans-http3 3.1: a WebTransport server sends a
@@ -32806,6 +32860,7 @@ void test_srvrun(void) {
   test_srvrun_polling_pto_tick();
   test_srvrun_opt_zeroed_matches_plain_default();
   test_srvrun_so_busy_poll_zero_still_binds();
+  test_srvrun_listen_df_follows_no_df();
   test_srvrun_wt_uni_stream_offered_to_session();
   test_srvrun_wt_uni_stream_no_session_not_offered();
   test_srvrun_wt_bidi_stream_offered_to_session();
@@ -32874,6 +32929,7 @@ void test_srvrun(void) {
   test_srvrun_pmtu_lost_probe_no_cc_reaction();
   test_srvrun_path_move_resets_spin();
   test_srvrun_spin_off_opt_applies_on_accept();
+  test_srvrun_no_df_caps_pmtu_on_accept_and_move();
   test_srvrun_path_move_redraws_spin();
   test_srvrun_refuses_bad_scid_len();
   test_srvrun_serve_env_salts_reset_seed_with_core_id();

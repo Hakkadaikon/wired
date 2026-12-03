@@ -101,6 +101,7 @@ static void srvrun_env_take(
   env->raw_session_ctx         = opt->raw_session_ctx;
   env->datagram_first          = opt->datagram_first;
   env->spin_off                = opt->spin_off;
+  env->no_df                   = opt->no_df;
 }
 
 /* Close the run's sockets once its loop returns: they are SO_REUSEPORT, so
@@ -168,7 +169,7 @@ int wired_server_run(
     wired_srvrun_handler h,
     wired_srvrun_obs     obs) {
   static const wired_srvrun_opt default_opt = {
-      0, 0, 0, 0, 0, 0, 0, 0, -1, 0, 0, -1, 0, 0, 0, 0, 0,  0,
-      0, 0, 0, 0, 0, 0, 0, 0, 0,  0, 0, 0,  0, 0, 0, 0, {0}};
+      0, 0, 0, 0, 0, 0, 0, 0, -1, 0, 0, -1, 0, 0, 0, 0, 0,   0,
+      0, 0, 0, 0, 0, 0, 0, 0, 0,  0, 0, 0,  0, 0, 0, 0, {0}, 0};
   return wired_server_run_opt(port, id, h, obs, &default_opt);
 }

@@ -155,11 +155,11 @@ static void srvrun_maybe_incoming_cpu(i64 fd, const wired_srvrun_opt* opt) {
  * provide, never a bind blocker.
  * RFC 8899 4.5: this connection runs its own DPLPMTUD search (pmtu via
  * srvrun_pmtu.c's probe drive), so the kernel's own PMTU enforcement must
- * be suspended for this socket's flows. */
+ * be suspended for this socket's flows -- unless opt->no_df clears DF. */
 static void srvrun_listen_opts(i64 fd, const wired_srvrun_opt* opt) {
   wired_udp_ect0_enable(fd);
   wired_udp_recvtos_enable(fd);
-  wired_udp_pmtu_probe_enable(fd);
+  wired_udp_df_set(fd, !opt->no_df);
   srvrun_maybe_busy_poll(fd, opt->so_busy_poll_us);
   srvrun_maybe_prefer_busy_poll(fd, opt);
   srvrun_maybe_busy_poll_budget(fd, opt);
