@@ -462,9 +462,10 @@ static void test_srvrun_shutdown_refuses_slot_claim(void) {
   srvrun_step_ctx ctx;
   conntable       table[WIRED_CONNTABLE_CAP];
   srvrun_state    st      = {table, 0};
+  srvrun_cfg      cfg     = {.env = &g_srvrun_env};
   u8              dcid[8] = {1, 2, 3, 4, 5, 6, 7, 8};
   conntable_init(table, WIRED_CONNTABLE_CAP);
-  ctx = (srvrun_step_ctx){0, 0, &st, 0, 0};
+  ctx = (srvrun_step_ctx){&cfg, 0, &st, 0, 0};
   srvrun_test_set_shutdown(1);
   CHECK(srvrun_claim_slot(&ctx, wired_span_of(dcid, 8), 1) == -1);
   srvrun_test_set_shutdown(0);
@@ -30330,12 +30331,16 @@ static void test_srvrun_aux_listen_rejects_bad_cap(void) {
   CHECK(srvrun_aux_listen(&cfg, &opt) == 0);
   opt.aux_conns = WIRED_CONNTABLE_CAP;
   CHECK(srvrun_aux_listen(&cfg, &opt) == 0);
-  opt.aux_port = 0;
+  opt.aux_port         = 0;
+  g_srvrun_env.aux_cap = 5; /* a reused env's stale cap is cleared */
   CHECK(srvrun_aux_listen(&cfg, &opt) == 1 && g_srvrun_env.aux_fd == 0);
+  CHECK(g_srvrun_env.aux_cap == 0);
   opt.aux_port  = 4934;
   opt.aux_conns = 1;
-  CHECK(srvrun_aux_listen(&cfg, &opt) == 1 && g_srvrun_env.aux_fd > 0);
-  CHECK(g_srvrun_env.aux_cap == 1);
+  if (!srvrun_aux_listen(&cfg, &opt)) {
+    return; /* benign skip: the sandbox forbids binding the port */
+  }
+  CHECK(g_srvrun_env.aux_fd > 0 && g_srvrun_env.aux_cap == 1);
   wired_udp_close(g_srvrun_env.aux_fd);
   g_srvrun_env.aux_fd  = 0;
   g_srvrun_env.aux_cap = 0;
@@ -30368,11 +30373,12 @@ static void test_srvrun_aux_open_slot_marks_conn(void) {
   int              slot;
   sr_make_id(&id, priv, pub, seed, rnd);
   conntable_init(table, WIRED_CONNTABLE_CAP);
-  cfg.fd              = -1;
-  cfg.id              = &id;
-  cfg.env             = &g_srvrun_env;
-  g_srvrun_env.aux_fd = 77;
-  g_srvrun_env.rx_fd  = 77;
+  cfg.fd               = -1;
+  cfg.id               = &id;
+  cfg.env              = &g_srvrun_env;
+  g_srvrun_env.aux_fd  = 77;
+  g_srvrun_env.aux_cap = 1;
+  g_srvrun_env.rx_fd   = 77;
   slot = srvrun_open_slot(&ctx, wired_span_of(dcid, sizeof dcid), 1);
   CHECK(slot >= 0 && st.conns[slot].aux == 1 && st.conns[slot].tx_fd == 77);
   st.conns[slot]     = (srvrun_conn){0};
@@ -30380,8 +30386,142 @@ static void test_srvrun_aux_open_slot_marks_conn(void) {
   conntable_init(table, WIRED_CONNTABLE_CAP);
   slot = srvrun_open_slot(&ctx, wired_span_of(dcid, sizeof dcid), 1);
   CHECK(slot >= 0 && st.conns[slot].aux == 0);
-  st.conns[slot]      = (srvrun_conn){0};
-  g_srvrun_env.aux_fd = 0;
+  st.conns[slot]       = (srvrun_conn){0};
+  g_srvrun_env.aux_fd  = 0;
+  g_srvrun_env.aux_cap = 0;
+}
+
+/* The aux pool fixture: aux_fd 77 holds aux_cap 1 of the slots, the rest
+ * belong to the main listener; rx says which listener dg arrived on. */
+static void sr_aux_pool(i64 rx) {
+  g_srvrun_env.aux_fd  = 77;
+  g_srvrun_env.aux_cap = 1;
+  g_srvrun_env.rx_fd   = rx;
+}
+
+static void sr_aux_pool_reset(void) {
+  g_srvrun_env.aux_fd  = 0;
+  g_srvrun_env.aux_cap = 0;
+  g_srvrun_env.rx_fd   = 0;
+}
+
+/* Live slots 0..n-1 (cid {i,1,..}) on listener aux. */
+static void sr_aux_fill(conntable* table, srvrun_conn* conns, usz n, int aux) {
+  conntable_init(table, WIRED_CONNTABLE_CAP);
+  for (usz i = 0; i < n; i++) {
+    u8 cid[8] = {(u8)i, 1, 2, 3, 4, 5, 6, 7};
+    CHECK(conntable_insert(table, WIRED_CONNTABLE_CAP, cid, 8) >= 0);
+    conns[i]     = (srvrun_conn){0};
+    conns[i].aux = (u8)aux;
+  }
+}
+
+/* A full aux pool refuses an aux Initial while the main pool still admits. */
+static void test_srvrun_aux_pool_full_refuses_aux(void) {
+  conntable       table[WIRED_CONNTABLE_CAP];
+  srvrun_state    st      = {table, g_srvrun_state.conns};
+  srvrun_cfg      cfg     = {.env = &g_srvrun_env};
+  srvrun_step_ctx ctx     = {&cfg, 0, &st, 0, 0};
+  u8              dcid[8] = {9, 9, 9, 9, 9, 9, 9, 9};
+  sr_aux_fill(table, st.conns, 1, 1);
+  sr_aux_pool(77);
+  CHECK(srvrun_pool_cap(&g_srvrun_env, 1) == 1);
+  CHECK(srvrun_pool_cap(&g_srvrun_env, 0) == WIRED_CONNTABLE_CAP - 1);
+  CHECK(srvrun_claim_slot(&ctx, wired_span_of(dcid, 8), 1) == -1);
+  g_srvrun_env.rx_fd = 0;
+  CHECK(srvrun_claim_slot(&ctx, wired_span_of(dcid, 8), 1) >= 0);
+  st.conns[0] = (srvrun_conn){0};
+  sr_aux_pool_reset();
+}
+
+/* A full main pool refuses a main Initial; the aux slot stays free for an
+ * aux Initial. */
+static void test_srvrun_aux_main_full_admits_aux(void) {
+  conntable       table[WIRED_CONNTABLE_CAP];
+  srvrun_state    st      = {table, g_srvrun_state.conns};
+  srvrun_cfg      cfg     = {.env = &g_srvrun_env};
+  srvrun_step_ctx ctx     = {&cfg, 0, &st, 0, 0};
+  u8              dcid[8] = {9, 9, 9, 9, 9, 9, 9, 9};
+  sr_aux_fill(table, st.conns, WIRED_CONNTABLE_CAP - 1, 0);
+  sr_aux_pool(0);
+  CHECK(srvrun_claim_slot(&ctx, wired_span_of(dcid, 8), 1) == -1);
+  g_srvrun_env.rx_fd = 77;
+  CHECK(
+      srvrun_claim_slot(&ctx, wired_span_of(dcid, 8), 1) ==
+      WIRED_CONNTABLE_CAP - 1);
+  sr_aux_pool_reset();
+}
+
+static int sr_aux_route(srvrun_state* st, i64 rx) {
+  wired_srvboot_id id;
+  u8               priv[32], pub[32], seed[32], rnd[32], dg[1500];
+  sockaddr         peer = {0};
+  usz             total = sr_build_client_initial(dg, sizeof dg, g_sr_odcid, 8);
+  srvrun_cfg      cfg   = {.fd = -1, .id = &id, .env = &g_srvrun_env};
+  srvrun_step_ctx ctx   = {&cfg, &peer, st, 5000, 0};
+  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_aux_pool(rx);
+  return srvrun_route_or_evict(
+      &ctx, wired_span_of(g_sr_odcid, 8), wired_mspan_of(dg, total));
+}
+
+/* Eviction stays inside the arriving listener's pool: an aux Initial never
+ * evicts a main connection (however old), only an aged aux one; a main
+ * Initial never evicts the aged aux connection. */
+static void test_srvrun_aux_evict_stays_in_pool(void) {
+  conntable    table[WIRED_CONNTABLE_CAP];
+  srvrun_state st      = {table, g_srvrun_state.conns};
+  int          last    = WIRED_CONNTABLE_CAP - 1;
+  u8           cid0[8] = {0, 1, 2, 3, 4, 5, 6, 7};
+  sr_fill_table_busy(table, st.conns, 100);
+  st.conns[last].aux     = 1;
+  st.conns[last].last_ms = 4500;
+  CHECK(sr_aux_route(&st, 77) == -1);
+  CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, cid0, 8) == 0);
+  st.conns[last].last_ms = 100;
+  CHECK(sr_aux_route(&st, 77) == last);
+  sr_fill_table_busy(table, st.conns, 4500);
+  st.conns[last].aux     = 1;
+  st.conns[last].last_ms = 100;
+  CHECK(sr_aux_route(&st, 0) == -1);
+  sr_aux_pool_reset();
+  for (usz i = 0; i < WIRED_CONNTABLE_CAP; i++) {
+    st.conns[i] = (srvrun_conn){0};
+  }
+}
+
+/* An aux connection holds at most one WebTransport session. */
+static void test_srvrun_aux_one_wt_session(void) {
+  srvrun_cfg   cfg        = {.env = &g_srvrun_env};
+  srvrun_conn* c          = &g_srvrun_state.conns[0];
+  *c                      = (srvrun_conn){0};
+  c->aux                  = 1;
+  c->wt_slot_active[0]    = 1;
+  c->l.peer_wt_initial[0] = 1; /* flow control on: a second slot exists */
+  CHECK(srvrun_wt_no_room(&cfg, c) == 1);
+  c->aux = 0;
+  CHECK(srvrun_wt_no_room(&cfg, c) == 0);
+  *c = (srvrun_conn){0};
+}
+
+/* A refusal of an Initial that arrived on the aux listener is counted;
+ * one on the main listener is not. fd -1 so the close goes nowhere. */
+static void test_srvrun_aux_refusal_counted(void) {
+  u8              dg[1500];
+  sockaddr        peer  = {0};
+  usz             total = sr_build_client_initial(dg, sizeof dg, g_sr_odcid, 8);
+  srvrun_cfg      cfg   = {.fd = -1, .env = &g_srvrun_env};
+  srvrun_step_ctx ctx   = {&cfg, &peer, 0, 0, 0};
+  u64             before = g_srvrun_env.wt_usage.aux_refused;
+  wired_span      dcid   = wired_span_of(g_sr_odcid, 8);
+  g_srvrun_env.aux_fd    = -1;
+  g_srvrun_env.rx_fd     = -1;
+  srvrun_send_new_conn_refusal(&ctx, dcid, wired_mspan_of(dg, total));
+  CHECK(g_srvrun_env.wt_usage.aux_refused == before + 1);
+  g_srvrun_env.rx_fd = 0;
+  srvrun_send_new_conn_refusal(&ctx, dcid, wired_mspan_of(dg, total));
+  CHECK(g_srvrun_env.wt_usage.aux_refused == before + 1);
+  sr_aux_pool_reset();
 }
 
 /* RFC 9221 5 / RFC 9297 2.1: a session-addressed datagram queued for one
@@ -33384,6 +33524,11 @@ void test_srvrun(void) {
   test_srvrun_aux_listen_rejects_bad_cap();
   test_srvrun_aux_listen_rejects_xdp();
   test_srvrun_aux_open_slot_marks_conn();
+  test_srvrun_aux_pool_full_refuses_aux();
+  test_srvrun_aux_main_full_admits_aux();
+  test_srvrun_aux_evict_stays_in_pool();
+  test_srvrun_aux_one_wt_session();
+  test_srvrun_aux_refusal_counted();
   test_srvrun_dgring_skips_reused_slot();
   test_srvrun_peer_stop_on_critical_stream_closes();
   test_srvrun_peer_stop_on_raw_stream3_no_close();

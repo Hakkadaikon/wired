@@ -22,6 +22,7 @@ static int srvrun_aux_open(srvrun_cfg* cfg, const wired_srvrun_opt* opt) {
 }
 
 int srvrun_aux_listen(srvrun_cfg* cfg, const wired_srvrun_opt* opt) {
+  cfg->env->aux_cap = 0; /* a reused env must not carry a stale share */
   if (!opt->aux_port) {
     return 1;
   }
@@ -34,6 +35,25 @@ int srvrun_aux_listen(srvrun_cfg* cfg, const wired_srvrun_opt* opt) {
 
 int srvrun_rx_aux(const srvrun_cfg* cfg) {
   return cfg->env->aux_fd && cfg->env->rx_fd == cfg->env->aux_fd;
+}
+
+usz srvrun_pool_cap(const wired_srvrun_env* env, int aux) {
+  return aux ? env->aux_cap : WIRED_CONNTABLE_CAP - env->aux_cap;
+}
+
+/* Live slots on listener aux. */
+static usz srvrun_pool_live(const srvrun_state* st, int aux) {
+  usz n = 0;
+  for (usz i = 0; i < WIRED_CONNTABLE_CAP; i++) {
+    n += st->table[i].live && st->conns[i].aux == aux;
+  }
+  return n;
+}
+
+int srvrun_pool_full(const srvrun_step_ctx* ctx) {
+  int aux = srvrun_rx_aux(ctx->cfg);
+  return ctx->cfg->env->aux_fd &&
+         srvrun_pool_live(ctx->st, aux) >= srvrun_pool_cap(ctx->cfg->env, aux);
 }
 
 /* Append fd at fds[n] and count it only when open (non-zero). */

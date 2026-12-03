@@ -158,13 +158,7 @@ srvrun_cfg srvrun_build_cfg(
     const char*             wt_protocols);
 void srvrun_pref_listen(
     srvrun_cfg* cfg, wired_srvboot_id* id, const wired_srvrun_opt* opt);
-/* The aux listener (srvrun_aux.c): open opt->aux_port, 0 when aux_conns is
- * out of range or the bind fails; 1 when the batch being served arrived on
- * it; the fds a wait covers ({fd, pref_fd?, aux_fd?}), their count
- * returned. */
-int srvrun_aux_listen(srvrun_cfg* cfg, const wired_srvrun_opt* opt);
-int srvrun_rx_aux(const srvrun_cfg* cfg);
-usz srvrun_listen_fds(const srvrun_cfg* cfg, i64 fds[POLL_WAIT_MAX]);
+#include "app/http3/server/srvrun/srvrun_impl_aux.h"
 
 extern wired_srvrun_env   g_srvrun_env;
 extern srvrun_bcast_entry g_srvrun_bcast[SRVRUN_BCAST_MAX];

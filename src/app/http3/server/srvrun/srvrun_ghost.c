@@ -84,6 +84,7 @@ void srvrun_send_new_conn_refusal(
   if (!srvrun_is_refusable_new_conn(dcid, dg)) {
     return;
   }
+  ctx->cfg->env->wt_usage.aux_refused += (u64)srvrun_rx_aux(ctx->cfg);
   if (srvrun_send_initial_close(ctx, dg, ERR_CONNECTION_REFUSED)) {
     wired_log_str("conn refused: table full\n");
   }

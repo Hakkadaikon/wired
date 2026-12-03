@@ -134,14 +134,14 @@ int srvrun_find_slot(const srvrun_step_ctx* ctx, wired_span dcid) {
  * datagram. Once graceful shutdown has been requested no new slot is claimed
  * either, so a brand-new client cannot start a connection during drain. -1 if
  * dcid is malformed, is_initial is false, shutdown is pending, or the table
- * is full. */
+ * -- or the arriving listener's share of it (srvrun_pool_full) -- is full. */
 int srvrun_claim_refused(wired_span dcid, int is_initial) {
   return dcid.p == 0 || !is_initial || srvrun_shutdown_requested();
 }
 
 int srvrun_claim_slot(
     const srvrun_step_ctx* ctx, wired_span dcid, int is_initial) {
-  if (srvrun_claim_refused(dcid, is_initial)) {
+  if (srvrun_claim_refused(dcid, is_initial) || srvrun_pool_full(ctx)) {
     return -1;
   }
   return conntable_insert(

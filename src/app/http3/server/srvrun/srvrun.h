@@ -528,11 +528,13 @@ typedef struct {
    * bind_ipv4); 0, the default, opens none. A connection that arrives on
    * it replies through it and reads as aux (wired_server_wt_aux), so an
    * app can serve two audiences from one run. Not with AF_XDP (xdp): the
-   * run is refused. */
+   * run is refused. Single-process runs only. */
   u16 aux_port;
   /** The aux listener's share of the connection slots, 1 to
    * WIRED_CONNTABLE_CAP - 1 when aux_port is set (the run is refused
-   * otherwise). Single-process runs only. */
+   * otherwise); the main listener keeps the rest. A listener whose share
+   * is full refuses (or evicts within its share for) a new Initial, and
+   * an aux connection holds at most one WebTransport session. */
   u16 aux_conns;
 } wired_srvrun_opt;
 
@@ -582,6 +584,9 @@ typedef struct {
   /** queued HTTP Datagrams a full send ring dropped for another
    * connection's (wired_server_wt_send_datagram_to): never sent */
   u64 datagrams_evicted;
+  /** new wired_srvrun_opt.aux_port connections refused because that
+   * listener's share was full (or a shutdown was draining) */
+  u64 aux_refused;
 } wired_srvrun_wt_usage;
 
 /** 1 when s's connection arrived on wired_srvrun_opt.aux_port, 0 when it

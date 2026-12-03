@@ -1,8 +1,11 @@
 #include "app/http3/server/srvrun/srvrun_impl.h"
 
 static int srvrun_table_full(const srvrun_state* st);
-static int srvrun_evict_prefer(const srvrun_state* st, usz i, int best);
-static int srvrun_evict_candidate(const srvrun_state* st);
+static int srvrun_evict_full(const srvrun_step_ctx* ctx);
+static int srvrun_evict_eligible(const srvrun_state* st, usz i, int aux);
+static int srvrun_evict_prefer(
+    const srvrun_state* st, usz i, int best, int aux);
+static int srvrun_evict_candidate(const srvrun_state* st, int aux);
 static int srvrun_evict_grace_ok(const srvrun_step_ctx* ctx, int cand);
 static int srvrun_evict_applies(
     const srvrun_step_ctx* ctx, wired_span dcid, int is_initial);
@@ -42,23 +45,34 @@ static int srvrun_table_full(const srvrun_state* st) {
   return 1;
 }
 
-/* 1 if slot i beats the best-so-far eviction candidate: only a busy slot
- * competes at all (a freed slot's stale last_ms must never make it look
- * "oldest"), and among busy slots the smallest last_ms wins. */
-static int srvrun_evict_prefer(const srvrun_state* st, usz i, int best) {
-  if (!srvrun_slot_busy(&st->conns[i])) {
+/* The table, or the arriving listener's share of it, is full. */
+static int srvrun_evict_full(const srvrun_step_ctx* ctx) {
+  return srvrun_table_full(ctx->st) || srvrun_pool_full(ctx);
+}
+
+/* Slot i may compete: busy (a freed slot's stale last_ms must never make
+ * it look "oldest") and on listener aux (eviction stays in its share). */
+static int srvrun_evict_eligible(const srvrun_state* st, usz i, int aux) {
+  return srvrun_slot_busy(&st->conns[i]) && st->conns[i].aux == aux;
+}
+
+/* 1 if slot i beats the best-so-far eviction candidate: only an eligible
+ * slot competes at all, and among those the smallest last_ms wins. */
+static int srvrun_evict_prefer(
+    const srvrun_state* st, usz i, int best, int aux) {
+  if (!srvrun_evict_eligible(st, i, aux)) {
     return 0;
   }
   return best < 0 || st->conns[i].last_ms < st->conns[best].last_ms;
 }
 
-/* The oldest busy slot, -1 if none is busy. Whether it is idle enough to
- * actually evict is the caller's grace check -- the oldest busy slot being
+/* The oldest busy slot on listener aux, -1 if none. Whether it is idle enough
+ * to actually evict is the caller's grace check -- the oldest busy slot being
  * under the grace floor means no slot at all is over it. */
-static int srvrun_evict_candidate(const srvrun_state* st) {
+static int srvrun_evict_candidate(const srvrun_state* st, int aux) {
   int best = -1;
   for (usz i = 0; i < WIRED_CONNTABLE_CAP; i++) {
-    if (srvrun_evict_prefer(st, i, best)) {
+    if (srvrun_evict_prefer(st, i, best, aux)) {
       best = (int)i;
     }
   }
@@ -72,10 +86,10 @@ static int srvrun_evict_grace_ok(const srvrun_step_ctx* ctx, int cand) {
 
 /* Eviction applies only when a datagram eligible to open a connection at
  * all (fresh Initial, sane DCID, no shutdown pending -- the same gate the
- * normal claim uses) found the table genuinely full. */
+ * normal claim uses) found the table -- or its listener's share -- full. */
 static int srvrun_evict_applies(
     const srvrun_step_ctx* ctx, wired_span dcid, int is_initial) {
-  return !srvrun_claim_refused(dcid, is_initial) && srvrun_table_full(ctx->st);
+  return !srvrun_claim_refused(dcid, is_initial) && srvrun_evict_full(ctx);
 }
 
 /* Full-table fallback for a new client's Initial: free the oldest slot idle
@@ -90,7 +104,7 @@ int srvrun_evict_for_initial(
   if (!srvrun_evict_applies(ctx, dcid, is_initial)) {
     return -1;
   }
-  cand = srvrun_evict_candidate(ctx->st);
+  cand = srvrun_evict_candidate(ctx->st, srvrun_rx_aux(ctx->cfg));
   if (!srvrun_evict_grace_ok(ctx, cand)) {
     return -1;
   }

@@ -1,0 +1,22 @@
+#ifndef APP_HTTP3_SERVER_SRVRUN_SRVRUN_IMPL_AUX_H
+#define APP_HTTP3_SERVER_SRVRUN_SRVRUN_IMPL_AUX_H
+
+/* Internal to srvrun: the aux listener (wired_srvrun_opt.aux_port) and its
+ * share of the connection slots (srvrun_aux.c). */
+
+#include "app/http3/server/srvrun/srvrun_impl_protos4.h"
+#include "transport/io/socket/poll/wait.h"
+
+/* Open opt->aux_port, 0 when aux_conns is out of range or the bind fails;
+ * 1 when the batch being served arrived on it; the fds a wait covers
+ * ({fd, pref_fd?, aux_fd?}), their count returned. */
+int srvrun_aux_listen(srvrun_cfg* cfg, const wired_srvrun_opt* opt);
+int srvrun_rx_aux(const srvrun_cfg* cfg);
+usz srvrun_listen_fds(const srvrun_cfg* cfg, i64 fds[POLL_WAIT_MAX]);
+/* A listener's share of the slots (aux: aux_cap, main: the rest); 1 when
+ * the share of the listener ctx's batch arrived on is all live (always 0
+ * without an aux listener). */
+usz srvrun_pool_cap(const wired_srvrun_env* env, int aux);
+int srvrun_pool_full(const srvrun_step_ctx* ctx);
+
+#endif

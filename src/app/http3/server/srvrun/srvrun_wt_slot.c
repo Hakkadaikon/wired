@@ -157,10 +157,17 @@ usz srvrun_wt_active_total(const wired_srvrun_env* env) {
   return n;
 }
 
-/* RFC 9114 10.5.2: 1 if a new session cannot open -- c's own slots are all
- * taken, or SRVRUN_MAX_WT_SESSIONS_GLOBAL is reached server-wide. */
+/* c holds no more sessions: every slot taken, or an aux connection
+ * (wired_srvrun_opt.aux_conns) already holds its one. */
+static int srvrun_wt_conn_full(const srvrun_conn* c) {
+  return srvrun_wt_free_slot(c) < 0 || (c->aux && srvrun_wt_active_on(c) > 0);
+}
+
+/* RFC 9114 10.5.2: 1 if a new session cannot open -- c is full
+ * (srvrun_wt_conn_full), or SRVRUN_MAX_WT_SESSIONS_GLOBAL is reached
+ * server-wide. */
 int srvrun_wt_no_room(const srvrun_cfg* cfg, const srvrun_conn* c) {
-  return srvrun_wt_free_slot(c) < 0 ||
+  return srvrun_wt_conn_full(c) ||
          srvrun_wt_active_total(cfg->env) >= SRVRUN_MAX_WT_SESSIONS_GLOBAL ||
          c->wt_sess_window_count >= SRVRUN_MAX_WT_SESSIONS_PER_WINDOW;
 }
