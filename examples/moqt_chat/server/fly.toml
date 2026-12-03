@@ -9,19 +9,20 @@ primary_region = "nrt"
   PUBLIC_HOST = "wired-moqt-chat.duckdns.org"
   WIRED_ALLOWED_ORIGINS = "https://hakkadaikon.github.io"
 
-# UDP 443 on both sides (Fly may not translate UDP ports). Always on: a
+# UDP 4433 on both sides: Fly does not translate UDP ports, and its docs
+# warn that HTTP/3 on udp 443 does not work as expected. Always on: a
 # stopped machine cannot be woken by UDP. Needs a dedicated IPv4
 # (`fly ips allocate-v4`); the DuckDNS name carries only that A record.
 # On the first deploy, run the cert workflow before `fly deploy`.
 [[services]]
   protocol = "udp"
-  internal_port = 443
+  internal_port = 4433
   auto_stop_machines = "off"
   auto_start_machines = false
   min_machines_running = 1
 
   [[services.ports]]
-    port = 443
+    port = 4433
 
 # Secrets hold base64 PEM; the cert workflow sets them.
 [[files]]
