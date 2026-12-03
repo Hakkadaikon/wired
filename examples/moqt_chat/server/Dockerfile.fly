@@ -2,11 +2,12 @@
 # same scratch image as Dockerfile, binary + CA bundle only, no shell.
 # Every setting comes from the environment: fly.toml [env] (WIRED_BIND,
 # WIRED_NO_DF, WIRED_CERT, WIRED_KEY, WIRED_ALLOWED_ORIGINS) and the deploy
-# workflow's --env (WIRED_PORT, WIRED_PUBLIC_URL). WIRED_BIND names
-# fly-global-services, which the server looks up in /etc/hosts itself: Fly
-# routes UDP only to a socket bound to that per-machine address. The
-# certificate and key come from Fly secrets as files under /certs (fly.toml
-# [[files]]); .github/workflows/moqt-chat-cert.yml renews them.
+# workflow's --env (WIRED_PORT, WIRED_LOBBY_PORT, WIRED_PUBLIC_URL).
+# WIRED_BIND names fly-global-services, which the server looks up in
+# /etc/hosts itself: Fly routes UDP only to a socket bound to that
+# per-machine address. The certificate and key come from Fly secrets as
+# files under /certs (fly.toml [[files]]);
+# .github/workflows/moqt-chat-cert.yml renews them.
 # .github/workflows/moqt-chat-deploy.yml builds the binary and deploys; a
 # manual deploy is that workflow's workflow_dispatch. A bare `fly deploy`
 # passes no WIRED_PUBLIC_URL (and leaves fly.toml's port unrewritten), so

@@ -30,8 +30,11 @@ services:
     # the URL browsers connect to (the NIP-98 "u"); `just up` derives it
     # from the SAN unless WIRED_PUBLIC_URL is set. NIP-05 lookups use the
     # image's CA bundle and the host's first resolv.conf nameserver.
+    # --lobby-port 4434 matches the frontend's default NEXT_PUBLIC_LOBBY_URL.
     command:
       - --san-ipv4
       - ${WIRED_SAN_IPV4:-127.0.0.1}
       - --public-url
       - ${WIRED_PUBLIC_URL:-https://127.0.0.1:4433}
+      - --lobby-port
+      - "4434"

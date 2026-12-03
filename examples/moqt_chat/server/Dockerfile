@@ -16,6 +16,6 @@ FROM scratch
 COPY --from=ca /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 COPY examples/moqt_chat/server/wired_server /wired_server
 
-EXPOSE 4433/udp
+EXPOSE 4433/udp 4434/udp
 
 ENTRYPOINT ["/wired_server"]

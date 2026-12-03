@@ -51,10 +51,13 @@ jobs:
           # the hosted server (moqt-chat-deploy.yml, same repository variables)
           MOQT_CHAT_HOST: ${{ vars.MOQT_CHAT_HOST }}
           MOQT_CHAT_PORT: ${{ vars.MOQT_CHAT_PORT }}
+          MOQT_CHAT_LOBBY_PORT: ${{ vars.MOQT_CHAT_LOBBY_PORT }}
           NEXT_PUBLIC_DEFAULT_URL: https://${{ vars.MOQT_CHAT_HOST }}:${{ vars.MOQT_CHAT_PORT }}/
+          NEXT_PUBLIC_LOBBY_URL: https://${{ vars.MOQT_CHAT_HOST }}:${{ vars.MOQT_CHAT_LOBBY_PORT }}/
         run: |
           : "${MOQT_CHAT_HOST:?repository variable MOQT_CHAT_HOST is not set}"
           : "${MOQT_CHAT_PORT:?repository variable MOQT_CHAT_PORT is not set}"
+          : "${MOQT_CHAT_LOBBY_PORT:?repository variable MOQT_CHAT_LOBBY_PORT is not set}"
           pnpm install --frozen-lockfile
           pnpm build
 

@@ -3,9 +3,10 @@
 # main touches what goes into the binary or the image, by hand
 # (workflow_dispatch), and from moqt-chat-cert.yml after it stages a new
 # certificate (workflow_call), so every machine restart is a full deploy
-# that carries the variables below. The port and public URL come from the
-# repository variables MOQT_CHAT_HOST / MOQT_CHAT_PORT; the rest of the
-# server's settings live in fly.toml [env].
+# that carries the variables below. The ports and public URL come from the
+# repository variables MOQT_CHAT_HOST / MOQT_CHAT_PORT /
+# MOQT_CHAT_LOBBY_PORT; the rest of the server's settings live in fly.toml
+# [env].
 name: moqt_chat deploy
 
 on:
@@ -43,17 +44,26 @@ jobs:
     env:
       HOST: ${{ vars.MOQT_CHAT_HOST }}
       PORT: ${{ vars.MOQT_CHAT_PORT }}
+      LOBBY_PORT: ${{ vars.MOQT_CHAT_LOBBY_PORT }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # clang/ninja and flyctl both come from flake.lock.
       - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
       - name: Check the variables
         run: |
-          case "$PORT" in
-            '' | 0* | *[!0-9]*) echo "MOQT_CHAT_PORT: not a port: $PORT" >&2; exit 1 ;;
-          esac
-          if [ "${#PORT}" -gt 5 ] || [ "$PORT" -gt 65535 ]; then
-            echo "MOQT_CHAT_PORT: not a port: $PORT" >&2
+          check_port() {
+            case "$2" in
+              '' | 0* | *[!0-9]*) echo "$1: not a port: $2" >&2; exit 1 ;;
+            esac
+            if [ "${#2}" -gt 5 ] || [ "$2" -gt 65535 ]; then
+              echo "$1: not a port: $2" >&2
+              exit 1
+            fi
+          }
+          check_port MOQT_CHAT_PORT "$PORT"
+          check_port MOQT_CHAT_LOBBY_PORT "$LOBBY_PORT"
+          if [ "$LOBBY_PORT" = "$PORT" ]; then
+            echo "MOQT_CHAT_LOBBY_PORT: same as MOQT_CHAT_PORT: $PORT" >&2
             exit 1
           fi
           case "$HOST" in
@@ -61,13 +71,21 @@ jobs:
           esac
       - name: Build wired_server
         run: nix develop -c just ninja examples/moqt_chat/server/wired_server
-      # Fly does not translate UDP ports: the service listens on the same
-      # port it is reached on, so both lines follow MOQT_CHAT_PORT.
-      - name: Point fly.toml's UDP service at MOQT_CHAT_PORT
+      # Fly does not translate UDP ports: each service listens on the same
+      # port it is reached on, so both of its lines take one value -- the
+      # first [[services]] MOQT_CHAT_PORT, the second MOQT_CHAT_LOBBY_PORT.
+      # The ports differ (checked above), so each count is one service's.
+      - name: Point fly.toml's UDP services at the two ports
         working-directory: examples/moqt_chat/server
         run: |
-          sed -i -E "s/^( *(internal_port|port) = )[0-9]+\$/\\1$PORT/" fly.toml
+          awk -v main="$PORT" -v lobby="$LOBBY_PORT" '
+            /^\[\[services\]\]$/ { n++ }
+            /^ *(internal_port|port) = [0-9]+$/ { sub(/[0-9]+$/, n == 1 ? main : lobby) }
+            { print }
+          ' fly.toml > fly.toml.new
+          mv fly.toml.new fly.toml
           test "$(grep -cE "^ *(internal_port|port) = $PORT\$" fly.toml)" = 2
+          test "$(grep -cE "^ *(internal_port|port) = $LOBBY_PORT\$" fly.toml)" = 2
       # Also applies secrets moqt-chat-cert.yml staged.
       - name: Deploy
         working-directory: examples/moqt_chat/server
@@ -76,4 +94,5 @@ jobs:
         run: |
           nix develop ../../..#deploy -c flyctl deploy --remote-only \
             --env "WIRED_PORT=$PORT" \
+            --env "WIRED_LOBBY_PORT=$LOBBY_PORT" \
             --env "WIRED_PUBLIC_URL=https://$HOST:$PORT"
