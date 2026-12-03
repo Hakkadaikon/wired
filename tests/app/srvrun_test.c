@@ -26546,7 +26546,7 @@ static void test_srvrun_reset_flood_window_resets_count(void) {
   CHECK(c.closing == 0);
 }
 
-/* RFC 9114 10.5.2 (V-0451): SRVRUN_MAX_WT_SESSIONS_GLOBAL bounds the
+/* RFC 9114 10.5.2 (V-0451): WIRED_CONNTABLE_CAP bounds the
  * Extended CONNECT sessions open across ALL connections, on top of the
  * per-connection SRVRUN_MAX_WT_SESSIONS. With cap-1 sessions open
  * elsewhere the next CONNECT is accepted (reaching the cap); the one after
@@ -26570,10 +26570,10 @@ static void test_srvrun_connect_concurrency_limit_enforced(void) {
   conntable_init(table, WIRED_CONNTABLE_CAP);
   sr_make_confirmed_conn(&conns[0], &f, &ob);
   /* cap-1 sessions already open on the other connections */
-  for (int i = 1; other < SRVRUN_MAX_WT_SESSIONS_GLOBAL - 1; i++) {
+  for (int i = 1; other < WIRED_CONNTABLE_CAP - 1; i++) {
     conns[i].wt_active = 1;
     other++;
-    if (other < SRVRUN_MAX_WT_SESSIONS_GLOBAL - 1) {
+    if (other < WIRED_CONNTABLE_CAP - 1) {
       conns[i].wt1_active = 1;
       other++;
     }
@@ -29027,13 +29027,31 @@ static void test_srvrun_wt_drain_session_closed_refused(void) {
   CHECK(wired_server_wt_drain_session(&c->wt) == 0);
 }
 
+/* An aux connection holds one session (srvrun_wt_conn_full), so once that
+ * session ends the connection closes with H3_NO_ERROR and its slot frees;
+ * a main-port connection stays up for its next session. */
+static void test_srvrun_wt_aux_session_end_closes_conn(void) {
+  struct lp_fix f;
+  u8            obuf[1024];
+  wired_obuf    ob  = obuf_of(obuf, sizeof obuf);
+  srvrun_cfg    cfg = sr_wt_send_cfg();
+  srvrun_conn*  c   = sr_wtsend_fixture(&f, &ob);
+  srvrun_close_wt_session_slot(&cfg, c, 0, WTERR_SESSION_GONE);
+  CHECK(c->closing == 0);
+  c      = sr_wtsend_fixture(&f, &ob);
+  c->aux = 1;
+  srvrun_close_wt_session_slot(&cfg, c, 0, WTERR_SESSION_GONE);
+  CHECK(c->closing == 1 && c->close_pln != 0);
+  c->aux = 0;
+}
+
 /* wired_server_wt_occupancy on an empty env: nothing open, caps reported. */
 static void test_srvrun_wt_occupancy_empty(void) {
   wired_wt_occupancy u;
   sr_reset_global_table();
   CHECK(wired_server_wt_occupancy(&u) == 1);
   CHECK(u.sessions == 0 && u.peer_streams == 0);
-  CHECK(u.sessions_cap == SRVRUN_MAX_WT_SESSIONS_GLOBAL);
+  CHECK(u.sessions_cap == WIRED_CONNTABLE_CAP);
   CHECK(
       u.peer_streams_cap ==
       WIRED_CONNTABLE_CAP *
@@ -33542,6 +33560,7 @@ void test_srvrun(void) {
   test_srvrun_wt_drain_session_sends_once();
   test_srvrun_wt_drain_session_unknown_refused();
   test_srvrun_wt_drain_session_closed_refused();
+  test_srvrun_wt_aux_session_end_closes_conn();
   test_srvrun_wt_occupancy_empty();
   test_srvrun_wt_occupancy_counts_open();
   test_srvrun_wt_occupancy_main_pool();

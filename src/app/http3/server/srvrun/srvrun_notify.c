@@ -42,6 +42,7 @@ void srvrun_close_wt_session_slot(
    * "never initialized" by state alone). */
   *srvrun_wt_active_slot(c, sidx) = 0;
   srvrun_wt_slot(c, sidx)->gen    = 0; /* every wired_wt_ref to it is stale */
+  srvrun_aux_session_ended(cfg, c);
 }
 
 /* draft-ietf-webtrans-http3-15 SS5.6 / RFC 9297 SS3.2: the CONNECT stream's

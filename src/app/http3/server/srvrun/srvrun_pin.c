@@ -104,13 +104,7 @@ static void srvrun_env_take(
   env->no_df                   = opt->no_df;
 }
 
-/* Close the run's sockets once its loop returns: they are SO_REUSEPORT, so
- * one left open after shutdown would keep taking a share of the port's
- * packets from a later run on the same port, and nobody reads it. A
- * steered socket is the one exception -- srvsteer owns it (closing it here
- * would, in thread mode, drop it out of the live group and remap the
- * remaining workers' indices, and leave srvsteer_close to close a reused
- * fd number). */
+/* Close *fd if open and mark it closed. */
 static void srvrun_close_fd(i64* fd) {
   if (*fd) {
     wired_udp_close(*fd);
@@ -118,6 +112,13 @@ static void srvrun_close_fd(i64* fd) {
   }
 }
 
+/* Close the run's sockets once its loop returns: they are SO_REUSEPORT, so
+ * one left open after shutdown would keep taking a share of the port's
+ * packets from a later run on the same port, and nobody reads it. A
+ * steered socket is the one exception -- srvsteer owns it (closing it here
+ * would, in thread mode, drop it out of the live group and remap the
+ * remaining workers' indices, and leave srvsteer_close to close a reused
+ * fd number). */
 void srvrun_close_listen(srvrun_cfg* cfg) {
   if (!srvsteer_owned(cfg->fd)) {
     wired_udp_close(cfg->fd);

@@ -166,8 +166,9 @@ usz srvrun_wt_active_pool(const wired_srvrun_env* env, int aux) {
 
 /* RFC 9114 10.5.2: 1 if a new session cannot open -- c is full
  * (srvrun_wt_conn_full), or c's listener holds its share
- * (srvrun_pool_cap) of SRVRUN_MAX_WT_SESSIONS_GLOBAL, so one listener's
- * sessions never starve the other's. */
+ * (srvrun_pool_cap) of WIRED_CONNTABLE_CAP sessions across all connections
+ * -- one per slot on average, each costing per-step CPU -- so one
+ * listener's sessions never starve the other's. */
 int srvrun_wt_no_room(const srvrun_cfg* cfg, const srvrun_conn* c) {
   return srvrun_wt_conn_full(c) ||
          srvrun_wt_active_pool(cfg->env, c->aux) >=

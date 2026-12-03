@@ -584,8 +584,9 @@ typedef struct {
   /** queued HTTP Datagrams a full send ring dropped for another
    * connection's (wired_server_wt_send_datagram_to): never sent */
   u64 datagrams_evicted;
-  /** new wired_srvrun_opt.aux_port connections refused because that
-   * listener's share was full (or a shutdown was draining) */
+  /** Initial datagrams on wired_srvrun_opt.aux_port refused because that
+   * listener's share was full (or a shutdown was draining) -- a client
+   * retrying its Initial counts once per datagram, not per connection */
   u64 aux_refused;
 } wired_srvrun_wt_usage;
 

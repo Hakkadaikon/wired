@@ -68,6 +68,15 @@ usz srvrun_listen_fds(const srvrun_cfg* cfg, i64 fds[POLL_WAIT_MAX]) {
       fds, srvrun_fd_put(fds, 1, cfg->env->pref_fd), cfg->env->aux_fd);
 }
 
+/* An aux connection holds one WebTransport session (srvrun_wt_conn_full),
+ * so once it ends -- either side -- close the connection (H3_NO_ERROR)
+ * and free its slot now, not after idle eviction. */
+void srvrun_aux_session_ended(const srvrun_cfg* cfg, srvrun_conn* c) {
+  if (c->aux) {
+    srvrun_send_app_close(cfg, c, H3_NO_ERROR, wired_span_of(0, 0));
+  }
+}
+
 int wired_server_wt_aux(wired_wt_session* s) {
   srvrun_conn* c = srvrun_session_conn(s);
   return c && c->aux;

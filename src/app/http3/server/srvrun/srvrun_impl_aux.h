@@ -21,4 +21,7 @@ int srvrun_pool_full(const srvrun_step_ctx* ctx);
 /* Active WT sessions on listener aux's connections (srvrun_wt_slot.c). */
 usz srvrun_wt_active_pool(const wired_srvrun_env* env, int aux);
 
+/* c's WT session ended: an aux connection closes with it. */
+void srvrun_aux_session_ended(const srvrun_cfg* cfg, srvrun_conn* c);
+
 #endif

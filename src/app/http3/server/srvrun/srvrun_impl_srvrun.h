@@ -53,16 +53,6 @@
 #define SRVRUN_CLOSE_PL_MAX \
   (MIN_INITIAL_DATAGRAM - (5 + WIRED_MAX_CID_LEN) - GCM_TAG)
 
-/* RFC 9114 10.5.2: WebTransport (Extended CONNECT) sessions open across ALL
- * connections at once, on top of the per-connection SRVRUN_MAX_WT_SESSIONS.
- * One per connection slot on average -- half the structural ceiling of
- * WIRED_CONNTABLE_CAP * SRVRUN_MAX_WT_SESSIONS. Every open session costs
- * per-step CPU (srvrun_on_step walks each active slot's stream offers,
- * datagram queue and capsule scratch every step), so the aggregate stays
- * bounded no matter how many peers each open two; a CONNECT past this cap
- * gets the same 429 + H3_REQUEST_REJECTED as a per-connection-full one. */
-#define SRVRUN_MAX_WT_SESSIONS_GLOBAL WIRED_CONNTABLE_CAP
-
 /* RFC 9114 8.1/10.5 (CVE-2023-44487-class rapid reset): a connection that
  * sends more than this many RESET_STREAM/STOP_SENDING frames inside one
  * SRVRUN_RESET_WINDOW_MS fixed window is closed with H3_EXCESSIVE_LOAD.
