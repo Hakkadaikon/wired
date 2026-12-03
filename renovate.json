@@ -12,6 +12,23 @@
   "automerge": true,
   "automergeType": "pr",
   "platformAutomerge": false,
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "acme.sh pinned by tag and commit in the moqt_chat cert workflow",
+      "managerFilePatterns": ["/^\\.github/workflows/moqt-chat-cert\\.yml$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s+ACME_VERSION: (?<currentValue>\\S+)\\s+ACME_DIGEST: (?<currentDigest>[0-9a-f]{40})"
+      ]
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "acme.sh runs with the DuckDNS and Fly tokens: review each bump",
+      "matchDepNames": ["acmesh-official/acme.sh"],
+      "automerge": false
+    }
+  ],
   "nix": {
     "enabled": true,
     "lockFileMaintenance": {

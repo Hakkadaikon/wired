@@ -1,0 +1,59 @@
+# Issues a Let's Encrypt ECDSA P-256 certificate for the hosted moqt_chat
+# server (examples/moqt_chat/server/fly.toml) by DNS-01 on DuckDNS, and
+# stores it as Fly secrets. Setting a secret restarts the machine (rooms
+# drop), which then serves the new certificate. A fresh certificate twice a
+# month keeps no state between runs and leaves a retry inside even a
+# 45-day lifetime.
+name: moqt_chat cert
+
+on:
+  schedule:
+    - cron: "0 18 1,15 * *" # 03:00 JST on the 2nd and 16th
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: moqt-chat-cert
+  cancel-in-progress: false
+
+env:
+  HOST: wired-moqt-chat.duckdns.org
+  FLY_APP: wired-moqt-chat
+  # renovate: datasource=github-tags depName=acmesh-official/acme.sh
+  ACME_VERSION: 3.1.6
+  ACME_DIGEST: 807da6498377ee5e0cf43a78091f46f12dc59a89
+
+jobs:
+  renew:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # flyctl comes from flake.lock (`nix develop .#deploy`), so its version
+      # is pinned and moves only with Renovate's lock maintenance.
+      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+      - name: Install acme.sh
+        run: |
+          git clone -q --depth 1 --branch "$ACME_VERSION" \
+            https://github.com/acmesh-official/acme.sh "$RUNNER_TEMP/acme.sh"
+          test "$(git -C "$RUNNER_TEMP/acme.sh" rev-parse HEAD)" = "$ACME_DIGEST"
+      - name: Issue the certificate (DNS-01 on DuckDNS)
+        working-directory: ${{ runner.temp }}/acme.sh
+        env:
+          DuckDNS_Token: ${{ secrets.DUCKDNS_TOKEN }}
+        run: |
+          ./acme.sh --issue --server letsencrypt --dns dns_duckdns \
+            -d "$HOST" --keylength ec-256 --dnssleep 60 \
+            --home "$RUNNER_TEMP/acme-home" --nocron
+      - name: Store it as Fly secrets
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          d="$RUNNER_TEMP/acme-home/${HOST}_ecc"
+          # stdin, not argv, so the key never shows in a process list
+          {
+            printf 'TLS_CERT_B64=%s\n' "$(base64 -w0 "$d/fullchain.cer")"
+            printf 'TLS_KEY_B64=%s\n' "$(base64 -w0 "$d/$HOST.key")"
+          } | nix develop .#deploy -c flyctl secrets import -a "$FLY_APP"
