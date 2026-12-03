@@ -22,6 +22,13 @@ CPU) and takes three TLS handshakes.
 - `--bind a.b.c.d` makes the UDP sockets listen on one IPv4 address
   instead of every address, so replies leave from that address. Some hosts
   need this: Fly.io delivers UDP only to its `fly-global-services` address.
+- `--no-df` clears the IPv4 Don't Fragment (DF) bit on those sockets and
+  keeps every UDP payload at most 1200 bytes (no path MTU probing). That is
+  a 1228-byte IPv4 packet, so on a path whose MTU is smaller the packet
+  arrives only because routers fragment it, which RFC 9000 section 14
+  forbids. It is an opt-in deviation for a path that silently drops large
+  DF datagrams, as Fly.io's UDP egress does. It cannot be combined with
+  `--ifindex` (AF_XDP always sets DF).
 - `wired_srvdriver_run(&id, h, obs, &opt)` starts the driver `opt.kind`
   names: a single process, `--workers N` forked processes, `--cores 0,1` (one
   thread per listed CPU), or `--ifindex` AF_XDP. AF_XDP is selected with

@@ -35,6 +35,7 @@ QUIC + TLS 1.3 handshake against this server and received `HTTP/3 200`.
 |---|---|---|
 | `--port N` | `4433` | UDP port |
 | `--bind a.b.c.d` | `::` (dual-stack) | bind the listening sockets to this IPv4 address only; replies leave from it. A malformed address is a usage error |
+| `--no-df` | off (DF set) | clear the IPv4 DF bit on the listening sockets and keep UDP payloads at most 1200 bytes (no PMTU probing); on a path with an MTU under 1228 bytes this relies on IP fragmentation, an opt-in RFC 9000 14 deviation for paths that silently drop large DF datagrams. A usage error with `--ifindex` |
 | `--root DIR` | off | static file mode (absent: message-log demo) |
 | `--index NAME` | `index.html` | index file for directory requests |
 | `--access-log PATH` | off | one line per request: `METHOD PATH STATUS BYTES` |
