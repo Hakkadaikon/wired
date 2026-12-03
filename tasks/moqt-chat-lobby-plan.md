@@ -102,7 +102,7 @@ Without `aux_port` nothing changes (all `aux=0`, `srvrun_pool_full` 0).
 
 **Files:** Modify `src/app/moqt/run/moqtrun.h` (doc of `wired_moqt_publish_blob`), `moqtrun_asm.c` (only if a test fails), `guide/src/content/docs/{en,ja}/moqt/publish.mdx` (drop "once at boot" / 「起動時に一度だけ」). Test: `tests/app/moqtrun_test.c`.
 
-**Interfaces:** signature unchanged. Contract: may be called again with the same name and alias; later subscribers get the new framed bytes; peers already sent are not re-sent; a failed call keeps the previous bytes; the previous `wire` must stay valid while an earlier send may hold it as a view (callers alternate two buffers).
+**Interfaces:** signature unchanged. Contract: may be called again with the same name and alias; later subscribers get the new framed bytes; peers already sent are not re-sent; a failed call keeps the previous bytes; the send path copies the framed bytes (wired_moqraw_io), so one wire buffer is enough.
 
 - [ ] **Step 1: Tests**
   - `test_moqtrun_blob_republish_later_subscriber_gets_new`: `moqtrun_test_publish_small_blob(hub,100)`, subscribe `SESS_A`; re-publish "movie" alias 8 with 100 bytes of 0x5a into `g_test_wire2` -> `wl2 > 100`; subscribe `SESS_B`; `moqtrun_test_count_kind(4)==2`; last send `s==SESS_B`, `payload_len==wl2`, `ct_diffn(payload,g_test_wire2,wl2)==0`; SUBSCRIBE_OK alias 8.
@@ -161,7 +161,7 @@ Rules:
 - `chatroom_pend_due`: a lobby entry is due at `opened_ms + CHATROOM_LOBBY_MS` -> `t->close(ctx,s,CHATROOM_NO_ERROR,empty)` and drop; no SETUP timeout for lobby entries.
 - `chatroom_authorize_sub`: lobby session -> `chatroom_lobby_track(name)`; else `chatroom_room_of(...) && name != "status"`. PUBLISH / PUBLISH_NAMESPACE / SUBSCRIBE_NAMESPACE already refuse non-members.
 - `chat_rooms_opened(s,path)` passes `wired_server_wt_aux(s)`.
-- `chat_rooms_step` after `chatroom_tick`: `chatroom_stats`; if `chatroom_lobby_changed` -> `wired_moqt_publish_blob(hub, "status", CHATROOM_LOBBY_ALIAS, ev, wire[k ^= 1])` with `static u8 wire[2][MOQDATA_BLOB_WIRE_CAP(CHATROOM_LOBBY_EVENT_MAX)]`; the first step publishes 0/3 0/12.
+- `chat_rooms_step` after `chatroom_tick`: `chatroom_stats`; if `chatroom_lobby_changed` -> `wired_moqt_publish_blob(hub, "status", CHATROOM_LOBBY_ALIAS, ev, wire)` with `static u8 wire[MOQDATA_BLOB_WIRE_CAP(CHATROOM_LOBBY_EVENT_MAX)]`; the first step publishes 0/3 0/12.
 - `chat_lobby_flags`: `--lobby-port` (default 0) -> `run->aux_port`, `run->aux_conns = port ? CHATROOM_LOBBY_CONNS : 0`, log `moqt lobby: port <N>`; called from `run_setup` with `opt->port`.
 - `chat_rooms_log` appends `chatroom_lobby_log(..., tab.lobby_opened, wired_server_wt_usage().aux_refused)` before `\n`.
 
