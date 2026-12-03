@@ -23,6 +23,7 @@ MoQT のドラフトには既存の日本語訳がない。表記は guide の�
 | announcer | 告知元 | 台帳 |
 | relay | リレー | guide |
 | hub | ハブ | guide。wired のリレーの実装名 |
+| lobby | ロビー | moqt_chat。ルームの外のページがハブの使用状況を読む受け口 |
 | namespace | 名前空間 | guide |
 | delivery timeout | 配送のタイムアウト | guide |
 | track switching | Track 切り替え | 台帳 |

@@ -29,6 +29,16 @@
 
 ページの URL に `?ns=0` を付けると、RNNoise のノイズ抑制を切った状態で始まる。e2e のハーネスはこれを使う。
 
+参加の画面の見出し "Join the room" の下に、ハブの使用状況を "Rooms 1/3" と "Talking 2/12" の形で出す(`lobbyStats.tsx`)。値はハブのロビーから読む([MoQT の使い方 2.4](wire.md#24-ロビー))。
+
+| 項目 | 動作 |
+|---|---|
+| 接続先 | `NEXT_PUBLIC_LOBBY_URL`(3 章)に `?lobby=1` を足した URL。この URL は "Server URL" とは別で、パスを付けない |
+| 証明書ハッシュ | ロビーの URL のホスト名が "Server URL" のホスト名と同じで、"Certificate hash (SHA-256)" が 32 バイトの正しい値のときだけ、そのハッシュを使う |
+| 読む間隔 | 表示した直後、30 秒ごと(`LOBBY_POLL_MS`)、ページが見える状態に戻ったとき。ページが隠れている間は読まず、前の読み込みが終わるまで次を始めない。ハッシュが変わったときだけ読み直しを最初から始め、URL やハッシュの入力の途中では始め直さない |
+| 1 回の読み込み | WebTransport のセッションを 1 つ開き、SETUP のあとに `status` を SUBSCRIBE して、最初の Object のイベントを読んで閉じる(`lobbyClient.ts`)。5 秒(`LOBBY_TIMEOUT_MS`)で打ち切る |
+| 読めないとき | 失敗、タイムアウト、不正なイベント(kind が 20312 でない、数が上限を超える、上限が 0)では、数の代わりに "—" を出す |
+
 ### 2.1 ルームを作る、リンクで入る
 
 ルームはページの URL で決まる(`roomLink.ts`)。ビルドの設定は要らない。
@@ -119,7 +129,7 @@
 
 `http://localhost` はスキームによらず secure context なので、開発サーバーからも WebTransport で接続できる。
 
-GitHub Pages のサイトはルートに Doxygen の API リファレンス、`/guide/` にガイド、`/moqt_chat/` にこのフロントエンドを置く。ビルドでは `NEXT_PUBLIC_BASE_PATH=/wired/moqt_chat` を渡す。GitHub Pages は静的ファイルだけを配信するので、`wired_server` は別のホストで動かす。参加画面のサーバー URL の初期値は `NEXT_PUBLIC_DEFAULT_URL` で決まり、未指定なら `https://localhost:4433/` になる。値はビルド時に埋め込まれる。前回の訪問で保存した URL があれば、そちらが優先される。サーバーが CA 署名の証明書を使うなら、証明書ハッシュは空のままで参加できる。自己署名の証明書のフィンガープリントは UTC の日が変わると変わるので、その場合は公開ページからも毎回入れる。
+GitHub Pages のサイトはルートに Doxygen の API リファレンス、`/guide/` にガイド、`/moqt_chat/` にこのフロントエンドを置く。ビルドでは `NEXT_PUBLIC_BASE_PATH=/wired/moqt_chat` を渡す。GitHub Pages は静的ファイルだけを配信するので、`wired_server` は別のホストで動かす。参加画面のサーバー URL の初期値は `NEXT_PUBLIC_DEFAULT_URL` で決まり、未指定なら `https://localhost:4433/` になる。使用状況を読むロビーの URL(2 章)は `NEXT_PUBLIC_LOBBY_URL` で決まり、未指定なら `https://localhost:4434/` になる。`docs.yml` はどちらもリポジトリの変数から作る([サーバー 1.4](server.md#14-flyio))。値はビルド時に埋め込まれる。前回の訪問で保存した URL があれば、そちらが優先される。サーバーが CA 署名の証明書を使うなら、証明書ハッシュは空のままで参加できる。自己署名の証明書のフィンガープリントは UTC の日が変わると変わるので、その場合は公開ページからも毎回入れる。
 
 ## 4. フォーマット、リント、単体テスト
 

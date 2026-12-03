@@ -93,13 +93,44 @@ Nostr でログインしたクライアントは、接続のたびに NIP-98 の
 | PUBLISH_NAMESPACE | 4 つ以上のフィールドで `wired/moqt_chat/<room>/<id>[/...]`。`<id>` はそのセッションの参加者 ID か、まだだれも使っていない ID(使うと決まる) |
 | SUBSCRIBE_NAMESPACE | 3 つ以上のフィールドで、3 つ目がそのセッションのルーム |
 | PUBLISH | 名前空間がちょうど `wired/moqt_chat/<room>`(3 フィールド)で、Track の名前が `<id>` か `<id>/<種類>`。`<id>` は PUBLISH_NAMESPACE と同じ |
-| SUBSCRIBE、FETCH、TRACK_STATUS | 名前空間が `wired/moqt_chat/<room>/` の下 |
+| SUBSCRIBE、FETCH、TRACK_STATUS | 名前空間が `wired/moqt_chat/<room>/` の下で、Track の名前が `status` でない |
+
+メンバーは `status` という名前の Track を購読できない。ハブが自分で配信するロビーの Track(2.4 節)は名前だけで照らすので、ルームの名前空間の `status` でもロビーのイベントが返るからである。
 
 参加者 ID は、そのセッションが最初に PUBLISH か PUBLISH_NAMESPACE で使ったときに決まる。1 つのセッションが使える ID は 1 つで、閉じると空く。ほかのセッションがルームで使っている ID を名乗ると、ハブはそのセッションを `id-taken` で閉じる。ただし Login required のルームでは、ID を持つセッションと NIP-98 の公開鍵が同じなら、新しいセッションが ID を引き継ぎ、古いセッションを `replaced` で閉じる。ルームが満員のときは、ID を名乗る前の入室の時点で入れ替える。強制終了したブラウザーの古いセッションは、アイドルタイムアウト(30 秒)まで ID を持ち続けるためである。Open のルームでは引き継がない。だれでも入れるので、他人を追い出せてしまう。クライアントは `id-taken` を受けると、空いている次の ID で自動で参加し直す([フロントエンド](frontend.md) 2.1 節)。
 
 ホストが送る 30313(`nostr-30313` の Track)はハブも読む。署名がホストのもので、`a` がそのルームの space、`status` が `ended` で、ルームを作ったあとの最新の 30313 なら、ハブはルームを終える(`room-ended`)。読むのは Subgroup のストリームの Object だけで、データグラムは読まない。
 
 **計画との違い:** 設計の初期案では、PUBLISH の名前空間を `wired/moqt_chat/<room>/<id>` としていた。フロントエンドは名前空間 `wired/moqt_chat/<room>` と Track の名前 `<id>[/<種類>]` で PUBLISH するので、ハブはこの形を許す。また、PUBLISH_NAMESPACE だけでなく PUBLISH でも参加者 ID が決まる。
+
+### 2.4 ロビー
+
+ロビーは、ルームの外のページがハブの使用状況(開いているルームの数と話している人数)を読む受け口である。ハブは `--lobby-port` のポートでロビーのセッションだけを受ける([サーバー 2](server.md#2-設定))。コードは `server/room_lobby.c` にある。
+
+| 項目 | 値 |
+|---|---|
+| 接続先 | `https://<ホスト>:<ロビーのポート>/?lobby=1`。ロビーのポートは `:path` がちょうど `/?lobby=1` の接続だけを受け、ほかは `no-such-room` で閉じる。メインのポートの `/?lobby=1` はルームの接続として扱い、`?room=&host=` がないので `no-such-room` で閉じる |
+| SETUP | AUTHORIZATION TOKEN は要らない。ハブはロビーのセッションのトークンを読まない |
+| 名前空間と Track | 名前空間 `wired/moqt_chat/lobby` の Track `status`。ルーム ID は 22 文字なので、5 文字の `lobby` と重ならない |
+| 許すリクエスト | `status` を指す SUBSCRIBE と TRACK_STATUS。ほかの名前と、PUBLISH、PUBLISH_NAMESPACE、SUBSCRIBE_NAMESPACE は UNAUTHORIZED で拒む。`status` の FETCH も許すが、Object は返らない |
+| TRACK_STATUS | ハブは Track を探す前に許可を判定する。許さない名前には、Track があってもなくても UNAUTHORIZED を返す |
+| Track Alias | 1000(`CHATROOM_LOBBY_ALIAS`)。参加者の Track Alias(0〜37)と重ならない |
+| Object | 1 本の Subgroup のストリームに Object 1 つ。ペイロードは下のイベントの JSON |
+| 配信し直し | ルームの数か人数が変わると、ハブは次のステップで新しいイベントを配信する。すでに受け取ったセッションには送り直さず、同じセッションが SUBSCRIBE し直しても 2 度目は届かない |
+| 時間 | ハブはセッションを開いてから 10 秒(`CHATROOM_LOBBY_MS`)で閉じる。コードは NO_ERROR 0x0 で、理由は空 |
+
+イベントは Nostr のイベントの形を借りた JSON である。ハブが作るので `id` と `sig` はなく、`pubkey` と `content` は空である。
+
+```json
+{"kind":20312,"created_at":1764800000,"pubkey":"","content":"","tags":[["rooms","1","3"],["people","2","12"]]}
+```
+
+| フィールド | 値 |
+|---|---|
+| `kind` | 20312(`CHATROOM_LOBBY_KIND`) |
+| `created_at` | 配信したときのハブの時計(UNIX 時刻の秒) |
+| `rooms` のタグ | 確認中か開いているルームの数と、ルームの上限 3。どちらも 10 進の文字列 |
+| `people` のタグ | それらのルームの人数の合計と、人数の上限 12(4 人 × 3 ルーム) |
 
 ## 3. 名前空間の発見(4.1〜4.2)
 

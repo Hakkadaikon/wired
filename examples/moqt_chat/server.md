@@ -32,8 +32,8 @@ Docker を使わないときは、リポジトリのルートで次を実行す�
 | ベースイメージ | `scratch`。イメージにあるのは `wired_server` と、NIP-05 の確認に使う CA のバンドル(ダイジェストで固定した `alpine:3.24` の `/etc/ssl/certs/ca-certificates.crt`)だけである |
 | バイナリ | `-ffreestanding -nostdlib -static` でリンクした静的バイナリ |
 | ファイルシステム | 起動のときに CA のバンドルと `/etc/resolv.conf`(Docker が用意する)を読む。読めないときは、パスと理由を出して起動しない。自己署名の証明書は起動ごとにメモリで作る |
-| ネットワーク | `network_mode: host`(`server/docker-compose.yml`)。ホストの `4433/udp` で直接待ち受ける |
-| 引数 | `--san-ipv4 ${WIRED_SAN_IPV4:-127.0.0.1} --public-url ${WIRED_PUBLIC_URL:-https://127.0.0.1:4433}`。`just up` は `WIRED_PUBLIC_URL` を `https://<IP SAN>:4433` にする。ドメイン名で接続させるときは `WIRED_PUBLIC_URL` を渡す |
+| ネットワーク | `network_mode: host`(`server/docker-compose.yml`)。ホストの `4433/udp` と、ロビーの `4434/udp` で直接待ち受ける |
+| 引数 | `--san-ipv4 ${WIRED_SAN_IPV4:-127.0.0.1} --public-url ${WIRED_PUBLIC_URL:-https://127.0.0.1:4433} --lobby-port 4434`。ロビーのポートはフロントエンドの `NEXT_PUBLIC_LOBBY_URL` の既定値(`https://localhost:4434/`)に合わせる。`just up` は `WIRED_PUBLIC_URL` を `https://<IP SAN>:4433` にする。ドメイン名で接続させるときは `WIRED_PUBLIC_URL` を渡す |
 
 Docker のブリッジとポートの割り当て(`-p 4433:4433/udp`)では、QUIC のハンドシェイクが終わらない。そのためホストのネットワークを使う。
 
@@ -62,13 +62,13 @@ NAT の内側では、既定の経路のアドレスはプライベートアド�
 | 項目 | 内容 |
 |---|---|
 | イメージ | `server/Dockerfile.fly`。`Dockerfile` と同じ `scratch` に、`wired_server` と CA のバンドルだけを入れる。シェルはない。引数なしで `wired_server` を起動する |
-| 設定 | すべて環境変数で渡す。`fly.toml` の `[env]` に `WIRED_BIND=fly-global-services`、`WIRED_NO_DF=1`、`WIRED_CERT`、`WIRED_KEY`、`WIRED_ALLOWED_ORIGINS` を置く。`WIRED_PORT` と `WIRED_PUBLIC_URL` はワークフローが `flyctl deploy --env` で渡す |
-| リポジトリの変数 | `MOQT_CHAT_HOST`(公開するホスト名)、`MOQT_CHAT_PORT`(UDP のポート)。ワークフローは `fly.toml` の `internal_port` と `port` をこのポートに書き換える。Fly.io は UDP のポートを変換しないので、両方を同じ値にする。Pages のフロントエンドの既定の接続先(`docs.yml`)も同じ変数から作る |
+| 設定 | すべて環境変数で渡す。`fly.toml` の `[env]` に `WIRED_BIND=fly-global-services`、`WIRED_NO_DF=1`、`WIRED_CERT`、`WIRED_KEY`、`WIRED_ALLOWED_ORIGINS` を置く。`WIRED_PORT`、`WIRED_LOBBY_PORT`、`WIRED_PUBLIC_URL` はワークフローが `flyctl deploy --env` で渡す |
+| リポジトリの変数 | `MOQT_CHAT_HOST`(公開するホスト名)、`MOQT_CHAT_PORT`(UDP のポート)、`MOQT_CHAT_LOBBY_PORT`(ロビーの UDP のポート)。ワークフローは 2 つのポートが 1〜65535 で互いに違うことを確かめ、`fly.toml` の 1 つ目の `[[services]]` の `internal_port` と `port` を `MOQT_CHAT_PORT` に、2 つ目を `MOQT_CHAT_LOBBY_PORT` に書き換える。Fly.io は UDP のポートを変換しないので、1 つのサービスの 2 つの値は同じにする。どちらのサービスも `auto_stop_machines = "off"` で、止めない。Pages のフロントエンドの既定の接続先とロビーの URL(`docs.yml`)も同じ変数から作る |
 | シークレット | `FLY_API_TOKEN`(このアプリのデプロイ用トークン)。証明書は `moqt-chat-cert.yml` が `DUCKDNS_TOKEN` で発行し、Fly のシークレット `TLS_CERT_B64` / `TLS_KEY_B64` に入れる。`fly.toml` の `[[files]]` が `/certs` に書き出す |
 | デプロイのきっかけ | `main` への push で、`src/**`、`examples/moqt_chat/server/**`、`justfile`、`scripts/just/**`、`scripts/gen_ninja.sh`、`flake.nix`、`flake.lock`、ワークフロー自身のどれかが変わったとき。手動の実行(`workflow_dispatch`)と、証明書の更新のあとにも走る。デプロイと証明書の更新は並べて走らせず、順に実行する |
 | 証明書の更新 | `moqt-chat-cert.yml` は新しい証明書をシークレットに入れるだけで、マシンを再起動しない(`--stage`)。続けて `moqt-chat-deploy.yml` を呼び出してデプロイする。そのため再起動はいつも、変数を渡したデプロイになる |
 
-変数を変えたあとは、`moqt-chat-deploy.yml` を手動で実行する。Pages の接続先は `docs.yml` が作るので、`main` への push(または `docs.yml` の手動実行)で更新する。
+リポジトリの変数を変えても、どちらのワークフローも走らない。変数(`MOQT_CHAT_LOBBY_PORT` を含む)を変えたあとは、`moqt-chat-deploy.yml` と `docs.yml` の両方を手動で実行する。Pages の接続先は `docs.yml` が作るので、`main` への push でも更新される。
 
 ## 2. 設定
 
@@ -82,6 +82,7 @@ NAT の内側では、既定の経路のアドレスはプライベートアド�
 | `--cert PATH` / `WIRED_CERT` | なし(メモリの自己署名の証明書) | 送る証明書チェーンの PEM。リーフを先頭に置く |
 | `--key PATH` / `WIRED_KEY` | なし | 証明書の P-256 の秘密鍵の PEM。`--cert` と一緒に必要 |
 | `WIRED_ALLOWED_ORIGINS` | なし(すべての Origin を受ける) | カンマ区切りの Origin の一覧(例 `https://chat.example,https://hakkadaikon.github.io`)。ほかの Origin からの WebTransport の CONNECT には 403 を返す(draft-ietf-webtrans-http3-15 3.1) |
+| `--lobby-port N` / `WIRED_LOBBY_PORT` | なし(ロビーを開かない) | ロビー([MoQT の使い方 2.4](wire.md#24-ロビー))を待ち受ける UDP のポート。両方あるときはフラグを使う。1 から 65535 の 10 進数で `--port` と違う値でないと、使い方のエラーで終了する。0 もエラーになるので、ロビーを開かないときはフラグも環境変数も渡さない。起動時に `moqt lobby: port N` と出力する |
 | `--goaway-uri URI` / `WIRED_GOAWAY_URI` | なし(同じ URI に再接続する) | 終了時の GOAWAY に入れる New Session URI。8192 バイトまで |
 | `--public-url URL` / `WIRED_PUBLIC_URL` | なし(必須) | ブラウザーが接続する URL の scheme と authority(例 `https://chat.example:4433`)。NIP-98 の `u` と比べる([MoQT の使い方 2.1](wire.md#21-setup-の-authorization-token))。ないと起動しない |
 | `--nip05-ca PATH` | `/etc/ssl/certs/ca-certificates.crt` | NIP-05 の確認で信頼する CA のバンドルの PEM。読めないときと、使えるルート証明書が 1 つもないときは起動しない |
@@ -122,7 +123,8 @@ cert sha-256 fingerprint: b4:6d:57:7b:de:f6:70:d6:f1:f9:e9:91:c3:a3:6a:db:15:e8:
 |---|---|---|
 | Object のキャッシュ | 1 MiB(`MOQT_CACHE_BYTES`)。全 Track で 1 つの領域を使い、古い Group から丸ごと捨てる | 1 MiB を超える Group(1 MiB を超える添付ファイル)はキャッシュしない。途中参加の履歴にも入らない |
 | ルーム | 3(`WIRED_MOQT_CHAT_MAX_ROOMS`)、1 つのルームに 4 人 | 4 つ目の作成を `no-room-slots`、5 人目を `room-full` で断る |
-| 接続 | 16(3 ルーム × 4 人と予備 4。`scripts/just/flags.sh` のプロファイルのフラグ) | 新しい接続を断る。ブラウザーには理由が届かず、再接続を続ける |
+| 接続 | 20(`scripts/just/flags.sh` のプロファイルのフラグ)。ロビーのポートがあると、ルームの接続が 16(3 ルーム × 4 人と予備 4)、ロビーが 4(`CHATROOM_LOBBY_CONNS`)を使う。ロビーのポートがないと、ルームの接続が 20 をすべて使う | 新しい接続を断る。ブラウザーには理由が届かず、再接続を続ける |
+| ロビーのセッション | 1 つの接続に 1 つ。開いてから 10 秒で閉じる([MoQT の使い方 2.4](wire.md#24-ロビー)) | 2 つ目の WebTransport のセッションを断る |
 | 名前空間 | セッションのルームの下だけ([MoQT の使い方 2.3](wire.md#23-ルームへの閉じ込め)) | 告知と購読を UNAUTHORIZED で拒否する |
 | リクエストストリーム | ハブ全体で 576(`WIRED_MOQTRUN_MAX_REQS`)、セッションあたり 67(`WIRED_MOQTRUN_MAX_REQS_PER_SESSION`。40 と途中参加の fill 27) | 新しいリクエストストリームを EXCESSIVE_LOAD でリセットする |
 | fill | 41 スロットと待ちの 41 スロット(`WIRED_MOQTRUN_MAX_FETCHES`) | [MoQT の使い方 4.1](wire.md#41-fill-の枠が足りないとき) |
@@ -193,10 +195,12 @@ moqt room: create qJ3AFX slot=0 mode=open
 moqt room: nip05 qJ3AFX slot=0 ok=1 why=ok err=none status=200
 moqt room: live qJ3AFX slot=0 nip05=ok
 moqt room: end qJ3AFX slot=0 host
-moqt rooms: admitted=5 refused malformed-auth=0 ... room-full=1 id-taken=1 ...
+moqt rooms: admitted=5 refused malformed-auth=0 ... room-full=1 id-taken=1 ... lobby=12 lobby_busy=0
 ```
 
 `nip05` の行は確認の結果である。`why` は判定の理由で、`ok`、`mismatch`(別の鍵)、`no-name`(名前がない)、`bad-json`(JSON として読めない)、`fetch`(200 の応答を得られない)のどれかである。`err` は `wired_https_err` の名前(`none`、`dns`、`connect`、`tls`、`cert`、`policy`、`http`、`too-large`、`timeout`、`status`)で、`status` は HTTP の状態コードである。`end` のあとの語は終えた理由で、`nip05`、`host`(ホストの 30313 の ended)、`lifetime`、`alone`、`empty` のどれかである。
+
+`moqt rooms` の行の `lobby` は開いたロビーのセッションの数で、`admitted` には入らない。`lobby_busy` は、ロビーのポートで断った新しい接続の Initial のデータグラムの数で、接続の数とは違う。ロビーの枠が埋まっている間と、終了のドレインの間に断ったものが入る。
 
 ### 5.2 ルームの終わり
 
@@ -225,7 +229,7 @@ moqt rooms: admitted=5 refused malformed-auth=0 ... room-full=1 id-taken=1 ...
 | ドメインを多く持つ人 | 作成の制限はドメインごとに 1 つなので、ドメインを 3 つ持つ人は 3 つのルームを 5 時間ふさげる。ほかの人のドメインを名乗った作成は、照合の 3 秒の間そのドメインをふさぐ。運用者は `--room-allow` で作れる人を絞れる |
 | NIP-05 への依存 | ルームの作成には、作成者のドメインの `/.well-known/nostr.json` が要る。届かないと、作成は `nip05-unverified` で終わる。すでに開いているルームには影響しない |
 | NIP-05 のサーバー | TLS 1.3 で `TLS_AES_128_GCM_SHA256` と X25519 を受け付けるサーバーだけを確かめられる。TLS 1.2 だけのサーバーのドメインでは作成できない |
-| 接続の上限 | 接続の表は 16 である(3 章)。満杯の間に来た接続には理由を返せない |
+| 接続の上限 | ルームの接続は 16(ロビーのポートがないときは 20)である(3 章)。満杯の間に来た接続には理由を返せない |
 
 ### 5.4 NIP-05 の確認
 
