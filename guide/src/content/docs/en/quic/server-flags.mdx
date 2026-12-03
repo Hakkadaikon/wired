@@ -19,9 +19,16 @@ CPU) and takes three TLS handshakes.
   `--cores`, `--ifindex`, `--pin-core` and related flags into
   `wired_srvdriver_opt`. It returns 0 for a bad value or a conflicting
   combination, such as `--workers` with `--cores`.
+- `--port`, `--bind` and `--no-df` fall back to the environment variables
+  `WIRED_PORT`, `WIRED_BIND` and `WIRED_NO_DF` (`1` on, `0` off) when the
+  flag is absent; the flag wins when both are set. A malformed value is
+  rejected either way, so a container can be configured without arguments.
 - `--bind a.b.c.d` makes the UDP sockets listen on one IPv4 address
   instead of every address, so replies leave from that address. Some hosts
   need this: Fly.io delivers UDP only to its `fly-global-services` address.
+  A value that is not an IPv4 address is looked up in `/etc/hosts` (the
+  first IPv4 line listing that exact name), so `--bind fly-global-services`
+  works as is; an unknown name is rejected.
 - `--no-df` clears the IPv4 Don't Fragment (DF) bit on those sockets and
   keeps every UDP payload at most 1200 bytes (no path MTU probing). That is
   a 1228-byte IPv4 packet, so on a path whose MTU is smaller the packet

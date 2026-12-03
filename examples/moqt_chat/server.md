@@ -55,20 +55,32 @@ NAT の内側では、既定の経路のアドレスはプライベートアド�
 
 ハブはピアの表、リクエストストリーム、Object のキャッシュを 1 つのプロセスのメモリに持つ。`--workers`、`--cores`、`--ifindex` は渡さない。ワーカーごとに別のルームができる。
 
+### 1.4 Fly.io
+
+公開しているサーバーは Fly.io のアプリ `wired-moqt-chat` で動く。`.github/workflows/moqt-chat-deploy.yml` がバイナリをビルドしてデプロイする。
+
+| 項目 | 内容 |
+|---|---|
+| イメージ | `server/Dockerfile.fly`。`Dockerfile` と同じ `scratch` に、`wired_server` と CA のバンドルだけを入れる。シェルはない。引数なしで `wired_server` を起動する |
+| 設定 | すべて環境変数で渡す。`fly.toml` の `[env]` に `WIRED_BIND=fly-global-services`、`WIRED_NO_DF=1`、`WIRED_CERT`、`WIRED_KEY`、`WIRED_ALLOWED_ORIGINS` を置く。`WIRED_PORT` と `WIRED_PUBLIC_URL` はワークフローが `flyctl deploy --env` で渡す |
+| リポジトリの変数 | `MOQT_CHAT_HOST`(公開するホスト名)、`MOQT_CHAT_PORT`(UDP のポート)。ワークフローは `fly.toml` の `internal_port` と `port` をこのポートに書き換える。Fly.io は UDP のポートを変換しないので、両方を同じ値にする。Pages のフロントエンドの既定の接続先(`docs.yml`)も同じ変数から作る |
+| シークレット | `FLY_API_TOKEN`(このアプリのデプロイ用トークン)。証明書は `moqt-chat-cert.yml` が `DUCKDNS_TOKEN` で発行し、Fly のシークレット `TLS_CERT_B64` / `TLS_KEY_B64` に入れる。`fly.toml` の `[[files]]` が `/certs` に書き出す |
+| デプロイのきっかけ | `main` への push で、`src/**`、`examples/moqt_chat/server/**`、`justfile`、`scripts/just/**`、`flake.nix`、`flake.lock`、ワークフロー自身のどれかが変わったとき。手動の実行(`workflow_dispatch`)もできる。デプロイは並べて走らせず、順に実行する |
+
 ## 2. 設定
 
 | フラグ / 環境変数 | 既定値 | 動作 |
 |---|---|---|
-| `--port N` | 4433 | UDP のポート |
-| `--bind a.b.c.d` | なし(`::` で IPv4 と IPv6 の両方を受ける) | 待ち受けるソケットを、この IPv4 アドレスだけに bind する。応答もこのアドレスから出る。Fly.io では `fly-global-services` のアドレスを渡す。形式が正しくないと使い方のエラーで終了する |
-| `--no-df` | なし(DF を立てる) | 送る UDP の IPv4 の DF ビット(途中で分割するなという印)を下ろし、UDP のペイロードを 1200 バイト(IPv4 のパケットで 1228 バイト)より大きくしない。MTU がそれより小さいパスでは途中で分割されて届く。RFC 9000 14 から外れる、明示して選ぶ設定。ICMP を返さずに大きな DF 付きのデータグラムを捨てるパスのために置く。Fly.io の UDP の出口がそうで、`fly-entry.sh` が渡す。`--ifindex` と一緒に渡すと使い方のエラーで終了する |
+| `--port N` / `WIRED_PORT` | 4433 | UDP のポート。1 から 65535 の 10 進数でないと使い方のエラーで終了する |
+| `--bind ADDR` / `WIRED_BIND` | なし(`::` で IPv4 と IPv6 の両方を受ける) | 待ち受けるソケットを、この IPv4 アドレスだけに bind する。応答もこのアドレスから出る。`a.b.c.d` の形でない値はホスト名として `/etc/hosts` で引き、名前が完全に一致する最初の IPv4 の行のアドレスを使う。Fly.io では `fly-global-services` を渡す。形式が正しくないときと、`/etc/hosts` に名前がないときは使い方のエラーで終了する |
+| `--no-df` / `WIRED_NO_DF` | なし(DF を立てる) | 送る UDP の IPv4 の DF ビット(途中で分割するなという印)を下ろし、UDP のペイロードを 1200 バイト(IPv4 のパケットで 1228 バイト)より大きくしない。MTU がそれより小さいパスでは途中で分割されて届く。RFC 9000 14 から外れる、明示して選ぶ設定。ICMP を返さずに大きな DF 付きのデータグラムを捨てるパスのために置く。Fly.io の UDP の出口がそうで、`fly.toml` が `WIRED_NO_DF=1` を渡す。`WIRED_NO_DF` は `1` で有効、`0` で無効、ほかの値は使い方のエラーになる。`--ifindex` と一緒に渡すと使い方のエラーで終了する |
 | `--san-ipv4 a.b.c.d` / `WIRED_SAN_IPV4`(`just up` だけが読む) | 127.0.0.1(`just up` ではこのホストのアドレス) | 自己署名の証明書の IP SAN。ほかの IP アドレスへの WebTransport の CONNECT には 421 を返す |
 | `--cc cubic\|bbr\|newreno` | `cubic` | 新しい接続の輻輳制御。ほかの値は使い方のエラーで終了する |
 | `--cert PATH` / `WIRED_CERT` | なし(メモリの自己署名の証明書) | 送る証明書チェーンの PEM。リーフを先頭に置く |
 | `--key PATH` / `WIRED_KEY` | なし | 証明書の P-256 の秘密鍵の PEM。`--cert` と一緒に必要 |
 | `WIRED_ALLOWED_ORIGINS` | なし(すべての Origin を受ける) | カンマ区切りの Origin の一覧(例 `https://chat.example,https://hakkadaikon.github.io`)。ほかの Origin からの WebTransport の CONNECT には 403 を返す(draft-ietf-webtrans-http3-15 3.1) |
 | `--goaway-uri URI` / `WIRED_GOAWAY_URI` | なし(同じ URI に再接続する) | 終了時の GOAWAY に入れる New Session URI。8192 バイトまで |
-| `--public-url URL` | なし(必須) | ブラウザーが接続する URL の scheme と authority(例 `https://chat.example:4433`)。NIP-98 の `u` と比べる([MoQT の使い方 2.1](wire.md#21-setup-の-authorization-token))。ないと起動しない |
+| `--public-url URL` / `WIRED_PUBLIC_URL` | なし(必須) | ブラウザーが接続する URL の scheme と authority(例 `https://chat.example:4433`)。NIP-98 の `u` と比べる([MoQT の使い方 2.1](wire.md#21-setup-の-authorization-token))。ないと起動しない |
 | `--nip05-ca PATH` | `/etc/ssl/certs/ca-certificates.crt` | NIP-05 の確認で信頼する CA のバンドルの PEM。読めないときと、使えるルート証明書が 1 つもないときは起動しない |
 | `--nip05-resolver a.b.c.d:port` | `/etc/resolv.conf` の最初の `nameserver`(IPv4 か IPv6、ポート 53) | NIP-05 のドメインを引く DNS サーバー。フラグは IPv4 だけを受け付ける。既定のネームサーバーが見つからないと起動しない |
 | `--nip05-e2e-pin 127.x.x.x:port` | なし | e2e の試験専用。DNS が返したアドレスがこのアドレスと同じときだけ、確認の接続先をこのポートにする。ループバックだけを受け付け、警告をログに出す |
