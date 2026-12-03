@@ -65,7 +65,10 @@ NAT の内側では、既定の経路のアドレスはプライベートアド�
 | 設定 | すべて環境変数で渡す。`fly.toml` の `[env]` に `WIRED_BIND=fly-global-services`、`WIRED_NO_DF=1`、`WIRED_CERT`、`WIRED_KEY`、`WIRED_ALLOWED_ORIGINS` を置く。`WIRED_PORT` と `WIRED_PUBLIC_URL` はワークフローが `flyctl deploy --env` で渡す |
 | リポジトリの変数 | `MOQT_CHAT_HOST`(公開するホスト名)、`MOQT_CHAT_PORT`(UDP のポート)。ワークフローは `fly.toml` の `internal_port` と `port` をこのポートに書き換える。Fly.io は UDP のポートを変換しないので、両方を同じ値にする。Pages のフロントエンドの既定の接続先(`docs.yml`)も同じ変数から作る |
 | シークレット | `FLY_API_TOKEN`(このアプリのデプロイ用トークン)。証明書は `moqt-chat-cert.yml` が `DUCKDNS_TOKEN` で発行し、Fly のシークレット `TLS_CERT_B64` / `TLS_KEY_B64` に入れる。`fly.toml` の `[[files]]` が `/certs` に書き出す |
-| デプロイのきっかけ | `main` への push で、`src/**`、`examples/moqt_chat/server/**`、`justfile`、`scripts/just/**`、`flake.nix`、`flake.lock`、ワークフロー自身のどれかが変わったとき。手動の実行(`workflow_dispatch`)もできる。デプロイは並べて走らせず、順に実行する |
+| デプロイのきっかけ | `main` への push で、`src/**`、`examples/moqt_chat/server/**`、`justfile`、`scripts/just/**`、`scripts/gen_ninja.sh`、`flake.nix`、`flake.lock`、ワークフロー自身のどれかが変わったとき。手動の実行(`workflow_dispatch`)と、証明書の更新のあとにも走る。デプロイと証明書の更新は並べて走らせず、順に実行する |
+| 証明書の更新 | `moqt-chat-cert.yml` は新しい証明書をシークレットに入れるだけで、マシンを再起動しない(`--stage`)。続けて `moqt-chat-deploy.yml` を呼び出してデプロイする。そのため再起動はいつも、変数を渡したデプロイになる |
+
+変数を変えたあとは、`moqt-chat-deploy.yml` を手動で実行する。Pages の接続先は `docs.yml` が作るので、`main` への push(または `docs.yml` の手動実行)で更新する。
 
 ## 2. 設定
 

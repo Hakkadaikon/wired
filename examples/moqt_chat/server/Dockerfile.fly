@@ -7,10 +7,10 @@
 # routes UDP only to a socket bound to that per-machine address. The
 # certificate and key come from Fly secrets as files under /certs (fly.toml
 # [[files]]); .github/workflows/moqt-chat-cert.yml renews them.
-# .github/workflows/moqt-chat-deploy.yml builds the binary and deploys:
-#
-#   nix develop -c just ninja examples/moqt_chat/server/wired_server
-#   cd examples/moqt_chat/server && fly deploy --env WIRED_PORT=... ...
+# .github/workflows/moqt-chat-deploy.yml builds the binary and deploys; a
+# manual deploy is that workflow's workflow_dispatch. A bare `fly deploy`
+# passes no WIRED_PUBLIC_URL (and leaves fly.toml's port unrewritten), so
+# the server exits at startup.
 FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS ca
 
 FROM scratch

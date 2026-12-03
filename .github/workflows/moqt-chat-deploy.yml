@@ -1,9 +1,11 @@
 # Builds moqt_chat's wired_server and deploys it to Fly.io
-# (examples/moqt_chat/server/fly.toml, Dockerfile.fly). Runs only when a
-# push to main touches what goes into the binary or the image. The port and
-# public URL come from the repository variables MOQT_CHAT_HOST /
-# MOQT_CHAT_PORT; the rest of the server's settings live in fly.toml [env].
-# The certificate is moqt-chat-cert.yml's job.
+# (examples/moqt_chat/server/fly.toml, Dockerfile.fly). Runs when a push to
+# main touches what goes into the binary or the image, by hand
+# (workflow_dispatch), and from moqt-chat-cert.yml after it stages a new
+# certificate (workflow_call), so every machine restart is a full deploy
+# that carries the variables below. The port and public URL come from the
+# repository variables MOQT_CHAT_HOST / MOQT_CHAT_PORT; the rest of the
+# server's settings live in fly.toml [env].
 name: moqt_chat deploy
 
 on:
@@ -14,22 +16,30 @@ on:
       - "examples/moqt_chat/server/**"
       - "justfile"
       - "scripts/just/**"
+      - "scripts/gen_ninja.sh"
       - "flake.nix"
       - "flake.lock"
       - ".github/workflows/moqt-chat-deploy.yml"
   workflow_dispatch:
+  workflow_call:
+    secrets:
+      FLY_API_TOKEN:
+        required: true
 
 permissions:
   contents: read
 
-concurrency:
-  group: moqt-chat-deploy
-  cancel-in-progress: false
-
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # Job-level, shared with moqt-chat-cert.yml's renew job: anything that
+    # touches the Fly app runs one at a time. Not workflow-level, because a
+    # caller and a called workflow holding the same group deadlock.
+    concurrency:
+      group: moqt-chat-fly
+      cancel-in-progress: false
     env:
       HOST: ${{ vars.MOQT_CHAT_HOST }}
       PORT: ${{ vars.MOQT_CHAT_PORT }}
@@ -40,8 +50,12 @@ jobs:
       - name: Check the variables
         run: |
           case "$PORT" in
-            '' | *[!0-9]*) echo "MOQT_CHAT_PORT: not a port: $PORT" >&2; exit 1 ;;
+            '' | 0* | *[!0-9]*) echo "MOQT_CHAT_PORT: not a port: $PORT" >&2; exit 1 ;;
           esac
+          if [ "${#PORT}" -gt 5 ] || [ "$PORT" -gt 65535 ]; then
+            echo "MOQT_CHAT_PORT: not a port: $PORT" >&2
+            exit 1
+          fi
           case "$HOST" in
             '' | *[!A-Za-z0-9.-]*) echo "MOQT_CHAT_HOST: not a host name: $HOST" >&2; exit 1 ;;
           esac
@@ -54,6 +68,7 @@ jobs:
         run: |
           sed -i -E "s/^( *(internal_port|port) = )[0-9]+\$/\\1$PORT/" fly.toml
           test "$(grep -cE "^ *(internal_port|port) = $PORT\$" fly.toml)" = 2
+      # Also applies secrets moqt-chat-cert.yml staged.
       - name: Deploy
         working-directory: examples/moqt_chat/server
         env:
