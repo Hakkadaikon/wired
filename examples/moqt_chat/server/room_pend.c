@@ -1,7 +1,7 @@
 /* moqt_chat rooms: the CONNECT query, sessions before SETUP and the
  * GOAWAY URI (room.h). */
 
-#include "room.h"
+#include "room_lobby.h"
 
 /* ----- the CONNECT query ----- */
 
@@ -71,9 +71,20 @@ void chatroom_pend_drop(chatroom_pending* p) {
   }
 }
 
-void chatroom_opened(chatroom_table* t, wired_wt_session* s, wired_span path) {
-  chatroom_pending* p = chatroom_pend_of(t, 0);
-  if (!chatroom_query_ok(path)) {
+/* 1 a room's path, 2 the lobby's, 0 neither: the lobby port serves only
+ * the lobby. */
+static int chatroom_path_kind(wired_span path, int lobby_port) {
+  if (lobby_port) {
+    return chatroom_lobby_path(path) ? 2 : 0;
+  }
+  return chatroom_query_ok(path);
+}
+
+void chatroom_opened(
+    chatroom_table* t, wired_wt_session* s, wired_span path, int lobby_port) {
+  chatroom_pending* p    = chatroom_pend_of(t, 0);
+  int               kind = chatroom_path_kind(path, lobby_port);
+  if (!kind) {
     chatroom_refuse(t, s, CHATROOM_R_NO_SUCH_ROOM);
     return;
   }
@@ -83,17 +94,34 @@ void chatroom_opened(chatroom_table* t, wired_wt_session* s, wired_span path) {
   }
   p->s         = s;
   p->opened_ms = t->now_ms;
-  p->path_len  = (u16)path.n;
+  p->lobby     = kind == 2;
+  t->lobby_opened += p->lobby;
+  p->path_len = (u16)path.n;
   bytes_memcpy(p->path, path.p, path.n);
 }
 
+static u64 chatroom_pend_ms(const chatroom_pending* p) {
+  return p->lobby ? CHATROOM_LOBBY_MS : CHATROOM_SETUP_MS;
+}
+
+/* A lobby session's time is up: a plain close, not a refusal. */
+static void chatroom_pend_close(
+    chatroom_table* t, wired_wt_session* s, int lobby) {
+  if (lobby) {
+    t->close(t->close_ctx, s, CHATROOM_NO_ERROR, wired_span_of(0, 0));
+    return;
+  }
+  chatroom_refuse(t, s, CHATROOM_R_SETUP_TIMEOUT);
+}
+
 static void chatroom_pend_due(chatroom_table* t, chatroom_pending* p, u64 now) {
-  wired_wt_session* s = p->s;
-  if (!s || now - p->opened_ms < CHATROOM_SETUP_MS) {
+  wired_wt_session* s     = p->s;
+  int               lobby = p->lobby;
+  if (!s || now - p->opened_ms < chatroom_pend_ms(p)) {
     return;
   }
   chatroom_pend_drop(p);
-  chatroom_refuse(t, s, CHATROOM_R_SETUP_TIMEOUT);
+  chatroom_pend_close(t, s, lobby);
 }
 
 void chatroom_pend_expire(chatroom_table* t, u64 now_ms) {

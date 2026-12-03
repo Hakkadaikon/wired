@@ -11,6 +11,7 @@
 #include "../../examples/moqt_chat/server/room_pend.c"
 #include "../../examples/moqt_chat/server/room_admit.c"
 #include "../../examples/moqt_chat/server/room_lobby.c"
+#include "../../examples/moqt_chat/server/room_lobby_flags.c"
 #include "../../examples/moqt_chat/server/room_nip05.c"
 #include "../../examples/moqt_chat/server/room_nip05_flags.c"
 #include "../../examples/moqt_chat/server/room_server.c"
@@ -473,7 +474,7 @@ static moqctl_token chr_tok;
 static u32 chr_admit(wired_wt_session* s, const char* path, const char* tok) {
   wired_span reason = wired_span_of(0, 0);
   u32        code;
-  chatroom_opened(&chr_t, s, wired_span_cstr(path));
+  chatroom_opened(&chr_t, s, wired_span_cstr(path), 0);
   chr_tok = (moqctl_token){
       .alias_type = MOQCTL_TOKEN_USE_VALUE,
       .value      = wired_span_cstr(tok ? tok : "")};
@@ -784,11 +785,11 @@ static void test_chatroom_clocks_from_creation(void) {
 
 static void test_chatroom_setup_timeout(void) {
   chr_init();
-  chatroom_opened(&chr_t, CHR_S(1), wired_span_cstr("/"));
+  chatroom_opened(&chr_t, CHR_S(1), wired_span_cstr("/"), 0);
   CHECK(chr_closes == 1 && chr_close_s == CHR_S(1));
   CHECK(wired_cstr_eq(chr_close_why, "no-such-room"));
-  chatroom_opened(&chr_t, CHR_S(2), wired_span_cstr(chrfx_path_a1));
-  chatroom_opened(&chr_t, CHR_S(3), wired_span_cstr(chrfx_path_a1));
+  chatroom_opened(&chr_t, CHR_S(2), wired_span_cstr(chrfx_path_a1), 0);
+  chatroom_opened(&chr_t, CHR_S(3), wired_span_cstr(chrfx_path_a1), 0);
   chatroom_closed(&chr_t, CHR_S(3));
   chatroom_tick(&chr_t, 1000 + CHATROOM_SETUP_MS - 1, CHR_T + 4);
   CHECK(chr_closes == 1);
@@ -1094,7 +1095,7 @@ static const char* chr_open_path(
     path[len] = 0;
   }
   chr_close_why[0] = 0;
-  chatroom_opened(&chr_t, s, wired_span_cstr(path));
+  chatroom_opened(&chr_t, s, wired_span_cstr(path), 0);
   return chr_close_why;
 }
 
@@ -1279,6 +1280,89 @@ static void test_chatlobby_changed_once(void) {
   CHECK(chatroom_lobby_changed(&chr_t, 1, 1) == 1);
 }
 
+/* chatroom_opened with lobby_port; the close reason ("" when kept). */
+static const char* chr_lobby_open(
+    wired_wt_session* s, const char* path, int lobby_port) {
+  chr_close_why[0] = 0;
+  chatroom_opened(&chr_t, s, wired_span_cstr(path), lobby_port);
+  return chr_close_why;
+}
+
+static void test_chatlobby_path_by_port(void) {
+  chr_init();
+  CHECK(chr_lobby_open(CHR_S(1), "/?lobby=1", 1)[0] == 0);
+  CHECK(chr_closes == 0 && chatroom_lobby_of(&chr_t, CHR_S(1)));
+  CHECK(chr_t.lobby_opened == 1);
+  CHECK(
+      wired_cstr_eq(chr_lobby_open(CHR_S(2), "/?lobby=1", 0), "no-such-room"));
+  CHECK(wired_cstr_eq(
+      chr_lobby_open(CHR_S(3), chrfx_path_a1, 1), "no-such-room"));
+  CHECK(wired_cstr_eq(chr_lobby_open(CHR_S(4), "/", 1), "no-such-room"));
+  CHECK(wired_cstr_eq(
+      chr_lobby_open(CHR_S(5), "/?lobby=1&x=1", 1), "no-such-room"));
+  CHECK(!chatroom_lobby_of(&chr_t, CHR_S(2)));
+  CHECK(chr_t.lobby_opened == 1);
+  CHECK(chatroom_lobby_path(wired_span_cstr("/?lobby=0")) == 0);
+  CHECK(chatroom_lobby_path(wired_span_cstr(CHATROOM_LOBBY_PATH)) == 1);
+}
+
+static void test_chatlobby_closes_after_10s_even_after_admit(void) {
+  wired_span reason = wired_span_of(0, 0);
+  chr_init();
+  chr_lobby_open(CHR_S(1), "/?lobby=1", 1);
+  CHECK(chatroom_admit(&chr_t, CHR_S(1), 0, &reason) == 0);
+  CHECK(chr_closes == 0 && chatroom_lobby_of(&chr_t, CHR_S(1)));
+  chatroom_tick(&chr_t, 6000, CHR_T + 5);
+  CHECK(chr_closes == 0);
+  chatroom_tick(&chr_t, 10999, CHR_T + 9);
+  CHECK(chr_closes == 0);
+  chatroom_tick(&chr_t, 11000, CHR_T + 10);
+  CHECK(chr_closes == 1 && chr_close_s == CHR_S(1));
+  CHECK(chr_close_code == CHATROOM_NO_ERROR && chr_close_why[0] == 0);
+  CHECK(!chatroom_lobby_of(&chr_t, CHR_S(1)));
+  CHECK(chr_t.refused[CHATROOM_R_NONE] == 0);
+}
+
+static void test_chatlobby_sub_only_status(void) {
+  chr_init();
+  chr_lobby_open(CHR_S(1), "/?lobby=1", 1);
+  CHECK(chr_sub(CHR_S(1), "lobby", "status"));
+  CHECK(!chr_sub(CHR_S(1), "lobby", "user1"));
+  CHECK(!chr_sub(CHR_S(1), CHR_RA, "status"));
+  CHECK(!chr_subns(CHR_S(1), chr_ns("lobby", 0, 0)));
+  CHECK(!chr_pub(CHR_S(1), "lobby", "status"));
+  CHECK(!chr_pubns(CHR_S(1), chr_ns("lobby", "user1", 0)));
+}
+
+static void test_chatlobby_member_cannot_sub_status(void) {
+  chr_live_a();
+  CHECK(chr_sub(CHR_S(1), CHR_RA, "user2"));
+  CHECK(!chr_sub(CHR_S(1), CHR_RA, "status"));
+  CHECK(!chr_sub(CHR_S(1), "lobby", "status"));
+}
+
+/* --lobby-port: absent is off; 1..65535 other than the main port. */
+static void test_chatlobby_port_flag(void) {
+  char*            argv[] = {"wired_server", "--lobby-port", "4434", 0, 0};
+  char*            none[] = {"wired_server", 0, 0};
+  wired_srvrun_opt run    = {0};
+  u16              port   = 0;
+  CHECK(!chat_lobby_bad(0, &port, 4433));
+  CHECK(chat_lobby_bad("4433", &port, 4433));
+  CHECK(chat_lobby_bad("65536", &port, 4433));
+  CHECK(chat_lobby_bad("x", &port, 4433));
+  chat_lobby_flags(&run, 4433, 1, none);
+  CHECK(run.aux_port == 0 && run.aux_conns == 0);
+  chat_lobby_flags(&run, 4433, 3, argv);
+  CHECK(run.aux_port == 4434 && run.aux_conns == CHATROOM_LOBBY_CONNS);
+}
+
+static void test_chatlobby_log_fields(void) {
+  char line[64];
+  CHECK(chatroom_lobby_log(line, sizeof line, 0, 2, 1) == 21);
+  CHECK(wired_cstr_eq(line, " lobby=2 lobby_busy=1"));
+}
+
 void test_chatroom(void) {
   test_chatroom_nip05_chars();
   test_chatroom_bad_mode();
@@ -1337,4 +1421,10 @@ void test_chatroom(void) {
   test_chatlobby_event_json();
   test_chatlobby_stats_counts_open_rooms();
   test_chatlobby_changed_once();
+  test_chatlobby_path_by_port();
+  test_chatlobby_closes_after_10s_even_after_admit();
+  test_chatlobby_sub_only_status();
+  test_chatlobby_member_cannot_sub_status();
+  test_chatlobby_log_fields();
+  test_chatlobby_port_flag();
 }

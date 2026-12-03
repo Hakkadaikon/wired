@@ -1,8 +1,10 @@
-/* moqt_chat rooms: the lobby stats event (room.h). Pure: no side effect
- * but the stored lobby_* fields in chatroom_lobby_changed. */
+/* moqt_chat rooms: the lobby stats event and lobby sessions (room.h).
+ * Pure: no side effect but the stored lobby_* fields in
+ * chatroom_lobby_changed. */
+
+#include "room_lobby.h"
 
 #include "common/fmt/fmt.h"
-#include "room.h"
 
 void chatroom_stats(const chatroom_table* t, u32* open, u32* people) {
   u32 o = 0, p = 0;
@@ -38,4 +40,19 @@ int chatroom_lobby_changed(chatroom_table* t, u32 open, u32 people) {
     t->lobby_people = people;
   }
   return changed;
+}
+
+int chatroom_lobby_path(wired_span path) {
+  return wired_span_eq_cstr(path, CHATROOM_LOBBY_PATH);
+}
+
+int chatroom_lobby_of(chatroom_table* t, const wired_wt_session* s) {
+  chatroom_pending* p = chatroom_pend_of(t, s);
+  return p && p->lobby;
+}
+
+usz chatroom_lobby_log(char* line, usz cap, usz n, u64 opened, u64 busy) {
+  char num[64];
+  wired_snprintf(num, sizeof num, " lobby=%llu lobby_busy=%llu", opened, busy);
+  return wired_cstr_append(line, cap, n, wired_span_cstr(num));
 }

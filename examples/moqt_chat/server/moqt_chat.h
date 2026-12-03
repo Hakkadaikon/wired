@@ -30,6 +30,10 @@ void chat_log_relay_stats(const wired_moqt_hub* hub, const char* label);
 
 /* Rooms (room_server.c): hub hooks and flags; dies without --public-url. */
 void chat_rooms_setup(wired_moqt_hub* hub, int argc, char** argv);
+/* --lobby-port (or WIRED_LOBBY_PORT) into run's aux listener with
+ * CHATROOM_LOBBY_CONNS connections; dies when malformed or main_port. */
+void chat_lobby_flags(
+    wired_srvrun_opt* run, u16 main_port, int argc, char** argv);
 /* A new session with its CONNECT :path; the session is gone. */
 void chat_rooms_opened(wired_wt_session* s, wired_span path);
 void chat_rooms_closed(wired_wt_session* s);

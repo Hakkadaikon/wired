@@ -7,7 +7,7 @@
  * hook first takes the room from the session's current membership of a
  * verifying or live room: a detached session grants nothing. */
 
-#include "room.h"
+#include "room_lobby.h"
 
 /* ----- participant ids ----- */
 
@@ -166,11 +166,31 @@ int chatroom_authorize_pub(
   return chatroom_claim(t, s, chatroom_owner(name->name));
 }
 
+static int chatroom_lobby_ns(const moqctl_ns* ns) {
+  return ns->n == 3 && chatroom_chat_ns(ns) &&
+         wired_span_eq_cstr(ns->fields[2], CHATROOM_LOBBY_NS);
+}
+
+int chatroom_lobby_track(const moqctl_ftn* name) {
+  return chatroom_lobby_ns(&name->ns) &&
+         wired_span_eq_cstr(name->name, CHATROOM_LOBBY_TRACK);
+}
+
+/* A member subscribes within its room, never to a track named "status". */
+static int chatroom_member_sub(
+    chatroom_table* t, const wired_wt_session* s, const moqctl_ftn* name) {
+  return chatroom_room_of(t, s, &name->ns) &&
+         !wired_span_eq_cstr(name->name, CHATROOM_LOBBY_TRACK);
+}
+
+/* A lobby session may subscribe to the lobby track only. */
 int chatroom_authorize_sub(
     void*               ctx,
     wired_wt_session*   s,
     const moqctl_ftn*   name,
     const moqctl_token* token) {
+  chatroom_table* t = (chatroom_table*)ctx;
   (void)token;
-  return chatroom_room_of((chatroom_table*)ctx, s, &name->ns) != 0;
+  return chatroom_lobby_of(t, s) ? chatroom_lobby_track(name)
+                                 : chatroom_member_sub(t, s, name);
 }

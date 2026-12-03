@@ -3,7 +3,7 @@
  * rules decide, and only an admitted token is recorded in the replay cache: a
  * refused one spends nothing. The token itself is never logged or kept. */
 
-#include "room.h"
+#include "room_lobby.h"
 
 /* ----- the token ----- */
 
@@ -120,12 +120,11 @@ static chatroom_reason chatroom_admit_path(
   return r ? r : chatroom_admit_who(t, s, &w, token != 0);
 }
 
-u32 chatroom_admit(
-    void*               ctx,
+static u32 chatroom_admit_room(
+    chatroom_table*     t,
     wired_wt_session*   s,
     const moqctl_token* token,
     wired_span*         reason) {
-  chatroom_table*   t = (chatroom_table*)ctx;
   chatroom_pending* p = chatroom_pend_of(t, s);
   chatroom_reason   r =
       p ? chatroom_admit_path(t, s, p, token) : CHATROOM_R_UNAUTHORIZED;
@@ -137,4 +136,15 @@ u32 chatroom_admit(
     t->close(t->close_ctx, s, chatroom_reason_code(r), *reason);
   }
   return chatroom_reason_code(r);
+}
+
+/* A lobby session is admitted without a token and stays pending, so it
+ * still closes at CHATROOM_LOBBY_MS; it is not counted as admitted. */
+u32 chatroom_admit(
+    void*               ctx,
+    wired_wt_session*   s,
+    const moqctl_token* token,
+    wired_span*         reason) {
+  chatroom_table* t = (chatroom_table*)ctx;
+  return chatroom_lobby_of(t, s) ? 0 : chatroom_admit_room(t, s, token, reason);
 }

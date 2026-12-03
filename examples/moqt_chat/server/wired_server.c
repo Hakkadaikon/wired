@@ -217,6 +217,7 @@ static void run_setup(wired_srvdriver_opt* opt, int argc, char** argv) {
   opt->run.wt_protocols = wt_protocols;
   opt->run.incoming_cpu = -1;
   hub_callbacks(&opt->run);
+  chat_lobby_flags(&opt->run, opt->port, argc, argv);
   chat_origin_setup(&opt->run, argc, argv);
 }
 

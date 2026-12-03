@@ -9,6 +9,7 @@
  * room_hooks.c id claims and the three authorize hooks
  * room_tap.c   the Object tap: the host's 30313
  * room_pend.c  the CONNECT query, pending sessions (SETUP timeout), GOAWAY
+ * room_lobby.c the lobby (room_lobby.h): stats event, lobby sessions
  * room_admit.c the NIP-98 token at SETUP
  * room_nip05.c the NIP-05 lookups (wired_https_get, non-blocking)
  * room_nip05_flags.c the --nip05-* flags
@@ -56,17 +57,6 @@
 #define CHATROOM_GONE_N ((usz)2 * WIRED_MOQT_CHAT_MAX_ROOMS)
 /* What chatroom_goaway_uri adds to --goaway-uri: ?room=<22>&host=<64>. */
 #define CHATROOM_GOAWAY_EXTRA (6 + CHATROOM_ID_LEN + 6 + CHATROOM_HOST_LEN)
-
-/* The lobby: a nostr-shaped (kind 20312) status event published on a
- * fixed track so a page outside any room can show hub occupancy. */
-#define CHATROOM_LOBBY_KIND 20312
-#define CHATROOM_LOBBY_ALIAS 1000
-#define CHATROOM_LOBBY_MS 10000
-#define CHATROOM_LOBBY_CONNS 4
-#define CHATROOM_LOBBY_PATH "/?lobby=1"
-#define CHATROOM_LOBBY_NS "lobby"
-#define CHATROOM_LOBBY_TRACK "status"
-#define CHATROOM_LOBBY_EVENT_MAX 192
 
 /* Session close codes (draft-ietf-moq-transport-23 13.1.1). */
 #define CHATROOM_NO_ERROR 0x0
@@ -161,10 +151,12 @@ typedef void (*chatroom_close_fn)(
 typedef void (*chatroom_ask_fn)(
     void* ctx, usz slot, u64 nonce, wired_span nip05, wired_span pubkey);
 
-/* A session between CONNECT and SETUP: its :path, for the token's "u". */
+/* A session between CONNECT and SETUP: its :path, for the token's "u".
+ * A lobby session (lobby 1) stays here until closed at CHATROOM_LOBBY_MS. */
 typedef struct {
   wired_wt_session* s;
   u64               opened_ms;
+  u8                lobby;
   u16               path_len;
   u8                path[CHATROOM_PATH_MAX];
 } chatroom_pending;
@@ -194,7 +186,7 @@ typedef struct {
   u64               refused[CHATROOM_R_N];
   u32               lobby_open, lobby_people; /* last published */
   u8                lobby_sent;
-  u64               lobby_opened; /* when the lobby track was opened */
+  u64               lobby_opened; /* lobby sessions accepted */
 } chatroom_table;
 
 /* --- room.c, room_rules.c, room_enter.c --- */
@@ -242,15 +234,6 @@ int chatroom_recently_gone(const chatroom_table* t, wired_span id);
 /* Closes every member with why's reason, then frees the slot. */
 void chatroom_end(chatroom_table* t, chatroom* r, chatroom_end_why why);
 
-/* --- room_lobby.c --- */
-/* Rooms open (verifying or live) and their people, across every slot. */
-void chatroom_stats(const chatroom_table* t, u32* open, u32* people);
-/* The lobby's kind-20312 status event body; 0 when it does not fit cap. */
-usz chatroom_lobby_event(char* out, usz cap, u32 open, u32 people, u64 now_s);
-/* 1 and stores (open, people) when first called or they differ from the
- * last stored values. */
-int chatroom_lobby_changed(chatroom_table* t, u32 open, u32 people);
-
 /* --- room_life.c --- */
 void chatroom_tick(chatroom_table* t, u64 now_ms, u64 now_s);
 /* 1 while room slot is still verifying instance nonce. */
@@ -297,10 +280,14 @@ wired_span        chatroom_query(wired_span path, const char* key);
 chatroom_pending* chatroom_pend_of(
     chatroom_table* t, const wired_wt_session* s);
 void chatroom_pend_drop(chatroom_pending* p);
-/* Closes the sessions that sent no SETUP within CHATROOM_SETUP_MS. */
+/* Closes the sessions that sent no SETUP within CHATROOM_SETUP_MS, and
+ * lobby sessions CHATROOM_LOBBY_MS after they opened. */
 void chatroom_pend_expire(chatroom_table* t, u64 now_ms);
-/* A new session: keeps its :path, or closes it when it names no room. */
-void chatroom_opened(chatroom_table* t, wired_wt_session* s, wired_span path);
+/* A new session: keeps its :path, or closes it when it names no room.
+ * With lobby_port (s arrived on --lobby-port) only CHATROOM_LOBBY_PATH is
+ * kept, as a lobby session. */
+void chatroom_opened(
+    chatroom_table* t, wired_wt_session* s, wired_span path, int lobby_port);
 /* wired_moqt_admit_fn (ctx = the table). */
 u32 chatroom_admit(
     void*               ctx,

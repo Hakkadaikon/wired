@@ -6,10 +6,11 @@
  *                                    WIRED_PUBLIC_URL when absent)
  *   --nip05-ca / --nip05-resolver / --nip05-e2e-pin  room_nip05_flags.c
  *   --room-lifetime / --room-alone-timeout / --room-empty-grace <seconds>
- *   --room-allow <domain|pubkey-hex>[,...]  only these may create */
+ *   --room-allow <domain|pubkey-hex>[,...]  only these may create
+ *   --lobby-port <port>   room_lobby_flags.c */
 
 #include "moqt_chat.h"
-#include "room.h"
+#include "room_lobby.h"
 
 static chatroom_table  chat_rooms_tab;
 static chatroom_nip05  chat_rooms_nip05;
@@ -93,15 +94,35 @@ void chat_rooms_setup(wired_moqt_hub* hub, int argc, char** argv) {
 }
 
 void chat_rooms_opened(wired_wt_session* s, wired_span path) {
-  chatroom_opened(&chat_rooms_tab, s, path);
+  chatroom_opened(&chat_rooms_tab, s, path, wired_server_wt_aux(s));
 }
 
 void chat_rooms_closed(wired_wt_session* s) {
   chatroom_closed(&chat_rooms_tab, s);
 }
 
+/* Re-publishes the lobby status event when the counts changed (the first
+ * step always publishes). One wire: the send path copies it. */
+static void chat_lobby_publish(u64 now_s) {
+  static u8 wire[MOQDATA_BLOB_WIRE_CAP(CHATROOM_LOBBY_EVENT_MAX)];
+  char      ev[CHATROOM_LOBBY_EVENT_MAX];
+  u32       open, people;
+  usz       n;
+  chatroom_stats(&chat_rooms_tab, &open, &people);
+  if (!chatroom_lobby_changed(&chat_rooms_tab, open, people)) {
+    return;
+  }
+  n = chatroom_lobby_event(ev, sizeof ev, open, people, now_s);
+  wired_moqt_publish_blob(
+      chat_rooms_hub, wired_span_cstr(CHATROOM_LOBBY_TRACK),
+      CHATROOM_LOBBY_ALIAS, wired_span_of((const u8*)ev, n),
+      wired_mspan_of(wire, sizeof wire));
+}
+
 void chat_rooms_step(u64 now_ms) {
-  chatroom_tick(&chat_rooms_tab, now_ms, wired_clock_epoch_secs());
+  u64 now_s = wired_clock_epoch_secs();
+  chatroom_tick(&chat_rooms_tab, now_ms, now_s);
+  chat_lobby_publish(now_s);
   chatroom_nip05_poll(&chat_rooms_nip05, &chat_rooms_tab, now_ms);
 }
 
@@ -139,8 +160,9 @@ static usz chat_room_count(char* line, usz cap, usz n, chatroom_reason r) {
 
 /* The admission counters: admitted, then refusals per reason token. */
 void chat_rooms_log(void) {
-  char line[512];
-  usz  n;
+  char                  line[512];
+  usz                   n;
+  wired_srvrun_wt_usage use;
   wired_snprintf(
       line, sizeof line, "moqt rooms: admitted=%llu refused",
       (u64)chat_rooms_tab.refused[CHATROOM_R_NONE]);
@@ -148,6 +170,9 @@ void chat_rooms_log(void) {
   for (usz r = 1; r < CHATROOM_R_N; r++) {
     n = chat_room_count(line, sizeof line, n, (chatroom_reason)r);
   }
+  wired_server_wt_usage(&use);
+  n = chatroom_lobby_log(
+      line, sizeof line, n, chat_rooms_tab.lobby_opened, use.aux_refused);
   wired_cstr_append(line, sizeof line, n, wired_span_cstr("\n"));
   wired_log_str(line);
 }
