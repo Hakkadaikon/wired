@@ -34,6 +34,7 @@ QUIC + TLS 1.3 handshake against this server and received `HTTP/3 200`.
 | Flag | Default | Meaning |
 |---|---|---|
 | `--port N` | `4433` | UDP port |
+| `--bind a.b.c.d` | `::` (dual-stack) | bind the listening sockets to this IPv4 address only; replies leave from it. A malformed address is a usage error |
 | `--root DIR` | off | static file mode (absent: message-log demo) |
 | `--index NAME` | `index.html` | index file for directory requests |
 | `--access-log PATH` | off | one line per request: `METHOD PATH STATUS BYTES` |
