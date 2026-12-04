@@ -1,9 +1,8 @@
-import { act } from "react";
+import { act, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import { attachmentRejectionText } from "@/lib/attachmentValidation";
 import { type ConnectionState, useMoqtChatStore } from "@/stores/moqtChatStore";
-import { notify, useNotificationsStore } from "@/stores/notificationsStore";
+import { useNotificationsStore } from "@/stores/notificationsStore";
 import {
 	useConnectionNotices,
 	usePanelErrorNotice,
@@ -118,17 +117,25 @@ describe("usePanelErrorNotice (connectError / micError from the page)", () => {
 function ConnProbe({
 	joined,
 	state,
+	roomClosed = null,
 }: {
 	joined: boolean;
 	state: ConnectionState;
+	roomClosed?: string | null;
 }) {
-	useConnectionNotices(joined, state);
+	useConnectionNotices(joined, roomClosed, state);
 	return null;
 }
 
 describe("useConnectionNotices", () => {
-	const step = (joined: boolean, state: ConnectionState) =>
-		rerender(<ConnProbe joined={joined} state={state} />);
+	const step = (
+		joined: boolean,
+		state: ConnectionState,
+		roomClosed: string | null = null,
+	) =>
+		rerender(
+			<ConnProbe joined={joined} state={state} roomClosed={roomClosed} />,
+		);
 
 	it("first connect silent; one loss per outage; one Reconnected per recovery", () => {
 		render(<ConnProbe joined={false} state="disconnected" />);
@@ -161,15 +168,66 @@ describe("useConnectionNotices", () => {
 		step(true, "connected");
 		expect(entries()).toHaveLength(0);
 	});
+
+	it("a room end is not a loss, even while joined still reads true", () => {
+		render(<ConnProbe joined={true} state="connected" />);
+		step(true, "disconnected", "room-ended");
+		expect(entries()).toHaveLength(0);
+	});
+
+	it("a manual Rejoin while connected (GOAWAY / id-taken) raises nothing", () => {
+		render(<ConnProbe joined={true} state="connected" />);
+		step(true, "connecting");
+		step(true, "connected");
+		expect(entries()).toHaveLength(0);
+	});
+
+	it("a manual Rejoin after auto-reconnect gave up is one Reconnected", () => {
+		render(<ConnProbe joined={true} state="connected" />);
+		step(true, "disconnected"); // the loss; retries give up, state stays
+		step(true, "disconnected");
+		step(true, "connecting"); // the user's Rejoin
+		step(true, "connected");
+		expect(entries().map((n) => n.text)).toEqual([
+			"Connection lost",
+			"Reconnected",
+		]);
+	});
+
+	it("a StrictMode double effect does not double a loss", () => {
+		render(
+			<StrictMode>
+				<ConnProbe joined={true} state="connected" />
+			</StrictMode>,
+		);
+		rerender(
+			<StrictMode>
+				<ConnProbe joined={true} state="disconnected" />
+			</StrictMode>,
+		);
+		expect(entries().map((n) => n.text)).toEqual(["Connection lost"]);
+	});
 });
 
-describe("a rejected file, routed as the page wires it", () => {
-	it("is a warning with today's exact text, with a toast", () => {
-		notify("warning", attachmentRejectionText("too-many"));
+describe("usePanelErrorNotice: initial values and StrictMode", () => {
+	// Pins the pre-join "could not connect" case: it is recorded (without
+	// a toast) even though the user never entered the room.
+	it("a non-null value at mount is recorded once, without a toast", () => {
+		render(<PanelProbe text="Could not connect: closed" />);
+		expect(entries()).toHaveLength(1);
 		expect(entries()[0]).toMatchObject({
-			level: "warning",
-			text: "too many attachments (max 4)",
+			level: "error",
+			text: "Could not connect: closed",
 		});
-		expect(toasts()).toHaveLength(1);
+		expect(toasts()).toHaveLength(0);
+	});
+
+	it("a StrictMode double effect records it once", () => {
+		render(
+			<StrictMode>
+				<PanelProbe text="Could not connect: closed" />
+			</StrictMode>,
+		);
+		expect(entries()).toHaveLength(1);
 	});
 });

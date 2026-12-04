@@ -29,6 +29,7 @@ import {
 	type Target,
 	tag,
 } from "@/lib/nostrRoom";
+import { couldNotConnectText } from "@/lib/noticeEdges";
 import { canPickOutput } from "@/lib/outputMixer";
 import {
 	activeRoom,
@@ -1345,8 +1346,8 @@ export default function Home() {
 	// store-backed fields by subscription, hook state and the connection by
 	// render values (noticeFeed.ts explains why joined must come along).
 	useStoreNotices();
-	useConnectionNotices(joined, connectionState);
-	usePanelErrorNotice(whileOpen(roomClosed, connectError));
+	useConnectionNotices(joined, roomClosed, connectionState);
+	usePanelErrorNotice(couldNotConnectText(whileOpen(roomClosed, connectError)));
 	usePanelErrorNotice(micError);
 
 	// Switch to the chat screen once the connection is established.

@@ -51,15 +51,17 @@ export function usePanelErrorNotice(text: string | null): void {
  * subscriber would fire before React clears `joined`. */
 export function useConnectionNotices(
 	joined: boolean,
+	roomClosed: string | null,
 	state: ConnectionState,
 ): void {
 	const phase = useRef<ConnPhase>(CONN_PHASE_START);
 	useEffect(() => {
 		const r = connectionNotice(phase.current, {
 			joined,
+			roomClosed,
 			connectionState: state,
 		});
 		phase.current = r.phase;
 		raise(r.notice);
-	}, [joined, state]);
+	}, [joined, roomClosed, state]);
 }

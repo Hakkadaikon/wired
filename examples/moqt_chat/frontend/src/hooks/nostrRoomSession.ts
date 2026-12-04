@@ -330,12 +330,15 @@ export const nostrRoom: { current: NostrRoomSession | null } = {
 };
 
 // Event-like (lib/noticeEdges.ts): every failed action notifies, even when
-// the text repeats.
-const failed = (what: string) => () => notify("error", `${what} failed`);
+// the text repeats. Full sentences: "reaction failed" alone says nothing
+// in a history list read later.
+const failed = (text: string) => () => notify("error", text);
 
 export function toggleHand(): void {
 	const hand = !useMoqtChatStore.getState().nostrRoom.hand;
-	void nostrRoom.current?.setHand(hand).catch(failed("hand raise"));
+	void nostrRoom.current
+		?.setHand(hand)
+		.catch(failed("Could not raise your hand"));
 }
 
 // Best effort: the 60 s refresh carries the mic state anyway.
@@ -351,11 +354,15 @@ export function toggleMute(): void {
 }
 
 export function reactTo(target: Target, content: string): void {
-	void nostrRoom.current?.react(target, content).catch(failed("reaction"));
+	void nostrRoom.current
+		?.react(target, content)
+		.catch(failed("Could not send the reaction"));
 }
 
 export function deletePost(target: Target): void {
-	void nostrRoom.current?.remove(target).catch(failed("delete"));
+	void nostrRoom.current
+		?.remove(target)
+		.catch(failed("Could not delete the message"));
 }
 
 /** Ends the room (host: meeting ended), waiting at most waitMs. */

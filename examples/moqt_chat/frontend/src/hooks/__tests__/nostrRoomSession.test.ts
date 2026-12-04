@@ -378,7 +378,7 @@ describe("NostrRoomSession hardening", () => {
 		expect(notices.notifications).toHaveLength(1);
 		expect(notices.notifications[0]).toMatchObject({
 			level: "error",
-			text: "reaction failed",
+			text: "Could not send the reaction",
 		});
 		expect(notices.toasts).toHaveLength(1);
 		nostrRoom.current = null;

@@ -1355,16 +1355,15 @@ export function useMoqtChat() {
 							height: meta?.height,
 							codec: meta?.codec,
 						});
-					} catch (err) {
+					} catch {
 						// A malformed/incoming screen stream must never break chat or
 						// voice, which share this same onUnknownUniStream callback.
+						// A fixed text: the raw error can carry wire-derived data
+						// (e.g. the peer's codec string in a configure() throw) and
+						// would vary per chunk, flooding the notification history.
 						useMoqtChatStore
 							.getState()
-							.setScreenShareError(
-								err instanceof Error
-									? err.message
-									: "screen share receive failed",
-							);
+							.setScreenShareError("screen share receive failed");
 					}
 				},
 			});

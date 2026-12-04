@@ -29,6 +29,13 @@ export function panelErrorNotice(
 	return { level: "error", text: curr, toast: false };
 }
 
+/** The history entry for a failed connect: the raw error alone ("closed",
+ * "no hub SETUP in time") means nothing in a list read later. The panel
+ * keeps its own "Could not connect" heading with the raw text. */
+export function couldNotConnectText(err: string | null): string | null {
+	return err ? `Could not connect: ${err}` : null;
+}
+
 /** Latch over the connection: `down` is set at the one loss report and
  * cleared at the one recovery report, so a reconnect loop's repeated
  * disconnected/connecting states raise nothing in between. */
@@ -36,12 +43,19 @@ export type ConnPhase = { down: boolean };
 
 export const CONN_PHASE_START: ConnPhase = { down: false };
 
-/** One step of {joined, connectionState}. `joined` is the page's "the user
- * is in the room" state: without it a deliberate Leave (which also moves
- * connected -> disconnected) would be reported as a loss. */
+/** One step of {joined, connectionState, roomClosed}. `joined` is the
+ * page's "the user is in the room" state: without it a deliberate Leave
+ * (which also moves connected -> disconnected) would be reported as a
+ * loss. `roomClosed` guards the room-end teardown explicitly, instead of
+ * relying on `joined` having been cleared by the time the disconnect
+ * renders. */
 export function connectionNotice(
 	phase: ConnPhase,
-	snap: { joined: boolean; connectionState: ConnectionState },
+	snap: {
+		joined: boolean;
+		connectionState: ConnectionState;
+		roomClosed?: string | null;
+	},
 ): { phase: ConnPhase; notice: NoticeSpec | null } {
 	if (snap.connectionState === "connected")
 		return {
@@ -50,8 +64,9 @@ export function connectionNotice(
 				? { level: "info", text: "Reconnected", toast: true }
 				: null,
 		};
-	// Not joined: a leave, a room end, or a first join still underway.
-	if (!snap.joined) return { phase: CONN_PHASE_START, notice: null };
+	// Not in the room: a leave, a room end, or a first join still underway.
+	if (!snap.joined || snap.roomClosed)
+		return { phase: CONN_PHASE_START, notice: null };
 	if (snap.connectionState === "disconnected" && !phase.down)
 		return {
 			phase: { down: true },

@@ -3,6 +3,7 @@ import {
 	CONN_PHASE_START,
 	type ConnPhase,
 	connectionNotice,
+	couldNotConnectText,
 	panelErrorNotice,
 } from "@/lib/noticeEdges";
 
@@ -37,12 +38,20 @@ describe("panelErrorNotice (state-like error fields)", () => {
 	});
 });
 
+describe("couldNotConnectText", () => {
+	it("prefixes the raw connect error for the history; null stays null", () => {
+		expect(couldNotConnectText("closed")).toBe("Could not connect: closed");
+		expect(couldNotConnectText(null)).toBeNull();
+	});
+});
+
 // Drives a sequence of {joined, connectionState} snapshots through the
 // latch and collects what was raised.
 function run(
 	steps: {
 		joined: boolean;
 		connectionState: "connecting" | "connected" | "disconnected";
+		roomClosed?: string | null;
 	}[],
 	start: ConnPhase = CONN_PHASE_START,
 ) {
@@ -101,6 +110,23 @@ describe("connectionNotice (loss / recovery latch)", () => {
 			{ joined: false, connectionState: "connecting" },
 			up,
 		]);
+		expect(raised).toEqual([]);
+	});
+
+	it("a room end (roomClosed set) is not a loss", () => {
+		const { raised } = run([
+			up,
+			{
+				joined: true,
+				connectionState: "disconnected",
+				roomClosed: "room-ended",
+			},
+		]);
+		expect(raised).toEqual([]);
+	});
+
+	it("connected -> connecting -> connected while joined (GOAWAY / id-taken rejoin) raises nothing", () => {
+		const { raised } = run([up, retrying, up]);
 		expect(raised).toEqual([]);
 	});
 
