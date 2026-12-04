@@ -40,3 +40,16 @@ export function appendNotification(
 export function unreadCount(list: Notification[], lastSeenId: number): number {
 	return list.filter((n) => n.id > lastSeenId).length;
 }
+
+/** The history row's time column: local wall clock HH:MM:SS, zero-padded. */
+export function formatClockTime(at: number | Date): string {
+	const d = new Date(at);
+	return [d.getHours(), d.getMinutes(), d.getSeconds()]
+		.map((p) => String(p).padStart(2, "0"))
+		.join(":");
+}
+
+/** The unread badge's text: the count, saturating at "99+". */
+export function badgeText(unread: number): string {
+	return unread > 99 ? "99+" : String(unread);
+}

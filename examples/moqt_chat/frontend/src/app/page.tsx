@@ -68,6 +68,7 @@ import {
 	usePanelErrorNotice,
 	useStoreNotices,
 } from "./noticeFeed";
+import { NoticesBell, NoticesPanel } from "./noticeList";
 import { RoomNotices } from "./notices";
 import { Badge, PeerBadges } from "./peerBadges";
 import {
@@ -223,6 +224,10 @@ function RoomHead({
 				</p>
 			)}
 			<RoomInvite room={activeRoom} />
+			<NoticesBell
+				open={view === "notices"}
+				onToggle={() => onView(view === "notices" ? "video" : "notices")}
+			/>
 			{/* Icon-only on a tablet (CSS) so it shares the head's row. */}
 			<Tooltip tip="People & settings">
 				<button
@@ -1426,6 +1431,15 @@ export default function Home() {
 		toggle.focus();
 	}, []);
 	useEscToClose(view === "people", closeDrawer);
+	// The notices drawer mirrors it: Esc closes where the bell is visible
+	// (tablet and desktop); on a phone Notices is a tab and Esc leaves it.
+	const closeNotices = useCallback(() => {
+		const bell = document.getElementById("notices-bell");
+		if (!bell?.getClientRects().length) return;
+		setView("video");
+		bell.focus();
+	}, []);
+	useEscToClose(view === "notices", closeNotices);
 	useEndOnRoomClosed(exit);
 	useIdTakenRetry(
 		participantId,
@@ -1523,6 +1537,7 @@ export default function Home() {
 							<OutputDevice onSelect={setOutputDevice} />
 						</details>
 					</aside>
+					{view === "notices" && <NoticesPanel onClose={closeNotices} />}
 					<RoomMain
 						stage={(share) => (
 							<>

@@ -139,6 +139,18 @@ describe("Toast", () => {
 		expect(toasts(el).length).toBe(0);
 	});
 
+	it("a stray mouseleave without a pause does not re-arm the timer", () => {
+		vi.useFakeTimers();
+		const el = render();
+		notify("info", "left without entering");
+		act(() => vi.advanceTimersByTime(1000));
+		mouse(toasts(el)[0], "mouseout"); // never paused: start() is a no-op
+		act(() => vi.advanceTimersByTime(3999));
+		expect(toasts(el).length).toBe(1);
+		act(() => vi.advanceTimersByTime(1));
+		expect(toasts(el).length).toBe(0);
+	});
+
 	it("mouseleave while still focused does not resume; blur after it does", () => {
 		vi.useFakeTimers();
 		const el = render();

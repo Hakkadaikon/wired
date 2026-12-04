@@ -1,6 +1,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { useNotificationsStore } from "@/stores/notificationsStore";
 import { RoomTabs, useEscToClose } from "../roomTabs";
 
 beforeAll(() => {
@@ -14,24 +15,56 @@ afterEach(() => {
 	act(() => root?.unmount());
 	root = null;
 	document.body.innerHTML = "";
+	useNotificationsStore.setState({
+		notifications: [],
+		toasts: [],
+		notificationsSeenId: 0,
+	});
 });
 
 describe("RoomTabs (D-31)", () => {
-	it("Video / Chat / People, the current one aria-current; a tap picks a view", () => {
+	it("Video / Chat / People / Notices, the current one aria-current; a tap picks a view", () => {
 		const onView = vi.fn();
 		const el = document.createElement("div");
 		document.body.append(el);
 		root = createRoot(el);
 		act(() => root?.render(<RoomTabs view="chat" onView={onView} />));
 		const tabs = [...el.querySelectorAll("button")];
-		expect(tabs.map((b) => b.textContent)).toEqual(["Video", "Chat", "People"]);
+		expect(tabs.map((b) => b.textContent)).toEqual([
+			"Video",
+			"Chat",
+			"People",
+			"Notices",
+		]);
 		expect(tabs.map((b) => b.getAttribute("aria-current"))).toEqual([
 			null,
 			"true",
 			null,
+			null,
+		]);
+		expect(tabs.map((b) => b.dataset.testid)).toEqual([
+			"tab-video",
+			"tab-chat",
+			"tab-people",
+			"tab-notices",
 		]);
 		act(() => tabs[2].click());
 		expect(onView).toHaveBeenCalledWith("people");
+		act(() => tabs[3].click());
+		expect(onView).toHaveBeenCalledWith("notices");
+	});
+
+	it("the Notices tab carries the unread badge", () => {
+		act(() =>
+			useNotificationsStore.getState().notify("info", "x", { toast: false }),
+		);
+		const el = document.createElement("div");
+		document.body.append(el);
+		root = createRoot(el);
+		act(() => root?.render(<RoomTabs view="video" onView={() => {}} />));
+		const badge = el.querySelector('[data-testid="notices-badge"]');
+		expect(badge?.closest("button")?.dataset.testid).toBe("tab-notices");
+		expect(badge?.textContent).toBe("1");
 	});
 });
 

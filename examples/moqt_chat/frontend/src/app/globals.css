@@ -587,6 +587,109 @@ textarea {
 	display: none;
 }
 
+/* Notification history (noticeList.tsx). The bell sits at the header's
+   right end on tablet and desktop; the phone has a Notices tab instead.
+   The open panel overlays the room's main area from the right -- under
+   the header, so the bell that toggles it stays visible and pressable --
+   and becomes the tab's pane on a phone (see the 40em block). */
+.room-head > .tip:has(> .notices-bell) {
+	margin-left: auto;
+}
+
+.notices-bell {
+	position: relative;
+}
+
+/* The unread count: a filled signage tag (like .hand), saturating at 99+. */
+.notices-badge {
+	position: absolute;
+	top: 2px;
+	right: 2px;
+	min-width: 1rem;
+	padding: 0 2px;
+	background: var(--primary);
+	color: var(--on-primary);
+	font-size: 0.75rem;
+	font-weight: 500;
+	line-height: 1.3;
+	text-align: center;
+	white-space: nowrap;
+}
+
+.notices-panel {
+	grid-area: main;
+	position: relative;
+	z-index: 3;
+	justify-self: end;
+	width: min(24em, 100%);
+	min-height: 0;
+	padding: 0 var(--s-2) 0 var(--s-4);
+	border-left: 1px solid var(--line);
+	background: var(--paper);
+	overflow-y: auto;
+}
+
+.notices-panel h2 {
+	margin-bottom: var(--s-2);
+	font-size: var(--s-3);
+	font-weight: 500;
+}
+
+.notices-close {
+	display: inline-flex;
+	margin-bottom: var(--s-3);
+}
+
+.notice-log {
+	list-style: none;
+}
+
+/* A log row is a timetable line: the clock, the level icon (the toast's
+   colour key), the full text (no clamp here). Rows are not interactive;
+   hairlines, not boxes, separate them. */
+.notice-log__row {
+	display: grid;
+	grid-template-columns: auto auto minmax(0, 1fr) auto;
+	gap: var(--s-2);
+	align-items: start;
+	padding-block: var(--s-2);
+	border-top: 1px solid var(--line);
+}
+
+.notice-log__row time {
+	color: var(--muted-strong);
+	font-variant-numeric: tabular-nums;
+}
+
+/* .icon is text-sized (1.2em): a smaller font-size gives the ~1rem icon
+   without a descendant selector beating the .icon base below. */
+.notice-log__icon {
+	margin-top: 0.2rem;
+	font-size: 0.85rem;
+}
+
+.notice-log__text {
+	overflow-wrap: anywhere;
+}
+
+.notice-log__row[data-level="info"] .notice-log__icon {
+	color: var(--primary-text);
+}
+
+.notice-log__row[data-level="warning"] .notice-log__icon {
+	color: var(--warning-text);
+}
+
+.notice-log__row[data-level="error"] .notice-log__icon {
+	color: var(--danger-text);
+}
+
+/* Rows unread when the panel opened: the word, not colour alone. */
+.notice-log__new {
+	color: var(--primary-text);
+	font-weight: 500;
+}
+
 @media (max-width: 64em) {
 	.room {
 		grid-template-columns: minmax(0, 1fr);
@@ -605,6 +708,13 @@ textarea {
 	.room-head__drawer .icon {
 		width: 1.2rem;
 		height: 1.2rem;
+	}
+
+	/* With the people toggle visible, IT carries the right push (the bell
+	   sits beside the invite); both auto would split the free space, and
+	   the bell pushing alone wrapped the toggle flush-left (shots-3). */
+	.room-head > .tip:has(> .notices-bell) {
+		margin-left: 0;
 	}
 
 	.room-head > .tip:last-child {
@@ -668,7 +778,9 @@ textarea {
 	}
 
 	.room-head__drawer,
-	.rail__close {
+	.rail__close,
+	.notices-bell,
+	.notices-close {
 		display: none;
 	}
 
@@ -716,6 +828,16 @@ textarea {
 		display: flex;
 	}
 
+	/* The Notices tab's pane: the overlay becomes the room's one pane. */
+	.notices-panel {
+		position: static;
+		grid-area: pane;
+		justify-self: stretch;
+		width: auto;
+		padding: 0;
+		border: 0;
+	}
+
 	.room-tabs {
 		grid-area: tabs;
 		display: flex;
@@ -723,6 +845,7 @@ textarea {
 	}
 
 	.room-tabs button {
+		position: relative;
 		display: inline-flex;
 		flex: 1;
 		flex-direction: column;
@@ -733,6 +856,13 @@ textarea {
 		border: 0;
 		background: none;
 		cursor: pointer;
+	}
+
+	/* The unread tag hangs off the tab's bell icon, not the tab corner. */
+	.room-tabs .notices-badge {
+		top: 0;
+		right: auto;
+		left: calc(50% + var(--s-1));
 	}
 
 	.room-tabs button[aria-current="true"] {

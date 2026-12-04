@@ -2,15 +2,19 @@
 
 import { useEffect } from "react";
 import { Icon, type IconName } from "./icons";
+import { NoticesBadge } from "./noticeList";
 
 /** Which room pane shows where only one fits: the phone's bottom tabs pick
- * it, the tablet's drawer opens on "people"; the desktop shows all. */
-export type RoomView = "video" | "chat" | "people";
+ * it, the tablet's drawer opens on "people"; the desktop shows all.
+ * "notices" is the notification history (a tab here, a header bell when
+ * the tab bar is hidden). */
+export type RoomView = "video" | "chat" | "people" | "notices";
 
 const TABS: { view: RoomView; label: string; icon: IconName }[] = [
 	{ view: "video", label: "Video", icon: "video" },
 	{ view: "chat", label: "Chat", icon: "chat" },
 	{ view: "people", label: "People", icon: "users" },
+	{ view: "notices", label: "Notices", icon: "bell" },
 ];
 
 /** The phone layout's bottom tabs (hidden by CSS on wider screens). */
@@ -33,6 +37,7 @@ export function RoomTabs({
 				>
 					<Icon name={t.icon} />
 					{t.label}
+					{t.view === "notices" && <NoticesBadge />}
 				</button>
 			))}
 		</nav>

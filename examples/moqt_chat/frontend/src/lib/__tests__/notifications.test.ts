@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
 	appendNotification,
+	badgeText,
+	formatClockTime,
 	MAX_VISIBLE_TOASTS,
 	NOTIFICATIONS_MAX,
 	type Notification,
@@ -49,6 +51,42 @@ describe("toastLifetimeMs", () => {
 		expect(toastLifetimeMs("info")).toBe(5000);
 		expect(toastLifetimeMs("warning")).toBe(8000);
 		expect(toastLifetimeMs("error")).toBe(15000);
+	});
+});
+
+describe("formatClockTime", () => {
+	it("zero-pads single-digit hours, minutes and seconds", () => {
+		expect(formatClockTime(new Date(2026, 5, 7, 9, 5, 3).getTime())).toBe(
+			"09:05:03",
+		);
+	});
+
+	it("midnight is 00:00:00", () => {
+		expect(formatClockTime(new Date(2026, 0, 1, 0, 0, 0).getTime())).toBe(
+			"00:00:00",
+		);
+	});
+
+	it("the day's last second is 23:59:59", () => {
+		expect(formatClockTime(new Date(2026, 0, 1, 23, 59, 59).getTime())).toBe(
+			"23:59:59",
+		);
+	});
+
+	it("accepts a Date as well as epoch ms", () => {
+		expect(formatClockTime(new Date(2026, 0, 1, 12, 34, 56))).toBe("12:34:56");
+	});
+});
+
+describe("badgeText", () => {
+	it("shows the count up to 99", () => {
+		expect(badgeText(0)).toBe("0");
+		expect(badgeText(1)).toBe("1");
+		expect(badgeText(99)).toBe("99");
+	});
+
+	it("saturates at 99+", () => {
+		expect(badgeText(100)).toBe("99+");
 	});
 });
 

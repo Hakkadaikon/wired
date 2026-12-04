@@ -38,6 +38,7 @@ const PATHS = {
 	x: "M6 6l12 12M18 6L6 18",
 	link: "M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1",
 	alert: "M12 3l10 18H2zM12 10v5M12 18v.5",
+	bell: "M18 9a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M10 21a2.5 2.5 0 0 0 4 0",
 	// An octagon (stop sign) with the exclamation: error, not a warning.
 	error: "M7.8 2h8.4L22 7.8v8.4L16.2 22H7.8L2 16.2V7.8zM12 7v6M12 16.5v.5",
 } as const;

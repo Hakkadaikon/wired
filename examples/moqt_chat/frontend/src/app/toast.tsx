@@ -9,11 +9,22 @@ import {
 import { useNotificationsStore } from "@/stores/notificationsStore";
 import { Icon, type IconName } from "./icons";
 
-const ICONS: Record<NotificationLevel, IconName> = {
+/** Level icon mapping, shared with the history view (noticeList.tsx). */
+export const LEVEL_ICONS: Record<NotificationLevel, IconName> = {
 	info: "info",
 	warning: "alert",
 	error: "error",
 };
+
+/** sr-only severity word, so the level is never told by colour alone. */
+export function LevelWord({ level }: { level: NotificationLevel }) {
+	if (level === "info") return null;
+	return (
+		<span className="sr-only">
+			{level === "error" ? "Error: " : "Warning: "}
+		</span>
+	);
+}
 
 /** One toast: level icon, the text (with an sr-only severity word, so the
  * level is not colour-alone), a close button. Hovered or focus-within it
@@ -79,14 +90,10 @@ function ToastItem({ t }: { t: Notification }) {
 			onBlur={blur}
 		>
 			<span className="toast__icon">
-				<Icon name={ICONS[t.level]} />
+				<Icon name={LEVEL_ICONS[t.level]} />
 			</span>
 			<span className="toast__text" title={t.text}>
-				{t.level !== "info" && (
-					<span className="sr-only">
-						{t.level === "error" ? "Error: " : "Warning: "}
-					</span>
-				)}
+				<LevelWord level={t.level} />
 				{t.text}
 			</span>
 			<button
