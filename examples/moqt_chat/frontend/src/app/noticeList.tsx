@@ -5,7 +5,7 @@
 // here too, each with its own store subscription, so an arrival re-renders
 // them and the open list -- never the whole room page.
 
-import { useEffect, useRef } from "react";
+import { useEffect, useState } from "react";
 import {
 	badgeText,
 	formatClockTime,
@@ -47,7 +47,7 @@ export function NoticesBell({
 	onToggle: () => void;
 }) {
 	return (
-		<Tooltip tip="Notification history">
+		<Tooltip tip="Notice history">
 			<button
 				type="button"
 				id="notices-bell"
@@ -95,9 +95,9 @@ export function NoticesPanel({ onClose }: { onClose: () => void }) {
 	const notifications = useNotificationsStore((s) => s.notifications);
 	const markSeen = useNotificationsStore((s) => s.markNotificationsSeen);
 	// The marker as it was when the panel opened; ids above it are "new".
-	const openedAbove = useRef(-1);
-	if (openedAbove.current < 0)
-		openedAbove.current = useNotificationsStore.getState().notificationsSeenId;
+	const [openedAbove] = useState(
+		() => useNotificationsStore.getState().notificationsSeenId,
+	);
 	// Being open marks seen: on mount and again on every arrival.
 	useEffect(() => {
 		if (notifications.length > 0) markSeen();
@@ -118,11 +118,11 @@ export function NoticesPanel({ onClose }: { onClose: () => void }) {
 			</button>
 			<h2 id="notices-heading">Notices</h2>
 			{notifications.length === 0 ? (
-				<p className="caption">No notifications yet</p>
+				<p className="caption">No notices yet</p>
 			) : (
 				<ol className="notice-log" data-testid="notices-list">
 					{[...notifications].reverse().map((n) => (
-						<NoticeRow key={n.id} n={n} isNew={n.id > openedAbove.current} />
+						<NoticeRow key={n.id} n={n} isNew={n.id > openedAbove} />
 					))}
 				</ol>
 			)}

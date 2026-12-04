@@ -1511,6 +1511,9 @@ export default function Home() {
 			) : joined ? (
 				<div className="room" data-view={view}>
 					<RoomHead view={view} onView={setView} />
+					{/* Right after the header: from the bell, the next tab stop is
+					    the panel's Close, not the rail's participant tools. */}
+					{view === "notices" && <NoticesPanel onClose={closeNotices} />}
 					<aside className="rail" id="room-rail">
 						<button
 							type="button"
@@ -1537,7 +1540,6 @@ export default function Home() {
 							<OutputDevice onSelect={setOutputDevice} />
 						</details>
 					</aside>
-					{view === "notices" && <NoticesPanel onClose={closeNotices} />}
 					<RoomMain
 						stage={(share) => (
 							<>

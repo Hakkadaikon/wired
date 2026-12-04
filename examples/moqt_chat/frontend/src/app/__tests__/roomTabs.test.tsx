@@ -92,4 +92,18 @@ describe("useEscToClose (drawer)", () => {
 		key("Escape");
 		expect(close).toHaveBeenCalledOnce();
 	});
+
+	it("ignores Esc while an IME composition is active", () => {
+		const close = vi.fn();
+		const el = document.createElement("div");
+		document.body.append(el);
+		root = createRoot(el);
+		act(() => root?.render(<EscProbe open={true} close={close} />));
+		act(() => {
+			window.dispatchEvent(
+				new KeyboardEvent("keydown", { key: "Escape", isComposing: true }),
+			);
+		});
+		expect(close).not.toHaveBeenCalled();
+	});
 });

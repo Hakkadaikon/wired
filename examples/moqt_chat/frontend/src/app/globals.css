@@ -8,7 +8,10 @@
      --s-5 2.618rem
    Type: body and headings at --s-3 (the review's 14/16px map to 1rem),
    body regular 400, headings medium 500, the page title --s-4. Hints are
-   tooltips (.tip) at --s-3, never smaller text.
+   tooltips (.tip) at --s-3, never smaller text. One exception: the
+   unread badge (.notices-badge) is 0.75rem — a count tag on a 44px
+   control would cover its icon at --s-3; it is aria-hidden, the real
+   count lives in the button's sr-only name.
    Every button shares one height, --control-h: --s-5 raised to the 44px
    touch minimum (WCAG 2.5.5). Label 1rem (--s-3); padding inline 1rem =
    padding block 0.618rem x phi. Minimum width: primary (Join, Send) =
@@ -589,9 +592,10 @@ textarea {
 
 /* Notification history (noticeList.tsx). The bell sits at the header's
    right end on tablet and desktop; the phone has a Notices tab instead.
-   The open panel overlays the room's main area from the right -- under
-   the header, so the bell that toggles it stays visible and pressable --
-   and becomes the tab's pane on a phone (see the 40em block). */
+   Open, the list is a real third column on the desktop (the chat
+   shrinks, the composer stays usable), a right-hand drawer on the
+   tablet (the people drawer mirrored, the bell kept above it), and the
+   tab's pane on a phone (see the 64em / 40em blocks). */
 .room-head > .tip:has(> .notices-bell) {
 	margin-left: auto;
 }
@@ -616,14 +620,26 @@ textarea {
 	white-space: nowrap;
 }
 
+/* On the bell it straddles the button's corner, clear of the icon (a
+   three-character "99+" would otherwise cover the bell's head). */
+.notices-bell .notices-badge {
+	top: -4px;
+	right: -4px;
+}
+
+/* :where keeps .room specificity, so the tablet/phone layouts override
+   this by source order. */
+.room:where([data-view="notices"]) {
+	grid-template-columns: 14em minmax(0, 1fr) min(24em, 40%);
+	grid-template-areas:
+		"rail head notices"
+		"rail main notices";
+}
+
 .notices-panel {
-	grid-area: main;
-	position: relative;
-	z-index: 3;
-	justify-self: end;
-	width: min(24em, 100%);
+	grid-area: notices;
 	min-height: 0;
-	padding: 0 var(--s-2) 0 var(--s-4);
+	padding-left: var(--s-4);
 	border-left: 1px solid var(--line);
 	background: var(--paper);
 	overflow-y: auto;
@@ -647,9 +663,11 @@ textarea {
 /* A log row is a timetable line: the clock, the level icon (the toast's
    colour key), the full text (no clamp here). Rows are not interactive;
    hairlines, not boxes, separate them. */
+/* The "new" track is fixed so rows with and without the word wrap their
+   text at the same width (columns align across rows). */
 .notice-log__row {
 	display: grid;
-	grid-template-columns: auto auto minmax(0, 1fr) auto;
+	grid-template-columns: auto auto minmax(0, 1fr) 2.2em;
 	gap: var(--s-2);
 	align-items: start;
 	padding-block: var(--s-2);
@@ -710,15 +728,33 @@ textarea {
 		height: 1.2rem;
 	}
 
-	/* With the people toggle visible, IT carries the right push (the bell
-	   sits beside the invite); both auto would split the free space, and
-	   the bell pushing alone wrapped the toggle flush-left (shots-3). */
-	.room-head > .tip:has(> .notices-bell) {
-		margin-left: 0;
+	/* Icon-only invite button (the font-size: 0 pattern below), so the
+	   header row fits title + invite + bell + people toggle in one line;
+	   the aria-label and the copy tooltip stay. */
+	.room-head__invite .sign {
+		min-width: var(--control-h);
+		padding-inline: var(--s-1);
+		font-size: 0;
 	}
 
-	.room-head > .tip:last-child {
-		margin-left: auto;
+	.room-head__invite .sign .icon {
+		width: 1.2rem;
+		height: 1.2rem;
+	}
+
+	/* The open list: the people drawer mirrored to the right edge. The
+	   bell stays above it (z-index), so pressing it again still closes. */
+	.notices-panel {
+		grid-area: auto;
+		position: absolute;
+		inset: 0 0 0 auto;
+		z-index: 3;
+		width: min(24em, 85vw);
+		padding: var(--s-4);
+	}
+
+	.notices-bell {
+		z-index: 4;
 	}
 
 	/* Compact chrome so stage and chat get the height: icon-only room
@@ -828,11 +864,10 @@ textarea {
 		display: flex;
 	}
 
-	/* The Notices tab's pane: the overlay becomes the room's one pane. */
+	/* The Notices tab's pane: the drawer becomes the room's one pane. */
 	.notices-panel {
 		position: static;
 		grid-area: pane;
-		justify-self: stretch;
 		width: auto;
 		padding: 0;
 		border: 0;
@@ -860,7 +895,7 @@ textarea {
 
 	/* The unread tag hangs off the tab's bell icon, not the tab corner. */
 	.room-tabs .notices-badge {
-		top: 0;
+		top: 2px;
 		right: auto;
 		left: calc(50% + var(--s-1));
 	}

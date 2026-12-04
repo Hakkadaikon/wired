@@ -49,6 +49,8 @@ export function useEscToClose(open: boolean, close: () => void): void {
 	useEffect(() => {
 		if (!open) return;
 		const onKey = (e: KeyboardEvent) => {
+			// Esc cancelling an IME conversion must not also close the drawer.
+			if (e.isComposing) return;
 			if (e.key === "Escape") close();
 		};
 		window.addEventListener("keydown", onKey);

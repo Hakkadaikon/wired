@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { act, useCallback, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -83,7 +84,7 @@ describe("NoticesPanel", () => {
 		const heading = el.querySelector("h2");
 		expect(section?.getAttribute("aria-labelledby")).toBe(heading?.id);
 		expect(heading?.textContent).toBe("Notices");
-		expect(el.textContent).toContain("No notifications yet");
+		expect(el.textContent).toContain("No notices yet");
 		expect(el.querySelector('[data-testid="notices-list"]')).toBeNull();
 		// Toasts already announce arrivals; the history must not re-announce.
 		expect(
@@ -159,6 +160,27 @@ describe("NoticesPanel", () => {
 		notify("error", "while open", { toast: false });
 		expect(rows(el)[0].dataset.new).toBe("true");
 		expect(store().notificationsSeenId).toBe(store().notifications.at(-1)?.id);
+	});
+
+	it("closing and reopening clears the new marks (seen by the last open)", () => {
+		notify("info", "a", { toast: false });
+		const el = render(<NoticesPanel onClose={() => {}} />);
+		expect(rows(el)[0].dataset.new).toBe("true");
+		act(() => root?.unmount());
+		const el2 = render(<NoticesPanel onClose={() => {}} />);
+		expect(rows(el2).length).toBe(1);
+		expect(rows(el2).filter((r) => r.dataset.new).length).toBe(0);
+	});
+
+	it("page.tsx keeps it right after the header, before the rail (tab order)", () => {
+		// vitest's cwd is the frontend root; import.meta.url is not file: here.
+		const src = readFileSync("src/app/page.tsx", "utf8");
+		const head = src.indexOf("<RoomHead");
+		const panel = src.indexOf("<NoticesPanel");
+		const rail = src.indexOf('<aside className="rail"');
+		expect(head).toBeGreaterThan(-1);
+		expect(panel).toBeGreaterThan(head);
+		expect(rail).toBeGreaterThan(panel);
 	});
 
 	it("its Close control calls onClose", () => {
