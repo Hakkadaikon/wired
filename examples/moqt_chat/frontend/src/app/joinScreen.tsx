@@ -371,15 +371,22 @@ function NicknameField({
 	nickname: string;
 	setNickname: (v: string) => void;
 }) {
+	const pubkey = useMoqtChatStore((s) => s.nostrPubkey);
 	const profileName = useMoqtChatStore((s) =>
 		s.nostrPubkey ? profileDisplayName(s.nostrProfiles[s.nostrPubkey]) : "",
 	);
 	const hint = nicknameHint(nickname, profileName);
+	// The hint stays OUTSIDE the <label> (the CopyField structure): inside,
+	// it would join the field's accessible name and be read twice on top of
+	// aria-describedby.
 	return (
-		<label className="field">
-			<span className="field__label">Nickname (optional)</span>
+		<div className="field">
+			<span className="field__label">
+				<label htmlFor="nickname">Nickname (optional)</label>
+			</span>
 			<input
-				placeholder={nicknamePlaceholder(profileName)}
+				id="nickname"
+				placeholder={nicknamePlaceholder(profileName, pubkey)}
 				value={nickname}
 				data-testid="nickname"
 				aria-describedby={hint ? "nickname-hint" : undefined}
@@ -394,7 +401,7 @@ function NicknameField({
 					{hint}
 				</span>
 			)}
-		</label>
+		</div>
 	);
 }
 

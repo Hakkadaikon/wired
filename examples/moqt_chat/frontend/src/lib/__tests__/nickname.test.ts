@@ -66,12 +66,17 @@ describe("isShortNpubShape", () => {
 
 describe("nicknamePlaceholder", () => {
 	it("names the profile while one is resolved", () => {
-		expect(nicknamePlaceholder("Alice")).toBe(
+		expect(nicknamePlaceholder("Alice", PK)).toBe(
 			"Alice (from your Nostr profile)",
 		);
 	});
-	it("keeps today's placeholder without a profile name", () => {
-		expect(nicknamePlaceholder("")).toBe(
+	it("shows the short npub while logged in but unresolved (what is sent)", () => {
+		expect(nicknamePlaceholder("", PK)).toBe(
+			`${shortNpub(PK)} (your Nostr key)`,
+		);
+	});
+	it("keeps today's placeholder while logged out", () => {
+		expect(nicknamePlaceholder("", null)).toBe(
 			"Shown instead of your participant id",
 		);
 	});

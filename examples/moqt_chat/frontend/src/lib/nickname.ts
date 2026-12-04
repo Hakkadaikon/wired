@@ -33,12 +33,16 @@ export function isShortNpubShape(s: string): boolean {
 	return SHORT_NPUB.test(s);
 }
 
-/** The nickname field's placeholder: the profile name while one is known
- * (the field being empty is what makes a placeholder visible at all). */
-export function nicknamePlaceholder(profileName: string): string {
-	return profileName
-		? `${profileName} (from your Nostr profile)`
-		: "Shown instead of your participant id";
+/** The nickname field's placeholder mirrors what an empty field would send
+ * (the field being empty is what makes a placeholder visible at all): the
+ * profile name, else the logged-in key's short npub, else today's text. */
+export function nicknamePlaceholder(
+	profileName: string,
+	pubkey: string | null,
+): string {
+	if (profileName) return `${profileName} (from your Nostr profile)`;
+	if (pubkey) return `${shortNpub(pubkey)} (your Nostr key)`;
+	return "Shown instead of your participant id";
 }
 
 /** One-line hint while a typed name is overriding a resolved profile name. */

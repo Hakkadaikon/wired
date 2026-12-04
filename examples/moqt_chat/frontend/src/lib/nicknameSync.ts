@@ -42,7 +42,9 @@ export function startNicknameSync(deps: NicknameSyncDeps): () => void {
 		deps.setNickname(deps.localId, name);
 		if (name) void deps.send(name).catch(() => {});
 	};
-	if (last) announce(last);
+	// Always write the own entry at start: clearPeers keeps `nicknames`, so
+	// a nameless rejoin must overwrite a previous session's stale name.
+	announce(last);
 	return deps.subscribe(() => {
 		const next = currentNickname(deps.typed, deps.state());
 		if (next === last) return;

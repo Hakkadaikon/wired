@@ -116,10 +116,13 @@ describe("startNicknameSync", () => {
 		expect(sent).toEqual(["Bob"]);
 	});
 
-	it("nothing typed and logged out announces nothing", () => {
+	it("nothing typed and logged out clears the own entry, sends nothing", () => {
+		// The initial announce always writes the own entry: a previous
+		// session's stale nickname (clearPeers keeps `nicknames`) must not
+		// survive a nameless rejoin. Only the SEND is skipped when empty.
 		const { sent, own } = start("", { nostrPubkey: null, nostrProfiles: {} });
 		expect(sent).toEqual([]);
-		expect(own).toEqual([]);
+		expect(own).toEqual([""]);
 	});
 
 	it("logout clears the own entry without sending an empty name", () => {
@@ -148,12 +151,31 @@ describe("startNicknameSync", () => {
 		expect(sent).toEqual([shortNpub(B), "Bea"]);
 	});
 
-	it("a rejected send is swallowed", async () => {
-		const { store } = start("", { nostrPubkey: A, nostrProfiles: {} }, () =>
-			Promise.reject(new Error("not connected")),
-		);
-		store.set({ nostrProfiles: { [A]: { name: "Alice" } } });
-		await vi.waitFor(() => {}); // a rejection would fail the test run
+	it("a rejected send is swallowed and a later change still sends", async () => {
+		const onUnhandled = vi.fn();
+		process.on("unhandledRejection", onUnhandled);
+		try {
+			let calls = 0;
+			const { store, sent } = start(
+				"",
+				{ nostrPubkey: A, nostrProfiles: {} },
+				() => {
+					calls += 1;
+					return calls === 1
+						? Promise.reject(new Error("not connected"))
+						: Promise.resolve();
+				},
+			);
+			// Let the first send's rejection settle through the catch; an
+			// uncaught one would fire the unhandledRejection spy below.
+			await new Promise((r) => setTimeout(r, 0));
+			store.set({ nostrProfiles: { [A]: { name: "Alice" } } });
+			await new Promise((r) => setTimeout(r, 0));
+			expect(sent).toEqual([shortNpub(A), "Alice"]);
+			expect(onUnhandled).not.toHaveBeenCalled();
+		} finally {
+			process.off("unhandledRejection", onUnhandled);
+		}
 	});
 
 	it("stop() unsubscribes", () => {

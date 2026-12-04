@@ -1,6 +1,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { shortNpub } from "@/lib/nostr";
 import { useMoqtChatStore } from "@/stores/moqtChatStore";
 import { JoinScreen, NostrAccount } from "../joinScreen";
 
@@ -245,7 +246,16 @@ describe("JoinScreen", () => {
 		expect(q(el, "nickname-hint")).toBeNull();
 	});
 
-	it("keeps today's placeholder without a resolved profile name", () => {
+	it("logged in but unresolved, the placeholder is the short npub sent", () => {
+		useMoqtChatStore.setState({ nostrPubkey: PK });
+		const { el } = join();
+		expect(q(el, "nickname")?.getAttribute("placeholder")).toBe(
+			`${shortNpub(PK)} (your Nostr key)`,
+		);
+		expect(q(el, "nickname-hint")).toBeNull();
+	});
+
+	it("keeps today's placeholder while logged out", () => {
 		const { el } = join();
 		expect(q(el, "nickname")?.getAttribute("placeholder")).toBe(
 			"Shown instead of your participant id",
@@ -266,6 +276,10 @@ describe("JoinScreen", () => {
 			"Your typed name is used; clear it to use Alice.",
 		);
 		expect(input.getAttribute("aria-describedby")).toBe(hint?.id);
+		// The hint must stay OUT of the accessible name: the label is the
+		// explicit htmlFor one and carries only the field's name.
+		expect(input.labels).toHaveLength(1);
+		expect(input.labels?.[0]?.textContent).toBe("Nickname (optional)");
 	});
 
 	it("Delete saved connection info asks first, naming what goes", () => {

@@ -10,6 +10,7 @@ import {
 	stubWebTransport,
 } from "@/lib/__tests__/fakeWebTransport";
 import { MoqtChatClient } from "@/lib/moqtClient";
+import { shortNpub } from "@/lib/nostr";
 import { activeRoom } from "@/lib/roomLink";
 import { retryMessage } from "@/lib/roomUi";
 import { createQualityWindow, qualityLevel } from "@/lib/voiceQuality";
@@ -41,6 +42,7 @@ import {
 	sendChatMessage,
 	settleScreenTileQuality,
 	shouldAutoStopOwnScreen,
+	syncNickname,
 	teardownSession,
 } from "../useMoqtChat";
 
@@ -1452,5 +1454,57 @@ describe("settleScreenTileQuality (N3)", () => {
 		settleScreenTileQuality(st, "user2", "low", true);
 		settleScreenTileQuality(state(["user2"]), "user2", "low", false);
 		expect(st.setScreenTileQuality).not.toHaveBeenCalled();
+	});
+});
+
+// connect()'s call site against the REAL zustand store (getState/subscribe
+// semantics) with only the client faked -- pins the argument order and the
+// late-resolve re-announce end to end.
+describe("syncNickname", () => {
+	const A = "ab".repeat(32);
+
+	afterEach(() => {
+		useMoqtChatStore.setState({
+			nostrPubkey: null,
+			nostrProfiles: {},
+			nicknames: {},
+		});
+	});
+
+	it("announces via the store and re-announces on a late resolve", () => {
+		useMoqtChatStore.setState({ nostrPubkey: A });
+		const sendNickname = vi.fn().mockResolvedValue(undefined);
+		const stop = syncNickname(
+			"",
+			"user1",
+			{ sendNickname },
+			useMoqtChatStore.getState().setNickname,
+		);
+		expect(sendNickname).toHaveBeenLastCalledWith(shortNpub(A));
+		expect(useMoqtChatStore.getState().nicknames.user1).toBe(shortNpub(A));
+		useMoqtChatStore.setState({
+			nostrProfiles: { [A]: { displayName: "Alice" } },
+		});
+		expect(sendNickname).toHaveBeenLastCalledWith("Alice");
+		expect(useMoqtChatStore.getState().nicknames.user1).toBe("Alice");
+		stop();
+		useMoqtChatStore.setState({
+			nostrProfiles: { [A]: { displayName: "Beth" } },
+		});
+		expect(sendNickname).toHaveBeenCalledTimes(2);
+	});
+
+	it("a nameless logged-out rejoin clears the previous session's entry", () => {
+		useMoqtChatStore.setState({ nicknames: { user1: "Alice" } });
+		const sendNickname = vi.fn().mockResolvedValue(undefined);
+		const stop = syncNickname(
+			"",
+			"user1",
+			{ sendNickname },
+			useMoqtChatStore.getState().setNickname,
+		);
+		expect(useMoqtChatStore.getState().nicknames.user1).toBe("");
+		expect(sendNickname).not.toHaveBeenCalled();
+		stop();
 	});
 });

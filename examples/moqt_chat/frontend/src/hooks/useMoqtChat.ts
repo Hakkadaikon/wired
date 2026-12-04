@@ -318,8 +318,8 @@ const roomClient = (localId: string, callbacks: MoqtChatCallbacks) =>
 // mirrored into the own `nicknames` entry, and re-sent on a late profile
 // resolve -- lib/nicknameSync.ts). Best-effort: a failed send must not fail
 // the connection (chat/voice already work without a nickname). Outside
-// useMoqtChat, which is at its Halstead cap.
-const syncNickname = (
+// useMoqtChat, which is at its Halstead cap; exported for its test.
+export const syncNickname = (
 	typed: string,
 	localId: string,
 	client: Pick<MoqtChatClient, "sendNickname">,
