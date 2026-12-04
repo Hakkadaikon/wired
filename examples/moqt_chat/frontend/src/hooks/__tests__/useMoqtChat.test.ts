@@ -66,6 +66,7 @@ function fakeSessionRefs(): SessionRefs {
 		camera: { current: { leave: vi.fn() } },
 		client: { current: { close: vi.fn() } },
 		unregisterLifecycle: { current: vi.fn() },
+		stopNicknameSync: { current: vi.fn() },
 		audioCtx: { current: { close: vi.fn().mockResolvedValue(undefined) } },
 	};
 }
@@ -847,6 +848,9 @@ describe("teardownSession", () => {
 		const unregister = refs.unregisterLifecycle.current as ReturnType<
 			typeof vi.fn
 		>;
+		const stopNicknameSync = refs.stopNicknameSync.current as ReturnType<
+			typeof vi.fn
+		>;
 
 		teardownSession(refs, fakeScreenStore());
 
@@ -857,6 +861,8 @@ describe("teardownSession", () => {
 		expect(refs.mic.current).toBeNull();
 		expect(unregister).toHaveBeenCalledTimes(1);
 		expect(refs.unregisterLifecycle.current).toBeNull();
+		expect(stopNicknameSync).toHaveBeenCalledTimes(1);
+		expect(refs.stopNicknameSync.current).toBeNull();
 	});
 
 	it("drops every sender's stall detector and clears its stalled flag", () => {

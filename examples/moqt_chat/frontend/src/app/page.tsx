@@ -1491,7 +1491,7 @@ export default function Home() {
 							<br />
 							draft-ietf-moq-transport-23
 						</p>
-						<NostrAccount setNickname={setNickname} />
+						<NostrAccount />
 					</div>
 				)}
 			</header>

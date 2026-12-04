@@ -15,7 +15,7 @@ afterEach(() => {
 	act(() => root?.unmount());
 	root = null;
 	document.body.innerHTML = "";
-	useMoqtChatStore.setState({ nostrPubkey: null });
+	useMoqtChatStore.setState({ nostrPubkey: null, nostrProfiles: {} });
 	vi.unstubAllGlobals();
 	vi.useRealTimers();
 });
@@ -231,6 +231,43 @@ describe("JoinScreen", () => {
 		).toBe("Could not copy: select the text and copy it by hand");
 	});
 
+	const PK = "cd".repeat(32);
+
+	it("the empty field's placeholder is the resolved profile name", () => {
+		useMoqtChatStore.setState({
+			nostrPubkey: PK,
+			nostrProfiles: { [PK]: { displayName: "Alice" } },
+		});
+		const { el } = join();
+		expect(q(el, "nickname")?.getAttribute("placeholder")).toBe(
+			"Alice (from your Nostr profile)",
+		);
+		expect(q(el, "nickname-hint")).toBeNull();
+	});
+
+	it("keeps today's placeholder without a resolved profile name", () => {
+		const { el } = join();
+		expect(q(el, "nickname")?.getAttribute("placeholder")).toBe(
+			"Shown instead of your participant id",
+		);
+		expect(q(el, "nickname-hint")).toBeNull();
+	});
+
+	it("a typed name while logged in keeps the name and explains the hint", () => {
+		useMoqtChatStore.setState({
+			nostrPubkey: PK,
+			nostrProfiles: { [PK]: { name: "Alice" } },
+		});
+		const { el } = join({ nickname: "Bob" });
+		const input = q(el, "nickname") as HTMLInputElement;
+		expect(input.value).toBe("Bob");
+		const hint = q(el, "nickname-hint");
+		expect(hint?.textContent).toBe(
+			"Your typed name is used; clear it to use Alice.",
+		);
+		expect(input.getAttribute("aria-describedby")).toBe(hint?.id);
+	});
+
 	it("Delete saved connection info asks first, naming what goes", () => {
 		const { el, props } = join();
 		act(() => q(el, "clear-saved")?.click());
@@ -263,7 +300,7 @@ describe("NostrAccount", () => {
 					answer = r;
 				}),
 		});
-		const el = mount(<NostrAccount setNickname={() => {}} />);
+		const el = mount(<NostrAccount />);
 		await act(async () => q(el, "nostr-login")?.click());
 		expect(q(el, "nostr-login")?.textContent).toBe("Connecting…");
 		expect(q(el, "nostr-login")?.hasAttribute("disabled")).toBe(true);
@@ -277,30 +314,25 @@ describe("NostrAccount", () => {
 		expect(q(el, "nostr-login-error")?.textContent).not.toBe("");
 	});
 
-	it("a login sets the key and nickname; Log out clears both", async () => {
+	it("a login sets only the key (the nickname field is not its business)", async () => {
 		const pk = "cd".repeat(32);
 		useMoqtChatStore.setState({ nostrRelays: [] });
 		vi.stubGlobal("nostr", { getPublicKey: async () => pk });
-		const setNickname = vi.fn();
-		const el = mount(<NostrAccount setNickname={setNickname} />);
+		const el = mount(<NostrAccount />);
 		await act(async () => q(el, "nostr-login")?.click());
 		expect(useMoqtChatStore.getState().nostrPubkey).toBe(pk);
-		expect(setNickname).toHaveBeenLastCalledWith(
-			expect.stringMatching(/^npub/),
-		);
 		act(() =>
 			[...el.querySelectorAll("button")]
 				.find((b) => b.textContent === "Log out")
 				?.click(),
 		);
 		expect(useMoqtChatStore.getState().nostrPubkey).toBeNull();
-		expect(setNickname).toHaveBeenLastCalledWith("");
 	});
 
 	it("a login with no answer frees the button after 30 s", async () => {
 		vi.useFakeTimers();
 		vi.stubGlobal("nostr", { getPublicKey: () => new Promise(() => {}) });
-		const el = mount(<NostrAccount setNickname={() => {}} />);
+		const el = mount(<NostrAccount />);
 		await act(async () => q(el, "nostr-login")?.click());
 		expect(q(el, "nostr-login")?.hasAttribute("disabled")).toBe(true);
 		act(() => vi.advanceTimersByTime(30_000));
@@ -309,7 +341,7 @@ describe("NostrAccount", () => {
 
 	it("says Logged in once a key is known", () => {
 		useMoqtChatStore.setState({ nostrPubkey: "cd".repeat(32) });
-		const el = mount(<NostrAccount setNickname={() => {}} />);
+		const el = mount(<NostrAccount />);
 		expect(q(el, "nostr-user")?.textContent).toContain("Logged in");
 	});
 });

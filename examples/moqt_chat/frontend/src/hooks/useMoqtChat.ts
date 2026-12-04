@@ -36,6 +36,7 @@ import {
 	screenFrameReassemblerPush,
 } from "@/lib/moqtScreenWire";
 import { MoqtVoiceClient } from "@/lib/moqtVoiceClient";
+import { startNicknameSync } from "@/lib/nicknameSync";
 import {
 	type NoiseSuppressorHandle,
 	startNoiseSuppressor,
@@ -311,6 +312,27 @@ const roomClient = (localId: string, callbacks: MoqtChatCallbacks) =>
 				roomSession(url, activeRoom, useMoqtChatStore.getState().nostrPubkey),
 			),
 	);
+
+// Starts the session's nickname re-announce subscription for `typed` (the
+// TYPED name; the announced value is derived from the current login/profile,
+// mirrored into the own `nicknames` entry, and re-sent on a late profile
+// resolve -- lib/nicknameSync.ts). Best-effort: a failed send must not fail
+// the connection (chat/voice already work without a nickname). Outside
+// useMoqtChat, which is at its Halstead cap.
+const syncNickname = (
+	typed: string,
+	localId: string,
+	client: Pick<MoqtChatClient, "sendNickname">,
+	setNickname: MoqtChatState["setNickname"],
+) =>
+	startNicknameSync({
+		typed,
+		localId,
+		state: useMoqtChatStore.getState,
+		subscribe: useMoqtChatStore.subscribe,
+		send: (name) => client.sendNickname(name),
+		setNickname,
+	});
 
 /** run (a connect's signing), remembering whether it failed: a declined
  * NIP-07 prompt is not retried automatically (handleSessionStatus). */
@@ -632,6 +654,7 @@ export type SessionRefs = {
 	camera: { current: { leave: () => void } | null };
 	client: { current: { close: () => void } | null };
 	unregisterLifecycle: { current: (() => void) | null };
+	stopNicknameSync: { current: (() => void) | null };
 	audioCtx: { current: { close: () => Promise<void> } | null };
 };
 
@@ -694,6 +717,8 @@ export function teardownSession(
 	refs.client.current = null;
 	refs.unregisterLifecycle.current?.();
 	refs.unregisterLifecycle.current = null;
+	refs.stopNicknameSync.current?.();
+	refs.stopNicknameSync.current = null;
 	// close() rejects on an already-closed context; swallow it since teardown
 	// is idempotent and there is nothing left to release either way.
 	refs.audioCtx.current?.close().catch(() => {});
@@ -892,6 +917,8 @@ export function useMoqtChat() {
 	// every connect() (a manual Rejoin would otherwise leave the previous
 	// session's handler still attached).
 	const unregisterLifecycleRef = useRef<(() => void) | null>(null);
+	// The session's nickname re-announce subscription (lib/nicknameSync.ts).
+	const stopNicknameSyncRef = useRef<(() => void) | null>(null);
 	// Auto-rejoin state: the back-off timer/attempt pair handleSessionStatus
 	// drives, the last connect()'s arguments (non-null while the user wants
 	// the session, i.e. between connect() and leave()), and the latest
@@ -988,6 +1015,7 @@ export function useMoqtChat() {
 				camera: cameraRef,
 				client: clientRef,
 				unregisterLifecycle: unregisterLifecycleRef,
+				stopNicknameSync: stopNicknameSyncRef,
 				audioCtx: audioCtxRef,
 			},
 			store,
@@ -1189,10 +1217,6 @@ export function useMoqtChat() {
 			// they belong to the previous session's senders, and a sender who is
 			// still sharing re-appears on its first decoded frame.
 			store.clearScreenTiles();
-			// Own nickname resolves locally right away rather than waiting on the
-			// self-announce round trip below (it never needs to travel the wire
-			// back to its own sender).
-			if (nickname) store.setNickname(localId, nickname);
 
 			// Every status report for this session -- the client's own
 			// onStatusChange and a failed connect()'s rejection below -- funnels
@@ -1356,10 +1380,12 @@ export function useMoqtChat() {
 				async () => {
 					await client.connect(url, certHashesHex);
 					setConnectError(null);
-					// Best-effort, once per session: a failed send here must not
-					// fail the connection itself (chat/voice already work without a
-					// nickname -- see joinPrefs.ts's own doc on this being opt-in).
-					if (nickname) void client.sendNickname(nickname).catch(() => {});
+					stopNicknameSyncRef.current = syncNickname(
+						nickname,
+						localId,
+						client,
+						store.setNickname,
+					);
 				},
 				() => startVoice(localId, client),
 				// Connection failed (e.g. cert hash mismatch): fall back to

@@ -5,6 +5,8 @@
 // There is no room field (moqt_chat is a single fixed room, moqt-plan.md
 // decision 3) and no mic-off field until voice ships (M5).
 
+import { isShortNpubShape } from "./nickname";
+
 const KEY = "moqt-chat.join";
 
 export type JoinPrefs = {
@@ -50,7 +52,12 @@ export function loadJoinPrefs(): JoinPrefs | null {
 		const raw = localStorage.getItem(KEY);
 		if (raw === null) return null;
 		const parsed: unknown = JSON.parse(raw);
-		return isJoinPrefs(parsed) ? parsed : null;
+		if (!isJoinPrefs(parsed)) return null;
+		// A short npub is stale data from the era when a NIP-07 login wrote it
+		// into the field (the name is derived now, lib/nickname.ts): drop it.
+		return parsed.nickname && isShortNpubShape(parsed.nickname)
+			? { ...parsed, nickname: "" }
+			: parsed;
 	} catch {
 		return null;
 	}

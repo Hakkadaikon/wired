@@ -9,11 +9,11 @@ import {
 } from "@/lib/joinForm";
 import { CANDIDATE_PARTICIPANT_IDS } from "@/lib/moqtClient";
 import {
-	DEFAULT_NOSTR_RELAYS,
-	nostrLogin,
-	parseRelayList,
-	shortNpub,
-} from "@/lib/nostr";
+	nicknameHint,
+	nicknamePlaceholder,
+	profileDisplayName,
+} from "@/lib/nickname";
+import { DEFAULT_NOSTR_RELAYS, nostrLogin, parseRelayList } from "@/lib/nostr";
 import type { RoomLink } from "@/lib/roomLink";
 import { lookupNostrName, useMoqtChatStore } from "@/stores/moqtChatStore";
 import { CopyButton } from "./copyButton";
@@ -30,12 +30,11 @@ const LOGIN_TIMEOUT_MS = 30_000;
 
 // NIP-07 login: the extension holds the key and signs; this page only learns
 // the pubkey. Logged in, text messages go out as signed kind 1311 events.
-// Lives in the join masthead's top right; errors sit under the button.
-export function NostrAccount({
-	setNickname,
-}: {
-	setNickname: (v: string) => void;
-}) {
+// Lives in the join masthead's top right; errors sit under the button. The
+// nickname field is NOT touched: the announced name is derived from the
+// typed name and the profile (lib/nickname.ts), so a typed name survives
+// login and logout.
+export function NostrAccount() {
 	const pubkey = useMoqtChatStore((s) => s.nostrPubkey);
 	const [error, setError] = useState<string | null>(null);
 	const [busy, setBusy] = useState(false);
@@ -56,7 +55,6 @@ export function NostrAccount({
 		try {
 			const pk = await nostrLogin();
 			useMoqtChatStore.getState().setNostrPubkey(pk);
-			setNickname(shortNpub(pk));
 			setError(null);
 			lookupNostrName(pk);
 		} catch (e) {
@@ -66,7 +64,6 @@ export function NostrAccount({
 	};
 	const logout = () => {
 		useMoqtChatStore.getState().setNostrPubkey(null);
-		setNickname("");
 	};
 	return (
 		<div className="account">
@@ -364,6 +361,43 @@ function ClearSaved({ onConfirm }: { onConfirm: () => void }) {
 	);
 }
 
+/** The nickname input holds only what the user typed; a resolved profile
+ * name shows through the placeholder (visible exactly while the field is
+ * empty), and a typed name gets a hint that it wins over the profile. */
+function NicknameField({
+	nickname,
+	setNickname,
+}: {
+	nickname: string;
+	setNickname: (v: string) => void;
+}) {
+	const profileName = useMoqtChatStore((s) =>
+		s.nostrPubkey ? profileDisplayName(s.nostrProfiles[s.nostrPubkey]) : "",
+	);
+	const hint = nicknameHint(nickname, profileName);
+	return (
+		<label className="field">
+			<span className="field__label">Nickname (optional)</span>
+			<input
+				placeholder={nicknamePlaceholder(profileName)}
+				value={nickname}
+				data-testid="nickname"
+				aria-describedby={hint ? "nickname-hint" : undefined}
+				onChange={(e) => setNickname(e.target.value)}
+			/>
+			{hint && (
+				<span
+					className="field__reason"
+					id="nickname-hint"
+					data-testid="nickname-hint"
+				>
+					{hint}
+				</span>
+			)}
+		</label>
+	);
+}
+
 function JoinButton({
 	connecting,
 	blocker,
@@ -431,15 +465,10 @@ export function JoinScreen(
 						if (!props.connecting && !blocker) props.onJoin();
 					}}
 				>
-					<label className="field">
-						<span className="field__label">Nickname (optional)</span>
-						<input
-							placeholder="Shown instead of your participant id"
-							value={props.nickname}
-							data-testid="nickname"
-							onChange={(e) => props.setNickname(e.target.value)}
-						/>
-					</label>
+					<NicknameField
+						nickname={props.nickname}
+						setNickname={props.setNickname}
+					/>
 					<SlotPicker
 						participantId={props.participantId}
 						setParticipantId={props.setParticipantId}

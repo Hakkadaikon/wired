@@ -5,6 +5,7 @@ import {
 	noiseSuppressionDefault,
 	saveJoinPrefs,
 } from "../joinPrefs";
+import { shortNpub } from "../nostr";
 
 // The vitest jsdom global does not provide a full Storage; stub a minimal
 // in-memory one so these tests exercise our logic deterministically.
@@ -52,6 +53,21 @@ describe("joinPrefs", () => {
 			JSON.stringify({ url: "u", certHash: "c", name: "user1" }),
 		);
 		expect(loadJoinPrefs()).toEqual({ url: "u", certHash: "c", name: "user1" });
+	});
+
+	it("drops a saved nickname that is a short npub (the pre-derived era)", () => {
+		saveJoinPrefs({
+			url: "u",
+			certHash: "c",
+			name: "user1",
+			nickname: shortNpub("ab".repeat(32)),
+		});
+		expect(loadJoinPrefs()).toEqual({
+			url: "u",
+			certHash: "c",
+			name: "user1",
+			nickname: "",
+		});
 	});
 
 	it("rejects a non-string nickname", () => {
