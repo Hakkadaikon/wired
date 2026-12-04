@@ -21,10 +21,10 @@ static int origin_allowed(void* ctx, wired_span origin, wired_span authority) {
   return wired_span_eq(list, origin);
 }
 
-/* WIRED_ALLOWED_ORIGINS set: CONNECTs are checked by origin_allowed. */
-void chat_origin_setup(wired_srvrun_opt* run, int argc, char** argv) {
-  run->wt_origin_ctx =
-      (void*)wired_envp_get(argc, argv, "WIRED_ALLOWED_ORIGINS");
+/* origins (cli's WIRED_ALLOWED_ORIGINS) set: CONNECTs are checked by
+ * origin_allowed. */
+void chat_origin_setup(wired_srvrun_opt* run, const char* origins) {
+  run->wt_origin_ctx = (void*)origins;
   if (run->wt_origin_ctx) {
     run->wt_origin_check = origin_allowed;
   }

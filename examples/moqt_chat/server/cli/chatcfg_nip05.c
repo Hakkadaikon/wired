@@ -1,4 +1,5 @@
-/* moqt_chat rooms: the NIP-05 lookup flags (room/chatroom.h).
+/* moqt_chat rooms: the NIP-05 lookup flags (cli/chatcfg.h), as the
+ * wired_https_opt the lookups use (srv adds the timeout and body).
  *
  *   --nip05-ca <pem>                 trust bundle (default
  *                                    /etc/ssl/certs/ca-certificates.crt)
@@ -7,12 +8,7 @@
  *   --nip05-e2e-pin 127.x.x.x:port   e2e tests only: every lookup connects
  *                                    here (the host must resolve to it) */
 
-#include "common/fmt/fmt.h"
-#include "common/platform/cliargs/cliargs.h"
-#include "common/platform/debug/debug.h"
-#include "common/platform/exit/exit.h"
-#include "common/platform/fio/fio.h"
-#include "moqt_chat/server/room/chatroom.h"
+#include "moqt_chat/server/cli/chatcfg.h"
 
 /* One decimal digit more of a port; past 65535 it stays out of range. */
 static u32 chat_port_step(u32 p, u8 c) {
@@ -61,7 +57,7 @@ static void chat_nip05_ca_die(const char* path, wired_mspan pem) {
 }
 
 /* The trust bundle; a bundle with no usable root is fatal. */
-static void chat_nip05_ca(chatroom_nip05* c, int argc, char** argv) {
+static void chat_nip05_ca(wired_https_opt* o, int argc, char** argv) {
   static u8            pem[WIRED_HTTPS_TRUST_PEM_MAX];
   static u8            der[WIRED_HTTPS_TRUST_DER_MAX];
   static castore_entry roots[WIRED_HTTPS_TRUST_ROOTS];
@@ -81,7 +77,7 @@ static void chat_nip05_ca(chatroom_nip05* c, int argc, char** argv) {
       line, sizeof line, "moqt rooms: nip05 roots=%llu skipped=%llu\n", (u64)n,
       (u64)skipped);
   wired_log_str(line);
-  c->opt.trust = &store;
+  o->trust = &store;
 }
 
 static int chat_ns_of(ssz n, const u8* text, dnsstub_ns* ns) {
@@ -104,9 +100,9 @@ static void chat_nip05_resolvconf(dnsstub_ns* ns) {
   wired_die(msg);
 }
 
-static void chat_nip05_resolver(chatroom_nip05* c, int argc, char** argv) {
+static void chat_nip05_resolver(wired_https_opt* o, int argc, char** argv) {
   const char* v  = wired_cliargs_str(argc, argv, "--nip05-resolver", 0);
-  dnsstub_ns* ns = &c->opt.ns;
+  dnsstub_ns* ns = &o->ns;
   if (!v) {
     chat_nip05_resolvconf(ns);
     return;
@@ -122,12 +118,12 @@ static int chat_pin_ok(const char* v, wired_https_opt* o) {
   return chat_ipv4_port(v, o->pin_ip, &o->pin_port) && o->pin_ip[0] == 127;
 }
 
-static void chat_nip05_pin(chatroom_nip05* c, int argc, char** argv) {
+static void chat_nip05_pin(wired_https_opt* o, int argc, char** argv) {
   const char* v = wired_cliargs_str(argc, argv, "--nip05-e2e-pin", 0);
   if (!v) {
     return;
   }
-  if (!chat_pin_ok(v, &c->opt)) {
+  if (!chat_pin_ok(v, o)) {
     wired_die("--nip05-e2e-pin: expected 127.x.x.x:port (loopback only)\n");
   }
   wired_log_str(
@@ -135,9 +131,8 @@ static void chat_nip05_pin(chatroom_nip05* c, int argc, char** argv) {
       "pin (e2e tests only)\n");
 }
 
-void chatroom_nip05_flags(chatroom_nip05* c, int argc, char** argv) {
-  c->opt.timeout_ms = CHATROOM_NIP05_TIMEOUT_MS;
-  chat_nip05_ca(c, argc, argv);
-  chat_nip05_resolver(c, argc, argv);
-  chat_nip05_pin(c, argc, argv);
+void chatcfg_nip05_parse(int argc, char** argv, wired_https_opt* o) {
+  chat_nip05_ca(o, argc, argv);
+  chat_nip05_resolver(o, argc, argv);
+  chat_nip05_pin(o, argc, argv);
 }

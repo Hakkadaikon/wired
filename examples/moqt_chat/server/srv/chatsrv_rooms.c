@@ -1,13 +1,8 @@
-/* moqt_chat's rooms in the server (room/chatroom.h): the flags, the hub hooks
- * and the per-step work. --public-url is required: the NIP-98 "u" needs the
- * scheme and authority the hub never sees.
- *
- *   --public-url https://host:4433   the URL clients connect to (env
- *                                    WIRED_PUBLIC_URL when absent)
- *   --nip05-ca / --nip05-resolver / --nip05-e2e-pin  cli/chatcfg_nip05.c
- *   --room-lifetime / --room-alone-timeout / --room-empty-grace <seconds>
- *   --room-allow <domain|pubkey-hex>[,...]  only these may create
- *   --lobby-port <port>   cli/chatcfg_lobby.c */
+/* moqt_chat's rooms in the server (room/chatroom.h): the parsed config
+ * applied (cli/chatcfg.h -- --public-url, --room-*, --nip05-*,
+ * --lobby-port), the hub hooks and the per-step work. --public-url is
+ * required: the NIP-98 "u" needs the scheme and authority the hub never
+ * sees. */
 
 #include "moqt_chat/server/gate/chatlobby.h"
 #include "moqt_chat/server/srv/chatsrv.h"
@@ -21,24 +16,21 @@ static void chat_room_close(
   wired_moqt_close((wired_moqt_hub*)ctx, s, code, reason);
 }
 
-/* A duration flag in seconds (> 0), as milliseconds. */
-static u64 chat_room_secs(int argc, char** argv, const char* flag, u64 def_ms) {
-  i64 v = wired_cliargs_int(argc, argv, flag, (i64)(def_ms / 1000));
-  if (v <= 0) {
-    wired_die("--room-*: expected a positive number of seconds\n");
-  }
-  return (u64)v * 1000;
+/* A --room-* duration when given, else the table's chatroom_init default. */
+static u64 chat_room_ms(u64 given_ms, u64 def_ms) {
+  return given_ms ? given_ms : def_ms;
 }
 
-static void chat_room_flags(int argc, char** argv) {
+static void chat_room_apply(const chatcfg* cfg) {
   chat_rooms_tab.lifetime_ms =
-      chat_room_secs(argc, argv, "--room-lifetime", chat_rooms_tab.lifetime_ms);
-  chat_rooms_tab.alone_ms = chat_room_secs(
-      argc, argv, "--room-alone-timeout", chat_rooms_tab.alone_ms);
+      chat_room_ms(cfg->lifetime_ms, chat_rooms_tab.lifetime_ms);
+  chat_rooms_tab.alone_ms =
+      chat_room_ms(cfg->alone_ms, chat_rooms_tab.alone_ms);
   chat_rooms_tab.empty_ms =
-      chat_room_secs(argc, argv, "--room-empty-grace", chat_rooms_tab.empty_ms);
-  chat_rooms_tab.allow = wired_cliargs_str(argc, argv, "--room-allow", 0);
-  chatroom_nip05_flags(&chat_rooms_nip05, argc, argv);
+      chat_room_ms(cfg->empty_ms, chat_rooms_tab.empty_ms);
+  chat_rooms_tab.allow            = cfg->room_allow;
+  chat_rooms_nip05.opt            = cfg->nip05;
+  chat_rooms_nip05.opt.timeout_ms = CHATROOM_NIP05_TIMEOUT_MS;
 }
 
 /* Admission, the three authorizers, and the tap on wired/moqt_chat for
@@ -65,32 +57,32 @@ static void chat_room_hooks(wired_moqt_hub* hub) {
   hub->tap_max             = sizeof chat_rooms_tab.buf;
 }
 
-void chat_rooms_setup(wired_moqt_hub* hub, int argc, char** argv) {
-  /* --public-url, else WIRED_PUBLIC_URL. Both point into the writable
-   * initial stack (argv/environ, C11 5.1.2.2.1p2): chatroom_public_url trims
-   * its trailing '/' in place. */
-  char* url = (char*)wired_cliargs_str(
-      argc, argv, "--public-url",
-      wired_envp_get(argc, argv, "WIRED_PUBLIC_URL"));
-  if (!url) {
-    wired_die(
-        "--public-url (or WIRED_PUBLIC_URL) https://host:port is required "
-        "(NIP-98 u)\n");
-  }
-  if (!chatroom_public_url(url)) {
-    wired_die("--public-url: scheme://host[:port] only, no path\n");
-  }
+void chat_rooms_setup(wired_moqt_hub* hub, const chatcfg* cfg) {
   chatroom_init(&chat_rooms_tab);
-  chat_rooms_tab.public_url = url;
+  /* cfg->public_url points into the initial stack (cli validated and
+   * trimmed it in place), so the view outlives the run. */
+  chat_rooms_tab.public_url = cfg->public_url;
   chat_rooms_tab.log        = 1;
   chat_rooms_tab.close      = chat_room_close;
   chat_rooms_tab.close_ctx  = hub;
   chat_rooms_tab.ask        = chatroom_nip05_ask;
   chat_rooms_tab.ask_ctx    = &chat_rooms_nip05;
-  chat_room_flags(argc, argv);
+  chat_room_apply(cfg);
   chat_room_hooks(hub);
   chat_rooms_hub = hub;
   wired_log_str("moqt rooms: on\n");
+}
+
+/* The lobby listener: cfg->lobby_port as the SDK's aux listener. */
+void chat_lobby_setup(wired_srvrun_opt* run, u16 port) {
+  char line[48];
+  if (!port) {
+    return;
+  }
+  run->aux_port  = port;
+  run->aux_conns = CHATROOM_LOBBY_CONNS;
+  wired_snprintf(line, sizeof line, "moqt lobby: port %u\n", (u32)port);
+  wired_log_str(line);
 }
 
 void chat_rooms_opened(wired_wt_session* s, wired_span path) {

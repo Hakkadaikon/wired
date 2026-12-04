@@ -99,13 +99,8 @@ static int relay_stats_moved(void) {
 #define GOAWAY_TIMEOUT_MS 2000
 static const char* g_goaway_uri = "";
 
-void chat_goaway_setup(int argc, char** argv) {
-  g_goaway_uri = wired_cliargs_str(
-      argc, argv, "--goaway-uri",
-      wired_envp_get(argc, argv, "WIRED_GOAWAY_URI"));
-  if (!g_goaway_uri) {
-    g_goaway_uri = "";
-  }
+void chat_goaway_setup(const char* uri) {
+  g_goaway_uri = uri;
   /* room members get ?room=&host= appended (chatroom_goaway_uri) */
   if (wired_cstr_len(g_goaway_uri) >
       WIRED_MOQTRUN_GOAWAY_URI_MAX - CHATROOM_GOAWAY_EXTRA) {

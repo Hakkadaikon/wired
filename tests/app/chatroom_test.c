@@ -15,6 +15,7 @@
 #include "../../examples/moqt_chat/server/cli/chatcfg_lobby.c"
 #include "../../examples/moqt_chat/server/nip05/chatnip05.c"
 #include "../../examples/moqt_chat/server/cli/chatcfg_nip05.c"
+#include "../../examples/moqt_chat/server/cli/chatcfg.c"
 #include "../../examples/moqt_chat/server/srv/chatsrv_rooms.c"
 // clang-format on
 #include "app/https/client/https_impl.h"
@@ -1367,10 +1368,20 @@ static void test_chatlobby_port_flag(void) {
   CHECK(chat_lobby_bad("4433", &port, 4433));
   CHECK(chat_lobby_bad("65536", &port, 4433));
   CHECK(chat_lobby_bad("x", &port, 4433));
-  chat_lobby_flags(&run, 4433, 1, none);
+  chat_lobby_setup(&run, chatcfg_lobby_port(1, none, 4433));
   CHECK(run.aux_port == 0 && run.aux_conns == 0);
-  chat_lobby_flags(&run, 4433, 3, argv);
+  chat_lobby_setup(&run, chatcfg_lobby_port(3, argv, 4433));
   CHECK(run.aux_port == 4434 && run.aux_conns == CHATROOM_LOBBY_CONNS);
+}
+
+/* chatcfg parses env past argv's NUL (initial-stack layout); the flag
+ * wins over the env value. */
+static void test_chatcfg_lobby_flag_over_env(void) {
+  char* both[] = {
+      "wired_server", "--lobby-port", "4434", 0, "WIRED_LOBBY_PORT=4435", 0};
+  char* envonly[] = {"wired_server", 0, "WIRED_LOBBY_PORT=4435", 0};
+  CHECK(chatcfg_lobby_port(3, both, 4433) == 4434);
+  CHECK(chatcfg_lobby_port(1, envonly, 4433) == 4435);
 }
 
 static void test_chatlobby_log_fields(void) {
@@ -1444,4 +1455,5 @@ void test_chatroom(void) {
   test_chatlobby_member_cannot_sub_status();
   test_chatlobby_log_fields();
   test_chatlobby_port_flag();
+  test_chatcfg_lobby_flag_over_env();
 }

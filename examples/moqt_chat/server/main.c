@@ -71,56 +71,19 @@ static int app_on_request(
 
 /* Fixed, deterministic server identity for wired_server_run_opt (same recipe
  * as word_list: a demo needs no key rotation). */
-typedef struct {
-  wired_srvboot_demo_keys demo;
-  u8                      san_ipv4[4];
-} server_keys;
-
 static void server_identity(
-    wired_srvboot_id* id, server_keys* k, int have_san_ipv4, u64 now_secs) {
-  wired_srvboot_demo(id, &k->demo, 0x50, "MOQCHT");
+    wired_srvboot_id*        id,
+    wired_srvboot_demo_keys* k,
+    const chatcfg*           cfg,
+    u64                      now_secs) {
+  wired_srvboot_demo(id, k, 0x50, "MOQCHT");
   id->max_datagram_frame_size = 65535;
   id->now_secs                = now_secs;
   /* --san-ipv4 replaces the demo's 127.0.0.1 SAN; without it a WT CONNECT
    * to 127.0.0.1 stays covered (RFC 9110 7.4, else answered 421). */
-  if (have_san_ipv4) {
-    id->san_ipv4 = k->san_ipv4;
+  if (cfg->have_san_ipv4) {
+    id->san_ipv4 = cfg->san_ipv4;
   }
-}
-
-static void load_san_ipv4(int argc, char** argv, u8 san_ipv4[4], int* have_it) {
-  const char* ip_str = wired_cliargs_str(argc, argv, "--san-ipv4", 0);
-  *have_it           = ip_str != 0;
-  if (ip_str && !wired_cliargs_ipv4(ip_str, san_ipv4)) {
-    wired_die("--san-ipv4: expected dotted-quad a.b.c.d\n");
-  }
-}
-
-/* --cc cubic|bbr|newreno: parsed into WIRED_CC_ALGO_* for
- * wired_srvrun_obs.cc_algo; any other name is a usage error. */
-static int cc_algo_of(const char* name) {
-  static const struct {
-    const char* name;
-    int         algo;
-  } table[] = {
-      {"cubic", WIRED_CC_ALGO_CUBIC},
-      {"bbr", WIRED_CC_ALGO_BBR},
-      {"newreno", WIRED_CC_ALGO_NEWRENO}};
-  for (usz i = 0; i < sizeof table / sizeof table[0]; i++) {
-    if (wired_cstr_eq(name, table[i].name)) {
-      return table[i].algo;
-    }
-  }
-  wired_die("--cc: expected cubic, bbr or newreno\n");
-  return 0;
-}
-
-/* --qlog/--keylog observers and the --cc algorithm (cert paths later). */
-static wired_srvrun_obs cli_obs(int argc, char** argv) {
-  return (wired_srvrun_obs){
-      wired_cliargs_str(argc, argv, "--qlog", 0),
-      wired_cliargs_str(argc, argv, "--keylog", 0), 0, 0,
-      cc_algo_of(wired_cliargs_str(argc, argv, "--cc", "cubic"))};
 }
 
 /* Now, rounded down to the start of the UTC day: the cert (and thus the
@@ -135,16 +98,12 @@ static u64 day_start_secs(void) {
   return now_secs - now_secs % 86400;
 }
 
-/* --cert/--key (or WIRED_CERT/WIRED_KEY): a PEM pair replaces the
- * in-memory self-signed identity, and SIGHUP re-reads the same paths
- * (srvrun.h's wired_srvrun_obs) without dropping a connection. */
-static void cert_setup(
-    wired_srvboot_id* id, wired_srvrun_obs* obs, int argc, char** argv) {
+/* --cert/--key (or WIRED_CERT/WIRED_KEY, parsed into cfg->obs): a PEM
+ * pair replaces the in-memory self-signed identity, and SIGHUP re-reads
+ * the same paths (srvrun.h's wired_srvrun_obs) without dropping a
+ * connection. */
+static void cert_setup(wired_srvboot_id* id, const wired_srvrun_obs* obs) {
   static wired_certreload_store cert_store;
-  obs->cert_path = wired_cliargs_str(
-      argc, argv, "--cert", wired_envp_get(argc, argv, "WIRED_CERT"));
-  obs->key_path = wired_cliargs_str(
-      argc, argv, "--key", wired_envp_get(argc, argv, "WIRED_KEY"));
   wired_certreload_load_or_selfsigned(
       obs->cert_path, obs->key_path, &cert_store, id);
   if (!wired_srvboot_log_fingerprint(2, id)) {
@@ -198,46 +157,38 @@ static void hub_callbacks(wired_srvrun_opt* run) {
   run->on_step_ctx             = &g_hub;
 }
 
-/* Driver flags (single-process only), the offered subprotocols, and the
- * hub and origin callbacks. */
-static void run_setup(wired_srvdriver_opt* opt, int argc, char** argv) {
+/* The offered subprotocols, and the hub, lobby and origin wiring over
+ * the already-parsed driver options (cfg->opt). */
+static void run_setup(chatcfg* cfg) {
   /* draft-23 6.2.1: the WebTransport subprotocols offered ("moqt-23
    * moqt-22 moqt-19 moqt-18", 31 bytes; room for later drafts); none
    * negotiated = the draft-19 legacy session. */
   static char wt_protocols[64];
-  if (!wired_srvdriver_parse(argc, argv, opt)) {
-    wired_die(
-        "bad --port/--bind/--no-df or WIRED_PORT/WIRED_BIND/WIRED_NO_DF "
-        "value (moqt_chat is single-process only: do not pass "
-        "--workers/--cores/--ifindex)\n");
-  }
   if (!wired_moqt_wt_protocols(wt_protocols, sizeof wt_protocols)) {
     wired_die("wt_protocols buffer too small\n");
   }
-  opt->run.wt_protocols = wt_protocols;
-  opt->run.incoming_cpu = -1;
-  hub_callbacks(&opt->run);
-  chat_lobby_flags(&opt->run, opt->port, argc, argv);
-  chat_origin_setup(&opt->run, argc, argv);
+  cfg->opt.run.wt_protocols = wt_protocols;
+  cfg->opt.run.incoming_cpu = -1;
+  hub_callbacks(&cfg->opt.run);
+  chat_lobby_setup(&cfg->opt.run, cfg->lobby_port);
+  chat_origin_setup(&cfg->opt.run, cfg->allowed_origins);
 }
 
 __attribute__((used)) int wired_main(int argc, char** argv) {
-  wired_srvboot_id     id = {0};
-  server_keys          keys;
-  wired_srvdriver_opt  opt;
-  int                  have_san_ipv4;
-  wired_srvrun_handler h   = {.cb = app_on_request};
-  wired_srvrun_obs     obs = cli_obs(argc, argv);
+  wired_srvboot_id        id = {0};
+  wired_srvboot_demo_keys keys;
+  chatcfg                 cfg;
+  wired_srvrun_handler    h = {.cb = app_on_request};
 
-  load_san_ipv4(argc, argv, keys.san_ipv4, &have_san_ipv4);
-  server_identity(&id, &keys, have_san_ipv4, day_start_secs());
-  cert_setup(&id, &obs, argc, argv);
-  chat_goaway_setup(argc, argv);
+  chatcfg_parse(argc, argv, &cfg);
+  server_identity(&id, &keys, &cfg, day_start_secs());
+  cert_setup(&id, &cfg.obs);
+  chat_goaway_setup(cfg.goaway_uri);
   hub_setup();
-  chat_rooms_setup(&g_hub, argc, argv);
-  run_setup(&opt, argc, argv);
+  chat_rooms_setup(&g_hub, &cfg);
+  run_setup(&cfg);
 
-  if (!wired_srvdriver_run(&id, h, obs, &opt)) {
+  if (!wired_srvdriver_run(&id, h, cfg.obs, &cfg.opt)) {
     wired_die("listen failed\n");
   }
   chat_log_relay_stats(&g_hub, "moqt relay: ");

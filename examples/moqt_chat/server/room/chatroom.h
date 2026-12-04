@@ -11,7 +11,7 @@
  * sessions (SETUP timeout), GOAWAY gate/chatlobby.c the lobby
  * (gate/chatlobby.h): stats event, lobby sessions gate/chatadmit.c the NIP-98
  * token at SETUP nip05/chatnip05.c the NIP-05 lookups (wired_https_get,
- * non-blocking) cli/chatcfg_nip05.c the --nip05-* flags
+ * non-blocking); the --nip05-* flags are cli's (cli/chatcfg.h)
  *
  * Sessions are closed only through chatroom_table.close (wired_moqt_close in
  * the server, a recorder in the tests), so the logic never needs a hub. */
@@ -270,10 +270,6 @@ void chatroom_tap(
     wired_span        payload);
 
 /* --- gate/chatpend.c, gate/chatadmit.c --- */
-/* --public-url as scheme://authority: one trailing '/' is dropped in place
- * (the CONNECT :path brings its own); 0 when a path, query or fragment is
- * left. */
-int chatroom_public_url(char* url);
 /* The value of key in path's query (p 0 when absent). */
 wired_span        chatroom_query(wired_span path, const char* key);
 chatroom_pending* chatroom_pend_of(
@@ -333,10 +329,6 @@ typedef struct {
   chatroom_lookup ask[WIRED_MOQT_CHAT_MAX_ROOMS];
 } chatroom_nip05;
 
-/* --nip05-ca, --nip05-resolver, --nip05-e2e-pin and the timeout into c's
- * options (cli/chatcfg_nip05.c); dies on a bad flag, no trust anchor or no
- * name server. */
-void chatroom_nip05_flags(chatroom_nip05* c, int argc, char** argv);
 /* chatroom_ask_fn (ctx = the client): queues the lookup of slot. */
 void chatroom_nip05_ask(
     void* ctx, usz slot, u64 nonce, wired_span nip05, wired_span pubkey);
