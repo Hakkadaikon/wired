@@ -13,9 +13,7 @@
  * srv/chatsrv_stats.c   the relay and rooms log lines
  * srv/chatsrv_lobby.c   the lobby listener and status publisher
  * srv/chatsrv_http.c    the plain HTTP/3 answer
- * srv/chatsrv_origin.c  the Origin allow-list
- * live/chatlive.c       the live-fragment staging ring behind send_uni2
- *                       (live/chatlive.h) */
+ * srv/chatsrv_origin.c  the Origin allow-list */
 #ifndef MOQT_CHAT_SRV_H
 #define MOQT_CHAT_SRV_H
 

@@ -4,7 +4,7 @@
 
 /* --public-url: one trailing '/' is dropped (in place); a path is refused
  * (the NIP-98 "u" is the URL plus the CONNECT :path). */
-static void test_chatroom_public_url(void) {
+static void test_chatcfg_public_url(void) {
   char u1[] = "https://h.example:4433/";
   char u2[] = "https://h.example:4433";
   char u3[] = "https://h.example/chat";
@@ -81,23 +81,22 @@ static void test_chatcfg_lobby_flag_over_env(void) {
   CHECK(chatcfg_lobby_port(1, envonly, 4433) == 4435);
 }
 
-/* --room-* durations: cli stores 0 for "absent or non-digits" (the
- * cliargs defval contract) and srv keeps chatroom_init's default for 0;
- * a given value is seconds -> ms and replaces the default. */
+/* --room-* durations: cli stores 0 for an absent flag and srv keeps
+ * chatroom_init's default for 0; a given value is seconds -> ms and
+ * replaces the default. A present non-positive value ("0", non-digits,
+ * overflow) dies -- not unit-testable, smoke-tested on the binary. */
 static void test_chatcfg_room_secs(void) {
   char* argv[] = {"wired_server", "--room-lifetime", "60", 0, 0};
-  char* bad[]  = {"wired_server", "--room-lifetime", "x", 0, 0};
   char* none[] = {"wired_server", 0, 0};
   CHECK(chatcfg_room_secs(1, none, "--room-lifetime") == 0);
   CHECK(chatcfg_room_secs(3, argv, "--room-lifetime") == 60000);
-  CHECK(chatcfg_room_secs(3, bad, "--room-lifetime") == 0);
   CHECK(chatsrv_rooms_ms(0, 1234) == 1234);
   CHECK(chatsrv_rooms_ms(5000, 1234) == 5000);
 }
 
 void test_chatsrv(void) {
   test_chatroom_port_parse();
-  test_chatroom_public_url();
+  test_chatcfg_public_url();
   test_chatlobby_changed_once();
   test_chatlobby_port_flag();
   test_chatcfg_lobby_flag_over_env();

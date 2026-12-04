@@ -246,7 +246,7 @@ moqt rooms: admitted=5 refused malformed-auth=0 ... room-full=1 id-taken=1 ... l
 
 ## 6. アーキテクチャ
 
-コードは `server/` の下で層に分かれる。層の規則は `just chat-layers`(`scripts/chat_layers.sh`)が機械検査する。検査するのは、下の表の「include してよい層」、各層の `_impl.h` をその層の外から include しないこと、argv と環境変数を読むのが `main.c` と `cli/` だけであること、`wired_moqt_hub` と `wired_srvrun_opt` を名乗るのが `srv/` と `main.c` だけであることである。
+コードは `server/` の下で層に分かれる。層の規則は `just chat-layers`(`scripts/chat_layers.sh`)が機械検査する。検査するのは、下の表の「include してよい層」(`../` を含む include パスはそれ自体違反)、各層の `_impl.h` をその層の外から include しないこと、argv と環境変数(`argc`・`argv`・`wired_cliargs_*`・`wired_envp_*`)を読むのが `main.c` と `cli/` だけであること、`wired_moqt_hub` と `wired_srvrun_opt` を名乗るのが `srv/` と `main.c` だけであること、`room/` のコード行(コメント行は除く)が上の層の名前(`wired_moqt_*`、`moqctl_*`、`nip98*`、`nostrev*`、`wired_https*`、`wired_log_*`)を含まないこと、`server/` 直下に置ける .c と .h が `main.c` だけであることである。
 
 | 場所 | 接頭辞 | 持つもの | include してよい層 |
 |---|---|---|---|

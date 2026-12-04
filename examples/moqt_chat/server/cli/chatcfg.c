@@ -86,16 +86,33 @@ static char* chatcfg_public_url(int argc, char** argv) {
   return url;
 }
 
+/* The flag's value as i64, -1 when it is not a positive number. The
+ * 16-digit cap (317M years) keeps cli_parse_u64 far from i64 overflow
+ * and the *1000 below within u64, so no overflow path is reachable. */
+static i64 chatcfg_secs_of(
+    int argc, char** argv, const char* fl, const char* s) {
+  if (wired_cstr_nlen(s, 17) > 16) {
+    return -1;
+  }
+  return wired_cliargs_int(argc, argv, fl, -1);
+}
+
 /* A duration flag in seconds, as milliseconds; 0 when the flag is
- * absent (or its value is not digits -- wired_cliargs_int's defval
- * contract, same as before this parse moved here): chatroom_init's
- * default stays. A literal 0 dies, as any value <= 0 always has. */
+ * absent: chatroom_init's default stays. A present value that is not a
+ * positive number of seconds ("0", non-digits, overflow) dies:
+ * wired_cliargs_int alone cannot tell those from an absent flag, so
+ * presence is checked first. */
 static u64 chatcfg_room_secs(int argc, char** argv, const char* flag) {
-  i64 v = wired_cliargs_int(argc, argv, flag, -1);
-  if (!v) {
+  const char* s = wired_cliargs_str(argc, argv, flag, 0);
+  i64         v;
+  if (!s) {
+    return 0;
+  }
+  v = chatcfg_secs_of(argc, argv, flag, s);
+  if (v <= 0) {
     wired_die("--room-*: expected a positive number of seconds\n");
   }
-  return v < 0 ? 0 : (u64)v * 1000;
+  return (u64)v * 1000;
 }
 
 static void chatcfg_rooms(int argc, char** argv, chatcfg* cfg) {

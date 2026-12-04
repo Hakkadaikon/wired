@@ -41,6 +41,12 @@ export const WT_INSTRUMENTATION_SCRIPT = `
     window.__decodeTimeline.push(window.__decodedFrameCount);
   }, 1000);
   window.__wtEvents = [];
+  // The join card's LobbyStats opens a short-lived WebTransport to
+  // ?lobby=1 on mount and ALWAYS ends it closed (lobbyClient.ts's
+  // fetchLobbyStats closes in its finally), so lobby sessions are
+  // recorded here, apart from __wtEvents: a scenario's liveness check
+  // ("no recorded transport has closedAt") must never see one.
+  window.__wtLobbyEvents = [];
   // Transport-level receive log: one record per INCOMING uni stream --
   // openedAt/bytes/head (first 256 bytes, printable-projected so a chat
   // payload's "msg:userX:N" text is grep-able)/type (the first byte: the
@@ -144,8 +150,9 @@ export const WT_INSTRUMENTATION_SCRIPT = `
   window.WebTransport = class extends RealWT {
     constructor(...args) {
       super(...args);
-      const rec = { openedAt: Date.now(), readyAt: null, closedAt: null, closeInfo: null };
-      window.__wtEvents.push(rec);
+      const url = String(args[0] ?? "");
+      const rec = { url, openedAt: Date.now(), readyAt: null, closedAt: null, closeInfo: null };
+      (url.includes("?lobby=1") ? window.__wtLobbyEvents : window.__wtEvents).push(rec);
       wrapIncomingUni(this);
       wrapOutgoingUni(this);
       this.ready.then(() => { rec.readyAt = Date.now(); }, () => {});
