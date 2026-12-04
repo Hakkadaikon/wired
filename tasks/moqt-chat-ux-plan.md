@@ -273,7 +273,7 @@ ever introduced, model it then.
   regions, hover/focus pause); the three existing `showToast` callers use
   `notify`. Update `app/__tests__/toast.test.tsx` (replacement becomes
   stacking); no check dropped.
-- [ ] **Task 2b: error and connection notifications.** The value-change
+- [x] **Task 2b: error and connection notifications.** (done, see Results) The value-change
   subscriber for the table above (`micError` / `connectError` are hook
   state: picked up by a page effect), "Reconnected"; remove the
   `messageSendError` Notice panel and route rejected files and Nostr
@@ -375,6 +375,38 @@ ever introduced, model it then.
 - Not verified: with a real screen reader; on the real room page (the
   screenshots use a static harness; placement uses the old toast's
   formula). Task 3 and Task 6 look at the real page.
+
+### Task 2b: error and connection notifications — done 2026-12-05
+
+- Commits `ac6d82f6a` and the fix commit after it (pushed).
+- Event-like failures call `notify` directly, each occurrence is a
+  notification: a failed send (`message send failed`, error, toast), a
+  rejected file (three texts, warning, toast), a failed Nostr action
+  (`Could not raise your hand` / `Could not send the reaction` /
+  `Could not delete the message`, error, toast).
+- State-like errors go through `lib/noticeEdges.ts` (a pure edge
+  detector) fed by `app/noticeFeed.ts`: `Connection lost` (error, no
+  toast, once per loss), `Reconnected` (info, toast, once per recovery,
+  never on the first connect, on Leave, at room end, or on a GOAWAY /
+  id-in-use rejoin), `Could not connect: <reason>`, microphone, screen
+  share and camera errors (error, no toast). The same text again is not
+  a new notification until the value was cleared.
+- `messageSendError`, its store field, its panel and `retryMessage`'s
+  clearing of it are deleted; the bubble's "Not sent" + Retry and the
+  notification report a failed send.
+- Changed from the plan: connection edges come from a page effect, not
+  a store subscriber, because "joined" is page state; a per-frame screen
+  receive failure is mapped to one fixed text (`screen share receive
+  failed`) because the decoder's message carried variable data.
+- Verified: `just js-check` green, 1446 unit tests. One review pass
+  (spec OK, no Critical; 1 Important + 5 Minor fixed).
+- Not verified: in a real browser (the "nothing at room end / GOAWAY"
+  rows rest on unit tests of the detector plus code reading); Task 6
+  runs s21 (GOAWAY) and s12 (hub restart) and looks at the history.
+- Open, by design: microphone / screen share failing again with the
+  same text adds no second history entry while its panel is still
+  showing; a connect failure before joining is in the history after
+  joining (Task 3 decides whether it counts as unread).
 
 ## Decisions made without asking
 
