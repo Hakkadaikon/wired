@@ -14,9 +14,9 @@ void chatsrv_on_step(void* ctx, u64 now_ms) {
   u64      now_s;
   wired_moqt_tick(&v->hub, now_ms);
   now_s = wired_clock_epoch_secs();
-  chatroom_tick(&v->rooms, now_ms, now_s);
+  chatgate_tick(&v->gate, now_ms, now_s);
   chatsrv_lobby_publish(v, now_s);
-  chatroom_nip05_poll(&v->nip05, &v->rooms, now_ms);
+  chatroom_nip05_poll(&v->nip05, &v->gate.rooms, now_ms);
   chatsrv_goaway_step(v);
   chatsrv_stats_step(v, now_ms);
 }

@@ -1,5 +1,5 @@
-/* moqt_chat rooms: participant id claims and the authorize hooks
- * (room/chatroom.h).
+/* moqt_chat's gate: participant id claims and the authorize hooks
+ * (gate/chatgate.h).
  *
  * Confinement, from the frontend's wire (moqtClient.ts): PUBLISH and
  * SUBSCRIBE name tracks "<id>" / "<id>/<kind>" in wired/moqt_chat/<room>,
@@ -140,7 +140,7 @@ int chatroom_authorize_ns(
     u64                 msg_type,
     const moqctl_ns*    ns,
     const moqctl_token* token) {
-  chatroom_table* t = (chatroom_table*)ctx;
+  chatroom_table* t = &((chatgate*)ctx)->rooms;
   (void)token;
   if (!chatroom_room_of(t, s, ns)) {
     return 0;
@@ -158,7 +158,7 @@ int chatroom_authorize_pub(
     wired_wt_session*   s,
     const moqctl_ftn*   name,
     const moqctl_token* token) {
-  chatroom_table* t = (chatroom_table*)ctx;
+  chatroom_table* t = &((chatgate*)ctx)->rooms;
   (void)token;
   if (name->ns.n != 3 || !chatroom_room_of(t, s, &name->ns)) {
     return 0;
@@ -189,8 +189,8 @@ int chatroom_authorize_sub(
     wired_wt_session*   s,
     const moqctl_ftn*   name,
     const moqctl_token* token) {
-  chatroom_table* t = (chatroom_table*)ctx;
+  chatgate* g = (chatgate*)ctx;
   (void)token;
-  return chatroom_lobby_of(t, s) ? chatroom_lobby_track(name)
-                                 : chatroom_member_sub(t, s, name);
+  return chatroom_lobby_of(g, s) ? chatroom_lobby_track(name)
+                                 : chatroom_member_sub(&g->rooms, s, name);
 }

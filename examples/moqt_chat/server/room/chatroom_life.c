@@ -59,10 +59,8 @@ void chatroom_tick(chatroom_table* t, u64 now_ms, u64 now_s) {
       chatroom_end(t, &t->room[i], why);
     }
   }
-  chatroom_pend_expire(t, now_ms);
-  t->now_ms   = now_ms;
-  t->now_s    = now_s;
-  t->verifies = 0;
+  t->now_ms = now_ms;
+  t->now_s  = now_s;
 }
 
 /* A verdict counts only for the room instance it was asked
@@ -80,7 +78,7 @@ void chatroom_verdict(chatroom_table* t, usz slot, u64 nonce, int ok) {
   }
   if (ok) {
     t->room[slot].state = CHATROOM_LIVE;
-    chatroom_log(t, &t->room[slot], "live", "nip05=ok");
+    chatroom_event(t, slot, "live", "nip05=ok");
     return;
   }
   chatroom_end(t, &t->room[slot], CHATROOM_END_NIP05);

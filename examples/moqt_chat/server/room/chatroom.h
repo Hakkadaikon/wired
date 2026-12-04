@@ -1,27 +1,24 @@
 /* moqt_chat rooms: the room table, who may enter, participant id claims,
- * namespace confinement, the async NIP-05 verdict and the room lifecycle.
- * The rules are described in examples/moqt_chat/server.md.
+ * the async NIP-05 verdict and the room lifecycle. The rules are described
+ * in examples/moqt_chat/server.md.
  *
- * room/chatroom.c       reason tokens and codes, init, shared helpers
+ * room/chatroom.c       reason tokens and codes, init, stats, shared helpers
  * room/chatroom_rules.c who may enter: join and create rules (pure)
  * room/chatroom_enter.c enter, membership, detach, end
  * room/chatroom_life.c  tick (due ends first, then time), NIP-05 verdict, host
- * end gate/chatauth.c id claims and the three authorize hooks gate/chattap.c
- * the Object tap: the host's 30313 gate/chatpend.c  the CONNECT query, pending
- * sessions (SETUP timeout), GOAWAY gate/chatlobby.c the lobby
- * (gate/chatlobby.h): stats event, lobby sessions gate/chatadmit.c the NIP-98
- * token at SETUP nip05/chatnip05.c the NIP-05 lookups (wired_https_get,
- * non-blocking); the --nip05-* flags are cli's (cli/chatcfg.h)
+ * end
  *
- * Sessions are closed only through chatroom_table.close (wired_moqt_close in
- * the server, a recorder in the tests), so the logic never needs a hub. */
+ * The domain calls out only through chatroom_ports: sessions are closed
+ * through ports.close (wired_moqt_close in the server, a recorder in the
+ * tests), NIP-05 lookups are asked through ports.ask, and the room events
+ * (create / live / leave / end) are reported through ports.event, so the
+ * logic never needs a hub, an HTTPS client or a logger. The admission and
+ * authorization around this table live in gate/chatgate.h, the NIP-05
+ * client in nip05/chatnip05.h. */
 #ifndef MOQT_CHAT_ROOM_H
 #define MOQT_CHAT_ROOM_H
 
-#include "app/https/client/https.h"
-#include "app/moqt/ns/moqns.h"
-#include "app/moqt/run/moqtrun.h"
-#include "app/nostr/nip98/nip98.h"
+#include "app/webtransport/session/session/session.h"
 #include "common/bytes/text/text.h"
 
 /* Rooms per hub; the room build profile (moqt_room.h) sets it too. */
@@ -88,7 +85,7 @@ typedef enum {
   CHATROOM_ENDING
 } chatroom_state;
 
-/* Why a room ended (logged; NIP05 picks the nip05-unverified reason). */
+/* Why a room ended (reported; NIP05 picks the nip05-unverified reason). */
 typedef enum {
   CHATROOM_END_NONE = 0,
   CHATROOM_END_NIP05,
@@ -112,8 +109,11 @@ typedef struct {
 /* One room slot. The NIP-05 identifier is a copy (lowercased), not the
  * token: only it and the pubkey are needed after SETUP. */
 typedef struct {
-  u8              state, auth, n;
-  u8              taps; /* tap verifications this tick */
+  u8 state, auth, n;
+  /* The tap's per-room verify budget this tick: it stays in the domain
+   * because chatroom_tick zeroes it (and a freed slot is memset), so a
+   * slot reused within one tick starts at 0. */
+  u8              taps;
   u8              id[CHATROOM_ID_LEN];
   u8              host[CHATROOM_HOST_LEN];
   u8              nip05[CHATROOM_NIP05_MAX];
@@ -144,48 +144,35 @@ typedef struct {
   int        auth;   /* its mode: 0 open, 1 auth, -1 other (refused) */
 } chatroom_who;
 
-typedef void (*chatroom_close_fn)(
-    void* ctx, wired_wt_session* s, u32 code, wired_span reason);
-/* A NIP-05 lookup of (nip05, pubkey) for the room in slot, instance nonce. */
-typedef void (*chatroom_ask_fn)(
-    void* ctx, usz slot, u64 nonce, wired_span nip05, wired_span pubkey);
-
-/* A session between CONNECT and SETUP: its :path, for the token's "u".
- * A lobby session (lobby 1) stays here until closed at CHATROOM_LOBBY_MS. */
+/* The domain's outbound ports, one ctx (the server's chatsrv; the tests'
+ * recorders). event reports create / live / leave / end (and the NIP-05
+ * client's lookup result) with today's tail text; 0 = silent. */
 typedef struct {
-  wired_wt_session* s;
-  u64               opened_ms;
-  u8                lobby;
-  u16               path_len;
-  u8                path[CHATROOM_PATH_MAX];
-} chatroom_pending;
+  void (*close)(void* ctx, wired_wt_session* s, u32 code, wired_span reason);
+  /* A NIP-05 lookup of (nip05, pubkey) for the room in slot, nonce. */
+  void (*ask)(
+      void* ctx, usz slot, u64 nonce, wired_span nip05, wired_span pubkey);
+  void (*event)(
+      void*           ctx,
+      const chatroom* r,
+      usz             slot,
+      const char*     what,
+      const char*     tail);
+  void* ctx;
+} chatroom_ports;
 
-/* The whole room state of one hub.
- * views: public_url=caller, allow=caller */
+/* The room domain state of one hub.
+ * views: allow=caller */
 typedef struct {
-  chatroom          room[WIRED_MOQT_CHAT_MAX_ROOMS];
-  chatroom_gone     gone[CHATROOM_GONE_N]; /* ring, gone_next */
-  usz               gone_next;
-  chatroom_pending  pend[WIRED_MOQTRUN_MAX_SESSIONS];
-  nip98_replay      replay;
-  nostrev           ev;
-  u8                buf[2 * CHATROOM_TOKEN_MAX];   /* nip98_check's decode */
-  u8                pubhex[CHATROOM_HOST_LEN + 1]; /* ev's pubkey, hex */
-  const char*       public_url; /* scheme://authority the CONNECT went to */
-  const char*       allow;      /* comma list of creator domains/keys, or 0 */
-  u64               now_ms, now_s, nonce_next;
-  u64               clock_ms; /* the latest tick's now, set before its ends */
-  u64               lifetime_ms, alone_ms, empty_ms;
-  u32               verifies; /* this tick */
-  int               log;
-  chatroom_close_fn close;
-  void*             close_ctx;
-  chatroom_ask_fn   ask;
-  void*             ask_ctx;
-  u64               refused[CHATROOM_R_N];
-  u32               lobby_open, lobby_people; /* last published */
-  u8                lobby_sent;
-  u64               lobby_opened; /* lobby sessions accepted */
+  chatroom       room[WIRED_MOQT_CHAT_MAX_ROOMS];
+  chatroom_gone  gone[CHATROOM_GONE_N]; /* ring, gone_next */
+  usz            gone_next;
+  const char*    allow; /* comma list of creator domains/keys, or 0 */
+  u64            now_ms, now_s, nonce_next;
+  u64            clock_ms; /* the latest tick's now, set before its ends */
+  u64            lifetime_ms, alone_ms, empty_ms;
+  chatroom_ports ports;
+  u64            refused[CHATROOM_R_N];
 } chatroom_table;
 
 /* --- room/chatroom.c, room/chatroom_rules.c, room/chatroom_enter.c --- */
@@ -194,8 +181,6 @@ wired_span chatroom_reason_token(chatroom_reason r);
 u32        chatroom_reason_code(chatroom_reason r);
 /* Closes s with r's code and token, counted in refused[r]. */
 void chatroom_refuse(chatroom_table* t, wired_wt_session* s, chatroom_reason r);
-/* 1 and counted when one more BIP-340 verification fits in this tick. */
-int chatroom_spend_verify(chatroom_table* t);
 /* r admits and counts against its creator: verifying or live. */
 int chatroom_open(const chatroom* r);
 /* ASCII letter or digit. */
@@ -204,6 +189,8 @@ int chatroom_alnum(u8 c);
 int chatroom_all(wired_span s, int (*ok)(u8));
 /* The first free slot, WIRED_MOQT_CHAT_MAX_ROOMS when none. */
 usz chatroom_free_slot(const chatroom_table* t);
+/* Rooms open (verifying or live) and their people, across every slot. */
+void chatroom_stats(const chatroom_table* t, u32* open, u32* people);
 /* CHATROOM_R_NONE when w may enter; *slot is its room, or
  * WIRED_MOQT_CHAT_MAX_ROOMS for a create. No side effect. */
 chatroom_reason chatroom_decide(
@@ -216,12 +203,9 @@ chatroom_member* chatroom_member_of(
     chatroom_table* t, const wired_wt_session* s, chatroom** room);
 /* Removes s from its room, releasing its id; a no-op when not a member. */
 void chatroom_detach(chatroom_table* t, const wired_wt_session* s);
-/* "moqt room: <what> <first 6 id chars> slot=<i> <tail>" when t->log. */
-void chatroom_log(
-    const chatroom_table* t,
-    const chatroom*       r,
-    const char*           what,
-    const char*           tail);
+/* Fires ports.event for room slot; silent when ports.event is 0. */
+void chatroom_event(
+    const chatroom_table* t, usz slot, const char* what, const char* tail);
 /* The index of r's member whose token key is pk, CHATROOM_PEOPLE if none. */
 usz chatroom_key_index(const chatroom* r, wired_span pk);
 /* Detaches s and closes it "replaced" (its key's newer session took over). */
@@ -234,6 +218,9 @@ int chatroom_recently_gone(const chatroom_table* t, wired_span id);
 void chatroom_end(chatroom_table* t, chatroom* r, chatroom_end_why why);
 
 /* --- room/chatroom_life.c --- */
+/* Ends every room due at now (before time moves on to now), then advances
+ * now_ms / now_s. Pending-session expiry and the verify budget are the
+ * gate's (chatgate_tick runs them right after this). */
 void chatroom_tick(chatroom_table* t, u64 now_ms, u64 now_s);
 /* 1 while room slot is still verifying instance nonce. */
 int  chatroom_awaits(const chatroom_table* t, usz slot, u64 nonce);
@@ -243,99 +230,5 @@ void chatroom_verdict(chatroom_table* t, usz slot, u64 nonce, int ok);
 int chatroom_host_news(
     const chatroom_table* t, const chatroom* r, int ended, u64 created_at);
 void chatroom_host(chatroom_table* t, chatroom* r, int ended, u64 created_at);
-
-/* --- gate/chatauth.c, gate/chattap.c (ctx = the table) --- */
-int chatroom_claim(chatroom_table* t, wired_wt_session* s, wired_span id);
-int chatroom_authorize_ns(
-    void*               ctx,
-    wired_wt_session*   s,
-    u64                 msg_type,
-    const moqctl_ns*    ns,
-    const moqctl_token* token);
-int chatroom_authorize_pub(
-    void*               ctx,
-    wired_wt_session*   s,
-    const moqctl_ftn*   name,
-    const moqctl_token* token);
-int chatroom_authorize_sub(
-    void*               ctx,
-    wired_wt_session*   s,
-    const moqctl_ftn*   name,
-    const moqctl_token* token);
-void chatroom_tap(
-    void*             ctx,
-    wired_wt_session* s,
-    wired_span        ns,
-    wired_span        name,
-    wired_span        payload);
-
-/* --- gate/chatpend.c, gate/chatadmit.c --- */
-/* The value of key in path's query (p 0 when absent). */
-wired_span        chatroom_query(wired_span path, const char* key);
-chatroom_pending* chatroom_pend_of(
-    chatroom_table* t, const wired_wt_session* s);
-void chatroom_pend_drop(chatroom_pending* p);
-/* Closes the sessions that sent no SETUP within CHATROOM_SETUP_MS, and
- * lobby sessions CHATROOM_LOBBY_MS after they opened. */
-void chatroom_pend_expire(chatroom_table* t, u64 now_ms);
-/* A new session: keeps its :path, or closes it when it names no room.
- * With lobby_port (s arrived on --lobby-port) only CHATROOM_LOBBY_PATH is
- * kept, as a lobby session. */
-void chatroom_opened(
-    chatroom_table* t, wired_wt_session* s, wired_span path, int lobby_port);
-/* wired_moqt_admit_fn (ctx = the table). */
-u32 chatroom_admit(
-    void*               ctx,
-    wired_wt_session*   s,
-    const moqctl_token* token,
-    wired_span*         reason);
-/* The session is gone: forget its path, detach it. */
-void chatroom_closed(chatroom_table* t, const wired_wt_session* s);
-/* The GOAWAY URI for s: uri plus ?room=&host= of its room; uri alone
- * when s is in no room. The length written. */
-usz chatroom_goaway_uri(
-    chatroom_table*         t,
-    const wired_wt_session* s,
-    const char*             uri,
-    char*                   out,
-    usz                     cap);
-
-/* --- nip05/chatnip05.c --- */
-/* The whole lookup (DNS, TCP, TLS, HTTP), under CHATROOM_VERIFY_MS so a
- * slow host ends as a failed lookup, not as the room's own timeout. */
-#define CHATROOM_NIP05_TIMEOUT_MS 2500
-/* nostr.json body cap, 64 KiB; a larger body fails the lookup. */
-#define CHATROOM_NIP05_BODY (64u * 1024u)
-/* "https://" + domain + "/.well-known/nostr.json?name=" + local + NUL. */
-#define CHATROOM_NIP05_URL (8 + 29 + CHATROOM_NIP05_MAX + 1)
-
-/* One room slot's lookup: queued by the ask, started and stepped by the
- * poll; zeroed is idle. */
-typedef struct {
-  u8              queued;
-  u16             url_n, local_n; /* the local part ends url */
-  u64             nonce;
-  u8              host[CHATROOM_HOST_LEN];
-  char            url[CHATROOM_NIP05_URL];
-  u8              body[CHATROOM_NIP05_BODY];
-  wired_https_req req;
-} chatroom_lookup;
-
-/* The NIP-05 client: one HTTPS GET per verifying room, about 210 KiB per
- * room, so static storage only. opt.body is set per request. */
-typedef struct {
-  wired_https_opt opt;
-  u8              json[CHATROOM_NIP05_BODY]; /* nip05json's decode buffer */
-  chatroom_lookup ask[WIRED_MOQT_CHAT_MAX_ROOMS];
-} chatroom_nip05;
-
-/* chatroom_ask_fn (ctx = the client): queues the lookup of slot. */
-void chatroom_nip05_ask(
-    void* ctx, usz slot, u64 nonce, wired_span nip05, wired_span pubkey);
-/* Starts queued lookups, steps running ones without blocking and hands
- * each result to chatroom_verdict: only a 200 whose names[local] is the
- * room's host key verifies. A lookup whose room stopped verifying (ended,
- * timed out, slot reused) is aborted. From on_step. */
-void chatroom_nip05_poll(chatroom_nip05* c, chatroom_table* t, u64 now_ms);
 
 #endif

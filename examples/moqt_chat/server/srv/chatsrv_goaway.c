@@ -23,7 +23,7 @@ void chatsrv_goaway_init(chatsrv* v, const char* uri) {
 static void chatsrv_room_goaway(chatsrv* v, const chatroom* r) {
   for (usz k = 0; k < r->n; k++) {
     usz n = chatroom_goaway_uri(
-        &v->rooms, r->m[k].s, v->goaway_uri, v->goaway_out,
+        &v->gate.rooms, r->m[k].s, v->goaway_uri, v->goaway_out,
         sizeof v->goaway_out);
     wired_moqt_goaway_session(
         &v->hub, r->m[k].s, wired_span_of((const u8*)v->goaway_out, n),
@@ -38,7 +38,7 @@ static void chatsrv_rooms_goaway(chatsrv* v) {
     return;
   }
   for (usz i = 0; i < WIRED_MOQT_CHAT_MAX_ROOMS; i++) {
-    chatsrv_room_goaway(v, &v->rooms.room[i]);
+    chatsrv_room_goaway(v, &v->gate.rooms.room[i]);
   }
 }
 

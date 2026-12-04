@@ -64,7 +64,7 @@ static usz chatsrv_room_count(
   n              = wired_cstr_append(line, cap, n, wired_span_cstr(" "));
   n              = wired_cstr_append(
       line, cap, n, tok.n ? tok : wired_span_cstr("setup-timeout"));
-  wired_snprintf(num, sizeof num, "=%llu", (u64)v->rooms.refused[r]);
+  wired_snprintf(num, sizeof num, "=%llu", (u64)v->gate.rooms.refused[r]);
   return wired_cstr_append(line, cap, n, wired_span_cstr(num));
 }
 
@@ -75,14 +75,14 @@ void chatsrv_log_rooms(const chatsrv* v) {
   wired_srvrun_wt_usage use;
   wired_snprintf(
       line, sizeof line, "moqt rooms: admitted=%llu refused",
-      (u64)v->rooms.refused[CHATROOM_R_NONE]);
+      (u64)v->gate.rooms.refused[CHATROOM_R_NONE]);
   n = wired_cstr_len(line);
   for (usz r = 1; r < CHATROOM_R_N; r++) {
     n = chatsrv_room_count(v, line, sizeof line, n, (chatroom_reason)r);
   }
   wired_server_wt_usage(&use);
   n = chatroom_lobby_log(
-      line, sizeof line, n, v->rooms.lobby_opened, use.aux_refused);
+      line, sizeof line, n, v->gate.lobby_opened, use.aux_refused);
   wired_cstr_append(line, sizeof line, n, wired_span_cstr("\n"));
   wired_log_str(line);
 }

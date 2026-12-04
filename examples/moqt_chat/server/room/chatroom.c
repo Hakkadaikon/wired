@@ -1,5 +1,5 @@
-/* moqt_chat rooms: the reason table, init and shared helpers (room/chatroom.h).
- */
+/* moqt_chat rooms: the reason table, init, stats and shared helpers
+ * (room/chatroom.h). */
 
 #include "moqt_chat/server/room/chatroom.h"
 
@@ -42,7 +42,6 @@ u32 chatroom_reason_code(chatroom_reason r) { return chatroom_codes[r]; }
 
 void chatroom_init(chatroom_table* t) {
   bytes_memset(t, 0, sizeof *t);
-  nip98_replay_init(&t->replay, 0);
   t->lifetime_ms = 5ULL * 3600 * 1000;
   t->alone_ms    = 30ULL * 60 * 1000;
   t->empty_ms    = 60ULL * 1000;
@@ -52,15 +51,8 @@ void chatroom_init(chatroom_table* t) {
 void chatroom_refuse(
     chatroom_table* t, wired_wt_session* s, chatroom_reason r) {
   t->refused[r]++;
-  t->close(t->close_ctx, s, chatroom_reason_code(r), chatroom_reason_token(r));
-}
-
-int chatroom_spend_verify(chatroom_table* t) {
-  if (t->verifies >= CHATROOM_VERIFY_CAP) {
-    return 0;
-  }
-  t->verifies++;
-  return 1;
+  t->ports.close(
+      t->ports.ctx, s, chatroom_reason_code(r), chatroom_reason_token(r));
 }
 
 /* r counts against its creator and admits: verifying or live. */
@@ -88,4 +80,23 @@ int chatroom_all(wired_span s, int (*ok)(u8)) {
     }
   }
   return 1;
+}
+
+void chatroom_stats(const chatroom_table* t, u32* open, u32* people) {
+  u32 o = 0, p = 0;
+  for (usz i = 0; i < WIRED_MOQT_CHAT_MAX_ROOMS; i++) {
+    if (chatroom_open(&t->room[i])) {
+      o++;
+      p += t->room[i].n;
+    }
+  }
+  *open   = o;
+  *people = p;
+}
+
+void chatroom_event(
+    const chatroom_table* t, usz slot, const char* what, const char* tail) {
+  if (t->ports.event) {
+    t->ports.event(t->ports.ctx, &t->room[slot], slot, what, tail);
+  }
 }

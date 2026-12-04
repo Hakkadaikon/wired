@@ -1,28 +1,10 @@
 /* moqt_chat rooms: enter, membership, detach and end (room/chatroom.h). */
 
 #include "common/fmt/fmt.h"
-#include "common/platform/debug/debug.h"
 #include "moqt_chat/server/room/chatroom.h"
 
 static const char* const chatroom_whys[CHATROOM_END_N] = {
     "", "nip05", "host", "lifetime", "alone", "empty"};
-
-void chatroom_log(
-    const chatroom_table* t,
-    const chatroom*       r,
-    const char*           what,
-    const char*           tail) {
-  char line[96];
-  char id[7];
-  if (!t->log) {
-    return;
-  }
-  wired_span_to_cstr(id, sizeof id, wired_span_of(r->id, CHATROOM_ID_LEN));
-  wired_snprintf(
-      line, sizeof line, "moqt room: %s %s slot=%llu %s\n", what, id,
-      (u64)(r - t->room), tail);
-  wired_log_str(line);
-}
 
 /* ----- enter ----- */
 
@@ -36,9 +18,9 @@ static void chatroom_copy_nip05(chatroom* r, wired_span n) {
 
 static void chatroom_ask(chatroom_table* t, usz slot) {
   chatroom* r = &t->room[slot];
-  if (t->ask) {
-    t->ask(
-        t->ask_ctx, slot, r->nonce, wired_span_of(r->nip05, r->nip05_len),
+  if (t->ports.ask) {
+    t->ports.ask(
+        t->ports.ctx, slot, r->nonce, wired_span_of(r->nip05, r->nip05_len),
         wired_span_of(r->host, CHATROOM_HOST_LEN));
   }
 }
@@ -56,7 +38,7 @@ static usz chatroom_create(chatroom_table* t, const chatroom_who* w) {
   r->nonce      = t->nonce_next++;
   r->created_ms = t->now_ms;
   r->created_s  = t->now_s;
-  chatroom_log(t, r, "create", r->auth ? "mode=auth" : "mode=open");
+  chatroom_event(t, slot, "create", r->auth ? "mode=auth" : "mode=open");
   chatroom_ask(t, slot);
   return slot;
 }
@@ -158,7 +140,7 @@ static void chatroom_remove(
 static void chatroom_log_leave(const chatroom_table* t, const chatroom* r) {
   char n[16];
   wired_snprintf(n, sizeof n, "n=%llu", (u64)r->n);
-  chatroom_log(t, r, "leave", n);
+  chatroom_event(t, (usz)(r - t->room), "leave", n);
 }
 
 void chatroom_detach(chatroom_table* t, const wired_wt_session* s) {
@@ -176,8 +158,8 @@ static void chatroom_kick_last(
     chatroom_table* t, chatroom* r, chatroom_reason why) {
   wired_wt_session* s = r->m[r->n - 1].s;
   chatroom_remove(t, r, &r->m[r->n - 1]);
-  t->close(
-      t->close_ctx, s, chatroom_reason_code(why), chatroom_reason_token(why));
+  t->ports.close(
+      t->ports.ctx, s, chatroom_reason_code(why), chatroom_reason_token(why));
 }
 
 /* Ending refuses joins and authorizes nothing; each
@@ -193,7 +175,7 @@ void chatroom_end(chatroom_table* t, chatroom* r, chatroom_end_why why) {
   }
   chatroom_note_gone(t, r);
   r->state = CHATROOM_ENDING;
-  chatroom_log(t, r, "end", chatroom_whys[why]);
+  chatroom_event(t, (usz)(r - t->room), "end", chatroom_whys[why]);
   while (r->n) {
     chatroom_kick_last(t, r, chatroom_end_reason(why));
   }

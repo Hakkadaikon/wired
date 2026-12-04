@@ -10,7 +10,7 @@ void chatsrv_on_session(
   chatsrv* v = ctx;
   v->sessions_live++;
   wired_moqt_on_session(&v->hub, s, path, protocol);
-  chatroom_opened(&v->rooms, s, path, wired_server_wt_aux(s));
+  chatroom_opened(&v->gate, s, path, wired_server_wt_aux(s));
 }
 
 /* wired_wt_on_session_close-shaped: frees the session's staging ring (its
@@ -22,6 +22,6 @@ void chatsrv_on_session_close(void* ctx, wired_wt_session* s) {
   }
   v->sessions_closed++;
   chat_live_release(s);
-  chatroom_closed(&v->rooms, s);
+  chatroom_closed(&v->gate, s);
   wired_moqt_on_session_close(&v->hub, s);
 }

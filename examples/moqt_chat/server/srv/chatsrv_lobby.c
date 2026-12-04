@@ -16,14 +16,28 @@ void chatsrv_lobby_setup(wired_srvrun_opt* run, u16 port) {
   wired_log_str(line);
 }
 
+static int chatsrv_lobby_diff(const chatsrv* v, u32 open, u32 people) {
+  return !v->lobby_sent || v->lobby_open != open || v->lobby_people != people;
+}
+
+int chatsrv_lobby_changed(chatsrv* v, u32 open, u32 people) {
+  int changed = chatsrv_lobby_diff(v, open, people);
+  if (changed) {
+    v->lobby_sent   = 1;
+    v->lobby_open   = open;
+    v->lobby_people = people;
+  }
+  return changed;
+}
+
 /* Re-publishes the lobby status event when the counts changed (the first
  * step always publishes). One wire: the send path copies it. */
 void chatsrv_lobby_publish(chatsrv* v, u64 now_s) {
   char ev[CHATROOM_LOBBY_EVENT_MAX];
   u32  open, people;
   usz  n;
-  chatroom_stats(&v->rooms, &open, &people);
-  if (!chatroom_lobby_changed(&v->rooms, open, people)) {
+  chatroom_stats(&v->gate.rooms, &open, &people);
+  if (!chatsrv_lobby_changed(v, open, people)) {
     return;
   }
   n = chatroom_lobby_event(ev, sizeof ev, open, people, now_s);

@@ -43,17 +43,17 @@ static void chatsrv_hooks(chatsrv* v) {
   ns.n                = 2;
   moqctl_ns_put(wired_mspan_of(v->tap_prefix, sizeof v->tap_prefix), &off, &ns);
   hub->admit               = chatroom_admit;
-  hub->admit_ctx           = &v->rooms;
+  hub->admit_ctx           = &v->gate;
   hub->authorize_namespace = chatroom_authorize_ns;
-  hub->authorize_ns_ctx    = &v->rooms;
+  hub->authorize_ns_ctx    = &v->gate;
   hub->authorize_publish   = chatroom_authorize_pub;
-  hub->authorize_pub_ctx   = &v->rooms;
+  hub->authorize_pub_ctx   = &v->gate;
   hub->authorize_subscribe = chatroom_authorize_sub;
-  hub->authorize_ctx       = &v->rooms;
+  hub->authorize_ctx       = &v->gate;
   hub->tap                 = chatroom_tap;
-  hub->tap_ctx             = &v->rooms;
+  hub->tap_ctx             = &v->gate;
   hub->tap_prefix          = wired_span_of(v->tap_prefix, off);
-  hub->tap_max             = sizeof v->rooms.buf;
+  hub->tap_max             = sizeof v->gate.buf;
 }
 
 void chatsrv_init(chatsrv* v, const chatcfg* cfg) {

@@ -4,7 +4,7 @@
  * the context as ctx. Files:
  *
  * srv/chatsrv_hub.c     hub setup, the room hooks, init and the callbacks
- * srv/chatsrv_rooms.c   the room table and NIP-05 client configured
+ * srv/chatsrv_rooms.c   the gate, room ports and NIP-05 client configured
  * srv/chatsrv_session.c session open/close (counted, rooms notified)
  * srv/chatsrv_step.c    the per-step order: tick, rooms, lobby, nip05,
  *                       GOAWAY, stats
@@ -19,6 +19,7 @@
 
 #include "moqt_chat/server/cli/chatcfg.h"
 #include "moqt_chat/server/gate/chatlobby.h"
+#include "moqt_chat/server/nip05/chatnip05.h"
 #include "wired.h"
 
 /* Object cache for history (draft-ietf-moq-transport-22 3.4 fill fetch
@@ -35,7 +36,7 @@
  * views: goaway_uri=caller, allowed_origins=caller */
 typedef struct chatsrv {
   wired_moqt_hub         hub;
-  chatroom_table         rooms;
+  chatgate               gate;
   chatroom_nip05         nip05;
   wired_certreload_store cert_store; /* --cert/--key or self-signed */
   u8                     cache_arena[CHATSRV_CACHE_BYTES];
@@ -49,9 +50,11 @@ typedef struct chatsrv {
   const char* allowed_origins;  /* WIRED_ALLOWED_ORIGINS, 0 unset */
   u64         sessions_live, sessions_closed; /* for the relay-stats line */
   u64         stats_next_ms;                  /* next 10 s stats line */
-  u64         stats_last_closed; /* sessions_closed at the last line */
-  int         goaway_sent;       /* GOAWAY goes out once per shutdown */
-  u16         lobby_port;        /* 0 = no lobby listener */
+  u64         stats_last_closed;        /* sessions_closed at the last line */
+  int         goaway_sent;              /* GOAWAY goes out once per shutdown */
+  u16         lobby_port;               /* 0 = no lobby listener */
+  u32         lobby_open, lobby_people; /* last published */
+  u8          lobby_sent;
 } chatsrv;
 
 /* --- the API main.c composes (srv/chatsrv_hub.c) --- */
@@ -81,7 +84,8 @@ void chatsrv_on_session_close(void* ctx, wired_wt_session* s);
 void chatsrv_on_step(void* ctx, u64 now_ms);
 
 /* --- srv/chatsrv_rooms.c --- */
-/* The room table and NIP-05 client configured from cfg. */
+/* The gate (rooms inside) and NIP-05 client configured from cfg; the
+ * room ports' adapters, ctx = the chatsrv. */
 void chatsrv_rooms_setup(chatsrv* v, const chatcfg* cfg);
 
 /* --- srv/chatsrv_goaway.c --- */
@@ -101,6 +105,9 @@ void chatsrv_stats_step(chatsrv* v, u64 now_ms);
 /* --- srv/chatsrv_lobby.c --- */
 /* port (when set) into run's aux listener with CHATROOM_LOBBY_CONNS. */
 void chatsrv_lobby_setup(wired_srvrun_opt* run, u16 port);
+/* 1 and stores (open, people) when first called or they differ from the
+ * last stored values. */
+int chatsrv_lobby_changed(chatsrv* v, u32 open, u32 people);
 /* Re-publishes the lobby status event when the counts changed. */
 void chatsrv_lobby_publish(chatsrv* v, u64 now_s);
 
