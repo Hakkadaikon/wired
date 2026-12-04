@@ -3,6 +3,7 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+	buildAttachmentSubgroupHeader,
 	decodeTextPartMessage,
 	encodeAttachmentChunkMessage,
 	MAX_ATTACHMENT_CHUNK_BYTES,
@@ -15,7 +16,11 @@ import {
 	decodeSubgroupObject,
 	encodeVarint,
 } from "../moqtWire";
-import { NOT_CONNECTED, SendFailedError } from "../sendErrors";
+import {
+	NOT_CONNECTED,
+	NotConnectedError,
+	SendFailedError,
+} from "../sendErrors";
 import { FakeWebTransport, stubWebTransport } from "./fakeWebTransport";
 
 describe("MoqtChatClient.sendMessage progress and stream failure", () => {
@@ -66,6 +71,16 @@ describe("MoqtChatClient.sendMessage progress and stream failure", () => {
 					]);
 				},
 			),
+		);
+	}
+
+	// The promise's rejection; a resolution fails the test.
+	async function rejection(p: Promise<unknown>): Promise<unknown> {
+		return await p.then(
+			() => {
+				throw new Error("expected a rejection, got a resolution");
+			},
+			(e) => e,
 		);
 	}
 
@@ -186,20 +201,32 @@ describe("MoqtChatClient.sendMessage progress and stream failure", () => {
 		expect(fake.uniStreams[1].closed).toBe(true);
 	});
 
-	it("sendMessage without a transport rejects not connected", async () => {
+	it("sendMessage without a transport rejects NotConnectedError", async () => {
 		const client = new MoqtChatClient("user1", "room1", {
 			onStatusChange: () => {},
 			onMessage: () => {},
 		});
-		await expect(client.sendMessage("hi", [])).rejects.toThrow(NOT_CONNECTED);
+		const failure = await rejection(client.sendMessage("hi", []));
+		expect(failure).toBeInstanceOf(NotConnectedError);
+		expect((failure as Error).message).toBe(NOT_CONNECTED);
 	});
 
 	it("after the transport closed, the next send rejects instead of returning", async () => {
 		const { client } = await connectedFake();
 		client.close();
-		await expect(client.sendMessage("hi", [att(fillData(10))])).rejects.toThrow(
-			NOT_CONNECTED,
+		const failure = await rejection(
+			client.sendMessage("hi", [att(fillData(10))]),
 		);
+		expect(failure).toBeInstanceOf(NotConnectedError);
+	});
+
+	it("sendNostrEvent without a transport rejects NotConnectedError", async () => {
+		const client = new MoqtChatClient("user1", "room1", {
+			onStatusChange: () => {},
+			onMessage: () => {},
+		});
+		const failure = await rejection(client.sendNostrEvent("{}"));
+		expect(failure).toBeInstanceOf(NotConnectedError);
 	});
 
 	it("sendNickname while disconnected stays a silent no-op", async () => {
@@ -208,5 +235,140 @@ describe("MoqtChatClient.sendMessage progress and stream failure", () => {
 		const before = fake.uniStreams.length;
 		await expect(client.sendNickname("alice")).resolves.toBeUndefined();
 		expect(fake.uniStreams).toHaveLength(before);
+	});
+
+	it("full-stream identity per attachment: header bytes + Objects equal the old construction", async () => {
+		const { fake, client } = await connectedFake();
+		const a = fillData(CHUNK + 5);
+		const b = fillData(200);
+		await client.sendMessage("hi", [att(a), att(b, "video/mp4")]);
+		const text = decodeSubgroupHeader(fake.uniStreams[1].written[0]).header;
+		const messageId = sentMessageId(fake);
+		const sent: [number, string, Uint8Array][] = [
+			[0, "image/png", a],
+			[1, "video/mp4", b],
+		];
+		for (const [i, mime, data] of sent) {
+			const expected = concatBytes([
+				buildAttachmentSubgroupHeader(
+					text.trackAlias,
+					text.groupId + 1n + BigInt(i),
+				),
+				singleBufferObjects(messageId, i, mime, data),
+			]);
+			const actual = concatBytes(fake.uniStreams[2 + i].written);
+			expect(actual.length).toBe(expected.length);
+			expect(actual.findIndex((v, idx) => v !== expected[idx])).toBe(-1);
+		}
+	});
+
+	it("a failed header write aborts with sent = bytes before the stream", async () => {
+		const { fake, client } = await connectedFake();
+		fake.failUniWriteAt = fake.uniWriteCount + 2; // the text part, then the header
+		const failure = (await rejection(
+			client.sendMessage("hi", [att(fillData(100))]),
+		)) as SendFailedError;
+		expect(failure).toBeInstanceOf(SendFailedError);
+		expect(failure.sent).toBe(0);
+		expect(failure.total).toBe(100);
+		expect(failure.cause).toBe(fake.failUniWriteError);
+		const rec = fake.uniStreams[2];
+		expect(rec.written).toHaveLength(0);
+		expect(rec.abortCalls).toBe(1);
+		expect(rec.closed).toBe(false);
+	});
+
+	it("a failure on the LAST batch reports the bytes before it", async () => {
+		const { fake, client } = await connectedFake();
+		const a = fillData(BATCH * CHUNK + 100); // batches: 4 chunks, then 1
+		fake.failUniWriteAt = fake.uniWriteCount + 4; // header, batch 1, batch 2
+		const failure = (await rejection(
+			client.sendMessage("hi", [att(a)]),
+		)) as SendFailedError;
+		expect(failure.sent).toBe(BATCH * CHUNK);
+		expect(failure.total).toBe(a.length);
+		expect(fake.uniStreams[2].abortCalls).toBe(1);
+		expect(fake.uniStreams[2].closed).toBe(false);
+	});
+
+	it("close() rejecting after every write is SendFailedError with sent === total, no abort", async () => {
+		const { fake, client } = await connectedFake();
+		fake.failUniCloseAt = fake.uniCloseCount + 2; // the text part's, then the attachment's
+		const failure = (await rejection(
+			client.sendMessage("hi", [att(fillData(100))]),
+		)) as SendFailedError;
+		expect(failure).toBeInstanceOf(SendFailedError);
+		expect(failure.sent).toBe(100);
+		expect(failure.total).toBe(100);
+		expect(failure.cause).toBe(fake.failUniCloseError);
+		expect(fake.uniStreams[2].abortCalls).toBe(0);
+		expect(fake.uniStreams[2].closed).toBe(false);
+	});
+
+	it("a rejecting abort is swallowed; the original error still surfaces", async () => {
+		const { fake, client } = await connectedFake();
+		fake.uniAbortMode = "reject";
+		fake.failUniWriteAt = fake.uniWriteCount + 2;
+		const failure = (await rejection(
+			client.sendMessage("hi", [att(fillData(10))]),
+		)) as SendFailedError;
+		expect(failure.cause).toBe(fake.failUniWriteError);
+		expect(fake.uniStreams[2].abortCalls).toBe(1);
+	});
+
+	it("an abort that never settles does not hang the rejection", async () => {
+		const { fake, client } = await connectedFake();
+		vi.useRealTimers(); // a hang must trip the real test timeout
+		fake.uniAbortMode = "pending";
+		fake.failUniWriteAt = fake.uniWriteCount + 2;
+		const failure = (await rejection(
+			client.sendMessage("hi", [att(fillData(10))]),
+		)) as SendFailedError;
+		expect(failure).toBeInstanceOf(SendFailedError);
+		expect(failure.cause).toBe(fake.failUniWriteError);
+	});
+
+	it("the transport closing between attachments: cause is NotConnectedError, sent is attachment 1", async () => {
+		const { fake, client } = await connectedFake();
+		const a = fillData(100);
+		const b = fillData(50);
+		const failure = (await rejection(
+			client.sendMessage("hi", [att(a), att(b)], (sent) => {
+				if (sent === a.length) client.close();
+			}),
+		)) as SendFailedError;
+		expect(failure).toBeInstanceOf(SendFailedError);
+		expect(failure.sent).toBe(a.length);
+		expect(failure.total).toBe(150);
+		expect(failure.cause).toBeInstanceOf(NotConnectedError);
+		expect(fake.uniStreams).toHaveLength(3); // attachment 2's stream never opened
+	});
+
+	it("createUnidirectionalStream rejecting for an attachment stream is wrapped", async () => {
+		const { fake, client } = await connectedFake();
+		const orig = fake.createUnidirectionalStream;
+		const openError = new Error("open failed");
+		let opens = 0;
+		fake.createUnidirectionalStream = (async () => {
+			opens += 1;
+			if (opens === 2) throw openError; // 1st = the text part, 2nd = the attachment
+			return orig();
+		}) as typeof fake.createUnidirectionalStream;
+		const failure = (await rejection(
+			client.sendMessage("hi", [att(fillData(10))]),
+		)) as SendFailedError;
+		expect(failure).toBeInstanceOf(SendFailedError);
+		expect(failure.sent).toBe(0);
+		expect(failure.cause).toBe(openError);
+	});
+
+	it("a text-part failure rejects with the raw error, not SendFailedError", async () => {
+		const { fake, client } = await connectedFake();
+		fake.failUniWriteAt = fake.uniWriteCount + 1;
+		const failure = await rejection(
+			client.sendMessage("hi", [att(fillData(10))]),
+		);
+		expect(failure).toBe(fake.failUniWriteError);
+		expect(fake.uniStreams).toHaveLength(2); // no attachment stream opened
 	});
 });

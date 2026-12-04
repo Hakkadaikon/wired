@@ -496,6 +496,27 @@ describe("sendChatMessage", () => {
 		});
 	});
 
+	// I-1: not connected with a Nostr login and a text-only message must not
+	// fake-succeed through a stale MoqNostr, and must not prompt the NIP-07
+	// extension (sign) at all.
+	it("no client with a Nostr session: fails before signing, publish never attempted", async () => {
+		const store = fakeStore(PK);
+		const nostr = { publish: vi.fn() };
+		const sign = vi.fn(() => Promise.reject(new Error("should not sign")));
+		await sendChatMessage(null, store, "user1", "hi", [], nostr, sign);
+		expect(sign).not.toHaveBeenCalled();
+		expect(nostr.publish).not.toHaveBeenCalled();
+		expect(msgs()[0]).toMatchObject({ failed: true, pending: false });
+		expect(notifications()).toHaveLength(1);
+	});
+
+	it("no client, no Nostr session, pubkey set: failed and exactly one notification", async () => {
+		const store = fakeStore(PK);
+		await sendChatMessage(null, store, "user1", "hi", [], null);
+		expect(msgs()[0]).toMatchObject({ failed: true, pending: false });
+		expect(notifications()).toHaveLength(1);
+	});
+
 	it("on success, adds the message as own with no failed flag", async () => {
 		const store = fakeStore();
 		const client = {

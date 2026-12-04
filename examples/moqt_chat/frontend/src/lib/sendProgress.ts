@@ -3,8 +3,14 @@
 // units throughout: MB here is 10^6 bytes, matching the Mbps (10^6 bits) the
 // rate is shown in.
 
-/** Samples older than this before `nowMs` do not count toward the rate. */
+/** Averaging span: samples older than this before the latest push stop
+ * counting, except one kept as the baseline (see rateWindowPush). */
 export const RATE_WINDOW_MS = 1000;
+
+/** Stall threshold, deliberately above the window: a slow uplink writing
+ * every ~1.6 s must not flap between a value and 0, so only this long
+ * without a NEW sample reads 0. */
+export const RATE_STALL_MS = 3000;
 
 export interface RateWindow {
 	samples: { t: number; sent: number }[];
@@ -14,26 +20,31 @@ export function rateWindowInit(): RateWindow {
 	return { samples: [] };
 }
 
-/** Records the cumulative `sentBytes` at `timeMs`, dropping samples that can
- * no longer fall inside a window ending at or after timeMs. */
+/** Records the cumulative `sentBytes` at `timeMs`. Samples older than
+ * RATE_WINDOW_MS are dropped, except the newest of them, kept as the
+ * baseline so a send slower than one sample per window still has a rate. */
 export function rateWindowPush(
 	w: RateWindow,
 	timeMs: number,
 	sentBytes: number,
 ): void {
 	w.samples.push({ t: timeMs, sent: sentBytes });
-	while (w.samples.length > 0 && w.samples[0].t < timeMs - RATE_WINDOW_MS)
+	while (w.samples.length > 1 && w.samples[1].t <= timeMs - RATE_WINDOW_MS)
 		w.samples.shift();
 }
 
-/** The rate over the last RATE_WINDOW_MS before nowMs, in bits per second:
- * 0 with fewer than two samples inside the window or when no byte was added
- * inside it, so a stalled send reads 0 instead of the last value. */
+/** The transfer rate in bits per second: (latest.sent - baseline.sent) over
+ * baseline.t..nowMs. 0 when there is no progress between the kept samples,
+ * when no sample arrived for RATE_STALL_MS (a stalled send reads 0, not the
+ * last value), or when time is degenerate -- never NaN or Infinity. */
 export function bitsPerSecond(w: RateWindow, nowMs: number): number {
-	const inWindow = w.samples.filter((s) => s.t >= nowMs - RATE_WINDOW_MS);
-	if (inWindow.length < 2) return 0;
-	const bytes = inWindow[inWindow.length - 1].sent - inWindow[0].sent;
-	const ms = inWindow[inWindow.length - 1].t - inWindow[0].t;
+	const s = w.samples;
+	if (s.length === 0) return 0;
+	const latest = s[s.length - 1];
+	if (nowMs - latest.t > RATE_STALL_MS) return 0;
+	const base = s[0];
+	const bytes = latest.sent - base.sent;
+	const ms = nowMs - base.t;
 	if (bytes <= 0 || ms <= 0) return 0;
 	return (bytes * 8 * 1000) / ms;
 }
@@ -46,24 +57,26 @@ function sanitize(n: number): number {
 	return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
-/** The unit whose 3-significant-digit rendering of v stays below 1000
- * (999_999 bps is "1.00 Mbps", not "1000 kbps"), capped at the last unit. */
+/** The unit whose rounded rendering of v stays below 1000 (999_999 bps is
+ * "1.00 Mbps", not "1000 kbps"), capped at the last unit: at the cap the
+ * number grows past 1000 ("12300 Gbps") instead of exponent notation. */
 function unitIndexOf(v: number, units: string[]): number {
 	let u = 0;
-	while (u < units.length - 1 && Number((v / 1000 ** u).toPrecision(3)) >= 1000)
-		u++;
+	while (u < units.length - 1 && Math.round(v / 1000 ** u) >= 1000) u++;
 	return u;
 }
 
-/** 3 significant digits; whole numbers (no decimals) in the base unit. */
-function sig3(v: number, whole: boolean): string {
-	return whole ? String(Math.round(v)) : v.toPrecision(3);
+/** Whole numbers in the base unit; else 2 decimals below 10, 1 decimal
+ * below 100 (3 significant digits), whole from 100 up. */
+function scaledText(v: number, whole: boolean): string {
+	if (whole || v >= 100) return String(Math.round(v));
+	return v < 10 ? v.toFixed(2) : v.toFixed(1);
 }
 
 function formatScaled(n: number, units: string[]): string {
 	const v = sanitize(n);
 	const u = unitIndexOf(v, units);
-	return `${sig3(v / 1000 ** u, u === 0)} ${units[u]}`;
+	return `${scaledText(v / 1000 ** u, u === 0)} ${units[u]}`;
 }
 
 /** "850 kbps", "18.4 Mbps", "1.20 Gbps" -- decimal, 3 significant digits. */
@@ -77,12 +90,13 @@ export function formatBytes(n: number): string {
 }
 
 /** "12.3 / 48.0 MB · 26%": both numbers in the unit of the total, the
- * percentage floored, 100% only when sent === total. */
+ * percentage floored (integer-scaled first, so 29/100 is 29%, not a float
+ * drift's 28%), 100% only when sent === total. */
 export function formatProgress(sent: number, total: number): string {
 	const s = sanitize(sent);
 	const t = sanitize(total);
 	const u = unitIndexOf(t, BYTE_UNITS);
 	const div = 1000 ** u;
-	const pct = s === t ? 100 : Math.min(99, Math.floor((s / t) * 100));
-	return `${sig3(s / div, u === 0)} / ${sig3(t / div, u === 0)} ${BYTE_UNITS[u]} · ${pct}%`;
+	const pct = s === t ? 100 : Math.min(99, Math.floor((s * 100) / t));
+	return `${scaledText(s / div, u === 0)} / ${scaledText(t / div, u === 0)} ${BYTE_UNITS[u]} · ${pct}%`;
 }

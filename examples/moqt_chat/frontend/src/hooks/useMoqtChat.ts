@@ -435,6 +435,9 @@ export async function sendChatMessage(
 		attachments: attachBlobUrls(attachments),
 	});
 	try {
+		// I-1: throw before sign() -- not connected must neither prompt the
+		// NIP-07 extension nor fake-succeed through a stale MoqNostr.
+		const c = requireConnected(client);
 		const pubkey = nostr && attachments.length === 0 && store.nostrPubkey;
 		const ev = pubkey
 			? checkOwnChatEvent(await sign(text), pubkey, text)
@@ -446,7 +449,7 @@ export async function sendChatMessage(
 				raw: JSON.stringify(ev), // what MoqNostr.publish sends
 			});
 			await nostr?.publish(ev);
-		} else await requireConnected(client).sendMessage(text, attachments);
+		} else await c.sendMessage(text, attachments);
 		store.updateMessage(id, { pending: false });
 	} catch {
 		// Event-like: every failed send notifies, even with the same text

@@ -933,7 +933,7 @@ export class MoqtChatClient {
 		json: string,
 		track: NostrTrack = "chat",
 	): Promise<void> {
-		if (!this.#wt) throw new Error("not connected");
+		requireConnected(this.#wt);
 		const chat = track === "chat";
 		if (!chat && !this.#nostrPublished.has(track))
 			throw new Error(`${track} is not published`);
@@ -1123,7 +1123,9 @@ export class MoqtChatClient {
 				onPart(i);
 			}
 		} catch (err) {
-			await writer.abort(err).catch(() => {});
+			// Not awaited: an abort that never settles must not hang the
+			// rejection; its own rejection is swallowed.
+			void writer.abort(err).catch(() => {});
 			throw err;
 		}
 		await writer.close();

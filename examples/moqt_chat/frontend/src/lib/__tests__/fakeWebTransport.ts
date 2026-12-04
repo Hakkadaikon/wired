@@ -364,29 +364,52 @@ export class FakeWebTransport {
 	/** writer.write() calls so far across every client uni stream. */
 	uniWriteCount = 0;
 	/** When set, the Nth write (1-based, counted by uniWriteCount across all
-	 * uni streams) rejects with failUniWriteError, recording nothing. */
+	 * uni streams) rejects with failUniWriteError, recording nothing; the
+	 * stream stays errored, so every later write/close on it rejects too
+	 * (as on a real errored stream). */
 	failUniWriteAt?: number;
 	failUniWriteError: Error = new Error("write failed");
+	/** writer.close() calls so far across every client uni stream. */
+	uniCloseCount = 0;
+	/** When set, the Nth close (1-based, by uniCloseCount) rejects with
+	 * failUniCloseError and does not FIN the stream. */
+	failUniCloseAt?: number;
+	failUniCloseError: Error = new Error("close failed");
+	/** How writer.abort() settles: resolve (default), reject, or never. */
+	uniAbortMode: "resolve" | "reject" | "pending" = "resolve";
+
+	#uniAbort(rec: FakeUniWrite, reason?: unknown): Promise<void> {
+		rec.abortCalls += 1;
+		rec.abortReason = reason;
+		if (this.uniAbortMode === "reject")
+			return Promise.reject(new Error("abort failed"));
+		if (this.uniAbortMode === "pending") return new Promise(() => {});
+		return Promise.resolve();
+	}
 
 	createUnidirectionalStream = async () => {
 		const rec: FakeUniWrite = { written: [], closed: false, abortCalls: 0 };
 		this.uniStreams.push(rec);
+		let errored = false;
 		return {
 			getWriter: () => ({
 				write: async (chunk: Uint8Array) => {
 					this.uniWriteCount += 1;
-					if (this.uniWriteCount === this.failUniWriteAt)
+					if (errored || this.uniWriteCount === this.failUniWriteAt) {
+						errored = true;
 						throw this.failUniWriteError;
+					}
 					rec.written.push(chunk);
 					if (this.autoControl && !this.#controlStarted) this.startControl();
 				},
 				close: async () => {
+					this.uniCloseCount += 1;
+					if (errored) throw this.failUniWriteError;
+					if (this.uniCloseCount === this.failUniCloseAt)
+						throw this.failUniCloseError;
 					rec.closed = true;
 				},
-				abort: async (reason?: unknown) => {
-					rec.abortCalls += 1;
-					rec.abortReason = reason;
-				},
+				abort: (reason?: unknown) => this.#uniAbort(rec, reason),
 				releaseLock: () => {},
 			}),
 		};
