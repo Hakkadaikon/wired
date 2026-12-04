@@ -72,7 +72,7 @@ static void tap(void* ctx, wired_wt_session* s, wired_span ns,
   requests. Such a client must also give up after a while: if the hub
   never answers and never closes, the two wait on each other forever.
   The timeout is the app's job (moqt_chat's client waits 5 s, the hub's
-  own `CHATROOM_SETUP_MS` for a client's SETUP). A legacy session (no `moqt-NN` subprotocol) need never send a
+  own `CHATPEND_SETUP_MS` for a client's SETUP). A legacy session (no `moqt-NN` subprotocol) need never send a
   SETUP, so with `admit` set it is closed UNAUTHORIZED at once.
 - `wired_moqt_close(hub, s, code, reason)` closes any session, from a
   timer or from inside a hook. After it nothing the session sends is read:

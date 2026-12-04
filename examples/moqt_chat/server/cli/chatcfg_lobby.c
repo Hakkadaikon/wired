@@ -7,7 +7,7 @@
 #include "moqt_chat/server/cli/chatcfg.h"
 
 /* A set but malformed lobby port, or the main port again. */
-static int chat_lobby_bad(const char* s, u16* port, u16 main_port) {
+static int chatcfg_lobby_bad(const char* s, u16* port, u16 main_port) {
   return s && !(wired_cliargs_port(s, port) && *port != main_port);
 }
 
@@ -16,7 +16,7 @@ u16 chatcfg_lobby_port(int argc, char** argv, u16 main_port) {
   const char* s    = wired_cliargs_str(
       argc, argv, "--lobby-port",
       wired_envp_get(argc, argv, "WIRED_LOBBY_PORT"));
-  if (chat_lobby_bad(s, &port, main_port)) {
+  if (chatcfg_lobby_bad(s, &port, main_port)) {
     wired_die(
         "--lobby-port (or WIRED_LOBBY_PORT): expected 1-65535, other than "
         "--port\n");

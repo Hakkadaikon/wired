@@ -118,7 +118,7 @@ E2E_RNNOISE=1 just e2e-stability s9-survivor-hears-rejoin
 
 ハブが SETUP の時点でセッションを閉じたとき(`room-full`、`no-such-room`、`no-room-slots`)に Chrome 146 のレンダラーが SEGV で落ちる問題は、ハブが入室を決めるまで自分の SETUP を送らず、クライアントがハブの SETUP を待ってからリクエストを開くことで直した。いま残る失敗は Chrome のブラウザープロセスの起動の失敗で、ハーネスは 1 回だけ起動をやり直す(`stabilityClient.mjs` の `launchChrome`)。
 
-`malformed-auth`、`expired-auth`、`server-busy` は、このフロントエンドからは起こせない。フロントエンドは拡張機能が返したイベントの `created_at` が頼んだ値と違えば送らない(`nostr.ts` の `signOwnEvent`)ので、Node の署名で時刻をずらしても `expired-auth` にはならない。ハブの単体テスト(`tests/app/chatroom_test.c`)とフロントエンドの単体テストで確かめる。
+`malformed-auth`、`expired-auth`、`server-busy` は、このフロントエンドからは起こせない。フロントエンドは拡張機能が返したイベントの `created_at` が頼んだ値と違えば送らない(`nostr.ts` の `signOwnEvent`)ので、Node の署名で時刻をずらしても `expired-auth` にはならない。ハブの単体テスト(`tests/app/chatgate_test.c`)とフロントエンドの単体テストで確かめる。
 
 ## 4. そのほかの確認
 

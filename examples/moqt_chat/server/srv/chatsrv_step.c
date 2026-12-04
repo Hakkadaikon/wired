@@ -2,7 +2,7 @@
  * publish, NIP-05 poll, GOAWAY on shutdown, the 10 s stats. ctx is the
  * chatsrv. */
 
-#include "moqt_chat/server/srv/chatsrv.h"
+#include "moqt_chat/server/srv/chatsrv_impl.h"
 
 /* wired_srvrun_on_step-shaped: paces the hub's live track (moqtrun.h's
  * wired_moqt_tick doc), runs the room timers and lookups, sends GOAWAY
@@ -16,7 +16,7 @@ void chatsrv_on_step(void* ctx, u64 now_ms) {
   now_s = wired_clock_epoch_secs();
   chatgate_tick(&v->gate, now_ms, now_s);
   chatsrv_lobby_publish(v, now_s);
-  chatroom_nip05_poll(&v->nip05, &v->gate.rooms, now_ms);
+  chatnip05_poll(&v->nip05, &v->gate.rooms, now_ms);
   chatsrv_goaway_step(v);
   chatsrv_stats_step(v, now_ms);
 }

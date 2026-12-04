@@ -4,7 +4,7 @@
  * ctx: the chatsrv). --public-url is required: the NIP-98 "u" needs the
  * scheme and authority the hub never sees. */
 
-#include "moqt_chat/server/srv/chatsrv.h"
+#include "moqt_chat/server/srv/chatsrv_impl.h"
 
 static void chatsrv_room_close(
     void* ctx, wired_wt_session* s, u32 code, wired_span reason) {
@@ -13,10 +13,10 @@ static void chatsrv_room_close(
 
 static void chatsrv_room_ask(
     void* ctx, usz slot, u64 nonce, wired_span nip05, wired_span pubkey) {
-  chatroom_nip05_ask(&((chatsrv*)ctx)->nip05, slot, nonce, nip05, pubkey);
+  chatnip05_ask(&((chatsrv*)ctx)->nip05, slot, nonce, nip05, pubkey);
 }
 
-/* The event port: the same line chatroom_log printed before the split. */
+/* The event port: prints the one "moqt room: ..." line. */
 static void chatsrv_room_event(
     void*           ctx,
     const chatroom* r,
@@ -45,7 +45,7 @@ static void chatsrv_room_apply(chatsrv* v, const chatcfg* cfg) {
   t->empty_ms             = chatsrv_room_ms(cfg->empty_ms, t->empty_ms);
   t->allow                = cfg->room_allow;
   v->nip05.opt            = cfg->nip05;
-  v->nip05.opt.timeout_ms = CHATROOM_NIP05_TIMEOUT_MS;
+  v->nip05.opt.timeout_ms = CHATNIP05_TIMEOUT_MS;
 }
 
 void chatsrv_rooms_setup(chatsrv* v, const chatcfg* cfg) {

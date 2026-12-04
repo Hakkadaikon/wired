@@ -2,11 +2,12 @@
  * the async NIP-05 verdict and the room lifecycle. The rules are described
  * in examples/moqt_chat/server.md.
  *
- * room/chatroom.c       reason tokens and codes, init, stats, shared helpers
+ * room/chatroom.c       reason tokens and codes, init, stats, key index,
+ *                       shared helpers
  * room/chatroom_rules.c who may enter: join and create rules (pure)
  * room/chatroom_enter.c enter, membership, detach, end
- * room/chatroom_life.c  tick (due ends first, then time), NIP-05 verdict, host
- * end
+ * room/chatroom_life.c  tick (due ends first, then time), NIP-05
+ *                       verdict, the host's end, tombstones
  *
  * The domain calls out only through chatroom_ports: sessions are closed
  * through ports.close (wired_moqt_close in the server, a recorder in the
@@ -29,15 +30,7 @@
 #define CHATROOM_ID_LEN 22      /* 16 random bytes, unpadded base64url */
 #define CHATROOM_HOST_LEN 64    /* lowercase hex of the host's pubkey */
 #define CHATROOM_NIP05_MAX 320  /* 64-byte local part + 253-byte domain + @ */
-#define CHATROOM_PATH_MAX 256   /* :path with ?room=<22>&host=<64>: ~100 */
-#define CHATROOM_URL_MAX 1024   /* --public-url + :path, the NIP-98 "u" */
-#define CHATROOM_TOKEN_MAX 1024 /* the frontend's TOKEN_MAX_BYTES */
 #define CHATROOM_VERIFY_MS 3000 /* NIP-05 lookup timeout */
-#define CHATROOM_SETUP_MS 5000  /* a session must send SETUP by then */
-/* BIP-340 verifications per tick (CPU DoS on the one loop thread). */
-#define CHATROOM_VERIFY_CAP 8
-/* BIP-340 verifications of tapped 30313s per room and tick, apart. */
-#define CHATROOM_TAP_VERIFY_CAP 1
 /* A host 30313 dated more than this far ahead of the hub's clock is
  * ignored: a future "open" would outrank every later "ended", and a future
  * "ended" could be replayed to end a later room with the same id. Shorter
@@ -51,8 +44,6 @@
  * (a room that reached live) leaves one, at most one live room per key and
  * per domain, so churning the ring takes that many verified creates. */
 #define CHATROOM_GONE_N ((usz)2 * WIRED_MOQT_CHAT_MAX_ROOMS)
-/* What chatroom_goaway_uri adds to --goaway-uri: ?room=<22>&host=<64>. */
-#define CHATROOM_GOAWAY_EXTRA (6 + CHATROOM_ID_LEN + 6 + CHATROOM_HOST_LEN)
 
 /* Session close codes (draft-ietf-moq-transport-23 13.1.1). */
 #define CHATROOM_NO_ERROR 0x0

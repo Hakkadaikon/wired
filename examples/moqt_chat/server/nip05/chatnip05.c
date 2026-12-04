@@ -11,55 +11,52 @@
 #include "app/nostr/nip05/nip05json.h"
 #include "common/fmt/fmt.h"
 
-static usz chatroom_nip05_url(char* url, wired_span nip05, usz at) {
+static usz chatnip05_url(char* url, wired_span nip05, usz at) {
   wired_span domain = wired_span_of(nip05.p + at + 1, nip05.n - at - 1);
-  usz        n      = wired_cstr_append(
-      url, CHATROOM_NIP05_URL, 0, wired_span_cstr("https://"));
-  n = wired_cstr_append(url, CHATROOM_NIP05_URL, n, domain);
-  n = wired_cstr_append(
-      url, CHATROOM_NIP05_URL, n,
-      wired_span_cstr("/.well-known/nostr.json?name="));
-  return wired_cstr_append(
-      url, CHATROOM_NIP05_URL, n, wired_span_of(nip05.p, at));
+  usz n = wired_cstr_append(url, CHATNIP05_URL, 0, wired_span_cstr("https://"));
+  n     = wired_cstr_append(url, CHATNIP05_URL, n, domain);
+  n     = wired_cstr_append(
+      url, CHATNIP05_URL, n, wired_span_cstr("/.well-known/nostr.json?name="));
+  return wired_cstr_append(url, CHATNIP05_URL, n, wired_span_of(nip05.p, at));
 }
 
-void chatroom_nip05_ask(
+void chatnip05_ask(
     void* ctx, usz slot, u64 nonce, wired_span nip05, wired_span pubkey) {
-  chatroom_lookup* a  = &((chatroom_nip05*)ctx)->ask[slot];
-  usz              at = bytes_find(nip05, 0, '@');
-  a->nonce            = nonce;
-  a->local_n          = (u16)at;
-  a->url_n            = (u16)chatroom_nip05_url(a->url, nip05, at);
+  chatnip05_lookup* a  = &((chatnip05*)ctx)->ask[slot];
+  usz               at = bytes_find(nip05, 0, '@');
+  a->nonce             = nonce;
+  a->local_n           = (u16)at;
+  a->url_n             = (u16)chatnip05_url(a->url, nip05, at);
   bytes_memcpy(a->host, pubkey.p, CHATROOM_HOST_LEN);
   a->queued = 1;
 }
 
-static int chatroom_nip05_got(const chatroom_lookup* a) {
+static int chatnip05_got(const chatnip05_lookup* a) {
   return a->req.res == WIRED_HTTPS_DONE && a->req.status == 200;
 }
 
 /* wired_https_err as a log word, by value. */
-static const char* const chatroom_nip05_errs[] = {
+static const char* const chatnip05_errs[] = {
     "none",   "dns",  "connect",   "tls",     "cert",
     "policy", "http", "too-large", "timeout", "status"};
 _Static_assert(
-    sizeof chatroom_nip05_errs / sizeof chatroom_nip05_errs[0] ==
+    sizeof chatnip05_errs / sizeof chatnip05_errs[0] ==
         WIRED_HTTPS_E_STATUS + 1,
     "one word per wired_https_err");
 
 /* The verdict, rank + 1 indexing it: no 200 response, malformed JSON, no
  * such name, another key, the room's host key. */
-static const char* const chatroom_nip05_whys[] = {
+static const char* const chatnip05_whys[] = {
     "fetch", "bad-json", "no-name", "mismatch", "ok"};
 
 /* -1 without a 200 response, else nip05json_lookup's -1 / 0 / 1 plus 1,
  * and 3 when the name's value is the host key. */
-static int chatroom_nip05_rank(chatroom_nip05* c, const chatroom_lookup* a) {
+static int chatnip05_rank(chatnip05* c, const chatnip05_lookup* a) {
   wired_span v = {0, 0};
   wired_span local =
       wired_span_of((const u8*)a->url + a->url_n - a->local_n, a->local_n);
   int r;
-  if (!chatroom_nip05_got(a)) {
+  if (!chatnip05_got(a)) {
     return -1;
   }
   r = nip05json_lookup(a->req.body, local, c->json, sizeof c->json, &v);
@@ -68,21 +65,19 @@ static int chatroom_nip05_rank(chatroom_nip05* c, const chatroom_lookup* a) {
           bytes_span_eq(v, wired_span_of(a->host, CHATROOM_HOST_LEN)));
 }
 
-static void chatroom_nip05_done(chatroom_nip05* c, chatroom_table* t, usz i) {
-  chatroom_lookup* a    = &c->ask[i];
-  int              rank = chatroom_nip05_rank(c, a);
-  char             tail[64];
+static void chatnip05_done(chatnip05* c, chatroom_table* t, usz i) {
+  chatnip05_lookup* a    = &c->ask[i];
+  int               rank = chatnip05_rank(c, a);
+  char              tail[64];
   wired_snprintf(
       tail, sizeof tail, "ok=%d why=%s err=%s status=%u", rank == 3,
-      chatroom_nip05_whys[rank + 1], chatroom_nip05_errs[a->req.err],
-      (u32)a->req.status);
+      chatnip05_whys[rank + 1], chatnip05_errs[a->req.err], (u32)a->req.status);
   chatroom_event(t, i, "nip05", tail);
   chatroom_verdict(t, i, a->nonce, rank == 3);
 }
 
-static void chatroom_nip05_run(
-    chatroom_nip05* c, chatroom_table* t, usz i, u64 now_ms) {
-  chatroom_lookup* a = &c->ask[i];
+static void chatnip05_run(chatnip05* c, chatroom_table* t, usz i, u64 now_ms) {
+  chatnip05_lookup* a = &c->ask[i];
   if (a->queued) {
     c->opt.body = wired_mspan_of(a->body, sizeof a->body);
     a->queued   = 0;
@@ -91,14 +86,14 @@ static void chatroom_nip05_run(
         now_ms); /* a refused URL ends at once: the step reports it */
   }
   if (wired_https_step(&a->req, now_ms) != WIRED_HTTPS_PENDING) {
-    chatroom_nip05_done(c, t, i);
+    chatnip05_done(c, t, i);
   }
 }
 
-void chatroom_nip05_poll(chatroom_nip05* c, chatroom_table* t, u64 now_ms) {
+void chatnip05_poll(chatnip05* c, chatroom_table* t, u64 now_ms) {
   for (usz i = 0; i < WIRED_MOQT_CHAT_MAX_ROOMS; i++) {
     if (chatroom_awaits(t, i, c->ask[i].nonce)) {
-      chatroom_nip05_run(c, t, i, now_ms);
+      chatnip05_run(c, t, i, now_ms);
     } else {
       wired_https_abort(&c->ask[i].req);
     }

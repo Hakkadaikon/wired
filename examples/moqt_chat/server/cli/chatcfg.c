@@ -57,7 +57,7 @@ static int chatcfg_url_clean(wired_span s) {
          bytes_find(s, 0, '#') == s.n;
 }
 
-int chatroom_public_url(char* url) {
+int chatcfg_public_url_ok(char* url) {
   usz n = wired_cstr_len(url);
   if (n && url[n - 1] == '/') {
     url[n - 1] = 0;
@@ -66,7 +66,7 @@ int chatroom_public_url(char* url) {
 }
 
 /* --public-url, else WIRED_PUBLIC_URL. Both point into the writable
- * initial stack (argv/environ, C11 5.1.2.2.1p2): chatroom_public_url
+ * initial stack (argv/environ, C11 5.1.2.2.1p2): chatcfg_public_url_ok
  * trims its trailing '/' in place. */
 static char* chatcfg_public_url(int argc, char** argv) {
   char* url = (char*)wired_cliargs_str(
@@ -77,7 +77,7 @@ static char* chatcfg_public_url(int argc, char** argv) {
         "--public-url (or WIRED_PUBLIC_URL) https://host:port is required "
         "(NIP-98 u)\n");
   }
-  if (!chatroom_public_url(url)) {
+  if (!chatcfg_public_url_ok(url)) {
     wired_die("--public-url: scheme://host[:port] only, no path\n");
   }
   return url;

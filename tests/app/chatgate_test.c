@@ -1,0 +1,615 @@
+/* moqt_chat's gate (examples/moqt_chat/server/gate/): the NIP-98 token at
+ * SETUP, pending sessions and their kinds, id claims, the authorize
+ * hooks, the tap and the lobby rules. The room domain itself is tested in
+ * chatroom_test.c. */
+#include "chat_fixture.h"
+
+/* ===================== token layer ===================== */
+
+static moqctl_token chr_tok;
+
+/* s connects with path and presents tok (0: none); the close code. */
+static u32 chr_admit(wired_wt_session* s, const char* path, const char* tok) {
+  wired_span reason = wired_span_of(0, 0);
+  u32        code;
+  chatpend_opened(&chr_t, s, wired_span_cstr(path), 0);
+  chr_tok = (moqctl_token){
+      .alias_type = MOQCTL_TOKEN_USE_VALUE,
+      .value      = wired_span_cstr(tok ? tok : "")};
+  code = chatadmit_session(&chr_t, s, tok ? &chr_tok : 0, &reason);
+  wired_span_to_cstr(chr_close_why, sizeof chr_close_why, reason);
+  return code;
+}
+
+/* Live entries of the replay cache. */
+static usz chr_replay_n(void) {
+  usz n = 0;
+  for (usz i = 0; i < NIP98_REPLAY_CAP; i++) {
+    n += chr_t.replay.ent[i].used && chr_t.replay.ent[i].expiry >= CHR_T;
+  }
+  return n;
+}
+
+static void test_chatroom_invalid_token_spends_nothing(void) {
+  static char bad[sizeof chrfx_c1a];
+  usz         sig = sizeof chrfx_c1a - 5; /* a hex digit of "sig" */
+  chr_init();
+  CHECK(chr_admit(CHR_S(1), chrfx_path_a2, chrfx_c1a) == CHATROOM_UNAUTHORIZED);
+  CHECK(chr_admit(CHR_S(1), chrfx_path_a1, "{") == CHATROOM_MALFORMED_AUTH);
+  bytes_memcpy(bad, chrfx_c1a, sizeof bad);
+  bad[sig] = bad[sig] == '0' ? '1' : '0';
+  CHECK(chr_admit(CHR_S(1), chrfx_path_a1, bad) == CHATROOM_UNAUTHORIZED);
+  chatgate_tick(&chr_t, 2000, CHR_T + 61);
+  CHECK(chr_admit(CHR_S(1), chrfx_path_a1, chrfx_c1a) == CHATROOM_EXPIRED_AUTH);
+  CHECK(chr_replay_n() == 0 && chr_state(0) == CHATROOM_FREE);
+  chatgate_tick(&chr_t, 3000, CHR_T);
+  CHECK(chr_admit(CHR_S(1), chrfx_path_a1, chrfx_c1a) == 0);
+  CHECK(chr_replay_n() == 1 && chr_state(0) == CHATROOM_VERIFYING);
+  CHECK(wired_cstr_eq(chr_ask_nip05, "alice@d1.example")); /* lowercased */
+}
+
+static void test_chatroom_refused_token_not_spent(void) {
+  chr_init();
+  CHECK(chr_admit(CHR_S(1), chrfx_path_a1, chrfx_c1a) == 0);
+  CHECK(chr_admit(CHR_S(2), chrfx_path_c1, chrfx_c1c) == CHATROOM_UNAUTHORIZED);
+  CHECK(wired_cstr_eq(chr_close_why, "no-room-slots"));
+  CHECK(chr_replay_n() == 1);
+  chatroom_verdict(&chr_t.rooms, 0, chr_t.rooms.room[0].nonce, 0);
+  CHECK(chr_admit(CHR_S(3), chrfx_path_c1, chrfx_c1c) == 0);
+  CHECK(chr_replay_n() == 2 && chr_t.rooms.room[0].id[0] == 'C');
+}
+
+/* A refusal whose code is NO_ERROR (room-ended) cannot be told from an
+ * admission by the code alone (wired_moqt_admit_fn: 0 admits), so the
+ * admission closes the session itself: a host page that lost the room's
+ * close and auto-rejoins must get room-ended, not a hub SETUP (s28). */
+static void test_chatroom_admit_ended_closes(void) {
+  chr_init();
+  CHECK(chr_admit(CHR_S(1), chrfx_path_a1, chrfx_c1a) == 0);
+  chatroom_verdict(&chr_t.rooms, 0, chr_t.rooms.room[0].nonce, 1);
+  chr_t.rooms.lifetime_ms = 10000;
+  chatgate_tick(&chr_t, 1000 + 10000, CHR_T);
+  CHECK(chr_state(0) == CHATROOM_FREE);
+  chr_closes = 0;
+  CHECK(chr_admit(CHR_S(2), chrfx_path_a1, chrfx_c1a) == CHATROOM_NO_ERROR);
+  CHECK(chr_closes == 1 && chr_close_s == CHR_S(2));
+  CHECK(chr_close_code == CHATROOM_NO_ERROR);
+  CHECK(wired_cstr_eq(chr_close_why, "room-ended"));
+}
+
+static void test_chatroom_token_once(void) {
+  chr_init();
+  CHECK(chr_admit(CHR_S(1), chrfx_path_a1, chrfx_c1a) == 0);
+  CHECK(chr_admit(CHR_S(2), chrfx_path_a1, chrfx_c1a) == CHATROOM_UNAUTHORIZED);
+  CHECK(wired_cstr_eq(chr_close_why, "unauthorized"));
+  CHECK(chr_t.rooms.room[0].n == 1);
+}
+
+static void test_chatroom_replay_full_busy(void) {
+  u8 id[32] = {0};
+  chr_init();
+  for (usz i = 0; i < NIP98_REPLAY_CAP; i++) {
+    id[0] = (u8)i;
+    id[1] = (u8)(i >> 8);
+    nip98_replay_admit(&chr_t.replay, id, CHR_T, CHR_T);
+  }
+  CHECK(chr_admit(CHR_S(1), chrfx_path_a1, chrfx_c1a) == CHATROOM_UNAUTHORIZED);
+  CHECK(wired_cstr_eq(chr_close_why, "server-busy"));
+  CHECK(chr_state(0) == CHATROOM_FREE && chr_replay_n() == NIP98_REPLAY_CAP);
+}
+
+static void test_chatroom_host_mismatch(void) {
+  chr_live_a();
+  CHECK(
+      chr_enter(CHR_S(2), chr_join(CHR_RA, chrfx_pk2, 0)) ==
+      CHATROOM_R_UNAUTHORIZED);
+  chr_init();
+  CHECK(chr_admit(CHR_S(1), chrfx_path_a2, chrfx_x1a) == CHATROOM_UNAUTHORIZED);
+  CHECK(chr_state(0) == CHATROOM_FREE && chr_replay_n() == 0);
+}
+
+static void test_chatroom_id_claims(void) {
+  chr_live_a();
+  chr_enter(CHR_S(2), chr_join(CHR_RA, chrfx_pk1, 0));
+  CHECK(chatauth_claim(&chr_t.rooms, CHR_S(1), wired_span_cstr("user1")));
+  CHECK(chatauth_claim(&chr_t.rooms, CHR_S(1), wired_span_cstr("user1")));
+  CHECK(!chatauth_claim(&chr_t.rooms, CHR_S(1), wired_span_cstr("user2")));
+  CHECK(!chatauth_claim(&chr_t.rooms, CHR_S(1), wired_span_cstr("user9")));
+  CHECK(chr_closes == 0);
+  CHECK(!chatauth_claim(&chr_t.rooms, CHR_S(2), wired_span_cstr("user1")));
+  CHECK(chr_closes == 1 && chr_close_s == CHR_S(2));
+  CHECK(wired_cstr_eq(chr_close_why, "id-taken"));
+  CHECK(!chatroom_member_of(&chr_t.rooms, CHR_S(2), 0));
+  chatpend_closed(&chr_t, CHR_S(1));
+  chr_enter(CHR_S(3), chr_join(CHR_RA, chrfx_pk1, 0));
+  CHECK(chatauth_claim(&chr_t.rooms, CHR_S(3), wired_span_cstr("user1")));
+}
+
+static int chr_pub(wired_wt_session* s, const char* room, const char* name);
+
+/* In an auth room a new session of the holder's key takes its id
+ * over (the stale one is closed "replaced", code 0); another key, or an
+ * open room, gets id-taken. */
+static void test_chatroom_id_takeover(void) {
+  chr_live_a();
+  chr_enter(CHR_S(2), chr_join(CHR_RA, chrfx_pk1, chrfx_pk2));
+  chr_enter(CHR_S(3), chr_join(CHR_RA, chrfx_pk1, chrfx_pk2));
+  CHECK(chatauth_claim(&chr_t.rooms, CHR_S(2), wired_span_cstr("user2")));
+  CHECK(!chatauth_claim(&chr_t.rooms, CHR_S(3), wired_span_cstr("user2")));
+  CHECK(wired_cstr_eq(chr_close_why, "id-taken") && chr_close_s == CHR_S(3));
+  chr_init();
+  chr_enter(CHR_S(1), chr_create(CHR_RA, chrfx_pk1, "alice@d1.example", 1));
+  chatroom_verdict(&chr_t.rooms, 0, chr_t.rooms.room[0].nonce, 1);
+  chr_enter(CHR_S(2), chr_join(CHR_RA, chrfx_pk1, chrfx_pk2));
+  CHECK(chatauth_claim(&chr_t.rooms, CHR_S(2), wired_span_cstr("user2")));
+  chr_enter(CHR_S(3), chr_join(CHR_RA, chrfx_pk1, chrfx_pk3));
+  CHECK(!chatauth_claim(&chr_t.rooms, CHR_S(3), wired_span_cstr("user2")));
+  CHECK(wired_cstr_eq(chr_close_why, "id-taken") && chr_close_s == CHR_S(3));
+  chr_enter(CHR_S(4), chr_join(CHR_RA, chrfx_pk1, chrfx_pk2));
+  CHECK(chatauth_claim(&chr_t.rooms, CHR_S(4), wired_span_cstr("user2")));
+  CHECK(wired_cstr_eq(chr_close_why, "replaced") && chr_close_s == CHR_S(2));
+  CHECK(chr_close_code == CHATROOM_NO_ERROR);
+  CHECK(!chatroom_member_of(&chr_t.rooms, CHR_S(2), 0));
+  CHECK(chatroom_member_of(&chr_t.rooms, CHR_S(4), 0)->claim == 2);
+  /* the hooks the hub calls: the new session PUBLISHes user2's tracks, the
+   * replaced one (closed, detached) is refused */
+  CHECK(chr_pub(CHR_S(4), CHR_RA, "user2"));
+  CHECK(chr_pub(CHR_S(4), CHR_RA, "user2/audio"));
+  CHECK(!chr_pub(CHR_S(2), CHR_RA, "user2"));
+}
+
+#define CHR_K5 \
+  "5555555555555555555555555555555555555555555555555555555555555555"
+
+/* A full Login-required room admits a rejoin of a member's key (its
+ * crashed session holds the seat until the idle timeout): the stale member
+ * is replaced at admission, so the room never holds more than 4; another
+ * key is still room-full, and an open room never takes over. */
+static void test_chatroom_full_takeover(void) {
+  chr_init();
+  chr_enter(CHR_S(1), chr_create(CHR_RA, chrfx_pk1, "alice@d1.example", 1));
+  chatroom_verdict(&chr_t.rooms, 0, chr_t.rooms.room[0].nonce, 1);
+  chr_enter(CHR_S(2), chr_join(CHR_RA, chrfx_pk1, chrfx_pk2));
+  chr_enter(CHR_S(3), chr_join(CHR_RA, chrfx_pk1, chrfx_pk3));
+  chr_enter(CHR_S(4), chr_join(CHR_RA, chrfx_pk1, CHR_K4));
+  CHECK(chatauth_claim(&chr_t.rooms, CHR_S(2), wired_span_cstr("user2")));
+  CHECK(chr_t.rooms.room[0].n == 4);
+  CHECK(
+      chr_enter(CHR_S(6), chr_join(CHR_RA, chrfx_pk1, CHR_K5)) ==
+      CHATROOM_R_ROOM_FULL);
+  chr_closes = 0;
+  CHECK(
+      chr_enter(CHR_S(5), chr_join(CHR_RA, chrfx_pk1, chrfx_pk2)) ==
+      CHATROOM_R_NONE);
+  CHECK(chr_t.rooms.room[0].n == 4);
+  CHECK(chr_closes == 1 && chr_close_s == CHR_S(2));
+  CHECK(wired_cstr_eq(chr_close_why, "replaced"));
+  CHECK(!chatroom_member_of(&chr_t.rooms, CHR_S(2), 0));
+  CHECK(chatauth_claim(&chr_t.rooms, CHR_S(5), wired_span_cstr("user2")));
+  /* open room: a full room stays full for the same key */
+  chr_live_a();
+  chr_enter(CHR_S(2), chr_join(CHR_RA, chrfx_pk1, chrfx_pk2));
+  chr_enter(CHR_S(3), chr_join(CHR_RA, chrfx_pk1, chrfx_pk3));
+  chr_enter(CHR_S(4), chr_join(CHR_RA, chrfx_pk1, CHR_K4));
+  CHECK(
+      chr_enter(CHR_S(5), chr_join(CHR_RA, chrfx_pk1, chrfx_pk2)) ==
+      CHATROOM_R_ROOM_FULL);
+}
+
+/* wired/moqt_chat/<room>[/f3[/f4]] */
+static moqctl_ns chr_ns(const char* room, const char* f3, const char* f4) {
+  moqctl_ns ns = {0};
+  ns.fields[0] = wired_span_cstr("wired");
+  ns.fields[1] = wired_span_cstr("moqt_chat");
+  ns.fields[2] = wired_span_cstr(room);
+  ns.fields[3] = wired_span_cstr(f3 ? f3 : "");
+  ns.fields[4] = wired_span_cstr(f4 ? f4 : "");
+  ns.n         = 3 + (f3 != 0) + (f4 != 0);
+  return ns;
+}
+
+static int chr_pubns(wired_wt_session* s, moqctl_ns ns) {
+  return chatauth_authorize_ns(&chr_t, s, MOQNS_T_PUBLISH_NAMESPACE, &ns, 0);
+}
+
+static int chr_subns(wired_wt_session* s, moqctl_ns ns) {
+  return chatauth_authorize_ns(&chr_t, s, MOQNS_T_SUBSCRIBE_NAMESPACE, &ns, 0);
+}
+
+static int chr_pub(wired_wt_session* s, const char* room, const char* name) {
+  moqctl_ftn f = {.ns = chr_ns(room, 0, 0), .name = wired_span_cstr(name)};
+  return chatauth_authorize_pub(&chr_t, s, &f, 0);
+}
+
+static int chr_sub(wired_wt_session* s, const char* room, const char* name) {
+  moqctl_ftn f = {.ns = chr_ns(room, 0, 0), .name = wired_span_cstr(name)};
+  return chatauth_authorize_sub(&chr_t, s, &f, 0);
+}
+
+static void test_chatroom_ns_confinement(void) {
+  moqctl_ns two = chr_ns(CHR_RA, 0, 0);
+  two.n         = 2;
+  chr_live_a();
+  CHECK(chr_pub(CHR_S(1), CHR_RA, "user1")); /* claims user1 */
+  CHECK(chr_pub(CHR_S(1), CHR_RA, "user1/audio"));
+  CHECK(!chr_pub(CHR_S(1), CHR_RA, "user2"));
+  CHECK(!chr_pub(CHR_S(1), CHR_RA, "user1x"));
+  CHECK(!chr_pub(CHR_S(1), CHR_RB, "user1"));
+  CHECK(chr_pubns(CHR_S(1), chr_ns(CHR_RA, "user1", 0)));
+  CHECK(chr_pubns(CHR_S(1), chr_ns(CHR_RA, "user1", "hi")));
+  CHECK(!chr_pubns(CHR_S(1), chr_ns(CHR_RA, "user2", 0)));
+  CHECK(!chr_pubns(CHR_S(1), chr_ns(CHR_RA, 0, 0)));
+  CHECK(!chr_pubns(CHR_S(1), chr_ns(CHR_RB, "user1", 0)));
+  CHECK(chr_subns(CHR_S(1), chr_ns(CHR_RA, 0, 0)));
+  CHECK(!chr_subns(CHR_S(1), chr_ns(CHR_RB, 0, 0)));
+  CHECK(!chr_subns(CHR_S(1), two));
+  CHECK(chr_sub(CHR_S(1), CHR_RA, "user2/audio"));
+  CHECK(!chr_sub(CHR_S(1), CHR_RB, "user2"));
+  chatpend_closed(&chr_t, CHR_S(1));
+  CHECK(!chr_sub(CHR_S(1), CHR_RA, "user2"));
+  chatroom_end(&chr_t.rooms, &chr_t.rooms.room[0], CHATROOM_END_EMPTY);
+  chr_enter(CHR_S(2), chr_create(CHR_RB, chrfx_pk2, "bob@d2.example", 0));
+  CHECK(chr_state(0) == CHATROOM_VERIFYING && chr_t.rooms.room[0].id[0] == 'B');
+  CHECK(!chr_subns(CHR_S(1), chr_ns(CHR_RB, 0, 0)));
+  CHECK(!chr_pub(CHR_S(1), CHR_RB, "user1"));
+}
+
+static void test_chatroom_closed_session_stays_out(void) {
+  chr_init();
+  CHECK(chr_admit(CHR_S(1), chrfx_path_a1, chrfx_j3a) == CHATROOM_UNAUTHORIZED);
+  CHECK(!chatroom_member_of(&chr_t.rooms, CHR_S(1), 0));
+  CHECK(!chr_subns(CHR_S(1), chr_ns(CHR_RA, 0, 0)));
+  chr_live_a();
+  chatpend_closed(&chr_t, CHR_S(1));
+  CHECK(!chr_subns(CHR_S(1), chr_ns(CHR_RA, 0, 0)));
+  CHECK(!chatauth_claim(&chr_t.rooms, CHR_S(1), wired_span_cstr("user1")));
+}
+
+static void test_chatroom_setup_timeout(void) {
+  chr_init();
+  chatpend_opened(&chr_t, CHR_S(1), wired_span_cstr("/"), 0);
+  CHECK(chr_closes == 1 && chr_close_s == CHR_S(1));
+  CHECK(wired_cstr_eq(chr_close_why, "no-such-room"));
+  chatpend_opened(&chr_t, CHR_S(2), wired_span_cstr(chrfx_path_a1), 0);
+  chatpend_opened(&chr_t, CHR_S(3), wired_span_cstr(chrfx_path_a1), 0);
+  chatpend_closed(&chr_t, CHR_S(3));
+  chatgate_tick(&chr_t, 1000 + CHATPEND_SETUP_MS - 1, CHR_T + 4);
+  CHECK(chr_closes == 1);
+  chatgate_tick(&chr_t, 1000 + CHATPEND_SETUP_MS, CHR_T + 5);
+  CHECK(chr_closes == 2 && chr_close_s == CHR_S(2));
+  CHECK(chr_close_code == CHATROOM_UNAUTHORIZED && chr_close_why[0] == 0);
+  CHECK(chr_t.rooms.refused[CHATROOM_R_SETUP_TIMEOUT] == 1);
+  chatgate_tick(&chr_t, 1000 + 2 * CHATPEND_SETUP_MS, CHR_T + 10);
+  CHECK(chr_closes == 2);
+}
+
+static void test_chatroom_verify_cap(void) {
+  chr_init();
+  chr_t.verifies = CHATGATE_VERIFY_CAP;
+  CHECK(chr_admit(CHR_S(1), chrfx_path_a1, chrfx_c1a) == CHATROOM_UNAUTHORIZED);
+  CHECK(wired_cstr_eq(chr_close_why, "server-busy"));
+  /* the cheap checks run before the budget: a wrong u is unauthorized */
+  CHECK(chr_admit(CHR_S(1), chrfx_path_a2, chrfx_c1a) == CHATROOM_UNAUTHORIZED);
+  CHECK(wired_cstr_eq(chr_close_why, "unauthorized"));
+  chatgate_tick(&chr_t, 1001, CHR_T);
+  CHECK(chr_admit(CHR_S(1), chrfx_path_a1, chrfx_c1a) == 0);
+}
+
+static void test_chatroom_token_codes(void) {
+  static char big[CHATGATE_TOKEN_MAX + 2];
+  bytes_memset(big, 'a', sizeof big - 1);
+  chr_init();
+  CHECK(chr_admit(CHR_S(1), chrfx_path_a1, "x{") == CHATROOM_MALFORMED_AUTH);
+  CHECK(wired_cstr_eq(chr_close_why, "malformed-auth"));
+  CHECK(chr_admit(CHR_S(1), chrfx_path_a1, big) == CHATROOM_MALFORMED_AUTH);
+  chatgate_tick(&chr_t, 2000, CHR_T - 61);
+  CHECK(chr_admit(CHR_S(1), chrfx_path_a1, chrfx_c1a) == CHATROOM_EXPIRED_AUTH);
+  CHECK(wired_cstr_eq(chr_close_why, "expired-auth"));
+  CHECK(chr_admit(CHR_S(1), chrfx_path_a1, 0) == CHATROOM_UNAUTHORIZED);
+  CHECK(wired_cstr_eq(chr_close_why, "no-such-room"));
+}
+
+/* The host's ended with a broken signature, tapped from s1; 1. */
+static int chr_tap_badsig(void) {
+  static char bad[sizeof chrfx_end1];
+  usz         i = sizeof bad - 5; /* a hex digit of "sig" */
+  bytes_memcpy(bad, chrfx_end1, sizeof bad);
+  bad[i] = bad[i] == '0' ? '1' : '0';
+  chattap_tap(
+      &chr_t, CHR_S(1), wired_span_cstr("x"),
+      wired_span_cstr("user1/nostr-30313"), wired_span_cstr(bad));
+  return 1;
+}
+
+static void test_chatroom_tap_host_end(void) {
+  wired_span ns = wired_span_cstr("x"); /* the hook reads the publisher */
+  chr_live_a();
+  chattap_tap(
+      &chr_t, CHR_S(1), ns, wired_span_cstr("user1/nostr-30313"),
+      wired_span_cstr(chrfx_end3));
+  CHECK(chr_state(0) == CHATROOM_LIVE);
+  chattap_tap(
+      &chr_t, CHR_S(9), ns, wired_span_cstr("user1/nostr-30313"),
+      wired_span_cstr(chrfx_end1));
+  CHECK(chr_state(0) == CHATROOM_LIVE);
+  chattap_tap(
+      &chr_t, CHR_S(1), ns, wired_span_cstr("user1/chat"),
+      wired_span_cstr(chrfx_end1));
+  CHECK(chr_state(0) == CHATROOM_LIVE);
+  chattap_tap(
+      &chr_t, CHR_S(1), ns, wired_span_cstr("user1/nostr-30313"),
+      wired_span_cstr(chrfx_end1b)); /* the host's space for room B */
+  CHECK(chr_state(0) == CHATROOM_LIVE);
+  CHECK(chr_tap_badsig() && chr_state(0) == CHATROOM_LIVE);
+  chatgate_tick(&chr_t, 1001, CHR_T);
+  chattap_tap(
+      &chr_t, CHR_S(1), ns, wired_span_cstr("user1/nostr-30313"),
+      wired_span_cstr(chrfx_end1));
+  CHECK(chr_state(0) == CHATROOM_FREE);
+  CHECK(wired_cstr_eq(chr_close_why, "room-ended"));
+}
+
+static void test_chatroom_goaway_uri(void) {
+  char out[256];
+  chr_live_a();
+  chatpend_goaway_uri(&chr_t.rooms, CHR_S(1), "https://h2/", out, sizeof out);
+  CHECK(wired_cstr_eq(
+      out,
+      "https://h2/"
+      "?room=AAAAAAAAAAAAAAAAAAAAAA&host=1b84c5567b126440995d3ed5aaba0"
+      "565d71e1834604819ff9c17f5e9d5dd078f"));
+  chatpend_goaway_uri(
+      &chr_t.rooms, CHR_S(1), "https://h2/?x=1", out, sizeof out);
+  CHECK(chr_same(out, "https://h2/?x=1&room=", 21));
+  chatpend_goaway_uri(&chr_t.rooms, CHR_S(9), "https://h2/", out, sizeof out);
+  CHECK(wired_cstr_eq(out, "https://h2/"));
+}
+
+/* path with room id and host as given, padded with "&x=..." to len (0:
+ * no padding); the close reason after chatpend_opened ("" when kept). */
+static const char* chr_open_path(
+    wired_wt_session* s, const char* room, const char* host, usz len) {
+  static char path[512];
+  int         n = snprintf(path, sizeof path, "/?room=%s&host=%s", room, host);
+  if (len > (usz)n) {
+    snprintf(path + n, sizeof path - (usz)n, "&x=");
+    bytes_memset(path + n + 3, 'a', len - (usz)n - 3);
+    path[len] = 0;
+  }
+  chr_close_why[0] = 0;
+  chatpend_opened(&chr_t, s, wired_span_cstr(path), 0);
+  return chr_close_why;
+}
+
+/* Query bounds (22-char id, 64 lowercase hex, 256-byte path) and a
+ * full pending table. */
+static void test_chatroom_path_bounds(void) {
+  static char up[CHATROOM_HOST_LEN + 1];
+  static char h63[CHATROOM_HOST_LEN];
+  for (usz i = 0; i < CHATROOM_HOST_LEN; i++) {
+    up[i] = (char)(chrfx_pk1[i] >= 'a' ? chrfx_pk1[i] - 32 : chrfx_pk1[i]);
+  }
+  bytes_memcpy(h63, chrfx_pk1, CHATROOM_HOST_LEN - 1);
+  chr_init();
+  CHECK(wired_cstr_eq(
+      chr_open_path(CHR_S(1), "AAAAAAAAAAAAAAAAAAAAA", chrfx_pk1, 0),
+      "no-such-room"));
+  CHECK(wired_cstr_eq(
+      chr_open_path(CHR_S(1), "AAAAAAAAAAAAAAAAAAAAAAA", chrfx_pk1, 0),
+      "no-such-room"));
+  CHECK(wired_cstr_eq(chr_open_path(CHR_S(1), CHR_RA, h63, 0), "no-such-room"));
+  CHECK(wired_cstr_eq(chr_open_path(CHR_S(1), CHR_RA, up, 0), "no-such-room"));
+  CHECK(wired_cstr_eq(
+      chr_open_path(CHR_S(1), CHR_RA, chrfx_pk1, CHATPEND_PATH_MAX + 1),
+      "no-such-room"));
+  CHECK(wired_cstr_eq(
+      chr_open_path(CHR_S(1), CHR_RA, chrfx_pk1, CHATPEND_PATH_MAX), ""));
+  for (usz i = 2; i <= WIRED_MOQTRUN_MAX_SESSIONS; i++) {
+    CHECK(wired_cstr_eq(chr_open_path(CHR_S(i), CHR_RA, chrfx_pk1, 0), ""));
+  }
+  CHECK(wired_cstr_eq(
+      chr_open_path(
+          CHR_S(WIRED_MOQTRUN_MAX_SESSIONS + 1), CHR_RA, chrfx_pk1, 0),
+      "server-busy"));
+}
+
+/* The tap has its own budget, one per room and tick: spent by
+ * a forged host event, it blocks that room's taps only; a valid token is
+ * still admitted. */
+static void test_chatroom_tap_budget_apart(void) {
+  chr_live_a();
+  chr_tap_badsig();
+  CHECK(chr_t.rooms.room[0].taps == 1 && chr_t.verifies == 0);
+  chattap_tap(
+      &chr_t, CHR_S(1), wired_span_cstr("x"),
+      wired_span_cstr("user1/nostr-30313"), wired_span_cstr(chrfx_end1));
+  CHECK(chr_state(0) == CHATROOM_LIVE);
+  CHECK(chr_admit(CHR_S(2), chrfx_path_a1, chrfx_j3a) == 0);
+  CHECK(chr_t.rooms.room[0].n == 2);
+}
+
+/* An auth room by token: p2 creates B, pX joins with a token, a
+ * session without one is refused. */
+static void test_chatroom_auth_room_token_join(void) {
+  chr_init();
+  CHECK(chr_admit(CHR_S(1), chrfx_path_b2, chrfx_c2b) == 0);
+  CHECK(chr_t.rooms.room[0].auth == 1);
+  chatroom_verdict(&chr_t.rooms, 0, chr_t.rooms.room[0].nonce, 1);
+  CHECK(chr_admit(CHR_S(2), chrfx_path_b2, chrfx_j3b) == 0);
+  CHECK(chr_admit(CHR_S(3), chrfx_path_b2, 0) == CHATROOM_UNAUTHORIZED);
+  CHECK(wired_cstr_eq(chr_close_why, "unauthorized"));
+  CHECK(chr_t.rooms.room[0].n == 2);
+}
+
+static void test_chatlobby_event_json(void) {
+  char buf[CHATLOBBY_EVENT_MAX];
+  usz  n = chatlobby_event(buf, sizeof buf, 0, 0, CHR_T);
+  CHECK(
+      n > 0 && wired_cstr_eq(
+                   buf,
+                   "{\"kind\":20312,\"created_at\":1732400000,\"pubkey\":\"\","
+                   "\"content\":\"\",\"tags\":[[\"rooms\",\"0\",\"3\"],"
+                   "[\"people\",\"0\",\"12\"]]}"));
+  n = chatlobby_event(buf, sizeof buf, 3, 3, CHR_T);
+  CHECK(
+      n > 0 && wired_cstr_eq(
+                   buf,
+                   "{\"kind\":20312,\"created_at\":1732400000,\"pubkey\":\"\","
+                   "\"content\":\"\",\"tags\":[[\"rooms\",\"3\",\"3\"],"
+                   "[\"people\",\"3\",\"12\"]]}"));
+  n = chatlobby_event(buf, sizeof buf, 3, 12, CHR_T);
+  CHECK(
+      n > 0 && wired_cstr_eq(
+                   buf,
+                   "{\"kind\":20312,\"created_at\":1732400000,\"pubkey\":\"\","
+                   "\"content\":\"\",\"tags\":[[\"rooms\",\"3\",\"3\"],"
+                   "[\"people\",\"12\",\"12\"]]}"));
+  CHECK(chatlobby_event(buf, 10, 0, 0, CHR_T) == 0);
+}
+
+static void test_chatlobby_stats_counts_open_rooms(void) {
+  u32 open, people;
+  chr_fill();
+  chatroom_stats(&chr_t.rooms, &open, &people);
+  CHECK(open == 3 && people == 3);
+  chatroom_end(&chr_t.rooms, &chr_t.rooms.room[0], CHATROOM_END_HOST);
+  chatroom_stats(&chr_t.rooms, &open, &people);
+  CHECK(open == 2 && people == 2);
+  chr_t.rooms.room[1].n = chr_t.rooms.room[2].n = 4;
+  chatroom_stats(&chr_t.rooms, &open, &people);
+  CHECK(open == 2 && people == 8);
+  chr_t.rooms.room[1].state = CHATROOM_ENDING; /* ending room not counted */
+  chr_t.rooms.room[1].n     = 2;
+  chatroom_stats(&chr_t.rooms, &open, &people);
+  CHECK(open == 1 && people == 4);
+}
+
+/* chatpend_opened with lobby_port; the close reason ("" when kept). */
+static const char* chr_lobby_open(
+    wired_wt_session* s, const char* path, int lobby_port) {
+  chr_close_why[0] = 0;
+  chatpend_opened(&chr_t, s, wired_span_cstr(path), lobby_port);
+  return chr_close_why;
+}
+
+static void test_chatlobby_path_by_port(void) {
+  chr_init();
+  CHECK(chr_lobby_open(CHR_S(1), "/?lobby=1", 1)[0] == 0);
+  CHECK(chr_closes == 0);
+  CHECK(chatpend_kind_of(&chr_t, CHR_S(1)) == CHATPEND_LOBBY);
+  CHECK(chr_t.lobby_opened == 1);
+  CHECK(
+      wired_cstr_eq(chr_lobby_open(CHR_S(2), "/?lobby=1", 0), "no-such-room"));
+  CHECK(wired_cstr_eq(
+      chr_lobby_open(CHR_S(3), chrfx_path_a1, 1), "no-such-room"));
+  CHECK(wired_cstr_eq(chr_lobby_open(CHR_S(4), "/", 1), "no-such-room"));
+  CHECK(wired_cstr_eq(
+      chr_lobby_open(CHR_S(5), "/?lobby=1&x=1", 1), "no-such-room"));
+  CHECK(chatpend_kind_of(&chr_t, CHR_S(2)) != CHATPEND_LOBBY);
+  CHECK(chr_t.lobby_opened == 1);
+  CHECK(chatlobby_path(wired_span_cstr("/?lobby=0")) == 0);
+  CHECK(chatlobby_path(wired_span_cstr(CHATLOBBY_PATH)) == 1);
+}
+
+static void test_chatlobby_closes_after_10s_even_after_admit(void) {
+  wired_span reason = wired_span_of(0, 0);
+  chr_init();
+  chr_lobby_open(CHR_S(1), "/?lobby=1", 1);
+  CHECK(chatadmit_session(&chr_t, CHR_S(1), 0, &reason) == 0);
+  CHECK(chr_closes == 0);
+  CHECK(chatpend_kind_of(&chr_t, CHR_S(1)) == CHATPEND_LOBBY);
+  chatgate_tick(&chr_t, 6000, CHR_T + 5);
+  CHECK(chr_closes == 0);
+  chatgate_tick(&chr_t, 10999, CHR_T + 9);
+  CHECK(chr_closes == 0);
+  chatgate_tick(&chr_t, 11000, CHR_T + 10);
+  CHECK(chr_closes == 1 && chr_close_s == CHR_S(1));
+  CHECK(chr_close_code == CHATROOM_NO_ERROR && chr_close_why[0] == 0);
+  CHECK(chatpend_kind_of(&chr_t, CHR_S(1)) != CHATPEND_LOBBY);
+  CHECK(chr_t.rooms.refused[CHATROOM_R_NONE] == 0);
+  /* The peer leaves first: nothing is left to close at 10 s. */
+  chr_lobby_open(CHR_S(2), "/?lobby=1", 1);
+  chatpend_closed(&chr_t, CHR_S(2));
+  chatgate_tick(&chr_t, 30000, CHR_T + 29);
+  CHECK(chr_closes == 1);
+}
+
+/* A lobby session is refused a live room's track exactly like a missing
+ * room's (with the hub authorizing TRACK_STATUS before the lookup, no
+ * room-existence oracle). */
+static void test_chatlobby_no_room_oracle(void) {
+  chr_live_a();
+  chr_lobby_open(CHR_S(2), "/?lobby=1", 1);
+  CHECK(!chr_sub(CHR_S(2), CHR_RA, "user1"));
+  CHECK(!chr_sub(CHR_S(2), CHR_RB, "user1"));
+}
+
+static void test_chatlobby_sub_only_status(void) {
+  chr_init();
+  chr_lobby_open(CHR_S(1), "/?lobby=1", 1);
+  CHECK(chr_sub(CHR_S(1), "lobby", "status"));
+  CHECK(!chr_sub(CHR_S(1), "lobby", "user1"));
+  CHECK(!chr_sub(CHR_S(1), CHR_RA, "status"));
+  CHECK(!chr_subns(CHR_S(1), chr_ns("lobby", 0, 0)));
+  CHECK(!chr_pub(CHR_S(1), "lobby", "status"));
+  CHECK(!chr_pubns(CHR_S(1), chr_ns("lobby", "user1", 0)));
+}
+
+static void test_chatlobby_member_cannot_sub_status(void) {
+  chr_live_a();
+  CHECK(chr_sub(CHR_S(1), CHR_RA, "user2"));
+  CHECK(!chr_sub(CHR_S(1), CHR_RA, "status"));
+  CHECK(!chr_sub(CHR_S(1), "lobby", "status"));
+}
+
+static void test_chatlobby_log_fields(void) {
+  char line[64];
+  CHECK(chatlobby_log(line, sizeof line, 0, 2, 1) == 21);
+  CHECK(wired_cstr_eq(line, " lobby=2 lobby_busy=1"));
+}
+
+/* chatgate_tick: a room due and a pending session due in the same tick --
+ * the room ends first (its close recorded before the pending one's), and
+ * the verify budget resets. */
+static void test_chatgate_tick_order(void) {
+  chr_live_a();
+  chr_t.rooms.lifetime_ms = 10000;
+  chatpend_opened(&chr_t, CHR_S(7), wired_span_cstr(chrfx_path_a1), 0);
+  chr_t.verifies = CHATGATE_VERIFY_CAP;
+  chatgate_tick(&chr_t, 11000, CHR_T + 10);
+  CHECK(chr_closes == 2 && chr_close_s == CHR_S(7)); /* pend expired last */
+  CHECK(chr_state(0) == CHATROOM_FREE);
+  CHECK(chr_close_code == CHATROOM_UNAUTHORIZED && chr_close_why[0] == 0);
+  CHECK(chr_t.rooms.now_ms == 11000 && chr_t.verifies == 0);
+}
+
+void test_chatgate(void) {
+  test_chatroom_path_bounds();
+  test_chatroom_tap_budget_apart();
+  test_chatroom_auth_room_token_join();
+  test_chatroom_invalid_token_spends_nothing();
+  test_chatroom_refused_token_not_spent();
+  test_chatroom_admit_ended_closes();
+  test_chatroom_token_once();
+  test_chatroom_replay_full_busy();
+  test_chatroom_host_mismatch();
+  test_chatroom_id_claims();
+  test_chatroom_id_takeover();
+  test_chatroom_full_takeover();
+  test_chatroom_ns_confinement();
+  test_chatroom_closed_session_stays_out();
+  test_chatroom_setup_timeout();
+  test_chatroom_verify_cap();
+  test_chatroom_token_codes();
+  test_chatroom_tap_host_end();
+  test_chatroom_goaway_uri();
+  test_chatlobby_event_json();
+  test_chatlobby_stats_counts_open_rooms();
+  test_chatlobby_path_by_port();
+  test_chatlobby_closes_after_10s_even_after_admit();
+  test_chatlobby_sub_only_status();
+  test_chatlobby_no_room_oracle();
+  test_chatlobby_member_cannot_sub_status();
+  test_chatlobby_log_fields();
+  test_chatgate_tick_order();
+}

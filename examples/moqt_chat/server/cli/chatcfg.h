@@ -33,7 +33,7 @@ void chatcfg_parse(int argc, char** argv, chatcfg* cfg);
 /* --public-url as scheme://authority: one trailing '/' is dropped in
  * place (the CONNECT :path brings its own); 0 when a path, query or
  * fragment is left. */
-int chatroom_public_url(char* url);
+int chatcfg_public_url_ok(char* url);
 
 /* --lobby-port (or WIRED_LOBBY_PORT; the flag wins): 1-65535 other than
  * main_port, else dies; 0 when neither is set. */

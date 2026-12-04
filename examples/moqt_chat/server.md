@@ -123,7 +123,7 @@ cert sha-256 fingerprint: b4:6d:57:7b:de:f6:70:d6:f1:f9:e9:91:c3:a3:6a:db:15:e8:
 |---|---|---|
 | Object のキャッシュ | 1 MiB(`CHATSRV_CACHE_BYTES`)。全 Track で 1 つの領域を使い、古い Group から丸ごと捨てる | 1 MiB を超える Group(1 MiB を超える添付ファイル)はキャッシュしない。途中参加の履歴にも入らない |
 | ルーム | 3(`WIRED_MOQT_CHAT_MAX_ROOMS`)、1 つのルームに 4 人 | 4 つ目の作成を `no-room-slots`、5 人目を `room-full` で断る |
-| 接続 | 20(`scripts/just/flags.sh` のプロファイルのフラグ)。ロビーのポートがあると、ルームの接続が 16(3 ルーム × 4 人と予備 4)、ロビーが 4(`CHATROOM_LOBBY_CONNS`)を使う。ロビーのポートがないと、ルームの接続が 20 をすべて使う | 新しい接続を断る。ブラウザーには理由が届かず、再接続を続ける |
+| 接続 | 20(`scripts/just/flags.sh` のプロファイルのフラグ)。ロビーのポートがあると、ルームの接続が 16(3 ルーム × 4 人と予備 4)、ロビーが 4(`CHATLOBBY_CONNS`)を使う。ロビーのポートがないと、ルームの接続が 20 をすべて使う | 新しい接続を断る。ブラウザーには理由が届かず、再接続を続ける |
 | ロビーのセッション | 1 つの接続に 1 つ。開いてから 10 秒で閉じる([MoQT の使い方 2.4](wire.md#24-ロビー)) | 2 つ目の WebTransport のセッションを断る |
 | 名前空間 | セッションのルームの下だけ([MoQT の使い方 2.3](wire.md#23-ルームへの閉じ込め)) | 告知と購読を UNAUTHORIZED で拒否する |
 | リクエストストリーム | ハブ全体で 576(`WIRED_MOQTRUN_MAX_REQS`)、セッションあたり 67(`WIRED_MOQTRUN_MAX_REQS_PER_SESSION`。40 と途中参加の fill 27) | 新しいリクエストストリームを EXCESSIVE_LOAD でリセットする |
@@ -167,7 +167,7 @@ sequenceDiagram
 
 | 項目 | 値 |
 |---|---|
-| GOAWAY のタイムアウト | 2000 ms(`GOAWAY_TIMEOUT_MS`、`srv/chatsrv_goaway.c`)。過ぎても開いているセッションはハブが閉じる |
+| GOAWAY のタイムアウト | 2000 ms(`CHATSRV_GOAWAY_TIMEOUT_MS`、`srv/chatsrv_goaway.c`)。過ぎても開いているセッションはハブが閉じる |
 | SDK のドレイン | 5 秒(`SRVRUN_DRAIN_MS`) |
 | 再接続の間隔 | 1、2、4、8、10 秒(`reconnectDelayMs`、`useMoqtChat.ts`)。5 回で止める |
 

@@ -1,14 +1,17 @@
 /* moqt_chat's gate: the Object tap that sees the host's 30313
  * (gate/chatgate.h). Its BIP-340 budget is per room and tick
- * (CHATROOM_TAP_VERIFY_CAP), apart from admission's: a member spamming
+ * (CHATTAP_VERIFY_CAP), apart from admission's: a member spamming
  * fake 30313s stalls only its own room's host-end, never another room or
  * the NIP-98 checks. */
 
 #include "moqt_chat/server/gate/chatgate.h"
 
-#define CHATROOM_MEETING_KIND 30313
+#define CHATTAP_MEETING_KIND 30313
+/* BIP-340 verifications of tapped 30313s per room and tick, apart from
+ * admission's CHATGATE_VERIFY_CAP. */
+#define CHATTAP_VERIFY_CAP 1
 
-static int chatroom_meeting_track(wired_span name) {
+static int chattap_meeting_track(wired_span name) {
   static const char sfx[] = "/nostr-30313";
   usz               n     = sizeof sfx - 1;
   return name.n >= n &&
@@ -16,7 +19,7 @@ static int chatroom_meeting_track(wired_span name) {
 }
 
 /* ev is signed by r's host and names r's space: a = 30312:<host>:<id>. */
-static int chatroom_from_host(chatgate* g, const chatroom* r) {
+static int chattap_from_host(chatgate* g, const chatroom* r) {
   char a[6 + CHATROOM_HOST_LEN + 1 + CHATROOM_ID_LEN + 1];
   usz  n = wired_cstr_append(a, sizeof a, 0, wired_span_cstr("30312:"));
   n      = wired_cstr_append(
@@ -33,47 +36,47 @@ static int chatroom_from_host(chatgate* g, const chatroom* r) {
 }
 
 /* payload is a 30313 of r's host (status read into *ended). */
-static int chatroom_meeting_of(
+static int chattap_meeting_of(
     chatgate* g, const chatroom* r, wired_span payload, int* ended) {
   if (!nostrev_parse(&g->ev, payload.p, payload.n, g->buf, sizeof g->buf)) {
     return 0;
   }
   *ended = wired_span_eq_cstr(nostrev_tag_value(&g->ev, "status", 1), "ended");
-  return g->ev.kind == CHATROOM_MEETING_KIND && chatroom_from_host(g, r);
+  return g->ev.kind == CHATTAP_MEETING_KIND && chattap_from_host(g, r);
 }
 
-static int chatroom_meeting_due(
+static int chattap_meeting_due(
     chatgate* g, const chatroom* r, wired_span payload, int* ended) {
-  return chatroom_meeting_of(g, r, payload, ended) &&
+  return chattap_meeting_of(g, r, payload, ended) &&
          chatroom_host_news(&g->rooms, r, *ended, g->ev.created_at);
 }
 
-static int chatroom_tap_budget(chatroom* r) {
-  if (r->taps >= CHATROOM_TAP_VERIFY_CAP) {
+static int chattap_budget(chatroom* r) {
+  if (r->taps >= CHATTAP_VERIFY_CAP) {
     return 0;
   }
   r->taps++;
   return 1;
 }
 
-static int chatroom_verified(chatgate* g, chatroom* r) {
-  return chatroom_tap_budget(r) && nostrev_verify(&g->ev) == NOSTREV_OK;
+static int chattap_verified(chatgate* g, chatroom* r) {
+  return chattap_budget(r) && nostrev_verify(&g->ev) == NOSTREV_OK;
 }
 
 /* The signature is checked last, only when the event would change r. */
-static int chatroom_meeting_news(
+static int chattap_meeting_news(
     chatgate* g, chatroom* r, wired_span payload, int* ended) {
-  return chatroom_meeting_due(g, r, payload, ended) && chatroom_verified(g, r);
+  return chattap_meeting_due(g, r, payload, ended) && chattap_verified(g, r);
 }
 
-static int chatroom_tapped(
+static int chattap_tapped(
     chatgate* g, chatroom* r, wired_span name, wired_span payload, int* ended) {
-  return r && chatroom_meeting_track(name) &&
-         chatroom_meeting_news(g, r, payload, ended);
+  return r && chattap_meeting_track(name) &&
+         chattap_meeting_news(g, r, payload, ended);
 }
 
 /* wired_moqt_tap_fn: the room is the publisher's, not the namespace's. */
-void chatroom_tap(
+void chattap_tap(
     void*             ctx,
     wired_wt_session* s,
     wired_span        ns,
@@ -84,7 +87,7 @@ void chatroom_tap(
   int       ended = 0;
   (void)ns;
   chatroom_member_of(&g->rooms, s, &r);
-  if (chatroom_tapped(g, r, name, payload, &ended)) {
+  if (chattap_tapped(g, r, name, payload, &ended)) {
     chatroom_host(&g->rooms, r, ended, g->ev.created_at);
   }
 }

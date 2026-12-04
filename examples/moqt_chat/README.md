@@ -178,7 +178,7 @@ sequenceDiagram
 | `<id>/nostr-30313` | Nostr の 30313(meeting) | 30〜33 | 常に(イベントはログイン中だけ) |
 | `<id>/nostr-react` | Nostr の 7(リアクション)、5(削除) | 34〜37 | 常に(イベントはログイン中だけ) |
 
-ハブは Track Alias 0〜3(`CHAT_ALIAS_LIMIT`、`server/srv/chatsrv_hub.c`)を確実に中継し、それ以外の Track は送れないときに捨てる。各 Track の Object の形は [MoQT の使い方](wire.md) に書く。
+ハブは Track Alias 0〜3(`CHATSRV_ALIAS_LIMIT`、`server/srv/chatsrv_hub.c`)を確実に中継し、それ以外の Track は送れないときに捨てる。各 Track の Object の形は [MoQT の使い方](wire.md) に書く。
 
 ## 5. ディレクトリ
 

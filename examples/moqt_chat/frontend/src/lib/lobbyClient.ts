@@ -1,5 +1,5 @@
 // The lobby viewer: one short WebTransport session to the hub's lobby port
-// (examples/moqt_chat/server/gate/chatlobby.h) that SUBSCRIBEs the status track
+// (examples/moqt_chat/server/gate/chatgate.h) that SUBSCRIBEs the status track
 // and reads its single kind-20312 event.
 
 import {
@@ -20,7 +20,7 @@ import {
 } from "./moqtWire";
 
 export const LOBBY_KIND = 20312;
-// CHATROOM_LOBBY_ALIAS: above every participant alias (moqtClient.ts).
+// CHATLOBBY_ALIAS: above every participant alias (moqtClient.ts).
 export const LOBBY_TRACK_ALIAS = 1000n;
 export const LOBBY_NAMESPACE = ["wired", "moqt_chat", "lobby"];
 export const LOBBY_TRACK = "status";

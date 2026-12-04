@@ -129,7 +129,7 @@ END に入るとソケットをすべて閉じ、TLS の状態を消去する(`h
 3. イベントループの 1 周ごとに `wired_https_step` を呼ぶ。
 4. 戻り値が `WIRED_HTTPS_PENDING` でなくなったら、`status`、`err`、`body` を読む。
 
-`examples/moqt_chat` は、サーバーの `on_step` コールバック(`chat_on_step`)から `chat_rooms_step` を経て `chatroom_nip05_poll` を呼び、ルームのスロットごとに 1 つの `wired_https_req` を進める(`examples/moqt_chat/server/nip05/chatnip05.c`)。`wired_https_get` が 0 を返した場合も、次の `wired_https_step` が `WIRED_HTTPS_ERR` を返すので、結果の処理は 1 か所で済む。フラグ(`--nip05-ca`、`--nip05-resolver`、`--nip05-e2e-pin`)と確認の規則は [moqt_chat のサーバーの文書の 5.4](../../examples/moqt_chat/server.md#54-nip-05-の確認) にある。
+`examples/moqt_chat` は、サーバーの `on_step` コールバック(`chatsrv_on_step`)から `chatnip05_poll` を呼び、ルームのスロットごとに 1 つの `wired_https_req` を進める(`examples/moqt_chat/server/nip05/chatnip05.c`)。`wired_https_get` が 0 を返した場合も、次の `wired_https_step` が `WIRED_HTTPS_ERR` を返すので、結果の処理は 1 か所で済む。フラグ(`--nip05-ca`、`--nip05-resolver`、`--nip05-e2e-pin`)と確認の規則は [moqt_chat のサーバーの文書の 5.4](../../examples/moqt_chat/server.md#54-nip-05-の確認) にある。
 
 証明書チェーンと CertificateVerify の検証は、サーバーのフライトがそろった 1 回の `wired_https_step` の中で行い、複数の呼び出しに分けない。その CPU 時間は [既知の制限の 5.1](../security/limitations/https-client.md#51-ハンドシェイクの検証は-1-回の-step-の中で行う) にある。
 

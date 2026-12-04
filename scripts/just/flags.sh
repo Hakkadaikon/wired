@@ -57,7 +57,7 @@ ROOMFLAG="-DWIRED_PROFILE_MOQT_ROOM"
 # The room server's connection table (not the room test, whose fixtures
 # are sized for CONNFLAGS): 3 rooms x 4 people plus 4 spare for joins being
 # refused (4 would refuse a 5th connection before the room logic could say
-# room-full), +4 lobby (CHATROOM_LOBBY_CONNS, the --lobby-port listener's
+# room-full), +4 lobby (CHATLOBBY_CONNS, the --lobby-port listener's
 # share). -U first: CONNFLAGS already defined it.
 ROOMCONNFLAG="-UWIRED_CONNTABLE_CAP -DWIRED_CONNTABLE_CAP=20"
 # clang-tidy: CERT C + bug finders, minus this repo's unavoidable noise --

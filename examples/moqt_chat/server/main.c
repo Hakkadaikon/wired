@@ -22,6 +22,7 @@
 
 #define WIRED_MAIN /* this TU emits the libc memcpy/memset shim */
 #include "common/platform/clock/mono.h"
+#include "moqt_chat/server/cli/chatcfg.h"
 #include "moqt_chat/server/srv/chatsrv.h"
 
 /* The one server context (srv/chatsrv.h): hundreds of KiB plus the 1 MiB

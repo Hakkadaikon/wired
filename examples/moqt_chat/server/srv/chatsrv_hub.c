@@ -2,14 +2,15 @@
  * it, and the run's callbacks -- everything ctx'd to the one chatsrv. */
 
 #include "app/moqt/qraw/moqrawio.h"
-#include "moqt_chat/server/srv/chatsrv.h"
+#include "moqt_chat/server/live/chatlive.h"
+#include "moqt_chat/server/srv/chatsrv_impl.h"
 
 /* Track aliases below this limit get the reliable relay; the rest stay
  * lossy. The chat tracks use aliases 0..3 -- one per entry of the
  * frontend's CANDIDATE_PARTICIPANT_IDS (4 ids, moqtClient.ts) -- while
  * voice/screen tracks (<id>/audio, <id>/screen) use higher aliases and
  * must remain lossy. */
-#define CHAT_ALIAS_LIMIT 4
+#define CHATSRV_ALIAS_LIMIT 4
 
 /* The hub: io with the staged send_uni2, the chat relay policy, the
  * history cache (room checks: chatsrv_hooks). */
@@ -21,9 +22,9 @@ static void chatsrv_hub_setup(chatsrv* v) {
   static const u64 chatsrv_ssts_algs[] = {
       MOQCTL_SSTS_ALG_BACKPRESSURE, MOQCTL_SSTS_ALG_DEFAULT};
   wired_moqt_io io = wired_moqraw_io();
-  io.send_uni2     = chat_send_uni2;
+  io.send_uni2     = chatlive_send_uni2;
   wired_moqt_init(&v->hub, io);
-  v->hub.reliable_alias_limit = CHAT_ALIAS_LIMIT;
+  v->hub.reliable_alias_limit = CHATSRV_ALIAS_LIMIT;
   /* Live voice/video: a newer Group outranks the rest of an older one. */
   v->hub.newest_group_only = 1;
   wired_moqt_cache_attach(&v->hub, v->cache_arena, sizeof v->cache_arena);
@@ -42,15 +43,15 @@ static void chatsrv_hooks(chatsrv* v) {
   ns.fields[1]        = wired_span_cstr("moqt_chat");
   ns.n                = 2;
   moqctl_ns_put(wired_mspan_of(v->tap_prefix, sizeof v->tap_prefix), &off, &ns);
-  hub->admit               = chatroom_admit;
+  hub->admit               = chatadmit_session;
   hub->admit_ctx           = &v->gate;
-  hub->authorize_namespace = chatroom_authorize_ns;
+  hub->authorize_namespace = chatauth_authorize_ns;
   hub->authorize_ns_ctx    = &v->gate;
-  hub->authorize_publish   = chatroom_authorize_pub;
+  hub->authorize_publish   = chatauth_authorize_pub;
   hub->authorize_pub_ctx   = &v->gate;
-  hub->authorize_subscribe = chatroom_authorize_sub;
+  hub->authorize_subscribe = chatauth_authorize_sub;
   hub->authorize_ctx       = &v->gate;
-  hub->tap                 = chatroom_tap;
+  hub->tap                 = chattap_tap;
   hub->tap_ctx             = &v->gate;
   hub->tap_prefix          = wired_span_of(v->tap_prefix, off);
   hub->tap_max             = sizeof v->gate.buf;

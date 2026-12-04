@@ -4,41 +4,41 @@
  * window every MOQT session is sent GOAWAY -- New Session URI from
  * WIRED_GOAWAY_URI, empty (reconnect to the same URI) when unset -- so
  * clients move to the next hub themselves; a session still open after
- * GOAWAY_TIMEOUT_MS is closed by the hub (wired_moqt_goaway). */
+ * CHATSRV_GOAWAY_TIMEOUT_MS is closed by the hub (wired_moqt_goaway). */
 
-#include "moqt_chat/server/srv/chatsrv.h"
+#include "moqt_chat/server/srv/chatsrv_impl.h"
 
-#define GOAWAY_TIMEOUT_MS 2000
+#define CHATSRV_GOAWAY_TIMEOUT_MS 2000
 
 void chatsrv_goaway_init(chatsrv* v, const char* uri) {
   v->goaway_uri = uri;
-  /* room members get ?room=&host= appended (chatroom_goaway_uri) */
+  /* room members get ?room=&host= appended (chatpend_goaway_uri) */
   if (wired_cstr_len(uri) >
-      WIRED_MOQTRUN_GOAWAY_URI_MAX - CHATROOM_GOAWAY_EXTRA) {
+      WIRED_MOQTRUN_GOAWAY_URI_MAX - CHATPEND_GOAWAY_EXTRA) {
     wired_die(
         "WIRED_GOAWAY_URI: longer than 8094 bytes (8192 less ?room=&host=)\n");
   }
 }
 
-static void chatsrv_room_goaway(chatsrv* v, const chatroom* r) {
+static void chatsrv_goaway_room(chatsrv* v, const chatroom* r) {
   for (usz k = 0; k < r->n; k++) {
-    usz n = chatroom_goaway_uri(
+    usz n = chatpend_goaway_uri(
         &v->gate.rooms, r->m[k].s, v->goaway_uri, v->goaway_out,
         sizeof v->goaway_out);
     wired_moqt_goaway_session(
         &v->hub, r->m[k].s, wired_span_of((const u8*)v->goaway_out, n),
-        GOAWAY_TIMEOUT_MS);
+        CHATSRV_GOAWAY_TIMEOUT_MS);
   }
 }
 
 /* --goaway-uri keeps each member's ?room=&host= (the frontend reconnects
  * to the URI as given); an empty URI already means "the same URL". */
-static void chatsrv_rooms_goaway(chatsrv* v) {
+static void chatsrv_goaway_rooms(chatsrv* v) {
   if (!*v->goaway_uri) {
     return;
   }
   for (usz i = 0; i < WIRED_MOQT_CHAT_MAX_ROOMS; i++) {
-    chatsrv_room_goaway(v, &v->gate.rooms.room[i]);
+    chatsrv_goaway_room(v, &v->gate.rooms.room[i]);
   }
 }
 
@@ -50,7 +50,8 @@ void chatsrv_goaway_step(chatsrv* v) {
     return;
   }
   v->goaway_sent = 1;
-  chatsrv_rooms_goaway(v);
-  wired_moqt_goaway(&v->hub, wired_span_cstr(v->goaway_uri), GOAWAY_TIMEOUT_MS);
+  chatsrv_goaway_rooms(v);
+  wired_moqt_goaway(
+      &v->hub, wired_span_cstr(v->goaway_uri), CHATSRV_GOAWAY_TIMEOUT_MS);
   wired_log_str("moqt: shutdown requested, GOAWAY sent\n");
 }

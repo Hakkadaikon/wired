@@ -1,22 +1,22 @@
-/* moqt_chat's gate: the CONNECT query, sessions before SETUP and the
- * GOAWAY URI (gate/chatgate.h). */
+/* moqt_chat's gate: the CONNECT query, session kinds, sessions before
+ * SETUP and the GOAWAY URI (gate/chatgate.h). */
 
-#include "moqt_chat/server/gate/chatlobby.h"
+#include "moqt_chat/server/gate/chatgate_impl.h"
 
 /* ----- the CONNECT query ----- */
 
-static wired_span chatroom_param(wired_span kv, const char* key) {
+static wired_span chatpend_param(wired_span kv, const char* key) {
   usz eq  = bytes_find(kv, 0, '=');
   int hit = eq < kv.n && wired_span_eq_cstr(wired_span_of(kv.p, eq), key);
   return hit ? wired_span_of(kv.p + eq + 1, kv.n - eq - 1)
              : wired_span_of(0, 0);
 }
 
-static wired_span chatroom_query_in(wired_span path, const char* key) {
+static wired_span chatpend_query_in(wired_span path, const char* key) {
   usz at = bytes_find(path, 0, '?') + 1;
   while (at < path.n) {
     usz        end = bytes_find(path, at, '&');
-    wired_span v   = chatroom_param(wired_span_of(path.p + at, end - at), key);
+    wired_span v   = chatpend_param(wired_span_of(path.p + at, end - at), key);
     if (v.p) {
       return v;
     }
@@ -26,36 +26,58 @@ static wired_span chatroom_query_in(wired_span path, const char* key) {
 }
 
 /* The value of key in path's query (p 0 when absent). */
-wired_span chatroom_query(wired_span path, const char* key) {
-  return path.p ? chatroom_query_in(path, key) : wired_span_of(0, 0);
+wired_span chatpend_query(wired_span path, const char* key) {
+  return path.p ? chatpend_query_in(path, key) : wired_span_of(0, 0);
 }
 
-static int chatroom_b64url(u8 c) {
+static int chatpend_b64url(u8 c) {
   return chatroom_alnum(c) || c == '-' || c == '_';
 }
 
-static int chatroom_hex(u8 c) {
+static int chatpend_hex(u8 c) {
   return ascii_dec(c) >= 0 || (c >= 'a' && c <= 'f');
 }
 
-static int chatroom_room_id_ok(wired_span s) {
-  return s.n == CHATROOM_ID_LEN && chatroom_all(s, chatroom_b64url);
+static int chatpend_room_id_ok(wired_span s) {
+  return s.n == CHATROOM_ID_LEN && chatroom_all(s, chatpend_b64url);
 }
 
-static int chatroom_host_ok(wired_span s) {
-  return s.n == CHATROOM_HOST_LEN && chatroom_all(s, chatroom_hex);
+static int chatpend_host_ok(wired_span s) {
+  return s.n == CHATROOM_HOST_LEN && chatroom_all(s, chatpend_hex);
 }
 
 /* ?room=<22 base64url>&host=<64 lowercase hex>, within the copy. */
-static int chatroom_query_ok(wired_span path) {
-  return path.n <= CHATROOM_PATH_MAX &&
-         chatroom_room_id_ok(chatroom_query(path, "room")) &&
-         chatroom_host_ok(chatroom_query(path, "host"));
+static int chatpend_query_ok(wired_span path) {
+  return path.n <= CHATPEND_PATH_MAX &&
+         chatpend_room_id_ok(chatpend_query(path, "room")) &&
+         chatpend_host_ok(chatpend_query(path, "host"));
+}
+
+/* ----- session kinds ----- */
+
+/* One kind: how long it may stay pending and how its timeout closes. A
+ * room session is refused setup-timeout (counted); a lobby session gets
+ * a plain uncounted NO_ERROR close with an empty reason. */
+static const struct {
+  u64             timeout_ms;
+  int             refuse;
+  chatroom_reason reason;
+} chatpend_rules[] = {
+    [CHATPEND_ROOM]  = {CHATPEND_SETUP_MS, 1, CHATROOM_R_SETUP_TIMEOUT},
+    [CHATPEND_LOBBY] = {CHATLOBBY_MS, 0, CHATROOM_R_NONE}};
+
+/* A room path's kind, the lobby's, or CHATPEND_NONE: the lobby port
+ * serves only the lobby. */
+static chatpend_kind chatpend_path_kind(wired_span path, int lobby_port) {
+  if (lobby_port) {
+    return chatlobby_path(path) ? CHATPEND_LOBBY : CHATPEND_NONE;
+  }
+  return (chatpend_kind)chatpend_query_ok(path); /* 1 is CHATPEND_ROOM */
 }
 
 /* ----- pending sessions ----- */
 
-chatpend* chatroom_pend_of(chatgate* g, const wired_wt_session* s) {
+chatpend* chatpend_of(chatgate* g, const wired_wt_session* s) {
   for (usz i = 0; i < WIRED_MOQTRUN_MAX_SESSIONS; i++) {
     if (g->pend[i].s == s) {
       return &g->pend[i];
@@ -64,25 +86,21 @@ chatpend* chatroom_pend_of(chatgate* g, const wired_wt_session* s) {
   return 0;
 }
 
-void chatroom_pend_drop(chatpend* p) {
+void chatpend_drop(chatpend* p) {
   if (p) {
     bytes_memset(p, 0, sizeof *p);
   }
 }
 
-/* 1 a room's path, 2 the lobby's, 0 neither: the lobby port serves only
- * the lobby. */
-static int chatroom_path_kind(wired_span path, int lobby_port) {
-  if (lobby_port) {
-    return chatroom_lobby_path(path) ? 2 : 0;
-  }
-  return chatroom_query_ok(path);
+chatpend_kind chatpend_kind_of(chatgate* g, const wired_wt_session* s) {
+  chatpend* p = chatpend_of(g, s);
+  return p ? (chatpend_kind)p->kind : CHATPEND_NONE;
 }
 
-void chatroom_opened(
+void chatpend_opened(
     chatgate* g, wired_wt_session* s, wired_span path, int lobby_port) {
-  chatpend* p    = chatroom_pend_of(g, 0);
-  int       kind = chatroom_path_kind(path, lobby_port);
+  chatpend*     p    = chatpend_of(g, 0);
+  chatpend_kind kind = chatpend_path_kind(path, lobby_port);
   if (!kind) {
     chatroom_refuse(&g->rooms, s, CHATROOM_R_NO_SUCH_ROOM);
     return;
@@ -93,50 +111,46 @@ void chatroom_opened(
   }
   p->s         = s;
   p->opened_ms = g->rooms.now_ms;
-  p->lobby     = kind == 2;
-  g->lobby_opened += p->lobby;
+  p->kind      = (u8)kind;
+  g->lobby_opened += kind == CHATPEND_LOBBY;
   p->path_len = (u16)path.n;
   bytes_memcpy(p->path, path.p, path.n);
 }
 
-static u64 chatroom_pend_ms(const chatpend* p) {
-  return p->lobby ? CHATROOM_LOBBY_MS : CHATROOM_SETUP_MS;
-}
-
-/* A lobby session's time is up: a plain close, not a refusal. */
-static void chatroom_pend_close(chatgate* g, wired_wt_session* s, int lobby) {
-  if (lobby) {
+/* A pending session's time is up: close it as its kind's rule says. */
+static void chatpend_close(chatgate* g, wired_wt_session* s, u8 kind) {
+  if (!chatpend_rules[kind].refuse) {
     g->rooms.ports.close(
         g->rooms.ports.ctx, s, CHATROOM_NO_ERROR, wired_span_of(0, 0));
     return;
   }
-  chatroom_refuse(&g->rooms, s, CHATROOM_R_SETUP_TIMEOUT);
+  chatroom_refuse(&g->rooms, s, chatpend_rules[kind].reason);
 }
 
-static void chatroom_pend_due(chatgate* g, chatpend* p, u64 now) {
-  wired_wt_session* s     = p->s;
-  int               lobby = p->lobby;
-  if (!s || now - p->opened_ms < chatroom_pend_ms(p)) {
+static void chatpend_due(chatgate* g, chatpend* p, u64 now) {
+  wired_wt_session* s    = p->s;
+  u8                kind = p->kind;
+  if (!s || now - p->opened_ms < chatpend_rules[kind].timeout_ms) {
     return;
   }
-  chatroom_pend_drop(p);
-  chatroom_pend_close(g, s, lobby);
+  chatpend_drop(p);
+  chatpend_close(g, s, kind);
 }
 
-void chatroom_pend_expire(chatgate* g, u64 now_ms) {
+void chatpend_expire(chatgate* g, u64 now_ms) {
   for (usz i = 0; i < WIRED_MOQTRUN_MAX_SESSIONS; i++) {
-    chatroom_pend_due(g, &g->pend[i], now_ms);
+    chatpend_due(g, &g->pend[i], now_ms);
   }
 }
 
-void chatroom_closed(chatgate* g, const wired_wt_session* s) {
-  chatroom_pend_drop(chatroom_pend_of(g, s));
+void chatpend_closed(chatgate* g, const wired_wt_session* s) {
+  chatpend_drop(chatpend_of(g, s));
   chatroom_detach(&g->rooms, s);
 }
 
 /* ----- GOAWAY ----- */
 
-static usz chatroom_append_room(
+static usz chatpend_append_room(
     const chatroom* r, const char* uri, char* out, usz cap, usz n) {
   wired_span u = wired_span_cstr(uri);
   n            = wired_cstr_append(
@@ -148,7 +162,7 @@ static usz chatroom_append_room(
       out, cap, n, wired_span_of(r->host, CHATROOM_HOST_LEN));
 }
 
-usz chatroom_goaway_uri(
+usz chatpend_goaway_uri(
     chatroom_table*         t,
     const wired_wt_session* s,
     const char*             uri,
@@ -157,5 +171,5 @@ usz chatroom_goaway_uri(
   chatroom* r = 0;
   usz       n = wired_cstr_append(out, cap, 0, wired_span_cstr(uri));
   chatroom_member_of(t, s, &r);
-  return r ? chatroom_append_room(r, uri, out, cap, n) : n;
+  return r ? chatpend_append_room(r, uri, out, cap, n) : n;
 }

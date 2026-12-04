@@ -1464,6 +1464,9 @@
 #include "app/ssrf_test.c"
 #include "app/https_test.c"
 #include "app/chatroom_test.c"
+#include "app/chatgate_test.c"
+#include "app/chatnip05_test.c"
+#include "app/chatsrv_test.c"
 // clang-format on
 
 int main(void) {
@@ -2014,5 +2017,8 @@ int main(void) {
   test_ssrf();
   test_https();
   test_chatroom();
+  test_chatgate();
+  test_chatnip05();
+  test_chatsrv();
   return TEST_REPORT();
 }

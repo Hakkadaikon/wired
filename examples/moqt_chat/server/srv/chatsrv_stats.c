@@ -2,7 +2,7 @@
  * shutdown, "moqt relay(10s): " from the step timer) and the rooms
  * admission-counter line. */
 
-#include "moqt_chat/server/srv/chatsrv.h"
+#include "moqt_chat/server/srv/chatsrv_impl.h"
 
 /* The relay-stats fields up to rel_overflow, after label. */
 static usz chatsrv_stats_head(
@@ -57,7 +57,7 @@ void chatsrv_log_final(const chatsrv* v) {
 }
 
 /* " <token>=<count>" for reason r ("setup-timeout" has no token). */
-static usz chatsrv_room_count(
+static usz chatsrv_stats_room_count(
     const chatsrv* v, char* line, usz cap, usz n, chatroom_reason r) {
   char       num[24];
   wired_span tok = chatroom_reason_token(r);
@@ -78,10 +78,10 @@ void chatsrv_log_rooms(const chatsrv* v) {
       (u64)v->gate.rooms.refused[CHATROOM_R_NONE]);
   n = wired_cstr_len(line);
   for (usz r = 1; r < CHATROOM_R_N; r++) {
-    n = chatsrv_room_count(v, line, sizeof line, n, (chatroom_reason)r);
+    n = chatsrv_stats_room_count(v, line, sizeof line, n, (chatroom_reason)r);
   }
   wired_server_wt_usage(&use);
-  n = chatroom_lobby_log(
+  n = chatlobby_log(
       line, sizeof line, n, v->gate.lobby_opened, use.aux_refused);
   wired_cstr_append(line, sizeof line, n, wired_span_cstr("\n"));
   wired_log_str(line);

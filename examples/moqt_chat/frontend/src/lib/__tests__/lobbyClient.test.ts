@@ -28,7 +28,7 @@ import {
 } from "./fakeWebTransport";
 
 // The hub's event for 1 of 3 rooms open, 2 of 12 people
-// (chatroom_lobby_event, tests/app/chatroom_test.c).
+// (chatlobby_event, tests/app/chatgate_test.c).
 const event = (rooms: string[], people: string[], kind: unknown = 20312) =>
 	JSON.stringify({
 		kind,

@@ -114,10 +114,10 @@ Nostr でログインしたクライアントは、接続のたびに NIP-98 の
 | 名前空間と Track | 名前空間 `wired/moqt_chat/lobby` の Track `status`。ルーム ID は 22 文字なので、5 文字の `lobby` と重ならない |
 | 許すリクエスト | `status` を指す SUBSCRIBE と TRACK_STATUS。ほかの名前と、PUBLISH、PUBLISH_NAMESPACE、SUBSCRIBE_NAMESPACE は UNAUTHORIZED で拒む。`status` の FETCH は許可の判定を通るが、ハブは自分の Track(`status` もその 1 つ)を FETCH で返さないので、REQUEST_ERROR の DOES_NOT_EXIST で断る(`src/app/moqt/run/moqtrun_upf_nt.c` の `moqtrun_upf_nt_refusal`) |
 | TRACK_STATUS | ハブは Track を探す前に許可を判定する。許さない名前には、Track があってもなくても UNAUTHORIZED を返す |
-| Track Alias | 1000(`CHATROOM_LOBBY_ALIAS`)。参加者の Track Alias(0〜37)と重ならない |
+| Track Alias | 1000(`CHATLOBBY_ALIAS`)。参加者の Track Alias(0〜37)と重ならない |
 | Object | 1 本の Subgroup のストリームに Object 1 つ。ペイロードは下のイベントの JSON |
 | 配信し直し | ルームの数か人数が変わると、ハブは次のステップで新しいイベントを配信する。すでに受け取ったセッションには送り直さず、同じセッションが SUBSCRIBE し直しても 2 度目は届かない |
-| 時間 | ハブはセッションを開いてから 10 秒(`CHATROOM_LOBBY_MS`)で閉じる。コードは NO_ERROR 0x0 で、理由は空 |
+| 時間 | ハブはセッションを開いてから 10 秒(`CHATLOBBY_MS`)で閉じる。コードは NO_ERROR 0x0 で、理由は空 |
 
 イベントは Nostr のイベントの形を借りた JSON である。ハブが作るので `id` と `sig` はなく、`pubkey` と `content` は空である。
 
@@ -127,7 +127,7 @@ Nostr でログインしたクライアントは、接続のたびに NIP-98 の
 
 | フィールド | 値 |
 |---|---|
-| `kind` | 20312(`CHATROOM_LOBBY_KIND`) |
+| `kind` | 20312(`CHATLOBBY_KIND`) |
 | `created_at` | ルームの数か人数が最後に変わったときのハブの時計(UNIX 時刻の秒)。イベントはそのとき作られるので、セッションに届けた時刻ではない |
 | `rooms` のタグ | 確認中か開いているルームの数と、ルームの上限 3。どちらも 10 進の文字列 |
 | `people` のタグ | それらのルームの人数の合計と、人数の上限 12(4 人 × 3 ルーム) |
