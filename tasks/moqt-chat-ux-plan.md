@@ -267,7 +267,7 @@ ever introduced, model it then.
   login, placeholder, hint), `app/page.tsx`, `lib/joinPrefs.ts`, the
   late-resolve subscriber in a new module called from
   `hooks/useMoqtChat.ts`. Update `app/__tests__/joinScreen.test.tsx:280`.
-- [ ] **Task 2a: notification model and toast.** `lib/notifications.ts`
+- [x] **Task 2a: notification model and toast.** (done, see Results) `lib/notifications.ts`
   (append, cap 100, unread, lifetimes per level) + store slice + tests;
   the toast component (levels, stack of three, close button, two live
   regions, hover/focus pause); the three existing `showToast` callers use
@@ -340,6 +340,41 @@ ever introduced, model it then.
   reading their code). Task 6 runs them.
 - Known limit, unchanged: after a logout, peers keep showing the old
   name, because an empty nickname cannot be sent without a wire change.
+
+### Task 2a: notification model and toast — done 2026-12-05
+
+- Commits `dad61f4d5` and the fix commit after it (pushed).
+- Built: `lib/notifications.ts` (levels, cap 100, unread count,
+  lifetimes 5 / 8 / 15 s, three visible), `stores/notificationsStore.ts`
+  (`notify(level, text, {toast})`, `dismissToast`,
+  `markNotificationsSeen`), the toast component (level icon and bar, an
+  sr-only "Warning:" / "Error:" word, close button, two always-mounted
+  live regions, hover and focus pause separately, arrival order, text
+  clamped to three lines with the full text in `title`), the three
+  existing callers migrated (5 minutes left = warning, raised hand and
+  id in use = info).
+- Changed from the plan: the slice is its own store, not part of
+  `moqtChatStore`. `useMoqtChat()` subscribes to the whole chat store, so
+  every toast would have re-rendered the room page.
+- Design: `example-skills:frontend-design` was loaded; the result stays
+  in the page's language (paper ground, 1 px ink frame, a colour bar on
+  the left, line icons, existing tokens only). Screenshots: 20 PNGs in
+  `.superpowers/sdd/moqt-chat-ux-plan/shots-2a/` (info, warning, error,
+  stack, long text; light and dark; 390 and 1280 px), looked at by the
+  implementer, the reviewer and the coordinator.
+- Verified: `just js-check` green, 1409 unit tests. Contrast computed
+  from the tokens: text 21:1, icons >= 5:1, bars >= 3:1 after the fix.
+- Review: one pass, no Critical; fixed 4 Important (no expiry under
+  StrictMode in `next dev`, expiry while focused, atomic live regions
+  re-reading the stack, page re-render per toast) and 7 Minor.
+- Incident: the implementer first overwrote
+  `stores/__tests__/moqtChatStore.test.ts` (47 tests -> 7). The
+  coordinator caught it by comparing test counts with HEAD; the file was
+  restored unchanged. Later dispatches carry a "never overwrite a test
+  file; compare it() counts with HEAD" rule.
+- Not verified: with a real screen reader; on the real room page (the
+  screenshots use a static harness; placement uses the old toast's
+  formula). Task 3 and Task 6 look at the real page.
 
 ## Decisions made without asking
 
