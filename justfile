@@ -144,6 +144,10 @@ vuln-check:
 sh-check:
     sh scripts/just/sh_check.sh
 
+# moqt_chat server layering: includes point downward, argv in cli/, hub in srv/.
+chat-layers:
+    sh scripts/chat_layers.sh
+
 # moqt_chat frontend and e2e: biome, tsc, unit tests, complexity limits.
 js-check:
     sh scripts/just/js_check.sh

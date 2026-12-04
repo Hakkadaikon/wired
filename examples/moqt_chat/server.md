@@ -243,3 +243,55 @@ moqt rooms: admitted=5 refused malformed-auth=0 ... room-full=1 id-taken=1 ... l
 | 接続先の制限 | https で 443 番だけ。IP アドレスのリテラル、ポート、ユーザー情報は拒む。DNS が返した最初のアドレスが私的なアドレス(10/8、127/8、169.254/16 など)なら接続しない |
 | 確認中にルームが終わったとき | 次のステップで確認を打ち切り、ソケットを閉じる |
 | キャッシュ | なし。作成のたびに取りに行く |
+
+## 6. アーキテクチャ
+
+コードは `server/` の下で層に分かれる。層の規則は `just chat-layers`(`scripts/chat_layers.sh`)が機械検査する。検査するのは、下の表の「include してよい層」、各層の `_impl.h` をその層の外から include しないこと、argv と環境変数を読むのが `main.c` と `cli/` だけであること、`wired_moqt_hub` と `wired_srvrun_opt` を名乗るのが `srv/` と `main.c` だけであることである。
+
+| 場所 | 接頭辞 | 持つもの | include してよい層 |
+|---|---|---|---|
+| `main.c` | なし | 構成ルート。`chatcfg_parse` と `chatsrv_init` を呼び、`chatsrv` の実体(`g_chatsrv`)と証明書の用意を持つ | `cli/`、`srv/` |
+| `cli/` | `chatcfg_` | argv と環境変数を 1 つの `chatcfg` に解析する唯一の層。誤った入力では終了する | なし(SDK だけ) |
+| `srv/` | `chatsrv_` | SDK への接続。`wired_moqt_hub` と `wired_srvrun_opt` を名乗る唯一の層 | すべて |
+| `live/` | `chatlive_` | `send_uni2` の後ろの staging ring | なし(SDK だけ) |
+| `nip05/` | `chatnip05_` | NIP-05 の HTTPS 照会。room の `ask` ポートの実装 | `room/` |
+| `gate/` | `chatgate_`、`chatpend_`、`chatadmit_`、`chatauth_`、`chattap_`、`chatlobby_` | 入室と認可。SETUP 前のセッション、NIP-98、認可の 3 フック、30313 の tap、ロビー | `room/` |
+| `room/` | `chatroom_` | ドメイン。ルームの表、入室の規則、席と ID、寿命、tombstone、理由と集計 | なし(SDK のバイトと span の基本型だけ) |
+
+依存は下向きだけである。
+
+```
+main.c ─→ cli/
+    └──→ srv/ ─→ gate/  ─→ room/
+              ─→ nip05/ ─→ room/
+              ─→ live/
+```
+
+`room/` が外を呼ぶ口は `chatroom_ports`(`room/chatroom.h`)だけである。
+
+| ポート | ドメインの用途 | サーバーの実装(`srv/chatsrv_rooms.c`) |
+|---|---|---|
+| `close` | セッションを理由付きで閉じる | `chatsrv_rooms_close`(`wired_moqt_close` を呼ぶ) |
+| `ask` | NIP-05 の照会を頼む | `chatsrv_rooms_ask`(`chatnip05_ask` を呼ぶ) |
+| `event` | create / live / leave / end を知らせる | `chatsrv_rooms_event`(`moqt room:` の行を出す) |
+
+テストは `close` と `ask` に記録用の関数を渡す。`event` は 0 なら何も知らせない。
+
+状態を持つ文脈は 2 つである。
+
+- `chatsrv`(`srv/chatsrv.h`): サーバーの全状態。hub、gate、NIP-05 クライアント、証明書、Object のキャッシュの領域、統計とロビーの配信状態を持つ。実体は `main.c` の `g_chatsrv` の 1 つで、コールバックの ctx になる
+- `chatgate`(`gate/chatgate.h`): 先頭に `chatroom_table`(`rooms`)を埋め込み、SETUP 前のセッション、NIP-98 の replay cache、解析の scratch、`public_url`、ステップごとの検証の予算を持つ。フックの ctx は gate 全体で、`&g->rooms` ではない
+
+SETUP 前のセッションの扱いは、`gate/chatpend.c` の表 `chatpend_rules` が kind ごとに決める。
+
+| kind | 期限 | 期限が切れたとき |
+|---|---|---|
+| `CHATPEND_ROOM` | 5 秒(`CHATPEND_SETUP_MS`) | `setup-timeout` で断る。集計に入る |
+| `CHATPEND_LOBBY` | 10 秒(`CHATLOBBY_MS`) | NO_ERROR で閉じる。集計に入らない |
+
+変更の置き場所は次のとおりである。
+
+- 新しいフラグ: `cli/` の `chatcfg_parse` に解析を足し、`srv/` が値を適用する
+- 新しい入室の規則: `room/chatroom_rules.c`
+- 新しい hub のフック: `gate/` に実装し、`srv/chatsrv_hub.c` で登録する
+- 新しい周期の処理: `srv/chatsrv_step.c`

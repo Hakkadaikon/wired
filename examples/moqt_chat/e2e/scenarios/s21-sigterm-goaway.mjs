@@ -1,7 +1,7 @@
 // S21 sigterm-goaway: a hub restart by SIGTERM is announced, not just
 // suffered. On SIGTERM the hub sends every session MOQT GOAWAY
-// (draft-ietf-moq-transport-23 6.6.1 / 9.2, main.c
-// goaway_on_shutdown) and drains; the browser reconnects as soon as the
+// (draft-ietf-moq-transport-23 6.6.1 / 9.2, srv/chatsrv_goaway.c
+// chatsrv_goaway_step) and drains; the browser reconnects as soon as the
 // GOAWAY lands (useMoqtChat.ts handleGoaway) instead of waiting for the
 // connection to die, then retries through the auto-rejoin back-off until
 // the restarted hub answers. Gates:

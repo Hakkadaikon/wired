@@ -47,6 +47,9 @@ jobs:
       - name: sh-check (shellcheck, justfile format)
         run: nix develop -c just sh-check
 
+      - name: chat-layers (moqt_chat server layering)
+        run: nix develop -c just chat-layers
+
       - name: golden-check (moqt_golden.h matches the testvectors JSON)
         run: nix develop -c just golden-check
 

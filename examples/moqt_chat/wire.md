@@ -293,7 +293,7 @@ High と Low の間の切り替えでは、ハブが古い購読を Group の境
 
 ハブは、サーバーが拡張を有効にするまで何も提示しない。設定は `wired_moqt_init` のあとに行う。
 
-| フィールド | 内容 | `server/main.c` の値 |
+| フィールド | 内容 | `server/srv/chatsrv_hub.c` の値 |
 |---|---|---|
 | `wired_moqt_hub.switch_track` | SWITCH_FROM を有効にする | 1 |
 | `ssts_algs`、`ssts_alg_n` | SSTS のアルゴリズムの一覧 | {0xff01(backpressure)、0(default)} |
