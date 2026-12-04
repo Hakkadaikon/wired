@@ -184,7 +184,7 @@ sequenceDiagram
 
 | パス | 中身 |
 |---|---|
-| `server/main.c` | ハブの初期化、WebTransport のコールバックの接続、証明書、CLI |
+| `server/main.c` | ハブの初期化、WebTransport のコールバックの接続、証明書。CLI の解析は `server/cli/` |
 | `server/srv/chatsrv_origin.c` | Origin の許可リスト |
 | `server/room/`、`server/gate/`、`server/nip05/`、`server/cli/` | ルーム。入室、参加者 ID、名前空間の閉じ込め、NIP-98、NIP-05 の確認、ルームの終わり。分担は `server/room/chatroom.h` の先頭にある |
 | `server/live/chatlive.c` | `wired_moqt_io` の `send_uni2`。セッションごとのリングに送信を溜める |

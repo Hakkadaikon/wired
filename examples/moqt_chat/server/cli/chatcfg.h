@@ -9,7 +9,8 @@
 
 /* Everything the server reads from flags and env. The string members
  * point into argv/environ (the writable initial stack), which outlive
- * the run.
+ * the run; goaway_uri points at a static "" when neither the flag nor
+ * the env is set.
  * views: public_url=caller, goaway_uri=caller, room_allow=caller,
  * allowed_origins=caller */
 typedef struct {

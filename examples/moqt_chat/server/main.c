@@ -158,7 +158,8 @@ static void hub_callbacks(wired_srvrun_opt* run) {
 }
 
 /* The offered subprotocols, and the hub, lobby and origin wiring over
- * the already-parsed driver options (cfg->opt). */
+ * the already-parsed driver options (cfg->opt): the callbacks are
+ * written into cfg->opt.run in place so the large opt is never copied. */
 static void run_setup(chatcfg* cfg) {
   /* draft-23 6.2.1: the WebTransport subprotocols offered ("moqt-23
    * moqt-22 moqt-19 moqt-18", 31 bytes; room for later drafts); none

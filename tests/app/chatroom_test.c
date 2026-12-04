@@ -1384,6 +1384,20 @@ static void test_chatcfg_lobby_flag_over_env(void) {
   CHECK(chatcfg_lobby_port(1, envonly, 4433) == 4435);
 }
 
+/* --room-* durations: cli stores 0 for "absent or non-digits" (the
+ * cliargs defval contract) and srv keeps chatroom_init's default for 0;
+ * a given value is seconds -> ms and replaces the default. */
+static void test_chatcfg_room_secs(void) {
+  char* argv[] = {"wired_server", "--room-lifetime", "60", 0, 0};
+  char* bad[]  = {"wired_server", "--room-lifetime", "x", 0, 0};
+  char* none[] = {"wired_server", 0, 0};
+  CHECK(chatcfg_room_secs(1, none, "--room-lifetime") == 0);
+  CHECK(chatcfg_room_secs(3, argv, "--room-lifetime") == 60000);
+  CHECK(chatcfg_room_secs(3, bad, "--room-lifetime") == 0);
+  CHECK(chat_room_ms(0, 1234) == 1234);
+  CHECK(chat_room_ms(5000, 1234) == 5000);
+}
+
 static void test_chatlobby_log_fields(void) {
   char line[64];
   CHECK(chatroom_lobby_log(line, sizeof line, 0, 2, 1) == 21);
@@ -1456,4 +1470,5 @@ void test_chatroom(void) {
   test_chatlobby_log_fields();
   test_chatlobby_port_flag();
   test_chatcfg_lobby_flag_over_env();
+  test_chatcfg_room_secs();
 }
