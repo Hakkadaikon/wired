@@ -1,5 +1,5 @@
 /* moqt_chat's --lobby-port (cli/chatcfg.h): parsed here, applied as the
- * SDK's aux listener by srv (chat_lobby_setup).
+ * SDK's aux listener by srv (chatsrv_lobby_setup).
  *
  *   --lobby-port <port>   env WIRED_LOBBY_PORT when absent (the flag wins);
  *                         no lobby when neither is set */

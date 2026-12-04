@@ -17,6 +17,7 @@
 #include "../../examples/moqt_chat/server/cli/chatcfg_nip05.c"
 #include "../../examples/moqt_chat/server/cli/chatcfg.c"
 #include "../../examples/moqt_chat/server/srv/chatsrv_rooms.c"
+#include "../../examples/moqt_chat/server/srv/chatsrv_lobby.c"
 // clang-format on
 #include "app/https/client/https_impl.h"
 #include "chatroom_fixtures.h"
@@ -1368,9 +1369,9 @@ static void test_chatlobby_port_flag(void) {
   CHECK(chat_lobby_bad("4433", &port, 4433));
   CHECK(chat_lobby_bad("65536", &port, 4433));
   CHECK(chat_lobby_bad("x", &port, 4433));
-  chat_lobby_setup(&run, chatcfg_lobby_port(1, none, 4433));
+  chatsrv_lobby_setup(&run, chatcfg_lobby_port(1, none, 4433));
   CHECK(run.aux_port == 0 && run.aux_conns == 0);
-  chat_lobby_setup(&run, chatcfg_lobby_port(3, argv, 4433));
+  chatsrv_lobby_setup(&run, chatcfg_lobby_port(3, argv, 4433));
   CHECK(run.aux_port == 4434 && run.aux_conns == CHATROOM_LOBBY_CONNS);
 }
 
@@ -1394,8 +1395,8 @@ static void test_chatcfg_room_secs(void) {
   CHECK(chatcfg_room_secs(1, none, "--room-lifetime") == 0);
   CHECK(chatcfg_room_secs(3, argv, "--room-lifetime") == 60000);
   CHECK(chatcfg_room_secs(3, bad, "--room-lifetime") == 0);
-  CHECK(chat_room_ms(0, 1234) == 1234);
-  CHECK(chat_room_ms(5000, 1234) == 5000);
+  CHECK(chatsrv_room_ms(0, 1234) == 1234);
+  CHECK(chatsrv_room_ms(5000, 1234) == 5000);
 }
 
 static void test_chatlobby_log_fields(void) {

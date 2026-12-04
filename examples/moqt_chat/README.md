@@ -178,18 +178,16 @@ sequenceDiagram
 | `<id>/nostr-30313` | Nostr の 30313(meeting) | 30〜33 | 常に(イベントはログイン中だけ) |
 | `<id>/nostr-react` | Nostr の 7(リアクション)、5(削除) | 34〜37 | 常に(イベントはログイン中だけ) |
 
-ハブは Track Alias 0〜3(`CHAT_ALIAS_LIMIT`、`main.c`)を確実に中継し、それ以外の Track は送れないときに捨てる。各 Track の Object の形は [MoQT の使い方](wire.md) に書く。
+ハブは Track Alias 0〜3(`CHAT_ALIAS_LIMIT`、`server/srv/chatsrv_hub.c`)を確実に中継し、それ以外の Track は送れないときに捨てる。各 Track の Object の形は [MoQT の使い方](wire.md) に書く。
 
 ## 5. ディレクトリ
 
 | パス | 中身 |
 |---|---|
-| `server/main.c` | ハブの初期化、WebTransport のコールバックの接続、証明書。CLI の解析は `server/cli/` |
-| `server/srv/chatsrv_origin.c` | Origin の許可リスト |
+| `server/main.c` | 構成ルート。設定の解析と `chatsrv` の初期化の呼び出し、証明書。CLI の解析は `server/cli/` |
+| `server/srv/` | サーバーの状態を 1 つの `chatsrv` に集める。ハブの設定、セッションの数え上げ、GOAWAY、Origin の許可リスト、10 秒ごとの中継の統計のログ。分担は `server/srv/chatsrv.h` の先頭にある |
 | `server/room/`、`server/gate/`、`server/nip05/`、`server/cli/` | ルーム。入室、参加者 ID、名前空間の閉じ込め、NIP-98、NIP-05 の確認、ルームの終わり。分担は `server/room/chatroom.h` の先頭にある |
 | `server/live/chatlive.c` | `wired_moqt_io` の `send_uni2`。セッションごとのリングに送信を溜める |
-| `server/srv/chatsrv_relay.c` | セッションの数え上げ、GOAWAY、10 秒ごとの中継の統計のログ |
-| `server/srv/chatsrv.h` | サーバーの各ファイルが共有する宣言 |
 | `server/Dockerfile`、`server/docker-compose.yml` | `just up` が作って動かす `scratch` イメージ |
 | `frontend/src/lib/moqtWire.ts`、`moqtClient.ts` | ワイヤーのコーデック。セッション、リクエストストリーム、名前空間の発見、履歴、GOAWAY |
 | `frontend/src/lib/moqtScreenWire.ts`、`moqtScreenClient.ts` | 画面共有とカメラの Track、別版、Track 切り替え |
