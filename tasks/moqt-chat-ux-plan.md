@@ -287,7 +287,7 @@ ever introduced, model it then.
   `example-skills:frontend-design` loaded for the visual work; component
   tests (badge count, cleared on open, Esc); screenshots (light, dark,
   phone, wide) saved under the SDD workspace for the report.
-- [ ] **Task 4: send progress in the client.** Writes on Object
+- [x] **Task 4: send progress in the client.** (done, see Results) Writes on Object
   boundaries with `onProgress`; abort-and-rethrow on failure; the three
   silent returns throw; `lib/sendProgress.ts` (window speed, stall to 0,
   `formatBitrate`, `formatBytes`) + tests. Extend
@@ -451,6 +451,46 @@ ever introduced, model it then.
   notification texts differ in capitalisation ("attachment too large"
   vs "Connection lost") — Task 5 rewrites the send texts, Task 6 aligns
   the rest.
+
+### Task 4: send progress in the client — done 2026-12-05
+
+- Commits `ffb16a9dd` and the fix commit after it (pushed).
+- Built: `sendMessage(text, attachments, onProgress?)`. An attachment
+  is written header first, then four chunk Objects per write
+  (`ATTACHMENT_WRITE_BATCH_CHUNKS`); `onProgress(sent, total)` after
+  each write, in data bytes, ending at `(total, total)`. The bytes on
+  the stream are unchanged (tests build the old single buffer
+  independently and compare). A failed write aborts the stream (not
+  awaited), never closes it, and rejects with `SendFailedError {sent,
+  total, cause}`; no transport throws `NotConnectedError` (three
+  formerly silent places, plus the Nostr path before the NIP-07
+  signature is requested). `lib/sendProgress.ts`: a rate window with
+  one baseline sample (`RATE_STALL_MS = 3000`: 3 s without a sample
+  reads 0), `formatBitrate` (`850 kbps`, `18.4 Mbps`, `1.20 Gbps`),
+  `formatBytes`, `formatProgress` (`12.3 / 48.0 MB · 26%`).
+- Why abort is safe (review, by reading both sides): a receiver closes
+  its whole session on a FIN inside an Object (`TRUNCATED_OBJECT`) but
+  drops a reset stream quietly; the hub forwards neither a FIN nor a
+  reset for a publisher's reset, subscribers see that stream stall.
+  The old `finally { close() }` could produce the FIN case.
+- Changed from the plan: the stall rule is "no sample for 3 s", not
+  "none in the 1 s window": on an uplink under ~480 kbps writes are
+  more than 1 s apart and the speed would have read 0 while the bar
+  moved.
+- Verified: `just js-check` green, 1557 unit tests. One review pass (1
+  spec gap + 2 Important + 6 Minor fixed: a false "sent" with no
+  transport on the Nostr path, the slow-link rate, digit and percent
+  formatting, an error class instead of string matching, missing
+  failure-path tests).
+- Not verified: in a real browser — whether `write()` resolves
+  gradually (a moving bar) or all at once, and that receivers survive a
+  sender dying mid-send. Task 5's e2e checks both.
+- Found, outside this plan (server side, existed before): the hub does
+  not release a relay entry when a publisher resets a relayed stream
+  while its session stays up. By code reading only. The new sender only
+  aborts when a write has already failed, so it does not make this
+  easier to reach. To be investigated after this plan; if another
+  member can be affected it is handled as a private security report.
 
 ## Decisions made without asking
 
