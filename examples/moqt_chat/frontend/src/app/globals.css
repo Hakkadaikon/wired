@@ -1641,25 +1641,94 @@ fieldset.tiles {
 	margin-right: var(--s-2);
 }
 
-/* The page's toast (toast.tsx): bottom centre, above the composer and the
-   phone's tabs (two control rows plus their padding); clicks pass through. */
-.toast {
+/* The page's toasts (toast.tsx): a stack of up to three, bottom centre,
+   above the composer and the phone's tabs (two control rows plus their
+   padding); clicks pass through the gaps. The two inner live regions stay
+   mounted and empty; display: contents keeps the stack one column. */
+.toasts {
 	position: fixed;
 	left: 50%;
 	bottom: calc(var(--control-h) * 2 + var(--s-5));
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	gap: var(--s-2);
+	width: min(28rem, 90vw);
+	transform: translateX(-50%);
 	pointer-events: none;
 	z-index: 4;
-	max-width: min(28rem, 90vw);
-	padding: var(--s-2) var(--s-3);
-	transform: translateX(-50%);
-	background: var(--ink);
-	color: var(--paper);
 }
 
-/* Empty: no box, but the live region stays in the tree. */
-.toast:empty {
-	padding: 0;
+.toasts__region {
+	display: contents;
+}
+
+/* One notification: paper in a 1px ink frame (the page's signage look),
+   the level told by the icon, its colour, an sr-only word and the edge. */
+.toast {
+	display: flex;
+	align-items: center;
+	gap: var(--s-2);
+	min-height: var(--control-h);
+	padding-left: var(--s-3);
+	border: 1px solid var(--ink);
+	background: var(--paper);
+	color: var(--ink);
+	pointer-events: auto;
+}
+
+.toast__icon {
+	display: flex;
+	flex: none;
+}
+
+.toast__text {
+	flex: 1;
+	padding-block: var(--s-2);
+	overflow-wrap: anywhere;
+}
+
+.toast[data-level="info"] {
+	border-left: var(--s-1) solid var(--primary);
+}
+
+.toast[data-level="info"] .toast__icon {
+	color: var(--primary-text);
+}
+
+.toast[data-level="warning"] {
+	border-left: var(--s-1) solid var(--warning);
+}
+
+.toast[data-level="warning"] .toast__icon {
+	color: var(--warning-text);
+}
+
+.toast[data-level="error"] {
+	border-left: var(--s-1) solid var(--danger);
+}
+
+.toast[data-level="error"] .toast__icon {
+	color: var(--danger-text);
+}
+
+/* 44px square (WCAG 2.5.5), the stack's only control. */
+.toast__close {
+	display: flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	align-self: stretch;
+	width: var(--control-h);
+	min-height: var(--control-h);
+	border: 0;
 	background: none;
+	color: var(--muted);
+	cursor: pointer;
+}
+
+.toast__close:hover {
+	color: var(--ink);
 }
 
 .peers .status__block {

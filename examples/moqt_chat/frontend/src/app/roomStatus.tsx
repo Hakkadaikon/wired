@@ -6,7 +6,6 @@ import { activeRoom } from "@/lib/roomLink";
 import { newlyRaised, nextParticipantId, timerLevel } from "@/lib/roomUi";
 import { useMoqtChatStore } from "@/stores/moqtChatStore";
 import { authorLabels } from "./rawNostrEvent";
-import { showToast } from "./toast";
 
 const nowSeconds = () => Date.now() / 1000;
 
@@ -26,7 +25,9 @@ export function Countdown({ ends }: { ends: number }) {
 	const seen = useRef(level);
 	useEffect(() => {
 		if (seen.current === "warn" && level === "danger" && left)
-			showToast("5 minutes left in this room");
+			useMoqtChatStore
+				.getState()
+				.notify("warning", "5 minutes left in this room");
 		seen.current = level;
 	}, [level, left]);
 	if (!left) return null;
@@ -54,7 +55,7 @@ export function useHandToasts(): void {
 				);
 				for (const pk of raised.filter((pk) => pk !== s.nostrPubkey)) {
 					const name = authorLabels(pk, s.nostrProfiles[pk] ?? {}).title;
-					showToast(`${name} raised their hand`);
+					s.notify("info", `${name} raised their hand`);
 				}
 			}),
 		[],
@@ -120,7 +121,10 @@ export function useIdTakenRetry(
 					l.end(); // the final screen, after a full teardown
 					return;
 				}
-				showToast(`${l.current} is in use in this room: joined as ${next}`);
+				s.notify(
+					"info",
+					`${l.current} is in use in this room: joined as ${next}`,
+				);
 				l.current = next;
 				s.setRoomClosed(null);
 				// connect() replaces the closed session itself (mic, audio and

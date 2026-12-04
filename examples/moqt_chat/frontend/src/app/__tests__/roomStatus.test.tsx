@@ -13,7 +13,10 @@ import {
 	useHandToasts,
 	useIdTakenRetry,
 } from "../roomStatus";
-import { showToast, Toast } from "../toast";
+import { Toast } from "../toast";
+
+const notify = (text: string) =>
+	useMoqtChatStore.getState().notify("info", text);
 
 beforeAll(() => {
 	(
@@ -26,6 +29,7 @@ afterEach(() => {
 	act(() => root?.unmount());
 	root = null;
 	document.body.innerHTML = "";
+	useMoqtChatStore.setState({ notifications: [], toasts: [] });
 	vi.useRealTimers();
 });
 
@@ -100,6 +104,7 @@ describe("useIdTakenRetry", () => {
 		expect(el.textContent).toContain(
 			"user3 is in use in this room: joined as user4",
 		);
+		expect(q(el, "toast")?.dataset.level).toBe("info");
 		for (const _ of ["user4", "user1", "user2"])
 			act(() => useMoqtChatStore.getState().setRoomClosed("id-taken"));
 		expect(rejoin).toHaveBeenCalledTimes(3);
@@ -183,22 +188,21 @@ describe("Countdown colour (D-37)", () => {
 
 	it("no toast when joining with under 5 min left, nor once past", () => {
 		vi.useFakeTimers({ now: T0 * 1000 });
-		showToast("start");
+		notify("start");
 		const el = render(
 			<>
 				<Toast />
 				<Countdown ends={T0 + 60} />
 			</>,
 		);
-		const toast = () => q(el, "toast")?.textContent;
-		expect(toast()).toBe("start");
+		expect(q(el, "toast")?.textContent).toBe("start");
 		for (let i = 0; i < 120; i++) {
 			act(() => vi.advanceTimersByTime(1000));
-			expect(toast()).not.toContain("5 minutes");
+			expect(el.textContent).not.toContain("5 minutes");
 		}
 	});
 
-	it("toasts once when 5 min are left", () => {
+	it("toasts a warning once when 5 min are left, stacked with others", () => {
 		vi.useFakeTimers({ now: T0 * 1000 });
 		const el = render(
 			<>
@@ -206,13 +210,19 @@ describe("Countdown colour (D-37)", () => {
 				<Countdown ends={T0 + 5 * 60 + 1} />
 			</>,
 		);
-		act(() => showToast("before"));
-		expect(q(el, "toast")?.textContent).toBe("before");
+		const fives = () =>
+			[...el.querySelectorAll<HTMLElement>('[data-testid="toast"]')].filter(
+				(t) => t.textContent?.includes("5 minutes left in this room"),
+			);
+		act(() => notify("before"));
+		expect(fives().length).toBe(0);
 		act(() => vi.advanceTimersByTime(2000));
-		expect(q(el, "toast")?.textContent).toBe("5 minutes left in this room");
-		act(() => showToast("after"));
+		expect(fives().length).toBe(1);
+		expect(fives()[0].dataset.level).toBe("warning");
+		act(() => notify("after"));
 		act(() => vi.advanceTimersByTime(1000));
-		expect(q(el, "toast")?.textContent).toBe("after");
+		expect(fives().length).toBe(1); // the crossing warned once
+		expect(el.textContent).toContain("after");
 	});
 });
 
@@ -243,18 +253,26 @@ describe("useHandToasts (D-23)", () => {
 				.setNostrProfile(peer, { displayName: "Alice" });
 		});
 		const el = render(<HandProbe />);
-		const toast = () => q(el, "toast")?.textContent;
-		act(() => showToast("start"));
+		const texts = () =>
+			[...el.querySelectorAll<HTMLElement>('[data-testid="toast"]')].map(
+				(t) => t.textContent,
+			);
+		act(() => notify("start"));
 		// Joining: hands already up (history replay) do not toast.
 		setPresence({ [me]: presence(me, false), [peer]: presence(peer, true) });
-		expect(toast()).toBe("start");
+		expect(texts()).toEqual(["start"]);
 		setPresence({ [me]: presence(me, true), [peer]: presence(peer, false) });
-		expect(toast()).toBe("start"); // our own raise
+		expect(texts()).toEqual(["start"]); // our own raise
 		setPresence({ [me]: presence(me, true), [peer]: presence(peer, true) });
-		expect(toast()).toBe("Alice raised their hand");
+		expect(texts()).toEqual(["start", "Alice raised their hand"]);
+		expect(q(el, "toast")?.dataset.level).toBe("info");
 		const anon = "d".repeat(64);
 		setPresence({ [anon]: presence(anon, false) });
 		setPresence({ [anon]: presence(anon, true) });
-		expect(toast()).toBe(`${shortNpub(anon)} raised their hand`);
+		expect(texts()).toEqual([
+			"start",
+			"Alice raised their hand",
+			`${shortNpub(anon)} raised their hand`,
+		]);
 	});
 });

@@ -1,43 +1,100 @@
 "use client";
 
-import { useEffect, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef } from "react";
+import {
+	type Notification,
+	type NotificationLevel,
+	toastLifetimeMs,
+} from "@/lib/notifications";
+import { useMoqtChatStore } from "@/stores/moqtChatStore";
+import { Icon, type IconName } from "./icons";
 
-export const TOAST_MS = 5000;
-
-// shortcut: one toast at a time (a newer one replaces it); queue them if
-// two events within TOAST_MS ever both need reading.
-let current: { text: string } | null = null;
-const listeners = new Set<() => void>();
-const emit = () => {
-	for (const l of listeners) l();
+const ICONS: Record<NotificationLevel, IconName> = {
+	info: "info",
+	warning: "alert",
+	error: "error",
 };
-const subscribe = (l: () => void) => {
-	listeners.add(l);
-	return () => listeners.delete(l);
-};
-const snapshot = () => current;
-const none = () => null;
 
-/** Shows text in the page's toast for TOAST_MS. */
-export function showToast(text: string): void {
-	current = { text };
-	emit();
+/** One toast: level icon, the text (with an sr-only severity word, so the
+ * level is not colour-alone), a close button. Hover or focus-within pauses
+ * its lifetime; leaving restarts the remainder. */
+function ToastItem({ t }: { t: Notification }) {
+	const dismissToast = useMoqtChatStore((s) => s.dismissToast);
+	const left = useRef(toastLifetimeMs(t.level));
+	const since = useRef(0);
+	const timer = useRef(0);
+	const paused = useRef(true);
+	const resume = useCallback(() => {
+		if (!paused.current) return;
+		paused.current = false;
+		since.current = Date.now();
+		timer.current = window.setTimeout(() => dismissToast(t.id), left.current);
+	}, [dismissToast, t.id]);
+	const pause = () => {
+		if (paused.current) return;
+		paused.current = true;
+		window.clearTimeout(timer.current);
+		left.current = Math.max(0, left.current - (Date.now() - since.current));
+	};
+	useEffect(() => {
+		resume();
+		return () => window.clearTimeout(timer.current);
+	}, [resume]);
+	return (
+		// biome-ignore lint/a11y/noStaticElementInteractions: hover/focus-within only pause the expiry timer; the interactive control is the button below
+		<div
+			className="toast"
+			data-testid="toast"
+			data-level={t.level}
+			onMouseEnter={pause}
+			onMouseLeave={resume}
+			onFocus={pause}
+			onBlur={resume}
+		>
+			<span className="toast__icon">
+				<Icon name={ICONS[t.level]} />
+			</span>
+			<span className="toast__text">
+				{t.level !== "info" && (
+					<span className="sr-only">
+						{t.level === "error" ? "Error:" : "Warning:"}
+					</span>
+				)}
+				{t.text}
+			</span>
+			<button
+				type="button"
+				className="toast__close"
+				aria-label="Dismiss notification"
+				onClick={() => dismissToast(t.id)}
+			>
+				<Icon name="x" />
+			</button>
+		</div>
+	);
 }
 
-/** The page's one toast: a polite live region, empty while nothing shows. */
+/** The page's toasts (at most three, the store's `toasts`), stacked in two
+ * ALWAYS-MOUNTED live regions -- polite for info, assertive for warning and
+ * error -- so screen readers announce insertions reliably. */
 export function Toast() {
-	const t = useSyncExternalStore(subscribe, snapshot, none);
-	useEffect(() => {
-		if (!t) return;
-		const h = window.setTimeout(() => {
-			current = null;
-			emit();
-		}, TOAST_MS);
-		return () => window.clearTimeout(h);
-	}, [t]);
+	const toasts = useMoqtChatStore((s) => s.toasts);
 	return (
-		<div className="toast" role="status" data-testid="toast">
-			{t?.text}
+		<div className="toasts">
+			<div className="toasts__region" role="status">
+				{toasts
+					.filter((t) => t.level === "info")
+					.map((t) => (
+						<ToastItem key={t.id} t={t} />
+					))}
+			</div>
+			<div className="toasts__region" role="alert">
+				{toasts
+					.filter((t) => t.level !== "info")
+					.map((t) => (
+						<ToastItem key={t.id} t={t} />
+					))}
+			</div>
 		</div>
 	);
 }

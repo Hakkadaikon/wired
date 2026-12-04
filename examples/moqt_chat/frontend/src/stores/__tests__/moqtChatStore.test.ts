@@ -19,6 +19,9 @@ describe("moqtChatStore", () => {
 		expect(s.masterVolume).toBe(1);
 		expect(s.peerVolumes).toEqual({});
 		expect(s.voiceQuality).toEqual({});
+		expect(s.notifications).toEqual([]);
+		expect(s.toasts).toEqual([]);
+		expect(s.notificationsSeenId).toBe(0);
 	});
 
 	it("holds which remote screen tile is maximized", () => {
