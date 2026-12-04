@@ -1,0 +1,351 @@
+# moqt_chat frontend: send progress, notifications, NIP-07 name — plan
+
+Status: reviewed (2026-12-04, one subagent pass: 4 blocking, 13 should-fix,
+all folded in below; see "Review log"). Implementation starts after the
+server-layers plan closes. Progress is filled in under "Results"; the SDD
+ledger is `.superpowers/sdd/moqt-chat-ux-plan/progress.md`.
+
+**Request (user, 2026-12-04):**
+
+1. While a file is being sent: a progress bar, the actual numbers, and the
+   transfer speed ("XX Mbps / XX Gbps"). A send that fails must be shown
+   in the page or as a notification.
+2. Notifications should be easier to read, and a notifications tab should
+   show when which notification happened. Design with the design skill.
+3. After a NIP-07 login the name becomes a truncated pubkey. Use the
+   profile's display name (the field the spec defines).
+
+**Scope:** `examples/moqt_chat/frontend/` and `examples/moqt_chat/e2e/`
+only. The server and the wire format do not change. Paths below are
+relative to `examples/moqt_chat/frontend/src/`.
+
+## What is there today (verified by the plan review)
+
+- **Send path.** `sendChatMessage` (`hooks/useMoqtChat.ts:393`) adds the
+  own message with `pending: true`, awaits `client.sendMessage`, then clears
+  `pending` or sets `failed` and `messageSendError = "message send failed"`.
+  `MoqtChatClient.#sendAttachment` (`lib/moqtClient.ts:1033`) concatenates
+  the header and every 15 KiB chunk Object into one `Uint8Array`;
+  `#sendUniStream` (`:1065`) does one `await writer.write(wire)` of up to
+  50 MiB, then `finally { await writer.close() }`. Nothing reports partial
+  progress. Three places return silently: `sendMessage` without a
+  transport (`:1012`), `#sendUniStream` without one (`:1066`), and
+  `sendChatMessage` without a client (`useMoqtChat.ts:406`). Compose is
+  disabled while disconnected, but the Retry button
+  (`app/sendState.tsx:15`) is not, so the silent paths are reachable.
+- **Failure display.** A generic `Notice` panel (`app/page.tsx:567`,
+  `:1521`) plus "Not sent" and Retry on the bubble (`role="alert"`). A
+  rejected file goes to the same `messageSendError` (`page.tsx:1582`).
+- **Toast.** `app/toast.tsx`: one at a time, 5 s, the newer replaces the
+  older, no level, no history, one always-mounted `role="status"` region.
+  Three callers, all in `app/roomStatus.tsx` (`:29`, `:57`, `:123`).
+- **Tabs.** `app/roomTabs.tsx`: `RoomView = "video" | "chat" | "people"`;
+  one `view` state (`page.tsx:1365`) drives the phone tabs and the tablet
+  drawer through CSS on `.room[data-view]`. No unread badge.
+- **NIP-07 name.** `login()` (`app/joinScreen.tsx:54`) does
+  `setNickname(shortNpub(pk))` then `lookupNostrName(pk)`; the resolved
+  profile never reaches the field. The value is saved to localStorage
+  (`lib/joinPrefs.ts`), sent once per session (`useMoqtChat.ts:1362`),
+  kept in `sessionArgsRef` for auto-reconnect (`:1182`, `:1216`, `:1247`)
+  and mirrored into the own `nicknames` entry (`:1195`). `profileFrom`
+  (`lib/nostr.ts:270`) reads `display_name`, then the deprecated
+  `displayName`, then `name`, each trimmed to 64 characters. Relays are
+  set by a mount effect (`page.tsx:1407`), so the lookup at login does go
+  out, except with an empty `?relays=` (e2e), where the resolver is a
+  no-op (`nostr.ts:336`).
+- **Gates.** `just js-check`: biome, `tsc --noEmit`, vitest, lizard CCN <=
+  10, Halstead frontend profile. `hooks/useMoqtChat.ts` is at its Halstead
+  cap (its own comment, `:302`): new logic goes into new modules.
+- **e2e.** `s15`, `s20` (byte-exact), `s24`, `s25` do not read the
+  nickname input, `data-testid="toast"`, the Notice text or
+  `message-retry`. Unit tests that will change: `app/__tests__/
+  joinScreen.test.tsx:280` (login sets the npub), `app/__tests__/
+  toast.test.tsx:44` (the newer toast replaces), `hooks/__tests__/
+  useMoqtChat.test.ts:512`, `lib/roomUi.ts:58`'s test.
+
+## Design
+
+### 1. Send progress
+
+- **Writes on Object boundaries.** `#sendAttachment` writes the stream
+  header, then the encoded chunk Objects four at a time (about 60 KiB),
+  awaiting each `writer.write`. No whole-attachment concatenation. The
+  bytes on the stream are the same as today's, so `s20` stays byte-exact,
+  and a send that stops never ends inside an Object.
+- **Progress is a per-call argument.** `sendMessage(text, attachments,
+  onProgress?: (sent: number, total: number) => void)`. `sent` is the sum
+  of the data lengths of the chunks written; `total` is the sum of the
+  attachments' byte lengths. `sendChatMessage` closes over the store's
+  message id; the client's wire message id stays internal. A throwing
+  `onProgress` is caught and ignored: it must not break the send loop.
+- **What "sent" means.** A resolved `writer.write` means the browser
+  accepted the bytes (its backpressure paces the loop); it is not the
+  receiver's acknowledgement, and `close()` may resolve later than 100%.
+  The UI says "sent". If the bar is observed to jump to 100% at once in
+  Chrome, record it under "Results" and only then add `writer.ready`.
+- **Failure handling in the stream.** `close()` only after every write
+  succeeded. On a failed write: `writer.abort(err).catch(() => {})`, then
+  rethrow the ORIGINAL error (today's `finally { close() }` would replace
+  it and put a FIN in the middle of the stream). All three silent returns
+  become throws (`not connected`).
+- **Speed.** `lib/sendProgress.ts` (pure): a sliding window over the last
+  ~1 s of `(time, sent)` samples gives bits per second; `formatBitrate`
+  prints `850 kbps`, `18.4 Mbps`, `1.20 Gbps` (decimal units, 3
+  significant digits); `formatBytes` prints `12.3 MB`. While a send is in
+  flight a 1 s tick recomputes the speed, so a stalled send drops to
+  `0 bps` instead of freezing at the last value.
+- **State.** Store: `sendProgress: Record<storeMessageId, {sent, total,
+  bps}>`, updated at most ~5 times a second (the last sample, 100%, always
+  passes), removed when the send settles. `ChatMessage` is unchanged.
+  The wiring lives in a new module (`lib/sendTracker.ts`), not in
+  `useMoqtChat.ts`.
+- **UI.** In the own pending bubble, under the attachments: a native
+  `<progress>` with an accessible name, then one line
+  `12.3 / 48.0 MB · 26% · 18.4 Mbps`. Text-only messages keep today's
+  spinner only.
+- **Failure display.** `sendChatMessage` maps the cause to a text:
+  `Not sent: not connected` / `Not sent: connection closed after 12.3 of
+  48.0 MB` / `Not sent: <reason>`. It raises an error notification
+  (toast + history) and the bubble keeps "Not sent" + Retry. The
+  `messageSendError` Notice panel is removed (it would be a third report
+  of the same failure). A rejected file raises a warning notification
+  with today's three texts.
+- **Not in scope:** receive-side progress, pause/resume, cancel, the
+  average speed after completion.
+
+### 2. Notifications
+
+- **Model.** `lib/notifications.ts` (pure) + a store slice:
+  `Notification = { id, at: number (ms), level: "info" | "warning" |
+  "error", text: string }`. `notify(level, text, {toast = true})`
+  appends (newest last, capped at 100, this page session only) and, unless
+  `toast: false`, shows a toast. `unread` = entries added since the
+  history was last visible.
+- **Where notifications come from.** Not from the ~20 call sites that set
+  error state. One subscriber (the pattern of `useHandToasts`,
+  `app/roomStatus.tsx:45`) watches VALUE CHANGES: an error field going
+  from empty to a text or from one text to another, and
+  `connectionState` edges. A repeated identical error (a bad chunk on
+  every frame, a reconnect loop) is therefore one notification.
+
+  | Source | Level | Toast | Note |
+  |---|---|---|---|
+  | 5 minutes left | warning | yes | existing toast |
+  | `<name>` raised their hand | info | yes | existing toast |
+  | id in use, joined as `<next>` | info | yes | existing toast |
+  | send failed (cause text) | error | yes | Notice panel removed |
+  | file rejected (3 texts) | warning | yes | was `messageSendError` |
+  | Nostr action failed (`nostrRoomSession.ts:332`) | error | yes | was `messageSendError` |
+  | connection lost | error | no | the panel with Rejoin stays |
+  | could not connect | error | no | the panel stays |
+  | reconnected | info | yes | new edge: disconnected -> connected after a first connect |
+  | microphone / playback blocked (`micError`) | error | no | panel stays |
+  | screen share error | error | no | panel stays |
+  | camera / file video error (`videoSection.tsx:109`) | error | no | its inline message stays |
+
+  Out: errors before joining (login, room picker) stay inline; "Room
+  ended" replaces the whole room view (`page.tsx:1523`), so there is no
+  history to open and it is not recorded.
+- **Toast.** Level icon and colour, the text, a close button that does
+  not take focus; up to three stacked (the oldest leaves). Two
+  always-mounted live regions, one `role="status"` (info) and one
+  `role="alert"` (warning, error); toasts are inserted into them, so
+  screen readers announce them. Lifetimes: info 5 s, warning 8 s, error
+  15 s at most (or until closed); a hovered or focused toast does not
+  expire. `data-testid="toast"` stays on each toast.
+- **History.** `RoomView` gains `"notices"`: the same single `view`
+  state. On phones it is a fourth tab with an unread badge; on wider
+  screens a bell button with the same badge in the room header sets
+  `view = "notices"`, which opens the list in the drawer the people rail
+  uses (Esc closes, as today). Unread is zero whenever `view ===
+  "notices"`. The list is newest first: time (`HH:MM:SS` in a `<time>`),
+  level icon, text. Empty state: "No notifications yet". Before joining
+  there is no bell; toasts only.
+- **Design.** The UI task loads `example-skills:frontend-design` and
+  works inside the existing visual language (globals.css tokens,
+  golden-ratio spacing, 44 px controls, BEM-ish classes, light and dark):
+  levels use `--primary`, `--warning`, `--danger` and their `-text`
+  tokens; no new colours.
+- **Not in scope:** OS notifications through the browser's Notification
+  API, persistence across reloads, filtering, join/leave notifications.
+
+### 3. NIP-07 name
+
+- **Spec.** NIP-01's kind 0 content has `name`, `about`, `picture`.
+  NIP-24 adds `display_name` ("an alternative, bigger name with richer
+  characters than `name`") and marks `displayName` as deprecated in favour
+  of `display_name`. So the name to show is `display_name`, else `name`;
+  the deprecated spelling is read only as a fallback. That is what
+  `profileFrom` already does. (From memory of the NIPs; the first task
+  re-reads NIP-24 from the nips repository and corrects this paragraph if
+  it differs.)
+- **Derived, not stored.** The nickname state holds only what the user
+  typed. Login no longer touches it. One pure function:
+
+  ```ts
+  // lib/nickname.ts
+  effectiveNickname(typed: string, pubkey: string | null,
+                    profile: NostrProfile | undefined): string
+  //  = typed.trim() || profile?.displayName || profile?.name
+  //    || (pubkey ? shortNpub(pubkey) : "")
+  ```
+
+  It is used for the value sent at join, at auto-reconnect and for the
+  own `nicknames` entry. The profile is always looked up by the CURRENT
+  `nostrPubkey`, so a late result for a key that was logged out, or for a
+  previous key, cannot leak: there is nothing to cancel.
+- **The field.** Shows what the user typed. While it is empty and the
+  logged-in profile has a name, the placeholder is that name
+  (`Alice (from your Nostr profile)`); otherwise `Nickname (optional)`.
+  Nothing is written into the field by the app, so clearing and retyping
+  works. When the user has typed a name while logged in, a one-line hint
+  under the field says the typed name is used and that clearing it uses
+  the profile name.
+- **Late resolve.** After joining, a subscriber on
+  `nostrProfiles[nostrPubkey]` recomputes the effective nickname; when it
+  changes it sends the nickname again (an ordinary chat Object; receivers
+  overwrite, `useMoqtChat.ts:361`), and updates `sessionArgsRef` and the
+  own `nicknames` entry, so an auto-reconnect does not send the old short
+  npub. This lives in a new module, not in `useMoqtChat.ts`'s body.
+- **Saved name.** Only the typed name is saved. On load, a saved value
+  with the short-npub shape (`npub1` + 6 characters + `…` + 4 characters)
+  is dropped, so the old wrong value goes away.
+- **Peers without a resolved profile** still see the short npub (today's
+  fallback), not `user1`.
+
+### Verification layer
+
+Plain TDD. With the nickname derived there is no state machine left; the
+send loop is sequential; the notification list is append-only behind one
+value-change subscriber. Each rule above is a row in a table test. The
+interleaving that would call for a model is a client instance being
+re-attached to a new transport mid-send; today a client is created per
+connect (`useMoqtChat.ts:304`) and loses its transport on close, and the
+"not connected" throw makes that case one unit test. If client reuse is
+ever introduced, model it then.
+
+## Global constraints
+
+- Checks through `nix develop -c just js-check` from the repo root
+  (biome, tsc, vitest, lizard CCN <= 10, Halstead frontend profile). One
+  build at a time (4 cores, 4 GB).
+- Tests first: pure logic in `lib/` with `__tests__/<name>.test.ts`;
+  components stay thin. Every new branch is covered.
+- New logic goes into new modules; `hooks/useMoqtChat.ts` only gains
+  call sites (Halstead cap).
+- No wire or server change. `s20` stays byte-exact.
+- Accessibility: `<progress>` with a name, always-mounted live regions,
+  buttons with `aria-label` and the unread count in text, 44 px touch
+  targets, visible focus, light and dark.
+- Labels in English (the page's language).
+- Implementers do not `git add` / `commit` / `push`.
+
+## Review focus
+
+1. A send that stalls or fails mid-way: the bar stops, the speed drops
+   to 0, the cause is shown once, Retry works, no progress entry leaks.
+2. A send while disconnected is reported, not swallowed (three places).
+3. A failed write never leaves a FIN inside an Object; the original
+   error is the one reported.
+4. A burst (hands raised, a reconnect loop, a bad chunk per frame):
+   three toasts at most, one notification per distinct error value, the
+   history capped at 100, no re-render per progress sample.
+5. NIP-07: a typed name is never overwritten; logout and a second login
+   with another key never show the first key's name; auto-reconnect
+   sends the current effective name.
+6. `s15`, `s20`, `s24`, `s25` still pass.
+
+## Tasks
+
+- [ ] **Task 1: NIP-07 nickname.** Re-read NIP-24 (nips repository) and
+  fix the Spec paragraph if needed. `lib/nickname.ts`
+  (`effectiveNickname`, `isShortNpubShape`) with a table test covering:
+  login -> resolve -> join; join before resolve -> late resolve (re-send,
+  `sessionArgsRef`, own entry); typed "Alice" + login + resolve; A ->
+  logout -> B; A -> logout -> late resolve(A); saved short npub dropped;
+  saved "Alice" + login. `app/joinScreen.tsx` (no `setNickname` at
+  login, placeholder, hint), `app/page.tsx`, `lib/joinPrefs.ts`, the
+  late-resolve subscriber in a new module called from
+  `hooks/useMoqtChat.ts`. Update `app/__tests__/joinScreen.test.tsx:280`.
+- [ ] **Task 2a: notification model and toast.** `lib/notifications.ts`
+  (append, cap 100, unread, lifetimes per level) + store slice + tests;
+  the toast component (levels, stack of three, close button, two live
+  regions, hover/focus pause); the three existing `showToast` callers use
+  `notify`. Update `app/__tests__/toast.test.tsx` (replacement becomes
+  stacking); no check dropped.
+- [ ] **Task 2b: error and connection notifications.** The value-change
+  subscriber for the table above (`micError` / `connectError` are hook
+  state: picked up by a page effect), "Reconnected"; remove the
+  `messageSendError` Notice panel and route rejected files and Nostr
+  action failures to `notify`; update `hooks/__tests__/
+  useMoqtChat.test.ts:512` and the `lib/roomUi.ts:58` test. Tests: a
+  repeated identical error is one notification; a changed text is a new
+  one; panel-backed errors do not toast.
+- [ ] **Task 3: notification history UI.** `RoomView` `"notices"`, the
+  tab and badge, the header bell, the list in the drawer, empty state,
+  unread cleared while visible; CSS with existing tokens;
+  `example-skills:frontend-design` loaded for the visual work; component
+  tests (badge count, cleared on open, Esc); screenshots (light, dark,
+  phone, wide) saved under the SDD workspace for the report.
+- [ ] **Task 4: send progress in the client.** Writes on Object
+  boundaries with `onProgress`; abort-and-rethrow on failure; the three
+  silent returns throw; `lib/sendProgress.ts` (window speed, stall to 0,
+  `formatBitrate`, `formatBytes`) + tests. Extend
+  `lib/__tests__/fakeWebTransport.ts` (writer `abort`, a write that fails
+  after N calls). Tests: progress monotonic and ends at total; the bytes
+  written equal the single-write version; a mid-way failure rejects with
+  the original error, `abort` called, `close` not called, bytes-sent
+  reported; a throwing `onProgress` does not break the send; send without
+  a transport rejects.
+- [ ] **Task 5: send progress UI and failure notices.**
+  `lib/sendTracker.ts` (throttle, 1 s tick, cleanup on settle), the store
+  field, the bar and numbers in the pending bubble, the cause mapping in
+  `sendChatMessage`, the error notification. e2e: `s20` records, with a
+  MutationObserver installed before the send, that a `<progress>`
+  appeared and its value rose, and still checks byte-exact delivery
+  (use a size where the send takes seconds); a failure scenario stops
+  the hub with SIGTERM (the `s21` path) during a large send and expects
+  the error toast, the history entry and Retry.
+- [ ] **Task 6: docs and final proof.** `frontend.md`, `e2e.md`; full
+  `just js-check`; e2e `s15`, `s20`, `s24`, `s25` and the failure
+  scenario; whole-change review; CI and the Pages deploy green; this
+  file closed.
+
+## Results
+
+(filled in as tasks land: commit, what was verified, what was observed)
+
+## Decisions made without asking
+
+Each with what it costs if wrong.
+
+- Receive-side progress, cancel and the after-completion average speed
+  are left out. Cost: one more task each; nothing here blocks them.
+- OS notifications (Notification API) are left out: a send that fails
+  while the tab is in the background is seen only on return (toast for
+  15 s, then the history and the "Not sent" bubble). Cost: one task
+  (permission prompt + `notify` hook).
+- Joins and leaves are not notified. Cost: two `notify` calls.
+- A typed nickname wins over the profile name, including one saved from
+  an earlier visit; the hint under the field says so. Cost: a user who
+  wants the profile name must clear the field once.
+- History is per page session, not saved. Cost: a storage slice.
+
+## Review log
+
+- 2026-12-04, plan review (general-purpose subagent, read-only against
+  the code). Blocking, all applied: B1 `finally { close() }` masks the
+  error and can FIN mid-Object -> abort and rethrow; B2 the progress key
+  was the wire id -> per-call `onProgress`; B3 slices vs. payload bytes ->
+  writes on Object boundaries; B4 the nickname reducer could not express
+  late results or reconnect -> derived `effectiveNickname`. Should-fix,
+  all applied: two more silent returns, stall-to-zero speed, drop the
+  average speed, value-change subscriber instead of call-site `notify`,
+  the missing sources (Nostr action, camera/file video), remove the
+  third report of a send failure, one `view` state for the history,
+  always-mounted live regions, fake WebTransport extensions, new modules
+  because of the Halstead cap, no lookup spinner hint, concrete e2e
+  (MutationObserver, SIGTERM), Task 2 split in two. Not verified by the
+  review: how the hub treats a FIN/RESET inside an Object, Chrome's
+  actual `write`/`close` resolve timing, NIP-24's exact text (Task 1
+  re-reads it), nickname ordering in history replay.
