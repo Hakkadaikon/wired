@@ -47,15 +47,14 @@ export function newlyRaised(
 
 type Retried = Pick<ChatMessage, "id" | "text" | "attachments">;
 
-/** A failed message's Retry: the error clears, the old bubble goes, and the
- * message is sent anew (the send adds its own pending bubble at once, so
- * there is never two while NIP-07 signs). */
+/** A failed message's Retry: the old bubble goes, and the message is sent
+ * anew (the send adds its own pending bubble at once, so there is never two
+ * while NIP-07 signs). The failure itself was reported as a notification. */
 export async function retryMessage(
 	m: Retried,
 	send: (text: string, attachments: ChatAttachment[]) => Promise<void>,
-	store: Pick<MoqtChatState, "setMessageSendError" | "removeMessage">,
+	store: Pick<MoqtChatState, "removeMessage">,
 ): Promise<void> {
-	store.setMessageSendError(null);
 	const attachments = (m.attachments ?? []).map((a) => ({
 		bytes: a.bytes,
 		mimeType: a.mimeType,

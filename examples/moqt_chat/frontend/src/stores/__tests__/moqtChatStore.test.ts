@@ -278,14 +278,6 @@ describe("resolveDisplayName", () => {
 		expect(useMoqtChatStore.getState().screenSharing).toBe(true);
 	});
 
-	it("sets and clears the message send error independently of other error state", () => {
-		useMoqtChatStore.getState().setMessageSendError("send failed");
-		expect(useMoqtChatStore.getState().messageSendError).toBe("send failed");
-		expect(useMoqtChatStore.getState().screenShareError).toBeNull();
-		useMoqtChatStore.getState().setMessageSendError(null);
-		expect(useMoqtChatStore.getState().messageSendError).toBeNull();
-	});
-
 	it("appends a chat message with no attachments (plain text, regression check)", () => {
 		useMoqtChatStore.getState().clearMessages();
 		const id = useMoqtChatStore.getState().addMessage({
@@ -373,7 +365,6 @@ describe("resolveDisplayName", () => {
 		expect(useMoqtChatStore.getState().screenShareError).toBe(
 			"getDisplayMedia was denied",
 		);
-		expect(useMoqtChatStore.getState().messageSendError).toBeNull();
 		useMoqtChatStore.getState().setScreenShareError(null);
 		expect(useMoqtChatStore.getState().screenShareError).toBeNull();
 	});

@@ -10,6 +10,7 @@ import {
 	NostrRoomSession,
 	nostrRoom,
 	PRESENCE_EVERY_MS,
+	reactTo,
 	republishPresence,
 	toggleMute,
 } from "@/hooks/nostrRoomSession";
@@ -28,6 +29,7 @@ import {
 import { ROOM_LIFETIME_S } from "@/lib/roomAuth";
 import { enterRoom } from "@/lib/roomLink";
 import { EMPTY_NOSTR_ROOM, useMoqtChatStore } from "@/stores/moqtChatStore";
+import { useNotificationsStore } from "@/stores/notificationsStore";
 
 // Fixed test-only keys.
 const HOST_SK = new Uint8Array(32).fill(1);
@@ -359,6 +361,28 @@ describe("NostrRoomSession hardening", () => {
 		await expect(fail.setHand(true)).rejects.toThrow("x");
 		expect(state().hand).toBe(false);
 		room.stop();
+	});
+
+	it("a failed Nostr action raises an error notification with a toast", async () => {
+		const fail = new NostrRoomSession({
+			nostr: {
+				publish: vi.fn().mockRejectedValue(new Error("x")),
+				subscribe: () => () => {},
+			},
+			sign,
+		});
+		nostrRoom.current = fail;
+		reactTo({ id: "e".repeat(64), pubkey: GUEST, kind: 1311 }, "+");
+		await vi.advanceTimersByTimeAsync(0);
+		const notices = useNotificationsStore.getState();
+		expect(notices.notifications).toHaveLength(1);
+		expect(notices.notifications[0]).toMatchObject({
+			level: "error",
+			text: "reaction failed",
+		});
+		expect(notices.toasts).toHaveLength(1);
+		nostrRoom.current = null;
+		useNotificationsStore.setState({ notifications: [], toasts: [] });
 	});
 
 	it("stop during start: no meeting, no peer watch, no presence timer", async () => {

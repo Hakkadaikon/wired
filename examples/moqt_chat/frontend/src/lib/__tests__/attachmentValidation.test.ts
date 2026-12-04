@@ -2,9 +2,22 @@ import { describe, expect, it } from "vitest";
 import {
 	ATTACHMENT_MAX_BYTES,
 	ATTACHMENT_MAX_COUNT,
+	attachmentRejectionText,
 	isAllowedAttachmentMimeType,
 	validateAttachmentCandidate,
 } from "../attachmentValidation";
+
+describe("attachmentRejectionText", () => {
+	// The exact user-facing texts (notified as warnings since task 2b;
+	// they were the messageSendError panel's texts before).
+	it.each([
+		["too-large", "attachment too large (max 50MB)"],
+		["too-many", "too many attachments (max 4)"],
+		["unsupported-type", "unsupported attachment type"],
+	] as const)("%s", (reason, text) => {
+		expect(attachmentRejectionText(reason)).toBe(text);
+	});
+});
 
 describe("isAllowedAttachmentMimeType", () => {
 	it("allows image/* and video/*", () => {

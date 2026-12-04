@@ -85,7 +85,6 @@ export type MoqtChatState = {
 	speaking: Record<string, boolean>; // per-sender speaking indicator; absent key renders as false
 	localSpeaking: boolean; // this client's own speaking indicator
 	noiseSuppressionEnabled: boolean; // RNNoise on/off (masthead "NS" toggle)
-	messageSendError: string | null; // text/attachment send error, independent of other error state
 	nostrPubkey: string | null; // own pubkey after NIP-07 login; null = chat in the extension-less format
 	nostrRelays: string[]; // read-only profile relays in effect; [] until the page sets them
 	nostrProfiles: Record<string, NostrProfile>; // pubkey -> kind 0 name/picture; absent = short npub + placeholder
@@ -123,7 +122,6 @@ export type MoqtChatState = {
 	setSpeaking: (id: string, speaking: boolean) => void;
 	setLocalSpeaking: (speaking: boolean) => void;
 	setNoiseSuppressionEnabled: (enabled: boolean) => void;
-	setMessageSendError: (msg: string | null) => void;
 	setNostrPubkey: (pubkey: string | null) => void;
 	setNostrRelays: (relays: string[]) => void;
 	setNostrProfile: (pubkey: string, profile: NostrProfile) => void;
@@ -163,7 +161,6 @@ export const useMoqtChatStore = create<MoqtChatState>((set, get) => ({
 		typeof window === "undefined"
 			? true
 			: noiseSuppressionDefault(window.location.search),
-	messageSendError: null,
 	nostrPubkey: null,
 	nostrRelays: [],
 	nostrProfiles: {},
@@ -282,7 +279,6 @@ export const useMoqtChatStore = create<MoqtChatState>((set, get) => ({
 	setLocalSpeaking: (localSpeaking) => set({ localSpeaking }),
 	setNoiseSuppressionEnabled: (noiseSuppressionEnabled) =>
 		set({ noiseSuppressionEnabled }),
-	setMessageSendError: (messageSendError) => set({ messageSendError }),
 	setNostrPubkey: (nostrPubkey) => set({ nostrPubkey }),
 	setNostrRelays: (nostrRelays) => set({ nostrRelays }),
 	// Bounded like ProfileResolver's cache: the oldest profile goes first.

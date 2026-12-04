@@ -88,6 +88,7 @@ import {
 	type MoqtChatState,
 	useMoqtChatStore,
 } from "@/stores/moqtChatStore";
+import { notify } from "@/stores/notificationsStore";
 import {
 	endNostrRoom,
 	NostrRoomSession,
@@ -414,10 +415,7 @@ export function moqtChatCallbacks(
 // extension-less format.
 export async function sendChatMessage(
 	client: Pick<MoqtChatClient, "sendMessage"> | null,
-	store: Pick<
-		MoqtChatState,
-		"addMessage" | "updateMessage" | "setMessageSendError" | "nostrPubkey"
-	>,
+	store: Pick<MoqtChatState, "addMessage" | "updateMessage" | "nostrPubkey">,
 	senderId: string,
 	text: string,
 	attachments: WireChatAttachment[],
@@ -451,7 +449,9 @@ export async function sendChatMessage(
 		} else await client.sendMessage(text, attachments);
 		store.updateMessage(id, { pending: false });
 	} catch {
-		store.setMessageSendError("message send failed");
+		// Event-like: every failed send notifies, even with the same text
+		// (lib/noticeEdges.ts). The bubble keeps "Not sent" + Retry.
+		notify("error", "message send failed");
 		store.updateMessage(id, { pending: false, failed: true });
 	}
 }

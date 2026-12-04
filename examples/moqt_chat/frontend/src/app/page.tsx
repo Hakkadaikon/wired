@@ -12,7 +12,7 @@ import { deletePost, reactTo, toggleHand } from "@/hooks/nostrRoomSession";
 import { useMoqtChat } from "@/hooks/useMoqtChat";
 import { useObjectUrl } from "@/hooks/useObjectUrl";
 import {
-	ATTACHMENT_MAX_BYTES,
+	attachmentRejectionText,
 	validateAttachmentCandidate,
 } from "@/lib/attachmentValidation";
 import { clearJoinPrefs, loadJoinPrefs, saveJoinPrefs } from "@/lib/joinPrefs";
@@ -54,6 +54,7 @@ import {
 	resolveDisplayName,
 	useMoqtChatStore,
 } from "@/stores/moqtChatStore";
+import { notify } from "@/stores/notificationsStore";
 import { Icon } from "./icons";
 import {
 	DEFAULT_RELAYS_TEXT,
@@ -61,6 +62,12 @@ import {
 	JoinScreen,
 	NostrAccount,
 } from "./joinScreen";
+import {
+	useConnectionNotices,
+	usePanelErrorNotice,
+	useStoreNotices,
+} from "./noticeFeed";
+import { RoomNotices } from "./notices";
 import { Badge, PeerBadges } from "./peerBadges";
 import {
 	authorLabels,
@@ -563,28 +570,6 @@ function VideoGrid({
 	);
 }
 
-/** Warning-sign panel: black panel, optional bold heading, light body. */
-function Notice({
-	title,
-	message,
-	children,
-}: {
-	title?: string;
-	message: string | null;
-	children?: React.ReactNode;
-}) {
-	if (!message) return null;
-	return (
-		<div className="notice" role="alert">
-			<p>
-				{title && <strong>{title}</strong>}
-				{message}
-			</p>
-			{children}
-		</div>
-	);
-}
-
 function Peers() {
 	const peers = useMoqtChatStore((s) => s.peers);
 	const voiceQuality = useMoqtChatStore((s) => s.voiceQuality);
@@ -1082,13 +1067,7 @@ function Compose({
 			existingCount,
 		);
 		if (!result.ok) {
-			onAttachmentRejected(
-				result.reason === "too-large"
-					? `attachment too large (max ${ATTACHMENT_MAX_BYTES / (1024 * 1024)}MB)`
-					: result.reason === "too-many"
-						? "too many attachments (max 4)"
-						: "unsupported attachment type",
-			);
+			onAttachmentRejected(attachmentRejectionText(result.reason));
 			return null;
 		}
 		return {
@@ -1359,11 +1338,16 @@ export default function Home() {
 	} = useMoqtChat();
 	const connectionState = useMoqtChatStore((s) => s.connectionState);
 	const screenSharing = useMoqtChatStore((s) => s.screenSharing);
-	const screenShareError = useMoqtChatStore((s) => s.screenShareError);
-	const messageSendError = useMoqtChatStore((s) => s.messageSendError);
 	const roomClosed = useMoqtChatStore((s) => s.roomClosed);
 	const [view, setView] = useState<RoomView>("video");
 	useHandToasts();
+	// The history entries behind the panels that stay (section 2's table):
+	// store-backed fields by subscription, hook state and the connection by
+	// render values (noticeFeed.ts explains why joined must come along).
+	useStoreNotices();
+	useConnectionNotices(joined, connectionState);
+	usePanelErrorNotice(whileOpen(roomClosed, connectError));
+	usePanelErrorNotice(micError);
 
 	// Switch to the chat screen once the connection is established.
 	useEffect(
@@ -1497,28 +1481,12 @@ export default function Home() {
 			</header>
 			<hr className="rule" />
 
-			<Notice
-				title="Connection lost"
-				message={lost ? "The session to the hub was closed." : null}
-			>
-				<button
-					type="button"
-					className="sign sign--outline"
-					onClick={() => void connect(url, participantId, pins, nickname)}
-				>
-					<Icon name="rejoin" />
-					Rejoin
-				</button>
-			</Notice>
-			<Notice
-				title="Could not connect"
-				message={whileOpen(roomClosed, connectError)}
+			<RoomNotices
+				lost={lost}
+				onRejoin={() => void connect(url, participantId, pins, nickname)}
+				connectError={whileOpen(roomClosed, connectError)}
+				micError={micError}
 			/>
-			<Notice message={micError} />
-			{/* Here, not in the stage: an auto-stop that removed the last share
-          tile also unmounts the share stage, and the message must stay. */}
-			<Notice message={screenShareError} />
-			<Notice message={messageSendError} />
 
 			{roomClosed ? (
 				<RoomClosed
@@ -1578,9 +1546,7 @@ export default function Home() {
 							onSend={(text, attachments) =>
 								void sendMessage(text, attachments)
 							}
-							onAttachmentRejected={(reason) =>
-								useMoqtChatStore.getState().setMessageSendError(reason)
-							}
+							onAttachmentRejected={(reason) => notify("warning", reason)}
 							state={connectionState}
 						/>
 					</RoomMain>

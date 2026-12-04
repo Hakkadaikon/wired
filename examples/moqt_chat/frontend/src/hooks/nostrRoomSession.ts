@@ -34,6 +34,7 @@ import {
 	type NostrRoom,
 	useMoqtChatStore,
 } from "@/stores/moqtChatStore";
+import { notify } from "@/stores/notificationsStore";
 
 /** NIP-53: presence SHOULD be refreshed; stale after PRESENCE_STALE_S. */
 export const PRESENCE_EVERY_MS = 60_000;
@@ -328,8 +329,9 @@ export const nostrRoom: { current: NostrRoomSession | null } = {
 	current: null,
 };
 
-const failed = (what: string) => () =>
-	useMoqtChatStore.getState().setMessageSendError(`${what} failed`);
+// Event-like (lib/noticeEdges.ts): every failed action notifies, even when
+// the text repeats.
+const failed = (what: string) => () => notify("error", `${what} failed`);
 
 export function toggleHand(): void {
 	const hand = !useMoqtChatStore.getState().nostrRoom.hand;

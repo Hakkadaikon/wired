@@ -15,6 +15,7 @@ import { activeRoom } from "@/lib/roomLink";
 import { retryMessage } from "@/lib/roomUi";
 import { createQualityWindow, qualityLevel } from "@/lib/voiceQuality";
 import { useMoqtChatStore } from "@/stores/moqtChatStore";
+import { useNotificationsStore } from "@/stores/notificationsStore";
 import {
 	addNostrMessage,
 	applyVoiceTapEvent,
@@ -469,17 +470,20 @@ describe("sendChatMessage", () => {
 		return {
 			addMessage: vi.fn(s.addMessage),
 			updateMessage: s.updateMessage,
-			setMessageSendError: vi.fn(),
 			nostrPubkey,
 		};
 	}
 	const msgs = () => useMoqtChatStore.getState().messages;
+	const notifications = () => useNotificationsStore.getState().notifications;
+	afterEach(() =>
+		useNotificationsStore.setState({ notifications: [], toasts: [] }),
+	);
 
 	it("does nothing when there is no client", async () => {
 		const store = fakeStore();
 		await sendChatMessage(null, store, "user1", "hi", []);
 		expect(store.addMessage).not.toHaveBeenCalled();
-		expect(store.setMessageSendError).not.toHaveBeenCalled();
+		expect(notifications()).toHaveLength(0);
 	});
 
 	it("on success, adds the message as own with no failed flag", async () => {
@@ -491,7 +495,7 @@ describe("sendChatMessage", () => {
 		await sendChatMessage(client, store, "user1", "hi", []);
 
 		expect(client.sendMessage).toHaveBeenCalledWith("hi", []);
-		expect(store.setMessageSendError).not.toHaveBeenCalled();
+		expect(notifications()).toHaveLength(0);
 		expect(store.addMessage).toHaveBeenCalledTimes(1);
 		const arg = msgs()[0];
 		expect(arg.senderId).toBe("user1");
@@ -500,10 +504,12 @@ describe("sendChatMessage", () => {
 		expect(arg.failed).toBeUndefined();
 	});
 
-	// I4 regression: sendMessage used to only set messageSendError on
-	// rejection, dropping the attempted text from the timeline entirely and
-	// leaving ChatMessage.failed / page.tsx's "Not sent" rendering dead code.
-	it("I4: on rejection, the message still appears in the timeline with failed: true", async () => {
+	// I4 regression: sendMessage used to only report the error on rejection,
+	// dropping the attempted text from the timeline entirely and leaving
+	// ChatMessage.failed / page.tsx's "Not sent" rendering dead code. Since
+	// task 2b the report is an error notification (toast + history), not the
+	// removed messageSendError panel.
+	it("I4: on rejection, an error notification with a toast, and the message stays in the timeline with failed: true", async () => {
 		const store = fakeStore();
 		const client = {
 			sendMessage: vi.fn().mockRejectedValue(new Error("transport gone")),
@@ -511,15 +517,34 @@ describe("sendChatMessage", () => {
 		};
 		await sendChatMessage(client, store, "user1", "hi", []);
 
-		expect(store.setMessageSendError).toHaveBeenCalledWith(
-			"message send failed",
-		);
+		expect(notifications()).toHaveLength(1);
+		expect(notifications()[0]).toMatchObject({
+			level: "error",
+			text: "message send failed",
+		});
+		expect(useNotificationsStore.getState().toasts).toHaveLength(1);
 		expect(store.addMessage).toHaveBeenCalledTimes(1);
 		const arg = msgs()[0];
 		expect(arg.senderId).toBe("user1");
 		expect(arg.text).toBe("hi");
 		expect(arg.own).toBe(true);
 		expect(arg.failed).toBe(true);
+	});
+
+	// Event-like, unlike the panel-backed error fields: two messages failing
+	// the same way are two events, so the identical text notifies each time.
+	it("a second send failing with the same text notifies again", async () => {
+		const store = fakeStore();
+		const client = {
+			sendMessage: vi.fn().mockRejectedValue(new Error("transport gone")),
+			sendNostrEvent: vi.fn(),
+		};
+		await sendChatMessage(client, store, "user1", "one", []);
+		await sendChatMessage(client, store, "user1", "two", []);
+		expect(notifications().map((n) => n.text)).toEqual([
+			"message send failed",
+			"message send failed",
+		]);
 	});
 
 	// A real signed event, as off the wire from the extension (plain JSON).
@@ -575,7 +600,11 @@ describe("sendChatMessage", () => {
 		const sign = vi.fn().mockResolvedValue(make());
 		await sendChatMessage(okClient(), store, "user1", "hi", [], nostr, sign);
 		expect(nostr.publish).not.toHaveBeenCalled();
-		expect(store.setMessageSendError).toHaveBeenCalled();
+		expect(notifications()).toHaveLength(1);
+		expect(notifications()[0]).toMatchObject({
+			level: "error",
+			text: "message send failed",
+		});
 		expect(msgs()[0].failed).toBe(true);
 	});
 
@@ -653,7 +682,7 @@ describe("sendChatMessage", () => {
 					nostr,
 					again.sign,
 				),
-			{ setMessageSendError: vi.fn(), removeMessage },
+			{ removeMessage },
 		);
 		// While NIP-07 signs: one bubble, the new pending one.
 		expect(msgs()).toMatchObject([{ pending: true }]);

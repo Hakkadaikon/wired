@@ -79,18 +79,17 @@ describe("retryMessage", () => {
 		attachments: [{ bytes, mimeType: "image/png", url: "blob:x" }],
 	};
 
-	it("clears the error, drops the failed bubble before the re-send adds its pending one, then re-sends text and attachments", async () => {
+	it("drops the failed bubble before the re-send adds its pending one, then re-sends text and attachments", async () => {
 		const order: string[] = [];
 		const send = vi.fn(async () => {
 			order.push("send");
 		});
 		const store = {
-			setMessageSendError: vi.fn((e: string | null) => order.push(`err:${e}`)),
 			removeMessage: vi.fn((id: number) => order.push(`rm:${id}`)),
 		};
 		await retryMessage(failed, send, store);
 		expect(send).toHaveBeenCalledWith("hi", [{ bytes, mimeType: "image/png" }]);
-		expect(order).toEqual(["err:null", "rm:7", "send"]);
+		expect(order).toEqual(["rm:7", "send"]);
 	});
 
 	it.each([
@@ -105,7 +104,7 @@ describe("retryMessage", () => {
 
 	it("a text-only message re-sends with no attachments", async () => {
 		const send = vi.fn(async () => {});
-		const store = { setMessageSendError: vi.fn(), removeMessage: vi.fn() };
+		const store = { removeMessage: vi.fn() };
 		await retryMessage({ id: 8, text: "t" }, send, store);
 		expect(send).toHaveBeenCalledWith("t", []);
 		expect(store.removeMessage).toHaveBeenCalledWith(8);

@@ -21,6 +21,18 @@ export type AttachmentRejectionReason =
 	| "too-large"
 	| "too-many"
 	| "unsupported-type";
+
+/** The user-facing text for a rejection, raised as a warning notification
+ * by Compose (page.tsx). */
+export function attachmentRejectionText(
+	reason: AttachmentRejectionReason,
+): string {
+	if (reason === "too-large")
+		return `attachment too large (max ${ATTACHMENT_MAX_BYTES / (1024 * 1024)}MB)`;
+	return reason === "too-many"
+		? `too many attachments (max ${ATTACHMENT_MAX_COUNT})`
+		: "unsupported attachment type";
+}
 export type AttachmentValidationResult =
 	| { ok: true }
 	| { ok: false; reason: AttachmentRejectionReason };
