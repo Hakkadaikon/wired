@@ -1,20 +1,21 @@
-/* moqt_chat's server rooms (examples/moqt_chat/server/room*.c; behaviour in
- * examples/moqt_chat/server.md). The example's sources are compiled into
- * this TU (they are not SDK sources, so run.c does not list them). */
+/* moqt_chat's server rooms (examples/moqt_chat/server/room/, gate/,
+ * nip05/, cli/; behaviour in examples/moqt_chat/server.md). The example's
+ * sources are compiled into this TU (they are not SDK sources, so run.c
+ * does not list them). */
 // clang-format off
-#include "../../examples/moqt_chat/server/room.c"
-#include "../../examples/moqt_chat/server/room_rules.c"
-#include "../../examples/moqt_chat/server/room_enter.c"
-#include "../../examples/moqt_chat/server/room_life.c"
-#include "../../examples/moqt_chat/server/room_hooks.c"
-#include "../../examples/moqt_chat/server/room_tap.c"
-#include "../../examples/moqt_chat/server/room_pend.c"
-#include "../../examples/moqt_chat/server/room_admit.c"
-#include "../../examples/moqt_chat/server/room_lobby.c"
-#include "../../examples/moqt_chat/server/room_lobby_flags.c"
-#include "../../examples/moqt_chat/server/room_nip05.c"
-#include "../../examples/moqt_chat/server/room_nip05_flags.c"
-#include "../../examples/moqt_chat/server/room_server.c"
+#include "../../examples/moqt_chat/server/room/chatroom.c"
+#include "../../examples/moqt_chat/server/room/chatroom_rules.c"
+#include "../../examples/moqt_chat/server/room/chatroom_enter.c"
+#include "../../examples/moqt_chat/server/room/chatroom_life.c"
+#include "../../examples/moqt_chat/server/gate/chatauth.c"
+#include "../../examples/moqt_chat/server/gate/chattap.c"
+#include "../../examples/moqt_chat/server/gate/chatpend.c"
+#include "../../examples/moqt_chat/server/gate/chatadmit.c"
+#include "../../examples/moqt_chat/server/gate/chatlobby.c"
+#include "../../examples/moqt_chat/server/cli/chatcfg_lobby.c"
+#include "../../examples/moqt_chat/server/nip05/chatnip05.c"
+#include "../../examples/moqt_chat/server/cli/chatcfg_nip05.c"
+#include "../../examples/moqt_chat/server/srv/chatsrv_rooms.c"
 // clang-format on
 #include "app/https/client/https_impl.h"
 #include "chatroom_fixtures.h"

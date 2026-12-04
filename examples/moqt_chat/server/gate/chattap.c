@@ -1,9 +1,9 @@
-/* moqt_chat rooms: the Object tap that sees the host's 30313 (room.h).
+/* moqt_chat rooms: the Object tap that sees the host's 30313 (room/chatroom.h).
  * Its BIP-340 budget is per room and tick (CHATROOM_TAP_VERIFY_CAP), apart
  * from admission's: a member spamming fake 30313s stalls only its own
  * room's host-end, never another room or the NIP-98 checks. */
 
-#include "room.h"
+#include "moqt_chat/server/room/chatroom.h"
 
 #define CHATROOM_MEETING_KIND 30313
 

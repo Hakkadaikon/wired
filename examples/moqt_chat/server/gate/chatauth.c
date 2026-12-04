@@ -1,5 +1,5 @@
 /* moqt_chat rooms: participant id claims and the authorize hooks
- * (room.h).
+ * (room/chatroom.h).
  *
  * Confinement, from the frontend's wire (moqtClient.ts): PUBLISH and
  * SUBSCRIBE name tracks "<id>" / "<id>/<kind>" in wired/moqt_chat/<room>,
@@ -7,7 +7,7 @@
  * hook first takes the room from the session's current membership of a
  * verifying or live room: a detached session grants nothing. */
 
-#include "room_lobby.h"
+#include "moqt_chat/server/gate/chatlobby.h"
 
 /* ----- participant ids ----- */
 

@@ -1,16 +1,16 @@
-/* moqt_chat's rooms in the server (room.h): the flags, the hub hooks and
- * the per-step work. --public-url is required: the NIP-98 "u" needs the
+/* moqt_chat's rooms in the server (room/chatroom.h): the flags, the hub hooks
+ * and the per-step work. --public-url is required: the NIP-98 "u" needs the
  * scheme and authority the hub never sees.
  *
  *   --public-url https://host:4433   the URL clients connect to (env
  *                                    WIRED_PUBLIC_URL when absent)
- *   --nip05-ca / --nip05-resolver / --nip05-e2e-pin  room_nip05_flags.c
+ *   --nip05-ca / --nip05-resolver / --nip05-e2e-pin  cli/chatcfg_nip05.c
  *   --room-lifetime / --room-alone-timeout / --room-empty-grace <seconds>
  *   --room-allow <domain|pubkey-hex>[,...]  only these may create
- *   --lobby-port <port>   room_lobby_flags.c */
+ *   --lobby-port <port>   cli/chatcfg_lobby.c */
 
-#include "moqt_chat.h"
-#include "room_lobby.h"
+#include "moqt_chat/server/gate/chatlobby.h"
+#include "moqt_chat/server/srv/chatsrv.h"
 
 static chatroom_table  chat_rooms_tab;
 static chatroom_nip05  chat_rooms_nip05;

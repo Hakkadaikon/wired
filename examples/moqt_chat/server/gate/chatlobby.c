@@ -1,8 +1,8 @@
-/* moqt_chat rooms: the lobby stats event and lobby sessions (room.h).
+/* moqt_chat rooms: the lobby stats event and lobby sessions (room/chatroom.h).
  * Pure: no side effect but the stored lobby_* fields in
  * chatroom_lobby_changed. */
 
-#include "room_lobby.h"
+#include "moqt_chat/server/gate/chatlobby.h"
 
 #include "common/fmt/fmt.h"
 

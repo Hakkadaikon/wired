@@ -9,7 +9,7 @@
 // participants; every client stays connected with no page errors.
 //
 // Each client stays under its room's namespace wired/moqt_chat/<room>/...,
-// and the hub confines every session to its own room (room_hooks.c).
+// and the hub confines every session to its own room (gate/chatauth.c).
 //
 //   just e2e-stability s26-rooms
 

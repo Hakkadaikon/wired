@@ -52,7 +52,7 @@ node e2e/run-voice-load-test.mjs \
   "$@" || rc=$?
 
 # The hub prints its relay-stats line (dg_sent=/dg_dropped=/dg_bad=,
-# relay.c chat_log_relay_stats) only at shutdown, so the gate must read
+# srv/chatsrv_relay.c chat_log_relay_stats) only at shutdown, so the gate must read
 # the log AFTER a clean stop.
 kill -TERM "$SERVER_PID" 2>/dev/null || true
 wait "$SERVER_PID" 2>/dev/null || true

@@ -1,6 +1,7 @@
-/* moqt_chat's access policy: the allowed Origins (rooms: room_server.c). */
+/* moqt_chat's access policy: the allowed Origins (rooms: srv/chatsrv_rooms.c).
+ */
 
-#include "moqt_chat.h"
+#include "moqt_chat/server/srv/chatsrv.h"
 
 /* draft-ietf-webtrans-http3-15 3.1 / RFC 6454: WIRED_ALLOWED_ORIGINS is a
  * comma-separated list of exact Origins (e.g. "https://a.example,https://

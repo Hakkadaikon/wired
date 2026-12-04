@@ -1,11 +1,11 @@
-/* moqt_chat's --lobby-port (moqt_chat.h): the lobby listener, as the
+/* moqt_chat's --lobby-port (srv/chatsrv.h): the lobby listener, as the
  * SDK's aux listener with CHATROOM_LOBBY_CONNS connections.
  *
  *   --lobby-port <port>   env WIRED_LOBBY_PORT when absent (the flag wins);
  *                         no lobby when neither is set */
 
-#include "moqt_chat.h"
-#include "room_lobby.h"
+#include "moqt_chat/server/gate/chatlobby.h"
+#include "moqt_chat/server/srv/chatsrv.h"
 
 /* A set but malformed lobby port, or the main port again. */
 static int chat_lobby_bad(const char* s, u16* port, u16 main_port) {

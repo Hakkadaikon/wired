@@ -1,8 +1,8 @@
-/* moqt_chat's TU-shared declarations: wired_server.c (CLI, hub setup and
- * the entry point), live.c (the live-fragment staging ring behind
- * send_uni2), relay.c (session counting, GOAWAY and relay stats),
- * access.c (Origin check) and room_server.c (rooms,
- * room.h). */
+/* moqt_chat's TU-shared declarations: main.c (CLI, hub setup and
+ * the entry point), live/chatlive.c (the live-fragment staging ring behind
+ * send_uni2), srv/chatsrv_relay.c (session counting, GOAWAY and relay stats),
+ * srv/chatsrv_origin.c (Origin check) and srv/chatsrv_rooms.c (rooms,
+ * room/chatroom.h). */
 #ifndef MOQT_CHAT_H
 #define MOQT_CHAT_H
 
@@ -28,7 +28,8 @@ void chat_goaway_setup(int argc, char** argv);
 /* One relay-stats line for hub, prefixed by label. */
 void chat_log_relay_stats(const wired_moqt_hub* hub, const char* label);
 
-/* Rooms (room_server.c): hub hooks and flags; dies without --public-url. */
+/* Rooms (srv/chatsrv_rooms.c): hub hooks and flags; dies without --public-url.
+ */
 void chat_rooms_setup(wired_moqt_hub* hub, int argc, char** argv);
 /* --lobby-port (or WIRED_LOBBY_PORT) into run's aux listener with
  * CHATROOM_LOBBY_CONNS connections; dies when malformed or main_port. */

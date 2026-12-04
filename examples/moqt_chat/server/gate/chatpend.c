@@ -1,7 +1,7 @@
 /* moqt_chat rooms: the CONNECT query, sessions before SETUP and the
- * GOAWAY URI (room.h). */
+ * GOAWAY URI (room/chatroom.h). */
 
-#include "room_lobby.h"
+#include "moqt_chat/server/gate/chatlobby.h"
 
 /* ----- the CONNECT query ----- */
 

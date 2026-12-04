@@ -1,7 +1,7 @@
-/* moqt_chat rooms: who may enter -- the join and create rules (room.h).
- * Pure: decide never changes the table. */
+/* moqt_chat rooms: who may enter -- the join and create rules
+ * (room/chatroom.h). Pure: decide never changes the table. */
 
-#include "room.h"
+#include "moqt_chat/server/room/chatroom.h"
 
 static wired_span chatroom_id(const chatroom* r) {
   return wired_span_of(r->id, CHATROOM_ID_LEN);
@@ -103,7 +103,7 @@ static int chatroom_allowed(const chatroom_table* t, const chatroom_who* w) {
 }
 
 /* NIP-05 local part [A-Za-z0-9._-] and domain [A-Za-z0-9.-]: no byte that
- * could leave the lookup URL's host or query (room_nip05.c). */
+ * could leave the lookup URL's host or query (nip05/chatnip05.c). */
 static int chatroom_one_of(u8 c, const char* set) {
   wired_span s = wired_span_cstr(set);
   return bytes_find(s, 0, c) < s.n;

@@ -1,8 +1,8 @@
 /* moqt_chat rooms: the lifecycle tick, the NIP-05 verdict and the host's
- * end (room.h). */
+ * end (room/chatroom.h). */
 
 #include "common/bytes/util/num.h"
-#include "room.h"
+#include "moqt_chat/server/room/chatroom.h"
 
 static int chatroom_verify_due(const chatroom* r, u64 now) {
   return r->state == CHATROOM_VERIFYING &&

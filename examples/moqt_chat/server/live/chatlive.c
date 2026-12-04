@@ -8,7 +8,7 @@
 
 #include "app/moqt/qraw/moqrawio.h"
 #include "app/webtransport/wtwire/wtwire.h"
-#include "moqt_chat.h"
+#include "moqt_chat/server/srv/chatsrv.h"
 #include "transport/conn/lifecycle/conntable/conntable.h"
 
 /* Per-session staging ring for live fragments: wired_server_wt_open_uni

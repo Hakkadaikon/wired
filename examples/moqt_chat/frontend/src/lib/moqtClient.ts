@@ -1,6 +1,6 @@
 // MOQT chat transport: wires the browser WebTransport API to the
 // draft-ietf-moq-transport-23 codec in moqtWire.ts, matching the fixed hub
-// protocol implemented by wired_server (examples/moqt_chat/server/wired_server.c,
+// protocol implemented by wired_server (examples/moqt_chat/server/main.c,
 // src/app/moqt/run/moqtrun.c). The draft is the WebTransport subprotocol
 // (6.2.1): the client offers only "moqt-23" and refuses a session that
 // negotiated anything else.
@@ -187,7 +187,7 @@ export const SUBGROUP_HEADER_TYPE = 0x70n;
 // fixed list.
 // ponytail: raise/replace with alias negotiation if the room needs more.
 /** How long a connect waits for the hub's SETUP: the room hub's own
- * deadline for ours (CHATROOM_SETUP_MS, examples/moqt_chat/server/room.h). */
+ * deadline for ours (CHATROOM_SETUP_MS, examples/moqt_chat/server/room/chatroom.h). */
 export const HUB_SETUP_TIMEOUT_MS = 5000;
 
 export const CANDIDATE_PARTICIPANT_IDS = ["user1", "user2", "user3", "user4"];

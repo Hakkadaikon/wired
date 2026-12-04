@@ -1,11 +1,11 @@
-/* moqt_chat rooms: the lobby (room_lobby.c; the track rule in
- * room_hooks.c, the --lobby-port flag in room_lobby_flags.c). A session on
+/* moqt_chat rooms: the lobby (gate/chatlobby.c; the track rule in
+ * gate/chatauth.c, the --lobby-port flag in cli/chatcfg_lobby.c). A session on
  * the lobby port asks CHATROOM_LOBBY_PATH, may subscribe to the status
  * track only, and is closed CHATROOM_LOBBY_MS after it opened. */
 #ifndef MOQT_CHAT_ROOM_LOBBY_H
 #define MOQT_CHAT_ROOM_LOBBY_H
 
-#include "room.h"
+#include "moqt_chat/server/room/chatroom.h"
 
 /* The lobby: a nostr-shaped (kind 20312) status event published on a
  * fixed track so a page outside any room can show hub occupancy. */
@@ -32,7 +32,7 @@ int chatroom_lobby_of(chatroom_table* t, const wired_wt_session* s);
 /* Appends " lobby=<opened> lobby_busy=<busy>" to line at n; the new length. */
 usz chatroom_lobby_log(char* line, usz cap, usz n, u64 opened, u64 busy);
 
-/* --- room_hooks.c --- */
+/* --- gate/chatauth.c --- */
 /* name is wired/moqt_chat/lobby "status", the one track a lobby session
  * may subscribe to. */
 int chatroom_lobby_track(const moqctl_ftn* name);

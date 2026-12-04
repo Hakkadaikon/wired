@@ -1,4 +1,4 @@
-/* moqt_chat rooms: the NIP-05 lookup flags (room.h).
+/* moqt_chat rooms: the NIP-05 lookup flags (room/chatroom.h).
  *
  *   --nip05-ca <pem>                 trust bundle (default
  *                                    /etc/ssl/certs/ca-certificates.crt)
@@ -12,7 +12,7 @@
 #include "common/platform/debug/debug.h"
 #include "common/platform/exit/exit.h"
 #include "common/platform/fio/fio.h"
-#include "room.h"
+#include "moqt_chat/server/room/chatroom.h"
 
 /* One decimal digit more of a port; past 65535 it stays out of range. */
 static u32 chat_port_step(u32 p, u8 c) {

@@ -110,7 +110,7 @@ usz roots = wired_https_load_trust(
 
 `wired_dnsstub_resolvconf_first_ns` は、最初の `nameserver` の行（IPv4 か IPv6）を取り、
 ポートを 53 にします。moqt_chat の `--nip05-ca`、`--nip05-resolver`、`--nip05-e2e-pin` の
-フラグ（`examples/moqt_chat/server/room_nip05_flags.c`）は、これらの呼び出しを
+フラグ（`examples/moqt_chat/server/cli/chatcfg_nip05.c`）は、これらの呼び出しを
 そのまま包んだものです。
 
 このクライアントが送るのは、ヘッダーが決まった GET だけです。DNS が返した最初の

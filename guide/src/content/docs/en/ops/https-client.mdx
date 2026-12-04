@@ -112,7 +112,7 @@ usz roots = wired_https_load_trust(
 `wired_dnsstub_resolvconf_first_ns` takes the first `nameserver` line
 (IPv4 or IPv6) and uses port 53. moqt_chat's `--nip05-ca`,
 `--nip05-resolver` and `--nip05-e2e-pin` flags
-(`examples/moqt_chat/server/room_nip05_flags.c`) wrap exactly these calls.
+(`examples/moqt_chat/server/cli/chatcfg_nip05.c`) wrap exactly these calls.
 
 The client sends only GET with fixed headers, uses only the first
 address, port 443 and TLS 1.3, and does not check revocation. The full

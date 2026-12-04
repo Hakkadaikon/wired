@@ -1,14 +1,14 @@
-/* moqt_chat rooms: the NIP-05 lookups (room.h). Each verifying room gets
- * one GET of https://<domain>/.well-known/nostr.json?name=<local> through
+/* moqt_chat rooms: the NIP-05 lookups (room/chatroom.h). Each verifying room
+ * gets one GET of https://<domain>/.well-known/nostr.json?name=<local> through
  * the SDK's HTTPS client (wired_https_*), stepped from on_step; only a 200
  * whose names[local] equals the room's host key verifies (NIP-05). The
  * room's copy of the identifier is already lowercased and limited to
- * [a-z0-9._-] @ [a-z0-9.-] (room_rules.c), so it is safe in the URL; the
- * host is checked again by the client's SSRF policy. */
+ * [a-z0-9._-] @ [a-z0-9.-] (room/chatroom_rules.c), so it is safe in the URL;
+ * the host is checked again by the client's SSRF policy. */
 
 #include "app/nostr/nip05/nip05json.h"
 #include "common/fmt/fmt.h"
-#include "room.h"
+#include "moqt_chat/server/room/chatroom.h"
 
 static usz chatroom_nip05_url(char* url, wired_span nip05, usz at) {
   wired_span domain = wired_span_of(nip05.p + at + 1, nip05.n - at - 1);

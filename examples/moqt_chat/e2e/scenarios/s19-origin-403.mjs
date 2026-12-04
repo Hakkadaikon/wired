@@ -1,5 +1,5 @@
 // S19 origin-403: the hub started with an Origin allow-list
-// (WIRED_ALLOWED_ORIGINS, wired_server.c's origin_allowed) answers a
+// (WIRED_ALLOWED_ORIGINS, main.c's origin_allowed) answers a
 // WebTransport CONNECT from any other Origin with 403
 // (draft-ietf-webtrans-http3-15 3.1). The same static page is loaded under
 // two Origins: http://127.0.0.1:<port> is on the list and must connect,

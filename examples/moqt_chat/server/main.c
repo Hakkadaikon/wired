@@ -22,7 +22,7 @@
 #define WIRED_MAIN /* this TU emits the libc memcpy/memset shim */
 #include "app/moqt/qraw/moqrawio.h"
 #include "common/platform/clock/mono.h"
-#include "moqt_chat.h"
+#include "moqt_chat/server/srv/chatsrv.h"
 
 /* Track aliases below this limit get the reliable relay; the rest stay
  * lossy. The chat tracks use aliases 0..3 -- one per entry of the
@@ -173,8 +173,8 @@ static void hub_setup(void) {
   g_hub.ssts_alg_n   = sizeof chat_ssts_algs / sizeof chat_ssts_algs[0];
 }
 
-/* Routes the WebTransport session callbacks to the hub (via relay.c's
- * counting wrappers for open/close). */
+/* Routes the WebTransport session callbacks to the hub (via
+ * srv/chatsrv_relay.c's counting wrappers for open/close). */
 static void hub_callbacks(wired_srvrun_opt* run) {
   run->wt_on_session      = chat_on_session;
   run->wt_session_ctx     = &g_hub;

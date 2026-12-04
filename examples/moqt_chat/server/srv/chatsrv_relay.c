@@ -1,8 +1,8 @@
 /* moqt_chat's session counting, graceful-restart GOAWAY and the periodic
  * relay-stats log line. */
 
-#include "moqt_chat.h"
-#include "room.h"
+#include "moqt_chat/server/room/chatroom.h"
+#include "moqt_chat/server/srv/chatsrv.h"
 
 /* Live/closed session counts for the relay-stats line: incremented and
  * decremented by the wrappers below, read by chat_log_relay_stats. */

@@ -27,7 +27,7 @@ import {
 	joinStabilityClient,
 } from "../lib/stabilityClient.mjs";
 
-// The hub's lookup lines (room_nip05.c): verified, the reason word and
+// The hub's lookup lines (nip05/chatnip05.c): verified, the reason word and
 // the wired_https_err word, the HTTP status.
 const LOOKUP = {
 	ok: "ok=1 why=ok err=none status=200",

@@ -2,17 +2,16 @@
  * namespace confinement, the async NIP-05 verdict and the room lifecycle.
  * The rules are described in examples/moqt_chat/server.md.
  *
- * room.c       reason tokens and codes, init, shared helpers
- * room_rules.c who may enter: join and create rules (pure)
- * room_enter.c enter, membership, detach, end
- * room_life.c  tick (due ends first, then time), NIP-05 verdict, host end
- * room_hooks.c id claims and the three authorize hooks
- * room_tap.c   the Object tap: the host's 30313
- * room_pend.c  the CONNECT query, pending sessions (SETUP timeout), GOAWAY
- * room_lobby.c the lobby (room_lobby.h): stats event, lobby sessions
- * room_admit.c the NIP-98 token at SETUP
- * room_nip05.c the NIP-05 lookups (wired_https_get, non-blocking)
- * room_nip05_flags.c the --nip05-* flags
+ * room/chatroom.c       reason tokens and codes, init, shared helpers
+ * room/chatroom_rules.c who may enter: join and create rules (pure)
+ * room/chatroom_enter.c enter, membership, detach, end
+ * room/chatroom_life.c  tick (due ends first, then time), NIP-05 verdict, host
+ * end gate/chatauth.c id claims and the three authorize hooks gate/chattap.c
+ * the Object tap: the host's 30313 gate/chatpend.c  the CONNECT query, pending
+ * sessions (SETUP timeout), GOAWAY gate/chatlobby.c the lobby
+ * (gate/chatlobby.h): stats event, lobby sessions gate/chatadmit.c the NIP-98
+ * token at SETUP nip05/chatnip05.c the NIP-05 lookups (wired_https_get,
+ * non-blocking) cli/chatcfg_nip05.c the --nip05-* flags
  *
  * Sessions are closed only through chatroom_table.close (wired_moqt_close in
  * the server, a recorder in the tests), so the logic never needs a hub. */
@@ -189,7 +188,7 @@ typedef struct {
   u64               lobby_opened; /* lobby sessions accepted */
 } chatroom_table;
 
-/* --- room.c, room_rules.c, room_enter.c --- */
+/* --- room/chatroom.c, room/chatroom_rules.c, room/chatroom_enter.c --- */
 void       chatroom_init(chatroom_table* t);
 wired_span chatroom_reason_token(chatroom_reason r);
 u32        chatroom_reason_code(chatroom_reason r);
@@ -234,7 +233,7 @@ int chatroom_recently_gone(const chatroom_table* t, wired_span id);
 /* Closes every member with why's reason, then frees the slot. */
 void chatroom_end(chatroom_table* t, chatroom* r, chatroom_end_why why);
 
-/* --- room_life.c --- */
+/* --- room/chatroom_life.c --- */
 void chatroom_tick(chatroom_table* t, u64 now_ms, u64 now_s);
 /* 1 while room slot is still verifying instance nonce. */
 int  chatroom_awaits(const chatroom_table* t, usz slot, u64 nonce);
@@ -245,7 +244,7 @@ int chatroom_host_news(
     const chatroom_table* t, const chatroom* r, int ended, u64 created_at);
 void chatroom_host(chatroom_table* t, chatroom* r, int ended, u64 created_at);
 
-/* --- room_hooks.c, room_tap.c (ctx = the table) --- */
+/* --- gate/chatauth.c, gate/chattap.c (ctx = the table) --- */
 int chatroom_claim(chatroom_table* t, wired_wt_session* s, wired_span id);
 int chatroom_authorize_ns(
     void*               ctx,
@@ -270,7 +269,7 @@ void chatroom_tap(
     wired_span        name,
     wired_span        payload);
 
-/* --- room_pend.c, room_admit.c --- */
+/* --- gate/chatpend.c, gate/chatadmit.c --- */
 /* --public-url as scheme://authority: one trailing '/' is dropped in place
  * (the CONNECT :path brings its own); 0 when a path, query or fragment is
  * left. */
@@ -305,7 +304,7 @@ usz chatroom_goaway_uri(
     char*                   out,
     usz                     cap);
 
-/* --- room_nip05.c --- */
+/* --- nip05/chatnip05.c --- */
 /* The whole lookup (DNS, TCP, TLS, HTTP), under CHATROOM_VERIFY_MS so a
  * slow host ends as a failed lookup, not as the room's own timeout. */
 #define CHATROOM_NIP05_TIMEOUT_MS 2500
@@ -335,7 +334,7 @@ typedef struct {
 } chatroom_nip05;
 
 /* --nip05-ca, --nip05-resolver, --nip05-e2e-pin and the timeout into c's
- * options (room_nip05_flags.c); dies on a bad flag, no trust anchor or no
+ * options (cli/chatcfg_nip05.c); dies on a bad flag, no trust anchor or no
  * name server. */
 void chatroom_nip05_flags(chatroom_nip05* c, int argc, char** argv);
 /* chatroom_ask_fn (ctx = the client): queues the lookup of slot. */

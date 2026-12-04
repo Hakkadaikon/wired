@@ -113,7 +113,7 @@ NAT の内側では、既定の経路のアドレスはプライベートアド�
 cert sha-256 fingerprint: b4:6d:57:7b:de:f6:70:d6:f1:f9:e9:91:c3:a3:6a:db:15:e8:7d:39:34:24:a4:54:89:ed:de:43:22:39:70:88
 ```
 
-証明書の有効期間の起点は UTC の日の始まりである(`day_start_secs`、`wired_server.c`)。同じ UTC の日に再起動してもフィンガープリントは変わらず、フロントエンドの自動再参加は同じハッシュを使い続ける。UTC の 0 時を過ぎるとフィンガープリントが変わるので、そのときは今の起動のログから写す。
+証明書の有効期間の起点は UTC の日の始まりである(`day_start_secs`、`main.c`)。同じ UTC の日に再起動してもフィンガープリントは変わらず、フロントエンドの自動再参加は同じハッシュを使い続ける。UTC の 0 時を過ぎるとフィンガープリントが変わるので、そのときは今の起動のログから写す。
 
 ## 3. ハブの上限
 
@@ -167,7 +167,7 @@ sequenceDiagram
 
 | 項目 | 値 |
 |---|---|
-| GOAWAY のタイムアウト | 2000 ms(`GOAWAY_TIMEOUT_MS`、`relay.c`)。過ぎても開いているセッションはハブが閉じる |
+| GOAWAY のタイムアウト | 2000 ms(`GOAWAY_TIMEOUT_MS`、`srv/chatsrv_relay.c`)。過ぎても開いているセッションはハブが閉じる |
 | SDK のドレイン | 5 秒(`SRVRUN_DRAIN_MS`) |
 | 再接続の間隔 | 1、2、4、8、10 秒(`reconnectDelayMs`、`useMoqtChat.ts`)。5 回で止める |
 
@@ -175,7 +175,7 @@ sequenceDiagram
 
 ## 5. ルーム
 
-ハブは最大 3 つのルームを持ち、1 つのルームに 4 人まで入れる。ルームは名前空間 `wired/moqt_chat/<room>/...` で、ハブはセッションをそのルームの中に閉じ込める([MoQT の使い方 2.3](wire.md#23-ルームへの閉じ込め))。コードは `server/room*.c` にあり、`server/room.h` の先頭にファイルの分担がある。
+ハブは最大 3 つのルームを持ち、1 つのルームに 4 人まで入れる。ルームは名前空間 `wired/moqt_chat/<room>/...` で、ハブはセッションをそのルームの中に閉じ込める([MoQT の使い方 2.3](wire.md#23-ルームへの閉じ込め))。コードは `server/room/`、`server/gate/`、`server/nip05/` にあり、`server/room/chatroom.h` の先頭にファイルの分担がある。
 
 ### 5.1 作成と参加
 
@@ -233,7 +233,7 @@ moqt rooms: admitted=5 refused malformed-auth=0 ... room-full=1 id-taken=1 ... l
 
 ### 5.4 NIP-05 の確認
 
-ハブは作成のたびに、SDK の HTTPS クライアント(`wired_https_get`)で `https://<ドメイン>/.well-known/nostr.json?name=<ローカル部>` を 1 回取りに行く(`server/room_nip05.c`)。ローカル部とドメインは小文字にし、使える文字を限ってから URL に入れる(5.1)。
+ハブは作成のたびに、SDK の HTTPS クライアント(`wired_https_get`)で `https://<ドメイン>/.well-known/nostr.json?name=<ローカル部>` を 1 回取りに行く(`server/nip05/chatnip05.c`)。ローカル部とドメインは小文字にし、使える文字を限ってから URL に入れる(5.1)。
 
 | 項目 | 内容 |
 |---|---|

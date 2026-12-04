@@ -164,7 +164,7 @@ dbgsrcs=$(printf '%s\n' "$srcs" | grep -v '^src/common/platform/sys/sys\.c$' \
     done
     echo
     # every .c of an example dir is one program (an example may be split)
-    ex_srcs() { find examples/"$1" -maxdepth 1 -name '*.c' | sort | tr '\n' ' ' | sed 's/ $//'; }
+    ex_srcs() { find examples/"$1" -name '*.c' | sort | tr '\n' ' ' | sed 's/ $//'; }
     echo "# the SDK archive and the example server built against it."
     echo "build build/libwired.a: ar $libobjs"
     echo "build examples/word_list/wired_server: cc_freestanding_bin \$"
@@ -237,7 +237,7 @@ dbgsrcs=$(printf '%s\n' "$srcs" | grep -v '^src/common/platform/sys/sys\.c$' \
     echo "# lint: one stamp per src/**.c and examples/**/*.c (just lint runs it"
     echo "# in the devShell)."
     stamps=""
-    for f in $srcs $(find examples -mindepth 2 -maxdepth 3 -name '*.c' | sort); do
+    for f in $srcs $(find examples -mindepth 2 -maxdepth 4 -name '*.c' | sort); do
         echo "build build/lint/${f%.c}.stamp: tidy $f"
         stamps="$stamps build/lint/${f%.c}.stamp"
     done

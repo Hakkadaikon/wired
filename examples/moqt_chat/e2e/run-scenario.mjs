@@ -54,7 +54,7 @@ const serverArgs = (rooms) => [
 		? ["--qlog", path.join(evidenceDir, "server.qlog")]
 		: []),
 	// --server-cc=cubic|bbr|newreno forwards to the server's own --cc (cc_algo_of in
-	// wired_server.c); absent leaves the server on its default (cubic).
+	// main.c); absent leaves the server on its default (cubic).
 	...(serverCc !== "" ? ["--cc", serverCc] : []),
 ];
 // --server-cpu-quota=N starves the SERVER alone to N% of one core (systemd

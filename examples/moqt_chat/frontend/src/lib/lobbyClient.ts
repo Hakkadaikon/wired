@@ -1,5 +1,5 @@
 // The lobby viewer: one short WebTransport session to the hub's lobby port
-// (examples/moqt_chat/server/room_lobby.h) that SUBSCRIBEs the status track
+// (examples/moqt_chat/server/gate/chatlobby.h) that SUBSCRIBEs the status track
 // and reads its single kind-20312 event.
 
 import {

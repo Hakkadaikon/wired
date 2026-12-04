@@ -31,11 +31,11 @@ if [ -n "${WT_SESSIONS:-}" ]; then
 fi
 # freestanding: every src file must compile with no libc at all (the product
 # constraint). Also the base of the example binaries (plus -DWIRED_DEBUG).
-CFLAGS="$TARGET $ISAFLAGS -ffreestanding -fno-stack-protector -fno-builtin -nostdlib -static $WARNFLAGS $CONNFLAGS -Isrc"
+CFLAGS="$TARGET $ISAFLAGS -ffreestanding -fno-stack-protector -fno-builtin -nostdlib -static $WARNFLAGS $CONNFLAGS -Isrc -Iexamples"
 # hosted test: -mbranches-within-32B-boundaries works around this host's
 # Cascade Lake JCC erratum, which otherwise swings test runtime ~40% on
 # code-placement luck and makes perf comparisons between commits meaningless.
-TESTFLAGS="$WARNFLAGS $CONNFLAGS $JCCFLAGS -Isrc -Itests"
+TESTFLAGS="$WARNFLAGS $CONNFLAGS $JCCFLAGS -Isrc -Itests -Iexamples"
 # test-san (CI only, too slow for the dev loop): the same unity test with
 # ASan + UBSan, so a stack/global/heap out-of-bounds access or UB aborts the
 # run at the faulting line (a stack canary would only catch a write that
@@ -68,5 +68,5 @@ TIDYCHECKS="-*,cert-*,bugprone-*,clang-analyzer-*,-bugprone-easily-swappable-par
 # Cognitive complexity <= 4 for every function: the tree's maximum when the
 # limit was set (`just cognitive` reports every score).
 TIDYCONFIG="{CheckOptions: {readability-function-cognitive-complexity.Threshold: 4}}"
-TIDYFLAGS="$TARGET -ffreestanding -nostdlib -fno-builtin -Isrc"
+TIDYFLAGS="$TARGET -ffreestanding -nostdlib -fno-builtin -Isrc -Iexamples"
 export CC ROOMFLAG ROOMCONNFLAG CFLAGS SANCFLAGS TESTFLAGS SANTESTFLAGS FUZZFLAGS TIDYCHECKS TIDYCONFIG TIDYFLAGS
