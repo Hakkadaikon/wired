@@ -257,7 +257,7 @@ ever introduced, model it then.
 
 ## Tasks
 
-- [ ] **Task 1: NIP-07 nickname.** Re-read NIP-24 (nips repository) and
+- [x] **Task 1: NIP-07 nickname.** (done, see Results) Re-read NIP-24 (nips repository) and
   fix the Spec paragraph if needed. `lib/nickname.ts`
   (`effectiveNickname`, `isShortNpubShape`) with a table test covering:
   login -> resolve -> join; join before resolve -> late resolve (re-send,
@@ -313,7 +313,33 @@ ever introduced, model it then.
 
 ## Results
 
-(filled in as tasks land: commit, what was verified, what was observed)
+### Task 1: NIP-07 nickname — done 2026-12-05
+
+- Commits `55aa3d6df`, `2805758` (pushed).
+- Spec check: NIP-24 and NIP-01 were fetched from the nips repository;
+  the plan's reading holds (`display_name` first, `displayName` is
+  deprecated, `name` is the fallback). Quotes are in the SDD report.
+- Built: `lib/nickname.ts` (`effectiveNickname`, `isShortNpubShape`,
+  placeholder and hint text), `lib/nicknameSync.ts` (announces at connect
+  and re-sends when the effective name changes), `joinScreen.tsx` (login
+  no longer writes the field; placeholder shows the profile name, or the
+  short npub while the profile is unresolved; a hint when a typed name
+  overrides the profile), `joinPrefs.ts` (a saved short npub is dropped).
+- Changed from the plan: `sessionArgsRef.nickname` keeps the typed value
+  and the effective name is re-derived from the store at every
+  (re)connect, instead of rewriting the ref on a late resolve. The review
+  judged this better: a rewritten ref would later be treated as typed.
+  The default placeholder keeps today's text ("Shown instead of your
+  participant id"); the plan's "Nickname (optional)" is the label.
+- Verified: `just js-check` green, 1378 unit tests; one review pass
+  (spec OK; 2 Important + 3 Minor fixed: a stale own name after
+  logout + rejoin, no test on the connect call site, the hint inside
+  the label, the unresolved placeholder, a weak test).
+- Not verified: in a real browser or by e2e (no scenario reads the
+  nickname field; s22/s24/s25 read peer labels and are unaffected by
+  reading their code). Task 6 runs them.
+- Known limit, unchanged: after a logout, peers keep showing the old
+  name, because an empty nickname cannot be sent without a wire change.
 
 ## Decisions made without asking
 
