@@ -1,7 +1,7 @@
 /* moqt_chat rooms: enter, membership, detach and end (room/chatroom.h). */
 
 #include "common/fmt/fmt.h"
-#include "moqt_chat/server/room/chatroom.h"
+#include "moqt_chat/server/room/chatroom_impl.h"
 
 static const char* const chatroom_whys[CHATROOM_END_N] = {
     "", "nip05", "host", "lifetime", "alone", "empty"};

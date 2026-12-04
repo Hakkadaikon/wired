@@ -504,7 +504,9 @@ static void test_chatroom_event_port(void) {
   CHECK(chr_events == 8 && wired_cstr_eq(chr_ev_what, "end"));
   CHECK(wired_cstr_eq(chr_ev_tail, "host") && chr_ev_slot == 0);
   chr_t.rooms.ports.event = 0; /* silent */
-  chr_enter(CHR_S(5), chr_create(CHR_RC, chrfx_pk3, "c@d3.example", 0));
+  CHECK(
+      chr_enter(CHR_S(5), chr_create(CHR_RC, chrfx_pk3, "c@d3.example", 0)) ==
+      CHATROOM_R_NONE);
   CHECK(chr_events == 8);
 }
 

@@ -55,6 +55,9 @@ static int chatpend_query_ok(wired_span path) {
 
 /* ----- session kinds ----- */
 
+#define CHATPEND_SETUP_MS 5000 /* a room session must send SETUP by then */
+#define CHATLOBBY_MS 10000     /* a lobby session is closed by then */
+
 /* One kind: how long it may stay pending and how its timeout closes. A
  * room session is refused setup-timeout (counted); a lobby session gets
  * a plain uncounted NO_ERROR close with an empty reason. */
@@ -62,17 +65,21 @@ static const struct {
   u64             timeout_ms;
   int             refuse;
   chatroom_reason reason;
-} chatpend_rules[] = {
+} chatpend_rules[CHATPEND_KIND_N] = {
     [CHATPEND_ROOM]  = {CHATPEND_SETUP_MS, 1, CHATROOM_R_SETUP_TIMEOUT},
     [CHATPEND_LOBBY] = {CHATLOBBY_MS, 0, CHATROOM_R_NONE}};
+_Static_assert(
+    sizeof chatpend_rules / sizeof chatpend_rules[0] == CHATPEND_KIND_N,
+    "one rule per chatpend_kind");
 
 /* A room path's kind, the lobby's, or CHATPEND_NONE: the lobby port
  * serves only the lobby. */
+_Static_assert(CHATPEND_ROOM == 1, "chatpend_query_ok's 1 is CHATPEND_ROOM");
 static chatpend_kind chatpend_path_kind(wired_span path, int lobby_port) {
   if (lobby_port) {
     return chatlobby_path(path) ? CHATPEND_LOBBY : CHATPEND_NONE;
   }
-  return (chatpend_kind)chatpend_query_ok(path); /* 1 is CHATPEND_ROOM */
+  return (chatpend_kind)chatpend_query_ok(path);
 }
 
 /* ----- pending sessions ----- */

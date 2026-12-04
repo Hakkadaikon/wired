@@ -187,7 +187,7 @@ export const SUBGROUP_HEADER_TYPE = 0x70n;
 // fixed list.
 // ponytail: raise/replace with alias negotiation if the room needs more.
 /** How long a connect waits for the hub's SETUP: the room hub's own
- * deadline for ours (CHATPEND_SETUP_MS, examples/moqt_chat/server/gate/chatgate.h). */
+ * deadline for ours (CHATPEND_SETUP_MS, examples/moqt_chat/server/gate/chatpend.c). */
 export const HUB_SETUP_TIMEOUT_MS = 5000;
 
 export const CANDIDATE_PARTICIPANT_IDS = ["user1", "user2", "user3", "user4"];

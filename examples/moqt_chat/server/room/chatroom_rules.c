@@ -1,7 +1,7 @@
 /* moqt_chat rooms: who may enter -- the join and create rules
  * (room/chatroom.h). Pure: decide never changes the table. */
 
-#include "moqt_chat/server/room/chatroom.h"
+#include "moqt_chat/server/room/chatroom_impl.h"
 
 static wired_span chatroom_id(const chatroom* r) {
   return wired_span_of(r->id, CHATROOM_ID_LEN);

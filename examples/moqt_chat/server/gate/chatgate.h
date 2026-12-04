@@ -20,10 +20,7 @@
 #include "moqt_chat/server/room/chatroom.h"
 
 #define CHATPEND_PATH_MAX 256   /* :path with ?room=<22>&host=<64>: ~100 */
-#define CHATPEND_SETUP_MS 5000  /* a session must send SETUP by then */
 #define CHATGATE_TOKEN_MAX 1024 /* the frontend's TOKEN_MAX_BYTES */
-/* BIP-340 verifications per tick (CPU DoS on the one loop thread). */
-#define CHATGATE_VERIFY_CAP 8
 /* What chatpend_goaway_uri adds to --goaway-uri: ?room=<22>&host=<64>. */
 #define CHATPEND_GOAWAY_EXTRA (6 + CHATROOM_ID_LEN + 6 + CHATROOM_HOST_LEN)
 
@@ -32,10 +29,9 @@
  * (gate/chatlobby.c; the track rule in gate/chatauth.c, the --lobby-port
  * flag in cli/chatcfg_lobby.c). A session on the lobby port asks
  * CHATLOBBY_PATH, may subscribe to the status track only, and is closed
- * CHATLOBBY_MS after it opened. */
+ * CHATLOBBY_MS (gate/chatpend.c's kind table) after it opened. */
 #define CHATLOBBY_KIND 20312
 #define CHATLOBBY_ALIAS 1000
-#define CHATLOBBY_MS 10000
 #define CHATLOBBY_CONNS 4
 #define CHATLOBBY_PATH "/?lobby=1"
 #define CHATLOBBY_NS "lobby"
@@ -45,7 +41,12 @@
 /* What a pending session is, from its CONNECT path and port. The kind
  * indexes chatpend.c's rule table: how long it may stay pending and how
  * its timeout closes. */
-typedef enum { CHATPEND_NONE = 0, CHATPEND_ROOM, CHATPEND_LOBBY } chatpend_kind;
+typedef enum {
+  CHATPEND_NONE = 0,
+  CHATPEND_ROOM,
+  CHATPEND_LOBBY,
+  CHATPEND_KIND_N
+} chatpend_kind;
 
 /* A session between CONNECT and SETUP: its :path, for the token's "u".
  * A lobby session (CHATPEND_LOBBY) stays here until closed at
@@ -91,8 +92,6 @@ void chatpend_opened(
     chatgate* g, wired_wt_session* s, wired_span path, int lobby_port);
 /* The session is gone: forget its path, detach it. */
 void chatpend_closed(chatgate* g, const wired_wt_session* s);
-/* s's pending kind; CHATPEND_NONE when s is not pending. */
-chatpend_kind chatpend_kind_of(chatgate* g, const wired_wt_session* s);
 /* The GOAWAY URI for s: uri plus ?room=&host= of its room; uri alone
  * when s is in no room. The length written. */
 usz chatpend_goaway_uri(
@@ -111,7 +110,6 @@ u32 chatadmit_session(
     wired_span*         reason);
 
 /* --- gate/chatauth.c (ctx = the gate) --- */
-int chatauth_claim(chatroom_table* t, wired_wt_session* s, wired_span id);
 int chatauth_authorize_ns(
     void*               ctx,
     wired_wt_session*   s,
@@ -140,8 +138,6 @@ void chattap_tap(
 /* --- gate/chatlobby.c (pure) --- */
 /* The lobby's kind-20312 status event body; 0 when it does not fit cap. */
 usz chatlobby_event(char* out, usz cap, u32 open, u32 people, u64 now_s);
-/* path is exactly CHATLOBBY_PATH. */
-int chatlobby_path(wired_span path);
 /* Appends " lobby=<opened> lobby_busy=<busy>" to line at n; the new
  * length. */
 usz chatlobby_log(char* line, usz cap, usz n, u64 opened, u64 busy);

@@ -2,7 +2,7 @@
  * (gate/chatgate.h). Pure: no side effect anywhere. */
 
 #include "common/fmt/fmt.h"
-#include "moqt_chat/server/gate/chatgate.h"
+#include "moqt_chat/server/gate/chatgate_impl.h"
 
 usz chatlobby_event(char* out, usz cap, u32 open, u32 people, u64 now_s) {
   usz n = wired_snprintf(

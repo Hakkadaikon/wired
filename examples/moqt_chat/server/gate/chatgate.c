@@ -2,6 +2,9 @@
 
 #include "moqt_chat/server/gate/chatgate_impl.h"
 
+/* BIP-340 verifications per tick (CPU DoS on the one loop thread). */
+#define CHATGATE_VERIFY_CAP 8
+
 void chatgate_init(chatgate* g) {
   bytes_memset(g, 0, sizeof *g);
   chatroom_init(&g->rooms);

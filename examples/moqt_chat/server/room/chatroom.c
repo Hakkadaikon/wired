@@ -1,7 +1,7 @@
 /* moqt_chat rooms: the reason table, init, stats and shared helpers
  * (room/chatroom.h). */
 
-#include "moqt_chat/server/room/chatroom.h"
+#include "moqt_chat/server/room/chatroom_impl.h"
 
 /* wire.md: the close reason tokens the frontend branches on. */
 static const char* const chatroom_tokens[CHATROOM_R_N] = {

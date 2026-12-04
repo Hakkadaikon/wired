@@ -7,7 +7,7 @@
  * hook first takes the room from the session's current membership of a
  * verifying or live room: a detached session grants nothing. */
 
-#include "moqt_chat/server/gate/chatgate.h"
+#include "moqt_chat/server/gate/chatgate_impl.h"
 
 /* ----- participant ids ----- */
 
@@ -84,7 +84,8 @@ static int chatauth_take_id(
   return 1;
 }
 
-int chatauth_claim(chatroom_table* t, wired_wt_session* s, wired_span id) {
+static int chatauth_claim(
+    chatroom_table* t, wired_wt_session* s, wired_span id) {
   chatroom*        r = 0;
   chatroom_member* m = chatroom_member_of(t, s, &r);
   u8               k = chatauth_id_index(id);

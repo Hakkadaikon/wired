@@ -2,7 +2,7 @@
  * die messages are the server's contract (server.md); the lobby and
  * NIP-05 flags are parsed by cli/chatcfg_lobby.c and cli/chatcfg_nip05.c. */
 
-#include "moqt_chat/server/cli/chatcfg.h"
+#include "moqt_chat/server/cli/chatcfg_impl.h"
 
 /* --cc cubic|bbr|newreno: parsed into WIRED_CC_ALGO_* for
  * wired_srvrun_obs.cc_algo; any other name is a usage error. */
@@ -57,7 +57,10 @@ static int chatcfg_url_clean(wired_span s) {
          bytes_find(s, 0, '#') == s.n;
 }
 
-int chatcfg_public_url_ok(char* url) {
+/* --public-url as scheme://authority: one trailing '/' is dropped in
+ * place (the CONNECT :path brings its own); 0 when a path, query or
+ * fragment is left. */
+static int chatcfg_public_url_ok(char* url) {
   usz n = wired_cstr_len(url);
   if (n && url[n - 1] == '/') {
     url[n - 1] = 0;

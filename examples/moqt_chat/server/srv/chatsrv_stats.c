@@ -43,7 +43,7 @@ static void chatsrv_stats_tail(char* line, usz cap, const chatsrv* v) {
  * label is "moqt relay: " at shutdown and "moqt relay(10s): " from the
  * periodic on_step timer -- one format, so log-scraping regexes match
  * both. */
-void chatsrv_log_stats(const chatsrv* v, const char* label) {
+static void chatsrv_log_stats(const chatsrv* v, const char* label) {
   char line[1024]; /* label (<=17) + 25 field labels (~300 chars) + 25
                       u64s at 20 digits (500) + newline/NUL = ~820 worst
                       case; 1024 keeps headroom */
@@ -69,7 +69,7 @@ static usz chatsrv_stats_room_count(
 }
 
 /* The admission counters: admitted, then refusals per reason token. */
-void chatsrv_log_rooms(const chatsrv* v) {
+static void chatsrv_log_rooms(const chatsrv* v) {
   char                  line[512];
   usz                   n;
   wired_srvrun_wt_usage use;

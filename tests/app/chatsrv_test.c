@@ -91,8 +91,8 @@ static void test_chatcfg_room_secs(void) {
   CHECK(chatcfg_room_secs(1, none, "--room-lifetime") == 0);
   CHECK(chatcfg_room_secs(3, argv, "--room-lifetime") == 60000);
   CHECK(chatcfg_room_secs(3, bad, "--room-lifetime") == 0);
-  CHECK(chatsrv_room_ms(0, 1234) == 1234);
-  CHECK(chatsrv_room_ms(5000, 1234) == 5000);
+  CHECK(chatsrv_rooms_ms(0, 1234) == 1234);
+  CHECK(chatsrv_rooms_ms(5000, 1234) == 5000);
 }
 
 void test_chatsrv(void) {

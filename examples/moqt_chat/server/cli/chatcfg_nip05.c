@@ -8,7 +8,7 @@
  *   --nip05-e2e-pin 127.x.x.x:port   e2e tests only: every lookup connects
  *                                    here (the host must resolve to it) */
 
-#include "moqt_chat/server/cli/chatcfg.h"
+#include "moqt_chat/server/cli/chatcfg_impl.h"
 
 /* One decimal digit more of a port; past 65535 it stays out of range. */
 static u32 chatcfg_port_step(u32 p, u8 c) {

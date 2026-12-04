@@ -27,21 +27,8 @@ typedef struct {
   wired_https_opt nip05; /* --nip05-*; srv adds the timeout and body */
 } chatcfg;
 
-/* argv and environ into *cfg; dies with a usage message on bad input. */
+/* argv and environ into *cfg; dies with a usage message on bad input.
+ * The sub-parses the cli's files share are in cli/chatcfg_impl.h. */
 void chatcfg_parse(int argc, char** argv, chatcfg* cfg);
-
-/* --public-url as scheme://authority: one trailing '/' is dropped in
- * place (the CONNECT :path brings its own); 0 when a path, query or
- * fragment is left. */
-int chatcfg_public_url_ok(char* url);
-
-/* --lobby-port (or WIRED_LOBBY_PORT; the flag wins): 1-65535 other than
- * main_port, else dies; 0 when neither is set. */
-u16 chatcfg_lobby_port(int argc, char** argv, u16 main_port);
-
-/* --nip05-ca, --nip05-resolver and --nip05-e2e-pin into o's trust, ns
- * and pin (the trust store is static storage in cli/chatcfg_nip05.c);
- * dies on a bad flag, no trust anchor or no name server. */
-void chatcfg_nip05_parse(int argc, char** argv, wired_https_opt* o);
 
 #endif

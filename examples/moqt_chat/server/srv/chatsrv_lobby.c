@@ -20,7 +20,7 @@ static int chatsrv_lobby_diff(const chatsrv* v, u32 open, u32 people) {
   return !v->lobby_sent || v->lobby_open != open || v->lobby_people != people;
 }
 
-int chatsrv_lobby_changed(chatsrv* v, u32 open, u32 people) {
+static int chatsrv_lobby_changed(chatsrv* v, u32 open, u32 people) {
   int changed = chatsrv_lobby_diff(v, open, people);
   if (changed) {
     v->lobby_sent   = 1;

@@ -24,19 +24,12 @@ void chatsrv_goaway_init(chatsrv* v, const char* uri);
 void chatsrv_goaway_step(chatsrv* v);
 
 /* --- srv/chatsrv_stats.c --- */
-/* One relay-stats line, prefixed by label. */
-void chatsrv_log_stats(const chatsrv* v, const char* label);
-/* One line of the admission counters (with the relay-stats line). */
-void chatsrv_log_rooms(const chatsrv* v);
 /* The 10 s stats pair (relay line, then rooms line) when due and moved. */
 void chatsrv_stats_step(chatsrv* v, u64 now_ms);
 
 /* --- srv/chatsrv_lobby.c --- */
 /* port (when set) into run's aux listener with CHATLOBBY_CONNS. */
 void chatsrv_lobby_setup(wired_srvrun_opt* run, u16 port);
-/* 1 and stores (open, people) when first called or they differ from the
- * last stored values. */
-int chatsrv_lobby_changed(chatsrv* v, u32 open, u32 people);
 /* Re-publishes the lobby status event when the counts changed. */
 void chatsrv_lobby_publish(chatsrv* v, u64 now_s);
 

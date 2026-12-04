@@ -4,7 +4,7 @@
  *   --lobby-port <port>   env WIRED_LOBBY_PORT when absent (the flag wins);
  *                         no lobby when neither is set */
 
-#include "moqt_chat/server/cli/chatcfg.h"
+#include "moqt_chat/server/cli/chatcfg_impl.h"
 
 /* A set but malformed lobby port, or the main port again. */
 static int chatcfg_lobby_bad(const char* s, u16* port, u16 main_port) {

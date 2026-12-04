@@ -2,7 +2,7 @@
  * end (room/chatroom.h). */
 
 #include "common/bytes/util/num.h"
-#include "moqt_chat/server/room/chatroom.h"
+#include "moqt_chat/server/room/chatroom_impl.h"
 
 static int chatroom_verify_due(const chatroom* r, u64 now) {
   return r->state == CHATROOM_VERIFYING &&
