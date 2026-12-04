@@ -3,6 +3,7 @@ import {
 	bitsPerSecond,
 	formatBitrate,
 	formatBytes,
+	formatBytesOf,
 	formatProgress,
 	RATE_STALL_MS,
 	RATE_WINDOW_MS,
@@ -189,5 +190,18 @@ describe("formatProgress", () => {
 
 	it("nothing sent yet", () => {
 		expect(formatProgress(0, 1000)).toBe("0.00 / 1.00 kB · 0%");
+	});
+});
+
+// The failure text's byte pair ("connection closed after 12.3 of 48.0 MB"):
+// the same numbers as formatProgress, joined by "of" and without the percent.
+describe("formatBytesOf", () => {
+	it.each([
+		[12_300_000, 48_000_000, "12.3 of 48.0 MB"],
+		[500_000, 48_000_000, "0.50 of 48.0 MB"],
+		[0, 48_000_000, "0.00 of 48.0 MB"],
+		[12, 480, "12 of 480 B"],
+	])("%s of %s -> %s", (sent, total, text) => {
+		expect(formatBytesOf(sent, total)).toBe(text);
 	});
 });

@@ -1484,6 +1484,48 @@ textarea {
 	object-fit: contain;
 }
 
+/* Send progress: a flat thin band in the page's hairline language -- the
+ * --primary fill on the --line track, no radius, no gloss (the WebKit and
+ * Firefox pseudo-elements each need the explicit flat styling). The numbers
+ * line keeps tabular figures so the digits do not jitter per sample; its two
+ * no-wrap segments let the speed wrap whole at 390 px. */
+.message__progress {
+	grid-column: 2 / -1;
+	display: flex;
+	flex-direction: column;
+	gap: var(--s-1);
+}
+
+.message__progress progress {
+	appearance: none;
+	width: 100%;
+	height: 0.25rem;
+	border: 0;
+	background: var(--line);
+}
+
+.message__progress progress::-webkit-progress-bar {
+	background: var(--line);
+}
+
+.message__progress progress::-webkit-progress-value {
+	background: var(--primary);
+}
+
+.message__progress progress::-moz-progress-bar {
+	background: var(--primary);
+}
+
+.message__progress-text {
+	display: flex;
+	flex-wrap: wrap;
+	font-variant-numeric: tabular-nums;
+}
+
+.message__progress-text > span {
+	white-space: pre;
+}
+
 .message__failed {
 	grid-column: 1 / -1;
 	display: flex;

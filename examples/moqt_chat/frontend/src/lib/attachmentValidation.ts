@@ -28,10 +28,10 @@ export function attachmentRejectionText(
 	reason: AttachmentRejectionReason,
 ): string {
 	if (reason === "too-large")
-		return `attachment too large (max ${ATTACHMENT_MAX_BYTES / (1024 * 1024)}MB)`;
+		return `Attachment too large (max ${ATTACHMENT_MAX_BYTES / (1024 * 1024)} MB)`;
 	return reason === "too-many"
-		? `too many attachments (max ${ATTACHMENT_MAX_COUNT})`
-		: "unsupported attachment type";
+		? `Too many attachments (max ${ATTACHMENT_MAX_COUNT})`
+		: "Unsupported attachment type";
 }
 export type AttachmentValidationResult =
 	| { ok: true }

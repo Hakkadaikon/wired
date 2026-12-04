@@ -103,7 +103,7 @@ E2E_RNNOISE=1 just e2e-stability s9-survivor-hears-rejoin
 | `s17-video-join-keyframe` | 画面共有の途中から見た参加者が、次のキーフレームを待たずにデコードする |
 | `s18-discovery` | 参加者の一覧が、ポーリングではなく名前空間の発見に従う |
 | `s19-origin-403` | `WIRED_ALLOWED_ORIGINS` にない Origin からの CONNECT が 403 になる |
-| `s20-attachment-1mb` | 1 MB の画像がハブをバイト単位で一致して通る |
+| `s20-attachment-1mb` | 既定 16 MB の画像がハブをバイト単位で一致して通り、送信側の進捗バーが単調に増えて、届いたあとに消える |
 | `s21-sigterm-goaway` | SIGTERM でハブが GOAWAY を送り、クライアントが移る |
 | `s22-camera` | カメラ、背景のぼかしと画像、mp4、途中参加、停止を Chrome の偽のカメラで確かめる |
 | `s23-voice-stream` | データグラムが使えないとき、音声を単方向ストリームで送って届く |
@@ -115,6 +115,7 @@ E2E_RNNOISE=1 just e2e-stability s9-survivor-hears-rejoin
 | `s28-room-timers` | 短くした時間でルームが終わる。1 人だけ(`alone`)、全員が去ってからの猶予(`empty`。そのあとリンクで来た参加者は `room-ended`)、寿命(`lifetime`)。メンバーは `room-ended` の終わりの画面を出す |
 | `s29-room-nip05` | ハブの HTTPS クライアントが Node と OpenSSL のフィクスチャで NIP-05 を確かめ、ルームが開く。別の鍵を返すドメイン、302 を返すドメイン、答えないドメイン、信頼しない CA の証明書のドメイン、名前の合わない証明書のドメインの作成は `nip05-unverified` で終わる。答えないときは 2.5 秒の打ち切りで終わる。ハブのログの `why` と `err` の語も確かめる。その間も、すでに開いているルームの 2 人は接続を保ち、メッセージが届く |
 | `s30-lobby` | ハブを `--lobby-port 4434` で起動し、参加画面の Rooms と Talking を確かめる。空のハブで `Rooms 0/3` と `Talking 0/12` を出す。ルームを 1 つ作ってから `visibilitychange` を送ると、取り直して `Rooms 1/3` と `Talking 1/12` を出す。ハブの統計の行の `lobby=` が 2 以上になる |
+| `s31-send-failure-notice` | 大きい添付の送信中にハブを SIGTERM すると、送信側に「Not sent:」のエラートーストと Notices の履歴の行、バブルの Retry が出て、進捗バーは残らない。再起動後の Retry で添付がバイト単位で一致して届く。送信中のタブを閉じても受信側は接続を保ち、そのあとのメッセージが届く |
 
 ハブが SETUP の時点でセッションを閉じたとき(`room-full`、`no-such-room`、`no-room-slots`)に Chrome 146 のレンダラーが SEGV で落ちる問題は、ハブが入室を決めるまで自分の SETUP を送らず、クライアントがハブの SETUP を待ってからリクエストを開くことで直した。いま残る失敗は Chrome のブラウザープロセスの起動の失敗で、ハーネスは 1 回だけ起動をやり直す(`stabilityClient.mjs` の `launchChrome`)。
 

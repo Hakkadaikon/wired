@@ -89,14 +89,26 @@ export function formatBytes(n: number): string {
 	return formatScaled(n, BYTE_UNITS);
 }
 
+/** "12.3<sep>48.0 MB": both numbers in the unit of the total. */
+function bytePair(sent: number, total: number, sep: string): string {
+	const s = sanitize(sent);
+	const t = sanitize(total);
+	const u = unitIndexOf(t, BYTE_UNITS);
+	const div = 1000 ** u;
+	return `${scaledText(s / div, u === 0)}${sep}${scaledText(t / div, u === 0)} ${BYTE_UNITS[u]}`;
+}
+
 /** "12.3 / 48.0 MB · 26%": both numbers in the unit of the total, the
  * percentage floored (integer-scaled first, so 29/100 is 29%, not a float
  * drift's 28%), 100% only when sent === total. */
 export function formatProgress(sent: number, total: number): string {
 	const s = sanitize(sent);
 	const t = sanitize(total);
-	const u = unitIndexOf(t, BYTE_UNITS);
-	const div = 1000 ** u;
 	const pct = s === t ? 100 : Math.min(99, Math.floor((s * 100) / t));
-	return `${scaledText(s / div, u === 0)} / ${scaledText(t / div, u === 0)} ${BYTE_UNITS[u]} · ${pct}%`;
+	return `${bytePair(sent, total, " / ")} · ${pct}%`;
+}
+
+/** "12.3 of 48.0 MB": the failure text's byte pair (sendFailureText). */
+export function formatBytesOf(sent: number, total: number): string {
+	return bytePair(sent, total, " of ");
 }

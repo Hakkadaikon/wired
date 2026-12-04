@@ -8,12 +8,12 @@ import {
 } from "../attachmentValidation";
 
 describe("attachmentRejectionText", () => {
-	// The exact user-facing texts (notified as warnings since task 2b;
-	// they were the messageSendError panel's texts before).
+	// The exact user-facing texts (notified as warnings since task 2b),
+	// capitalised like the page's other notifications (task 5).
 	it.each([
-		["too-large", "attachment too large (max 50MB)"],
-		["too-many", "too many attachments (max 4)"],
-		["unsupported-type", "unsupported attachment type"],
+		["too-large", "Attachment too large (max 50 MB)"],
+		["too-many", "Too many attachments (max 4)"],
+		["unsupported-type", "Unsupported attachment type"],
 	] as const)("%s", (reason, text) => {
 		expect(attachmentRejectionText(reason)).toBe(text);
 	});

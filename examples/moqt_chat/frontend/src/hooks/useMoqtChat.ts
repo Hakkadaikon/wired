@@ -64,7 +64,8 @@ import {
 } from "@/lib/screenSharePipeline";
 import { screenTap } from "@/lib/screenTap";
 import { type DrawableFrame, drawFrameInto } from "@/lib/screenTileSize";
-import { requireConnected } from "@/lib/sendErrors";
+import { requireConnected, sendFailureText } from "@/lib/sendErrors";
+import { trackedSend } from "@/lib/sendTracker";
 import {
 	createStallDetector,
 	SCREEN_STALL_MS,
@@ -449,12 +450,16 @@ export async function sendChatMessage(
 				raw: JSON.stringify(ev), // what MoqNostr.publish sends
 			});
 			await nostr?.publish(ev);
-		} else await c.sendMessage(text, attachments);
+		} else
+			await trackedSend(id, (onProgress) =>
+				c.sendMessage(text, attachments, onProgress),
+			);
 		store.updateMessage(id, { pending: false });
-	} catch {
+	} catch (err) {
 		// Event-like: every failed send notifies, even with the same text
-		// (lib/noticeEdges.ts). The bubble keeps "Not sent" + Retry.
-		notify("error", "message send failed");
+		// (lib/noticeEdges.ts). The bubble keeps "Not sent" + Retry;
+		// trackedSend already removed the message's progress entry.
+		notify("error", sendFailureText(err));
 		store.updateMessage(id, { pending: false, failed: true });
 	}
 }

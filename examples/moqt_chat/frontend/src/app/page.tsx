@@ -87,6 +87,7 @@ import {
 	useIdTakenRetry,
 } from "./roomStatus";
 import { RoomTabs, type RoomView, useEscToClose } from "./roomTabs";
+import { SendProgressBar } from "./sendProgressBar";
 import { type Retry, SendState } from "./sendState";
 import { Toast } from "./toast";
 import { Tooltip } from "./tooltip";
@@ -941,6 +942,7 @@ function Message({ m, onRetry }: { m: ChatMessage; onRetry: Retry }) {
 					))}
 				</div>
 			)}
+			<SendProgressBar m={m} />
 			<SendState m={m} onRetry={onRetry} />
 		</div>
 	);

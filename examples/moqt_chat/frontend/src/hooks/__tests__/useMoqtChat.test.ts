@@ -492,7 +492,7 @@ describe("sendChatMessage", () => {
 		expect(notifications()).toHaveLength(1);
 		expect(notifications()[0]).toMatchObject({
 			level: "error",
-			text: "message send failed",
+			text: "Not sent: not connected",
 		});
 	});
 
@@ -525,7 +525,11 @@ describe("sendChatMessage", () => {
 		};
 		await sendChatMessage(client, store, "user1", "hi", []);
 
-		expect(client.sendMessage).toHaveBeenCalledWith("hi", []);
+		expect(client.sendMessage).toHaveBeenCalledWith(
+			"hi",
+			[],
+			expect.any(Function),
+		);
 		expect(notifications()).toHaveLength(0);
 		expect(store.addMessage).toHaveBeenCalledTimes(1);
 		const arg = msgs()[0];
@@ -551,7 +555,7 @@ describe("sendChatMessage", () => {
 		expect(notifications()).toHaveLength(1);
 		expect(notifications()[0]).toMatchObject({
 			level: "error",
-			text: "message send failed",
+			text: "Not sent: transport gone",
 		});
 		expect(useNotificationsStore.getState().toasts).toHaveLength(1);
 		expect(store.addMessage).toHaveBeenCalledTimes(1);
@@ -573,8 +577,8 @@ describe("sendChatMessage", () => {
 		await sendChatMessage(client, store, "user1", "one", []);
 		await sendChatMessage(client, store, "user1", "two", []);
 		expect(notifications().map((n) => n.text)).toEqual([
-			"message send failed",
-			"message send failed",
+			"Not sent: transport gone",
+			"Not sent: transport gone",
 		]);
 	});
 
@@ -634,7 +638,7 @@ describe("sendChatMessage", () => {
 		expect(notifications()).toHaveLength(1);
 		expect(notifications()[0]).toMatchObject({
 			level: "error",
-			text: "message send failed",
+			text: "Not sent: the extension returned a mismatched or invalid event",
 		});
 		expect(msgs()[0].failed).toBe(true);
 	});
@@ -644,8 +648,15 @@ describe("sendChatMessage", () => {
 		const nostr = fakeNostr();
 		await sendChatMessage(client, fakeStore(), "user1", "hi", [], nostr);
 		expect(nostr.publish).not.toHaveBeenCalled();
-		expect(client.sendMessage).toHaveBeenCalledWith("hi", []);
+		expect(client.sendMessage).toHaveBeenCalledWith(
+			"hi",
+			[],
+			expect.any(Function),
+		);
 	});
+
+	// The SendFailedError text mapping and the progress-entry lifecycle live
+	// in sendChatProgress.test.ts: this file is at its Halstead cap.
 
 	it("logged in, a message with attachments keeps the extension-less format", async () => {
 		const client = okClient();
@@ -653,7 +664,11 @@ describe("sendChatMessage", () => {
 		const att = [{ bytes: new Uint8Array([1]), mimeType: "image/png" }];
 		await sendChatMessage(client, fakeStore("p1"), "user1", "hi", att, nostr);
 		expect(nostr.publish).not.toHaveBeenCalled();
-		expect(client.sendMessage).toHaveBeenCalledWith("hi", att);
+		expect(client.sendMessage).toHaveBeenCalledWith(
+			"hi",
+			att,
+			expect.any(Function),
+		);
 	});
 
 	it("a rejected publish shows the message as failed", async () => {
