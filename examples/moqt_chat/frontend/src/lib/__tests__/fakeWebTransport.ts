@@ -250,10 +250,13 @@ class FakeIncomingUniStreams {
 	}
 }
 
-/** A client-opened uni stream: what the client wrote, and whether it FINed. */
+/** A client-opened uni stream: what the client wrote, whether it FINed, and
+ * whether the client reset it (writer.abort) and with what reason. */
 export interface FakeUniWrite {
 	written: Uint8Array[];
 	closed: boolean;
+	abortCalls: number;
+	abortReason?: unknown;
 }
 
 export class FakeWebTransport {
@@ -358,17 +361,31 @@ export class FakeWebTransport {
 	autoControl = true;
 	#controlStarted = false;
 
+	/** writer.write() calls so far across every client uni stream. */
+	uniWriteCount = 0;
+	/** When set, the Nth write (1-based, counted by uniWriteCount across all
+	 * uni streams) rejects with failUniWriteError, recording nothing. */
+	failUniWriteAt?: number;
+	failUniWriteError: Error = new Error("write failed");
+
 	createUnidirectionalStream = async () => {
-		const rec: FakeUniWrite = { written: [], closed: false };
+		const rec: FakeUniWrite = { written: [], closed: false, abortCalls: 0 };
 		this.uniStreams.push(rec);
 		return {
 			getWriter: () => ({
 				write: async (chunk: Uint8Array) => {
+					this.uniWriteCount += 1;
+					if (this.uniWriteCount === this.failUniWriteAt)
+						throw this.failUniWriteError;
 					rec.written.push(chunk);
 					if (this.autoControl && !this.#controlStarted) this.startControl();
 				},
 				close: async () => {
 					rec.closed = true;
+				},
+				abort: async (reason?: unknown) => {
+					rec.abortCalls += 1;
+					rec.abortReason = reason;
 				},
 				releaseLock: () => {},
 			}),

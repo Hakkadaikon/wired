@@ -479,11 +479,21 @@ describe("sendChatMessage", () => {
 		useNotificationsStore.setState({ notifications: [], toasts: [] }),
 	);
 
-	it("does nothing when there is no client", async () => {
+	it("with no client, the message is kept with failed: true and an error notification fires", async () => {
 		const store = fakeStore();
-		await sendChatMessage(null, store, "user1", "hi", []);
-		expect(store.addMessage).not.toHaveBeenCalled();
-		expect(notifications()).toHaveLength(0);
+		await sendChatMessage(null, store, "user1", "hi", [], null);
+		expect(store.addMessage).toHaveBeenCalledTimes(1);
+		expect(msgs()[0]).toMatchObject({
+			text: "hi",
+			own: true,
+			pending: false,
+			failed: true,
+		});
+		expect(notifications()).toHaveLength(1);
+		expect(notifications()[0]).toMatchObject({
+			level: "error",
+			text: "message send failed",
+		});
 	});
 
 	it("on success, adds the message as own with no failed flag", async () => {

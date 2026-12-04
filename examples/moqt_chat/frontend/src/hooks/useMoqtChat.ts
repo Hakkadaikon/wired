@@ -64,6 +64,7 @@ import {
 } from "@/lib/screenSharePipeline";
 import { screenTap } from "@/lib/screenTap";
 import { type DrawableFrame, drawFrameInto } from "@/lib/screenTileSize";
+import { requireConnected } from "@/lib/sendErrors";
 import {
 	createStallDetector,
 	SCREEN_STALL_MS,
@@ -423,7 +424,6 @@ export async function sendChatMessage(
 	sign: (text: string) => Promise<NostrEvent> = (text) =>
 		signChatEvent(text, nostrRoom.current?.liveMeeting(), senderId),
 ): Promise<void> {
-	if (!client) return;
 	// D-24: shown at once as pending; the signed id becomes its key before
 	// publish, so the event's echo lands on this entry (store.addMessage).
 	const id = store.addMessage({
@@ -446,7 +446,7 @@ export async function sendChatMessage(
 				raw: JSON.stringify(ev), // what MoqNostr.publish sends
 			});
 			await nostr?.publish(ev);
-		} else await client.sendMessage(text, attachments);
+		} else await requireConnected(client).sendMessage(text, attachments);
 		store.updateMessage(id, { pending: false });
 	} catch {
 		// Event-like: every failed send notifies, even with the same text

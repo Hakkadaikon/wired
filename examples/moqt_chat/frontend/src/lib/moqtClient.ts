@@ -90,6 +90,7 @@ import {
 	sstsAlgorithmsOf,
 	utf8ToBytes,
 } from "./moqtWire";
+import { requireConnected, SendFailedError } from "./sendErrors";
 
 // Message type IDs used on the wire here (9, Table 5).
 const MSG_TYPE_PUBLISH = 0x1dn;
@@ -174,6 +175,11 @@ const CHAT_HISTORY_GROUPS = 64n;
 
 // A refused Nostr track SUBSCRIBE is sent once more after this long.
 const NOSTR_RETRY_MS = 3000;
+
+/** Chunk Objects per writer.write() on an attachment stream: 4 chunks of
+ * MAX_ATTACHMENT_CHUNK_BYTES ~= 60 KiB per write, so send progress is
+ * reported at Object boundaries without concatenating the attachment. */
+export const ATTACHMENT_WRITE_BATCH_CHUNKS = 4;
 
 // SUBGROUP_HEADER Type (moqdata.h MOQDATA_MSG builder): PROPERTIES off,
 // SUBGROUP_ID_MODE 0b00, no end-of-group, DEFAULT_PRIORITY on, FIRST_OBJECT
@@ -1004,16 +1010,35 @@ export class MoqtChatClient {
 	 * per attachment carrying every chunk as consecutive Objects
 	 * (splitAttachmentIntoChunks, moqtAttachmentWire.ts). All streams share
 	 * one messageId so the receiving end's #pendingMessages can regroup them
-	 * regardless of arrival order. */
+	 * regardless of arrival order. onProgress(sent, total) fires after each
+	 * attachment-stream write with the data bytes written so far (headers
+	 * count nothing); total is the attachments' summed byte length, so a
+	 * text-only message never calls it. An attachment failure rejects with a
+	 * SendFailedError carrying sent/total and the original cause. */
 	async sendMessage(
 		text: string,
 		attachments: ChatAttachment[],
+		onProgress?: (sent: number, total: number) => void,
 	): Promise<void> {
-		if (!this.#wt) return;
+		requireConnected(this.#wt);
 		const messageId = this.#nextMessageId++;
+		const total = attachments.reduce((n, a) => n + a.bytes.length, 0);
 		await this.#sendTextPart(messageId, attachments.length, text);
-		for (let i = 0; i < attachments.length; i++) {
-			await this.#sendAttachment(messageId, i, attachments[i]);
+		let sent = 0;
+		const report = (dataBytes: number) => {
+			sent += dataBytes;
+			try {
+				onProgress?.(sent, total);
+			} catch {
+				// A throwing onProgress must not break or abort the send.
+			}
+		};
+		try {
+			for (let i = 0; i < attachments.length; i++) {
+				await this.#sendAttachment(messageId, i, attachments[i], report);
+			}
+		} catch (err) {
+			throw new SendFailedError(sent, total, err);
 		}
 	}
 
@@ -1034,6 +1059,7 @@ export class MoqtChatClient {
 		messageId: number,
 		attachmentIdx: number,
 		attachment: ChatAttachment,
+		report: (dataBytes: number) => void,
 	): Promise<void> {
 		const chunks = splitAttachmentIntoChunks(
 			messageId,
@@ -1054,23 +1080,53 @@ export class MoqtChatClient {
 				body,
 			]);
 		});
-		await this.#sendUniStream(
-			concatBytes([
-				buildAttachmentSubgroupHeader(this.#localTrackAlias, this.#groupId++),
-				...objects,
-			]),
-		);
+		// The header, then the Objects ATTACHMENT_WRITE_BATCH_CHUNKS at a
+		// time: the concatenation of all writes is byte-identical to one
+		// whole-attachment write, and every write ends on an Object boundary,
+		// so an aborted send never leaves a torn Object behind a FIN.
+		const parts = [
+			buildAttachmentSubgroupHeader(this.#localTrackAlias, this.#groupId++),
+		];
+		const dataLens = [0];
+		for (let i = 0; i < objects.length; i += ATTACHMENT_WRITE_BATCH_CHUNKS) {
+			const batch = i + ATTACHMENT_WRITE_BATCH_CHUNKS;
+			parts.push(concatBytes(objects.slice(i, batch)));
+			dataLens.push(
+				chunks.slice(i, batch).reduce((n, c) => n + c.data.length, 0),
+			);
+		}
+		await this.#sendUniStreamParts(parts, (i) => report(dataLens[i]));
 	}
 
 	async #sendUniStream(wire: Uint8Array): Promise<void> {
-		if (!this.#wt) return;
-		const stream = await this.#wt.createUnidirectionalStream();
+		await this.#sendUniStreamParts([wire], () => {});
+	}
+
+	// One uni stream: each part is one writer.write ending on an Object
+	// boundary; onPart(i) fires once part i's write resolved (the browser
+	// accepted the bytes -- not the receiver's acknowledgement). close() (FIN)
+	// only after every write succeeded: a failed write aborts instead
+	// (RESET_STREAM, which #readChatObjectStream's caller drops silently,
+	// #readIncomingUniStreams) and rethrows the ORIGINAL error -- a FIN here
+	// would be a FIN inside an Object, which dataStreamEnded turns into a
+	// TRUNCATED_OBJECT close of the receiver's whole session.
+	async #sendUniStreamParts(
+		parts: Uint8Array[],
+		onPart: (i: number) => void,
+	): Promise<void> {
+		const wt = requireConnected(this.#wt);
+		const stream = await wt.createUnidirectionalStream();
 		const writer = stream.getWriter();
 		try {
-			await writer.write(wire);
-		} finally {
-			await writer.close();
+			for (let i = 0; i < parts.length; i++) {
+				await writer.write(parts[i]);
+				onPart(i);
+			}
+		} catch (err) {
+			await writer.abort(err).catch(() => {});
+			throw err;
 		}
+		await writer.close();
 	}
 
 	close(): void {
