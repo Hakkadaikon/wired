@@ -1,5 +1,8 @@
 # moqt_chat server: layers — design and implementation plan
 
+closed (2026-12-05), successor: none. All six tasks and the final fix wave
+are on main (b599561db..71db2352c). Outcome and rulings are at the end.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: superpowers:subagent-driven-development.
 > Progress is tracked in `.superpowers/sdd/moqt-chat-server-layers-plan/progress.md`.
 
@@ -330,3 +333,53 @@ void chatgate_tick(chatgate* g, u64 now_ms, u64 now_s);
   full e2e suite (`examples/moqt_chat/justfile`'s e2e recipe) passes; the
   delivery numbers of the load scenario are recorded next to a run of the
   baseline commit.
+
+## Outcome (2026-12-05)
+
+- Layout as designed: `main.c`, `cli/`, `srv/`, `live/`, `nip05/`,
+  `gate/`, `room/`; `just chat-layers` (CI) enforces the dependency rule.
+- Size vs. b599561db: text 961865 (+464, +0.05%), data 9096 (-8),
+  bss 402959432 (-16).
+- Unit checks 355 -> 385+. e2e: 15 room/chat scenarios pass (s15 after
+  the harness fix below).
+- A/B load, base and new alternated, 3 runs each (4 clients, 50
+  messages): 600/600 delivered both; latency p50 76/74/71 ms vs
+  75/73/69 ms; p95 138/126/121 vs 130/131/125; the final relay line
+  identical.
+- Whole-change review: "yes with fixes", no Critical. Fixed: the
+  layering script's holes, the `--room-*` validation, three small items.
+- s15-image-send failed on main and on the pre-refactor binary: its
+  liveness check counted the join card's short lobby WebTransport as a
+  dropped session. Fixed in the e2e instrumentation (not a server bug).
+
+## Rulings made without asking
+
+1. Work on main, push per task. Cost if wrong: small commits on main.
+2. Task 1 was reviewed by the coordinator reading the diff (pure moves).
+3. The order of startup log lines changed (the NIP-05 roots line now
+   precedes the certificate fingerprint); texts are identical and the
+   readers match by pattern. When several flags are bad at once, which
+   error is reported first may differ.
+4. `nip05/` also calls the domain's event port, to keep the
+   `moqt room: nip05 ...` line identical.
+5. `server.md`'s Architecture section is in Japanese, like the file.
+6. A `--room-*` value that is present but not a positive number now
+   stops the server. Before the refactor only some such values did
+   (`0`, and numbers that wrapped negative); `x` or `-5` silently used
+   the default. Stricter than before, deliberately. Cost if wrong: a
+   deployment passing a non-numeric `--room-*` no longer starts (the
+   hosted server passes none).
+
+## Recorded, not changed
+
+- `chatsrv.lobby_port` / `allowed_origins` only carry config from init
+  to callbacks; `main.c` writes `chatsrv.cert_store` before init.
+- `chatpend_goaway_uri` takes the room table and is called only by srv;
+  a few constants sit in `chatgate.h` although one file uses them.
+- `cli/chatcfg_nip05.c` parses a port by hand next to
+  `wired_cliargs_port`.
+- Room tests advance time through `chatgate_tick` (the fixture owns a
+  gate); the per-room tap budget and the tallies stay in the domain
+  structs (decided in the design).
+- srv's step, GOAWAY and stats code is covered by the smoke comparison
+  and the e2e, not by unit tests (as before the refactor).
