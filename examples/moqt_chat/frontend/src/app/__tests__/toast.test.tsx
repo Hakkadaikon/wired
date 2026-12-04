@@ -1,8 +1,8 @@
-import { act } from "react";
+import { act, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { toastLifetimeMs } from "@/lib/notifications";
-import { useMoqtChatStore } from "@/stores/moqtChatStore";
+import { useNotificationsStore } from "@/stores/notificationsStore";
 import { Toast } from "../toast";
 
 beforeAll(() => {
@@ -16,7 +16,7 @@ afterEach(() => {
 	act(() => root?.unmount());
 	root = null;
 	document.body.innerHTML = "";
-	useMoqtChatStore.setState({ notifications: [], toasts: [] });
+	useNotificationsStore.setState({ notifications: [], toasts: [] });
 	vi.useRealTimers();
 });
 
@@ -29,11 +29,15 @@ function render() {
 }
 
 const notify = (...args: Parameters<ReturnType<typeof store>["notify"]>) =>
-	act(() => useMoqtChatStore.getState().notify(...args));
-const store = () => useMoqtChatStore.getState();
+	act(() => useNotificationsStore.getState().notify(...args));
+const store = () => useNotificationsStore.getState();
 const toasts = (el: HTMLElement) => [
 	...el.querySelectorAll<HTMLElement>('[data-testid="toast"]'),
 ];
+const mouse = (target: HTMLElement | undefined, type: string) =>
+	act(() => {
+		target?.dispatchEvent(new MouseEvent(type, { bubbles: true }));
+	});
 
 describe("Toast", () => {
 	it("keeps both live regions mounted while empty", () => {
@@ -44,6 +48,10 @@ describe("Toast", () => {
 		expect(alert).not.toBeNull();
 		expect(status?.textContent).toBe("");
 		expect(alert?.textContent).toBe("");
+		// Implicit aria-atomic=true on status/alert would re-read every
+		// already-shown toast when another is inserted.
+		expect(status?.getAttribute("aria-atomic")).toBe("false");
+		expect(alert?.getAttribute("aria-atomic")).toBe("false");
 	});
 
 	it("puts info in the status region, with data-level and no sr word", () => {
@@ -55,6 +63,10 @@ describe("Toast", () => {
 		expect(t?.dataset.level).toBe("info");
 		expect(t?.textContent).toBe("Alice raised their hand");
 		expect(t?.querySelector(".sr-only")).toBeNull();
+		// The clamped text (globals.css) stays readable via the title.
+		expect(t?.querySelector(".toast__text")?.getAttribute("title")).toBe(
+			"Alice raised their hand",
+		);
 	});
 
 	it("puts warning and error in the alert region, each with its sr word", () => {
@@ -66,9 +78,24 @@ describe("Toast", () => {
 			...el.querySelectorAll<HTMLElement>('[role="alert"] .toast'),
 		].map((t) => [t.dataset.level, t.querySelector(".sr-only")?.textContent]);
 		expect(got).toEqual([
-			["warning", "Warning:"],
-			["error", "Error:"],
+			["warning", "Warning: "],
+			["error", "Error: "],
 		]);
+	});
+
+	it("orders the stack by arrival even across the two regions", () => {
+		vi.useFakeTimers();
+		const el = render();
+		notify("info", "first");
+		notify("warning", "second");
+		notify("info", "third");
+		const orders = ["first", "second", "third"].map((text) =>
+			Number(
+				toasts(el).find((t) => t.textContent?.includes(text))?.style.order,
+			),
+		);
+		expect(orders[0]).toBeLessThan(orders[1]);
+		expect(orders[1]).toBeLessThan(orders[2]);
 	});
 
 	it.each(["info", "warning", "error"] as const)(
@@ -112,20 +139,35 @@ describe("Toast", () => {
 		expect(toasts(el).length).toBe(0);
 	});
 
-	it("hover plus focus pauses once; one leave resumes once", () => {
+	it("mouseleave while still focused does not resume; blur after it does", () => {
 		vi.useFakeTimers();
 		const el = render();
 		notify("info", "guarded");
 		act(() => vi.advanceTimersByTime(1000));
-		const over = (type: string) =>
-			act(() => {
-				toasts(el)[0].dispatchEvent(new MouseEvent(type, { bubbles: true }));
-			});
-		over("mouseover");
-		act(() => toasts(el)[0].querySelector("button")?.focus()); // no double pause
-		over("mouseout");
-		act(() => toasts(el)[0].querySelector("button")?.blur()); // no double resume
+		mouse(toasts(el)[0], "mouseover");
+		act(() => toasts(el)[0].querySelector("button")?.focus());
+		mouse(toasts(el)[0], "mouseout"); // focus still within: stay paused
+		act(() => vi.advanceTimersByTime(60_000));
+		expect(toasts(el).length).toBe(1);
+		act(() => toasts(el)[0].querySelector("button")?.blur());
 		act(() => vi.advanceTimersByTime(3999)); // the full remainder is left
+		expect(toasts(el).length).toBe(1);
+		act(() => vi.advanceTimersByTime(1));
+		expect(toasts(el).length).toBe(0);
+	});
+
+	it("blur while still hovered does not resume; mouseleave after it does", () => {
+		vi.useFakeTimers();
+		const el = render();
+		notify("info", "guarded");
+		act(() => vi.advanceTimersByTime(1000));
+		act(() => toasts(el)[0].querySelector("button")?.focus());
+		mouse(toasts(el)[0], "mouseover");
+		act(() => toasts(el)[0].querySelector("button")?.blur()); // hover still on
+		act(() => vi.advanceTimersByTime(60_000));
+		expect(toasts(el).length).toBe(1);
+		mouse(toasts(el)[0], "mouseout");
+		act(() => vi.advanceTimersByTime(3999));
 		expect(toasts(el).length).toBe(1);
 		act(() => vi.advanceTimersByTime(1));
 		expect(toasts(el).length).toBe(0);
@@ -184,5 +226,63 @@ describe("Toast", () => {
 		act(() => root?.unmount());
 		root = null;
 		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	it("expires under StrictMode's dev double-effect too", () => {
+		vi.useFakeTimers();
+		const el = document.createElement("div");
+		document.body.append(el);
+		root = createRoot(el);
+		act(() =>
+			root?.render(
+				<StrictMode>
+					<Toast />
+				</StrictMode>,
+			),
+		);
+		notify("info", "strict");
+		expect(toasts(el).length).toBe(1);
+		act(() => vi.advanceTimersByTime(toastLifetimeMs("info")));
+		expect(toasts(el).length).toBe(0);
+	});
+
+	it("dismissing while hovered leaves no timer behind", () => {
+		vi.useFakeTimers();
+		const el = render();
+		notify("info", "closed while paused");
+		mouse(toasts(el)[0], "mouseover");
+		act(() =>
+			el
+				.querySelector<HTMLElement>('[aria-label="Dismiss notification"]')
+				?.click(),
+		);
+		expect(toasts(el).length).toBe(0);
+		act(() => vi.advanceTimersByTime(60_000)); // nothing fires, nothing throws
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	it("a fourth toast still pushes out the hovered oldest (visibility cap wins)", () => {
+		vi.useFakeTimers();
+		const el = render();
+		notify("info", "one");
+		mouse(toasts(el)[0], "mouseover");
+		for (const text of ["two", "three", "four"]) notify("info", text);
+		expect(toasts(el).map((t) => t.textContent)).toEqual([
+			"two",
+			"three",
+			"four",
+		]);
+	});
+
+	it("a toast notified before mount gets its full lifetime from mount", () => {
+		vi.useFakeTimers();
+		notify("info", "early");
+		act(() => vi.advanceTimersByTime(10_000)); // no component yet
+		const el = render();
+		expect(toasts(el).length).toBe(1);
+		act(() => vi.advanceTimersByTime(toastLifetimeMs("info") - 1));
+		expect(toasts(el).length).toBe(1);
+		act(() => vi.advanceTimersByTime(1));
+		expect(toasts(el).length).toBe(0);
 	});
 });

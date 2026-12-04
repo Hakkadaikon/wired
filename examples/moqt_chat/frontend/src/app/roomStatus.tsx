@@ -5,6 +5,7 @@ import { closeMessage, remaining } from "@/lib/roomAuth";
 import { activeRoom } from "@/lib/roomLink";
 import { newlyRaised, nextParticipantId, timerLevel } from "@/lib/roomUi";
 import { useMoqtChatStore } from "@/stores/moqtChatStore";
+import { notify } from "@/stores/notificationsStore";
 import { authorLabels } from "./rawNostrEvent";
 
 const nowSeconds = () => Date.now() / 1000;
@@ -25,9 +26,7 @@ export function Countdown({ ends }: { ends: number }) {
 	const seen = useRef(level);
 	useEffect(() => {
 		if (seen.current === "warn" && level === "danger" && left)
-			useMoqtChatStore
-				.getState()
-				.notify("warning", "5 minutes left in this room");
+			notify("warning", "5 minutes left in this room");
 		seen.current = level;
 	}, [level, left]);
 	if (!left) return null;
@@ -55,7 +54,7 @@ export function useHandToasts(): void {
 				);
 				for (const pk of raised.filter((pk) => pk !== s.nostrPubkey)) {
 					const name = authorLabels(pk, s.nostrProfiles[pk] ?? {}).title;
-					s.notify("info", `${name} raised their hand`);
+					notify("info", `${name} raised their hand`);
 				}
 			}),
 		[],
@@ -121,7 +120,7 @@ export function useIdTakenRetry(
 					l.end(); // the final screen, after a full teardown
 					return;
 				}
-				s.notify(
+				notify(
 					"info",
 					`${l.current} is in use in this room: joined as ${next}`,
 				);

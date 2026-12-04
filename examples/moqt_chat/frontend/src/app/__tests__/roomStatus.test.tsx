@@ -6,6 +6,7 @@ import { presenceTemplate } from "@/lib/nostrRoom";
 import { CLOSE_REASONS } from "@/lib/roomAuth";
 import { enterRoom } from "@/lib/roomLink";
 import { useMoqtChatStore } from "@/stores/moqtChatStore";
+import { useNotificationsStore } from "@/stores/notificationsStore";
 import {
 	Countdown,
 	RoomClosed,
@@ -16,7 +17,7 @@ import {
 import { Toast } from "../toast";
 
 const notify = (text: string) =>
-	useMoqtChatStore.getState().notify("info", text);
+	useNotificationsStore.getState().notify("info", text);
 
 beforeAll(() => {
 	(
@@ -29,7 +30,7 @@ afterEach(() => {
 	act(() => root?.unmount());
 	root = null;
 	document.body.innerHTML = "";
-	useMoqtChatStore.setState({ notifications: [], toasts: [] });
+	useNotificationsStore.setState({ notifications: [], toasts: [] });
 	vi.useRealTimers();
 });
 
@@ -253,26 +254,30 @@ describe("useHandToasts (D-23)", () => {
 				.setNostrProfile(peer, { displayName: "Alice" });
 		});
 		const el = render(<HandProbe />);
-		const texts = () =>
+		// [text, level] for every visible toast, so the level assertion reads
+		// Alice's toast and not the helper's own "start" one.
+		const pairs = () =>
 			[...el.querySelectorAll<HTMLElement>('[data-testid="toast"]')].map(
-				(t) => t.textContent,
+				(t) => [t.textContent, t.dataset.level],
 			);
 		act(() => notify("start"));
 		// Joining: hands already up (history replay) do not toast.
 		setPresence({ [me]: presence(me, false), [peer]: presence(peer, true) });
-		expect(texts()).toEqual(["start"]);
+		expect(pairs()).toEqual([["start", "info"]]);
 		setPresence({ [me]: presence(me, true), [peer]: presence(peer, false) });
-		expect(texts()).toEqual(["start"]); // our own raise
+		expect(pairs()).toEqual([["start", "info"]]); // our own raise
 		setPresence({ [me]: presence(me, true), [peer]: presence(peer, true) });
-		expect(texts()).toEqual(["start", "Alice raised their hand"]);
-		expect(q(el, "toast")?.dataset.level).toBe("info");
+		expect(pairs()).toEqual([
+			["start", "info"],
+			["Alice raised their hand", "info"],
+		]);
 		const anon = "d".repeat(64);
 		setPresence({ [anon]: presence(anon, false) });
 		setPresence({ [anon]: presence(anon, true) });
-		expect(texts()).toEqual([
-			"start",
-			"Alice raised their hand",
-			`${shortNpub(anon)} raised their hand`,
+		expect(pairs()).toEqual([
+			["start", "info"],
+			["Alice raised their hand", "info"],
+			[`${shortNpub(anon)} raised their hand`, "info"],
 		]);
 	});
 });

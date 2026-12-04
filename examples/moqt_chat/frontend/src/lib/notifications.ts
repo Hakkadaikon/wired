@@ -18,7 +18,7 @@ export const NOTIFICATIONS_MAX = 100;
 export const MAX_VISIBLE_TOASTS = 3;
 
 /** How long a toast stays, by severity: the worse, the longer to read. */
-export const TOAST_LIFETIME_MS: Record<NotificationLevel, number> = {
+const TOAST_LIFETIME_MS: Record<NotificationLevel, number> = {
 	info: 5000,
 	warning: 8000,
 	error: 15000,

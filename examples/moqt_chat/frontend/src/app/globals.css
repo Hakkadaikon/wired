@@ -1682,14 +1682,26 @@ fieldset.tiles {
 	flex: none;
 }
 
+/* Clamped to three lines (the history view shows the full text; the
+   element's title holds it meanwhile), so three long errors cannot run
+   off the top of a phone. */
 .toast__text {
 	flex: 1;
-	padding-block: var(--s-2);
+	/* margin, not padding: overflow clips at the padding box, and padding
+	   would show a sliver of the clamped-away fourth line. */
+	margin-block: var(--s-2);
 	overflow-wrap: anywhere;
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 3;
+	line-clamp: 3;
+	overflow: hidden;
 }
 
+/* The edge bars use the -text tokens: the raw --warning is 2.15:1 on
+   light paper, under the 3:1 non-text minimum. */
 .toast[data-level="info"] {
-	border-left: var(--s-1) solid var(--primary);
+	border-left: var(--s-1) solid var(--primary-text);
 }
 
 .toast[data-level="info"] .toast__icon {
@@ -1697,7 +1709,7 @@ fieldset.tiles {
 }
 
 .toast[data-level="warning"] {
-	border-left: var(--s-1) solid var(--warning);
+	border-left: var(--s-1) solid var(--warning-text);
 }
 
 .toast[data-level="warning"] .toast__icon {
@@ -1705,7 +1717,7 @@ fieldset.tiles {
 }
 
 .toast[data-level="error"] {
-	border-left: var(--s-1) solid var(--danger);
+	border-left: var(--s-1) solid var(--danger-text);
 }
 
 .toast[data-level="error"] .toast__icon {

@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NOTIFICATIONS_MAX, unreadCount } from "@/lib/notifications";
 import { useMoqtChatStore } from "../moqtChatStore";
+import { useNotificationsStore } from "../notificationsStore";
 
-const st = () => useMoqtChatStore.getState();
+const st = () => useNotificationsStore.getState();
 
 afterEach(() => {
-	useMoqtChatStore.setState({
+	useNotificationsStore.setState({
 		notifications: [],
 		toasts: [],
 		notificationsSeenId: 0,
@@ -76,5 +77,17 @@ describe("markNotificationsSeen", () => {
 	it("is a no-op on an empty list", () => {
 		st().markNotificationsSeen();
 		expect(st().notificationsSeenId).toBe(0);
+	});
+});
+
+describe("isolation from the chat store", () => {
+	it("notify neither changes useMoqtChatStore state nor fires its subscribers", () => {
+		const before = useMoqtChatStore.getState();
+		const spy = vi.fn();
+		const unsubscribe = useMoqtChatStore.subscribe(spy);
+		st().notify("info", "isolated");
+		unsubscribe();
+		expect(useMoqtChatStore.getState()).toBe(before);
+		expect(spy).not.toHaveBeenCalled();
 	});
 });

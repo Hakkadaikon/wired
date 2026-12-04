@@ -15,12 +15,6 @@ import { create } from "zustand";
 import { noiseSuppressionDefault } from "@/lib/joinPrefs";
 import type { ScreenQuality, ScreenVariant } from "@/lib/moqtScreenClient";
 import { type NostrProfile, ProfileResolver } from "@/lib/nostr";
-import {
-	appendNotification,
-	MAX_VISIBLE_TOASTS,
-	type Notification,
-	type NotificationLevel,
-} from "@/lib/notifications";
 import type { VideoSourceView } from "@/lib/videoSourceController";
 import type { QualityLevel } from "@/lib/voiceQuality";
 
@@ -98,9 +92,6 @@ export type MoqtChatState = {
 	nostrRoom: NostrRoom; // the meeting space, presence, reactions and deletions
 	roomClosed: string | null; // the hub's close reason token (roomAuth.ts): final screen, no rejoin
 	authFailed: boolean; // the last connect could not sign its token: no auto-rejoin until one signs
-	notifications: Notification[]; // this page session's history, newest last, capped (lib/notifications.ts)
-	toasts: Notification[]; // the visible toasts, at most MAX_VISIBLE_TOASTS; a subset of notifications
-	notificationsSeenId: number; // last notification id seen in the history; unread = ids above it
 	setConnectionState: (state: ConnectionState) => void;
 	setMuted: (muted: boolean) => void;
 	addMessage: (message: Omit<ChatMessage, "id">) => number;
@@ -139,17 +130,9 @@ export type MoqtChatState = {
 	setNostrRoom: (patch: Partial<NostrRoom>) => void;
 	setRoomClosed: (token: string | null) => void;
 	setAuthFailed: (failed: boolean) => void;
-	notify: (
-		level: NotificationLevel,
-		text: string,
-		opts?: { toast?: boolean },
-	) => void;
-	dismissToast: (id: number) => void;
-	markNotificationsSeen: () => void;
 };
 
 let nextMessageId = 1;
-let nextNotificationId = 1;
 const NOSTR_PROFILES_MAX = 256;
 
 export const useMoqtChatStore = create<MoqtChatState>((set, get) => ({
@@ -187,9 +170,6 @@ export const useMoqtChatStore = create<MoqtChatState>((set, get) => ({
 	nostrRoom: EMPTY_NOSTR_ROOM,
 	roomClosed: null,
 	authFailed: false,
-	notifications: [],
-	toasts: [],
-	notificationsSeenId: 0,
 	setConnectionState: (connectionState) => set({ connectionState }),
 	setMuted: (muted) => set({ muted }),
 	addMessage: (message) => {
@@ -317,25 +297,6 @@ export const useMoqtChatStore = create<MoqtChatState>((set, get) => ({
 		set((s) => ({ nostrRoom: { ...s.nostrRoom, ...patch } })),
 	setRoomClosed: (roomClosed) => set({ roomClosed }),
 	setAuthFailed: (authFailed) => set({ authFailed }),
-	// Dismissing or expiring a toast removes it from `toasts` only; the
-	// entry stays in `notifications` for the history.
-	notify: (level, text, opts) =>
-		set((s) => {
-			const n = { id: nextNotificationId++, at: Date.now(), level, text };
-			return {
-				notifications: appendNotification(s.notifications, n),
-				toasts:
-					opts?.toast === false
-						? s.toasts
-						: [...s.toasts, n].slice(-MAX_VISIBLE_TOASTS),
-			};
-		}),
-	dismissToast: (id) =>
-		set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
-	markNotificationsSeen: () =>
-		set((s) => ({
-			notificationsSeenId: s.notifications.at(-1)?.id ?? s.notificationsSeenId,
-		})),
 }));
 
 const profiles = new ProfileResolver((pubkey, profile) =>
