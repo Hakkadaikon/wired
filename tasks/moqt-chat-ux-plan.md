@@ -281,7 +281,7 @@ ever introduced, model it then.
   useMoqtChat.test.ts:512` and the `lib/roomUi.ts:58` test. Tests: a
   repeated identical error is one notification; a changed text is a new
   one; panel-backed errors do not toast.
-- [ ] **Task 3: notification history UI.** `RoomView` `"notices"`, the
+- [x] **Task 3: notification history UI.** (done, see Results) `RoomView` `"notices"`, the
   tab and badge, the header bell, the list in the drawer, empty state,
   unread cleared while visible; CSS with existing tokens;
   `example-skills:frontend-design` loaded for the visual work; component
@@ -407,6 +407,50 @@ ever introduced, model it then.
   same text adds no second history entry while its panel is still
   showing; a connect failure before joining is in the history after
   joining (Task 3 decides whether it counts as unread).
+
+### Task 3: notification history UI — done 2026-12-05
+
+- Commits `6e9577b76`, `2540a5b21` (pushed).
+- Built: a fourth room view `"notices"` on the same `view` state.
+  Phones: a "Notices" tab with an unread badge. Wider screens: a bell
+  with the badge in the room header. The list (`app/noticeList.tsx`):
+  newest first, `HH:MM:SS` in a `<time>`, the level icon, an sr-only
+  "Warning:" / "Error:" word, the full text, and the word `new` on rows
+  that were unread when the list opened (and on rows arriving while it
+  is open). Empty state "No notices yet". Badge: the count up to 99,
+  then `99+`, none at zero.
+- Unread rules, pinned by tests: zero while the view is open; rows are
+  marked seen on open and on arrival while open; closing and reopening
+  clears the `new` marks; notifications recorded before joining (a
+  failed connect) count as unread when the room opens.
+- Changed from the plan: the plan said the list opens in the people
+  rail's drawer. On desktop it is a third column beside the chat (an
+  overlay hid the composer's Send button); on tablets it is a right
+  drawer; on phones it is the tab's view. The tablet header was
+  tightened to one row (Copy invite link becomes icon-only there).
+- Design: `example-skills:frontend-design` was loaded. Decisions: a
+  wall-clock time rather than "2 min ago" (the request was "when");
+  `new` as a word, not a colour; a square filled badge like the page's
+  other signs; hairlines between rows, no boxes. Rejected: a popover
+  under the bell (new layout machinery), relative times, a full-height
+  drawer on desktop (it covered the bell).
+- Screenshots of the real page (real hub, real events), light and dark,
+  phone / tablet / desktop, with 1-digit and `99+` badges, the list
+  scrolled to its end, the empty state: 20+ PNGs in
+  `.superpowers/sdd/moqt-chat-ux-plan/shots-3/`, looked at by the
+  implementer, the reviewer and the coordinator. Only the long-unbroken-
+  text shot is from a harness.
+- Verified: `just js-check` green (run by the coordinator with Task 4's
+  files present), 1525 unit tests. One review pass (request met, no
+  Critical; 3 Important + 9 Minor fixed: composer hidden on desktop,
+  two-row tablet header, tab order to Close, Esc during IME
+  composition, badge offsets, column alignment, wording).
+- Not verified: with a real screen reader; Esc + IME in Firefox.
+- Open: on a phone the two persistent panels (Connection lost, Could
+  not connect) and the same two entries in the list are on one screen;
+  notification texts differ in capitalisation ("attachment too large"
+  vs "Connection lost") — Task 5 rewrites the send texts, Task 6 aligns
+  the rest.
 
 ## Decisions made without asking
 
