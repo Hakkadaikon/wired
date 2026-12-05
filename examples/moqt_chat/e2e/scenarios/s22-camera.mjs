@@ -175,9 +175,21 @@ async function leaveStep({ user1, user2, report, failures, log }) {
 		failures.push("user2's camera track still live after leaving");
 }
 
-// A dropped connection releases the camera at once: the badge turning
-// "disconnected" and the camera toggle going off land in the same render,
-// a second before the first automatic rejoin would tear the session down.
+// The camera toggle, and whether the give-up warning is on the page.
+const cameraState = (c) =>
+	c.page.evaluate(() => {
+		const t = document.querySelector('[data-testid="camera-toggle"]');
+		return {
+			on: t?.getAttribute("aria-pressed") === "true",
+			warned: document.body.textContent.includes(
+				"Camera stopped: the connection was lost",
+			),
+		};
+	});
+
+// A dropped connection keeps the camera for the automatic rejoin
+// (lib/videoHandover.ts). The hub stays down, so the rejoin gives up
+// after its back-off (1+2+4+8+10 s): only then is the camera released.
 async function dropStep({ user1, server, report, failures, log }) {
 	log("user1 turns the camera on again; the hub dies");
 	await user1.page.click('[data-testid="camera-toggle"]');
@@ -206,22 +218,16 @@ async function dropStep({ user1, server, report, failures, log }) {
 		failures.push("user1 never saw the connection drop");
 		return;
 	}
-	report.cameraOffOnDrop = await user1.page.evaluate(
-		() =>
-			document
-				.querySelector('[data-testid="camera-toggle"]')
-				?.getAttribute("aria-pressed") === "false",
+	const kept = (await cameraState(user1)).on;
+	// Then, once the rejoin gave up: off and never silently (off while
+	// disconnected also locks the toggle: videoSection.tsx's `disabled`).
+	const off = await waitFor(
+		() => cameraState(user1).then((c) => !c.on && c),
+		60000,
 	);
-	if (!report.cameraOffOnDrop)
-		failures.push("camera still on right after the connection dropped");
-	// Turning a source on needs a connection; the off source's toggle locks.
-	report.toggleLockedOnDrop = await user1.page.evaluate(
-		() =>
-			document.querySelector('[data-testid="camera-toggle"]')?.disabled ===
-			true,
-	);
-	if (!report.toggleLockedOnDrop)
-		failures.push("camera toggle still enabled while disconnected");
+	report.cameraDrop = { kept, ...off };
+	if (!kept || !off?.warned)
+		failures.push("camera drop: want kept, then off + warned");
 }
 
 // The sender sees its own preview, and the viewer's tile names the sender.

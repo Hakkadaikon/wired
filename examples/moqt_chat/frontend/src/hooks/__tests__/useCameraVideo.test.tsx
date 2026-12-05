@@ -9,12 +9,17 @@ import {
 	it,
 	vi,
 } from "vitest";
-import type { MoqtChatClient } from "@/lib/moqtClient";
+import {
+	CANDIDATE_PARTICIPANT_IDS,
+	type MoqtChatClient,
+} from "@/lib/moqtClient";
 import { CAMERA_TRACK } from "@/lib/moqtScreenClient";
 import { startScreenSharePipeline } from "@/lib/screenSharePipeline";
 import { drawFrameInto } from "@/lib/screenTileSize";
+import { CAMERA_LOST_TEXT } from "@/lib/videoHandover";
 import { playLoopedVideo } from "@/lib/videoSourceController";
 import { useMoqtChatStore } from "@/stores/moqtChatStore";
+import { useNotificationsStore } from "@/stores/notificationsStore";
 import { useCameraVideo } from "../useCameraVideo";
 
 // Every lib the hook wires is replaced by a recorder, so each test checks
@@ -126,13 +131,90 @@ function started() {
 }
 
 describe("useCameraVideo", () => {
-	it("a dropped connection turns the source off at once; other states do not", () => {
-		const { session } = started();
-		session.onStatus("connecting");
-		session.onStatus("connected");
+	it("start on a kept session moves it to the new chat: new client and receiver, same source", () => {
+		const { hook, session } = started();
+		const oldSource = rec.source;
+		const oldReceiver = rec.receiver;
+		const chat2 = {} as MoqtChatClient;
+		hook.start(chat2);
+		expect(hook.session.current).toBe(session);
+		expect(rec.source).toBe(oldSource);
 		expect(source().leave).not.toHaveBeenCalled();
-		session.onStatus("disconnected");
+		expect(client().chat).toBe(chat2);
+		expect(rec.receiver).not.toBe(oldReceiver);
+		session.handleIncomingStream("h" as never, "c" as never, "r" as never);
+		expect(client().handleIncomingStream).toHaveBeenCalledWith("h", "c", "r");
+	});
+
+	it("reattach: a published camera is PUBLISHed on the new client, then keyframed", async () => {
+		const { hook, session } = started();
+		await sourceDeps().publish();
+		hook.start({} as MoqtChatClient);
+		vi.mocked(source().requestKeyframe).mockClear(); // the first publish's
+		await session.reattach();
+		expect(client().publishScreenTrack).toHaveBeenCalledTimes(1);
+		expect(source().requestKeyframe).toHaveBeenCalledTimes(1);
+	});
+
+	it("rejoin closes the old link: every sender's decoder and the old client", () => {
+		const { hook } = started();
+		const oldReceiver = rec.receiver;
+		const oldClient = rec.client;
+		hook.start({} as MoqtChatClient);
+		for (const id of CANDIDATE_PARTICIPANT_IDS)
+			expect(oldReceiver.forget).toHaveBeenCalledWith(id);
+		expect(oldClient.close).toHaveBeenCalledTimes(1);
+		expect(rec.client.close).not.toHaveBeenCalled();
+	});
+
+	it("reattach of a stale session: a failed publish leaves the camera alone", async () => {
+		const { session } = started();
+		await sourceDeps().publish();
+		vi.mocked(client().publishScreenTrack).mockRejectedValueOnce(
+			new Error("closed"),
+		);
+		const before = useNotificationsStore.getState().notifications.length;
+		await session.reattach(() => false);
+		expect(source().leave).not.toHaveBeenCalled();
+		expect(useNotificationsStore.getState().notifications).toHaveLength(before);
+	});
+
+	it("the first publish asks for a keyframe (frames before it were dropped)", async () => {
+		started();
+		await sourceDeps().publish();
+		expect(source().requestKeyframe).toHaveBeenCalledTimes(1);
+		sourceDeps().unpublish();
+		expect(source().requestKeyframe).toHaveBeenCalledTimes(1);
+	});
+
+	it("reattach / drop with nothing published do nothing", async () => {
+		const { session } = started();
+		await session.reattach();
+		session.drop();
+		expect(client().publishScreenTrack).not.toHaveBeenCalled();
+		expect(source().leave).not.toHaveBeenCalled();
+	});
+
+	it("drop: a published camera stops with a warning", async () => {
+		const { session } = started();
+		await sourceDeps().publish();
+		session.drop();
 		expect(source().leave).toHaveBeenCalledTimes(1);
+		expect(useNotificationsStore.getState().notifications.at(-1)?.text).toBe(
+			CAMERA_LOST_TEXT,
+		);
+		sourceDeps().unpublish();
+		session.drop(); // unpublished again: nothing left to stop
+		expect(source().leave).toHaveBeenCalledTimes(1);
+	});
+
+	it("the running pipeline sends to the current client after a rejoin", async () => {
+		const { hook } = started();
+		await sourceDeps().startPipeline(vi.fn());
+		const opts = vi.mocked(startScreenSharePipeline).mock.calls[0][0];
+		hook.start({} as MoqtChatClient);
+		opts.sendVideoChunk("chunk" as never);
+		expect(client().sendVideoChunk).toHaveBeenCalledWith("chunk");
 	});
 
 	it("the api is a no-op before start", () => {

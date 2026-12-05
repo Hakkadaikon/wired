@@ -31,7 +31,6 @@ import {
 	type ScreenVariant,
 } from "@/lib/moqtScreenClient";
 import {
-	type ScreenChunk,
 	screenFrameReassemblerInit,
 	screenFrameReassemblerPush,
 } from "@/lib/moqtScreenWire";
@@ -72,6 +71,16 @@ import {
 	type StallDetector,
 } from "@/lib/stallDetector";
 import { routeUniStream } from "@/lib/uniStreamRoute";
+import {
+	currentScreenSends,
+	dropCapture,
+	handOverVideo,
+	movedOrigin,
+	publishCapture,
+	SCREEN_LOST_TEXT,
+	SCREEN_MOVED_TEXT,
+	shareCapture,
+} from "@/lib/videoHandover";
 import {
 	createQualityWindow,
 	isSpeaking,
@@ -570,10 +579,10 @@ export function settleScreenTileQuality(
 // gets PUBLISHed for a share that never started.
 export async function captureThenPublishScreen<T>(
 	startCapture: () => Promise<T>,
-	publish: () => Promise<void>,
+	publish: (captured: T) => Promise<void>,
 ): Promise<T> {
 	const pipeline = await startCapture();
-	await publish();
+	await publish(pipeline);
 	return pipeline;
 }
 
@@ -666,16 +675,50 @@ export type SessionRefs = {
 	audioCtx: { current: { close: () => Promise<void> } | null };
 };
 
+type TeardownStore = Pick<
+	MoqtChatState,
+	| "setScreenSharing"
+	| "setScreenShareError"
+	| "setScreenTileStalled"
+	| "clearCameraTiles"
+>;
+
+// The local capture: the share pipeline and the camera session.
+function stopCapture(refs: SessionRefs, store: TeardownStore): void {
+	try {
+		refs.screenShare.current?.stop();
+	} catch {
+		// torn down regardless; see stopScreenShare's own doc
+	}
+	refs.screenShare.current = null;
+	store.setScreenSharing(false);
+	refs.camera.current?.leave();
+	refs.camera.current = null;
+}
+
+// Every sender's stall detector and flag -- but a kept share keeps its own:
+// a capture the user ended during the rejoin gap sends no more frames, and
+// only that detector turns it into the stopped state.
+function clearStalls(
+	stalls: Map<string, unknown>,
+	store: Pick<MoqtChatState, "setScreenTileStalled">,
+	keepOwn: boolean,
+): void {
+	for (const id of stalls.keys()) {
+		if (keepOwn && id === OWN_SCREEN_KEY) continue;
+		store.setScreenTileStalled(id, false);
+		stalls.delete(id);
+	}
+}
+
+/** `keepCapture`: a connect() (not Leave) replaces the session; the share
+ * and the camera keep running for the next one (lib/videoHandover.ts). */
 export function teardownSession(
 	refs: SessionRefs,
-	store: Pick<
-		MoqtChatState,
-		| "setScreenSharing"
-		| "setScreenShareError"
-		| "setScreenTileStalled"
-		| "clearCameraTiles"
-	>,
+	store: TeardownStore,
+	keepCapture = false,
 ): void {
+	if (!keepCapture) stopCapture(refs, store);
 	closeMoqNostr();
 	if (refs.drainTimer.current !== null) {
 		clearTimeout(refs.drainTimer.current);
@@ -702,24 +745,13 @@ export function teardownSession(
 	refs.voice.current = null;
 	refs.receivePipeline.current = null;
 	refs.knownSenders.current.clear();
-	try {
-		refs.screenShare.current?.stop();
-	} catch {
-		// torn down regardless; see stopScreenShare's own doc
-	}
-	refs.screenShare.current = null;
 	refs.screen.current?.close();
 	refs.screen.current = null;
 	refs.screenReceive.current = null;
 	refs.screenReassemblers.current.clear();
 	refs.screenKeyframeMeta.current.clear();
-	for (const id of refs.screenStall.current.keys())
-		store.setScreenTileStalled(id, false);
-	refs.screenStall.current.clear();
-	store.setScreenSharing(false);
+	clearStalls(refs.screenStall.current, store, keepCapture);
 	store.setScreenShareError(null);
-	refs.camera.current?.leave();
-	refs.camera.current = null;
 	store.clearCameraTiles();
 	refs.client.current?.close();
 	refs.client.current = null;
@@ -793,12 +825,15 @@ export type ReconnectRefs = {
 // rejoined: the token may land after the "disconnected" of a failed
 // connect, so the timer checks it when it fires. Nor is a connect whose
 // signing failed (authSession): the user rejoins by button. Plain ref-shaped params, same testability pattern
-// as teardownSession above.
+// as teardownSession above. `giveUp`: no automatic rejoin will come (the
+// schedule is exhausted, or the timer found it barred), so the capture kept
+// for it is dropped.
 export function handleSessionStatus(
 	refs: ReconnectRefs,
 	status: ConnectionState,
 	wantsSession: boolean,
 	reconnect: () => void,
+	giveUp: () => void = () => {},
 ): void {
 	if (status === "connected") {
 		refs.attempt.current = 0;
@@ -806,28 +841,38 @@ export function handleSessionStatus(
 	}
 	if (status !== "disconnected" || !wantsSession) return;
 	const delay = reconnectDelayMs(refs.attempt.current);
-	if (delay === null) return;
+	if (delay === null) {
+		giveUp();
+		return;
+	}
 	refs.attempt.current += 1;
 	refs.timer.current = setTimeout(() => {
 		refs.timer.current = null;
 		const s = useMoqtChatStore.getState();
 		if (!s.roomClosed && !s.authFailed) reconnect();
+		else giveUp();
 	}, delay);
 }
 
 // GOAWAY / session draining (MoqtChatClient's onGoaway): while the user
 // still wants the room, reconnect right away -- to the New Session URI when
 // the hub named one, else to the same URI. The fresh connect() publishes,
-// announces and subscribes everything again.
+// announces and subscribes everything again, the running screen share and
+// camera included (lib/videoHandover.ts) -- but a screen share does not
+// follow the session to another origin without the user acting: `moved`
+// stops it first.
 // ponytail: break-before-make -- the old session is torn down before the
 // new one is up; keep both open if the gap ever matters.
 export function handleGoaway(
 	args: { url: string } | null,
 	newUri: string,
 	reconnect: (url: string) => void,
+	moved: () => void = () => {},
 ): void {
 	if (!args) return;
-	reconnect(newUri || args.url);
+	const next = newUri || args.url;
+	if (movedOrigin(args.url, next)) moved();
+	reconnect(next);
 }
 
 export function cancelReconnect(refs: ReconnectRefs): void {
@@ -1003,40 +1048,44 @@ export function useMoqtChat() {
 		tick();
 	}, [cameraRef]);
 
-	const teardownCurrentSession = useCallback(() => {
-		teardownSession(
-			{
-				drainTimer: drainTimerRef,
-				qualityTimer: qualityTimerRef,
-				speakingTimer: speakingTimerRef,
-				previousVoiceTap: previousVoiceTapRef,
-				mic: micRef,
-				voice: voiceRef,
-				receivePipeline: receivePipelineRef,
-				knownSenders: knownSendersRef,
-				screenShare: screenShareRef,
-				screen: screenRef,
-				screenReceive: screenReceiveRef,
-				screenReassemblers: screenReassemblersRef,
-				screenKeyframeMeta: screenKeyframeMetaRef,
-				screenStall: screenStallRef,
-				camera: cameraRef,
-				client: clientRef,
-				unregisterLifecycle: unregisterLifecycleRef,
-				stopNicknameSync: stopNicknameSyncRef,
-				audioCtx: audioCtxRef,
-			},
-			store,
-		);
-		sinkRef.current = null;
-		localSourceRef.current?.disconnect();
-		localSourceRef.current = null;
-		localAnalyserRef.current?.disconnect();
-		localAnalyserRef.current = null;
-		store.setLocalSpeaking(false);
-		noiseSuppressorRef.current?.stop();
-		noiseSuppressorRef.current = null;
-	}, [store, cameraRef]);
+	const teardownCurrentSession = useCallback(
+		(keepCapture = false) => {
+			teardownSession(
+				{
+					drainTimer: drainTimerRef,
+					qualityTimer: qualityTimerRef,
+					speakingTimer: speakingTimerRef,
+					previousVoiceTap: previousVoiceTapRef,
+					mic: micRef,
+					voice: voiceRef,
+					receivePipeline: receivePipelineRef,
+					knownSenders: knownSendersRef,
+					screenShare: screenShareRef,
+					screen: screenRef,
+					screenReceive: screenReceiveRef,
+					screenReassemblers: screenReassemblersRef,
+					screenKeyframeMeta: screenKeyframeMetaRef,
+					screenStall: screenStallRef,
+					camera: cameraRef,
+					client: clientRef,
+					unregisterLifecycle: unregisterLifecycleRef,
+					stopNicknameSync: stopNicknameSyncRef,
+					audioCtx: audioCtxRef,
+				},
+				store,
+				keepCapture,
+			);
+			sinkRef.current = null;
+			localSourceRef.current?.disconnect();
+			localSourceRef.current = null;
+			localAnalyserRef.current?.disconnect();
+			localAnalyserRef.current = null;
+			store.setLocalSpeaking(false);
+			noiseSuppressorRef.current?.stop();
+			noiseSuppressorRef.current = null;
+		},
+		[store, cameraRef],
+	);
 
 	const startVoice = useCallback(
 		async (localId: string, chat: MoqtChatClient) => {
@@ -1214,7 +1263,10 @@ export function useMoqtChat() {
 			// teardown so the old session's own close cannot schedule one.
 			cancelReconnect(reconnectRefs);
 			sessionArgsRef.current = null;
-			teardownCurrentSession();
+			teardownCurrentSession(true); // not Leave: the capture goes on
+			// The running share as lib/videoHandover.ts's Capture.
+			const ownShare = () =>
+				shareCapture(screenShareRef.current, stopScreenShareRef.current);
 			sessionArgsRef.current = { url, localId, certHashesHex, nickname };
 			localIdRef.current = localId;
 			setMicError(null);
@@ -1230,23 +1282,29 @@ export function useMoqtChat() {
 			// onStatusChange and a failed connect()'s rejection below -- funnels
 			// through here, so the store and the auto-rejoin back-off see one
 			// consistent stream. A torn-down session's late report is dropped.
+			// `rejoin`: the automatic rejoin and GOAWAY's (to `next`, else the
+			// same URL), through the latest connect().
+			const rejoin = (next?: string) => {
+				const args = sessionArgsRef.current;
+				if (args)
+					void connectRef.current?.(
+						next || args.url,
+						args.localId,
+						args.certHashesHex,
+						args.nickname,
+					);
+			};
 			const reportStatus = (status: ConnectionState) => {
 				if (clientRef.current !== client) return;
 				store.setConnectionState(status);
-				cameraRef.current?.onStatus(status);
 				handleSessionStatus(
 					reconnectRefs,
 					status,
 					sessionArgsRef.current !== null,
+					rejoin,
 					() => {
-						const args = sessionArgsRef.current;
-						if (args)
-							void connectRef.current?.(
-								args.url,
-								args.localId,
-								args.certHashesHex,
-								args.nickname,
-							);
+						dropCapture(ownShare(), SCREEN_LOST_TEXT);
+						cameraRef.current?.drop();
 					},
 				);
 			};
@@ -1269,16 +1327,9 @@ export function useMoqtChat() {
 				// the per-tile quality selector.
 				onHubSetup: () => store.setScreenSwitching(client.trackSwitching),
 				onGoaway: (uri) =>
-					handleGoaway(sessionArgsRef.current, uri, (next) => {
-						const args = sessionArgsRef.current;
-						if (args)
-							void connectRef.current?.(
-								next,
-								args.localId,
-								args.certHashesHex,
-								args.nickname,
-							);
-					}),
+					handleGoaway(sessionArgsRef.current, uri, rejoin, () =>
+						dropCapture(ownShare(), SCREEN_MOVED_TEXT),
+					),
 				onNamespace: (suffix, active) =>
 					handleRoomNamespace(suffix, active, {
 						store,
@@ -1319,7 +1370,7 @@ export function useMoqtChat() {
 						.getState()
 						.setScreenShareError("A peer's screen share could not be decoded"),
 			});
-			screenRef.current = new MoqtScreenClient(client, {
+			const screen = new MoqtScreenClient(client, {
 				// The send stream was reopened: the receiver's reassembler and
 				// decoder can only resync on a keyframe.
 				onStreamReset: () => screenShareRef.current?.requestKeyframe(),
@@ -1371,7 +1422,7 @@ export function useMoqtChat() {
 					}
 				},
 			});
-
+			screenRef.current = screen;
 			startCamera(client);
 
 			unregisterLifecycleRef.current = registerPageLifecycleCleanup({
@@ -1383,6 +1434,13 @@ export function useMoqtChat() {
 				async () => {
 					await client.connect(url, certHashesHex);
 					setConnectError(null);
+					void handOverVideo({
+						screen: ownShare(),
+						publishScreen: () => screen.publishScreenTrack(),
+						onScreenBack: () => store.addScreenTile("own"),
+						camera: cameraRef.current,
+						live: () => clientRef.current === client,
+					});
 					stopNicknameSyncRef.current = syncNickname(
 						nickname,
 						localId,
@@ -1455,26 +1513,17 @@ export function useMoqtChat() {
 							return stream;
 						},
 						VideoEncoderCtor: VideoEncoder as never,
-						sendVideoChunk: (chunk, group) =>
-							screen.sendVideoChunk(chunk, { group }),
-						// Track switching: a lo variant from the same frames, Groups
-						// drawn from the screen client's one counter so both align.
-						...(screen.variantsEnabled
-							? {
-									sendLoVideoChunk: (chunk: ScreenChunk, group: bigint) =>
-										screen.sendVideoChunk(chunk, { group, variant: "lo" }),
-									allocateGroup: () => screen.allocateGroup(),
-									// Only once the lo PUBLISH was accepted (publish runs
-									// after capture starts, before the first frame).
-									loActive: () => screen.loPublished,
-								}
-							: {}),
+						// The current session's client: the share outlives a rejoin.
+						...currentScreenSends(
+							() => screenRef.current,
+							screen.variantsEnabled,
+						),
 						onError: () =>
 							store.setScreenShareError("Screen share permission was denied"),
 						onEncodeError: () =>
 							store.setScreenShareError("Screen share could not be encoded"),
 					}),
-				() => screen.publishScreenTrack(),
+				(p) => publishCapture(p, () => screen.publishScreenTrack()),
 			);
 			screenShareRef.current = pipeline;
 			store.setScreenSharing(true);
