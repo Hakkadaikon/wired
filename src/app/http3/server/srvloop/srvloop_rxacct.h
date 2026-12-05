@@ -49,6 +49,13 @@ typedef struct {
                                          signal) */
   u8  hdr[WIRED_SRVLOOP_MAX_STREAMS]; /**< signal bytes (0 when unknown) */
   usz n;                              /**< entries queued */
+  /** draft-ietf-webtrans-http3-15 4.3: client WT uni frames refused
+   * because the wt_uni_streams table was full (a resent head counts
+   * again), counted only: their bytes are acknowledged and dropped. The
+   * uni stream limit only grows as slots free, so non-zero means a slot
+   * leaked or the peer exceeded its stream credit. srvrun reports it in
+   * qlog metrics_updated (wtuni_full). */
+  u64 uni_refused_n;
 } wired_srvloop_wt_full;
 
 #endif

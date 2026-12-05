@@ -7,7 +7,7 @@
 // hub's per-connection uni-stream budget (WIRED_SRVLOOP_MAX_WT_UNI_STREAMS)
 // starving a reopened stream. The hub's own send-path counters (qlog
 // recovery:metrics_updated: wtsend_flow / wtwin_drop / streams_blocked,
-// with --server-qlog=1) are reported per connection as evidence.
+// wtuni_full, with --server-qlog=1) are reported per connection as evidence.
 //
 // Gates, per viewer per sender: p99 gap between decoded frames < 3 s,
 // zero stalls (a gap of 3 s or more -- the tile's "Stalled" caption). Manual
@@ -72,14 +72,21 @@ function hubSendCounters(qlogPath) {
 	const last = {};
 	for (const r of parseJsonSeq(text)) {
 		if (r.name !== "recovery:metrics_updated") continue;
-		const { wtsend_ok, wtsend_busy, wtsend_flow, wtwin_drop, streams_blocked } =
-			r.data ?? r;
+		const {
+			wtsend_ok,
+			wtsend_busy,
+			wtsend_flow,
+			wtwin_drop,
+			streams_blocked,
+			wtuni_full,
+		} = r.data ?? r;
 		last[r.group_id] = {
 			wtsend_ok,
 			wtsend_busy,
 			wtsend_flow,
 			wtwin_drop,
 			streams_blocked,
+			wtuni_full,
 		};
 	}
 	return last;

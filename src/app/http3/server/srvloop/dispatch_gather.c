@@ -136,12 +136,15 @@ static int wt_uni_slot_for_type(wired_srvloop* l, const stream_frame* sf) {
 }
 
 /* draft-ietf-webtrans-http3-15 4.3: the wt_uni_streams[] slot index for sf,
- * which srvloop_wt_uni_frame_relevant already confirmed is WT uni traffic. */
+ * which srvloop_wt_uni_frame_relevant already confirmed is WT uni traffic
+ * (so a slotless frame is the leading type frame) — the stream's live slot
+ * (a retransmitted leading frame included, RFC 9000 2.2 / 13.3: a lost
+ * frame is resent at its original offset), else claim one, like
+ * srvloop_wt_slot_for's bidi lookup. Claiming again would hold a second
+ * slot its release never frees. */
 static int wt_uni_slot_for(wired_srvloop* l, const stream_frame* sf) {
-  if (sf->offset == 0) {
-    return wt_uni_slot_for_type(l, sf);
-  }
-  return wired_srvloop_wt_uni_slot_find(l, sf->stream_id);
+  int i = wired_srvloop_wt_uni_slot_find(l, sf->stream_id);
+  return i >= 0 ? i : wt_uni_slot_for_type(l, sf);
 }
 
 /* qlog stream_frame_received (RFC 9000 19.8) for one WT uni STREAM frame

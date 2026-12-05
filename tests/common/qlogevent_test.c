@@ -58,8 +58,8 @@ static void test_qlogevent_conn_state(void) {
 }
 
 static void test_qlogevent_metrics(void) {
-  char                       out[256] = {0};
-  wired_qlogevent_metrics_in m        = {30000, 14720, 2400, 500, 12, 3, 7, 2};
+  char                       out[WIRED_QLOGEVENT_METRICS_CAP] = {0};
+  wired_qlogevent_metrics_in m = {30000, 14720, 2400, 500, 12, 3, 7, 2, 1};
   usz n = wired_qlogevent_metrics(out, sizeof out, 1234, 3, &m);
   CHECK(n != 0);
   CHECK(qlogevent_streq(
@@ -67,7 +67,7 @@ static void test_qlogevent_metrics(void) {
       "{\"time\":1234,\"group_id\":3,\"name\":\"recovery:metrics_updated\","
       "\"smoothed_rtt\":30000,\"cwnd\":14720,\"bytes_in_flight\":2400,"
       "\"wtsend_ok\":500,\"wtsend_busy\":12,\"wtsend_flow\":3,"
-      "\"wtwin_drop\":7,\"streams_blocked\":2}"));
+      "\"wtwin_drop\":7,\"streams_blocked\":2,\"wtuni_full\":1}"));
 }
 
 /* stream_frame is a generic builder: `name` picks the event kind so the sent
@@ -100,6 +100,21 @@ static void test_qlogevent_stream_frame_lost(void) {
   CHECK(n != 0);
 }
 
+/* Every field at u64 max still fits WIRED_QLOGEVENT_METRICS_CAP: the
+ * all-zero record gives the fixed text (its 11 numbers are 1 digit each),
+ * and the max record is that text plus 11 x 20 digits. */
+static void test_qlogevent_metrics_max_fits(void) {
+  char                       out[WIRED_QLOGEVENT_METRICS_CAP];
+  wired_qlogevent_metrics_in zero = {0};
+  wired_qlogevent_metrics_in max  = {~0ull, ~0ull, ~0ull, ~0ull, ~0ull,
+                                     ~0ull, ~0ull, ~0ull, ~0ull};
+  usz fixed = wired_qlogevent_metrics(out, sizeof out, 0, 0, &zero) - 11;
+  usz n     = wired_qlogevent_metrics(out, sizeof out, ~0ull, ~0ull, &max);
+  CHECK(n != 0);
+  CHECK(n == fixed + 11 * 20);
+  CHECK(n <= WIRED_QLOGEVENT_METRICS_CAP);
+}
+
 /* Buffer too small for the fully-built record: rejected, no partial write
  * claimed via a nonzero return. */
 static void test_qlogevent_buffer_too_small(void) {
@@ -120,6 +135,7 @@ void test_qlogevent(void) {
   test_qlogevent_packet_lost();
   test_qlogevent_conn_state();
   test_qlogevent_metrics();
+  test_qlogevent_metrics_max_fits();
   test_qlogevent_stream_frame_sent();
   test_qlogevent_stream_frame_lost();
   test_qlogevent_buffer_too_small();

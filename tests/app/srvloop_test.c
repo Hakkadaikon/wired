@@ -5660,6 +5660,76 @@ static void test_srvloop_uni_claim_late_lower_id_not_stale(void) {
   CHECK(wired_srvloop_wt_uni_slot_claim(&l, 30) >= 0);  /* late NEW stream */
 }
 
+/* The leading frame (WT type 0x54 + session id) of client uni stream id. */
+static void lp_uni_head(wired_srvloop* l, u64 id) {
+  stream_frame sf = {id, 0, 3, (const u8*)"\x40\x54\x02", 0};
+  srvloop_gather_wt_uni_frame(l, &sf);
+}
+
+static usz lp_uni_in_use(const wired_srvloop* l) {
+  usz n = 0;
+  for (usz i = 0; i < WIRED_SRVLOOP_MAX_WT_UNI_STREAMS; i++) {
+    n += l->wt_uni_streams[i].in_use;
+  }
+  return n;
+}
+
+/* RFC 9000 2.2 / 13.3: a lost leading frame is resent at offset 0. The
+ * resend lands in the stream's live slot instead of claiming a second one
+ * that its release never frees; once released, a late resend stays refused
+ * (the hub relies on that after a RESET_STREAM). */
+static void test_srvloop_wt_uni_head_resent_one_slot(void) {
+  static wired_srvloop l;
+  u8                   scid[4] = {1, 2, 3, 4};
+  CHECK(wired_srvloop_init(&l, scid, 4) == 1);
+  lp_uni_head(&l, 2);
+  lp_uni_head(&l, 2);
+  CHECK(lp_uni_in_use(&l) == 1);
+  wired_srvloop_wt_uni_slot_release(&l, 2);
+  CHECK(lp_uni_in_use(&l) == 0);
+  lp_uni_head(&l, 2);
+  CHECK(lp_uni_in_use(&l) == 0);
+}
+
+/* More streams than the table holds, each head resent once while open:
+ * none leaks a slot, so two new concurrent streams (a screen Group's lo+hi
+ * pair) both still get one. */
+static void test_srvloop_wt_uni_head_resent_no_exhaustion(void) {
+  static wired_srvloop l;
+  u8                   scid[4] = {1, 2, 3, 4};
+  u64                  k;
+  CHECK(wired_srvloop_init(&l, scid, 4) == 1);
+  for (k = 0; k < 2 * WIRED_SRVLOOP_MAX_WT_UNI_STREAMS; k++) {
+    lp_uni_head(&l, 2 + 4 * k);
+    lp_uni_head(&l, 2 + 4 * k);
+    wired_srvloop_wt_uni_slot_release(&l, 2 + 4 * k);
+  }
+  CHECK(lp_uni_in_use(&l) == 0);
+  lp_uni_head(&l, 2 + 4 * k);
+  lp_uni_head(&l, 6 + 4 * k);
+  CHECK(wired_srvloop_wt_uni_slot_find(&l, 2 + 4 * k) >= 0);
+  CHECK(wired_srvloop_wt_uni_slot_find(&l, 6 + 4 * k) >= 0);
+}
+
+/* A frame of a fresh uni stream that finds the table full is counted
+ * (wt_full.uni_refused_n), since its bytes are acknowledged and dropped; a
+ * refused released id is not a full table and is not counted. */
+static void test_srvloop_wt_uni_full_counted(void) {
+  static wired_srvloop l;
+  u8                   scid[4] = {1, 2, 3, 4};
+  u64                  k;
+  CHECK(wired_srvloop_init(&l, scid, 4) == 1);
+  for (k = 0; k < WIRED_SRVLOOP_MAX_WT_UNI_STREAMS; k++) {
+    CHECK(wired_srvloop_wt_uni_slot_claim(&l, 2 + 4 * k) >= 0);
+  }
+  CHECK(l.wt_full.uni_refused_n == 0);
+  CHECK(wired_srvloop_wt_uni_slot_claim(&l, 2 + 4 * k) < 0);
+  CHECK(l.wt_full.uni_refused_n == 1);
+  wired_srvloop_wt_uni_slot_release(&l, 2);
+  CHECK(wired_srvloop_wt_uni_slot_claim(&l, 2) < 0);
+  CHECK(l.wt_full.uni_refused_n == 1);
+}
+
 /* The WT bidi table's twin of the uni rule above: a recently RELEASED bidi
  * stream id is refused on re-claim, but a NEW lower id arriving
  * loss-delayed claims normally -- the bidi table carried the same
@@ -8870,6 +8940,9 @@ void test_srvloop(void) {
   test_srvloop_streams_blocked_bidi_keeps_bidi_flag();
   test_srvloop_gather_max_streams_uni();
   test_srvloop_uni_claim_late_lower_id_not_stale();
+  test_srvloop_wt_uni_head_resent_one_slot();
+  test_srvloop_wt_uni_head_resent_no_exhaustion();
+  test_srvloop_wt_uni_full_counted();
   test_srvloop_wt_bidi_claim_late_lower_id_not_stale();
   test_srvloop_gather_max_stream_data_raises_credit();
   test_srvloop_gather_max_stream_data_keeps_every_distinct_stream();

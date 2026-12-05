@@ -62,22 +62,23 @@ void srvloop_init_pn(wired_srvloop* l) {
 
 /* Request dispatch and per-request stream bookkeeping. */
 void srvloop_init_req(wired_srvloop* l) {
-  l->on_request          = 0;
-  l->req_ctx             = 0;
-  l->got_request         = 0;
-  l->peer_closed         = 0;
-  l->peer_close_code     = 0;
-  l->resp_external       = 0;
-  l->peer_reset_n        = 0;
-  l->peer_reset_count    = 0;
-  l->req_next_id         = 0;
-  l->on_body             = 0;
-  l->on_body_abort       = 0;
-  l->req_frame_error     = 0;
-  l->req_body_released   = 0;
-  l->wt_refused_n        = 0;
-  l->wt_refused_overflow = 0;
-  l->wt_full.n           = 0;
+  l->on_request            = 0;
+  l->req_ctx               = 0;
+  l->got_request           = 0;
+  l->peer_closed           = 0;
+  l->peer_close_code       = 0;
+  l->resp_external         = 0;
+  l->peer_reset_n          = 0;
+  l->peer_reset_count      = 0;
+  l->req_next_id           = 0;
+  l->on_body               = 0;
+  l->on_body_abort         = 0;
+  l->req_frame_error       = 0;
+  l->req_body_released     = 0;
+  l->wt_refused_n          = 0;
+  l->wt_refused_overflow   = 0;
+  l->wt_full.n             = 0;
+  l->wt_full.uni_refused_n = 0;
 }
 
 /* ACK/ECN feedback and the received-codepoint counters. */

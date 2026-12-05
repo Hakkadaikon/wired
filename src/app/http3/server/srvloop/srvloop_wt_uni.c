@@ -40,7 +40,6 @@ static int wt_uni_slot_is_stale(const wired_srvloop* l, u64 stream_id) {
   return wired_srvloop_closed_has(&l->wt_uni_closed, stream_id);
 }
 
-/* Claim and reset a free wt_uni_streams slot for stream_id. */
 /* The index of a free wt_uni_streams slot, or -1 if the table is full. */
 static int wt_uni_slot_free_index(const wired_srvloop* l) {
   for (usz i = 0; i < WIRED_SRVLOOP_MAX_WT_UNI_STREAMS; i++) {
@@ -73,7 +72,12 @@ static int wt_uni_slot_claim_at(wired_srvloop* l, usz i, u64 stream_id) {
 }
 
 int wired_srvloop_wt_uni_slot_claim(wired_srvloop* l, u64 stream_id) {
-  int i = wt_uni_slot_is_stale(l, stream_id) ? -1 : wt_uni_slot_free_index(l);
+  int i;
+  if (wt_uni_slot_is_stale(l, stream_id)) {
+    return -1;
+  }
+  i = wt_uni_slot_free_index(l);
+  l->wt_full.uni_refused_n += i < 0; /* full, not a released id */
   return i < 0 ? -1 : wt_uni_slot_claim_at(l, (usz)i, stream_id);
 }
 

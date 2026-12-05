@@ -46,7 +46,9 @@ usz wired_qlogevent_conn_state(
  * receive-window bytes dropped on buffer overflow (wtwin_drop), and
  * STREAMS_BLOCKED frames sent after a refused server-initiated stream open
  * (streams_blocked -- RFC 9000 4.6's blocked signal, so a run's qlog shows
- * whether the peer's stream ceiling was ever the limiting factor).
+ * whether the peer's stream ceiling was ever the limiting factor), and
+ * client uni frames refused because the receive table was full
+ * (wtuni_full, wired_srvloop.wt_full.uni_refused_n).
  */
 typedef struct {
   u64 smoothed_rtt;
@@ -57,7 +59,13 @@ typedef struct {
   u64 wtsend_flow;
   u64 wtwin_drop;
   u64 streams_blocked;
+  u64 wtuni_full;
 } wired_qlogevent_metrics_in;
+
+/** Buffer size for one wired_qlogevent_metrics record: 188 bytes of fixed
+ * text plus 11 u64 numbers (time, group_id and the 9 fields above) of up to
+ * 20 digits each is 408, rounded up. A smaller buffer drops the record. */
+#define WIRED_QLOGEVENT_METRICS_CAP 416
 
 usz wired_qlogevent_metrics(
     char*                             out,

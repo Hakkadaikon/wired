@@ -52,6 +52,7 @@ static void srvrun_metrics_fill(
   m->wtsend_flow     = c->stat_wtsend_flow;
   m->wtwin_drop      = srvrun_wtwin_dropped(c);
   m->streams_blocked = c->stat_streams_blocked;
+  m->wtuni_full      = c->l.wt_full.uni_refused_n;
 }
 
 /* 1 once per SRVRUN_METRICS_INTERVAL_MS per connection, arming the next
@@ -75,7 +76,7 @@ static int srvrun_metrics_emit_due(const srvrun_step_ctx* ctx, srvrun_conn* c) {
  * own monotonic now_ms, the same clock the PTO deadlines run on). No-op
  * without a qlog path. */
 void srvrun_qlog_metrics(const srvrun_step_ctx* ctx, srvrun_conn* c) {
-  char                       rec[256];
+  char                       rec[WIRED_QLOGEVENT_METRICS_CAP];
   usz                        n;
   wired_qlogevent_metrics_in m;
   if (!srvrun_metrics_emit_due(ctx, c)) {

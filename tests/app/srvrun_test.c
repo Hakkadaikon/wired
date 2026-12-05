@@ -21025,11 +21025,14 @@ static void test_srvrun_qlog_metrics_writes_record(void) {
   ctx.cfg             = &cfg;
   ctx.now_ms          = SRVRUN_METRICS_INTERVAL_MS;
   cc_init(&c->cc);
+  c->l.wt_full.uni_refused_n = 3;
   srvrunt_qlog_unlink();
   srvrun_qlog_metrics(&ctx, c);
   srvrun_qlog_metrics(&ctx, c);
   CHECK(sr_qlog_count("recovery:metrics_updated") == 1);
   CHECK(sr_qlog_count("\"cwnd\":") == 1);
+  CHECK(sr_qlog_count("\"wtuni_full\":3}") == 1);
+  c->l.wt_full.uni_refused_n = 0;
   srvrunt_qlog_unlink();
 }
 
