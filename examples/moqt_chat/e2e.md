@@ -95,7 +95,7 @@ E2E_RNNOISE=1 just e2e-stability s9-survivor-hears-rejoin
 | `s9-survivor-hears-rejoin` | 2 人のうち 1 人が落ちて戻り、残った側が戻った側の音声をデコードする |
 | `s10-voice-chat-longevity` | 4 人のルームで、チャットを流しながら 60 秒を超えて話す |
 | `s11-voice-chat-longrun` | `s10` の長時間版(既定 5 分)。手で実行する |
-| `s12-hub-restart-autorejoin` | ハブの SIGKILL と再起動のあと、ページが自分で再参加する |
+| `s12-hub-restart-autorejoin` | ハブの SIGKILL と再起動のあと、ページが自分で再参加する。最後に各ページの Notices の履歴を `report.json` の `notices` に書く。判定には使わない |
 | `s13-screen-longrun` | 4 人全員が画面を共有し、軽いパケットの損失の下で数分続く |
 | `s14-screen-rejoin` | 画面共有の最中に抜けて戻った参加者に、共有とチャットが見える |
 | `s15-image-send` | 添付ファイルとテキストのワイヤーの形式を、実際の接続で確かめる |
@@ -104,7 +104,7 @@ E2E_RNNOISE=1 just e2e-stability s9-survivor-hears-rejoin
 | `s18-discovery` | 参加者の一覧が、ポーリングではなく名前空間の発見に従う |
 | `s19-origin-403` | `WIRED_ALLOWED_ORIGINS` にない Origin からの CONNECT が 403 になる |
 | `s20-attachment-1mb` | 既定 16 MB の画像がハブをバイト単位で一致して通り、送信側の進捗バーが途中の値を経て単調に増え、最後にファイルサイズに達して、届いたあとに消える |
-| `s21-sigterm-goaway` | SIGTERM でハブが GOAWAY を送り、クライアントが移る |
+| `s21-sigterm-goaway` | SIGTERM でハブが GOAWAY を送り、クライアントが移る。最後に各ページの Notices の履歴を `report.json` の `notices` に書く。判定には使わない |
 | `s22-camera` | カメラ、背景のぼかしと画像、mp4、途中参加、停止を Chrome の偽のカメラで確かめる |
 | `s23-voice-stream` | データグラムが使えないとき、音声を単方向ストリームで送って届く |
 | `s24-nostr-chat` | NIP-07 の模擬の拡張機能でログインした 2 人が kind 1311 のメッセージを交わし、互いの短い npub で表示され、ルームの一覧にも出る。拡張機能のない 1 人も従来の形式で送受信できる。投稿に検証の印が付き、"⋯" で元のイベントを開閉できる。user1 がルームを作る。`?relays=` で公開のリレーにはつながない |
@@ -115,7 +115,7 @@ E2E_RNNOISE=1 just e2e-stability s9-survivor-hears-rejoin
 | `s28-room-timers` | 短くした時間でルームが終わる。1 人だけ(`alone`)、全員が去ってからの猶予(`empty`。そのあとリンクで来た参加者は `room-ended`)、寿命(`lifetime`)。メンバーは `room-ended` の終わりの画面を出す |
 | `s29-room-nip05` | ハブの HTTPS クライアントが Node と OpenSSL のフィクスチャで NIP-05 を確かめ、ルームが開く。別の鍵を返すドメイン、302 を返すドメイン、答えないドメイン、信頼しない CA の証明書のドメイン、名前の合わない証明書のドメインの作成は `nip05-unverified` で終わる。答えないときは 2.5 秒の打ち切りで終わる。ハブのログの `why` と `err` の語も確かめる。その間も、すでに開いているルームの 2 人は接続を保ち、メッセージが届く |
 | `s30-lobby` | ハブを `--lobby-port 4434` で起動し、参加画面の Rooms と Talking を確かめる。空のハブで `Rooms 0/3` と `Talking 0/12` を出す。ルームを 1 つ作ってから `visibilitychange` を送ると、取り直して `Rooms 1/3` と `Talking 1/12` を出す。ハブの統計の行の `lobby=` が 2 以上になる |
-| `s31-send-failure-notice` | 大きい添付の送信中にハブを SIGTERM すると、送信側に「Not sent:」のエラートーストと Notices の履歴の行、バブルの Retry が出て、進捗バーは残らない。トーストの表示中も、390・820・1280 px の各幅で「Not sent · Retry」の行はトーストに隠れない。再起動後の Retry で添付がバイト単位で一致して届く。送信中のタブを閉じると、その添付は受信側に届かない。受信側は接続を保ち、そのあとのメッセージが届く |
+| `s31-send-failure-notice` | 大きい添付の送信中にハブを SIGTERM すると、送信側に「Not sent:」のエラートーストと Notices の履歴の行、バブルの Retry が出て、進捗バーは残らない。トーストの表示中も、390・820・1280 px の各幅で「Not sent · Retry」の行はトーストに隠れない。再起動後の Retry で添付がバイト単位で一致して届く。送信中のタブを閉じると、その添付は受信側に届かない。受信側は接続を保ち、そのあとのメッセージが届く。3 人(user1〜user3)で、添付は既定で 50 MB(`--bytes=N`)。ハブの再起動を含めて 1 分ほどで終わる。`--shots=<dir>` で画面を保存する |
 
 ハブが SETUP の時点でセッションを閉じたとき(`room-full`、`no-such-room`、`no-room-slots`)に Chrome 146 のレンダラーが SEGV で落ちる問題は、ハブが入室を決めるまで自分の SETUP を送らず、クライアントがハブの SETUP を待ってからリクエストを開くことで直した。いま残る失敗は Chrome のブラウザープロセスの起動の失敗で、ハーネスは 1 回だけ起動をやり直す(`stabilityClient.mjs` の `launchChrome`)。
 

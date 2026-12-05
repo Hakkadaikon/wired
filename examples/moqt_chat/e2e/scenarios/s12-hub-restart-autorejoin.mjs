@@ -31,6 +31,24 @@ import {
 	waitFirstDecode,
 } from "../lib/stabilityClient.mjs";
 
+// Evidence, not a gate: the Notices history (oldest first) after recovery.
+// Expected: one "Connection lost" and one "Reconnected" per recovery.
+const noticesLog = (c) =>
+	c.page
+		.click('[data-testid="notices-bell"]')
+		.then(() => c.page.waitForSelector("#notices-panel", { timeout: 5000 }))
+		.then(() =>
+			c.page.$$eval(".notice-log__row", (rows) =>
+				rows
+					.map(
+						(r) =>
+							`${r.dataset.level}: ${r.querySelector(".notice-log__text").textContent}`,
+					)
+					.reverse(),
+			),
+		)
+		.catch((e) => [`unreadable: ${e.message}`]);
+
 const statusIs = (c, status, timeout) =>
 	c.page.waitForFunction(
 		(s) =>
@@ -167,8 +185,16 @@ export async function run({ pageUrl, server, arg, log }) {
 		}
 	}
 
-	const report = { detection, rejoins, before, after, metrics: {} };
+	const report = {
+		detection,
+		rejoins,
+		before,
+		after,
+		metrics: {},
+		notices: {},
+	};
 	for (const c of clients) {
+		report.notices[c.tag] = await noticesLog(c);
 		report.metrics[c.tag] = await clientMetrics(c);
 		delete report.metrics[c.tag]?.voiceTapEvents; // bulky; not graded here
 	}

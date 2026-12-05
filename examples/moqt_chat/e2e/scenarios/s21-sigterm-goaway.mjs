@@ -53,6 +53,24 @@ async function sawChat(client, text, timeoutMs) {
 	}
 }
 
+// Evidence, not a gate: the Notices history (oldest first) after recovery.
+// Expected: nothing for a GOAWAY rejoin that never lost the connection.
+const noticesLog = (c) =>
+	c.page
+		.click('[data-testid="notices-bell"]')
+		.then(() => c.page.waitForSelector("#notices-panel", { timeout: 5000 }))
+		.then(() =>
+			c.page.$$eval(".notice-log__row", (rows) =>
+				rows
+					.map(
+						(r) =>
+							`${r.dataset.level}: ${r.querySelector(".notice-log__text").textContent}`,
+					)
+					.reverse(),
+			),
+		)
+		.catch((e) => [`unreadable: ${e.message}`]);
+
 const firstOpenAfter = (client, t) =>
 	client.page.evaluate(
 		(since) =>
@@ -138,6 +156,8 @@ export async function run({ pageUrl, serverUrl, server, arg, log }) {
 			failures.push("gate C: user2 never got user1's chat after the restart");
 		if (!(await sawChat(user1, b, 10000)))
 			failures.push("gate C: user1 never got user2's chat after the restart");
+		report.notices = {};
+		for (const c of clients) report.notices[c.tag] = await noticesLog(c);
 	} finally {
 		for (const c of clients) await closeClient(c);
 	}
