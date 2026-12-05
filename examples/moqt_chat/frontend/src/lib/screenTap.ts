@@ -77,6 +77,12 @@ export function videoCount(key: string): void {
 	if (c) c[key] = (c[key] ?? 0) + 1;
 }
 
+/** A latest-value entry (e.g. the current bitrate) beside the counts. */
+export function videoSet(key: string, value: number): void {
+	const c = taps.__wiredVideoCounters;
+	if (c) c[key] = value;
+}
+
 export function videoSendTap(e: VideoSendTapEvent): void {
 	taps.__wiredVideoSendTap?.push(e);
 }

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { BITRATE_QUIET_MS } from "../bitrateControl";
 import {
 	decodeScreenObjectMessage,
 	encodeScreenObjectMessage,
@@ -557,5 +558,117 @@ describe("screenSharePipeline", () => {
 			expect(screenBitrate(640, 360)).toBe(1_000_000);
 			expect(screenBitrate(3840, 2160)).toBe(4_000_000);
 		});
+	});
+});
+
+describe("bitrate adaptation (bitrateControl.ts)", () => {
+	const g = globalThis as { __wiredVideoCounters?: Record<string, number> };
+	afterEach(() => {
+		vi.restoreAllMocks();
+		delete g.__wiredVideoCounters;
+	});
+	const at = (ms: number) => vi.spyOn(Date, "now").mockReturnValue(ms);
+	const failOnce = () =>
+		vi
+			.fn()
+			.mockRejectedValueOnce(new Error("reset"))
+			.mockResolvedValue(undefined);
+	// 720p10's max, its cut, and one raise step.
+	const MAX = 1_105_920;
+	const CUT = Math.round(MAX * 0.7);
+
+	it("a send reset reconfigures the encoder at a lower bitrate, same size, no forced keyframe", async () => {
+		const encoder = fakeEncoder(10);
+		const pipeline = await startScreenSharePipeline({
+			getDisplayMedia: fakeGetDisplayMedia(fakeTrack()),
+			VideoEncoderCtor: encoder.ctor as never,
+			sendVideoChunk: failOnce(),
+		});
+		at(1000);
+		pipeline.pushFrame(fakeFrame());
+		await nextFrameTick();
+		expect(encoder.configureCalls.at(-1)).toMatchObject({
+			width: 1280,
+			height: 720,
+			bitrate: CUT,
+		});
+		at(1100);
+		pipeline.pushFrame(fakeFrame());
+		expect(encoder.encodeCalls[1].opts).toEqual({ keyFrame: false });
+	});
+
+	it("raises the bitrate back after a quiet period", async () => {
+		const encoder = fakeEncoder(10);
+		const pipeline = await startScreenSharePipeline({
+			getDisplayMedia: fakeGetDisplayMedia(fakeTrack()),
+			VideoEncoderCtor: encoder.ctor as never,
+			sendVideoChunk: failOnce(),
+		});
+		at(1000);
+		pipeline.pushFrame(fakeFrame());
+		await nextFrameTick();
+		at(1000 + BITRATE_QUIET_MS - 1);
+		pipeline.pushFrame(fakeFrame());
+		expect(encoder.configureCalls.at(-1)).toMatchObject({ bitrate: CUT });
+		await nextFrameTick();
+		at(1000 + BITRATE_QUIET_MS);
+		pipeline.pushFrame(fakeFrame());
+		expect(encoder.configureCalls.at(-1)).toMatchObject({
+			bitrate: CUT + Math.round(MAX * 0.05),
+		});
+	});
+
+	it.each([
+		["screen", 250_000],
+		["camera", 150_000],
+	] as const)("%s adapts down to its floor (%i bps)", async (track, floor) => {
+		const encoder = fakeEncoder(10);
+		const pipeline = await startScreenSharePipeline({
+			getDisplayMedia: fakeGetDisplayMedia(fakeTrack()),
+			VideoEncoderCtor: encoder.ctor as never,
+			sendVideoChunk: vi.fn().mockRejectedValue(new Error("reset")),
+			track,
+		});
+		for (let i = 0; i < 10; i++) {
+			at(i * 1000);
+			pipeline.pushFrame(fakeFrame());
+			await nextFrameTick();
+		}
+		expect(encoder.configureCalls.at(-1)).toMatchObject({ bitrate: floor });
+	});
+
+	it("records the current target on __wiredVideoCounters when the hook is set", async () => {
+		g.__wiredVideoCounters = {};
+		const pipeline = await startScreenSharePipeline({
+			getDisplayMedia: fakeGetDisplayMedia(fakeTrack()),
+			VideoEncoderCtor: fakeEncoder(10).ctor as never,
+			sendVideoChunk: failOnce(),
+			track: "camera",
+		});
+		at(1000);
+		pipeline.pushFrame(fakeFrame());
+		await nextFrameTick();
+		expect(g.__wiredVideoCounters).toMatchObject({
+			"camera.bitrate.hi": CUT,
+		});
+	});
+
+	it("a reset that lands after stop() does not touch the closed encoder", async () => {
+		const encoder = fakeEncoder(10);
+		let reject: (e: unknown) => void = () => {};
+		const pipeline = await startScreenSharePipeline({
+			getDisplayMedia: fakeGetDisplayMedia(fakeTrack()),
+			VideoEncoderCtor: encoder.ctor as never,
+			sendVideoChunk: () =>
+				new Promise<void>((_, rej) => {
+					reject = rej;
+				}),
+		});
+		pipeline.pushFrame(fakeFrame());
+		await nextFrameTick();
+		pipeline.stop();
+		reject(new Error("reset"));
+		await nextFrameTick();
+		expect(encoder.configureCalls.length).toBe(1);
 	});
 });

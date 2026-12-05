@@ -22,8 +22,20 @@
 // nothing). Without sendLoVideoChunk nothing of this runs: one encoder, and
 // sendVideoChunk gets no Group (the transport opens one per keyframe).
 
+import {
+	type Bitrate,
+	bitrateCongested,
+	bitrateInit,
+	bitrateTick,
+	bitrateWithMax,
+} from "./bitrateControl";
 import type { ScreenChunk } from "./moqtScreenWire";
-import { type VideoTrackName, videoCount, videoSendTap } from "./screenTap";
+import {
+	type VideoTrackName,
+	videoCount,
+	videoSendTap,
+	videoSet,
+} from "./screenTap";
 import { createSendGate } from "./sendGate";
 
 // getDisplayMedia's width/height are IDEAL constraints, not a promise: a
@@ -69,6 +81,14 @@ export const SCREEN_HI_MAX_BITRATE = MAX_BITRATE;
 // switching set treats as "lo" (SSTS threshold 400 kbps) -- same fps.
 export const SCREEN_LO_MAX_WIDTH = 640;
 export const SCREEN_LO_BITRATE = 350_000;
+
+// Bitrate adaptation floors (bitrateControl.ts), the lowest a send reset
+// cuts to. Full-size screen text: 250 kbps is 25 kbit a frame at 10 fps,
+// where VP8 still keeps large UI text readable. A small picture (the
+// camera, the screen's lo variant, both <= 640 wide): 150 kbps, the low end
+// of what video calls send for a recognizable face.
+const SCREEN_MIN_BITRATE = 250_000;
+const SMALL_MIN_BITRATE = 150_000;
 
 const even = (n: number) => Math.max(2, n - (n % 2));
 
@@ -223,7 +243,9 @@ type Lane = {
 	encoder: Encoder;
 	variant: "hi" | "lo";
 	size: (w: number, h: number) => { width: number; height: number };
+	// The max bitrate at a size; the encoder runs at rate.target <= it.
 	bitrate: (w: number, h: number) => number;
+	rate: Bitrate;
 	// The size the encoder is configured to (stamped on its keyframes).
 	width: number;
 	height: number;
@@ -259,13 +281,17 @@ function takeEntry(
 	}
 }
 
+// `onFail`: a send rejected -- the transport reset its stream (write
+// timeout or error, moqtScreenClient.ts).
 function gateFor(
 	send: (chunk: ScreenChunk, group?: bigint) => void | Promise<void>,
+	onFail: () => void,
 ) {
 	const forward = (item: SendItem) =>
 		item.group === undefined ? send(item.chunk) : send(item.chunk, item.group);
 	return createSendGate(
 		forward as unknown as (bytes: Uint8Array) => void | Promise<void>,
+		onFail,
 	) as unknown as (item: SendItem) => Promise<void>;
 }
 
@@ -312,11 +338,12 @@ export async function startScreenSharePipeline(
 		const size = lane.size(width, height);
 		lane.width = size.width;
 		lane.height = size.height;
+		lane.rate = bitrateWithMax(lane.rate, lane.bitrate(width, height));
 		lane.encoder.configure({
 			codec: CODEC,
 			width: size.width,
 			height: size.height,
-			bitrate: lane.bitrate(width, height),
+			bitrate: lane.rate.target,
 			latencyMode: "realtime",
 			...(deps.contentHint && { contentHint: deps.contentHint }),
 		});
@@ -337,6 +364,19 @@ export async function startScreenSharePipeline(
 		lastKeyframeAt = -Infinity;
 	};
 
+	// A new bitrate target: configure() again at the same size. Only a size
+	// change forces a keyframe (followFrameSize); WebCodecs applies a new
+	// config to the frames encoded after it. shortcut: whether Chrome's VP8
+	// encoder emits a keyframe on a rate-only reconfigure is not measured;
+	// if it does, count key outputs and defer the rate to the next keyframe.
+	const adapt = (lane: Lane, next: Bitrate) => {
+		const changed = next.target !== lane.rate.target;
+		lane.rate = next;
+		if (!changed || pipeline.stopped) return;
+		configure(lane);
+		videoSet(`${trackName}.bitrate.${lane.variant}`, next.target);
+	};
+
 	const backedUp = (lane: Lane) =>
 		(lane.encoder.encodeQueueSize ?? 0) > MAX_ENCODE_QUEUE ||
 		lane.unsent > MAX_SEND_BACKLOG;
@@ -355,6 +395,8 @@ export async function startScreenSharePipeline(
 		},
 		pushFrame: (frame) => {
 			if (pipeline.stopped) return;
+			const now = Date.now();
+			for (const lane of lanes) adapt(lane, bitrateTick(lane.rate, now));
 			const fed = activeLanes();
 			// Latest wins, for every variant at once: a frame one encoder cannot
 			// take is dropped for both, so they stay frame-aligned.
@@ -363,7 +405,6 @@ export async function startScreenSharePipeline(
 				return;
 			}
 			followFrameSize(frame);
-			const now = Date.now();
 			const forceKeyframe = now - lastKeyframeAt >= KEYFRAME_INTERVAL_MS;
 			if (forceKeyframe) {
 				lastKeyframeAt = now;
@@ -442,17 +483,21 @@ export async function startScreenSharePipeline(
 		send: (chunk: ScreenChunk, group?: bigint) => void | Promise<void>,
 		size: Lane["size"],
 		bitrate: Lane["bitrate"],
+		floor: number,
 	): Lane => {
 		const lane = {
 			variant,
 			size,
 			bitrate,
+			rate: bitrateInit(bitrate(width, height), floor),
 			width,
 			height,
 			seq: 0,
 			unsent: 0,
 			sendChain: Promise.resolve(),
-			gatedSend: gateFor(send),
+			gatedSend: gateFor(send, () =>
+				adapt(lane, bitrateCongested(lane.rate, Date.now())),
+			),
 			inFlight: [],
 		} as unknown as Lane;
 		lane.encoder = new deps.VideoEncoderCtor({
@@ -471,6 +516,7 @@ export async function startScreenSharePipeline(
 			deps.sendVideoChunk,
 			(w, h) => ({ width: w, height: h }),
 			screenBitrate,
+			trackName === "camera" ? SMALL_MIN_BITRATE : SCREEN_MIN_BITRATE,
 		),
 	);
 	if (deps.sendLoVideoChunk) {
@@ -481,6 +527,7 @@ export async function startScreenSharePipeline(
 				(chunk, group) => sendLo(chunk, group ?? 0n),
 				screenLoSize,
 				() => SCREEN_LO_BITRATE,
+				SMALL_MIN_BITRATE,
 			),
 		);
 	}

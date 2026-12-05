@@ -139,6 +139,28 @@ describe("screenSharePipeline variants", () => {
 		expect(sent[0]).toHaveLength(1);
 	});
 
+	it("a lo send reset adapts lo alone, down to its 150 kbps floor (hi untouched)", async () => {
+		const enc = deferredEncoders();
+		const pipeline = await startScreenSharePipeline({
+			getDisplayMedia: async () => ({ getVideoTracks: () => [fakeTrack()] }),
+			VideoEncoderCtor: enc.ctor as never,
+			sendVideoChunk: async () => {},
+			sendLoVideoChunk: () => Promise.reject(new Error("reset")),
+		});
+		const lo = enc.instances[1].configs;
+		for (let i = 0; i < 4; i++) {
+			vi.spyOn(Date, "now").mockReturnValue(i * 1000);
+			pipeline.pushFrame(frame(i));
+			enc.release(0);
+			enc.release(1);
+			await tick();
+			if (i === 0) expect(lo.at(-1)).toMatchObject({ bitrate: 245_000 });
+		}
+		expect(lo.at(-1)).toMatchObject({ bitrate: 150_000, width: 640 });
+		expect(enc.instances[0].configs).toHaveLength(1);
+		vi.restoreAllMocks();
+	});
+
 	it("runs a second encoder: lo at <=640 wide and SCREEN_LO_BITRATE, same codec/mode/fps", async () => {
 		const { enc } = await startVariants();
 		expect(enc.ctor).toHaveBeenCalledTimes(2);

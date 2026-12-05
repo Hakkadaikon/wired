@@ -246,6 +246,10 @@ const countsBy = (c, prefix) =>
 		.map(([k, v]) => `${k.split(".").pop()}:${v}`)
 		.join(" ") || "0";
 
+// The sender's bitrate target after its last change in the window ("-":
+// it did not change, so it is still the max).
+const bitrateKbps = (bps) => (bps === undefined ? "-" : Math.round(bps / 1000));
+
 function rowsOf(name, r) {
 	return Object.entries(r.latency).map(([key, l]) => {
 		const [track, variant] = key.split(" ")[1].split("/");
@@ -262,6 +266,7 @@ function rowsOf(name, r) {
 			HUB_FIELDS.map((h) => fmt(r.hub[h])).join("/"),
 			`${px.upKbps}/${r.proxy[1].downKbps}`,
 			`${fmt(px.upQueueDrops)}/${fmt(px.upMaxQueueMs)}`,
+			bitrateKbps(r.senderCounters?.[`${track}.bitrate.${variant}`]),
 		].join(" | ");
 	});
 }
@@ -278,6 +283,7 @@ function table(results) {
 		`hub ${HUB_FIELDS.join("/")}`,
 		"user1 up / user2 down kbps",
 		"uplink queue drops / max queue ms",
+		"sender last bitrate kbps",
 	];
 	const rows = Object.entries(results).flatMap(([n, r]) => rowsOf(n, r));
 	return [head, head.map(() => "---")]
