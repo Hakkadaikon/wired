@@ -9,6 +9,7 @@ static void moqtrun_early_stash(
     u64                 sid,
     wired_span          data,
     int                 fin);
+static u32  moqtrun_unkept_code(wired_span data);
 static int  moqtrun_early_is(const wired_moqtrun_peer* p, u64 sid);
 static int  moqtrun_fresh_unknown(u64 sid, wired_span data);
 static void moqtrun_fresh_subgroup_relay(
@@ -58,7 +59,19 @@ static void moqtrun_early_stash(
     int                 fin) {
   if (moqtrun_early_wanted(hub, p, data)) {
     moqtrun_early_put(p, sid, data, fin);
+    return;
   }
+  /* the slot is busy, or no use; a PADDING stream (draft-19 3.4) is
+   * only ignored, never stopped */
+  moqtrun_sink_add(hub, p, sid, fin, moqtrun_unkept_code(data));
+}
+
+/* The STOP_SENDING code for a fresh stream nothing keeps. */
+static u32 moqtrun_unkept_code(wired_span data) {
+  usz at = 0;
+  return moqdata_classify(data, &at) == MOQDATA_STREAM_PADDING
+             ? MOQTRUN_SINK_NO_STOP
+             : MOQTRUN_RESET_EXCESSIVE_LOAD;
 }
 
 static int moqtrun_early_is(const wired_moqtrun_peer* p, u64 sid) {
@@ -66,9 +79,13 @@ static int moqtrun_early_is(const wired_moqtrun_peer* p, u64 sid) {
 }
 
 /* A later delivery of the kept stream follows it; one that does not fit
- * drops the stream. 1 when sid is the kept stream. */
+ * drops the stream (its rest sinks). 1 when sid is the kept stream. */
 int moqtrun_early_more(
-    wired_moqtrun_peer* p, u64 sid, wired_span data, int fin) {
+    wired_moqt_hub*     hub,
+    wired_moqtrun_peer* p,
+    u64                 sid,
+    wired_span          data,
+    int                 fin) {
   if (!moqtrun_early_is(p, sid)) {
     return 0;
   }
@@ -76,6 +93,7 @@ int moqtrun_early_more(
     moqtrun_early_put(p, sid, data, fin);
   } else {
     p->early_n = 0;
+    moqtrun_sink_add(hub, p, sid, fin, MOQTRUN_RESET_EXCESSIVE_LOAD);
   }
   return 1;
 }
@@ -128,7 +146,7 @@ static void moqtrun_fresh_subgroup_go(
     return;
   }
   whole_end = moqtrun_gone_head_cut(hub, track, data, whole_end);
-  moqtrun_relay_start(hub, track, p->wt, stream_id, data, whole_end);
+  moqtrun_relay_start(hub, track, p, stream_id, data, whole_end);
 }
 
 /* 1 iff sid is unidirectional (RFC 9000 2.1: bit 0x2) and data opens

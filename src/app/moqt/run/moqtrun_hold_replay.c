@@ -10,6 +10,12 @@ static void moqtrun_dispatch_uni_fresh(
     u64                 stream_id,
     wired_span          data,
     int                 fin);
+static int moqtrun_stream_early(
+    wired_moqt_hub*     hub,
+    wired_moqtrun_peer* p,
+    u64                 stream_id,
+    wired_span          data,
+    int                 fin);
 static int moqtrun_stream_parked(
     wired_moqt_hub*     hub,
     wired_moqtrun_peer* p,
@@ -25,8 +31,8 @@ static void moqtrun_dispatch_pub_stream(
 
 /* Holds one delivery for replay. One that does not fit is lost: a
  * request stream is reset EXCESSIVE_LOAD now -- before establishment,
- * never after (3.3.4) -- while an Object stream is silently dropped
- * (only its own pre-SETUP bytes are lost). */
+ * never after (3.3.4) -- while an Object stream sinks (its rest is
+ * discarded, never read as a fresh head); moqtrun_sink_add does both. */
 void moqtrun_hold_push(
     wired_moqt_hub*     hub,
     wired_moqtrun_peer* p,
@@ -37,9 +43,7 @@ void moqtrun_hold_push(
     moqtrun_hold_put(p, sid, data, fin);
     return;
   }
-  if ((sid & 3) == 0) {
-    hub->io.stream_reset(p->wt, sid, MOQTRUN_RESET_EXCESSIVE_LOAD);
-  }
+  moqtrun_sink_add(hub, p, sid, fin, MOQTRUN_RESET_EXCESSIVE_LOAD);
 }
 
 static usz moqtrun_hold_replay_one(
@@ -92,9 +96,24 @@ static void moqtrun_dispatch_uni_fresh(
   moqtrun_dispatch_fresh_stream(hub, p, stream_id, data, fin);
 }
 
+/* A later delivery of a stream kept before its SUBSCRIBE_OK
+ * (moqtrun_early_more) follows it there. 1 when consumed. */
+static int moqtrun_stream_early(
+    wired_moqt_hub*     hub,
+    wired_moqtrun_peer* p,
+    u64                 stream_id,
+    wired_span          data,
+    int                 fin) {
+  if (!moqtrun_early_more(hub, p, stream_id, data, fin)) {
+    return 0;
+  }
+  moqtrun_early_refetch(hub, p);
+  return 1;
+}
+
 /* A later delivery of a stream whose first one is held (pre-SETUP,
- * moqtrun_hold_push) or kept before its SUBSCRIBE_OK (moqtrun_early_more)
- * follows it there. 1 when consumed. */
+ * moqtrun_hold_push), kept early (moqtrun_stream_early) or turned away
+ * (moqtrun_sink_more) follows it there. 1 when consumed. */
 static int moqtrun_stream_parked(
     wired_moqt_hub*     hub,
     wired_moqtrun_peer* p,
@@ -105,11 +124,8 @@ static int moqtrun_stream_parked(
     moqtrun_hold_push(hub, p, stream_id, data, fin);
     return 1;
   }
-  if (!moqtrun_early_more(p, stream_id, data, fin)) {
-    return 0;
-  }
-  moqtrun_early_refetch(hub, p);
-  return 1;
+  return moqtrun_sink_more(p, stream_id, fin) ||
+         moqtrun_stream_early(hub, p, stream_id, data, fin);
 }
 
 /* draft 3.4/11.4.2: relay a data stream's bytes verbatim to the
@@ -129,6 +145,9 @@ static void moqtrun_dispatch_pub_stream(
       moqtrun_peer_relay_by_stream(p, stream_id, &track);
   if (relay) {
     moqtrun_relay_continue(hub, track, relay, data, fin);
+    /* a held head that replayed into this relay may also be recorded
+     * (moqtrun_hold_push): its FIN frees the record too */
+    (void)moqtrun_sink_more(p, stream_id, fin);
     return;
   }
   if (moqtrun_stream_parked(hub, p, stream_id, data, fin)) {

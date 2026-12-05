@@ -27,6 +27,7 @@ void moqtrun_track_claim(
    * or not the publisher rejoining is who they used to be; the reattach
    * that follows in moqtrun_handle_publish re-derives who to reattach from
    * each SUBSCRIBER's own surviving sub_names ring instead. */
+  moqtrun_track_sink_relays(hub, t);
   moqtrun_track_reset_stale_relays(hub, t);
   moqtrun_track_cache_drop(hub, t);
   if (!t->in_use) {
@@ -86,6 +87,7 @@ static void moqtrun_track_keep_counts(
  * any name or Track Alias, so the lingering session's stray Objects are
  * dropped instead of relayed. */
 void moqtrun_track_retire(wired_moqt_hub* hub, wired_moqtrun_track* t) {
+  moqtrun_track_sink_relays(hub, t);
   moqtrun_resume_gone(hub, t);
   moqtrun_track_keep_counts(hub, t);
   moqtrun_track_reset_stale_relays(hub, t);

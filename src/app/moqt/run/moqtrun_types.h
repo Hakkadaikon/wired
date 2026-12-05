@@ -244,6 +244,16 @@ typedef struct {
  * ponytail: one stream per peer; raise if publishers open several. */
 #define WIRED_MOQTRUN_EARLY_BUF 2048
 
+/** Per-peer records of uni streams the hub turned away mid-life (a full
+ * relay table, a busy early or pre slot, a full hold, a retired track's
+ * relays, an unroutable fetch stream) so their later bytes are discarded,
+ * not read as a fresh head; a record lives until the stream's FIN or
+ * RESET_STREAM. Each one is a live peer uni stream, and the transport
+ * reassembles at most WIRED_SRVLOOP_MAX_WT_UNI_STREAMS of those per
+ * connection, WT and raw QUIC alike (srvloop_wt.h; a session is at most
+ * its connection), so this size never fills for an honest peer. */
+#define WIRED_MOQTRUN_SINKS WIRED_SRVLOOP_MAX_WT_UNI_STREAMS
+
 /** Longest New Session URI wired_moqt_goaway sends: the spec maximum
  * (draft-22 9.2, draft-18/19 10.4). */
 #define WIRED_MOQTRUN_GOAWAY_URI_MAX 8192

@@ -10,6 +10,11 @@ static void moqtrun_relay_head_init(
     wired_moqtrun_relay* relay,
     wired_span           wire,
     usz                  whole_end);
+static wired_moqtrun_relay* moqtrun_relay_claim(
+    wired_moqt_hub*      hub,
+    wired_moqtrun_track* track,
+    wired_moqtrun_peer*  pub,
+    u64                  pub_stream_id);
 
 /* The stream's Subgroup ID and Publisher Priority kept for late opens and
  * the Range Filter gate (moqtrun_stream_keys). ponytail: a mode-0b01
@@ -34,8 +39,9 @@ static void moqtrun_relay_save_hdr(
  * (fin=0): claims a relay entry keyed by pub_stream_id and opens one
  * keep-open uni stream per subscriber carrying wire as the first round.
  * Every entry busy -> this stream is not relayed at all (its subscribers
- * miss it; WIRED_MOQTRUN_MAX_RELAYS is sized so this only happens under a
- * burst the room's own pacing never produces). A reliable track's stream
+ * miss it; it sinks, moqtrun_sink_add, so its later bytes are not read as
+ * a fresh head; a slow uplink keeping Group streams open fills the table
+ * this way). A reliable track's stream
  * (moqtrun_rel_start) additionally binds a ring and records each opened
  * subscriber stream as a ring cursor (moqtrun_rel_attach_subs); the open
  * calls themselves are shared with the lossy path. */
@@ -77,25 +83,42 @@ static void moqtrun_relay_head_init(
   moqtrun_relay_save_hdr(relay, wire);
 }
 
+/* A claimed relay entry for pub_stream_id, or 0 when none is free: the
+ * whole stream is lost for every subscriber (counted), and it sinks so
+ * its later bytes are not read as a fresh head. */
+static wired_moqtrun_relay* moqtrun_relay_claim(
+    wired_moqt_hub*      hub,
+    wired_moqtrun_track* track,
+    wired_moqtrun_peer*  pub,
+    u64                  pub_stream_id) {
+  wired_moqtrun_relay* relay = moqtrun_relay_alloc(track);
+  if (!relay) {
+    hub->stat_relay_full++;
+    moqtrun_sink_add(hub, pub, pub_stream_id, 0, MOQTRUN_RESET_EXCESSIVE_LOAD);
+    return 0;
+  }
+  moqtrun_relay_claim_init(relay, track, pub_stream_id);
+  return relay;
+}
+
 void moqtrun_relay_start(
     wired_moqt_hub*      hub,
     wired_moqtrun_track* track,
-    wired_wt_session*    pub_wt,
+    wired_moqtrun_peer*  pub,
     u64                  pub_stream_id,
     wired_span           wire,
     usz                  whole_end) {
-  wired_moqtrun_relay* relay = moqtrun_relay_alloc(track);
+  wired_moqtrun_relay* relay =
+      moqtrun_relay_claim(hub, track, pub, pub_stream_id);
   if (!relay) {
-    hub->stat_relay_full++; /* whole message lost for every subscriber */
     return;
   }
-  moqtrun_relay_claim_init(relay, track, pub_stream_id);
   if (whole_end == 0) { /* starts at a nonexistent Object (moqtrun_gone.c) */
     relay->frag_idx = MOQTRUN_FRAG_POISONED;
     return;
   }
   moqtrun_rel_start(
-      hub, track, relay, pub_wt, pub_stream_id,
+      hub, track, relay, pub->wt, pub_stream_id,
       wired_span_of(wire.p, whole_end));
   moqtrun_relay_head_init(hub, relay, wire, whole_end);
   moqtrun_subgroup_scan(

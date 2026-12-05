@@ -3,12 +3,61 @@
 static int moqtrun_relay_orphan_ok(
     const wired_moqtrun_track* t, const wired_moqtrun_relay* r, usz si);
 static int moqtrun_loc_newer(const wired_moqtrun_track* t, moqctl_loc l);
+static int moqtrun_relay_pub_open(
+    const wired_moqt_hub* hub, const wired_moqtrun_relay* r);
+static void moqtrun_relay_sink_pub(
+    wired_moqt_hub* hub, wired_moqtrun_peer* p, const wired_moqtrun_relay* r);
+static const wired_moqtrun_peer* moqtrun_track_live_peer(
+    const wired_moqt_hub* hub, const wired_moqtrun_track* t);
+static const wired_moqtrun_peer* moqtrun_peer_open_or_0(
+    const wired_moqtrun_peer* o);
 
 /* Clears t's subscriber slots -- only needed the first time a fresh (not
  * re-PUBLISHed) slot is claimed. */
 void moqtrun_track_clear_subs(wired_moqtrun_track* t) {
   for (usz i = 0; i < WIRED_MOQTRUN_MAX_SUBS; i++) {
     t->subs[i].active = 0;
+  }
+}
+
+/* Relay r's publisher stream may still send: no FIN seen yet (a lossy
+ * relay frees at FIN; a ring-backed one may drain past it). */
+static int moqtrun_relay_pub_open(
+    const wired_moqt_hub* hub, const wired_moqtrun_relay* r) {
+  return r->in_use && !moqtrun_relay_fin_draining(hub, r);
+}
+
+/* o, unless o is none or a closed session's slot (its wt is gone). */
+static const wired_moqtrun_peer* moqtrun_peer_open_or_0(
+    const wired_moqtrun_peer* o) {
+  return o && o->in_use ? o : 0;
+}
+
+/* The open session publishing t while t is live, else 0 (a superseded
+ * track may belong to a session already closed). */
+static const wired_moqtrun_peer* moqtrun_track_live_peer(
+    const wired_moqt_hub* hub, const wired_moqtrun_track* t) {
+  return moqtrun_peer_open_or_0(t->in_use ? moqtrun_track_peer(hub, t) : 0);
+}
+
+static void moqtrun_relay_sink_pub(
+    wired_moqt_hub* hub, wired_moqtrun_peer* p, const wired_moqtrun_relay* r) {
+  if (moqtrun_relay_pub_open(hub, r)) {
+    moqtrun_sink_add(hub, p, r->pub_stream_id, 0, MOQTRUN_RESET_CANCELLED);
+  }
+}
+
+/* t's relays are about to be forgotten (retired, or its slot reclaimed by
+ * a re-PUBLISH) while their publisher streams may still have bytes in
+ * flight: each open one sinks and is asked to stop CANCELLED (draft-19
+ * 3.3.4, RFC 9000 3.5), so those bytes are not read as a fresh head
+ * (moqtrun_rel_maybe.c's hazard). A hub-owned track has no publisher,
+ * and a free slot's relays may name a closed session's streams
+ * (wired_moqt_on_session_close keeps them): neither sinks anything. */
+void moqtrun_track_sink_relays(wired_moqt_hub* hub, wired_moqtrun_track* t) {
+  const wired_moqtrun_peer* o = moqtrun_track_live_peer(hub, t);
+  for (usz r = 0; o && r < WIRED_MOQTRUN_MAX_RELAYS; r++) {
+    moqtrun_relay_sink_pub(hub, &hub->peers[o - hub->peers], &t->relays[r]);
   }
 }
 

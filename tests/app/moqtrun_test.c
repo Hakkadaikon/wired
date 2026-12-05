@@ -1310,6 +1310,69 @@ static void test_moqtrun_token_split_streams_replayed(void) {
   CHECK(moqtrun_test_count_kind(11) == 0 && hub->peers[0].pre_n == 0);
 }
 
+/* Mid-Object bytes (the golden Object's payload "hi"): read as a fresh
+ * stream head they are no known Stream Type. */
+static const u8 mtsink_mid[] = {0x68, 0x69};
+
+/* Pre-SETUP, an Object stream whose first delivery outgrows the hold is
+ * asked to stop and its later bytes discarded, not held as a fresh head
+ * (which would replay as an unknown Stream Type). */
+static void test_moqtrun_hold_full_object_stream_sinks(void) {
+  static u8       big[WIRED_MOQTRUN_HOLD_BUF];
+  wired_moqt_hub* hub = &mt_hub_shared;
+  moqtrun_test_reset();
+  wired_moqt_init(hub, moqtrun_test_io());
+  wired_moqt_on_session(
+      hub, SESS_A, wired_span_of(0, 0),
+      moqtrun_test_proto(moqtrun_test_ver_tok()));
+  wired_moqtrun_peer* p = moqtrun_find_by_wt(hub, SESS_A);
+  bytes_memcpy(
+      big, g_moqt_data_subgroup_stream_basic,
+      G_MOQT_DATA_SUBGROUP_STREAM_BASIC_LEN);
+  wired_moqt_on_stream_data_direct(
+      hub, SESS_A, 6, wired_span_of(big, sizeof big), 0);
+  CHECK(p->hold_len == 0 && moqtrun_sink_has(p, 6));
+  CHECK(moqtrun_test_count_kind(13) == 1);
+  wired_moqt_on_stream_data_direct(
+      hub, SESS_A, 6, wired_span_of(mtsink_mid, 2), 0);
+  CHECK(p->hold_len == 0 && moqtrun_test_count_kind(11) == 0);
+}
+
+/* Live sink entries naming sid (at most one). */
+static usz mtsink_count(const wired_moqtrun_peer* p, u64 sid) {
+  usz n = 0;
+  for (usz i = 0; i < WIRED_MOQTRUN_SINKS; i++) {
+    n += p->sink[i] == (sid | MOQTRUN_SINK_LIVE);
+  }
+  return n;
+}
+
+/* Pre-SETUP, a stream whose head is held and whose later deliveries keep
+ * outgrowing the hold is recorded and asked to stop once, not per
+ * delivery. */
+static void test_moqtrun_hold_overflow_sinks_once(void) {
+  static u8       big[WIRED_MOQTRUN_HOLD_BUF];
+  wired_moqt_hub* hub = &mt_hub_shared;
+  moqtrun_test_reset();
+  wired_moqt_init(hub, moqtrun_test_io());
+  wired_moqt_on_session(
+      hub, SESS_A, wired_span_of(0, 0),
+      moqtrun_test_proto(moqtrun_test_ver_tok()));
+  wired_moqtrun_peer* p = moqtrun_find_by_wt(hub, SESS_A);
+  wired_moqt_on_stream_data_direct(
+      hub, SESS_A, 6,
+      wired_span_of(
+          g_moqt_data_subgroup_stream_basic,
+          G_MOQT_DATA_SUBGROUP_STREAM_BASIC_LEN),
+      0);
+  CHECK(p->hold_len != 0);
+  wired_moqt_on_stream_data_direct(
+      hub, SESS_A, 6, wired_span_of(big, sizeof big), 0);
+  wired_moqt_on_stream_data_direct(
+      hub, SESS_A, 6, wired_span_of(big, sizeof big), 0);
+  CHECK(mtsink_count(p, 6) == 1 && moqtrun_test_count_kind(13) == 1);
+}
+
 /* ===================== 2. PUBLISH / SUBSCRIBE ===================== */
 
 /* PUBLISH is accepted and answered with REQUEST_OK on the control
@@ -2471,7 +2534,8 @@ static void test_moqtrun_goaway_on_request_stream_produces_no_reply(void) {
   CHECK(g_n_calls == 0);
 }
 
-/* A padding stream's bytes are discarded -- no relay, no reply. */
+/* A padding stream's bytes are discarded -- no relay, no reply, no
+ * STOP_SENDING -- and so are its later ones, never read as a fresh head. */
 static void test_moqtrun_padding_stream_discarded(void) {
   moqtrun_test_reset();
   wired_moqt_hub* hub = &mt_hub_shared;
@@ -2481,6 +2545,8 @@ static void test_moqtrun_padding_stream_discarded(void) {
   moqtrun_test_reset();
   mt_feed(
       hub, SESS_A, 999, wired_span_of(g_moqt_data_stream_type_padding, 5), 0);
+  wired_moqt_on_stream_data_direct(
+      hub, SESS_A, 999, wired_span_of(mtsink_mid, 2), 0);
 
   CHECK(g_n_calls == 0);
 }
@@ -2903,7 +2969,8 @@ static void test_moqtrun_unknown_alias_object_relays_nowhere(void) {
   usz unknown_obj_n = moqtrun_test_subgroup_with_alias(0x09, unknown_obj);
   mt_feed(hub, SESS_A, 999, wired_span_of(unknown_obj, unknown_obj_n), 0);
 
-  CHECK(g_n_calls == 0);
+  /* only the STOP_SENDING: its later bytes cannot be routed either */
+  CHECK(g_n_calls == 1 && moqtrun_test_count_kind(13) == 1);
 }
 
 /* Both tracks' SUBSCRIBE_OK replies fit in one dispatch's send_buf without
@@ -3584,6 +3651,114 @@ static void test_moqtrun_relay_table_full_counts(void) {
   for (usz r = 0; r < WIRED_MOQTRUN_MAX_RELAYS; r++) {
     CHECK(hub->peers[0].tracks[0].relays[r].in_use == 1);
   }
+}
+
+/* The golden SUBGROUP stream's first delivery on sid, kept open. */
+static void mtsink_head(wired_moqt_hub* hub, u64 sid) {
+  wired_moqt_on_stream_data_direct(
+      hub, SESS_A, sid,
+      wired_span_of(
+          g_moqt_data_subgroup_stream_basic,
+          G_MOQT_DATA_SUBGROUP_STREAM_BASIC_LEN),
+      0);
+}
+
+/* A publishes alice, B subscribes, and keep-open streams 999 + 4i claim
+ * `full` of alice's relay entries; the call log starts empty. */
+static wired_moqtrun_peer* mtsink_setup(wired_moqt_hub* hub, usz full) {
+  moqtrun_test_reset();
+  wired_moqt_init(hub, moqtrun_test_io());
+  moqtrun_test_publish_alice(hub);
+  moqtrun_test_session(hub, SESS_B);
+  u64 ctrl_b = moqtrun_test_last_kind(1)->stream_id;
+  mt_feed(
+      hub, SESS_B, ctrl_b,
+      moqtrun_test_stamped(
+          g_moqt_ctl_subscribe_basic, G_MOQT_CTL_SUBSCRIBE_BASIC_LEN),
+      0);
+  for (usz i = 0; i < full; i++) {
+    mtsink_head(hub, 999 + 4 * (u64)i);
+  }
+  moqtrun_test_reset();
+  return moqtrun_find_by_wt(hub, SESS_A);
+}
+
+#define MTSINK_SID (999 + 4 * (u64)WIRED_MOQTRUN_MAX_RELAYS)
+
+/* Every relay entry busy: the next stream is counted, asked to stop
+ * (EXCESSIVE_LOAD) and its later bytes are discarded, never re-classified
+ * as a fresh head (which would close A with INVALID_STREAM_HEADER); its
+ * FIN releases its record, and a FIN on a relayed stream frees an entry
+ * a new stream relays through again. */
+static void test_moqtrun_relay_full_sinks_continuation(void) {
+  wired_moqt_hub*     hub = &mt_hub_shared;
+  wired_moqtrun_peer* p   = mtsink_setup(hub, WIRED_MOQTRUN_MAX_RELAYS);
+  mtsink_head(hub, MTSINK_SID);
+  CHECK(hub->stat_relay_full == 1);
+  CHECK(moqtrun_test_count_kind(13) == 1);
+  const moqtrun_test_call* c = moqtrun_test_last_kind(13);
+  CHECK(c && c->stream_id == MTSINK_SID && c->fin == 0x9);
+  wired_moqt_on_stream_data_direct(
+      hub, SESS_A, MTSINK_SID, wired_span_of(mtsink_mid, 2), 0);
+  CHECK(moqtrun_test_count_kind(11) == 0 && !p->closing);
+  CHECK(moqtrun_test_count_kind(3) == 0 && moqtrun_test_count_kind(5) == 0);
+  CHECK(moqtrun_sink_has(p, MTSINK_SID));
+  wired_moqt_on_stream_data_direct(
+      hub, SESS_A, MTSINK_SID, wired_span_of(0, 0), 1);
+  CHECK(!moqtrun_sink_has(p, MTSINK_SID));
+  wired_moqt_on_stream_data_direct(hub, SESS_A, 999, wired_span_of(0, 0), 1);
+  mtsink_head(hub, MTSINK_SID + 4);
+  CHECK(moqtrun_test_count_kind(5) == 1 && hub->stat_relay_full == 1);
+  CHECK(moqtrun_test_count_kind(11) == 0);
+}
+
+/* The unrelayed stream's RESET_STREAM releases its record too. */
+static void test_moqtrun_relay_full_sink_reset_frees(void) {
+  wired_moqt_hub*     hub = &mt_hub_shared;
+  wired_moqtrun_peer* p   = mtsink_setup(hub, WIRED_MOQTRUN_MAX_RELAYS);
+  mtsink_head(hub, MTSINK_SID);
+  CHECK(moqtrun_sink_has(p, MTSINK_SID));
+  wired_moqt_on_stream_reset(hub, SESS_A, MTSINK_SID, 1, 0);
+  CHECK(!moqtrun_sink_has(p, MTSINK_SID));
+  CHECK(moqtrun_test_count_kind(11) == 0);
+}
+
+/* RFC 9000 2.2: a head split across deliveries waits in p->pre; that
+ * stream's reset frees the slot, so a later split head is kept there,
+ * completed and relayed. */
+static void test_moqtrun_pre_reset_frees_slot(void) {
+  wired_moqt_hub*     hub = &mt_hub_shared;
+  wired_moqtrun_peer* p   = mtsink_setup(hub, 0);
+  const u8*           g   = g_moqt_data_subgroup_stream_basic;
+  usz                 n   = G_MOQT_DATA_SUBGROUP_STREAM_BASIC_LEN;
+  wired_moqt_on_stream_data_direct(hub, SESS_A, 1002, wired_span_of(g, 1), 0);
+  CHECK(p->pre_n == 1);
+  wired_moqt_on_stream_reset(hub, SESS_A, 1002, 1, 0);
+  CHECK(p->pre_n == 0);
+  wired_moqt_on_stream_data_direct(hub, SESS_A, 1006, wired_span_of(g, 1), 0);
+  CHECK(p->pre_n == 1 && p->pre_sid == 1006);
+  wired_moqt_on_stream_data_direct(
+      hub, SESS_A, 1006, wired_span_of(g + 1, n - 1), 0);
+  CHECK(moqtrun_test_count_kind(5) == 1 && moqtrun_test_count_kind(11) == 0);
+}
+
+/* Two heads split at once: the second finds p->pre taken, so it is asked
+ * to stop and its rest discarded -- not read as a fresh head -- while
+ * the first completes and relays. */
+static void test_moqtrun_pre_busy_second_split_sinks(void) {
+  wired_moqt_hub*     hub = &mt_hub_shared;
+  wired_moqtrun_peer* p   = mtsink_setup(hub, 0);
+  const u8*           g   = g_moqt_data_subgroup_stream_basic;
+  usz                 n   = G_MOQT_DATA_SUBGROUP_STREAM_BASIC_LEN;
+  wired_moqt_on_stream_data_direct(hub, SESS_A, 1002, wired_span_of(g, 1), 0);
+  wired_moqt_on_stream_data_direct(hub, SESS_A, 1006, wired_span_of(g, 1), 0);
+  wired_moqt_on_stream_data_direct(
+      hub, SESS_A, 1006, wired_span_of(g + 1, n - 1), 0);
+  CHECK(moqtrun_test_count_kind(11) == 0 && !p->closing);
+  CHECK(moqtrun_test_count_kind(13) == 1 && moqtrun_sink_has(p, 1006));
+  wired_moqt_on_stream_data_direct(
+      hub, SESS_A, 1002, wired_span_of(g + 1, n - 1), 0);
+  CHECK(moqtrun_test_count_kind(5) == 1 && moqtrun_test_count_kind(11) == 0);
 }
 
 /* ===================== 8b. busy-streak shed (stale backlog -> reset)
@@ -4812,6 +4987,75 @@ static void test_moqtrun_newer_publish_supersedes_old_track(void) {
   CHECK(moqtrun_test_relay_chat_on(hub, SESS_C) == 1);
   CHECK(moqtrun_test_last_kind(4)->s == SESS_B);
   CHECK(moqtrun_test_relay_chat_on(hub, SESS_A) == 0);
+}
+
+/* A's track is retired (superseded by C) while A's Group stream 999 is
+ * mid-Object: the stream is asked to stop (CANCELLED) and its next bytes
+ * are discarded, not read as a fresh head that would close A; its FIN
+ * frees the record. */
+static void test_moqtrun_retire_sinks_open_streams(void) {
+  wired_moqt_hub*     hub = &mt_hub_shared;
+  wired_moqtrun_peer* p   = mtsink_setup(hub, 1);
+  moqtrun_test_publish_alice_on(hub, SESS_C);
+  CHECK(moqtrun_sink_has(p, 999));
+  const moqtrun_test_call* c = moqtrun_test_last_kind(13);
+  CHECK(c && c->s == SESS_A && c->stream_id == 999 && c->fin == 0x1);
+  wired_moqt_on_stream_data_direct(
+      hub, SESS_A, 999, wired_span_of(mtsink_mid, 2), 0);
+  CHECK(moqtrun_test_count_kind(11) == 0 && !p->closing);
+  wired_moqt_on_stream_data_direct(hub, SESS_A, 999, wired_span_of(0, 0), 1);
+  CHECK(!moqtrun_sink_has(p, 999));
+}
+
+/* A closed session's track left behind (its relays kept for the stale
+ * reset) is superseded: no STOP_SENDING goes to the gone session. */
+static void test_moqtrun_retire_closed_session_no_stop(void) {
+  wired_moqt_hub* hub = &mt_hub_shared;
+  mtsink_setup(hub, 1);
+  wired_moqt_on_session_close(hub, SESS_A);
+  moqtrun_test_publish_alice_on(hub, SESS_C);
+  CHECK(moqtrun_test_count_kind(13) == 0);
+}
+
+/* The same session re-PUBLISHes the same name (the rejoin flow) while its
+ * Group stream 999 is mid-Object: the reclaimed slot's old relay sinks,
+ * so the stream's next bytes do not close A; its reset frees the record. */
+static void test_moqtrun_republish_sinks_open_streams(void) {
+  wired_moqt_hub*     hub    = &mt_hub_shared;
+  wired_moqtrun_peer* p      = mtsink_setup(hub, 1);
+  u64                 ctrl_a = p->control_stream_id;
+  mt_feed(
+      hub, SESS_A, ctrl_a,
+      moqtrun_test_stamped(
+          g_moqt_ctl_publish_basic, G_MOQT_CTL_PUBLISH_BASIC_LEN),
+      0);
+  CHECK(moqtrun_sink_has(p, 999));
+  wired_moqt_on_stream_data_direct(
+      hub, SESS_A, 999, wired_span_of(mtsink_mid, 2), 0);
+  CHECK(moqtrun_test_count_kind(11) == 0 && !p->closing);
+  wired_moqt_on_stream_reset(hub, SESS_A, 999, 1, 0);
+  CHECK(!moqtrun_sink_has(p, 999));
+}
+
+/* WIRED_MOQTRUN_SINKS covers every uni stream the transport lets a peer
+ * hold open, so a full set is not reachable from an honest peer; if it
+ * fills anyway, a new stream is still asked to stop but not recorded, and
+ * no earlier record is overwritten. */
+static void test_moqtrun_sink_full_keeps_records(void) {
+  wired_moqt_hub*     hub = &mt_hub_shared;
+  wired_moqtrun_peer* p   = mtsink_setup(hub, 0);
+  u8                  b[MOQTRUN_TEST_MAX_PAYLOAD];
+  usz                 n = moqtrun_test_subgroup_with_alias(0x09, b);
+  for (usz i = 0; i <= WIRED_MOQTRUN_SINKS; i++) {
+    wired_moqt_on_stream_data_direct(
+        hub, SESS_A, 2002 + 4 * (u64)i, wired_span_of(b, n), 0);
+  }
+  for (usz i = 0; i < WIRED_MOQTRUN_SINKS; i++) {
+    CHECK(moqtrun_sink_has(p, 2002 + 4 * (u64)i));
+  }
+  CHECK(!moqtrun_sink_has(p, 2002 + 4 * (u64)WIRED_MOQTRUN_SINKS));
+  CHECK(moqtrun_test_count_kind(13) == WIRED_MOQTRUN_SINKS + 1);
+  CHECK(WIRED_MOQTRUN_SINKS == WIRED_SRVLOOP_MAX_WT_UNI_STREAMS);
 }
 
 /* Order independence: the rejoined session C (newer) PUBLISHes first and
@@ -7339,6 +7583,8 @@ static void mtall_main(void) {
   test_moqtrun_token_object_stream_held_until_established();
   test_moqtrun_token_unbufferable_request_reset();
   test_moqtrun_token_split_streams_replayed();
+  test_moqtrun_hold_full_object_stream_sinks();
+  test_moqtrun_hold_overflow_sinks_once();
   test_moqtrun_publish_replies_request_ok();
   test_moqtrun_subscribe_matching_publish_replies_ok();
   test_moqtrun_subscribe_without_publish_replies_error();
@@ -7402,6 +7648,10 @@ static void mtall_main(void) {
   test_moqtrun_audio_two_subscribers_independent_streams();
   test_moqtrun_send_uni_failure_counts_open_drop();
   test_moqtrun_relay_table_full_counts();
+  test_moqtrun_relay_full_sinks_continuation();
+  test_moqtrun_relay_full_sink_reset_frees();
+  test_moqtrun_pre_reset_frees_slot();
+  test_moqtrun_pre_busy_second_split_sinks();
   test_moqtrun_busy_streak_sheds_after_threshold();
   test_moqtrun_newer_group_resets_finished_older_stream();
   test_moqtrun_newer_group_cuts_open_older_relay();
@@ -7438,6 +7688,10 @@ static void mtall_main(void) {
   test_moqtrun_reattach_survives_nine_subscribed_names();
   test_moqtrun_subscribe_resolves_newest_publisher();
   test_moqtrun_newer_publish_supersedes_old_track();
+  test_moqtrun_retire_sinks_open_streams();
+  test_moqtrun_retire_closed_session_no_stop();
+  test_moqtrun_republish_sinks_open_streams();
+  test_moqtrun_sink_full_keeps_records();
   test_moqtrun_older_late_publish_does_not_supersede();
   test_moqtrun_superseded_close_keeps_new_delivery();
   test_moqtrun_reconnected_subscriber_is_not_reattached();

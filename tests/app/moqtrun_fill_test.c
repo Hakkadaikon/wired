@@ -921,6 +921,22 @@ static void mfill_inbound_fetch(wired_wt_session* s, u64 sid, u64 rid) {
   mt_feed(&mtst_hub, s, sid, wired_span_of(buf, n), 0);
 }
 
+/* A later delivery on s's fetch stream sid: mid-Object bytes, which read
+ * as a fresh head would be an unknown Stream Type. It is discarded: the
+ * session stays open and sid stays recorded (moqtrun_sink_add). */
+static void mfill_fetch_rest(wired_wt_session* s, u64 sid) {
+  static const u8 mid[] = {0x68, 0x69};
+  wired_moqt_on_stream_data(&mtst_hub, s, sid, wired_span_of(mid, 2), 0);
+  CHECK(moqtrun_test_count_kind(11) == 0);
+  CHECK(moqtrun_sink_has(moqtrun_find_by_wt(&mtst_hub, s), sid));
+}
+
+/* sid's FIN frees its record. */
+static void mfill_fetch_fin(wired_wt_session* s, u64 sid) {
+  wired_moqt_on_stream_data(&mtst_hub, s, sid, wired_span_of(0, 0), 1);
+  CHECK(!moqtrun_sink_has(moqtrun_find_by_wt(&mtst_hub, s), sid));
+}
+
 /* An inbound fetch stream naming the Request ID of the peer's own
  * PUBLISH is accepted against that track: no STOP_SENDING, no reset,
  * and the session stays open (draft-22 11.4.4 routing by Request ID). */
@@ -933,6 +949,8 @@ static void test_moqtrun_fill_inbound_fetch_known_rid(void) {
   CHECK(moqtrun_test_count_kind(7) == 0);
   CHECK(moqtrun_test_count_kind(11) == 0);
   CHECK(moqtrun_find_by_wt(&mtst_hub, SESS_A) != 0);
+  mfill_fetch_rest(SESS_A, 4002); /* its Objects are dropped, still no stop */
+  CHECK(moqtrun_test_count_kind(13) == 0);
 }
 
 /* Any other Request ID -- unroutable, or from a peer that PUBLISHed
@@ -949,6 +967,9 @@ static void test_moqtrun_fill_inbound_fetch_unknown_rid(void) {
   CHECK(moqtrun_test_count_kind(13) == 2);
   CHECK(moqtrun_find_by_wt(&mtst_hub, SESS_A) != 0);
   CHECK(moqtrun_find_by_wt(&mtst_hub, SESS_B) != 0);
+  mfill_fetch_rest(SESS_A, 4002); /* bytes in flight before the stop */
+  CHECK(moqtrun_test_count_kind(13) == 2);
+  mfill_fetch_fin(SESS_A, 4002);
 }
 
 /* Version-invariant scenarios: every supported draft. */

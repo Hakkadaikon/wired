@@ -113,7 +113,9 @@ static void moqtrun_fetch_stream_refuse(
  * of the hub's own upstream FETCHes takes it (moqtrun_upf_bind); one
  * naming the PUBLISH behind a track of this peer is accepted against it
  * (its Objects dropped); any other -- one answering an upstream FETCH
- * already cancelled, say -- is asked to stop with CANCELLED. */
+ * already cancelled, say -- is asked to stop with CANCELLED. Either way
+ * the stream sinks, so its later bytes (in flight before any stop) are
+ * dropped, not read as a fresh head. */
 static void moqtrun_fetch_stream_route(
     wired_moqt_hub*     hub,
     wired_moqtrun_peer* p,
@@ -126,6 +128,7 @@ static void moqtrun_fetch_stream_route(
   if (!moqtrun_inbound_fetch_routed(p, data)) {
     moqtrun_fetch_stream_refuse(hub, p, sid, data, fin);
   }
+  moqtrun_sink_add(hub, p, sid, fin, MOQTRUN_SINK_NO_STOP);
 }
 
 /* A fresh uni classifying as a fetch data stream (FETCH_HEADER, 11.4.4).

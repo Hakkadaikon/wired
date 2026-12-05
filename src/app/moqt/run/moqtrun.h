@@ -234,6 +234,10 @@ typedef struct {
    * of them) until that head is whole, so the stream is classified once.
    * Valid while pre_n is non-zero. */
   u64 pre_sid;
+  /** Streams the hub turned away mid-life (moqtrun_sink_add): each entry
+   * is a stream id | MOQTRUN_SINK_LIVE, 0 = free. Their later bytes are
+   * discarded until FIN or reset, never read as a fresh head. */
+  u64 sink[WIRED_MOQTRUN_SINKS];
   /* --- 8-byte aligned: Request IDs and session clocks --- */
   /** Next Request ID this hub sends on the session: odd, 1-origin, +2
    * per request (the hub is the server, draft SS10.2). */

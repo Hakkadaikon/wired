@@ -31,6 +31,12 @@
 #define MOQTRUN_RESET_DELIVERY_TIMEOUT 0x2
 #define MOQTRUN_RESET_GOING_AWAY 0x4
 #define MOQTRUN_RESET_EXCESSIVE_LOAD 0x9
+/* Marks a live wired_moqtrun_peer.sink entry (stream ids stay below 2^62,
+ * RFC 9000 2.1), so 0 is a free one. */
+#define MOQTRUN_SINK_LIVE (1ULL << 63)
+/* moqtrun_sink_add code: record only, no STOP_SENDING (never a code the
+ * hub sends). */
+#define MOQTRUN_SINK_NO_STOP 0xFFFFFFFFu
 /* draft-22 12.5 (18/19 3.3.4) MALFORMED_TRACK: a relay detected the track
  * malformed (12.1). */
 #define MOQTRUN_RESET_MALFORMED_TRACK 0x12

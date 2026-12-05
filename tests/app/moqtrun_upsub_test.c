@@ -302,6 +302,10 @@ static void test_moqtrun_upsub_early_stream_overflow(void) {
   mt_feed(
       &mtst_hub, SESS_A, MUPS_DATA_SID, wired_span_of(more, sizeof more), 0);
   CHECK(moqtrun_find_by_wt(&mtst_hub, SESS_A)->early_n == 0);
+  /* asked to stop, its later bytes discarded (moqtrun_sink_add) */
+  CHECK(moqtrun_sink_has(moqtrun_find_by_wt(&mtst_hub, SESS_A), MUPS_DATA_SID));
+  const moqtrun_test_call* c = moqtrun_test_last_kind(13);
+  CHECK(c && c->stream_id == MUPS_DATA_SID);
   mups_ok((u64)mups_up_sid());
   CHECK(mups_relayed_alias(SESS_B) == ~(u64)0);
 }

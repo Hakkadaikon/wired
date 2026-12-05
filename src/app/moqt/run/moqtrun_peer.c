@@ -41,6 +41,7 @@ static void moqtrun_peer_life_reset(wired_moqtrun_peer* p) {
   for (usz t = 0; t < WIRED_MOQTRUN_MAX_TRACKS_PER_PEER; t++) {
     p->tracks[t].in_use = 0;
   }
+  bytes_memset(p->sink, 0, sizeof p->sink);
   moqsess_init(&p->sess);
   moqtss_sess_reset(&p->ssts); /* SSTS (moqtssts_run.c) */
 }

@@ -18,6 +18,14 @@ static int moqtrun_pre_is(const wired_moqtrun_peer* p, u64 sid) {
   return p->pre_n != 0 && p->pre_sid == sid;
 }
 
+/* The kept stream was reset: its head never completes, so the one slot
+ * frees for the next split head. */
+void moqtrun_pre_drop(wired_moqtrun_peer* p, u64 sid) {
+  if (moqtrun_pre_is(p, sid)) {
+    p->pre_n = 0;
+  }
+}
+
 /* data's bytes past the first skip, routed like any later delivery (an
  * empty, FIN-less remainder is nothing to route). */
 static void moqtrun_pre_rest(

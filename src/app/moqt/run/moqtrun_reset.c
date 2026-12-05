@@ -2,8 +2,6 @@
 
 static void moqtrun_peer_unpublish(
     wired_moqt_hub* hub, wired_moqtrun_peer* p, u64 rid);
-static int moqtrun_relay_fin_draining(
-    const wired_moqt_hub* hub, const wired_moqtrun_relay* r);
 static void moqtrun_stream_relay_end(
     wired_moqt_hub* hub, wired_moqtrun_peer* p, u64 stream_id);
 static void moqtrun_reset_dispatch(
@@ -67,7 +65,7 @@ void moqtrun_req_cancel(
 
 /* A relay whose ring saw the publisher's FIN and still drains: the drain
  * finishes and frees it (moqtrun_rel_maybe_done). */
-static int moqtrun_relay_fin_draining(
+int moqtrun_relay_fin_draining(
     const wired_moqt_hub* hub, const wired_moqtrun_relay* r) {
   return r->rel_idx >= 0 && hub->rel_pool[r->rel_idx].fin_seen;
 }
@@ -149,6 +147,8 @@ static void moqtrun_reset_dispatch(
   moqtrun_each_track(
       hub, moqtrun_track_stream_stopped, (usz)(p - hub->peers), stream_id);
   moqtrun_early_drop(p, stream_id);
+  moqtrun_pre_drop(p, stream_id);
+  moqtrun_sink_drop(p, stream_id);
   moqtrun_up_on_reset(hub, p, stream_id);
   moqtrun_upf_on_reset(hub, p, stream_id);
 }

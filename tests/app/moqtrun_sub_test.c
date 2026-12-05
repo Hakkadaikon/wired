@@ -1060,7 +1060,9 @@ static void test_moqtrun_req_reset_unanswered(void) {
 }
 
 /* An io table without stream_reply_open cannot answer on a request
- * stream: a peer bidi stream is left to the data path, as before. */
+ * stream: a peer bidi stream is left to the data path, which resets the
+ * hub's side EXCESSIVE_LOAD (a request stream never enters the sink set,
+ * moqtrun_hold_push's rule) -- no STOP_SENDING. */
 static void test_moqtrun_req_needs_reply_op(void) {
   moqctl_ftn    f      = mtst_ftn("chat", "room1", "alice");
   wired_moqt_io io     = moqtrun_test_io();
@@ -1069,7 +1071,10 @@ static void test_moqtrun_req_needs_reply_op(void) {
   wired_moqt_init(&mtst_hub, io);
   mtst_join(SESS_B);
   mtst_subscribe(SESS_B, MTRQ_S1, &f);
-  CHECK(g_n_calls == 1); /* SETUP only */
+  CHECK(g_n_calls == 2 && moqtrun_test_count_kind(13) == 0); /* SETUP+reset */
+  const moqtrun_test_call* c = moqtrun_test_last_kind(7);
+  CHECK(c && c->stream_id == MTRQ_S1 && c->fin == 0x9);
+  CHECK(!moqtrun_sink_has(moqtrun_find_by_wt(&mtst_hub, SESS_B), MTRQ_S1));
 }
 
 /* ===================== per-draft parameter scopes ===================== */

@@ -151,5 +151,14 @@ int moqtrun_publish_refused(
     u64*                  code);
 u64 moqtrun_subscribe_refusal(
     const wired_moqt_hub* hub, wired_wt_session* s, const moqctl_subscribe* m);
+int  moqtrun_sink_has(const wired_moqtrun_peer* p, u64 sid);
+void moqtrun_sink_drop(wired_moqtrun_peer* p, u64 sid);
+void moqtrun_sink_add(
+    wired_moqt_hub* hub, wired_moqtrun_peer* p, u64 sid, int fin, u32 code);
+int  moqtrun_sink_more(wired_moqtrun_peer* p, u64 sid, int fin);
+void moqtrun_pre_drop(wired_moqtrun_peer* p, u64 sid);
+int  moqtrun_relay_fin_draining(
+    const wired_moqt_hub* hub, const wired_moqtrun_relay* r);
+void moqtrun_track_sink_relays(wired_moqt_hub* hub, wired_moqtrun_track* t);
 
 #endif

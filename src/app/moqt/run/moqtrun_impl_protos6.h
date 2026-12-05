@@ -167,7 +167,7 @@ void moqtrun_relay_save_hdr_raw(
 void moqtrun_relay_start(
     wired_moqt_hub*      hub,
     wired_moqtrun_track* track,
-    wired_wt_session*    pub_wt,
+    wired_moqtrun_peer*  pub,
     u64                  pub_stream_id,
     wired_span           wire,
     usz                  whole_end);
@@ -219,7 +219,11 @@ int  moqtrun_early_free(const wired_moqtrun_peer* p, usz n);
 void moqtrun_early_put(
     wired_moqtrun_peer* p, u64 sid, wired_span data, int fin);
 int moqtrun_early_more(
-    wired_moqtrun_peer* p, u64 sid, wired_span data, int fin);
+    wired_moqt_hub*     hub,
+    wired_moqtrun_peer* p,
+    u64                 sid,
+    wired_span          data,
+    int                 fin);
 void moqtrun_early_drop(wired_moqtrun_peer* p, u64 sid);
 void moqtrun_dispatch_fresh_stream(
     wired_moqt_hub*     hub,
