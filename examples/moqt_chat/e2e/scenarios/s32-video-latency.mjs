@@ -218,8 +218,8 @@ async function measure(ctx, p, net) {
 	}
 }
 
-// The tap is broken, not the network, when nothing was sent or rendered
-// frames join no send.
+// The tap is broken, not the network, when nothing was sent or a tenth of
+// the rendered frames join no send (every render follows a send).
 function tapFailures(name, r) {
 	const out = [];
 	if (r.foreignRenders > 0)
@@ -229,8 +229,10 @@ function tapFailures(name, r) {
 	for (const k of ["user1->user2 screen/hi", "user1->user2 camera/hi"]) {
 		const l = r.latency[k];
 		if (!l || l.sent === 0) out.push(`${name}: no send taps for ${k}`);
-		else if (l.rendered > 0 && l.matched === 0)
-			out.push(`${name}: ${k} rendered ${l.rendered} frames, none joined`);
+		else if (l.matched < l.rendered * 0.9)
+			out.push(
+				`${name}: ${k} rendered ${l.rendered} frames, only ${l.matched} joined`,
+			);
 	}
 	return out;
 }

@@ -410,7 +410,7 @@ export async function startScreenSharePipeline(
 		videoSendTap({
 			track: trackName,
 			variant: lane.variant,
-			seq: lane.seq,
+			seq: lane.seq & 0xffff, // the wire's u16 (putU16), so taps join after a wrap
 			t: entry.at,
 		});
 		const pieces = toScreenChunks(
