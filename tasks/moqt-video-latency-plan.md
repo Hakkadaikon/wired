@@ -1,0 +1,179 @@
+# moqt_chat video latency — plan
+
+Status: reviewed (2026-12-05; 2 blocking + 8 should-fix folded in). Task 1 was a security fix; it is on main
+(`effeb6335`) and the advisory GHSA-jcvc-8mgg-pq58 is published, so this
+file is committed from now on.
+
+**Request (user, 2026-12-05):** reduce video (camera / screen share) delay;
+proceed as proposed: (1) settle the hub's relay-resource question first,
+(2) measure today's video latency and freezes, (3) add a delivery timeout
+from the frontend and measure again.
+
+**Scope:** the hub (`src/app/moqt/run/`, SDK C), the frontend
+(`examples/moqt_chat/frontend/`) and the e2e (`examples/moqt_chat/e2e/`).
+No wire-format change beyond sending parameters the protocol already
+defines.
+
+## What is there today (investigation 2026-12-05, file:line in the SDD notes)
+
+- Video (camera and screen) is sent as one Group per uni stream: a
+  keyframe every 2 s (`KEYFRAME_INTERVAL_MS`) starts a new Group on a new
+  stream; the delta frames follow on the same stream. A write that does
+  not finish in 1 s (`SCREEN_WRITE_TIMEOUT_MS`) aborts the stream (a
+  RESET), drops the rest of that Group, and the next frame is encoded as
+  a keyframe on a new Group.
+- The hub relays video on the lossy path with `newest_group_only`: when a
+  newer Group arrives, a subscriber's older Group stream is reset.
+- Delivery timeouts: the hub parses OBJECT_DELIVERY_TIMEOUT (0x02) and
+  SUBGROUP_DELIVERY_TIMEOUT (0x06) from SUBSCRIBE, REQUEST_UPDATE, PUBLISH
+  and track properties, takes the minimum, and resets late streams with
+  DELIVERY_TIMEOUT. The frontend sends none today. Limit: on the lossy
+  path a Group's age is measured from its arrival at the hub, so a
+  backlog between the hub and a slow subscriber is handled by the
+  existing busy-shed (8 refused sends), not by the timeout.
+- Measurement: the e2e measures gaps between decoded frames (p99, stall
+  count) but not end-to-end latency (the sender sets `timestampUs: 0`);
+  `startUdpProxy` can add loss and delay but has no bandwidth cap; the
+  client does not count its own stream resets.
+- Task 1's subject (hub relay resources after a publisher's stream
+  reset): see the SDD notes; summary for this file once fixed.
+
+## Design (revised after review, 2026-12-05)
+
+### Task 1: hub relay resources after a publisher's stream reset
+
+Details, failure scenarios, the release order and the test list: the
+private notes (`.superpowers/sdd/moqt-video-latency-plan/task-1-brief.md`
+plus `review-findings.md`). In short:
+
+- On a publisher's RESET_STREAM of a relayed data stream, release what
+  the FIN / poisoned paths release, once, in the poisoned path's order
+  (subscribers' copies reset, ring returned, entry freed last); a ring
+  already returned early is not touched again.
+- A per-publisher-session cap on shared rings, so one session cannot hold
+  the hub-wide pool (beyond the cap: the lossy path, as when the pool is
+  empty).
+- Before the fix: reproduce the symptom once locally (uncommitted), keep
+  the evidence in the private notes.
+- Verification: a small TLA+ model of one relay entry, one ring, two
+  subscribers and the pool count (events: data, FIN, publisher reset,
+  subscriber STOP_SENDING, newer Group, re-PUBLISH, retire, ring early
+  return, drain), checking "every resource released exactly once" and
+  "no subscriber copy left open after the publisher's stream ended";
+  its counterexamples become TDD rows. Then TDD in C.
+- Public text (commit messages) states the functional change only.
+
+### Task 2: measure where video delay comes from
+
+- Latency without a wire change: the sender's tap records `{seq, t}` at
+  encode input (the frame `seq` is already on the wire, u16); the
+  receiver puts the seq into the decoder input's local timestamp, gets
+  it back on the decoded frame and taps `{seq, t}` at draw time; the e2e
+  joins them on one `Date.now()` epoch (the voice metrics do the same).
+- Counters: sender stream resets; viewer-side stream resets by error
+  code (DELIVERY_TIMEOUT vs stale cut); hub `stat_relay_*`,
+  `stat_timeout_reset`.
+- Network shapes in `startUdpProxy`: a per-direction bottleneck with a
+  bounded queue and a drain rate (`next_free = max(now, next_free) +
+  bytes*8/rate`; tail-drop above a queue limit of 100 or 500 ms), so a
+  slow uplink shows as delay then loss, as on a real link; the proxy
+  reports its effective throughput and drops per run. Profiles: clean;
+  80 ms delay; 1 % loss; 2 % loss + 40 ms jitter; an uplink cap below
+  the measured video throughput (two queue limits).
+- One scenario (`s32-video-latency`), two clients, fixed time per
+  profile, a table: latency p50/p95/max, freezes, resets by cause,
+  hub stats, proxy throughput and drops. Baseline recorded after Task 1.
+- Find where the delay sits: sender queue, hub-to-viewer send buffer,
+  viewer.
+
+### Task 3: cut the delay where Task 2 finds it
+
+Chosen from Task 2's numbers, each kept only if it improves p95 latency
+or freezes without hurting the clean profile:
+
+- `KEYFRAME_INTERVAL_MS` 2000 -> 1000 (halves the freeze after a reset;
+  more bits).
+- `SCREEN_WRITE_TIMEOUT_MS` 1000 -> a measured value.
+- Sender bitrate that steps down on resets / backlog drops and back up
+  slowly (the encoder is already `latencyMode: "realtime"`; bitrate is
+  fixed by pixel count today).
+- A delivery timeout (PUBLISH track property) only if Task 2 shows
+  objects older than T at the hub: on the lossy video path the hub's age
+  is measured from arrival and objects are forwarded at once, so it is
+  not expected to fire (review B1). Its timer table (32, silent when
+  full) gets a stat if it is used.
+- An age check at the hub's send buffer toward a slow viewer (SDK) if
+  the delay sits there.
+
+### Task 4: docs and close
+
+`frontend.md` / `server.md` / `e2e.md`, the results table, the plan
+closed; the private notes summarised here once the fix is public.
+
+## Global constraints
+
+- C in `src/`: libc-free, CCN <= 3, nesting <= 2, unity-build unique
+  names, the three-point gate plus `fmt-check`, `lint`, `fuzz-smoke` (a
+  `src/` API change can break a fuzz harness), `just test-room`.
+- Frontend: `just js-check` (CCN <= 10, Halstead).
+- Builds and e2e one at a time (4 cores, 4 GB).
+- Tests first. Never overwrite a test file.
+- Nothing about Task 1's weakness in public text (commit messages, issues,
+  this file) until the fix is pushed; then per the owner's decision.
+
+## Review focus
+
+1. Every exit of a relay entry and a shared ring releases it exactly once
+   (no double release on reset-then-FIN, reset-then-retire).
+2. A reset by one publisher cannot make another participant's data
+   undeliverable or degrade it (shared ring, subscriber stream credit).
+3. The latency stamp does not change decoding (timestamps are
+   monotonic per decoder? check what WebCodecs requires).
+4. The rate cap in the proxy is accurate enough that results are
+   comparable between runs.
+5. The timeout value does not raise freezes on a clean network.
+
+## Tasks
+
+- [x] Task 1: hub relay resources after a stream reset (C, SDK). (done, see Results)
+- [ ] Task 2: measurement (seq taps, reset counters, proxy bottleneck,
+  s32, baseline, where the delay sits).
+- [ ] Task 3: cut the delay where Task 2 finds it; measure again.
+- [ ] Task 4: docs, results, close.
+
+## Results
+
+### Task 1: relay resources after a publisher stream reset — done 2026-12-06
+
+- Commits `effeb6335` (the fix) and `7e5809d9e` (a transport bug found
+  on the way, below); pushed, deployed to Fly, advisory
+  GHSA-jcvc-8mgg-pq58 published (severity low, availability only).
+- Fix: a publisher RESET_STREAM releases what FIN releases, once
+  (subscribers' copies reset -> ring returned unless returned early ->
+  entry freed last); at most 2 shared rings per publisher session
+  (`MOQTRUN_REL_SESSION_RINGS`, beyond it the lossy path,
+  `stat_rel_capped`); an idle, caught-up ring is returned after
+  `WIRED_MOQTREL_STALL_MS` through the early-return path.
+- Verification: a TLA+ model (`tasks/loopeng/moqt/relay-reset/`): the
+  old code violates "released after the stream ends" and "no copy left
+  open" (7 traces); the fix passes all properties over ~249k states;
+  5 semantic mutants of the fix are caught. The model was stopped before
+  the mechanical mutation pass (judged not worth the time; see the
+  conversation). Each trace became a C test; RED before, GREEN after.
+- Review changed the cap from 1 to 2: with 1, a second chat message or
+  attachment sent while the first one's ring was still draining went
+  lossy and could be silently lost.
+- Found while checking e2e s13 (5 % loss) failing 3 of 5 runs: not the
+  fix but a transport bug. A retransmitted head (offset 0) of a
+  WebTransport uni stream claimed a second slot; each resend leaked one
+  until the connection closed; at the 12-slot limit a new stream's data
+  was acknowledged and discarded (a screen share froze ~4 s). Fixed in
+  `7e5809d9e` (look the live slot up first, as the bidi path does), with
+  a counter `wtuni_full` and a metrics-record buffer sized for its worst
+  case (408 bytes; it was 256). After the fix s13 at 5 % loss passed
+  5 of 5 with no stall.
+- Size: text +368 bytes for the hub fix.
+
+## Decisions made without asking
+
+(filled in as they are made)
