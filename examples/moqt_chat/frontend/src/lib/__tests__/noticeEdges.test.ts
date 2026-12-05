@@ -40,8 +40,23 @@ describe("panelErrorNotice (state-like error fields)", () => {
 
 describe("couldNotConnectText", () => {
 	it("prefixes the raw connect error for the history; null stays null", () => {
-		expect(couldNotConnectText("closed")).toBe("Could not connect: closed");
+		expect(couldNotConnectText("Opening handshake failed.")).toBe(
+			"Could not connect: Opening handshake failed.",
+		);
 		expect(couldNotConnectText(null)).toBeNull();
+	});
+
+	it.each([
+		[
+			"closed",
+			"Could not connect: the hub closed the session before it was ready",
+		],
+		[
+			"no hub SETUP in time",
+			"Could not connect: the hub did not answer in time",
+		],
+	])("words the client's own reason %s for a reader", (raw, text) => {
+		expect(couldNotConnectText(raw)).toBe(text);
 	});
 });
 

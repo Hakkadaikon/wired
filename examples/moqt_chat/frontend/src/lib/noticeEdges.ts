@@ -29,11 +29,18 @@ export function panelErrorNotice(
 	return { level: "error", text: curr, toast: false };
 }
 
+/** The client's own connect-failure reasons (moqtClient.ts), worded for a
+ * reader; a browser's WebTransport message passes through as it is. */
+const CONNECT_REASONS: Record<string, string> = {
+	closed: "the hub closed the session before it was ready",
+	"no hub SETUP in time": "the hub did not answer in time",
+};
+
 /** The history entry for a failed connect: the raw error alone ("closed",
  * "no hub SETUP in time") means nothing in a list read later. The panel
  * keeps its own "Could not connect" heading with the raw text. */
 export function couldNotConnectText(err: string | null): string | null {
-	return err ? `Could not connect: ${err}` : null;
+	return err ? `Could not connect: ${CONNECT_REASONS[err] ?? err}` : null;
 }
 
 /** Latch over the connection: `down` is set at the one loss report and
