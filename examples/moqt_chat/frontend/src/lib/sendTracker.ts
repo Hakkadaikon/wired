@@ -22,14 +22,22 @@ export async function trackedSend(
 	const w = rateWindowInit();
 	let sent = 0;
 	let total = 0;
+	let started = false; // an entry exists
 	let publishedAt = Number.NEGATIVE_INFINITY;
 	const publish = (now: number) => {
+		started = true;
 		publishedAt = now;
-		setSendProgress(id, { sent, total, bps: bitsPerSecond(w, now) });
+		// A window spanning no time (one sample, or the header and the first
+		// write in the same ms) is no rate yet: bps null hides the speed.
+		const s = w.samples; // never empty here: publish follows a sample
+		const span = s[s.length - 1].t - s[0].t;
+		const bps = span > 0 ? bitsPerSecond(w, now) : null;
+		setSendProgress(id, { sent, total, bps });
 	};
-	// No entry until the first sample: a text-only send never shows a bar.
+	// The tick only refreshes an existing entry: a text-only send, and a
+	// send still on its (0, total) header sample, never show a bar.
 	const tick = setInterval(() => {
-		if (w.samples.length > 0) publish(Date.now());
+		if (started) publish(Date.now());
 	}, PROGRESS_TICK_MS);
 	try {
 		await send((s, t) => {
@@ -37,7 +45,13 @@ export async function trackedSend(
 			sent = s;
 			total = t;
 			rateWindowPush(w, now, s);
-			if (s === t || now - publishedAt >= PROGRESS_PUBLISH_MS) publish(now);
+			// Only a real partial starts the bar: the client reports the
+			// header write as (0, total), and a one-write attachment jumps
+			// straight to (total, total) -- neither should flash a bar.
+			// Once started, the final sample always goes through.
+			if (s > 0 && s < t) {
+				if (!started || now - publishedAt >= PROGRESS_PUBLISH_MS) publish(now);
+			} else if (s === t && started) publish(now);
 		});
 	} finally {
 		clearInterval(tick);

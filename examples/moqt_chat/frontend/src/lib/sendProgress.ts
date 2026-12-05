@@ -84,11 +84,6 @@ export function formatBitrate(bps: number): string {
 	return formatScaled(bps, BIT_UNITS);
 }
 
-/** "512 B", "12.3 MB" -- decimal (MB = 10^6 B), 3 significant digits. */
-export function formatBytes(n: number): string {
-	return formatScaled(n, BYTE_UNITS);
-}
-
 /** "12.3<sep>48.0 MB": both numbers in the unit of the total. */
 function bytePair(sent: number, total: number, sep: string): string {
 	const s = sanitize(sent);

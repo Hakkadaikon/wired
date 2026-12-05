@@ -7,8 +7,8 @@ import { useSendProgressStore } from "@/stores/sendProgressStore";
 type Msg = Pick<ChatMessage, "id" | "own" | "pending" | "attachments">;
 
 /** The in-flight send's bar under a pending own message's attachments: a
- * native <progress> plus one numbers line ("12.3 / 48.0 MB · 26% ·
- * 18.4 Mbps"). Subscribes to the send-progress store with a per-id selector,
+ * native <progress> plus one numbers line ("12.3 / 48.0 MB · 26%" and
+ * "18.4 Mbps" at its two ends). Subscribes to the send-progress store with a per-id selector,
  * so only this bar re-renders per sample; the numbers line is deliberately
  * NOT a live region (it would chatter) -- sendState.tsx's sr-only "Sending"
  * and the <progress> value carry the state for screen readers. */
@@ -28,12 +28,12 @@ export function SendProgressBar({ m }: { m: Msg }) {
 					count === 1 ? "Sending attachment" : `Sending ${count} attachments`
 				}
 			/>
-			{/* Two no-wrap segments: at 390 px the speed wraps whole to a
-			    second line (led by its separator) instead of tearing a
-			    number apart. */}
+			{/* Two no-wrap segments spaced apart, no separator character, so a
+			    wrap never starts a line with "·". The speed waits for a real
+			    rate (bps null on the first sample). */}
 			<span className="message__progress-text caption">
-				<span>{`${formatProgress(p.sent, p.total)} `}</span>
-				<span>{`· ${formatBitrate(p.bps)}`}</span>
+				<span>{formatProgress(p.sent, p.total)}</span>
+				{p.bps !== null && <span>{formatBitrate(p.bps)}</span>}
 			</span>
 		</span>
 	);

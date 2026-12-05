@@ -1485,10 +1485,11 @@ textarea {
 }
 
 /* Send progress: a flat thin band in the page's hairline language -- the
- * --primary fill on the --line track, no radius, no gloss (the WebKit and
- * Firefox pseudo-elements each need the explicit flat styling). The numbers
- * line keeps tabular figures so the digits do not jitter per sample; its two
- * no-wrap segments let the speed wrap whole at 390 px. */
+ * --primary-text fill on the --line track (raw --primary is 2.92:1 on the
+ * dark track), no radius, no gloss (the WebKit and Firefox pseudo-elements
+ * each need the explicit flat styling). The numbers line keeps tabular
+ * figures so the digits do not jitter per sample; progress and speed sit at
+ * its two ends with no separator, so a wrap never leads with one. */
 .message__progress {
 	grid-column: 2 / -1;
 	display: flex;
@@ -1509,21 +1510,23 @@ textarea {
 }
 
 .message__progress progress::-webkit-progress-value {
-	background: var(--primary);
+	background: var(--primary-text);
 }
 
 .message__progress progress::-moz-progress-bar {
-	background: var(--primary);
+	background: var(--primary-text);
 }
 
 .message__progress-text {
 	display: flex;
 	flex-wrap: wrap;
+	justify-content: space-between;
+	column-gap: var(--s-3);
 	font-variant-numeric: tabular-nums;
 }
 
 .message__progress-text > span {
-	white-space: pre;
+	white-space: nowrap;
 }
 
 .message__failed {
@@ -1537,6 +1540,12 @@ textarea {
 .message__failed .link {
 	margin-top: 0;
 	color: inherit;
+}
+
+/* Offline Retry: dimmed like a disabled .sign; its title says why. */
+.message__failed .link:disabled {
+	opacity: 0.5;
+	cursor: default;
 }
 
 .message[data-failed] {
@@ -1614,6 +1623,11 @@ textarea {
 @media (max-width: 40em) {
 	.message:not(.message--nostr) {
 		grid-template-columns: 5em 1fr auto;
+	}
+
+	/* The full bubble width keeps the numbers line on one line at 390. */
+	.message__progress {
+		grid-column: 1 / -1;
 	}
 }
 
@@ -1848,22 +1862,43 @@ fieldset.tiles {
 	margin-right: var(--s-2);
 }
 
-/* The page's toasts (toast.tsx): a stack of up to three, bottom centre,
-   above the composer and the phone's tabs (two control rows plus their
-   padding); clicks pass through the gaps. The two inner live regions stay
-   mounted and empty; display: contents keeps the stack one column. */
+/* The page's toasts (toast.tsx): a stack of up to three; clicks pass
+   through the gaps. Wide: in the bottom-right folio band, off the message
+   list. Tablet/phone: bottom centre above the composer (and the phone's
+   tabs), over a lane kept free at the end of the message list, so the
+   newest bubble's Retry is never under a toast. The two inner live regions
+   stay mounted and empty; display: contents keeps the stack one column. */
 .toasts {
 	position: fixed;
-	left: 50%;
-	bottom: calc(var(--control-h) * 2 + var(--s-5));
+	right: var(--s-4);
+	bottom: var(--s-2);
 	display: flex;
 	flex-direction: column;
 	align-items: stretch;
 	gap: var(--s-2);
 	width: min(28rem, 90vw);
-	transform: translateX(-50%);
 	pointer-events: none;
 	z-index: 4;
+}
+
+@media (max-width: 64em) {
+	.toasts {
+		right: auto;
+		left: 50%;
+		bottom: calc(var(--control-h) + var(--s-4));
+		transform: translateX(-50%);
+	}
+
+	/* One error toast of up to two lines (the usual "Not sent: ..."). */
+	.messages {
+		padding-bottom: calc(var(--control-h) + var(--s-4));
+	}
+}
+
+@media (max-width: 40em) {
+	.toasts {
+		bottom: calc(var(--control-h) * 2 + var(--s-5));
+	}
 }
 
 .toasts__region {

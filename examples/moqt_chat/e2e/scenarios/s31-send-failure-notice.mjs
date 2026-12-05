@@ -11,8 +11,11 @@
 //        user2 (receiver) must stay connected and still get a later chat
 //        message -- the real-browser answer to "does an aborted/reset
 //        stream hurt receivers".
-// --shots=<dir> saves the bar mid-send and the failure state, light and
-// dark, at 390 and 1280 px (task 5's design evidence).
+// While the failure toast shows, the failed bubble's whole "Not sent ·
+// Retry" row must stay uncovered at 390, 820 and 1280 px (the toast lane).
+// --shots=<dir> saves the bar mid-send and the failure state (SHOTS below;
+// the failure also with the Notices column open, at 1920, and under a
+// 3-toast burst) as task 5's design evidence.
 //
 //   just e2e-stability s31-send-failure-notice [--bytes=N] [--shots=<dir>]
 
@@ -61,6 +64,9 @@ async function receivedExact(client, bytes) {
 	});
 	return got.len === bytes && got.bad < 0 ? null : got;
 }
+
+const imageCount = (client) =>
+	client.page.$$eval('[data-testid="message-image"]', (els) => els.length);
 
 async function sendChat(client, text) {
 	await client.page.evaluate((t) => {
@@ -124,32 +130,130 @@ async function noticesText(client) {
 	return text;
 }
 
-const DARK = [{ name: "prefers-color-scheme", value: "dark" }];
-const VIEWS = [
-	["390", { width: 390, height: 844 }],
-	["1280", { width: 1280, height: 800 }],
-];
+const SCHEMES = {
+	light: [],
+	dark: [{ name: "prefers-color-scheme", value: "dark" }],
+};
+const VIEWS = {
+	320: { width: 320, height: 640 },
+	390: { width: 390, height: 844 },
+	820: { width: 820, height: 1180 },
+	1280: { width: 1280, height: 800 },
+	1920: { width: 1920, height: 1080 },
+};
+const SHOTS = {
+	sending: [
+		["390", "light"],
+		["1280", "dark"],
+		["320", "light"],
+	],
+	failed: [
+		["390", "light"],
+		["390", "dark"],
+		["820", "light"],
+		["1280", "light"],
+		["1280", "dark"],
+		["1920", "light"],
+	],
+};
 
-/** <dir>/<name>-{390,1280}-{light,dark}.png, then back to the default. The
- * phone layout opens on the Video tab, so at 390 px the Chat tab is clicked
- * first -- the bar and the failed bubble live in the chat view. */
+/** The phone layout opens on the Video tab: below 40em the Chat tab is
+ * clicked first -- the bar and the failed bubble live in the chat view. */
+async function setView(page, width) {
+	await page.setViewport(VIEWS[width]);
+	if (Number(width) <= 640)
+		await page.click('[data-testid="tab-chat"]').catch(() => {});
+	// Two frames: the list's ResizeObserver re-pins it to its end.
+	await page.evaluate(
+		() =>
+			new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+	);
+}
+
+/** <dir>/<name>-<width>-<scheme>.png per SHOTS[name], then the default. */
 async function shoot(client, dir, name) {
-	for (const [scheme, features] of [
-		["light", []],
-		["dark", DARK],
-	]) {
-		await client.page.emulateMediaFeatures(features);
-		for (const [label, viewport] of VIEWS) {
-			await client.page.setViewport(viewport);
-			if (label === "390")
-				await client.page.click('[data-testid="tab-chat"]').catch(() => {});
-			await client.page.screenshot({
-				path: `${dir}/${name}-${label}-${scheme}.png`,
-			});
-		}
+	for (const [width, scheme] of SHOTS[name]) {
+		await client.page.emulateMediaFeatures(SCHEMES[scheme]);
+		await setView(client.page, width);
+		await client.page.screenshot({
+			path: `${dir}/${name}-${width}-${scheme}.png`,
+		});
 	}
 	await client.page.emulateMediaFeatures([]);
 	await client.page.setViewport({ width: 800, height: 600 });
+}
+
+/** null when the failed bubble's whole "Not sent · Retry" row is in the
+ * list's view, overlaps no toast, and Retry's centre hits Retry -- checked
+ * only while an error toast is showing, else it would pass vacuously. */
+function retryUncovered() {
+	const hits = (a, b) =>
+		a.left < b.right &&
+		b.left < a.right &&
+		a.top < b.bottom &&
+		b.top < a.bottom;
+	const up = document.querySelector(
+		'[data-testid="toast"][data-level="error"]',
+	);
+	const btn = document.querySelector('[data-testid="message-retry"]');
+	const row = btn?.closest(".message__failed")?.getBoundingClientRect();
+	if (!up || !row) return up ? "no Retry" : "no error toast showing";
+	const list = document
+		.querySelector('[data-testid="messages"]')
+		.getBoundingClientRect();
+	if (row.top < list.top || row.bottom > list.bottom)
+		return "the row is outside the list's view";
+	const toasts = [...document.querySelectorAll('[data-testid="toast"]')];
+	if (toasts.some((t) => hits(t.getBoundingClientRect(), row)))
+		return "a toast overlaps the row";
+	const b = btn.getBoundingClientRect();
+	const at = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
+	return btn.contains(at) ? null : `Retry's centre hits ${at?.className}`;
+}
+
+/** First in place, at the 390 px the send ran in (the bubble grew without
+ * a resize: bar gone, "Not sent" row added), then per width. The sender's
+ * tab is brought to the front: a background tab renders no frames, so its
+ * ResizeObservers never run. */
+async function checkRetryUncovered(sender, failures) {
+	await sender.page.bringToFront();
+	for (const width of ["390 in place", "820", "1280"]) {
+		if (VIEWS[width]) await setView(sender.page, width);
+		const why = await sender.page.evaluate(retryUncovered);
+		if (why) failures.push(`at ${width} px with the toast up: ${why}`);
+	}
+	await sender.page.setViewport({ width: 800, height: 600 });
+}
+
+/** Shots only: the failure with the Notices column open at 1280, and under
+ * a 3-toast burst (two rejected non-media files add two warnings). */
+async function extraShots(sender, dir) {
+	const page = sender.page;
+	await page.setViewport(VIEWS[1280]);
+	await page.click('[data-testid="notices-bell"]');
+	await page.screenshot({ path: `${dir}/failed-1280-notices-light.png` });
+	await page.keyboard.press("Escape");
+	await page.evaluate(() => {
+		const dt = new DataTransfer();
+		for (const n of ["a.txt", "b.txt"])
+			dt.items.add(new File(["x"], n, { type: "text/plain" }));
+		const input = document.querySelector(
+			'input[data-testid="attachment-file"]',
+		);
+		input.files = dt.files;
+		input.dispatchEvent(new Event("change", { bubbles: true }));
+	});
+	await page
+		.waitForFunction(
+			() => document.querySelectorAll('[data-testid="toast"]').length >= 3,
+			{ timeout: 5000 },
+		)
+		.catch(() => {});
+	for (const width of ["1280", "820", "390"]) {
+		await setView(page, width);
+		await page.screenshot({ path: `${dir}/burst-${width}-light.png` });
+	}
+	await page.setViewport({ width: 800, height: 600 });
 }
 
 /** A separate, CPU-throttled send only for the bar screenshots: loopback
@@ -181,12 +285,14 @@ async function barShots(sender, bytes, dir, log) {
 async function checkFailureReport(sender, report, failures, shots) {
 	const toast = await errorToastText(sender, 15000).catch(() => "");
 	report.toast = toast;
-	if (!toast.startsWith("Not sent:"))
-		failures.push(`no "Not sent:" error toast (got "${toast}")`);
-	if (shots) await shoot(sender, shots, "failed");
+	if (!/^Not sent: connection closed after [\d.]+ of [\d.]+ MB$/.test(toast))
+		failures.push(`not the mid-send failure toast (got "${toast}")`);
 	await sender.page
 		.waitForSelector('[data-testid="message-retry"]', { timeout: 5000 })
 		.catch(() => failures.push('no "Not sent" + Retry on the bubble'));
+	await checkRetryUncovered(sender, failures);
+	if (shots) await shoot(sender, shots, "failed");
+	if (shots) await extraShots(sender, shots);
 	if (await sender.page.$(PROGRESS))
 		failures.push("a <progress> is still shown after the failure");
 	if (toast && !(await noticesText(sender)).includes(toast))
@@ -218,6 +324,8 @@ export async function run({ pageUrl, serverUrl, server, arg, log }) {
 		if (shots) await barShots(sender, bytes, shots, log);
 
 		log(`user1 sends ${bytes} bytes; SIGTERM mid-flight`);
+		await sender.page.bringToFront();
+		await setView(sender.page, "390");
 		await sendAttachment(sender, bytes);
 		await sender.page.waitForSelector(PROGRESS, { timeout: 10000 });
 		const sigtermAt = Date.now();
@@ -249,10 +357,7 @@ export async function run({ pageUrl, serverUrl, server, arg, log }) {
 		// The shots send may already have delivered one image (and survive an
 		// "auto" rejoin), so wait for the image COUNT to grow, and byte-check
 		// the newest one.
-		const prior = await receiver.page.$$eval(
-			'[data-testid="message-image"]',
-			(els) => els.length,
-		);
+		const prior = await imageCount(receiver);
 		const retryAt = Date.now();
 		await sender.page.click('[data-testid="message-retry"]');
 		await sender.page
@@ -281,8 +386,13 @@ export async function run({ pageUrl, serverUrl, server, arg, log }) {
 		clients.push(third);
 		await sendAttachment(third, bytes);
 		await third.page.waitForSelector(PROGRESS, { timeout: 10000 });
+		const imagesBefore = await imageCount(receiver);
 		await third.page.close();
 		await new Promise((r) => setTimeout(r, 3000));
+		// Not vacuous: the send really was cut, its attachment never arrived.
+		report.abortedArrived = (await imageCount(receiver)) > imagesBefore;
+		if (report.abortedArrived)
+			failures.push("the aborted send arrived: it finished before the close");
 		const status = await receiver.page.evaluate(() =>
 			document
 				.querySelector('[data-testid="status"]')

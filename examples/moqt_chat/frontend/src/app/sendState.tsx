@@ -1,6 +1,6 @@
 "use client";
 
-import type { ChatMessage } from "@/stores/moqtChatStore";
+import { type ChatMessage, useMoqtChatStore } from "@/stores/moqtChatStore";
 import { Icon } from "./icons";
 
 export type Retry = (m: ChatMessage) => Promise<void>;
@@ -8,6 +8,9 @@ export type Retry = (m: ChatMessage) => Promise<void>;
 /** A failed message's line. Retry drops this bubble at once, and the
  * re-send shows its own pending one (retryMessage). */
 function NotSent({ onRetry }: { onRetry: () => void }) {
+	// Disabled while offline, like Compose: a press would only raise
+	// another "Not sent: not connected" toast.
+	const offline = useMoqtChatStore((s) => s.connectionState !== "connected");
 	return (
 		<span className="message__failed" role="alert">
 			<Icon name="alert" />
@@ -16,6 +19,8 @@ function NotSent({ onRetry }: { onRetry: () => void }) {
 				type="button"
 				className="link"
 				data-testid="message-retry"
+				disabled={offline}
+				title={offline ? "Retry once reconnected" : undefined}
 				onClick={onRetry}
 			>
 				<Icon name="rejoin" />

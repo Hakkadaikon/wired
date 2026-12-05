@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
 	bitsPerSecond,
 	formatBitrate,
-	formatBytes,
 	formatBytesOf,
 	formatProgress,
 	RATE_STALL_MS,
@@ -129,26 +128,6 @@ describe("formatBitrate", () => {
 	});
 });
 
-describe("formatBytes", () => {
-	it.each([
-		[0, "0 B"],
-		[Number.NaN, "0 B"],
-		[-1, "0 B"],
-		[512, "512 B"],
-		[999, "999 B"],
-		[1000, "1.00 kB"],
-		[12_300, "12.3 kB"],
-		[999_950, "1.00 MB"],
-		[12_300_000, "12.3 MB"],
-		[1_200_000_000, "1.20 GB"],
-		// The top unit clamps instead of switching to exponent notation.
-		[999_500_000_000, "1000 GB"],
-		[12_300_000_000_000, "12300 GB"],
-	])("%s -> %s", (n, text) => {
-		expect(formatBytes(n)).toBe(text);
-	});
-});
-
 describe("formatProgress", () => {
 	it("prints both numbers in the unit of the total, percent floored", () => {
 		expect(formatProgress(12_300_000, 48_000_000)).toBe("12.3 / 48.0 MB · 25%");
@@ -201,6 +180,22 @@ describe("formatBytesOf", () => {
 		[500_000, 48_000_000, "0.50 of 48.0 MB"],
 		[0, 48_000_000, "0.00 of 48.0 MB"],
 		[12, 480, "12 of 480 B"],
+	])("%s of %s -> %s", (sent, total, text) => {
+		expect(formatBytesOf(sent, total)).toBe(text);
+	});
+
+	// The byte-unit boundaries the removed formatBytes pinned (the unit
+	// follows the total; rounding picks the unit; the top unit clamps).
+	it.each([
+		[0, 0, "0 of 0 B"],
+		[Number.NaN, Number.NaN, "0 of 0 B"],
+		[-1, -1, "0 of 0 B"],
+		[999, 999, "999 of 999 B"],
+		[1000, 1000, "1.00 of 1.00 kB"],
+		[999_950, 999_950, "1.00 of 1.00 MB"],
+		[1_200_000_000, 1_200_000_000, "1.20 of 1.20 GB"],
+		[999_500_000_000, 999_500_000_000, "1000 of 1000 GB"],
+		[12_300_000_000_000, 12_300_000_000_000, "12300 of 12300 GB"],
 	])("%s of %s -> %s", (sent, total, text) => {
 		expect(formatBytesOf(sent, total)).toBe(text);
 	});

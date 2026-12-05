@@ -56,14 +56,16 @@ describe("trackedSend", () => {
 		expect(seen.at(-1)).toBeUndefined(); // settled: the entry is removed
 	});
 
-	it("publishes the windowed rate with each sample", async () => {
+	it("publishes the windowed rate once two samples exist; the first has none", async () => {
 		await trackedSend(1, async (on) => {
-			on(0, 125_000);
+			on(10, 125_000);
+			// One window sample: the bar shows, the speed does not (bps null).
+			expect(entry(1)).toEqual({ sent: 10, total: 125_000, bps: null });
 			vi.advanceTimersByTime(500);
-			on(62_500, 125_000);
-			// (62500 - 0) bytes over 500 ms = 1 Mbps
+			on(62_510, 125_000);
+			// (62510 - 10) bytes over 500 ms = 1 Mbps
 			expect(entry(1)).toEqual({
-				sent: 62_500,
+				sent: 62_510,
 				total: 125_000,
 				bps: 1_000_000,
 			});
@@ -74,7 +76,7 @@ describe("trackedSend", () => {
 		const m = manualSend();
 		const done = trackedSend(1, m.send);
 		m.on(10_000, 100_000);
-		expect(entry(1)?.bps).toBe(0); // single sample: no rate yet
+		expect(entry(1)?.bps).toBeNull(); // single sample: no rate yet
 		vi.advanceTimersByTime(500);
 		m.on(20_000, 100_000);
 		expect(entry(1)?.bps).toBeGreaterThan(0);
@@ -85,6 +87,43 @@ describe("trackedSend", () => {
 		expect(entry(1)?.bps).toBeGreaterThan(0);
 		m.resolve();
 		await done;
+	});
+
+	// The client reports after EVERY stream write, header first: (0, total).
+	// That sample draws no bar, and a one-write attachment whose next sample
+	// is already (total, total) never draws one at all (only the spinner).
+	it("the header sample (0, total) creates no entry, even across ticks", async () => {
+		const m = manualSend();
+		const done = trackedSend(1, m.send);
+		m.on(0, 100_000);
+		vi.advanceTimersByTime(2_500);
+		expect(entry(1)).toBeUndefined();
+		m.resolve();
+		await done;
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	it("header and first partial in the same ms: the bar starts, the speed does not (no 0 bps)", async () => {
+		const m = manualSend();
+		const done = trackedSend(1, m.send);
+		m.on(0, 100_000);
+		m.on(15_000, 100_000);
+		expect(entry(1)).toEqual({ sent: 15_000, total: 100_000, bps: null });
+		vi.advanceTimersByTime(500);
+		m.on(30_000, 100_000);
+		expect(entry(1)?.bps).toBeGreaterThan(0);
+		m.resolve();
+		await done;
+	});
+
+	it("a one-write attachment (0 then total) never flashes a bar", async () => {
+		const seen = record(1);
+		await trackedSend(1, async (on) => {
+			on(0, 15_000);
+			on(15_000, 15_000);
+		});
+		expect(seen).toEqual([]);
+		expect(vi.getTimerCount()).toBe(0);
 	});
 
 	it("a text-only send (no samples) never creates an entry, even across ticks", async () => {
@@ -142,6 +181,8 @@ describe("trackedSend", () => {
 		const unsub = useMoqtChatStore.subscribe(chat);
 		await trackedSend(1, async (on) => {
 			on(0, 100);
+			vi.advanceTimersByTime(500);
+			on(50, 100);
 			vi.advanceTimersByTime(500);
 			on(100, 100);
 		});

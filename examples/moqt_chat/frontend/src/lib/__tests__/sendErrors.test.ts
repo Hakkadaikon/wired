@@ -29,6 +29,12 @@ describe("sendErrors", () => {
 		expect(err.cause).toBe(cause);
 		expect(err.cause).toBeInstanceOf(NotConnectedError);
 	});
+
+	it("SendFailedError's own message describes the failure, for logs", () => {
+		expect(new SendFailedError(12, 48, "x").message).toBe(
+			"attachment send failed after 12 of 48 bytes",
+		);
+	});
 });
 
 // The one user-visible text per failed send (toast + history). Branches on
@@ -55,7 +61,7 @@ describe("sendFailureText", () => {
 	it("all bytes accepted but the final close failed", () => {
 		expect(
 			sendFailureText(new SendFailedError(48_000_000, 48_000_000, "x")),
-		).toBe("Not sent: connection closed at the end of the upload");
+		).toBe("Not sent: connection closed before the upload was confirmed");
 	});
 
 	it("any other error with a short message carries it", () => {

@@ -7,7 +7,9 @@
 
 import { create } from "zustand";
 
-export type SendProgress = { sent: number; total: number; bps: number };
+/** bps is null until the tracker has two samples (no real rate yet): the
+ * bar renders at once, the speed only when it means something. */
+export type SendProgress = { sent: number; total: number; bps: number | null };
 
 type SendProgressState = { entries: Record<number, SendProgress> };
 

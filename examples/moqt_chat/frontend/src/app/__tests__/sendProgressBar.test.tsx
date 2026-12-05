@@ -46,6 +46,11 @@ function render(m = msg()) {
 const bar = () =>
 	document.querySelector<HTMLProgressElement>('[data-testid="send-progress"]');
 
+const segments = (el: HTMLElement) =>
+	[...el.querySelectorAll(".message__progress-text > span")].map(
+		(s) => s.textContent,
+	);
+
 describe("SendProgressBar", () => {
 	it("shows the bar and the numbers line for a pending own message's entry", () => {
 		setSendProgress(7, {
@@ -57,7 +62,16 @@ describe("SendProgressBar", () => {
 		expect(bar()?.value).toBe(12_300_000);
 		expect(bar()?.max).toBe(48_000_000);
 		expect(bar()?.getAttribute("aria-label")).toBe("Sending attachment");
-		expect(el.textContent).toBe("12.3 / 48.0 MB · 25% · 18.4 Mbps");
+		// Two segments, no separator between them: progress, then speed.
+		expect(segments(el)).toEqual(["12.3 / 48.0 MB · 25%", "18.4 Mbps"]);
+	});
+
+	it("before the tracker has a rate (bps null): bar and bytes, no speed", () => {
+		setSendProgress(7, { sent: 20_000, total: 48_000_000, bps: null });
+		const el = render();
+		expect(bar()?.value).toBe(20_000);
+		expect(segments(el)).toEqual(["0.02 / 48.0 MB · 0%"]);
+		expect(el.textContent).not.toContain("bps");
 	});
 
 	it("names the plural", () => {

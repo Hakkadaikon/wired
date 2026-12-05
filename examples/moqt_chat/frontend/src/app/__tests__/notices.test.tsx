@@ -38,7 +38,7 @@ const alerts = (el: HTMLElement) => [...el.querySelectorAll('[role="alert"]')];
 
 describe("RoomNotices", () => {
 	it("a send failure is a notification, not a panel: nothing renders", () => {
-		act(() => notify("error", "message send failed"));
+		act(() => notify("error", "Not sent: not connected"));
 		const el = render(<RoomNotices {...none} />);
 		expect(alerts(el)).toHaveLength(0);
 	});

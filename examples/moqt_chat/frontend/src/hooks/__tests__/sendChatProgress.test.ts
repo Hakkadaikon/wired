@@ -61,7 +61,8 @@ describe("sendChatMessage progress and failure text", () => {
 			),
 		};
 		await sendChatMessage(client, fakeStore(), "user1", "", [], null);
-		expect(during).toEqual([{ sent: 50, total: 100, bps: 0 }]);
+		// One sample: no rate yet, so no speed (bps null).
+		expect(during).toEqual([{ sent: 50, total: 100, bps: null }]);
 		expect(progressEntries()).toEqual({});
 	});
 });

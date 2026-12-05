@@ -22,7 +22,7 @@ export class SendFailedError extends Error {
 	readonly sent: number;
 	readonly total: number;
 	constructor(sent: number, total: number, cause: unknown) {
-		super("message send failed", { cause });
+		super(`attachment send failed after ${sent} of ${total} bytes`, { cause });
 		this.name = "SendFailedError";
 		this.sent = sent;
 		this.total = total;
@@ -52,7 +52,7 @@ export function sendFailureText(err: unknown): string {
 	if (err instanceof NotConnectedError) return "Not sent: not connected";
 	if (err instanceof SendFailedError)
 		return err.sent === err.total
-			? "Not sent: connection closed at the end of the upload"
+			? "Not sent: connection closed before the upload was confirmed"
 			: `Not sent: connection closed after ${formatBytesOf(err.sent, err.total)}`;
 	return `Not sent${shortMessage(err)}`;
 }
