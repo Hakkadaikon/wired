@@ -258,6 +258,11 @@ interface SendLane {
 	// subgroup stream of the same Group with Object IDs from 0 again. The
 	// reset's keyframe opens the next Group.
 	dead?: bigint;
+	// A stream could not be created (no stream credit): no new stream before
+	// this time, and then only at a new Group.
+	resumeAt?: number;
+	// This blocked episode already asked for the keyframe that opens one.
+	keyAsked?: boolean;
 }
 
 export interface MoqtScreenCallbacks {
@@ -281,11 +286,29 @@ export interface MoqtScreenCallbacks {
 // that the viewer sees a hiccup, not a freeze.
 export const SCREEN_WRITE_TIMEOUT_MS = 1000;
 
-class SendTimeoutError extends Error {}
+// createUnidirectionalStream rejected: the hub's uni-stream credit is used up
+// and Chrome rejects at once, queueing one STREAMS_BLOCKED frame per call. A
+// retry per chunk (each with a keyframe request opening a new Group) piled up
+// >1000 control frames and Chrome closed the connection (quic_error 124,
+// rejoin-video-debug-report.md). Credit came back at ~30 streams/s under the
+// cap, so a few tries per second find it as soon as one is useful.
+export const SCREEN_CREATE_BACKOFF_MS = 300;
 
-// The e2e's reset cause: a hung write (timeout) or one that failed.
+class SendTimeoutError extends Error {}
+class StreamCreateError extends Error {}
+// A chunk dropped while its lane waits out a creation failure: rejected (not
+// counted, no stream tried) so the send gate still reports the congestion to
+// the bitrate control per chunk, which holds it to one cut per second.
+const LANE_BLOCKED = new Error("video lane blocked: no stream credit");
+
+// The e2e's reset cause: a hung write (timeout), a stream that could not be
+// created (blocked), or one that failed.
 const sendResetCause = (err: unknown) =>
-	err instanceof SendTimeoutError ? "timeout" : "error";
+	err instanceof SendTimeoutError
+		? "timeout"
+		: err instanceof StreamCreateError
+			? "blocked"
+			: "error";
 
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
 	let timer: ReturnType<typeof setTimeout> | undefined;
@@ -391,7 +414,8 @@ export class MoqtScreenClient {
 	 * when variantsEnabled -- (once per session: a later share reuses them)
 	 * and announces wired/moqt_chat/<room>/<id>/screen so the room's watchers
 	 * subscribe. No stream is opened here -- sendVideoChunk opens one per
-	 * Group. */
+	 * Group. Rejects when the hub refuses the hi track (REQUEST_ERROR): the
+	 * caller must not keep a capture running that nobody can receive. */
 	async publishScreenTrack(): Promise<void> {
 		const id = this.#chat.localId;
 		if (!this.#published) {
@@ -400,6 +424,7 @@ export class MoqtScreenClient {
 				screenVariantAlias(id, "hi", this.#kind),
 			);
 		}
+		if (!this.#published) throw new Error("the hub refused the video track");
 		if (!this.#loPublished && this.variantsEnabled) {
 			this.#loPublished = await this.#chat.publishTrack(
 				this.#trackName(id, "lo"),
@@ -640,8 +665,9 @@ export class MoqtScreenClient {
 	/** Sends one video chunk as an Object on its variant's current Group
 	 * stream (SUBGROUP_HEADER once per stream, bare Objects after it). A new
 	 * Group -- `opts.group` changing, or without it a keyframe's first chunk --
-	 * FINs the previous stream and opens a fresh one. A lo chunk while lo is
-	 * not published is dropped. Callers must serialize calls per variant
+	 * FINs the previous stream and opens a fresh one. A chunk of a variant
+	 * not (yet) published is dropped: no stream on an unpublished alias.
+	 * Callers must serialize calls per variant
 	 * through sendGate.ts (same contract as sendOpusFrame) -- this method does
 	 * not lock the writer itself. */
 	async sendVideoChunk(
@@ -649,7 +675,7 @@ export class MoqtScreenClient {
 		opts: ScreenSendOptions = {},
 	): Promise<void> {
 		const variant = opts.variant ?? "hi";
-		if (variant === "lo" && !this.#loPublished) return;
+		if (!(variant === "lo" ? this.#loPublished : this.#published)) return;
 		const lane = this.#lanes[variant];
 		if (opts.group !== undefined && opts.group === lane.dead) return;
 		lane.dead = undefined;
@@ -657,6 +683,8 @@ export class MoqtScreenClient {
 			opts.group === undefined
 				? chunk.keyframe && chunk.idx === 0
 				: opts.group !== lane.group;
+		if (this.#blocked(lane, newGroup, opts.group === undefined))
+			throw LANE_BLOCKED;
 		if (newGroup && lane.writer) {
 			void lane.writer.close().catch(() => {});
 			lane.writer = undefined;
@@ -678,18 +706,44 @@ export class MoqtScreenClient {
 				SCREEN_WRITE_TIMEOUT_MS,
 			);
 		} catch (err) {
+			videoCount(
+				`${this.#kind.hiSuffix}.sendReset.${variant}.${sendResetCause(err)}`,
+			);
+			// No stream credit: wait, no keyframe request (that would open a new
+			// Group, so a new stream, per failure). lane.group keeps the blocked
+			// Group so its rest is dropped.
+			if (err instanceof StreamCreateError) {
+				lane.resumeAt = Date.now() + SCREEN_CREATE_BACKOFF_MS;
+				lane.keyAsked = false;
+				throw err;
+			}
 			// A hung or failed write means this stream is dead for good; drop it
 			// so the next chunk starts over, rather than queueing behind it.
 			lane.writer?.abort().catch(() => {});
 			lane.writer = undefined;
 			lane.group = undefined;
 			lane.dead = opts.group;
-			videoCount(
-				`${this.#kind.hiSuffix}.sendReset.${variant}.${sendResetCause(err)}`,
-			);
 			this.#callbacks.onStreamReset?.();
 			throw err;
 		}
+	}
+
+	// Whether `lane` still waits out a creation failure: until the backoff
+	// passed and a new Group starts. Past the backoff mid-Group, a lane whose
+	// Groups follow keyframes (`ownGroups`) asks once for the keyframe that
+	// opens one, instead of idling until the periodic one (up to 2 s).
+	#blocked(lane: SendLane, newGroup: boolean, ownGroups: boolean): boolean {
+		if (lane.resumeAt === undefined) return false;
+		if (Date.now() < lane.resumeAt) return true;
+		if (newGroup) {
+			lane.resumeAt = undefined;
+			return false;
+		}
+		if (ownGroups && !lane.keyAsked) {
+			lane.keyAsked = true;
+			this.#callbacks.onStreamReset?.();
+		}
+		return true;
 	}
 
 	async #write(
@@ -707,7 +761,9 @@ export class MoqtScreenClient {
 		const groupId = group ?? this.#groupId++;
 		if (this.#groupId <= groupId) this.#groupId = groupId + 1n;
 		lane.group = groupId;
-		const stream = await wt.createUnidirectionalStream();
+		const stream = await wt.createUnidirectionalStream().catch((err) => {
+			throw new StreamCreateError(String(err));
+		});
 		lane.writer = stream.getWriter();
 		const alias = screenVariantAlias(this.#chat.localId, variant, this.#kind);
 		await lane.writer.write(
