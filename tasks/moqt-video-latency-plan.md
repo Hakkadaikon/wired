@@ -136,8 +136,8 @@ closed; the private notes summarised here once the fix is public.
 ## Tasks
 
 - [x] Task 1: hub relay resources after a stream reset (C, SDK). (done, see Results)
-- [ ] Task 2: measurement (seq taps, reset counters, proxy bottleneck,
-  s32, baseline, where the delay sits).
+- [x] Task 2: measurement (seq taps, reset counters, proxy bottleneck,
+  s32, baseline, where the delay sits). (done, see Results)
 - [ ] Task 3: cut the delay where Task 2 finds it; measure again.
 - [ ] Task 4: docs, results, close.
 
@@ -173,6 +173,46 @@ closed; the private notes summarised here once the fix is public.
   case (408 bytes; it was 256). After the fix s13 at 5 % loss passed
   5 of 5 with no stall.
 - Size: text +368 bytes for the hub fix.
+
+### Task 2: measurement — done 2026-12-06
+
+- Commit `5d5f1a36a`. Send taps at encode input and render taps at draw
+  time joined on the wire seq (no wire change); per-direction bottleneck
+  in `udpProxy`; scenario `s32-video-latency`.
+- Incident: the first full run (unconstrained) hung the 4 GB machine
+  (last log line: the scenario's two Chromium processes starting; no
+  OOM record; a reset 24 min later). Since then s32 runs one profile at
+  a time inside `systemd-run --user --scope -p MemoryMax=1800M -p
+  MemorySwapMax=0`; every profile then passed with 2.3-2.7 GB left free.
+- Baseline, user1 -> user2, 45 s per profile, seed 1, uplink cap 555 kbps
+  (70 % of the clean uplink, ~780 kbps):
+
+  | profile | track | latency p50/p95 ms | delivered | longest freeze | sender resets |
+  | --- | --- | --- | --- | --- | --- |
+  | clean | screen | 38 / 357 | 100 % | 0.3 s | 0 |
+  | clean | camera | 8 / 105 | 100 % | 0.2 s | 0 |
+  | 80 ms one way | screen / camera | 198 / 269, 170 / 200 | 100 % | 0.2 s | 0 |
+  | 1 % loss | screen / camera | 31 / 229, 14 / 93 | 100 % | 0.3 s | 0 |
+  | 2 % loss + 40 ms jitter | screen | 511 / 1396 | 67 % | 0.9 s | 0 |
+  | 2 % loss + 40 ms jitter | camera | 378 / 915 | 77 % | 0.5 s | 0 |
+  | uplink cap, 100 ms queue | screen / camera | 1737 / 2896, 2101 / 2824 | 50 % / 29 % | 13 s | 82 / 509 |
+  | uplink cap, 500 ms queue | screen / camera | 1787 / 2951, 2277 / 2999 | 53 % / 31 % | 2 s | 150 / 332 |
+
+  Hub relay counters (relay_full, rel_capped, dropped) stayed 0 except 1
+  relay_full in the 100 ms cap run.
+- Where the delay sits: (1) the sender, by far: with an uplink below
+  the video bitrate the latency reaches 2-3 s although the network queue
+  holds at most 0.1-0.5 s, so the rest waits in the browser's send
+  buffer; the encoder keeps its fixed bitrate, writes time out after
+  1 s, the stream is reset and a new (larger) keyframe follows; (2) not
+  the hub (its counters are 0, so a hub delivery timeout cannot help);
+  (3) loss with reordering costs 0.5-1.4 s and 25-33 % of frames
+  (QUIC retransmission waits and Group-level drops); (4) on a clean
+  network screen share has a 0.36 s tail (large keyframes).
+- Decision for Task 3: sender bitrate adaptation (step down on a write
+  timeout / reset / backlog, step back up slowly), for screen and
+  camera. Rejected: a shorter keyframe interval (more large frames on a
+  thin uplink), a hub delivery timeout (nothing waits at the hub).
 
 ## Decisions made without asking
 
