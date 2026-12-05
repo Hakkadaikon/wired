@@ -12,6 +12,7 @@ import {
 	PRESENCE_EVERY_MS,
 	reactTo,
 	republishPresence,
+	toggleHand,
 	toggleMute,
 } from "@/hooks/nostrRoomSession";
 import { afterRoomEnd, announceRoom } from "@/hooks/useMoqtChat";
@@ -381,6 +382,27 @@ describe("NostrRoomSession hardening", () => {
 			text: "Could not send the reaction",
 		});
 		expect(notices.toasts).toHaveLength(1);
+		nostrRoom.current = null;
+		useNotificationsStore.setState({ notifications: [], toasts: [] });
+	});
+
+	it.each([
+		[false, "Could not raise your hand"],
+		[true, "Could not lower your hand"],
+	])("a failed hand toggle from hand=%s says %s", async (hand, text) => {
+		nostrRoom.current = new NostrRoomSession({
+			nostr: {
+				publish: vi.fn().mockRejectedValue(new Error("x")),
+				subscribe: () => () => {},
+			},
+			sign,
+		});
+		useMoqtChatStore.setState({ nostrRoom: { ...EMPTY_NOSTR_ROOM, hand } });
+		toggleHand();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(
+			useNotificationsStore.getState().notifications.map((n) => n.text),
+		).toEqual([text]);
 		nostrRoom.current = null;
 		useNotificationsStore.setState({ notifications: [], toasts: [] });
 	});

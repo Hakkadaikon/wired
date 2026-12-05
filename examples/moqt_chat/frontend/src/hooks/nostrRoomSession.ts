@@ -338,7 +338,7 @@ export function toggleHand(): void {
 	const hand = !useMoqtChatStore.getState().nostrRoom.hand;
 	void nostrRoom.current
 		?.setHand(hand)
-		.catch(failed("Could not raise your hand"));
+		.catch(failed(`Could not ${hand ? "raise" : "lower"} your hand`));
 }
 
 // Best effort: the 60 s refresh carries the mic state anyway.

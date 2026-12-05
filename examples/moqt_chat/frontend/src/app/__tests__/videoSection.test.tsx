@@ -139,8 +139,8 @@ describe("VideoSection", () => {
 	});
 
 	it("a video error is shown under the section, and nothing without one", () => {
-		const v = render(true, { error: "camera could not be started" });
-		expect(v.error()?.textContent).toBe("camera could not be started");
+		const v = render(true, { error: "Camera could not be started" });
+		expect(v.error()?.textContent).toBe("Camera could not be started");
 		act(() =>
 			useMoqtChatStore
 				.getState()

@@ -10,6 +10,7 @@
 //   producer calls notify() directly; nothing here watches those.
 
 import type { NotificationLevel } from "@/lib/notifications";
+import { closeMessage } from "@/lib/roomAuth";
 import type { ConnectionState } from "@/stores/moqtChatStore";
 
 export type NoticeSpec = {
@@ -41,6 +42,14 @@ const CONNECT_REASONS: Record<string, string> = {
  * keeps its own "Could not connect" heading with the raw text. */
 export function couldNotConnectText(err: string | null): string | null {
 	return err ? `Could not connect: ${CONNECT_REASONS[err] ?? err}` : null;
+}
+
+/** The history entry for a final close: the final screen's own message.
+ * id-taken has none -- it rejoins as another id and says so in a toast. */
+export function roomClosedText(token: string | null): string | null {
+	return token && token !== "id-taken"
+		? `Room closed: ${closeMessage(token)}`
+		: null;
 }
 
 /** Latch over the connection: `down` is set at the one loss report and

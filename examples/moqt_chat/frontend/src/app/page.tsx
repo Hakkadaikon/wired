@@ -29,7 +29,7 @@ import {
 	type Target,
 	tag,
 } from "@/lib/nostrRoom";
-import { couldNotConnectText } from "@/lib/noticeEdges";
+import { couldNotConnectText, roomClosedText } from "@/lib/noticeEdges";
 import { canPickOutput } from "@/lib/outputMixer";
 import {
 	activeRoom,
@@ -1355,6 +1355,7 @@ export default function Home() {
 	useStoreNotices();
 	useConnectionNotices(joined, roomClosed, connectionState);
 	usePanelErrorNotice(couldNotConnectText(whileOpen(roomClosed, connectError)));
+	usePanelErrorNotice(roomClosedText(roomClosed));
 	usePanelErrorNotice(micError);
 
 	// Switch to the chat screen once the connection is established.

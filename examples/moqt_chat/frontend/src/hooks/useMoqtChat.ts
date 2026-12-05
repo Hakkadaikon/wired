@@ -1065,7 +1065,7 @@ export function useMoqtChat() {
 					},
 				{
 					onResumeFailed: () =>
-						setMicError("audio playback permission was blocked by the browser"),
+						setMicError("Audio playback permission was blocked by the browser"),
 					play: sink.play,
 				},
 			);
@@ -1164,12 +1164,12 @@ export function useMoqtChat() {
 					noiseSuppressorRef.current = handle;
 					return handle.outputTrack as unknown as { stop: () => void };
 				},
-				onError: () => setMicError("microphone permission was denied"),
+				onError: () => setMicError("Microphone permission was denied"),
 				onEncodeError: () =>
-					setMicError("microphone audio could not be encoded"),
+					setMicError("Microphone audio could not be encoded"),
 				onSendFailing: () =>
 					setMicError(
-						"voice isn't reaching other participants (connection trouble)",
+						"Voice isn't reaching other participants (connection trouble)",
 					),
 				// Local half of the speaking indicator: attach an analyser to
 				// whichever track the encoder ends up consuming (the RNNoise output
@@ -1323,7 +1323,7 @@ export function useMoqtChat() {
 				onDecodeError: () =>
 					useMoqtChatStore
 						.getState()
-						.setScreenShareError("a peer's screen share could not be decoded"),
+						.setScreenShareError("A peer's screen share could not be decoded"),
 			});
 			screenRef.current = new MoqtScreenClient(client, {
 				// The send stream was reopened: the receiver's reassembler and
@@ -1371,7 +1371,7 @@ export function useMoqtChat() {
 						// would vary per chunk, flooding the notification history.
 						useMoqtChatStore
 							.getState()
-							.setScreenShareError("screen share receive failed");
+							.setScreenShareError("Screen share receive failed");
 					}
 				},
 			});
@@ -1401,12 +1401,14 @@ export function useMoqtChat() {
 				// path, so this is the session's one "disconnected" -- and it
 				// schedules the automatic rejoin.
 				(err) => {
-					setConnectError(err instanceof Error ? err.message : null);
+					// A torn-down session's late rejection: leave() already cleared it.
+					if (clientRef.current === client)
+						setConnectError(err instanceof Error ? err.message : null);
 					reportStatus("disconnected");
 				},
 				(err) =>
 					setMicError(
-						err instanceof Error ? err.message : "voice setup failed",
+						err instanceof Error ? err.message : "Voice setup failed",
 					),
 				() => announceRoom(client),
 			);
@@ -1472,9 +1474,9 @@ export function useMoqtChat() {
 								}
 							: {}),
 						onError: () =>
-							store.setScreenShareError("screen share permission was denied"),
+							store.setScreenShareError("Screen share permission was denied"),
 						onEncodeError: () =>
-							store.setScreenShareError("screen share could not be encoded"),
+							store.setScreenShareError("Screen share could not be encoded"),
 					}),
 				() => screen.publishScreenTrack(),
 			);
@@ -1529,13 +1531,13 @@ export function useMoqtChat() {
 					}
 				})().catch((err) =>
 					store.setScreenShareError(
-						err instanceof Error ? err.message : "screen share capture failed",
+						err instanceof Error ? err.message : "Screen share capture failed",
 					),
 				);
 			}
 		} catch (err) {
 			store.setScreenShareError(
-				err instanceof Error ? err.message : "screen share failed to start",
+				err instanceof Error ? err.message : "Screen share failed to start",
 			);
 		}
 	}, [store, drawScreenFrame]);

@@ -1,6 +1,8 @@
 import { act, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { couldNotConnectText, roomClosedText } from "@/lib/noticeEdges";
+import { closeMessage } from "@/lib/roomAuth";
 import { type ConnectionState, useMoqtChatStore } from "@/stores/moqtChatStore";
 import { useNotificationsStore } from "@/stores/notificationsStore";
 import {
@@ -99,16 +101,16 @@ describe("usePanelErrorNotice (connectError / micError from the page)", () => {
 	it("notifies on value changes only, re-arming after a clear, never toasting", () => {
 		render(<PanelProbe text={null} />);
 		expect(entries()).toHaveLength(0);
-		rerender(<PanelProbe text="microphone permission was denied" />);
-		rerender(<PanelProbe text="microphone permission was denied" />);
+		rerender(<PanelProbe text="Microphone permission was denied" />);
+		rerender(<PanelProbe text="Microphone permission was denied" />);
 		expect(entries()).toHaveLength(1);
 		expect(entries()[0]).toMatchObject({
 			level: "error",
-			text: "microphone permission was denied",
+			text: "Microphone permission was denied",
 		});
 		rerender(<PanelProbe text={null} />);
 		expect(entries()).toHaveLength(1);
-		rerender(<PanelProbe text="microphone permission was denied" />);
+		rerender(<PanelProbe text="Microphone permission was denied" />);
 		expect(entries()).toHaveLength(2);
 		expect(toasts()).toHaveLength(0);
 	});
@@ -229,5 +231,104 @@ describe("usePanelErrorNotice: initial values and StrictMode", () => {
 			</StrictMode>,
 		);
 		expect(entries()).toHaveLength(1);
+	});
+});
+
+// The page's wiring of the connection, the close reason and the connect
+// error (page.tsx).
+function PageProbe({
+	joined,
+	state,
+	roomClosed,
+	connectError = null,
+}: {
+	joined: boolean;
+	state: ConnectionState;
+	roomClosed: string | null;
+	connectError?: string | null;
+}) {
+	useConnectionNotices(joined, roomClosed, state);
+	usePanelErrorNotice(roomClosedText(roomClosed));
+	usePanelErrorNotice(couldNotConnectText(roomClosed ? null : connectError));
+	return null;
+}
+
+describe("Room closed in the history", () => {
+	const closedText = `Room closed: ${closeMessage("no-such-room")}`;
+
+	it("a close is recorded once with the final screen's text, without a toast", () => {
+		render(<PageProbe joined={true} state="connected" roomClosed={null} />);
+		rerender(
+			<PageProbe
+				joined={true}
+				state="disconnected"
+				roomClosed="no-such-room"
+			/>,
+		);
+		rerender(
+			<PageProbe
+				joined={false}
+				state="disconnected"
+				roomClosed="no-such-room"
+			/>,
+		);
+		expect(entries()).toEqual([
+			expect.objectContaining({ level: "error", text: closedText }),
+		]);
+		expect(toasts()).toHaveLength(0);
+	});
+
+	it("id-taken records no Room closed", () => {
+		render(<PageProbe joined={true} state="connected" roomClosed={null} />);
+		rerender(
+			<PageProbe joined={true} state="connecting" roomClosed="id-taken" />,
+		);
+		expect(entries()).toHaveLength(0);
+	});
+
+	it("a StrictMode double effect records the close once", () => {
+		render(
+			<StrictMode>
+				<PageProbe
+					joined={false}
+					state="disconnected"
+					roomClosed="room-ended"
+				/>
+			</StrictMode>,
+		);
+		expect(entries().map((n) => n.text)).toEqual([
+			"Room closed: The room has ended.",
+		]);
+	});
+
+	it("connected -> lost -> room closed -> manual rejoin: loss, close, nothing stale", () => {
+		render(<PageProbe joined={true} state="connected" roomClosed={null} />);
+		rerender(
+			<PageProbe joined={true} state="disconnected" roomClosed={null} />,
+		);
+		rerender(
+			<PageProbe
+				joined={true}
+				state="disconnected"
+				roomClosed="no-such-room"
+			/>,
+		);
+		rerender(
+			<PageProbe
+				joined={false}
+				state="disconnected"
+				roomClosed="no-such-room"
+			/>,
+		);
+		// Back, then Join: connect() has cleared the old connect error.
+		rerender(
+			<PageProbe joined={false} state="disconnected" roomClosed={null} />,
+		);
+		rerender(<PageProbe joined={false} state="connecting" roomClosed={null} />);
+		rerender(<PageProbe joined={true} state="connected" roomClosed={null} />);
+		expect(entries().map((n) => n.text)).toEqual([
+			"Connection lost",
+			closedText,
+		]);
 	});
 });

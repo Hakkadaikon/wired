@@ -5,7 +5,9 @@ import {
 	connectionNotice,
 	couldNotConnectText,
 	panelErrorNotice,
+	roomClosedText,
 } from "@/lib/noticeEdges";
+import { closeMessage } from "@/lib/roomAuth";
 
 describe("panelErrorNotice (state-like error fields)", () => {
 	it.each([
@@ -87,6 +89,22 @@ function run(
 const up = { joined: true, connectionState: "connected" as const };
 const lost = { joined: true, connectionState: "disconnected" as const };
 const retrying = { joined: true, connectionState: "connecting" as const };
+
+describe("roomClosedText", () => {
+	it("is the final screen's own message after Room closed", () => {
+		expect(roomClosedText("no-such-room")).toBe(
+			`Room closed: ${closeMessage("no-such-room")}`,
+		);
+		expect(roomClosedText("room-ended")).toBe(
+			"Room closed: The room has ended.",
+		);
+	});
+
+	it("is null for no close, and for id-taken (it retries with its own toast)", () => {
+		expect(roomClosedText(null)).toBeNull();
+		expect(roomClosedText("id-taken")).toBeNull();
+	});
+});
 
 describe("connectionNotice (loss / recovery latch)", () => {
 	it("the first connect of a join raises nothing", () => {

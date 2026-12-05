@@ -66,10 +66,10 @@ describe("RoomNotices", () => {
 
 	it("mic error: the panel stays", () => {
 		const el = render(
-			<RoomNotices {...none} micError="microphone permission was denied" />,
+			<RoomNotices {...none} micError="Microphone permission was denied" />,
 		);
 		expect(alerts(el)).toHaveLength(1);
-		expect(el.textContent).toContain("microphone permission was denied");
+		expect(el.textContent).toContain("Microphone permission was denied");
 	});
 
 	it("screen share error (from the store): the panel stays", () => {

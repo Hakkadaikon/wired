@@ -244,7 +244,7 @@ describe("videoSourceController", () => {
 		expect(t.view()).toEqual({
 			source: "off",
 			background: "none",
-			error: "camera could not be started",
+			error: "Camera could not be started",
 		});
 		expect(t.deps.publish).not.toHaveBeenCalled();
 	});
@@ -257,7 +257,7 @@ describe("videoSourceController", () => {
 		});
 		t.ctl.toggle("file");
 		await flush();
-		expect(t.view()?.error).toBe("video file could not be played");
+		expect(t.view()?.error).toBe("Video file could not be played");
 	});
 
 	it("a pipeline that fails to start turns the source off with an error", async () => {
@@ -270,7 +270,7 @@ describe("videoSourceController", () => {
 		await flush();
 		expect(t.camera.stop).toHaveBeenCalled();
 		expect(t.view()?.source).toBe("off");
-		expect(t.view()?.error).toBe("video could not be published");
+		expect(t.view()?.error).toBe("Video could not be published");
 	});
 
 	it("a publish that rejects turns the source off with a publish error", async () => {
@@ -286,7 +286,7 @@ describe("videoSourceController", () => {
 		expect(t.view()).toEqual({
 			source: "off",
 			background: "none",
-			error: "video could not be published",
+			error: "Video could not be published",
 		});
 	});
 
@@ -318,7 +318,7 @@ describe("videoSourceController", () => {
 		expect(t.view()).toEqual({
 			source: "off",
 			background: "blur",
-			error: "video could not be encoded",
+			error: "Video could not be encoded",
 		});
 		t.ctl.toggle("camera");
 		expect(t.view()?.error).toBeNull();
@@ -353,7 +353,7 @@ describe("videoSourceController", () => {
 		expect(t.camera.stop).toHaveBeenCalled();
 		expect(t.view()).toMatchObject({
 			source: "off",
-			error: "video frames stopped",
+			error: "Video frames stopped",
 		});
 	});
 
@@ -368,7 +368,7 @@ describe("videoSourceController", () => {
 		await flush();
 		expect(t.view()).toMatchObject({
 			source: "off",
-			error: "video frames stopped",
+			error: "Video frames stopped",
 		});
 	});
 
@@ -412,7 +412,7 @@ describe("videoSourceController", () => {
 		await flush();
 		expect(t.view()).toMatchObject({
 			source: "off",
-			error: "video frames stopped",
+			error: "Video frames stopped",
 		});
 		expect(t.deps.unpublish).toHaveBeenCalled();
 	});
@@ -427,7 +427,7 @@ describe("videoSourceController", () => {
 		await flush();
 		expect(t.view()).toMatchObject({
 			source: "off",
-			error: "camera could not be started",
+			error: "Camera could not be started",
 		});
 		expect(makeProcessor).not.toHaveBeenCalled();
 		expect(t.deps.publish).not.toHaveBeenCalled();
@@ -490,7 +490,7 @@ describe("videoSourceController", () => {
 		t.camera.push(frame("c1"));
 		await flush();
 		expect(t.pushed()).toEqual([]);
-		expect(t.view()?.error).toBe("background effect could not be loaded");
+		expect(t.view()?.error).toBe("Background effect could not be loaded");
 	});
 
 	it("a lost background after reselecting the camera still withholds frames", async () => {
@@ -514,7 +514,7 @@ describe("videoSourceController", () => {
 		t.camera.push(frame("c1"));
 		await flush();
 		expect(t.pushed()).toEqual([]);
-		expect(t.view()?.error).toBe("background effect could not be loaded");
+		expect(t.view()?.error).toBe("Background effect could not be loaded");
 	});
 
 	it("a lost report from a background already released changes nothing", async () => {
@@ -549,7 +549,7 @@ describe("videoSourceController", () => {
 		t.ctl.toggle("camera");
 		t.ctl.setBackground("blur");
 		await flush();
-		expect(t.view()?.error).toBe("background effect could not be loaded");
+		expect(t.view()?.error).toBe("Background effect could not be loaded");
 		t.ctl.setBackground("none");
 		expect(t.view()?.error).toBeNull();
 		t.camera.push(frame("c1"));
@@ -623,7 +623,7 @@ describe("videoSourceController late completions", () => {
 		expect(t.deps.unpublish).toHaveBeenCalledOnce();
 		expect(t.view()).toMatchObject({
 			source: "off",
-			error: "video could not be encoded",
+			error: "Video could not be encoded",
 		});
 		const stop = vi.fn();
 		t.file.push(frame("late"));
@@ -773,7 +773,7 @@ describe("loadBackgroundProcessor (fail-closed per frame)", () => {
 		expect(b.seg.close).toHaveBeenCalled();
 		const { t } = await pushOne(b);
 		expect(t.pushed()).toEqual([]);
-		expect(t.view()?.error).toBe("background effect could not be loaded");
+		expect(t.view()?.error).toBe("Background effect could not be loaded");
 	});
 
 	it("a lost WebGL context reports failure and withholds frames", async () => {

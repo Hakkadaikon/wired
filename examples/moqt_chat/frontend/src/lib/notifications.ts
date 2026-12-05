@@ -1,6 +1,6 @@
 // In-page notifications (moqt-chat-ux-plan.md section 2): a per-session,
 // append-only list the toasts and the history tab both read. Pure list
-// operations live here; the state is a slice of moqtChatStore.
+// operations live here; the state is its own store (notificationsStore.ts).
 
 export type NotificationLevel = "info" | "warning" | "error";
 

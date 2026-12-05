@@ -1,7 +1,7 @@
 // The notification slice (moqt-chat-ux-plan.md section 2) in its OWN store:
 // useMoqtChat() subscribes to the whole of useMoqtChatStore, so putting
 // notify/expiry/dismiss there would re-render the entire page per toast
-// tick. Here only <Toast /> (and Task 3's history view) subscribe.
+// tick. Here only <Toast /> and the history view subscribe.
 
 import { create } from "zustand";
 import {

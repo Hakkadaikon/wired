@@ -6,8 +6,8 @@ import { formatBytesOf } from "./sendProgress";
 /** The rejection message of any send attempted without a transport. */
 export const NOT_CONNECTED = "not connected";
 
-/** A send attempted without a transport (nothing was written). Task 5
- * branches on the class, not the message text. */
+/** A send attempted without a transport (nothing was written).
+ * sendFailureText branches on the class, not the message text. */
 export class NotConnectedError extends Error {
 	constructor() {
 		super(NOT_CONNECTED);

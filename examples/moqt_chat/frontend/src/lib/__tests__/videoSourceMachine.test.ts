@@ -337,7 +337,7 @@ describe("videoSourceMachine", () => {
 		expect(r.effects).toEqual([{ kind: "closeSegmenter" }]);
 		expect(frameAction(r.state)).toBe("drop");
 		expect(videoErrorMessage(r.state)).toBe(
-			"background effect could not be loaded",
+			"Background effect could not be loaded",
 		);
 		const none = step(r.state, { kind: "setBackground", mode: "none" });
 		expect(none.effects).toEqual([]);
@@ -360,7 +360,7 @@ describe("videoSourceMachine", () => {
 			{ kind: "releaseCamera" },
 			{ kind: "unpublish" },
 		]);
-		expect(videoErrorMessage(r.state)).toBe("video could not be published");
+		expect(videoErrorMessage(r.state)).toBe("Video could not be published");
 	});
 
 	it("a failure of an older selection or while off changes nothing", () => {
@@ -376,11 +376,11 @@ describe("videoSourceMachine", () => {
 		const msg = (error: VideoSourceState["error"], seg = "none" as const) =>
 			videoErrorMessage({ ...initialVideoSource, error, seg });
 		expect(msg(null)).toBeNull();
-		expect(msg("camera")).toBe("camera could not be started");
-		expect(msg("file")).toBe("video file could not be played");
-		expect(msg("publish")).toBe("video could not be published");
-		expect(msg("encode")).toBe("video could not be encoded");
-		expect(msg("frames")).toBe("video frames stopped");
+		expect(msg("camera")).toBe("Camera could not be started");
+		expect(msg("file")).toBe("Video file could not be played");
+		expect(msg("publish")).toBe("Video could not be published");
+		expect(msg("encode")).toBe("Video could not be encoded");
+		expect(msg("frames")).toBe("Video frames stopped");
 	});
 
 	it("an error stays across background changes while off, until the next selection", () => {
@@ -414,7 +414,7 @@ describe("videoSourceMachine", () => {
 			{ kind: "setBackground", mode: "blur" },
 			{ kind: "segmenterFailed", gen: 1 },
 		]);
-		expect(videoErrorMessage(s)).toBe("background effect could not be loaded");
+		expect(videoErrorMessage(s)).toBe("Background effect could not be loaded");
 		const r = step(s, { kind: "setBackground", mode: "none" });
 		expect(videoErrorMessage(r.state)).toBeNull();
 		expect(frameAction(r.state)).toBe("raw");

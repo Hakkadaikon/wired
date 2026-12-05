@@ -221,15 +221,15 @@ export function frameAction(s: VideoSourceState): FrameAction {
 }
 
 const FAILURE_MESSAGE: Record<VideoFailure, string> = {
-	camera: "camera could not be started",
-	file: "video file could not be played",
-	publish: "video could not be published",
-	encode: "video could not be encoded",
-	frames: "video frames stopped",
+	camera: "Camera could not be started",
+	file: "Video file could not be played",
+	publish: "Video could not be published",
+	encode: "Video could not be encoded",
+	frames: "Video frames stopped",
 };
 
 /** The error to show for this state, if any. */
 export function videoErrorMessage(s: VideoSourceState): string | null {
 	if (s.error) return FAILURE_MESSAGE[s.error];
-	return s.seg === "failed" ? "background effect could not be loaded" : null;
+	return s.seg === "failed" ? "Background effect could not be loaded" : null;
 }
