@@ -138,7 +138,7 @@ closed; the private notes summarised here once the fix is public.
 - [x] Task 1: hub relay resources after a stream reset (C, SDK). (done, see Results)
 - [x] Task 2: measurement (seq taps, reset counters, proxy bottleneck,
   s32, baseline, where the delay sits). (done, see Results)
-- [ ] Task 3: cut the delay where Task 2 finds it; measure again.
+- [x] Task 3: cut the delay where Task 2 finds it; measure again. (done, see Results)
 - [ ] Task 4: docs, results, close.
 
 ## Results
@@ -213,6 +213,43 @@ closed; the private notes summarised here once the fix is public.
   timeout / reset / backlog, step back up slowly), for screen and
   camera. Rejected: a shorter keyframe interval (more large frames on a
   thin uplink), a hub delivery timeout (nothing waits at the hub).
+
+### Task 3: sender bitrate adaptation — done 2026-12-06
+
+- `src/lib/bitrateControl.ts` (AIMD: a rejected send cuts the encoder's
+  target bitrate by 0.7, at most once a second; after 4 s without a
+  rejection it rises by 5 % of the max every 2 s; floors 250 kbps for the
+  full-size screen, 150 kbps for the camera and the screen's lo variant;
+  max = the existing pixel-count value), wired per lane in
+  `screenSharePipeline.ts` (bitrate-only `configure()` when the target
+  changes, no forced keyframe; the counter `<track>.bitrate.<variant>`).
+- Measured (s32, 45 s, 555 kbps uplink cap, one run each, before = the
+  Task 2 baseline from another time, so n = 1 and not interleaved):
+
+  | profile | track | p50/p95 ms | delivered | longest freeze | sender resets |
+  | --- | --- | --- | --- | --- | --- |
+  | cap, 500 ms queue | screen | 1787/2951 -> 1180/2586 | 53 -> 77 % | 2.1 -> 1.6 s | 150 -> 46 |
+  | cap, 500 ms queue | camera | 2277/2999 -> 1513/2654 | 31 -> 48 % | 2.1 -> 1.3 s | 332 -> 188 |
+  | clean | screen / camera | 38/357 -> 27/72, 8/105 -> 8/32 | 100 % | unchanged | 0 (controller never acted) |
+  | 2 % loss + 40 ms jitter | screen / camera | 511/1396 -> 450/1150, 378/915 -> 396/1078 | 67 -> 77, 77 -> 72 % | 0.9 -> 1.2, 0.5 -> 0.9 s | 0 (never acted; run-to-run noise) |
+
+  Kept: delivery and resets improve clearly on the capped link; nothing
+  changes where no send is rejected. Not solved: p95 stays ~2.6 s,
+  because a rejection is a late, sparse signal and the target climbs back
+  to the max (at the end camera 1000 kbps, screen 969 kbps on a 555 kbps
+  link). A faster backlog signal (WebTransport `getStats()`) is the next
+  step. Every rejection measured under the cap was a write error, none a
+  1 s timeout; the cause of those errors is not investigated.
+- Found, pre-existing and separate (100 ms queue profile, also with the
+  controller disabled): under the cap the sender's Chrome closes the QUIC
+  connection, and after the automatic rejoin that participant's video is
+  never relayed again (freezes of 30-37 s to the end of the run). Next
+  item to investigate.
+- Not verified: whether Chrome emits a keyframe on a bitrate-only
+  reconfigure (a `shortcut:` comment marks it); the hardware-encoder
+  path.
+- `just js-check` green, 1639 unit tests; one review pass (no defects;
+  comments corrected).
 
 ## Decisions made without asking
 
