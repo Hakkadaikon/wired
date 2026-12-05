@@ -297,7 +297,7 @@ ever introduced, model it then.
   the original error, `abort` called, `close` not called, bytes-sent
   reported; a throwing `onProgress` does not break the send; send without
   a transport rejects.
-- [ ] **Task 5: send progress UI and failure notices.**
+- [x] **Task 5: send progress UI and failure notices.** (done, see Results)
   `lib/sendTracker.ts` (throttle, 1 s tick, cleanup on settle), the store
   field, the bar and numbers in the pending bubble, the cause mapping in
   `sendChatMessage`, the error notification. e2e: `s20` records, with a
@@ -492,10 +492,56 @@ ever introduced, model it then.
   easier to reach. To be investigated after this plan; if another
   member can be affected it is handled as a private security report.
 
+### Task 5: send progress UI and failure notices — done 2026-12-05
+
+- Commits `510c53f1b`, `3b8c64fd5` (pushed).
+- Built: `lib/sendTracker.ts` + `stores/sendProgressStore.ts` (own
+  store, so a progress sample re-renders only the bar; at most ~5
+  updates a second, the final one always; a 1 s tick so a stalled send
+  drops to 0 bps after 3 s; the entry and timer removed when the send
+  settles; a one-write attachment shows no bar), `app/sendProgressBar.tsx`
+  (a `<progress>` and the line `11.8 / 50.0 MB · 23%` with the speed
+  `46.4 Mbps` right-aligned once there is a real rate), failure texts by
+  error type: `Not sent: not connected`, `Not sent: connection closed
+  after 0.37 of 50.0 MB`, `Not sent: connection closed before the upload
+  was confirmed`, `Not sent: <reason>`. One error notification per
+  failed send; the bubble keeps "Not sent" + Retry; Retry is disabled
+  while disconnected. Rejected-file texts are capitalised like the rest.
+- Toast placement changed (found from the screenshots): on wide screens
+  the stack sits in the bottom-right band; on narrow screens the message
+  list keeps a lane under its last message, so a failed bubble's Retry
+  is never under a toast. Limit: the lane fits one toast of up to two
+  lines; a burst of three can still cover it, and on a 1280×800 window a
+  burst of three covers Send.
+- Measured in Chrome (e2e on loopback): the bar moves gradually — 16 MB,
+  9 samples, 4 distinct values in 432 ms, 164-294 Mbps shown, no 0 bps
+  during the send. The `writer.ready` fallback was not needed.
+- e2e: `s20-attachment-1mb` now asserts the bar (a sample strictly
+  between 0 and max, monotonic, ends at the file size, gone after
+  delivery) and still checks the bytes exactly. New
+  `s31-send-failure-notice`: the hub is stopped mid-send -> the error
+  toast with the exact text, the same entry in Notices, "Not sent" and
+  Retry visible and clickable while the toast shows, no bar left; after
+  the hub returns, Retry delivers the file byte-exact; a sender tab
+  closed mid-send does not disconnect the receiver, and the cut message
+  never arrives. Runs: s20 PASS, s31 PASS ×2 (+3 before the fixes), s15
+  PASS, s24 PASS.
+- Verified: `just js-check` green, 1594 unit tests. One review pass
+  (request met, no Critical; 4 Important + 9 Minor fixed). The first
+  implementer stopped at an API limit mid-fix; a second one finished
+  from the worktree.
+- Screenshots of the real page: `.superpowers/sdd/moqt-chat-ux-plan/
+  shots-5/` (sending and failed; 320 / 390 / 820 / 1280; light and dark).
+- Not verified: Firefox's progress styling; a real slow uplink (the
+  stall-to-0 path is unit-tested only); short tablet windows (~600 px
+  high) where the toast lane takes most of the message list.
+
 ## Decisions made without asking
 
 Each with what it costs if wrong.
 
+- Toasts on narrow screens get a permanent lane under the message list
+  (no JS). Cost: about one toast row of list height, all the time.
 - Receive-side progress, cancel and the after-completion average speed
   are left out. Cost: one more task each; nothing here blocks them.
 - OS notifications (Notification API) are left out: a send that fails
