@@ -1,5 +1,7 @@
 # moqt_chat video latency — plan
 
+closed (2026-12-06), successor: none. Open items at the end of Results.
+
 Status: reviewed (2026-12-05; 2 blocking + 8 should-fix folded in). Task 1 was a security fix; it is on main
 (`effeb6335`) and the advisory GHSA-jcvc-8mgg-pq58 is published, so this
 file is committed from now on.
@@ -139,7 +141,7 @@ closed; the private notes summarised here once the fix is public.
 - [x] Task 2: measurement (seq taps, reset counters, proxy bottleneck,
   s32, baseline, where the delay sits). (done, see Results)
 - [x] Task 3: cut the delay where Task 2 finds it; measure again. (done, see Results)
-- [ ] Task 4: docs, results, close.
+- [x] Task 4: docs, results, close. (done, see Results)
 
 ## Results
 
@@ -251,6 +253,56 @@ closed; the private notes summarised here once the fix is public.
 - `just js-check` green, 1639 unit tests; one review pass (no defects;
   comments corrected).
 
+### Follow-up fixes found by the measurements — done 2026-12-06
+
+- `8bb74b602` (frontend): on a thin uplink the hub's uni-stream limit is
+  used up and Chrome rejects `createUnidirectionalStream` at once; the
+  client retried per chunk and requested a keyframe each time, ~200
+  STREAMS_BLOCKED/s, until Chrome closed the connection (quic_error
+  124). A creation failure now backs off 300 ms and resumes at a
+  keyframe; video waits for its PUBLISH. STREAMS_BLOCKED in the capped
+  run: 2897 -> 11; no quic_error 124.
+- `0f42c9083` (frontend): an automatic rejoin (also GOAWAY, id-in-use
+  retry, the Rejoin button) stopped screen share and camera and nothing
+  restarted them or said so. The capture now stays running and is
+  re-published on the new session; Leave stops it; a rejoin that gives
+  up, a refused PUBLISH or a GOAWAY to another origin stops it with a
+  warning. New e2e `s33-share-survives-rejoin` (video back 1.7-2.3 s
+  after the drop).
+- `089649ac6` (hub): a stream the hub could not take (relay table full,
+  track retire or re-PUBLISH, refused FETCH, unknown alias, slot
+  overflow, a second split head) was not recorded, so its next bytes
+  were read as a fresh head and the honest publisher's session was
+  closed with 0x200. Such streams are now recorded per peer (sized to
+  the peer's uni-stream bound) and sent STOP_SENDING; later bytes are
+  discarded. Not a security issue (only the sender's own session).
+- e2e s13 failed 2 of 9 with the hub fix vs 0 of 7 without; an
+  instrumented run showed the fix's paths never fire in s13 (hub
+  behaviour identical), the ~3 s gaps come from two consecutive missing
+  Groups on a CPU-saturated 4-core machine; p ~0.07, not significant.
+
+## Open items
+
+- Thin uplink: p95 latency stays ~3 s and delivery 30-70 %: the bitrate
+  controller reacts to rejected sends, a late signal, and climbs back to
+  the max. Next: a backlog signal from WebTransport `getStats()`.
+- A second SUBGROUP header split across packets while one is pending
+  gets STOP_SENDING (EXCESSIVE_LOAD) instead of being held: the Group is
+  lost (no session close any more). Not seen in any run. Fix: hold it, or
+  record without STOP while the header is incomplete.
+- Video e2e on this 4 GB / 4-core machine: run one at a time inside
+  `systemd-run --user --scope -p MemoryMax=1800M -p MemorySwapMax=0`;
+  CPU saturation gives 2-3 s gaps unrelated to the code.
+- Not verified: whether Chrome emits a keyframe on a bitrate-only
+  reconfigure; Firefox/Safari WebCodecs timestamp handling.
+
 ## Decisions made without asking
 
-(filled in as they are made)
+- Kept the bitrate controller on n = 1 per profile (clear delivery and
+  reset gains on the capped link, no change where no send is rejected).
+  Cost if wrong: revert one commit.
+- Stopped the TLA+ mutation pass early (the fix had passed and 5
+  semantic mutants were caught). Cost: less assurance on spec strength.
+- A screen share does not follow a GOAWAY to another origin (privacy);
+  the camera does. Cost: a sharer redirected by the operator restarts
+  the share by hand.
