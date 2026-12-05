@@ -1,5 +1,8 @@
 # moqt_chat frontend: send progress, notifications, NIP-07 name — plan
 
+closed (2026-12-05), successor: none. All tasks are on main
+(f4d5b8f14..ef6c54d97). Results per task below; open items at the end.
+
 Status: reviewed (2026-12-04, one subagent pass: 4 blocking, 13 should-fix,
 all folded in below; see "Review log"). Implementation starts after the
 server-layers plan closes. Progress is filled in under "Results"; the SDD
@@ -306,7 +309,7 @@ ever introduced, model it then.
   (use a size where the send takes seconds); a failure scenario stops
   the hub with SIGTERM (the `s21` path) during a large send and expects
   the error toast, the history entry and Retry.
-- [ ] **Task 6: docs and final proof.** `frontend.md`, `e2e.md`; full
+- [x] **Task 6: docs and final proof.** (done, see Results) `frontend.md`, `e2e.md`; full
   `just js-check`; e2e `s15`, `s20`, `s24`, `s25` and the failure
   scenario; whole-change review; CI and the Pages deploy green; this
   file closed.
@@ -535,6 +538,48 @@ ever introduced, model it then.
 - Not verified: Firefox's progress styling; a real slow uplink (the
   stall-to-0 path is unit-tested only); short tablet windows (~600 px
   high) where the toast lane takes most of the message list.
+
+### Task 6: docs and final proof — done 2026-12-05
+
+- Commits `27359b0b3` (docs, connect-failure wording), `ef6c54d97`
+  (final fixes), pushed; CI and the Pages deploy green.
+- Docs: `frontend.md` (the progress line and its numbers, failure texts
+  and Retry, toasts and the Notices history, the nickname rule after a
+  NIP-07 login), `e2e.md` (s31, the s12/s21 notices log).
+- e2e, all 18 PASS at the first run: s1, s2, s8, s12, s15, s16, s19,
+  s20, s21, s22, s24, s25, s26, s27, s28, s29, s30, s31 (the long soaks
+  s6/s10/s11/s13 not run).
+- Whole-change review: "ship with fixes", no Critical. Fixed: a stale
+  "Could not connect" recorded on a manual rejoin (root cause: a closed
+  session's late failure overwrote the error; now only the current
+  client may set it), a history that said "Connection lost" and then
+  nothing after a room closed (now "Room closed: <the final screen's
+  message>"), lowercase microphone / screen share / camera texts, a
+  failed hand lower reported as a failed raise, stale comments.
+- Notices history after a hub restart (e2e, final code): host
+  `Connection lost` -> `Reconnected`; guest `Connection lost` ->
+  `Room closed: This room does not exist. Check the link; the hub may
+  have restarted.` After SIGTERM + GOAWAY while the hub is down, the
+  failed retries appear as `Could not connect: Opening handshake
+  failed.` before `Reconnected`.
+- Verified: `just js-check` green, 1606 unit tests.
+
+## Open items (recorded, not done)
+
+- Toast lane on narrow screens fits one toast; a burst of three can cover
+  the newest bubble's Retry, and on a 1280x800 window three cover Send.
+- Leaving during a send shows a 15 s "Not sent" toast on the join screen
+  for a bubble that is gone.
+- The notification history spans rooms in one page session (a room A
+  entry counts as unread in room B; rows carry no room name).
+- The failed bubble's "Not sent" (role=alert) and the error toast are
+  both announced by screen readers.
+- Not verified anywhere: a real screen reader, Firefox's progress
+  styling, a real slow uplink, short tablet windows.
+- Server side, found in Task 4, not verified: the hub may not release a
+  relay entry when a publisher resets a relayed stream while its
+  session stays up. To be investigated; if another member can be
+  affected it goes to a private security advisory.
 
 ## Decisions made without asking
 
