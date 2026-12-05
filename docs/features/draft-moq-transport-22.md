@@ -1156,7 +1156,9 @@ draft-22 では、購読者は、すでに購読している Track の範囲を�
   - test: `tests/app/moqtrel_test.c` — `test_moqtrel_reclaim_follows_slowest`
   - test: `tests/app/moqtrel_test.c` — `test_moqtrel_stalled_after_timeout`
   - test: `tests/app/moqtrun_test.c` —
-    `test_moqtrun_poison_survives_reset_and_close`
+    `test_moqtrun_poison_survives_close`
+  - test: `tests/app/moqtrun_test.c` —
+    `test_moqtrun_reset_frees_poisoned_entry`
 - [x] MQ22-180 購読者の優先度は、その購読者のリレーのストリームの WebTransport のストリームの urgency に対応付けなければならない。優先度を変える REQUEST_UPDATE は、以後のストリームに適用され、その購読の開いている keep-open のストリームと fill ストリームのクラスを付け直す。io の stream_sched フックがあれば、ハブは各 Object ストリームの完全なクラス(urgency 4、Subscriber << 8 | Publisher Priority、Group の順序と fill を先・ライブを後にする順で並べた購読ごとのフロー)を設定し、送信のポンプはそれに従ってスケジューリングする。
   - test: `tests/app/moqtrun_drain_test.c` — `test_moqtrun_sched_relay_keys`
   - test: `tests/app/moqtrun_drain_test.c` — `test_moqtrun_sched_update_reclasses`

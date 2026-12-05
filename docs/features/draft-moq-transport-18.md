@@ -966,7 +966,9 @@
   - test: `tests/app/moqtrel_test.c` — `test_moqtrel_reclaim_follows_slowest`
   - test: `tests/app/moqtrel_test.c` — `test_moqtrel_stalled_after_timeout`
   - test: `tests/app/moqtrun_test.c` —
-    `test_moqtrun_poison_survives_reset_and_close`
+    `test_moqtrun_poison_survives_close`
+  - test: `tests/app/moqtrun_test.c` —
+    `test_moqtrun_reset_frees_poisoned_entry`
   - test: `tests/app/moqtrun_test.c` —
     `test_moqt_reliable_relay_sheds_stalled_sub`
 - [x] MQ18-186 購読者の優先度は、その購読者のリレーのストリームの WebTransport のストリームの urgency に対応付けなければならない。優先度を変える REQUEST_UPDATE は後のストリームに適用され、その購読の開いたままのストリームと埋め戻しのストリームのクラスを付け直す。io の stream_sched フックがあれば、ハブは各 Object ストリームのクラス全体(urgency 4、Subscriber << 8 | Publisher Priority、Group の順序と「ライブより埋め戻しが先」で順位を付けた購読ごとのフロー)を設定し、送信ポンプはそれに従ってスケジュールする。

@@ -922,7 +922,9 @@
   - test: `tests/app/moqtrel_test.c` — `test_moqtrel_reclaim_follows_slowest`
   - test: `tests/app/moqtrel_test.c` — `test_moqtrel_stalled_after_timeout`
   - test: `tests/app/moqtrun_test.c` —
-    `test_moqtrun_poison_survives_reset_and_close`
+    `test_moqtrun_poison_survives_close`
+  - test: `tests/app/moqtrun_test.c` —
+    `test_moqtrun_reset_frees_poisoned_entry`
 - [x] MOQT-185 購読者の優先度は、その購読者の中継ストリームの WebTransport ストリームの urgency に対応させなければならない。優先度を変える REQUEST_UPDATE は以降のストリームに適用し、その購読の開いたままのストリームと fill のストリームのクラスも付け直す。io の stream_sched フックがあれば、ハブは各 Object ストリームのクラス全体(urgency 4、Subscriber << 8 | Publisher Priority、group order と fill を live より先にする順で並べた購読ごとのフロー)を設定し、送信ポンプはそれに従ってスケジュールする。
   - test: `tests/app/moqtrun_drain_test.c` — `test_moqtrun_sched_relay_keys`
   - test: `tests/app/moqtrun_drain_test.c` — `test_moqtrun_sched_update_reclasses`
