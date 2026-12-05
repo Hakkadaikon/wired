@@ -583,8 +583,14 @@ typedef struct {
   u64 stat_rel_hold;
   /** Rings returned to the pool before the publisher's FIN because no
    * subscriber cursor was left (none attached at the start, or all were
-   * given up): the rest of that stream relays on the lossy path. */
+   * given up), or every cursor was caught up and the stream brought no
+   * byte for WIRED_MOQTREL_STALL_MS: the rest of that stream relays on the
+   * lossy path. */
   u64 stat_rel_early_return;
+  /** Fresh reliable streams relayed lossily because their publisher
+   * session already held its MOQTRUN_REL_SESSION_RINGS rings (the pool
+   * itself may still have one free; a dry pool counts stat_relay_full). */
+  u64 stat_rel_capped;
   /** Peer-opened request streams in flight, all sessions. */
   wired_moqtrun_req reqs[WIRED_MOQTRUN_MAX_REQS];
   /** reqs[] slots known free, one bit each: a set bit means in_use is 0, a

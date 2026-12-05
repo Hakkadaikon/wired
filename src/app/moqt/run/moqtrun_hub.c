@@ -89,6 +89,7 @@ static void moqtrun_hub_rel_stats_clear(wired_moqt_hub* hub) {
   hub->stat_rel_fin_out      = 0;
   hub->stat_rel_hold         = 0;
   hub->stat_rel_early_return = 0;
+  hub->stat_rel_capped       = 0;
 }
 
 static void moqtrun_hub_pools_clear(wired_moqt_hub* hub) {

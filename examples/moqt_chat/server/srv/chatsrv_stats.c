@@ -12,15 +12,16 @@ static usz chatsrv_stats_head(
   return wired_snprintf(
       line, cap,
       "%ssent=%llu dropped=%llu frag_dropped=%llu open_dropped=%llu reset=%llu "
-      "relay_full=%llu live_sent=%llu live_dropped=%llu dg_sent=%llu "
+      "relay_full=%llu rel_capped=%llu live_sent=%llu live_dropped=%llu "
+      "dg_sent=%llu "
       "dg_dropped=%llu dg_evicted=%llu dg_bad=%llu rel_stall=%llu "
       "rel_overflow=%llu ",
       label, (u64)hub->stat_relay_sent, (u64)hub->stat_relay_drop,
       (u64)hub->stat_frag_drop, (u64)hub->stat_open_drop,
       (u64)hub->stat_relay_reset, (u64)hub->stat_relay_full,
-      (u64)hub->stat_live_sent, (u64)hub->stat_live_drop,
-      (u64)hub->stat_dg_sent, (u64)hub->stat_dg_drop, u.datagrams_evicted,
-      (u64)hub->stat_dg_bad, (u64)hub->stat_rel_stall,
+      (u64)hub->stat_rel_capped, (u64)hub->stat_live_sent,
+      (u64)hub->stat_live_drop, (u64)hub->stat_dg_sent, (u64)hub->stat_dg_drop,
+      u.datagrams_evicted, (u64)hub->stat_dg_bad, (u64)hub->stat_rel_stall,
       (u64)hub->stat_rel_overflow);
 }
 
@@ -44,8 +45,8 @@ static void chatsrv_stats_tail(char* line, usz cap, const chatsrv* v) {
  * periodic on_step timer -- one format, so log-scraping regexes match
  * both. */
 static void chatsrv_log_stats(const chatsrv* v, const char* label) {
-  char line[1024]; /* label (<=17) + 25 field labels (~300 chars) + 25
-                      u64s at 20 digits (500) + newline/NUL = ~820 worst
+  char line[1024]; /* label (<=17) + 26 field labels (~310 chars) + 26
+                      u64s at 20 digits (520) + newline/NUL = ~850 worst
                       case; 1024 keeps headroom */
   usz at = chatsrv_stats_head(line, sizeof line, &v->hub, label);
   chatsrv_stats_tail(line + at, sizeof line - at, v);

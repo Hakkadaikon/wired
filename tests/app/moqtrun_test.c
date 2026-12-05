@@ -290,10 +290,23 @@ static const char* moqtrun_test_ver_tok(void) {
   return tok[g_moqtrun_test_ver];
 }
 
+/* The first session of an empty hub restarts moqtrun_test_rid_stamp's
+ * cycle, so the cycle never wraps (to a lower ID, a repeat for the hub's
+ * window) in the middle of a session. */
+static void moqtrun_test_rid_hub_fresh(const wired_moqt_hub* hub) {
+  for (usz i = 0; i < WIRED_MOQTRUN_MAX_SESSIONS; i++) {
+    if (hub->peers[i].in_use) {
+      return;
+    }
+  }
+  moqtrun_test_rid_big = 10000;
+}
+
 /* A WT session joins with no subprotocol (the single-bidi control binding
  * every scenario here drives), then runs draft g_moqtrun_test_ver: the
  * per-draft decisions read p->ver's cap bits, not the binding. */
 static void moqtrun_test_session(wired_moqt_hub* hub, wired_wt_session* s) {
+  moqtrun_test_rid_hub_fresh(hub);
   wired_moqt_on_session(hub, s, wired_span_of(0, 0), wired_span_of(0, 0));
   wired_moqtrun_peer* p = moqtrun_find_by_wt(hub, s);
   if (p) {
@@ -3563,6 +3576,14 @@ static void test_moqtrun_relay_table_full_counts(void) {
   }
   CHECK(moqtrun_test_count_kind(5) == WIRED_MOQTRUN_MAX_RELAYS);
   CHECK(hub->stat_relay_full == 1); /* the one past the table is counted */
+
+  moqtrun_test_reset(); /* the unrelayed stream's reset releases nothing */
+  wired_moqt_on_stream_reset(
+      hub, SESS_A, 999 + 4 * (u64)WIRED_MOQTRUN_MAX_RELAYS, 1, 0);
+  CHECK(moqtrun_test_count_kind(7) == 0);
+  for (usz r = 0; r < WIRED_MOQTRUN_MAX_RELAYS; r++) {
+    CHECK(hub->peers[0].tracks[0].relays[r].in_use == 1);
+  }
 }
 
 /* ===================== 8b. busy-streak shed (stale backlog -> reset)
@@ -4528,17 +4549,12 @@ static void moqtrun_test_poison_audio(wired_moqt_hub* hub) {
   CHECK(hub->stat_frag_drop == 1);
 }
 
-/* A poisoned relay stays sunk through its publisher stream's reset and its
- * session's close: nothing more is forwarded, and the pool is whole. */
-static void test_moqtrun_poison_survives_reset_and_close(void) {
+/* A poisoned relay stays sunk through its session's close: nothing more is
+ * forwarded, and the pool is whole. (A reset frees it instead:
+ * test_moqtrun_reset_frees_poisoned_entry; the transport refuses a reset
+ * stream's later bytes, test_srvloop_wt_uni_long_released_replay_ignored.) */
+static void test_moqtrun_poison_survives_close(void) {
   wired_moqt_hub* hub = &mt_hub_shared;
-  moqtrun_test_poison_audio(hub);
-  wired_moqt_on_stream_reset(hub, SESS_A, 999, 1, 0);
-  moqtrun_test_reset();
-  moqtrun_test_send_small_obj(hub, 999);
-  CHECK(g_n_calls == 0);
-  CHECK(moqtrun_test_frag_free(hub) == WIRED_MOQTRUN_FRAG_POOL);
-
   moqtrun_test_poison_audio(hub);
   wired_moqt_on_session_close(hub, SESS_A);
   moqtrun_test_reset();
@@ -6157,6 +6173,26 @@ static usz moqtrun_test_rings_in_use(const wired_moqt_hub* hub) {
   return n;
 }
 
+/* Session s joins, PUBLISHes track "p<tag>" (alias 2: reliable under a
+ * limit of 100) and opens keep-open data stream sid on it. */
+static void moqtrun_test_ring_on(
+    wired_moqt_hub* hub, wired_wt_session* s, u8 tag, u64 sid) {
+  u8  name[2] = {'p', tag};
+  u64 ctrl    = moqtrun_test_join(hub, s);
+  moqtrun_test_publish_named(hub, s, ctrl, name, sizeof name, 2);
+  u8  first[MOQTRUN_TEST_MAX_PAYLOAD];
+  usz first_n = moqtrun_test_subgroup_with_alias(0x02, first);
+  mt_feed(hub, s, sid, wired_span_of(first, first_n), 0);
+}
+
+/* Sessions 10.. each bind one ring (moqtrun_test_ring_on) until n are bound. */
+static void moqtrun_test_fill_pool(wired_moqt_hub* hub, usz n) {
+  for (usz i = moqtrun_test_rings_in_use(hub); i < n; i++) {
+    moqtrun_test_ring_on(
+        hub, (wired_wt_session*)(usz)(10 + i), (u8)('a' + i), 999);
+  }
+}
+
 /* A finished ring (publisher FIN forwarded to every cursor) returns to
  * the pool: with all four rings bound, closing one stream frees exactly
  * one ring, and the next fresh reliable stream claims it instead of
@@ -6166,9 +6202,7 @@ static void test_moqt_reliable_relay_pool_returns_after_all_done(void) {
   moqtrun_test_start_reliable_fixture(hub); /* stream 999: first ring */
   u8  first[MOQTRUN_TEST_MAX_PAYLOAD];
   usz first_n = moqtrun_test_subgroup_with_alias(0x02, first);
-  for (u64 sid = 1003; sid <= 1011; sid += 4) { /* three more streams */
-    mt_feed(hub, SESS_A, sid, wired_span_of(first, first_n), 0);
-  }
+  moqtrun_test_fill_pool(hub, WIRED_MOQTREL_POOL); /* three more sessions */
   CHECK(moqtrun_test_rings_in_use(hub) == WIRED_MOQTREL_POOL);
   CHECK(hub->stat_relay_full == 0);
 
@@ -6201,14 +6235,12 @@ static void test_moqt_reliable_relay_pool_kept_while_sub_drains(void) {
   sub_n = moqtrun_test_subscribe_screen_msg(sub);
   mt_feed(hub, SESS_B, ctrl_b, wired_span_of(sub, sub_n), 0);
 
-  u8  first[MOQTRUN_TEST_MAX_PAYLOAD];
-  usz first_n = moqtrun_test_subgroup_with_alias(0x02, first);
-  for (u64 sid = 999; sid <= 1011; sid += 4) { /* audio takes every ring */
-    mt_feed(hub, SESS_A, sid, wired_span_of(first, first_n), 0);
-  }
+  moqtrun_test_fill_pool(
+      hub, WIRED_MOQTREL_POOL); /* other sessions take every ring */
   CHECK(moqtrun_test_rings_in_use(hub) == WIRED_MOQTREL_POOL);
   CHECK(hub->stat_relay_full == 0);
 
+  u8  first[MOQTRUN_TEST_MAX_PAYLOAD];
   usz scr_n = moqtrun_test_subgroup_with_alias(0x03, first);
   moqtrun_test_reset();
   mt_feed(hub, SESS_A, 2003, wired_span_of(first, scr_n), 0);
@@ -6464,6 +6496,373 @@ static void test_moqt_reliable_relay_supersede_returns_ring_and_hold(void) {
   CHECK(moqtrun_test_count_kind(10) == 1);
   const moqtrun_test_call* rel = moqtrun_test_last_kind(10);
   CHECK(rel->fin == 0 && rel->s == SESS_A && rel->stream_id == 999);
+}
+
+/* ===================== 10b. publisher RESET_STREAM releases the relay
+ * ===================== */
+
+/* SESS_A's relay entries in use on track slot t. */
+static usz moqtrun_test_relays_held(const wired_moqt_hub* hub, usz t) {
+  usz n = 0;
+  for (usz r = 0; r < WIRED_MOQTRUN_MAX_RELAYS; r++) {
+    n += (usz)hub->peers[0].tracks[t].relays[r].in_use;
+  }
+  return n;
+}
+
+/* The relay stream opened toward sess among the recorded calls (0: none). */
+static u64 moqtrun_test_open_sid(wired_wt_session* sess) {
+  u64 sid = 0;
+  for (usz i = 0; i < g_n_calls; i++) {
+    if (g_calls[i].kind == 5 && g_calls[i].s == sess) {
+      sid = g_calls[i].stream_id;
+    }
+  }
+  return sid;
+}
+
+static void moqtrun_test_pub_reset(wired_moqt_hub* hub, u64 sid) {
+  wired_moqt_on_stream_reset(hub, SESS_A, sid, 1, 0);
+}
+
+/* A reset lossy stream frees its entry and resets every subscriber's copy
+ * at once: no later Group is needed to close them, and nothing repeats. */
+static void test_moqtrun_reset_frees_lossy_entry_and_copies(void) {
+  moqtrun_test_reset();
+  wired_moqt_hub* hub = &mt_hub_shared;
+  wired_moqt_init(hub, moqtrun_test_io());
+  moqtrun_test_setup_audio_relay(hub);
+  moqtrun_test_subscribe_audio_as(hub, SESS_C);
+  moqtrun_test_reset();
+  moqtrun_test_open_audio_group(hub, 999, 0);
+  u64 sid_b = moqtrun_test_open_sid(SESS_B),
+      sid_c = moqtrun_test_open_sid(SESS_C);
+  CHECK(moqtrun_test_relays_held(hub, 1) == 1);
+
+  moqtrun_test_reset();
+  moqtrun_test_pub_reset(hub, 999);
+  CHECK(moqtrun_test_relays_held(hub, 1) == 0);
+  CHECK(moqtrun_test_count_kind(7) == 2);
+  CHECK(sid_b != 0 && sid_c != 0);
+  for (usz i = 0; i < g_n_calls; i++) {
+    CHECK(g_calls[i].kind != 7 || g_calls[i].fin == 0); /* INTERNAL_ERROR */
+    CHECK(
+        g_calls[i].kind != 7 || g_calls[i].stream_id == sid_b ||
+        g_calls[i].stream_id == sid_c);
+  }
+
+  moqtrun_test_reset();
+  wired_moqt_tick(hub, 5);
+  moqtrun_test_pub_reset(hub, 999); /* a second reset finds nothing */
+  wired_moqt_on_session_close(hub, SESS_A);
+  CHECK(moqtrun_test_count_kind(7) == 0);
+}
+
+/* WIRED_MOQTRUN_MAX_RELAYS reset streams leave every entry free: the next
+ * stream on the track is relayed and nothing counts as stat_relay_full. */
+static void test_moqtrun_reset_streams_leave_entries_free(void) {
+  moqtrun_test_reset();
+  wired_moqt_hub* hub = &mt_hub_shared;
+  wired_moqt_init(hub, moqtrun_test_io());
+  moqtrun_test_setup_audio_relay(hub);
+  for (u8 i = 0; i < WIRED_MOQTRUN_MAX_RELAYS; i++) {
+    moqtrun_test_open_audio_group(hub, 999 + 4 * (u64)i, i);
+    moqtrun_test_pub_reset(hub, 999 + 4 * (u64)i);
+  }
+  moqtrun_test_reset();
+  moqtrun_test_open_audio_group(hub, 999 + 4 * WIRED_MOQTRUN_MAX_RELAYS, 9);
+  CHECK(moqtrun_test_count_kind(5) == 1);
+  CHECK(hub->stat_relay_full == 0);
+  CHECK(moqtrun_test_relays_held(hub, 1) == 1);
+}
+
+/* A FIN already freed the entry and a newer stream took it: a late reset
+ * of the old stream id releases nothing. */
+static void test_moqtrun_reset_after_fin_keeps_reused_entry(void) {
+  moqtrun_test_reset();
+  wired_moqt_hub* hub = &mt_hub_shared;
+  wired_moqt_init(hub, moqtrun_test_io());
+  moqtrun_test_setup_audio_relay(hub);
+  moqtrun_test_open_audio_group(hub, 999, 0);
+  mt_feed(hub, SESS_A, 999, wired_span_of(0, 0), 1);
+  moqtrun_test_open_audio_group(hub, 1003, 1);
+  moqtrun_test_reset();
+  moqtrun_test_pub_reset(hub, 999);
+  CHECK(moqtrun_test_relays_held(hub, 1) == 1);
+  CHECK(hub->peers[0].tracks[1].relays[0].in_use == 1);
+  CHECK(moqtrun_test_count_kind(7) == 0);
+}
+
+/* A re-PUBLISH tears the old stream down; the next stream's reset frees
+ * its own entry; a later re-PUBLISH and the old id's reset release
+ * nothing twice. */
+static void test_moqtrun_reset_around_republish(void) {
+  moqtrun_test_reset();
+  wired_moqt_hub* hub = &mt_hub_shared;
+  wired_moqt_init(hub, moqtrun_test_io());
+  u64 ctrl_a = moqtrun_test_setup_audio_relay(hub);
+  moqtrun_test_open_audio_group(hub, 999, 0);
+  moqtrun_test_publish_alice_audio(hub, ctrl_a);
+  moqtrun_test_open_audio_group(hub, 1003, 0);
+  moqtrun_test_reset();
+  moqtrun_test_pub_reset(hub, 1003);
+  CHECK(moqtrun_test_relays_held(hub, 1) == 0);
+  CHECK(moqtrun_test_count_kind(7) == 1);
+
+  moqtrun_test_reset();
+  moqtrun_test_pub_reset(hub, 999);
+  moqtrun_test_publish_alice_audio(hub, ctrl_a);
+  CHECK(moqtrun_test_count_kind(7) == 0);
+  CHECK(moqtrun_test_relays_held(hub, 1) == 0);
+}
+
+/* A poisoned relay (copies reset, entry sunk awaiting a FIN) is freed by
+ * its publisher's reset without resetting its copies a second time. */
+static void test_moqtrun_reset_frees_poisoned_entry(void) {
+  wired_moqt_hub* hub = &mt_hub_shared;
+  moqtrun_test_poison_audio(hub);
+  CHECK(moqtrun_test_relays_held(hub, 1) == 1);
+  moqtrun_test_reset();
+  moqtrun_test_pub_reset(hub, 999);
+  CHECK(moqtrun_test_relays_held(hub, 1) == 0);
+  CHECK(moqtrun_test_count_kind(7) == 0);
+  CHECK(moqtrun_test_frag_free(hub) == WIRED_MOQTRUN_FRAG_POOL);
+}
+
+/* A reset ring-backed stream with a caught-up subscriber resets the copy,
+ * returns the ring and frees the entry -- all three in one call. */
+static void test_moqt_reliable_relay_reset_returns_ring(void) {
+  wired_moqt_hub* hub = &mt_hub_shared;
+  u64             sid = moqtrun_test_start_reliable_fixture(hub);
+  CHECK(moqtrun_test_rings_in_use(hub) == 1);
+  moqtrun_test_reset();
+  moqtrun_test_pub_reset(hub, 999);
+  CHECK(moqtrun_test_count_kind(7) == 1);
+  CHECK(moqtrun_test_last_kind(7)->stream_id == sid);
+  CHECK(moqtrun_test_rings_in_use(hub) == 0);
+  CHECK(hub->peers[0].tracks[1].relays[0].rel_idx == -1);
+  CHECK(moqtrun_test_relays_held(hub, 1) == 0);
+  CHECK(moqtrun_test_count_kind(10) == 0); /* no hold to release */
+
+  moqtrun_test_reset();
+  wired_moqt_tick(hub, 5);
+  CHECK(g_n_calls == 0);
+}
+
+/* A reset ring that held its publisher releases the hold once. */
+static void test_moqt_reliable_relay_reset_releases_hold(void) {
+  wired_moqt_hub* hub = &mt_hub_shared;
+  moqtrun_test_start_reliable_fixture(hub);
+  moqtrun_test_reset();
+  g_stream_send_reject_sess = SESS_B;
+  for (u8 v = 0; v < 4; v++) {
+    moqtrun_test_send_big_round(hub, 999, v, 16000);
+  }
+  CHECK(moqtrun_test_count_kind(10) == 1);
+  moqtrun_test_reset();
+  moqtrun_test_pub_reset(hub, 999);
+  CHECK(moqtrun_test_count_kind(10) == 1);
+  CHECK(moqtrun_test_last_kind(10)->fin == 0);
+  CHECK(moqtrun_test_last_kind(10)->stream_id == 999);
+  CHECK(moqtrun_test_rings_in_use(hub) == 0);
+}
+
+/* A ring returned early (every subscriber left) keeps its entry for the
+ * FIN; the reset frees that entry and leaves the pool count alone. */
+static void test_moqt_reliable_relay_reset_after_early_return(void) {
+  wired_moqt_hub* hub = &mt_hub_shared;
+  moqtrun_test_start_reliable_fixture(hub);
+  wired_moqt_on_session_close(hub, SESS_B);
+  moqtrun_test_send_audio_round(hub, 999, 9);
+  CHECK(moqtrun_test_rings_in_use(hub) == 0);
+  CHECK(moqtrun_test_relays_held(hub, 1) == 1);
+  moqtrun_test_pub_reset(hub, 999);
+  CHECK(moqtrun_test_relays_held(hub, 1) == 0);
+  CHECK(moqtrun_test_rings_in_use(hub) == 0);
+}
+
+/* The FIN was seen while a slow cursor still drains: the reset changes
+ * nothing, and the drain finishes and frees ring and entry once. */
+static void test_moqt_reliable_relay_reset_while_fin_drains(void) {
+  wired_moqt_hub* hub = &mt_hub_shared;
+  moqtrun_test_start_reliable_fixture(hub);
+  moqtrun_test_reset();
+  g_stream_send_reject_sess = SESS_B;
+  moqtrun_test_send_audio_round(hub, 999, 9);
+  mt_feed(hub, SESS_A, 999, wired_span_of(0, 0), 1);
+  CHECK(moqtrun_test_rings_in_use(hub) == 1);
+  moqtrun_test_pub_reset(hub, 999);
+  CHECK(moqtrun_test_rings_in_use(hub) == 1);
+  CHECK(moqtrun_test_relays_held(hub, 1) == 1);
+  CHECK(moqtrun_test_count_kind(7) == 0);
+
+  moqtrun_test_reset(); /* B accepts again */
+  wired_moqt_tick(hub, 5);
+  CHECK(moqtrun_test_count_kind(7) == 0); /* B's copy ends by FIN */
+  CHECK(moqtrun_test_rings_in_use(hub) == 0);
+  CHECK(moqtrun_test_relays_held(hub, 1) == 0);
+}
+
+/* A subscriber's STOP_SENDING already ended its copy: the publisher's
+ * reset resets only the other copy, and ring and entry are released. */
+static void test_moqt_reliable_relay_stop_then_reset(void) {
+  wired_moqt_hub* hub   = &mt_hub_shared;
+  u64             sid_b = 0, sid_c = 0;
+  moqtrun_test_start_reliable_two_subs(hub, &sid_b, &sid_c);
+  wired_moqt_on_stream_reset(hub, SESS_B, sid_b, 1, 0);
+  moqtrun_test_reset();
+  moqtrun_test_pub_reset(hub, 999);
+  CHECK(moqtrun_test_count_kind(7) == 1);
+  CHECK(moqtrun_test_last_kind(7)->s == SESS_C);
+  CHECK(moqtrun_test_last_kind(7)->stream_id == sid_c);
+  CHECK(moqtrun_test_rings_in_use(hub) == 0);
+  CHECK(moqtrun_test_relays_held(hub, 1) == 0);
+}
+
+/* After a reset released everything, retiring the track (a newer session
+ * takes the name) and closing the session release nothing twice. */
+static void test_moqt_reliable_relay_reset_then_retire_and_close(void) {
+  static const u8 audio[] = {'a', 'l', 'i', 'c', 'e', '/',
+                             'a', 'u', 'd', 'i', 'o'};
+  wired_moqt_hub* hub     = &mt_hub_shared;
+  moqtrun_test_start_reliable_fixture(hub);
+  moqtrun_test_pub_reset(hub, 999);
+  u64 ctrl_d = moqtrun_test_join(hub, SESS_D);
+  moqtrun_test_reset();
+  moqtrun_test_publish_named(hub, SESS_D, ctrl_d, audio, sizeof audio, 2);
+  wired_moqt_on_session_close(hub, SESS_A);
+  CHECK(moqtrun_test_count_kind(7) == 0 && moqtrun_test_count_kind(10) == 0);
+  CHECK(moqtrun_test_rings_in_use(hub) == 0);
+}
+
+/* One session binds at most MOQTRUN_REL_SESSION_RINGS (2) rings: its
+ * third concurrent reliable stream relays lossily, counted on
+ * stat_rel_capped (not stat_relay_full: the pool is not dry), while
+ * another session still binds one; a reset gives the ring back. */
+static void test_moqt_reliable_relay_ring_cap_per_session(void) {
+  wired_moqt_hub* hub = &mt_hub_shared;
+  moqtrun_test_start_reliable_fixture(hub);
+  u8  first[MOQTRUN_TEST_MAX_PAYLOAD];
+  usz first_n = moqtrun_test_subgroup_with_alias(0x02, first);
+  mt_feed(hub, SESS_A, 1003, wired_span_of(first, first_n), 0);
+  CHECK(moqtrun_test_rings_in_use(hub) == 2);
+  moqtrun_test_reset();
+  mt_feed(hub, SESS_A, 1007, wired_span_of(first, first_n), 0);
+  CHECK(hub->peers[0].tracks[1].relays[2].in_use == 1);
+  CHECK(hub->peers[0].tracks[1].relays[2].rel_idx == -1);
+  CHECK(moqtrun_test_count_kind(5) == 1); /* still relayed, lossily */
+  CHECK(hub->stat_rel_capped == 1);
+  CHECK(hub->stat_relay_full == 0);
+  CHECK(moqtrun_test_rings_in_use(hub) == 2);
+
+  moqtrun_test_ring_on(hub, SESS_C, '1', 999);
+  CHECK(moqtrun_test_rings_in_use(hub) == 3);
+
+  moqtrun_test_pub_reset(hub, 999);
+  CHECK(moqtrun_test_rings_in_use(hub) == 2);
+  mt_feed(hub, SESS_A, 1011, wired_span_of(first, first_n), 0);
+  CHECK(moqtrun_test_rings_in_use(hub) == 3);
+  CHECK(hub->stat_rel_capped == 1 && hub->stat_relay_full == 0);
+}
+
+/* An open reliable stream whose subscriber is caught up and that brings
+ * no byte for longer than WIRED_MOQTREL_STALL_MS returns its ring early;
+ * the entry stays (no FIN yet), and the stream's later bytes and FIN
+ * still reach the subscriber's same stream, on the lossy path. */
+static void test_moqt_reliable_relay_idle_ring_returns(void) {
+  wired_moqt_hub* hub = &mt_hub_shared;
+  u64             sid = moqtrun_test_start_reliable_fixture(hub);
+  wired_moqt_tick(hub, WIRED_MOQTREL_STALL_MS);
+  CHECK(moqtrun_test_rings_in_use(hub) == 1); /* not idle long enough */
+  moqtrun_test_reset();
+  wired_moqt_tick(hub, WIRED_MOQTREL_STALL_MS + 1);
+  CHECK(moqtrun_test_rings_in_use(hub) == 0);
+  CHECK(hub->peers[0].tracks[1].relays[0].rel_idx == -1);
+  CHECK(moqtrun_test_relays_held(hub, 1) == 1); /* entry kept to the FIN */
+  CHECK(hub->stat_rel_early_return == 1);
+  CHECK(moqtrun_test_count_kind(7) == 0); /* the copy stays open */
+
+  moqtrun_test_reset();
+  moqtrun_test_send_audio_round(hub, 999, 9);
+  CHECK(moqtrun_test_count_kind(3) == 1);
+  CHECK(moqtrun_test_last_kind(3)->stream_id == sid);
+  mt_feed(hub, SESS_A, 999, wired_span_of(0, 0), 1);
+  CHECK(moqtrun_test_count_kind(6) == 1);
+  CHECK(moqtrun_test_last_kind(6)->stream_id == sid);
+  CHECK(moqtrun_test_relays_held(hub, 1) == 0);
+  CHECK(moqtrun_test_rings_in_use(hub) == 0);
+}
+
+/* A stream that keeps bringing bytes keeps its ring past the idle time. */
+static void test_moqt_reliable_relay_busy_ring_kept(void) {
+  wired_moqt_hub* hub = &mt_hub_shared;
+  moqtrun_test_start_reliable_fixture(hub);
+  wired_moqt_tick(hub, WIRED_MOQTREL_STALL_MS / 2);
+  moqtrun_test_send_audio_round(hub, 999, 9);
+  wired_moqt_tick(hub, WIRED_MOQTREL_STALL_MS + 1);
+  CHECK(moqtrun_test_rings_in_use(hub) == 1);
+  CHECK(hub->stat_rel_early_return == 0);
+  wired_moqt_tick(hub, WIRED_MOQTREL_STALL_MS / 2 + WIRED_MOQTREL_STALL_MS + 1);
+  CHECK(moqtrun_test_rings_in_use(hub) == 0);
+}
+
+/* moqtrun_rel_idle on one cursor: idle only past WIRED_MOQTREL_STALL_MS
+ * with no FIN and the cursor caught up with nothing re-framed or cut
+ * ahead; a closed cursor never holds the ring. */
+static void test_moqt_reliable_relay_idle_predicate(void) {
+  static moqtrel_buf rb;
+  moqtrel_reset(&rb);
+  rb.tail           = 10;
+  rb.subs[0].active = 1;
+  rb.subs[0].sent   = 10;
+  CHECK(moqtrun_rel_idle(&rb, WIRED_MOQTREL_STALL_MS) == 0);
+  CHECK(moqtrun_rel_idle(&rb, WIRED_MOQTREL_STALL_MS + 1) == 1);
+  u64 t           = WIRED_MOQTREL_STALL_MS + 1;
+  rb.subs[0].sent = 9; /* behind */
+  CHECK(moqtrun_rel_idle(&rb, t) == 0);
+  rb.subs[0].shed = 1; /* given up: no longer needs the ring */
+  CHECK(moqtrun_rel_idle(&rb, t) == 1);
+  rb.subs[0].shed         = 0;
+  rb.subs[0].sent         = 10;
+  rb.subs[0].before_start = 1;
+  CHECK(moqtrun_rel_idle(&rb, t) == 0);
+  rb.subs[0].before_start = 0;
+  rb.subs[0].lead_skip    = 1;
+  CHECK(moqtrun_rel_idle(&rb, t) == 0);
+  rb.subs[0].lead_skip = 0;
+  rb.subs[0].end       = 20;
+  CHECK(moqtrun_rel_idle(&rb, t) == 0);
+  rb.subs[0].end = 0;
+  rb.fin_seen    = 1;
+  CHECK(moqtrun_rel_idle(&rb, t) == 0);
+}
+
+/* Four sessions each holding one idle, caught-up stream fill the pool
+ * only until the idle time: then a fifth session binds a ring. */
+static void test_moqt_reliable_relay_idle_rings_refill_pool(void) {
+  moqtrun_test_reset();
+  wired_moqt_hub* hub = &mt_hub_shared;
+  wired_moqt_init(hub, moqtrun_test_io());
+  hub->reliable_alias_limit = 100;
+  u64 ctrl_b                = moqtrun_test_join(hub, SESS_B);
+  u8  first[MOQTRUN_TEST_MAX_PAYLOAD];
+  usz first_n = moqtrun_test_subgroup_with_alias(0x02, first);
+  for (usz i = 0; i < WIRED_MOQTREL_POOL; i++) {
+    wired_wt_session* s       = (wired_wt_session*)(usz)(10 + i);
+    u8                name[2] = {'p', (u8)('a' + i)};
+    moqtrun_test_publish_named(
+        hub, s, moqtrun_test_join(hub, s), name, sizeof name, 2);
+    moqtrun_test_subscribe_named(hub, SESS_B, ctrl_b, name, sizeof name);
+    mt_feed(hub, s, 999, wired_span_of(first, first_n), 0);
+  }
+  CHECK(moqtrun_test_rings_in_use(hub) == WIRED_MOQTREL_POOL);
+  CHECK(moqtrun_test_count_kind(5) == WIRED_MOQTREL_POOL); /* B watches all */
+  wired_moqt_tick(hub, WIRED_MOQTREL_STALL_MS + 1);
+  CHECK(moqtrun_test_rings_in_use(hub) == 0);
+  CHECK(hub->stat_rel_early_return == WIRED_MOQTREL_POOL);
+  moqtrun_test_ring_on(hub, (wired_wt_session*)(usz)20, 'z', 999);
+  CHECK(moqtrun_test_rings_in_use(hub) == 1);
+  CHECK(hub->stat_relay_full == 0);
 }
 
 /* ===================== 11. reliable relay send budget
@@ -7031,7 +7430,7 @@ static void mtall_main(void) {
   test_moqtrun_frag_pool_released_on_reset_and_close();
   test_moqtrun_relay_max_object_intact();
   test_moqtrun_relay_object_over_max_dropped();
-  test_moqtrun_poison_survives_reset_and_close();
+  test_moqtrun_poison_survives_close();
   test_moqtrun_close_frees_peer_for_reregistration();
   test_moqtrun_close_drops_subscriptions();
   test_moqtrun_duplicate_subscribe_reuses_slot();
@@ -7106,6 +7505,22 @@ static void mtall_main(void) {
   test_moqt_reliable_relay_late_open_refused_retries();
   test_moqt_reliable_relay_no_late_attach_after_reclaim();
   test_moqt_reliable_relay_late_sub_across_torn_object();
+  test_moqtrun_reset_frees_lossy_entry_and_copies();
+  test_moqtrun_reset_streams_leave_entries_free();
+  test_moqtrun_reset_after_fin_keeps_reused_entry();
+  test_moqtrun_reset_around_republish();
+  test_moqtrun_reset_frees_poisoned_entry();
+  test_moqt_reliable_relay_reset_returns_ring();
+  test_moqt_reliable_relay_reset_releases_hold();
+  test_moqt_reliable_relay_reset_after_early_return();
+  test_moqt_reliable_relay_reset_while_fin_drains();
+  test_moqt_reliable_relay_stop_then_reset();
+  test_moqt_reliable_relay_reset_then_retire_and_close();
+  test_moqt_reliable_relay_ring_cap_per_session();
+  test_moqt_reliable_relay_idle_ring_returns();
+  test_moqt_reliable_relay_busy_ring_kept();
+  test_moqt_reliable_relay_idle_predicate();
+  test_moqt_reliable_relay_idle_rings_refill_pool();
 }
 
 /* draft-19 13.1 bounded subscription state: a hub-owned track (blob or

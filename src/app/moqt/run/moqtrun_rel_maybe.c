@@ -1,7 +1,15 @@
 #include "app/moqt/run/moqtrun_impl.h"
 
+static int  moqtrun_rel_sub_plain(const moqtrel_buf* rb, const moqtrel_sub* c);
+static int  moqtrun_rel_sub_quiet(const moqtrel_buf* rb, usz i);
+static int  moqtrun_rel_all_quiet(const moqtrel_buf* rb);
+static int  moqtrun_rel_idle(const moqtrel_buf* rb, u64 now_ms);
+static int  moqtrun_rel_returnable(const moqtrel_buf* rb, u64 now_ms);
 static void moqtrun_rel_maybe_done(
-    wired_moqt_hub* hub, wired_moqtrun_relay* relay, moqtrel_buf* rb);
+    wired_moqt_hub*      hub,
+    wired_moqtrun_relay* relay,
+    moqtrel_buf*         rb,
+    u64                  now_ms);
 static void moqtrun_rel_maybe_hold(wired_moqt_hub* hub, moqtrel_buf* rb);
 static void moqtrun_rel_cut_start(
     moqtrel_sub*               c,
@@ -18,17 +26,53 @@ static void moqtrun_rel_cut_all(
     moqdata_objseq       seq0,
     u64                  base);
 
-/* Every cursor delivered or given up: the ring returns to the pool. The
+/* Cursor c is at tail with nothing re-framed ahead (no start cut). */
+static int moqtrun_rel_sub_plain(const moqtrel_buf* rb, const moqtrel_sub* c) {
+  return c->sent >= rb->tail && !c->before_start && !c->lead_skip;
+}
+
+/* Cursor i needs no ring: closed, or caught up with no End Object cut. */
+static int moqtrun_rel_sub_quiet(const moqtrel_buf* rb, usz i) {
+  return !moqtrun_rel_sub_open(rb, i) ||
+         (moqtrun_rel_sub_plain(rb, &rb->subs[i]) && !rb->subs[i].end);
+}
+
+static int moqtrun_rel_all_quiet(const moqtrel_buf* rb) {
+  for (usz i = 0; i < WIRED_MOQTRUN_MAX_SUBS; i++) {
+    if (!moqtrun_rel_sub_quiet(rb, i)) {
+      return 0;
+    }
+  }
+  return 1;
+}
+
+/* No FIN yet, nothing arrived for WIRED_MOQTREL_STALL_MS, and every
+ * cursor is quiet: the ring holds nothing a subscriber still needs. */
+static int moqtrun_rel_idle(const moqtrel_buf* rb, u64 now_ms) {
+  return !rb->fin_seen && now_ms - rb->last_in_ms > WIRED_MOQTREL_STALL_MS &&
+         moqtrun_rel_all_quiet(rb);
+}
+
+static int moqtrun_rel_returnable(const moqtrel_buf* rb, u64 now_ms) {
+  return moqtrel_all_done(rb) || moqtrun_rel_idle(rb, now_ms);
+}
+
+/* Every cursor delivered or given up, or every cursor caught up on a
+ * stream that brought nothing for WIRED_MOQTREL_STALL_MS (moqtrun_rel_idle):
+ * the ring returns to the pool. The
  * relay entry frees only once the publisher's FIN was seen; before that
- * it stays bound (rel_idx -1: the lossy continue, which sends nothing
- * with no live subscribers), so the publisher's later deliveries on the
+ * it stays bound (rel_idx -1: the lossy continue, which forwards to the
+ * subscriber streams still open), so the publisher's later deliveries on the
  * same stream keep matching it. Freeing early would re-classify those
  * deliveries as a fresh stream head -- mid-Object bytes decoded as a
  * SUBGROUP_HEADER can resolve to another track's alias and relay garbage
  * to its subscribers. */
 static void moqtrun_rel_maybe_done(
-    wired_moqt_hub* hub, wired_moqtrun_relay* relay, moqtrel_buf* rb) {
-  if (!moqtrel_all_done(rb)) {
+    wired_moqt_hub*      hub,
+    wired_moqtrun_relay* relay,
+    moqtrel_buf*         rb,
+    u64                  now_ms) {
+  if (!moqtrun_rel_returnable(rb, now_ms)) {
     return;
   }
   int fin_seen = rb->fin_seen;
@@ -62,7 +106,7 @@ void moqtrun_rel_drain_one(
   }
   moqtrel_reclaim(rb);
   moqtrun_rel_maybe_release(hub, rb);
-  moqtrun_rel_maybe_done(hub, relay, rb);
+  moqtrun_rel_maybe_done(hub, relay, rb, now_ms);
 }
 
 /* Backpressure hold, decided on the post-drain fill so a round that
@@ -131,6 +175,7 @@ void moqtrun_rel_continue(
     u64                  born_ms) {
   moqtrel_buf* rb   = &hub->rel_pool[relay->rel_idx];
   u64          base = rb->tail;
+  rb->last_in_ms    = hub->live.last_now_ms;
   moqtrun_rel_take(hub, rb, whole, born_ms);
   moqtrun_cut_ring_take(relay, rb, whole.n, hub->live.last_now_ms);
   moqtrun_rel_cut_all(track, relay, rb, whole, seq0, base);

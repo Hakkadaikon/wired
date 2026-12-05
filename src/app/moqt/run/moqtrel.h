@@ -108,6 +108,9 @@ typedef struct {
   u64 pub_stream;
   /** Time (ms) the ring was bound; bounds the wait for a first cursor. */
   u64 bound_ms;
+  /** Time (ms) the publisher last delivered on this stream (or the bind);
+   * moqtrun_rel_idle's clock. */
+  u64 last_in_ms;
   /** Per-subscriber read cursors, indexed like the hub's sub table. */
   moqtrel_sub subs[WIRED_MOQTREL_MAX_SUBS];
   /** Arrival marks, oldest first: bytes below mark_end[k] and at or past

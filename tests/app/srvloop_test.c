@@ -3197,6 +3197,38 @@ static void test_srvloop_wt_uni_stream_reassembled(void) {
   }
 }
 
+/* A uni stream whose slot was released (a peer RESET_STREAM frees it via
+ * srvrun_wt_uni_slot_free) takes no later byte: neither its next offset
+ * nor a retransmitted offset-0 head claims a slot, so the app is never
+ * handed those bytes as a fresh stream. */
+static void test_srvloop_wt_uni_bytes_after_release_dropped(void) {
+  struct lp_fix f;
+  u8            f0[64], f1[64], out[1024], spkt[1024];
+  usz           f0l, f1l, slen;
+  wired_obuf    ob = {out, sizeof out, 0};
+  const u8*     type_plus_ab = (const u8*)"\x40\x54\x02" "AB";
+  f0l = lp_stream_frame_at(f0, sizeof f0, 2, 0, type_plus_ab, 5, 0);
+  f1l = lp_stream_frame_at(f1, sizeof f1, 2, 5, (const u8*)"CD", 2, 0);
+  lp_confirm(&f, &ob);
+  slen = client_seal_onertt_pn(&f, 3, f0, f0l, spkt, sizeof spkt);
+  wired_srvloop_step(
+      &(wired_srvloop_conn){&f.l, &f.s}, wired_mspan_of(spkt, slen), &ob);
+  CHECK(wired_srvloop_wt_uni_slot_find(&f.l, 2) >= 0);
+  wired_srvloop_wt_uni_slot_release(&f.l, 2);
+  slen = client_seal_onertt_pn(&f, 4, f1, f1l, spkt, sizeof spkt);
+  ob   = (wired_obuf){out, sizeof out, 0};
+  wired_srvloop_step(
+      &(wired_srvloop_conn){&f.l, &f.s}, wired_mspan_of(spkt, slen), &ob);
+  slen = client_seal_onertt_pn(&f, 5, f0, f0l, spkt, sizeof spkt);
+  ob   = (wired_obuf){out, sizeof out, 0};
+  wired_srvloop_step(
+      &(wired_srvloop_conn){&f.l, &f.s}, wired_mspan_of(spkt, slen), &ob);
+  CHECK(wired_srvloop_wt_uni_slot_find(&f.l, 2) < 0);
+  for (usz i = 0; i < WIRED_SRVLOOP_MAX_WT_UNI_STREAMS; i++) {
+    CHECK(!f.l.wt_uni_streams[i].in_use);
+  }
+}
+
 /* C6 (chat-loss investigation):
  * a real browser's WebTransport writer.write()+writer.close() can arrive
  * as TWO separate STREAM frames on the wire -- a data frame (fin=0), then
@@ -8995,6 +9027,7 @@ void test_srvloop(void) {
   test_srvloop_settings_records_sent_length();
   test_srvloop_wt_uni_long_released_replay_ignored();
   test_srvloop_wt_uni_stream_reassembled();
+  test_srvloop_wt_uni_bytes_after_release_dropped();
   test_srvloop_wt_uni_stream_signal_split();
   test_srvloop_wt_bidi_stream_signal_split();
   test_srvloop_wt_uni_stream_data_overtakes_type();

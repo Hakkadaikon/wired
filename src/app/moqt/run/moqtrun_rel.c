@@ -2,6 +2,10 @@
 
 static int moqtrun_track_is_reliable(
     const wired_moqt_hub* hub, const wired_moqtrun_track* t);
+static int moqtrun_rel_held_by(
+    const moqtrel_buf* rb, const wired_wt_session* wt);
+static int moqtrun_rel_session_full(
+    const wired_moqt_hub* hub, const wired_wt_session* pub_wt);
 static moqtrel_buf* moqtrun_rel_acquire(wired_moqt_hub* hub);
 static void         moqtrun_rel_bind(
     wired_moqt_hub*      hub,
@@ -28,6 +32,31 @@ int moqtrun_relay_round_due(wired_span whole, int fin) {
 static int moqtrun_track_is_reliable(
     const wired_moqt_hub* hub, const wired_moqtrun_track* t) {
   return t->own_alias < hub->reliable_alias_limit;
+}
+
+/* Rings one publisher session may hold at once. The pool
+ * (WIRED_MOQTREL_POOL) is hub-wide, so one session must leave rings for
+ * the others. A ring stays bound until every cursor drained (past the
+ * FIN, up to the WIRED_MOQTREL_STALL_MS shed for a slow subscriber), and
+ * a client does not serialise its sends: a message's text and its
+ * attachments, or a message sent during a long upload, overlap. Two
+ * covers one long stream plus the next one; FIN'd rings still count, so
+ * a slowly reading subscriber cannot pin more than two per session. */
+#define MOQTRUN_REL_SESSION_RINGS 2
+
+static int moqtrun_rel_held_by(
+    const moqtrel_buf* rb, const wired_wt_session* wt) {
+  return rb->in_use && rb->pub == wt;
+}
+
+/* 1 while pub_wt holds MOQTRUN_REL_SESSION_RINGS bound rings. */
+static int moqtrun_rel_session_full(
+    const wired_moqt_hub* hub, const wired_wt_session* pub_wt) {
+  usz n = 0;
+  for (usz i = 0; i < WIRED_MOQTREL_POOL; i++) {
+    n += (usz)moqtrun_rel_held_by(&hub->rel_pool[i], pub_wt);
+  }
+  return n >= MOQTRUN_REL_SESSION_RINGS;
 }
 
 /* First free ring in the pool, or 0 (the caller falls back to lossy). */
@@ -63,14 +92,19 @@ void moqtrun_rel_take(
 /* Binds a free ring to relay for a reliable track: the publisher recorded
  * for the hold/release calls, the opening round (header + whole Objects)
  * appended so cursor offsets match the true stream offsets. An exhausted
- * pool counts stat_relay_full and leaves rel_idx -1: the caller's lossy
- * start continues unchanged (the fallback path). */
+ * pool (stat_relay_full) or a publisher session at its ring cap
+ * (stat_rel_capped) leaves rel_idx -1: the caller's lossy start continues
+ * unchanged (the fallback path). */
 static void moqtrun_rel_bind(
     wired_moqt_hub*      hub,
     wired_moqtrun_relay* relay,
     wired_wt_session*    pub_wt,
     u64                  pub_stream_id,
     wired_span           head) {
+  if (moqtrun_rel_session_full(hub, pub_wt)) {
+    hub->stat_rel_capped++; /* session at its cap: relays lossily */
+    return;
+  }
   moqtrel_buf* rb = moqtrun_rel_acquire(hub);
   if (!rb) {
     hub->stat_relay_full++; /* pool dry: this stream relays lossily */
@@ -81,6 +115,7 @@ static void moqtrun_rel_bind(
   rb->pub        = pub_wt;
   rb->pub_stream = pub_stream_id;
   rb->bound_ms   = hub->live.last_now_ms;
+  rb->last_in_ms = hub->live.last_now_ms;
   moqtrun_rel_take(hub, rb, head, hub->live.last_now_ms);
   relay->rel_idx = (i32)(rb - hub->rel_pool);
   hub->stat_rel_rings++;

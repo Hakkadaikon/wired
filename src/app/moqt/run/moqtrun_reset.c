@@ -2,7 +2,10 @@
 
 static void moqtrun_peer_unpublish(
     wired_moqt_hub* hub, wired_moqtrun_peer* p, u64 rid);
-static void moqtrun_stream_frag_release(wired_moqtrun_peer* p, u64 stream_id);
+static int moqtrun_relay_fin_draining(
+    const wired_moqt_hub* hub, const wired_moqtrun_relay* r);
+static void moqtrun_stream_relay_end(
+    wired_moqt_hub* hub, wired_moqtrun_peer* p, u64 stream_id);
 static void moqtrun_reset_dispatch(
     wired_moqt_hub*     hub,
     wired_moqtrun_peer* p,
@@ -62,14 +65,32 @@ void moqtrun_req_cancel(
   q->in_use = 0;
 }
 
+/* A relay whose ring saw the publisher's FIN and still drains: the drain
+ * finishes and frees it (moqtrun_rel_maybe_done). */
+static int moqtrun_relay_fin_draining(
+    const wired_moqt_hub* hub, const wired_moqtrun_relay* r) {
+  return r->rel_idx >= 0 && hub->rel_pool[r->rel_idx].fin_seen;
+}
+
 /* A reset publisher stream sends no more bytes: a fragment its relay
- * holds can never complete, so its buffer goes back to the pool. */
-static void moqtrun_stream_frag_release(wired_moqtrun_peer* p, u64 stream_id) {
+ * holds can never complete, so its buffer goes back to the pool, and the
+ * relay ends like at its FIN, in moqtrun_relay_end_poisoned's order
+ * (both steps check in_use, so the entry frees last): subscribers' copies
+ * reset, ring returned, entry freed. */
+static void moqtrun_stream_relay_end(
+    wired_moqt_hub* hub, wired_moqtrun_peer* p, u64 stream_id) {
   wired_moqtrun_track* t;
   wired_moqtrun_relay* r = moqtrun_peer_relay_by_stream(p, stream_id, &t);
-  if (r) {
-    moqtrun_frag_release_unless_poisoned(r);
+  if (!r) {
+    return;
   }
+  moqtrun_frag_release_unless_poisoned(r);
+  if (moqtrun_relay_fin_draining(hub, r)) {
+    return;
+  }
+  moqtrun_relay_reset_stale(hub, t, r);
+  moqtrun_relay_return_ring(hub, r);
+  r->in_use = 0;
 }
 
 static int moqtrun_relay_sub_on(const wired_moqtrun_relay* r, usz si, u64 sid) {
@@ -109,8 +130,8 @@ static void moqtrun_track_stream_stopped(
 }
 
 /* A reset control stream kills the session (draft-19 3.3); a reset
- * request stream cancels its request; a reset publisher stream frees
- * its held fragment, or cancels the hub's upstream SUBSCRIBE on it. */
+ * request stream cancels its request; a reset publisher stream ends its
+ * relay, or cancels the hub's upstream SUBSCRIBE on it. */
 static void moqtrun_reset_dispatch(
     wired_moqt_hub*     hub,
     wired_moqtrun_peer* p,
@@ -124,7 +145,7 @@ static void moqtrun_reset_dispatch(
     moqtrun_req_cancel(hub, p, q);
     return;
   }
-  moqtrun_stream_frag_release(p, stream_id);
+  moqtrun_stream_relay_end(hub, p, stream_id);
   moqtrun_each_track(
       hub, moqtrun_track_stream_stopped, (usz)(p - hub->peers), stream_id);
   moqtrun_early_drop(p, stream_id);
