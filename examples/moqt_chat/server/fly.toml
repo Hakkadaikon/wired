@@ -21,16 +21,19 @@ primary_region = "nrt"
 
 # The same UDP port on both sides: Fly does not translate UDP ports, and
 # its docs warn that HTTP/3 on udp 443 does not work as expected. The deploy
-# workflow rewrites this service's two 4433s to MOQT_CHAT_PORT. Always on: a
-# stopped machine cannot be woken by UDP. Needs a dedicated IPv4
+# workflow rewrites this service's two 4433s to MOQT_CHAT_PORT. Stopped when
+# idle and started on the next datagram (an experiment: Fly documents
+# autostop/autostart for requests, not for UDP; if a stopped machine does
+# not wake, or stops during a call, set "off" / false / 1 again). Needs a
+# dedicated IPv4
 # (`fly ips allocate-v4`); the DuckDNS name carries only that A record.
 # On the first deploy, run the cert workflow before the deploy workflow.
 [[services]]
   protocol = "udp"
   internal_port = 4433
-  auto_stop_machines = "off"
-  auto_start_machines = false
-  min_machines_running = 1
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
 
   [[services.ports]]
     port = 4433
@@ -41,9 +44,9 @@ primary_region = "nrt"
 [[services]]
   protocol = "udp"
   internal_port = 4434
-  auto_stop_machines = "off"
-  auto_start_machines = false
-  min_machines_running = 1
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
 
   [[services.ports]]
     port = 4434
