@@ -11,12 +11,19 @@
 // this file stays DOM-free and testable without a browser: the caller owns
 // drawing decoded VideoFrames to canvas and calling frame.close() (Part B).
 
+import type { ScreenVariant } from "./moqtScreenClient";
+import { videoStamp } from "./screenTap";
+
 export type ScreenFrameInput = {
 	data: Uint8Array;
 	keyframe: boolean;
 	width?: number;
 	height?: number;
 	codec?: string;
+	/** The frame's wire seq and variant: stamped into the chunk timestamp
+	 * (screenTap.ts's videoStamp) for the e2e latency tap. */
+	seq?: number;
+	variant?: ScreenVariant;
 };
 
 export type SenderState = "WaitKey" | "Decoding";
@@ -101,7 +108,7 @@ export function createScreenReceivePipeline(
 				decoder.decode(
 					new deps.EncodedVideoChunkCtor({
 						type: frame.keyframe ? "key" : "delta",
-						timestamp: 0,
+						timestamp: videoStamp(frame.seq, frame.variant),
 						data: frame.data,
 					}),
 				);

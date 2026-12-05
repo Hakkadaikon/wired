@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import dgram from "node:dgram";
 import test from "node:test";
-import { startUdpProxy } from "../lib/udpProxy.mjs";
+import { createBottleneck, startUdpProxy } from "../lib/udpProxy.mjs";
 
 const BASE = 39100; // test-local port range; each test uses its own offset
 
@@ -117,6 +117,108 @@ test("flows use separate upstream sockets; rebind changes the source port", asyn
 	assert.notEqual(port0b, port0); // NAT rebind = new source port
 	c0.close();
 	c1.close();
+	proxy.close();
+	server.close();
+});
+
+// A fake clock for the bottleneck: timers fire in due order on advance().
+function fakeClock() {
+	let now = 0;
+	let timers = [];
+	return {
+		now: () => now,
+		setTimeout: (fn, ms) => timers.push({ at: now + ms, fn }),
+		advance(ms) {
+			const end = now + ms;
+			for (;;) {
+				timers.sort((a, b) => a.at - b.at);
+				const next = timers[0];
+				if (!next || next.at > end) break;
+				timers = timers.slice(1);
+				now = next.at;
+				next.fn();
+			}
+			now = end;
+		},
+	};
+}
+
+test("bottleneck: drains at the configured rate (within 5 %) under overload", () => {
+	const clock = fakeClock();
+	const b = createBottleneck({ rateBps: 1_000_000, queueMs: 100 }, clock);
+	let delivered = 0;
+	// 1200 B every 5 ms = 1.92 Mbps offered into a 1 Mbps link, for 3 s.
+	for (let t = 0; t < 3000; t += 5) {
+		b.push(1200, () => {
+			delivered += 1200;
+		});
+		clock.advance(5);
+	}
+	const bps = (delivered * 8) / 3;
+	assert.ok(Math.abs(bps - 1_000_000) / 1_000_000 < 0.05, `got ${bps} bps`);
+	assert.ok(b.stats.drops > 0);
+	assert.ok(b.stats.maxQueueMs <= 100);
+});
+
+test("bottleneck: tail-drops only a packet that would wait past the limit", () => {
+	const clock = fakeClock();
+	// 8000 bps = 1 byte per ms: a 50-byte packet takes 50 ms.
+	const b = createBottleneck({ rateBps: 8000, queueMs: 100 }, clock);
+	const sent = [];
+	for (const id of ["a", "b", "c"]) b.push(50, () => sent.push(id));
+	assert.equal(b.stats.drops, 1); // a waits 50, b exactly 100, c 150
+	assert.equal(b.stats.maxQueueMs, 100);
+	clock.advance(49);
+	assert.deepEqual(sent, []);
+	clock.advance(1);
+	assert.deepEqual(sent, ["a"]);
+	clock.advance(50);
+	assert.deepEqual(sent, ["a", "b"]);
+	// The queue has drained: a new packet waits only its own serialization.
+	b.push(50, () => sent.push("d"));
+	assert.equal(b.stats.drops, 1);
+	clock.advance(50);
+	assert.deepEqual(sent, ["a", "b", "d"]);
+});
+
+test("bottleneck: never reorders a flow's packets", () => {
+	const clock = fakeClock();
+	const b = createBottleneck({ rateBps: 100_000, queueMs: 500 }, clock);
+	const pushed = [];
+	const sent = [];
+	for (let i = 0; i < 200; i++) {
+		const id = i;
+		// sizes 40..1240 B, pushed 0..3 ms apart
+		if (b.push(40 + ((i * 397) % 1200), () => sent.push(id))) pushed.push(id);
+		clock.advance(i % 4);
+	}
+	clock.advance(1000);
+	assert.deepEqual(sent, pushed);
+	assert.equal(pushed.length + b.stats.drops, 200);
+});
+
+test("shape: an uplink bottleneck on a flow delays then tail-drops, and is reported", async () => {
+	const { got, sock: server } = await bindSink(BASE + 100);
+	const proxy = await startUdpProxy({
+		listenBase: BASE + 110,
+		upstreamPort: BASE + 100,
+		flowCount: 1,
+		// 80 kbps: a 1000-byte packet takes 100 ms; at most 250 ms queued.
+		profile: { shape: [{ up: { rateBps: 80_000, queueMs: 250 } }] },
+	});
+	const client = dgram.createSocket("udp4");
+	const payload = "x".repeat(1000);
+	for (let i = 0; i < 10; i++) await sendVia(client, proxy.port(0), payload);
+	await sleep(50);
+	assert.equal(got.length, 0); // the first one is still serializing
+	await sleep(400);
+	const [st] = proxy.stats();
+	assert.equal(got.length, 2);
+	assert.equal(st.up.drops, 8);
+	assert.equal(st.upBytes, 2000);
+	assert.ok(st.up.maxQueueMs > 150 && st.up.maxQueueMs <= 250);
+	assert.equal(st.down, null);
+	client.close();
 	proxy.close();
 	server.close();
 });

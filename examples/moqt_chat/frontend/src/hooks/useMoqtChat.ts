@@ -1299,8 +1299,7 @@ export function useMoqtChat() {
 				onFrame: (senderKey, frame) => {
 					const vf = frame as CanvasImageSource & {
 						close?: () => void;
-						codedWidth?: number;
-						codedHeight?: number;
+						timestamp?: number;
 					};
 					try {
 						drawScreenFrame(senderKey, vf);
@@ -1310,12 +1309,7 @@ export function useMoqtChat() {
 							screenStallRef.current.set(senderKey, stall);
 						}
 						stall.frame(performance.now());
-						screenTap({
-							senderId: senderKey,
-							width: vf.codedWidth ?? 0,
-							height: vf.codedHeight ?? 0,
-							t: performance.now(),
-						});
+						screenTap(senderKey, vf);
 					} finally {
 						vf.close?.();
 					}
@@ -1358,6 +1352,8 @@ export function useMoqtChat() {
 						const meta = screenKeyframeMetaRef.current.get(key);
 						screenReceiveRef.current?.handleFrame(participantId, {
 							data: frameBytes,
+							seq: chunk.seq,
+							variant,
 							keyframe: chunk.keyframe,
 							width: meta?.width,
 							height: meta?.height,

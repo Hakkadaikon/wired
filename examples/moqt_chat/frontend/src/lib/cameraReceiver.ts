@@ -28,6 +28,7 @@ type DecodedFrame = {
 	codedHeight?: number;
 	displayWidth?: number;
 	displayHeight?: number;
+	timestamp?: number;
 };
 
 export type CameraReceiverDeps = Pick<
@@ -48,12 +49,6 @@ export type CameraReceiver = {
 	/** Drops a sender's tile, decoder and reassembly state. */
 	forget: (senderId: string) => void;
 };
-
-// The visible size: a decoded frame's coded size can carry padding.
-const visibleSize = (vf: DecodedFrame) => ({
-	width: vf.displayWidth ?? vf.codedWidth ?? 0,
-	height: vf.displayHeight ?? vf.codedHeight ?? 0,
-});
 
 const DECODE_FAILED = "a peer's camera could not be decoded";
 const DRAW_FAILED = "a peer's camera could not be shown";
@@ -76,7 +71,7 @@ export function createCameraReceiver(deps: CameraReceiverDeps): CameraReceiver {
 			if (!stalls.has(senderId))
 				stalls.set(senderId, createStallDetector(SCREEN_STALL_MS));
 			stalls.get(senderId)?.frame(now);
-			cameraTap({ senderId, ...visibleSize(vf), t: now });
+			cameraTap(senderId, vf, now);
 		} catch {
 			// runs in the decoder's output callback: onChunk's catch is long gone
 			deps.onError(DRAW_FAILED);
@@ -118,6 +113,7 @@ export function createCameraReceiver(deps: CameraReceiverDeps): CameraReceiver {
 				const m = meta.get(senderId);
 				pipeline.handleFrame(senderId, {
 					data,
+					seq: chunk.seq,
 					keyframe: chunk.keyframe,
 					width: m?.width,
 					height: m?.height,

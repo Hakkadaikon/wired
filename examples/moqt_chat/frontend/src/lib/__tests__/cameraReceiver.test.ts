@@ -18,8 +18,8 @@ const FakeDecoder = vi.fn(function (
 	const d = {
 		configure: vi.fn(),
 		close: vi.fn(),
-		decode: vi.fn(() => {
-			const f = { ...nextFrame, close: vi.fn() };
+		decode: vi.fn((c: { timestamp: number }) => {
+			const f = { ...nextFrame, timestamp: c.timestamp, close: vi.fn() };
 			decoded.push(f);
 			queueMicrotask(() => init.output(f));
 		}),
@@ -71,13 +71,21 @@ describe("cameraReceiver", () => {
 		const tap: unknown[] = [];
 		(globalThis as { __wiredCameraTap?: unknown[] }).__wiredCameraTap = tap;
 		const { deps, rx } = setup();
-		rx.onChunk("user1", key(0));
+		rx.onChunk("user1", key(7));
 		await settle();
 		expect(deps.addTile).toHaveBeenCalledWith("user1");
 		expect(deps.draw).toHaveBeenCalledWith("user1", decoded[0]);
 		expect(decoded[0].close).toHaveBeenCalled();
 		expect(tap).toEqual([
-			{ senderId: "user1", width: 480, height: 270, t: expect.any(Number) },
+			{
+				senderId: "user1",
+				width: 480,
+				height: 270,
+				t: expect.any(Number),
+				seq: 7,
+				variant: "hi",
+				wall: expect.any(Number),
+			},
 		]);
 	});
 
@@ -94,7 +102,15 @@ describe("cameraReceiver", () => {
 		rx.onChunk("user1", key(0));
 		await settle();
 		expect(tap).toEqual([
-			{ senderId: "user1", width: 480, height: 270, t: expect.any(Number) },
+			{
+				senderId: "user1",
+				width: 480,
+				height: 270,
+				t: expect.any(Number),
+				seq: 0,
+				variant: "hi",
+				wall: expect.any(Number),
+			},
 		]);
 	});
 
@@ -106,7 +122,15 @@ describe("cameraReceiver", () => {
 		rx.onChunk("user1", key(0));
 		await settle();
 		expect(tap).toEqual([
-			{ senderId: "user1", width: 0, height: 0, t: expect.any(Number) },
+			{
+				senderId: "user1",
+				width: 0,
+				height: 0,
+				t: expect.any(Number),
+				seq: 0,
+				variant: "hi",
+				wall: expect.any(Number),
+			},
 		]);
 	});
 

@@ -23,6 +23,7 @@
 // sendVideoChunk gets no Group (the transport opens one per keyframe).
 
 import type { ScreenChunk } from "./moqtScreenWire";
+import { type VideoTrackName, videoCount, videoSendTap } from "./screenTap";
 import { createSendGate } from "./sendGate";
 
 // getDisplayMedia's width/height are IDEAL constraints, not a promise: a
@@ -146,6 +147,8 @@ export type ScreenSharePipelineDeps = {
 	 * camera passes "motion"). When given it also goes to the encoder's
 	 * config, since pushed frames (the camera) have no captured track. */
 	contentHint?: string;
+	/** Which track the e2e taps name (default "screen"). */
+	track?: VideoTrackName;
 	onError?: (err: unknown) => void;
 	onEncodeError?: (err: unknown) => void;
 };
@@ -218,6 +221,7 @@ type Encoder = InstanceType<ScreenSharePipelineDeps["VideoEncoderCtor"]>;
 /** One encoder and its send path: the hi (as captured) or lo variant. */
 type Lane = {
 	encoder: Encoder;
+	variant: "hi" | "lo";
 	size: (w: number, h: number) => { width: number; height: number };
 	bitrate: (w: number, h: number) => number;
 	// The size the encoder is configured to (stamped on its keyframes).
@@ -229,27 +233,29 @@ type Lane = {
 	// Encoded frames of this lane not fully sent yet.
 	unsent: number;
 	gatedSend: (item: SendItem) => Promise<void>;
-	// Variants only: the Group of every frame handed to encode(), in order,
-	// until its output arrives; and the last Group a keyframe opened.
-	inFlight: { timestamp?: number; group: bigint }[];
+	// Every frame handed to encode(), in order, until its output arrives:
+	// its Group (variants only) and when it went in (the e2e send tap).
+	inFlight: { timestamp?: number; group: bigint; at: number }[];
+	// Variants only: the last Group a keyframe opened.
 	keyedGroup?: bigint;
 };
 
-// The Group an encoder output belongs to: the oldest in-flight frame with
-// its timestamp (entries before it are frames the encoder dropped).
-function takeGroup(
+// The in-flight frame an encoder output came from: the oldest one with its
+// timestamp (entries before it are frames the encoder dropped); none left,
+// no Group and now.
+function takeEntry(
 	lane: Lane,
 	timestamp: number | undefined,
-): bigint | undefined {
+): { group?: bigint; at: number } {
 	for (;;) {
 		const entry = lane.inFlight.shift();
-		if (!entry) return undefined;
+		if (!entry) return { at: Date.now() };
 		if (
 			timestamp === undefined ||
 			entry.timestamp === undefined ||
 			entry.timestamp === timestamp
 		)
-			return entry.group;
+			return entry;
 	}
 }
 
@@ -287,6 +293,7 @@ export async function startScreenSharePipeline(
 	let height = settings.height ?? DEFAULT_HEIGHT;
 
 	const variants = deps.sendLoVideoChunk !== undefined;
+	const trackName = deps.track ?? "screen";
 	let localGroup = 0n;
 	const allocateGroup = deps.allocateGroup ?? (() => localGroup++);
 	// Variants only: the Group the next encoded frame belongs to.
@@ -343,6 +350,7 @@ export async function startScreenSharePipeline(
 			for (const lane of lanes) lane.encoder.close();
 		},
 		requestKeyframe: () => {
+			videoCount(`${trackName}.keyframeRequested`);
 			lastKeyframeAt = -Infinity;
 		},
 		pushFrame: (frame) => {
@@ -357,16 +365,19 @@ export async function startScreenSharePipeline(
 			followFrameSize(frame);
 			const now = Date.now();
 			const forceKeyframe = now - lastKeyframeAt >= KEYFRAME_INTERVAL_MS;
-			if (forceKeyframe) lastKeyframeAt = now;
+			if (forceKeyframe) {
+				lastKeyframeAt = now;
+				videoCount(`${trackName}.keyframe`);
+			}
 			// One keyframe decision for every variant, and with variants one new
 			// Group: Group g of hi and lo both open on this very frame.
 			if (variants && forceKeyframe) currentGroup = allocateGroup();
 			for (const lane of fed) {
-				if (variants)
-					lane.inFlight.push({
-						timestamp: frame.timestamp,
-						group: currentGroup,
-					});
+				lane.inFlight.push({
+					timestamp: frame.timestamp,
+					group: currentGroup,
+					at: now,
+				});
 				lane.encoder.encode(frame, { keyFrame: forceKeyframe });
 			}
 			frame.close?.();
@@ -379,10 +390,10 @@ export async function startScreenSharePipeline(
 		const buffer = new Uint8Array(chunk.byteLength);
 		chunk.copyTo(buffer);
 		const isKey = chunk.type === "key";
+		const entry = takeEntry(lane, chunk.timestamp);
 		let group: bigint | undefined;
 		if (variants) {
-			group =
-				takeGroup(lane, chunk.timestamp) ?? lane.keyedGroup ?? currentGroup;
+			group = entry.group ?? lane.keyedGroup ?? currentGroup;
 			if (isKey) lane.keyedGroup = group;
 			// This Group's keyframe never came out of this encoder (dropped): its
 			// stream would open on a delta no receiver can decode, so the delta
@@ -396,6 +407,12 @@ export async function startScreenSharePipeline(
 		// resize between encode() and this output() would stamp the new size
 		// on the old frame. The keyframe forced by the resize follows right
 		// behind, so the receiver resyncs within one frame either way.
+		videoSendTap({
+			track: trackName,
+			variant: lane.variant,
+			seq: lane.seq,
+			t: entry.at,
+		});
 		const pieces = toScreenChunks(
 			lane.seq++,
 			isKey,
@@ -421,11 +438,13 @@ export async function startScreenSharePipeline(
 	};
 
 	const makeLane = (
+		variant: Lane["variant"],
 		send: (chunk: ScreenChunk, group?: bigint) => void | Promise<void>,
 		size: Lane["size"],
 		bitrate: Lane["bitrate"],
 	): Lane => {
 		const lane = {
+			variant,
 			size,
 			bitrate,
 			width,
@@ -448,6 +467,7 @@ export async function startScreenSharePipeline(
 
 	lanes.push(
 		makeLane(
+			"hi",
 			deps.sendVideoChunk,
 			(w, h) => ({ width: w, height: h }),
 			screenBitrate,
@@ -457,6 +477,7 @@ export async function startScreenSharePipeline(
 		const sendLo = deps.sendLoVideoChunk;
 		lanes.push(
 			makeLane(
+				"lo",
 				(chunk, group) => sendLo(chunk, group ?? 0n),
 				screenLoSize,
 				() => SCREEN_LO_BITRATE,

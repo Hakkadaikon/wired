@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	decodeScreenObjectMessage,
 	encodeScreenObjectMessage,
@@ -481,6 +481,70 @@ describe("screenSharePipeline", () => {
 		pipeline.pushFrame(fakeFrame());
 		await new Promise((r) => setTimeout(r, 0));
 		expect(sendVideoChunk).not.toHaveBeenCalled();
+	});
+
+	describe("e2e taps (window.__wiredVideoSendTap / __wiredVideoCounters)", () => {
+		type G = {
+			__wiredVideoSendTap?: unknown[];
+			__wiredVideoCounters?: Record<string, number>;
+		};
+		const g = globalThis as G;
+		afterEach(() => {
+			vi.restoreAllMocks();
+			delete g.__wiredVideoSendTap;
+			delete g.__wiredVideoCounters;
+		});
+
+		it("taps each sent frame's seq with the time it went into the encoder", async () => {
+			g.__wiredVideoSendTap = [];
+			const pipeline = await startScreenSharePipeline({
+				getDisplayMedia: fakeGetDisplayMedia(fakeTrack()),
+				VideoEncoderCtor: fakeEncoder(10).ctor as never,
+				sendVideoChunk: vi.fn(),
+			});
+			vi.spyOn(Date, "now").mockReturnValue(1000);
+			pipeline.pushFrame(fakeFrame());
+			await nextFrameTick();
+			vi.spyOn(Date, "now").mockReturnValue(1100);
+			pipeline.pushFrame(fakeFrame());
+			expect(g.__wiredVideoSendTap).toEqual([
+				{ track: "screen", variant: "hi", seq: 0, t: 1000 },
+				{ track: "screen", variant: "hi", seq: 1, t: 1100 },
+			]);
+		});
+
+		it("names the camera's frames and keyframes by its track", async () => {
+			g.__wiredVideoSendTap = [];
+			g.__wiredVideoCounters = {};
+			const pipeline = await startScreenSharePipeline({
+				getDisplayMedia: fakeGetDisplayMedia(fakeTrack()),
+				VideoEncoderCtor: fakeEncoder(10).ctor as never,
+				sendVideoChunk: vi.fn(),
+				track: "camera",
+			});
+			pipeline.pushFrame(fakeFrame());
+			expect(g.__wiredVideoSendTap).toMatchObject([{ track: "camera" }]);
+			expect(g.__wiredVideoCounters).toEqual({ "camera.keyframe": 1 });
+		});
+
+		it("counts forced keyframes and keyframe requests", async () => {
+			g.__wiredVideoCounters = {};
+			const pipeline = await startScreenSharePipeline({
+				getDisplayMedia: fakeGetDisplayMedia(fakeTrack()),
+				VideoEncoderCtor: fakeEncoder(10).ctor as never,
+				sendVideoChunk: vi.fn(),
+			});
+			pipeline.pushFrame(fakeFrame()); // the first frame is a keyframe
+			await nextFrameTick();
+			pipeline.pushFrame(fakeFrame()); // within 2 s: a delta
+			await nextFrameTick();
+			pipeline.requestKeyframe();
+			pipeline.pushFrame(fakeFrame());
+			expect(g.__wiredVideoCounters).toEqual({
+				"screen.keyframe": 2,
+				"screen.keyframeRequested": 1,
+			});
+		});
 	});
 
 	describe("screenBitrate", () => {

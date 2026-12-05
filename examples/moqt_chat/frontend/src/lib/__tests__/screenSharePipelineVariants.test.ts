@@ -300,6 +300,27 @@ describe("screenSharePipeline variants", () => {
 		expect(f.close).toHaveBeenCalledTimes(1);
 	});
 
+	it("taps each variant's frames with its own seq and the encode-input time", async () => {
+		const g = globalThis as { __wiredVideoSendTap?: unknown[] };
+		g.__wiredVideoSendTap = [];
+		try {
+			const { enc, pipeline } = await startVariants();
+			const now = vi.spyOn(Date, "now").mockReturnValue(1000);
+			pipeline.pushFrame(frame(1));
+			now.mockReturnValue(5000); // outputs come out later than the input
+			enc.release(1);
+			enc.release(0);
+			await tick();
+			expect(g.__wiredVideoSendTap).toEqual([
+				{ track: "screen", variant: "lo", seq: 0, t: 1000 },
+				{ track: "screen", variant: "hi", seq: 0, t: 1000 },
+			]);
+		} finally {
+			vi.restoreAllMocks();
+			delete g.__wiredVideoSendTap;
+		}
+	});
+
 	it("stop() closes both encoders", async () => {
 		const { enc, pipeline } = await startVariants();
 		pipeline.stop();

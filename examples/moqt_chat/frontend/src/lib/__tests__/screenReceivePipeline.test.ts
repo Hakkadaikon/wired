@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createScreenReceivePipeline } from "../screenReceivePipeline";
+import { videoStamp } from "../screenTap";
 
 const PEER = "user2";
 const PEER2 = "user3";
@@ -230,5 +231,22 @@ describe("screenReceivePipeline", () => {
 
 		expect(closeSpy).toHaveBeenCalledTimes(1);
 		expect(pipeline.stateFor(PEER)).toBe("WaitKey"); // fresh state if the sender comes back
+	});
+
+	it("stamps the wire seq and variant into the chunk timestamp (0 without a seq)", () => {
+		const decoder = fakeDecoder();
+		const pipeline = createScreenReceivePipeline({
+			VideoDecoderCtor: decoder.ctor as never,
+			EncodedVideoChunkCtor: FakeEncodedVideoChunk,
+			onFrame: vi.fn(),
+		});
+
+		pipeline.handleFrame(PEER, frame(true));
+		pipeline.handleFrame(PEER, { ...frame(false), seq: 5 });
+		pipeline.handleFrame(PEER, { ...frame(false), seq: 6, variant: "lo" });
+
+		expect(
+			decoder.decodeCalls.map((c) => (c as { timestamp: number }).timestamp),
+		).toEqual([0, 5, videoStamp(6, "lo")]);
 	});
 });

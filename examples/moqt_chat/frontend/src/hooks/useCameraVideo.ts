@@ -85,6 +85,7 @@ function startPipeline(client: MoqtScreenClient, onEncodeError: () => void) {
 		VideoEncoderCtor: VideoEncoder as never,
 		sendVideoChunk: (chunk) => client.sendVideoChunk(chunk),
 		contentHint: "motion",
+		track: "camera",
 		onEncodeError,
 	});
 }

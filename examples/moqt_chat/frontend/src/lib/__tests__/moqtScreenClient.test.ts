@@ -192,11 +192,17 @@ const chunkAt = (seq: number) => ({
 	data: new Uint8Array([seq]),
 });
 
+const g = globalThis as { __wiredVideoCounters?: Record<string, number> };
+
 describe("MoqtScreenClient.sendVideoChunk write timeout", () => {
-	afterEach(() => vi.useRealTimers());
+	afterEach(() => {
+		vi.useRealTimers();
+		delete g.__wiredVideoCounters;
+	});
 
 	it("aborts a write that hangs past the timeout, resets, and reopens on the next chunk", async () => {
 		vi.useFakeTimers();
+		g.__wiredVideoCounters = {};
 		const wt = fakeWebTransport();
 		const onStreamReset = vi.fn();
 		const client = new MoqtScreenClient(fakeChatClient(wt), {
@@ -219,6 +225,9 @@ describe("MoqtScreenClient.sendVideoChunk write timeout", () => {
 		expect(await rejected).toBe(true);
 		expect(wt.writer.abort).toHaveBeenCalledTimes(1);
 		expect(onStreamReset).toHaveBeenCalledTimes(1);
+		expect(g.__wiredVideoCounters).toEqual({
+			"screen.sendReset.hi.timeout": 1,
+		});
 
 		wt.hang = false;
 		await client.sendVideoChunk(chunkAt(2));
@@ -250,6 +259,28 @@ describe("MoqtScreenClient.sendVideoChunk write timeout", () => {
 		expect(await rejected).toBe(true);
 		expect(wt.writer.abort).not.toHaveBeenCalled();
 		expect(onStreamReset).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe("MoqtScreenClient.sendVideoChunk write failure", () => {
+	it("counts a failed (not hung) write apart from a timeout", async () => {
+		g.__wiredVideoCounters = {};
+		try {
+			const wt = fakeWebTransport();
+			const client = new MoqtScreenClient(fakeChatClient(wt), {
+				onScreenChunk: vi.fn(),
+			});
+			await client.publishScreenTrack();
+			wt.writer.write.mockImplementationOnce(() =>
+				Promise.reject(new Error("stream aborted")),
+			);
+			await expect(client.sendVideoChunk(chunkAt(0))).rejects.toThrow();
+			expect(g.__wiredVideoCounters).toEqual({
+				"screen.sendReset.hi.error": 1,
+			});
+		} finally {
+			delete g.__wiredVideoCounters;
+		}
 	});
 });
 
@@ -337,6 +368,35 @@ describe("MoqtScreenClient.handleIncomingStream", () => {
 			"user2/screen",
 			expect.any(MoqtMalformedTrackError),
 		);
+	});
+
+	it("counts a stream the hub reset by its stream error code", async () => {
+		g.__wiredVideoCounters = {};
+		try {
+			const client = new MoqtScreenClient(
+				fakeChatClient(fakeWebTransport()),
+				{ onScreenChunk: vi.fn() },
+				CAMERA_TRACK,
+			);
+			client.handleIncomingStream(
+				{
+					trackAlias: ownCameraTrackAlias("user2"),
+					groupId: 0n,
+					flags: { properties: false },
+				} as never,
+				new Uint8Array(0),
+				{
+					read: async () => {
+						throw Object.assign(new Error("reset"), { streamErrorCode: 2 });
+					},
+					cancel: vi.fn(),
+				} as never,
+			);
+			await new Promise((r) => setTimeout(r, 0));
+			expect(g.__wiredVideoCounters).toEqual({ "camera.recvReset.2": 1 });
+		} finally {
+			delete g.__wiredVideoCounters;
+		}
 	});
 
 	it("an Object split across reads is decoded once whole", async () => {

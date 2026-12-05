@@ -59,6 +59,7 @@ import {
 	switchFromParam,
 	switchingSetAssignmentParam,
 } from "./moqtWire";
+import { resetCode, videoCount } from "./screenTap";
 
 /** hi: the share as captured; lo: the low-quality copy (track switching). */
 export type ScreenVariant = "hi" | "lo";
@@ -280,11 +281,18 @@ export interface MoqtScreenCallbacks {
 // that the viewer sees a hiccup, not a freeze.
 export const SCREEN_WRITE_TIMEOUT_MS = 1000;
 
+class SendTimeoutError extends Error {}
+
+// The e2e's reset cause: a hung write (timeout) or one that failed.
+const sendResetCause = (err: unknown) =>
+	err instanceof SendTimeoutError ? "timeout" : "error";
+
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	const timeout = new Promise<never>((_, reject) => {
 		timer = setTimeout(
-			() => reject(new Error(`screen send timed out after ${ms} ms`)),
+			() =>
+				reject(new SendTimeoutError(`screen send timed out after ${ms} ms`)),
 			ms,
 		);
 	});
@@ -676,6 +684,9 @@ export class MoqtScreenClient {
 			lane.writer = undefined;
 			lane.group = undefined;
 			lane.dead = opts.group;
+			videoCount(
+				`${this.#kind.hiSuffix}.sendReset.${variant}.${sendResetCause(err)}`,
+			);
 			this.#callbacks.onStreamReset?.();
 			throw err;
 		}
@@ -754,6 +765,7 @@ export class MoqtScreenClient {
 			}
 		} catch (err) {
 			// aborted mid-stream or a bad chunk: whatever wasn't decoded yet is dropped
+			videoCount(`${this.#kind.hiSuffix}.recvReset.${resetCode(err)}`);
 			this.#chat.dataStreamFailed(this.#label(participant, variant), err);
 		}
 	}

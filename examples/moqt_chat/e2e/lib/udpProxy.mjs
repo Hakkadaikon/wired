@@ -7,7 +7,9 @@
 // Impairments per profile: seeded random loss (reproducible via seed),
 // jitter (base+spread ms; independent timers reorder naturally), burst
 // outage (outage(i, ms), callable mid-run), NAT rebind (rebind(i),
-// report-only). Bandwidth caps deliberately not implemented.
+// report-only), and a per-direction bottleneck (profile.shape[i].up /
+// .down: a drain rate and a bounded queue, createBottleneck), so a slow
+// link shows as delay first and loss once its queue is full.
 
 import dgram from "node:dgram";
 
@@ -21,6 +23,51 @@ function lcg(seed) {
 	};
 }
 
+/**
+ * A link of rateBps with a FIFO queue of at most queueMs: a packet leaves
+ * at next_free = max(now, next_free) + bytes*8/rate, or is tail-dropped
+ * when that is more than queueMs away. One timer drains the queue in
+ * order, so a flow's packets are never reordered.
+ * @param {{rateBps: number, queueMs: number}} link
+ * @param {{now: () => number, setTimeout: Function}} [clock]
+ */
+export function createBottleneck(
+	{ rateBps, queueMs },
+	clock = { now: () => performance.now(), setTimeout },
+) {
+	let nextFree = 0;
+	let armed = false;
+	const queue = [];
+	const stats = { drops: 0, maxQueueMs: 0 };
+	const arm = () => {
+		if (armed || queue.length === 0) return;
+		armed = true;
+		clock.setTimeout(drain, Math.max(0, queue[0].at - clock.now()));
+	};
+	const drain = () => {
+		armed = false;
+		while (queue.length > 0 && queue[0].at <= clock.now()) queue.shift().send();
+		arm();
+	};
+	return {
+		stats,
+		/** Queues send() for its slot; false: tail-dropped. */
+		push(bytes, send) {
+			const now = clock.now();
+			const at = Math.max(now, nextFree) + (bytes * 8000) / rateBps;
+			if (at - now > queueMs) {
+				stats.drops++;
+				return false;
+			}
+			nextFree = at;
+			stats.maxQueueMs = Math.max(stats.maxQueueMs, at - now);
+			queue.push({ at, send });
+			arm();
+			return true;
+		},
+	};
+}
+
 function bindSocket(port) {
 	return new Promise((resolve, reject) => {
 		const sock = dgram.createSocket("udp4");
@@ -29,12 +76,50 @@ function bindSocket(port) {
 	});
 }
 
+// Through the flow's bottleneck for that direction, if it has one; the
+// bytes count once actually sent.
+function shaped(flow, dir, bytes, send) {
+	const out = () => {
+		if (flow.proxy.closed) return;
+		flow.stats[`${dir}Bytes`] += bytes;
+		send();
+	};
+	if (flow.links[dir]) flow.links[dir].push(bytes, out);
+	else out();
+}
+
+const linkStats = (link) => (link ? { ...link.stats } : null);
+
+function newFlow(down, rand, shape = {}, proxy) {
+	return {
+		down,
+		up: null,
+		clientPort: null,
+		outageUntil: 0,
+		rand,
+		proxy,
+		stats: {
+			seen: 0,
+			forwarded: 0,
+			dropped: 0,
+			rebinds: 0,
+			upBytes: 0,
+			downBytes: 0,
+		},
+		links: {
+			up: shape.up && createBottleneck(shape.up),
+			down: shape.down && createBottleneck(shape.down),
+		},
+	};
+}
+
 /**
  * @param {object} opts
  * @param {number} opts.listenBase    flow i listens on listenBase+i
  * @param {number} opts.upstreamPort  the real server's UDP port
  * @param {number} opts.flowCount
- * @param {object} [opts.profile]     {lossRate=0, seed=1, jitterBaseMs=0, jitterSpreadMs=0}
+ * @param {object} [opts.profile]     {lossRate=0, seed=1, jitterBaseMs=0, jitterSpreadMs=0,
+ *   shape=[]: per flow i, {up?, down?} links for createBottleneck}
  */
 export async function startUdpProxy({
 	listenBase,
@@ -47,13 +132,15 @@ export async function startUdpProxy({
 		seed = 1,
 		jitterBaseMs = 0,
 		jitterSpreadMs = 0,
+		shape = [],
 	} = profile;
 	const upstreamHost = "127.0.0.1";
 	const flows = [];
-	// A jitter-delayed packet can outlive close(): its setTimeout fires after
-	// the sockets are gone and dgram throws ERR_SOCKET_DGRAM_NOT_RUNNING,
-	// crashing the whole runner. Drop deliveries scheduled past close.
-	let closed = false;
+	// A jitter-delayed (or queued) packet can outlive close(): its timer
+	// fires after the sockets are gone and dgram throws
+	// ERR_SOCKET_DGRAM_NOT_RUNNING, crashing the whole runner. Drop
+	// deliveries scheduled past close.
+	const state = { closed: false };
 
 	const impair = (flow, deliver) => {
 		flow.stats.seen++;
@@ -69,7 +156,7 @@ export async function startUdpProxy({
 		if (jitterBaseMs > 0 || jitterSpreadMs > 0) {
 			setTimeout(
 				() => {
-					if (!closed) deliver();
+					if (!state.closed) deliver();
 				},
 				jitterBaseMs + flow.rand() * jitterSpreadMs,
 			);
@@ -80,18 +167,15 @@ export async function startUdpProxy({
 
 	for (let i = 0; i < flowCount; i++) {
 		const down = await bindSocket(listenBase + i);
-		const flow = {
-			down,
-			up: null,
-			clientPort: null,
-			outageUntil: 0,
-			rand: lcg(seed + i),
-			stats: { seen: 0, forwarded: 0, dropped: 0, rebinds: 0 },
-		};
+		const flow = newFlow(down, lcg(seed + i), shape[i], state);
 		const attachUpstream = (sock) => {
 			sock.on("message", (msg) => {
 				if (flow.clientPort === null) return;
-				impair(flow, () => flow.down.send(msg, flow.clientPort, "127.0.0.1"));
+				impair(flow, () =>
+					shaped(flow, "down", msg.length, () =>
+						flow.down.send(msg, flow.clientPort, "127.0.0.1"),
+					),
+				);
 			});
 		};
 		flow.up = dgram.createSocket("udp4");
@@ -99,7 +183,11 @@ export async function startUdpProxy({
 		flow.attachUpstream = attachUpstream;
 		down.on("message", (msg, rinfo) => {
 			flow.clientPort = rinfo.port;
-			impair(flow, () => flow.up.send(msg, upstreamPort, upstreamHost));
+			impair(flow, () =>
+				shaped(flow, "up", msg.length, () =>
+					flow.up.send(msg, upstreamPort, upstreamHost),
+				),
+			);
 		});
 		flows.push(flow);
 	}
@@ -119,10 +207,14 @@ export async function startUdpProxy({
 			old.close();
 		},
 		stats() {
-			return flows.map((f) => ({ ...f.stats }));
+			return flows.map((f) => ({
+				...f.stats,
+				up: linkStats(f.links.up),
+				down: linkStats(f.links.down),
+			}));
 		},
 		close() {
-			closed = true;
+			state.closed = true;
 			for (const f of flows) {
 				f.down.close();
 				f.up.close();
