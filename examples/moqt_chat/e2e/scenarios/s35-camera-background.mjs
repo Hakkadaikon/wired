@@ -11,7 +11,9 @@
 // user1's camera frames in the window (1 fps). Measured 2026-12-06 on a
 // 4 GB box: background on the main thread 43-46 fires, 226-261 ms late,
 // 21-23 sends, 126-131 frames; in the worker 500 fires, 4-10 ms late, 500
-// sends, 103 frames; no background 500 / 8-13 ms / 500.
+// sends, 103 frames; no background 500 / 8-13 ms / 500. Adaptive frame
+// rate (2026-12-07): image 10@0 5@4 (slow worker round trip), 79 frames; none
+// 10@0 15@6 30@11, 20 encoded/s (Chrome's fake camera delivers 20 fps).
 //
 //   just e2e-stability s35-camera-background
 //   just e2e-stability s35-camera-background --background=none  (baseline)
@@ -26,10 +28,25 @@ const BUCKET_MS = 10000;
 const PROBE_MS = 20;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// The probe records Date.now() per fire: the voice tap's epoch too.
+// The probe records Date.now() per fire: the voice tap's epoch too. Once
+// a second it also records the camera's adaptive frame rate (camera.fps,
+// frameRateControl.ts); the send tap gives the frames actually encoded.
 const PROBE_SCRIPT = `window.__wiredCameraTap = [];
+window.__wiredVideoCounters = {};
+window.__wiredVideoSendTap = [];
 window.__probe = [];
-setInterval(() => window.__probe.push(Date.now()), ${PROBE_MS});`;
+window.__fps = [];
+setInterval(() => window.__probe.push(Date.now()), ${PROBE_MS});
+setInterval(() => window.__fps.push([Date.now(), window.__wiredVideoCounters["camera.fps"]]), 1000);`;
+
+// camera.fps changes as "fps@seconds since t0" ("10@0 15@6 ...").
+function fpsTimeline(samples, t0) {
+	const out = [];
+	for (const [t, fps] of samples)
+		if (fps != null && fps !== out.at(-1)?.fps)
+			out.push({ fps, s: Math.round((t - t0) / 1000) });
+	return out.map((e) => `${e.fps}@${e.s}`).join(" ");
+}
 
 async function join(opts, tag) {
 	const c = await joinStabilityClient({ ...opts, participantId: tag });
@@ -105,6 +122,7 @@ export async function run({ pageUrl, serverUrl, server, arg, log }) {
 		const user1 = await join(opts, "user1");
 		const user2 = await join(opts, "user2");
 		clients.push(user1, user2);
+		const cameraAt = Date.now();
 		await user1.page.click('[data-testid="camera-toggle"]');
 		await user1.page.select('[data-testid="background-select"]', background);
 		const imageColour =
@@ -136,11 +154,24 @@ export async function run({ pageUrl, serverUrl, server, arg, log }) {
 			t0,
 			t1,
 		);
-		const perBucket = buckets(probe, sends, t0, t1);
+		const { fps, encoded } = await user1.page.evaluate(() => ({
+			fps: window.__fps,
+			encoded: window.__wiredVideoSendTap
+				.filter((e) => e.track === "camera")
+				.map((e) => e.t),
+		}));
+		const perBucket = buckets(probe, sends, t0, t1).map((b, i) => ({
+			...b,
+			encoded: encoded.filter(
+				(t) => t >= t0 + i * BUCKET_MS && t < t0 + (i + 1) * BUCKET_MS,
+			).length,
+		}));
 		for (const [i, b] of perBucket.entries())
 			log(
-				`10s#${i}: ticks ${b.ticks}, worst late ${b.worstLateMs} ms, send ${b.send}`,
+				`10s#${i}: ticks ${b.ticks}, worst late ${b.worstLateMs} ms, send ${b.send}, camera encoded ${b.encoded}`,
 			);
+		const cameraFps = fpsTimeline(fps, cameraAt);
+		log(`camera.fps (fps@s since camera on): ${cameraFps}`);
 		log(`user2 decoded ${cameraFrames} user1 camera frames in the window`);
 		const pass =
 			cameraFrames >= 30 &&
@@ -161,6 +192,7 @@ export async function run({ pageUrl, serverUrl, server, arg, log }) {
 				background,
 				imageColour,
 				perBucket,
+				cameraFps,
 				cameraFrames,
 				verdict: pass ? "PASS" : "FAIL",
 			},
