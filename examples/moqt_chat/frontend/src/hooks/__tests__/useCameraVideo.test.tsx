@@ -42,7 +42,6 @@ vi.mock("@/lib/videoSourceController", () => ({
 		};
 		return rec.source;
 	}),
-	loadBackgroundProcessor: vi.fn(),
 	playLoopedVideo: vi.fn(),
 }));
 vi.mock("@/lib/cameraReceiver", () => ({

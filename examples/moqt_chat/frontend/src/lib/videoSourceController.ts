@@ -7,12 +7,8 @@
 // A completion goes to the machine first: if the machine releases it as
 // stale, it is stopped right there, otherwise it moves into `held`.
 
-import type {
-	BackgroundCompositor,
-	BackgroundMode as CompositeMode,
-} from "./backgroundCompositor";
+import type { BackgroundMode as CompositeMode } from "./backgroundCompositor";
 import { FRAME_RATE } from "./screenSharePipeline";
-import type { SegmentMask } from "./segmenter";
 import {
 	type BackgroundMode,
 	frameAction,
@@ -36,9 +32,10 @@ type ProcessorLike = {
 /** A playing camera or file: the video track to read and how to end it. */
 export type SourceHandle = { track: TrackLike; stop: () => void };
 
-/** Person/background compositing; null when this frame has no result. */
+/** Person/background compositing off the main thread; null when this
+ * frame has no result. The caller still closes `frame`. */
 export type BackgroundProcessor = {
-	process(frame: FrameLike, mode: CompositeMode): FrameLike | null;
+	process(frame: FrameLike, mode: CompositeMode): Promise<FrameLike | null>;
 	stop(): void;
 };
 
@@ -256,29 +253,42 @@ export function createVideoSourceController(
 	};
 	const run = (fx: VideoSourceEffect) => effects[fx.kind](fx as never);
 
-	// Composited frame, or null: never the raw frame (fail-closed).
-	const composite = (frame: FrameLike): FrameLike | null => {
-		const proc = held.segmenter as BackgroundProcessor | undefined;
-		try {
-			return proc?.process(frame, state.bg as CompositeMode) ?? null;
-		} catch {
-			return null;
-		} finally {
-			frame.close?.();
-		}
-	};
-
-	const send = (frame: FrameLike) => {
-		const action = frameAction(state);
-		if (action === "drop" || !pipeline) return frame.close?.();
-		const out = action === "composite" ? composite(frame) : frame;
-		if (!out) return;
+	// Callers have checked that the pipeline exists.
+	const emit = (out: FrameLike) => {
 		try {
 			deps.drawPreview(out);
 		} catch {
 			// the preview is cosmetic; the frame still goes out
 		}
-		pipeline.pushFrame(out);
+		(pipeline as PipelineLike).pushFrame(out);
+	};
+
+	// Never the raw frame (fail-closed): no result, no frame. The result
+	// comes back later and goes out only if frames still go out composited
+	// through the same processor and a pipeline; otherwise it is closed.
+	const composite = (frame: FrameLike) => {
+		// "composite" means the segmenter is ready, so it is held
+		const proc = held.segmenter as BackgroundProcessor;
+		const result = proc.process(frame, state.bg as CompositeMode);
+		frame.close?.();
+		const live = () =>
+			frameAction(state) === "composite" &&
+			held.segmenter === proc &&
+			pipeline !== null;
+		void result
+			.then((out) => {
+				if (!out) return;
+				if (live()) emit(out);
+				else out.close?.();
+			})
+			.catch(() => failNow("frames"));
+	};
+
+	const send = (frame: FrameLike) => {
+		const action = frameAction(state);
+		if (action === "drop" || !pipeline) return frame.close?.();
+		if (action === "composite") return composite(frame);
+		emit(frame);
 	};
 
 	const pump = async (res: SourceHandle) => {
@@ -307,61 +317,6 @@ export function createVideoSourceController(
 		setBackground: (mode) => dispatch({ kind: "setBackground", mode }),
 		leave: () => dispatch({ kind: "leave" }),
 		requestKeyframe: () => pipeline?.requestKeyframe(),
-	};
-}
-
-export type BackgroundDeps = {
-	loadImage: () => Promise<TexImageSource>;
-	loadSegmenter: () => Promise<{
-		segment(frame: never, timestampMs: number): SegmentMask | undefined;
-		close(): void;
-	}>;
-	createCompositor: (
-		background: TexImageSource,
-	) => Pick<BackgroundCompositor, "render" | "close">;
-	/** The compositor's canvas as a new frame at `timestamp` (µs). */
-	snapshot: (timestamp: number) => FrameLike;
-	onContextLost: (cb: () => void) => void;
-};
-
-/** Segmenter + compositor as one BackgroundProcessor. A frame without a
- * mask, a throwing segment/render, or a lost WebGL context yields no frame;
- * a lost context also reports onFail. */
-export async function loadBackgroundProcessor(
-	deps: BackgroundDeps,
-	onFail: () => void,
-): Promise<BackgroundProcessor> {
-	const image = await deps.loadImage();
-	const seg = await deps.loadSegmenter();
-	let comp: Pick<BackgroundCompositor, "render" | "close">;
-	try {
-		comp = deps.createCompositor(image);
-	} catch (err) {
-		seg.close();
-		throw err;
-	}
-	let lost = false;
-	deps.onContextLost(() => {
-		lost = true;
-		onFail();
-	});
-	return {
-		process(frame, mode) {
-			if (lost) return null;
-			const t = frame.timestamp ?? 0;
-			const m = seg.segment(frame as never, t / 1000);
-			if (!m?.mask) return null;
-			comp.render(
-				frame as VideoFrame,
-				{ data: m.mask, width: m.width, height: m.height },
-				mode,
-			);
-			return deps.snapshot(t);
-		},
-		stop() {
-			comp.close();
-			seg.close();
-		},
 	};
 }
 

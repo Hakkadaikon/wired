@@ -5,7 +5,6 @@ import {
 	type FrameLike,
 	frameStep,
 	isStale,
-	loadBackgroundProcessor,
 	playLoopedVideo,
 	type SourceHandle,
 	type VideoSourceDeps,
@@ -90,7 +89,7 @@ function setup(over: Partial<VideoSourceDeps> = {}) {
 			readable: { getReader: () => (track as Track).reader },
 		}),
 		loadBackground: vi.fn(async () => ({
-			process: (f: FrameLike) => ({
+			process: async (f: FrameLike) => ({
 				name: `comp(${(f as { name: string }).name})`,
 				timestamp: 0,
 				close: vi.fn(),
@@ -145,7 +144,7 @@ describe("videoSourceController", () => {
 		expect(t.pushed()).toEqual([]);
 		expect(raw.close).toHaveBeenCalled();
 		seg.resolve({
-			process: (f) => ({
+			process: async (f) => ({
 				name: `comp(${(f as { name: string }).name})`,
 				timestamp: 0,
 			}),
@@ -227,7 +226,7 @@ describe("videoSourceController", () => {
 	it("off unpublishes and stops the track, the pipeline and the segmenter", async () => {
 		const stop = vi.fn();
 		const t = setup({
-			loadBackground: vi.fn(async () => ({ process: () => null, stop })),
+			loadBackground: vi.fn(async () => ({ process: async () => null, stop })),
 		});
 		t.ctl.toggle("camera");
 		t.ctl.setBackground("blur");
@@ -477,7 +476,7 @@ describe("videoSourceController", () => {
 		t.ctl.setBackground("blur");
 		t.ctl.leave();
 		const stop = vi.fn();
-		seg.resolve({ process: () => null, stop });
+		seg.resolve({ process: async () => null, stop });
 		await flush();
 		expect(stop).toHaveBeenCalled();
 	});
@@ -488,7 +487,7 @@ describe("videoSourceController", () => {
 		const t = setup({
 			loadBackground: vi.fn(async (onFail: () => void) => {
 				fail = onFail;
-				return { process: () => ({ name: "comp", timestamp: 0 }), stop };
+				return { process: async () => ({ name: "comp", timestamp: 0 }), stop };
 			}),
 		});
 		t.ctl.toggle("camera");
@@ -508,7 +507,7 @@ describe("videoSourceController", () => {
 			loadBackground: vi.fn(async (onFail: () => void) => {
 				fail = onFail;
 				return {
-					process: () => ({ name: "comp", timestamp: 0 }),
+					process: async () => ({ name: "comp", timestamp: 0 }),
 					stop: vi.fn(),
 				};
 			}),
@@ -532,7 +531,7 @@ describe("videoSourceController", () => {
 			loadBackground: vi.fn(async (onFail: () => void) => {
 				fail = onFail;
 				return {
-					process: () => ({ name: "comp", timestamp: 0 }),
+					process: async () => ({ name: "comp", timestamp: 0 }),
 					stop: vi.fn(),
 				};
 			}),
@@ -577,7 +576,7 @@ describe("videoSourceController", () => {
 		await flush();
 		expect(t.deps.drawPreview).not.toHaveBeenCalled();
 		seg.resolve({
-			process: (f) => ({
+			process: async (f) => ({
 				name: `comp(${(f as { name: string }).name})`,
 				timestamp: 0,
 			}),
@@ -617,7 +616,7 @@ describe("videoSourceController pacing at FRAME_RATE", () => {
 	// Pushes camera frames `stepMs` apart (from t=0) and returns how many
 	// reached the processor and the pipeline, and the frames.
 	async function paced(n: number, stepMs: number) {
-		const process = vi.fn((f: FrameLike) => f);
+		const process = vi.fn(async (f: FrameLike) => f);
 		const t = setup({
 			loadBackground: vi.fn(async () => ({ process, stop: vi.fn() })),
 		});
@@ -755,124 +754,96 @@ describe("videoSourceController late completions", () => {
 	});
 });
 
-describe("loadBackgroundProcessor (fail-closed per frame)", () => {
-	function bg(over: {
-		segment?: () => unknown;
-		render?: () => void;
-		createCompositor?: () => never;
-	}) {
-		const comp = {
-			render: vi.fn((..._args: unknown[]) => over.render?.()),
-			close: vi.fn(),
-		};
-		const seg = {
-			segment: vi.fn(
-				over.segment ??
-					(() => ({ mask: new Uint8Array(4), width: 2, height: 2 })),
-			),
-			close: vi.fn(),
-		};
-		let lost = () => {};
-		const onFail = vi.fn();
-		const load = () =>
-			loadBackgroundProcessor(
-				{
-					loadImage: async () => ({}) as TexImageSource,
-					loadSegmenter: async () => seg as never,
-					createCompositor: over.createCompositor ?? (() => comp),
-					snapshot: (t) => ({ name: `snap@${t}`, timestamp: t }),
-					onContextLost: (cb) => {
-						lost = cb;
-					},
-				},
-				onFail,
-			);
-		return { comp, seg, load, onFail, lose: () => lost() };
-	}
-
-	// Drives a controller with an image background backed by `b` and returns
-	// what was pushed for one camera frame.
-	async function pushOne(b: ReturnType<typeof bg>) {
-		const t = setup({ loadBackground: () => b.load() });
+// The worker's composited frame comes back later; it goes out only if the
+// frame would still go out composited through the same processor.
+describe("videoSourceController async background results", () => {
+	async function inFlight(over: Partial<VideoSourceDeps> = {}) {
+		const results: ReturnType<typeof deferred<FrameLike | null>>[] = [];
+		const procs: { stop: () => void }[] = [];
+		const t = setup({
+			loadBackground: vi.fn(async () => {
+				const p = {
+					process: vi.fn(() => {
+						results.push(deferred<FrameLike | null>());
+						return (results.at(-1) as (typeof results)[0]).promise;
+					}),
+					stop: vi.fn(),
+				};
+				procs.push(p);
+				return p;
+			}),
+			...over,
+		});
 		t.ctl.toggle("camera");
 		t.ctl.setBackground("image");
 		await flush();
-		const f = frame("c1");
-		t.camera.push(f);
+		const raw = frame("c1");
+		t.camera.push(raw);
 		await flush();
-		return { t, f };
+		const comp = { name: "comp", timestamp: 0, close: vi.fn() };
+		const finish = async () => {
+			results[0].resolve(comp);
+			await flush();
+		};
+		return { t, raw, comp, finish, procs, results };
 	}
 
-	it("segments, composites and snapshots at the frame's timestamp", async () => {
-		const b = bg({});
-		const { t } = await pushOne(b);
-		expect(b.seg.segment).toHaveBeenCalledWith(expect.anything(), 1);
-		expect(b.comp.render.mock.calls[0][2]).toBe("image");
-		expect(t.pushed()).toEqual(["snap@1000"]);
+	it("the input is closed at once; the result is previewed and pushed when it comes back", async () => {
+		const { t, raw, finish } = await inFlight();
+		expect(raw.close).toHaveBeenCalled();
+		expect(t.pushed()).toEqual([]);
+		await finish();
+		expect(t.pushed()).toEqual(["comp"]);
+		expect(t.deps.drawPreview).toHaveBeenCalledOnce();
 	});
 
-	it("a frame without a timestamp is segmented and snapshotted at 0", async () => {
-		const b = bg({});
-		const proc = await b.load();
-		const out = proc.process({ close: vi.fn() }, "blur");
-		expect(b.seg.segment).toHaveBeenCalledWith(expect.anything(), 0);
-		expect(out).toEqual({ name: "snap@0", timestamp: 0 });
+	it.each([
+		[
+			"the source was turned off",
+			(t: ReturnType<typeof setup>) => t.ctl.toggle("camera"),
+		],
+		[
+			"the background became none",
+			(t: ReturnType<typeof setup>) => t.ctl.setBackground("none"),
+		],
+		["the controller left", (t: ReturnType<typeof setup>) => t.ctl.leave()],
+	])("a result arriving after %s is closed, not pushed", async (_, move) => {
+		const { t, comp, finish } = await inFlight();
+		move(t);
+		await finish();
+		expect(comp.close).toHaveBeenCalled();
+		expect(t.pushed()).toEqual([]);
 	});
 
-	it("segment throws: nothing is pushed", async () => {
-		const b = bg({
-			segment: () => {
-				throw new Error("wasm");
-			},
+	it("no result (no mask, busy worker) pushes nothing", async () => {
+		const { t, results } = await inFlight();
+		results[0].resolve(null);
+		await flush();
+		expect(t.pushed()).toEqual([]);
+		expect(t.deps.drawPreview).not.toHaveBeenCalled();
+	});
+
+	it("a result from a processor since replaced is closed", async () => {
+		const { t, comp, finish, procs } = await inFlight();
+		t.ctl.setBackground("none");
+		t.ctl.setBackground("blur");
+		await flush();
+		expect(procs).toHaveLength(2);
+		await finish();
+		expect(comp.close).toHaveBeenCalled();
+		expect(t.pushed()).toEqual([]);
+	});
+
+	it("a pushFrame that throws on a composited frame turns the source off with a frames error", async () => {
+		const { t, finish } = await inFlight();
+		t.pipeline.pushFrame.mockImplementation(() => {
+			throw new Error("encoder closed");
 		});
-		const { t, f } = await pushOne(b);
-		expect(t.pushed()).toEqual([]);
-		expect(f.close).toHaveBeenCalled();
-	});
-
-	it("segment returns no mask: nothing is pushed", async () => {
-		const b = bg({ segment: () => undefined });
-		const { t } = await pushOne(b);
-		expect(t.pushed()).toEqual([]);
-		expect(b.comp.render).not.toHaveBeenCalled();
-	});
-
-	it("render throws: nothing is pushed", async () => {
-		const b = bg({
-			render: () => {
-				throw new Error("gl");
-			},
+		await finish();
+		expect(t.view()).toMatchObject({
+			source: "off",
+			error: "Video frames stopped",
 		});
-		const { t } = await pushOne(b);
-		expect(t.pushed()).toEqual([]);
-	});
-
-	it("compositor creation fails: the load fails (segmenterFailed), the segmenter is closed, nothing is pushed", async () => {
-		const b = bg({
-			createCompositor: () => {
-				throw new Error("WebGL2 unavailable");
-			},
-		});
-		await expect(b.load()).rejects.toThrow("WebGL2");
-		expect(b.seg.close).toHaveBeenCalled();
-		const { t } = await pushOne(b);
-		expect(t.pushed()).toEqual([]);
-		expect(t.view()?.error).toBe("Background effect could not be loaded");
-	});
-
-	it("a lost WebGL context reports failure and withholds frames", async () => {
-		const b = bg({});
-		const p = await b.load();
-		b.lose();
-		expect(b.onFail).toHaveBeenCalled();
-		expect(p.process({ timestamp: 0 }, "blur")).toBeNull();
-	});
-
-	it("stop closes the compositor and the segmenter", async () => {
-		const b = bg({});
-		(await b.load()).stop();
-		expect(b.comp.close).toHaveBeenCalled();
-		expect(b.seg.close).toHaveBeenCalled();
 	});
 });
 

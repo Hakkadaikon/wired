@@ -217,7 +217,7 @@ Biome の設定は `frontend/biome.json` にある。recommended のルールに
 | 項目 | 動作 |
 |---|---|
 | Camera | ブラウザーの既定のカメラを送る |
-| Background | `None`、`Blur`、`Image`。MediaPipe の selfie segmenter で人物を切り出し、アプリの WebGL2 のシェーダーで、ぼかしたフレームか同梱の画像に重ねてからエンコードする |
+| Background | `None`、`Blur`、`Image`。ページとは別の Web Worker の中で、MediaPipe の selfie segmenter で人物を切り出し、アプリの WebGL2 のシェーダーで、ぼかしたフレームか同梱の画像に重ねてからエンコードする |
 | Video file | 同梱の mp4(または選んだローカルの mp4)を、カメラの代わりにループで送る。映像だけを送り、音声は送らず再生もしない |
 
 背景を変えてもカメラは再起動しない。背景を選んでいるときは、合成したフレームだけを送る。segmenter の読み込み中や切り出しの失敗時は、フレームを送らない。

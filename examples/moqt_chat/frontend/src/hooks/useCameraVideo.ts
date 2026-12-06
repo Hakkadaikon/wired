@@ -4,14 +4,13 @@
 // CAMERA_TRACK, its receive side (cameraReceiver.ts -> camera tiles) and
 // the send-side source controller (videoSourceController.ts) wired to real
 // browser APIs -- the default camera, a looped muted <video> for the mp4,
-// MediaPipe + the WebGL compositor for the background, and the
+// a worker (background.worker.ts) for the background, and the
 // screen-share encoder pipeline. Assets come from the app's own base path
 // (next.config.ts), the same way noiseSuppressor's worklet does. A failure
 // of our own source stays in the store's video error, never in chat, voice
 // or screen sharing; a peer's undecodable camera only goes to the console.
 
 import { useCallback, useRef } from "react";
-import { createBackgroundCompositor } from "@/lib/backgroundCompositor";
 import { createCameraReceiver } from "@/lib/cameraReceiver";
 import {
 	CANDIDATE_PARTICIPANT_IDS,
@@ -21,7 +20,6 @@ import { CAMERA_TRACK, MoqtScreenClient } from "@/lib/moqtScreenClient";
 import type { SubgroupHeader } from "@/lib/moqtWire";
 import { startScreenSharePipeline } from "@/lib/screenSharePipeline";
 import { type DrawableFrame, drawFrameInto } from "@/lib/screenTileSize";
-import { loadSegmenter } from "@/lib/segmenter";
 import {
 	CAMERA_LOST_TEXT,
 	dropCapture,
@@ -29,39 +27,30 @@ import {
 } from "@/lib/videoHandover";
 import {
 	createVideoSourceController,
-	loadBackgroundProcessor,
 	playLoopedVideo,
 	type VideoElementLike,
 	type VideoSourceController,
 	type VideoSourceDeps,
 } from "@/lib/videoSourceController";
 import type { BackgroundMode } from "@/lib/videoSourceMachine";
+import {
+	createWorkerBackgroundProcessor,
+	type WorkerLike,
+} from "@/lib/workerBackgroundProcessor";
 import { useMoqtChatStore } from "@/stores/moqtChatStore";
 
 const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 
-/* v8 ignore start -- browser-only (Image.decode, OffscreenCanvas, VideoFrame, MediaPipe wasm): e2e s22-camera runs it */
-async function loadImage(url: string): Promise<HTMLImageElement> {
-	const img = new Image();
-	img.src = url;
-	await img.decode();
-	return img;
-}
-
+/* v8 ignore start -- browser-only (Worker): e2e s35/s22-camera run it */
 function loadBrowserBackground(onFail: () => void) {
-	const canvas = new OffscreenCanvas(1, 1);
-	return loadBackgroundProcessor(
-		{
-			loadImage: () => loadImage(`${BASE_PATH}/backgrounds/default.jpg`),
-			loadSegmenter: async () =>
-				loadSegmenter({
-					vision: await import("@mediapipe/tasks-vision"),
-					basePath: BASE_PATH,
-				}),
-			createCompositor: (bg) => createBackgroundCompositor(canvas, bg),
-			snapshot: (timestamp) => new VideoFrame(canvas, { timestamp }),
-			onContextLost: (cb) => canvas.addEventListener("webglcontextlost", cb),
-		},
+	// Classic, not module: Turbopack's worker bootstrap loads its chunks
+	// with importScripts, which a module worker does not have.
+	const worker = new Worker(
+		new URL("../lib/background.worker.ts", import.meta.url),
+	);
+	return createWorkerBackgroundProcessor(
+		worker as unknown as WorkerLike,
+		{ basePath: BASE_PATH, imageUrl: `${BASE_PATH}/backgrounds/default.jpg` },
 		onFail,
 	);
 }
