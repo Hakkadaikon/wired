@@ -66,6 +66,7 @@ function fakeWebTransport(opts: { maxDatagramSize?: number } = {}) {
 			? undefined
 			: {
 					maxDatagramSize: opts.maxDatagramSize,
+					outgoingMaxAge: null as number | null,
 					writable: {
 						getWriter: () => ({
 							write: async (chunk: Uint8Array) => {
@@ -180,6 +181,20 @@ describe("MoqtVoiceClient.sendOpusFrame", () => {
 		expect(d.objectId).toBe(1n);
 		// payload keeps the stream path's exact shape: seq u16 BE + opus
 		expect(Array.from(d.payload)).toEqual([0, 1, 4, 5]);
+	});
+
+	// Unset, Chrome expired ~99 % of voice datagrams behind a congested video
+	// uplink (s34 at 300 kbps): the age must be set before the first send.
+	it("sets the outgoing datagram max age to 100 ms before the first datagram", async () => {
+		const wt = fakeWebTransport({ maxDatagramSize: 1200 });
+		const client = new MoqtVoiceClient(fakeChatClient(wt), {
+			onOpusFrame: vi.fn(),
+		});
+		await client.publishAudioTrack();
+
+		await client.sendOpusFrame(new Uint8Array([1]));
+
+		expect(wt.webTransport.datagrams.outgoingMaxAge).toBe(100);
 	});
 
 	it("falls back to the uni-stream path when the frame exceeds maxDatagramSize", async () => {

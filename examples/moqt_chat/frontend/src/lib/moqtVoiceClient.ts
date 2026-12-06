@@ -41,6 +41,12 @@ import { voiceTap } from "./voiceTap";
 
 const AUDIO_ALIAS_OFFSET = BigInt(CANDIDATE_PARTICIPANT_IDS.length);
 
+// With outgoingMaxAge unset, ~99 % of voice datagrams queued behind a
+// video-filled congestion window never reached the hub (s34, 300 kbps
+// uplink: 0.1-0.5 % delivered; 68 % with this set). 100 ms lets them wait
+// for a send slot and matches the playback backlog cap (playbackSink.ts).
+export const VOICE_DATAGRAM_MAX_AGE_MS = 100;
+
 export function ownAudioTrackAlias(localId: string): bigint {
 	return ownTrackAlias(localId) + AUDIO_ALIAS_OFFSET;
 }
@@ -131,7 +137,10 @@ export class MoqtVoiceClient {
 		});
 		const max = wt.datagrams?.maxDatagramSize;
 		if (max !== undefined && datagram.length <= max) {
-			this.#datagramWriter ??= wt.datagrams.writable.getWriter();
+			if (!this.#datagramWriter) {
+				wt.datagrams.outgoingMaxAge = VOICE_DATAGRAM_MAX_AGE_MS;
+				this.#datagramWriter = wt.datagrams.writable.getWriter();
+			}
 			await this.#datagramWriter.write(datagram);
 			return;
 		}
