@@ -8,7 +8,13 @@
 // stale, it is stopped right there, otherwise it moves into `held`.
 
 import type { BackgroundMode as CompositeMode } from "./backgroundCompositor";
-import { FRAME_RATE } from "./screenSharePipeline";
+import {
+	FPS_START,
+	type FpsState,
+	fpsInit,
+	fpsSample,
+} from "./frameRateControl";
+import { videoSet } from "./screenTap";
 import {
 	type BackgroundMode,
 	frameAction,
@@ -22,7 +28,10 @@ import {
 } from "./videoSourceMachine";
 
 export type FrameLike = { close?: () => void; timestamp?: number };
-type TrackLike = { stop: () => void };
+type TrackLike = {
+	stop: () => void;
+	applyConstraints?: (c: { frameRate: { ideal: number } }) => Promise<void>;
+};
 type ProcessorLike = {
 	readable: {
 		getReader: () => { read: () => Promise<{ value: unknown; done: boolean }> };
@@ -40,7 +49,8 @@ export type BackgroundProcessor = {
 };
 
 export type PipelineLike = {
-	pushFrame: (frame: FrameLike) => void;
+	/** True: dropped, the encoder or send path is backed up. */
+	pushFrame: (frame: FrameLike) => boolean;
 	requestKeyframe: () => void;
 	stop: () => void;
 };
@@ -115,13 +125,11 @@ export function isStale(
 	);
 }
 
-const PERIOD_US = 1_000_000 / FRAME_RATE;
-
-/** One pump's pacing at FRAME_RATE on the frame timestamp (µs), so a
- * camera ignoring the constraint is not processed at 30 fps. Keeps a
+/** One pump's pacing at the current `fps()` on the frame timestamp (µs),
+ * so a camera ignoring the constraint is not processed faster. Keeps a
  * cadence (`next += period`) so a jittery 10 fps source is not halved; the
  * first frame and a backwards timestamp (file loop) restart it. */
-function createPacer(): (frame: FrameLike) => boolean {
+function createPacer(fps: () => number): (frame: FrameLike) => boolean {
 	let last = Number.POSITIVE_INFINITY;
 	let next = 0;
 	return (frame) => {
@@ -129,9 +137,40 @@ function createPacer(): (frame: FrameLike) => boolean {
 		if (ts < last) next = ts;
 		last = ts;
 		if (ts < next) return false;
-		next = Math.max(next + PERIOD_US, ts);
+		next = Math.max(next + 1_000_000 / fps(), ts);
 		return true;
 	};
+}
+
+/** frameRateControl's sample window. */
+const SAMPLE_MS = 1000;
+type Window = { start: number; dropped: number; busyMs: number; n: number };
+const freshWindow = (): Window => ({
+	start: performance.now(),
+	dropped: 0,
+	busyMs: 0,
+	n: 0,
+});
+
+/** Once per SAMPLE_MS: the window's drops and mean worker round trip (0
+ * with no background) step the rate, and `win` starts over; the capture
+ * follows (ideal only, the pacer stays the guard). */
+function adaptRate(rate: FpsState, track: TrackLike, win: Window): FpsState {
+	const now = performance.now();
+	if (now - win.start < SAMPLE_MS) return rate;
+	const busyMs = win.busyMs / Math.max(1, win.n);
+	const next = fpsSample(rate, { busyMs, dropped: win.dropped }, now);
+	Object.assign(win, freshWindow());
+	if (next.fps === rate.fps) return next;
+	videoSet("camera.fps", next.fps);
+	// Never below FPS_START: a busy worker takes the first frame after it
+	// frees up, and a 5 fps capture would make it wait on a 200 ms grid.
+	void track
+		.applyConstraints?.({
+			frameRate: { ideal: Math.max(next.fps, FPS_START) },
+		})
+		.catch(() => {});
+	return next;
 }
 
 export function createVideoSourceController(
@@ -142,6 +181,12 @@ export function createVideoSourceController(
 	// Bumped by unpublish: a pipeline start begun before it is stale.
 	let pubSeq = 0;
 	const held: Partial<Record<Source, Resource>> = {};
+	// Processors holding a frame: frames for one meanwhile are closed.
+	const busy = new Set<BackgroundProcessor>();
+	const workerBusy = () =>
+		frameAction(state) === "composite" &&
+		busy.has(held.segmenter as BackgroundProcessor);
+	const win = freshWindow();
 
 	const dispatch = (e: VideoSourceEvent) => {
 		const r = step(state, e);
@@ -192,7 +237,7 @@ export function createVideoSourceController(
 	const startCamera = async (): Promise<SourceHandle> => {
 		// ideal only: a mandatory max fails some cameras (OverconstrainedError)
 		const media = await deps.getUserMedia({
-			video: { frameRate: { ideal: FRAME_RATE } },
+			video: { frameRate: { ideal: FPS_START } },
 			audio: false,
 		});
 		const track = media.getVideoTracks()[0];
@@ -260,7 +305,7 @@ export function createVideoSourceController(
 		} catch {
 			// the preview is cosmetic; the frame still goes out
 		}
-		(pipeline as PipelineLike).pushFrame(out);
+		if ((pipeline as PipelineLike).pushFrame(out)) win.dropped++;
 	};
 
 	// Never the raw frame (fail-closed): no result, no frame. The result
@@ -269,6 +314,8 @@ export function createVideoSourceController(
 	const composite = (frame: FrameLike) => {
 		// "composite" means the segmenter is ready, so it is held
 		const proc = held.segmenter as BackgroundProcessor;
+		busy.add(proc);
+		const t0 = performance.now();
 		const result = proc.process(frame, state.bg as CompositeMode);
 		frame.close?.();
 		const live = () =>
@@ -276,6 +323,11 @@ export function createVideoSourceController(
 			held.segmenter === proc &&
 			pipeline !== null;
 		void result
+			.finally(() => {
+				busy.delete(proc);
+				win.busyMs += performance.now() - t0;
+				win.n++;
+			})
 			.then((out) => {
 				if (!out) return;
 				if (live()) emit(out);
@@ -294,7 +346,10 @@ export function createVideoSourceController(
 	const pump = async (res: SourceHandle) => {
 		const reader = deps.makeProcessor(res.track).readable.getReader();
 		const isHeld = () => held.camera === res || held.file === res;
-		const due = createPacer();
+		let rate = fpsInit(performance.now());
+		Object.assign(win, freshWindow());
+		videoSet("camera.fps", rate.fps);
+		const due = createPacer(() => rate.fps);
 		for (;;) {
 			const { value, done } = await reader.read();
 			const frame = value as FrameLike;
@@ -302,7 +357,10 @@ export function createVideoSourceController(
 			if (next === "fail") throw new Error("source ended");
 			if (next === "end") return;
 			if (next === "close") return frame.close?.();
-			if (due(frame)) send(frame);
+			rate = adaptRate(rate, res.track, win);
+			// A busy worker closes the frame before the pacer, so the cadence
+			// is not used up and the first frame after it frees goes through.
+			if (!workerBusy() && due(frame)) send(frame);
 			else frame.close?.();
 		}
 	};

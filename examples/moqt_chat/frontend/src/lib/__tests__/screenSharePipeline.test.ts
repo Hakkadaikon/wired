@@ -44,6 +44,7 @@ function fakeGetDisplayMedia(track: Track) {
 // (task brief: "so you don't need real video frames").
 function fakeEncoder(chunkByteLength: number) {
 	let outputCb: ((chunk: unknown, metadata: unknown) => void) | null = null;
+	let errorCb: (e: unknown) => void = () => {};
 	const configureCalls: unknown[] = [];
 	const encodeCalls: { frame: unknown; opts: unknown }[] = [];
 	let closed = false;
@@ -55,6 +56,7 @@ function fakeEncoder(chunkByteLength: number) {
 		},
 	) {
 		outputCb = init.output;
+		errorCb = init.error;
 		return {
 			configure: vi.fn((config: unknown) => configureCalls.push(config)),
 			encode: vi.fn((frame: unknown, opts: unknown) => {
@@ -76,7 +78,13 @@ function fakeEncoder(chunkByteLength: number) {
 			}),
 		};
 	});
-	return { ctor, configureCalls, encodeCalls, isClosed: () => closed };
+	return {
+		ctor,
+		configureCalls,
+		encodeCalls,
+		isClosed: () => closed,
+		fail: (e: unknown) => errorCb(e),
+	};
 }
 
 // Lets the previous frame's send settle, as the ~100 ms between real
@@ -431,11 +439,12 @@ describe("screenSharePipeline", () => {
 		};
 		instance.encodeQueueSize = 3;
 		const frame = fakeFrame();
-		pipeline.pushFrame(frame);
+		// true: dropped (the camera's frame rate control counts it)
+		expect(pipeline.pushFrame(frame)).toBe(true);
 		expect(encoder.encodeCalls.length).toBe(0);
 		expect(frame.close).toHaveBeenCalledTimes(1);
 		instance.encodeQueueSize = 2;
-		pipeline.pushFrame(fakeFrame());
+		expect(pipeline.pushFrame(fakeFrame())).toBe(false);
 		expect(encoder.encodeCalls.length).toBe(1);
 	});
 
@@ -452,7 +461,7 @@ describe("screenSharePipeline", () => {
 		pipeline.pushFrame(fakeFrame()); // sending
 		pipeline.pushFrame(fakeFrame()); // queued behind it
 		const frame = fakeFrame();
-		pipeline.pushFrame(frame);
+		expect(pipeline.pushFrame(frame)).toBe(true);
 		expect(encoder.encodeCalls.length).toBe(2);
 		expect(frame.close).toHaveBeenCalledTimes(1);
 		for (let i = 0; i < 2; i++) {
@@ -462,6 +471,35 @@ describe("screenSharePipeline", () => {
 		await new Promise((r) => setTimeout(r, 0));
 		pipeline.pushFrame(fakeFrame());
 		expect(encoder.encodeCalls.length).toBe(3);
+	});
+
+	it("a refused getDisplayMedia goes to onError and rejects", async () => {
+		const onError = vi.fn();
+		const err = new Error("denied");
+		await expect(
+			startScreenSharePipeline({
+				getDisplayMedia: vi.fn(async () => {
+					throw err;
+				}),
+				VideoEncoderCtor: fakeEncoder(10).ctor as never,
+				sendVideoChunk: vi.fn(),
+				onError,
+			}),
+		).rejects.toBe(err);
+		expect(onError).toHaveBeenCalledWith(err);
+	});
+
+	it("an encoder error goes to onEncodeError", async () => {
+		const encoder = fakeEncoder(10);
+		const onEncodeError = vi.fn();
+		await startScreenSharePipeline({
+			getDisplayMedia: fakeGetDisplayMedia(fakeTrack()),
+			VideoEncoderCtor: encoder.ctor as never,
+			sendVideoChunk: vi.fn(),
+			onEncodeError,
+		});
+		encoder.fail("boom");
+		expect(onEncodeError).toHaveBeenCalledWith("boom");
 	});
 
 	it("stops the encoder and sending when the captured track fires 'ended'", async () => {

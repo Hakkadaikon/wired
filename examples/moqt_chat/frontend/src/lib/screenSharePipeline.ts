@@ -50,7 +50,8 @@ const CAPTURE_HEIGHT = 1080;
 // Encoder size until the first frame reports its own.
 const DEFAULT_WIDTH = 1280;
 const DEFAULT_HEIGHT = 720;
-/** Encoder frame rate; the camera is captured and processed at it too. */
+/** Screen capture frame rate (the camera adapts its own,
+ * frameRateControl.ts). */
 export const FRAME_RATE = 10;
 const CODEC = "vp8";
 const MAX_CHUNK_BYTES = 480;
@@ -190,8 +191,9 @@ export type ScreenSharePipeline = {
 	/** Feeds one captured video frame to the encoder. Exposed so tests can
 	 * drive frames without a real MediaStreamTrackProcessor; production
 	 * wiring (Task 7) reads frames off the track the same way micPipeline.ts
-	 * reads audio frames off its processor. */
-	pushFrame: (frame: ScreenFrameLike) => void;
+	 * reads audio frames off its processor. True when the frame was dropped
+	 * because an encoder or the send path is backed up. */
+	pushFrame: (frame: ScreenFrameLike) => boolean;
 	/** Makes the next pushed frame a keyframe regardless of the cadence --
 	 * for when the send stream was reopened and the receiver needs to
 	 * resync (moqtScreenClient.ts's onStreamReset). */
@@ -395,7 +397,7 @@ export async function startScreenSharePipeline(
 			lastKeyframeAt = -Infinity;
 		},
 		pushFrame: (frame) => {
-			if (pipeline.stopped) return;
+			if (pipeline.stopped) return false;
 			const now = Date.now();
 			for (const lane of lanes) adapt(lane, bitrateTick(lane.rate, now));
 			const fed = activeLanes();
@@ -403,7 +405,7 @@ export async function startScreenSharePipeline(
 			// take is dropped for both, so they stay frame-aligned.
 			if (fed.some(backedUp)) {
 				frame.close?.();
-				return;
+				return true;
 			}
 			followFrameSize(frame);
 			const forceKeyframe = now - lastKeyframeAt >= KEYFRAME_INTERVAL_MS;
@@ -423,6 +425,7 @@ export async function startScreenSharePipeline(
 				lane.encoder.encode(frame, { keyFrame: forceKeyframe });
 			}
 			frame.close?.();
+			return false;
 		},
 	};
 

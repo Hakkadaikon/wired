@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import { FRAME_RATE } from "../screenSharePipeline";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FPS_START } from "../frameRateControl";
 import {
 	createVideoSourceController,
 	type FrameLike,
@@ -43,7 +43,7 @@ function fakeTrack() {
 
 type Track = ReturnType<typeof fakeTrack>;
 
-// Each setup() restarts the clock; frames are 100 ms (one FRAME_RATE
+// Each setup() restarts the clock; frames are 100 ms (one FPS_START
 // period) apart, so the pacing guard lets every one through.
 let clockUs = 1000;
 function frame(name: string, timestamp?: number) {
@@ -116,7 +116,7 @@ describe("videoSourceController", () => {
 		t.ctl.toggle("camera");
 		await flush();
 		expect(t.deps.getUserMedia).toHaveBeenCalledWith({
-			video: { frameRate: { ideal: FRAME_RATE } },
+			video: { frameRate: { ideal: FPS_START } },
 			audio: false,
 		});
 		expect(t.deps.publish).toHaveBeenCalledTimes(1);
@@ -396,7 +396,7 @@ describe("videoSourceController", () => {
 
 	it("a frame before the pipeline exists is closed, not pushed", async () => {
 		const p = deferred<{
-			pushFrame: () => void;
+			pushFrame: () => boolean;
 			requestKeyframe: () => void;
 			stop: () => void;
 		}>();
@@ -443,7 +443,7 @@ describe("videoSourceController", () => {
 
 	it("an off while the pipeline is starting stops that pipeline", async () => {
 		const p = deferred<{
-			pushFrame: () => void;
+			pushFrame: () => boolean;
 			requestKeyframe: () => void;
 			stop: () => void;
 		}>();
@@ -612,7 +612,7 @@ describe("videoSourceController", () => {
 });
 
 // Completions that arrive after the source moved on.
-describe("videoSourceController pacing at FRAME_RATE", () => {
+describe("videoSourceController pacing at FPS_START", () => {
 	// Pushes camera frames `stepMs` apart (from t=0) and returns how many
 	// reached the processor and the pipeline, and the frames.
 	async function paced(n: number, stepMs: number) {
@@ -631,7 +631,7 @@ describe("videoSourceController pacing at FRAME_RATE", () => {
 		return { t, frames, processed: process.mock.calls.length };
 	}
 
-	it("a 30 fps camera reaches the processor and pipeline at FRAME_RATE", async () => {
+	it("a 30 fps camera reaches the processor and pipeline at FPS_START", async () => {
 		const { t, frames, processed } = await paced(30, 33);
 		// 0, 99 (< 100: dropped) ... the cadence keeps every third frame
 		expect(processed).toBe(10);
@@ -640,7 +640,7 @@ describe("videoSourceController pacing at FRAME_RATE", () => {
 		for (const f of frames) expect(f.close).toHaveBeenCalled();
 	});
 
-	it("a camera at FRAME_RATE keeps every frame", async () => {
+	it("a camera at FPS_START keeps every frame", async () => {
 		const { processed } = await paced(10, 100);
 		expect(processed).toBe(10);
 	});
@@ -685,6 +685,163 @@ describe("videoSourceController pacing at FRAME_RATE", () => {
 		now.mockRestore();
 		expect(t.pushed()).toEqual(["a", "c"]);
 	});
+});
+
+// frameRateControl.ts driven from the pump: one sample per second of the
+// performance.now() clock, the pacer and the capture following the step.
+describe("videoSourceController adaptive frame rate", () => {
+	const taps = globalThis as { __wiredVideoCounters?: Record<string, number> };
+	let nowMs = 0;
+	const fps = () => taps.__wiredVideoCounters?.["camera.fps"];
+
+	beforeEach(() => {
+		nowMs = 0;
+		vi.spyOn(performance, "now").mockImplementation(() => nowMs);
+		taps.__wiredVideoCounters = {};
+	});
+	afterEach(() => {
+		vi.restoreAllMocks();
+		taps.__wiredVideoCounters = undefined;
+	});
+
+	// Camera frames every `stepMs` over [fromMs, toMs), one read each; the
+	// number that reached the pipeline.
+	async function feed(
+		t: ReturnType<typeof setup>,
+		fromMs: number,
+		toMs: number,
+		stepMs = 33,
+	) {
+		const before = t.pipeline.pushFrame.mock.calls.length;
+		for (let ms = fromMs; ms < toMs; ms += stepMs) {
+			nowMs = ms;
+			t.camera.push(frame(`c${ms}`, ms * 1000));
+			await flush();
+		}
+		return t.pipeline.pushFrame.mock.calls.length - before;
+	}
+
+	async function camera(over: Partial<VideoSourceDeps> = {}) {
+		const t = setup(over);
+		const applyConstraints = vi.fn(async () => {
+			throw new Error("OverconstrainedError");
+		});
+		Object.assign(t.camera, { applyConstraints });
+		t.ctl.toggle("camera");
+		await flush();
+		return { t, applyConstraints };
+	}
+
+	it("starts at 10 fps on the tap and asks the camera for it", async () => {
+		const { t } = await camera();
+		expect(fps()).toBe(10);
+		expect(t.deps.getUserMedia).toHaveBeenCalledWith({
+			video: { frameRate: { ideal: FPS_START } },
+			audio: false,
+		});
+		expect(await feed(t, 0, 1000)).toBe(10);
+	});
+
+	it("no drops and no background: steps up to 15 then 30, pacer and capture follow", async () => {
+		const { t, applyConstraints } = await camera();
+		// a 30 fps source, fed without gaps (each range ends on its step)
+		await feed(t, 0, 33 * 158); // 5214 ms
+		expect(fps()).toBe(15);
+		expect(applyConstraints).toHaveBeenLastCalledWith({
+			frameRate: { ideal: 15 },
+		});
+		// 2 s at 15 fps, +-1 for where the cadence falls
+		const at15 = await feed(t, 33 * 158, 33 * 218);
+		expect(Math.abs(at15 - 30)).toBeLessThanOrEqual(1);
+		await feed(t, 33 * 218, 33 * 318); // 10494 ms
+		expect(fps()).toBe(30);
+		// a rejected constraint keeps the source running
+		expect(t.view()).toMatchObject({ source: "camera", error: null });
+		const at30 = await feed(t, 33 * 318, 33 * 378);
+		expect(Math.abs(at30 - 60)).toBeLessThanOrEqual(1);
+	});
+
+	it("a frame the pipeline drops (backlog) steps down to 5 fps", async () => {
+		const t = setup();
+		t.pipeline.pushFrame.mockReturnValue(true);
+		t.ctl.toggle("camera");
+		await flush();
+		await feed(t, 0, 1100, 100);
+		expect(fps()).toBe(5);
+		expect(await feed(t, 1100, 3100, 100)).toBe(10);
+	});
+
+	it("stepping down to 5 fps keeps the capture at 10 fps", async () => {
+		const { t, applyConstraints } = await camera();
+		t.pipeline.pushFrame.mockReturnValue(true);
+		await feed(t, 0, 1100, 100);
+		expect(fps()).toBe(5);
+		// a slower capture would make a busy worker wait on a 200 ms grid
+		expect(applyConstraints).toHaveBeenLastCalledWith({
+			frameRate: { ideal: 10 },
+		});
+	});
+
+	it("a frame arriving while the worker is busy is closed, not counted", async () => {
+		const process = vi.fn(() => new Promise<FrameLike | null>(() => {}));
+		const { t } = await camera({
+			loadBackground: vi.fn(async () => ({ process, stop: vi.fn() })),
+		});
+		t.ctl.setBackground("image");
+		await flush();
+		const busy = frame("busy", 100_000);
+		t.camera.push(frame("c", 0));
+		t.camera.push(busy);
+		await flush();
+		await feed(t, 200, 1200, 100);
+		expect(process).toHaveBeenCalledOnce();
+		expect(busy.close).toHaveBeenCalled();
+		expect(fps()).toBe(10);
+	});
+
+	it("a busy frame does not use up the pacer's cadence", async () => {
+		const results: ReturnType<typeof deferred<FrameLike | null>>[] = [];
+		const process = vi.fn(() => {
+			results.push(deferred<FrameLike | null>());
+			return (results.at(-1) as (typeof results)[0]).promise;
+		});
+		const { t } = await camera({
+			loadBackground: vi.fn(async () => ({ process, stop: vi.fn() })),
+		});
+		t.ctl.setBackground("image");
+		await flush();
+		await feed(t, 0, 165); // c0 to the worker; c33..c132 while busy
+		nowMs = 140;
+		results[0].resolve(null);
+		await flush();
+		await feed(t, 165, 166);
+		// c132 did not move the cadence to 200 ms: the next frame goes through
+		expect(process.mock.calls.map((c) => (c as unknown[])[0])).toMatchObject([
+			{ name: "c0" },
+			{ name: "c165" },
+		]);
+	});
+
+	it.each([
+		[10, 15],
+		[40, 10],
+		[90, 5],
+	])(
+		"a %i ms worker round trip at 10 fps -> %i fps after 5 s",
+		async (busyMs, want) => {
+			const process = vi.fn(async (f: FrameLike) => {
+				nowMs += busyMs;
+				return f;
+			});
+			const { t } = await camera({
+				loadBackground: vi.fn(async () => ({ process, stop: vi.fn() })),
+			});
+			t.ctl.setBackground("image");
+			await flush();
+			await feed(t, 0, 5100, 100);
+			expect(fps()).toBe(want);
+		},
+	);
 });
 
 describe("videoSourceController late completions", () => {
