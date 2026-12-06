@@ -15,9 +15,10 @@ import { voiceTap } from "./voiceTap";
 // has fallen behind real time badly enough that catching up audibly (by
 // speeding up or padding) is worse than dropping the frame outright. The
 // backlog only shrinks on an underrun, so whatever sits under this cap stays
-// as latency for the rest of the session: 100 ms keeps a catch-up burst's
-// leftover under the quality lamp's 150 ms play-lag threshold.
-const MAX_LAG_S = 0.1;
+// as latency for the rest of the session: 140 ms keeps a catch-up burst's
+// leftover under the quality lamp's 150 ms play-lag threshold. 100 ms
+// skipped 2-7 % of frames on a real 4-window call (2026-12-07).
+const MAX_LAG_S = 0.14;
 // The playhead accumulates via repeated float addition (N * 20ms frame
 // duration), so a lag that is exactly at the cap in real seconds can land a
 // ULP to either side of it; round to microseconds before comparing so the

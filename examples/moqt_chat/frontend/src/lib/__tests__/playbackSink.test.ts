@@ -162,9 +162,9 @@ describe("createPlaybackSink", () => {
 		const { ctx } = fakeCtx();
 		const onLevel = vi.fn();
 		const sink = createPlaybackSink(ctx as never, { onLevel });
-		for (let i = 0; i < 6; i++)
+		for (let i = 0; i < 8; i++)
 			sink.play("peerA", fakeAudioData(0.02, 1) as never);
-		expect(onLevel).toHaveBeenCalledTimes(5);
+		expect(onLevel).toHaveBeenCalledTimes(7);
 	});
 
 	it("works with no onLevel dep (optional, no behavior change)", () => {
@@ -178,27 +178,27 @@ describe("createPlaybackSink", () => {
 });
 
 describe("createPlaybackSink lag cap", () => {
-	// Each frame is 0.02s; MAX_LAG_S is 0.1s, so the playhead sits exactly at
-	// the cap after 5 back-to-back frames (5 * 0.02 = 0.10, not > 0.10) and
-	// crosses it on the 6th (0.12 > 0.10).
-	it("does not skip the 5th back-to-back frame (playhead exactly at the cap)", () => {
+	// Each frame is 0.02s; MAX_LAG_S is 0.14s, so the playhead sits exactly at
+	// the cap after 7 back-to-back frames (7 * 0.02 = 0.14, not > 0.14) and
+	// crosses it on the 8th (0.16 > 0.14).
+	it("does not skip the 7th back-to-back frame (playhead exactly at the cap)", () => {
 		const { ctx, sources } = fakeCtx();
 		const sink = createPlaybackSink(ctx as never);
-		for (let i = 0; i < 5; i++)
+		for (let i = 0; i < 7; i++)
 			sink.play("peerA", fakeAudioData(0.02) as never);
-		expect(sources).toHaveLength(5);
+		expect(sources).toHaveLength(7);
 	});
 
-	it("skips the 6th back-to-back frame (playhead lag exceeds the cap)", () => {
+	it("skips the 8th back-to-back frame (playhead lag exceeds the cap)", () => {
 		const { ctx, sources } = fakeCtx();
 		const sink = createPlaybackSink(ctx as never);
 		let skippedFrame: ReturnType<typeof fakeAudioData> | undefined;
-		for (let i = 0; i < 6; i++) {
+		for (let i = 0; i < 8; i++) {
 			const frame = fakeAudioData(0.02);
-			if (i === 5) skippedFrame = frame;
+			if (i === 7) skippedFrame = frame;
 			sink.play("peerA", frame as never);
 		}
-		expect(sources).toHaveLength(5); // the 6th never scheduled a source
+		expect(sources).toHaveLength(7); // the 8th never scheduled a source
 		expect(skippedFrame?.close).toHaveBeenCalledTimes(1);
 	});
 
@@ -209,7 +209,7 @@ describe("createPlaybackSink lag cap", () => {
 			(e) => tapped.push(e);
 		try {
 			const sink = createPlaybackSink(ctx as never);
-			for (let i = 0; i < 6; i++)
+			for (let i = 0; i < 8; i++)
 				sink.play("peerA", fakeAudioData(0.02) as never);
 			expect(
 				tapped.some((e) => (e as { skipped?: boolean }).skipped === true),
@@ -226,7 +226,7 @@ describe("createPlaybackSink lag cap", () => {
 			(e) => tapped.push(e as { src?: string });
 		try {
 			const sink = createPlaybackSink(ctx as never);
-			for (let i = 0; i < 6; i++)
+			for (let i = 0; i < 8; i++)
 				sink.play("peerA", fakeAudioData(0.02) as never);
 			expect(tapped.every((e) => e.src === "peerA")).toBe(true);
 		} finally {
@@ -237,22 +237,22 @@ describe("createPlaybackSink lag cap", () => {
 	it("resumes scheduling once currentTime advances the lag back under the cap", () => {
 		const { ctx, sources } = fakeCtx();
 		const sink = createPlaybackSink(ctx as never);
-		for (let i = 0; i < 6; i++)
-			sink.play("peerA", fakeAudioData(0.02) as never); // 6th skipped
-		ctx.setCurrentTime(0.05); // lag now 0.05s, back under the 0.1s cap
+		for (let i = 0; i < 8; i++)
+			sink.play("peerA", fakeAudioData(0.02) as never); // 8th skipped
+		ctx.setCurrentTime(0.05); // lag now 0.05s, back under the 0.14s cap
 		sink.play("peerA", fakeAudioData(0.02) as never);
-		expect(sources).toHaveLength(6); // the resumed frame scheduled a source
+		expect(sources).toHaveLength(8); // the resumed frame scheduled a source
 	});
 
 	it("does not reset the playhead when a frame is skipped", () => {
 		const { ctx, sources } = fakeCtx();
 		const sink = createPlaybackSink(ctx as never);
-		for (let i = 0; i < 5; i++)
+		for (let i = 0; i < 7; i++)
 			sink.play("peerA", fakeAudioData(0.02) as never);
-		const playheadBeforeSkip = sources[4].startedAt[0] + 0.02;
-		sink.play("peerA", fakeAudioData(0.02) as never); // 6th: skipped
+		const playheadBeforeSkip = sources[6].startedAt[0] + 0.02;
+		sink.play("peerA", fakeAudioData(0.02) as never); // 8th: skipped
 		ctx.setCurrentTime(playheadBeforeSkip); // catch currentTime up to the unmoved playhead
 		sink.play("peerA", fakeAudioData(0.02) as never);
-		expect(sources[5].startedAt[0]).toBeCloseTo(playheadBeforeSkip, 5);
+		expect(sources[7].startedAt[0]).toBeCloseTo(playheadBeforeSkip, 5);
 	});
 });
