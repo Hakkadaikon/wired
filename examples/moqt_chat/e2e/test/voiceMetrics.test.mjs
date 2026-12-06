@@ -7,6 +7,7 @@ import {
 	sendBytesMean,
 	seqGapStats,
 	summarizeVoiceTrace,
+	windowDelivery,
 } from "../lib/voiceMetrics.mjs";
 
 // Tap event shape (voiceLoadTest.mjs installs the tap; all t share the
@@ -188,4 +189,36 @@ test("summarizeVoiceTrace: depth/plcCount/skippedCount default to sane empties",
 	assert.deepEqual(out.B.perSender, {});
 	assert.equal(out.B.skippedCount, 0);
 	assert.equal(out.B.playCount, 0);
+});
+
+// windowDelivery(sends, recvs, t0, t1): the sender's send taps and the
+// receiver's recv taps; frames sent in [t0, t1) and how many arrived.
+test("windowDelivery: ratio over sent seqs, duplicates once, per-second sent/recv", () => {
+	const sends = [0, 1, 2, 3, 4].map((seq) => ({
+		dir: "send",
+		seq,
+		t: 1000 + seq * 500, // seq 4 at t1: outside
+	}));
+	const recvs = [
+		{ dir: "recv", seq: 0, t: 1010 },
+		{ dir: "recv", seq: 0, t: 1020 }, // duplicate
+		{ dir: "recv", seq: 2, t: 2010 },
+		{ dir: "recv", seq: 9, t: 2020 }, // not sent in the window
+		{ dir: "recv", seq: 3, t: 3100 }, // late: in the ratio, not a bucket
+	];
+	const d = windowDelivery(sends, recvs, 1000, 3000);
+	assert.equal(d.sent, 4);
+	assert.equal(d.received, 3);
+	assert.equal(d.ratio, 0.75);
+	assert.deepEqual(d.sentPerSec, [2, 2]);
+	assert.deepEqual(d.recvPerSec, [1, 1]);
+});
+
+test("windowDelivery: sends outside the window are ignored, empty -> null ratio", () => {
+	const sends = [{ dir: "send", seq: 0, t: 500 }];
+	const recvs = [{ dir: "recv", seq: 0, t: 1500 }];
+	const d = windowDelivery(sends, recvs, 1000, 2000);
+	assert.equal(d.sent, 0);
+	assert.equal(d.ratio, null);
+	assert.deepEqual(d.recvPerSec, [0]);
 });

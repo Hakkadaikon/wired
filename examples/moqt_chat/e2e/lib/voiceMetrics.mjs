@@ -185,3 +185,32 @@ export function summarizeVoiceTrace(pagesEvents) {
 	}
 	return out;
 }
+
+const perSecond = (events, t0, t1) => {
+	const out = new Array(Math.ceil((t1 - t0) / 1000)).fill(0);
+	for (const e of events) out[Math.floor((e.t - t0) / 1000)]++;
+	return out;
+};
+
+// One sender's frames sent in [t0, t1) against what the receiver got of
+// them (each seq once, bucketed by arrival second; late arrivals past t1
+// count in the ratio but fall outside the buckets).
+export function windowDelivery(sends, recvs, t0, t1) {
+	const sent = sends.filter((e) => e.t >= t0 && e.t < t1);
+	const seqs = new Set(sent.map((e) => e.seq));
+	const got = new Map();
+	for (const e of recvs)
+		if (seqs.has(e.seq) && !got.has(e.seq)) got.set(e.seq, e);
+	const arrived = [...got.values()];
+	return {
+		sent: sent.length,
+		received: arrived.length,
+		ratio: sent.length === 0 ? null : arrived.length / sent.length,
+		sentPerSec: perSecond(sent, t0, t1),
+		recvPerSec: perSecond(
+			arrived.filter((e) => e.t < t1),
+			t0,
+			t1,
+		),
+	};
+}
