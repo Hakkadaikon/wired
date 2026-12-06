@@ -11,6 +11,7 @@ import type {
 	BackgroundCompositor,
 	BackgroundMode as CompositeMode,
 } from "./backgroundCompositor";
+import { FRAME_RATE } from "./screenSharePipeline";
 import type { SegmentMask } from "./segmenter";
 import {
 	type BackgroundMode,
@@ -55,7 +56,7 @@ export type VideoSourceView = {
 
 export type VideoSourceDeps = {
 	getUserMedia: (c: {
-		video: true;
+		video: { frameRate: { ideal: number } };
 		audio: false;
 	}) => Promise<{ getVideoTracks: () => TrackLike[] }>;
 	playFile: (url: string) => Promise<SourceHandle>;
@@ -117,6 +118,25 @@ export function isStale(
 	);
 }
 
+const PERIOD_US = 1_000_000 / FRAME_RATE;
+
+/** One pump's pacing at FRAME_RATE on the frame timestamp (µs), so a
+ * camera ignoring the constraint is not processed at 30 fps. Keeps a
+ * cadence (`next += period`) so a jittery 10 fps source is not halved; the
+ * first frame and a backwards timestamp (file loop) restart it. */
+function createPacer(): (frame: FrameLike) => boolean {
+	let last = Number.POSITIVE_INFINITY;
+	let next = 0;
+	return (frame) => {
+		const ts = frame.timestamp ?? performance.now() * 1000;
+		if (ts < last) next = ts;
+		last = ts;
+		if (ts < next) return false;
+		next = Math.max(next + PERIOD_US, ts);
+		return true;
+	};
+}
+
 export function createVideoSourceController(
 	deps: VideoSourceDeps,
 ): VideoSourceController {
@@ -173,7 +193,11 @@ export function createVideoSourceController(
 	};
 
 	const startCamera = async (): Promise<SourceHandle> => {
-		const media = await deps.getUserMedia({ video: true, audio: false });
+		// ideal only: a mandatory max fails some cameras (OverconstrainedError)
+		const media = await deps.getUserMedia({
+			video: { frameRate: { ideal: FRAME_RATE } },
+			audio: false,
+		});
 		const track = media.getVideoTracks()[0];
 		if (!track) throw new Error("no camera track");
 		return { track, stop: () => track.stop() };
@@ -260,6 +284,7 @@ export function createVideoSourceController(
 	const pump = async (res: SourceHandle) => {
 		const reader = deps.makeProcessor(res.track).readable.getReader();
 		const isHeld = () => held.camera === res || held.file === res;
+		const due = createPacer();
 		for (;;) {
 			const { value, done } = await reader.read();
 			const frame = value as FrameLike;
@@ -267,7 +292,8 @@ export function createVideoSourceController(
 			if (next === "fail") throw new Error("source ended");
 			if (next === "end") return;
 			if (next === "close") return frame.close?.();
-			send(frame);
+			if (due(frame)) send(frame);
+			else frame.close?.();
 		}
 	};
 

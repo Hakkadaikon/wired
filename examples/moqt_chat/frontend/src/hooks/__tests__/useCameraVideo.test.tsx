@@ -318,9 +318,10 @@ describe("useCameraVideo", () => {
 		started();
 		const getUserMedia = vi.fn();
 		vi.stubGlobal("navigator", { mediaDevices: { getUserMedia } });
-		sourceDeps().getUserMedia({ video: true, audio: false });
+		const c = { video: { frameRate: { ideal: 10 } }, audio: false } as const;
+		sourceDeps().getUserMedia(c);
 		vi.unstubAllGlobals();
-		expect(getUserMedia).toHaveBeenCalledWith({ video: true, audio: false });
+		expect(getUserMedia).toHaveBeenCalledWith(c);
 
 		const revoke = vi
 			.spyOn(URL, "revokeObjectURL")

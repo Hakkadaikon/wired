@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { FRAME_RATE } from "../screenSharePipeline";
 import {
 	createVideoSourceController,
 	type FrameLike,
@@ -43,7 +44,14 @@ function fakeTrack() {
 
 type Track = ReturnType<typeof fakeTrack>;
 
-const frame = (name: string) => ({ name, timestamp: 1000, close: vi.fn() });
+// Each setup() restarts the clock; frames are 100 ms (one FRAME_RATE
+// period) apart, so the pacing guard lets every one through.
+let clockUs = 1000;
+function frame(name: string, timestamp?: number) {
+	const ts = timestamp ?? clockUs;
+	if (timestamp === undefined) clockUs += 100_000;
+	return { name, timestamp: ts, close: vi.fn() };
+}
 
 function deferred<T>() {
 	let resolve!: (v: T) => void;
@@ -56,6 +64,7 @@ function deferred<T>() {
 }
 
 function setup(over: Partial<VideoSourceDeps> = {}) {
+	clockUs = 1000;
 	const camera = fakeTrack();
 	const file = fakeTrack();
 	const pipeline = {
@@ -108,7 +117,7 @@ describe("videoSourceController", () => {
 		t.ctl.toggle("camera");
 		await flush();
 		expect(t.deps.getUserMedia).toHaveBeenCalledWith({
-			video: true,
+			video: { frameRate: { ideal: FRAME_RATE } },
 			audio: false,
 		});
 		expect(t.deps.publish).toHaveBeenCalledTimes(1);
@@ -604,6 +613,81 @@ describe("videoSourceController", () => {
 });
 
 // Completions that arrive after the source moved on.
+describe("videoSourceController pacing at FRAME_RATE", () => {
+	// Pushes camera frames `stepMs` apart (from t=0) and returns how many
+	// reached the processor and the pipeline, and the frames.
+	async function paced(n: number, stepMs: number) {
+		const process = vi.fn((f: FrameLike) => f);
+		const t = setup({
+			loadBackground: vi.fn(async () => ({ process, stop: vi.fn() })),
+		});
+		t.ctl.toggle("camera");
+		t.ctl.setBackground("image");
+		await flush();
+		const frames = Array.from({ length: n }, (_, i) =>
+			frame(`c${i}`, i * stepMs * 1000),
+		);
+		for (const f of frames) t.camera.push(f);
+		await flush();
+		return { t, frames, processed: process.mock.calls.length };
+	}
+
+	it("a 30 fps camera reaches the processor and pipeline at FRAME_RATE", async () => {
+		const { t, frames, processed } = await paced(30, 33);
+		// 0, 99 (< 100: dropped) ... the cadence keeps every third frame
+		expect(processed).toBe(10);
+		expect(t.pushed()).toHaveLength(10);
+		expect(t.deps.drawPreview).toHaveBeenCalledTimes(10);
+		for (const f of frames) expect(f.close).toHaveBeenCalled();
+	});
+
+	it("a camera at FRAME_RATE keeps every frame", async () => {
+		const { processed } = await paced(10, 100);
+		expect(processed).toBe(10);
+	});
+
+	it("a backwards timestamp (file loop) is let through", async () => {
+		const t = setup();
+		t.ctl.toggle("file");
+		await flush();
+		for (const ts of [5_000_000, 5_033_000, 0, 33_000])
+			t.file.push(frame(`f${ts}`, ts));
+		await flush();
+		expect(t.pushed()).toEqual(["f5000000", "f0"]);
+	});
+
+	it("each source paces on its own: the file's first frame passes", async () => {
+		const t = setup();
+		t.ctl.toggle("camera");
+		await flush();
+		t.camera.push(frame("c", 1_000_000));
+		await flush();
+		t.ctl.toggle("file");
+		await flush();
+		t.file.push(frame("f", 1_050_000));
+		await flush();
+		expect(t.pushed()).toEqual(["c", "f"]);
+	});
+
+	it("a frame without a timestamp is paced by performance.now()", async () => {
+		const now = vi.spyOn(performance, "now");
+		const t = setup();
+		t.ctl.toggle("camera");
+		await flush();
+		for (const [name, ms] of [
+			["a", 0],
+			["b", 50],
+			["c", 100],
+		] as const) {
+			now.mockReturnValue(ms);
+			t.camera.push({ name, close: vi.fn() });
+			await flush();
+		}
+		now.mockRestore();
+		expect(t.pushed()).toEqual(["a", "c"]);
+	});
+});
+
 describe("videoSourceController late completions", () => {
 	it("an encode error while the next source is still coming turns it off; the late file is stopped", async () => {
 		let encodeError = () => {};

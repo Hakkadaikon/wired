@@ -50,7 +50,8 @@ const CAPTURE_HEIGHT = 1080;
 // Encoder size until the first frame reports its own.
 const DEFAULT_WIDTH = 1280;
 const DEFAULT_HEIGHT = 720;
-const FRAME_RATE = 10;
+/** Encoder frame rate; the camera is captured and processed at it too. */
+export const FRAME_RATE = 10;
 const CODEC = "vp8";
 const MAX_CHUNK_BYTES = 480;
 // A keyframe lets a late-joining/reassembling receiver resync; 2s is the
