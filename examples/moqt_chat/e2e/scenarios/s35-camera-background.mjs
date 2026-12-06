@@ -6,9 +6,12 @@
 // lateness, and the voice frames user1 hands to sendOpusFrame (voiceTap
 // "send").
 //
-// Verdict (provisional, Task 3 sets the thresholds from measurements):
-// PASS when every 10 s bucket has >= 400 probe fires and >= 450 voice
-// sends, and user2 decoded user1's camera in the window.
+// Verdict: PASS when every 10 s bucket has >= 450 probe fires, a worst
+// lateness < 50 ms and >= 475 voice sends, and user2 decoded >= 30 of
+// user1's camera frames in the window (1 fps). Measured 2026-12-06 on a
+// 4 GB box: background on the main thread 43-46 fires, 226-261 ms late,
+// 21-23 sends, 126-131 frames; in the worker 500 fires, 4-10 ms late, 500
+// sends, 103 frames; no background 500 / 8-13 ms / 500.
 //
 //   just e2e-stability s35-camera-background
 //   just e2e-stability s35-camera-background --background=none  (baseline)
@@ -140,8 +143,10 @@ export async function run({ pageUrl, serverUrl, server, arg, log }) {
 			);
 		log(`user2 decoded ${cameraFrames} user1 camera frames in the window`);
 		const pass =
-			cameraFrames > 0 &&
-			perBucket.every((b) => b.ticks >= 400 && b.send >= 450);
+			cameraFrames >= 30 &&
+			perBucket.every(
+				(b) => b.ticks >= 450 && b.worstLateMs < 50 && b.send >= 475,
+			);
 		if (!pass)
 			failures.push(
 				`verdict FAIL: ${JSON.stringify(perBucket)}, camera ${cameraFrames}`,
