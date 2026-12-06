@@ -13,8 +13,11 @@ import { voiceTap } from "./voiceTap";
 
 // A scheduled-but-unplayed backlog beyond this many seconds means playback
 // has fallen behind real time badly enough that catching up audibly (by
-// speeding up or padding) is worse than dropping the frame outright.
-const MAX_LAG_S = 0.2;
+// speeding up or padding) is worse than dropping the frame outright. The
+// backlog only shrinks on an underrun, so whatever sits under this cap stays
+// as latency for the rest of the session: 100 ms keeps a catch-up burst's
+// leftover under the quality lamp's 150 ms play-lag threshold.
+const MAX_LAG_S = 0.1;
 // The playhead accumulates via repeated float addition (N * 20ms frame
 // duration), so a lag that is exactly at the cap in real seconds can land a
 // ULP to either side of it; round to microseconds before comparing so the
@@ -73,8 +76,8 @@ export function createPlaybackSink(
 			// per-channel copy work below.
 			const durationS = audio.numberOfFrames / audio.sampleRate;
 			// Judge the cap on the backlog this frame's OWN duration would add:
-			// 10 back-to-back 20ms frames sit exactly at the 200ms cap (still
-			// fine), the 11th's duration would push the backlog to 220ms (skip).
+			// 5 back-to-back 20ms frames sit exactly at the 100ms cap (still
+			// fine), the 6th's duration would push the backlog to 120ms (skip).
 			if (roundToMicros(lagS + durationS) > MAX_LAG_S) {
 				// Too far behind real time to catch up gracefully: drop this frame
 				// without moving the playhead, so the next arrival re-checks the
