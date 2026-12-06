@@ -40,6 +40,30 @@ link, fewer frames (voice protected) on a slow or congested one.
 - Expose the current fps through the existing video taps
   (`videoSet("camera.fps", n)`) for e2e and the manual check.
 
+## Plan review (2026-12-07) — adopted, overrides the Design above
+
+- B1: drop the `congested` signal. Fewer frames at the same bitrate target
+  does not lower the bits sent (VP8 makes each frame larger); the uplink is
+  already handled by bitrateControl, and "target < max" would hold for
+  ~16 s after one cut and pin the fps at 5. A send-backlog drop
+  (`lane.unsent > MAX_SEND_BACKLOG`) still counts as `dropped`.
+- B2: `dropped` is counted directly (a counter), not inferred from `null`:
+  the worker processor's one-in-flight drop and the pipeline's backedUp
+  drop. NOT the pacer's intentional skips, NOT the worker's `none` answer.
+- B3: no encoder reconfigure and no bitrate-max coupling (configure passes
+  no framerate; the camera's max is clamped to 1 Mbps at every step).
+- Rules: down one step on `dropped > 0` in the window (hold 2 s); up one
+  step after 5 s with `dropped == 0` and `busyMs < 0.5 * next period`.
+  `busyMs` = worker round trip with a background; with no background,
+  `busyMs = 0` (encode latency in realtime mode does not measure main
+  thread load).
+- M3: capture follows the step with `track.applyConstraints({ frameRate:
+  { ideal: fps } })` (ideal only) instead of capturing 30 fps always; the
+  pacer stays as the guard.
+- M5: test a pacer period change mid-stream and the `camera.fps` tap.
+- M6: first measure the fake camera's real fps in e2e; if it cannot reach
+  30, the e2e bar is "fps rises above 10" only when the device allows.
+
 ## Tasks
 
 1. frameRateControl.ts + tests (every rule's boundary: 0.8/0.5 thresholds,
@@ -59,6 +83,14 @@ none), s22; manual call reading `camera.fps` is optional.
 
 ## Progress
 
-- [ ] Task 1
-- [ ] Task 2
-- [ ] Task 3
+- [x] Task 1 — a0d581061
+- [x] Task 2 — b90b76ae4. Rulings during implementation: a frame arriving
+  while the worker is busy is not a drop and does not use the pacer's
+  slot (counting it pinned the image background at 2.5 fps); down also on
+  worker round trip > 0.8 x period; capture never asked below 10 fps
+  (5 fps capture made the worker wait on a 200 ms grid: 79 decoded vs 102).
+- [x] Task 3 — dfd10125a. s35 image: fps 10 -> 5, 102 decoded / 30 s
+  (HEAD 100), PASS. s35 none: 10 -> 15 -> 30, 598 decoded (fake camera
+  gives 20 fps here), worst lateness up to 46 ms at 30 (bar 50), PASS.
+  s22 PASS. Unit 1754, check, build, js-check green.
+  Report: .superpowers/sdd/moqt-chat-camera-fps-plan/impl-report.md
