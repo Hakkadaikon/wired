@@ -17,6 +17,7 @@ import {
 	type AudioContextGate,
 	createAudioContextGate,
 } from "@/lib/audioContextGate";
+import { createDrainClock } from "@/lib/drainClock";
 import { JitterBufferManager } from "@/lib/jitterBuffer";
 import { type MicPipeline, startMicPipeline } from "@/lib/micPipeline";
 import { MoqNostr, type NostrTrack } from "@/lib/moqNostr";
@@ -110,6 +111,9 @@ import { useCameraVideo } from "./useCameraVideo";
 
 const JITTER_BUFFER_CAPACITY = 8;
 const DRAIN_INTERVAL_MS = 20;
+// Most drain ticks one fire may owe: 1 s, Chrome's timer floor for a
+// silent hidden page; a longer freeze resyncs (the buffer holds 160 ms).
+const DRAIN_MAX_TICKS = 50;
 // screenStallRef/stalledScreenTiles key for this client's own preview tile,
 // alongside remote senders' participant ids.
 export const OWN_SCREEN_KEY = "own";
@@ -711,6 +715,18 @@ function clearStalls(
 	}
 }
 
+// One pull per 20 ms elapsed, not per timer fire: timers fire late, and
+// one pull per fire falls behind the 50 frames/s arrival (lib/drainClock.ts).
+function drainDue(
+	pipeline: VoiceReceivePipeline | null,
+	senders: Set<string>,
+	ticks: number,
+): void {
+	for (let n = ticks; pipeline && n > 0; n--) {
+		for (const key of senders) pipeline.drainAndDecode(key);
+	}
+}
+
 /** `keepCapture`: a connect() (not Leave) replaces the session; the share
  * and the camera keep running for the next one (lib/videoHandover.ts). */
 export function teardownSession(
@@ -1023,12 +1039,14 @@ export function useMoqtChat() {
 	);
 
 	const startDrainLoop = useCallback(() => {
+		const clock = createDrainClock(DRAIN_INTERVAL_MS, DRAIN_MAX_TICKS);
 		const tick = () => {
-			const pipeline = receivePipelineRef.current;
-			if (pipeline) {
-				for (const key of knownSendersRef.current) pipeline.drainAndDecode(key);
-			}
 			const now = performance.now();
+			drainDue(
+				receivePipelineRef.current,
+				knownSendersRef.current,
+				clock.ticksDue(now),
+			);
 			cameraRef.current?.tick(now);
 			for (const [key, d] of screenStallRef.current) {
 				const stalled = d.isStalled(now);
