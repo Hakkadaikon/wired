@@ -3,7 +3,9 @@
 // machine: serial-number comparison (newer), self-echo filtering across
 // every own sender ID ever used (usedOwn), and overflow eviction of the
 // serial-oldest of buffer+newcomer (a duplicate arriving at a full buffer
-// is simply discarded, never routed through overflow).
+// is simply discarded, never routed through overflow). pull()'s pacing
+// (prebuffer, gap wait, burst, the post-overflow jump) is not in that model;
+// its tests are jitterBufferPull.test.ts and voiceDrainCatchUp.test.ts.
 
 const SEQ_SPACE = 0x10000;
 const HALF = SEQ_SPACE / 2;
@@ -219,10 +221,17 @@ export class JitterBufferManager {
 		state.emptyTicks = 0;
 
 		const results: Pull[] = [emitOne(state)];
-		if (
-			results[0].type !== "wait" &&
-			state.buf.length > state.target + EXCESS
-		) {
+		const full = state.buf.length >= this.bufCap;
+		if (results[0].type === "lost" && full) {
+			// A stall overflowed the buffer and evicted the seqs before its
+			// oldest: they never arrive, and one lost per tick never catches up
+			// with one eviction per push. Jump to just before the oldest.
+			state.lastSeq = (oldest(state.buf) + SEQ_SPACE - 1) % SEQ_SPACE;
+		}
+		// A buffer still full at the cap would make the next push evict its
+		// oldest, unplayed frame (the one the jump just aimed at).
+		const depth = Math.min(state.target + EXCESS + 1, this.bufCap);
+		if (results[0].type !== "wait" && state.buf.length >= depth) {
 			results.push(emitOne(state));
 		}
 		return results.slice(0, MAX_PER_TICK);

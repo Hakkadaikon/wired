@@ -184,6 +184,48 @@ describe("jitterBuffer/pull adaptation", () => {
 	});
 });
 
+describe("jitterBuffer/pull stall recovery", () => {
+	it("after a stall evicts the expected seq, the cursor jumps to the oldest buffered frame", () => {
+		const jb = manager(8);
+		let seq = 0;
+		// Steady flow with a late push each tick raises the target to the cap.
+		for (let i = 0; i < 10; i++) {
+			jb.push(SPEAKER_B, seq++);
+			jb.pull(SPEAKER_B);
+			jb.push(SPEAKER_B, 0); // old once played: counted late
+		}
+		jb.pull(SPEAKER_B);
+		expect(jb.targetDepth(SPEAKER_B)).toBe(8);
+		// 500 ms stall: 25 frames arrive, no pulls; the cap evicts the oldest.
+		for (let i = 0; i < 25; i++) jb.push(SPEAKER_B, seq++);
+		// Then one frame arrives and one pull runs per 20 ms tick.
+		const ticks: string[][] = [];
+		for (let i = 0; i < 100; i++) {
+			jb.push(SPEAKER_B, seq++);
+			ticks.push(jb.pull(SPEAKER_B).map((r) => r.type));
+		}
+		expect(
+			ticks
+				.slice(3)
+				.flat()
+				.every((t) => t === "frame"),
+		).toBe(true);
+	});
+
+	it("a lost that leaves the buffer full at the cap plays a frame in the same tick", () => {
+		const jb = manager(4);
+		jb.push(SPEAKER_B, 10);
+		jb.push(SPEAKER_B, 11);
+		jb.pull(SPEAKER_B); // frame 10
+		jb.pull(SPEAKER_B); // frame 11, primed, lastSeq=11
+		for (const s of [13, 14, 15, 16]) jb.push(SPEAKER_B, s); // full, 12 missing
+		expect(jb.pull(SPEAKER_B)).toEqual([
+			{ type: "lost", seq: 12 },
+			{ type: "frame", seq: 13 },
+		]);
+	});
+});
+
 describe("jitterBuffer/pull wrap", () => {
 	it("pull plays sequences across the u16 wrap in send order", () => {
 		const jb = manager();
