@@ -103,3 +103,23 @@ usz wired_moquri_authority_canon(wired_span authority, u8* out, usz cap) {
   moquri_w w = {out, 0, cap};
   return moquri_done(&w, moquri_authority(&w, authority, 0));
 }
+
+/* The authority of a canonical URI: after "moqt://", up to "/" or "?". */
+static usz moquri_auth_end(wired_span c) {
+  return (usz)u64_min(bytes_find(c, 7, '/'), bytes_find(c, 7, '?'));
+}
+
+int wired_moquri_authority_set(wired_moquri_authority* a, wired_span uri) {
+  u8         b[WIRED_MOQURI_CAP];
+  wired_span c = wired_span_of(b, wired_moquri_canon(uri, b, sizeof b));
+  a->n         = wired_moquri_authority_canon(
+      bytes_sub(c, 7, moquri_auth_end(c)), a->canon, sizeof a->canon);
+  return a->n != 0;
+}
+
+int wired_moquri_accept_authority(void* ctx, wired_span authority) {
+  const wired_moquri_authority* a = ctx;
+  u8                            b[WIRED_MOQURI_AUTHORITY_CAP];
+  usz n = wired_moquri_authority_canon(authority, b, sizeof b);
+  return n && bytes_span_eq(wired_span_of(b, n), wired_span_of(a->canon, a->n));
+}

@@ -134,7 +134,45 @@ static void test_moquri_authority(void) {
   CHECK(wired_moquri_authority_canon(mqu_s(""), b, sizeof b) == 0);
 }
 
+/* The raw-QUIC AUTHORITY hook: equal canonical host:port, nothing else. */
+static void test_moquri_accept(void) {
+  wired_moquri_authority a;
+  CHECK(wired_moquri_authority_set(&a, mqu_s("moqt://Example.com/x")));
+  CHECK(wired_moquri_accept_authority(&a, mqu_s("example.com")));
+  CHECK(wired_moquri_accept_authority(&a, mqu_s("EXAMPLE.COM:443")));
+  CHECK(wired_moquri_accept_authority(&a, mqu_s("example.com.:0443")));
+  CHECK(!wired_moquri_accept_authority(&a, mqu_s("example.com:4433")));
+  CHECK(!wired_moquri_accept_authority(&a, mqu_s("user@example.com")));
+  CHECK(!wired_moquri_accept_authority(&a, mqu_s("other.com")));
+  CHECK(!wired_moquri_accept_authority(&a, mqu_s("ex%C3%A4mple.com")));
+  CHECK(!wired_moquri_authority_set(&a, mqu_s("moqt:///x")));
+  CHECK(!wired_moquri_authority_set(&a, mqu_s("https://a/")));
+  CHECK(wired_moquri_authority_set(&a, mqu_s("moqt://[::A]:8443?q")));
+  CHECK(wired_moquri_accept_authority(&a, mqu_s("[::a]:8443")));
+}
+
+static u32 mqu_verdict(int raw, const char* auth, const moqraw_policy* pol) {
+  moqctl_setup m  = {0};
+  m.has_authority = auth != 0;
+  m.authority     = auth ? mqu_s(auth) : wired_span_of(0, 0);
+  return moqraw_setup_verdict(raw, &m, pol);
+}
+
+static void test_moquri_verdict(void) {
+  wired_moquri_authority a;
+  moqraw_policy          pol = {0};
+  CHECK(wired_moquri_authority_set(&a, mqu_s("moqt://Example.com/x")));
+  pol.accept_authority = wired_moquri_accept_authority;
+  pol.ctx              = &a;
+  CHECK(mqu_verdict(1, "other.com", &pol) == MOQRAW_CLOSE_INVALID_AUTHORITY);
+  CHECK(mqu_verdict(1, "Example.com:443", &pol) == 0);
+  CHECK(mqu_verdict(1, 0, &pol) == 0);
+  CHECK(mqu_verdict(0, "example.com", &pol) == MOQRAW_CLOSE_INVALID_AUTHORITY);
+}
+
 void test_moquri(void) {
+  test_moquri_accept();
+  test_moquri_verdict();
   test_moquri_vecs();
   test_moquri_host_len();
   test_moquri_fit();
