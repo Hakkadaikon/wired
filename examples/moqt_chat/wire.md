@@ -49,7 +49,7 @@ Nostr でログインしたクライアントは、接続のたびに NIP-98 の
 | Option | Type 0x03(奇数なので Length + bytes)。Type の小さい順に並べるので、SSTS_ALGORITHMS(0x3F01、差分 0x3EFE)より前に置く |
 | Token | Alias Type USE_VALUE(0x3)、Token Type 0(帯域外で決めた型)、Token Value はイベントの JSON(UTF-8)を Option の終わりまで |
 | 例 | Value が `ab` なら `03 04 03 00 61 62`。600 バイトのイベントなら Length は 602 = `82 5a` |
-| `u` タグ | WebTransport に渡した URL そのもの。"Server URL" に `?room=<id>&host=<hex>` を足したもので、CONNECT の `:path` にルームとホストが入る。ハブは `--public-url` に `:path` をつないだ文字列と 1 バイトずつ比べる。`--public-url` はブラウザーの URL の形に合わせる。末尾の `/` を付けず(`:path` が `/` で始まる)、既定のポート(`:443`)を書かず、ホスト名は小文字にする。例は `https://chat.example:4433` |
+| `u` タグ | WebTransport に渡した URL そのもの。"Server URL" に `?room=<id>&host=<hex>` を足したもので、CONNECT の `:path` にルームとホストが入る。ハブは `--public-url` に `:path` をつないだ文字列と 1 バイトずつ比べる。`--public-url` はブラウザーの URL の形に合わせる。末尾の `/` を付けず(`:path` が `/` で始まる)、既定のポート(`:443`)を書かず、ホスト名は小文字にする。例は `https://chat.example:4433`。`moqt://host[:port]` を渡したときは、ハブがこの形の https の URL に直してから比べる(`moqt://Chat.Example:4433` は `https://chat.example:4433` になる) |
 | `method` タグ | `CONNECT` |
 | 作成のタグ | ルームを作ったページだけが、ログインした鍵がルームの `host` と同じときに `["nip05", "<name@domain>"]` と `["wired-room", <id>, "open" か "auth"]` を足す |
 | JSON | `id`、`pubkey`、`created_at`、`kind`、`tags`、`content`、`sig` の 7 つだけを、この順で |

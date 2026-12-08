@@ -9,16 +9,16 @@
 
 /* Everything the server reads from flags and env. The string members
  * point into argv/environ (the writable initial stack), which outlive
- * the run; goaway_uri points at a static "" when neither the flag nor
- * the env is set.
- * views: public_url=caller, goaway_uri=caller, room_allow=caller,
+ * the run; public_url points at cli's static buffer; goaway_uri points
+ * at a static "" when neither the flag nor the env is set.
+ * views: public_url=static, goaway_uri=caller, room_allow=caller,
  * allowed_origins=caller */
 typedef struct {
   wired_srvdriver_opt opt;         /* --port/--bind/--no-df (single-process) */
   wired_srvrun_obs    obs;         /* --qlog/--keylog/--cc/--cert/--key */
   u8                  san_ipv4[4]; /* --san-ipv4 */
   int                 have_san_ipv4;
-  char*               public_url;      /* required; trimmed in place */
+  char*               public_url;      /* required; https origin, static */
   const char*         goaway_uri;      /* "" when unset */
   const char*         room_allow;      /* --room-allow, 0 when unset */
   const char*         allowed_origins; /* WIRED_ALLOWED_ORIGINS, 0 unset */

@@ -50,8 +50,8 @@ static void chatsrv_rooms_apply(chatsrv* v, const chatcfg* cfg) {
 
 void chatsrv_rooms_setup(chatsrv* v, const chatcfg* cfg) {
   chatgate_init(&v->gate);
-  /* cfg->public_url points into the initial stack (cli validated and
-   * trimmed it in place), so the view outlives the run. */
+  /* cfg->public_url points at cli's static buffer (validated and
+   * normalized there), so the view outlives the run. */
   v->gate.public_url        = cfg->public_url;
   v->gate.rooms.ports.close = chatsrv_rooms_close;
   v->gate.rooms.ports.ask   = chatsrv_rooms_ask;

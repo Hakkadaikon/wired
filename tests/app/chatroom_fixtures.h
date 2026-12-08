@@ -132,5 +132,19 @@ static const char chrfx_end1b[] =
     "t\":\"\",\"sig\":\"86428c085e52db9a5949913034e46f08be3c2268beb"
     "8d8a738ef62d47c20bea9ce0bb0846136e6bb7eb3e7bc1cb89960517"
     "92d5f91d727eb584510e469471955\"}";
+/* c1a_4433: c1a's event for u = https://hub.example:4433 + path (same
+ * key, nostr-tools 2.25.5 finalizeEvent). */
+static const char chrfx_c1a_4433[] =
+    "{\"id\":\"27271379567d7202f4c64d5a3c84af7ac7a7b1d90e4a75"
+    "1c417221d7d93c2402\",\"pubkey\":\"1b84c5567b126440995d3e"
+    "d5aaba0565d71e1834604819ff9c17f5e9d5dd078f\",\"created_a"
+    "t\":1732400000,\"kind\":27235,\"tags\":[[\"u\",\"https:/"
+    "/hub.example:4433/?room=AAAAAAAAAAAAAAAAAAAAAA&host=1b84"
+    "c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd"
+    "078f\"],[\"method\",\"CONNECT\"],[\"nip05\",\"Alice@D1.e"
+    "xample\"],[\"wired-room\",\"AAAAAAAAAAAAAAAAAAAAAA\",\"o"
+    "pen\"]],\"content\":\"\",\"sig\":\"3044c236a6d1a0a6c1447"
+    "cf630cd5ea1add3f7aa1328791e3c907cfb4f8c48fbe889750b8bca2"
+    "0b1c8bf0ba786f89b8fc5971a593994582443eb508c0d181b6b\"}";
 /* clang-format on */
 #endif

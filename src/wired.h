@@ -27,6 +27,7 @@
 #include "app/moqt/dgram/moqdg.h"
 #include "app/moqt/qraw/moqrawio.h"
 #include "app/moqt/run/moqtrun.h"
+#include "app/moqt/uri/moquri.h"
 #include "app/webtransport/capsule/wtcapsule/wtcapsule.h"
 #include "app/webtransport/errmap/errmap/errmap.h"
 #include "app/webtransport/wtwire/wtwire.h"

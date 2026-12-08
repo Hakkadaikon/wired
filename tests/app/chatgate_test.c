@@ -98,6 +98,17 @@ static void test_chatroom_replay_full_busy(void) {
   CHECK(chr_state(0) == CHATROOM_FREE && chr_replay_n() == NIP98_REPLAY_CAP);
 }
 
+/* The browser signs u = https://hub.example:4433 + the CONNECT :path;
+ * a moqt:// --public-url for that origin admits it. */
+static void test_chatroom_moqt_public_url_admits(void) {
+  static char url[WIRED_MOQURI_CAP];
+  chr_init();
+  CHECK(chatcfg_public_url_norm(
+      wired_span_cstr("moqt://hub.example:4433"), url, sizeof url));
+  chr_t.public_url = url;
+  CHECK(chr_admit(CHR_S(1), chrfx_path_a1, chrfx_c1a_4433) == 0);
+}
+
 static void test_chatroom_host_mismatch(void) {
   chr_live_a();
   CHECK(
@@ -593,6 +604,7 @@ void test_chatgate(void) {
   test_chatroom_token_once();
   test_chatroom_replay_full_busy();
   test_chatroom_host_mismatch();
+  test_chatroom_moqt_public_url_admits();
   test_chatroom_id_claims();
   test_chatroom_id_takeover();
   test_chatroom_full_takeover();

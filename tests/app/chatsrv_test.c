@@ -19,6 +19,42 @@ static void test_chatcfg_public_url(void) {
   CHECK(!chatcfg_public_url_ok(u5) && !chatcfg_public_url_ok(u6));
 }
 
+/* in through chatcfg_public_url_norm into a WIRED_MOQURI_CAP buffer;
+ * 1 when it is accepted and comes out as want. */
+static int chr_url_norm(const char* in, const char* want) {
+  static char out[WIRED_MOQURI_CAP];
+  return chatcfg_public_url_norm(wired_span_cstr(in), out, sizeof out) &&
+         wired_cstr_eq(out, want);
+}
+
+static int chr_url_refused(const char* in) {
+  char out[WIRED_MOQURI_CAP];
+  return !chatcfg_public_url_norm(wired_span_cstr(in), out, sizeof out);
+}
+
+/* --public-url moqt://: canonicalized and mapped to its https origin
+ * (":443" elided); a path, query, fragment or userinfo is refused. An
+ * https value keeps its rules. */
+static void test_chatcfg_public_url_moqt(void) {
+  char small[8];
+  CHECK(chr_url_norm("moqt://Hub.Example:4433", "https://hub.example:4433"));
+  CHECK(chr_url_norm("MOQT://hub.example", "https://hub.example"));
+  CHECK(chr_url_refused("moqt://hub.example/x"));
+  CHECK(chr_url_refused("moqt://hub.example?q"));
+  CHECK(chr_url_refused("moqt://user@hub") && chr_url_refused("moqt://hub#x"));
+  CHECK(chr_url_norm("https://h.example:4433/", "https://h.example:4433"));
+  CHECK(chr_url_refused("https://h.example/chat") && chr_url_refused("x"));
+  CHECK(!chatcfg_public_url_norm(wired_span_cstr("moqt://h"), small, 8));
+  CHECK(!chatcfg_public_url_norm(wired_span_cstr("https://h"), small, 9));
+  CHECK(chr_url_refused(""));
+}
+
+/* The flag's value lands normalized in cli's static buffer. */
+static void test_chatcfg_public_url_flag(void) {
+  char* argv[] = {"wired_server", "--public-url", "moqt://hub.example", 0, 0};
+  CHECK(wired_cstr_eq(chatcfg_public_url(3, argv), "https://hub.example"));
+}
+
 /* --nip05-resolver / --nip05-e2e-pin parsing: a.b.c.d with a port
  * 1..65535; the pin is loopback (127/8) only. */
 static void test_chatroom_port_parse(void) {
@@ -97,6 +133,8 @@ static void test_chatcfg_room_secs(void) {
 void test_chatsrv(void) {
   test_chatroom_port_parse();
   test_chatcfg_public_url();
+  test_chatcfg_public_url_moqt();
+  test_chatcfg_public_url_flag();
   test_chatlobby_changed_once();
   test_chatlobby_port_flag();
   test_chatcfg_lobby_flag_over_env();

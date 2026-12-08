@@ -68,19 +68,65 @@ static int chatcfg_public_url_ok(char* url) {
   return chatcfg_url_clean(wired_span_cstr(url));
 }
 
-/* --public-url, else WIRED_PUBLIC_URL. Both point into the writable
- * initial stack (argv/environ, C11 5.1.2.2.1p2): chatcfg_public_url_ok
- * trims its trailing '/' in place. */
+static int chatcfg_url_is_moqt(wired_span in) {
+  return in.n >= 5 &&
+         ascii_dns_eq(wired_span_of(in.p, 5), wired_span_cstr("moqt:"));
+}
+
+/* canon would drop a fragment silently, so the raw input is checked. */
+static int chatcfg_moqt_ok(wired_span in, wired_span canon) {
+  return canon.n && bytes_find(in, 0, '#') == in.n && chatcfg_url_clean(canon);
+}
+
+/* moqt://host[:port] as its https origin (":443" elided); logs the
+ * canonical form. */
+static int chatcfg_public_url_moqt(wired_span in, char* out, usz cap) {
+  char canon[WIRED_MOQURI_CAP + 1];
+  char line[WIRED_MOQURI_CAP + 32];
+  usz  n = wired_moquri_canon(in, (u8*)canon, WIRED_MOQURI_CAP);
+  usz  h;
+  if (!chatcfg_moqt_ok(in, wired_span_of((const u8*)canon, n))) {
+    return 0;
+  }
+  h      = wired_moquri_to_https(in, (u8*)out, cap - 1);
+  out[h] = 0;
+  if (!h) {
+    return 0;
+  }
+  canon[n] = 0;
+  wired_snprintf(line, sizeof line, "public moqt URI: %s\n", canon);
+  wired_log_str(line);
+  return 1;
+}
+
+static int chatcfg_public_url_https(wired_span in, char* out, usz cap) {
+  if (in.n >= cap) {
+    return 0;
+  }
+  wired_span_to_cstr(out, cap, in);
+  return chatcfg_public_url_ok(out);
+}
+
+/* --public-url into out as scheme://host[:port] (cap > 0): a moqt:// URI
+ * becomes its https origin, any other keeps its rules; 0 when refused. */
+static int chatcfg_public_url_norm(wired_span in, char* out, usz cap) {
+  return chatcfg_url_is_moqt(in) ? chatcfg_public_url_moqt(in, out, cap)
+                                 : chatcfg_public_url_https(in, out, cap);
+}
+
+/* --public-url, else WIRED_PUBLIC_URL, normalized into static storage
+ * (argv is too short to hold a moqt:// URI's https form). */
 static char* chatcfg_public_url(int argc, char** argv) {
-  char* url = (char*)wired_cliargs_str(
+  static char url[WIRED_MOQURI_CAP];
+  const char* in = wired_cliargs_str(
       argc, argv, "--public-url",
       wired_envp_get(argc, argv, "WIRED_PUBLIC_URL"));
-  if (!url) {
+  if (!in) {
     wired_die(
         "--public-url (or WIRED_PUBLIC_URL) https://host:port is required "
         "(NIP-98 u)\n");
   }
-  if (!chatcfg_public_url_ok(url)) {
+  if (!chatcfg_public_url_norm(wired_span_cstr(in), url, sizeof url)) {
     wired_die("--public-url: scheme://host[:port] only, no path\n");
   }
   return url;
