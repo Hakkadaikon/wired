@@ -333,7 +333,8 @@ https://www.ietf.org/archive/id/draft-jennings-moq-uri-01.txt (2026-12-09 取得
 - [x] S-112 [SDK] mt22 §9.1.1 L3932-3937 「It MUST NOT be used by the server, or when WebTransport is used.  When ... an AUTHORITY option is received while WebTransport is used ... the session MUST be closed with INVALID_AUTHORITY.」
       → IF a client SETUP on a WebTransport session carries AUTHORITY and no PATH (PATH があれば INVALID_PATH が先), THEN the SDK shall close the session with INVALID_AUTHORITY (0x19), without consulting the canonical-authority helper (既存 moqraw.h:64-66, moqraw.c:189-193 の挙動を維持). (unwanted)
 - [x] S-113 [chat] スライス(1) S-101 の unwanted(決定 B2、Q13)
-      → IF the current server URL cannot be expressed as a moqt URI (userinfo, a "#", or a dev URL that needs serverCertificateHashes), THEN the share link shall keep relay= in its existing https form. (unwanted)
+      → IF the URL field fails urlError, THEN the share link shall carry no relay=. (unwanted)
+      → When the URL field passes urlError, the share link shall carry relay= as its canonical moqt form (httpsToMoqt(relayHttps(url))), or as the mapped https URL when no moqt form exists, so parseRoomLink always accepts the link (決定: Task 5 レビュー I-1). (event)
       → https→moqt は draft が定義しない。S-096 のスキーム置換の逆で、userinfo もフラグメントも無い https URL にだけ適用する. (ubiquitous)
 - [x] S-114 [chat] スライス(1) S-104 の unwanted(決定 B2)
       → IF the moqt→https mapping fails at the connect entry, THEN the chat client shall show the validation error and shall never open a WebTransport session. (unwanted)
@@ -381,42 +382,42 @@ Scope=out の行は形式手法・テストを置かない(対象外節を参照
 
 | 仕様条項 | 要件(EARS) | 形式手法(TLA+ INV / SMT の性質名 / Lean P) | テスト |
 |----------|------------|------------------------------|--------|
-| S-001 | | 不使用(TDD+性質テスト) | |
+| S-001 | | 不使用(TDD+性質テスト) | C test_moquri_vecs, test_moquri_accept; vitest canonMoqt "%s -> %s"; vitest useMoqtChat connect: the relay address "a moqt:// URI connects to its https URL, which the sign-in names" |
 | S-002 | out | | |
 | S-003 | out | | |
-| S-004 | | 不使用(TDD+性質テスト) | |
-| S-005 | | 不使用(TDD+性質テスト) | |
-| S-006 | | 不使用(TDD+性質テスト) | |
-| S-007 | | 不使用(TDD+性質テスト) | |
-| S-008 | | 不使用(TDD+性質テスト) | |
+| S-004 | | 不使用(TDD+性質テスト) | C test_moquri_vecs(MOQT://、https://、moqt:///path の行), test_moquri_host_len(7 バイト未満); vitest canonMoqt "%s -> %s", canonMoqt "refuses %s"(empty, a short scheme) |
+| S-005 | | 不使用(TDD+性質テスト) | C test_moquri_vecs(moqt:///path、moqt://.:443/ の行), test_moquri_authority(空); vitest canonMoqt "%s -> %s" |
+| S-006 | | 不使用(TDD+性質テスト) | C test_moquri_vecs(/.well-known/moqt の行); vitest canonMoqt "%s -> %s" |
+| S-007 | | 不使用(TDD+性質テスト) | C test_moquri_vecs(%zz、空白、非 ASCII の行); vitest canonMoqt "%s -> %s", canonMoqt "refuses %s" |
+| S-008 | | 不使用(TDD+性質テスト) | C test_moquri_https, test_moquri_vecs(拒否行は to_https も 0); vitest moqtToHttps "elides :443 and keeps any other port" |
 | S-009 | out | | |
-| S-010 | | 不使用(TDD+性質テスト) | |
+| S-010 | | 不使用(TDD+性質テスト) | C test_moquri_vecs(#frag:x、#f の行), test_moquri_host_len(#a b), test_chatcfg_public_url_moqt(moqt://hub#x); vitest urlError "rejects a moqt:// fragment like an https one", "rejects a fragment, even an empty one (WebTransport refuses it)"; parseRoomLink "refuses a relay with %s"(a fragment) |
 | S-011 | out | | |
 | S-012 | out | | |
-| S-013 | | 不使用(TDD+性質テスト) | |
+| S-013 | | 不使用(TDD+性質テスト) | vitest useMoqtChat connect: the relay address "a moqt:// URI connects to its https URL, which the sign-in names"; e2e s36-moqt-relay-link |
 | S-014 | out | | |
-| S-015 | | 不使用(TDD+性質テスト) | |
+| S-015 | | 不使用(TDD+性質テスト) | vitest useMoqtChat connect: the relay address "a moqt:// URI connects to its https URL, which the sign-in names"; e2e s36-moqt-relay-link |
 | S-016 | out | | |
 | S-017 | out | | |
 | S-018 | out | | |
-| S-019 | | 不使用(TDD+性質テスト) | |
+| S-019 | | 不使用(TDD+性質テスト) | C test_moquri_vecs(MOQT://example.com → :443); vitest relayLabel "%s is relay %s", JoinScreen "shows the relay host and port" |
 | S-020 | out | | |
-| S-021 | | 不使用(TDD+性質テスト) | |
-| S-022 | | 不使用(TDD+性質テスト) | |
-| S-023 | | 不使用(TDD+性質テスト) | |
-| S-024 | | 不使用(TDD+性質テスト) | |
-| S-025 | | 不使用(TDD+性質テスト) | |
-| S-026 | | 不使用(TDD+性質テスト) | |
-| S-027 | | 不使用(TDD+性質テスト) | |
-| S-028 | | 不使用(TDD+性質テスト) | |
+| S-021 | | 不使用(TDD+性質テスト) | C test_moquri_accept, test_moquri_verdict |
+| S-022 | | 不使用(TDD+性質テスト) | 間接: vitest "a moqt:// URI connects to its https URL, which the sign-in names" が WebTransport に写像後の https を渡すことを確かめる。moqt 固有の DNS 照会のコードは無い |
+| S-023 | | 不使用(TDD+性質テスト) | C test_moquri_accept, test_moquri_verdict |
+| S-024 | | 不使用(TDD+性質テスト) | C test_moquri_vecs(大文字、%XX、ポートの行); vitest canonMoqt "%s -> %s" |
+| S-025 | | 不使用(TDD+性質テスト) | C test_moquri_vecs(/a/../b/./c の行); vitest canonMoqt "%s -> %s" |
+| S-026 | | 不使用(TDD+性質テスト) | C test_moquri_vecs(:/a、:65535、:65536 の行), test_moquri_authority; vitest canonMoqt "%s -> %s", canonMoqt "refuses %s"(a bad port) |
+| S-027 | | 不使用(TDD+性質テスト) | C test_moquri_vecs(example.com./x、example.com../x、moqt://.:443/、h%2E、h%2E%2E の行), test_moquri_host_len(255 バイト + 末尾 .); vitest canonMoqt "%s -> %s", canonMoqt "bounds the host at 255 bytes" |
+| S-028 | | 不使用(TDD+性質テスト) | C test_moquri_vecs(ex%C3%A4mple、生の UTF-8 の行), test_moquri_accept; vitest canonMoqt "%s -> %s" |
 | S-029 | out | | |
 | S-030 | out | | |
 | S-031 | out | | |
 | S-032 | out | | |
 | S-033 | out | | |
 | S-034 | out | | |
-| S-035 | | 不使用(TDD+性質テスト) | |
-| S-036 | | 不使用(TDD+性質テスト) | |
+| S-035 | | 不使用(TDD+性質テスト) | 間接: 検証はブラウザが行う。e2e s36-moqt-relay-link が serverCertificateHashes で写像後の https に接続して PASS |
+| S-036 | | 不使用(TDD+性質テスト) | C test_moquri_https; vitest moqtToHttps "elides :443 and keeps any other port"(写像後の host が正規形の host と同じバイト列) |
 | S-037 | out | | |
 | S-038 | out | | |
 | S-039 | out | | |
@@ -445,7 +446,7 @@ Scope=out の行は形式手法・テストを置かない(対象外節を参照
 | S-062 | out | | |
 | S-063 | out | | |
 | S-064 | out | | |
-| S-065 | | 不使用(TDD+性質テスト) | |
+| S-065 | | 不使用(TDD+性質テスト) | vitest JoinScreen "shows the relay host and port", "relay link prefills but does not connect" |
 | S-066 | out | | |
 | S-067 | out | | |
 | S-068 | out | | |
@@ -454,50 +455,50 @@ Scope=out の行は形式手法・テストを置かない(対象外節を参照
 | S-071 | out | | |
 | S-072 | out | | |
 | S-073 | out | | |
-| S-074 | | 不使用(TDD+性質テスト) | |
-| S-075 | | 不使用(TDD+性質テスト) | |
-| S-076 | | 不使用(TDD+性質テスト) | |
-| S-077 | | 不使用(TDD+性質テスト) | |
-| S-078 | | 不使用(TDD+性質テスト) | |
-| S-079 | | 不使用(TDD+性質テスト) | |
-| S-080 | | 不使用(TDD+性質テスト) | |
-| S-081 | | 不使用(TDD+性質テスト) | |
-| S-082 | | 不使用(TDD+性質テスト) | |
-| S-083 | | 不使用(TDD+性質テスト) | |
-| S-084 | | 不使用(TDD+性質テスト) | |
-| S-085 | | 不使用(TDD+性質テスト) | |
-| S-086 | | 不使用(TDD+性質テスト) | |
-| S-087 | | 不使用(TDD+性質テスト) | |
-| S-088 | | 不使用(TDD+性質テスト) | |
-| S-089 | | 不使用(TDD+性質テスト) | |
-| S-090 | | 不使用(TDD+性質テスト) | |
-| S-091 | | 不使用(TDD+性質テスト) | |
-| S-092 | | 不使用(TDD+性質テスト) | |
+| S-074 | | 不使用(TDD+性質テスト) | C test_moquri_vecs(h?x、h#f、/app の行); vitest canonMoqt "%s -> %s" |
+| S-075 | | 不使用(TDD+性質テスト) | C test_moquri_authority, test_moquri_vecs(user@ の行) |
+| S-076 | | 不使用(TDD+性質テスト) | C test_moquri_vecs(user@ の行), test_moquri_authority, test_moquri_accept, test_chatcfg_public_url_moqt; vitest urlError "rejects userinfo in %s", parseRoomLink "refuses a relay with %s"(userinfo), httpsToMoqt "refuses %s" |
+| S-077 | | 不使用(TDD+性質テスト) | C test_moquri_vecs(Example.COM、192.0.2.1、[2001:DB8::1] の行); vitest canonMoqt "%s -> %s", canonMoqt "keeps the IPv6 literal %s" |
+| S-078 | | 不使用(TDD+性質テスト) | C test_moquri_vecs([v1.x] の行); vitest canonMoqt "%s -> %s" |
+| S-079 | | 不使用(TDD+性質テスト) | C test_moquri_vecs([fe80::1%25eth0] の行); vitest canonMoqt "%s -> %s" |
+| S-080 | | 不使用(TDD+性質テスト) | C test_moquri_host_len, test_moquri_host_pct; vitest canonMoqt "bounds the host at 255 bytes", "counts the host length after %XX decoding" |
+| S-081 | | 不使用(TDD+性質テスト) | C test_moquri_vecs(%C3%A4、%00、%20 の行); vitest canonMoqt "%s -> %s" |
+| S-082 | | 不使用(TDD+性質テスト) | C test_moquri_vecs(:0443、:0、:000、:65536 の行), test_moquri_authority; vitest canonMoqt "%s -> %s" |
+| S-083 | | 不使用(TDD+性質テスト) | 間接: authority を / か ? で切るので path は必ず / で始まる。境界は vitest canonMoqt "refuses %s"(junk after a literal) |
+| S-084 | | 不使用(TDD+性質テスト) | C test_moquri_vecs(?b=1#frag:x、h?x の行), test_moquri_https; vitest canonMoqt "%s -> %s" |
+| S-085 | | 不使用(TDD+性質テスト) | C test_moquri_vecs(%2f → %2F、a%3ab の行); vitest canonMoqt "%s -> %s" |
+| S-086 | | 不使用(TDD+性質テスト) | C test_moquri_vecs(a%3ab.com、%2f の行); vitest canonMoqt "%s -> %s" |
+| S-087 | | 不使用(TDD+性質テスト) | C test_moquri_vecs(MOQT://、Example.COM の行); vitest canonMoqt "%s -> %s"。path/query の大文字の保持は なし |
+| S-088 | | 不使用(TDD+性質テスト) | C test_moquri_vecs(ex%41mple、%7euser の行), test_moquri_host_pct; vitest canonMoqt "%s -> %s", canonMoqt "counts the host length after %XX decoding" |
+| S-089 | | 不使用(TDD+性質テスト) | C test_moquri_vecs(/a/../b/./c の行); vitest canonMoqt "%s -> %s" |
+| S-090 | | 不使用(TDD+性質テスト) | C test_moquri_vecs(example.com:/a、MOQT://example.com の行); vitest canonMoqt "%s -> %s" |
+| S-091 | | 不使用(TDD+性質テスト) | vitest JoinScreen "shows the relay host and port", relayLabel "%s is relay %s" |
+| S-092 | | 不使用(TDD+性質テスト) | C test_moquri_vecs(/.well-known/moqt の行); vitest canonMoqt "%s -> %s" |
 | S-093 | out | | |
-| S-094 | | 不使用(TDD+性質テスト) | |
-| S-095 | | 不使用(TDD+性質テスト) | |
-| S-096 | | 不使用(TDD+性質テスト) | |
-| S-097 | | 不使用(TDD+性質テスト) | |
-| S-098 | | 不使用(TDD+性質テスト) | |
+| S-094 | | 不使用(TDD+性質テスト) | C test_moquri_vecs; vitest canonMoqt "%s -> %s", canonMoqt "refuses %s" |
+| S-095 | | 不使用(TDD+性質テスト) | C test_moquri_vecs(MOQT://example.com → :443); vitest relayLabel "%s is relay %s" |
+| S-096 | | 不使用(TDD+性質テスト) | C test_moquri_https; vitest moqtToHttps "elides :443 and keeps any other port", useMoqtChat connect: the relay address "a moqt:// URI connects to its https URL, which the sign-in names" |
+| S-097 | | 不使用(TDD+性質テスト) | C test_moquri_verdict |
+| S-098 | | 不使用(TDD+性質テスト) | C test_moquri_verdict(other.com → INVALID_AUTHORITY), test_moquri_accept(正規化に失敗する値は不一致) |
 | S-099 | out | | |
-| S-100 | | 不使用(TDD+性質テスト) | |
-| S-101 | | 不使用(TDD+性質テスト) | |
-| S-102 | | 不使用(TDD+性質テスト) | |
-| S-103 | | 不使用(TDD+性質テスト) | |
-| S-104 | | 不使用(TDD+性質テスト) | |
-| S-105 | | 不使用(TDD+性質テスト) | |
-| S-106 | | 不使用(TDD+性質テスト) | |
-| S-107 | | 不使用(TDD+性質テスト) | |
-| S-108 | | 不使用(TDD+性質テスト) | |
-| S-109 | | 不使用(TDD+性質テスト) | |
-| S-110 | | 不使用(TDD+性質テスト) | |
-| S-111 | | 不使用(TDD+性質テスト) | |
-| S-112 | | 不使用(TDD+性質テスト) | |
-| S-113 | | 不使用(TDD+性質テスト) | |
-| S-114 | | 不使用(TDD+性質テスト) | |
-| S-115 | | 不使用(TDD+性質テスト) | |
-| S-116 | | 不使用(TDD+性質テスト) | |
-| S-117 | | 不使用(TDD+性質テスト) | |
+| S-100 | | 不使用(TDD+性質テスト) | vitest handleGoaway: the relay address "maps a moqt:// New Session URI to https"。unwanted は 間接: "hands an unmappable New Session URI to the reconnect as is" と useMoqtChat connect: the relay address "an unmappable URL opens no session and says why" |
+| S-101 | | 不使用(TDD+性質テスト) | vitest inviteLink "writes the canonical moqt:// form of a moqt:// field"; e2e s36-moqt-relay-link |
+| S-102 | | 不使用(TDD+性質テスト) | vitest JoinScreen "relay link prefills but does not connect", initialUrl "prefers the link relay, then the saved URL, then the fallback", parseRoomLink "refuses a relay with %s", roomPicker "shows an invalid link's error"; e2e s36-moqt-relay-link |
+| S-103 | | 不使用(TDD+性質テスト) | vitest urlError "accepts a moqt:// URI (it maps to https)", "rejects a non-https scheme (WebTransport needs https)" |
+| S-104 | | 不使用(TDD+性質テスト) | vitest useMoqtChat connect: the relay address "a moqt:// URI connects to its https URL, which the sign-in names" |
+| S-105 | | 不使用(TDD+性質テスト) | vitest JoinScreen "shows the relay host and port", "shows no relay while the URL does not map", relayLabel "%s is relay %s"; e2e s36-moqt-relay-link |
+| S-106 | | 不使用(TDD+性質テスト) | C test_moquri_fit, test_moquri_cap; vitest canonMoqt "caps the output at 1024 bytes" |
+| S-107 | | 不使用(TDD+性質テスト) | C test_moquri_accept, test_moquri_verdict。起動失敗(examples/moqt_interop/wired_server.c の分岐)は なし |
+| S-108 | | 不使用(TDD+性質テスト) | C test_moquri_https, test_moquri_fit, test_moquri_cap; vitest moqtToHttps "elides :443 and keeps any other port" |
+| S-109 | | 不使用(TDD+性質テスト) | C test_chatcfg_public_url_moqt, test_chatcfg_public_url_flag。正規形のログ出力は なし |
+| S-110 | | 不使用(TDD+性質テスト) | C test_chatroom_moqt_public_url_admits |
+| S-111 | | 不使用(TDD+性質テスト) | vitest inviteLink "round-trips through parseRoomLink (%j)", httpsToMoqt "round-trips %s" |
+| S-112 | | 不使用(TDD+性質テスト) | C test_moquri_verdict(raw=0 の行) |
+| S-113 | | 不使用(TDD+性質テスト) | vitest inviteLink "writes no relay for a field the join form refuses (%j)", "falls back to the mapped https URL when it has no moqt:// form", "round-trips through parseRoomLink (%j)" |
+| S-114 | | 不使用(TDD+性質テスト) | vitest useMoqtChat connect: the relay address "an unmappable URL opens no session and says why" |
+| S-115 | | 不使用(TDD+性質テスト) | C test_moquri_vecs(正規形をもう一度通す冪等性), test_moquri_accept, test_moquri_authority; vitest canonMoqt "%s -> %s"(冪等性) |
+| S-116 | | 不使用(TDD+性質テスト) | vitest handleGoaway "reconnects to the current URI when the GOAWAY has none"。現行 URI が moqt のときの写像は なし |
+| S-117 | | 不使用(TDD+性質テスト) | vitest useMoqtChat connect: the relay address "a failed connect does not try another host" |
 
 ## 閉じる前のチェック
 
@@ -658,6 +659,8 @@ Scope=out の行は形式手法・テストを置かない(対象外節を参照
 
 - 計画レビュー(2026-12-09)M1: https 写像は「正規形の scheme を https に置換し :443 を省く」と定める(S-008/S-096/S-108 の置換のみの文面を上書き)。S-110 の NIP-98 u をブラウザが署名する URL.href と一致させるため。S-111 の往復は URL.href 同士で比べる。
 - 計画レビュー M2/M3: host は %XX 以外だけ小文字化し %XX の16進は大文字。host 内の pct 符号化した制御文字と空白(%00-%20, %7F)は拒否。
+
+- Task 5 レビュー I-1: S-113 を改める。招待リンクは URL 欄が urlError を通らないとき relay= を書かない。通るときは正規形 moqt(httpsToMoqt(relayHttps(url)))、moqt 形が無ければ写像後の https。受け手 parseRoomLink が必ず受理できるリンクだけを出す。
 
 ## 設計メモ(ID 別の補足・他 ID との関係・レビュー対応の経緯)
 
