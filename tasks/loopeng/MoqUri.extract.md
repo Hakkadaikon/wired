@@ -468,7 +468,7 @@ Scope=out の行は形式手法・テストを置かない(対象外節を参照
 | S-084 | | 不使用(TDD+性質テスト) | C test_moquri_vecs(?b=1#frag:x、h?x の行), test_moquri_https; vitest canonMoqt "%s -> %s" |
 | S-085 | | 不使用(TDD+性質テスト) | C test_moquri_vecs(%2f → %2F、a%3ab の行); vitest canonMoqt "%s -> %s" |
 | S-086 | | 不使用(TDD+性質テスト) | C test_moquri_vecs(a%3ab.com、%2f の行); vitest canonMoqt "%s -> %s" |
-| S-087 | | 不使用(TDD+性質テスト) | C test_moquri_vecs(MOQT://、Example.COM の行); vitest canonMoqt "%s -> %s"。path/query の大文字の保持は なし |
+| S-087 | | 不使用(TDD+性質テスト) | C test_moquri_vecs(MOQT://、Example.COM、h/A%41?B=C の行); vitest canonMoqt "%s -> %s"(同じ行) |
 | S-088 | | 不使用(TDD+性質テスト) | C test_moquri_vecs(ex%41mple、%7euser の行), test_moquri_host_pct; vitest canonMoqt "%s -> %s", canonMoqt "counts the host length after %XX decoding" |
 | S-089 | | 不使用(TDD+性質テスト) | C test_moquri_vecs(/a/../b/./c の行); vitest canonMoqt "%s -> %s" |
 | S-090 | | 不使用(TDD+性質テスト) | C test_moquri_vecs(example.com:/a、MOQT://example.com の行); vitest canonMoqt "%s -> %s" |
@@ -497,7 +497,7 @@ Scope=out の行は形式手法・テストを置かない(対象外節を参照
 | S-113 | | 不使用(TDD+性質テスト) | vitest inviteLink "writes no relay for a field the join form refuses (%j)", "falls back to the mapped https URL when it has no moqt:// form", "round-trips through parseRoomLink (%j)" |
 | S-114 | | 不使用(TDD+性質テスト) | vitest useMoqtChat connect: the relay address "an unmappable URL opens no session and says why" |
 | S-115 | | 不使用(TDD+性質テスト) | C test_moquri_vecs(正規形をもう一度通す冪等性), test_moquri_accept, test_moquri_authority; vitest canonMoqt "%s -> %s"(冪等性) |
-| S-116 | | 不使用(TDD+性質テスト) | vitest handleGoaway "reconnects to the current URI when the GOAWAY has none"。現行 URI が moqt のときの写像は なし |
+| S-116 | | 不使用(TDD+性質テスト) | vitest handleGoaway "reconnects to the current URI when the GOAWAY has none"。間接: connectUrl stores the mapped https URL in sessionArgsRef ("a moqt:// URI connects to its https URL"), so handleGoaway never sees a moqt current URI |
 | S-117 | | 不使用(TDD+性質テスト) | vitest useMoqtChat connect: the relay address "a failed connect does not try another host" |
 
 ## 閉じる前のチェック

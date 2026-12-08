@@ -43,6 +43,7 @@ static const mqu_vec mqu_vecs[] = {
     {"moqt://h#f", "moqt://h:443"},
     {"moqt://h%2E", "moqt://h:443"},
     {"moqt://h%2E%2E", 0},
+    {"moqt://h/A%41?B=C", "moqt://h:443/AA?B=C"},
 };
 
 static wired_span mqu_s(const char* s) {

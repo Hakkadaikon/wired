@@ -40,6 +40,7 @@ const VECS: [string, string | null][] = [
 	["moqt://h#f", "moqt://h:443"],
 	["moqt://h%2E", "moqt://h:443"],
 	["moqt://h%2E%2E", null],
+	["moqt://h/A%41?B=C", "moqt://h:443/AA?B=C"],
 ];
 
 describe("canonMoqt", () => {
