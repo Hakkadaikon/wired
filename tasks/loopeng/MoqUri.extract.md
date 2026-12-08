@@ -656,6 +656,9 @@ Scope=out の行は形式手法・テストを置かない(対象外節を参照
 - レビュー対応(B2/M2/M3/M8): S-101 の unwanted は S-113(moqt で表せない URL は https の relay= のまま。Q13 により relay= は https も受ける)。接続失敗・Web PKI 失敗は S-117(既存の接続エラーを参加画面に出し、別ホストへ再試行しない)。写像失敗は S-114(検証エラーを出し、セッションを開かない)。ポートの先頭ゼロ除去は残す(S-082、S-024 に明記)。設定値は起動時に正規化し、失敗なら起動失敗(S-107)。GOAWAY の空 URI は S-116、WebTransport 上の AUTHORITY は S-112。
 - Q9: chat サーバは raw QUIC を受けない(examples/moqt_chat/server は raw_on_session 未設定、raw を開くと NIP-98 入室判定が CONNECT ヘッダ前提のため素通りの恐れ)。AUTHORITY 照合ヘルパーは SDK に置き、raw を受ける examples/moqt_interop/wired_server.c(:71 raw_on_session)に opt-in のオプションで配線する。chat には配線しない。
 
+- 計画レビュー(2026-12-09)M1: https 写像は「正規形の scheme を https に置換し :443 を省く」と定める(S-008/S-096/S-108 の置換のみの文面を上書き)。S-110 の NIP-98 u をブラウザが署名する URL.href と一致させるため。S-111 の往復は URL.href 同士で比べる。
+- 計画レビュー M2/M3: host は %XX 以外だけ小文字化し %XX の16進は大文字。host 内の pct 符号化した制御文字と空白(%00-%20, %7F)は拒否。
+
 ## 設計メモ(ID 別の補足・他 ID との関係・レビュー対応の経緯)
 
 1. 既存部品(開いて確認した箇所): RFC 3986 の構文判定は既に `src/app/moqt/qraw/moqraw.c:5-145` にある(文字クラス表、pct 判定 `moqraw_pct` L55-57、ポート上限 L92-98、IP-literal L113-122、`moqraw_path_ok` L131-136、`moqraw_authority_ok` L138-145)。正規化モジュールはこれを作り直さず、判定はこれに任せて書き換え(小文字化・pct 正規化・既定ポート・末尾ドット)だけを足す。ポリシーの型は `moqraw.h:30-43`、判定順は `moqraw.c:177-186`(PATH → AUTHORITY)、hub の既定値は `moqtrun_hub.c:56`、hub のフィールドは `moqtrun.h:663-668`、SETUP の値は `moqctl.h:168-177`。
