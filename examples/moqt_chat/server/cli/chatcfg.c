@@ -123,11 +123,13 @@ static char* chatcfg_public_url(int argc, char** argv) {
       wired_envp_get(argc, argv, "WIRED_PUBLIC_URL"));
   if (!in) {
     wired_die(
-        "--public-url (or WIRED_PUBLIC_URL) https://host:port is required "
-        "(NIP-98 u)\n");
+        "--public-url (or WIRED_PUBLIC_URL) https://host[:port] or "
+        "moqt://host[:port] is required (NIP-98 u)\n");
   }
   if (!chatcfg_public_url_norm(wired_span_cstr(in), url, sizeof url)) {
-    wired_die("--public-url: scheme://host[:port] only, no path\n");
+    wired_die(
+        "--public-url: scheme://host[:port] only: no userinfo, path, query "
+        "or fragment\n");
   }
   return url;
 }

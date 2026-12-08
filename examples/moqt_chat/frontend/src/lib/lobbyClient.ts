@@ -6,6 +6,7 @@ import {
 	certHashesToWebTransportOptions,
 	MOQT_WT_PROTOCOL,
 } from "./moqtClient";
+import { relayHttps } from "./moqtUri";
 import {
 	bytesToUtf8,
 	classifyStreamType,
@@ -79,7 +80,8 @@ export function lobbyPins(
 	certHash: string,
 ): string[] {
 	try {
-		const same = new URL(lobbyUrl).hostname === new URL(formUrl).hostname;
+		const form = new URL(relayHttps(formUrl) ?? formUrl);
+		const same = new URL(lobbyUrl).hostname === form.hostname;
 		return certHash && same ? [certHash] : [];
 	} catch {
 		return [];

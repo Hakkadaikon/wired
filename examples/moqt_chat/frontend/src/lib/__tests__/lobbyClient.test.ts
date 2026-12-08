@@ -100,6 +100,11 @@ describe("lobbyPins", () => {
 		expect(lobbyPins(lobby, "https://localhost:4433/", "")).toEqual([]);
 		expect(lobbyPins(lobby, "not a url", hash)).toEqual([]);
 	});
+	it("pins for a moqt:// form URL naming the same host", () => {
+		const lobby = "https://localhost:4434/";
+		expect(lobbyPins(lobby, "moqt://LOCALHOST.:4433", hash)).toEqual([hash]);
+		expect(lobbyPins(lobby, "moqt://other.example", hash)).toEqual([]);
+	});
 });
 
 describe("LOBBY_TRACK_ALIAS", () => {
