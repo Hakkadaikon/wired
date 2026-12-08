@@ -3,10 +3,12 @@
 // `30312:<host>:<id>`. P1: the hub does not check either yet; rooms are
 // kept apart only because every client stays under its own prefix.
 
+import { urlError } from "./joinForm";
 import { hostPubkey, spaceA } from "./nostrRoom";
 import type { RoomCreate } from "./roomAuth";
 
-export type RoomLink = { id: string; host: string };
+/** relay: the invite link's server address (https:// or moqt://). */
+export type RoomLink = { id: string; host: string; relay?: string };
 
 const ROOM_ID_BYTES = 16;
 // 16 bytes -> 22 unpadded base64url chars; the last carries 2 data bits, so
@@ -41,7 +43,20 @@ export function parseRoomLink(search: string): {
 	const hex = hostPubkey((host ?? "").toLowerCase());
 	if (!hex)
 		return { error: "Invalid room link: host must be 64-char hex or npub." };
-	return { link: { id, host: hex } };
+	const relay = linkRelay(q);
+	if (relay === null)
+		return {
+			error: "Invalid room link: relay must be an https:// or moqt:// URL.",
+		};
+	return { link: { id, host: hex, relay } };
+}
+
+/** The link's relay= (undefined without one), or null when the join form
+ * would refuse it. */
+function linkRelay(q: URLSearchParams): string | undefined | null {
+	const relay = q.get("relay");
+	if (relay === null) return undefined;
+	return urlError(relay) ? null : relay;
 }
 
 /** url with `room` and `host` set (other parameters kept): the share link

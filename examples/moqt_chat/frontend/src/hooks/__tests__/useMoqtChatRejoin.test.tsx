@@ -13,19 +13,29 @@ import { usePanelErrorNotice } from "@/app/noticeFeed";
 import { couldNotConnectText } from "@/lib/noticeEdges";
 import { useMoqtChatStore } from "@/stores/moqtChatStore";
 import { useNotificationsStore } from "@/stores/notificationsStore";
-import { useMoqtChat } from "../useMoqtChat";
+import { handleGoaway, useMoqtChat } from "../useMoqtChat";
 
 // Each client.connect() hands its settle functions to the test.
 const rec = vi.hoisted(() => ({
 	pending: [] as { reject: (e: Error) => void }[],
+	urls: [] as string[],
+	session: undefined as ((url: string) => Promise<{ url: string }>) | undefined,
 }));
 vi.mock("@/lib/moqtClient", async (orig) => ({
 	...(await orig<object>()),
-	MoqtChatClient: vi.fn(function (this: object) {
+	MoqtChatClient: vi.fn(function (
+		this: object,
+		_id: string,
+		_room: string,
+		_cb: object,
+		session: typeof rec.session,
+	) {
+		rec.session = session;
 		Object.assign(this, {
-			connect: vi.fn(
-				() => new Promise((_, reject) => rec.pending.push({ reject })),
-			),
+			connect: vi.fn((url: string) => {
+				rec.urls.push(url);
+				return new Promise((_, reject) => rec.pending.push({ reject }));
+			}),
 			close: vi.fn(),
 		});
 	}),
@@ -47,6 +57,7 @@ afterEach(() => {
 	act(() => root?.unmount());
 	root = null;
 	rec.pending = [];
+	rec.urls = [];
 	vi.unstubAllGlobals();
 	vi.useRealTimers();
 	useNotificationsStore.setState({ notifications: [], toasts: [] });
@@ -73,9 +84,9 @@ function mount() {
 	const out: Out = {};
 	root = createRoot(document.createElement("div"));
 	act(() => root?.render(<Probe out={out} />));
-	const connect = () =>
+	const connect = (url = "https://hub") =>
 		act(async () => {
-			void out.hook?.connect("https://hub", "alice", []);
+			void out.hook?.connect(url, "alice", []);
 		});
 	const fail = (i: number, msg: string) =>
 		act(async () => rec.pending[i].reject(new Error(msg)));
@@ -107,5 +118,54 @@ describe("useMoqtChat connect errors", () => {
 		await connect();
 		await fail(1, "Opening handshake failed.");
 		expect(texts()).toEqual(["Could not connect: Opening handshake failed."]);
+	});
+});
+
+describe("useMoqtChat connect: the relay address", () => {
+	it("a moqt:// URI connects to its https URL, which the sign-in names", async () => {
+		const { connect } = mount();
+		await connect("moqt://h:4433/p");
+		expect(rec.urls).toEqual(["https://h:4433/p"]);
+		const s = await rec.session?.("https://h:4433/p");
+		expect(s?.url.startsWith("https://h:4433/p?room=")).toBe(true);
+	});
+
+	it("an unmappable URL opens no session and says why", async () => {
+		const { out, connect } = mount();
+		act(() => useMoqtChatStore.getState().setConnectionState("connected"));
+		await connect("ftp://x/");
+		expect(useMoqtChatStore.getState().connectionState).toBe("disconnected");
+		expect(rec.urls).toEqual([]);
+		expect(out.hook?.connectError).toBe(
+			"WebTransport needs an https:// or moqt:// URL",
+		);
+		expect(texts()).toEqual([
+			"Could not connect: WebTransport needs an https:// or moqt:// URL",
+		]);
+	});
+
+	it("a failed connect does not try another host", async () => {
+		const { connect, fail } = mount();
+		await connect("moqt://h:4433/p");
+		await fail(0, "Opening handshake failed.");
+		await act(async () => vi.advanceTimersByTime(60_000));
+		expect(new Set(rec.urls)).toEqual(new Set(["https://h:4433/p"]));
+	});
+});
+
+// The hub's New Session URI (the reconnect is the session's connect()).
+describe("handleGoaway: the relay address", () => {
+	it("maps a moqt:// New Session URI to https", () => {
+		const reconnect = vi.fn();
+		const moved = vi.fn();
+		handleGoaway({ url: "https://h2/" }, "moqt://h2", reconnect, moved);
+		expect(reconnect).toHaveBeenCalledExactlyOnceWith("https://h2/");
+		expect(moved).not.toHaveBeenCalled();
+	});
+
+	it("hands an unmappable New Session URI to the reconnect as is", () => {
+		const reconnect = vi.fn();
+		handleGoaway({ url: "https://old.example/" }, "ftp://x/", reconnect);
+		expect(reconnect).toHaveBeenCalledExactlyOnceWith("ftp://x/");
 	});
 });

@@ -1,6 +1,7 @@
 // The join form's pure checks: what the card shows and why Join or Create
 // room stays disabled.
 import { parseCertHash } from "./certHash";
+import { relayHttps } from "./moqtUri";
 
 /** A fingerprint as its first 8 … last 8 hex digits (colons dropped). */
 export function shortHash(hash: string): string {
@@ -8,15 +9,34 @@ export function shortHash(hash: string): string {
 	return hex.length <= 16 ? hex : `${hex.slice(0, 8)}…${hex.slice(-8)}`;
 }
 
-/** Why the server URL cannot be joined, or null when it can. */
+/** Why the server URL (https:// or moqt://) cannot be joined, or null when
+ * it can. */
 export function urlError(url: string): string | null {
 	if (!url.trim()) return "Enter the server URL";
 	if (!URL.canParse(url)) return "Enter a full URL, e.g. https://host:4433/";
 	// new URL().hash is "" for a bare "#", which WebTransport still refuses.
 	if (url.includes("#")) return "Remove the #fragment from the URL";
-	if (new URL(url).protocol !== "https:")
-		return "WebTransport needs an https:// URL";
+	const u = new URL(url);
+	if (u.username || u.password) return "Remove the user@ part from the URL";
+	if (!relayHttps(url)) return "WebTransport needs an https:// or moqt:// URL";
 	return null;
+}
+
+/** The join form's first URL: a room link's relay, else the saved one,
+ * else the default. */
+export const initialUrl = (
+	linkRelay: string | undefined,
+	saved: string | undefined,
+	fallback: string,
+) => linkRelay || saved || fallback;
+
+/** The relay the URL field names, as host:port (443 when omitted), or null
+ * while it does not map to https. */
+export function relayLabel(url: string): string | null {
+	const https = relayHttps(url);
+	if (!https) return null;
+	const u = new URL(https);
+	return `${u.hostname}:${u.port || 443}`;
 }
 
 /** Why the certificate hash is unusable, or null (empty = CA-signed). */

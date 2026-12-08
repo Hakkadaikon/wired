@@ -71,6 +71,27 @@ describe("parseRoomLink", () => {
 		expect(r.link).toBeUndefined();
 		expect(r.error).toMatch(/room link/);
 	});
+	it("reads the relay as written", () => {
+		const r = parseRoomLink(
+			`?room=${ID}&host=${HOST}&relay=moqt%3A%2F%2Fh%3A4433`,
+		);
+		expect(r.link?.relay).toBe("moqt://h:4433");
+	});
+	it("a link without relay has none", () => {
+		expect(parseRoomLink(`?room=${ID}&host=${HOST}`).link?.relay).toBe(
+			undefined,
+		);
+	});
+	it.each([
+		["a non-relay scheme", "ftp://x"],
+		["a fragment", "https%3A%2F%2Fh%2F%23x"],
+		["userinfo", "moqt%3A%2F%2Fu%40h"],
+		["an empty relay", ""],
+	])("refuses a relay with %s", (_, relay) => {
+		const r = parseRoomLink(`?room=${ID}&host=${HOST}&relay=${relay}`);
+		expect(r.link).toBeUndefined();
+		expect(r.error).toMatch(/room link/);
+	});
 });
 
 describe("withRoom", () => {

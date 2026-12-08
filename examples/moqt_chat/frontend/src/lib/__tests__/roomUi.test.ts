@@ -24,10 +24,16 @@ describe("timerLevel", () => {
 
 describe("inviteLink", () => {
 	const room = { id: `${"r".repeat(21)}A`, host: "a".repeat(64) };
-	it("origin + path with room and host only (the page's own query is dropped)", () => {
-		expect(
-			inviteLink({ origin: "https://h.example", pathname: "/chat/" }, room),
-		).toBe(`https://h.example/chat/?room=${room.id}&host=${room.host}`);
+	const loc = { origin: "https://h.example", pathname: "/chat/" };
+	it("origin + path with room, host and the relay (the page's own query is dropped)", () => {
+		expect(inviteLink(loc, room, "https://h:4433/")).toBe(
+			`https://h.example/chat/?room=${room.id}&host=${room.host}&relay=moqt%3A%2F%2Fh%3A4433`,
+		);
+	});
+	it("keeps an https relay that has no moqt:// form", () => {
+		expect(inviteLink(loc, room, "https://u@h/")).toContain(
+			"&relay=https%3A%2F%2Fu%40h%2F",
+		);
 	});
 });
 

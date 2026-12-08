@@ -19,6 +19,7 @@ import {
 } from "@/lib/audioContextGate";
 import { createDrainClock } from "@/lib/drainClock";
 import { JitterBufferManager } from "@/lib/jitterBuffer";
+import { urlError } from "@/lib/joinForm";
 import { type MicPipeline, startMicPipeline } from "@/lib/micPipeline";
 import { MoqNostr, type NostrTrack } from "@/lib/moqNostr";
 import {
@@ -35,6 +36,7 @@ import {
 	screenFrameReassemblerInit,
 	screenFrameReassemblerPush,
 } from "@/lib/moqtScreenWire";
+import { relayHttps } from "@/lib/moqtUri";
 import { MoqtVoiceClient } from "@/lib/moqtVoiceClient";
 import { startNicknameSync } from "@/lib/nicknameSync";
 import {
@@ -312,6 +314,21 @@ export function openMoqNostr(
 			lookupNostrName(ev.pubkey);
 		}
 	};
+}
+
+/** The https URL a connect opens (a moqt:// URI mapped; only it is used
+ * from then on), or null after reporting why there is none, left down.
+ * Outside useMoqtChat, which is at its Halstead cap. */
+function connectUrl(
+	input: string,
+	fail: (why: string) => void,
+	store: Pick<MoqtChatState, "setConnectionState">,
+): string | null {
+	const why = urlError(input);
+	if (!why) return relayHttps(input);
+	fail(why);
+	store.setConnectionState("disconnected");
+	return null;
 }
 
 // The session's client, under the page's room (roomLink.ts), signing a
@@ -886,7 +903,8 @@ export function handleGoaway(
 	moved: () => void = () => {},
 ): void {
 	if (!args) return;
-	const next = newUri || args.url;
+	// An unmappable New Session URI goes on as is: connect() reports it.
+	const next = relayHttps(newUri || args.url) ?? newUri;
 	if (movedOrigin(args.url, next)) moved();
 	reconnect(next);
 }
@@ -1263,7 +1281,7 @@ export function useMoqtChat() {
 
 	const connect = useCallback(
 		async (
-			url: string,
+			input: string,
 			localId: string,
 			certHashesHex: string[],
 			nickname = "",
@@ -1282,6 +1300,8 @@ export function useMoqtChat() {
 			cancelReconnect(reconnectRefs);
 			sessionArgsRef.current = null;
 			teardownCurrentSession(true); // not Leave: the capture goes on
+			const url = connectUrl(input, setConnectError, store);
+			if (url === null) return;
 			// The running share as lib/videoHandover.ts's Capture.
 			const ownShare = () =>
 				shareCapture(screenShareRef.current, stopScreenShareRef.current);

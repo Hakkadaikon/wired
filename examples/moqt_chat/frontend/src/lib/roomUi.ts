@@ -4,6 +4,7 @@
 import type { Event } from "nostr-tools";
 import type { ChatMessage, MoqtChatState } from "@/stores/moqtChatStore";
 import { CANDIDATE_PARTICIPANT_IDS, type ChatAttachment } from "./moqtClient";
+import { httpsToMoqt } from "./moqtUri";
 import { acceptPresence, handRaised } from "./nostrRoom";
 import { type RoomLink, withRoom } from "./roomLink";
 
@@ -19,11 +20,17 @@ export function timerLevel(leftS: number): TimerLevel {
 }
 
 /** The share link: origin + path only (the page's other parameters, e.g.
- * ?relays=, are the user's own) with `?room=&host=`. */
-export const inviteLink = (
+ * ?relays=, are the user's own) with `?room=&host=&relay=`; the relay is
+ * the server URL's moqt:// form, or the URL as is when it has none. */
+export function inviteLink(
 	loc: { origin: string; pathname: string },
 	room: RoomLink,
-) => withRoom(`${loc.origin}${loc.pathname}`, room);
+	serverUrl: string,
+): string {
+	const u = new URL(withRoom(`${loc.origin}${loc.pathname}`, room));
+	u.searchParams.set("relay", httpsToMoqt(serverUrl) ?? serverUrl);
+	return u.href;
+}
 
 const fresh = (ev: Event | undefined, space: string, now: number) =>
 	ev !== undefined && acceptPresence(ev, space, now) && handRaised(ev);

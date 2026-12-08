@@ -38,6 +38,7 @@ function render(props: {
 				room={props.room}
 				error={props.error ?? null}
 				onRoom={props.onRoom ?? (() => {})}
+				url="https://h:4433/"
 			/>,
 		),
 	);
@@ -109,7 +110,7 @@ describe("RoomPicker", () => {
 		history.replaceState(null, "", `/chat/?relays=&room=${ID}&host=${HOST}`);
 		const el = render({ room: { id: ID, host: HOST } });
 		expect(q(el, "room-joining")?.textContent).toBe(`Joining room ${ID}`);
-		const want = `${location.origin}/chat/?room=${ID}&host=${HOST}`;
+		const want = `${location.origin}/chat/?room=${ID}&host=${HOST}&relay=moqt%3A%2F%2Fh%3A4433`;
 		expect((q(el, "share-link") as HTMLInputElement).value).toBe(want);
 		act(() => q(el, "copy-share-link")?.click());
 		expect(writeText).toHaveBeenCalledWith(want);
@@ -140,12 +141,16 @@ describe("RoomInvite (D-38)", () => {
 		const el = document.createElement("div");
 		document.body.append(el);
 		root = createRoot(el);
-		act(() => root?.render(<RoomInvite room={{ id: ID, host: HOST }} />));
+		act(() =>
+			root?.render(
+				<RoomInvite room={{ id: ID, host: HOST }} url="https://h:4433/" />,
+			),
+		);
 		act(() => q(el, "copy-room-id")?.click());
 		expect(writeText).toHaveBeenLastCalledWith(ID);
 		act(() => q(el, "copy-invite-link")?.click());
 		expect(writeText).toHaveBeenLastCalledWith(
-			`${location.origin}/chat/?room=${ID}&host=${HOST}`,
+			`${location.origin}/chat/?room=${ID}&host=${HOST}&relay=moqt%3A%2F%2Fh%3A4433`,
 		);
 		expect(q(el, "copy-invite-link")?.textContent).toBe("Copy invite link");
 		expect(q(el, "copy-room-id")?.getAttribute("aria-label")).toBe(

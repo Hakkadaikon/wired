@@ -4,6 +4,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
 	certHashError,
 	joinBlocker,
+	relayLabel,
 	shortHash,
 	urlError,
 } from "@/lib/joinForm";
@@ -451,6 +452,7 @@ export function JoinScreen(
 		(e) => e !== null,
 	).length;
 	const blocker = joinBlocker(props.room !== null, errors);
+	const relay = relayLabel(props.url);
 	return (
 		<div className="cover">
 			<div className="card">
@@ -463,7 +465,13 @@ export function JoinScreen(
 					room={props.room}
 					error={props.roomError}
 					onRoom={props.setRoom}
+					url={props.url}
 				/>
+				{relay && (
+					<p className="caption" data-testid="relay">
+						Relay: {relay}
+					</p>
+				)}
 				<form
 					className="form"
 					noValidate

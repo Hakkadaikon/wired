@@ -15,6 +15,7 @@ import {
 	attachmentRejectionText,
 	validateAttachmentCandidate,
 } from "@/lib/attachmentValidation";
+import { initialUrl } from "@/lib/joinForm";
 import { clearJoinPrefs, loadJoinPrefs, saveJoinPrefs } from "@/lib/joinPrefs";
 import {
 	CANDIDATE_PARTICIPANT_IDS,
@@ -189,9 +190,11 @@ function HandToggle() {
 function RoomHead({
 	view,
 	onView,
+	url,
 }: {
 	view: RoomView;
 	onView: (view: RoomView) => void;
+	url: string;
 }) {
 	const space = useMoqtChatStore((s) => s.nostrRoom.space);
 	const meeting = useMoqtChatStore((s) => s.nostrRoom.meeting);
@@ -224,7 +227,7 @@ function RoomHead({
 						: "No meeting announced"}
 				</p>
 			)}
-			<RoomInvite room={activeRoom} />
+			<RoomInvite room={activeRoom} url={url} />
 			<NoticesBell
 				open={view === "notices"}
 				onToggle={() => onView(view === "notices" ? "video" : "notices")}
@@ -1375,7 +1378,9 @@ export default function Home() {
 		const t = window.setTimeout(() => {
 			const saved = loadJoinPrefs();
 			if (!saved) return;
-			setUrl(saved.url);
+			// A room link's relay wins over the saved URL, whichever runs first.
+			const { link } = parseRoomLink(window.location.search);
+			setUrl(initialUrl(link?.relay, saved.url, DEFAULT_URL));
 			setCertHash(saved.certHash);
 			if (saved.name) setParticipantId(saved.name);
 			if (saved.nickname) setNickname(saved.nickname);
@@ -1390,6 +1395,7 @@ export default function Home() {
 		const t = window.setTimeout(() => {
 			const { link, error } = parseRoomLink(window.location.search);
 			if (link) enterRoom(link);
+			if (link?.relay) setUrl(link.relay);
 			setRoom(link ?? null);
 			setRoomError(error ?? null);
 		}, 0);
@@ -1513,7 +1519,7 @@ export default function Home() {
 				/>
 			) : joined ? (
 				<div className="room" data-view={view}>
-					<RoomHead view={view} onView={setView} />
+					<RoomHead view={view} onView={setView} url={url} />
 					{/* Right after the header: from the bell, the next tab stop is
 					    the panel's Close, not the rail's participant tools. */}
 					{view === "notices" && <NoticesPanel onClose={closeNotices} />}

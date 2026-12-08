@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
 	certHashError,
 	createRoomBlocker,
+	initialUrl,
 	joinBlocker,
+	relayLabel,
 	shortHash,
 	urlError,
 } from "../joinForm";
@@ -51,9 +53,50 @@ describe("urlError", () => {
 
 	it("rejects a non-https scheme (WebTransport needs https)", () => {
 		expect(urlError("http://localhost:4433/")).toBe(
-			"WebTransport needs an https:// URL",
+			"WebTransport needs an https:// or moqt:// URL",
+		);
+		expect(urlError("moqt://h%00/")).toBe(
+			"WebTransport needs an https:// or moqt:// URL",
 		);
 	});
+
+	it("accepts a moqt:// URI (it maps to https)", () => {
+		expect(urlError("moqt://h:4433/")).toBeNull();
+	});
+
+	it.each(["moqt://u@h/", "https://u@h/", "https://:p@h/"])(
+		"rejects userinfo in %s",
+		(url) => expect(urlError(url)).toBe("Remove the user@ part from the URL"),
+	);
+
+	it("rejects a moqt:// fragment like an https one", () => {
+		expect(urlError("moqt://h/#x")).toBe("Remove the #fragment from the URL");
+	});
+});
+
+describe("initialUrl", () => {
+	it("prefers the link relay, then the saved URL, then the fallback", () => {
+		expect(initialUrl("moqt://r", "https://s/", "https://d/")).toBe("moqt://r");
+		expect(initialUrl(undefined, "https://s/", "https://d/")).toBe(
+			"https://s/",
+		);
+		expect(initialUrl(undefined, undefined, "https://d/")).toBe("https://d/");
+		expect(initialUrl(undefined, "", "https://d/")).toBe("https://d/");
+	});
+});
+
+describe("relayLabel", () => {
+	it.each([
+		["moqt://h", "h:443"],
+		["moqt://h:4433/p", "h:4433"],
+		["https://hub.example/", "hub.example:443"],
+		["https://hub.example:8443/x", "hub.example:8443"],
+		["moqt://[::1]:4433", "[::1]:4433"],
+	])("%s is relay %s", (url, label) => expect(relayLabel(url)).toBe(label));
+
+	it.each(["", "ftp://x/", "moqt://h:99999"])("%j has no relay", (url) =>
+		expect(relayLabel(url)).toBeNull(),
+	);
 });
 
 describe("certHashError", () => {

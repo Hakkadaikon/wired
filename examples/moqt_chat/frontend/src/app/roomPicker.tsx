@@ -12,8 +12,8 @@ import { InfoTip, Tooltip } from "./tooltip";
 
 /** The room being joined and its copyable share link (origin + path only:
  * the page's other parameters, e.g. ?relays=, are the user's own). */
-function ShareLink({ room }: { room: RoomLink }) {
-	const share = inviteLink(location, room);
+function ShareLink({ room, url }: { room: RoomLink; url: string }) {
+	const share = inviteLink(location, room, url);
 	return (
 		<div className="field">
 			<span className="field__label" data-testid="room-joining">
@@ -52,17 +52,19 @@ export function RoomPicker({
 	room,
 	error,
 	onRoom,
+	url,
 }: {
 	room: RoomLink | null;
 	error: string | null;
 	onRoom: (link: RoomLink) => void;
+	url: string;
 }) {
 	const pubkey = useMoqtChatStore((s) => s.nostrPubkey);
 	const nip05 = useMoqtChatStore((s) =>
 		pubkey ? s.nostrProfiles[pubkey]?.nip05 : undefined,
 	);
 	const [mode, setMode] = useState<RoomMode>("open");
-	if (room) return <ShareLink room={room} />;
+	if (room) return <ShareLink room={room} url={url} />;
 	const blocker = createRoomBlocker(pubkey, nip05);
 	const create = () => {
 		if (!pubkey || !nip05) return;
@@ -120,12 +122,12 @@ export function RoomPicker({
 }
 
 /** The room head's copy buttons: the room id, and the invite link. */
-export function RoomInvite({ room }: { room: RoomLink }) {
+export function RoomInvite({ room, url }: { room: RoomLink; url: string }) {
 	return (
 		<span className="room-head__invite">
 			<CopyButton value={room.id} label="Copy room id" testId="copy-room-id" />
 			<CopyButton
-				value={inviteLink(location, room)}
+				value={inviteLink(location, room, url)}
 				label="Copy invite link"
 				testId="copy-invite-link"
 				text="Copy invite link"

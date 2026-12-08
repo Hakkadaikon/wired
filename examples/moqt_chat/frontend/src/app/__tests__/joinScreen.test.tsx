@@ -75,7 +75,7 @@ describe("JoinScreen", () => {
 		expect(
 			document.getElementById(url?.getAttribute("aria-describedby") ?? "")
 				?.textContent,
-		).toBe("WebTransport needs an https:// URL");
+		).toBe("WebTransport needs an https:// or moqt:// URL");
 		expect(q(el, "certHash")?.getAttribute("aria-invalid")).toBe("true");
 	});
 
@@ -84,6 +84,24 @@ describe("JoinScreen", () => {
 		expect(q(el, "advanced")?.textContent).toContain("2 errors");
 		expect(q(el, "connect")?.hasAttribute("disabled")).toBe(true);
 		expect(q(el, "join-blocker")?.textContent).toBe("Fix 2 fields in Advanced");
+	});
+
+	it("shows the relay host and port", () => {
+		const { el } = join({ url: "moqt://h" });
+		expect(q(el, "relay")?.textContent).toBe("Relay: h:443");
+	});
+
+	it("shows no relay while the URL does not map", () => {
+		const { el } = join({ url: "ftp://x/" });
+		expect(q(el, "relay")).toBeNull();
+	});
+
+	it("relay link prefills but does not connect", () => {
+		const { el, props } = join({ url: "moqt://h:4433" });
+		expect((q(el, "url") as HTMLInputElement).value).toBe("moqt://h:4433");
+		expect(props.onJoin).not.toHaveBeenCalled();
+		act(() => q(el, "connect")?.click());
+		expect(props.onJoin).toHaveBeenCalledOnce();
 	});
 
 	it("without a room Join is disabled and says why", () => {
