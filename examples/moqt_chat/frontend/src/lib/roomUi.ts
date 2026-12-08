@@ -3,8 +3,9 @@
 
 import type { Event } from "nostr-tools";
 import type { ChatMessage, MoqtChatState } from "@/stores/moqtChatStore";
+import { urlError } from "./joinForm";
 import { CANDIDATE_PARTICIPANT_IDS, type ChatAttachment } from "./moqtClient";
-import { httpsToMoqt } from "./moqtUri";
+import { httpsToMoqt, relayHttps } from "./moqtUri";
 import { acceptPresence, handRaised } from "./nostrRoom";
 import { type RoomLink, withRoom } from "./roomLink";
 
@@ -21,14 +22,16 @@ export function timerLevel(leftS: number): TimerLevel {
 
 /** The share link: origin + path only (the page's other parameters, e.g.
  * ?relays=, are the user's own) with `?room=&host=&relay=`; the relay is
- * the server URL's moqt:// form, or the URL as is when it has none. */
+ * the server URL's canonical moqt:// form, else its https URL. A field the
+ * join form refuses writes no relay: the receiver would refuse the link. */
 export function inviteLink(
 	loc: { origin: string; pathname: string },
 	room: RoomLink,
 	serverUrl: string,
 ): string {
 	const u = new URL(withRoom(`${loc.origin}${loc.pathname}`, room));
-	u.searchParams.set("relay", httpsToMoqt(serverUrl) ?? serverUrl);
+	const https = urlError(serverUrl) ? null : relayHttps(serverUrl);
+	if (https) u.searchParams.set("relay", httpsToMoqt(https) ?? https);
 	return u.href;
 }
 

@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+import { relayHttps } from "@/lib/moqtUri";
 import { presenceTemplate } from "@/lib/nostrRoom";
+import { parseRoomLink } from "@/lib/roomLink";
 import {
 	inviteLink,
 	isNostrPost,
@@ -30,10 +32,35 @@ describe("inviteLink", () => {
 			`https://h.example/chat/?room=${room.id}&host=${room.host}&relay=moqt%3A%2F%2Fh%3A4433`,
 		);
 	});
-	it("keeps an https relay that has no moqt:// form", () => {
-		expect(inviteLink(loc, room, "https://u@h/")).toContain(
-			"&relay=https%3A%2F%2Fu%40h%2F",
+	it("writes the canonical moqt:// form of a moqt:// field", () => {
+		expect(inviteLink(loc, room, "moqt://H.:0443/p")).toContain(
+			"&relay=moqt%3A%2F%2Fh%3A443%2Fp",
 		);
+	});
+	it("falls back to the mapped https URL when it has no moqt:// form", () => {
+		expect(inviteLink(loc, room, "https://h/a%ZZ")).toContain(
+			"&relay=https%3A%2F%2Fh%2Fa%25ZZ",
+		);
+	});
+	it.each(["https://u@h/", "", "moqt://", "https://h/#x"])(
+		"writes no relay for a field the join form refuses (%j)",
+		(url) => expect(inviteLink(loc, room, url)).not.toContain("relay="),
+	);
+	it.each([
+		"https://h:4433/",
+		"moqt://H.:0443/p",
+		"https://u@h/",
+		"",
+		"moqt://",
+		"https://h/#x",
+		"https://h/a|b",
+		"https://h/a%ZZ",
+	])("round-trips through parseRoomLink (%j)", (url) => {
+		const r = parseRoomLink(new URL(inviteLink(loc, room, url)).search);
+		expect(r.error).toBeUndefined();
+		expect(r.link).toMatchObject(room);
+		const relay = r.link?.relay;
+		if (relay !== undefined) expect(relayHttps(relay)).toBe(relayHttps(url));
 	});
 });
 
