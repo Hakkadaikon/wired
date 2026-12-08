@@ -966,6 +966,8 @@
 #include "app/moqt/ver/moqver.c"
 #include "app/moqt/qraw/moqraw.c"
 #include "app/moqt/qraw/moqrawio.c"
+#include "app/moqt/uri/moquri.c"
+#include "app/moqt/uri/moquri_host.c"
 #include "app/moqt/ssts/moqssts.c"
 #include "app/moqt/ssts/moqssts_bp.c"
 #include "app/moqt/ssts/moqssts_spent.c"
@@ -1423,6 +1425,7 @@
 #include "app/moqtrun_fillfix_test.c"
 #include "app/moqtrun_rdv_test.c"
 #include "app/moqraw_test.c"
+#include "app/moquri_test.c"
 #include "app/moqtrun_raw_test.c"
 #include "app/moqtrun_rawpeer_test.c"
 #include "app/moqssts_test.c"
@@ -1965,6 +1968,7 @@ int main(void) {
   test_moqtrun_cut();
   test_moqtrun_done();
   test_moqraw();
+  test_moquri();
   test_moqtrun_vgate();
   test_moqtrun_misc();
   test_moqtrun_raw();
