@@ -247,4 +247,16 @@ static inline int bytes_span_eq(wired_span a, wired_span b) {
   return diff == 0;
 }
 
+/**
+ * The octets of s from offset from up to (not including) to.
+ *
+ * @param s span to cut (from <= to <= s.n)
+ * @param from first offset kept
+ * @param to first offset dropped
+ * @return a view into s
+ */
+static inline wired_span bytes_sub(wired_span s, usz from, usz to) {
+  return wired_span_of(s.p + from, to - from);
+}
+
 #endif

@@ -18,7 +18,7 @@ static wired_span moquri_port_digits(wired_span port) {
   if (!port.n) {
     return moquri_cs("443");
   }
-  return moquri_sub(port, moquri_zeros(port), port.n);
+  return bytes_sub(port, moquri_zeros(port), port.n);
 }
 
 static int moquri_elide(int https, wired_span d) {
@@ -48,38 +48,37 @@ static int moquri_authority(moquri_w* w, wired_span a, int https) {
   }
   lit = a.p[0] == '[';
   c   = bytes_find(a, (usz)lit * bytes_find(a, 0, ']'), ':');
-  if (!moquri_hostfn[lit](w, moquri_sub(a, 0, c))) {
+  if (!moquri_hostfn[lit](w, bytes_sub(a, 0, c))) {
     return 0;
   }
-  moquri_port(w, moquri_sub(a, (usz)u64_min(c + 1, a.n), a.n), https);
+  moquri_port(w, bytes_sub(a, (usz)u64_min(c + 1, a.n), a.n), https);
   return 1;
 }
 
 static usz moquri_done(const moquri_w* w, int ok) {
-  return ok && w->n <= w->cap ? w->n : 0;
+  return ok && w->n <= u64_min(w->cap, WIRED_MOQURI_CAP) ? w->n : 0;
 }
 
 /* The fragment is dropped, but must still be well-formed. */
 static int moquri_frag_ok(wired_span rest, usz f) {
   moquri_w none = {0, 0, 0};
-  return moquri_each(
-      &none, moquri_sub(rest, (usz)u64_min(f + 1, rest.n), rest.n),
-      moquri_pq_tok);
+  return bytes_each(
+      bytes_sub(rest, (usz)u64_min(f + 1, rest.n), rest.n), moquri_pq_tok,
+      &none);
 }
 
 /* authority, path-abempty ["?" query], then the fragment check. */
 static int moquri_parts(moquri_w* w, wired_span rest, int https) {
   usz        f    = bytes_find(rest, 0, '#');
-  wired_span body = moquri_sub(rest, 0, f);
+  wired_span body = bytes_sub(rest, 0, f);
   usz a = (usz)u64_min(bytes_find(body, 0, '/'), bytes_find(body, 0, '?'));
-  return moquri_authority(w, moquri_sub(body, 0, a), https) &&
-         moquri_each(w, moquri_sub(body, a, body.n), moquri_pq_tok) &&
+  return moquri_authority(w, bytes_sub(body, 0, a), https) &&
+         bytes_each(bytes_sub(body, a, body.n), moquri_pq_tok, w) &&
          moquri_frag_ok(rest, f);
 }
 
 static int moquri_scheme_ok(wired_span uri) {
-  return uri.n >= 7 &&
-         ascii_dns_eq(moquri_sub(uri, 0, 7), moquri_cs("moqt://"));
+  return uri.n >= 7 && ascii_dns_eq(bytes_sub(uri, 0, 7), moquri_cs("moqt://"));
 }
 
 static usz moquri_run(wired_span uri, u8* out, usz cap, int https) {
@@ -89,7 +88,7 @@ static usz moquri_run(wired_span uri, u8* out, usz cap, int https) {
     return 0;
   }
   moquri_puts(&w, moquri_cs(scheme[https]));
-  return moquri_done(&w, moquri_parts(&w, moquri_sub(uri, 7, uri.n), https));
+  return moquri_done(&w, moquri_parts(&w, bytes_sub(uri, 7, uri.n), https));
 }
 
 usz wired_moquri_canon(wired_span uri, u8* out, usz cap) {

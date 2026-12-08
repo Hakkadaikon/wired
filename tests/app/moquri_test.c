@@ -96,6 +96,21 @@ static void test_moquri_fit(void) {
   CHECK(wired_moquri_authority_canon(mqu_s("h:1"), b, 2) == 0);
 }
 
+/* WIRED_MOQURI_CAP bounds the output even when the caller's buffer is
+ * larger: 1024 bytes accepted, 1025 refused. */
+static void test_moquri_cap(void) {
+  u8 in[4096];
+  u8 out[4096];
+  bytes_memcpy(in, "moqt://h:1/", 11);
+  bytes_memset(in + 11, 'a', 2000);
+  CHECK(wired_moquri_canon(wired_span_of(in, 1024), out, sizeof out) == 1024);
+  CHECK(wired_moquri_canon(wired_span_of(in, 1025), out, sizeof out) == 0);
+  CHECK(wired_moquri_canon(wired_span_of(in, 2011), out, sizeof out) == 0);
+  CHECK(
+      wired_moquri_to_https(wired_span_of(in, 1023), out, sizeof out) == 1024);
+  CHECK(wired_moquri_to_https(wired_span_of(in, 1024), out, sizeof out) == 0);
+}
+
 static void test_moquri_https(void) {
   u8  b[WIRED_MOQURI_CAP];
   usz n =
@@ -123,6 +138,7 @@ void test_moquri(void) {
   test_moquri_vecs();
   test_moquri_host_len();
   test_moquri_fit();
+  test_moquri_cap();
   test_moquri_https();
   test_moquri_authority();
 }
