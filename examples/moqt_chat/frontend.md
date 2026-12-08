@@ -46,10 +46,12 @@
 | URL | 参加の画面 |
 |---|---|
 | `room` も `host` もない | "Create room" と、参加の条件("Open" か "Login required"。既定は "Open")を出す。押せるのは Nostr でログインし、kind 0 のプロフィールに `nip05`(`name@domain` の形)があるときだけで、ログインした公開鍵がホストになる。`nip05` がなければ "A NIP-05 address is required to create a room" を出す。押すと、16 バイトの乱数(`crypto.getRandomValues`)を base64url にした 22 文字のルーム ID を作り、`history.replaceState` で URL に `room` と `host` を足す。そのあとは下の行と同じ |
-| `room` と `host` が正しい | "Joining room <ルーム ID>" と、共有のリンク `<ページの URL>?room=<id>&host=<hex>`("Copy share link" で写す)を出し、ふだんどおり参加できる |
-| どちらかが不正 | "Invalid room link: ..." を出す。"Join" は押せず、接続しない。"Create room" は出る |
+| `room` と `host` が正しい | "Joining room <ルーム ID>" と、共有のリンク `<ページの URL>?room=<id>&host=<hex>&relay=<URI>`("Copy share link" で写す)を出し、ふだんどおり参加できる |
+| どれかが不正 | "Invalid room link: ..." を出す。"Join" は押せず、接続しない。"Create room" は出る |
 
 ルーム ID は base64url の 22 文字で、16 バイトを表す形(最後の文字が `A`、`Q`、`g`、`w` のどれか)だけを受け付ける。`host` は 64 桁の小文字の hex か npub で、npub は hex に直す。共有のリンクにはページの URL のほかの引数(`?relays=` など)を入れない。
+
+共有のリンクの `relay` は "Server URL" を moqt:// の正規形に直した URI である(`https://h:4433/` なら `moqt://h:4433`)。ユーザー情報を含む https の URL は moqt:// に直せないので、https の URL のまま入れる。"Server URL" が不正なときは `relay` を付けない。リンクの `relay` は省いてよく、あれば "Server URL" と同じ規則で確かめ、不正なら上の表の "Invalid room link" になる。正しい `relay` は保存した "Server URL" より優先して入力欄に入る。"Server URL" には moqt:// の URI も書け、接続のときは https の URL に直す。参加の画面は "Server URL" のホストとポートを "Relay: <ホスト>:<ポート>" と出す。証明書のハッシュはリンクに入れず、入力欄の値を使う。
 
 ルームは名前空間 `wired/moqt_chat/<room>` と NIP-53 の space の座標 `30312:<host>:<room>` を決める([MoQT の使い方](wire.md) 3 節、5.3 節)。クライアントは自分のルームの名前空間だけを使い、ハブもセッションをそのルームの名前空間に閉じ込める([MoQT の使い方](wire.md) 2.3 節)。
 
