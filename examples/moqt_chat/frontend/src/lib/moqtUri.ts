@@ -87,16 +87,18 @@ function run(uri: string, https: boolean): string | null {
 /** The canonical moqt:// form, or null when the URI has none. */
 export const canonMoqt = (uri: string) => run(uri, false);
 
-/** The https URL of a moqt:// URI, as a browser's URL.href shows it. */
-export function moqtToHttps(uri: string): string | null {
-	const h = run(uri, true);
-	return h && new URL(h).href;
-}
+// Not URL.parse: Next polyfills only URL.canParse for older browsers.
+const parse = (s: string) => (URL.canParse(s) ? new URL(s) : null);
+
+/** The https URL of a moqt:// URI, as a browser's URL.href shows it; null
+ * also when URL refuses a host canon accepts (e.g. `a%3Ab`, `1.2.3.256`). */
+export const moqtToHttps = (uri: string) =>
+	parse(run(uri, true) ?? "")?.href ?? null;
 
 /** The canonical moqt:// form of an https URL without userinfo or a
  * fragment; null otherwise. */
 export function httpsToMoqt(url: string): string | null {
-	const u = URL.parse(url);
+	const u = parse(url);
 	if (u?.protocol !== "https:" || u.username || u.password) return null;
 	if (u.href.includes("#")) return null;
 	const path = u.pathname === "/" ? "" : u.pathname;
@@ -105,6 +107,6 @@ export function httpsToMoqt(url: string): string | null {
 
 /** A relay address as https: an https URL as is, a moqt:// URI mapped. */
 export function relayHttps(input: string): string | null {
-	const u = URL.parse(input);
+	const u = parse(input);
 	return u?.protocol === "https:" ? u.href : moqtToHttps(input);
 }

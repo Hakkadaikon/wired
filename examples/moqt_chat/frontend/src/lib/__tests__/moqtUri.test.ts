@@ -95,6 +95,35 @@ describe("moqtToHttps", () => {
 		);
 		expect(moqtToHttps("moqt://[::1]")).toBe("https://[::1]/");
 	});
+	it.each(VECS.filter(([, want]) => want !== null))(
+		"never throws on the accepted row %s",
+		(input) => {
+			const h = moqtToHttps(input);
+			expect(h === null || typeof h === "string").toBe(true);
+		},
+	);
+	it.each(["moqt://a%3ab.com", "moqt://1.2.3.256", "moqt://xn--a"])(
+		"is null when URL refuses the host of %s",
+		(input) => {
+			expect(canonMoqt(input)).not.toBeNull();
+			expect(moqtToHttps(input)).toBeNull();
+			expect(relayHttps(input)).toBeNull();
+		},
+	);
+	it("does not need URL.parse", () => {
+		const parse = URL.parse;
+		Object.defineProperty(URL, "parse", {
+			value: undefined,
+			configurable: true,
+		});
+		try {
+			expect(httpsToMoqt("https://h/")).toBe("moqt://h:443");
+			expect(relayHttps("https://h/")).toBe("https://h/");
+			expect(httpsToMoqt("nope")).toBeNull();
+		} finally {
+			Object.defineProperty(URL, "parse", { value: parse, configurable: true });
+		}
+	});
 });
 
 describe("httpsToMoqt", () => {
