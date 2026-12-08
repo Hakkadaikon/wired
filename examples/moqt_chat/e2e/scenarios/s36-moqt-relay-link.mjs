@@ -1,6 +1,7 @@
 // S36 moqt relay link: user1 creates the room with the harness's https
 // URL; its invite link carries the relay as a moqt:// URI. user2 opens only
-// that link (its saved https URL must lose to the link's relay), sees the
+// that link with a dead https URL saved (https://localhost:9/), so its join
+// succeeds only when the link's relay wins and is mapped to https; it sees the
 // moqt form in the URL field and the hub's host:port as the relay label,
 // joins, and the two see each other in the roster.
 //
@@ -26,11 +27,14 @@ const joinForm = (page) =>
 		relay: document.querySelector('[data-testid="relay"]')?.textContent,
 	}));
 
-export async function run({ pageUrl, serverPort, server, log }) {
+// Saved by user2 and unreachable: joining through it would fail.
+const DEAD_URL = "https://localhost:9/";
+
+export async function run({ pageUrl, serverUrl, serverPort, server, log }) {
 	const failures = [];
 	const opts = (tag, extra) => ({
 		pageUrl,
-		serverUrl: "",
+		serverUrl,
 		certHash: server.certHash,
 		participantId: tag,
 		...extra,
@@ -44,7 +48,8 @@ export async function run({ pageUrl, serverPort, server, log }) {
 			},
 		}),
 	);
-	if (!share.includes("relay=moqt%3A%2F%2F"))
+	const relay = `relay=moqt%3A%2F%2Flocalhost%3A${serverPort}`;
+	if (!share.split(/[?&#]/).includes(relay))
 		failures.push(`invite link has no moqt relay: ${share}`);
 	// Off the profile relays, as linkOf does for every guest link.
 	const link = new URL(share);
@@ -54,6 +59,7 @@ export async function run({ pageUrl, serverPort, server, log }) {
 	const user2 = await joinStabilityClient(
 		opts("user2", {
 			pageUrl: link.href,
+			serverUrl: DEAD_URL,
 			beforeConnect: async (page) => {
 				form = await joinForm(page);
 			},

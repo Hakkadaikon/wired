@@ -83,7 +83,7 @@ NAT の内側では、既定の経路のアドレスはプライベートアド�
 | `--key PATH` / `WIRED_KEY` | なし | 証明書の P-256 の秘密鍵の PEM。`--cert` と一緒に必要 |
 | `WIRED_ALLOWED_ORIGINS` | なし(すべての Origin を受ける) | カンマ区切りの Origin の一覧(例 `https://chat.example,https://hakkadaikon.github.io`)。ほかの Origin からの WebTransport の CONNECT には 403 を返す(draft-ietf-webtrans-http3-15 3.1) |
 | `--lobby-port N` / `WIRED_LOBBY_PORT` | なし(ロビーを開かない) | ロビー([MoQT の使い方 2.4](wire.md#24-ロビー))を待ち受ける UDP のポート。両方あるときはフラグを使う。1 から 65535 の 10 進数で `--port` と違う値でないと、使い方のエラーで終了する。0 もエラーになるので、ロビーを開かないときはフラグも環境変数も渡さない。起動時に `moqt lobby: port N` と出力する |
-| `--goaway-uri URI` / `WIRED_GOAWAY_URI` | なし(同じ URI に再接続する) | 終了時の GOAWAY に入れる New Session URI。8192 バイトまで |
+| `--goaway-uri URI` / `WIRED_GOAWAY_URI` | なし(同じ URI に再接続する) | 終了時の GOAWAY に入れる New Session URI。8192 バイトまで。`moqt://` の URI も書け、フロントエンドが https の URL に直して再接続する |
 | `--public-url URL` / `WIRED_PUBLIC_URL` | なし(必須) | ブラウザーが接続する URL の scheme と authority。`https://host[:port]`(例 `https://chat.example:4433`)か `moqt://host[:port]`(例 `moqt://chat.example:4433`)で渡し、パス、クエリー、フラグメントは付けない。`moqt://` の URI は正規形(`moqt://host:port`)をログに出し、https の形(`:443` は書かない)に直して使う。NIP-98 の `u` と比べる([MoQT の使い方 2.1](wire.md#21-setup-の-authorization-token))。ないと起動しない |
 | `--nip05-ca PATH` | `/etc/ssl/certs/ca-certificates.crt` | NIP-05 の確認で信頼する CA のバンドルの PEM。読めないときと、使えるルート証明書が 1 つもないときは起動しない |
 | `--nip05-resolver a.b.c.d:port` | `/etc/resolv.conf` の最初の `nameserver`(IPv4 か IPv6、ポート 53) | NIP-05 のドメインを引く DNS サーバー。フラグは IPv4 だけを受け付ける。既定のネームサーバーが見つからないと起動しない |
