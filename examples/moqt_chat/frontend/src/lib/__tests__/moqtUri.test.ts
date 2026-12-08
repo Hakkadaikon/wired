@@ -38,6 +38,8 @@ const VECS: [string, string | null][] = [
 	["moqt://h:000", "moqt://h:0"],
 	["moqt://h?x", "moqt://h:443?x"],
 	["moqt://h#f", "moqt://h:443"],
+	["moqt://h%2E", "moqt://h:443"],
+	["moqt://h%2E%2E", null],
 ];
 
 describe("canonMoqt", () => {
@@ -51,6 +53,15 @@ describe("canonMoqt", () => {
 			`moqt://${"a".repeat(255)}:443`,
 		);
 		expect(canonMoqt(`moqt://${"a".repeat(256)}`)).toBeNull();
+		expect(canonMoqt(`moqt://${"a".repeat(255)}.`)).toBe(
+			`moqt://${"a".repeat(255)}:443`,
+		);
+	});
+	it("counts the host length after %XX decoding", () => {
+		expect(canonMoqt(`moqt://%41${"a".repeat(254)}`)).toBe(
+			`moqt://${"a".repeat(255)}:443`,
+		);
+		expect(canonMoqt(`moqt://%41${"a".repeat(255)}`)).toBeNull();
 	});
 	it.each([
 		["empty", ""],

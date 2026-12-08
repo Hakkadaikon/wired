@@ -112,7 +112,11 @@ static usz moquri_auth_end(wired_span c) {
 int wired_moquri_authority_set(wired_moquri_authority* a, wired_span uri) {
   u8         b[WIRED_MOQURI_CAP];
   wired_span c = wired_span_of(b, wired_moquri_canon(uri, b, sizeof b));
-  a->n         = wired_moquri_authority_canon(
+  a->n         = 0;
+  if (!c.n) {
+    return 0;
+  }
+  a->n = wired_moquri_authority_canon(
       bytes_sub(c, 7, moquri_auth_end(c)), a->canon, sizeof a->canon);
   return a->n != 0;
 }

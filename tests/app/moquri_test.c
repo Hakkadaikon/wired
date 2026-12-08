@@ -41,6 +41,8 @@ static const mqu_vec mqu_vecs[] = {
     {"moqt://h:000", "moqt://h:0"},
     {"moqt://h?x", "moqt://h:443?x"},
     {"moqt://h#f", "moqt://h:443"},
+    {"moqt://h%2E", "moqt://h:443"},
+    {"moqt://h%2E%2E", 0},
 };
 
 static wired_span mqu_s(const char* s) {
@@ -82,6 +84,23 @@ static void test_moquri_host_len(void) {
   CHECK(wired_moquri_canon(wired_span_of(in, 0), out, sizeof out) == 0);
   CHECK(wired_moquri_canon(wired_span_of(in, 6), out, sizeof out) == 0);
   CHECK(wired_moquri_canon(mqu_s("moqt://h#a b"), out, sizeof out) == 0);
+  in[7 + 255] = '.';
+  CHECK(
+      wired_moquri_canon(wired_span_of(in, 7 + 256), out, sizeof out) ==
+      7 + 255 + 4);
+  CHECK(out[7 + 255] == ':');
+}
+
+/* The host length is counted after %XX decoding. */
+static void test_moquri_host_pct(void) {
+  u8 in[7 + 3 + 255];
+  u8 out[WIRED_MOQURI_CAP];
+  bytes_memcpy(in, "moqt://%41", 10);
+  bytes_memset(in + 10, 'a', 255);
+  CHECK(
+      wired_moquri_canon(wired_span_of(in, 10 + 254), out, sizeof out) ==
+      7 + 255 + 4);
+  CHECK(wired_moquri_canon(wired_span_of(in, 10 + 255), out, sizeof out) == 0);
 }
 
 /* cap one byte short of the output refuses, for every entry point. */
@@ -146,6 +165,7 @@ static void test_moquri_accept(void) {
   CHECK(!wired_moquri_accept_authority(&a, mqu_s("other.com")));
   CHECK(!wired_moquri_accept_authority(&a, mqu_s("ex%C3%A4mple.com")));
   CHECK(!wired_moquri_authority_set(&a, mqu_s("moqt:///x")));
+  CHECK(a.n == 0);
   CHECK(!wired_moquri_authority_set(&a, mqu_s("https://a/")));
   CHECK(wired_moquri_authority_set(&a, mqu_s("moqt://[::A]:8443?q")));
   CHECK(wired_moquri_accept_authority(&a, mqu_s("[::a]:8443")));
@@ -175,6 +195,7 @@ void test_moquri(void) {
   test_moquri_verdict();
   test_moquri_vecs();
   test_moquri_host_len();
+  test_moquri_host_pct();
   test_moquri_fit();
   test_moquri_cap();
   test_moquri_https();
