@@ -37,6 +37,17 @@ int castore_validate_chain(
  * signature is checked. */
 int castore_names_issuer(const castore* s, wired_span cert);
 
+/* RFC 5280 6.1: 1 if cert's subject and issuer Names are identical by the
+ * 7.1 rules (caseIgnoreMatch), the same as name chaining. Malformed Name
+ * fields are not self-issued. */
+int castore_cert_self_issued(wired_span cert);
+
+/* RFC 5280 4.2.1.12: 1 if the leaf's key may sign a TLS CertificateVerify:
+ * a keyUsage it carries asserts digitalSignature. An id-X25519/X448 key
+ * passes here (its keyAgreement rule is checked elsewhere); 0 when the
+ * certificate does not parse. */
+int castore_leaf_ku_signs(wired_span leaf);
+
 /* castore_validate_chain with the leaf's required extKeyUsage purpose given
  * (RFC 5280 4.2.1.12): x509_oid_client_auth to validate a TLS client's
  * chain. purpose is an OID body view, e.g. of x509_oid_server_auth. */
