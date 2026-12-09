@@ -32,7 +32,7 @@ static void copy48(u8 dst[48], const u8* src) {
   }
 }
 
-/* FIPS 186-4 D.1.2.4 P-384 curve parameter b (a = -3). Duplicated from
+/* SP 800-186 3.2.1.4 P-384 curve parameter b (a = -3). Duplicated from
  * p384_point.c for the same reason as ecpk_p256_b above. */
 static const p384_fe ecpk_p384_b = {
     0x2a85c8edd3ec2aefULL, 0xc656398d8a2ed19dULL, 0x0314088f5013875aULL,
@@ -48,7 +48,7 @@ static void p384_curve_rhs(p384_fe rhs, const p384_fe x) {
   fp384_add(rhs, (fp384ab){rhs, ecpk_p384_b}, p384_p);
 }
 
-/* r = a^((p+1)/4) mod p: P-384's p is also 3 mod 4 (FIPS 186-4 D.1.2.4), so
+/* r = a^((p+1)/4) mod p: P-384's p is also 3 mod 4 (SP 800-186 3.2.1.4), so
  * the same Euler's-criterion argument as x509_p256_sqrt applies. Exponent
  * (p+1)/4 precomputed as 384-bit little-endian limbs below. */
 static void p384_sqrt(p384_fe r, const p384_fe a) {

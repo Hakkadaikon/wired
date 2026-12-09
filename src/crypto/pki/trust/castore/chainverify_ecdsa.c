@@ -7,8 +7,8 @@
 #include "crypto/pki/encoding/x509/spki.h"
 #include "crypto/pki/trust/castore/chainverify_impl.h"
 
-/* FIPS 186-4 6.4: a digest wider than the P-256 order uses its leftmost 32
- * bytes (a 32-byte digest is copied whole). */
+/* FIPS 186-5 6.4.2 step 3: a digest wider than the P-256 order uses its
+ * leftmost 32 bytes (a 32-byte digest is copied whole). */
 static void chv_hash_to_scalar32(const u8* hash, u8 h32[32]) {
   for (usz i = 0; i < 32; i++) {
     h32[i] = hash[i];
@@ -27,8 +27,9 @@ static int chv_verify_p256(wired_span key, wired_span sig, wired_span hash) {
   return ecdsa_p256_verify(x, y, r, s, h32);
 }
 
-/* FIPS 186-4 6.4: a digest wider than the P-384 order (SHA-512) uses its
- * leftmost 48 bytes; a shorter one is left-zero-extended into 48 bytes. */
+/* FIPS 186-5 6.4.2 step 3: a digest wider than the P-384 order (SHA-512)
+ * uses its leftmost 48 bytes; a shorter one is left-zero-extended into 48
+ * bytes. */
 static void chv_hash_to_scalar48(wired_span hash, u8 h48[48]) {
   usz n   = (usz)u64_min(hash.n, 48);
   usz off = 48 - n;
@@ -53,7 +54,8 @@ static int chv_verify_p384(wired_span key, wired_span sig, wired_span hash) {
 }
 
 /* ecdsa_p521_verify takes the raw digest and keeps its leftmost 521 bits
- * (FIPS 186-4 6.4), so every allowlisted hash passes through whole. */
+ * (FIPS 186-5 6.4.2 step 3), so every allowlisted hash passes through
+ * whole. */
 static int chv_verify_p521(wired_span key, wired_span sig, wired_span hash) {
   u8 x[66], y[66], r[66], s[66];
   if (!x509_ec_pubkey521(key, x, y)) {
@@ -66,7 +68,7 @@ static int chv_verify_p521(wired_span key, wired_span sig, wired_span hash) {
 }
 
 /* One supported curve: its namedCurve test, the shortest digest whose
- * security strength meets the curve's (FIPS 186-4 6.1.1/6.4: SHA-256 for
+ * security strength meets the curve's (FIPS 186-5 6.1.1/6.4.2: SHA-256 for
  * P-256, SHA-384 for P-384, SHA-512 for P-521; SHA-224 meets none), and its
  * verifier. */
 typedef struct {

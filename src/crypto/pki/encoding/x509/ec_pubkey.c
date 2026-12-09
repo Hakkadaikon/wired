@@ -36,7 +36,7 @@ static void copy32(u8 dst[32], const u8* src) {
   }
 }
 
-/* FIPS 186-4 D.1.2.3 P-256 curve parameter b (a = -3). Duplicated from
+/* SP 800-186 3.2.1.3 P-256 curve parameter b (a = -3). Duplicated from
  * p256_point.c (there `static`, no public accessor) since decompression
  * needs only the curve equation, not the point-arithmetic API. */
 const p256_fe ecpk_p256_b = {
@@ -54,7 +54,7 @@ static void p256_curve_rhs(p256_fe rhs, const p256_fe x) {
 }
 
 /* r = a^((p+1)/4) mod p, the modular square root: valid because P-256's p is
- * 3 mod 4 (FIPS 186-4 D.1.2.3), so for a quadratic residue a,
+ * 3 mod 4 (SP 800-186 3.2.1.3), so for a quadratic residue a,
  * (a^((p+1)/4))^2 = a^((p+1)/2) = a * a^((p-1)/2) = a (Euler's criterion).
  * Exponent precomputed as (p+1)/4 = 0x3fffffffc0000000400000000000000000
  * 000000400000000000000000000000 (256-bit little-endian limbs below);
