@@ -211,21 +211,25 @@ static void test_rsa_pss_em_too_large(void) {
 
 static const rsa_pss_cfg psse_cfg = {{wired_sha256, 32}, 32};
 
-static void psse_build(u8* em, const u8* mhash, u8 ps_byte, u8 one_byte) {
-  u8 m[8 + 32 + 32] = {0}, mask[PSSE_DB];
+/* slen (up to 33) is the salt length; salt octet i is 0xa0 + i. */
+static void psse_build_salt(
+    u8* em, const u8* mhash, u8 ps_byte, u8 one_byte, usz slen) {
+  u8 m[8 + 32 + 33] = {0}, mask[PSSE_DB];
   for (usz i = 0; i < 32; i++) {
-    m[8 + i]  = mhash[i];
+    m[8 + i] = mhash[i];
+  }
+  for (usz i = 0; i < slen; i++) {
     m[40 + i] = (u8)(0xa0 + i); /* salt */
   }
   for (usz i = 0; i < PSSE_DB; i++) {
     em[i] = 0;
   }
-  em[0]                = ps_byte;
-  em[PSSE_DB - 32 - 1] = one_byte;
-  for (usz i = 0; i < 32; i++) {
-    em[PSSE_DB - 32 + i] = m[40 + i];
+  em[0]                  = ps_byte;
+  em[PSSE_DB - slen - 1] = one_byte;
+  for (usz i = 0; i < slen; i++) {
+    em[PSSE_DB - slen + i] = m[40 + i];
   }
-  wired_sha256(m, sizeof m, em + PSSE_DB);
+  wired_sha256(m, 8 + 32 + slen, em + PSSE_DB);
   rsa_mgf1(
       psse_cfg.h, (wired_span){em + PSSE_DB, 32}, (wired_mspan){mask, PSSE_DB});
   for (usz i = 0; i < PSSE_DB; i++) {
@@ -233,6 +237,10 @@ static void psse_build(u8* em, const u8* mhash, u8 ps_byte, u8 one_byte) {
   }
   em[0] &= 0x7f;
   em[PSSE_LEN - 1] = 0xbc;
+}
+
+static void psse_build(u8* em, const u8* mhash, u8 ps_byte, u8 one_byte) {
+  psse_build_salt(em, mhash, ps_byte, one_byte, 32);
 }
 
 static int psse_verify(const u8* em, const u8* mhash) {
@@ -277,7 +285,37 @@ static void test_rsa_pss_em_padding_rejected(void) {
   CHECK(psse_verify(em, pss_hash) == 0);
 }
 
+static int psse_verify_salt(usz slen) {
+  u8                em[PSSE_LEN];
+  const rsa_pss_cfg c = {{wired_sha256, 32}, slen};
+  psse_build_salt(em, pss_hash, 0x00, 0x01, slen);
+  return emsa_pss_verify(
+      (wired_span){em, PSSE_LEN}, 8 * PSSE_LEN - 1, (wired_span){pss_hash, 32},
+      &c);
+}
+
+/* FIPS 186-5 5.4(g): 0 <= sLen <= hLen, also checked when verifying. */
+static void test_rsa_pss_salt_le_hlen(void) {
+  CHECK(psse_verify_salt(32) == 1);
+  CHECK(psse_verify_salt(0) == 1);
+  CHECK(psse_verify_salt(33) == 0);
+}
+
+/* RFC 8017 9.1.2 step 3 still applies when sLen <= hLen: SHA-512,
+ * sLen 64, emLen 128 (hLen + sLen + 2 = 130 > 128) is inconsistent. */
+static void test_rsa_pss_room_with_salt_le_hlen(void) {
+  u8                em[128] = {0};
+  u8                mh[64]  = {0};
+  const rsa_pss_cfg c       = {{sha512, 64}, 64};
+  em[127]                   = 0xbc;
+  CHECK(
+      emsa_pss_verify((wired_span){em, 128}, 1023, (wired_span){mh, 64}, &c) ==
+      0);
+}
+
 void test_rsa_pss(void) {
+  test_rsa_pss_salt_le_hlen();
+  test_rsa_pss_room_with_salt_le_hlen();
   test_rsa_pss_em_synthetic_ok();
   test_rsa_pss_em_trailer_rejected();
   test_rsa_pss_em_top_bit_rejected();

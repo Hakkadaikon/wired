@@ -60,9 +60,13 @@ static int pss_digest_ok(wired_span mhash, const rsa_pss_cfg* c) {
   return mhash.n == c->h.len && c->h.len - 1 < RSA_DIGEST_MAX;
 }
 
+/* FIPS 186-5 5.4(g): 0 <= sLen <= hLen. */
+static int pss_salt_ok(const rsa_pss_cfg* c) { return c->salt_len <= c->h.len; }
+
 /* RFC 8017 9.1.2 step 3: emLen >= hLen + sLen + 2, without wrapping. */
 static int pss_room_ok(usz em_len, const rsa_pss_cfg* c) {
-  return em_len >= c->h.len + 2 && em_len - c->h.len - 2 >= c->salt_len;
+  return pss_salt_ok(c) && em_len >= c->h.len + 2 &&
+         em_len - c->h.len - 2 >= c->salt_len;
 }
 
 /* Reject inputs that cannot form a valid PSS encoding under c. */
