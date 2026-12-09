@@ -2196,10 +2196,11 @@ static void test_sdrv_psk_not_last_rejected(void) {
   trailer[0]  = 0x00;
   trailer[1]  = 0x2c; /* extension_type: cookie */
   trailer[2]  = 0x00;
-  trailer[3]  = 0x02; /* ext_data length */
-  trailer[4]  = 0xab;
-  trailer[5]  = 0xcd;
-  trailer_len = 6;
+  trailer[3]  = 0x03; /* ext_data length */
+  trailer[4]  = 0x00; /* cookie<1..2^16-1> length */
+  trailer[5]  = 0x01;
+  trailer[6]  = 0xab;
+  trailer_len = 7;
   exts_len =
       (usz)ch2[SDRV_TEST_EXTS_LEN_OFF] << 8 | ch2[SDRV_TEST_EXTS_LEN_OFF + 1];
   for (usz i = 0; i < trailer_len; i++) {
@@ -3532,6 +3533,51 @@ static void test_sdrv_signature_algorithms_cert(void) {
   CHECK(sdrv_test_cert_sigs(wired_span_of(both, sizeof both)) == 1);
 }
 
+/* The verdict on f's ClientHello plus ext: 1 when it ends in decode_error.
+ * With drop_alpn the fixture's own ALPN is renamed to the GREASE type 0x0a0a
+ * (RFC 8701), so ext is the only ALPN extension. */
+static int sdrv_test_ext_decode_error(wired_span ext, int drop_alpn) {
+  sdrv_psk_fixture f;
+  sdrv             s;
+  u8               srv_priv[32], srv_pub[32], cert_priv[32], ch[700];
+  wired_span       alpn = {0, 0};
+  usz              n;
+  sdrv_psk_fixture_init(&f);
+  n = sdrv_test_append_ext(&f, ext, ch, sizeof ch);
+  CHECK(salpn_find_extension(wired_span_of(ch, n), SALPN_EXT_TYPE, &alpn));
+  if (drop_alpn) {
+    be_put_be16(ch + (alpn.p - ch) - 4, 0x0a0a);
+  }
+  sdrv_test_srv_keys(srv_priv, srv_pub, cert_priv);
+  {
+    sdrv_init_in in = {srv_priv, srv_pub, cert_priv, 0, 0, 0, 0, 0};
+    sdrv_init(&s, &in);
+  }
+  sdrv_recv_client_hello(&s, ch, n);
+  return sdrv_last_error(&s) == err_crypto(50);
+}
+
+/* RFC 9846 4.3: ALPN data left over after the ProtocolNameList, or an empty
+ * ProtocolName (RFC 7301 3.1: names are at least 1 byte), is decode_error. */
+static void test_sdrv_ch_alpn_trailing_is_decode_error(void) {
+  static const u8 trail[] = {0x00, 0x10, 0x00, 0x06, 0x00,
+                             0x03, 0x02, 'h',  '3',  0x00};
+  static const u8 empty[] = {0x00, 0x10, 0x00, 0x03, 0x00, 0x01, 0x00};
+  static const u8 ok[] = {0x00, 0x10, 0x00, 0x05, 0x00, 0x03, 0x02, 'h', '3'};
+  CHECK(sdrv_test_ext_decode_error(wired_span_of(trail, sizeof trail), 1));
+  CHECK(sdrv_test_ext_decode_error(wired_span_of(empty, sizeof empty), 1));
+  CHECK(!sdrv_test_ext_decode_error(wired_span_of(ok, sizeof ok), 1));
+}
+
+/* RFC 9846 4.3: a ClientHello early_data extension carries an empty
+ * structure, so any byte in it is decode_error. */
+static void test_sdrv_ch_early_data_nonempty_is_decode_error(void) {
+  static const u8 one[]   = {0x00, 0x2a, 0x00, 0x01, 0x00};
+  static const u8 empty[] = {0x00, 0x2a, 0x00, 0x00};
+  CHECK(sdrv_test_ext_decode_error(wired_span_of(one, sizeof one), 0));
+  CHECK(!sdrv_test_ext_decode_error(wired_span_of(empty, sizeof empty), 0));
+}
+
 /* RFC 8446 8.1 across forked workers (srvworkers): once the replay tracker
  * is moved to shared memory before fork, a ticket a child accepted 0-RTT
  * for is a replay in the parent and every sibling too. */
@@ -4820,6 +4866,8 @@ void test_sdrv(void) {
   test_sdrv_0rtt_datagram_not_shrunk();
   test_sdrv_psk_bound_to_sni();
   test_sdrv_signature_algorithms_cert();
+  test_sdrv_ch_alpn_trailing_is_decode_error();
+  test_sdrv_ch_early_data_nonempty_is_decode_error();
   test_sdrv_sni_absent();
   test_sdrv_sni_match();
   test_sdrv_sni_mismatch();

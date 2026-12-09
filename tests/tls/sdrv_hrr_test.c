@@ -504,6 +504,26 @@ static void test_sdrv_hrr_cookie_tampered_rejected(void) {
   CHECK(sdrv_last_error(&s) == err_crypto(47));
 }
 
+/* RFC 9846 4.3: ClientHello2 echoing the HRR's cookie with one byte left
+ * over inside the extension (extension_data 19 bytes, cookie length still
+ * 16) is decode_error, not a cookie mismatch. */
+static void test_sdrv_hrr_cookie_trailing_is_decode_error(void) {
+  sdrv_hrr_fixture f;
+  sdrv             s;
+  u8               ch2[512], hrr[256];
+  usz              hrr_len, n2, start, end;
+  sdrv_hrr_fixture_init(&f);
+  hrr_len = sdrv_hrr_round1(&s, &f, hrr);
+  n2      = sdrv_hrr_ch2(&f, sdrv_hrr_cookie_of(hrr, hrr_len), ch2);
+  CHECK(sdrv_ch_exts_of(ch2, n2, &start, &end) == 1);
+  ch2[n2]          = 0x00;
+  ch2[n2 - 22 + 3] = 19;
+  be_put_be16(ch2 + 4 + start - 2, (u16)(end - start + 1));
+  hs_finish(ch2, n2 + 1);
+  CHECK(sdrv_recv_client_hello(&s, ch2, n2 + 1) == 0);
+  CHECK(sdrv_last_error(&s) == err_crypto(50));
+}
+
 /* RFC 8446 4.2.2: the client MUST echo the HRR's cookie -- a ClientHello2
  * without one is illegal_parameter. */
 static void test_sdrv_hrr_cookie_missing_rejected(void) {
@@ -620,9 +640,13 @@ static void test_sdrv_hrr_real_ch_legacy_version_ok(void) {
 }
 
 /* The supported_groups and key_share extension_data of ch both decode
- * with no repeated group (RFC 9846 4.3.7 / 4.3.8). */
+ * with no repeated group (RFC 9846 4.3.7 / 4.3.8), and every extension
+ * shape this server reads decodes (RFC 9846 4.3) -- ALPN included in all
+ * but RFC 8448's ClientHello, which carries none. */
 static int sdrv_hrr_groups_unique_in(const u8* ch, usz n) {
-  wired_span g, k;
+  static sdrv s; /* written only on a rejection */
+  wired_span  g, k;
+  CHECK(sdrv_ch_require_ext_shapes(&s, ch, n) == 1);
   CHECK(sdrv_find_client_ext(ch, n, EXT_SUPPORTED_GROUPS, &g));
   CHECK(sdrv_find_client_ext(ch, n, EXT_KEY_SHARE, &k));
   return chguard_groups_unique(wired_span_of(g.p + 4, g.n - 4)) &&
@@ -751,6 +775,7 @@ void test_sdrv_hrr(void) {
   test_sdrv_hrr_cookie_round_trip();
   test_sdrv_hrr_cookie_random();
   test_sdrv_hrr_cookie_tampered_rejected();
+  test_sdrv_hrr_cookie_trailing_is_decode_error();
   test_sdrv_hrr_cookie_missing_rejected();
   test_sdrv_hrr_cookie_without_hrr_rejected();
 }

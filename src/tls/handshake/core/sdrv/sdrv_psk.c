@@ -35,10 +35,11 @@ static const sdrv_alpn_pick_fn SDRV_ALPN_PICK[2] = {
 /* RFC 7301 3.1/3.2: negotiate ALPN from the ClientHello's ALPN extension
  * (0x0010) across the configured raw ids, h3 and hq-interop -- in this
  * server's preference order (salpn_raw_pick_server), or the client's when
- * alpn_client_order is set (salpn_raw_pick). Absent or malformed ALPN extension
- * negotiates SALPN_NONE the same as an extension present but offering
- * nothing this server speaks -- not itself a ClientHello parse failure;
- * the flight build refuses it with no_application_protocol. */
+ * alpn_client_order is set (salpn_raw_pick). A malformed ALPN extension was
+ * already refused with decode_error (sdrv_ch_require_ext_shapes, RFC 9846
+ * 4.3); an absent one negotiates SALPN_NONE the same as one offering
+ * nothing this server speaks, which the flight build refuses with
+ * no_application_protocol. */
 void sdrv_negotiate_alpn(sdrv* s, const u8* ch_msg, usz ch_len) {
   wired_span ext;
   s->alpn     = SALPN_NONE;

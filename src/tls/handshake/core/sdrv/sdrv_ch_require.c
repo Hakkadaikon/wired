@@ -12,6 +12,8 @@ static int sdrv_ch_cert_sig_alert(const u8* ch_msg, usz ch_len);
 static int sdrv_ch_require_scheme_offered(
     sdrv* s, const u8* ch_msg, usz ch_len);
 static int sdrv_ch_after_required(sdrv* s, const u8* ch_msg, usz ch_len);
+static int sdrv_ch_require_early_data_empty(
+    sdrv* s, const u8* ch_msg, usz ch_len);
 
 /* RFC 9368 4: the value bytes parse (length, no zero entry) AND, from a
  * client, the Chosen Version is listed in Available Versions. */
@@ -231,12 +233,25 @@ int sdrv_ch_after_gate(sdrv* s, const u8* ch_msg, usz ch_len) {
   return sdrv_ch_after_required(s, ch_msg, ch_len);
 }
 
+/* RFC 9846 4.3: a ClientHello early_data extension is an empty structure;
+ * any byte left over in it is decode_error. */
+static int sdrv_ch_require_early_data_empty(
+    sdrv* s, const u8* ch_msg, usz ch_len) {
+  wired_span ext;
+  if (sdrv_find_client_ext(ch_msg, ch_len, SDRV_EARLY_DATA_EXT_TYPE, &ext) &&
+      ext.n != 4) {
+    return sdrv_ch_reject(s, 50);
+  }
+  return 1;
+}
+
 const sdrv_ch_gate SDRV_CH_GATES[] = {
     sdrv_ch_require_decodable,
     sdrv_ch_require_legacy_version,
     sdrv_ch_require_null_compression,
     sdrv_ch_require_ext_shapes,
     sdrv_ch_reject_dup_groups,
+    sdrv_ch_require_early_data_empty,
     sdrv_ch_require_psk_shape,
     sdrv_ch_require_tp_ext,
     sdrv_ch_reject_dup_tp,

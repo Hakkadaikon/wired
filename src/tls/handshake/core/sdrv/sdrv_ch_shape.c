@@ -16,13 +16,15 @@ typedef struct {
 static usz sdrv_u8_step(const u8* p, usz q, usz n);
 static usz sdrv_u16_step(const u8* p, usz q, usz n);
 static usz sdrv_ks_step(const u8* p, usz q, usz n);
+static usz sdrv_alpn_step(const u8* p, usz q, usz n);
 static int sdrv_ext_shape_ok(
     const u8* ch_msg, usz ch_len, const sdrv_ext_shape* sh);
 
 /* RFC 8446 4.2.3 / 4.2.7 / 4.2.1 / 4.2.9 / 4.2.8: the vector-valued
  * ClientHello extensions this server reads. supported_versions is a 1-byte
  * prefixed list of 2-byte versions; client_shares may be empty (a client
- * asking for an HRR). */
+ * asking for an HRR). RFC 9846 4.3: ALPN's ProtocolNameList (RFC 7301 3.1)
+ * and the cookie<1..2^16-1> echo leave no trailing data either. */
 static const sdrv_ext_shape SDRV_EXT_SHAPES[] = {
     {EXT_SUPPORTED_GROUPS, 2, sdrv_u16_step, 1},
     {EXT_SIGNATURE_ALGORITHMS, 2, sdrv_u16_step, 1},
@@ -30,6 +32,8 @@ static const sdrv_ext_shape SDRV_EXT_SHAPES[] = {
     {EXT_SUPPORTED_VERSIONS, 1, sdrv_u16_step, 1},
     {TLSEXT_T_PSK_MODES, 1, sdrv_u8_step, 1},
     {EXT_KEY_SHARE, 2, sdrv_ks_step, 0},
+    {SALPN_EXT_TYPE, 2, sdrv_alpn_step, 1},
+    {EXT_COOKIE, 2, sdrv_u8_step, 1},
 };
 
 static usz sdrv_u8_step(const u8* p, usz q, usz n) {
@@ -46,6 +50,12 @@ static usz sdrv_u16_step(const u8* p, usz q, usz n) {
 static usz sdrv_ks_step(const u8* p, usz q, usz n) {
   usz e = sdrv_entry_end(p, q + 2, n, 2);
   return e > q + 4 ? e : 0;
+}
+
+/* RFC 7301 3.1: ProtocolName<1..2^8-1>. */
+static usz sdrv_alpn_step(const u8* p, usz q, usz n) {
+  usz e = sdrv_entry_end(p, q, n, 1);
+  return e > q + 1 ? e : 0;
 }
 
 /* An absent extension has nothing to check. */
