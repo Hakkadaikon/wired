@@ -1143,6 +1143,7 @@
 #include "common/debug_test.c"
 #include "common/fmt_test.c"
 #include "common/text_test.c"
+#include "common/utf8_test.c"
 #include "common/thread_test.c"
 #include "common/rng_test.c"
 #include "common/cidgen_test.c"
@@ -1652,6 +1653,7 @@ int main(void) {
   test_debug();
   test_fmt();
   test_text();
+  test_utf8();
   test_thread();
   test_cidgen();
   test_challenge();

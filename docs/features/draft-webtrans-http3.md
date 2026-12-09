@@ -529,14 +529,14 @@
     `test_srvrun_wt_close_message_invalid_utf8_resets_and_closes`
   - test: `tests/app/srvrun_test.c` —
     `test_srvrun_wt_close_message_at_max_len_closes_session`
-  - test: `tests/app/wtcapsule_test.c` — `test_wt_utf8_valid_ascii`
-  - test: `tests/app/wtcapsule_test.c` —
-    `test_wt_utf8_invalid_truncated_sequence`
+  - test: `tests/common/utf8_test.c` — `test_utf8_valid_ascii`
+  - test: `tests/common/utf8_test.c` —
+    `test_utf8_invalid_truncated_sequence`
 - [x] WTH3-073 (§6) アプリケーションが渡した WT_CLOSE_SESSION の Application Error Message を 1024 バイトの上限に切り詰めるとき、サーバーは上限以下で最後の UTF-8 の文字全体の境界で切り詰めなければならず、マルチバイトの並びを分割してはならない。
-  - test: `tests/app/wtcapsule_test.c` —
-    `test_wt_utf8_truncate_len_backs_off_before_split_sequence`
-  - test: `tests/app/wtcapsule_test.c` —
-    `test_wt_utf8_truncate_len_keeps_sequence_ending_at_cap`
+  - test: `tests/common/utf8_test.c` —
+    `test_utf8_truncate_len_backs_off_before_split_sequence`
+  - test: `tests/common/utf8_test.c` —
+    `test_utf8_truncate_len_keeps_sequence_ending_at_cap`
   - test: `tests/app/srvrun_test.c` —
     `test_srvrun_wt_close_session_truncates_at_utf8_boundary`
 - [x] WTH3-081 (§6) WT_CLOSE_SESSION を送り、QUIC 接続を閉じるつもりのとき、サーバーは CONNECTION_CLOSE を送る前に、すべての CONNECT ストリームが相手によって閉じられるまで待つべきである。

@@ -1,15 +1,6 @@
-#include "app/http3/core/sfield/sfield_dict_impl.h"
+#include "app/http3/core/sfield/sfield_impl.h"
 
 /* RFC 9651 Structured Fields, sf-list of sf-strings subset. See sfield.h. */
-
-/* OWS around list separators is SP / HTAB (RFC 8941 SS3.1). */
-static int sfield_ws(u8 c) { return c == ' ' || c == '\t'; }
-
-static void sfield_skip_ws(sfield_iter* it) {
-  while (it->off < it->n && sfield_ws(it->p[it->off])) {
-    it->off++;
-  }
-}
 
 /* Only DQUOTE and backslash may follow a backslash (RFC 8941 SS3.3.3). */
 static int sfield_esc_ok(u8 c) { return c == '"' || c == '\\'; }
@@ -37,13 +28,10 @@ static int sfield_step_esc(sfield_iter* it, wired_obuf* out) {
   return 1;
 }
 
-/* sf-string content is restricted to %x20-7E (RFC 8941 SS3.3.3). */
-static int sfield_printable(u8 c) { return c >= 0x20 && c < 0x7f; }
-
-/* Unescaped string content byte; DQUOTE and backslash were dispatched
- * before this. 1 = emitted, -1 = bad byte. */
+/* Unescaped string content byte (%x20-7E, RFC 9651 3.3.3); DQUOTE and
+ * backslash were dispatched before this. 1 = emitted, -1 = bad byte. */
 static int sfield_step_lit(u8 c, wired_obuf* out) {
-  if (!sfield_printable(c)) {
+  if (!sfd_printable(c)) {
     return -1;
   }
   if (!sfield_put(out, c)) {
@@ -81,7 +69,7 @@ static int sfield_body(sfield_iter* it, wired_obuf* out) {
 
 /* 1 = opening DQUOTE consumed, 0 = end of list, -1 = not an sf-string. */
 static int sfield_open(sfield_iter* it) {
-  sfield_skip_ws(it);
+  sfd_skip(it, " \t");
   if (it->off >= it->n) {
     return 0;
   }
@@ -116,7 +104,7 @@ int sfield_next_string(sfield_iter* it, wired_obuf* out) {
 /* Per-byte encoded size: 2 = escaped, 1 = literal, 0 = unrepresentable
  * (outside %x20-7E, RFC 8941 SS3.3.3). */
 static usz sfield_enc_ch_size(u8 c) {
-  if (!sfield_printable(c)) {
+  if (!sfd_printable(c)) {
     return 0;
   }
   return sfield_esc_ok(c) ? 2u : 1u;

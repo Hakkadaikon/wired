@@ -233,6 +233,9 @@ static int sfield_walk_is(const char* in, const char* want) {
     if (r != 1) {
       break;
     }
+    if (out.len + 2 > sizeof log - at) {
+      return 0; /* room for this member, its '|' and the final mark */
+    }
     bytes_memcpy(log + at, buf, out.len);
     at += out.len;
     log[at++] = '|';
@@ -263,6 +266,8 @@ static void test_sfield_param_display_string(void) {
   CHECK(sfield_walk_is("\"a\";t=%\"x,y\", \"b\"", "a|b|$"));
   CHECK(sfield_walk_is("\"a\";t=%\"x;y\"", "a|$"));
   CHECK(sfield_walk_is("\"a\";t=%\"q%22q\"", "a|$"));
+  /* U+1F600, a 4-byte sequence */
+  CHECK(sfield_walk_is("\"a\";t=%\"%f0%9f%98%80\"", "a|$"));
 }
 
 /* RFC 9651 4.2.10: lowercase hex only, two digits, no raw control/non-ASCII
@@ -276,6 +281,7 @@ static void test_sfield_param_display_string_malformed(void) {
   CHECK(sfield_walk_is("\"a\";t=%\"\xc3\"", "!"));
   CHECK(sfield_walk_is("\"a\";t=%\"%c3%28\"", "!"));
   CHECK(sfield_walk_is("\"a\";t=%\"%80\"", "!"));
+  CHECK(sfield_walk_is("\"a\";t=%\"%f0%9f%98\"", "!"));
   CHECK(sfield_walk_is("\"a\";t=%\"abc", "!"));
   /* a literal byte while a %-encoded sequence is pending */
   CHECK(sfield_walk_is("\"a\";t=%\"%c3a\"", "!"));

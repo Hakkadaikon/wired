@@ -1,4 +1,4 @@
-#include "app/http3/core/sfield/sfield_dict_impl.h"
+#include "app/http3/core/sfield/sfield_impl.h"
 
 /* RFC 8941 4.2.3.3-4.2.8: the cursor primitives, keys and bare items the
  * Dictionary parser in sfield_dict.c is built from. */

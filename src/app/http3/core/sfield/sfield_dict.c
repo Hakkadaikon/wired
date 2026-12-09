@@ -1,4 +1,4 @@
-#include "app/http3/core/sfield/sfield_dict_impl.h"
+#include "app/http3/core/sfield/sfield_impl.h"
 
 /* RFC 8941 4.2.2 Dictionary parsing (with 4.2.1.2 inner lists and 4.2.3
  * parameters); bare items live in sfield_dict_bare.c. See sfield.h. */
