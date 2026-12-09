@@ -17,6 +17,9 @@ static const u8 oid_ku[] = {0x55, 0x1d, 0x0f};
 #define KEYUSAGE_BIT_ENCIPHERONLY 7
 #define KEYUSAGE_BIT_DECIPHERONLY 8
 #define KU_M(b) (1u << (b))
+/* Not a KeyUsage bit: ku_mask sets it when encipherOnly and decipherOnly are
+ * both asserted, so "not both" can sit in a forbid mask. */
+#define KEYUSAGE_BIT_EO_AND_DO 9
 
 /* X.690 8.6. A DER BIT STRING value: a leading unused-bits count octet,
  * then the data octets. Well-formed needs at least that leading octet. */
@@ -63,13 +66,16 @@ static int ku_locate(wired_span tbs, wired_span* bits) {
   return 1;
 }
 
-/* Bit i of the result is KeyUsage bit i (RFC 5280 4.2.1.3), i = 0..8. */
+/* Bit i of the result is KeyUsage bit i (RFC 5280 4.2.1.3), i = 0..8, plus
+ * KEYUSAGE_BIT_EO_AND_DO. */
 static u32 ku_mask(wired_span bits) {
   u32 m = 0;
   for (usz i = 0; i <= KEYUSAGE_BIT_DECIPHERONLY; i++) {
     m |= (u32)ku_bit_set(bits, i) << i;
   }
-  return m;
+  u32 both =
+      (m >> KEYUSAGE_BIT_ENCIPHERONLY) & (m >> KEYUSAGE_BIT_DECIPHERONLY);
+  return m | ((both & 1u) << KEYUSAGE_BIT_EO_AND_DO);
 }
 
 /* m asserts at least one bit of `need` and no bit of `forbid`. An empty mask
@@ -106,19 +112,11 @@ int x509_digital_signature_ok(wired_span tbs) {
 /* RFC 9295 3. id-X25519/id-X448: keyAgreement required; at most one of
  * encipherOnly/decipherOnly; no signing, encipherment, keyCertSign or
  * cRLSign. */
-static int ku_x25519_set_ok(u32 m) {
-  u32 forbid = KU_SIGN | KU_ENC_DEC | KU_M(KEYUSAGE_BIT_KEYCERTSIGN) |
-               KU_M(KEYUSAGE_BIT_CRLSIGN);
-  return ku_set_ok(m, KU_M(KEYUSAGE_BIT_KEYAGREEMENT), forbid) &&
-         (m & KU_EO_DO) != KU_EO_DO;
-}
-
 int x509_keyagreement_ok(wired_span tbs) {
-  wired_span bits;
-  if (!ku_locate(tbs, &bits)) {
-    return 1;
-  }
-  return ku_x25519_set_ok(ku_mask(bits));
+  return ku_check(
+      tbs, KU_M(KEYUSAGE_BIT_KEYAGREEMENT),
+      KU_SIGN | KU_ENC_DEC | KU_M(KEYUSAGE_BIT_KEYCERTSIGN) |
+          KU_M(KEYUSAGE_BIT_CRLSIGN) | KU_M(KEYUSAGE_BIT_EO_AND_DO));
 }
 
 /* RFC 9295 3. id-Ed25519/id-Ed448 end entity: one of nonRepudiation,

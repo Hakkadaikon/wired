@@ -147,7 +147,7 @@ static void store_with_ku_root(castore* s) {
 }
 
 /* RFC 9295 3: an end-entity id-Ed25519 cert whose keyUsage asserts only
- * keyAgreement (neither digitalSignature nor nonRepudiation) must be
+ * keyAgreement (none of nonRepudiation, digitalSignature, cRLSign) must be
  * rejected as a leaf. */
 static void test_ed_leaf_keyusage_rejects(void) {
   castore    s;
