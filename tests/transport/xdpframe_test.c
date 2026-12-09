@@ -149,8 +149,49 @@ static void test_xdpframe_rx_rejects(void) {
   CHECK(xdpft_rejects(60, 14, 0x44)); /* IHL=4, below the RFC 791 minimum */
   CHECK(xdpft_rejects(60, 20, 0x20)); /* MF fragment bit */
   CHECK(xdpft_rejects(60, 23, 6));    /* protocol TCP */
-  CHECK(xdpft_rejects(60, 39, 0x0b)); /* udp len != ip total - 20 */
+  CHECK(xdpft_rejects(60, 39, 0x0b)); /* udp len > ip total - 20 */
+  CHECK(xdpft_rejects(60, 39, 0x07)); /* udp len < 8 */
+  CHECK(xdpft_rejects_f(60, 39, 0x0b, XDPFRAME_SKIP_UDP_CSUM));
+  CHECK(xdpft_rejects_f(60, 39, 0x07, XDPFRAME_SKIP_UDP_CSUM));
   CHECK(xdpft_rejects(60, 16, 0x01)); /* ip total beyond the frame */
+}
+
+/* Write the two bytes a, b at f[off] (a UDP length or checksum field). */
+static void xdpft_set(u8* f, usz off, u8 a, u8 b) {
+  f[off]     = a;
+  f[off + 1] = b;
+}
+
+/* Parse the golden v4 frame with UDP Length len and checksum c1 c2. */
+static int xdpft_parse_ulen(u8 len, u8 c1, u8 c2, xdpframe_rx* rx) {
+  u8 f[60];
+  xdpft_mutate(f, 39, len);
+  xdpft_set(f, 40, c1, c2);
+  return xdpframe_parse(wired_span_of(f, 60), 0, rx);
+}
+
+/* RFC 9868 7 / 18: UDP Length shorter than the IP payload is a valid
+ * datagram; only UDP Length - 8 bytes are user data, the surplus is never
+ * read or delivered. */
+static void test_xdpframe_rx_accepts_surplus(void) {
+  xdpframe_rx rx;
+  /* len 9, checksum 0: payload "h", surplus "i" */
+  CHECK(xdpft_parse_ulen(9, 0, 0, &rx) == 1);
+  CHECK(rx.payload_len == 1 && rx.payload[0] == 'h');
+  /* len 8, checksum 0: zero-length user data with surplus */
+  CHECK(xdpft_parse_ulen(8, 0, 0, &rx) == 1);
+  CHECK(rx.payload_len == 0);
+}
+
+/* RFC 9868 9 / 14: the checksum covers only the UDP Length bytes, with UDP
+ * Length in the pseudo-header; one computed over the whole IP payload
+ * fails. */
+static void test_xdpframe_rx_csum_covers_udp_length(void) {
+  xdpframe_rx rx;
+  CHECK(xdpft_parse_ulen(9, 0x5c, 0xc7, &rx) == 1);
+  CHECK(rx.payload_len == 1);
+  /* errant middlebox: summed over the 10-byte IP payload, length 10 */
+  CHECK(xdpft_parse_ulen(9, 0x5c, 0x5d, &rx) == 0);
 }
 
 /* RFC 791 3.1/3.2: liberal in what is accepted -- an IHL larger than the
@@ -301,9 +342,32 @@ static void test_xdpframe_rx6_rejects(void) {
   CHECK(xdpft_rejects6(64, 20, 0x06, 0));                /* TCP */
   CHECK(xdpft_rejects6(64, 21, 0x00, 0));                /* hop limit 0 */
   CHECK(xdpft_rejects6(64, 19, 0x0b, 0));                /* plen past frame */
-  CHECK(xdpft_rejects6(64, 59, 0x0b, 0));                /* udp len != plen */
-  CHECK(xdpft_rejects6(64, 61, 0x69, 0));                /* wrong checksum */
+  CHECK(xdpft_rejects6(64, 59, 0x0b, 0));                /* udp len > plen */
+  CHECK(xdpft_rejects6(64, 59, 0x07, 0));                /* udp len < 8 */
+  CHECK(xdpft_rejects6(64, 59, 0x0b, XDPFRAME_SKIP_UDP_CSUM));
+  CHECK(xdpft_rejects6(64, 61, 0x69, 0)); /* wrong checksum */
   CHECK(!xdpft_rejects6(64, 61, 0x69, XDPFRAME_SKIP_UDP_CSUM));
+}
+
+/* Parse the golden v6 frame with UDP Length len and checksum c1 c2. */
+static int xdpft_parse6_ulen(u8 len, u8 c1, u8 c2, xdpframe_rx* rx) {
+  u8 f[64];
+  bytes_memcpy(f, xdpft_golden6, 64);
+  f[59] = len;
+  xdpft_set(f, 60, c1, c2);
+  return xdpframe_parse(wired_span_of(f, 64), 0, rx);
+}
+
+/* RFC 9868 7 / 9 / 18 over IPv6: UDP Length below the Payload Length is
+ * accepted, the checksum covers UDP Length bytes only. */
+static void test_xdpframe_rx6_accepts_surplus(void) {
+  xdpframe_rx rx;
+  CHECK(xdpft_parse6_ulen(9, 0x76, 0xd3, &rx) == 1);
+  CHECK(rx.payload_len == 1 && rx.payload[0] == 'h');
+  /* errant middlebox: summed over the 10-byte IP payload, length 10 */
+  CHECK(xdpft_parse6_ulen(9, 0x76, 0x69, &rx) == 0);
+  CHECK(xdpft_parse6_ulen(8, 0xde, 0xd5, &rx) == 1);
+  CHECK(rx.payload_len == 0);
 }
 
 /* RFC 8200 8.1: a zero UDP checksum is never valid over IPv6. */
@@ -346,12 +410,15 @@ void test_xdpframe(void) {
   test_xdpframe_rx_rejects_bad_ip_checksum();
   test_xdpframe_rx_rejects_ttl_zero();
   test_xdpframe_rx_udp_checksum();
+  test_xdpframe_rx_accepts_surplus();
+  test_xdpframe_rx_csum_covers_udp_length();
   test_xdpframe_rx_accepts_576();
   test_xdpframe_rx_accepts_ihl_with_consistent_options();
   test_xdpframe_tx_roundtrip();
   test_xdpframe_reflect();
   test_xdpframe_rx6_golden();
   test_xdpframe_rx6_rejects();
+  test_xdpframe_rx6_accepts_surplus();
   test_xdpframe_rx6_zero_checksum();
   test_xdpframe_tx6_golden();
 }

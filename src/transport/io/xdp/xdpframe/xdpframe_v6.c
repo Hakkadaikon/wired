@@ -21,12 +21,20 @@ static int xdpf_ip6_len_ok(const u8* ip, usz rem) {
   return rem >= IPV6_HDR + UDP_HDR && xdpf_ip6_plen_ok(ip, rem);
 }
 
-/* RFC 8200 8.1: the checksum is present and verifies over the IPv6
- * pseudo-header, or the caller opted out (XDPFRAME_SKIP_UDP_CSUM). */
-static int xdpf_udp6_csum_ok(const u8* ip, usz plen, u32 flags) {
+/* RFC 9868 7: 8 <= UDP Length <= the Payload Length; a shorter Length
+ * leaves a surplus area, which is not an error. */
+static int xdpf_udp6_len_ok(const u8* ip) {
+  usz ulen = be_get_be16(ip + IPV6_HDR + 4);
+  return ulen >= UDP_HDR && ulen <= be_get_be16(ip + 4);
+}
+
+/* RFC 8200 8.1 / RFC 9868 9: the checksum is present and verifies over the
+ * UDP Length bytes, UDP Length in the pseudo-header, or the caller opted out
+ * (XDPFRAME_SKIP_UDP_CSUM). */
+static int xdpf_udp6_csum_ok(const u8* ip, usz ulen, u32 flags) {
   ipv6addrs a = {ip + 8, ip + 24};
   return (flags & XDPFRAME_SKIP_UDP_CSUM) ||
-         udp6_check(wired_span_of(ip + IPV6_HDR, plen), a);
+         udp6_check(wired_span_of(ip + IPV6_HDR, ulen), a);
 }
 
 /* The peer's address and port as a native IPv6 sockaddr. */
@@ -37,18 +45,20 @@ static void xdpf_sa6(sockaddr* sa, const u8* addr, const u8* port_be) {
 }
 
 /* Decode the UDP header after the 40-byte IPv6 header into out, after
- * checking its length (equal to the Payload Length) and checksum. */
+ * checking its length and checksum. The length check runs first: it bounds
+ * the bytes the checksum reads. RFC 9868 18: only UDP Length - 8 bytes are
+ * delivered, the surplus area is never read. */
 static int xdpf_udp6(const u8* ip, u32 flags, xdpframe_rx* out) {
   const u8* udp  = ip + IPV6_HDR;
-  usz       plen = be_get_be16(ip + 4);
-  if (be_get_be16(udp + 4) != plen || !xdpf_udp6_csum_ok(ip, plen, flags)) {
+  usz       ulen = be_get_be16(udp + 4);
+  if (!xdpf_udp6_len_ok(ip) || !xdpf_udp6_csum_ok(ip, ulen, flags)) {
     return 0;
   }
   xdpf_sa6(&out->src, ip + 8, udp);
   bytes_memcpy(out->our_ip, ip + 24, 16);
   out->dport       = be_get_be16(udp + 2);
   out->payload     = udp + UDP_HDR;
-  out->payload_len = plen - UDP_HDR;
+  out->payload_len = ulen - UDP_HDR;
   return 1;
 }
 
