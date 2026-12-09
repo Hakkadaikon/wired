@@ -29,17 +29,13 @@ C で書いた QUIC・HTTP/3・WebTransport・Media over QUIC Transport(MoQT)の
 
 一般的な QUIC サーバーは TLS ライブラリ、イベントループ、アロケーター、libc を取り込む。wired はどれも取り込まない。
 
-```mermaid
-flowchart LR
-  subgraph typical["Typical QUIC server"]
-    direction TB
-    a1["Application"] --> t1["TLS library"] --> e1["Event loop"] --> m1["Allocator"] --> c1["libc"] --> k1["Kernel"]
-  end
-  subgraph wired["wired"]
-    direction TB
-    a2["Application"] --> w2["wired SDK<br/>(TLS, QUIC, HTTP/3, WT, MoQT)"] --> s2["Typed syscall wrappers<br/>src/common/arch"] --> k2["Kernel"]
-  end
-```
+| 層 | 一般的な QUIC サーバー | wired |
+|---|---|---|
+| QUIC、HTTP/3 | 外部のライブラリ | このリポジトリのコード |
+| TLS、暗号 | 外部の TLS ライブラリ | このリポジトリのコード |
+| イベントループ | 外部のライブラリ | SDK の I/O ドライバー([2.4](#24-io-ドライバー)) |
+| メモリ確保 | libc の `malloc` | 静的な領域、または起動時の `mmap`([2.2](#22-メモリ管理)) |
+| カーネルとの境界 | libc | `src/common/arch` の型付きシステムコールラッパー。一覧は [docs/syscalls.md](docs/syscalls.md) |
 
 | 項目 | 状態 | 担保する仕組み |
 |---|---|---|
@@ -47,7 +43,6 @@ flowchart LR
 | libc | 使わない | すべてのファイルを `-ffreestanding -nostdlib` でコンパイルする。libc の呼び出しが紛れ込むとリンクに失敗する |
 | 動的ロード | なし | 静的バイナリ。差し替えやプリロードができる共有ライブラリはない |
 | ツールチェーン | 固定 | コンパイラー、フォーマッター、リンターはロックファイル付きの Nix flake から取得し、CI と手元で同じバージョンを使う |
-| カーネルとの境界 | `src/common/arch` の型付きシステムコールラッパーだけ | 一覧は [docs/syscalls.md](docs/syscalls.md) |
 | ソースの対応関係 | 全層がこのリポジトリのプレーンな C | 各ファイルに実装している RFC の節を書いている |
 
 汚染しうる上流パッケージも、乗っ取りうる推移的依存もない。サーバーが実行するバイトはすべてこのリポジトリで読める。
