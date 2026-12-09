@@ -182,9 +182,13 @@ typedef struct {
  * default of building its own self-signed P-256 end-entity certificate from
  * cert_seed (sdrv). */
 typedef struct {
-  const u8*         server_priv_x25519; /**< X25519 private, 32 bytes */
-  const u8*         server_pub_x25519;  /**< X25519 public, 32 bytes */
-  const u8*         cert_seed;   /**< ECDSA P-256 signing scalar, big-endian */
+  const u8* server_priv_x25519; /**< X25519 private, 32 bytes */
+  const u8* server_pub_x25519;  /**< X25519 public, 32 bytes */
+  /** ECDSA P-256 signing scalar: non-null, 32 bytes, big-endian,
+   * 1 <= d <= n-1 (FIPS 186-5 6.4.1). Out of range, no certificate or
+   * CertificateVerify is produced and full handshakes fail (PSK resumption,
+   * which sends neither, is unaffected). */
+  const u8*         cert_seed;
   const wired_span* chain;       /**< optional: external chain, leaf first */
   usz               chain_count; /**< entries in chain; 0 = self-signed */
   /** RFC 5280 4.2.1.6: see wired_srvboot_id.san_ipv4's doc -- threaded here

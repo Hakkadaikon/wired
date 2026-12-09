@@ -135,6 +135,55 @@ static void test_p256sign_verify_rejects_s_out_of_range(void) {
   CHECK(ecdsa_p256_verify(qx, qy, r, s_np1, h) == 0);
 }
 
+/* d outside [1, n-1]: no signature, r and s (pre-filled 0xaa) untouched. */
+static void psign_check_refused(const u8 d[32], const u8 h[32]) {
+  u8 r[32], s[32];
+  for (usz i = 0; i < 32; i++) {
+    r[i] = 0xaa;
+    s[i] = 0xaa;
+  }
+  CHECK(p256sign_priv_ok(d) == 0);
+  CHECK(p256sign_sign(d, h, r, s) == 0);
+  CHECK(r[0] == 0xaa && r[31] == 0xaa && s[0] == 0xaa && s[31] == 0xaa);
+}
+
+/* FIPS 186-5 6.4.1: d must lie in [1, n-1]; outside it no signature is
+ * produced. The bounds 1 and n-1 sign and verify: d = 1 under (Gx, Gy),
+ * d = n-1 under (Gx, p - Gy). */
+static void test_p256sign_priv_range(void) {
+  u8 d[32], h[32], r[32], s[32], gx[32], gy[32], ngy[32];
+  wired_sha256((const u8*)"sample", 6, h);
+  for (usz i = 0; i < 32; i++) {
+    d[i] = 0;
+  }
+  psign_check_refused(d, h);
+  psign_hb32(PS_N, d);
+  psign_check_refused(d, h);
+  psign_hb32(PS_N_PLUS_1, d);
+  psign_check_refused(d, h);
+  for (usz i = 0; i < 32; i++) {
+    d[i] = 0xff;
+  }
+  psign_check_refused(d, h);
+  psign_hb32(
+      "6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296", gx);
+  psign_hb32(
+      "4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5", gy);
+  psign_hb32(
+      "b01cbd1c01e58065711814b583f061e9d431cca994cea1313449bf97c840ae0a", ngy);
+  for (usz i = 0; i < 32; i++) {
+    d[i] = 0;
+  }
+  d[31] = 1;
+  CHECK(p256sign_priv_ok(d) == 1);
+  CHECK(p256sign_sign(d, h, r, s) == 1 && ecdsa_p256_verify(gx, gy, r, s, h));
+  psign_hb32(
+      "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632550", d);
+  CHECK(p256sign_priv_ok(d) == 1);
+  CHECK(p256sign_sign(d, h, r, s) == 1);
+  CHECK(ecdsa_p256_verify(gx, ngy, r, s, h) == 1);
+}
+
 /* One signature drives the fixed-base multiply exactly once: the r, s
  * computed by the RFC 6979 suitability check are reused, not redone. */
 static void test_p256sign_single_mulg(void) {
@@ -173,4 +222,5 @@ void test_p256sign(void) {
   test_p256sign_low_s();
   test_p256sign_verify_rejects_zero();
   test_p256sign_verify_rejects_s_out_of_range();
+  test_p256sign_priv_range();
 }

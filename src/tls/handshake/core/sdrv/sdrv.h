@@ -3,6 +3,7 @@
 
 #include "common/bytes/span/span.h"
 #include "crypto/kdf/hkdf/hkdf.h"
+#include "crypto/pki/cert/p256cert/p256cert.h"
 #include "crypto/pki/trust/castore/castore.h"
 #include "tls/ext/salpn/negotiate.h"
 #include "tls/ext/salpn/sni_check.h"
@@ -225,7 +226,8 @@ typedef struct {
                         * 4.2.8.2), per group. */
   u8 p256_priv[32];    /**< RFC 5480 ECDSA P-256 signing scalar; also the
                         * TBS signer for a self-built certificate */
-  u8 cert_buf[512];    /**< self-signed P-256 cert DER (owned) */
+  /** self-signed P-256 cert DER (owned) */
+  u8 cert_buf[P256CERT_DER_MAX];
   /** RFC 5280 4.2.1.6: see wired_srvboot_id.san_ipv4's doc. All-zero (the
    * zero-initialized default) means omit -- 0.0.0.0 is never a real peer, so
    * this needs no separate "is it set" flag. */
@@ -380,7 +382,10 @@ void sdrv_set_versions(sdrv* s, u32 versions);
  * certificate chain (leaf first, views the caller keeps alive through the
  * handshake) to send instead of a self-signed certificate; chain_count over
  * TLS_CERT_CHAIN_MAX makes the flight unbuildable (cert_count stays 0),
- * not a truncated/overflowing copy. */
+ * not a truncated/overflowing copy. sign_priv must satisfy 1 <= d <= n-1
+ * (FIPS 186-5 6.4.1); out of range, no certificate or CertificateVerify is
+ * produced and full handshakes fail (PSK resumption, which sends neither,
+ * is unaffected). */
 typedef struct {
   const u8*         server_priv_x25519; /**< ECDHE x25519 private (32 bytes) */
   const u8*         server_pub_x25519;  /**< ECDHE x25519 public (32 bytes) */
@@ -402,9 +407,9 @@ typedef struct {
 } sdrv_init_in;
 
 /** Hold the server key material. If in->chain is NULL/empty, build the
- * self-signed P-256 certificate from in->sign_priv; otherwise copy the chain
- * views (leaf first) as the certificate_list to send. Init transcript/key
- * schedule.
+ * self-signed P-256 certificate from in->sign_priv (a key outside [1, n-1]
+ * builds none: cert_count == 0); otherwise copy the chain views (leaf
+ * first) as the certificate_list to send. Init transcript/key schedule.
  * @param s driver state to initialize
  * @param in key material and optional external certificate chain */
 void sdrv_init(sdrv* s, const sdrv_init_in* in);

@@ -2,6 +2,7 @@
 #define WIRED_CERTCACHE_CERTCACHE_H
 
 #include "app/http3/server/srvboot/srvboot.h"
+#include "crypto/pki/cert/p256cert/p256cert.h"
 
 /** @file
  * RFC 5280 4.1: process-lifetime cache of the self-signed end-entity
@@ -16,8 +17,9 @@
  * outlive every connection using the chain (an env-lifetime member).
  * views: chain=slot */
 typedef struct {
-  u8 der[512];         /**< certificate DER (owned; same sizing rationale as
-                        * sdrv.cert_buf) */
+  /** certificate DER (owned); P256CERT_DER_MAX is the internal p256cert
+   * bound, shared with sdrv.cert_buf so both hold the same build */
+  u8         der[P256CERT_DER_MAX];
   wired_span chain[1]; /**< 1-entry chain view over der, once primed */
   int        primed;   /**< 1 once der/chain hold a built certificate */
 } wired_certcache;
@@ -27,7 +29,9 @@ typedef struct {
  * rebuilding. No-op when id already carries a chain (an externally issued
  * certificate, or a cache primed earlier). The CertificateVerify signing key
  * stays id->cert_seed either way, which is also the key the cached
- * certificate's SPKI was derived from.
+ * certificate's SPKI was derived from. When the certificate cannot be built
+ * (cert_seed outside [1, n-1], FIPS 186-5 6.4.1) id is left unchanged and
+ * the cache stays unprimed.
  * @param c the cache; must outlive every connection booted from id
  * @param id the server identity to prime (chain/chain_count rewritten) */
 void wired_certcache_prime(wired_certcache* c, wired_srvboot_id* id);

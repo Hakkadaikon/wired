@@ -1,5 +1,6 @@
 #include "crypto/asymmetric/ecc/p256sign/sign.h"
 
+#include "crypto/asymmetric/ecc/p256/p256_field.h"
 #include "crypto/asymmetric/ecc/p256/p256_point.h"
 #include "crypto/asymmetric/ecc/p256fixed/p256fixed.h"
 #include "crypto/asymmetric/ecc/p256sign/rfc6979.h"
@@ -57,16 +58,30 @@ static int ps_k_suitable(const u8 kb[32], void* vctx) {
   p256_fp_from_be(eh, c->hash);
   p256_fp_reduce_n(e, eh);
   p256_fp_from_be(d, c->priv);
-  p256_fp_reduce_n(d, d); /* p256_fp_mul_n needs both operands < n */
   p256_fp_mul_n(rd, (fpab){c->rv, d});
   p256_fp_add(sum, (fpab){e, rd}, p256_n);
   ps_compute_s(c->sv, kb, sum);
   return rok & (p256_fp_is_zero(c->sv) ^ 1);
 }
 
+/* FIPS 186-5 6.4.1 input 2: d in [1, n-1]. Constant-time; only the
+ * verdict is declassified. */
+int p256sign_priv_ok(const u8 priv[32]) {
+  p256_fe d;
+  int     ok;
+  p256_fp_from_be(d, priv);
+  ok = p256_scalar_in_range(d);
+  p256_ct_public(&ok, sizeof ok);
+  return ok;
+}
+
 int p256sign_sign(const u8 priv[32], const u8 hash[32], u8 r[32], u8 s[32]) {
   u8     kb[32];
   ps_ctx ctx = {hash, priv, {0}, {0}};
+  /* FIPS 186-5 6.4.1; App. A.3.3 int2octets(d) also needs d < n. */
+  if (!p256sign_priv_ok(priv)) {
+    return 0;
+  }
   p256sign_k_retry(priv, hash, kb, ps_k_suitable, &ctx);
   ps_low_s(ctx.sv);
   p256_fp_to_be(r, ctx.rv);

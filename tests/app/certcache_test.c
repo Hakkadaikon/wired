@@ -1,5 +1,6 @@
 #include "app/http3/server/certcache/certcache.h"
 
+#include "crypto/asymmetric/ecc/p256/p256_field.h"
 #include "test.h"
 #include "tls/handshake/core/sdrv/sdrv.h"
 #include "tls/handshake/core/tls/clienthello.h"
@@ -173,6 +174,29 @@ static void test_certcache_sni_localhost_match(void) {
   CHECK(sdrv_sni_outcome(&s) == SALPN_SNI_MATCH);
 }
 
+/* FIPS 186-5 6.4.1: a cert_seed outside [1, n-1] (d = n) cannot sign, so
+ * the cache stays unprimed and id keeps no chain; booting from that id then
+ * has no certificate to send. */
+static void test_certcache_bad_seed_not_primed(void) {
+  u8                     srv_priv[32], srv_pub[32], seed[32];
+  static wired_certcache cache;
+  static sdrv            s;
+  wired_srvboot_id       id = {0};
+  certcache_test_keys(srv_priv, srv_pub, seed);
+  p256_fp_to_be(seed, p256_n);
+  id.cert_seed = seed;
+  wired_certcache_prime(&cache, &id);
+  CHECK(cache.primed == 0);
+  CHECK(id.chain == 0);
+  CHECK(id.chain_count == 0);
+  {
+    sdrv_init_in din = {srv_priv,       srv_pub, seed, id.chain,
+                        id.chain_count, 0,       0,    0};
+    sdrv_init(&s, &din);
+  }
+  CHECK(s.cert_count == 0);
+}
+
 void test_certcache(void) {
   test_certcache_prime_matches_sdrv();
   test_certcache_primed_init_reuses_der();
@@ -180,4 +204,5 @@ void test_certcache(void) {
   test_certcache_san_variant();
   test_certcache_prime_idempotent();
   test_certcache_sni_localhost_match();
+  test_certcache_bad_seed_not_primed();
 }

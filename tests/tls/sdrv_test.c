@@ -8,6 +8,7 @@
 #include "common/bytes/util/be.h"
 #include "common/diag/error/error.h"
 #include "common/platform/clock/clock.h"
+#include "crypto/asymmetric/ecc/p256/p256_field.h"
 #include "crypto/pki/encoding/x509/ec_pubkey.h"
 #include "crypto/pki/encoding/x509/spki.h"
 #include "crypto/pki/encoding/x509/x509.h"
@@ -4511,10 +4512,35 @@ static void test_sdrv_resumption_reports_sni_match(void) {
   CHECK(ct_diffn(s.sni_digest, want, SALPN_SNI_DIGEST) == 0);
 }
 
+/* FIPS 186-5 6.4.1: a signing key outside [1, n-1] (d = n) builds no
+ * self-signed certificate, so cert_count stays 0 and the flight fails
+ * closed; an in-range key (control) still yields the 1-entry chain. */
+static void test_sdrv_bad_sign_priv_no_cert(void) {
+  u8          srv_priv[32], srv_pub[32], cert_priv[32], n[32];
+  static sdrv s;
+  for (usz i = 0; i < 32; i++) {
+    srv_priv[i]  = (u8)(0x40 + i);
+    cert_priv[i] = (u8)(0x80 + i);
+  }
+  wired_x25519_base(srv_pub, srv_priv);
+  p256_fp_to_be(n, p256_n);
+  {
+    sdrv_init_in din = {srv_priv, srv_pub, n, 0, 0, 0, 0, 0};
+    sdrv_init(&s, &din);
+  }
+  CHECK(s.cert_count == 0);
+  {
+    sdrv_init_in din = {srv_priv, srv_pub, cert_priv, 0, 0, 0, 0, 0};
+    sdrv_init(&s, &din);
+  }
+  CHECK(s.cert_count == 1);
+}
+
 void test_sdrv(void) {
   /* the 0-RTT tests below run as a server started long ago (RFC 8446 8.2
    * start-up refusal is test_sdrv_0rtt_refused_during_startup's) */
   sdrv_zerortt_set_started(1);
+  test_sdrv_bad_sign_priv_no_cert();
   test_sdrv_ch_accessors_reject_malformed();
   test_sdrv_ch_negotiate_odd_suites();
   test_sdrv_recv_client_hello_bad_length();

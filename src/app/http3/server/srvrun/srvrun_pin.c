@@ -144,6 +144,18 @@ static int srvrun_listen_all(
   return cfg->fd >= 0 && srvrun_listen_rest(cfg, id, opt);
 }
 
+/* Build the self-signed certificate once; a cert_seed outside [1, n-1]
+ * (FIPS 186-5 6.4.1) builds none, and the operator learns it here rather
+ * than from every failed handshake. */
+static void srvrun_prime_cert(wired_srvrun_env* env, wired_srvboot_id* id) {
+  wired_certcache_prime(&env->certcache, id);
+  if (id->chain_count == 0) {
+    WIRED_LOG(
+        "self-signed certificate not built: cert_seed outside [1, n-1]; "
+        "full handshakes will fail\n");
+  }
+}
+
 int wired_srvrun_serve_env(
     wired_srvrun_env*       env,
     u16                     port,
@@ -162,7 +174,7 @@ int wired_srvrun_serve_env(
   }
   srvrun_pin_reset_seed(env, id, srvrun_reset_worker(&cfg));
   srvrun_env_take(env, h, opt);
-  wired_certcache_prime(&env->certcache, id);
+  srvrun_prime_cert(env, id);
   srvrun_install_signals(&cfg, opt);
   WIRED_LOG("listening\n");
   srvrun_loop(&cfg);

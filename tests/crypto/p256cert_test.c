@@ -390,6 +390,19 @@ static void test_enc_cursor_overflow_latches(void) {
   CHECK(p256cert_wrap(&a, DER_SEQUENCE, &o) == 0);
 }
 
+/* FIPS 186-5 6.4.1: a private key outside [1, n-1] (here d = n) cannot
+ * sign the TBS, so no certificate is built and out->len stays 0. */
+static void test_p256cert_bad_priv(void) {
+  u8           d[32], gx[32], gy[32], buf[P256CERT_DER_MAX];
+  p256cert_key k = {d, gx, gy, 0, 0};
+  wired_obuf   o = obuf_of(buf, sizeof buf);
+  p256_fp_to_be(d, p256_n);
+  p256_fp_to_be(gx, p256_g.x);
+  p256_fp_to_be(gy, p256_g.y);
+  CHECK(p256cert_build(&k, &o) == 0);
+  CHECK(o.len == 0);
+}
+
 void test_p256cert(void) {
   test_enc_cursor_overflow_latches();
   test_spki_roundtrip();
@@ -402,4 +415,5 @@ void test_p256cert(void) {
   test_cert_san_ipv4_present();
   test_cert_now_secs_14day_window();
   test_cert_now_secs_zero_keeps_fixed_window();
+  test_p256cert_bad_priv();
 }

@@ -27,9 +27,13 @@
  * retry_odcid=own|caller, ticket_key=own|caller, pref_v4=own|caller,
  * pref_v6=own|caller, raw_alpns=own|caller, reset_seed=own|caller */
 typedef struct {
-  const u8*         priv;        /**< X25519 private, 32 bytes */
-  const u8*         pub;         /**< X25519 public, 32 bytes */
-  const u8*         cert_seed;   /**< ECDSA P-256 signing scalar, 32 bytes */
+  const u8* priv; /**< X25519 private, 32 bytes */
+  const u8* pub;  /**< X25519 public, 32 bytes */
+  /** ECDSA P-256 signing scalar: non-null, 32 bytes, big-endian,
+   * 1 <= d <= n-1 (FIPS 186-5 6.4.1). Out of range, no certificate or
+   * CertificateVerify is produced and full handshakes fail (PSK resumption,
+   * which sends neither, is unaffected). */
+  const u8*         cert_seed;
   const u8*         scid;        /**< server source connection id */
   u8                scid_len;    /**< scid length in octets, at most 20 */
   const u8*         random;      /**< ServerHello.random, 32 bytes */

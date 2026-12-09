@@ -24,29 +24,33 @@ static const u8* certcache_san(const u8* ip) {
 
 /* RFC 5480 / RFC 5280 4.1: derive the public key from id->cert_seed and
  * build the self-signed certificate DER into c -- the same construction the
- * per-connection self-signed path performs, so the bytes are identical. */
-static void certcache_build(wired_certcache* c, const wired_srvboot_id* id) {
+ * per-connection self-signed path performs, so the bytes are identical.
+ * Returns 0, leaving c unprimed, when cert_seed is refused (FIPS 186-5
+ * 6.4.1). */
+static int certcache_build(wired_certcache* c, const wired_srvboot_id* id) {
   ec_point q;
   u8       pub_x[32], pub_y[32];
   ec_mul(&q, id->cert_seed, &p256_g);
   p256_fp_to_be(pub_x, q.x);
   p256_fp_to_be(pub_y, q.y);
-  {
-    p256cert_key k = {
-        id->cert_seed, pub_x, pub_y, certcache_san(id->san_ipv4), id->now_secs};
-    wired_obuf o = obuf_of(c->der, sizeof(c->der));
-    p256cert_build(&k, &o);
-    c->chain[0] = wired_span_of(c->der, o.len);
+  p256cert_key k = {
+      id->cert_seed, pub_x, pub_y, certcache_san(id->san_ipv4), id->now_secs};
+  wired_obuf o = obuf_of(c->der, sizeof(c->der));
+  if (!p256cert_build(&k, &o)) {
+    return 0;
   }
-  c->primed = 1;
+  c->chain[0] = wired_span_of(c->der, o.len);
+  c->primed   = 1;
+  return 1;
+}
+
+static int certcache_ready(wired_certcache* c, const wired_srvboot_id* id) {
+  return c->primed || certcache_build(c, id);
 }
 
 void wired_certcache_prime(wired_certcache* c, wired_srvboot_id* id) {
-  if (id->chain_count != 0) {
+  if (id->chain_count != 0 || !certcache_ready(c, id)) {
     return;
-  }
-  if (!c->primed) {
-    certcache_build(c, id);
   }
   id->chain       = c->chain;
   id->chain_count = 1;

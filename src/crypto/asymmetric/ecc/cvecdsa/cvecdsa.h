@@ -10,7 +10,8 @@
  * suite's hash (32 or 48 bytes; the signature itself is always over SHA-256
  * of the signed content, RFC 8446 4.4.3). Writes
  * header + scheme(2) + signature<2> DER into out (cap total) and sets
- * *out_len. Returns 1, or 0 if it does not fit or signing fails. */
+ * *out_len. Returns 1, or 0, writing neither out nor *out_len, if it does
+ * not fit or priv is outside [1, n-1] (FIPS 186-5 6.4.1). */
 int cvecdsa_build(
     const u8   priv[32],
     wired_span transcript_hash,

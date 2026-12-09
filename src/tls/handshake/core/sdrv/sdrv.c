@@ -44,9 +44,11 @@ static void sdrv_build_cert(sdrv* s, u64 now_secs) {
     const u8*    ip = sdrv_has_san_ipv4(s) ? s->san_ipv4 : 0;
     p256cert_key k  = {s->p256_priv, pub_x, pub_y, ip, now_secs};
     wired_obuf   o  = obuf_of(s->cert_buf, sizeof(s->cert_buf));
-    p256cert_build(&k, &o);
-    s->certs[0]   = wired_span_of(s->cert_buf, o.len);
-    s->cert_count = 1;
+    s->cert_count   = 0; /* a refused key (FIPS 186-5 6.4.1) builds none */
+    if (p256cert_build(&k, &o)) {
+      s->certs[0]   = wired_span_of(s->cert_buf, o.len);
+      s->cert_count = 1;
+    }
   }
 }
 

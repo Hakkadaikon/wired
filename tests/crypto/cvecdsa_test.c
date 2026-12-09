@@ -2,6 +2,7 @@
 
 #include "crypto/asymmetric/ecc/cvecdsa/signed.h"
 #include "crypto/asymmetric/ecc/p256/ecdsa_verify.h"
+#include "crypto/asymmetric/ecc/p256/p256_field.h"
 #include "crypto/symmetric/hash/hash/sha256.h"
 #include "test.h"
 #include "tls/handshake/core/tls/handshake.h"
@@ -125,10 +126,26 @@ static void test_cvecdsa_no_room(void) {
   CHECK(cvecdsa_build(priv, wired_span_of(th, 32), msg, sizeof msg, &n) == 0);
 }
 
+/* FIPS 186-5 6.4.1: priv = n or 0 is refused; no message, *out_len kept. */
+static void test_cvecdsa_bad_priv(void) {
+  u8  priv[32], th[32], msg[200];
+  usz n = 7;
+  cv_th(th);
+  p256_fp_to_be(priv, p256_n);
+  CHECK(cvecdsa_build(priv, wired_span_of(th, 32), msg, sizeof msg, &n) == 0);
+  CHECK(n == 7);
+  for (usz i = 0; i < 32; i++) {
+    priv[i] = 0;
+  }
+  CHECK(cvecdsa_build(priv, wired_span_of(th, 32), msg, sizeof msg, &n) == 0);
+  CHECK(n == 7);
+}
+
 void test_cvecdsa(void) {
   test_cvecdsa_signed_content();
   test_cvecdsa_header();
   test_cvecdsa_verify_sha384_transcript();
   test_cvecdsa_verify_roundtrip();
   test_cvecdsa_no_room();
+  test_cvecdsa_bad_priv();
 }
