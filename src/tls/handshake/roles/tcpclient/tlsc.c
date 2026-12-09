@@ -11,7 +11,10 @@ int tlsc_fail(tlsc* c, int code) {
   return 0;
 }
 
-int tlsc_live(const tlsc* c) { return c->state >= TLSC_HANDSHAKE; }
+/* RFC 9846 6.1: CLOSED is final, so data after close_notify is ignored. */
+int tlsc_live(const tlsc* c) {
+  return c->state == TLSC_HANDSHAKE || c->state == TLSC_OPEN;
+}
 
 int tlsc_at_boundary(const tlsc* c) { return c->msg_off == c->msg_n; }
 

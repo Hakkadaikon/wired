@@ -627,6 +627,54 @@ static void test_https_e2e_fin_without_close_notify(void) {
   CHECK(err == WIRED_HTTPS_E_CONNECT || err == 0xff);
 }
 
+/* Step at now 1 until tlsc records a user_canceled (or 100 tries). */
+static void httpst_until_canceled(void) {
+  for (int i = 0; i < 100 && !httpst_r.tls.user_canceled; i++) {
+    wired_arch_poll(0, 0, 5);
+    wired_https_step(&httpst_r, 1);
+  }
+}
+
+/* RFC 9846 6.1: after a post-handshake user_canceled the client waits for
+ * close_notify; a server that then goes silent hits the request deadline.
+ * The alert is sealed with a copy of the client's read state, so it is
+ * exactly the next record the client expects. */
+static void test_https_user_canceled_then_timeout(void) {
+  static const u8 uc[2] = {1, 90};
+  wired_https_opt o;
+  dnsstub_ns      ns;
+  u16             port = 0;
+  i64             dfd  = httpst_begin(&o, &ns);
+  i64             lfd  = httpst_listener(&port);
+  i64             afd;
+  u8              rec[64];
+  wired_obuf      rb = {rec, sizeof(rec), 0};
+  tlsrec_dir      d;
+  if (dfd < 0 || lfd < 0) {
+    printf("SKIP https: loopback e2e unavailable\n");
+    return;
+  }
+  CHECK(httpst_e2e_get(&o, port, httpst_root()));
+  afd = httpst_e2e_hs(dfd, lfd);
+  CHECK(httpst_r.stage == HTTPS_ST_HTTP);
+  httpst_flush(HTTPS_ST_HTTP);
+  CHECK(httpst_read(afd, tlsco_p256_cfin, sizeof(tlsco_p256_cfin)));
+  CHECK(httpst_read(afd, 0, httpst_get_record_len()));
+  d = httpst_r.tls.rd;
+  CHECK(tlsrec_seal(&d, TLSREC_ALERT, wired_span_of(uc, 2), &rb) != 0);
+  httpst_write(afd, rec, rb.len);
+  httpst_until_canceled();
+  CHECK(httpst_r.tls.user_canceled && httpst_r.tls.state == TLSC_OPEN);
+  CHECK(
+      wired_https_step(&httpst_r, httpst_r.deadline_ms - 1) ==
+      WIRED_HTTPS_PENDING);
+  CHECK(wired_https_step(&httpst_r, httpst_r.deadline_ms) == WIRED_HTTPS_ERR);
+  CHECK(httpst_r.err == WIRED_HTTPS_E_TIMEOUT && httpst_r.fd == -1);
+  wired_arch_close(afd);
+  wired_arch_close(lfd);
+  wired_udp_close(dfd);
+}
+
 /* ---- trust bundle ---- */
 
 static const char httpst_trust_path[] = "build/https_trust_test.pem";
@@ -750,6 +798,7 @@ void test_https(void) {
   test_https_e2e_body_too_large();
   test_https_e2e_untrusted_root();
   test_https_e2e_fin_without_close_notify();
+  test_https_user_canceled_then_timeout();
   test_https_trust_bundle();
   test_https_trust_too_big();
   test_https_trust_host_bundle();

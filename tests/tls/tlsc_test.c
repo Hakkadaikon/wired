@@ -550,6 +550,12 @@ static void test_tlsc_user_canceled_table(void) {
       tlsct_after_open2(TLSREC_ALERT, u, TLSREC_ALERT, wired_span_of(hf, 2)) ==
       TLSC_ERR);
   CHECK(tlsct_after_open(TLSREC_ALERT, wired_span_of(fuc, 2)) == TLSC_ERR);
+  /* data after close_notify in the same read MUST be ignored */
+  CHECK(
+      tlsct_after_open2(
+          TLSREC_ALERT, wired_span_of(cn, 2), TLSREC_APPDATA,
+          wired_span_of(x, 1)) == TLSC_CLOSED);
+  CHECK(tlsct_ab.len == 0);
 }
 
 /* ServerHello checks, each on a copy of OpenSSL's record fed alone: a
