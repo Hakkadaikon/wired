@@ -59,7 +59,7 @@ static void p256fixed_select(p256_fe x, p256_fe y, const u64* row, u64 d) {
     p256fixed_cmov(x, row + j * 8, m);
     p256fixed_cmov(y, row + j * 8 + 4, m);
   }
-  bytes_wipe(&m, sizeof m);
+  bytes_wipe64(&m, sizeof m);
 }
 
 /* H = U2 - X1 and R = S2 - Y1 for the mixed addition below. */
@@ -76,9 +76,9 @@ static void p256fixed_madd_hr(
   p256_fp_mul_p(s2, s2, z1z1);
   p256fixed_sub(h, u2, a->jx);
   p256fixed_sub(rr, s2, a->jy);
-  bytes_wipe(z1z1, sizeof z1z1);
-  bytes_wipe(u2, sizeof u2);
-  bytes_wipe(s2, sizeof s2);
+  bytes_wipe64(z1z1, sizeof z1z1);
+  bytes_wipe64(u2, sizeof u2);
+  bytes_wipe64(s2, sizeof s2);
 }
 
 /* out = a + (x2, y2): Jacobian + affine mixed addition (a finite; the
@@ -102,11 +102,11 @@ static void p256fixed_madd(
   p256_fp_mul_p(v, a->jy, hh);
   p256fixed_sub(out->jy, t, v); /* Y3 = R(V - X3) - Y1*H^3 */
   p256_fp_mul_p(out->jz, a->jz, h);
-  bytes_wipe(h, sizeof h);
-  bytes_wipe(rr, sizeof rr);
-  bytes_wipe(hh, sizeof hh);
-  bytes_wipe(v, sizeof v);
-  bytes_wipe(t, sizeof t);
+  bytes_wipe64(h, sizeof h);
+  bytes_wipe64(rr, sizeof rr);
+  bytes_wipe64(hh, sizeof hh);
+  bytes_wipe64(v, sizeof v);
+  bytes_wipe64(t, sizeof t);
 }
 
 /* Nibble i of the scalar (i == 0 is least significant). */
@@ -127,8 +127,8 @@ static void p256fixed_step(p256fixed_pt* acc, const u64* row, u64 d) {
   p256fixed_pt_cmov(&nxt, &tp, ainf);               /* inf + P = P */
   p256fixed_pt_cmov(&nxt, acc, p256fixed_zmask(d)); /* d == 0: keep acc */
   *acc = nxt;
-  bytes_wipe(&nxt, sizeof nxt);
-  bytes_wipe(&tp, sizeof tp);
+  bytes_wipe64((u64*)&nxt, sizeof nxt);
+  bytes_wipe64((u64*)&tp, sizeof tp);
 }
 
 /* Jacobian -> affine; 0 if the point is infinity. Constant-time: Z == 0
@@ -142,8 +142,8 @@ static int p256fixed_to_affine(p256_fe x, p256_fe y, const p256fixed_pt* j) {
   p256_fp_mul_p(zi2, zi2, zi);
   p256_fp_mul_p(y, j->jy, zi2);
   fin = p256_fp_is_zero(j->jz) ^ 1;
-  bytes_wipe(zi, sizeof zi);
-  bytes_wipe(zi2, sizeof zi2);
+  bytes_wipe64(zi, sizeof zi);
+  bytes_wipe64(zi2, sizeof zi2);
   return fin;
 }
 
@@ -154,6 +154,6 @@ int p256fixed_mul_g(p256_fe out_x, p256_fe out_y, const u8 scalar[32]) {
     p256fixed_step(&acc, p256fixed_table[i], p256fixed_digit(scalar, i));
   }
   fin = p256fixed_to_affine(out_x, out_y, &acc);
-  bytes_wipe(&acc, sizeof acc);
+  bytes_wipe64((u64*)&acc, sizeof acc);
   return fin;
 }

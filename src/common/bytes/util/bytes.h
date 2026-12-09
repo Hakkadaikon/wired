@@ -133,6 +133,20 @@ static inline void bytes_wipe(void* dst, usz n) {
 }
 
 /**
+ * bytes_wipe for word arrays (field elements, points): one volatile 64-bit
+ * store per word instead of eight byte stores, for hot per-window temporaries.
+ *
+ * @param dst word buffer to wipe
+ * @param n   number of bytes to wipe (a multiple of 8)
+ */
+static inline void bytes_wipe64(u64* dst, usz n) {
+  volatile u64* d = dst;
+  for (usz i = 0; i < n / 8; i++) {
+    d[i] = 0;
+  }
+}
+
+/**
  * Freestanding NUL-terminated string length. src/ has no libc strlen.
  *
  * @param s NUL-terminated string

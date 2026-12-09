@@ -57,6 +57,7 @@ static int ps_k_in_range(const u8 cand[32]) {
   int     ok;
   p256_fp_from_be(c, cand);
   ok = p256_scalar_in_range(c);
+  bytes_wipe64(c, sizeof c);
   p256_ct_public(&ok, sizeof ok);
   return ok;
 }

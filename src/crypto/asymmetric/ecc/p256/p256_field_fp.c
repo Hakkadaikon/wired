@@ -49,9 +49,9 @@ void mont_inv(p256_fe r, const p256_fe a, const mont* mont) {
     mont_mul(acc, (fpab){acc, tbl[(e[w / 16] >> ((w & 15) * 4)) & 15]}, mont);
   }
   mont_from(r, acc, mont); /* back from Montgomery form */
-  bytes_wipe(e, sizeof e);
-  bytes_wipe(acc, sizeof acc);
-  bytes_wipe(tbl, sizeof tbl);
+  bytes_wipe64(e, sizeof e);
+  bytes_wipe64(acc, sizeof acc);
+  bytes_wipe64((u64*)tbl, sizeof tbl);
 }
 
 /* r <- r^(2^k): k in-place Solinas squarings. */

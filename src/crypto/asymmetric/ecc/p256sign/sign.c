@@ -21,8 +21,8 @@ static int ps_compute_r(p256_fe r, const u8 kb[32]) {
   ps_mulg_count++;
   (void)p256fixed_mul_g(x, y, kb);
   p256_fp_reduce_n(r, x);
-  bytes_wipe(x, sizeof x);
-  bytes_wipe(y, sizeof y);
+  bytes_wipe64(x, sizeof x);
+  bytes_wipe64(y, sizeof y);
   return p256_fp_is_zero(r) ^ 1;
 }
 
@@ -32,8 +32,8 @@ static void ps_compute_s(p256_fe s, const u8 kb[32], const p256_fe sum) {
   p256_fp_from_be(k, kb);
   mont_inv(kinv, k, &p256_mont_n); /* k^-1 mod n, fast Montgomery */
   p256_fp_mul_n(s, (fpab){kinv, sum});
-  bytes_wipe(k, sizeof k);
-  bytes_wipe(kinv, sizeof kinv);
+  bytes_wipe64(k, sizeof k);
+  bytes_wipe64(kinv, sizeof kinv);
 }
 
 /* Low-S (RFC 6979 / BoringSSL): replace s with min(s, n - s) so s <= n/2.
@@ -68,11 +68,11 @@ static int ps_k_suitable(const u8 kb[32], void* vctx) {
   p256_fp_mul_n(rd, (fpab){c->rv, d});
   p256_fp_add(sum, (fpab){e, rd}, p256_n);
   ps_compute_s(c->sv, kb, sum);
-  bytes_wipe(e, sizeof e);
-  bytes_wipe(eh, sizeof eh);
-  bytes_wipe(d, sizeof d);
-  bytes_wipe(rd, sizeof rd);
-  bytes_wipe(sum, sizeof sum);
+  bytes_wipe64(e, sizeof e);
+  bytes_wipe64(eh, sizeof eh);
+  bytes_wipe64(d, sizeof d);
+  bytes_wipe64(rd, sizeof rd);
+  bytes_wipe64(sum, sizeof sum);
   return rok & (p256_fp_is_zero(c->sv) ^ 1);
 }
 
