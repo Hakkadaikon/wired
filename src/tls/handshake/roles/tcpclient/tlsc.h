@@ -68,6 +68,8 @@ typedef struct {
   usz            msg_off;         /**< next unprocessed message in msg */
   u8             rx[TLSC_RX_CAP]; /**< one record being received */
   u8             msg[TLSC_MSGBUF_CAP]; /**< handshake reassembly */
+  /** A warning user_canceled arrived after the handshake (RFC 9846 6.1). */
+  u8 user_canceled;
 } tlsc;
 
 /* Start a connection: the random and the x25519 key come from the

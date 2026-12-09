@@ -23,13 +23,28 @@ static int tlsc_closing(const tlsc* c, wired_span body) {
   return body.n == 2 && body.p[1] == TLSC_CLOSE_NOTIFY && c->stage == TLSC_DONE;
 }
 
+/* RFC 9846 6.1: user_canceled (90) at warning level (1). */
+static int tlsc_warn_canceled(wired_span body) {
+  return body.n == 2 && body.p[0] == 1 && body.p[1] == 90;
+}
+
+/* RFC 9846 6.1: a user_canceled after the handshake is followed by
+ * close_notify, so keep reading; honoured once. It only arrives
+ * protected (RFC 9846 7.3): a plaintext alert is refused once keys
+ * exist. */
+static int tlsc_user_canceled(const tlsc* c, wired_span body) {
+  return c->stage == TLSC_DONE && !c->user_canceled && tlsc_warn_canceled(body);
+}
+
 static void tlsc_on_alert(tlsc* c, wired_span body, tlsc_io* io) {
   (void)io;
-  if (!tlsc_closing(c, body)) {
+  if (tlsc_closing(c, body)) {
+    c->state = TLSC_CLOSED;
+  } else if (tlsc_user_canceled(c, body)) {
+    c->user_canceled = 1;
+  } else {
     tlsc_fail(c, TLSC_ERR);
-    return;
   }
-  c->state = TLSC_CLOSED;
 }
 
 static void tlsc_on_hs(tlsc* c, wired_span body, tlsc_io* io) {

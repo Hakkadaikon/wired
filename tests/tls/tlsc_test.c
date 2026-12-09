@@ -517,6 +517,41 @@ static int tlsct_after_open(u8 type, wired_span content) {
   return tlsct_after_open_n(&type, &content, 1, TLSCT_ALL);
 }
 
+/* Two protected records {a, b} after the std p256 handshake; the state. */
+static int tlsct_after_open2(u8 ta, wired_span a, u8 tb, wired_span b) {
+  const u8         t[2] = {ta, tb};
+  const wired_span c[2] = {a, b};
+  return tlsct_after_open_n(t, c, 2, TLSCT_ALL);
+}
+
+/* RFC 9846 6.1: a protected warning user_canceled after the handshake
+ * keeps the stream open until close_notify; before the handshake ends,
+ * repeated, or at fatal level it is an error. */
+static void test_tlsc_user_canceled_table(void) {
+  static const u8 plain[7] = {TLSREC_ALERT, 3, 3, 0, 2, 1, 90};
+  static const u8 uc[2]    = {1, 90};
+  static const u8 cn[2]    = {1, 0};
+  static const u8 hf[2]    = {2, 40};
+  static const u8 fuc[2]   = {2, 90};
+  static const u8 x[1]     = {'x'};
+  wired_span      u        = wired_span_of(uc, 2);
+  /* during the handshake: plaintext, or protected in place of EE */
+  CHECK(tlsct_run(plain, 7) == TLSC_ERR);
+  CHECK(tlsct_run(tlsct_flight, tlsct_reseal1(TLSREC_ALERT, u)) == TLSC_ERR);
+  CHECK(
+      tlsct_after_open2(TLSREC_ALERT, u, TLSREC_ALERT, wired_span_of(cn, 2)) ==
+      TLSC_CLOSED);
+  CHECK(
+      tlsct_after_open2(TLSREC_ALERT, u, TLSREC_APPDATA, wired_span_of(x, 1)) ==
+      TLSC_OPEN);
+  CHECK(tlsct_ab.len == 1 && tlsct_app[0] == 'x');
+  CHECK(tlsct_after_open2(TLSREC_ALERT, u, TLSREC_ALERT, u) == TLSC_ERR);
+  CHECK(
+      tlsct_after_open2(TLSREC_ALERT, u, TLSREC_ALERT, wired_span_of(hf, 2)) ==
+      TLSC_ERR);
+  CHECK(tlsct_after_open(TLSREC_ALERT, wired_span_of(fuc, 2)) == TLSC_ERR);
+}
+
 /* ServerHello checks, each on a copy of OpenSSL's record fed alone: a
  * good one leaves the handshake pending. */
 static void test_tlsc_sh_checks(void) {
@@ -927,6 +962,7 @@ void test_tlsc(void) {
   test_tlsc_tls12_serverhello();
   test_tlsc_out_of_order();
   test_tlsc_alert();
+  test_tlsc_user_canceled_table();
   test_tlsc_keyupdate_fails();
   test_tlsc_msgs_coalesced_one_record();
   test_tlsc_cert_split_across_records();
