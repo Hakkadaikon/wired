@@ -45,3 +45,4 @@ examples/*/public/key.pem
 
 # Python bytecode caches (scripts/, tests/scripts/)
 __pycache__/
+/.superpowers/
