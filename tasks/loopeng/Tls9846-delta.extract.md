@@ -289,20 +289,20 @@ RFC 8446 の errata 一覧: https://errata.rfc-editor.org/search/?rfc_number=844
 
 | 仕様条項 | 要件(EARS) | 形式手法(TLA+ INV / SMT の性質名 / Lean P) | テスト |
 |----------|------------|------------------------------|--------|
-| S-001 | S-001 の EARS | 該当なし: TDD 経路 | |
+| S-001 | S-001 の EARS | 該当なし: TDD 経路 || `test_sdrv_ch_legacy_version_not_0303_rejected` 他 3 (8624244) |
 | S-002 | S-002 の EARS | 該当なし: TDD 経路 | |
-| S-003 | S-003 の EARS | 該当なし: TDD 経路 | |
+| S-003 | S-003 の EARS | 該当なし: TDD 経路 || `test_serverhello_compression_nonzero`, `test_tlsc_sh_9846_checks` (aeef59e) |
 | S-004 | S-004 の EARS | 該当なし: TDD 経路 | |
 | S-005 | S-005 の EARS | 該当なし: TDD 経路 | |
 | S-006 | S-006 の EARS | 該当なし: TDD 経路 | |
 | S-007 | S-007 の EARS | 該当なし: TDD 経路 | |
-| S-008 | S-008 の EARS | 該当なし: TDD 経路 | |
-| S-009 | S-009 の EARS | 該当なし: TDD 経路(TCP クライアントの SH と Certificate、決定 E3) | |
+| S-008 | S-008 の EARS | 該当なし: TDD 経路 || server: Task 5 の 3 件 (9a1cba7、interop 待ち `[~]`)。TCP client: `test_tlsc_sh_9846_checks`, `test_tlsc_ee_sni_nonempty` (aeef59e, a2b79d8) |
+| S-009 | S-009 の EARS | 該当なし: TDD 経路(TCP クライアントの SH と Certificate、決定 E3) || `test_serverhello_unknown_ext`, `test_serverhello_psk_recorded`, `test_tlsc_cert_entry_ext_refused`, tlsdriver の alert 4 件 (aeef59e, 5258681, a2b79d8) |
 | S-010 | S-010 の EARS | 該当なし: TDD 経路 | |
-| S-011 | S-011 の EARS | 該当なし: TDD 経路 | |
+| S-011 | S-011 の EARS | 該当なし: TDD 経路 || `test_chguard_groups_unique`, `test_sdrv_ch_dup_group_rejected` 他 (e75d853) |
 | S-012 | S-012 の EARS | 該当なし: TDD 経路 | |
 | S-013 | S-013 の EARS | 該当なし: TDD 経路 | |
-| S-014 | S-014 の EARS | 該当なし: TDD 経路 | |
+| S-014 | S-014 の EARS | 該当なし: TDD 経路 || `test_sdrv_ch_group_preference_hrr` 他 7 (27ce3a9, c897c9d) |
 | S-015 | S-015 の EARS | 該当なし: TDD 経路 | |
 | S-016 | S-016 の EARS | 該当なし: TDD 経路 | |
 | S-017 | S-017 の EARS | 該当なし: 対象外 | |
