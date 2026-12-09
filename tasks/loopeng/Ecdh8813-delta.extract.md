@@ -9,7 +9,7 @@ keyUsage のビット位置(RFC 5280 4.2.1.3): keyEncipherment 2、dataEncipherm
 
 - [x] S-001 §3 L84-88 「If the keyUsage extension is present in a certificate that indicates id-ecPublicKey in SubjectPublicKeyInfo, then the following values MUST NOT be present: keyEncipherment; and dataEncipherment.」
       → IF a certificate with an id-ecPublicKey SPKI has a keyUsage that sets keyEncipherment or dataEncipherment, THEN the system SHALL reject it. (unwanted)
-      現状: 満たさない。id-ecPublicKey の keyUsage はビット集合を見ていない(`src/crypto/pki/trust/castore/pathvalidate.c:192` ecdh_family_ok は id-ecDH/id-ecMQV だけ)。features 台帳は 5480 §3 の id-ecPublicKey を「発行者向けの指針」として範囲外にしている(`docs/features/rfc5480.md:106`)。決定: 仕様の MUST NOT なので検証側で拒否する(設計メモ 1 に相互運用の注記)。
+      現状: 満たさない。id-ecPublicKey の keyUsage はビット集合を見ていない(`src/crypto/pki/trust/castore/pathvalidate.c:192` ecdh_family_ok は id-ecDH/id-ecMQV だけ)。features 台帳は 5480 §3 の id-ecPublicKey を「発行者向けの指針」として範囲外にしている(`docs/features/rfc5480.md:106`)。決定(2026-12-09 改訂): 検証側では拒否しない意図した逸脱。features 台帳 5480-022 に記録(設計メモ 1)。
 - [x] S-002 §3 L90-95 「If the keyUsage extension is present in a certificate that indicates id-ecDH or id-ecMQV in SubjectPublicKeyInfo, then the following values also MUST NOT be present: keyEncipherment; and dataEncipherment.」
       → IF an id-ecDH/id-ecMQV certificate's keyUsage sets keyEncipherment or dataEncipherment, THEN the system SHALL reject it. (unwanted)
       現状: keyEncipherment は満たす、dataEncipherment は満たさない。`src/crypto/pki/encoding/x509/keyusage.c:135` x509_ecdh_keyusage_ok の禁止集合(ku_bit_set_5)に dataEncipherment(bit 3)が無い。禁止集合を説明するコメント `keyusage.c:124-134`(ku_bit_set_5 と x509_ecdh_keyusage_ok の前)と `keyusage.h:37` も、dataEncipherment と RFC 8813 §3 を足して直す。
@@ -76,6 +76,6 @@ $ grep -cE '^\| S-[0-9]{3} \| S-[0-9]{3} の EARS.*\| 該当なし: TDD 経路 \
 
 ## 設計メモ(ID 別の補足・他 ID との関係・レビュー対応の経緯)
 
-1. S-001(決定、2026-12-09 コーディネータ): 仕様の MUST NOT なので、id-ecPublicKey の証明書(葉、中間 CA)で keyEncipherment/dataEncipherment が立っていれば拒否する。相互運用の注記: id-ecPublicKey は ECDSA の葉と CA の一般的な形で、RSA 用のテンプレートを流用して keyEncipherment を立てた EC 証明書が私設 PKI などに実在し得る。そうしたチェーンは拒否されるようになるので、features 台帳と変更の説明にその旨を書く。トラストアンカーには当てない(Ed9295 の決定と同じく、RFC 5280 6.1 でアンカーは入力)。
+1. S-001(決定を改訂、2026-12-09 コーディネータ、計画レビュー後): 検証側では拒否しない。§3 の MUST NOT は証明書の発行者を縛る規則で、Go/BoringSSL は受理し、cert-manager の既定の EC 証明書は digitalSignature と keyEncipherment を立てる。拒否すると実在のチェーンが壊れるので、`docs/features/rfc5480.md` 5480-022 に逸脱として記録した。以下は改訂前の決定: 仕様の MUST NOT なので、id-ecPublicKey の証明書(葉、中間 CA)で keyEncipherment/dataEncipherment が立っていれば拒否する。相互運用の注記: id-ecPublicKey は ECDSA の葉と CA の一般的な形で、RSA 用のテンプレートを流用して keyEncipherment を立てた EC 証明書が私設 PKI などに実在し得る。そうしたチェーンは拒否されるようになるので、features 台帳と変更の説明にその旨を書く。トラストアンカーには当てない(Ed9295 の決定と同じく、RFC 5280 6.1 でアンカーは入力)。
 2. S-003: 5480-020 の「keyTransport」は RFC 5480 §3 の原文に無い語で、keyEncipherment の言い換えのつもりと思われる。dataEncipherment を足すとき一緒に直す。
-3. S-004: id-ecPublicKey の判定を足すなら、ku_locate の「拡張はあるがデコードできない」を区別して落とす形にする。
+3. S-004: id-ecPublicKey の判定は足さなかったので、id-ecPublicKey 側のデコード失敗の扱いは変わらない(必須ビットのある判定、例: 葉の digitalSignature 必須で閉じる)。足すなら、ku_locate の「拡張はあるがデコードできない」を区別して落とす形にする。
