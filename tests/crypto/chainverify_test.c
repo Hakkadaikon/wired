@@ -94,7 +94,7 @@ static void test_chainverify_named_curve(void) {
   CHECK(CHV_SELF(spkialg_p256_as_p384) == 0);
 }
 
-/* FIPS 186-5 6.1.1/6.4.2: the hash must be at least as strong as the curve
+/* FIPS 186-5 6.1.1/6.4: the hash must be at least as strong as the curve
  * (SHA-384+ for P-384, SHA-512 for P-521); SHA-224 is below every supported
  * curve. */
 static void test_chainverify_hash_strength(void) {

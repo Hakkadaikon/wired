@@ -39,7 +39,7 @@ static int p5c_validate(const u8* leaf, usz n) {
 
 /* RFC 5280 6.1: a leaf signed by the P-521 root with ecdsa-with-SHA512
  * validates. The P-521 root's -SHA256 and -SHA384 signatures (RFC 5758 3.2)
- * are refused: FIPS 186-5 6.1.1/6.4.2 requires a hash at least as strong as
+ * are refused: FIPS 186-5 6.1.1/6.4 requires a hash at least as strong as
  * the curve, i.e. SHA-512 for P-521. */
 static void test_p521_chains(void) {
   CHECK(p5c_validate(p521chain_leaf521_der, sizeof p521chain_leaf521_der));

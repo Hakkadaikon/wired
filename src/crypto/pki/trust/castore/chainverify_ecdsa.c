@@ -68,7 +68,7 @@ static int chv_verify_p521(wired_span key, wired_span sig, wired_span hash) {
 }
 
 /* One supported curve: its namedCurve test, the shortest digest whose
- * security strength meets the curve's (FIPS 186-5 6.1.1/6.4.2: SHA-256 for
+ * security strength meets the curve's (FIPS 186-5 6.1.1/6.4: SHA-256 for
  * P-256, SHA-384 for P-384, SHA-512 for P-521; SHA-224 meets none), and its
  * verifier. */
 typedef struct {

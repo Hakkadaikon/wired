@@ -8,7 +8,7 @@
  * windows d_i (k = sum d_i * 16^i) and T[i][d] = d * 16^i * G is looked up
  * with a constant-time scan, so the whole multiply is 64 mixed additions
  * with no doublings and no scalar-bit branch (timing of k*G leaks the ECDSA
- * nonce k, RFC 6979 / FIPS 186-5 6.3). */
+ * nonce k, RFC 6979 / FIPS 186-5 6.3.2). */
 
 /* 64 windows x 15 nonzero digits x (x, y) as 4 little-endian u64 limbs each
  * (same limb order as p256_fe). Row i, digit d (1..15): limbs at
