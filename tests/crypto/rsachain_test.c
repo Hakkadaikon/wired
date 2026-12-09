@@ -52,8 +52,8 @@ static void test_rsachain_4096(void) {
           sizeof(rsachain_r4leaf_der)) == 1);
 }
 
-/* ecdsa-with-SHA384 over a P-256 issuer verifies (FIPS 186-4 leftmost-32
- * truncation). */
+/* ecdsa-with-SHA384 over a P-256 issuer verifies (FIPS 186-5 6.4.2 step 3
+ * leftmost-32 truncation). */
 static void test_ecchain_sha384(void) {
   CHECK(
       rct_validate(

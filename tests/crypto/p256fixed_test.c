@@ -20,7 +20,7 @@ static void pf_check_eq_generic(const u8 k[32]) {
   CHECK(p256_fp_eq(y, g.y));
 }
 
-/* 1*G is the base point itself (FIPS 186-4 D.1.2.3 coordinates, as encoded
+/* 1*G is the base point itself (SP 800-186 3.2.1.3 coordinates, as encoded
  * in p256_g in p256_point.c). */
 static void test_p256fixed_one_is_g(void) {
   u8      k[32] = {0};

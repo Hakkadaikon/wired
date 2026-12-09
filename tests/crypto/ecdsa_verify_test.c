@@ -62,7 +62,7 @@ static void test_ecdsa_zero_r(void) {
   CHECK(ecdsa_p256_verify(qx, qy, r, s, h) == 0);
 }
 
-/* Group order n (FIPS 186-4 D.1.2.3 / RFC 6090), big-endian 32 bytes:
+/* Group order n (SP 800-186 3.2.1.3 / RFC 6090), big-endian 32 bytes:
  * ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551.
  * Cross-checked against p256_n's little-endian limbs
  * (f3b9cac2fc632551, bce6faada7179e84, ffffffffffffffff, ffffffff00000000)
@@ -70,7 +70,7 @@ static void test_ecdsa_zero_r(void) {
 static const char* P256_N =
     "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551";
 
-/* RFC 6090 / FIPS 186-4 6.4.2: a signature component >= n is out of the
+/* RFC 6090 / FIPS 186-5 6.4.2: a signature component >= n is out of the
  * valid range [1, n-1] and MUST be rejected, even with an otherwise-valid
  * counterpart and hash. */
 static void test_ecdsa_s_ge_n(void) {
@@ -91,7 +91,7 @@ static void test_ecdsa_r_ge_n(void) {
 /* Q = (0, y) is on P-256 (0^3 - 3*0 + b = b is a square mod p). With
  * u1 = u2 = 1 the forged-by-construction signature r = s = e = (G+Q).x mod n
  * verifies (w = 1/r, u1 = e*w = 1, u2 = r*w = 1). Values computed with
- * Python big integers from the FIPS 186-4 D.1.2.3 domain parameters. */
+ * Python big integers from the SP 800-186 3.2.1.3 domain parameters. */
 static const char* QX0 =
     "0000000000000000000000000000000000000000000000000000000000000000";
 /* x = p: the same field element as 0, but not less than p. */

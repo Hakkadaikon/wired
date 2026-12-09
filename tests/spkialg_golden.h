@@ -5,7 +5,7 @@
 
 /* Self-signed certificates that differ only in their SubjectPublicKeyInfo
  * AlgorithmIdentifier (RFC 5480 2.1.1/2.1.2, RFC 8410 3) or in their
- * curve/hash pairing (FIPS 186-4 6.4). Each tbsCertificate was assembled by
+ * curve/hash pairing (FIPS 186-5 6.4.2). Each tbsCertificate was assembled by
  * hand in DER (v3, CN=<name> as issuer and subject, validity 2026-2036) with
  * keys from `openssl genpkey` (P-256/P-384/P-521/Ed25519/RSA-2048), and
  * signed with `openssl dgst -sha<N> -sign`; the well-formed ones pass

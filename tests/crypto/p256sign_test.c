@@ -103,7 +103,7 @@ static void test_p256sign_low_s(void) {
 }
 
 /* Verifier rejects r == 0 and s == 0: a zero scalar drops the key binding,
- * so a forged (0, s) or (r, 0) must never verify (FIPS 186-4 6.4.2). */
+ * so a forged (0, s) or (r, 0) must never verify (FIPS 186-5 6.4.2). */
 static void test_p256sign_verify_rejects_zero(void) {
   u8 qx[32], qy[32], h[32], r[32], s[32], zero[32] = {0};
   psign_hb32(PS_QX, qx);
@@ -121,7 +121,7 @@ static const char* PS_N =
 static const char* PS_N_PLUS_1 =
     "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632552";
 
-/* Verifier rejects s == n and s > n (upper bound of [1, n-1], FIPS 186-4
+/* Verifier rejects s == n and s > n (upper bound of [1, n-1], FIPS 186-5
  * 6.4.2). PS_R/PS_QX/PS_QY/h reused so only the out-of-range s is new. */
 static void test_p256sign_verify_rejects_s_out_of_range(void) {
   u8 qx[32], qy[32], h[32], r[32], s_n[32], s_np1[32];
@@ -195,7 +195,7 @@ static void test_p256sign_single_mulg(void) {
   CHECK(ps_mulg_count == 1);
 }
 
-/* RFC 6979 3.4 / FIPS 186-4 6.3: a candidate k whose signature has s = 0
+/* RFC 6979 3.4 / FIPS 186-5 6.3.2: a candidate k whose signature has s = 0
  * is unsuitable (the RFC 6979 loop then draws another). With d = 1, k = 1
  * (r = Gx < n) and e = n - Gx, s = k^-1 (e + r d) = n = 0 mod n; e = 0
  * instead gives s = Gx, which is suitable. */

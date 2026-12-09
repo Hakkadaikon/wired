@@ -80,7 +80,7 @@ static const u8 p384_n_plus_1[48] = {
     0xc7, 0x63, 0x4d, 0x81, 0xf4, 0x37, 0x2d, 0xdf, 0x58, 0x1a, 0x0d, 0xb2,
     0x48, 0xb0, 0xa7, 0x7a, 0xec, 0xec, 0x19, 0x6a, 0xcc, 0xc5, 0x29, 0x74};
 
-/* s == n and s > n-1 are out of range [1, n-1] and rejected (FIPS 186-4
+/* s == n and s > n-1 are out of range [1, n-1] and rejected (FIPS 186-5
  * 6.4.2 upper bound). */
 static void test_ecdsa_p384_s_out_of_range(void) {
   CHECK(ecdsa_p384_verify(ev_x, ev_y, ev_r, p384t_n, ev_h) == 0);

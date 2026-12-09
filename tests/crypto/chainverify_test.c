@@ -67,7 +67,8 @@ static void test_sigalg_mismatch_fails(void) {
 }
 
 /* RFC 5758 3.2 ecdsa-with-SHA512 (OpenSSL-signed): the 64-byte digest is cut
- * to the group order's leftmost bytes (FIPS 186-4 6.4) on P-384 and P-256. */
+ * to the group order's leftmost bytes (FIPS 186-5 6.4.2 step 3) on P-384 and
+ * P-256. */
 static void test_ecdsa_sha512_self_signed(void) {
   wired_span c384 =
       wired_span_of(chv_p384_sha512_der, sizeof(chv_p384_sha512_der));
@@ -93,7 +94,7 @@ static void test_chainverify_named_curve(void) {
   CHECK(CHV_SELF(spkialg_p256_as_p384) == 0);
 }
 
-/* FIPS 186-4 6.1.1/6.4: the hash must be at least as strong as the curve
+/* FIPS 186-5 6.1.1/6.4.2: the hash must be at least as strong as the curve
  * (SHA-384+ for P-384, SHA-512 for P-521); SHA-224 is below every supported
  * curve. */
 static void test_chainverify_hash_strength(void) {

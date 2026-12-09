@@ -173,7 +173,7 @@ static void test_cert_spki_key(void) {
   }
 }
 
-/* RFC 5280 4.1.1.3 / FIPS 186-4 6.4. The cert verifies its own signature. */
+/* RFC 5280 4.1.1.3 / FIPS 186-5 6.4.2. The cert verifies its own signature. */
 static void test_cert_selfsigned(void) {
   u8 priv[32], x[32], y[32];
   for (usz i = 0; i < 32; i++) {

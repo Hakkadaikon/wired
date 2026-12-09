@@ -138,8 +138,8 @@ static u64 p256_rng(u64* s) {
 
 /* The fast P-256 Solinas mul/sqr/inv must agree with the generic long-division
  * reducer mod p on random and boundary inputs (the reducer is the oracle: it is
- * slow but obviously correct). This pins the hand-derived FIPS 186-4 D.2.5 word
- * rearrangement that powers the ~600x speedup. */
+ * slow but obviously correct). This pins the hand-derived SP 800-186 G.1.2
+ * word rearrangement that powers the ~600x speedup. */
 static void test_p256_field_fast_matches_generic(void) {
   u64 s = 0x9e3779b97f4a7c15ULL;
   fe  a, b, r1, r2;

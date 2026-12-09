@@ -40,7 +40,7 @@ static void test_rfc6979_test_k(void) {
   }
 }
 
-/* Group order n (FIPS 186-4 D.1.2.3), big-endian 32 bytes, cross-checked by
+/* Group order n (SP 800-186 3.2.1.3), big-endian 32 bytes, cross-checked by
  * hand against p256_n's little-endian limbs the same way as
  * ecdsa_verify_test.c's P256_N. */
 static const char* R6979_N =

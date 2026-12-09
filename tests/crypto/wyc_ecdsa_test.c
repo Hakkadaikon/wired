@@ -15,7 +15,8 @@
  * 521r1_sha512}_test.json @ 3fa63dd0 (cases by tcId). The DER signature is
  * parsed by wired's own strict ecdsasig_decode (BER must be rejected), the
  * message is hashed by wired's SHA-2, and a digest longer than the group
- * order is cut to its leftmost bytes (FIPS 186-4 6.4.2, as bssl_ecdsa_test). */
+ * order is cut to its leftmost bytes (FIPS 186-5 6.4.2, as
+ * bssl_ecdsa_test). */
 
 #define WYC_EC_SIG 4352 /* longest DER signature in the files is 4237 bytes */
 #define WYC_EC_MSG 32   /* longest msg in the files is 20 bytes */

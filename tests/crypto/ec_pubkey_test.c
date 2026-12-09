@@ -29,7 +29,7 @@ static void test_ec_pubkey_bad(void) {
   CHECK(x509_ec_pubkey(wired_span_of(key, 0), x, y) == 0);  /* empty */
 }
 
-/* FIPS 186-4 D.1.2.3 P-256 base point G, big-endian X/Y (hand-verified: Y is
+/* SP 800-186 3.2.1.3 P-256 base point G, big-endian X/Y (hand-verified: Y is
  * odd, so SEC1 2.3.3 compression tags it 0x03). */
 static const u8 p256_gx[32] = {0x6b, 0x17, 0xd1, 0xf2, 0xe1, 0x2c, 0x42, 0x47,
                                0xf8, 0xbc, 0xe6, 0xe5, 0x63, 0xa4, 0x40, 0xf2,
@@ -89,7 +89,7 @@ static void test_ec_pubkey_bad_tag(void) {
   CHECK(x509_ec_pubkey(wired_span_of(key, sizeof(key)), x, y) == 0);
 }
 
-/* FIPS 186-4 D.1.2.4 P-384 base point G, big-endian X/Y (hand-verified: Y is
+/* SP 800-186 3.2.1.4 P-384 base point G, big-endian X/Y (hand-verified: Y is
  * odd, so SEC1 2.3.3 compression tags it 0x03). */
 static const u8 p384_gx[48] = {
     0xaa, 0x87, 0xca, 0x22, 0xbe, 0x8b, 0x05, 0x37, 0x8e, 0xb1, 0xc7, 0x1e,

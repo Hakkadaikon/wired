@@ -134,7 +134,7 @@ static void test_p384_field_mul_all_ones_limbs(void) {
 }
 
 /* A Solinas term at or above p is folded once: s1 of an all-ones accumulator
- * is 2^384-1, and 2^384-1-p = 2^128 + 2^96 - 2^32 (FIPS 186-4 D.2.4). */
+ * is 2^384-1, and 2^384-1-p = 2^128 + 2^96 - 2^32 (SP 800-186 G.1.3). */
 static void test_p384_field_term_reduce(void) {
   static const u64     w[12] = {~0ULL, ~0ULL, ~0ULL, ~0ULL, ~0ULL, ~0ULL,
                                 ~0ULL, ~0ULL, ~0ULL, ~0ULL, ~0ULL, ~0ULL};

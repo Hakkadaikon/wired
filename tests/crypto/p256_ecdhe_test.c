@@ -4,7 +4,7 @@
 
 /* --- keygen: rejection sampling into [1, n-1] --------------------------- */
 
-/* Every generated scalar must be nonzero and < n (FIPS 186-4 B.4.2 domain). */
+/* Every generated scalar must be nonzero and < n (FIPS 186-5 A.2.2 domain). */
 static void test_p256_keygen_range(void) {
   for (int i = 0; i < 200; i++) {
     u8      priv[32];

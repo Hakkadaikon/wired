@@ -20,7 +20,7 @@ typedef struct {
   u32 added, pass, fail, skip;
 } bsl_ec_curve;
 
-/* Big-endian integer src[0..n) as a size-byte value (FIPS 186-4 6.4.2:
+/* Big-endian integer src[0..n) as a size-byte value (FIPS 186-5 6.4.2:
  * short digests are zero-extended on the left, longer ones keep their
  * leftmost bits; for a byte-aligned order that is the leftmost bytes).
  * keep_lead: a value longer than size is unrepresentable -> return 0. */

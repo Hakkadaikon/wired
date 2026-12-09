@@ -7,7 +7,7 @@
 /* Differential: ecdsa_p256_verify (fixed-base G table + fast n-reduction)
  * against a reference built only from the generic API (constant-time
  * ec_mul x25519_ladder for both u1*G and u2*Q, long-division p256_fp_reduce /
- * p256_fp_mul over n). FIPS 186-4 6.4.2 either way; the two must agree on
+ * p256_fp_mul over n). FIPS 186-5 6.4.2 either way; the two must agree on
  * every (r, s, Q, hash) tuple, valid or not. */
 
 typedef struct {

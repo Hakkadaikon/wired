@@ -40,7 +40,7 @@ static const u8 ev5_h[64] = {
     0xb0, 0x23, 0x71, 0x66, 0x45, 0xf3, 0xe8, 0x20, 0xb9, 0x9e, 0x97,
     0x1c, 0xaf, 0x92, 0x0d, 0xfd, 0xe8, 0x47, 0xc7, 0x65};
 
-/* FIPS 186-4 D.1.2.5 group order n, big-endian. */
+/* SP 800-186 3.2.1.5 group order n, big-endian. */
 static const u8 ev5_n[66] = {
     0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
     0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
@@ -89,9 +89,9 @@ static void test_ecdsa_p521_bad_pubkey(void) {
   CHECK(ev5_verify(ev5_x, y, ev5_r, ev5_s) == 0);
 }
 
-/* FIPS 186-4 6.4: a digest wider than 521 bits keeps its leftmost 521. A
- * 66-byte (528-bit) digest d = (h << 7) | 0x7f must give e = d >> 7 = h, so
- * it verifies; a 63-byte digest is a different e and fails. */
+/* FIPS 186-5 6.4.2 step 3: a digest wider than 521 bits keeps its leftmost
+ * 521. A 66-byte (528-bit) digest d = (h << 7) | 0x7f must give e = d >> 7
+ * = h, so it verifies; a 63-byte digest is a different e and fails. */
 static void test_ecdsa_p521_digest_truncation(void) {
   u8 d[66];
   d[0] = 0;
