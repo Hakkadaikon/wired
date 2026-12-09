@@ -1,5 +1,6 @@
 #include "app/http3/request/h3reqdrive/request_parse.h"
 #include "app/http3/server/srvrun/srvrun_impl.h"
+#include "common/bytes/text/utf8.h"
 
 static int srvrun_req_slot_matches(const wired_srvloop_stream_slot* s, u64 id);
 static int srvrun_req_slot_idx(const srvrun_conn* c, u64 id);
@@ -160,8 +161,7 @@ static int srvrun_wt_close_body_ok(wired_span value) {
   if (msg_n > WTCAPSULE_CLOSE_MESSAGE_MAX) {
     return 0;
   }
-  return wtcapsule_utf8_valid(
-      wired_span_of(value.p + WTCAPSULE_CLOSE_CODE_LEN, msg_n));
+  return utf8_valid(wired_span_of(value.p + WTCAPSULE_CLOSE_CODE_LEN, msg_n));
 }
 
 /* draft-ietf-webtrans-http3-16 SS6: a WT_CLOSE_SESSION always ends the

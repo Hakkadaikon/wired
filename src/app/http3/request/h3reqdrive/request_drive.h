@@ -94,7 +94,7 @@ typedef struct {
                            SS3.6 origin check applies only when present) */
   usz origin_len;       /**< origin length in octets, 0 if absent */
   /** WebTransport subprotocol negotiation: the raw `wt-available-protocols`
-   * header value (an RFC 8941 sf-list of sf-strings, the client's offer in
+   * header value (an RFC 9651 sf-list of sf-strings, the client's offer in
    * preference order), copied verbatim -- not a scratch view like origin,
    * so the offer survives past the decode's scratch lifetime. A value that
    * does not fit fails the request with 431 (too_large_status). */

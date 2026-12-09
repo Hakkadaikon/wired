@@ -4,7 +4,7 @@
  * parameters); bare items live in sfield_dict_bare.c. See sfield.h. */
 
 /* RFC 8941 4.2.3.2: one parameter after its ';' -- *SP key [ "=" bare ]. */
-static int sfd_param(sfield_iter* it) {
+static int sfd_param(sfield_iter* it, int (*bare)(sfield_iter*, sfield_item*)) {
   sfield_item ignored;
   wired_span  k;
   sfd_skip(it, " ");
@@ -14,18 +14,20 @@ static int sfd_param(sfield_iter* it) {
   if (!sfd_eat(it, '=')) {
     return 1;
   }
-  return sfd_bare(it, &ignored);
+  return bare(it, &ignored);
 }
 
 /* Every parameter at the cursor, which are ignored. */
-static int sfd_params(sfield_iter* it) {
+int sfd_params_with(sfield_iter* it, int (*bare)(sfield_iter*, sfield_item*)) {
   while (sfd_eat(it, ';')) {
-    if (!sfd_param(it)) {
+    if (!sfd_param(it, bare)) {
       return 0;
     }
   }
   return 1;
 }
+
+static int sfd_params(sfield_iter* it) { return sfd_params_with(it, sfd_bare); }
 
 static int sfd_item(sfield_iter* it, sfield_item* v) {
   return sfd_bare(it, v) && sfd_params(it);
@@ -78,7 +80,7 @@ static int sfd_member(sfield_iter* it, wired_span* k, sfield_item* v) {
 }
 
 /* OWS [ "," OWS member-follows ]: 0 on anything else, or a trailing comma. */
-static int sfd_after_member(sfield_iter* it) {
+int sfd_after_member(sfield_iter* it) {
   sfd_skip(it, " \t");
   if (it->off >= it->n) {
     return 1;

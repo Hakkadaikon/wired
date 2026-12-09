@@ -1,5 +1,6 @@
 #include "app/http3/server/srvrun/srvrun_gen.h"
 #include "app/http3/server/srvrun/srvrun_impl.h"
+#include "common/bytes/text/utf8.h"
 
 static int srvrun_bcast_ring_conn(
     wired_srvrun_env* env, int cslot, wired_span data);
@@ -34,11 +35,11 @@ int wired_server_broadcast_datagram_ring(wired_span data) {
  * ponytail policy as this file's other fixed-capacity copies (e.g. wt_path).
  * draft-ietf-webtrans-http3-16 SS6 (new MUST): the truncation point is the
  * last whole UTF-8 character boundary at or before the cap
- * (wtcapsule_utf8_truncate_len), not a raw byte count -- a byte cut mid
+ * (utf8_truncate_len), not a raw byte count -- a byte cut mid
  * multi-byte sequence would hand the peer an invalid UTF-8 message. */
 static void srvrun_wt_close_record_message(
     srvrun_conn* c, int sidx, wired_span message) {
-  usz n = wtcapsule_utf8_truncate_len(message, WTCAPSULE_CLOSE_MESSAGE_MAX);
+  usz n = utf8_truncate_len(message, WTCAPSULE_CLOSE_MESSAGE_MAX);
   bytes_memcpy(c->wt_close_msg[sidx], message.p, n);
   c->wt_close_msg_len[sidx] = n;
 }

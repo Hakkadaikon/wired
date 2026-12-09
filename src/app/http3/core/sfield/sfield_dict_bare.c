@@ -10,7 +10,7 @@ int sfd_peek(const sfield_iter* it) {
 
 /* Consume and return the byte at the cursor, -1 (nothing consumed) at the
  * end. */
-static int sfd_take(sfield_iter* it) {
+int sfd_take(sfield_iter* it) {
   if (it->off >= it->n) {
     return -1;
   }
@@ -86,7 +86,7 @@ static int sfd_decimal(sfield_iter* it, usz int_n, sfield_item* v) {
 }
 
 /* RFC 8941 4.2.4: ["-"] 1*15DIGIT, or a decimal. */
-static int sfd_number(sfield_iter* it, sfield_item* v) {
+int sfd_number(sfield_iter* it, sfield_item* v) {
   u64 num = 0;
   u8  neg = (u8)sfd_eat(it, '-');
   usz n   = sfd_digits(it, &num);
@@ -112,7 +112,7 @@ static int sfd_bool(sfield_iter* it, sfield_item* v) {
   return c == '0' || c == '1';
 }
 
-static int sfd_printable(int c) { return c >= 0x20 && c < 0x7f; }
+int        sfd_printable(int c) { return c >= 0x20 && c < 0x7f; }
 static int sfd_esc(int c) { return c == '"' || c == '\\'; }
 
 /* One string byte: 2 the closing DQUOTE, 1 content, 0 invalid. */

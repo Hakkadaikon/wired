@@ -5,13 +5,14 @@
 #include "common/platform/sys/syscall.h"
 
 /** @file
- * RFC 8941 Structured Fields, minimal subset: parsing an sf-list whose
- * members are sf-strings, and serializing one sf-string. This is what
+ * Structured Fields, minimal subset: parsing an sf-list whose members are
+ * sf-strings, and serializing one sf-string (RFC 9651). This is what
  * WebTransport subprotocol negotiation needs for the
  * wt-available-protocols / wt-protocol header fields. Plus an sf-dictionary
- * walk (sfield_dict_next) for RFC 9218's Priority field value.
+ * walk (sfield_dict_next) for RFC 9218's Priority field value, which keeps
+ * RFC 8941 (no Date or Display String).
  *
- * Wire format (RFC 8941):
+ * Wire format (RFC 9651):
  *   sf-list   (SS3.1)   -- members separated by OWS "," OWS
  *   sf-string (SS3.3.3) -- DQUOTE-delimited; content is %x20-7E where
  *                          DQUOTE and backslash are escaped as \" and \\
@@ -33,10 +34,12 @@ void sfield_iter_init(sfield_iter* it, wired_span list);
 
 /** Decode the next sf-string member into out (escapes resolved).
  *
- * Parameters attached to a member (";" up to the next ",") are skipped
- * and tolerated. Any member that is not an sf-string (bare token,
- * integer, ...), a bad escape, or a missing closing DQUOTE makes the
- * whole list invalid -- the caller must discard it entirely.
+ * Parameters attached to a member are parsed (RFC 9651 4.2.3.2, values
+ * incl. Date and Display String) and ignored, then the separator is
+ * checked. Any member that is not an sf-string (bare token, integer, ...),
+ * a bad escape, a missing closing DQUOTE, an invalid parameter, or a bad
+ * separator (incl. a trailing comma) makes the whole list invalid -- the
+ * caller must discard it entirely (RFC 9651 4.2).
  *
  * @param it  iterator (advanced past the member on success)
  * @param out receives the decoded content; out->len is advanced

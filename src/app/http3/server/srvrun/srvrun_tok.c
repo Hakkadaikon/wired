@@ -9,6 +9,9 @@ static int         srvrun_wt_try_next(
     const char* list, sfield_iter* it, u8* out, usz cap);
 static usz srvrun_wt_select(
     const char* list, wired_span avail, u8* out, usz cap);
+static int srvrun_wt_offer_ok(wired_span avail);
+static int srvrun_wt_offered(
+    const srvrun_cfg* cfg, const wired_h3reqdrive_req* req);
 static usz srvrun_wt_negotiate(
     const srvrun_cfg* cfg, const srvrun_conn* c, u8* out, usz cap);
 
@@ -102,11 +105,10 @@ static int srvrun_wt_try_next(
 }
 
 /* draft-ietf-webtrans-http3-15 SS3.4: pick the first member of the client's
- * wt-available-protocols offer (an RFC 8941 sf-list of sf-strings, client
- * preference order) that the server's own space-separated list contains.
- * Returns the selected token's length in out, or 0 when there is no common
- * subprotocol or the offer is not a valid sf-list (RFC 8941 4.2: a list that
- * fails to parse is discarded entirely). */
+ * wt-available-protocols offer (an RFC 9651 sf-list of sf-strings, client
+ * preference order, already validated by srvrun_wt_offer_ok) that the
+ * server's own space-separated list contains. Returns the selected token's
+ * length in out, or 0 when there is no common subprotocol. */
 static usz srvrun_wt_select(
     const char* list, wired_span avail, u8* out, usz cap) {
   sfield_iter it;
@@ -118,12 +120,37 @@ static usz srvrun_wt_select(
   return r < 0 ? 0 : (usz)r;
 }
 
+/* RFC 9651 4.2: the whole offer parses -- every member, its parameters
+ * and separators. A field that fails anywhere is ignored entirely, even
+ * when an earlier member would have matched. Each member decodes into a
+ * scratch the size of the field itself, so no valid member is refused for
+ * length (the caller's token buffer is smaller). */
+static int srvrun_wt_offer_ok(wired_span avail) {
+  u8          scratch[sizeof(((wired_h3reqdrive_req*)0)->wt_avail)];
+  sfield_iter it;
+  int         r = 1;
+  sfield_iter_init(&it, avail);
+  while (r == 1) {
+    wired_obuf ob = obuf_of(scratch, sizeof scratch);
+    r             = sfield_next_string(&it, &ob);
+  }
+  return r == 0;
+}
+
+/* Negotiation is enabled, an offer was sent, and it is a valid list. */
+static int srvrun_wt_offered(
+    const srvrun_cfg* cfg, const wired_h3reqdrive_req* req) {
+  return cfg->wt_protocols && req->wt_avail_len &&
+         srvrun_wt_offer_ok(wired_span_of(req->wt_avail, req->wt_avail_len));
+}
+
 /* The raw selected token for this Extended CONNECT, or 0 octets when
- * negotiation is disabled (cfg->wt_protocols == 0) or no offer was sent. */
+ * negotiation is disabled (cfg->wt_protocols == 0), no offer was sent, or
+ * the offer is not a valid list. */
 static usz srvrun_wt_negotiate(
     const srvrun_cfg* cfg, const srvrun_conn* c, u8* out, usz cap) {
   const wired_h3reqdrive_req* req = &c->l.req;
-  if (!cfg->wt_protocols || !req->wt_avail_len) {
+  if (!srvrun_wt_offered(cfg, req)) {
     return 0;
   }
   return srvrun_wt_select(

@@ -1,4 +1,5 @@
 #include "app/http3/server/srvrun/srvrun_impl.h"
+#include "common/bytes/text/utf8.h"
 
 static void srvrun_drain_wt_close_one(
     const srvrun_cfg* cfg, srvrun_conn* c, int i);
@@ -79,7 +80,7 @@ void srvrun_send_wt_close(const srvrun_cfg* cfg, srvrun_conn* c, int sidx) {
 void srvrun_raw_close(const srvrun_cfg* cfg, srvrun_conn* c, int sidx) {
   wired_span m =
       wired_span_of(c->wt_close_msg[sidx], c->wt_close_msg_len[sidx]);
-  usz n = wtcapsule_utf8_truncate_len(m, SRVRUN_RAW_CLOSE_REASON_MAX);
+  usz n = utf8_truncate_len(m, SRVRUN_RAW_CLOSE_REASON_MAX);
   srvrun_send_app_close(cfg, c, c->wt_close_code[sidx], wired_span_of(m.p, n));
 }
 

@@ -98,7 +98,7 @@ static int field_join(
 
 /* WebTransport draft-ietf-webtrans-http3-15 SS3.4: a regular
  * `wt-available-protocols` header carries the client's subprotocol offer (an
- * RFC 8941 sf-list of sf-strings). Copied into r's own fixed buffer (unlike
+ * RFC 9651 sf-list of sf-strings). Copied into r's own fixed buffer (unlike
  * origin's borrowed view, see request_drive.h); several lines are one list
  * joined with ", " (RFC 9110 5.3), and an offer that does not fit fails the
  * request with 431 (RFC 9114 4.2.2) instead of losing a line. */

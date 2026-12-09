@@ -479,6 +479,7 @@
 #include "app/http3/core/sfield/sfield.c"
 #include "app/http3/core/sfield/sfield_dict.c"
 #include "app/http3/core/sfield/sfield_dict_bare.c"
+#include "app/http3/core/sfield/sfield_bare9651.c"
 #include "transport/packet/header/lhdr/lhdr_build.c"
 #include "transport/packet/header/lhdr/lhdr_parse.c"
 #include "transport/packet/build/vpn/vpn_open.c"

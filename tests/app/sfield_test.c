@@ -67,7 +67,7 @@ static void test_sfield_escaped_quote_and_backslash(void) {
   wired_obuf  o2 = obuf_of(b2, sizeof b2);
 
   /* raw input: "a\"b", "a\\b" */
-  sfield_iter_init(&it, sfield_span("\"a\\\"b\", \"a\\\\b\"", 15));
+  sfield_iter_init(&it, sfield_span("\"a\\\"b\", \"a\\\\b\"", 14));
   CHECK(sfield_next_string(&it, &o1) == 1);
   CHECK(sfield_obuf_is(&o1, "a\"b", 3));
   CHECK(sfield_next_string(&it, &o2) == 1);
@@ -218,7 +218,102 @@ static void test_sfield_next_string_out_full(void) {
   CHECK(sfield_next_string(&it, &out) == -1);
 }
 
+/* Walk the whole list in, each member into a fresh 256-byte buffer (the
+ * request's wt_avail size), and render the outcome as "m1|m2|$" (end) or
+ * "m1|!" (-1); 1 iff that rendering equals want. */
+static int sfield_walk_is(const char* in, const char* want) {
+  sfield_iter it;
+  u8          buf[256], log[256];
+  usz         at = 0;
+  int         r;
+  sfield_iter_init(&it, sfield_span(in, wired_cstr_len(in)));
+  for (;;) {
+    wired_obuf out = obuf_of(buf, sizeof buf);
+    r              = sfield_next_string(&it, &out);
+    if (r != 1) {
+      break;
+    }
+    bytes_memcpy(log + at, buf, out.len);
+    at += out.len;
+    log[at++] = '|';
+  }
+  log[at++] = r == 0 ? '$' : '!';
+  return at == wired_cstr_len(want) && sfield_bytes_eq(log, want, at);
+}
+
+/* RFC 9651 3.3.7: a Date parameter value, incl. the section's example and
+ * the year-1 / year-9999 bounds. */
+static void test_sfield_param_date(void) {
+  CHECK(sfield_walk_is("\"foo\";d=@1659578233, \"bar\"", "foo|bar|$"));
+  CHECK(sfield_walk_is("\"a\";d=@-62135596800", "a|$"));
+  CHECK(sfield_walk_is("\"a\";d=@253402214400", "a|$"));
+}
+
+/* RFC 9651 4.2.9: a Date is "@" then an Integer (no decimal, 15 digits). */
+static void test_sfield_param_date_malformed(void) {
+  CHECK(sfield_walk_is("\"a\";d=@1.5", "!"));
+  CHECK(sfield_walk_is("\"a\";d=@", "!"));
+  CHECK(sfield_walk_is("\"a\";d=@1234567890123456", "!"));
+}
+
+/* RFC 9651 3.3.8 example, plus "," ";" and %22 inside a Display String. */
+static void test_sfield_param_display_string(void) {
+  CHECK(sfield_walk_is(
+      "\"a\";t=%\"This is intended for display to %c3%bcsers.\"", "a|$"));
+  CHECK(sfield_walk_is("\"a\";t=%\"x,y\", \"b\"", "a|b|$"));
+  CHECK(sfield_walk_is("\"a\";t=%\"x;y\"", "a|$"));
+  CHECK(sfield_walk_is("\"a\";t=%\"q%22q\"", "a|$"));
+}
+
+/* RFC 9651 4.2.10: lowercase hex only, two digits, no raw control/non-ASCII
+ * byte, valid UTF-8 after decoding, a closing DQUOTE. */
+static void test_sfield_param_display_string_malformed(void) {
+  CHECK(sfield_walk_is("\"a\";t=%\"%C3%BC\"", "!"));
+  CHECK(sfield_walk_is("\"a\";t=%\"%zz\"", "!"));
+  CHECK(sfield_walk_is("\"a\";t=%\"%c\"", "!"));
+  CHECK(sfield_walk_is("\"a\";t=%\"%", "!"));
+  CHECK(sfield_walk_is("\"a\";t=%\"\x01\"", "!"));
+  CHECK(sfield_walk_is("\"a\";t=%\"\xc3\"", "!"));
+  CHECK(sfield_walk_is("\"a\";t=%\"%c3%28\"", "!"));
+  CHECK(sfield_walk_is("\"a\";t=%\"%80\"", "!"));
+  CHECK(sfield_walk_is("\"a\";t=%\"abc", "!"));
+  /* a literal byte while a %-encoded sequence is pending */
+  CHECK(sfield_walk_is("\"a\";t=%\"%c3a\"", "!"));
+}
+
+/* A Date or Display String is a parameter value only here: as a list
+ * member it is not an sf-string. */
+static void test_sfield_member_new_types_rejected(void) {
+  CHECK(sfield_walk_is("\"a\", @1", "a|!"));
+  CHECK(sfield_walk_is("%\"a\"", "!"));
+}
+
+/* RFC 9651 4.2.1 / 4.2.3.2: uppercase key, empty value, trailing comma. */
+static void test_sfield_list_syntax_strict(void) {
+  CHECK(sfield_walk_is("\"a\";Q=1", "!"));
+  CHECK(sfield_walk_is("\"a\";q=", "!"));
+  CHECK(sfield_walk_is("\"a\",", "!"));
+}
+
+/* RFC 9218's Priority stays RFC 8941: no Date / Display String. */
+static void test_sfield_dict_rejects_9651_types(void) {
+  sfield_iter it;
+  wired_span  k;
+  sfield_item v;
+  sfield_iter_init(&it, sfield_span("u=@1", 4));
+  CHECK(sfield_dict_next(&it, &k, &v) == -1);
+  sfield_iter_init(&it, sfield_span("u=1;d=%\"x\"", 10));
+  CHECK(sfield_dict_next(&it, &k, &v) == -1);
+}
+
 void test_sfield(void) {
+  test_sfield_param_date();
+  test_sfield_param_date_malformed();
+  test_sfield_param_display_string();
+  test_sfield_param_display_string_malformed();
+  test_sfield_member_new_types_rejected();
+  test_sfield_list_syntax_strict();
+  test_sfield_dict_rejects_9651_types();
   test_sfield_next_string_out_full();
   test_sfield_single_item();
   test_sfield_multiple_items_in_order();

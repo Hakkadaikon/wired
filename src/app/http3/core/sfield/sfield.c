@@ -1,6 +1,6 @@
-#include "app/http3/core/sfield/sfield.h"
+#include "app/http3/core/sfield/sfield_dict_impl.h"
 
-/* RFC 8941 Structured Fields, sf-list of sf-strings subset. See sfield.h. */
+/* RFC 9651 Structured Fields, sf-list of sf-strings subset. See sfield.h. */
 
 /* OWS around list separators is SP / HTAB (RFC 8941 SS3.1). */
 static int sfield_ws(u8 c) { return c == ' ' || c == '\t'; }
@@ -91,18 +91,12 @@ static int sfield_open(sfield_iter* it) {
   return 1;
 }
 
-/* Skip trailing parameters (";" onward) up to the next member: anything
- * before the list separator is tolerated, and the "," is consumed. */
-static void sfield_skip_to_comma(sfield_iter* it) {
-  while (it->off < it->n && it->p[it->off] != ',') {
-    it->off++;
-  }
-}
-
-static void sfield_skip_comma(sfield_iter* it) {
-  if (it->off < it->n) {
-    it->off++;
-  }
+/* RFC 9651 4.2.1: the string's content, its parameters (RFC 9651 bare
+ * items, so Date and Display String values parse), then OWS and the end or
+ * "," OWS and a following member. */
+static int sfield_member(sfield_iter* it, wired_obuf* out) {
+  return sfield_body(it, out) > 0 && sfd_params_with(it, sfd_bare9651) &&
+         sfd_after_member(it);
 }
 
 void sfield_iter_init(sfield_iter* it, wired_span list) {
@@ -116,12 +110,7 @@ int sfield_next_string(sfield_iter* it, wired_obuf* out) {
   if (r != 1) {
     return r;
   }
-  if (sfield_body(it, out) < 0) {
-    return -1;
-  }
-  sfield_skip_to_comma(it);
-  sfield_skip_comma(it);
-  return 1;
+  return sfield_member(it, out) ? 1 : -1;
 }
 
 /* Per-byte encoded size: 2 = escaped, 1 = literal, 0 = unrepresentable
