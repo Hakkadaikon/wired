@@ -31,6 +31,7 @@ TREE = {
     "examples/node_modules/y.js": "// RFC 7777\n",
     "examples/e/main.c": "/* RFC 9000 */\n",
     "guide/z.md": "draft-ietf-webtrans-overview-13\n",
+    "src/x/build/y.c": "/* RFC 2222 */\n",
     "tasks/specs/draft-ietf-moq-transport-23.txt": "",
 }
 
@@ -76,7 +77,7 @@ class InventoryTest(unittest.TestCase):
             path = self.root / rel
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text)
-        (self.root / ".gitignore").write_text(".next/\n")
+        (self.root / ".gitignore").write_text(".next/\nnode_modules/\n")
         git = ["git", "-c", "init.defaultBranch=main", "-C", tmp.name]
         subprocess.run([*git, "init", "-q"], check=True)
         subprocess.run([*git, "add", "-A"], check=True)
@@ -90,6 +91,9 @@ class InventoryTest(unittest.TestCase):
         names = {name for _, name, _ in self.specs}
         self.assertNotIn("RFC 6666", names)
         self.assertIn("RFC 4444", names)
+
+    def test_tracked_files_under_build_dirs_are_scanned(self):
+        self.assertIn(("rfc", "RFC 2222", "2222"), self.specs)
 
     def test_sp_revision_spellings(self):
         text = "SP 800-56A Rev 3, SP 800-56A Revision 3, SP 800-56Ar3"
@@ -153,6 +157,10 @@ class InventoryTest(unittest.TestCase):
 
 
 class NonGitInventoryTest(unittest.TestCase):
+    def test_missing_git_binary_falls_back_to_the_walk(self):
+        with mock.patch.object(inv.subprocess, "run", side_effect=FileNotFoundError):
+            self.test_walk_skips_build_output()
+
     def test_walk_skips_build_output(self):
         tree = {
             "src/a.c": "RFC 9000",

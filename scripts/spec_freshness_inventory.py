@@ -50,7 +50,7 @@ def _ledger(path, text):
 
 
 def _wanted(root, rel):
-    return (root / rel).is_file() and not SKIP.intersection(rel.parts)
+    return (root / rel).is_file()
 
 
 def _open(paths):
@@ -61,16 +61,30 @@ def _open(paths):
             yield path, text
 
 
+def _unskipped(rel):
+    return not SKIP.intersection(rel.parts)
+
+
 def _walk(root):
+    # No git: skip the usual build-output dirs by name instead.
     tops = ((root / top).rglob("*") for top in CITED)
-    return [path.relative_to(root) for path in itertools.chain.from_iterable(tops)]
+    rels = (path.relative_to(root) for path in itertools.chain.from_iterable(tops))
+    return list(filter(_unskipped, rels))
+
+
+def _git_files(root):
+    # Tracked and new files, minus gitignored build caches and generated docs.
+    git = ["git", "-C", str(root), "ls-files", "-z", "-co", "--exclude-standard"]
+    try:
+        out = subprocess.run([*git, *CITED], capture_output=True, text=True)
+    except OSError:  # no git binary
+        return None
+    return _paths(out.stdout) if out.returncode == 0 else None  # not a work tree
 
 
 def _candidates(root):
-    # Tracked and new files, minus gitignored build caches and generated docs.
-    git = ["git", "-C", str(root), "ls-files", "-z", "-co", "--exclude-standard"]
-    out = subprocess.run([*git, *CITED], capture_output=True, text=True)
-    return _paths(out.stdout) if out.returncode == 0 else _walk(root)  # not git
+    found = _git_files(root)
+    return _walk(root) if found is None else found
 
 
 def _paths(nul_separated):
