@@ -210,7 +210,7 @@ static inline usz bytes_find(wired_span s, usz from, u8 c) {
 }
 
 /**
- * RFC 6125 6.4.1: ASCII case-insensitive equality of two DNS-name-shaped byte
+ * RFC 9525 6.3: ASCII case-insensitive equality of two DNS-name-shaped byte
  * spans (host names, SNI values). Non-ASCII bytes compare bytewise (no
  * folding applied outside A-Z).
  *

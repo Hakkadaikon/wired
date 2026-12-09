@@ -26,7 +26,7 @@ static int tlsc_chain_ok(tlsc* c, const wired_span* certs, usz n) {
   return 0;
 }
 
-/* RFC 6125 6 / RFC 9525: the leaf names the host we asked for. */
+/* RFC 9525 6: the leaf names the host we asked for. */
 static int tlsc_host_ok(const tlsc* c, wired_span leaf) {
   x509 x;
   return x509_parse(leaf, &x) &&

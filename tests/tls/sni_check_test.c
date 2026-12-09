@@ -47,8 +47,8 @@ static void test_sni_check_match(void) {
   CHECK(salpn_sni_check(buf, w, golden1_tbs(), &got) == SALPN_SNI_MATCH);
 }
 
-/* Offered name matches neither the SAN entries nor (since SAN is present,
- * RFC 6125 6.4.4) the CN. */
+/* Offered name matches none of the SAN entries (the CN is never consulted,
+ * RFC 9525 2). */
 static void test_sni_check_mismatch(void) {
   u8         buf[512];
   wired_span got;

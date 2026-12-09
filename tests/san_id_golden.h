@@ -3,7 +3,7 @@
 
 #include "common/platform/sys/syscall.h"
 
-/* RFC 6125 6.4.3/6.4.4 name-matching fixtures (OpenSSL 3.0.13 self-signed
+/* RFC 9525 6.3 / 2 name-matching fixtures (OpenSSL 3.0.13 self-signed
  * P-256 end-entity certificates, CA:FALSE):
  *   iduri:  CN=host.example, SAN URI:https://host.example/ only.
  *   idsrv:  CN=host.example, SAN otherName SRVName (id-on-dnsSRV,

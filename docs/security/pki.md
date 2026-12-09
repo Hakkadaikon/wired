@@ -52,8 +52,8 @@ flowchart TD
 | CA | すべての発行者は `basicConstraints cA = TRUE` を持つ(RFC 5280 6.1.4)。`x509_is_ca` が検査する。リーフは CA でなくてよい | — |
 | 署名アルゴリズム | 内側の `tbsCertificate.signatureAlgorithm` と外側の署名アルゴリズムの OID が等しくなければ拒否する(RFC 5280 4.1.1.2) | — |
 | 名前制約 | RFC 5280 4.2.1.10。チェーン全体で積み重なる。対象は dNSName、iPAddress(アドレス/マスク。アドレスファミリーの不一致と長さが不正なサブツリーはどちらも拒否する(fail closed))、DirectoryName(大文字小文字を区別しない前方一致) | `test_ncsan_excluded_dns_wildcard_rejects`、`test_ncsan_permitted_ip4_outside_rejects`、`test_nc_excluded_dn_case_mismatch_rejects`、`test_ncx_excluded_in_a_survives_permitted_in_b`、`test_ncx_permitted_in_b_after_excluded_only_a_rejects` |
-| subject の CN | dNSName の SAN がないときの代わりとしてだけ使う | `test_ncsan_cn_fallback_outside_rejects`、`test_ncsan_san_present_cn_ignored` |
-| ホスト名の照合 | SAN に URI-ID か SRV-ID があれば CN を使わない。`xn--` の A ラベルの中の `*` はワイルドカードとして扱わない | `test_san_uri_srv_suppress_cn_fallback`、`test_san_alabel_wildcard_no_match` |
+| subject の CN | サービスの識別に使わない(RFC 9525 2)。SAN のない証明書はどのホスト名にも一致しない | `test_san_cn_only_rejected`、`test_san_cn_never_matches`、`test_ncsan_cn_not_constrained_not_identity` |
+| ホスト名の照合 | dNSName と iPAddress の SAN エントリだけと照らす(RFC 9525 6.3、6.4)。ワイルドカードは左端のラベル全体の `*` だけで、1 つのラベルにだけ一致する。`f*o`、`*foo`、`foo*` と、`xn--` の A ラベルの中の `*` はワイルドカードとして扱わない | `test_san_wildcard_rfc9525`、`test_san_partial_wildcard_rejected`、`test_san_alabel_wildcard_no_match` |
 | 上限 | チェーンの長さと名前制約のサブツリーの数に上限がある。悪意のあるチェーンで CPU を使い果たせない(CVE-2018-16875 / CVE-2024-34702 のクラス) | `test_chain_over_cap_rejects`、`test_ncsan_subtree_count_over_cap_rejects` |
 | 拡張の重複 | 拒否する(RFC 5280 4.2) | `test_x509_duplicate_extension_rejected` |
 | PEM の base64 | 秘密のバイトで引くテーブルではなく、分岐のないバイト分類器でデコードする | `test_pem_every_byte_classified` |

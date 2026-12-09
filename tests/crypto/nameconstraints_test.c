@@ -468,13 +468,6 @@ static const u8 nct_child_cn_evil[] = {
     0x76, 0x69, 0x6c, 0x2e, 0x74, 0x65, 0x73, 0x74, 0x05, 0x00,
 };
 
-static const u8 nct_child_cn_sub[] = {
-    0x30, 0x24, 0x05, 0x00, 0x05, 0x00, 0x30, 0x00, 0x05, 0x00,
-    0x30, 0x18, 0x31, 0x16, 0x30, 0x14, 0x06, 0x03, 0x55, 0x04,
-    0x03, 0x13, 0x0d, 0x61, 0x2e, 0x65, 0x78, 0x61, 0x6d, 0x70,
-    0x6c, 0x65, 0x2e, 0x63, 0x6f, 0x6d, 0x05, 0x00,
-};
-
 static const u8 nct_child_cn_plain[] = {
     0x30, 0x1e, 0x05, 0x00, 0x05, 0x00, 0x30, 0x00, 0x05, 0x00, 0x30,
     0x12, 0x31, 0x10, 0x30, 0x0e, 0x06, 0x03, 0x55, 0x04, 0x03, 0x13,
@@ -523,7 +516,7 @@ static const u8 nct_tbs_excl_ip_nomask[] = {
 };
 
 /* ---- x509_name_constraints_admit: dNSName / iPAddress / URI subtrees and
- * the CN fallback (RFC 5280 4.2.1.10, RFC 6125 6.4.4). Child tbs fixtures
+ * the subject CN (RFC 5280 4.2.1.10, RFC 9525 2). Child tbs fixtures
  * carry a placeholder issuer/validity/spki and a real subject Name plus,
  * where noted, a SAN extension; issuer tbs fixtures are dummy6 ++ [3] like
  * the directoryName ones above. All generated and byte-verified with the
@@ -648,33 +641,22 @@ static void test_ncsan_uri_subtree_without_uri_san_ok(void) {
           NCT(nct_tbs_excl_uri), NCT(nct_child_san_sub)) == 1);
 }
 
-/* RFC 6125 6.4.4 fallback: no SAN at all, DNS-shaped CN evil.test is
- * outside the permitted dNSName subtree. */
-static void test_ncsan_cn_fallback_outside_rejects(void) {
+/* RFC 9525 2: the CN never identifies a service, so dNSName subtrees
+ * do not constrain it -- a SAN-less leaf with CN evil.test outside the
+ * permitted subtree is admitted, yet x509_san_matches covers no host. */
+static void test_ncsan_cn_not_constrained_not_identity(void) {
   CHECK(
       x509_name_constraints_admit(
-          NCT(nct_tbs_perm_dns), NCT(nct_child_cn_evil)) == 0);
-}
-
-/* No SAN, DNS-shaped CN a.example.com is within. */
-static void test_ncsan_cn_fallback_inside_ok(void) {
+          NCT(nct_tbs_perm_dns), NCT(nct_child_cn_evil)) == 1);
   CHECK(
-      x509_name_constraints_admit(
-          NCT(nct_tbs_perm_dns), NCT(nct_child_cn_sub)) == 1);
-}
-
-/* A non-DNS-shaped CN ("Some CA", contains a space) is not subject to
- * dNSName subtrees -- x509_san_matches would never match it as a host
- * either way. */
-static void test_ncsan_cn_not_dns_shaped_ok(void) {
-  CHECK(
-      x509_name_constraints_admit(
-          NCT(nct_tbs_perm_dns), NCT(nct_child_cn_plain)) == 1);
+      x509_san_matches(
+          NCT(nct_child_cn_evil), wired_span_of((const u8*)"evil.test", 9)) ==
+      0);
 }
 
 /* An IP-literal CN is not a name the iPAddress subtrees constrain, and it
- * cannot bypass them either: x509_san_matches gives an IP reference
- * identity no CN-ID fallback (RFC 9525 6.3), so the SAN-less leaf under
+ * cannot bypass them either: x509_san_matches never matches a CN
+ * (RFC 9525 2), so the SAN-less leaf under
  * the permitted 2001:db8::/64 is admitted yet covers no address. */
 static void test_ncsan_ip_cn_not_a_bypass(void) {
   CHECK(
@@ -686,8 +668,8 @@ static void test_ncsan_ip_cn_not_a_bypass(void) {
           wired_span_of((const u8*)"2001:db9::1", 11)) == 0);
 }
 
-/* A SAN dNSName entry rules out the CN fallback (RFC 6125 6.4.4): the CN
- * is ignored when a dNSName entry exists, matching x509_san_matches. */
+/* With a SAN dNSName entry inside the subtree, the CN evil.test is
+ * ignored, matching x509_san_matches. */
 static void test_ncsan_san_present_cn_ignored(void) {
   CHECK(
       x509_name_constraints_admit(
@@ -823,10 +805,10 @@ static void test_ncsan_child_malformed_rejects(void) {
           nct_mut(buf, nct_child_san_sub, sizeof(buf), 10, 0x31)) == 0);
 }
 
-/* RFC 6125 6.4.4: a SAN-less child whose subject has no commonName (the
- * "Some CA" attribute relabelled OU, cn_plain[20] 0x03 -> 0x0b) offers no
- * CN-ID, so the dNSName subtrees have nothing to constrain. */
-static void test_ncsan_no_cn_no_fallback_ok(void) {
+/* A SAN-less child whose subject has no commonName (the "Some CA"
+ * attribute relabelled OU, cn_plain[20] 0x03 -> 0x0b): the dNSName
+ * subtrees have nothing to constrain. */
+static void test_ncsan_no_cn_ok(void) {
   u8 buf[sizeof(nct_child_cn_plain)];
   CHECK(nct_child_cn_plain[20] == 0x03);
   CHECK(
@@ -875,7 +857,7 @@ static void test_nc_empty_base_and_empty_subtree(void) {
 
 void test_nameconstraints(void) {
   test_ncsan_child_malformed_rejects();
-  test_ncsan_no_cn_no_fallback_ok();
+  test_ncsan_no_cn_ok();
   test_ncsan_other_form_unconstrained();
   test_nc_critical_malformed_is_unprocessed();
   test_nc_empty_base_and_empty_subtree();
@@ -912,9 +894,7 @@ void test_nameconstraints(void) {
   test_ncsan_uri_excluded_with_uri_san_rejects();
   test_ncsan_uri_permitted_with_uri_san_rejects();
   test_ncsan_uri_subtree_without_uri_san_ok();
-  test_ncsan_cn_fallback_outside_rejects();
-  test_ncsan_cn_fallback_inside_ok();
-  test_ncsan_cn_not_dns_shaped_ok();
+  test_ncsan_cn_not_constrained_not_identity();
   test_ncsan_ip_cn_not_a_bypass();
   test_ncsan_san_present_cn_ignored();
   test_ncsan_absent_extension_admits();

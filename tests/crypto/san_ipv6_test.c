@@ -152,7 +152,7 @@ static int s6_match(const u8* tbs, usz n, const char* host) {
       wired_span_of((const u8*)host, wired_cstr_len(host)));
 }
 
-/* RFC 9525 6.3 / RFC 5280 4.2.1.6: an IPv6 reference identity matches a
+/* RFC 9525 6.4 / RFC 5280 4.2.1.6: an IPv6 reference identity matches a
  * 16-octet iPAddress entry by octet equality, whatever its text form. */
 static void test_san_ipv6_match(void) {
   CHECK(s6_match(san6_tbs, sizeof san6_tbs, "2001:db8::1") == 1);
@@ -171,22 +171,22 @@ static void test_san_ipv6_vs_ipv4_entry(void) {
   CHECK(s6_match(san6_v4_tbs, sizeof san6_v4_tbs, "127.0.0.1") == 1);
 }
 
-/* RFC 9525 6.3: an IP reference identity is never compared with a dNSName,
+/* RFC 9525 6.2: an IP reference identity is never compared with a dNSName,
  * even one spelling the same text. */
 static void test_san_ipv6_no_dnsname(void) {
   CHECK(s6_match(san6_dns_tbs, sizeof san6_dns_tbs, "::1") == 0);
 }
 
-/* RFC 9525 6.3 / RFC 2818 3.1: an IP reference identity needs an
- * iPAddress SAN; the CN-ID fallback (RFC 6125 6.4.4) is for DNS names only,
- * so neither a literal CN nor a wildcard CN covering its text matches. */
+/* RFC 9525 2 / 6.2 / RFC 2818 3.1: an IP reference identity needs an
+ * iPAddress SAN, so neither a literal CN nor a wildcard CN covering its
+ * text matches -- and the CN matches no DNS name either. */
 static void test_san_ip_no_cn_id(void) {
   CHECK(s6_match(san6_cn_v6_tbs, sizeof san6_cn_v6_tbs, "2001:db8::1") == 0);
   CHECK(s6_match(san6_cn_wild_tbs, sizeof san6_cn_wild_tbs, "1.2.3.4") == 0);
   CHECK(
       s6_match(san6_cn_wild_tbs, sizeof san6_cn_wild_tbs, "::ffff:1.2.3.4") ==
       0);
-  CHECK(s6_match(san6_cn_wild_tbs, sizeof san6_cn_wild_tbs, "a.2.3.4") == 1);
+  CHECK(s6_match(san6_cn_wild_tbs, sizeof san6_cn_wild_tbs, "a.2.3.4") == 0);
 }
 
 void test_san_ipv6(void) {

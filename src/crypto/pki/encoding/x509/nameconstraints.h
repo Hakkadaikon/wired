@@ -33,11 +33,9 @@ int x509_nc_unprocessed_critical(wired_span tbs);
  *     the left"); a base with a leading '.' covers subdomains only; an empty
  *     base covers every DNS name. Comparison is ASCII case-insensitive; a
  *     '*' in a SAN entry is treated as a literal byte, so a wildcard entry
- *     is classified by its literal suffix. When the child carries no SAN
- *     dNSName entry at all, the dNSName subtrees are applied to its subject
- *     commonName if that CN is DNS-shaped (RFC 6125 6.4.4 / RFC 9525 CN-ID
- *     fallback practice, mirroring x509_san_matches' fallback so any name
- *     that function could accept is constrained here).
+ *     is classified by its literal suffix. The subject commonName is not
+ *     checked against dNSName subtrees: x509_san_matches never matches a
+ *     hostname against it (RFC 9525 2).
  *   - iPAddress [7]: base is address||mask, exactly twice the SAN address
  *     length (8 octets against an IPv4 SAN, 32 against an IPv6 SAN); it
  *     covers the SAN address iff (addr ^ san) & mask == 0. A base of the

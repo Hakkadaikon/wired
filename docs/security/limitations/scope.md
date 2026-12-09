@@ -21,7 +21,7 @@
 | 従来の制御ストリームでの PUBLISH_DONE | 共有の制御ストリームで購読する購読者 | そうした購読は PUBLISH_DONE を受け取らない。このメッセージは draft-18/19/22 では Request ID を持たず(載っているリクエストストリームで購読を指す)、複数の購読が共有するストリームではどの購読が終わったかを示せない。ハブは代わりにその購読を残し、パブリッシャーが戻ったときに通知なしでつなぎ直す(`moqtrun_reattach_subs`) | `moqctl_publish_done` |
 | MoQT の URI と名前の表示 | クライアント | `moqt://` の URI を解析して参照先を引くことや、SVCB/HTTPS の DNS レコードでの名前解決はクライアントの関心事で、実装していない。名前は生のバイト列として比べ、人が読む形に表示しない | MoQT の台帳 |
 | Object のエンドツーエンド暗号化(SFRAME / Secure Objects) | エンドツーエンドの暗号化が必要なアプリケーション | 外部の仕組みである | [draft-moq-transport-22.md](../../features/draft-moq-transport-22.md) |
-| 失効と PKI の運用 | 証明書を管理する運用者 | CRL、OCSP、CA の発行規則、ピン留め、参照識別子の組み立ては呼び出し側の方針である | [rfc5280.md](../../features/rfc5280.md)、[rfc6125.md](../../features/rfc6125.md) |
+| 失効と PKI の運用 | 証明書を管理する運用者 | CRL、OCSP、CA の発行規則、ピン留め、参照識別子の組み立ては呼び出し側の方針である | [rfc5280.md](../../features/rfc5280.md)、[rfc9525.md](../../features/rfc9525.md) |
 | 古い TLS と QUIC が置き換える部分 | TLS 1.3 を使えないクライアント | TLS 1.2 以前は実装していない。QUIC の経路ではレコード層、KeyUpdate メッセージ、EndOfEarlyData、ミドルボックス互換モードを使わない。QUIC がこれらを置き換える。レコード層(`tlsrec`)は TCP 上の `wired_https_*` だけが使い、そこでも KeyUpdate を受け取ると失敗する([HTTPS クライアント 3.4](https-client.md#34-ハンドシェイク後のメッセージは-newsessionticket-だけを受け付ける)) | [rfc8446.md](../../features/rfc8446.md) |
 
 MoQT について記録した、対象に戻す条件は次のとおりである。どれかが生じると、対応する対象外の項目が対象に戻る。

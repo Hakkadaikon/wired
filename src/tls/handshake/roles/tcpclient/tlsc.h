@@ -36,7 +36,7 @@
  * fails (TLSC_ERR) rather than overflowing. */
 #define TLSC_MSGBUF_CAP (TLS_CERT_CHAIN_MAX * 8192 + 4096)
 
-/** What tlsc_start needs: trust anchors, the host (SNI and the RFC 6125
+/** What tlsc_start needs: trust anchors, the host (SNI and the RFC 9525
  * name check; copied) and the time for validity (YYYYMMDDHHMMSS, e.g.
  * clock_ymdhms(); 0 is refused). */
 typedef struct {
