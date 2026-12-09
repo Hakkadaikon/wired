@@ -146,7 +146,7 @@ static void store_with_ku_root(castore* s) {
   CHECK(castore_add(s, PV_SPAN(castore_ku_root_der)) == 1);
 }
 
-/* RFC 8410 5: an end-entity id-Ed25519 cert whose keyUsage asserts only
+/* RFC 9295 3: an end-entity id-Ed25519 cert whose keyUsage asserts only
  * keyAgreement (neither digitalSignature nor nonRepudiation) must be
  * rejected as a leaf. */
 static void test_ed_leaf_keyusage_rejects(void) {
@@ -168,7 +168,7 @@ static void test_ed_leaf_keyusage_accepts(void) {
   CHECK(castore_validate_chain(&s, certs, 2, 0) == 1);
 }
 
-/* RFC 8410 5: an id-X25519 cert whose keyUsage is present without
+/* RFC 9295 3: an id-X25519 cert whose keyUsage is present without
  * keyAgreement must be rejected. */
 static void test_x25519_leaf_keyusage_rejects(void) {
   castore    s;
@@ -188,9 +188,9 @@ static void test_x25519_leaf_keyusage_accepts(void) {
   CHECK(castore_validate_chain(&s, certs, 2, 0) == 1);
 }
 
-/* RFC 8410 5: an issuer whose SPKI is id-Ed25519 and whose keyUsage is
- * present but asserts none of the admissible CA bits (digitalSignature,
- * nonRepudiation, keyCertSign, cRLSign) must be rejected as an issuer. The
+/* RFC 9295 3: an issuer whose SPKI is id-Ed25519 and whose keyUsage is
+ * present without keyCertSign (here keyAgreement only, itself forbidden)
+ * must be rejected as an issuer. The
  * rejection fires in parent_may_issue before signature verification (this
  * SDK's chainverify has no Ed25519 signature support), so any well-formed
  * leaf span exercises the path. */
@@ -556,10 +556,12 @@ static void test_pv_unknown_critical_rejects(void) {
   CHECK(castore_all_extensions_ok(&c, 1) == 0);
 }
 
-/* RFC 8410 5: an id-Ed25519 issuer's keyUsage must assert one of the CA
- * bits; digitalSignature passes, a keyUsage without any of them fails. */
+/* RFC 9295 3: an id-Ed25519 issuer's keyUsage must assert keyCertSign;
+ * digitalSignature alone (admissible for the same cert as a leaf) and
+ * keyAgreement alone both fail. */
 static void test_pv_ed_ca_keyusage(void) {
-  CHECK(castore_cert_spki_ku_ok(PV_SPAN(castore_ku_ed_leaf_ok_der), 1) == 1);
+  CHECK(castore_cert_spki_ku_ok(PV_SPAN(castore_ku_ed_leaf_ok_der), 0) == 1);
+  CHECK(castore_cert_spki_ku_ok(PV_SPAN(castore_ku_ed_leaf_ok_der), 1) == 0);
   CHECK(castore_cert_spki_ku_ok(PV_SPAN(castore_ku_ed_mid_reject_der), 1) == 0);
 }
 

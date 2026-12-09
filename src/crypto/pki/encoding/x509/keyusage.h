@@ -16,22 +16,25 @@ int x509_can_sign_certs(wired_span tbs);
  * digitalSignature, or malformed. */
 int x509_digital_signature_ok(wired_span tbs);
 
-/* RFC 8410 5. 1 if a cert whose SubjectPublicKeyInfo is id-X25519/id-X448
- * may be used for key agreement: keyUsage absent (unconstrained), or
- * present with keyAgreement set. 0 if keyUsage is present without
- * keyAgreement, or malformed. */
+/* RFC 9295 3. 1 if a cert whose SubjectPublicKeyInfo is id-X25519/id-X448
+ * may be used for key agreement: keyUsage absent (unconstrained), or present
+ * with keyAgreement, at most one of encipherOnly/decipherOnly, and none of
+ * digitalSignature, nonRepudiation, keyEncipherment, dataEncipherment,
+ * keyCertSign, cRLSign. 0 otherwise, or if malformed. */
 int x509_keyagreement_ok(wired_span tbs);
 
-/* RFC 8410 5. 1 if an end-entity cert whose SubjectPublicKeyInfo is
+/* RFC 9295 3. 1 if an end-entity cert whose SubjectPublicKeyInfo is
  * id-Ed25519/id-Ed448 may be used to sign: keyUsage absent (unconstrained),
- * or present with digitalSignature and/or nonRepudiation set. 0 if keyUsage
- * is present with neither, or malformed. */
+ * or present with at least one of nonRepudiation, digitalSignature, cRLSign
+ * and none of keyEncipherment, dataEncipherment, keyAgreement, keyCertSign,
+ * encipherOnly, decipherOnly. 0 otherwise, or if malformed. */
 int x509_ed_leaf_sig_ok(wired_span tbs);
 
-/* RFC 8410 5. 1 if a CA cert whose SubjectPublicKeyInfo is
+/* RFC 9295 3. 1 if a CA cert whose SubjectPublicKeyInfo is
  * id-Ed25519/id-Ed448 has an admissible keyUsage: absent (unconstrained), or
- * present with one or more of digitalSignature, nonRepudiation, keyCertSign,
- * cRLSign set. 0 if keyUsage is present with none of those, or malformed. */
+ * present with keyCertSign (nonRepudiation, digitalSignature, cRLSign
+ * optional) and none of keyEncipherment, dataEncipherment, keyAgreement,
+ * encipherOnly, decipherOnly. 0 otherwise, or if malformed. */
 int x509_ed_ca_ok(wired_span tbs);
 
 /* RFC 5480 3. 1 if a cert whose SubjectPublicKeyInfo is id-ecDH/id-ecMQV has

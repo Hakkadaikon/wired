@@ -64,7 +64,7 @@ static void test_can_sign_certsign_among_others(void) {
           wired_span_of(kut_tbs_all_low6, sizeof(kut_tbs_all_low6))) == 1);
 }
 
-/* RFC 8410 5: keyUsage absent is unconstrained, so key agreement is
+/* RFC 9295 3: keyUsage absent is unconstrained, so key agreement is
  * permitted by default. */
 static void test_keyagreement_no_extension(void) {
   CHECK(
@@ -86,7 +86,7 @@ static void test_keyagreement_bit_unset(void) {
           wired_span_of(kut_tbs_certsign, sizeof(kut_tbs_certsign))) == 0);
 }
 
-/* RFC 8410 5: keyUsage absent is unconstrained, so an end-entity Ed25519/
+/* RFC 9295 3: keyUsage absent is unconstrained, so an end-entity Ed25519/
  * Ed448 cert may sign by default. */
 static void test_ed_leaf_sig_no_extension(void) {
   CHECK(
@@ -116,7 +116,7 @@ static void test_ed_leaf_sig_neither(void) {
           kut_tbs_keyagreement, sizeof(kut_tbs_keyagreement))) == 0);
 }
 
-/* RFC 8410 5: keyUsage absent is unconstrained, so a CA Ed25519/Ed448 cert
+/* RFC 9295 3: keyUsage absent is unconstrained, so a CA Ed25519/Ed448 cert
  * is admissible by default. */
 static void test_ed_ca_no_extension(void) {
   CHECK(
@@ -131,11 +131,81 @@ static void test_ed_ca_keycertsign(void) {
           wired_span_of(kut_tbs_certsign, sizeof(kut_tbs_certsign))) == 1);
 }
 
-/* cRLSign (bit6) alone: permitted for a CA Ed25519/Ed448 cert. */
-static void test_ed_ca_crlsign(void) {
+/* RFC 9295 3: a CA Ed25519/Ed448 cert must assert keyCertSign, so cRLSign
+ * (bit6) alone is rejected. */
+static void test_ed_ca_crlsign_alone_rejected(void) {
   CHECK(
       x509_ed_ca_ok(wired_span_of(kut_tbs_crlsign, sizeof(kut_tbs_crlsign))) ==
-      1);
+      0);
+}
+
+/* extnValue BIT STRING 03 03 07 b0 b1: bit0..bit7 in b0, bit8 (decipherOnly)
+ * as b1's MSB. */
+#define KUT_EXT_KU2(b0, b1)                                               \
+  0x30, 0x0c, 0x06, 0x03, 0x55, 0x1d, 0x0f, 0x04, 0x05, 0x03, 0x03, 0x07, \
+      (b0), (b1)
+#define KUT_TBS2(b0, b1) \
+  0x30, 0x1e, KUT_DUMMY6, 0xa3, 0x10, 0x30, 0x0e, KUT_EXT_KU2(b0, b1)
+
+/* `fn` applied to a tbs whose keyUsage octets are b0, b1. */
+static int kut_ku2(int (*fn)(wired_span), u8 b0, u8 b1) {
+  u8 t[] = {KUT_TBS2(b0, b1)};
+  return fn(wired_span_of(t, sizeof(t)));
+}
+
+/* RFC 9295 3: id-X25519/id-X448 keyUsage MUST NOT assert digitalSignature,
+ * nonRepudiation, keyEncipherment, dataEncipherment, keyCertSign or cRLSign
+ * alongside keyAgreement. */
+static void test_x25519_forbidden_bits(void) {
+  CHECK(kut_ku2(x509_keyagreement_ok, 0x88, 0x00) == 0);
+  CHECK(kut_ku2(x509_keyagreement_ok, 0x48, 0x00) == 0);
+  CHECK(kut_ku2(x509_keyagreement_ok, 0x28, 0x00) == 0);
+  CHECK(kut_ku2(x509_keyagreement_ok, 0x18, 0x00) == 0);
+  CHECK(kut_ku2(x509_keyagreement_ok, 0x0c, 0x00) == 0);
+  CHECK(kut_ku2(x509_keyagreement_ok, 0x0a, 0x00) == 0);
+}
+
+/* RFC 9295 3: one of encipherOnly/decipherOnly MAY be present, so either
+ * alone passes and both together are rejected. */
+static void test_x25519_encipher_decipher_at_most_one(void) {
+  CHECK(kut_ku2(x509_keyagreement_ok, 0x09, 0x00) == 1);
+  CHECK(kut_ku2(x509_keyagreement_ok, 0x08, 0x80) == 1);
+  CHECK(kut_ku2(x509_keyagreement_ok, 0x09, 0x80) == 0);
+}
+
+/* RFC 9295 3: cRLSign alone satisfies an Ed25519/Ed448 end-entity cert. */
+static void test_ed_leaf_sig_crlsign_alone(void) {
+  CHECK(kut_ku2(x509_ed_leaf_sig_ok, 0x02, 0x00) == 1);
+}
+
+/* RFC 9295 3: an Ed25519/Ed448 end-entity keyUsage MUST NOT assert
+ * keyEncipherment, dataEncipherment, keyAgreement, keyCertSign, encipherOnly
+ * or decipherOnly, even alongside digitalSignature. */
+static void test_ed_leaf_sig_forbidden_bits(void) {
+  CHECK(kut_ku2(x509_ed_leaf_sig_ok, 0xa0, 0x00) == 0);
+  CHECK(kut_ku2(x509_ed_leaf_sig_ok, 0x90, 0x00) == 0);
+  CHECK(kut_ku2(x509_ed_leaf_sig_ok, 0x88, 0x00) == 0);
+  CHECK(kut_ku2(x509_ed_leaf_sig_ok, 0x84, 0x00) == 0);
+  CHECK(kut_ku2(x509_ed_leaf_sig_ok, 0x81, 0x00) == 0);
+  CHECK(kut_ku2(x509_ed_leaf_sig_ok, 0x80, 0x80) == 0);
+}
+
+/* RFC 9295 3: an Ed25519/Ed448 CA keyUsage MUST assert keyCertSign, and may
+ * add digitalSignature, nonRepudiation and cRLSign. */
+static void test_ed_ca_requires_keycertsign(void) {
+  CHECK(kut_ku2(x509_ed_ca_ok, 0x02, 0x00) == 0);
+  CHECK(kut_ku2(x509_ed_ca_ok, 0x80, 0x00) == 0);
+  CHECK(kut_ku2(x509_ed_ca_ok, 0xc6, 0x00) == 1);
+}
+
+/* RFC 9295 3: an Ed25519/Ed448 CA keyUsage MUST NOT assert keyEncipherment,
+ * dataEncipherment, keyAgreement, encipherOnly or decipherOnly. */
+static void test_ed_ca_forbidden_bits(void) {
+  CHECK(kut_ku2(x509_ed_ca_ok, 0x24, 0x00) == 0);
+  CHECK(kut_ku2(x509_ed_ca_ok, 0x14, 0x00) == 0);
+  CHECK(kut_ku2(x509_ed_ca_ok, 0x0c, 0x00) == 0);
+  CHECK(kut_ku2(x509_ed_ca_ok, 0x05, 0x00) == 0);
+  CHECK(kut_ku2(x509_ed_ca_ok, 0x04, 0x80) == 0);
 }
 
 /* Only keyAgreement, none of the admissible CA bits: rejected. */
@@ -241,8 +311,14 @@ void test_keyusage(void) {
   test_ed_leaf_sig_neither();
   test_ed_ca_no_extension();
   test_ed_ca_keycertsign();
-  test_ed_ca_crlsign();
+  test_ed_ca_crlsign_alone_rejected();
   test_ed_ca_none_admissible();
+  test_x25519_forbidden_bits();
+  test_x25519_encipher_decipher_at_most_one();
+  test_ed_leaf_sig_crlsign_alone();
+  test_ed_leaf_sig_forbidden_bits();
+  test_ed_ca_requires_keycertsign();
+  test_ed_ca_forbidden_bits();
   test_ecdh_keyusage_no_extension();
   test_ecdh_keyusage_agreement_alone();
   test_ecdh_keyusage_agreement_encipheronly();

@@ -10,9 +10,13 @@ static const u8 oid_ku[] = {0x55, 0x1d, 0x0f};
 #define KEYUSAGE_BIT_DIGITALSIGNATURE 0
 #define KEYUSAGE_BIT_NONREPUDIATION 1
 #define KEYUSAGE_BIT_KEYENCIPHERMENT 2
+#define KEYUSAGE_BIT_DATAENCIPHERMENT 3
 #define KEYUSAGE_BIT_KEYAGREEMENT 4
 #define KEYUSAGE_BIT_KEYCERTSIGN 5
 #define KEYUSAGE_BIT_CRLSIGN 6
+#define KEYUSAGE_BIT_ENCIPHERONLY 7
+#define KEYUSAGE_BIT_DECIPHERONLY 8
+#define KU_M(b) (1u << (b))
 
 /* X.690 8.6. A DER BIT STRING value: a leading unused-bits count octet,
  * then the data octets. Well-formed needs at least that leading octet. */
@@ -59,73 +63,81 @@ static int ku_locate(wired_span tbs, wired_span* bits) {
   return 1;
 }
 
-int x509_can_sign_certs(wired_span tbs) {
+/* Bit i of the result is KeyUsage bit i (RFC 5280 4.2.1.3), i = 0..8. */
+static u32 ku_mask(wired_span bits) {
+  u32 m = 0;
+  for (usz i = 0; i <= KEYUSAGE_BIT_DECIPHERONLY; i++) {
+    m |= (u32)ku_bit_set(bits, i) << i;
+  }
+  return m;
+}
+
+/* m asserts at least one bit of `need` and no bit of `forbid`. An empty mask
+ * (undecodable keyUsage) fails the `need` test, so it fails closed. */
+static int ku_set_ok(u32 m, u32 need, u32 forbid) {
+  return (m & need) != 0 && (m & forbid) == 0;
+}
+
+/* keyUsage absent -> 1 (RFC 5280 default: unconstrained); present -> the
+ * need/forbid test on its bits. */
+static int ku_check(wired_span tbs, u32 need, u32 forbid) {
   wired_span bits;
   if (!ku_locate(tbs, &bits)) {
     return 1;
   }
-  return ku_bit_set(bits, KEYUSAGE_BIT_KEYCERTSIGN);
+  return ku_set_ok(ku_mask(bits), need, forbid);
+}
+
+int x509_can_sign_certs(wired_span tbs) {
+  return ku_check(tbs, KU_M(KEYUSAGE_BIT_KEYCERTSIGN), 0);
 }
 
 int x509_digital_signature_ok(wired_span tbs) {
-  wired_span bits;
-  if (!ku_locate(tbs, &bits)) {
-    return 1;
-  }
-  return ku_bit_set(bits, KEYUSAGE_BIT_DIGITALSIGNATURE);
+  return ku_check(tbs, KU_M(KEYUSAGE_BIT_DIGITALSIGNATURE), 0);
 }
 
-/* 1 if bit `a` or bit `b` is set. */
-static int ku_bit_set_2(wired_span v, usz a, usz b) {
-  return ku_bit_set(v, a) || ku_bit_set(v, b);
+#define KU_ENC_DEC \
+  (KU_M(KEYUSAGE_BIT_KEYENCIPHERMENT) | KU_M(KEYUSAGE_BIT_DATAENCIPHERMENT))
+#define KU_EO_DO \
+  (KU_M(KEYUSAGE_BIT_ENCIPHERONLY) | KU_M(KEYUSAGE_BIT_DECIPHERONLY))
+#define KU_SIGN \
+  (KU_M(KEYUSAGE_BIT_DIGITALSIGNATURE) | KU_M(KEYUSAGE_BIT_NONREPUDIATION))
+
+/* RFC 9295 3. id-X25519/id-X448: keyAgreement required; at most one of
+ * encipherOnly/decipherOnly; no signing, encipherment, keyCertSign or
+ * cRLSign. */
+static int ku_x25519_set_ok(u32 m) {
+  u32 forbid = KU_SIGN | KU_ENC_DEC | KU_M(KEYUSAGE_BIT_KEYCERTSIGN) |
+               KU_M(KEYUSAGE_BIT_CRLSIGN);
+  return ku_set_ok(m, KU_M(KEYUSAGE_BIT_KEYAGREEMENT), forbid) &&
+         (m & KU_EO_DO) != KU_EO_DO;
 }
 
-/* 1 if any of bits `a`, `b`, `c`, `d` is set. */
-static int ku_bit_set_4(wired_span v, usz a, usz b, usz c, usz d) {
-  return ku_bit_set_2(v, a, b) || ku_bit_set_2(v, c, d);
-}
-
-/* RFC 8410 5. id-X25519/id-X448 SubjectPublicKeyInfo: keyUsage, if present,
- * must assert keyAgreement. Absent keyUsage is unconstrained (RFC 5280
- * default). */
 int x509_keyagreement_ok(wired_span tbs) {
   wired_span bits;
   if (!ku_locate(tbs, &bits)) {
     return 1;
   }
-  return ku_bit_set(bits, KEYUSAGE_BIT_KEYAGREEMENT);
+  return ku_x25519_set_ok(ku_mask(bits));
 }
 
-/* RFC 8410 5. id-Ed25519/id-Ed448 end-entity SubjectPublicKeyInfo: keyUsage,
- * if present, must assert nonRepudiation and/or digitalSignature. Absent
- * keyUsage is unconstrained. */
+/* RFC 9295 3. id-Ed25519/id-Ed448 end entity: one of nonRepudiation,
+ * digitalSignature, cRLSign; none of the encipherment, keyAgreement,
+ * keyCertSign, encipherOnly, decipherOnly bits. */
 int x509_ed_leaf_sig_ok(wired_span tbs) {
-  wired_span bits;
-  if (!ku_locate(tbs, &bits)) {
-    return 1;
-  }
-  return ku_bit_set_2(
-      bits, KEYUSAGE_BIT_DIGITALSIGNATURE, KEYUSAGE_BIT_NONREPUDIATION);
+  return ku_check(
+      tbs, KU_SIGN | KU_M(KEYUSAGE_BIT_CRLSIGN),
+      KU_ENC_DEC | KU_M(KEYUSAGE_BIT_KEYAGREEMENT) |
+          KU_M(KEYUSAGE_BIT_KEYCERTSIGN) | KU_EO_DO);
 }
 
-/* RFC 8410 5. id-Ed25519/id-Ed448 CA SubjectPublicKeyInfo: keyUsage, if
- * present, must assert one or more of nonRepudiation, digitalSignature,
- * keyCertSign, cRLSign. Absent keyUsage is unconstrained. */
+/* RFC 9295 3. id-Ed25519/id-Ed448 CA: keyCertSign (nonRepudiation,
+ * digitalSignature, cRLSign optional); none of the encipherment,
+ * keyAgreement, encipherOnly, decipherOnly bits. */
 int x509_ed_ca_ok(wired_span tbs) {
-  wired_span bits;
-  if (!ku_locate(tbs, &bits)) {
-    return 1;
-  }
-  return ku_bit_set_4(
-      bits, KEYUSAGE_BIT_DIGITALSIGNATURE, KEYUSAGE_BIT_NONREPUDIATION,
-      KEYUSAGE_BIT_KEYCERTSIGN, KEYUSAGE_BIT_CRLSIGN);
-}
-
-/* 1 if any of digitalSignature, nonRepudiation, keyEncipherment,
- * keyCertSign, cRLSign is set (RFC 5480 3's forbidden set for id-ecDH/
- * id-ecMQV, split from ku_bit_set_4 to keep each helper's CCN low). */
-static int ku_bit_set_5(wired_span v, usz a, usz b, usz c, usz d, usz e) {
-  return ku_bit_set_4(v, a, b, c, d) || ku_bit_set(v, e);
+  return ku_check(
+      tbs, KU_M(KEYUSAGE_BIT_KEYCERTSIGN),
+      KU_ENC_DEC | KU_M(KEYUSAGE_BIT_KEYAGREEMENT) | KU_EO_DO);
 }
 
 /* RFC 5480 3. id-ecDH/id-ecMQV SubjectPublicKeyInfo: keyUsage, if present,
@@ -133,15 +145,8 @@ static int ku_bit_set_5(wired_span v, usz a, usz b, usz c, usz d, usz e) {
  * nonRepudiation, keyEncipherment, keyCertSign, or cRLSign. Absent keyUsage
  * is unconstrained (RFC 5280 default). */
 int x509_ecdh_keyusage_ok(wired_span tbs) {
-  wired_span bits;
-  if (!ku_locate(tbs, &bits)) {
-    return 1;
-  }
-  if (!ku_bit_set(bits, KEYUSAGE_BIT_KEYAGREEMENT)) {
-    return 0;
-  }
-  return !ku_bit_set_5(
-      bits, KEYUSAGE_BIT_DIGITALSIGNATURE, KEYUSAGE_BIT_NONREPUDIATION,
-      KEYUSAGE_BIT_KEYENCIPHERMENT, KEYUSAGE_BIT_KEYCERTSIGN,
-      KEYUSAGE_BIT_CRLSIGN);
+  return ku_check(
+      tbs, KU_M(KEYUSAGE_BIT_KEYAGREEMENT),
+      KU_SIGN | KU_M(KEYUSAGE_BIT_KEYENCIPHERMENT) |
+          KU_M(KEYUSAGE_BIT_KEYCERTSIGN) | KU_M(KEYUSAGE_BIT_CRLSIGN));
 }

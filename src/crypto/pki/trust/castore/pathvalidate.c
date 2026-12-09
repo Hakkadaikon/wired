@@ -172,8 +172,9 @@ static int is_ed_family(wired_span oid) {
   return x509_is_ed25519(oid) || x509_is_ed448(oid);
 }
 
-/* RFC 8410 5. If tbs's SPKI is id-X25519/id-X448, keyUsage (if present) must
- * assert keyAgreement. Any other algorithm is unconstrained by this check. */
+/* RFC 9295 3. If tbs's SPKI is id-X25519/id-X448, keyUsage (if present) must
+ * be a key-agreement set. Any other algorithm is unconstrained by this check.
+ */
 static int x25519_family_ok(wired_span tbs, wired_span oid) {
   if (!is_x25519_family(oid)) {
     return 1;
@@ -196,15 +197,15 @@ static int ecdh_family_ok(wired_span tbs, wired_span oid) {
   return x509_ec_restricted_params_ok(tbs) && x509_ecdh_keyusage_ok(tbs);
 }
 
-/* The key-agreement families' SPKI-specific checks (RFC 8410 5, RFC 5480 3).
- */
+/* The key-agreement families' SPKI-specific checks (RFC 9295 3 / RFC 5480
+ * 3). */
 static int agreement_family_ok(wired_span tbs, wired_span oid) {
   return x25519_family_ok(tbs, oid) && ecdh_family_ok(tbs, oid);
 }
 
-/* RFC 8410 5. If tbs's SPKI is id-Ed25519/id-Ed448, keyUsage (if present)
+/* RFC 9295 3. If tbs's SPKI is id-Ed25519/id-Ed448, keyUsage (if present)
  * must admit the role-appropriate bits: leaf sign bits for an end-entity
- * cert, the wider CA bit set for an issuer. Any other algorithm is
+ * cert, the keyCertSign set for an issuer. Any other algorithm is
  * unconstrained by this check. */
 static int ed_family_ok(wired_span tbs, wired_span oid, int is_ca) {
   if (!is_ed_family(oid)) {
@@ -216,7 +217,7 @@ static int ed_family_ok(wired_span tbs, wired_span oid, int is_ca) {
   return x509_ed_leaf_sig_ok(tbs);
 }
 
-/* RFC 8410 5 / RFC 5480 3. cert's SPKI-specific keyUsage constraint, if its
+/* RFC 9295 3 / RFC 5480 3. cert's SPKI-specific keyUsage constraint, if its
  * algorithm is id-X25519/X448/Ed25519/Ed448 or id-ecDH/id-ecMQV (which also
  * need ECParameters); unconstrained for any other algorithm
  * (RFC 5280's keyCertSign/EKU checks cover those separately). */
@@ -247,7 +248,7 @@ int castore_leaf_ku_signs(wired_span leaf) {
   return x509_digital_signature_ok(tbs);
 }
 
-/* RFC 5280 6.1.4/RFC 8410 5. parent is a CA permitted to sign certificates
+/* RFC 5280 6.1.4/RFC 9295 3. parent is a CA permitted to sign certificates
  * with an admissible SPKI-specific keyUsage. */
 static int parent_may_issue(wired_span parent) {
   if (!cert_can_issue(parent)) {

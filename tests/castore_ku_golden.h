@@ -3,7 +3,7 @@
 
 #include "common/platform/sys/syscall.h"
 
-/* RFC 8410 5 keyUsage fixtures. All ecdsa-with-SHA256, generated with
+/* RFC 9295 3 keyUsage fixtures. All ecdsa-with-SHA256, generated with
  * OpenSSL 3.0.13:
  *   openssl ecparam -name prime256v1 -genkey -noout -out root.key
  *   openssl req -x509 -new -key root.key -sha256 -days 3650 -out root.pem \
@@ -11,18 +11,17 @@
  * keyCertSign+cRLSign) leaf/leaf_ok: Ed25519 SPKI (openssl genpkey -algorithm
  * ed25519), CSR self- signed by the Ed25519 key, then re-signed by root.key
  * (ecdsa-with-SHA256) via `openssl x509 -req -CA root.pem -CAkey root.key`,
- * each with a distinct keyUsage: leaf.der has only keyAgreement (RFC 8410 5
- * rejects an Ed25519 leaf with neither digitalSignature nor nonRepudiation);
+ * each with a distinct keyUsage: leaf.der has only keyAgreement (RFC 9295 3
+ * rejects an Ed25519 leaf asserting keyAgreement);
  * leaf_ok.der has digitalSignature + extKeyUsage serverAuth. x25519 leaves:
  * same root, SPKI substituted with an X25519 public key via `openssl x509 -req
  * ... -force_pubkey x25519.pub` (X25519 keys cannot sign their own CSR, so the
  * CSR is still Ed25519-signed and only the SPKI is swapped):
- * leaf_x25519_bad.der has keyUsage digitalSignature only (RFC 8410 5 rejects an
+ * leaf_x25519_bad.der has keyUsage digitalSignature only (RFC 9295 3 rejects an
  * X25519 SPKI without keyAgreement); leaf_x25519.der has keyAgreement
  * (accepted, and unconstrained by EKU since none is set). mid_bad: Ed25519 SPKI
- * CA (basicConstraints CA:TRUE) with keyUsage keyAgreement only -- none of the
- * RFC 8410 5 admissible CA bits
- * (digitalSignature/nonRepudiation/keyCertSign/cRLSign), so it must be
+ * CA (basicConstraints CA:TRUE) with keyUsage keyAgreement only -- no
+ * keyCertSign, which RFC 9295 3 requires of an Ed25519 CA, so it must be
  * rejected as an issuer regardless of its basicConstraints CA bit. */
 
 static const u8 castore_ku_root_der[] = {
