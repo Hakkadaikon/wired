@@ -103,6 +103,16 @@ static void test_ext_key_share_parse_guards(void) {
   }
 }
 
+/* RFC 9846 4.3: a ServerHello key_share is exactly one KeyShareEntry, so a
+ * byte past the x25519 key is trailing data. */
+static void test_ext_key_share_parse_trailing(void) {
+  u8  entry[37] = {0x00, 0x1d, 0x00, 32}, got[32];
+  u16 group;
+  usz got_len;
+  CHECK(tls_ext_key_share_parse(entry, 37, &group, got, &got_len, 32) == 0);
+  CHECK(tls_ext_key_share_parse(entry, 36, &group, got, &got_len, 32) == 1);
+}
+
 /* --- scan: ClientHello KeyShareEntry list, filtered by wanted group ------ */
 
 /* RFC 8446 4.2.8: a ClientHello key_share is client_shares<2> then a list of
@@ -294,6 +304,7 @@ void test_ext_keyshare(void) {
   test_ext_key_share_parse_x25519();
   test_ext_key_share_parse_secp256r1();
   test_ext_key_share_parse_guards();
+  test_ext_key_share_parse_trailing();
   test_ext_key_share_scan_not_first();
   test_ext_key_share_scan_first();
   test_ext_key_share_scan_both_offered();

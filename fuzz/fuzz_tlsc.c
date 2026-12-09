@@ -143,6 +143,7 @@
 #include "tls/handshake/core/tls/master.c"
 #include "tls/handshake/core/tls/schedule.c"
 #include "tls/handshake/core/tls/serverhello.c"
+#include "tls/handshake/core/tls/serverhello_ext.c"
 #include "tls/handshake/core/tls/sni.c"
 #include "tls/handshake/core/tls/suitehash.c"
 #include "tls/handshake/core/tls/tpext.c"

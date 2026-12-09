@@ -47,7 +47,7 @@ static usz build_sh(u8* out, usz cap, const u8 pub[32]) {
 
 static void test_server_hello_roundtrip(void) {
   u8              pub[32], got[32], buf[256];
-  serverhello_out sh = {0, 0};
+  serverhello_out sh = {0};
   for (usz i = 0; i < 32; i++) {
     pub[i] = (u8)(0x80 + i);
   }
@@ -77,14 +77,14 @@ static void test_server_hello_truncated(void) {
 
 /* RFC 8446 4.1.3/4.2.1 (Appendix D.1): a ServerHello without a
  * supported_versions extension is a pre-1.3 negotiation this TLS-1.3-only
- * client MUST reject. Mutating the extension type makes it unrecognized, so
- * no selected version is ever taken. */
+ * client MUST reject. Retyping the extension as a 2-byte pre_shared_key
+ * keeps the block well-formed, so no selected version is ever taken. */
 static void test_server_hello_rejects_missing_supported_versions(void) {
   u8              pub[32] = {0}, got[32], buf[256];
   serverhello_out sh;
   usz             w = build_sh(buf, sizeof(buf), pub);
-  buf[44]           = 0x7a; /* supported_versions type -> unknown */
-  buf[45]           = 0x7a;
+  buf[44]           = 0x00; /* supported_versions type -> pre_shared_key */
+  buf[45]           = 0x29;
   CHECK(tls_parse_server_hello(wired_span_of(buf, w), got, &sh) == 0);
 }
 
@@ -154,7 +154,70 @@ static void test_server_hello_malformed_framing(void) {
   CHECK(sh_parse_cut(buf, w - 4) == 0);
 }
 
+/* Append k bytes after the last extension of the build_sh message of
+ * length w in buf, growing the extensions length and the handshake length;
+ * returns the parse result into *sh. */
+static int sh_parse_appended(
+    u8* buf, usz w, wired_span x, serverhello_out* sh) {
+  u8  got[32];
+  usz blen = ((usz)buf[42] << 8 | buf[43]) + x.n;
+  bytes_memcpy(buf + w, x.p, x.n);
+  buf[42] = (u8)(blen >> 8);
+  buf[43] = (u8)blen;
+  hs_finish(buf, w + x.n);
+  return tls_parse_server_hello(wired_span_of(buf, w + x.n), got, sh);
+}
+
+/* RFC 9846 4.2.3: legacy_compression_method MUST be 0. */
+static void test_serverhello_compression_nonzero(void) {
+  u8              pub[32] = {0}, got[32], buf[256];
+  serverhello_out sh;
+  usz             w = build_sh(buf, sizeof(buf), pub);
+  buf[4 + 37]       = 1;
+  CHECK(tls_parse_server_hello(wired_span_of(buf, w), got, &sh) == 0);
+}
+
+/* RFC 9846 4.3: an extension the client never offered is refused. */
+static void test_serverhello_unknown_ext(void) {
+  static const u8 unknown[4] = {0xff, 0x01, 0x00, 0x00};
+  u8              pub[32]    = {0}, buf[256];
+  serverhello_out sh;
+  usz             w = build_sh(buf, sizeof(buf), pub);
+  CHECK(sh_parse_appended(buf, w, wired_span_of(unknown, 4), &sh) == 0);
+}
+
+/* RFC 9846 4.3.11: a ServerHello pre_shared_key is selected_identity (2
+ * bytes); it is recorded for the caller, and trailing data is refused
+ * (4.3). */
+static void test_serverhello_psk_recorded(void) {
+  static const u8 psk[6]  = {0x00, 0x29, 0x00, 0x02, 0x00, 0x00};
+  static const u8 psk3[7] = {0x00, 0x29, 0x00, 0x03, 0x00, 0x00, 0x00};
+  u8              pub[32] = {0}, got[32], buf[256];
+  serverhello_out sh      = {0};
+  usz             w       = build_sh(buf, sizeof(buf), pub);
+  CHECK(tls_parse_server_hello(wired_span_of(buf, w), got, &sh) == 1);
+  CHECK(sh.psk_selected == 0);
+  CHECK(sh_parse_appended(buf, w, wired_span_of(psk, 6), &sh) == 1);
+  CHECK(sh.psk_selected == 1);
+  w = build_sh(buf, sizeof(buf), pub);
+  CHECK(sh_parse_appended(buf, w, wired_span_of(psk3, 7), &sh) == 0);
+}
+
+/* RFC 9846 4.3: an extensions block whose length runs 2 bytes past the last
+ * extension carries trailing data. */
+static void test_serverhello_ext_block_tail(void) {
+  static const u8 tail[2] = {0, 0};
+  u8              pub[32] = {0}, buf[256];
+  serverhello_out sh;
+  usz             w = build_sh(buf, sizeof(buf), pub);
+  CHECK(sh_parse_appended(buf, w, wired_span_of(tail, 2), &sh) == 0);
+}
+
 void test_serverhello(void) {
+  test_serverhello_compression_nonzero();
+  test_serverhello_unknown_ext();
+  test_serverhello_psk_recorded();
+  test_serverhello_ext_block_tail();
   test_server_hello_malformed_framing();
   test_server_hello_roundtrip();
   test_server_hello_wrong_type();

@@ -1,8 +1,8 @@
 #include "tls/handshake/core/tls/serverhello.h"
 
-#include "tls/handshake/core/tls/ext_keyshare.h"
 #include "tls/handshake/core/tls/ext_versions.h"
 #include "tls/handshake/core/tls/handshake.h"
+#include "tls/handshake/core/tls/serverhello_impl.h"
 
 /* Skip the ServerHello prefix (RFC 8446 4.1.3): legacy_version(2) random(32)
  * session_id(1+len) cipher_suite(2) compression(1). Sets *cipher and returns
@@ -19,67 +19,6 @@ static usz sh_prefix(wired_span b, u16* cipher, usz* exts) {
   *cipher = (u16)b.p[p] << 8 | b.p[p + 1];
   *exts   = p + 3; /* past cipher_suite + compression */
   return *exts;
-}
-
-/* Copy the selected version from a ServerHello supported_versions ext_data. */
-static void take_version(wired_span d, u16* version) {
-  if (d.n == 2) {
-    *version = (u16)d.p[0] << 8 | d.p[1];
-  }
-}
-
-/* Where a walked extension writes its findings. pub_cap is the caller's
- * actual buffer size (32 for the frozen x25519-only entry point, 65 for the
- * either-group one) -- ext_keyshare_parse enforces it before writing a
- * single byte, so a secp256r1 reply can never overrun a 32-byte pub on the
- * x25519-only path (its klen=65 > pub_cap=32 rejects the entry outright). */
-typedef struct {
-  u8*  pub;
-  u16* version;
-  u16  group;
-  usz  pub_cap;
-  int  have_ks;
-  int  x25519_only;
-} sh_fields;
-
-/* The frozen x25519-only contract: reject anything but x25519/32 bytes. */
-static int sh_is_x25519(u16 group, usz pub_len) {
-  return group == GROUP_X25519 && pub_len == 32;
-}
-
-/* Dispatch one extension (type t, data d) into fields. */
-static int sh_ext_keyshare_ok(wired_span d, sh_fields* f) {
-  usz pub_len;
-  if (!tls_ext_key_share_parse(
-          d.p, d.n, &f->group, f->pub, &pub_len, f->pub_cap)) {
-    return 0;
-  }
-  /* ext_keyshare_parse already checked pub_len against the group */
-  return !f->x25519_only || sh_is_x25519(f->group, pub_len);
-}
-
-static void sh_ext(unsigned t, wired_span d, sh_fields* f) {
-  if (t == EXT_KEY_SHARE) {
-    f->have_ks = sh_ext_keyshare_ok(d, f);
-  } else if (t == EXT_SUPPORTED_VERSIONS) {
-    take_version(d, f->version);
-  }
-}
-
-/* Walk the extensions block reading version and key_share. */
-static int sh_walk(wired_span block, sh_fields* f) {
-  usz q      = 0;
-  f->have_ks = 0;
-  while (q + 4 <= block.n) {
-    unsigned t    = (unsigned)block.p[q] << 8 | block.p[q + 1];
-    usz      dlen = (usz)block.p[q + 2] << 8 | block.p[q + 3];
-    if (q + 4 + dlen > block.n) {
-      return 0;
-    }
-    sh_ext(t, wired_span_of(block.p + q + 4, dlen), f);
-    q += 4 + dlen;
-  }
-  return f->have_ks;
 }
 
 /* The extensions length at exts is consistent with body length n; returns the
@@ -106,10 +45,12 @@ static int is_server_hello(wired_span buf, usz* body_len) {
          type == HS_SERVER_HELLO;
 }
 
-/* Locate the extensions block of the ServerHello body b (body_len). */
+/* Locate the extensions block of the ServerHello body b (body_len);
+ * legacy_compression_method, just before it, MUST be 0 (RFC 9846 4.2.3). */
 static int sh_locate(wired_span b, u16* cipher, wired_span* block) {
   usz exts;
-  return sh_prefix(b, cipher, &exts) && sh_block(b, exts, block);
+  return sh_prefix(b, cipher, &exts) && b.p[exts - 1] == 0 &&
+         sh_block(b, exts, block);
 }
 
 /* RFC 8446 4.1.3: ServerHello.legacy_version MUST be 0x0303. */
@@ -147,15 +88,17 @@ static int sh_take(wired_span body, serverhello_out* out, sh_fields* f) {
   if (!sh_locate(body, &out->cipher, &block)) {
     return 0;
   }
-  return sh_walk(block, f) && sh_version_ok(body, out->version);
+  return serverhello_walk(block, f) && sh_version_ok(body, out->version);
 }
 
 /* Shared body for both entry points: locate the extensions block and walk
  * it into *f (pub/version/pub_cap/x25519_only already set by the caller). */
 static int sh_parse(wired_span buf, serverhello_out* out, sh_fields* f) {
   usz body_len;
-  f->version   = &out->version;
-  out->version = 0; /* absent supported_versions must not read as 1.3 */
+  f->version        = &out->version;
+  f->psk_selected   = &out->psk_selected;
+  out->version      = 0; /* absent supported_versions must not read as 1.3 */
+  out->psk_selected = 0;
   if (!is_server_hello(buf, &body_len)) {
     return 0;
   }
@@ -164,13 +107,13 @@ static int sh_parse(wired_span buf, serverhello_out* out, sh_fields* f) {
 
 int tls_parse_server_hello(
     wired_span buf, u8 server_pub[32], serverhello_out* out) {
-  sh_fields f = {server_pub, 0, 0, 32, 0, 1};
+  sh_fields f = {server_pub, 0, 0, 32, 0, 1, 0};
   return sh_parse(buf, out, &f);
 }
 
 int tls_parse_server_hello_group(
     wired_span buf, u8 server_pub[65], u16* group, serverhello_out* out) {
-  sh_fields f = {server_pub, 0, 0, 65, 0, 0};
+  sh_fields f = {server_pub, 0, 0, 65, 0, 0, 0};
   if (!sh_parse(buf, out, &f)) {
     return 0;
   }

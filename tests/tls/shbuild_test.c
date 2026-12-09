@@ -25,7 +25,7 @@ static void test_shbuild_wire(void) {
 /* The build round-trips through tls_parse_server_hello. */
 static void test_shbuild_roundtrip(void) {
   u8               random[32], pub[32], got[32], out[256];
-  serverhello_out  sh = {0, 0};
+  serverhello_out  sh = {0};
   shbuild_group_in in;
   wired_obuf       ob = obuf_of(out, sizeof(out));
   for (usz i = 0; i < 32; i++) {

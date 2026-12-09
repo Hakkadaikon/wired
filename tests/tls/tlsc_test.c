@@ -541,6 +541,38 @@ static void test_tlsc_sh_checks(void) {
   CHECK(tlsct_run(rec, 97) == TLSC_ERR);
 }
 
+/* The OpenSSL ServerHello record with x appended after its last extension,
+ * every enclosing length grown by x.n plus grow bytes of the key_share
+ * extension length (ext at rec[55], length at rec[57..58]); runs it. */
+static int tlsct_sh_appended(wired_span x, u8 ks_grow) {
+  u8 rec[128];
+  bytes_memcpy(rec, tlsco_p256_srv, 95);
+  bytes_memcpy(rec + 95, x.p, x.n);
+  rec[4] += (u8)x.n;  /* record length 0x5a */
+  rec[8] += (u8)x.n;  /* handshake length 0x56 */
+  rec[48] += (u8)x.n; /* extensions length 0x2e */
+  rec[58] += ks_grow;
+  return tlsct_run(rec, 95 + x.n);
+}
+
+/* RFC 9846 4.2.3/4.3, pinned to the OpenSSL capture: the ServerHello body
+ * is rec[9..95): session_id length rec[43] = 0, cipher_suite rec[44..45],
+ * compression rec[46], extensions length rec[47..48], supported_versions at
+ * rec[49], key_share at rec[55]. */
+static void test_tlsc_sh_9846_checks(void) {
+  static const u8 psk[6]  = {0x00, 0x29, 0x00, 0x02, 0x00, 0x00};
+  static const u8 zero[2] = {0, 0};
+  u8              rec[128];
+  bytes_memcpy(rec, tlsco_p256_srv, 95);
+  CHECK(tlsct_run(rec, 95) == TLSC_HANDSHAKE);
+  rec[5 + 4 + 37] = 1; /* legacy_compression_method */
+  CHECK(tlsct_run(rec, 95) == TLSC_ERR);
+  CHECK(tlsct_sh_appended(wired_span_of(psk, 6), 0) == TLSC_ERR);
+  CHECK(tlsct_sh_appended(wired_span_of(zero, 1), 1) == TLSC_ERR);
+  CHECK(tlsct_sh_appended(wired_span_of(zero, 2), 0) == TLSC_ERR);
+  CHECK(tlsct_sh_appended(wired_span_of(zero, 0), 0) == TLSC_HANDSHAKE);
+}
+
 /* EncryptedExtensions framing and ALPN (RFC 7301 3.1: the one offered). */
 static void test_tlsc_ee_checks(void) {
   static const u8 h2[] = {8, 0, 0, 11, 0, 9, 0, 16, 0, 5, 0, 3, 2, 'h', '2'};
@@ -832,6 +864,7 @@ void test_tlsc(void) {
   test_tlsc_msgs_coalesced_one_record();
   test_tlsc_cert_split_across_records();
   test_tlsc_sh_checks();
+  test_tlsc_sh_9846_checks();
   test_tlsc_ee_checks();
   test_tlsc_malformed();
   test_tlsc_ee_allowed_only();

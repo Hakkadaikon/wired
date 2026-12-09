@@ -24,10 +24,12 @@ static void tlsc_derive(
 }
 
 /* RFC 8446 4.1.3: TLS 1.3 with an x25519 share (tls_parse_server_hello
- * enforces both and the downgrade sentinel), not a HelloRetryRequest. */
+ * enforces both and the downgrade sentinel), not a HelloRetryRequest. This
+ * client never offers a PSK, so a pre_shared_key is an extension it did not
+ * send (RFC 9846 4.3, unsupported_extension 6.2). */
 static int tlsc_sh_shape(wired_span msg, u8 spub[32], serverhello_out* sh) {
   return !hrr_is_hello_retry(msg.p, msg.n) &&
-         tls_parse_server_hello(msg, spub, sh);
+         tls_parse_server_hello(msg, spub, sh) && !sh->psk_selected;
 }
 
 /* Our only suite, the empty legacy_session_id we sent echoed, and the

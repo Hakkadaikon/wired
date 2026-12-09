@@ -57,15 +57,21 @@ static int entry_ok(const u8* buf, usz n, usz* klen) {
   return entry_hdr_ok(buf, n, klen);
 }
 
+/* The ServerHello key_share is exactly one KeyShareEntry that fits pub_cap:
+ * trailing data after it is refused (RFC 9846 4.3). entry_ok alone accepts
+ * a longer n because the ClientHello scan walks a list with it. */
+static int ks_sh_entry_ok(const u8* buf, usz n, usz* klen, usz pub_cap) {
+  return entry_ok(buf, n, klen) && *klen <= pub_cap && 4 + *klen == n;
+}
+
 int tls_ext_key_share_parse(
     const u8* buf, usz n, u16* group, u8* pub, usz* pub_len, usz pub_cap) {
-  usz klen, key = 4;
-  if (!entry_ok(buf, n, &klen) || klen > pub_cap) {
+  usz key = 4;
+  if (!ks_sh_entry_ok(buf, n, pub_len, pub_cap)) {
     return 0;
   }
-  *group   = be_get_be16(buf);
-  *pub_len = klen;
-  return bytes_take(wired_span_of(buf, n), &key, wired_mspan_of(pub, klen));
+  *group = be_get_be16(buf);
+  return bytes_take(wired_span_of(buf, n), &key, wired_mspan_of(pub, *pub_len));
 }
 
 /* The KeyShareEntry's key_exchange length lies within avail bytes from its

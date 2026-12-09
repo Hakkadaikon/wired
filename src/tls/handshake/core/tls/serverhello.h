@@ -6,11 +6,13 @@
 
 /* RFC 8446 4.1.3: parse a ServerHello handshake message. */
 
-/** Output of tls_parse_server_hello: the negotiated cipher_suite and the
- * selected TLS version (from supported_versions). */
+/** Output of tls_parse_server_hello: the negotiated cipher_suite, the
+ * selected TLS version (from supported_versions), and psk_selected = 1 when
+ * a well-formed pre_shared_key (selected_identity, 2 bytes) was present. */
 typedef struct {
   u16 cipher;
   u16 version;
+  u8  psk_selected;
 } serverhello_out;
 
 /* Parse the ServerHello at buf (including the 4-byte handshake header) and
