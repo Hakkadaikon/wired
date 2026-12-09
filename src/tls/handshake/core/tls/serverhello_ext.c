@@ -21,25 +21,44 @@ static int sh_ext_keyshare_ok(wired_span d, sh_fields* f) {
   return !f->x25519_only || sh_is_x25519(f->group, pub_len);
 }
 
+/* A key_share whose one KeyShareEntry does not span d exactly is
+ * decode_error (50, RFC 9846 4.3); a well-framed refused one (group, key
+ * length) is illegal_parameter (47). */
+static u8 sh_ks_alert(wired_span d) {
+  return d.n < 4 || 4u + be_get_be16(d.p + 2) != d.n ? 50 : 47;
+}
+
 static int sh_take_ks(wired_span d, sh_fields* f) {
   f->have_ks = sh_ext_keyshare_ok(d, f);
+  if (!f->have_ks) {
+    f->out->alert = sh_ks_alert(d);
+  }
   return f->have_ks;
+}
+
+/* d is exactly one u16; any other length is decode_error (50). */
+static int sh_two(wired_span d, sh_fields* f) {
+  if (d.n == 2) {
+    return 1;
+  }
+  f->out->alert = 50;
+  return 0;
 }
 
 /* supported_versions in a ServerHello is selected_version (2 bytes). */
 static int sh_take_version(wired_span d, sh_fields* f) {
-  if (d.n != 2) {
+  if (!sh_two(d, f)) {
     return 0;
   }
-  *f->version = be_get_be16(d.p);
+  f->out->version = be_get_be16(d.p);
   return 1;
 }
 
 /* pre_shared_key in a ServerHello is selected_identity (2 bytes, RFC 9846
  * 4.3.11); recorded for the caller, which decides whether it offered one. */
 static int sh_take_psk(wired_span d, sh_fields* f) {
-  *f->psk_selected = d.n == 2;
-  return *f->psk_selected;
+  f->out->psk_selected = (u8)sh_two(d, f);
+  return f->out->psk_selected;
 }
 
 /* The only extensions a ServerHello may carry. */
@@ -49,18 +68,22 @@ static const struct {
 } sh_ext_tab[3] = {
     {EXT_KEY_SHARE, sh_take_ks},
     {EXT_SUPPORTED_VERSIONS, sh_take_version},
-    {0x0029 /* pre_shared_key */, sh_take_psk},
+    {EXT_PRE_SHARED_KEY, sh_take_psk},
 };
 
-/* Take one extension (type t, data d) into f. An extension the client
- * never offered is refused (unsupported_extension, RFC 9846 4.3 / 6.2), and
- * so is trailing data in a known one (decode_error, RFC 9846 4.3). */
+/* Take one extension (type t, data d) into f; trailing data in a known one
+ * is decode_error (RFC 9846 4.3). Every other type is refused as an
+ * extension the client never offered (unsupported_extension, RFC 9846 4.3 /
+ * 6.2). shortcut: an extension the client did offer but that is not allowed
+ * in a ServerHello (e.g. ALPN) also gets 110, where 4.3 asks for
+ * illegal_parameter; the parser does not know what each client offered. */
 static int sh_ext(unsigned t, wired_span d, sh_fields* f) {
   for (usz i = 0; i < 3; i++) {
     if (sh_ext_tab[i].type == t) {
       return sh_ext_tab[i].take(d, f);
     }
   }
+  f->out->alert = 110;
   return 0;
 }
 
@@ -79,8 +102,11 @@ static int sh_hdr(wired_span block, usz q, unsigned* t, usz* dlen) {
 static usz sh_step(wired_span block, usz q, sh_fields* f) {
   unsigned t;
   usz      dlen;
-  if (!sh_hdr(block, q, &t, &dlen) ||
-      !sh_ext(t, wired_span_of(block.p + q + 4, dlen), f)) {
+  if (!sh_hdr(block, q, &t, &dlen)) {
+    f->out->alert = 50; /* overrun or a 1-3 byte tail: decode_error */
+    return 0;
+  }
+  if (!sh_ext(t, wired_span_of(block.p + q + 4, dlen), f)) {
     return 0;
   }
   return q + 4 + dlen;

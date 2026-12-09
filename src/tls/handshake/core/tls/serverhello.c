@@ -95,10 +95,9 @@ static int sh_take(wired_span body, serverhello_out* out, sh_fields* f) {
  * it into *f (pub/version/pub_cap/x25519_only already set by the caller). */
 static int sh_parse(wired_span buf, serverhello_out* out, sh_fields* f) {
   usz body_len;
-  f->version        = &out->version;
-  f->psk_selected   = &out->psk_selected;
   out->version      = 0; /* absent supported_versions must not read as 1.3 */
   out->psk_selected = 0;
+  out->alert        = 47; /* illegal_parameter unless the walk says more */
   if (!is_server_hello(buf, &body_len)) {
     return 0;
   }
@@ -107,13 +106,13 @@ static int sh_parse(wired_span buf, serverhello_out* out, sh_fields* f) {
 
 int tls_parse_server_hello(
     wired_span buf, u8 server_pub[32], serverhello_out* out) {
-  sh_fields f = {server_pub, 0, 0, 32, 0, 1, 0};
+  sh_fields f = {server_pub, out, 0, 32, 0, 1};
   return sh_parse(buf, out, &f);
 }
 
 int tls_parse_server_hello_group(
     wired_span buf, u8 server_pub[65], u16* group, serverhello_out* out) {
-  sh_fields f = {server_pub, 0, 0, 65, 0, 0, 0};
+  sh_fields f = {server_pub, out, 0, 65, 0, 0};
   if (!sh_parse(buf, out, &f)) {
     return 0;
   }

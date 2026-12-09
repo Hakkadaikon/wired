@@ -9,7 +9,6 @@ static int ch_walk(const u8* b, usz q, usz end, u16 want_group, u8 pub[65]);
 static int is_client_hello(const u8* buf, usz n, usz* body_len);
 static int parse_client_hello_keyshare(
     const u8* buf, usz n, u16 want_group, u8 pub[65]);
-static int server_hello_ok(const tlsdriver* d, const u8* msg, usz n, u8* pub);
 
 /* Skip a 1-byte-length-prefixed vector at p (session_id, compression).
  * p==0 propagates as overrun. p with need more bytes still available is kept;
@@ -95,6 +94,18 @@ static int parse_client_hello_keyshare(
   return ch_walk(buf + 4, exts + 2, exts + 2 + blen, want_group, pub);
 }
 
+/* A parsed ServerHello's alert, 0 when accepted. This client never offers
+ * a PSK, so a pre_shared_key is an extension it did not send
+ * (unsupported_extension 110, RFC 9846 4.3 / 6.2); a group other than ours
+ * is illegal_parameter (47). */
+static u8 server_hello_fields_alert(
+    const tlsdriver* d, const serverhello_out* sh, u16 got_group) {
+  if (sh->psk_selected) {
+    return 110;
+  }
+  return got_group == d->group ? 0 : 47;
+}
+
 /* RFC 8446 4.1.3/4.1.4/4.2.1: the ServerHello carries our group's key_share,
  * selects TLS 1.3 and bears no downgrade sentinel (tls_parse_server_hello_
  * group enforces the latter two). A HelloRetryRequest (told apart by its
@@ -102,29 +113,32 @@ static int parse_client_hello_keyshare(
  * one group and always sends its share, so any HRR steers it to a group it
  * never advertised or already shared -- both illegal_parameter (4.1.4) --
  * and there is no second-ClientHello path (see client.h). */
-static int server_hello_ok(const tlsdriver* d, const u8* msg, usz n, u8* pub) {
+static u8 server_hello_alert(
+    const tlsdriver* d, const u8* msg, usz n, u8* pub) {
   serverhello_out sh;
   u16             got_group;
   if (hrr_is_hello_retry(msg, n)) {
-    return 0;
+    return 47;
   }
   if (!tls_parse_server_hello_group(
           wired_span_of(msg, n), pub, &got_group, &sh)) {
-    return 0;
+    return sh.alert;
   }
-  return got_group == d->group;
+  return server_hello_fields_alert(d, &sh, got_group);
 }
 
 /* Take the peer's key_share: ServerHello on the client, ClientHello on the
- * server. Returns 1 on success; a rejected ServerHello records the
- * illegal_parameter (47) abort in d->last_error (RFC 8446 4.1.3/4.2.1). */
+ * server. Returns 1 on success; a rejected ServerHello records its alert
+ * (the parser's, else illegal_parameter 47) in d->last_error. */
 int tlsdriver_peer_keyshare(tlsdriver* d, const u8* msg, usz n, u8 pub[65]) {
+  u8 alert;
   if (d->is_server) {
     return parse_client_hello_keyshare(msg, n, d->group, pub);
   }
-  if (server_hello_ok(d, msg, n, pub)) {
+  alert = server_hello_alert(d, msg, n, pub);
+  if (alert == 0) {
     return 1;
   }
-  d->last_error = err_crypto(47);
+  d->last_error = err_crypto(alert);
   return 0;
 }

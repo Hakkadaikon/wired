@@ -90,7 +90,7 @@ int sdrv_find_client_tp_ext(const u8* ch, usz ch_len, wired_span* ext) {
 }
 
 int sdrv_find_client_psk_ext(const u8* ch, usz ch_len, wired_span* ext) {
-  return sdrv_find_client_ext(ch, ch_len, SDRV_PSK_EXT_TYPE, ext);
+  return sdrv_find_client_ext(ch, ch_len, EXT_PRE_SHARED_KEY, ext);
 }
 
 /* Locate any extension_type in the ClientHello by its raw code point (the

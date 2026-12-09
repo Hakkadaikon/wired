@@ -27,7 +27,8 @@ usz tls_ext_key_share(u8* buf, usz cap, u16 group, const u8* pub, usz pub_len);
 /* Read a single KeyShareEntry (group(2) + key length(2) + key) from a
  * ServerHello key_share extension_data at buf (n readable). On success sets
  * *group, copies the key into pub (up to pub_cap bytes) and sets *pub_len to
- * the key length, then returns 1. Returns 0 if truncated, n carries bytes
+ * the key length, then returns 1 (*pub_len is unspecified on failure).
+ * Returns 0 if truncated, n carries bytes
  * past the entry, the group is not recognised (x25519 or secp256r1), its key
  * length does not match the group's fixed length, or the key does not fit
  * in pub_cap. */

@@ -63,7 +63,6 @@ static int shb_key_share(
  * selected_identity (2 bytes). This SDK only ever accepts a single offered
  * identity, so the index is always 0. type(2) ext_len(2)=2
  * selected_identity(2)=0. */
-#define EXT_PRE_SHARED_KEY 0x0029
 static int shb_psk(u8* buf, usz cap, usz* off) {
   u8         ext[6];
   wired_obuf out = {buf, cap, *off};

@@ -11,19 +11,20 @@
  * single byte, so a secp256r1 reply can never overrun a 32-byte pub on the
  * x25519-only path (its klen=65 > pub_cap=32 rejects the entry outright). */
 typedef struct {
-  u8*  pub;
-  u16* version;
-  u16  group;
-  usz  pub_cap;
-  int  have_ks;
-  int  x25519_only;
-  u8*  psk_selected;
+  u8*              pub;
+  serverhello_out* out;
+  u16              group;
+  usz              pub_cap;
+  int              have_ks;
+  int              x25519_only;
 } sh_fields;
 
 /* Walk the ServerHello extensions block into *f; returns 1 iff every
  * extension is well-formed, offered (key_share, supported_versions,
  * pre_shared_key), no trailing byte follows the last one (RFC 9846 4.3), and
- * a key_share was taken. */
+ * a key_share was taken. A refusal sets f->out->alert: decode_error (50)
+ * for bad framing or trailing data, unsupported_extension (110) for any
+ * other type, illegal_parameter (47) for a refused key_share. */
 int serverhello_walk(wired_span block, sh_fields* f);
 
 #endif

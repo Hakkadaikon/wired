@@ -56,10 +56,6 @@ typedef struct {
   usz       end;
 } sdrv_ch_block;
 
-/* RFC 8446 4.2.11: locate the pre_shared_key extension (0x0029) TLV, header
- * included, if the ClientHello carries one. */
-#define SDRV_PSK_EXT_TYPE 0x0029
-
 /* RFC 8446 4.2.10: locate the early_data extension (0x002a) TLV, header
  * included, if the ClientHello carries one (the body is empty in this
  * direction -- presence alone is the signal). */

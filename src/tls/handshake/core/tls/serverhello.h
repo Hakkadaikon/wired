@@ -13,6 +13,7 @@ typedef struct {
   u16 cipher;
   u16 version;
   u8  psk_selected;
+  u8  alert;
 } serverhello_out;
 
 /* Parse the ServerHello at buf (including the 4-byte handshake header) and

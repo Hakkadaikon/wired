@@ -155,7 +155,45 @@ static void test_tlsdriver_low_order_share(void) {
   CHECK(tlsdriver_shared_secret(&cl, &ss) == 0);
 }
 
+/* The client's ServerHello (build_sh_td) with x appended after its last
+ * extension (key_share, length at sh[52..53] grown by ks_grow); returns the
+ * error the client records. */
+static u64 tlsdriver_sh_appended_error(wired_span x, u8 ks_grow) {
+  u8        priv[32] = {7}, pub[32], frame[1024], sh[512];
+  usz       n, blen;
+  tlsdriver cl;
+  wired_x25519_base(pub, priv);
+  tlsdriver_init(&cl, priv, pub, 0);
+  {
+    wired_obuf ob = obuf_of(frame, sizeof(frame));
+    CHECK(tlsdriver_client_hello(&cl, &ob) == 1);
+  }
+  n    = build_sh_td(sh, sizeof(sh), pub);
+  blen = ((usz)sh[42] << 8 | sh[43]) + x.n;
+  bytes_memcpy(sh + n, x.p, x.n);
+  sh[42] = (u8)(blen >> 8);
+  sh[43] = (u8)blen;
+  sh[53] += ks_grow;
+  hs_finish(sh, n + x.n);
+  n = wrap_crypto(frame, sizeof(frame), sh, n + x.n);
+  CHECK(tlsdriver_recv_crypto(&cl, frame, n) == 0);
+  return cl.last_error;
+}
+
+/* RFC 9846 4.3 / 6.2: this client never offers a PSK, so a ServerHello
+ * pre_shared_key is unsupported_extension (110); trailing bytes, in the
+ * block or inside key_share, are decode_error (50). */
+static void test_tlsdriver_sh_alerts(void) {
+  static const u8 psk[6] = {0x00, 0x29, 0x00, 0x02, 0x00, 0x00};
+  static const u8 z[2]   = {0, 0};
+  CHECK(
+      tlsdriver_sh_appended_error(wired_span_of(psk, 6), 0) == err_crypto(110));
+  CHECK(tlsdriver_sh_appended_error(wired_span_of(z, 2), 0) == err_crypto(50));
+  CHECK(tlsdriver_sh_appended_error(wired_span_of(z, 1), 1) == err_crypto(50));
+}
+
 void test_tlsdriver(void) {
+  test_tlsdriver_sh_alerts();
   test_tlsdriver_low_order_share();
   test_tlsdriver_real_ecdhe_agree();
   test_tlsdriver_rejects_garbage();

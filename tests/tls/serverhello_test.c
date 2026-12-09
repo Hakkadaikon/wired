@@ -175,6 +175,7 @@ static void test_serverhello_compression_nonzero(void) {
   usz             w = build_sh(buf, sizeof(buf), pub);
   buf[4 + 37]       = 1;
   CHECK(tls_parse_server_hello(wired_span_of(buf, w), got, &sh) == 0);
+  CHECK(sh.alert == 47); /* illegal_parameter */
 }
 
 /* RFC 9846 4.3: an extension the client never offered is refused. */
@@ -184,6 +185,7 @@ static void test_serverhello_unknown_ext(void) {
   serverhello_out sh;
   usz             w = build_sh(buf, sizeof(buf), pub);
   CHECK(sh_parse_appended(buf, w, wired_span_of(unknown, 4), &sh) == 0);
+  CHECK(sh.alert == 110); /* unsupported_extension */
 }
 
 /* RFC 9846 4.3.11: a ServerHello pre_shared_key is selected_identity (2
@@ -201,6 +203,7 @@ static void test_serverhello_psk_recorded(void) {
   CHECK(sh.psk_selected == 1);
   w = build_sh(buf, sizeof(buf), pub);
   CHECK(sh_parse_appended(buf, w, wired_span_of(psk3, 7), &sh) == 0);
+  CHECK(sh.alert == 50); /* decode_error */
 }
 
 /* RFC 9846 4.3: an extensions block whose length runs 2 bytes past the last
@@ -211,6 +214,37 @@ static void test_serverhello_ext_block_tail(void) {
   serverhello_out sh;
   usz             w = build_sh(buf, sizeof(buf), pub);
   CHECK(sh_parse_appended(buf, w, wired_span_of(tail, 2), &sh) == 0);
+  CHECK(sh.alert == 50);
+}
+
+/* RFC 9846 4.3: one byte past the KeyShareEntry inside key_share (the last
+ * extension, length at buf[52..53]) is trailing data, decode_error; an
+ * unknown group stays illegal_parameter. */
+static void test_serverhello_key_share_trailing(void) {
+  static const u8 one[1]  = {0};
+  u8              pub[32] = {0}, buf[256];
+  serverhello_out sh;
+  usz             w = build_sh(buf, sizeof(buf), pub);
+  buf[53] += 1;
+  CHECK(sh_parse_appended(buf, w, wired_span_of(one, 1), &sh) == 0);
+  CHECK(sh.alert == 50);
+  w               = build_sh(buf, sizeof(buf), pub);
+  buf[4 + 46 + 5] = 0x99; /* key_share group 0x0099: unknown */
+  CHECK(sh_parse_appended(buf, w, wired_span_of(one, 0), &sh) == 0);
+  CHECK(sh.alert == 47);
+}
+
+/* RFC 9846 4.3.1: a ServerHello supported_versions is selected_version (2
+ * bytes); 3 bytes is rejected (decode_error). The original extension is
+ * retyped to a pre_shared_key so the 3-byte one is the only version. */
+static void test_serverhello_versions_len(void) {
+  static const u8 sv3[7]  = {0x00, 0x2b, 0x00, 0x03, 0x03, 0x04, 0x00};
+  u8              pub[32] = {0}, buf[256];
+  serverhello_out sh;
+  usz             w = build_sh(buf, sizeof(buf), pub);
+  buf[45]           = 0x29;
+  CHECK(sh_parse_appended(buf, w, wired_span_of(sv3, 7), &sh) == 0);
+  CHECK(sh.alert == 50);
 }
 
 void test_serverhello(void) {
@@ -218,6 +252,8 @@ void test_serverhello(void) {
   test_serverhello_unknown_ext();
   test_serverhello_psk_recorded();
   test_serverhello_ext_block_tail();
+  test_serverhello_key_share_trailing();
+  test_serverhello_versions_len();
   test_server_hello_malformed_framing();
   test_server_hello_roundtrip();
   test_server_hello_wrong_type();
