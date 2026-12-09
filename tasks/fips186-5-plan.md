@@ -1,3 +1,4 @@
+closed (2026-12-10), successor: docs/features/fips186-5.md
 # FIPS 186-5 delta Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. Execution is fixed: subagent-driven, `quic-coder` implementers for `src/` (TDD), `jp-writer` for the Japanese ledger prose of Task 8, the coordinator alone wires `tests/run.c`, commits and pushes.
