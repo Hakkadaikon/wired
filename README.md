@@ -1,3 +1,5 @@
+<img width="256" height="256" alt="wired" src="https://github.com/user-attachments/assets/3029d4b0-7ba5-4dc0-9c13-a53daee74927" />
+
 # wired
 
 [English](README.en.md)
