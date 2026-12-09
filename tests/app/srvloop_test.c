@@ -8626,6 +8626,12 @@ static void test_srvloop_rxacct_reset_at_fixes_final_size(void) {
   CHECK(lpcov_rx_stream(l, 0, 8, 1) == 0); /* FIN at 9 */
   CHECK(lpcov_rx_rsat(l, 0, 7, 10, 0) == ERR_FINAL_SIZE_ERROR);
   CHECK(lpcov_rx_rsat(l, 0, 7, 9, 0) == 0);
+  l = lpcov_loop();
+  CHECK(lpcov_rx_rsat(l, 0, 7, 9, 4) == 0);
+  CHECK(lpcov_rx_stream(l, 0, 9, 0) == ERR_FINAL_SIZE_ERROR); /* byte 9 */
+  l = lpcov_loop();
+  CHECK(lpcov_rx_stream(l, 0, 8, 0) == 0); /* highest offset 9 */
+  CHECK(lpcov_rx_rsat(l, 0, 7, 8, 0) == ERR_FINAL_SIZE_ERROR);
 }
 
 /* draft-ietf-quic-reliable-stream-reset-11 5.2: a larger Reliable Size is

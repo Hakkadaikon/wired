@@ -168,7 +168,7 @@ usz srvrun_wt_reset_frames(
  * Deviation: answering STOP_SENDING, a WT data stream's RESET_STREAM_AT
  * still keeps Reliable Size = the WT header length.
  * draft-ietf-quic-reliable-stream-reset-11 5.4 only SHOULDs zero there, while
- * draft-ietf-webtrans-http3-17 4.4 MUST deliver the header that ties the stream
+ * draft-ietf-webtrans-http3-16 4.4 MUST deliver the header that ties the stream
  * to its session. */
 usz srvrun_wt_abort_reset(
     srvrun_conn* c, u64 stream_id, u64 err_code, wired_obuf* plb, usz at) {

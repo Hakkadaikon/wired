@@ -233,7 +233,7 @@
   - test: `tests/app/srvrun_wtsess_test.c` —
     `test_srvrun_wt_reset_stream_at_delivers_reset`(相手の
     RESET_STREAM_AT もリセットとして扱う。フレームは aiomoqt から取り込んだもの)
-  - evidence: エラーコードを変えるリセットは STREAM_STATE_ERROR で、最終サイズを変えるリセットは FINAL_SIZE_ERROR で接続を閉じます(draft-ietf-quic-reliable-stream-reset-11 §5.2。`test_srvloop_rxacct_reset_code_change_is_stream_state_error` と `test_srvloop_rxacct_reset_at_fixes_final_size`)。
+  - evidence: エラーコードを変えるリセットは STREAM_STATE_ERROR で、最終サイズを変えるリセットは FINAL_SIZE_ERROR で接続を閉じます(draft-ietf-quic-reliable-stream-reset-11 §5.2。`test_srvloop_rxacct_reset_code_change_is_stream_state_error` と `test_srvloop_rxacct_reset_at_fixes_final_size`)。RESET_STREAM と RESET_STREAM_AT の Final Size は接続単位のフロー制御に計上しますが、ストリーム単位の受信フロー制御の上限とはまだ比べていません(draft-ietf-quic-reliable-stream-reset-11 §4。別途追跡)。
 - [x] WTH3-040 (§4.4) WT_APPLICATION_ERROR の範囲外のエラーコードを持つ RESET_STREAM または STOP_SENDING フレームを受け取った場合、実装はそれをアプリケーションのエラーコードのないストリームのリセットとしてアプリケーションへ渡すべきである。
   - test: `tests/app/srvrun_test.c` —
     `test_srvrun_wt_reset_unmapped_delivers_no_app_error_code`

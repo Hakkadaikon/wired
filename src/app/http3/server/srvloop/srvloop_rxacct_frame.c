@@ -60,7 +60,9 @@ static u64 rxacct_stream(wired_srvloop* l, const framewalk_item* fr) {
 
 /* draft-ietf-quic-reliable-stream-reset-11 5.2: every RESET_STREAM and
  * RESET_STREAM_AT of a stream carries the same Application Error Code; the
- * first one is remembered, a later different one is STREAM_STATE_ERROR. */
+ * first one is remembered, a later different one is STREAM_STATE_ERROR.
+ * Also applied to RESET_STREAM pairs from a peer without reset_stream_at:
+ * safe, since RFC 9000 4.5/19.4 retransmits of one reset are identical. */
 static u64 rxacct_code(wired_srvloop_rxacct* e, u64 code) {
   if (e->reset_seen) {
     return e->reset_code == code ? 0 : ERR_STREAM_STATE_ERROR;
@@ -81,8 +83,12 @@ static u64 rxacct_reset_entry(
     return ERR_FINAL_SIZE_ERROR;
   }
   err = rxacct_grow(l, e, final_size, 0);
-  /* RFC 9000 21.9: data later sent on a reset stream is discarded, so its
-   * holes are no longer bytes the application can receive.
+  /* RFC 9000 21.9: data later sent on a RESET_STREAM'd stream is discarded,
+   * so its holes are no longer bytes the application can receive. For
+   * RESET_STREAM_AT the bytes below Reliable Size are still owed
+   * (draft-ietf-quic-reliable-stream-reset-11 5), but this server acts on
+   * the reset at once and drops them too (the shortcut in
+   * srvloop_reset_at_frame, dispatch_queue.c), so they are no progress.
    * shortcut: after the server sends STOP_SENDING and until the peer's
    * RESET_STREAM, fills still count as progress, up to the stream's
    * remaining credit; drop the holes there too once rxacct can tell a
