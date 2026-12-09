@@ -1,3 +1,5 @@
+closed (2026-12-09), successor: tasks/fix-plan-2026-11-20.md (section I). Progress was tracked in the SDD ledger; the step checkboxes below are the write-once plan, not a ledger.
+
 # Spec deltas, batch 1 (rsr-11, RFC 9868, RFC 9295, RFC 8813, RFC 9651) Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. Execution is fixed: subagent-driven, `quic-coder` implementers for `src/` (TDD), the coordinator alone wires `tests/run.c`, commits and pushes.
