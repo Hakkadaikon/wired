@@ -55,4 +55,32 @@ static inline void bits_shift_down(u8* m, usz nbits, usz n) {
   }
 }
 
+/* Significant bits in a nonzero octet (1..8). */
+static inline usz bits_octet_len(u8 b) {
+  usz n = 8;
+  while ((b & 0x80) == 0) {
+    b <<= 1;
+    n--;
+  }
+  return n;
+}
+
+/* Index of the first nonzero octet of p[0..n), or n if all zero. */
+static inline usz bits_be_first_nz(const u8* p, usz n) {
+  usz i = 0;
+  while (i < n && p[i] == 0) {
+    i++;
+  }
+  return i;
+}
+
+/* Bit length of the big-endian integer p[0..n). 0 if it is zero. */
+static inline usz bits_be_len(const u8* p, usz n) {
+  usz i = bits_be_first_nz(p, n);
+  if (i == n) {
+    return 0;
+  }
+  return (n - i - 1) * 8 + bits_octet_len(p[i]);
+}
+
 #endif

@@ -1,39 +1,12 @@
 #include "crypto/asymmetric/rsa/rsa_pss_verify.h"
 
+#include "common/bytes/util/bits.h"
 #include "crypto/asymmetric/bignum/modexp.h"
 #include "crypto/asymmetric/rsa/pss.h"
 #include "crypto/asymmetric/rsa/rsa_verify.h"
 #include "crypto/symmetric/hash/hash/sha256.h"
 
 #define RSA_PSS_MAX ((usz)BN_LIMBS * 8)
-
-/* Significant bits in a nonzero octet (1..8). */
-static usz rsa_byte_bits(u8 b) {
-  usz n = 8;
-  while ((b & 0x80) == 0) {
-    b <<= 1;
-    n--;
-  }
-  return n;
-}
-
-/* Index of the first nonzero octet, or n_len if all zero. */
-static usz rsa_first_nonzero(const u8* n, usz n_len) {
-  usz i = 0;
-  while (i < n_len && n[i] == 0) {
-    i++;
-  }
-  return i;
-}
-
-/* Bit length of a big-endian integer n[0..n_len). 0 if n is zero. */
-static usz rsa_modbits(const u8* n, usz n_len) {
-  usz i = rsa_first_nonzero(n, n_len);
-  if (i == n_len) {
-    return 0;
-  }
-  return (n_len - i - 1) * 8 + rsa_byte_bits(n[i]);
-}
 
 /* e = 65537 (RFC 8017 common public exponent). */
 static void pss_e_f4(bn* e) {
@@ -81,7 +54,7 @@ static int rsa_recover_em(wired_span n, wired_span sig, u8* buf, usz em_len) {
 
 /* RFC 8017 8.1.2 step 1 note: emBits = modBits - 1 (0 for a zero modulus). */
 static usz rsa_em_bits(const u8* n, usz n_len) {
-  usz mod_bits = rsa_modbits(n, n_len);
+  usz mod_bits = bits_be_len(n, n_len);
   return mod_bits ? mod_bits - 1 : 0;
 }
 

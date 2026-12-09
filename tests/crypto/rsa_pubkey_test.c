@@ -78,7 +78,8 @@ static void test_rsa_pubkey_extract(void) {
   CHECK(e.n == 3 && e.p[0] == 0x01 && e.p[2] == 0x01);
 }
 
-/* RFC 8017 3.1 floor: a 2040-bit modulus is rejected, 2048 bits accepted. */
+/* SP 800-131A Rev. 2 floor: a 2040-bit modulus is rejected, 2048 bits
+ * accepted. */
 static void test_rsa_pubkey_min_n(void) {
   u8         nv[257], key[600];
   wired_span n, e;
@@ -87,6 +88,35 @@ static void test_rsa_pubkey_min_n(void) {
   CHECK(x509_rsa_pubkey(wired_span_of(key, klen), &n, &e) == 0);
   klen = rpk_key(key, nv, rpk_padded_n(nv, 256), rpk_e_f4, sizeof(rpk_e_f4));
   CHECK(x509_rsa_pubkey(wired_span_of(key, klen), &n, &e) == 1);
+}
+
+/* Result of x509_rsa_pubkey on an odd unpadded modulus of `len` octets whose
+ * top octet is `top` (below 0x80, so no sign pad). */
+static int rpk_top_ok(u8 top, usz len) {
+  u8         nv[257], key[600];
+  wired_span n, e;
+  nv[0] = top;
+  for (usz i = 1; i < len; i++) {
+    nv[i] = 0xaa;
+  }
+  nv[len - 1] = 0x01; /* odd */
+  return x509_rsa_pubkey(
+      wired_span_of(key, rpk_key(key, nv, len, rpk_e_f4, sizeof(rpk_e_f4))), &n,
+      &e);
+}
+
+/* SP 800-131A Rev. 2 Table 2: the floor is counted in bits, not octets. 256
+ * octets carry 2047 bits under top 0x7f and 2041 under top 0x01 (rejected);
+ * 2048 bits (top 0xc1) and 2049 bits (257 octets, top 0x01) are accepted. */
+static void test_rsa_pubkey_min_bits(void) {
+  u8         nv[257], key[600];
+  wired_span n, e;
+  usz        klen;
+  CHECK(rpk_top_ok(0x7f, 256) == 0);
+  CHECK(rpk_top_ok(0x01, 256) == 0);
+  klen = rpk_key(key, nv, rpk_padded_n(nv, 256), rpk_e_f4, sizeof(rpk_e_f4));
+  CHECK(x509_rsa_pubkey(wired_span_of(key, klen), &n, &e) == 1);
+  CHECK(rpk_top_ok(0x01, 257) == 1);
 }
 
 /* An even modulus cannot be a product of odd primes: rejected. */
@@ -176,6 +206,7 @@ void test_rsa_pubkey(void) {
   test_rsa_pubkey_wrong_tags();
   test_rsa_pubkey_extract();
   test_rsa_pubkey_min_n();
+  test_rsa_pubkey_min_bits();
   test_rsa_pubkey_even_n();
   test_rsa_pubkey_noncanon_n();
   test_rsa_pubkey_e_min();

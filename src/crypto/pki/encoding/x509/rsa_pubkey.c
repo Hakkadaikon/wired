@@ -1,5 +1,6 @@
 #include "crypto/pki/encoding/x509/rsa_pubkey.h"
 
+#include "common/bytes/util/bits.h"
 #include "crypto/pki/encoding/asn1/der.h"
 #include "crypto/pki/encoding/asn1/derseq.h"
 
@@ -43,9 +44,10 @@ static int into_rsa_seq(wired_span key, derseq* c) {
   return 1;
 }
 
-/* RFC 8017 3.1 floor: a modulus under 2048 bits is factorable at practical
- * cost and is rejected. */
-#define RSA_PUBKEY_MIN_N 256
+/* SP 800-131A Rev. 2 Table 2: len(n) >= 2048 for verification (1024..2047 is
+ * legacy use, not accepted); an even bit length is a key-generation rule
+ * (FIPS 186-5 5.1), not checked here. */
+#define RSA_PUBKEY_MIN_BITS 2048
 
 /* X.690 8.3.2 canonical leading octet (no redundant zero after the one sign
  * pad) and an odd low octet. Caller guarantees a non-empty value. */
@@ -55,7 +57,7 @@ static int rpk_canon_odd(wired_span v) {
 
 /* n is canonical, odd (a product of odd primes), and >= 2048 bits. */
 static int rpk_n_valid(wired_span n) {
-  return n.n >= RSA_PUBKEY_MIN_N && rpk_canon_odd(n);
+  return bits_be_len(n.p, n.n) >= RSA_PUBKEY_MIN_BITS && rpk_canon_odd(n);
 }
 
 /* RFC 8017 3.1. e >= 3 (a single octet of 0, 1, or 2 is rejected). */

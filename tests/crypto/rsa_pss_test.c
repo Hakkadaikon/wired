@@ -1,3 +1,4 @@
+#include "common/bytes/util/bits.h"
 #include "common/bytes/util/bytes.h"
 #include "crypto/asymmetric/rsa/pss.h"
 #include "crypto/asymmetric/rsa/rsa_pss_verify.h"
@@ -133,12 +134,12 @@ static void test_rsa_pss_sizes(void) {
           &big, (wired_span){pssv_big, 513}, (wired_span){pss_hash, 32}) == 0);
 }
 
-/* RFC 8017 8.1.2: modBits of a modulus with leading zero octets and a short
- * top octet, and of the all-zero modulus. */
+/* RFC 8017 8.1.2: modBits via bits_be_len, of a modulus with leading zero
+ * octets and a short top octet, and of the all-zero modulus. */
 static void test_rsa_pss_modbits(void) {
   static const u8 n9[3] = {0x00, 0x01, 0xff}, n0[2] = {0};
-  CHECK(rsa_modbits(n9, 3) == 9);
-  CHECK(rsa_modbits(n0, 2) == 0);
+  CHECK(bits_be_len(n9, 3) == 9);
+  CHECK(bits_be_len(n0, 2) == 0);
 }
 
 /* The RSA-2048 root of psschain_golden.h. */
