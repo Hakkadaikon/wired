@@ -95,7 +95,49 @@ static void test_p384_point_infinity_ops(void) {
   CHECK(fp384_eq(r.y, p384_g.y) == 1);
 }
 
+static void pp_hb48(const char* hex, u8 out[48]) {
+  for (int i = 0; i < 48; i++) {
+    u8 hi = (u8)hex[2 * i], lo = (u8)hex[2 * i + 1];
+    out[i] = (u8)(((hi <= '9' ? hi - '0' : hi - 'a' + 10) << 4) |
+                  (lo <= '9' ? lo - '0' : lo - 'a' + 10));
+  }
+}
+
+static int pp_on_curve_hex(const char* xh, const char* yh) {
+  u8          xb[48], yb[48];
+  ec_point384 q = {{0}, {0}, 0};
+  pp_hb48(xh, xb);
+  pp_hb48(yh, yb);
+  fp384_from_be(q.x, xb);
+  fp384_from_be(q.y, yb);
+  return p384_point_on_curve(&q);
+}
+
+/* SP 800-186 D.1.1.1: both coordinates of Q lie in [0, p-1]. */
+static void test_p384_on_curve_coord_range(void) {
+  static const char zero[] =
+      "000000000000000000000000000000000000000000000000"
+      "000000000000000000000000000000000000000000000000";
+  static const char p[] =
+      "ffffffffffffffffffffffffffffffffffffffffffffffff"
+      "fffffffffffffffeffffffff0000000000000000ffffffff";
+  static const char pm1[] =
+      "ffffffffffffffffffffffffffffffffffffffffffffffff"
+      "fffffffffffffffeffffffff0000000000000000fffffffe";
+  static const char y0[] =
+      "c306610fb0ae5a159cf45c06069f22a6c5eb3641c602d42d"
+      "ea2c4b4f75550793406d80d2b91ad54f9048bd487af1ade1";
+  static const char y1[] =
+      "8cdeadbbd04911a3c1931e26df3fa6439dca9c7eb286fbd4"
+      "6fc319f0e2bb780232baf57825fc0c1912ada2fefe84024c";
+  CHECK(pp_on_curve_hex(zero, y0) == 1);
+  CHECK(pp_on_curve_hex(p, y0) == 0); /* x = p aliases x = 0 */
+  CHECK(pp_on_curve_hex(pm1, y1) == 1);
+  CHECK(pp_on_curve_hex(zero, p) == 0);
+}
+
 void test_p384_point(void) {
+  test_p384_on_curve_coord_range();
   test_p384_g_on_curve();
   test_p384_scalar();
   test_p384_order();

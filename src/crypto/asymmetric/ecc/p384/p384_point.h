@@ -16,7 +16,8 @@ extern const ec_point384 p384_g; /* base point G */
 
 void p384_point_set(ec_point384* r, const ec_point384* p);
 
-/* 1 if p satisfies the curve equation (or is infinity), else 0. */
+/* 1 if p is infinity, or both coordinates are below p and satisfy the curve
+ * equation, else 0. */
 int p384_point_on_curve(const ec_point384* p);
 
 /* r = p + q (affine, all mod p). */

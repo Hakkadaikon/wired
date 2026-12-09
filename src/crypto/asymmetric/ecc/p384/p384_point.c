@@ -31,11 +31,16 @@ static void p384pt_rhs_lhs(p384_fe lhs, p384_fe rhs, const ec_point384* p) {
   fp384_add(rhs, (fp384ab){rhs, p384_b}, p384_p);
 }
 
+/* SP 800-186 D.1.1.1: both coordinates lie in [0, p-1]. */
+static int p384pt_in_field(const ec_point384* p) {
+  return fp384_lt(p->x, p384_p) && fp384_lt(p->y, p384_p);
+}
+
 int p384_point_on_curve(const ec_point384* p) {
   p384_fe lhs, rhs;
   if (p->inf) {
     return 1;
   }
   p384pt_rhs_lhs(lhs, rhs, p);
-  return fp384_eq(lhs, rhs);
+  return p384pt_in_field(p) && fp384_eq(lhs, rhs);
 }
