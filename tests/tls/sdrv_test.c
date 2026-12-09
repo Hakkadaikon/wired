@@ -4231,23 +4231,27 @@ static usz sdrv_test_flight_of(sdrv* s, const u8* ch, usz n, u8* sh, u8* fl) {
   return fl_ob.len;
 }
 
-/* RFC 8446 4.1.2 / 4.2.1: with supported_versions present,
- * legacy_version (the first two body bytes, ch[4..5]) plays no part --
- * 0x0300, 0x0304 and 0xffff all negotiate TLS 1.3: the ServerHello carries
- * legacy_version 0x0303 and supported_versions selected_version 0x0304. */
-static void test_sdrv_ch_legacy_version_ignored(void) {
-  static const u16 vers[] = {0x0300, 0x0304, 0xffff};
+/* RFC 9846 4.2.2: a legacy_version (ch[4..5]) other than 0x0303 aborts
+ * with protocol_version (alert 70). The 0x0303 control still negotiates
+ * TLS 1.3 from supported_versions (RFC 9846 4.3.1): the ServerHello carries
+ * legacy_version 0x0303 and selected_version 0x0304. */
+static void test_sdrv_ch_legacy_version_not_0303_rejected(void) {
+  static const u16 vers[] = {0x0300, 0x0301, 0x0302, 0x0304, 0xffff};
+  sdrv             s;
+  u8               ch[600], sh[256], fl[2048];
+  usz              n;
+  wired_span       sv;
   for (usz i = 0; i < sizeof vers / sizeof *vers; i++) {
-    sdrv       s;
-    u8         ch[600], sh[256], fl[2048];
-    usz        n = sdrv_test_ch_setup(&s, ch, sizeof ch);
-    wired_span sv;
+    n = sdrv_test_ch_setup(&s, ch, sizeof ch);
     be_put_be16(ch + 4, vers[i]);
-    sdrv_test_flight_of(&s, ch, n, sh, fl);
-    CHECK(sh[4] == 0x03 && sh[5] == 0x03);
-    sv = sdrv_test_ext_data(sdrv_test_sh_exts(sh), 0x002b);
-    CHECK(sv.n == 2 && sv.p[0] == 0x03 && sv.p[1] == 0x04);
+    CHECK(sdrv_test_ch_error(&s, ch, n) == err_crypto(70));
   }
+  n = sdrv_test_ch_setup(&s, ch, sizeof ch);
+  CHECK(ch[4] == 0x03 && ch[5] == 0x03);
+  sdrv_test_flight_of(&s, ch, n, sh, fl);
+  CHECK(sh[4] == 0x03 && sh[5] == 0x03);
+  sv = sdrv_test_ext_data(sdrv_test_sh_exts(sh), 0x002b);
+  CHECK(sv.n == 2 && sv.p[0] == 0x03 && sv.p[1] == 0x04);
 }
 
 /* RFC 8446 4.1.2: legacy_session_id<0..32>. A ClientHello with a
@@ -4842,7 +4846,7 @@ void test_sdrv(void) {
   }
   test_sdrv_bad_binder_not_recorded_in_seen();
   test_sdrv_ch_no_common_group_handshake_failure();
-  test_sdrv_ch_legacy_version_ignored();
+  test_sdrv_ch_legacy_version_not_0303_rejected();
   test_sdrv_ch_session_id_overlong_rejected();
   test_sdrv_full_handshake_ext_sets();
   test_sdrv_psk_handshake_ext_sets();

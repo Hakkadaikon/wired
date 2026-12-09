@@ -5,8 +5,11 @@
 #include "common/platform/sys/syscall.h"
 
 /* RFC 8446 4.1.2: 1 if the ClientHello ch_msg (len bytes) carries exactly
- * the single null compression method (0x01 0x00), 0 otherwise (legacy_version
- * is ignored by a TLS 1.3 server, 4.2.1). */
+ * the single null compression method (0x01 0x00), 0 otherwise. */
 int legacy_compression_ok(const u8* ch_msg, usz len);
+
+/* RFC 9846 4.2.2, Appendix E.5: 1 if the ClientHello ch_msg (len bytes)
+ * carries legacy_version 0x0303, 0 otherwise or when it is malformed. */
+int legacy_ch_version_ok(const u8* ch_msg, usz len);
 
 #endif

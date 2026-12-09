@@ -80,9 +80,10 @@ static int sdrv_ch_reject_illegal_ext(sdrv* s, const u8* ch_msg, usz ch_len) {
   return 0;
 }
 
-/* RFC 8446 4.1.2/4.2.1: the client's offered protocol version is decided
- * solely from supported_versions (legacy_version and any unknown version
- * entries are ignored); TLS 1.3 must be among the offered versions. Sets
+/* RFC 9846 4.3.1: the client's offered protocol version is decided from
+ * supported_versions (unknown version entries are ignored); TLS 1.3 must be
+ * among the offered versions. legacy_version must be 0x0303 (RFC 9846
+ * 4.2.2), checked by sdrv_ch_require_legacy_version. Sets
  * s->last_error (protocol_version, alert 70) and returns 0 if absent or
  * TLS 1.3 is not offered. */
 static int sdrv_ch_require_version(sdrv* s, const u8* ch_msg, usz ch_len) {
@@ -232,6 +233,7 @@ int sdrv_ch_after_gate(sdrv* s, const u8* ch_msg, usz ch_len) {
 
 const sdrv_ch_gate SDRV_CH_GATES[] = {
     sdrv_ch_require_decodable,
+    sdrv_ch_require_legacy_version,
     sdrv_ch_require_null_compression,
     sdrv_ch_require_ext_shapes,
     sdrv_ch_require_psk_shape,

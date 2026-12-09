@@ -77,6 +77,15 @@ int sdrv_ch_require_decodable(sdrv* s, const u8* ch_msg, usz ch_len) {
   return sdrv_ch_reject(s, alert);
 }
 
+/* RFC 9846 4.2.2, Appendix E.5: a ClientHello whose legacy_version is not
+ * 0x0303 aborts the handshake with protocol_version. */
+int sdrv_ch_require_legacy_version(sdrv* s, const u8* ch_msg, usz ch_len) {
+  if (legacy_ch_version_ok(ch_msg, ch_len)) {
+    return 1;
+  }
+  return sdrv_ch_reject(s, 70);
+}
+
 /* RFC 8446 4.1.2: legacy_compression_methods "MUST contain exactly one
  * byte, set to zero" -- otherwise illegal_parameter. */
 int sdrv_ch_require_null_compression(sdrv* s, const u8* ch_msg, usz ch_len) {

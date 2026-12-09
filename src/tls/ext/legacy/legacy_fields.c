@@ -57,3 +57,14 @@ int legacy_compression_ok(const u8* ch_msg, usz len) {
   return b != 0 && comp_offset(b, body_len, &p) &&
          comp_is_null_only(b, body_len, p);
 }
+
+/* RFC 9846 4.2.2: legacy_version MUST be 0x0303 (also Appendix E.5). */
+static int legacy_ver_is_0303(const u8* b, usz n) {
+  return n >= 2 && b[0] == 3 && b[1] == 3;
+}
+
+int legacy_ch_version_ok(const u8* ch_msg, usz len) {
+  usz       body_len;
+  const u8* b = ch_body(ch_msg, len, &body_len);
+  return b != 0 && legacy_ver_is_0303(b, body_len);
+}

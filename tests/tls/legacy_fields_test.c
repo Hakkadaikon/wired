@@ -84,7 +84,25 @@ static void test_legacy_cut_bodies(void) {
   }
 }
 
+/* RFC 9846 4.2.2: only legacy_version 0x0303 is acceptable; any other
+ * value, or a body too short to carry it, is not. */
+static void test_legacy_ch_version_only_0303(void) {
+  static const u16 bad[] = {0x0300, 0x0301, 0x0302, 0x0304, 0xffff};
+  u8               buf[256];
+  u8               comp[1] = {0};
+  usz              w       = legacy_build_ch(buf, 0x0303, 0, comp, 1);
+  CHECK(legacy_ch_version_ok(buf, w) == 1);
+  for (usz i = 0; i < sizeof bad / sizeof *bad; i++) {
+    w = legacy_build_ch(buf, bad[i], 0, comp, 1);
+    CHECK(legacy_ch_version_ok(buf, w) == 0);
+  }
+  legacy_build_ch(buf, 0x0303, 0, comp, 1);
+  hs_finish(buf, 5);
+  CHECK(legacy_ch_version_ok(buf, 5) == 0);
+}
+
 void test_legacy_fields(void) {
+  test_legacy_ch_version_only_0303();
   test_legacy_cut_bodies();
   test_legacy_compression_null_only();
   test_legacy_compression_nonnull();
