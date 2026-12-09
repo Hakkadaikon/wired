@@ -21,7 +21,7 @@ static int ip_names_match(wired_span gn, wired_span want) {
   return 0;
 }
 
-/* RFC 5280 4.2.1.6 / RFC 9525 6.2, 6.4 / RFC 2818 3.1: an IP-literal hostname
+/* RFC 5280 4.2.1.6 / RFC 9525 6.2, 6.4 / RFC 9110 4.3.5: an IP-literal hostname
  * is matched against a certificate's iPAddress SAN entries only -- no
  * dNSName fallback, so a certificate without a SAN never matches. */
 static int ip_san_matches(wired_span tbs, wired_span want) {
@@ -38,7 +38,7 @@ static int dns_san_matches(wired_span tbs, wired_span hostname) {
 
 /* RFC 9525 6.4: a reference identity holding a ':' is an IPv6 address (no
  * DNS name has one), compared with 16-octet iPAddress entries only; one
- * that does not parse (an RFC 6874 zone ID included) matches nothing. */
+ * that does not parse (an RFC 9844 3 zone ID included) matches nothing. */
 static int ipv6_san_matches(wired_span tbs, wired_span hostname) {
   u8 ip[SAN_IPV6_LEN];
   return iptext_v6_parse(hostname, ip) &&

@@ -24,7 +24,7 @@ i64 tcpc_open(const sockaddr* sa, u16 family) {
   return fd;
 }
 
-/* RFC 793 is silent here; Linux connect(2): once the socket is writable
+/* RFC 9293 is silent here; Linux connect(2): once the socket is writable
  * the outcome is SO_ERROR (0 = connected). */
 int tcpc_ready(i64 fd) {
   pollfd p   = {(i32)fd, POLLOUT, 0};

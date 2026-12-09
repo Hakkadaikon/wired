@@ -51,7 +51,7 @@ static int iptext6_full(wired_span s, u8 out[IPTEXT_V6_LEN]) {
 
 /* RFC 4291 2.2 text -> 16 octets. Accepts any of its forms (RFC 5952
  * canonical form is not required on input). Brackets (RFC 3986 3.2.2) are
- * the caller's to strip; an RFC 6874 zone ID ("%25...") is rejected, since
+ * the caller's to strip; an RFC 9844 3 zone ID ("%25...") is rejected, since
  * a zone is local to its host and no iPAddress entry can carry one. */
 int iptext_v6_parse(wired_span host, u8 out[IPTEXT_V6_LEN]) {
   usz dc = iptext6_dcolon(host);
