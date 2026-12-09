@@ -1,5 +1,6 @@
 #include "crypto/asymmetric/ecc/p256/p256_ecdhe.h"
 
+#include "common/bytes/util/bytes.h"
 #include "common/platform/rng/rng.h"
 
 /* FIPS 186-5 A.2.2: a candidate is a valid private key iff 0 < cand < n. */
@@ -8,6 +9,7 @@ int p256_keygen_accept(const u8 cand[32]) {
   int     ok;
   p256_fp_from_be(v, cand);
   ok = p256_scalar_in_range(v);
+  bytes_wipe64(v, sizeof v);
   p256_ct_public(&ok, sizeof ok);
   return ok;
 }
