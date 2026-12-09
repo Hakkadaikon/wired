@@ -44,4 +44,20 @@ int tls_ext_key_share_parse(
 int tls_ext_key_share_scan(
     const u8* buf, usz n, u16 want_group, u8* pub, usz* pub_len, usz pub_cap);
 
+/* RFC 9846 4.3.8: 1 if the ClientHello key_share extension_data at buf (n
+ * readable; client_shares length, then KeyShareEntry values) lists an entry
+ * for group, at any key length -- whether that key is valid for the group
+ * is judged when it is taken. 0 if absent or a length field overruns n. */
+int tls_ext_key_share_offers(const u8* buf, usz n, u16 group);
+
+/* RFC 9846 4.3.8: "Clients MUST NOT offer any KeyShareEntry values for
+ * groups not listed in the client's supported_groups extension." 0 when
+ * the key_share extension_data at buf (n readable) holds a usable share
+ * (x25519 with 32 bytes, secp256r1 with 65) for a group the
+ * supported_groups extension `groups` (header included) does not list;
+ * 1 otherwise. Entries the server could never take (unknown group, wrong
+ * key length) are not judged here, and an overrunning client_shares
+ * length is left to the shape checks. */
+int tls_ext_key_share_listed(const u8* buf, usz n, wired_span groups);
+
 #endif

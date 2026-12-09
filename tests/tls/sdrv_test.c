@@ -5,9 +5,11 @@
 #include "app/datagram/datagram/datagram.h"
 #include "app/http3/server/srvboot/srvboot_impl.h"
 #include "ch_cookie.h"
+#include "ch_groups.h"
 #include "common/bytes/util/be.h"
 #include "common/diag/error/error.h"
 #include "common/platform/clock/clock.h"
+#include "crypto/asymmetric/ecc/p256/p256_ecdhe.h"
 #include "crypto/asymmetric/ecc/p256/p256_field.h"
 #include "crypto/pki/encoding/x509/ec_pubkey.h"
 #include "crypto/pki/encoding/x509/spki.h"
@@ -3995,6 +3997,18 @@ static void test_sdrv_ch_dup_group_rejected(void) {
   }
 }
 
+/* The selected_group of the HelloRetryRequest sdrv_build_hrr writes:
+ * header 4 + version 2 + random 32 + session_id 1 + suite 2 + compression
+ * 1 + extensions length 2 + supported_versions 6 puts key_share's type at
+ * 50 and its selected_group at 54. */
+static u16 sdrv_test_hrr_group(sdrv* s) {
+  u8         hrr[256];
+  wired_obuf hob = obuf_of(hrr, sizeof hrr);
+  CHECK(sdrv_build_hrr(s, &hob) == 1);
+  CHECK(be_get_be16(hrr + 50) == EXT_KEY_SHARE);
+  return be_get_be16(hrr + 54);
+}
+
 /* RFC 8446 4.2.8 (#76, 8446-109): an x25519 share whose group the client's
  * supported_groups does not list (relabelled to secp256r1 at its single
  * entry, offset +6) is illegal_parameter -- the server never answers in an
@@ -4005,6 +4019,63 @@ static void test_sdrv_ch_share_outside_groups_rejected(void) {
   usz  n = sdrv_test_ch_setup(&s, ch, sizeof ch);
   be_put_be16(ch + SDRV_TEST_GROUPS_TYPE_OFF + 6, GROUP_SECP256R1);
   CHECK(sdrv_test_ch_error(&s, ch, n) == err_crypto(47));
+}
+
+/* RFC 9846 4.3.8: supported_groups [secp256r1, x25519] with only an x25519
+ * share -- the client's first group has no share, so the server answers
+ * with a HelloRetryRequest for secp256r1 instead of taking the x25519 one. */
+static void test_sdrv_ch_group_preference_hrr(void) {
+  sdrv s;
+  u8   ch[600];
+  usz  n = sdrv_test_ch_setup(&s, ch, sizeof ch);
+  n      = test_ch_two_groups(ch, n, GROUP_SECP256R1, GROUP_X25519);
+  CHECK(sdrv_test_ch_error(&s, ch, n) == 0);
+  CHECK(sdrv_hrr_pending(&s) == 1);
+  CHECK(sdrv_test_hrr_group(&s) == GROUP_SECP256R1);
+}
+
+/* A ClientHello whose single group and key_share are secp256r1, with key a
+ * fresh valid SEC1 uncompressed point; returns its length. */
+static usz sdrv_test_p256_ch(u8* ch, usz cap) {
+  u8         priv[32], pub[65], rnd[32] = {0};
+  wired_obuf ob = obuf_of(ch, cap);
+  CHECK(p256_keygen(priv));
+  CHECK(p256_pubkey_encode(pub, priv));
+  CHECK(tls_client_hello_group(
+      &(clienthello_group_in){
+          rnd, pub, wired_span_of(0, 0), wired_span_of(0, 0), GROUP_SECP256R1,
+          65},
+      &ob));
+  return ob.len;
+}
+
+/* RFC 9846 4.3.8: supported_groups [x25519, secp256r1] with only a valid
+ * secp256r1 share -- the server used to take that share in one round trip;
+ * it now asks for x25519, the client's first choice. */
+static void test_sdrv_ch_group_preference_x25519_first(void) {
+  sdrv s;
+  u8   ch[600];
+  usz  n = sdrv_test_p256_ch(ch, sizeof ch);
+  n      = test_ch_two_groups(ch, n, GROUP_X25519, GROUP_SECP256R1);
+  sdrv_test_init_any(&s);
+  CHECK(sdrv_test_ch_error(&s, ch, n) == 0);
+  CHECK(sdrv_hrr_pending(&s) == 1);
+  CHECK(sdrv_test_hrr_group(&s) == GROUP_X25519);
+}
+
+/* RFC 9846 4.3.8.2: a secp256r1 share whose first byte is 0x05, not the
+ * SEC1 uncompressed-point form 0x04, is illegal_parameter -- no HRR. The
+ * key starts after key_share's type 2, len 2, list len 2, group 2, key len
+ * 2. */
+static void test_sdrv_ch_invalid_share_illegal_parameter(void) {
+  sdrv s;
+  u8   ch[600];
+  usz  n = sdrv_test_p256_ch(ch, sizeof ch);
+  CHECK(ch[SDRV_TEST_KEYSHARE_TYPE_OFF + 10] == 0x04);
+  ch[SDRV_TEST_KEYSHARE_TYPE_OFF + 10] = 0x05;
+  sdrv_test_init_any(&s);
+  CHECK(sdrv_test_ch_error(&s, ch, n) == err_crypto(47));
+  CHECK(sdrv_hrr_pending(&s) == 0);
 }
 
 /* RFC 8446 Appendix E.5 (#77): 0-RTT stays off until the application
@@ -4682,6 +4753,9 @@ void test_sdrv(void) {
   test_sdrv_ch_versions_unknown_ignored();
   test_sdrv_ch_groups_without_key_share_rejected();
   test_sdrv_ch_share_outside_groups_rejected();
+  test_sdrv_ch_group_preference_hrr();
+  test_sdrv_ch_group_preference_x25519_first();
+  test_sdrv_ch_invalid_share_illegal_parameter();
   test_sdrv_ch_dup_group_rejected();
   test_sdrv_raw_alpn_selected();
   test_sdrv_no_alpn_match_is_0x178();

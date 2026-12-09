@@ -2,6 +2,7 @@
 
 #include "common/bytes/util/be.h"
 #include "common/bytes/util/bytes.h"
+#include "tls/handshake/core/tls/ext_algs.h"
 
 /* RFC 8446 4.2.8: type(2) ext_len(2) shares_len(2) group(2) ke_len(2) key. */
 
@@ -123,6 +124,51 @@ static int ks_find_group(
     *off += 4 + be_get_be16(buf + *off + 2);
   }
   return 0;
+}
+
+/* A test on one fitting KeyShareEntry at e; ctx is the test's argument. */
+typedef int (*ks_entry_test)(const u8* e, const void* ctx);
+
+/* Walk the fitting KeyShareEntry values in buf[off..end) for one that
+ * passes t; 1 if found. */
+static int ks_seek(
+    const u8* buf, usz off, usz end, ks_entry_test t, const void* ctx) {
+  while (ks_entry_fits(buf + off, end - off)) {
+    if (t(buf + off, ctx)) {
+      return 1;
+    }
+    off += 4 + be_get_be16(buf + off + 2);
+  }
+  return 0;
+}
+
+/* Some entry of the client_shares list at buf (n readable) passes t; 0 if
+ * none does or the list length overruns n. */
+static int ks_any(const u8* buf, usz n, ks_entry_test t, const void* ctx) {
+  usz list;
+  return ks_list_len(buf, n, &list) && ks_seek(buf, 2, 2 + list, t, ctx);
+}
+
+/* The entry names group *want, at any key length. */
+static int ks_is_group(const u8* e, const void* want) {
+  return be_get_be16(e) == *(const u16*)want;
+}
+
+/* The entry is a usable share (an implemented group with that group's key
+ * length) for a group the supported_groups extension *groups omits. */
+static int ks_unlisted(const u8* e, const void* groups) {
+  const wired_span* gs   = groups;
+  usz               klen = group_key_len(be_get_be16(e));
+  return klen != 0 && be_get_be16(e + 2) == klen &&
+         !tls_ext_groups_has(gs->p, gs->n, be_get_be16(e));
+}
+
+int tls_ext_key_share_offers(const u8* buf, usz n, u16 group) {
+  return ks_any(buf, n, ks_is_group, &group);
+}
+
+int tls_ext_key_share_listed(const u8* buf, usz n, wired_span groups) {
+  return !ks_any(buf, n, ks_unlisted, &groups);
 }
 
 int tls_ext_key_share_scan(

@@ -101,7 +101,7 @@ static int sdrv_ch_require_version(sdrv* s, const u8* ch_msg, usz ch_len) {
  * signature_algorithms and supported_groups; with one, neither is required
  * here -- the key_share/supported_groups pairing is
  * sdrv_ch_require_ks_with_groups's own gate, a missing usable share ends in
- * the HRR/handshake_failure path (sdrv_p256.c, RFC 8446 4.1.1), and
+ * the HRR/handshake_failure path (sdrv_group.c, RFC 8446 4.1.1), and
  * signature_algorithms is judged only after PSK acceptance is decided
  * (sdrv_ch_require_scheme_offered). Sets s->last_error (missing_extension,
  * alert 109) and returns 0 on a violation. */

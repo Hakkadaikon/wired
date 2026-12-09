@@ -1,3 +1,4 @@
+#include "common/bytes/util/be.h"
 #include "test.h"
 
 /* --- encode: x25519 (32-byte key) ---------------------------------------- */
@@ -245,7 +246,47 @@ static void test_ext_key_share_too_short(void) {
       0);
 }
 
+/* RFC 9846 4.3.8: whether client_shares lists an entry for a group, at any
+ * key length (whether the key is valid for the group is judged later). */
+static void test_ext_key_share_offers(void) {
+  static const u8 ks[9]    = {0x00, 0x07, 0x00, 0x17, 0x00,
+                              0x03, 0xaa, 0xbb, 0xcc};
+  static const u8 empty[2] = {0x00, 0x00};
+  CHECK(tls_ext_key_share_offers(ks, sizeof ks, GROUP_SECP256R1) == 1);
+  CHECK(tls_ext_key_share_offers(ks, sizeof ks, GROUP_X25519) == 0);
+  CHECK(tls_ext_key_share_offers(empty, sizeof empty, GROUP_X25519) == 0);
+  /* client_shares claims 7 bytes, only 5 present */
+  CHECK(tls_ext_key_share_offers(ks, 7, GROUP_SECP256R1) == 0);
+}
+
+/* RFC 9846 4.3.8: a usable share (implemented group, that group's key
+ * length) must name a group the supported_groups extension (header
+ * included) lists. ks is a whole key_share extension; its extension_data
+ * starts at +4. */
+static void test_ext_key_share_listed(void) {
+  static const u8 both[10]  = {0x00, 0x0a, 0x00, 0x06, 0x00,
+                               0x04, 0x00, 0x1d, 0x00, 0x17};
+  static const u8 p256[8]   = {0x00, 0x0a, 0x00, 0x04, 0x00, 0x02, 0x00, 0x17};
+  static const u8 x25519[8] = {0x00, 0x0a, 0x00, 0x04, 0x00, 0x02, 0x00, 0x1d};
+  static const u8 empty2[2] = {0x00, 0x00};
+  u8              key[32]   = {0}, ks[42];
+  usz             w = tls_ext_key_share(ks, sizeof ks, GROUP_X25519, key, 32);
+  CHECK(w == 42);
+  CHECK(tls_ext_key_share_listed(ks + 4, w - 4, wired_span_of(both, 10)));
+  CHECK(!tls_ext_key_share_listed(ks + 4, w - 4, wired_span_of(p256, 8)));
+  CHECK(!tls_ext_key_share_listed(ks + 4, w - 4, wired_span_of(0, 0)));
+  /* relabelled secp256r1: 32 bytes is no usable secp256r1 share */
+  be_put_be16(ks + 6, GROUP_SECP256R1);
+  CHECK(tls_ext_key_share_listed(ks + 4, w - 4, wired_span_of(x25519, 8)));
+  /* an empty client_shares holds no share; an overrunning one is left to
+   * the shape check (decode_error) */
+  CHECK(tls_ext_key_share_listed(empty2, 2, wired_span_of(0, 0)));
+  CHECK(tls_ext_key_share_listed(ks + 4, 10, wired_span_of(0, 0)));
+}
+
 void test_ext_keyshare(void) {
+  test_ext_key_share_listed();
+  test_ext_key_share_offers();
   test_ext_key_share_too_short();
   test_ext_key_share_wire_x25519();
   test_ext_key_share_wire_secp256r1();

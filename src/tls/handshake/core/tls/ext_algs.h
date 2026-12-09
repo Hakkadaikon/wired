@@ -54,4 +54,10 @@ int tls_ext_sig_algs_cert_has(const u8* buf, usz n, u16 scheme);
  * if present, 0 if absent, malformed, or group is not in the list. */
 int tls_ext_groups_has(const u8* buf, usz n, u16 group);
 
+/* RFC 9846 4.3.8: the first group in the supported_groups extension at buf
+ * (header included) that this SDK implements (x25519, secp256r1), in the
+ * client's preference order. Returns 0 if none is, or the extension is
+ * malformed (0 is no implemented group). */
+u16 tls_ext_groups_pick(const u8* buf, usz n);
+
 #endif

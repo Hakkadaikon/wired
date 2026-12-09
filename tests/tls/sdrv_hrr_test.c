@@ -1,4 +1,5 @@
 #include "ch_cookie.h"
+#include "ch_groups.h"
 #include "common/bytes/util/bytes.h"
 #include "common/bytes/util/ct.h"
 #include "common/diag/error/error.h"
@@ -373,10 +374,10 @@ static void test_sdrv_hrr_p256_only_ch_accepted(void) {
   CHECK(s.group == GROUP_SECP256R1);
 }
 
-/* RFC 8446 4.2.8.2 / SEC1 3.2.2.1 (V-0700): a secp256r1-only ClientHello
+/* RFC 9846 4.3.8.2 / SEC1 3.2.2.1 (V-0700): a secp256r1-only ClientHello
  * whose share is off the curve (y's low bit flipped) is never taken: the
- * group stays x25519 and, with no x25519 to steer to, the ClientHello is
- * refused, so the point never reaches ec_mul. */
+ * group stays x25519 and the ClientHello is refused with illegal_parameter,
+ * so the point never reaches ec_mul. */
 static void test_sdrv_hrr_p256_off_curve_share_refused(void) {
   u8         cli_priv[32], cli_pub[65], srv_random[32] = {0};
   u8         ch[512];
@@ -392,6 +393,7 @@ static void test_sdrv_hrr_p256_off_curve_share_refused(void) {
       &ob));
   sdrv_hrr_init_any(&s);
   CHECK(sdrv_recv_client_hello(&s, ch, ob.len) == 0);
+  CHECK(sdrv_last_error(&s) == err_crypto(47));
   CHECK(s.group != GROUP_SECP256R1);
 }
 
@@ -628,17 +630,80 @@ static int sdrv_hrr_groups_unique_in(const u8* ch, usz n) {
 }
 
 /* RFC 9846 4.3.7 / 4.3.8: no pinned real-peer ClientHello (ngtcp2 HRR
- * pair, picoquic, ngtcp2 AES-256, RFC 8448) repeats a group. */
+ * pair, picoquic, ngtcp2 AES-256, RFC 8448) repeats a group, and ngtcp2's
+ * first implemented group is x25519. */
 static void test_sdrv_hrr_real_ch_groups_unique(void) {
+  wired_span g;
   CHECK(sdrv_hrr_groups_unique_in(nghrrpsk_ch1, sizeof nghrrpsk_ch1));
   CHECK(sdrv_hrr_groups_unique_in(nghrrpsk_ch2, sizeof nghrrpsk_ch2));
   CHECK(sdrv_hrr_groups_unique_in(
       sdrv_hrr_picoquic_ch, sizeof sdrv_hrr_picoquic_ch));
   CHECK(sdrv_hrr_groups_unique_in(ngtcp2_aes256_ch, sizeof ngtcp2_aes256_ch));
   CHECK(sdrv_hrr_groups_unique_in(r8448_ch, sizeof r8448_ch));
+  CHECK(sdrv_find_client_ext(
+      ngtcp2_aes256_ch, sizeof ngtcp2_aes256_ch, EXT_SUPPORTED_GROUPS, &g));
+  CHECK(tls_ext_groups_pick(g.p, g.n) == GROUP_X25519);
+}
+
+/* RFC 9846 4.3.8: ClientHello1 lists [secp256r1, x25519] and carries only
+ * an x25519 share, so the server answers with a secp256r1 HRR. */
+static void sdrv_hrr_p256_round1(sdrv* s, const sdrv_hrr_fixture* f) {
+  u8         ch1[512], hrr[256];
+  wired_obuf hob = obuf_of(hrr, sizeof hrr);
+  usz        n = sdrv_hrr_build_ch(ch1, sizeof ch1, f->cli_pub, f->srv_random);
+  n            = test_ch_two_groups(ch1, n, GROUP_SECP256R1, GROUP_X25519);
+  sdrv_hrr_init_any(s);
+  CHECK(sdrv_recv_client_hello(s, ch1, n) == 1);
+  CHECK(sdrv_hrr_pending(s) == 1);
+  CHECK(sdrv_build_hrr(s, &hob) == 1);
+}
+
+/* RFC 9846 4.2.2: ClientHello2 answering the secp256r1 HRR with a valid
+ * secp256r1 share (same groups, cookie echoed) is accepted, and the server
+ * answers with its own secp256r1 share. */
+static void test_sdrv_hrr_p256_retry_accepted(void) {
+  sdrv_hrr_fixture f;
+  sdrv             s;
+  u8               cli_priv[32], cli_pub[65], ch2[512];
+  wired_obuf       ob = obuf_of(ch2, sizeof ch2);
+  usz              n;
+  sdrv_hrr_fixture_init(&f);
+  sdrv_hrr_p256_round1(&s, &f);
+  CHECK(p256_keygen(cli_priv));
+  CHECK(p256_pubkey_encode(cli_pub, cli_priv));
+  CHECK(tls_client_hello_group(
+      &(clienthello_group_in){
+          f.srv_random, cli_pub, wired_span_of(0, 0), wired_span_of(0, 0),
+          GROUP_SECP256R1, 65},
+      &ob));
+  n = test_ch_two_groups(ch2, ob.len, GROUP_SECP256R1, GROUP_X25519);
+  n = test_ch_add_cookie(ch2, n, sizeof ch2, s.hrr_cookie);
+  CHECK(sdrv_recv_client_hello(&s, ch2, n) == 1);
+  CHECK(sdrv_hrr_pending(&s) == 0);
+  CHECK(s.group == GROUP_SECP256R1);
+  CHECK(s.server_pub[0] == 0x04);
+}
+
+/* RFC 9846 4.2.2 / 4.3.8: ClientHello2 must carry a share for the HRR's
+ * selected_group; one that answers the secp256r1 HRR with only an x25519
+ * share again is illegal_parameter. */
+static void test_sdrv_hrr_retry_wrong_group_rejected(void) {
+  sdrv_hrr_fixture f;
+  sdrv             s;
+  u8               ch2[512];
+  usz              n;
+  sdrv_hrr_fixture_init(&f);
+  sdrv_hrr_p256_round1(&s, &f);
+  n = sdrv_hrr_build_ch(ch2, sizeof ch2, f.cli_pub, f.srv_random);
+  n = test_ch_two_groups(ch2, n, GROUP_SECP256R1, GROUP_X25519);
+  n = test_ch_add_cookie(ch2, n, sizeof ch2, s.hrr_cookie);
+  CHECK(sdrv_recv_client_hello(&s, ch2, n) == 0);
+  CHECK(sdrv_last_error(&s) == err_crypto(47));
 }
 
 void test_sdrv_hrr(void) {
+  test_sdrv_hrr_p256_retry_accepted();
+  test_sdrv_hrr_retry_wrong_group_rejected();
   test_sdrv_hrr_real_ch_groups_unique();
   test_sdrv_hrr_ch2_legacy_version_rejected();
   test_sdrv_hrr_real_ch_legacy_version_ok();

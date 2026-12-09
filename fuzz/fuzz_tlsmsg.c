@@ -39,6 +39,7 @@
 #include "tls/ext/tlsext/pskmodes.c"
 #include "tls/handshake/core/tls/alpn_match.c"
 #include "tls/handshake/core/tls/cert.c"
+#include "tls/handshake/core/tls/ext_algs.c"
 #include "tls/handshake/core/tls/ext_keyshare.c"
 #include "tls/handshake/core/tls/handshake.c"
 #include "tls/handshake/core/tls/hs_message.c"

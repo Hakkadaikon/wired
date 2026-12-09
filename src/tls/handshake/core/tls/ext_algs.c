@@ -96,3 +96,29 @@ int tls_ext_sig_algs_cert_has(const u8* buf, usz n, u16 scheme) {
 int tls_ext_groups_has(const u8* buf, usz n, u16 group) {
   return ext16_has(buf, n, EXT_SUPPORTED_GROUPS, group);
 }
+
+/* A group this SDK implements an ECDHE for. */
+static int tls_groups_known(u16 g) {
+  return g == GROUP_X25519 || g == GROUP_SECP256R1;
+}
+
+/* The first of cnt 2-byte entries after the list-length field that
+ * tls_groups_known accepts, or 0. */
+static u16 ext16_first(const u8* buf, usz cnt) {
+  for (usz i = 0; i < cnt; i++) {
+    u16 g = (u16)((u16)buf[6 + 2 * i] << 8 | buf[7 + 2 * i]);
+    if (tls_groups_known(g)) {
+      return g;
+    }
+  }
+  return 0;
+}
+
+u16 tls_ext_groups_pick(const u8* buf, usz n) {
+  usz llen;
+  if (!ext16_framed(buf, n, EXT_SUPPORTED_GROUPS)) {
+    return 0;
+  }
+  llen = (usz)buf[4] << 8 | buf[5];
+  return (llen & 1) ? 0 : ext16_first(buf, llen / 2);
+}

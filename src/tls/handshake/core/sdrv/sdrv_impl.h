@@ -125,6 +125,7 @@ int  sdrv_psk_binder_ok(
     const tlsext_psk_offer* off);
 int        sdrv_ch_take_psk(sdrv* s, const u8* ch_msg, usz ch_len);
 void       sdrv_ch_arm_hrr(sdrv* s, const u8* ch_msg, usz ch_len);
+int        sdrv_ch_keyshare_or_arm_hrr(sdrv* s, const u8* ch_msg, usz ch_len);
 int        sdrv_ch_required_fields(sdrv* s, const u8* ch_msg, usz ch_len);
 int        sdrv_ch_require_tp_ext(sdrv* s, const u8* ch_msg, usz ch_len);
 int        sdrv_ch_reject_dup_tp(sdrv* s, const u8* ch_msg, usz ch_len);
