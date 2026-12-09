@@ -120,7 +120,19 @@ static void test_leaf_ku_without_digital_signature_rejects(void) {
 /* RFC 5280 4.2.1.12: an EC leaf whose keyUsage is keyAgreement only (kuka)
  * cannot sign CertificateVerify, so it is not a usable TLS leaf. */
 static void test_leaf_ku_key_agreement_only_rejects(void) {
+  CHECK(castore_cert_spki_ku_ok(PKP_SPAN(pkp_kuka_der), 0) == 1);
   CHECK(castore_leaf_ku_signs(PKP_SPAN(pkp_kuka_der)) == 0);
+}
+
+/* Deliberate deviation from RFC 8813 3 (its MUST NOT binds issuers): an
+ * id-ecPublicKey leaf with digitalSignature + dataEncipherment (kude, by
+ * kuderoot) validates. */
+static void test_leaf_ku_data_encipherment_accepted(void) {
+  castore    s;
+  wired_span certs[1] = {PKP_SPAN(pkp_kude_der)};
+  pkp_store(&s, PKP_SPAN(pkp_kuderoot_der));
+  /* kude/kuderoot are valid from 2026-12-09, after PKP_NOW_IN. */
+  CHECK(castore_validate_chain(&s, certs, 1, 20270101000000ULL) == 1);
 }
 
 /* A lone self-signed CA registered as its own anchor: the path is just the
@@ -181,6 +193,7 @@ void test_pathvalidate_path(void) {
   test_self_issued_case_insensitive();
   test_leaf_ku_without_digital_signature_rejects();
   test_leaf_ku_key_agreement_only_rejects();
+  test_leaf_ku_data_encipherment_accepted();
   test_critical_nc_min_max_rejects();
   test_critical_pc_inhibit_mapping_processed();
   test_critical_cp_qualifier_rejects();
