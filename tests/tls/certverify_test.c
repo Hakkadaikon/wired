@@ -220,7 +220,61 @@ static void test_certverify_bad_key_encodings(void) {
   CHECK(tls_verify_cert_signature_ctx(&in, 1, 49) == 0);
 }
 
+/* spkialg_ed25519 with its 32-byte key (at 111..142) cut to 31 bytes, or
+ * grown to 33 by a trailing 0x00, and the cert, TBS, SPKI and BIT STRING
+ * lengths (at 2, 5, 100, 109) adjusted to match. */
+static usz cvt_ed_key_resized(u8 out[230], int grow) {
+  static const usz lens[] = {2, 5, 100, 109};
+  const u8*        d      = spkialg_ed25519;
+  usz              n      = 142 + (usz)(2 * grow);
+  for (usz i = 0; i < 143; i++) {
+    out[i] = d[i];
+  }
+  out[143] = 0x00;
+  for (usz i = 143; i < sizeof(spkialg_ed25519); i++) {
+    out[n++] = d[i];
+  }
+  for (usz i = 0; i < 4; i++) {
+    out[lens[i]] = (u8)(d[lens[i]] - 1 + 2 * grow);
+  }
+  return n;
+}
+
+/* RFC 8032 5.1.5/5.1.6 / RFC 8410 4: an Ed25519 key is 32 bytes and its
+ * signature 64; ed448 (0x0808) is not offered (FIPS 186-5 7.1). */
+static void test_certverify_ed25519_shapes(void) {
+  const u8* s = spkialg_cv_ed25519_sig;
+  u8        sig[65];
+  u8        buf[230];
+  for (usz i = 0; i < 64; i++) {
+    sig[i] = s[i];
+  }
+  sig[64] = 0x00;
+  CHECK(
+      cv_spkialg(
+          spkialg_ed25519, sizeof(spkialg_ed25519), TLS_SCHEME_ED25519, sig,
+          64) == 1);
+  CHECK(
+      cv_spkialg(spkialg_ed25519, sizeof(spkialg_ed25519), 0x0808, sig, 64) ==
+      0);
+  CHECK(
+      cv_spkialg(
+          spkialg_ed25519, sizeof(spkialg_ed25519), TLS_SCHEME_ED25519, sig,
+          63) == 0);
+  CHECK(
+      cv_spkialg(
+          spkialg_ed25519, sizeof(spkialg_ed25519), TLS_SCHEME_ED25519, sig,
+          65) == 0);
+  CHECK(
+      cv_spkialg(
+          buf, cvt_ed_key_resized(buf, 0), TLS_SCHEME_ED25519, sig, 64) == 0);
+  CHECK(
+      cv_spkialg(
+          buf, cvt_ed_key_resized(buf, 1), TLS_SCHEME_ED25519, sig, 64) == 0);
+}
+
 void test_certverify(void) {
+  test_certverify_ed25519_shapes();
   test_certverify_client_context();
   test_certverify_bad_scheme();
   test_certverify_bad_key_encodings();

@@ -163,9 +163,32 @@ static void test_sigalgoid_pss_defaults(void) {
   CHECK(x509_sigalg_lookup(oid, sao_none, &a) == 0);
 }
 
+/* Signature algorithms FIPS 186-5 retires or this SDK does not support fail
+ * closed: DSA (FIPS 186-5 4), Ed448 (FIPS 186-5 7.1/7.8), the SHAKE
+ * variants of RSASSA-PSS and ECDSA (FIPS 186-5 5.4(b)/6.4) and SHA-1
+ * signatures (SP 800-131A Rev. 2 9). */
+static void test_sigalgoid_retired_algs(void) {
+  static const u8 oids[][9] = {
+      {0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x01}, /* ecdsa-with-SHA1 */
+      {0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03, 0x02}, /* dsa-sha256 */
+      {0x2b, 0x65, 0x71},                                     /* id-Ed448 */
+      {0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x06, 0x1e},       /* PSS-SHAKE128 */
+      {0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x06, 0x1f},       /* PSS-SHAKE256 */
+      {0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x06, 0x20}, /* ecdsa-shake128 */
+      {0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x06, 0x21}, /* ecdsa-shake256 */
+  };
+  static const usz lens[] = {7, 9, 3, 8, 8, 8, 8};
+  x509_sigalg      a;
+  for (usz i = 0; i < sizeof(lens) / sizeof(lens[0]); i++) {
+    CHECK(
+        x509_sigalg_lookup(wired_span_of(oids[i], lens[i]), sao_none, &a) == 0);
+  }
+}
+
 void test_sigalgoid(void) {
   test_sigalgoid_listed();
   test_sigalgoid_unknown();
+  test_sigalgoid_retired_algs();
   test_sigalgoid_pss_listed();
   test_sigalgoid_pss_policy();
   test_sigalgoid_pss_defaults();

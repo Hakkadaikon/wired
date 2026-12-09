@@ -290,7 +290,32 @@ static void test_chainverify_pss_rejects(void) {
           wired_span_of(leaf, sizeof(leaf)), PSSCHAIN(root)) == 0);
 }
 
+/* Shape check on issuer key (k bytes, first byte lead) and sig (s bytes). */
+static int chv_shape_of(usz k, u8 lead, usz s) {
+  u8         key[34] = {0};
+  u8         sig[65] = {0};
+  chv_issuer is      = {0};
+  chv_signed sg      = {0};
+  key[0]             = lead;
+  is.key             = wired_span_of(key, k);
+  sg.sig             = wired_span_of(sig, s);
+  return chv_ed25519_shape(&sg, &is);
+}
+
+/* RFC 8410 4 / RFC 8032 5.1.5: the issuer key is 0x00 plus 32 bytes and the
+ * signature 64 bytes; 31- or 33-byte keys, a nonzero unused-bits octet, and
+ * 63- or 65-byte signatures are refused. */
+static void test_chainverify_ed25519_shape(void) {
+  CHECK(chv_shape_of(33, 0x00, 64) == 1);
+  CHECK(chv_shape_of(32, 0x00, 64) == 0);
+  CHECK(chv_shape_of(34, 0x00, 64) == 0);
+  CHECK(chv_shape_of(33, 0x00, 63) == 0);
+  CHECK(chv_shape_of(33, 0x00, 65) == 0);
+  CHECK(chv_shape_of(33, 0x01, 64) == 0);
+}
+
 void test_chainverify(void) {
+  test_chainverify_ed25519_shape();
   test_chainverify_pss_issuer();
   test_chainverify_pss_rejects();
   test_chainverify_pss_tampered();
