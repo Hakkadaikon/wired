@@ -138,13 +138,13 @@ int x509_ed_ca_ok(wired_span tbs) {
       KU_ENC_DEC | KU_M(KEYUSAGE_BIT_KEYAGREEMENT) | KU_EO_DO);
 }
 
-/* RFC 5480 3. id-ecDH/id-ecMQV SubjectPublicKeyInfo: keyUsage, if present,
- * MUST assert keyAgreement and MUST NOT assert digitalSignature,
- * nonRepudiation, keyEncipherment, keyCertSign, or cRLSign. Absent keyUsage
- * is unconstrained (RFC 5280 default). */
+/* RFC 5480 3 / RFC 8813 3. id-ecDH/id-ecMQV SubjectPublicKeyInfo: keyUsage,
+ * if present, MUST assert keyAgreement and MUST NOT assert digitalSignature,
+ * nonRepudiation, keyEncipherment, dataEncipherment, keyCertSign, or cRLSign.
+ * Absent keyUsage is unconstrained (RFC 5280 default). */
 int x509_ecdh_keyusage_ok(wired_span tbs) {
   return ku_check(
       tbs, KU_M(KEYUSAGE_BIT_KEYAGREEMENT),
-      KU_SIGN | KU_M(KEYUSAGE_BIT_KEYENCIPHERMENT) |
-          KU_M(KEYUSAGE_BIT_KEYCERTSIGN) | KU_M(KEYUSAGE_BIT_CRLSIGN));
+      KU_SIGN | KU_ENC_DEC | KU_M(KEYUSAGE_BIT_KEYCERTSIGN) |
+          KU_M(KEYUSAGE_BIT_CRLSIGN));
 }

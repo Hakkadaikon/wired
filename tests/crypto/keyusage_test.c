@@ -262,6 +262,13 @@ static void test_ecdh_keyusage_forbidden_certsign(void) {
       0);
 }
 
+/* keyAgreement (bit4, 0x08) + dataEncipherment (bit3, 0x10): RFC 8813 3
+ * adds dataEncipherment to RFC 5480 3's MUST NOT list, so rejected. */
+static void test_ecdh_keyusage_forbidden_dataencipherment(void) {
+  static const u8 tbs[] = {KUT_TBS(0x18)};
+  CHECK(x509_ecdh_keyusage_ok(wired_span_of(tbs, sizeof tbs)) == 0);
+}
+
 /* X.690 11.2.2: DER drops trailing zero bits, so a KeyUsage BIT STRING with
  * no data octets (03 01 00) present asserts no bit: keyCertSign and
  * digitalSignature both read as clear. */
@@ -325,4 +332,5 @@ void test_keyusage(void) {
   test_ecdh_keyusage_no_agreement();
   test_ecdh_keyusage_forbidden_digitalsig();
   test_ecdh_keyusage_forbidden_certsign();
+  test_ecdh_keyusage_forbidden_dataencipherment();
 }

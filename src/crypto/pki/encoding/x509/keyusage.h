@@ -37,11 +37,12 @@ int x509_ed_leaf_sig_ok(wired_span tbs);
  * encipherOnly, decipherOnly. 0 otherwise, or if malformed. */
 int x509_ed_ca_ok(wired_span tbs);
 
-/* RFC 5480 3. 1 if a cert whose SubjectPublicKeyInfo is id-ecDH/id-ecMQV has
- * an admissible keyUsage: absent (unconstrained), or present with
- * keyAgreement set and none of digitalSignature, nonRepudiation,
- * keyEncipherment, keyCertSign, cRLSign set. 0 if keyUsage is present
- * without keyAgreement, or with any of the forbidden bits, or malformed. */
+/* RFC 5480 3 / RFC 8813 3. 1 if a cert whose SubjectPublicKeyInfo is
+ * id-ecDH/id-ecMQV has an admissible keyUsage: absent (unconstrained), or
+ * present with keyAgreement set and none of digitalSignature,
+ * nonRepudiation, keyEncipherment, dataEncipherment, keyCertSign, cRLSign
+ * set. 0 if keyUsage is present without keyAgreement, or with any of the
+ * forbidden bits, or malformed. */
 int x509_ecdh_keyusage_ok(wired_span tbs);
 
 #endif
