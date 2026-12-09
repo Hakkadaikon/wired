@@ -19,12 +19,11 @@
 #define WIRED_MAIN /* this TU emits the libc memcpy/memset shim */
 #include "app/moqt/qraw/moqrawio.h"
 #include "app/moqt/run/moqtrun.h"
-#include "app/moqt/uri/moquri.h"
 #include "app/moqt/ver/moqver.h"
+#include "moqt_interop/moqiop_authority.h"
 #include "wired.h"
 
-static wired_moqt_hub         g_hub;
-static wired_moquri_authority g_authority;
+static wired_moqt_hub g_hub;
 
 /* Object cache for FETCH (draft-ietf-moq-transport-19 10.12.3). */
 static u8 g_cache_arena[1u << 20];
@@ -88,20 +87,6 @@ static void raw_alpns(
   }
 }
 
-/* --authority: the raw-QUIC AUTHORITY this relay answers to. */
-static void authority_policy(int argc, char** argv) {
-  const char* uri = wired_cliargs_str(argc, argv, "--authority", 0);
-  if (!uri) {
-    return;
-  }
-  if (!wired_moquri_authority_set(
-          &g_authority, wired_span_of((const u8*)uri, wired_cstr_len(uri)))) {
-    wired_die("--authority: not a moqt:// URI\n");
-  }
-  g_hub.raw_policy.accept_authority = wired_moquri_accept_authority;
-  g_hub.raw_policy.ctx              = &g_authority;
-}
-
 /* --qlog/--keylog observers and the --cert/--key PEM pair. */
 static wired_srvrun_obs cli_obs(int argc, char** argv) {
   return (wired_srvrun_obs){
@@ -140,7 +125,7 @@ __attribute__((used)) int wired_main(int argc, char** argv) {
   wired_moqt_init(&g_hub, wired_moqraw_io());
   g_hub.multi_publisher = 1; /* a relay: merge every publisher (d22 7.6) */
   wired_moqt_cache_attach(&g_hub, g_cache_arena, sizeof g_cache_arena);
-  authority_policy(argc, argv);
+  moqiop_authority_policy(&g_hub, argc, argv);
   run_setup(&opt, &id, argc, argv);
 
   if (!wired_srvdriver_run(&id, h, obs, &opt)) {

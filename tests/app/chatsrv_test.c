@@ -1,6 +1,7 @@
 /* moqt_chat's srv and cli layers (examples/moqt_chat/server/srv/, cli/):
  * flag parsing and the lobby listener / publish-on-change state. */
 #include "chat_fixture.h"
+#include "test_capture.h"
 
 /* --public-url: one trailing '/' is dropped (in place); a path is refused
  * (the NIP-98 "u" is the URL plus the CONNECT :path). */
@@ -47,6 +48,21 @@ static void test_chatcfg_public_url_moqt(void) {
   CHECK(!chatcfg_public_url_norm(wired_span_cstr("moqt://h"), small, 8));
   CHECK(!chatcfg_public_url_norm(wired_span_cstr("https://h"), small, 9));
   CHECK(chr_url_refused(""));
+}
+
+static void chr_norm_log(void* in) {
+  char out[WIRED_MOQURI_CAP];
+  chatcfg_public_url_norm(wired_span_cstr(in), out, sizeof out);
+}
+
+/* S-109: a moqt:// --public-url logs its canonical (":443"-explicit,
+ * comparison) form at startup; an https value logs nothing. */
+static void test_chatcfg_public_url_moqt_log(void) {
+  char log[96];
+  capture_stderr(chr_norm_log, "moqt://Hub.Example", log, sizeof log);
+  CHECK(wired_cstr_eq(log, "public moqt URI: moqt://hub.example:443\n"));
+  capture_stderr(chr_norm_log, "https://hub.example", log, sizeof log);
+  CHECK(log[0] == 0);
 }
 
 /* The flag's value lands normalized in cli's static buffer. */
@@ -134,6 +150,7 @@ void test_chatsrv(void) {
   test_chatroom_port_parse();
   test_chatcfg_public_url();
   test_chatcfg_public_url_moqt();
+  test_chatcfg_public_url_moqt_log();
   test_chatcfg_public_url_flag();
   test_chatlobby_changed_once();
   test_chatlobby_port_flag();

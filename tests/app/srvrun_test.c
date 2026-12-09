@@ -23,6 +23,7 @@
 #include "app/webtransport/wtwire/wtwire.h"
 #include "common/bytes/util/bytes.h"
 #include "test.h"
+#include "test_capture.h"
 #include "tls/keys/keyupdate/aeadintegrity.h"
 #include "transport/packet/frame/frame/connctl.h"
 #include "transport/packet/frame/frame/dispatch.h"
@@ -1739,24 +1740,6 @@ static void test_srvrun_full_conntable_sends_refusal(void) {
   CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, g_sr_odcid, 8) == -1);
 }
 
-/* fn's stderr output (up to cap-1 bytes, NUL-terminated) via a pipe on
- * fd 2, the same capture the conntable-refusal test uses. */
-static ssize_t sr_capture_log(
-    void (*fn)(void*), void* arg, char* buf, usz cap) {
-  int     saved = dup(2), pipefd[2];
-  ssize_t n;
-  CHECK(pipe(pipefd) == 0);
-  dup2(pipefd[1], 2);
-  close(pipefd[1]);
-  fn(arg);
-  dup2(saved, 2);
-  close(saved);
-  n = read(pipefd[0], buf, cap - 1);
-  close(pipefd[0]);
-  buf[n > 0 ? n : 0] = 0;
-  return n;
-}
-
 static int sr_log_has(const char* log, const char* want) {
   return strstr(log, want) != 0;
 }
@@ -1797,13 +1780,13 @@ static void test_srvrun_logs_tls_alerts(void) {
     *c                   = (srvrun_conn){0};
     c->s.sdrv.last_error = 0x132;
     ra                   = (struct sr_refuse_arg){&ctx, c};
-    CHECK(sr_capture_log(sr_do_refuse, &ra, log, sizeof log) > 0);
+    CHECK(capture_stderr(sr_do_refuse, &ra, log, sizeof log) > 0);
     CHECK(sr_log_has(log, "conn refused: handshake failed (TLS alert 50)"));
   }
-  CHECK(sr_capture_log(sr_log_peer_alert, &code, log, sizeof log) > 0);
+  CHECK(capture_stderr(sr_log_peer_alert, &code, log, sizeof log) > 0);
   CHECK(sr_log_has(log, "(CONNECTION_CLOSE) (TLS alert 120)\n"));
   code = 0;
-  CHECK(sr_capture_log(sr_log_peer_alert, &code, log, sizeof log) > 0);
+  CHECK(capture_stderr(sr_log_peer_alert, &code, log, sizeof log) > 0);
   CHECK(sr_log_has(log, "(CONNECTION_CLOSE)\n"));
   *c = (srvrun_conn){0};
 }

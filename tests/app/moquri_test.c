@@ -1,6 +1,9 @@
 /* moqt:// URI canonical form and https mapping (moquri.c);
  * draft-jennings-moq-uri-01 4, RFC 3986 3 / 6.2.2. */
 
+#include "../../examples/moqt_interop/moqiop_authority.c"
+#include "test_capture.h"
+
 typedef struct {
   const char* in;
   const char* out; /* 0 = refused */
@@ -191,9 +194,42 @@ static void test_moquri_verdict(void) {
   CHECK(mqu_verdict(0, "example.com", &pol) == MOQRAW_CLOSE_INVALID_AUTHORITY);
 }
 
+static wired_moqt_hub mqu_hub;
+static int            mqu_exit; /* the child's exit code */
+
+/* --authority in a child process: its exit code, 2 when it ran on. */
+static void mqu_policy_child(void* argv) {
+  int status = 0;
+  i64 pid    = wired_arch_fork();
+  if (pid == 0) {
+    moqiop_authority_policy(&mqu_hub, 3, argv);
+    wired_arch_exit_group(2);
+  }
+  wired_arch_wait4(pid, &status, 0, 0);
+  mqu_exit = (status >> 8) & 0xff;
+}
+
+/* S-107: moqt_interop's --authority. A moqt:// value arms the hub's raw
+ * policy; absent leaves it off; any other value dies at startup. */
+static void test_moquri_authority_flag(void) {
+  char* ok[]   = {"wired_server", "--authority", "moqt://Example.com", 0, 0};
+  char* bad[]  = {"wired_server", "--authority", "https://example.com", 0, 0};
+  char* none[] = {"wired_server", 0, 0};
+  char  log[64];
+  moqiop_authority_policy(&mqu_hub, 1, none);
+  CHECK(mqu_hub.raw_policy.accept_authority == 0);
+  moqiop_authority_policy(&mqu_hub, 3, ok);
+  CHECK(mqu_verdict(1, "example.com:443", &mqu_hub.raw_policy) == 0);
+  CHECK(mqu_verdict(1, "other.com", &mqu_hub.raw_policy) != 0);
+  capture_stderr(mqu_policy_child, bad, log, sizeof log);
+  CHECK(mqu_exit == 1);
+  CHECK(wired_cstr_eq(log, "--authority: not a moqt:// URI\n"));
+}
+
 void test_moquri(void) {
   test_moquri_accept();
   test_moquri_verdict();
+  test_moquri_authority_flag();
   test_moquri_vecs();
   test_moquri_host_len();
   test_moquri_host_pct();
