@@ -2192,7 +2192,8 @@ static void test_sdrv_psk_not_last_rejected(void) {
     CHECK(ch2_len != 0);
   }
   /* Append a second, real cookie-shaped extension (RFC 8446 4.2.2, type 44)
-   * after pre_shared_key -- any real TLV after it violates 4.2.11. */
+   * after pre_shared_key -- any real TLV after it violates 4.2.11. It must be
+   * well-formed, or the shape gate answers decode_error (50) first. */
   trailer[0]  = 0x00;
   trailer[1]  = 0x2c; /* extension_type: cookie */
   trailer[2]  = 0x00;

@@ -516,6 +516,7 @@ static void test_sdrv_hrr_cookie_trailing_is_decode_error(void) {
   hrr_len = sdrv_hrr_round1(&s, &f, hrr);
   n2      = sdrv_hrr_ch2(&f, sdrv_hrr_cookie_of(hrr, hrr_len), ch2);
   CHECK(sdrv_ch_exts_of(ch2, n2, &start, &end) == 1);
+  CHECK(ch2[n2 - 22] == 0x00 && ch2[n2 - 22 + 1] == 0x2c);
   ch2[n2]          = 0x00;
   ch2[n2 - 22 + 3] = 19;
   be_put_be16(ch2 + 4 + start - 2, (u16)(end - start + 1));
