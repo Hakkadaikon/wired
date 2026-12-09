@@ -743,9 +743,9 @@ The coordinator writes the script; `jp-writer` writes the prose. Needs the test 
 | 4.2.2 | [x] | S-001 (beside the copied supported_versions row, which loses its "legacy_version ignored" clause) | `test_sdrv_ch_legacy_version_not_0303_rejected`, `test_sdrv_hrr_ch2_legacy_version_rejected`, `test_sdrv_hrr_real_ch_legacy_version_ok`, `test_legacy_ch_version_only_0303` |
 | 4.2.2 / B.3.1 | [~] | S-004 | evidence: `sdrv_ch_decode.c` frames without a lower bound |
 | 4.2.3 | [x] | S-002, S-034 (TCP client) | `test_tlsc_tls12_serverhello`, `test_tlsc_sh_checks` |
-| 4.2.3 | [x] | S-003 | `test_serverhello_compression_nonzero`, `test_tlsc_sh_9846_checks` |
+| 4.2.3 | [x] | S-003 | `test_serverhello_compression_nonzero`, `test_tlsc_sh_9846_checks`; TCP client aborts without sending an alert (fix-plan K-1) |
 | 4.3 | [~] | S-008 server | Task 5 tests + `test_sdrv_hrr_real_ch_groups_unique`; [x] only after the post-Task-11 interop re-run is logged |
-| 4.3 | [x] | S-008 TCP client | `test_tlsc_sh_9846_checks`, `test_tlsc_ee_sni_nonempty` (both pinned on OpenSSL bytes), `test_ext_key_share_parse_trailing`, `test_serverhello_ext_block_tail`. `[~]` if either pinned test is absent |
+| 4.3 | [x] | S-008 TCP client | `test_tlsc_sh_9846_checks`, `test_tlsc_ee_sni_nonempty` (both pinned on OpenSSL bytes), `test_ext_key_share_parse_trailing`, `test_serverhello_ext_block_tail`. `[~]` if either pinned test is absent; TCP client only, no alert sent (K-1); gaps M-1/M-2 in fix-plan |
 | 4.3 / 6.2 | [x] | S-009 TCP client (SH, Certificate) | `test_serverhello_unknown_ext`, `test_serverhello_psk_recorded`, `test_tlsc_sh_9846_checks`, `test_tlsc_cert_entry_ext_refused` |
 | 4.3.7 | [x] | S-011 | `test_chguard_groups_unique`, `test_chguard_share_groups_unique`, `test_sdrv_ch_dup_group_rejected`, `test_sdrv_hrr_real_ch_groups_unique` |
 | 4.3.8 | [x] | S-012 server (replaces 132) | `test_srvrun_boot_x25519_share_fresh_per_connection` |
