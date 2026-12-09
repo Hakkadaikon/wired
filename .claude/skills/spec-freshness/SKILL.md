@@ -28,6 +28,9 @@ just spec-freshness   # stdlib python3, network; writes tasks/spec-freshness/<da
 - Commit the report with `git add -f` (tasks/ is gitignored). Add
   `closed (YYYY-MM-DD), successor: tasks/spec-freshness/<new>.md` as the
   first line of the previous report (tasks-ledger rule: one entry point).
+- `current` means the published final is live. A NIST draft revision of it
+  (e.g. an SP `r1` draft) is not detected; check csrc.nist.gov when a
+  revision is rumored.
 - The checker is read-only and fail-safe: anything it cannot read is
   `unreachable` or `manual`, never `current`. Keep it that way if you edit
   `scripts/spec_freshness*.py` (test with an injected `fetch`).
@@ -48,6 +51,7 @@ count, so `grep -rn '<spec id>' src examples guide docs` to see them.
 | `obsoleted` by a -bis | The successor ledger starts as a copy of the old ledger's rows whose text is unchanged, under the new ledger's own ID prefix, plus the delta from §3. Not a rewrite from scratch. The old ledger keeps its IDs (code cites them) and is closed, not deleted. |
 | `obsoleted` / `withdrawn`, other | New ledger for the successor, then close the old one (below). |
 | `updated` / `errata` | Read each updating RFC and each Verified (and Held) erratum. Act only on ones that change a requirement the ledger tracks; list the rest as read, no change. |
+| `current (revised: updN)` | The same FIPS number was reissued with an update notice. Read the update page; treat a changed requirement like an erratum. |
 | `manual` | Open the URL, compare with what the repo cites, record the date checked in the triage list. |
 | `unreachable` | Retry later. Never record it as current. |
 
