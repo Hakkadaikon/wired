@@ -309,7 +309,7 @@ RFC 8446 の errata 一覧: https://errata.rfc-editor.org/search/?rfc_number=844
 | S-018 | S-018 の EARS | 該当なし: TDD 経路 | |
 | S-019 | S-019 の EARS | 該当なし: TDD 経路 | |
 | S-020 | S-020 の EARS | 該当なし: TDD 経路(TCP クライアント。fix-plan section K の close_notify 送信と一緒に) | |
-| S-021 | S-021 の EARS | 該当なし: TDD 経路(S-021 の失敗時の意味論の表がテストリスト) | |
+| S-021 | S-021 の EARS | 該当なし: TDD 経路(S-021 の失敗時の意味論の表がテストリスト) || `test_tlsc_user_canceled_table`, `test_https_user_canceled_then_timeout` (24eff85, 0561296) |
 | S-022 | S-022 の EARS | 該当なし: TDD 経路 | |
 | S-023 | S-023 の EARS | 該当なし: TDD 経路(TCP クライアント。fix-plan section K の KeyUpdate 受信と一緒に) | |
 | S-024 | S-024 の EARS | 該当なし: TDD 経路(TCP クライアント。fix-plan section K の KeyUpdate 受信と一緒に) | |
@@ -337,7 +337,7 @@ RFC 8446 の errata 一覧: https://errata.rfc-editor.org/search/?rfc_number=844
 | S-046 | S-046 の EARS | 該当なし: TDD 経路(S-025 の実装が rd 側を数えないことの回帰テスト) | |
 | S-047 | S-047 の EARS | 該当なし: 対象外(チェーン 1 本で選ばない) | |
 | S-048 | S-048 の EARS | 該当なし: TDD 経路(TCP クライアント。fix-plan section K の CertificateRequest 応答と一緒に) | |
-| S-049 | S-049 の EARS | 該当なし: TDD 経路(TCP クライアント。fix-plan section K の close_notify 送信と一緒に) | |
+| S-049 | S-049 の EARS | 該当なし: TDD 経路(TCP クライアント。fix-plan section K の close_notify 送信と一緒に) || 受信側: close_notify 後のレコードを捨てる行を `test_tlsc_user_canceled_table` に (0561296)。送信側は K-1 |
 | S-050 | S-050 の EARS | 該当なし: 対象外(証明書を送らない) | |
 | S-051 | S-051 の EARS | 該当なし: 対象外(上位の仕様の要件) | |
 

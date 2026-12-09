@@ -764,7 +764,7 @@ The coordinator writes the script; `jp-writer` writes the prose. Needs the test 
 | 5.5 | [x] | S-025 | `test_tlsrec_seal_limit` |
 | 5.5 | [x] | S-046 | `test_tlsrec_open_past_seal_limit` |
 | 6 / 6.2 | [x] | S-022 | `test_srvrun_hs_reason_matches_code` |
-| 6.1 | [x] | S-021 | `test_tlsc_user_canceled_table` + the https deadline test (grep its name in `https_test.c`) |
+| 6.1 | [x] | S-021 | `test_tlsc_user_canceled_table` + `test_https_user_canceled_then_timeout` |
 | 6.1 | [~] | S-049 receive (stop reading at close_notify) | `test_tlsc_alert` as evidence |
 | 6.1 / 7.3 | [ ] | S-020, S-038, S-049 send side | gap: K-1 |
 | 4.7.3 | [ ] | S-023, S-024 | gap: K-2 (KeyUpdate fails the connection today, `test_tlsc_keyupdate_fails`) |
