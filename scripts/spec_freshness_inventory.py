@@ -3,12 +3,14 @@ tasks/specs/*.txt names and the spec citations in src/ examples/ guide/ docs/.""
 
 import collections
 import itertools
+import pathlib
 import re
 import subprocess
 
 Spec = collections.namedtuple("Spec", "kind name version sources")
 
 CITED = ("src", "examples", "guide", "docs")
+SKIP = {"node_modules", ".next", "dist", "build"}
 # Drafts the ledgers and code write without the ietf- stream prefix.
 SHORT_DRAFT = re.compile(r"^draft-(moq|webtrans|quic)-")
 
@@ -25,7 +27,7 @@ def _sp(m):
 PATTERNS = [
     ("rfc", r"\bRFC ?(\d{3,5})\b", lambda m: (f"RFC {m[1]}", m[1])),
     ("fips", r"\bFIPS(?: PUB)? ?(\d{3}(?:-\d)?)\b", lambda m: (f"FIPS {m[1]}", m[1])),
-    ("sp", r"\bSP ?(800-\d+[A-Z]?)\b(?: Rev\. ?(\d))?", _sp),
+    ("sp", r"\bSP ?(800-\d+[A-Z]?)(?:\s*(?:Rev(?:ision)?\.?\s*|r)(\d))?\b", _sp),
     ("draft", r"\b(draft-[a-z0-9-]+?)-(\d{2})\b", _draft),
     ("bip", r"\bBIP-?(\d+)\b", lambda m: (f"BIP-{int(m[1])}", str(int(m[1])))),
     ("nip", r"\bNIP-?(\d+)\b", lambda m: (f"NIP-{int(m[1]):02d}", f"{int(m[1]):02d}")),
@@ -47,8 +49,8 @@ def _ledger(path, text):
     return citations(path.stem)[:1] or citations(crumb[0] if crumb else "")[-1:]
 
 
-def _wanted(path):
-    return path.is_file() and "node_modules" not in path.parts
+def _wanted(root, rel):
+    return (root / rel).is_file() and not SKIP.intersection(rel.parts)
 
 
 def _open(paths):
@@ -59,16 +61,28 @@ def _open(paths):
             yield path, text
 
 
-def _tracked(root):
-    # Tracked files only: build caches and generated docs repeat citations.
-    git = ["git", "-C", str(root), "ls-files", "-z", *CITED]
-    out = subprocess.run(git, capture_output=True, text=True, check=True).stdout
-    return sorted(root / name for name in out.split("\0") if name)
+def _walk(root):
+    tops = ((root / top).rglob("*") for top in CITED)
+    return [path.relative_to(root) for path in itertools.chain.from_iterable(tops)]
+
+
+def _candidates(root):
+    # Tracked and new files, minus gitignored build caches and generated docs.
+    git = ["git", "-C", str(root), "ls-files", "-z", "-co", "--exclude-standard"]
+    out = subprocess.run([*git, *CITED], capture_output=True, text=True)
+    return _paths(out.stdout) if out.returncode == 0 else _walk(root)  # not git
+
+
+def _paths(nul_separated):
+    return [pathlib.PurePath(n) for n in nul_separated.split("\0") if n]
+
+
+def _files(root):
+    return [root / rel for rel in sorted(_candidates(root)) if _wanted(root, rel)]
 
 
 def _cited(root):
-    files = filter(_wanted, _tracked(root))
-    return ((path, citations(text)) for path, text in _open(files))
+    return ((path, citations(text)) for path, text in _open(_files(root)))
 
 
 def _ledgers(root):

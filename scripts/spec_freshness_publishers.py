@@ -11,13 +11,13 @@ Row = collections.namedtuple("Row", "spec current verdict evidence")
 
 RFC_INDEX = "https://www.rfc-editor.org/rfc-index.xml"
 ERRATA = "https://www.rfc-editor.org/errata.json"
-CSRC = "https://csrc.nist.gov/pubs"
+CSRC_HOST = "https://csrc.nist.gov"
+CSRC = CSRC_HOST + "/pubs"
 NS = "{https://www.rfc-editor.org/rfc-index}"
 TITLE = re.compile(r'name="dcterms\.title" content="([^"]*)"')
 # Only "Superseded by" names a successor; "Supersedes" names the predecessor.
-SUCCESSOR = re.compile(
-    r'Superseded by <span[^>]*>\s*<a href="([^"]*)"[^>]*>([^<]*)</a>'
-)
+SUCCESSORS = re.compile(r"Superseded by <span[^>]*>(.*?)</div>", re.S)
+LINK = re.compile(r'<a href="([^"]*)"[^>]*>([^<]*)</a>')
 
 
 def _sp_path(version):
@@ -28,7 +28,7 @@ def _sp_path(version):
 
 URLS = {
     "draft": lambda s: f"https://datatracker.ietf.org/doc/{s.name}/doc.json",
-    "rfc": lambda s: RFC_INDEX,
+    "rfc": lambda s: f"https://www.rfc-editor.org/info/rfc{s.version}",
     "fips": lambda s: f"{CSRC}/fips/{s.version}/final",
     "sp": lambda s: f"{CSRC}/sp/{_sp_path(s.version)}/final",
     "bip": lambda s: (
@@ -45,12 +45,40 @@ def url(spec):
     return URLS[spec.kind](spec)
 
 
+def _newer(spec, doc):
+    return int(doc["rev"]) > int(spec.version)
+
+
+def _rfc_numbers(doc):
+    return [h["name"][3:] for h in doc["rev_history"] if h["name"].startswith("rfc")]
+
+
+def _published(spec, doc):
+    rfcs = ["(number unknown)"] + _rfc_numbers(doc)
+    return "RFC " + rfcs[-1], "obsoleted"
+
+
+def _active(spec, doc):
+    return doc["rev"], ("current", "newer-draft")[_newer(spec, doc)]
+
+
+def _inactive(spec, doc):
+    return f"{doc['state']} (rev {doc['rev']})", "manual"
+
+
+def _expired(spec, doc):
+    if _newer(spec, doc):
+        return f"{doc['rev']} (Expired)", "newer-draft"
+    return _inactive(spec, doc)
+
+
+# Replaced, Withdrawn by Submitter/IETF and unknown states are read by hand.
+DRAFT_STATES = {"RFC": _published, "Active": _active, "Expired": _expired}
+
+
 def _draft(spec, fetch, link):
     doc = json.loads(fetch(link))
-    if doc["state"] == "RFC":
-        return "RFC " + doc["rev_history"][-1]["name"][3:], "obsoleted"
-    newer = int(doc["rev"]) > int(spec.version)
-    return doc["rev"], ("current", "newer-draft")[newer]
+    return DRAFT_STATES.get(doc["state"], _inactive)(spec, doc)
 
 
 @functools.cache
@@ -66,7 +94,10 @@ def _errata(fetch):
 
 
 def _errata_note(fetch, doc):
-    counts = _errata(fetch)
+    try:
+        counts = _errata(fetch)
+    except Exception:  # unknown errata never reads as current
+        return [("errata(?)", "unreachable")]
     v, h = counts[doc, "Verified"], counts[doc, "Held for Document Update"]
     return [(f"errata({v}/{h})", "errata")] if v + h else []
 
@@ -84,22 +115,56 @@ def _rfc(spec, fetch, link):
     return " ".join(n for n, _ in notes).strip(), notes[0][1]
 
 
-def _withdrawn(spec, page):
-    succ = SUCCESSOR.search(page)
-    if not succ:
-        return "no successor", "withdrawn"
-    if succ[2].strip() == spec.name:
-        return spec.name, f"current (revised: {succ[1].split('/')[-2]})"
-    return f"superseded by {succ[2].strip()}", "withdrawn"
+def _title(spec, page):
+    title = TITLE.search(page)
+    if not title or spec.version not in title[1]:  # a redesign must not read current
+        raise ValueError("no dcterms.title naming " + spec.version)
+    return title[1]
+
+
+def _revision(href):
+    return href.rstrip("/").split("/")[-2]  # /pubs/fips/180-4/upd1/final -> upd1
+
+
+def _successors(page):
+    box = SUCCESSORS.search(page)
+    links = LINK.findall(box[1]) if box else []
+    return [(href, name.strip()) for href, name in links]
+
+
+def _label(spec, href, name):
+    # A same-number successor is a revision: name which one.
+    return f"{name} ({_revision(href)})" if name == spec.name else name
+
+
+def _named(spec, successors):
+    names = [_label(spec, href, name) for href, name in successors]
+    return "superseded by " + ", ".join(names) if names else "no successor"
+
+
+def _revised(spec, fetch, href):
+    page = fetch(CSRC_HOST + href).decode()
+    if "(Withdrawn)" in _title(spec, page):
+        return _named(spec, _successors(page)), "withdrawn"
+    return spec.name, f"current (revised: {_revision(href)})"
+
+
+def _same_number(spec, successors):
+    return [href for href, name in successors if name == spec.name]
+
+
+def _withdrawn(spec, fetch, page):
+    successors = _successors(page)
+    same = _same_number(spec, successors)
+    if same:
+        return _revised(spec, fetch, same[0])
+    return _named(spec, successors), "withdrawn"
 
 
 def _csrc(spec, fetch, link):
     page = fetch(link).decode()
-    title = TITLE.search(page)
-    if not title:
-        raise ValueError("no dcterms.title")  # a redesign must not read as current
-    if "(Withdrawn)" in title[1]:
-        return _withdrawn(spec, page)
+    if "(Withdrawn)" in _title(spec, page):
+        return _withdrawn(spec, fetch, page)
     return "live", "current"
 
 
