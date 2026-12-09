@@ -438,6 +438,7 @@
 #include "crypto/pki/trust/castore/chainverify.c"
 #include "crypto/pki/trust/castore/chainverify_ecdsa.c"
 #include "crypto/pki/trust/castore/pathvalidate.c"
+#include "crypto/pki/cert/chainpol/chainpol.c"
 #include "crypto/pki/trust/castore/pathvalidate_path.c"
 #include "crypto/pki/trust/castore/pathvalidate_policy.c"
 #include "crypto/pki/trust/castore/pathvalidate_skipcerts.c"
@@ -1164,6 +1165,7 @@
 #include "crypto/sha384_test.c"
 #include "crypto/sigalgoid_test.c"
 #include "crypto/rsachain_test.c"
+#include "crypto/chainpol_test.c"
 #include "crypto/p256_field_test.c"
 #include "crypto/p256field_n_test.c"
 #include "crypto/p256_ecdhe_test.c"
@@ -1673,6 +1675,7 @@ int main(void) {
   test_sha384();
   test_sigalgoid();
   test_rsachain();
+  test_chainpol();
   test_p256_field();
   test_p256field_n();
   test_p384_field();
