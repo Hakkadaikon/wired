@@ -108,15 +108,18 @@ int x509_digital_signature_ok(wired_span tbs) {
   (KU_M(KEYUSAGE_BIT_ENCIPHERONLY) | KU_M(KEYUSAGE_BIT_DECIPHERONLY))
 #define KU_SIGN \
   (KU_M(KEYUSAGE_BIT_DIGITALSIGNATURE) | KU_M(KEYUSAGE_BIT_NONREPUDIATION))
+/* Key-agreement-only keys (RFC 9295 3, RFC 5480 3 / RFC 8813 3): no signing,
+ * encipherment, keyCertSign or cRLSign; at most one of encipherOnly and
+ * decipherOnly. */
+#define KU_AGREE_FORBID                                    \
+  (KU_SIGN | KU_ENC_DEC | KU_M(KEYUSAGE_BIT_KEYCERTSIGN) | \
+   KU_M(KEYUSAGE_BIT_CRLSIGN) | KU_M(KEYUSAGE_BIT_EO_AND_DO))
 
 /* RFC 9295 3. id-X25519/id-X448: keyAgreement required; at most one of
  * encipherOnly/decipherOnly; no signing, encipherment, keyCertSign or
  * cRLSign. */
 int x509_keyagreement_ok(wired_span tbs) {
-  return ku_check(
-      tbs, KU_M(KEYUSAGE_BIT_KEYAGREEMENT),
-      KU_SIGN | KU_ENC_DEC | KU_M(KEYUSAGE_BIT_KEYCERTSIGN) |
-          KU_M(KEYUSAGE_BIT_CRLSIGN) | KU_M(KEYUSAGE_BIT_EO_AND_DO));
+  return ku_check(tbs, KU_M(KEYUSAGE_BIT_KEYAGREEMENT), KU_AGREE_FORBID);
 }
 
 /* RFC 9295 3. id-Ed25519/id-Ed448 end entity: one of nonRepudiation,
@@ -140,11 +143,9 @@ int x509_ed_ca_ok(wired_span tbs) {
 
 /* RFC 5480 3 / RFC 8813 3. id-ecDH/id-ecMQV SubjectPublicKeyInfo: keyUsage,
  * if present, MUST assert keyAgreement and MUST NOT assert digitalSignature,
- * nonRepudiation, keyEncipherment, dataEncipherment, keyCertSign, or cRLSign.
- * Absent keyUsage is unconstrained (RFC 5280 default). */
+ * nonRepudiation, keyEncipherment, dataEncipherment, keyCertSign, or cRLSign;
+ * "one of" encipherOnly/decipherOnly MAY be asserted, so not both. Absent
+ * keyUsage is unconstrained (RFC 5280 default). */
 int x509_ecdh_keyusage_ok(wired_span tbs) {
-  return ku_check(
-      tbs, KU_M(KEYUSAGE_BIT_KEYAGREEMENT),
-      KU_SIGN | KU_ENC_DEC | KU_M(KEYUSAGE_BIT_KEYCERTSIGN) |
-          KU_M(KEYUSAGE_BIT_CRLSIGN));
+  return ku_check(tbs, KU_M(KEYUSAGE_BIT_KEYAGREEMENT), KU_AGREE_FORBID);
 }

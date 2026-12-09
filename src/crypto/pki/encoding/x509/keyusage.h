@@ -41,8 +41,9 @@ int x509_ed_ca_ok(wired_span tbs);
  * id-ecDH/id-ecMQV has an admissible keyUsage: absent (unconstrained), or
  * present with keyAgreement set and none of digitalSignature,
  * nonRepudiation, keyEncipherment, dataEncipherment, keyCertSign, cRLSign
- * set. 0 if keyUsage is present without keyAgreement, or with any of the
- * forbidden bits, or malformed. */
+ * set, and at most one of encipherOnly, decipherOnly. 0 if keyUsage is
+ * present without keyAgreement, or with any of the forbidden bits, or
+ * malformed. */
 int x509_ecdh_keyusage_ok(wired_span tbs);
 
 #endif

@@ -269,6 +269,14 @@ static void test_ecdh_keyusage_forbidden_dataencipherment(void) {
   CHECK(x509_ecdh_keyusage_ok(wired_span_of(tbs, sizeof tbs)) == 0);
 }
 
+/* RFC 5480 3 / RFC 8813 3: "one of" encipherOnly/decipherOnly MAY ride with
+ * keyAgreement, so either alone passes and both together are rejected. */
+static void test_ecdh_keyusage_encipher_decipher_at_most_one(void) {
+  CHECK(kut_ku2(x509_ecdh_keyusage_ok, 0x09, 0x00) == 1);
+  CHECK(kut_ku2(x509_ecdh_keyusage_ok, 0x08, 0x80) == 1);
+  CHECK(kut_ku2(x509_ecdh_keyusage_ok, 0x09, 0x80) == 0);
+}
+
 /* X.690 11.2.2: DER drops trailing zero bits, so a KeyUsage BIT STRING with
  * no data octets (03 01 00) present asserts no bit: keyCertSign and
  * digitalSignature both read as clear. */
@@ -333,4 +341,5 @@ void test_keyusage(void) {
   test_ecdh_keyusage_forbidden_digitalsig();
   test_ecdh_keyusage_forbidden_certsign();
   test_ecdh_keyusage_forbidden_dataencipherment();
+  test_ecdh_keyusage_encipher_decipher_at_most_one();
 }
