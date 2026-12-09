@@ -48,7 +48,9 @@ static int srv_derive_hs(wired_server* s, u8 ecdhe[X25519_LEN]) {
 static int srv_install_hs_keys(wired_server* s) {
   u8                  ecdhe[X25519_LEN];
   const initial_keys* shs;
-  if (!srv_derive_hs(s, ecdhe)) {
+  int                 ok = srv_derive_hs(s, ecdhe);
+  bytes_wipe(ecdhe, X25519_LEN); /* RFC 9846 F.1 */
+  if (!ok) {
     return 0;
   }
   if (!keysched_get(&s->sched, KS_SERVER_HS, &shs)) {

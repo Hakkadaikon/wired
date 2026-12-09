@@ -120,9 +120,9 @@ static void app_selfcheck(void) {
   g_history_len = 0;
 }
 
-/* Fixed, deterministic server identity for wired_srvdriver_run: X25519
- * handshake key pair, the ECDSA P-256 signing scalar (cert_seed), the server
- * SCID, and a fixed ServerHello random. A demo needs no rotation. */
+/* Fixed, deterministic server identity for wired_srvdriver_run: the ECDSA
+ * P-256 signing scalar (cert_seed), the server SCID, and a fixed
+ * ServerHello random. A demo needs no rotation. */
 static void server_identity(wired_srvboot_id* id, wired_srvboot_demo_keys* k) {
   wired_srvboot_demo(id, k, 0x40, "CLISCI");
   id->max_datagram_frame_size = 65535;

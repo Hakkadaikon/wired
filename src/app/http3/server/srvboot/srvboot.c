@@ -130,6 +130,8 @@ static void srvboot_init_server(
   wired_server_init(conn->s, in); /* copies the key out of cur */
   in->ticket_key = 0;             /* cur dies with this frame */
   sdrv_set_ticket_key_prev(&conn->s->sdrv, prev);
+  bytes_wipe(cur, KEYRING_KEY);
+  bytes_wipe(prev, KEYRING_KEY);
 }
 
 /* The id's sdrv settings; 0 when client auth is misconfigured

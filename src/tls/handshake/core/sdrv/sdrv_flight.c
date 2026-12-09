@@ -56,6 +56,7 @@ int sdrv_flight_derive_secret(sdrv* s) {
     s->ecdhe_secret[i] = ecdhe[i];
   }
   sdrv_derive_handshake_secret(s, ecdhe);
+  bytes_wipe(ecdhe, ECDHE_LEN); /* RFC 9846 F.1 */
   transcript_hash_suite(&s->tr, s->cipher_suite, th);
   hkdf_label l = {"s hs traffic", 12, {th, h->len}};
   h->expand_label(s->hs_secret, &l, wired_mspan_of(s->s_hs_traffic, h->len));

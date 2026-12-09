@@ -36,7 +36,7 @@ typedef struct {
 
 /** Read cert_path/key_path, decode the PEM chain and private key into store,
  * and point id->chain/chain_count/cert_seed at store's fields. id's other
- * fields (priv/pub/scid/random) are left untouched.
+ * fields (scid/random) are left untouched.
  * @param cert_path NUL-terminated path to a fullchain PEM (leaf first)
  * @param key_path  NUL-terminated path to a PEM P-256 private key
  * Both files are decoded into scratch storage first and copied into store
