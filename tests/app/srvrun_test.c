@@ -19813,15 +19813,16 @@ static void test_srvrun_wt_negotiate_bad_syntax_no_header(void) {
   }
 }
 
-/* One offer whose first member the server supports but whose later member
- * (or parameter) is invalid: the whole field is ignored (RFC 9651 4.2), so
- * the session is accepted with no wt-protocol header. */
-static void srn_wt_late_bad_member(const char* offer) {
+/* Drive one offer against the server list "foo": the session is accepted
+ * and the 200's wt-protocol value is `want` ("" = no header at all). */
+static void srn_wt_offer_expect(const char* offer, const char* want) {
   struct lp_fix f;
   conntable     table[WIRED_CONNTABLE_CAP];
   srvrun_conn*  conns = sr_test_conns();
   wired_obuf    ob;
   u8            obuf[1024];
+  usz           wn = wired_cstr_len(want);
+  u8            v[64];
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   conntable_init(table, WIRED_CONNTABLE_CAP);
   sr_make_confirmed_conn(&conns[0], &f, &ob);
@@ -19831,43 +19832,36 @@ static void srn_wt_late_bad_member(const char* offer) {
   srn_wt_start(table, conns, "foo", 0);
   CHECK(conns[0].wt_active == 1);
   CHECK(conns[0].resp[0].sess.active == 1);
-  {
-    u8 v[64];
-    CHECK(
-        !sr_section_value(0, g_srvrun_respstore[0][0], 256, "wt-protocol", v));
-  }
+  CHECK(
+      sr_section_value(0, g_srvrun_respstore[0][0], 256, "wt-protocol", v) ==
+      wn);
+  CHECK(srvrun_wt_bytes_eq(v, (const u8*)want, wn));
 }
 
 /* RFC 9651 3.3.8: a valid Display String parameter is ignored and the
  * member still selects. */
 static void test_srvrun_wt_negotiate_display_param_selects(void) {
-  struct lp_fix f;
-  conntable     table[WIRED_CONNTABLE_CAP];
-  srvrun_conn*  conns = sr_test_conns();
-  wired_obuf    ob;
-  u8            obuf[1024];
-  ob = (wired_obuf){obuf, sizeof obuf, 0};
-  conntable_init(table, WIRED_CONNTABLE_CAP);
-  sr_make_confirmed_conn(&conns[0], &f, &ob);
-  sr_set_req(&conns[0], 1, 1, 4);
-  srn_wt_set_avail(&conns[0], "\"foo\";t=%\"%c3%bc\"");
-  bytes_memset(g_srvrun_respstore[0][0], 0, 256);
-  srn_wt_start(table, conns, "foo", 0);
-  CHECK(conns[0].resp[0].sess.active == 1);
-  {
-    u8 v[64];
-    CHECK(
-        sr_section_value(0, g_srvrun_respstore[0][0], 256, "wt-protocol", v) ==
-        5);
-    CHECK(srvrun_wt_bytes_eq(v, (const u8*)"\"foo\"", 5));
-  }
+  srn_wt_offer_expect("\"foo\";t=%\"%c3%bc\"", "\"foo\"");
 }
 
+/* A valid member longer than the 64-octet token buffer cannot be selected,
+ * so it counts as unsupported and the walk continues to the next member
+ * (the offer itself is valid, srvrun_wt_offer_ok). */
+static void test_srvrun_wt_negotiate_overlong_member_skipped(void) {
+  srn_wt_offer_expect(
+      "\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", "
+      "\"foo\"",
+      "\"foo\"");
+}
+
+/* One offer whose first member the server supports but whose later member
+ * (or parameter) is invalid: the whole field is ignored (RFC 9651 4.2), so
+ * the session is accepted with no wt-protocol header. */
 static void test_srvrun_wt_negotiate_late_bad_member_no_header(void) {
-  srn_wt_late_bad_member("\"foo\", bar");
-  srn_wt_late_bad_member("\"foo\", @1");
-  srn_wt_late_bad_member("\"foo\", %\"x\"");
-  srn_wt_late_bad_member("\"foo\";t=%\"%C3\"");
+  srn_wt_offer_expect("\"foo\", bar", "");
+  srn_wt_offer_expect("\"foo\", @1", "");
+  srn_wt_offer_expect("\"foo\", %\"x\"", "");
+  srn_wt_offer_expect("\"foo\";t=%\"%C3\"", "");
 }
 
 /* REGRESSION: wt_protocols unset (0, the default) skips negotiation even
@@ -33328,6 +33322,7 @@ void test_srvrun(void) {
   test_srvrun_wt_negotiate_bad_syntax_no_header();
   test_srvrun_wt_negotiate_late_bad_member_no_header();
   test_srvrun_wt_negotiate_display_param_selects();
+  test_srvrun_wt_negotiate_overlong_member_skipped();
   test_srvrun_wt_negotiate_disabled_unchanged();
   test_srvrun_wt_on_session_notified_once();
   test_srvrun_wt_connect_200_precedes_uni_stream_on_wire();

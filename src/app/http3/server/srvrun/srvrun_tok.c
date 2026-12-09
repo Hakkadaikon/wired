@@ -5,6 +5,7 @@ static int         srvrun_tok_eq(const char* s, usz n, wired_span item);
 static usz         srvrun_tok_len(const char* s);
 static const char* srvrun_skip_spaces(const char* s);
 static int         srvrun_wt_server_has(const char* list, wired_span item);
+static int         srvrun_wt_fits_has(const char* list, wired_obuf ob, usz cap);
 static int         srvrun_wt_try_next(
     const char* list, sfield_iter* it, u8* out, usz cap);
 static usz srvrun_wt_select(
@@ -89,19 +90,30 @@ static int srvrun_wt_server_has(const char* list, wired_span item) {
   return 0;
 }
 
-/* Decode the offer's next member into out and test server membership.
- * Returns -1 on end-of-list or a syntax error (stop, nothing selected), 0 on
- * a member the server does not support (continue), or the member's decoded
- * length (selected). */
+/* The decoded member fits out's cap and the server supports it. */
+static int srvrun_wt_fits_has(const char* list, wired_obuf ob, usz cap) {
+  return ob.len <= cap &&
+         srvrun_wt_server_has(list, wired_span_of(ob.p, ob.len));
+}
+
+/* Decode the offer's next member and test server membership. Each member
+ * decodes into a scratch the size of the field (srvrun_wt_offer_ok), so one
+ * longer than out's cap is unsupported rather than a stop. Returns -1 on
+ * end-of-list or a syntax error (stop, nothing selected), 0 on a member the
+ * server does not support or out cannot hold (continue), or the member's
+ * decoded length, copied into out (selected). */
 static int srvrun_wt_try_next(
     const char* list, sfield_iter* it, u8* out, usz cap) {
-  wired_obuf ob = obuf_of(out, cap);
-  int        rc = sfield_next_string(it, &ob);
-  if (rc <= 0) {
+  u8         scratch[sizeof(((wired_h3reqdrive_req*)0)->wt_avail)];
+  wired_obuf ob = obuf_of(scratch, sizeof scratch);
+  if (sfield_next_string(it, &ob) <= 0) {
     return -1;
   }
-  return srvrun_wt_server_has(list, wired_span_of(out, ob.len)) ? (int)ob.len
-                                                                : 0;
+  if (!srvrun_wt_fits_has(list, ob, cap)) {
+    return 0;
+  }
+  bytes_memcpy(out, scratch, ob.len);
+  return (int)ob.len;
 }
 
 /* draft-ietf-webtrans-http3-15 SS3.4: pick the first member of the client's
