@@ -300,7 +300,7 @@ RFC 8446 の errata 一覧: https://errata.rfc-editor.org/search/?rfc_number=844
 | S-009 | S-009 の EARS | 該当なし: TDD 経路(TCP クライアントの SH と Certificate、決定 E3) || `test_serverhello_unknown_ext`, `test_serverhello_psk_recorded`, `test_tlsc_cert_entry_ext_refused`, tlsdriver の alert 4 件 (aeef59e, 5258681, a2b79d8) |
 | S-010 | S-010 の EARS | 該当なし: TDD 経路 | |
 | S-011 | S-011 の EARS | 該当なし: TDD 経路 || `test_chguard_groups_unique`, `test_sdrv_ch_dup_group_rejected` 他 (e75d853) |
-| S-012 | S-012 の EARS | 該当なし: TDD 経路 | |
+| S-012 | S-012 の EARS | 該当なし: TDD 経路 || server: `test_srvrun_boot_x25519_share_fresh_per_connection` (2ae5484)。TCP client は `[~]` |
 | S-013 | S-013 の EARS | 該当なし: TDD 経路 | |
 | S-014 | S-014 の EARS | 該当なし: TDD 経路 || `test_sdrv_ch_group_preference_hrr` 他 7 (27ce3a9, c897c9d) |
 | S-015 | S-015 の EARS | 該当なし: TDD 経路 | |
@@ -313,11 +313,11 @@ RFC 8446 の errata 一覧: https://errata.rfc-editor.org/search/?rfc_number=844
 | S-022 | S-022 の EARS | 該当なし: TDD 経路 | |
 | S-023 | S-023 の EARS | 該当なし: TDD 経路(TCP クライアント。fix-plan section K の KeyUpdate 受信と一緒に) | |
 | S-024 | S-024 の EARS | 該当なし: TDD 経路(TCP クライアント。fix-plan section K の KeyUpdate 受信と一緒に) | |
-| S-025 | S-025 の EARS | 該当なし: TDD 経路 | |
+| S-025 | S-025 の EARS | 該当なし: TDD 経路 || `test_tlsrec_seal_limit` (7b77a7b) |
 | S-026 | S-026 の EARS | 該当なし: TDD 経路 | |
-| S-027 | S-027 の EARS | 該当なし: TDD 経路 | |
+| S-027 | S-027 の EARS | 該当なし: TDD 経路 || server: `chainpol_test.c`、srvrun/certreload の拒否テスト (fd2a6e2, 3872ef9)。TCP client は K-3 |
 | S-028 | S-028 の EARS | 該当なし: 対象外 | |
-| S-029 | S-029 の EARS | 該当なし: TDD 経路(読み込み時の拒否、決定 Q6) | |
+| S-029 | S-029 の EARS | 該当なし: TDD 経路(読み込み時の拒否、決定 Q6) || `chainpol_test.c` の受理/拒否 (fd2a6e2, 3872ef9) |
 | S-030 | S-030 の EARS | 該当なし: TDD 経路 | |
 | S-031 | S-031 の EARS | 該当なし: TDD 経路 | |
 | S-032 | S-032 の EARS | 該当なし: TDD 経路 | |
@@ -328,14 +328,14 @@ RFC 8446 の errata 一覧: https://errata.rfc-editor.org/search/?rfc_number=844
 | S-037 | S-037 の EARS | 該当なし: TDD 経路 | |
 | S-038 | S-038 の EARS | 該当なし: TDD 経路(TCP クライアント。fix-plan section K の close_notify 送信と一緒に) | |
 | S-039 | S-039 の EARS | 該当なし: TDD 経路 | |
-| S-040 | S-040 の EARS | 該当なし: TDD 経路 | |
+| S-040 | S-040 の EARS | 該当なし: TDD 経路 || server: `test_server_ecdhe_wiped_on_confirm` (2ae5484, スタックの複製は次の commit)。残り: 確認後も hs_secret / s_hs_traffic / sched を保持 |
 | S-041 | S-041 の EARS | 該当なし: TDD 経路 | |
 | S-042 | S-042 の EARS | 該当なし: 対象外 | |
 | S-043 | S-043 の EARS | 該当なし: 対象外 | |
 | S-044 | S-044 の EARS | 該当なし: 対象外 | |
 | S-045 | S-045 の EARS | 該当なし: 対象外(早期データを送らない) | |
-| S-046 | S-046 の EARS | 該当なし: TDD 経路(S-025 の実装が rd 側を数えないことの回帰テスト) | |
-| S-047 | S-047 の EARS | 該当なし: 対象外(チェーン 1 本で選ばない) | |
+| S-046 | S-046 の EARS | 該当なし: TDD 経路(S-025 の実装が rd 側を数えないことの回帰テスト) || `test_tlsrec_open_past_seal_limit` (7b77a7b) |
+| S-047 | S-047 の EARS | 該当なし: 対象外(チェーン 1 本で選ばない) || server: 末尾 self-issued 例外のテスト (fd2a6e2)。self-issued ⊇ self-signed を意図的に許容 |
 | S-048 | S-048 の EARS | 該当なし: TDD 経路(TCP クライアント。fix-plan section K の CertificateRequest 応答と一緒に) | |
 | S-049 | S-049 の EARS | 該当なし: TDD 経路(TCP クライアント。fix-plan section K の close_notify 送信と一緒に) || 受信側: close_notify 後のレコードを捨てる行を `test_tlsc_user_canceled_table` に (0561296)。送信側は K-1 |
 | S-050 | S-050 の EARS | 該当なし: 対象外(証明書を送らない) | |
