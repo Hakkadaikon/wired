@@ -1,6 +1,7 @@
 #include "crypto/pki/encoding/eckey/eckey.h"
 
 #include "common/bytes/util/bytes.h"
+#include "crypto/asymmetric/ecc/p256sign/sign.h"
 #include "crypto/pki/encoding/asn1/der.h"
 #include "crypto/pki/encoding/asn1/derseq.h"
 #include "crypto/pki/encoding/asn1/derval.h"
@@ -65,13 +66,18 @@ static int eckey_dispatch(derseq* c, u64 v, u8 out[32]) {
   return eckey_sec1_at(c, v, out);
 }
 
+/* FIPS 186-5 6.4.1: a decoded scalar outside [1, n-1] is refused here, before
+ * a reload ever commits it as the live signing key. */
 int wired_eckey_p256_priv(wired_span key_der, u8 out[32]) {
   derseq c;
   u64    v;
   if (!eckey_open(key_der, &c, &v)) {
     return 0;
   }
-  return eckey_dispatch(&c, v, out);
+  if (!eckey_dispatch(&c, v, out)) {
+    return 0;
+  }
+  return p256sign_priv_ok(out);
 }
 
 /* RFC 8410 7 / 10.3. OneAsymmetricKey { version INTEGER 0,

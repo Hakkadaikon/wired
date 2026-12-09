@@ -14,10 +14,11 @@
 #include "test_sys.h"
 #define CRT_AT_FDCWD (-100)
 
-static const char crt_cert_path[]    = "build/certreload_cert_test.pem";
-static const char crt_key_path[]     = "build/certreload_key_test.pem";
-static const char crt_cert_2_path[]  = "build/certreload_cert2_test.pem";
-static const char crt_bad_key_path[] = "build/certreload_badkey_test.pem";
+static const char crt_cert_path[]      = "build/certreload_cert_test.pem";
+static const char crt_key_path[]       = "build/certreload_key_test.pem";
+static const char crt_cert_2_path[]    = "build/certreload_cert2_test.pem";
+static const char crt_bad_key_path[]   = "build/certreload_badkey_test.pem";
+static const char crt_range_key_path[] = "build/certreload_rangekey_test.pem";
 
 /* PEM_LEAF/PEM_INT match pem_test.c's realchain golden encoding. */
 #define CRT_PEM_LEAF                                                   \
@@ -53,6 +54,18 @@ static const char crt_bad_key_path[] = "build/certreload_badkey_test.pem";
   "Jqr6SCDjgvw9xPMUV3UEDxCsEZbkEZpW/A==\n"                             \
   "-----END EC PRIVATE KEY-----\n"
 
+/* base64 of eckey_sec1_der with the scalar (bytes 7..38) replaced by the
+ * P-256 order n = FFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2
+ * FC632551, computed offline -- a scalar == n is outside [1, n-1]
+ * (FIPS 186-5 6.4.1). Not a secret: the scalar is the public order n,
+ * hence the secret-scanner allow marker on the BEGIN line. */
+#define CRT_PEM_RANGE_KEY                                              \
+  "-----BEGIN EC PRIVATE KEY-----\n" /* gitleaks:allow */              \
+  "MHcCAQEEIP////8AAAAA//////////+85vqtpxeehPO5ysL8YyVRoAoGCCqGSM49\n" \
+  "AwEHoUQDQgAExXHoorugQyGhZofbmSFiyMSC0ZMgR5KTsql7o85ozCdi8WXaIs9s\n" \
+  "Jqr6SCDjgvw9xPMUV3UEDxCsEZbkEZpW/A==\n"                             \
+  "-----END EC PRIVATE KEY-----\n"
+
 /* openssl ecparam -genkey prepends this parameters block (the prime256v1
  * OID) before the EC PRIVATE KEY block; a loader that decodes the first PEM
  * block as the key chokes on it (quic-interop-runner's certs.sh emits keys
@@ -70,6 +83,7 @@ static const char                                          crt_bad_key_pem[] =
     "-----BEGIN EC PRIVATE KEY-----\n"
     "Zm9v\n"
     "-----END EC PRIVATE KEY-----\n";
+static const char crt_range_key_pem[] = CRT_PEM_RANGE_KEY;
 
 static void crt_write(const char* path, const char* text, usz n) {
   syscall3(TEST_SYS_unlinkat, CRT_AT_FDCWD, path, 0);
@@ -272,6 +286,33 @@ static void test_certreload_failed_reload_keeps_store(void) {
   crt_unlink(crt_bad_key_path);
 }
 
+/* OUT-OF-RANGE KEY: a key.pem whose scalar is the P-256 order n decodes as
+ * DER but fails the FIPS 186-5 6.4.1 range check, so the reload is refused
+ * and the live store/id stay exactly as they were (same shape as
+ * test_certreload_failed_reload_keeps_store). */
+static void test_certreload_out_of_range_key_keeps_store(void) {
+  static wired_certreload_store store, before;
+  wired_srvboot_id              id = {0}, id_before;
+  crt_write(crt_cert_path, crt_cert_pem, sizeof(crt_cert_pem) - 1);
+  crt_write(crt_key_path, crt_key_pem, sizeof(crt_key_pem) - 1);
+  crt_write(crt_cert_2_path, crt_cert2_pem, sizeof(crt_cert2_pem) - 1);
+  crt_write(
+      crt_range_key_path, crt_range_key_pem, sizeof(crt_range_key_pem) - 1);
+  CHECK(wired_certreload_load(crt_cert_path, crt_key_path, &store, &id) == 1);
+  bytes_memcpy(&before, &store, sizeof store);
+  id_before = id;
+  CHECK(
+      wired_certreload_load(crt_cert_2_path, crt_range_key_path, &store, &id) ==
+      0);
+  CHECK(ct_diffn((const u8*)&store, (const u8*)&before, sizeof store) == 0);
+  CHECK(id.chain_count == id_before.chain_count);
+  CHECK(id.chain == id_before.chain && id.cert_seed == id_before.cert_seed);
+  crt_unlink(crt_cert_path);
+  crt_unlink(crt_key_path);
+  crt_unlink(crt_cert_2_path);
+  crt_unlink(crt_range_key_path);
+}
+
 /* RFC 7468: a cert file with no CERTIFICATE block, or a key file with no
  * private-key block (only a certificate), fails and leaves id untouched. */
 static void test_certreload_missing_pem_block_fails(void) {
@@ -318,4 +359,5 @@ void test_certreload(void) {
   test_certreload_or_selfsigned_noop_on_empty();
   test_certreload_or_selfsigned_loads();
   test_certreload_failed_reload_keeps_store();
+  test_certreload_out_of_range_key_keeps_store();
 }

@@ -50,6 +50,42 @@ static void test_eckey_bad_scalar_len(void) {
   CHECK(wired_eckey_p256_priv(mutated(buf, 6, 0x21), out) == 0);
 }
 
+/* Copy the SEC1 golden and overwrite the 32-byte scalar at bytes 7..38. */
+static wired_span scalar_at(u8* buf, const u8 v[32]) {
+  bytes_memcpy(buf, eckey_sec1_der, sizeof(eckey_sec1_der));
+  bytes_memcpy(buf + 7, v, 32);
+  return wired_span_of(buf, sizeof(eckey_sec1_der));
+}
+
+/* FIPS 186-5 6.4.1: a scalar outside [1, n-1] is refused even though the
+ * DER structure itself is well-formed. */
+static void test_eckey_p256_priv_range(void) {
+  static const u8 zero[32] = {0};
+  static const u8 one[32]  = {[31] = 1};
+  /* P-256 order n, and n-1/n+1 (no byte-31 carry either way). */
+  static const u8 n[32] = {0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0x00,
+                           0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+                           0xbc, 0xe6, 0xfa, 0xad, 0xa7, 0x17, 0x9e, 0x84,
+                           0xf3, 0xb9, 0xca, 0xc2, 0xfc, 0x63, 0x25, 0x51};
+  static const u8 n_minus_1[32] = {
+      0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff,
+      0xff, 0xff, 0xff, 0xff, 0xff, 0xbc, 0xe6, 0xfa, 0xad, 0xa7, 0x17,
+      0x9e, 0x84, 0xf3, 0xb9, 0xca, 0xc2, 0xfc, 0x63, 0x25, 0x50};
+  static const u8 n_plus_1[32] = {
+      0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff,
+      0xff, 0xff, 0xff, 0xff, 0xff, 0xbc, 0xe6, 0xfa, 0xad, 0xa7, 0x17,
+      0x9e, 0x84, 0xf3, 0xb9, 0xca, 0xc2, 0xfc, 0x63, 0x25, 0x52};
+  u8 buf[sizeof(eckey_sec1_der)];
+  u8 out[32];
+  CHECK(wired_eckey_p256_priv(scalar_at(buf, zero), out) == 0);
+  CHECK(wired_eckey_p256_priv(scalar_at(buf, n), out) == 0);
+  CHECK(wired_eckey_p256_priv(scalar_at(buf, n_plus_1), out) == 0);
+  CHECK(wired_eckey_p256_priv(scalar_at(buf, one), out) == 1);
+  CHECK(ct_diff32(out, one) == 0);
+  CHECK(wired_eckey_p256_priv(scalar_at(buf, n_minus_1), out) == 1);
+  CHECK(ct_diff32(out, n_minus_1) == 0);
+}
+
 /* Truncated DER is rejected. */
 static void test_eckey_truncated(void) {
   u8 out[32];
@@ -219,6 +255,7 @@ void test_eckey(void) {
   test_eckey_pkcs8_golden();
   test_eckey_bad_structure();
   test_eckey_bad_scalar_len();
+  test_eckey_p256_priv_range();
   test_eckey_truncated();
   test_eckey_ed25519_encode_golden();
   test_eckey_ed25519_encode_too_small();

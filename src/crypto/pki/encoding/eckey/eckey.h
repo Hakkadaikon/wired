@@ -30,7 +30,9 @@
  * @param key_der DER-encoded private key (SEC1 or unencrypted PKCS#8).
  * @param out     receives the 32-byte private scalar.
  * @return 1 on success; 0 on malformed DER, a scalar not exactly 32
- *         bytes, or an unsupported structure/version.
+ *         bytes, an unsupported structure/version, or a scalar outside
+ *         [1, n-1] (FIPS 186-5 6.4.1). out is unspecified when 0 is
+ *         returned.
  */
 int wired_eckey_p256_priv(wired_span key_der, u8 out[32]);
 
