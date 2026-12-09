@@ -45,7 +45,10 @@ typedef struct {
  *   on failure
  * @param id        updated in place on success; left unmodified on failure
  * @return 1 on success; 0 if either file cannot be read, the PEM/DER is
- *   malformed, or the chain has zero certificates. */
+ *   malformed, the chain has zero certificates, or the chain fails
+ *   chainpol_ok (RFC 9846 4.5.1.2: a leaf keyUsage without
+ *   digitalSignature, or a signature other than SHA-256/384/512 or
+ *   Ed25519 outside a self-issued last certificate). */
 int wired_certreload_load(
     const char*             cert_path,
     const char*             key_path,

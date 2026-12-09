@@ -4,6 +4,7 @@
 #include "common/platform/debug/debug.h"
 #include "common/platform/exit/exit.h"
 #include "common/platform/fio/fio.h"
+#include "crypto/pki/cert/chainpol/chainpol.h"
 #include "crypto/pki/encoding/eckey/eckey.h"
 #include "crypto/pki/encoding/pem/pem.h"
 
@@ -32,6 +33,14 @@ static usz certreload_load_chain(
     start = der.len;
   }
   return n;
+}
+
+/* certreload_load_chain, then RFC 9846 4.5.1.2: a chain chainpol_ok refuses
+ * counts as no chain, so the reload fails before anything is committed. */
+static usz certreload_policy_chain(
+    wired_span cert_text, wired_certreload_store* stage) {
+  usz n = certreload_load_chain(cert_text, stage);
+  return chainpol_ok(stage->chain, n) ? n : 0;
 }
 
 /* 1 if the cstring s still has a byte at i and it equals c. */
@@ -110,7 +119,7 @@ static int certreload_decode(
     wired_certreload_store* stage,
     wired_certreload_store* store,
     wired_srvboot_id*       id) {
-  usz n = certreload_load_chain(cert_text, stage);
+  usz n = certreload_policy_chain(cert_text, stage);
   if (n == 0) {
     return 0;
   }

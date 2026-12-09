@@ -1,7 +1,10 @@
 #include "app/http3/server/certreload/certreload.h"
 
+#include "common/bytes/util/ct.h"
+#include "crypto/pki/encoding/pem/pem.h"
 #include "eckey_golden.h"
 #include "realchain_golden.h"
+#include "rsachain_golden.h"
 #include "test.h"
 
 /* @file
@@ -313,6 +316,66 @@ static void test_certreload_out_of_range_key_keeps_store(void) {
   crt_unlink(crt_range_key_path);
 }
 
+/* base64 of rsachain_rleaf256_der (rsachain_golden.h) with the last
+ * sha256WithRSAEncryption OID byte at 28 and 331 set to 0x05
+ * (sha1WithRSAEncryption), computed offline. */
+#define CRT_PEM_SHA1_LEAF                                              \
+  "-----BEGIN CERTIFICATE-----\n"                                      \
+  "MIICTzCCATegAwIBAgIBCzANBgkqhkiG9w0BAQUFADAZMRcwFQYDVQQDDA53aXJl\n" \
+  "ZC1yc2Etcm9vdDAeFw0yNjA3MDIwMzMyMzJaFw00NjA2MjcwMzMyMzJaMBoxGDAW\n" \
+  "BgNVBAMMD3JzYS5leGFtcGxlLmNvbTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IA\n" \
+  "BJqB62t95SqPokYzI7TClb9FJKIf0+xTPIgbtXlz1If8U8v0Lyk6B54R0s6jhTPk\n" \
+  "a16D2fXuGS42P/KdO/VY6bOjbDBqMBoGA1UdEQQTMBGCD3JzYS5leGFtcGxlLmNv\n" \
+  "bTAMBgNVHRMBAf8EAjAAMB0GA1UdDgQWBBR7KTRHklVM+Il8XnWjHJs5p/Ni+DAf\n" \
+  "BgNVHSMEGDAWgBRtB28g1oaZltkUbUhIRo0xUssNVDANBgkqhkiG9w0BAQUFAAOC\n" \
+  "AQEAL3o1kZFMlaYZH7J2aVEJoIpDrONxfCwjTLGO6akL0LaP2hMn0Rm4vlBOFTm7\n" \
+  "ETyN4FuTTrRCo0T6Jm6l37MeYhY5wq08PbHszHQp7N4A+ih0ta9pq6flurpQdaM2\n" \
+  "VxLuiMjShjoDC2leL8c6yyJoeenFHU6oiqLueozzoJ4mk5o7nfiBdy2Opbt8PmFI\n" \
+  "G4JX+ntNWeXQMq+c9QCP77SyfKjgalvh6yemRSrQX7de1izVkMnMmu9Mtn/h0UmY\n" \
+  "TUaYDqlH7wWhf+kdTMbiiWf4EM7StnG9+FyQ3pQn141g5IMio4vDouJHuK3dX4l1\n" \
+  "XcYE9mtVxcivJnTqbPfEPPStWg==\n"                                     \
+  "-----END CERTIFICATE-----\n"
+static const char crt_sha1_pem[]  = CRT_PEM_SHA1_LEAF;
+static const char crt_sha1_path[] = "build/certreload_sha1_test.pem";
+
+/* The PEM above decodes to exactly the patched fixture. */
+static void crt_sha1_pem_is_patched_leaf(void) {
+  u8         der[sizeof rsachain_rleaf256_der];
+  u8         want[sizeof rsachain_rleaf256_der];
+  wired_obuf out = obuf_of(der, sizeof der);
+  wired_span label;
+  usz        at = 0;
+  bytes_memcpy(want, rsachain_rleaf256_der, sizeof want);
+  want[28]  = 0x05;
+  want[331] = 0x05;
+  CHECK(
+      wired_pem_next(
+          wired_span_of((const u8*)crt_sha1_pem, sizeof crt_sha1_pem - 1), &at,
+          &label, &out) == 1);
+  CHECK(out.len == sizeof want && ct_diffn(der, want, sizeof want) == 0);
+}
+
+/* RFC 9846 4.5.1.2: a reload whose chain is signed with SHA-1 is refused
+ * and leaves the live store and id exactly as they were. */
+static void test_certreload_sha1_chain_keeps_store(void) {
+  static wired_certreload_store store, before;
+  wired_srvboot_id              id = {0}, id_before;
+  crt_sha1_pem_is_patched_leaf();
+  crt_write(crt_cert_path, crt_cert_pem, sizeof(crt_cert_pem) - 1);
+  crt_write(crt_key_path, crt_key_pem, sizeof(crt_key_pem) - 1);
+  crt_write(crt_sha1_path, crt_sha1_pem, sizeof(crt_sha1_pem) - 1);
+  CHECK(wired_certreload_load(crt_cert_path, crt_key_path, &store, &id) == 1);
+  bytes_memcpy(&before, &store, sizeof store);
+  id_before = id;
+  CHECK(wired_certreload_load(crt_sha1_path, crt_key_path, &store, &id) == 0);
+  CHECK(ct_diffn((const u8*)&store, (const u8*)&before, sizeof store) == 0);
+  CHECK(id.chain_count == id_before.chain_count);
+  CHECK(id.chain == id_before.chain && id.cert_seed == id_before.cert_seed);
+  crt_unlink(crt_cert_path);
+  crt_unlink(crt_key_path);
+  crt_unlink(crt_sha1_path);
+}
+
 /* RFC 7468: a cert file with no CERTIFICATE block, or a key file with no
  * private-key block (only a certificate), fails and leaves id untouched. */
 static void test_certreload_missing_pem_block_fails(void) {
@@ -360,4 +423,5 @@ void test_certreload(void) {
   test_certreload_or_selfsigned_loads();
   test_certreload_failed_reload_keeps_store();
   test_certreload_out_of_range_key_keeps_store();
+  test_certreload_sha1_chain_keeps_store();
 }
