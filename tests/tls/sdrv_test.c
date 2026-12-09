@@ -3094,8 +3094,6 @@ static int sdrv_test_boot(
   wired_srvboot_id     id   = {0};
   wired_header         h    = {0};
   sdrv_test_srv_keys(priv, pub, cert);
-  id.priv        = priv;
-  id.pub         = pub;
   id.cert_seed   = cert;
   id.scid        = scid;
   id.scid_len    = sizeof scid;

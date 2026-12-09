@@ -352,16 +352,11 @@ static void test_loopback_wire_confirm_and_get(void) {
 
 /* Fill a wired_srvboot_id with the same fixed identity lb_drive_to_flight uses,
  * into caller-owned key buffers. */
-static void sb_make_id(
-    wired_srvboot_id* id, u8 priv[32], u8 pub[32], u8 seed[32], u8 rnd[32]) {
+static void sb_make_id(wired_srvboot_id* id, u8 seed[32], u8 rnd[32]) {
   for (usz i = 0; i < 32; i++) {
-    priv[i] = (u8)(0x40 + i);
     seed[i] = (u8)(0x80 + i);
     rnd[i]  = (u8)(0xa0 + i);
   }
-  wired_x25519_base(pub, priv);
-  id->priv                    = priv;
-  id->pub                     = pub;
   id->cert_seed               = seed;
   id->scid                    = g_scid;
   id->scid_len                = 6;
@@ -395,7 +390,7 @@ static void test_srvboot_accept(void) {
   wired_server     s;
   wired_srvloop    l;
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32], cpriv[32], cpub[32];
+  u8               seed[32], rnd[32], cpriv[32], cpub[32];
   u8               dg[1500], ini[1500], hs[1500];
   usz              total = 0;
   wired_obuf       iob   = {ini, sizeof ini, 0};
@@ -417,7 +412,7 @@ static void test_srvboot_accept(void) {
   wired_srvboot_conn conn = {&s, &l};
   wired_srvboot_in   in;
   wired_srvboot_out  out = {&iob, &hob, {0}, 0, 0};
-  sb_make_id(&id, priv, pub, seed, rnd);
+  sb_make_id(&id, seed, rnd);
   in = (wired_srvboot_in){&id, wired_mspan_of(dg, total)};
   CHECK(wired_srvboot_accept(&conn, &in, &out) == 1);
   CHECK(s.phase == WIRED_SERVER_HS_FLIGHT_SENT);
@@ -447,7 +442,7 @@ static int sb_accept_retried(
     wired_server* s, wired_srvloop* l, const u8* odcid, u8 odcid_len) {
   client            c;
   wired_srvboot_id  id;
-  u8                priv[32], pub[32], seed[32], rnd[32], cpriv[32], cpub[32];
+  u8                seed[32], rnd[32], cpriv[32], cpub[32];
   u8                dg[1500], ini[1500], hs[1500];
   wired_obuf        iob = {ini, sizeof ini, 0}, hob = {hs, sizeof hs, 0};
   wired_obuf        ob  = obuf_of(dg, sizeof dg);
@@ -462,7 +457,7 @@ static int sb_accept_retried(
   wired_x25519_base(cpub, cpriv);
   tlsdriver_init(&c.tls, cpriv, cpub, 0);
   CHECK(client_build_initial_wire(&c, &hdr, &ob) == 1);
-  sb_make_id(&id, priv, pub, seed, rnd);
+  sb_make_id(&id, seed, rnd);
   id.retry_odcid     = odcid;
   id.retry_odcid_len = odcid_len;
   in                 = (wired_srvboot_in){&id, wired_mspan_of(dg, ob.len)};
@@ -493,7 +488,7 @@ static void sb_accept_cids(
     wired_srvloop*     l) {
   client           c;
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32], cpriv[32], cpub[32];
+  u8               seed[32], rnd[32], cpriv[32], cpub[32];
   u8               dg[1500];
   usz              total = 0;
   for (usz i = 0; i < 32; i++) {
@@ -509,7 +504,7 @@ static void sb_accept_cids(
   }
   wired_srvboot_conn conn = {s, l};
   wired_srvboot_in   in;
-  sb_make_id(&id, priv, pub, seed, rnd);
+  sb_make_id(&id, seed, rnd);
   in = (wired_srvboot_in){&id, wired_mspan_of(dg, total)};
   CHECK(wired_srvboot_accept(&conn, &in, out) == 1);
 }
@@ -571,7 +566,7 @@ static void test_srvboot_rejects_non_initial(void) {
   wired_server     s;
   wired_srvloop    l;
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32];
+  u8               seed[32], rnd[32];
   u8 garbage[8] = {0x40, 1, 2, 3, 4, 5, 6, 7}; /* short header, not Initial */
   u8 ini[1500], hs[1500];
   wired_obuf         iob  = {ini, sizeof ini, 0};
@@ -579,7 +574,7 @@ static void test_srvboot_rejects_non_initial(void) {
   wired_srvboot_out  out  = {&iob, &hob, {0}, 0, 0};
   wired_srvboot_conn conn = {&s, &l};
   wired_srvboot_in   in;
-  sb_make_id(&id, priv, pub, seed, rnd);
+  sb_make_id(&id, seed, rnd);
   in = (wired_srvboot_in){&id, wired_mspan_of(garbage, sizeof garbage)};
   CHECK(wired_srvboot_is_initial(garbage, sizeof garbage) == 0);
   CHECK(wired_srvboot_accept(&conn, &in, &out) == 0);
@@ -593,7 +588,7 @@ static void test_srvboot_acks_actual_initial_pn(void) {
   wired_server       s;
   wired_srvloop      l;
   wired_srvboot_id   id;
-  u8                 priv[32], pub[32], seed[32], rnd[32], cpriv[32], cpub[32];
+  u8                 seed[32], rnd[32], cpriv[32], cpub[32];
   u8                 dg[1500], ini[1500], hs[1500];
   wired_obuf         iob  = {ini, sizeof ini, 0};
   wired_obuf         hob  = {hs, sizeof hs, 0};
@@ -613,7 +608,7 @@ static void test_srvboot_acks_actual_initial_pn(void) {
     CHECK(client_build_initial_wire(&c, &hdr, &ob) == 1);
     total = ob.len;
   }
-  sb_make_id(&id, priv, pub, seed, rnd);
+  sb_make_id(&id, seed, rnd);
   in = (wired_srvboot_in){&id, wired_mspan_of(dg, total)};
   CHECK(wired_srvboot_accept(&conn, &in, &out) == 1);
   CHECK(out.client_pn == 2);
@@ -794,11 +789,11 @@ static int sb_accept_acc(wired_srvboot_acc* a, wired_srvboot_out* out) {
   wired_server       s;
   wired_srvloop      l;
   wired_srvboot_id   id;
-  u8                 priv[32], pub[32], seed[32], rnd[32];
+  u8                 seed[32], rnd[32];
   wired_srvboot_conn conn = {&s, &l};
   bytes_memset(&s, 0, sizeof s);
   bytes_memset(&l, 0, sizeof l);
-  sb_make_id(&id, priv, pub, seed, rnd);
+  sb_make_id(&id, seed, rnd);
   return wired_srvboot_accept_acc(&conn, &id, a, out);
 }
 
@@ -1248,7 +1243,7 @@ static void test_srvboot_hrr_then_ch2_accepts(void) {
   wired_server       s;
   wired_srvloop      l;
   wired_srvboot_id   id;
-  u8                 priv[32], pub[32], seed[32], rnd[32];
+  u8                 seed[32], rnd[32];
   wired_srvboot_conn conn = {&s, &l};
   u8                 ch1[512], ch2[512], dg[1400];
   u8                 ini[1500], hs[16384];
@@ -1259,7 +1254,7 @@ static void test_srvboot_hrr_then_ch2_accepts(void) {
   usz                n1, n2, nd;
   bytes_memset(&s, 0, sizeof s);
   bytes_memset(&l, 0, sizeof l);
-  sb_make_id(&id, priv, pub, seed, rnd);
+  sb_make_id(&id, seed, rnd);
   n1 = sb_build_raw_ch(&c, ch1, sizeof ch1);
   CHECK(sb_break_keyshare_group(ch1, n1) == 1);
   nd = sb_seal_ch_chunk(dg, sizeof dg, wired_span_of(ch1, n1), 0, 3);
@@ -1295,7 +1290,7 @@ static void test_srvboot_hrr_v2_switch_accepts_ch2_with_v1_chosen(void) {
   wired_server       s;
   wired_srvloop      l;
   wired_srvboot_id   id;
-  u8                 priv[32], pub[32], seed[32], rnd[32];
+  u8                 seed[32], rnd[32];
   wired_srvboot_conn conn = {&s, &l};
   u8                 tp[64], cli_priv[32], cli_pub[32], cli_rnd[32];
   u8                 ch1[512], ch2[512], dg[1400];
@@ -1308,7 +1303,7 @@ static void test_srvboot_hrr_v2_switch_accepts_ch2_with_v1_chosen(void) {
   usz                tp_len, n1, n2, nd;
   bytes_memset(&s, 0, sizeof s);
   bytes_memset(&l, 0, sizeof l);
-  sb_make_id(&id, priv, pub, seed, rnd);
+  sb_make_id(&id, seed, rnd);
   tp_len = version_info_encode(tp, sizeof tp, &vi);
   CHECK(tp_len != 0);
   {
@@ -1375,13 +1370,13 @@ static void test_srvboot_hrr_v2_switch_accepts_ch2_with_v1_chosen(void) {
 static void test_srvrun_hrr_lost_ch1_retransmit_resends_hrr(void) {
   client           c;
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32];
+  u8               seed[32], rnd[32];
   u8               ch1[512], dg[1400], dup[1400];
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer = {0};
   srvrun_state     st   = {table, sr_test_conns()};
   usz              n1, nd;
-  sb_make_id(&id, priv, pub, seed, rnd);
+  sb_make_id(&id, seed, rnd);
   n1 = sb_build_raw_ch(&c, ch1, sizeof ch1);
   CHECK(sb_break_keyshare_group(ch1, n1) == 1);
   nd = sb_seal_ch_chunk(dg, sizeof dg, wired_span_of(ch1, n1), 0, 3);
@@ -1421,7 +1416,7 @@ static void test_srvrun_hrr_lost_ch1_retransmit_resends_hrr(void) {
 static void test_srvrun_hrr_ch2_retransmit_not_closed(void) {
   client           c;
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32];
+  u8               seed[32], rnd[32];
   u8               ch1[512], ch2[512], dg[1400], dup[1400];
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer = {0};
@@ -1431,7 +1426,7 @@ static void test_srvrun_hrr_ch2_retransmit_not_closed(void) {
       -1, &id, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, &g_srvrun_env, 0, 0, 0,
       0,  0,   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
   srvrun_step_ctx ctx = {&cfg, &peer, &st, 0, 0};
-  sb_make_id(&id, priv, pub, seed, rnd);
+  sb_make_id(&id, seed, rnd);
   conntable_init(table, WIRED_CONNTABLE_CAP);
   n1 = sb_build_raw_ch(&c, ch1, sizeof ch1);
   CHECK(sb_break_keyshare_group(ch1, n1) == 1);
@@ -1461,7 +1456,7 @@ static void test_srvboot_initial_ack_carries_ecn_counts(void) {
   wired_server       s;
   wired_srvloop      l;
   wired_srvboot_id   id;
-  u8                 priv[32], pub[32], seed[32], rnd[32];
+  u8                 seed[32], rnd[32];
   wired_srvboot_conn conn = {&s, &l};
   u8                 ch[512], dg[1400];
   u8                 ini[1500], hs[16384];
@@ -1472,7 +1467,7 @@ static void test_srvboot_initial_ack_carries_ecn_counts(void) {
   usz                n;
   bytes_memset(&s, 0, sizeof s);
   bytes_memset(&l, 0, sizeof l);
-  sb_make_id(&id, priv, pub, seed, rnd);
+  sb_make_id(&id, seed, rnd);
   n = sb_build_raw_ch(&c, ch, sizeof ch);
   wired_srvboot_acc_reset(&a);
   wired_srvboot_acc_ecn_note(&a, 2); /* ECT(0), the ClientHello datagram */
@@ -1559,7 +1554,7 @@ static void test_srvboot_refusal_reports_missing_tp_ext(void) {
   wired_server       s;
   wired_srvloop      l;
   wired_srvboot_id   id;
-  u8                 priv[32], pub[32], seed[32], rnd[32];
+  u8                 seed[32], rnd[32];
   wired_srvboot_conn conn = {&s, &l};
   usz                n    = sb_build_raw_ch(&c, ch, sizeof ch);
   usz                nd, nr;
@@ -1568,7 +1563,7 @@ static void test_srvboot_refusal_reports_missing_tp_ext(void) {
   wired_srvboot_acc_reset(&a);
   CHECK(wired_srvboot_acc_feed(&a, wired_mspan_of(dg, nd)) == 1);
   CHECK(wired_srvboot_acc_complete(&a) == 1);
-  sb_make_id(&id, priv, pub, seed, rnd);
+  sb_make_id(&id, seed, rnd);
   CHECK(wired_srvboot_accept_acc(&conn, &id, &a, &out) == 0);
   CHECK(sdrv_last_error(&s.sdrv) == 0x016d);
   nr = wired_srvboot_refusal(
@@ -1597,18 +1592,13 @@ static void test_srvboot_refusal_reports_missing_tp_ext(void) {
  * holds the chain as views for the connection's lifetime. */
 static wired_span sb_chain[3];
 
-static void sb_make_chain_id(
-    wired_srvboot_id* id, u8 priv[32], u8 pub[32], u8 rnd[32]) {
+static void sb_make_chain_id(wired_srvboot_id* id, u8 rnd[32]) {
   for (usz i = 0; i < 32; i++) {
-    priv[i] = (u8)(0x40 + i);
-    rnd[i]  = (u8)(0xa0 + i);
+    rnd[i] = (u8)(0xa0 + i);
   }
-  wired_x25519_base(pub, priv);
   sb_chain[0]   = wired_span_of(realchain_leaf_der, sizeof realchain_leaf_der);
   sb_chain[1]   = wired_span_of(realchain_int_der, sizeof realchain_int_der);
   sb_chain[2]   = wired_span_of(realchain_root_der, sizeof realchain_root_der);
-  id->priv      = priv;
-  id->pub       = pub;
   id->cert_seed = realchain_leaf_priv;
   id->scid      = g_scid;
   id->scid_len  = 6;
@@ -1641,7 +1631,7 @@ struct sb_split_fix {
   client            c;
   wired_server      s;
   wired_srvloop     l;
-  u8                priv[32], pub[32], rnd[32];
+  u8                rnd[32];
   u8                cpriv[32];
   u8                ch[512];
   usz               ch_len;
@@ -1679,7 +1669,7 @@ static void sb_split_boot(struct sb_split_fix* f) {
     CHECK(client_build_initial_wire(&f->c, &hdr, &ob) == 1);
     total = ob.len;
   }
-  sb_make_chain_id(&id, f->priv, f->pub, f->rnd);
+  sb_make_chain_id(&id, f->rnd);
   in = (wired_srvboot_in){&id, wired_mspan_of(dg, total)};
   CHECK(wired_srvboot_accept(&conn, &in, &f->out) == 1);
 }
@@ -1808,10 +1798,10 @@ static void test_srvboot_pref_addr_needs_nonzero_cid(void) {
   static wired_server  s;
   static wired_srvloop l;
   wired_srvboot_id     id;
-  u8                   priv[32], pub[32], seed[32], rnd[32];
+  u8                   seed[32], rnd[32];
   u8                   v4[4] = {10, 0, 0, 1}, v6[16] = {0};
   wired_srvboot_conn   conn = {&s, &l};
-  sb_make_id(&id, priv, pub, seed, rnd);
+  sb_make_id(&id, seed, rnd);
   id.pref_v4          = v4;
   id.pref_v6          = v6;
   s.sdrv.pref_cid_len = 0;

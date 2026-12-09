@@ -3,7 +3,6 @@
 #include "common/bytes/util/bytes.h"
 #include "common/fmt/fmt.h"
 #include "crypto/symmetric/hash/hash/sha256.h"
-#include "tls/handshake/core/tls/x25519.h"
 #include "tls/handshake/roles/server/server.h"
 
 /* RFC 9000 17.2: a connection id is at most 20 bytes. */
@@ -13,6 +12,10 @@
  * so a client reaching the demo by loopback IP is not answered 421. */
 static const u8 srvdemo_loopback[4] = {127, 0, 0, 1};
 
+/* The certificate depends on cert_seed only, and this scratch server never
+ * handshakes, so it needs no real X25519 share. */
+static const u8 srvdemo_no_share[32] = {0};
+
 void wired_srvboot_demo(
     wired_srvboot_id*        id,
     wired_srvboot_demo_keys* k,
@@ -20,14 +23,10 @@ void wired_srvboot_demo(
     const char*              scid) {
   usz n = wired_cstr_len(scid);
   for (usz i = 0; i < 32; i++) {
-    k->priv[i] = (u8)(base + i);
     k->seed[i] = (u8)(base + 0x40 + i);
     k->rnd[i]  = (u8)(base + 0x60 + i);
   }
-  wired_x25519_base(k->pub, k->priv);
   bytes_memset(id, 0, sizeof *id);
-  id->priv      = k->priv;
-  id->pub       = k->pub;
   id->cert_seed = k->seed;
   id->random    = k->rnd;
   id->scid      = (const u8*)scid;
@@ -38,8 +37,8 @@ void wired_srvboot_demo(
 int wired_srvboot_cert_sha256(const wired_srvboot_id* id, u8 out[32]) {
   static wired_server  s; /* scratch, too large for the stack */
   wired_server_init_in in = {
-      id->priv,        id->pub,      id->cert_seed, id->chain,
-      id->chain_count, id->san_ipv4, id->now_secs,  0};
+      srvdemo_no_share, srvdemo_no_share, id->cert_seed, id->chain,
+      id->chain_count,  id->san_ipv4,     id->now_secs,  0};
   wired_server_init(&s, &in);
   if (s.sdrv.cert_count == 0) {
     return 0;

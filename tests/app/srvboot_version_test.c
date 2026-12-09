@@ -292,12 +292,11 @@ static void test_srvboot_accept_v2_initial(void) {
   usz            ch_len      = sbv_make_client_hello(ch, sizeof(ch));
   const u8       dcid[8]     = {0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88};
   const u8       cli_scid[4] = {0xaa, 0xbb, 0xcc, 0xdd};
-  u8             srv_priv[32], srv_pub[32], cert_seed[32];
+  u8             srv_priv[32], cert_seed[32];
   for (usz i = 0; i < 32; i++) {
     srv_priv[i]  = (u8)(0x40 + i);
     cert_seed[i] = (u8)(0x80 + i);
   }
-  wired_x25519_base(srv_pub, srv_priv);
 
   u8           pkt[1300];
   initpkt_desc d = {
@@ -307,8 +306,6 @@ static void test_srvboot_accept_v2_initial(void) {
   CHECK(initpkt_build_ver(VERSION_2, &d, &o));
 
   wired_srvboot_id id = {0};
-  id.priv             = srv_priv;
-  id.pub              = srv_pub;
   id.cert_seed        = cert_seed;
   id.scid             = (const u8*)"SRVI";
   id.scid_len         = 4;
@@ -332,7 +329,7 @@ static void test_srvboot_accept_v2_initial(void) {
  * the ClientHello ch; returns wired_srvboot_accept's verdict. */
 static int sbv_boot_ch(struct sbv_fix* f, wired_span ch, wired_span hdr_scid) {
   static const u8 dcid[8] = {0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38};
-  u8              srv_priv[32], srv_pub[32], cert_seed[32], pkt[1300];
+  u8              srv_priv[32], cert_seed[32], pkt[1300];
   u8              init_buf[1500], flight_buf[4096];
   initpkt_desc    d = {wired_span_of(dcid, 8), hdr_scid, ch, 0, 0};
   wired_obuf      o = obuf_of(pkt, sizeof(pkt));
@@ -340,11 +337,8 @@ static int sbv_boot_ch(struct sbv_fix* f, wired_span ch, wired_span hdr_scid) {
     srv_priv[i]  = (u8)(0x40 + i);
     cert_seed[i] = (u8)(0x80 + i);
   }
-  wired_x25519_base(srv_pub, srv_priv);
   CHECK(initpkt_build(&d, &o));
   wired_srvboot_id id          = {0};
-  id.priv                      = srv_priv;
-  id.pub                       = srv_pub;
   id.cert_seed                 = cert_seed;
   id.scid                      = (const u8*)"SRVI";
   id.scid_len                  = 4;
@@ -459,7 +453,7 @@ static void test_srvboot_v1_initial_with_vi_switches_to_v2(void) {
   usz            tp_len      = version_info_encode(tp, sizeof(tp), &vi);
   const u8       dcid[8]     = {0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28};
   const u8       cli_scid[4] = {0xaa, 0xbb, 0xcc, 0xdd};
-  u8             srv_priv[32], srv_pub[32], cert_seed[32];
+  u8             srv_priv[32], cert_seed[32];
   usz            ch_len;
   CHECK(tp_len != 0);
   ch_len = sbv_make_client_hello_tp(ch, sizeof(ch), wired_span_of(tp, tp_len));
@@ -467,7 +461,6 @@ static void test_srvboot_v1_initial_with_vi_switches_to_v2(void) {
     srv_priv[i]  = (u8)(0x40 + i);
     cert_seed[i] = (u8)(0x80 + i);
   }
-  wired_x25519_base(srv_pub, srv_priv);
 
   u8           pkt[1300];
   initpkt_desc d = {
@@ -477,8 +470,6 @@ static void test_srvboot_v1_initial_with_vi_switches_to_v2(void) {
   CHECK(initpkt_build(&d, &o)); /* the client's Initial itself stays v1 */
 
   wired_srvboot_id id = {0};
-  id.priv             = srv_priv;
-  id.pub              = srv_pub;
   id.cert_seed        = cert_seed;
   id.scid             = (const u8*)"SRVI";
   id.scid_len         = 4;
@@ -557,19 +548,16 @@ static wired_obuf        g_sbv_iob, g_sbv_hob;
 static wired_srvboot_out g_sbv_out;
 
 /* The fixed identity every sbv boot below uses. */
-static void sbv_id(wired_srvboot_id* id, u8 priv[32], u8 pub[32], u8 seed[32]) {
+static void sbv_id(wired_srvboot_id* id, u8 rnd[32], u8 seed[32]) {
   for (usz i = 0; i < 32; i++) {
-    priv[i] = (u8)(0x40 + i);
+    rnd[i]  = (u8)(0x40 + i);
     seed[i] = (u8)(0x80 + i);
   }
-  wired_x25519_base(pub, priv);
   *id           = (wired_srvboot_id){0};
-  id->priv      = priv;
-  id->pub       = pub;
   id->cert_seed = seed;
   id->scid      = (const u8*)"SRVI";
   id->scid_len  = 4;
-  id->random    = priv;
+  id->random    = rnd;
 }
 
 static void sbv_out_reset(void) {
@@ -581,7 +569,7 @@ static void sbv_out_reset(void) {
 /* Boot the zeroed g_sbv_fix from one client Initial; returns
  * wired_srvboot_accept's verdict. */
 static int sbv_boot(const sbv_boot_in* b) {
-  u8           ch[512], pkt[1300], priv[32], pub[32], seed[32];
+  u8           ch[512], pkt[1300], rnd[32], seed[32];
   usz          n = sbv_make_client_hello_tp(ch, sizeof ch, b->tp);
   initpkt_desc d = {
       wired_span_of(g_sbv_dcid, 8), wired_span_of(g_sbv_cscid, 4),
@@ -591,7 +579,7 @@ static int sbv_boot(const sbv_boot_in* b) {
   wired_srvboot_conn conn = {&g_sbv_fix.s, &g_sbv_fix.l};
   wired_srvboot_in   in;
   CHECK(initpkt_build_ver(b->ver, &d, &o));
-  sbv_id(&id, priv, pub, seed);
+  sbv_id(&id, rnd, seed);
   id.versions        = b->versions;
   id.retry_odcid     = b->retry_odcid;
   id.retry_odcid_len = b->retry_odcid ? 8 : 0;
@@ -783,7 +771,7 @@ static void test_srvboot_converted_flight_validates_iscid(void) {
  * completes the ClientHello the accept flight switches to v2. */
 static void test_srvboot_partial_ack_keeps_original_version(void) {
   u8           tp[64], ch[512], dg1[1400], dg2[1400], ack[288];
-  u8           priv[32], pub[32], seed[32];
+  u8           rnd[32], seed[32];
   version_info cvi = {VERSION_1, 2, {VERSION_2, VERSION_1}};
   usz          tn  = version_info_encode(tp, sizeof tp, &cvi);
   usz n = sbv_make_client_hello_tp(ch, sizeof ch, wired_span_of(tp, tn));
@@ -808,7 +796,7 @@ static void test_srvboot_partial_ack_keeps_original_version(void) {
   CHECK((ack[0] & 0x30) == 0x00); /* RFC 9000 17.2.2: v1 Initial type 0b00 */
   CHECK(wired_srvboot_acc_feed(&a, wired_mspan_of(dg2, o2.len)) == 1);
   CHECK(wired_srvboot_acc_complete(&a) == 1);
-  sbv_id(&id, priv, pub, seed);
+  sbv_id(&id, rnd, seed);
   bytes_memset(&g_sbv_fix, 0, sizeof g_sbv_fix);
   sbv_out_reset();
   CHECK(wired_srvboot_accept_acc(&conn, &id, &a, &g_sbv_out) == 1);
@@ -822,7 +810,7 @@ static void test_srvboot_partial_ack_keeps_original_version(void) {
  * boots no connection. */
 static void test_srvboot_ignores_version_negotiation(void) {
   u8                 dg[1200] = {0}, out[WIRED_SRVBOOT_VN_MAX];
-  u8                 priv[32], pub[32], seed[32];
+  u8                 rnd[32], seed[32];
   wired_srvboot_acc  a = {0};
   wired_srvboot_id   id;
   wired_srvboot_conn conn = {&g_sbv_fix.s, &g_sbv_fix.l};
@@ -839,7 +827,7 @@ static void test_srvboot_ignores_version_negotiation(void) {
   wired_srvboot_acc_reset(&a);
   CHECK(wired_srvboot_acc_feed(&a, wired_mspan_of(dg, sizeof dg)) == 0);
   CHECK(wired_srvboot_acc_complete(&a) == 0);
-  sbv_id(&id, priv, pub, seed);
+  sbv_id(&id, rnd, seed);
   bytes_memset(&g_sbv_fix, 0, sizeof g_sbv_fix);
   sbv_out_reset();
   in = (wired_srvboot_in){&id, wired_mspan_of(dg, sizeof dg)};

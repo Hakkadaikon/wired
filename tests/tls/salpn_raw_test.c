@@ -245,7 +245,7 @@ static usz sraw_client_hello_m9(u8* ch, usz cap) {
  * with raw_alpns configured; returns wired_srvboot_accept's result. */
 static int sraw_boot(struct sraw_fix* f, const char* raw_alpns) {
   static const u8 dcid[8] = {1, 2, 3, 4, 5, 6, 7, 8};
-  u8              ch[512], pkt[1300], srv_priv[32], srv_pub[32], seed[32];
+  u8              ch[512], pkt[1300], srv_priv[32], seed[32];
   u8              init_buf[1500], flight_buf[4096];
   usz             ch_len = sraw_client_hello_m9(ch, sizeof ch);
   initpkt_desc    d      = {
@@ -262,11 +262,8 @@ static int sraw_boot(struct sraw_fix* f, const char* raw_alpns) {
     srv_priv[i] = (u8)(0x40 + i);
     seed[i]     = (u8)(0x80 + i);
   }
-  wired_x25519_base(srv_pub, srv_priv);
   CHECK(initpkt_build_ver(VERSION_1, &d, &o));
   in.dgram     = wired_mspan_of(pkt, o.len);
-  id.priv      = srv_priv;
-  id.pub       = srv_pub;
   id.cert_seed = seed;
   id.scid      = (const u8*)"SRVR";
   id.scid_len  = 4;

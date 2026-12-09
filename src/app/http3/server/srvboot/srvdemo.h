@@ -12,18 +12,16 @@
 /** Storage for the demo key material; wired_srvboot_id holds views into it,
  * so it must outlive the server run (make it static). */
 typedef struct {
-  u8 priv[32]; /**< X25519 private key */
-  u8 pub[32];  /**< X25519 public key, derived from priv */
   u8 seed[32]; /**< ECDSA P-256 certificate signing scalar */
   u8 rnd[32];  /**< ServerHello.random */
 } wired_srvboot_demo_keys;
 
 /**
- * Reset id and fill it with the demo identity: priv[i] = base + i,
- * seed[i] = base + 0x40 + i, rnd[i] = base + 0x60 + i, pub = X25519(priv),
- * scid = the bytes of scid (at most 20), san_ipv4 = 127.0.0.1 (RFC 9110
- * 7.4: a loopback-IP client is covered). Every other field is 0, so the
- * certificate is self-signed; set max_datagram_frame_size etc. afterwards.
+ * Reset id and fill it with the demo identity: seed[i] = base + 0x40 + i,
+ * rnd[i] = base + 0x60 + i, scid = the bytes of scid (at most 20),
+ * san_ipv4 = 127.0.0.1 (RFC 9110 7.4: a loopback-IP client is covered).
+ * Every other field is 0, so the certificate is self-signed; set
+ * max_datagram_frame_size etc. afterwards.
  * @param id   identity to fill
  * @param k    key storage; must outlive every use of id
  * @param base first byte of the counting pattern

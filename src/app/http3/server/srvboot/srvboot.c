@@ -1,4 +1,5 @@
 #include "app/http3/server/srvboot/srvboot_impl.h"
+#include "common/bytes/util/bytes.h"
 #include "common/platform/rng/rng.h"
 #include "tls/handshake/core/tls/x25519.h"
 
@@ -131,25 +132,11 @@ static void srvboot_init_server(
   sdrv_set_ticket_key_prev(&conn->s->sdrv, prev);
 }
 
-/* RFC 8446 4.2.8 / E.1: the x25519 key_share is a fresh ephemeral pair
- * per connection. id->priv is long-lived (a public constant in every
- * example); keying ECDHE on it would hand the handshake secrets to anyone
- * holding it and drop forward secrecy (V-0374/V-0379). */
-static int srvboot_fresh_share(const wired_srvboot_conn* conn) {
-  sdrv* d = &conn->s->sdrv;
-  return rng_bytes(d->server_priv, 32) &&
-         wired_x25519_base(d->server_pub, d->server_priv);
-}
-
-/* The per-connection key share and the id's sdrv settings; 0 when the
- * share cannot be drawn or client auth is misconfigured (RFC 8446 4.4.2.4:
- * no trust store, fail closed). */
+/* The id's sdrv settings; 0 when client auth is misconfigured
+ * (RFC 8446 4.4.2.4: no trust store, fail closed). */
 static int srvboot_configure(
     const wired_srvboot_conn* conn, const wired_srvboot_id* id) {
   sdrv* d = &conn->s->sdrv;
-  if (!srvboot_fresh_share(conn)) {
-    return 0;
-  }
   sdrv_set_raw_alpns(d, id->raw_alpns); /* RFC 7301 3.2 */
   sdrv_set_alpn_client_order(d, id->alpn_client_order);
   sdrv_set_versions(d, id->versions);     /* RFC 9308 13 */
@@ -157,15 +144,39 @@ static int srvboot_configure(
   return sdrv_set_client_auth(d, id->client_auth, id->client_ca);
 }
 
+/* RFC 9846 4.3.8: a key share is never reused across connections, so
+ * every accepted connection draws its own X25519 pair. */
+static int srvboot_draw_share(u8 priv[32], u8 pub[32]) {
+  return rng_bytes(priv, 32) && wired_x25519_base(pub, priv);
+}
+
+/* Init the server with a freshly drawn share, then the id's settings. The
+ * driver keeps its own copy, so this frame's private key is wiped on every
+ * path (RFC 9846 F.1). */
+static int srvboot_setup_keyed(
+    const wired_srvboot_conn* conn, const wired_srvboot_id* id) {
+  u8  priv[32], pub[32];
+  int ok = srvboot_draw_share(priv, pub);
+  if (ok) {
+    wired_server_init_in in = {priv,
+                               pub,
+                               id->cert_seed,
+                               id->chain,
+                               id->chain_count,
+                               id->san_ipv4,
+                               id->now_secs,
+                               0};
+    srvboot_init_server(conn, id, &in);
+  }
+  bytes_wipe(priv, 32);
+  return ok && srvboot_configure(conn, id);
+}
+
 int srvboot_init(
     const wired_srvboot_conn* conn,
     const wired_srvboot_id*   id,
     const wired_header*       h) {
-  wired_server_init_in in = {
-      id->priv,        id->pub,      id->cert_seed, id->chain,
-      id->chain_count, id->san_ipv4, id->now_secs,  0};
-  srvboot_init_server(conn, id, &in);
-  if (!srvboot_configure(conn, id)) {
+  if (!srvboot_setup_keyed(conn, id)) {
     return 0;
   }
   srvboot_set_limits(conn, id);

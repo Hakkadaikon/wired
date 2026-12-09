@@ -92,16 +92,11 @@ static void sdt_set_rcvtimeo(i64 fd, i64 ms) {
 /* --- server identity (self-signed, DATAGRAM-enabled) ---------------------
  */
 
-static void sdt_make_id(
-    wired_srvboot_id* id, u8 priv[32], u8 pub[32], u8 seed[32], u8 rnd[32]) {
+static void sdt_make_id(wired_srvboot_id* id, u8 seed[32], u8 rnd[32]) {
   for (usz i = 0; i < 32; i++) {
-    priv[i] = (u8)(0x60 + i);
     seed[i] = (u8)(0xa0 + i);
     rnd[i]  = (u8)(0xc0 + i);
   }
-  wired_x25519_base(pub, priv);
-  id->priv                    = priv;
-  id->pub                     = pub;
   id->cert_seed               = seed;
   id->scid                    = g_sdt_srv_scid;
   id->scid_len                = 6;
@@ -1187,11 +1182,11 @@ static int sdt_port_free(void) {
  * precedent, e.g. srvrun_test's sr_open_sockets). */
 static void test_srvthreads_datagram_self_echo(void) {
   wired_srvboot_id  id;
-  u8                priv[32], pub[32], seed[32], rnd[32];
+  u8                seed[32], rnd[32];
   wired_thread      srv_thread = {0};
   struct sdt_client cx         = {0};
 
-  sdt_make_id(&id, priv, pub, seed, rnd);
+  sdt_make_id(&id, seed, rnd);
   sdt_pick_port();
   __atomic_store_n(wired_srvrun_shutdown_word(), 0, __ATOMIC_RELEASE);
   if (wired_thread_start(&srv_thread, sdt_server_thread, &id) < 0) {

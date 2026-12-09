@@ -138,6 +138,9 @@ static int srv_complete(
   /* RFC 9001 4.9.3: 1-RTT keys are installed now; the 0-RTT keys are no
    * longer needed and must not outlive the switch. */
   sdrv_discard_early_keys(&s->sdrv);
+  /* RFC 9846 F.1: the ECDHE private key and shared secret are erased once
+   * the handshake completes; srv_derive_hs, their only reader, ran before. */
+  sdrv_discard_ecdhe(&s->sdrv);
   s->phase = WIRED_SERVER_HS_CONFIRMED;
   return 1;
 }

@@ -706,7 +706,7 @@ static void test_srvloop_acked_bits(void) {
  * that the boot-PTO-per-space tests below drive. */
 typedef struct {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32], dg[PMTU_MAX];
+  u8               seed[32], rnd[32], dg[PMTU_MAX];
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer;
   srvrun_state     st;
@@ -719,7 +719,7 @@ typedef struct {
  * hs_ms (RFC 9002 A.8 time_of_last_ack_eliciting_packet). */
 static void srvrec_boot(srvrec_bootfix* f, u64 budget, u64 ini_ms, u64 hs_ms) {
   bytes_memset(&f->peer, 0, sizeof f->peer);
-  sr_make_id(&f->id, f->priv, f->pub, f->seed, f->rnd);
+  sr_make_id(&f->id, f->seed, f->rnd);
   f->st  = (srvrun_state){f->table, g_srvrun_state.conns};
   f->cfg = sr_antiamp_cfg(&f->id);
   f->ctx = (srvrun_step_ctx){&f->cfg, &f->peer, &f->st, 0, 0};

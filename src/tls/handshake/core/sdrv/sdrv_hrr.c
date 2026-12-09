@@ -129,3 +129,8 @@ void sdrv_discard_early_keys(sdrv* s) {
   bytes_memset(&s->early_keys, 0, sizeof s->early_keys);
   s->early_keys_dropped = 1;
 }
+
+void sdrv_discard_ecdhe(sdrv* s) {
+  bytes_wipe(s->server_priv, 32);
+  bytes_wipe(s->ecdhe_secret, 32);
+}

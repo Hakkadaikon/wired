@@ -72,8 +72,6 @@ static int srvrun_own_chain(srvrun_own* o, const wired_srvboot_id* id) {
 
 /* The key material and per-run secrets. */
 static void srvrun_own_keys(srvrun_own* o, const wired_srvboot_id* id) {
-  o->id.priv      = srvrun_own_bytes(o->priv, id->priv, sizeof o->priv);
-  o->id.pub       = srvrun_own_bytes(o->pub, id->pub, sizeof o->pub);
   o->id.cert_seed = srvrun_own_bytes(o->cert_seed, id->cert_seed, 32);
   o->id.random    = srvrun_own_bytes(o->random, id->random, sizeof o->random);
   o->id.ticket_key =

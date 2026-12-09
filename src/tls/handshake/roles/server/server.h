@@ -59,8 +59,7 @@ typedef struct {
   crecv        crecv; /**< CRYPTO reassembly over crecv_mem */
   u8           crecv_mem[2 * CRECV_BUF]; /**< crecv backing memory */
   int          phase;                    /**< WIRED_SERVER_HS_* */
-  int          hs_done_sent;    /**< HANDSHAKE_DONE emitted (at most once) */
-  u8           server_priv[32]; /**< RFC 7748 x25519 private (owns the ECDHE) */
+  int          hs_done_sent; /**< HANDSHAKE_DONE emitted (at most once) */
   u8  tr[WIRED_SERVER_TRANSCRIPT_MAX]; /**< raw handshake transcript bytes */
   usz tr_len;                /**< bytes through the latest folded message */
   usz tr_through_sh;         /**< transcript length through ServerHello */
@@ -174,8 +173,12 @@ typedef struct {
   u64 (*cauth_clock)(void);
 } wired_server;
 
-/** server_priv_x25519/server_pub_x25519 are the static ECDHE pair; cert_seed
- * is the ECDSA P-256 signing scalar (big-endian). chain/chain_count, when
+/** server_priv_x25519/server_pub_x25519 are this connection's ephemeral
+ * X25519 pair, copied into the driver. The caller passes a fresh pair per
+ * connection; srvboot draws one with rng_bytes for every accepted
+ * connection (RFC 9846 4.3.8: a key share is never reused). The driver
+ * wipes its copy when the handshake completes. cert_seed is the ECDSA
+ * P-256 signing scalar (big-endian). chain/chain_count, when
  * non-empty, are an externally issued certificate chain (leaf first, views
  * the caller keeps alive through the handshake) to send verbatim instead of a
  * self-signed certificate; chain NULL or chain_count 0 keeps the driver's

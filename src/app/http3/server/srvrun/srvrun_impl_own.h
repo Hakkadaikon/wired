@@ -33,8 +33,6 @@
  * views: chain=slot */
 typedef struct {
   wired_srvboot_id id;
-  u8               priv[32];
-  u8               pub[32];
   u8               cert_seed[32];
   u8               scid[WIRED_MAX_CID_LEN];
   u8               random[32];

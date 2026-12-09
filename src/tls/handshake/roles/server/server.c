@@ -80,7 +80,6 @@ void wired_server_init(wired_server* s, const wired_server_init_in* in) {
                       in->cert_seed,          in->chain,
                       in->chain_count,        in->san_ipv4,
                       in->now_secs,           in->ticket_key};
-  srv_copy32(s->server_priv, in->server_priv_x25519);
   sdrv_init(&s->sdrv, &din);
   keysched_init(&s->sched);
   keyset_init(&s->keys);

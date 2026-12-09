@@ -1319,10 +1319,10 @@ static void srvrunt_write(const char* path, const char* text, usz n) {
 
 /* BASELINE: no reload requested -> id is left completely untouched. */
 static void test_srvrun_no_reload_leaves_id_untouched(void) {
-  wired_srvboot_id id  = {0};
-  const u8*        pub = (const u8*)0x2a;
-  id.pub               = pub;
-  srvrun_cfg cfg       = {
+  wired_srvboot_id id   = {0};
+  const u8*        seed = (const u8*)0x2a;
+  id.cert_seed          = seed;
+  srvrun_cfg cfg        = {
       -1,
       &id,
       0,
@@ -1359,7 +1359,7 @@ static void test_srvrun_no_reload_leaves_id_untouched(void) {
       0};
   srvrun_test_set_reload(0);
   srvrun_reload_if_requested(&cfg, &g_srvrun_env);
-  CHECK(id.pub == pub);
+  CHECK(id.cert_seed == seed);
   CHECK(id.chain_count == 0);
 }
 
@@ -1417,26 +1417,26 @@ static void test_srvrun_reload_requested_updates_id(void) {
 /* RELOAD DISABLED: cert_path unset (reload off) -> a pending flag is cleared
  * but id is never touched, even though it is nonzero. */
 static void test_srvrun_reload_disabled_when_no_cert_path(void) {
-  wired_srvboot_id id  = {0};
-  const u8*        pub = (const u8*)0x2a;
-  id.pub               = pub;
-  srvrun_cfg cfg       = {
+  wired_srvboot_id id   = {0};
+  const u8*        seed = (const u8*)0x2a;
+  id.cert_seed          = seed;
+  srvrun_cfg cfg        = {
       -1, &id, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, &g_srvrun_env, 0, 0, 0,
       0,  0,   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
   srvrun_test_set_reload(1);
   srvrun_reload_if_requested(&cfg, &g_srvrun_env);
   CHECK(srvrun_reload_requested(&g_srvrun_env) == 0);
-  CHECK(id.pub == pub);
+  CHECK(id.cert_seed == seed);
   CHECK(id.chain_count == 0);
 }
 
 /* RELOAD FAILS SAFE: a missing cert file leaves the previous identity in
  * place instead of clobbering it with a half-decoded result. */
 static void test_srvrun_reload_failure_keeps_previous_id(void) {
-  wired_srvboot_id id  = {0};
-  const u8*        pub = (const u8*)0x2a;
-  id.pub               = pub;
-  id.chain_count       = 7;
+  wired_srvboot_id id   = {0};
+  const u8*        seed = (const u8*)0x2a;
+  id.cert_seed          = seed;
+  id.chain_count        = 7;
   syscall3(TEST_SYS_unlinkat, SRVRUNT_AT_FDCWD, srvrunt_cert_path, 0);
   {
     srvrun_cfg cfg = {
@@ -1477,7 +1477,7 @@ static void test_srvrun_reload_failure_keeps_previous_id(void) {
     srvrun_test_set_reload(1);
     srvrun_reload_if_requested(&cfg, &g_srvrun_env);
   }
-  CHECK(id.pub == pub);
+  CHECK(id.cert_seed == seed);
   CHECK(id.chain_count == 7);
 }
 
@@ -1485,16 +1485,11 @@ static void test_srvrun_reload_failure_keeps_previous_id(void) {
  * h3_loopback_test.c's own copy is included later in the TU). */
 static const u8 g_sr_srv_scid[6] = {'S', 'R', 'V', 'S', 'C', 'I'};
 
-static void sr_make_id(
-    wired_srvboot_id* id, u8 priv[32], u8 pub[32], u8 seed[32], u8 rnd[32]) {
+static void sr_make_id(wired_srvboot_id* id, u8 seed[32], u8 rnd[32]) {
   for (usz i = 0; i < 32; i++) {
-    priv[i] = (u8)(0x21 + i);
     seed[i] = (u8)(0x91 + i);
     rnd[i]  = (u8)(0x51 + i);
   }
-  wired_x25519_base(pub, priv);
-  id->priv                    = priv;
-  id->pub                     = pub;
   id->cert_seed               = seed;
   id->scid                    = g_sr_srv_scid;
   id->scid_len                = 6;
@@ -1555,12 +1550,12 @@ static const u8 g_sr_odcid[8] = {0x11, 0x22, 0x33, 0x44,
  * DCID. */
 static void test_srvrun_accept_rekeys_to_slot_scid(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32], dg[1500];
+  u8               seed[32], rnd[32], dg[1500];
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer = {0};
   srvrun_state     st   = {table, g_srvrun_state.conns};
   usz total             = sr_build_client_initial(dg, sizeof dg, g_sr_odcid, 8);
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   {
     srvrun_cfg cfg = {
         -1, &id, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, &g_srvrun_env, 0, 0, 0,
@@ -1586,12 +1581,12 @@ static void test_srvrun_accept_rekeys_to_slot_scid(void) {
  * connection was ever opened for it). */
 static void test_srvrun_size_violation_discards_no_slot(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32], dg[1500];
+  u8               seed[32], rnd[32], dg[1500];
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer = {0};
   srvrun_state     st   = {table, sr_test_conns()};
   usz total             = sr_build_client_initial(dg, sizeof dg, g_sr_odcid, 8);
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   CHECK(total >= 1200); /* the real Initial pads to the RFC 9000 14.1 floor */
   {
     srvrun_cfg cfg = {
@@ -1619,7 +1614,7 @@ static int sr_table_empty(const conntable* t) {
 static void test_srvrun_serve_zero_length_datagram_ignored(void) {
   static const u8  lo[4] = {127, 0, 0, 1};
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32], dg[1] = {0x40};
+  u8               seed[32], rnd[32], dg[1] = {0x40};
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         srv, peer;
   srvrun_state     st  = {table, sr_test_conns()};
@@ -1628,7 +1623,7 @@ static void test_srvrun_serve_zero_length_datagram_ignored(void) {
   wired_udp_addr(&peer, 4498, lo);
   CHECK(wired_udp_bind(sfd, &srv) >= 0);
   CHECK(wired_udp_bind(cfd, &peer) >= 0);
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   conntable_init(table, WIRED_CONNTABLE_CAP);
   for (usz n = 0; n < 2; n++) {
     srvrun_cfg cfg = {
@@ -1701,7 +1696,7 @@ static void test_srvrun_new_conn_refusal_skips_ineligible_datagrams(void) {
  * srvrun_send_new_conn_refusal to the real "no slot available" path. */
 static void test_srvrun_full_conntable_sends_refusal(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32];
+  u8               seed[32], rnd[32];
   u8               dg[1500];
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer = {0};
@@ -1715,7 +1710,7 @@ static void test_srvrun_full_conntable_sends_refusal(void) {
     u8 cid[8] = {(u8)i, 1, 2, 3, 4, 5, 6, 7};
     CHECK(conntable_insert(table, WIRED_CONNTABLE_CAP, cid, 8) >= 0);
   }
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   /* capture fd 2 so the refusal's log line (previously silent -- the
    * production bug this test guards against) is observable here. */
   fd2_saved = dup(2);
@@ -1765,7 +1760,7 @@ static void sr_do_refuse(void* arg) {
  * logs the received alert; a non-TLS close code keeps the plain line. */
 static void test_srvrun_logs_tls_alerts(void) {
   wired_srvboot_id     id;
-  u8                   priv[32], pub[32], seed[32], rnd[32];
+  u8                   seed[32], rnd[32];
   char                 log[160];
   sockaddr             peer = {0};
   conntable            table[WIRED_CONNTABLE_CAP];
@@ -1773,7 +1768,7 @@ static void test_srvrun_logs_tls_alerts(void) {
   u64                  code = 0x178;
   srvrun_conn*         c    = &g_srvrun_state.conns[0];
   struct sr_refuse_arg ra;
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   {
     srvrun_cfg cfg = {
         -1, &id, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, &g_srvrun_env, 0, 0, 0,
@@ -1815,7 +1810,7 @@ static void sr_fill_table_busy(
  * new connection boots in its place. */
 static void test_srvrun_full_table_evicts_oldest_idle_slot(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32], dg[1500];
+  u8               seed[32], rnd[32], dg[1500];
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer = {0};
   srvrun_state     st   = {table, g_srvrun_state.conns};
@@ -1823,7 +1818,7 @@ static void test_srvrun_full_table_evicts_oldest_idle_slot(void) {
   u8 lastcid[8]         = {(u8)(WIRED_CONNTABLE_CAP - 1), 1, 2, 3, 4, 5, 6, 7};
   sr_fill_table_busy(table, st.conns, 4500); /* idle 500ms: under grace */
   st.conns[last].last_ms = 100;              /* the one aged-out slot */
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   {
     usz        total = sr_build_client_initial(dg, sizeof dg, g_sr_odcid, 8);
     srvrun_cfg cfg   = {
@@ -1842,12 +1837,12 @@ static void test_srvrun_full_table_evicts_oldest_idle_slot(void) {
  * churn out connections that are actually talking. */
 static void test_srvrun_full_table_all_active_still_refuses(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32], dg[1500];
+  u8               seed[32], rnd[32], dg[1500];
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer = {0};
   srvrun_state     st   = {table, g_srvrun_state.conns};
   sr_fill_table_busy(table, st.conns, 4500); /* all idle only 500ms */
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   {
     usz        total = sr_build_client_initial(dg, sizeof dg, g_sr_odcid, 8);
     srvrun_cfg cfg   = {
@@ -1867,14 +1862,14 @@ static void test_srvrun_full_table_all_active_still_refuses(void) {
  * case admits. */
 static void test_srvrun_full_table_grace_boundary_admits(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32], dg[1500];
+  u8               seed[32], rnd[32], dg[1500];
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer    = {0};
   srvrun_state     st      = {table, g_srvrun_state.conns};
   u8               cid0[8] = {0, 1, 2, 3, 4, 5, 6, 7};
   sr_fill_table_busy(table, st.conns, 4500);
   st.conns[0].last_ms = 4000; /* idle exactly 1000ms at now=5000 */
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   {
     usz        total = sr_build_client_initial(dg, sizeof dg, g_sr_odcid, 8);
     srvrun_cfg cfg   = {
@@ -1919,7 +1914,7 @@ static void test_srvrun_full_table_retransmit_routes_no_evict(void) {
  * full table or not -- only a fresh Initial may take a slot (RFC 9000 7). */
 static void test_srvrun_full_table_short_header_no_evict(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32];
+  u8               seed[32], rnd[32];
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer = {0};
   srvrun_state     st   = {table, g_srvrun_state.conns};
@@ -1929,7 +1924,7 @@ static void test_srvrun_full_table_short_header_no_evict(void) {
   for (usz i = 1; i < sizeof short_hdr; i++) {
     short_hdr[i] = (u8)(0xa0 + i);
   }
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   {
     srvrun_cfg cfg = {
         -1, &id, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, &g_srvrun_env, 0, 0, 0,
@@ -2072,11 +2067,11 @@ static void test_srvrun_wtsend_ring_rolling_reclaim(void) {
  * prevention). */
 static void test_srvrun_stateless_reset_seal_token_and_size(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32];
+  u8               seed[32], rnd[32];
   u8               out[128], key[SRESET_KEY], want[SRESET_TOKEN];
   u8               dcid[8] = {0xd0, 1, 2, 3, 4, 5, 6, 7};
   wired_obuf       ob      = obuf_of(out, sizeof out);
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   {
     srvrun_cfg cfg = {
         -1, &id, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, &g_srvrun_env, 0, 0, 0,
@@ -2096,10 +2091,10 @@ static void test_srvrun_stateless_reset_seal_token_and_size(void) {
  * random first byte happens to match. */
 static void test_srvrun_stateless_reset_first_byte_short_form(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32];
+  u8               seed[32], rnd[32];
   u8               dcid[8] = {0xd0, 1, 2, 3, 4, 5, 6, 7};
   int              bad     = 0;
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   srvrun_cfg cfg = {
       -1, &id, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, &g_srvrun_env, 0, 0, 0,
       0,  0,   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
@@ -2119,12 +2114,12 @@ static void test_srvrun_stateless_reset_first_byte_short_form(void) {
  * tails for the same DCID. */
 static void test_srvrun_stateless_reset_token_survives_restart(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32];
+  u8               seed[32], rnd[32];
   u8               out1[128], out2[128];
   u8               dcid[8] = {0xd1, 1, 2, 3, 4, 5, 6, 7};
   wired_obuf       ob1     = obuf_of(out1, sizeof out1);
   wired_obuf       ob2     = obuf_of(out2, sizeof out2);
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   {
     srvrun_cfg cfg = {
         -1, &id, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, &g_srvrun_env, 0, 0, 0,
@@ -2180,7 +2175,7 @@ static void test_srvrun_stateless_reset_gates(void) {
  * "no slot matched" path. */
 static void test_srvrun_unknown_dcid_short_header_sends_reset(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32];
+  u8               seed[32], rnd[32];
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer = {0};
   srvrun_state     st   = {table, g_srvrun_state.conns};
@@ -2191,7 +2186,7 @@ static void test_srvrun_unknown_dcid_short_header_sends_reset(void) {
   for (usz i = 1; i < sizeof short_hdr; i++) {
     short_hdr[i] = (u8)(0x30 + i);
   }
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   {
     srvrun_cfg cfg = {
         -1, &id, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, &g_srvrun_env, 0, 0, 0,
@@ -2208,7 +2203,7 @@ static void test_srvrun_unknown_dcid_short_header_sends_reset(void) {
  * is sent, and advancing the clock by a second earns the budget back. */
 static void test_srvrun_stateless_reset_rate_limited(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32];
+  u8               seed[32], rnd[32];
   sockaddr         peer = {0};
   u8               short_hdr[64];
   u8               dcid[8] = {0xd4, 1, 2, 3, 4, 5, 6, 7};
@@ -2217,7 +2212,7 @@ static void test_srvrun_stateless_reset_rate_limited(void) {
   for (usz i = 1; i < sizeof short_hdr; i++) {
     short_hdr[i] = (u8)(0x40 + i);
   }
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   g_srvrun_env.sreset_used = 0;
   g_srvrun_env.sreset_ms   = 0;
   tx_before                = g_srvrun_env.tx_flush_count;
@@ -2247,7 +2242,7 @@ static void test_srvrun_stateless_reset_rate_limited(void) {
  * send, and a long idle gap refills to the burst cap, never beyond it. */
 static void test_srvrun_stateless_reset_refill_boundaries(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32];
+  u8               seed[32], rnd[32];
   sockaddr         peer = {0};
   u8               short_hdr[64];
   u8               dcid[8] = {0xd5, 1, 2, 3, 4, 5, 6, 7};
@@ -2258,7 +2253,7 @@ static void test_srvrun_stateless_reset_refill_boundaries(void) {
   for (usz i = 1; i < sizeof short_hdr; i++) {
     short_hdr[i] = (u8)(0x50 + i);
   }
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   g_srvrun_env.sreset_used = SRVRUN_SRESET_PER_SEC; /* a drained bucket */
   g_srvrun_env.sreset_ms   = 5000;
   tx_before                = g_srvrun_env.tx_flush_count;
@@ -2299,10 +2294,10 @@ static void test_srvrun_stateless_reset_refill_boundaries(void) {
  * a random token could never be reproduced at reset time. */
 static void test_srvrun_spare_cid_token_matches_reset(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32], out[128];
+  u8               seed[32], rnd[32], out[128];
   wired_obuf       ob = obuf_of(out, sizeof out);
   srvrun_conn*     c  = &g_srvrun_state.conns[0];
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   /* memset, not a (srvrun_conn){0} literal: the literal's stack temporary
    * (see wired_srvrun_env_init) overflowed test_srvrun's inlined frame */
   bytes_memset(c, 0, sizeof *c);
@@ -2328,7 +2323,7 @@ static void test_srvrun_spare_cid_token_matches_reset(void) {
  * BPF filter reads this same byte back out to key its XSKMAP lookup. */
 static void test_srvrun_open_slot_xdp_embeds_core_id(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32], dg[1500];
+  u8               seed[32], rnd[32], dg[1500];
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer = {0};
   srvrun_state     st   = {table, g_srvrun_state.conns};
@@ -2339,7 +2334,7 @@ static void test_srvrun_open_slot_xdp_embeds_core_id(void) {
                                 * garbage free-list index, not just its
                                 * non-0-ness */
   fake_xdp.route_key = g_sr_route_key;
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   {
     srvrun_cfg cfg = {
         .id      = &id,
@@ -2361,7 +2356,7 @@ static void test_srvrun_open_slot_xdp_embeds_core_id(void) {
 /* MIN/MAX core ids both land in the leading byte (bits=8 boundary). */
 static void test_srvrun_open_slot_xdp_embeds_core_id_zero(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32], dg[1500];
+  u8               seed[32], rnd[32], dg[1500];
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer = {0};
   srvrun_state     st   = {table, g_srvrun_state.conns};
@@ -2370,7 +2365,7 @@ static void test_srvrun_open_slot_xdp_embeds_core_id_zero(void) {
                                 * above -- this path also reaches
                                 * wired_srvxdp_send */
   fake_xdp.route_key = g_sr_route_key;
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   {
     srvrun_cfg cfg = {
         .id      = &id,
@@ -2408,7 +2403,7 @@ static void test_srvrun_open_slot_non_xdp_no_core_id_embedding(void) {
  * real index, not just zeroed memory). */
 static void test_srvrun_open_slot_stamps_qlog_group(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32], dg[1500];
+  u8               seed[32], rnd[32], dg[1500];
   u8               odcid2[8] = {0xb2, 0xb2, 0xb2, 0xb2, 0xb2, 0xb2, 0xb2, 0xb2};
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer = {0};
@@ -2417,7 +2412,7 @@ static void test_srvrun_open_slot_stamps_qlog_group(void) {
   wired_srvxdp     fake_xdp = {0}; /* zeroed, same reason as the xdp tests above
                                     * -- the boot flight reaches
                                     * wired_srvxdp_send on this path */
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   {
     srvrun_cfg cfg = {
         .id = &id, .xdp = &fake_xdp, .env = &g_srvrun_env, 0, 0, 0, 0};
@@ -2574,14 +2569,14 @@ static void test_srvrun_issue_cid_collision_checked_after_routing(void) {
  * cached flight bytes, still not confirmed. */
 static void test_srvrun_initial_retransmit_resends_cached_flight(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32], dg[1500];
+  u8               seed[32], rnd[32], dg[1500];
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer = {0};
   srvrun_state     st   = {table, g_srvrun_state.conns};
   usz total             = sr_build_client_initial(dg, sizeof dg, g_sr_odcid, 8);
   u8  first_scid[WIRED_MAX_CID_LEN];
   usz first_boot_ini_len, first_boot_dgram_count, send_count_after_first;
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   {
     srvrun_cfg cfg = {
         -1, &id, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, &g_srvrun_env, 0, 0, 0,
@@ -2628,12 +2623,12 @@ static void test_srvrun_initial_retransmit_resends_cached_flight(void) {
  * unopened, and the boot PTO sends no Initial. */
 static void test_srvrun_initial_dropped_after_handshake_rx(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32], dg[1500];
+  u8               seed[32], rnd[32], dg[1500];
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer = {0};
   srvrun_state     st   = {table, g_srvrun_state.conns};
   usz total             = sr_build_client_initial(dg, sizeof dg, g_sr_odcid, 8);
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   srvrun_cfg cfg = {
       -1, &id, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, &g_srvrun_env, 0, 0, 0,
       0,  0,   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
@@ -2659,7 +2654,7 @@ static void test_srvrun_initial_dropped_after_handshake_rx(void) {
  * transport close with APPLICATION_ERROR and no reason. */
 static void test_srvrun_unconfirmed_close_all_levels(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32], dg[1500];
+  u8               seed[32], rnd[32], dg[1500];
   u8               fr[SRVRUN_CLOSE_PL_MAX];
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer = {0};
@@ -2667,7 +2662,7 @@ static void test_srvrun_unconfirmed_close_all_levels(void) {
   srvrun_conn*     c    = &st.conns[0];
   usz total             = sr_build_client_initial(dg, sizeof dg, g_sr_odcid, 8);
   u64 hs_pn, ini_pn;
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   srvrun_cfg cfg = {
       -1, &id, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, &g_srvrun_env, 0, 0, 0,
       0,  0,   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
@@ -2736,9 +2731,9 @@ static void sr_antiamp_seed_flight(srvrun_conn* c) {
  * 4 1000-byte datagrams (3000 <= 3840 < 4000) and holds the 4th back. */
 static void test_srvrun_boot_antiamp_first_round_caps_at_3x(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32];
+  u8               seed[32], rnd[32];
   srvrun_conn      c;
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   sr_antiamp_seed_flight(&c);
   c.boot_rx_bytes = 1280;
   {
@@ -2754,9 +2749,9 @@ static void test_srvrun_boot_antiamp_first_round_caps_at_3x(void) {
 /* The unsent 4th datagram's length never entered boot_tx_bytes. */
 static void test_srvrun_boot_antiamp_unsent_tail_not_counted(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32];
+  u8               seed[32], rnd[32];
   srvrun_conn      c;
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   sr_antiamp_seed_flight(&c);
   c.boot_rx_bytes = 1280;
   {
@@ -2772,9 +2767,9 @@ static void test_srvrun_boot_antiamp_unsent_tail_not_counted(void) {
  * two-Initial sequence (1280, then another 1280 -> budget 7680). */
 static void test_srvrun_boot_antiamp_second_round_releases_more(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32];
+  u8               seed[32], rnd[32];
   srvrun_conn      c;
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   sr_antiamp_seed_flight(&c);
   c.boot_rx_bytes = 1280;
   {
@@ -2792,9 +2787,9 @@ static void test_srvrun_boot_antiamp_second_round_releases_more(void) {
  * sends nothing (one 3841-byte datagram, budget from 1280 received). */
 static void test_srvrun_boot_antiamp_budget_off_by_one_blocks(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32];
+  u8               seed[32], rnd[32];
   srvrun_conn      c;
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   bytes_memset(&c, 0, sizeof c);
   c.boot_dgram_len[0] = 3841;
   c.boot_dgram_count  = 1;
@@ -2810,9 +2805,9 @@ static void test_srvrun_boot_antiamp_budget_off_by_one_blocks(void) {
 /* Boundary complement: want == budget exactly (3840) sends. */
 static void test_srvrun_boot_antiamp_budget_exact_fit_sends(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32];
+  u8               seed[32], rnd[32];
   srvrun_conn      c;
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   bytes_memset(&c, 0, sizeof c);
   c.boot_dgram_len[0] = 3840;
   c.boot_dgram_count  = 1;
@@ -2828,9 +2823,9 @@ static void test_srvrun_boot_antiamp_budget_exact_fit_sends(void) {
 /* received == 0 (budget == 0) sends nothing at all. */
 static void test_srvrun_boot_antiamp_zero_budget_sends_nothing(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32];
+  u8               seed[32], rnd[32];
   srvrun_conn      c;
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   sr_antiamp_seed_flight(&c);
   c.boot_rx_bytes = 0;
   {
@@ -2845,9 +2840,9 @@ static void test_srvrun_boot_antiamp_zero_budget_sends_nothing(void) {
  * even though 4000 > 3*1280=3840 would otherwise block the 4th. */
 static void test_srvrun_boot_antiamp_confirmed_bypasses_limit(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32];
+  u8               seed[32], rnd[32];
   srvrun_conn      c;
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   sr_antiamp_seed_flight(&c);
   c.boot_rx_bytes = 1280;
   {
@@ -2863,9 +2858,9 @@ static void test_srvrun_boot_antiamp_confirmed_bypasses_limit(void) {
  * sends in one pass, same as before this gate existed. */
 static void test_srvrun_boot_antiamp_small_flight_sends_in_one_round(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32];
+  u8               seed[32], rnd[32];
   srvrun_conn      c;
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   bytes_memset(&c, 0, sizeof c);
   c.boot_dgram_len[0] = 300;
   c.boot_dgram_count  = 1;
@@ -2883,9 +2878,9 @@ static void test_srvrun_boot_antiamp_small_flight_sends_in_one_round(void) {
  * budget. */
 static void test_srvrun_boot_antiamp_sent_includes_initial_and_handshake(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32], ini[1200] = {0};
+  u8               seed[32], rnd[32], ini[1200] = {0};
   srvrun_conn      c;
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   bytes_memset(&c, 0, sizeof c);
   c.boot_rx_bytes = 1280;
   {
@@ -2905,9 +2900,9 @@ static void test_srvrun_boot_antiamp_client_silent_no_crash(void) {
   conntable        table[WIRED_CONNTABLE_CAP];
   srvrun_state     st = {table, sr_test_conns()};
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32];
+  u8               seed[32], rnd[32];
   conntable_init(table, WIRED_CONNTABLE_CAP);
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   sr_antiamp_seed_flight(&st.conns[0]);
   st.conns[0].up            = 1;
   st.conns[0].boot_rx_bytes = 1280;
@@ -2941,7 +2936,7 @@ static void test_srvrun_boot_antiamp_client_silent_no_crash(void) {
  * length even though nothing in it opens. */
 static void test_srvrun_conn_rx_bytes_counts_malformed_datagram(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32], dg[1500];
+  u8               seed[32], rnd[32], dg[1500];
   u8               garbage[37];
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer = {0};
@@ -2949,7 +2944,7 @@ static void test_srvrun_conn_rx_bytes_counts_malformed_datagram(void) {
   usz total             = sr_build_client_initial(dg, sizeof dg, g_sr_odcid, 8);
   u64 rx_after_boot;
   usz i;
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   {
     srvrun_cfg cfg = {
         -1, &id, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, &g_srvrun_env, 0, 0, 0,
@@ -2993,11 +2988,11 @@ static srvrun_conn* sr_boot_with_budget(
  * nothing, and msquic idled out behind the testcase's dropped probes. */
 static void test_srvrun_boot_blocked_replay_sends_hs_probe(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32], dg[1500];
+  u8               seed[32], rnd[32], dg[1500];
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer = {0};
   srvrun_state     st   = {table, g_srvrun_state.conns};
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   {
     srvrun_cfg      cfg = sr_antiamp_cfg(&id);
     srvrun_step_ctx ctx = {&cfg, &peer, &st, 0, 0};
@@ -3019,11 +3014,11 @@ static void test_srvrun_boot_blocked_replay_sends_hs_probe(void) {
  * probe follows it (no new packet number is spent). */
 static void test_srvrun_boot_replay_ample_budget_no_probe(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32], dg[1500];
+  u8               seed[32], rnd[32], dg[1500];
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer = {0};
   srvrun_state     st   = {table, g_srvrun_state.conns};
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   {
     srvrun_cfg      cfg = sr_antiamp_cfg(&id);
     srvrun_step_ctx ctx = {&cfg, &peer, &st, 0, 0};
@@ -3048,11 +3043,11 @@ static void test_srvrun_wt_gen_next_skips_zero(void) {
 /* Boundary: a budget too small for even the probe sends nothing at all. */
 static void test_srvrun_boot_blocked_replay_tiny_budget_silent(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32], dg[1500];
+  u8               seed[32], rnd[32], dg[1500];
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer = {0};
   srvrun_state     st   = {table, g_srvrun_state.conns};
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   {
     srvrun_cfg      cfg = sr_antiamp_cfg(&id);
     srvrun_step_ctx ctx = {&cfg, &peer, &st, 0, 0};
@@ -3075,9 +3070,9 @@ static void test_srvrun_boot_blocked_replay_tiny_budget_silent(void) {
  * client already had, so the flight's tail never goes out at all. */
 static void test_srvrun_resend_boot_flight_respects_antiamp_budget(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32];
+  u8               seed[32], rnd[32];
   srvrun_conn      c;
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   sr_antiamp_seed_flight(&c);
   c.boot_rx_bytes = 1280; /* first round already spent, budget 3840 */
   {
@@ -3220,7 +3215,6 @@ static void test_srvrun_own_config_copies(void) {
   bytes_memset(key, 0x42, sizeof key);
   chain[0]       = wired_span_of(der, LN);
   chain[1]       = wired_span_of(der + LN, IN);
-  id.priv        = key;
   id.ticket_key  = key;
   id.scid        = scid;
   id.scid_len    = sizeof scid;
@@ -3241,8 +3235,7 @@ static void test_srvrun_own_config_copies(void) {
   CHECK(idp == &g_srvrun_env.own.id && idp->chain_count == 2);
   CHECK(idp->chain[1].n == IN && idp->chain[1].p[IN - 1] == 0xed);
   CHECK(idp->chain[0].p == g_srvrun_env.own.chain_der);
-  CHECK(idp->priv[31] == 0x42 && idp->ticket_key[0] == 0x42);
-  CHECK(idp->scid[7] == 8 && idp->pub == 0);
+  CHECK(idp->ticket_key[0] == 0x42 && idp->scid[7] == 8);
   /* mTLS must survive the copy; the store itself stays caller-owned. */
   CHECK(idp->client_auth == WIRED_CLIENT_AUTH_REQUIRED);
   CHECK(idp->client_ca == &cas);
@@ -3395,13 +3388,13 @@ static usz sr_client_onertt_ping(const srvrun_conn* c, u64 pn, u8* out) {
  * resend fires. */
 static void test_srvrun_coalesced_handshake_not_boot_retransmit(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32], dg[1500], dg2[1500];
+  u8               seed[32], rnd[32], dg[1500], dg2[1500];
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer = {0};
   srvrun_state     st   = {table, g_srvrun_state.conns};
   usz total             = sr_build_client_initial(dg, sizeof dg, g_sr_odcid, 8);
   usz n2, send_count_after_boot;
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   {
     srvrun_cfg cfg = {
         -1, &id, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, &g_srvrun_env, 0, 0, 0,
@@ -3436,14 +3429,14 @@ static void test_srvrun_coalesced_handshake_not_boot_retransmit(void) {
  * while its once-per-second probes went unanswered). */
 static void test_srvrun_hs_probe_replays_boot_flight(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32], dg[1500], hs[PMTU_MAX];
+  u8               seed[32], rnd[32], dg[1500], hs[PMTU_MAX];
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer = {0};
   srvrun_state     st   = {table, g_srvrun_state.conns};
   usz total             = sr_build_client_initial(dg, sizeof dg, g_sr_odcid, 8);
   usz n, send_count_after_boot;
   u64 tx;
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   {
     srvrun_cfg cfg = {
         -1, &id, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, &g_srvrun_env, 0, 0, 0,
@@ -3479,7 +3472,7 @@ static void test_srvrun_hs_probe_replays_boot_flight(void) {
  * elicit a minimal fresh 1-RTT keepalive instead of the flight. */
 static void test_srvrun_finished_wait_probes_small(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32], dg[1500], hs[PMTU_MAX];
+  u8               seed[32], rnd[32], dg[1500], hs[PMTU_MAX];
   u8               sh[PMTU_MAX];
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer = {0};
@@ -3487,7 +3480,7 @@ static void test_srvrun_finished_wait_probes_small(void) {
   usz total             = sr_build_client_initial(dg, sizeof dg, g_sr_odcid, 8);
   usz n, send_count_after_boot;
   u64 tx_before;
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   {
     srvrun_cfg cfg = {
         -1, &id, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, &g_srvrun_env, 0, 0, 0,
@@ -3527,12 +3520,12 @@ static void test_srvrun_finished_wait_probes_small(void) {
  * holding 1-RTT keys, the client has the ServerHello. */
 static void test_srvrun_boot_pto_onertt_peer_probes_handshake(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32], dg[1500];
+  u8               seed[32], rnd[32], dg[1500];
   u8               sh[PMTU_MAX];
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer = {0};
   srvrun_state     st   = {table, g_srvrun_state.conns};
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   {
     srvrun_cfg      cfg = sr_antiamp_cfg(&id);
     srvrun_step_ctx ctx = {&cfg, &peer, &st, 0, 0};
@@ -3559,12 +3552,12 @@ static void test_srvrun_boot_pto_onertt_peer_probes_handshake(void) {
  * Initial space is still probed first, no 1-RTT keepalive. */
 static void test_srvrun_boot_forged_short_header_keeps_probe(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32], dg[1500];
+  u8               seed[32], rnd[32], dg[1500];
   u8               sh[PMTU_MAX];
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer = {0};
   srvrun_state     st   = {table, g_srvrun_state.conns};
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   {
     srvrun_cfg      cfg = sr_antiamp_cfg(&id);
     srvrun_step_ctx ctx = {&cfg, &peer, &st, 0, 0};
@@ -3591,12 +3584,12 @@ static void test_srvrun_boot_forged_short_header_keeps_probe(void) {
  * derivation yields the ChaCha20 1-RTT keys a ChaCha20 handshake would. */
 static int sr_onertt_opens_with(u16 suite, u64 pn) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32], dg[1500];
+  u8               seed[32], rnd[32], dg[1500];
   u8               sh[PMTU_MAX];
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer = {0};
   srvrun_state     st   = {table, g_srvrun_state.conns};
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   {
     srvrun_cfg      cfg = sr_antiamp_cfg(&id);
     srvrun_step_ctx ctx = {&cfg, &peer, &st, 0, 0};
@@ -3626,12 +3619,12 @@ static void test_srvrun_boot_onertt_opens_suite_and_pn(void) {
  * spend the antiamp budget. */
 static void test_srvrun_close_long_skips_initial_for_onertt_peer(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32], dg[1500];
+  u8               seed[32], rnd[32], dg[1500];
   u8               sh[PMTU_MAX];
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer = {0};
   srvrun_state     st   = {table, g_srvrun_state.conns};
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   {
     srvrun_cfg      cfg = sr_antiamp_cfg(&id);
     srvrun_step_ctx ctx = {&cfg, &peer, &st, 0, 0};
@@ -3675,18 +3668,16 @@ static void sr_boot_server_share(wired_srvboot_id* id, u8 out[32], u8 rnd[32]) {
   st.conns[0] = (srvrun_conn){0};
 }
 
-/* RFC 8446 4.2.8 / Appendix E.1: the server's x25519 share is ephemeral.
- * The configured identity key (a public demo constant in every example)
- * must never be the ECDHE share -- with it a passive observer derives the
- * handshake secret -- and two connections never share one. */
+/* RFC 9846 4.3.8: a key share is never reused across connections -- two
+ * connections booted from the same identity draw different X25519 shares
+ * and ServerHello randoms. */
 static void test_srvrun_boot_x25519_share_fresh_per_connection(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32], a[32], b[32];
+  u8               seed[32], rnd[32], a[32], b[32];
   u8               ra[32], rb[32];
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   sr_boot_server_share(&id, a, ra);
   sr_boot_server_share(&id, b, rb);
-  CHECK(ct_diffn(a, pub, 32) != 0);
   CHECK(ct_diffn(a, b, 32) != 0);
   CHECK(ct_diffn(ra, rnd, 32) != 0); /* not the id's constant random */
   CHECK(ct_diffn(ra, rb, 32) != 0);
@@ -3701,13 +3692,13 @@ static void test_srvrun_boot_x25519_share_fresh_per_connection(void) {
  * a keyless client could not read, and it died without keys. */
 static void test_srvrun_odcid_retransmit_resends_serverhello_first(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32], dg[1500];
+  u8               seed[32], rnd[32], dg[1500];
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer = {0};
   srvrun_state     st   = {table, g_srvrun_state.conns};
   usz total             = sr_build_client_initial(dg, sizeof dg, g_sr_odcid, 8);
   u64 tx_before, delta;
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   {
     srvrun_cfg cfg = {
         -1, &id, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, &g_srvrun_env, 0, 0, 0,
@@ -3738,13 +3729,13 @@ static void test_srvrun_odcid_retransmit_resends_serverhello_first(void) {
  * idle timeout plus a multi-second draining period. */
 static void test_srvrun_boot_give_up_closes_finished_peer(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32], dg[1500];
+  u8               seed[32], rnd[32], dg[1500];
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer = {0};
   srvrun_state     st   = {table, g_srvrun_state.conns};
   usz total             = sr_build_client_initial(dg, sizeof dg, g_sr_odcid, 8);
   usz sends_after_boot;
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   {
     srvrun_cfg cfg = {
         -1, &id, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, &g_srvrun_env, 0, 0, 0,
@@ -3808,7 +3799,7 @@ static usz sr_seal_chunk(u8* dg, usz cap, wired_span chunk, u64 off, u64 pn) {
 static void test_srvrun_split_ch_boots_across_datagrams(void) {
   wired_srvboot_id id;
   client           c;
-  u8               priv[32], pub[32], seed[32], rnd[32];
+  u8               seed[32], rnd[32];
   u8               ch[512], dg1[1400], dg2[1400];
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer = {0};
@@ -3818,7 +3809,7 @@ static void test_srvrun_split_ch_boots_across_datagrams(void) {
   usz n2 =
       sr_seal_chunk(dg2, sizeof dg2, wired_span_of(ch + 60, n - 60), 60, 1);
   CHECK(n > 100);
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   {
     srvrun_cfg cfg = {
         -1, &id, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, &g_srvrun_env, 0, 0, 0,
@@ -3843,7 +3834,7 @@ static void test_srvrun_split_ch_boots_across_datagrams(void) {
 static void test_srvrun_stalled_boot_swept(void) {
   wired_srvboot_id id;
   client           c;
-  u8               priv[32], pub[32], seed[32], rnd[32];
+  u8               seed[32], rnd[32];
   u8               ch[512], dg1[1400], dg2[1400], d1[1400], d2[1400];
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer = {0};
@@ -3858,7 +3849,7 @@ static void test_srvrun_stalled_boot_swept(void) {
   for (usz i = 0; i < n2; i++) {
     d2[i] = dg2[i];
   }
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   {
     srvrun_cfg cfg = {
         -1, &id, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, &g_srvrun_env, 0, 0, 0,
@@ -3884,7 +3875,7 @@ static void test_srvrun_stalled_boot_swept(void) {
  * (or dropped) before routing, so the table stays empty (RFC 9000 5.2.2). */
 static void test_srvrun_alien_version_claims_no_slot(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32];
+  u8               seed[32], rnd[32];
   u8               dg[1200] = {0};
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer = {0};
@@ -3896,7 +3887,7 @@ static void test_srvrun_alien_version_claims_no_slot(void) {
     dg[6 + i] = (u8)(0x60 + i);
   }
   dg[12] = 4;
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   {
     srvrun_cfg cfg = {
         -1, &id, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, &g_srvrun_env, 0, 0, 0,
@@ -3914,12 +3905,12 @@ static void test_srvrun_alien_version_claims_no_slot(void) {
  * not leave a live table entry behind — the slot stays claimable. */
 static void test_srvrun_failed_accept_unclaims(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32];
+  u8               seed[32], rnd[32];
   u8               junk[64] = {0xc3, 0, 0, 0, 1, 8, 1, 2, 3, 4, 5, 6, 7, 8, 0};
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer = {0};
   srvrun_state     st   = {table, g_srvrun_state.conns};
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   {
     srvrun_cfg cfg = {
         -1, &id, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, &g_srvrun_env, 0, 0, 0,
@@ -3942,7 +3933,7 @@ static void test_srvrun_failed_accept_unclaims(void) {
 static void test_srvrun_peer_close_frees_slot(void) {
   struct lp_fix    f;
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32];
+  u8               seed[32], rnd[32];
   u8               obuf[1024], cc[32], spkt[1024];
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer = {0};
@@ -3950,7 +3941,7 @@ static void test_srvrun_peer_close_frees_slot(void) {
   wired_obuf       ob   = {obuf, sizeof obuf, 0};
   conn_close_frame ccf  = {0, 0, 0, 0, 0};
   usz              ccn, slen;
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   conntable_init(table, WIRED_CONNTABLE_CAP);
   sr_make_confirmed_conn(&st.conns[0], &f, &ob);
   /* route the fixture's 1-RTT DCID (its iscid) to slot 0 */
@@ -4467,7 +4458,7 @@ static void test_srvrun_rebind_noop_on_unused_slot(void) {
 static void test_srvrun_rebind_subsequent_send_targets_new_peer(void) {
   struct lp_fix    f;
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32];
+  u8               seed[32], rnd[32];
   u8               obuf[1024], spkt[1024];
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         from, rebound;
@@ -4475,7 +4466,7 @@ static void test_srvrun_rebind_subsequent_send_targets_new_peer(void) {
   wired_obuf       ob      = {obuf, sizeof obuf, 0};
   u8               ping[1] = {0x01};
   usz              slen;
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   conntable_init(table, WIRED_CONNTABLE_CAP);
   sr_make_confirmed_conn(&st.conns[0], &f, &ob);
   wired_udp_addr(&from, 4433, (const u8[4]){127, 0, 0, 1});
@@ -6428,11 +6419,11 @@ static void test_srvrun_retired_cid_replenished(void) {
   conntable        table[WIRED_CONNTABLE_CAP];
   srvrun_state     st = {table, &c};
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32], old[6];
+  u8               seed[32], rnd[32], old[6];
   u8               retire[2] = {0x19, 1};
   sr_net           n;
   sr_rx            r;
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   {
     srvrun_cfg cfg = {
         -1, &id, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, &g_srvrun_env, 0, 0, 0,
@@ -6480,11 +6471,11 @@ static void test_srvrun_retire_unissued_closes(void) {
   conntable        table[WIRED_CONNTABLE_CAP];
   srvrun_state     st = {table, &c};
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32];
+  u8               seed[32], rnd[32];
   u8               retire[2] = {0x19, 2};
   sockaddr         old_peer  = {0};
   int              is_app;
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   {
     srvrun_cfg cfg = {
         -1, &id, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, &g_srvrun_env, 0, 0, 0,
@@ -6736,12 +6727,12 @@ static void test_srvrun_peer_stateless_reset_unroutable(void) {
   conntable        table[WIRED_CONNTABLE_CAP];
   srvrun_state     st = {table, g_srvrun_state.conns};
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32], tok[16], dg[40];
+  u8               seed[32], rnd[32], tok[16], dg[40];
   u8               other[8] = {9, 9, 9, 9, 9, 9, 9, 9};
   sockaddr         peer     = {0};
   bytes_memset(tok, 0x5e, sizeof tok);
   sr_reset_setup(cp, &f, table, &st, tok);
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   sr_reset_dg(dg, sizeof dg, other, tok);
   {
     srvrun_cfg cfg = {
@@ -6811,14 +6802,14 @@ static void sr_serve_onertt(
     const char* qlog_path, const u8* pl, usz pln, int times) {
   struct lp_fix    f;
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32];
+  u8               seed[32], rnd[32];
   u8               obuf[1024], spkt[1024];
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer = {0};
   srvrun_state     st   = {table, g_srvrun_state.conns};
   wired_obuf       ob   = {obuf, sizeof obuf, 0};
   usz              slen;
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   conntable_init(table, WIRED_CONNTABLE_CAP);
   sr_make_confirmed_conn(&st.conns[0], &f, &ob);
   CHECK(conntable_insert(table, WIRED_CONNTABLE_CAP, g_cli_scid, 6) == 0);
@@ -6870,14 +6861,14 @@ static void test_srvrun_qlog_recv_no_path_writes_nothing(void) {
 static void test_srvrun_qlog_skips_undecryptable(void) {
   struct lp_fix    f;
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32];
+  u8               seed[32], rnd[32];
   u8               obuf[1024];
   u8               junk[32] = {0x40, 'C', 'L', 'I', 'S', 'C', 'I', 9, 9, 9};
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer = {0};
   srvrun_state     st   = {table, g_srvrun_state.conns};
   wired_obuf       ob   = {obuf, sizeof obuf, 0};
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   conntable_init(table, WIRED_CONNTABLE_CAP);
   sr_make_confirmed_conn(&st.conns[0], &f, &ob);
   CHECK(conntable_insert(table, WIRED_CONNTABLE_CAP, g_cli_scid, 6) == 0);
@@ -6928,12 +6919,12 @@ static void test_srvrun_qlog_skips_undecryptable(void) {
  * one packet_received (the client's first Initial, PN 0). */
 static void test_srvrun_qlog_records_initial(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32], dg[1500];
+  u8               seed[32], rnd[32], dg[1500];
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer = {0};
   srvrun_state     st   = {table, g_srvrun_state.conns};
   usz total             = sr_build_client_initial(dg, sizeof dg, g_sr_odcid, 8);
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   srvrunt_qlog_unlink();
   {
     srvrun_cfg cfg = {
@@ -6984,12 +6975,12 @@ static void test_srvrun_qlog_records_initial(void) {
  */
 static void test_srvrun_qlog_skips_failed_accept(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32];
+  u8               seed[32], rnd[32];
   u8               junk[64] = {0xc3, 0, 0, 0, 1, 8, 1, 2, 3, 4, 5, 6, 7, 8, 0};
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer = {0};
   srvrun_state     st   = {table, g_srvrun_state.conns};
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   srvrunt_qlog_unlink();
   {
     srvrun_cfg cfg = {
@@ -7040,13 +7031,13 @@ static void test_srvrun_qlog_skips_failed_accept(void) {
  * RFC 9000 5.1). */
 static void test_srvrun_batch_serves_each(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32];
+  u8               seed[32], rnd[32];
   static u8        dgs[2][1500];
   mmsg_buf         bufs[2];
   conntable        table[WIRED_CONNTABLE_CAP];
   srvrun_state     st        = {table, g_srvrun_state.conns};
   const u8         odcid2[8] = {0x99, 0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22};
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   conntable_init(table, WIRED_CONNTABLE_CAP);
   bufs[0].buf = wired_mspan_of(dgs[0], sizeof dgs[0]);
   bufs[0].len =
@@ -7297,7 +7288,7 @@ static int sr_parallel_body_handler(
 static void test_srvrun_parallel_responses_three_streams(void) {
   struct lp_fix            f;
   wired_srvboot_id         id;
-  u8                       priv[32], pub[32], seed[32], rnd[32];
+  u8                       seed[32], rnd[32];
   u8                       obuf[1024], payload[512], spkt[1024];
   u8                       asm_bufs[3][64] = {{0}};
   sr_stream_bucket         buckets[3]      = {0};
@@ -7312,7 +7303,7 @@ static void test_srvrun_parallel_responses_three_streams(void) {
   if (!sr_open_sockets(&sfd, &cfd, &srv)) {
     return; /* sandbox: skip */
   }
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   conntable_init(table, WIRED_CONNTABLE_CAP);
   sr_make_confirmed_conn(&st.conns[0], &f, &ob);
   st.conns[0].l.resp_external = 1;
@@ -7425,7 +7416,7 @@ static void test_srvrun_parallel_responses_three_streams(void) {
 static void test_srvrun_takeover_streams_large_body(void) {
   struct lp_fix    f;
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32];
+  u8               seed[32], rnd[32];
   u8               obuf[1024], get[512], spkt[1024];
   static u8        asm_buf[4096];
   u8               pre[SRVRUN_RESP_HDR_ROOM];
@@ -7440,7 +7431,7 @@ static void test_srvrun_takeover_streams_large_body(void) {
   if (!sr_open_sockets(&sfd, &cfd, &srv)) {
     return; /* sandbox: skip */
   }
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   conntable_init(table, WIRED_CONNTABLE_CAP);
   sr_make_confirmed_conn(&st.conns[0], &f, &ob);
   st.conns[0].l.resp_external = 1;
@@ -7528,12 +7519,12 @@ static void test_srvrun_takeover_streams_large_body(void) {
  * connection's controller (Cubic and, #337, NewReno). */
 static void sr_cc_algo_reaches_conn(int algo) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32], dg[1500];
+  u8               seed[32], rnd[32], dg[1500];
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer = {0};
   srvrun_state     st   = {table, g_srvrun_state.conns};
   usz total             = sr_build_client_initial(dg, sizeof dg, g_sr_odcid, 8);
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   {
     srvrun_cfg cfg = {
         -1, &id, 0, 0, 0, 0, 0, 0, algo, 0, 0, 0, 0, 0, 0, &g_srvrun_env,
@@ -8461,7 +8452,7 @@ static void sr_late_initial(void* arg) {
  * client probed a dead slot until its 180s handshake timeout. */
 static void test_srvrun_step_clock_after_idle_recv(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32], dg[1500];
+  u8               seed[32], rnd[32], dg[1500];
   static u8        storage[2][XSKSETUP_FRAME_SIZE]; /* = env->rxstorage */
   mmsg_buf         bufs[2];
   conntable        table[WIRED_CONNTABLE_CAP];
@@ -8473,7 +8464,7 @@ static void test_srvrun_step_clock_after_idle_recv(void) {
       dg, sr_build_client_initial(dg, sizeof dg, g_sr_odcid, 8), 4499};
   srvrun_cfg cfg;
   u64        t0;
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   wired_udp_addr(&sa, 4499, (const u8[4]){127, 0, 0, 1});
   if (wired_udp_bind(fd, &sa) < 0) {
     CHECK(0); /* no socket: the step below would block forever */
@@ -8529,7 +8520,7 @@ static void test_srvrun_recv_blocks_unbounded(void) {
  * returns only once the late datagram arrives on the preferred socket. */
 static void test_srvrun_pref_fd_idle_blocks(void) {
   wired_srvboot_id id; /* the served datagram reads the server's scid length */
-  u8               priv[32], pub[32], seed[32], rnd[32];
+  u8               seed[32], rnd[32];
   static u8        storage[2][XSKSETUP_FRAME_SIZE];
   static u8        junk[1] = {0};
   mmsg_buf         bufs[2];
@@ -8543,7 +8534,7 @@ static void test_srvrun_pref_fd_idle_blocks(void) {
   int              up  = 1;
   srvrun_cfg       cfg;
   u64              t0;
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   wired_udp_addr(&sa, 4495, (const u8[4]){127, 0, 0, 1});
   up &= wired_udp_bind(fd, &sa) >= 0;
   wired_udp_addr(&sa, 4496, (const u8[4]){127, 0, 0, 1});
@@ -18760,7 +18751,7 @@ static usz sr_seal_ch_half(
  * fresh claim. */
 static void test_srvrun_partial_ch_acked_and_rekeyed(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32];
+  u8               seed[32], rnd[32];
   u8               ch[2048], dg[1400];
   client           c;
   u8               cpriv[32], cpub[32];
@@ -18777,7 +18768,7 @@ static void test_srvrun_partial_ch_acked_and_rekeyed(void) {
   n = tlsdriver_raw_client_hello(&c.tls, ch, sizeof ch);
   CHECK(n > 100);
   nd = sr_seal_ch_half(dg, sizeof dg, g_sr_odcid, 8, wired_span_of(ch, 60), 0);
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   {
     srvrun_cfg cfg = {
         -1, &id, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, &g_srvrun_env, 0, 0, 0,
@@ -18810,9 +18801,9 @@ static void test_srvrun_partial_ch_acked_and_rekeyed(void) {
  * live against quic-go under the interop runner's 30% loss profile). */
 static void test_srvrun_boot_resend_replays_lost_hs_flight(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32];
+  u8               seed[32], rnd[32];
   srvrun_conn      c;
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   sr_antiamp_seed_flight(&c);
   c.up              = 1;
   c.boot_ini_len    = 100;
@@ -26749,7 +26740,7 @@ static void test_srvrun_0rtt_accept_requires_or_limits_unvalidated_address(
 static void test_srvrun_slow_trickle_preauth_evicted(void) {
   wired_srvboot_id id;
   client           c;
-  u8               priv[32], pub[32], seed[32], rnd[32];
+  u8               seed[32], rnd[32];
   u8               ch[512], dg1[1400], again[1400];
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer = {0};
@@ -26759,7 +26750,7 @@ static void test_srvrun_slow_trickle_preauth_evicted(void) {
   for (usz i = 0; i < n1; i++) {
     again[i] = dg1[i];
   }
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   CHECK(n > 100);
   {
     srvrun_cfg      cfg = {.fd = -1, .id = &id, .env = &g_srvrun_env, 0};
@@ -26791,14 +26782,14 @@ static void test_srvrun_slow_trickle_preauth_evicted(void) {
  * still reaped at the deadline. */
 static void test_srvrun_hs_proven_boot_reaped_by_idle_not_deadline(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32], dg[1500];
+  u8               seed[32], rnd[32], dg[1500];
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer = {0};
   srvrun_state     st   = {table, g_srvrun_state.conns};
   srvrun_conn*     c    = &st.conns[0];
   usz total             = sr_build_client_initial(dg, sizeof dg, g_sr_odcid, 8);
   u64 late, idle_end;
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   srvrun_cfg      cfg = {.fd = -1, .id = &id, .env = &g_srvrun_env, 0};
   srvrun_step_ctx ctx = {&cfg, &peer, &st, 1000, 0};
   conntable_init(table, WIRED_CONNTABLE_CAP);
@@ -26822,7 +26813,7 @@ static void test_srvrun_hs_proven_boot_reaped_by_idle_not_deadline(void) {
  * boot's CID that fails to open leaves both idle marks as they were. */
 static void test_srvrun_garbage_keeps_boot_idle_timer(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32], dg[1500], junk[64];
+  u8               seed[32], rnd[32], dg[1500], junk[64];
   usz              jn;
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer = {0};
@@ -26830,7 +26821,7 @@ static void test_srvrun_garbage_keeps_boot_idle_timer(void) {
   srvrun_conn*     c    = &st.conns[0];
   usz total             = sr_build_client_initial(dg, sizeof dg, g_sr_odcid, 8);
   u64 last;
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   srvrun_cfg      cfg = {.fd = -1, .id = &id, .env = &g_srvrun_env, 0};
   srvrun_step_ctx ctx = {&cfg, &peer, &st, 1000, 0};
   conntable_init(table, WIRED_CONNTABLE_CAP);
@@ -26854,13 +26845,13 @@ static void test_srvrun_garbage_keeps_boot_idle_timer(void) {
  * survives into the new connection. */
 static void test_srvrun_slot_reuse_clears_prior_connection_buffer(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32], dg[1500];
+  u8               seed[32], rnd[32], dg[1500];
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer = {0};
   srvrun_state     st   = {table, g_srvrun_state.conns};
   srvrun_conn*     c    = &st.conns[0];
   usz total             = sr_build_client_initial(dg, sizeof dg, g_sr_odcid, 8);
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   /* leftovers of a prior connection in the physical slot (whose claim
    * marked its tables dirty) */
   c->tables_dirty            = 1;
@@ -26921,7 +26912,7 @@ static usz sr_zerortt_dg(u8* dg, const u8* dcid, u8 dcid_len, u8 fp) {
 static void test_srvrun_conn_state_growth_bounded_under_worst_case_peer(void) {
   wired_srvboot_id id;
   client           c;
-  u8               priv[32], pub[32], seed[32], rnd[32];
+  u8               seed[32], rnd[32];
   u8               ch[512], dg1[1400], z[64];
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer = {0};
@@ -26930,7 +26921,7 @@ static void test_srvrun_conn_state_growth_bounded_under_worst_case_peer(void) {
   usz              n = sr_raw_ch(&c, ch, sizeof ch);
   usz n1 = sr_seal_chunk(dg1, sizeof dg1, wired_span_of(ch, 60), 0, 0);
   CHECK(n > 100);
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   {
     srvrun_cfg      cfg = {.fd = -1, .id = &id, .env = &g_srvrun_env, 0};
     srvrun_step_ctx ctx = {&cfg, &peer, &st, 1000, 0};
@@ -28139,9 +28130,9 @@ static usz sr_np_churn(srvrun_conn* c, u64 lo, u64 seq, u8* pl, usz cap) {
 static void test_srvrun_noprog_cid_churn_closes(void) {
   srvrun_conn*     c = sr_sl_fixture_uni_silent();
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32], pl[128];
+  u8               seed[32], rnd[32], pl[128];
   u64              lo = c->l.tx_pn - 1;
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   g_sl_cfg.id        = &id; /* the reissued NCID's token derives from id */
   g_sl_st.table      = g_srvrun_env.table;
   g_sl_ctx.peer      = &c->peer; /* srvrun_path_step takes the CID frames */
@@ -28223,9 +28214,9 @@ static void test_srvrun_noprog_ping_ack_flood_closes(void) {
 static void test_srvrun_noprog_retire_ack_split_closes(void) {
   srvrun_conn*     c = sr_sl_fixture_uni_silent();
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32], pl[64];
+  u8               seed[32], rnd[32], pl[64];
   u64              lo = c->l.tx_pn - 1;
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   g_sl_cfg.id        = &id;
   g_sl_st.table      = g_srvrun_env.table;
   g_sl_ctx.peer      = &c->peer;
@@ -30349,14 +30340,14 @@ static void test_srvrun_http_refill_waits_for_quarter_room(void) {
 static void test_srvrun_confirmed_slot_ignores_initial(void) {
   struct lp_fix    f;
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32];
+  u8               seed[32], rnd[32];
   u8               obuf[1024];
   u8               ini[1200] = {0xc3, 0, 0, 0, 1, 6};
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer = {0};
   srvrun_state     st   = {table, g_srvrun_state.conns};
   wired_obuf       ob   = {obuf, sizeof obuf, 0};
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   conntable_init(table, WIRED_CONNTABLE_CAP);
   sr_make_confirmed_conn(&st.conns[0], &f, &ob);
   st.conns[0].wt_active = 1;
@@ -30381,14 +30372,14 @@ static void test_srvrun_confirmed_slot_ignores_initial(void) {
  * slot index can tell the next client on that slot apart. */
 static void test_srvrun_open_slot_bumps_generation(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32];
+  u8               seed[32], rnd[32];
   u8               dcid[8] = {1, 2, 3, 4, 5, 6, 7, 8};
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer = {0};
   srvrun_state     st   = {table, g_srvrun_state.conns};
   int              slot;
   u32              before;
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   conntable_init(table, WIRED_CONNTABLE_CAP);
   {
     srvrun_cfg cfg = {
@@ -30460,7 +30451,7 @@ static void test_srvrun_aux_listen_rejects_xdp(void) {
  * marked aux and replies through it; one from the primary is not. */
 static void test_srvrun_aux_open_slot_marks_conn(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32];
+  u8               seed[32], rnd[32];
   u8               dcid[8] = {1, 2, 3, 4, 5, 6, 7, 8};
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer = {0};
@@ -30468,7 +30459,7 @@ static void test_srvrun_aux_open_slot_marks_conn(void) {
   srvrun_cfg       cfg  = {0};
   srvrun_step_ctx  ctx  = {&cfg, &peer, &st, 0, 0};
   int              slot;
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   conntable_init(table, WIRED_CONNTABLE_CAP);
   cfg.fd               = -1;
   cfg.id               = &id;
@@ -30551,12 +30542,12 @@ static void test_srvrun_aux_main_full_admits_aux(void) {
 
 static int sr_aux_route(srvrun_state* st, i64 rx) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32], dg[1500];
+  u8               seed[32], rnd[32], dg[1500];
   sockaddr         peer = {0};
   usz             total = sr_build_client_initial(dg, sizeof dg, g_sr_odcid, 8);
   srvrun_cfg      cfg   = {.fd = -1, .id = &id, .env = &g_srvrun_env};
   srvrun_step_ctx ctx   = {&cfg, &peer, st, 5000, 0};
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   sr_aux_pool(rx);
   return srvrun_route_or_evict(
       &ctx, wired_span_of(g_sr_odcid, 8), wired_mspan_of(dg, total));
@@ -30759,11 +30750,11 @@ static void test_srvrun_qdec_send_checks_slot_owner(void) {
 static void test_srvrun_stateless_reset_survives_cert_reload(void) {
   wired_srvboot_id  id;
   wired_srvrun_env* env = &g_srvrun_env;
-  u8                priv[32], pub[32], seed[32], rnd[32], seed2[32];
+  u8                seed[32], rnd[32], seed2[32];
   u8                out[128], key[SRESET_KEY], want[SRESET_TOKEN];
   u8                dcid[8] = {0xd3, 1, 2, 3, 4, 5, 6, 7};
   wired_obuf        ob      = obuf_of(out, sizeof out);
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   srvrun_pin_reset_seed(env, &id, 0);
   for (usz i = 0; i < 32; i++) {
     seed2[i] = (u8)(seed[i] ^ 0x5a);
@@ -30792,9 +30783,9 @@ static void test_srvrun_stateless_reset_survives_cert_reload(void) {
 static void test_srvrun_reset_seed_per_worker(void) {
   wired_srvboot_id  id;
   wired_srvrun_env* env = &g_srvrun_env;
-  u8                priv[32], pub[32], seed[32], rnd[32];
+  u8                seed[32], rnd[32];
   u8                w0[SRESET_KEY], w1[SRESET_KEY];
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   srvrun_pin_reset_seed(env, &id, 0);
   bytes_memcpy(w0, env->reset_seed, SRESET_KEY);
   id.reset_seed = 0;
@@ -30835,9 +30826,9 @@ static void test_srvrun_reset_worker_sources(void) {
 static void test_srvrun_caller_reset_seed_also_per_worker(void) {
   wired_srvboot_id  id;
   wired_srvrun_env* env = &g_srvrun_env;
-  u8                priv[32], pub[32], seed[32], rnd[32];
+  u8                seed[32], rnd[32];
   u8                custom[32], w0[SRESET_KEY];
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   for (usz i = 0; i < 32; i++) {
     custom[i] = (u8)(0xb0 + i);
   }
@@ -31965,9 +31956,9 @@ static void test_srvrun_free_slot_wipes_keys(void) {
  * period. */
 static void test_srvrun_ghost_remembers_spare_cid(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32];
+  u8               seed[32], rnd[32];
   srvrun_conn*     c = &g_srvrun_state.conns[0];
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   *c = (srvrun_conn){0};
   for (u8 i = 0; i < 6; i++) {
     c->scid[i]        = (u8)(0x10 + i);
@@ -32008,11 +31999,11 @@ static u64 sr_fv_close(const u8* pl, usz n) {
 static void test_srvrun_retire_primary_cid_reissued(void) {
   srvrun_conn*     c = sr_sl_fixture();
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32];
+  u8               seed[32], rnd[32];
   u8               old[WIRED_MAX_CID_LEN];
   usz              n = c->s.sdrv.iscid_len;
   bytes_memcpy(old, c->scid, n);
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   g_sl_cfg.id       = &id; /* the reissued NCID's token derives from id */
   c->mig.scid       = 0;
   c->mig.spare      = 1;
@@ -32183,7 +32174,7 @@ static void test_srvrun_hs_reason_matches_code(void) {
  * CRYPTO_BUFFER_EXCEEDED, the code srvrun_refuse's Initial close carries. */
 static void test_srvrun_boot_crypto_overflow_refused(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32], dg[1500];
+  u8               seed[32], rnd[32], dg[1500];
   u8               chunk[60] = {1};
   srvrun_conn*     c         = sr_test_conns();
   srvrun_cfg       cfg       = {0};
@@ -32193,7 +32184,7 @@ static void test_srvrun_boot_crypto_overflow_refused(void) {
       wired_span_of(g_sr_odcid, 8), wired_span_of(g_cli_scid, 6),
       wired_span_of(chunk, sizeof chunk), 0, CRECV_INITIAL_BUF - 10};
   CHECK(initpkt_build(&d, &o) == 1);
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   cfg.fd  = -1;
   cfg.id  = &id;
   cfg.env = &g_srvrun_env;
@@ -32244,7 +32235,7 @@ static void test_srvrun_no_stop_sending_after_peer_reset(void) {
  * boot is refused with PROTOCOL_VIOLATION instead of accepted. */
 static void test_srvrun_boot_trailing_initial_crypto_refused(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32], dg[1500];
+  u8               seed[32], rnd[32], dg[1500];
   u8               ch[1400], cpriv[32], cpub[32];
   client           cl;
   srvrun_conn*     c   = sr_test_conns();
@@ -32265,7 +32256,7 @@ static void test_srvrun_boot_trailing_initial_crypto_refused(void) {
         wired_span_of(ch, n + 1), 0, 0};
     CHECK(n > 100 && initpkt_build(&d, &o) == 1);
   }
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   cfg.fd  = -1;
   cfg.id  = &id;
   cfg.env = &g_srvrun_env;
@@ -32428,7 +32419,7 @@ static void test_srvrun_stopped_lost_data_not_retransmitted(void) {
 static void test_srvrun_bad_initial_closes_and_reverts(void) {
   wired_srvboot_id id;
   client           c;
-  u8               priv[32], pub[32], seed[32], rnd[32];
+  u8               seed[32], rnd[32];
   u8               ch[512], dg[1400];
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer = {0};
@@ -32441,7 +32432,7 @@ static void test_srvrun_bad_initial_closes_and_reverts(void) {
     ch[cs + 2 + i] = 0xfe; /* every suite 0xfefe: none this server has */
   }
   nd = sr_seal_chunk(dg, sizeof dg, wired_span_of(ch, n), 0, 0);
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   {
     srvrun_cfg      cfg = {.fd = -1, .id = &id, .env = &g_srvrun_env, 0};
     srvrun_step_ctx ctx = {&cfg, &peer, &st, 0, 0};
@@ -32516,9 +32507,9 @@ static void test_srvrun_close_reasons_are_utf8(void) {
  * Reset is exactly one byte shorter than it. */
 static void test_srvrun_stateless_reset_one_byte_shorter(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32], out[128];
+  u8               seed[32], rnd[32], out[128];
   u8               dcid[8] = {0xd0, 1, 2, 3, 4, 5, 6, 7};
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   for (usz t = SRESET_MIN + 1; t <= 43; t++) {
     srvrun_cfg cfg = {.fd = -1, .id = &id, .env = &g_srvrun_env, 0};
     wired_obuf ob  = obuf_of(out, sizeof out);
@@ -32533,7 +32524,7 @@ static void test_srvrun_stateless_reset_one_byte_shorter(void) {
 static void test_srvrun_live_slot_never_reset(void) {
   wired_srvboot_id id;
   struct lp_fix    f;
-  u8               priv[32], pub[32], seed[32], rnd[32], short_hdr[64];
+  u8               seed[32], rnd[32], short_hdr[64];
   u8               obuf[1024];
   wired_obuf       ob = {obuf, sizeof obuf, 0};
   conntable        table[WIRED_CONNTABLE_CAP];
@@ -32541,7 +32532,7 @@ static void test_srvrun_live_slot_never_reset(void) {
   srvrun_conn*     conns = sr_test_conns();
   srvrun_state     st    = {table, conns};
   usz              tx_before;
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   short_hdr[0] = 0x40;
   for (usz i = 1; i < sizeof short_hdr; i++) {
     short_hdr[i] = (u8)(0x30 + i);
@@ -32639,12 +32630,12 @@ static void test_srvrun_path_move_redraws_spin(void) {
  * spin bit off on every connection the server accepts. */
 static void test_srvrun_spin_off_opt_applies_on_accept(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32], dg[1500];
+  u8               seed[32], rnd[32], dg[1500];
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer = {0};
   srvrun_state     st   = {table, g_srvrun_state.conns};
   usz total             = sr_build_client_initial(dg, sizeof dg, g_sr_odcid, 8);
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   g_srvrun_env.spin_off = 1;
   {
     srvrun_cfg      cfg = {.fd = -1, .id = &id, .env = &g_srvrun_env, 0};
@@ -32682,9 +32673,9 @@ static void test_srvrun_refuses_bad_scid_len(void) {
  * pin; hardcoding worker 0 at the call site turns this red. */
 static void test_srvrun_serve_env_salts_reset_seed_with_core_id(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32];
+  u8               seed[32], rnd[32];
   wired_srvrun_opt opt = {0};
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   opt.core_id            = 3;
   opt.incoming_cpu       = -1;
   opt.no_signal_handlers = 1;
@@ -32716,7 +32707,7 @@ static int sr_start_once(wired_srvboot_id* id, const wired_srvrun_opt* opt) {
  * a path move (srvrun_path_move). */
 static void test_srvrun_no_df_caps_pmtu_on_accept_and_move(void) {
   wired_srvboot_id id;
-  u8               priv[32], pub[32], seed[32], rnd[32], dg[1500];
+  u8               seed[32], rnd[32], dg[1500];
   conntable        table[WIRED_CONNTABLE_CAP];
   sockaddr         peer = {0};
   srvrun_state     st   = {table, g_srvrun_state.conns};
@@ -32725,7 +32716,7 @@ static void test_srvrun_no_df_caps_pmtu_on_accept_and_move(void) {
   srvrun_cfg      cfg   = {.fd = -1, .id = &id, .env = &g_srvrun_env, 0};
   srvrun_step_ctx ctx   = {&cfg, &peer, &st, 0, 0};
   pathsel_key     to;
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   opt.no_signal_handlers = 1;
   CHECK(sr_start_once(&id, &opt) == 1);
   conntable_init(table, WIRED_CONNTABLE_CAP);
@@ -32768,9 +32759,9 @@ static void sr_check_each_consumer_refused(wired_srvboot_id* id) {
 static void test_srvrun_session_consumer_needs_datagram(void) {
   static wired_moqt_hub hub;
   wired_srvboot_id      id;
-  u8                    priv[32], pub[32], seed[32], rnd[32];
+  u8                    seed[32], rnd[32];
   wired_srvrun_opt      opt = {0};
-  sr_make_id(&id, priv, pub, seed, rnd);
+  sr_make_id(&id, seed, rnd);
   opt.incoming_cpu       = -1;
   opt.no_signal_handlers = 1;
   CHECK(sr_start_once(&id, &opt) == 1);

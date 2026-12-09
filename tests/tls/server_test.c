@@ -162,6 +162,29 @@ static void test_server_happy(void) {
   CHECK(wired_server_handshake_done(&f.s, &hd_ob) == 0);
 }
 
+/* RFC 9846 F.1: the ECDHE private key and the shared secret are erased once
+ * the handshake completes; until then the flight still holds them. */
+static void test_server_ecdhe_wiped_on_confirm(void) {
+  static const u8 zero[32] = {0};
+  struct srv_fix  f;
+  u8              payload[256];
+  usz             plen;
+  make_client_hello(&f);
+  drive_to_flight(&f);
+  CHECK(ct_diffn(f.s.sdrv.ecdhe_secret, zero, 32) != 0);
+  CHECK(ct_diffn(f.s.sdrv.server_priv, zero, 32) != 0);
+  make_client_finished(&f);
+  plen = srv_wrap_crypto(f.cli_fin, f.cli_fin_len, payload, sizeof(payload));
+  CHECK(wired_server_feed(&f.s, payload, plen) == 1);
+  CHECK(f.s.phase == WIRED_SERVER_HS_CONFIRMED);
+  CHECK(ct_diffn(f.s.sdrv.ecdhe_secret, zero, 32) == 0);
+  CHECK(ct_diffn(f.s.sdrv.server_priv, zero, 32) == 0);
+  {
+    const initial_keys* k;
+    CHECK(keyset_for_level(&f.s.keys, LEVEL_ONERTT, &k) == 1);
+  }
+}
+
 /* RFC 9001 4.6.1/9.2 + 4.9.3: the orchestrator exposes whether 0-RTT was
  * accepted (wired_server_early_data_used) and, the moment the client
  * Finished verifies and 1-RTT keys are installed, discards the cached 0-RTT
@@ -1046,6 +1069,7 @@ static void test_server_build_hrr_guards(void) {
 void test_server(void) {
   test_server_build_hrr_guards();
   test_server_happy();
+  test_server_ecdhe_wiped_on_confirm();
   test_server_init_draws_spin();
   test_wired_server_exposes_early_data_used();
   test_server_finished_trailing_bytes_not_in_transcript();

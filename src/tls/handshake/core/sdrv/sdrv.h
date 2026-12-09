@@ -651,4 +651,9 @@ int sdrv_early_keys(const sdrv* s, initial_keys* out);
  * @param s driver state */
 void sdrv_discard_early_keys(sdrv* s);
 
+/** RFC 9846 F.1: wipe the ECDHE private key and the shared secret once the
+ * handshake is complete; nothing reads them afterwards. Idempotent.
+ * @param s driver state */
+void sdrv_discard_ecdhe(sdrv* s);
+
 #endif

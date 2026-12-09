@@ -3,22 +3,16 @@
 
 #include "app/http3/server/srvboot/srvdemo.h"
 #include "test.h"
-#include "tls/handshake/core/tls/x25519.h"
 
 /* The counting pattern the guide samples (base 0x50) and examples (0x40)
  * hard-coded before this helper existed. */
 static void test_srvboot_demo_pattern(void) {
   static wired_srvboot_demo_keys k;
   wired_srvboot_id               id;
-  u8                             pub[32];
   memset(&id, 0xee, sizeof id);
   wired_srvboot_demo(&id, &k, 0x50, "guide-h3");
-  CHECK(k.priv[0] == 0x50 && k.priv[31] == 0x6f);
   CHECK(k.seed[0] == 0x90 && k.seed[31] == 0xaf);
   CHECK(k.rnd[0] == 0xb0 && k.rnd[31] == 0xcf);
-  wired_x25519_base(pub, k.priv);
-  CHECK(memcmp(pub, k.pub, 32) == 0);
-  CHECK(id.priv == k.priv && id.pub == k.pub);
   CHECK(id.cert_seed == k.seed && id.random == k.rnd);
   CHECK(id.scid_len == 8 && memcmp(id.scid, "guide-h3", 8) == 0);
 }
@@ -30,7 +24,7 @@ static void test_srvboot_demo_zeroes_rest(void) {
   wired_srvboot_id               id;
   memset(&id, 0xee, sizeof id);
   wired_srvboot_demo(&id, &k, 0x40, "CLISCI");
-  CHECK(k.priv[0] == 0x40 && k.seed[0] == 0x80 && k.rnd[0] == 0xa0);
+  CHECK(k.seed[0] == 0x80 && k.rnd[0] == 0xa0);
   CHECK(id.chain == 0 && id.chain_count == 0 && id.max_data == 0);
   CHECK(id.max_datagram_frame_size == 0);
   CHECK(id.san_ipv4 && id.san_ipv4[0] == 127 && id.san_ipv4[3] == 1);

@@ -182,15 +182,15 @@ static void test_certreload_load_chain_caps_at_max(void) {
  */
 static void test_certreload_missing_cert_file_fails(void) {
   wired_certreload_store store;
-  wired_srvboot_id       id  = {0};
-  const u8*              pub = (const u8*)0x1;
-  id.pub                     = pub;
+  wired_srvboot_id       id   = {0};
+  const u8*              seed = (const u8*)0x1;
+  id.cert_seed                = seed;
   crt_write(crt_key_path, crt_key_pem, sizeof(crt_key_pem) - 1);
   CHECK(
       wired_certreload_load(
           "build/no_such_cert.pem", crt_key_path, &store, &id) == 0);
   CHECK(id.chain_count == 0);
-  CHECK(id.pub == pub);
+  CHECK(id.cert_seed == seed);
   crt_unlink(crt_key_path);
 }
 
@@ -225,23 +225,23 @@ static void test_certreload_malformed_key_fails(void) {
 /* NO-OP: cert_path unset (NULL) leaves id/store untouched. */
 static void test_certreload_or_selfsigned_noop_on_null(void) {
   wired_certreload_store store;
-  wired_srvboot_id       id  = {0};
-  const u8*              pub = (const u8*)0x1;
-  id.pub                     = pub;
+  wired_srvboot_id       id   = {0};
+  const u8*              seed = (const u8*)0x1;
+  id.cert_seed                = seed;
   wired_certreload_load_or_selfsigned(0, crt_key_path, &store, &id);
   CHECK(id.chain_count == 0);
-  CHECK(id.pub == pub);
+  CHECK(id.cert_seed == seed);
 }
 
 /* NO-OP: cert_path unset (empty string) leaves id/store untouched. */
 static void test_certreload_or_selfsigned_noop_on_empty(void) {
   wired_certreload_store store;
-  wired_srvboot_id       id  = {0};
-  const u8*              pub = (const u8*)0x1;
-  id.pub                     = pub;
+  wired_srvboot_id       id   = {0};
+  const u8*              seed = (const u8*)0x1;
+  id.cert_seed                = seed;
   wired_certreload_load_or_selfsigned("", crt_key_path, &store, &id);
   CHECK(id.chain_count == 0);
-  CHECK(id.pub == pub);
+  CHECK(id.cert_seed == seed);
 }
 
 /* LOADS: a valid cert_path/key_path pair updates id's chain via the same

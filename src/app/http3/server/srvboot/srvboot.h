@@ -14,21 +14,19 @@
  * it. Both are socket-free (buffer in, sealed replies out) so the SDK core
  * stays kernel-free; the caller does the UDP send. */
 
-/** The fixed server identity a bootstrap needs: the X25519 handshake key pair,
- * the ECDSA P-256 signing scalar the server builds its end-entity certificate
- * from, the server's source connection id (written in every reply), and the
- * ServerHello random. chain/chain_count, when non-empty, are an externally
- * issued certificate chain (leaf first) to send instead of a self-signed
- * certificate. All views; the caller keeps them alive for the call. The
- * connection's ECDHE key share and ServerHello.random are drawn fresh from
- * the CSPRNG per connection; priv/pub/random never key a handshake.
- * views: priv=own|caller, pub=own|caller, cert_seed=own|caller,
+/** The fixed server identity a bootstrap needs: the ECDSA P-256 signing
+ * scalar the server builds its end-entity certificate from, the server's
+ * source connection id (written in every reply), and the ServerHello random.
+ * chain/chain_count, when non-empty, are an externally issued certificate
+ * chain (leaf first) to send instead of a self-signed certificate. All views;
+ * the caller keeps them alive for the call. The connection's ECDHE key share
+ * and ServerHello.random are drawn fresh from the CSPRNG per connection
+ * (RFC 9846 4.3.8); random never keys a handshake.
+ * views: cert_seed=own|caller,
  * scid=own|caller, random=own|caller, chain=own|caller, san_ipv4=own|caller,
  * retry_odcid=own|caller, ticket_key=own|caller, pref_v4=own|caller,
  * pref_v6=own|caller, raw_alpns=own|caller, reset_seed=own|caller */
 typedef struct {
-  const u8* priv; /**< X25519 private, 32 bytes */
-  const u8* pub;  /**< X25519 public, 32 bytes */
   /** ECDSA P-256 signing scalar: non-null, 32 bytes, big-endian,
    * 1 <= d <= n-1 (FIPS 186-5 6.4.1). Out of range, no certificate or
    * CertificateVerify is produced and full handshakes fail (PSK resumption,
