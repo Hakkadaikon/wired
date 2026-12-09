@@ -345,6 +345,7 @@ static void test_xdpframe_rx6_rejects(void) {
   CHECK(xdpft_rejects6(64, 59, 0x0b, 0));                /* udp len > plen */
   CHECK(xdpft_rejects6(64, 59, 0x07, 0));                /* udp len < 8 */
   CHECK(xdpft_rejects6(64, 59, 0x0b, XDPFRAME_SKIP_UDP_CSUM));
+  CHECK(xdpft_rejects6(64, 59, 0x07, XDPFRAME_SKIP_UDP_CSUM));
   CHECK(xdpft_rejects6(64, 61, 0x69, 0)); /* wrong checksum */
   CHECK(!xdpft_rejects6(64, 61, 0x69, XDPFRAME_SKIP_UDP_CSUM));
 }

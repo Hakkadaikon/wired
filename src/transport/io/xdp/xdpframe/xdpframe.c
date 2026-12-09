@@ -76,10 +76,10 @@ static int xdpf_udp_len_ok(const u8* ip, usz hlen) {
 /* RFC 768 / RFC 9868 9: the checksum (zero = none sent) covers the UDP
  * Length bytes only, UDP Length in the pseudo-header, or the caller opted
  * out (XDPFRAME_SKIP_UDP_CSUM). */
-static int xdpf_udp_csum_ok(const u8* ip, usz hlen, u32 flags) {
+static int xdpf_udp_csum_ok(const u8* ip, usz hlen, usz ulen, u32 flags) {
   ipv4addrs a = {be_get_be32(ip + 12), be_get_be32(ip + 16)};
   return (flags & XDPFRAME_SKIP_UDP_CSUM) ||
-         udp4_check(wired_span_of(ip + hlen, be_get_be16(ip + hlen + 4)), a);
+         udp4_check(wired_span_of(ip + hlen, ulen), a);
 }
 
 /* Decode the UDP header (starting hlen bytes into ip, past any IP options)
@@ -87,15 +87,16 @@ static int xdpf_udp_csum_ok(const u8* ip, usz hlen, u32 flags) {
  * first: it bounds the bytes the checksum reads. RFC 9868 18: only UDP
  * Length - 8 bytes are delivered, the surplus area is never read. */
 static int xdpf_udp(const u8* ip, usz hlen, u32 flags, xdpframe_rx* out) {
-  const u8* udp = ip + hlen;
-  if (!xdpf_udp_len_ok(ip, hlen) || !xdpf_udp_csum_ok(ip, hlen, flags)) {
+  const u8* udp  = ip + hlen;
+  usz       ulen = be_get_be16(udp + 4);
+  if (!xdpf_udp_len_ok(ip, hlen) || !xdpf_udp_csum_ok(ip, hlen, ulen, flags)) {
     return 0;
   }
   wired_udp_addr(&out->src, be_get_be16(udp), ip + 12);
   xdpf_map4(out->our_ip, ip + 16);
   out->dport       = be_get_be16(udp + 2);
   out->payload     = udp + UDP_HDR;
-  out->payload_len = (usz)be_get_be16(udp + 4) - UDP_HDR;
+  out->payload_len = ulen - UDP_HDR;
   return 1;
 }
 
