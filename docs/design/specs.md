@@ -133,7 +133,9 @@ QUIC は AEAD とヘッダー保護の暗号をパケットごとに直接呼び
 | RFC 8032 | エドワーズ曲線デジタル署名アルゴリズム(EdDSA) | <https://www.rfc-editor.org/rfc/rfc8032> | Ed25519 の署名と検証。ヘルパーのみ。サーバーは ECDSA P-256 で署名し、Ed25519 の CertificateVerify と自己署名証明書のビルダーはまだ呼ばれていない。 |
 | RFC 6979 | DSA と ECDSA の決定的な使用法 | <https://www.rfc-editor.org/rfc/rfc6979> | ECDSA の nonce を決定的に導出し、乱数生成器が弱くても秘密鍵が漏れないようにする。 |
 | RFC 6090 | 基本的な楕円曲線暗号アルゴリズム | <https://www.rfc-editor.org/rfc/rfc6090> | 楕円曲線上の基本演算を定義する。P-256 実装の土台。 |
-| FIPS 186-4 | Digital Signature Standard (DSS) | <https://csrc.nist.gov/pubs/fips/186/4/final> | ECDSA P-256 の署名(サーバーの CertificateVerify と証明書)と検証(クライアント側のみ、まだ組み込まれていない)の規則と曲線パラメーター。 |
+| FIPS 186-5 | Digital Signature Standard (DSS) | <https://csrc.nist.gov/pubs/fips/186-5/final> | ECDSA P-256 の署名(サーバーの CertificateVerify と証明書)と、ECDSA、RSA、Ed25519 の署名の検証の規則。 |
+| SP 800-186 | Recommendations for Discrete Logarithm-based Cryptography: Elliptic Curve Domain Parameters | <https://csrc.nist.gov/pubs/sp/800/186/final> | P-256、P-384、P-521 と edwards25519 の曲線パラメーターと、ECDSA の公開鍵の検証。 |
+| SP 800-131A Rev. 2 | Transitioning the Use of Cryptographic Algorithms and Key Lengths | <https://csrc.nist.gov/pubs/sp/800/131/a/r2/final> | 署名の検証で受け付ける RSA の法の長さ(2048 ビット以上)と、SHA-1 の署名を受け付けないこと。 |
 | FIPS 180-4 | Secure Hash Standard (SHS) | <https://csrc.nist.gov/pubs/fips/180/4/final> | SHA-256、SHA-384、SHA-512。ハンドシェイクのトランスクリプトと鍵導出の土台。 |
 | FIPS 198-1 | The Keyed-Hash Message Authentication Code (HMAC) | <https://csrc.nist.gov/pubs/fips/198/1/final> | HMAC。HKDF と Finished の検証の土台。 |
 | RFC 5869 | HMAC ベースの抽出・展開鍵導出関数(HKDF) | <https://www.rfc-editor.org/rfc/rfc5869> | TLS 1.3 の鍵スケジュール全体を動かす鍵導出関数。 |

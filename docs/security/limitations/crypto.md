@@ -150,7 +150,7 @@ ECDSA の発行者には曲線に見合う強度のハッシュを求める(P-38
 
 許可リストのハッシュ(SHA-256 以上)は 3072 ビットまでの法に見合う強度を持つが、RSA-4096 の発行者が SHA-256 で付けた署名も検証を通る。これを拒否すると、SHA-256 で署名する RSA-4096 の CA のような一般的なルートが使えなくなるので、意図して強制していない。
 
-参照: `verify_rsa_key`、`chv_verify_rsa`、`verify_pss_key`(`chainverify.c`)、`chv_curves`(`chainverify_ecdsa.c`)、[fips186-4.md](../../features/fips186-4.md) の F186-028
+参照: `verify_rsa_key`、`chv_verify_rsa`、`verify_pss_key`(`chainverify.c`)、`chv_curves`(`chainverify_ecdsa.c`)、[fips186-5.md](../../features/fips186-5.md) の F1865-038
 
 ### 2.4 識別名の比較は、RFC 4518 のうち ASCII の大文字小文字と空白だけを扱う
 
@@ -241,17 +241,22 @@ QUIC のパケット保護の鍵は AES-128-GCM と AES-256-GCM(`gcm256.h`。Bor
 
 影響: ほかの指数の証明書と、RSA で署名するアプリケーション。
 
-PKCS#1 v1.5 の検証は SHA-256/384/512 の DigestInfo を受け付ける。RSA-PSS の検証器は SHA-256/384/512 と、同じハッシュの MGF1 と、任意のソルト長を扱う。使う側はもっと狭い。CertificateVerify は SHA-256、ソルト長 32、MGF1-SHA-256 の組み合わせ(TLS 1.3 の `rsa_pss_rsae_sha256`)だけを受け付ける。証明書の署名(RFC 4055 の id-RSASSA-PSS)はパラメーターを明示したものだけを受け付ける。ハッシュは SHA-256/384/512、MGF1 は同じハッシュ、ソルト長はハッシュ長に限り、trailerField は省略しなければならない(既定値の 1 を明示すると DER に反する)。SHA-1 の既定値のパラメーターは拒否する。発行者の鍵は rsaEncryption に限り、id-RSASSA-PSS の SPKI は拒否する。RSA の署名、暗号化、鍵生成、秘密鍵の型はなく、BoringSSL の RSA のベクターもない。
+PKCS#1 v1.5 の検証は SHA-256/384/512 の DigestInfo を受け付ける。RSA-PSS の検証器は SHA-256/384/512 と、同じハッシュの MGF1 と、ハッシュ長以下のソルト長を扱う。使う側はもっと狭い。CertificateVerify は SHA-256、ソルト長 32、MGF1-SHA-256 の組み合わせ(TLS 1.3 の `rsa_pss_rsae_sha256`)だけを受け付ける。証明書の署名(RFC 4055 の id-RSASSA-PSS)はパラメーターを明示したものだけを受け付ける。ハッシュは SHA-256/384/512、MGF1 は同じハッシュ、ソルト長はハッシュ長に限り、trailerField は省略しなければならない(既定値の 1 を明示すると DER に反する)。SHA-1 の既定値のパラメーターは拒否する。発行者の鍵は rsaEncryption に限り、id-RSASSA-PSS の SPKI は拒否する。RSA の署名、暗号化、鍵生成、秘密鍵の型はなく、BoringSSL の RSA のベクターもない。
 
 参照: `rsa_verify.h`、`pss.c`、`sigalgoid.h`、[rfc8017.md](../../features/rfc8017.md)
 
-### 3.7 ECDSA の nonce は FIPS 186-4 B.5 ではなく RFC 6979 の決定的な方式
+### 3.7 ECDSA の署名は FIPS 186-5 の決定的 ECDSA から 2 点で外れる
 
-影響: FIPS 186-4 の検証が必要な運用。
+影響: FIPS 186-5 の検証が必要な運用。
 
-P-256 の署名は k を RFC 6979 で導出する(FIPS 186-4 ではなく FIPS 186-5 §6.3.2 が承認している方式)。そのため署名者は署名の時点で RBG に依存しない。SDK は FIPS 186-4 の検証に合格しているとは主張しない。
+P-256 の署名は k を RFC 6979 で導出する。これは FIPS 186-5 §6.3.2 が承認する方式である。FIPS 186-5 から外れる点は次の 2 つである。
 
-参照: `p256sign_sign`、[fips186-4.md](../../features/fips186-4.md) の対象外(F186-029)
+- r または s が 0 になる k では失敗を返さず、次の候補を引く(§6.4.1 step 11。到達確率は約 2^-256)。
+- s は min(s, n−s) を出力する。
+
+SDK は FIPS 186-5 の検証に合格しているとは主張しない。
+
+参照: `p256sign_sign`、[fips186-5.md](../../features/fips186-5.md) の F1865-027 と F1865-028
 
 ### 3.8 ECDSA/ECC の鍵生成は出荷していない
 
@@ -259,7 +264,7 @@ P-256 の署名は k を RFC 6979 で導出する(FIPS 186-4 ではなく FIPS 1
 
 鍵は証明書か PEM から読み込む。DSA はない。
 
-参照: [fips186-4.md](../../features/fips186-4.md)
+参照: [fips186-5.md](../../features/fips186-5.md)
 
 ### 3.9 作業領域の大きさは固定
 
