@@ -691,6 +691,39 @@ static void test_tlsc_ee_allowed_only(void) {
   CHECK(tlsct_ee_run(dup_s, sizeof(dup_s)) == TLSC_ERR);
 }
 
+/* Offset of extension type t in EncryptedExtensions ee; 0 when absent. */
+static usz tlsct_ee_find(wired_span ee, u16 t) {
+  for (usz off = 6; off + 4 <= ee.n; off += 4 + be_get_be16(ee.p + off + 2)) {
+    if (be_get_be16(ee.p + off) == t) {
+      return off;
+    }
+  }
+  return 0;
+}
+
+/* RFC 6066 3: the server_name a server echoes in EncryptedExtensions is
+ * empty; OpenSSL's EE with a non-empty one is refused. */
+static void test_tlsc_ee_sni_nonempty(void) {
+  static const u8 sni[5] = {0, 0, 0, 1, 0};
+  u8              ee[512];
+  wired_span      cap;
+  usz             at, k = 5;
+  tlsct_msgs_of(tlsco_p256_srv, sizeof(tlsco_p256_srv), tlsct_msgs);
+  cap = tlsct_msg(tlsct_msgs, 0);
+  CHECK(cap.n + 5 <= sizeof(ee));
+  CHECK(tlsct_ee_run(cap.p, cap.n) == TLSC_HANDSHAKE);
+  at = tlsct_ee_find(cap, 0);
+  bytes_memcpy(ee, cap.p, cap.n);
+  bytes_memcpy(ee + cap.n, sni, 5);
+  if (at != 0) { /* already there (empty): give it a one-byte body */
+    bytes_memcpy(ee + at + 5, cap.p + at + 4, cap.n - at - 4);
+    ee[at + 3] = 1, ee[at + 4] = 0, k = 1;
+  }
+  be_put_be16(ee + 4, (u16)(be_get_be16(ee + 4) + k));
+  be_put_be32(ee, be_get_be32(ee) + (u32)k);
+  CHECK(tlsct_ee_run(ee, cap.n + k) == TLSC_ERR);
+}
+
 /* RFC 8446 5.1: no other record type inside a split handshake message. */
 static void test_tlsc_split_msg_interleave(void) {
   static const u8 nst[8] = {4, 0, 0, 4, 0, 0, 0, 0};
@@ -845,6 +878,40 @@ static void test_tlsc_unanchored_prefixes_skipped(void) {
   CHECK(tlsct_c.stage == TLSC_WAIT_CV && tlsct_c.chain_tries == 1);
 }
 
+/* RFC 9846 4.5.1: entry extensions must answer the ClientHello, which
+ * offers none; a status_request on OpenSSL's leaf is refused as a
+ * protocol error, not a certificate failure. */
+static void test_tlsc_cert_entry_ext_refused(void) {
+  static u8       cm[8192], cx[8192];
+  static const u8 ext[6] = {0, 4, 0, 5, 0, 0};
+  wired_span      der[2], m[4];
+  usz             len, at, n;
+  tlsct_msgs_of(tlsco_p256_srv, sizeof(tlsco_p256_srv), tlsct_msgs);
+  der[0] = tlsct_cert_der(tlsct_msg(tlsct_msgs, 1), 0);
+  der[1] = tlsct_cert_der(tlsct_msg(tlsct_msgs, 1), 1);
+  len    = tlsct_certmsg(der, 2, cm);
+  m[0]   = tlsct_msg(tlsct_msgs, 0);
+  m[1]   = wired_span_of(cm, len);
+  m[2]   = tlsct_msg(tlsct_msgs, 2);
+  m[3]   = tlsct_msg(tlsct_msgs, 3);
+  n      = tlsct_reseal(
+      tlsco_p256_srv, tlsct_ch(),
+      wired_span_of(tlsct_mix, tlsct_cat(m, 4, tlsct_mix)), TLSREC_PLAIN_MAX);
+  CHECK(tlsct_run(tlsct_flight, n) != TLSC_ERR);
+  at = 4 + 1 + 3 + 3 + der[0].n; /* the leaf's extensions length */
+  bytes_memcpy(cx, cm, at);
+  bytes_memcpy(cx + at, ext, 6);
+  bytes_memcpy(cx + at + 6, cm + at + 2, len - at - 2);
+  be_put_be32(cx, be_get_be32(cx) + 4);         /* type 11 stays on top */
+  be_put_be32(cx + 4, be_get_be32(cx + 4) + 4); /* empty context on top */
+  m[1] = wired_span_of(cx, len + 4);
+  n    = tlsct_reseal(
+      tlsco_p256_srv, tlsct_ch(),
+      wired_span_of(tlsct_mix, tlsct_cat(m, 4, tlsct_mix)), TLSREC_PLAIN_MAX);
+  CHECK(tlsct_run(tlsct_flight, n) == TLSC_ERR);
+  CHECK(tlsct_c.stage == TLSC_WAIT_CERT);
+}
+
 void test_tlsc(void) {
   test_tlsc_openssl_trace();
   test_tlsc_nst_ignored();
@@ -872,4 +939,6 @@ void test_tlsc(void) {
   test_tlsc_missing_msgs();
   test_tlsc_rx_full_take();
   test_tlsc_unanchored_prefixes_skipped();
+  test_tlsc_ee_sni_nonempty();
+  test_tlsc_cert_entry_ext_refused();
 }

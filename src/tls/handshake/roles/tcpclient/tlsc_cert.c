@@ -39,8 +39,25 @@ static void tlsc_cert_views(const tls_cert_entry* e, usz n, wired_span* out) {
   }
 }
 
-/* The certificate_list as DER views, leaf first; an empty
- * certificate_request_context (none was requested). */
+/* RFC 9846 4.5.1: entry extensions must correspond to ones in the
+ * ClientHello, and this client offers none that a server answers there
+ * (no status_request, no signed_certificate_timestamp). */
+static int tlsc_no_entry_exts(const tls_cert_entry* e, usz n) {
+  for (usz i = 0; i < n; i++) {
+    if (e[i].ext_len != 0) {
+      return 0;
+    }
+  }
+  return 1;
+}
+
+/* An empty certificate_request_context (none was requested), at least one
+ * entry, and no entry extensions. */
+static int tlsc_list_shape_ok(wired_span ctx, const tls_cert_entry* e, usz n) {
+  return ctx.n == 0 && n > 0 && tlsc_no_entry_exts(e, n);
+}
+
+/* The certificate_list as DER views, leaf first. */
 static int tlsc_cert_list(wired_span msg, wired_span* certs, usz* n) {
   tls_cert_entry     e[TLS_CERT_CHAIN_MAX];
   wired_span         ctx;
@@ -49,7 +66,7 @@ static int tlsc_cert_list(wired_span msg, wired_span* certs, usz* n) {
     return 0;
   }
   tlsc_cert_views(e, *n, certs);
-  return ctx.n == 0 && *n > 0;
+  return tlsc_list_shape_ok(ctx, e, *n);
 }
 
 static int tlsc_trusted(tlsc* c, const wired_span* certs, usz n) {

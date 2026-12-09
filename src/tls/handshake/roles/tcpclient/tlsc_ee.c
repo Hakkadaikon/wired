@@ -32,8 +32,22 @@ static int tlsc_alpn_ok(wired_span data) {
   return bytes_span_eq(data, wired_span_of(want, sizeof(want)));
 }
 
+/* RFC 6066 3: the server's server_name reply has empty extension_data. */
+static int tlsc_sni_ok(wired_span data) { return data.n == 0; }
+
+/* The body check of each extension that has one. */
+static const struct {
+  u16 type;
+  int (*ok)(wired_span data);
+} tlsc_ee_rows[2] = {{ALPN_TYPE, tlsc_alpn_ok}, {SNI_TYPE, tlsc_sni_ok}};
+
 static int tlsc_ee_data_ok(u16 type, wired_span data) {
-  return type != ALPN_TYPE || tlsc_alpn_ok(data);
+  for (usz i = 0; i < 2; i++) {
+    if (tlsc_ee_rows[i].type == type) {
+      return tlsc_ee_rows[i].ok(data);
+    }
+  }
+  return 1;
 }
 
 static int tlsc_ee_one(u16 type, wired_span data, u8* seen) {
