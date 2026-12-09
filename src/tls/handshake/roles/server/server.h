@@ -189,9 +189,9 @@ typedef struct {
    * CertificateVerify is produced and full handshakes fail (PSK resumption,
    * which sends neither, is unaffected). */
   const u8* cert_seed;
-  /** optional: external chain, leaf first. It must satisfy chainpol_ok
-   * (RFC 9846 4.5.1.2); srvrun and certreload enforce it,
-   * wired_server_init does not check. */
+  /** optional: external chain, leaf first. It must meet the chain policy
+   * in wired_certreload_load's doc (RFC 9846 4.5.1.2); wired_server_run and
+   * wired_certreload_load enforce it, wired_server_init does not check. */
   const wired_span* chain;
   usz               chain_count; /**< entries in chain; 0 = self-signed */
   /** RFC 5280 4.2.1.6: see wired_srvboot_id.san_ipv4's doc -- threaded here

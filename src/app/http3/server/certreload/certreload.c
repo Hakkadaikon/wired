@@ -184,7 +184,9 @@ static void certreload_load_or_die(
     wired_certreload_store* store,
     wired_srvboot_id*       id) {
   if (!wired_certreload_load(cert_path, key_path, store, id)) {
-    wired_die("certreload: bad cert/key file\n");
+    wired_die(
+        "certreload: bad cert/key file, or the chain is "
+        "refused: " CHAINPOL_REFUSAL "\n");
   }
   certreload_log_chain_count(id->chain_count);
 }

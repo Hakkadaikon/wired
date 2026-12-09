@@ -1,12 +1,18 @@
 #include "crypto/pki/cert/chainpol/chainpol.h"
 
+#include "castore_ku_golden.h"
 #include "castore_path_golden.h"
 #include "common/bytes/util/bytes.h"
 #include "crypto/pki/encoding/x509/sigalgoid.h"
 #include "crypto/pki/encoding/x509/x509.h"
 #include "crypto/pki/trust/castore/pathvalidate.h"
+#include "ed25519chain_golden.h"
+#include "p384chain_golden.h"
+#include "p521chain_golden.h"
+#include "psschain_golden.h"
 #include "realchain_golden.h"
 #include "rsachain_golden.h"
+#include "spkialg_golden.h"
 #include "test.h"
 
 #define CPT_SPAN(der) wired_span_of(der, sizeof(der))
@@ -105,7 +111,56 @@ static void test_chainpol_refuses_leaf_ku(void) {
   CHECK(chainpol_ok(j2, 1) == 1);
 }
 
+/* Each allowlist entry, pinned by a non-self-issued certificate (so the
+ * anchor exception cannot hide it): SHA-384, SHA-512, RSASSA-PSS over
+ * SHA-256/384/512 and Ed25519. */
+static void test_chainpol_accepts_each_algorithm(void) {
+  wired_span s384[1] = {CPT_SPAN(p384chain_leaf384_der)};
+  wired_span s512[1] = {CPT_SPAN(p521chain_leaf521_der)};
+  wired_span pss[1]  = {CPT_SPAN(psschain_s256_der)};
+  wired_span pss3[1] = {CPT_SPAN(psschain_s384_der)};
+  wired_span pss5[1] = {CPT_SPAN(psschain_s512_der)};
+  wired_span ed[1]   = {CPT_SPAN(edchain_leaf_der)};
+  CHECK(castore_cert_self_issued(s384[0]) == 0);
+  CHECK(castore_cert_self_issued(s512[0]) == 0);
+  CHECK(castore_cert_self_issued(ed[0]) == 0);
+  CHECK(chainpol_ok(s384, 1) == 1);
+  CHECK(chainpol_ok(s512, 1) == 1);
+  CHECK(chainpol_ok(pss, 1) == 1);
+  CHECK(chainpol_ok(pss3, 1) == 1);
+  CHECK(chainpol_ok(pss5, 1) == 1);
+  CHECK(chainpol_ok(ed, 1) == 1);
+}
+
+/* id-Ed448 (1.3.101.113): edchain_leaf_der's signatureAlgorithm OID
+ * 06 03 2b 65 70 sits at 37 (TBS) and 291 (outer); 136 is the SPKI. */
+static void test_chainpol_refuses_ed448(void) {
+  static const usz at[2] = {41, 295};
+  u8               leaf[sizeof(edchain_leaf_der)];
+  wired_span       one[1] = {CPT_SPAN(leaf)};
+  CHECK(edchain_leaf_der[at[0]] == 0x70 && edchain_leaf_der[140] == 0x70);
+  cpt_patch(leaf, edchain_leaf_der, sizeof leaf, at, 0x71);
+  CHECK(chainpol_ok(one, 1) == 0);
+}
+
+/* RFC 9846 4.5.1.2: an X25519 leaf key can never sign CertificateVerify,
+ * even with a keyUsage castore_leaf_ku_signs lets through, or as a
+ * self-issued single certificate. */
+static void test_chainpol_refuses_agreement_leaf(void) {
+  wired_span ku[2] = {
+      CPT_SPAN(castore_ku_x25519_leaf_ok_der), CPT_SPAN(castore_ku_root_der)};
+  wired_span self[1] = {CPT_SPAN(spkialg_x25519)};
+  wired_span ed[1]   = {CPT_SPAN(spkialg_ed25519)};
+  CHECK(castore_leaf_ku_signs(ku[0]) == 1);
+  CHECK(chainpol_ok(ku, 2) == 0);
+  CHECK(chainpol_ok(self, 1) == 0);
+  CHECK(chainpol_ok(ed, 1) == 1);
+}
+
 void test_chainpol(void) {
+  test_chainpol_accepts_each_algorithm();
+  test_chainpol_refuses_ed448();
+  test_chainpol_refuses_agreement_leaf();
   test_chainpol_accepts_real_chains();
   test_chainpol_refuses_sha1();
   test_chainpol_refuses_sha224();

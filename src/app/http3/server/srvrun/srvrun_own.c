@@ -42,9 +42,7 @@ static int srvrun_own_policy_ok(const wired_srvboot_id* id) {
   if (chainpol_ok(id->chain, srvrun_own_count(id))) {
     return 1;
   }
-  WIRED_LOG(
-      "certificate chain refused: leaf keyUsage lacks digitalSignature, or a "
-      "signature other than SHA-256/384/512 or Ed25519\n");
+  wired_log_str("certificate chain refused: " CHAINPOL_REFUSAL "\n");
   return 0;
 }
 
