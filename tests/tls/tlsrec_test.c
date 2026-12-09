@@ -160,6 +160,33 @@ static void test_tlsrec_oversize(void) {
   CHECK(tlsrec_seal(&d, TLSREC_APPDATA, wired_span_of(big, 1), &ob) == 0);
 }
 
+/* RFC 9846 5.5: the writer stops before the AES-GCM record limit; the
+ * record at the limit is never sealed and nothing is written. */
+static void test_tlsrec_seal_limit(void) {
+  u8         pt[1] = {'x'}, out[64];
+  wired_obuf ob    = {out, sizeof(out), 0};
+  tlsrec_dir d;
+  CHECK(tlsrt_keys(&d, r8448_c_ap, r8448_c_ap_key, r8448_c_ap_iv));
+  d.seq = TLSREC_SEAL_LIMIT - 1;
+  CHECK(tlsrec_seal(&d, TLSREC_APPDATA, wired_span_of(pt, 1), &ob) != 0);
+  CHECK(d.seq == TLSREC_SEAL_LIMIT);
+  usz len = ob.len;
+  CHECK(tlsrec_seal(&d, TLSREC_APPDATA, wired_span_of(pt, 1), &ob) == 0);
+  CHECK(ob.len == len && d.seq == TLSREC_SEAL_LIMIT);
+}
+
+/* RFC 9846 5.5: receivers SHOULD NOT enforce the limit. */
+static void test_tlsrec_open_past_seal_limit(void) {
+  static u8  rec[TLSREC_HDR + 64];
+  tlsrec_dir d = {0};
+  u8         type;
+  wired_span c;
+  d.seq = TLSREC_SEAL_LIMIT + 5;
+  usz n = tlsrt_forge(&d, 32, rec);
+  CHECK(tlsrec_open(&d, wired_mspan_of(rec, n), &type, &c));
+  CHECK(type == TLSREC_APPDATA);
+}
+
 /* RFC 8446 5.4: an inner plaintext of zeros only has no content type. */
 static void test_tlsrec_all_zero_inner(void) {
   u8         out[64];
@@ -225,6 +252,8 @@ void test_tlsrec(void) {
   test_tlsrec_rfc8448_app_records();
   test_tlsrec_oversize();
   test_tlsrec_inner_limits();
+  test_tlsrec_seal_limit();
+  test_tlsrec_open_past_seal_limit();
   test_tlsrec_all_zero_inner();
   test_tlsrec_bad_tag();
   test_tlsrec_ccs_passthrough();

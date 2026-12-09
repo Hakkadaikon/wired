@@ -18,6 +18,9 @@
 #define TLSREC_ALERT 21
 #define TLSREC_HANDSHAKE 22
 #define TLSREC_APPDATA 23
+/* RFC 9846 5.5: AES-GCM seals at most 2^24.5 (~23.7M) records per key;
+ * 2^24 (16,777,216) is the largest power of two below it, no float. */
+#define TLSREC_SEAL_LIMIT (1ULL << 24)
 
 /** One direction's traffic keys (RFC 8446 7.3) and its 64-bit record
  * sequence number (RFC 8446 5.3). */
@@ -44,8 +47,8 @@ usz tlsrec_put_plain(u8 type, wired_span pt, wired_obuf* out);
 
 /* RFC 8446 5.2: append pt as a protected record whose inner content type
  * is type (no padding). Returns the record length, or 0 if pt is over
- * TLSREC_PLAIN_MAX, out has no room or the sequence number would wrap
- * (RFC 8446 5.3). */
+ * TLSREC_PLAIN_MAX, out has no room or d->seq has reached
+ * TLSREC_SEAL_LIMIT (RFC 9846 5.5); nothing is written then. */
 usz tlsrec_seal(tlsrec_dir* d, u8 type, wired_span pt, wired_obuf* out);
 
 /* RFC 8446 5.2/5.4: open the whole record rec in place. An

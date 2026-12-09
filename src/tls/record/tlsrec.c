@@ -54,7 +54,8 @@ usz tlsrec_seal(tlsrec_dir* d, u8 type, wired_span pt, wired_obuf* out) {
   u8     nonce[GCM_NONCE];
   aes128 a;
   u8*    body;
-  if (d->seq == ~(u64)0 || !tlsrec_fits(pt.n, ct_n, out)) {
+  /* RFC 9846 5.5: stop before the AES-GCM limit; the caller closes */
+  if (d->seq >= TLSREC_SEAL_LIMIT || !tlsrec_fits(pt.n, ct_n, out)) {
     return 0;
   }
   body = tlsrec_head(out, TLSREC_APPDATA, 3, ct_n);
