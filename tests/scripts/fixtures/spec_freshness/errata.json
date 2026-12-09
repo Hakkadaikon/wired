@@ -1,0 +1,82 @@
+[
+ {
+  "errata_id": "8106",
+  "doc-id": "RFC9000",
+  "errata_status_code": "Rejected"
+ },
+ {
+  "errata_id": "8875",
+  "doc-id": "RFC9000",
+  "errata_status_code": "Held for Document Update"
+ },
+ {
+  "errata_id": "6811",
+  "doc-id": "RFC9000",
+  "errata_status_code": "Verified"
+ },
+ {
+  "errata_id": "7365",
+  "doc-id": "RFC9000",
+  "errata_status_code": "Verified"
+ },
+ {
+  "errata_id": "7374",
+  "doc-id": "RFC9000",
+  "errata_status_code": "Held for Document Update"
+ },
+ {
+  "errata_id": "7578",
+  "doc-id": "RFC9000",
+  "errata_status_code": "Held for Document Update"
+ },
+ {
+  "errata_id": "7861",
+  "doc-id": "RFC9000",
+  "errata_status_code": "Verified"
+ },
+ {
+  "errata_id": "8240",
+  "doc-id": "RFC9000",
+  "errata_status_code": "Verified"
+ },
+ {
+  "errata_id": "9003",
+  "doc-id": "RFC9000",
+  "errata_status_code": "Held for Document Update"
+ },
+ {
+  "errata_id": "9271",
+  "doc-id": "RFC9000",
+  "errata_status_code": "Held for Document Update"
+ },
+ {
+  "errata_id": "9273",
+  "doc-id": "RFC9000",
+  "errata_status_code": "Verified"
+ },
+ {
+  "errata_id": "9274",
+  "doc-id": "RFC9000",
+  "errata_status_code": "Verified"
+ },
+ {
+  "errata_id": "9280",
+  "doc-id": "RFC9000",
+  "errata_status_code": "Rejected"
+ },
+ {
+  "errata_id": "9282",
+  "doc-id": "RFC9000",
+  "errata_status_code": "Held for Document Update"
+ },
+ {
+  "errata_id": "9283",
+  "doc-id": "RFC9000",
+  "errata_status_code": "Held for Document Update"
+ },
+ {
+  "errata_id": "9281",
+  "doc-id": "RFC9000",
+  "errata_status_code": "Verified"
+ }
+]

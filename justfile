@@ -115,6 +115,10 @@ golden-check:
 features-check:
     python3 scripts/check_features.py
 
+# Specs the SDK follows that are no longer current (network; not in CI).
+spec-freshness:
+    python3 scripts/spec_freshness.py
+
 # Python: ruff, unittests, CCN <= 3.
 py-check:
     sh scripts/just/py_check.sh

@@ -1,0 +1,23 @@
+{
+ "name": "draft-ietf-quic-transport",
+ "rev": "34",
+ "state": "RFC",
+ "iesg_state": "RFC Published",
+ "rev_history": [
+  {
+   "name": "draft-ietf-quic-transport",
+   "rev": "33",
+   "published": "2020-12-13T23:23:11+00:00"
+  },
+  {
+   "name": "draft-ietf-quic-transport",
+   "rev": "34",
+   "published": "2021-01-15T03:14:41+00:00"
+  },
+  {
+   "name": "rfc9000",
+   "rev": "rfc9000",
+   "published": "2021-05-27T21:39:03+00:00"
+  }
+ ]
+}

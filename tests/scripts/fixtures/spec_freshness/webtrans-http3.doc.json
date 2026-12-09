@@ -1,0 +1,23 @@
+{
+ "name": "draft-ietf-webtrans-http3",
+ "rev": "17",
+ "state": "Active",
+ "iesg_state": "I-D Exists",
+ "rev_history": [
+  {
+   "name": "draft-ietf-webtrans-http3",
+   "rev": "15",
+   "published": "2026-03-02T23:56:13.169145+00:00"
+  },
+  {
+   "name": "draft-ietf-webtrans-http3",
+   "rev": "16",
+   "published": "2026-07-06T22:39:16.823862+00:00"
+  },
+  {
+   "name": "draft-ietf-webtrans-http3",
+   "rev": "17",
+   "published": "2026-11-02T23:19:10.597550+00:00"
+  }
+ ]
+}
