@@ -187,7 +187,7 @@ int srvloop_reset_stream_id(u64 type, wired_span frame, u64* stream_id_out) {
   return 1;
 }
 
-/* draft-ietf-quic-reliable-stream-reset 4: RESET_STREAM_AT's leading
+/* draft-ietf-quic-reliable-stream-reset-11 4: RESET_STREAM_AT's leading
  * fields as a reset_stream_frame. shortcut: the reset is acted on at once,
  * so bytes below Reliable Size still in flight are dropped; WT peers set it
  * to the stream header (draft-ietf-webtrans-http3-16 4.4), which a slot only

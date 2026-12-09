@@ -80,7 +80,7 @@ usz stop_sending_decode(const u8* buf, usz n, stop_sending_frame* f) {
   return off;
 }
 
-/* draft-ietf-quic-reliable-stream-reset: reliable_size MUST be <=
+/* draft-ietf-quic-reliable-stream-reset-11 4: reliable_size MUST be <=
  * final_size; a decode/encode violating this is a FRAME_ENCODING_ERROR. */
 static int rs_at_size_ok(const reset_stream_at_frame* f) {
   return f->reliable_size <= f->final_size;

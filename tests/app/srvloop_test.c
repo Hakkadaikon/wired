@@ -8561,6 +8561,9 @@ static void test_srvloop_rxacct_kinds_matches_full_walk(void) {
   u8  st[32];
   u8  ping[1] = {0x01};
   usz n       = lp_stream_frame_at(st, sizeof st, 0, 0, (const u8*)"x", 1, 0);
+  u8  rsat[32];
+  reset_stream_at_frame at = {0, 7, 9, 0};
+  usz                   m  = reset_stream_at_encode(rsat, sizeof rsat, &at);
   for (u64 lim = 0; lim <= 9; lim += 3) {
     CHECK(lpcov_rxacct_twin(st, n, lim, 1) == lpcov_rxacct_twin(st, n, lim, 0));
     CHECK(
@@ -8568,6 +8571,107 @@ static void test_srvloop_rxacct_kinds_matches_full_walk(void) {
         lpcov_rxacct_twin(ping, 1, lim, 0));
   }
   CHECK(lpcov_rxacct_twin(ping, 1, 3, 1) >> 32 == ERR_FLOW_CONTROL_ERROR);
+  /* RESET_STREAM_AT carries a final size too: the gate must walk it. */
+  CHECK(lpcov_rxacct_twin(rsat, m, 20, 1) == lpcov_rxacct_twin(rsat, m, 20, 0));
+  CHECK(lpcov_rxacct_twin(rsat, m, 3, 1) == lpcov_rxacct_twin(rsat, m, 3, 0));
+  CHECK(lpcov_rxacct_twin(rsat, m, 3, 1) >> 32 == ERR_FLOW_CONTROL_ERROR);
+}
+
+/* Account one RESET_STREAM_AT on stream id. */
+static u64 lpcov_rx_rsat(wired_srvloop* l, u64 id, u64 code, u64 fs, u64 rel) {
+  u8                    pl[32];
+  reset_stream_at_frame f = {id, code, fs, rel};
+  usz                   n = reset_stream_at_encode(pl, sizeof pl, &f);
+  return srvloop_rxacct_payload(l, wired_span_of(pl, n));
+}
+
+/* Account one RESET_STREAM on stream id. */
+static u64 lpcov_rx_rs(wired_srvloop* l, u64 id, u64 code, u64 fs) {
+  u8                 pl[32];
+  reset_stream_frame f = {id, code, fs};
+  usz                n = reset_stream_encode(pl, sizeof pl, &f);
+  return srvloop_rxacct_payload(l, wired_span_of(pl, n));
+}
+
+/* draft-ietf-quic-reliable-stream-reset-11 5.2: the Application Error Code
+ * of a stream's resets never changes. */
+static void test_srvloop_rxacct_reset_code_change_is_stream_state_error(void) {
+  wired_srvloop* l = lpcov_loop();
+  CHECK(lpcov_rx_rs(l, 0, 0x10c, 9) == 0);
+  CHECK(lpcov_rx_rsat(l, 0, 0x10c, 9, 0) == 0);
+  CHECK(lpcov_rx_rsat(l, 0, 0x10d, 9, 0) == ERR_STREAM_STATE_ERROR);
+  l = lpcov_loop();
+  CHECK(lpcov_rx_rsat(l, 0, 0x10c, 9, 4) == 0);
+  CHECK(lpcov_rx_rs(l, 0, 0x10d, 9) == ERR_STREAM_STATE_ERROR);
+}
+
+/* draft-ietf-quic-reliable-stream-reset-11 5 / 5.2: RESET_STREAM_AT fixes
+ * the final size; any later FIN, RESET_STREAM or RESET_STREAM_AT with
+ * another one is FINAL_SIZE_ERROR, and a RESET_STREAM_AT disagreeing with an
+ * earlier FIN or RESET_STREAM is too. */
+static void test_srvloop_rxacct_reset_at_fixes_final_size(void) {
+  wired_srvloop* l = lpcov_loop();
+  CHECK(lpcov_rx_rsat(l, 0, 7, 9, 4) == 0);
+  CHECK(lpcov_rx_stream(l, 0, 1, 1) == ERR_FINAL_SIZE_ERROR); /* FIN at 2 */
+  l = lpcov_loop();
+  CHECK(lpcov_rx_rsat(l, 0, 7, 9, 4) == 0);
+  CHECK(lpcov_rx_rs(l, 0, 7, 10) == ERR_FINAL_SIZE_ERROR);
+  l = lpcov_loop();
+  CHECK(lpcov_rx_rsat(l, 0, 7, 9, 4) == 0);
+  CHECK(lpcov_rx_rsat(l, 0, 7, 10, 4) == ERR_FINAL_SIZE_ERROR);
+  l = lpcov_loop();
+  CHECK(lpcov_rx_rs(l, 0, 7, 9) == 0); /* RESET first */
+  CHECK(lpcov_rx_rsat(l, 0, 7, 10, 0) == ERR_FINAL_SIZE_ERROR);
+  l = lpcov_loop();
+  CHECK(lpcov_rx_stream(l, 0, 8, 1) == 0); /* FIN at 9 */
+  CHECK(lpcov_rx_rsat(l, 0, 7, 10, 0) == ERR_FINAL_SIZE_ERROR);
+  CHECK(lpcov_rx_rsat(l, 0, 7, 9, 0) == 0);
+}
+
+/* draft-ietf-quic-reliable-stream-reset-11 5.2: a larger Reliable Size is
+ * ignored, but the frame's error code and final size are still checked. */
+static void test_srvloop_rxacct_reset_at_increase_still_checked(void) {
+  wired_srvloop* l = lpcov_loop();
+  CHECK(lpcov_rx_rsat(l, 0, 7, 9, 2) == 0);
+  CHECK(lpcov_rx_rsat(l, 0, 7, 9, 5) == 0);
+  CHECK(lpcov_rx_rsat(l, 0, 8, 9, 5) == ERR_STREAM_STATE_ERROR);
+  l = lpcov_loop();
+  CHECK(lpcov_rx_rsat(l, 0, 7, 9, 2) == 0);
+  CHECK(lpcov_rx_rsat(l, 0, 7, 10, 5) == ERR_FINAL_SIZE_ERROR);
+}
+
+/* draft-ietf-quic-reliable-stream-reset-11 5.2 / 5.1: a STREAM+FIN after a
+ * reset compares only the final size (never the error code), and data at or
+ * below it is accepted. */
+static void test_srvloop_rxacct_fin_after_reset_checks_size_only(void) {
+  wired_srvloop* l = lpcov_loop();
+  CHECK(lpcov_rx_rsat(l, 0, 7, 2, 2) == 0);
+  CHECK(lpcov_rx_stream(l, 0, 0, 0) == 0); /* byte 0, below final size */
+  CHECK(lpcov_rx_stream(l, 0, 1, 1) == 0); /* FIN at 2, same */
+  CHECK(lpcov_rx_stream(l, 0, 2, 1) == ERR_FINAL_SIZE_ERROR); /* FIN at 3 */
+}
+
+/* draft-ietf-quic-reliable-stream-reset-11 4: RESET_STREAM_AT's Final Size
+ * counts toward the connection's flow-control bytes like RESET_STREAM's
+ * (RFC 9000 4.5). */
+static void test_srvloop_rxacct_reset_at_counts_conn_bytes(void) {
+  wired_srvloop* l = lpcov_loop();
+  l->rx_max_data   = 5;
+  CHECK(lpcov_rx_rsat(l, 0, 7, 9, 0) == ERR_FLOW_CONTROL_ERROR);
+}
+
+/* A retired accounting slot reused by another stream starts with no reset
+ * seen: the newcomer's first error code is not compared with the old
+ * stream's (lpcov_loop memsets, so only slot reuse exercises the claim). */
+static void test_srvloop_rxacct_reused_slot_forgets_reset_code(void) {
+  wired_srvloop* l   = lpcov_loop();
+  u64            cap = WIRED_SRVLOOP_RXACCT_CAP;
+  for (u64 k = 0; k < cap; k++) {
+    CHECK(lpcov_rx_stream(l, 4 * k, 0, 0) == 0);
+  }
+  CHECK(lpcov_rx_rs(l, 0, 7, 1) == 0);       /* stream 0 known, code 7 */
+  CHECK(lpcov_rx_rs(l, 4 * cap, 9, 1) == 0); /* claims stream 0's slot */
+  CHECK(lpcov_rx_rs(l, 4 * cap, 10, 1) == ERR_STREAM_STATE_ERROR);
 }
 
 /* RFC 9000 13.2.3 / 19.3: ACK ranges past the per-step list are dropped,
@@ -8900,6 +9004,12 @@ void test_srvloop(void) {
   test_srvloop_rxacct_full_retires_known_entry();
   test_srvloop_rxacct_retired_stream_ignored();
   test_srvloop_rxacct_kinds_matches_full_walk();
+  test_srvloop_rxacct_reset_code_change_is_stream_state_error();
+  test_srvloop_rxacct_reset_at_fixes_final_size();
+  test_srvloop_rxacct_reset_at_increase_still_checked();
+  test_srvloop_rxacct_fin_after_reset_checks_size_only();
+  test_srvloop_rxacct_reset_at_counts_conn_bytes();
+  test_srvloop_rxacct_reused_slot_forgets_reset_code();
   test_srvloop_collect_acks_overflow_and_older();
   test_srvloop_pending_priority_full_drops();
   test_srvloop_stream_slot_claim_full();

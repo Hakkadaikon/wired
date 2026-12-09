@@ -41,7 +41,7 @@ static usz datagram_len(const u8* buf, usz n) {
   datagram_frame f;
   return datagram_decode(buf, n, &f);
 }
-/* RFC 9000 19.4/19.5, draft-ietf-quic-reliable-stream-reset: these three
+/* RFC 9000 19.4/19.5, draft-ietf-quic-reliable-stream-reset-11 4: these three
  * stream-control kinds share the same decode-returns-bytes-consumed shape as
  * the frames above, so the walker can skip over them like any other
  * measurable frame instead of stalling when one is coalesced with other

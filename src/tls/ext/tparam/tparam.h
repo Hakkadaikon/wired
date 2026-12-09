@@ -26,7 +26,7 @@
 #define TP_ACTIVE_CONNECTION_ID_LIMIT 0x0e
 #define TP_INITIAL_SOURCE_CONNECTION_ID 0x0f
 #define TP_RETRY_SOURCE_CONNECTION_ID 0x10
-/* reset_stream_at (draft-ietf-quic-reliable-stream-reset 4): announces
+/* reset_stream_at (draft-ietf-quic-reliable-stream-reset-11 3): announces
  * support for the RESET_STREAM_AT frame (0x24). Empty-valued -- presence
  * alone is the signal, so it is encoded via the generic blob form
  * (tparam_put_blob/tparam_get_blob) with a zero-length value,

@@ -249,7 +249,7 @@ int sdrv_ch_check_grease_quic_bit(sdrv* s, const u8* ch_msg, usz ch_len) {
       s, ch_msg, ch_len, TP_GREASE_QUIC_BIT, &s->peer_grease_quic_bit);
 }
 
-/* draft-ietf-quic-reliable-stream-reset-09 3: reset_stream_at (0x1d) is
+/* draft-ietf-quic-reliable-stream-reset-11 3: reset_stream_at (0x1d) is
  * empty-valued; this server understands it (an empty one lets it send
  * RESET_STREAM_AT to the client, srvrun_wt_reset_frames). */
 int sdrv_ch_check_reset_stream_at(sdrv* s, const u8* ch_msg, usz ch_len) {

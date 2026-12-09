@@ -100,7 +100,7 @@ static int put_tunables(wired_obuf* out, const stp_limits* lim) {
              out, TP_MAX_DATAGRAM_FRAME_SIZE, lim->max_datagram_frame_size);
 }
 
-/* reset_stream_at (draft-ietf-quic-reliable-stream-reset 4): advertise
+/* reset_stream_at (draft-ietf-quic-reliable-stream-reset-11 3): advertise
  * support unconditionally via an empty-valued TP -- the codec
  * (reset_stream_at_encode/_decode) is stable, and announcing costs
  * nothing even though no live sender uses it yet (unlike

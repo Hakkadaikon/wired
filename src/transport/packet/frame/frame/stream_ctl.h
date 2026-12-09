@@ -21,8 +21,8 @@ typedef struct {
   u64 error_code; /* Application Protocol Error Code */
 } stop_sending_frame;
 
-/** draft-ietf-quic-reliable-stream-reset: RESET_STREAM_AT. Same first three
- * fields as RESET_STREAM plus a trailing reliable_size. */
+/** draft-ietf-quic-reliable-stream-reset-11 4: RESET_STREAM_AT. Same first
+ * three fields as RESET_STREAM plus a trailing reliable_size. */
 typedef struct {
   u64 stream_id;
   u64 error_code; /* Application Protocol Error Code */
@@ -52,7 +52,7 @@ usz reset_stream_at_encode(u8* buf, usz cap, const reset_stream_at_frame* f);
 
 /* Decode at buf (n readable, type byte 0x24 at buf[0]). Returns bytes
  * consumed, or 0 on malformed / truncated input / reliable_size >
- * final_size (draft-ietf-quic-reliable-stream-reset: FRAME_ENCODING_ERROR
+ * final_size (draft-ietf-quic-reliable-stream-reset-11 4: FRAME_ENCODING_ERROR
  * condition, surfaced here as a decode failure like other malformed-frame
  * cases). */
 usz reset_stream_at_decode(const u8* buf, usz n, reset_stream_at_frame* f);

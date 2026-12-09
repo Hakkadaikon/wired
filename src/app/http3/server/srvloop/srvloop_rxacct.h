@@ -29,12 +29,18 @@ typedef struct {
   (WIRED_SRVLOOP_MAX_STREAMS + WIRED_SRVLOOP_MAX_WT_UNI_STREAMS + 8)
 
 /** One stream's receive accounting: the highest offset the peer sent on it
- * and its final size once a FIN or RESET_STREAM fixed it (finalsize). */
+ * and its final size once a FIN, RESET_STREAM or RESET_STREAM_AT fixed it
+ * (finalsize). */
 typedef struct {
   int           in_use;    /**< 0 marks a free entry */
   u64           stream_id; /**< the stream this entry accounts */
   finalsize     fs;        /**< highest offset seen, final size once known */
   srvloop_rxgap gaps;      /**< holes below fs.highest (RFC 9000 21.9) */
+  /** draft-ietf-quic-reliable-stream-reset-11 5.2: the Application Error
+   * Code of the first RESET_STREAM or RESET_STREAM_AT (once reset_seen). */
+  u64 reset_code;
+  /** 1 once a RESET_STREAM or RESET_STREAM_AT arrived on this stream. */
+  u8 reset_seen;
 } wired_srvloop_rxacct;
 
 /** draft-ietf-webtrans-http3-16 5.4/5.6.2: the client WT bidi streams

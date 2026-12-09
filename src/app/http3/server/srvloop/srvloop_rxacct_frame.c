@@ -4,8 +4,9 @@
 
 /* RFC 9000 4.1 / 4.5: the frame side of the receive accounting. Each
  * stream's highest offset feeds the connection-level byte count checked
- * against MAX_DATA; a FIN or RESET_STREAM fixes its final size, and data
- * past it or a different one is a FINAL_SIZE_ERROR. */
+ * against MAX_DATA; a FIN, RESET_STREAM or RESET_STREAM_AT fixes its final
+ * size, and data past it or a different one is a FINAL_SIZE_ERROR
+ * (draft-ietf-quic-reliable-stream-reset-11 5.2 for RESET_STREAM_AT). */
 
 typedef u64 (*rxacct_fn)(wired_srvloop* l, const framewalk_item* fr);
 
@@ -13,7 +14,13 @@ static u64 rxacct_grow(
     wired_srvloop* l, wired_srvloop_rxacct* e, u64 off, u64 len);
 static u64 rxacct_fin(wired_srvloop_rxacct* e, const stream_frame* sf);
 static u64 rxacct_stream(wired_srvloop* l, const framewalk_item* fr);
+static u64 rxacct_code(wired_srvloop_rxacct* e, u64 code);
+static u64 rxacct_reset_entry(
+    wired_srvloop* l, wired_srvloop_rxacct* e, u64 code, u64 final_size);
+static u64 rxacct_reset_fields(
+    wired_srvloop* l, u64 id, u64 code, u64 final_size);
 static u64 rxacct_reset(wired_srvloop* l, const framewalk_item* fr);
+static u64 rxacct_reset_at(wired_srvloop* l, const framewalk_item* fr);
 static u64 rxacct_frame(wired_srvloop* l, const framewalk_item* fr);
 static u64 rxacct_conn_error(const wired_srvloop* l);
 
@@ -51,22 +58,29 @@ static u64 rxacct_stream(wired_srvloop* l, const framewalk_item* fr) {
   return rxacct_fin(e, &sf);
 }
 
-/* RFC 9000 4.5 / 19.4: RESET_STREAM's Final Size must match a known one and
- * cover every byte received; every byte up to it counts toward the
- * connection's bytes, sent or not. */
-static u64 rxacct_reset(wired_srvloop* l, const framewalk_item* fr) {
-  reset_stream_frame    rs;
-  wired_srvloop_rxacct* e;
-  u64                   err;
-  reset_stream_decode(fr->start, fr->remaining, &rs);
-  e = srvloop_rxacct_entry(l, rs.stream_id);
-  if (!e) {
-    return 0;
+/* draft-ietf-quic-reliable-stream-reset-11 5.2: every RESET_STREAM and
+ * RESET_STREAM_AT of a stream carries the same Application Error Code; the
+ * first one is remembered, a later different one is STREAM_STATE_ERROR. */
+static u64 rxacct_code(wired_srvloop_rxacct* e, u64 code) {
+  if (e->reset_seen) {
+    return e->reset_code == code ? 0 : ERR_STREAM_STATE_ERROR;
   }
-  if (!finalsize_set(&e->fs, rs.final_size)) {
+  e->reset_seen = 1;
+  e->reset_code = code;
+  return 0;
+}
+
+/* RFC 9000 4.5 / 19.4: a reset's Final Size must match a known one and
+ * cover every byte received; every byte up to it counts toward the
+ * connection's bytes, sent or not. The final size is checked before the
+ * error code. */
+static u64 rxacct_reset_entry(
+    wired_srvloop* l, wired_srvloop_rxacct* e, u64 code, u64 final_size) {
+  u64 err;
+  if (!finalsize_set(&e->fs, final_size)) {
     return ERR_FINAL_SIZE_ERROR;
   }
-  err = rxacct_grow(l, e, rs.final_size, 0);
+  err = rxacct_grow(l, e, final_size, 0);
   /* RFC 9000 21.9: data later sent on a reset stream is discarded, so its
    * holes are no longer bytes the application can receive.
    * shortcut: after the server sends STOP_SENDING and until the peer's
@@ -74,13 +88,35 @@ static u64 rxacct_reset(wired_srvloop* l, const framewalk_item* fr) {
    * remaining credit; drop the holes there too once rxacct can tell a
    * stream whose data is discarded. */
   e->gaps = (srvloop_rxgap){0};
-  return err;
+  return err ? err : rxacct_code(e, code);
+}
+
+static u64 rxacct_reset_fields(
+    wired_srvloop* l, u64 id, u64 code, u64 final_size) {
+  wired_srvloop_rxacct* e = srvloop_rxacct_entry(l, id);
+  return e ? rxacct_reset_entry(l, e, code, final_size) : 0;
+}
+
+static u64 rxacct_reset(wired_srvloop* l, const framewalk_item* fr) {
+  reset_stream_frame rs;
+  reset_stream_decode(fr->start, fr->remaining, &rs);
+  return rxacct_reset_fields(l, rs.stream_id, rs.error_code, rs.final_size);
+}
+
+/* draft-ietf-quic-reliable-stream-reset-11 4 / 5.2: RESET_STREAM_AT is
+ * accounted like RESET_STREAM. Reliable Size is unused: the receiver acts on
+ * the reset at once (the shortcut in dispatch_queue.c). */
+static u64 rxacct_reset_at(wired_srvloop* l, const framewalk_item* fr) {
+  reset_stream_at_frame ra;
+  reset_stream_at_decode(fr->start, fr->remaining, &ra);
+  return rxacct_reset_fields(l, ra.stream_id, ra.error_code, ra.final_size);
 }
 
 /* The frame kinds that carry stream bytes or a final size. */
 static const rxacct_fn RXACCT_BY_KIND[FK_RESET_STREAM_AT + 1] = {
-    [FK_STREAM]       = rxacct_stream,
-    [FK_RESET_STREAM] = rxacct_reset,
+    [FK_STREAM]          = rxacct_stream,
+    [FK_RESET_STREAM]    = rxacct_reset,
+    [FK_RESET_STREAM_AT] = rxacct_reset_at,
 };
 
 static u64 rxacct_frame(wired_srvloop* l, const framewalk_item* fr) {
@@ -113,10 +149,11 @@ u64 srvloop_rxacct_payload(wired_srvloop* l, wired_span pl) {
 }
 
 /* srvloop_rxacct_payload of a payload whose framewalk_kinds is kinds: with
- * no STREAM and no RESET_STREAM the walk accounts nothing, and only the
- * connection limit is left to check. */
+ * no STREAM, RESET_STREAM or RESET_STREAM_AT the walk accounts nothing, and
+ * only the connection limit is left to check. */
 u64 srvloop_rxacct_kinds(wired_srvloop* l, wired_span pl, u32 kinds) {
-  if (!(kinds & (1u << FK_STREAM | 1u << FK_RESET_STREAM))) {
+  u32 acct = 1u << FK_STREAM | 1u << FK_RESET_STREAM | 1u << FK_RESET_STREAM_AT;
+  if (!(kinds & acct)) {
     return rxacct_conn_error(l);
   }
   return srvloop_rxacct_payload(l, pl);

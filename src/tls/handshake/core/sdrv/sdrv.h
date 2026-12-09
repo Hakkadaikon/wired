@@ -57,7 +57,7 @@ typedef struct {
    * value) -- the client accepts a cleared QUIC Bit, so 1-RTT packets to it
    * may grease the bit (wired_srvloop_send_onertt). */
   int peer_grease_quic_bit;
-  /** draft-ietf-quic-reliable-stream-reset-09 3: 1 when the ClientHello
+  /** draft-ietf-quic-reliable-stream-reset-11 3: 1 when the ClientHello
    * carried reset_stream_at (empty value) -- the client accepts
    * RESET_STREAM_AT (0x24) frames. */
   int peer_reset_stream_at;

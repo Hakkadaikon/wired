@@ -91,7 +91,8 @@ static u64 srvrun_wtsend_sid(srvrun_conn* c, u64 stream_id) {
   return srvrun_wt_slot_c(c, w->wt_session_slot)->connect_stream_id;
 }
 
-/* The peer accepts RESET_STREAM_AT (reset_stream_at TP, rsr-09 3) and the
+/* The peer accepts RESET_STREAM_AT (reset_stream_at TP,
+ * draft-ietf-quic-reliable-stream-reset-11 3) and the
  * connection carries WebTransport stream headers (raw QUIC has none). */
 static int srvrun_wt_reset_at_peer(const srvrun_conn* c) {
   return c->s.sdrv.peer_reset_stream_at && !srvrun_conn_is_raw(c);
@@ -124,8 +125,9 @@ static usz srvrun_wt_reset_hdr(
 
 /* STREAM [0, rel) re-carrying the header, then RESET_STREAM_AT with that
  * Reliable Size. Both ride one kept packet resent until ACKed (RFC 9000
- * 13.3), which is the retransmission rsr-09 4 requires for the bytes
- * below Reliable Size once the send slot itself is released. */
+ * 13.3), which is the retransmission draft-ietf-quic-reliable-stream-reset-11
+ * 5 requires for the bytes below Reliable Size once the send slot itself is
+ * released. */
 static usz srvrun_wt_reset_at_put(
     const srvrun_wt_reset_in* in, const u8* hdr, usz rel, u8* p, usz cap) {
   stream_frame          f  = {in->stream_id, 0, rel, hdr, 0};
@@ -142,9 +144,10 @@ static usz srvrun_wt_reset_at_put(
 /* draft-ietf-webtrans-http3-16 4.4 (WTH3-038): reset a WT data stream
  * with RESET_STREAM_AT whose Reliable Size covers the header, so the
  * session association always arrives; a standard RESET_STREAM (RFC 9000
- * 19.4) when the peer did not negotiate it (rsr-09 3: never send 0x24 to
- * such a peer -- Chrome kills the connection over it) or no header byte
- * went out (Reliable Size 0 is RESET_STREAM, rsr-09 4). */
+ * 19.4) when the peer did not negotiate it
+ * (draft-ietf-quic-reliable-stream-reset-11 3: never send 0x24 to such a peer
+ * -- Chrome kills the connection over it) or no header byte went out (Reliable
+ * Size 0 is RESET_STREAM, draft-ietf-quic-reliable-stream-reset-11 5). */
 usz srvrun_wt_reset_frames(
     const srvrun_conn* c, const srvrun_wt_reset_in* in, u8* p, usz cap) {
   u8                 hdr[16];
@@ -161,7 +164,12 @@ usz srvrun_wt_reset_frames(
  * stream this server never replied on). Nothing (0 bytes) for a stream
  * whose send part already ended: RFC 9000 3.1 has no reset past "Data
  * Recvd", and RFC 9000 4.5 makes a Final Size below the bytes the peer has
- * a FINAL_SIZE_ERROR. */
+ * a FINAL_SIZE_ERROR.
+ * Deviation: answering STOP_SENDING, a WT data stream's RESET_STREAM_AT
+ * still keeps Reliable Size = the WT header length.
+ * draft-ietf-quic-reliable-stream-reset-11 5.4 only SHOULDs zero there, while
+ * draft-ietf-webtrans-http3-17 4.4 MUST deliver the header that ties the stream
+ * to its session. */
 usz srvrun_wt_abort_reset(
     srvrun_conn* c, u64 stream_id, u64 err_code, wired_obuf* plb, usz at) {
   srvrun_wt_reset_in in = {
