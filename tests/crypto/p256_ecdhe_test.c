@@ -206,6 +206,40 @@ static void test_p256_ecdh_rejects_coord_ge_p(void) {
   CHECK(p256_ecdh(secret, priv, pub) == 0);
 }
 
+/* SEC1 3.2.2.1 / SP 800-56A Rev.3 5.6.2.3.3: 0 <= x, y < p. (5, y5) is on
+ * the curve; x = p + 5 is its unreduced alias. y5 = sqrt(5^3 - 15 + b) mod
+ * p and "x = p - 1 is not on the curve" were computed with Python big
+ * integers. */
+static const u8 p256ecdhe_y5[32] = {
+    0x45, 0x92, 0x43, 0xb9, 0xaa, 0x58, 0x18, 0x06, 0xfe, 0x91, 0x3b,
+    0xce, 0x99, 0x81, 0x7a, 0xde, 0x11, 0xca, 0x50, 0x3c, 0x64, 0xd9,
+    0xa3, 0xc5, 0x33, 0x41, 0x5c, 0x08, 0x32, 0x48, 0xfb, 0xcc};
+
+static int p256ecdhe_decode_xy(const p256_fe x, const p256_fe y) {
+  u8       pub[P256_PUBKEY_LEN] = {0x04};
+  ec_point p;
+  p256_fp_to_be(pub + 1, x);
+  p256_fp_to_be(pub + 33, y);
+  return p256_pubkey_decode(pub, &p);
+}
+
+static void test_p256_pubkey_decode_field_range(void) {
+  p256_fe y5, x, ones = {~0ULL, ~0ULL, ~0ULL, ~0ULL};
+  p256_fe five = {5, 0, 0, 0}, zero = {0};
+  /* p + 5 with its carry out of limb 0 (p[0] is all ones). */
+  p256_fe p5 = {4, 0x0000000100000000ULL, 0, 0xffffffff00000001ULL};
+  p256_fp_from_be(y5, p256ecdhe_y5);
+  CHECK(p256ecdhe_decode_xy(five, y5) == 1);   /* canonical: accepted */
+  CHECK(p256ecdhe_decode_xy(p5, y5) == 0);     /* x = p + 5: alias of (5, y5) */
+  CHECK(p256ecdhe_decode_xy(p256_p, y5) == 0); /* x = p */
+  CHECK(p256ecdhe_decode_xy(ones, y5) == 0);   /* x = 2^256 - 1 */
+  CHECK(p256ecdhe_decode_xy(five, p256_p) == 0); /* y = p */
+  CHECK(p256ecdhe_decode_xy(zero, p256_p) == 0); /* y = p, x = 0 */
+  p256_fp_set(x, p256_p);
+  x[0] -= 1; /* x = p - 1: in Fp, off-curve */
+  CHECK(p256ecdhe_decode_xy(x, y5) == 0);
+}
+
 /* A zero private key yields the point at infinity, which has no encoding
  * (SEC1 2.3.3) and no shared secret (SP 800-56A 5.7.1.2). */
 static void test_p256_ecdh_zero_scalar(void) {
@@ -229,5 +263,6 @@ void test_p256_ecdhe(void) {
   test_p256_ecdh_scalar_max();
   test_p256_ecdh_rejects_bad_peer_key();
   test_p256_ecdh_rejects_coord_ge_p();
+  test_p256_pubkey_decode_field_range();
   test_p256_ecdh_zero_scalar();
 }
