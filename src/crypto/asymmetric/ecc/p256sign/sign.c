@@ -6,7 +6,7 @@
 #include "crypto/asymmetric/ecc/p256fixed/p256fixed.h"
 #include "crypto/asymmetric/ecc/p256sign/rfc6979.h"
 
-/* FIPS 186-4 Section 6.3. */
+/* FIPS 186-5 Section 6.3.2 (deterministic per-message secret number). */
 /* FIPS 186-5 6.4.1 step 10: k and k^-1 (and values derived from k or d)
  * are destroyed. */
 
@@ -54,10 +54,11 @@ typedef struct {
   p256_fe   sv;
 } ps_ctx;
 
-/* RFC 6979 Section 3.4 / FIPS 186-4 6.3: a candidate k is suitable only if it
- * yields both r != 0 and s != 0; otherwise the generation loop must draw a
- * new k. Stores r, s in the context for the caller to reuse. Branch-free:
- * s is computed even when r == 0, and the verdict is combined at the end. */
+/* RFC 6979 Section 3.4 / FIPS 186-5 6.3.2: a candidate k is suitable only
+ * if it yields both r != 0 and s != 0; otherwise the generation loop must
+ * draw a new k. Stores r, s in the context for the caller to reuse.
+ * Branch-free: s is computed even when r == 0, and the verdict is combined
+ * at the end. */
 static int ps_k_suitable(const u8 kb[32], void* vctx) {
   ps_ctx* c = (ps_ctx*)vctx;
   p256_fe e, eh, d, rd, sum;

@@ -3,7 +3,7 @@
 #include "crypto/asymmetric/ecc/p256/p256_point.h"
 #include "crypto/asymmetric/ecc/p256fixed/p256fixed.h"
 
-/* FIPS 186-4 Section 6.4.2. Variable time, public inputs only: every input
+/* FIPS 186-5 Section 6.4.2. Variable time, public inputs only: every input
  * here is public (Q, r, s, hash), so the checks below may branch on them. */
 
 /* Load Q; valid only if on the curve and not infinity. */

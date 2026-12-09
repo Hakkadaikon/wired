@@ -3,11 +3,11 @@
 
 #include "common/platform/sys/syscall.h"
 
-/* FIPS 186-4 D.1.2.4 P-384 field GF(p), p = 2^384 - 2^128 - 2^96 + 2^32 - 1.
+/* SP 800-186 3.2.1.4 P-384 field GF(p), p = 2^384 - 2^128 - 2^96 + 2^32 - 1.
  * 384-bit values as six little-endian 64-bit limbs (p384_fe[0] is least
  * significant). A copy-and-widen of the P-256 field: generic ops over a
  * 384-bit odd modulus serve both the field p and the group order n, plus a
- * fast FIPS 186-4 D.2.4 Solinas reduction specialised to p. */
+ * fast SP 800-186 G.1.3 Solinas reduction specialised to p. */
 
 typedef u64 p384_fe[6];
 

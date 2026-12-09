@@ -1,6 +1,6 @@
 #include "crypto/asymmetric/ecc/p384/p384_field_impl.h"
 
-/* FIPS 186-4 D.1.2.4. */
+/* SP 800-186 3.2.1.4. */
 const p384_fe p384_p = {0x00000000ffffffffULL, 0xffffffff00000000ULL,
                         0xfffffffffffffffeULL, 0xffffffffffffffffULL,
                         0xffffffffffffffffULL, 0xffffffffffffffffULL};

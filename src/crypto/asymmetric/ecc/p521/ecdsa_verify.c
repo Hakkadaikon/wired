@@ -2,7 +2,7 @@
 
 #include "crypto/asymmetric/ecc/p521/p521_point.h"
 
-/* FIPS 186-4 Section 6.4.2. */
+/* FIPS 186-5 Section 6.4.2. */
 
 static const p521_fe p521ev_zero = {0};
 
@@ -40,7 +40,7 @@ static void p521ev_digest_pad(u8 e[66], const u8* d, usz n) {
   }
 }
 
-/* FIPS 186-4 6.4: e = leftmost min(521, 8*len) bits of the digest, then
+/* FIPS 186-5 6.4.2 step 3: e = leftmost min(521, 8*len) bits of the digest,
  * mod n (e < 2^521 < 2n, so the zero-add's one conditional subtraction). */
 static void p521ev_digest(p521_fe e, const u8* d, usz n) {
   u8 b[66];

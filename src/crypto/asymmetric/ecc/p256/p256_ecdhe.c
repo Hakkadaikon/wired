@@ -2,7 +2,7 @@
 
 #include "common/platform/rng/rng.h"
 
-/* FIPS 186-4 B.4.2: a candidate is a valid private key iff 0 < cand < n. */
+/* FIPS 186-5 A.2.2: a candidate is a valid private key iff 0 < cand < n. */
 int p256_keygen_accept(const u8 cand[32]) {
   p256_fe v;
   int     ok;

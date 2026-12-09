@@ -6,7 +6,7 @@ static void p521pt_dbl_ab(
 static void p521pt_dbl_xy(
     jac521* r, const p521_fe alpha, const p521_fe beta, const p521_fe gamma);
 
-/* FIPS 186-4 D.1.2.5 (cross-checked against `openssl ecparam -name
+/* SP 800-186 3.2.1.5 (cross-checked against `openssl ecparam -name
  * secp521r1 -param_enc explicit`). */
 static const p521_fe p521_b = {
     0xef451fd46b503f00ULL, 0x3573df883d2c34f1ULL, 0x1652c0bd3bb1bf07ULL,

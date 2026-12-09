@@ -3,11 +3,11 @@
 
 #include "common/platform/sys/syscall.h"
 
-/* FIPS 186-4 Section 6.3 ECDSA signature generation on P-256 with the
+/* FIPS 186-5 Section 6.3.2 ECDSA signature generation on P-256 with the
  * RFC 6979 deterministic nonce. priv and hash are big-endian 32-byte; hash is
  * the SHA-256 digest of the message. Writes big-endian r and s, with s
  * low-S normalized (s <= n/2) for BoringSSL/RFC 6979 compatibility.
- * Per RFC 6979 Section 3.4 / FIPS 186-4 6.3, a candidate k that yields
+ * Per RFC 6979 Section 3.4 / FIPS 186-5 6.3.2, a candidate k that yields
  * r == 0 or s == 0 is unsuitable and the nonce generation loop draws a new
  * one. Returns 0, writing nothing, when priv is not in [1, n-1]
  * (FIPS 186-5 6.4.1); otherwise 1. */

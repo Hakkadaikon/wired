@@ -11,7 +11,7 @@
 #define P256_PUBKEY_LEN 65
 
 /** Generate a P-256 ECDHE private key: a uniformly random scalar in
- * [1, n-1] (FIPS 186-4 B.4.2 rejection sampling; n = p256_n).
+ * [1, n-1] (FIPS 186-5 A.2.2 rejection sampling; n = p256_n).
  * @param priv receives the 32-byte big-endian scalar
  * @return 1 ok, 0 if the RNG failed. */
 int p256_keygen(u8 priv[32]);

@@ -2,7 +2,7 @@
 
 static u64 fe_add_raw(p256_fe t, const p256_fe a, const p256_fe b);
 
-/* FIPS 186-4 D.1.2.3 / D.2.3. */
+/* SP 800-186 3.2.1.3 / G.1.2. */
 const p256_fe p256_p = {
     0xffffffffffffffffULL, 0x00000000ffffffffULL, 0x0000000000000000ULL,
     0xffffffff00000001ULL};

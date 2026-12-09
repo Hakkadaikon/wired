@@ -2,7 +2,7 @@
 
 static void rhs_lhs(p256_fe lhs, p256_fe rhs, const ec_point* p);
 
-/* FIPS 186-4 D.1.2.3 P-256 domain parameters. */
+/* SP 800-186 3.2.1.3 P-256 domain parameters. */
 static const p256_fe p256_b = {
     0x3bce3c3e27d2604bULL, 0x651d06b0cc53b0f6ULL, 0xb3ebbd55769886bcULL,
     0x5ac635d8aa3a93e7ULL};

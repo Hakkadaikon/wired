@@ -35,7 +35,7 @@ void fp384_reduce(p384_fe r, const p384_fe a, const p384_fe m) {
   fe6_reduce_wide(r, w, m);
 }
 
-/* --- FIPS 186-4 D.2.4 Solinas reduction modulo p (fast path) -------------
+/* --- SP 800-186 G.1.3 Solinas reduction modulo p (fast path) -------------
  * The 768-bit product is viewed as 24 32-bit words c0..c23. p's special form
  * yields r = s1 + 2*s2 + s3 + s4 + s5 + s6 + s7 - s8 - s9 - s10, each s a
  * permutation of the high words. The word tables and signs were derived and

@@ -3,7 +3,7 @@
 
 #include "crypto/asymmetric/ecc/p521/p521_field.h"
 
-/* FIPS 186-4 D.1.2.5 P-521 curve y^2 = x^3 - 3x + b over GF(2^521 - 1). */
+/* SP 800-186 3.2.1.5 P-521 curve y^2 = x^3 - 3x + b over GF(2^521 - 1). */
 
 extern const p521_fe p521_gx;
 extern const p521_fe p521_gy;

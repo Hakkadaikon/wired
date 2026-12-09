@@ -3,7 +3,7 @@
 
 #include "common/platform/sys/syscall.h"
 
-/* FIPS 186-4 6.4.2 ECDSA verification on P-384. pub_x/pub_y is the public
+/* FIPS 186-5 6.4.2 ECDSA verification on P-384. pub_x/pub_y is the public
  * key, sig_r/sig_s the signature, msg_hash a 48-byte digest (a shorter hash
  * must be left-zero-extended to 48 by the caller). Returns 1 if the signature
  * is valid, else 0. */

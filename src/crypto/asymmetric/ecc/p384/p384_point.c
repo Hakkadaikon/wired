@@ -2,7 +2,7 @@
 
 static void p384pt_rhs_lhs(p384_fe lhs, p384_fe rhs, const ec_point384* p);
 
-/* FIPS 186-4 D.1.2.4 P-384 domain parameters. */
+/* SP 800-186 3.2.1.4 P-384 domain parameters. */
 static const p384_fe p384_b = {0x2a85c8edd3ec2aefULL, 0xc656398d8a2ed19dULL,
                                0x0314088f5013875aULL, 0x181d9c6efe814112ULL,
                                0x988e056be3f82d19ULL, 0xb3312fa7e23ee7e4ULL};

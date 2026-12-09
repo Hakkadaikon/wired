@@ -3,7 +3,7 @@
 
 #include "common/platform/sys/syscall.h"
 
-/* FIPS 186-4 D.1.2.5 P-521 arithmetic, verify-only (public inputs, not
+/* SP 800-186 3.2.1.5 P-521 arithmetic, verify-only (public inputs, not
  * constant time). 521-bit values as nine little-endian 64-bit limbs
  * (p521_fe[0] least significant), always kept reduced below the modulus. */
 

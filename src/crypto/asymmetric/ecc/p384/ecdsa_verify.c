@@ -2,7 +2,7 @@
 
 #include "crypto/asymmetric/ecc/p384/p384_point.h"
 
-/* FIPS 186-4 Section 6.4.2. */
+/* FIPS 186-5 Section 6.4.2. */
 
 /* 1 if 1 <= v <= n-1. */
 static int p384ev_scalar_in_range(const p384_fe v) {

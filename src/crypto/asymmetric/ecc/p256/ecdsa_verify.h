@@ -3,7 +3,7 @@
 
 #include "common/platform/sys/syscall.h"
 
-/* FIPS 186-4 Section 6.4.2 ECDSA signature verification on P-256.
+/* FIPS 186-5 Section 6.4.2 ECDSA signature verification on P-256.
  * All inputs are big-endian 32-byte integers. The public key is the affine
  * (x, y) of Q. msg_hash is the SHA-256 digest of the signed message.
  * Returns 1 if the signature is valid, 0 otherwise. */

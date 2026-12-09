@@ -10,7 +10,7 @@ void p256_fp_sqr(p256_fe r, const p256_fe a, const p256_fe m) {
   p256_fp_mul(r, (fpab){a, a}, m);
 }
 
-/* FIPS 186-4 D.2.5 fast reduction modulo the P-256 prime p = 2^256 - 2^224 +
+/* SP 800-186 G.1.2 fast reduction modulo the P-256 prime p = 2^256 - 2^224 +
  * 2^192 + 2^96 - 1. The 512-bit product is viewed as sixteen 32-bit words
  * c0..c15 (c0 least significant); p's special form lets the reduction be a few
  * 256-bit add/subtracts of words rearranged from the high half, replacing the

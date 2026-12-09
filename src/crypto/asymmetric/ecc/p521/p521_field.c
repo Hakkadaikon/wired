@@ -1,6 +1,6 @@
 #include "crypto/asymmetric/ecc/p521/p521_field_impl.h"
 
-/* FIPS 186-4 D.1.2.5 (cross-checked against `openssl ecparam -name
+/* SP 800-186 3.2.1.5 (cross-checked against `openssl ecparam -name
  * secp521r1 -param_enc explicit`). */
 const p521_fe p521_p = {~0ULL, ~0ULL, ~0ULL, ~0ULL,   ~0ULL,
                         ~0ULL, ~0ULL, ~0ULL, 0x1ffULL};

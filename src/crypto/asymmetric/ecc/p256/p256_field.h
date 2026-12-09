@@ -3,7 +3,7 @@
 
 #include "common/platform/sys/syscall.h"
 
-/* FIPS 186-4 D.1.2.3 P-256 field GF(p), p = 2^256 - 2^224 + 2^192 + 2^96 - 1.
+/* SP 800-186 3.2.1.3 P-256 field GF(p), p = 2^256 - 2^224 + 2^192 + 2^96 - 1.
  * 256-bit values as four little-endian 64-bit limbs (p256_fe[0] is least
  * significant). Operations are generic over a 256-bit odd modulus so the same
  * core serves both the field p and the group order n (RFC 6090). Every
@@ -73,9 +73,10 @@ void p256_fp_mul_n(p256_fe r, fpab ab);
  * long division. */
 void p256_fp_reduce_n(p256_fe r, const p256_fe a);
 
-/* r = (a * b) mod p, r = (a * a) mod p, using the fast FIPS 186-4 D.2.5 Solinas
- * reduction specialised to the P-256 prime. Equivalent to p256_fp_mul(.,.,p)
- * but ~100x faster; the modulus is fixed to p (NOT usable for the order n). */
+/* r = (a * b) mod p, r = (a * a) mod p, using the fast SP 800-186 G.1.2
+ * Solinas reduction specialised to the P-256 prime. Equivalent to
+ * p256_fp_mul(.,.,p) but ~100x faster; the modulus is fixed to p (NOT
+ * usable for the order n). */
 void p256_fp_mul_p(p256_fe r, const p256_fe a, const p256_fe b);
 void p256_fp_sqr_p(p256_fe r, const p256_fe a);
 

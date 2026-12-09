@@ -1,6 +1,6 @@
 #include "crypto/asymmetric/ecc/p256fixed/p256fixed.h"
 
-/* T[i][d] = d * 16^i * G (FIPS 186-4 D.1.2.3 P-256 base point),
+/* T[i][d] = d * 16^i * G (SP 800-186 3.2.1.3 P-256 base point),
  * generated offline with this repo's ec_mul. Layout: see
  * p256fixed.h. */
 const u64 p256fixed_table[64][120] = {
