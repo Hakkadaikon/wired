@@ -7,9 +7,9 @@
 /** Capacity for one p256cert_build certificate DER. Every TBS field is
  * fixed-size (CN=localhost, secp256r1 SPKI, dNSName=localhost plus an
  * optional 4-octet iPAddress SAN), the AlgorithmIdentifier is 12 octets and
- * the ECDSA-Sig-Value at most 72, so a certificate stays under 320 octets
- * (312 measured with the SAN); 512 matches p256cert.c's own tbs[512] bound
- * and leaves headroom. */
+ * the ECDSA-Sig-Value at most 72, so a certificate is under 320 octets
+ * even with the SAN and a 72-octet signature (312 measured); 512 is
+ * headroom. */
 #define P256CERT_DER_MAX 512
 
 /** An ECDSA P-256 signing key: the private scalar and its affine public key,

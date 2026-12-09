@@ -4513,8 +4513,8 @@ static void test_sdrv_resumption_reports_sni_match(void) {
 }
 
 /* FIPS 186-5 6.4.1: a signing key outside [1, n-1] (d = n) builds no
- * self-signed certificate, so cert_count stays 0 and the flight fails
- * closed; an in-range key (control) still yields the 1-entry chain. */
+ * self-signed certificate: re-initialising a driver that held one (in-range
+ * key, control) drops cert_count to 0, so the flight fails closed. */
 static void test_sdrv_bad_sign_priv_no_cert(void) {
   u8          srv_priv[32], srv_pub[32], cert_priv[32], n[32];
   static sdrv s;
@@ -4525,15 +4525,15 @@ static void test_sdrv_bad_sign_priv_no_cert(void) {
   wired_x25519_base(srv_pub, srv_priv);
   p256_fp_to_be(n, p256_n);
   {
-    sdrv_init_in din = {srv_priv, srv_pub, n, 0, 0, 0, 0, 0};
-    sdrv_init(&s, &din);
-  }
-  CHECK(s.cert_count == 0);
-  {
     sdrv_init_in din = {srv_priv, srv_pub, cert_priv, 0, 0, 0, 0, 0};
     sdrv_init(&s, &din);
   }
   CHECK(s.cert_count == 1);
+  {
+    sdrv_init_in din = {srv_priv, srv_pub, n, 0, 0, 0, 0, 0};
+    sdrv_init(&s, &din); /* same s: the earlier certificate must not linger */
+  }
+  CHECK(s.cert_count == 0);
 }
 
 void test_sdrv(void) {

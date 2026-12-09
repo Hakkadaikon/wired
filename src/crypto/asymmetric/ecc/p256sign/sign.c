@@ -1,6 +1,6 @@
 #include "crypto/asymmetric/ecc/p256sign/sign.h"
 
-#include "crypto/asymmetric/ecc/p256/p256_field.h"
+#include "crypto/asymmetric/ecc/p256/p256_ecdhe.h"
 #include "crypto/asymmetric/ecc/p256/p256_point.h"
 #include "crypto/asymmetric/ecc/p256fixed/p256fixed.h"
 #include "crypto/asymmetric/ecc/p256sign/rfc6979.h"
@@ -64,16 +64,8 @@ static int ps_k_suitable(const u8 kb[32], void* vctx) {
   return rok & (p256_fp_is_zero(c->sv) ^ 1);
 }
 
-/* FIPS 186-5 6.4.1 input 2: d in [1, n-1]. Constant-time; only the
- * verdict is declassified. */
-int p256sign_priv_ok(const u8 priv[32]) {
-  p256_fe d;
-  int     ok;
-  p256_fp_from_be(d, priv);
-  ok = p256_scalar_in_range(d);
-  p256_ct_public(&ok, sizeof ok);
-  return ok;
-}
+/* FIPS 186-5 6.4.1 input 2: d in [1, n-1], the same range keygen accepts. */
+int p256sign_priv_ok(const u8 priv[32]) { return p256_keygen_accept(priv); }
 
 int p256sign_sign(const u8 priv[32], const u8 hash[32], u8 r[32], u8 s[32]) {
   u8     kb[32];
