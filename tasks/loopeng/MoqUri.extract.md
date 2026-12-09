@@ -488,9 +488,9 @@ Scope=out の行は形式手法・テストを置かない(対象外節を参照
 | S-104 | | 不使用(TDD+性質テスト) | vitest useMoqtChat connect: the relay address "a moqt:// URI connects to its https URL, which the sign-in names" |
 | S-105 | | 不使用(TDD+性質テスト) | vitest JoinScreen "shows the relay host and port", "shows no relay while the URL does not map", relayLabel "%s is relay %s"; e2e s36-moqt-relay-link |
 | S-106 | | 不使用(TDD+性質テスト) | C test_moquri_fit, test_moquri_cap; vitest canonMoqt "caps the output at 1024 bytes" |
-| S-107 | | 不使用(TDD+性質テスト) | C test_moquri_accept, test_moquri_verdict。起動失敗(examples/moqt_interop/wired_server.c の分岐)は なし |
+| S-107 | | 不使用(TDD+性質テスト) | C test_moquri_accept, test_moquri_verdict, test_moquri_authority_flag(不正な --authority で起動時に exit 1。examples/moqt_interop/moqiop_authority.c) |
 | S-108 | | 不使用(TDD+性質テスト) | C test_moquri_https, test_moquri_fit, test_moquri_cap; vitest moqtToHttps "elides :443 and keeps any other port" |
-| S-109 | | 不使用(TDD+性質テスト) | C test_chatcfg_public_url_moqt, test_chatcfg_public_url_flag。正規形のログ出力は なし |
+| S-109 | | 不使用(TDD+性質テスト) | C test_chatcfg_public_url_moqt, test_chatcfg_public_url_flag, test_chatcfg_public_url_moqt_log(正規形のログ行を stderr で捕捉) |
 | S-110 | | 不使用(TDD+性質テスト) | C test_chatroom_moqt_public_url_admits |
 | S-111 | | 不使用(TDD+性質テスト) | vitest inviteLink "round-trips through parseRoomLink (%j)", httpsToMoqt "round-trips %s" |
 | S-112 | | 不使用(TDD+性質テスト) | C test_moquri_verdict(raw=0 の行) |
