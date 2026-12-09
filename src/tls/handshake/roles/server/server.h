@@ -188,8 +188,11 @@ typedef struct {
    * 1 <= d <= n-1 (FIPS 186-5 6.4.1). Out of range, no certificate or
    * CertificateVerify is produced and full handshakes fail (PSK resumption,
    * which sends neither, is unaffected). */
-  const u8*         cert_seed;
-  const wired_span* chain;       /**< optional: external chain, leaf first */
+  const u8* cert_seed;
+  /** optional: external chain, leaf first. It must satisfy chainpol_ok
+   * (RFC 9846 4.5.1.2); srvrun and certreload enforce it,
+   * wired_server_init does not check. */
+  const wired_span* chain;
   usz               chain_count; /**< entries in chain; 0 = self-signed */
   /** RFC 5280 4.2.1.6: see wired_srvboot_id.san_ipv4's doc -- threaded here
    * to sdrv's self-signed certificate builder. 0 to omit. */

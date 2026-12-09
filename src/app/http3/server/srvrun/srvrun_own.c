@@ -1,4 +1,5 @@
 #include "app/http3/server/srvrun/srvrun_impl.h"
+#include "crypto/pki/cert/chainpol/chainpol.h"
 
 static const u8* srvrun_own_bytes(u8* dst, const u8* src, usz n);
 static usz       srvrun_own_chain_len(const wired_srvboot_id* id);
@@ -36,11 +37,29 @@ static usz srvrun_own_chain_len(const wired_srvboot_id* id) {
   return n;
 }
 
+/* RFC 9846 4.5.1.2: id's chain meets chainpol_ok; a refusal is logged. */
+static int srvrun_own_policy_ok(const wired_srvboot_id* id) {
+  if (chainpol_ok(id->chain, srvrun_own_count(id))) {
+    return 1;
+  }
+  WIRED_LOG(
+      "certificate chain refused: leaf keyUsage lacks digitalSignature, or a "
+      "signature other than SHA-256/384/512 or Ed25519\n");
+  return 0;
+}
+
+/* id's chain fits the owned storage and meets the chain policy. */
+static int srvrun_own_chain_ok(const wired_srvboot_id* id) {
+  return srvrun_own_chain_len(id) <= SRVRUN_OWN_CHAIN_CAP &&
+         srvrun_own_policy_ok(id);
+}
+
 /* Copy id's external chain (none: self-signed) into o->chain_der, one view
- * per entry. 0 when it has too many entries or bytes. */
+ * per entry. 0 when it has too many entries or bytes, or fails the chain
+ * policy. */
 static int srvrun_own_chain(srvrun_own* o, const wired_srvboot_id* id) {
   usz at = 0;
-  if (srvrun_own_chain_len(id) > SRVRUN_OWN_CHAIN_CAP) {
+  if (!srvrun_own_chain_ok(id)) {
     return 0;
   }
   o->id.chain_count = srvrun_own_count(id);

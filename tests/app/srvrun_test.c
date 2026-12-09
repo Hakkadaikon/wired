@@ -22,6 +22,8 @@
 #include "app/webtransport/errmap/errmap/errmap.h"
 #include "app/webtransport/wtwire/wtwire.h"
 #include "common/bytes/util/bytes.h"
+#include "realchain_golden.h"
+#include "rsachain_golden.h"
 #include "test.h"
 #include "test_capture.h"
 #include "tls/keys/keyupdate/aeadintegrity.h"
@@ -3203,7 +3205,8 @@ static void test_srvrun_conn_wipe_skips_clean_tables(void) {
  * caller's buffers going out of scope (here: overwritten) changes nothing
  * the run reads. */
 static void test_srvrun_own_config_copies(void) {
-  u8                key[32], scid[8] = {1, 2, 3, 4, 5, 6, 7, 8}, der[300];
+  enum { LN = sizeof realchain_leaf_der, IN = sizeof realchain_int_der };
+  u8                key[32], scid[8] = {1, 2, 3, 4, 5, 6, 7, 8}, der[LN + IN];
   char              alpns[] = "moqt-22 moqt-19", wtp[] = "moqt-22";
   char              qlog[] = "/tmp/q.sqlog";
   wired_span        chain[2];
@@ -3212,12 +3215,11 @@ static void test_srvrun_own_config_copies(void) {
   wired_srvrun_obs  obs = {0};
   const char*       wt  = wtp;
   castore           cas = {0};
-  for (usz i = 0; i < sizeof der; i++) {
-    der[i] = (u8)i;
-  }
+  bytes_memcpy(der, realchain_leaf_der, LN);
+  bytes_memcpy(der + LN, realchain_int_der, IN);
   bytes_memset(key, 0x42, sizeof key);
-  chain[0]       = wired_span_of(der, 100);
-  chain[1]       = wired_span_of(der + 100, 200);
+  chain[0]       = wired_span_of(der, LN);
+  chain[1]       = wired_span_of(der + LN, IN);
   id.priv        = key;
   id.ticket_key  = key;
   id.scid        = scid;
@@ -3237,7 +3239,7 @@ static void test_srvrun_own_config_copies(void) {
   bytes_memset(qlog, 0, sizeof qlog);
   chain[1] = wired_span_of(0, 0);
   CHECK(idp == &g_srvrun_env.own.id && idp->chain_count == 2);
-  CHECK(idp->chain[1].n == 200 && idp->chain[1].p[0] == 100);
+  CHECK(idp->chain[1].n == IN && idp->chain[1].p[IN - 1] == 0xed);
   CHECK(idp->chain[0].p == g_srvrun_env.own.chain_der);
   CHECK(idp->priv[31] == 0x42 && idp->ticket_key[0] == 0x42);
   CHECK(idp->scid[7] == 8 && idp->pub == 0);
@@ -3249,6 +3251,29 @@ static void test_srvrun_own_config_copies(void) {
       strcmp(wt, "moqt-22") == 0 && strcmp(obs.qlog_path, "/tmp/q.sqlog") == 0);
   CHECK(obs.keylog_path == 0);
   CHECK(wired_server_run_id() == &g_srvrun_env.own.id);
+}
+
+/* RFC 9846 4.5.1.2: an operator chain whose leaf is signed with
+ * sha1WithRSAEncryption is refused at load; the same chain unpatched runs. */
+static void test_srvrun_own_config_refuses_sha1_chain(void) {
+  u8         leaf[sizeof rsachain_rleaf256_der];
+  wired_span chain[2] = {
+      wired_span_of(leaf, sizeof leaf),
+      wired_span_of(rsachain_rroot_der, sizeof rsachain_rroot_der)};
+  wired_srvboot_id  id  = {.chain = chain, .chain_count = 2};
+  wired_srvboot_id* idp = &id;
+  wired_srvrun_obs  obs = {0};
+  const char*       wt  = 0;
+  /* sha256WithRSAEncryption's last OID byte at 28 (TBS) and 331 (outer) */
+  bytes_memcpy(leaf, rsachain_rleaf256_der, sizeof leaf);
+  CHECK(leaf[28] == 0x0b && leaf[331] == 0x0b);
+  leaf[28]  = 0x05;
+  leaf[331] = 0x05;
+  CHECK(srvrun_own_config(&g_srvrun_env, &idp, &obs, &wt) == 0);
+  bytes_memcpy(leaf, rsachain_rleaf256_der, sizeof leaf);
+  idp = &id;
+  CHECK(srvrun_own_config(&g_srvrun_env, &idp, &obs, &wt) == 1);
+  CHECK(idp->chain_count == 2);
 }
 
 /* Issue #182: what does not fit the owned storage refuses the run rather
@@ -33017,6 +33042,7 @@ void test_srvrun(void) {
   test_srvrun_conn_wipe_skips_clean_tables();
   test_srvrun_zero_release_survives_madvise_failure();
   test_srvrun_own_config_copies();
+  test_srvrun_own_config_refuses_sha1_chain();
   test_srvrun_hs_reason_matches_code();
   test_srvrun_own_config_refuses_oversize();
   test_srvrun_coalesced_handshake_not_boot_retransmit();
