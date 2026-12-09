@@ -151,7 +151,7 @@ static void srvrun_prime_cert(wired_srvrun_env* env, wired_srvboot_id* id) {
   wired_certcache_prime(&env->certcache, id);
   if (id->chain_count == 0) {
     WIRED_LOG(
-        "self-signed certificate not built: cert_seed outside [1, n-1]; "
+        "self-signed certificate not built (e.g. cert_seed outside [1, n-1]); "
         "full handshakes will fail\n");
   }
 }
