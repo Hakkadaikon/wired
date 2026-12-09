@@ -1,4 +1,4 @@
-#include "app/webtransport/capsule/wtcapsule/wtcapsule_impl.h"
+#include "common/bytes/text/utf8.h"
 
 static usz utf8_long_seq_len(u8 lead);
 static usz utf8_multibyte_len(u8 lead);
@@ -121,7 +121,7 @@ static int utf8_at_ok(wired_span msg, usz i, usz* n) {
   return *n && utf8_valid_at(msg, i, *n);
 }
 
-int wtcapsule_utf8_valid(wired_span msg) {
+int utf8_valid(wired_span msg) {
   usz i = 0, n;
   while (i < msg.n && utf8_at_ok(msg, i, &n)) {
     i += n;
@@ -138,7 +138,7 @@ static int utf8_seq_fits(wired_span msg, usz i, usz cap, usz* n) {
 }
 
 /* The scan loop itself, once cap is already known to be the shorter bound
- * (cap < msg.n) -- split out so wtcapsule_utf8_truncate_len's own early
+ * (cap < msg.n) -- split out so utf8_truncate_len's own early
  * "no truncation needed" return stays its only other branch (CCN). */
 static usz utf8_truncate_scan(wired_span msg, usz cap) {
   usz i = 0, n;
@@ -148,6 +148,6 @@ static usz utf8_truncate_scan(wired_span msg, usz cap) {
   return i;
 }
 
-usz wtcapsule_utf8_truncate_len(wired_span msg, usz cap) {
+usz utf8_truncate_len(wired_span msg, usz cap) {
   return cap >= msg.n ? msg.n : utf8_truncate_scan(msg, cap);
 }
