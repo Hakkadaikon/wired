@@ -56,4 +56,17 @@ int chguard_require_algs(int has_psk, int found_sig_algs, int found_groups);
  * malformed TLV. */
 int chguard_ch_legal_exts(wired_span exts);
 
+/* RFC 9846 4.3.7: "The named_group_list MUST NOT contain any duplicate
+ * entries." data is the supported_groups extension_data (2-byte list
+ * length, then NamedGroup entries). Returns 1 if every group is distinct
+ * and the list fits data, 0 on a repeat or an overrunning list. */
+int chguard_groups_unique(wired_span data);
+
+/* RFC 9846 4.3.8: "Clients MUST NOT offer multiple KeyShareEntry values
+ * for the same group." data is the ClientHello key_share extension_data
+ * (2-byte client_shares length, then KeyShareEntry values). Returns 1 if
+ * no group repeats (an empty client_shares included), 0 on a repeat or an
+ * overrunning list. */
+int chguard_share_groups_unique(wired_span data);
+
 #endif

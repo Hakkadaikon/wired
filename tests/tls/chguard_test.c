@@ -96,7 +96,50 @@ static void test_chguard_psk_modes_ok_table(void) {
   CHECK(chguard_psk_modes_ok(1, 1) == 1);
 }
 
+/* RFC 9846 4.3.7: named_group_list MUST NOT repeat an entry. Distinct
+ * groups pass; an adjacent or non-adjacent repeat fails; 0xffff (the
+ * bitmap's top bit) is in range; a list length past the data fails. */
+static void test_chguard_groups_unique(void) {
+  static const u8 ok[]   = {0, 4, 0, 0x1d, 0, 0x17};
+  static const u8 adj[]  = {0, 4, 0, 0x1d, 0, 0x1d};
+  static const u8 far[]  = {0, 6, 0, 0x17, 0, 0x1d, 0, 0x17};
+  static const u8 top[]  = {0, 2, 0xff, 0xff};
+  static const u8 over[] = {0, 6, 0, 0x1d, 0, 0x17};
+  CHECK(chguard_groups_unique(wired_span_of(ok, sizeof ok)) == 1);
+  CHECK(chguard_groups_unique(wired_span_of(adj, sizeof adj)) == 0);
+  CHECK(chguard_groups_unique(wired_span_of(far, sizeof far)) == 0);
+  CHECK(chguard_groups_unique(wired_span_of(top, sizeof top)) == 1);
+  CHECK(chguard_groups_unique(wired_span_of(over, sizeof over)) == 0);
+}
+
+/* Write one KeyShareEntry group(2) len(2) key(n, zero) at b+q; returns the
+ * offset past it. */
+static usz chg_put_share(u8* b, usz q, u16 group, usz n) {
+  be_put_be16(b + q, group);
+  be_put_be16(b + q + 2, (u16)n);
+  bytes_memset(b + q + 4, 0, n);
+  return q + 4 + n;
+}
+
+/* RFC 9846 4.3.8: client_shares MUST NOT carry two entries for one group.
+ * x25519 (32 B) + secp256r1 (65 B) pass; two x25519 entries fail; an empty
+ * client_shares passes. */
+static void test_chguard_share_groups_unique(void) {
+  static const u8 empty[] = {0, 0};
+  u8              b[2 + 36 + 69];
+  usz             q = chg_put_share(b, 2, 0x001d, 32);
+  q                 = chg_put_share(b, q, 0x0017, 65);
+  be_put_be16(b, (u16)(q - 2));
+  CHECK(chguard_share_groups_unique(wired_span_of(b, q)) == 1);
+  q = chg_put_share(b, chg_put_share(b, 2, 0x001d, 32), 0x001d, 32);
+  be_put_be16(b, (u16)(q - 2));
+  CHECK(chguard_share_groups_unique(wired_span_of(b, q)) == 0);
+  CHECK(chguard_share_groups_unique(wired_span_of(empty, 2)) == 1);
+}
+
 void test_chguard(void) {
+  test_chguard_groups_unique();
+  test_chguard_share_groups_unique();
   test_chguard_short_header();
   test_chguard_rejects_duplicate_extension();
   test_chguard_rejects_malformed_tlv();

@@ -3958,6 +3958,43 @@ static void test_sdrv_ch_groups_without_key_share_rejected(void) {
   CHECK(sdrv_hrr_pending(&s) == 0);
 }
 
+/* Duplicate the first k-byte list entry of the vector-valued extension
+ * whose type sits at ch offset t (type(2) len(2) list-len(2) entries) in
+ * place right after it, patching the list, extension, extensions-block and
+ * handshake lengths. Returns the new length. */
+static usz sdrv_test_dup_first_entry(u8* ch, usz n, usz t, usz k) {
+  static const usz lens[] = {2, 4};
+  usz              at     = t + 6 + k;
+  for (usz i = n; i-- > at;) {
+    ch[i + k] = ch[i];
+  }
+  bytes_memcpy(ch + at, ch + t + 6, k);
+  for (usz i = 0; i < 2; i++) {
+    be_put_be16(ch + t + lens[i], (u16)(be_get_be16(ch + t + lens[i]) + k));
+  }
+  be_put_be16(
+      ch + SDRV_TEST_EXTS_LEN_OFF,
+      (u16)(be_get_be16(ch + SDRV_TEST_EXTS_LEN_OFF) + k));
+  hs_finish(ch, n + k);
+  return n + k;
+}
+
+/* RFC 9846 4.3.7 / 4.3.8: a supported_groups list naming x25519 twice, or
+ * client_shares carrying two x25519 KeyShareEntry values (4+32 bytes
+ * each), is illegal_parameter. */
+static void test_sdrv_ch_dup_group_rejected(void) {
+  static const usz offs[] = {
+      SDRV_TEST_GROUPS_TYPE_OFF, SDRV_TEST_KEYSHARE_TYPE_OFF};
+  static const usz ks[] = {2, 36};
+  sdrv             s;
+  u8               ch[600];
+  for (usz i = 0; i < 2; i++) {
+    usz n = sdrv_test_ch_setup(&s, ch, sizeof ch);
+    n     = sdrv_test_dup_first_entry(ch, n, offs[i], ks[i]);
+    CHECK(sdrv_test_ch_error(&s, ch, n) == err_crypto(47));
+  }
+}
+
 /* RFC 8446 4.2.8 (#76, 8446-109): an x25519 share whose group the client's
  * supported_groups does not list (relabelled to secp256r1 at its single
  * entry, offset +6) is illegal_parameter -- the server never answers in an
@@ -4645,6 +4682,7 @@ void test_sdrv(void) {
   test_sdrv_ch_versions_unknown_ignored();
   test_sdrv_ch_groups_without_key_share_rejected();
   test_sdrv_ch_share_outside_groups_rejected();
+  test_sdrv_ch_dup_group_rejected();
   test_sdrv_raw_alpn_selected();
   test_sdrv_no_alpn_match_is_0x178();
   test_sdrv_0rtt_alpn_gate();

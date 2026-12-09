@@ -236,6 +236,7 @@ const sdrv_ch_gate SDRV_CH_GATES[] = {
     sdrv_ch_require_legacy_version,
     sdrv_ch_require_null_compression,
     sdrv_ch_require_ext_shapes,
+    sdrv_ch_reject_dup_groups,
     sdrv_ch_require_psk_shape,
     sdrv_ch_require_tp_ext,
     sdrv_ch_reject_dup_tp,

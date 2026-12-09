@@ -1,5 +1,8 @@
 #include "tls/handshake/core/tls/chguard.h"
 
+#include "common/bytes/util/be.h"
+#include "common/bytes/util/bytes.h"
+
 /* RFC 8446 4.2: track extension_types seen so far in one ClientHello. */
 #define CHGUARD_MAX_SEEN 32
 
@@ -113,4 +116,72 @@ int chguard_ch_legal_exts(wired_span exts) {
     off += consumed;
   }
   return 1;
+}
+
+/* Set code point v in the one-bit-per-u16 bitmap seen; 1 if it was new. */
+static int chguard_u16_mark(u8 seen[8192], u16 v) {
+  u8  bit   = (u8)(1u << (v & 7));
+  int fresh = !(seen[v >> 3] & bit);
+  seen[v >> 3] |= bit;
+  return fresh;
+}
+
+/* One NamedGroup at d.p+q: the offset past it, or 0 if it overruns d or
+ * repeats an earlier group. */
+static usz chguard_group_step(wired_span d, usz q, u8* seen) {
+  if (q + 2 > d.n || !chguard_u16_mark(seen, be_get_be16(d.p + q))) {
+    return 0;
+  }
+  return q + 2;
+}
+
+/* KeyShareEntry group(2) len(2) key at d.p+q lies within d. */
+static int chguard_entry_fits(wired_span d, usz q) {
+  return q + 4 <= d.n && q + 4 + be_get_be16(d.p + q + 2) <= d.n;
+}
+
+/* One KeyShareEntry at d.p+q: the offset past it, or 0 if it overruns d
+ * or repeats an earlier entry's group. */
+static usz chguard_share_step(wired_span d, usz q, u8* seen) {
+  if (!chguard_entry_fits(d, q) ||
+      !chguard_u16_mark(seen, be_get_be16(d.p + q))) {
+    return 0;
+  }
+  return q + 4 + be_get_be16(d.p + q + 2);
+}
+
+typedef usz (*chguard_list_step)(wired_span d, usz q, u8* seen);
+
+/* Walk every entry of d with step; 0 on the first bad or repeated one. */
+static int chguard_walk(wired_span d, chguard_list_step step, u8* seen) {
+  usz q = 0;
+  while (q < d.n) {
+    q = step(d, q, seen);
+    if (q == 0) {
+      return 0;
+    }
+  }
+  return 1;
+}
+
+/* data is a 2-byte-length-prefixed list whose entries step decodes with
+ * no group repeated. An 8 KiB bitmap keeps a 2^16-byte list linear. */
+static int chguard_list_unique(wired_span data, chguard_list_step step) {
+  u8  seen[8192];
+  usz len;
+  if (data.n < 2) {
+    return 0;
+  }
+  len = be_get_be16(data.p);
+  bytes_memset(seen, 0, sizeof seen);
+  return 2 + len <= data.n &&
+         chguard_walk(wired_span_of(data.p + 2, len), step, seen);
+}
+
+int chguard_groups_unique(wired_span data) {
+  return chguard_list_unique(data, chguard_group_step);
+}
+
+int chguard_share_groups_unique(wired_span data) {
+  return chguard_list_unique(data, chguard_share_step);
 }

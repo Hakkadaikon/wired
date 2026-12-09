@@ -69,3 +69,39 @@ int sdrv_ch_require_ext_shapes(sdrv* s, const u8* ch_msg, usz ch_len) {
   }
   return 1;
 }
+
+/* An extension_data check: 1 if data passes. */
+typedef int (*sdrv_group_check)(wired_span data);
+
+typedef struct {
+  unsigned         type;
+  sdrv_group_check ok;
+} sdrv_group_list;
+
+/* RFC 9846 4.3.7 / 4.3.8: the group lists that must not repeat a group. */
+static const sdrv_group_list SDRV_GROUP_LISTS[] = {
+    {EXT_SUPPORTED_GROUPS, chguard_groups_unique},
+    {EXT_KEY_SHARE, chguard_share_groups_unique},
+};
+
+/* An absent extension has nothing to repeat. */
+static int sdrv_group_list_ok(
+    const u8* ch_msg, usz ch_len, const sdrv_group_list* l) {
+  wired_span ext;
+  if (!sdrv_find_client_ext(ch_msg, ch_len, l->type, &ext)) {
+    return 1;
+  }
+  return l->ok(wired_span_of(ext.p + 4, ext.n - 4));
+}
+
+/* RFC 9846 4.3.7 / 4.3.8: a recipient MAY abort with illegal_parameter on
+ * a duplicate supported_groups entry or a second KeyShareEntry for one
+ * group; this server does. */
+int sdrv_ch_reject_dup_groups(sdrv* s, const u8* ch_msg, usz ch_len) {
+  for (usz i = 0; i < sizeof SDRV_GROUP_LISTS / sizeof *SDRV_GROUP_LISTS; i++) {
+    if (!sdrv_group_list_ok(ch_msg, ch_len, &SDRV_GROUP_LISTS[i])) {
+      return sdrv_ch_reject(s, 47);
+    }
+  }
+  return 1;
+}

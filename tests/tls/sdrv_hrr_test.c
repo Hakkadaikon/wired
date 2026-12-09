@@ -617,7 +617,29 @@ static void test_sdrv_hrr_real_ch_legacy_version_ok(void) {
       1);
 }
 
+/* The supported_groups and key_share extension_data of ch both decode
+ * with no repeated group (RFC 9846 4.3.7 / 4.3.8). */
+static int sdrv_hrr_groups_unique_in(const u8* ch, usz n) {
+  wired_span g, k;
+  CHECK(sdrv_find_client_ext(ch, n, EXT_SUPPORTED_GROUPS, &g));
+  CHECK(sdrv_find_client_ext(ch, n, EXT_KEY_SHARE, &k));
+  return chguard_groups_unique(wired_span_of(g.p + 4, g.n - 4)) &&
+         chguard_share_groups_unique(wired_span_of(k.p + 4, k.n - 4));
+}
+
+/* RFC 9846 4.3.7 / 4.3.8: no pinned real-peer ClientHello (ngtcp2 HRR
+ * pair, picoquic, ngtcp2 AES-256, RFC 8448) repeats a group. */
+static void test_sdrv_hrr_real_ch_groups_unique(void) {
+  CHECK(sdrv_hrr_groups_unique_in(nghrrpsk_ch1, sizeof nghrrpsk_ch1));
+  CHECK(sdrv_hrr_groups_unique_in(nghrrpsk_ch2, sizeof nghrrpsk_ch2));
+  CHECK(sdrv_hrr_groups_unique_in(
+      sdrv_hrr_picoquic_ch, sizeof sdrv_hrr_picoquic_ch));
+  CHECK(sdrv_hrr_groups_unique_in(ngtcp2_aes256_ch, sizeof ngtcp2_aes256_ch));
+  CHECK(sdrv_hrr_groups_unique_in(r8448_ch, sizeof r8448_ch));
+}
+
 void test_sdrv_hrr(void) {
+  test_sdrv_hrr_real_ch_groups_unique();
   test_sdrv_hrr_ch2_legacy_version_rejected();
   test_sdrv_hrr_real_ch_legacy_version_ok();
   test_sdrv_hrr_ngtcp2_psk_resumes();
