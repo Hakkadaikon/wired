@@ -32166,6 +32166,7 @@ static void test_srvrun_hs_reason_matches_code(void) {
   CHECK(sr_hs_reason_is(0x100 + 42, "bad certificate"));
   CHECK(sr_hs_reason_is(0x100 + 51, "decrypt error"));
   CHECK(sr_hs_reason_is(0x100 + 116, "certificate required"));
+  CHECK(sr_hs_reason_is(0x100 + 117, "general error"));
   CHECK(sr_hs_reason_is(0x100 + 40, "handshake alert"));
 }
 

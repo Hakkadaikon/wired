@@ -64,6 +64,8 @@ static const struct {
     {ERR_CRYPTO_BASE + 42, "bad certificate"},
     {ERR_CRYPTO_BASE + 51, "decrypt error"},
     {ERR_CRYPTO_BASE + 116, "certificate required"},
+    /* RFC 9846 6.2: general_error(117). */
+    {ERR_CRYPTO_BASE + 117, "general error"},
 };
 
 /* The close reason phrase for a latched handshake error code. */
