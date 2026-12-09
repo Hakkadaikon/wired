@@ -4078,6 +4078,57 @@ static void test_sdrv_ch_invalid_share_illegal_parameter(void) {
   CHECK(sdrv_hrr_pending(&s) == 0);
 }
 
+/* RFC 9846 4.3.8.2: the selected group's share has the wrong length for
+ * it -- the default ClientHello with both its single group and its 32-byte
+ * share relabelled secp256r1 (65 bytes expected) is illegal_parameter, not
+ * an HRR. */
+static void test_sdrv_ch_wrong_length_share_illegal_parameter(void) {
+  sdrv s;
+  u8   ch[600];
+  usz  n = sdrv_test_ch_setup(&s, ch, sizeof ch);
+  be_put_be16(ch + SDRV_TEST_GROUPS_TYPE_OFF + 6, GROUP_SECP256R1);
+  be_put_be16(ch + SDRV_TEST_KEYSHARE_TYPE_OFF + 6, GROUP_SECP256R1);
+  CHECK(sdrv_test_ch_error(&s, ch, n) == err_crypto(47));
+  CHECK(sdrv_hrr_pending(&s) == 0);
+}
+
+/* Append a valid secp256r1 KeyShareEntry (group 2, length 2, 65-byte SEC1
+ * point = 69 bytes) after the default ClientHello's single x25519 entry
+ * (type at KEYSHARE_TYPE_OFF, entry 4+32 from +6), patching the
+ * extension, client_shares, extensions-block and handshake lengths. */
+static usz sdrv_test_ks_append_p256(u8* ch, usz n) {
+  static const usz lens[] = {2, 4};
+  usz              t = SDRV_TEST_KEYSHARE_TYPE_OFF, at = t + 6 + 36;
+  u8               priv[32];
+  for (usz i = n; i-- > at;) {
+    ch[i + 69] = ch[i];
+  }
+  be_put_be16(ch + at, GROUP_SECP256R1);
+  be_put_be16(ch + at + 2, 65);
+  CHECK(p256_keygen(priv));
+  CHECK(p256_pubkey_encode(ch + at + 4, priv));
+  for (usz i = 0; i < 2; i++) {
+    be_put_be16(ch + t + lens[i], (u16)(be_get_be16(ch + t + lens[i]) + 69));
+  }
+  be_put_be16(
+      ch + SDRV_TEST_EXTS_LEN_OFF,
+      (u16)(be_get_be16(ch + SDRV_TEST_EXTS_LEN_OFF) + 69));
+  hs_finish(ch, n + 69);
+  return n + 69;
+}
+
+/* RFC 9846 4.3.8 (8446-109): a listed x25519 share next to a usable
+ * secp256r1 share that supported_groups ([x25519]) does not list is
+ * illegal_parameter, though the x25519 share alone would be taken. */
+static void test_sdrv_ch_unlisted_usable_share_rejected(void) {
+  sdrv s;
+  u8   ch[600];
+  usz  n = sdrv_test_ch_setup(&s, ch, sizeof ch);
+  n      = sdrv_test_ks_append_p256(ch, n);
+  CHECK(sdrv_test_ch_error(&s, ch, n) == err_crypto(47));
+  CHECK(sdrv_hrr_pending(&s) == 0);
+}
+
 /* RFC 8446 Appendix E.5 (#77): 0-RTT stays off until the application
  * enables it -- the same eligible early_data offer resumes as 1-RTT, with
  * no 0-RTT keys, under the sdrv_init default. */
@@ -4756,6 +4807,8 @@ void test_sdrv(void) {
   test_sdrv_ch_group_preference_hrr();
   test_sdrv_ch_group_preference_x25519_first();
   test_sdrv_ch_invalid_share_illegal_parameter();
+  test_sdrv_ch_wrong_length_share_illegal_parameter();
+  test_sdrv_ch_unlisted_usable_share_rejected();
   test_sdrv_ch_dup_group_rejected();
   test_sdrv_raw_alpn_selected();
   test_sdrv_no_alpn_match_is_0x178();

@@ -699,11 +699,38 @@ static void test_sdrv_hrr_retry_wrong_group_rejected(void) {
   n = test_ch_add_cookie(ch2, n, sizeof ch2, s.hrr_cookie);
   CHECK(sdrv_recv_client_hello(&s, ch2, n) == 0);
   CHECK(sdrv_last_error(&s) == err_crypto(47));
+  CHECK(sdrv_hrr_pending(&s) == 0);
+}
+
+/* RFC 9846 4.3.8.2: ClientHello2 answering the secp256r1 HRR with an
+ * off-curve secp256r1 share (y's low bit flipped) is illegal_parameter. */
+static void test_sdrv_hrr_retry_off_curve_rejected(void) {
+  sdrv_hrr_fixture f;
+  sdrv             s;
+  u8               cli_priv[32], cli_pub[65], ch2[512];
+  wired_obuf       ob = obuf_of(ch2, sizeof ch2);
+  usz              n;
+  sdrv_hrr_fixture_init(&f);
+  sdrv_hrr_p256_round1(&s, &f);
+  CHECK(p256_keygen(cli_priv));
+  CHECK(p256_pubkey_encode(cli_pub, cli_priv));
+  cli_pub[64] ^= 1;
+  CHECK(tls_client_hello_group(
+      &(clienthello_group_in){
+          f.srv_random, cli_pub, wired_span_of(0, 0), wired_span_of(0, 0),
+          GROUP_SECP256R1, 65},
+      &ob));
+  n = test_ch_two_groups(ch2, ob.len, GROUP_SECP256R1, GROUP_X25519);
+  n = test_ch_add_cookie(ch2, n, sizeof ch2, s.hrr_cookie);
+  CHECK(sdrv_recv_client_hello(&s, ch2, n) == 0);
+  CHECK(sdrv_last_error(&s) == err_crypto(47));
+  CHECK(sdrv_hrr_pending(&s) == 0);
 }
 
 void test_sdrv_hrr(void) {
   test_sdrv_hrr_p256_retry_accepted();
   test_sdrv_hrr_retry_wrong_group_rejected();
+  test_sdrv_hrr_retry_off_curve_rejected();
   test_sdrv_hrr_real_ch_groups_unique();
   test_sdrv_hrr_ch2_legacy_version_rejected();
   test_sdrv_hrr_real_ch_legacy_version_ok();

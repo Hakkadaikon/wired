@@ -3,6 +3,7 @@
 static u16  sdrv_ch_wanted_group(const sdrv* s, const u8* ch_msg, usz ch_len);
 static int  sdrv_ch_may_retry(const sdrv* s, const u8* ch_msg, usz ch_len);
 static void sdrv_ch_keyshare_reject(sdrv* s);
+static int  sdrv_p256_keypair(sdrv* s);
 static int  sdrv_p256_ephemeral(sdrv* s);
 static int  sdrv_p256_share_ok(const u8* pub);
 static int  sdrv_ch_take_p256(sdrv* s, const u8* ch_msg, usz ch_len);
@@ -45,13 +46,18 @@ static void sdrv_ch_keyshare_reject(sdrv* s) {
   s->last_error = err_crypto(s->hrr_sent ? 47 : 40);
 }
 
-/* Fresh P-256 ephemeral pair into server_priv/server_pub; switches the
- * connection's ECDHE group on success (RFC 8446 4.2.8). */
+/* Fresh P-256 ephemeral pair into server_priv/server_pub. */
+static int sdrv_p256_keypair(sdrv* s) {
+  return p256_keygen(s->server_priv) &&
+         p256_pubkey_encode(s->server_pub, s->server_priv);
+}
+
+/* The ephemeral pair drawn; switches the connection's ECDHE group on
+ * success. A local failure (RNG) is internal_error (alert 80), not the
+ * client's fault. */
 static int sdrv_p256_ephemeral(sdrv* s) {
-  if (!p256_keygen(s->server_priv)) {
-    return 0;
-  }
-  if (!p256_pubkey_encode(s->server_pub, s->server_priv)) {
+  if (!sdrv_p256_keypair(s)) {
+    s->last_error = err_crypto(80);
     return 0;
   }
   s->group = GROUP_SECP256R1;
@@ -59,8 +65,8 @@ static int sdrv_p256_ephemeral(sdrv* s) {
 }
 
 /* The taken share must be a real SEC1 uncompressed on-curve point -- a
- * wrong-length or off-curve "secp256r1" share is not a usable offer (the
- * HRR/reject path handles it instead). */
+ * wrong-length or off-curve secp256r1 share is illegal_parameter
+ * (sdrv_ch_share_bad), never an HRR. */
 static int sdrv_p256_share_ok(const u8* pub) {
   ec_point p;
   return p256_pubkey_decode(pub, &p);
@@ -68,7 +74,8 @@ static int sdrv_p256_share_ok(const u8* pub) {
 
 /* RFC 9846 4.3.8.2: take the client's secp256r1 share (kwik offers ONLY
  * P-256) and switch this connection's ECDHE to P-256 with a fresh
- * ephemeral pair; 0 if the share is not a valid SEC1 uncompressed point. */
+ * ephemeral pair; 0 if the share is not a valid SEC1 uncompressed point,
+ * or (last_error internal_error) the server's pair cannot be drawn. */
 static int sdrv_ch_take_p256(sdrv* s, const u8* ch_msg, usz ch_len) {
   if (!sdrv_take_client_keyshare(
           ch_msg, ch_len, GROUP_SECP256R1, s->client_pub)) {
@@ -149,11 +156,14 @@ static int sdrv_ch_share_taken(sdrv* s, const u8* ch_msg, usz ch_len) {
 }
 
 /* RFC 9846 4.3.8.2: the selected group's share is listed but invalid --
- * illegal_parameter, never an HRR. */
+ * illegal_parameter, never an HRR -- unless the take already recorded a
+ * local failure (internal_error from sdrv_p256_ephemeral). */
 static int sdrv_ch_share_bad(sdrv* s, const u8* ch_msg, usz ch_len) {
   (void)ch_msg;
   (void)ch_len;
-  s->last_error = err_crypto(47);
+  if (s->last_error == 0) {
+    s->last_error = err_crypto(47);
+  }
   return 0;
 }
 
