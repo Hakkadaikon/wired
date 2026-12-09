@@ -341,6 +341,13 @@ class CsrcTest(unittest.TestCase):
             self.check("197", {CSRC.format("197"): page}).verdict, "unreachable"
         )
 
+    def test_title_naming_a_longer_version_is_unreachable(self):
+        page = b'<meta name="dcterms.title" content="FIPS 186-45, Digital Signature" />'
+        rev = b'<meta name="dcterms.title" content="FIPS 186-4 Rev. 1, Digital" />'
+        for title in (page, rev):
+            row = self.check("186-4", {CSRC.format("186-4"): title})
+            self.assertEqual(row.verdict, "unreachable")
+
     def test_withdrawn_without_successor(self):
         page = b'<meta name="dcterms.title" content="FIPS 46-3 (Withdrawn), DES" />'
         row = self.check("46-3", {CSRC.format("46-3"): page})

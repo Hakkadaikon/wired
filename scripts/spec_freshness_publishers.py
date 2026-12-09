@@ -117,9 +117,14 @@ def _rfc(spec, fetch, link):
 
 def _title(spec, page):
     title = TITLE.search(page)
-    if not title or spec.version not in title[1]:  # a redesign must not read current
+    if not title or not _names(title[1], spec.version):  # a redesign is not current
         raise ValueError("no dcterms.title naming " + spec.version)
     return title[1]
+
+
+def _names(title, version):
+    """The title names exactly this version: not 186-45, not 800-56A Rev. 3."""
+    return re.search(re.escape(version) + r"(?![\w-]| Rev)", title) is not None
 
 
 def _revision(href):
