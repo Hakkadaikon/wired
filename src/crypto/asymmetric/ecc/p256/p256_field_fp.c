@@ -1,4 +1,8 @@
+#include "common/bytes/util/bytes.h"
 #include "crypto/asymmetric/ecc/p256/p256_field_impl.h"
+
+/* FIPS 186-5 6.4.1 step 10: k and k^-1 (and values derived from k or d)
+ * are destroyed. */
 
 static void mont_from(p256_fe r, const p256_fe a, const mont* mont);
 static void mont_sqr4(p256_fe acc, const mont* mont);
@@ -45,6 +49,9 @@ void mont_inv(p256_fe r, const p256_fe a, const mont* mont) {
     mont_mul(acc, (fpab){acc, tbl[(e[w / 16] >> ((w & 15) * 4)) & 15]}, mont);
   }
   mont_from(r, acc, mont); /* back from Montgomery form */
+  bytes_wipe(e, sizeof e);
+  bytes_wipe(acc, sizeof acc);
+  bytes_wipe(tbl, sizeof tbl);
 }
 
 /* r <- r^(2^k): k in-place Solinas squarings. */

@@ -1,9 +1,12 @@
 #include "crypto/asymmetric/ecc/p256sign/rfc6979.h"
 
+#include "common/bytes/util/bytes.h"
 #include "crypto/asymmetric/ecc/p256/p256_field.h"
 #include "crypto/symmetric/hash/hash/hmac.h"
 
 /* RFC 6979 Section 3.2 for P-256 / SHA-256 (hlen == qlen == 256 bits). */
+/* FIPS 186-5 6.4.1 step 10: k and k^-1 (and values derived from k or d)
+ * are destroyed. */
 
 static void p256sign_copy(u8* dst, const u8* src, usz n) {
   for (usz i = 0; i < n; i++) {
@@ -43,6 +46,7 @@ static void ps_mix(
   usz n = ps_build_seed(msg, v, sep, priv, hred);
   hmac_sha256(wired_span_of(k, 32), wired_span_of(msg, n), k);
   hmac_sha256(wired_span_of(k, 32), wired_span_of(v, 32), v);
+  bytes_wipe(msg, sizeof msg);
 }
 
 /* 1 if 1 <= cand < n (in range as a nonce). The test is constant-time and
@@ -64,6 +68,7 @@ static void ps_advance(u8 k[32], u8 v[32]) {
   msg[32] = 0x00;
   hmac_sha256(wired_span_of(k, 32), wired_span_of(msg, 33), k);
   hmac_sha256(wired_span_of(k, 32), wired_span_of(v, 32), v);
+  bytes_wipe(msg, sizeof msg);
 }
 
 /* 1 if v is both in [1,n-1] and accepted by the caller's suitability check
@@ -112,6 +117,9 @@ void p256sign_k_retry(
   ps_mix(k, v, 0x00, priv, hred);
   ps_mix(k, v, 0x01, priv, hred);
   ps_gen_candidate(k, v, out, ok, ctx);
+  bytes_wipe(k, sizeof k);
+  bytes_wipe(v, sizeof v);
+  bytes_wipe(hred, sizeof hred);
 }
 
 void p256sign_k(const u8 priv[32], const u8 hash[32], u8 out[32]) {

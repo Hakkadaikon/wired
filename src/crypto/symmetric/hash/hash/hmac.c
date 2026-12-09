@@ -32,6 +32,7 @@ static void feed_pad(sha256_ctx* s, const u8 kb[SHA256_BLOCK], u8 pad) {
     b[i] = kb[i] ^ pad;
   }
   sha256_update(s, b, SHA256_BLOCK);
+  bytes_wipe(b, sizeof b);
 }
 
 /* inner = H((K^ipad) || msg) */
@@ -54,6 +55,8 @@ void hmac_sha256(wired_span key, wired_span msg, u8 out[SHA256_DIGEST]) {
   feed_pad(&s, kb, 0x5c); /* outer: K^opad */
   sha256_update(&s, inner, SHA256_DIGEST);
   sha256_final(&s, out);
+  bytes_wipe(kb, sizeof kb);
+  bytes_wipe(inner, sizeof inner);
 }
 
 /* SHA-384 (FIPS 180-4 6.5) runs on the 128-byte block and the sha512_ctx;

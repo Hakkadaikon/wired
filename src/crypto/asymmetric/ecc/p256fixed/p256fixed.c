@@ -1,5 +1,10 @@
 #include "crypto/asymmetric/ecc/p256fixed/p256fixed.h"
 
+#include "common/bytes/util/bytes.h"
+
+/* FIPS 186-5 6.4.1 step 10: k and k^-1 (and values derived from k or d)
+ * are destroyed. */
+
 /* Windowed fixed-base k*G (see p256fixed.h). Accumulates in Jacobian
  * coordinates (x = X/Z^2, y = Y/Z^3, Z == 0 is infinity) so the loop needs
  * no inversion; field ops are the fast Solinas ones from p256_field.h.
@@ -48,11 +53,32 @@ static void p256fixed_select(p256_fe x, p256_fe y, const u64* row, u64 d) {
   for (usz i = 0; i < 4; i++) {
     x[i] = y[i] = 0;
   }
+  u64 m;
   for (u64 j = 0; j < 15; j++) {
-    u64 m = p256fixed_zmask(d ^ (j + 1)); /* all-ones iff d == j + 1 */
+    m = p256fixed_zmask(d ^ (j + 1)); /* all-ones iff d == j + 1 */
     p256fixed_cmov(x, row + j * 8, m);
     p256fixed_cmov(y, row + j * 8 + 4, m);
   }
+  bytes_wipe(&m, sizeof m);
+}
+
+/* H = U2 - X1 and R = S2 - Y1 for the mixed addition below. */
+static void p256fixed_madd_hr(
+    p256_fe             h,
+    p256_fe             rr,
+    const p256fixed_pt* a,
+    const p256_fe       x2,
+    const p256_fe       y2) {
+  p256_fe z1z1, u2, s2;
+  p256_fp_sqr_p(z1z1, a->jz);
+  p256_fp_mul_p(u2, x2, z1z1);
+  p256_fp_mul_p(s2, y2, a->jz);
+  p256_fp_mul_p(s2, s2, z1z1);
+  p256fixed_sub(h, u2, a->jx);
+  p256fixed_sub(rr, s2, a->jy);
+  bytes_wipe(z1z1, sizeof z1z1);
+  bytes_wipe(u2, sizeof u2);
+  bytes_wipe(s2, sizeof s2);
 }
 
 /* out = a + (x2, y2): Jacobian + affine mixed addition (a finite; the
@@ -62,13 +88,8 @@ static void p256fixed_madd(
     const p256fixed_pt* a,
     const p256_fe       x2,
     const p256_fe       y2) {
-  p256_fe z1z1, u2, s2, h, rr, hh, v, t;
-  p256_fp_sqr_p(z1z1, a->jz);
-  p256_fp_mul_p(u2, x2, z1z1);
-  p256_fp_mul_p(s2, y2, a->jz);
-  p256_fp_mul_p(s2, s2, z1z1);
-  p256fixed_sub(h, u2, a->jx);  /* H = U2 - X1 */
-  p256fixed_sub(rr, s2, a->jy); /* R = S2 - Y1 */
+  p256_fe h, rr, hh, v, t;
+  p256fixed_madd_hr(h, rr, a, x2, y2);
   p256_fp_sqr_p(hh, h);
   p256_fp_mul_p(v, a->jx, hh); /* V = X1 * H^2 */
   p256_fp_mul_p(hh, hh, h);    /* now H^3 */
@@ -81,6 +102,11 @@ static void p256fixed_madd(
   p256_fp_mul_p(v, a->jy, hh);
   p256fixed_sub(out->jy, t, v); /* Y3 = R(V - X3) - Y1*H^3 */
   p256_fp_mul_p(out->jz, a->jz, h);
+  bytes_wipe(h, sizeof h);
+  bytes_wipe(rr, sizeof rr);
+  bytes_wipe(hh, sizeof hh);
+  bytes_wipe(v, sizeof v);
+  bytes_wipe(t, sizeof t);
 }
 
 /* Nibble i of the scalar (i == 0 is least significant). */
@@ -101,24 +127,33 @@ static void p256fixed_step(p256fixed_pt* acc, const u64* row, u64 d) {
   p256fixed_pt_cmov(&nxt, &tp, ainf);               /* inf + P = P */
   p256fixed_pt_cmov(&nxt, acc, p256fixed_zmask(d)); /* d == 0: keep acc */
   *acc = nxt;
+  bytes_wipe(&nxt, sizeof nxt);
+  bytes_wipe(&tp, sizeof tp);
 }
 
 /* Jacobian -> affine; 0 if the point is infinity. Constant-time: Z == 0
  * inverts to 0 (0^(p-2) = 0), so infinity comes out as (0, 0). */
 static int p256fixed_to_affine(p256_fe x, p256_fe y, const p256fixed_pt* j) {
   p256_fe zi, zi2;
+  int     fin;
   p256_fp_inv_p(zi, j->jz);
   p256_fp_sqr_p(zi2, zi);
   p256_fp_mul_p(x, j->jx, zi2);
   p256_fp_mul_p(zi2, zi2, zi);
   p256_fp_mul_p(y, j->jy, zi2);
-  return p256_fp_is_zero(j->jz) ^ 1;
+  fin = p256_fp_is_zero(j->jz) ^ 1;
+  bytes_wipe(zi, sizeof zi);
+  bytes_wipe(zi2, sizeof zi2);
+  return fin;
 }
 
 int p256fixed_mul_g(p256_fe out_x, p256_fe out_y, const u8 scalar[32]) {
   p256fixed_pt acc = {{0}, {0}, {0}}; /* infinity */
+  int          fin;
   for (usz i = 0; i < 64; i++) {
     p256fixed_step(&acc, p256fixed_table[i], p256fixed_digit(scalar, i));
   }
-  return p256fixed_to_affine(out_x, out_y, &acc);
+  fin = p256fixed_to_affine(out_x, out_y, &acc);
+  bytes_wipe(&acc, sizeof acc);
+  return fin;
 }

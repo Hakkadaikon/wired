@@ -1,11 +1,14 @@
 #include "crypto/asymmetric/ecc/p256sign/sign.h"
 
+#include "common/bytes/util/bytes.h"
 #include "crypto/asymmetric/ecc/p256/p256_ecdhe.h"
 #include "crypto/asymmetric/ecc/p256/p256_point.h"
 #include "crypto/asymmetric/ecc/p256fixed/p256fixed.h"
 #include "crypto/asymmetric/ecc/p256sign/rfc6979.h"
 
 /* FIPS 186-4 Section 6.3. */
+/* FIPS 186-5 6.4.1 step 10: k and k^-1 (and values derived from k or d)
+ * are destroyed. */
 
 /* Counts fixed-base multiplies so a test can pin "one signature, one mul_g"
  * (the RFC 6979 suitability pass must not be recomputed by the signer). */
@@ -18,6 +21,8 @@ static int ps_compute_r(p256_fe r, const u8 kb[32]) {
   ps_mulg_count++;
   (void)p256fixed_mul_g(x, y, kb);
   p256_fp_reduce_n(r, x);
+  bytes_wipe(x, sizeof x);
+  bytes_wipe(y, sizeof y);
   return p256_fp_is_zero(r) ^ 1;
 }
 
@@ -27,6 +32,8 @@ static void ps_compute_s(p256_fe s, const u8 kb[32], const p256_fe sum) {
   p256_fp_from_be(k, kb);
   mont_inv(kinv, k, &p256_mont_n); /* k^-1 mod n, fast Montgomery */
   p256_fp_mul_n(s, (fpab){kinv, sum});
+  bytes_wipe(k, sizeof k);
+  bytes_wipe(kinv, sizeof kinv);
 }
 
 /* Low-S (RFC 6979 / BoringSSL): replace s with min(s, n - s) so s <= n/2.
@@ -61,6 +68,11 @@ static int ps_k_suitable(const u8 kb[32], void* vctx) {
   p256_fp_mul_n(rd, (fpab){c->rv, d});
   p256_fp_add(sum, (fpab){e, rd}, p256_n);
   ps_compute_s(c->sv, kb, sum);
+  bytes_wipe(e, sizeof e);
+  bytes_wipe(eh, sizeof eh);
+  bytes_wipe(d, sizeof d);
+  bytes_wipe(rd, sizeof rd);
+  bytes_wipe(sum, sizeof sum);
   return rok & (p256_fp_is_zero(c->sv) ^ 1);
 }
 
@@ -81,5 +93,6 @@ int p256sign_sign(const u8 priv[32], const u8 hash[32], u8 r[32], u8 s[32]) {
   /* (r, s) is the published signature: public by design. */
   p256_ct_public(r, 32);
   p256_ct_public(s, 32);
+  bytes_wipe(kb, sizeof kb);
   return 1;
 }
