@@ -30,7 +30,7 @@ static void cv_th(u8 th[32]) {
   }
 }
 
-/* RFC 8446 4.4.3 signed content: 64*0x20 + ctx + 0x00 + hash. */
+/* RFC 9846 4.5.2 signed content: 64*0x20 + ctx + 0x00 + hash. */
 static void test_cvecdsa_signed_content(void) {
   u8 th[32], c[130];
   cv_th(th);

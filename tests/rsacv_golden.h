@@ -7,7 +7,7 @@
  *   rsacv_cert: self-signed sha256WithRSAEncryption cert, CN=rsa.example
  *   rsacv_th:   SHA-256("wired pss cv transcript") as the transcript hash
  *   rsacv_pss_sig:  RSASSA-PSS (SHA-256, MGF1-SHA-256, saltLen=32) over the
- *                   RFC 8446 4.4.3 content built from rsacv_th
+ *                   RFC 9846 4.5.2 content built from rsacv_th
  *   rsacv_pkcs1_sig: PKCS#1 v1.5 signature over the same content digest
  *                    (negative control: must NOT verify as scheme 0x0804)
  * The PSS signature round-trips through "openssl pkeyutl -verify". */

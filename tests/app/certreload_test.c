@@ -394,7 +394,7 @@ static void test_certreload_missing_pem_block_fails(void) {
 
 /* RFC 7468 5: a combined cert.pem (certificate, then its private key) loads
  * the certificate alone -- the key block is never taken into the chain the
- * server sends (RFC 8446 4.4.2). */
+ * server sends (RFC 9846 4.5.1). */
 static void test_certreload_combined_pem_chain_excludes_key(void) {
   static const char both[] = CRT_PEM_LEAF CRT_PEM_KEY;
   wired_certreload_store                  store;

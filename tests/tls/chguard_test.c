@@ -12,7 +12,7 @@ static usz chg_put_tlv(u8* buf, usz off, unsigned type, const u8* data, usz n) {
   return off + 4 + n;
 }
 
-/* RFC 8446 4.2: "There MUST NOT be more than one extension of the same
+/* RFC 9846 4.3: "There MUST NOT be more than one extension of the same
  * type in a given extension block." Two distinct types pass; a repeated
  * type is rejected. */
 static void test_chguard_rejects_duplicate_extension(void) {
@@ -41,7 +41,7 @@ static void test_chguard_rejects_malformed_tlv(void) {
   CHECK(chguard_ch_legal_exts(wired_span_of(buf, 6)) == 0);
 }
 
-/* RFC 8446 4.2: an extension_type this SDK recognizes but that is not
+/* RFC 9846 4.3: an extension_type this SDK recognizes but that is not
  * specified for ClientHello (oid_filters, 48) is CH-illegal; every other
  * recognized type is ignored (never rejected here). */
 static void test_chguard_rejects_oid_filters_in_ch(void) {
@@ -56,7 +56,7 @@ static void test_chguard_rejects_oid_filters_in_ch(void) {
 }
 
 /* An extension_type this SDK does not special-case is skipped by its
- * declared length rather than rejected (RFC 8446 4.2/4.1.2's "ignore
+ * declared length rather than rejected (RFC 9846 4.3/4.2.2's "ignore
  * unknown extensions"). */
 static void test_chguard_unknown_ext_ignored(void) {
   u8  buf[32];
@@ -66,13 +66,13 @@ static void test_chguard_unknown_ext_ignored(void) {
   CHECK(chguard_no_dup_ext(wired_span_of(buf, w)) == 1);
 }
 
-/* RFC 8446 4.2: trailing bytes too short for a type(2)+len(2) header. */
+/* RFC 9846 4.3: trailing bytes too short for a type(2)+len(2) header. */
 static void test_chguard_short_header(void) {
   static const u8 b[3] = {0x00, 0x10, 0x00};
   CHECK(chguard_no_dup_ext(wired_span_of(b, 3)) == 0);
 }
 
-/* RFC 8446 9.2 truth table (has_psk, found_sig_algs, found_groups):
+/* RFC 9846 9.2 truth table (has_psk, found_sig_algs, found_groups):
  * without a PSK both extensions are required; with one, neither is here --
  * sig_algs is judged after the PSK decision, the key_share/groups pairing
  * by its own gate. */
@@ -87,7 +87,7 @@ static void test_chguard_require_algs_table(void) {
   CHECK(chguard_require_algs(1, 1, 1) == 1);
 }
 
-/* RFC 8446 4.2.9 truth table (has_psk, has_modes): only pre_shared_key
+/* RFC 9846 4.3.9 truth table (has_psk, has_modes): only pre_shared_key
  * WITHOUT the psk_key_exchange_modes extension violates the gate. */
 static void test_chguard_psk_modes_ok_table(void) {
   CHECK(chguard_psk_modes_ok(0, 0) == 1);

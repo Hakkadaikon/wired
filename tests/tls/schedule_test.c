@@ -129,7 +129,7 @@ static void test_schedule_v2_labels(void) {
   CHECK(differ); /* "quicv2 hp" != "quic hp" expansion */
 }
 
-/* RFC 8446 7.1: Derive-Secret reports an HKDF-Expand-Label failure (a
+/* RFC 9846 7.1: Derive-Secret reports an HKDF-Expand-Label failure (a
  * label past the 64-byte wire limit) instead of leaving out uninitialized
  * -- the result is 0 and out is all zero, and tls_exporter_suite carries
  * that 0 through rather than exporting from garbage. */
@@ -161,7 +161,7 @@ static void test_tls_derive_secret_propagates_expand_failure(void) {
           wired_mspan_of(okm, sizeof(okm))) == 0);
 }
 
-/* RFC 8446 E.1.15 / 7.5: TLS-Exporter output is computationally
+/* RFC 9846 F.1.4 / 7.5: TLS-Exporter output is computationally
  * independent across distinct labels/contexts (each re-derives its own
  * Derive-Secret(...,label,"") before HKDF-Expand-Label), and matches the
  * full HKDF_PRK width. */

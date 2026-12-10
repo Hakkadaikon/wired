@@ -69,7 +69,7 @@ static usz sni_check_patched_ch(u8* buf, usz cap, usz at, u8 v) {
   return w;
 }
 
-/* RFC 6066 3 / RFC 8446 6.2: a present but unparseable server_name (here an
+/* RFC 6066 3 / RFC 9846 6.2: a present but unparseable server_name (here an
  * empty HostName followed by a stray byte, or an unknown name_type) is
  * MALFORMED, not ABSENT -- the handshake must not go on as if no SNI. */
 static void test_sni_check_malformed(void) {

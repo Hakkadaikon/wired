@@ -1,6 +1,6 @@
 #include "test.h"
 
-/* RFC 8446 7.1 / RFC 9001 5.1 key schedule under TLS_AES_256_GCM_SHA384.
+/* RFC 9846 7.1 / RFC 9001 5.1 key schedule under TLS_AES_256_GCM_SHA384.
  * No official SHA-384 QUIC vector exists, so every expected value below was
  * computed with an independent Python hashlib/hmac HKDF (whose SHA-256 form
  * reproduces RFC 9001 A.1's client_initial_secret c00cf151...7aea).

@@ -5,7 +5,7 @@
  * same unity TU.
  *
  * Test list:
- * - exporter: equals RFC 8446 7.5 TLS-Exporter("EXPORTER-WebTransport",
+ * - exporter: equals RFC 9846 7.5 TLS-Exporter("EXPORTER-WebTransport",
  *   hand-serialized Exporter Context) over the live connection's secret;
  *   two sessions differ; SHA-384 suite uses SHA-384; no secret / no
  *   connection -> 0; label over 255 -> 0.
@@ -32,7 +32,7 @@
 
 static srvrun_cfg g_wtf_cfg;
 
-/* RFC 8446 7.5 composed by hand over suite's hash: Derive-Secret(secret,
+/* RFC 9846 7.5 composed by hand over suite's hash: Derive-Secret(secret,
  * label, "") then HKDF-Expand-Label(.., "exporter", Hash(ctx), out.n). */
 static void wtf_ref_exporter(
     u16 suite, const u8* secret, wired_span ctx, wired_mspan out) {
@@ -80,7 +80,7 @@ static void test_srvrun_wt_exporter_matches_tls_exporter(void) {
   CHECK(ct_diffn(got, other, sizeof got) != 0);
 }
 
-/* TLS_AES_256_GCM_SHA384 runs the exporter over SHA-384 (RFC 8446 7.1). */
+/* TLS_AES_256_GCM_SHA384 runs the exporter over SHA-384 (RFC 9846 7.1). */
 static void test_srvrun_wt_exporter_sha384_suite(void) {
   struct lp_fix f;
   wired_obuf    ob = {0};

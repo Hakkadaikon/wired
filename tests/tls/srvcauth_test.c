@@ -20,7 +20,7 @@
 #include "transport/conn/pnspace/crypto_stream/crypto_tx.h"
 #include "transport/packet/build/hspkt/onertt.h"
 
-/* RFC 8446 4.3.2 / 4.4.2 / 4.4.3 / 4.4.4, RFC 9001 4.4: server-side client
+/* RFC 9846 4.4.2 / 4.5.1 / 4.5.2 / 4.5.3, RFC 9001 4.4: server-side client
  * certificate authentication driven by buffer injection. The client side
  * keeps its own transcript and builds its Certificate, CertificateVerify
  * (signed with the client context string) and Finished independently of
@@ -114,7 +114,7 @@ static void mtlsf_start(mtls_fix* f, int mode, u16 suite) {
   mtlsf_add(f, f->flight, fl_ob.len);
 }
 
-/* RFC 8446 7.1: the client (c) or server (s) handshake traffic secret. */
+/* RFC 9846 7.1: the client (c) or server (s) handshake traffic secret. */
 static void mtlsf_traffic(const mtls_fix* f, const char* label, u8* out) {
   const u8*        hs;
   derive_secret_in d;
@@ -132,7 +132,7 @@ static void mtls_put24(u8* p, usz v) {
   p[2] = (u8)v;
 }
 
-/* RFC 8446 4.4.2: a client Certificate with an empty context and certs[0..n)
+/* RFC 9846 4.5.1: a client Certificate with an empty context and certs[0..n)
  * (n may be 0), each entry without extensions. */
 static usz mtls_cert_msg(const wired_span* certs, usz n, u8* out) {
   usz off = 8;
@@ -150,7 +150,7 @@ static usz mtls_cert_msg(const wired_span* certs, usz n, u8* out) {
   return off;
 }
 
-/* RFC 8446 4.4.3: a client CertificateVerify by mtlsg_leaf_priv over the
+/* RFC 9846 4.5.2: a client CertificateVerify by mtlsg_leaf_priv over the
  * client transcript so far, under the client (1) or server (0) context. */
 static usz mtls_cv_msg(const mtls_fix* f, u16 scheme, int client, u8* out) {
   static const char* ctx[2] = {
@@ -175,7 +175,7 @@ static usz mtls_cv_msg(const mtls_fix* f, u16 scheme, int client, u8* out) {
   return dl + 8;
 }
 
-/* RFC 8446 4.4.4: the client Finished over the client transcript so far. */
+/* RFC 9846 4.5.3: the client Finished over the client transcript so far. */
 static usz mtls_fin_msg(const mtls_fix* f, u8* out) {
   u8         ct[48], th[48];
   wired_obuf ob = obuf_of(out, 64);
@@ -257,7 +257,7 @@ static int mtls_no_peer(const wired_server* s) {
   return wired_server_peer_cert(s, &p) == 0;
 }
 
-/* RFC 8446 4.3.2: optional/required send EE, CertificateRequest, Certificate,
+/* RFC 9846 4.4.2: optional/required send EE, CertificateRequest, Certificate,
  * CertificateVerify, Finished and then wait for the client Certificate. */
 static void test_srvcauth_flight_has_certreq(void) {
   static const u8  want[]  = {8, 13, 11, 15, 20};
@@ -274,7 +274,7 @@ static void test_srvcauth_flight_has_certreq(void) {
   }
 }
 
-/* RFC 8446 4.3.2: the CertificateRequest right after EncryptedExtensions,
+/* RFC 9846 4.4.2: the CertificateRequest right after EncryptedExtensions,
  * empty context, signature_algorithms exactly 0x0403 0x0804 0x0807 -- hand
  * encoded: type 0d, length 15 = context<1>(1) + extensions<2>(2) + ext
  * header(4) + list<2>(2) + 3 schemes(6). The server Finished covers it. */
@@ -312,7 +312,7 @@ static void test_srvcauth_off_flight_unchanged(void) {
   CHECK(mtls_no_peer(&f.s));
 }
 
-/* RFC 8446 4.6.1 / 4.4: with client auth on, no NewSessionTicket is owed
+/* RFC 9846 4.7.1 / 4.5: with client auth on, no NewSessionTicket is owed
  * even to a client that offered psk_dhe_ke (a resumption would carry no
  * client identity); the OFF row is the control that the same server with a
  * ticket key does issue one. */
@@ -400,7 +400,7 @@ static void test_srvcauth_coalesced_messages(void) {
   CHECK(mtls_peer_is(&f.s, mtlsg_leaf_ok, sizeof mtlsg_leaf_ok));
 }
 
-/* RFC 8446 4.4.2.4: optional mode takes an empty Certificate and then a
+/* RFC 9846 4.5.1.3: optional mode takes an empty Certificate and then a
  * valid Finished as an unauthenticated client. */
 static void test_srvcauth_optional_empty_unauth(void) {
   mtls_fix f;
@@ -411,7 +411,7 @@ static void test_srvcauth_optional_empty_unauth(void) {
   CHECK(mtls_no_peer(&f.s));
 }
 
-/* RFC 8446 4.4.2.4: required mode refuses an empty Certificate with
+/* RFC 9846 4.5.1.3: required mode refuses an empty Certificate with
  * certificate_required (116 -> CRYPTO_ERROR 0x0174). */
 static void test_srvcauth_required_empty_rejected(void) {
   mtls_fix f;
@@ -436,7 +436,7 @@ static int mtls_chain_rejected(int mode, const wired_span* c, usz n) {
   return mtls_cert_rejected(mode, m, mtls_cert_msg(c, n, m), 42);
 }
 
-/* RFC 8446 4.4.2 / 4.4.2.4, RFC 5280 6.1: every unacceptable chain is
+/* RFC 9846 4.5.1 / 4.5.1.3, RFC 5280 6.1: every unacceptable chain is
  * bad_certificate (42); a malformed message decode_error (50), a non-empty
  * context illegal_parameter (47), an entry extension
  * unsupported_extension (110). */
@@ -469,7 +469,7 @@ static void test_srvcauth_cert_rejects(void) {
   n = mtls_cert_msg(xtra, 1, m);
   mtls_put24(m + 5, n - 8 + 1);
   CHECK(mtls_cert_rejected(req, m, n, 50));
-  /* a byte after the certificate_list (RFC 8446 6.2) */
+  /* a byte after the certificate_list (RFC 9846 6.2) */
   n    = mtls_cert_msg(xtra, 1, m);
   m[n] = 0;
   mtls_put24(m + 1, n + 1 - 4);
@@ -561,7 +561,7 @@ static int mtls_cv_rejected(
          !wired_server_is_confirmed(&f.s);
 }
 
-/* RFC 8446 4.4.3: a signature that does not verify, the server context,
+/* RFC 9846 4.5.2: a signature that does not verify, the server context,
  * or a scheme the leaf key cannot use is decrypt_error (51); a scheme the
  * CertificateRequest did not list illegal_parameter (47); a truncated
  * message decode_error (50). */
@@ -573,7 +573,7 @@ static void test_srvcauth_cv_rejects(void) {
   CHECK(mtls_cv_rejected(0x0403, 1, mtls_overrun, 50));
 }
 
-/* RFC 8446 4.4.4: a Finished that does not cover the client Certificate and
+/* RFC 9846 4.5.3: a Finished that does not cover the client Certificate and
  * CertificateVerify correctly is decrypt_error, and no identity leaks. */
 static void test_srvcauth_bad_finished(void) {
   mtls_fix f;
@@ -618,7 +618,7 @@ static int mtls_send_type(mtls_fix* f, u8 type) {
   return mtlsf_send(f, m, mtls_fin_msg(f, m));
 }
 
-/* RFC 8446 4 / A.2: every (wait state, message) pair outside the expected
+/* RFC 9846 4 / A.2: every (wait state, message) pair outside the expected
  * order is unexpected_message (10 -> 0x010a). */
 static void test_srvcauth_unexpected_matrix(void) {
   static const struct {
@@ -643,7 +643,7 @@ static void test_srvcauth_unexpected_matrix(void) {
 
 /* A client 1-RTT PING (pn 0, RFC 9000 19.2) sealed under the client
  * application keys a client derives once it has the server Finished
- * (RFC 8446 7.1: over CH..server Finished), from a copy of the server's
+ * (RFC 9846 7.1: over CH..server Finished), from a copy of the server's
  * schedule -- so the packet is genuine before the server is confirmed. */
 static usz mtls_onertt_ping(const mtls_fix* f, u8* pkt, usz cap) {
   static const u8     ping[1] = {0x01};
@@ -689,7 +689,7 @@ static int mtls_onertt_opened(mtls_fix* f) {
   return mtls_onertt_offer(f, pkt, n);
 }
 
-/* RFC 9001 5.7 / RFC 8446 4.4.4: a genuine client 1-RTT packet is not
+/* RFC 9001 5.7 / RFC 9846 4.5.3: a genuine client 1-RTT packet is not
  * opened (so nothing in it is processed or acknowledged) while the server
  * waits for the client Certificate, CertificateVerify or Finished. */
 static void test_srvcauth_onertt_gated(void) {
@@ -713,7 +713,7 @@ static void test_srvcauth_onertt_after_confirm(void) {
   CHECK(mtls_onertt_offer(&f, pkt, n) == 1);
 }
 
-/* RFC 8446 4.4.4: verified Certificate and CertificateVerify are not yet
+/* RFC 9846 4.5.3: verified Certificate and CertificateVerify are not yet
  * an identity before the client Finished. */
 static void test_srvcauth_identity_before_confirm(void) {
   mtls_fix f;
@@ -721,7 +721,7 @@ static void test_srvcauth_identity_before_confirm(void) {
   CHECK(mtls_no_peer(&f.s));
 }
 
-/* RFC 8446 6.2: after an abort no handshake message or 1-RTT packet is
+/* RFC 9846 6.2: after an abort no handshake message or 1-RTT packet is
  * processed and the latched close reason stays. */
 static void test_srvcauth_nothing_after_abort(void) {
   mtls_fix   f;
@@ -735,7 +735,7 @@ static void test_srvcauth_nothing_after_abort(void) {
   CHECK(wired_server_is_confirmed(&f.s) == 0);
 }
 
-/* RFC 8446 4.4.2.4 fail closed: client auth needs a trust store. */
+/* RFC 9846 4.5.1.3 fail closed: client auth needs a trust store. */
 static void test_srvcauth_requires_trust_store(void) {
   sdrv         d;
   castore      ca;
@@ -796,7 +796,7 @@ typedef struct {
    err,                              \
    cert}
 
-/* RFC 8446 4.3.2 / RFC 9001 4.4: EE, CertificateRequest (the only one),
+/* RFC 9846 4.4.2 / RFC 9001 4.4: EE, CertificateRequest (the only one),
  * Certificate, CertificateVerify, Finished. */
 static const u8 ngca_flight_types[] = {8, 13, 11, 15, 20};
 
@@ -847,7 +847,7 @@ static void ngca_start(mtls_fix* f, const ngca_case* c) {
   f->hs_off              = 0;
 }
 
-/* RFC 8446 4.4.2 / 4.4.2.4 / 4.4.3 / 4.4.4, RFC 9001 4.4 against a real
+/* RFC 9846 4.5.1 / 4.5.1.3 / 4.5.2 / 4.5.3, RFC 9001 4.4 against a real
  * peer: ngtcp2's Certificate and CertificateVerify (one CRYPTO frame), then
  * its Finished, go through the server driver in REQUIRED and OPTIONAL mode
  * -- with a certificate it is authenticated (identity = the leaf it sent)

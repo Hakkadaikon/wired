@@ -39,9 +39,9 @@ static void test_ticket_roundtrip(void) {
   CHECK(out.issued_at == in.issued_at);
   CHECK(out.lifetime_secs == in.lifetime_secs);
   CHECK(out.age_add == in.age_add);
-  CHECK(out.alpn == in.alpn); /* RFC 8446 4.2.10: ALPN recorded */
-  CHECK(out.ticket_nonce == in.ticket_nonce); /* RFC 8446 4.6.1 */
-  CHECK(out.origin_at == in.origin_at);       /* RFC 8446 4.6.1 */
+  CHECK(out.alpn == in.alpn); /* RFC 9846 4.3.10: ALPN recorded */
+  CHECK(out.ticket_nonce == in.ticket_nonce); /* RFC 9846 4.7.1 */
+  CHECK(out.origin_at == in.origin_at);       /* RFC 9846 4.7.1 */
   CHECK(out.version == in.version);           /* RFC 9369 5 */
   for (usz i = 0; i < STP_REMEMBERED_N; i++) {
     CHECK(out.tp[i] == in.tp[i]); /* RFC 9000 7.4.1 */
@@ -103,7 +103,7 @@ static void test_ticket_nonce_varies(void) {
 
 /* ticket_open requires in.n == TICKET_SEALED_LEN exactly: neither a
  * truncated nor an over-length blob is accepted, before any AEAD open is
- * attempted (RFC 8446 4.6.1 -- no attacker-controlled length ever drives
+ * attempted (RFC 9846 4.7.1 -- no attacker-controlled length ever drives
  * the memory-copy path). */
 static void test_ticket_open_wrong_length_rejected(void) {
   u8 key[TICKET_KEY_LEN];

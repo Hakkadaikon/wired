@@ -1,4 +1,4 @@
-/* libFuzzer harness for the TLS 1.3 client over TCP (tlsc, RFC 8446):
+/* libFuzzer harness for the TLS 1.3 client over TCP (tlsc, RFC 9846):
  * a client started with the fixed seed 0..63 for nip05.test, trusting
  * the test root of tests/tlsc_openssl_golden.h, takes the input as the
  * server's byte stream, tlsc_room at a time, until its state is final.

@@ -1,7 +1,7 @@
-/* libFuzzer harness for TLS 1.3 handshake-message parsing (RFC 8446 4,
+/* libFuzzer harness for TLS 1.3 handshake-message parsing (RFC 9846 4,
  * as profiled by RFC 9001): the message framing (type + 24-bit length),
  * the ServerHello / Certificate / CertificateVerify / NewSessionTicket
- * parsers, the key_share extension decoders (RFC 8446 4.2.8), and the
+ * parsers, the key_share extension decoders (RFC 9846 4.3.8), and the
  * ClientHello-side extension scanners (SNI, ALPN, legacy fields,
  * pre_shared_key, psk_key_exchange_modes). Hosted build only — mirrors
  * tests/run.c's unity-include style, but this file itself may use the
@@ -50,7 +50,7 @@
 #include "tls/handshake/core/tls/sni.c"
 #include "tls/keys/ticket/ticket.c"
 
-/* RFC 8446 4: message framing on the raw input. */
+/* RFC 9846 4: message framing on the raw input. */
 static void fuzz_framing(const u8* buf, usz n) {
   usz msg_len;
   hs_message_ready(buf, n, &msg_len);

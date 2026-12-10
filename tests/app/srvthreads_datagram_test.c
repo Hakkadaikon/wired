@@ -401,7 +401,7 @@ static int sdt_do_initial(
  *
  * ponytail-adjacent finding, not a fix: tlsdriver_recv_crypto (src/tls/
  * handshake/core/tlsdriver/tlsdriver.c) derives Handshake traffic keys using
- * ONLY the just-received message as the RFC 8446 7.1 Transcript-Hash input,
+ * ONLY the just-received message as the RFC 9846 7.1 Transcript-Hash input,
  * never folding in the ClientHello (or EncryptedExtensions). Every existing
  * unit test pairs two tlsdriver instances that both make this same
  * substitution, so it cancels out and looks correct there; it only surfaces
@@ -447,7 +447,7 @@ static int sdt_feed_serverhello(struct sdt_client* cx, wired_span tls) {
   return tlsdriver_recv_crypto(&cx->c.tls, cframe, cb.len);
 }
 
-/* RFC 8446 7.1: client_/server_handshake_traffic_secret only need
+/* RFC 9846 7.1: client_/server_handshake_traffic_secret only need
  * Transcript-Hash(ClientHello..ServerHello) -- EncryptedExtensions is not
  * part of this input, so the Handshake AEAD keys can (and must) be corrected
  * here, before the Handshake packet carrying EE is even opened. */
@@ -491,7 +491,7 @@ static int sdt_open_initial(struct sdt_client* cx, u8* pkt, usz len) {
   return sdt_rederive_hs_keys(cx);
 }
 
-/* RFC 8446 4.4.1: fold the server's whole decrypted Handshake flight (EE,
+/* RFC 9846 4.1: fold the server's whole decrypted Handshake flight (EE,
  * Certificate, CertificateVerify, Finished -- one CRYPTO frame for this SDK's
  * identity) onto CH||SH; our Finished and the application secrets both hash
  * the transcript through the server Finished. This peer does not
@@ -511,7 +511,7 @@ static int sdt_open_handshake(struct sdt_client* cx, u8* pkt, usz len) {
   return 1;
 }
 
-/* RFC 8446 4.4.4 / 7.1: our Finished, keyed by client_handshake_traffic_
+/* RFC 9846 4.5.3 / 7.1: our Finished, keyed by client_handshake_traffic_
  * secret (Derive-Secret over CH||SH), over Transcript-Hash(CH..server
  * Finished). Returns the message length, 0 if shared is not ready. */
 static usz sdt_build_finished(struct sdt_client* cx, u8* out, usz cap) {
@@ -653,7 +653,7 @@ static int sdt_wait_hs_done(struct sdt_client* cx) {
 
 /* Everything up through the server's Finished: Initial exchange, ServerHello,
  * the Handshake flight (EE/Cert/CertVerify/Finished), then our own 1-RTT key
- * derivation (RFC 8446 4.4.4: legal as soon as the server's Finished
+ * derivation (RFC 9846 4.5.3: legal as soon as the server's Finished
  * verifies) and our own Finished sent back. */
 /* Initial exchange through opening the Handshake flight (EE/Cert/
  * CertVerify/Finished) -- the receive half of sdt_handshake_to_finished. */
@@ -671,7 +671,7 @@ static int sdt_recv_accept_flight(struct sdt_client* cx) {
   return sdt_open_handshake(cx, hs_reply, hlen);
 }
 
-/* Our own 1-RTT key derivation (RFC 8446 4.4.4: legal as soon as the
+/* Our own 1-RTT key derivation (RFC 9846 4.5.3: legal as soon as the
  * server's Finished verifies) and our own Finished sent back -- the send
  * half of sdt_handshake_to_finished. 1-RTT keys must be derived before
  * sdt_wait_hs_done, whose reply IS a 1-RTT packet (derive, then confirm,

@@ -28,7 +28,7 @@ static void srvfint_sdrv_init(sdrv* s) {
   }
 }
 
-/* RFC 8446 9.1 / 4.4.1 / 4.4.4 against a real peer: the ngtcp2 ClientHello
+/* RFC 9846 9.1 / 4.1 / 4.5.3 against a real peer: the ngtcp2 ClientHello
  * offering only TLS_AES_256_GCM_SHA384 goes through the server driver, which
  * selects 0x1302; the captured ServerHello and server flight are then folded
  * into the driver's own transcript, and ngtcp2's Finished verifies under

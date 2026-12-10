@@ -27,7 +27,7 @@ static u32 nst_wire_age_add(const u8* out) {
 }
 
 /* The encoded message starts with the NewSessionTicket handshake type and a
- * self-consistent 24-bit length (RFC 8446 4 handshake framing). */
+ * self-consistent 24-bit length (RFC 9846 4 handshake framing). */
 static void test_nst_header(void) {
   u8     key[TICKET_KEY_LEN];
   ticket t = nst_sample_ticket();
@@ -50,7 +50,7 @@ static void test_nst_no_room(void) {
   CHECK(tls_new_session_ticket_encode(out, sizeof out, &t, key, 0) == 0);
 }
 
-/* RFC 8446 4.2.10 / RFC 9001 4.6.1: max_early_data_size != 0 appends the
+/* RFC 9846 4.3.10 / RFC 9001 4.6.1: max_early_data_size != 0 appends the
  * early_data extension (type 0x002a, 4-byte body) after the fixed prefix;
  * tlsext_early_data_nst_parse recovers the same value from the
  * extensions block. QUIC always advertises 0xffffffff here (RFC 9001 4.6.1 --
@@ -111,7 +111,7 @@ static void test_nst_roundtrip(void) {
   for (usz i = 0; i < TICKET_SECRET_LEN; i++) {
     CHECK(opened.secret[i] == t.secret[i]);
   }
-  /* RFC 8446 4.6.1: the wire ticket_age_add and the value sealed inside the
+  /* RFC 9846 4.7.1: the wire ticket_age_add and the value sealed inside the
    * ticket (recovered here via ticket_open) are the same random draw,
    * so the server can later reverse obfuscated_ticket_age using only the
    * opened ticket -- see nst_wire_age_add's doc. */
@@ -121,7 +121,7 @@ static void test_nst_roundtrip(void) {
   CHECK(ticket_open(sealed, wrong_key, &opened) == 0);
 }
 
-/* RFC 8446 4.6.1 / 8446-080: ticket_age_add MUST be a fresh random value per
+/* RFC 9846 4.7.1 / 8446-080: ticket_age_add MUST be a fresh random value per
  * ticket -- two tickets issued back to back must not share it (a collision
  * is statistically negligible for a 32-bit random draw, so a single mismatch
  * proves randomness without flaking). */
@@ -135,7 +135,7 @@ static void test_nst_age_add_random(void) {
   CHECK(nst_wire_age_add(out1) != nst_wire_age_add(out2));
 }
 
-/* RFC 8446 4.6.1 / 8446-079: "Servers MUST NOT use any value greater than
+/* RFC 9846 4.7.1 / 8446-079: "Servers MUST NOT use any value greater than
  * 604800 seconds (7 days)." A ticket built with a longer lifetime_secs is
  * clamped to 604800 on the wire, not passed through verbatim. */
 static void test_nst_lifetime_clamped_to_7days(void) {
@@ -182,7 +182,7 @@ static void test_nst_parse_truncated(void) {
   fill_nst_key(key, 0x55);
   n = tls_new_session_ticket_encode(out, sizeof out, &t, key, 0);
   CHECK(tls_new_session_ticket_parse(wired_span_of(out, n - 1), &sealed) == 0);
-  /* RFC 8446 4.6.1: ticket<1..2^16-1> of exactly the sealed size, after an
+  /* RFC 9846 4.7.1: ticket<1..2^16-1> of exactly the sealed size, after an
    * opaque ticket_nonce<0..255> the body must hold. */
   out[4 + 11] ^= 1; /* ticket length (nonce_len 1, so at body 10..11) */
   CHECK(tls_new_session_ticket_parse(wired_span_of(out, n), &sealed) == 0);
@@ -196,7 +196,7 @@ static void test_nst_parse_truncated(void) {
   }
 }
 
-/* RFC 8446 4.6.1: the ticket carries a one-byte ticket_nonce on the wire
+/* RFC 9846 4.7.1: the ticket carries a one-byte ticket_nonce on the wire
  * (ticket_nonce_len 1 right after ticket_age_add), and the same value is
  * sealed inside the ticket so the server derives the PSK from it later. */
 static void test_nst_ticket_nonce(void) {

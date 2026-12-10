@@ -7,7 +7,7 @@
 /* @file
  * The process-wide ticket / Retry-token seeds come from the CSPRNG, not
  * from bytes compiled into the binary: anyone holding the binary could
- * otherwise forge session tickets (RFC 8446 4.6.1) and Retry tokens
+ * otherwise forge session tickets (RFC 9846 4.7.1) and Retry tokens
  * (RFC 9000 8.1.3). */
 
 /* The ASCII seed the binary used to carry for tickets ("wired-tkt-key-00"

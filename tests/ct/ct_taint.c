@@ -198,7 +198,7 @@ static void ct_p256_sign(const u8* s, u8* out) {
   (void)p256sign_sign(s, ct_msg, out, out + 32);
 }
 
-/* RFC 8446 4.4.3 CertificateVerify signed with the long-term key. */
+/* RFC 9846 4.5.2 CertificateVerify signed with the long-term key. */
 static void ct_cvecdsa(const u8* s, u8* out) {
   usz n = 0;
   memset(out, 0, CT_OUT_MAX);

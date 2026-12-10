@@ -1,6 +1,6 @@
 #include "test.h"
 
-/* Master Secret is deterministic for a given handshake secret and differs
+/* Main Secret is deterministic for a given handshake secret and differs
  * from the handshake secret it was derived from. */
 void test_master(void) {
   u8 ecdhe[32];

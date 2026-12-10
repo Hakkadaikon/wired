@@ -10,7 +10,7 @@
 #include "tls/keys/schedule_drive/keyschedule.h"
 #include "transport/conn/pnspace/crypto_stream/crypto_tx.h"
 
-/* NSS Key Log Format (draft-ietf-tls-keylogfile 3/4; RFC 8446 7.1 names the
+/* NSS Key Log Format (draft-ietf-tls-keylogfile 3/4; RFC 9846 7.1 names the
  * secrets): a server whose client Finished verified appends one line per
  * TLS 1.3 secret -- "<LABEL> <client_random hex> <secret hex>\n" -- with
  * CLIENT_EARLY_TRAFFIC_SECRET first only when 0-RTT was accepted. The
@@ -75,7 +75,7 @@ static void tkl_server_flight(tkl_fix* f) {
   f->flight_len = fl_ob.len;
 }
 
-/* RFC 8446 7.1: client-side Handshake Secret and both hs traffic secrets
+/* RFC 9846 7.1: client-side Handshake Secret and both hs traffic secrets
  * over Hash(ClientHello..ServerHello). */
 static void tkl_client_hs_secrets(tkl_fix* f, transcript* tr) {
   serverhello_out sh;
@@ -93,7 +93,7 @@ static void tkl_client_hs_secrets(tkl_fix* f, transcript* tr) {
   hkdf_expand_label(hs, &sl, wired_mspan_of(f->s_hs, 32));
 }
 
-/* RFC 8446 4.4.4: the genuine client Finished, wrapped as a CRYPTO payload. */
+/* RFC 9846 4.5.3: the genuine client Finished, wrapped as a CRYPTO payload. */
 static void tkl_client_finished(tkl_fix* f) {
   transcript tr;
   u8         th[32];
@@ -182,7 +182,7 @@ static void test_tls_keylog_full_handshake(void) {
   tkl_unlink();
 }
 
-/* RFC 8446 7.1: client_early_traffic_secret = Derive-Secret(HKDF-Extract(0,
+/* RFC 9846 7.1: client_early_traffic_secret = Derive-Secret(HKDF-Extract(0,
  * PSK), "c e traffic", ClientHello), derived independently here. */
 static void tkl_early_secret(const u8 psk[32], const tkl_fix* f, u8 out[32]) {
   u8 zero[32] = {0}, early[32], th[32];

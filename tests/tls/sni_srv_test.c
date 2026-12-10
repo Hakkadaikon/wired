@@ -15,7 +15,7 @@
 
 /* Server identity / extension behavior on the shipping accept path
  * (wired_srvboot_accept -> wired_server -> sdrv): RFC 6066 3 server_name,
- * RFC 8446 4.3.1 EncryptedExtensions contents. The self-signed certificate
+ * RFC 9846 4.4.1 EncryptedExtensions contents. The self-signed certificate
  * srvboot builds from cert_seed names "localhost". */
 
 struct snisrv_fix {
@@ -82,7 +82,7 @@ static int snisrv_boot(struct snisrv_fix* f, const u8* ch, usz ch_len) {
   return snisrv_boot_alpn(f, ch, ch_len, 0);
 }
 
-/* RFC 6066 3 / RFC 8446 6.2: a server_name whose HostName is empty (the
+/* RFC 6066 3 / RFC 9846 6.2: a server_name whose HostName is empty (the
  * length byte zeroed, the stray name byte left behind) is refused with
  * decode_error, not accepted as if no SNI had been sent. */
 static void test_snisrv_malformed_sni_decode_error(void) {
@@ -117,7 +117,7 @@ static void snisrv_boot_sni(struct snisrv_fix* f, wired_span sni) {
 
 /* RFC 6066 3: the matched server_name chose the certificate, so a full
  * handshake echoes an empty server_name (type 0, length 0); with no SNI
- * offered nothing is echoed. RFC 8446 4.2.7: an x25519 share is this
+ * offered nothing is echoed. RFC 9846 4.3.7: an x25519 share is this
  * server's first choice, so no supported_groups is sent. */
 static void test_snisrv_ee_server_name_echo(void) {
   static struct snisrv_fix f;
@@ -130,7 +130,7 @@ static void test_snisrv_ee_server_name_echo(void) {
   CHECK(!ee_find(snisrv_ee(&f), SNI_TYPE, &d));
 }
 
-/* Offset of the ClientHello's extensions<2> length (RFC 8446 4.1.2: past
+/* Offset of the ClientHello's extensions<2> length (RFC 9846 4.2.2: past
  * legacy_version, random, session_id, cipher_suites, compression). */
 static usz snisrv_exts_off(const u8* ch) {
   usz off = 4 + 2 + 32;

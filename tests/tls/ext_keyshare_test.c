@@ -10,7 +10,7 @@ static void test_ext_key_share_wire_x25519(void) {
   }
   usz w = tls_ext_key_share(buf, sizeof(buf), GROUP_X25519, pub, 32);
   CHECK(w == 42);
-  /* RFC 8446 4.2.8 header bytes */
+  /* RFC 9846 4.3.8 header bytes */
   CHECK(buf[0] == 0x00 && buf[1] == 0x33); /* type */
   CHECK(buf[2] == 0x00 && buf[3] == 38);   /* ext_len */
   CHECK(buf[4] == 0x00 && buf[5] == 36);   /* shares_len */
@@ -115,7 +115,7 @@ static void test_ext_key_share_parse_trailing(void) {
 
 /* --- scan: ClientHello KeyShareEntry list, filtered by wanted group ------ */
 
-/* RFC 8446 4.2.8: a ClientHello key_share is client_shares<2> then a list of
+/* RFC 9846 4.3.8: a ClientHello key_share is client_shares<2> then a list of
  * KeyShareEntry. curl/quiche send several groups and x25519 is not always
  * first; scan the list and pull the wanted group's key out from any
  * position. */
@@ -243,7 +243,7 @@ static void test_ext_key_share_scan_oob(void) {
           b, sizeof(b), GROUP_X25519, got, &got_len, sizeof(got)) == 0);
 }
 
-/* RFC 8446 4.2.8: a KeyShareEntry needs group(2) + length(2), and
+/* RFC 9846 4.3.8: a KeyShareEntry needs group(2) + length(2), and
  * client_shares its own 2-byte length. */
 static void test_ext_key_share_too_short(void) {
   static const u8 b[3] = {0x00, 0x1d, 0x00};

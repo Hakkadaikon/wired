@@ -236,7 +236,7 @@ static const u8 r8448_cfin[36] = {
     0xfa, 0xc6, 0xe9, 0x85, 0x27, 0xb6, 0x42, 0xf2, 0xed, 0xd5, 0xce, 0x61,
 };
 
-/* RFC 8448 3 record layer (RFC 8446 5.2): the traffic keys and the
+/* RFC 8448 3 record layer (RFC 9846 5.2): the traffic keys and the
  * protected records, extracted the same way. */
 
 /* {server} derive write traffic keys for handshake data: key */

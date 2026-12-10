@@ -43,7 +43,7 @@
 #include "transport/version/version/verinfo.h"
 #include "transport/version/version/version.h"
 
-/* RFC 8446 4 / RFC 9001 4: a client emits a ClientHello, the server driver
+/* RFC 9846 4 / RFC 9001 4: a client emits a ClientHello, the server driver
  * builds the real server flight, and the client reaches the same ECDHE shared
  * secret, verifies the CertificateVerify ECDSA P-256 signature against the
  * server's self-built P-256 certificate, and checks the Finished. */
@@ -65,7 +65,7 @@ static int next_hs(const u8* b, usz n, usz* p, const u8** msg, usz* len) {
   return 1;
 }
 
-/* RFC 8446 4.1.2: splice a 32-byte legacy_session_id into a ClientHello that
+/* RFC 9846 4.2.2: splice a 32-byte legacy_session_id into a ClientHello that
  * was built with an empty one. Insert the 32 bytes after body offset 34 (the
  * session_id length byte), bump that byte to 32, and patch the 3-byte handshake
  * length. Returns the new total length. */
@@ -85,7 +85,7 @@ static usz ch_with_sid(u8* out, const u8* ch, usz ch_len, const u8 sid[32]) {
   return ch_len + 32;
 }
 
-/* RFC 8446 4.1.3: the server echoes the client's legacy_session_id in the
+/* RFC 9846 4.2.3: the server echoes the client's legacy_session_id in the
  * ServerHello (legacy_session_id_echo). A compliant QUIC ClientHello's
  * legacy_session_id is always empty (RFC 9001 8.4), so the only in-spec
  * round-trip is echoing an empty one back. */
@@ -198,7 +198,7 @@ static void sdrv_test_drive(
   *hs_len = fl_ob.len;
 }
 
-/* RFC 8446 4.4.2: driving sdrv with an externally issued [leaf, int] chain
+/* RFC 9846 4.5.1: driving sdrv with an externally issued [leaf, int] chain
  * sends that chain verbatim (no internally generated certificate), the
  * CertificateVerify verifies against the leaf's real key, and the parsed
  * chain plus the golden root validates as a path (RFC 5280 6.1). */
@@ -684,7 +684,7 @@ test_sdrv_recv_client_hello_no_server_initiated_stream_credit_stays_zero(void) {
   CHECK(s.peer_initial_max_stream_data_uni == 0);
 }
 
-/* RFC 8446 4.1.2: the ClientHello's own extensions-length field sits right
+/* RFC 9846 4.2.2: the ClientHello's own extensions-length field sits right
  * after the fixed legacy_version(2) + random(32) + empty session_id(1) +
  * one cipher_suite(2+2) + null compression(1+1) prefix, i.e. at body offset
  * 41 (message offset 4 + 41 = 45). sdrv_test_client_hello/_tp always build
@@ -747,7 +747,7 @@ static void test_sdrv_recv_client_hello_tp_ext_present_ok(void) {
 }
 
 /* RFC 9001 8.2: an endpoint MUST close the connection with a
- * missing_extension (RFC 8446 B.2 alert 109, so CRYPTO_ERROR 0x016d) error
+ * missing_extension (RFC 9846 B.2 alert 109, so CRYPTO_ERROR 0x016d) error
  * when the ClientHello carries no quic_transport_parameters extension. */
 static void test_sdrv_recv_client_hello_missing_tp_ext_rejected(void) {
   u8   cli_pub[32], srv_random[32];
@@ -998,7 +998,7 @@ static void sdrv_test_blot_ext_type(u8* ch, usz off) {
 #define SDRV_TEST_GROUPS_TYPE_OFF 54
 #define SDRV_TEST_SIG_ALGS_TYPE_OFF 62
 
-/* RFC 8446 4.1.2/4.2.1 / 8446-029: the offered protocol version is decided
+/* RFC 9846 4.2.2/4.3.1 / 8446-029: the offered protocol version is decided
  * solely from supported_versions; blotting its extension_type out (so the
  * server sees no supported_versions at all) must be rejected, never fall
  * back to legacy_version's 0x0303 wire value. */
@@ -1015,7 +1015,7 @@ static void test_sdrv_recv_client_hello_no_supported_versions_rejected(void) {
   CHECK(sdrv_last_error(&s) == 0x0146); /* protocol_version, alert 70 */
 }
 
-/* RFC 8446 4.2.1: an offered version list naming only versions other than
+/* RFC 9846 4.3.1: an offered version list naming only versions other than
  * TLS 1.3 (unknown values ignored, never treated as a match) must be
  * rejected the same way as an absent extension. */
 static void test_sdrv_recv_client_hello_non_tls13_version_rejected(void) {
@@ -1028,14 +1028,14 @@ static void test_sdrv_recv_client_hello_non_tls13_version_rejected(void) {
   CHECK(ch_len != 0);
   /* The single listed version sits right after type(2)+ext_len(2)+
    * list_len(1) = offset+5; overwrite 0x0304 (TLS 1.3) with 0x0303
-   * (TLS 1.2, RFC 8446's own registry -- an unknown/older value). */
+   * (TLS 1.2, RFC 9846's own registry -- an unknown/older value). */
   ch[SDRV_TEST_VERSIONS_TYPE_OFF + 5] = 0x03;
   ch[SDRV_TEST_VERSIONS_TYPE_OFF + 6] = 0x03;
   CHECK(!sdrv_recv_client_hello(&s, ch, ch_len));
   CHECK(sdrv_last_error(&s) == 0x0146);
 }
 
-/* RFC 8446 9.2 / 8446-030 / 8446-104: a ClientHello with no
+/* RFC 9846 9.2 / 8446-030 / 8446-104: a ClientHello with no
  * signature_algorithms extension at all must be rejected with
  * missing_extension (alert 109), matching the existing quic_transport_
  * parameters requirement's error code. */
@@ -1052,7 +1052,7 @@ static void test_sdrv_recv_client_hello_no_sig_algs_rejected(void) {
   CHECK(sdrv_last_error(&s) == 0x016d); /* missing_extension */
 }
 
-/* RFC 8446 9.2 / 8446-104: a ClientHello with no supported_groups extension
+/* RFC 9846 9.2 / 8446-104: a ClientHello with no supported_groups extension
  * must likewise be rejected with missing_extension. */
 static void test_sdrv_recv_client_hello_no_supported_groups_rejected(void) {
   u8   cli_pub[32], srv_random[32];
@@ -1067,7 +1067,7 @@ static void test_sdrv_recv_client_hello_no_supported_groups_rejected(void) {
   CHECK(sdrv_last_error(&s) == 0x016d);
 }
 
-/* RFC 8446 4.4.3 / 8446-031: the server's only CertificateVerify scheme
+/* RFC 9846 4.5.2 / 8446-031: the server's only CertificateVerify scheme
  * (ecdsa_secp256r1_sha256) must be one the client actually offered; a
  * ClientHello whose signature_algorithms excludes it is rejected with
  * handshake_failure (alert 40), never silently signed anyway. */
@@ -1080,7 +1080,7 @@ static void test_sdrv_recv_client_hello_scheme_not_offered_rejected(void) {
   ch_len = sdrv_test_client_hello(ch, sizeof(ch), cli_pub, srv_random);
   CHECK(ch_len != 0);
   /* Overwrite the first (ecdsa_secp256r1_sha256) entry with rsa_pkcs1_sha256
-   * (0x0401, RFC 8446's own registry) -- still a real registered scheme, so
+   * (0x0401, RFC 9846's own registry) -- still a real registered scheme, so
    * this exercises "offered but not this one", not a malformed list. */
   ch[SDRV_TEST_SIG_ALGS_FIRST_SCHEME_OFF]     = 0x04;
   ch[SDRV_TEST_SIG_ALGS_FIRST_SCHEME_OFF + 1] = 0x01;
@@ -1088,7 +1088,7 @@ static void test_sdrv_recv_client_hello_scheme_not_offered_rejected(void) {
   CHECK(sdrv_last_error(&s) == 0x0128); /* handshake_failure, alert 40 */
 }
 
-/* RFC 8446 4.2: a ClientHello carrying two supported_groups extensions (same
+/* RFC 9846 4.3: a ClientHello carrying two supported_groups extensions (same
  * extension_type twice) must be rejected with illegal_parameter (alert 47).
  */
 static void test_sdrv_recv_client_hello_dup_ext_rejected(void) {
@@ -1115,7 +1115,7 @@ static void test_sdrv_recv_client_hello_dup_ext_rejected(void) {
   CHECK(sdrv_last_error(&s) == 0x012f); /* illegal_parameter */
 }
 
-/* RFC 8446 4.2 / 8446-027: a known extension_type that RFC 8446 does not
+/* RFC 9846 4.3 / 8446-027: a known extension_type that RFC 9846 does not
  * specify for ClientHello (oid_filters, 48 -- CertificateRequest only) must
  * be rejected with illegal_parameter (alert 47) if it appears in one. */
 static void test_sdrv_recv_client_hello_oid_filters_rejected(void) {
@@ -1250,14 +1250,14 @@ static void test_sdrv_keyshare_walk_accepts_exact_exts_len(void) {
 }
 
 /* The message-level offset of the single cipher_suites entry that
- * sdrv_test_client_hello builds (RFC 8446 4.1.2: legacy_version(2)
+ * sdrv_test_client_hello builds (RFC 9846 4.2.2: legacy_version(2)
  * random(32) session_id_len(1)=0 cipher_suites_len(2)=2 cipher_suites(2)),
  * right after the 4-byte handshake header put_prefix begins writing at
  * (hs_begin returns 4): 4 + 2 + 32 + 1 + 2 = 41. */
 #define SDRV_TEST_CIPHER_SUITE_OFF 41
 
 /* The message-level offset of the ServerHello.cipher_suite field that
- * shb_prefix writes (RFC 8446 4.1.3): legacy_version(2) random(32)
+ * shb_prefix writes (RFC 9846 4.2.3): legacy_version(2) random(32)
  * session_id_len(1)=0 (no length-prefixed cipher_suites vector here, unlike
  * the ClientHello -- ServerHello.cipher_suite is a single bare value), right
  * after the 4-byte handshake header: 4 + 2 + 32 + 1 = 39 (sdrv_test_
@@ -1365,7 +1365,7 @@ static void test_sdrv_suite_chacha_only(void) {
 }
 
 /* Offering both CHACHA20_POLY1305_SHA256 and AES_128_GCM_SHA256 (in that
- * wire order) still negotiates AES_128_GCM_SHA256: RFC 8446 B.4 priority is
+ * wire order) still negotiates AES_128_GCM_SHA256: RFC 9846 B.4 priority is
  * the server's choice, independent of the client's offer order. */
 static void test_sdrv_suite_prefers_aes(void) {
   u8   cli_priv[32], cli_pub[32], srv_random[32];
@@ -1530,14 +1530,14 @@ static void test_sdrv_retry_advertises_true_odcid_not_key_derivation_dcid(
   CHECK(!tparam_cid_match(cid, wired_span_of(retry_scid, sizeof(retry_scid))));
 }
 
-/* RFC 8446 4.2.11: append a pre_shared_key extension (single identity, single
+/* RFC 9846 4.3.11: append a pre_shared_key extension (single identity, single
  * binder) to the tail of a ClientHello previously built by
  * sdrv_test_client_hello (which has a fixed extensions layout: no session_id,
  * one cipher suite -- see put_prefix), and patch both the extensions-length
- * field and the handshake-message length. RFC 8446 4.2.9: pre_shared_key
+ * field and the handshake-message length. RFC 9846 4.3.9: pre_shared_key
  * requires a qualifying psk_key_exchange_modes, so that extension is written
  * first, immediately followed by pre_shared_key so pre_shared_key stays the
- * last extension (4.2.11) -- a pure append, no splice. Returns the new total
+ * last extension (4.3.11) -- a pure append, no splice. Returns the new total
  * length, or 0 if out is too small. Also sets *psk_ext_off to the
  * pre_shared_key TLV's own offset within out (header included) -- tests need
  * this to independently recompute the binder truncation point. */
@@ -1596,10 +1596,10 @@ static usz sdrv_test_append_psk(
       out, out_cap, ch, ch_len, modes, modes_len, psk, psk_ext_off);
 }
 
-/* RFC 8446 4.2.10/4.2.11: append the empty early_data extension (0x002a) and
- * psk_key_exchange_modes (4.2.9, required by pre_shared_key) followed by a
+/* RFC 9846 4.3.10/4.3.11: append the empty early_data extension (0x002a) and
+ * psk_key_exchange_modes (4.3.9, required by pre_shared_key) followed by a
  * pre_shared_key extension (single identity, single binder) -- pre_shared_key
- * MUST stay the last extension (4.2.11), so the other two go first. Same
+ * MUST stay the last extension (4.3.11), so the other two go first. Same
  * offset accounting as sdrv_test_append_psk; *psk_ext_off is set to the
  * pre_shared_key TLV's own offset (after early_data+modes), matching what
  * sdrv_test_psk_truncate_len expects. */
@@ -1651,15 +1651,15 @@ static usz sdrv_test_append_early_data_then_psk(
   return head + eob.len;
 }
 
-/* RFC 8446 4.2.11.2: the truncation point (right before the binders_len
+/* RFC 9846 4.3.11.2: the truncation point (right before the binders_len
  * field), independently derived from the wire layout for tests -- see
  * sdrv_psk_truncate's doc in sdrv.c for the byte accounting. */
 static usz sdrv_test_psk_truncate_len(usz psk_ext_off, usz id_len) {
   return psk_ext_off + 12 + id_len;
 }
 
-/* RFC 8446 4.6.1: the PSK a ticket actually offers is derived from the
- * resumption_master_secret this SDK stores in ticket.secret --
+/* RFC 9846 4.7.1: the PSK a ticket actually offers is derived from the
+ * resumption_secret this SDK stores in ticket.secret --
  * HKDF-Expand-Label(res_master_secret, "resumption", ticket_nonce, 32),
  * the fixtures' ticket_nonce being the single byte 0x00 (zero-initialized,
  * as in RFC 8448 4). Test-side mirror so fixtures compute a binder over the
@@ -1673,11 +1673,11 @@ static void sdrv_test_psk_from_res_master(
 
 /* A resumption PSK setup shared by the accept/fallback/abort tests: an sdrv
  * with a fixed ticket_key, a plain ClientHello, and a sealed ticket whose
- * resumption_master_secret (secret) and the PSK actually derived from it
+ * resumption_secret (secret) and the PSK actually derived from it
  * (psk) are both known to the test. */
 typedef struct {
   u8  ticket_key[TICKET_KEY_LEN];
-  u8  secret[TICKET_SECRET_LEN]; /* resumption_master_secret */
+  u8  secret[TICKET_SECRET_LEN]; /* resumption_secret */
   u8  psk[32];                   /* HKDF-Expand-Label(secret, ...) */
   u8  sealed[TICKET_SEALED_LEN];
   u8  ch[600];
@@ -1685,7 +1685,7 @@ typedef struct {
   u8  cli_pub[32], srv_random[32];
 } sdrv_psk_fixture;
 
-/* RFC 8446 4.6.1: the fixture ticket's original full-handshake time, which
+/* RFC 9846 4.7.1: the fixture ticket's original full-handshake time, which
  * an accepted resumption must carry forward (sdrv.psk_origin_at). */
 #define SDRV_TEST_ORIGIN_AT 1700000000ULL
 
@@ -1702,7 +1702,7 @@ static void sdrv_psk_fixture_init(sdrv_psk_fixture* f) {
               SDRV_TEST_ORIGIN_AT,
               VERSION_1,
               {0}};
-  /* RFC 8446 4.2.11.1: issued "now" and the PSK offer's ticket_age claims 0ms
+  /* RFC 9846 4.3.11.1: issued "now" and the PSK offer's ticket_age claims 0ms
    * elapsed (set where the offer is built) -- freshness holds trivially so
    * these fixtures exercise 0-RTT accept/reject on their own axis, not on
    * ticket age. */
@@ -1748,14 +1748,14 @@ static void test_sdrv_psk_absent_leaves_full_handshake_unchanged(void) {
   }
   CHECK(sdrv_recv_client_hello(&s, f.ch, f.ch_len));
   CHECK(s.psk_accepted == 0);
-  CHECK(s.psk_dhe_ke == 0); /* RFC 8446 4.2.9: no psk_key_exchange_modes */
+  CHECK(s.psk_dhe_ke == 0); /* RFC 9846 4.3.9: no psk_key_exchange_modes */
   sh_ob = obuf_of(sh, sizeof(sh));
   fl_ob = obuf_of(flight, sizeof(flight));
   fo    = (sdrv_flight_out){&sh_ob, &fl_ob};
   CHECK(sdrv_build_server_flight(&s, f.srv_random, &fo));
 }
 
-/* RFC 8446 4.6.1 pin: PSK = HKDF-Expand-Label(secret 0x50..0x6f,
+/* RFC 9846 4.7.1 pin: PSK = HKDF-Expand-Label(secret 0x50..0x6f,
  * "resumption", ticket_nonce 0x00, 32). HkdfLabel info is 00 20 | 10
  * "tls13 resumption" | 01 00 (the same info RFC 8448 4 shows); the output
  * was computed independently with Python's hmac/hashlib, so the fixture
@@ -1824,9 +1824,9 @@ static void test_sdrv_psk_valid_ticket_and_binder_accepted(void) {
   }
   CHECK(sdrv_recv_client_hello(&s, ch2, ch2_len));
   CHECK(s.psk_accepted == 1);
-  CHECK(s.early_data_accepted == 0); /* RFC 8446 4.2.10: no early_data ext */
-  CHECK(s.psk_dhe_ke == 1);          /* RFC 8446 4.2.9 */
-  CHECK(s.psk_origin_at == SDRV_TEST_ORIGIN_AT); /* RFC 8446 4.6.1 */
+  CHECK(s.early_data_accepted == 0); /* RFC 9846 4.3.10: no early_data ext */
+  CHECK(s.psk_dhe_ke == 1);          /* RFC 9846 4.3.9 */
+  CHECK(s.psk_origin_at == SDRV_TEST_ORIGIN_AT); /* RFC 9846 4.7.1 */
   for (usz i = 0; i < 32; i++) {
     CHECK(s.psk_secret[i] == f.psk[i]);
   }
@@ -1838,7 +1838,7 @@ static void test_sdrv_psk_valid_ticket_and_binder_accepted(void) {
 
 /* f's ClientHello re-offered with only offer_suite and f's sealed ticket,
  * its binder computed over psk under binder_suite (Hash.length bytes, RFC
- * 8446 4.2.11.2). Returns the ClientHello length. */
+ * 9846 4.3.11.2). Returns the ClientHello length. */
 static usz sdrv_test_psk_ch_suite(
     sdrv_psk_fixture* f,
     u16               offer_suite,
@@ -1871,7 +1871,7 @@ static void sdrv_test_psk_init_srv(sdrv* s, const sdrv_psk_fixture* f) {
   sdrv_init(s, &in);
 }
 
-/* RFC 8446 4.2.11: the server MUST ensure the selected PSK's hash matches
+/* RFC 9846 4.3.11: the server MUST ensure the selected PSK's hash matches
  * the negotiated suite's. A SHA-256 ticket offered by a client that only
  * speaks TLS_AES_256_GCM_SHA384 is unusable: the PSK is ignored and a full
  * handshake proceeds -- no abort, no SHA-384 schedule over a 32-byte PSK. */
@@ -1914,9 +1914,9 @@ static int sdrv_test_psk_aged(u64 age_secs) {
   return s.psk_accepted;
 }
 
-/* RFC 8446 4.6.1: a ticket is usable only within its ticket_lifetime. An
- * expired one is ignored like an unknown identity (full handshake, RFC 8446
- * 4.2.11), even for plain 1-RTT resumption without early data. Boundary:
+/* RFC 9846 4.7.1: a ticket is usable only within its ticket_lifetime. An
+ * expired one is ignored like an unknown identity (full handshake, RFC 9846
+ * 4.3.11), even for plain 1-RTT resumption without early data. Boundary:
  * age lifetime - 1 resumes, age == lifetime does not. */
 static void test_sdrv_psk_expired_ticket_falls_back(void) {
   CHECK(sdrv_test_psk_aged(7200 - 60) == 1);
@@ -1924,7 +1924,7 @@ static void test_sdrv_psk_expired_ticket_falls_back(void) {
   CHECK(sdrv_test_psk_aged(7200 * 10) == 0);
 }
 
-/* RFC 8446 4.6.1: lifetime counts from issuance, so a ticket sealed with
+/* RFC 9846 4.7.1: lifetime counts from issuance, so a ticket sealed with
  * an issued_at later than now (the server's clock stepped back) is ignored
  * like an unknown identity, as newtoken's within_lifetime does. Boundary:
  * issued == now resumes, issued == now + 1 does not. */
@@ -1934,8 +1934,8 @@ static void test_sdrv_psk_future_ticket_falls_back(void) {
 }
 
 /* A ticket issued under TLS_AES_256_GCM_SHA384 resumes under it: PSK =
- * HKDF-Expand-Label(resumption_master_secret, "resumption", 0x00, 48) over
- * SHA-384 (RFC 8446 4.6.1, raw hkdf_expand_label_384 here), its 48-byte
+ * HKDF-Expand-Label(resumption_secret, "resumption", 0x00, 48) over
+ * SHA-384 (RFC 9846 4.7.1, raw hkdf_expand_label_384 here), its 48-byte
  * binder verifies, and the PSK flight builds. */
 static void test_sdrv_psk_sha384_ticket_accepted(void) {
   sdrv_psk_fixture f;
@@ -1965,7 +1965,7 @@ static void test_sdrv_psk_sha384_ticket_accepted(void) {
   CHECK(sdrv_build_server_flight(&s, f.srv_random, &fo));
 }
 
-/* RFC 8446 4.2.9/4.2.11 / 8446-040: pre_shared_key offered WITHOUT a
+/* RFC 9846 4.3.9/4.3.11 / 8446-040: pre_shared_key offered WITHOUT a
  * psk_key_exchange_modes extension must be rejected with missing_extension
  * (alert 109) -- append pre_shared_key directly (bypassing
  * sdrv_test_append_psk's psk_key_exchange_modes prefix) to build exactly
@@ -2022,7 +2022,7 @@ static void test_sdrv_psk_without_modes_rejected(void) {
   CHECK(sdrv_last_error(&s) == 0x016d); /* missing_extension */
 }
 
-/* RFC 8446 4.2.9: a modes list carrying psk_ke AND psk_dhe_ke still
+/* RFC 9846 4.3.9: a modes list carrying psk_ke AND psk_dhe_ke still
  * resumes -- psk_dhe_ke anywhere in the list qualifies the offer. */
 static void test_sdrv_psk_ke_and_dhe_ke_still_resumes(void) {
   /* type 45, len 3, list_len 2, psk_ke(0), psk_dhe_ke(1) */
@@ -2058,7 +2058,7 @@ static void test_sdrv_psk_ke_and_dhe_ke_still_resumes(void) {
   CHECK(s.psk_accepted == 1);
 }
 
-/* RFC 8446 9.2: signature_algorithms is mandatory only for a
+/* RFC 9846 9.2: signature_algorithms is mandatory only for a
  * certificate-authenticated handshake. A resumption ClientHello whose PSK
  * is accepted omits it legally and still resumes (the PSK flight carries no
  * CertificateVerify). */
@@ -2083,7 +2083,7 @@ static void test_sdrv_psk_without_sig_algs_resumes(void) {
   CHECK(sdrv_build_server_flight(&s, f.srv_random, &fo));
 }
 
-/* RFC 8446 9.2: when the PSK is declined (here: an identity that does not
+/* RFC 9846 9.2: when the PSK is declined (here: an identity that does not
  * open, a plain full-handshake fallback) the handshake authenticates with a
  * certificate, so a missing signature_algorithms now aborts with
  * missing_extension (alert 109). */
@@ -2103,7 +2103,7 @@ static void test_sdrv_psk_rejected_without_sig_algs_missing_extension(void) {
   CHECK(sdrv_last_error(&s) == 0x016d); /* missing_extension */
 }
 
-/* RFC 8446 9.2: with a pre_shared_key offer the mutual key_share/
+/* RFC 9846 9.2: with a pre_shared_key offer the mutual key_share/
  * supported_groups requirement still holds (sdrv_ch_require_ks_with_groups,
  * 8446-126) -- a PSK ClientHello carrying key_share but no supported_groups
  * is rejected with missing_extension (alert 109). */
@@ -2122,7 +2122,7 @@ static void test_sdrv_psk_key_share_without_groups_rejected(void) {
   CHECK(sdrv_last_error(&s) == 0x016d); /* missing_extension */
 }
 
-/* RFC 8446 9.2 / 4.1.1: {pre_shared_key, psk_key_exchange_modes=[psk_ke],
+/* RFC 9846 9.2 / 4.2.1: {pre_shared_key, psk_key_exchange_modes=[psk_ke],
  * no supported_groups, no key_share, no signature_algorithms} is a
  * 9.2-conformant ClientHello (both extensions are mandatory only without a
  * PSK, and the ks/groups mutual gate passes with both absent). The server
@@ -2151,7 +2151,7 @@ static void test_sdrv_psk_ke_only_no_groups_no_share_handshake_failure(void) {
   CHECK(sdrv_last_error(&s) == 0x0128); /* handshake_failure, alert 40 */
 }
 
-/* RFC 8446 4.2.11 / 8446-052: pre_shared_key MUST be the last extension --
+/* RFC 9846 4.3.11 / 8446-052: pre_shared_key MUST be the last extension --
  * a ClientHello with a real extension (ALPN, re-appended) AFTER
  * pre_shared_key must be rejected with illegal_parameter (alert 47), even
  * though the offer itself (binder, psk_key_exchange_modes) is otherwise
@@ -2191,8 +2191,8 @@ static void test_sdrv_psk_not_last_rejected(void) {
         ch2, sizeof(ch2), f.ch, f.ch_len, &psk, &psk_ext_off);
     CHECK(ch2_len != 0);
   }
-  /* Append a second, real cookie-shaped extension (RFC 8446 4.2.2, type 44)
-   * after pre_shared_key -- any real TLV after it violates 4.2.11. It must be
+  /* Append a second, real cookie-shaped extension (RFC 9846 4.3.2, type 44)
+   * after pre_shared_key -- any real TLV after it violates 4.3.11. It must be
    * well-formed, or the shape gate answers decode_error (50) first. */
   trailer[0]  = 0x00;
   trailer[1]  = 0x2c; /* extension_type: cookie */
@@ -2250,7 +2250,7 @@ static usz sdrv_test_0rtt_ch(
   return ch2_len;
 }
 
-/* RFC 8446 4.2.10: 0-RTT rides only on an accepted PSK. A psk_ke-only
+/* RFC 9846 4.3.10: 0-RTT rides only on an accepted PSK. A psk_ke-only
  * offer falls back to a full handshake, so its early_data must be refused
  * and no 0-RTT keys derived. */
 static void test_sdrv_psk_ke_only_fallback_rejects_early_data(void) {
@@ -2273,7 +2273,7 @@ static void test_sdrv_psk_ke_only_fallback_rejects_early_data(void) {
   CHECK(sdrv_early_keys(&s, &got) == 0);
 }
 
-/* RFC 8446 9.2: a PSK declined for its modes (psk_ke only) falls back to a
+/* RFC 9846 9.2: a PSK declined for its modes (psk_ke only) falls back to a
  * certificate handshake, so a missing signature_algorithms is
  * missing_extension (alert 109). */
 static void test_sdrv_psk_ke_only_without_sig_algs_rejected(void) {
@@ -2319,7 +2319,7 @@ static void test_sdrv_psk_no_ticket_key_without_sig_algs_rejected(void) {
   CHECK(sdrv_last_error(&s) == 0x016d); /* missing_extension */
 }
 
-/* RFC 8446 4.4: under client authentication every PSK is ignored
+/* RFC 9846 4.5: under client authentication every PSK is ignored
  * (test_sdrv_cauth_ignores_psk), so without signature_algorithms the
  * certificate handshake it falls back to is missing_extension (alert 109).
  */
@@ -2342,7 +2342,7 @@ static void test_sdrv_cauth_psk_without_sig_algs_rejected(void) {
   CHECK(sdrv_last_error(&s) == 0x016d); /* missing_extension */
 }
 
-/* RFC 8446 4.2.11.2: a recognized identity whose binder fails stays the
+/* RFC 9846 4.3.11.2: a recognized identity whose binder fails stays the
  * hard decrypt_error (alert 51) -- it is decided in sdrv_ch_take_psk,
  * before the post-decision signature_algorithms check can report 109. */
 static void test_sdrv_psk_bad_binder_without_sig_algs_decrypt_error(void) {
@@ -2418,7 +2418,7 @@ static wired_span sdrv_test_flight_msg(const u8* fl, usz len, u8 want) {
   return wired_span_of(0, 0);
 }
 
-/* RFC 8446 4.2.9: a psk_key_exchange_modes listing ONLY psk_ke (a mode this
+/* RFC 9846 4.3.9: a psk_key_exchange_modes listing ONLY psk_ke (a mode this
  * server never supports) is not an abort -- the server simply does not
  * select the PSK and continues with a full certificate handshake: the
  * ServerHello carries no pre_shared_key, the flight authenticates with
@@ -2501,7 +2501,7 @@ static usz sdrv_test_psk_under_cauth(int mode, sdrv* s, u8* types) {
   return sdrv_test_flight_types(flight, fl_ob.len, types, 8);
 }
 
-/* RFC 8446 4.3.2 / 4.4: off resumes with the PSK and 0-RTT (EE, Finished);
+/* RFC 9846 4.4.2 / 4.5: off resumes with the PSK and 0-RTT (EE, Finished);
  * optional and required ignore the PSK and 0-RTT and run a full handshake
  * with a CertificateRequest. */
 static void test_sdrv_cauth_ignores_psk(void) {
@@ -2526,7 +2526,7 @@ static void test_sdrv_cauth_ignores_psk(void) {
 /* A ClientHello offering both pre_shared_key (accepted, first use) and
  * early_data derives 0-RTT keys matching an independent tls_early_keys
  * computation over the same PSK/ClientHello bytes -- the exact material a
- * peer's own 0-RTT sender would derive (RFC 8446 4.2.10 / RFC 9001 4.6.1). */
+ * peer's own 0-RTT sender would derive (RFC 9846 4.3.10 / RFC 9001 4.6.1). */
 static void test_sdrv_early_data_accepted_derives_keys(void) {
   sdrv_psk_fixture f;
   sdrv             s;
@@ -2636,7 +2636,7 @@ static void test_sdrv_psk_without_early_data_no_0rtt(void) {
   CHECK(sdrv_early_keys(&s, &got) == 0);
 }
 
-/* RFC 8446 (0-RTT recommended mitigation) / RFC 9001 9.2: an operator who
+/* RFC 9846 (0-RTT recommended mitigation) / RFC 9001 9.2: an operator who
  * never configures a ticket_key has 0-RTT structurally disabled -- offering
  * pre_shared_key+early_data against a server with no ticket_key at all
  * cannot derive 0-RTT keys, because sdrv_find_psk_offer's !has_ticket_key
@@ -2672,7 +2672,7 @@ static void test_sdrv_no_ticket_key_disables_0rtt(void) {
 /* Presenting the SAME ticket's pre_shared_key+early_data a second time
  * (a replayed 0-RTT ClientHello, e.g. a retransmission-turned-duplicate
  * attempt) is refused for 0-RTT on its second use even though the PSK/binder
- * are still valid -- RFC 8446 8.1 single-use ticket enforcement. PSK-only
+ * are still valid -- RFC 9846 8.1 single-use ticket enforcement. PSK-only
  * (non-0-RTT) resumption still proceeds; only early_data is rejected. */
 /* One fresh 0-RTT ClientHello (new sealed ticket, issued at t0 or a tick
  * later) through sdrv with the 0-RTT recording window opened at
@@ -2704,7 +2704,7 @@ static int sdrv_test_0rtt_with_start(u64 start_off) {
   return s.early_data_accepted;
 }
 
-/* RFC 8446 8.2: while the recording window overlaps start-up, 0-RTT on a
+/* RFC 9846 8.2: while the recording window overlaps start-up, 0-RTT on a
  * ticket issued before the window opened (an earlier instance's) is
  * refused and the PSK handshake proceeds; a ticket issued at or after the
  * window start (this instance's own) keeps 0-RTT. */
@@ -2752,7 +2752,7 @@ static void test_sdrv_early_data_replay_rejected(void) {
   CHECK(s2.early_data_accepted == 0); /* 0-RTT itself is refused */
 }
 
-/* RFC 8446 4.2.11: a garbage/wrong-key identity that fails to open as a
+/* RFC 9846 4.3.11: a garbage/wrong-key identity that fails to open as a
  * ticket is ignored -- the handshake continues as a full handshake (no PSK
  * accepted, no alert). A recognized identity with a wrong binder still
  * aborts (test_sdrv_psk_binder_mismatch_aborts). */
@@ -2791,7 +2791,7 @@ static void test_sdrv_psk_unknown_identity_falls_back(void) {
   CHECK(s.early_data_accepted == 0);
 }
 
-/* RFC 8446 4.2.11.2: a ticket that opens but whose binder does not match MUST
+/* RFC 9846 4.3.11.2: a ticket that opens but whose binder does not match MUST
  * abort the handshake -- sdrv_recv_client_hello must return 0, not fall
  * back to a full handshake as if nothing had been offered. */
 static void test_sdrv_psk_binder_mismatch_aborts(void) {
@@ -2828,7 +2828,7 @@ static void test_sdrv_psk_binder_mismatch_aborts(void) {
   CHECK(sdrv_last_error(&s) == err_crypto(51));
 }
 
-/* RFC 8446 4.2.11.2: a correctly computed binder, but the transcript is
+/* RFC 9846 4.3.11.2: a correctly computed binder, but the transcript is
  * tampered (one byte of ClientHello.random flipped) between binder computation
  * and verification -- this exercises binder.c's own tamper detection through
  * the real wire-parsing path (sdrv_psk_truncate's slice), not just binder.c's
@@ -3061,7 +3061,7 @@ static void sdrv_test_alpn_to_m9(u8* ch, usz ch_len) {
 }
 
 /* Re-seal f's ticket recording alpn (a salpn_choice) as its issuing
- * connection's ALPN (RFC 8446 4.2.10). */
+ * connection's ALPN (RFC 9846 4.3.10). */
 static void sdrv_psk_fixture_reseal(sdrv_psk_fixture* f, u8 alpn) {
   ticket t    = {{0}, 0, 7200,      0,  alpn, 0, TLS_AES_128_GCM_SHA256,
                  {0}, 0, VERSION_1, {0}};
@@ -3113,7 +3113,7 @@ static sdrv* sdrv_test_srvboot(const u8* seed) {
   return d;
 }
 
-/* RFC 8446 4.4.2.4 fail closed through srvboot: an id asking for client
+/* RFC 9846 4.5.1.3 fail closed through srvboot: an id asking for client
  * authentication without a trust store fails the connection's init; with
  * one, the mode reaches the connection's sdrv. */
 static void test_sdrv_srvboot_client_auth(void) {
@@ -3138,7 +3138,7 @@ static int sdrv_test_srvboot_resumes(sdrv_psk_fixture* f, const u8* seed) {
   return s->psk_accepted;
 }
 
-/* RFC 8446 4.6.1 through srvboot: connection 1 seals a ticket under the
+/* RFC 9846 4.7.1 through srvboot: connection 1 seals a ticket under the
  * key its wired_srvboot_id.ticket_key seed gave it (the key srvloop's
  * NewSessionTicket seals with, s->sdrv.ticket_key); connection 2, booted
  * from the same seed (a restart, or a sibling server), resumes it -- also
@@ -3245,7 +3245,7 @@ static int sdrv_test_0rtt_alpn(u8 ticket_alpn, int raw) {
 
 /* REQ-H (draft-ietf-moq-transport-18 3.3.1 / -22 6.3.1: a relay MAY refuse
  * 0-RTT): early data is never accepted on a raw ALPN, while resumption
- * itself still is. RFC 8446 4.2.10: a ticket issued on another ALPN never
+ * itself still is. RFC 9846 4.3.10: a ticket issued on another ALPN never
  * carries 0-RTT; a matching or unrecorded (0) one keeps it. */
 static void test_sdrv_0rtt_alpn_gate(void) {
   CHECK(sdrv_test_0rtt_alpn(SALPN_RAW, 1) == 0);
@@ -3514,11 +3514,11 @@ static int sdrv_test_cert_sigs(wired_span ext) {
     sdrv_init_in in = {srv_priv, srv_pub, cert_priv, 0, 0, 0, 0, 0};
     sdrv_init(&s, &in);
   }
-  CHECK(sdrv_recv_client_hello(&s, ch, n)); /* sent anyway, 4.4.2.2 */
+  CHECK(sdrv_recv_client_hello(&s, ch, n)); /* sent anyway, 4.5.1.2 */
   return s.cert_sigs_offered;
 }
 
-/* RFC 8446 4.2.3: signature_algorithms_cert (50), when present, judges the
+/* RFC 9846 4.3.3: signature_algorithms_cert (50), when present, judges the
  * chain's signatures instead of signature_algorithms. The self-signed leaf
  * is ecdsa_secp256r1_sha256 (0x0403): offered by signature_algorithms
  * alone, not by a cert list of rsa_pss_rsae_sha256 (0x0804) only, and
@@ -3577,7 +3577,7 @@ static void test_sdrv_ch_early_data_nonempty_is_decode_error(void) {
   CHECK(!sdrv_test_ext_decode_error(wired_span_of(empty, sizeof empty), 0));
 }
 
-/* RFC 8446 8.1 across forked workers (srvworkers): once the replay tracker
+/* RFC 9846 8.1 across forked workers (srvworkers): once the replay tracker
  * is moved to shared memory before fork, a ticket a child accepted 0-RTT
  * for is a replay in the parent and every sibling too. */
 static void test_sdrv_zerortt_shared_across_fork(void) {
@@ -3597,7 +3597,7 @@ static void test_sdrv_zerortt_shared_across_fork(void) {
       0);
 }
 
-/* RFC 8446 4.1.4: ClientHello1 = f's ClientHello relabelled so its only
+/* RFC 9846 4.2.4: ClientHello1 = f's ClientHello relabelled so its only
  * key_share is a (non-decodable) secp256r1 entry -- no usable share, so the
  * server arms a HelloRetryRequest. Builds that HRR into hrr (length in
  * hrr_len). */
@@ -3615,7 +3615,7 @@ static void sdrv_test_hrr_round1(
   *hrr_len = hob.len;
 }
 
-/* RFC 8446 4.2.2: f's ClientHello echoing the HRR's cookie (its last 16
+/* RFC 9846 4.3.2: f's ClientHello echoing the HRR's cookie (its last 16
  * bytes -- hrr_build appends the cookie last) into base (600 bytes, the
  * fixture's own size); returns its length. */
 static usz sdrv_test_hrr_echo(
@@ -3627,7 +3627,7 @@ static usz sdrv_test_hrr_echo(
   return n;
 }
 
-/* RFC 8446 4.2.11.2 / 4.4.1, recomputed test-side from the raw bytes (not
+/* RFC 9846 4.3.11.2 / 4.1, recomputed test-side from the raw bytes (not
  * the server's transcript object): SHA-256(message_hash || HRR ||
  * Truncate(ClientHello2)), message_hash = 0xfe 00 00 20 || SHA-256(CH1). */
 static void sdrv_test_hrr_binder_hash(
@@ -3681,7 +3681,7 @@ static usz sdrv_test_hrr_ch2(
   return n;
 }
 
-/* RFC 8446 4.2.11.2 (#3): resumption after a HelloRetryRequest -- the
+/* RFC 9846 4.3.11.2 (#3): resumption after a HelloRetryRequest -- the
  * ClientHello2 binder covers message_hash(CH1) || HRR || Truncate(CH2), and
  * a binder computed that way is accepted (it used to fail as decrypt_error,
  * the server hashing Truncate(CH2) alone). */
@@ -3722,7 +3722,7 @@ static void test_sdrv_psk_binder_after_hrr_needs_transcript(void) {
   CHECK(sdrv_last_error(&s) == err_crypto(51));
 }
 
-/* RFC 8446 4.1.2 / 4.2.10 (#75): "Early data is not permitted after a
+/* RFC 9846 4.2.2 / 4.3.10 (#75): "Early data is not permitted after a
  * HelloRetryRequest." A ClientHello2 that keeps early_data still resumes
  * (valid post-HRR binder) but gets no 0-RTT keys. */
 static void test_sdrv_no_early_data_after_hrr(void) {
@@ -3743,7 +3743,7 @@ static void test_sdrv_no_early_data_after_hrr(void) {
 
 /* ClientHello1 for the sig_algs-after-HRR tests: f's ClientHello (sig_algs
  * already blotted by the caller) with its only share relabelled secp256r1
- * (no usable offer, RFC 8446 4.1.4) and the PSK appended -- the binder is
+ * (no usable offer, RFC 9846 4.2.4) and the PSK appended -- the binder is
  * never read on the HRR round, so a zero binder suffices. Runs it, asserts
  * the HRR is armed, and builds the HRR. Returns CH1's length. */
 static usz sdrv_test_hrr_psk_round1(
@@ -3795,7 +3795,7 @@ static usz sdrv_test_hrr_psk_ch2(
   return n;
 }
 
-/* RFC 8446 4.1.4 / 9.2: the signature_algorithms decision holds on
+/* RFC 9846 4.2.4 / 9.2: the signature_algorithms decision holds on
  * ClientHello2 after a HelloRetryRequest too -- CH1 (PSK offered, no
  * sig_algs, no usable share) arms the HRR without an alert, and CH2 with a
  * valid post-HRR binder resumes without signature_algorithms. */
@@ -3832,7 +3832,7 @@ static void test_sdrv_psk_hrr_declined_without_sig_algs_rejected(void) {
   CHECK(sdrv_last_error(&s) == 0x016d); /* missing_extension */
 }
 
-/* --- ClientHello validation (RFC 8446 4.1.2 / 4.2 / 6 / 9.2) ----------- */
+/* --- ClientHello validation (RFC 9846 4.2.2 / 4.3 / 6 / 9.2) ----------- */
 
 /* A fresh server and a well-formed ClientHello from sdrv_test_client_hello;
  * returns its length. */
@@ -3866,7 +3866,7 @@ static u64 sdrv_test_ch_error(sdrv* s, const u8* ch, usz n) {
   return sdrv_last_error(s);
 }
 
-/* RFC 8446 4.1.2 (#73): legacy_compression_methods other than the single
+/* RFC 9846 4.2.2 (#73): legacy_compression_methods other than the single
  * null method is illegal_parameter. Its one method byte is at ch offset 44
  * (header 4 + version/random 34 + empty session_id 1 + cipher_suites 2+2 +
  * methods length 1). */
@@ -3879,7 +3879,7 @@ static void test_sdrv_ch_compression_not_null_rejected(void) {
   CHECK(sdrv_test_ch_error(&s, ch, n) == err_crypto(47));
 }
 
-/* RFC 8446 6.2 (#74): structural breakage is decode_error -- a byte past
+/* RFC 9846 6.2 (#74): structural breakage is decode_error -- a byte past
  * the extensions block, an odd cipher_suites length, a 33-byte
  * legacy_session_id, an extension whose length overruns the block. */
 static void test_sdrv_ch_malformed_is_decode_error(void) {
@@ -3897,7 +3897,7 @@ static void test_sdrv_ch_malformed_is_decode_error(void) {
   }
 }
 
-/* RFC 8446 6.2: an extension body that does not decode -- a
+/* RFC 9846 6.2: an extension body that does not decode -- a
  * supported_groups list length past its body, a KeyShareEntry whose key
  * runs past client_shares -- is decode_error, not "absent" (which used to
  * arm a HelloRetryRequest). */
@@ -3913,7 +3913,7 @@ static void test_sdrv_ch_bad_ext_body_is_decode_error(void) {
   }
 }
 
-/* RFC 8446 4: a handshake message other than ClientHello where one is
+/* RFC 9846 4: a handshake message other than ClientHello where one is
  * expected is unexpected_message. */
 static void test_sdrv_ch_wrong_type_is_unexpected_message(void) {
   sdrv s;
@@ -3923,7 +3923,7 @@ static void test_sdrv_ch_wrong_type_is_unexpected_message(void) {
   CHECK(sdrv_test_ch_error(&s, ch, n) == err_crypto(10));
 }
 
-/* RFC 8446 4.2.11 (#74, 8446-113): a pre_shared_key with no binder aborts
+/* RFC 9846 4.3.11 (#74, 8446-113): a pre_shared_key with no binder aborts
  * with decode_error instead of falling back to a full handshake. */
 static void test_sdrv_psk_no_binder_aborts(void) {
   sdrv_psk_fixture f;
@@ -3940,7 +3940,7 @@ static void test_sdrv_psk_no_binder_aborts(void) {
   CHECK(sdrv_test_ch_error(&s, ch2, n) == err_crypto(50));
 }
 
-/* RFC 8446 4.2.11: a well-formed offer of two identities is not malformed;
+/* RFC 9846 4.3.11: a well-formed offer of two identities is not malformed;
  * this server only resumes a single-identity offer, so it falls back to a
  * full handshake, never aborts. */
 static void test_sdrv_psk_two_identities_falls_back(void) {
@@ -3963,9 +3963,9 @@ static void test_sdrv_psk_two_identities_falls_back(void) {
   CHECK(s.psk_accepted == 0);
 }
 
-/* RFC 8446 4.2.3 / 9.2: signature_algorithms_cert is recognized
+/* RFC 9846 4.3.3 / 9.2: signature_algorithms_cert is recognized
  * -- a well-formed list is accepted (the single chain is sent regardless,
- * as 4.4.2.2 allows), a malformed one is decode_error. */
+ * as 4.5.1.2 allows), a malformed one is decode_error. */
 static void test_sdrv_ch_sig_algs_cert(void) {
   static const u8 good[] = {0x00, 0x32, 0x00, 0x04, 0x00, 0x02, 0x04, 0x03};
   static const u8 bad[]  = {0x00, 0x32, 0x00, 0x03, 0x00, 0x01, 0x04};
@@ -3979,7 +3979,7 @@ static void test_sdrv_ch_sig_algs_cert(void) {
   CHECK(sdrv_test_ch_error(&s, ch, n) == err_crypto(50));
 }
 
-/* RFC 8446 4.2.1: unknown versions listed alongside 0x0304
+/* RFC 9846 4.3.1: unknown versions listed alongside 0x0304
  * (a GREASE value first) are ignored and TLS 1.3 is selected. The original
  * single-version extension is blotted to an unknown type. */
 static void test_sdrv_ch_versions_unknown_ignored(void) {
@@ -3993,7 +3993,7 @@ static void test_sdrv_ch_versions_unknown_ignored(void) {
   CHECK(sdrv_test_ch_error(&s, ch, n) == 0);
 }
 
-/* RFC 8446 9.2 (#76, 8446-126): supported_groups without key_share is
+/* RFC 9846 9.2 (#76, 8446-126): supported_groups without key_share is
  * missing_extension (it used to arm a HelloRetryRequest). The reverse is
  * test_sdrv_recv_client_hello_no_supported_groups_rejected. */
 static void test_sdrv_ch_groups_without_key_share_rejected(void) {
@@ -4054,7 +4054,7 @@ static u16 sdrv_test_hrr_group(sdrv* s) {
   return be_get_be16(hrr + 54);
 }
 
-/* RFC 8446 4.2.8 (#76, 8446-109): an x25519 share whose group the client's
+/* RFC 9846 4.3.8 (#76, 8446-109): an x25519 share whose group the client's
  * supported_groups does not list (relabelled to secp256r1 at its single
  * entry, offset +6) is illegal_parameter -- the server never answers in an
  * unlisted group. */
@@ -4174,7 +4174,7 @@ static void test_sdrv_ch_unlisted_usable_share_rejected(void) {
   CHECK(sdrv_hrr_pending(&s) == 0);
 }
 
-/* RFC 8446 Appendix E.5 (#77): 0-RTT stays off until the application
+/* RFC 9846 Appendix F.5 (#77): 0-RTT stays off until the application
  * enables it -- the same eligible early_data offer resumes as 1-RTT, with
  * no 0-RTT keys, under the sdrv_init default. */
 static void test_sdrv_0rtt_needs_app_opt_in(void) {
@@ -4220,7 +4220,7 @@ static void test_sdrv_recv_client_hello_stores_peer_ack_delay_params(void) {
   CHECK(s.peer_max_ack_delay_p1 == 0);
 }
 
-/* RFC 8446 4 / 4.1.2: every ClientHello accessor fails closed on a message
+/* RFC 9846 4 / 4.2.2: every ClientHello accessor fails closed on a message
  * that is not a ClientHello, on a ClientHello too short for its extensions
  * block, and on an extension header overrunning its block -- read directly,
  * since sdrv_recv_client_hello's decode gate rejects these first. */
@@ -4247,11 +4247,11 @@ static void test_sdrv_ch_accessors_reject_malformed(void) {
   CHECK(sdrv_take_client_sid(&s, not_ch, sizeof not_ch) == 0);
   CHECK(sdrv_ch_negotiate(&s, not_ch, sizeof not_ch, &start) == 0);
   CHECK(sdrv_ch_negotiate(&s, short_ch, sizeof short_ch, &start) == 0);
-  /* RFC 8446 4.2.11: no extensions block, so no pre_shared_key to misplace */
+  /* RFC 9846 4.3.11: no extensions block, so no pre_shared_key to misplace */
   CHECK(SDRV_CH_GATES[SDRV_CH_GATE_COUNT - 1](&s, not_ch, sizeof not_ch));
 }
 
-/* RFC 8446 4.1.2: cipher_suites whose byte length is odd is not a whole
+/* RFC 9846 4.2.2: cipher_suites whose byte length is odd is not a whole
  * number of suites -- the negotiation fails rather than truncating. */
 static void test_sdrv_ch_negotiate_odd_suites(void) {
   u8   ch[4 + 38] = {HS_CLIENT_HELLO, 0, 0, 38};
@@ -4265,7 +4265,7 @@ static void test_sdrv_ch_negotiate_odd_suites(void) {
   CHECK(sdrv_ch_negotiate(&s, ch, sizeof ch, &body) == 0); /* overruns */
 }
 
-/* RFC 8446 4.1.2/B.3: a message whose length field disagrees with its
+/* RFC 9846 4.2.2/B.3: a message whose length field disagrees with its
  * bytes is decode_error (alert 50). */
 static void test_sdrv_recv_client_hello_bad_length(void) {
   static const u8 msg[4] = {HS_CLIENT_HELLO, 0, 0, 9};
@@ -4296,7 +4296,7 @@ static void test_sdrv_ch_no_alpn_no_tp(void) {
 
 /* An application-supplied chain whose certificates are not X.509 DER: the
  * server_name check is skipped (RFC 6066 3, nothing to match against) and
- * no certificate signature counts as offered (RFC 8446 4.2.3). */
+ * no certificate signature counts as offered (RFC 9846 4.3.3). */
 static void test_sdrv_unparsable_chain(void) {
   static const u8  junk[3]      = {0x30, 0x01, 0x00};
   const wired_span chain[1]     = {{junk, sizeof junk}};
@@ -4347,7 +4347,7 @@ static void test_sdrv_flight_small_buffers(void) {
 
 /* RFC 9000 7.3: retry_source_connection_id is a connection ID, at most 20
  * bytes (RFC 9000 17.2). */
-/* RFC 8446 4.2.11 / 6.2: a pre_shared_key too short for its identities
+/* RFC 9846 4.3.11 / 6.2: a pre_shared_key too short for its identities
  * length is decode_error. The 1-byte TP extension, last in the
  * ClientHello, is retyped to pre_shared_key (0x0029). */
 static void test_sdrv_psk_ext_too_short(void) {
@@ -4374,7 +4374,7 @@ static void test_sdrv_set_retry_scid(void) {
   CHECK(s.rscid_len == 8);
 }
 
-/* RFC 8446 8.2: the replay store is keyed only from the verified
+/* RFC 9846 8.2: the replay store is keyed only from the verified
  * part of the ClientHello. A 0-RTT offer whose binder fails (its last byte
  * flipped: the binder ends the ClientHello, pre_shared_key being the last
  * extension) aborts with decrypt_error and leaves no record, so the same
@@ -4399,7 +4399,7 @@ static void test_sdrv_bad_binder_not_recorded_in_seen(void) {
   CHECK(s.early_data_accepted == 1);
 }
 
-/* RFC 8446 4.1.1: supported_groups and key_share both
+/* RFC 9846 4.2.1: supported_groups and key_share both
  * name only x448 (0x001e, a group this server does not implement). There is
  * no share to use and no common group to retry in, so the handshake aborts
  * with handshake_failure (alert 40): no HelloRetryRequest is armed and the
@@ -4458,7 +4458,7 @@ static void test_sdrv_ch_legacy_version_not_0303_rejected(void) {
   CHECK(sv.n == 2 && sv.p[0] == 0x03 && sv.p[1] == 0x04);
 }
 
-/* RFC 8446 4.1.2: legacy_session_id<0..32>. A ClientHello with a
+/* RFC 9846 4.2.2: legacy_session_id<0..32>. A ClientHello with a
  * 33-byte one, every length around it consistent (length byte at ch[38],
  * the bytes spliced in after it, handshake length patched), is
  * decode_error; the same splice of 32 bytes passes that gate and meets only
@@ -4513,7 +4513,7 @@ static wired_span sdrv_test_ee_exts(const u8* fl, usz len) {
   return wired_span_of(ee.p + 2, (usz)ee.p[0] << 8 | ee.p[1]);
 }
 
-/* RFC 8446 4.1.3 / 4.2: a full handshake's
+/* RFC 9846 4.2.3 / 4.3: a full handshake's
  * ServerHello carries exactly supported_versions and key_share, and every
  * EncryptedExtensions extension answers one the ClientHello offered --
  * including the conditional server_name echo, sent here because the
@@ -4542,7 +4542,7 @@ static void test_sdrv_full_handshake_ext_sets(void) {
       sdrv_test_ee_exts(fl, fl_len), sdrv_test_ch_exts(ch), 0x10000, &cnt));
 }
 
-/* RFC 8446 4.1.3 / 4.2 / 4.2.11 / 4.4:
+/* RFC 9846 4.2.3 / 4.3 / 4.3.11 / 4.5:
  * an accepted PSK + 0-RTT offer. The ServerHello carries exactly
  * supported_versions, key_share and pre_shared_key, whose
  * extension_data is selected_identity 0 (the one identity offered, 2 bytes
@@ -4576,10 +4576,10 @@ static void test_sdrv_psk_handshake_ext_sets(void) {
   CHECK(types[0] == HS_ENCRYPTED_EXT && types[1] == HS_FINISHED);
 }
 
-/* RFC 8446 4.1.4 / 4.2: the HelloRetryRequest for a
+/* RFC 9846 4.2.4 / 4.3: the HelloRetryRequest for a
  * ClientHello whose only share is relabelled secp256r1 (no usable share,
  * x25519 still in supported_groups) carries only extensions the ClientHello
- * offered, plus the cookie (0x002c) 4.1.4 allows. */
+ * offered, plus the cookie (0x002c) 4.2.4 allows. */
 static void test_sdrv_hrr_ext_set(void) {
   sdrv       s;
   u8         ch[600], hrr[256];
@@ -4596,7 +4596,7 @@ static void test_sdrv_hrr_ext_set(void) {
   CHECK(cnt == 3); /* supported_versions, key_share, cookie */
 }
 
-/* RFC 8446 4.4.2: Certificate = empty request context,
+/* RFC 9846 4.5.1: Certificate = empty request context,
  * certificate_list<3> of {cert_data<3>, extensions<2>} entries. With a
  * ClientHello that offered no status_request or signed_certificate_timestamp,
  * every entry's extensions block is empty, and the entries fill the list
@@ -4683,7 +4683,7 @@ static u64 sdrv_test_two_ids_0rtt(int real_at, sdrv* s) {
   return sdrv_test_ch_error(s, ch2, n);
 }
 
-/* RFC 8446 4.2.10 / 4.2.11: 0-RTT needs the ticket's
+/* RFC 9846 4.3.10 / 4.3.11: 0-RTT needs the ticket's
  * exact cipher suite and the first (only) identity. An AES-128-GCM ticket
  * offered under TLS_CHACHA20_POLY1305_SHA256 alone (same SHA-256 hash, so
  * the PSK itself resumes) gets no 0-RTT; under its own suite it does. With
@@ -4703,7 +4703,7 @@ static void test_sdrv_0rtt_needs_exact_suite_and_first_psk(void) {
   }
 }
 
-/* RFC 8446 4.6.1 / RFC 6066 3: a resumption still reports the server_name
+/* RFC 9846 4.7.1 / RFC 6066 3: a resumption still reports the server_name
  * check to the application -- a "localhost" ticket resumed under
  * "LocalHost" reports MATCH and the digest a re-issued ticket is sealed with
  * (respond_ticket.c). The digest is of the lowercased name, so it does not
@@ -4745,7 +4745,7 @@ static void test_sdrv_bad_sign_priv_no_cert(void) {
 }
 
 void test_sdrv(void) {
-  /* the 0-RTT tests below run as a server started long ago (RFC 8446 8.2
+  /* the 0-RTT tests below run as a server started long ago (RFC 9846 8.2
    * start-up refusal is test_sdrv_0rtt_refused_during_startup's) */
   sdrv_zerortt_set_started(1);
   test_sdrv_bad_sign_priv_no_cert();

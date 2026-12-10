@@ -14,7 +14,7 @@ static ticket tf_sample_ticket(void) {
 }
 
 /* (a) obfuscated_ticket_age round-trips: obfuscate then recover restores the
- * original claimed age (RFC 8446 4.2.11.1, mod 2^32 arithmetic). */
+ * original claimed age (RFC 9846 4.3.11.1, mod 2^32 arithmetic). */
 static void test_tf_age_roundtrip(void) {
   u32 real_age_ms = 4200;
   u32 age_add     = 0xAAAAAAAAu;
@@ -42,7 +42,7 @@ static void test_tf_fresh_within_window(void) {
 
 /* (c) claimed age far off from the server's measured age -> 0-RTT rejected,
  * but this is a policy decision the caller downgrades to 1-RTT with, not a
- * connection failure (RFC 8446 4.2.10) -- verified at the sdrv layer. */
+ * connection failure (RFC 9846 4.3.10) -- verified at the sdrv layer. */
 static void test_tf_stale_age_rejected(void) {
   ticket t          = tf_sample_ticket();
   u64    now_secs   = t.issued_at + 3;

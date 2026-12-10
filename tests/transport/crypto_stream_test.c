@@ -65,8 +65,8 @@ static void test_recv_reorder_dup(void) {
   CHECK(crypto_stream_read(&rx, &ob) == 1 && ob.len == 3);
 }
 
-/* RFC 9000 19.6: an out too small for even one CRYPTO frame fails; RFC 8446
- * 4.2.7: a group with no ECDHE here (secp384r1) agrees on nothing. */
+/* RFC 9000 19.6: an out too small for even one CRYPTO frame fails; RFC 9846
+ * 4.3.7: a group with no ECDHE here (secp384r1) agrees on nothing. */
 static void test_emit_no_room_and_unknown_group(void) {
   u8                    src[4]       = {1, 2, 3, 4}, out[3], s[ECDHE_LEN];
   u8                    k[ECDHE_LEN] = {1};
@@ -76,7 +76,7 @@ static void test_emit_no_room_and_unknown_group(void) {
   CHECK(crypto_stream_ecdhe_group(0x0018, k, k, s) == 0);
 }
 
-/* RFC 8446 7.4.2: both peers derive the same X25519 shared secret. */
+/* RFC 9846 7.4.2: both peers derive the same X25519 shared secret. */
 static void test_ecdhe_symmetric(void) {
   u8 cpriv[32], spriv[32], cpub[32], spub[32], cs[32], ss[32];
   for (usz i = 0; i < 32; i++) {

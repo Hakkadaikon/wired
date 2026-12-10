@@ -7,7 +7,7 @@
 #include "test.h"
 #include "transport/packet/protect/protect/protect.h"
 
-/* RFC 8446 5 record layer, pinned to the RFC 8448 3 protected records. */
+/* RFC 9846 5 record layer, pinned to the RFC 8448 3 protected records. */
 
 /* d keyed from secret; 1 when the derived key/iv equal the RFC's */
 static int tlsrt_keys(
@@ -104,7 +104,7 @@ static usz tlsrt_forge(const tlsrec_dir* d, usz inner_n, u8* out) {
                  wired_span_of(out + 5, inner_n), out + 5);
 }
 
-/* RFC 8446 5.2: inner plaintext over 2^14 + 1 is record_overflow even
+/* RFC 9846 5.2: inner plaintext over 2^14 + 1 is record_overflow even
  * when it authenticates; 5.3: the last sequence number is never used. */
 static void test_tlsrec_inner_limits(void) {
   static u8  rec[TLSREC_HDR + TLSREC_CT_MAX];
@@ -145,7 +145,7 @@ static void test_tlsrec_oversize(void) {
   ob = (wired_obuf){out, 10, 0};
   CHECK(tlsrec_seal(&d, TLSREC_APPDATA, wired_span_of(big, 1), &ob) == 0);
   CHECK(ob.len == 0);
-  /* RFC 8446 5.1: an unprotected record carries at most 2^14 octets */
+  /* RFC 9846 5.1: an unprotected record carries at most 2^14 octets */
   ob = (wired_obuf){out, sizeof(out), 0};
   CHECK(
       tlsrec_put_plain(
@@ -154,7 +154,7 @@ static void test_tlsrec_oversize(void) {
   CHECK(tlsrec_open(&d, wired_mspan_of(out, ob.len), &type, &c));
   out[3] = 0x40, out[4] = 0x01;
   CHECK(!tlsrec_open(&d, wired_mspan_of(out, ob.len + 1), &type, &c));
-  /* RFC 8446 5.3: a sequence number never wraps */
+  /* RFC 9846 5.3: a sequence number never wraps */
   ob    = (wired_obuf){out, sizeof(out), 0};
   d.seq = ~(u64)0;
   CHECK(tlsrec_seal(&d, TLSREC_APPDATA, wired_span_of(big, 1), &ob) == 0);
@@ -187,7 +187,7 @@ static void test_tlsrec_open_past_seal_limit(void) {
   CHECK(type == TLSREC_APPDATA);
 }
 
-/* RFC 8446 5.4: an inner plaintext of zeros only has no content type. */
+/* RFC 9846 5.4: an inner plaintext of zeros only has no content type. */
 static void test_tlsrec_all_zero_inner(void) {
   u8         out[64];
   wired_obuf ob      = {out, sizeof(out), 0};
@@ -228,7 +228,7 @@ static void test_tlsrec_bad_tag(void) {
   CHECK(!tlsrec_open(&d, wired_mspan_of(buf, 21), &type, &c));
 }
 
-/* RFC 8446 5: a ChangeCipherSpec record is not protected; it is handed
+/* RFC 9846 5: a ChangeCipherSpec record is not protected; it is handed
  * back as is, the sequence number untouched. */
 static void test_tlsrec_ccs_passthrough(void) {
   u8         ccs[6] = {TLSREC_CCS, 3, 3, 0, 1, 1};

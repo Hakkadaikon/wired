@@ -49,7 +49,7 @@ void test_kuswitch_derive(void) {
   }
 }
 
-/* RFC 8446 5.3: TLS_CHACHA20_POLY1305_SHA256's key is 32 bytes, not the
+/* RFC 9846 5.3: TLS_CHACHA20_POLY1305_SHA256's key is 32 bytes, not the
  * fixed 16-byte AES key kuswitch_next_keys derives -- a Key Update on a
  * ChaCha20-negotiated connection needs the _suite entry point so the tail
  * 16 bytes aren't left stale (every post-update packet would otherwise fail

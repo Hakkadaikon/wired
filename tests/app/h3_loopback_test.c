@@ -103,7 +103,7 @@ static void lb_drive_to_flight(struct lb_fix* f) {
   CHECK(f->s.phase == WIRED_SERVER_HS_FLIGHT_SENT);
 }
 
-/* RFC 8446 4.4.4: compute the genuine client Finished from the transcript. */
+/* RFC 9846 4.5.3: compute the genuine client Finished from the transcript. */
 static void lb_make_client_finished(struct lb_fix* f) {
   serverhello_out sh;
   u8              hs[32], c_traffic[32], th[32];
@@ -767,7 +767,7 @@ static usz sb_seal_ch_chunk(
 
 /* Rewrite the ClientHello's x25519 key_share entry header (001d 0020) to an
  * unimplemented hybrid id (11ec 0020), leaving supported_groups' own x25519
- * offer intact -- exactly the shape RFC 8446 4.1.4 answers with a
+ * offer intact -- exactly the shape RFC 9846 4.2.4 answers with a
  * HelloRetryRequest. Returns 1 on a rewrite, 0 if no entry matched. */
 static usz sb_break_keyshare_group(u8* ch, usz n) {
   for (usz i = 0; i + 4 <= n; i++) {
@@ -1195,7 +1195,7 @@ static void test_srvboot_refusal_closes_unservable(void) {
   CHECK(hit == 1);
   /* ... and the supported_groups list's x25519 too (list "0002 001d" ->
    * "0002 11ec"): with x25519 still offered there, the correct answer is a
-   * HelloRetryRequest (RFC 8446 4.1.4), not a refusal -- unservable means
+   * HelloRetryRequest (RFC 9846 4.2.4), not a refusal -- unservable means
    * the client never offered any group this server implements. */
   hit = 0;
   for (usz i = 0; i + 4 <= n; i++) {
@@ -1233,7 +1233,7 @@ static void test_srvboot_refusal_closes_unservable(void) {
   }
 }
 
-/* RFC 8446 4.1.4: a ClientHello whose key_share names an unimplemented
+/* RFC 9846 4.2.4: a ClientHello whose key_share names an unimplemented
  * group while supported_groups still offers x25519 gets a HelloRetryRequest
  * sealed as one server Initial (WIRED_SRVBOOT_HRR, no Handshake flight),
  * and the retried ClientHello2 -- continuing the crypto stream right past
@@ -1278,7 +1278,7 @@ static void test_srvboot_hrr_then_ch2_accepts(void) {
   CHECK(out.dgram_count > 0); /* and its Handshake flight */
 }
 
-/* RFC 9368 2.3 x RFC 8446 4.1.2: after the server switches its flight to
+/* RFC 9368 2.3 x RFC 9846 4.2.2: after the server switches its flight to
  * the negotiated compatible version, the client's ClientHello2 arrives in
  * the NEW version but repeats ClientHello1's version_information verbatim
  * (TLS forbids changing extensions on retry beyond what the HRR directed)
@@ -1361,7 +1361,7 @@ static void test_srvboot_hrr_v2_switch_accepts_ch2_with_v1_chosen(void) {
   CHECK(out.dgram_count > 0);
 }
 
-/* RFC 8446 4.1.4 x RFC 9000 13.3: a retransmitted ClientHello1 arriving on
+/* RFC 9846 4.2.4 x RFC 9000 13.3: a retransmitted ClientHello1 arriving on
  * a slot whose HelloRetryRequest already went out means the HRR was lost --
  * the server resends that same HRR from the same slot. Without this, the
  * live picoquic handshakeloss run showed the server answering every
@@ -1409,7 +1409,7 @@ static void test_srvrun_hrr_lost_ch1_retransmit_resends_hrr(void) {
   }
 }
 
-/* RFC 9001 4.1.3 x RFC 8446 4.1.4: after an HRR the accepted Initial
+/* RFC 9001 4.1.3 x RFC 9846 4.2.4: after an HRR the accepted Initial
  * stream spans ClientHello1 + ClientHello2, so a retransmitted ClientHello2
  * reaching the late-Initial path (srvrun_boot_on_client_initial) lies
  * inside it -- answered with the flight, never closed. */
@@ -1587,7 +1587,7 @@ static void test_srvboot_refusal_reports_missing_tp_ext(void) {
 }
 
 /* Identity whose Certificate carries the external realchain, leaf first, root
- * included (RFC 8446 4.4.2 allows it) so the flight outgrows one MTU datagram,
+ * included (RFC 9846 4.5.1 allows it) so the flight outgrows one MTU datagram,
  * signing the CertificateVerify with the leaf's P-256 key. File-scope: sdrv
  * holds the chain as views for the connection's lifetime. */
 static wired_span sb_chain[3];
@@ -1722,7 +1722,7 @@ static void sb_split_collect(struct sb_split_fix* f, int reverse, crecv* cr) {
 
 /* Walk the reassembled EncryptedExtensions..CertificateVerify into the
  * transcript, then check the trailing server Finished against it
- * (RFC 8446 4.4.4). */
+ * (RFC 9846 4.5.3). */
 static void sb_split_check_finished(
     const crecv* cr, transcript* tr, const u8 s_traffic[32]) {
   const u8* fl;

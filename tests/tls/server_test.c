@@ -21,7 +21,7 @@
 #include "tls/keys/ticket/ticket.h"
 #include "transport/conn/pnspace/crypto_stream/crypto_tx.h"
 
-/* RFC 8446 4 / RFC 9001 4.1.2: drive the server orchestrator through a full
+/* RFC 9846 4 / RFC 9001 4.1.2: drive the server orchestrator through a full
  * handshake by buffer injection (no socket): a real ClientHello, the server
  * flight, then a genuine vs. forged client Finished. The central safety
  * property is that a forged Finished promotes nothing. */
@@ -83,7 +83,7 @@ static void drive_to_flight(struct srv_fix* f) {
   CHECK(f->s.phase == WIRED_SERVER_HS_FLIGHT_SENT);
 }
 
-/* RFC 8446 4.4.4: compute the genuine client Finished the way the client does:
+/* RFC 9846 4.5.3: compute the genuine client Finished the way the client does:
  * base key = client hs traffic secret over the transcript through ServerHello;
  * verify_data over the transcript hash through the server Finished. */
 static void make_client_finished(struct srv_fix* f) {
@@ -190,7 +190,7 @@ static void test_server_ecdhe_wiped_on_confirm(void) {
  * Finished verifies and 1-RTT keys are installed, discards the cached 0-RTT
  * keys (zeroed, sdrv_early_keys refuses them) while the "used" answer
  * survives. Tearing the connection down then wipes the schedule's retained
- * exporter_master_secret (RFC 8446 E.1.4). The 0-RTT accept itself is
+ * exporter_secret (RFC 9846 F.1.4). The 0-RTT accept itself is
  * sdrv's (sdrv_test); here it is staged directly on the driver state. */
 static void test_wired_server_exposes_early_data_used(void) {
   struct srv_fix f;
@@ -235,7 +235,7 @@ static void test_wired_server_exposes_early_data_used(void) {
   }
 }
 
-/* RFC 8446 7.1: the resumption_master_secret folds the transcript through
+/* RFC 9846 7.1: the resumption_secret folds the transcript through
  * the verified client Finished ONLY. Bytes smeared into the crypto stream
  * behind the Finished (a coalesced-datagram ClientHello retransmit landing
  * in the same reassembly, observed live in picoquic's handshakeloss run)
@@ -425,7 +425,7 @@ static void check_dir_matches(struct srv_fix* f, int which, int is_server) {
   CHECK(ap_keys_eq(got, &want));
 }
 
-/* RFC 8446 7.1: server and client reach the SAME 1-RTT keys. The server must
+/* RFC 9846 7.1: server and client reach the SAME 1-RTT keys. The server must
  * derive over the server Finished, not the client Finished, or these diverge
  * and curl's 1-RTT cannot be decrypted. */
 static void test_server_ap_keys_match_client(void) {
@@ -491,12 +491,12 @@ static void test_server_sni_absent_accepted(void) {
   CHECK(f.s.phase == WIRED_SERVER_HS_CH_RECVD);
 }
 
-/* ClientHello.random (RFC 8446 4.1.2) is recorded verbatim off ch_msg. */
+/* ClientHello.random (RFC 9846 4.2.2) is recorded verbatim off ch_msg. */
 static void test_server_records_client_random(void) {
   struct srv_fix f;
   make_client_hello(&f);
   drive_to_flight(&f);
-  /* ch_msg layout (RFC 8446 4.1.2): 4-byte handshake header, then
+  /* ch_msg layout (RFC 9846 4.2.2): 4-byte handshake header, then
    * legacy_version(2), then random(32) -- offset 6. */
   for (usz i = 0; i < 32; i++) {
     CHECK(f.s.client_random[i] == f.ch[6 + i]);
@@ -563,8 +563,8 @@ static void test_server_keylog_path_writes_line(void) {
  * tests/tls/sdrv_test.c's PSK fixtures). A resumption ClientHello carries a
  * pre_shared_key identifying a ticket sealed under the same ticket_key the
  * server was initialized with, with a correctly computed binder. */
-/* RFC 8446 4.6.1: mirrors sdrv.c's sdrv_psk_from_ticket_secret -- the PSK a
- * ticket offers is HKDF-Expand-Label(resumption_master_secret,
+/* RFC 9846 4.7.1: mirrors sdrv.c's sdrv_psk_from_ticket_secret -- the PSK a
+ * ticket offers is HKDF-Expand-Label(resumption_secret,
  * "resumption", ticket_nonce, 32), ticket_nonce the single byte 0x00. */
 static void srvt_psk_from_res_master(
     const u8 res_master_secret[TICKET_SECRET_LEN], u8 psk_out[32]) {
@@ -575,7 +575,7 @@ static void srvt_psk_from_res_master(
 
 typedef struct {
   u8 ticket_key[TICKET_KEY_LEN];
-  u8 secret[TICKET_SECRET_LEN]; /* resumption_master_secret */
+  u8 secret[TICKET_SECRET_LEN]; /* resumption_secret */
   u8 psk[32];                   /* HKDF-Expand-Label(secret, ...) */
   u8 sealed[TICKET_SEALED_LEN];
 } srvt_psk_fixture;
@@ -598,9 +598,9 @@ static void srvt_psk_fixture_init(srvt_psk_fixture* f) {
 /* Append psk_key_exchange_modes then a pre_shared_key extension (single
  * identity/binder) to a ClientHello previously built by make_client_hello
  * (same fixed extensions layout as sdrv_test.c's sdrv_test_append_psk: no
- * session_id, one cipher suite). RFC 8446 4.2.9: pre_shared_key requires a
+ * session_id, one cipher suite). RFC 9846 4.3.9: pre_shared_key requires a
  * qualifying psk_key_exchange_modes, so that goes first, keeping
- * pre_shared_key the last extension (4.2.11). Sets *psk_ext_off to
+ * pre_shared_key the last extension (4.3.11). Sets *psk_ext_off to
  * pre_shared_key's own TLV offset (header included). */
 static usz srvt_psk_append(
     u8*                  out,
@@ -639,7 +639,7 @@ static usz srvt_psk_append(
   return ch_len + modes_len + eob.len;
 }
 
-/* RFC 8446 4.2.11.2 truncation point, see sdrv.c's sdrv_psk_truncate. */
+/* RFC 9846 4.3.11.2 truncation point, see sdrv.c's sdrv_psk_truncate. */
 static usz srvt_psk_truncate_len(usz psk_ext_off, usz id_len) {
   return psk_ext_off + 12 + id_len;
 }
@@ -719,7 +719,7 @@ static void drive_psk_to_flight(
 
 /* Same as make_client_finished, but for a PSK-resumption ClientHello: base
  * key = client hs traffic secret over the PSK-branch Handshake Secret (RFC
- * 8446 7.1: Early = HKDF-Extract(0, PSK)). Otherwise identical. */
+ * 9846 7.1: Early = HKDF-Extract(0, PSK)). Otherwise identical. */
 static void make_client_finished_psk(
     struct srv_fix* f, const srvt_psk_fixture* pf) {
   serverhello_out sh;
@@ -749,8 +749,8 @@ static void make_client_finished_psk(
 }
 
 /* Derive the application keys the way a resuming client does: PSK-branch
- * Handshake Secret (RFC 8446 7.1: Early = HKDF-Extract(0, PSK)) from the
- * shared ECDHE and the ticket's resumption secret, then Master Secret and
+ * Handshake Secret (RFC 9846 7.1: Early = HKDF-Extract(0, PSK)) from the
+ * shared ECDHE and the ticket's resumption secret, then Main Secret and
  * app_keys over the raw transcript through the server Finished -- the PSK
  * counterpart of client_ap_keys above. */
 static void client_ap_keys_psk(
@@ -769,7 +769,7 @@ static void client_ap_keys_psk(
 }
 
 /* A PSK-accepted connection's Handshake Secret (recomputed the RFC
- * 8446 7.1 PSK way from the accepted ticket's secret + the real ECDHE) must
+ * 9846 7.1 PSK way from the accepted ticket's secret + the real ECDHE) must
  * equal BOTH sdrv's own internal Handshake Secret (used to build sdrv's
  * flight, sdrv_flight.c's sdrv_flight_derive_secret) AND, downstream, the
  * connection's real application traffic keys the server actually installs --
@@ -885,7 +885,7 @@ static void test_server_no_psk_regression_unchanged(void) {
   test_server_ap_keys_match_client();
 }
 
-/* --- RFC 8446 4 / A.2: handshake message order (state x message) ------- */
+/* --- RFC 9846 4 / A.2: handshake message order (state x message) ------- */
 
 /* The server's phases a test can reach, and the next handshake message
  * kinds a client could send it. */
@@ -943,8 +943,8 @@ static usz srvt_message(struct srv_fix* f, int kind, u8* msg) {
   return n;
 }
 
-/* RFC 8446 4: "If an implementation receives an unexpected message, it MUST
- * abort the handshake with an unexpected_message alert"; 4.4.4: a Finished
+/* RFC 9846 4: "If an implementation receives an unexpected message, it MUST
+ * abort the handshake with an unexpected_message alert"; 4.5.3: a Finished
  * that does not verify is decrypt_error. Every phase x every next
  * Handshake-space message (a CONFIRMED server sees it after the Finished
  * it consumed, at stream offset 36): only the genuine Finished in
@@ -989,7 +989,7 @@ static void test_server_finished_retransmit_no_alert(void) {
   CHECK(wired_server_take_hs_error(&f.s) == 0);
 }
 
-/* RFC 8446 4.1.2 (8446-014): a ClientHello once TLS 1.3 is negotiated (any
+/* RFC 9846 4.2.2 (8446-014): a ClientHello once TLS 1.3 is negotiated (any
  * phase past INITIAL) is refused with unexpected_message. */
 static void test_server_second_client_hello_unexpected(void) {
   for (int ph = SRVT_CH_RECVD; ph <= SRVT_CONFIRMED; ph++) {
@@ -1000,7 +1000,7 @@ static void test_server_second_client_hello_unexpected(void) {
   }
 }
 
-/* RFC 8446 4 / RFC 9001 4.1.3 by encryption level: Initial CRYPTO inside
+/* RFC 9846 4 / RFC 9001 4.1.3 by encryption level: Initial CRYPTO inside
  * the accepted ClientHello (a retransmission) is ignored, past it is
  * PROTOCOL_VIOLATION (an earlier level, 4.1.3); 1-RTT carries no handshake
  * message at all; Handshake past the consumed Finished is
@@ -1048,7 +1048,7 @@ static void test_server_crypto_level_routing(void) {
  * type at message offset 74, then ext_len(2) shares_len(2). */
 #define SRVT_KEYSHARE_GROUP_OFF (74 + 6)
 
-/* RFC 8446 4.1.4: wired_server_build_hrr answers only a ClientHello that
+/* RFC 9846 4.2.4: wired_server_build_hrr answers only a ClientHello that
  * armed an HRR (no x25519 share, x25519 listed), and fails closed when the
  * buffer cannot hold the HelloRetryRequest. */
 static void test_server_build_hrr_guards(void) {

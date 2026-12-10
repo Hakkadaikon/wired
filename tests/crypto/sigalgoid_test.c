@@ -111,7 +111,7 @@ static u8 sao_pss(usz len, const sao_edit* e, usz ne) {
   return a.hash_kind;
 }
 
-/* RFC 4055 3.1 / RFC 8446 4.2.3: SHA-256/384/512 with MGF1 over the same
+/* RFC 4055 3.1 / RFC 9846 4.3.3: SHA-256/384/512 with MGF1 over the same
  * hash and saltLength = hLen resolve, trailerField absent. */
 static void test_sigalgoid_pss_listed(void) {
   static const sao_edit h384[] = {{16, 0x02}, {46, 0x02}, {53, 0x30}};

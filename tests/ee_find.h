@@ -5,7 +5,7 @@
 
 /* Test helper: the extension_data of extension `type` inside the
  * EncryptedExtensions message at ee (4-byte handshake header, then
- * extensions<2>, RFC 8446 4.3.1). Returns 1 and sets *data when found. */
+ * extensions<2>, RFC 9846 4.4.1). Returns 1 and sets *data when found. */
 static inline int ee_find(const u8* ee, unsigned type, wired_span* data) {
   usz end = 6 + ((usz)ee[4] << 8 | ee[5]);
   for (usz q = 6; q + 4 <= end;) {

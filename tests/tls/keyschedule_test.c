@@ -118,8 +118,8 @@ static void test_keyschedule_matches_oneshot(void) {
   CHECK(keys_differ(c_hs, c_ap));
 }
 
-/* RFC 8446 7.1 PSK branch: keysched_advance_handshake_psk installs
- * the same Handshake-level keys and Master Secret as an independent
+/* RFC 9846 7.1 PSK branch: keysched_advance_handshake_psk installs
+ * the same Handshake-level keys and Main Secret as an independent
  * tls_handshake_secret_psk + tls_handshake_keys/tls_master_
  * secret computation over the same psk/ecdhe/transcript. */
 static void test_keyschedule_psk_matches_oneshot(void) {
@@ -156,7 +156,7 @@ static void test_keyschedule_psk_matches_oneshot(void) {
 }
 
 /* Same psk/ecdhe/transcript, PSK vs plain branch: the derived Handshake keys
- * differ -- the PSK is actually mixed into the Early Secret (RFC 8446 7.1),
+ * differ -- the PSK is actually mixed into the Early Secret (RFC 9846 7.1),
  * not silently ignored. */
 static void test_keyschedule_psk_differs_from_plain(void) {
   u8 psk[32], ecdhe[32], tr[] = "same-transcript";
@@ -176,7 +176,7 @@ static void test_keyschedule_psk_differs_from_plain(void) {
   CHECK(keys_differ(psk_hs, plain_hs));
 }
 
-/* RFC 8446 7.1: exporter_master_secret becomes available at the same stage
+/* RFC 9846 7.1: exporter_secret becomes available at the same stage
  * (2) as the application traffic secrets, and matches an independent
  * tls_exporter_master_secret_suite computation over the same master secret
  * and transcript. */
@@ -202,8 +202,8 @@ static void test_keyschedule_exporter_secret_matches_oneshot(void) {
   }
 }
 
-/* RFC 8446 E.1.4: once the connection is torn down the retained
- * exporter_master_secret (and the other secrets) are erased -- the bytes
+/* RFC 9846 F.1.4: once the connection is torn down the retained
+ * exporter_secret (and the other secrets) are erased -- the bytes
  * are zero, the accessor reports nothing, and the schedule is back at
  * stage 0. */
 static void test_exporter_master_secret_zeroized_after_use(void) {

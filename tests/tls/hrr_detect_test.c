@@ -5,7 +5,7 @@
 #include "tls/handshake/core/tls/handshake.h"
 #include "tls/handshake/roles/shbuild/shbuild.h"
 
-/* RFC 8446 4.1.4: a built HRR is recognised by its random sentinel. */
+/* RFC 9846 4.2.4: a built HRR is recognised by its random sentinel. */
 static void test_hrr_detect_true(void) {
   u8         out[256];
   wired_obuf ob = obuf_of(out, sizeof out);

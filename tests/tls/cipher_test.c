@@ -35,7 +35,7 @@ static void test_cipher_select_skips_unsupported(void) {
   CHECK(chosen == TLS_AES_128_GCM_SHA256);
 }
 
-/* A client speaking only AES-256-GCM-SHA384 gets it (RFC 8446 B.4). */
+/* A client speaking only AES-256-GCM-SHA384 gets it (RFC 9846 B.4). */
 static void test_cipher_select_aes256_only(void) {
   const u8 offered[] = {0x13, 0x02};
   u16      chosen    = 0;

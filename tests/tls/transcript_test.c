@@ -14,7 +14,7 @@ static int tr_digest_eq(const u8* got, const char* hex) {
   return 1;
 }
 
-/* Empty transcript hashes the empty string (RFC 8446 4.4.1). */
+/* Empty transcript hashes the empty string (RFC 9846 4.1). */
 static void test_transcript_empty(void) {
   transcript t;
   u8         d[SHA256_DIGEST];

@@ -4,7 +4,7 @@
 #include "common/bytes/util/be.h"
 #include "tls/handshake/core/tls/handshake.h"
 
-/* Test helper, RFC 8446 4.2.2: append a "cookie" extension carrying the
+/* Test helper, RFC 9846 4.3.2: append a "cookie" extension carrying the
  * 16-byte ck to the ClientHello ch (n bytes, 4-byte handshake header),
  * patching the extensions and handshake lengths -- the echo a client owes a
  * HelloRetryRequest cookie. Returns the new length, 0 if cap is too small. */

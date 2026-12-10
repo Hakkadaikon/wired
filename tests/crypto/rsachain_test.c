@@ -81,7 +81,7 @@ static void test_gentime_validity(void) {
   CHECK(x509_validity_ok(c.tbs, 20610101000000ULL) == 0);
 }
 
-/* RFC 8446 9.1: a whole chain whose leaf is signed with RSASSA-PSS
+/* RFC 9846 9.1: a whole chain whose leaf is signed with RSASSA-PSS
  * (SHA-256 and SHA-384) under an rsaEncryption root validates. */
 static void test_rsachain_pss(void) {
   CHECK(

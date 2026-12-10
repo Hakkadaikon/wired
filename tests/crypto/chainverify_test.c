@@ -246,7 +246,7 @@ static void test_chainverify_ed25519_tampered(void) {
 #define PSSCHAIN(n) \
   wired_span_of(psschain_##n##_der, sizeof(psschain_##n##_der))
 
-/* RFC 8446 9.1 / RFC 4055 3.1: RSASSA-PSS SHA-256, SHA-384 and SHA-512
+/* RFC 9846 9.1 / RFC 4055 3.1: RSASSA-PSS SHA-256, SHA-384 and SHA-512
  * certificate signatures verify under an rsaEncryption issuer key. */
 static void test_chainverify_pss_issuer(void) {
   CHECK(castore_verify_signed_by(PSSCHAIN(s256), PSSCHAIN(root)) == 1);

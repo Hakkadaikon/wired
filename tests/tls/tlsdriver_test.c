@@ -6,7 +6,7 @@
 #include "tls/handshake/core/tls/x25519.h"
 #include "transport/conn/pnspace/crypto_stream/crypto_tx.h"
 
-/* Build a minimal ServerHello (RFC 8446 4.1.3) carrying supported_versions
+/* Build a minimal ServerHello (RFC 9846 4.2.3) carrying supported_versions
  * and a single x25519 key_share for pub. Returns total message length. */
 static usz build_sh_td(u8* out, usz cap, const u8 pub[32]) {
   usz off      = hs_begin(out, cap, 2), block;
@@ -57,7 +57,7 @@ static usz wrap_crypto(u8* out, usz cap, const u8* msg, usz n) {
   return w;
 }
 
-/* RFC 9001 4 / RFC 8446 4: a client and a server agree on the same ECDHE
+/* RFC 9001 4 / RFC 9846 4: a client and a server agree on the same ECDHE
  * shared secret over real TLS bytes carried in CRYPTO frames. The client's
  * real ClientHello (clienthello.c) reaches the server, who parses its
  * key_share and runs X25519 (ecdhe.c); a ServerHello (serverhello.c) returns
@@ -135,7 +135,7 @@ static void test_tlsdriver_crypto_overflow_reports_error_code(void) {
   CHECK(d.last_error == EC_CRYPTO_BUFFER_EXCEEDED);
 }
 
-/* RFC 7748 6.1 / RFC 8446 7.4.2: a ServerHello whose x25519 share is the
+/* RFC 7748 6.1 / RFC 9846 7.4.2: a ServerHello whose x25519 share is the
  * all-zero (low-order) point yields an all-zero shared secret, which is
  * rejected -- no handshake secret, and none readable. */
 static void test_tlsdriver_low_order_share(void) {

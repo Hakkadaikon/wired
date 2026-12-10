@@ -20,7 +20,7 @@
 #include "tls/handshake/core/tls/transcript.h"
 #include "tls/handshake/core/tls/x25519.h"
 
-/* RFC 8446 4.1.4 / 4.4.1: HelloRetryRequest sent when the ClientHello's
+/* RFC 9846 4.2.4 / 4.1: HelloRetryRequest sent when the ClientHello's
  * key_share does not offer this driver's only supported group (x25519), the
  * post-HRR ClientHello2 cipher_suite check, and the message_hash transcript
  * transform. */
@@ -31,7 +31,7 @@
 #define SDRV_HRR_KEYSHARE_TYPE_OFF 74
 #define SDRV_HRR_KEYSHARE_GROUP_OFF (SDRV_HRR_KEYSHARE_TYPE_OFF + 6)
 
-/* RFC 8446 4.1.2: the single cipher_suites entry's message offset (see
+/* RFC 9846 4.2.2: the single cipher_suites entry's message offset (see
  * sdrv_test.c's SDRV_TEST_CIPHER_SUITE_OFF doc). */
 #define SDRV_HRR_CIPHER_SUITE_OFF 41
 
@@ -145,7 +145,7 @@ static void test_sdrv_hrr_second_ch_same_cipher_accepted(void) {
 }
 
 /* (d) A post-HRR ClientHello2 offering a DIFFERENT cipher_suite than
- * ClientHello1 negotiated is rejected (RFC 8446 4.1.2). */
+ * ClientHello1 negotiated is rejected (RFC 9846 4.2.2). */
 static void test_sdrv_hrr_second_ch_diff_cipher_rejected(void) {
   sdrv_hrr_fixture f;
   u8               ch1[512], ch2[512], hrr[256];
@@ -167,7 +167,7 @@ static void test_sdrv_hrr_second_ch_diff_cipher_rejected(void) {
   CHECK(sdrv_recv_client_hello(&s, ch2, ch2_len) == 0);
 }
 
-/* (e) RFC 8446 4.4.1: after sdrv_build_hrr, the transcript equals
+/* (e) RFC 9846 4.1: after sdrv_build_hrr, the transcript equals
  * Hash-chain(message_hash(Hash(ClientHello1)) || HRR), not raw
  * ClientHello1 || HRR -- proven by recomputing the expected transcript hash
  * independently and comparing to the driver's own. */
@@ -202,7 +202,7 @@ static void test_sdrv_hrr_transcript_uses_message_hash(void) {
   }
 }
 
-/* RFC 8446 4.4.1 under TLS_AES_256_GCM_SHA384: message_hash carries
+/* RFC 9846 4.1 under TLS_AES_256_GCM_SHA384: message_hash carries
  * SHA-384(ClientHello1) (length 48) and the transcript runs over SHA-384 --
  * recomputed with the raw SHA-384 primitive. */
 static void test_sdrv_hrr_message_hash_sha384(void) {
@@ -232,7 +232,7 @@ static void test_sdrv_hrr_message_hash_sha384(void) {
   CHECK(ct_diffn(expect, got, 48) == 0);
 }
 
-/* (f) RFC 8446 4.1.4: a client MUST NOT be sent a second HelloRetryRequest
+/* (f) RFC 9846 4.2.4: a client MUST NOT be sent a second HelloRetryRequest
  * -- a post-HRR ClientHello2 that still carries no usable key_share is
  * rejected outright (illegal_parameter, alert 47), never re-armed for
  * another HRR. */
@@ -259,7 +259,7 @@ static void test_sdrv_hrr_second_ch_still_no_share_rejected(void) {
   CHECK(sdrv_last_error(&s) == err_crypto(47));
 }
 
-/* RFC 8446 4.2.7: accepting a secp256r1-only share when this server prefers
+/* RFC 9846 4.3.7: accepting a secp256r1-only share when this server prefers
  * x25519 sends supported_groups in EncryptedExtensions, listing every group
  * it supports in its order: 00 04 | 00 1d (x25519) | 00 17 (secp256r1). */
 static void sdrv_hrr_check_ee_groups(sdrv* s) {
@@ -308,7 +308,7 @@ static const u8 sdrv_hrr_picoquic_ch[] = {
  * interop runner's handshake case): key_share carries only secp256r1 while
  * supported_groups offers [secp256r1, x25519] -- the exact shape that took
  * every picoquic testcase down with a 0x128 close before the HRR path was
- * wired. Now that this driver speaks P-256 ECDHE directly (RFC 8446 4.2.8,
+ * wired. Now that this driver speaks P-256 ECDHE directly (RFC 9846 4.3.8,
  * kwik offers nothing else), the valid secp256r1 share is accepted in one
  * round trip: no HRR, the connection's group switched to secp256r1. */
 static void test_sdrv_hrr_picoquic_client_hello_arms_hrr(void) {
@@ -323,7 +323,7 @@ static void test_sdrv_hrr_picoquic_client_hello_arms_hrr(void) {
   sdrv_hrr_check_ee_groups(&s);
 }
 
-/* (g) RFC 8446 4.1.4: the HRR carries the cipher_suite negotiated from
+/* (g) RFC 9846 4.2.4: the HRR carries the cipher_suite negotiated from
  * ClientHello1 -- a ChaCha20-only client must see ChaCha20 echoed, not a
  * fixed AES suite (picoquic's chacha20 case closed with illegal_parameter
  * on exactly that mismatch). The suite sits at msg offset 39: header(4) +
@@ -345,7 +345,7 @@ static void test_sdrv_hrr_echoes_negotiated_cipher(void) {
   CHECK(((u16)hrr[39] << 8 | hrr[40]) == (u16)TLS_CHACHA20_POLY1305_SHA256);
 }
 
-/* RFC 8446 4.2.8: a ClientHello whose ONLY key_share is a real secp256r1
+/* RFC 9846 4.3.8: a ClientHello whose ONLY key_share is a real secp256r1
  * point (kwik's shape: supported_groups = {secp256r1}, no x25519 anywhere)
  * is accepted directly -- no HRR (there is no x25519 to steer to), the
  * connection's ECDHE group switched to secp256r1. The fake-share tests
@@ -397,7 +397,7 @@ static void test_sdrv_hrr_p256_off_curve_share_refused(void) {
   CHECK(s.group != GROUP_SECP256R1);
 }
 
-/* RFC 7748 6.1 / RFC 8446 7.4.2 (V-0662, V-0719): an x25519 share of
+/* RFC 7748 6.1 / RFC 9846 7.4.2 (V-0662, V-0719): an x25519 share of
  * u = 0 (a low-order point) yields an all-zero shared secret, so the server
  * flight -- and with it the handshake -- fails instead of keying on it. */
 static void test_sdrv_hrr_x25519_low_order_share_fails_flight(void) {
@@ -415,7 +415,7 @@ static void test_sdrv_hrr_x25519_low_order_share_fails_flight(void) {
   CHECK(sdrv_build_server_flight(&s, rnd, &fo) == 0);
 }
 
-/* RFC 8446 4.1.4: ClientHello1 offering no x25519 share, answered with an
+/* RFC 9846 4.2.4: ClientHello1 offering no x25519 share, answered with an
  * HRR built into hrr (256 bytes); returns the HRR length. */
 static usz sdrv_hrr_round1(sdrv* s, const sdrv_hrr_fixture* f, u8* hrr) {
   u8         ch1[512];
@@ -446,7 +446,7 @@ static usz sdrv_hrr_ch2(const sdrv_hrr_fixture* f, const u8* ck, u8* ch2) {
   return ck ? test_ch_add_cookie(ch2, n, 512, ck) : n;
 }
 
-/* RFC 8446 4.2.2 / 4.4.1: the HRR carries a cookie; ClientHello2 echoing it
+/* RFC 9846 4.3.2 / 4.1: the HRR carries a cookie; ClientHello2 echoing it
  * is accepted, the transcript is message_hash(CH1) || HRR || CH2, and the
  * server flight builds. */
 static void test_sdrv_hrr_cookie_round_trip(void) {
@@ -476,7 +476,7 @@ static void test_sdrv_hrr_cookie_round_trip(void) {
   CHECK(sdrv_build_server_flight(&s, rnd, &fo) == 1);
 }
 
-/* RFC 8446 4.2.2: two HRRs carry independent random cookies. */
+/* RFC 9846 4.3.2: two HRRs carry independent random cookies. */
 static void test_sdrv_hrr_cookie_random(void) {
   sdrv_hrr_fixture f;
   sdrv             s1, s2;
@@ -488,7 +488,7 @@ static void test_sdrv_hrr_cookie_random(void) {
   CHECK(ct_diff16(sdrv_hrr_cookie_of(h1, n1), sdrv_hrr_cookie_of(h2, n2)) != 0);
 }
 
-/* RFC 8446 4.2.2 / 4.1.4: a ClientHello2 with a cookie other than the one
+/* RFC 9846 4.3.2 / 4.2.4: a ClientHello2 with a cookie other than the one
  * the HRR sent (one bit flipped) is illegal_parameter. */
 static void test_sdrv_hrr_cookie_tampered_rejected(void) {
   sdrv_hrr_fixture f;
@@ -525,7 +525,7 @@ static void test_sdrv_hrr_cookie_trailing_is_decode_error(void) {
   CHECK(sdrv_last_error(&s) == err_crypto(50));
 }
 
-/* RFC 8446 4.2.2: the client MUST echo the HRR's cookie -- a ClientHello2
+/* RFC 9846 4.3.2: the client MUST echo the HRR's cookie -- a ClientHello2
  * without one is illegal_parameter. */
 static void test_sdrv_hrr_cookie_missing_rejected(void) {
   sdrv_hrr_fixture f;
@@ -539,7 +539,7 @@ static void test_sdrv_hrr_cookie_missing_rejected(void) {
   CHECK(sdrv_last_error(&s) == err_crypto(47));
 }
 
-/* RFC 8446 4.2.2: clients MUST NOT send a cookie in an initial
+/* RFC 9846 4.3.2: clients MUST NOT send a cookie in an initial
  * ClientHello; with no HRR of ours on this connection there is no state it
  * could validate against, so it is illegal_parameter, never ignored. */
 static void test_sdrv_hrr_cookie_without_hrr_rejected(void) {
@@ -557,8 +557,8 @@ static void test_sdrv_hrr_cookie_without_hrr_rejected(void) {
 /* #319, a third-party client resuming after an HRR (ngtcp2_hrrpsk_golden.h):
  * the captured ClientHello1 arms the HRR; the HRR rebuilt here is the wire
  * one but for its random cookie, so the captured cookie is adopted and the
- * transcript reset to message_hash(ClientHello1) || that HRR (RFC 8446
- * 4.4.1), as sdrv_build_hrr does with its own. */
+ * transcript reset to message_hash(ClientHello1) || that HRR (RFC 9846
+ * 4.1), as sdrv_build_hrr does with its own. */
 static void sdrv_hrr_ngtcp2_round1(sdrv* s) {
   u8         srv_priv[32], srv_pub[32], cert_priv[32], hrr[256];
   u8         mh[4 + TLS_HASH_MAX];
@@ -592,8 +592,8 @@ static void sdrv_hrr_ngtcp2_round1(sdrv* s) {
   transcript_add(&s->tr, nghrrpsk_hrr, n);
 }
 
-/* RFC 8446 4.2.11.2: wolfSSL's ClientHello2 binder, over message_hash(CH1)
- * || HRR || Truncate(CH2), verifies and the PSK is selected. RFC 8446 4.2.9:
+/* RFC 9846 4.3.11.2: wolfSSL's ClientHello2 binder, over message_hash(CH1)
+ * || HRR || Truncate(CH2), verifies and the PSK is selected. RFC 9846 4.3.9:
  * it lists psk_ke and psk_dhe_ke; the server resumes with psk_dhe_ke. */
 static void test_sdrv_hrr_ngtcp2_psk_resumes(void) {
   sdrv s;

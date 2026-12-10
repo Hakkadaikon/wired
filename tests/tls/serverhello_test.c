@@ -1,6 +1,6 @@
 #include "test.h"
 
-/* Build a minimal ServerHello (RFC 8446 4.1.3) carrying supported_versions and
+/* Build a minimal ServerHello (RFC 9846 4.2.3) carrying supported_versions and
  * a single x25519 key_share entry. Returns total message length. */
 static usz build_sh(u8* out, usz cap, const u8 pub[32]) {
   usz off = hs_begin(out, cap, 2);
@@ -75,7 +75,7 @@ static void test_server_hello_truncated(void) {
   CHECK(tls_parse_server_hello(wired_span_of(buf, w - 10), got, &sh) == 0);
 }
 
-/* RFC 8446 4.1.3/4.2.1 (Appendix D.1): a ServerHello without a
+/* RFC 9846 4.2.3/4.3.1 (Appendix E.1): a ServerHello without a
  * supported_versions extension is a pre-1.3 negotiation this TLS-1.3-only
  * client MUST reject. Retyping the extension as a 2-byte pre_shared_key
  * keeps the block well-formed, so no selected version is ever taken. */
@@ -88,7 +88,7 @@ static void test_server_hello_rejects_missing_supported_versions(void) {
   CHECK(tls_parse_server_hello(wired_span_of(buf, w), got, &sh) == 0);
 }
 
-/* RFC 8446 4.2.1 / D.1: a selected version other than 0x0304 MUST be
+/* RFC 9846 4.3.1 / E.1: a selected version other than 0x0304 MUST be
  * rejected (protocol_version). */
 static void test_server_hello_rejects_non_tls13_version(void) {
   u8              pub[32] = {0}, got[32], buf[256];
@@ -98,7 +98,7 @@ static void test_server_hello_rejects_non_tls13_version(void) {
   CHECK(tls_parse_server_hello(wired_span_of(buf, w), got, &sh) == 0);
 }
 
-/* RFC 8446 4.1.3: ServerHello.legacy_version MUST be 0x0303. */
+/* RFC 9846 4.2.3: ServerHello.legacy_version MUST be 0x0303. */
 static void test_server_hello_rejects_bad_legacy_version(void) {
   u8              pub[32] = {0}, got[32], buf[256];
   serverhello_out sh;
@@ -107,7 +107,7 @@ static void test_server_hello_rejects_bad_legacy_version(void) {
   CHECK(tls_parse_server_hello(wired_span_of(buf, w), got, &sh) == 0);
 }
 
-/* RFC 8446 4.1.3: the last 8 bytes of random carrying the downgrade
+/* RFC 9846 4.2.3: the last 8 bytes of random carrying the downgrade
  * sentinel ("DOWNGRD" || 0x01 for TLS 1.2, || 0x00 below) MUST abort. */
 static void test_server_hello_rejects_downgrade_sentinel(void) {
   static const u8 sentinel[8] = {0x44, 0x4f, 0x57, 0x4e,
@@ -133,7 +133,7 @@ static int sh_parse_cut(u8* buf, usz k) {
   return tls_parse_server_hello(wired_span_of(buf, 4 + k), got, &sh);
 }
 
-/* RFC 8446 4.1.3: a body ending inside random/session_id, inside
+/* RFC 9846 4.2.3: a body ending inside random/session_id, inside
  * cipher_suite+compression, before the extensions length, or shorter than
  * that length claims is malformed; so is an extension overrunning the
  * block or a key_share naming an unknown group (4.2.8). */

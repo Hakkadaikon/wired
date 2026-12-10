@@ -1,6 +1,6 @@
 #include "test.h"
 
-/* RFC 8446 4.2.11.2 PSK binder: compute+verify round-trip and the reject
+/* RFC 9846 4.3.11.2 PSK binder: compute+verify round-trip and the reject
  * paths (flipped binder byte, tampered transcript, wrong PSK). */
 
 static void binder_fill(u8* p, usz n, u8 base) {

@@ -1755,7 +1755,7 @@ static void sr_do_refuse(void* arg) {
   CHECK(srvrun_refuse(a->ctx, a->c) == 0);
 }
 
-/* RFC 8446 6.2: a refused ClientHello logs the TLS alert it sends (here
+/* RFC 9846 6.2: a refused ClientHello logs the TLS alert it sends (here
  * decode_error, 0x132), and a peer CONNECTION_CLOSE carrying a CRYPTO_ERROR
  * logs the received alert; a non-TLS close code keeps the plain line. */
 static void test_srvrun_logs_tls_alerts(void) {
@@ -3580,7 +3580,7 @@ static void test_srvrun_boot_forged_short_header_keeps_probe(void) {
 /* Boot a connection whose 1-RTT keys (not derived yet) belong to suite,
  * serve it the client's 1-RTT PING at pn, and report peer_at_onertt. The
  * fixture's client offers AES-128-GCM only; ChaCha20-Poly1305 shares its
- * SHA-256 (RFC 8446 B.4), so re-pointing the schedule before the 1-RTT
+ * SHA-256 (RFC 9846 B.4), so re-pointing the schedule before the 1-RTT
  * derivation yields the ChaCha20 1-RTT keys a ChaCha20 handshake would. */
 static int sr_onertt_opens_with(u16 suite, u64 pn) {
   wired_srvboot_id id;
@@ -3646,7 +3646,7 @@ static void test_srvrun_close_long_skips_initial_for_onertt_peer(void) {
 
 /* Boot one connection from a fresh client Initial and copy the x25519
  * key_share its ServerHello carries (sdrv.server_pub) and the
- * ServerHello.random (the transcript's second message, RFC 8446 4.1.3). */
+ * ServerHello.random (the transcript's second message, RFC 9846 4.2.3). */
 static void sr_boot_server_share(wired_srvboot_id* id, u8 out[32], u8 rnd[32]) {
   usz          ch;
   u8           dg[1500];
@@ -18382,7 +18382,7 @@ static void test_srvrun_boot_pto_stops_after_confirm(void) {
   CHECK(st.conns[0].boot_pto_count == 0);
 }
 
-/* RFC 8446 4.1.4 x RFC 9002 6.2: an HRR-pending slot (flight cached while
+/* RFC 9846 4.2.4 x RFC 9002 6.2: an HRR-pending slot (flight cached while
  * the connection is not up yet) sits in the boot PTO window too -- a lost
  * HelloRetryRequest must be probed by the timer, not only by a client
  * retransmit (picoquic's handshakeloss run stalled 3 minutes on this). */
@@ -25719,7 +25719,7 @@ static void test_srvrun_ctrl_overflow_closes(void) {
   CHECK(is_app == 1);
 }
 
-/* RFC 8446 4 / RFC 9001 4.8 (#72): a latched handshake alert (here
+/* RFC 9846 4 / RFC 9001 4.8 (#72): a latched handshake alert (here
  * unexpected_message) closes the connection with that CRYPTO_ERROR as a
  * transport-level CONNECTION_CLOSE, once. */
 static void test_srvrun_hs_error_closes(void) {
@@ -29698,7 +29698,7 @@ static void sr_origin_auth(srvrun_conn* c, const char* a) {
 }
 
 static const char* g_sr_arm_method;
-/* A verified client leaf to give the armed connection (RFC 8446 4.4.2);
+/* A verified client leaf to give the armed connection (RFC 9846 4.5.1);
  * none while g_sr_arm_peer_len is 0. */
 static const u8* g_sr_arm_peer;
 static usz       g_sr_arm_peer_len;
@@ -29881,7 +29881,7 @@ static void sr_hx_expect_500(void) {
       ct_diffn(d.body.p, (const u8*)"Internal Server Error\n", 22) == 0);
 }
 
-/* RFC 8446 4.4.2: the handler's exchange carries the connection's
+/* RFC 9846 4.5.1: the handler's exchange carries the connection's
  * verified client leaf (wired_server_peer_cert), and an empty span when
  * the connection has none. */
 static void test_srvrun_exchange_peer_cert(void) {

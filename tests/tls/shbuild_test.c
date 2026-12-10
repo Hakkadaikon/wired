@@ -2,7 +2,7 @@
 
 #include "test.h"
 
-/* RFC 8446 4.1.3: a built ServerHello is well-framed on the wire and reads
+/* RFC 9846 4.2.3: a built ServerHello is well-framed on the wire and reads
  * back through the existing ServerHello parser. */
 static void test_shbuild_wire(void) {
   u8               random[32], pub[32], out[256];

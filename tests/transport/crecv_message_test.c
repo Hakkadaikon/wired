@@ -13,7 +13,7 @@ static usz mk_crypto_msg(u8* out, u8 offset, const u8* data, u8 len) {
   return i;
 }
 
-/* client Finished (RFC 8446 4.4.4): type 0x14, length 32, 32 verify_data. */
+/* client Finished (RFC 9846 4.5.3): type 0x14, length 32, 32 verify_data. */
 static void test_crecv_message_finished(void) {
   crecv     s;
   u8        fin[36];
@@ -90,7 +90,7 @@ static void test_crecv_message_header_only(void) {
   CHECK(crecv_complete_message_at(&s, g_crecv_message_mem, 0) == 0);
 }
 
-/* RFC 8446 4.1.4: after a HelloRetryRequest the retried ClientHello arrives
+/* RFC 9846 4.2.4: after a HelloRetryRequest the retried ClientHello arrives
  * at the crypto-stream offset right past ClientHello1 -- the second message
  * at a caller-supplied offset must be addressable and completeness-checked
  * on its own. */

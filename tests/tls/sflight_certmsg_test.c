@@ -4,7 +4,7 @@
 #include "tls/handshake/core/tls/handshake.h"
 #include "tls/handshake/roles/sflight/certmsg.h"
 
-/* RFC 8446 4.4.2: a 2-entry chain [leaf, int] round-trips through
+/* RFC 9846 4.5.1: a 2-entry chain [leaf, int] round-trips through
  * tls_cert_chain byte-for-byte against the golden DERs. */
 static void test_certchain_two_roundtrip(void) {
   const wired_span certs[2] = {
@@ -67,7 +67,7 @@ static void test_certchain_no_room(void) {
   CHECK(!sflight_certificate_chain(&in, &ob));
 }
 
-/* RFC 8446 4.4.2: the built Certificate message must parse back with an empty
+/* RFC 9846 4.5.1: the built Certificate message must parse back with an empty
  * request context and the same end-entity cert_data. */
 void test_sflight_certmsg(void) {
   const u8             der[7] = {0x30, 0x05, 0x01, 0x02, 0x03, 0x04, 0x05};

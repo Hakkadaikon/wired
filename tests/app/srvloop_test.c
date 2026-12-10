@@ -157,7 +157,7 @@ static void lp_make_client_hello_no_modes(struct lp_fix* f) {
  * compression_methods(1+1), the same layout sdrv_test.c patches. */
 #define LP_CH_EXTS_LEN_OFF 45
 
-/* RFC 8446 4.2.9: lp_make_client_hello_no_modes plus psk_key_exchange_modes
+/* RFC 9846 4.3.9: lp_make_client_hello_no_modes plus psk_key_exchange_modes
  * (psk_dhe_ke), as a resumption-capable client sends on every handshake --
  * the server issues session tickets only to such a client. */
 static void lp_make_client_hello(struct lp_fix* f) {
@@ -173,14 +173,14 @@ static void lp_make_client_hello(struct lp_fix* f) {
 }
 
 /* Message-level offset of the single cipher_suites entry tls_client_
- * hello builds (RFC 8446 4.1.2): identical layout to sdrv_test.c's ClientHello
+ * hello builds (RFC 9846 4.2.2): identical layout to sdrv_test.c's ClientHello
  * (both go through the same put_prefix), so cipher_suite sits at
  * header(4) + version(2) + random(32) + session_id_len(1) + cipher_suites_
  * len(2) = 41. */
 #define LP_CH_CIPHER_SUITE_OFF 41
 
 /* Same as lp_make_client_hello, but offers only CHACHA20_POLY1305_SHA256
- * (RFC 8446 B.4) -- the exact shape a chacha20-only quic-go interop client
+ * (RFC 9846 B.4) -- the exact shape a chacha20-only quic-go interop client
  * sends, so wired_server_recv_initial negotiates ChaCha20 through the real
  * cipher_select path rather than a test-only shortcut. */
 static void lp_make_client_hello_chacha(struct lp_fix* f) {
@@ -243,7 +243,7 @@ static void lp_drive_to_flight(struct lp_fix* f) {
   CHECK(f->s.phase == WIRED_SERVER_HS_FLIGHT_SENT);
 }
 
-/* Compute the genuine client Finished message (RFC 8446 4.4.4). */
+/* Compute the genuine client Finished message (RFC 9846 4.5.3). */
 static void lp_make_client_finished(struct lp_fix* f) {
   serverhello_out sh;
   u8              hs[32], c_traffic[32], th[32];
@@ -389,7 +389,7 @@ static void test_srvloop_send_initial_roundtrip(void) {
   }
 }
 
-/* A chacha20-only ClientHello negotiates CHACHA20_POLY1305_SHA256 (RFC 8446
+/* A chacha20-only ClientHello negotiates CHACHA20_POLY1305_SHA256 (RFC 9846
  * B.4), and the server's Handshake and 1-RTT sends are actually sealed with
  * it -- not silently kept on AES. The client-side open (independent of the
  * server's own seal call, using the peer-direction keys and the suite-aware
@@ -584,14 +584,14 @@ static void test_srvloop_open_chacha(void) {
 }
 
 /* Same as lp_make_client_hello, but offers only TLS_AES_256_GCM_SHA384
- * (RFC 8446 B.4) -- a peer that speaks nothing else must still negotiate. */
+ * (RFC 9846 B.4) -- a peer that speaks nothing else must still negotiate. */
 static void lp_make_client_hello_aes256(struct lp_fix* f) {
   lp_make_client_hello(f);
   f->ch[LP_CH_CIPHER_SUITE_OFF]     = (u8)(TLS_AES_256_GCM_SHA384 >> 8);
   f->ch[LP_CH_CIPHER_SUITE_OFF + 1] = (u8)TLS_AES_256_GCM_SHA384;
 }
 
-/* RFC 8446 7.1 Derive-Secret over SHA-384 straight from the raw primitives
+/* RFC 9846 7.1 Derive-Secret over SHA-384 straight from the raw primitives
  * (hkdf_expand_label_384), independent of the server's suite plumbing. */
 static void lp384_derive(
     const u8* secret, const char* label, const u8 th[48], u8 out[48]) {
@@ -609,7 +609,7 @@ static void lp384_hash3(wired_span a, wired_span b, wired_span c, u8 out[48]) {
   sha384_final(&h, out);
 }
 
-/* The genuine client Finished under SHA-384 (RFC 8446 4.4.4 / 7.1), computed
+/* The genuine client Finished under SHA-384 (RFC 9846 4.5.3 / 7.1), computed
  * the long way with SHA-384 primitives only: Early = Extract(0, 0^48),
  * Handshake = Extract(Derive(Early, "derived", ""), ECDHE), c hs traffic
  * over CH||SH, verify_data = HMAC-SHA384(finished_key, Hash(CH..server
@@ -684,7 +684,7 @@ static usz lp_seal_onertt_suite(
   return rb.len;
 }
 
-/* RFC 8446 B.4 / RFC 9001 5: a client offering ONLY TLS_AES_256_GCM_SHA384
+/* RFC 9846 B.4 / RFC 9001 5: a client offering ONLY TLS_AES_256_GCM_SHA384
  * negotiates it, the server's Handshake flight opens under AES-256-GCM, the
  * independently computed SHA-384 client Finished confirms the handshake, a
  * 1-RTT GET under AES-256 keys is served, and a peer Key Update (RFC 9001
@@ -1118,7 +1118,7 @@ static int find_ack_frame(const u8* pl, usz pll, ack_frame* out) {
  * branches under test. */
 /* lp_confirm with the ClientHello from mk. A nonzero resumed_origin marks
  * the handshake as a resumption whose ticket carried that original
- * full-handshake time (sdrv.psk_origin_at, RFC 8446 4.6.1); it is set after
+ * full-handshake time (sdrv.psk_origin_at, RFC 9846 4.7.1); it is set after
  * the flight so the key schedule stays the fixture's full handshake. */
 static void lp_confirm_with(
     struct lp_fix* f,
@@ -1184,7 +1184,7 @@ static void test_srvloop_handshake_keys_discarded(void) {
   CHECK(ob.len == 0);                        /* nor answered */
 }
 
-/* RFC 8446 4.2.10 / RFC 9001 4.6.1: the NewSessionTicket's early_data
+/* RFC 9846 4.3.10 / RFC 9001 4.6.1: the NewSessionTicket's early_data
  * extension invites the client to try 0-RTT on resumption. An HTTP/3
  * connection's ticket carries it (0xffffffff); a raw-QUIC connection, which
  * is never admitted in 0-RTT, gets a ticket without it, so its client does
@@ -1198,7 +1198,7 @@ static void test_srvloop_ticket_early_data_only_off_raw(void) {
   u32           got = 0;
   lp_confirm(&f, &ob);
   f.s.sdrv.alpn = SALPN_H3;
-  /* RFC 8446 Appendix E.5: no early_data until the application opts in. */
+  /* RFC 9846 Appendix F.5: no early_data until the application opts in. */
   CHECK(build_tickets(&f.s, &mb) == 1);
   CHECK(mb.len == SRVLOOP_TICKET_COUNT * (ext + 2));
   sdrv_set_early_data(&f.s.sdrv, 1);
@@ -4710,7 +4710,7 @@ static void test_srvloop_handler_body_echoed(void) {
 }
 
 /* Walk a 1-RTT payload for a CRYPTO frame (RFC 9000 19.6) carrying a
- * NewSessionTicket (RFC 8446 4.6.1) and return its sealed ticket bytes via
+ * NewSessionTicket (RFC 9846 4.7.1) and return its sealed ticket bytes via
  * *sealed. Returns 1 if found. */
 static int find_ticket_crypto(const u8* pl, usz pll, wired_span* sealed) {
   framewalk      it;
@@ -4732,7 +4732,7 @@ static int find_ticket_crypto(const u8* pl, usz pll, wired_span* sealed) {
   return 0;
 }
 
-/* SESSION TICKET AT CONFIRMATION (RFC 8446 4.6.1): the very first confirmation
+/* SESSION TICKET AT CONFIRMATION (RFC 9846 4.7.1): the very first confirmation
  * 1-RTT payload also carries a CRYPTO-framed NewSessionTicket the server just
  * sealed under its own fixed key, so a client is handed something it can later
  * present for resumption. */
@@ -4768,7 +4768,7 @@ static void test_srvloop_ticket_sent_on_confirm(void) {
   }
 }
 
-/* RFC 8446 4.6.1: a server configured without a ticket key has resumption
+/* RFC 9846 4.7.1: a server configured without a ticket key has resumption
  * off, so it hands out no ticket (one it could never open). */
 static void test_srvloop_no_ticket_without_key(void) {
   struct lp_fix f;
@@ -4835,7 +4835,7 @@ static int lp_open_ticket(wired_span sealed, ticket* t) {
 
 /* Open every NewSessionTicket in one CRYPTO frame's data (back-to-back
  * handshake messages) into t[*n..max); each opened ticket_nonce must match
- * the one the client sees on the wire (RFC 8446 4.6.1). */
+ * the one the client sees on the wire (RFC 9846 4.7.1). */
 static void lp_open_nsts(wired_span d, ticket* t, usz max, usz* n) {
   usz off = 0, mlen;
   while (off + 4 <= d.n && *n < max) {
@@ -4896,9 +4896,9 @@ static void test_srvloop_ticket_seals_version_and_limits(void) {
   CHECK(f.l.confirm_frames_len != 0);
 }
 
-/* RFC 8446 Appendix C.4: the confirmation offers SRVLOOP_TICKET_COUNT (> 1)
+/* RFC 9846 Appendix C.4: the confirmation offers SRVLOOP_TICKET_COUNT (> 1)
  * single-use tickets, so a client can resume that many connections; each
- * has its own ticket_nonce and so its own PSK (RFC 8446 4.6.1). A full
+ * has its own ticket_nonce and so its own PSK (RFC 9846 4.7.1). A full
  * handshake's tickets carry this handshake's time as their origin. */
 static void test_srvloop_confirm_sends_several_tickets(void) {
   struct lp_fix f;
@@ -4919,7 +4919,7 @@ static void test_srvloop_confirm_sends_several_tickets(void) {
   CHECK(f.l.confirm_frames_len != 0); /* the replay cache still fits */
 }
 
-/* RFC 8446 4.2.9: a client that did not offer psk_dhe_ke (the only mode
+/* RFC 9846 4.3.9: a client that did not offer psk_dhe_ke (the only mode
  * this server resumes with) cannot use a ticket, so none is sent -- the
  * confirmation itself still goes out. */
 static void test_srvloop_no_ticket_without_psk_dhe_ke(void) {
@@ -4932,7 +4932,7 @@ static void test_srvloop_no_ticket_without_psk_dhe_ke(void) {
   CHECK(lp_confirm_tickets(&f, out, ob.len, t, SRVLOOP_TICKET_COUNT) == 0);
 }
 
-/* RFC 8446 4.6.1: a ticket re-issued on a resumed connection inherits the
+/* RFC 9846 4.7.1: a ticket re-issued on a resumed connection inherits the
  * original full handshake's time, and its lifetime is cut to what is left
  * of SRVLOOP_RESUMPTION_MAX_SECS, so chained resumptions cannot stretch the
  * original keying material past the cap. */
@@ -4952,7 +4952,7 @@ static void test_srvloop_resumed_ticket_keeps_origin(void) {
   }
 }
 
-/* RFC 8446 4.6.1: once the original handshake is SRVLOOP_RESUMPTION_MAX_SECS
+/* RFC 9846 4.7.1: once the original handshake is SRVLOOP_RESUMPTION_MAX_SECS
  * old, a resumed connection gets no new ticket (the client falls back to a
  * full handshake next time). */
 static void test_srvloop_no_ticket_past_resumption_cap(void) {
@@ -4978,7 +4978,7 @@ static void test_srvloop_close_frame_detected(void) {
   usz              n       = frame_put_conn_close(cc, sizeof cc, &tpt);
   CHECK(n > 0);
   CHECK(srvloop_has_close(wired_span_of(cc, n), &code) == 1);
-  CHECK(code == 0x132); /* RFC 8446 6.2: the peer's alert is kept to log */
+  CHECK(code == 0x132); /* RFC 9846 6.2: the peer's alert is kept to log */
   n = frame_put_conn_close(cc, sizeof cc, &app);
   CHECK(n > 0);
   CHECK(srvloop_has_close(wired_span_of(cc, n), &code) == 1);
@@ -7759,7 +7759,7 @@ static void test_srvloop_zerortt_refused_frames_latch_error(void) {
   }
 }
 
-/* RFC 8446 4 (#72) on the production step path: a Handshake packet whose
+/* RFC 9846 4 (#72) on the production step path: a Handshake packet whose
  * CRYPTO carries a message other than the client Finished latches
  * unexpected_message, and a forged Finished decrypt_error, for srvrun to
  * close with (srvrun_close_on_step_violation). */
@@ -7812,7 +7812,7 @@ static void test_srvloop_handshake_crypto_past_finished_closes(void) {
   CHECK(srvloop_hs_after_fin_error(0) == 0);
 }
 
-/* RFC 9001 6 / RFC 8446 4: a client sends no handshake message in 1-RTT
+/* RFC 9001 6 / RFC 9846 4: a client sends no handshake message in 1-RTT
  * (KeyUpdate is forbidden in QUIC); a 1-RTT CRYPTO frame latches
  * unexpected_message. */
 static void test_srvloop_onertt_crypto_latches(void) {

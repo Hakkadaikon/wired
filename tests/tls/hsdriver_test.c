@@ -29,7 +29,7 @@ static void drive_until(hsdriver* s, int stop) {
   }
 }
 
-/* RFC 8446 4: server flight may not begin before ClientHello is received. */
+/* RFC 9846 4: server flight may not begin before ClientHello is received. */
 static void test_server_does_not_send_before_clienthello(void) {
   hsdriver s;
   hsdriver_init(&s, 1);
@@ -40,7 +40,7 @@ static void test_server_does_not_send_before_clienthello(void) {
   CHECK(hsdriver_recv(&s, HSD_SERVER_HELLO, 0) == 1);
 }
 
-/* RFC 8446 4.4.2/4.4.3: server Finished is rejected until Certificate and
+/* RFC 9846 4.5.1/4.5.2: server Finished is rejected until Certificate and
  * CertificateVerify are verified. */
 static void test_server_finished_rejected_before_auth(void) {
   hsdriver s;
@@ -82,7 +82,7 @@ static void test_message_carried_at_defined_level(void) {
   CHECK(hsdriver_recv(&s, HSD_ENCRYPTED_EXT, 0) == 0);
 }
 
-/* RFC 8446 4.4: CertificateVerify may not precede Certificate; no forward
+/* RFC 9846 4.5: CertificateVerify may not precede Certificate; no forward
  * jump over a flight message. */
 static void test_out_of_order_rejected(void) {
   hsdriver s;
@@ -113,7 +113,7 @@ static void test_not_confirmed_before_complete(void) {
   CHECK(hsdriver_confirmed(&s2) == 0);
 }
 
-/* happy path reaches complete then confirmed (RFC 8446 4 / RFC 9001 4.1.2). */
+/* happy path reaches complete then confirmed (RFC 9846 4 / RFC 9001 4.1.2). */
 static void test_full_handshake_reaches_confirmed(void) {
   hsdriver s;
   hsdriver_init(&s, 0);

@@ -80,7 +80,7 @@ static void test_p256_pubkey_encode_scalar_one(void) {
 
 /* Diffie-Hellman symmetry: ecdh(a, B) == ecdh(b, A) for A = aG, B = bG. This
  * is the standard cross-check for an ECDH implementation when no external
- * vector is trusted blindly (RFC 8446/SEC1 offer no worked P-256 example in
+ * vector is trusted blindly (RFC 9846/SEC1 offer no worked P-256 example in
  * the primary source itself). */
 static void test_p256_ecdh_symmetry(void) {
   u8 priv_a[32], priv_b[32];

@@ -14,7 +14,7 @@ static usz cc_entry(u8* out, const u8* cert, usz n) {
   return n + 5;
 }
 
-/* A Certificate message body (RFC 8446 4.4.2, after the handshake header):
+/* A Certificate message body (RFC 9846 4.5.1, after the handshake header):
  * ctx(1)=0 | list_len(3) | entries. */
 static usz cc_body(u8* out, const u8* const* certs, const usz* lens, usz k) {
   usz off = 4, list;
@@ -110,7 +110,7 @@ static void test_cert_chain_truncated(void) {
           &(tls_cert_chain_out){e, 4, &count}) == 0);
 }
 
-/* RFC 8446 6.2: a byte after the certificate_list is a malformed message
+/* RFC 9846 6.2: a byte after the certificate_list is a malformed message
  * (decode_error), not ignored. */
 static void test_cert_chain_trailing_rejected(void) {
   u8             body[64];

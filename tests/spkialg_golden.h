@@ -12,8 +12,8 @@
  * `openssl verify -check_ss_sig`. The Ed25519 / RSA certificates carry the
  * P-256 key's ecdsa-with-SHA256 signature: only their SPKI is under test.
  *
- * The *_cv_*_sig arrays are TLS 1.3 CertificateVerify signatures (RFC 8446
- * 4.4.3) over the server context string and transcript hash 00 01 .. 1f,
+ * The *_cv_*_sig arrays are TLS 1.3 CertificateVerify signatures (RFC 9846
+ * 4.5.2) over the server context string and transcript hash 00 01 .. 1f,
  * made with the P-256 key (ecdsa_secp256r1_sha256), the Ed25519 key, and
  * the RSA key (rsa_pss_rsae_sha256, salt length 32). */
 

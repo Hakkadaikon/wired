@@ -47,7 +47,7 @@ void test_ch_ext_truncated_returns_zero(void) {
   CHECK(
       salpn_find_extension(wired_span_of(buf, w - 1), SALPN_EXT_TYPE, &ext) ==
       0);
-  /* RFC 8446 4.1.2: a message ending right after session_id (no
+  /* RFC 9846 4.2.2: a message ending right after session_id (no
    * cipher_suites length), right after compression (no extensions length),
    * or whose one extension overruns the block is malformed. */
   {

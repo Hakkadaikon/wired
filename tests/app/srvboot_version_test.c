@@ -591,7 +591,7 @@ static int sbv_boot(const sbv_boot_in* b) {
 
 /* The first CRYPTO frame of the server's first Handshake datagram, opened
  * as the client would with the SERVER_HS keys: it starts with
- * EncryptedExtensions (RFC 8446 4.3.1). */
+ * EncryptedExtensions (RFC 9846 4.4.1). */
 static wired_span sbv_server_ee(void) {
   const initial_keys* k;
   aes128              hp;

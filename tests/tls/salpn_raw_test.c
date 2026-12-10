@@ -195,7 +195,7 @@ static void test_salpn_raw_ee_bytes(void) {
 }
 
 /* T-A4 end to end: EncryptedExtensions carries the moqt-19 ALPN extension
- * right after the extensions-block length (RFC 8446 4.3.1). */
+ * right after the extensions-block length (RFC 9846 4.4.1). */
 static void test_salpn_raw_ee_message(void) {
   static const u8 want[14] = {0x00, 0x10, 0x00, 0x0a, 0x00, 0x08, 0x07,
                               0x6d, 0x6f, 0x71, 0x74, 0x2d, 0x31, 0x39};

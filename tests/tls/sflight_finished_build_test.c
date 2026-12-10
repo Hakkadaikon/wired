@@ -3,7 +3,7 @@
 #include "tls/handshake/core/tls/handshake.h"
 #include "tls/handshake/roles/sflight/finished_build.h"
 
-/* RFC 8446 4.4.4: the built Finished must carry verify_data that the existing
+/* RFC 9846 4.5.3: the built Finished must carry verify_data that the existing
  * verifier accepts for the same key and transcript hash. */
 void test_sflight_finished_build(void) {
   u8         key[HKDF_PRK];

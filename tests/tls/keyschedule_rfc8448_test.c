@@ -4,7 +4,7 @@
 #include "test.h"
 
 /* RFC 8448 3 (Simple 1-RTT) and 4 (Resumed 0-RTT) key-schedule traces pinned
- * on the production derivations (RFC 8446 7.1, 4.2.11.2, 4.4.4, 4.6.1). The
+ * on the production derivations (RFC 9846 7.1, 4.3.11.2, 4.5.3, 4.7.1). The
  * transcripts are the RFC's own handshake messages concatenated in order. */
 
 #define R8448_TR 1024
@@ -42,7 +42,7 @@ static int r8448_ds(
   return tls_derive_secret(&in, out);
 }
 
-/* RFC 8446 4.4.4: finished_key = HKDF-Expand-Label(base, "finished", "", 32);
+/* RFC 9846 4.5.3: finished_key = HKDF-Expand-Label(base, "finished", "", 32);
  * verify_data = HMAC(finished_key, Transcript-Hash(tr)). */
 static int r8448_fin_ok(
     const u8* base, wired_span tr, const u8* want_key, const u8* want) {
@@ -103,7 +103,7 @@ static void test_rfc8448_1rtt_finished(void) {
 }
 
 /* RFC 8448 3 through the order-driven schedule: application traffic
- * secrets and exporter_master_secret over CH..server Finished. */
+ * secrets and exporter_secret over CH..server Finished. */
 static void test_rfc8448_1rtt_keysched_ap(void) {
   keysched  st;
   r8448_tr  t;
@@ -124,10 +124,10 @@ static void test_rfc8448_1rtt_keysched_ap(void) {
   CHECK(r8448_eq(sec, r8448_exp));
 }
 
-/* RFC 8448 3: resumption_master_secret over CH..client Finished (the
+/* RFC 8448 3: resumption_secret over CH..client Finished (the
  * Derive-Secret srv_resumption_master_secret makes), then the ticket PSK
- * HKDF-Expand-Label(res, "resumption", ticket_nonce 00 00, 32) (RFC 8446
- * 4.6.1; the trace's nonce is two octets, the server's own tickets use
+ * HKDF-Expand-Label(res, "resumption", ticket_nonce 00 00, 32) (RFC 9846
+ * 4.7.1; the trace's nonce is two octets, the server's own tickets use
  * one, so the expand is pinned directly). */
 static void test_rfc8448_1rtt_resumption(void) {
   u8         res[32], psk[32], nonce[2] = {0, 0};
@@ -218,7 +218,7 @@ static void test_rfc8448_resumed_schedule(void) {
 }
 
 /* RFC 8448 4: server Finished over CH..EncryptedExtensions, client Finished
- * over CH..EndOfEarlyData, resumption_master_secret over CH..client
+ * over CH..EndOfEarlyData, resumption_secret over CH..client
  * Finished. */
 static void test_rfc8448_resumed_finished(void) {
   u8       res[32];

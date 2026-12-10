@@ -53,8 +53,8 @@ static void test_client_hello_has_all_exts(void) {
   CHECK(buf[0] == 1); /* ClientHello */
   CHECK(hs_parse(wired_span_of(buf, w), &type, &body_len) == 4);
   CHECK(type == 1);
-  /* RFC 8446 4.1.2: legacy_version is fixed at 0x0303; the real version
-   * rides in supported_versions (D.1). */
+  /* RFC 9846 4.2.2: legacy_version is fixed at 0x0303; the real version
+   * rides in supported_versions (E.1). */
   CHECK(buf[4] == 0x03);
   CHECK(buf[5] == 0x03);
   CHECK(ch_has_ext(buf + 4, body_len, 0x002b)); /* supported_versions */
@@ -129,7 +129,7 @@ static void test_clienthello_tcp_alpn_http11(void) {
   CHECK(bytes_span_eq(d, wired_span_of(want, sizeof(want))));
 }
 
-/* RFC 8446 4.1.2: cipher_suites is exactly {0x1301}; D8 signature
+/* RFC 9846 4.2.2: cipher_suites is exactly {0x1301}; D8 signature
  * algorithms 0x0403, 0x0503, 0x0804, 0x0807. */
 static void test_clienthello_tcp_suite_1301_only(void) {
   static const u8 sigs[] = {0, 8, 4, 3, 5, 3, 8, 4, 8, 7};

@@ -13,7 +13,7 @@ static wired_span eebuild_test_name(salpn_choice c) {
   return salpn_choice_name(c, wired_span_of(0, 0));
 }
 
-/* RFC 8446 4.3.1 / RFC 7301 / RFC 9001 8.1-8.2: EncryptedExtensions carries
+/* RFC 9846 4.4.1 / RFC 7301 / RFC 9001 8.1-8.2: EncryptedExtensions carries
  * BOTH the negotiated ALPN ("h3") and quic_transport_parameters (0x39). Both
  * extensions and the message/block framing must read back. */
 void test_eebuild(void) {
@@ -56,7 +56,7 @@ void test_eebuild(void) {
   test_eebuild_server_name_groups();
 }
 
-/* RFC 6066 3 empty server_name (00 00 00 00) then RFC 8446 4.2.7
+/* RFC 6066 3 empty server_name (00 00 00 00) then RFC 9846 4.3.7
  * supported_groups (00 0a 00 06 00 04 00 1d 00 17), hand-encoded, after the
  * transport parameters; a cap one byte short of them is refused. */
 static void test_eebuild_server_name_groups(void) {
@@ -77,7 +77,7 @@ static void test_eebuild_server_name_groups(void) {
       eebuild_test_name(SALPN_H3), wired_span_of(tp, sizeof(tp)), fl, &ob));
 }
 
-/* RFC 8446 4.2.10: early_data 1 appends the empty early_data extension
+/* RFC 9846 4.3.10: early_data 1 appends the empty early_data extension
  * (0x002a) right after quic_transport_parameters, acknowledging 0-RTT
  * acceptance. Called from test_eebuild (not separately registered in
  * run.c). */

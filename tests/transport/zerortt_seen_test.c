@@ -2,7 +2,7 @@
 #include "common/platform/thread/thread.h"
 #include "test.h"
 
-/* RFC 8446 8.1 / RFC 9001 9.2: a server must reject 0-RTT for any ticket it
+/* RFC 9846 8.1 / RFC 9001 9.2: a server must reject 0-RTT for any ticket it
  * has already seen once -- this bounded, process-lifetime, single-process
  * tracker is the thing zerortt_replay_ok's ticket_first_use argument
  * comes from. */
@@ -41,7 +41,7 @@ static void test_seen_distinct_identities_independent(void) {
   CHECK(zerortt_seen_check(&s, zerortt_seen_span(b, sizeof b)) == 0);
 }
 
-/* RFC 8446 8.2 (8446-094 gap): a full ring never forgets an entry that can
+/* RFC 9846 8.2 (8446-094 gap): a full ring never forgets an entry that can
  * still be replayed -- a new identity is refused (no 0-RTT) and the oldest
  * stays a replay; once the oldest is ZERORTT_SEEN_LIVE_SECS old it is
  * evicted to make room. */
@@ -107,7 +107,7 @@ static void test_seen_stuck_lock_refuses(void) {
   CHECK(s.count == 0);
 }
 
-/* RFC 8446 8.1 across threads: srvthreads workers share one tracker, so two
+/* RFC 9846 8.1 across threads: srvthreads workers share one tracker, so two
  * workers presented the same ticket at the same moment must still accept it
  * exactly once -- the look-up and the record are one atomic step. Two
  * threads race over the same ZRS_RACE_N identities; every identity counts
@@ -179,7 +179,7 @@ static void test_seen_slow_holder_waits(void) {
   CHECK(g_zrs_slow.stuck == 0);
 }
 
-/* RFC 8446 8.2: the recording window opens once (the first open/query
+/* RFC 9846 8.2: the recording window opens once (the first open/query
  * wins); within ZERORTT_SEEN_LIVE_SECS of it only a ticket issued before it
  * is pre-start, and an explicit start time moves it. */
 static void test_seen_pre_start_window(void) {

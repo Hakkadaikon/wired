@@ -6,7 +6,7 @@
 #include "test.h"
 #include "x509_golden.h"
 
-/* RFC 8446 4.4.3. An unknown SignatureScheme is rejected outright. */
+/* RFC 9846 4.5.2. An unknown SignatureScheme is rejected outright. */
 static void test_certverify_bad_scheme(void) {
   u8            th[32], sig[64];
   certverify_in in;
@@ -58,7 +58,7 @@ static void test_certverify_ecdsa_malformed(void) {
   CHECK(tls_verify_cert_signature(&in) == 0);
 }
 
-/* RFC 8446 9.1: an OpenSSL-generated RSASSA-PSS signature over the CV
+/* RFC 9846 9.1: an OpenSSL-generated RSASSA-PSS signature over the CV
  * content verifies under scheme rsa_pss_rsae_sha256. */
 static void test_certverify_pss_ok(void) {
   certverify_in in;
@@ -128,7 +128,7 @@ static void test_certverify_spki_ed25519_alg(void) {
       0);
 }
 
-/* RFC 8446 4.2.3: rsa_pss_rsae_* needs an rsaEncryption key; the same key
+/* RFC 9846 4.3.3: rsa_pss_rsae_* needs an rsaEncryption key; the same key
  * labelled id-RSASSA-PSS is refused. */
 static void test_certverify_spki_rsa_alg(void) {
   const u8* s = spkialg_cv_rsapss_sig;
@@ -158,7 +158,7 @@ static int cv_client_vec(const u8* sig, usz sig_n, usz n, int client) {
   return tls_verify_cert_signature_ctx(&in, client, n);
 }
 
-/* RFC 8446 4.4.3: a client signature is over "TLS 1.3, client
+/* RFC 9846 4.5.2: a client signature is over "TLS 1.3, client
  * CertificateVerify" and the transcript hash at the suite's length (32 for
  * SHA-256, 48 for SHA-384); the same bytes under the server context, or at
  * another length, do not verify. */
@@ -185,7 +185,7 @@ static int cv_patched(
 /* RFC 5480 2.2 / RFC 8017 A.1.1 / RFC 8410 4: the subjectPublicKey must
  * hold an uncompressed P-256 point (0x04 lead), an RSAPublicKey SEQUENCE,
  * or a whole-byte (0 unused bits) Ed25519 key; a SubjectPublicKeyInfo
- * whose BIT STRING is not one is unusable. RFC 8446 4.4.3: no
+ * whose BIT STRING is not one is unusable. RFC 9846 4.5.2: no
  * transcript hash is longer than SHA-384's 48 bytes. */
 static void test_certverify_bad_key_encodings(void) {
   wired_span p256 =

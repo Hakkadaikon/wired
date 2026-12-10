@@ -21,7 +21,7 @@ static const u8* hrr_find_ext(const u8* ext, usz total, u16 t, usz* elen) {
   return 0;
 }
 
-/* RFC 8446 4.1.3: the random sentinel is SHA-256("HelloRetryRequest"). */
+/* RFC 9846 4.2.3: the random sentinel is SHA-256("HelloRetryRequest"). */
 static void test_hrr_random_sentinel(void) {
   u8 fixed[32];
   wired_sha256((const u8*)"HelloRetryRequest", 17, fixed);
@@ -30,7 +30,7 @@ static void test_hrr_random_sentinel(void) {
   }
 }
 
-/* RFC 8446 4.1.4: HRR wire form without cookie. */
+/* RFC 9846 4.2.4: HRR wire form without cookie. */
 static void test_hrr_build_no_cookie(void) {
   u8         out[256];
   usz        len, body_len, ext_total, elen;
@@ -64,7 +64,7 @@ static void test_hrr_build_no_cookie(void) {
   CHECK(hrr_find_ext(ext, ext_total, 44, &elen) == 0); /* no cookie */
 }
 
-/* RFC 8446 4.2.2: cookie extension carries opaque cookie<1..2^16-1>. */
+/* RFC 9846 4.3.2: cookie extension carries opaque cookie<1..2^16-1>. */
 static void test_hrr_build_cookie(void) {
   u8         out[256], ck[5] = {1, 2, 3, 4, 5};
   usz        ext_total, elen;
@@ -96,7 +96,7 @@ static void test_hrr_build_overflow(void) {
   CHECK(
       hrr_build(
           TLS_AES128_GCM_SHA256, GROUP_X25519, wired_span_of(0, 0), &ob) == 0);
-  /* RFC 8446 4.2.2: cookie<1..2^16-1> -- never read past its length check */
+  /* RFC 9846 4.3.2: cookie<1..2^16-1> -- never read past its length check */
   ob = obuf_of(out, sizeof out);
   CHECK(
       hrr_build(
@@ -104,7 +104,7 @@ static void test_hrr_build_overflow(void) {
           &ob) == 0);
 }
 
-/* RFC 8446 4.4.1: message_hash is msg_type 254, the usual 4-byte handshake
+/* RFC 9846 4.1: message_hash is msg_type 254, the usual 4-byte handshake
  * header, and the raw hash bytes as its body -- same framing hs_parse
  * expects. */
 static void test_hrr_message_hash_shape(void) {

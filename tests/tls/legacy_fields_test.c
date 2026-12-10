@@ -1,6 +1,6 @@
 #include "test.h"
 
-/* Build a ClientHello (RFC 8446 4.1.2) with the given legacy_version, a
+/* Build a ClientHello (RFC 9846 4.2.2) with the given legacy_version, a
  * session_id of sid_len bytes, and compression bytes comp[comp_len]. Returns
  * total handshake message length. */
 static usz legacy_build_ch(
@@ -70,7 +70,7 @@ static void test_legacy_not_client_hello(void) {
   CHECK(legacy_compression_ok(buf, w) == 0);
 }
 
-/* RFC 8446 4.1.2: a body cut before session_id's length, before
+/* RFC 9846 4.2.2: a body cut before session_id's length, before
  * cipher_suites' length, or between compression_methods' length and its
  * one method is malformed. */
 static void test_legacy_cut_bodies(void) {

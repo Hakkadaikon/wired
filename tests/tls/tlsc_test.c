@@ -237,7 +237,7 @@ static void test_tlsc_openssl_trace(void) {
   CHECK(tlsct_ob.len == sizeof(tlsco_ch) && !tlsct_sent(tlsco_ch, 157));
 }
 
-/* RFC 8446 4.6.1: OpenSSL's NewSessionTickets are skipped; the response
+/* RFC 9846 4.7.1: OpenSSL's NewSessionTickets are skipped; the response
  * arrives and close_notify ends the stream. */
 static void test_tlsc_nst_ignored(void) {
   static const char want[] = "HTTP/1.0 200 ok";
@@ -359,7 +359,7 @@ static void test_tlsc_cv_wrong_key(void) {
   CHECK(tlsct_c.stage == TLSC_WAIT_CV);
 }
 
-/* RFC 8446 4.1.4: a HelloRetryRequest (x25519 refused) ends it. */
+/* RFC 9846 4.2.4: a HelloRetryRequest (x25519 refused) ends it. */
 static void test_tlsc_hrr_fails(void) {
   u8 rec[128];
   bytes_memcpy(rec, tlsco_p256_srv, 95);
@@ -368,7 +368,7 @@ static void test_tlsc_hrr_fails(void) {
   CHECK(tlsct_feed(rec, 95, TLSCT_ALL) == TLSC_ERR);
 }
 
-/* RFC 8446 4.1.3 / D.1: a TLS 1.2 ServerHello (no supported_versions)
+/* RFC 9846 4.2.3 / E.1: a TLS 1.2 ServerHello (no supported_versions)
  * is a definitive error, never a wait. */
 static void test_tlsc_tls12_serverhello(void) {
   u8 rec[5 + 42]          = {TLSREC_HANDSHAKE, 3, 3, 0, 42, 2, 0, 0, 38, 3, 3};
@@ -378,7 +378,7 @@ static void test_tlsc_tls12_serverhello(void) {
   CHECK(tlsct_feed(rec, sizeof(rec), TLSCT_ALL) == TLSC_ERR);
 }
 
-/* RFC 8446 4.4.1: Certificate before EncryptedExtensions. */
+/* RFC 9846 4.1: Certificate before EncryptedExtensions. */
 static void test_tlsc_out_of_order(void) {
   wired_span m[4];
   usz        n;
@@ -395,7 +395,7 @@ static void test_tlsc_out_of_order(void) {
   CHECK(tlsct_c.stage == TLSC_WAIT_EE);
 }
 
-/* RFC 8446 6: any alert other than close_notify after the handshake is
+/* RFC 9846 6: any alert other than close_notify after the handshake is
  * fatal; close_notify before it is a failure too, and once keys are in
  * use an unprotected alert or a late ChangeCipherSpec is rejected (no
  * truncation by an injected plaintext close_notify). */
@@ -419,7 +419,7 @@ static void test_tlsc_alert(void) {
   CHECK(tlsct_feed(ccs, 6, TLSCT_ALL) == TLSC_ERR);
 }
 
-/* RFC 8446 4.6.3: KeyUpdate is refused (shortcut), sealed under the
+/* RFC 9846 4.7.3: KeyUpdate is refused (shortcut), sealed under the
  * server application key the test derives itself. */
 static void test_tlsc_keyupdate_fails(void) {
   static const u8 ku[5] = {24, 0, 0, 1, 0};
@@ -576,7 +576,7 @@ static void test_tlsc_sh_checks(void) {
   rec[5 + 4 + 35] = 7;
   bytes_memcpy(rec + 5 + 4 + 36, tlsco_p256_srv + 5 + 4 + 35, 95 - 44);
   CHECK(tlsct_run(rec, 96) == TLSC_ERR);
-  /* RFC 8446 5.1: bytes after the ServerHello in its record */
+  /* RFC 9846 5.1: bytes after the ServerHello in its record */
   bytes_memcpy(rec, tlsco_p256_srv, 95);
   rec[4] += 2, rec[95] = 8, rec[96] = 0;
   CHECK(tlsct_run(rec, 97) == TLSC_ERR);
@@ -679,7 +679,7 @@ static void test_tlsc_malformed(void) {
   /* more bytes than tlsc_room offered */
   CHECK(tlsct_std());
   CHECK(tlsc_take(&tlsct_c, TLSC_RX_CAP + 1, &tlsct_ob, &tlsct_ab) == TLSC_ERR);
-  /* RFC 8446 4.4.2: a certificate_request_context we never asked for */
+  /* RFC 9846 4.5.1: a certificate_request_context we never asked for */
   m    = tlsct_msgs_of(tlsco_p256_srv, sizeof(tlsco_p256_srv), tlsct_msgs);
   cert = tlsct_msg(tlsct_msgs, 1);
   n    = tlsct_msg(tlsct_msgs, 0).n;
@@ -693,7 +693,7 @@ static void test_tlsc_malformed(void) {
                             tlsco_p256_srv, tlsct_ch(),
                             wired_span_of(tlsct_mix, n + cert.n + 1),
                             TLSREC_PLAIN_MAX)) == TLSC_ERR);
-  /* RFC 8446 5.1: bytes after the server Finished in its record */
+  /* RFC 9846 5.1: bytes after the server Finished in its record */
   tlsct_msgs[m] = 4, tlsct_msgs[m + 1] = 0;
   CHECK(
       tlsct_run(
@@ -709,7 +709,7 @@ static int tlsct_ee_run(const u8* ee, usz n) {
       tlsct_flight, tlsct_reseal1(TLSREC_HANDSHAKE, wired_span_of(ee, n)));
 }
 
-/* RFC 8446 4.2: only server_name, supported_groups and ALPN, each once. */
+/* RFC 9846 4.3: only server_name, supported_groups and ALPN, each once. */
 static void test_tlsc_ee_allowed_only(void) {
   static const u8 ok[]          = {8, 0, 0,  14, 0, 12, 0, 0, 0,
                                    0, 0, 10, 0,  4, 0,  2, 0, 0x1d};
@@ -765,7 +765,7 @@ static void test_tlsc_ee_sni_nonempty(void) {
   CHECK(tlsct_ee_run(ee, cap.n + k) == TLSC_ERR);
 }
 
-/* RFC 8446 5.1: no other record type inside a split handshake message. */
+/* RFC 9846 5.1: no other record type inside a split handshake message. */
 static void test_tlsc_split_msg_interleave(void) {
   static const u8 nst[8] = {4, 0, 0, 4, 0, 0, 0, 0};
   static const u8 cn[2]  = {1, 0};
@@ -821,7 +821,7 @@ static void test_tlsc_missing_msgs(void) {
       wired_span_of(tlsct_mix, tlsct_cat(m, 2, tlsct_mix)), TLSREC_PLAIN_MAX);
   CHECK(tlsct_run(tlsct_flight, n) == TLSC_ERR);
   CHECK(tlsct_c.stage == TLSC_WAIT_CERT);
-  /* RFC 8446 4.4.3: bytes after the CertificateVerify signature */
+  /* RFC 9846 4.5.2: bytes after the CertificateVerify signature */
   cvm = tlsct_msg(tlsct_msgs, 2);
   bytes_memcpy(cv, cvm.p, cvm.n);
   cv[cvm.n] = 0;
@@ -841,7 +841,7 @@ static void test_tlsc_missing_msgs(void) {
       tlsco_p256_srv, tlsct_ch(),
       wired_span_of(tlsct_mix, tlsct_cat(m, 3, tlsct_mix)), TLSREC_PLAIN_MAX);
   CHECK(tlsct_run(tlsct_flight, n) == TLSC_ERR_CERT);
-  /* RFC 8446 5.2: a header declaring more than 2^14 + 256 */
+  /* RFC 9846 5.2: a header declaring more than 2^14 + 256 */
   CHECK(tlsct_run(big, 5) == TLSC_ERR);
 }
 

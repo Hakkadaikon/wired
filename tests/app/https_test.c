@@ -451,7 +451,7 @@ static void httpst_write(i64 fd, const u8* b, usz n) {
 }
 
 /* the sealed GET for https://nip05.test/: header, request, inner
- * content type, tag (RFC 8446 5.2) */
+ * content type, tag (RFC 9846 5.2) */
 static usz httpst_get_record_len(void) {
   u8 req[256];
   return TLSREC_HDR +

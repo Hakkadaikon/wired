@@ -5,7 +5,7 @@ static void test_certreq_wire_structure(void) {
   u8         out[64];
   wired_obuf o = obuf_of(out, sizeof(out));
   CHECK(certreq_build(wired_span_of(sa, sizeof(sa)), &o) == 1);
-  /* handshake type 0x0d, then 24-bit body length. RFC 8446 4.3.2. */
+  /* handshake type 0x0d, then 24-bit body length. RFC 9846 4.4.2. */
   CHECK(out[0] == 0x0d);
   CHECK(((usz)out[1] << 16 | (usz)out[2] << 8 | out[3]) == o.len - 4);
   /* empty certificate_request_context. */

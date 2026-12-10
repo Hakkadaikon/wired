@@ -102,7 +102,7 @@ static void test_self_issued_case_insensitive(void) {
   CHECK(castore_cert_self_issued(PKP_SPAN(pkp_cleaf_der)) == 0);
 }
 
-/* RFC 5280 4.2.1.12 + RFC 8446 4.4.2.2: the leaf is used to sign
+/* RFC 5280 4.2.1.12 + RFC 9846 4.5.1.2: the leaf is used to sign
  * CertificateVerify, so a keyUsage without digitalSignature (kuenc:
  * keyEncipherment only) is rejected even with serverAuth EKU; kuds
  * (digitalSignature + keyEncipherment) is accepted. kuds also pins a
