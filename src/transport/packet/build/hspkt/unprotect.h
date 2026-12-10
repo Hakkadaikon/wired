@@ -27,7 +27,7 @@ int hspkt_unprotect(
     const protect_keys* k, const hspkt_unprotect_desc* d, wired_span* payload);
 
 /* Same as hspkt_unprotect, but opens under the given negotiated TLS 1.3
- * cipher suite (RFC 8446 B.4). Returns 0 on an unrecognized suite. */
+ * cipher suite (RFC 9846 B.4). Returns 0 on an unrecognized suite. */
 int hspkt_unprotect_suite(
     u16                         suite,
     const protect_keys*         k,

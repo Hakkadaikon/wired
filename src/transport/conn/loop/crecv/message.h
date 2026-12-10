@@ -5,7 +5,7 @@
 #include "transport/conn/loop/crecv/collect.h"
 
 /* RFC 9000 7.5: hand TLS only the in-order contiguous prefix of the crypto
- * stream. A TLS handshake message (RFC 8446 4) is a 1-byte msg_type plus a
+ * stream. A TLS handshake message (RFC 9846 4) is a 1-byte msg_type plus a
  * 3-byte big-endian length; complete_message reports whether the leading one
  * is fully buffered. Every call takes the backing memory given to
  * crecv_init. */
@@ -15,7 +15,7 @@
 void crecv_message(const crecv* s, const u8* mem, const u8** msg, usz* len);
 
 /* Same, but from `off`: the contiguous bytes available at and past off
- * (0-length when off is at or past the contiguous prefix). RFC 8446 4.1.4:
+ * (0-length when off is at or past the contiguous prefix). RFC 9846 4.2.4:
  * a post-HelloRetryRequest ClientHello2 continues the crypto stream at the
  * offset right past ClientHello1, so the second message must be addressable
  * on its own. */

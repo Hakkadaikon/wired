@@ -30,7 +30,7 @@ typedef struct {
 usz tx_packet(const protect_keys* k, const tx_desc* d, wired_mspan out);
 
 /* Same as tx_packet, but seals under the given negotiated TLS 1.3
- * cipher suite (RFC 8446 B.4). Returns 0 on an unrecognized suite. */
+ * cipher suite (RFC 9846 B.4). Returns 0 on an unrecognized suite. */
 usz tx_packet_suite(
     u16 suite, const protect_keys* k, const tx_desc* d, wired_mspan out);
 

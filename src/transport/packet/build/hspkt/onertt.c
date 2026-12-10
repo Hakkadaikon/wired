@@ -100,7 +100,7 @@ static int onertt_seal_suite(
 }
 
 /* Same as hspkt_onertt_build, but seals under the given negotiated TLS
- * 1.3 cipher suite (RFC 8446 B.4). Returns 0 on an unrecognized suite. */
+ * 1.3 cipher suite (RFC 9846 B.4). Returns 0 on an unrecognized suite. */
 int hspkt_onertt_build_suite(
     u16                      suite,
     const protect_keys*      k,
@@ -124,7 +124,7 @@ int hspkt_onertt_build_suite(
 }
 
 /* Same as hspkt_onertt_open, but opens under the given negotiated TLS
- * 1.3 cipher suite (RFC 8446 B.4). Returns 0 on an unrecognized suite. */
+ * 1.3 cipher suite (RFC 9846 B.4). Returns 0 on an unrecognized suite. */
 int hspkt_onertt_open_suite(
     u16                           suite,
     const protect_keys*           k,

@@ -10,7 +10,7 @@ void crecv_message_at(
   *len = off < s->received_to ? s->received_to - off : 0;
 }
 
-/* RFC 8446 4: handshake message = 1-byte type + 3-byte big-endian body len. */
+/* RFC 9846 4: handshake message = 1-byte type + 3-byte big-endian body len. */
 static usz msg_total(const u8* b) {
   return 4 + ((usz)b[1] << 16 | (usz)b[2] << 8 | (usz)b[3]);
 }

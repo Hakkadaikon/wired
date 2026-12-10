@@ -116,7 +116,7 @@ static int zerortt_seen_full_live(const zerortt_seen* s, u64 now, u64 life) {
 }
 
 /* Find, and record on a miss. 1 on first use; 0 on a replay or when there
- * is no room to record (RFC 8446 8.2: refuse rather than forget). Caller
+ * is no room to record (RFC 9846 8.2: refuse rather than forget). Caller
  * holds s->lock. */
 static int zerortt_seen_find_or_record(
     zerortt_seen* s, const u8 digest[32], u64 now, u64 life) {

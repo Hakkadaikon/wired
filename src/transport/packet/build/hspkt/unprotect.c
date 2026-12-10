@@ -75,7 +75,7 @@ int hspkt_unprotect(
   return open_pkt(&c, payload);
 }
 
-/* Same context as hsunprot_ctx, plus the negotiated suite (RFC 8446 B.4). */
+/* Same context as hsunprot_ctx, plus the negotiated suite (RFC 9846 B.4). */
 typedef struct {
   u16                         suite;
   const initial_keys*         keys;
@@ -134,7 +134,7 @@ static int open_pkt_suite(const hsunprot_suite_ctx* c, wired_span* payload) {
 }
 
 /* Same as hspkt_unprotect, but opens under the given negotiated TLS 1.3
- * cipher suite (RFC 8446 B.4). Returns 0 on an unrecognized suite. */
+ * cipher suite (RFC 9846 B.4). Returns 0 on an unrecognized suite. */
 int hspkt_unprotect_suite(
     u16                         suite,
     const protect_keys*         k,

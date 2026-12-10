@@ -5,7 +5,7 @@
  * that are idempotent or otherwise protected against replay may be sent in
  * 0-RTT. */
 
-/* RFC 8446 8.1 / RFC 9001 9.2: accept 0-RTT data only when the application
+/* RFC 9846 8.1 / RFC 9001 9.2: accept 0-RTT data only when the application
  * policy allows it AND the presenting ticket is on its first use (a replayed
  * ticket is refused regardless of policy). */
 int zerortt_replay_ok(int policy_safe, int ticket_first_use);

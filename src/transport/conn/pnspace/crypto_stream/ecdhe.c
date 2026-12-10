@@ -12,7 +12,7 @@ int crypto_stream_ecdhe(
   return wired_x25519(shared, my_priv, peer_pub);
 }
 
-/* RFC 8446 7.4.2 / SEC1 3.3.1: P-256 ECDH, peer_pub SEC1-decoded first. */
+/* RFC 9846 7.4.2 / SEC1 3.3.1: P-256 ECDH, peer_pub SEC1-decoded first. */
 static int ecdh_p256(
     const u8 my_priv[ECDHE_LEN],
     const u8 peer_pub[ECDHE_LEN],

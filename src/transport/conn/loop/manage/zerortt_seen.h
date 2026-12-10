@@ -3,7 +3,7 @@
 
 #include "common/bytes/span/span.h"
 
-/* RFC 8446 8.1 / RFC 9001 9.2: a server MUST NOT accept 0-RTT for a ticket it
+/* RFC 9846 8.1 / RFC 9001 9.2: a server MUST NOT accept 0-RTT for a ticket it
  * has already accepted 0-RTT for once -- single-use enforcement. This is a
  * bounded, process-lifetime tracker of ticket identities, shared by every
  * thread of the process (srvthreads workers) under one futex lock
@@ -12,12 +12,12 @@
  * zerortt_replay_ok's ticket_first_use argument (zerortt_policy.h).
  * A fixed-size ring: when it is full, the oldest entry is evicted only once
  * it can no longer be replayed (ZERORTT_SEEN_LIVE_SECS after it was
- * recorded); until then a new identity is refused (RFC 8446 8.2: a server
+ * recorded); until then a new identity is refused (RFC 9846 8.2: a server
  * that cannot record a ClientHello must not accept its 0-RTT). */
 
 #define ZERORTT_SEEN_CAP 4096
 
-/* RFC 8446 8.2 / 8.3: how long after recording an entry a replay of it can
+/* RFC 9846 8.2 / 8.3: how long after recording an entry a replay of it can
  * still pass the ticket-age freshness check -- the claimed-vs-measured
  * skew may sit anywhere in [-W, +W] (W = TICKET_FRESHNESS_WINDOW_SECS, 10)
  * when first accepted, so a replay fails it at most 2W later; +1 rounds the
@@ -33,7 +33,7 @@
 #define ZERORTT_SEEN_WAIT_MS 1000
 
 /** Fixed-capacity ring of seen 0-RTT ticket identity digests, for
- * single-use enforcement (RFC 8446 8.1 / RFC 9001 9.2). */
+ * single-use enforcement (RFC 9846 8.1 / RFC 9001 9.2). */
 typedef struct {
   /** SHA-256 of each seen identity */
   u8 digest[ZERORTT_SEEN_CAP][32];
@@ -74,11 +74,11 @@ int zerortt_seen_check_at(zerortt_seen* s, wired_span identity, u64 now_secs);
 int zerortt_seen_check_live(
     zerortt_seen* s, wired_span identity, u64 now_secs, u64 life_secs);
 
-/* RFC 8446 8.2: open s's recording window at now_secs unless it is
+/* RFC 9846 8.2: open s's recording window at now_secs unless it is
  * already open. The server opens it before it issues any ticket (sdrv_init),
  * so every ticket this instance issued has issued_at >= the window start. */
 void zerortt_seen_open(zerortt_seen* s, u64 now_secs);
-/* RFC 8446 8.2: 1 when a ticket issued at issued_at predates s's window
+/* RFC 9846 8.2: 1 when a ticket issued at issued_at predates s's window
  * (opening it now if needed) while now_secs is still within
  * ZERORTT_SEEN_LIVE_SECS of the window start -- an earlier server instance
  * may have accepted 0-RTT for a ClientHello on that ticket that is in no

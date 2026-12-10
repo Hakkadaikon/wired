@@ -110,7 +110,7 @@ static int vpn_length_ok(const vpn_desc* d, usz tag_len) {
 
 /* The length bound region_ok checks (RFC 9001 5.3) with a tag length sized
  * for suite rather than GCM_TAG's fixed AES value; both suites this SDK
- * implements use a 16-byte tag (RFC 8446 5.3), so this is currently
+ * implements use a 16-byte tag (RFC 9846 5.3), so this is currently
  * equivalent, but derives it from suite rather than assuming AES. tag_len 0
  * (an unrecognized suite) also fails here. */
 static int region_ok_suite(const vpn_desc* d, usz tag_len) {
@@ -157,7 +157,7 @@ static int vpn_open_suite_head(
 }
 
 /* Same as vpn_open, but opens under the given negotiated TLS 1.3 cipher
- * suite (RFC 8446 B.4). Returns 0 on an unrecognized suite. */
+ * suite (RFC 9846 B.4). Returns 0 on an unrecognized suite. */
 int vpn_open_suite(
     u16 suite, const protect_keys* k, const vpn_desc* d, wired_span* payload) {
   usz          tag_len = aead_tag_len(suite);

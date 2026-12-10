@@ -74,7 +74,7 @@ static usz cha_open(const aead_suite_io* io) {
   return io->in.n;
 }
 
-/* RFC 8446 B.4 / RFC 9001 5.3: each suite's AEAD seal/open. */
+/* RFC 9846 B.4 / RFC 9001 5.3: each suite's AEAD seal/open. */
 static const struct {
   u16 suite;
   usz (*seal)(const aead_suite_io* io);

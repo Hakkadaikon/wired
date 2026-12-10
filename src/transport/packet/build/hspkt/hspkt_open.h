@@ -18,7 +18,7 @@ int hspkt_open(
     wired_span*         payload);
 
 /* Same as hspkt_open, but opens under the given negotiated TLS 1.3
- * cipher suite (RFC 8446 B.4). Returns 0 on an unrecognized suite. */
+ * cipher suite (RFC 9846 B.4). Returns 0 on an unrecognized suite. */
 int hspkt_open_suite(
     u16                 suite,
     const protect_keys* k,

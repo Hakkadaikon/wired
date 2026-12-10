@@ -44,7 +44,7 @@ typedef struct {
 usz protect_seal(const protect_keys* k, const protect_seal_io* io);
 
 /* Same as protect_seal, but seals under the given negotiated TLS 1.3
- * cipher suite (RFC 8446 B.4: AES_128_GCM_SHA256 or CHACHA20_POLY1305_
+ * cipher suite (RFC 9846 B.4: AES_128_GCM_SHA256 or CHACHA20_POLY1305_
  * SHA256). k->hp is ignored for a ChaCha20 suite -- header protection
  * instead uses k->keys->hp's raw bytes directly (RFC 9001 5.4.3). Returns 0
  * on an unrecognized suite. */

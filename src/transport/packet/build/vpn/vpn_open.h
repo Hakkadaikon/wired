@@ -31,7 +31,7 @@ typedef struct {
 int vpn_open(const protect_keys* k, const vpn_desc* d, wired_span* payload);
 
 /* Same as vpn_open, but opens under the given negotiated TLS 1.3 cipher
- * suite (RFC 8446 B.4). Returns 0 on an unrecognized suite. */
+ * suite (RFC 9846 B.4). Returns 0 on an unrecognized suite. */
 int vpn_open_suite(
     u16 suite, const protect_keys* k, const vpn_desc* d, wired_span* payload);
 

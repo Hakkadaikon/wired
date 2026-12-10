@@ -14,7 +14,7 @@
  * out-of-order CRYPTO data; the buffer spans offset 0..cap of one level's
  * stream and is never expanded (data past it closes with
  * CRYPTO_BUFFER_EXCEEDED). Sized for the largest client Handshake stream of
- * client authentication (RFC 8446 4.4.2): 4 certificates of ~2 KB RSA
+ * client authentication (RFC 9846 4.5.1): 4 certificates of ~2 KB RSA
  * (8,192 + 4 x 5 entry framing + 8 header), an RSA-4096 CertificateVerify
  * (520) and a SHA-384 Finished (52) is 8,792 bytes; 12,288 leaves room for
  * ~2.5 KB certificates. Costs 2 x 12,288 bytes per connection. */

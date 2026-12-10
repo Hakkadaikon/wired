@@ -34,7 +34,7 @@ int hspkt_build(const protect_keys* k, const hspkt_desc* d, wired_obuf* out) {
 }
 
 /* Same as hspkt_build, but seals under the given negotiated TLS 1.3
- * cipher suite (RFC 8446 B.4). Returns 0 on an unrecognized suite. */
+ * cipher suite (RFC 9846 B.4). Returns 0 on an unrecognized suite. */
 int hspkt_build_suite(
     u16 suite, const protect_keys* k, const hspkt_desc* d, wired_obuf* out) {
   tx_desc t = hspkt_tx_desc(d);
