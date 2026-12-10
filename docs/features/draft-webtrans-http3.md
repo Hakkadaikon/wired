@@ -2,7 +2,7 @@
 
 # draft-ietf-webtrans-http3-16: WebTransport over HTTP/3
 
-仕様の本文(`tasks/specs/draft-ietf-webtrans-http3-16.txt`。git には含まない)から抽出した、サーバー側の EARS 形式の要件台帳です。各要件には、それを確かめるテストを付けています。チェックがなくテスト行もない項目は、未解決のギャップです。
+仕様の本文(`tasks/specs/draft-ietf-webtrans-http3-16.txt`。git には含まない)から抽出した、サーバー側の EARS 形式の要件台帳です。-17 には[別の台帳](draft-webtrans-http3-17.md)があり、サーバーはクライアントの SETTINGS から接続ごとに版を 1 つ選びます。各要件には、それを確かめるテストを付けています。チェックがなくテスト行もない項目は、未解決のギャップです。
 
 凡例:
 
@@ -198,7 +198,7 @@
   - test: `tests/app/srvloop_test.c` — `test_srvloop_wt_bidi_stream_reassembled`
 - [x] WTH3-035 (§4.3) WT_STREAM のシグナル値 (0x41) を、リクエストストリームのまさに先頭のバイト以外の場所で、HTTP/3 ストリームのフレーム型として受け取った場合、サーバーはそれを H3_FRAME_ERROR 型の接続エラーとして扱わなければならない。
   - note: デコードしたリクエストストリームのフレーム型(バッファー付きのパーサーと、ストリーミングされるボディのウィンドウ)で検査し、DATA のペイロードのバイトは検査しません(issue #212)。
-  - note: この行は -16 の規定です。エラーコードはクライアントの SETTINGS から選んだドラフトで決まり、-16 以前は H3_FRAME_ERROR、-17 と SETTINGS の受信前は H3_FRAME_UNEXPECTED です(`wtver_signal_error`)。テストのフィクスチャー(`sr_make_confirmed_conn`)は既定で -16 を選びます。
+  - note: この行は -16 の規定です。エラーコードはクライアントの SETTINGS から選んだドラフトで決まり、-16 以前は H3_FRAME_ERROR、-17 と SETTINGS の受信前は H3_FRAME_UNEXPECTED です(`wtver_signal_error`)。挙げた srvrun のテストは、-16 を選んだ接続(フィクスチャー `sr_make_confirmed_conn` の既定)で動きます。-17 の規定は [-17 の台帳](draft-webtrans-http3-17.md)の WT17-035 にあります。
   - test: `tests/app/h3reqdrive_test.c` —
     `test_reqdrive_wt_signal_frame_after_headers`
   - test: `tests/app/body_window_test.c` —

@@ -67,6 +67,7 @@
 | fips198-1 | `F198` |
 | sp800-38d | `S38D` |
 | draft-ietf-webtrans-http3-15 | `WTH3` |
+| draft-ietf-webtrans-http3-17 | `WT17` |
 | draft-ietf-moq-transport-19 | `MOQT` |
 
 ### 2.2 EARS の書き方
