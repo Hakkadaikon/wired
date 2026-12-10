@@ -1,3 +1,4 @@
+closed (2026-12-11), successor: docs/features/draft-webtrans-http3-17.md
 # WebTransport over HTTP/3 draft-17 (beside -15/-16) Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. Execution is fixed:

@@ -1,3 +1,4 @@
+closed (2026-12-11), successor: docs/features/draft-webtrans-http3-17.md
 # 抽出台帳: Wt17 (draft-ietf-webtrans-http3 -16 → -17 の差分だけ)
 
 元仕様: draft-ietf-webtrans-http3-17 / `tasks/specs/draft-ietf-webtrans-http3-17.txt`(行番号 L は特記なければこのファイル)。旧版: `tasks/specs/draft-ietf-webtrans-http3-16.txt`(「-16 Lnnn」と書く)。差分: `tasks/specs/draft-ietf-webtrans-http3.16-17.diff`(データとして読んだ。改ページのノイズが多いので、両 txt を段落単位で突き合わせた結果と照合した)。
