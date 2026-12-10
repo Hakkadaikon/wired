@@ -8,6 +8,19 @@
  * SETTINGS_WEBTRANS_MAX_SESSIONS_DRAFT07) -- the identifier current-draft
  * peers key WebTransport support on. */
 #define H3_SETTINGS_WT_MAX_SESSIONS 0xc671706a
+/** draft-ietf-webtrans-http3-02 SETTINGS_ENABLE_WEBTRANSPORT (quiche's
+ * SETTINGS_WEBTRANS_DRAFT00). Chrome negotiates WebTransport only when this
+ * draft-02 pair is present in addition to the draft-07 identifier, so both
+ * generations are advertised together. */
+#define H3_SETTINGS_WT_DRAFT02 0x2b603742
+/** draft-ietf-webtrans-http3-15 3.1 SETTINGS_WT_ENABLED (-16 keeps it).
+ * webtransport-go's client requires this exact identifier to be non-zero and
+ * accepts neither the draft-07 max-sessions pair nor the draft-02 pair in its
+ * place, so all three generations go out together. */
+#define H3_SETTINGS_WT_ENABLED_D16 0x2c7cf000
+/** draft-ietf-webtrans-http3-17 9.2 SETTINGS_WT_ENABLED. Per -17 7.1 an
+ * endpoint "sends SETTINGS_WT_ENABLED once for each distinct codepoint". */
+#define H3_SETTINGS_WT_ENABLED_D17 0x20b8933b
 
 /** The common HTTP/3 + QPACK settings values to encode. */
 typedef struct {

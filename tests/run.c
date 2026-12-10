@@ -478,6 +478,7 @@
 #include "app/http3/core/h3settings/control_open.c"
 #include "app/http3/core/h3settings/settings_build.c"
 #include "app/http3/core/h3settings/control_settings.c"
+#include "app/http3/core/h3settings/wtver.c"
 #include "app/http3/core/capsule/capsule.c"
 #include "app/http3/core/sfield/sfield.c"
 #include "app/http3/core/sfield/sfield_dict.c"
@@ -1259,6 +1260,7 @@
 #include "app/h3settings_control_open_test.c"
 #include "app/h3settings_build_test.c"
 #include "app/h3settings_control_settings_test.c"
+#include "app/wtver_test.c"
 #include "app/capsule_test.c"
 #include "app/sfield_test.c"
 #include "transport/lhdr_build_test.c"
@@ -1799,6 +1801,7 @@ int main(void) {
   test_h3settings_zerortt_compatible_wt_flow_control_lowered_rejected();
   test_h3settings_zerortt_remembered_ok();
   test_h3settings_control_stream_always_greased();
+  test_wtver();
   test_capsule();
   test_sfield();
   test_lhdr_build();
