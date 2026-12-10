@@ -1,3 +1,4 @@
+#include "common/bytes/util/bytes.h"
 #include "crypto/asymmetric/ecc/p256/p256_point_impl.h"
 
 static void add_finish(jac* r, const p256_addt* a);
@@ -45,6 +46,9 @@ void p256pt_jac_to_affine(ec_point* r, const jac* j) {
   p256pt_fp_mul(r->x, j->X, zi2);
   p256pt_fp_mul(r->y, j->Y, zi3);
   r->inf = p256pt_jac_is_inf(j);
+  bytes_wipe(zi, sizeof zi); /* RFC 9846 F.1: Z^-1 reveals the secret */
+  bytes_wipe(zi2, sizeof zi2);
+  bytes_wipe(zi3, sizeof zi3);
 }
 
 /* --- constant-time scalar multiply (Montgomery ladder) ------------------
