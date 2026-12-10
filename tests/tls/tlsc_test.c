@@ -192,6 +192,54 @@ static usz tlsct_cat(const wired_span* m, usz n, u8* out) {
 static int  tlsct_after_open(u8 type, wired_span content);
 static void tlsct_ap(const char* label, tlsrec_dir* d);
 
+/* ---- the alert the client sends when it aborts (RFC 9846 6.2) ---- */
+
+/* The bytes tlsct_out[off..len) are exactly one alert record {fatal,
+ * desc}: with d == 0 the 7 plaintext bytes (RFC 9846 5.1: record version
+ * 0x0303), else one record that opens under d (7.3). */
+static int tlsct_out_alert(usz off, tlsrec_dir* d, u8 desc) {
+  const u8   plain[7] = {TLSREC_ALERT, 3, 3, 0, 2, 2, desc};
+  u8         type     = 0;
+  wired_span c        = {0};
+  usz        n        = tlsct_ob.len - off;
+  if (d == 0) {
+    return bytes_span_eq(
+        wired_span_of(tlsct_out + off, n), wired_span_of(plain, 7));
+  }
+  return n == 24 &&
+         tlsrec_open(d, wired_mspan_of(tlsct_out + off, n), &type, &c) &&
+         type == TLSREC_ALERT && bytes_span_eq(c, wired_span_of(plain + 5, 2));
+}
+
+/* The client handshake write key of the p256 trace for ClientHello ch. */
+static void tlsct_chs(wired_span ch, tlsrec_dir* d) {
+  tlsct_srv s;
+  u8        secret[32];
+  tlsct_keys(&s, tlsco_p256_srv, ch);
+  tlsct_secret(s.hs, "c hs traffic", &s.tr, secret);
+  tlsrec_keys(d, secret);
+}
+
+/* One alert {fatal, desc} at off: under the std client handshake key... */
+static int tlsct_hs_alert(usz off, u8 desc) {
+  tlsrec_dir d;
+  tlsct_chs(tlsct_ch(), &d);
+  return tlsct_out_alert(off, &d, desc);
+}
+
+/* ...or after the client Finished, under the client application key
+ * (clobbers tlsct_msgs). */
+static int tlsct_ap_alert(u8 desc) {
+  tlsrec_dir d;
+  tlsct_ap("c ap traffic", &d);
+  return tlsct_out_alert(sizeof(tlsco_p256_cfin), &d, desc);
+}
+
+/* Nothing but the client Finished was sent. */
+static int tlsct_ap_silent(void) {
+  return tlsct_ob.len == sizeof(tlsco_p256_cfin);
+}
+
 /* ---- OpenSSL traces ---- */
 
 static void test_tlsc_openssl_trace(void) {
@@ -287,6 +335,7 @@ static void test_tlsc_untrusted_root(void) {
   CHECK(
       tlsct_feed(tlsco_p256_srv, sizeof(tlsco_p256_srv), TLSCT_ALL) ==
       TLSC_ERR_CERT);
+  CHECK(tlsct_hs_alert(sizeof(tlsco_ch), 42));
 }
 
 /* The PKI is valid 2026-11-30 .. 2036-11-27. */
@@ -296,10 +345,12 @@ static void test_tlsc_expired(void) {
   CHECK(
       tlsct_feed(tlsco_p256_srv, sizeof(tlsco_p256_srv), TLSCT_ALL) ==
       TLSC_ERR_CERT);
+  CHECK(tlsct_hs_alert(sizeof(tlsco_ch), 42));
   CHECK(tlsct_begin(root, "nip05.test", 20260101000000ull));
   CHECK(
       tlsct_feed(tlsco_p256_srv, sizeof(tlsco_p256_srv), TLSCT_ALL) ==
       TLSC_ERR_CERT);
+  CHECK(tlsct_hs_alert(sizeof(tlsco_ch), 42));
 }
 
 /* ---- re-sealed flights ---- */
@@ -309,6 +360,7 @@ static void test_tlsc_expired(void) {
 static void test_tlsc_hostname_mismatch(void) {
   usz m = tlsct_msgs_of(tlsco_p256_srv, sizeof(tlsco_p256_srv), tlsct_msgs);
   wired_span ch;
+  tlsrec_dir d;
   usz        n;
   CHECK(tlsct_begin(
       wired_span_of(tlsco_root, sizeof(tlsco_root)), "other.test", TLSCT_NOW));
@@ -317,6 +369,8 @@ static void test_tlsc_hostname_mismatch(void) {
       tlsco_p256_srv, ch, wired_span_of(tlsct_msgs, m), TLSREC_PLAIN_MAX);
   CHECK(tlsct_feed(tlsct_flight, n, TLSCT_ALL) == TLSC_ERR_CERT);
   CHECK(tlsct_c.stage == TLSC_WAIT_CERT);
+  tlsct_chs(ch, &d);
+  CHECK(tlsct_out_alert(5 + ch.n, &d, 42));
 }
 
 static void test_tlsc_bad_finished(void) {
@@ -328,7 +382,7 @@ static void test_tlsc_bad_finished(void) {
       TLSREC_PLAIN_MAX);
   CHECK(tlsct_std());
   CHECK(tlsct_feed(tlsct_flight, n, TLSCT_ALL) == TLSC_ERR);
-  CHECK(tlsct_c.stage == TLSC_WAIT_FIN && tlsct_ob.len == 0);
+  CHECK(tlsct_c.stage == TLSC_WAIT_FIN && tlsct_hs_alert(0, 51));
 }
 
 /* The p384 leaf with the p256 leaf's signature, and the p256 leaf with
@@ -347,7 +401,7 @@ static void test_tlsc_cv_wrong_key(void) {
       wired_span_of(tlsct_mix, tlsct_cat(m, 4, tlsct_mix)), TLSREC_PLAIN_MAX);
   CHECK(tlsct_std());
   CHECK(tlsct_feed(tlsct_flight, n, TLSCT_ALL) == TLSC_ERR_CERT);
-  CHECK(tlsct_c.stage == TLSC_WAIT_CV);
+  CHECK(tlsct_c.stage == TLSC_WAIT_CV && tlsct_hs_alert(0, 51));
   tlsct_msgs_of(tlsco_noalpn_srv, sizeof(tlsco_noalpn_srv), tlsct_msgs2);
   m[1] = tlsct_msg(tlsct_msgs, 1);
   m[2] = tlsct_msg(tlsct_msgs2, 2);
@@ -356,7 +410,7 @@ static void test_tlsc_cv_wrong_key(void) {
       wired_span_of(tlsct_mix, tlsct_cat(m, 4, tlsct_mix)), TLSREC_PLAIN_MAX);
   CHECK(tlsct_std());
   CHECK(tlsct_feed(tlsct_flight, n, TLSCT_ALL) == TLSC_ERR_CERT);
-  CHECK(tlsct_c.stage == TLSC_WAIT_CV);
+  CHECK(tlsct_c.stage == TLSC_WAIT_CV && tlsct_hs_alert(0, 51));
 }
 
 /* RFC 9846 4.2.4: a HelloRetryRequest (x25519 refused) ends it. */
@@ -366,6 +420,7 @@ static void test_tlsc_hrr_fails(void) {
   bytes_memcpy(rec + 5 + 4 + 2, hrr_random, 32);
   CHECK(tlsct_std());
   CHECK(tlsct_feed(rec, 95, TLSCT_ALL) == TLSC_ERR);
+  CHECK(tlsct_out_alert(0, 0, 47)); /* the tlsdriver ruling */
 }
 
 /* RFC 9846 4.2.3 / E.1: a TLS 1.2 ServerHello (no supported_versions)
@@ -376,6 +431,7 @@ static void test_tlsc_tls12_serverhello(void) {
   rec[5 + 4 + 2 + 32 + 2] = 0x2f;
   CHECK(tlsct_std());
   CHECK(tlsct_feed(rec, sizeof(rec), TLSCT_ALL) == TLSC_ERR);
+  CHECK(tlsct_out_alert(0, 0, 70)); /* protocol_version */
 }
 
 /* RFC 9846 4.1: Certificate before EncryptedExtensions. */
@@ -392,7 +448,7 @@ static void test_tlsc_out_of_order(void) {
       wired_span_of(tlsct_mix, tlsct_cat(m, 4, tlsct_mix)), TLSREC_PLAIN_MAX);
   CHECK(tlsct_std());
   CHECK(tlsct_feed(tlsct_flight, n, TLSCT_ALL) == TLSC_ERR);
-  CHECK(tlsct_c.stage == TLSC_WAIT_EE);
+  CHECK(tlsct_c.stage == TLSC_WAIT_EE && tlsct_hs_alert(0, 10));
 }
 
 /* RFC 9846 6: any alert other than close_notify after the handshake is
@@ -405,18 +461,22 @@ static void test_tlsc_alert(void) {
   static const u8 ccs[6]   = {TLSREC_CCS, 3, 3, 0, 1, 1};
   CHECK(tlsct_std());
   CHECK(tlsct_feed(fail, 7, TLSCT_ALL) == TLSC_ERR);
+  CHECK(tlsct_ob.len == 0); /* RFC 9846 6.2: no answer to an alert */
   CHECK(tlsct_std());
   CHECK(tlsct_feed(close, 7, TLSCT_ALL) == TLSC_ERR);
+  CHECK(tlsct_ob.len == 0);
   CHECK(tlsct_std());
   CHECK(
       tlsct_feed(tlsco_p256_srv, sizeof(tlsco_p256_srv), TLSCT_ALL) ==
       TLSC_OPEN);
   CHECK(tlsct_feed(close, 7, TLSCT_ALL) == TLSC_ERR);
+  CHECK(tlsct_ap_alert(10)); /* an unprotected record after the keys */
   CHECK(tlsct_std());
   CHECK(
       tlsct_feed(tlsco_p256_srv, sizeof(tlsco_p256_srv), TLSCT_ALL) ==
       TLSC_OPEN);
   CHECK(tlsct_feed(ccs, 6, TLSCT_ALL) == TLSC_ERR);
+  CHECK(tlsct_ap_alert(10));
 }
 
 /* RFC 9846 4.7.3: KeyUpdate is refused (shortcut), sealed under the
@@ -424,6 +484,7 @@ static void test_tlsc_alert(void) {
 static void test_tlsc_keyupdate_fails(void) {
   static const u8 ku[5] = {24, 0, 0, 1, 0};
   CHECK(tlsct_after_open(TLSREC_HANDSHAKE, wired_span_of(ku, 5)) == TLSC_ERR);
+  CHECK(tlsct_ap_alert(10));
 }
 
 /* EncryptedExtensions..Finished in one record: the same Finished. */
@@ -460,6 +521,7 @@ static void test_tlsc_cert_split_across_records(void) {
       tlsct_feed(tlsct_flight, 95 + 5 + TLSREC_PLAIN_MAX + 17, TLSCT_ALL) ==
       TLSC_ERR);
   CHECK(tlsct_c.stage == TLSC_WAIT_CERT);
+  CHECK(tlsct_hs_alert(0, 80)); /* internal_error: our buffer, not the peer */
 }
 
 /* ---- malformed input ---- */
@@ -566,9 +628,11 @@ static void test_tlsc_sh_checks(void) {
   CHECK(tlsct_run(rec, 95) == TLSC_HANDSHAKE);
   rec[5 + 4 + 35 + 1] = 0x02; /* TLS_AES_256_GCM_SHA384 */
   CHECK(tlsct_run(rec, 95) == TLSC_ERR);
+  CHECK(tlsct_out_alert(0, 0, 47));
   bytes_memcpy(rec, tlsco_p256_srv, 95);
   bytes_memset(rec + 95 - 32, 0, 32); /* RFC 7748 6.1: all-zero secret */
   CHECK(tlsct_run(rec, 95) == TLSC_ERR);
+  CHECK(tlsct_out_alert(0, 0, 47));
   /* a legacy_session_id we never sent */
   bytes_memcpy(rec, tlsco_p256_srv, 5 + 4 + 34);
   rec[4] += 1, rec[8] += 1;
@@ -576,10 +640,12 @@ static void test_tlsc_sh_checks(void) {
   rec[5 + 4 + 35] = 7;
   bytes_memcpy(rec + 5 + 4 + 36, tlsco_p256_srv + 5 + 4 + 35, 95 - 44);
   CHECK(tlsct_run(rec, 96) == TLSC_ERR);
+  CHECK(tlsct_out_alert(0, 0, 47));
   /* RFC 9846 5.1: bytes after the ServerHello in its record */
   bytes_memcpy(rec, tlsco_p256_srv, 95);
   rec[4] += 2, rec[95] = 8, rec[96] = 0;
   CHECK(tlsct_run(rec, 97) == TLSC_ERR);
+  CHECK(tlsct_out_alert(0, 0, 10));
 }
 
 /* The OpenSSL ServerHello record with x appended after its last extension,
@@ -608,9 +674,13 @@ static void test_tlsc_sh_9846_checks(void) {
   CHECK(tlsct_run(rec, 95) == TLSC_HANDSHAKE);
   rec[5 + 4 + 37] = 1; /* legacy_compression_method */
   CHECK(tlsct_run(rec, 95) == TLSC_ERR);
+  CHECK(tlsct_out_alert(0, 0, 47));
   CHECK(tlsct_sh_appended(wired_span_of(psk, 6), 0) == TLSC_ERR);
+  CHECK(tlsct_out_alert(0, 0, 110));
   CHECK(tlsct_sh_appended(wired_span_of(zero, 1), 1) == TLSC_ERR);
+  CHECK(tlsct_out_alert(0, 0, 50));
   CHECK(tlsct_sh_appended(wired_span_of(zero, 2), 0) == TLSC_ERR);
+  CHECK(tlsct_out_alert(0, 0, 50));
   CHECK(tlsct_sh_appended(wired_span_of(zero, 0), 0) == TLSC_HANDSHAKE);
 }
 
@@ -631,23 +701,27 @@ static void test_tlsc_ee_checks(void) {
           tlsct_flight,
           tlsct_reseal1(TLSREC_HANDSHAKE, wired_span_of(h2, sizeof(h2)))) ==
       TLSC_ERR);
+  CHECK(tlsct_hs_alert(0, 47));
   CHECK(
       tlsct_run(
           tlsct_flight,
           tlsct_reseal1(
               TLSREC_HANDSHAKE, wired_span_of(shorthdr, sizeof(shorthdr)))) ==
       TLSC_ERR);
+  CHECK(tlsct_hs_alert(0, 50));
   CHECK(
       tlsct_run(
           tlsct_flight,
           tlsct_reseal1(
               TLSREC_HANDSHAKE, wired_span_of(overrun, sizeof(overrun)))) ==
       TLSC_ERR);
+  CHECK(tlsct_hs_alert(0, 50));
   CHECK(
       tlsct_run(
           tlsct_flight,
           tlsct_reseal1(TLSREC_HANDSHAKE, wired_span_of(badlen, 6))) ==
       TLSC_ERR);
+  CHECK(tlsct_hs_alert(0, 50));
 }
 
 /* Record-level and message-level misuse. */
@@ -658,27 +732,34 @@ static void test_tlsc_malformed(void) {
   wired_span      cert;
   usz             m, n;
   CHECK(tlsct_run(ccs2, 6) == TLSC_ERR); /* CCS other than 0x01 */
+  CHECK(tlsct_out_alert(0, 0, 10));
   /* protected application data, CCS or an unknown type mid-handshake,
    * and an empty handshake fragment */
   CHECK(
       tlsct_run(
           tlsct_flight, tlsct_reseal1(TLSREC_APPDATA, wired_span_of(x, 1))) ==
       TLSC_ERR);
+  CHECK(tlsct_hs_alert(0, 10));
   CHECK(
       tlsct_run(tlsct_flight, tlsct_reseal1(TLSREC_CCS, wired_span_of(x, 1))) ==
       TLSC_ERR);
+  CHECK(tlsct_hs_alert(0, 10));
   CHECK(
       tlsct_run(tlsct_flight, tlsct_reseal1(24, wired_span_of(x, 1))) ==
       TLSC_ERR);
+  CHECK(tlsct_hs_alert(0, 10));
   CHECK(
       tlsct_run(
           tlsct_flight, tlsct_reseal1(TLSREC_HANDSHAKE, wired_span_of(x, 0))) ==
       TLSC_ERR);
+  CHECK(tlsct_hs_alert(0, 10));
   /* a protected alert other than close_notify after the handshake */
   CHECK(tlsct_after_open(TLSREC_ALERT, wired_span_of(fail, 2)) == TLSC_ERR);
-  /* more bytes than tlsc_room offered */
+  CHECK(tlsct_ap_silent());
+  /* more bytes than tlsc_room offered: a caller bug, nothing is sent */
   CHECK(tlsct_std());
   CHECK(tlsc_take(&tlsct_c, TLSC_RX_CAP + 1, &tlsct_ob, &tlsct_ab) == TLSC_ERR);
+  CHECK(tlsct_ob.len == 0);
   /* RFC 9846 4.5.1: a certificate_request_context we never asked for */
   m    = tlsct_msgs_of(tlsco_p256_srv, sizeof(tlsco_p256_srv), tlsct_msgs);
   cert = tlsct_msg(tlsct_msgs, 1);
@@ -693,6 +774,7 @@ static void test_tlsc_malformed(void) {
                             tlsco_p256_srv, tlsct_ch(),
                             wired_span_of(tlsct_mix, n + cert.n + 1),
                             TLSREC_PLAIN_MAX)) == TLSC_ERR);
+  CHECK(tlsct_hs_alert(0, 47));
   /* RFC 9846 5.1: bytes after the server Finished in its record */
   tlsct_msgs[m] = 4, tlsct_msgs[m + 1] = 0;
   CHECK(
@@ -701,6 +783,7 @@ static void test_tlsc_malformed(void) {
           tlsct_reseal(
               tlsco_p256_srv, tlsct_ch(), wired_span_of(tlsct_msgs, m + 2),
               TLSREC_PLAIN_MAX)) == TLSC_ERR);
+  CHECK(tlsct_hs_alert(0, 10));
 }
 
 /* EncryptedExtensions run alone after the ServerHello; the state. */
@@ -727,9 +810,13 @@ static void test_tlsc_ee_allowed_only(void) {
   CHECK(tlsct_ee_run(dup_a, 6 + 15) == TLSC_HANDSHAKE); /* one ALPN */
   dup_a[3] = 32, dup_a[5] = 30;
   CHECK(tlsct_ee_run(dup_a, sizeof(dup_a)) == TLSC_ERR);
+  CHECK(tlsct_hs_alert(0, 47));
   CHECK(tlsct_ee_run(rsl, sizeof(rsl)) == TLSC_ERR); /* record_size_limit */
+  CHECK(tlsct_hs_alert(0, 110));
   CHECK(tlsct_ee_run(dup_g, sizeof(dup_g)) == TLSC_ERR);
+  CHECK(tlsct_hs_alert(0, 47));
   CHECK(tlsct_ee_run(dup_s, sizeof(dup_s)) == TLSC_ERR);
+  CHECK(tlsct_hs_alert(0, 47));
 }
 
 /* Offset of extension type t in EncryptedExtensions ee; 0 when absent. */
@@ -763,6 +850,7 @@ static void test_tlsc_ee_sni_nonempty(void) {
   be_put_be16(ee + 4, (u16)(be_get_be16(ee + 4) + k));
   be_put_be32(ee, be_get_be32(ee) + (u32)k);
   CHECK(tlsct_ee_run(ee, cap.n + k) == TLSC_ERR);
+  CHECK(tlsct_hs_alert(0, 50)); /* RFC 9846 4.3: trailing data */
 }
 
 /* RFC 9846 5.1: no other record type inside a split handshake message. */
@@ -777,8 +865,10 @@ static void test_tlsc_split_msg_interleave(void) {
   wired_span ee;
   usz        n;
   CHECK(tlsct_after_open_n(types, c, 3, TLSCT_ALL) == TLSC_ERR);
+  CHECK(tlsct_ap_alert(10));
   types[1] = TLSREC_ALERT, c[1] = wired_span_of(cn, 2);
   CHECK(tlsct_after_open_n(types, c, 3, TLSCT_ALL) == TLSC_ERR);
+  CHECK(tlsct_ap_alert(10));
   /* whole messages around them are fine */
   types[0] = TLSREC_APPDATA, c[0] = wired_span_of(x, 1);
   types[1] = TLSREC_HANDSHAKE, c[1] = wired_span_of(nst, 8);
@@ -790,6 +880,7 @@ static void test_tlsc_split_msg_interleave(void) {
   n  = tlsct_reseal1(TLSREC_HANDSHAKE, wired_span_of(ee.p, 3));
   bytes_memcpy(tlsct_flight + n, ccs, 6);
   CHECK(tlsct_run(tlsct_flight, n + 6) == TLSC_ERR);
+  CHECK(tlsct_hs_alert(0, 10));
 }
 
 /* Messages skipped or cut short, and record-header limits. */
@@ -808,19 +899,19 @@ static void test_tlsc_missing_msgs(void) {
       tlsco_p256_srv, tlsct_ch(),
       wired_span_of(tlsct_mix, tlsct_cat(m, 3, tlsct_mix)), TLSREC_PLAIN_MAX);
   CHECK(tlsct_run(tlsct_flight, n) == TLSC_ERR);
-  CHECK(tlsct_c.stage == TLSC_WAIT_CV);
+  CHECK(tlsct_c.stage == TLSC_WAIT_CV && tlsct_hs_alert(0, 10));
   m[1] = m[2]; /* Finished right after EncryptedExtensions */
   n    = tlsct_reseal(
       tlsco_p256_srv, tlsct_ch(),
       wired_span_of(tlsct_mix, tlsct_cat(m, 2, tlsct_mix)), TLSREC_PLAIN_MAX);
   CHECK(tlsct_run(tlsct_flight, n) == TLSC_ERR);
-  CHECK(tlsct_c.stage == TLSC_WAIT_CERT);
+  CHECK(tlsct_c.stage == TLSC_WAIT_CERT && tlsct_hs_alert(0, 10));
   m[1] = wired_span_of(empty_list, 8);
   n    = tlsct_reseal(
       tlsco_p256_srv, tlsct_ch(),
       wired_span_of(tlsct_mix, tlsct_cat(m, 2, tlsct_mix)), TLSREC_PLAIN_MAX);
   CHECK(tlsct_run(tlsct_flight, n) == TLSC_ERR);
-  CHECK(tlsct_c.stage == TLSC_WAIT_CERT);
+  CHECK(tlsct_c.stage == TLSC_WAIT_CERT && tlsct_hs_alert(0, 50));
   /* RFC 9846 4.5.2: bytes after the CertificateVerify signature */
   cvm = tlsct_msg(tlsct_msgs, 2);
   bytes_memcpy(cv, cvm.p, cvm.n);
@@ -833,7 +924,7 @@ static void test_tlsc_missing_msgs(void) {
       tlsco_p256_srv, tlsct_ch(),
       wired_span_of(tlsct_mix, tlsct_cat(m, 3, tlsct_mix)), TLSREC_PLAIN_MAX);
   CHECK(tlsct_run(tlsct_flight, n) == TLSC_ERR);
-  CHECK(tlsct_c.stage == TLSC_WAIT_CV);
+  CHECK(tlsct_c.stage == TLSC_WAIT_CV && tlsct_hs_alert(0, 50));
   /* a scheme the ClientHello did not offer (rsa_pkcs1_sha256) */
   cv[3] -= 1, cv[4] = 4, cv[5] = 1;
   m[2] = wired_span_of(cv, cvm.n);
@@ -841,8 +932,10 @@ static void test_tlsc_missing_msgs(void) {
       tlsco_p256_srv, tlsct_ch(),
       wired_span_of(tlsct_mix, tlsct_cat(m, 3, tlsct_mix)), TLSREC_PLAIN_MAX);
   CHECK(tlsct_run(tlsct_flight, n) == TLSC_ERR_CERT);
+  CHECK(tlsct_hs_alert(0, 47)); /* RFC 9846 4.5.2: illegal_parameter */
   /* RFC 9846 5.2: a header declaring more than 2^14 + 256 */
   CHECK(tlsct_run(big, 5) == TLSC_ERR);
+  CHECK(tlsct_out_alert(0, 0, 22)); /* record_overflow */
 }
 
 /* tlsc_room is exactly TLSC_RX_CAP: two application records filling it
@@ -909,6 +1002,7 @@ static void test_tlsc_unanchored_prefixes_skipped(void) {
       wired_span_of(tlsct_mix, tlsct_cat(m, 4, tlsct_mix)), TLSREC_PLAIN_MAX);
   CHECK(tlsct_run(tlsct_flight, n) == TLSC_ERR_CERT);
   CHECK(tlsct_c.stage == TLSC_WAIT_CERT && tlsct_c.chain_tries == 0);
+  CHECK(tlsct_hs_alert(0, 42));
   /* [leaf, inter, root2 x 8]: just k = 2 is tried, and it validates */
   der[1] = tlsct_cert_der(tlsct_msg(tlsct_msgs, 1), 1);
   m[1]   = wired_span_of(cm, tlsct_certmsg(der, 10, cm));
@@ -917,6 +1011,7 @@ static void test_tlsc_unanchored_prefixes_skipped(void) {
       wired_span_of(tlsct_mix, tlsct_cat(m, 4, tlsct_mix)), TLSREC_PLAIN_MAX);
   CHECK(tlsct_run(tlsct_flight, n) == TLSC_ERR_CERT);
   CHECK(tlsct_c.stage == TLSC_WAIT_CV && tlsct_c.chain_tries == 1);
+  CHECK(tlsct_hs_alert(0, 51));
 }
 
 /* The server flight with Certificate message m1 in place of OpenSSL's,
@@ -961,10 +1056,162 @@ static void test_tlsc_cert_entry_ext_refused(void) {
   CHECK(tlsct_run_cert(wired_span_of(cm, len)) != TLSC_ERR);
   at = 4 + 1 + 3 + 3 + der[0].n; /* the leaf's extensions length */
   CHECK(tlsct_run_entry_ext(cm, len, at) == TLSC_ERR);
-  CHECK(tlsct_c.stage == TLSC_WAIT_CERT);
+  CHECK(tlsct_c.stage == TLSC_WAIT_CERT && tlsct_hs_alert(0, 110));
   at += 2 + 3 + der[1].n; /* the intermediate's extensions length */
   CHECK(tlsct_run_entry_ext(cm, len, at) == TLSC_ERR);
-  CHECK(tlsct_c.stage == TLSC_WAIT_CERT);
+  CHECK(tlsct_c.stage == TLSC_WAIT_CERT && tlsct_hs_alert(0, 110));
+}
+
+/* RFC 9846 4.3: a type the SDK recognizes that may not appear in
+ * EncryptedExtensions is illegal_parameter; any other type this client
+ * did not offer is unsupported_extension, also early_data (42) and the
+ * QUIC transport parameters (57), which 4.3 allows here. OpenSSL's
+ * EncryptedExtensions with `tt tt 00 00` appended. */
+static void test_tlsc_ee_misplaced_ext(void) {
+  static const struct {
+    u16 type;
+    u8  alert;
+  } rows[] = {{13, 47}, {41, 47}, {43, 47},  {44, 47},  {45, 47},
+              {50, 47}, {51, 47}, {42, 110}, {57, 110}, {0xff01, 110}};
+  u8         ee[512];
+  wired_span cap;
+  tlsct_msgs_of(tlsco_p256_srv, sizeof(tlsco_p256_srv), tlsct_msgs);
+  cap = tlsct_msg(tlsct_msgs, 0);
+  CHECK(cap.n + 4 <= sizeof(ee));
+  bytes_memcpy(ee, cap.p, cap.n);
+  be_put_be16(ee + 4, (u16)(be_get_be16(ee + 4) + 4));
+  be_put_be32(ee, be_get_be32(ee) + 4);
+  be_put_be16(ee + cap.n + 2, 0);
+  for (usz i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
+    be_put_be16(ee + cap.n, rows[i].type);
+    CHECK(tlsct_ee_run(ee, cap.n + 4) == TLSC_ERR);
+    CHECK(tlsct_hs_alert(0, rows[i].alert));
+  }
+}
+
+/* RFC 9846 6.2 / 7.3: one row per alert and per key the abort is sent
+ * under (plaintext before the ServerHello is accepted, then the client
+ * handshake key, then the client application key). The other fixtures of
+ * this file pin the alert of every remaining abort site next to its
+ * state. */
+static void test_tlsc_abort_alert_table(void) {
+  static const u8 ext[4]  = {0xff, 0x01, 0x00, 0x00};
+  static const u8 zero[1] = {0};
+  static const u8 hs99[4] = {99, 0, 0, 0};
+  static const u8 cr[7]   = {0x0d, 0, 0, 3, 0, 0, 0};
+  static const u8 x[1]    = {'x'};
+  static u8       rec[128];
+  wired_obuf      rb    = {rec, sizeof(rec), 0};
+  u8         sh[5 + 42] = {TLSREC_HANDSHAKE, 3, 3, 0, 42, 2, 0, 0, 38, 3, 3};
+  tlsrec_dir d;
+  /* plaintext: protocol_version, illegal_parameter, decode_error,
+   * unsupported_extension */
+  CHECK(tlsct_run(sh, sizeof(sh)) == TLSC_ERR);
+  CHECK(tlsct_out_alert(0, 0, 70));
+  bytes_memcpy(rec, tlsco_p256_srv, 95);
+  rec[5 + 4 + 37] = 1; /* legacy_compression_method */
+  CHECK(tlsct_run(rec, 95) == TLSC_ERR);
+  CHECK(tlsct_out_alert(0, 0, 47));
+  CHECK(tlsct_sh_appended(wired_span_of(zero, 1), 1) == TLSC_ERR);
+  CHECK(tlsct_out_alert(0, 0, 50));
+  CHECK(tlsct_sh_appended(wired_span_of(ext, 4), 0) == TLSC_ERR);
+  CHECK(tlsct_out_alert(0, 0, 110));
+  /* the ClientHello (157 bytes) stays in out ahead of the alert */
+  CHECK(tlsct_begin(
+      wired_span_of(tlsco_root, sizeof(tlsco_root)), "nip05.test", TLSCT_NOW));
+  CHECK(tlsct_feed(sh, sizeof(sh), TLSCT_ALL) == TLSC_ERR);
+  CHECK(bytes_span_eq(
+      wired_span_of(tlsct_out, sizeof(tlsco_ch)),
+      wired_span_of(tlsco_ch, sizeof(tlsco_ch))));
+  CHECK(tlsct_out_alert(sizeof(tlsco_ch), 0, 70));
+  /* client handshake key: bad_certificate (an unknown root) */
+  CHECK(tlsct_begin(
+      wired_span_of(tlsco_root2, sizeof(tlsco_root2)), "nip05.test",
+      TLSCT_NOW));
+  CHECK(
+      tlsct_feed(tlsco_p256_srv, sizeof(tlsco_p256_srv), TLSCT_ALL) ==
+      TLSC_ERR_CERT);
+  CHECK(tlsct_hs_alert(sizeof(tlsco_ch), 42));
+  /* client application key: an unknown handshake type, a post-handshake
+   * CertificateRequest (4.7.2), an unknown inner content type */
+  CHECK(tlsct_after_open(TLSREC_HANDSHAKE, wired_span_of(hs99, 4)) == TLSC_ERR);
+  CHECK(tlsct_ap_alert(10));
+  CHECK(tlsct_after_open(TLSREC_HANDSHAKE, wired_span_of(cr, 7)) == TLSC_ERR);
+  CHECK(tlsct_ap_alert(10));
+  CHECK(tlsct_after_open(99, wired_span_of(x, 1)) == TLSC_ERR);
+  CHECK(tlsct_ap_alert(10));
+  /* a flipped tag: bad_record_mac */
+  tlsct_ap("s ap traffic", &d);
+  CHECK(tlsrec_seal(&d, TLSREC_APPDATA, wired_span_of(x, 1), &rb) != 0);
+  rec[rb.len - 1] ^= 1;
+  CHECK(tlsct_run(tlsco_p256_srv, sizeof(tlsco_p256_srv)) == TLSC_OPEN);
+  CHECK(tlsct_feed(rec, rb.len, TLSCT_ALL) == TLSC_ERR);
+  CHECK(tlsct_ap_alert(20));
+  /* application data with no room in app: internal_error */
+  rb.len = 0;
+  tlsct_ap("s ap traffic", &d);
+  CHECK(tlsrec_seal(&d, TLSREC_APPDATA, wired_span_of(x, 1), &rb) != 0);
+  CHECK(tlsct_run(tlsco_p256_srv, sizeof(tlsco_p256_srv)) == TLSC_OPEN);
+  tlsct_ab.cap = 0;
+  CHECK(tlsct_feed(rec, rb.len, TLSCT_ALL) == TLSC_ERR);
+  CHECK(tlsct_ap_alert(80));
+}
+
+/* Hand the client n bytes of p in one tlsc_take, final state or not. */
+static int tlsct_take(const u8* p, usz n) {
+  bytes_memcpy(tlsc_room(&tlsct_c).p, p, n);
+  return tlsc_take(&tlsct_c, n, &tlsct_ob, &tlsct_ab);
+}
+
+/* RFC 9846 6.2: the peer's own fatal alert is not answered, and a
+ * connection sends at most one alert however many bytes follow. */
+static void test_tlsc_abort_alert_once(void) {
+  static const u8 hf[2] = {2, 40};
+  u8              junk[64];
+  usz             m, n;
+  bytes_memset(junk, 0xa5, sizeof(junk));
+  CHECK(tlsct_after_open(TLSREC_ALERT, wired_span_of(hf, 2)) == TLSC_ERR);
+  CHECK(tlsct_ap_silent() && tlsct_c.wr_shut == 0);
+  CHECK(tlsct_take(junk, sizeof(junk)) == TLSC_ERR);
+  CHECK(tlsct_ap_silent());
+  /* a bad Finished, then more bytes: the one decrypt_error */
+  m = tlsct_msgs_of(tlsco_p256_srv, sizeof(tlsco_p256_srv), tlsct_msgs);
+  tlsct_msgs[m - 1] ^= 1;
+  n = tlsct_reseal(
+      tlsco_p256_srv, tlsct_ch(), wired_span_of(tlsct_msgs, m),
+      TLSREC_PLAIN_MAX);
+  CHECK(tlsct_run(tlsct_flight, n) == TLSC_ERR);
+  CHECK(tlsct_ob.len == 24 && tlsct_c.wr_shut == 1);
+  CHECK(tlsct_take(junk, sizeof(junk)) == TLSC_ERR);
+  CHECK(tlsct_take(junk, 0) == TLSC_ERR);
+  CHECK(tlsct_hs_alert(0, 51));
+}
+
+/* An abort while out cannot hold the alert record (24 bytes protected, 7
+ * in plaintext): the state is final, nothing is written, not a part of a
+ * record either, and the write side is closed. One byte more and it
+ * fits. */
+static void test_tlsc_abort_alert_no_room(void) {
+  static const u8 badlen[] = {8, 0, 0, 2, 0, 1};
+  u8  sh[5 + 42]           = {TLSREC_HANDSHAKE, 3, 3, 0, 42, 2, 0, 0, 38, 3, 3};
+  usz n = tlsct_reseal1(TLSREC_HANDSHAKE, wired_span_of(badlen, 6));
+  CHECK(tlsct_std());
+  tlsct_ob.cap = 23;
+  CHECK(tlsct_feed(tlsct_flight, n, TLSCT_ALL) == TLSC_ERR);
+  CHECK(tlsct_ob.len == 0 && tlsct_c.wr_shut == 1);
+  CHECK(tlsct_take(badlen, 0) == TLSC_ERR && tlsct_ob.len == 0);
+  CHECK(tlsct_std());
+  tlsct_ob.cap = 24;
+  CHECK(tlsct_feed(tlsct_flight, n, TLSCT_ALL) == TLSC_ERR);
+  CHECK(tlsct_hs_alert(0, 50) && tlsct_c.wr_shut == 1);
+  CHECK(tlsct_std());
+  tlsct_ob.cap = 6;
+  CHECK(tlsct_feed(sh, sizeof(sh), TLSCT_ALL) == TLSC_ERR);
+  CHECK(tlsct_ob.len == 0 && tlsct_c.wr_shut == 1);
+  CHECK(tlsct_std());
+  tlsct_ob.cap = 7;
+  CHECK(tlsct_feed(sh, sizeof(sh), TLSCT_ALL) == TLSC_ERR);
+  CHECK(tlsct_out_alert(0, 0, 70));
 }
 
 void test_tlsc(void) {
@@ -997,4 +1244,8 @@ void test_tlsc(void) {
   test_tlsc_unanchored_prefixes_skipped();
   test_tlsc_ee_sni_nonempty();
   test_tlsc_cert_entry_ext_refused();
+  test_tlsc_ee_misplaced_ext();
+  test_tlsc_abort_alert_table();
+  test_tlsc_abort_alert_once();
+  test_tlsc_abort_alert_no_room();
 }

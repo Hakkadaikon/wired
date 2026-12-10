@@ -41,32 +41,46 @@ static void tlsc_cert_views(const tls_cert_entry* e, usz n, wired_span* out) {
 
 /* RFC 9846 4.5.1: entry extensions must correspond to ones in the
  * ClientHello, and this client offers none that a server answers there
- * (no status_request, no signed_certificate_timestamp). */
-static int tlsc_no_entry_exts(const tls_cert_entry* e, usz n) {
+ * (no status_request, no signed_certificate_timestamp).
+ * shortcut: tls_cert_entry exposes only the length of an entry's
+ * extensions, so a recognized type that belongs in another message also
+ * sends unsupported_extension where RFC 9846 4.3 asks for
+ * illegal_parameter; upgrade by having cert.c hand out the extension
+ * bytes. */
+static u8 tlsc_entry_exts_alert(const tls_cert_entry* e, usz n) {
   for (usz i = 0; i < n; i++) {
     if (e[i].ext_len != 0) {
-      return 0;
+      return TLSC_AL_UNSUPPORTED_EXTENSION;
     }
   }
-  return 1;
+  return TLSC_AL_NONE;
 }
 
-/* An empty certificate_request_context (none was requested), at least one
- * entry, and no entry extensions. */
-static int tlsc_list_shape_ok(wired_span ctx, const tls_cert_entry* e, usz n) {
-  return ctx.n == 0 && n > 0 && tlsc_no_entry_exts(e, n);
+/* At least one entry (RFC 9846 4.5.1: decode_error), an empty
+ * certificate_request_context (none was requested: illegal_parameter),
+ * and no entry extensions. */
+static u8 tlsc_list_shape_alert(
+    wired_span ctx, const tls_cert_entry* e, usz n) {
+  if (n == 0) {
+    return TLSC_AL_DECODE_ERROR;
+  }
+  if (ctx.n != 0) {
+    return TLSC_AL_ILLEGAL_PARAMETER;
+  }
+  return tlsc_entry_exts_alert(e, n);
 }
 
-/* The certificate_list as DER views, leaf first. */
-static int tlsc_cert_list(wired_span msg, wired_span* certs, usz* n) {
+/* The certificate_list as DER views, leaf first: the alert of a refusal,
+ * 0 to accept. */
+static u8 tlsc_cert_list(wired_span msg, wired_span* certs, usz* n) {
   tls_cert_entry     e[TLS_CERT_CHAIN_MAX];
   wired_span         ctx;
   tls_cert_chain_out out = {e, TLS_CERT_CHAIN_MAX, n};
   if (!tls_cert_chain(wired_span_of(msg.p + 4, msg.n - 4), &ctx, &out)) {
-    return 0;
+    return TLSC_AL_DECODE_ERROR;
   }
   tlsc_cert_views(e, *n, certs);
-  return tlsc_list_shape_ok(ctx, e, *n);
+  return tlsc_list_shape_alert(ctx, e, *n);
 }
 
 static int tlsc_trusted(tlsc* c, const wired_span* certs, usz n) {
@@ -75,13 +89,18 @@ static int tlsc_trusted(tlsc* c, const wired_span* certs, usz n) {
 
 int tlsc_on_cert(tlsc* c, wired_span msg, tlsc_io* io) {
   wired_span certs[TLS_CERT_CHAIN_MAX];
-  usz        n = 0;
+  usz        n     = 0;
+  u8         alert = tlsc_cert_list(msg, certs, &n);
   (void)io;
-  if (!tlsc_cert_list(msg, certs, &n)) {
-    return tlsc_fail(c, TLSC_ERR);
+  if (alert != TLSC_AL_NONE) {
+    return tlsc_fail(c, TLSC_ERR, alert);
   }
+  /* shortcut: castore_validate_chain reports no reason, so expired,
+   * unknown CA and name mismatch all send bad_certificate (the code the
+   * server role uses) where RFC 9846 6.2 offers certificate_expired and
+   * unknown_ca; upgrade when the validator returns the cause. */
   if (!tlsc_trusted(c, certs, n)) {
-    return tlsc_fail(c, TLSC_ERR_CERT);
+    return tlsc_fail(c, TLSC_ERR_CERT, TLSC_AL_BAD_CERTIFICATE);
   }
   c->leaf = certs[0];
   transcript_add(&c->tr, msg.p, msg.n);

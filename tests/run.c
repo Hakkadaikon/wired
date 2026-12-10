@@ -228,6 +228,8 @@
 #include "tls/handshake/roles/tcpclient/tlsc_cert.c"
 #include "tls/handshake/roles/tcpclient/tlsc_ee.c"
 #include "tls/handshake/roles/tcpclient/tlsc_record.c"
+#include "tls/handshake/roles/tcpclient/tlsc_fin.c"
+#include "tls/handshake/roles/tcpclient/tlsc_alert.c"
 #include "app/http1/h1/h1req.c"
 #include "app/http1/h1/h1resp.c"
 #include "app/http1/h1/h1resp_head.c"

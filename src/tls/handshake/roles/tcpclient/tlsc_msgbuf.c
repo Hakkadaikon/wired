@@ -10,8 +10,9 @@ static int tlsc_on_nst(tlsc* c, wired_span msg, tlsc_io* io) {
 }
 
 /* RFC 9846 2: the server's messages in their only order. After the
- * handshake only a NewSessionTicket is accepted (a KeyUpdate, or anything
- * else, is unexpected_message). */
+ * handshake only a NewSessionTicket is accepted: a KeyUpdate (4.7.3), a
+ * CertificateRequest (4.7.2, post_handshake_auth is not offered) or
+ * anything else is unexpected_message. */
 typedef int (*tlsc_stage_fn)(tlsc* c, wired_span msg, tlsc_io* io);
 static const struct {
   u8            type;
@@ -27,7 +28,7 @@ static const struct {
 
 static void tlsc_dispatch(tlsc* c, wired_span msg, tlsc_io* io) {
   if (msg.p[0] != tlsc_stages[c->stage].type) {
-    tlsc_fail(c, TLSC_ERR);
+    tlsc_fail(c, TLSC_ERR, TLSC_AL_UNEXPECTED_MESSAGE);
     return;
   }
   tlsc_stages[c->stage].fn(c, msg, io);
@@ -48,13 +49,13 @@ static int tlsc_msg_whole(usz len, usz avail) {
 
 /* Run the message at msg_off if it is whole. Returns 1 when one ran. A
  * message longer than the rest of the buffer can never complete, so it
- * fails as soon as its header is in. */
+ * fails as soon as its header is in (our limit: internal_error). */
 static int tlsc_msg_next(tlsc* c, tlsc_io* io) {
   u8* m     = c->msg + c->msg_off;
   usz avail = c->msg_n - c->msg_off;
   usz len   = tlsc_msg_len(m, avail);
   if (len > sizeof(c->msg) - c->msg_off) {
-    return tlsc_fail(c, TLSC_ERR);
+    return tlsc_fail(c, TLSC_ERR, TLSC_AL_INTERNAL_ERROR);
   }
   if (!tlsc_msg_whole(len, avail)) {
     return 0;
@@ -64,10 +65,17 @@ static int tlsc_msg_next(tlsc* c, tlsc_io* io) {
   return 1;
 }
 
-/* RFC 9846 5.1: zero-length handshake fragments are not sent; the
- * fragment must fit the rest of the buffer. */
-static int tlsc_msg_room(const tlsc* c, wired_span frag) {
-  return frag.n != 0 && frag.n <= sizeof(c->msg) - c->msg_n;
+/* RFC 9846 5.1: zero-length handshake fragments are not sent
+ * (unexpected_message); the fragment must fit the rest of the buffer (our
+ * limit: internal_error). 0 accepts. */
+static u8 tlsc_frag_alert(const tlsc* c, wired_span frag) {
+  if (frag.n == 0) {
+    return TLSC_AL_UNEXPECTED_MESSAGE;
+  }
+  if (frag.n > sizeof(c->msg) - c->msg_n) {
+    return TLSC_AL_INTERNAL_ERROR;
+  }
+  return TLSC_AL_NONE;
 }
 
 /* After the handshake only a partial message is kept, moved to the front. */
@@ -86,8 +94,9 @@ static void tlsc_msg_run(tlsc* c, tlsc_io* io) {
 }
 
 void tlsc_hs_bytes(tlsc* c, wired_span frag, tlsc_io* io) {
-  if (!tlsc_msg_room(c, frag)) {
-    tlsc_fail(c, TLSC_ERR);
+  u8 alert = tlsc_frag_alert(c, frag);
+  if (alert != TLSC_AL_NONE) {
+    tlsc_fail(c, TLSC_ERR, alert);
     return;
   }
   bytes_memcpy(c->msg + c->msg_n, frag.p, frag.n);

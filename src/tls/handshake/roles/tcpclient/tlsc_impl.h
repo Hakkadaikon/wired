@@ -1,8 +1,7 @@
 #ifndef TLS_HANDSHAKE_ROLES_TCPCLIENT_TLSC_IMPL_H
 #define TLS_HANDSHAKE_ROLES_TCPCLIENT_TLSC_IMPL_H
 
-/* tlsc internals shared by tlsc.c, tlsc_msgbuf.c, tlsc_flight.c and
- * tlsc_cert.c. */
+/* tlsc internals shared by the tlsc*.c files. */
 
 #include "tls/handshake/roles/tcpclient/tlsc.h"
 
@@ -20,8 +19,35 @@ typedef struct {
   wired_obuf* app;
 } tlsc_io;
 
-/* Record a final error (the first one sticks). Returns 0. */
-int tlsc_fail(tlsc* c, int code);
+/* RFC 9846 6: the AlertDescription values this client sends on abort */
+#define TLSC_AL_NONE 0 /* send nothing */
+#define TLSC_AL_UNEXPECTED_MESSAGE 10
+#define TLSC_AL_BAD_RECORD_MAC 20
+#define TLSC_AL_RECORD_OVERFLOW 22
+#define TLSC_AL_BAD_CERTIFICATE 42
+#define TLSC_AL_ILLEGAL_PARAMETER 47
+#define TLSC_AL_DECODE_ERROR 50
+#define TLSC_AL_DECRYPT_ERROR 51
+#define TLSC_AL_INTERNAL_ERROR 80
+#define TLSC_AL_UNSUPPORTED_EXTENSION 110
+
+/* Record a final error code (TLSC_ERR*) and the alert to send for it
+ * (TLSC_AL_NONE: none) if the state is live: the first failure sticks.
+ * Returns 0. */
+int tlsc_fail(tlsc* c, int code, u8 alert);
+
+/* Called once at the end of tlsc_take. RFC 9846 6.2: when the state is an
+ * error with an alert to send and the write side is still open, append
+ * that fatal alert to out as one record (7 bytes in plaintext before the
+ * ServerHello is accepted, else 24 bytes under the write key, RFC 9846
+ * 7.3) and close the write side. Without room, or when the seal is
+ * refused, nothing is written and the write side is closed all the same. */
+void tlsc_alert_flush(tlsc* c, wired_obuf* out);
+
+/* TLSC_AL_NONE at a message boundary (tlsc_at_boundary), else
+ * unexpected_message: a message that changes keys must end its record
+ * (RFC 9846 5.1). */
+u8 tlsc_boundary_alert(const tlsc* c);
 
 /* 1 while the state is not final (handshake or open). */
 int tlsc_live(const tlsc* c);
@@ -36,6 +62,11 @@ int tlsc_at_boundary(const tlsc* c);
  * tlsc_start. */
 int tlsc_start_seeded(
     tlsc* c, const tlsc_cfg* cfg, const u8 seed[64], wired_obuf* out);
+
+/* Derive-Secret(secret, label, Messages) over the transcript so far
+ * (RFC 9846 7.1). */
+void tlsc_derive(
+    const tlsc* c, const u8* secret, const char* label, u8 out[32]);
 
 /* One whole record rec (in rx): unprotect it and hand its content to the
  * alert, handshake or application data handler. */

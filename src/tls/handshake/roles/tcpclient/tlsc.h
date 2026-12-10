@@ -7,7 +7,8 @@
  * ServerHello, a CertificateRequest and a KeyUpdate end the connection
  * (shortcut: add them if a real server needs them). NewSessionTicket is
  * ignored, a middlebox ChangeCipherSpec before the server Finished is
- * dropped, close_notify ends the stream. */
+ * dropped, close_notify ends the stream. An abort the peer caused sends
+ * one fatal alert (RFC 9846 6.2). */
 
 #include "common/bytes/span/span.h"
 #include "common/platform/sys/syscall.h"
@@ -70,6 +71,11 @@ typedef struct {
   u8             msg[TLSC_MSGBUF_CAP]; /**< handshake reassembly */
   /** A warning user_canceled arrived after the handshake (RFC 9846 6.1). */
   u8 user_canceled;
+  /** AlertDescription to send on abort; 0 sends nothing (RFC 9846 6.2). */
+  u8 alert;
+  /** An alert was sent or given up: the write side is closed (RFC 9846
+   * 6.1 / 6.2). */
+  u8 wr_shut;
 } tlsc;
 
 /* Start a connection: the random and the x25519 key come from the
@@ -83,9 +89,11 @@ int tlsc_start(tlsc* c, const tlsc_cfg* cfg, wired_obuf* out);
 wired_mspan tlsc_room(tlsc* c);
 
 /* Process n bytes just written into tlsc_room: records to send (the
- * client Finished, 58 bytes) are appended to out, application data to
- * app; app needs TLSC_RX_CAP bytes of room (a record that does not fit is
- * a TLSC_ERR). Returns the state. */
+ * client Finished, 58 bytes; on an abort one alert, at most 24 bytes,
+ * which the caller should still send before closing, RFC 9846 6.2) are
+ * appended to out, application data to app; app needs TLSC_RX_CAP bytes
+ * of room (a record that does not fit is a TLSC_ERR). Returns the
+ * state. */
 int tlsc_take(tlsc* c, usz n, wired_obuf* out, wired_obuf* app);
 
 /* Seal application data (<= TLSREC_PLAIN_MAX) into one record appended

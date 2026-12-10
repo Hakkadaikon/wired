@@ -91,14 +91,15 @@ static void test_server_hello_rejects_missing_supported_versions(void) {
   CHECK(sh.alert == 70); /* protocol_version */
 }
 
-/* RFC 9846 4.3.1 / E.1: a selected version other than 0x0304 MUST be
- * rejected (protocol_version). */
+/* RFC 9846 4.3.1: a selected version other than 0x0304 MUST be rejected
+ * (illegal_parameter, 47). */
 static void test_server_hello_rejects_non_tls13_version(void) {
   u8              pub[32] = {0}, got[32], buf[256];
   serverhello_out sh;
   usz             w = build_sh(buf, sizeof(buf), pub);
   buf[49]           = 0x03; /* selected version 0x0303 */
   CHECK(tls_parse_server_hello(wired_span_of(buf, w), got, &sh) == 0);
+  CHECK(sh.alert == 47);
 }
 
 /* RFC 9846 4.2.3: ServerHello.legacy_version MUST be 0x0303. */
@@ -123,8 +124,10 @@ static void test_server_hello_rejects_downgrade_sentinel(void) {
     buf[6 + 24 + i] = sentinel[i];
   }
   CHECK(tls_parse_server_hello(wired_span_of(buf, w), got, &sh) == 0);
+  CHECK(sh.alert == 47);  /* illegal_parameter, with 0x0304 selected */
   buf[6 + 24 + 7] = 0x00; /* TLS 1.1-and-below sentinel */
   CHECK(tls_parse_server_hello(wired_span_of(buf, w), got, &sh) == 0);
+  CHECK(sh.alert == 47);
   buf[6 + 24 + 7] = 0x02; /* not a sentinel: parse succeeds again */
   CHECK(tls_parse_server_hello(wired_span_of(buf, w), got, &sh) == 1);
 }
@@ -159,9 +162,10 @@ static u8 sh_cut_alert(u8* buf, usz k) {
  * block or a key_share naming an unknown group (4.2.8). */
 static void test_server_hello_malformed_framing(void) {
   /* a body ending right after legacy_compression_method (38) has no
-   * supported_versions: protocol_version, not a framing error */
-  static const usz cuts[]   = {34, 36, 38, 40};
-  static const u8  alerts[] = {50, 50, 70, 50};
+   * supported_versions: protocol_version, not a framing error; one byte
+   * more (39) is half an extensions length */
+  static const usz cuts[]   = {34, 36, 38, 39, 40};
+  static const u8  alerts[] = {50, 50, 70, 50, 50};
   u8               pub[32]  = {0}, buf[256];
   usz              w;
   for (usz i = 0; i < sizeof(cuts) / sizeof(cuts[0]); i++) {
@@ -171,7 +175,7 @@ static void test_server_hello_malformed_framing(void) {
   w = build_sh(buf, sizeof(buf), pub);
   CHECK(sh_parse_cut(buf, w - 4) == 1);
   buf[4 + 40 + 3] = 0xff; /* supported_versions length overruns */
-  CHECK(sh_parse_cut(buf, w - 4) == 0);
+  CHECK(sh_cut_alert(buf, w - 4) == 50);
   build_sh(buf, sizeof(buf), pub);
   buf[4 + 46 + 5] = 0x99; /* key_share group 0x0099: unknown */
   CHECK(sh_parse_cut(buf, w - 4) == 0);
@@ -279,12 +283,17 @@ static void test_serverhello_key_share_trailing(void) {
  * retyped to a pre_shared_key so the 3-byte one is the only version. */
 static void test_serverhello_versions_len(void) {
   static const u8 sv3[7]  = {0x00, 0x2b, 0x00, 0x03, 0x03, 0x04, 0x00};
+  static const u8 sv0[4]  = {0x00, 0x2b, 0x00, 0x00};
   u8              pub[32] = {0}, buf[256];
   serverhello_out sh;
   usz             w = build_sh(buf, sizeof(buf), pub);
   buf[45]           = 0x29;
   CHECK(sh_parse_appended(buf, w, wired_span_of(sv3, 7), &sh) == 0);
   CHECK(sh.alert == 50);
+  w       = build_sh(buf, sizeof(buf), pub);
+  buf[45] = 0x29;
+  CHECK(sh_parse_appended(buf, w, wired_span_of(sv0, 4), &sh) == 0);
+  CHECK(sh.alert == 50); /* a zero-length one */
 }
 
 /* RFC 9846 4.3: there MUST NOT be more than one extension of the same type

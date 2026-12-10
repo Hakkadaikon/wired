@@ -13,13 +13,14 @@ static int tlsc_ccs_ok(const tlsc* c, wired_span body) {
 
 static void tlsc_on_ccs(tlsc* c, wired_span body) {
   if (!tlsc_ccs_ok(c, body) || !tlsc_at_boundary(c)) {
-    tlsc_fail(c, TLSC_ERR);
+    tlsc_fail(c, TLSC_ERR, TLSC_AL_UNEXPECTED_MESSAGE);
   }
 }
 
 /* RFC 9846 6.1: close_notify after the handshake ends the stream. Any
  * other alert, or one during the handshake, is an error -- except the one
- * post-handshake user_canceled tlsc_user_canceled lets through. */
+ * post-handshake user_canceled tlsc_user_canceled lets through. An alert
+ * is never answered with one (RFC 9846 6.2: both sides close at once). */
 static int tlsc_closing(const tlsc* c, wired_span body) {
   return body.n == 2 && body.p[1] == TLSC_CLOSE_NOTIFY && c->stage == TLSC_DONE;
 }
@@ -44,7 +45,7 @@ static void tlsc_on_alert(tlsc* c, wired_span body, tlsc_io* io) {
   } else if (tlsc_user_canceled(c, body)) {
     c->user_canceled = 1;
   } else {
-    tlsc_fail(c, TLSC_ERR);
+    tlsc_fail(c, TLSC_ERR, TLSC_AL_NONE);
   }
 }
 
@@ -54,8 +55,12 @@ static void tlsc_on_hs(tlsc* c, wired_span body, tlsc_io* io) {
 
 static void tlsc_on_app(tlsc* c, wired_span body, tlsc_io* io) {
   wired_obuf* a = io->app;
-  if (c->stage != TLSC_DONE || a->cap - a->len < body.n) {
-    tlsc_fail(c, TLSC_ERR);
+  if (c->stage != TLSC_DONE) {
+    tlsc_fail(c, TLSC_ERR, TLSC_AL_UNEXPECTED_MESSAGE);
+    return;
+  }
+  if (a->cap - a->len < body.n) { /* the caller's buffer, not the peer */
+    tlsc_fail(c, TLSC_ERR, TLSC_AL_INTERNAL_ERROR);
     return;
   }
   bytes_memcpy(a->p + a->len, body.p, body.n);
@@ -76,7 +81,7 @@ static const tlsc_content_fn tlsc_contents[3] = {
 static void tlsc_content(tlsc* c, u8 type, wired_span body, tlsc_io* io) {
   usz k = (usz)type - TLSREC_ALERT;
   if (k >= 3 || !tlsc_split_ok(c, type)) {
-    tlsc_fail(c, TLSC_ERR);
+    tlsc_fail(c, TLSC_ERR, TLSC_AL_UNEXPECTED_MESSAGE);
     return;
   }
   tlsc_contents[k](c, body, io);
@@ -89,20 +94,32 @@ static int tlsc_outer_ok(const tlsc* c, u8 outer) {
   return (outer == TLSREC_APPDATA) == (c->stage != TLSC_WAIT_SH);
 }
 
-static int tlsc_unprotect(
-    tlsc* c, wired_mspan rec, u8* type, wired_span* body) {
-  return tlsc_outer_ok(c, rec.p[0]) && tlsrec_open(&c->rd, rec, type, body);
+/* Open rec: the alert of a refusal, 0 when it opened.
+ * shortcut: tlsrec_open reports no reason, so an inner plaintext over
+ * 2^14+1 (record_overflow, RFC 9846 5.2), an unprotected record over 2^14
+ * (record_overflow, 5.1) and an all-zero inner plaintext
+ * (unexpected_message, 5.4) also send bad_record_mac; upgrade when
+ * tlsrec_open returns the cause. */
+static u8 tlsc_unprotect(tlsc* c, wired_mspan rec, u8* type, wired_span* body) {
+  if (!tlsc_outer_ok(c, rec.p[0])) {
+    return TLSC_AL_UNEXPECTED_MESSAGE;
+  }
+  if (!tlsrec_open(&c->rd, rec, type, body)) {
+    return TLSC_AL_BAD_RECORD_MAC;
+  }
+  return TLSC_AL_NONE;
 }
 
 void tlsc_record(tlsc* c, wired_mspan rec, tlsc_io* io) {
-  u8         type;
+  u8         type, alert;
   wired_span body;
   if (rec.p[0] == TLSREC_CCS) {
     tlsc_on_ccs(c, wired_span_of(rec.p + TLSREC_HDR, rec.n - TLSREC_HDR));
     return;
   }
-  if (!tlsc_unprotect(c, rec, &type, &body)) {
-    tlsc_fail(c, TLSC_ERR);
+  alert = tlsc_unprotect(c, rec, &type, &body);
+  if (alert != TLSC_AL_NONE) {
+    tlsc_fail(c, TLSC_ERR, alert);
     return;
   }
   tlsc_content(c, type, body, io);

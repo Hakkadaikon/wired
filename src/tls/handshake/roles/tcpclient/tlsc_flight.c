@@ -4,9 +4,7 @@
 #include "tls/handshake/core/tls/cert.h"
 #include "tls/handshake/core/tls/certverify.h"
 #include "tls/handshake/core/tls/ext_algs.h"
-#include "tls/handshake/core/tls/finished.h"
 #include "tls/handshake/core/tls/handshake.h"
-#include "tls/handshake/core/tls/master.h"
 #include "tls/handshake/core/tls/schedule.h"
 #include "tls/handshake/core/tls/serverhello.h"
 #include "tls/handshake/core/tls/x25519.h"
@@ -14,7 +12,7 @@
 
 /* Derive-Secret(secret, label, Messages) over the transcript so far
  * (RFC 9846 7.1). */
-static void tlsc_derive(
+void tlsc_derive(
     const tlsc* c, const u8* secret, const char* label, u8 out[32]) {
   u8         h[32];
   hkdf_label l;
@@ -23,36 +21,52 @@ static void tlsc_derive(
   hkdf_expand_label(secret, &l, wired_mspan_of(out, 32));
 }
 
-/* RFC 9846 4.2.3: TLS 1.3 with an x25519 share (tls_parse_server_hello
- * enforces both and the downgrade sentinel), not a HelloRetryRequest. This
- * client never offers a PSK, so a pre_shared_key is an extension it did not
- * send (RFC 9846 4.3, unsupported_extension 6.2). */
-static int tlsc_sh_shape(wired_span msg, u8 spub[32], serverhello_out* sh) {
-  return !hrr_is_hello_retry(msg.p, msg.n) &&
-         tls_parse_server_hello(msg, spub, sh) && !sh->psk_selected;
+/* RFC 9846 4.2.3: our only suite and the empty legacy_session_id we
+ * sent, echoed. */
+static int tlsc_sh_echo_ok(wired_span msg, const serverhello_out* sh) {
+  return sh->cipher == TLS_AES128_GCM_SHA256 && msg.p[4 + 34] == 0;
 }
 
-/* Our only suite, the empty legacy_session_id we sent echoed, and the
- * ServerHello ends its record. */
-static int tlsc_sh_fields(
+/* This client never offers a PSK, so a pre_shared_key is an extension it
+ * did not send (RFC 9846 4.3: unsupported_extension); a suite or session
+ * id it did not offer is illegal_parameter (4.2.3); and the ServerHello
+ * ends its record (5.1). */
+static u8 tlsc_sh_fields_alert(
     const tlsc* c, wired_span msg, const serverhello_out* sh) {
-  return sh->cipher == TLS_AES128_GCM_SHA256 && msg.p[4 + 34] == 0 &&
-         tlsc_at_boundary(c);
+  if (sh->psk_selected) {
+    return TLSC_AL_UNSUPPORTED_EXTENSION;
+  }
+  if (!tlsc_sh_echo_ok(msg, sh)) {
+    return TLSC_AL_ILLEGAL_PARAMETER;
+  }
+  return tlsc_boundary_alert(c);
 }
 
-static int tlsc_sh_ok(const tlsc* c, wired_span msg, u8 spub[32]) {
+/* RFC 9846 4.2.3: the alert a ServerHello is refused with, 0 to accept:
+ * TLS 1.3 with an x25519 share (tls_parse_server_hello enforces both and
+ * the downgrade sentinel, and names the alert). A HelloRetryRequest is
+ * illegal_parameter, the tlsdriver ruling: one group is offered and its
+ * share is always sent, so nothing can be retried. */
+static u8 tlsc_sh_alert(const tlsc* c, wired_span msg, u8 spub[32]) {
   serverhello_out sh;
-  return tlsc_sh_shape(msg, spub, &sh) && tlsc_sh_fields(c, msg, &sh);
+  if (hrr_is_hello_retry(msg.p, msg.n)) {
+    return TLSC_AL_ILLEGAL_PARAMETER;
+  }
+  if (!tls_parse_server_hello(msg, spub, &sh)) {
+    return sh.alert;
+  }
+  return tlsc_sh_fields_alert(c, msg, &sh);
 }
 
 int tlsc_on_sh(tlsc* c, wired_span msg, tlsc_io* io) {
   u8 spub[32], shared[32];
+  u8 alert = tlsc_sh_alert(c, msg, spub);
   (void)io;
-  if (!tlsc_sh_ok(c, msg, spub)) {
-    return tlsc_fail(c, TLSC_ERR);
+  if (alert != TLSC_AL_NONE) {
+    return tlsc_fail(c, TLSC_ERR, alert);
   }
-  if (!wired_x25519(shared, c->priv, spub)) {
-    return tlsc_fail(c, TLSC_ERR); /* RFC 9846 7.4.2: all-zero secret */
+  if (!wired_x25519(shared, c->priv, spub)) { /* 7.4.2: all-zero secret */
+    return tlsc_fail(c, TLSC_ERR, TLSC_AL_ILLEGAL_PARAMETER);
   }
   transcript_add(&c->tr, msg.p, msg.n);
   tls_handshake_secret(shared, c->hs);
@@ -79,8 +93,16 @@ static int tlsc_offered(u16 scheme) {
   return tls_ext_sig_algs_has(ext, n, scheme);
 }
 
-static int tlsc_cv_valid(const certverify_in* in) {
-  return tlsc_offered(in->scheme) && tls_verify_cert_signature(in);
+/* RFC 9846 4.5.2: a scheme that was not offered is illegal_parameter, a
+ * signature that does not verify decrypt_error. 0 accepts. */
+static u8 tlsc_cv_alert(const certverify_in* in) {
+  if (!tlsc_offered(in->scheme)) {
+    return TLSC_AL_ILLEGAL_PARAMETER;
+  }
+  if (!tls_verify_cert_signature(in)) {
+    return TLSC_AL_DECRYPT_ERROR;
+  }
+  return TLSC_AL_NONE;
 }
 
 /* RFC 9846 4.5.2: the leaf's signature over the transcript through the
@@ -90,66 +112,18 @@ int tlsc_on_cv(tlsc* c, wired_span msg, tlsc_io* io) {
   wired_span    sig;
   u8            h[32];
   certverify_in in;
+  u8            alert;
   (void)io;
   transcript_hash(&c->tr, h);
   if (!tlsc_cv_parse(msg, &scheme, &sig)) {
-    return tlsc_fail(c, TLSC_ERR);
+    return tlsc_fail(c, TLSC_ERR, TLSC_AL_DECODE_ERROR);
   }
-  in = (certverify_in){scheme, c->leaf, sig, h};
-  if (!tlsc_cv_valid(&in)) {
-    return tlsc_fail(c, TLSC_ERR_CERT);
+  in    = (certverify_in){scheme, c->leaf, sig, h};
+  alert = tlsc_cv_alert(&in);
+  if (alert != TLSC_AL_NONE) {
+    return tlsc_fail(c, TLSC_ERR_CERT, alert);
   }
   transcript_add(&c->tr, msg.p, msg.n);
   c->stage = TLSC_WAIT_FIN;
-  return 1;
-}
-
-/* RFC 9846 4.5.3: the client Finished, sealed under the client
- * handshake key. */
-static int tlsc_send_fin(tlsc* c, tlsc_io* io) {
-  u8 h[32], fin[4 + 32] = {HS_FINISHED, 0, 0, 32};
-  transcript_hash(&c->tr, h);
-  tls_finished_verify_data(c->c_hs, h, fin + 4);
-  return tlsrec_seal(
-             &c->wr, TLSREC_HANDSHAKE, wired_span_of(fin, 36), io->out) != 0;
-}
-
-/* RFC 9846 7.1: application traffic secrets over ClientHello..server
- * Finished. */
-static void tlsc_app_keys(tlsc* c) {
-  u8 master[32], c_ap[32], s_ap[32];
-  tls_master_secret(c->hs, master);
-  tlsc_derive(c, master, "c ap traffic", c_ap);
-  tlsc_derive(c, master, "s ap traffic", s_ap);
-  tlsrec_keys(&c->rd, s_ap);
-  tlsrec_keys(&c->wr, c_ap);
-  bytes_wipe(master, sizeof(master));
-  bytes_wipe(c_ap, sizeof(c_ap));
-  bytes_wipe(s_ap, sizeof(s_ap));
-}
-
-static int tlsc_fin_ok(const tlsc* c, wired_span msg) {
-  u8 h[32];
-  transcript_hash(&c->tr, h);
-  return msg.n == 36 && tls_finished_check(c->s_hs, h, msg.p + 4) &&
-         tlsc_at_boundary(c);
-}
-
-int tlsc_on_fin(tlsc* c, wired_span msg, tlsc_io* io) {
-  if (!tlsc_fin_ok(c, msg)) {
-    return tlsc_fail(c, TLSC_ERR);
-  }
-  transcript_add(&c->tr, msg.p, msg.n);
-  if (!tlsc_send_fin(c, io)) {
-    return tlsc_fail(c, TLSC_ERR);
-  }
-  tlsc_app_keys(c);
-  bytes_wipe(c->priv, sizeof(c->priv));
-  bytes_wipe(c->hs, sizeof(c->hs));
-  bytes_wipe(c->c_hs, sizeof(c->c_hs));
-  bytes_wipe(c->s_hs, sizeof(c->s_hs));
-  c->leaf  = wired_span_of(0, 0);
-  c->stage = TLSC_DONE;
-  c->state = TLSC_OPEN;
   return 1;
 }

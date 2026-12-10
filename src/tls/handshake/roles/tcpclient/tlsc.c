@@ -4,18 +4,6 @@
 #include "tls/handshake/core/tls/x25519.h"
 #include "tls/handshake/roles/tcpclient/tlsc_impl.h"
 
-int tlsc_fail(tlsc* c, int code) {
-  if (tlsc_live(c)) {
-    c->state = code;
-  }
-  return 0;
-}
-
-/* RFC 9846 6.1: CLOSED is final, so data after close_notify is ignored. */
-int tlsc_live(const tlsc* c) {
-  return c->state == TLSC_HANDSHAKE || c->state == TLSC_OPEN;
-}
-
 int tlsc_at_boundary(const tlsc* c) { return c->msg_off == c->msg_n; }
 
 static int tlsc_cfg_ok(const tlsc_cfg* cfg) {
@@ -51,13 +39,15 @@ int tlsc_start_seeded(
   bytes_memcpy(c->host, cfg->host.p, cfg->host.n);
   bytes_memcpy(c->priv, seed + 32, 32);
   transcript_init(&c->tr);
-  return tlsc_hello(c, seed, out) || tlsc_fail(c, TLSC_ERR);
+  /* nothing is connected yet and tlsc_take never runs: no alert */
+  return tlsc_hello(c, seed, out) || tlsc_fail(c, TLSC_ERR, TLSC_AL_NONE);
 }
 
 int tlsc_start(tlsc* c, const tlsc_cfg* cfg, wired_obuf* out) {
   u8  seed[64];
   int ok;
   c->state = TLSC_ERR;
+  c->alert = TLSC_AL_NONE; /* c is not zeroed when the RNG fails */
   ok = rng_bytes(seed, sizeof(seed)) && tlsc_start_seeded(c, cfg, seed, out);
   bytes_wipe(seed, sizeof(seed));
   return ok;
@@ -72,7 +62,7 @@ wired_mspan tlsc_room(tlsc* c) {
 static int tlsc_next(tlsc* c, tlsc_io* io) {
   i64 len = tlsrec_deframe(wired_span_of(c->rx, c->rx_n));
   if (len < 0) {
-    return tlsc_fail(c, TLSC_ERR); /* record_overflow */
+    return tlsc_fail(c, TLSC_ERR, TLSC_AL_RECORD_OVERFLOW);
   }
   if (len == 0) {
     return 0;
@@ -83,10 +73,11 @@ static int tlsc_next(tlsc* c, tlsc_io* io) {
   return 1;
 }
 
-/* n more bytes in rx; more than tlsc_room offered is a caller bug. */
+/* n more bytes in rx; more than tlsc_room offered is a caller bug, not
+ * the peer's: no alert. */
 static int tlsc_fill(tlsc* c, usz n) {
   if (n > sizeof(c->rx) - c->rx_n) {
-    return tlsc_fail(c, TLSC_ERR);
+    return tlsc_fail(c, TLSC_ERR, TLSC_AL_NONE);
   }
   c->rx_n += n;
   return 1;
@@ -97,6 +88,7 @@ int tlsc_take(tlsc* c, usz n, wired_obuf* out, wired_obuf* app) {
   tlsc_fill(c, n);
   while (tlsc_live(c) && tlsc_next(c, &io)) {
   }
+  tlsc_alert_flush(c, out);
   return c->state;
 }
 
