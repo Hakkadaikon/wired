@@ -3,11 +3,6 @@
 static u16  sdrv_ch_wanted_group(const sdrv* s, const u8* ch_msg, usz ch_len);
 static int  sdrv_ch_may_retry(const sdrv* s, const u8* ch_msg, usz ch_len);
 static void sdrv_ch_keyshare_reject(sdrv* s);
-static int  sdrv_p256_keypair(sdrv* s);
-static int  sdrv_p256_ephemeral(sdrv* s);
-static int  sdrv_p256_share_ok(const u8* pub);
-static int  sdrv_ch_take_p256(sdrv* s, const u8* ch_msg, usz ch_len);
-static int  sdrv_ch_take_x25519(sdrv* s, const u8* ch_msg, usz ch_len);
 static int  sdrv_ch_offers(const u8* ch_msg, usz ch_len, u16 g);
 static int  sdrv_ch_take_listed(sdrv* s, u16 g, const u8* ch_msg, usz ch_len);
 static int  sdrv_ch_group_share(sdrv* s, u16 g, const u8* ch_msg, usz ch_len);
@@ -46,58 +41,9 @@ static void sdrv_ch_keyshare_reject(sdrv* s) {
   s->last_error = err_crypto(s->hrr_sent ? 47 : 40);
 }
 
-/* Fresh P-256 ephemeral pair into server_priv/server_pub. */
-static int sdrv_p256_keypair(sdrv* s) {
-  return p256_keygen(s->server_priv) &&
-         p256_pubkey_encode(s->server_pub, s->server_priv);
-}
-
-/* The ephemeral pair drawn; switches the connection's ECDHE group on
- * success. A local failure (RNG) is internal_error (alert 80), not the
- * client's fault. */
-static int sdrv_p256_ephemeral(sdrv* s) {
-  if (!sdrv_p256_keypair(s)) {
-    s->last_error = err_crypto(80);
-    return 0;
-  }
-  s->group = GROUP_SECP256R1;
-  return 1;
-}
-
-/* The taken share must be a real SEC1 uncompressed on-curve point -- a
- * wrong-length or off-curve secp256r1 share is illegal_parameter
- * (sdrv_ch_share_bad), never an HRR. */
-static int sdrv_p256_share_ok(const u8* pub) {
-  ec_point p;
-  return p256_pubkey_decode(pub, &p);
-}
-
-/* RFC 9846 4.3.8.2: take the client's secp256r1 share (kwik offers ONLY
- * P-256) and switch this connection's ECDHE to P-256 with a fresh
- * ephemeral pair; 0 if the share is not a valid SEC1 uncompressed point,
- * or (last_error internal_error) the server's pair cannot be drawn. */
-static int sdrv_ch_take_p256(sdrv* s, const u8* ch_msg, usz ch_len) {
-  if (!sdrv_take_client_keyshare(
-          ch_msg, ch_len, GROUP_SECP256R1, s->client_pub)) {
-    return 0;
-  }
-  return sdrv_p256_share_ok(s->client_pub) && sdrv_p256_ephemeral(s);
-}
-
-/* Take the client's x25519 share (32 bytes, RFC 7748); the server's x25519
- * pair is the one sdrv_init installed. */
-static int sdrv_ch_take_x25519(sdrv* s, const u8* ch_msg, usz ch_len) {
-  return sdrv_take_client_keyshare(ch_msg, ch_len, GROUP_X25519, s->client_pub);
-}
-
 /* The client's share for the selected group: BAD (listed but not a valid
  * key), ABSENT (no group in common, or no share for it), TAKEN. */
 enum { SDRV_SHARE_BAD = 0, SDRV_SHARE_ABSENT = 1, SDRV_SHARE_TAKEN = 2 };
-
-/* Share takers, indexed by g == GROUP_SECP256R1 (the only two groups
- * tls_ext_groups_pick returns). */
-static const sdrv_ch_gate SDRV_SHARE_TAKE[2] = {
-    sdrv_ch_take_x25519, sdrv_ch_take_p256};
 
 /* The ClientHello's key_share lists an entry for g, at any key length. */
 static int sdrv_ch_offers(const u8* ch_msg, usz ch_len, u16 g) {
@@ -109,9 +55,8 @@ static int sdrv_ch_offers(const u8* ch_msg, usz ch_len, u16 g) {
 /* g's listed share taken: TAKEN, or BAD when it is not a valid key for g
  * (RFC 9846 4.3.8.2: wrong length or not on the curve). */
 static int sdrv_ch_take_listed(sdrv* s, u16 g, const u8* ch_msg, usz ch_len) {
-  return SDRV_SHARE_TAKE[g == GROUP_SECP256R1](s, ch_msg, ch_len)
-             ? SDRV_SHARE_TAKEN
-             : SDRV_SHARE_BAD;
+  return sdrv_ch_take_group(s, g, ch_msg, ch_len) ? SDRV_SHARE_TAKEN
+                                                  : SDRV_SHARE_BAD;
 }
 
 /* RFC 9846 4.3.8: with group g selected from supported_groups first, a

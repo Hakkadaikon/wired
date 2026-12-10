@@ -3535,7 +3535,10 @@ static void test_sdrv_signature_algorithms_cert(void) {
 /* The verdict on f's ClientHello plus ext: 1 when it ends in decode_error.
  * With drop_alpn the fixture's own ALPN is renamed to the GREASE type 0x0a0a
  * (RFC 8701), so ext is the only ALPN extension. */
-static int sdrv_test_ext_decode_error(wired_span ext, int drop_alpn) {
+/* Receive the PSK fixture's ClientHello with ext appended (and its own ALPN
+ * blotted when drop_alpn); *err gets sdrv_last_error. Returns whether
+ * sdrv_recv_client_hello accepted it. */
+static int sdrv_test_ext_recv(wired_span ext, int drop_alpn, u64* err) {
   sdrv_psk_fixture f;
   sdrv             s;
   u8               srv_priv[32], srv_pub[32], cert_priv[32], ch[700];
@@ -3552,8 +3555,23 @@ static int sdrv_test_ext_decode_error(wired_span ext, int drop_alpn) {
     sdrv_init_in in = {srv_priv, srv_pub, cert_priv, 0, 0, 0, 0, 0};
     sdrv_init(&s, &in);
   }
-  sdrv_recv_client_hello(&s, ch, n);
-  return sdrv_last_error(&s) == err_crypto(50);
+  {
+    int ok = sdrv_recv_client_hello(&s, ch, n);
+    *err   = sdrv_last_error(&s);
+    return ok;
+  }
+}
+
+/* The ClientHello with ext is refused with decode_error. */
+static int sdrv_test_ext_decode_error(wired_span ext, int drop_alpn) {
+  u64 err;
+  return !sdrv_test_ext_recv(ext, drop_alpn, &err) && err == err_crypto(50);
+}
+
+/* The ClientHello with ext is accepted, no error recorded. */
+static int sdrv_test_ext_accepted(wired_span ext, int drop_alpn) {
+  u64 err = 1;
+  return sdrv_test_ext_recv(ext, drop_alpn, &err) && err == 0;
 }
 
 /* RFC 9846 4.3: ALPN data left over after the ProtocolNameList, or an empty
@@ -3565,7 +3583,7 @@ static void test_sdrv_ch_alpn_trailing_is_decode_error(void) {
   static const u8 ok[] = {0x00, 0x10, 0x00, 0x05, 0x00, 0x03, 0x02, 'h', '3'};
   CHECK(sdrv_test_ext_decode_error(wired_span_of(trail, sizeof trail), 1));
   CHECK(sdrv_test_ext_decode_error(wired_span_of(empty, sizeof empty), 1));
-  CHECK(!sdrv_test_ext_decode_error(wired_span_of(ok, sizeof ok), 1));
+  CHECK(sdrv_test_ext_accepted(wired_span_of(ok, sizeof ok), 1));
 }
 
 /* RFC 9846 4.3: a ClientHello early_data extension carries an empty
@@ -3574,7 +3592,7 @@ static void test_sdrv_ch_early_data_nonempty_is_decode_error(void) {
   static const u8 one[]   = {0x00, 0x2a, 0x00, 0x01, 0x00};
   static const u8 empty[] = {0x00, 0x2a, 0x00, 0x00};
   CHECK(sdrv_test_ext_decode_error(wired_span_of(one, sizeof one), 0));
-  CHECK(!sdrv_test_ext_decode_error(wired_span_of(empty, sizeof empty), 0));
+  CHECK(sdrv_test_ext_accepted(wired_span_of(empty, sizeof empty), 0));
 }
 
 /* RFC 9846 8.1 across forked workers (srvworkers): once the replay tracker
@@ -4170,6 +4188,44 @@ static void test_sdrv_ch_unlisted_usable_share_rejected(void) {
   u8   ch[600];
   usz  n = sdrv_test_ch_setup(&s, ch, sizeof ch);
   n      = sdrv_test_ks_append_p256(ch, n);
+  CHECK(sdrv_test_ch_error(&s, ch, n) == err_crypto(47));
+  CHECK(sdrv_hrr_pending(&s) == 0);
+}
+
+/* RFC 9846 4.3.8: both shares sent, supported_groups [g0, g1]: the
+ * server takes g0's share in one round trip. The x25519 key sits at +10
+ * from key_share's type, the appended secp256r1 point at +46; widening the
+ * groups moves both 2 bytes on. */
+static void sdrv_test_both_shares(u16 g0, u16 g1, usz key_at, usz key_len) {
+  sdrv s;
+  u8   ch[700];
+  usz  n = sdrv_test_ch_setup(&s, ch, sizeof ch);
+  n      = sdrv_test_ks_append_p256(ch, n);
+  n      = test_ch_two_groups(ch, n, g0, g1);
+  CHECK(sdrv_test_ch_error(&s, ch, n) == 0);
+  CHECK(sdrv_hrr_pending(&s) == 0);
+  CHECK(s.group == g0);
+  CHECK(
+      ct_diffn(
+          s.client_pub, ch + SDRV_TEST_KEYSHARE_TYPE_OFF + 2 + key_at,
+          key_len) == 0);
+}
+
+static void test_sdrv_ch_both_shares_first_group_taken(void) {
+  sdrv_test_both_shares(GROUP_SECP256R1, GROUP_X25519, 46, 65);
+  sdrv_test_both_shares(GROUP_X25519, GROUP_SECP256R1, 10, 32);
+}
+
+/* RFC 9846 4.3.8.2 mirror of the test above: a single group and share,
+ * both relabelled x25519, over a 65-byte key -- x25519 is selected and its
+ * share has the wrong length: illegal_parameter, no HRR. */
+static void test_sdrv_ch_x25519_wrong_length_share(void) {
+  sdrv s;
+  u8   ch[600];
+  usz  n = sdrv_test_p256_ch(ch, sizeof ch);
+  be_put_be16(ch + SDRV_TEST_GROUPS_TYPE_OFF + 6, GROUP_X25519);
+  be_put_be16(ch + SDRV_TEST_KEYSHARE_TYPE_OFF + 6, GROUP_X25519);
+  sdrv_test_init_any(&s);
   CHECK(sdrv_test_ch_error(&s, ch, n) == err_crypto(47));
   CHECK(sdrv_hrr_pending(&s) == 0);
 }
@@ -4854,6 +4910,8 @@ void test_sdrv(void) {
   test_sdrv_ch_invalid_share_illegal_parameter();
   test_sdrv_ch_wrong_length_share_illegal_parameter();
   test_sdrv_ch_unlisted_usable_share_rejected();
+  test_sdrv_ch_both_shares_first_group_taken();
+  test_sdrv_ch_x25519_wrong_length_share();
   test_sdrv_ch_dup_group_rejected();
   test_sdrv_raw_alpn_selected();
   test_sdrv_no_alpn_match_is_0x178();

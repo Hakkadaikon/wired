@@ -90,8 +90,13 @@ usz sdrv_ch_prefix(const u8* b, usz n);
 int sdrv_is_client_hello(const u8* buf, usz n, usz* body_len);
 int sdrv_ch_exts_span(const u8* b, usz body, usz* start, usz* end);
 int sdrv_ch_exts_of(const u8* ch, usz ch_len, usz* start, usz* end);
-int sdrv_take_client_keyshare(
-    const u8* ch, usz ch_len, u16 want_group, u8 pub[65]);
+
+/* RFC 9846 4.3.8: take the client's share for NamedGroup g into
+ * s->client_pub (secp256r1 also draws the server's P-256 ephemeral and
+ * switches s->group); 0 when g's share is invalid, or for a group without a
+ * taker, so an unknown group never falls into another group's taker. */
+int sdrv_ch_take_group(sdrv* s, u16 g, const u8* ch_msg, usz ch_len);
+
 int sdrv_ch_find_ext(
     const u8* b, usz q, usz end, unsigned want_type, wired_span* ext);
 int sdrv_find_client_tp_ext(const u8* ch, usz ch_len, wired_span* ext);

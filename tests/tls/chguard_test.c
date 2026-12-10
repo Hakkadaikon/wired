@@ -137,9 +137,25 @@ static void test_chguard_share_groups_unique(void) {
   CHECK(chguard_share_groups_unique(wired_span_of(empty, 2)) == 1);
 }
 
+/* An overrun is 0: a KeyShareEntry whose key length runs past client_shares
+ * (one x25519 entry claiming 33 key bytes), and a client_shares length past
+ * the extension data. */
+static void test_chguard_share_groups_overrun(void) {
+  u8  b[2 + 36];
+  usz q = chg_put_share(b, 2, 0x001d, 32);
+  be_put_be16(b, (u16)(q - 2));
+  CHECK(chguard_share_groups_unique(wired_span_of(b, q)) == 1);
+  be_put_be16(b + 4, 33);
+  CHECK(chguard_share_groups_unique(wired_span_of(b, q)) == 0);
+  be_put_be16(b + 4, 32);
+  be_put_be16(b, (u16)(q - 1));
+  CHECK(chguard_share_groups_unique(wired_span_of(b, q)) == 0);
+}
+
 void test_chguard(void) {
   test_chguard_groups_unique();
   test_chguard_share_groups_unique();
+  test_chguard_share_groups_overrun();
   test_chguard_short_header();
   test_chguard_rejects_duplicate_extension();
   test_chguard_rejects_malformed_tlv();

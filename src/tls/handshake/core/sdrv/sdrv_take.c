@@ -41,7 +41,7 @@ int sdrv_ch_exts_of(const u8* ch, usz ch_len, usz* start, usz* end) {
 
 /* Take the client's want_group key_share from a ClientHello (header
  * included). */
-int sdrv_take_client_keyshare(
+static int sdrv_take_client_keyshare(
     const u8* ch, usz ch_len, u16 want_group, u8 pub[65]) {
   usz start, end;
   if (!sdrv_ch_exts_of(ch, ch_len, &start, &end)) {
@@ -161,5 +161,67 @@ int sdrv_reject_nonempty_sid(sdrv* s, u8 len) {
     return 1;
   }
   s->last_error = ERR_PROTOCOL_VIOLATION;
+  return 0;
+}
+
+/* Fresh P-256 ephemeral pair into server_priv/server_pub. */
+static int sdrv_p256_keypair(sdrv* s) {
+  return p256_keygen(s->server_priv) &&
+         p256_pubkey_encode(s->server_pub, s->server_priv);
+}
+
+/* The ephemeral pair drawn; switches the connection's ECDHE group on
+ * success. A local failure (RNG) is internal_error (alert 80), not the
+ * client's fault. */
+static int sdrv_p256_ephemeral(sdrv* s) {
+  if (!sdrv_p256_keypair(s)) {
+    s->last_error = err_crypto(80);
+    return 0;
+  }
+  s->group = GROUP_SECP256R1;
+  return 1;
+}
+
+/* The taken share must be a real SEC1 uncompressed on-curve point -- a
+ * wrong-length or off-curve secp256r1 share is illegal_parameter
+ * (sdrv_ch_share_bad), never an HRR. */
+static int sdrv_p256_share_ok(const u8* pub) {
+  ec_point p;
+  return p256_pubkey_decode(pub, &p);
+}
+
+/* RFC 9846 4.3.8.2: take the client's secp256r1 share (kwik offers ONLY
+ * P-256) and switch this connection's ECDHE to P-256 with a fresh
+ * ephemeral pair; 0 if the share is not a valid SEC1 uncompressed point,
+ * or (last_error internal_error) the server's pair cannot be drawn. */
+static int sdrv_ch_take_p256(sdrv* s, const u8* ch_msg, usz ch_len) {
+  if (!sdrv_take_client_keyshare(
+          ch_msg, ch_len, GROUP_SECP256R1, s->client_pub)) {
+    return 0;
+  }
+  return sdrv_p256_share_ok(s->client_pub) && sdrv_p256_ephemeral(s);
+}
+
+/* Take the client's x25519 share (32 bytes, RFC 7748); the server's x25519
+ * pair is the one sdrv_init installed. */
+static int sdrv_ch_take_x25519(sdrv* s, const u8* ch_msg, usz ch_len) {
+  return sdrv_take_client_keyshare(ch_msg, ch_len, GROUP_X25519, s->client_pub);
+}
+
+/* Share takers, keyed by NamedGroup (RFC 9846 4.3.7). */
+static const struct {
+  u16          group;
+  sdrv_ch_gate take;
+} SDRV_SHARE_TAKE[] = {
+    {GROUP_X25519, sdrv_ch_take_x25519},
+    {GROUP_SECP256R1, sdrv_ch_take_p256},
+};
+
+int sdrv_ch_take_group(sdrv* s, u16 g, const u8* ch_msg, usz ch_len) {
+  for (usz i = 0; i < sizeof SDRV_SHARE_TAKE / sizeof *SDRV_SHARE_TAKE; i++) {
+    if (SDRV_SHARE_TAKE[i].group == g) {
+      return SDRV_SHARE_TAKE[i].take(s, ch_msg, ch_len);
+    }
+  }
   return 0;
 }
