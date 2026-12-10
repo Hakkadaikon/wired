@@ -1,3 +1,4 @@
+closed (2026-12-10), successor: docs/features/rfc9846.md
 # RFC 8446 -> RFC 9846 Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. Execution is fixed:

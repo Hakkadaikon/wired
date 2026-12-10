@@ -1,3 +1,4 @@
+closed (2026-12-10), successor: docs/features/rfc9846.md
 # 抽出台帳: Tls9846-delta (RFC 8446 → RFC 9846、TLS 1.3 bis の差分)
 
 元仕様: RFC 9846 "The Transport Layer Security (TLS) Protocol Version 1.3"(July 2026)/ `tasks/specs/rfc9846.txt`(L は特記なき限りこのファイルの行番号。1 行目は BOM だけの行で、`sed -n 6,7p tasks/specs/rfc9846.txt` が "Request for Comments: 9846" と "Obsoletes: ..." を返す数え方)。範囲: src/tls の QUIC サーバー(sdrv/server)と TCP の TLS クライアント(tcpclient。決定 Q1)のうち、8446→9846 の差分が触れるところ。TCP クライアントの TLS 1.3 クライアント役割全体の抽出はこの台帳ではなく `tasks/loopeng/Tls13Client.extract.md`(fix-plan K-4 に積む。決定 E7)。旧: `tasks/specs/rfc8446.txt`、差分 `tasks/specs/rfc8446.8446-9846.diff`、features 台帳 `docs/features/rfc8446.md`(8446-001〜139、書式 `docs/features/FORMAT.md`)。
