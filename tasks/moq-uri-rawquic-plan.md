@@ -21,7 +21,7 @@
 
 **Spec:**
 - Delta ledger: `tasks/loopeng/MoqUriRawQuic-delta.extract.md` (S-001..S-074; 55 to implement, 19 informational). Its "現状コードとの対照" table and design memos 1-9 are binding.
-- Coordinator rulings: `.superpowers/sdd/moq-uri-rawquic-plan/progress.md`. Questions: `tasks/moq-uri/open-questions.md` (Q3..Q8 take the recommended answers).
+- Coordinator rulings: `.superpowers/sdd/moq-uri-rawquic-plan/progress.md`. Questions: `tasks/moq-uri/open-questions.md` (Q3, Q4, Q6, Q7, Q8 and Q11..Q13 take the recommended answers; Q5 is overruled for moqt_chat: the SDK still accepts a SETUP without AUTHORITY, the chat refuses it with 0x19).
 - Client choice: `tasks/moq-uri/client-candidates.md`.
 - Spec texts: `tasks/loopeng/moq-uri/draft-jennings-moq-uri-01.txt`, `tasks/specs/draft-ietf-moq-transport-22.txt` (6.1.2, 6.2, 6.2.2, 9.1, 9.1.1, 9.1.2, 9.2).
 - Earlier work: `tasks/moqt-uri-plan.md`, `tasks/loopeng/MoqUri.extract.md`.
@@ -58,7 +58,7 @@
 **(g) Raw members and the chat's send paths.** Read on 2026-12-11: `grep -rn 'connect_stream_id\|wtwire' examples/moqt_chat/server` hits only `live/chatlive.c`.
 - `live/chatlive.c:91-106` (`chatlive_stage`, the `io.send_uni2` override set at `srv/chatsrv_hub.c:25`): always writes `wired_wtwire_signal_put(..., s->connect_stream_id)` before the Object bytes. The SDK's own mux skips that prefix when the session is raw (`src/app/moqt/qraw/moqrawio.c:16-22`); the override bypasses it. On a raw session the subscriber would read the signal bytes as a stream header. Fix in Task 5: no prefix when `wired_server_session_is_raw(s)`.
 - Every other io op (`send_uni`, `open_uni_stream`, `open_bidi`, datagrams, close, budget): not affected, because they stay the `wired_moqraw_io()` functions (`chatsrv_hub.c:24`), which are raw-aware.
-- `chatlive_slot_free` (`wired_server_wt_stream_inflight`) and `chatlive_release`: not affected, because they take the session and a QUIC stream id and carry no WebTransport framing. Task 7's subscribe case exercises them on a raw session.
+- `chatlive_slot_free` (`wired_server_wt_stream_inflight`) and `chatlive_release`: not affected, because they take the session and a QUIC stream id and carry no WebTransport framing. Task 7's subscribe-audio case exercises them on a raw session.
 - `srv/chatsrv_session.c:14` (`wired_server_wt_aux`): used by the raw wrapper to refuse the lobby port (Task 4/5).
 - `srv/chatsrv_stats.c` (`wired_server_wt_usage`): process-wide counters, not affected.
 
@@ -73,7 +73,7 @@
 - **No new `src/**/*.c`** in this plan, so `tests/run.c` needs no wiring. Task 4 adds `examples/moqt_chat/server/gate/chatadmit_raw.c`; its implementer adds the `#include` to `tests/app/chat_fixture.h` (after `chatadmit.c`). `scripts/gen_ninja.sh` discovers example sources itself.
 - **libc-free:** `src/` and the example include only `sys/syscall.h` types, `util/*` and project headers.
 - **Complexity per function:** CCN <= 3, nesting <= 2 (`just ccn`), cognitive <= 4 (`just lint`), Halstead exits <= 4, params <= 7, per file volume <= 8000 / bugs <= 2 (`just halstead-check`).
-- **Unity build:** every new name below grepped empty in `src tests fuzz examples` on 2026-12-11: `wired_moqt_admit_req`, `chatroom_decide_guest`, `CHATROOM_R_INVALID_PATH`, `CHATROOM_INVALID_PATH`, `CHATPEND_RAW`, `chatpend_opened_raw`, `chatadmit_raw`, `chatadmit_finish`, `chatsrv_on_session_raw`, `chatsrv_raw_alpns`, `CHATROOM_R_INVALID_AUTHORITY`, `CHATROOM_INVALID_AUTHORITY`, `chatlive_prefix`, `moqgo_*`, `test_chatraw_*`. The member name `raw_authority` is a substring of the existing function `moqraw_authority_ok`, so a grep for it is not empty; it is a struct member and cannot collide with it. `chatpend_query_ok` exists as a `static` in `gate/chatpend.c` and becomes public (Task 4). The implementer greps again before use.
+- **Unity build:** every new name below grepped empty in `src tests fuzz examples` on 2026-12-11: `wired_moqt_admit_req`, `chatroom_decide_guest`, `CHATROOM_R_INVALID_PATH`, `CHATROOM_INVALID_PATH`, `CHATPEND_RAW`, `chatpend_opened_raw`, `chatadmit_raw`, `chatadmit_finish`, `chatsrv_on_session_raw`, `chatsrv_raw_alpns`, `CHATROOM_R_INVALID_AUTHORITY`, `CHATROOM_INVALID_AUTHORITY`, `chatlive_prefix`, `moqgo_*`, `test_chatraw_*`, and every other new test name: `test_moqtrun_raw_admit_*`, `test_moqtrun_admit_wt_has_no_path`, `test_moqraw_repeat_last_wins`, `test_moqraw_no_authority_accepted`, `test_moqraw_path_code_first`, `test_moqtrun_raw_hub_setup_has_no_uri_options`, `test_moqtrun_raw_goaway_session_uri_empty`, `test_moqtrun_raw_d23_same_verdicts`, `test_salpn_raw_no_common_id_alert_120`, `test_chatroom_guest_*`, `test_chatroom_reason_raw_codes`, `test_chatcfg_raw_authority*`, `test_chatsrv_raw_wiring`, `test_chatlive_*`, `test_moqtrun_rawpeer_moqgo_*`. The member name `raw_authority` is a substring of the existing function `moqraw_authority_ok`, so a grep for it is not empty; it is a struct member and cannot collide with it. `chatpend_query_ok` exists as a `static` in `gate/chatpend.c` and becomes public (Task 4). The implementer greps again before use.
 - **Stored views:** `wired_moqt_admit_req` is built on the stack for one call and never stored. `raw_authority` is held by value. If `just view-check` asks for an entry, add it to the `views:` comment of that struct.
 - **moqt_chat layering** (`just chat-layers`): `wired_moqt_hub` and `wired_srvrun_opt` are named only in `srv/` and `main.c`; argv only in `main.c` and `cli/`; `room/` names no `wired_moqt_`, `moqctl_`, `nip98`, `nostrev`.
 - **Commit gate** (every commit, same working tree):
@@ -142,7 +142,7 @@
 - [ ] **Step 3: Change the typedef and `moqtrun_admit_refused`.** The request is a local in `moqtrun_admit_refused`, filled from `m->has_path` / `m->path`, `m->has_authority` / `m->authority` and `moqtrun_setup_token(m)`. Update the doc comment: the hook now sees both options; the SDK does not refuse an absent one itself.
 - [ ] **Step 4: Update the users** (chat gate, existing test recorders, the inline code and prose of the two guide pages). The guide text says in one sentence that `rq->has_path` / `rq->path` and `rq->has_authority` / `rq->authority` carry the raw-QUIC options and that an application that requires either one refuses here.
 - [ ] **Step 5: Run** `just test-fast`, `just ninja`, `just ninja examples/moqt_chat/server/wired_server`, `just fuzz-smoke`, `just docs`, `cd guide && pnpm build`. Expected: all pass. Then read both mdx pages once more against the typedef (not machine-checked).
-- [ ] **Step 6: Commit** `feat(moqt): pass the SETUP PATH to the admission hook`
+- [ ] **Step 6: Commit** `feat(moqt): pass the SETUP PATH and AUTHORITY to the admission hook`
 
 ### Task 2: Pin the raw-QUIC receive rules that have no test yet
 
@@ -270,7 +270,10 @@
 - Modify: `examples/moqt_chat/server/cli/chatcfg.h`, `cli/chatcfg.c` (authority, log line).
 - Modify: `examples/moqt_chat/server/srv/chatsrv.h`, `srv/chatsrv_impl.h`, `srv/chatsrv_hub.c`, `srv/chatsrv_session.c`, `examples/moqt_chat/server/main.c`.
 - Modify: `examples/moqt_chat/server/live/chatlive.h`, `live/chatlive.c:91-106` (no signal prefix on a raw session).
-- Modify: `tests/app/chat_fixture.h` (add `live/chatlive.c` and the `srv/*.c` files `chatsrv_init` / `chatsrv_callbacks` need, in dependency order; a `static` that collides in the unity TU is renamed in the example, with its module prefix).
+- Modify: `tests/app/chat_fixture.h`. It includes `srv/chatsrv_rooms.c` and `srv/chatsrv_lobby.c` today. Add, after them and in this order: `live/chatlive.c`, `srv/chatsrv_goaway.c`, `srv/chatsrv_stats.c`, `srv/chatsrv_origin.c`, `srv/chatsrv_step.c`, `srv/chatsrv_session.c`, `srv/chatsrv_hub.c`. `srv/chatsrv_http.c` stays out (`chatsrv_init` and `chatsrv_callbacks` do not reach it).
+  - `wired_die`: `chatsrv_hub.c:102` dies only when the protocol list does not fit `wt_protocols[64]`, `chatsrv_goaway.c:18` only for a `--goaway-uri` over 8094 bytes. The fixture keeps the real `wired_die` (it would end the test run); the tests pass `goaway_uri = ""` and never reach either. No stub, no `#define`.
+  - Statics: every file-scope `static` of these files carries the `chatsrv_` / `chatlive_` prefix (read 2026-12-11: `chatsrv_hub_setup`, `chatsrv_hooks`, `chatsrv_hub_callbacks`, `chatsrv_goaway_room`, `chatsrv_goaway_rooms`, the `chatsrv_stats_*` / `chatsrv_log_*` helpers, `chatsrv_origin_allowed`, `chatlive_sessions` and the `chatlive_*` helpers). The implementer greps each against `src tests` before adding the include; a collision is fixed by renaming in the example.
+  - Size: `chatlive_sessions` is CHATLIVE_SLOTS x 3 slots of about 1 MiB and the `chatsrv` holds a 1 MiB cache arena. Both are static storage (BSS), about 13 MiB at the default profile and about 61 MiB in `just test-room`; the test's `chatsrv` is `static`, never on the stack.
 - Test: `tests/app/chatsrv_test.c`.
 
 **Interfaces:**
@@ -296,7 +299,7 @@
    * for raw), 0 when the signal does not fit cap. */
   int chatlive_prefix(int raw, u64 connect_stream_id, u8* buf, usz cap, usz* n);
   ```
-- `chatlive_stage` calls `chatlive_prefix(wired_server_session_is_raw(s), s->connect_stream_id, slot->buf, CHATLIVE_SIG_MAX, &sig)` in place of the bare `wired_wtwire_signal_put`; a 0 return keeps today's `-1`. `chatlive_fits` keeps reserving CHATLIVE_SIG_MAX for both kinds.
+- `chatlive_stage` calls `chatlive_prefix(wired_server_session_is_raw(s), s->connect_stream_id, slot->buf, CHATLIVE_SIG_MAX, &sig)` in place of the bare `wired_wtwire_signal_put`; a 0 return keeps today's `-1`. `chatlive_fits` keeps reserving CHATLIVE_SIG_MAX for both kinds. That `chatlive_stage` really passes the session's kind is pinned by `test_chatlive_stage_*` below, on real srvrun sessions.
 - `chatcfg_parse` derives `raw_authority` from the normalized https origin it already keeps in `public_url`: scheme replaced by `moqt`, then `wired_moquri_authority_set`. It dies when that fails. It logs `raw QUIC authority: <host:port>\n` once.
 - `chatsrv_init` copies the value and sets `hub.raw_policy.accept_authority = wired_moquri_accept_authority`, `hub.raw_policy.ctx = &v->raw_authority`. `accept_path` stays 0 (decision (a)).
 - `chatsrv_on_session_raw` mirrors `chatsrv_on_session`: counts the session, calls `wired_moqt_on_session_raw(&v->hub, s, alpn)`, then `chatpend_opened_raw(&v->gate, s, wired_server_wt_aux(s))`.
@@ -308,6 +311,9 @@
   - `test_chatcfg_raw_authority_log`: the captured log (`test_capture.h`) contains `raw QUIC authority: hub.example:4433`.
   - `test_chatsrv_raw_wiring`: a static `chatsrv` and a zeroed `wired_srvrun_opt`; after `chatsrv_init(&v, &cfg)` (cfg from `--public-url https://hub.example:4433`) and `chatsrv_callbacks(&v, &run)`: `v.hub.raw_policy.accept_authority == wired_moquri_accept_authority`; `v.hub.raw_policy.ctx == &v.raw_authority`; `v.hub.raw_policy.accept_path == 0`; `v.raw_authority` holds `hub.example:4433`; `run.raw_on_session == chatsrv_on_session_raw`; `run.raw_session_ctx == &v`; `chatsrv_raw_alpns(&v) == v.wt_protocols` and that string contains `moqt-22`; `v.hub.admit == chatadmit_session`.
   - `test_chatlive_prefix`: `raw = 1` returns 1 with `*n == 0` and leaves `buf` untouched (pre-filled with 0xAA); `raw = 0`, id 0 returns 1 and `buf[0..*n)` equals what `wired_wtwire_signal_put(ref, cap, 0, 0)` writes; `raw = 0` with `cap = 0` returns 0.
+  - `test_chatlive_stage_raw_has_no_signal`: a live raw-QUIC session from the srvrun test helper `srr_raw_live()` (`tests/app/srvrun_raw_test.c:141`); `chatlive_send_uni2(&c->wt, head {0x10, 0x11}, body {0x20})` returns a stream id >= 0, and the ring slot it armed (`chatlive_sessions[..].ring[..].buf`, visible in the unity TU) starts with `10 11 20`. `chatlive_release(&c->wt)` afterwards.
+  - `test_chatlive_stage_wt_has_signal`: a WebTransport session from `sr_wtsend_fixture()` (`tests/app/srvrun_test.c:20228`); the same call arms a slot whose first bytes equal `wired_wtwire_signal_put(ref, 9, 0, c->wt.connect_stream_id)` and are followed by `10 11 20`.
+  - Both tests use statics of `srvrun_test.c` / `srvrun_raw_test.c`, which `tests/run.c` includes before the chat tests (run.c:1342, 1347 vs 1482), so the single-TU `just test` builds them. For `just test-fast` the coordinator checks that `scripts/shard_groups.py` keeps `chatsrv_test.c` in the shard of `srvrun_test.c` and adds that grouping when it does not (shared file, coordinator only).
 - [ ] **Step 2: Run** `just test-fast`. Expected: compile errors on `raw_authority` and `chatlive_prefix`.
 - [ ] **Step 3: Implement** the cli half, then the srv half and `main.c`, then `chatlive_prefix`.
 - [ ] **Step 4: Run** `just test-fast`, `just test-room`, `just ninja examples/moqt_chat/server/wired_server`, `just chat-layers`, `just py-check`. Expected: pass; `chat-layers: ok`.
@@ -335,7 +341,7 @@
 - [ ] **Step 3: Audit.** For every ledger row of this task write one line in `fork/audit.md`: the file:line at the base SHA that meets it (opened and read), or `patch NNNN`. Also read what `client-candidates.md` lists as unread: `pkg/moqt/message/setup.go` (option order, each option once) and the handling of a server SETUP that carries PATH or AUTHORITY.
 - [ ] **Step 4: Patches, each test-first (`go test ./...`), one local commit each.**
   - `0001` Send PATH with a zero-length value when the URI has no path and no query (`internal/dial/dial.go:51`). Test `TestQUICOptionsEmptyPath`: for `moqt://h:1` the session options hold a PATH whose value is `""`; for `moqt://h:1/a?b=1` the value is `/a?b=1`; the fragment of `moqt://h:1/a#f` is in neither option; AUTHORITY is `h:1` as written and `H` stays `H` for `moqt://H`.
-  - `0002` `-tls-ca <pem>`: the file's certificates become the only roots. Test `TestTLSCARootsOnly`: a server certificate signed by that CA verifies; one signed by another CA fails. Upstream's `-tls-disable-verify` is left as it is and is used by no run of this plan.
+  - `0002` `-tls-ca <pem>`: the file's certificates become the only roots. Test `TestTLSCARootsOnly`: a server certificate signed by that CA verifies; one signed by another CA fails. Upstream's `-tls-disable-verify` is used by no run of this plan and, from patch 0003 on, does not reach the `moqt://` path at all.
   - `0003` Identity per draft-jennings-moq-uri-01 sections 4 and 5, with the wildcard refusal of draft-jennings-moq-uri-00 L300-301 ("wildcard matching MUST NOT be supported"; -01 L314-315 leaves it open, the ruling keeps it), in `pkg/moqt/uri`:
     ```go
     // Canonical returns the section 4 form: scheme and host lowercased,
@@ -354,19 +360,24 @@
     ```go
     // verifyPeer returns the tls.Config.VerifyConnection for u: it verifies
     // the peer's chain against roots (intermediates from the handshake,
-    // current time, no DNS name), then VerifyIdentity on the leaf.
+    // current time, no DNS name, KeyUsages = [ExtKeyUsageServerAuth] set
+    // explicitly), then VerifyIdentity on the leaf. It always verifies from
+    // cs.PeerCertificates and never branches on cs.DidResume; an empty
+    // PeerCertificates is an error, not an index.
     func verifyPeer(roots *x509.CertPool, u *uri.URI) func(tls.ConnectionState) error
     // newTLSConfig is the only place that builds a tls.Config for a moqt://
     // dial: ALPN, SNI (the URI host for a name, empty for an IP literal),
     // InsecureSkipVerify true and VerifyConnection = verifyPeer(roots, u).
+    // ClientSessionCache stays nil (no resumption, so every handshake
+    // carries a certificate). It has no "insecure" parameter.
     func newTLSConfig(u *uri.URI, roots *x509.CertPool, alpn []string) *tls.Config
     ```
-    `InsecureSkipVerify` is set because the stock verifier cannot be narrowed to "no wildcard" nor widened to "URI name only"; the chain check it would have done is done by `verifyPeer`. Any error aborts the handshake, so no SETUP is sent.
+    `-tls-disable-verify` (and the `TLS_DISABLE_VERIFY` environment variable) together with a `moqt://` URL is rejected with an error before any dial; the flag keeps its upstream meaning on the `https://` (WebTransport) path only. Test `TestDisableVerifyRejectedOnMoqt`. `fork/README.md` notes that this differs from the moq-interop-runner convention (`TLS_DISABLE_VERIFY=1`), which matters for Task 10's registry question. `InsecureSkipVerify` is set because the stock verifier cannot be narrowed to "no wildcard" nor widened to "URI name only"; the chain check it would have done is done by `verifyPeer`. Any error aborts the handshake, so no SETUP is sent.
     Tests:
     - `TestCanonicalVectors`: the vectors are the inline array `VECS` in `examples/moqt_chat/frontend/src/lib/__tests__/moqtUri.test.ts:5` (the same rows as `tests/app/moquri_test.c`). Transcribe them by hand into a Go table and say so in the test's comment, with the wired commit they were taken from.
     - `TestVerifyIdentity` rows (name check only): dNSName `hub.example` vs `moqt://HUB.example./x` ok; CN `hub.example` with no SAN fails; dNSName `*.example` vs `moqt://a.example` fails; iPAddress `127.0.0.1` vs `moqt://127.0.0.1:4433` ok; dNSName `127.0.0.1` vs the same URI fails; iPAddress `::1` vs `moqt://[::1]` ok; URI name `moqt://hub.example:443/room` vs `moqt://hub.example/room?x=1#f` ok and vs `moqt://hub.example/other` fails.
-    - `TestVerifyPeerChain` (the wrapper that does chain verification): a leaf from the given CA with a matching name passes; a leaf from an unknown CA with a matching name fails; an expired leaf fails; a leaf chained through an intermediate sent in the handshake passes; a valid chain with a non-matching name fails.
-    - `TestTLSConfigSkipImpliesVerifier`: for a name host, an IPv4 literal and an IPv6 literal, `newTLSConfig` returns a config with `VerifyConnection != nil`; and a source scan in the test (`go/parser` over the non-test files of the four touched packages) finds `InsecureSkipVerify` assigned only inside `newTLSConfig` and upstream's existing `-tls-disable-verify` branch, which the test names explicitly.
+    - `TestVerifyPeerChain` (the wrapper that does chain verification): a leaf from the given CA with a matching name passes; a leaf from an unknown CA with a matching name fails; an expired leaf fails; a leaf chained through an intermediate sent in the handshake passes; a valid chain with a non-matching name fails; a leaf from the given CA whose only extended key usage is clientAuth fails; a `tls.ConnectionState` with empty `PeerCertificates` returns an error and does not panic; the same state with `DidResume = true` is verified exactly like a fresh one (bad chain still fails). `TestTLSConfigSkipImpliesVerifier` also asserts `ClientSessionCache == nil`.
+    - `TestTLSConfigSkipImpliesVerifier`: for a name host, an IPv4 literal and an IPv6 literal, `newTLSConfig` returns a config with `VerifyConnection != nil`; and a source scan in the test (`go/parser` over the non-test files of the four touched packages) finds `InsecureSkipVerify` assigned in exactly two places: inside `newTLSConfig`, and upstream's `-tls-disable-verify` branch on the `https://` (WebTransport) dial path, which the test names by function. Any other assignment, or that branch becoming reachable from the `moqt://` dial, fails the test.
     - `TestSNI`: `newTLSConfig` for `moqt://Hub.Example:4433` has `ServerName == "hub.example"`; for `moqt://127.0.0.1` and `moqt://[::1]` it is empty.
   - `0004` Refuse before dialing: a host with a non-ASCII byte or a percent-escape that decodes outside printable ASCII (no IDNA conversion, matching the SDK), userinfo, an empty host, a scheme other than `moqt` on this route. Test `TestParseRefusals` with one row each; an A-label host (`xn--...`) parses.
   - `0005` The client closes the session when the server's SETUP carries AUTHORITY (0x19) or PATH (0x8). Tests `TestServerSetupWithAuthorityCloses` and `TestServerSetupWithPathCloses`, each with a fake server SETUP. When Step 3 finds the behaviour already there, the patch holds the two tests only.
@@ -398,7 +409,8 @@
   | Case | Client | RELAY_URL | Client must see | Hub log must show |
   |---|---|---|---|---|
   | join | patched | `moqt://localhost:P/?room=<open>&host=<H>` | pass (server SETUP received) | the room's people count +1, then a leave |
-  | subscribe | patched, `subscribe-one -ns wired/moqt_chat/<open> -track <the host's participant id>` | same URI as join | `object group=.. id=.. bytes=..` with bytes > 0, after the host's browser sends one chat message; exit 0 | the subscription granted; no stream reset toward the raw member |
+  | subscribe-chat | patched, `subscribe-one -ns wired/moqt_chat/<open> -track user1` | same URI as join | `object group=.. id=.. bytes=..` with bytes > 0 and a payload that starts with `{`; exit 0 | the subscription granted; no stream reset toward the raw member |
+  | subscribe-audio | patched, `subscribe-one -ns wired/moqt_chat/<open> -track user1/audio` | same URI as join | `object group=.. id=.. bytes=..` with bytes > 0; exit 0 | same; `stat_live_drop` does not grow |
   | full-room | patched | the open room's URI while it holds CHATROOM_PEOPLE members (three more browser guests) | closed 0x8 | `invalid-path` +1 |
   | no-authority | patched, `-no-authority` | same URI as join | closed 0x19 | `invalid-authority` +1 |
   | upper | patched | `moqt://LOCALHOST:P/?room=<open>&host=<H>` | pass | same |
@@ -409,8 +421,12 @@
   | other-authority | patched | `moqt://127.0.0.1:P/?room=<open>&host=<H>` | closed 0x19 | no admission |
   | wrong-name | patched | `moqt://localhost:P/...`, hub restarted with a leaf whose only SAN is `other.test` | handshake aborted by the client, no SETUP sent | no SETUP, no admission |
 
-  The upstream binary of the no-path case gets the CA the way Task 6 Step 2 settled (`SSL_CERT_FILE`, or base SHA + patch 0002 alone; the run README says which). The namespace and track of the subscribe case follow `examples/moqt_chat/wire.md` (room namespace `wired/moqt_chat/<room id>`, track name = the publisher's participant id); the implementer reads the section before writing the case. Default port 443 cannot be bound here; it is pinned by Task 6 `TestDefaultPort` and the SDK's `test_moquri_vecs`.
-- [ ] **Step 3: Capture.** `tcpdump -i lo udp port P` during each case; decrypt with tshark and the hub's keylog; extract the client's ALPN and server_name extensions, its control stream's SETUP bytes, the hub's SETUP, the CONNECTION_CLOSE code and, for the subscribe case, the first bytes of the uni stream the hub opened toward the raw member (they must be the hub's stream header, with no WebTransport signal before it). If the sandbox denies CAP_NET_RAW, the fallback is one temporary hex probe in `src/app/moqt/run/moqtrun_setup.c` (one file, removed before the commit; `git status` must be clean of it). State a result only when the hub's log and the client's log agree on it.
+  The upstream binary of the no-path case gets the CA the way Task 6 Step 2 settled (`SSL_CERT_FILE`, or base SHA + patch 0002 alone; the run README says which). The two subscribe cases, per `examples/moqt_chat/wire.md` 2.3, 3 and the Track table:
+  - Namespace: the three fields `wired`, `moqt_chat`, `<room id>` (the 22-character id of the open room), i.e. `-ns wired/moqt_chat/<room id>`. PUBLISH and SUBSCRIBE both use exactly this namespace; the hub confines a member to it.
+  - Publisher: the browser that created the open room (key 9). It is the first session in the room, so it takes participant id `user1`; the scenario reads the id back from the page and fails if it is not `user1`.
+  - `user1` is its chat Track (Track Alias 0..3, the hub's reliable relay): one kind-1311 Nostr event per Group, one Object, the payload the event's JSON. The scenario starts the client, waits for the hub to accept the SUBSCRIBE, then has the browser send one chat message.
+  - `user1/audio` is its voice Track (alias above `CHATSRV_ALIAS_LIMIT`, `srv/chatsrv_hub.c:8-13`): the lossy relay through `io.send_uni2`, which is `chatlive_stage`, the path decision (g) fixes. The browser is unmuted with the harness's fake microphone, as the voice scenarios do. Default port 443 cannot be bound here; it is pinned by Task 6 `TestDefaultPort` and the SDK's `test_moquri_vecs`.
+- [ ] **Step 3: Capture.** `tcpdump -i lo udp port P` during each case; decrypt with tshark and the hub's keylog; extract the client's ALPN and server_name extensions, its control stream's SETUP bytes, the hub's SETUP, the CONNECTION_CLOSE code and, for the two subscribe cases, the first bytes of the uni stream the hub opened toward the raw member (they must be the hub's stream header, with no WebTransport signal before it). If the sandbox denies CAP_NET_RAW, the fallback is one temporary hex probe in `src/app/moqt/run/moqtrun_setup.c` (one file, removed before the commit; `git status` must be clean of it). State a result only when the hub's log and the client's log agree on it.
 - [ ] **Step 4: Write `tests/moqgo_golden.h`** from the capture, byte for byte, and the failing tests:
   - `tests/app/moqtrun_rawpeer_test.c`: `test_moqtrun_rawpeer_moqgo_setup` (ALPN gives draft 22; `moqgo_setup_join` decodes with PATH and AUTHORITY each once; the admission request's path equals the captured PATH value; the hub answers `moqgo_want_setup`), `test_moqtrun_rawpeer_moqgo_other_authority` (policy set from `moqt://localhost:<P>`; close 0x19, admission not called), `test_moqtrun_rawpeer_moqgo_upper_authority` (accepted).
   - `tests/app/chatgate_test.c`: a helper puts a live room with the captured id and host into a slot (mode byte given). `test_chatraw_moqgo_join` (0, member added), `test_chatraw_moqgo_auth_room`, `test_chatraw_moqgo_unknown_room`, `test_chatraw_moqgo_full_room` (the join bytes against the room with CHATROOM_PEOPLE members), `test_chatraw_moqgo_no_path`, `test_chatraw_moqgo_empty_path` (each 0x8 `invalid-path`), `test_chatraw_moqgo_no_authority` (0x19 `invalid-authority`). `test_moqtrun_rawpeer_moqgo_sni` in the rawpeer file checks that `moqgo_sni[]` names `localhost`, the host of the URI the run used (the server takes no decision from it; the test keeps the captured value from drifting from the run record). Each feeds the captured SETUP through `moqctl_setup_take_v` at draft 22 and the resulting request to `chatadmit_session`; the expected code is the one the client reported in Step 2.
@@ -462,7 +478,7 @@
 | S-003 | 7, 8 | verify; `test_moqtrun_raw_ver_from_alpn` + moq-go ALPN golden |
 | S-004 | 2, 8 | verify; alert 120 test |
 | S-005 | 6 | `TestNoFallback` |
-| S-006 | 5, 7 | `test_chatsrv_raw_wiring`, `test_chatlive_prefix`; join and subscribe cases |
+| S-006 | 5, 7 | `test_chatsrv_raw_wiring`, `test_chatlive_prefix`, `test_chatlive_stage_raw_has_no_signal`, `test_chatlive_stage_wt_has_signal`; join, subscribe-chat and subscribe-audio cases |
 | S-007 | 6, 8 | server: verify, `test_srvrun_raw_peer_without_datagram_closed`; client: `TestQUICConfigEnablesDatagrams` |
 | S-008 | 6 | `TestDefaultPort` (443 cannot be bound in the live run) |
 | S-009, S-028 | 5, 7 | `test_chatcfg_raw_authority*`; upper case |
