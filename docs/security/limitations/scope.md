@@ -22,7 +22,7 @@
 | MoQT の URI と名前の表示 | クライアント | `moqt://` の URI を解析して参照先を引くことや、SVCB/HTTPS の DNS レコードでの名前解決はクライアントの関心事で、実装していない。名前は生のバイト列として比べ、人が読む形に表示しない | MoQT の台帳 |
 | Object のエンドツーエンド暗号化(SFRAME / Secure Objects) | エンドツーエンドの暗号化が必要なアプリケーション | 外部の仕組みである | [draft-moq-transport-22.md](../../features/draft-moq-transport-22.md) |
 | 失効と PKI の運用 | 証明書を管理する運用者 | CRL、OCSP、CA の発行規則、ピン留め、参照識別子の組み立ては呼び出し側の方針である | [rfc5280.md](../../features/rfc5280.md)、[rfc9525.md](../../features/rfc9525.md) |
-| 古い TLS と QUIC が置き換える部分 | TLS 1.3 を使えないクライアント | TLS 1.2 以前は実装していない。QUIC の経路ではレコード層、KeyUpdate メッセージ、EndOfEarlyData、ミドルボックス互換モードを使わない。QUIC がこれらを置き換える。TCP 上の `wired_https_*` が使うレコード層(`tlsrec`)はこの項目に含めず、台帳の対象とする。TCP のクライアントは KeyUpdate を受け取ると失敗する([HTTPS クライアント 3.4](https-client.md#34-ハンドシェイク後のメッセージは-newsessionticket-と-keyupdate-を受け付ける)) | [rfc9846.md](../../features/rfc9846.md) |
+| 古い TLS と QUIC が置き換える部分 | TLS 1.3 を使えないクライアント | TLS 1.2 以前は実装していない。QUIC の経路ではレコード層、KeyUpdate メッセージ、EndOfEarlyData、ミドルボックス互換モードを使わない。QUIC がこれらを置き換える。TCP 上の `wired_https_*` が使うレコード層(`tlsrec`)はこの項目に含めず、台帳の対象とする。TCP のクライアントは KeyUpdate を受け取ると受信の鍵を進め、update_requested に応答する([HTTPS クライアント 3.4](https-client.md#34-ハンドシェイク後のメッセージは-newsessionticket-と-keyupdate-を受け付ける)) | [rfc9846.md](../../features/rfc9846.md) |
 
 MoQT について記録した、対象に戻す条件は次のとおりである。どれかが生じると、対応する対象外の項目が対象に戻る。
 
