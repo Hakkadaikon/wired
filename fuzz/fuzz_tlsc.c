@@ -159,6 +159,7 @@
 #include "tls/handshake/roles/tcpclient/tlsc_fin.c"
 #include "tls/handshake/roles/tcpclient/tlsc_flight.c"
 #include "tls/handshake/roles/tcpclient/tlsc_msgbuf.c"
+#include "tls/handshake/roles/tcpclient/tlsc_post.c"
 #include "tls/handshake/roles/tcpclient/tlsc_record.c"
 #include "tls/keys/xkeys/xkeys.c"
 #include "tls/record/tlsrec.c"

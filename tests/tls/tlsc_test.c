@@ -189,6 +189,8 @@ static usz tlsct_cat(const wired_span* m, usz n, u8* out) {
   return len;
 }
 
+static const u8 tlsct_cn[2] = {1, 0}; /* warning, close_notify */
+
 static int  tlsct_after_open(u8 type, wired_span content);
 static void tlsct_ap(const char* label, tlsrec_dir* d);
 
@@ -479,14 +481,6 @@ static void test_tlsc_alert(void) {
   CHECK(tlsct_ap_alert(10));
 }
 
-/* RFC 9846 4.7.3: KeyUpdate is refused (shortcut), sealed under the
- * server application key the test derives itself. */
-static void test_tlsc_keyupdate_fails(void) {
-  static const u8 ku[5] = {24, 0, 0, 1, 0};
-  CHECK(tlsct_after_open(TLSREC_HANDSHAKE, wired_span_of(ku, 5)) == TLSC_ERR);
-  CHECK(tlsct_ap_alert(10));
-}
-
 /* EncryptedExtensions..Finished in one record: the same Finished. */
 static void test_tlsc_msgs_coalesced_one_record(void) {
   usz m = tlsct_msgs_of(tlsco_p256_srv, sizeof(tlsco_p256_srv), tlsct_msgs);
@@ -547,14 +541,20 @@ static int tlsct_run(const u8* flight, usz n) {
 
 /* An application traffic secret (label "s ap traffic" or "c ap
  * traffic") of the std p256 handshake, derived by the test. */
-static void tlsct_ap(const char* label, tlsrec_dir* d) {
+static void tlsct_ap_secret(const char* label, u8 secret[32]) {
   tlsct_srv s;
-  u8        master[32], secret[32];
+  u8        master[32];
   usz m = tlsct_msgs_of(tlsco_p256_srv, sizeof(tlsco_p256_srv), tlsct_msgs);
   tlsct_keys(&s, tlsco_p256_srv, tlsct_ch());
   transcript_add(&s.tr, tlsct_msgs, m);
   tls_master_secret(s.hs, master);
   tlsct_secret(master, label, &s.tr, secret);
+}
+
+/* ...and the record keys it yields (RFC 9846 7.3). */
+static void tlsct_ap(const char* label, tlsrec_dir* d) {
+  u8 secret[32];
+  tlsct_ap_secret(label, secret);
   tlsrec_keys(d, secret);
 }
 
@@ -592,7 +592,6 @@ static int tlsct_after_open2(u8 ta, wired_span a, u8 tb, wired_span b) {
 static void test_tlsc_user_canceled_table(void) {
   static const u8 plain[7] = {TLSREC_ALERT, 3, 3, 0, 2, 1, 90};
   static const u8 uc[2]    = {1, 90};
-  static const u8 cn[2]    = {1, 0};
   static const u8 hf[2]    = {2, 40};
   static const u8 fuc[2]   = {2, 90};
   static const u8 x[1]     = {'x'};
@@ -601,7 +600,8 @@ static void test_tlsc_user_canceled_table(void) {
   CHECK(tlsct_run(plain, 7) == TLSC_ERR);
   CHECK(tlsct_run(tlsct_flight, tlsct_reseal1(TLSREC_ALERT, u)) == TLSC_ERR);
   CHECK(
-      tlsct_after_open2(TLSREC_ALERT, u, TLSREC_ALERT, wired_span_of(cn, 2)) ==
+      tlsct_after_open2(
+          TLSREC_ALERT, u, TLSREC_ALERT, wired_span_of(tlsct_cn, 2)) ==
       TLSC_CLOSED);
   CHECK(
       tlsct_after_open2(TLSREC_ALERT, u, TLSREC_APPDATA, wired_span_of(x, 1)) ==
@@ -615,7 +615,7 @@ static void test_tlsc_user_canceled_table(void) {
   /* data after close_notify in the same read MUST be ignored */
   CHECK(
       tlsct_after_open2(
-          TLSREC_ALERT, wired_span_of(cn, 2), TLSREC_APPDATA,
+          TLSREC_ALERT, wired_span_of(tlsct_cn, 2), TLSREC_APPDATA,
           wired_span_of(x, 1)) == TLSC_CLOSED);
   CHECK(tlsct_ab.len == 0);
 }
@@ -856,7 +856,6 @@ static void test_tlsc_ee_sni_nonempty(void) {
 /* RFC 9846 5.1: no other record type inside a split handshake message. */
 static void test_tlsc_split_msg_interleave(void) {
   static const u8 nst[8] = {4, 0, 0, 4, 0, 0, 0, 0};
-  static const u8 cn[2]  = {1, 0};
   static const u8 hf[2]  = {2, 40};
   static const u8 x[1]   = {'x'};
   static const u8 ccs[6] = {TLSREC_CCS, 3, 3, 0, 1, 1};
@@ -869,7 +868,7 @@ static void test_tlsc_split_msg_interleave(void) {
   CHECK(tlsct_ap_alert(10)); /* application data mid-message */
   /* RFC 9846 6.2: an authenticated alert there (close_notify, or a fatal
    * one) fails too, but is never answered with an alert */
-  types[1] = TLSREC_ALERT, c[1] = wired_span_of(cn, 2);
+  types[1] = TLSREC_ALERT, c[1] = wired_span_of(tlsct_cn, 2);
   CHECK(tlsct_after_open_n(types, c, 3, TLSCT_ALL) == TLSC_ERR);
   CHECK(tlsct_ap_silent() && tlsct_c.wr_shut == 0);
   c[1] = wired_span_of(hf, 2);
@@ -882,7 +881,7 @@ static void test_tlsc_split_msg_interleave(void) {
   /* whole messages around them are fine */
   types[0] = TLSREC_APPDATA, c[0] = wired_span_of(x, 1);
   types[1] = TLSREC_HANDSHAKE, c[1] = wired_span_of(nst, 8);
-  types[2] = TLSREC_ALERT, c[2] = wired_span_of(cn, 2);
+  types[2] = TLSREC_ALERT, c[2] = wired_span_of(tlsct_cn, 2);
   CHECK(tlsct_after_open_n(types, c, 3, TLSCT_ALL) == TLSC_CLOSED);
   /* a middlebox CCS between two halves of EncryptedExtensions */
   tlsct_msgs_of(tlsco_p256_srv, sizeof(tlsco_p256_srv), tlsct_msgs);
@@ -1226,8 +1225,6 @@ static void test_tlsc_abort_alert_no_room(void) {
 
 /* ---- close_notify (RFC 9846 6.1) ---- */
 
-static const u8 tlsct_cn[2] = {1, 0}; /* warning, close_notify */
-
 /* The bytes tlsct_out[off..len) are exactly one 24-byte record that
  * opens under the client application key at sequence seq as an alert
  * {warning, close_notify} (clobbers tlsct_msgs). */
@@ -1285,6 +1282,13 @@ static void test_tlsc_close_table(void) {
   CHECK(tlsct_run(tlsco_p256_srv, 95) == TLSC_HANDSHAKE);
   CHECK(tlsc_close(&tlsct_c, &tlsct_ob) == 0 && tlsct_ob.len == 0);
   CHECK(tlsct_c.wr_shut == 0);
+  /* the server's close_notify in place of EncryptedExtensions, under the
+   * handshake key: an error, and an alert is not answered (6.2) */
+  CHECK(
+      tlsct_run(
+          tlsct_flight,
+          tlsct_reseal1(TLSREC_ALERT, wired_span_of(tlsct_cn, 2))) == TLSC_ERR);
+  CHECK(tlsct_ob.len == 0 && tlsct_c.wr_shut == 0);
   /* twice; and tlsc_seal after it */
   CHECK(tlsct_opened());
   CHECK(tlsc_close(&tlsct_c, &tlsct_ob) == 24);
@@ -1426,22 +1430,340 @@ static void test_tlsc_abort_rows_pinned(void) {
   tlsct_ap("c ap traffic", &d);
   d.seq = 2;
   CHECK(tlsct_out_alert(sizeof(tlsco_p256_cfin), &d, 20));
-  /* a handshake fragment past the end of the reassembly buffer, in a
-   * Certificate declared to fill it exactly: internal_error (the declared
-   * length alone, tlsc_msg_next, is test_tlsc_cert_split_across_records) */
+  /* a handshake fragment past the end of the reassembly buffer
+   * (tlsc_frag_alert): the ServerHello (90 bytes) and EncryptedExtensions
+   * stay in it, the Certificate is declared to fill the rest exactly (so
+   * tlsc_msg_next accepts its length; a longer one is
+   * test_tlsc_cert_split_across_records) and one byte more follows in
+   * its last record: internal_error */
   tlsct_msgs_of(tlsco_p256_srv, sizeof(tlsco_p256_srv), tlsct_msgs);
   ee   = tlsct_msg(tlsct_msgs, 0).n;
-  body = TLSC_MSGBUF_CAP - ee - 4;
-  bytes_memset(tlsct_msgs + ee, 0, TLSC_MSGBUF_CAP + 1 - ee);
+  body = TLSC_MSGBUF_CAP - 90 - ee - 4;
+  bytes_memset(tlsct_msgs + ee, 0, TLSC_MSGBUF_CAP - 90 + 1 - ee);
   tlsct_msgs[ee]     = 11;
   tlsct_msgs[ee + 1] = (u8)(body >> 16);
   tlsct_msgs[ee + 2] = (u8)(body >> 8);
   tlsct_msgs[ee + 3] = (u8)body;
   n                  = tlsct_reseal(
       tlsco_p256_srv, tlsct_ch(),
-      wired_span_of(tlsct_msgs, TLSC_MSGBUF_CAP + 1), TLSREC_PLAIN_MAX);
+      wired_span_of(tlsct_msgs, TLSC_MSGBUF_CAP - 90 + 1), TLSREC_PLAIN_MAX);
   CHECK(tlsct_run(tlsct_flight, n) == TLSC_ERR);
   CHECK(tlsct_c.stage == TLSC_WAIT_CERT && tlsct_hs_alert(0, 80));
+}
+
+/* ---- KeyUpdate (RFC 9846 4.7.3, 7.2) ---- */
+
+/* The server side of a std p256 connection after the handshake, derived
+ * by the test: both application traffic secrets and their record keys.
+ * sd seals what the server sends, cd opens what the client sent. */
+static struct {
+  u8         s[32], c[32];
+  tlsrec_dir sd, cd;
+} tlsct_kp;
+
+static const u8 tlsct_ku0[5] = {24, 0, 0, 1, 0}; /* update_not_requested */
+
+/* RFC 9846 7.2: secret becomes HKDF-Expand-Label(secret, "traffic upd",
+ * "", 32), the test's own derivation, and d its record keys (7.3). */
+static void tlsct_upd(u8 secret[32], tlsrec_dir* d) {
+  static const hkdf_label l = {"traffic upd", 11, {0, 0}};
+  u8                      next[32];
+  CHECK(hkdf_expand_label(secret, &l, wired_mspan_of(next, 32)));
+  bytes_memcpy(secret, next, 32);
+  tlsrec_keys(d, secret);
+}
+
+/* A fresh std client through the p256 handshake, tlsct_kp at generation
+ * 0: 1 when it is open (out then holds the client Finished). */
+static int tlsct_ku_open(void) {
+  tlsct_ap_secret("s ap traffic", tlsct_kp.s);
+  tlsct_ap_secret("c ap traffic", tlsct_kp.c);
+  tlsrec_keys(&tlsct_kp.sd, tlsct_kp.s);
+  tlsrec_keys(&tlsct_kp.cd, tlsct_kp.c);
+  return tlsct_opened();
+}
+
+/* One record of inner type type sealed under d, its last tag byte xored
+ * with flip, in one tlsc_take; the state. */
+static int tlsct_ku_rec_flip(
+    tlsrec_dir* d, u8 type, wired_span content, u8 flip) {
+  u8         rec[128];
+  wired_obuf rb = {rec, sizeof(rec), 0};
+  CHECK(tlsrec_seal(d, type, content, &rb) != 0);
+  rec[rb.len - 1] ^= flip;
+  return tlsct_take(rec, rb.len);
+}
+
+static int tlsct_ku_rec(tlsrec_dir* d, u8 type, wired_span content) {
+  return tlsct_ku_rec_flip(d, type, content, 0);
+}
+
+/* Handshake bytes m[0..n) in one record under the server's current key. */
+static int tlsct_ku_hs(const u8* m, usz n) {
+  return tlsct_ku_rec(&tlsct_kp.sd, TLSREC_HANDSHAKE, wired_span_of(m, n));
+}
+
+/* The server sends KeyUpdate(req) and moves to its next sending key; the
+ * client's state after the KeyUpdate. */
+static int tlsct_ku(u8 req) {
+  const u8 m[5] = {24, 0, 0, 1, req};
+  int      st   = tlsct_ku_hs(m, 5);
+  tlsct_upd(tlsct_kp.s, &tlsct_kp.sd);
+  return st;
+}
+
+/* One byte under the server's current key is delivered. */
+static int tlsct_ku_data(void) {
+  static const u8 x[1] = {'x'};
+  usz             at   = tlsct_ab.len;
+  return tlsct_ku_rec(&tlsct_kp.sd, TLSREC_APPDATA, wired_span_of(x, 1)) ==
+             TLSC_OPEN &&
+         tlsct_ab.len == at + 1 && tlsct_app[at] == 'x';
+}
+
+/* tlsct_out[off..off+n) is one record that opens under d at its sequence
+ * number as inner type type holding want (a copy is opened). */
+static int tlsct_ku_out(
+    tlsrec_dir* d, usz off, usz n, u8 type, wired_span want) {
+  u8         rec[64];
+  u8         t = 0;
+  wired_span c = {0};
+  if (n > sizeof(rec) || off + n > tlsct_ob.len) {
+    return 0;
+  }
+  bytes_memcpy(rec, tlsct_out + off, n);
+  return tlsrec_open(d, wired_mspan_of(rec, n), &t, &c) && t == type &&
+         bytes_span_eq(c, want);
+}
+
+/* The 27 bytes at off are KeyUpdate(update_not_requested) under the
+ * client's current key (P3: the old one); the test's copy of the client
+ * key then moves on. */
+static int tlsct_ku_answered(usz off) {
+  int ok = tlsct_ku_out(
+      &tlsct_kp.cd, off, 27, TLSREC_HANDSHAKE, wired_span_of(tlsct_ku0, 5));
+  tlsct_upd(tlsct_kp.c, &tlsct_kp.cd);
+  return ok;
+}
+
+static int tlsct_dir_key_eq(const tlsrec_dir* a, const tlsrec_dir* b) {
+  return bytes_span_eq(wired_span_of(a->key, 16), wired_span_of(b->key, 16)) &&
+         bytes_span_eq(wired_span_of(a->iv, 12), wired_span_of(b->iv, 12));
+}
+
+static int tlsct_dir_eq(const tlsrec_dir* a, const tlsrec_dir* b) {
+  return tlsct_dir_key_eq(a, b) && a->seq == b->seq;
+}
+
+/* Rows 8-10b: a KeyUpdate that is refused, each alert by value. */
+static void tlsct_ku_rows_refused(void) {
+  static const struct {
+    u8 m[6];
+    u8 n, alert;
+  } bad[3] = {
+      {{24, 0, 0, 1, 2}, 5, 47},    /* row 8: request_update 2 */
+      {{24, 0, 0, 2, 0, 0}, 6, 50}, /* row 9: a 2-byte body */
+      {{24, 0, 0, 0}, 4, 50},       /* row 9b: an empty body */
+  };
+  static const u8 early[10] = {TLSREC_HANDSHAKE, 3, 3, 0, 5, 24, 0, 0, 1, 0};
+  usz             fin       = sizeof(tlsco_p256_cfin);
+  for (usz i = 0; i < 3; i++) {
+    tlsrec_dir rd;
+    CHECK(tlsct_ku_open());
+    rd = tlsct_c.rd;
+    CHECK(tlsct_ku_hs(bad[i].m, bad[i].n) == TLSC_ERR);
+    CHECK(tlsct_out_alert(fin, &tlsct_kp.cd, bad[i].alert));
+    CHECK(tlsct_dir_key_eq(&rd, &tlsct_c.rd) && tlsct_c.wr_epoch == 0);
+  }
+  /* row 10: in place of EncryptedExtensions .. Finished (L3346-3349) */
+  for (usz k = 0; k < 4; k++) {
+    wired_span m[4];
+    usz        n;
+    tlsct_msgs_of(tlsco_p256_srv, sizeof(tlsco_p256_srv), tlsct_msgs);
+    for (usz i = 0; i < k; i++) {
+      m[i] = tlsct_msg(tlsct_msgs, i);
+    }
+    m[k] = wired_span_of(tlsct_ku0, 5);
+    n    = tlsct_reseal(
+        tlsco_p256_srv, tlsct_ch(),
+        wired_span_of(tlsct_mix, tlsct_cat(m, k + 1, tlsct_mix)),
+        TLSREC_PLAIN_MAX);
+    CHECK(tlsct_run(tlsct_flight, n) == TLSC_ERR);
+    CHECK(tlsct_c.stage == TLSC_WAIT_EE + k && tlsct_hs_alert(0, 10));
+  }
+  /* row 10b: in place of the ServerHello, in plaintext */
+  CHECK(tlsct_run(early, 10) == TLSC_ERR);
+  CHECK(tlsct_out_alert(0, 0, 10));
+}
+
+/* Rows 11, 16, 17: after a NewSessionTicket; and final states absorb. */
+static void tlsct_ku_rows_final(void) {
+  static const u8 nst_ku[10] = {4, 0, 0, 1, 0, 24, 0, 0, 1, 0};
+  static const u8 hf[2]      = {2, 40};
+  const struct {
+    wired_span alert;
+    int        state;
+  } end[2] = {
+      {wired_span_of(tlsct_cn, 2), TLSC_CLOSED}, /* row 16 */
+      {wired_span_of(hf, 2), TLSC_ERR},          /* row 17 */
+  };
+  CHECK(tlsct_ku_open());
+  CHECK(tlsct_ku_hs(nst_ku, 10) == TLSC_OPEN);
+  tlsct_upd(tlsct_kp.s, &tlsct_kp.sd);
+  CHECK(tlsct_ku_data()); /* s_ap_1 at sequence 0: advanced exactly once */
+  for (usz i = 0; i < 2; i++) {
+    tlsrec_dir rd, wr;
+    usz        len;
+    CHECK(tlsct_ku_open());
+    CHECK(
+        tlsct_ku_rec(&tlsct_kp.sd, TLSREC_ALERT, end[i].alert) == end[i].state);
+    rd  = tlsct_c.rd;
+    wr  = tlsct_c.wr;
+    len = tlsct_ob.len;
+    CHECK(tlsct_ku(1) == end[i].state && tlsct_ob.len == len);
+    CHECK(tlsct_dir_eq(&rd, &tlsct_c.rd) && tlsct_dir_eq(&wr, &tlsct_c.wr));
+  }
+}
+
+/* RFC 9846 4.7.3: the transition table of a received KeyUpdate; every
+ * key is the test's own derivation (7.2), every record opened by value. */
+static void test_tlsc_ku_table(void) {
+  static const u8 x[1]  = {'x'};
+  static const u8 uc[2] = {1, 90};
+  wired_span      xs    = wired_span_of(x, 1);
+  wired_span      cn    = wired_span_of(tlsct_cn, 2);
+  usz             fin   = sizeof(tlsco_p256_cfin);
+  tlsrec_dir      old;
+  /* row 1: update_not_requested -- nothing out, the read key moves */
+  CHECK(tlsct_ku_open());
+  CHECK(tlsct_ku(0) == TLSC_OPEN && tlsct_ob.len == fin);
+  CHECK(tlsct_c.wr_epoch == 0 && tlsct_ku_data());
+  CHECK(tlsct_ku_open());
+  old     = tlsct_kp.sd;
+  old.seq = 1; /* s_ap_0, where the server's next record would have been */
+  CHECK(tlsct_ku(0) == TLSC_OPEN);
+  CHECK(tlsct_ku_rec(&old, TLSREC_APPDATA, xs) == TLSC_ERR);
+  CHECK(tlsct_ab.len == 0 && tlsct_out_alert(fin, &tlsct_kp.cd, 20));
+  /* row 2: update_requested -- answered under c_ap_0, then c_ap_1 */
+  CHECK(tlsct_ku_open());
+  CHECK(tlsct_ku(1) == TLSC_OPEN && tlsct_ob.len == fin + 27);
+  CHECK(tlsct_ku_answered(fin) && tlsct_c.wr_epoch == 1);
+  CHECK(tlsc_seal(&tlsct_c, xs, &tlsct_ob) == 23);
+  CHECK(tlsct_kp.cd.seq == 0);
+  CHECK(tlsct_ku_out(&tlsct_kp.cd, fin + 27, 23, TLSREC_APPDATA, xs));
+  CHECK(tlsct_ku_data());
+  /* ...tlsc_close after it: close_notify under c_ap_1, not c_ap_0 */
+  CHECK(tlsct_ku_open());
+  old     = tlsct_kp.cd;
+  old.seq = 1;
+  CHECK(tlsct_ku(1) == TLSC_OPEN && tlsct_ku_answered(fin));
+  CHECK(tlsc_close(&tlsct_c, &tlsct_ob) == 24 && tlsct_ob.len == fin + 51);
+  CHECK(!tlsct_ku_out(&old, fin + 27, 24, TLSREC_ALERT, cn));
+  CHECK(tlsct_ku_out(&tlsct_kp.cd, fin + 27, 24, TLSREC_ALERT, cn));
+  /* ...an abort after it (a flipped tag): the alert under c_ap_1 */
+  CHECK(tlsct_ku_open());
+  CHECK(tlsct_ku(1) == TLSC_OPEN && tlsct_ku_answered(fin));
+  CHECK(tlsct_ku_rec_flip(&tlsct_kp.sd, TLSREC_APPDATA, xs, 1) == TLSC_ERR);
+  CHECK(tlsct_out_alert(fin + 27, &tlsct_kp.cd, 20));
+  /* row 3: two requests, the second answer under c_ap_1 */
+  CHECK(tlsct_ku_open());
+  CHECK(tlsct_ku(1) == TLSC_OPEN && tlsct_ku(1) == TLSC_OPEN);
+  CHECK(tlsct_ob.len == fin + 54);
+  CHECK(tlsct_ku_answered(fin) && tlsct_ku_answered(fin + 27));
+  CHECK(tlsct_c.wr_epoch == 2);
+  /* row 4: three updates, data under s_ap_3 */
+  CHECK(tlsct_ku_open());
+  for (usz i = 0; i < 3; i++) {
+    CHECK(tlsct_ku(0) == TLSC_OPEN);
+  }
+  CHECK(tlsct_ku_data() && tlsct_ob.len == fin);
+  /* row 5: the write side is shut -- the read key moves, no answer */
+  CHECK(tlsct_ku_open());
+  CHECK(tlsc_close(&tlsct_c, &tlsct_ob) == 24);
+  CHECK(tlsct_ku(1) == TLSC_OPEN && tlsct_ob.len == fin + 24);
+  CHECK(tlsct_ku_data() && tlsct_c.wr_epoch == 0);
+  /* row 6: at 2^48-1 the request is ignored (L3401-3408) */
+  CHECK(tlsct_ku_open());
+  tlsct_c.wr_epoch = TLSC_KU_MAX;
+  CHECK(tlsct_ku(1) == TLSC_OPEN && tlsct_ob.len == fin);
+  CHECK(tlsct_c.wr_epoch == TLSC_KU_MAX && tlsct_ku_data());
+  CHECK(tlsc_seal(&tlsct_c, xs, &tlsct_ob) == 23);
+  CHECK(tlsct_ku_out(&tlsct_kp.cd, fin, 23, TLSREC_APPDATA, xs));
+  /* row 7: user_canceled, KeyUpdate, close_notify under s_ap_1 */
+  CHECK(tlsct_ku_open());
+  CHECK(
+      tlsct_ku_rec(&tlsct_kp.sd, TLSREC_ALERT, wired_span_of(uc, 2)) ==
+      TLSC_OPEN);
+  CHECK(tlsct_ku(0) == TLSC_OPEN && tlsct_ob.len == fin);
+  CHECK(tlsct_ku_rec(&tlsct_kp.sd, TLSREC_ALERT, cn) == TLSC_CLOSED);
+  CHECK(tlsct_ob.len == fin + 24);
+  CHECK(tlsct_ku_out(&tlsct_kp.cd, fin, 24, TLSREC_ALERT, cn));
+  /* row 7b: user_canceled, then a request */
+  CHECK(tlsct_ku_open());
+  CHECK(
+      tlsct_ku_rec(&tlsct_kp.sd, TLSREC_ALERT, wired_span_of(uc, 2)) ==
+      TLSC_OPEN);
+  CHECK(tlsct_ku(1) == TLSC_OPEN && tlsct_ob.len == fin + 27);
+  CHECK(tlsct_ku_answered(fin));
+  tlsct_ku_rows_refused();
+  tlsct_ku_rows_final();
+}
+
+/* RFC 9846 5.1: a KeyUpdate must end its record (Review Focus 5); a
+ * refused one leaves the read key alone. */
+static void test_tlsc_ku_boundary(void) {
+  static const u8 ku_nst[10] = {24, 0, 0, 1, 0, 4, 0, 0, 1, 0};
+  static const u8 x[1]       = {'x'};
+  usz             fin        = sizeof(tlsco_p256_cfin);
+  tlsrec_dir      rd;
+  /* row 12: a NewSessionTicket behind it in the same record */
+  CHECK(tlsct_ku_open());
+  rd = tlsct_c.rd;
+  CHECK(tlsct_ku_hs(ku_nst, 10) == TLSC_ERR);
+  CHECK(tlsct_dir_key_eq(&rd, &tlsct_c.rd));
+  CHECK(tlsct_out_alert(fin, &tlsct_kp.cd, 10));
+  /* row 13: split across two records */
+  CHECK(tlsct_ku_open());
+  CHECK(tlsct_ku_hs(tlsct_ku0, 2) == TLSC_OPEN);
+  CHECK(tlsct_ku_hs(tlsct_ku0 + 2, 3) == TLSC_OPEN);
+  tlsct_upd(tlsct_kp.s, &tlsct_kp.sd);
+  CHECK(tlsct_ku_data() && tlsct_ob.len == fin);
+  /* ...with application data between the halves */
+  CHECK(tlsct_ku_open());
+  rd = tlsct_c.rd;
+  CHECK(tlsct_ku_hs(tlsct_ku0, 2) == TLSC_OPEN);
+  CHECK(
+      tlsct_ku_rec(&tlsct_kp.sd, TLSREC_APPDATA, wired_span_of(x, 1)) ==
+      TLSC_ERR);
+  CHECK(tlsct_ab.len == 0 && tlsct_dir_key_eq(&rd, &tlsct_c.rd));
+  CHECK(tlsct_out_alert(fin, &tlsct_kp.cd, 10));
+}
+
+/* Review Focus 1: an update_requested whose 27-byte answer does not fit
+ * out fails the connection and writes no part of it; the 24-byte
+ * internal_error follows only if it fits, under the key that did not
+ * advance. */
+static void test_tlsc_ku_out_full(void) {
+  usz fin = sizeof(tlsco_p256_cfin);
+  /* 27 bytes free: answered */
+  CHECK(tlsct_ku_open());
+  tlsct_ob.cap = fin + 27;
+  CHECK(tlsct_ku(1) == TLSC_OPEN && tlsct_ku_answered(fin));
+  /* row 14a: 26 bytes free */
+  CHECK(tlsct_ku_open());
+  tlsct_ob.cap = fin + 26;
+  CHECK(tlsct_ku(1) == TLSC_ERR && tlsct_ob.len == fin + 24);
+  CHECK(tlsct_out_alert(fin, &tlsct_kp.cd, 80) && tlsct_c.wr_epoch == 0);
+  /* row 14b: 23 bytes free */
+  CHECK(tlsct_ku_open());
+  tlsct_ob.cap = fin + 23;
+  CHECK(tlsct_ku(1) == TLSC_ERR && tlsct_ob.len == fin);
+  CHECK(tlsct_c.wr_shut == 1 && tlsct_c.wr_epoch == 0);
+  /* row 15: the seal limit refuses the answer and the alert */
+  CHECK(tlsct_ku_open());
+  tlsct_c.wr.seq = TLSREC_SEAL_LIMIT;
+  CHECK(tlsct_ku(1) == TLSC_ERR && tlsct_ob.len == fin);
+  CHECK(tlsct_c.wr_epoch == 0);
 }
 
 void test_tlsc(void) {
@@ -1460,7 +1782,6 @@ void test_tlsc(void) {
   test_tlsc_out_of_order();
   test_tlsc_alert();
   test_tlsc_user_canceled_table();
-  test_tlsc_keyupdate_fails();
   test_tlsc_msgs_coalesced_one_record();
   test_tlsc_cert_split_across_records();
   test_tlsc_sh_checks();
@@ -1484,4 +1805,7 @@ void test_tlsc(void) {
   test_tlsc_close_then_read();
   test_tlsc_close_notify_no_room();
   test_tlsc_abort_rows_pinned();
+  test_tlsc_ku_table();
+  test_tlsc_ku_boundary();
+  test_tlsc_ku_out_full();
 }

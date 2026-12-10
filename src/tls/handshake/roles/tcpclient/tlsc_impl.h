@@ -19,6 +19,10 @@ typedef struct {
   wired_obuf* app;
 } tlsc_io;
 
+/* RFC 9846 6: AlertDescription close_notify (sent and received at level
+ * warning, 6.1; never an abort) */
+#define TLSC_CLOSE_NOTIFY 0
+
 /* RFC 9846 6: the AlertDescription values this client sends on abort */
 #define TLSC_AL_NONE 0 /* send nothing */
 #define TLSC_AL_UNEXPECTED_MESSAGE 10
@@ -30,6 +34,9 @@ typedef struct {
 #define TLSC_AL_DECRYPT_ERROR 51
 #define TLSC_AL_INTERNAL_ERROR 80
 #define TLSC_AL_UNSUPPORTED_EXTENSION 110
+
+/* RFC 9846 4.7.3: the sending epoch never exceeds 2^48-1. */
+#define TLSC_KU_MAX ((1ULL << 48) - 1)
 
 /* Record a final error code (TLSC_ERR*) and the alert to send for it
  * (TLSC_AL_NONE: none) if the state is live: the first failure sticks.
@@ -83,5 +90,10 @@ int tlsc_on_ee(tlsc* c, wired_span msg, tlsc_io* io);
 int tlsc_on_cert(tlsc* c, wired_span msg, tlsc_io* io);
 int tlsc_on_cv(tlsc* c, wired_span msg, tlsc_io* io);
 int tlsc_on_fin(tlsc* c, wired_span msg, tlsc_io* io);
+/* After the handshake (RFC 9846 4.7): a NewSessionTicket is ignored; a
+ * KeyUpdate advances the read key and, when it asks for one, is answered
+ * under the old write key, which then advances too. */
+int tlsc_on_nst(tlsc* c, wired_span msg, tlsc_io* io);
+int tlsc_on_ku(tlsc* c, wired_span msg, tlsc_io* io);
 
 #endif

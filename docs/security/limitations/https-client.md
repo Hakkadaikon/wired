@@ -108,11 +108,11 @@ TLS 1.2 の ServerHello を受け取ると失敗する。
 
 参照: `tls_ext_sig_algs_tcp`、`tlsc_offered`
 
-### 3.4 ハンドシェイク後のメッセージは NewSessionTicket だけを受け付ける
+### 3.4 ハンドシェイク後のメッセージは NewSessionTicket と KeyUpdate を受け付ける
 
-影響: 接続の途中で KeyUpdate を送るサーバー、クライアント証明書を求めるサーバー。
+影響: クライアント証明書を求めるサーバー。
 
-NewSessionTicket は無視する。KeyUpdate を含むほかのメッセージを受け取ると失敗する。ハンドシェイク中の CertificateRequest も失敗になる。
+NewSessionTicket は無視する。KeyUpdate を受け取ると受信の鍵を進め、update_requested には応答してから送信の鍵を進める(RFC 9846 4.7.3)。自分からは KeyUpdate を送らない。ほかのメッセージを受け取ると失敗する。ハンドシェイク中の CertificateRequest も失敗になる。
 
 アラートの扱いは次のとおりである(RFC 9846 6.1)。
 
@@ -122,7 +122,7 @@ NewSessionTicket は無視する。KeyUpdate を含むほかのメッセージ�
 | ハンドシェイク中の user_canceled | 失敗になる |
 | close_notify のあとのレコード | 無視する |
 
-参照: `tlsc_stages`、`tlsc_user_canceled`、`test_tlsc_keyupdate_fails`、`test_tlsc_user_canceled_table`、`test_https_user_canceled_then_timeout`、[rfc9846.md](../../features/rfc9846.md) 9846-165、166
+参照: `tlsc_stages`、`tlsc_user_canceled`、`tlsc_on_ku`、`test_tlsc_ku_table`、`test_tlsc_user_canceled_table`、`test_https_user_canceled_then_timeout`、[rfc9846.md](../../features/rfc9846.md) 9846-165、166
 
 ### 3.5 証明書チェーンは 10 枚、フライトは `TLSC_MSGBUF_CAP` まで
 

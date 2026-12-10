@@ -3,21 +3,14 @@
 #include "tls/handshake/core/tls/newsessionticket.h"
 #include "tls/handshake/roles/tcpclient/tlsc_impl.h"
 
-/* RFC 9846 4.7.1: a NewSessionTicket is ignored (no resumption). */
-static int tlsc_on_nst(tlsc* c, wired_span msg, tlsc_io* io) {
-  (void)c, (void)msg, (void)io;
-  return 1;
-}
-
-/* RFC 9846 2: the server's messages in their only order. After the
- * handshake only a NewSessionTicket is accepted: a KeyUpdate (4.7.3), a
- * CertificateRequest (4.7.2, post_handshake_auth is not offered) or
- * anything else is unexpected_message. */
+/* RFC 9846 2: the server's messages in their only order; after the
+ * handshake a NewSessionTicket (4.7.1). */
 typedef int (*tlsc_stage_fn)(tlsc* c, wired_span msg, tlsc_io* io);
-static const struct {
+typedef struct {
   u8            type;
   tlsc_stage_fn fn;
-} tlsc_stages[] = {
+} tlsc_stage_row;
+static const tlsc_stage_row tlsc_stages[] = {
     [TLSC_WAIT_SH]   = {HS_SERVER_HELLO, tlsc_on_sh},
     [TLSC_WAIT_EE]   = {HS_ENCRYPTED_EXT, tlsc_on_ee},
     [TLSC_WAIT_CERT] = {HS_CERTIFICATE, tlsc_on_cert},
@@ -26,12 +19,32 @@ static const struct {
     [TLSC_DONE]      = {HS_NEW_SESSION_TICKET, tlsc_on_nst},
 };
 
+/* The other message a stage accepts; a row without a handler accepts
+ * none. After the handshake that is a KeyUpdate (RFC 9846 4.7.3), which
+ * before the server Finished is unexpected_message like anything else. */
+static const tlsc_stage_row tlsc_alts[] = {
+    [TLSC_DONE] = {HS_KEY_UPDATE, tlsc_on_ku},
+};
+
+/* Run r's handler if msg is its message. Returns 1 when it ran. */
+static int tlsc_row_run(
+    const tlsc_stage_row* r, tlsc* c, wired_span msg, tlsc_io* io) {
+  if (r->fn == 0 || r->type != msg.p[0]) {
+    return 0;
+  }
+  r->fn(c, msg, io);
+  return 1;
+}
+
+/* A CertificateRequest after the handshake (RFC 9846 4.7.2,
+ * post_handshake_auth is not offered) or anything else in no row is
+ * unexpected_message. */
 static void tlsc_dispatch(tlsc* c, wired_span msg, tlsc_io* io) {
-  if (msg.p[0] != tlsc_stages[c->stage].type) {
-    tlsc_fail(c, TLSC_ERR, TLSC_AL_UNEXPECTED_MESSAGE);
+  if (tlsc_row_run(&tlsc_stages[c->stage], c, msg, io) ||
+      tlsc_row_run(&tlsc_alts[c->stage], c, msg, io)) {
     return;
   }
-  tlsc_stages[c->stage].fn(c, msg, io);
+  tlsc_fail(c, TLSC_ERR, TLSC_AL_UNEXPECTED_MESSAGE);
 }
 
 /* The declared length of the message at m (avail bytes there), header

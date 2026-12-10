@@ -4,11 +4,12 @@
 /* RFC 9846: a TLS 1.3 client over a byte stream (TCP), pure (no I/O): the
  * caller moves bytes between the socket and tlsc_room / the out buffers.
  * TLS_AES_128_GCM_SHA256 and x25519 only; a HelloRetryRequest, a TLS 1.2
- * ServerHello, a CertificateRequest and a KeyUpdate end the connection
- * (shortcut: add them if a real server needs them). NewSessionTicket is
- * ignored, a middlebox ChangeCipherSpec before the server Finished is
- * dropped. The server's close_notify ends the stream and is answered
- * with one; tlsc_close sends it first (RFC 9846 6.1; user_canceled is
+ * ServerHello and a CertificateRequest end the connection (shortcut: add
+ * them if a real server needs them). NewSessionTicket is ignored, a
+ * middlebox ChangeCipherSpec before the server Finished is dropped. A
+ * KeyUpdate is followed and, when it asks, answered; the client never
+ * starts one (RFC 9846 4.7.3). The server's close_notify ends the stream and is
+ * answered with one; tlsc_close sends it first (RFC 9846 6.1; user_canceled is
  * never sent). An abort the peer caused sends one fatal alert (RFC 9846
  * 6.2). */
 
@@ -78,6 +79,13 @@ typedef struct {
   /** An alert was sent or given up: the write side is closed (RFC 9846
    * 6.1 / 6.2). */
   u8 wr_shut;
+  /** The current client application_traffic_secret_N (RFC 9846 7.2):
+   * replaced in place by every write-key update, wiped with the struct. */
+  u8 c_ap[32];
+  /** The current server application_traffic_secret_N, likewise. */
+  u8 s_ap[32];
+  /** Write-key updates made so far (RFC 9846 4.7.3: at most 2^48-1). */
+  u64 wr_epoch;
 } tlsc;
 
 /* Start a connection: the random and the x25519 key come from the
@@ -91,7 +99,9 @@ int tlsc_start(tlsc* c, const tlsc_cfg* cfg, wired_obuf* out);
 wired_mspan tlsc_room(tlsc* c);
 
 /* Process n bytes just written into tlsc_room: records to send (the
- * client Finished, 58 bytes; on an abort one alert, at most 24 bytes,
+ * client Finished, 58 bytes; per KeyUpdate that asks for one the answer,
+ * 27 bytes, and without room for it the connection fails, RFC 9846
+ * 4.7.3; on an abort one alert, at most 24 bytes,
  * which the caller should still send before closing, RFC 9846 6.2; on
  * the server's close_notify our own, 24 bytes, unless tlsc_close sent it
  * or out has no room, RFC 9846 6.1) are appended to out, application

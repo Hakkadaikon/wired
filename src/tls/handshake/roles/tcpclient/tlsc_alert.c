@@ -63,7 +63,7 @@ static int tlsc_wr_open(const tlsc* c) {
 /* RFC 9846 6.1: close_notify (0) at level warning (1), under the write
  * key like every alert once keys exist (7.3). */
 usz tlsc_close(tlsc* c, wired_obuf* out) {
-  static const u8 body[2] = {1, 0};
+  static const u8 body[2] = {1, TLSC_CLOSE_NOTIFY};
   usz             n;
   if (!tlsc_wr_open(c)) {
     return 0;

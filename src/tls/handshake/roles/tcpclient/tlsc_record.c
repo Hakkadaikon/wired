@@ -1,9 +1,6 @@
 #include "common/bytes/util/bytes.h"
 #include "tls/handshake/roles/tcpclient/tlsc_impl.h"
 
-/* RFC 9846 6: AlertDescription close_notify */
-#define TLSC_CLOSE_NOTIFY 0
-
 /* RFC 9846 5: a ChangeCipherSpec of the single byte 0x01, received
  * before the server Finished and between handshake messages (5.1), is
  * dropped; any other is unexpected_message. */

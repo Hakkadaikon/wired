@@ -15,17 +15,15 @@ static int tlsc_send_fin(tlsc* c, tlsc_io* io) {
 }
 
 /* RFC 9846 7.1: application traffic secrets over ClientHello..server
- * Finished. */
+ * Finished, kept for the next generation (7.2). */
 static void tlsc_app_keys(tlsc* c) {
-  u8 master[32], c_ap[32], s_ap[32];
+  u8 master[32];
   tls_master_secret(c->hs, master);
-  tlsc_derive(c, master, "c ap traffic", c_ap);
-  tlsc_derive(c, master, "s ap traffic", s_ap);
-  tlsrec_keys(&c->rd, s_ap);
-  tlsrec_keys(&c->wr, c_ap);
+  tlsc_derive(c, master, "c ap traffic", c->c_ap);
+  tlsc_derive(c, master, "s ap traffic", c->s_ap);
+  tlsrec_keys(&c->rd, c->s_ap);
+  tlsrec_keys(&c->wr, c->c_ap);
   bytes_wipe(master, sizeof(master));
-  bytes_wipe(c_ap, sizeof(c_ap));
-  bytes_wipe(s_ap, sizeof(s_ap));
 }
 
 /* RFC 9846 4.5.3: a wrong verify_data is decrypt_error; the Finished
