@@ -10,7 +10,7 @@
 - `[~]`: 間接的に確認(専用のテストはなく、evidence 行で確かめ方を説明)
 - `[ ]`: まだどのテストでも確認していない
 
-**カバレッジ: テスト済み 75/81、間接 6、未テスト 0。**
+**カバレッジ: テスト済み 77/81、間接 4、未テスト 0。**
 
 ## §3.1 WebTransport に対応した HTTP/3 接続の確立
 
@@ -214,14 +214,15 @@
 
 ## §4.4 データストリームのリセット
 
-- [~] WTH3-036 (§4.4) サーバーは、WebTransport のデータストリームに対する RESET_STREAM または STOP_SENDING をアプリケーションに伝えなければならず、自身が送るリセット・停止のそれぞれでアプリケーションのエラーコードを受け付けなければならない。
+- [x] WTH3-036 (§4.4) サーバーは、WebTransport のデータストリームに対する RESET_STREAM または STOP_SENDING をアプリケーションに伝えなければならず、自身が送るリセット・停止のそれぞれでアプリケーションのエラーコードを受け付けなければならない。
   - test: `tests/app/srvrun_test.c` —
     `test_srvrun_wt_reset_mapped_delivers_app_error_code`
+  - test: `tests/app/srvrun_wtsess_test.c` —
+    `test_srvrun_wt_stop_sending_mapped_delivers_app_error_code`
   - test: `tests/app/srvrun_test.c` —
     `test_srvrun_wt_stream_reset_sends_reset_and_frees_slot`
   - test: `tests/app/srvrun_test.c` —
     `test_srvrun_wt_stream_stop_sends_stop_sending`
-  - gap: RESET_STREAM 側だけをテストしています。STOP_SENDING のエラーコードはアプリケーションに届いていません(-17 の対応で届けます)。
 - [x] WTH3-037 (§4.4) ストリームに対する WebTransport のアプリケーションエラーコードは、WT_APPLICATION_ERROR の範囲にマッピングしなければならない。0x00000000 は 0x52e4a40fa8db に、0xffffffff は 0x52e5ac983162 に対応し、0x1f*N+0x21 の形の予約済みコードポイントは飛ばす。
   - test: `tests/app/wterrmap_test.c` — `test_wterrmap`
 - [x] WTH3-038 (§4.4) WebTransport の実装は、WebTransport のデータストリームをリセットするとき、Reliable Size を少なくとも WebTransport ヘッダーのサイズにした RESET_STREAM_AT フレームを使わなければならない。
@@ -239,10 +240,13 @@
     `test_srvrun_wt_reset_stream_at_delivers_reset`(相手の
     RESET_STREAM_AT もリセットとして扱う。フレームは aiomoqt から取り込んだもの)
   - evidence: エラーコードを変えるリセットは STREAM_STATE_ERROR で、最終サイズを変えるリセットは FINAL_SIZE_ERROR で接続を閉じます(draft-ietf-quic-reliable-stream-reset-11 §5.2。`test_srvloop_rxacct_reset_code_change_is_stream_state_error` と `test_srvloop_rxacct_reset_at_fixes_final_size`)。RESET_STREAM と RESET_STREAM_AT の Final Size は接続単位のフロー制御に計上しますが、ストリーム単位の受信フロー制御の上限とはまだ比べていません(draft-ietf-quic-reliable-stream-reset-11 §4。別途追跡)。
-- [~] WTH3-040 (§4.4) WT_APPLICATION_ERROR の範囲外のエラーコードを持つ RESET_STREAM または STOP_SENDING フレームを受け取った場合、実装はそれをアプリケーションのエラーコードのないストリームのリセットとしてアプリケーションへ渡すべきである。
+- [x] WTH3-040 (§4.4) WT_APPLICATION_ERROR の範囲外のエラーコードを持つ RESET_STREAM または STOP_SENDING フレームを受け取った場合、実装はそれをアプリケーションのエラーコードのないストリームのリセットとしてアプリケーションへ渡すべきである。
   - test: `tests/app/srvrun_test.c` —
     `test_srvrun_wt_reset_unmapped_delivers_no_app_error_code`
-  - gap: RESET_STREAM 側だけをテストしています。STOP_SENDING のエラーコードはアプリケーションに届いていません(-17 の対応で届けます)。
+  - test: `tests/app/srvrun_wtsess_test.c` —
+    `test_srvrun_wt_stop_sending_unmapped_delivers_no_app_error_code`
+  - test: `tests/app/srvrun_wtsess_test.c` —
+    `test_srvrun_wt_reset_stream_at_unmapped_delivers_no_app_error_code`
 
 ## §4.5 データグラム
 
