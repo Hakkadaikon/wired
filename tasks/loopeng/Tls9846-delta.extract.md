@@ -215,7 +215,7 @@ RFC 8446 の errata 一覧: https://errata.rfc-editor.org/search/?rfc_number=844
       → The system SHALL write 0x0303 as legacy_version in every ClientHello, ServerHello and HelloRetryRequest and SHALL NOT negotiate any version below TLS 1.3. (ubiquitous)
       現状: 満たす(書く側)。`src/tls/handshake/roles/shbuild/shbuild.c:12`、`src/tls/handshake/core/hrr/hrr_build.c:20`、`clienthello.c:32`。受ける側は S-001(サーバー、満たさない)と S-002(クライアント、満たす)。サーバーは supported_versions に 0x0304 がなければ protocol_version(`sdrv_ch_require.c:88-97`)。
 - [x] S-034 §4.2.3 L1415-1422 「[RFC8996] and Appendix E.5 forbid the negotiation of TLS versions below 1.2. However, server implementations which do not follow that guidance MUST set the last 8 bytes of their ServerHello.random value to the bytes: 44 4F 57 4E 47 52 44 00」
-      → IF the client receives a ServerHello whose random ends in a downgrade sentinel, THEN it SHALL abort (protocol_version). (unwanted)
+      → IF the client receives a ServerHello whose random ends in a downgrade sentinel, THEN it SHALL abort (illegal_parameter, RFC 9846 L1422-1426). (unwanted)
       現状: 満たす(クライアント)。`serverhello.c:120-131` sh_downgrade_sentinel。サーバーは TLS 1.3 だけなので送る規則は該当なし(8446 台帳の対象外 §4.1.3)。
 - [x] S-035 §7.4.2 L4264-4291 secp256r1 の ECDH は「Sections 5.6.1.2 and 5.7.1.2 of [KEYAGREEMENT] using the Elliptic Curve Cryptography Cofactor Diffie-Hellman Primitive」、Z は「the Field-Element-to-Byte conversion specified in Appendix C.2 of [KEYAGREEMENT]」で切り詰めない(8446 は IEEE 1363 ECKAS-DH1)
       → The system SHALL compute the secp256r1 shared secret as the SP 800-56A cofactor ECDH Z, encoded as a fixed-length 32-byte x-coordinate. (ubiquitous)
