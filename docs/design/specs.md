@@ -31,7 +31,7 @@
 flowchart BT
     ip["IP / UDP<br/>RFC 768, 791, 1071"]
     quic["QUIC core + extensions<br/>RFC 9000-9002, 8999, 9221, 9369, ..."]
-    tls["TLS 1.3 + PKI<br/>RFC 8446, 5280, 7301, ..."]
+    tls["TLS 1.3 + PKI<br/>RFC 9846, 5280, 7301, ..."]
     crypto["Cryptographic primitives<br/>AES-GCM, ChaCha20-Poly1305,<br/>X25519, ECDSA, SHA-2, HKDF"]
     h3["HTTP/3 + QPACK<br/>RFC 9114, 9204, 9110, ..."]
     wt["WebTransport<br/>draft-ietf-webtrans-http3,<br/>RFC 9220, 9297"]
@@ -79,7 +79,7 @@ flowchart BT
 
 ## 4. TLS と PKI
 
-パケット保護の鍵は TLS 1.3 のハンドシェイク(RFC 8446)から得る。ハンドシェイクでは、サーバーが X.509 証明書を送り、対応する秘密鍵で署名する。
+パケット保護の鍵は TLS 1.3 のハンドシェイク(RFC 9846)から得る。ハンドシェイクでは、サーバーが X.509 証明書を送り、対応する秘密鍵で署名する。
 
 | 区分 | 内容 |
 |---|---|
@@ -91,7 +91,7 @@ flowchart BT
 
 | 仕様 | タイトル | リンク | 理由 |
 |------|------------|--------|-----------|
-| RFC 8446 | トランスポート層セキュリティ(TLS)プロトコル バージョン 1.3 | <https://www.rfc-editor.org/rfc/rfc8446> | ハンドシェイク(鍵交換と認証)と鍵スケジュールを定義する。 |
+| RFC 9846 | トランスポート層セキュリティ(TLS)プロトコル バージョン 1.3 | <https://www.rfc-editor.org/rfc/rfc8446> | ハンドシェイク(鍵交換と認証)と鍵スケジュールを定義する。 |
 | RFC 5280 | インターネット X.509 公開鍵基盤の証明書と CRL のプロファイル | <https://www.rfc-editor.org/rfc/rfc5280> | 証明書の構文と、検証時に守るべき制約を定義する。サーバーは構文を使って証明書を組み立て、解析する。制約はクライアント側だけで使い、まだ組み込まれていない。 |
 | RFC 5480 | 楕円曲線暗号の主体公開鍵情報 | <https://www.rfc-editor.org/rfc/rfc5480> | 証明書の中での楕円曲線公開鍵の表し方を定義する。 |
 | RFC 5758 | インターネット X.509 PKI: DSA と ECDSA の追加アルゴリズムと識別子 | <https://www.rfc-editor.org/rfc/rfc5758> | ECDSA の署名アルゴリズム識別子を証明書に対応付ける。 |
