@@ -1,5 +1,6 @@
 #include "app/http3/core/h3settings/wtver.h"
 #include "test.h"
+#include "wt17_peer_golden.h"
 
 /* draft-ietf-webtrans-http3 rows pinned on the server's shipping path:
  * client packets sealed for real and stepped through the sr_sl_* fixture
@@ -193,7 +194,20 @@ static void test_srvrun_wth3_signal_after_d07_settings_frame_error(void) {
   CHECK(draft == WTVER_D07);
 }
 
+/* draft-ietf-webtrans-http3-17 3.1 / 7.1: the control stream of a real -17
+ * client (ngtcp2, wt17_peer_golden.h) names both 0x20b8933b and
+ * 0x2c7cf000; the server latches -17 and a CONNECT then establishes. */
+static void test_srvrun_wth3_peer_settings_select_d17(void) {
+  srvrun_conn* c = sr_sl_fixture_no_settings();
+  rfch3_send_stream(c, 2, 0, wt17_ngtcp2_ctrl, sizeof wt17_ngtcp2_ctrl, 0);
+  CHECK(!c->closing && c->l.h3peer.ctrl.settings_seen);
+  CHECK(c->l.h3peer.wt_draft == WTVER_D17);
+  sr_sl_send_headers(c, 0, "CONNECT", 0);
+  CHECK(c->wt_active == 1);
+}
+
 void test_srvrun_wth3(void) {
+  test_srvrun_wth3_peer_settings_select_d17();
   test_srvrun_wth3_signal_before_settings_unexpected();
   test_srvrun_wth3_signal_after_d16_settings_frame_error();
   test_srvrun_wth3_signal_after_d07_settings_frame_error();
