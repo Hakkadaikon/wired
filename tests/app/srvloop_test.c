@@ -3,6 +3,7 @@
 #include "app/datagram/datagram/datagram.h"
 #include "app/http3/core/h3/frame.h"
 #include "app/http3/core/h3conn/response.h"
+#include "app/http3/core/h3settings/wtver.h"
 #include "app/http3/request/h3reqdrive/request_drive.h"
 #include "app/http3/request/h3reqenc/pseudo_encode.h"
 #include "app/http3/server/srvloop/dispatch.h"
@@ -7859,13 +7860,75 @@ static usz h3c_stream(u8* out, usz cap, u64 id, const u8* d, usz n, u8 fin) {
 
 /* A confirmed connection that receives client control stream 2 carrying
  * d[0..n) (its type byte included) in one packet; returns the error. */
-static u16 h3c_ctrl(const u8* d, usz n) {
+static u16 h3c_ctrl_draft(const u8* d, usz n, u8* draft) {
   struct lp_fix f;
   u8            out[1024], pl[256];
   wired_obuf    ob = {out, sizeof out, 0};
   lp_confirm(&f, &ob);
   h3c_step(&f, 3, pl, h3c_stream(pl, sizeof pl, 2, d, n, 0));
+  *draft = f.l.h3peer.wt_draft;
   return h3c_err(&f);
+}
+
+/* h3c_ctrl_draft without the latched WebTransport draft. */
+static u16 h3c_ctrl(const u8* d, usz n) {
+  u8 draft;
+  return h3c_ctrl_draft(d, n, &draft);
+}
+
+/* One draft-select row: n (id, value) pairs in kv, whether a WT_STREAM
+ * (0x41) frame follows the SETTINGS, and the latched draft and error. */
+typedef struct {
+  u64 kv[8];
+  usz n;
+  int sig;
+  u8  draft;
+  u16 err;
+} h3c_wtver_row;
+
+/* Control stream 00 + SETTINGS(r->kv) (+ 40 41 00 when r->sig) into out. */
+static usz h3c_wtver_ctrl(u8* out, const h3c_wtver_row* r) {
+  static const u8 sig[] = {0x40, 0x41, 0x00};
+  u8              sp[64];
+  usz             n   = 0;
+  wired_obuf      fob = {out + 1, 120, 0};
+  for (usz i = 0; i < 2 * r->n; i++) {
+    n += varint_encode(sp + n, r->kv[i]);
+  }
+  out[0] = 0x00;
+  CHECK(h3_frame_put(&fob, H3_FRAME_SETTINGS, wired_span_of(sp, n)) != 0);
+  bytes_memcpy(out + 1 + fob.len, sig, sizeof sig);
+  return 1 + fob.len + (r->sig ? sizeof sig : 0);
+}
+
+/* draft-ietf-webtrans-http3-17 7.1 / 4.3: the server selects the draft from
+ * the client's SETTINGS (-17 if 0x20b8933b was sent, else the highest seen,
+ * else -17; the value is ignored), and a WT_STREAM on the control stream
+ * is H3_FRAME_UNEXPECTED under -17, H3_FRAME_ERROR under -16 and earlier. */
+static void test_srvloop_h3ctrl_wt_draft_select(void) {
+  static const h3c_wtver_row rows[] = {
+      {{0}, 0, 1, WTVER_D17, H3_FRAME_UNEXPECTED},
+      {{0xc671706a, 1}, 1, 1, WTVER_D07, H3_FRAME_ERROR},
+      {{0x2b603742, 1}, 1, 1, WTVER_D07, H3_FRAME_ERROR},
+      {{0x2c7cf000, 1}, 1, 1, WTVER_D16, H3_FRAME_ERROR},
+      {{0x2c7cf000, 1, 0xc671706a, 1}, 2, 1, WTVER_D16, H3_FRAME_ERROR},
+      {{0x20b8933b, 1}, 1, 1, WTVER_D17, H3_FRAME_UNEXPECTED},
+      {{0x20b8933b, 1, 0xc671706a, 1}, 2, 1, WTVER_D17, H3_FRAME_UNEXPECTED},
+      {{0x20b8933b, 1, 0x2c7cf000, 1}, 2, 1, WTVER_D17, H3_FRAME_UNEXPECTED},
+      {{0x20b8933b, 1, 0x2c7cf000, 1, 0x2b603742, 1, 0xc671706a, 1},
+       4,
+       1,
+       WTVER_D17,
+       H3_FRAME_UNEXPECTED},
+      {{0x20b8933b, 2}, 1, 0, WTVER_D17, 0},
+      {{0x2c7cf000, 0}, 1, 0, WTVER_D16, 0},
+      {{0x20b8933b, 0x3fffffff}, 1, 0, WTVER_D17, 0}};
+  for (usz i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+    u8  d[128], draft = 0xff;
+    usz n = h3c_wtver_ctrl(d, &rows[i]);
+    CHECK(h3c_ctrl_draft(d, n, &draft) == rows[i].err);
+    CHECK(draft == rows[i].draft);
+  }
 }
 
 /* 9114-049/059/056/055/039/058/071/062/063: frames on the control stream. */
@@ -7890,10 +7953,14 @@ static void test_srvloop_h3ctrl_control_frames(void) {
                                 0x05, 0x0d, 0x01, 0x04};
   static const u8 mup[]      = {0x00, 0x04, 0x00, 0x0d, 0x01,
                                 0x04, 0x0d, 0x01, 0x05};
-  /* draft-ietf-webtrans-http3-15 4.3: WT_STREAM (0x41) off a request
-   * stream's first bytes is H3_FRAME_ERROR, not a skipped unknown type */
-  static const u8 wtsig[] = {0x00, 0x04, 0x00, 0x40, 0x41, 0x00};
-  CHECK(h3c_ctrl(wtsig, sizeof wtsig) == H3_FRAME_ERROR);
+  /* draft-ietf-webtrans-http3-17 4.3: WT_STREAM (0x41) off a request
+   * stream's first bytes is H3_FRAME_UNEXPECTED (empty SETTINGS selects
+   * -17), H3_FRAME_ERROR under -16 (0x2c7cf000=1); never a skipped type */
+  static const u8 wtsig[]   = {0x00, 0x04, 0x00, 0x40, 0x41, 0x00};
+  static const u8 wtsig16[] = {0x00, 0x04, 0x05, 0xac, 0x7c, 0xf0,
+                               0x00, 0x01, 0x40, 0x41, 0x00};
+  CHECK(h3c_ctrl(wtsig, sizeof wtsig) == H3_FRAME_UNEXPECTED);
+  CHECK(h3c_ctrl(wtsig16, sizeof wtsig16) == H3_FRAME_ERROR);
   CHECK(h3c_ctrl(ok, sizeof ok) == 0); /* SETTINGS + a grease frame */
   CHECK(h3c_ctrl(first, sizeof first) == H3_MISSING_SETTINGS);
   CHECK(h3c_ctrl(second, sizeof second) == H3_FRAME_UNEXPECTED);
@@ -9028,6 +9095,7 @@ void test_srvloop(void) {
   test_srvloop_confirm_cache_oversized();
   test_srvloop_init_rejects_long_cid();
   test_srvloop_h3ctrl_control_frames();
+  test_srvloop_h3ctrl_wt_draft_select();
   test_srvloop_h3ctrl_stream_creation();
   test_srvloop_h3ctrl_critical_close();
   test_srvloop_unexpected_hs_message_latches();

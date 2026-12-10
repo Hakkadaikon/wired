@@ -1,3 +1,4 @@
+#include "app/http3/core/h3settings/wtver.h"
 #include "app/http3/server/srvloop/srvloop_crit.h"
 #include "app/http3/server/srvrun/srvrun_impl.h"
 
@@ -108,13 +109,13 @@ static int srvrun_wt_rx_ok(int st) {
 
 /* RFC 9114 4.4 (9114-088): a frame other than DATA (or one an extension
  * permits) on the CONNECT stream is a connection error of type
- * H3_FRAME_UNEXPECTED; a WT_STREAM type one of H3_FRAME_ERROR
- * (draft-ietf-webtrans-http3-15 4.3). Every other st stays a session
+ * H3_FRAME_UNEXPECTED; a WT_STREAM type one of the selected draft's code
+ * (draft-ietf-webtrans-http3-17 4.3). Every other st stays a session
  * matter. Returns st. */
 static int srvrun_wt_rx_state(srvrun_conn* c, int st) {
-  static const u16 code[] = {
+  u16 code[] = {
       [BODYWIN_FRAME_UNEXPECTED] = H3_FRAME_UNEXPECTED,
-      [BODYWIN_WT_SIGNAL]        = H3_FRAME_ERROR,
+      [BODYWIN_WT_SIGNAL]        = wtver_signal_error(c->l.h3peer.wt_draft),
       [BODYWIN_ABORTED]          = 0};
   if (code[st]) {
     srvloop_h3_fail(&c->l, code[st]);

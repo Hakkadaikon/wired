@@ -30,6 +30,12 @@ typedef struct {
   /** RFC 9297 2.1.1: the client SETTINGS' SETTINGS_H3_DATAGRAM (0 until
    * received or when absent; a value over 1 is an H3_SETTINGS_ERROR). */
   u8 h3_datagram;
+  /** draft-ietf-webtrans-http3-17 7.1: the OR of the WTVER_SEEN_* bits the
+   * client's SETTINGS identifiers announced (values are ignored). */
+  u8 wt_seen;
+  /** draft-ietf-webtrans-http3-17 7.1: the WTVER_* draft selected from
+   * wt_seen, WTVER_UNSET until the client's SETTINGS frame was walked. */
+  u8 wt_draft;
 } srvloop_h3peer;
 
 #endif

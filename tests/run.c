@@ -565,6 +565,7 @@
 #include "app/http3/server/srvloop/dispatch_reassemble.c"
 #include "app/http3/server/srvloop/dispatch_route.c"
 #include "app/http3/server/srvloop/dispatch_route_note.c"
+#include "app/http3/server/srvloop/dispatch_route_body.c"
 #include "app/http3/server/srvloop/dispatch_wt.c"
 #include "app/http3/server/srvloop/send.c"
 #include "app/http3/server/srvloop/srvloop_sent.c"

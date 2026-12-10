@@ -1,3 +1,4 @@
+#include "app/http3/core/h3settings/wtver.h"
 #include "test.h"
 
 /* draft-ietf-webtrans-http3 rows pinned on the server's shipping path:
@@ -128,7 +129,75 @@ static void test_srvrun_wth3_priority_update_on_connect(void) {
   sr_net_close(&n);
 }
 
+/* draft-ietf-webtrans-http3-17 3.1 / 7.1 (ordering a): a CONNECT ahead of
+ * the client's SETTINGS is held; SETTINGS naming only the -15/-16
+ * codepoint then establish the session and latch -16. */
+static void test_srvrun_wth3_connect_before_settings_takes_draft(void) {
+  static const u64 d16[] = {0x2c7cf000, 1};
+  srvrun_conn*     c     = sr_sl_fixture_no_settings();
+  sr_sl_send_headers(c, 0, "CONNECT", 0);
+  CHECK(c->wt_active == 0 && c->wt_held_mask != 0);
+  sr_sl_send_settings_ids(c, d16, 1);
+  CHECK(c->wt_active == 1);
+  CHECK(c->l.h3peer.wt_draft == WTVER_D16);
+}
+
+/* From no SETTINGS, the client's SETTINGS of the n pairs in kv (none when
+ * n == 0), then HEADERS + a WT_STREAM (0x41) frame on request stream 0:
+ * the application close code; *draft is the latched draft. */
+static u16 wth3_signal_code(const u64* kv, usz n, u8* draft) {
+  static const u8 wt[]   = {0x40, 0x41, 0x00};
+  srvrun_conn*    c      = sr_sl_fixture_no_settings();
+  int             is_app = 0;
+  u16             code;
+  u8              pl[32];
+  wired_obuf      sob = obuf_of(pl, sizeof pl);
+  stream_frame    sf;
+  if (n) {
+    sr_sl_send_settings_ids(c, kv, n);
+  }
+  sf = (stream_frame){0, sr_sl_send_headers(c, 0, "PUT", 0), sizeof wt, wt, 1};
+  CHECK(appdata_stream_frame(&sf, &sob) == 1);
+  sr_sl_step(c, pl, sob.len);
+  CHECK(c->closing && g_sr_wt_handler_calls == 0);
+  code = (u16)sr_close_code(c, &is_app);
+  CHECK(is_app == 1);
+  *draft = c->l.h3peer.wt_draft;
+  *c     = (srvrun_conn){0};
+  return code;
+}
+
+/* draft-ietf-webtrans-http3-17 4.3 / 7.1 (ordering b): a misplaced
+ * WT_STREAM before any SETTINGS takes the -17 code; no draft is latched. */
+static void test_srvrun_wth3_signal_before_settings_unexpected(void) {
+  u8 draft = 0xff;
+  CHECK(wth3_signal_code(0, 0, &draft) == H3_FRAME_UNEXPECTED);
+  CHECK(draft == WTVER_UNSET);
+}
+
+/* draft-ietf-webtrans-http3-16 4.3 (ordering c): after SETTINGS naming
+ * 0x2c7cf000 the same violation is H3_FRAME_ERROR. */
+static void test_srvrun_wth3_signal_after_d16_settings_frame_error(void) {
+  static const u64 d16[] = {0x2c7cf000, 1};
+  u8               draft = 0;
+  CHECK(wth3_signal_code(d16, 1, &draft) == H3_FRAME_ERROR);
+  CHECK(draft == WTVER_D16);
+}
+
+/* draft-ietf-webtrans-http3-07 era (ordering d): after SETTINGS naming
+ * 0xc671706a the same violation is H3_FRAME_ERROR. */
+static void test_srvrun_wth3_signal_after_d07_settings_frame_error(void) {
+  static const u64 d07[] = {0xc671706a, 1};
+  u8               draft = 0;
+  CHECK(wth3_signal_code(d07, 1, &draft) == H3_FRAME_ERROR);
+  CHECK(draft == WTVER_D07);
+}
+
 void test_srvrun_wth3(void) {
+  test_srvrun_wth3_signal_before_settings_unexpected();
+  test_srvrun_wth3_signal_after_d16_settings_frame_error();
+  test_srvrun_wth3_signal_after_d07_settings_frame_error();
+  test_srvrun_wth3_connect_before_settings_takes_draft();
   test_srvrun_wth3_connect_past_goaway_rejected();
   test_srvrun_wth3_capsule_before_2xx_waits();
   test_srvrun_wth3_capsule_on_rejected_discarded();

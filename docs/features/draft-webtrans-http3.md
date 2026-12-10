@@ -198,6 +198,7 @@
   - test: `tests/app/srvloop_test.c` — `test_srvloop_wt_bidi_stream_reassembled`
 - [x] WTH3-035 (§4.3) WT_STREAM のシグナル値 (0x41) を、リクエストストリームのまさに先頭のバイト以外の場所で、HTTP/3 ストリームのフレーム型として受け取った場合、サーバーはそれを H3_FRAME_ERROR 型の接続エラーとして扱わなければならない。
   - note: デコードしたリクエストストリームのフレーム型(バッファー付きのパーサーと、ストリーミングされるボディのウィンドウ)で検査し、DATA のペイロードのバイトは検査しません(issue #212)。
+  - note: この行は -16 の規定です。エラーコードはクライアントの SETTINGS から選んだドラフトで決まり、-16 以前は H3_FRAME_ERROR、-17 と SETTINGS の受信前は H3_FRAME_UNEXPECTED です(`wtver_signal_error`)。テストのフィクスチャー(`sr_make_confirmed_conn`)は既定で -16 を選びます。
   - test: `tests/app/h3reqdrive_test.c` —
     `test_reqdrive_wt_signal_frame_after_headers`
   - test: `tests/app/body_window_test.c` —

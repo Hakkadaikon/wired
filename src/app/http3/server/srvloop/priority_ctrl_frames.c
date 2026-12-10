@@ -2,9 +2,11 @@
 #include "app/http3/core/h3/qpack_settings.h"
 #include "app/http3/core/h3/settings_check.h"
 #include "app/http3/core/h3/settings_dup.h"
+#include "app/http3/core/h3settings/wtver.h"
 #include "app/http3/server/srvloop/priority_ctrl_impl.h"
 
 static void ctrl_wt_initial_set(wired_srvloop* l, u64 id, u64 v);
+static void ctrl_wt_seen_set(wired_srvloop* l, u64 id);
 static void ctrl_field_section_set(wired_srvloop* l, u64 id, u64 v);
 static void ctrl_h3_datagram_set(wired_srvloop* l, u64 id, u64 v);
 static void ctrl_qpack_cap_set(wired_srvloop* l, u64 id, u64 v);
@@ -30,6 +32,12 @@ static void ctrl_wt_initial_set(wired_srvloop* l, u64 id, u64 v) {
       l->peer_wt_initial[i] = v;
     }
   }
+}
+
+/* draft-ietf-webtrans-http3-17 3.1 / 7.1: note which WebTransport draft the
+ * id names; its value "MUST" be ignored, so it is never looked at. */
+static void ctrl_wt_seen_set(wired_srvloop* l, u64 id) {
+  l->h3peer.wt_seen |= wtver_seen_bit(id);
 }
 
 /* RFC 9114 4.2.2: keep the peer's field-section limit (see
@@ -76,6 +84,7 @@ static usz ctrl_settings_walk(wired_srvloop* l, wired_span p) {
   while (varint_take(p, &off, &id) && varint_take(p, &off, &v)) {
     srvloop_ctrl_check(l, ctrl_setting_ok(&seen, id, v), H3_SETTINGS_ERROR);
     ctrl_wt_initial_set(l, id, v);
+    ctrl_wt_seen_set(l, id);
     ctrl_field_section_set(l, id, v);
     ctrl_h3_datagram_set(l, id, v);
     ctrl_qpack_cap_set(l, id, v);
@@ -84,10 +93,13 @@ static usz ctrl_settings_walk(wired_srvloop* l, wired_span p) {
   return done;
 }
 
-/* RFC 9114 7.1: a payload ending inside a pair is an H3_FRAME_ERROR. */
+/* RFC 9114 7.1: a payload ending inside a pair is an H3_FRAME_ERROR. Then
+ * latch the WebTransport draft the ids select (draft-ietf-webtrans-http3-17
+ * 7.1). */
 static void ctrl_on_settings(wired_srvloop* l, const h3_frame* f) {
   wired_span p = wired_span_of(f->payload, (usz)f->payload_len);
   srvloop_ctrl_check(l, ctrl_settings_walk(l, p) == p.n, H3_FRAME_ERROR);
+  l->h3peer.wt_draft = wtver_select(l->h3peer.wt_seen);
 }
 
 /* 1 iff f's payload is exactly one varint (RFC 9114 7.2.3/7.2.6/7.2.7). */
@@ -134,12 +146,15 @@ static void ctrl_on_max_push_id(wired_srvloop* l, const h3_frame* f) {
 
 /* RFC 9114 7.2.1/7.2.2/7.2.5/7.2.8: DATA, HEADERS, PUSH_PROMISE and the
  * HTTP/2-only types are H3_FRAME_UNEXPECTED on a control stream; WT_STREAM
- * (0x41) is H3_FRAME_ERROR anywhere but a request stream's first bytes
- * (draft-ietf-webtrans-http3-15 4.3); an unknown/grease type is ignored. */
+ * (0x41) anywhere but a request stream's first bytes takes the selected
+ * draft's code (draft-ietf-webtrans-http3-17 4.3: H3_FRAME_UNEXPECTED, -16
+ * and earlier: H3_FRAME_ERROR); an unknown/grease type is ignored. */
 static void ctrl_on_other(wired_srvloop* l, const h3_frame* f) {
   int ok = h3_frame_on_stream(f->type, H3_STREAM_KIND_CONTROL) &&
            h3_frame_recv_ok(f->type);
-  srvloop_ctrl_check(l, f->type != H3_STREAM_WEBTRANSPORT_BIDI, H3_FRAME_ERROR);
+  srvloop_ctrl_check(
+      l, f->type != H3_STREAM_WEBTRANSPORT_BIDI,
+      wtver_signal_error(l->h3peer.wt_draft));
   srvloop_ctrl_check(l, ok, H3_FRAME_UNEXPECTED);
 }
 

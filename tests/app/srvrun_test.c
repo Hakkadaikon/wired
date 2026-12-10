@@ -9,6 +9,7 @@
 #include "app/http3/core/h3/grease.h"
 #include "app/http3/core/h3conn/request.h"
 #include "app/http3/core/h3conn/response.h"
+#include "app/http3/core/h3settings/wtver.h"
 #include "app/http3/request/h3reqdrive/request_drive.h"
 #include "app/http3/request/h3reqdrive/request_drive_impl.h"
 #include "app/http3/request/h3resp/field_encode.h"
@@ -114,6 +115,10 @@ static void sr_make_confirmed_conn(
    * SETTINGS_H3_DATAGRAM to the required 1; a test of that gate overrides it
    * back to 0. */
   c->l.h3peer.h3_datagram = 1;
+  /* draft-ietf-webtrans-http3-17 7.1: those tests predate the per-connection
+   * draft latch and assert -16 codes, so default it to -16; a -17 test sets
+   * WTVER_D17 itself (sr_sl_fixture_no_settings resets it to unset). */
+  c->l.h3peer.wt_draft = WTVER_D16;
   /* WTH3-007: every existing test built through this fixture predates the
    * WT-required-transport-parameter cross-check and never advertises
    * max_datagram_frame_size in its ClientHello TP, so default it to a
@@ -28501,22 +28506,35 @@ static void test_srvrun_on_body_frame_unexpected(void) {
   CHECK(sr_close_code(c, &is_app) == H3_FRAME_UNEXPECTED && is_app == 1);
 }
 
-/* draft-ietf-webtrans-http3-15 4.3 (WTH3-035): a WT_STREAM (0x41) frame
- * type mid-body on the streaming path is H3_FRAME_ERROR. */
-static void test_srvrun_on_body_wt_signal_frame_error(void) {
+/* A WT_STREAM (0x41) frame type mid-body on the streaming path, on a
+ * connection that selected draft: closes with want. */
+static void sr_on_body_wt_signal(u8 draft, u16 want) {
   static u8    req[2 * SR_REQ_BUF_CAP];
-  srvrun_conn* c      = sr_body_fixture(0);
-  usz          n      = sr_big_req(req, sizeof req, 1, 10);
-  int          is_app = 0;
-  req[n++]            = 0x40; /* type 0x41, empty */
-  req[n++]            = 0x41;
-  req[n++]            = 0x00;
+  srvrun_conn* c       = sr_body_fixture(0);
+  usz          n       = sr_big_req(req, sizeof req, 1, 10);
+  int          is_app  = 0;
+  c->l.h3peer.wt_draft = draft;
+  req[n++]             = 0x40; /* type 0x41, empty */
+  req[n++]             = 0x41;
+  req[n++]             = 0x00;
   sr_body_send(c, req, n, 1);
   CHECK(g_sr_body.got_n == 10 && g_sr_body.fins == 0);
   CHECK(g_sr_wt_handler_calls == 0);
   CHECK(c->closing);
-  CHECK(sr_close_code(c, &is_app) == H3_FRAME_ERROR && is_app == 1);
+  CHECK(sr_close_code(c, &is_app) == want && is_app == 1);
   CHECK(sr_close_reason_is(c, "WT_STREAM signal after the first frame"));
+}
+
+/* draft-ietf-webtrans-http3-16 4.3 (WTH3-035): on a -16 connection that is
+ * H3_FRAME_ERROR. */
+static void test_srvrun_on_body_wt_signal_frame_error(void) {
+  sr_on_body_wt_signal(WTVER_D16, H3_FRAME_ERROR);
+}
+
+/* draft-ietf-webtrans-http3-17 4.3: on a -17 connection it is
+ * H3_FRAME_UNEXPECTED. */
+static void test_srvrun_on_body_wt_signal_frame_error_d17(void) {
+  sr_on_body_wt_signal(WTVER_D17, H3_FRAME_UNEXPECTED);
 }
 
 /* RFC 9114 4.1 (9114-005/007): a DATA frame after the trailer section on
@@ -28555,22 +28573,37 @@ static void test_srvrun_connect_stream_headers_closes(void) {
   CHECK(sr_close_code(c, &is_app) == H3_FRAME_UNEXPECTED && is_app == 1);
 }
 
-/* draft-ietf-webtrans-http3-15 4.3 (WTH3-035): a WT_STREAM (0x41) frame
- * type on an established CONNECT stream is a connection error of type
- * H3_FRAME_ERROR, not a session close. */
-static void test_srvrun_connect_stream_wt_signal_closes(void) {
-  srvrun_conn* c      = sr_sl_fixture();
-  int          is_app = 0;
-  usz          hlen   = sr_sl_send_headers(c, 0, "CONNECT", 0);
-  u8           sig[]  = {0x40, 0x41, 0x00};
-  u8           pl[64];
-  wired_obuf   sob = obuf_of(pl, sizeof pl);
-  stream_frame sf  = {0, hlen, sizeof sig, sig, 0};
+/* A WT_STREAM (0x41) frame type on an established CONNECT stream of a
+ * connection that selected draft: a connection error of type want, not a
+ * session close. */
+static void sr_connect_stream_wt_signal(u8 draft, u16 want) {
+  static const u8 sig[] = {0x40, 0x41, 0x00};
+  srvrun_conn*    c;
+  int             is_app = 0;
+  u8              pl[64];
+  wired_obuf      sob = obuf_of(pl, sizeof pl);
+  stream_frame    sf;
+  c                    = sr_sl_fixture();
+  c->l.h3peer.wt_draft = draft;
+  sf                   = (stream_frame){
+      0, sr_sl_send_headers(c, 0, "CONNECT", 0), sizeof sig, sig, 0};
   CHECK(c->wt_active == 1);
   CHECK(appdata_stream_frame(&sf, &sob) == 1);
   sr_sl_step(c, pl, sob.len);
   CHECK(c->closing);
-  CHECK(sr_close_code(c, &is_app) == H3_FRAME_ERROR && is_app == 1);
+  CHECK(sr_close_code(c, &is_app) == want && is_app == 1);
+}
+
+/* draft-ietf-webtrans-http3-16 4.3 (WTH3-035): on a -16 connection that is
+ * H3_FRAME_ERROR. */
+static void test_srvrun_connect_stream_wt_signal_closes(void) {
+  sr_connect_stream_wt_signal(WTVER_D16, H3_FRAME_ERROR);
+}
+
+/* draft-ietf-webtrans-http3-17 4.3: on a -17 connection it is
+ * H3_FRAME_UNEXPECTED. */
+static void test_srvrun_connect_stream_wt_signal_closes_d17(void) {
+  sr_connect_stream_wt_signal(WTVER_D17, H3_FRAME_UNEXPECTED);
 }
 
 /* sr_big_req(/, 10-byte body) with a content-length field of cl. */
@@ -29282,14 +29315,27 @@ static void test_srvrun_wt_connect_stream_with_session_not_redispatched(void) {
 }
 
 /* The client's control stream (RFC 9114 6.2.1, client uni stream 2): the
- * stream type 0x00 and an empty SETTINGS frame, as one client packet. */
-static void sr_sl_send_settings(srvrun_conn* c) {
-  static const u8 ctrl[] = {0x00, H3_FRAME_SETTINGS, 0x00};
-  u8              pl[64];
-  wired_obuf      sob = obuf_of(pl, sizeof pl);
-  stream_frame    sf  = {2, 0, sizeof ctrl, ctrl, 0};
+ * stream type 0x00 and a SETTINGS frame of the n (id, value) pairs in kv,
+ * as one client packet. */
+static void sr_sl_send_settings_ids(srvrun_conn* c, const u64* kv, usz n) {
+  u8           sp[64], ctrl[80], pl[128];
+  usz          len = 0;
+  wired_obuf   fob = obuf_of(ctrl + 1, sizeof ctrl - 1);
+  wired_obuf   sob = obuf_of(pl, sizeof pl);
+  stream_frame sf;
+  for (usz i = 0; i < 2 * n; i++) {
+    len += varint_encode(sp + len, kv[i]);
+  }
+  ctrl[0] = 0x00; /* control stream type */
+  CHECK(h3_frame_put(&fob, H3_FRAME_SETTINGS, wired_span_of(sp, len)) != 0);
+  sf = (stream_frame){2, 0, 1 + fob.len, ctrl, 0};
   CHECK(appdata_stream_frame(&sf, &sob) == 1);
   sr_sl_step(c, pl, sob.len);
+}
+
+/* The client's control stream with an empty SETTINGS frame. */
+static void sr_sl_send_settings(srvrun_conn* c) {
+  sr_sl_send_settings_ids(c, 0, 0);
 }
 
 /* The client's control stream carrying a SETTINGS frame that advertises
@@ -29297,22 +29343,10 @@ static void sr_sl_send_settings(srvrun_conn* c) {
  * http3-16 SS5.5.1-5.5.3). */
 static void sr_sl_send_wt_initial_settings(
     srvrun_conn* c, u64 uni, u64 bidi, u64 data) {
-  u8           sp[64], ctrl[80], pl[128];
-  usz          n   = 0;
-  wired_obuf   fob = obuf_of(ctrl + 1, sizeof ctrl - 1);
-  wired_obuf   sob = obuf_of(pl, sizeof pl);
-  stream_frame sf;
-  n += varint_encode(sp + n, H3_SETTINGS_WT_INITIAL_MAX_STREAMS_UNI);
-  n += varint_encode(sp + n, uni);
-  n += varint_encode(sp + n, H3_SETTINGS_WT_INITIAL_MAX_STREAMS_BIDI);
-  n += varint_encode(sp + n, bidi);
-  n += varint_encode(sp + n, H3_SETTINGS_WT_INITIAL_MAX_DATA);
-  n += varint_encode(sp + n, data);
-  ctrl[0] = 0x00; /* control stream type */
-  CHECK(h3_frame_put(&fob, H3_FRAME_SETTINGS, wired_span_of(sp, n)) != 0);
-  sf = (stream_frame){2, 0, 1 + fob.len, ctrl, 0};
-  CHECK(appdata_stream_frame(&sf, &sob) == 1);
-  sr_sl_step(c, pl, sob.len);
+  const u64 kv[6] = {H3_SETTINGS_WT_INITIAL_MAX_STREAMS_UNI,  uni,
+                     H3_SETTINGS_WT_INITIAL_MAX_STREAMS_BIDI, bidi,
+                     H3_SETTINGS_WT_INITIAL_MAX_DATA,         data};
+  sr_sl_send_settings_ids(c, kv, 3);
 }
 
 /* A session established after the client's SETTINGS advertised the WT
@@ -29566,6 +29600,7 @@ static void test_srvrun_wt_initial_limits_absent_stay_zero(void) {
 static srvrun_conn* sr_sl_fixture_no_settings(void) {
   srvrun_conn* c                 = sr_sl_fixture();
   c->l.h3peer.ctrl.settings_seen = 0;
+  c->l.h3peer.wt_draft           = WTVER_UNSET;
   return c;
 }
 
@@ -31349,23 +31384,39 @@ static void test_srvrun_body_bytes_like_wt_signal_served(void) {
   *c = (srvrun_conn){0};
 }
 
-/* draft-ietf-webtrans-http3-15 4.3 (WTH3-035): a frame of type WT_STREAM
- * (0x41) after the request's HEADERS is a connection error of type
- * H3_FRAME_ERROR; the request is never handed to the application. */
-static void test_srvrun_wt_signal_frame_after_headers_closes(void) {
-  static const u8 wt[]   = {0x40, 0x41, 0x00};
-  srvrun_conn*    c      = sr_sl_fixture();
+/* A frame of type WT_STREAM (0x41) after the request's HEADERS, on a
+ * connection that selected draft: a connection error of type want; the
+ * request is never handed to the application. */
+static void sr_wt_signal_after_headers(u8 draft, u16 want) {
+  static const u8 wt[] = {0x40, 0x41, 0x00};
+  srvrun_conn*    c;
   int             is_app = 0;
-  usz             hlen   = sr_sl_send_headers(c, 0, "PUT", 0);
+  usz             hlen;
   u8              pl[32];
   wired_obuf      sob = obuf_of(pl, sizeof pl);
-  stream_frame    sf  = {0, hlen, sizeof wt, wt, 1};
+  stream_frame    sf;
+  c                    = sr_sl_fixture();
+  c->l.h3peer.wt_draft = draft;
+  hlen                 = sr_sl_send_headers(c, 0, "PUT", 0);
+  sf                   = (stream_frame){0, hlen, sizeof wt, wt, 1};
   CHECK(appdata_stream_frame(&sf, &sob) == 1);
   sr_sl_step(c, pl, sob.len);
   CHECK(g_sr_wt_handler_calls == 0);
   CHECK(c->closing);
-  CHECK(sr_close_code(c, &is_app) == H3_FRAME_ERROR && is_app == 1);
+  CHECK(sr_close_code(c, &is_app) == want && is_app == 1);
   *c = (srvrun_conn){0};
+}
+
+/* draft-ietf-webtrans-http3-16 4.3 (WTH3-035): on a -16 connection that is
+ * H3_FRAME_ERROR. */
+static void test_srvrun_wt_signal_frame_after_headers_closes(void) {
+  sr_wt_signal_after_headers(WTVER_D16, H3_FRAME_ERROR);
+}
+
+/* draft-ietf-webtrans-http3-17 4.3: on a -17 connection it is
+ * H3_FRAME_UNEXPECTED. */
+static void test_srvrun_wt_signal_frame_after_headers_closes_d17(void) {
+  sr_wt_signal_after_headers(WTVER_D17, H3_FRAME_UNEXPECTED);
 }
 
 /* A request field section's pseudo-headers (method, :protocol when given)
@@ -33653,6 +33704,7 @@ void test_srvrun(void) {
   test_srvrun_on_body_data_after_trailer_closes();
   test_srvrun_connect_stream_headers_closes();
   test_srvrun_connect_stream_wt_signal_closes();
+  test_srvrun_connect_stream_wt_signal_closes_d17();
   test_srvrun_on_body_content_length();
   test_srvrun_handler_on_body_reaches_cfg();
   test_srvrun_stop_sending_wire_shape();
@@ -33718,7 +33770,9 @@ void test_srvrun(void) {
   test_srvrun_stop_and_reset_same_step();
   test_srvrun_body_bytes_like_wt_signal_served();
   test_srvrun_wt_signal_frame_after_headers_closes();
+  test_srvrun_wt_signal_frame_after_headers_closes_d17();
   test_srvrun_on_body_wt_signal_frame_error();
+  test_srvrun_on_body_wt_signal_frame_error_d17();
   test_srvrun_bad_static_index_closes_conn();
   test_srvrun_oversized_field_section_gets_431();
   test_srvrun_scratch_exact_fit_or_431();

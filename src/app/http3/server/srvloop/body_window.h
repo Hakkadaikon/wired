@@ -28,8 +28,8 @@ enum {
   BODYWIN_FRAME_ERROR,
   /** a frame type a request stream must not carry (RFC 9114 7.2) */
   BODYWIN_FRAME_UNEXPECTED,
-  /** a WT_STREAM (0x41) frame type past the stream's first bytes: an
-   * H3_FRAME_ERROR (draft-ietf-webtrans-http3-15 4.3) */
+  /** a WT_STREAM (0x41) frame type past the stream's first bytes; the code
+   * depends on the selected draft (draft-ietf-webtrans-http3-17 4.3) */
   BODYWIN_WT_SIGNAL,
   /** ended without fin, reported through wired_srvloop_on_body_abort */
   BODYWIN_ABORTED,
