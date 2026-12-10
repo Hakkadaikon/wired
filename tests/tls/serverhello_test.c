@@ -66,6 +66,7 @@ static void test_server_hello_wrong_type(void) {
   usz             w = build_sh(buf, sizeof(buf), pub);
   buf[0]            = 1; /* claim ClientHello */
   CHECK(tls_parse_server_hello(wired_span_of(buf, w), got, &sh) == 0);
+  CHECK(sh.alert == 10); /* unexpected_message */
 }
 
 static void test_server_hello_truncated(void) {
@@ -73,6 +74,7 @@ static void test_server_hello_truncated(void) {
   serverhello_out sh;
   usz             w = build_sh(buf, sizeof(buf), pub);
   CHECK(tls_parse_server_hello(wired_span_of(buf, w - 10), got, &sh) == 0);
+  CHECK(sh.alert == 50); /* decode_error */
 }
 
 /* RFC 9846 4.2.3/4.3.1 (Appendix E.1): a ServerHello without a
@@ -86,6 +88,7 @@ static void test_server_hello_rejects_missing_supported_versions(void) {
   buf[44]           = 0x00; /* supported_versions type -> pre_shared_key */
   buf[45]           = 0x29;
   CHECK(tls_parse_server_hello(wired_span_of(buf, w), got, &sh) == 0);
+  CHECK(sh.alert == 70); /* protocol_version */
 }
 
 /* RFC 9846 4.3.1 / E.1: a selected version other than 0x0304 MUST be
@@ -126,12 +129,28 @@ static void test_server_hello_rejects_downgrade_sentinel(void) {
   CHECK(tls_parse_server_hello(wired_span_of(buf, w), got, &sh) == 1);
 }
 
-/* The ServerHello build_sh made in buf, re-framed to a body of k bytes. */
-static int sh_parse_cut(u8* buf, usz k) {
+/* The ServerHello build_sh made in buf, re-framed to a body of k bytes;
+ * *alert receives the code of a refusal. */
+static int sh_parse_cut_alert(u8* buf, usz k, u8* alert) {
   u8              got[32];
-  serverhello_out sh;
+  serverhello_out sh = {0};
+  int             r;
   hs_finish(buf, 4 + k);
-  return tls_parse_server_hello(wired_span_of(buf, 4 + k), got, &sh);
+  r      = tls_parse_server_hello(wired_span_of(buf, 4 + k), got, &sh);
+  *alert = sh.alert;
+  return r;
+}
+
+static int sh_parse_cut(u8* buf, usz k) {
+  u8 alert;
+  return sh_parse_cut_alert(buf, k, &alert);
+}
+
+/* The alert a refused ServerHello of body length k reports (0xff if it was
+ * accepted). */
+static u8 sh_cut_alert(u8* buf, usz k) {
+  u8 alert;
+  return sh_parse_cut_alert(buf, k, &alert) ? 0xff : alert;
 }
 
 /* RFC 9846 4.2.3: a body ending inside random/session_id, inside
@@ -139,12 +158,15 @@ static int sh_parse_cut(u8* buf, usz k) {
  * that length claims is malformed; so is an extension overrunning the
  * block or a key_share naming an unknown group (4.2.8). */
 static void test_server_hello_malformed_framing(void) {
-  static const usz cuts[]  = {34, 36, 38, 40};
-  u8               pub[32] = {0}, buf[256];
+  /* a body ending right after legacy_compression_method (38) has no
+   * supported_versions: protocol_version, not a framing error */
+  static const usz cuts[]   = {34, 36, 38, 40};
+  static const u8  alerts[] = {50, 50, 70, 50};
+  u8               pub[32]  = {0}, buf[256];
   usz              w;
   for (usz i = 0; i < sizeof(cuts) / sizeof(cuts[0]); i++) {
     build_sh(buf, sizeof(buf), pub);
-    CHECK(sh_parse_cut(buf, cuts[i]) == 0);
+    CHECK(sh_cut_alert(buf, cuts[i]) == alerts[i]);
   }
   w = build_sh(buf, sizeof(buf), pub);
   CHECK(sh_parse_cut(buf, w - 4) == 1);
@@ -265,7 +287,163 @@ static void test_serverhello_versions_len(void) {
   CHECK(sh.alert == 50);
 }
 
+/* RFC 9846 4.3: there MUST NOT be more than one extension of the same type
+ * in a given extension block (illegal_parameter). */
+static void test_serverhello_dup_ext(void) {
+  static const u8 sv[6]   = {0x00, 0x2b, 0x00, 0x02, 0x03, 0x04};
+  static const u8 psk2[]  = {0x00, 0x29, 0x00, 0x02, 0x00, 0x00,
+                             0x00, 0x29, 0x00, 0x02, 0x00, 0x00};
+  u8              pub[32] = {0}, buf[256], ks[40];
+  serverhello_out sh;
+  usz             w = build_sh(buf, sizeof(buf), pub);
+  CHECK(sh_parse_appended(buf, w, wired_span_of(sv, 6), &sh) == 0);
+  CHECK(sh.alert == 47);
+  w = build_sh(buf, sizeof(buf), pub);
+  bytes_memcpy(ks, buf + 50, 40);
+  CHECK(sh_parse_appended(buf, w, wired_span_of(ks, 40), &sh) == 0);
+  CHECK(sh.alert == 47);
+  w = build_sh(buf, sizeof(buf), pub);
+  CHECK(sh_parse_appended(buf, w, wired_span_of(psk2, 12), &sh) == 0);
+  CHECK(sh.alert == 47);
+}
+
+/* RFC 9846 4.3: an extension the client recognizes but that is not
+ * specified for the ServerHello is illegal_parameter (47); one it does not
+ * recognize stays unsupported_extension (110). */
+static void test_serverhello_misplaced_ext(void) {
+  static const u8 types[] = {0, 10, 13, 16, 42, 44, 45, 50, 57};
+  static const u8 reneg[] = {0xff, 0x01, 0x00, 0x00};
+  u8              pub[32] = {0}, buf[256], x[4] = {0};
+  serverhello_out sh;
+  usz             w;
+  for (usz i = 0; i < sizeof(types); i++) {
+    w    = build_sh(buf, sizeof(buf), pub);
+    x[1] = types[i];
+    CHECK(sh_parse_appended(buf, w, wired_span_of(x, 4), &sh) == 0);
+    CHECK(sh.alert == 47);
+  }
+  w = build_sh(buf, sizeof(buf), pub);
+  CHECK(sh_parse_appended(buf, w, wired_span_of(reneg, 4), &sh) == 0);
+  CHECK(sh.alert == 110);
+}
+
+/* Grow the legacy_session_id_echo of the build_sh message (length w) in buf
+ * to sid zero bytes; returns the new message length. */
+static usz sh_with_sid(u8* buf, usz w, u8 sid) {
+  for (usz i = w; i > 39; i--) {
+    buf[i - 1 + sid] = buf[i - 1];
+  }
+  for (usz i = 0; i < sid; i++) {
+    buf[39 + i] = 0;
+  }
+  buf[38] = sid;
+  hs_finish(buf, w + sid);
+  return w + sid;
+}
+
+/* RFC 9846 6: a message that cannot be parsed is decode_error (50): a
+ * handshake length past the buffer, a body too short for the fixed prefix,
+ * legacy_session_id_echo<0..32> longer than 32 (4.2.3), an extensions
+ * length past the body. */
+static void test_serverhello_framing_is_decode_error(void) {
+  u8              pub[32] = {0}, got[32], buf[256];
+  serverhello_out sh;
+  usz             w = build_sh(buf, sizeof(buf), pub);
+  buf[3]++; /* handshake length one past the buffer */
+  CHECK(tls_parse_server_hello(wired_span_of(buf, w), got, &sh) == 0);
+  CHECK(sh.alert == 50);
+  build_sh(buf, sizeof(buf), pub);
+  CHECK(sh_cut_alert(buf, 34) == 50);
+  w = sh_with_sid(buf, build_sh(buf, sizeof(buf), pub), 32);
+  CHECK(tls_parse_server_hello(wired_span_of(buf, w), got, &sh) == 1);
+  w = sh_with_sid(buf, build_sh(buf, sizeof(buf), pub), 33);
+  CHECK(tls_parse_server_hello(wired_span_of(buf, w), got, &sh) == 0);
+  CHECK(sh.alert == 50);
+  w       = build_sh(buf, sizeof(buf), pub);
+  buf[38] = 0xff;
+  CHECK(tls_parse_server_hello(wired_span_of(buf, w), got, &sh) == 0);
+  CHECK(sh.alert == 50);
+  w = build_sh(buf, sizeof(buf), pub);
+  buf[43]++;
+  CHECK(tls_parse_server_hello(wired_span_of(buf, w), got, &sh) == 0);
+  CHECK(sh.alert == 50);
+}
+
+/* The build_sh message in buf with its extensions block replaced by the n
+ * bytes at buf[from]; returns the alert of the refusal. */
+static u8 sh_block_alert(u8* buf, usz from, usz n) {
+  for (usz i = 0; i < n; i++) {
+    buf[44 + i] = buf[from + i];
+  }
+  buf[42] = 0;
+  buf[43] = (u8)n;
+  return sh_cut_alert(buf, 40 + n);
+}
+
+/* RFC 9846 4.3.1 / E.1: a ServerHello without supported_versions selects
+ * TLS 1.2 or below, which this client does not support: protocol_version
+ * (70), whatever else the block holds. 4.2.3: with the downgrade sentinel
+ * in random it is illegal_parameter (47). */
+static void test_serverhello_no_versions(void) {
+  static const u8 reneg[5] = {0xff, 0x01, 0x00, 0x01, 0x00};
+  u8              pub[32]  = {0}, buf[256];
+  build_sh(buf, sizeof(buf), pub);
+  CHECK(sh_cut_alert(buf, 38) == 70); /* no extensions block at all */
+  bytes_memcpy(buf + 30, "DOWNGRD\x01", 8);
+  CHECK(sh_cut_alert(buf, 38) == 47);
+  buf[37] = 0;
+  CHECK(sh_cut_alert(buf, 38) == 47);
+  build_sh(buf, sizeof(buf), pub);
+  CHECK(sh_block_alert(buf, 50, 40) == 70); /* key_share only */
+  build_sh(buf, sizeof(buf), pub);
+  bytes_memcpy(buf + 100, reneg, 5);
+  CHECK(sh_block_alert(buf, 100, 5) == 70); /* not 110 */
+}
+
+/* RFC 9846 6.2: a TLS 1.3 ServerHello without key_share is
+ * missing_extension (109). */
+static void test_serverhello_no_key_share(void) {
+  u8 pub[32] = {0}, buf[256];
+  build_sh(buf, sizeof(buf), pub);
+  CHECK(sh_block_alert(buf, 44, 6) == 109); /* supported_versions only */
+}
+
+/* RFC 9846 6.2: another handshake message where the ServerHello belongs is
+ * unexpected_message (10). */
+static void test_serverhello_wrong_type_alert(void) {
+  u8              pub[32] = {0}, got[32], buf[256];
+  serverhello_out sh;
+  usz             w = build_sh(buf, sizeof(buf), pub);
+  buf[0]            = 8; /* EncryptedExtensions */
+  CHECK(tls_parse_server_hello(wired_span_of(buf, w), got, &sh) == 0);
+  CHECK(sh.alert == 10);
+}
+
+/* RFC 9846 4.3.1: the version checks come before the rest of the
+ * ServerHello, so a bad legacy_version outranks an unknown extension (70,
+ * not 110); a selected_version other than 0x0304 is illegal_parameter. */
+static void test_serverhello_alert_precedence(void) {
+  static const u8 reneg[] = {0xff, 0x01, 0x00, 0x00};
+  u8              pub[32] = {0}, got[32], buf[256];
+  serverhello_out sh;
+  usz             w = build_sh(buf, sizeof(buf), pub);
+  buf[5]            = 0x02;
+  CHECK(sh_parse_appended(buf, w, wired_span_of(reneg, 4), &sh) == 0);
+  CHECK(sh.alert == 70);
+  w       = build_sh(buf, sizeof(buf), pub);
+  buf[49] = 0x03; /* selected_version 0x0303 */
+  CHECK(tls_parse_server_hello(wired_span_of(buf, w), got, &sh) == 0);
+  CHECK(sh.alert == 47);
+}
+
 void test_serverhello(void) {
+  test_serverhello_dup_ext();
+  test_serverhello_misplaced_ext();
+  test_serverhello_framing_is_decode_error();
+  test_serverhello_no_versions();
+  test_serverhello_no_key_share();
+  test_serverhello_wrong_type_alert();
+  test_serverhello_alert_precedence();
   test_serverhello_body_tail();
   test_serverhello_compression_nonzero();
   test_serverhello_unknown_ext();

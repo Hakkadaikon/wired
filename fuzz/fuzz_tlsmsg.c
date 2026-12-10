@@ -47,6 +47,7 @@
 #include "tls/handshake/core/tls/newsessionticket.c"
 #include "tls/handshake/core/tls/serverhello.c"
 #include "tls/handshake/core/tls/serverhello_ext.c"
+#include "tls/handshake/core/tls/serverhello_ver.c"
 #include "tls/handshake/core/tls/sni.c"
 #include "tls/keys/ticket/ticket.c"
 

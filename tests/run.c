@@ -65,6 +65,7 @@
 #include "crypto/asymmetric/rsa/mgf1.c"
 #include "tls/handshake/core/tls/serverhello.c"
 #include "tls/handshake/core/tls/serverhello_ext.c"
+#include "tls/handshake/core/tls/serverhello_ver.c"
 #include "tls/handshake/core/tls/clienthello.c"
 #include "tls/handshake/core/tls/ext_keyshare.c"
 #include "crypto/pki/encoding/x509/validity.c"

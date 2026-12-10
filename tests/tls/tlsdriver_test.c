@@ -182,10 +182,17 @@ static u64 tlsdriver_sh_appended_error(wired_span x, u8 ks_grow) {
 
 /* RFC 9846 4.3 / 6.2: this client never offers a PSK, so a ServerHello
  * pre_shared_key is unsupported_extension (110); trailing bytes, in the
- * block or inside key_share, are decode_error (50). */
+ * block or inside key_share, are decode_error (50); ALPN, which belongs in
+ * EncryptedExtensions, and a second supported_versions are
+ * illegal_parameter (47). */
 static void test_tlsdriver_sh_alerts(void) {
-  static const u8 psk[6] = {0x00, 0x29, 0x00, 0x02, 0x00, 0x00};
-  static const u8 z[2]   = {0, 0};
+  static const u8 psk[6]  = {0x00, 0x29, 0x00, 0x02, 0x00, 0x00};
+  static const u8 z[2]    = {0, 0};
+  static const u8 alpn[4] = {0x00, 0x10, 0x00, 0x00};
+  static const u8 sv[6]   = {0x00, 0x2b, 0x00, 0x02, 0x03, 0x04};
+  CHECK(
+      tlsdriver_sh_appended_error(wired_span_of(alpn, 4), 0) == err_crypto(47));
+  CHECK(tlsdriver_sh_appended_error(wired_span_of(sv, 6), 0) == err_crypto(47));
   CHECK(
       tlsdriver_sh_appended_error(wired_span_of(psk, 6), 0) == err_crypto(110));
   CHECK(tlsdriver_sh_appended_error(wired_span_of(z, 2), 0) == err_crypto(50));

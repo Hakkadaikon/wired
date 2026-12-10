@@ -10,11 +10,15 @@
  * selected TLS version (from supported_versions), and psk_selected = 1 when
  * a well-formed pre_shared_key (selected_identity, 2 bytes) was present.
  * alert is meaningful only when the parse returned 0: the AlertDescription
- * (RFC 9846 6) the client sends -- decode_error (50) for a malformed
- * extensions block or extension, or trailing bytes; protocol_version (70)
- * for a legacy_version other than 0x0303; unsupported_extension (110) for
- * an extension the client never offered; illegal_parameter (47) otherwise
- * (a truncated prefix included). */
+ * (RFC 9846 6) the client sends. Checked in this order: decode_error (50)
+ * for a message, prefix, extensions block or extension that does not parse;
+ * unexpected_message (10) for another message type; protocol_version (70)
+ * without supported_versions or for a legacy_version other than 0x0303;
+ * illegal_parameter (47) for a selected version other than TLS 1.3, a
+ * downgrade sentinel, a non-zero compression method, a second extension of
+ * one type, a recognized extension that belongs in another message, or a
+ * refused key_share; unsupported_extension (110) for any other extension;
+ * missing_extension (109) without key_share. */
 typedef struct {
   u16 cipher;
   u16 version;

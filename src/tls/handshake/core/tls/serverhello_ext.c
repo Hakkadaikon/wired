@@ -1,7 +1,11 @@
 #include "common/bytes/util/be.h"
+#include "tls/handshake/core/tls/alpn.h"
+#include "tls/handshake/core/tls/ext_algs.h"
 #include "tls/handshake/core/tls/ext_keyshare.h"
 #include "tls/handshake/core/tls/handshake.h"
 #include "tls/handshake/core/tls/serverhello_impl.h"
+#include "tls/handshake/core/tls/sni.h"
+#include "tls/handshake/core/tls/tpext.h"
 
 /* RFC 9846 4.3: the extensions block of a ServerHello. */
 
@@ -70,25 +74,68 @@ static const struct {
     {EXT_SUPPORTED_VERSIONS, sh_take_version},
     {EXT_PRE_SHARED_KEY, sh_take_psk},
 };
+#define SH_EXT_ROWS (sizeof sh_ext_tab / sizeof *sh_ext_tab)
 
-/* Take one extension (type t, data d) into f; trailing data in a known one
- * is decode_error (RFC 9846 4.3). Every other type is refused as an
- * extension the client never offered (unsupported_extension, RFC 9846 4.3 /
- * 6.2). shortcut: an extension the client did offer but that is not allowed
- * in a ServerHello (e.g. ALPN) also gets 110, where 4.3 asks for
- * illegal_parameter; the parser does not know what each client offered. */
-static int sh_ext(unsigned t, wired_span d, sh_fields* f) {
-  for (usz i = 0; i < sizeof sh_ext_tab / sizeof *sh_ext_tab; i++) {
-    if (sh_ext_tab[i].type == t) {
-      return sh_ext_tab[i].take(d, f);
+/* RFC 9846 4.3: the extensions this SDK recognizes but that are not
+ * specified for a ServerHello (they belong in the ClientHello,
+ * EncryptedExtensions, CertificateRequest or NewSessionTicket). */
+static const u16 sh_misplaced_tab[] = {
+    SNI_TYPE,
+    EXT_SUPPORTED_GROUPS,
+    EXT_SIGNATURE_ALGORITHMS,
+    ALPN_TYPE,
+    42, /* early_data */
+    44, /* cookie */
+    45, /* psk_key_exchange_modes */
+    EXT_SIGNATURE_ALGORITHMS_CERT,
+    TPEXT_TYPE,
+};
+
+/* The sh_ext_tab row of type t, or SH_EXT_ROWS. */
+static usz sh_row(unsigned t) {
+  usz i = 0;
+  while (i < SH_EXT_ROWS && sh_ext_tab[i].type != t) {
+    i++;
+  }
+  return i;
+}
+
+/* RFC 9846 4.3: a recognized extension not specified for this message is
+ * illegal_parameter (47); any other type is one the client never offered
+ * (unsupported_extension, 110, 6.2). */
+static u8 sh_other_alert(unsigned t) {
+  for (usz i = 0; i < sizeof sh_misplaced_tab / sizeof *sh_misplaced_tab; i++) {
+    if (sh_misplaced_tab[i] == t) {
+      return 47;
     }
   }
-  f->out->alert = 110;
+  return 110;
+}
+
+/* Take the extension of sh_ext_tab row i. RFC 9846 4.3: a second extension
+ * of one type in the block is illegal_parameter (47). */
+static int sh_known(usz i, wired_span d, sh_fields* f) {
+  u8 bit = (u8)(1u << i);
+  if (f->seen & bit) {
+    f->out->alert = 47;
+    return 0;
+  }
+  f->seen |= bit;
+  return sh_ext_tab[i].take(d, f);
+}
+
+/* Take one extension (type t, data d) into f; trailing data in a known one
+ * is decode_error (RFC 9846 4.3). */
+static int sh_ext(unsigned t, wired_span d, sh_fields* f) {
+  usz i = sh_row(t);
+  if (i < SH_EXT_ROWS) {
+    return sh_known(i, d, f);
+  }
+  f->out->alert = sh_other_alert(t);
   return 0;
 }
 
-/* The extension header at q fits block and so does its data. */
-static int sh_hdr(wired_span block, usz q, unsigned* t, usz* dlen) {
+int serverhello_ext_hdr(wired_span block, usz q, unsigned* t, usz* dlen) {
   if (q + 4 > block.n) {
     return 0;
   }
@@ -102,7 +149,7 @@ static int sh_hdr(wired_span block, usz q, unsigned* t, usz* dlen) {
 static usz sh_step(wired_span block, usz q, sh_fields* f) {
   unsigned t;
   usz      dlen;
-  if (!sh_hdr(block, q, &t, &dlen)) {
+  if (!serverhello_ext_hdr(block, q, &t, &dlen)) {
     f->out->alert = 50; /* overrun or a 1-3 byte tail: decode_error */
     return 0;
   }
@@ -112,14 +159,23 @@ static usz sh_step(wired_span block, usz q, sh_fields* f) {
   return q + 4 + dlen;
 }
 
+/* RFC 9846 6.2: a ServerHello without key_share is missing_extension. */
+static int sh_have_ks(sh_fields* f) {
+  if (!f->have_ks) {
+    f->out->alert = 109;
+  }
+  return f->have_ks;
+}
+
 int serverhello_walk(wired_span block, sh_fields* f) {
   usz q      = 0;
   f->have_ks = 0;
+  f->seen    = 0;
   while (q < block.n) {
     q = sh_step(block, q, f);
     if (q == 0) {
       return 0;
     }
   }
-  return f->have_ks;
+  return sh_have_ks(f);
 }
