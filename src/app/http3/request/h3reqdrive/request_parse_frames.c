@@ -9,7 +9,7 @@ static int after_headers_reject(h3req_order_state* s, u64 t);
 static int frames_step(
     wired_span h3, usz* off, h3req_order_state* s, wired_h3reqdrive_req* r);
 
-/* draft-ietf-webtrans-http3-15 4.3: WT_STREAM (0x41) is legal as a frame
+/* draft-ietf-webtrans-http3-17 4.3: WT_STREAM (0x41) is legal as a frame
  * type only as the very first bytes of a request stream (offset 0). */
 static int wt_signal_mid_stream(u64 t, usz off) {
   return t == H3_STREAM_WEBTRANSPORT_BIDI && off != 0;
@@ -18,8 +18,9 @@ static int wt_signal_mid_stream(u64 t, usz off) {
 /* The H3 error a frame of type t at stream offset off raises on a request
  * stream: 0 none, 1 H3_FRAME_UNEXPECTED (RFC 9114 7.2.3-7.2.8, 9114-057/
  * 060/067/069/073: a control-stream-only type, PUSH_PROMISE -- this SDK is
- * server-only -- or an HTTP/2-only reserved type), 2 H3_FRAME_ERROR (a
- * mid-stream WT_STREAM, WTH3-035). */
+ * server-only -- or an HTTP/2-only reserved type), 2 a mid-stream WT_STREAM
+ * (WTH3-035), whose code depends on the selected draft
+ * (draft-ietf-webtrans-http3-17 4.3, wtver_signal_error). */
 int h3reqdrive_frame_reject(u64 t, usz off) {
   if (wt_signal_mid_stream(t, off)) {
     return 2;
