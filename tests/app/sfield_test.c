@@ -82,7 +82,7 @@ static void test_sfield_empty_and_ws_only_input_yields_no_items(void) {
   sfield_iter_init(&it, wired_span_of(0, 0));
   CHECK(sfield_next_string(&it, &out) == 0);
 
-  sfield_iter_init(&it, sfield_span(" \t ", 3));
+  sfield_iter_init(&it, sfield_span("   ", 3));
   CHECK(sfield_next_string(&it, &out) == 0);
 }
 
@@ -301,6 +301,17 @@ static void test_sfield_list_syntax_strict(void) {
   CHECK(sfield_walk_is("\"a\",", "!"));
 }
 
+/* RFC 9651 4.2 step 2 discards leading SP only, so a leading HTAB reaches
+ * the list parser and is not an sf-string; between members and before the
+ * end HTAB is OWS (4.2.1 steps 2.2 and 2.5). */
+static void test_sfield_leading_htab_is_error(void) {
+  CHECK(sfield_walk_is("\t\"a\"", "!"));
+  CHECK(sfield_walk_is(" \t\"a\"", "!"));
+  CHECK(sfield_walk_is("\t", "!"));
+  CHECK(sfield_walk_is("  \"a\"", "a|$"));
+  CHECK(sfield_walk_is("\"a\"\t,\t\"b\"\t", "a|b|$"));
+}
+
 /* RFC 9218's Priority stays RFC 8941: no Date / Display String. */
 static void test_sfield_dict_rejects_9651_types(void) {
   sfield_iter it;
@@ -319,6 +330,7 @@ void test_sfield(void) {
   test_sfield_param_display_string_malformed();
   test_sfield_member_new_types_rejected();
   test_sfield_list_syntax_strict();
+  test_sfield_leading_htab_is_error();
   test_sfield_dict_rejects_9651_types();
   test_sfield_next_string_out_full();
   test_sfield_single_item();

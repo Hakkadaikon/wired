@@ -145,6 +145,7 @@
   - test: `tests/app/srvrun_test.c` —
     `test_srvrun_wt_negotiate_bad_syntax_no_header`,
     `test_srvrun_wt_negotiate_late_bad_member_no_header`
+  - test: `tests/app/sfield_test.c` — `test_sfield_leading_htab_is_error`
 - [x] WTH3-076 (§3.3) サーバーは、WT-Available-Protocols のリストの要素に付いたパラメーターをすべて無視しなければならない。
   - test: `tests/app/sfield_test.c` — `test_sfield_parameters_are_skipped`,
     `test_sfield_param_date`, `test_sfield_param_display_string`,

@@ -69,7 +69,9 @@ static int sfield_body(sfield_iter* it, wired_obuf* out) {
 
 /* 1 = opening DQUOTE consumed, 0 = end of list, -1 = not an sf-string. */
 static int sfield_open(sfield_iter* it) {
-  sfd_skip(it, " \t");
+  /* RFC 9651 4.2 step 2: only SP leads a field value; the OWS after a ","
+   * was consumed by sfd_after_member. */
+  sfd_skip(it, " ");
   if (it->off >= it->n) {
     return 0;
   }
