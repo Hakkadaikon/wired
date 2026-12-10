@@ -62,8 +62,7 @@ static void test_can_sign_certsign_unset(void) {
           wired_span_of(kut_tbs_digitalsig, sizeof(kut_tbs_digitalsig))) == 0);
 }
 
-/* Every bit in the encoded octet set (0..5), including keyCertSign among
- * others: permitted. */
+/* bit0..5 set, keyCertSign among others: permitted. */
 static void test_can_sign_certsign_among_others(void) {
   CHECK(
       x509_can_sign_certs(
@@ -336,6 +335,8 @@ static void test_ku_padding_bits(void) {
   CHECK(kut_ku_u(x509_can_sign_certs, 0, 0x07) == 1);
   CHECK(kut_ku_u(x509_can_sign_certs, 8, 0x04) == 0);
   CHECK(kut_ku_u(x509_can_sign_certs, 0xff, 0x04) == 0);
+  CHECK(kut_ku_u(x509_digital_signature_ok, 7, 0x80) == 1);
+  CHECK(kut_ku_u(x509_digital_signature_ok, 7, 0xc0) == 0);
   CHECK(kut_ku2(x509_can_sign_certs, 0x04, 0x80) == 1);
   CHECK(kut_ku2(x509_can_sign_certs, 0x04, 0xc0) == 0);
   CHECK(kut_ku2(x509_can_sign_certs, 0x04, 0x01) == 0);
