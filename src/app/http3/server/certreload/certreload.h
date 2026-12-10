@@ -46,7 +46,7 @@ typedef struct {
  * @param id        updated in place on success; left unmodified on failure
  * @return 1 on success; 0 if either file cannot be read, the PEM/DER is
  *   malformed, the chain has zero certificates, or the chain fails the
- *   chain policy (RFC 9846 4.5.1.2 / 4.4.3): the leaf's key must be the
+ *   chain policy (RFC 9846 4.5.1.2 / 4.5.2): the leaf's key must be the
  *   P-256 public key of key_path's private key (the server signs
  *   CertificateVerify with ecdsa_secp256r1_sha256 only; an RSA, P-384,
  *   Ed25519 or X25519/X448 leaf is refused) and a keyUsage it carries

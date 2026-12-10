@@ -35,7 +35,7 @@ static usz certreload_load_chain(
   return n;
 }
 
-/* certreload_load_chain, then RFC 9846 4.5.1.2 / 4.4.3: a chain chainpol_ok
+/* certreload_load_chain, then RFC 9846 4.5.1.2 / 4.5.2: a chain chainpol_ok
  * refuses, or whose leaf is not stage->priv's key (loaded first), counts as
  * no chain, so the reload fails before anything is committed. */
 static usz certreload_policy_chain(

@@ -25,7 +25,7 @@
  * (an unparseable certificate included). */
 int chainpol_ok(const wired_span* chain, usz n);
 
-/* RFC 9846 4.4.3: the server signs CertificateVerify with cert_seed (the
+/* RFC 9846 4.5.2: the server signs CertificateVerify with cert_seed (the
  * P-256 scalar), so the leaf chain[0] must carry cert_seed's public key.
  * Returns 1 when it does or n == 0 (no external chain: the self-signed
  * certificate is built from cert_seed), 0 when cert_seed is 0, the leaf is

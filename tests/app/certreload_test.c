@@ -388,7 +388,7 @@ static void test_certreload_sha1_chain_keeps_store(void) {
   crt_unlink(crt_sha1_path);
 }
 
-/* RFC 9846 4.4.3: a key.pem that is a valid P-256 key but not the leaf's
+/* RFC 9846 4.5.2: a key.pem that is a valid P-256 key but not the leaf's
  * (the server could never sign CertificateVerify for that leaf) is
  * refused, leaving id untouched; the leaf's own key loads. */
 static void test_certreload_mismatched_key_fails(void) {

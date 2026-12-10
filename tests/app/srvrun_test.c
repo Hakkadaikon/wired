@@ -3273,7 +3273,7 @@ static void test_srvrun_own_config_refuses_sha1_chain(void) {
   CHECK(idp->chain_count == 3);
 }
 
-/* RFC 9846 4.4.3: a chain whose leaf is not cert_seed's key (another
+/* RFC 9846 4.5.2: a chain whose leaf is not cert_seed's key (another
  * scalar, or none) is refused at load: no CertificateVerify could match. */
 static void test_srvrun_own_config_refuses_foreign_seed(void) {
   u8         other[32];
