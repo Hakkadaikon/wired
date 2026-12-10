@@ -157,6 +157,39 @@ draft-ietf-webtrans-http3-16 5.5 の初期値は、受信の表が保持でき�
 
 参照: `srvrun_wtfc_refused`(shortcut)、`srvrun_wtfc_pend_add`(shortcut)、`H3SETTINGS_WT_INIT_DATA_VALUE`
 
+### 1.15 SETTINGS より先に届いた位置違反の 0x41 は H3_FRAME_UNEXPECTED で閉じる
+
+影響: SETTINGS より先に、許されない位置で 0x41 の合図を送る -16 と draft-07 のクライアント。
+
+0x41 の合図が許されない位置に届いたときのエラーコードは、接続が選んだ版で決まる。クライアントの SETTINGS が届く前は版が決まっていないので、draft-ietf-webtrans-http3-17 4.3 の H3_FRAME_UNEXPECTED で接続を閉じる。
+
+-16 か draft-07 を選んだ接続では、同じ違反を H3_FRAME_ERROR で閉じる。SETTINGS の前では、これらのクライアントにも H3_FRAME_UNEXPECTED が届く。
+
+参照: `wtver_signal_error`、`test_srvrun_wth3_signal_before_settings_unexpected`
+
+### 1.16 WT のストリームのリセットに Reliable Size のオフセットを渡せない
+
+影響: 送ったデータの一部を届けたうえでストリームをリセットしたいアプリケーション。
+
+`wired_server_wt_stream_reset` が受け取るのはエラーコードだけである。draft-ietf-webtrans-http3-17 4.4 の Reliable Size に足すアプリケーションのオフセットは、常に 0 になる。
+
+| ストリーム | 送るフレーム |
+|---|---|
+| サーバーが開いたストリームで、相手が reset_stream_at を広告している | Reliable Size が WebTransport のヘッダーの大きさの RESET_STREAM_AT |
+| それ以外 | RESET_STREAM |
+
+参照: `srvrun_wt_reset_hdr`、`srvrun_wt_reset_at_ok`
+
+### 1.17 draft-17 の 0-RTT の緩和は使わない
+
+影響: SETTINGS_WT_INITIAL_* の値を下げたバイナリに入れ替える運用者。
+
+draft-ietf-webtrans-http3-17 3.2 は、サーバーが以前に送った値と比べずに 0-RTT を受け入れることを認めている(MAY)。サーバーはこれを使わず、どの版のクライアントにも、フロー制御の初期値を下げていないことを確かめる -16 の規則を当てる。0-RTT を受け入れる時点ではクライアントの SETTINGS が届いておらず、版が分からないためである。
+
+判定が比べる値は 1.14 にある。
+
+参照: `wt_flow_limits_compatible`、[draft-17 の台帳](../../features/draft-webtrans-http3-17.md) の対象外
+
 ## 2. HTTP/3 と QPACK
 
 QPACK は HTTP/3 のヘッダー圧縮である。最近送ったヘッダーの動的テーブルを持てて、そのテーブルは専用のエンコーダーストリームとデコーダーストリームで更新する。

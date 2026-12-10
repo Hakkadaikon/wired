@@ -98,10 +98,13 @@ flowchart TD
 
 ## 3. WebTransport
 
-CONNECT ストリームはカプセル(フロー制御の更新やセッションの終了などの、型の付いたメッセージ)も運ぶ。節番号は -16 と書いたものを除き draft-ietf-webtrans-http3-15 のものである。引用している規則は 2 つの版の間で変わっていない。
+CONNECT ストリームはカプセル(フロー制御の更新やセッションの終了などの、型の付いたメッセージ)も運ぶ。節番号は -16、-17 と書いたものを除き draft-ietf-webtrans-http3-15 のものである。-15 の節番号で引用している規則は -16 でも変わっていない。
+
+サーバーは SETTINGS_WT_ENABLED を -15 / -16 のコードポイント(0x2c7cf000)と -17 のコードポイント(0x20b8933b)の両方で広告する。版は接続ごとに 1 つで、クライアントの SETTINGS が届いたときに `wtver_select` で選ぶ。クライアントが 0x20b8933b を送っていれば -17 を選ぶ(-17 の 7.1)。要件ごとの状態は [draft-17 の台帳](../features/draft-webtrans-http3-17.md)にある。
 
 | 検査 | 内容 | テスト |
 |---|---|---|
+| 位置違反の合図 | WebTransport ストリームの合図(0x41)が許されない位置に届くと接続を閉じる。エラーコードは選んだ版で決まり、-17 では H3_FRAME_UNEXPECTED(-17 の 4.3)、-16 では H3_FRAME_ERROR(-16 の 4.3)である | `test_wtver_select_table`、`test_wtver_signal_error_by_draft`、`test_srvrun_wth3_peer_settings_select_d17`、`test_srvrun_wth3_signal_after_d16_settings_frame_error` |
 | フロー制御 | カプセルのデコードはフロー制御につながっている。複数のセッションが 1 つの QUIC 接続を共有するとき、セッションはフロー制御を強制する(5.1 MUST) | `test_srvrun_wt_session_sharing_enables_flow_control`、`test_srvrun_wt_rx_max_data_capsule_via_dispatch_unblocks_send` |
 | 未知・不正なカプセル | 未知のカプセルは読み飛ばす(RFC 9297 3.2)。不正な形か途中で切れたカプセルの body はセッションを閉じる(3.3)。上限を増やさないフロー制御のカプセルは WT_FLOW_CONTROL_ERROR でセッションを閉じる(-16 の 5.6.2 / 5.6.4) | `test_srvrun_wt_rx_unknown_capsule_via_dispatch_skipped`、`test_srvrun_wt_rx_truncated_capsule_via_dispatch_closes_session`、`test_srvrun_wt_nonincreasing_flow_control_capsule_closes_session` |
 | セッションの数 | `WT_CLOSE_SESSION` でセッションを終える。作成は接続ごとにレート制限する(1 秒のウィンドウあたり 10 セッション)。サーバー全体の上限が、すべての接続にわたる同時セッション数を抑える。セッション、ストリーム、データグラムの使用量のカウンターを公開する | `test_srvrun_wt_close_session_capsule_received`、`test_srvrun_connect_concurrency_limit_enforced`、`test_srvrun_wt_session_creation_rate_limited`、`test_srvrun_wt_usage_counters_exposed` |
