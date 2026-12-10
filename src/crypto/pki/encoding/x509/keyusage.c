@@ -21,14 +21,26 @@ static const u8 oid_ku[] = {0x55, 0x1d, 0x0f};
  * both asserted, so "not both" can sit in a forbid mask. */
 #define KEYUSAGE_BIT_EO_AND_DO 9
 
+/* X.690 8.6.2.2-3, 11.2.1. The unused-bits count is 0..7 (0 when there are
+ * no data octets) and, in DER, every unused bit of the last octet is zero.
+ * v has its count octet. */
+static int ku_unused_ok(wired_span v) {
+  u8 unused = v.p[0];
+  if (v.n == 1) {
+    return unused == 0;
+  }
+  return unused <= 7 && (v.p[v.n - 1] & ((1u << unused) - 1u)) == 0;
+}
+
 /* X.690 8.6. A DER BIT STRING value: a leading unused-bits count octet,
- * then the data octets. Well-formed needs at least that leading octet. */
-static int ku_bitstring_wf(wired_span v) { return v.n >= 1; }
+ * then the data octets, the padding as ku_unused_ok requires. */
+static int ku_bitstring_wf(wired_span v) { return v.n >= 1 && ku_unused_ok(v); }
 
 /* RFC 5280 4.2.1.3 / X.690 8.6. 1 if bit `pos` (MSB-first from the start of
- * the data octets, ignoring the unused-bits count octet) is set. A bit past
- * the encoded data is treated as absent (0), matching DER's convention that
- * trailing zero bits may be omitted. */
+ * the data octets, after the unused-bits count octet) is set. v passed
+ * ku_bitstring_wf, so a padding bit never reads as set. A bit past the
+ * encoded data is treated as absent (0), matching DER's convention that
+ * trailing zero bits are omitted. */
 static int ku_bit_set(wired_span v, usz pos) {
   usz byte_off = 1 + pos / 8;
   u8  mask     = (u8)(0x80 >> (pos % 8));

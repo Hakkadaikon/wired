@@ -8,14 +8,20 @@
   0x05, 0x00, 0x05, 0x00, 0x05, 0x00, 0x05, 0x00, 0x05, 0x00, 0x05, 0x00
 
 /* id-ce-keyUsage = 2.5.29.15, extnValue OCTET STRING wrapping a KeyUsage
- * BIT STRING whose single data octet is `bits` (unused-bits count 2, so
- * only bit0..bit5 -- digitalSignature..keyCertSign -- are meaningful). */
-#define KUT_EXT_KU(bits) \
-  0x30, 0x0b, 0x06, 0x03, 0x55, 0x1d, 0x0f, 0x04, 0x04, 0x03, 0x02, 0x02, (bits)
+ * BIT STRING whose single data octet is `bits` under an unused-bits count of
+ * `unused`. */
+#define KUT_EXT_KU_U(unused, bits)                                            \
+  0x30, 0x0b, 0x06, 0x03, 0x55, 0x1d, 0x0f, 0x04, 0x04, 0x03, 0x02, (unused), \
+      (bits)
+/* Unused-bits count 0: bit0..bit7 (digitalSignature..encipherOnly) are all
+ * data, so no fixture carries a set padding bit. */
+#define KUT_EXT_KU(bits) KUT_EXT_KU_U(0, bits)
 
 /* tbs = dummy6 ++ [3] { SEQUENCE { one keyUsage Extension } }. */
 #define KUT_TBS(bits) \
   0x30, 0x1d, KUT_DUMMY6, 0xa3, 0x0f, 0x30, 0x0d, KUT_EXT_KU(bits)
+#define KUT_TBS_U(unused, bits) \
+  0x30, 0x1d, KUT_DUMMY6, 0xa3, 0x0f, 0x30, 0x0d, KUT_EXT_KU_U(unused, bits)
 
 static const u8 kut_tbs_no_ext[]       = {0x30, 0x0c, KUT_DUMMY6};
 static const u8 kut_tbs_certsign[]     = {KUT_TBS(0x04)}; /* bit5 set */
@@ -310,7 +316,44 @@ static void test_ku_malformed_fails_closed(void) {
   CHECK(!kut_any_ok(wired_span_of(no_unused, sizeof no_unused)));
 }
 
+/* `fn` applied to a tbs whose one keyUsage data octet is `bits` under an
+ * unused-bits count of `unused`. */
+static int kut_ku_u(int (*fn)(wired_span), u8 unused, u8 bits) {
+  u8 t[] = {KUT_TBS_U(unused, bits)};
+  return fn(wired_span_of(t, sizeof(t)));
+}
+
+/* X.690 8.6.2.2 / 11.2.1: the unused-bits count is 0..7 and, in DER, each
+ * unused bit is zero. keyCertSign (bit5) rides in every octet here, so only
+ * the padding decides. Boundaries: the lowest and the highest padding bit of
+ * a count, counts 7 and 8, and decipherOnly's octet (count 7). */
+static void test_ku_padding_bits(void) {
+  CHECK(kut_ku_u(x509_can_sign_certs, 2, 0x04) == 1);
+  CHECK(kut_ku_u(x509_can_sign_certs, 2, 0x05) == 0);
+  CHECK(kut_ku_u(x509_can_sign_certs, 2, 0x06) == 0);
+  CHECK(kut_ku_u(x509_can_sign_certs, 1, 0x06) == 1);
+  CHECK(kut_ku_u(x509_can_sign_certs, 1, 0x05) == 0);
+  CHECK(kut_ku_u(x509_can_sign_certs, 0, 0x07) == 1);
+  CHECK(kut_ku_u(x509_can_sign_certs, 8, 0x04) == 0);
+  CHECK(kut_ku_u(x509_can_sign_certs, 0xff, 0x04) == 0);
+  CHECK(kut_ku2(x509_can_sign_certs, 0x04, 0x80) == 1);
+  CHECK(kut_ku2(x509_can_sign_certs, 0x04, 0xc0) == 0);
+  CHECK(kut_ku2(x509_can_sign_certs, 0x04, 0x01) == 0);
+}
+
+/* X.690 8.6.2.3: a BIT STRING with no data octets has unused-bits count 0,
+ * so 03 01 01 is malformed. No bit is set, so this fails closed with or
+ * without the count check; it pins that outcome. */
+static void test_ku_empty_bitstring_nonzero_unused(void) {
+  static const u8 tbs[] = {0x30, 0x1c, KUT_DUMMY6, 0xa3, 0x0e, 0x30, 0x0c,
+                           0x30, 0x0a, 0x06,       0x03, 0x55, 0x1d, 0x0f,
+                           0x04, 0x03, 0x03,       0x01, 0x01};
+  CHECK(!kut_any_ok(wired_span_of(tbs, sizeof tbs)));
+}
+
 void test_keyusage(void) {
+  test_ku_padding_bits();
+  test_ku_empty_bitstring_nonzero_unused();
   test_ku_malformed_fails_closed();
   test_ku_empty_bitstring_asserts_nothing();
   test_can_sign_no_extension();
