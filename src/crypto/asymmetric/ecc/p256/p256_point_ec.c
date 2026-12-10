@@ -1,3 +1,4 @@
+#include "common/bytes/util/bytes.h"
 #include "crypto/asymmetric/ecc/p256/p256_point_impl.h"
 
 /* r = k * p, constant-time Montgomery ladder over all 256 bits (leading zero
@@ -16,4 +17,7 @@ void ec_mul(ec_point* r, const u8 k[32], const ec_point* p) {
   }
   p256pt_jac_cswap(&r0, &r1, wired_arch_value_barrier((u64)0 - swap));
   p256pt_jac_to_affine(r, &r0);
+  /* RFC 9846 F.1: the ladder's k-dependent points */
+  bytes_wipe(&r0, sizeof r0);
+  bytes_wipe(&r1, sizeof r1);
 }

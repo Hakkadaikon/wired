@@ -67,6 +67,7 @@ int p256_ecdh(
   ec_mul(&shared, priv, &peer);
   p256_fp_to_be(out, shared.x); /* all-zero when infinity */
   ok = shared.inf ^ 1;
+  bytes_wipe(&shared, sizeof shared); /* RFC 9846 F.1: the shared point */
   p256_ct_public(&ok, sizeof ok); /* fails only for priv == 0 mod n: public */
   return ok;
 }

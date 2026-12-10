@@ -1,3 +1,4 @@
+#include "common/bytes/util/bytes.h"
 #include "tls/handshake/core/tls/x25519_impl.h"
 
 static void clamp(u8 e[32], const u8 scalar[32]);
@@ -33,6 +34,7 @@ void x25519_ladder(fe x2, fe z2, const u8 e[32], const fe x1) {
   x25519_fe_cswap(st.z2, st.z3, swap);
   x25519_fe_copy(x2, st.x2);
   x25519_fe_copy(z2, st.z2);
+  bytes_wipe(&st, sizeof st); /* RFC 9846 F.1: scalar-dependent state */
 }
 
 /* RFC 7748 6.1: a low-order point yields an all-zero shared secret. Detect it
@@ -62,6 +64,12 @@ int wired_x25519(
   x25519_fe_invert(zinv, z2);
   x25519_fe_mul(x2, x2, zinv);
   x25519_fe_tobytes(out, x2);
+  /* RFC 9846 F.1: the clamped scalar and the secret-derived field
+   * elements; out (the shared secret) is the caller's to wipe. */
+  bytes_wipe(e, sizeof e);
+  bytes_wipe64(x2, sizeof(fe));
+  bytes_wipe64(z2, sizeof(fe));
+  bytes_wipe64(zinv, sizeof(fe));
   return x25519_nonzero(out);
 }
 
