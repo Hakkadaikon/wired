@@ -153,7 +153,7 @@ wired はテーブルを起動時にまとめて確保する(`bss` で約 29 MB)
 ## 7. 脚注
 
 [^w-libc]: `src/**/*.c` はすべて `-ffreestanding -nostdlib` でビルドできる。[システムコール](../syscalls.md)を参照。
-[^w-tls]: [要件台帳 › RFC 8446](../features/rfc8446.md)。
+[^w-tls]: [要件台帳 › RFC 9846](../features/rfc9846.md)。
 [^w-h3]: [要件台帳 › RFC 9114](../features/rfc9114.md)。
 [^w-qpack]: [要件台帳 › RFC 9204](../features/rfc9204.md)。サーバーは動的テーブルの容量を 0 と通知し、エンコーダーは静的テーブルだけを使う。
 [^w-wt]: [要件台帳 › RFC 9220](../features/rfc9220.md)、[draft-webtrans-http3](../features/draft-webtrans-http3.md)。

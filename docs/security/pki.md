@@ -4,8 +4,8 @@
 
 | 項目 | 内容 |
 |---|---|
-| 目的 | 証明書チェーンの検証の順序と、X.509・DER のパースの検査を示す |
-| 読む人 | PKI のコードを変更する人、証明書の検証をレビューする人 |
+| 目的 | 証明書チェーンの検証の順序、X.509・DER のパースの検査、サーバーが提示する証明書の条件を示す |
+| 読む人 | PKI のコードを変更する人、証明書の検証をレビューする人、サーバーの証明書を用意する運用者 |
 | 前提文書 | [脅威モデル](threat-model.md) |
 | 関連文書 | [暗号](crypto.md)、[機能がないために該当しない脆弱性](feature-gaps.md) |
 
@@ -68,7 +68,44 @@ flowchart TD
 |---|---|
 | サーバー | SDK はどちらの検査も行わない。呼び出し側が用意する |
 
-## 4. 既知の制限
+## 4. サーバーが提示する証明書
+
+### 4.1 既定の自己署名証明書
+
+チェーンを渡さない構成(`wired_server_init_in.chain_count` が 0)では、サーバーは `cert_seed` から P-256 の自己署名証明書を作って提示する。この証明書はサーバーをどの身元にも結び付けない(RFC 9846 F.9)。本番では、CA が発行したチェーンを読み込む。
+
+### 4.2 読み込むチェーンの条件
+
+運用者のチェーンは、読み込むときに `chainpol_ok` で次の条件を確かめる(RFC 9846 4.5.1.2)。
+
+| 対象 | 条件 |
+|---|---|
+| リーフの keyUsage | あれば digitalSignature を含む |
+| リーフの鍵 | 署名に使える鍵である。X25519 と X448 の鍵は拒否する |
+| 各証明書の署名 | SHA-256、SHA-384、SHA-512 を使う署名(ECDSA、RSA PKCS#1、RSASSA-PSS)か Ed25519 |
+| 末尾の自己発行の証明書(トラストアンカー) | 署名のアルゴリズムを問わない。SHA-1 の署名を受け付けるのはこの証明書だけである |
+
+拒否したときの動作は、読み込む経路で異なる。
+
+| 経路 | 拒否したときの動作 |
+|---|---|
+| `wired_server_run` の起動(`srvrun_own_config`) | `certificate chain refused: ` に下の理由を続けた行をログに出し、設定を受け付けない。ビルドの種類によらず出す |
+| SIGHUP による再読み込み(`wired_certreload_load`) | 0 を返し、読み込み済みのチェーンと鍵を使い続ける。`cert reload failed (bad file, or the chain was refused: ...), keeping previous identity` をログに出す |
+| サンプルの起動(`wired_certreload_load_or_selfsigned`) | `certreload: bad cert/key file, or the chain is refused: ` に下の理由を続けて終了する |
+
+ログに出す理由は `CHAINPOL_REFUSAL`(`chainpol.h`)の次の文である。
+
+```text
+the leaf key cannot sign (keyUsage without digitalSignature, or an X25519/X448 key), or a signature other than SHA-256/384/512 or Ed25519
+```
+
+テスト: `test_chainpol_refuses_leaf_ku`、`test_chainpol_refuses_agreement_leaf`、`test_chainpol_refuses_sha1`、`test_chainpol_anchor_exception`、`test_srvrun_own_config_refuses_sha1_chain`、`test_certreload_sha1_chain_keeps_store`。台帳は [rfc9846.md](../features/rfc9846.md) の 9846-153 である。
+
+### 4.3 `wired_server_init` に渡すチェーン
+
+`wired_server_init` はチェーンを検査しない。`wired_server_init_in.chain` を直接渡す呼び出し側は、4.2 の条件を満たすチェーンを渡す。`wired_server_run` と `wired_certreload_load` を通したチェーンは、4.2 の検査を受ける。
+
+## 5. 既知の制限
 
 - 失効確認は実装していない([脅威モデル](threat-model.md) の 3.1)。
 - URI SAN の名前制約は URI のパターン照合をせず、一律に拒否する(fail closed)。テスト: `test_ncsan_uri_excluded_with_uri_san_rejects`。

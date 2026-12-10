@@ -110,7 +110,7 @@ CLIENT_PARAMS=--ciphers=TLS_AES_256_GCM_SHA384 python3 run.py -s wired -c ngtcp2
 |---|---|---|---|---|
 | ngtcp2 | 合格 | 合格 | 合格 | `logs_2026-11-30_i320_ngtcp2_aes256` |
 
-3 テストケースとも、キャプチャをクライアントの keys.log で復号すると、ClientHello の cipher_suites は 0x1302 だけで、ServerHello も 0x1302 だった。handshake のキャプチャの ClientHello、ServerHello、サーバーのフライト、クライアントの Finished は `test_srvfin_ngtcp2_aes256_trace` に固定した。結果は [RFC 8446 の台帳](../features/rfc8446.md)の 8446-099 の行にある。
+3 テストケースとも、キャプチャをクライアントの keys.log で復号すると、ClientHello の cipher_suites は 0x1302 だけで、ServerHello も 0x1302 だった。handshake のキャプチャの ClientHello、ServerHello、サーバーのフライト、クライアントの Finished は `test_srvfin_ngtcp2_aes256_trace` に固定した。結果は [RFC 9846 の台帳](../features/rfc9846.md)の 9846-125 の行にある。
 
 ### 2.5 クライアント証明書を送る ngtcp2 クライアント
 
@@ -123,7 +123,7 @@ CLIENT_PARAMS=--ciphers=TLS_AES_256_GCM_SHA384 python3 run.py -s wired -c ngtcp2
 | required | なし(空の Certificate) | `certificate_required`(0x174) | `tasks/i322-cauth/runs/req_none` |
 | optional | なし(空の Certificate) | 未認証のまま 200 | `tasks/i322-cauth/runs/opt_none` |
 
-4 回とも、サーバーの 1-RTT パケットに CRYPTO フレームはなく、CertificateRequest はハンドシェイクのフライトの 1 つだけだった。各接続の ClientHello、ServerHello、サーバーのフライト、クライアントの Certificate、CertificateVerify、Finished を `test_srvcauth_ngtcp2_trace` に固定した。サーバーの x25519 の一時秘密鍵も固定した。この鍵は、ハーネスが乱数を引くたびにログへ出した値から取った。テストはサーバードライバーに ClientHello とこの鍵から ServerHello を作らせ、キャプチャと同じバイト列になることを確かめる。クライアントのハンドシェイクシークレットが keys.log と一致することも確かめる。そのうえで、Certificate と CertificateVerify、Finished の順にクライアントのフライトを通す。取り直しの手順は `tasks/i322-cauth/README.md` にある。結果は [RFC 8446 の台帳](../features/rfc8446.md)の 8446-135、136、138、139 と、[RFC 9001 の台帳](../features/rfc9001.md)の 9001-014 の行にある。
+4 回とも、サーバーの 1-RTT パケットに CRYPTO フレームはなく、CertificateRequest はハンドシェイクのフライトの 1 つだけだった。各接続の ClientHello、ServerHello、サーバーのフライト、クライアントの Certificate、CertificateVerify、Finished を `test_srvcauth_ngtcp2_trace` に固定した。サーバーの x25519 の一時秘密鍵も固定した。この鍵は、ハーネスが乱数を引くたびにログへ出した値から取った。テストはサーバードライバーに ClientHello とこの鍵から ServerHello を作らせ、キャプチャと同じバイト列になることを確かめる。クライアントのハンドシェイクシークレットが keys.log と一致することも確かめる。そのうえで、Certificate と CertificateVerify、Finished の順にクライアントのフライトを通す。取り直しの手順は `tasks/i322-cauth/README.md` にある。結果は [RFC 9846 の台帳](../features/rfc9846.md)の 9846-079、080、087、090 と、[RFC 9001 の台帳](../features/rfc9001.md)の 9001-014 の行にある。
 
 ### 2.6 HelloRetryRequest のあとで再開する ngtcp2 クライアント
 
@@ -147,7 +147,7 @@ ClientHello1、HelloRetryRequest、ClientHello2 とチケット鍵を `test_sdrv
 
 wolfSSL の psk_key_exchange_modes は psk_ke と psk_dhe_ke の両方で、サーバーは psk_dhe_ke を選んだ。psk_ke だけの ClientHello と、signature_algorithms のない再開の ClientHello は得られなかった。イメージの QUIC クライアントは wolfSSL の `wsslclient` と `wsslhqclient` だけで、どちらもこの 2 つを設定できない。
 
-イメージの OpenSSL は 3.0.13 で、QUIC のクライアントを持たない。取り直しの手順は `tasks/i319-psk/README.md` にある。結果は [RFC 8446 の台帳](../features/rfc8446.md)の 8446-114、005、041、104 の行にある。
+イメージの OpenSSL は 3.0.13 で、QUIC のクライアントを持たない。取り直しの手順は `tasks/i319-psk/README.md` にある。結果は [RFC 9846 の台帳](../features/rfc9846.md)の 9846-067、008、050、130 の行にある。
 
 ### 2.7 QPACK の動的テーブルを使う ngtcp2 クライアント
 

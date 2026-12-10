@@ -7,7 +7,7 @@
 | 目的 | TLS 1.3、証明書、暗号プリミティブの制限を示す |
 | 読む人 | `src/tls/` と `src/crypto/` を変更するコントリビューター、サーバーを本番に入れる人 |
 | 前提文書 | [既知の制限](README.md) |
-| 関連文書 | [BoringSSL のベクター](../boringssl-vectors.md)、[RFC 8446 の台帳](../../features/rfc8446.md) |
+| 関連文書 | [BoringSSL のベクター](../boringssl-vectors.md)、[RFC 9846 の台帳](../../features/rfc9846.md) |
 
 ## 1. TLS 1.3
 
@@ -55,7 +55,7 @@
 
 確認は 1 秒単位なので、窓を開いたのと同じ秒に前のインスタンスが発行したチケットは、起動前のものとして認識しない。同じ秒のうちに再起動したサーバーがこれに当たる。
 
-参照: `zerortt_seen_pre_start`(shortcut)、[rfc8446.md](../../features/rfc8446.md) 8446-123
+参照: `zerortt_seen_pre_start`(shortcut)、[rfc9846.md](../../features/rfc9846.md) 9846-122
 
 ### 1.5 暗号スイートの優先順位は AES-128-GCM、ChaCha20-Poly1305、AES-256-GCM
 
@@ -65,7 +65,7 @@ TLS 1.3 の AEAD スイートは 3 つともネゴシエートし、クライア
 
 `TLS_AES_256_GCM_SHA384` は、独立した相手との相互運用性テストの実行をまだ記録していない。CCM のスイートは断る。
 
-参照: `cipher.c`、[rfc8446.md](../../features/rfc8446.md) 8446-099
+参照: `cipher.c`、[rfc9846.md](../../features/rfc9846.md) 9846-125
 
 ### 1.6 クライアント認証を使うと再開が無効になり、チェーンの扱いが厳格になる
 
@@ -86,7 +86,7 @@ TLS 1.3 の AEAD スイートは 3 つともネゴシエートし、クライア
 
 それより大きいクライアントのチェーンは、CRYPTO_BUFFER_EXCEEDED(RFC 9000 7.5)か bad_certificate で接続を閉じる。
 
-参照: `server_cauth.c`、`server_feed.c`、[rfc8446.md](../../features/rfc8446.md) 8446-133..139
+参照: `server_cauth.c`、`server_feed.c`、[rfc9846.md](../../features/rfc9846.md) 9846-072、073、079、080、086、087、090
 
 ### 1.7 TLS の抜け
 
@@ -94,7 +94,7 @@ TLS 1.3 の AEAD スイートは 3 つともネゴシエートし、クライア
 
 OCSP/SCT、サーバーのチェーンを選ぶための `certificate_authorities`、FFDHE はなく、外部 PSK(「ext binder」)にも対応していない。
 
-参照: [rfc8446.md](../../features/rfc8446.md) の対象外
+参照: [rfc9846.md](../../features/rfc9846.md) の対象外
 
 ### 1.8 出荷していない TLS 拡張
 
@@ -121,6 +121,16 @@ max_fragment_length、client_certificate_url、trusted_ca_keys、truncated_hmac�
 NewSessionTicket は発行の時点ではなく、接続を受け入れた時点の鍵で封じる。受け入れから発行までの間に鍵が替わると、そのチケットを開けられる期間は 7200 秒短くなる。開けられなかったクライアントは完全なハンドシェイクに戻る。
 
 参照: `encode_tickets`(shortcut)、`keyring.h`
+
+### 1.11 鍵交換のグループはクライアントの supported_groups の順で選ぶ
+
+影響: 共通する最初のグループのキーシェアを ClientHello に入れないクライアント。
+
+サーバーは、クライアントの supported_groups に挙がった順に、自分が扱える最初のグループを選ぶ(RFC 9846 4.3.8)。そのグループのキーシェアが ClientHello になければ HelloRetryRequest を送るので、ハンドシェイクは 1 往復増える。HelloRetryRequest のあとの ClientHello では早期データを受け入れないので、その接続は 0-RTT を使えない。
+
+サーバーの X25519 の鍵ペアは接続ごとに新しく引く。ECDHE の共有シークレットは、ハンドシェイクを確認した時点で消す。
+
+参照: `tls_ext_groups_pick`、`sdrv_ch_group_share`、`test_sdrv_ch_group_preference_hrr`、`test_srvrun_boot_x25519_share_fresh_per_connection`、`test_server_ecdhe_wiped_on_confirm`、[rfc9846.md](../../features/rfc9846.md) 9846-150、058、022、104
 
 ## 2. 証明書
 

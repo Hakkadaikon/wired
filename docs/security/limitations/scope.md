@@ -22,7 +22,7 @@
 | MoQT の URI と名前の表示 | クライアント | `moqt://` の URI を解析して参照先を引くことや、SVCB/HTTPS の DNS レコードでの名前解決はクライアントの関心事で、実装していない。名前は生のバイト列として比べ、人が読む形に表示しない | MoQT の台帳 |
 | Object のエンドツーエンド暗号化(SFRAME / Secure Objects) | エンドツーエンドの暗号化が必要なアプリケーション | 外部の仕組みである | [draft-moq-transport-22.md](../../features/draft-moq-transport-22.md) |
 | 失効と PKI の運用 | 証明書を管理する運用者 | CRL、OCSP、CA の発行規則、ピン留め、参照識別子の組み立ては呼び出し側の方針である | [rfc5280.md](../../features/rfc5280.md)、[rfc9525.md](../../features/rfc9525.md) |
-| 古い TLS と QUIC が置き換える部分 | TLS 1.3 を使えないクライアント | TLS 1.2 以前は実装していない。QUIC の経路ではレコード層、KeyUpdate メッセージ、EndOfEarlyData、ミドルボックス互換モードを使わない。QUIC がこれらを置き換える。レコード層(`tlsrec`)は TCP 上の `wired_https_*` だけが使い、そこでも KeyUpdate を受け取ると失敗する([HTTPS クライアント 3.4](https-client.md#34-ハンドシェイク後のメッセージは-newsessionticket-だけを受け付ける)) | [rfc8446.md](../../features/rfc8446.md) |
+| 古い TLS と QUIC が置き換える部分 | TLS 1.3 を使えないクライアント | TLS 1.2 以前は実装していない。QUIC の経路ではレコード層、KeyUpdate メッセージ、EndOfEarlyData、ミドルボックス互換モードを使わない。QUIC がこれらを置き換える。TCP 上の `wired_https_*` が使うレコード層(`tlsrec`)はこの項目に含めず、台帳の対象とする。TCP のクライアントは KeyUpdate を受け取ると失敗する([HTTPS クライアント 3.4](https-client.md#34-ハンドシェイク後のメッセージは-newsessionticket-だけを受け付ける)) | [rfc9846.md](../../features/rfc9846.md) |
 
 MoQT について記録した、対象に戻す条件は次のとおりである。どれかが生じると、対応する対象外の項目が対象に戻る。
 
@@ -38,8 +38,8 @@ MoQT について記録した、対象に戻す条件は次のとおりである
 | 機能 | 理由 | 参照 |
 |---|---|---|
 | RFC 9002 の MAY の経験則 | MAY の項目で、必須ではない | [rfc9002.md](../../features/rfc9002.md) |
-| OCSP stapling | ブラウザーは stapling を求めず、must-staple の証明書もまれである。実装には ClientHello の拡張の解析、CertificateEntry の拡張、更新の仕組みが必要で、得られるものよりコストが大きい | [rfc8446.md](../../features/rfc8446.md)、[rfc6066.md](../../features/rfc6066.md) |
-| `certificate_authorities` による証明書の選択 | 複数の証明書チェーンを前提としているが、サーバーが出すチェーンは 1 つである | [rfc8446.md](../../features/rfc8446.md) |
+| OCSP stapling | ブラウザーは stapling を求めず、must-staple の証明書もまれである。実装には ClientHello の拡張の解析、CertificateEntry の拡張、更新の仕組みが必要で、得られるものよりコストが大きい | [rfc9846.md](../../features/rfc9846.md)、[rfc6066.md](../../features/rfc6066.md) |
+| `certificate_authorities` による証明書の選択 | 複数の証明書チェーンを前提としているが、サーバーが出すチェーンは 1 つである | [rfc9846.md](../../features/rfc9846.md) |
 | HTTP/3 のサーバープッシュ | ブラウザーがプッシュを削除した | [rfc9114.md](../../features/rfc9114.md) |
 | デコーダー側の QPACK のブロックされたストリーム | リクエストストリームを待たせる状態機械が必要になるのに、得られるのはリクエストヘッダーの数バイトである。セクションを失敗させれば足りる | [rfc9204.md](../../features/rfc9204.md) |
 | MoQT のエイリアスによる認可トークンのキャッシュ | セッションごとのメモリの上限と、認可の考え方を決める必要がある。使うクライアントが現れるまで先送りする | MoQT の台帳 |

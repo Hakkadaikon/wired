@@ -114,7 +114,15 @@ TLS 1.2 の ServerHello を受け取ると失敗する。
 
 NewSessionTicket は無視する。KeyUpdate を含むほかのメッセージを受け取ると失敗する。ハンドシェイク中の CertificateRequest も失敗になる。
 
-参照: `tlsc_stages`
+アラートの扱いは次のとおりである(RFC 9846 6.1)。
+
+| 受け取るもの | 動作 |
+|---|---|
+| ハンドシェイクの完了後の保護された user_canceled | 失敗にせず、close_notify を受け取るまで読み続ける。close_notify が来なければ、リクエストの期限(`wired_https_opt.timeout_ms`)で `WIRED_HTTPS_E_TIMEOUT` になる |
+| ハンドシェイク中の user_canceled | 失敗になる |
+| close_notify のあとのレコード | 無視する |
+
+参照: `tlsc_stages`、`tlsc_user_canceled`、`test_tlsc_keyupdate_fails`、`test_tlsc_user_canceled_table`、`test_https_user_canceled_then_timeout`、[rfc9846.md](../../features/rfc9846.md) 9846-165、166
 
 ### 3.5 証明書チェーンは 10 枚、フライトは `TLSC_MSGBUF_CAP` まで
 
@@ -129,6 +137,30 @@ NewSessionTicket は無視する。KeyUpdate を含むほかのメッセージ�
 影響: 失効した証明書を拒みたい呼び出し側。
 
 CRL と OCSP は実装していない([対象外と予定なし](scope.md))。
+
+### 3.7 提示していない拡張はハンドシェイクの失敗になる
+
+影響: ClientHello で提示していない拡張を返すサーバー。
+
+ServerHello、EncryptedExtensions、Certificate のエントリが、クライアントの提示していない拡張を含むと、ハンドシェイクは失敗する(RFC 9846 4.3)。
+
+参照: `sh_ext`、`tlsc_ee_ok`、`test_tlsc_sh_9846_checks`、`test_tlsc_ee_allowed_only`、`test_tlsc_cert_entry_ext_refused`、[rfc9846.md](../../features/rfc9846.md) 9846-146
+
+### 3.8 1 つの鍵で封じるレコードは 2^24 個まで
+
+影響: 1 つの接続で 2^24 個を超えるレコードを送るリクエスト。
+
+クライアントは、1 つの書き込み鍵で封じるレコードを `TLSREC_SEAL_LIMIT`(2^24)個までにする。AES-128-GCM の上限は 2^24.5 個である(RFC 9846 5.5)。クライアントは鍵を更新しないので、上限に達するとリクエストは失敗する。
+
+参照: `tlsrec_seal`、`test_tlsrec_seal_limit`、[rfc9846.md](../../features/rfc9846.md) 9846-162
+
+### 3.9 中止するときにアラートを送らない
+
+影響: クライアントが中止した理由を、受け取ったアラートで知りたいサーバー。
+
+クライアントはアラートを送らない。ハンドシェイクや接続を中止するときも、close_notify も失敗の理由を示すアラートも送らない。
+
+参照: [rfc9846.md](../../features/rfc9846.md) 9846-155、167、168
 
 ## 4. HTTP/1.1 のレスポンス
 
