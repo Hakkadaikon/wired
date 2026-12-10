@@ -600,10 +600,11 @@ static void test_https_e2e_openssl_replay(void) {
   CHECK(httpst_r.body.n > 6 && httpst_r.body.p == httpst_body);
   CHECK(bytes_span_eq(wired_span_of(httpst_body, 6), httpst_s("<HTML>")));
   CHECK(httpst_r.fd == -1);
-  /* one ClientHello, one Finished, one GET: nothing queued twice */
+  /* one ClientHello, one Finished, one GET and the 24-byte answer to
+   * OpenSSL's close_notify (RFC 9846 6.1): nothing queued twice */
   CHECK(
-      httpst_r.tx_n ==
-      sizeof(tlsco_ch) + sizeof(tlsco_p256_cfin) + httpst_get_record_len());
+      httpst_r.tx_n == sizeof(tlsco_ch) + sizeof(tlsco_p256_cfin) +
+                           httpst_get_record_len() + 24);
   CHECK(httpst_zero((const u8*)&httpst_r.tls, sizeof(httpst_r.tls)));
   /* final: another step changes nothing */
   CHECK(wired_https_step(&httpst_r, 1) == WIRED_HTTPS_DONE);

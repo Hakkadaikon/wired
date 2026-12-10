@@ -19,8 +19,9 @@ static void tlsc_on_ccs(tlsc* c, wired_span body) {
 
 /* RFC 9846 6.1: close_notify after the handshake ends the stream. Any
  * other alert, or one during the handshake, is an error -- except the one
- * post-handshake user_canceled tlsc_user_canceled lets through. An alert
- * is never answered with one (RFC 9846 6.2: both sides close at once). */
+ * post-handshake user_canceled tlsc_user_canceled lets through. An error
+ * alert is never answered with one (RFC 9846 6.2: both sides close at
+ * once). */
 static int tlsc_closing(const tlsc* c, wired_span body) {
   return body.n == 2 && body.p[1] == TLSC_CLOSE_NOTIFY && c->stage == TLSC_DONE;
 }
@@ -39,8 +40,11 @@ static int tlsc_user_canceled(const tlsc* c, wired_span body) {
 }
 
 static void tlsc_on_alert(tlsc* c, wired_span body, tlsc_io* io) {
-  (void)io;
   if (tlsc_closing(c, body)) {
+    /* RFC 9846 6.1: answered with our own close_notify, once (tlsc_close
+     * sends none if the write side is shut) and without flushing pending
+     * data; no room in out: closed without it. */
+    tlsc_close(c, io->out);
     c->state = TLSC_CLOSED;
   } else if (tlsc_user_canceled(c, body)) {
     c->user_canceled = 1;
@@ -78,10 +82,20 @@ typedef void (*tlsc_content_fn)(tlsc* c, wired_span body, tlsc_io* io);
 static const tlsc_content_fn tlsc_contents[3] = {
     tlsc_on_alert, tlsc_on_hs, tlsc_on_app};
 
+/* The alert for a refused content type. RFC 9846 6.2: a received
+ * (authenticated) alert is never answered with one, also when it cuts
+ * into a split handshake message. */
+static u8 tlsc_refusal_alert(u8 type) {
+  if (type == TLSREC_ALERT) {
+    return TLSC_AL_NONE;
+  }
+  return TLSC_AL_UNEXPECTED_MESSAGE;
+}
+
 static void tlsc_content(tlsc* c, u8 type, wired_span body, tlsc_io* io) {
   usz k = (usz)type - TLSREC_ALERT;
   if (k >= 3 || !tlsc_split_ok(c, type)) {
-    tlsc_fail(c, TLSC_ERR, TLSC_AL_UNEXPECTED_MESSAGE);
+    tlsc_fail(c, TLSC_ERR, tlsc_refusal_alert(type));
     return;
   }
   tlsc_contents[k](c, body, io);

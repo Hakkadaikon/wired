@@ -857,6 +857,7 @@ static void test_tlsc_ee_sni_nonempty(void) {
 static void test_tlsc_split_msg_interleave(void) {
   static const u8 nst[8] = {4, 0, 0, 4, 0, 0, 0, 0};
   static const u8 cn[2]  = {1, 0};
+  static const u8 hf[2]  = {2, 40};
   static const u8 x[1]   = {'x'};
   static const u8 ccs[6] = {TLSREC_CCS, 3, 3, 0, 1, 1};
   u8         types[3]    = {TLSREC_HANDSHAKE, TLSREC_APPDATA, TLSREC_HANDSHAKE};
@@ -865,8 +866,17 @@ static void test_tlsc_split_msg_interleave(void) {
   wired_span ee;
   usz        n;
   CHECK(tlsct_after_open_n(types, c, 3, TLSCT_ALL) == TLSC_ERR);
-  CHECK(tlsct_ap_alert(10));
+  CHECK(tlsct_ap_alert(10)); /* application data mid-message */
+  /* RFC 9846 6.2: an authenticated alert there (close_notify, or a fatal
+   * one) fails too, but is never answered with an alert */
   types[1] = TLSREC_ALERT, c[1] = wired_span_of(cn, 2);
+  CHECK(tlsct_after_open_n(types, c, 3, TLSCT_ALL) == TLSC_ERR);
+  CHECK(tlsct_ap_silent() && tlsct_c.wr_shut == 0);
+  c[1] = wired_span_of(hf, 2);
+  CHECK(tlsct_after_open_n(types, c, 3, TLSCT_ALL) == TLSC_ERR);
+  CHECK(tlsct_ap_silent());
+  /* an unknown inner type mid-message keeps unexpected_message */
+  types[1] = 99, c[1] = wired_span_of(x, 1);
   CHECK(tlsct_after_open_n(types, c, 3, TLSCT_ALL) == TLSC_ERR);
   CHECK(tlsct_ap_alert(10));
   /* whole messages around them are fine */
@@ -1214,6 +1224,226 @@ static void test_tlsc_abort_alert_no_room(void) {
   CHECK(tlsct_out_alert(0, 0, 70));
 }
 
+/* ---- close_notify (RFC 9846 6.1) ---- */
+
+static const u8 tlsct_cn[2] = {1, 0}; /* warning, close_notify */
+
+/* The bytes tlsct_out[off..len) are exactly one 24-byte record that
+ * opens under the client application key at sequence seq as an alert
+ * {warning, close_notify} (clobbers tlsct_msgs). */
+static int tlsct_out_close(usz off, u64 seq) {
+  tlsrec_dir d;
+  u8         type = 0;
+  wired_span c    = {0};
+  usz        n    = tlsct_ob.len - off;
+  tlsct_ap("c ap traffic", &d);
+  d.seq = seq;
+  return n == 24 &&
+         tlsrec_open(&d, wired_mspan_of(tlsct_out + off, n), &type, &c) &&
+         type == TLSREC_ALERT && bytes_span_eq(c, wired_span_of(tlsct_cn, 2));
+}
+
+/* A fresh std client through the p256 handshake: 1 when it is open (out
+ * then holds the client Finished). */
+static int tlsct_opened(void) {
+  return tlsct_run(tlsco_p256_srv, sizeof(tlsco_p256_srv)) == TLSC_OPEN;
+}
+
+/* RFC 9846 6.1: tlsc_close sends close_notify at level warning under the
+ * current write key and leaves the read side alone. */
+static void test_tlsc_close_sends_warning(void) {
+  static const u8 x[1] = {'x'};
+  usz             fin  = sizeof(tlsco_p256_cfin);
+  CHECK(tlsct_opened());
+  CHECK(tlsc_seal(&tlsct_c, wired_span_of(x, 1), &tlsct_ob) == 5 + 1 + 1 + 16);
+  CHECK(tlsc_close(&tlsct_c, &tlsct_ob) == 24);
+  CHECK(tlsct_c.state == TLSC_OPEN && tlsct_c.wr_shut == 1);
+  CHECK(tlsct_out_close(fin + 23, 1));
+}
+
+/* RFC 9846 6.1, on OpenSSL's own bytes: its close_notify is answered
+ * with exactly one close_notify after the client Finished. */
+static void test_tlsc_close_notify_answered(void) {
+  CHECK(tlsct_opened());
+  CHECK(
+      tlsct_feed(tlsco_p256_post, sizeof(tlsco_p256_post), TLSCT_ALL) ==
+      TLSC_CLOSED);
+  CHECK(tlsct_ab.len > 1000);
+  CHECK(bytes_span_eq(
+      wired_span_of(tlsct_out, sizeof(tlsco_p256_cfin)),
+      wired_span_of(tlsco_p256_cfin, sizeof(tlsco_p256_cfin))));
+  CHECK(tlsct_out_close(sizeof(tlsco_p256_cfin), 0));
+}
+
+/* tlsc_close returns 0 and writes nothing, the row's precondition aside:
+ * use after close and close outside TLSC_OPEN (Review Focus 4). */
+static void test_tlsc_close_table(void) {
+  static const u8 hf[2] = {2, 40};
+  static const u8 x[1]  = {'x'};
+  usz             fin   = sizeof(tlsco_p256_cfin);
+  /* during the handshake (the ServerHello only) */
+  CHECK(tlsct_run(tlsco_p256_srv, 95) == TLSC_HANDSHAKE);
+  CHECK(tlsc_close(&tlsct_c, &tlsct_ob) == 0 && tlsct_ob.len == 0);
+  CHECK(tlsct_c.wr_shut == 0);
+  /* twice; and tlsc_seal after it */
+  CHECK(tlsct_opened());
+  CHECK(tlsc_close(&tlsct_c, &tlsct_ob) == 24);
+  CHECK(tlsc_close(&tlsct_c, &tlsct_ob) == 0 && tlsct_ob.len == fin + 24);
+  CHECK(tlsc_seal(&tlsct_c, wired_span_of(x, 1), &tlsct_ob) == 0);
+  CHECK(tlsct_ob.len == fin + 24);
+  /* after the server's close_notify (answered already) */
+  CHECK(
+      tlsct_after_open(TLSREC_ALERT, wired_span_of(tlsct_cn, 2)) ==
+      TLSC_CLOSED);
+  CHECK(tlsct_ob.len == fin + 24);
+  CHECK(tlsc_close(&tlsct_c, &tlsct_ob) == 0 && tlsct_ob.len == fin + 24);
+  /* after an abort (the peer's fatal alert: nothing was sent) */
+  CHECK(tlsct_after_open(TLSREC_ALERT, wired_span_of(hf, 2)) == TLSC_ERR);
+  CHECK(tlsc_close(&tlsct_c, &tlsct_ob) == 0 && tlsct_ap_silent());
+  /* the seal limit refuses the record: the write side stays open */
+  CHECK(tlsct_opened());
+  tlsct_c.wr.seq = TLSREC_SEAL_LIMIT;
+  CHECK(tlsc_close(&tlsct_c, &tlsct_ob) == 0 && tlsct_ap_silent());
+  CHECK(tlsct_c.wr_shut == 0);
+  /* 23 bytes free, one short of the record; then 24 */
+  CHECK(tlsct_opened());
+  tlsct_ob.cap = fin + 23;
+  CHECK(tlsc_close(&tlsct_c, &tlsct_ob) == 0 && tlsct_ap_silent());
+  CHECK(tlsct_c.wr_shut == 0);
+  tlsct_ob.cap = fin + 24;
+  CHECK(tlsc_close(&tlsct_c, &tlsct_ob) == 24 && tlsct_c.wr_shut == 1);
+  CHECK(tlsct_out_close(fin, 0));
+}
+
+/* After tlsc_close the read side goes on (RFC 9846 6.1) and nothing more
+ * is sent: no alert for an abort, no second close_notify (P1 / P2). */
+static void test_tlsc_close_then_read(void) {
+  static const u8  x[1] = {'x'};
+  static u8        rec[128];
+  const u8         t[2]  = {TLSREC_APPDATA, TLSREC_ALERT};
+  const wired_span cs[2] = {wired_span_of(x, 1), wired_span_of(tlsct_cn, 2)};
+  wired_obuf       rb    = {rec, sizeof(rec), 0};
+  usz              fin   = sizeof(tlsco_p256_cfin);
+  tlsrec_dir       d;
+  /* a record that aborts (a flipped tag) */
+  tlsct_ap("s ap traffic", &d);
+  CHECK(tlsrec_seal(&d, TLSREC_APPDATA, wired_span_of(x, 1), &rb) != 0);
+  rec[rb.len - 1] ^= 1;
+  CHECK(tlsct_opened());
+  CHECK(tlsc_close(&tlsct_c, &tlsct_ob) == 24);
+  CHECK(tlsct_feed(rec, rb.len, TLSCT_ALL) == TLSC_ERR);
+  CHECK(tlsct_ob.len == fin + 24);
+  /* the server's data, then its close_notify */
+  rb.len = 0;
+  tlsct_ap("s ap traffic", &d);
+  for (usz i = 0; i < 2; i++) {
+    CHECK(tlsrec_seal(&d, t[i], cs[i], &rb) != 0);
+  }
+  CHECK(tlsct_opened());
+  CHECK(tlsc_close(&tlsct_c, &tlsct_ob) == 24);
+  CHECK(tlsct_feed(rec, rb.len, TLSCT_ALL) == TLSC_CLOSED);
+  CHECK(tlsct_ab.len == 1 && tlsct_app[0] == 'x');
+  CHECK(tlsct_ob.len == fin + 24 && tlsct_out_close(fin, 0));
+}
+
+/* The server's close_notify while out is one byte short of the answer:
+ * the stream is closed all the same and nothing is written. */
+static void test_tlsc_close_notify_no_room(void) {
+  static u8  rec[64];
+  wired_obuf rb = {rec, sizeof(rec), 0};
+  tlsrec_dir d;
+  tlsct_ap("s ap traffic", &d);
+  CHECK(tlsrec_seal(&d, TLSREC_ALERT, wired_span_of(tlsct_cn, 2), &rb) != 0);
+  CHECK(tlsct_opened());
+  tlsct_ob.cap = tlsct_ob.len + 23;
+  CHECK(tlsct_feed(rec, rb.len, TLSCT_ALL) == TLSC_CLOSED);
+  CHECK(tlsct_ap_silent());
+  CHECK(tlsc_close(&tlsct_c, &tlsct_ob) == 0 && tlsct_ap_silent());
+}
+
+/* RFC 9846 6.2: abort sites no other test fixes by value. */
+static void test_tlsc_abort_rows_pinned(void) {
+  static const u8 early[6]      = {TLSREC_APPDATA, 3, 3, 0, 1, 0};
+  static const u8 badlist[8]    = {11, 0, 0, 4, 0, 0, 0, 5};
+  static const u8 empty_list[8] = {11, 0, 0, 4, 0, 0, 0, 0};
+  static const u8 x[1]          = {'x'};
+  static const u8 caps[2]       = {24, 57};
+  static u8       rec[64], sink[64];
+  u8              seed[64]    = {0};
+  u8              fin[4 + 33] = {20, 0, 0, 33};
+  wired_span      m[4];
+  wired_obuf      rb = {rec, sizeof(rec), 0}, sb = {sink, sizeof(sink), 0};
+  wired_obuf      small = {tlsct_out, sizeof(tlsco_ch) - 1, 0};
+  tlsrec_dir      d;
+  usz             n, ee, body;
+  /* a protected record before any key: plaintext unexpected_message */
+  CHECK(tlsct_run(early, 6) == TLSC_ERR);
+  CHECK(tlsct_out_alert(0, 0, 10));
+  /* Certificate: a list longer than the message, and an empty list */
+  tlsct_msgs_of(tlsco_p256_srv, sizeof(tlsco_p256_srv), tlsct_msgs);
+  CHECK(tlsct_run_cert(wired_span_of(badlist, 8)) == TLSC_ERR);
+  CHECK(tlsct_c.stage == TLSC_WAIT_CERT && tlsct_hs_alert(0, 50));
+  CHECK(tlsct_run_cert(wired_span_of(empty_list, 8)) == TLSC_ERR);
+  CHECK(tlsct_c.stage == TLSC_WAIT_CERT && tlsct_hs_alert(0, 50));
+  /* a Finished of 33 bytes: decode_error */
+  for (usz i = 0; i < 3; i++) {
+    m[i] = tlsct_msg(tlsct_msgs, i);
+  }
+  m[3] = wired_span_of(fin, sizeof(fin));
+  n    = tlsct_reseal(
+      tlsco_p256_srv, tlsct_ch(),
+      wired_span_of(tlsct_mix, tlsct_cat(m, 4, tlsct_mix)), TLSREC_PLAIN_MAX);
+  CHECK(tlsct_run(tlsct_flight, n) == TLSC_ERR);
+  CHECK(tlsct_c.stage == TLSC_WAIT_FIN && tlsct_hs_alert(0, 50));
+  /* the client Finished (58 bytes) does not fit out but the alert does:
+   * internal_error under the handshake key at sequence 0, no Finished */
+  for (usz i = 0; i < 2; i++) {
+    CHECK(tlsct_std());
+    tlsct_ob.cap = caps[i];
+    CHECK(
+        tlsct_feed(tlsco_p256_srv, sizeof(tlsco_p256_srv), TLSCT_ALL) ==
+        TLSC_ERR);
+    CHECK(tlsct_c.stage == TLSC_WAIT_FIN && tlsct_hs_alert(0, 80));
+  }
+  /* ClientHello with no room: nothing written, no alert owed */
+  CHECK(tlsct_std());
+  CHECK(!tlsc_start_seeded(
+      &tlsct_c,
+      &(tlsc_cfg){
+          &tlsct_cs, wired_span_of((const u8*)"nip05.test", 10), TLSCT_NOW},
+      seed, &small));
+  CHECK(tlsct_c.state == TLSC_ERR && tlsct_c.alert == TLSC_AL_NONE);
+  CHECK(tlsc_take(&tlsct_c, 0, &small, &tlsct_ab) == TLSC_ERR);
+  CHECK(small.len == 0);
+  /* an abort after two tlsc_seal: the alert is sealed at sequence 2 */
+  tlsct_ap("s ap traffic", &d);
+  CHECK(tlsrec_seal(&d, TLSREC_APPDATA, wired_span_of(x, 1), &rb) != 0);
+  rec[rb.len - 1] ^= 1;
+  CHECK(tlsct_opened());
+  CHECK(tlsc_seal(&tlsct_c, wired_span_of(x, 1), &sb) == 23);
+  CHECK(tlsc_seal(&tlsct_c, wired_span_of(x, 1), &sb) == 23);
+  CHECK(tlsct_feed(rec, rb.len, TLSCT_ALL) == TLSC_ERR);
+  tlsct_ap("c ap traffic", &d);
+  d.seq = 2;
+  CHECK(tlsct_out_alert(sizeof(tlsco_p256_cfin), &d, 20));
+  /* a handshake fragment past the end of the reassembly buffer, in a
+   * Certificate declared to fill it exactly: internal_error (the declared
+   * length alone, tlsc_msg_next, is test_tlsc_cert_split_across_records) */
+  tlsct_msgs_of(tlsco_p256_srv, sizeof(tlsco_p256_srv), tlsct_msgs);
+  ee   = tlsct_msg(tlsct_msgs, 0).n;
+  body = TLSC_MSGBUF_CAP - ee - 4;
+  bytes_memset(tlsct_msgs + ee, 0, TLSC_MSGBUF_CAP + 1 - ee);
+  tlsct_msgs[ee]     = 11;
+  tlsct_msgs[ee + 1] = (u8)(body >> 16);
+  tlsct_msgs[ee + 2] = (u8)(body >> 8);
+  tlsct_msgs[ee + 3] = (u8)body;
+  n                  = tlsct_reseal(
+      tlsco_p256_srv, tlsct_ch(),
+      wired_span_of(tlsct_msgs, TLSC_MSGBUF_CAP + 1), TLSREC_PLAIN_MAX);
+  CHECK(tlsct_run(tlsct_flight, n) == TLSC_ERR);
+  CHECK(tlsct_c.stage == TLSC_WAIT_CERT && tlsct_hs_alert(0, 80));
+}
+
 void test_tlsc(void) {
   test_tlsc_openssl_trace();
   test_tlsc_nst_ignored();
@@ -1248,4 +1478,10 @@ void test_tlsc(void) {
   test_tlsc_abort_alert_table();
   test_tlsc_abort_alert_once();
   test_tlsc_abort_alert_no_room();
+  test_tlsc_close_sends_warning();
+  test_tlsc_close_notify_answered();
+  test_tlsc_close_table();
+  test_tlsc_close_then_read();
+  test_tlsc_close_notify_no_room();
+  test_tlsc_abort_rows_pinned();
 }

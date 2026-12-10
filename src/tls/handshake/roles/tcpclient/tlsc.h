@@ -7,8 +7,10 @@
  * ServerHello, a CertificateRequest and a KeyUpdate end the connection
  * (shortcut: add them if a real server needs them). NewSessionTicket is
  * ignored, a middlebox ChangeCipherSpec before the server Finished is
- * dropped, close_notify ends the stream. An abort the peer caused sends
- * one fatal alert (RFC 9846 6.2). */
+ * dropped. The server's close_notify ends the stream and is answered
+ * with one; tlsc_close sends it first (RFC 9846 6.1; user_canceled is
+ * never sent). An abort the peer caused sends one fatal alert (RFC 9846
+ * 6.2). */
 
 #include "common/bytes/span/span.h"
 #include "common/platform/sys/syscall.h"
@@ -90,15 +92,25 @@ wired_mspan tlsc_room(tlsc* c);
 
 /* Process n bytes just written into tlsc_room: records to send (the
  * client Finished, 58 bytes; on an abort one alert, at most 24 bytes,
- * which the caller should still send before closing, RFC 9846 6.2) are
- * appended to out, application data to app; app needs TLSC_RX_CAP bytes
- * of room (a record that does not fit is a TLSC_ERR). Returns the
- * state. */
+ * which the caller should still send before closing, RFC 9846 6.2; on
+ * the server's close_notify our own, 24 bytes, unless tlsc_close sent it
+ * or out has no room, RFC 9846 6.1) are appended to out, application
+ * data to app; app needs TLSC_RX_CAP bytes of room (a record that does
+ * not fit is a TLSC_ERR). Returns the state. */
 int tlsc_take(tlsc* c, usz n, wired_obuf* out, wired_obuf* app);
 
 /* Seal application data (<= TLSREC_PLAIN_MAX) into one record appended
- * to out. Returns its length, or 0 unless the state is TLSC_OPEN or when
- * out has no room. */
+ * to out. Returns its length, or 0 unless the state is TLSC_OPEN and the
+ * write side is open (no tlsc_close yet) or when out has no room. */
 usz tlsc_seal(tlsc* c, wired_span pt, wired_obuf* out);
+
+/* RFC 9846 6.1: close the write side. Appends the alert {warning,
+ * close_notify} sealed under the current write key (24 bytes) and sets
+ * wr_shut. Returns the record length, or 0 (nothing written, wr_shut not
+ * set, so a later call with room still sends it) unless the state is
+ * TLSC_OPEN, the write side is still open, out has room and the seal is
+ * not refused. The read side is untouched: tlsc_take keeps delivering
+ * data until the server's close_notify. */
+usz tlsc_close(tlsc* c, wired_obuf* out);
 
 #endif

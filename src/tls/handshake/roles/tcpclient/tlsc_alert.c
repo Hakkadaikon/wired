@@ -55,3 +55,20 @@ void tlsc_alert_flush(tlsc* c, wired_obuf* out) {
   tlsc_alert_put(c, out);
   c->wr_shut = 1;
 }
+
+static int tlsc_wr_open(const tlsc* c) {
+  return c->state == TLSC_OPEN && !c->wr_shut;
+}
+
+/* RFC 9846 6.1: close_notify (0) at level warning (1), under the write
+ * key like every alert once keys exist (7.3). */
+usz tlsc_close(tlsc* c, wired_obuf* out) {
+  static const u8 body[2] = {1, 0};
+  usz             n;
+  if (!tlsc_wr_open(c)) {
+    return 0;
+  }
+  n          = tlsrec_seal(&c->wr, TLSREC_ALERT, wired_span_of(body, 2), out);
+  c->wr_shut = n != 0;
+  return n;
+}

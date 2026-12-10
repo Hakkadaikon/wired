@@ -93,7 +93,7 @@ int tlsc_take(tlsc* c, usz n, wired_obuf* out, wired_obuf* app) {
 }
 
 usz tlsc_seal(tlsc* c, wired_span pt, wired_obuf* out) {
-  if (c->state != TLSC_OPEN) {
+  if (c->state != TLSC_OPEN || c->wr_shut) { /* RFC 9846 6.1: after close */
     return 0;
   }
   return tlsrec_seal(&c->wr, TLSREC_APPDATA, pt, out);

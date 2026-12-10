@@ -201,5 +201,7 @@ int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     app.len = 0;
     tlsc_take(&fz_c, (usz)k, &out, &app);
   }
+  out.len = 0;
+  tlsc_close(&fz_c, &out);
   return 0;
 }
