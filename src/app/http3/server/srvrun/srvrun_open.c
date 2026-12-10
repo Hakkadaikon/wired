@@ -118,7 +118,7 @@ static int srvrun_wt_streams_blocked_owed(
   return sidx >= 0 && !wired_wt_session_stream_open_allowed(s, bidi);
 }
 
-/* The current WT_MAX_STREAMS limit for the given direction, straight off
+/* The WT_MAX_STREAMS send limit for the given direction, straight off
  * the session's own public field (session.h) -- shares the bidi ? ... : ...
  * choice so srvrun_wt_notify_streams_blocked's own branch count stays at
  * the CCN gate. */

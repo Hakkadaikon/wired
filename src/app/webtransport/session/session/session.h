@@ -190,7 +190,7 @@ int wired_wt_session_offer_stream(wired_wt_session* s, u64 stream_id);
 int wired_wt_session_offer_datagram(wired_wt_session* s, wired_span data);
 
 /** Record a WT_MAX_STREAMS value just received from the peer
- * (draft-ietf-webtrans-http3-16 SS5.6.2). WT_MAX_STREAMS capsules are
+ * (draft-ietf-webtrans-http3-17 SS5.6.2). WT_MAX_STREAMS capsules are
  * delivered in order on the session's connect stream, and Maximum Streams
  * is cumulative, so a value that does not increase the peer's last
  * advertised limit (peer_max_streams_*; same value or a decrease) is a
@@ -228,13 +228,13 @@ void wtsession_seed_streams(
  *   the session with WT_FLOW_CONTROL_ERROR) */
 int wtsession_streams_blocked_ok(u64 max_streams);
 
-/** draft-ietf-webtrans-http3-16 SS5.6.2: the ceiling every Maximum Streams
+/** draft-ietf-webtrans-http3-17 SS5.6.2: the ceiling every Maximum Streams
  * value is checked against (and a peer's initial value is clamped to). */
 #define WTSESSION_STREAMS_MAX (1ULL << 60)
 
 /** 1 iff opening one more stream of the given direction stays within the
  * peer's most recently advertised WT_MAX_STREAMS limit
- * (draft-ietf-webtrans-http3-16 SS5.6.2). A limit of 0 allows opening only
+ * (draft-ietf-webtrans-http3-17 SS5.6.2). A limit of 0 allows opening only
  * while flow control is not enabled (s->flow_control, SS5.1); once enabled,
  * 0 means 0. On 0 the caller must not open the stream (it is blocked until a
  * WT_MAX_STREAMS raises the limit), which is not an error.
