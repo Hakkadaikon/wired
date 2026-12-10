@@ -1,0 +1,41 @@
+webtransport-go	handshake	✓(H)	logs_2026-12-10T03:50:30
+webtransport-go	transfer-unidirectional-receive	✓(UR)	logs_2026-12-10T03:50:46
+webtransport-go	transfer-unidirectional-send	✓(US)	logs_2026-12-10T03:51:04
+webtransport-go	transfer-bidirectional-receive	✓(BR)	logs_2026-12-10T03:51:15
+webtransport-go	transfer-bidirectional-send	✓(BS)	logs_2026-12-10T03:51:33
+webtransport-go	transfer-datagram-receive	✓(DR)	logs_2026-12-10T03:51:43
+webtransport-go	transfer-datagram-send	✓(DS)	logs_2026-12-10T03:52:00
+ngtcp2	handshake	✓(H)	logs_2026-12-10T03:52:10
+ngtcp2	transfer-unidirectional-receive	✓(UR)	logs_2026-12-10T03:52:54
+ngtcp2	transfer-unidirectional-send	✓(US)	logs_2026-12-10T03:53:06
+ngtcp2	transfer-bidirectional-receive	✓(BR)	logs_2026-12-10T03:53:23
+ngtcp2	transfer-bidirectional-send	✓(BS)	logs_2026-12-10T03:53:34
+ngtcp2	transfer-datagram-receive	✓(DR)	logs_2026-12-10T03:53:51
+ngtcp2	transfer-datagram-send	✓(DS)	logs_2026-12-10T03:54:06
+flupke-webtransport	handshake	✓(H)	logs_2026-12-10T03:54:21
+flupke-webtransport	transfer-unidirectional-receive	✕(UR)	logs_2026-12-10T03:55:08
+flupke-webtransport	transfer-unidirectional-send	✕(US)	logs_2026-12-10T03:55:57
+flupke-webtransport	transfer-bidirectional-receive	✓(BR)	logs_2026-12-10T03:56:43
+flupke-webtransport	transfer-bidirectional-send	✓(BS)	logs_2026-12-10T03:57:01
+flupke-webtransport	transfer-datagram-receive	✓(DR)	logs_2026-12-10T03:57:18
+flupke-webtransport	transfer-datagram-send	✓(DS)	logs_2026-12-10T03:57:32
+flupke-webtransport	transfer-unidirectional-receive	✓(UR)	logs_2026-12-10T03:57:50	rerun1
+flupke-webtransport	transfer-unidirectional-send	✓(US)	logs_2026-12-10T03:58:07	rerun1
+flupke-webtransport	transfer-unidirectional-receive	✓(UR)	logs_2026-12-10T03:58:28	rerun2
+flupke-webtransport	transfer-unidirectional-send	✓(US)	logs_2026-12-10T03:58:46	rerun2
+flupke-webtransport	transfer-unidirectional-receive	✓(UR)	logs_2026-12-10T03:59:03	rerun3
+flupke-webtransport	transfer-unidirectional-send	✓(US)	logs_2026-12-10T03:59:20	rerun3
+firefox	handshake	✕(H)	logs_2026-12-10T03:59:44
+firefox	transfer-unidirectional-receive	✓(UR)	logs_2026-12-10T04:00:01
+firefox	transfer-unidirectional-send	✓(US)	logs_2026-12-10T04:00:38
+firefox	transfer-bidirectional-receive	✓(BR)	logs_2026-12-10T04:01:13
+firefox	transfer-bidirectional-send	✓(BS)	logs_2026-12-10T04:01:49
+firefox	transfer-datagram-receive	✓(DR)	logs_2026-12-10T04:02:24
+firefox	transfer-datagram-send	✓(DS)	logs_2026-12-10T04:02:52
+chrome	handshake	✕(H)	logs_2026-12-10T04:11:39
+chrome	transfer-unidirectional-receive	✕(UR)	logs_2026-12-10T04:11:49
+chrome	transfer-unidirectional-send	✕(US)	logs_2026-12-10T04:11:58
+chrome	transfer-bidirectional-receive	✕(BR)	logs_2026-12-10T04:12:07
+chrome	transfer-bidirectional-send	✕(BS)	logs_2026-12-10T04:12:15
+chrome	transfer-datagram-receive	✕(DR)	logs_2026-12-10T04:12:24
+chrome	transfer-datagram-send	✕(DS)	logs_2026-12-10T04:12:32

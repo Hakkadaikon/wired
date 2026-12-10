@@ -63,6 +63,8 @@ MoQT は [moq-interop-runner](https://github.com/englishm/moq-interop-runner) �
 
 CI の実行のあとに入れた修正は、同じ日にローカルのランナーで確かめた(2.2)。
 
+WebTransport と、MoQT の WebTransport 経由の最新の結果は、2026-12-10 のローカルの実行のものである(4 章、5.1)。
+
 ### 2.1 損失と破損のテストケースの揺れ
 
 `handshakeloss`(L1)と `handshakecorruption`(C1)は、実行ごとに不合格になるクライアントが変わる。ngtcp2 と msquic の不合格の原因は 6.1 に示す。ほかのクライアントの原因は確かめていない。3 回の CI 実行で不合格になったクライアントは次のとおりである。
@@ -308,22 +310,44 @@ moxygen は、公開されているイメージにリレーとランナー用の
 | `transfer-bidirectional-send` | 合格 | 受信したバイトをビットマップで記録する |
 | `transfer-datagram-send` | 合格 | `transfer-unidirectional-send` と同じ修正。2026-08-23 のローカルでの逐次再実行で webtransport-go に合格 |
 
-2026-11-17 の CI 実行のクライアント 5 種の結果は次のとおりである。
+### 4.1 クライアント 5 種の結果
 
-| クライアント | 合格 | 不合格 |
-|---|---|---|
-| flupke-webtransport | 7 | 0 |
-| ngtcp2 | 7 | 0 |
-| webtransport-go | 7 | 0 |
-| Firefox | 6 | 1(`handshake`) |
-| Chrome | 0 | 7 |
+2026-12-10 に、`0927b2dda` から作ったイメージでローカルの quic-interop-runner を実行した。テストケースごとに `run.py` を 1 回ずつ呼んだ。ログは 2.2 と同じディレクトリにある。
 
-Chrome と Firefox の不合格は、ローカルの再実行で次のように確かめた。
+| クライアント | 合格 | 不合格 | ログ |
+|---|---|---|---|
+| webtransport-go | 7 | 0 | `logs_2026-12-10T03:50:30` から `03:52:00` までの 7 個 |
+| ngtcp2 | 7 | 0 | `logs_2026-12-10T03:52:10` から `03:54:06` までの 7 個 |
+| flupke-webtransport | 7(うち 2 つは再実行で合格。4.2) | 0 | `logs_2026-12-10T03:54:21` から `03:59:20` までの 13 個 |
+| Firefox | 6 | 1(`handshake`) | `logs_2026-12-10T03:59:44` から `04:02:52` までの 7 個 |
+| Chrome | 0 | 7 | `logs_2026-12-10T04:11:39` から `04:12:32` までの 7 個 |
+
+Chrome と Firefox の不合格で観測したことは次のとおりである。
 
 | クライアント | 観測したこと | ログ |
 |---|---|---|
-| Chrome | クライアントのイメージの中で ChromeDriver(Chrome 146 向け)と Chrome(151.0.7922.47)の版が合わず、ブラウザーが起動しない。サーバーへの接続は始まらない | `logs_2026-11-17T08:31:12` |
-| Firefox | セッションは確立する。クライアントは選ばれたプロトコルを返さない(`session established, negotiated protocol: None`)。サーバーが `WT-Available-Protocols` を受け取ったかは確かめていない | `logs_2026-11-17T08:31:34` |
+| Chrome | クライアントのイメージの中で ChromeDriver(Chrome 146 向け)と Chrome(151)の版が合わず、ブラウザーが起動しない | `logs_2026-12-10T04:11:39` |
+| Firefox | クライアントは選ばれたプロトコルを返さない(`negotiated protocol: None`)。サーバーが `WT-Available-Protocols` を受け取ったかは確かめていない | `logs_2026-12-10T03:59:44` |
+
+### 4.2 flupke-webtransport の単方向ストリームの揺れ
+
+flupke-webtransport は、最初の実行で 2 つのテストケースが不合格になった。同じイメージで続けて 3 回ずつ再実行し、すべて合格した。不合格の原因は確かめていない。
+
+| テストケース | 最初の実行 | 再実行 |
+|---|---|---|
+| `transfer-unidirectional-receive` | 不合格。5 個のファイルのうち 2 個が届かず、クライアントがアイドルタイムアウトで終わった(`logs_2026-12-10T03:55:08`) | 3 回とも合格(`logs_2026-12-10T03:57:50`、`03:58:28`、`03:59:03`) |
+| `transfer-unidirectional-send` | 不合格。ファイル `envious-huge-queen` が届かなかった(`logs_2026-12-10T03:55:57`) | 3 回とも合格(`logs_2026-12-10T03:58:07`、`03:58:46`、`03:59:20`) |
+
+flupke-webtransport のイメージは 2026-11-28 のもので、2026-11-17 の CI 実行のものより新しい。CI 実行では 7 つとも 1 回で合格した。
+
+### 4.3 draft-16 と draft-17 の SETTINGS_WT_ENABLED
+
+サーバーは SETTINGS に、draft-16 のコードポイント `0x2c7cf000` と draft-17 のコードポイント `0x20b8933b` を両方載せる。クライアントのイメージを調べると、draft-17 のコードポイントを持つのは ngtcp2 だけである。webtransport-go、Chrome、flupke-webtransport は draft-16 だけを持ち、Firefox はどちらも持たない。
+
+| クライアント | 観測したこと | 証拠 |
+|---|---|---|
+| ngtcp2 | 制御ストリームの SETTINGS に両方のコードポイントを載せる。このバイト列を受けた wired は draft-17 を選ぶ | キャプチャ `logs_2026-12-10T03:52:10/wired_ngtcp2/handshake/sim/trace_node_left.pcap` をクライアントの keys.log で復号した。バイト列は `tests/app/wt17_peer_golden.h` に固定した。テストは `test_srvrun_wth3_peer_settings_select_d17` |
+| webtransport-go | クライアントの qlog では、wired の SETTINGS に `0x20b8933b` と `0x2c7cf000` がどちらも値 1 で載っている。`handshake` は合格する | `logs_2026-12-10T03:50:30/wired_webtransport-go/handshake/client/qlog/31e71858e240c13bd365.sqlog` |
 
 ## 5. MoQT リレー(サーバー: wired、クライアント 14 種)
 
@@ -343,9 +367,29 @@ moq-interop-runner は、各クライアントのテストスイートを、リ�
 
 合格したクライアントのうち、moq-dev-rs と stitcher-moq はそれぞれ 2 テストをスキップする(`ok # SKIP`)。
 
+### 5.1 WebTransport 経由のローカルの実行
+
+2026-12-10 に、ローカルの moq-interop-runner で WebTransport 経由だけを実行した。リレーのコミットを 2 つ用意し、同じクライアントのイメージで比べた。結果は moq-interop-runner の `results/` の下にある。
+
+| リレーのコミット | 合格 | 不合格のクライアント | 結果 |
+|---|---|---|---|
+| `0927b2dda`(draft-17 のコードポイントを広告する) | 14 中 7 | moq-rs-draft-18、moqx、moxygen、xquic-draft-18、moqtopus、moq-playa、quic-zig | `results/2026-12-10_131339` |
+| `ed23f1470`(2026-11-17 の CI 実行と同じ) | 14 中 8 | moqx、moxygen、xquic-draft-18、moqtopus、moq-playa、quic-zig | `results/2026-12-10_131733` |
+
+`ed23f1470` の合格は、2026-11-17 の CI 実行の 12 から 8 に減った。クライアントのイメージが CI 実行のときから変わっている。moqx、moxygen、moq-playa、quic-zig は `ed23f1470` でも不合格なので、draft-17 のコードポイントの広告によるものではない。この 4 種の原因は確かめていない(6 章)。
+
+2 つのコミットで結果が違うのは moq-rs-draft-18 だけである。`0927b2dda` で 2 回再実行した。
+
+| クライアント | 最初の実行 | 再実行 |
+|---|---|---|
+| moq-rs-draft-18 | 不合格。テスト 5 から先で `server refused to accept a new connection` になった | 2 回とも合格(`results/2026-12-10_132018`、`results/2026-12-10_132039`) |
+| quic-zig | 不合格。テスト 9 と、テスト 13(`data-two-subgroups-eog`)の `could not open a data stream: StreamLimitError` | 2 回とも不合格。不合格はテスト 9 だけで、`ed23f1470` と同じ(`results/2026-12-10_132115`、`results/2026-12-10_132132`) |
+
+moq-rs-draft-18 の最初の不合格と、quic-zig のテスト 13 の不合格は、原因を確かめていない。
+
 ## 6. 未解決の失敗
 
-2026-11-17 の実行で残った不合格と、ローカルの再実行で分かった原因である。
+2026-11-17 の実行で残った不合格と、ローカルの再実行で分かった原因である。WebTransport と MoQT の行は 2026-12-10 のローカルの実行による。
 
 | 不合格 | クライアント | 原因 | 追跡 |
 |---|---|---|---|
@@ -356,6 +400,9 @@ moq-interop-runner は、各クライアントのテストスイートを、リ�
 | `crosstraffic`(計測) | xquic | クライアントが接続を 30 秒で閉じる(受信は 13.6 MB)。25 MB を送り終えるには 7 Mbps が要り、公平な取り分を超える | なし(クライアントの制限時間) |
 | WebTransport の全 7 ケース | Chrome | クライアントのイメージでブラウザーが起動しない(4 章) | なし(クライアントのイメージ) |
 | WebTransport の `handshake` | Firefox | クライアントが、選ばれたプロトコルを返さない(4 章) | なし |
+| WebTransport の `transfer-unidirectional-receive` と `transfer-unidirectional-send` | flupke-webtransport | 4 回のうち最初の 1 回だけ不合格。原因は確かめていない(4.2) | なし |
+| MoQT の WebTransport 経由 | moqx、moxygen、moq-playa、quic-zig | 2026-11-17 の CI 実行では合格した。2026-12-10 のクライアントのイメージでは、`ed23f1470` のリレーでも不合格になる。原因は確かめていない(5.1) | なし |
+| MoQT の WebTransport 経由 | moq-rs-draft-18 | 3 回のうち最初の 1 回だけ不合格。原因は確かめていない(5.1) | なし |
 
 `connectionmigration`、`multiplexing`、`v2` の原因は、ローカルの再実行のログとキャプチャで確かめた。
 
