@@ -129,7 +129,9 @@ typedef struct {
   u32 versions;
   /** RFC 9368 2.3: the versions, as WIRED_VERSIONS_* bits, this server
    * moves a connection to when the client lists one in its Available
-   * Versions (v2 before v1; only versions it also accepts). 0 (the
+   * Versions (v2 before v1; only versions it also accepts). A set bit
+   * moves the connection to that version in either direction (v1 to v2
+   * or v2 to v1, RFC 9369 4: the two are mutually compatible). 0 (the
    * default) keeps every connection in the client's Chosen Version, so a
    * client that starts in v1 can resume and send 0-RTT on its next v1
    * connection (RFC 9369 5: tickets belong to the version they were

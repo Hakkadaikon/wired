@@ -827,12 +827,13 @@ static void test_srvboot_partial_ack_keeps_original_version(void) {
  * (= its Chosen Version), its Available Versions, the server's accepted
  * mask and preferred versions, and the version the server flight uses. */
 typedef struct {
-  u32 chosen;
-  u32 n_avail; /* 0 = no version_information at all */
-  u32 avail[2];
-  u32 versions;
-  u32 prefer;
-  u32 want;
+  u32       chosen;
+  u32       n_avail; /* 0 = no version_information at all */
+  u32       avail[2];
+  u32       versions;
+  u32       prefer;
+  u32       want;
+  const u8* retry_odcid; /* non-0: the Initial follows a Retry */
 } sbv_prefer_row;
 
 static void sbv_check_prefer(const sbv_prefer_row* r) {
@@ -843,8 +844,8 @@ static void sbv_check_prefer(const sbv_prefer_row* r) {
     vi_tp = wired_span_of(tp, version_info_encode(tp, sizeof tp, &cvi));
   }
   CHECK(
-      sbv_boot(&(sbv_boot_in){r->chosen, vi_tp, r->versions, 0, r->prefer}) ==
-      1);
+      sbv_boot(&(sbv_boot_in){
+          r->chosen, vi_tp, r->versions, r->retry_odcid, r->prefer}) == 1);
   CHECK(be_get_be32(g_sbv_ini + 1) == r->want);
   CHECK(sdrv_wire_version(&g_sbv_fix.s.sdrv) == r->want);
 }
@@ -855,26 +856,34 @@ static void sbv_check_prefer(const sbv_prefer_row* r) {
  * client's Chosen Version -- RFC 9369 5: tickets and tokens belong to the
  * version they were issued in, so a v1-first client moved to v2 could
  * never resume -- and upgrades only to a version the application named in
- * wired_srvboot_id.prefer_versions. */
+ * wired_srvboot_id.prefer_versions. RFC 9369 4: v1 and v2 are mutually
+ * compatible, so preferring v1 moves a v2-first client down to v1, and
+ * the server's version_information then says Chosen = v1. */
 static void test_srvboot_prefer_versions(void) {
   enum { V1 = VERSION_1, V2 = VERSION_2 };
   enum { M1 = WIRED_VERSIONS_V1, M2 = WIRED_VERSIONS_V2 };
+  static const u8 odcid[8] = {0xd1, 0xd2, 0xd3, 0xd4, 0xd5, 0xd6, 0xd7, 0xd8};
   static const sbv_prefer_row rows[] = {
-      {V1, 2, {V1, V2}, 0, 0, V1},        /* default: v1-first list (msquic) */
-      {V1, 2, {V2, V1}, 0, 0, V1},        /* default: v2-first list (aioquic) */
-      {V1, 2, {V1, V2}, 0, M2, V2},       /* opt-in: client order is advisory */
-      {V1, 2, {V2, V1}, 0, M2, V2},       /* opt-in */
-      {V1, 2, {V1, V2}, 0, M1 | M2, V2},  /* both named: server order v2, v1 */
-      {V2, 2, {V2, V1}, 0, 0, V2},        /* Chosen v2 stays v2: default */
-      {V2, 2, {V2, V1}, 0, M2, V2},       /* Chosen v2 stays v2: opt-in */
-      {V1, 1, {V1, 0}, 0, M2, V1},        /* v2 not listed: no upgrade */
-      {V1, 0, {0, 0}, 0, M2, V1},         /* no version_information */
-      {V1, 2, {V1, V2}, M1, M2, V1},      /* preferred but not accepted */
-      {V1, 2, {V1, V2}, M1 | M2, M1, V1}, /* prefers the Chosen Version */
+      {V1, 2, {V1, V2}, 0, 0, V1, 0},  /* default: v1-first list (msquic) */
+      {V1, 2, {V2, V1}, 0, 0, V1, 0},  /* default: v2-first list (aioquic) */
+      {V1, 2, {V1, V2}, 0, M2, V2, 0}, /* opt-in: client order is advisory */
+      {V1, 2, {V2, V1}, 0, M2, V2, 0}, /* opt-in */
+      {V1, 2, {V1, V2}, 0, M1 | M2, V2, 0},  /* both named: server order v2, v1
+                                              */
+      {V2, 2, {V2, V1}, 0, 0, V2, 0},        /* Chosen v2 stays v2: default */
+      {V2, 2, {V2, V1}, 0, M2, V2, 0},       /* Chosen v2 stays v2: opt-in */
+      {V1, 1, {V1, 0}, 0, M2, V1, 0},        /* v2 not listed: no upgrade */
+      {V1, 0, {0, 0}, 0, M2, V1, 0},         /* no version_information */
+      {V1, 2, {V1, V2}, M1, M2, V1, 0},      /* preferred but not accepted */
+      {V1, 2, {V1, V2}, M1 | M2, M1, V1, 0}, /* prefers the Chosen Version */
+      {V1, 2, {V2, V1}, 0, 0, V1, odcid}, /* default after a Retry: stays v1 */
+      {V2, 2, {V2, V1}, M1 | M2, M1, V1, 0}, /* v2-first client moved down */
   };
   for (usz i = 0; i < sizeof rows / sizeof rows[0]; i++) {
     sbv_check_prefer(&rows[i]);
   }
+  /* the last row's flight: Chosen = v1, Available = v2, v1 */
+  sbv_check_vi(sbv_server_tps(), g_sbv_vi_v1, sizeof g_sbv_vi_v1);
 }
 
 /* RFC 9368 2.1 / RFC 9000 6.1: a Version Negotiation packet (version 0)
