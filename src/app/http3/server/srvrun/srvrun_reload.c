@@ -1,4 +1,5 @@
 #include "app/http3/server/srvrun/srvrun_impl.h"
+#include "crypto/pki/cert/chainpol/chainpol.h"
 
 static void srvrun_goaway_one(
     const srvrun_cfg* cfg, srvrun_conn* c, wired_obuf* ob);
@@ -147,7 +148,9 @@ static void srvrun_reload_cert(
     return;
   }
   if (!wired_certreload_load(cfg->cert_path, cfg->key_path, store, cfg->id)) {
-    WIRED_LOG("cert reload failed, keeping previous identity\n");
+    wired_log_str(
+        "cert reload failed (bad file, or the chain was "
+        "refused: " CHAINPOL_REFUSAL "), keeping previous identity\n");
   }
 }
 
