@@ -212,15 +212,16 @@ static int sdrv_ch_take_x25519(sdrv* s, const u8* ch_msg, usz ch_len) {
 static const struct {
   u16          group;
   sdrv_ch_gate take;
-} SDRV_SHARE_TAKE[] = {
+} SDRV_GROUP_TAKERS[] = {
     {GROUP_X25519, sdrv_ch_take_x25519},
     {GROUP_SECP256R1, sdrv_ch_take_p256},
 };
 
 int sdrv_ch_take_group(sdrv* s, u16 g, const u8* ch_msg, usz ch_len) {
-  for (usz i = 0; i < sizeof SDRV_SHARE_TAKE / sizeof *SDRV_SHARE_TAKE; i++) {
-    if (SDRV_SHARE_TAKE[i].group == g) {
-      return SDRV_SHARE_TAKE[i].take(s, ch_msg, ch_len);
+  for (usz i = 0; i < sizeof SDRV_GROUP_TAKERS / sizeof *SDRV_GROUP_TAKERS;
+       i++) {
+    if (SDRV_GROUP_TAKERS[i].group == g) {
+      return SDRV_GROUP_TAKERS[i].take(s, ch_msg, ch_len);
     }
   }
   return 0;

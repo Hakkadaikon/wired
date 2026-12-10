@@ -4095,6 +4095,8 @@ static void test_sdrv_ch_group_preference_hrr(void) {
   CHECK(sdrv_test_ch_error(&s, ch, n) == 0);
   CHECK(sdrv_hrr_pending(&s) == 1);
   CHECK(sdrv_test_hrr_group(&s) == GROUP_SECP256R1);
+  /* a group with no taker is refused, never handed to another taker */
+  CHECK(sdrv_ch_take_group(&s, 0x0018, ch, n) == 0);
 }
 
 /* A ClientHello whose single group and key_share are secp256r1, with key a
