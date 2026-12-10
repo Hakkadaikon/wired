@@ -60,10 +60,12 @@ EARS は SHALL だけで書く。原文の MAY/SHOULD・記述文は型の横に
 - [x] S-016 §4.4 L872-874 「An error code in the WT_APPLICATION_ERROR range MUST be delivered unchanged ... by endpoints delivering to the application.」(-16: "The error code from a WebTransport stream reset MUST be delivered unchanged")
       → WHEN a RESET_STREAM, RESET_STREAM_AT or STOP_SENDING with a code in the WT_APPLICATION_ERROR range arrives, the system SHALL deliver the unmapped 32-bit application code unchanged. (event)
       現状: 一部満たす。RESET_STREAM / RESET_STREAM_AT は満たす(`srvrun_peer.c:107-120` srvrun_deliver_wt_reset、rawq_reset_code_in で範囲写像)。STOP_SENDING は満たさない: 受信した STOP_SENDING はアプリへ届かない。サーバ内部で送信側を止めるのに使うだけ(`srvrun_wt.c:172` 付近の srvrun_wt_abort_reset、`srvrun_answer.c:134-150`)で、アプリ向けのコールバックは `srvrun.h` の wt_on_* 7 つ(datagram, stream_data, session, stream_reset, session_close, session_draining, stream_credit)のどれも STOP_SENDING を運ばない。-17 は MUST を WT_APPLICATION_ERROR の範囲内の全コードに広げたので、この欠落は MUST 違反。決定: 実装する(設計メモ 10)。範囲外のコードは S-017 の SHOULD。
+      訂正(2026-12-11): 上の「STOP_SENDING は満たさない」は読み落としで、抽出の時点のコードも満たしていた。受信した STOP_SENDING は `wt_on_stream_reset` でアプリへ届く(`dispatch_max.c` の `srvloop_gather_one_wt_reset` → `srvrun_peer.c` の `srvrun_deliver_one_wt_reset`、送信スロット側は `srvrun_stream.c` の `srvrun_wtsend_stop_notify`)。新しいコールバックは足していない(決定 (e))。`test_srvrun_wt_stop_sending_mapped_delivers_app_error_code` が固定する(`93e287675`、`0927b2dda`)。
 - [x] S-017 §4.4 L883-888 「If a RESET_STREAM, RESET_STREAM_AT, or STOP_SENDING frame is received with an error code outside the range ... SHOULD deliver this to the application as a stream reset with no application error code.」(-16: RESET_STREAM_AT なし)
       → IF a RESET_STREAM_AT arrives with a code outside the WT_APPLICATION_ERROR range, THEN the system SHALL deliver a stream reset with no application error code. (unwanted, 原文 SHOULD)
       → IF a STOP_SENDING arrives on a WT data stream with a code outside the WT_APPLICATION_ERROR range, THEN the system SHALL report it to the application with no application error code. (unwanted, 原文 SHOULD)
       現状: RESET_STREAM_AT は満たす(`dispatch_queue.c:207-217` srvloop_wt_reset_frame が RESET_STREAM_AT を RESET_STREAM と同じ経路へ畳む → S-016 と同じ写像)。ただし RESET_STREAM_AT × 範囲外コードの専用テストは無い(WTH3-040 のテストは RESET_STREAM)。STOP_SENDING は満たさない(アプリへ届かない、S-016)。WTH3-040 は文面に STOP_SENDING を含むのに [x] で、STOP_SENDING 側はテストも実装も無いギャップ(設計メモ 10)。
+      訂正(2026-12-11): 「STOP_SENDING は満たさない」は誤り。S-016 の訂正と同じ経路で、範囲外のコードの STOP_SENDING はアプリのエラーコードなしのリセットとして届く。無かったのはテストだけで、`test_srvrun_wt_stop_sending_unmapped_delivers_no_app_error_code` と `test_srvrun_wt_reset_stream_at_unmapped_delivers_no_app_error_code` を足した(`93e287675`、`0927b2dda`)。
 - [x] S-018 §4.4 L875-882 中継者: RESET_STREAM_AT も同じフレーム型で転送し、Reliable Size はヘッダ後のデータ量を保つ(ヘッダ長は hop ごとに違ってよい)
       → (対象外) The system is an endpoint, not an HTTP intermediary. (—)
       現状: 対象外。MoQT リレー(`srvrun.h:920` 付近の relay 用リセット)はアプリ層の中継で、WT ストリームを hop 間で転送しない。
@@ -90,27 +92,27 @@ EARS は SHALL だけで書く。原文の MAY/SHOULD・記述文は型の横に
 
 | 仕様条項 | 要件(EARS) | 形式手法(TLA+ INV / SMT の性質名 / Lean P) | テスト |
 |----------|------------|------------------------------|--------|
-| S-001    | 新 WTH3 行(-17 台帳)| - | (なし)`h3settings_build_test.c` に 0x20b8933b の対を足す |
-| S-002    | 新 WTH3 行 | - | (なし)クライアントの WT_ENABLED 値 2 で接続が閉じないこと |
-| S-003    | 既存 WTH3-007 の補足 | - | (なし)WT_ENABLED 無しのクライアントで確立 |
-| S-004    | 決定済み: -16 の規則を維持(設計メモ 2) | - | - |
-| S-005    | WTH3-019(-16 側に残す)| - | `test_h3settings_zerortt_compatible_wt_flow_control_lowered_rejected` |
-| S-006    | WTH3-033 の文言更新 | - | 既存 WTH3-033 のテスト |
-| S-007    | 新 WTH3 行(版で分岐)| なし(TDD、設計メモ 6 の出力列) | 書く予定: WTH3-035 の 6 テストを版ごとに + 設計メモ 6 の順序テスト |
-| S-008    | 新 WTH3 行 | なし(経路は TDD、設計メモ 6) | 書く予定: 表駆動の版選択テスト(設計メモ 6 の 9 行)と順序テスト 4 本(設計メモ 6) |
-| S-009    | S-001 と同じ行 | - | (なし) |
-| S-010    | S-008 の表 | なし(TDD) | 設計メモ 6 の表の行 6-9 |
-| S-011    | S-008 の表 | なし(TDD) | 設計メモ 6 の表の行 4-5 |
-| S-012    | S-008 の表 | なし(TDD) | 設計メモ 6 の表の行 2-3 |
-| S-013    | 既存 WTH3-008 の補足 | - | `test_h3settings_build_h3_datagram_and_wt_enabled` |
-| S-014    | 新 WTH3 行(決定済み: offset API は見送り、決定 Q6)| - | (なし) |
-| S-015    | 既存 WTH3-038 | - | `test_srvrun_wt_reset_stream_at_fallbacks` |
-| S-016    | 既存 WTH3-039 + 新 WTH3 行(STOP_SENDING をアプリへ届ける)| - | `test_srvrun_wt_reset_mapped_delivers_app_error_code`。書く予定: `test_srvrun_wt_stop_sending_mapped_delivers_app_error_code`(設計メモ 10) |
-| S-017    | 既存 WTH3-040 の拡張(RESET_STREAM_AT と STOP_SENDING) | - | 書く予定: `test_srvrun_wt_reset_stream_at_unmapped_delivers_no_app_error_code`(設計メモ 9)、`test_srvrun_wt_stop_sending_unmapped_delivers_no_app_error_code`(設計メモ 10) |
+| S-001    | WT17-001 | - | `test_h3settings_build_h3_datagram_and_wt_enabled`、`test_h3settings_control_settings_advertises_wt`(`c8132c511`) |
+| S-002    | WT17-088 | - | `test_srvloop_h3ctrl_wt_draft_select`(値 2、0、0x3fffffff の行。`2599786b0`) |
+| S-003    | WT17-007 | - | WT17-007 の 4 テスト(`test_srvrun_wt_settings_h3_datagram_required` ほか)。WT_ENABLED 無しのクライアントで確立することだけを見る専用のテストは確かめていない |
+| S-004    | 対象外(-17 の台帳の対象外節。-16 の規則を維持、設計メモ 2) | - | - |
+| S-005    | WTH3-019(-16 側に残す。WT17-019 は欠番)| - | `test_h3settings_zerortt_compatible_wt_flow_control_lowered_rejected` |
+| S-006    | WT17-033 | - | `test_wtwire_signal_put_bidi` と WT17-033 のテスト |
+| S-007    | WT17-035 `[~]`(第三者では未観測) | なし(TDD、設計メモ 6 の出力列) | `test_wtver_signal_error_by_draft`、`test_srvrun_wt_signal_frame_after_headers_closes_d17`、`test_srvrun_on_body_wt_signal_frame_error_d17`、`test_srvrun_connect_stream_wt_signal_closes_d17`、`test_srvrun_wth3_signal_before_settings_unexpected`、`test_srvrun_wth3_signal_after_d16_settings_frame_error`、`test_srvrun_wth3_signal_after_d07_settings_frame_error`(`692386ca9`、`2599786b0`) |
+| S-008    | WT17-084 `[~]` | なし(経路は TDD、設計メモ 6) | `test_wtver_select_table`、`test_srvloop_h3ctrl_wt_draft_select`、`test_srvrun_wth3_connect_before_settings_takes_draft`(`692386ca9`、`2599786b0`) |
+| S-009    | WT17-008 `[~]` | - | S-001 と同じ |
+| S-010    | WT17-085 | なし(TDD) | `test_srvrun_wth3_peer_settings_select_d17`(ngtcp2 の `wt17_ngtcp2_ctrl`、`bc9c692c4`)、`test_wtver_select_table` |
+| S-011    | WT17-086 `[~]` | なし(TDD) | `test_wtver_select_table`、`test_srvrun_wth3_signal_after_d16_settings_frame_error` |
+| S-012    | WT17-087 `[~]` | なし(TDD) | `test_wtver_select_table`、`test_srvrun_wth3_signal_after_d07_settings_frame_error` |
+| S-013    | WT17-008 `[~]` | - | `test_h3settings_build_h3_datagram_and_wt_enabled` |
+| S-014    | WT17-038(offset API は見送り、決定 Q6)| - | WT17-038 のテスト(offset 0 の場合だけ) |
+| S-015    | WT17-038 | - | `test_srvrun_wt_reset_stream_at_fallbacks` |
+| S-016    | WT17-036、WT17-039(STOP_SENDING は既存の `wt_on_stream_reset` で届く。訂正は台帳の S-016) | - | `test_srvrun_wt_reset_mapped_delivers_app_error_code`、`test_srvrun_wt_stop_sending_mapped_delivers_app_error_code`(`93e287675`、`0927b2dda`) |
+| S-017    | WT17-040 | - | `test_srvrun_wt_reset_unmapped_delivers_no_app_error_code`、`test_srvrun_wt_reset_stream_at_unmapped_delivers_no_app_error_code`、`test_srvrun_wt_stop_sending_unmapped_delivers_no_app_error_code`(`93e287675`、`0927b2dda`) |
 | S-018    | 対象外 | - | - |
-| S-019    | 既存 WTH3-045 の補足 | - | 既存 WTH3-045 のテスト |
-| S-020    | 既存 WTH3-069 の補足 | - | (なし)初回 capsule == SETTINGS 値で拒否 |
-| S-021    | 既存 WTH3-071 の補足 | - | (なし)初回 capsule == SETTINGS 値で拒否 |
+| S-019    | WT17-045 | - | WT17-045 のテスト |
+| S-020    | WT17-069 | - | `test_flow_control_max_streams_baseline_separate_from_send_cap`、`test_srvrun_wt_data_only_peer_streams_capsule_accepted`、`test_srvrun_wt_streams_capsule_equal_to_settings_closes`(`32c692bde`) |
+| S-021    | WT17-071 | - | `test_flow_control_max_data_equal_value_rejected`、`test_srvrun_wt_initial_max_data_from_settings` |
 | S-022    | 対象外 | - | - |
 | S-023    | 背景(要件なし)| - | - |
 
@@ -211,6 +213,7 @@ EARS は SHALL だけで書く。原文の MAY/SHOULD・記述文は型の横に
     書くべきテスト(`tests/app/srvrun_wtsess_test.c`):
     - `test_srvrun_wt_stop_sending_mapped_delivers_app_error_code`: 範囲内のコードの STOP_SENDING で、新しいコールバックが mapped=1 と元の 32 ビットのコードで呼ばれる。
     - `test_srvrun_wt_stop_sending_unmapped_delivers_no_app_error_code`: 範囲外のコード(例: H3_NO_ERROR 0x100)の STOP_SENDING で、mapped=0 で呼ばれる。
+    訂正(2026-12-11): 決定 E1 の前提(STOP_SENDING がアプリへ届かない)は誤りで、決定 (e) で取り下げた。受信した STOP_SENDING は既存の `wt_on_stream_reset` で届く(経路は S-016 の訂正)。コールバックは足さず、公開 API、examples/、guide/ は変えていない。上の 2 本のテストは新しいコールバックではなく `wt_on_stream_reset` を確かめる形で `tests/app/srvrun_wtsess_test.c` に入った。WTH3-040 / WTH3-036 に欠けていたのは STOP_SENDING のテストだけで、-17 の台帳の WT17-036 / 039 / 040 は `[x]`。
 11. 閉じる前のチェックの出力(2026-12-09、`python3 -I tasks/loopeng/wt17-check.py`、repo のルートで実行、exit=0):
     ```
     unchecked in ## 台帳: 0
