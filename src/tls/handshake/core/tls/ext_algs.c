@@ -2,7 +2,7 @@
 
 #include "common/bytes/util/be.h"
 
-/* RFC 8446 4.2.7: type(2) + ext_data length(2) + list length(2) + groups. */
+/* RFC 9846 4.3.7: type(2) + ext_data length(2) + list length(2) + groups. */
 usz tls_ext_supported_group(u8* buf, usz cap, u16 group) {
   if (cap < 8) {
     return 0;
@@ -18,7 +18,7 @@ usz tls_ext_supported_groups(u8* buf, usz cap) {
   return tls_ext_supported_group(buf, cap, GROUP_X25519);
 }
 
-/* RFC 8446 4.2.3: type(2) + ext_data length(2) + list length(2) + schemes. */
+/* RFC 9846 4.3.3: type(2) + ext_data length(2) + list length(2) + schemes. */
 usz tls_ext_sig_algs(u8* buf, usz cap) {
   if (cap < 12) {
     return 0;
@@ -53,8 +53,8 @@ static int ext16_header_ok(const u8* buf, usz n, u16 type) {
 }
 
 /* Header valid and the list-length field exactly accounts for ext_data --
- * the shared shape of signature_algorithms and supported_groups (RFC 8446
- * 4.2.3/4.2.7: a 2-byte list length, then 2-byte entries). */
+ * the shared shape of signature_algorithms and supported_groups (RFC 9846
+ * 4.3.3/4.3.7: a 2-byte list length, then 2-byte entries). */
 static int ext16_framed(const u8* buf, usz n, u16 type) {
   usz dlen, llen;
   if (n < 6 || !ext16_header_ok(buf, n, type)) {

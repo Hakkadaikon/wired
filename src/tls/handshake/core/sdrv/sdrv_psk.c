@@ -8,7 +8,7 @@ static wired_span sdrv_psk_truncate(
 static int  sdrv_binder_len_ok(const sdrv* s, const tlsext_psk_offer* off);
 static void sdrv_psk_binder_hash(const sdrv* s, wired_span truncated, u8* out);
 
-/* RFC 8446 4.1.2 / RFC 9001 8.4: a compliant ClientHello's legacy_session_id
+/* RFC 9846 4.2.2 / RFC 9001 8.4: a compliant ClientHello's legacy_session_id
  * is always empty (rejected otherwise by sdrv_reject_nonempty_sid), so there
  * is never a nonzero length to copy -- client_sid stays at its init-time
  * empty state and only the length is recorded. Returns 1 on success, 0 if
@@ -87,7 +87,7 @@ static int cipher_vec_ok(usz p, usz n, usz body_len) {
   return (n & 1u) == 0 && p + 2 + n <= body_len;
 }
 
-/* RFC 8446 4.1.2: the ClientHello cipher_suites vector (raw 2-byte pairs, no
+/* RFC 9846 4.2.2: the ClientHello cipher_suites vector (raw 2-byte pairs, no
  * length prefix) at body offset 34+1+session_id_len. Returns 1 and sets *out
  * on success; 0 if the ClientHello is malformed or the vector's byte length
  * is odd (not a whole number of 2-byte suites -- rejected rather than
@@ -107,7 +107,7 @@ static int sdrv_ch_cipher_suites(
   return 1;
 }
 
-/* RFC 8446 B.4 / RFC 9001 9.3: negotiate the cipher suite from the
+/* RFC 9846 B.4 / RFC 9001 9.3: negotiate the cipher suite from the
  * ClientHello's cipher_suites (preferring AES_128_GCM_SHA256, falling back to
  * CHACHA20_POLY1305_SHA256 -- cipher_select). Returns 1 and sets
  * s->cipher_suite on success; 0 if the ClientHello is malformed, the vector
@@ -123,7 +123,7 @@ static int sdrv_negotiate_cipher(sdrv* s, const u8* body, usz body_len) {
 }
 
 /* The message parses as a ClientHello (sets *body) and this driver
- * negotiates a cipher suite from it (RFC 8446 B.4 / RFC 9001 9.3) -- both
+ * negotiates a cipher suite from it (RFC 9846 B.4 / RFC 9001 9.3) -- both
  * must hold before the rest of sdrv_recv_client_hello touches the
  * ClientHello's body, and both are needed before sdrv_take_client_keyshare/
  * sdrv_take_client_sid can run. */
@@ -137,7 +137,7 @@ int sdrv_ch_negotiate(sdrv* s, const u8* ch_msg, usz ch_len, usz* body) {
 /* The peer-advertised fields (transport-parameter integers, ALPN) that never
  * fail the ClientHello -- absent/malformed just leaves a default and lets
  * the caller (server.c) fail later on its own terms (see each helper's doc).
- * Also folds ch_msg into the transcript (RFC 8446 4.4.1). */
+ * Also folds ch_msg into the transcript (RFC 9846 4.1). */
 void sdrv_ch_take_optional(sdrv* s, const u8* ch_msg, usz ch_len) {
   sdrv_take_peer_tp_int(
       ch_msg, ch_len, TP_MAX_DATAGRAM_FRAME_SIZE,
@@ -166,15 +166,15 @@ void sdrv_ch_take_optional(sdrv* s, const u8* ch_msg, usz ch_len) {
   transcript_add(&s->tr, ch_msg, ch_len);
 }
 
-/* RFC 8446 4.2.11.2: the PskBinderEntry is computed over the ClientHello
+/* RFC 9846 4.3.11.2: the PskBinderEntry is computed over the ClientHello
  * bytes up to and including the pre_shared_key identities list, EXCLUDING
  * the binders list itself. psk_ext is the pre_shared_key TLV located within
  * ch_msg (header included, as returned by sdrv_find_client_psk_ext); id_len is
  * the single offered identity's length. Relative to the TLV start (psk_ext.p,
  * header included): the 4-byte extension header is followed by
  * identities_len(2) then one PskIdentity(2+id_len+4) -- 4+2+(2+id_len+4) =
- * 12+id_len bytes -- and the binders_len field starts right there (RFC 8446
- * 4.2.11's OfferedPsks: identities<7..>, binders<33..>). So the absolute cut
+ * 12+id_len bytes -- and the binders_len field starts right there (RFC 9846
+ * 4.3.11's OfferedPsks: identities<7..>, binders<33..>). So the absolute cut
  * is psk_ext.p - ch_msg + 12 + id_len. */
 static wired_span sdrv_psk_truncate(
     const u8* ch_msg, wired_span psk_ext, usz id_len) {
@@ -192,10 +192,10 @@ int sdrv_psk_open_ticket(
          ticket_open(sealed, s->ticket_key_prev, t);
 }
 
-/* RFC 8446 4.6.1: "The PSK associated with the ticket is computed as...
- * HKDF-Expand-Label(resumption_master_secret, "resumption", ticket_nonce,
+/* RFC 9846 4.7.1: "The PSK associated with the ticket is computed as...
+ * HKDF-Expand-Label(resumption_secret, "resumption", ticket_nonce,
  * Hash.length)" -- t->secret (ticket's field) holds the resumption_
- * master_secret this ticket was sealed with (RFC 8446 7.1's Derive-Secret
+ * secret this ticket was sealed with (RFC 9846 7.1's Derive-Secret
  * output), not the PSK itself; t->ticket_nonce is the one-byte nonce sent
  * with it (newsessionticket.h). */
 void sdrv_psk_from_ticket_secret(const ticket* t, u8* psk_out) {
@@ -204,13 +204,13 @@ void sdrv_psk_from_ticket_secret(const ticket* t, u8* psk_out) {
   h->expand_label(t->secret, &l, wired_mspan_of(psk_out, h->len));
 }
 
-/* RFC 8446 4.2.11.2: a binder is exactly Hash.length bytes -- checked
+/* RFC 9846 4.3.11.2: a binder is exactly Hash.length bytes -- checked
  * before the constant-time compare reads that many. */
 static int sdrv_binder_len_ok(const sdrv* s, const tlsext_psk_offer* off) {
   return off->binder_len == tls_hash_of(s->cipher_suite)->len;
 }
 
-/* RFC 8446 4.2.11.2: Transcript-Hash(..., Truncate(ClientHello)) -- the
+/* RFC 9846 4.3.11.2: Transcript-Hash(..., Truncate(ClientHello)) -- the
  * running transcript (empty on a first ClientHello; message_hash(
  * ClientHello1) || HelloRetryRequest after an HRR, sdrv_build_hrr) with the
  * truncated ClientHello folded into a copy, so s->tr itself is untouched. */
@@ -221,7 +221,7 @@ static void sdrv_psk_binder_hash(const sdrv* s, wired_span truncated, u8* out) {
 }
 
 /* The opened ticket's binder verifies against the truncated ClientHello.
- * RFC 8446 4.2.11.2: a mismatch here is the hard-abort case, never a
+ * RFC 9846 4.3.11.2: a mismatch here is the hard-abort case, never a
  * fallback -- the caller must propagate 0 all the way out of
  * sdrv_recv_client_hello. */
 int sdrv_psk_binder_ok(

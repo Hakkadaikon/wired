@@ -3,8 +3,8 @@
 #include "tls/handshake/core/tls/schedule.h"
 #include "tls/handshake/core/tls/suitehash.h"
 
-/* RFC 8446 7.1 key schedule diagram: exporter_master_secret =
- * Derive-Secret(Master Secret, "exp master", ClientHello...server
+/* RFC 9846 7.1 key schedule diagram: exporter_secret =
+ * Derive-Secret(Main Secret, "exp master", ClientHello...server
  * Finished). */
 void tls_exporter_master_secret_suite(
     u16       suite,
@@ -18,7 +18,7 @@ void tls_exporter_master_secret_suite(
   tls_derive_secret(&dsi, out);
 }
 
-/* RFC 8446 7.5: TLS-Exporter(label, context_value, key_length) =
+/* RFC 9846 7.5: TLS-Exporter(label, context_value, key_length) =
  * HKDF-Expand-Label(Derive-Secret(Secret, label, ""), "exporter",
  * Hash(context_value), key_length), over suite's hash (7.1: every secret
  * is Hash.length bytes). */

@@ -4,7 +4,7 @@
 #include "common/bytes/span/span.h"
 #include "common/platform/sys/syscall.h"
 
-/* RFC 8446 TLS 1.3 handshake messages carried in QUIC CRYPTO frames.
+/* RFC 9846 TLS 1.3 handshake messages carried in QUIC CRYPTO frames.
  * Each message is: msg_type(1) length(3, big-endian) body. */
 
 #define HS_CLIENT_HELLO 1

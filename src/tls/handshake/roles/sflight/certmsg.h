@@ -13,7 +13,7 @@ typedef struct {
   usz               count;
 } sflight_certchain_in;
 
-/* RFC 8446 4.4.2: build the server Certificate message with an empty
+/* RFC 9846 4.5.1: build the server Certificate message with an empty
  * certificate_request_context and a certificate_list holding in->count
  * CertificateEntry values (leaf first), each with empty extensions. Writes
  * the full handshake message into out and sets out->len. Returns 1, or 0 if

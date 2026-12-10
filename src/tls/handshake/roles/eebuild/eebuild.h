@@ -6,7 +6,7 @@
 #include "tls/ext/salpn/negotiate.h"
 
 /** eebuild_encrypted_extensions flag: the empty early_data extension
- * (0x002a) acknowledging 0-RTT acceptance (RFC 8446 4.2.10). */
+ * (0x002a) acknowledging 0-RTT acceptance (RFC 9846 4.3.10). */
 #define EEBUILD_EARLY_DATA 1u
 /** eebuild_encrypted_extensions flag: the empty server_name extension
  * (0x0000), sent when the ClientHello's server_name guided the certificate
@@ -14,10 +14,10 @@
 #define EEBUILD_SERVER_NAME 2u
 /** eebuild_encrypted_extensions flag: supported_groups (0x000a) listing
  * x25519 then secp256r1, sent when the negotiated group is not the
- * server's first choice (RFC 8446 4.2.7). */
+ * server's first choice (RFC 9846 4.3.7). */
 #define EEBUILD_GROUPS 4u
 
-/* RFC 8446 4.3.1: build the server EncryptedExtensions message (type 0x08)
+/* RFC 9846 4.4.1: build the server EncryptedExtensions message (type 0x08)
  * carrying the ALPN extension selecting alpn (RFC 7301 / RFC 9001 8.1 --
  * the negotiated protocol id: h3, hq-interop or a raw id such as moqt-19,
  * see salpn_choice_name), the quic_transport_parameters extension (0x39,

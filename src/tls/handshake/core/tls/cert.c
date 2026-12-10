@@ -85,7 +85,7 @@ static int entries_loop(cur* lc, const tls_cert_chain_out* out) {
 }
 
 /* The context and certificate_list vectors, and nothing after them
- * (RFC 8446 6.2: trailing bytes are a malformed message). */
+ * (RFC 9846 6.2: trailing bytes are a malformed message). */
 static int cert_take_list(cur* c, wired_span* context, wired_span* list) {
   if (!take_vec(c, 1, context)) {
     return 0;

@@ -4,7 +4,7 @@
 #include "common/bytes/util/bytes.h"
 #include "tls/handshake/core/tls/ext_algs.h"
 
-/* RFC 8446 4.2.8: type(2) ext_len(2) shares_len(2) group(2) ke_len(2) key. */
+/* RFC 9846 4.3.8: type(2) ext_len(2) shares_len(2) group(2) ke_len(2) key. */
 
 /* group -> fixed key length table (RFC 7748 for x25519, SEC1 2.3.3
  * uncompressed point for secp256r1). 0 = unrecognised group. */

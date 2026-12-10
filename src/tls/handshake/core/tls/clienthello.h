@@ -4,7 +4,7 @@
 #include "common/bytes/span/span.h"
 #include "common/platform/sys/syscall.h"
 
-/* RFC 8446 4.1.2 / RFC 9001 8.2: a complete TLS 1.3 ClientHello carrying
+/* RFC 9846 4.2.2 / RFC 9001 8.2: a complete TLS 1.3 ClientHello carrying
  * supported_versions, supported_groups, signature_algorithms, key_share, the
  * optional server_name and ALPN, and quic_transport_parameters. */
 
@@ -21,8 +21,8 @@ typedef struct {
  * length, or 0 if it does not fit. ALPN offers "h3". */
 usz tls_client_hello(const clienthello_in* in, wired_obuf* out);
 
-/** Same as clienthello_in, but the key_share's NamedGroup (RFC 8446
- * 4.2.7) and pub's length are explicit instead of the frozen x25519/32-byte
+/** Same as clienthello_in, but the key_share's NamedGroup (RFC 9846
+ * 4.3.7) and pub's length are explicit instead of the frozen x25519/32-byte
  * pair -- pub must point at pub_len bytes (32 for GROUP_X25519, 65 for
  * GROUP_SECP256R1). */
 typedef struct {

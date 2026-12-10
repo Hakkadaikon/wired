@@ -40,7 +40,7 @@ int srvfin_complete(
     srvfin_state* s, const u8* final_transcript, usz final_transcript_len);
 
 /** Derive and install the server's 1-RTT send keys early, before the client
- * Finished arrives (0.5-RTT, RFC 9001 4.9 / RFC 8446 7.1): the application
+ * Finished arrives (0.5-RTT, RFC 9001 4.9 / RFC 9846 7.1): the application
  * traffic secrets depend only on the transcript through the SERVER
  * Finished, which is complete the moment the flight is built. Does NOT
  * confirm the handshake; a later srvfin_complete over the same transcript

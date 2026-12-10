@@ -5,8 +5,8 @@
 #include "tls/handshake/core/tls/sni.h"
 #include "tls/handshake/roles/tcpclient/tlsc_impl.h"
 
-/* RFC 8446 4.2: the only EncryptedExtensions this ClientHello can draw:
- * server_name (RFC 6066 3), supported_groups (4.2.7) and ALPN (RFC
+/* RFC 9846 4.3: the only EncryptedExtensions this ClientHello can draw:
+ * server_name (RFC 6066 3), supported_groups (4.3.7) and ALPN (RFC
  * 7301); anything else is unsupported_extension. */
 static const u16 tlsc_ee_types[3] = {SNI_TYPE, EXT_SUPPORTED_GROUPS, ALPN_TYPE};
 
@@ -20,7 +20,7 @@ static u8 tlsc_ee_bit(u16 type) {
   return 0;
 }
 
-/* RFC 8446 4.2: allowed and not seen before in this block. */
+/* RFC 9846 4.3: allowed and not seen before in this block. */
 static int tlsc_ee_fresh(u8 bit, u8 seen) {
   return bit != 0 && (seen & bit) == 0;
 }
@@ -89,7 +89,7 @@ static int tlsc_ee_walk(const u8* p, const u8* end) {
   return 1;
 }
 
-/* RFC 8446 4.3.1: EncryptedExtensions; an ALPN reply other than
+/* RFC 9846 4.4.1: EncryptedExtensions; an ALPN reply other than
  * http/1.1 fails, none at all is accepted (D8). */
 static int tlsc_ee_ok(wired_span msg) {
   return tlsc_ee_framed(msg) && tlsc_ee_walk(msg.p + 6, msg.p + msg.n);

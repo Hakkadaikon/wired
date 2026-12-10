@@ -4,15 +4,15 @@
 #include "common/bytes/span/span.h"
 #include "tls/keys/ticket/ticket.h"
 
-/* RFC 8446 4.6.1: NewSessionTicket handshake message, minimal server-issued
+/* RFC 9846 4.7.1: NewSessionTicket handshake message, minimal server-issued
  * form:
  *   ticket_lifetime(4) ticket_age_add(4) ticket_nonce_len(1)=1
  *   ticket_nonce(1)=t->ticket_nonce
  *   ticket(2-byte length prefixed, the sealed ticket) extensions_len(2)
- * followed by the early_data extension (RFC 8446 4.2.10, 0x002a) when
+ * followed by the early_data extension (RFC 9846 4.3.10, 0x002a) when
  * max_early_data_size is nonzero. ticket_age_add is drawn fresh per ticket
- * (RFC 8446 4.6.1) and also sealed inside the ticket itself so the server can
- * recover it later to check 0-RTT freshness (RFC 8446 4.2.11.1). The
+ * (RFC 9846 4.7.1) and also sealed inside the ticket itself so the server can
+ * recover it later to check 0-RTT freshness (RFC 9846 4.3.11.1). The
  * ticket_nonce is sealed inside the ticket too, so the server derives the
  * same PSK = HKDF-Expand-Label(secret, "resumption", ticket_nonce, 32) the
  * client does. */

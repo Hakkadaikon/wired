@@ -2,7 +2,7 @@
 
 #include "common/bytes/util/be.h"
 
-/* RFC 8446 4.2.9: type(2) + ext_data len(2) + list len(1) + 1 mode = 6. */
+/* RFC 9846 4.3.9: type(2) + ext_data len(2) + list len(1) + 1 mode = 6. */
 int tlsext_psk_modes(u8* out, usz cap, usz* out_len) {
   if (cap < 6) {
     return 0;

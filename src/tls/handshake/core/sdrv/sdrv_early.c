@@ -38,7 +38,7 @@ static int find_client_early_data_ext(
   return sdrv_find_client_ext(ch, ch_len, SDRV_EARLY_DATA_EXT_TYPE, ext);
 }
 
-/* RFC 8446 8.1 / RFC 9001 9.2: single-use ticket enforcement, shared by
+/* RFC 9846 8.1 / RFC 9001 9.2: single-use ticket enforcement, shared by
  * every sdrv instance in this process (0-RTT replay must be caught
  * across connections, not just within one). Reused verbatim across tests in
  * this binary: a ticket identity is process-unique sealed-ciphertext bytes
@@ -61,13 +61,13 @@ int sdrv_zerortt_share(void) {
   return zerortt_seen_share(&g_sdrv_zerortt_tab, &g_sdrv_zerortt_seen);
 }
 
-/* RFC 8446 4.2.11.1 / 8.3: the ticket is on its first use (RFC 8446 8.1) and
+/* RFC 9846 4.3.11.1 / 8.3: the ticket is on its first use (RFC 9846 8.1) and
  * the client's claimed ticket age is still fresh relative to the server's
  * own record of issuance (ticket_freshness_ok) -- the two conditions
  * zerortt_replay_ok's ticket_first_use argument and the freshness gate
  * this SDK adds on top of it. A stale/manipulated age is treated exactly
  * like a policy-unsafe request: 0-RTT is declined, the handshake itself
- * proceeds as 1-RTT (RFC 8446 4.2.10). */
+ * proceeds as 1-RTT (RFC 9846 4.3.10). */
 static int sdrv_early_data_eligible(
     const ticket* t, const tlsext_psk_offer* off) {
   u64 now       = wired_clock_epoch_secs();
@@ -76,7 +76,7 @@ static int sdrv_early_data_eligible(
   if (!zerortt_replay_ok(1, first_use)) {
     return 0;
   }
-  /* RFC 8446 8.2: no 0-RTT on a pre-start ticket while the recording
+  /* RFC 9846 8.2: no 0-RTT on a pre-start ticket while the recording
    * window overlaps start-up (an earlier instance's accepted ClientHello is
    * in no record here). */
   if (zerortt_seen_pre_start(sdrv_zerortt_seen(), t->issued_at, now)) {
@@ -93,7 +93,7 @@ void sdrv_zerortt_set_started(u64 secs) {
   zerortt_seen_set_started(sdrv_zerortt_seen(), secs);
 }
 
-/* RFC 8446 4.2.10: the ClientHello asked for 0-RTT (an early_data extension
+/* RFC 9846 4.3.10: the ClientHello asked for 0-RTT (an early_data extension
  * is present) and the presented ticket is eligible (see
  * sdrv_early_data_eligible's doc). */
 static int sdrv_early_data_wanted(
@@ -108,7 +108,7 @@ static int sdrv_early_data_wanted(
   return sdrv_early_data_eligible(t, off);
 }
 
-/* RFC 8446 4.2.10 / RFC 9001 4.6.1: derive and cache the 0-RTT key/iv/hp
+/* RFC 9846 4.3.10 / RFC 9001 4.6.1: derive and cache the 0-RTT key/iv/hp
  * (client_early_traffic_secret) over the accepted PSK and the raw
  * ClientHello bytes -- the same inputs a peer's own 0-RTT sender used,
  * under the labels of the client's original version (RFC 9369 4.1: 0-RTT
@@ -120,25 +120,25 @@ static void sdrv_take_early_keys(sdrv* s, const u8* ch_msg, usz ch_len) {
   s->early_data_accepted = 1;
 }
 
-/* RFC 8446 4.2.10: the ticket's recorded ALPN (0 = not recorded) is the
+/* RFC 9846 4.3.10: the ticket's recorded ALPN (0 = not recorded) is the
  * one negotiated now. */
 static int sdrv_ticket_alpn_matches(const sdrv* s, const ticket* t) {
   return t->alpn == SALPN_NONE || t->alpn == s->alpn;
 }
 
-/* RFC 8446 Appendix E.5: only when the application enabled 0-RTT. */
+/* RFC 9846 Appendix F.5: only when the application enabled 0-RTT. */
 int sdrv_early_allowed(const sdrv* s) {
   return s->early_data_enabled && s->alpn != SALPN_RAW;
 }
 
 /* 0-RTT may be accepted under this ALPN (sdrv_early_allowed), and only
- * with a ticket issued under the same ALPN (RFC 8446 4.2.10). */
+ * with a ticket issued under the same ALPN (RFC 9846 4.3.10). */
 static int sdrv_early_alpn_ok(const sdrv* s, const ticket* t) {
   return sdrv_early_allowed(s) && t->suite == s->cipher_suite &&
          sdrv_ticket_alpn_matches(s, t);
 }
 
-/* RFC 8446 4.1.2: "Early data is not permitted after a HelloRetryRequest"
+/* RFC 9846 4.2.2: "Early data is not permitted after a HelloRetryRequest"
  * -- a ClientHello2 that keeps early_data still resumes, as 1-RTT. */
 static int sdrv_early_permitted(const sdrv* s, const ticket* t) {
   return !s->hrr_sent && sdrv_early_alpn_ok(s, t) && sdrv_early_limits_ok(s, t);
@@ -154,10 +154,10 @@ static void sdrv_psk_accept_opened(
     usz                     ch_len,
     const tlsext_psk_offer* off) {
   s->psk_accepted  = 1;
-  s->psk_origin_at = t->origin_at; /* RFC 8446 4.6.1 */
-  /* s->psk_secret feeds RFC 8446 7.1's Early Secret = HKDF-Extract(0, PSK)
+  s->psk_origin_at = t->origin_at; /* RFC 9846 4.7.1 */
+  /* s->psk_secret feeds RFC 9846 7.1's Early Secret = HKDF-Extract(0, PSK)
    * -- the actual PSK (see sdrv_psk_from_ticket_secret's doc), not the raw
-   * ticket-stored resumption_master_secret. */
+   * ticket-stored resumption_secret. */
   sdrv_psk_from_ticket_secret(t, s->psk_secret);
   if (sdrv_early_permitted(s, t) &&
       sdrv_early_data_wanted(ch_msg, ch_len, t, off)) {
@@ -165,10 +165,10 @@ static void sdrv_psk_accept_opened(
   }
 }
 
-/* RFC 8446 4.2.11: the ticket's hash is the negotiated suite's -- a PSK of
+/* RFC 9846 4.3.11: the ticket's hash is the negotiated suite's -- a PSK of
  * another hash is unusable here, never keyed under the wrong hash. RFC 6066
  * 3: it is bound to this server_name (or to none when none is offered) --
- * the server "proceeds with a full handshake" otherwise. RFC 8446 4.6.1:
+ * the server "proceeds with a full handshake" otherwise. RFC 9846 4.7.1:
  * it is within its lifetime. RFC 9369 5: a ticket of another QUIC version
  * falls back the same way (no 0-RTT either). */
 static int sdrv_ticket_usable(const sdrv* s, const ticket* t) {
@@ -177,8 +177,8 @@ static int sdrv_ticket_usable(const sdrv* s, const ticket* t) {
 }
 
 /* The ticket opens and is usable (sdrv_ticket_usable); otherwise it is
- * ignored like an unknown identity (full handshake, RFC 8446 4.2.11).
- * Under client authentication every PSK is ignored: RFC 8446 4.4 allows
+ * ignored like an unknown identity (full handshake, RFC 9846 4.3.11).
+ * Under client authentication every PSK is ignored: RFC 9846 4.5 allows
  * no certificate authentication on a PSK handshake (nor 0-RTT). */
 static int sdrv_psk_open_usable(
     const sdrv* s, const tlsext_psk_offer* off, ticket* t) {
@@ -187,11 +187,11 @@ static int sdrv_psk_open_usable(
 }
 
 /* A parsed pre_shared_key offer: open its ticket and verify the binder.
- * RFC 8446 4.2.11: an identity that does not open (unknown, forged, or
+ * RFC 9846 4.3.11: an identity that does not open (unknown, forged, or
  * sealed under a retired ticket key) is ignored and the handshake
  * continues as a full handshake. The binder check still runs (over a
  * zero ticket) so both paths cost the same work. A recognized identity
- * whose binder fails aborts with decrypt_error (RFC 8446 4.2.11.2). */
+ * whose binder fails aborts with decrypt_error (RFC 9846 4.3.11.2). */
 static int sdrv_psk_try_offer(
     sdrv*                   s,
     const u8*               ch_msg,
@@ -205,7 +205,7 @@ static int sdrv_psk_try_offer(
     return 1;
   }
   if (!bound) {
-    s->last_error = err_crypto(51); /* decrypt_error, RFC 8446 4.2.11.2 */
+    s->last_error = err_crypto(51); /* decrypt_error, RFC 9846 4.3.11.2 */
     return 0;
   }
   sdrv_psk_accept_opened(s, &t, ch_msg, ch_len, off);
@@ -219,7 +219,7 @@ static int sdrv_psk_try_offer(
 /* Resumption is possible at all: a ticket key is loaded AND the client's
  * psk_key_exchange_modes listed psk_dhe_ke (s->psk_dhe_ke, recorded by
  * sdrv_ch_after_required before this runs), the only mode this server
- * supports (RFC 8446 4.2.9: the server MUST NOT select a mode the client
+ * supports (RFC 9846 4.3.9: the server MUST NOT select a mode the client
  * did not list -- so no listed-and-supported mode means no PSK, a full
  * handshake, never an abort). */
 static int sdrv_psk_selectable(const sdrv* s) {
@@ -241,7 +241,7 @@ static int sdrv_find_psk_offer(
   return tlsext_pre_shared_key_parse(psk_ext->p, psk_ext->n, off);
 }
 
-/* RFC 8446 4.2.11: if resumption is enabled and the ClientHello carries a
+/* RFC 9846 4.3.11: if resumption is enabled and the ClientHello carries a
  * well-formed pre_shared_key extension, try to accept it (see
  * sdrv_recv_client_hello's doc for the full absent/open-fail/binder-
  * fail state table). Absent/disabled/malformed: no-op success, matching

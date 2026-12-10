@@ -19,7 +19,7 @@ i64 tlsrec_deframe(wired_span in) {
   return tlsrec_whole(in, len);
 }
 
-/* RFC 8446 5.1 header at the end of out (room already checked). */
+/* RFC 9846 5.1 header at the end of out (room already checked). */
 static u8* tlsrec_head(wired_obuf* out, u8 type, u8 minor, usz len) {
   u8* r = out->p + out->len;
   r[0]  = type;
@@ -42,7 +42,7 @@ usz tlsrec_put_plain(u8 type, wired_span pt, wired_obuf* out) {
   return TLSREC_HDR + pt.n;
 }
 
-/* RFC 8446 5.3: nonce = iv XOR the left-padded sequence number (the QUIC
+/* RFC 9846 5.3: nonce = iv XOR the left-padded sequence number (the QUIC
  * packet-protection nonce has the same shape). */
 void tlsrec_aead(const tlsrec_dir* d, aes128* a, u8 nonce[GCM_NONCE]) {
   aes128_init(a, d->key);

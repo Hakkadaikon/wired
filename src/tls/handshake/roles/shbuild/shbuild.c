@@ -5,7 +5,7 @@
 #include "tls/handshake/core/tls/ext_versions.h"
 #include "tls/handshake/core/tls/handshake.h"
 
-/* RFC 8446 4.1.3 prefix: legacy_version(2) random(32) session_id(1+sid_len)
+/* RFC 9846 4.2.3 prefix: legacy_version(2) random(32) session_id(1+sid_len)
  * cipher_suite(2) legacy_compression_method(1). Returns the offset past it. */
 static usz shb_prefix(u8* out, usz off, const shbuild_group_in* in) {
   usz sid_len = in->session_id.n;
@@ -23,7 +23,7 @@ static usz shb_prefix(u8* out, usz off, const shbuild_group_in* in) {
   return off + 3;
 }
 
-/* RFC 8446 4.2.1 ServerHello supported_versions: ext_data is the selected
+/* RFC 9846 4.3.1 ServerHello supported_versions: ext_data is the selected
  * version (2 bytes), no list length. type(2) ext_len(2)=2 version(2). */
 static int shb_versions(u8* buf, usz cap, usz* off) {
   u8         ext[6];
@@ -38,7 +38,7 @@ static int shb_versions(u8* buf, usz cap, usz* off) {
   return 1;
 }
 
-/* RFC 8446 4.2.8 ServerHello key_share: a single KeyShareEntry, no shares
+/* RFC 9846 4.3.8 ServerHello key_share: a single KeyShareEntry, no shares
  * length. type(2) ext_len(2) group(2) ke_len(2) key(pub_len). ext[73] fits
  * the widest supported group (secp256r1: 8 + 65). */
 static int shb_key_share(
@@ -59,7 +59,7 @@ static int shb_key_share(
   return 1;
 }
 
-/* RFC 8446 4.2.11 ServerHello pre_shared_key: ext_data is just
+/* RFC 9846 4.3.11 ServerHello pre_shared_key: ext_data is just
  * selected_identity (2 bytes). This SDK only ever accepts a single offered
  * identity, so the index is always 0. type(2) ext_len(2)=2
  * selected_identity(2)=0. */
@@ -77,7 +77,7 @@ static int shb_psk(u8* buf, usz cap, usz* off) {
 }
 
 /* Append the extensions; returns the body end offset, or 0 on overflow. RFC
- * 8446 4.2.11: pre_shared_key MUST be the last extension when present. */
+ * 9846 4.3.11: pre_shared_key MUST be the last extension when present. */
 static usz shb_exts(u8* buf, usz cap, usz off, const shbuild_group_in* in) {
   int ok = shb_versions(buf, cap, &off);
   ok &= shb_key_share(buf, cap, &off, in->server_pub, in->group, in->pub_len);

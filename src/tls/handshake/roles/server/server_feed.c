@@ -26,13 +26,13 @@ static void srv_keylog_line(
       wired_span_of(secret, server_srv_hash(s)->len));
 }
 
-/* RFC 8446 4.4.1: with 0-RTT accepted there was no HRR, so the transcript
+/* RFC 9846 4.1: with 0-RTT accepted there was no HRR, so the transcript
  * opens with the ClientHello; its length is the 24-bit handshake header. */
 static usz srv_ch_len(const wired_server* s) {
   return HS_HEADER + ((usz)s->tr[1] << 16 | (usz)s->tr[2] << 8 | s->tr[3]);
 }
 
-/* RFC 8446 7.1: client_early_traffic_secret, only when 0-RTT was accepted
+/* RFC 9846 7.1: client_early_traffic_secret, only when 0-RTT was accepted
  * (the PSK and ClientHello it is derived over are both retained). */
 static void srv_keylog_early(const wired_server* s) {
   u8 secret[TLS_HASH_MAX];
@@ -45,7 +45,7 @@ static void srv_keylog_early(const wired_server* s) {
   srv_keylog_line(s, "CLIENT_EARLY_TRAFFIC_SECRET", secret);
 }
 
-/* RFC 8446 7.1: secrets the confirmed key schedule retains, by label. */
+/* RFC 9846 7.1: secrets the confirmed key schedule retains, by label. */
 static const struct {
   const char* label;
   int (*get)(const keysched*, const u8**);
@@ -78,7 +78,7 @@ static void srv_keylog(const wired_server* s, const u8* c_hs_traffic) {
   srv_keylog_master(s);
 }
 
-/* RFC 8446 7.1: on a verified client Finished, complete the handshake. The
+/* RFC 9846 7.1: on a verified client Finished, complete the handshake. The
  * application_traffic_secret_0 is derived over the transcript through the
  * server Finished (tr_through_flight), NOT the client Finished, so both peers
  * reach the same 1-RTT keys. */
@@ -130,7 +130,7 @@ static int srv_complete(
     return 0;
   }
   srv_keylog(s, c_hs_traffic);
-  /* RFC 8446 4.6.1/7.1: resumption_master_secret needs the transcript
+  /* RFC 9846 4.7.1/7.1: resumption_secret needs the transcript
    * through the verified client Finished, not just through the server's
    * own Finished -- fold it in now that it has actually verified. */
   s->tr_through_client_fin = server_srv_tr_add(s, msg, len);
@@ -145,7 +145,7 @@ static int srv_complete(
   return 1;
 }
 
-/* RFC 8446 4 / A.2, indexed by hs_wait (SRV_WAIT_*): the one message type
+/* RFC 9846 4 / A.2, indexed by hs_wait (SRV_WAIT_*): the one message type
  * the server accepts next in Handshake space, and its handler. */
 static const struct {
   u8 type;
@@ -164,7 +164,7 @@ static int srv_expects(const wired_server* s, const u8* msg) {
 }
 
 /* Record the alert the caller closes with and stop taking handshake
- * messages (RFC 8446 6.2); always 0 (nothing advanced). */
+ * messages (RFC 9846 6.2); always 0 (nothing advanced). */
 int server_srv_latch(wired_server* s, u8 alert) {
   s->hs_error   = err_crypto(alert);
   s->hs_aborted = 1;
@@ -184,7 +184,7 @@ static int srv_on_finished(wired_server* s, const u8* msg, usz len) {
 }
 
 /* One complete message of exactly its declared length: anything hs_wait
- * does not name is unexpected_message (RFC 8446 4). */
+ * does not name is unexpected_message (RFC 9846 4). */
 static int srv_dispatch(wired_server* s, const u8* msg, usz len) {
   if (!srv_expects(s, msg)) {
     return server_srv_latch(s, 10); /* unexpected_message */
@@ -192,9 +192,9 @@ static int srv_dispatch(wired_server* s, const u8* msg, usz len) {
   return srv_wait_table[s->hs_wait].on(s, msg, len);
 }
 
-/* RFC 8446 7.1: hand on exactly the declared message -- the reassembled
+/* RFC 9846 7.1: hand on exactly the declared message -- the reassembled
  * prefix may run past it (bytes another packet smeared into the stream),
- * and folding the excess mints a resumption_master_secret no client can
+ * and folding the excess mints a resumption_secret no client can
  * match: every ticket from such a connection then fails its binder. */
 static int srv_take_one(wired_server* s) {
   const u8* msg;

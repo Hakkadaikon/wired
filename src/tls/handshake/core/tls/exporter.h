@@ -4,15 +4,15 @@
 #include "common/bytes/span/span.h"
 #include "crypto/kdf/hkdf/hkdf.h"
 
-/* RFC 8446 7.5: keying material exporters.
- * exporter_master_secret = Derive-Secret(Master Secret, "exp master",
- *   ClientHello...server Finished) (RFC 8446 7.1's key schedule diagram).
+/* RFC 9846 7.5: keying material exporters.
+ * exporter_secret = Derive-Secret(Main Secret, "exp master",
+ *   ClientHello...server Finished) (RFC 9846 7.1's key schedule diagram).
  * TLS-Exporter(label, context_value, key_length) =
  *   HKDF-Expand-Label(Derive-Secret(Secret, label, ""),
  *                      "exporter", Hash(context_value), key_length)
  */
 
-/* Derive-Secret(Master Secret, "exp master", transcript) over suite's hash
+/* Derive-Secret(Main Secret, "exp master", transcript) over suite's hash
  * (Hash.length out; suite 0 = SHA-256) -- the same transcript span
  * (ClientHello..server Finished) keysched_advance_master already hashes for
  * the application traffic secrets. */
@@ -23,16 +23,16 @@ void tls_exporter_master_secret_suite(
     usz       transcript_len,
     u8*       out);
 
-/* TLS-Exporter(label, context_value, key_length) (RFC 8446 7.1/7.5) over
+/* TLS-Exporter(label, context_value, key_length) (RFC 9846 7.1/7.5) over
  * suite's hash (suite 0 = SHA-256). Secret must be the
- * exporter_master_secret (Hash.length bytes, keysched_exporter_secret's) --
- * "Implementations MUST use the exporter_master_secret unless explicitly
+ * exporter_secret (Hash.length bytes, keysched_exporter_secret's) --
+ * "Implementations MUST use the exporter_secret unless explicitly
  * specified by the application." An absent context (context.n == 0 and
  * context.p == 0) and an empty context ({0, non-null}) both hash to the
- * same zero-length input (RFC 8446 7.5: "providing no context computes the
+ * same zero-length input (RFC 9846 7.5: "providing no context computes the
  * same value as providing an empty context").
  * @param suite      the negotiated cipher suite (0 = SHA-256)
- * @param secret     exporter_master_secret, Hash.length bytes
+ * @param secret     exporter_secret, Hash.length bytes
  * @param label      exporter label bytes (no "tls13 " prefix; that is
  *                   applied internally by the two HKDF-Expand-Label calls)
  * @param context    context_value to hash into the output

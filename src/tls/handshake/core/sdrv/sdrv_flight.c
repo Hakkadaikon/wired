@@ -4,7 +4,7 @@ static void sdrv_derive_handshake_secret(sdrv* s, const u8 ecdhe[32]);
 static int  sdrv_ecdhe(const sdrv* s, u8 ecdhe[ECDHE_LEN]);
 static usz  emit_pref_addr_value(const sdrv* s, u8* buf);
 
-/* RFC 8446 4 / RFC 9001 4: build the server handshake flight after ClientHello.
+/* RFC 9846 4 / RFC 9001 4: build the server handshake flight after ClientHello.
  */
 
 /* Append msg to flight (advancing flight->len) and fold it into the
@@ -21,11 +21,11 @@ int sdrv_flight_emit_msg(sdrv* s, wired_span msg, wired_obuf* flight) {
   return 1;
 }
 
-/* RFC 8446 7.1: Handshake Secret from the ECDHE shared secret, taking the
+/* RFC 9846 7.1: Handshake Secret from the ECDHE shared secret, taking the
  * PSK-resumption branch (Early Secret = HKDF-Extract(0, PSK)) when
  * sdrv_recv_client_hello accepted a pre_shared_key, the plain branch
  * (Early Secret = HKDF-Extract(0, 0)) otherwise -- this SDK always mixes in
- * ECDHE either way (RFC 8446 7.1's key schedule diagram: PSK affects only
+ * ECDHE either way (RFC 9846 7.1's key schedule diagram: PSK affects only
  * the Early Secret input, never removes the (EC)DHE stage). */
 static void sdrv_derive_handshake_secret(sdrv* s, const u8 ecdhe[32]) {
   tls_handshake_secret_psk_suite(
@@ -33,8 +33,8 @@ static void sdrv_derive_handshake_secret(sdrv* s, const u8 ecdhe[32]) {
       s->hs_secret);
 }
 
-/* RFC 8446 7.4.2: the ECDHE shared secret over the negotiated group
- * (x25519 or secp256r1, RFC 8446 4.2.7), dispatched via
+/* RFC 9846 7.4.2: the ECDHE shared secret over the negotiated group
+ * (x25519 or secp256r1, RFC 9846 4.3.7), dispatched via
  * crypto_stream_ecdhe_group so this driver never re-implements the
  * per-group ECDH switch (ecdhe.c's ecdh_dispatch equivalent). */
 static int sdrv_ecdhe(const sdrv* s, u8 ecdhe[ECDHE_LEN]) {
@@ -42,7 +42,7 @@ static int sdrv_ecdhe(const sdrv* s, u8 ecdhe[ECDHE_LEN]) {
       s->group, s->server_priv, s->client_pub, ecdhe);
 }
 
-/* RFC 8446 7.1: ECDHE shared secret, Handshake Secret, and the server
+/* RFC 9846 7.1: ECDHE shared secret, Handshake Secret, and the server
  * handshake traffic secret over the transcript through ServerHello (the
  * Finished's finished_key). Called right after ServerHello is folded in. */
 int sdrv_flight_derive_secret(sdrv* s) {
@@ -64,7 +64,7 @@ int sdrv_flight_derive_secret(sdrv* s) {
   return 1;
 }
 
-/* RFC 8446 4.3.1 / RFC 9001 8.1-8.2: EncryptedExtensions carrying ALPN "h3"
+/* RFC 9846 4.4.1 / RFC 9001 8.1-8.2: EncryptedExtensions carrying ALPN "h3"
  * and the server transport parameters, advertising the true first-Initial
  * ODCID (tp_odcid -- equal to the key-derivation odcid on the direct-accept
  * path, the token-recovered original after a Retry) and ISCID (server

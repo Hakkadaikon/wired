@@ -13,7 +13,7 @@
 
 #define KEYRING_KEY 32
 
-/** Rotation period. RFC 8446 4.6.1: every ticket this server issues has a
+/** Rotation period. RFC 9846 4.7.1: every ticket this server issues has a
  * 7200 s lifetime (respond.c); a key that seals during epoch e still opens
  * through epoch e+1, so every ticket opens for at least its lifetime.
  * Retry tokens carry no timestamp; this bounds them to two epochs. */

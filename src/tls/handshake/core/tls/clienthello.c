@@ -27,7 +27,7 @@ typedef struct {
 #define CH_ALPN_HTTP11 wired_span_of((const u8*)"http/1.1", 8)
 
 /* legacy_version(2) random(32) session_id_len(1)=0 cipher_suites(2+2)
- * compression(1+1). RFC 8446 4.1.2. */
+ * compression(1+1). RFC 9846 4.2.2. */
 static usz put_prefix(u8* out, usz off, const u8 random[32]) {
   be_put_be16(out + off, 0x0303);
   for (usz i = 0; i < 32; i++) {

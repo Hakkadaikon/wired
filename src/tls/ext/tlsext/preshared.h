@@ -4,12 +4,12 @@
 #include "common/bytes/span/span.h"
 #include "common/platform/sys/syscall.h"
 
-/* RFC 8446 4.2.11: pre_shared_key, extension_type 0x0029. The ClientHello body
+/* RFC 9846 4.3.11: pre_shared_key, extension_type 0x0029. The ClientHello body
  * is an OfferedPsks: an identities list (each a {opaque identity,
  * obfuscated_ticket_age}) followed by a binders list (each a PskBinderEntry).
  * This codec carries a single identity and a single binder.
  *
- * RFC 8446 4.2.11: pre_shared_key MUST be the last extension in the
+ * RFC 9846 4.3.11: pre_shared_key MUST be the last extension in the
  * ClientHello, because the binders are computed over the preceding bytes. */
 
 /** A single PSK identity + binder to encode into pre_shared_key. */

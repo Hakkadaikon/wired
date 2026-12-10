@@ -3,7 +3,7 @@
 #include "common/bytes/util/be.h"
 #include "common/bytes/util/bytes.h"
 
-/* RFC 8446 4.2: track extension_types seen so far in one ClientHello. */
+/* RFC 9846 4.3: track extension_types seen so far in one ClientHello. */
 #define CHGUARD_MAX_SEEN 32
 
 typedef struct {
@@ -84,10 +84,10 @@ int chguard_require_algs(int has_psk, int found_sig_algs, int found_groups) {
   return has_psk || (found_sig_algs && found_groups);
 }
 
-/* RFC 8446 4.2's registry, restricted to the extension_type code points this
+/* RFC 9846 4.3's registry, restricted to the extension_type code points this
  * SDK recognizes elsewhere (grep 'EXT_\|TLSEXT_T_\|SNI_TYPE\|
  * ALPN_TYPE' across src/tls): every one of these IS specified for
- * ClientHello, so none is CH-illegal. oid_filters (48) is the one RFC 8446
+ * ClientHello, so none is CH-illegal. oid_filters (48) is the one RFC 9846
  * extension_type specified ONLY for CertificateRequest, never ClientHello --
  * the sole code point this table treats as a violation if seen in a CH. */
 #define CHGUARD_OID_FILTERS 48

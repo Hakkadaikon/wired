@@ -11,7 +11,7 @@
 #include "transport/io/socket/io/udp.h"
 
 /** @file
- * RFC 9001 4 / 4.1.2, RFC 8446 4 / 4.4.4, RFC 9000 7: server-side handshake
+ * RFC 9001 4 / 4.1.2, RFC 9846 4 / 4.5.3, RFC 9000 7: server-side handshake
  * orchestrator, the symmetric peer of client. Drives the verified parts
  * (sdrv folds the ClientHello and emits the server flight; srvfin verifies the
  * client Finished and, only on success, advances to Master, installs the 1-RTT
@@ -32,7 +32,7 @@
  * client Certificate that does not fit is refused with bad_certificate.
  * A truncated transcript silently desyncs server_srv_verify_finished's hash
  * from the client's real one, so every client Finished fails and the server
- * goes silent (RFC 8446 4.4.1/4.4.4). */
+ * goes silent (RFC 9846 4.1/4.5.3). */
 #define WIRED_SERVER_TRANSCRIPT_MAX 16384
 /** Capacity of one received UDP datagram in octets. */
 #define WIRED_SERVER_DATAGRAM_MAX 1500
@@ -53,7 +53,7 @@ typedef struct {
   i64          fd;    /**< UDP socket; <0 until a socket is opened */
   sockaddr     peer;  /**< the client's UDP address (set by pump) */
   sdrv         sdrv;  /**< server-side TLS handshake driver */
-  keysched     sched; /**< RFC 8446 7.1 order-driven key schedule */
+  keysched     sched; /**< RFC 9846 7.1 order-driven key schedule */
   keyset       keys;  /**< per-protection-level QUIC key sets */
   srvfin_state fin;   /**< client-Finished verification state */
   crecv        crecv; /**< CRYPTO reassembly over crecv_mem */
@@ -64,12 +64,12 @@ typedef struct {
   usz tr_len;                /**< bytes through the latest folded message */
   usz tr_through_sh;         /**< transcript length through ServerHello */
   usz tr_through_flight;     /**< transcript length through server Finished */
-  usz tr_through_client_fin; /**< RFC 8446 4.6.1/7.1: transcript length
+  usz tr_through_client_fin; /**< RFC 9846 4.7.1/7.1: transcript length
                               * through the verified client Finished --
                               * ClientHello..client Finished, exactly what
-                              * resumption_master_secret is derived over.
+                              * resumption_secret is derived over.
                               * 0 until WIRED_SERVER_HS_CONFIRMED. */
-  u8 client_random[32]; /**< ClientHello.random (RFC 8446 4.1.2), recorded by
+  u8 client_random[32]; /**< ClientHello.random (RFC 9846 4.2.2), recorded by
                          * wired_server_recv_initial for keylog lines */
   const char*    keylog_path; /**< NSS key log file path, or 0 to disable */
   kuswitch_state ku; /**< RFC 9001 6: CLIENT_AP (peer-driven, recv-side)
@@ -141,7 +141,7 @@ typedef struct {
   /** RFC 9287 3.1: per-connection random seed the greased QUIC Bit of each
    * 1-RTT packet is drawn from. */
   u64 grease_seed;
-  /** RFC 8446 4 / 4.4.4: the CRYPTO_ERROR (RFC 9000 20.1) a handshake
+  /** RFC 9846 4 / 4.5.3: the CRYPTO_ERROR (RFC 9000 20.1) a handshake
    * message latched for the caller to close the connection with --
    * unexpected_message for one of the wrong type or phase, decrypt_error
    * for a client Finished that does not verify -- or PROTOCOL_VIOLATION
@@ -154,17 +154,17 @@ typedef struct {
   /** Initial CRYPTO stream bytes the accepted ClientHello(s) spanned:
    * Initial CRYPTO data past this is a further handshake message. */
   usz ini_rx_end;
-  /** RFC 8446 4.4.2: offset in tr of the client's end-entity certificate
+  /** RFC 9846 4.5.1: offset in tr of the client's end-entity certificate
    * DER (meaningful when peer_cert_len is non-zero). */
   usz peer_cert_off;
   /** Length of that certificate; 0 = the client sent none. */
   usz peer_cert_len;
-  /** RFC 8446 4 / A.2: the next client handshake message the server waits
+  /** RFC 9846 4 / A.2: the next client handshake message the server waits
    * for once its flight is out (SRV_WAIT_*): Certificate, then
    * CertificateVerify, then Finished under client authentication, only
    * Finished otherwise. */
   int hs_wait;
-  /** RFC 8446 6.2: 1 once a handshake message latched an alert; no
+  /** RFC 9846 6.2: 1 once a handshake message latched an alert; no
    * further handshake message is processed on this connection. */
   int hs_aborted;
   /** RFC 5280 6.1.3 (a)(2): the clock (YYYYMMDDHHMMSS, 0 = unreadable,
@@ -204,7 +204,7 @@ typedef struct {
    * to sdrv's self-signed certificate builder. 0 to keep the fixed
    * 2020-2030 window (tests only). */
   u64 now_secs;
-  /** RFC 8446 4.6.1: this server's session-ticket encryption key
+  /** RFC 9846 4.7.1: this server's session-ticket encryption key
    * (TICKET_KEY_LEN bytes), or 0 to disable session resumption --
    * threaded straight to sdrv_init_in.ticket_key, see its doc. */
   const u8* ticket_key;
@@ -270,14 +270,14 @@ void wired_server_set_reset_token(wired_server* s, const u8 token[16]);
  * default). When set, wired_server_feed appends, once the client Finished
  * verifies, CLIENT_EARLY_TRAFFIC_SECRET (only if 0-RTT was accepted),
  * CLIENT_/SERVER_HANDSHAKE_TRAFFIC_SECRET, CLIENT_/SERVER_TRAFFIC_SECRET_0
- * and EXPORTER_SECRET lines (RFC 8446 7.1 secrets).
+ * and EXPORTER_SECRET lines (RFC 9846 7.1 secrets).
  * @param s the orchestrator to configure
  * @param path NUL-terminated key log file path, or 0 to disable */
 void wired_server_set_keylog_path(wired_server* s, const char* path);
 
-/** RFC 8446 4.4.1: fold a received ClientHello (TLS handshake message bytes)
+/** RFC 9846 4.1: fold a received ClientHello (TLS handshake message bytes)
  * into the transcript, recording ClientHello.random (bytes [4,36) of ch_msg:
- * legacy_version(2) precedes it, RFC 8446 4.1.2) for later keylog lines.
+ * legacy_version(2) precedes it, RFC 9846 4.2.2) for later keylog lines.
  * Advances INITIAL -> CH_RECVD.
  * @param s the orchestrator to advance
  * @param ch_msg the ClientHello handshake message bytes
@@ -286,9 +286,9 @@ void wired_server_set_keylog_path(wired_server* s, const char* path);
  *   of phase. */
 int wired_server_recv_initial(wired_server* s, const u8* ch_msg, usz ch_len);
 
-/** RFC 8446 4.1.4: emit the HelloRetryRequest a just-received ClientHello1
+/** RFC 9846 4.2.4: emit the HelloRetryRequest a just-received ClientHello1
  * without a usable (x25519) key_share owes, and restart the raw transcript
- * as message_hash(ClientHello1) || HRR (RFC 8446 4.4.1). The phase stays
+ * as message_hash(ClientHello1) || HRR (RFC 9846 4.1). The phase stays
  * HS_INITIAL: the retried ClientHello2 re-enters wired_server_recv_initial.
  * Only valid while sdrv_hrr_pending; a second HRR is never produced
  * (ClientHello2 still without a share is rejected instead).
@@ -297,7 +297,7 @@ int wired_server_recv_initial(wired_server* s, const u8* ch_msg, usz ch_len);
  * @return 1 on success, 0 when no HRR is pending or building failed. */
 int wired_server_build_hrr(wired_server* s, wired_obuf* out);
 
-/** RFC 8446 4.4 / RFC 9001 4: build the server flight (ServerHello into
+/** RFC 9846 4.5 / RFC 9001 4: build the server flight (ServerHello into
  * out->sh, EncryptedExtensions||[CertificateRequest]||Certificate||
  * CertificateVerify||Finished into out->hs, the CertificateRequest only
  * under client authentication) and derive the Handshake key. Only valid
@@ -309,10 +309,10 @@ int wired_server_build_hrr(wired_server* s, wired_obuf* out);
 int wired_server_build_flight(
     wired_server* s, const u8* server_random, const sdrv_flight_out* out);
 
-/** RFC 8446 4.4.4 / RFC 9001 4.1.2: drive the handshake with one received
+/** RFC 9846 4.5.3 / RFC 9001 4.1.2: drive the handshake with one received
  * Handshake-packet CRYPTO payload (socket-free injection). Reassembles the
  * client's messages -- under client authentication its Certificate and
- * CertificateVerify first (RFC 8446 4.4.2 / 4.4.3), then the Finished --
+ * CertificateVerify first (RFC 9846 4.5.1 / 4.5.2), then the Finished --
  * verifies each, and ONLY on a verified Finished advances to Master,
  * installs the 1-RTT key set and confirms (FLIGHT_SENT -> CONFIRMED). A
  * forged message promotes nothing: it latches an alert in hs_error, as
@@ -324,7 +324,7 @@ int wired_server_build_flight(
  * @return 1 if it advanced the handshake, 0 otherwise. */
 int wired_server_feed(wired_server* s, const u8* crypto_payload, usz len);
 
-/** RFC 8446 4 / RFC 9001 4.1.3: route one opened packet's frames by its
+/** RFC 9846 4 / RFC 9001 4.1.3: route one opened packet's frames by its
  * encryption level before they reach wired_server_feed. Handshake: passed
  * on until confirmed; after that, CRYPTO data past the consumed client
  * Finished latches PROTOCOL_VIOLATION. Initial: never passed on (the
@@ -359,7 +359,7 @@ int wired_server_handshake_done(wired_server* s, wired_obuf* out);
  *   confirmed. */
 int wired_server_is_confirmed(const wired_server* s);
 
-/** RFC 8446 4.4.2 / RFC 9001 4.4: the client's end-entity certificate DER,
+/** RFC 9846 4.5.1 / RFC 9001 4.4: the client's end-entity certificate DER,
  * once the handshake is confirmed under client authentication and the
  * client proved possession of its key (CertificateVerify). A view into the
  * connection's transcript, valid while s lives.
@@ -378,7 +378,7 @@ int wired_server_peer_cert(const wired_server* s, wired_span* out);
 int wired_server_early_data_used(const wired_server* s);
 
 /** Derive and install the server's 1-RTT send keys before the client
- * Finished arrives (0.5-RTT, RFC 9001 4.9 / RFC 8446 7.1): the application
+ * Finished arrives (0.5-RTT, RFC 9001 4.9 / RFC 9846 7.1): the application
  * traffic secrets depend only on the transcript through the server
  * Finished, so they are available the moment the flight is built. Does not
  * confirm the handshake; the confirm-time derivation over the same
@@ -388,21 +388,21 @@ int wired_server_early_data_used(const wired_server* s);
  *   transcript to derive from). */
 int wired_server_early_send_keys(wired_server* s);
 
-/** RFC 8446 4.6.1/7.1: resumption_master_secret = Derive-Secret(Master
+/** RFC 9846 4.7.1/7.1: resumption_secret = Derive-Secret(Main
  * Secret, "res master", ClientHello..client Finished) -- the secret a
- * NewSessionTicket must actually carry (RFC 8446 4.6.1: "The ticket itself
+ * NewSessionTicket must actually carry (RFC 9846 4.7.1: "The ticket itself
  * is an opaque label... the PSK associated with the ticket is computed as...
- * resumption_master_secret"). Only meaningful once wired_server_is_
+ * resumption_secret"). Only meaningful once wired_server_is_
  * confirmed (the client Finished must have verified first); returns 0
  * (leaving out untouched) before that.
  * @param s the confirmed orchestrator to derive from
- * @param out receives the Hash.length-byte resumption_master_secret (32,
+ * @param out receives the Hash.length-byte resumption_secret (32,
  *   or 48 under TLS_AES_256_GCM_SHA384); size it TICKET_SECRET_LEN
  * @return 1 on success, 0 if s is not yet confirmed. */
 int wired_server_resumption_secret(const wired_server* s, u8* out);
 
 /** Close the UDP socket and wipe the key schedule's retained secrets
- * (RFC 8446 E.1.4: the exporter_master_secret is erased at teardown).
+ * (RFC 9846 F.1.4: the exporter_secret is erased at teardown).
  * @param s the orchestrator whose socket to close */
 void wired_server_close(wired_server* s);
 

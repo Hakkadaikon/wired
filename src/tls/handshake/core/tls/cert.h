@@ -5,7 +5,7 @@
 #include "common/platform/sys/syscall.h"
 
 /** @file
- * RFC 8446 4.4.2/4.4.3: the Certificate and CertificateVerify handshake
+ * RFC 9846 4.5.1/4.5.2: the Certificate and CertificateVerify handshake
  * messages. Certificate carries a request context and a chain of entries,
  * each an opaque cert_data (X.509, not parsed here) plus extensions.
  * CertificateVerify carries a SignatureScheme and the signature over the
@@ -62,7 +62,7 @@ int tls_cert_chain(
  * @return 1 on success, 0 on truncation. */
 int tls_certverify_parse(wired_span buf, u16* scheme, wired_span* sig);
 
-/** RFC 8446 4.2.3: the ed25519 SignatureScheme code point. */
+/** RFC 9846 4.3.3: the ed25519 SignatureScheme code point. */
 #define TLS_SCHEME_ED25519 0x0807
 
 #endif

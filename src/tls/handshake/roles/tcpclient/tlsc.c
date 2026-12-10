@@ -22,7 +22,7 @@ static int tlsc_cfg_ok(const tlsc_cfg* cfg) {
   return cfg->host.n - 1 < TLSC_HOST_MAX && cfg->now != 0;
 }
 
-/* RFC 8446 4.1.2: the ClientHello, sent in a plaintext record and folded
+/* RFC 9846 4.2.2: the ClientHello, sent in a plaintext record and folded
  * into the transcript. */
 static int tlsc_hello(tlsc* c, const u8* random, wired_obuf* out) {
   u8         pub[32], ch[512];

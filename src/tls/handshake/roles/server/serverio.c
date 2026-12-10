@@ -1,7 +1,7 @@
 #include "tls/handshake/roles/server/server.h"
 
-/* RFC 8446 E.1.4: tearing the connection down erases the retained secrets
- * (exporter_master_secret among them) along with the socket. */
+/* RFC 9846 F.1.4: tearing the connection down erases the retained secrets
+ * (exporter_secret among them) along with the socket. */
 void wired_server_close(wired_server* s) {
   if (s->fd >= 0) {
     wired_arch_close(s->fd);

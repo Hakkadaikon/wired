@@ -13,7 +13,7 @@
 #include "tls/handshake/roles/tcpclient/tlsc_impl.h"
 
 /* Derive-Secret(secret, label, Messages) over the transcript so far
- * (RFC 8446 7.1). */
+ * (RFC 9846 7.1). */
 static void tlsc_derive(
     const tlsc* c, const u8* secret, const char* label, u8 out[32]) {
   u8         h[32];
@@ -23,7 +23,7 @@ static void tlsc_derive(
   hkdf_expand_label(secret, &l, wired_mspan_of(out, 32));
 }
 
-/* RFC 8446 4.1.3: TLS 1.3 with an x25519 share (tls_parse_server_hello
+/* RFC 9846 4.2.3: TLS 1.3 with an x25519 share (tls_parse_server_hello
  * enforces both and the downgrade sentinel), not a HelloRetryRequest. This
  * client never offers a PSK, so a pre_shared_key is an extension it did not
  * send (RFC 9846 4.3, unsupported_extension 6.2). */
@@ -52,7 +52,7 @@ int tlsc_on_sh(tlsc* c, wired_span msg, tlsc_io* io) {
     return tlsc_fail(c, TLSC_ERR);
   }
   if (!wired_x25519(shared, c->priv, spub)) {
-    return tlsc_fail(c, TLSC_ERR); /* RFC 8446 7.4.2: all-zero secret */
+    return tlsc_fail(c, TLSC_ERR); /* RFC 9846 7.4.2: all-zero secret */
   }
   transcript_add(&c->tr, msg.p, msg.n);
   tls_handshake_secret(shared, c->hs);
@@ -65,13 +65,13 @@ int tlsc_on_sh(tlsc* c, wired_span msg, tlsc_io* io) {
   return 1;
 }
 
-/* RFC 8446 4.4.3: scheme(2) and signature<2>, nothing after. */
+/* RFC 9846 4.5.2: scheme(2) and signature<2>, nothing after. */
 static int tlsc_cv_parse(wired_span msg, u16* scheme, wired_span* sig) {
   wired_span body = wired_span_of(msg.p + 4, msg.n - 4);
   return tls_certverify_parse(body, scheme, sig) && sig->n + 4 == body.n;
 }
 
-/* RFC 8446 4.4.3: the scheme must be one of the signature_algorithms the
+/* RFC 9846 4.5.2: the scheme must be one of the signature_algorithms the
  * ClientHello offered (tls_ext_sig_algs_tcp). */
 static int tlsc_offered(u16 scheme) {
   u8  ext[16];
@@ -83,7 +83,7 @@ static int tlsc_cv_valid(const certverify_in* in) {
   return tlsc_offered(in->scheme) && tls_verify_cert_signature(in);
 }
 
-/* RFC 8446 4.4.3: the leaf's signature over the transcript through the
+/* RFC 9846 4.5.2: the leaf's signature over the transcript through the
  * Certificate. */
 int tlsc_on_cv(tlsc* c, wired_span msg, tlsc_io* io) {
   u16           scheme;
@@ -104,7 +104,7 @@ int tlsc_on_cv(tlsc* c, wired_span msg, tlsc_io* io) {
   return 1;
 }
 
-/* RFC 8446 4.4.4: the client Finished, sealed under the client
+/* RFC 9846 4.5.3: the client Finished, sealed under the client
  * handshake key. */
 static int tlsc_send_fin(tlsc* c, tlsc_io* io) {
   u8 h[32], fin[4 + 32] = {HS_FINISHED, 0, 0, 32};
@@ -114,7 +114,7 @@ static int tlsc_send_fin(tlsc* c, tlsc_io* io) {
              &c->wr, TLSREC_HANDSHAKE, wired_span_of(fin, 36), io->out) != 0;
 }
 
-/* RFC 8446 7.1: application traffic secrets over ClientHello..server
+/* RFC 9846 7.1: application traffic secrets over ClientHello..server
  * Finished. */
 static void tlsc_app_keys(tlsc* c) {
   u8 master[32], c_ap[32], s_ap[32];

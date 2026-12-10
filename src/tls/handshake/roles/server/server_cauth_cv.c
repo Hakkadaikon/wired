@@ -1,7 +1,7 @@
 #include "tls/handshake/core/tls/certverify.h"
 #include "tls/handshake/roles/server/server_impl.h"
 
-/* RFC 8446 4.4.3: the client's CertificateVerify after a non-empty client
+/* RFC 9846 4.5.2: the client's CertificateVerify after a non-empty client
  * Certificate (server_cauth.c), and the verified identity it yields. */
 
 static int cauth_scheme_listed(u16 scheme);
@@ -11,7 +11,7 @@ static u8  cauth_sig_alert(const wired_server* s, u16 scheme, wired_span sig);
 static u8  cauth_cv_alert(const wired_server* s, const u8* msg, usz len);
 static int cauth_identified(const wired_server* s);
 
-/* RFC 8446 4.4.3: the schemes the CertificateRequest listed
+/* RFC 9846 4.5.2: the schemes the CertificateRequest listed
  * (sdrv_flight_emit.c's sdrv_certreq_algs). */
 static int cauth_scheme_listed(u16 scheme) {
   static const u16 listed[] = {
@@ -29,7 +29,7 @@ static int cauth_cv_parse(wired_span body, u16* scheme, wired_span* sig) {
   return tls_certverify_parse(body, scheme, sig) && sig->n + 4 == body.n;
 }
 
-/* RFC 8446 4.4.3: the client context string over the transcript through
+/* RFC 9846 4.5.2: the client context string over the transcript through
  * the client Certificate, at the suite's hash length. */
 static int cauth_cv_verifies(
     const wired_server* s, u16 scheme, wired_span sig) {
@@ -69,7 +69,7 @@ int server_cauth_on_cv(wired_server* s, const u8* msg, usz len) {
   return 1;
 }
 
-/* RFC 8446 4.4.4: an identity only once the client Finished verified, and
+/* RFC 9846 4.5.3: an identity only once the client Finished verified, and
  * only if a certificate came with it (CertificateVerify then verified too:
  * the wait order allows no Finished before it). */
 static int cauth_identified(const wired_server* s) {

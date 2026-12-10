@@ -7,7 +7,7 @@ static int srv_after_flight(wired_server* s, const sdrv_flight_out* out);
 static int srv_emit_flight(
     wired_server* s, const u8* server_random, const sdrv_flight_out* out);
 
-/* RFC 8446 7.1: the same PSK-vs-plain Handshake Secret branch
+/* RFC 9846 7.1: the same PSK-vs-plain Handshake Secret branch
  * sdrv_flight.c's sdrv_derive_handshake_secret already establishes for
  * sdrv's own flight -- here for the connection's real packet-protection key
  * schedule, over the identical ecdhe (sdrv's own stored shared secret) and
@@ -24,7 +24,7 @@ static int srv_advance_handshake(wired_server* s, u8 ecdhe[X25519_LEN]) {
   return keysched_advance_handshake(&s->sched, ecdhe_span, tr_span);
 }
 
-/* RFC 8446 7.1: derive the Handshake key set over the transcript through
+/* RFC 9846 7.1: derive the Handshake key set over the transcript through
  * ServerHello and install the Handshake-level keys, reusing the ECDHE shared
  * secret sdrv's flight derivation already computed over the identical
  * (server_priv, client_pub) pair -- recomputing the scalar multiply here
@@ -63,7 +63,7 @@ static int srv_install_hs_keys(wired_server* s) {
 static int srv_after_flight(wired_server* s, const sdrv_flight_out* out) {
   s->tr_through_sh     = server_srv_tr_add(s, out->sh->p, out->sh->len);
   s->tr_through_flight = server_srv_tr_add(s, out->hs->p, out->hs->len);
-  /* RFC 8446 4.4.2: a CertificateRequest went out, so the client answers
+  /* RFC 9846 4.5.1: a CertificateRequest went out, so the client answers
    * with its Certificate first */
   s->hs_wait = s->sdrv.client_auth == WIRED_CLIENT_AUTH_OFF ? SRV_WAIT_FIN
                                                             : SRV_WAIT_CERT;
@@ -91,10 +91,10 @@ int wired_server_build_flight(
   return 1;
 }
 
-/* RFC 8446 4.4.4: verify the client Finished against the client handshake
+/* RFC 9846 4.5.3: verify the client Finished against the client handshake
  * traffic secret (written to c_traffic for the key log) and the transcript
  * hash through the server Finished -- and, under client authentication,
- * through the client Certificate and CertificateVerify (4.4.1), which is
+ * through the client Certificate and CertificateVerify (4.1), which is
  * everything folded so far. */
 int server_srv_verify_finished(
     wired_server* s, const u8* msg, usz len, u8* c_traffic) {

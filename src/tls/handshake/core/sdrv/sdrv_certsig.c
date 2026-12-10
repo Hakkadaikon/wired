@@ -2,15 +2,15 @@
 #include "crypto/pki/encoding/x509/sigalgoid.h"
 #include "tls/handshake/core/sdrv/sdrv_impl.h"
 
-/* RFC 8446 4.2.3: signature_algorithms_cert, when the ClientHello carries
+/* RFC 9846 4.3.3: signature_algorithms_cert, when the ClientHello carries
  * it, judges the signatures in certificates; otherwise signature_algorithms
- * does. Here it only judges -- 4.4.2.2 lets the server send its one chain
+ * does. Here it only judges -- 4.5.1.2 lets the server send its one chain
  * anyway -- and records the verdict for a log and for chain selection. */
 
 /* The SignatureScheme of a certificate signature in the server's own chain
  * (configured, not validated here), by x509 key kind and digest (X509_SIG_*,
  * X509_HASH_*); 0 where none exists (SHA-224). RSASSA-PSS maps to
- * rsa_pss_rsae_* (RFC 8446 4.2.3): the issuer key is assumed to be
+ * rsa_pss_rsae_* (RFC 9846 4.3.3): the issuer key is assumed to be
  * rsaEncryption, the only kind chain validation accepts for PSS. */
 static const u16 SDRV_CERT_SCHEME[5][6] = {
     [X509_SIG_ECDSA]     = {0, 0x0403, 0x0503, 0x0603, 0},
@@ -58,7 +58,7 @@ static int sdrv_chain_offered(const sdrv* s, const sdrv_cert_list* l) {
 
 /* The "not offered" log is meaningful only when this handshake will send a
  * certificate -- a resumption omitting signature_algorithms is legitimate
- * (RFC 8446 9.2), not worth a warning. */
+ * (RFC 9846 9.2), not worth a warning. */
 static int sdrv_cert_sigs_log_worthy(const sdrv* s) {
   return !s->cert_sigs_offered && !s->psk_accepted;
 }

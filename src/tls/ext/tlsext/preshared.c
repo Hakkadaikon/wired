@@ -10,7 +10,7 @@ static void psk_copy(u8* dst, const u8* src, usz n) {
   }
 }
 
-/* RFC 8446 4.2.11: ext_data = identities_len(2) + (id_len(2)+id+age(4)) +
+/* RFC 9846 4.3.11: ext_data = identities_len(2) + (id_len(2)+id+age(4)) +
  * binders_len(2) + (binder_len(1)+binder). */
 static usz psk_total(usz id_len, usz binder_len) {
   return 4 + 2 + (2 + id_len + 4) + 2 + (1 + binder_len);

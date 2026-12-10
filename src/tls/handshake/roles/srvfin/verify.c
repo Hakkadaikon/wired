@@ -5,13 +5,13 @@
 #include "tls/handshake/core/tls/handshake.h"
 #include "tls/handshake/core/tls/suitehash.h"
 
-/* RFC 8446 4.4.4: a well-formed client Finished is a Finished-typed handshake
+/* RFC 9846 4.5.3: a well-formed client Finished is a Finished-typed handshake
  * message whose body is exactly the verify_data length (Hash.length). */
 static int is_finished_msg(usz off, u8 type, usz body_len, usz want) {
   return off != 0 && type == HS_FINISHED && body_len == want;
 }
 
-/* RFC 8446 4.4.4 */
+/* RFC 9846 4.5.3 */
 int srvfin_verify_client_finished_suite(
     u16        suite,
     wired_span client_finished_msg,

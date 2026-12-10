@@ -54,7 +54,7 @@ static wired_span sdrv_ch_exts(const u8* ch_msg, usz ch_len) {
   return wired_span_of(ch_msg + 4 + start, end - start);
 }
 
-/* RFC 8446 4.2: reject a ClientHello carrying more than one extension of the
+/* RFC 9846 4.3: reject a ClientHello carrying more than one extension of the
  * same type. Sets s->last_error (illegal_parameter, alert 47) and returns 0
  * on a repeat; 1 otherwise (including a malformed extensions block, left for
  * the other gates to reject on their own terms). */
@@ -67,8 +67,8 @@ static int sdrv_ch_reject_dup_ext(sdrv* s, const u8* ch_msg, usz ch_len) {
   return 0;
 }
 
-/* RFC 8446 4.2: reject a known extension_type this SDK recognizes elsewhere
- * that RFC 8446 does not specify for ClientHello (see
+/* RFC 9846 4.3: reject a known extension_type this SDK recognizes elsewhere
+ * that RFC 9846 does not specify for ClientHello (see
  * chguard_ch_legal_exts's doc -- oid_filters is the sole such type).
  * Sets s->last_error (illegal_parameter, alert 47) and returns 0 on a
  * violation; 1 otherwise (including a malformed extensions block, left for
@@ -99,11 +99,11 @@ static int sdrv_ch_require_version(sdrv* s, const u8* ch_msg, usz ch_len) {
   return 0;
 }
 
-/* RFC 8446 9.2: without pre_shared_key, a ClientHello MUST carry both
+/* RFC 9846 9.2: without pre_shared_key, a ClientHello MUST carry both
  * signature_algorithms and supported_groups; with one, neither is required
  * here -- the key_share/supported_groups pairing is
  * sdrv_ch_require_ks_with_groups's own gate, a missing usable share ends in
- * the HRR/handshake_failure path (sdrv_group.c, RFC 8446 4.1.1), and
+ * the HRR/handshake_failure path (sdrv_group.c, RFC 9846 4.2.1), and
  * signature_algorithms is judged only after PSK acceptance is decided
  * (sdrv_ch_require_scheme_offered). Sets s->last_error (missing_extension,
  * alert 109) and returns 0 on a violation. */
@@ -121,7 +121,7 @@ static int sdrv_ch_require_algs(sdrv* s, const u8* ch_msg, usz ch_len) {
   return 0;
 }
 
-/* RFC 8446 4.2.9: pre_shared_key MUST NOT be offered without a
+/* RFC 9846 4.3.9: pre_shared_key MUST NOT be offered without a
  * psk_key_exchange_modes extension -- only the extension's absence aborts.
  * Whether the listed modes include psk_dhe_ke gates PSK selection alone
  * (sdrv_early.c's sdrv_psk_selectable): unsupported modes mean a full
@@ -139,7 +139,7 @@ static int sdrv_ch_require_psk_modes(sdrv* s, const u8* ch_msg, usz ch_len) {
   return 0;
 }
 
-/* RFC 8446 4.2.11: pre_shared_key MUST be the last extension. Sets
+/* RFC 9846 4.3.11: pre_shared_key MUST be the last extension. Sets
  * s->last_error (illegal_parameter, alert 47) and returns 0 on a violation;
  * 1 when pre_shared_key is absent or is indeed the last extension. */
 /* The ClientHello's pre_shared_key TLV (header included), or a 0-length span
@@ -165,8 +165,8 @@ static int sdrv_ch_require_psk_last(sdrv* s, const u8* ch_msg, usz ch_len) {
   return 0;
 }
 
-/* RFC 8446 4.4.3/4.2.3/9.2: when this handshake will authenticate with a
- * certificate (no PSK accepted -- RFC 8446 4.2.11's PSK-only path omits
+/* RFC 9846 4.5.2/4.3.3/9.2: when this handshake will authenticate with a
+ * certificate (no PSK accepted -- RFC 9846 4.3.11's PSK-only path omits
  * Certificate/CertificateVerify entirely, see emit_hs_flight in
  * sdrv_flight.c), the client must offer the server's only CertificateVerify
  * scheme (ecdsa_secp256r1_sha256, matching the P-256 certificate sdrv
@@ -175,7 +175,7 @@ static int sdrv_ch_require_psk_last(sdrv* s, const u8* ch_msg, usz ch_len) {
  * signature_algorithms at all. Sets s->last_error and returns 0 on a
  * violation. */
 /* The alert a certificate-authenticating handshake raises for the client's
- * signature_algorithms: missing_extension (109, RFC 8446 9.2) when the
+ * signature_algorithms: missing_extension (109, RFC 9846 9.2) when the
  * extension is absent, handshake_failure (40) when its list excludes
  * SIG_ECDSA_SECP256R1_SHA256, 0 when it qualifies. */
 static int sdrv_ch_cert_sig_alert(const u8* ch_msg, usz ch_len) {
@@ -197,7 +197,7 @@ static int sdrv_ch_require_scheme_offered(
   return 0;
 }
 
-/* RFC 8446 4.2.9: the ClientHello's psk_key_exchange_modes offers
+/* RFC 9846 4.3.9: the ClientHello's psk_key_exchange_modes offers
  * psk_dhe_ke -- the only mode this server resumes with. Recorded in
  * s->psk_dhe_ke before sdrv_ch_take_psk, so PSK selection (sdrv_early.c's
  * sdrv_psk_selectable) and NewSessionTicket issuance (respond_ticket.c)

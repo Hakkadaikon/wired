@@ -4,7 +4,7 @@
 #include "common/bytes/span/span.h"
 #include "crypto/kdf/hkdf/hkdf.h"
 
-/* RFC 8446 4.2.11.2: the PSK binder for resumption PSKs.
+/* RFC 9846 4.3.11.2: the PSK binder for resumption PSKs.
  *
  *   early_secret = HKDF-Extract(0, PSK)
  *   binder_key   = Derive-Secret(early_secret, "res binder", "")
@@ -17,7 +17,7 @@
 
 /* Compute the PskBinderEntry for `psk` over `truncated_ch` -- the
  * ClientHello bytes up to and including the pre_shared_key identities list,
- * EXCLUDING the binders list itself (RFC 8446 4.2.11.2). The caller is
+ * EXCLUDING the binders list itself (RFC 9846 4.3.11.2). The caller is
  * responsible for slicing the ClientHello correctly. SHA-256 (32 bytes). */
 void tls_binder_compute(const u8* psk, wired_span truncated_ch, u8* out);
 
@@ -25,7 +25,7 @@ void tls_binder_compute(const u8* psk, wired_span truncated_ch, u8* out);
 void tls_binder_compute_suite(
     u16 suite, const u8* psk, wired_span truncated_ch, u8* out);
 
-/* RFC 8446 4.2.11.2: the binder over an already-computed transcript hash
+/* RFC 9846 4.3.11.2: the binder over an already-computed transcript hash
  * (Hash.length bytes) -- after a HelloRetryRequest that hash covers
  * message_hash(ClientHello1) || HelloRetryRequest || Truncate(ClientHello2),
  * which only the caller's running transcript can supply. */

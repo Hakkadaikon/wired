@@ -21,7 +21,7 @@ static int srvfin_install_app_keys(
   return 1;
 }
 
-/* RFC 9001 4.9 / RFC 8446 7.1 (0.5-RTT) */
+/* RFC 9001 4.9 / RFC 9846 7.1 (0.5-RTT) */
 int srvfin_early_send_keys(
     srvfin_state* s, const u8* transcript, usz transcript_len) {
   return srvfin_install_app_keys(s, transcript, transcript_len);

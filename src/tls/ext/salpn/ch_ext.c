@@ -1,6 +1,6 @@
 #include "tls/ext/salpn/ch_ext.h"
 
-/* RFC 8446 4.1.2. */
+/* RFC 9846 4.2.2. */
 
 static u16 rd16(const u8* p) { return (u16)((u16)p[0] << 8 | p[1]); }
 

@@ -4,7 +4,7 @@
 #include "common/bytes/span/span.h"
 #include "common/platform/sys/syscall.h"
 
-/* RFC 8446 4.1.2: the ClientHello extensions field is a 2-byte total length
+/* RFC 9846 4.2.2: the ClientHello extensions field is a 2-byte total length
  * followed by the concatenated extensions. Build it by reserving the length,
  * appending extensions, then back-filling the length. */
 

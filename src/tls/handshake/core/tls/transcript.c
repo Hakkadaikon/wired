@@ -2,7 +2,7 @@
 
 #include "tls/handshake/core/tls/cipher.h"
 
-/* RFC 8446 4.4.1 */
+/* RFC 9846 4.1 */
 
 void transcript_init(transcript* t) {
   sha256_init(&t->h);

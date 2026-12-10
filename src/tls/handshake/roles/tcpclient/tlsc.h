@@ -1,7 +1,7 @@
 #ifndef TLS_HANDSHAKE_ROLES_TCPCLIENT_TLSC_H
 #define TLS_HANDSHAKE_ROLES_TCPCLIENT_TLSC_H
 
-/* RFC 8446: a TLS 1.3 client over a byte stream (TCP), pure (no I/O): the
+/* RFC 9846: a TLS 1.3 client over a byte stream (TCP), pure (no I/O): the
  * caller moves bytes between the socket and tlsc_room / the out buffers.
  * TLS_AES_128_GCM_SHA256 and x25519 only; a HelloRetryRequest, a TLS 1.2
  * ServerHello, a CertificateRequest and a KeyUpdate end the connection

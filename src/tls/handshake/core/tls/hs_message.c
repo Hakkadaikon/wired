@@ -1,6 +1,6 @@
 #include "tls/handshake/core/tls/hs_message.h"
 
-/* RFC 8446 4 */
+/* RFC 9846 4 */
 
 int hs_message_ready(const u8* buf, usz buffered, usz* msg_len) {
   if (buffered < HS_HEADER) {

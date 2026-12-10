@@ -1,6 +1,6 @@
 #include "tls/handshake/core/sdrv/sdrv_impl.h"
 
-/* RFC 8446 6.2 / 4.1.2: the ClientHello structure gates that run before any
+/* RFC 9846 6.2 / 4.2.2: the ClientHello structure gates that run before any
  * field is taken. A message that cannot be decoded (a length past its
  * boundary or out of range) is decode_error (alert 50), a handshake message
  * other than ClientHello is unexpected_message (alert 10), so the gates
@@ -14,7 +14,7 @@ static u8  sdrv_ch_msg_alert(u8 type, const u8* b, usz body);
 static u8  sdrv_ch_decode_alert(const u8* ch_msg, usz ch_len);
 
 /* Every extension header and body in b[q..end) fits, ending exactly at end
- * (RFC 8446 4.2). */
+ * (RFC 9846 4.3). */
 static int sdrv_ch_exts_exact(const u8* b, usz q, usz end) {
   sdrv_ch_block blk = {b, end};
   unsigned      type;
@@ -27,7 +27,7 @@ static int sdrv_ch_exts_exact(const u8* b, usz q, usz end) {
   return 1;
 }
 
-/* RFC 8446 4.1.2: legacy_session_id<0..32>, cipher_suites<2..2^16-2> of
+/* RFC 9846 4.2.2: legacy_session_id<0..32>, cipher_suites<2..2^16-2> of
  * whole 2-byte suites (their framing already fits, sdrv_ch_exts_span). */
 static int sdrv_ch_vecs_ok(const u8* b) {
   usz cn = sdrv_prefix_len(b, 35 + (usz)b[34], 2);
@@ -86,7 +86,7 @@ int sdrv_ch_require_legacy_version(sdrv* s, const u8* ch_msg, usz ch_len) {
   return sdrv_ch_reject(s, 70);
 }
 
-/* RFC 8446 4.1.2: legacy_compression_methods "MUST contain exactly one
+/* RFC 9846 4.2.2: legacy_compression_methods "MUST contain exactly one
  * byte, set to zero" -- otherwise illegal_parameter. */
 int sdrv_ch_require_null_compression(sdrv* s, const u8* ch_msg, usz ch_len) {
   if (legacy_compression_ok(ch_msg, ch_len)) {
@@ -95,7 +95,7 @@ int sdrv_ch_require_null_compression(sdrv* s, const u8* ch_msg, usz ch_len) {
   return sdrv_ch_reject(s, 47);
 }
 
-/* RFC 8446 9.2: a ClientHello with supported_groups "MUST also contain a
+/* RFC 9846 9.2: a ClientHello with supported_groups "MUST also contain a
  * key_share extension, and vice versa" -- otherwise missing_extension. */
 int sdrv_ch_require_ks_with_groups(sdrv* s, const u8* ch_msg, usz ch_len) {
   wired_span ext;

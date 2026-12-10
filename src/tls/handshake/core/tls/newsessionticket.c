@@ -10,7 +10,7 @@
  * extensions follow (put_nst_exts below). */
 #define NST_PREFIX_LEN (4 + 4 + 1 + 1 + 2 + TICKET_SEALED_LEN)
 
-/* RFC 8446 4.6.1: "Servers MUST NOT use any value greater than 604800
+/* RFC 9846 4.7.1: "Servers MUST NOT use any value greater than 604800
  * seconds (7 days)." Clamp rather than reject -- an over-long caller value
  * degrades to the RFC's own ceiling instead of failing the whole ticket. */
 #define NST_MAX_LIFETIME_SECS 604800
@@ -20,7 +20,7 @@ static u32 nst_clamp_lifetime(u32 lifetime_secs) {
                                                : lifetime_secs;
 }
 
-/* RFC 8446 4.6.1: ticket_age_add MUST be a fresh random value per ticket, so
+/* RFC 9846 4.7.1: ticket_age_add MUST be a fresh random value per ticket, so
  * an observer cannot correlate ticket_age across issuances. */
 static u32 nst_random_age_add(void) {
   u8 b[4];
@@ -41,7 +41,7 @@ static void put_nst_prefix(
   }
 }
 
-/* RFC 8446 4.2.10: extensions_len(2) followed by early_data(4+4) when
+/* RFC 9846 4.3.10: extensions_len(2) followed by early_data(4+4) when
  * max_early_data_size is nonzero, or extensions_len(2)=0 alone otherwise.
  * Returns the bytes written (2 or 10). */
 static usz put_nst_exts(u8* p, usz cap, u32 max_early_data_size) {
@@ -95,7 +95,7 @@ static int nst_ticket_fits(usz body_len, usz pre, usz ticket_len) {
 }
 
 /* Body-level check + the sealed-ticket view, once the header parsed and
- * passed nst_header_ok. RFC 8446 4.6.1: ticket_nonce is opaque<0..255>, so
+ * passed nst_header_ok. RFC 9846 4.7.1: ticket_nonce is opaque<0..255>, so
  * the ticket field sits after a variable-length nonce. */
 static int nst_take_ticket(wired_span msg, usz body_len, wired_span* sealed) {
   usz pre = 11 + msg.p[4 + 8];

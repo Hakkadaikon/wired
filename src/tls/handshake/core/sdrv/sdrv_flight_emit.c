@@ -52,7 +52,7 @@ static unsigned sdrv_ee_sni_flag(const sdrv* s) {
              : 0;
 }
 
-/* RFC 8446 4.2.10 early_data, RFC 6066 3 server_name, and RFC 8446 4.2.7
+/* RFC 9846 4.3.10 early_data, RFC 6066 3 server_name, and RFC 9846 4.3.7
  * supported_groups when the client's share steered us off x25519. */
 static unsigned sdrv_ee_flags(const sdrv* s) {
   unsigned groups = s->group != GROUP_X25519 ? EEBUILD_GROUPS : 0;
@@ -75,11 +75,11 @@ static int emit_ee(sdrv* s, wired_obuf* flight) {
   return sdrv_flight_emit_msg(s, wired_span_of(msg, mob.len), flight);
 }
 
-/* RFC 8446 4.3.2: the client-certificate schemes this server requests (a
+/* RFC 9846 4.4.2: the client-certificate schemes this server requests (a
  * subset of what tls_verify_cert_signature_ctx verifies). */
 static const u8 sdrv_certreq_algs[] = {0x04, 0x03, 0x08, 0x04, 0x08, 0x07};
 
-/* RFC 8446 4.3.2: under client authentication, a CertificateRequest right
+/* RFC 9846 4.4.2: under client authentication, a CertificateRequest right
  * after EncryptedExtensions -- empty context, signature_algorithms only.
  * Never on a PSK handshake (client_auth refuses every PSK), never after
  * the handshake (RFC 9001 4.4). */
@@ -96,7 +96,7 @@ static int emit_certreq(sdrv* s, wired_obuf* flight) {
   return sdrv_flight_emit_msg(s, wired_span_of(msg, mob.len), flight);
 }
 
-/* RFC 8446 4.4.2: build Certificate (carrying s->certs[0..cert_count), leaf
+/* RFC 9846 4.5.1: build Certificate (carrying s->certs[0..cert_count), leaf
  * first) and fold it into the flight. */
 static int emit_cert(sdrv* s, wired_obuf* flight) {
   /* room for a real-web chain (~2KB+) and past quic-interop-runner's
@@ -111,7 +111,7 @@ static int emit_cert(sdrv* s, wired_obuf* flight) {
   return sdrv_flight_emit_msg(s, wired_span_of(msg, mob.len), flight);
 }
 
-/* RFC 8446 4.4.3: ECDSA P-256 CertificateVerify (scheme 0x0403) over the
+/* RFC 9846 4.5.2: ECDSA P-256 CertificateVerify (scheme 0x0403) over the
  * transcript through Certificate. */
 static int emit_certverify(sdrv* s, wired_obuf* flight) {
   u8  msg[256], th[TLS_HASH_MAX];
@@ -125,7 +125,7 @@ static int emit_certverify(sdrv* s, wired_obuf* flight) {
   return sdrv_flight_emit_msg(s, wired_span_of(msg, n), flight);
 }
 
-/* RFC 8446 4.4.4: Finished under the server handshake traffic secret at the
+/* RFC 9846 4.5.3: Finished under the server handshake traffic secret at the
  * transcript hash through CertificateVerify. */
 static int emit_finished(sdrv* s, wired_obuf* flight) {
   u8         msg[64], th[TLS_HASH_MAX];
@@ -141,7 +141,7 @@ static int emit_cert_cv(sdrv* s, wired_obuf* flight) {
   return emit_cert(s, flight) && emit_certverify(s, flight);
 }
 
-/* RFC 8446 4.3.2 + 4.4.2 + 4.4.3 + 4.4.4: the full-handshake tail --
+/* RFC 9846 4.4.2 + 4.5.1 + 4.5.2 + 4.5.3: the full-handshake tail --
  * CertificateRequest (client auth only), Certificate, CertificateVerify,
  * then Finished. */
 static int emit_cert_cv_fin(sdrv* s, wired_obuf* flight) {
@@ -149,7 +149,7 @@ static int emit_cert_cv_fin(sdrv* s, wired_obuf* flight) {
          emit_finished(s, flight);
 }
 
-/* RFC 8446 4.4: the handshake flight after ServerHello, in order. When
+/* RFC 9846 4.5: the handshake flight after ServerHello, in order. When
  * resuming via PSK, Certificate and CertificateVerify are both omitted (the
  * peer's identity was already proven when the PSK was issued) -- only
  * EncryptedExtensions then Finished are sent. */
@@ -161,7 +161,7 @@ static int emit_hs_flight(sdrv* s, wired_obuf* flight) {
                          : emit_cert_cv_fin(s, flight);
 }
 
-/* RFC 8446 4.1.3: build the ServerHello, fold it in, and derive secrets. */
+/* RFC 9846 4.2.3: build the ServerHello, fold it in, and derive secrets. */
 static int sdrv_build_server_hello(sdrv* s, const u8* random, wired_obuf* out) {
   shbuild_group_in in = {
       random,

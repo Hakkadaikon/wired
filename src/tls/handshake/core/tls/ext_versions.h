@@ -4,7 +4,7 @@
 #include "common/platform/sys/syscall.h"
 #include "tls/handshake/core/tls/handshake.h"
 
-/* RFC 8446 4.2.1: supported_versions, extension_type 0x002b. In ClientHello
+/* RFC 9846 4.3.1: supported_versions, extension_type 0x002b. In ClientHello
  * the body is a 1-byte list length followed by 2-byte versions. */
 
 #define TLS13_VERSION 0x0304

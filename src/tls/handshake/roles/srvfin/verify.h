@@ -5,7 +5,7 @@
 #include "crypto/kdf/hkdf/hkdf.h"
 #include "crypto/symmetric/hash/hash/sha256.h"
 
-/* RFC 8446 4.4.4 / RFC 9001 4.1.2: server-side verification of the client's
+/* RFC 9846 4.5.3 / RFC 9001 4.1.2: server-side verification of the client's
  * Finished under suite's hash. Parses the received client Finished handshake
  * message and checks its verify_data against the value recomputed from the
  * client handshake traffic secret and the transcript hash up to (but not

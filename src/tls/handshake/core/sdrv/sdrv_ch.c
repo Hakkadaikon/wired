@@ -28,7 +28,7 @@ int sdrv_ch_hdr(const sdrv_ch_block* blk, usz* q, unsigned* type, usz* dlen) {
 }
 
 /* One extension at *q: -1 overrun, 1 want_group's key_share taken, 0 skip;
- * *q advances. RFC 8446 4.2.8: the ClientHello key_share lists several
+ * *q advances. RFC 9846 4.3.8: the ClientHello key_share lists several
  * KeyShareEntry, so scan the list for want_group rather than assuming it is
  * the first entry. */
 static int sdrv_ch_keyshare_scan(
@@ -76,7 +76,7 @@ usz sdrv_skip_vec(wired_span b, usz p, usz w) {
   return p <= b.n ? p : 0;
 }
 
-/* RFC 8446 4.1.2: offset of the extensions-length field, or 0 on overrun. */
+/* RFC 9846 4.2.2: offset of the extensions-length field, or 0 on overrun. */
 usz sdrv_ch_prefix(const u8* b, usz n) {
   wired_span span = wired_span_of(b, n);
   usz p = sdrv_skip_vec(span, 34, 1); /* session_id after version+random */

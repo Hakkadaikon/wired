@@ -26,7 +26,7 @@ static int cw_dir_key(client* c, int which, cw_dirkey* dk) {
   return 1;
 }
 
-/* RFC 8446 4.1.2: build the raw ClientHello (the exact bytes the tlsdriver
+/* RFC 9846 4.2.2: build the raw ClientHello (the exact bytes the tlsdriver
  * emits: zero random, ALPN h3, initial_source_connection_id only), so the
  * Initial carries it in a single CRYPTO frame rather than a CRYPTO-in-CRYPTO
  * wrap. Delegates to the tlsdriver's raw-CH accessor so driver state (SNI) is

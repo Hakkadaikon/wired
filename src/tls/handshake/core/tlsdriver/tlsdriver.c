@@ -1,6 +1,6 @@
 #include "tls/handshake/core/tlsdriver/tlsdriver_impl.h"
 
-/* RFC 9001 4 / RFC 8446 4: real-TLS handshake driver. Orchestration only. */
+/* RFC 9001 4 / RFC 9846 4: real-TLS handshake driver. Orchestration only. */
 
 void tlsdriver_init(
     tlsdriver* d,
@@ -60,7 +60,7 @@ int tlsdriver_client_hello(tlsdriver* d, wired_obuf* out) {
   if (n == 0) {
     return 0;
   }
-  /* RFC 8446 4.4.1: keep our own emitted ClientHello bytes so derive_
+  /* RFC 9846 4.1: keep our own emitted ClientHello bytes so derive_
    * handshake can prepend them to the ServerHello transcript later -- see
    * the field's doc comment in tlsdriver.h. */
   bytes_memcpy(d->transcript_ch, ch, n);

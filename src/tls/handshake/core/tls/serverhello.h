@@ -4,7 +4,7 @@
 #include "common/bytes/span/span.h"
 #include "common/platform/sys/syscall.h"
 
-/* RFC 8446 4.1.3: parse a ServerHello handshake message. */
+/* RFC 9846 4.2.3: parse a ServerHello handshake message. */
 
 /** Output of tls_parse_server_hello: the negotiated cipher_suite, the
  * selected TLS version (from supported_versions), and psk_selected = 1 when
@@ -24,8 +24,8 @@ typedef struct {
 int tls_parse_server_hello(
     wired_span buf, u8 server_pub[32], serverhello_out* out);
 
-/* Same parse, but accepts either NamedGroup (RFC 8446 4.2.7): x25519 (32-byte
- * key) or secp256r1 (65-byte SEC1 uncompressed key, RFC 8446 4.2.8.2).
+/* Same parse, but accepts either NamedGroup (RFC 9846 4.3.7): x25519 (32-byte
+ * key) or secp256r1 (65-byte SEC1 uncompressed key, RFC 9846 4.3.8.2).
  * *group receives which one was found. server_pub must have room for 65
  * bytes -- the caller does not know the group in advance. Returns 1 on
  * success, 0 under the same conditions as tls_parse_server_hello, or if

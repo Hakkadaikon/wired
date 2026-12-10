@@ -70,7 +70,7 @@ static int sdrv_ch_ext_one(
  * independently of the key_share scan -- a small dedicated walk rather than
  * folding unrelated searches into one function, to keep CCN low. Shared by
  * the quic_transport_parameters (RFC 9001 8.2, 0x39) and pre_shared_key
- * (RFC 8446 4.2.11, 0x0029) lookups below. */
+ * (RFC 9846 4.3.11, 0x0029) lookups below. */
 int sdrv_ch_find_ext(
     const u8* b, usz q, usz end, unsigned want_type, wired_span* ext) {
   sdrv_ch_block blk = {b, end};

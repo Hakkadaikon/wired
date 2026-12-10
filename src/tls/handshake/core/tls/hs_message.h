@@ -3,7 +3,7 @@
 
 #include "common/platform/sys/syscall.h"
 
-/* RFC 8446 4: handshake message framing (type:1 length:3 body). */
+/* RFC 9846 4: handshake message framing (type:1 length:3 body). */
 
 #define HS_HEADER 4
 

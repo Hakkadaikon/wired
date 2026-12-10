@@ -6,7 +6,7 @@
 
 #include "tls/handshake/roles/tcpclient/tlsc.h"
 
-/* tlsc.stage: the next handshake message expected (RFC 8446 2) */
+/* tlsc.stage: the next handshake message expected (RFC 9846 2) */
 #define TLSC_WAIT_SH 0
 #define TLSC_WAIT_EE 1
 #define TLSC_WAIT_CERT 2
@@ -26,7 +26,7 @@ int tlsc_fail(tlsc* c, int code);
 /* 1 while the state is not final (handshake or open). */
 int tlsc_live(const tlsc* c);
 
-/* 1 when no handshake message is partly received (RFC 8446 5.1: a key
+/* 1 when no handshake message is partly received (RFC 9846 5.1: a key
  * change or another record type may only come between messages). */
 int tlsc_at_boundary(const tlsc* c);
 

@@ -9,12 +9,12 @@
  * RFC 9001 5.2: Initial packet protection keys derived from the client's
  * Destination Connection ID. Initial is always AES-128-GCM, so key=16,
  * iv=12, hp=16. Handshake/1-RTT levels reuse this same struct (RFC 9001 5.1)
- * and may instead be negotiated to ChaCha20-Poly1305 (RFC 8446 B.4 0x1303),
+ * and may instead be negotiated to ChaCha20-Poly1305 (RFC 9846 B.4 0x1303),
  * whose key is 32 bytes -- key[] is sized AEAD_KEY_MAX to hold either. */
 
 /** AES-128-GCM packet protection key length in bytes (Initial, always). */
 #define INITIAL_KEY 16
-/** Largest AEAD key this SDK derives (ChaCha20-Poly1305, RFC 8446 5.3). */
+/** Largest AEAD key this SDK derives (ChaCha20-Poly1305, RFC 9846 5.3). */
 #define AEAD_KEY_MAX 32
 /** AEAD IV length in bytes. */
 #define INITIAL_IV 12

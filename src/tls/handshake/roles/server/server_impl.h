@@ -33,17 +33,17 @@ static inline void server_reset_xkeys(wired_server* s) {
   }
 }
 
-/* RFC 8446 4.1.2: legacy_version(2) precedes ClientHello.random, both after
+/* RFC 9846 4.2.2: legacy_version(2) precedes ClientHello.random, both after
  * the 4-byte handshake header (HS_HEADER) put_prefix wrote them at. */
 #define SRV_CH_RANDOM_OFF (HS_HEADER + 2)
 
-/* RFC 8446 4 / A.2: wired_server.hs_wait, the next client handshake
+/* RFC 9846 4 / A.2: wired_server.hs_wait, the next client handshake
  * message expected once the flight is out. */
 #define SRV_WAIT_FIN 0  /* client Finished */
 #define SRV_WAIT_CERT 1 /* client Certificate (CertificateRequest sent) */
 #define SRV_WAIT_CV 2   /* client CertificateVerify */
 
-/* RFC 8446 6.2 alerts the client authentication pieces close with. */
+/* RFC 9846 6.2 alerts the client authentication pieces close with. */
 #define CAUTH_BAD_CERTIFICATE 42
 #define CAUTH_ILLEGAL_PARAMETER 47
 #define CAUTH_DECODE_ERROR 50

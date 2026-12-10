@@ -8,7 +8,7 @@
 #include "tls/handshake/core/tls/sni.h"
 #include "tls/handshake/core/tls/tpext.h"
 
-/* RFC 8446 4.2.10: the empty early_data extension. */
+/* RFC 9846 4.3.10: the empty early_data extension. */
 static usz eebuild_early_data(u8* p) {
   usz n;
   tlsext_early_data_ch(p, 4, &n);
@@ -22,7 +22,7 @@ static usz eebuild_server_name(u8* p) {
   return 4;
 }
 
-/* RFC 8446 4.2.7: supported_groups listing every group this server
+/* RFC 9846 4.3.7: supported_groups listing every group this server
  * supports, most preferred first (x25519, then secp256r1). */
 static usz eebuild_groups(u8* p) {
   be_put_be16(p, EXT_SUPPORTED_GROUPS);

@@ -4,7 +4,7 @@
 #include "tls/handshake/core/tls/handshake.h"
 #include "tls/handshake/core/tls/serverhello_impl.h"
 
-/* Skip the ServerHello prefix (RFC 8446 4.1.3): legacy_version(2) random(32)
+/* Skip the ServerHello prefix (RFC 9846 4.2.3): legacy_version(2) random(32)
  * session_id(1+len) cipher_suite(2) compression(1). Sets *cipher and returns
  * the offset of the extensions length field, or 0 if it overruns. */
 static usz sh_prefix(wired_span b, u16* cipher, usz* exts) {
@@ -53,12 +53,12 @@ static int sh_locate(wired_span b, u16* cipher, wired_span* block) {
          sh_block(b, exts, block);
 }
 
-/* RFC 8446 4.1.3: ServerHello.legacy_version MUST be 0x0303. */
+/* RFC 9846 4.2.3: ServerHello.legacy_version MUST be 0x0303. */
 static int sh_legacy_version_ok(wired_span b) {
   return b.p[0] == 0x03 && b.p[1] == 0x03;
 }
 
-/* RFC 8446 4.1.3: the last 8 bytes of random equal "DOWNGRD" || 0x01 (a
+/* RFC 9846 4.2.3: the last 8 bytes of random equal "DOWNGRD" || 0x01 (a
  * TLS 1.2 server's downgrade sentinel) or "DOWNGRD" || 0x00 (TLS 1.1 and
  * below). b is the body: random spans [2, 34), its tail starts at 26. */
 static int sh_downgrade_sentinel(wired_span b) {
@@ -72,7 +72,7 @@ static int sh_downgrade_sentinel(wired_span b) {
   return r[7] <= 1;
 }
 
-/* RFC 8446 4.2.1 / Appendix D.1: the server's selected version MUST be
+/* RFC 9846 4.3.1 / Appendix E.1: the server's selected version MUST be
  * TLS 1.3 (supported_versions present and 0x0304), legacy_version MUST be
  * 0x0303, and the random MUST NOT carry a downgrade sentinel -- anything
  * else is a downgrade a TLS-1.3-only client aborts (protocol_version). */

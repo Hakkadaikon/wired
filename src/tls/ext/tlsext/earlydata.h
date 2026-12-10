@@ -4,7 +4,7 @@
 #include "common/bytes/span/span.h"
 #include "common/platform/sys/syscall.h"
 
-/* RFC 8446 4.2.10: early_data, extension_type 0x002a. The body is empty in
+/* RFC 9846 4.3.10: early_data, extension_type 0x002a. The body is empty in
  * ClientHello and EncryptedExtensions, and a 4-byte max_early_data_size in
  * NewSessionTicket. */
 

@@ -4,7 +4,7 @@
 #include "common/bytes/span/span.h"
 #include "tls/ext/stp/server_tp.h"
 
-/* TLS 1.3 NewSessionTicket payload (RFC 8446 4.6.1), the part this SDK
+/* TLS 1.3 NewSessionTicket payload (RFC 9846 4.7.1), the part this SDK
  * persists for session resumption: the resumption secret plus the fields
  * needed to judge whether the ticket is still usable. Sealed opaque to the
  * client; only the server ever parses this struct. */
@@ -25,27 +25,27 @@
    8 * STP_REMEMBERED_N)
 #define TICKET_SEALED_LEN (TICKET_NONCE_LEN + TICKET_PLAIN_LEN + TICKET_TAG_LEN)
 
-/** One resumption ticket's plaintext contents (RFC 8446 4.6.1). */
+/** One resumption ticket's plaintext contents (RFC 9846 4.7.1). */
 typedef struct {
   u8  secret[TICKET_SECRET_LEN]; /**< resumption master secret */
   u64 issued_at;                 /**< server clock at issuance */
-  u32 lifetime_secs;             /**< ticket_lifetime (RFC 8446 4.6.1) */
-  u32 age_add; /**< ticket_age_add (RFC 8446 4.6.1), random per ticket */
-  /** RFC 8446 4.2.10: the issuing connection's negotiated ALPN (a
+  u32 lifetime_secs;             /**< ticket_lifetime (RFC 9846 4.7.1) */
+  u32 age_add; /**< ticket_age_add (RFC 9846 4.7.1), random per ticket */
+  /** RFC 9846 4.3.10: the issuing connection's negotiated ALPN (a
    * salpn_choice), so 0-RTT is only accepted under the same protocol;
    * 0 = not recorded. */
   u8 alpn;
-  /** RFC 8446 4.6.1: the ticket_nonce sent with this ticket, kept so the
+  /** RFC 9846 4.7.1: the ticket_nonce sent with this ticket, kept so the
    * server derives the same PSK when the ticket comes back. */
   u8 ticket_nonce;
-  /** RFC 8446 4.2.10/4.2.11: the issuing connection's cipher suite. A
+  /** RFC 9846 4.3.10/4.3.11: the issuing connection's cipher suite. A
    * resumption must negotiate a suite with the same hash, and 0-RTT the
    * very same suite. */
   u16 suite;
   /** RFC 6066 3: the server_name the session was established under, as
    * salpn_sni_digest; a resumption offering another name is refused. */
   u8 sni[TICKET_SNI_LEN];
-  /** RFC 8446 4.6.1: when the full (non-PSK) handshake whose keying
+  /** RFC 9846 4.7.1: when the full (non-PSK) handshake whose keying
    * material this ticket carries forward took place (same clock as
    * issued_at). A ticket re-issued on a resumed connection inherits it, so
    * the server can cap the total lifetime of that material. */

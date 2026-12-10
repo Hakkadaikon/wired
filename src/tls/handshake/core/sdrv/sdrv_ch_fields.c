@@ -18,7 +18,7 @@ void sdrv_ch_arm_hrr(sdrv* s, const u8* ch_msg, usz ch_len) {
   tls_hash_of(s->cipher_suite)->digest(ch_msg, ch_len, s->ch1_hash);
 }
 
-/* RFC 8446 4.1.2: after a HelloRetryRequest, ClientHello2 MUST renegotiate
+/* RFC 9846 4.2.2: after a HelloRetryRequest, ClientHello2 MUST renegotiate
  * to the same cipher_suite ClientHello1 got (the client is retrying with a
  * key_share, not renegotiating algorithms). Only meaningful when
  * s->hrr_sent; sets s->last_error and returns 0 on a mismatch. */
@@ -61,7 +61,7 @@ int sdrv_ch_required_fields(sdrv* s, const u8* ch_msg, usz ch_len) {
   return sdrv_take_client_sid(s, ch_msg, ch_len);
 }
 
-/* RFC 9001 8.2: MUST close with missing_extension (RFC 8446 B.2 alert 109)
+/* RFC 9001 8.2: MUST close with missing_extension (RFC 9846 B.2 alert 109)
  * when the ClientHello carries no quic_transport_parameters extension. Sets
  * s->last_error and returns 0 on that rejection, 1 otherwise. */
 int sdrv_ch_require_tp_ext(sdrv* s, const u8* ch_msg, usz ch_len) {
@@ -152,7 +152,7 @@ int sdrv_ch_check_reset_stream_at(sdrv* s, const u8* ch_msg, usz ch_len) {
       s, ch_msg, ch_len, TP_RESET_STREAM_AT, &s->peer_reset_stream_at);
 }
 
-/* RFC 9368 4 x RFC 8446 4.1.2: Chosen is validated against the version the
+/* RFC 9368 4 x RFC 9846 4.2.2: Chosen is validated against the version the
  * client's FIRST flight used, not the current wire version -- a post-HRR
  * ClientHello2 arrives in the negotiated version but must repeat
  * ClientHello1's version_information verbatim, so its Chosen still names

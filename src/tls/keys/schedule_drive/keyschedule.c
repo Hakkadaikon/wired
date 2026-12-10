@@ -8,7 +8,7 @@
 #include "tls/handshake/core/tls/schedule.h"
 #include "transport/version/version/version.h"
 
-/* RFC 8446 7.1: client_application_traffic_secret_0, retained (not just its
+/* RFC 9846 7.1: client_application_traffic_secret_0, retained (not just its
  * expanded key/iv/hp) so RFC 9001 6 key updates can later derive the next
  * generation via HKDF-Expand-Label("quic ku", ...) on this secret. */
 static void save_client_ap_secret(
@@ -40,13 +40,13 @@ void keysched_set_suite(keysched* st, u16 suite) { st->suite = suite; }
 
 void keysched_set_version(keysched* st, u32 version) { st->version = version; }
 
-/* RFC 8446 7.1: ECDHE shared secret is exactly 32 bytes (X25519 / P-256). */
+/* RFC 9846 7.1: ECDHE shared secret is exactly 32 bytes (X25519 / P-256). */
 static int ecdhe_ok(int stage, usz ecdhe_len) {
   return stage == 0 && ecdhe_len == 32;
 }
 
-/* RFC 8446 7.1: given an already-derived Handshake Secret hs, install both
- * directions' Handshake-level traffic keys and the Master Secret they all
+/* RFC 9846 7.1: given an already-derived Handshake Secret hs, install both
+ * directions' Handshake-level traffic keys and the Main Secret they all
  * derive from -- shared by the plain and PSK-resumption entry points below,
  * which differ only in how hs itself was computed. */
 static void install_handshake_secret(

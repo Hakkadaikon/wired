@@ -4,7 +4,7 @@
 #include "transport/packet/frame/frame/frame.h"
 #include "transport/packet/frame/pipeline/framewalk.h"
 
-/* RFC 8446 4 / RFC 9001 4.1.3: which encryption level may carry which
+/* RFC 9846 4 / RFC 9001 4.1.3: which encryption level may carry which
  * handshake message. Initial carries the ClientHello(s) only (taken at
  * boot), Handshake the client's flight through its Finished
  * (wired_server_feed), and 1-RTT none
@@ -58,7 +58,7 @@ static int srv_level_within(wired_server* s, wired_span pl, usz end) {
 
 /* Initial is an earlier level whenever a packet is opened here: the
  * Handshake keys went in with the flight, after the ClientHello(s) --
- * both of an HRR exchange (RFC 8446 4.1.4) -- were taken at boot. Never
+ * both of an HRR exchange (RFC 9846 4.2.4) -- were taken at boot. Never
  * dispatched: a retransmitted ClientHello is ignored. */
 static int srv_level_initial(wired_server* s, wired_span pl) {
   srv_level_within(s, pl, s->ini_rx_end);

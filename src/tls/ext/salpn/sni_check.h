@@ -14,7 +14,7 @@ typedef enum {
   SALPN_SNI_MATCH,      /**< offered name matches tbs's SAN */
   SALPN_SNI_MISMATCH,   /**< offered name matches neither */
   /** present but unparseable (salpn_extract_sni): RFC 6066 3's
-   * <1..2^16-1> bounds, RFC 8446 6.2 decode_error */
+   * <1..2^16-1> bounds, RFC 9846 6.2 decode_error */
   SALPN_SNI_MALFORMED
 } salpn_sni_outcome;
 

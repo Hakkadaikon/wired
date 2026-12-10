@@ -14,7 +14,7 @@ static int tlsc_prefix_ok(tlsc* c, const wired_span* certs, usz k) {
   return castore_validate_chain(c->trust, certs, k, c->now);
 }
 
-/* RFC 8446 4.4.2: servers may append certificates the path does not need
+/* RFC 9846 4.5.1: servers may append certificates the path does not need
  * (extra cross-signs, a root), so prefixes certs[0..k) are tried from the
  * longest down; the first that validates wins. */
 static int tlsc_chain_ok(tlsc* c, const wired_span* certs, usz n) {

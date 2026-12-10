@@ -1,10 +1,10 @@
 #include "common/bytes/util/bytes.h"
 #include "tls/handshake/roles/tcpclient/tlsc_impl.h"
 
-/* RFC 8446 6: AlertDescription close_notify */
+/* RFC 9846 6: AlertDescription close_notify */
 #define TLSC_CLOSE_NOTIFY 0
 
-/* RFC 8446 5: a ChangeCipherSpec of the single byte 0x01, received
+/* RFC 9846 5: a ChangeCipherSpec of the single byte 0x01, received
  * before the server Finished and between handshake messages (5.1), is
  * dropped; any other is unexpected_message. */
 static int tlsc_ccs_ok(const tlsc* c, wired_span body) {
@@ -17,7 +17,7 @@ static void tlsc_on_ccs(tlsc* c, wired_span body) {
   }
 }
 
-/* RFC 8446 6.1: close_notify after the handshake ends the stream; any
+/* RFC 9846 6.1: close_notify after the handshake ends the stream; any
  * other alert, or one during the handshake, is an error. */
 static int tlsc_closing(const tlsc* c, wired_span body) {
   return body.n == 2 && body.p[1] == TLSC_CLOSE_NOTIFY && c->stage == TLSC_DONE;
@@ -61,13 +61,13 @@ static void tlsc_on_app(tlsc* c, wired_span body, tlsc_io* io) {
   a->len += body.n;
 }
 
-/* RFC 8446 5.1: other record types may not interleave with a handshake
+/* RFC 9846 5.1: other record types may not interleave with a handshake
  * message split across records. */
 static int tlsc_split_ok(const tlsc* c, u8 type) {
   return type == TLSREC_HANDSHAKE || tlsc_at_boundary(c);
 }
 
-/* RFC 8446 5.1 ContentType 21..23 inside a protected record. */
+/* RFC 9846 5.1 ContentType 21..23 inside a protected record. */
 typedef void (*tlsc_content_fn)(tlsc* c, wired_span body, tlsc_io* io);
 static const tlsc_content_fn tlsc_contents[3] = {
     tlsc_on_alert, tlsc_on_hs, tlsc_on_app};
@@ -81,7 +81,7 @@ static void tlsc_content(tlsc* c, u8 type, wired_span body, tlsc_io* io) {
   tlsc_contents[k](c, body, io);
 }
 
-/* RFC 8446 5: only the ServerHello travels in plaintext (handshake or
+/* RFC 9846 5: only the ServerHello travels in plaintext (handshake or
  * alert records); once keys are in use every record but a
  * ChangeCipherSpec is protected. */
 static int tlsc_outer_ok(const tlsc* c, u8 outer) {

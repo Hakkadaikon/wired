@@ -32,7 +32,7 @@ static usz skip_v16(const u8* b, usz n, usz p) {
   return within(p + 2 + ((usz)b[p] << 8 | b[p + 1]), 0, n);
 }
 
-/* RFC 8446 4.1.2: skip the ClientHello prefix and return the offset of the
+/* RFC 9846 4.2.2: skip the ClientHello prefix and return the offset of the
  * extensions-length field, or 0 if it overruns. legacy_version(2) random(32)
  * session_id(1+len) cipher_suites(2+len) compression(1+len). */
 static usz ch_prefix(const u8* b, usz n) {
@@ -43,7 +43,7 @@ static usz ch_prefix(const u8* b, usz n) {
 }
 
 /* One extension at *q: -1 overrun, 1 key_share found (want_group's key
- * copied into pub), 0 skip. RFC 8446 4.2.8: the key_share extension's data
+ * copied into pub), 0 skip. RFC 9846 4.3.8: the key_share extension's data
  * is client_shares<2> then a KeyShareEntry list; scan it for want_group. */
 static int ch_one(const ch_block* blk, usz* q, u16 want_group, u8 pub[65]) {
   unsigned t    = (unsigned)blk->b[*q] << 8 | blk->b[*q + 1];
@@ -106,12 +106,12 @@ static u8 server_hello_fields_alert(
   return got_group == d->group ? 0 : 47;
 }
 
-/* RFC 8446 4.1.3/4.1.4/4.2.1: the ServerHello carries our group's key_share,
+/* RFC 9846 4.2.3/4.2.4/4.3.1: the ServerHello carries our group's key_share,
  * selects TLS 1.3 and bears no downgrade sentinel (tls_parse_server_hello_
  * group enforces the latter two). A HelloRetryRequest (told apart by its
- * random sentinel, 4.1.3) is refused outright: this client offers exactly
+ * random sentinel, 4.2.3) is refused outright: this client offers exactly
  * one group and always sends its share, so any HRR steers it to a group it
- * never advertised or already shared -- both illegal_parameter (4.1.4) --
+ * never advertised or already shared -- both illegal_parameter (4.2.4) --
  * and there is no second-ClientHello path (see client.h). */
 static u8 server_hello_alert(
     const tlsdriver* d, const u8* msg, usz n, u8* pub) {

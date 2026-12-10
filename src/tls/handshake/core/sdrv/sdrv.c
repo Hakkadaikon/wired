@@ -11,7 +11,7 @@ static void sdrv_copy_ticket_key(sdrv* s, const u8* ticket_key);
 static void sdrv_reset_nego(sdrv* s);
 static void sdrv_reset_hs(sdrv* s);
 
-/* RFC 8446 4 / RFC 9001 4: drive the server handshake flight. */
+/* RFC 9846 4 / RFC 9001 4: drive the server handshake flight. */
 
 static void sdrv_copy32(u8* dst, const u8* src) {
   for (usz i = 0; i < 32; i++) {

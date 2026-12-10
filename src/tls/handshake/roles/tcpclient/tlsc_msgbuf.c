@@ -3,13 +3,13 @@
 #include "tls/handshake/core/tls/newsessionticket.h"
 #include "tls/handshake/roles/tcpclient/tlsc_impl.h"
 
-/* RFC 8446 4.6.1: a NewSessionTicket is ignored (no resumption). */
+/* RFC 9846 4.7.1: a NewSessionTicket is ignored (no resumption). */
 static int tlsc_on_nst(tlsc* c, wired_span msg, tlsc_io* io) {
   (void)c, (void)msg, (void)io;
   return 1;
 }
 
-/* RFC 8446 2: the server's messages in their only order. After the
+/* RFC 9846 2: the server's messages in their only order. After the
  * handshake only a NewSessionTicket is accepted (a KeyUpdate, or anything
  * else, is unexpected_message). */
 typedef int (*tlsc_stage_fn)(tlsc* c, wired_span msg, tlsc_io* io);
@@ -64,7 +64,7 @@ static int tlsc_msg_next(tlsc* c, tlsc_io* io) {
   return 1;
 }
 
-/* RFC 8446 5.1: zero-length handshake fragments are not sent; the
+/* RFC 9846 5.1: zero-length handshake fragments are not sent; the
  * fragment must fit the rest of the buffer. */
 static int tlsc_msg_room(const tlsc* c, wired_span frag) {
   return frag.n != 0 && frag.n <= sizeof(c->msg) - c->msg_n;

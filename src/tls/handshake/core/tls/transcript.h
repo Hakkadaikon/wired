@@ -5,7 +5,7 @@
 #include "crypto/symmetric/hash/hash/sha384.h"
 
 /** @file
- * RFC 8446 4.4.1: cumulative Transcript-Hash over handshake messages. */
+ * RFC 9846 4.1: cumulative Transcript-Hash over handshake messages. */
 
 /** Cumulative Transcript-Hash state. */
 typedef struct {
@@ -29,7 +29,7 @@ void transcript_hash(const transcript* t, u8 out[SHA256_DIGEST]);
 /** Running hash under suite's hash (SHA-384 for TLS_AES_256_GCM_SHA384,
  * else SHA-256); t is left unchanged.
  * @param t transcript state
- * @param suite RFC 8446 B.4 cipher suite
+ * @param suite RFC 9846 B.4 cipher suite
  * @param out receives Hash.length bytes */
 void transcript_hash_suite(const transcript* t, u16 suite, u8* out);
 

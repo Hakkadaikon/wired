@@ -13,7 +13,7 @@
 #include "crypto/symmetric/hash/hash/sha256.h"
 #include "crypto/symmetric/hash/hash/sha384.h"
 
-/* RFC 8446 4.4.3. The signed content: 64*0x20, the context string, a 0x00
+/* RFC 9846 4.5.2. The signed content: 64*0x20, the context string, a 0x00
  * separator, then the transcript hash (Hash.length: 32 or 48). Indexed by
  * the client flag; both strings are 33 octets. */
 static const char* const cv_ctx_str[2] = {
@@ -61,7 +61,7 @@ static int cv_alg_p256(wired_span tbs, wired_span alg_oid) {
          x509_is_p256(curve);
 }
 
-/* RFC 8446 4.2.3: ecdsa_secp384r1_sha384 needs a secp384r1 key (RFC 5480
+/* RFC 9846 4.3.3: ecdsa_secp384r1_sha384 needs a secp384r1 key (RFC 5480
  * 2.1.1, as for P-256). */
 static int cv_alg_p384(wired_span tbs, wired_span alg_oid) {
   wired_span curve;
@@ -69,7 +69,7 @@ static int cv_alg_p384(wired_span tbs, wired_span alg_oid) {
          x509_is_p384(curve);
 }
 
-/* RFC 8446 4.2.3: rsa_pss_rsae_* needs an rsaEncryption key. */
+/* RFC 9846 4.3.3: rsa_pss_rsae_* needs an rsaEncryption key. */
 static int cv_alg_rsa(wired_span tbs, wired_span alg_oid) {
   (void)tbs;
   return x509_is_rsa(alg_oid);
@@ -130,7 +130,7 @@ static int verify_rsa(wired_span cert, wired_span sig, const u8 hash[32]) {
   if (!x509_rsa_pubkey(key, &n, &e)) {
     return 0;
   }
-  /* RFC 8446 9.1: rsa_pss_rsae_sha256 is RSASSA-PSS (never PKCS#1 v1.5). */
+  /* RFC 9846 9.1: rsa_pss_rsae_sha256 is RSASSA-PSS (never PKCS#1 v1.5). */
   rsa_pub pub = {n, e};
   return rsa_pss_verify(&pub, sig, wired_span_of(hash, 32));
 }
@@ -166,7 +166,7 @@ static int verify_ed25519(wired_span cert, wired_span sig, wired_span content) {
   return ed25519_verify(sig.p, content.p, content.n, key);
 }
 
-/* RFC 8446 4.2.3: ecdsa_secp384r1_sha384 over SHA-384 of the content. */
+/* RFC 9846 4.3.3: ecdsa_secp384r1_sha384 over SHA-384 of the content. */
 /* A P-384 public key + (r, s) signature, all fixed 48-byte fields. */
 typedef struct {
   u8 x[48], y[48], r[48], s[48];
@@ -204,7 +204,7 @@ static int verify_pss(wired_span cert, wired_span sig, wired_span content) {
   return verify_rsa(cert, sig, hash);
 }
 
-/* RFC 8446 4.4.3: each SignatureScheme this SDK verifies. */
+/* RFC 9846 4.5.2: each SignatureScheme this SDK verifies. */
 static const struct {
   u16 scheme;
   int (*verify)(wired_span cert, wired_span sig, wired_span content);

@@ -1,6 +1,6 @@
 #include "tls/handshake/core/tls/hsdriver.h"
 
-/* RFC 8446 2/4.4 + RFC 9001 4: the full-handshake flight order and the
+/* RFC 9846 2/4.5 + RFC 9001 4: the full-handshake flight order and the
  * protection level each message is carried at, with HANDSHAKE_DONE
  * (RFC 9000 19.20) appended at 1-RTT as the confirmation step. Receiving
  * advances through this table one step at a time: no forward jumps, no
@@ -23,14 +23,14 @@ void hsdriver_init(hsdriver* s, int is_server) {
   s->confirmed     = 0;
 }
 
-/* RFC 8446 4.4.2/4.4.3: the peer's Finished is the last handshake-flight
+/* RFC 9846 4.5.1/4.5.2: the peer's Finished is the last handshake-flight
  * message and may only be accepted once its Certificate+CertificateVerify
  * were verified. */
 static int hsd_auth_gate_ok(const hsdriver* s, u8 msg_type) {
   return msg_type != HSD_FINISHED || s->cert_verified;
 }
 
-/* RFC 8446 2/4.4 + RFC 9001 4: the next expected message matches the flight
+/* RFC 9846 2/4.5 + RFC 9001 4: the next expected message matches the flight
  * table in both type and protection level (forbids forward jumps and key
  * skipping). recv_count == HSD_STEPS reads the sentinel-free past-end as a
  * mismatch since neither table holds the probed value. */

@@ -25,7 +25,7 @@ int sdrv_recv_client_hello(sdrv* s, const u8* ch_msg, usz ch_len) {
 salpn_sni_outcome sdrv_sni_outcome(const sdrv* s) { return s->sni_outcome; }
 
 /* The alert each salpn_sni_outcome closes with, 0 = continue: RFC 6066 3
- * unrecognized_name on a mismatch, RFC 8446 6.2 decode_error (50) on an
+ * unrecognized_name on a mismatch, RFC 9846 6.2 decode_error (50) on an
  * extension that does not parse. */
 static const u8 SDRV_SNI_ALERT[] = {
     [SALPN_SNI_ABSENT]    = 0,
@@ -45,7 +45,7 @@ int sdrv_enforce_sni(sdrv* s) {
 
 int sdrv_hrr_pending(const sdrv* s) { return s->hrr_needed; }
 
-/* RFC 8446 4.4.1: replace ClientHello1 in the transcript with the synthetic
+/* RFC 9846 4.1: replace ClientHello1 in the transcript with the synthetic
  * message_hash message (msg_type 254, body Hash(ClientHello1)) built over
  * s->ch1_hash, then fold in the just-built HRR bytes -- the transcript is
  * reset first since ClientHello1 was never folded in (sdrv_ch_arm_hrr only
@@ -59,7 +59,7 @@ static void sdrv_hrr_reset_transcript(sdrv* s, const u8* hrr, usz hrr_len) {
   transcript_add(&s->tr, hrr, hrr_len);
 }
 
-/* RFC 8446 4.2.2: the cookie extension ClientHello2 must carry -- type,
+/* RFC 9846 4.3.2: the cookie extension ClientHello2 must carry -- type,
  * length and the opaque cookie<1..2^16-1> holding this driver's cookie. */
 static int sdrv_cookie_echoed(const sdrv* s, wired_span ext) {
   u8 want[6 + SDRV_HRR_COOKIE_LEN];
@@ -70,7 +70,7 @@ static int sdrv_cookie_echoed(const sdrv* s, wired_span ext) {
   return ext.n == sizeof want && ct_diffn(ext.p, want, sizeof want) == 0;
 }
 
-/* RFC 8446 4.2.2: after our HRR the cookie must come back unchanged; before
+/* RFC 9846 4.3.2: after our HRR the cookie must come back unchanged; before
  * it a cookie can only be stale or forged (clients MUST NOT send one in an
  * initial ClientHello) -- this stateful server has nothing to check it
  * against. */
@@ -83,7 +83,7 @@ static int sdrv_cookie_ok(const sdrv* s, const u8* ch_msg, usz ch_len) {
   return found && sdrv_cookie_echoed(s, ext);
 }
 
-/* RFC 8446 4.1.2 / 4.2.2: a missing, altered or unsolicited cookie is
+/* RFC 9846 4.2.2 / 4.3.2: a missing, altered or unsolicited cookie is
  * illegal_parameter (alert 47). */
 int sdrv_ch_check_cookie(sdrv* s, const u8* ch_msg, usz ch_len) {
   if (sdrv_cookie_ok(s, ch_msg, ch_len)) {

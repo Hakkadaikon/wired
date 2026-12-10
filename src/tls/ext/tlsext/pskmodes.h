@@ -3,7 +3,7 @@
 
 #include "common/platform/sys/syscall.h"
 
-/* RFC 8446 4.2.9: psk_key_exchange_modes, extension_type 0x002d. Body is a
+/* RFC 9846 4.3.9: psk_key_exchange_modes, extension_type 0x002d. Body is a
  * 1-byte ke_modes list length followed by that many 1-byte modes. This codec
  * offers psk_dhe_ke(1) only, the mode QUIC requires. */
 

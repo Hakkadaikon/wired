@@ -3,7 +3,7 @@
 
 #include "crypto/kdf/hkdf/hkdf.h"
 
-/* RFC 8446 4.1.2 / 4.4.4: the Finished message proves possession of the
+/* RFC 9846 4.2.2 / 4.5.3: the Finished message proves possession of the
  * handshake traffic secret and authenticates the handshake transcript.
  * finished_key = HKDF-Expand-Label(base_key, "finished", "", Hash.length);
  * verify_data = HMAC(finished_key, Transcript-Hash). */

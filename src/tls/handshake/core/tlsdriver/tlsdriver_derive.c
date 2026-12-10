@@ -19,7 +19,7 @@ static void install_handshake_keys(tlsdriver* d) {
   d->hs_ready = 1;
 }
 
-/* RFC 8446 4.4.1: the client-side transcript is ClientHello||ServerHello, not
+/* RFC 9846 4.1: the client-side transcript is ClientHello||ServerHello, not
  * ServerHello alone -- copy our saved ClientHello bytes (tlsdriver_
  * client_hello) then msg (the just-received ServerHello) into one contiguous
  * buffer. The server side has no prior message of its own here (msg IS the
@@ -50,7 +50,7 @@ static int derive_handshake_secret(
   if (tn == 0) {
     return 0;
   }
-  /* RFC 8446 7.4.2: every supported group's ECDH output is a 32-byte shared
+  /* RFC 9846 7.4.2: every supported group's ECDH output is a 32-byte shared
    * secret regardless of key_share width (P-256's is X(shared), not the
    * 65-byte SEC1 point) -- feed exactly that many bytes to the schedule. */
   return keysched_advance_handshake(

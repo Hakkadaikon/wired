@@ -2,7 +2,7 @@
 
 #include "tls/handshake/core/tls/handshake.h"
 
-/* RFC 8446 4.1.2: body = legacy_version(2) random(32) session_id(1+len)
+/* RFC 9846 4.2.2: body = legacy_version(2) random(32) session_id(1+len)
  * cipher_suites(2+len) compression(1+len) extensions. Returns the body or 0. */
 static const u8* ch_body(const u8* msg, usz len, usz* body_len) {
   u8  type;
@@ -13,7 +13,7 @@ static const u8* ch_body(const u8* msg, usz len, usz* body_len) {
   return msg + off;
 }
 
-/* RFC 8446 4.1.2: session_id is 0..32 bytes and must fit within the body. */
+/* RFC 9846 4.2.2: session_id is 0..32 bytes and must fit within the body. */
 static int sid_fits(const u8* b, usz n) {
   if (n < 35) {
     return 0;
@@ -40,7 +40,7 @@ static int comp_offset(const u8* b, usz n, usz* p_comp) {
   return p < n;
 }
 
-/* RFC 8446 4.1.2: legacy_compression_methods MUST be the single null method. */
+/* RFC 9846 4.2.2: legacy_compression_methods MUST be the single null method. */
 static int comp_is_null_only(const u8* b, usz n, usz p) {
   if (b[p] != 1) {
     return 0;

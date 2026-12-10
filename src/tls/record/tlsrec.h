@@ -1,19 +1,19 @@
 #ifndef TLS_RECORD_TLSREC_H
 #define TLS_RECORD_TLSREC_H
 
-/* RFC 8446 5: the TLS 1.3 record layer over a byte stream, for
+/* RFC 9846 5: the TLS 1.3 record layer over a byte stream, for
  * TLS_AES_128_GCM_SHA256 only. One tlsrec_dir per direction. */
 
 #include "common/bytes/span/span.h"
 #include "common/platform/sys/syscall.h"
 
-/* RFC 8446 5.1 header: type(1) legacy_record_version(2) length(2) */
+/* RFC 9846 5.1 header: type(1) legacy_record_version(2) length(2) */
 #define TLSREC_HDR 5
-/* RFC 8446 5.1: TLSPlaintext.length <= 2^14 */
+/* RFC 9846 5.1: TLSPlaintext.length <= 2^14 */
 #define TLSREC_PLAIN_MAX 16384
-/* RFC 8446 5.2: TLSCiphertext.length <= 2^14 + 256 */
+/* RFC 9846 5.2: TLSCiphertext.length <= 2^14 + 256 */
 #define TLSREC_CT_MAX (16384 + 256)
-/* RFC 8446 5.1 ContentType */
+/* RFC 9846 5.1 ContentType */
 #define TLSREC_CCS 20
 #define TLSREC_ALERT 21
 #define TLSREC_HANDSHAKE 22
@@ -22,15 +22,15 @@
  * 2^24 (16,777,216) is the largest power of two below it, no float. */
 #define TLSREC_SEAL_LIMIT (1ULL << 24)
 
-/** One direction's traffic keys (RFC 8446 7.3) and its 64-bit record
- * sequence number (RFC 8446 5.3). */
+/** One direction's traffic keys (RFC 9846 7.3) and its 64-bit record
+ * sequence number (RFC 9846 5.3). */
 typedef struct {
   u8  key[16]; /**< AES-128-GCM key */
   u8  iv[12];  /**< write IV (the per-record nonce base) */
   u64 seq;     /**< next record sequence number */
 } tlsrec_dir;
 
-/* RFC 8446 7.3: key = HKDF-Expand-Label(secret, "key", "", 16) and
+/* RFC 9846 7.3: key = HKDF-Expand-Label(secret, "key", "", 16) and
  * iv = HKDF-Expand-Label(secret, "iv", "", 12) from a SHA-256 traffic
  * secret; the sequence number restarts at 0. */
 void tlsrec_keys(tlsrec_dir* d, const u8 secret[32]);
@@ -41,17 +41,17 @@ void tlsrec_keys(tlsrec_dir* d, const u8 secret[32]);
 i64 tlsrec_deframe(wired_span in);
 
 /* Append pt as an unprotected record of type (legacy_record_version
- * 0x0301, RFC 8446 5.1: the ClientHello's record). Returns the record
+ * 0x0301, RFC 9846 5.1: the ClientHello's record). Returns the record
  * length, or 0 if pt is over TLSREC_PLAIN_MAX or out has no room. */
 usz tlsrec_put_plain(u8 type, wired_span pt, wired_obuf* out);
 
-/* RFC 8446 5.2: append pt as a protected record whose inner content type
+/* RFC 9846 5.2: append pt as a protected record whose inner content type
  * is type (no padding). Returns the record length, or 0 if pt is over
  * TLSREC_PLAIN_MAX, out has no room or d->seq has reached
  * TLSREC_SEAL_LIMIT (RFC 9846 5.5); nothing is written then. */
 usz tlsrec_seal(tlsrec_dir* d, u8 type, wired_span pt, wired_obuf* out);
 
-/* RFC 8446 5.2/5.4: open the whole record rec in place. An
+/* RFC 9846 5.2/5.4: open the whole record rec in place. An
  * application_data record is decrypted under d: *type is the inner
  * content type, *content the plaintext with the zero padding stripped.
  * Any other record type is returned as is (type and body, e.g. a

@@ -3,11 +3,11 @@
 
 #include "common/platform/sys/syscall.h"
 
-/* RFC 8446 4.4 / RFC 9001 4: order-driven TLS 1.3 handshake state machine.
+/* RFC 9846 4.5 / RFC 9001 4: order-driven TLS 1.3 handshake state machine.
  * Feeds received handshake messages in flight order and rejects any
  * out-of-order, wrong-protection-level, or pre-authentication transition. */
 
-/* RFC 8446 4: handshake message types this driver tracks. */
+/* RFC 9846 4: handshake message types this driver tracks. */
 #define HSD_CLIENT_HELLO 1
 #define HSD_SERVER_HELLO 2
 #define HSD_ENCRYPTED_EXT 8

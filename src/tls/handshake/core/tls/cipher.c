@@ -1,6 +1,6 @@
 #include "tls/handshake/core/tls/cipher.h"
 
-/* RFC 8446 B.4 server preference: lower is preferred, 0 = unsupported. */
+/* RFC 9846 B.4 server preference: lower is preferred, 0 = unsupported. */
 static int cipher_rank(u16 suite) {
   static const u16 pref[] = {
       TLS_AES_128_GCM_SHA256, TLS_CHACHA20_POLY1305_SHA256,

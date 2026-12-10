@@ -1,10 +1,10 @@
 #include "tls/handshake/core/sdrv/sdrv_impl.h"
 
-/* RFC 8446 4.2 / 6.2: the vector-valued ClientHello extension bodies this
+/* RFC 9846 4.3 / 6.2: the vector-valued ClientHello extension bodies this
  * server reads must decode -- otherwise decode_error (the structure gates
  * are in sdrv_ch_decode.c, pre_shared_key's in sdrv_ch_psk.c). */
 
-/* RFC 8446 4.2: the shape of a vector-valued extension body -- a w-byte
+/* RFC 9846 4.3: the shape of a vector-valued extension body -- a w-byte
  * length prefix, entries walked by step, at least min of them. */
 typedef struct {
   unsigned      type;
@@ -20,7 +20,7 @@ static usz sdrv_alpn_step(const u8* p, usz q, usz n);
 static int sdrv_ext_shape_ok(
     const u8* ch_msg, usz ch_len, const sdrv_ext_shape* sh);
 
-/* RFC 8446 4.2.3 / 4.2.7 / 4.2.1 / 4.2.9 / 4.2.8: the vector-valued
+/* RFC 9846 4.3.3 / 4.3.7 / 4.3.1 / 4.3.9 / 4.3.8: the vector-valued
  * ClientHello extensions this server reads. supported_versions is a 1-byte
  * prefixed list of 2-byte versions; client_shares may be empty (a client
  * asking for an HRR). RFC 9846 4.3: ALPN's ProtocolNameList (RFC 7301 3.1)
@@ -46,7 +46,7 @@ static usz sdrv_u16_step(const u8* p, usz q, usz n) {
   return q + 2 <= n ? q + 2 : 0;
 }
 
-/* RFC 8446 4.2.8: KeyShareEntry = group(2) key_exchange<1..2^16-1>. */
+/* RFC 9846 4.3.8: KeyShareEntry = group(2) key_exchange<1..2^16-1>. */
 static usz sdrv_ks_step(const u8* p, usz q, usz n) {
   usz e = sdrv_entry_end(p, q + 2, n, 2);
   return e > q + 4 ? e : 0;
@@ -69,7 +69,7 @@ static int sdrv_ext_shape_ok(
       wired_span_of(ext.p + 4, ext.n - 4), sh->w, sh->step, sh->min);
 }
 
-/* RFC 8446 6.2: a vector-valued extension body that does not decode is
+/* RFC 9846 6.2: a vector-valued extension body that does not decode is
  * decode_error. */
 int sdrv_ch_require_ext_shapes(sdrv* s, const u8* ch_msg, usz ch_len) {
   for (usz i = 0; i < sizeof SDRV_EXT_SHAPES / sizeof *SDRV_EXT_SHAPES; i++) {

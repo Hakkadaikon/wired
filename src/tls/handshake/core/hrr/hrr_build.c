@@ -6,14 +6,14 @@
 #include "tls/handshake/core/tls/ext_versions.h"
 #include "tls/handshake/core/tls/handshake.h"
 
-/* RFC 8446 4.1.3: SHA-256("HelloRetryRequest"). */
+/* RFC 9846 4.2.3: SHA-256("HelloRetryRequest"). */
 const u8 hrr_random[32] = {0xcf, 0x21, 0xad, 0x74, 0xe5, 0x9a, 0x61, 0x11,
                            0xbe, 0x1d, 0x8c, 0x02, 0x1e, 0x65, 0xb8, 0x91,
                            0xc2, 0xa2, 0x11, 0x16, 0x7a, 0xbb, 0x8c, 0x5e,
                            0x07, 0x9e, 0x09, 0xe2, 0xc8, 0xa8, 0x33, 0x9c};
 
-/* RFC 8446 4.1.3 prefix with empty session_id, the negotiated cipher_suite
- * (4.1.4: the one the connection will use -- a fixed suite here made a
+/* RFC 9846 4.2.3 prefix with empty session_id, the negotiated cipher_suite
+ * (4.2.4: the one the connection will use -- a fixed suite here made a
  * ChaCha20-only client reject the HRR with illegal_parameter), and the HRR
  * random sentinel. Returns the offset past it. */
 static usz hrr_prefix(u8* out, usz off, u16 cipher_suite) {
@@ -27,7 +27,7 @@ static usz hrr_prefix(u8* out, usz off, u16 cipher_suite) {
   return off + 38;
 }
 
-/* RFC 8446 4.2.1 selected_version 0x0304. */
+/* RFC 9846 4.3.1 selected_version 0x0304. */
 static int hrr_versions(wired_obuf* out) {
   u8 ext[6];
   be_put_be16(ext, EXT_SUPPORTED_VERSIONS);
@@ -36,7 +36,7 @@ static int hrr_versions(wired_obuf* out) {
   return tls_ext_append(out, wired_span_of(ext, 6));
 }
 
-/* RFC 8446 4.1.4 key_share carries the selected_group only (no key). */
+/* RFC 9846 4.2.4 key_share carries the selected_group only (no key). */
 static int hrr_key_share(wired_obuf* out, u16 group) {
   u8 ext[6];
   be_put_be16(ext, EXT_KEY_SHARE);
@@ -45,7 +45,7 @@ static int hrr_key_share(wired_obuf* out, u16 group) {
   return tls_ext_append(out, wired_span_of(ext, 6));
 }
 
-/* RFC 8446 4.2.2 cookie header: type(2) ext_len(2) cookie_len(2). */
+/* RFC 9846 4.3.2 cookie header: type(2) ext_len(2) cookie_len(2). */
 static int hrr_cookie_hdr(wired_obuf* out, usz cl) {
   u8 hdr[6];
   be_put_be16(hdr, EXT_COOKIE);
@@ -61,7 +61,7 @@ static int hrr_cookie_body(wired_obuf* out, wired_span ck) {
                                           &out->len, wired_span_of(ck.p, ck.n));
 }
 
-/* RFC 8446 4.2.2 cookie: ext_data is opaque cookie<1..2^16-1>. */
+/* RFC 9846 4.3.2 cookie: ext_data is opaque cookie<1..2^16-1>. */
 static int hrr_cookie(wired_obuf* out, wired_span ck) {
   if (ck.n == 0) {
     return 1;
@@ -118,7 +118,7 @@ int hrr_build(
   return 1;
 }
 
-/* RFC 8446 4.4.1: msg_type 254, same 4-byte handshake header framing
+/* RFC 9846 4.1: msg_type 254, same 4-byte handshake header framing
  * (hs_begin/hs_finish) as every other handshake message, body is
  * the raw hash bytes of ClientHello1. */
 #define HS_MESSAGE_HASH 254

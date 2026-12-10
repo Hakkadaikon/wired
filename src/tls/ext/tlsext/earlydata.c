@@ -4,7 +4,7 @@
 
 #define TLSEXT_T_EARLY_DATA 0x002a
 
-/* RFC 8446 4.2.10: ClientHello form is type(2) + ext_data len(2) = 0. */
+/* RFC 9846 4.3.10: ClientHello form is type(2) + ext_data len(2) = 0. */
 int tlsext_early_data_ch(u8* out, usz cap, usz* out_len) {
   if (cap < 4) {
     return 0;
@@ -15,7 +15,7 @@ int tlsext_early_data_ch(u8* out, usz cap, usz* out_len) {
   return 1;
 }
 
-/* RFC 8446 4.2.10: NewSessionTicket form carries a 4-byte max_early_data_size.
+/* RFC 9846 4.3.10: NewSessionTicket form carries a 4-byte max_early_data_size.
  */
 int tlsext_early_data_nst(u32 max_size, wired_obuf* out) {
   if (out->cap < 8) {

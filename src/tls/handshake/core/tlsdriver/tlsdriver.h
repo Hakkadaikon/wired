@@ -9,7 +9,7 @@
 #include "transport/conn/pnspace/crypto_stream/crypto_rx.h"
 #include "transport/conn/pnspace/crypto_stream/ecdhe.h"
 
-/* RFC 9001 4 / RFC 8446 4: real-TLS handshake driver. Unlike the type-byte
+/* RFC 9001 4 / RFC 9846 4: real-TLS handshake driver. Unlike the type-byte
  * driver, this carries actual ClientHello/ServerHello bytes in CRYPTO frames
  * and agrees on the ECDHE shared secret from the real x25519 key_shares.
  *
@@ -37,11 +37,11 @@ typedef struct {
   u8        my_priv[ECDHE_LEN];
   u8        my_pub[ECDHE_LEN];
   u8        shared[ECDHE_LEN];
-  /* RFC 8446 4.2.7 NamedGroup negotiated for this handshake's key_share;
+  /* RFC 9846 4.3.7 NamedGroup negotiated for this handshake's key_share;
    * GROUP_X25519 (set by tlsdriver_init). */
   u16 group;
   int hs_ready; /* 1 once the handshake secret is derived */
-  /** RFC 8446 4.4.1: the handshake-secret transcript hash is over every
+  /** RFC 9846 4.1: the handshake-secret transcript hash is over every
    * handshake message seen so far, not just the most recent one -- a client
    * derives its handshake keys from ClientHello||ServerHello, a server from
    * the same two messages in the same order. tlsdriver_client_hello

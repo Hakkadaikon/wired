@@ -19,7 +19,7 @@ int sdrv_early_limits_ok(const sdrv* s, const ticket* t) {
                   t->tp[STP_REMEMBERED_DGRAM], cur[STP_REMEMBERED_DGRAM]);
 }
 
-/* RFC 8446 4.6.1: a ticket is valid only for ticket_lifetime seconds from
+/* RFC 9846 4.7.1: a ticket is valid only for ticket_lifetime seconds from
  * issuance, for 1-RTT resumption as much as for 0-RTT -- past it the
  * keying material it carries is no longer usable. Lifetime counts from
  * issuance, so an issued_at later than now (the clock stepped back) is

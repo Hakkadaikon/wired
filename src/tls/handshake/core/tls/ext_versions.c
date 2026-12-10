@@ -2,7 +2,7 @@
 
 #include "common/bytes/util/be.h"
 
-/* RFC 8446 4.2.1: type(2) + ext_data length(2) + list length(1) + versions. */
+/* RFC 9846 4.3.1: type(2) + ext_data length(2) + list length(1) + versions. */
 usz tls_ext_supported_versions(u8* buf, usz cap) {
   if (cap < 7) {
     return 0;

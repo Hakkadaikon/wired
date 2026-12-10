@@ -56,16 +56,16 @@ typedef struct {
   usz       end;
 } sdrv_ch_block;
 
-/* RFC 8446 4.2.10: locate the early_data extension (0x002a) TLV, header
+/* RFC 9846 4.3.10: locate the early_data extension (0x002a) TLV, header
  * included, if the ClientHello carries one (the body is empty in this
  * direction -- presence alone is the signal). */
 #define SDRV_EARLY_DATA_EXT_TYPE 0x002a
 
-/* RFC 8446 4.2.3: signature_algorithms_cert (0x0032), the same
+/* RFC 9846 4.3.3: signature_algorithms_cert (0x0032), the same
  * SignatureSchemeList shape as signature_algorithms. */
 #define SDRV_SIG_ALGS_CERT_EXT_TYPE 0x0032
 
-/* RFC 8446 3.4 vector walking shared by the ClientHello shape gates
+/* RFC 9846 3.4 vector walking shared by the ClientHello shape gates
  * (sdrv_ch_shape.c, sdrv_ch_psk.c). */
 /* One entry of a vector at q (n bytes readable): the offset past it, or 0
  * if it does not fit or breaks a per-entry minimum. */
@@ -108,7 +108,7 @@ int  sdrv_ch_negotiate(sdrv* s, const u8* ch_msg, usz ch_len, usz* body);
 void sdrv_ch_take_optional(sdrv* s, const u8* ch_msg, usz ch_len);
 void sdrv_check_sni(sdrv* s, const u8* ch_msg, usz ch_len);
 void sdrv_ch_note_cert_sigs(sdrv* s, const u8* ch_msg, usz ch_len);
-/* RFC 8446 8.2: open the process-wide 0-RTT recording window (no-op once
+/* RFC 9846 8.2: open the process-wide 0-RTT recording window (no-op once
  * open), before this connection can issue a ticket (sdrv_early.c). */
 void sdrv_zerortt_open(void);
 int sdrv_psk_open_ticket(const sdrv* s, const tlsext_psk_offer* off, ticket* t);

@@ -54,10 +54,10 @@ void tls_app_keys_suite(const app_keys_in* in, u16 suite, initial_keys* out) {
   usz         key_len = appkeys_key_len(suite), hp_len = appkeys_hp_len(suite);
   derive_secret_in dsi = {
       in->master, wired_span_of((const u8*)label, 12), in->transcript, suite};
-  /* RFC 8446 7.1: application_traffic_secret_0. */
+  /* RFC 9846 7.1: application_traffic_secret_0. */
   tls_derive_secret(&dsi, ts);
   /* RFC 9001 5.1: expand the QUIC packet-protection triple, sized for the
-   * negotiated suite (RFC 8446 B.4). */
+   * negotiated suite (RFC 9846 B.4). */
   appkeys_field(
       suite, ts, in->version, "key", wired_mspan_of(out->key, key_len));
   appkeys_field(

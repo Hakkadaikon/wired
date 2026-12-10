@@ -15,13 +15,13 @@
 #include "tls/keys/ticket/ticket.h"
 
 /** @file
- * RFC 8446 4 / RFC 9001 4: server-side handshake driver. Receives the client
+ * RFC 9846 4 / RFC 9001 4: server-side handshake driver. Receives the client
  * ClientHello and emits the real TLS bytes of the server flight (ServerHello +
  * EncryptedExtensions + CertificateRequest (under client authentication) +
  * Certificate + CertificateVerify + Finished). Pure orchestration over the
  * existing build/sign/key-schedule parts. */
 
-/** RFC 8446 4.3.2 / 4.4.2.4: client certificate authentication off (the
+/** RFC 9846 4.4.2 / 4.5.1.3: client certificate authentication off (the
  * default: no CertificateRequest is sent). */
 #define WIRED_CLIENT_AUTH_OFF 0
 /** Request a client certificate; a client that sends none continues
@@ -31,7 +31,7 @@
  * certificate_required (alert 116). */
 #define WIRED_CLIENT_AUTH_REQUIRED 2
 
-/** RFC 8446 4.2.2: octets of the HelloRetryRequest cookie this server
+/** RFC 9846 4.3.2: octets of the HelloRetryRequest cookie this server
  * sends (a random value, 128 bits so it cannot be guessed). */
 #define SDRV_HRR_COOKIE_LEN 16
 
@@ -40,12 +40,12 @@
  * views: certs=own|env|slot|caller, alpn_tok=own|caller,
  * raw_alpns=own|caller */
 typedef struct {
-  wired_span certs[TLS_CERT_CHAIN_MAX]; /**< RFC 8446 4.4.2
+  wired_span certs[TLS_CERT_CHAIN_MAX]; /**< RFC 9846 4.5.1
                                          * certificate_list, leaf first
                                          * (caller-owned views in
                                          * external-chain mode) */
   usz        cert_count; /**< 0 = nothing to send (flight build fails) */
-  transcript tr;         /**< RFC 8446 4.4.1 Transcript-Hash */
+  transcript tr;         /**< RFC 9846 4.1 Transcript-Hash */
   stp_limits limits;     /**< advertised tunable limits (0 = defaults) */
   /** peer's max_datagram_frame_size (0x20, RFC 9221 3) from the
    * ClientHello transport parameters; 0 = not advertised (peer does not
@@ -113,43 +113,43 @@ typedef struct {
   u32 versions;
   /** RFC 9001 8.2: the CRYPTO_ERROR (0x0100 | TLS alert) recorded when
    * sdrv_recv_client_hello rejects the ClientHello -- currently only
-   * set to missing_extension (RFC 8446 B.2: alert 109 = 0x6d, so 0x016d)
+   * set to missing_extension (RFC 9846 B.2: alert 109 = 0x6d, so 0x016d)
    * when the quic_transport_parameters extension (0x39) is absent. 0 when
    * the last call succeeded. */
   u64 last_error;
   /** 1 when ticket_key is set; 0 disables resumption. */
   int has_ticket_key;
-  /** RFC 8446 4.3.2: WIRED_CLIENT_AUTH_* (sdrv_set_client_auth). Not off:
+  /** RFC 9846 4.4.2: WIRED_CLIENT_AUTH_* (sdrv_set_client_auth). Not off:
    * a full handshake sends a CertificateRequest, and an offered PSK, 0-RTT
-   * and session tickets are all refused (RFC 8446 4.4: no certificate
+   * and session tickets are all refused (RFC 9846 4.5: no certificate
    * authentication on a PSK handshake). */
   int client_auth;
   /** The trust store client certificates must chain to; set whenever
    * client_auth is not off. */
   const castore* client_ca;
-  /** RFC 8446 Appendix E.5: 1 once the application asked for 0-RTT
+  /** RFC 9846 Appendix F.5: 1 once the application asked for 0-RTT
    * (sdrv_set_early_data); 0, the sdrv_init default, resumes as 1-RTT
    * only and issues tickets without early_data. */
   int early_data_enabled;
-  /** RFC 8446 4.2.11/4.2.11.2: set by sdrv_recv_client_hello when the
+  /** RFC 9846 4.3.11/4.3.11.2: set by sdrv_recv_client_hello when the
    * ClientHello's pre_shared_key ticket opened under ticket_key and its
    * binder verified. psk_secret (the opened ticket's resumption secret) is
    * only meaningful when this is 1. */
   int psk_accepted;
-  /** RFC 8446 4.6.1: the accepted ticket's origin_at (the original full
+  /** RFC 9846 4.7.1: the accepted ticket's origin_at (the original full
    * handshake's time), carried into tickets issued on this connection;
    * meaningful when psk_accepted. */
   u64 psk_origin_at;
-  /** RFC 8446 4.2.9: 1 when the ClientHello's psk_key_exchange_modes
+  /** RFC 9846 4.3.9: 1 when the ClientHello's psk_key_exchange_modes
    * offered psk_dhe_ke, the only mode this server resumes with. Recorded
    * before PSK selection: without it the PSK is not selected (full
    * handshake, no abort) and no session ticket is issued. Set by
    * sdrv_recv_client_hello. */
   int psk_dhe_ke;
-  /** RFC 8446 4.2.10 / RFC 9001 4.6.1/9.2: set by
+  /** RFC 9846 4.3.10 / RFC 9001 4.6.1/9.2: set by
    * sdrv_recv_client_hello when the ClientHello carries early_data
    * (0x002a) alongside an accepted pre_shared_key AND the presented ticket
-   * is on its first use (RFC 8446 8.1 single-use enforcement,
+   * is on its first use (RFC 9846 8.1 single-use enforcement,
    * zerortt_seen_check). A replayed ticket's early_data is refused
    * (this stays 0) even though psk_accepted may still be 1 -- 0-RTT alone is
    * rejected, ordinary PSK/1-RTT resumption still proceeds. */
@@ -166,7 +166,7 @@ typedef struct {
    * salpn_raw_pick with alpn_client_order). SALPN_NONE if nothing matched: the
    * flight is then refused with no_application_protocol (0x178). */
   salpn_choice alpn;
-  /** RFC 8446 4.1.4: set by sdrv_recv_client_hello when the
+  /** RFC 9846 4.2.4: set by sdrv_recv_client_hello when the
    * ClientHello carried no x25519 key_share, meaning a HelloRetryRequest
    * must be sent (sdrv_build_hrr) instead of the normal server flight.
    * Cleared once sdrv_build_hrr has produced the HRR. */
@@ -174,7 +174,7 @@ typedef struct {
   /** 1 once sdrv_build_hrr has emitted a HelloRetryRequest for this
    * connection; the next sdrv_recv_client_hello call is then the
    * post-HRR second ClientHello and must offer the same cipher_suite (RFC
-   * 8446 4.1.2) and gets its transcript message_hash-transformed (4.4.1). */
+   * 9846 4.2.2) and gets its transcript message_hash-transformed (4.1). */
   int hrr_sent;
   /** RFC 6066 3: the ClientHello's server_name extension checked against
    * this driver's own certificate (salpn_sni_check), set by
@@ -187,9 +187,9 @@ typedef struct {
    * SALPN_SNI_MATCH, all zero otherwise. Sealed into every ticket this
    * connection issues; a ticket whose digest differs is not resumed. */
   u8 sni_digest[SALPN_SNI_DIGEST];
-  /** RFC 8446 4.2.3: 1 when every certificate in the chain is signed with
+  /** RFC 9846 4.3.3: 1 when every certificate in the chain is signed with
    * a scheme the client's signature_algorithms_cert (or, absent that,
-   * signature_algorithms) lists. The chain is sent either way (4.4.2.2). */
+   * signature_algorithms) lists. The chain is sent either way (4.5.1.2). */
   int cert_sigs_offered;
   /** RFC 9368 2.2: the QUIC version the client's Initial actually arrived
    * in, recorded via sdrv_set_client_version before
@@ -202,11 +202,11 @@ typedef struct {
    * version_information arrived or nothing better was offered -- the
    * flight then stays in client_version (see sdrv_wire_version). */
   u32 negotiated_version;
-  /** RFC 8446 4.2.7 NamedGroup negotiated for the ECDHE key_share
+  /** RFC 9846 4.3.7 NamedGroup negotiated for the ECDHE key_share
    * (GROUP_X25519 or GROUP_SECP256R1); sdrv_init sets GROUP_X25519.
    * Governs how server_priv/server_pub/client_pub are interpreted. */
   u16 group;
-  u16 cipher_suite; /**< RFC 8446 B.4 / RFC 9001 9.3: this server's
+  u16 cipher_suite; /**< RFC 9846 B.4 / RFC 9001 9.3: this server's
                      * negotiated TLS 1.3 cipher suite (AES_128_GCM_
                      * SHA256 preferred, then CHACHA20_POLY1305_SHA256,
                      * then AES_256_GCM_SHA384), set by
@@ -222,8 +222,8 @@ typedef struct {
                         * P-256 SEC1 scalar, per group); always 32
                         * bytes for either supported group. */
   u8 server_pub[65];   /**< ECDHE public key_share: 32-byte RFC 7748 x25519,
-                        * or 65-byte SEC1 uncompressed P-256 (RFC 8446
-                        * 4.2.8.2), per group. */
+                        * or 65-byte SEC1 uncompressed P-256 (RFC 9846
+                        * 4.3.8.2), per group. */
   u8 p256_priv[32];    /**< RFC 5480 ECDSA P-256 signing scalar; also the
                         * TBS signer for a self-built certificate */
   /** self-signed P-256 cert DER (owned) */
@@ -232,10 +232,10 @@ typedef struct {
    * zero-initialized default) means omit -- 0.0.0.0 is never a real peer, so
    * this needs no separate "is it set" flag. */
   u8 san_ipv4[4];
-  u8 client_pub[65]; /**< RFC 8446 4.2.8 client key_share, group above */
-  u8 client_sid[32]; /**< RFC 8446 4.1.2 legacy_session_id */
+  u8 client_pub[65]; /**< RFC 9846 4.3.8 client key_share, group above */
+  u8 client_sid[32]; /**< RFC 9846 4.2.2 legacy_session_id */
   u8 client_sid_len; /**< 0..32 */
-  /** RFC 8446 4.6.1: this server's session-ticket encryption key, or
+  /** RFC 9846 4.7.1: this server's session-ticket encryption key, or
    * has_ticket_key 0 to disable resumption entirely (pre_shared_key is then
    * never inspected). Set once at sdrv_init from
    * sdrv_init_in.ticket_key. */
@@ -244,21 +244,21 @@ typedef struct {
    * not open under ticket_key is tried under this one. sdrv_init sets it
    * to ticket_key; sdrv_set_ticket_key_prev overrides it. */
   u8 ticket_key_prev[TICKET_KEY_LEN];
-  /** RFC 8446 4.6.1: UNIX epoch seconds a presented ticket's lifetime is
+  /** RFC 9846 4.7.1: UNIX epoch seconds a presented ticket's lifetime is
    * checked against; 0 (sdrv_init's default) reads wired_clock_epoch_secs()
    * at each check. sdrv_set_ticket_now overrides it. */
   u64 ticket_now_secs;
   /** The opened ticket's resumption secret; meaningful when psk_accepted. */
   u8 psk_secret[TICKET_SECRET_LEN];
-  /** RFC 8446 4.2.10 / RFC 9001 4.6.1: the 0-RTT packet-protection keys,
+  /** RFC 9846 4.3.10 / RFC 9001 4.6.1: the 0-RTT packet-protection keys,
    * meaningful only when early_data_accepted is 1 and early_keys_dropped
    * is 0. */
   initial_keys early_keys;
-  /** RFC 8446 7.1 Handshake Secret (Hash.length bytes) */
+  /** RFC 9846 7.1 Handshake Secret (Hash.length bytes) */
   u8 hs_secret[TLS_HASH_MAX];
-  /** RFC 8446 7.1 server hs traffic secret (Hash.length bytes) */
+  /** RFC 9846 7.1 server hs traffic secret (Hash.length bytes) */
   u8 s_hs_traffic[TLS_HASH_MAX];
-  /** RFC 8446 7.1: the ECDHE shared secret the flight derivation computed
+  /** RFC 9846 7.1: the ECDHE shared secret the flight derivation computed
    * (x25519 output, or the P-256 x-coordinate -- 32 bytes either way), kept
    * so the connection's packet-protection key schedule reuses it instead of
    * repeating the scalar multiply. Meaningful once hs_ready is 1. */
@@ -297,12 +297,12 @@ typedef struct {
    * authorizes is exactly the "server lost its state" signal. */
   u8 sreset_token[16];
   u8 sreset_token_set; /**< 1 once sreset_token holds a real token */
-  /** RFC 8446 4.4.1: Hash(ClientHello1) under the negotiated suite's hash
+  /** RFC 9846 4.1: Hash(ClientHello1) under the negotiated suite's hash
    * (Hash.length bytes), computed when hrr_needed is set
    * so sdrv_build_hrr can fold the message_hash synthetic message into
    * the transcript without keeping ClientHello1's raw bytes around. */
   u8 ch1_hash[TLS_HASH_MAX];
-  /** RFC 8446 4.2.2: the random cookie sdrv_build_hrr sent; ClientHello2
+  /** RFC 9846 4.3.2: the random cookie sdrv_build_hrr sent; ClientHello2
    * must echo it unchanged. shortcut: stateful (the slot waits for
    * ClientHello2 anyway), seal ch1_hash/suite/group into it when HRR must
    * survive without the slot. */
@@ -400,7 +400,7 @@ typedef struct {
    * self-signed mode (ignored when an external chain is given). 0 to keep
    * the fixed 2020-2030 window (tests only). */
   u64 now_secs;
-  /** RFC 8446 4.6.1: this server's session-ticket encryption key
+  /** RFC 9846 4.7.1: this server's session-ticket encryption key
    * (TICKET_KEY_LEN bytes), or 0 to disable session resumption --
    * sdrv_recv_client_hello then never inspects pre_shared_key. */
   const u8* ticket_key;
@@ -466,7 +466,7 @@ void sdrv_set_ticket_key_prev(sdrv* s, const u8* prev);
  * @param secs UNIX epoch seconds; 0 reads the real clock */
 void sdrv_set_ticket_now(sdrv* s, u64 secs);
 
-/** RFC 8446 Appendix E.5: "TLS implementations MUST NOT enable 0-RTT ...
+/** RFC 9846 Appendix F.5: "TLS implementations MUST NOT enable 0-RTT ...
  * unless specifically requested by the application." on = 1 accepts
  * 0-RTT on a resumed connection (still subject to the replay, freshness
  * and ALPN gates); 0 (the sdrv_init default) never does. Call after
@@ -475,7 +475,7 @@ void sdrv_set_ticket_now(sdrv* s, u64 secs);
  * @param on 1 to accept 0-RTT, 0 to refuse it */
 void sdrv_set_early_data(sdrv* s, int on);
 
-/** RFC 8446 4.3.2 / 4.4.2.4: request and verify a client certificate.
+/** RFC 9846 4.4.2 / 4.5.1.3: request and verify a client certificate.
  * Call after sdrv_init, before sdrv_recv_client_hello. A mode other than
  * WIRED_CLIENT_AUTH_OFF needs a trust store (fail closed).
  * @param s driver state
@@ -486,24 +486,24 @@ void sdrv_set_early_data(sdrv* s, int on);
  *   needs ca without one. */
 int sdrv_set_client_auth(sdrv* s, int mode, const castore* ca);
 
-/** RFC 8446 4.4.1: fold the ClientHello into the transcript and take the
+/** RFC 9846 4.1: fold the ClientHello into the transcript and take the
  * client's x25519 key_share.
  *
- * RFC 8446 4.2.11/4.2.11.2 session resumption, only when has_ticket_key: if
+ * RFC 9846 4.3.11/4.3.11.2 session resumption, only when has_ticket_key: if
  * the ClientHello carries no pre_shared_key extension, behavior is exactly
  * the full-handshake path above (psk_accepted stays 0). A pre_shared_key
  * whose psk_key_exchange_modes lacks psk_dhe_ke is likewise a silent
- * fallback (RFC 8446 4.2.9: the PSK is not selected, the handshake
+ * fallback (RFC 9846 4.3.9: the PSK is not selected, the handshake
  * continues with a certificate). Otherwise this opens the offered ticket
  * (its identity bytes) under ticket_key; a ticket that fails to open
  * (wrong key, malformed, tampered) is a silent MAY-degrade to a full
  * handshake (psk_accepted stays 0, no error). A ticket that opens has its
  * PSK binder verified against the resumption secret and the truncated
  * ClientHello; a binder mismatch instead makes this whole call fail (0) --
- * RFC 8446 4.2.11.2 MUST abort the handshake, never fall back silently. On
+ * RFC 9846 4.3.11.2 MUST abort the handshake, never fall back silently. On
  * a verified binder, psk_accepted is set to 1 and psk_secret holds the
  * opened ticket's resumption secret, for sdrv_build_server_flight's key
- * schedule. RFC 8446 9.2: signature_algorithms is judged only after this
+ * schedule. RFC 9846 9.2: signature_algorithms is judged only after this
  * PSK decision -- an accepted PSK needs none; a declined PSK without it is
  * rejected with missing_extension (alert 109).
  *
@@ -534,7 +534,7 @@ salpn_sni_outcome sdrv_sni_outcome(const sdrv* s);
 /** RFC 6066 3: opt-in enforcement of the last checked SNI outcome. A
  * SALPN_SNI_MISMATCH sets s->last_error to
  * err_crypto(TLS_ALERT_UNRECOGNIZED_NAME) and fails, a
- * SALPN_SNI_MALFORMED sets err_crypto(50) (decode_error, RFC 8446 6.2)
+ * SALPN_SNI_MALFORMED sets err_crypto(50) (decode_error, RFC 9846 6.2)
  * and fails; MATCH and ABSENT are no-ops. Call right after a successful
  * sdrv_recv_client_hello when the caller wants unrecognized_name
  * enforced instead of RFC 6066 3's silent-continue default.
@@ -560,7 +560,7 @@ void sdrv_set_client_version(sdrv* s, u32 version);
  * @return the connection's wire version (never 0). */
 u32 sdrv_wire_version(const sdrv* s);
 
-/** RFC 8446 4.1.4: 1 when the last sdrv_recv_client_hello call found no
+/** RFC 9846 4.2.4: 1 when the last sdrv_recv_client_hello call found no
  * x25519 key_share and a HelloRetryRequest must be sent before anything
  * else -- the caller must call sdrv_build_hrr instead of proceeding to
  * sdrv_build_server_flight.
@@ -572,12 +572,12 @@ int sdrv_hrr_pending(const sdrv* s);
  * (sdrv_set_early_data), and never on a raw-QUIC
  * id (draft-ietf-moq-transport-18 3.3.1 / -22 6.3.1 let a relay refuse
  * it). A session ticket issued here advertises early data only when this
- * holds (RFC 8446 4.2.10).
+ * holds (RFC 9846 4.3.10).
  * @param s driver state
  * @return 1 if 0-RTT may be accepted, 0 otherwise. */
 int sdrv_early_allowed(const sdrv* s);
 
-/** RFC 8446 8.1 across processes: move this process's 0-RTT replay tracker
+/** RFC 9846 8.1 across processes: move this process's 0-RTT replay tracker
  * into an anonymous shared mapping, so fork(2) children (srvworkers) keep
  * one tracker with the parent and each other and a ticket accepted for
  * 0-RTT in one worker is a replay in all. Call before forking; a second
@@ -586,13 +586,13 @@ int sdrv_early_allowed(const sdrv* s);
  *   tracker then stays per-process). */
 int sdrv_zerortt_share(void);
 
-/** RFC 8446 8.2: open this process's 0-RTT recording window at secs (epoch
+/** RFC 9846 8.2: open this process's 0-RTT recording window at secs (epoch
  * seconds) instead of at the first sdrv_init; for ZERORTT_SEEN_LIVE_SECS
  * after it opens, 0-RTT on a ticket issued before it is refused.
  * @param secs epoch seconds the server started recording. */
 void sdrv_zerortt_set_started(u64 secs);
 
-/** RFC 8446 4.1.4 / 4.4.1: build the HelloRetryRequest (requesting x25519,
+/** RFC 9846 4.2.4 / 4.1: build the HelloRetryRequest (requesting x25519,
  * this driver's only supported group) into out, fold it into the
  * transcript, and arm ClientHello2 handling: sdrv_recv_client_hello.
  * Must only be called when sdrv_hrr_pending is 1 (right after the
@@ -620,7 +620,7 @@ typedef struct {
                    * CertificateVerify || Finished */
 } sdrv_flight_out;
 
-/** RFC 8446 4.4: build the full server flight into out->sh / out->hs.
+/** RFC 9846 4.5: build the full server flight into out->sh / out->hs.
  * Derives the handshake secret over the real ECDHE.
  * @param s driver state
  * @param server_random the 32-byte ServerHello.random
@@ -635,7 +635,7 @@ int sdrv_build_server_flight(
  * @return 1 if build_server_flight has run, 0 otherwise. */
 int sdrv_handshake_secret(const sdrv* s, const u8** secret);
 
-/** RFC 8446 4.2.10 / RFC 9001 4.6.1: the 0-RTT packet-protection keys
+/** RFC 9846 4.3.10 / RFC 9001 4.6.1: the 0-RTT packet-protection keys
  * (client_early_traffic_secret's key/iv/hp), derived by
  * sdrv_recv_client_hello over the accepted PSK and the raw ClientHello
  * bytes when early_data_accepted is 1.

@@ -51,7 +51,7 @@ static derive_secret_in derive_in(
   return in;
 }
 
-/* RFC 8446 7.1: Handshake Secret = HKDF-Extract(Derive-Secret(early,
+/* RFC 9846 7.1: Handshake Secret = HKDF-Extract(Derive-Secret(early,
  * "derived", ""), ECDHE), given an already-computed Early Secret. Shared by
  * the no-PSK (Early = HKDF-Extract(0,0)) and PSK-resumption (Early =
  * HKDF-Extract(0, PSK)) branches below -- only the Early Secret input
@@ -68,7 +68,7 @@ static void handshake_secret_from_early(
   h->extract(wired_span_of(derived, h->len), wired_span_of(ecdhe, 32), out);
 }
 
-/* RFC 8446 7.1: Early Secret = HKDF-Extract(0, ikm), ikm being the PSK or
+/* RFC 9846 7.1: Early Secret = HKDF-Extract(0, ikm), ikm being the PSK or
  * Hash.length zero bytes. */
 static void sched_early_secret(u16 suite, const u8* ikm, u8* early) {
   const tls_hash* h                  = tls_hash_of(suite);
@@ -132,7 +132,7 @@ void tls_handshake_keys(const handshake_keys_in* in, initial_keys* out) {
 }
 
 /* Expand the QUIC key/iv/hp triple from a traffic secret, sized for suite
- * (RFC 8446 B.4; AES_128_GCM_SHA256 key=16/hp=16, CHACHA20_POLY1305_SHA256
+ * (RFC 9846 B.4; AES_128_GCM_SHA256 key=16/hp=16, CHACHA20_POLY1305_SHA256
  * key=32/hp=32 -- RFC 9001 5.1/5.4.3), with `version`'s label prefix
  * (RFC 9369 3.3.1; 0 = v1). */
 static void protection_keys_suite(

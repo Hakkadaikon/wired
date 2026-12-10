@@ -4,7 +4,7 @@
 #include "common/bytes/span/span.h"
 #include "common/platform/sys/syscall.h"
 
-/* RFC 8446 4.1.2: 1 if the ClientHello ch_msg (len bytes) carries exactly
+/* RFC 9846 4.2.2: 1 if the ClientHello ch_msg (len bytes) carries exactly
  * the single null compression method (0x01 0x00), 0 otherwise. */
 int legacy_compression_ok(const u8* ch_msg, usz len);
 

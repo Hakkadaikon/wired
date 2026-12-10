@@ -2,7 +2,7 @@
 
 #include "tls/handshake/core/tls/cipher.h"
 
-/* RFC 8446 B.4 / RFC 9001 5.3: AEAD key length per suite. */
+/* RFC 9846 B.4 / RFC 9001 5.3: AEAD key length per suite. */
 static const struct {
   u16 suite;
   u8  key_len;

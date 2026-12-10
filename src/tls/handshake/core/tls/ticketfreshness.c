@@ -1,7 +1,7 @@
 #include "tls/handshake/core/tls/ticketfreshness.h"
 
 u32 ticket_real_age_ms(u32 obfuscated_age, u32 age_add) {
-  return obfuscated_age - age_add; /* RFC 8446 4.2.11.1: mod 2^32 */
+  return obfuscated_age - age_add; /* RFC 9846 4.3.11.1: mod 2^32 */
 }
 
 /* now_secs - issued_at, clamped to 0 (a claim from before issuance is never

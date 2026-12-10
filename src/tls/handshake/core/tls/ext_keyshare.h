@@ -4,13 +4,13 @@
 #include "common/platform/sys/syscall.h"
 #include "tls/handshake/core/tls/handshake.h"
 
-/* RFC 8446 4.2.8: key_share, extension_type 0x0033 (EXT_KEY_SHARE). The
+/* RFC 9846 4.3.8: key_share, extension_type 0x0033 (EXT_KEY_SHARE). The
  * ClientHello body is a 2-byte client_shares length followed by KeyShareEntry
  * (group(2) + key length(2) + key). Supported groups: x25519 (32-byte key,
- * RFC 7748) and secp256r1 (65-byte SEC1 uncompressed key, RFC 8446 4.2.8.2 /
+ * RFC 7748) and secp256r1 (65-byte SEC1 uncompressed key, RFC 9846 4.3.8.2 /
  * SEC1 2.3.3). */
 
-/* RFC 8446 4.2.7: the fixed key length for a NamedGroup (32 for x25519, 65
+/* RFC 9846 4.3.7: the fixed key length for a NamedGroup (32 for x25519, 65
  * for secp256r1), or 0 for an unrecognised group. The single source of truth
  * for this table -- callers that need a group's key length (e.g. building a
  * key_share before an encode/decode call) use this instead of duplicating

@@ -11,7 +11,7 @@ static usz tlsrec_unpad(wired_span in) {
   return n;
 }
 
-/* RFC 8446 5.4: the content type is the last non-zero octet. */
+/* RFC 9846 5.4: the content type is the last non-zero octet. */
 static int tlsrec_inner(wired_span in, u8* type, wired_span* content) {
   usz n = tlsrec_unpad(in);
   if (n == 0) {
@@ -23,7 +23,7 @@ static int tlsrec_inner(wired_span in, u8* type, wired_span* content) {
 }
 
 /* Room for a tag and a content type, at most 2^14 + 1 inner octets
- * (RFC 8446 5.2 record_overflow), and a sequence number left. */
+ * (RFC 9846 5.2 record_overflow), and a sequence number left. */
 static int tlsrec_can_open(const tlsrec_dir* d, usz ct_n) {
   return ct_n > GCM_TAG && ct_n - GCM_TAG <= TLSREC_PLAIN_MAX + 1 &&
          d->seq != ~(u64)0;
@@ -51,7 +51,7 @@ static int tlsrec_decrypt(
   return tlsrec_inner(wired_span_of(body, ct_n - GCM_TAG), type, content);
 }
 
-/* RFC 8446 5.1: an unprotected record carries at most 2^14 octets
+/* RFC 9846 5.1: an unprotected record carries at most 2^14 octets
  * (record_overflow). */
 static int tlsrec_plain(wired_mspan rec, u8* type, wired_span* content) {
   if (rec.n - TLSREC_HDR > TLSREC_PLAIN_MAX) {

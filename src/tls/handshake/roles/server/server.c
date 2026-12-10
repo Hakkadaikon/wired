@@ -13,7 +13,7 @@ static int  srv_fold_ch(wired_server* s, const u8* ch_msg, usz ch_len);
 static int  srv_hrr_ready(const wired_server* s);
 static void srv_reset_counters(wired_server* s);
 
-/* RFC 9001 4 / 4.1.2, RFC 8446 4 / 4.4.4: server handshake orchestrator. */
+/* RFC 9001 4 / 4.1.2, RFC 9846 4 / 4.5.3: server handshake orchestrator. */
 
 static void srv_copy32(u8* dst, const u8* src) {
   for (usz i = 0; i < 32; i++) {
@@ -21,7 +21,7 @@ static void srv_copy32(u8* dst, const u8* src) {
   }
 }
 
-/* RFC 8446 B.4: the negotiated suite's hash (secrets are Hash.length). */
+/* RFC 9846 B.4: the negotiated suite's hash (secrets are Hash.length). */
 const tls_hash* server_srv_hash(const wired_server* s) {
   return tls_hash_of(s->sdrv.cipher_suite);
 }
@@ -151,7 +151,7 @@ static int srv_accept_client_hello(
 }
 
 /* Fold the accepted ClientHello into the raw transcript and advance the
- * phase -- skipped for an HRR-bound ClientHello1 (RFC 8446 4.4.1: it is
+ * phase -- skipped for an HRR-bound ClientHello1 (RFC 9846 4.1: it is
  * replaced by the message_hash synthetic message in wired_server_build_hrr,
  * and the phase stays HS_INITIAL so the retried ClientHello2 re-enters
  * wired_server_recv_initial). */
@@ -166,7 +166,7 @@ static int srv_fold_ch(wired_server* s, const u8* ch_msg, usz ch_len) {
 
 int wired_server_recv_initial(wired_server* s, const u8* ch_msg, usz ch_len) {
   if (s->phase != WIRED_SERVER_HS_INITIAL) {
-    /* RFC 8446 4.1.2: a ClientHello once TLS 1.3 is negotiated */
+    /* RFC 9846 4.2.2: a ClientHello once TLS 1.3 is negotiated */
     s->sdrv.last_error = err_crypto(10); /* unexpected_message */
     return 0;
   }
@@ -191,7 +191,7 @@ int wired_server_build_hrr(wired_server* s, wired_obuf* out) {
   if (!sdrv_build_hrr(&s->sdrv, out)) {
     return 0;
   }
-  /* RFC 8446 4.4.1: the raw transcript restarts as
+  /* RFC 9846 4.1: the raw transcript restarts as
    * message_hash(Hash(ClientHello1)) || HRR, mirroring the hashed
    * transcript sdrv_build_hrr just reset -- ClientHello1 itself was never
    * folded in (srv_fold_ch skipped it). */

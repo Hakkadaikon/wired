@@ -3,7 +3,7 @@
 #include "tls/handshake/core/tls/cert.h"
 #include "tls/handshake/roles/server/server_impl.h"
 
-/* RFC 8446 4.4.2: the client's Certificate once a CertificateRequest went
+/* RFC 9846 4.5.1: the client's Certificate once a CertificateRequest went
  * out (its CertificateVerify: server_cauth_cv.c). Every failure closes with an
  * alert through server_srv_latch; nothing is folded into the transcript unless
  * it was accepted. */
@@ -27,7 +27,7 @@ static int cauth_take(
 
 /* 0 when the message decodes, else its alert. A list cut off at
  * TLS_CERT_CHAIN_MAX entries is a chain too long to accept, not a malformed
- * message (RFC 8446 4.4.2.4 vs 6.2). */
+ * message (RFC 9846 4.5.1.3 vs 6.2). */
 static u8 cauth_decode(wired_span body, cauth_chain* c) {
   tls_cert_chain_out out = {c->e, TLS_CERT_CHAIN_MAX, &c->n};
   if (tls_cert_chain(body, &c->ctx, &out)) {
@@ -37,7 +37,7 @@ static u8 cauth_decode(wired_span body, cauth_chain* c) {
                                     : CAUTH_DECODE_ERROR;
 }
 
-/* RFC 8446 4.4.2: a client entry's extensions must answer ones the
+/* RFC 9846 4.5.1: a client entry's extensions must answer ones the
  * CertificateRequest offered, and it offered none. */
 static int cauth_any_ext(const cauth_chain* c) {
   for (usz i = 0; i < c->n; i++) {
@@ -48,7 +48,7 @@ static int cauth_any_ext(const cauth_chain* c) {
   return 0;
 }
 
-/* RFC 8446 4.4.2: the context echoes the CertificateRequest's (empty). */
+/* RFC 9846 4.5.1: the context echoes the CertificateRequest's (empty). */
 static u8 cauth_fields(const cauth_chain* c) {
   if (c->ctx.n != 0) {
     return CAUTH_ILLEGAL_PARAMETER;
@@ -82,7 +82,7 @@ static int cauth_fits(const wired_server* s, usz len) {
   return len <= WIRED_SERVER_TRANSCRIPT_MAX - s->tr_len;
 }
 
-/* RFC 8446 4.4.2.4: no certificate -- refused under required, an
+/* RFC 9846 4.5.1.3: no certificate -- refused under required, an
  * unauthenticated client (straight to Finished) under optional. */
 static int cauth_empty(wired_server* s, const u8* msg, usz len) {
   if (s->sdrv.client_auth == WIRED_CLIENT_AUTH_REQUIRED) {
@@ -93,7 +93,7 @@ static int cauth_empty(wired_server* s, const u8* msg, usz len) {
   return 1;
 }
 
-/* RFC 8446 4.4.2.4: an unacceptable chain aborts in both modes. The leaf
+/* RFC 9846 4.5.1.3: an unacceptable chain aborts in both modes. The leaf
  * (certificate_list[0]) is recorded for the CertificateVerify. */
 static int cauth_take(
     wired_server* s, const u8* msg, usz len, const cauth_chain* c) {

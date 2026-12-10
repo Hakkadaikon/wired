@@ -24,7 +24,7 @@ void tls_binder_compute_hash(
   binder_key_suite(suite, psk, binder_key);
   /* finished_key = HKDF-Expand-Label(binder_key, "finished", "",
    * Hash.length); binder = HMAC(finished_key, thash) -- identical
-   * construction to the Finished MAC (RFC 8446 4.4.4), reused verbatim. */
+   * construction to the Finished MAC (RFC 9846 4.5.3), reused verbatim. */
   tls_finished_verify_data_suite(suite, binder_key, thash, out);
 }
 

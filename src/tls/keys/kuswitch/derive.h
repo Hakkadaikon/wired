@@ -15,7 +15,7 @@ void kuswitch_next_keys(
     u8            next_secret[HKDF_PRK]);
 
 /* Same as kuswitch_next_keys, but derives next_keys->key at the given
- * suite's own AEAD key length (RFC 8446 5.3: 16 for AES-128-GCM, 32 for
+ * suite's own AEAD key length (RFC 9846 5.3: 16 for AES-128-GCM, 32 for
  * AES-256-GCM and ChaCha20-Poly1305) over the suite's hash (secrets are
  * Hash.length bytes: 48 for TLS_AES_256_GCM_SHA384) instead of the fixed
  * AES-only INITIAL_KEY -- without this, a ChaCha20-negotiated connection's Key

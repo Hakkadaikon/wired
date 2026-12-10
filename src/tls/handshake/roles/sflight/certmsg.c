@@ -4,7 +4,7 @@
 #include "common/bytes/util/bytes.h"
 #include "tls/handshake/core/tls/handshake.h"
 
-/* RFC 8446 4.4.2 CertificateEntry: cert_data<3> + extensions<2>=empty. */
+/* RFC 9846 4.5.1 CertificateEntry: cert_data<3> + extensions<2>=empty. */
 
 /* Write a 24-bit big-endian length at p. */
 static void put_be24(u8* p, u32 v) {

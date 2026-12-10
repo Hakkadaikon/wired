@@ -4,7 +4,7 @@
 #include "crypto/kdf/hkdf/hkdf.h"
 
 /** @file
- * RFC 8446 B.4 / 7.1: the hash a TLS 1.3 cipher suite runs its key schedule,
+ * RFC 9846 B.4 / 7.1: the hash a TLS 1.3 cipher suite runs its key schedule,
  * transcript and Finished MAC over (SHA-256 for 0x1301/0x1303, SHA-384 for
  * 0x1302). Every secret is Hash.length bytes. */
 
@@ -26,7 +26,7 @@ typedef struct {
 
 /** The hash for suite: SHA-384 for TLS_AES_256_GCM_SHA384, SHA-256 for
  * every other value (including 0, the default of a zeroed struct).
- * @param suite RFC 8446 B.4 cipher suite code point
+ * @param suite RFC 9846 B.4 cipher suite code point
  * @return the suite's hash descriptor (never NULL). */
 const tls_hash* tls_hash_of(u16 suite);
 
