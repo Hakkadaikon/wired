@@ -37,9 +37,12 @@ static usz srvrun_own_chain_len(const wired_srvboot_id* id) {
   return n;
 }
 
-/* RFC 9846 4.5.1.2: id's chain meets chainpol_ok; a refusal is logged. */
+/* RFC 9846 4.5.1.2 / 4.4.3: id's chain meets chainpol_ok and its leaf
+ * carries cert_seed's key (chainpol_key_ok); a refusal is logged. */
 static int srvrun_own_policy_ok(const wired_srvboot_id* id) {
-  if (chainpol_ok(id->chain, srvrun_own_count(id))) {
+  usz n = srvrun_own_count(id);
+  if (chainpol_ok(id->chain, n) &&
+      chainpol_key_ok(id->chain, n, id->cert_seed)) {
     return 1;
   }
   wired_log_str("certificate chain refused: " CHAINPOL_REFUSAL "\n");

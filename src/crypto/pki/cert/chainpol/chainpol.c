@@ -1,5 +1,8 @@
 #include "crypto/pki/cert/chainpol/chainpol.h"
 
+#include "common/bytes/util/ct.h"
+#include "crypto/asymmetric/ecc/p256/p256_ecdhe.h"
+#include "crypto/pki/encoding/x509/ec_pubkey.h"
 #include "crypto/pki/encoding/x509/sigalgoid.h"
 #include "crypto/pki/encoding/x509/spki.h"
 #include "crypto/pki/encoding/x509/x509.h"
@@ -47,18 +50,28 @@ static int chainpol_body_ok(const wired_span* chain, usz n) {
   return 1;
 }
 
-/* RFC 8410 3: an X25519/X448 key agrees, it never signs. */
-static int chainpol_agreement_key(wired_span oid) {
-  return x509_is_x25519(oid) || x509_is_x448(oid);
+/* RFC 5480 2.1.1: an id-ecPublicKey SPKI on namedCurve prime256v1. */
+static int chainpol_p256_spki(wired_span tbs, wired_span oid) {
+  wired_span curve;
+  return x509_is_ec(oid) && x509_ec_curve(tbs, &curve) && x509_is_p256(curve);
 }
 
-/* RFC 9846 4.5.1.2: the leaf's key is compatible with some signature
- * scheme; 0 when the certificate does not parse. */
-static int chainpol_key_signs(wired_span cert) {
+/* cert's P-256 public key into key; 0 when it does not parse or is not
+ * P-256 (RSA, P-384, Ed25519, X25519/X448, ...). */
+static int chainpol_p256_key(wired_span cert, wired_span* key) {
   x509       c;
-  wired_span oid, key;
-  return x509_parse(cert, &c) && x509_public_key(c.tbs, &oid, &key) &&
-         !chainpol_agreement_key(oid);
+  wired_span oid;
+  return x509_parse(cert, &c) && x509_public_key(c.tbs, &oid, key) &&
+         chainpol_p256_spki(c.tbs, oid);
+}
+
+/* RFC 9846 4.5.1.2: the leaf's key is "compatible with some supported
+ * signature scheme" -- supported by THIS server, which signs
+ * CertificateVerify only with ecdsa_secp256r1_sha256 (sdrv_flight_emit.c),
+ * so the leaf key must be P-256. */
+static int chainpol_key_signs(wired_span cert) {
+  wired_span key;
+  return chainpol_p256_key(cert, &key);
 }
 
 /* RFC 9846 4.5.1.2: the leaf's key must be allowed to sign. */
@@ -72,4 +85,21 @@ int chainpol_ok(const wired_span* chain, usz n) {
     return 1;
   }
   return chainpol_head_ok(chain, n) && chainpol_tail_ok(chain[n - 1]);
+}
+
+/* The leaf's P-256 point X || Y into xy. */
+static int chainpol_leaf_xy(wired_span leaf, u8 xy[64]) {
+  wired_span key;
+  return chainpol_p256_key(leaf, &key) && x509_ec_pubkey(key, xy, xy + 32);
+}
+
+/* seed * G equals the leaf's public key (both public once derived). */
+static int chainpol_seed_matches(wired_span leaf, const u8* seed) {
+  u8 xy[64], pub[P256_PUBKEY_LEN];
+  return chainpol_leaf_xy(leaf, xy) && p256_pubkey_encode(pub, seed) &&
+         ct_diffn(pub + 1, xy, sizeof xy) == 0;
+}
+
+int chainpol_key_ok(const wired_span* chain, usz n, const u8* cert_seed) {
+  return n == 0 || (cert_seed && chainpol_seed_matches(chain[0], cert_seed));
 }

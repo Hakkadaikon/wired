@@ -46,11 +46,13 @@ typedef struct {
  * @param id        updated in place on success; left unmodified on failure
  * @return 1 on success; 0 if either file cannot be read, the PEM/DER is
  *   malformed, the chain has zero certificates, or the chain fails the
- *   chain policy (RFC 9846 4.5.1.2): the leaf's key must be able to sign
- *   (a keyUsage it carries asserts digitalSignature; not an X25519/X448
- *   key), and every certificate is signed with SHA-256/384/512 (ECDSA,
- *   RSA PKCS#1, RSASSA-PSS) or Ed25519. Only a self-issued last
- *   certificate (a trust anchor) may carry any algorithm. */
+ *   chain policy (RFC 9846 4.5.1.2 / 4.4.3): the leaf's key must be the
+ *   P-256 public key of key_path's private key (the server signs
+ *   CertificateVerify with ecdsa_secp256r1_sha256 only; an RSA, P-384,
+ *   Ed25519 or X25519/X448 leaf is refused) and a keyUsage it carries
+ *   asserts digitalSignature, and every certificate is signed with
+ *   SHA-256/384/512 (ECDSA, RSA PKCS#1, RSASSA-PSS) or Ed25519. Only a
+ *   self-issued last certificate (a trust anchor) may carry any algorithm. */
 int wired_certreload_load(
     const char*             cert_path,
     const char*             key_path,

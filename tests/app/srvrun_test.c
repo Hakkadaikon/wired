@@ -1288,7 +1288,7 @@ static void test_srvrun_wt_uni_stream_writes_stream_frame_received(void) {
 static const char srvrunt_cert_path[] = "build/srvrun_reload_cert_test.pem";
 static const char srvrunt_key_path[]  = "build/srvrun_reload_key_test.pem";
 
-/* Same golden PEM text as certreload_test.c (realchain leaf + eckey SEC1),
+/* Same golden PEM text as certreload_test.c (realchain leaf + its key),
  * duplicated here rather than shared across files to keep each test file
  * self-contained (ponytail: a few literal lines, not worth a shared header). */
 #define SRVRUNT_PEM_CERT                                               \
@@ -1304,10 +1304,10 @@ static const char srvrunt_key_path[]  = "build/srvrun_reload_key_test.pem";
   "iAVZ8V5X3ScnOQ==\n"                                                 \
   "-----END CERTIFICATE-----\n"
 #define SRVRUNT_PEM_KEY                                                \
-  "-----BEGIN EC PRIVATE KEY-----\n"                                   \
-  "MHcCAQEEIGEwVXfogbUsrnfdXV/ibLZWhMGAQXbeSwuof7yWDf8PoAoGCCqGSM49\n" \
-  "AwEHoUQDQgAExXHoorugQyGhZofbmSFiyMSC0ZMgR5KTsql7o85ozCdi8WXaIs9s\n" \
-  "Jqr6SCDjgvw9xPMUV3UEDxCsEZbkEZpW/A==\n"                             \
+  "-----BEGIN EC PRIVATE KEY-----\n" /* gitleaks:allow */              \
+  "MHcCAQEEIK6+YKwCMahgBt8YKwlGpxQOScZ4RtrTlgJeyIayx+UBoAoGCCqGSM49\n" \
+  "AwEHoUQDQgAEaiCgdwIwWr9ZW+r2+wkv3gHqRx1516+pZtZ2nXbJzBfS1WrY6Qr1\n" \
+  "eRcyEpp1qqriguUUDLnGzj9dEaGlOqA6mQ==\n"                             \
   "-----END EC PRIVATE KEY-----\n"
 static const char srvrunt_cert_pem[] = SRVRUNT_PEM_CERT;
 static const char srvrunt_key_pem[]  = SRVRUNT_PEM_KEY;
@@ -3220,6 +3220,7 @@ static void test_srvrun_own_config_copies(void) {
   id.scid_len    = sizeof scid;
   id.chain       = chain;
   id.chain_count = 2;
+  id.cert_seed   = realchain_leaf_priv;
   id.raw_alpns   = alpns;
   id.client_auth = WIRED_CLIENT_AUTH_REQUIRED;
   id.client_ca   = &cas;
@@ -3246,14 +3247,17 @@ static void test_srvrun_own_config_copies(void) {
   CHECK(wired_server_run_id() == &g_srvrun_env.own.id);
 }
 
-/* RFC 9846 4.5.1.2: an operator chain whose leaf is signed with
- * sha1WithRSAEncryption is refused at load; the same chain unpatched runs. */
+/* RFC 9846 4.5.1.2: an operator chain whose second certificate is signed
+ * with sha1WithRSAEncryption is refused at load; the same chain unpatched
+ * runs. */
 static void test_srvrun_own_config_refuses_sha1_chain(void) {
   u8         leaf[sizeof rsachain_rleaf256_der];
-  wired_span chain[2] = {
+  wired_span chain[3] = {
+      wired_span_of(realchain_leaf_der, sizeof realchain_leaf_der),
       wired_span_of(leaf, sizeof leaf),
       wired_span_of(rsachain_rroot_der, sizeof rsachain_rroot_der)};
-  wired_srvboot_id  id  = {.chain = chain, .chain_count = 2};
+  wired_srvboot_id id = {
+      .chain = chain, .chain_count = 3, .cert_seed = realchain_leaf_priv};
   wired_srvboot_id* idp = &id;
   wired_srvrun_obs  obs = {0};
   const char*       wt  = 0;
@@ -3266,7 +3270,28 @@ static void test_srvrun_own_config_refuses_sha1_chain(void) {
   bytes_memcpy(leaf, rsachain_rleaf256_der, sizeof leaf);
   idp = &id;
   CHECK(srvrun_own_config(&g_srvrun_env, &idp, &obs, &wt) == 1);
-  CHECK(idp->chain_count == 2);
+  CHECK(idp->chain_count == 3);
+}
+
+/* RFC 9846 4.4.3: a chain whose leaf is not cert_seed's key (another
+ * scalar, or none) is refused at load: no CertificateVerify could match. */
+static void test_srvrun_own_config_refuses_foreign_seed(void) {
+  u8         other[32];
+  wired_span leaf =
+      wired_span_of(realchain_leaf_der, sizeof realchain_leaf_der);
+  wired_srvboot_id  id = {.chain = &leaf, .chain_count = 1, .cert_seed = other};
+  wired_srvboot_id* idp = &id;
+  wired_srvrun_obs  obs = {0};
+  const char*       wt  = 0;
+  bytes_memcpy(other, realchain_leaf_priv, sizeof other);
+  other[0] ^= 1;
+  CHECK(srvrun_own_config(&g_srvrun_env, &idp, &obs, &wt) == 0);
+  id.cert_seed = 0;
+  idp          = &id;
+  CHECK(srvrun_own_config(&g_srvrun_env, &idp, &obs, &wt) == 0);
+  id.cert_seed = realchain_leaf_priv;
+  idp          = &id;
+  CHECK(srvrun_own_config(&g_srvrun_env, &idp, &obs, &wt) == 1);
 }
 
 /* Issue #182: what does not fit the owned storage refuses the run rather
@@ -33035,6 +33060,7 @@ void test_srvrun(void) {
   test_srvrun_zero_release_survives_madvise_failure();
   test_srvrun_own_config_copies();
   test_srvrun_own_config_refuses_sha1_chain();
+  test_srvrun_own_config_refuses_foreign_seed();
   test_srvrun_hs_reason_matches_code();
   test_srvrun_own_config_refuses_oversize();
   test_srvrun_coalesced_handshake_not_boot_retransmit();

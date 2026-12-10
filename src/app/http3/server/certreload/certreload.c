@@ -35,12 +35,16 @@ static usz certreload_load_chain(
   return n;
 }
 
-/* certreload_load_chain, then RFC 9846 4.5.1.2: a chain chainpol_ok refuses
- * counts as no chain, so the reload fails before anything is committed. */
+/* certreload_load_chain, then RFC 9846 4.5.1.2 / 4.4.3: a chain chainpol_ok
+ * refuses, or whose leaf is not stage->priv's key (loaded first), counts as
+ * no chain, so the reload fails before anything is committed. */
 static usz certreload_policy_chain(
     wired_span cert_text, wired_certreload_store* stage) {
   usz n = certreload_load_chain(cert_text, stage);
-  return chainpol_ok(stage->chain, n) ? n : 0;
+  return chainpol_ok(stage->chain, n) &&
+                 chainpol_key_ok(stage->chain, n, stage->priv)
+             ? n
+             : 0;
 }
 
 /* 1 if the cstring s still has a byte at i and it equals c. */
@@ -119,11 +123,12 @@ static int certreload_decode(
     wired_certreload_store* stage,
     wired_certreload_store* store,
     wired_srvboot_id*       id) {
-  usz n = certreload_policy_chain(cert_text, stage);
-  if (n == 0) {
+  usz n;
+  if (!certreload_load_key(key_text, stage)) {
     return 0;
   }
-  if (!certreload_load_key(key_text, stage)) {
+  n = certreload_policy_chain(cert_text, stage);
+  if (n == 0) {
     return 0;
   }
   certreload_commit(stage, store, n);

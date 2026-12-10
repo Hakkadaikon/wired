@@ -76,12 +76,13 @@ flowchart TD
 
 ### 4.2 読み込むチェーンの条件
 
-運用者のチェーンは、読み込むときに `chainpol_ok` で次の条件を確かめる(RFC 9846 4.5.1.2)。
+運用者のチェーンは、読み込むときに `chainpol_ok` と `chainpol_key_ok` で次の条件を確かめる(RFC 9846 4.5.1.2、4.4.3)。
 
 | 対象 | 条件 |
 |---|---|
 | リーフの keyUsage | あれば digitalSignature を含む |
-| リーフの鍵 | 署名に使える鍵である。X25519 と X448 の鍵は拒否する |
+| リーフの鍵 | P-256 の鍵である。サーバーは CertificateVerify を ecdsa_secp256r1_sha256 だけで署名するため、RSA、P-384、P-521、Ed25519、X25519、X448 の鍵は拒否する |
+| リーフの公開鍵 | `cert_seed`(読み込んだ秘密鍵)の公開鍵と一致する |
 | 各証明書の署名 | SHA-256、SHA-384、SHA-512 を使う署名(ECDSA、RSA PKCS#1、RSASSA-PSS)か Ed25519 |
 | 末尾の自己発行の証明書(トラストアンカー) | 署名のアルゴリズムを問わない。SHA-1 の署名を受け付けるのはこの証明書だけである |
 
@@ -96,10 +97,10 @@ flowchart TD
 ログに出す理由は `CHAINPOL_REFUSAL`(`chainpol.h`)の次の文である。
 
 ```text
-the leaf key cannot sign (keyUsage without digitalSignature, or an X25519/X448 key), or a signature other than SHA-256/384/512 or Ed25519
+the leaf key is not the P-256 key of the private key, its keyUsage lacks digitalSignature, or a signature other than SHA-256/384/512 or Ed25519
 ```
 
-テスト: `test_chainpol_refuses_leaf_ku`、`test_chainpol_refuses_agreement_leaf`、`test_chainpol_refuses_sha1`、`test_chainpol_anchor_exception`、`test_srvrun_own_config_refuses_sha1_chain`、`test_certreload_sha1_chain_keeps_store`。台帳は [rfc9846.md](../features/rfc9846.md) の 9846-153 である。
+テスト: `test_chainpol_refuses_leaf_ku`、`test_chainpol_refuses_agreement_leaf`、`test_chainpol_refuses_x448_leaf`、`test_chainpol_refuses_non_p256_leaf`、`test_chainpol_key_matches_seed`、`test_srvrun_own_config_refuses_foreign_seed`、`test_certreload_mismatched_key_fails`、`test_chainpol_refuses_sha1`、`test_chainpol_anchor_exception`、`test_srvrun_own_config_refuses_sha1_chain`、`test_certreload_sha1_chain_keeps_store`。台帳は [rfc9846.md](../features/rfc9846.md) の 9846-153 である。
 
 ### 4.3 `wired_server_init` に渡すチェーン
 

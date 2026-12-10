@@ -49,8 +49,19 @@ static const char crt_range_key_path[] = "build/certreload_rangekey_test.pem";
   "1bEFTVlBPJ5KAiBmLezPmHFQVmTof4p/fF61tCsXAb9CHpQxFpB4zqkW7Q==\n"     \
   "-----END CERTIFICATE-----\n"
 
-/* base64 of eckey_sec1_der (eckey_golden.h), computed offline. */
+/* SEC1 DER (RFC 5915 3) of realchain_leaf_priv with the leaf's public
+ * key, base64-encoded offline; `openssl ec -check` reports it valid. A test
+ * key, not a secret (hence the secret-scanner allow marker). */
 #define CRT_PEM_KEY                                                    \
+  "-----BEGIN EC PRIVATE KEY-----\n" /* gitleaks:allow */              \
+  "MHcCAQEEIK6+YKwCMahgBt8YKwlGpxQOScZ4RtrTlgJeyIayx+UBoAoGCCqGSM49\n" \
+  "AwEHoUQDQgAEaiCgdwIwWr9ZW+r2+wkv3gHqRx1516+pZtZ2nXbJzBfS1WrY6Qr1\n" \
+  "eRcyEpp1qqriguUUDLnGzj9dEaGlOqA6mQ==\n"                             \
+  "-----END EC PRIVATE KEY-----\n"
+
+/* base64 of eckey_sec1_der (eckey_golden.h), computed offline: a valid
+ * P-256 key that is not the realchain leaf's. */
+#define CRT_PEM_OTHER_KEY                                              \
   "-----BEGIN EC PRIVATE KEY-----\n"                                   \
   "MHcCAQEEIGEwVXfogbUsrnfdXV/ibLZWhMGAQXbeSwuof7yWDf8PoAoGCCqGSM49\n" \
   "AwEHoUQDQgAExXHoorugQyGhZofbmSFiyMSC0ZMgR5KTsql7o85ozCdi8WXaIs9s\n" \
@@ -87,6 +98,7 @@ static const char                                          crt_bad_key_pem[] =
     "Zm9v\n"
     "-----END EC PRIVATE KEY-----\n";
 static const char crt_range_key_pem[] = CRT_PEM_RANGE_KEY;
+static const char crt_other_key_pem[] = CRT_PEM_OTHER_KEY;
 
 static void crt_write(const char* path, const char* text, usz n) {
   syscall3(TEST_SYS_unlinkat, CRT_AT_FDCWD, path, 0);
@@ -376,6 +388,22 @@ static void test_certreload_sha1_chain_keeps_store(void) {
   crt_unlink(crt_sha1_path);
 }
 
+/* RFC 9846 4.4.3: a key.pem that is a valid P-256 key but not the leaf's
+ * (the server could never sign CertificateVerify for that leaf) is
+ * refused, leaving id untouched; the leaf's own key loads. */
+static void test_certreload_mismatched_key_fails(void) {
+  wired_certreload_store store;
+  wired_srvboot_id       id = {0};
+  crt_write(crt_cert_path, crt_cert_pem, sizeof(crt_cert_pem) - 1);
+  crt_write(crt_key_path, crt_other_key_pem, sizeof(crt_other_key_pem) - 1);
+  CHECK(wired_certreload_load(crt_cert_path, crt_key_path, &store, &id) == 0);
+  CHECK(id.chain_count == 0 && id.cert_seed == 0);
+  crt_write(crt_key_path, crt_key_pem, sizeof(crt_key_pem) - 1);
+  CHECK(wired_certreload_load(crt_cert_path, crt_key_path, &store, &id) == 1);
+  crt_unlink(crt_cert_path);
+  crt_unlink(crt_key_path);
+}
+
 /* RFC 7468: a cert file with no CERTIFICATE block, or a key file with no
  * private-key block (only a certificate), fails and leaves id untouched. */
 static void test_certreload_missing_pem_block_fails(void) {
@@ -424,4 +452,5 @@ void test_certreload(void) {
   test_certreload_failed_reload_keeps_store();
   test_certreload_out_of_range_key_keeps_store();
   test_certreload_sha1_chain_keeps_store();
+  test_certreload_mismatched_key_fails();
 }
