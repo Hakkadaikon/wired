@@ -1495,29 +1495,11 @@ static void sr_make_id(wired_srvboot_id* id, u8 seed[32], u8 rnd[32]) {
     seed[i] = (u8)(0x91 + i);
     rnd[i]  = (u8)(0x51 + i);
   }
-  id->cert_seed               = seed;
-  id->scid                    = g_sr_srv_scid;
-  id->scid_len                = 6;
-  id->random                  = rnd;
-  id->chain                   = 0;
-  id->chain_count             = 0;
-  id->max_data                = 0;
-  id->max_streams_bidi        = 0;
-  id->max_datagram_frame_size = 0;
-  id->idle_timeout_ms         = 0;
-  id->san_ipv4                = 0;
-  id->now_secs                = 0;
-  id->retry_odcid             = 0;
-  id->retry_odcid_len         = 0;
-  id->ticket_key              = 0;
-  id->pref_v4                 = 0;
-  id->pref_v6                 = 0;
-  id->reset_seed              = 0;
-  id->versions                = 0;
-  id->raw_alpns               = 0;
-  id->alpn_client_order       = 0;
-  id->client_auth             = 0;
-  id->client_ca               = 0;
+  *id           = (wired_srvboot_id){0};
+  id->cert_seed = seed;
+  id->scid      = g_sr_srv_scid;
+  id->scid_len  = 6;
+  id->random    = rnd;
 }
 
 /* A real protected client Initial datagram addressed to odcid (RFC 9001 5.2:
@@ -19834,31 +19816,6 @@ static void test_srvrun_wt_negotiate_absent_offer_no_header(void) {
   }
 }
 
-/* An offer that is not a valid sf-list (a bare unquoted token, RFC 8941
- * 3.3.3 requires DQUOTEs) is discarded entirely (RFC 8941 4.2): no
- * wt-protocol header, session still accepted. */
-static void test_srvrun_wt_negotiate_bad_syntax_no_header(void) {
-  struct lp_fix f;
-  conntable     table[WIRED_CONNTABLE_CAP];
-  srvrun_conn*  conns = sr_test_conns();
-  wired_obuf    ob;
-  u8            obuf[1024];
-  ob = (wired_obuf){obuf, sizeof obuf, 0};
-  conntable_init(table, WIRED_CONNTABLE_CAP);
-  sr_make_confirmed_conn(&conns[0], &f, &ob);
-  sr_set_req(&conns[0], 1, 1, 4);
-  srn_wt_set_avail(&conns[0], "foo");
-  bytes_memset(g_srvrun_respstore[0][0], 0, 256);
-  srn_wt_start(table, conns, "foo", 0);
-  CHECK(conns[0].wt_active == 1);
-  CHECK(conns[0].resp[0].sess.active == 1);
-  {
-    u8 v[64];
-    CHECK(
-        !sr_section_value(0, g_srvrun_respstore[0][0], 256, "wt-protocol", v));
-  }
-}
-
 /* Drive one offer against the server list "foo": the session is accepted
  * and the 200's wt-protocol value is `want` ("" = no header at all). */
 static void srn_wt_offer_expect(const char* offer, const char* want) {
@@ -19882,6 +19839,15 @@ static void srn_wt_offer_expect(const char* offer, const char* want) {
       sr_section_value(0, g_srvrun_respstore[0][0], 256, "wt-protocol", v) ==
       wn);
   CHECK(srvrun_wt_bytes_eq(v, (const u8*)want, wn));
+}
+
+/* An offer that is not a valid sf-list (a bare unquoted token, RFC 8941
+ * 3.3.3 requires DQUOTEs; a leading HTAB, RFC 8941 4.2 discards leading
+ * SP only) is discarded entirely (RFC 8941 4.2): no wt-protocol header,
+ * session still accepted. */
+static void test_srvrun_wt_negotiate_bad_syntax_no_header(void) {
+  srn_wt_offer_expect("foo", "");
+  srn_wt_offer_expect("\t\"foo\"", "");
 }
 
 /* RFC 9651 3.3.8: a valid Display String parameter is ignored and the

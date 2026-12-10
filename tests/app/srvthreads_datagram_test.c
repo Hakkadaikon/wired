@@ -97,29 +97,12 @@ static void sdt_make_id(wired_srvboot_id* id, u8 seed[32], u8 rnd[32]) {
     seed[i] = (u8)(0xa0 + i);
     rnd[i]  = (u8)(0xc0 + i);
   }
+  *id                         = (wired_srvboot_id){0};
   id->cert_seed               = seed;
   id->scid                    = g_sdt_srv_scid;
   id->scid_len                = 6;
   id->random                  = rnd;
-  id->chain                   = 0;
-  id->chain_count             = 0;
-  id->max_data                = 0;
-  id->max_streams_bidi        = 0;
   id->max_datagram_frame_size = 65535; /* DATAGRAM delivery, RFC 9221 3 */
-  id->idle_timeout_ms         = 0;
-  id->san_ipv4                = 0;
-  id->now_secs                = 0;
-  id->retry_odcid             = 0;
-  id->retry_odcid_len         = 0;
-  id->ticket_key              = 0;
-  id->pref_v4                 = 0;
-  id->pref_v6                 = 0;
-  id->reset_seed              = 0;
-  id->versions                = 0;
-  id->raw_alpns               = 0;
-  id->alpn_client_order       = 0;
-  id->client_auth             = 0;
-  id->client_ca               = 0;
 }
 
 /* draft-ietf-webtrans-http3-15 SS4: relay every received DATAGRAM to every
