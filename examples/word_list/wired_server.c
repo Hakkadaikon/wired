@@ -201,6 +201,11 @@ static void app_transport_tuning(wired_srvboot_id* id, int argc, char** argv) {
   /* RFC 7301 3.2: the interop image keeps the client's ALPN order (msquic
    * offers [hq-interop, h3] and then speaks hq-interop regardless). */
   id->alpn_client_order = wired_cliargs_flag(argc, argv, "--alpn-client-order");
+  /* RFC 9368 2.3: move a client that lists v2 to v2 (interop v2 testcase);
+   * absent, every connection stays in the client's Chosen Version. */
+  if (wired_cliargs_flag(argc, argv, "--prefer-v2")) {
+    id->prefer_versions = WIRED_VERSIONS_V2;
+  }
   app_pref_addr(id, argc, argv);
 }
 

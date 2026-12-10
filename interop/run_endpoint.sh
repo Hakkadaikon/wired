@@ -22,9 +22,9 @@ fi
 # why the path changed), ecn (the server marks ECT(0) on send and reports
 # received ECN counts in its 1-RTT ACKs), ipv6 (the socket is dual-stack
 # AF_INET6), retry (RFC 9000 8.1.2 forced address validation via
-# --force-retry), v2 (RFC 9369/9368: the server accepts and replies to a v2
-# Initial directly, in v2 -- no active version switching, no separate VN
-# round trip), resumption (RFC 9846 4.3.11 PSK resumption: the server issues
+# --force-retry), v2 (RFC 9369/9368: with --prefer-v2 the server moves a v1
+# Initial whose version_information lists v2 to v2, and replies to a v2
+# Initial directly in v2 -- no separate VN round trip), resumption (RFC 9846 4.3.11 PSK resumption: the server issues
 # a NewSessionTicket on every confirmed connection and, given one back in a
 # later ClientHello's pre_shared_key, opens it and derives the Handshake/
 # 1-RTT keys through the PSK-branch key schedule -- no extra CLI flag, the
@@ -42,6 +42,10 @@ RETRY=""
 # RFC 9000 9.6: advertise this server at udp/4433 as the preferred_address;
 # the SDK binds a second socket on that port and answers migrated clients
 # from it (RFC 9000 9.6.2).
+# RFC 9368 2.3: the compatible upgrade to v2 is opt-in. Every other testcase
+# requires the server's Initial packets to stay in the client's version.
+PREFER_V2=""
+[ "$TESTCASE" = "v2" ] && PREFER_V2="--prefer-v2"
 MIGRATE=""
 [ "$TESTCASE" = "connectionmigration" ] && MIGRATE="--migrate-addr"
 
@@ -92,4 +96,4 @@ exec /wired/wired_server \
   --cert /certs/cert.pem \
   --key /certs/priv.key \
   --alpn-client-order \
-  $QLOG $KEYLOG $RETRY $MIGRATE $XDP
+  $QLOG $KEYLOG $RETRY $MIGRATE $PREFER_V2 $XDP

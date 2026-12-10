@@ -111,6 +111,10 @@ typedef struct {
    * set by sdrv_set_versions; compatible version negotiation and the
    * advertised Available Versions draw from this set. */
   u32 versions;
+  /** RFC 9368 2.3: WIRED_VERSIONS_* bits compatible version negotiation
+   * may move a connection to (0 = keep the client's Chosen Version), set
+   * by sdrv_set_prefer_versions. */
+  u32 prefer_versions;
   /** RFC 9001 8.2: the CRYPTO_ERROR (0x0100 | TLS alert) recorded when
    * sdrv_recv_client_hello rejects the ClientHello -- currently only
    * set to missing_extension (RFC 9846 B.2: alert 109 = 0x6d, so 0x016d)
@@ -372,6 +376,14 @@ void sdrv_set_alpn_client_order(sdrv* s, int on);
  * @param versions WIRED_VERSIONS_* bits, 0 = every supported version (the
  *        sdrv_init default) */
 void sdrv_set_versions(sdrv* s, u32 versions);
+
+/** RFC 9368 2.3: name the versions compatible version negotiation moves a
+ * connection to when the client lists one (and sdrv_set_versions accepts
+ * it).
+ * @param s driver state
+ * @param prefer WIRED_VERSIONS_* bits, 0 = keep the client's Chosen
+ *        Version (the sdrv_init default) */
+void sdrv_set_prefer_versions(sdrv* s, u32 prefer);
 
 /** Inputs to sdrv_init.
  *

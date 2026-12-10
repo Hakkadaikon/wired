@@ -250,6 +250,8 @@ struct sbv_fix {
 
 /* Too big for the stack of a test that boots several times. */
 static struct sbv_fix g_sbv_fix;
+/* wired_srvboot_id.prefer_versions for sbv_boot_ch (0 = default). */
+static u32 g_sbv_prefer;
 /* wired_srvboot_id.idle_timeout_ms for sbv_boot_ch (0 = default). */
 static u64 g_sbv_idle_ms;
 
@@ -344,6 +346,7 @@ static int sbv_boot_ch(struct sbv_fix* f, wired_span ch, wired_span hdr_scid) {
   id.scid_len                  = 4;
   id.random                    = srv_priv;
   id.idle_timeout_ms           = g_sbv_idle_ms;
+  id.prefer_versions           = g_sbv_prefer;
   wired_obuf         init_ob   = obuf_of(init_buf, sizeof(init_buf));
   wired_obuf         flight_ob = obuf_of(flight_buf, sizeof(flight_buf));
   wired_srvboot_out  out       = {&init_ob, &flight_ob, {0}, 0, 0};
@@ -442,10 +445,11 @@ static void test_srvboot_tp_ranges_validated(void) {
 }
 
 /* RFC 9368 2.3: a v1 Initial whose ClientHello carries a
- * version_information transport parameter offering v2 makes the server
- * switch its whole first flight to v2 -- the sealed server Initial's own
- * Version field reads v2 (the interop "v2" testcase's exact check:
- * "Wrong version in server Initial. Expected 0x6b3343cf"). */
+ * version_information transport parameter offering v2 makes a server that
+ * prefers v2 (wired_srvboot_id.prefer_versions) switch its whole first
+ * flight to v2 -- the sealed server Initial's own Version field reads v2
+ * (the interop "v2" testcase's exact check: "Wrong version in server
+ * Initial. Expected 0x6b3343cf"). */
 static void test_srvboot_v1_initial_with_vi_switches_to_v2(void) {
   struct sbv_fix f = {0};
   u8             ch[512], tp[64];
@@ -474,6 +478,7 @@ static void test_srvboot_v1_initial_with_vi_switches_to_v2(void) {
   id.scid             = (const u8*)"SRVI";
   id.scid_len         = 4;
   id.random           = srv_priv; /* any 32 bytes; content unchecked here */
+  id.prefer_versions  = WIRED_VERSIONS_V2;
 
   u8                 init_buf[1500], flight_buf[4096];
   wired_obuf         init_ob   = obuf_of(init_buf, sizeof(init_buf));
@@ -531,12 +536,14 @@ static void test_srvboot_flight_pn_continues_past_partial_ack(void) {
 
 /* One boot of g_sbv_fix: the client Initial's version, its extra transport
  * parameters, the accepted-version mask and, when non-0, the Retry's
- * ODCID (8 bytes) the Initial follows. */
+ * ODCID (8 bytes) the Initial follows, and the versions the server
+ * prefers (0 = keep the client's). */
 typedef struct {
   u32        ver;
   wired_span tp;
   u32        versions;
   const u8*  retry_odcid;
+  u32        prefer; /* wired_srvboot_id.prefer_versions */
 } sbv_boot_in;
 
 static const u8 g_sbv_dcid[8]  = {0x41, 0x42, 0x43, 0x44,
@@ -581,6 +588,7 @@ static int sbv_boot(const sbv_boot_in* b) {
   CHECK(initpkt_build_ver(b->ver, &d, &o));
   sbv_id(&id, rnd, seed);
   id.versions        = b->versions;
+  id.prefer_versions = b->prefer;
   id.retry_odcid     = b->retry_odcid;
   id.retry_odcid_len = b->retry_odcid ? 8 : 0;
   bytes_memset(&g_sbv_fix, 0, sizeof g_sbv_fix);
@@ -675,20 +683,26 @@ static void sbv_check_vi(wired_span tps, const u8* want, usz n) {
 /* RFC 9368 3 / 5, RFC 9369 4: the version_information in the
  * EncryptedExtensions the server actually sealed is Chosen = the
  * negotiated version, Available = its accepted set in its preference
- * order (v2, v1) -- on a native v2 connection, after a v1 -> v2 switch, on
- * a plain v1 connection, and narrowed to v1 by the version mask. */
+ * order (v2, v1) -- on a native v2 connection, after a v1 -> v2 switch
+ * (the server prefers v2), on a v1 connection the default server kept in
+ * v1 although the client listed v2, on a plain v1 connection, and
+ * narrowed to v1 by the version mask. */
 static void test_srvboot_emits_version_info(void) {
   u8           tp[64];
   version_info cvi = {VERSION_1, 2, {VERSION_2, VERSION_1}};
   wired_span   vi_tp =
       wired_span_of(tp, version_info_encode(tp, sizeof tp, &cvi));
-  CHECK(sbv_boot(&(sbv_boot_in){VERSION_2, {0, 0}, 0, 0}) == 1);
+  CHECK(sbv_boot(&(sbv_boot_in){VERSION_2, {0, 0}, 0, 0, 0}) == 1);
   sbv_check_vi(sbv_server_tps(), g_sbv_vi_v2, sizeof g_sbv_vi_v2);
-  CHECK(sbv_boot(&(sbv_boot_in){VERSION_1, vi_tp, 0, 0}) == 1);
+  CHECK(
+      sbv_boot(&(sbv_boot_in){VERSION_1, vi_tp, 0, 0, WIRED_VERSIONS_V2}) == 1);
   sbv_check_vi(sbv_server_tps(), g_sbv_vi_v2, sizeof g_sbv_vi_v2);
-  CHECK(sbv_boot(&(sbv_boot_in){VERSION_1, {0, 0}, 0, 0}) == 1);
+  CHECK(sbv_boot(&(sbv_boot_in){VERSION_1, vi_tp, 0, 0, 0}) == 1);
   sbv_check_vi(sbv_server_tps(), g_sbv_vi_v1, sizeof g_sbv_vi_v1);
-  CHECK(sbv_boot(&(sbv_boot_in){VERSION_1, vi_tp, WIRED_VERSIONS_V1, 0}) == 1);
+  CHECK(sbv_boot(&(sbv_boot_in){VERSION_1, {0, 0}, 0, 0, 0}) == 1);
+  sbv_check_vi(sbv_server_tps(), g_sbv_vi_v1, sizeof g_sbv_vi_v1);
+  CHECK(
+      sbv_boot(&(sbv_boot_in){VERSION_1, vi_tp, WIRED_VERSIONS_V1, 0, 0}) == 1);
   sbv_check_vi(sbv_server_tps(), g_sbv_vi_v1only, sizeof g_sbv_vi_v1only);
 }
 
@@ -698,7 +712,7 @@ static void test_srvboot_emits_version_info(void) {
 static void test_srvboot_v2_selects_h3_alpn(void) {
   static const u8 want[5] = {0x00, 0x03, 0x02, 'h', '3'};
   wired_span      alpn;
-  CHECK(sbv_boot(&(sbv_boot_in){VERSION_2, {0, 0}, 0, 0}) == 1);
+  CHECK(sbv_boot(&(sbv_boot_in){VERSION_2, {0, 0}, 0, 0, 0}) == 1);
   alpn = sbv_ee_ext(sbv_server_ee(), 16);
   CHECK(alpn.n == 5 && ct_diffn(alpn.p, want, 5) == 0);
   CHECK(g_sbv_fix.s.sdrv.alpn == SALPN_H3);
@@ -726,7 +740,9 @@ static void test_srvboot_retry_then_v2_switch_binds_cids(void) {
   wired_span      vi_tp =
       wired_span_of(tp, version_info_encode(tp, sizeof tp, &cvi));
   wired_span tps;
-  CHECK(sbv_boot(&(sbv_boot_in){VERSION_1, vi_tp, 0, odcid}) == 1);
+  CHECK(
+      sbv_boot(&(sbv_boot_in){VERSION_1, vi_tp, 0, odcid, WIRED_VERSIONS_V2}) ==
+      1);
   CHECK(be_get_be32(g_sbv_ini + 1) == VERSION_2);
   CHECK((g_sbv_ini[0] & 0x30) == 0x10); /* RFC 9369 3.2: v2 Initial 0b01 */
   tps = sbv_server_tps();
@@ -752,6 +768,7 @@ static void test_srvboot_converted_flight_validates_iscid(void) {
   usz             tn  = version_info_encode(tp, sizeof tp, &cvi);
   usz n = sbv_make_client_hello_tp(ch, sizeof ch, wired_span_of(tp, tn));
   bytes_memset(&g_sbv_fix, 0, sizeof g_sbv_fix);
+  g_sbv_prefer = WIRED_VERSIONS_V2;
   CHECK(
       sbv_boot_ch(&g_sbv_fix, wired_span_of(ch, n), wired_span_of(bad, 4)) ==
       0);
@@ -762,6 +779,7 @@ static void test_srvboot_converted_flight_validates_iscid(void) {
           &g_sbv_fix, wired_span_of(ch, n), wired_span_of(g_sbv_cscid, 4)) ==
       1);
   CHECK(sdrv_wire_version(&g_sbv_fix.s.sdrv) == VERSION_2);
+  g_sbv_prefer = 0;
 }
 
 /* RFC 9369 4.1: a ClientHello split over two v1 Initials, offering v2. The
@@ -797,11 +815,66 @@ static void test_srvboot_partial_ack_keeps_original_version(void) {
   CHECK(wired_srvboot_acc_feed(&a, wired_mspan_of(dg2, o2.len)) == 1);
   CHECK(wired_srvboot_acc_complete(&a) == 1);
   sbv_id(&id, rnd, seed);
+  id.prefer_versions = WIRED_VERSIONS_V2;
   bytes_memset(&g_sbv_fix, 0, sizeof g_sbv_fix);
   sbv_out_reset();
   CHECK(wired_srvboot_accept_acc(&conn, &id, &a, &g_sbv_out) == 1);
   CHECK(be_get_be32(g_sbv_ini + 1) == VERSION_2);
   CHECK((g_sbv_ini[0] & 0x30) == 0x10); /* RFC 9369 3.2: v2 Initial 0b01 */
+}
+
+/* One row of the compatible-version decision: the client's Initial version
+ * (= its Chosen Version), its Available Versions, the server's accepted
+ * mask and preferred versions, and the version the server flight uses. */
+typedef struct {
+  u32 chosen;
+  u32 n_avail; /* 0 = no version_information at all */
+  u32 avail[2];
+  u32 versions;
+  u32 prefer;
+  u32 want;
+} sbv_prefer_row;
+
+static void sbv_check_prefer(const sbv_prefer_row* r) {
+  u8           tp[64];
+  version_info cvi   = {r->chosen, r->n_avail, {r->avail[0], r->avail[1]}};
+  wired_span   vi_tp = {0, 0};
+  if (r->n_avail) {
+    vi_tp = wired_span_of(tp, version_info_encode(tp, sizeof tp, &cvi));
+  }
+  CHECK(
+      sbv_boot(&(sbv_boot_in){r->chosen, vi_tp, r->versions, 0, r->prefer}) ==
+      1);
+  CHECK(be_get_be32(g_sbv_ini + 1) == r->want);
+  CHECK(sdrv_wire_version(&g_sbv_fix.s.sdrv) == r->want);
+}
+
+/* RFC 9368 2.3: the server picks the Negotiated Version among the client's
+ * Available Versions it supports that are compatible with the Chosen
+ * Version; the choice is the server's. By default this server keeps the
+ * client's Chosen Version -- RFC 9369 5: tickets and tokens belong to the
+ * version they were issued in, so a v1-first client moved to v2 could
+ * never resume -- and upgrades only to a version the application named in
+ * wired_srvboot_id.prefer_versions. */
+static void test_srvboot_prefer_versions(void) {
+  enum { V1 = VERSION_1, V2 = VERSION_2 };
+  enum { M1 = WIRED_VERSIONS_V1, M2 = WIRED_VERSIONS_V2 };
+  static const sbv_prefer_row rows[] = {
+      {V1, 2, {V1, V2}, 0, 0, V1},        /* default: v1-first list (msquic) */
+      {V1, 2, {V2, V1}, 0, 0, V1},        /* default: v2-first list (aioquic) */
+      {V1, 2, {V1, V2}, 0, M2, V2},       /* opt-in: client order is advisory */
+      {V1, 2, {V2, V1}, 0, M2, V2},       /* opt-in */
+      {V1, 2, {V1, V2}, 0, M1 | M2, V2},  /* both named: server order v2, v1 */
+      {V2, 2, {V2, V1}, 0, 0, V2},        /* Chosen v2 stays v2: default */
+      {V2, 2, {V2, V1}, 0, M2, V2},       /* Chosen v2 stays v2: opt-in */
+      {V1, 1, {V1, 0}, 0, M2, V1},        /* v2 not listed: no upgrade */
+      {V1, 0, {0, 0}, 0, M2, V1},         /* no version_information */
+      {V1, 2, {V1, V2}, M1, M2, V1},      /* preferred but not accepted */
+      {V1, 2, {V1, V2}, M1 | M2, M1, V1}, /* prefers the Chosen Version */
+  };
+  for (usz i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+    sbv_check_prefer(&rows[i]);
+  }
 }
 
 /* RFC 9368 2.1 / RFC 9000 6.1: a Version Negotiation packet (version 0)
@@ -860,6 +933,7 @@ static void test_srvboot_grease_bit_not_inherited(void) {
 
 void test_srvboot_version(void) {
   test_srvboot_emits_version_info();
+  test_srvboot_prefer_versions();
   test_srvboot_v2_selects_h3_alpn();
   test_srvboot_retry_then_v2_switch_binds_cids();
   test_srvboot_converted_flight_validates_iscid();

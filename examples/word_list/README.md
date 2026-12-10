@@ -44,6 +44,7 @@ QUIC + TLS 1.3 handshake against this server and received `HTTP/3 200`.
 | `--cc-algo N` | `0` | congestion controller: 1 Cubic, 2 BBR, 3 NewReno; 0 or any other value is the default (Cubic) |
 | `--max-data BYTES` | built-in | advertised `initial_max_data` (0 = built-in default) |
 | `--max-streams N` | built-in | advertised `initial_max_streams_bidi` (0 = built-in default) |
+| `--prefer-v2` | off | move a client that lists QUIC v2 in its Available Versions to v2 (RFC 9368 2.3); off keeps every connection in the client's own version |
 | `--busy-poll 1` | off | spin the receive loop instead of blocking in `poll(2)` |
 | `--pin-core N` | unpinned | pin the single-process server to CPU N |
 | `--workers N [--pin-cores 1]` | — | N forked worker processes (`SO_REUSEPORT`) |

@@ -141,8 +141,9 @@ static int srvboot_configure(
   sdrv* d = &conn->s->sdrv;
   sdrv_set_raw_alpns(d, id->raw_alpns); /* RFC 7301 3.2 */
   sdrv_set_alpn_client_order(d, id->alpn_client_order);
-  sdrv_set_versions(d, id->versions);     /* RFC 9308 13 */
-  sdrv_set_early_data(d, id->early_data); /* RFC 9846 F.5 */
+  sdrv_set_versions(d, id->versions);               /* RFC 9308 13 */
+  sdrv_set_prefer_versions(d, id->prefer_versions); /* RFC 9368 2.3 */
+  sdrv_set_early_data(d, id->early_data);           /* RFC 9846 F.5 */
   return sdrv_set_client_auth(d, id->client_auth, id->client_ca);
 }
 

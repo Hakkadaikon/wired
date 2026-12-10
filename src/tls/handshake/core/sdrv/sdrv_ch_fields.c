@@ -163,11 +163,13 @@ static u32 sdrv_first_flight_version(const sdrv* s) {
 
 /* RFC 9368 2.2/4: a well-formed version_information arrived -- its Chosen
  * Version must equal the version the client's first flight used
- * (VERSION_NEGOTIATION_ERROR otherwise), and the first version in this
- * server's own preference order (v2, then v1 -- the client's order is
- * advisory, RFC 9368 3) that the client lists becomes the version the whole
- * server flight replies in (nothing shared keeps the flight in the client's
- * own version -- negotiated_version stays 0). */
+ * (VERSION_NEGOTIATION_ERROR otherwise). The flight stays in that version
+ * (negotiated_version 0) unless the application named versions to prefer
+ * (sdrv_set_prefer_versions): then the first of those, in this server's
+ * order (v2, then v1 -- the client's order is advisory, RFC 9368 3), that
+ * the client lists becomes the version the whole server flight replies in.
+ * Not upgrading by default keeps a v1-first client able to resume (RFC
+ * 9369 5: a ticket is only good in the version that issued it). */
 int sdrv_ch_take_version_information(sdrv* s, const version_information* vi) {
   vers_set us;
   u32      pick;
@@ -175,7 +177,7 @@ int sdrv_ch_take_version_information(sdrv* s, const version_information* vi) {
     s->last_error = EC_VERSION_NEGOTIATION_ERROR;
     return 0;
   }
-  vers_init_mask(&us, s->versions);
+  vers_init_prefer(&us, s->versions, s->prefer_versions);
   if (verinfo_pick_compatible(vi, verlist_of(us.versions, us.n), &pick)) {
     s->negotiated_version = pick;
   }

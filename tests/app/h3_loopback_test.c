@@ -1304,7 +1304,8 @@ static void test_srvboot_hrr_v2_switch_accepts_ch2_with_v1_chosen(void) {
   bytes_memset(&s, 0, sizeof s);
   bytes_memset(&l, 0, sizeof l);
   sb_make_id(&id, seed, rnd);
-  tp_len = version_info_encode(tp, sizeof tp, &vi);
+  id.prefer_versions = WIRED_VERSIONS_V2; /* RFC 9368 2.3: upgrade opt-in */
+  tp_len             = version_info_encode(tp, sizeof tp, &vi);
   CHECK(tp_len != 0);
   {
     wired_obuf tob = obuf_of(tp + tp_len, sizeof tp - tp_len);

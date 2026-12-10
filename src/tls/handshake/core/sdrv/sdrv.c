@@ -130,6 +130,10 @@ void sdrv_set_alpn_client_order(sdrv* s, int on) {
 
 void sdrv_set_versions(sdrv* s, u32 versions) { s->versions = versions; }
 
+void sdrv_set_prefer_versions(sdrv* s, u32 prefer) {
+  s->prefer_versions = prefer;
+}
+
 /* Negotiation defaults before any ClientHello is seen. */
 static void sdrv_reset_nego(sdrv* s) {
   s->limits                       = (stp_limits){0};
@@ -142,6 +146,7 @@ static void sdrv_reset_nego(sdrv* s) {
   s->raw_alpns                    = 0;
   s->alpn_client_order            = 0;
   s->versions                     = 0;
+  s->prefer_versions              = 0;
   s->client_auth                  = WIRED_CLIENT_AUTH_OFF;
   s->client_ca                    = 0;
   s->cipher_suite                 = TLS_AES_128_GCM_SHA256;

@@ -19,6 +19,12 @@ typedef struct {
  * v2-then-v1 preference order; 0 means every supported version. */
 void vers_init_mask(vers_set* s, u32 mask);
 
+/* RFC 9368 2.3: initialise s to the versions a compatible negotiation may
+ * move a connection to -- the WIRED_VERSIONS_* bits of prefer that mask
+ * (0 = every supported version) also accepts, in the v2-then-v1 order.
+ * prefer 0 leaves s empty: the client's Chosen Version is kept. */
+void vers_init_prefer(vers_set* s, u32 mask, u32 prefer);
+
 /* 1 if s supports version, else 0. */
 int vers_supports(const vers_set* s, u32 version);
 

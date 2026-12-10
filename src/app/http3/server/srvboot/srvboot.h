@@ -127,6 +127,14 @@ typedef struct {
    * both. An Initial of any other version gets Version Negotiation, and
    * compatible version negotiation (RFC 9368) only picks from this set. */
   u32 versions;
+  /** RFC 9368 2.3: the versions, as WIRED_VERSIONS_* bits, this server
+   * moves a connection to when the client lists one in its Available
+   * Versions (v2 before v1; only versions it also accepts). 0 (the
+   * default) keeps every connection in the client's Chosen Version, so a
+   * client that starts in v1 can resume and send 0-RTT on its next v1
+   * connection (RFC 9369 5: tickets belong to the version they were
+   * issued in). */
+  u32 prefer_versions;
   /** RFC 9846 4.4.2 / 4.5.1.3: WIRED_CLIENT_AUTH_OFF (0, the default),
    * _OPTIONAL or _REQUIRED. Not off: every full handshake sends a
    * CertificateRequest and verifies the client's chain against client_ca
