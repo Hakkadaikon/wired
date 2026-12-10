@@ -376,16 +376,30 @@ moq-interop-runner は、各クライアントのテストスイートを、リ�
 | `0927b2dda`(draft-17 のコードポイントを広告する) | 14 中 7 | moq-rs-draft-18、moqx、moxygen、xquic-draft-18、moqtopus、moq-playa、quic-zig | `results/2026-12-10_131339` |
 | `ed23f1470`(2026-11-17 の CI 実行と同じ) | 14 中 8 | moqx、moxygen、xquic-draft-18、moqtopus、moq-playa、quic-zig | `results/2026-12-10_131733` |
 
-`ed23f1470` の合格は、2026-11-17 の CI 実行の 12 から 8 に減った。クライアントのイメージが CI 実行のときから変わっている。moqx、moxygen、moq-playa、quic-zig は `ed23f1470` でも不合格なので、draft-17 のコードポイントの広告によるものではない。この 4 種の原因は確かめていない(6 章)。
+`ed23f1470` の合格は 8 で、2026-11-17 の CI 実行の 12 より少ない。moqx、moxygen、moq-playa、quic-zig は、同じクライアントのイメージで `ed23f1470` でも不合格になる。draft-17 のコードポイントの広告は、この 4 種の不合格の原因ではない。
+
+CI 実行が 12 で合格した理由は分かっていない。CI 実行のクライアントのイメージのダイジェストは記録していない。
+
+この 4 種と moq-rs-draft-18 が不合格になった実行では、リレーのログに wired 自身の `conn refused: table full`(`srvrun_ghost.c`)が出る。下の表はその回数で、`grep -c 'conn refused: table full' results/<実行>/<クライアント>_to_wired_docker.log` で数える。
+
+| クライアント | `0927b2dda`(`results/2026-12-10_131339`) | `ed23f1470`(`results/2026-12-10_131733`) | クライアントの側の記録 |
+|---|---|---|---|
+| moqx | 2 | 2 | `Server busy` |
+| moxygen | 2 | 2 | `Server busy` |
+| moq-playa | 4 | 4 | |
+| quic-zig | 1 | 1 | `connection closed before SETUP: transport error 0x2` |
+| moq-rs-draft-18 | 14 | 0(合格) | `the server refused to accept a new connection` |
+
+合格したクライアントのログでは、どちらの実行でも 0 回である。接続のテーブルが埋まる原因は wired の側で調べる項目で、まだ調べていない(6 章)。
 
 2 つのコミットで結果が違うのは moq-rs-draft-18 だけである。`0927b2dda` で 2 回再実行した。
 
 | クライアント | 最初の実行 | 再実行 |
 |---|---|---|
-| moq-rs-draft-18 | 不合格。テスト 5 から先で `server refused to accept a new connection` になった | 2 回とも合格(`results/2026-12-10_132018`、`results/2026-12-10_132039`) |
-| quic-zig | 不合格。テスト 9 と、テスト 13(`data-two-subgroups-eog`)の `could not open a data stream: StreamLimitError` | 2 回とも不合格。不合格はテスト 9 だけで、`ed23f1470` と同じ(`results/2026-12-10_132115`、`results/2026-12-10_132132`) |
+| moq-rs-draft-18 | 不合格。テスト 5 から先で `server refused to accept a new connection` になった。リレーは 14 回接続を断った | 2 回とも合格。リレーが接続を断った記録はない(`results/2026-12-10_132018`、`results/2026-12-10_132039`) |
+| quic-zig | 不合格。テスト 9 と、テスト 13(`data-two-subgroups-eog`)の `could not open a data stream: StreamLimitError` | 2 回とも不合格。不合格はテスト 9 だけで、`ed23f1470` と同じ。リレーは各回 1 回接続を断った(`results/2026-12-10_132115`、`results/2026-12-10_132132`) |
 
-moq-rs-draft-18 の最初の不合格と、quic-zig のテスト 13 の不合格は、原因を確かめていない。
+quic-zig のテスト 13 の不合格は、原因を確かめていない。
 
 ## 6. 未解決の失敗
 
@@ -401,8 +415,9 @@ moq-rs-draft-18 の最初の不合格と、quic-zig のテスト 13 の不合格
 | WebTransport の全 7 ケース | Chrome | クライアントのイメージでブラウザーが起動しない(4 章) | なし(クライアントのイメージ) |
 | WebTransport の `handshake` | Firefox | クライアントが、選ばれたプロトコルを返さない(4 章) | なし |
 | WebTransport の `transfer-unidirectional-receive` と `transfer-unidirectional-send` | flupke-webtransport | 4 回のうち最初の 1 回だけ不合格。原因は確かめていない(4.2) | なし |
-| MoQT の WebTransport 経由 | moqx、moxygen、moq-playa、quic-zig | 2026-11-17 の CI 実行では合格した。2026-12-10 のクライアントのイメージでは、`ed23f1470` のリレーでも不合格になる。原因は確かめていない(5.1) | なし |
-| MoQT の WebTransport 経由 | moq-rs-draft-18 | 3 回のうち最初の 1 回だけ不合格。原因は確かめていない(5.1) | なし |
+| MoQT の WebTransport 経由 | moqx、moxygen、moq-playa、quic-zig | リレーが `conn refused: table full` で接続を断る。`ed23f1470` のリレーでも同じである。2026-11-17 の CI 実行では合格した。接続のテーブルが埋まる原因は調べていない(5.1) | wired の側の調査項目(5.1) |
+| MoQT の WebTransport 経由 | moq-rs-draft-18 | 3 回のうち最初の 1 回だけ不合格。その回はリレーが 14 回接続を断った。再実行の 2 回は合格した(5.1) | wired の側の調査項目(5.1) |
+| MoQT の WebTransport 経由のテスト 13 | quic-zig | 3 回のうち最初の 1 回だけ `StreamLimitError` で不合格。原因は確かめていない(5.1) | なし |
 
 `connectionmigration`、`multiplexing`、`v2` の原因は、ローカルの再実行のログとキャプチャで確かめた。
 

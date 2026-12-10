@@ -556,17 +556,33 @@ failed セルをサーバー側修正で緑化。詳細な根因は tasks/todo.m
   - 基準コミット ed23f1470 のリレー + 同じクライアントイメージ: 8/14
     results/2026-12-10_131733(fail: moqx、moxygen、xquic-draft-18、moqtopus、
     moq-playa、quic-zig)
-  - 差は moq-rs-draft-18 のみ。HEAD で再走 2 回 PASS
-    (results/2026-12-10_132018、132039)→ flake(初回は test 5 以降
-    "server refused to accept a new connection")。根因未特定
+  - 差は moq-rs-draft-18 のみ。初回は test 5 以降
+    "server refused to accept a new connection" で fail(リレーの拒否 14 回)、
+    HEAD で再走 2 回 PASS(results/2026-12-10_132018、132039、拒否 0 回)
   - quic-zig: HEAD 再走 2 回とも test 9 のみ fail(= 基準コミット)
-    (results/2026-12-10_132115、132132)。初回は test 13
+    (results/2026-12-10_132115、132132、拒否は各 1 回)。初回は test 13
     data-two-subgroups-eog も "could not open a data stream: StreamLimitError"
-  - **2026-11-17 基準(12/14)より弱い**: 基準コミットでも 8/14。クライアント
-    イメージが変わったためで、-17 の変更が原因ではない。**open**: moqx、
-    moxygen、moq-playa、quic-zig(test 9)の根因、moq-rs-draft-18 の flake、
-    quic-zig test 13 の StreamLimitError。xquic-draft-18 と moqtopus は raw QUIC
-    専用で従来どおり
+  - 事後記帳(実走時に未記帳、リレーイメージ不明): moxygen 単独 2 回、どちらも
+    fail。results/2026-12-10_131632(not ok 1 件: test 6、拒否 2 回)、
+    results/2026-12-10_131716(not ok 2 件: test 6、7、拒否 3 回)
+  - **2026-11-17 基準(12/14)より弱い**: 基準コミット + 同じクライアント
+    イメージでも 8/14 なので、-17 の広告は原因ではない。11-17 の CI が 12/14
+    だった理由は未特定(その実走のクライアントイメージの digest は未記録)
+  - fail した実走すべてで、リレーのログに wired 自身の
+    `conn refused: table full`(src/app/http3/server/srvrun/srvrun_ghost.c)が
+    出る。回数(grep -c、<client>_to_wired_docker.log):
+    - HEAD 131339: moqx 2、moxygen 2、moq-playa 4、quic-zig 1、
+      moq-rs-draft-18 14
+    - ed23f1470 131733: moqx 2、moxygen 2、moq-playa 4、quic-zig 1、
+      moq-rs-draft-18 0
+    - PASS したクライアントはどちらも 0
+    - クライアント側の記録: moqx / moxygen "Server busy"、moq-rs-draft-18
+      "the server refused to accept a new connection"、quic-zig
+      "transport error 0x2"
+  - **open(wired 側の調査項目)**: 接続テーブルが埋まる原因。moqx、moxygen、
+    moq-playa、quic-zig(test 9)の fail と、moq-rs-draft-18 の初回 fail が
+    これに当たる。**open(根因未特定)**: quic-zig test 13 の
+    StreamLimitError。xquic-draft-18 と moqtopus は raw QUIC 専用で従来どおり
 
 ## 2026-08-21/22 最終スイープ(エポック完了記帳)
 

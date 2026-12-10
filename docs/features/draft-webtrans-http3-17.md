@@ -4,7 +4,7 @@
 
 仕様の本文(`tasks/specs/draft-ietf-webtrans-http3-17.txt`。git には含まない)から抽出した、サーバー側の要件台帳です。サーバーは -16 と -17 の両方を広告し、クライアントの SETTINGS から接続ごとに版を 1 つ選びます(WT17-084〜WT17-087)。
 
-[-16 の台帳](draft-webtrans-http3.md)と変わらない要件は、その文言とテストの参照を同じ番号で流用しています(WT17-084 以降が -17 で加わった項目です)。-17 で変わった要件は -17 の振る舞いに書き直しています。WT17-019 は -17 がその規定を削ったので欠番です。選んだ版で振る舞いが変わるのは WT17-035 のエラーコードだけなので、流用したテストは -16 を選んだ接続のものもそのまま挙げています。各要件には、それを確かめるテストを付けています。チェックがなくテスト行もない項目は、未解決のギャップです。
+[-16 の台帳](draft-webtrans-http3.md)と変わらない要件は、その文言とテストの参照を同じ番号で流用しています(WT17-084 以降が -17 で加わった項目です)。-17 で変わった要件は -17 の振る舞いに書き直しています。WT17-019 は -17 がその規定を削ったので欠番です。WT17-025 と WT17-042 は、-16 の台帳にもない番号です。選んだ版で振る舞いが変わるのは WT17-035 のエラーコードだけなので、流用したテストは -16 を選んだ接続のものもそのまま挙げています。各要件には、それを確かめるテストを付けています。チェックがなくテスト行もない項目は、未解決のギャップです。
 
 凡例:
 
@@ -153,6 +153,7 @@
   - test: `tests/app/srvrun_test.c` —
     `test_srvrun_wt_negotiate_bad_syntax_no_header`,
     `test_srvrun_wt_negotiate_late_bad_member_no_header`
+  - test: `tests/app/sfield_test.c` — `test_sfield_leading_htab_is_error`
 - [x] WT17-076 (§3.3) サーバーは、WT-Available-Protocols のリストの要素に付いたパラメーターをすべて無視しなければならない。
   - test: `tests/app/sfield_test.c` — `test_sfield_parameters_are_skipped`,
     `test_sfield_param_date`, `test_sfield_param_display_string`,
@@ -406,7 +407,8 @@
     `test_srvrun_wtfc_refused_charged_to_named_session`
   - test: `tests/app/srvrun_test.c` —
     `test_srvrun_wt_refused_stream_reset_and_credited`
-  - evidence: 初期値は双方向 24 本(WT の双方向の表全体)、単方向 6 本です(moqt_chat のプロファイル では 47 本と 9 本)(`H3SETTINGS_WT_INIT_STREAMS_BIDI_VALUE`/`_UNI_VALUE`)。双方向で上限を超えるストリームは表が満杯なので断り、その数を数えてセッションを閉じます。SETTINGS_WT_INITIAL_MAX_DATA だけを送る相手(proxygen)は、ストリーム数の上限を超えても閉じません。第三者の実装での確認待ちです。
+  - evidence: 初期値は双方向 24 本(WT の双方向の表全体)、単方向 6 本です(moqt_chat のプロファイル では 47 本と 9 本)(`H3SETTINGS_WT_INIT_STREAMS_BIDI_VALUE`/`_UNI_VALUE`)。双方向で上限を超えるストリームは表が満杯なので断り、その数を数えてセッションを閉じます。SETTINGS_WT_INITIAL_MAX_DATA だけを送る相手(proxygen)は、ストリーム数の上限を超えても閉じません。
+  - gap: 第三者の実装では確認していません。
 - [x] WT17-059 (§5.3, §5.6.3) ストリームを開きたいが、相手が設定したセッション単位のストリーム数の上限のために開けないとき、サーバーは WT_STREAMS_BLOCKED カプセルを送るべきである。
   - test: `tests/app/srvrun_test.c` —
     `test_srvrun_wt_open_uni_blocked_sends_streams_blocked`
@@ -468,7 +470,8 @@
     `test_srvrun_wtfc_pend_refused_bytes_count`
   - test: `tests/app/srvrun_wtfc_pend_test.c` —
     `test_srvrun_wtfc_pend_rejected_bytes_count`
-  - evidence: 初期値は 1474560 バイト(30 本分の受信の窓 49152 バイト。moqt_chat のプロファイル では 56 本分の 2752512 バイト)です。数えるのは各ストリームの最大のオフセット(リセットされたストリームは最終サイズ)からストリームのヘッダーを引いた値です。開く前に断ったストリームは、最終サイズが届いた時点で数えます。第三者の実装での確認待ちです。
+  - evidence: 初期値は 1474560 バイト(30 本分の受信の窓 49152 バイト。moqt_chat のプロファイル では 56 本分の 2752512 バイト)です。数えるのは各ストリームの最大のオフセット(リセットされたストリームは最終サイズ)からストリームのヘッダーを引いた値です。開く前に断ったストリームは、最終サイズが届いた時点で数えます。
+  - gap: 第三者の実装では確認していません。
 - [x] WT17-062 (§5.4, §5.6.5) データを送りたいが、セッション単位のフロー制御のために送れないとき、サーバーは WT_DATA_BLOCKED カプセルを送るべきである。
   - test: `tests/app/srvrun_wtflow_test.c` —
     `test_srvrun_wt_data_limited_send_emits_data_blocked_once`
@@ -507,7 +510,8 @@
     `test_srvrun_wtfc_rejected_stream_owed`
   - test: `tests/app/srvrun_wtfc_pend_test.c` —
     `test_srvrun_wtfc_pend_long_refusals_keep_credit`
-  - evidence: クライアントのストリームが終わるたび(断ったストリームも含む)に WT_MAX_STREAMS を 1 つ上げ、アプリが受け取ったバイト数が窓の半分進むたびに WT_MAX_DATA を「受け取ったバイト数 + 初期値」に上げます。カプセルは CONNECT ストリームの送信スロットに載り、失われると送り直します。スロットが受け付けなかった分は、次のステップか tick で送ります。第三者の実装での確認待ちです。
+  - evidence: クライアントのストリームが終わるたび(断ったストリームも含む)に WT_MAX_STREAMS を 1 つ上げ、アプリが受け取ったバイト数が窓の半分進むたびに WT_MAX_DATA を「受け取ったバイト数 + 初期値」に上げます。カプセルは CONNECT ストリームの送信スロットに載り、失われると送り直します。スロットが受け付けなかった分は、次のステップか tick で送ります。
+  - gap: 第三者の実装では確認していません。
 
 ## §6 セッションの終了
 
@@ -622,8 +626,8 @@
     `test_srvloop_h3ctrl_wt_draft_select`
   - test: `tests/app/srvrun_wth3_test.c` —
     `test_srvrun_wth3_signal_after_d07_settings_frame_error`
-  - evidence: SETTINGS_WT_ENABLED を送らずに draft-07 までの設定(0x2b603742 か 0xc671706a)を送った接続は、-17 ではなく draft-07 の振る舞いのままにします。§7.1 の手順は SETTINGS_WT_ENABLED を持つ版の間で選ぶもので、これらの設定はその候補に入らないためです。
-  - gap: 選んだ版がワイヤ上に表れるのは 0x41 の位置違反のエラーコード(WT17-035)だけで、第三者のクライアントでは観測していません。
+  - evidence: SETTINGS_WT_ENABLED のコードポイントも draft-07 までの設定も送らない接続では、-17 を選びます(`wtver_select(0) == WTVER_D17`)。draft-07 までの設定(0x2b603742 か 0xc671706a)だけを送った接続は、-17 ではなく draft-07 として扱います(`wtver_select(4) == WTVER_D07`)。
+  - gap: draft-07 までの設定だけを送る接続を draft-07 として扱うのは、この要件からの意図した逸脱で、古いクライアントに合わせたものです。Firefox のクライアントのイメージは SETTINGS_WT_ENABLED のコードポイントを持たず、0x2b603742 を持ちます。観測できる違いは 0x41 の位置違反のエラーコード(WT17-035)だけで、第三者のクライアントでは観測していません。
 
 ## §8 セキュリティに関する考慮事項
 

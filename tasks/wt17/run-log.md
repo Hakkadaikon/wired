@@ -36,7 +36,24 @@
 - HEAD: 7/14 results/2026-12-10_131339 (fail: moq-rs-draft-18, moqx, moxygen, xquic-draft-18, moqtopus, moq-playa, quic-zig)
 - baseline commit ed23f1470 relay, same client images: 8/14 results/2026-12-10_131733
   (fail: moqx, moxygen, xquic-draft-18, moqtopus, moq-playa, quic-zig) -> those 6 are not from the -17 change.
-- moq-rs-draft-18 on HEAD re-run 2x PASS (results/2026-12-10_132018, 132039): flake
-  (first run: "server refused to accept a new connection" from test 5 on).
+- moq-rs-draft-18 on HEAD re-run 2x PASS (results/2026-12-10_132018, 132039); the first run failed
+  with "server refused to accept a new connection" from test 5 on.
 - quic-zig on HEAD re-run 2x: only test 9 fails (= baseline) (132115, 132132); first run also had
   test 13 data-two-subgroups-eog "could not open a data stream: StreamLimitError" once.
+
+## Recorded after the fact (2026-12-11)
+- Two runs were not logged at the time: results/2026-12-10_131632 and results/2026-12-10_131716,
+  moxygen alone, both fail (exit_code 2). Relay image unknown.
+  131632: 1 not ok (test 6 publish-namespace-multi-publisher-retention).
+  131716: 2 not ok (test 6, test 7 subscribe-before-announce).
+- Relay-side `conn refused: table full` (src/app/http3/server/srvrun/srvrun_ghost.c), counted with
+  `grep -c` on each <client>_to_wired_docker.log:
+  - HEAD 131339: moqx 2, moxygen 2, moq-playa 4, quic-zig 1, moq-rs-draft-18 14
+  - ed23f1470 131733: moqx 2, moxygen 2, moq-playa 4, quic-zig 1, moq-rs-draft-18 0
+  - 131632: moxygen 2; 131716: moxygen 3; 132115 and 132132: quic-zig 1 each; 132018 and 132039: 0
+  - passing clients: 0 in both full runs
+- Client side: moqx / moxygen "Server busy", moq-rs-draft-18 "the server refused to accept a new
+  connection", quic-zig "connection closed before SETUP: transport error 0x2".
+- So the moq-rs-draft-18 result is: failed once with 14 refusals, passed on 2 re-runs. Open on the
+  wired side: why the connection table fills up. Why the 2026-11-17 CI run passed 12/14 is not
+  determined (client image digests of that run were not recorded).
