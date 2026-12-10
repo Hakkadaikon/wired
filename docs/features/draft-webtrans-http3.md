@@ -399,6 +399,12 @@
     `test_srvrun_wt_max_streams_over_ceiling_closes_session`
   - test: `tests/app/srvrun_test.c` —
     `test_srvrun_wt_initial_max_streams_from_settings`
+  - test: `tests/app/wt_session_test.c` —
+    `test_flow_control_max_streams_baseline_separate_from_send_cap`
+  - test: `tests/app/srvrun_test.c` —
+    `test_srvrun_wt_data_only_peer_streams_capsule_accepted`
+  - test: `tests/app/srvrun_test.c` —
+    `test_srvrun_wt_streams_capsule_equal_to_settings_closes`
 - [x] WTH3-070 (§5.6.3) 受け取った WT_STREAMS_BLOCKED の値が 2^60 を超える場合、サーバーは WT_FLOW_CONTROL_ERROR エラーコードで WebTransport セッションを閉じなければならない。
   - test: `tests/app/wt_session_test.c` — `test_streams_blocked_ceiling`
   - test: `tests/app/srvrun_test.c` —

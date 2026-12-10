@@ -29416,6 +29416,26 @@ static void test_srvrun_wt_initial_max_data_from_settings(void) {
   CHECK(c->wt.max_data == 101);
 }
 
+/* draft-ietf-webtrans-http3-17 SS5.6.2: a data-only peer's send limit is
+ * raised to 2^60 (srvrun_wt_streams_seed_cap), but its advertised Maximum
+ * Streams stays 0, so its first WT_MAX_STREAMS(uni) of 1 is an increase. */
+static void test_srvrun_wt_data_only_peer_streams_capsule_accepted(void) {
+  srvrun_conn* c    = sr_sl_fixture();
+  usz          hlen = sr_sl_wt_with_initial(c, 0, 0, 100);
+  CHECK(c->wt.max_streams_uni == WTSESSION_STREAMS_MAX);
+  sr_sl_flow_capsule(c, hlen, 0, 1);
+  CHECK(c->wt_active == 1 && c->wt.max_streams_uni == 1);
+}
+
+/* SS5.6.2: SETTINGS_WT_INITIAL_MAX_STREAMS_UNI=3 with a data limit, then a
+ * WT_MAX_STREAMS(uni) of 3: equal is not an increase, the session closes. */
+static void test_srvrun_wt_streams_capsule_equal_to_settings_closes(void) {
+  srvrun_conn* c    = sr_sl_fixture();
+  usz          hlen = sr_sl_wt_with_initial(c, 3, 0, 100);
+  sr_sl_flow_capsule(c, hlen, 0, 3);
+  CHECK(c->wt_active == 0);
+}
+
 /* draft-ietf-webtrans-http3-16 SS5.1/SS5.5.1: the client advertises bidi
  * and data limits but no uni limit, so flow control is enabled and the uni
  * limit is 0: the server cannot open a uni stream (refused, session
@@ -33716,6 +33736,8 @@ void test_srvrun(void) {
   test_srvrun_wt_initial_max_streams_from_settings();
   test_srvrun_wt_initial_max_streams_raised_by_capsule();
   test_srvrun_wt_initial_max_data_from_settings();
+  test_srvrun_wt_data_only_peer_streams_capsule_accepted();
+  test_srvrun_wt_streams_capsule_equal_to_settings_closes();
   test_srvrun_wt_initial_limits_absent_stay_zero();
   test_srvrun_wt_flow_control_mixed_uni_blocked_until_capsule();
   test_srvrun_wt_open_uni_blocked_by_zero_limit_then_opens();

@@ -88,10 +88,18 @@ typedef struct {
                                                       datagram buffer, same
                                                       persist-and-repurpose
                                                       design as streams */
-  u64 max_streams_bidi;    /**< most recent WT_MAX_STREAMS (bidi) value from the
-                               peer; 0 = none received yet (SS5.3) */
-  u64 max_streams_uni;     /**< most recent WT_MAX_STREAMS (uni) value from the
-                               peer; 0 = none received yet (SS5.3) */
+  /** Send limit (bidi): how many bidi streams this server may open. The
+   * peer's latest Maximum Streams, or the seeded value, which a data-only
+   * peer's interop cap may raise to 2^60 (SS5.3). */
+  u64 max_streams_bidi;
+  /** Send limit (uni), same meaning as max_streams_bidi. */
+  u64 max_streams_uni;
+  /** The peer's last advertised Maximum Streams (bidi): its
+   * SETTINGS_WT_INITIAL_MAX_STREAMS_BIDI until a WT_MAX_STREAMS arrives;
+   * the value a received WT_MAX_STREAMS must exceed (-17 SS5.6.2). */
+  u64 peer_max_streams_bidi;
+  /** Same as peer_max_streams_bidi, for the uni direction. */
+  u64 peer_max_streams_uni;
   u64 opened_streams_bidi; /**< cumulative count of bidi streams opened over
                                the session's lifetime, including closed ones
                                (SS5.3) */
@@ -184,19 +192,30 @@ int wired_wt_session_offer_datagram(wired_wt_session* s, wired_span data);
 /** Record a WT_MAX_STREAMS value just received from the peer
  * (draft-ietf-webtrans-http3-16 SS5.6.2). WT_MAX_STREAMS capsules are
  * delivered in order on the session's connect stream, and Maximum Streams
- * is cumulative, so a value that does not increase the currently stored
- * limit (same value or a decrease) is a protocol violation -- as is a value
- * exceeding 2^60. Either case is a WT_FLOW_CONTROL_ERROR the caller MUST
- * close the session for; this function detects both and leaves the stored
- * limit unchanged rather than applying it.
+ * is cumulative, so a value that does not increase the peer's last
+ * advertised limit (peer_max_streams_*; same value or a decrease) is a
+ * protocol violation -- as is a value exceeding 2^60. Either case is a
+ * WT_FLOW_CONTROL_ERROR the caller MUST close the session for; this function
+ * detects both and leaves both limits unchanged rather than applying it. On
+ * success both peer_max_streams_* and the send limit max_streams_* take it.
  * @param s           the session to update
  * @param bidi        nonzero for the bidirectional limit, 0 for uni
  * @param max_streams the newly received cumulative stream limit
- * @return 1 if applied, 0 if max_streams does not exceed the currently
- *   stored limit, or exceeds 2^60 (caller must close the session with
+ * @return 1 if applied, 0 if max_streams does not exceed peer_max_streams_*,
+ *   or exceeds 2^60 (caller must close the session with
  *   WT_FLOW_CONTROL_ERROR) */
 int wired_wt_session_set_max_streams(
     wired_wt_session* s, int bidi, u64 max_streams);
+
+/** Seed one direction's stream limits at session creation: peer_value is the
+ * peer's SETTINGS_WT_INITIAL_MAX_STREAMS_* (the baseline a WT_MAX_STREAMS
+ * must exceed), send_limit how many streams this server may open.
+ * @param s          the session to seed
+ * @param bidi       nonzero for the bidirectional limits, 0 for uni
+ * @param peer_value the peer's advertised Maximum Streams
+ * @param send_limit this server's stream send limit */
+void wtsession_seed_streams(
+    wired_wt_session* s, int bidi, u64 peer_value, u64 send_limit);
 
 /** draft-ietf-webtrans-http3-16 SS5.6.3: 1 iff a WT_STREAMS_BLOCKED value is
  * within the same 2^60 ceiling WT_MAX_STREAMS enforces. Unlike

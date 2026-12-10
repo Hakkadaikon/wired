@@ -749,6 +749,7 @@
 #include "app/http3/server/srvpoll/srvpoll.c"
 #include "tls/handshake/roles/client/clientwire.c"
 #include "app/webtransport/session/session/session.c"
+#include "app/webtransport/session/session/session_flow.c"
 #include "app/webtransport/exporter/exporter.c"
 #include "app/webtransport/errmap/errmap/errmap.c"
 #include "app/rawquic/rawq.c"

@@ -25,7 +25,8 @@ static void srvrun_wt_notify(
  * send SETTINGS_WT_INITIAL_MAX_DATA alone and never a WT_MAX_STREAMS
  * capsule, so the spec default of 0 would block this server's own SETUP
  * stream forever): a peer that declared only a data limit gets the stream
- * ceiling. Returns the value OR-ed into both stream limits. */
+ * ceiling. Returns the value OR-ed into both stream SEND limits only; the
+ * WT_MAX_STREAMS baseline stays the peer's own value (-17 SS5.6.2). */
 static u64 srvrun_wt_streams_seed_cap(const u64* v) {
   return (u64)(v[2] != 0 && v[0] == 0 && v[1] == 0) * WTSESSION_STREAMS_MAX;
 }
@@ -41,10 +42,11 @@ void srvrun_wt_seed_limits(const srvrun_conn* c, wired_wt_session* s) {
   const u64* v    = c->l.peer_wt_initial;
   u64        cap  = srvrun_wt_streams_seed_cap(v);
   s->flow_control = (v[0] | v[1] | v[2]) != 0;
-  wired_wt_session_set_max_streams(
-      s, 0, u64_min(v[0] | cap, WTSESSION_STREAMS_MAX));
-  wired_wt_session_set_max_streams(
-      s, 1, u64_min(v[1] | cap, WTSESSION_STREAMS_MAX));
+  for (int i = 0; i < 2; i++) {
+    wtsession_seed_streams(
+        s, i, u64_min(v[i], WTSESSION_STREAMS_MAX),
+        u64_min(v[i] | cap, WTSESSION_STREAMS_MAX));
+  }
   wired_wt_session_set_max_data(s, v[2]);
 }
 

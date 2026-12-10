@@ -304,6 +304,22 @@ static void test_flow_control_enabled_zero_limit_blocks(void) {
   CHECK(wired_wt_session_stream_open_allowed(&s, 0) == 1);
 }
 
+/* draft-ietf-webtrans-http3-17 SS5.6.2: a WT_MAX_STREAMS must exceed the
+ * peer's advertised Maximum Streams, not the send limit this server was
+ * seeded with -- a send cap of 2^60 still lets a capsule of 1 through. */
+static void test_flow_control_max_streams_baseline_separate_from_send_cap(
+    void) {
+  wired_wt_session s;
+  wired_wt_session_init(&s, 4);
+  wtsession_seed_streams(&s, 0, 0, WTSESSION_STREAMS_MAX);
+  s.flow_control = 1;
+  CHECK(wired_wt_session_stream_open_allowed(&s, 0) == 1);
+  CHECK(wired_wt_session_set_max_streams(&s, 0, 0) == 0);
+  CHECK(
+      wired_wt_session_set_max_streams(&s, 0, 1) == 1 &&
+      s.max_streams_uni == 1);
+}
+
 void test_wt_session(void) {
   test_stream_buffered_then_established();
   test_datagram_buffered_then_established();
@@ -329,4 +345,5 @@ void test_wt_session(void) {
   test_streams_blocked_ceiling();
   test_flow_control_first_capsule_vs_initial_zero();
   test_flow_control_enabled_zero_limit_blocks();
+  test_flow_control_max_streams_baseline_separate_from_send_cap();
 }
