@@ -105,6 +105,7 @@ static void test_server_hello_rejects_bad_legacy_version(void) {
   usz             w = build_sh(buf, sizeof(buf), pub);
   buf[5]            = 0x02; /* legacy_version 0x0302 */
   CHECK(tls_parse_server_hello(wired_span_of(buf, w), got, &sh) == 0);
+  CHECK(sh.alert == 70); /* protocol_version */
 }
 
 /* RFC 9846 4.2.3: the last 8 bytes of random carrying the downgrade
@@ -217,6 +218,23 @@ static void test_serverhello_ext_block_tail(void) {
   CHECK(sh.alert == 50);
 }
 
+/* RFC 9846 4.2.3: the extensions block is the last ServerHello field, so
+ * bytes after it inside the message, or a block length past the message,
+ * are decode_error. */
+static void test_serverhello_body_tail(void) {
+  u8              pub[32] = {0}, got[32], buf[256];
+  serverhello_out sh;
+  usz             w = build_sh(buf, sizeof(buf), pub);
+  buf[w]            = 0;
+  hs_finish(buf, w + 1);
+  CHECK(tls_parse_server_hello(wired_span_of(buf, w + 1), got, &sh) == 0);
+  CHECK(sh.alert == 50);
+  w = build_sh(buf, sizeof(buf), pub);
+  buf[43]++; /* extensions length one past the message */
+  CHECK(tls_parse_server_hello(wired_span_of(buf, w), got, &sh) == 0);
+  CHECK(sh.alert == 50);
+}
+
 /* RFC 9846 4.3: one byte past the KeyShareEntry inside key_share (the last
  * extension, length at buf[52..53]) is trailing data, decode_error; an
  * unknown group stays illegal_parameter. */
@@ -248,6 +266,7 @@ static void test_serverhello_versions_len(void) {
 }
 
 void test_serverhello(void) {
+  test_serverhello_body_tail();
   test_serverhello_compression_nonzero();
   test_serverhello_unknown_ext();
   test_serverhello_psk_recorded();

@@ -17,8 +17,9 @@ static void tlsc_on_ccs(tlsc* c, wired_span body) {
   }
 }
 
-/* RFC 9846 6.1: close_notify after the handshake ends the stream; any
- * other alert, or one during the handshake, is an error. */
+/* RFC 9846 6.1: close_notify after the handshake ends the stream. Any
+ * other alert, or one during the handshake, is an error -- except the one
+ * post-handshake user_canceled tlsc_user_canceled lets through. */
 static int tlsc_closing(const tlsc* c, wired_span body) {
   return body.n == 2 && body.p[1] == TLSC_CLOSE_NOTIFY && c->stage == TLSC_DONE;
 }

@@ -1,5 +1,6 @@
 #include "tls/handshake/core/tls/serverhello.h"
 
+#include "common/bytes/util/be.h"
 #include "tls/handshake/core/tls/ext_versions.h"
 #include "tls/handshake/core/tls/handshake.h"
 #include "tls/handshake/core/tls/serverhello_impl.h"
@@ -21,20 +22,21 @@ static usz sh_prefix(wired_span b, u16* cipher, usz* exts) {
   return *exts;
 }
 
-/* The extensions length at exts is consistent with body length n; returns the
- * extensions block as a span. */
-static int sh_block(wired_span b, usz exts, wired_span* block) {
-  usz blen, q, end;
-  if (exts + 2 > b.n) {
+/* RFC 9846 4.2.3: extensions is the last field, so the block whose length
+ * sits at exts ends exactly at the end of the body b. */
+static int sh_block_fits(wired_span b, usz exts) {
+  return exts + 2 <= b.n && exts + 2 + be_get_be16(b.p + exts) == b.n;
+}
+
+/* The extensions block at exts as a span; a length short of or past the
+ * body is decode_error (50). */
+static int sh_block(
+    wired_span b, usz exts, wired_span* block, serverhello_out* out) {
+  if (!sh_block_fits(b, exts)) {
+    out->alert = 50;
     return 0;
   }
-  blen = (usz)b.p[exts] << 8 | b.p[exts + 1];
-  q    = exts + 2;
-  end  = q + blen;
-  if (end > b.n) {
-    return 0;
-  }
-  *block = wired_span_of(b.p + q, end - q);
+  *block = wired_span_of(b.p + exts + 2, b.n - exts - 2);
   return 1;
 }
 
@@ -47,10 +49,10 @@ static int is_server_hello(wired_span buf, usz* body_len) {
 
 /* Locate the extensions block of the ServerHello body b (body_len);
  * legacy_compression_method, just before it, MUST be 0 (RFC 9846 4.2.3). */
-static int sh_locate(wired_span b, u16* cipher, wired_span* block) {
+static int sh_locate(wired_span b, serverhello_out* out, wired_span* block) {
   usz exts;
-  return sh_prefix(b, cipher, &exts) && b.p[exts - 1] == 0 &&
-         sh_block(b, exts, block);
+  return sh_prefix(b, &out->cipher, &exts) && b.p[exts - 1] == 0 &&
+         sh_block(b, exts, block, out);
 }
 
 /* RFC 9846 4.2.3: ServerHello.legacy_version MUST be 0x0303. */
@@ -72,27 +74,31 @@ static int sh_downgrade_sentinel(wired_span b) {
   return r[7] <= 1;
 }
 
-/* RFC 9846 4.3.1 / Appendix E.1: the server's selected version MUST be
- * TLS 1.3 (supported_versions present and 0x0304), legacy_version MUST be
- * 0x0303, and the random MUST NOT carry a downgrade sentinel -- anything
- * else is a downgrade a TLS-1.3-only client aborts (protocol_version). */
-static int sh_version_ok(wired_span body, u16 version) {
-  return version == 0x0304 && sh_legacy_version_ok(body) &&
-         !sh_downgrade_sentinel(body);
+/* RFC 9846 4.2.3: a legacy_version other than 0x0303 is protocol_version
+ * (70). RFC 9846 4.3.1 / 4.2.3: the selected version MUST be TLS 1.3
+ * (supported_versions present and 0x0304) and the random MUST NOT carry a
+ * downgrade sentinel; either failure keeps illegal_parameter (47). */
+static int sh_version_ok(wired_span body, serverhello_out* out) {
+  if (!sh_legacy_version_ok(body)) {
+    out->alert = 70;
+    return 0;
+  }
+  return out->version == 0x0304 && !sh_downgrade_sentinel(body);
 }
 
 /* Locate the extensions block of body, walk it into *f, then enforce the
  * version/downgrade checks over what was taken. */
 static int sh_take(wired_span body, serverhello_out* out, sh_fields* f) {
   wired_span block;
-  if (!sh_locate(body, &out->cipher, &block)) {
+  if (!sh_locate(body, out, &block)) {
     return 0;
   }
-  return serverhello_walk(block, f) && sh_version_ok(body, out->version);
+  return serverhello_walk(block, f) && sh_version_ok(body, out);
 }
 
-/* Shared body for both entry points: locate the extensions block and walk
- * it into *f (pub/version/pub_cap/x25519_only already set by the caller). */
+/* Shared body for both entry points: reset *out, locate the extensions
+ * block and walk it into *f (the caller set f's pub, out, pub_cap and
+ * x25519_only). */
 static int sh_parse(wired_span buf, serverhello_out* out, sh_fields* f) {
   usz body_len;
   out->version      = 0; /* absent supported_versions must not read as 1.3 */

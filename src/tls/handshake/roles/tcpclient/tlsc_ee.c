@@ -39,10 +39,10 @@ static int tlsc_sni_ok(wired_span data) { return data.n == 0; }
 static const struct {
   u16 type;
   int (*ok)(wired_span data);
-} tlsc_ee_rows[2] = {{ALPN_TYPE, tlsc_alpn_ok}, {SNI_TYPE, tlsc_sni_ok}};
+} tlsc_ee_rows[] = {{ALPN_TYPE, tlsc_alpn_ok}, {SNI_TYPE, tlsc_sni_ok}};
 
 static int tlsc_ee_data_ok(u16 type, wired_span data) {
-  for (usz i = 0; i < 2; i++) {
+  for (usz i = 0; i < sizeof tlsc_ee_rows / sizeof *tlsc_ee_rows; i++) {
     if (tlsc_ee_rows[i].type == type) {
       return tlsc_ee_rows[i].ok(data);
     }

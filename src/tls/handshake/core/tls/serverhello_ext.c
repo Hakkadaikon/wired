@@ -65,7 +65,7 @@ static int sh_take_psk(wired_span d, sh_fields* f) {
 static const struct {
   unsigned type;
   int (*take)(wired_span d, sh_fields* f);
-} sh_ext_tab[3] = {
+} sh_ext_tab[] = {
     {EXT_KEY_SHARE, sh_take_ks},
     {EXT_SUPPORTED_VERSIONS, sh_take_version},
     {EXT_PRE_SHARED_KEY, sh_take_psk},
@@ -78,7 +78,7 @@ static const struct {
  * in a ServerHello (e.g. ALPN) also gets 110, where 4.3 asks for
  * illegal_parameter; the parser does not know what each client offered. */
 static int sh_ext(unsigned t, wired_span d, sh_fields* f) {
-  for (usz i = 0; i < 3; i++) {
+  for (usz i = 0; i < sizeof sh_ext_tab / sizeof *sh_ext_tab; i++) {
     if (sh_ext_tab[i].type == t) {
       return sh_ext_tab[i].take(d, f);
     }

@@ -8,7 +8,13 @@
 
 /** Output of tls_parse_server_hello: the negotiated cipher_suite, the
  * selected TLS version (from supported_versions), and psk_selected = 1 when
- * a well-formed pre_shared_key (selected_identity, 2 bytes) was present. */
+ * a well-formed pre_shared_key (selected_identity, 2 bytes) was present.
+ * alert is meaningful only when the parse returned 0: the AlertDescription
+ * (RFC 9846 6) the client sends -- decode_error (50) for a malformed
+ * extensions block or extension, or trailing bytes; protocol_version (70)
+ * for a legacy_version other than 0x0303; unsupported_extension (110) for
+ * an extension the client never offered; illegal_parameter (47) otherwise
+ * (a truncated prefix included). */
 typedef struct {
   u16 cipher;
   u16 version;
@@ -19,8 +25,12 @@ typedef struct {
 /* Parse the ServerHello at buf (including the 4-byte handshake header) and
  * extract the server's 32-byte x25519 key_share public key into server_pub,
  * the negotiated cipher_suite and selected version into *out. Returns 1 on
- * success, 0 if truncated, the message is not a ServerHello, or the
- * key_share is absent/not x25519. */
+ * success, 0 (with out->alert set) if truncated, the message is not a
+ * ServerHello, legacy_version is not 0x0303, the selected version is not
+ * TLS 1.3 or the random carries a downgrade sentinel, the compression
+ * method is not 0, an extension is malformed or one the client never
+ * offered, bytes trail the extensions block or an extension's data, or the
+ * key_share is absent/not x25519 (RFC 9846 4.2.3 / 4.3). */
 int tls_parse_server_hello(
     wired_span buf, u8 server_pub[32], serverhello_out* out);
 

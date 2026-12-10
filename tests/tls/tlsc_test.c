@@ -919,37 +919,51 @@ static void test_tlsc_unanchored_prefixes_skipped(void) {
   CHECK(tlsct_c.stage == TLSC_WAIT_CV && tlsct_c.chain_tries == 1);
 }
 
-/* RFC 9846 4.5.1: entry extensions must answer the ClientHello, which
- * offers none; a status_request on OpenSSL's leaf is refused as a
- * protocol error, not a certificate failure. */
-static void test_tlsc_cert_entry_ext_refused(void) {
-  static u8       cm[8192], cx[8192];
-  static const u8 ext[6] = {0, 4, 0, 5, 0, 0};
-  wired_span      der[2], m[4];
-  usz             len, at, n;
-  tlsct_msgs_of(tlsco_p256_srv, sizeof(tlsco_p256_srv), tlsct_msgs);
-  der[0] = tlsct_cert_der(tlsct_msg(tlsct_msgs, 1), 0);
-  der[1] = tlsct_cert_der(tlsct_msg(tlsct_msgs, 1), 1);
-  len    = tlsct_certmsg(der, 2, cm);
-  m[0]   = tlsct_msg(tlsct_msgs, 0);
-  m[1]   = wired_span_of(cm, len);
-  m[2]   = tlsct_msg(tlsct_msgs, 2);
-  m[3]   = tlsct_msg(tlsct_msgs, 3);
-  n      = tlsct_reseal(
+/* The server flight with Certificate message m1 in place of OpenSSL's,
+ * resealed and run. */
+static int tlsct_run_cert(wired_span m1) {
+  wired_span m[4];
+  usz        n;
+  m[0] = tlsct_msg(tlsct_msgs, 0);
+  m[1] = m1;
+  m[2] = tlsct_msg(tlsct_msgs, 2);
+  m[3] = tlsct_msg(tlsct_msgs, 3);
+  n    = tlsct_reseal(
       tlsco_p256_srv, tlsct_ch(),
       wired_span_of(tlsct_mix, tlsct_cat(m, 4, tlsct_mix)), TLSREC_PLAIN_MAX);
-  CHECK(tlsct_run(tlsct_flight, n) != TLSC_ERR);
-  at = 4 + 1 + 3 + 3 + der[0].n; /* the leaf's extensions length */
+  return tlsct_run(tlsct_flight, n);
+}
+
+/* Certificate message cm (len) with a status_request entry extension
+ * spliced over the empty extensions length at, run as the server flight. */
+static int tlsct_run_entry_ext(const u8* cm, usz len, usz at) {
+  static u8       cx[8192];
+  static const u8 ext[6] = {0, 4, 0, 5, 0, 0};
   bytes_memcpy(cx, cm, at);
   bytes_memcpy(cx + at, ext, 6);
   bytes_memcpy(cx + at + 6, cm + at + 2, len - at - 2);
   be_put_be32(cx, be_get_be32(cx) + 4);         /* type 11 stays on top */
   be_put_be32(cx + 4, be_get_be32(cx + 4) + 4); /* empty context on top */
-  m[1] = wired_span_of(cx, len + 4);
-  n    = tlsct_reseal(
-      tlsco_p256_srv, tlsct_ch(),
-      wired_span_of(tlsct_mix, tlsct_cat(m, 4, tlsct_mix)), TLSREC_PLAIN_MAX);
-  CHECK(tlsct_run(tlsct_flight, n) == TLSC_ERR);
+  return tlsct_run_cert(wired_span_of(cx, len + 4));
+}
+
+/* RFC 9846 4.5.1: entry extensions must answer the ClientHello, which
+ * offers none; a status_request on OpenSSL's leaf, or on its intermediate,
+ * is refused as a protocol error, not a certificate failure. */
+static void test_tlsc_cert_entry_ext_refused(void) {
+  static u8  cm[8192];
+  wired_span der[2];
+  usz        len, at;
+  tlsct_msgs_of(tlsco_p256_srv, sizeof(tlsco_p256_srv), tlsct_msgs);
+  der[0] = tlsct_cert_der(tlsct_msg(tlsct_msgs, 1), 0);
+  der[1] = tlsct_cert_der(tlsct_msg(tlsct_msgs, 1), 1);
+  len    = tlsct_certmsg(der, 2, cm);
+  CHECK(tlsct_run_cert(wired_span_of(cm, len)) != TLSC_ERR);
+  at = 4 + 1 + 3 + 3 + der[0].n; /* the leaf's extensions length */
+  CHECK(tlsct_run_entry_ext(cm, len, at) == TLSC_ERR);
+  CHECK(tlsct_c.stage == TLSC_WAIT_CERT);
+  at += 2 + 3 + der[1].n; /* the intermediate's extensions length */
+  CHECK(tlsct_run_entry_ext(cm, len, at) == TLSC_ERR);
   CHECK(tlsct_c.stage == TLSC_WAIT_CERT);
 }
 
