@@ -24,11 +24,11 @@ fi
 # AF_INET6), retry (RFC 9000 8.1.2 forced address validation via
 # --force-retry), v2 (RFC 9369/9368: the server accepts and replies to a v2
 # Initial directly, in v2 -- no active version switching, no separate VN
-# round trip), resumption (RFC 8446 4.2.11 PSK resumption: the server issues
+# round trip), resumption (RFC 9846 4.3.11 PSK resumption: the server issues
 # a NewSessionTicket on every confirmed connection and, given one back in a
 # later ClientHello's pre_shared_key, opens it and derives the Handshake/
 # 1-RTT keys through the PSK-branch key schedule -- no extra CLI flag, the
-# demo server's fixed ticket_key is always set), zerortt (RFC 8446 4.2.10 /
+# demo server's fixed ticket_key is always set), zerortt (RFC 9846 4.3.10 /
 # RFC 9001 4.6.1: every issued ticket also advertises early_data, and when a
 # later ClientHello offers pre_shared_key + early_data together on a
 # ticket's first use, the server derives 0-RTT keys and opens the 0-RTT

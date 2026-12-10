@@ -25,7 +25,7 @@ int wired_main(int argc, char** argv) {
   static wired_srvboot_demo_keys keys;
   wired_srvboot_id               id;
   wired_srvboot_demo(&id, &keys, 0x50, "guide-h3");
-  /* Non-0 enables session-ticket resumption (RFC 8446 4.6.1): the seed the
+  /* Non-0 enables session-ticket resumption (RFC 9846 4.7.1): the seed the
    * rotating ticket keys derive from, here the SDK's per-process draw; a
    * fixed secret of your own keeps tickets valid across restarts. 0-RTT
    * also needs id.early_data = 1. */

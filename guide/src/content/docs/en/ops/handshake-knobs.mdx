@@ -16,7 +16,7 @@ key log output.
 ## How it works
 
 - `id.ticket_key = wired_srvloop_ticket_key()` enables session-ticket
-  resumption (RFC 8446 4.6.1, 0-RTT's prerequisite). The ticket key is
+  resumption (RFC 9846 4.7.1, 0-RTT's prerequisite). The ticket key is
   derived from that seed (here the SDK's per-process draw) and rotates
   every two hours: the current key seals new tickets, and the current or
   previous key opens presented ones. A ticket older than that is ignored
@@ -31,7 +31,7 @@ key log output.
   derived keys apart. The 0-RTT replay record is per process, so with a
   shared seed early data can be replayed once per server: do not enable
   `early_data` across servers that share a seed.
-- Resumption alone does not accept 0-RTT: RFC 8446 Appendix E.5 requires
+- Resumption alone does not accept 0-RTT: RFC 9846 Appendix F.5 requires
   the application to ask for it, since 0-RTT data can be replayed. Set
   `id.early_data = 1` as well only when every request a client may send
   early is safe to process twice. This page leaves it off.
