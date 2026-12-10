@@ -65,7 +65,7 @@ static void append(u8* info, usz* off, wired_span src) {
   *off += src.n;
 }
 
-/* Build the HkdfLabel struct (RFC 8446 7.1):
+/* Build the HkdfLabel struct (RFC 9846 7.1):
  *   uint16 length; opaque label<7..255> = "tls13 "+label; opaque context<>. */
 static usz build_label(u8* info, const hkdf_label* l, usz len) {
   static const u8 prefix[6] = {'t', 'l', 's', '1', '3', ' '};

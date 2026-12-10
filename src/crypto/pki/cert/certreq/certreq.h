@@ -4,7 +4,7 @@
 #include "common/bytes/span/span.h"
 #include "common/platform/sys/syscall.h"
 
-/* RFC 8446 4.3.2: CertificateRequest (handshake type 0x0d). Sent by a server
+/* RFC 9846 4.4.2: CertificateRequest (handshake type 0x0d). Sent by a server
  * that wants client authentication (mTLS). The body is a
  * certificate_request_context (1-byte length + bytes, empty in the handshake)
  * followed by an extensions block; signature_algorithms (0x000d) is required.

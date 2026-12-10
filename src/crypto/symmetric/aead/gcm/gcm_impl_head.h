@@ -30,7 +30,7 @@ typedef struct {
   u8             j0[16];
 } gcm_st;
 
-/* AES-256-GCM (RFC 8446 Appendix B.4, 0x1302). Same mode of operation as
+/* AES-256-GCM (RFC 9846 Appendix B.4, 0x1302). Same mode of operation as
  * AES-128-GCM above; only the block cipher call (aes256_encrypt) and
  * the types carrying it differ. GHASH/counter helpers (gcm_ghash_bytes,
  * gcm_ghash_block, gcm_ctr_inc, gcm_put_be64) are shared, not duplicated. */

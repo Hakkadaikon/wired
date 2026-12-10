@@ -11,7 +11,7 @@
  *
  * RFC 4055 3.1 id-RSASSA-PSS resolves only with explicit parameters naming
  * SHA-256, SHA-384 or SHA-512 as hashAlgorithm, MGF1 over that same hash as
- * maskGenAlgorithm, saltLength equal to the hash length (the RFC 8446 4.2.3
+ * maskGenAlgorithm, saltLength equal to the hash length (the RFC 9846 4.3.3
  * rsa_pss_* rule, and what CAs issue), and trailerField absent (its only
  * permitted value is the DEFAULT 1, which DER omits). The
  * SHA-1 defaults, any other hash or mask, and every other salt length fail

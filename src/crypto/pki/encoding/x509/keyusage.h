@@ -10,7 +10,7 @@
  * keyCertSign, or malformed. */
 int x509_can_sign_certs(wired_span tbs);
 
-/* RFC 5280 4.2.1.3 / RFC 8446 4.4.2.2. 1 if the cert's key may verify a
+/* RFC 5280 4.2.1.3 / RFC 9846 4.5.1.2. 1 if the cert's key may verify a
  * signature such as TLS CertificateVerify: keyUsage absent (unconstrained),
  * or present with digitalSignature set. 0 if keyUsage is present without
  * digitalSignature, or malformed. */

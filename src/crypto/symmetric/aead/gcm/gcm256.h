@@ -8,7 +8,7 @@
 /* AES-256-GCM AEAD (NIST SP 800-38D), block cipher = AES-256 (FIPS 197).
  * 96-bit nonce, 128-bit tag, identical mode of operation to gcm_ctx
  * (gcm.h) but keyed with the 256-bit block cipher used by
- * TLS_AES_256_GCM_SHA384 (RFC 8446 Appendix B.4, 0x1302). */
+ * TLS_AES_256_GCM_SHA384 (RFC 9846 Appendix B.4, 0x1302). */
 
 /** One AEAD invocation's fixed inputs: key schedule, nonce, and AAD. */
 typedef struct {

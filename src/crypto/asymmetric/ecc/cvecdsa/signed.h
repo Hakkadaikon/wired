@@ -3,7 +3,7 @@
 
 #include "common/bytes/span/span.h"
 
-/* RFC 8446 4.4.3 signed content for the server CertificateVerify:
+/* RFC 9846 4.5.2 signed content for the server CertificateVerify:
  * 64*0x20 + "TLS 1.3, server CertificateVerify" + 0x00 + transcript_hash
  * (Hash.length: 32 or 48). Writes it into out (CVECDSA_CONTENT_MAX) and
  * returns its length (130 or 146). */

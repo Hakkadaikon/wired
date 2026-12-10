@@ -4,7 +4,7 @@
 #include "crypto/asymmetric/ecc/p256/p256_point.h"
 
 /** @file
- * RFC 8446 4.2.8 / SEC1 2.3.3: secp256r1 (P-256) ECDHE key_share support.
+ * RFC 9846 4.3.8 / SEC1 2.3.3: secp256r1 (P-256) ECDHE key_share support.
  * Builds on the field/point arithmetic in p256_field.h / p256_point.h. */
 
 /** SEC1 2.3.3 uncompressed point encoding: 0x04 || X(32) || Y(32). */
@@ -40,7 +40,7 @@ int p256_pubkey_encode(u8 out[P256_PUBKEY_LEN], const u8 priv[32]);
 int p256_pubkey_decode(const u8 in[P256_PUBKEY_LEN], ec_point* out);
 
 /** ECDHE shared secret: out = X(priv * peer_pub), the big-endian X
- * coordinate of the scalar product (RFC 8446 7.4.2 / SEC1 3.3.1). Once
+ * coordinate of the scalar product (RFC 9846 7.4.2 / SEC1 3.3.1). Once
  * peer_pub decodes, out is written even when the return is 0 (all-zero).
  * @param out receives the 32-byte big-endian shared secret
  * @param priv the caller's 32-byte big-endian private scalar

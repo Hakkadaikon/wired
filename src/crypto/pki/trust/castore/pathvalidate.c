@@ -234,7 +234,7 @@ int castore_cert_spki_ku_ok(wired_span cert, int is_ca) {
   return ed_family_ok(tbs, oid, is_ca);
 }
 
-/* RFC 5280 4.2.1.12 / RFC 8446 4.4.2.2: the leaf's key signs the TLS
+/* RFC 5280 4.2.1.12 / RFC 9846 4.5.1.2: the leaf's key signs the TLS
  * CertificateVerify, so a keyUsage it carries must assert digitalSignature
  * -- a purpose consistent with both keyUsage and serverAuth. An
  * id-X25519/X448 key cannot sign; its keyAgreement rule is

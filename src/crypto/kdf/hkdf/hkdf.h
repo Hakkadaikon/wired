@@ -6,7 +6,7 @@
 /**
  * @file
  * RFC 5869 HKDF over HMAC-SHA-256, plus the TLS 1.3 / QUIC
- * HKDF-Expand-Label construction (RFC 8446 7.1, RFC 9001 5.1).
+ * HKDF-Expand-Label construction (RFC 9846 7.1, RFC 9001 5.1).
  */
 
 /** pseudorandom key length */
@@ -16,7 +16,7 @@
 #define HKDF_PRK_384 SHA384_DIGEST
 
 /**
- * HkdfLabel inputs (RFC 8446 7.1): the label (without the "tls13 " prefix)
+ * HkdfLabel inputs (RFC 9846 7.1): the label (without the "tls13 " prefix)
  * and the context (may be empty: {0, 0}).
  */
 typedef struct {
@@ -84,7 +84,7 @@ int hkdf_expand_384(
 
 /**
  * okm = HKDF-Expand-Label(prk, label, context, okm.n) with the "tls13 "
- * prefix, instantiated with HMAC-SHA-384 (RFC 8446 7.1, RFC 9001 5.1).
+ * prefix, instantiated with HMAC-SHA-384 (RFC 9846 7.1, RFC 9001 5.1).
  *
  * @param prk 48-byte pseudorandom key
  * @param l   label and context inputs (see hkdf_label)

@@ -124,7 +124,7 @@ static int chv_verify_pss(wired_span key, const chv_signed* sg) {
       &pub, sg->sig, wired_span_of(sg->hash, sg->hash_len), &cfg);
 }
 
-/* RFC 8446 4.2.3 rsa_pss_rsae_*: the issuer SPKI must be rsaEncryption.
+/* RFC 9846 4.3.3 rsa_pss_rsae_*: the issuer SPKI must be rsaEncryption.
  * shortcut: an id-RSASSA-PSS SPKI (rsa_pss_pss_*, RFC 4055 3.3) is
  * rejected; accept it, with its parameter constraints, if a CA needs it. */
 static int verify_pss_key(const chv_signed* sg, const chv_issuer* is) {

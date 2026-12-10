@@ -1,6 +1,6 @@
 #include "crypto/asymmetric/ecc/cvecdsa/signed.h"
 
-/* RFC 8446 4.4.3 server context string, sans terminating NUL. */
+/* RFC 9846 4.5.2 server context string, sans terminating NUL. */
 static const char cvec_ctx[] = "TLS 1.3, server CertificateVerify";
 
 static void cvec_fill_pad(u8* out) {

@@ -6,7 +6,7 @@
 #define HS_CERTIFICATE_REQUEST 0x0d
 #define EXT_SIGNATURE_ALGORITHMS 0x000d
 
-/* RFC 8446 4.3.2: write the signature_algorithms extension (type, ext_data
+/* RFC 9846 4.4.2: write the signature_algorithms extension (type, ext_data
  * length, scheme list length, schemes) at out. Returns bytes written. */
 static usz put_sig_algs(u8* out, wired_span sa) {
   be_put_be16(out, EXT_SIGNATURE_ALGORITHMS);
