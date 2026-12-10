@@ -5,7 +5,7 @@
 #include "crypto/kdf/hkdf/hkdf.h"
 
 /* draft-ietf-webtrans-http3-15 4.8: Use of Keying Material Exporters.
- * WebTransport derives per-session TLS exporters (RFC 8446 7.5) so that
+ * WebTransport derives per-session TLS exporters (RFC 9846 7.5) so that
  * sessions sharing one QUIC connection get independent keying material.
  * The TLS-Exporter label is fixed to "EXPORTER-WebTransport"; the context
  * is the serialized "WebTransport Exporter Context" struct:
@@ -32,9 +32,9 @@
 /* draft-ietf-webtrans-http3-15 4.8: compute
  *   TLS-Exporter("EXPORTER-WebTransport", WebTransport Exporter Context,
  *                 okm.n)
- * (RFC 8446 7.5) for the given session, application label, and
+ * (RFC 9846 7.5) for the given session, application label, and
  * application context. exporter_secret is the connection's
- * exporter_master_secret (tls/keys/schedule_drive/keyschedule.h's
+ * exporter_secret (tls/keys/schedule_drive/keyschedule.h's
  * keysched_exporter_secret), Hash.length bytes of suite's hash.
  * @return 1 on success, 0 if label/app_context exceed 255 bytes or okm's
  *   length does not fit hkdf_expand_label */

@@ -14,7 +14,7 @@ static u32 ticket_max_early_data(const wired_server* s) {
   return sdrv_early_allowed(&s->sdrv) ? WIRED_SRVLOOP_MAX_EARLY_DATA_SIZE : 0;
 }
 
-/* RFC 8446 4.6.1: when the keying material this connection hands on was
+/* RFC 9846 4.7.1: when the keying material this connection hands on was
  * first established -- the resumed ticket's origin, or now for a full
  * handshake. */
 static u64 ticket_origin(const wired_server* s, u64 now) {
@@ -36,14 +36,14 @@ static int tickets_allowed(const wired_server* s) {
   return s->sdrv.has_ticket_key && s->sdrv.client_auth == WIRED_CLIENT_AUTH_OFF;
 }
 
-/* ...and only to a client that can resume with it (RFC 8446 4.2.9: it
- * offered psk_dhe_ke) while the resumption cap is not spent (RFC 8446
- * 4.6.1). */
+/* ...and only to a client that can resume with it (RFC 9846 4.3.9: it
+ * offered psk_dhe_ke) while the resumption cap is not spent (RFC 9846
+ * 4.7.1). */
 static int tickets_owed(const wired_server* s, u64 left) {
   return tickets_allowed(s) && s->sdrv.psk_dhe_ke && left > 0;
 }
 
-/* The fields this connection's tickets share: RFC 8446 4.2.10 alpn, the
+/* The fields this connection's tickets share: RFC 9846 4.3.10 alpn, the
  * suite, the RFC 6066 3 server_name digest, the origin, a lifetime cut to
  * what the cap leaves, the RFC 9369 5 wire version (the negotiated one) and
  * the RFC 9000 7.4.1 / RFC 9221 3 limits this connection advertised. */
@@ -67,7 +67,7 @@ static int ticket_fill(const wired_server* s, u64 now, u64 left, ticket* t) {
 
 /* SRVLOOP_TICKET_COUNT NewSessionTickets back to back, ticket_nonce 0..N-1:
  * unique across this connection's tickets, so each derives its own PSK
- * (RFC 8446 4.6.1). Sealed under the key this connection opens tickets
+ * (RFC 9846 4.7.1). Sealed under the key this connection opens tickets
  * with (srvboot derives it from wired_srvboot_id.ticket_key at accept).
  * shortcut: that is the accept-time epoch's key, so a ticket issued just
  * after a rotation (KEYRING_PERIOD_SECS) opens one epoch less long; the

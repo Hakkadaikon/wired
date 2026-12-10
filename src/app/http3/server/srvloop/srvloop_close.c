@@ -23,7 +23,7 @@ static u64 srvloop_close_alert_code(const conn_close_frame* cc) {
 /* RFC 9000 10.2.2: 1 if the opened payload carries a CONNECTION_CLOSE frame
  * (either variant, any encryption level — the peer is closing or draining),
  * with its error code in *code (0 if the frame does not decode) for the
- * close log (RFC 8446 6.2: a CRYPTO_ERROR carries the peer's TLS alert). */
+ * close log (RFC 9846 6.2: a CRYPTO_ERROR carries the peer's TLS alert). */
 int srvloop_has_close(wired_span pl, u64* code) {
   framewalk        it;
   framewalk_item   fr;

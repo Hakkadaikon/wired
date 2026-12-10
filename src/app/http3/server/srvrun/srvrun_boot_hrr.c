@@ -13,7 +13,7 @@ static int  srvrun_boot_up(
     const wired_srvboot_id*  sid,
     const wired_srvboot_out* out);
 
-/* RFC 8446 4.1.4: a HelloRetryRequest went out instead of the accept
+/* RFC 9846 4.2.4: a HelloRetryRequest went out instead of the accept
  * flight. Keep the slot claimed and the accumulator intact (ClientHello2
  * continues the same crypto stream), stash the HRR Initial where the boot
  * PTO resend machinery already looks (boot_ini, with no Handshake

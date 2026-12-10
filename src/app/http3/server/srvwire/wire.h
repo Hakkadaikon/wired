@@ -108,7 +108,7 @@ int srvwire_seal_handshake(
     const protect_keys* k, const srvwire_seal_in* in, wired_obuf* out);
 
 /* Same as srvwire_seal_handshake, but seals under the given negotiated
- * TLS 1.3 cipher suite (RFC 8446 B.4). Returns 0 on an unrecognized suite. */
+ * TLS 1.3 cipher suite (RFC 9846 B.4). Returns 0 on an unrecognized suite. */
 int srvwire_seal_handshake_suite(
     u16                    suite,
     const protect_keys*    k,
@@ -121,7 +121,7 @@ int srvwire_open_handshake(
     const protect_keys* k, wired_mspan pkt, wired_span* tls);
 
 /* Same as srvwire_open_handshake, but opens under the given negotiated
- * TLS 1.3 cipher suite (RFC 8446 B.4). Returns 0 on an unrecognized suite. */
+ * TLS 1.3 cipher suite (RFC 9846 B.4). Returns 0 on an unrecognized suite. */
 int srvwire_open_handshake_suite(
     u16 suite, const protect_keys* k, wired_mspan pkt, wired_span* tls);
 

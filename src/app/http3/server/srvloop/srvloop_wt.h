@@ -613,7 +613,7 @@ typedef struct {
   int hs_done_sent;    /**< 1 once the confirmation (HANDSHAKE_DONE) has been
                         * emitted */
   int ticket_sent;     /**< 1 once the post-confirmation session ticket
-                        * (NewSessionTicket, RFC 8446 4.6.1) has been emitted */
+                        * (NewSessionTicket, RFC 9846 4.7.1) has been emitted */
   /** The confirmation packet's frame payload (SETTINGS + session tickets +
    * HANDSHAKE_DONE), captured at its one-time emit so a lost confirmation
    * can be replayed verbatim under a fresh pn (wired_srvloop_reconfirm,
@@ -709,7 +709,7 @@ typedef struct {
                               step */
   int peer_closed;        /**< 1 once a peer CONNECTION_CLOSE frame was seen */
   /** RFC 9000 19.19: that CONNECTION_CLOSE's error code, logged when the
-   * slot is reaped (a 0x01xx CRYPTO_ERROR names a TLS alert, RFC 8446 6.2) */
+   * slot is reaped (a 0x01xx CRYPTO_ERROR names a TLS alert, RFC 9846 6.2) */
   u64 peer_close_code;
   /** RFC 9000 3.2: bit i is set when a RESET_STREAM this step ended slot i's
    * request while it was still being received -- not one completed or

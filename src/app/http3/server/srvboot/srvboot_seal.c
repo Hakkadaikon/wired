@@ -105,7 +105,7 @@ static int srvboot_seal_flight(
   return srvboot_seal_hs_flight(sv, fb->flight, out);
 }
 
-/* RFC 8446 4.1.3 / C.1: ServerHello.random is 32 fresh bytes from the
+/* RFC 9846 4.2.3 / C.1: ServerHello.random is 32 fresh bytes from the
  * CSPRNG for every connection, never the id's long-lived constant (the
  * examples set a public one); no random, no flight (V-0321/V-0323). */
 static int srvboot_emit_flight(

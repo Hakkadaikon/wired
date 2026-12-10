@@ -28,7 +28,7 @@ typedef struct {
                             chunk's start offset when a Handshake flight is
                             split across packets, or the ServerHello's
                             continuation offset past a HelloRetryRequest on
-                            the Initial stream (RFC 8446 4.1.4) */
+                            the Initial stream (RFC 9846 4.2.4) */
   /** RFC 9000 13.4.1: cumulative ECN counts for the trailing ACK (all zero
    * = plain ACK). The Initial-space ACK must carry them or an ECN-marking
    * peer (ngtcp2) declares the path not capable on its FIRST acknowledgment

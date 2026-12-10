@@ -62,7 +62,7 @@ static int srvboot_acc_start(
   return wired_server_recv_initial(conn->s, ch.p, ch.n);
 }
 
-/* RFC 8446 4: the full length (header included) of the leading handshake
+/* RFC 9846 4: the full length (header included) of the leading handshake
  * message in the accumulator -- ClientHello1's size, which is where the
  * retried ClientHello2 starts on the crypto stream. */
 static usz srvboot_ch1_total(const wired_srvboot_acc* a) {
@@ -72,7 +72,7 @@ static usz srvboot_ch1_total(const wired_srvboot_acc* a) {
   return 4 + ((usz)ch[1] << 16 | (usz)ch[2] << 8 | ch[3]);
 }
 
-/* RFC 8446 4.1.4: seal the HelloRetryRequest the just-folded ClientHello1
+/* RFC 9846 4.2.4: seal the HelloRetryRequest the just-folded ClientHello1
  * owes as one server Initial (pn 1 -- the slot the accept flight would have
  * used; the eventual post-retry flight takes a fresh pn instead), acking
  * ClientHello1's packet number, and arm the accumulator for ClientHello2. */

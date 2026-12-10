@@ -29,7 +29,7 @@ void srvrun_cold_start(const srvrun_step_ctx* ctx, int slot, wired_mspan dg) {
     srvrun_open_done(ctx, slot, r);
     return;
   }
-  /* RFC 8446 4.1.4: still pending with an HRR already out before this
+  /* RFC 9846 4.2.4: still pending with an HRR already out before this
    * datagram means it was a retransmitted ClientHello1 -- the HRR was
    * lost, so resend it (an ACK alone gives the client nothing). */
   if (had_hrr) {

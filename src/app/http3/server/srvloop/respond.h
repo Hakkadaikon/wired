@@ -5,7 +5,7 @@
 #include "common/bytes/span/span.h"
 #include "tls/keys/ticket/ticket.h"
 
-/** RFC 8446 4.6.1: a ready-made session-ticket seed for
+/** RFC 9846 4.7.1: a ready-made session-ticket seed for
  * wired_srvboot_id.ticket_key, which both seals (srvloop_append_tickets)
  * and opens tickets (tls/keys/keyring/keyring.h). TICKET_KEY_LEN bytes
  * drawn from the CSPRNG once per process (a restart invalidates earlier

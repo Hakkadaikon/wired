@@ -148,7 +148,7 @@ void srvrun_log_close(const char* what, wired_span reason) {
   wired_log_str(line);
 }
 
-/* RFC 8446 6.2: implementations "SHOULD provide a way to facilitate logging
+/* RFC 9846 6.2: implementations "SHOULD provide a way to facilitate logging
  * the sending and receiving of alerts". A close whose error code is a
  * CRYPTO_ERROR (0x0100 | alert, RFC 9001 4.8) logs what followed by the
  * alert number; any other code logs what alone (srvrun_log_close's line). */

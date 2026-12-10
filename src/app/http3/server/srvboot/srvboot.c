@@ -111,7 +111,7 @@ static void srvboot_set_reset_token(
   wired_server_set_reset_token(conn->s, token);
 }
 
-/* RFC 8446 4.6.1 with key rotation: id->ticket_key is the seed; this
+/* RFC 9846 4.7.1 with key rotation: id->ticket_key is the seed; this
  * epoch's key and the previous epoch's (keyring.h) both open a ticket.
  * No seed: resumption stays disabled. */
 static void srvboot_init_server(
@@ -135,14 +135,14 @@ static void srvboot_init_server(
 }
 
 /* The id's sdrv settings; 0 when client auth is misconfigured
- * (RFC 8446 4.4.2.4: no trust store, fail closed). */
+ * (RFC 9846 4.5.1.3: no trust store, fail closed). */
 static int srvboot_configure(
     const wired_srvboot_conn* conn, const wired_srvboot_id* id) {
   sdrv* d = &conn->s->sdrv;
   sdrv_set_raw_alpns(d, id->raw_alpns); /* RFC 7301 3.2 */
   sdrv_set_alpn_client_order(d, id->alpn_client_order);
   sdrv_set_versions(d, id->versions);     /* RFC 9308 13 */
-  sdrv_set_early_data(d, id->early_data); /* RFC 8446 E.5 */
+  sdrv_set_early_data(d, id->early_data); /* RFC 9846 F.5 */
   return sdrv_set_client_auth(d, id->client_auth, id->client_ca);
 }
 

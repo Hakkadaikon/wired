@@ -8,7 +8,7 @@ static int  srvrun_dgram_all_initial(wired_mspan dg);
 static int  srvrun_idle_due(const srvrun_conn* c, u64 now_ms);
 static int  srvrun_boot_answers_initial(const srvrun_conn* c);
 
-/* RFC 8446 4.1.4: a HelloRetryRequest went out (its Initial is cached in
+/* RFC 9846 4.2.4: a HelloRetryRequest went out (its Initial is cached in
  * boot_ini) while the connection is not up yet. The flight-retransmission
  * machinery must treat this exactly like an unconfirmed accept flight, or
  * a lost HRR is never resent and the client just retransmits its

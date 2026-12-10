@@ -6,7 +6,7 @@
 
 /** @file
  * Process-wide secret seeds a server derives its rotating session-ticket
- * keys (RFC 8446 4.6.1) and Retry-token keys (RFC 9000 8.1.3) from. Drawn
+ * keys (RFC 9846 4.7.1) and Retry-token keys (RFC 9000 8.1.3) from. Drawn
  * once from the CSPRNG, never compiled into the binary, so a binary's
  * reader cannot forge either. A restart draws new seeds: tickets and Retry
  * tokens issued before it no longer open, unless the app supplies its own

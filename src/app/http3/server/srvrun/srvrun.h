@@ -235,7 +235,7 @@ typedef struct {
   /** full body length if known, first round only (see
    * wired_srvloop_handler) */
   u64 total_size;
-  /** RFC 8446 4.4.2: the client's verified end-entity certificate DER
+  /** RFC 9846 4.5.1: the client's verified end-entity certificate DER
    * under client authentication (wired_srvboot_id.client_auth), empty
    * when none was verified; first round only, valid for the call */
   wired_span peer_cert;
@@ -858,8 +858,8 @@ int wired_server_wt_stream_schedule(
 u64 wired_server_wt_est_kbps(wired_wt_session* s);
 
 /** draft-ietf-webtrans-http3-16 4.8: a keying material exporter for session
- * s -- the TLS exporter of RFC 8446 7.5 over the connection's
- * exporter_master_secret, with the label "EXPORTER-WebTransport" and the
+ * s -- the TLS exporter of RFC 9846 7.5 over the connection's
+ * exporter_secret, with the label "EXPORTER-WebTransport" and the
  * serialized WebTransport Exporter Context (s's session ID, then label and
  * context, each with an 8-bit length) as its context. Sessions sharing a
  * connection get independent keying material.

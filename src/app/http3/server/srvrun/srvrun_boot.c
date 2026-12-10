@@ -44,7 +44,7 @@ int srvrun_boot_gate_blocks(const srvrun_conn* c, int confirmed, usz want) {
 /* RFC 9001 4.9.1: the Initial keys were discarded (the first Handshake
  * packet processed), or RFC 9002 A.7: the client acknowledged the
  * ServerHello Initial, or its 1-RTT packet opened (peer_at_onertt: RFC
- * 8446 7.1, its 1-RTT keys need the ServerHello, and it has discarded its
+ * 9846 7.1, its 1-RTT keys need the ServerHello, and it has discarded its
  * Initial keys, RFC 9001 4.9.1) -- either way nothing of it is in flight. */
 int srvrun_boot_ini_done(const srvrun_conn* c) {
   return c->l.hs_rx_seen || c->boot_ini_acked || c->peer_at_onertt;
@@ -180,7 +180,7 @@ int srvrun_refuse(const srvrun_step_ctx* ctx, srvrun_conn* c) {
       &c->boot, wired_span_of(c->scid, ctx->cfg->id->scid_len), err, pkt,
       sizeof pkt);
   WIRED_LOG("srvboot accept failed\n");
-  if (err_is_crypto(err)) { /* RFC 8446 6.2: log the alert being sent */
+  if (err_is_crypto(err)) { /* RFC 9846 6.2: log the alert being sent */
     srvrun_log_close_alert("conn refused: handshake failed", err);
   }
   if (n) {

@@ -132,7 +132,7 @@ int wired_srvboot_acc_trailing(const wired_srvboot_acc* a) {
 }
 
 int wired_srvboot_acc_complete(const wired_srvboot_acc* a) {
-  /* RFC 8446 4.1.4: after a HelloRetryRequest the message that must be
+  /* RFC 9846 4.2.4: after a HelloRetryRequest the message that must be
    * whole is ClientHello2, at the crypto-stream offset right past
    * ClientHello1 (hrr_off; 0 -- the leading message -- before any HRR). */
   return a->any && crecv_complete_message_at(&a->cr, a->cr_mem, a->hrr_off);

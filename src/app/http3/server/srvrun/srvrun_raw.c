@@ -53,7 +53,7 @@ static int srvrun_close_on_step_violation_rest(
 
 /* Reason phrases for latched handshake error codes: RFC 9000 7.5
  * CRYPTO_BUFFER_EXCEEDED, RFC 9001 4.1.3 PROTOCOL_VIOLATION, else
- * CRYPTO_ERROR 0x100 + TLS alert (RFC 9001 4.8, RFC 8446 6). */
+ * CRYPTO_ERROR 0x100 + TLS alert (RFC 9001 4.8, RFC 9846 6). */
 static const struct {
   u64         code;
   const char* reason;
@@ -79,7 +79,7 @@ static wired_span srvrun_hs_reason(u64 code) {
   return wired_span_cstr("handshake alert");
 }
 
-/* RFC 8446 4 / 4.4.4: a handshake message latched an alert (an
+/* RFC 9846 4 / 4.5.3: a handshake message latched an alert (an
  * out-of-order or wrong-level message, a forged client Finished) -- close
  * with that CRYPTO_ERROR (RFC 9001 4.8), CRYPTO_BUFFER_EXCEEDED for a
  * Handshake CRYPTO stream past the buffer (RFC 9000 7.5), or

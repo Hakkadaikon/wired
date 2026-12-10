@@ -110,7 +110,7 @@ static int srvrun_unconfirmed_up(const srvrun_conn* c) {
 }
 
 /* The client's 1-RTT read keys: derivable once the flight is built (RFC
- * 8446 7.1, the transcript through the server Finished). */
+ * 9846 7.1, the transcript through the server Finished). */
 static int srvrun_client_ap(srvrun_conn* c, const initial_keys** ap) {
   return wired_server_early_send_keys(&c->s) &&
          keysched_get(&c->s.sched, KS_CLIENT_AP, ap);

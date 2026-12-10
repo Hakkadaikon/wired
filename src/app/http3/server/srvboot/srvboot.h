@@ -8,7 +8,7 @@
 #include "transport/packet/header/packet/header.h"
 
 /** @file
- * RFC 9000 17.2 / RFC 9001 5 / RFC 8446 4.4: cold-start a server connection
+ * RFC 9000 17.2 / RFC 9001 5 / RFC 9846 4.5: cold-start a server connection
  * from a client Initial datagram. The symmetric partner of
  * wired_srvloop_step: srvloop_step drives the live connection, this bootstraps
  * it. Both are socket-free (buffer in, sealed replies out) so the SDK core
@@ -76,7 +76,7 @@ typedef struct {
   const u8* retry_odcid;
   /** Bytes at retry_odcid; 0 = no Retry preceded this accept. */
   u8 retry_odcid_len;
-  /** RFC 8446 4.6.1: this server's session-ticket key seed
+  /** RFC 9846 4.7.1: this server's session-ticket key seed
    * (TICKET_KEY_LEN bytes), or 0 to disable session resumption. The
    * per-epoch ticket keys derive from it (tls/keys/keyring/keyring.h):
    * the current epoch's key reaches wired_server_init_in.ticket_key and
@@ -115,9 +115,9 @@ typedef struct {
    * modes no CID steering exists, so such a reset is only valid when the
    * packet lands on the worker with the same index. */
   const u8* reset_seed;
-  /** RFC 8446 Appendix E.5: 1 to accept 0-RTT (early data) on resumed
+  /** RFC 9846 Appendix F.5: 1 to accept 0-RTT (early data) on resumed
    * connections and advertise it in issued tickets; 0 (the default)
-   * resumes as 1-RTT only. 0-RTT data is replayable (RFC 8446 8): enable
+   * resumes as 1-RTT only. 0-RTT data is replayable (RFC 9846 8): enable
    * it only when the application's early requests are safe to replay.
    * Needs ticket_key. */
   int early_data;
@@ -126,7 +126,7 @@ typedef struct {
    * both. An Initial of any other version gets Version Negotiation, and
    * compatible version negotiation (RFC 9368) only picks from this set. */
   u32 versions;
-  /** RFC 8446 4.3.2 / 4.4.2.4: WIRED_CLIENT_AUTH_OFF (0, the default),
+  /** RFC 9846 4.4.2 / 4.5.1.3: WIRED_CLIENT_AUTH_OFF (0, the default),
    * _OPTIONAL or _REQUIRED. Not off: every full handshake sends a
    * CertificateRequest and verifies the client's chain against client_ca
    * (clientAuth purpose, current clock); session resumption, 0-RTT and
@@ -287,7 +287,7 @@ typedef struct {
    * server Initial is pn 1, and reusing it would make the peer drop the
    * flight as a duplicate. */
   u64 ack_pn;
-  /** RFC 8446 4.1.4: crypto-stream offset the retried ClientHello2 starts
+  /** RFC 9846 4.2.4: crypto-stream offset the retried ClientHello2 starts
    * at (= ClientHello1's full length), recorded when the HelloRetryRequest
    * went out; 0 while no HRR was sent. Doubles as the "HRR sent" flag: the
    * accumulator keeps ClientHello1's bytes (the crypto stream continues)
@@ -433,7 +433,7 @@ int wired_srvboot_acc_complete(const wired_srvboot_acc* a);
 int wired_srvboot_acc_trailing(const wired_srvboot_acc* a);
 
 /** wired_srvboot_accept_acc return: a HelloRetryRequest went out instead of
- * the accept flight (RFC 8446 4.1.4 -- the ClientHello offered no x25519
+ * the accept flight (RFC 9846 4.2.4 -- the ClientHello offered no x25519
  * key_share). out->initial holds the sealed HRR Initial; the accumulator
  * must be kept intact (the retried ClientHello2 continues the same crypto
  * stream) and wired_srvboot_accept_acc called again once it is complete. */

@@ -29,12 +29,12 @@
   3 /* RFC 9114 6.2.1: first server uni stream \
      */
 
-/* RFC 8446 Appendix C.4: tickets offered per connection. They are
+/* RFC 9846 Appendix C.4: tickets offered per connection. They are
  * single-use for 0-RTT (zerortt_seen_check), so this many later connections
  * can each resume. */
 #define SRVLOOP_TICKET_COUNT 2
 #define SRVLOOP_TICKET_LIFETIME_SECS 7200
-/* RFC 8446 4.6.1: the cap on how long re-issued tickets may carry the
+/* RFC 9846 4.7.1: the cap on how long re-issued tickets may carry the
  * original full handshake's keying material forward -- the 7-day
  * ticket_lifetime ceiling, so a resumption chain lives no longer than one
  * maximal ticket would. */
@@ -43,7 +43,7 @@
 
 /* RFC 9001 4.6.1: a QUIC server that supports 0-RTT always advertises
  * 0xffffffff here -- QUIC bounds 0-RTT via transport parameters, not this
- * TLS field (RFC 8446 4.2.10). A raw-QUIC connection is never admitted in
+ * TLS field (RFC 9846 4.3.10). A raw-QUIC connection is never admitted in
  * 0-RTT (sdrv_early_allowed), so its ticket omits the extension (0) rather
  * than invite early data that would only be refused. */
 #define WIRED_SRVLOOP_MAX_EARLY_DATA_SIZE 0xffffffff
@@ -56,9 +56,9 @@ int srvloop_emit_handshake_ack(const wired_srvloop_conn* c, wired_obuf* out);
 int srvloop_build_settings_frame(
     const wired_server* s, wired_srvloop* l, wired_obuf* out);
 int srvloop_confirm_payload(const wired_srvloop_conn* c, wired_obuf* out);
-/* RFC 8446 4.6.1: seal this connection's SRVLOOP_TICKET_COUNT session
- * tickets (issued_at the server's wall clock, kept for the RFC 8446 4.2.11.1
- * freshness check; s's resumption_master_secret, RFC 8446 7.1, which
+/* RFC 9846 4.7.1: seal this connection's SRVLOOP_TICKET_COUNT session
+ * tickets (issued_at the server's wall clock, kept for the RFC 9846 4.3.11.1
+ * freshness check; s's resumption_secret, RFC 9846 7.1, which
  * wired_server_resumption_secret yields once confirmed) and append them as
  * one CRYPTO frame to a 1-RTT payload. Appends nothing when no ticket is
  * owed (no psk_dhe_ke, or the resumption cap is spent). Returns 0 only when

@@ -30,7 +30,7 @@ int srvloop_build_settings_frame(
   return appdata_stream_frame(&f, out);
 }
 
-/* RFC 8446 4.6.1 / RFC 9001 4: the seed session-ticket keys derive from
+/* RFC 9846 4.7.1 / RFC 9001 4: the seed session-ticket keys derive from
  * (srvkeys: drawn from the CSPRNG once per process, never compiled in); the
  * key rotates every KEYRING_PERIOD_SECS (keyring.h). 0 when the draw
  * failed, which leaves resumption disabled for an app that hands this to
@@ -68,7 +68,7 @@ static int append_ncid_frame(const wired_srvloop* l, wired_obuf* out) {
   return 1;
 }
 
-/* SETTINGS (RFC 9114 6.2.1), session tickets (RFC 8446 4.6.1), then the
+/* SETTINGS (RFC 9114 6.2.1), session tickets (RFC 9846 4.7.1), then the
  * spare connection ID (RFC 9000 19.15) -- the head of the confirmation
  * payload. */
 static int confirm_head(

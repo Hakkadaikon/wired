@@ -3,7 +3,7 @@
 
 /* draft-ietf-webtrans-http3-16 4.8: the session ID in the Exporter Context
  * is s's CONNECT stream id; the secret and its hash come from the
- * connection's own key schedule (RFC 8446 7.1/7.5). */
+ * connection's own key schedule (RFC 9846 7.1/7.5). */
 int wired_server_wt_exporter(
     wired_wt_session* s,
     wired_span        label,

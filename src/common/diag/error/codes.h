@@ -30,7 +30,7 @@
 #define EC_CRYPTO_LO 0x0100
 #define EC_CRYPTO_HI 0x01ff
 
-/* RFC 6066 3 / RFC 8446 B.2. TLS alert sent (or that would be sent) when a
+/* RFC 6066 3 / RFC 9846 B.2. TLS alert sent (or that would be sent) when a
  * server does not recognize the server_name offered in the ClientHello's
  * server_name extension. Pass to err_crypto() to build the matching
  * CRYPTO_ERROR code. */
