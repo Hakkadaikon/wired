@@ -68,13 +68,15 @@
 #define H3_SETTINGS_WT_INITIAL_MAX_STREAMS_BIDI 0x2b65
 #define H3_SETTINGS_WT_INITIAL_MAX_DATA 0x2b61
 
-/* 11 defined pairs this SDK ever builds (MAX_FIELD_SECTION_SIZE, QPACK's
+/* 12 defined pairs this SDK ever builds (MAX_FIELD_SECTION_SIZE, QPACK's
  * two, ENABLE_CONNECT_PROTOCOL, H3_DATAGRAM, WebTransport session-negotiation
- * three, WebTransport flow-control three -- draft-ietf-webtrans-http3-15
- * 5.5's SETTINGS_WT_INITIAL_MAX_STREAMS_UNI/BIDI/MAX_DATA) plus one slot for
- * an optional grease identifier (RFC 9114 7.2.4.1 / 9114-064,
- * h3settings_build's append_grease). */
-#define H3_SETTINGS_MAX 12
+ * four -- max-sessions, draft-02, and both SETTINGS_WT_ENABLED codepoints
+ * 0x2c7cf000 (-16) / 0x20b8933b (-17) --, WebTransport flow-control
+ * three -- draft-ietf-webtrans-http3-15 5.5's
+ * SETTINGS_WT_INITIAL_MAX_STREAMS_UNI/BIDI/MAX_DATA) plus one slot for an
+ * optional grease identifier (RFC 9114 7.2.4.1 / 9114-064, h3settings_build's
+ * append_grease). */
+#define H3_SETTINGS_MAX 13
 
 /** RFC 9114 7.2.4: a SETTINGS frame's payload, as decoded (Identifier,
  * Value) pairs. */

@@ -30,9 +30,9 @@ static void append_h3_datagram(const h3settings_in* in, h3_settings* s) {
   s->n++;
 }
 
-/* draft-ietf-webtrans-http3 8.2 + draft-02: append both generations'
- * WebTransport settings when requested (see H3_SETTINGS_WT_DRAFT02's
- * doc for why the legacy pair is still required). */
+/* draft-ietf-webtrans-http3 8.2 + draft-02 + -17 7.1: append every
+ * generation's WebTransport settings when requested (see
+ * H3_SETTINGS_WT_DRAFT02's doc for why the legacy pair is still required). */
 static void append_wt_max_sessions(const h3settings_in* in, h3_settings* s) {
   if (!in->wt_max_sessions) {
     return;
@@ -44,6 +44,9 @@ static void append_wt_max_sessions(const h3settings_in* in, h3_settings* s) {
   s->pairs[s->n].value = 1;
   s->n++;
   s->pairs[s->n].id    = H3_SETTINGS_WT_ENABLED_D16;
+  s->pairs[s->n].value = 1;
+  s->n++;
+  s->pairs[s->n].id    = H3_SETTINGS_WT_ENABLED_D17;
   s->pairs[s->n].value = 1;
   s->n++;
 }

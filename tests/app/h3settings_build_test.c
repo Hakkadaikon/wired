@@ -53,14 +53,14 @@ void test_h3settings_build_connect_protocol(void) {
  * WebTransport support" and the browser refuses every session with
  * ERR_METHOD_NOT_SUPPORTED. */
 void test_h3settings_build_h3_datagram_and_wt_enabled(void) {
-  u8            buf[48];
+  u8            buf[H3SETTINGS_CONTROL_STREAM_MAX];
   h3settings_in in = {0x4000, 0, 100, 0, 1, 5, 0, 0, 0, 0};
   wired_obuf    ob = {buf, sizeof buf, 0};
   CHECK(h3settings_build(&in, &ob) == 1);
 
   h3_settings s;
   usz         sr = h3_settings_get(buf, ob.len, &s);
-  CHECK(sr == ob.len && s.n == 7);
+  CHECK(sr == ob.len && s.n == 8);
   CHECK(s.pairs[3].id == 0x33 && s.pairs[3].value == 1);
   CHECK(s.pairs[4].id == 0xc671706a && s.pairs[4].value == 5);
   /* draft-02 companion pair: Chrome 149 keys on this one (verified live) */
@@ -68,6 +68,9 @@ void test_h3settings_build_h3_datagram_and_wt_enabled(void) {
   /* draft-15 SETTINGS_WT_ENABLED: webtransport-go's client keys on this
    * one and rejects the session without it (verified live) */
   CHECK(s.pairs[6].id == 0x2c7cf000 && s.pairs[6].value == 1);
+  /* draft-17 7.1: both SETTINGS_WT_ENABLED codepoints ride one frame, each
+   * once, so a -16 or a -17 peer each finds its own */
+  CHECK(s.pairs[7].id == 0x20b8933b && s.pairs[7].value == 1);
 }
 
 /* Both flags at 0 (the default) keep the 3-pair wire form, matching the

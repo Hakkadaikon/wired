@@ -51,7 +51,7 @@
 - [x] WTH3-008 (§3.1, §7.1) WebTransport のドラフト版では、相手がサポートするバージョンを識別できるように、サーバーはサポートする各ドラフト版のコードポイントで SETTINGS_WT_ENABLED を送らなければならない。
   - test: `tests/app/h3settings_build_test.c` —
     `test_h3settings_build_h3_datagram_and_wt_enabled`
-  - evidence: 組み立てた SETTINGS は draft-02 (0x2b603742) と現行 (0x2c7cf000、-16 §9.2) の両方のコードポイントを同じフレームに載せます。
+  - evidence: 組み立てた SETTINGS は draft-02 (0x2b603742)、-16 (0x2c7cf000、-16 §9.2)、-17 (0x20b8933b、-17 §9.2) の SETTINGS_WT_ENABLED コードポイントを同じフレームに 1 回ずつ載せます。
 - [x] WTH3-009 (§3.1, §7.1) WebTransport のドラフト版では、サーバーはクライアントの SETTINGS を受け取るまで、届いた WebTransport リクエストを処理してはならない。
   - test: `tests/app/srvrun_test.c` —
     `test_srvrun_wt_connect_before_client_settings_held`

@@ -66,7 +66,7 @@
 
 /** Bytes one server control stream's type + SETTINGS frame can take
  * (h3settings_control_stream); every caller sizes its buffer with this.
- * Worst case 82: type 1 + frame type 1 + length 2 + pairs 78 -- the three
+ * Worst case 87: type 1 + frame type 1 + length 2 + pairs 83 -- the three
  * WT flow-control limits are 8-byte varints (10 each with their ids), the
  * 0xc671706a max-sessions id alone is 8, and a grease pair is up to 16. */
 #define H3SETTINGS_CONTROL_STREAM_MAX 96

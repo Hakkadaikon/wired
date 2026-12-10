@@ -85,6 +85,14 @@ static int hcs_has_pair(const h3_settings* s, u64 id, u64 value) {
   return 0;
 }
 
+static usz hcs_count_id(const h3_settings* s, u64 id) {
+  usz c = 0;
+  for (usz i = 0; i < s->n; i++) {
+    c += s->pairs[i].id == id;
+  }
+  return c;
+}
+
 /* RFC 9297 2.1.1 / draft-ietf-webtrans-http3 8.2: with advertise_wt the
  * control stream's SETTINGS carry SETTINGS_H3_DATAGRAM=1 and
  * SETTINGS_WEBTRANSPORT_MAX_SESSIONS>=1 -- the pair a browser requires
@@ -143,6 +151,9 @@ void test_h3settings_control_settings_advertises_wt(void) {
   CHECK(hcs_has_pair(&s, 0xc671706a, 1) == 1);
   CHECK(hcs_has_pair(&s, 0x2b603742, 1) == 1);
   CHECK(hcs_has_pair(&s, 0x2c7cf000, 1) == 1);
+  /* draft-17 7.1: the -17 codepoint beside -16's, each exactly once */
+  CHECK(hcs_has_pair(&s, 0x20b8933b, 1) == 1);
+  CHECK(hcs_count_id(&s, 0x2c7cf000) == 1);
 
   CHECK(h3settings_control_stream(0, buf, sizeof(buf), &n) == 1);
   h3_stream_type_parse(wired_span_of(buf, n), &(u64){0}, &consumed);
@@ -272,4 +283,15 @@ void test_h3settings_control_stream_always_greased(void) {
     CHECK(h3settings_control_stream(i & 1, buf, sizeof buf, &n) == 1);
     CHECK(h3settings_test_has_grease(buf, n));
   }
+  /* WT on is the largest form: all H3_SETTINGS_MAX pairs decode and the
+   * stream fits the shared buffer */
+  u8          buf[H3SETTINGS_CONTROL_STREAM_MAX];
+  usz         n        = 0;
+  usz         consumed = 0;
+  h3_settings s;
+  CHECK(h3settings_control_stream(1, buf, sizeof buf, &n) == 1);
+  CHECK(n <= H3SETTINGS_CONTROL_STREAM_MAX);
+  CHECK(h3_stream_type_parse(wired_span_of(buf, n), &(u64){0}, &consumed));
+  CHECK(h3_settings_get(buf + consumed, n - consumed, &s) == n - consumed);
+  CHECK(s.n == 13);
 }
