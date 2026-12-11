@@ -274,7 +274,7 @@ moxygen は、公開されているイメージにリレーとランナー用の
 |---|---|
 | 上流 | [floatdrop/moq-go](https://github.com/floatdrop/moq-go) の `05582430d69fc353c5199afa5f5f1c0e109272ca` |
 | 上流のままのバイナリ | sha256 `81e963a5786e7b3a84dcc28f49e6361ca7736d6a6b492b9fec1db6da395236dc`。PATH のない SETUP の場合にだけ使った |
-| パッチを当てたバイナリ | sha256 `9a14edf975d4ac52853394d698b2341d862650cbcdcb0a364028534c8728cd57`。上流に下の 9 つのパッチを当てた、ローカルのビルドである。パッチもバイナリも公開していない |
+| パッチを当てたバイナリ | sha256 `9a14edf975d4ac52853394d698b2341d862650cbcdcb0a364028534c8728cd57`。上流に下の 9 つのパッチを当てたツリーの、ローカルのビルドである。同じツリーは <https://github.com/Hakkadaikon/moq-go> のブランチ `wired-moq-uri`(`325bb55de580ec402451e086cd0e873bf3bbcf8b`)にある。バイナリは公開していない |
 | ハブ | `wired_server --public-url moqt://localhost:14837`。証明書は、その実行のために作った CA が署名したリーフ(SAN は `localhost` と `127.0.0.1`)。起動時に `raw QUIC authority: localhost:14837` と出力した |
 | クライアント | `interop-client -r <URI> -v -tls-ca <CA> -t setup-only [-no-authority]`、上流のバイナリは `SSL_CERT_FILE=<CA> interop-client.upstream -r <URI> -v -t setup-only`。どの接続でも TLS の検証は有効である |
 | シナリオ | `examples/moqt_chat/e2e/scenarios/s37-raw-quic-join.mjs`([e2e テスト 2.6](../../examples/moqt_chat/e2e.md#26-raw-quic-のクライアント)) |

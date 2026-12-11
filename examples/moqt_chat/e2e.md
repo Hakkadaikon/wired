@@ -84,7 +84,7 @@ E2E_RNNOISE=1 just e2e-stability s9-survivor-hears-rejoin
 
 | 環境変数 | 渡すもの |
 |---|---|
-| `WIRED_E2E_MOQGO` | ローカルでパッチを当てた `interop-client`。パッチの一覧は [相互運用性テストの結果 2.10](../../docs/verification/interop.md#210-moq-go-と動かした-moqt_chat-の-raw-quic) にある |
+| `WIRED_E2E_MOQGO` | パッチを当てた `interop-client`(<https://github.com/Hakkadaikon/moq-go> のブランチ `wired-moq-uri` から作る)。パッチの一覧は [相互運用性テストの結果 2.10](../../docs/verification/interop.md#210-moq-go-と動かした-moqt_chat-の-raw-quic) にある |
 | `WIRED_E2E_MOQGO_UPSTREAM` | 上流のままの `interop-client`。PATH のない SETUP を送る場合にだけ使う |
 
 ```sh
