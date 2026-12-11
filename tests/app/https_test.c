@@ -549,14 +549,16 @@ static void httpst_drain(i64 afd) {
   i64 k         = 1;
   httpst_tail_n = 0;
   CHECK(httpst_r.fd == -1);
-  while (httpst_r.fd == -1 && k > 0 && httpst_tail_n < sizeof(httpst_tail)) {
+  while (k > 0 && httpst_tail_n < sizeof(httpst_tail)) {
     k = tcpc_recv(
         afd,
         wired_mspan_of(
             httpst_tail + httpst_tail_n, sizeof(httpst_tail) - httpst_tail_n));
     httpst_tail_n += k > 0 ? (usz)k : 0;
   }
-  CHECK(k == 0); /* a FIN, not an RST: the tail was not cut short */
+  /* the peer's FIN arrived after at most the tail: an RST, or a tail
+   * that fills the buffer, fails here */
+  CHECK(k == 0);
   wired_arch_close(afd);
 }
 

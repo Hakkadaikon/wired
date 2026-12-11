@@ -10,7 +10,7 @@ typedef struct {
   u8            type;
   tlsc_stage_fn fn;
 } tlsc_stage_row;
-static const tlsc_stage_row tlsc_stages[] = {
+static const tlsc_stage_row tlsc_stages[TLSC_DONE + 1] = {
     [TLSC_WAIT_SH]   = {HS_SERVER_HELLO, tlsc_on_sh},
     [TLSC_WAIT_EE]   = {HS_ENCRYPTED_EXT, tlsc_on_ee},
     [TLSC_WAIT_CERT] = {HS_CERTIFICATE, tlsc_on_cert},
@@ -23,7 +23,7 @@ static const tlsc_stage_row tlsc_stages[] = {
  * none. Before the Certificate that is a CertificateRequest (RFC 9846
  * 4.4.2); after the handshake a KeyUpdate (4.7.3), which before the
  * server Finished is unexpected_message like anything else. */
-static const tlsc_stage_row tlsc_alts[] = {
+static const tlsc_stage_row tlsc_alts[TLSC_DONE + 1] = {
     [TLSC_WAIT_CERT] = {HS_CERTIFICATE_REQUEST, tlsc_on_cr},
     [TLSC_DONE]      = {HS_KEY_UPDATE, tlsc_on_ku},
 };

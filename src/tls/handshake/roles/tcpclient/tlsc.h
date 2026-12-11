@@ -13,8 +13,8 @@
  * followed and, when it asks, answered; the client never starts one (RFC
  * 9846 4.7.3). The server's close_notify ends the stream and is answered
  * with one; tlsc_close sends it first (RFC 9846 6.1; user_canceled is
- * never sent). An abort the peer caused sends one fatal alert (RFC 9846
- * 6.2). */
+ * never sent). A protocol error the peer makes is answered with one
+ * fatal alert; a received alert is not answered (RFC 9846 6.2). */
 
 #include "common/bytes/span/span.h"
 #include "common/platform/sys/syscall.h"

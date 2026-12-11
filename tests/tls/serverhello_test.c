@@ -430,7 +430,9 @@ static void test_serverhello_wrong_type_alert(void) {
 
 /* RFC 9846 4.3.1: the version checks come before the rest of the
  * ServerHello, so a bad legacy_version outranks an unknown extension (70,
- * not 110); a selected_version other than 0x0304 is illegal_parameter. */
+ * not 110); a selected_version other than 0x0304 is illegal_parameter.
+ * legacy_compression_method comes before the extension walk (47, not
+ * 110). */
 static void test_serverhello_alert_precedence(void) {
   static const u8 reneg[] = {0xff, 0x01, 0x00, 0x00};
   u8              pub[32] = {0}, got[32], buf[256];
@@ -442,6 +444,10 @@ static void test_serverhello_alert_precedence(void) {
   w       = build_sh(buf, sizeof(buf), pub);
   buf[49] = 0x03; /* selected_version 0x0303 */
   CHECK(tls_parse_server_hello(wired_span_of(buf, w), got, &sh) == 0);
+  CHECK(sh.alert == 47);
+  w           = build_sh(buf, sizeof(buf), pub);
+  buf[4 + 37] = 1; /* legacy_compression_method, and an unknown extension */
+  CHECK(sh_parse_appended(buf, w, wired_span_of(reneg, 4), &sh) == 0);
   CHECK(sh.alert == 47);
 }
 

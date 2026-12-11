@@ -46,9 +46,13 @@ int tlsc_start_seeded(
 int tlsc_start(tlsc* c, const tlsc_cfg* cfg, wired_obuf* out) {
   u8  seed[64];
   int ok;
-  c->state = TLSC_ERR;
-  c->alert = TLSC_AL_NONE; /* c is not zeroed when the RNG fails */
-  ok = rng_bytes(seed, sizeof(seed)) && tlsc_start_seeded(c, cfg, seed, out);
+  if (!rng_bytes(seed, sizeof(seed))) {
+    bytes_memset(c, 0, sizeof(*c)); /* alert TLSC_AL_NONE, nothing sent */
+    c->state = TLSC_ERR;
+    bytes_wipe(seed, sizeof(seed)); /* a failed read may be partial */
+    return 0;
+  }
+  ok = tlsc_start_seeded(c, cfg, seed, out);
   bytes_wipe(seed, sizeof(seed));
   return ok;
 }

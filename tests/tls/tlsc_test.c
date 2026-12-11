@@ -2039,8 +2039,8 @@ static void test_tlsc_openssl_certreq(void) {
 
 /* RFC 9846 4.7.3, 6.1: OpenSSL's KeyUpdate (update_requested) is
  * followed ("pong\n" opens under the next server key) and answered; the
- * answer, and the close_notify sealed under the next client key after
- * "ping2\n", are the records OpenSSL decoded. */
+ * answer, and "ping2\n" and the close_notify sealed under the next
+ * client key, are the records OpenSSL decoded. */
 static void test_tlsc_openssl_keyupdate(void) {
   usz at;
   CHECK(tlsct_std());
@@ -2056,7 +2056,11 @@ static void test_tlsc_openssl_keyupdate(void) {
   CHECK(bytes_span_eq(
       wired_span_of(tlsct_app, tlsct_ab.len),
       wired_span_of((const u8*)"pong\n", 5)));
+  at = tlsct_ob.len;
   CHECK(tlsc_seal(&tlsct_c, wired_span_of((const u8*)"ping2\n", 6), &tlsct_ob));
+  CHECK(bytes_span_eq(
+      wired_span_of(tlsct_out + at, tlsct_ob.len - at),
+      wired_span_of(tlsco_ku_cdata2, sizeof(tlsco_ku_cdata2))));
   CHECK(tlsc_close(&tlsct_c, &tlsct_ob) == 24);
   CHECK(bytes_span_eq(
       wired_span_of(tlsct_out + tlsct_ob.len - 24, 24),
