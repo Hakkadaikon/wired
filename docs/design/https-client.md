@@ -38,7 +38,7 @@ stateDiagram-v2
     HTTP --> END: error
 ```
 
-END に入ると、close_notify か保留中のアラートを 1 回だけ送信してからソケットをすべて閉じ、TLS の状態を消去する(`https_end`)。期限切れと `wired_https_abort` は、END 以外のどのステージからも END へ進める。
+END に入ると、close_notify か保留中のアラートの送信を 1 回だけ試みてからソケットをすべて閉じ、TLS の状態を消去する(`https_end`)。期限切れと `wired_https_abort` は、END 以外のどのステージからも END へ進める。
 
 ## 2. API
 
@@ -72,7 +72,7 @@ END に入ると、close_notify か保留中のアラートを 1 回だけ送信
 |---|---|
 | 0 で埋めた領域 | 何もしていないリクエスト(アイドル)として扱う。`wired_https_step` は `WIRED_HTTPS_ERR` を返し、`wired_https_abort` は何もしない。どちらも fd 0 を閉じない |
 | 実行中の領域に `wired_https_get` を呼ぶ | 先に実行中のリクエストを打ち切ってから、新しいリクエストを始める |
-| 実行中の領域に `wired_https_abort` を呼ぶ | 接続が確立していれば close_notify を送り、ソケットを閉じて領域を消去する。以後の結果は `WIRED_HTTPS_ERR`、`err` は `WIRED_HTTPS_E_NONE` になる |
+| 実行中の領域に `wired_https_abort` を呼ぶ | TLS のハンドシェイクが完了していれば close_notify の送信を 1 回試み、ソケットを閉じて領域を消去する。以後の結果は `WIRED_HTTPS_ERR`、`err` は `WIRED_HTTPS_E_NONE` になる |
 | 終わった領域に `wired_https_abort` を呼ぶ | 何も変えない |
 
 `wired_https_get` は URL のホストとパスを `r` にコピーし、`url` へのビューを残さない。URL、パスの長さ、pin のどれかを拒んだときは I/O をせずに 0 を返す。
@@ -231,7 +231,12 @@ PEM を読み込んだバッファーの中でデコードせず、別の `der` 
 | ホスト名 | リーフ証明書の SAN を URL の host と照合する | `tlsc_host_ok`、`x509_san_matches` |
 | 有効期間の時刻 | ハンドシェイクを始めるときの `clock_ymdhms()` | `https_tls_begin` |
 | CertificateVerify | ClientHello で提示した署名スキームのどれかであることを確かめてから、署名を検証する | `tlsc_flight.c` |
-| ハンドシェイク後 | NewSessionTicket は無視する。close_notify でストリームが終わる | `tlsc_msgbuf.c` |
+| CertificateRequest | EncryptedExtensions のあとに 1 つだけ受け付ける。枠が崩れていれば decode_error、certificate_request_context が空でないか、ほかのメッセージに属する既知の拡張があれば illegal_parameter、2 つ目は unexpected_message で中止する。受け付けたときは、クライアントのフライトが空の Certificate と Finished になる | `tlsc_on_cr`、`tlsc_cr_alert`、`tlsc_send_cert` |
+| ハンドシェイク後 | NewSessionTicket は無視する。KeyUpdate は次の行のとおりに処理する。CertificateRequest を含むほかのメッセージは unexpected_message で中止する | `tlsc_on_nst`、`tlsc_dispatch` |
+| KeyUpdate | 受信の鍵を進める。update_requested には、古い送信の鍵で封じた update_not_requested で応答してから、送信の鍵を進める。本文が 1 バイトでなければ decode_error、値が 0 でも 1 でもなければ illegal_parameter、レコードの末尾で終わっていなければ unexpected_message で中止する | `tlsc_on_ku`、`tlsc_ku_alert`、`tlsc_ku_answer` |
+| close_notify | `tlsc_close` が warning の close_notify を現在の送信の鍵で封じ、送信側を閉じる。受信側は閉じず、サーバーの close_notify でストリームが終わる。受け取った close_notify には、まだ送っていなければ 1 回だけ応答する | `tlsc_close`、`tlsc_on_alert` |
+| 中止のアラート | 中止の原因ごとに決めた fatal のアラートを 1 つ、`tlsc_take` が送信バッファーに書く。ServerHello を受け入れる前は平文で、そのあとは現在の送信の鍵で保護する。受け取ったアラートによる中止では書かない | `tlsc_fail`、`tlsc_alert_flush` |
+| 閉じる前の送信 | `https_end` が `tlsc_close` を呼び、送信待ちのバイト列の送信を 1 回試みてからソケットを閉じる | `https_bye`、`https_flush` |
 
 サーバーは経路に不要な証明書(余分なクロス署名、ルート証明書)を付けてよい(RFC 9846 4.5.1)。先頭 k 枚を順に試すのはそのためである。発行者が `castore` にない組は署名を検証しないので、検証の回数は増えない。
 

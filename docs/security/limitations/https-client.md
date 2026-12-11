@@ -110,23 +110,36 @@ TLS 1.2 の ServerHello を受け取ると失敗する。
 
 ### 3.4 ハンドシェイク後のメッセージは NewSessionTicket と KeyUpdate を受け付ける
 
-影響: クライアント証明書を必須とするサーバー。
+影響: クライアント証明書を必須とするサーバー、ハンドシェイクの完了後にクライアントを認証するサーバー、update_requested を送り続けるサーバー。
 
-NewSessionTicket は無視する。KeyUpdate を受け取ると受信の鍵を進め、update_requested には応答してから送信の鍵を進める(RFC 9846 4.7.3)。自分からは KeyUpdate を送らない。ほかのメッセージを受け取ると失敗する。ハンドシェイクの完了後の CertificateRequest もその 1 つである(RFC 9846 4.7.2。post_handshake_auth は提示しない)。
-
-ハンドシェイク中の CertificateRequest には空の Certificate で応え、匿名のままハンドシェイクを続ける(RFC 9846 4.5.1.2)。クライアント証明書は送らないので、証明書を必須とするサーバーはハンドシェイクを中止する。
-
-CertificateRequest の拡張は枠と型だけを確かめ、中身は読まない。signature_algorithms のない CertificateRequest も受け入れる。クライアントは証明書を送らず署名もしないので、そのリストを使わないためである。ほかのメッセージに属する既知の拡張(key_share、supported_versions、pre_shared_key など)が CertificateRequest にあると、illegal_parameter で中止する(RFC 9846 4.3)。知らない型の拡張は無視する。
-
-アラートの扱いは次のとおりである(RFC 9846 6.1)。
+ハンドシェイクの完了後のメッセージの扱いは次のとおりである。
 
 | 受け取るもの | 動作 |
 |---|---|
+| NewSessionTicket | 無視する |
+| KeyUpdate | 受信の鍵を進める。update_requested には古い送信の鍵で封じた KeyUpdate で応答し、そのあとで送信の鍵を進める(RFC 9846 4.7.3) |
+| CertificateRequest | unexpected_message で中止する(RFC 9846 4.7.2。post_handshake_auth は提示しない) |
+| ほかのメッセージ | unexpected_message で中止する |
+
+クライアントは自分からは KeyUpdate を送らない。送信側を閉じたあとと、送信の鍵の更新回数が 2^48-1 に達しているときは、update_requested に応答せず、受信の鍵だけを進める。
+
+応答を封じられないときは internal_error で中止する。送信バッファーに空きがないときと、3.8 の上限に達しているときである。HTTPS クライアントの送信バッファー(`WIRED_HTTPS_TX_CAP`)は送信済みの分を空けないので、update_requested を送り続けるサーバーへのリクエストは失敗する。
+
+ハンドシェイク中の CertificateRequest には空の Certificate で応え、匿名のままハンドシェイクを続ける(RFC 9846 4.5.1.2)。クライアント証明書を送る手段はないので、証明書を必須とするサーバーはハンドシェイクを中止する。
+
+CertificateRequest の拡張は枠と型だけを確かめ、中身は読まない。signature_algorithms のない CertificateRequest も受け入れる。クライアントは証明書を送らず署名もしないので、そのリストを使わないためである。ほかのメッセージに属する既知の拡張(key_share、supported_versions、pre_shared_key など)が CertificateRequest にあると、illegal_parameter で中止する(RFC 9846 4.3)。知らない型の拡張は無視する。
+
+受け取ったアラートの扱いは次のとおりである(RFC 9846 6.1、6.2)。
+
+| 受け取るもの | 動作 |
+|---|---|
+| ハンドシェイクの完了後の close_notify | ストリームの終わりとして扱い、close_notify を 1 回だけ返す。先に送信側を閉じているとき、または送信バッファーに空きがないときは返さない |
 | ハンドシェイクの完了後の保護された user_canceled | 失敗にせず、close_notify を受け取るまで読み続ける。close_notify が来なければ、リクエストの期限(`wired_https_opt.timeout_ms`)で `WIRED_HTTPS_E_TIMEOUT` になる |
 | ハンドシェイク中の user_canceled | 失敗になる |
+| 上のどれにも当たらないアラート | 失敗になる。クライアントはアラートを返さない |
 | close_notify のあとのレコード | 無視する |
 
-参照: `tlsc_stages`、`tlsc_user_canceled`、`tlsc_on_ku`、`test_tlsc_ku_table`、`test_tlsc_user_canceled_table`、`test_https_user_canceled_then_timeout`、`test_tlsc_certreq_ext_types`、[rfc9846.md](../../features/rfc9846.md) 9846-165、166
+参照: `tlsc_stages`、`tlsc_alts`、`tlsc_dispatch`、`tlsc_on_ku`、`tlsc_on_cr`、`tlsc_send_cert`、`tlsc_on_alert`、`tlsc_user_canceled`、`test_tlsc_ku_table`、`test_tlsc_ku_out_full`、`test_https_ku_flood_fails`、`test_tlsc_certreq_anonymous`、`test_tlsc_certreq_post_handshake`、`test_tlsc_certreq_ext_types`、`test_tlsc_close_notify_answered`、`test_tlsc_user_canceled_table`、`test_https_user_canceled_then_timeout`、[rfc9846.md](../../features/rfc9846.md) 9846-156、160、161、165、166、168、173 から 177、180
 
 ### 3.5 証明書チェーンは 10 枚、フライトは `TLSC_MSGBUF_CAP` まで
 
@@ -164,14 +177,20 @@ ServerHello、EncryptedExtensions、Certificate のエントリが、クライ�
 
 クライアントは、ソケットを閉じる前に close_notify か、中止の理由を示すアラートを送る(RFC 9846 6.1、6.2)。送信はノンブロッキングで 1 回だけ試みる。ソケットがそのとき書き込めなければ、アラートは届かないまま接続が閉じる。
 
-受信済みで未読のデータを残してソケットを閉じると、Linux は FIN の代わりに RST を送る。このとき、相手がまだ読んでいないアラートは捨てられることがある。該当する経路は次の 4 つである。
+次の場合は、close_notify もアラートも送らない。
+
+- ハンドシェイクが完了する前に、期限切れか `wired_https_abort` で閉じるとき
+- 相手のアラートを受け取って中止するとき
+- 送信バッファーにアラートを書く空きがないとき
+
+受信済みで未読のデータを残してソケットを閉じると、Linux は FIN の代わりに RST を送る。このとき、相手がまだ読んでいないアラートは捨てられることがある。該当する経路は次のとおりである。
 
 - 上限を超えるレスポンス
 - HTTP の構文エラー
 - 成功でないステータス
 - サーバーのフライトの途中で起きた証明書エラー
 
-参照: `https_end`、`test_https_abort_sends_close_notify`、`test_https_e2e_untrusted_root`、[rfc9846.md](../../features/rfc9846.md) 9846-155、167、168
+参照: `https_end`、`https_bye`、`https_flush`、`tlsc_close`、`tlsc_alert_flush`、`test_https_abort_sends_close_notify`、`test_https_e2e_untrusted_root`、`test_tlsc_abort_alert_once`、`test_tlsc_abort_alert_no_room`、[rfc9846.md](../../features/rfc9846.md) 9846-155、167、168、178、179
 
 ## 4. HTTP/1.1 のレスポンス
 

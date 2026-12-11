@@ -1,3 +1,4 @@
+closed (2026-12-11), successor: docs/features/rfc9846.md
 # TCP TLS 1.3 client: alerts, close_notify, KeyUpdate, CertificateRequest (fix-plan K, M) Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. Execution is fixed:
