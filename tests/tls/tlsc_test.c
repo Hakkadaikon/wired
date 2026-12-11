@@ -11,6 +11,7 @@
 #include "tls/handshake/core/tls/x25519.h"
 #include "tls/handshake/roles/tcpclient/tlsc_impl.h"
 #include "tlsc_openssl_golden.h"
+#include "tlsc_openssl_golden_post.h"
 
 /* tlsc pinned by OpenSSL traces (tlsc_openssl_golden.h). The error cases
  * re-arrange OpenSSL's own handshake messages: the test derives the
@@ -1779,8 +1780,8 @@ static void test_tlsc_ku_out_full(void) {
 /* The private key of the p256 trace's leaf (tasks/i341-tls/pki/
  * leaf256.key, a throwaway test PKI): a CertificateRequest changes the
  * transcript, so the test signs the CertificateVerify again.
- * Re-running the PKI generator (tasks/i341-tls/pki via gen.sh) makes a
- * new leaf: update this key and the p256 trace together. */
+ * Re-running the PKI generator (tasks/i341-tls/gen.sh) makes a new
+ * leaf: update this key and the p256 trace together. */
 static const u8 tlsct_leaf_key[32] = {
     0x65, 0x95, 0x02, 0x24, 0x1d, 0xb5, 0x93, 0x89, 0x5b, 0x76, 0x76,
     0x50, 0x86, 0x97, 0x8a, 0xb2, 0xee, 0xed, 0x0e, 0x4f, 0xb9, 0xe9,
@@ -1899,6 +1900,7 @@ static int tlsct_cr_refused(const wired_span* pre, usz n, u8 stage, u8 alert) {
 static void test_tlsc_certreq_refused(void) {
   static const u8 ctx1[8]    = {13, 0, 0, 4, 1, 0xaa, 0, 0};
   static const u8 ctxover[5] = {13, 0, 0, 1, 5};
+  static const u8 ctxlong[8] = {13, 0, 0, 4, 2, 0xaa, 0, 0};
   /* key_share (51), then three bytes of an extension header */
   static const u8 bad_both[14] = {13, 0, 0, 10, 0, 0, 7, 0, 51, 0, 0, 0, 13, 0};
   static const u8 nobody[4]    = {13, 0, 0, 0};
@@ -1913,7 +1915,10 @@ static void test_tlsc_certreq_refused(void) {
   } bad[] = {
       {{ctx1, 8}, 47},    /* a certificate_request_context in the handshake */
       {{ctxover, 5}, 50}, /* a context overrunning the body (Section 6) */
-      {{nobody, 4}, 50},    {{nolen, 6}, 50},
+      /* a 2-byte context leaving one byte for the extensions length */
+      {{ctxlong, 8}, 50},
+      {{nobody, 4}, 50},
+      {{nolen, 6}, 50},
       {{past, 7}, 50},      /* extensions length one past the body */
       {{short_by, 8}, 50},  /* ...and one short of it */
       {{hdr3, 10}, 50},     /* three bytes of an extension header */
@@ -2006,6 +2011,87 @@ static void test_tlsc_certreq_post_handshake(void) {
   CHECK(tlsct_ap_alert(10));
 }
 
+/* ---- OpenSSL traces of tlsc_openssl_golden_post.h: the client's bytes
+ * are the ones a live OpenSSL 3.0.13 decoded ---- */
+
+/* RFC 9846 4.4.2, 4.5.1.2: OpenSSL's `-verify 1` flight draws the empty
+ * Certificate and the Finished it accepted. Then 9846-152 on a rewritten
+ * capture: OpenSSL's CertificateRequest with its extensions block
+ * emptied, in the p256 flight signed and sealed again. */
+static void test_tlsc_openssl_certreq(void) {
+  u8         cr[7] = {0};
+  wired_span m;
+  usz        n;
+  CHECK(tlsct_std());
+  CHECK(tlsct_feed(tlsco_cr_srv, sizeof(tlsco_cr_srv), TLSCT_ALL) == TLSC_OPEN);
+  CHECK(tlsct_sent(tlsco_cr_cflight, 88));
+  tlsct_msgs_of(tlsco_cr_srv, sizeof(tlsco_cr_srv), tlsct_msgs2);
+  m = tlsct_msg(tlsct_msgs2, 1);
+  /* CertificateRequest, empty context, a non-empty extensions block */
+  CHECK(m.n > 7 && m.p[0] == 13 && m.p[4] == 0);
+  CHECK(be_get_be16(m.p + 5) == m.n - 7);
+  bytes_memcpy(cr, m.p, 5);
+  cr[3] = 3; /* context length, extensions length 0 */
+  n     = tlsct_cr_std(wired_span_of(cr, 7));
+  CHECK(tlsct_run(tlsct_flight, n) == TLSC_OPEN);
+  CHECK(tlsct_ob.len == 30 + 58 && tlsct_c.cert_req == 1);
+}
+
+/* RFC 9846 4.7.3, 6.1: OpenSSL's KeyUpdate (update_requested) is
+ * followed ("pong\n" opens under the next server key) and answered; the
+ * answer, and the close_notify sealed under the next client key after
+ * "ping2\n", are the records OpenSSL decoded. */
+static void test_tlsc_openssl_keyupdate(void) {
+  usz at;
+  CHECK(tlsct_std());
+  CHECK(tlsct_feed(tlsco_ku_srv, sizeof(tlsco_ku_srv), TLSCT_ALL) == TLSC_OPEN);
+  tlsct_ob.len = 0;
+  CHECK(tlsc_seal(&tlsct_c, wired_span_of((const u8*)"ping\n", 5), &tlsct_ob));
+  at = tlsct_ob.len;
+  CHECK(
+      tlsct_feed(tlsco_ku_post, sizeof(tlsco_ku_post), TLSCT_ALL) == TLSC_OPEN);
+  CHECK(bytes_span_eq(
+      wired_span_of(tlsct_out + at, tlsct_ob.len - at),
+      wired_span_of(tlsco_ku_cku, sizeof(tlsco_ku_cku))));
+  CHECK(bytes_span_eq(
+      wired_span_of(tlsct_app, tlsct_ab.len),
+      wired_span_of((const u8*)"pong\n", 5)));
+  CHECK(tlsc_seal(&tlsct_c, wired_span_of((const u8*)"ping2\n", 6), &tlsct_ob));
+  CHECK(tlsc_close(&tlsct_c, &tlsct_ob) == 24);
+  CHECK(bytes_span_eq(
+      wired_span_of(tlsct_out + tlsct_ob.len - 24, 24),
+      wired_span_of(tlsco_ku_cclose, sizeof(tlsco_ku_cclose))));
+}
+
+/* RFC 9846 6.2: with i341-root2 as the only anchor OpenSSL's flight is
+ * refused; the protected alert is the record OpenSSL logged as fatal
+ * bad_certificate. */
+static void test_tlsc_openssl_bad_certificate(void) {
+  CHECK(tlsct_begin(
+      wired_span_of(tlsco_root2, sizeof(tlsco_root2)), "nip05.test",
+      TLSCT_NOW));
+  tlsct_ob.len = 0;
+  CHECK(
+      tlsct_feed(tlsco_badca_srv, sizeof(tlsco_badca_srv), TLSCT_ALL) ==
+      TLSC_ERR_CERT);
+  CHECK(tlsct_sent(tlsco_badca_calert, sizeof(tlsco_badca_calert)));
+}
+
+/* RFC 9846 6.2: a HelloRetryRequest draws a plaintext alert. The server
+ * input is a substituted capture (the precedent is
+ * test_tlsc_sh_9846_checks): the HelloRetryRequest record of an OpenSSL
+ * `-stateless` run, fed in place of a live server's ServerHello. The 7
+ * alert bytes are the ones that live OpenSSL logged as fatal
+ * illegal_parameter. */
+static void test_tlsc_openssl_hrr(void) {
+  static const u8 alert[7] = {0x15, 3, 3, 0, 2, 2, 47};
+  CHECK(tlsct_std());
+  CHECK(
+      tlsct_feed(tlsco_hrr_srv, sizeof(tlsco_hrr_srv), TLSCT_ALL) == TLSC_ERR);
+  CHECK(tlsct_sent(tlsco_hrr_calert, sizeof(tlsco_hrr_calert)));
+  CHECK(tlsct_sent(alert, 7));
+}
+
 void test_tlsc(void) {
   test_tlsc_openssl_trace();
   test_tlsc_nst_ignored();
@@ -2054,4 +2140,8 @@ void test_tlsc(void) {
   test_tlsc_certreq_ext_types();
   test_tlsc_certreq_flight_no_room();
   test_tlsc_certreq_post_handshake();
+  test_tlsc_openssl_certreq();
+  test_tlsc_openssl_keyupdate();
+  test_tlsc_openssl_bad_certificate();
+  test_tlsc_openssl_hrr();
 }
