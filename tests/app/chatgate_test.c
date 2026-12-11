@@ -923,12 +923,14 @@ static void test_chatraw_moqgo_auth_room(void) {
   chr_moqgo_room(1);
   CHECK(chr_raw_bad(chr_moqgo_admit(CHR_MOQGO(moqgo_setup_auth_room))));
   CHECK(chr_t.rooms.room[0].n == 1 && chr_closes == 1);
+  CHECK(chr_t.rooms.refused[CHATROOM_R_INVALID_PATH] == 1);
 }
 
 static void test_chatraw_moqgo_unknown_room(void) {
   chr_moqgo_room(0);
   CHECK(chr_raw_bad(chr_moqgo_admit(CHR_MOQGO(moqgo_setup_unknown_room))));
   CHECK(chr_t.rooms.room[0].n == 1 && chr_closes == 1);
+  CHECK(chr_t.rooms.refused[CHATROOM_R_INVALID_PATH] == 1);
 }
 
 /* The join bytes once more, the room holding CHATROOM_PEOPLE members. */

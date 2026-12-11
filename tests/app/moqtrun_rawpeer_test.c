@@ -373,10 +373,9 @@ static void test_moqtrun_rawpeer_moqgo_setup(void) {
   moqctl_setup m   = {0};
   usz          off = 0;
   usz          n   = sizeof moqgo_setup_join;
-  CHECK(
-      salpn_raw_pick(
-          moqgo_alpn, sizeof moqgo_alpn, "moqt-23 moqt-22 moqt-19 moqt-18",
-          &tok) == SALPN_RAW);
+  char         list[64];
+  CHECK(wired_moqt_wt_protocols(list, sizeof list) != 0);
+  CHECK(salpn_raw_pick(moqgo_alpn, sizeof moqgo_alpn, list, &tok) == SALPN_RAW);
   CHECK(tok.n == 7 && ct_diffn(tok.p, (const u8*)"moqt-22", 7) == 0);
   CHECK(
       moqctl_setup_take_v(
@@ -391,13 +390,14 @@ static void test_moqtrun_rawpeer_moqgo_setup(void) {
 }
 
 /* moqt://127.0.0.1:<port> against a hub that answers to localhost:<port>:
- * the policy closes INVALID_AUTHORITY (0x19, what the client reported)
- * before the admission hook, and no hub SETUP is sent. */
+ * the policy closes INVALID_AUTHORITY (0x19 with an empty reason, what the
+ * client reported) before the admission hook, and no hub SETUP is sent. */
 static void test_moqtrun_rawpeer_moqgo_other_authority(void) {
   mtrp_moqgo_session(
       moqgo_setup_other_authority, sizeof moqgo_setup_other_authority);
   CHECK(mtrp_moqgo_seen.calls == 0);
   CHECK(mtraw_close_code() == 0x19);
+  CHECK(moqtrun_test_last_kind(11)->payload_len == 0);
   CHECK(moqtrun_test_count_kind(5) == 0);
 }
 

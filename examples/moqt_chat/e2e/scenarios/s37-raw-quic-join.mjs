@@ -54,9 +54,12 @@ const evidence = arg(
 const WRONG_PORT = E2E_PORT + 1;
 
 // The run's CA and its two leaves; the directory holds their private keys
-// and goes with the run.
+// and goes with the run, also one ended by a signal (no "exit" event
+// without a handler).
 const pkiDir = mkdtempSync(path.join(os.tmpdir(), "s37-pki-"));
 process.on("exit", () => rmSync(pkiDir, { recursive: true, force: true }));
+process.on("SIGINT", () => process.exit(130));
+process.on("SIGTERM", () => process.exit(143));
 const f = (name) => path.join(pkiDir, name);
 const openssl = (...a) => execFileSync("openssl", a, { stdio: "ignore" });
 const EC = ["-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1"];
@@ -108,8 +111,9 @@ const VOICE_ON_STREAM_SCRIPT = `{
 	if (D) Object.defineProperty(D.prototype, "maxDatagramSize", { get: () => undefined });
 }`;
 
-// One client run: { code, out } (stdout and stderr together). The patched
-// client gets the CA by -tls-ca, upstream's by SSL_CERT_FILE.
+// One client run: { code, out } (stdout and stderr together; code null
+// and the reason when the binary could not be started). The patched client
+// gets the CA by -tls-ca, upstream's by SSL_CERT_FILE.
 function moqgo(c) {
 	const { TLS_DISABLE_VERIFY, RELAY_URL, TESTCASE, ...env } = process.env;
 	const upstream = c.bin === "upstream";
@@ -125,12 +129,14 @@ function moqgo(c) {
 	proc.stdout.on("data", (d) => (out += d));
 	proc.stderr.on("data", (d) => (out += d));
 	const timer = setTimeout(() => proc.kill("SIGKILL"), 60000);
-	return new Promise((resolve) =>
-		proc.on("exit", (code) => {
+	return new Promise((resolve) => {
+		const end = (code, note = "") => {
 			clearTimeout(timer);
-			resolve({ code, out });
-		}),
-	);
+			resolve({ code, out: out + note });
+		};
+		proc.on("error", (e) => end(null, `spawn: ${e.message}`));
+		proc.on("exit", (code) => end(code));
+	});
 }
 
 // The hub's counters from its next 10 s stats pair (relay line, rooms
@@ -292,9 +298,14 @@ async function wrongName(t, rooms, open) {
 		],
 	});
 	const q = `/?room=${open.id}&host=${open.host}`;
-	const named = await moqgo({ url: `moqt://localhost:${WRONG_PORT}${q}` });
-	const byIp = await moqgo({ url: `moqt://127.0.0.1:${WRONG_PORT}${q}` });
-	await hub.stop();
+	let named;
+	let byIp;
+	try {
+		named = await moqgo({ url: `moqt://localhost:${WRONG_PORT}${q}` });
+		byIp = await moqgo({ url: `moqt://127.0.0.1:${WRONG_PORT}${q}` });
+	} finally {
+		await hub.stop();
+	}
 	const log = readFileSync(logPath, "utf8");
 	t.report["wrong-name"] = { named, byIp, hubLog: log };
 	if (named.code !== 1 || /^ok 1/m.test(named.out))

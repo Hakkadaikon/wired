@@ -39,7 +39,11 @@
  *   interop-client -r <URI> -v -tls-ca <CA> -t setup-only [-no-authority]
  *   SSL_CERT_FILE=<CA> interop-client.upstream -r <URI> -v -t setup-only
  * TLS verification on in every dial. 12 of 12 cases ended as expected, the
- * client's output and the hub's counters agreeing on each.
+ * client's output and the hub's counters agreeing on each. The wrong-name
+ * case (a leaf whose only SAN is another name) has two halves: for the
+ * DNS-name URI the hub ended the handshake (unrecognized_name) and the
+ * client never saw the certificate; the client's own refusal of the
+ * certificate was observed with the IP-literal URI.
  *
  * Capture: tcpdump is denied on this host, so a userspace UDP relay on
  * port 14837 (the port the clients dialed) forwarded every datagram to the
