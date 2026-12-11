@@ -142,12 +142,12 @@ static u32 chatadmit_room(
 /* A lobby session is admitted without a token and stays pending, so it
  * still closes at CHATLOBBY_MS; it is not counted as admitted. */
 u32 chatadmit_session(
-    void*               ctx,
-    wired_wt_session*   s,
-    const moqctl_token* token,
-    wired_span*         reason) {
+    void*                       ctx,
+    wired_wt_session*           s,
+    const wired_moqt_admit_req* rq,
+    wired_span*                 reason) {
   chatgate* g = (chatgate*)ctx;
   return chatpend_kind_of(g, s) == CHATPEND_LOBBY
              ? 0
-             : chatadmit_room(g, s, token, reason);
+             : chatadmit_room(g, s, rq->token, reason);
 }

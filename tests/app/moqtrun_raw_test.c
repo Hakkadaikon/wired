@@ -260,6 +260,113 @@ static void test_moqtrun_raw_via_mux(void) {
   CHECK(mqrw_last_n >= 5 && ct_diffn(mqrw_last, wt_head, 5) == 0);
 }
 
+/* ===================== admission on raw QUIC ===================== */
+
+/* What the admission hook saw, copied out (the views end with the call). */
+static struct mtraw_seen_s {
+  u32  code; /* what the hook answers */
+  int  calls;
+  int  has_path;
+  int  has_authority;
+  int  has_token;
+  usz  path_n;
+  usz  hub_setups; /* the hub's SETUPs on the wire at the call */
+  char path[32];
+  char authority[32];
+} mtraw_seen;
+
+static u32 mtraw_admit(
+    void*                       ctx,
+    wired_wt_session*           s,
+    const wired_moqt_admit_req* rq,
+    wired_span*                 reason) {
+  (void)ctx;
+  (void)s;
+  (void)reason;
+  mtraw_seen.calls++;
+  mtraw_seen.has_path      = rq->has_path;
+  mtraw_seen.has_authority = rq->has_authority;
+  mtraw_seen.has_token     = rq->token != 0;
+  mtraw_seen.path_n        = rq->path.n;
+  mtraw_seen.hub_setups    = moqtrun_test_count_kind(5);
+  wired_span_to_cstr(mtraw_seen.path, sizeof mtraw_seen.path, rq->path);
+  wired_span_to_cstr(
+      mtraw_seen.authority, sizeof mtraw_seen.authority, rq->authority);
+  return mtraw_seen.code;
+}
+
+/* SESS_A joins a fresh draft-22 hub over raw QUIC with mtraw_admit
+ * answering code and accept_authority set to pol (0: none), then sends
+ * SETUP with opts. */
+static void mtraw_admit_run(
+    u32 code, int (*pol)(void*, wired_span), const u8* opts, usz n) {
+  mtraw_seen      = (struct mtraw_seen_s){0};
+  mtraw_seen.code = code;
+  moqtrun_test_reset();
+  wired_moqt_init(&mtraw_hub, moqtrun_test_io());
+  mtraw_hub.admit                       = mtraw_admit;
+  mtraw_hub.raw_policy.accept_authority = pol;
+  wired_moqt_on_session_raw(&mtraw_hub, SESS_A, moqtrun_test_proto("moqt-22"));
+  mtraw_setup(opts, n);
+}
+
+/* PATH "/?room=x" then AUTHORITY "relay:4443": the hook sees both values
+ * and no token; the hub's SETUP goes out once it admits, not before. */
+static void test_moqtrun_raw_admit_sees_path(void) {
+  static const u8 opts[] = {0x01, 0x08, '/',  '?',  'r', 'o', 'o', 'm',
+                            '=',  'x',  0x04, 0x0A, 'r', 'e', 'l', 'a',
+                            'y',  ':',  '4',  '4',  '4', '3'};
+  mtraw_admit_run(0, 0, opts, sizeof opts);
+  CHECK(mtraw_seen.calls == 1 && mtraw_seen.has_token == 0);
+  CHECK(mtraw_seen.has_path == 1 && mtraw_seen.path_n == 8);
+  CHECK(wired_span_eq_cstr(wired_span_cstr(mtraw_seen.path), "/?room=x"));
+  CHECK(mtraw_seen.has_authority == 1);
+  CHECK(
+      wired_span_eq_cstr(wired_span_cstr(mtraw_seen.authority), "relay:4443"));
+  CHECK(mtraw_seen.hub_setups == 0);
+  CHECK(moqtrun_test_count_kind(5) == 1);
+  CHECK(moqtrun_test_count_kind(11) == 0);
+}
+
+/* AUTHORITY only: the SDK does not refuse the absent PATH; the hook does,
+ * and the hub's SETUP is never sent. */
+static void test_moqtrun_raw_admit_no_path(void) {
+  static const u8 opts[] = {0x05, 0x0A, 'r', 'e', 'l', 'a',
+                            'y',  ':',  '4', '4', '4', '3'};
+  mtraw_admit_run(MOQRAW_CLOSE_INVALID_PATH, 0, opts, sizeof opts);
+  CHECK(mtraw_seen.calls == 1 && mtraw_seen.has_path == 0);
+  CHECK(mtraw_seen.has_authority == 1);
+  CHECK(mtraw_close_code() == 0x8);
+  CHECK(moqtrun_test_count_kind(5) == 0);
+}
+
+/* PATH only, under a policy refusing every AUTHORITY: the policy is not
+ * asked about an absent option, so the hook is reached and refuses. */
+static void test_moqtrun_raw_admit_no_authority(void) {
+  mtraw_admit_run(
+      MOQRAW_CLOSE_INVALID_AUTHORITY, mtraw_refuse, mtraw_path_auth, 3);
+  CHECK(mtraw_seen.calls == 1 && mtraw_seen.has_authority == 0);
+  CHECK(mtraw_seen.has_path == 1 && mtraw_seen.path_n == 1);
+  CHECK(mtraw_close_code() == 0x19);
+  CHECK(moqtrun_test_count_kind(5) == 0);
+}
+
+/* A PATH option with a zero-length value is present, and empty. */
+static void test_moqtrun_raw_admit_empty_path(void) {
+  static const u8 opts[] = {0x01, 0x00};
+  mtraw_admit_run(0, 0, opts, sizeof opts);
+  CHECK(mtraw_seen.calls == 1);
+  CHECK(mtraw_seen.has_path == 1 && mtraw_seen.path_n == 0);
+}
+
+/* The policy judges first: an AUTHORITY it refuses never reaches the hook. */
+static void test_moqtrun_raw_admit_after_policy(void) {
+  mtraw_admit_run(0, mtraw_refuse, mtraw_path_auth, sizeof mtraw_path_auth);
+  CHECK(mtraw_seen.calls == 0);
+  CHECK(mtraw_close_code() == 0x19);
+  CHECK(moqtrun_test_count_kind(5) == 0);
+}
+
 void test_moqtrun_raw(void) {
   test_moqtrun_raw_ver_from_alpn();
   test_moqtrun_raw_duplicate_ignored();
@@ -272,4 +379,9 @@ void test_moqtrun_raw(void) {
   test_moqtrun_raw_close_codes_moqt_only();
   test_moqtrun_raw_goaway_uri_empty();
   test_moqtrun_raw_via_mux();
+  test_moqtrun_raw_admit_sees_path();
+  test_moqtrun_raw_admit_no_path();
+  test_moqtrun_raw_admit_no_authority();
+  test_moqtrun_raw_admit_empty_path();
+  test_moqtrun_raw_admit_after_policy();
 }

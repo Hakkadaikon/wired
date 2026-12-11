@@ -39,10 +39,10 @@ import Example from '../../../../components/Example.astro';
 
 ```c
 /* SETUP: 0 で受け入れ、それ以外はクローズコードで、*reason を添えて送る。 */
-static u32 admit(void* ctx, wired_wt_session* s, const moqctl_token* token,
-                 wired_span* reason) {
+static u32 admit(void* ctx, wired_wt_session* s,
+                 const wired_moqt_admit_req* rq, wired_span* reason) {
   (void)ctx, (void)s;
-  if (!token) {
+  if (!rq->token) {
     *reason = wired_span_cstr("unauthorized");
     return 0x2; /* UNAUTHORIZED */
   }
@@ -64,7 +64,8 @@ static void tap(void* ctx, wired_wt_session* s, wired_span ns,
 ```
 
 - `admit` は、クライアントの SETUP をデコードしたときに、セッションごとに 1 回、同期的に呼ばれます。
-  値を持つ最初の AUTHORIZATION TOKEN オプションを受け取ります（なければ 0）。
+  `rq->token` は、値を持つ最初の AUTHORIZATION TOKEN オプションです（なければ 0）。
+  `rq->has_path` / `rq->path` と `rq->has_authority` / `rq->authority` は、生の QUIC の SETUP に載る PATH オプションと AUTHORITY オプション（接続先のパスとホスト名）です。WebTransport ではどちらのフラグも 0 です。ハブはオプションがないだけでは拒否しないので、どちらかを必須にするアプリケーションはここで拒否します。
   受け入れるまで、そのセッションのリクエストは処理しません。
   ハブは受け入れてから自分の SETUP を送ります。拒否されたクライアントは SETUP を受け取らないので、クライアントはハブの SETUP が届くのを待ってから、リクエストを送り始められます。
   ただし、待つクライアントには時間切れが要ります。ハブが SETUP も切断も送らないと、両者がいつまでも互いを待ち続けるからです。時間切れはアプリケーションが決めます（moqt_chat のクライアントは、ハブがクライアントの SETUP を待つ時間 `CHATPEND_SETUP_MS` と同じ 5 秒で諦めます）。

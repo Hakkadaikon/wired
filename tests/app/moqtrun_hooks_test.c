@@ -55,19 +55,21 @@ static int               mthk_admit_calls;
 static wired_wt_session* mthk_admit_sess;
 static u64               mthk_admit_type;
 static usz               mthk_admit_len;
+static int               mthk_admit_uri; /* has_path + 2 * has_authority */
 
 /* Recording admission hook: answers mthk_admit_code, reason "room-full".
  * token==0 is remembered as type (u64)-1. */
 static u32 mthk_admit(
-    void*               ctx,
-    wired_wt_session*   s,
-    const moqctl_token* token,
-    wired_span*         reason) {
+    void*                       ctx,
+    wired_wt_session*           s,
+    const wired_moqt_admit_req* rq,
+    wired_span*                 reason) {
   (void)ctx;
   mthk_admit_calls++;
   mthk_admit_sess = s;
-  mthk_admit_type = token ? token->token_type : (u64)-1;
-  mthk_admit_len  = token ? token->value.n : 0;
+  mthk_admit_type = rq->token ? rq->token->token_type : (u64)-1;
+  mthk_admit_len  = rq->token ? rq->token->value.n : 0;
+  mthk_admit_uri  = rq->has_path + 2 * rq->has_authority;
   *reason         = wired_span_cstr("room-full");
   return mthk_admit_code;
 }
@@ -108,6 +110,14 @@ static void test_mthk_admit_accepts(void) {
   CHECK(mthk_setup(0, 0, 0) == ~(u64)0);
   CHECK(mthk_admit_calls == 1 && mthk_admit_type == (u64)-1);
   CHECK(moqtrun_find_by_wt(&mt_hub_shared, SESS_A)->setup_recv == 1);
+}
+
+/* PATH and AUTHORITY are raw-QUIC options: a WebTransport session's
+ * request carries neither. */
+static void test_moqtrun_admit_wt_has_no_path(void) {
+  mthk_admit_uri = -1;
+  CHECK(mthk_setup(0, 0, 0) == ~(u64)0);
+  CHECK(mthk_admit_calls == 1 && mthk_admit_uri == 0);
 }
 
 /* ===================== Object tap ===================== */
@@ -355,11 +365,11 @@ static void test_mthk_close_inside_authorize(void) {
 
 /* Admission hook closing the session itself and returning 0. */
 static u32 mthk_admit_closing(
-    void*               ctx,
-    wired_wt_session*   s,
-    const moqctl_token* token,
-    wired_span*         reason) {
-  (void)token;
+    void*                       ctx,
+    wired_wt_session*           s,
+    const wired_moqt_admit_req* rq,
+    wired_span*                 reason) {
+  (void)rq;
   (void)reason;
   mthk_admit_calls++;
   wired_moqt_close(ctx, s, 0x10, wired_span_cstr("server-busy"));
@@ -571,6 +581,7 @@ static void test_moqtrun_hooks(void) {
   test_mthk_admit_refuses_with_reason();
   test_mthk_setup_token_alias_types();
   test_mthk_admit_accepts();
+  test_moqtrun_admit_wt_has_no_path();
   test_mthk_tap_prefix_and_cap();
   test_mthk_close_any_session();
   test_mthk_close_drops_new_requests();

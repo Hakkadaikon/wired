@@ -38,14 +38,34 @@ typedef int (*wired_moqt_authorize_ns_fn)(
     const moqctl_ns*    ns,
     const moqctl_token* token);
 
+/** What the client's SETUP carried, for wired_moqt_admit_fn. Views are
+ * valid during the call only. */
+typedef struct {
+  /** First AUTHORIZATION TOKEN option carrying a value, 0 when none. */
+  const moqctl_token* token;
+  /** 1 when the SETUP carried PATH (raw QUIC only). */
+  int has_path;
+  /** Its value, already syntax-checked; may be empty. */
+  wired_span path;
+  /** 1 when the SETUP carried AUTHORITY (raw QUIC only). */
+  int has_authority;
+  /** Its value, already syntax-checked and accepted by raw_policy. */
+  wired_span authority;
+} wired_moqt_admit_req;
+
 /** Admission hook (draft-ietf-moq-transport-22 9.1.4): the hub calls it
  * once per session, synchronously, when the client's SETUP decoded, with
- * the first AUTHORIZATION TOKEN option carrying a value (0 when none;
- * token->value is a view valid during the call only). Until it admits,
- * no request of the session is handled (those sent before the SETUP wait
- * for it). Return 0 to admit; any other value is the session close code,
- * sent with *reason (a caller-owned view, empty by default; the transport
- * truncates it to WTCAPSULE_CLOSE_MESSAGE_MAX = 1024 bytes on
+ * what that SETUP carried (rq): the first AUTHORIZATION TOKEN option with
+ * a value and, on raw QUIC, the PATH and AUTHORITY options (9.1.1-2),
+ * after wired_moqt_hub.raw_policy accepted the ones present. The hub does
+ * not refuse an absent PATH or AUTHORITY itself: an application that
+ * requires either one refuses here (MOQRAW_CLOSE_INVALID_PATH /
+ * MOQRAW_CLOSE_INVALID_AUTHORITY). A WebTransport session's request has
+ * neither. Until it admits, no request of the session is handled (those
+ * sent before the SETUP wait for it). Return 0 to admit; any other value
+ * is the session close code, sent with *reason (a caller-owned view,
+ * empty by default; the transport truncates it to
+ * WTCAPSULE_CLOSE_MESSAGE_MAX = 1024 bytes on
  * WebTransport and to 48 bytes on raw QUIC) -- nothing the session sent,
  * held requests included, is handled after it. The hook may instead close
  * s itself with wired_moqt_close (any return value then refuses). With a
@@ -53,10 +73,10 @@ typedef int (*wired_moqt_authorize_ns_fn)(
  * need never send a SETUP) is closed UNAUTHORIZED at wired_moqt_on_session
  * instead. */
 typedef u32 (*wired_moqt_admit_fn)(
-    void*               ctx,
-    wired_wt_session*   s,
-    const moqctl_token* token,
-    wired_span*         reason);
+    void*                       ctx,
+    wired_wt_session*           s,
+    const wired_moqt_admit_req* rq,
+    wired_span*                 reason);
 
 /** Object tap: the hub calls it, read-only, for every whole Normal Object
  * an open (not closing) session publishes on a Subgroup stream of a track

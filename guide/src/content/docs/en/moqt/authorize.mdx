@@ -40,10 +40,10 @@ example).
 
 ```c
 /* SETUP: 0 admits; anything else is the close code, sent with *reason. */
-static u32 admit(void* ctx, wired_wt_session* s, const moqctl_token* token,
-                 wired_span* reason) {
+static u32 admit(void* ctx, wired_wt_session* s,
+                 const wired_moqt_admit_req* rq, wired_span* reason) {
   (void)ctx, (void)s;
-  if (!token) {
+  if (!rq->token) {
     *reason = wired_span_cstr("unauthorized");
     return 0x2; /* UNAUTHORIZED */
   }
@@ -65,8 +65,12 @@ static void tap(void* ctx, wired_wt_session* s, wired_span ns,
 ```
 
 - `admit` runs once per session, synchronously, when the client's SETUP
-  decodes. It sees the first AUTHORIZATION TOKEN option that carries a
-  value (0 when none). Until it admits, no request of the session is
+  decodes. `rq->token` is the first AUTHORIZATION TOKEN option that
+  carries a value (0 when none). `rq->has_path` / `rq->path` and
+  `rq->has_authority` / `rq->authority` carry the PATH and AUTHORITY
+  options of a raw-QUIC SETUP (both flags are 0 on WebTransport); the hub
+  does not refuse a missing one, so an application that requires either
+  one refuses here. Until it admits, no request of the session is
   handled, and the hub sends its own SETUP only once it admits: a refused
   client never sees one, so a client can wait for it before opening
   requests. Such a client must also give up after a while: if the hub

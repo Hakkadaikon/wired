@@ -104,10 +104,10 @@ usz chatpend_goaway_uri(
 /* --- gate/chatadmit.c --- */
 /* wired_moqt_admit_fn (ctx = the gate). */
 u32 chatadmit_session(
-    void*               ctx,
-    wired_wt_session*   s,
-    const moqctl_token* token,
-    wired_span*         reason);
+    void*                       ctx,
+    wired_wt_session*           s,
+    const wired_moqt_admit_req* rq,
+    wired_span*                 reason);
 
 /* --- gate/chatauth.c (ctx = the gate) --- */
 int chatauth_authorize_ns(

@@ -16,7 +16,8 @@ static u32 chr_admit(wired_wt_session* s, const char* path, const char* tok) {
   chr_tok = (moqctl_token){
       .alias_type = MOQCTL_TOKEN_USE_VALUE,
       .value      = wired_span_cstr(tok ? tok : "")};
-  code = chatadmit_session(&chr_t, s, tok ? &chr_tok : 0, &reason);
+  code = chatadmit_session(
+      &chr_t, s, &(wired_moqt_admit_req){.token = tok ? &chr_tok : 0}, &reason);
   wired_span_to_cstr(chr_close_why, sizeof chr_close_why, reason);
   return code;
 }
