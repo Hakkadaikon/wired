@@ -84,7 +84,7 @@ NAT の内側では、既定の経路のアドレスはプライベートアド�
 | `WIRED_ALLOWED_ORIGINS` | なし(すべての Origin を受ける) | カンマ区切りの Origin の一覧(例 `https://chat.example,https://hakkadaikon.github.io`)。ほかの Origin からの WebTransport の CONNECT には 403 を返す(draft-ietf-webtrans-http3-15 3.1) |
 | `--lobby-port N` / `WIRED_LOBBY_PORT` | なし(ロビーを開かない) | ロビー([MoQT の使い方 2.4](wire.md#24-ロビー))を待ち受ける UDP のポート。両方あるときはフラグを使う。1 から 65535 の 10 進数で `--port` と違う値でないと、使い方のエラーで終了する。0 もエラーになるので、ロビーを開かないときはフラグも環境変数も渡さない。起動時に `moqt lobby: port N` と出力する |
 | `--goaway-uri URI` / `WIRED_GOAWAY_URI` | なし(同じ URI に再接続する) | 終了時の GOAWAY に入れる New Session URI。8192 バイトまで。`moqt://` の URI も書け、フロントエンドが https の URL に直して再接続する |
-| `--public-url URL` / `WIRED_PUBLIC_URL` | なし(必須) | ブラウザーが接続する URL の scheme と authority。`https://host[:port]`(例 `https://chat.example:4433`)か `moqt://host[:port]`(例 `moqt://chat.example:4433`)で渡し、パス、クエリー、フラグメントは付けない。`moqt://` の URI は正規形(`moqt://host:port`)をログに出し、https の形(`:443` は書かない)に直して使う。NIP-98 の `u` と比べる([MoQT の使い方 2.1](wire.md#21-setup-の-authorization-token))。ないと起動しない |
+| `--public-url URL` / `WIRED_PUBLIC_URL` | なし(必須) | ブラウザーが接続する URL の scheme と authority。`https://host[:port]`(例 `https://chat.example:4433`)か `moqt://host[:port]`(例 `moqt://chat.example:4433`)で渡し、パス、クエリー、フラグメントは付けない。`moqt://` の URI は正規形(`moqt://host:port`)をログに出し、https の形(`:443` は書かない)に直して使う。NIP-98 の `u` と比べる([MoQT の使い方 2.1](wire.md#21-setup-の-authorization-token))。raw QUIC のクライアントが SETUP の AUTHORITY で名乗る `host:port` も、この値の host と port で決まる([5.5](#55-raw-quic-の参加))。ないと起動しない |
 | `--nip05-ca PATH` | `/etc/ssl/certs/ca-certificates.crt` | NIP-05 の確認で信頼する CA のバンドルの PEM。読めないときと、使えるルート証明書が 1 つもないときは起動しない |
 | `--nip05-resolver a.b.c.d:port` | `/etc/resolv.conf` の最初の `nameserver`(IPv4 か IPv6、ポート 53) | NIP-05 のドメインを引く DNS サーバー。フラグは IPv4 だけを受け付ける。既定のネームサーバーが見つからないと起動しない |
 | `--nip05-e2e-pin 127.x.x.x:port` | なし | e2e の試験専用。DNS が返したアドレスがこのアドレスと同じときだけ、確認の接続先をこのポートにする。ループバックだけを受け付け、警告をログに出す |
@@ -185,6 +185,7 @@ sequenceDiagram
 | SETUP を 5 秒以内に送らない | 理由なしで閉じる |
 | 作成 | NIP-98 のトークンに `nip05` と `wired-room` のタグがあり、署名者がリンクの `host` と同じ。ルームは「確認中」で始まり、作成者だけが入れる。NIP-05 を確かめられると開く([5.4](#54-nip-05-の確認))。3 秒以内に確かめられなければ `nip05-unverified` で終える |
 | 参加 | 開いているルームで、`host` がルームのホストと同じ。Login required のルームはトークンが要る |
+| raw QUIC の参加 | トークンなしで、開いている Open のルームにだけ入れる([5.5](#55-raw-quic-の参加)) |
 | 作成の制限 | 確認中か開いているルームは、作成者の公開鍵ごと、NIP-05 のドメインごとに 1 つ。`--room-allow` があれば、そこに載ったドメインか公開鍵だけが作れる |
 | NIP-98 の確認 | 1 回のステップで BIP-340 の検証は 8 回まで。超えたら `server-busy`。使ったトークンの id は、入室を認めたときだけ記録する |
 
@@ -244,6 +245,37 @@ moqt rooms: admitted=5 refused malformed-auth=0 ... room-full=1 id-taken=1 ... l
 | 確認中にルームが終わったとき | 次のステップで確認を打ち切り、ソケットを閉じる |
 | キャッシュ | なし。作成のたびに取りに行く |
 
+### 5.5 raw QUIC の参加
+
+ハブは WebTransport と同じ UDP のポートで、HTTP/3 を介さない raw QUIC の MoQT セッションも受ける。クライアントは TLS の ALPN で `moqt-NN` を提示する。受けるドラフトは WebTransport と同じである([MoQT の使い方 1](wire.md#1-ドラフトの選択))。コードは `server/cli/chatcfg_raw.c`、`server/gate/chatadmit_raw.c`、`server/room/chatroom_guest.c` にある。
+
+| 項目 | 内容 |
+|---|---|
+| 接続先 | `moqt://<host>:<port>/?room=<id>&host=<hex>`。クライアントは `<host>:<port>` を SETUP の AUTHORITY で、`/?room=<id>&host=<hex>` を PATH で送る |
+| authority | `--public-url` の host と port。scheme が https でも moqt でも同じで、port がなければ 443 になる。クライアントの AUTHORITY とは正規形で比べるので、host の大文字と小文字の違いは問わない |
+| 入れるルーム | 開いていて(`live`)、Login required でなく、空席があり、`host` がルームのホストと同じルーム。ルームは作れない |
+| トークン | 要らない。ハブは raw QUIC のセッションのトークンを読まない |
+| 席 | WebTransport の参加者と同じ、ルームの 4 つの席を使う |
+| ロビーのポート | raw QUIC の接続を `invalid-path` で断る |
+
+起動時に、ハブは比べる authority を出力する。
+
+```
+raw QUIC authority: chat.example:4433
+```
+
+`--public-url` の port がクライアントの接続する port と違うと、raw QUIC のクライアントはすべて INVALID_AUTHORITY(0x19)で閉じられる。別の host を名乗ったクライアントも同じである。ハブはこの比較をルームの確認より先に行うので、`moqt rooms` の行の `admitted`、`invalid-path`、`invalid-authority` はどれも進まない。上の行で値を確かめる。
+
+断るときのコードと理由は [MoQT の使い方 2.5](wire.md#25-raw-quic-のセッション) にある。ルームの確認で断った数は、`moqt rooms` の行の `invalid-path` と `invalid-authority` に入る。
+
+次のものは実装していない。
+
+- Login required のルームへの raw QUIC の参加
+- SVCB、SRV、mDNS による発見と ECH。クライアントには host と port を URI で渡す
+- 国際化ドメイン名の変換。非 ASCII の host を名乗る AUTHORITY は、設定した authority と一致しないものとして閉じる
+
+moqt の URI の扱いの全体は [draft-jennings-moq-uri の台帳](../../docs/features/draft-jennings-moq-uri.md) にある。
+
 ## 6. アーキテクチャ
 
 コードは `server/` の下で層に分かれる。層の規則は `just chat-layers`(`scripts/chat_layers.sh`)が機械検査する。検査するのは、下の表の「include してよい層」(`../` を含む include パスはそれ自体違反)、各層の `_impl.h` をその層の外から include しないこと、argv と環境変数(`argc`・`argv`・`wired_cliargs_*`・`wired_envp_*`)を読むのが `main.c` と `cli/` だけであること、`wired_moqt_hub` と `wired_srvrun_opt` を名乗るのが `srv/` と `main.c` だけであること、`room/` のコード行(コメント行は除く)が上の層の名前(`wired_moqt_*`、`moqctl_*`、`nip98*`、`nostrev*`、`wired_https*`、`wired_log_*`)を含まないこと、`server/` 直下に置ける .c と .h が `main.c` だけであることである。
@@ -288,10 +320,11 @@ SETUP 前のセッションの扱いは、`gate/chatpend.c` の表 `chatpend_rul
 |---|---|---|
 | `CHATPEND_ROOM` | 5 秒(`CHATPEND_SETUP_MS`) | `setup-timeout` で断る。集計に入る |
 | `CHATPEND_LOBBY` | 10 秒(`CHATLOBBY_MS`) | NO_ERROR で閉じる。集計に入らない |
+| `CHATPEND_RAW` | 5 秒(`CHATPEND_SETUP_MS`) | `setup-timeout` で断る。集計に入る |
 
 変更の置き場所は次のとおりである。
 
 - 新しいフラグ: `cli/` の `chatcfg_parse` に解析を足し、`srv/` が値を適用する
-- 新しい入室の規則: `room/chatroom_rules.c`
+- 新しい入室の規則: `room/chatroom_rules.c`。トークンのない参加の規則は `room/chatroom_guest.c`
 - 新しい hub のフック: `gate/` に実装し、`srv/chatsrv_hub.c` で登録する
 - 新しい周期の処理: `srv/chatsrv_step.c`

@@ -266,6 +266,61 @@ moxygen は、公開されているイメージにリレーとランナー用の
 
 取り直しの手順は `tasks/i316-moqt/README.md` にある。結果は [draft-22 の台帳](../features/draft-moq-transport-22.md)の MQ22-187、MQ22-188、MQ22-192、MQ22-233、MQ22-X06〜X13 の行と、[WebTransport over HTTP/3 の台帳](../features/draft-webtrans-http3.md)の WTH3-048 の行にある。
 
+### 2.10 moq-go と動かした moqt_chat の raw QUIC
+
+2026-12-11 に、moq-go の `cmd/interop-client`(Go、quic-go)を、ホストのループバックで `examples/moqt_chat` のハブに対して raw QUIC で動かした。ドラフトは draft-22 だけである。クライアントは `moqt://` の URI を 1 つ受け取り、ALPN `moqt-22` で接続し、サーバーの証明書を検証する。
+
+| 項目 | 内容 |
+|---|---|
+| 上流 | [floatdrop/moq-go](https://github.com/floatdrop/moq-go) の `05582430d69fc353c5199afa5f5f1c0e109272ca` |
+| 上流のままのバイナリ | sha256 `81e963a5786e7b3a84dcc28f49e6361ca7736d6a6b492b9fec1db6da395236dc`。PATH のない SETUP の場合にだけ使った |
+| パッチを当てたバイナリ | sha256 `9a14edf975d4ac52853394d698b2341d862650cbcdcb0a364028534c8728cd57`。上流に下の 9 つのパッチを当てた、ローカルのビルドである。パッチもバイナリも公開していない |
+| ハブ | `wired_server --public-url moqt://localhost:14837`。証明書は、その実行のために作った CA が署名したリーフ(SAN は `localhost` と `127.0.0.1`)。起動時に `raw QUIC authority: localhost:14837` と出力した |
+| クライアント | `interop-client -r <URI> -v -tls-ca <CA> -t setup-only [-no-authority]`、上流のバイナリは `SSL_CERT_FILE=<CA> interop-client.upstream -r <URI> -v -t setup-only`。どの接続でも TLS の検証は有効である |
+| シナリオ | `examples/moqt_chat/e2e/scenarios/s37-raw-quic-join.mjs`([e2e テスト 2.6](../../examples/moqt_chat/e2e.md#26-raw-quic-のクライアント)) |
+| キャプチャー | クライアントが接続するポート 14837 にユーザー空間の UDP の中継を置き、すべてのデータグラムをハブへ渡しながら pcap に書いた。tshark 4.2.2 がハブの `--keylog` で復号した |
+
+パッチは `git format-patch` のファイルで、sha256 はそのファイルのものである。
+
+| パッチ | 件名 | sha256 |
+|---|---|---|
+| 0001 | fix(dial): send PATH with an empty value when the moqt URI has no path | `399601e40f604dffd212e3cde80911cea4da20afea0be06eba08c66ef45209bd` |
+| 0002 | feat(interop-client): -tls-ca makes a PEM file the only trusted roots | `607db726b904e9ba25aaac2b903140ea804cdfd1b2ee20243909ac07beced94e` |
+| 0003 | feat(dial): verify the server against the moqt URI, with no way to switch it off | `48b304efac4cf764992590c258667e42f75f193fb46f98379ee53df77dd9c277` |
+| 0004 | fix(uri): refuse a moqt URI that has no canonical form before dialing | `c96c4853320ea2b47a4817cdcaf939f5635781a2db55edee43a653e1439021ea` |
+| 0005 | test(dial): a server SETUP with AUTHORITY or PATH closes the session | `5daf0ae2ba84287479a80c75cf8fbae878f6894f5b375739d232a0e2536ec880` |
+| 0006 | feat(interop-client): subscribe-one prints the first Object of a track | `4c6ff3ef54dc35e7eb5522eb6c49fcc505adf8b6d70de3574ff4c179a409255a` |
+| 0007 | feat(interop-client): -no-authority leaves AUTHORITY out of the SETUP | `f082ff7b58a94d8890be7a847e4752e3e0b6d1255dfee7341c9831a01ed71f2a` |
+| 0008 | test: pin transport choice, no fallback, default port and datagrams | `f5a75d8bc9774ab3be163c549dadd12cf1dea3f74474a880e0c41d76190d1240` |
+| 0009 | test: cover the refusals before a dial and what subscribe-one passes over | `4fc3b834cc2f75705d129aa6cb1f24955def35584bdde54769ee65c92c951b08` |
+
+0005、0008、0009 はテストだけを足す。0007 の `-no-authority` は試験専用で、それで取った SETUP は上流の moq-go が送るものではない。
+
+次の 12 の場合は、どれも想定どおりに終わった。場合ごとに、クライアントの出力と、ハブの `moqt rooms` の行の数の動きが一致した。拒否では、該当する数だけが進み、ほかの数は進まなかった。
+
+| 場合 | クライアントの結果 | ハブ |
+|---|---|---|
+| join(Open のルームのリンク) | 終了コード 0、`ok 1 - setup-only` | `admitted` が 1 進む。ハブの SETUP を単方向ストリームで送った |
+| upper(host を `LOCALHOST` にした URI) | 終了コード 0。AUTHORITY は `LOCALHOST:14837`、SNI は `localhost` | `admitted` が 1 進む |
+| subscribe-chat(ホストのチャットの Track) | 終了コード 0、598 バイトの Object を 1 つ受けた | `admitted` が 1 進む。ストリームは Subgroup のヘッダーから始まり、その後にチャットのイベントの JSON が続いた |
+| subscribe-audio(ホストの音声の Track) | 終了コード 0、63 バイトの Object を 1 つ受けた | `admitted` が 1 進む。ストリームは Subgroup のヘッダーから始まった |
+| no-authority(AUTHORITY のない SETUP) | 終了コード 1、`peer closed with code 0x19: invalid-authority` | `invalid-authority` が進む |
+| auth-room(Login required のルーム) | 終了コード 1、`peer closed with code 0x8: invalid-path` | `invalid-path` が進む |
+| unknown-room(ないルーム) | 終了コード 1、0x8 `invalid-path` | `invalid-path` が進む |
+| no-path(PATH のない SETUP、上流のバイナリ) | 終了コード 1、0x8 `invalid-path` | `invalid-path` が進む |
+| empty-path(空の PATH) | 終了コード 1、0x8 `invalid-path` | `invalid-path` が進む |
+| other-authority(`moqt://127.0.0.1:14837`) | 終了コード 1、0x19、理由は空。SNI は送らなかった | `admitted`、`invalid-path`、`invalid-authority` のどれも進まない |
+| full-room(4 人がいる Open のルーム) | 終了コード 1、0x8 `invalid-path`。SETUP は join と同じバイト列だった | `invalid-path` が進む |
+| wrong-name(SAN が `other.test` だけのリーフを出す別のハブ) | `moqt://localhost` の URI では終了コード 1 で、接続できなかった。`moqt://127.0.0.1` の URI では終了コード 1、`CRYPTO_ERROR 0x12a (local): uri: no subjectAltName of the certificate matches` | `localhost` の URI では、ハブが unrecognized_name(アラート 112)でハンドシェイクを終えた。どちらの URI でも SETUP もセッションもなかった |
+
+ClientHello の ALPN と SNI、場合ごとのクライアントの SETUP、ハブの SETUP は、復号したキャプチャーから `tests/moqgo_golden.h` に固定した。値の出どころはそのファイルの先頭のコメントにある。固定したバイト列を使うテストは [draft-jennings-moq-uri の台帳](../features/draft-jennings-moq-uri.md) の各行にある。
+
+この実行が示していないことは次のとおりである。
+
+- クライアントが証明書の名前の不一致で接続を拒むところを実際の接続で見たのは、IP リテラルの URI の場合だけである。DNS 名が合わない場合は、ハブが先にハンドシェイクを終えた。
+- raw QUIC のメンバーへのデータグラムの Object の中継は、相手のクライアントで確かめていない。`interop-client` の `subscribe-one` は Subgroup のストリームの Object だけを読むので、この実行ではホストの音声をストリームで送らせた。
+- draft-18、19、23 の raw QUIC と、形の不正な PATH と AUTHORITY は、プロセス内のテストだけで確かめている。この 3 つのドラフトを raw QUIC で moqt_chat に接続した第三者のクライアントはない。
+
 ## 3. QUIC のテストケース(サーバー: wired、クライアント: quic-go)
 
 ほかのクライアントで結果が違う場合は備考に書く。
@@ -511,3 +566,4 @@ mvfst は、クライアントのイメージを取得できず、2026-11-17 の
 - psk_ke だけを挙げる ClientHello と、signature_algorithms のない再開の ClientHello は、送るクライアントが手元になく、単体テストだけである(2.6)。
 - サードパーティのクライアントから受けたカプセルは WT_CLOSE_SESSION だけである。ブラウザーの WebTransport クライアントからのカプセルは試していない(2.8)。
 - MoQT の SSTS は、SSTS を送るクライアントが moqtail のブラウザーのプレイヤーしかなく、第三者の相手と動かしていない。ピアからの WT_DRAIN_SESSION と、moxygen のクライアントとの実行もない(2.9)。
+- moqt_chat の raw QUIC を第三者のクライアントと動かしたのは draft-22 だけである。raw QUIC のメンバーへのデータグラムの中継と、DNS 名の合わない証明書をクライアントが拒むところも、実際の接続では確かめていない(2.10)。

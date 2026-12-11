@@ -1537,4 +1537,4 @@ draft-22 のリレーの範囲内ですが、まだ実装していない項目�
 - (SS7.5) 下流のフィルターを集約して上流へ伝えること(SHOULD): 上流の SUBSCRIBE はフィルターを運びません(MQ22-228)。実装していません。
 - (SS9.9) ハブの上流の購読についての、購読者側の PUBLISH_DONE のタイマーと、遅れたストリームへの STOP_SENDING(SHOULD): 実装していません。
 - リレーどうしの連携(draft-22 の §7 の「coordinated relay set」の概念): これは単一のハブで、リレーの連合ではありません。
-- ホストの解決の詳細(DNS A/AAAA、SVCB/HTTPS RR、既定のポート 443)と、クエリー部分を範囲から除く規則: 下の WebTransport/HTTP 層に完全に任せていて、MOQT 層の振る舞いではありません。
+- ホストの解決の詳細(DNS A/AAAA、SVCB/HTTPS RR)と、クエリー部分を範囲から除く規則: 下の WebTransport/HTTP 層に完全に任せていて、MOQT 層の振る舞いではありません。既定のポート 443 は、raw QUIC の AUTHORITY を比べるときに、ポートのない authority の正規形へ補います([draft-jennings-moq-uri の台帳](draft-jennings-moq-uri.md) の MQURI-019)。

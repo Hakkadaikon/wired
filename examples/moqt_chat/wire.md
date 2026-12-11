@@ -16,6 +16,7 @@
 | 側 | 動作 |
 |---|---|
 | サーバー | `wired_moqt_wt_protocols` の `moqt-23 moqt-22 moqt-19 moqt-18` を `opt.run.wt_protocols` で提示する |
+| サーバー(raw QUIC) | TLS の ALPN で同じ 4 つを受ける(`chatsrv_raw_alpns`)。セッションの扱いは 2.5 節 |
 | クライアント | `new WebTransport(...)` に `protocols: ["moqt-23"]` を渡す |
 | クライアントの拒否 | `wt.protocol` が `moqt-23` でなければ `connect` を `hub did not negotiate moqt-23` で拒否し、画面に "Could not connect" を出す |
 
@@ -84,6 +85,8 @@ Nostr でログインしたクライアントは、接続のたびに NIP-98 の
 
 ルームの終わりは GOAWAY でもドレインでもなく、この直接の close で伝える。GOAWAY やドレインを受けたクライアントは再接続するからである。
 
+raw QUIC のセッションの参加を断るときのコードと理由は 2.5 節にある。
+
 ### 2.3 ルームへの閉じ込め
 
 ハブはセッションを、入ったルームの名前空間 `wired/moqt_chat/<room>/...` の中に閉じ込める(`server/gate/chatauth.c`)。どの許可の判定も、まずそのセッションが作成中か開いているルームの今のメンバーかを確かめ、ルーム ID はそのメンバーの記録から取る。
@@ -131,6 +134,43 @@ Nostr でログインしたクライアントは、接続のたびに NIP-98 の
 | `created_at` | ルームの数か人数が最後に変わったときのハブの時計(UNIX 時刻の秒)。イベントはそのとき作られるので、セッションに届けた時刻ではない |
 | `rooms` のタグ | 確認中か開いているルームの数と、ルームの上限 3。どちらも 10 進の文字列 |
 | `people` のタグ | それらのルームの人数の合計と、人数の上限 12(4 人 × 3 ルーム) |
+
+### 2.5 raw QUIC のセッション
+
+raw QUIC のセッションには CONNECT がない。クライアントは接続先を SETUP の 2 つの Option で送る(draft-ietf-moq-transport-22 9.1.1、9.1.2)。ハブが比べる値と入れるルームの条件は [サーバー 5.5](server.md#55-raw-quic-の参加) にある。
+
+| Option | 値 | ハブの扱い |
+|---|---|---|
+| AUTHORITY(Type 0x05) | `<host>:<port>` | `--public-url` の authority と正規形で比べる |
+| PATH(Type 0x01) | `/?room=<id>&host=<hex>` | クエリーを CONNECT の `:path` と同じ読み方で読む(`chatpend_query`)。キーの順序は問わず、余分なキーは無視し、`%XX` は戻さない。`room` は 22 文字の base64url、`host` は 64 桁の小文字の hex でなければならない |
+| AUTHORIZATION TOKEN(Type 0x03) | — | 読まない。raw QUIC のセッションは身元を示さない参加者として扱う |
+
+ハブは入室を認めてから自分の SETUP を送る。ハブの SETUP は AUTHORITY も PATH も持たない。
+
+ハブ(`server/gate/chatadmit_raw.c`、`server/gate/chatpend.c`)は次のように断る。コードは QUIC の接続を閉じるときのアプリケーションのエラーコードである。
+
+| 場合 | コード | 理由 |
+|---|---|---|
+| SETUP に AUTHORITY がない | INVALID_AUTHORITY 0x19 | `invalid-authority` |
+| PATH がない、PATH が空、クエリーが上の形でない | INVALID_PATH 0x8 | `invalid-path` |
+| ルームがない、終わった、まだ開いていない、Login required である、満員である、`host` がルームのホストと違う | INVALID_PATH 0x8 | `invalid-path` |
+| ロビーのポートへの接続 | INVALID_PATH 0x8 | `invalid-path` |
+| SETUP を 5 秒以内に送らない | UNAUTHORIZED 0x2 | (空) |
+| SETUP を待つセッションの記録に空きがない | UNAUTHORIZED 0x2 | `server-busy` |
+
+PATH とルームによる拒否は、どれも同じコードと同じ理由にしている。raw QUIC のクライアントは身元を示さないので、入れないルームについて、あるかどうかも含めて何も伝えない。PATH によらない拒否(AUTHORITY、時間切れ、混雑)は、それぞれのコードのままである。AUTHORITY がないときは、PATH を見る前に断る。
+
+次の 3 つは、SDK のハブがこの判定より前に閉じる。
+
+| 場合 | コード |
+|---|---|
+| AUTHORITY が `--public-url` の authority と一致しない(別の host、別の port、正規形を作れない値)。理由は空 | INVALID_AUTHORITY 0x19 |
+| AUTHORITY か PATH が RFC 3986 の形でない | MALFORMED_AUTHORITY 0x1A、MALFORMED_PATH 0x9 |
+| SETUP が PATH か AUTHORITY を繰り返す | PROTOCOL_VIOLATION 0x3 |
+
+ハブが raw QUIC のメンバーへ開く単方向ストリームは、WebTransport のストリームの合図を持たず、ハブのバイト列から始まる(`chatlive_prefix`)。データグラムにも Quarter Stream ID を付けない。
+
+要件とテストの対応は [draft-jennings-moq-uri の台帳](../../docs/features/draft-jennings-moq-uri.md) にある。
 
 ## 3. 名前空間の発見(4.1〜4.2)
 

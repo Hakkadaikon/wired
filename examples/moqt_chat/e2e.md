@@ -77,6 +77,22 @@ E2E_RNNOISE=1 just e2e-stability s9-survivor-hears-rejoin
 既定のルームはハブの寿命(5 時間)で終わる。長時間のシナリオ(s6、s11、s13)は `--room-lifetime 86400` を渡す。
 
 `run-prod-conncheck.mjs` と `run-prod-screenshare-check.mjs` は運用中のハブにルームを作れないので、`--page-url` にルームのリンク(`?room=<id>&host=<hex>`)を渡す。
+
+### 2.6 raw QUIC のクライアント
+
+`s37-raw-quic-join` は、moq-go の `interop-client` のバイナリを 2 つの環境変数で受け取る。どちらかがないと、`s37: skipped, WIRED_E2E_MOQGO[_UPSTREAM] not set` と 1 行出して、何も確かめずに終了コード 0 で終わる。
+
+| 環境変数 | 渡すもの |
+|---|---|
+| `WIRED_E2E_MOQGO` | ローカルでパッチを当てた `interop-client`。パッチの一覧は [相互運用性テストの結果 2.10](../../docs/verification/interop.md#210-moq-go-と動かした-moqt_chat-の-raw-quic) にある |
+| `WIRED_E2E_MOQGO_UPSTREAM` | 上流のままの `interop-client`。PATH のない SETUP を送る場合にだけ使う |
+
+```sh
+WIRED_E2E_MOQGO=<interop-client> WIRED_E2E_MOQGO_UPSTREAM=<上流の interop-client> \
+  just e2e-stability s37-raw-quic-join
+```
+
+ブラウザーとクライアントは `WIRED_E2E_PORT` に接続する。証明書の名前が合わないハブは `WIRED_E2E_PORT` + 1 で待ち受ける。
 ## 3. 安定性のシナリオ
 
 `just e2e-stability <id>` で実行する。
@@ -121,6 +137,7 @@ E2E_RNNOISE=1 just e2e-stability s9-survivor-hears-rejoin
 | `s34-voice-uplink-cap` | 上りが狭いときに音声が届くかを測る。user1 がカメラとマイクで送り、user1 の上りを `--cap-bps`(既定 300 kbps。偽のカメラは 450 kbps ほどしか出さず、800 kbps では詰まらない)、待ち行列 `--queue-ms`(既定 100 ms)に絞る。10 秒待ってから 30 秒の間、user2 が受けた user1 の音声のフレームの数を 1 秒ごとに数え、user1 の WebTransport の `getStats()`、カメラの目標のビットレート、ストリームのリセット、帯域の制限による破棄を 1 秒ごとに `report.json` に書く。user1 が送った音声の 90 % 以上が届き、カメラの目標が制限より 60 kbps 以上低いときに合格にする |
 | `s35-camera-background` | カメラの背景の処理がページのメインスレッドを塞がないかを測る。user1 がカメラ、画像の背景、マイクで送り、user2 が見る。user1 のページに 20 ms の `setInterval` を仕込む。user2 のタイルが画像の青になってから 10 秒待ち、30 秒の間を 10 秒ずつに分けて、user1 の `setInterval` が呼ばれた回数、最も遅れた呼び出しの遅れ、user1 が `sendOpusFrame` に渡した音声のフレームの数を数える。10 秒ごとに呼び出しが 450 回以上、最も遅れた呼び出しの遅れが 50 ms 未満、音声が 475 フレーム以上で、user2 がその間に user1 のカメラを 30 フレーム以上描いたときに合格にする。背景の処理をメインスレッドで行うと 10 秒あたり 43〜46 回、遅れ 226〜261 ms、音声 21〜23 フレームで、Worker に移すと 500 回、4〜10 ms、500 フレームだった |
 | `s36-moqt-relay-link` | moqt:// の `relay` を持つ招待のリンクで参加できるかを確かめる。user1 がハーネスの https の URL でルームを作り、共有のリンクを読む。user2 はそのリンクだけを開く(保存した URL は https のまま)。リンクに `relay=moqt%3A%2F%2F` があり、user2 の "Server URL" が `moqt://localhost:<ポート>`、"Relay:" の表示が `localhost:<ポート>` で、参加したあと 2 人が互いを参加者の一覧に見たときに合格にする |
+| `s37-raw-quic-join` | ブラウザーでない MoQT のクライアント(moq-go の `interop-client`)が、WebTransport を使わずに `moqt://` の URI で raw QUIC の参加者として入る。ハブは実行ごとに作る CA が署名した証明書と `--public-url moqt://localhost:<ポート>` で起動し、クライアントは証明書を検証する。Open のルームへの参加(host を大文字にした URI を含む)、ホストのチャットと音声の購読、拒否の各場合(Login required のルーム、ないルーム、満員のルーム、PATH のない SETUP、空の PATH、AUTHORITY のない SETUP、別の host の URI)、証明書の名前が合わないハブへの接続を順に確かめる。場合ごとに、クライアントの出力と、ハブの `moqt rooms` の行の数の動きを照らす。クライアントのバイナリを 2 つ渡す(2.6) |
 
 ハブが SETUP の時点でセッションを閉じたとき(`room-full`、`no-such-room`、`no-room-slots`)に Chrome 146 のレンダラーが SEGV で落ちる問題は、ハブが入室を決めるまで自分の SETUP を送らず、クライアントがハブの SETUP を待ってからリクエストを開くことで直した。いま残る失敗は Chrome のブラウザープロセスの起動の失敗で、ハーネスは 1 回だけ起動をやり直す(`stabilityClient.mjs` の `launchChrome`)。
 
