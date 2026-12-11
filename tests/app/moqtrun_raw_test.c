@@ -230,6 +230,75 @@ static void test_moqtrun_raw_goaway_uri_empty(void) {
   CHECK(g.n == u.n && !ct_diffn(g.p, uri, u.n));
 }
 
+/* -22 9.2: the per-session GOAWAY obeys the same rule as the hub-wide one
+ * -- on a raw session the New Session URI is empty, whatever the
+ * application passed. */
+static void test_moqtrun_raw_goaway_session_uri_empty(void) {
+  wired_span u = wired_span_cstr("https://next.example/?room=a");
+  mtraw_join("moqt-22");
+  CHECK(wired_moqt_goaway_session(&mtraw_hub, SESS_A, u, 2000) == 1);
+  CHECK(mtraw_goaway_uri(&mtraw_hub.peers[0]).n == 0);
+}
+
+/* -22/-23 9.1.1-2 "It MUST NOT be used by the server": the SETUP the hub
+ * sends on a raw session decodes with neither PATH nor AUTHORITY. */
+static void test_moqtrun_raw_hub_setup_has_no_uri_options(void) {
+  static const char* const alpns[] = {"moqt-22", "moqt-23"};
+  for (usz i = 0; i < sizeof alpns / sizeof alpns[0]; i++) {
+    usz          off = 0, boff = 0;
+    u64          type = 0;
+    wired_span   body = {0, 0};
+    moqctl_setup m    = {.has_path = 1, .has_authority = 1};
+    mtraw_join(alpns[i]);
+    const moqtrun_test_call* c   = moqtrun_test_last_kind(5);
+    int                      ver = mtraw_hub.peers[0].ver;
+    CHECK(moqtrun_test_count_kind(5) == 1);
+    CHECK(
+        moqctl_peek_type_v(
+            ver, wired_span_of(c->payload, c->payload_len), &off, &type,
+            &body) == MOQCTL_OK);
+    CHECK(type == MOQCTL_T_SETUP);
+    CHECK(moqctl_setup_take_v(ver, body, &boff, &m) == MOQCTL_OK);
+    CHECK(boff == body.n);
+    CHECK(m.has_path == 0 && m.has_authority == 0);
+  }
+}
+
+/* The close code after SESS_A joins a fresh draft-23 hub over raw QUIC
+ * under the two policy hooks (0: none) and sends SETUP with opts. */
+static u64 mtraw_d23_code(
+    int (*path)(void*, wired_span),
+    int (*auth)(void*, wired_span),
+    const u8* opts,
+    usz       n) {
+  moqtrun_test_reset();
+  wired_moqt_init(&mtraw_hub, moqtrun_test_io());
+  mtraw_hub.raw_policy.accept_path      = path;
+  mtraw_hub.raw_policy.accept_authority = auth;
+  wired_moqt_on_session_raw(&mtraw_hub, SESS_A, moqtrun_test_proto("moqt-23"));
+  mtraw_setup(opts, n);
+  return mtraw_close_code();
+}
+
+/* -23 9.1.1-2 read word for word like -22's: under ALPN "moqt-23" the
+ * same SETUPs are accepted, or closed INVALID_PATH (0x8), MALFORMED_PATH
+ * (0x9), INVALID_AUTHORITY (0x19), MALFORMED_AUTHORITY (0x1A). */
+static void test_moqtrun_raw_d23_same_verdicts(void) {
+  static const u8 bad_path[] = {0x01, 0x03, 'm', 'o', 'q'};
+  static const u8 bad_auth[] = {0x05, 0x04, ':', '4', '4', '3'};
+  const u8*       ok         = mtraw_path_auth;
+  usz             ok_n       = sizeof mtraw_path_auth;
+  CHECK(mtraw_d23_code(0, 0, ok, ok_n) == ~(u64)0);
+  CHECK(moqtrun_test_count_kind(11) == 0);
+  CHECK(mtraw_hub.peers[0].ver == MOQVER_D23 && mtraw_hub.peers[0].raw == 1);
+  CHECK(moqsess_established(&mtraw_hub.peers[0].sess));
+  CHECK(mtraw_d23_code(mtraw_refuse, 0, ok, ok_n) == 0x8);
+  CHECK(!moqsess_established(&mtraw_hub.peers[0].sess));
+  CHECK(mtraw_d23_code(0, 0, bad_path, sizeof bad_path) == 0x9);
+  CHECK(mtraw_d23_code(0, mtraw_refuse, ok, ok_n) == 0x19);
+  CHECK(mtraw_d23_code(0, 0, bad_auth, sizeof bad_auth) == 0x1A);
+}
+
 static wired_wt_session mtraw_sess;
 
 /* The hub over moqrawio's mux (moqraw_test.c's recorder backend): a raw
@@ -275,6 +344,17 @@ static struct mtraw_seen_s {
   char authority[32];
 } mtraw_seen;
 
+/* The hub's SETUPs on the wire: uni-stream opens whose first bytes are the
+ * SETUP Type 0x2F00 (AF 00), as test_moqtrun_raw_ver_from_alpn reads it.
+ * Every uni-stream open of these scenarios must be one. */
+static usz mtraw_hub_setups(void) {
+  const moqtrun_test_call* c = moqtrun_test_last_kind(5);
+  usz                      n = moqtrun_test_count_kind(5);
+  CHECK(!c || (c->payload_len >= 2 && c->payload[0] == 0xAF));
+  CHECK(!c || c->payload[1] == 0x00);
+  return n;
+}
+
 static u32 mtraw_admit(
     void*                       ctx,
     wired_wt_session*           s,
@@ -288,7 +368,7 @@ static u32 mtraw_admit(
   mtraw_seen.has_authority = rq->has_authority;
   mtraw_seen.has_token     = rq->token != 0;
   mtraw_seen.path_n        = rq->path.n;
-  mtraw_seen.hub_setups    = moqtrun_test_count_kind(5);
+  mtraw_seen.hub_setups    = mtraw_hub_setups();
   wired_span_to_cstr(mtraw_seen.path, sizeof mtraw_seen.path, rq->path);
   wired_span_to_cstr(
       mtraw_seen.authority, sizeof mtraw_seen.authority, rq->authority);
@@ -324,7 +404,7 @@ static void test_moqtrun_raw_admit_sees_path(void) {
   CHECK(
       wired_span_eq_cstr(wired_span_cstr(mtraw_seen.authority), "relay:4443"));
   CHECK(mtraw_seen.hub_setups == 0);
-  CHECK(moqtrun_test_count_kind(5) == 1);
+  CHECK(mtraw_hub_setups() == 1);
   CHECK(moqtrun_test_count_kind(11) == 0);
 }
 
@@ -337,7 +417,7 @@ static void test_moqtrun_raw_admit_no_path(void) {
   CHECK(mtraw_seen.calls == 1 && mtraw_seen.has_path == 0);
   CHECK(mtraw_seen.has_authority == 1);
   CHECK(mtraw_close_code() == 0x8);
-  CHECK(moqtrun_test_count_kind(5) == 0);
+  CHECK(mtraw_hub_setups() == 0);
 }
 
 /* PATH only, under a policy refusing every AUTHORITY: the policy is not
@@ -348,7 +428,7 @@ static void test_moqtrun_raw_admit_no_authority(void) {
   CHECK(mtraw_seen.calls == 1 && mtraw_seen.has_authority == 0);
   CHECK(mtraw_seen.has_path == 1 && mtraw_seen.path_n == 1);
   CHECK(mtraw_close_code() == 0x19);
-  CHECK(moqtrun_test_count_kind(5) == 0);
+  CHECK(mtraw_hub_setups() == 0);
 }
 
 /* A PATH option with a zero-length value is present, and empty. */
@@ -357,6 +437,7 @@ static void test_moqtrun_raw_admit_empty_path(void) {
   mtraw_admit_run(0, 0, opts, sizeof opts);
   CHECK(mtraw_seen.calls == 1);
   CHECK(mtraw_seen.has_path == 1 && mtraw_seen.path_n == 0);
+  CHECK(moqtrun_test_count_kind(11) == 0); /* no close */
 }
 
 /* The policy judges first: an AUTHORITY it refuses never reaches the hook. */
@@ -364,7 +445,7 @@ static void test_moqtrun_raw_admit_after_policy(void) {
   mtraw_admit_run(0, mtraw_refuse, mtraw_path_auth, sizeof mtraw_path_auth);
   CHECK(mtraw_seen.calls == 0);
   CHECK(mtraw_close_code() == 0x19);
-  CHECK(moqtrun_test_count_kind(5) == 0);
+  CHECK(mtraw_hub_setups() == 0);
 }
 
 void test_moqtrun_raw(void) {
@@ -378,6 +459,9 @@ void test_moqtrun_raw(void) {
   test_moqtrun_raw_full_hub_no_close_io();
   test_moqtrun_raw_close_codes_moqt_only();
   test_moqtrun_raw_goaway_uri_empty();
+  test_moqtrun_raw_goaway_session_uri_empty();
+  test_moqtrun_raw_hub_setup_has_no_uri_options();
+  test_moqtrun_raw_d23_same_verdicts();
   test_moqtrun_raw_via_mux();
   test_moqtrun_raw_admit_sees_path();
   test_moqtrun_raw_admit_no_path();

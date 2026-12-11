@@ -45,7 +45,8 @@ typedef struct {
   const moqctl_token* token;
   /** 1 when the SETUP carried PATH (raw QUIC only). */
   int has_path;
-  /** Its value, already syntax-checked; may be empty. */
+  /** Its value, already syntax-checked and accepted by raw_policy; may be
+   * empty. */
   wired_span path;
   /** 1 when the SETUP carried AUTHORITY (raw QUIC only). */
   int has_authority;

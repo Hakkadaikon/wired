@@ -72,8 +72,9 @@ static int moqtrun_admit_close(
 }
 
 /* draft-22 9.1.4: the server judges the SETUP's AUTHORIZATION TOKEN and,
- * on raw QUIC, its PATH and AUTHORITY, present or not (hub->admit); a
- * refusal closes p with the app's code and reason. 1 when refused. */
+ * on raw QUIC, its PATH and AUTHORITY (9.1.1-2), present or not
+ * (hub->admit); a refusal closes p with the app's code and reason. 1 when
+ * refused. */
 int moqtrun_admit_refused(
     wired_moqt_hub* hub, wired_moqtrun_peer* p, const moqctl_setup* m) {
   wired_span           reason = wired_span_of(0, 0);

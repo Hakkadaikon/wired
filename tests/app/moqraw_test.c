@@ -116,6 +116,65 @@ static void test_moqraw_unknown(void) {
   CHECK(moqraw_setup_verdict(0, &m, 0) == 0);
 }
 
+/* Accepts only the value spelled by the cstring at ctx. */
+static int mqrw_only(void* ctx, wired_span v) {
+  return wired_span_eq_cstr(v, (const char*)ctx);
+}
+
+/* The verdict on a raw SETUP body decoded from opts, under pol. */
+static u32 mqrw_body(const u8* opts, usz n, moqraw_policy pol) {
+  usz          at = 0;
+  moqctl_setup m  = {0};
+  CHECK(moqctl_setup_take(wired_span_of(opts, n), &at, &m) == MOQCTL_OK);
+  return moqraw_setup_verdict(1, &m, &pol);
+}
+
+/* -22 9.1 "Senders MUST NOT repeat the same Option Type": a client that
+ * does anyway is judged on the last PATH and the last AUTHORITY -- both
+ * the syntax check (9.1.2) and the hook (9.1.1) see that one only. */
+static void test_moqraw_repeat_last_wins(void) {
+  static const u8 path_bad_last[]  = {0x01, 0x02, '/', 'a', 0x00, 0x08, 'b',
+                                      'a',  'd',  ' ', 'p', 'a',  't',  'h'};
+  static const u8 path_good_last[] = {0x01, 0x08, 'b', 'a',  'd',  ' ', 'p',
+                                      'a',  't',  'h', 0x00, 0x02, '/', 'a'};
+  static const u8 auth_bad_last[]  = {0x05, 0x07, 'r', 'e',  'l',  'a',
+                                      'y',  ':',  '1', 0x00, 0x07, 'o',
+                                      't',  'h',  'e', 'r',  ':',  '1'};
+  static const u8 auth_good_last[] = {0x05, 0x07, 'o', 't',  'h',  'e',
+                                      'r',  ':',  '1', 0x00, 0x07, 'r',
+                                      'e',  'l',  'a', 'y',  ':',  '1'};
+  moqraw_policy   path             = {mqrw_only, 0, "/a"};
+  moqraw_policy   auth             = {0, mqrw_only, "relay:1"};
+  CHECK(
+      mqrw_body(path_bad_last, sizeof path_bad_last, path) ==
+      MOQRAW_CLOSE_MALFORMED_PATH);
+  CHECK(mqrw_body(path_good_last, sizeof path_good_last, path) == 0);
+  CHECK(
+      mqrw_body(auth_bad_last, sizeof auth_bad_last, auth) ==
+      MOQRAW_CLOSE_INVALID_AUTHORITY);
+  CHECK(mqrw_body(auth_good_last, sizeof auth_good_last, auth) == 0);
+}
+
+/* -22 9.1.1 closes on an AUTHORITY that "is received"; one that is absent
+ * is not put to the hook, even a hook that refuses everything. */
+static void test_moqraw_no_authority_accepted(void) {
+  int           n   = 0;
+  moqraw_policy pol = {0, mqrw_refuse, &n};
+  CHECK(mqrw_pol("/", 0, pol) == 0);
+  CHECK(mqrw_pol(0, 0, pol) == 0);
+  CHECK(n == 0);
+}
+
+/* A SETUP wrong in both options closes on the PATH code (-22 9.1.2 before
+ * 9.1.1), and the AUTHORITY hook is not asked. */
+static void test_moqraw_path_code_first(void) {
+  int           n   = 0;
+  moqraw_policy pol = {mqrw_refuse, mqrw_refuse, &n};
+  CHECK(mqrw_v(1, "moq", ":443") == MOQRAW_CLOSE_MALFORMED_PATH);
+  CHECK(mqrw_pol("/", "h", pol) == MOQRAW_CLOSE_INVALID_PATH);
+  CHECK(n == 1);
+}
+
 /* ---- io mux over a recorder backend ---- */
 
 static int mqrw_is_raw;
@@ -223,6 +282,9 @@ void test_moqraw(void) {
   test_moqraw_wt();
   test_moqraw_hook();
   test_moqraw_unknown();
+  test_moqraw_repeat_last_wins();
+  test_moqraw_no_authority_accepted();
+  test_moqraw_path_code_first();
   test_moqrawio_prefix();
   test_moqrawio_bidi_raw();
   test_moqrawio_budget();
