@@ -14,6 +14,12 @@ usz chatroom_free_slot(const chatroom_table* t);
 /* The index of r's member whose token key is pk, CHATROOM_PEOPLE if none. */
 usz chatroom_key_index(const chatroom* r, wired_span pk);
 
+/* --- room/chatroom_rules.c --- */
+/* The non-free room named id, 0 when none. */
+const chatroom* chatroom_find(const chatroom_table* t, wired_span id);
+/* Whether w may join the existing room r. */
+chatroom_reason chatroom_join_rule(const chatroom* r, const chatroom_who* w);
+
 /* --- room/chatroom_enter.c --- */
 /* Closes every member with why's reason, then frees the slot. */
 void chatroom_end(chatroom_table* t, chatroom* r, chatroom_end_why why);

@@ -17,7 +17,9 @@ static const char* const chatroom_tokens[CHATROOM_R_N] = {
     "room-ended",
     "server-busy",
     "replaced",
-    ""};
+    "",
+    "invalid-path",
+    "invalid-authority"};
 
 static const u8 chatroom_codes[CHATROOM_R_N] = {
     0,
@@ -32,7 +34,9 @@ static const u8 chatroom_codes[CHATROOM_R_N] = {
     CHATROOM_NO_ERROR,
     CHATROOM_UNAUTHORIZED,
     CHATROOM_NO_ERROR,
-    CHATROOM_UNAUTHORIZED};
+    CHATROOM_UNAUTHORIZED,
+    CHATROOM_INVALID_PATH,
+    CHATROOM_INVALID_AUTHORITY};
 
 wired_span chatroom_reason_token(chatroom_reason r) {
   return wired_span_cstr(chatroom_tokens[r]);

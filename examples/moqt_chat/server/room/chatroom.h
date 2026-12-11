@@ -5,6 +5,7 @@
  * room/chatroom.c       reason tokens and codes, init, stats, key index,
  *                       shared helpers
  * room/chatroom_rules.c who may enter: join and create rules (pure)
+ * room/chatroom_guest.c who may enter with no identity: guest rule (pure)
  * room/chatroom_enter.c enter, membership, detach, end
  * room/chatroom_life.c  tick (due ends first, then time), NIP-05
  *                       verdict, the host's end, tombstones
@@ -50,6 +51,8 @@
 #define CHATROOM_UNAUTHORIZED 0x2
 #define CHATROOM_MALFORMED_AUTH 0x16
 #define CHATROOM_EXPIRED_AUTH 0x18
+#define CHATROOM_INVALID_PATH 0x8       /* draft-ietf-moq-transport-22 12.2 */
+#define CHATROOM_INVALID_AUTHORITY 0x19 /* draft-ietf-moq-transport-22 12.2 */
 
 /* Close reasons (wire.md table); chatroom_reason_token names each. */
 typedef enum {
@@ -66,6 +69,8 @@ typedef enum {
   CHATROOM_R_BUSY,
   CHATROOM_R_REPLACED,      /* its id taken over by a new session, same key */
   CHATROOM_R_SETUP_TIMEOUT, /* no SETUP in time: empty reason */
+  CHATROOM_R_INVALID_PATH,  /* a guest's path names no live, open room */
+  CHATROOM_R_INVALID_AUTHORITY,
   CHATROOM_R_N
 } chatroom_reason;
 
@@ -166,7 +171,8 @@ typedef struct {
   u64            refused[CHATROOM_R_N];
 } chatroom_table;
 
-/* --- room/chatroom.c, room/chatroom_rules.c, room/chatroom_enter.c --- */
+/* --- room/chatroom.c, room/chatroom_rules.c, room/chatroom_guest.c,
+ * room/chatroom_enter.c --- */
 void       chatroom_init(chatroom_table* t);
 wired_span chatroom_reason_token(chatroom_reason r);
 u32        chatroom_reason_code(chatroom_reason r);
@@ -181,6 +187,13 @@ void chatroom_stats(const chatroom_table* t, u32* open, u32* people);
 /* CHATROOM_R_NONE when w may enter; *slot is its room, or
  * WIRED_MOQT_CHAT_MAX_ROOMS for a create. No side effect. */
 chatroom_reason chatroom_decide(
+    const chatroom_table* t, const chatroom_who* w, usz* slot);
+/* A join that proves no identity. CHATROOM_R_NONE only when w->room names
+ * a room whose state is CHATROOM_LIVE and whose mode byte is 0 (open),
+ * w->host is its host and a seat is free; *slot is then its slot.
+ * Everything else, a full room included, is CHATROOM_R_INVALID_PATH.
+ * Never creates; no side effect. */
+chatroom_reason chatroom_decide_guest(
     const chatroom_table* t, const chatroom_who* w, usz* slot);
 /* Joins s to room slot, or creates w's room (verifying, NIP-05 asked). */
 void chatroom_enter(

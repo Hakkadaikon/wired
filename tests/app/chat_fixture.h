@@ -9,6 +9,7 @@
 // clang-format off
 #include "../../examples/moqt_chat/server/room/chatroom.c"
 #include "../../examples/moqt_chat/server/room/chatroom_rules.c"
+#include "../../examples/moqt_chat/server/room/chatroom_guest.c"
 #include "../../examples/moqt_chat/server/room/chatroom_enter.c"
 #include "../../examples/moqt_chat/server/room/chatroom_life.c"
 #include "../../examples/moqt_chat/server/gate/chatgate.c"

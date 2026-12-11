@@ -71,7 +71,9 @@ static usz chatsrv_stats_room_count(
 
 /* The admission counters: admitted, then refusals per reason token. */
 static void chatsrv_log_rooms(const chatsrv* v) {
-  char                  line[512];
+  char line[640]; /* head (49) + 14 reasons: tokens (181) and " =" + 20
+                     digits each (308) + lobby (59) + newline/NUL = 599
+                     worst case */
   usz                   n;
   wired_srvrun_wt_usage use;
   wired_snprintf(

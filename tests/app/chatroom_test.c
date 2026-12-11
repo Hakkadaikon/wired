@@ -510,7 +510,109 @@ static void test_chatroom_event_port(void) {
   CHECK(chr_events == 8);
 }
 
+/* The guest rule's table: a live auth room A (host pk1) in slot 0, and the
+ * room under test, B (host pk2), in slot 1 with its fields written. */
+static void chr_guest_rooms(u8 state, u8 mode, u8 n) {
+  chatroom* r;
+  chr_init();
+  r          = chr_t.rooms.room;
+  r[0].state = CHATROOM_LIVE;
+  r[0].auth  = 1;
+  bytes_memcpy(r[0].id, CHR_RA, CHATROOM_ID_LEN);
+  bytes_memcpy(r[0].host, chrfx_pk1, CHATROOM_HOST_LEN);
+  r[1].state = state;
+  r[1].auth  = mode;
+  r[1].n     = n;
+  bytes_memcpy(r[1].id, CHR_RB, CHATROOM_ID_LEN);
+  bytes_memcpy(r[1].host, chrfx_pk2, CHATROOM_HOST_LEN);
+}
+
+static int chr_guest_admits;
+
+/* One row. The asker carries a key (pk3, no member's): the rule must not
+ * lean on a guest having none. */
+static void chr_guest_row(u8 state, u8 mode, int own_id, int own_host, u8 n) {
+  chatroom_table  before;
+  chatroom_reason got;
+  usz             slot = 9;
+  chatroom_who    w    = chr_join(
+      own_id ? CHR_RB : CHR_RC, own_host ? chrfx_pk2 : chrfx_pk3, chrfx_pk3);
+  int admit = own_id && state == CHATROOM_LIVE && mode == 0 && own_host &&
+              n < CHATROOM_PEOPLE;
+  chr_guest_rooms(state, mode, n);
+  bytes_memcpy(&before, &chr_t.rooms, sizeof before);
+  got = chatroom_decide_guest(&chr_t.rooms, &w, &slot);
+  CHECK(got == (admit ? CHATROOM_R_NONE : CHATROOM_R_INVALID_PATH));
+  CHECK(!admit || slot == 1);
+  CHECK(chr_same(&before, &chr_t.rooms, sizeof before));
+  chr_guest_admits += got == CHATROOM_R_NONE;
+}
+
+/* state x mode byte x asked id x asked host x members: 192 rows, admitted
+ * only into a live, open room by its id and host with a seat free. */
+static void test_chatroom_guest_table(void) {
+  static const u8 states[] = {
+      CHATROOM_FREE, CHATROOM_VERIFYING, CHATROOM_LIVE, CHATROOM_ENDING};
+  static const u8 modes[]   = {0, 1, 2, 255};
+  static const u8 members[] = {0, CHATROOM_PEOPLE - 1, CHATROOM_PEOPLE};
+  chatroom_who    w         = chr_join(CHR_RA, chrfx_pk1, chrfx_pk3);
+  usz             slot      = 9;
+  chr_guest_admits          = 0;
+  for (usz i = 0; i < 192; i++) {
+    chr_guest_row(
+        states[i % 4], modes[i / 4 % 4], (int)(i / 16 % 2), (int)(i / 32 % 2),
+        members[i / 64]);
+  }
+  CHECK(chr_guest_admits == 2); /* members 0 and CHATROOM_PEOPLE - 1 */
+  /* slot 0's auth room, by its own id and host */
+  chr_guest_rooms(CHATROOM_LIVE, 0, 0);
+  CHECK(
+      chatroom_decide_guest(&chr_t.rooms, &w, &slot) ==
+      CHATROOM_R_INVALID_PATH);
+}
+
+static void test_chatroom_guest_never_creates(void) {
+  chatroom_table before;
+  usz            slot = 9;
+  chatroom_who   w    = chr_create(CHR_RA, chrfx_pk1, "alice@d1.example", 0);
+  chr_init();
+  bytes_memcpy(&before, &chr_t.rooms, sizeof before);
+  CHECK(
+      chatroom_decide_guest(&chr_t.rooms, &w, &slot) ==
+      CHATROOM_R_INVALID_PATH);
+  CHECK(chr_same(&before, &chr_t.rooms, sizeof before));
+}
+
+/* A room that just ended (its tombstone answers room-ended to a join with
+ * a token) is only a wrong path to a guest. */
+static void test_chatroom_guest_ended_is_invalid_path(void) {
+  chatroom_who w    = chr_join(CHR_RA, chrfx_pk1, 0);
+  usz          slot = 9;
+  chr_live_a();
+  chatroom_end(&chr_t.rooms, &chr_t.rooms.room[0], CHATROOM_END_HOST);
+  CHECK(chatroom_decide(&chr_t.rooms, &w, &slot) == CHATROOM_R_ENDED);
+  CHECK(
+      chatroom_decide_guest(&chr_t.rooms, &w, &slot) ==
+      CHATROOM_R_INVALID_PATH);
+}
+
+static void test_chatroom_reason_raw_codes(void) {
+  char tok[24];
+  CHECK(chatroom_reason_code(CHATROOM_R_INVALID_PATH) == 0x8);
+  wired_span_to_cstr(
+      tok, sizeof tok, chatroom_reason_token(CHATROOM_R_INVALID_PATH));
+  CHECK(wired_cstr_eq(tok, "invalid-path"));
+  CHECK(chatroom_reason_code(CHATROOM_R_INVALID_AUTHORITY) == 0x19);
+  wired_span_to_cstr(
+      tok, sizeof tok, chatroom_reason_token(CHATROOM_R_INVALID_AUTHORITY));
+  CHECK(wired_cstr_eq(tok, "invalid-authority"));
+}
+
 void test_chatroom(void) {
+  test_chatroom_guest_table();
+  test_chatroom_guest_never_creates();
+  test_chatroom_guest_ended_is_invalid_path();
+  test_chatroom_reason_raw_codes();
   test_chatroom_bad_mode();
   test_chatroom_host_future_ignored();
   test_chatroom_future_ended_replay();

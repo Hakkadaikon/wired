@@ -29,7 +29,7 @@ static int chatroom_named(const chatroom* r, wired_span id) {
   return r->state != CHATROOM_FREE && bytes_span_eq(chatroom_id(r), id);
 }
 
-static const chatroom* chatroom_find(const chatroom_table* t, wired_span id) {
+const chatroom* chatroom_find(const chatroom_table* t, wired_span id) {
   for (usz i = 0; i < WIRED_MOQT_CHAT_MAX_ROOMS; i++) {
     if (chatroom_named(&t->room[i], id)) {
       return &t->room[i];
@@ -69,8 +69,7 @@ static chatroom_reason chatroom_live_rule(
                                  : chatroom_seat_for(r, w);
 }
 
-static chatroom_reason chatroom_join_rule(
-    const chatroom* r, const chatroom_who* w) {
+chatroom_reason chatroom_join_rule(const chatroom* r, const chatroom_who* w) {
   if (!bytes_span_eq(chatroom_host_of(r), w->host)) {
     return CHATROOM_R_UNAUTHORIZED; /* a re-created id's old link */
   }
