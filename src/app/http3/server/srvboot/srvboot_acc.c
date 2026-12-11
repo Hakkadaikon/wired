@@ -11,12 +11,10 @@ static int srvboot_cid_len_ok(usz n);
 
 void wired_srvboot_acc_reset(wired_srvboot_acc* a) {
   crecv_init(&a->cr, a->cr_mem, CRECV_INITIAL_BUF);
-  a->largest_pn = 0;
-  a->any        = 0;
-  a->opened     = 0;
-  /* the accept flight's server Initial is pn 1 (srvboot_flight); partial
-   * acks climb from 2 so the peer never mistakes the flight for a dup */
-  a->ack_pn       = 2;
+  a->largest_pn   = 0;
+  a->any          = 0;
+  a->opened       = 0;
+  a->ack_pn       = SRVBOOT_INI_PN_START;
   a->hrr_off      = 0;
   a->ini_tx_off   = 0;
   a->ecn_ect0     = 0;

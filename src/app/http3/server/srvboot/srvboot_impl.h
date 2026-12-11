@@ -26,6 +26,11 @@
 #include "transport/version/version/compat.h"
 #include "transport/version/versmgr/avail.h"
 
+/* Where the shared server Initial packet-number counter
+ * (wired_srvboot_acc.ack_pn) starts: pn 1 is reserved for an accept flight
+ * or refusal sent before anything else, so the counter climbs from 2. */
+#define SRVBOOT_INI_PN_START 2
+
 /* The two pieces of a server flight: the ServerHello (Initial space) and the
  * Handshake-space flight (Certificate/CertificateVerify/Finished). */
 typedef struct {

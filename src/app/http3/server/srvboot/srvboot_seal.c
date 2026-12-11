@@ -150,7 +150,7 @@ static int srvboot_build_flight_bytes(
  * continuous (it is -- RFC 9368 2.3 keeps the connection, and neqo enforces
  * it across a compatible version switch) discards the flight as too old. */
 u64 wired_srvboot_flight_pn(wired_srvboot_acc* a) {
-  return (a->hrr_off || a->ack_pn > 2) ? a->ack_pn++ : 1;
+  return (a->hrr_off || a->ack_pn > SRVBOOT_INI_PN_START) ? a->ack_pn++ : 1;
 }
 
 /* Build the server flight from the folded ClientHello and seal it, replying

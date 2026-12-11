@@ -293,10 +293,12 @@ typedef struct {
   usz opened;       /**< Initial packets successfully opened so far — 0 means
                        nothing authenticated yet and the attempt is
                        abandonable without loss */
-  /** Next server Initial packet number for a partial-ClientHello ACK
-   * (wired_srvboot_partial_ack). Starts at 2: the accept flight's own
-   * server Initial is pn 1, and reusing it would make the peer drop the
-   * flight as a duplicate. */
+  /** Send counter of the server's Initial packet-number space (RFC 9000
+   * 12.3): the next unused pn. Partial-ClientHello ACKs
+   * (wired_srvboot_partial_ack) take it directly; the HelloRetryRequest,
+   * the accept flight and a refusal take it through
+   * wired_srvboot_flight_pn. Starts at 2: pn 1 is reserved for an accept
+   * flight or refusal sent before anything else moved the space. */
   u64 ack_pn;
   /** RFC 9846 4.2.4: crypto-stream offset the retried ClientHello2 starts
    * at (= ClientHello1's full length), recorded when the HelloRetryRequest
