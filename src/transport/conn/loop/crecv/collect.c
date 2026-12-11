@@ -2,12 +2,14 @@
 
 #include "common/bytes/span/span.h"
 #include "common/bytes/util/bytes.h"
+#include "common/bytes/util/num.h"
 #include "transport/packet/frame/frame/frame.h"
 #include "transport/packet/frame/pipeline/framewalk.h"
 
 void crecv_init(crecv* s, u8* mem, usz cap) {
   s->cap         = cap;
   s->received_to = 0;
+  s->top         = 0;
   s->overflow    = 0;
   bytes_memset(mem + cap, 0, cap);
 }
@@ -20,6 +22,7 @@ static int place(crecv* s, u8* mem, const crypto_frame* f) {
     s->overflow = 1;
     return 0;
   }
+  s->top = (usz)u64_max(s->top, end);
   for (usz i = 0; i < (usz)f->length; i++) {
     mem[f->offset + i]          = f->data[i];
     mem[s->cap + f->offset + i] = 1;

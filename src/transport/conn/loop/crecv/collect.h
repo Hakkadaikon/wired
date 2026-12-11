@@ -32,6 +32,9 @@
 typedef struct {
   usz cap;         /**< stream bytes the backing memory holds */
   usz received_to; /**< contiguous bytes available from offset 0 */
+  /** Highest stream offset any placed CRYPTO frame ended at, contiguous or
+   * not (RFC 9000 19.6) -- how far the peer's stream is known to reach. */
+  usz top;
   /** RFC 9000 7.5: 1 once a CRYPTO frame reached past cap -- the buffer is
    * never expanded, so the owner closes with CRYPTO_BUFFER_EXCEEDED. */
   int overflow;

@@ -131,6 +131,10 @@ int wired_srvboot_acc_trailing(const wired_srvboot_acc* a) {
              a->cr.received_to, crecv_message_end_at(a->cr_mem, a->hrr_off));
 }
 
+int wired_srvboot_acc_ch2_begun(const wired_srvboot_acc* a) {
+  return a->hrr_off != 0 && a->cr.top > a->hrr_off;
+}
+
 int wired_srvboot_acc_complete(const wired_srvboot_acc* a) {
   /* RFC 9846 4.2.4: after a HelloRetryRequest the message that must be
    * whole is ClientHello2, at the crypto-stream offset right past

@@ -2,6 +2,7 @@
 #include "app/http3/server/srvrun/srvrun_impl.h"
 #include "transport/packet/frame/pipeline/framewalk.h"
 
+static int srvrun_ch1_resent(const srvrun_conn* c, int had_hrr);
 static int srvrun_resend_hs(const srvrun_step_ctx* ctx, srvrun_conn* c);
 static int srvrun_resend_flight_parts(
     const srvrun_step_ctx* ctx, srvrun_conn* c);
@@ -18,6 +19,16 @@ void srvrun_boot_flip_from_dcid(
                         ct_diffn(c->scid, dcid.p, dcid.n) == 0;
 }
 
+/* RFC 9846 4.2.4: a boot still pending with an HRR already out before the
+ * datagram (had_hrr) and no ClientHello2 byte buffered means the datagram
+ * was a retransmitted ClientHello1 -- the HRR was lost, so it is resent
+ * (an ACK alone gives the client nothing). Once ClientHello2 has begun the
+ * client holds the HRR, and its fragment is acknowledged instead (RFC 9000
+ * 13.2.1). */
+static int srvrun_ch1_resent(const srvrun_conn* c, int had_hrr) {
+  return had_hrr && !wired_srvboot_acc_ch2_begun(&c->boot);
+}
+
 void srvrun_cold_start(const srvrun_step_ctx* ctx, int slot, wired_mspan dg) {
   /* Read BEFORE feeding: "was an HRR already out when this datagram
    * arrived" -- a fresh ClientHello1 that arms the HRR inside the feed
@@ -29,10 +40,7 @@ void srvrun_cold_start(const srvrun_step_ctx* ctx, int slot, wired_mspan dg) {
     srvrun_open_done(ctx, slot, r);
     return;
   }
-  /* RFC 9846 4.2.4: still pending with an HRR already out before this
-   * datagram means it was a retransmitted ClientHello1 -- the HRR was
-   * lost, so resend it (an ACK alone gives the client nothing). */
-  if (had_hrr) {
+  if (srvrun_ch1_resent(&ctx->st->conns[slot], had_hrr)) {
     srvrun_resend_boot_flight(ctx, &ctx->st->conns[slot]);
     return;
   }

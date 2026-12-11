@@ -438,6 +438,14 @@ void wired_srvboot_acc_allow(wired_srvboot_acc* a, wired_span dcid);
 usz wired_srvboot_partial_ack(
     wired_srvboot_acc* a, wired_span scid, u8* out, usz cap);
 
+/** RFC 9846 4.2.4 / RFC 9000 19.6: ClientHello2 continues the crypto stream
+ * where ClientHello1 ended, so any CRYPTO byte placed past that offset is
+ * ClientHello2's -- in order or not.
+ * @param a the accumulator
+ * @return 1 once a HelloRetryRequest went out and a ClientHello2 byte was
+ *   buffered. */
+int wired_srvboot_acc_ch2_begun(const wired_srvboot_acc* a);
+
 /** @param a the accumulator
  * @return 1 once the buffered CRYPTO prefix folds a complete ClientHello. */
 int wired_srvboot_acc_complete(const wired_srvboot_acc* a);
