@@ -133,6 +133,9 @@ static int srvboot_flight_adopted(
     wired_srvboot_out*        out) {
   u32 was = a->switched_version;
   if (!srvboot_acc_adopt(a, sdrv_wire_version(&conn->s->sdrv))) {
+    /* RFC 9846 6.2 illegal_parameter: ClientHello2's version_information is
+     * inconsistent with ClientHello1's -- the code the refusal reports. */
+    conn->s->sdrv.last_error = err_crypto(47);
     return 0;
   }
   if (srvboot_flight(conn, id, a, out)) {

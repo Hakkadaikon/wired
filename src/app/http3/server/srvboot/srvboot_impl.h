@@ -9,6 +9,7 @@
 #include "app/http3/server/srvwire/wire.h"
 #include "common/bytes/util/be.h"
 #include "common/bytes/util/num.h"
+#include "common/diag/error/error.h"
 #include "common/platform/clock/clock.h"
 #include "tls/handshake/core/tls/cryptolevel.h"
 #include "tls/keys/keyring/keyring.h"

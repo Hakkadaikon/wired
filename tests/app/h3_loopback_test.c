@@ -1623,18 +1623,22 @@ static void sb_vsw_drive_hrr(u32 prefer, u32 want) {
   CHECK(be_get_be32(g_sb_vsw.ini + 1) == want);
 }
 
-/* The refusal the fixture's acceptor sends now is a `want` Initial that
- * opens under `want`'s Initial keys. */
-static void sb_vsw_check_refusal(u32 want) {
+/* The refusal the fixture's acceptor sends now -- its code chosen as
+ * production does (srvrun_refuse: sdrv_last_error, 0 = the default) -- is a
+ * `want` Initial that opens under `want`'s Initial keys and carries the
+ * CONNECTION_CLOSE error code `code` (a 2-byte varint, RFC 9000 16). */
+static void sb_vsw_check_refusal(u32 want, u64 code) {
   u8         ref[1500];
   wired_span frames = wired_span_of(g_scid, 1); /* if it never opens */
   usz        nr     = wired_srvboot_refusal(
-      &g_sb_vsw.a, wired_span_of(g_scid, 6), 0, ref, sizeof ref);
+      &g_sb_vsw.a, wired_span_of(g_scid, 6), sdrv_last_error(&g_sb_vsw.s.sdrv),
+      ref, sizeof ref);
   CHECK(nr >= 1200);
   CHECK(be_get_be32(ref + 1) == want);
   CHECK(packet_long_type(ref[0], want) == PT_INITIAL);
   CHECK(sb_open_server_initial_ver(want, ref, nr, &frames) == 1);
   CHECK(frames.p[0] == 0x1c); /* CONNECTION_CLOSE (transport) */
+  CHECK((be_get_be16(frames.p + 1) ^ 0x4000) == code);
 }
 
 /* RFC 9846 4.1.2: ClientHello2 must repeat ClientHello1 apart from the
@@ -1660,7 +1664,8 @@ static void test_srvboot_ch2_changing_version_is_refused(void) {
   CHECK(wired_srvboot_acc_feed(&f->a, wired_mspan_of(dg, o.len)) == 1);
   CHECK(wired_srvboot_acc_complete(&f->a) == 1);
   CHECK(sb_vsw_accept() == 0);
-  sb_vsw_check_refusal(VERSION_1);
+  /* RFC 9846 6.2 illegal_parameter (47): "inconsistent with other fields" */
+  sb_vsw_check_refusal(VERSION_1, 0x12f);
 }
 
 /* A HelloRetryRequest that failed to seal (reply buffer too small) showed
@@ -1668,7 +1673,7 @@ static void test_srvboot_ch2_changing_version_is_refused(void) {
  * original version (RFC 9369 4.1). */
 static void test_srvboot_failed_hrr_seal_keeps_original_version(void) {
   CHECK(sb_vsw_ch1(WIRED_VERSIONS_V2, 1, 64) == 0);
-  sb_vsw_check_refusal(VERSION_1);
+  sb_vsw_check_refusal(VERSION_1, 0x128);
 }
 
 /* {server preference, the version every server Initial after the
@@ -1687,7 +1692,7 @@ static const u32 g_sb_vsw_rows[2][2] = {
 static void test_srvboot_refusal_after_hrr_uses_switched_version(void) {
   for (usz i = 0; i < 2; i++) {
     sb_vsw_drive_hrr(g_sb_vsw_rows[i][0], g_sb_vsw_rows[i][1]);
-    sb_vsw_check_refusal(g_sb_vsw_rows[i][1]);
+    sb_vsw_check_refusal(g_sb_vsw_rows[i][1], 0x128);
   }
 }
 
