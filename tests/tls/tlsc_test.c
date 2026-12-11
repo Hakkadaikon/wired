@@ -1,8 +1,10 @@
 #include "common/bytes/util/be.h"
 #include "common/bytes/util/bytes.h"
+#include "crypto/asymmetric/ecc/cvecdsa/cvecdsa.h"
 #include "crypto/kdf/hkdf/hkdf.h"
 #include "test.h"
 #include "tls/handshake/core/hrr/hrr_build.h"
+#include "tls/handshake/core/tls/finished.h"
 #include "tls/handshake/core/tls/master.h"
 #include "tls/handshake/core/tls/schedule.h"
 #include "tls/handshake/core/tls/serverhello.h"
@@ -1766,6 +1768,193 @@ static void test_tlsc_ku_out_full(void) {
   CHECK(tlsct_c.wr_epoch == 0);
 }
 
+/* ---- CertificateRequest (RFC 9846 4.4.2, 4.5.1.2) ---- */
+
+/* The private key of the p256 trace's leaf (tasks/i341-tls/pki/
+ * leaf256.key, a throwaway test PKI): a CertificateRequest changes the
+ * transcript, so the test signs the CertificateVerify again. */
+static const u8 tlsct_leaf_key[32] = {
+    0x65, 0x95, 0x02, 0x24, 0x1d, 0xb5, 0x93, 0x89, 0x5b, 0x76, 0x76,
+    0x50, 0x86, 0x97, 0x8a, 0xb2, 0xee, 0xed, 0x0e, 0x4f, 0xb9, 0xe9,
+    0xd2, 0xae, 0x0c, 0xf3, 0x05, 0x51, 0xbb, 0x14, 0x4a, 0x76};
+
+/* context length 0; extensions<8>: signature_algorithms (13) with the
+ * list {ecdsa_secp256r1_sha256} (RFC 9846 4.3.3) */
+static const u8 tlsct_cr_sig[15]  = {13, 0, 0, 11, 0, 0, 8, 0,
+                                     13, 0, 4, 0,  2, 4, 3};
+static const u8 tlsct_cr_empty[7] = {13, 0, 0, 3, 0, 0, 0};
+/* the client's answer: empty context, empty certificate_list */
+static const u8 tlsct_ccert[8] = {11, 0, 0, 4, 0, 0, 0, 0};
+
+/* The server side of the last tlsct_cr_flight: the handshake secrets
+ * and the transcript ClientHello..server Finished. */
+static struct {
+  tlsct_srv  s;
+  transcript tr;
+} tlsct_crs;
+
+/* The std p256 ServerHello, then pre[0..n) (EncryptedExtensions through
+ * Certificate, as the caller arranged them), a CertificateVerify signed
+ * over that transcript and the server Finished over it, re-sealed into
+ * tlsct_flight; its length. pre must not view tlsct_mix. */
+static usz tlsct_cr_flight(const wired_span* pre, usz n) {
+  u8  h[32], fin[36] = {20, 0, 0, 32};
+  usz len = tlsct_cat(pre, n, tlsct_mix), cv = 0;
+  tlsct_keys(&tlsct_crs.s, tlsco_p256_srv, tlsct_ch());
+  tlsct_crs.tr = tlsct_crs.s.tr;
+  transcript_add(&tlsct_crs.tr, tlsct_mix, len);
+  transcript_hash(&tlsct_crs.tr, h);
+  CHECK(cvecdsa_build(
+      tlsct_leaf_key, wired_span_of(h, 32), tlsct_mix + len,
+      sizeof(tlsct_mix) - len, &cv));
+  transcript_add(&tlsct_crs.tr, tlsct_mix + len, cv);
+  len += cv;
+  transcript_hash(&tlsct_crs.tr, h);
+  tls_finished_verify_data(tlsct_crs.s.s_hs, h, fin + 4);
+  bytes_memcpy(tlsct_mix + len, fin, 36);
+  transcript_add(&tlsct_crs.tr, fin, 36);
+  return tlsct_reseal(
+      tlsco_p256_srv, tlsct_ch(), wired_span_of(tlsct_mix, len + 36),
+      TLSREC_PLAIN_MAX);
+}
+
+/* EncryptedExtensions, cr, Certificate, ...: the flight length. */
+static usz tlsct_cr_std(wired_span cr) {
+  wired_span m[3];
+  tlsct_msgs_of(tlsco_p256_srv, sizeof(tlsco_p256_srv), tlsct_msgs);
+  m[0] = tlsct_msg(tlsct_msgs, 0);
+  m[1] = cr;
+  m[2] = tlsct_msg(tlsct_msgs, 1);
+  return tlsct_cr_flight(m, 3);
+}
+
+/* RFC 9846 4.5.1.2: the answer is an empty Certificate in its own
+ * record, then the Finished over the transcript that includes both the
+ * request and the answer (4.5.3); the application secrets stop at the
+ * server Finished (7.1). */
+static void test_tlsc_certreq_anonymous(void) {
+  static const u8 x[1] = {'x'};
+  static u8       rec[64];
+  wired_obuf      rb = {rec, sizeof(rec), 0};
+  usz n = tlsct_cr_std(wired_span_of(tlsct_cr_sig, sizeof(tlsct_cr_sig)));
+  u8  h[32], secret[32], vd[32], type = 0;
+  wired_span c  = {0};
+  transcript tr = {0};
+  tlsrec_dir d;
+  CHECK(tlsct_run(tlsct_flight, n) == TLSC_OPEN);
+  CHECK(tlsct_ob.len == 30 + 58 && tlsct_c.cert_req == 1);
+  tlsct_secret(tlsct_crs.s.hs, "c hs traffic", &tlsct_crs.s.tr, secret);
+  tlsrec_keys(&d, secret);
+  CHECK(tlsrec_open(&d, wired_mspan_of(tlsct_out, 30), &type, &c));
+  CHECK(type == TLSREC_HANDSHAKE);
+  CHECK(bytes_span_eq(c, wired_span_of(tlsct_ccert, 8)));
+  CHECK(tlsrec_open(&d, wired_mspan_of(tlsct_out + 30, 58), &type, &c));
+  tr = tlsct_crs.tr;
+  transcript_add(&tr, tlsct_ccert, 8);
+  transcript_hash(&tr, h);
+  tls_finished_verify_data(secret, h, vd);
+  CHECK(
+      type == TLSREC_HANDSHAKE && c.n == 36 && c.p[0] == 20 &&
+      bytes_span_eq(wired_span_of(c.p + 4, 32), wired_span_of(vd, 32)));
+  /* a server record under "s ap traffic" over CH..server Finished */
+  tls_master_secret(tlsct_crs.s.hs, h);
+  tlsct_secret(h, "s ap traffic", &tlsct_crs.tr, secret);
+  tlsrec_keys(&d, secret);
+  CHECK(tlsrec_seal(&d, TLSREC_APPDATA, wired_span_of(x, 1), &rb) != 0);
+  CHECK(tlsct_feed(rec, rb.len, TLSCT_ALL) == TLSC_OPEN);
+  CHECK(tlsct_ab.len == 1 && tlsct_app[0] == 'x');
+}
+
+/* RFC 9846 4.4.2 / B.3.2 (9846-152): extensions<0..2^16-1> may be
+ * empty. */
+static void test_tlsc_certreq_empty_exts(void) {
+  usz n = tlsct_cr_std(wired_span_of(tlsct_cr_empty, sizeof(tlsct_cr_empty)));
+  CHECK(tlsct_run(tlsct_flight, n) == TLSC_OPEN);
+  CHECK(tlsct_ob.len == 30 + 58);
+}
+
+/* The flight pre[0..n) is refused at stage with one alert under the
+ * client handshake key. */
+static int tlsct_cr_refused(const wired_span* pre, usz n, u8 stage, u8 alert) {
+  usz len = tlsct_cr_flight(pre, n);
+  return tlsct_run(tlsct_flight, len) == TLSC_ERR && tlsct_c.stage == stage &&
+         tlsct_hs_alert(0, alert);
+}
+
+static void test_tlsc_certreq_refused(void) {
+  static const u8 ctx1[8]     = {13, 0, 0, 4, 1, 0xaa, 0, 0};
+  static const u8 nobody[4]   = {13, 0, 0, 0};
+  static const u8 nolen[6]    = {13, 0, 0, 2, 0, 0};
+  static const u8 past[7]     = {13, 0, 0, 3, 0, 0, 1};
+  static const u8 short_by[8] = {13, 0, 0, 4, 0, 0, 0, 0};
+  static const u8 hdr3[10]    = {13, 0, 0, 6, 0, 0, 3, 0, 13, 0};
+  static const u8 overrun[11] = {13, 0, 0, 7, 0, 0, 4, 0, 13, 0, 1};
+  static const struct {
+    wired_span cr;
+    u8         alert;
+  } bad[] = {
+      {{ctx1, 8}, 47}, /* a certificate_request_context in the handshake */
+      {{nobody, 4}, 50},   {{nolen, 6}, 50},
+      {{past, 7}, 50},     /* extensions length one past the body */
+      {{short_by, 8}, 50}, /* ...and one short of it */
+      {{hdr3, 10}, 50},    /* three bytes of an extension header */
+      {{overrun, 11}, 50}, /* an extension overrunning the block */
+  };
+  wired_span cr = wired_span_of(tlsct_cr_empty, sizeof(tlsct_cr_empty));
+  wired_span m[4];
+  wired_span ee, cert;
+  tlsct_msgs_of(tlsco_p256_srv, sizeof(tlsco_p256_srv), tlsct_msgs);
+  ee   = tlsct_msg(tlsct_msgs, 0);
+  cert = tlsct_msg(tlsct_msgs, 1);
+  for (usz i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+    m[0] = ee;
+    m[1] = bad[i].cr;
+    m[2] = cert;
+    CHECK(tlsct_cr_refused(m, 3, TLSC_WAIT_CERT, bad[i].alert));
+    CHECK(tlsct_c.cert_req == 0);
+  }
+  /* two CertificateRequests */
+  m[0] = ee;
+  m[1] = cr;
+  m[2] = cr;
+  m[3] = cert;
+  CHECK(tlsct_cr_refused(m, 4, TLSC_WAIT_CERT, 10));
+  /* after the Certificate */
+  m[1] = cert;
+  CHECK(tlsct_cr_refused(m, 3, TLSC_WAIT_CV, 10));
+  /* before EncryptedExtensions */
+  m[0] = cr;
+  m[1] = ee;
+  m[2] = cert;
+  CHECK(tlsct_cr_refused(m, 3, TLSC_WAIT_EE, 10));
+}
+
+/* The client flight (Certificate 30 + Finished 58) is written whole or
+ * not at all: 87 bytes free hold the Certificate but not the flight, so
+ * only the internal_error alert goes out, at sequence 0. */
+static void test_tlsc_certreq_flight_no_room(void) {
+  usz n = tlsct_cr_std(wired_span_of(tlsct_cr_sig, sizeof(tlsct_cr_sig)));
+  CHECK(tlsct_std());
+  tlsct_ob.cap = 87;
+  CHECK(tlsct_feed(tlsct_flight, n, TLSCT_ALL) == TLSC_ERR);
+  CHECK(tlsct_ob.len == 24 && tlsct_hs_alert(0, 80));
+  CHECK(tlsct_c.stage == TLSC_WAIT_FIN);
+  CHECK(tlsct_std());
+  tlsct_ob.cap = 88;
+  CHECK(tlsct_feed(tlsct_flight, n, TLSCT_ALL) == TLSC_OPEN);
+  CHECK(tlsct_ob.len == 88);
+}
+
+/* RFC 9846 4.7.2: post_handshake_auth is never offered, so a
+ * CertificateRequest after the handshake is unexpected_message. */
+static void test_tlsc_certreq_post_handshake(void) {
+  CHECK(
+      tlsct_after_open(
+          TLSREC_HANDSHAKE,
+          wired_span_of(tlsct_cr_empty, sizeof(tlsct_cr_empty))) == TLSC_ERR);
+  CHECK(tlsct_ap_alert(10));
+}
+
 void test_tlsc(void) {
   test_tlsc_openssl_trace();
   test_tlsc_nst_ignored();
@@ -1808,4 +1997,9 @@ void test_tlsc(void) {
   test_tlsc_ku_table();
   test_tlsc_ku_boundary();
   test_tlsc_ku_out_full();
+  test_tlsc_certreq_anonymous();
+  test_tlsc_certreq_empty_exts();
+  test_tlsc_certreq_refused();
+  test_tlsc_certreq_flight_no_room();
+  test_tlsc_certreq_post_handshake();
 }

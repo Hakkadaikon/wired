@@ -1,6 +1,8 @@
+#include "common/bytes/util/be.h"
 #include "crypto/pki/encoding/x509/san.h"
 #include "crypto/pki/encoding/x509/x509.h"
 #include "crypto/pki/trust/castore/pathvalidate.h"
+#include "tls/handshake/core/tls/handshake.h"
 #include "tls/handshake/roles/tcpclient/tlsc_impl.h"
 
 /* Validate the prefix certs[0..k) when its last certificate is issued by
@@ -105,5 +107,58 @@ int tlsc_on_cert(tlsc* c, wired_span msg, tlsc_io* io) {
   c->leaf = certs[0];
   transcript_add(&c->tr, msg.p, msg.n);
   c->stage = TLSC_WAIT_CV;
+  return 1;
+}
+
+/* RFC 9846 4.4.2: every extension (type(2), length(2), data) lies inside
+ * the block. The contents are not read: the answer is anonymous and
+ * signs nothing, so signature_algorithms is not needed either. */
+static int tlsc_cr_exts_ok(wired_span b) {
+  usz off = 0;
+  while (b.n - off >= 4) {
+    off += 4 + be_get_be16(b.p + off + 2);
+    if (off > b.n) {
+      return 0;
+    }
+  }
+  return off == b.n;
+}
+
+/* body: certificate_request_context<0..2^8-1>, extensions<0..2^16-1>
+ * spanning the rest (an empty block is valid). */
+static int tlsc_cr_framed(wired_span body) {
+  return body.n >= 3 && be_get_be16(body.p + 1) == body.n - 3 &&
+         tlsc_cr_exts_ok(wired_span_of(body.p + 3, body.n - 3));
+}
+
+static int tlsc_cr_has_ctx(wired_span body) {
+  return body.n != 0 && body.p[0] != 0;
+}
+
+/* RFC 9846 4.4.2: the context is zero length in the main handshake
+ * (illegal_parameter); a framing error is decode_error. 0 accepts. */
+static u8 tlsc_cr_alert(wired_span body) {
+  if (tlsc_cr_has_ctx(body)) {
+    return TLSC_AL_ILLEGAL_PARAMETER;
+  }
+  if (!tlsc_cr_framed(body)) {
+    return TLSC_AL_DECODE_ERROR;
+  }
+  return TLSC_AL_NONE;
+}
+
+/* RFC 9846 4.4.2: one CertificateRequest may follow EncryptedExtensions;
+ * tlsc_on_fin answers it with an empty Certificate (4.5.1.2). */
+int tlsc_on_cr(tlsc* c, wired_span msg, tlsc_io* io) {
+  u8 alert = tlsc_cr_alert(wired_span_of(msg.p + 4, msg.n - 4));
+  (void)io;
+  if (c->cert_req) {
+    return tlsc_fail(c, TLSC_ERR, TLSC_AL_UNEXPECTED_MESSAGE);
+  }
+  if (alert != TLSC_AL_NONE) {
+    return tlsc_fail(c, TLSC_ERR, alert);
+  }
+  transcript_add(&c->tr, msg.p, msg.n);
+  c->cert_req = 1;
   return 1;
 }

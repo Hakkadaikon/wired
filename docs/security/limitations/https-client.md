@@ -110,9 +110,11 @@ TLS 1.2 の ServerHello を受け取ると失敗する。
 
 ### 3.4 ハンドシェイク後のメッセージは NewSessionTicket と KeyUpdate を受け付ける
 
-影響: クライアント証明書を求めるサーバー。
+影響: クライアント証明書を必須とするサーバー。
 
-NewSessionTicket は無視する。KeyUpdate を受け取ると受信の鍵を進め、update_requested には応答してから送信の鍵を進める(RFC 9846 4.7.3)。自分からは KeyUpdate を送らない。ほかのメッセージを受け取ると失敗する。ハンドシェイク中の CertificateRequest も失敗になる。
+NewSessionTicket は無視する。KeyUpdate を受け取ると受信の鍵を進め、update_requested には応答してから送信の鍵を進める(RFC 9846 4.7.3)。自分からは KeyUpdate を送らない。ほかのメッセージを受け取ると失敗する。ハンドシェイクの完了後の CertificateRequest もその 1 つである(RFC 9846 4.7.2。post_handshake_auth は提示しない)。
+
+ハンドシェイク中の CertificateRequest には空の Certificate で応え、匿名のままハンドシェイクを続ける(RFC 9846 4.5.1.2)。クライアント証明書は送らないので、証明書を必須とするサーバーはハンドシェイクを中止する。
 
 アラートの扱いは次のとおりである(RFC 9846 6.1)。
 

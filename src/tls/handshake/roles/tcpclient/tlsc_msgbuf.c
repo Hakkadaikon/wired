@@ -20,10 +20,12 @@ static const tlsc_stage_row tlsc_stages[] = {
 };
 
 /* The other message a stage accepts; a row without a handler accepts
- * none. After the handshake that is a KeyUpdate (RFC 9846 4.7.3), which
- * before the server Finished is unexpected_message like anything else. */
+ * none. Before the Certificate that is a CertificateRequest (RFC 9846
+ * 4.4.2); after the handshake a KeyUpdate (4.7.3), which before the
+ * server Finished is unexpected_message like anything else. */
 static const tlsc_stage_row tlsc_alts[] = {
-    [TLSC_DONE] = {HS_KEY_UPDATE, tlsc_on_ku},
+    [TLSC_WAIT_CERT] = {HS_CERTIFICATE_REQUEST, tlsc_on_cr},
+    [TLSC_DONE]      = {HS_KEY_UPDATE, tlsc_on_ku},
 };
 
 /* Run r's handler if msg is its message. Returns 1 when it ran. */

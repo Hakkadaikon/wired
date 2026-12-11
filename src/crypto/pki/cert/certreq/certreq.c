@@ -3,7 +3,6 @@
 #include "common/bytes/util/be.h"
 #include "tls/handshake/core/tls/handshake.h"
 
-#define HS_CERTIFICATE_REQUEST 0x0d
 #define EXT_SIGNATURE_ALGORITHMS 0x000d
 
 /* RFC 9846 4.4.2: write the signature_algorithms extension (type, ext_data

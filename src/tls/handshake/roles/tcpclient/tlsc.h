@@ -3,9 +3,12 @@
 
 /* RFC 9846: a TLS 1.3 client over a byte stream (TCP), pure (no I/O): the
  * caller moves bytes between the socket and tlsc_room / the out buffers.
- * TLS_AES_128_GCM_SHA256 and x25519 only; a HelloRetryRequest, a TLS 1.2
- * ServerHello and a CertificateRequest end the connection (shortcut: add
- * them if a real server needs them). NewSessionTicket is ignored, a
+ * TLS_AES_128_GCM_SHA256 and x25519 only; a HelloRetryRequest and a TLS
+ * 1.2 ServerHello end the connection (shortcut: add them if a real server
+ * needs them). A CertificateRequest in the handshake is answered with an
+ * empty Certificate: the client stays anonymous and never sends a
+ * certificate (RFC 9846 4.5.1.2); after the handshake it ends the
+ * connection (4.7.2). NewSessionTicket is ignored, a
  * middlebox ChangeCipherSpec before the server Finished is dropped. A
  * KeyUpdate is followed and, when it asks, answered; the client never
  * starts one (RFC 9846 4.7.3). The server's close_notify ends the stream and is
@@ -86,6 +89,9 @@ typedef struct {
   u8 s_ap[32];
   /** Write-key updates made so far (RFC 9846 4.7.3: at most 2^48-1). */
   u64 wr_epoch;
+  /** The server sent a CertificateRequest (RFC 9846 4.4.2): the client
+   * flight starts with an empty Certificate (4.5.1.2). */
+  u8 cert_req;
 } tlsc;
 
 /* Start a connection: the random and the x25519 key come from the
@@ -99,7 +105,8 @@ int tlsc_start(tlsc* c, const tlsc_cfg* cfg, wired_obuf* out);
 wired_mspan tlsc_room(tlsc* c);
 
 /* Process n bytes just written into tlsc_room: records to send (the
- * client Finished, 58 bytes; per KeyUpdate that asks for one the answer,
+ * client Finished, 58 bytes, after an empty Certificate, 30 bytes, when
+ * the server asked for one; per KeyUpdate that asks for one the answer,
  * 27 bytes, and without room for it the connection fails, RFC 9846
  * 4.7.3; on an abort one alert, at most 24 bytes,
  * which the caller should still send before closing, RFC 9846 6.2; on

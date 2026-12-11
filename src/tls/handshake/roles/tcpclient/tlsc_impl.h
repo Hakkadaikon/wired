@@ -88,6 +88,11 @@ void tlsc_hs_bytes(tlsc* c, wired_span frag, tlsc_io* io);
 int tlsc_on_sh(tlsc* c, wired_span msg, tlsc_io* io);
 int tlsc_on_ee(tlsc* c, wired_span msg, tlsc_io* io);
 int tlsc_on_cert(tlsc* c, wired_span msg, tlsc_io* io);
+/* RFC 9846 4.4.2: a CertificateRequest, accepted once in place of the
+ * Certificate it precedes (the stage stays TLSC_WAIT_CERT); sets
+ * cert_req. A second one is unexpected_message, a non-empty context
+ * illegal_parameter, a framing error decode_error. */
+int tlsc_on_cr(tlsc* c, wired_span msg, tlsc_io* io);
 int tlsc_on_cv(tlsc* c, wired_span msg, tlsc_io* io);
 int tlsc_on_fin(tlsc* c, wired_span msg, tlsc_io* io);
 /* After the handshake (RFC 9846 4.7): a NewSessionTicket is ignored; a
