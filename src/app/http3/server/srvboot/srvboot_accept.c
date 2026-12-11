@@ -100,9 +100,11 @@ static int srvboot_hrr(
       a->ecn_ect1,
       a->ecn_ce};
   /* RFC 9368 2.3: the HelloRetryRequest is part of the server's first
-   * flight, so it already goes out in the negotiated compatible version. */
+   * flight, so it already goes out in the negotiated compatible version --
+   * and from here on so does every other Initial of this boot. */
+  a->switched_version = sdrv_wire_version(&conn->s->sdrv);
   if (!wired_srvloop_send_initial_ver(
-          sdrv_wire_version(&conn->s->sdrv), conn->s, &in0, out->initial)) {
+          srvboot_acc_ini_version(a), conn->s, &in0, out->initial)) {
     return 0;
   }
   a->hrr_off       = srvboot_ch1_total(a);
@@ -165,7 +167,7 @@ usz wired_srvboot_refusal(
       0,
       0,
       0,
-      a->hdr.version};
+      srvboot_acc_ini_version(a)};
   if (fn == 0) {
     return 0;
   }

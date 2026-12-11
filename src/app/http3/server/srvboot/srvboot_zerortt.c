@@ -26,7 +26,7 @@ usz wired_srvboot_partial_ack(
       a->ecn_ect0,
       a->ecn_ect1,
       a->ecn_ce,
-      a->hdr.version};
+      srvboot_acc_ini_version(a)};
   if (!srvboot_acc_ackable(a)) {
     return 0;
   }

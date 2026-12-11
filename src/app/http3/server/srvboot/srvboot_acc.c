@@ -11,17 +11,18 @@ static int srvboot_cid_len_ok(usz n);
 
 void wired_srvboot_acc_reset(wired_srvboot_acc* a) {
   crecv_init(&a->cr, a->cr_mem, CRECV_INITIAL_BUF);
-  a->largest_pn   = 0;
-  a->any          = 0;
-  a->opened       = 0;
-  a->ack_pn       = SRVBOOT_INI_PN_START;
-  a->hrr_off      = 0;
-  a->ini_tx_off   = 0;
-  a->ecn_ect0     = 0;
-  a->ecn_ect1     = 0;
-  a->ecn_ce       = 0;
-  a->alt_dcid_len = 0;
-  a->zerortt_n    = 0;
+  a->largest_pn       = 0;
+  a->any              = 0;
+  a->opened           = 0;
+  a->ack_pn           = SRVBOOT_INI_PN_START;
+  a->hrr_off          = 0;
+  a->ini_tx_off       = 0;
+  a->switched_version = 0;
+  a->ecn_ect0         = 0;
+  a->ecn_ect1         = 0;
+  a->ecn_ce           = 0;
+  a->alt_dcid_len     = 0;
+  a->zerortt_n        = 0;
 }
 
 /* RFC 9000 13.4.1: one received datagram's ECN codepoint advances the
@@ -134,6 +135,10 @@ int srvboot_acc_take(wired_srvboot_acc* a, wired_mspan pkt) {
       u64_max(a->largest_pn, srvboot_initial_pn(pkt, a->largest_pn));
   a->opened++;
   return 1;
+}
+
+u32 srvboot_acc_ini_version(const wired_srvboot_acc* a) {
+  return a->switched_version ? a->switched_version : a->hdr.version;
 }
 
 /* 1 if n is a usable connection-id length (nonzero, within the cap). */

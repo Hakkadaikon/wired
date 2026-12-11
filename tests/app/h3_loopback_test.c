@@ -1532,6 +1532,131 @@ static void test_srvboot_hrr_v2_switch_accepts_ch2_with_v1_chosen(void) {
   CHECK(out.dgram_count > 0);
 }
 
+/* Open the server Initial pkt in place as a client holding `version`'s
+ * Initial keys for the ODCID g_scid would (production derivation, RFC 9001
+ * 5.2 / RFC 9369 3.3.1). Returns 1 and the frames when it authenticates. */
+static int sb_open_server_initial_ver(
+    u32 version, u8* pkt, usz n, wired_span* frames) {
+  initial_keys ck, sk;
+  aes128       hp;
+  protect_keys k;
+  rx_desc      d = {wired_mspan_of(pkt, n), 1, 0};
+  initpkt_derive_ver(wired_span_of(g_scid, 6), version, &ck, &sk);
+  aes128_init(&hp, sk.hp);
+  k = (protect_keys){&sk, &hp, 0};
+  return rx_packet(&k, &d, frames);
+}
+
+/* One acceptor driven up to its HelloRetryRequest by a v1 Initial whose
+ * ClientHello1 offers {v2, v1} in version_information: with `prefer` =
+ * WIRED_VERSIONS_V2 the HRR performs the compatible switch (RFC 9368 2.3),
+ * with 0 the connection stays v1. */
+typedef struct {
+  wired_server      s;
+  wired_srvloop     l;
+  wired_srvboot_acc a;
+  u8                ch1[512];
+  usz               n1;
+} sb_vsw;
+
+static sb_vsw g_sb_vsw; /* too big for the stack */
+
+static void sb_vsw_drive_hrr(u32 prefer, u32 want) {
+  sb_vsw*            f = &g_sb_vsw;
+  wired_srvboot_id   id;
+  u8                 seed[32], rnd[32], tp[64], cli_priv[32], cli_pub[32];
+  u8                 cli_rnd[32], dg[1400], ini[1500], hs[16384];
+  wired_srvboot_conn conn = {&f->s, &f->l};
+  wired_obuf         iob  = {ini, sizeof ini, 0};
+  wired_obuf         hob  = {hs, sizeof hs, 0};
+  wired_obuf         cob  = obuf_of(f->ch1, sizeof f->ch1);
+  wired_srvboot_out  out  = {&iob, &hob, {0}, 0, 0};
+  version_info       vi   = {VERSION_1, 2, {VERSION_2, VERSION_1}};
+  usz                tp_len, nd;
+  wired_obuf         tob;
+  bytes_memset(f, 0, sizeof *f);
+  sb_make_id(&id, seed, rnd);
+  id.prefer_versions = prefer;
+  tp_len             = version_info_encode(tp, sizeof tp, &vi);
+  CHECK(tp_len != 0);
+  tob = obuf_of(tp + tp_len, sizeof tp - tp_len);
+  tp_len += tparam_put_blob(
+      &tob, TP_INITIAL_SOURCE_CONNECTION_ID, wired_span_of(g_scid, 6));
+  for (usz i = 0; i < 32; i++) {
+    cli_priv[i] = (u8)(i + 1);
+    cli_rnd[i]  = (u8)(0xa0 + i);
+  }
+  wired_x25519_base(cli_pub, cli_priv);
+  f->n1 = tls_client_hello(
+      &(clienthello_in){
+          cli_rnd, cli_pub, wired_span_of(0, 0), wired_span_of(tp, tp_len)},
+      &cob);
+  CHECK(f->n1 > 60);
+  CHECK(sb_break_keyshare_group(f->ch1, f->n1) == 1);
+  nd = sb_seal_ch_chunk(dg, sizeof dg, wired_span_of(f->ch1, f->n1), 0, 3);
+  wired_srvboot_acc_reset(&f->a);
+  CHECK(wired_srvboot_acc_feed(&f->a, wired_mspan_of(dg, nd)) == 1);
+  CHECK(wired_srvboot_accept_acc(&conn, &id, &f->a, &out) == WIRED_SRVBOOT_HRR);
+  CHECK(be_get_be32(ini + 1) == want);
+}
+
+/* {server preference, the version every server Initial after the
+ * HelloRetryRequest must carry and be keyed in}. */
+static const u32 g_sb_vsw_rows[2][2] = {
+    {WIRED_VERSIONS_V2, VERSION_2}, /* compatible switch at the HRR */
+    {0, VERSION_1}};                /* no switch: v1 throughout */
+
+/* RFC 9368 2.3 ("the handshake completes in the Negotiated Version") / RFC
+ * 9369 4.1 (the client learns the negotiated version from the first long
+ * header that differs, then sends its Initials in it): once the
+ * HelloRetryRequest went out in v2, the refusal CONNECTION_CLOSE that
+ * follows is a v2 Initial under v2 Initial keys -- a client that moved to
+ * v2 cannot open a v1-keyed one and would idle out instead of failing
+ * fast. Without a switch it stays v1. */
+static void test_srvboot_refusal_after_hrr_uses_switched_version(void) {
+  for (usz i = 0; i < 2; i++) {
+    u8         ref[1500];
+    wired_span frames = wired_span_of(g_scid, 1); /* if it never opens */
+    u32        want   = g_sb_vsw_rows[i][1];
+    usz        nr;
+    sb_vsw_drive_hrr(g_sb_vsw_rows[i][0], want);
+    nr = wired_srvboot_refusal(
+        &g_sb_vsw.a, wired_span_of(g_scid, 6), 0, ref, sizeof ref);
+    CHECK(nr >= 1200);
+    CHECK(be_get_be32(ref + 1) == want);
+    CHECK(packet_long_type(ref[0], want) == PT_INITIAL);
+    CHECK(sb_open_server_initial_ver(want, ref, nr, &frames) == 1);
+    CHECK(frames.p[0] == 0x1c); /* CONNECTION_CLOSE (transport) */
+  }
+}
+
+/* Same rule for the ACK-only Initial answering the first piece of a split
+ * ClientHello2, which the switched client already sends in v2. */
+static void test_srvboot_partial_ack_after_hrr_uses_switched_version(void) {
+  for (usz i = 0; i < 2; i++) {
+    u8           dg[1400], ack[288];
+    wired_span   frames = wired_span_of(g_scid, 1);
+    u32          want   = g_sb_vsw_rows[i][1];
+    usz          na;
+    wired_obuf   o = obuf_of(dg, sizeof dg);
+    initpkt_desc d;
+    sb_vsw_drive_hrr(g_sb_vsw_rows[i][0], want);
+    d = (initpkt_desc){
+        wired_span_of(g_scid, 6), wired_span_of(g_scid, 6),
+        wired_span_of(g_sb_vsw.ch1, 60), 4, g_sb_vsw.n1};
+    CHECK(initpkt_build_ver(want, &d, &o) == 1);
+    CHECK(wired_srvboot_acc_feed(&g_sb_vsw.a, wired_mspan_of(dg, o.len)) == 1);
+    CHECK(wired_srvboot_acc_complete(&g_sb_vsw.a) == 0);
+    na = wired_srvboot_partial_ack(
+        &g_sb_vsw.a, wired_span_of(g_scid, 6), ack, sizeof ack);
+    CHECK(na > 0);
+    CHECK(be_get_be32(ack + 1) == want);
+    CHECK(packet_long_type(ack[0], want) == PT_INITIAL);
+    CHECK(sb_open_server_initial_ver(want, ack, na, &frames) == 1);
+    CHECK(frames.p[0] == 0x02); /* ACK */
+  }
+}
+
 /* RFC 9846 4.2.4 x RFC 9000 13.3: a retransmitted ClientHello1 arriving on
  * a slot whose HelloRetryRequest already went out means the HRR was lost --
  * the server resends that same HRR from the same slot. Without this, the
@@ -2007,6 +2132,8 @@ void test_h3_loopback(void) {
   test_srvboot_initial_pns_increase_ack_hrr_ack_refusal();
   test_srvboot_fresh_hrr_is_pn1_then_flight_next();
   test_srvboot_hrr_v2_switch_accepts_ch2_with_v1_chosen();
+  test_srvboot_refusal_after_hrr_uses_switched_version();
+  test_srvboot_partial_ack_after_hrr_uses_switched_version();
   test_srvrun_hrr_lost_ch1_retransmit_resends_hrr();
   test_srvrun_hrr_ch2_retransmit_not_closed();
   test_srvboot_initial_ack_carries_ecn_counts();

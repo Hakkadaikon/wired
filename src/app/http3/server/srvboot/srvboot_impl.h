@@ -94,5 +94,10 @@ int srvboot_flight(
     wired_srvboot_out*        out);
 int srvboot_acc_admit(wired_srvboot_acc* a, wired_mspan dg);
 int srvboot_acc_take(wired_srvboot_acc* a, wired_mspan pkt);
+/* The version a's own Initial packets (partial ACK, HelloRetryRequest,
+ * refusal) are framed and keyed in right now: the negotiated one once the
+ * HRR showed it to the client, else the client's original version (RFC
+ * 9369 4.1). */
+u32 srvboot_acc_ini_version(const wired_srvboot_acc* a);
 
 #endif
