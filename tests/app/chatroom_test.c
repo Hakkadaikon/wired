@@ -544,6 +544,7 @@ static void chr_guest_row(u8 state, u8 mode, int own_id, int own_host, u8 n) {
   got = chatroom_decide_guest(&chr_t.rooms, &w, &slot);
   CHECK(got == (admit ? CHATROOM_R_NONE : CHATROOM_R_INVALID_PATH));
   CHECK(!admit || slot == 1);
+  CHECK(admit || slot == 9); /* a refusal leaves *slot alone */
   CHECK(chr_same(&before, &chr_t.rooms, sizeof before));
   chr_guest_admits += got == CHATROOM_R_NONE;
 }
@@ -556,6 +557,7 @@ static void test_chatroom_guest_table(void) {
   static const u8 modes[]   = {0, 1, 2, 255};
   static const u8 members[] = {0, CHATROOM_PEOPLE - 1, CHATROOM_PEOPLE};
   chatroom_who    w         = chr_join(CHR_RA, chrfx_pk1, chrfx_pk3);
+  chatroom_who    guest     = chr_join(CHR_RB, chrfx_pk2, 0);
   usz             slot      = 9;
   chr_guest_admits          = 0;
   for (usz i = 0; i < 192; i++) {
@@ -569,6 +571,10 @@ static void test_chatroom_guest_table(void) {
   CHECK(
       chatroom_decide_guest(&chr_t.rooms, &w, &slot) ==
       CHATROOM_R_INVALID_PATH);
+  CHECK(slot == 9);
+  /* the real guest carries no key at all */
+  CHECK(chatroom_decide_guest(&chr_t.rooms, &guest, &slot) == CHATROOM_R_NONE);
+  CHECK(slot == 1);
 }
 
 static void test_chatroom_guest_never_creates(void) {
@@ -580,7 +586,10 @@ static void test_chatroom_guest_never_creates(void) {
   CHECK(
       chatroom_decide_guest(&chr_t.rooms, &w, &slot) ==
       CHATROOM_R_INVALID_PATH);
-  CHECK(chr_same(&before, &chr_t.rooms, sizeof before));
+  CHECK(slot == 9 && chr_same(&before, &chr_t.rooms, sizeof before));
+  /* not vacuous: the rule for a token holder would create with this w */
+  CHECK(chatroom_decide(&chr_t.rooms, &w, &slot) == CHATROOM_R_NONE);
+  CHECK(chatroom_find(&chr_t.rooms, w.room) == 0); /* so NONE is a create */
 }
 
 /* A room that just ended (its tombstone answers room-ended to a join with

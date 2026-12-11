@@ -120,15 +120,9 @@ static chatroom_reason chatadmit_path(
   return r ? r : chatadmit_who(g, s, &w, token != 0);
 }
 
-static u32 chatadmit_room(
-    chatgate*           g,
-    wired_wt_session*   s,
-    const moqctl_token* token,
-    wired_span*         reason) {
-  chatpend*       p = chatpend_of(g, s);
-  chatroom_reason r =
-      p ? chatadmit_path(g, s, p, token) : CHATROOM_R_UNAUTHORIZED;
-  chatpend_drop(p);
+u32 chatadmit_finish(
+    chatgate* g, wired_wt_session* s, chatroom_reason r, wired_span* reason) {
+  chatpend_drop(chatpend_of(g, s));
   g->rooms.refused[r]++;
   *reason = chatroom_reason_token(r);
   if (r != CHATROOM_R_NONE) {
@@ -139,15 +133,49 @@ static u32 chatadmit_room(
   return chatroom_reason_code(r);
 }
 
+/* A session with no pending record lands here too: unauthorized. */
+static u32 chatadmit_room(
+    chatgate*                   g,
+    wired_wt_session*           s,
+    const wired_moqt_admit_req* rq,
+    wired_span*                 reason) {
+  chatpend*       p = chatpend_of(g, s);
+  chatroom_reason r =
+      p ? chatadmit_path(g, s, p, rq->token) : CHATROOM_R_UNAUTHORIZED;
+  return chatadmit_finish(g, s, r, reason);
+}
+
 /* A lobby session is admitted without a token and stays pending, so it
  * still closes at CHATLOBBY_MS; it is not counted as admitted. */
+static u32 chatadmit_lobby(
+    chatgate*                   g,
+    wired_wt_session*           s,
+    const wired_moqt_admit_req* rq,
+    wired_span*                 reason) {
+  (void)g;
+  (void)s;
+  (void)rq;
+  (void)reason;
+  return 0;
+}
+
+/* The handler is picked by how the session opened (its pending kind),
+ * never by what its SETUP carries. */
+static u32 (*const chatadmit_by_kind[])(
+    chatgate*, wired_wt_session*, const wired_moqt_admit_req*, wired_span*) = {
+    [CHATPEND_NONE]  = chatadmit_room,
+    [CHATPEND_ROOM]  = chatadmit_room,
+    [CHATPEND_LOBBY] = chatadmit_lobby,
+    [CHATPEND_RAW]   = chatadmit_raw};
+_Static_assert(
+    sizeof chatadmit_by_kind / sizeof chatadmit_by_kind[0] == CHATPEND_KIND_N,
+    "one handler per chatpend_kind");
+
 u32 chatadmit_session(
     void*                       ctx,
     wired_wt_session*           s,
     const wired_moqt_admit_req* rq,
     wired_span*                 reason) {
   chatgate* g = (chatgate*)ctx;
-  return chatpend_kind_of(g, s) == CHATPEND_LOBBY
-             ? 0
-             : chatadmit_room(g, s, rq->token, reason);
+  return chatadmit_by_kind[chatpend_kind_of(g, s)](g, s, rq, reason);
 }

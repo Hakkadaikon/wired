@@ -47,7 +47,7 @@ static int chatpend_host_ok(wired_span s) {
 }
 
 /* ?room=<22 base64url>&host=<64 lowercase hex>, within the copy. */
-static int chatpend_query_ok(wired_span path) {
+int chatpend_query_ok(wired_span path) {
   return path.n <= CHATPEND_PATH_MAX &&
          chatpend_room_id_ok(chatpend_query(path, "room")) &&
          chatpend_host_ok(chatpend_query(path, "host"));
@@ -59,15 +59,16 @@ static int chatpend_query_ok(wired_span path) {
 #define CHATLOBBY_MS 10000     /* a lobby session is closed by then */
 
 /* One kind: how long it may stay pending and how its timeout closes. A
- * room session is refused setup-timeout (counted); a lobby session gets
- * a plain uncounted NO_ERROR close with an empty reason. */
+ * room or raw session is refused setup-timeout (counted); a lobby session
+ * gets a plain uncounted NO_ERROR close with an empty reason. */
 static const struct {
   u64             timeout_ms;
   int             refuse;
   chatroom_reason reason;
 } chatpend_rules[CHATPEND_KIND_N] = {
     [CHATPEND_ROOM]  = {CHATPEND_SETUP_MS, 1, CHATROOM_R_SETUP_TIMEOUT},
-    [CHATPEND_LOBBY] = {CHATLOBBY_MS, 0, CHATROOM_R_NONE}};
+    [CHATPEND_LOBBY] = {CHATLOBBY_MS, 0, CHATROOM_R_NONE},
+    [CHATPEND_RAW]   = {CHATPEND_SETUP_MS, 1, CHATROOM_R_SETUP_TIMEOUT}};
 _Static_assert(
     sizeof chatpend_rules / sizeof chatpend_rules[0] == CHATPEND_KIND_N,
     "one rule per chatpend_kind");

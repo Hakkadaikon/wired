@@ -17,6 +17,7 @@
 #include "../../examples/moqt_chat/server/gate/chattap.c"
 #include "../../examples/moqt_chat/server/gate/chatpend.c"
 #include "../../examples/moqt_chat/server/gate/chatadmit.c"
+#include "../../examples/moqt_chat/server/gate/chatadmit_raw.c"
 #include "../../examples/moqt_chat/server/gate/chatlobby.c"
 #include "../../examples/moqt_chat/server/cli/chatcfg_lobby.c"
 #include "../../examples/moqt_chat/server/nip05/chatnip05.c"

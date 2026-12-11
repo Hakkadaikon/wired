@@ -8,6 +8,8 @@
  * gate/chatpend.c  the CONNECT query, session kinds, sessions before
  *                  SETUP (the kind table's timeouts), the GOAWAY URI
  * gate/chatadmit.c the NIP-98 token at SETUP -> who -> decide/enter
+ * gate/chatadmit_raw.c a raw-QUIC session: opened pending, then its
+ *                  SETUP's AUTHORITY and PATH -> guest
  * gate/chatauth.c  id claims and the three authorize hooks
  * gate/chattap.c   the Object tap: the host's 30313
  * gate/chatlobby.c the lobby's status event, path and log fields */
@@ -38,13 +40,15 @@
 #define CHATLOBBY_TRACK "status"
 #define CHATLOBBY_EVENT_MAX 192
 
-/* What a pending session is, from its CONNECT path and port. The kind
- * indexes chatpend.c's rule table: how long it may stay pending and how
- * its timeout closes. */
+/* What a pending session is, from its CONNECT path and port, or
+ * CHATPEND_RAW for a raw-QUIC session (no CONNECT: its path comes with
+ * SETUP). The kind indexes chatpend.c's rule table (how long it may stay
+ * pending and how its timeout closes) and chatadmit.c's handler table. */
 typedef enum {
   CHATPEND_NONE = 0,
   CHATPEND_ROOM,
   CHATPEND_LOBBY,
+  CHATPEND_RAW,
   CHATPEND_KIND_N
 } chatpend_kind;
 
@@ -100,6 +104,11 @@ usz chatpend_goaway_uri(
     const char*             uri,
     char*                   out,
     usz                     cap);
+
+/* --- gate/chatadmit_raw.c --- */
+/* A new raw-QUIC session: pending without a path until its SETUP. On the
+ * lobby port it is refused invalid-path; with no free record, server-busy. */
+void chatpend_opened_raw(chatgate* g, wired_wt_session* s, int lobby_port);
 
 /* --- gate/chatadmit.c --- */
 /* wired_moqt_admit_fn (ctx = the gate). */

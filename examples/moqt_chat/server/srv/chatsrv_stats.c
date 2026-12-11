@@ -69,11 +69,19 @@ static usz chatsrv_stats_room_count(
   return wired_cstr_append(line, cap, n, wired_span_cstr(num));
 }
 
+/* The rooms line's worst case: head "moqt rooms: admitted=<20> refused"
+ * (49), per reason " <token>=<20>" (22 + its token), lobby
+ * " lobby=<20> lobby_busy=<20>" (59), newline and NUL (2). Today's 14
+ * tokens sum to 167 bytes, so 49 + 167 + 308 + 59 + 2 = 585; the size
+ * below gives every reason the longest token ("invalid-authority"), so a
+ * new reason grows the line with CHATROOM_R_N. */
+#define CHATSRV_ROOMS_TOKEN_MAX 17
+#define CHATSRV_ROOMS_LINE \
+  (49 + (CHATROOM_R_N - 1) * (22 + CHATSRV_ROOMS_TOKEN_MAX) + 59 + 2)
+
 /* The admission counters: admitted, then refusals per reason token. */
 static void chatsrv_log_rooms(const chatsrv* v) {
-  char line[640]; /* head (49) + 14 reasons: tokens (181) and " =" + 20
-                     digits each (308) + lobby (59) + newline/NUL = 599
-                     worst case */
+  char                  line[CHATSRV_ROOMS_LINE];
   usz                   n;
   wired_srvrun_wt_usage use;
   wired_snprintf(
