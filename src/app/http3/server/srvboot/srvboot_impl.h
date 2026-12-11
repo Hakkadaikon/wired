@@ -99,5 +99,9 @@ int srvboot_acc_take(wired_srvboot_acc* a, wired_mspan pkt);
  * HRR showed it to the client, else the client's original version (RFC
  * 9369 4.1). */
 u32 srvboot_acc_ini_version(const wired_srvboot_acc* a);
+/* Make `version` (the driver's wire version) the one a's Initial packets
+ * carry from now on. Returns 0, changing nothing, when a HelloRetryRequest
+ * already went out in a different version. */
+int srvboot_acc_adopt(wired_srvboot_acc* a, u32 version);
 
 #endif

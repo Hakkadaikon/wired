@@ -1362,7 +1362,8 @@ static void test_srvboot_refusal_after_partial_ack_takes_fresh_pn(void) {
 /* RFC 9000 12.3: "Subsequent packets sent in the same packet number space
  * MUST increase the packet number by at least one." Pinned to the order a
  * quic-go dial with a split ClientHello1 draws: a partial-ClientHello ACK,
- * the HelloRetryRequest, the ACK of ClientHello2's first half, then a
+ * the HelloRetryRequest, the ACK sent in the same tick as the HRR
+ * (srvrun_resend.c; modelled here by acking a further piece), then a
  * refusal. With the HRR sealed at the constant pn 1 the space ran 2, 1, 3,
  * 4; every server Initial must instead take the next unused number. */
 static void test_srvboot_initial_pns_increase_ack_hrr_ack_refusal(void) {
@@ -1547,39 +1548,32 @@ static int sb_open_server_initial_ver(
   return rx_packet(&k, &d, frames);
 }
 
-/* One acceptor driven up to its HelloRetryRequest by a v1 Initial whose
- * ClientHello1 offers {v2, v1} in version_information: with `prefer` =
- * WIRED_VERSIONS_V2 the HRR performs the compatible switch (RFC 9368 2.3),
- * with 0 the connection stays v1. */
+/* One acceptor fed a v1 Initial whose ClientHello1 has no usable key_share
+ * (so it owes a HelloRetryRequest) and offers version_information. The
+ * identity and reply buffers stay here so a test can go on to ClientHello2. */
 typedef struct {
   wired_server      s;
   wired_srvloop     l;
   wired_srvboot_acc a;
-  u8                ch1[512];
+  wired_srvboot_id  id;
+  u8                seed[32], rnd[32], ch1[512], ini[1500], hs[16384];
+  wired_obuf        iob, hob;
+  wired_srvboot_out out;
   usz               n1;
 } sb_vsw;
 
 static sb_vsw g_sb_vsw; /* too big for the stack */
 
-static void sb_vsw_drive_hrr(u32 prefer, u32 want) {
-  sb_vsw*            f = &g_sb_vsw;
-  wired_srvboot_id   id;
-  u8                 seed[32], rnd[32], tp[64], cli_priv[32], cli_pub[32];
-  u8                 cli_rnd[32], dg[1400], ini[1500], hs[16384];
-  wired_srvboot_conn conn = {&f->s, &f->l};
-  wired_obuf         iob  = {ini, sizeof ini, 0};
-  wired_obuf         hob  = {hs, sizeof hs, 0};
-  wired_obuf         cob  = obuf_of(f->ch1, sizeof f->ch1);
-  wired_srvboot_out  out  = {&iob, &hob, {0}, 0, 0};
-  version_info       vi   = {VERSION_1, 2, {VERSION_2, VERSION_1}};
-  usz                tp_len, nd;
-  wired_obuf         tob;
-  bytes_memset(f, 0, sizeof *f);
-  sb_make_id(&id, seed, rnd);
-  id.prefer_versions = prefer;
-  tp_len             = version_info_encode(tp, sizeof tp, &vi);
+/* The fixture client's ClientHello with Chosen v1 and Available Versions
+ * {v2, v1} (offer_v2) or {v1} alone. */
+static usz sb_vsw_ch(u8* ch, usz cap, int offer_v2) {
+  u8           tp[64], cli_priv[32], cli_pub[32], cli_rnd[32];
+  version_info vi   = {VERSION_1, 2, {VERSION_2, VERSION_1}};
+  version_info vi1  = {VERSION_1, 1, {VERSION_1}};
+  usz        tp_len = version_info_encode(tp, sizeof tp, offer_v2 ? &vi : &vi1);
+  wired_obuf tob    = obuf_of(tp + tp_len, sizeof tp - tp_len);
+  wired_obuf cob    = obuf_of(ch, cap);
   CHECK(tp_len != 0);
-  tob = obuf_of(tp + tp_len, sizeof tp - tp_len);
   tp_len += tparam_put_blob(
       &tob, TP_INITIAL_SOURCE_CONNECTION_ID, wired_span_of(g_scid, 6));
   for (usz i = 0; i < 32; i++) {
@@ -1587,17 +1581,94 @@ static void sb_vsw_drive_hrr(u32 prefer, u32 want) {
     cli_rnd[i]  = (u8)(0xa0 + i);
   }
   wired_x25519_base(cli_pub, cli_priv);
-  f->n1 = tls_client_hello(
+  return tls_client_hello(
       &(clienthello_in){
           cli_rnd, cli_pub, wired_span_of(0, 0), wired_span_of(tp, tp_len)},
       &cob);
+}
+
+/* wired_srvboot_accept_acc on the fixture's accumulator. */
+static int sb_vsw_accept(void) {
+  sb_vsw*            f    = &g_sb_vsw;
+  wired_srvboot_conn conn = {&f->s, &f->l};
+  return wired_srvboot_accept_acc(&conn, &f->id, &f->a, &f->out);
+}
+
+/* Reset the fixture for a server preferring `prefer`, feed ClientHello1 and
+ * return the accept verdict; the server Initial may use ini_cap bytes. */
+static int sb_vsw_ch1(u32 prefer, int offer_v2, usz ini_cap) {
+  sb_vsw* f = &g_sb_vsw;
+  u8      dg[1400];
+  usz     nd;
+  bytes_memset(f, 0, sizeof *f);
+  sb_make_id(&f->id, f->seed, f->rnd);
+  f->id.prefer_versions = prefer;
+  f->iob                = (wired_obuf){f->ini, ini_cap, 0};
+  f->hob                = (wired_obuf){f->hs, sizeof f->hs, 0};
+  f->out                = (wired_srvboot_out){&f->iob, &f->hob, {0}, 0, 0};
+  f->n1                 = sb_vsw_ch(f->ch1, sizeof f->ch1, offer_v2);
   CHECK(f->n1 > 60);
   CHECK(sb_break_keyshare_group(f->ch1, f->n1) == 1);
   nd = sb_seal_ch_chunk(dg, sizeof dg, wired_span_of(f->ch1, f->n1), 0, 3);
   wired_srvboot_acc_reset(&f->a);
   CHECK(wired_srvboot_acc_feed(&f->a, wired_mspan_of(dg, nd)) == 1);
-  CHECK(wired_srvboot_accept_acc(&conn, &id, &f->a, &out) == WIRED_SRVBOOT_HRR);
-  CHECK(be_get_be32(ini + 1) == want);
+  return sb_vsw_accept();
+}
+
+/* ClientHello1 offering {v2, v1} up to the HelloRetryRequest: with `prefer`
+ * = WIRED_VERSIONS_V2 the HRR performs the compatible switch (RFC 9368
+ * 2.3), with 0 the connection stays v1. */
+static void sb_vsw_drive_hrr(u32 prefer, u32 want) {
+  CHECK(sb_vsw_ch1(prefer, 1, sizeof g_sb_vsw.ini) == WIRED_SRVBOOT_HRR);
+  CHECK(be_get_be32(g_sb_vsw.ini + 1) == want);
+}
+
+/* The refusal the fixture's acceptor sends now is a `want` Initial that
+ * opens under `want`'s Initial keys. */
+static void sb_vsw_check_refusal(u32 want) {
+  u8         ref[1500];
+  wired_span frames = wired_span_of(g_scid, 1); /* if it never opens */
+  usz        nr     = wired_srvboot_refusal(
+      &g_sb_vsw.a, wired_span_of(g_scid, 6), 0, ref, sizeof ref);
+  CHECK(nr >= 1200);
+  CHECK(be_get_be32(ref + 1) == want);
+  CHECK(packet_long_type(ref[0], want) == PT_INITIAL);
+  CHECK(sb_open_server_initial_ver(want, ref, nr, &frames) == 1);
+  CHECK(frames.p[0] == 0x1c); /* CONNECTION_CLOSE (transport) */
+}
+
+/* RFC 9846 4.1.2: ClientHello2 must repeat ClientHello1 apart from the
+ * listed extensions, and quic_transport_parameters is not one of them. A
+ * ClientHello2 that newly lists v2 after a v1 HelloRetryRequest makes the
+ * driver pick v2; the acceptor must refuse (in the version the client was
+ * shown, v1) instead of following a v1 HRR with a v2 flight. */
+static void test_srvboot_ch2_changing_version_is_refused(void) {
+  sb_vsw*      f = &g_sb_vsw;
+  u8           ch2[512], dg[1400];
+  usz          n2;
+  wired_obuf   o = obuf_of(dg, sizeof dg);
+  initpkt_desc d;
+  CHECK(sb_vsw_ch1(WIRED_VERSIONS_V2, 0, sizeof f->ini) == WIRED_SRVBOOT_HRR);
+  CHECK(be_get_be32(f->ini + 1) == VERSION_1); /* nothing to switch to */
+  n2 = sb_vsw_ch(ch2, sizeof ch2, 1);          /* now lists v2 */
+  n2 = test_ch_add_cookie(ch2, n2, sizeof ch2, f->s.sdrv.hrr_cookie);
+  d  = (initpkt_desc){
+      wired_span_of(g_scid, 6), wired_span_of(g_scid, 6),
+      wired_span_of(ch2, n2), 4, f->n1};
+  CHECK(initpkt_build(&d, &o) == 1);
+  f->iob.len = 0;
+  CHECK(wired_srvboot_acc_feed(&f->a, wired_mspan_of(dg, o.len)) == 1);
+  CHECK(wired_srvboot_acc_complete(&f->a) == 1);
+  CHECK(sb_vsw_accept() == 0);
+  sb_vsw_check_refusal(VERSION_1);
+}
+
+/* A HelloRetryRequest that failed to seal (reply buffer too small) showed
+ * the client nothing in v2, so the refusal that follows stays in the
+ * original version (RFC 9369 4.1). */
+static void test_srvboot_failed_hrr_seal_keeps_original_version(void) {
+  CHECK(sb_vsw_ch1(WIRED_VERSIONS_V2, 1, 64) == 0);
+  sb_vsw_check_refusal(VERSION_1);
 }
 
 /* {server preference, the version every server Initial after the
@@ -1611,22 +1682,12 @@ static const u32 g_sb_vsw_rows[2][2] = {
  * header that differs, then sends its Initials in it): once the
  * HelloRetryRequest went out in v2, the refusal CONNECTION_CLOSE that
  * follows is a v2 Initial under v2 Initial keys -- a client that moved to
- * v2 cannot open a v1-keyed one and would idle out instead of failing
- * fast. Without a switch it stays v1. */
+ * v2 need not keep its v1 Initial keys (RFC 9369 4.1 puts the keep-keys
+ * duty on the server only). Without a switch it stays v1. */
 static void test_srvboot_refusal_after_hrr_uses_switched_version(void) {
   for (usz i = 0; i < 2; i++) {
-    u8         ref[1500];
-    wired_span frames = wired_span_of(g_scid, 1); /* if it never opens */
-    u32        want   = g_sb_vsw_rows[i][1];
-    usz        nr;
-    sb_vsw_drive_hrr(g_sb_vsw_rows[i][0], want);
-    nr = wired_srvboot_refusal(
-        &g_sb_vsw.a, wired_span_of(g_scid, 6), 0, ref, sizeof ref);
-    CHECK(nr >= 1200);
-    CHECK(be_get_be32(ref + 1) == want);
-    CHECK(packet_long_type(ref[0], want) == PT_INITIAL);
-    CHECK(sb_open_server_initial_ver(want, ref, nr, &frames) == 1);
-    CHECK(frames.p[0] == 0x1c); /* CONNECTION_CLOSE (transport) */
+    sb_vsw_drive_hrr(g_sb_vsw_rows[i][0], g_sb_vsw_rows[i][1]);
+    sb_vsw_check_refusal(g_sb_vsw_rows[i][1]);
   }
 }
 
@@ -2134,6 +2195,8 @@ void test_h3_loopback(void) {
   test_srvboot_hrr_v2_switch_accepts_ch2_with_v1_chosen();
   test_srvboot_refusal_after_hrr_uses_switched_version();
   test_srvboot_partial_ack_after_hrr_uses_switched_version();
+  test_srvboot_ch2_changing_version_is_refused();
+  test_srvboot_failed_hrr_seal_keeps_original_version();
   test_srvrun_hrr_lost_ch1_retransmit_resends_hrr();
   test_srvrun_hrr_ch2_retransmit_not_closed();
   test_srvboot_initial_ack_carries_ecn_counts();

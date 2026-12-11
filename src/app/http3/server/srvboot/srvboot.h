@@ -311,10 +311,10 @@ typedef struct {
    * post-retry ServerHello continues the same stream, it must not restart
    * at offset 0), 0 otherwise. */
   usz ini_tx_off;
-  /** RFC 9368 2.3 / RFC 9369 4.1: the version the HelloRetryRequest went
-   * out in -- the negotiated compatible version the client has now been
-   * shown, so every later server Initial of this boot uses it too. 0 while
-   * no HRR was sent: Initials then carry hdr.version, the original one. */
+  /** RFC 9368 2.3 / RFC 9369 4.1: the version a sealed HelloRetryRequest
+   * or accept flight went out in -- the negotiated version the client has
+   * been shown, so every later server Initial of this boot uses it too.
+   * 0 while neither was sent: Initials then carry hdr.version. */
   u32 switched_version;
   /** RFC 9000 13.4.1: cumulative ECN counts of the datagrams this boot has
    * physically received (wired_srvboot_acc_ecn_note), carried on the accept

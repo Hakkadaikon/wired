@@ -153,12 +153,13 @@ u64 wired_srvboot_flight_pn(wired_srvboot_acc* a) {
   return (a->hrr_off || a->ack_pn > SRVBOOT_INI_PN_START) ? a->ack_pn++ : 1;
 }
 
-/* Build the server flight from the folded ClientHello and seal it, replying
- * in the connection's wire version -- the compatible version the driver
- * selected from the ClientHello's version_information, else the accepted
- * Initial's own version (RFC 9368 2.3: the switch happens in the server's
- * first flight, no VN round trip). Everything connection-specific -- ack
- * target, Initial pn, crypto-stream offset, ECN counts -- comes from the
+/* Build the server flight from the folded ClientHello and seal it in the
+ * acceptor's Initial version (srvboot_acc_ini_version) -- the caller adopted
+ * the driver's wire version into it first: the compatible version selected
+ * from the ClientHello's version_information, else the accepted Initial's
+ * own (RFC 9368 2.3: the switch happens in the server's first flight, no VN
+ * round trip). Everything connection-specific -- version, ack target,
+ * Initial pn, crypto-stream offset, ECN counts -- comes from the
  * accumulator. */
 int srvboot_flight(
     const wired_srvboot_conn* conn,
@@ -167,7 +168,7 @@ int srvboot_flight(
     wired_srvboot_out*        out) {
   u8                   sh[SRVBOOT_SH_MAX], flight[SRVBOOT_HS_FLIGHT_MAX];
   srvboot_flight_bytes fb;
-  u32                  reply_version = sdrv_wire_version(&conn->s->sdrv);
+  u32                  reply_version = srvboot_acc_ini_version(a);
   srvboot_server       sv            = {
       conn->s,       id,
       a->largest_pn, wired_span_of(conn->l->cli_scid, conn->l->cli_scid_len),

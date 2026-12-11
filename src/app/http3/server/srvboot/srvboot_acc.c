@@ -141,6 +141,14 @@ u32 srvboot_acc_ini_version(const wired_srvboot_acc* a) {
   return a->switched_version ? a->switched_version : a->hdr.version;
 }
 
+int srvboot_acc_adopt(wired_srvboot_acc* a, u32 version) {
+  if (a->switched_version && a->switched_version != version) {
+    return 0;
+  }
+  a->switched_version = version;
+  return 1;
+}
+
 /* 1 if n is a usable connection-id length (nonzero, within the cap). */
 static int srvboot_cid_len_ok(usz n) {
   return n != 0 && n <= WIRED_MAX_CID_LEN;

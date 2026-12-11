@@ -11,6 +11,11 @@ static int srvboot_hrr(
     const wired_srvboot_conn* conn,
     wired_srvboot_acc*        a,
     wired_srvboot_out*        out);
+static int srvboot_flight_adopted(
+    const wired_srvboot_conn* conn,
+    const wired_srvboot_id*   id,
+    wired_srvboot_acc*        a,
+    wired_srvboot_out*        out);
 static int srvboot_accept_reply(
     const wired_srvboot_conn* conn,
     const wired_srvboot_id*   id,
@@ -87,6 +92,7 @@ static int srvboot_hrr(
   u8                    hrr[SRVBOOT_SH_MAX];
   wired_obuf            hob = obuf_of(hrr, sizeof hrr);
   wired_srvloop_send_in in0;
+  u32                   ver = sdrv_wire_version(&conn->s->sdrv);
   if (!wired_server_build_hrr(conn->s, &hob)) {
     return 0;
   }
@@ -101,16 +107,39 @@ static int srvboot_hrr(
       a->ecn_ce};
   /* RFC 9368 2.3: the HelloRetryRequest is part of the server's first
    * flight, so it already goes out in the negotiated compatible version --
-   * and from here on so does every other Initial of this boot. */
-  a->switched_version = sdrv_wire_version(&conn->s->sdrv);
-  if (!wired_srvloop_send_initial_ver(
-          srvboot_acc_ini_version(a), conn->s, &in0, out->initial)) {
+   * and, once it sealed, so does every other Initial of this boot. A
+   * failed seal showed the client nothing: the version stays unswitched. */
+  if (!wired_srvloop_send_initial_ver(ver, conn->s, &in0, out->initial)) {
     return 0;
   }
-  a->hrr_off       = srvboot_ch1_total(a);
-  a->ini_tx_off    = hob.len; /* the ServerHello continues past the HRR */
-  out->dgram_count = 0;       /* no Handshake flight yet -- Initial only */
+  a->switched_version = ver;
+  a->hrr_off          = srvboot_ch1_total(a);
+  a->ini_tx_off       = hob.len; /* the ServerHello continues past the HRR */
+  out->dgram_count    = 0;       /* no Handshake flight yet -- Initial only */
   return WIRED_SRVBOOT_HRR;
+}
+
+/* Seal the accept flight in the version the driver negotiated, through the
+ * acceptor's one Initial-version rule (srvboot_acc_ini_version). The driver
+ * does not compare ClientHello2's version_information with ClientHello1's
+ * (RFC 9846 4.1.2 requires them equal), so its pick can move after a
+ * HelloRetryRequest: srvboot_acc_adopt then refuses rather than sending a
+ * flight in another version than the HRR's. A flight that failed to seal
+ * showed the client nothing, so the adoption is undone for the refusal. */
+static int srvboot_flight_adopted(
+    const wired_srvboot_conn* conn,
+    const wired_srvboot_id*   id,
+    wired_srvboot_acc*        a,
+    wired_srvboot_out*        out) {
+  u32 was = a->switched_version;
+  if (!srvboot_acc_adopt(a, sdrv_wire_version(&conn->s->sdrv))) {
+    return 0;
+  }
+  if (srvboot_flight(conn, id, a, out)) {
+    return 1;
+  }
+  a->switched_version = was;
+  return 0;
 }
 
 /* The accumulator is complete and folded -- seal what the driver decided:
@@ -124,7 +153,7 @@ static int srvboot_accept_reply(
   if (sdrv_hrr_pending(&conn->s->sdrv)) {
     return srvboot_hrr(conn, a, out);
   }
-  return srvboot_flight(conn, id, a, out);
+  return srvboot_flight_adopted(conn, id, a, out);
 }
 
 int wired_srvboot_accept_acc(
