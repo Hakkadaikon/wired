@@ -1359,6 +1359,95 @@ static void test_srvboot_refusal_after_partial_ack_takes_fresh_pn(void) {
   CHECK(a.ack_pn == 4);
 }
 
+/* RFC 9000 12.3: "Subsequent packets sent in the same packet number space
+ * MUST increase the packet number by at least one." Pinned to the order a
+ * quic-go dial with a split ClientHello1 draws: a partial-ClientHello ACK,
+ * the HelloRetryRequest, the ACK of ClientHello2's first half, then a
+ * refusal. With the HRR sealed at the constant pn 1 the space ran 2, 1, 3,
+ * 4; every server Initial must instead take the next unused number. */
+static void test_srvboot_initial_pns_increase_ack_hrr_ack_refusal(void) {
+  client             c;
+  wired_server       s;
+  wired_srvloop      l;
+  wired_srvboot_id   id;
+  u8                 seed[32], rnd[32];
+  wired_srvboot_conn conn = {&s, &l};
+  u8                 ch1[512], ch2[512], dg[1400], pkt[1500];
+  u8                 ini[1500], hs[16384];
+  wired_obuf         iob = {ini, sizeof ini, 0};
+  wired_obuf         hob = {hs, sizeof hs, 0};
+  wired_srvboot_out  out = {&iob, &hob, {0}, 0, 0};
+  wired_srvboot_acc  a   = {0};
+  usz                n1, n2, nd, np;
+  bytes_memset(&s, 0, sizeof s);
+  bytes_memset(&l, 0, sizeof l);
+  sb_make_id(&id, seed, rnd);
+  n1 = sb_build_raw_ch(&c, ch1, sizeof ch1);
+  CHECK(sb_break_keyshare_group(ch1, n1) == 1);
+  wired_srvboot_acc_reset(&a);
+  /* ClientHello1's first half: ACKed at pn 2 */
+  nd = sb_seal_ch_chunk(dg, sizeof dg, wired_span_of(ch1, 60), 0, 3);
+  CHECK(wired_srvboot_acc_feed(&a, wired_mspan_of(dg, nd)) == 1);
+  np = wired_srvboot_partial_ack(&a, wired_span_of(g_scid, 6), pkt, sizeof pkt);
+  CHECK(np > 0);
+  CHECK(sb_server_initial_pn(pkt, np) == 2);
+  /* the rest completes it: the HelloRetryRequest follows at pn 3 */
+  nd = sb_seal_ch_chunk(dg, sizeof dg, wired_span_of(ch1 + 60, n1 - 60), 60, 4);
+  CHECK(wired_srvboot_acc_feed(&a, wired_mspan_of(dg, nd)) == 1);
+  CHECK(wired_srvboot_accept_acc(&conn, &id, &a, &out) == WIRED_SRVBOOT_HRR);
+  CHECK(sb_server_initial_pn(ini, iob.len) == 3);
+  /* ClientHello2's first half: ACKed at pn 4 */
+  n2 = sb_build_raw_ch(&c, ch2, sizeof ch2);
+  CHECK(n2 > 60);
+  nd = sb_seal_ch_chunk(dg, sizeof dg, wired_span_of(ch2, 60), n1, 5);
+  CHECK(wired_srvboot_acc_feed(&a, wired_mspan_of(dg, nd)) == 1);
+  np = wired_srvboot_partial_ack(&a, wired_span_of(g_scid, 6), pkt, sizeof pkt);
+  CHECK(np > 0);
+  CHECK(sb_server_initial_pn(pkt, np) == 4);
+  /* and the refusal closes the space at pn 5 */
+  np = wired_srvboot_refusal(&a, wired_span_of(g_scid, 6), 0, pkt, sizeof pkt);
+  CHECK(np >= 1200);
+  CHECK(sb_server_initial_pn(pkt, np) == 5);
+}
+
+/* RFC 9000 12.3 boundary: with no ACK before it the HelloRetryRequest is
+ * still pn 1, and the accept flight that answers ClientHello2 takes the
+ * next unused number (2), never 1 again. */
+static void test_srvboot_fresh_hrr_is_pn1_then_flight_next(void) {
+  client             c;
+  wired_server       s;
+  wired_srvloop      l;
+  wired_srvboot_id   id;
+  u8                 seed[32], rnd[32];
+  wired_srvboot_conn conn = {&s, &l};
+  u8                 ch1[512], ch2[512], dg[1400];
+  u8                 ini[1500], hs[16384];
+  wired_obuf         iob = {ini, sizeof ini, 0};
+  wired_obuf         hob = {hs, sizeof hs, 0};
+  wired_srvboot_out  out = {&iob, &hob, {0}, 0, 0};
+  wired_srvboot_acc  a   = {0};
+  usz                n1, n2, nd;
+  bytes_memset(&s, 0, sizeof s);
+  bytes_memset(&l, 0, sizeof l);
+  sb_make_id(&id, seed, rnd);
+  n1 = sb_build_raw_ch(&c, ch1, sizeof ch1);
+  CHECK(sb_break_keyshare_group(ch1, n1) == 1);
+  nd = sb_seal_ch_chunk(dg, sizeof dg, wired_span_of(ch1, n1), 0, 3);
+  wired_srvboot_acc_reset(&a);
+  CHECK(wired_srvboot_acc_feed(&a, wired_mspan_of(dg, nd)) == 1);
+  CHECK(wired_srvboot_accept_acc(&conn, &id, &a, &out) == WIRED_SRVBOOT_HRR);
+  CHECK(sb_server_initial_pn(ini, iob.len) == 1);
+  CHECK(a.ack_pn == 2); /* pn 1 is the reserved slot: counter untouched */
+  n2      = sb_build_raw_ch(&c, ch2, sizeof ch2);
+  n2      = test_ch_add_cookie(ch2, n2, sizeof ch2, s.sdrv.hrr_cookie);
+  nd      = sb_seal_ch_chunk(dg, sizeof dg, wired_span_of(ch2, n2), n1, 4);
+  iob.len = 0;
+  hob.len = 0;
+  CHECK(wired_srvboot_acc_feed(&a, wired_mspan_of(dg, nd)) == 1);
+  CHECK(wired_srvboot_accept_acc(&conn, &id, &a, &out) == 1);
+  CHECK(sb_server_initial_pn(ini, iob.len) == 2);
+}
+
 /* RFC 9368 2.3 x RFC 9846 4.2.2: after the server switches its flight to
  * the negotiated compatible version, the client's ClientHello2 arrives in
  * the NEW version but repeats ClientHello1's version_information verbatim
@@ -1915,6 +2004,8 @@ void test_h3_loopback(void) {
   test_srvboot_hrr_then_ch2_accepts();
   test_srvboot_refusal_after_hrr_takes_fresh_pn();
   test_srvboot_refusal_after_partial_ack_takes_fresh_pn();
+  test_srvboot_initial_pns_increase_ack_hrr_ack_refusal();
+  test_srvboot_fresh_hrr_is_pn1_then_flight_next();
   test_srvboot_hrr_v2_switch_accepts_ch2_with_v1_chosen();
   test_srvrun_hrr_lost_ch1_retransmit_resends_hrr();
   test_srvrun_hrr_ch2_retransmit_not_closed();

@@ -473,6 +473,8 @@ int wired_srvboot_accept_acc(
  * packet number by the accept flight's rule (wired_srvboot_flight_pn), so
  * it never reuses one a HelloRetryRequest or a partial-ClientHello ACK
  * already spent (RFC 9000 12.3).
+ * A refusal is terminal for the accumulator: it is not reusable until
+ * wired_srvboot_acc_reset.
  * @param a the bound accumulator of the refused attempt (its ack_pn
  *   advances when the Initial pn space has already moved past pn 1)
  * @param scid the server connection id to answer with

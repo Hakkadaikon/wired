@@ -73,9 +73,13 @@ static usz srvboot_ch1_total(const wired_srvboot_acc* a) {
 }
 
 /* RFC 9846 4.2.4: seal the HelloRetryRequest the just-folded ClientHello1
- * owes as one server Initial (pn 1 -- the slot the accept flight would have
- * used; the eventual post-retry flight takes a fresh pn instead), acking
- * ClientHello1's packet number, and arm the accumulator for ClientHello2. */
+ * owes as one server Initial, acking ClientHello1's packet number, and arm
+ * the accumulator for ClientHello2. Its pn follows the accept flight's rule
+ * (wired_srvboot_flight_pn): 1, the slot that flight would have used, or
+ * the next unused pn once a partial-ClientHello ACK went out first -- RFC
+ * 9000 12.3: packet numbers in a space only increase. The post-retry flight
+ * takes a fresh pn after it. The caller caches the sealed datagram and
+ * resends those bytes as they are; it is never sealed a second time. */
 static int srvboot_hrr(
     const wired_srvboot_conn* conn,
     wired_srvboot_acc*        a,
@@ -88,7 +92,7 @@ static int srvboot_hrr(
   }
   in0 = (wired_srvloop_send_in){
       wired_span_of(conn->l->cli_scid, conn->l->cli_scid_len),
-      1,
+      wired_srvboot_flight_pn(a), /* before hrr_off is armed below */
       (i64)a->largest_pn,
       wired_span_of(hrr, hob.len),
       0,
