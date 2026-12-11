@@ -213,7 +213,7 @@ static wired_span mtraw_goaway_uri(const wired_moqtrun_peer* p) {
   return g.new_session_uri;
 }
 
-/* Plan open question 5 / K10, -22 9.2 (-18/-19 10.4): the New Session
+/* -22 9.2 (-18/-19 10.4): the New Session
  * URI "SHOULD use the same scheme as the current URI" and a zero-length
  * one means reuse the current URI -- a raw session gets an empty one,
  * whatever WT locator the app passed; a WT session gets the app's URI. */
@@ -248,15 +248,15 @@ static void test_moqtrun_raw_hub_setup_has_no_uri_options(void) {
     usz          off = 0, boff = 0;
     u64          type = 0;
     wired_span   body = {0, 0};
-    moqctl_setup m    = {.has_path = 1, .has_authority = 1};
+    moqctl_setup m;
     mtraw_join(alpns[i]);
     const moqtrun_test_call* c   = moqtrun_test_last_kind(5);
     int                      ver = mtraw_hub.peers[0].ver;
     CHECK(moqtrun_test_count_kind(5) == 1);
     CHECK(
-        moqctl_peek_type_v(
-            ver, wired_span_of(c->payload, c->payload_len), &off, &type,
-            &body) == MOQCTL_OK);
+        c && moqctl_peek_type_v(
+                 ver, wired_span_of(c->payload, c->payload_len), &off, &type,
+                 &body) == MOQCTL_OK);
     CHECK(type == MOQCTL_T_SETUP);
     CHECK(moqctl_setup_take_v(ver, body, &boff, &m) == MOQCTL_OK);
     CHECK(boff == body.n);
@@ -375,19 +375,29 @@ static u32 mtraw_admit(
   return mtraw_seen.code;
 }
 
-/* SESS_A joins a fresh draft-22 hub over raw QUIC with mtraw_admit
+/* SESS_A joins a fresh hub over raw QUIC under ALPN alpn with mtraw_admit
  * answering code and accept_authority set to pol (0: none), then sends
  * SETUP with opts. */
-static void mtraw_admit_run(
-    u32 code, int (*pol)(void*, wired_span), const u8* opts, usz n) {
+static void mtraw_admit_run_v(
+    const char* alpn,
+    u32         code,
+    int (*pol)(void*, wired_span),
+    const u8* opts,
+    usz       n) {
   mtraw_seen      = (struct mtraw_seen_s){0};
   mtraw_seen.code = code;
   moqtrun_test_reset();
   wired_moqt_init(&mtraw_hub, moqtrun_test_io());
   mtraw_hub.admit                       = mtraw_admit;
   mtraw_hub.raw_policy.accept_authority = pol;
-  wired_moqt_on_session_raw(&mtraw_hub, SESS_A, moqtrun_test_proto("moqt-22"));
+  wired_moqt_on_session_raw(&mtraw_hub, SESS_A, moqtrun_test_proto(alpn));
   mtraw_setup(opts, n);
+}
+
+/* mtraw_admit_run_v on a draft-22 hub. */
+static void mtraw_admit_run(
+    u32 code, int (*pol)(void*, wired_span), const u8* opts, usz n) {
+  mtraw_admit_run_v("moqt-22", code, pol, opts, n);
 }
 
 /* PATH "/?room=x" then AUTHORITY "relay:4443": the hook sees both values
@@ -448,6 +458,22 @@ static void test_moqtrun_raw_admit_after_policy(void) {
   CHECK(mtraw_hub_setups() == 0);
 }
 
+/* -22/-23 9.1 "Senders MUST NOT repeat the same Option Type": a raw SETUP
+ * with PATH twice closes PROTOCOL_VIOLATION (0x3) even though each value
+ * is well formed; the admission hook is not asked and the hub's SETUP is
+ * never sent. */
+static void test_moqtrun_raw_repeat_path_closes(void) {
+  static const char* const alpns[] = {"moqt-22", "moqt-23"};
+  static const u8 opts[] = {0x01, 0x02, '/', 'a', 0x00, 0x02, '/', 'a'};
+  for (usz i = 0; i < sizeof alpns / sizeof alpns[0]; i++) {
+    mtraw_admit_run_v(alpns[i], 0, 0, opts, sizeof opts);
+    CHECK(mtraw_close_code() == WIRED_MOQTRUN_CLOSE_PROTOCOL_VIOLATION);
+    CHECK(mtraw_seen.calls == 0);
+    CHECK(mtraw_hub_setups() == 0);
+    CHECK(!moqsess_established(&mtraw_hub.peers[0].sess));
+  }
+}
+
 void test_moqtrun_raw(void) {
   test_moqtrun_raw_ver_from_alpn();
   test_moqtrun_raw_duplicate_ignored();
@@ -468,4 +494,5 @@ void test_moqtrun_raw(void) {
   test_moqtrun_raw_admit_no_authority();
   test_moqtrun_raw_admit_empty_path();
   test_moqtrun_raw_admit_after_policy();
+  test_moqtrun_raw_repeat_path_closes();
 }

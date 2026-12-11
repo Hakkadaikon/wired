@@ -39,8 +39,9 @@ static const u32 moqtrun_cc_tbl[MOQTRUN_CC_N][2] = {
      WIRED_MOQTRUN_CLOSE_MALFORMED_KEY_VALUE},
 };
 
-/* Class of a failed decode result r (MOQCTL_INSUFFICIENT .. MOQCTL_R_ROLE,
- * indexed by -r): a body cut short or left over is a Length mismatch. */
+/* Class of a failed decode result r (MOQCTL_INSUFFICIENT ..
+ * MOQCTL_R_OPT_REPEAT, indexed by -r): a body cut short or left over is a
+ * Length mismatch. */
 static const u8 moqtrun_cc_take_tbl[] = {
     MOQTRUN_CC_MALFORMED_MSG, /* INSUFFICIENT */
     MOQTRUN_CC_MALFORMED_MSG, /* VIOLATION */
@@ -56,6 +57,7 @@ static const u8 moqtrun_cc_take_tbl[] = {
     MOQTRUN_CC_ROLE,          /* R_ROLE */
     MOQTRUN_CC_MALFORMED_OBJ, /* R_OBJ */
     MOQTRUN_CC_PV,            /* R_NAME_EMPTY */
+    MOQTRUN_CC_PV,            /* R_OPT_REPEAT */
 };
 
 #define MOQTRUN_CC_TAKE_N (sizeof moqtrun_cc_take_tbl)

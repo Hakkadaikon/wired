@@ -222,7 +222,8 @@ typedef struct {
  * is the Setup Options list. MOQCTL_OK, VIOLATION on a malformed
  * Key-Value-Pair, or MOQCTL_PARAMS_KVFMT on an SSTS_ALGORITHMS value
  * ending mid-varint or an undecodable AUTHORIZATION TOKEN
- * (KEY_VALUE_FORMATTING_ERROR). */
+ * (KEY_VALUE_FORMATTING_ERROR), or MOQCTL_R_OPT_REPEAT on a second PATH or
+ * a second AUTHORITY. The first error in wire order is the result. */
 int moqctl_setup_take(wired_span buf, usz* off, moqctl_setup* out);
 /** moqctl_setup_take for draft ver (MOQVER_*): under
  * MOQVER_CAP_OPT_MAX_CTL_SIZE (draft-23 9.1.8) option 0x09 is

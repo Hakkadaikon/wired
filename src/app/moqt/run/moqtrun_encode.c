@@ -87,7 +87,7 @@ static u64 moqtrun_goaway_deadline(const wired_moqt_hub* hub, u64 timeout_ms) {
 /* The New Session URI for p: empty on raw QUIC. The app's one URI names
  * the WT locator, and -22 9.2 (-18/-19 10.4) says it "SHOULD use the same
  * scheme as the current URI"; a zero-length URI means "reuse the current
- * URI", valid on every transport (plan open question 5). */
+ * URI", valid on every transport. */
 static wired_span moqtrun_goaway_uri(
     const wired_moqtrun_peer* p, wired_span uri) {
   return p->raw ? wired_span_of(0, 0) : uri;

@@ -1,6 +1,8 @@
 #include "app/moqt/ctl/moqctl_impl.h"
 
-static void moqctl_setup_apply_path_authority(
+static int moqctl_setup_once(
+    int* has, wired_span* v, const moqkvp* kv, u64 type);
+static int moqctl_setup_apply_path_authority(
     moqctl_setup* out, const moqkvp* kv);
 static void moqctl_setup_apply_limits(moqctl_setup* out, const moqkvp* kv);
 static int  moqctl_ssts_known(u64 alg);
@@ -23,16 +25,30 @@ static int moqctl_setup_take_loop(
 
 /* ===== SETUP (SS10.4) via Setup Options KVP list ===== */
 
-static void moqctl_setup_apply_path_authority(
+/* kv as the bytes option type, which a SETUP carries at most once
+ * (draft-22/23 9.1, draft-18/19 10.3: "Senders MUST NOT repeat the same
+ * Option Type"): a second one is MOQCTL_R_OPT_REPEAT, its value unread. */
+static int moqctl_setup_once(
+    int* has, wired_span* v, const moqkvp* kv, u64 type) {
+  if (kv->type != type) {
+    return MOQCTL_OK;
+  }
+  if (*has) {
+    return MOQCTL_R_OPT_REPEAT;
+  }
+  *has = 1;
+  *v   = kv->raw;
+  return MOQCTL_OK;
+}
+
+static int moqctl_setup_apply_path_authority(
     moqctl_setup* out, const moqkvp* kv) {
-  if (kv->type == MOQCTL_OPT_PATH) {
-    out->has_path = 1;
-    out->path     = kv->raw;
+  int r = moqctl_setup_once(&out->has_path, &out->path, kv, MOQCTL_OPT_PATH);
+  if (r != MOQCTL_OK) {
+    return r;
   }
-  if (kv->type == MOQCTL_OPT_AUTHORITY) {
-    out->has_authority = 1;
-    out->authority     = kv->raw;
-  }
+  return moqctl_setup_once(
+      &out->has_authority, &out->authority, kv, MOQCTL_OPT_AUTHORITY);
 }
 
 /* MAX_FILTER_RANGES / MAX_REQUEST_UPDATES (SS10.4): even option types,
@@ -144,7 +160,10 @@ static int moqctl_setup_apply_checked(
  * greased/reserved ones) is ignored per SS10.4. */
 static int moqctl_setup_apply_kvp(
     moqctl_setup* out, const moqkvp* kv, int ver) {
-  moqctl_setup_apply_path_authority(out, kv);
+  int r = moqctl_setup_apply_path_authority(out, kv);
+  if (r != MOQCTL_OK) {
+    return r;
+  }
   moqctl_setup_apply_limits(out, kv);
   if (kv->type == MOQCTL_OPT_MOQT_IMPLEMENTATION) {
     out->has_implementation = 1;

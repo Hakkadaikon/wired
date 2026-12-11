@@ -38,6 +38,9 @@
 #define MOQCTL_R_OBJ (-12)
 /** A Track Name of length 0: PROTOCOL_VIOLATION (draft-23 2.4.1). */
 #define MOQCTL_R_NAME_EMPTY (-13)
+/** A second PATH or AUTHORITY Setup Option in one SETUP:
+ * PROTOCOL_VIOLATION (draft-22/23 9.1). */
+#define MOQCTL_R_OPT_REPEAT (-14)
 
 /* Message Type IDs this codec knows how to decode/encode (SS10 table). */
 /** SETUP (SS10.4): the single Setup message each endpoint sends first on

@@ -116,43 +116,60 @@ static void test_moqraw_unknown(void) {
   CHECK(moqraw_setup_verdict(0, &m, 0) == 0);
 }
 
-/* Accepts only the value spelled by the cstring at ctx. */
-static int mqrw_only(void* ctx, wired_span v) {
-  return wired_span_eq_cstr(v, (const char*)ctx);
+static wired_moqt_hub     mqrw_hub;
+static wired_moqtrun_peer mqrw_peer;
+
+/* The close code the hub gives a draft-ver client SETUP body opts (raw:
+ * over raw QUIC), with both policy hooks counting their calls into *n. */
+static u32 mqrw_code(int ver, int raw, const u8* opts, usz len, int* n) {
+  moqctl_setup m;
+  mqrw_hub.raw_policy = (moqraw_policy){mqrw_accept, mqrw_accept, n};
+  mqrw_peer.ver       = ver;
+  mqrw_peer.raw       = raw;
+  return moqtrun_setup_take_code(
+      &mqrw_hub, &mqrw_peer, wired_span_of(opts, len), &m);
 }
 
-/* The verdict on a raw SETUP body decoded from opts, under pol. */
-static u32 mqrw_body(const u8* opts, usz n, moqraw_policy pol) {
-  usz          at = 0;
-  moqctl_setup m  = {0};
-  CHECK(moqctl_setup_take(wired_span_of(opts, n), &at, &m) == MOQCTL_OK);
-  return moqraw_setup_verdict(1, &m, &pol);
-}
-
-/* -22 9.1 "Senders MUST NOT repeat the same Option Type": a client that
- * does anyway is judged on the last PATH and the last AUTHORITY -- both
- * the syntax check (9.1.2) and the hook (9.1.1) see that one only. */
-static void test_moqraw_repeat_last_wins(void) {
+/* -22/-23 9.1 (-18/-19 10.3) "Senders MUST NOT repeat the same Option
+ * Type": a SETUP with two PATHs or two AUTHORITYs closes
+ * PROTOCOL_VIOLATION (0x3) whatever the values, before any syntax check or
+ * policy hook; "Receivers MUST allow duplicates of unknown Setup Options". */
+static void test_moqraw_repeat_refused(void) {
   static const u8 path_bad_last[]  = {0x01, 0x02, '/', 'a', 0x00, 0x08, 'b',
                                       'a',  'd',  ' ', 'p', 'a',  't',  'h'};
   static const u8 path_good_last[] = {0x01, 0x08, 'b', 'a',  'd',  ' ', 'p',
                                       'a',  't',  'h', 0x00, 0x02, '/', 'a'};
-  static const u8 auth_bad_last[]  = {0x05, 0x07, 'r', 'e',  'l',  'a',
-                                      'y',  ':',  '1', 0x00, 0x07, 'o',
-                                      't',  'h',  'e', 'r',  ':',  '1'};
-  static const u8 auth_good_last[] = {0x05, 0x07, 'o', 't',  'h',  'e',
-                                      'r',  ':',  '1', 0x00, 0x07, 'r',
-                                      'e',  'l',  'a', 'y',  ':',  '1'};
-  moqraw_policy   path             = {mqrw_only, 0, "/a"};
-  moqraw_policy   auth             = {0, mqrw_only, "relay:1"};
-  CHECK(
-      mqrw_body(path_bad_last, sizeof path_bad_last, path) ==
-      MOQRAW_CLOSE_MALFORMED_PATH);
-  CHECK(mqrw_body(path_good_last, sizeof path_good_last, path) == 0);
-  CHECK(
-      mqrw_body(auth_bad_last, sizeof auth_bad_last, auth) ==
-      MOQRAW_CLOSE_INVALID_AUTHORITY);
-  CHECK(mqrw_body(auth_good_last, sizeof auth_good_last, auth) == 0);
+  static const u8 path_same[] = {0x01, 0x02, '/', 'a', 0x00, 0x02, '/', 'a'};
+  static const u8 auth_ab[]   = {0x05, 0x07, 'r', 'e', 'l', 'a', 'y', ':', '1',
+                                 0x00, 0x07, 'o', 't', 'h', 'e', 'r', ':', '1'};
+  static const u8 auth_ba[]   = {0x05, 0x07, 'o', 't', 'h', 'e', 'r', ':', '1',
+                                 0x00, 0x07, 'r', 'e', 'l', 'a', 'y', ':', '1'};
+  static const u8 unknown[]   = {0x21, 0x01, 0x41, 0x00, 0x01, 0x41};
+  static const struct {
+    const u8* p;
+    usz       n;
+  } bad[] = {
+      {path_bad_last, sizeof path_bad_last},
+      {path_good_last, sizeof path_good_last},
+      {path_same, sizeof path_same},
+      {auth_ab, sizeof auth_ab},
+      {auth_ba, sizeof auth_ba},
+  };
+  static const int vers[] = {MOQVER_D18, MOQVER_D19, MOQVER_D22, MOQVER_D23};
+  int              n      = 0;
+  for (usz v = 0; v < sizeof vers / sizeof vers[0]; v++) {
+    for (usz i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+      CHECK(
+          mqrw_code(vers[v], 1, bad[i].p, bad[i].n, &n) ==
+          WIRED_MOQTRUN_CLOSE_PROTOCOL_VIOLATION);
+      CHECK(
+          mqrw_code(vers[v], 0, bad[i].p, bad[i].n, &n) ==
+          WIRED_MOQTRUN_CLOSE_PROTOCOL_VIOLATION);
+    }
+    CHECK(mqrw_code(vers[v], 1, unknown, sizeof unknown, &n) == 0);
+    CHECK(mqrw_code(vers[v], 0, unknown, sizeof unknown, &n) == 0);
+  }
+  CHECK(n == 0);
 }
 
 /* -22 9.1.1 closes on an AUTHORITY that "is received"; one that is absent
@@ -165,8 +182,9 @@ static void test_moqraw_no_authority_accepted(void) {
   CHECK(n == 0);
 }
 
-/* A SETUP wrong in both options closes on the PATH code (-22 9.1.2 before
- * 9.1.1), and the AUTHORITY hook is not asked. */
+/* A SETUP wrong in both options closes on the PATH code (this
+ * implementation's order: the draft ranks neither 9.1.2 nor 9.1.1 first),
+ * and the AUTHORITY hook is not asked. */
 static void test_moqraw_path_code_first(void) {
   int           n   = 0;
   moqraw_policy pol = {mqrw_refuse, mqrw_refuse, &n};
@@ -282,7 +300,7 @@ void test_moqraw(void) {
   test_moqraw_wt();
   test_moqraw_hook();
   test_moqraw_unknown();
-  test_moqraw_repeat_last_wins();
+  test_moqraw_repeat_refused();
   test_moqraw_no_authority_accepted();
   test_moqraw_path_code_first();
   test_moqrawio_prefix();

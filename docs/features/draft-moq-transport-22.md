@@ -485,7 +485,7 @@
   - test: `tests/app/moqtrun_test.c` —
     `test_moqtrun_setup_unknown_options_ignored`
 - [~] MQ22-075 送信者は、そのオプションが複数のインスタンスを明示的に許していない限り、1 つのメッセージで同じ Setup Option の Type を繰り返してはならない。
-  - evidence: `moqctl_setup_encode` は、PATH/AUTHORITY/MOQT_IMPLEMENTATION をそれぞれ高々 1 回しか書かない作りになっています。エンコーダーに重複を入れて、デコード時に拒否されることを確かめるテストはありません(デコードは、繰り返された既知のオプションについて最後に見た値を保持するだけで、これは KVP 層自身の重複を許すモデルと一致する)。
+  - evidence: `moqctl_setup_encode` は、PATH/AUTHORITY/MOQT_IMPLEMENTATION をそれぞれ高々 1 回しか書かない作りになっています。エンコードした SETUP に重複がないことを確かめる専用のテストはありません。受信側では、PATH または AUTHORITY を繰り返したクライアントの SETUP を PROTOCOL_VIOLATION で閉じます(`test_moqraw_repeat_refused`、`test_moqtrun_raw_repeat_path_closes`)。未知のオプションの重複は受け入れます。
 
 ## SS9.1.1/9.1.2 AUTHORITY / PATH / MOQT_IMPLEMENTATION
 
