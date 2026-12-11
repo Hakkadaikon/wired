@@ -145,11 +145,7 @@ static u64 srvboot_refusal_error(u64 error_code) {
 }
 
 usz wired_srvboot_refusal(
-    const wired_srvboot_acc* a,
-    wired_span               scid,
-    u64                      error_code,
-    u8*                      out,
-    usz                      cap) {
+    wired_srvboot_acc* a, wired_span scid, u64 error_code, u8* out, usz cap) {
   u8               fr[8];
   conn_close_frame f  = {0, srvboot_refusal_error(error_code), 0, 0, 0};
   usz              fn = frame_put_conn_close(fr, sizeof fr, &f);
@@ -158,7 +154,7 @@ usz wired_srvboot_refusal(
       wired_span_of(a->hdr.dcid, a->hdr.dcid_len),
       wired_span_of(a->hdr.scid, a->hdr.scid_len),
       scid,
-      1,
+      wired_srvboot_flight_pn(a), /* RFC 9000 12.3: never a reused pn */
       (i64)a->largest_pn,
       wired_span_of(fr, fn),
       0,

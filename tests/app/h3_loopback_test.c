@@ -23,6 +23,7 @@
 #include "transport/packet/build/hspkt/hspkt_open.h"
 #include "transport/packet/build/hspkt/onertt.h"
 #include "transport/packet/frame/frame/frame.h"
+#include "transport/packet/header/lhdr/lhdr_parse.h"
 #include "transport/version/version/version.h"
 
 /* RFC 9001 4 / 5 / 5.1, RFC 9000 17.2, RFC 9114 4.1: real-AEAD-wire loopback.
@@ -1156,6 +1157,37 @@ static void test_srvboot_acc_rejects_other_scid(void) {
   CHECK(wired_srvboot_acc_complete(&a) == 0);
 }
 
+/* RFC 9000 17.2: the packet number of a long-header Initial whose header
+ * protection is already removed -- the clear pn field, ~0 if unparseable. */
+static u64 sb_clear_initial_pn(const u8* pkt, usz n) {
+  lhdr h;
+  u64  pn = 0;
+  if (!lhdr_parse(wired_span_of(pkt, n), 1, &h)) {
+    return ~(u64)0;
+  }
+  for (usz i = 0; i < lhdr_pn_len(pkt[0]); i++) {
+    pn = pn << 8 | pkt[h.pn_off + i];
+  }
+  return pn;
+}
+
+/* The packet number of the server Initial pkt, sealed under g_scid's Initial
+ * keys: unprotect it in place and read the pn. ~0 if it does not open. */
+static u64 sb_server_initial_pn(u8* pkt, usz n) {
+  initial_keys ck, sk;
+  aes128       hp;
+  wired_span   frames;
+  protect_keys k;
+  rx_desc      d = {wired_mspan_of(pkt, n), 1, 0};
+  initpkt_derive(wired_span_of(g_scid, 6), &ck, &sk);
+  aes128_init(&hp, sk.hp);
+  k = (protect_keys){&sk, &hp, 0};
+  if (!rx_packet(&k, &d, &frames)) {
+    return ~(u64)0;
+  }
+  return sb_clear_initial_pn(pkt, n);
+}
+
 /* An authenticated ClientHello the server cannot serve (its key_share
  * carries only a hybrid group, no standalone x25519) draws an Initial
  * CONNECTION_CLOSE with the TLS handshake_failure code, acknowledging the
@@ -1213,6 +1245,10 @@ static void test_srvboot_refusal_closes_unservable(void) {
     CHECK(frames.p[1] == 0x41 && frames.p[2] == 0x28);
     CHECK(frames.p[3] == 0x00 && frames.p[4] == 0x00);
   }
+  /* RFC 9000 12.3: nothing went out before it, so the refusal is pn 1 and
+   * the shared counter stays put (ref is unprotected in place above) */
+  CHECK(sb_clear_initial_pn(ref, nr) == 1);
+  CHECK(a.ack_pn == 2);
 }
 
 /* RFC 9846 4.2.4: a ClientHello whose key_share names an unimplemented
@@ -1258,6 +1294,69 @@ static void test_srvboot_hrr_then_ch2_accepts(void) {
   CHECK(wired_srvboot_accept_acc(&conn, &id, &a, &out) == 1);
   CHECK(iob.len > 0);         /* the accept flight's server Initial */
   CHECK(out.dgram_count > 0); /* and its Handshake flight */
+}
+
+/* RFC 9000 12.3: a packet number MUST NOT be reused within one space. The
+ * HelloRetryRequest spent Initial pn 1, so a refusal that follows it (the
+ * retried ClientHello2 turned out unservable) takes the next unused pn from
+ * the shared counter and advances it. Sealing the CONNECTION_CLOSE at the
+ * constant pn 1 made a quic-go peer discard it as a duplicate and idle out
+ * instead of failing fast (observed server Initial pns: 2, 1, 3, 1). */
+static void test_srvboot_refusal_after_hrr_takes_fresh_pn(void) {
+  client             c;
+  wired_server       s;
+  wired_srvloop      l;
+  wired_srvboot_id   id;
+  u8                 seed[32], rnd[32];
+  wired_srvboot_conn conn = {&s, &l};
+  u8                 ch1[512], dg[1400], ref[1500];
+  u8                 ini[1500], hs[16384];
+  wired_obuf         iob = {ini, sizeof ini, 0};
+  wired_obuf         hob = {hs, sizeof hs, 0};
+  wired_srvboot_out  out = {&iob, &hob, {0}, 0, 0};
+  wired_srvboot_acc  a   = {0};
+  usz                n1, nd, nr;
+  u64                hrr_pn, next;
+  bytes_memset(&s, 0, sizeof s);
+  bytes_memset(&l, 0, sizeof l);
+  sb_make_id(&id, seed, rnd);
+  n1 = sb_build_raw_ch(&c, ch1, sizeof ch1);
+  CHECK(sb_break_keyshare_group(ch1, n1) == 1);
+  nd = sb_seal_ch_chunk(dg, sizeof dg, wired_span_of(ch1, n1), 0, 3);
+  wired_srvboot_acc_reset(&a);
+  CHECK(wired_srvboot_acc_feed(&a, wired_mspan_of(dg, nd)) == 1);
+  CHECK(wired_srvboot_accept_acc(&conn, &id, &a, &out) == WIRED_SRVBOOT_HRR);
+  hrr_pn = sb_server_initial_pn(ini, iob.len);
+  CHECK(hrr_pn == 1);
+  next = a.ack_pn;
+  CHECK(next > hrr_pn);
+  nr = wired_srvboot_refusal(&a, wired_span_of(g_scid, 6), 0, ref, sizeof ref);
+  CHECK(nr >= 1200);
+  CHECK(sb_server_initial_pn(ref, nr) == next); /* fresh, not the HRR's 1 */
+  CHECK(a.ack_pn == next + 1);                  /* and the counter moved */
+}
+
+/* RFC 9000 12.3, no HelloRetryRequest: a partial-ClientHello ACK spent
+ * Initial pn 2, so the refusal that follows takes pn 3 -- falling back to
+ * pn 1 would send the space backwards. */
+static void test_srvboot_refusal_after_partial_ack_takes_fresh_pn(void) {
+  client            c;
+  u8                ch[512], dg[1400], ack[1500], ref[1500];
+  wired_srvboot_acc a = {0};
+  usz               n = sb_build_raw_ch(&c, ch, sizeof ch);
+  usz               nd, na, nr;
+  nd = sb_seal_ch_chunk(dg, sizeof dg, wired_span_of(ch, 60), 0, 3);
+  CHECK(n > 60);
+  wired_srvboot_acc_reset(&a);
+  CHECK(wired_srvboot_acc_feed(&a, wired_mspan_of(dg, nd)) == 1);
+  CHECK(wired_srvboot_acc_complete(&a) == 0);
+  na = wired_srvboot_partial_ack(&a, wired_span_of(g_scid, 6), ack, sizeof ack);
+  CHECK(na > 0);
+  CHECK(sb_server_initial_pn(ack, na) == 2);
+  nr = wired_srvboot_refusal(&a, wired_span_of(g_scid, 6), 0, ref, sizeof ref);
+  CHECK(nr >= 1200);
+  CHECK(sb_server_initial_pn(ref, nr) == 3);
+  CHECK(a.ack_pn == 4);
 }
 
 /* RFC 9368 2.3 x RFC 9846 4.2.2: after the server switches its flight to
@@ -1814,6 +1913,8 @@ void test_h3_loopback(void) {
   test_srvboot_acc_allows_switched_dcid();
   test_srvboot_refusal_closes_unservable();
   test_srvboot_hrr_then_ch2_accepts();
+  test_srvboot_refusal_after_hrr_takes_fresh_pn();
+  test_srvboot_refusal_after_partial_ack_takes_fresh_pn();
   test_srvboot_hrr_v2_switch_accepts_ch2_with_v1_chosen();
   test_srvrun_hrr_lost_ch1_retransmit_resends_hrr();
   test_srvrun_hrr_ch2_retransmit_not_closed();

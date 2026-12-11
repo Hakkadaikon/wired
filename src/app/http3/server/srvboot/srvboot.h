@@ -469,8 +469,12 @@ int wired_srvboot_accept_acc(
 
 /** Refuse an authenticated but unservable connection attempt: an Initial
  * CONNECTION_CLOSE acknowledging the highest received packet number so the
- * peer stops retransmitting and fails fast (RFC 9000 10.2).
- * @param a the bound accumulator of the refused attempt
+ * peer stops retransmitting and fails fast (RFC 9000 10.2). It takes its
+ * packet number by the accept flight's rule (wired_srvboot_flight_pn), so
+ * it never reuses one a HelloRetryRequest or a partial-ClientHello ACK
+ * already spent (RFC 9000 12.3).
+ * @param a the bound accumulator of the refused attempt (its ack_pn
+ *   advances when the Initial pn space has already moved past pn 1)
  * @param scid the server connection id to answer with
  * @param error_code RFC 9001 8.2 CRYPTO_ERROR (0x0100 | TLS alert) to report,
  *   e.g. sdrv_last_error's value -- 0 falls back to the generic TLS
@@ -480,10 +484,6 @@ int wired_srvboot_accept_acc(
  * @param cap bytes available at out
  * @return bytes written, or 0 on overflow. */
 usz wired_srvboot_refusal(
-    const wired_srvboot_acc* a,
-    wired_span               scid,
-    u64                      error_code,
-    u8*                      out,
-    usz                      cap);
+    wired_srvboot_acc* a, wired_span scid, u64 error_code, u8* out, usz cap);
 
 #endif
