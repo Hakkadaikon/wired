@@ -43,7 +43,9 @@
 /* What a pending session is, from its CONNECT path and port, or
  * CHATPEND_RAW for a raw-QUIC session (no CONNECT: its path comes with
  * SETUP). The kind indexes chatpend.c's rule table (how long it may stay
- * pending and how its timeout closes) and chatadmit.c's handler table. */
+ * pending and how its timeout closes) and chatadmit.c's handler table.
+ * A new kind goes just before CHATPEND_KIND_N and needs a row in both
+ * chatpend_rules and chatadmit_by_kind: a hole would be a NULL call. */
 typedef enum {
   CHATPEND_NONE = 0,
   CHATPEND_ROOM,
@@ -52,9 +54,10 @@ typedef enum {
   CHATPEND_KIND_N
 } chatpend_kind;
 
-/* A session between CONNECT and SETUP: its :path, for the token's "u".
- * A lobby session (CHATPEND_LOBBY) stays here until closed at
- * CHATLOBBY_MS. */
+/* A session between its opening (CONNECT, or the raw-QUIC handshake) and
+ * SETUP: its :path, for the token's "u" (a raw session has none: its path
+ * comes with SETUP). A lobby session (CHATPEND_LOBBY) stays here until
+ * closed at CHATLOBBY_MS. */
 typedef struct {
   wired_wt_session* s;
   u64               opened_ms;

@@ -28,7 +28,9 @@ u32 chatadmit_finish(
     chatgate* g, wired_wt_session* s, chatroom_reason r, wired_span* reason);
 
 /* --- gate/chatadmit_raw.c --- */
-/* A raw session's SETUP: AUTHORITY must be present (else
+/* A raw session's SETUP. Precondition: s holds a CHATPEND_RAW pending
+ * record -- the only caller is chatadmit.c's kind table, which looked it
+ * up. AUTHORITY must be present (else
  * CHATROOM_R_INVALID_AUTHORITY; a present one was already matched by the
  * hub's raw_policy); then PATH must be present and pass
  * chatpend_query_ok; its room/host go to chatroom_decide_guest; NONE

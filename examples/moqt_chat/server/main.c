@@ -81,6 +81,7 @@ __attribute__((used)) int wired_main(int argc, char** argv) {
   cert_setup(&id, &cfg.obs);
   chatsrv_init(&g_chatsrv, &cfg);
   chatsrv_callbacks(&g_chatsrv, &cfg.opt.run);
+  id.raw_alpns = chatsrv_raw_alpns(&g_chatsrv);
 
   if (!wired_srvdriver_run(&id, h, cfg.obs, &cfg.opt)) {
     wired_die("listen failed\n");

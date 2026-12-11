@@ -9,6 +9,8 @@
 /* --- srv/chatsrv_session.c, srv/chatsrv_step.c (ctx = the chatsrv) --- */
 void chatsrv_on_session(
     void* ctx, wired_wt_session* s, wired_span path, wired_span protocol);
+/* wired_rawq_on_session-shaped (ctx = the chatsrv). */
+void chatsrv_on_session_raw(void* ctx, wired_wt_session* s, wired_span alpn);
 void chatsrv_on_session_close(void* ctx, wired_wt_session* s);
 void chatsrv_on_step(void* ctx, u64 now_ms);
 

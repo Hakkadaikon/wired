@@ -11,6 +11,11 @@
  * main_port, else dies; 0 when neither is set. */
 u16 chatcfg_lobby_port(int argc, char** argv, u16 main_port);
 
+/* --- cli/chatcfg_raw.c --- */
+/* cfg->public_url (normalized) into cfg->raw_authority, logged once as
+ * "raw QUIC authority: <host:port>"; dies when it has none. */
+void chatcfg_raw_parse(chatcfg* cfg);
+
 /* --- cli/chatcfg_nip05.c --- */
 /* --nip05-ca, --nip05-resolver and --nip05-e2e-pin into o's trust, ns
  * and pin (the trust store is static storage in cli/chatcfg_nip05.c);

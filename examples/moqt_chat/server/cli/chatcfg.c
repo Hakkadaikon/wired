@@ -194,6 +194,7 @@ void chatcfg_parse(int argc, char** argv, chatcfg* cfg) {
   chatcfg_san(argc, argv, cfg);
   chatcfg_goaway(argc, argv, cfg);
   cfg->public_url = chatcfg_public_url(argc, argv);
+  chatcfg_raw_parse(cfg);
   chatcfg_rooms(argc, argv, cfg);
   chatcfg_nip05_parse(argc, argv, &cfg->nip05);
   chatcfg_driver(argc, argv, &cfg->opt);

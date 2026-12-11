@@ -47,18 +47,21 @@ typedef struct chatsrv {
   /* GOAWAY URI scratch: --goaway-uri plus one member's ?room=&host=. */
   char goaway_out[WIRED_MOQTRUN_GOAWAY_URI_MAX + 1];
   /* The lobby status event, staged for wired_moqt_publish_blob. */
-  u8          lobby_wire[MOQDATA_BLOB_WIRE_CAP(CHATLOBBY_EVENT_MAX)];
-  u8          tap_prefix[32];   /* the encoded wired/moqt_chat namespace */
-  char        wt_protocols[64]; /* the offered WT subprotocols */
-  const char* goaway_uri;       /* "" when unset (cli keeps the storage) */
-  const char* allowed_origins;  /* WIRED_ALLOWED_ORIGINS, 0 unset */
-  u64         sessions_live, sessions_closed; /* for the relay-stats line */
-  u64         stats_next_ms;                  /* next 10 s stats line */
-  u64         stats_last_closed;        /* sessions_closed at the last line */
-  int         goaway_sent;              /* GOAWAY goes out once per shutdown */
-  u16         lobby_port;               /* 0 = no lobby listener */
-  u32         lobby_open, lobby_people; /* last published */
-  u8          lobby_sent;
+  u8   lobby_wire[MOQDATA_BLOB_WIRE_CAP(CHATLOBBY_EVENT_MAX)];
+  u8   tap_prefix[32];   /* the encoded wired/moqt_chat namespace */
+  char wt_protocols[64]; /* the offered WT subprotocols */
+  /* The host:port a raw-QUIC SETUP's AUTHORITY must name: the ctx of
+   * hub.raw_policy.accept_authority. */
+  wired_moquri_authority raw_authority;
+  const char*            goaway_uri; /* "" when unset (cli keeps the storage) */
+  const char*            allowed_origins; /* WIRED_ALLOWED_ORIGINS, 0 unset */
+  u64 sessions_live, sessions_closed;     /* for the relay-stats line */
+  u64 stats_next_ms;                      /* next 10 s stats line */
+  u64 stats_last_closed;                  /* sessions_closed at the last line */
+  int goaway_sent;              /* GOAWAY goes out once per shutdown */
+  u16 lobby_port;               /* 0 = no lobby listener */
+  u32 lobby_open, lobby_people; /* last published */
+  u8  lobby_sent;
 } chatsrv;
 
 /* --- the API main.c composes (srv/chatsrv_hub.c) --- */
@@ -68,6 +71,9 @@ void chatsrv_init(chatsrv* v, const chatcfg* cfg);
 /* The run's WT/step callbacks (ctx = v, SDK handlers get &v->hub), the
  * offered subprotocols, the lobby listener and the Origin check. */
 void chatsrv_callbacks(chatsrv* v, wired_srvrun_opt* run);
+/* The raw-QUIC ALPN list: the hub's protocol list chatsrv_callbacks
+ * wrote. */
+const char* chatsrv_raw_alpns(const chatsrv* v);
 /* The shutdown relay-stats line (srv/chatsrv_stats.c). */
 void chatsrv_log_final(const chatsrv* v);
 

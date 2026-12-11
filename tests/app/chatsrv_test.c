@@ -1,5 +1,6 @@
 /* moqt_chat's srv and cli layers (examples/moqt_chat/server/srv/, cli/):
- * flag parsing and the lobby listener / publish-on-change state. */
+ * flag parsing, the lobby listener / publish-on-change state, the raw-QUIC
+ * wiring and the live layer's stream prefix. */
 #include "chat_fixture.h"
 #include "test_capture.h"
 
@@ -146,6 +147,178 @@ static void test_chatcfg_room_secs(void) {
   CHECK(chatsrv_rooms_ms(5000, 1234) == 5000);
 }
 
+/* 1 when the NUL-terminated hay contains needle. */
+static int chr_has(const char* hay, const char* needle) {
+  usz n = wired_cstr_len(needle);
+  for (usz i = 0; i + n <= wired_cstr_len(hay); i++) {
+    if (chr_same(hay + i, needle, n)) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+/* `wired_server --public-url <url>` into chr_cfg: chatcfg_parse's two
+ * --public-url steps alone (the whole parse also reads the host's CA
+ * bundle and resolv.conf for the NIP-05 flags). */
+static chatcfg chr_cfg;
+static char    chr_cfg_log[512];
+
+static void chr_cfg_parse(void* url) {
+  char* argv[]       = {"wired_server", "--public-url", url, 0, 0};
+  chr_cfg            = (chatcfg){0};
+  chr_cfg.goaway_uri = "";
+  chr_cfg.public_url = chatcfg_public_url(3, argv);
+  chatcfg_raw_parse(&chr_cfg);
+}
+
+/* 1 when --public-url url gives the raw-QUIC authority want. */
+static int chr_cfg_authority(const char* url, const char* want) {
+  const wired_moquri_authority* a = &chr_cfg.raw_authority;
+  capture_stderr(chr_cfg_parse, (void*)url, chr_cfg_log, sizeof chr_cfg_log);
+  return bytes_span_eq(wired_span_of(a->canon, a->n), wired_span_cstr(want));
+}
+
+/* --public-url in either spelling gives the canonical host:port raw-QUIC
+ * clients must name (the default port explicit, the host lowercased, a
+ * trailing dot dropped). */
+static void test_chatcfg_raw_authority(void) {
+  CHECK(chr_cfg_authority("https://hub.example:4433", "hub.example:4433"));
+  CHECK(chr_cfg_authority("https://hub.example", "hub.example:443"));
+  CHECK(chr_cfg_authority("moqt://Hub.Example", "hub.example:443"));
+  CHECK(chr_cfg_authority("moqt://hub.example.:4433", "hub.example:4433"));
+  CHECK(chr_cfg_authority("https://[::1]:4433", "[::1]:4433"));
+}
+
+static int chr_cfg_accepts(const char* authority) {
+  return wired_moquri_accept_authority(
+      &chr_cfg.raw_authority, wired_span_cstr(authority));
+}
+
+/* The parsed authority is what the SETUP's AUTHORITY is compared with:
+ * spellings of the same host:port pass, anything else does not. */
+static void test_chatcfg_raw_authority_accepts(void) {
+  CHECK(chr_cfg_authority("https://hub.example:4433", "hub.example:4433"));
+  CHECK(chr_cfg_accepts("HUB.example:4433"));
+  CHECK(chr_cfg_accepts("hub.example.:4433"));
+  CHECK(!chr_cfg_accepts("hub.example"));
+  CHECK(!chr_cfg_accepts("other.example:4433"));
+  CHECK(!chr_cfg_accepts("user@hub.example:4433"));
+  CHECK(!chr_cfg_accepts(""));
+}
+
+/* The authority is logged at startup: an operator whose --public-url port
+ * is not the port clients dial sees why every raw client is refused. */
+static void test_chatcfg_raw_authority_log(void) {
+  CHECK(chr_cfg_authority("https://hub.example:4433", "hub.example:4433"));
+  CHECK(wired_cstr_eq(chr_cfg_log, "raw QUIC authority: hub.example:4433\n"));
+  CHECK(chr_cfg_authority("moqt://hub.example:4433", "hub.example:4433"));
+  CHECK(chr_has(chr_cfg_log, "\nraw QUIC authority: hub.example:4433\n"));
+}
+
+/* chatsrv_init / chatsrv_callbacks: the hub compares a raw SETUP's
+ * AUTHORITY with the server's own copy and leaves PATH to the admission
+ * hook; the run reports raw sessions to the chatsrv and offers the hub's
+ * protocol list as the raw ALPNs. */
+static void test_chatsrv_raw_wiring(void) {
+  static wired_srvrun_opt run;
+  chatsrv*                v = &chr_srv;
+  CHECK(chr_cfg_authority("https://hub.example:4433", "hub.example:4433"));
+  chatsrv_init(v, &chr_cfg);
+  chatsrv_callbacks(v, &run);
+  CHECK(v->hub.raw_policy.accept_authority == wired_moquri_accept_authority);
+  CHECK(v->hub.raw_policy.ctx == &v->raw_authority);
+  CHECK(v->hub.raw_policy.accept_path == 0);
+  CHECK(chr_same(v->raw_authority.canon, "hub.example:4433", 16));
+  CHECK(v->raw_authority.n == 16);
+  CHECK(run.raw_on_session == chatsrv_on_session_raw);
+  CHECK(run.raw_session_ctx == v);
+  CHECK(chatsrv_raw_alpns(v) == v->wt_protocols);
+  CHECK(chr_has(v->wt_protocols, "moqt-22"));
+  CHECK(v->hub.admit == chatadmit_session);
+}
+
+/* A raw-QUIC session that closes before its SETUP reaches the same close
+ * hook as a WebTransport one (srvrun reports both through
+ * wt_on_session_close), so its pending record is dropped: a later session
+ * at the same address cannot inherit it. The close is the peer's
+ * CONNECTION_CLOSE, stepped through srvrun. */
+static void test_chatsrv_raw_close_drops_pending(void) {
+  static const u8  why[] = "bye";
+  chatsrv*         v     = &chr_srv;
+  srvrun_conn*     c     = srr_fixture(SALPN_RAW);
+  conn_close_frame cc    = {1, 0, 0, 3, why};
+  u8               pl[32], spkt[256];
+  usz              pln = frame_put_conn_close(pl, sizeof pl, &cc);
+  usz              slen;
+  g_srvrun_env.raw_on_session   = chatsrv_on_session_raw;
+  g_srvrun_env.raw_session_ctx  = v;
+  g_sl_cfg.wt_on_session_close  = chatsrv_on_session_close;
+  g_sl_cfg.wt_session_close_ctx = v;
+  v->sessions_live = v->sessions_closed = 0;
+  srr_ping(c);
+  CHECK(chatpend_kind_of(&v->gate, &c->wt) == CHATPEND_RAW);
+  CHECK(v->sessions_live == 1);
+  slen = client_seal_onertt_pn(&g_sl_f, g_sl_pn++, pl, pln, spkt, sizeof spkt);
+  srvrun_step_and_reap(&g_sl_ctx, 0, wired_mspan_of(spkt, slen));
+  CHECK(c->up == 0);
+  CHECK(chatpend_of(&v->gate, &c->wt) == 0);
+  CHECK(v->sessions_live == 0 && v->sessions_closed == 1);
+}
+
+/* A raw-QUIC uni stream starts with the hub's bytes (draft-ietf-moq-
+ * transport-22 6.3); a WebTransport one with the stream signal
+ * (draft-ietf-webtrans-http3-15 4.2). */
+static void test_chatlive_prefix(void) {
+  u8  buf[CHATLIVE_SIG_MAX], ref[CHATLIVE_SIG_MAX];
+  usz n = 7;
+  usz r = wired_wtwire_signal_put(ref, sizeof ref, 0, 0);
+  bytes_memset(buf, 0xAA, sizeof buf);
+  CHECK(chatlive_prefix(1, 0, buf, sizeof buf, &n) == 1 && n == 0);
+  CHECK(buf[0] == 0xAA && buf[sizeof buf - 1] == 0xAA);
+  CHECK(chatlive_prefix(0, 0, buf, sizeof buf, &n) == 1);
+  CHECK(r > 0 && n == r && chr_same(buf, ref, r));
+  CHECK(chatlive_prefix(0, 0, buf, 0, &n) == 0);
+}
+
+/* One live fragment (head 10 11, body 20) through chatlive_send_uni2;
+ * 1 when the ring slot it armed for s starts with want[0..n). */
+static int chr_stage_is(wired_wt_session* s, const u8* want, usz n) {
+  static const u8         head[] = {0x10, 0x11}, body[] = {0x20};
+  const chatlive_session* ls;
+  CHECK(
+      chatlive_send_uni2(s, wired_span_of(head, 2), wired_span_of(body, 1)) >=
+      0);
+  ls = chatlive_find(s);
+  return ls && ls->ring[0].used && chr_same(ls->ring[0].buf, want, n);
+}
+
+/* On a live raw-QUIC session the staged stream is the hub's bytes alone. */
+static void test_chatlive_stage_raw_has_no_signal(void) {
+  static const u8 want[] = {0x10, 0x11, 0x20};
+  srvrun_conn*    c      = srr_raw_live();
+  CHECK(chr_stage_is(&c->wt, want, sizeof want));
+  chatlive_release(&c->wt);
+}
+
+/* On a WebTransport session the signal carrying its CONNECT stream id
+ * comes first. */
+static void test_chatlive_stage_wt_has_signal(void) {
+  struct lp_fix f;
+  u8            obuf[1024];
+  u8            want[CHATLIVE_SIG_MAX + 3];
+  wired_obuf    ob = obuf_of(obuf, sizeof obuf);
+  srvrun_conn*  c  = sr_wtsend_fixture(&f, &ob);
+  usz           n  = wired_wtwire_signal_put(
+      want, CHATLIVE_SIG_MAX, 0, c->wt.connect_stream_id);
+  CHECK(n > 0);
+  want[n]     = 0x10;
+  want[n + 1] = 0x11;
+  want[n + 2] = 0x20;
+  CHECK(chr_stage_is(&c->wt, want, n + 3));
+  chatlive_release(&c->wt);
+}
+
 void test_chatsrv(void) {
   test_chatroom_port_parse();
   test_chatcfg_public_url();
@@ -156,4 +329,12 @@ void test_chatsrv(void) {
   test_chatlobby_port_flag();
   test_chatcfg_lobby_flag_over_env();
   test_chatcfg_room_secs();
+  test_chatcfg_raw_authority();
+  test_chatcfg_raw_authority_accepts();
+  test_chatcfg_raw_authority_log();
+  test_chatsrv_raw_wiring();
+  test_chatsrv_raw_close_drops_pending();
+  test_chatlive_prefix();
+  test_chatlive_stage_raw_has_no_signal();
+  test_chatlive_stage_wt_has_signal();
 }

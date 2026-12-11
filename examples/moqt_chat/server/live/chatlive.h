@@ -11,6 +11,11 @@
  * ring, opened as a uni stream; -1 when no slot is free or it does not
  * fit. */
 i64 chatlive_send_uni2(wired_wt_session* s, wired_span head, wired_span body);
+/* The bytes a uni stream starts with before the hub's own: nothing on raw
+ * QUIC (draft-ietf-moq-transport-22 6.3), the WebTransport stream signal
+ * otherwise. 1 and *n set on success (*n is 0 for raw), 0 when the signal
+ * does not fit cap. */
+int chatlive_prefix(int raw, u64 connect_stream_id, u8* buf, usz cap, usz* n);
 /* Frees every ring slot of s (its views died with the session). */
 void chatlive_release(wired_wt_session* s);
 

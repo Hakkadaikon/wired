@@ -610,6 +610,10 @@ static wired_moqt_admit_req chr_raw_rq(
       .authority     = wired_span_cstr(has_authority ? "hub.example" : "")};
 }
 
+/* The reason chatadmit_session returned; chr_close_why keeps what the
+ * close port received. */
+static char chr_raw_why[sizeof chr_close_why];
+
 static u32 chr_raw_setup(
     wired_wt_session* s, const char* path, const char* tok, int has_authority) {
   wired_span           reason = wired_span_of(0, 0);
@@ -617,7 +621,7 @@ static u32 chr_raw_setup(
   u32                  code;
   chatpend_opened_raw(&chr_t, s, 0);
   code = chatadmit_session(&chr_t, s, &rq, &reason);
-  wired_span_to_cstr(chr_close_why, sizeof chr_close_why, reason);
+  wired_span_to_cstr(chr_raw_why, sizeof chr_raw_why, reason);
   return code;
 }
 
@@ -633,9 +637,11 @@ static u32 chr_admit_raw_noauth(wired_wt_session* s, const char* path) {
   return chr_raw_setup(s, path, 0, 0);
 }
 
-/* code and the reason just recorded are the one refusal a path gets. */
+/* code and the reason just returned, and what the close port received,
+ * are the one refusal a path gets. */
 static int chr_raw_bad(u32 code) {
-  return code == 0x8 && wired_cstr_eq(chr_close_why, "invalid-path");
+  return code == 0x8 && wired_cstr_eq(chr_raw_why, "invalid-path") &&
+         chr_close_code == 0x8 && wired_cstr_eq(chr_close_why, "invalid-path");
 }
 
 /* Open room A live in slot 0 (s1), auth room B live in slot 1 (s2). */
@@ -655,6 +661,16 @@ static void test_chatraw_open_room_admits(void) {
   CHECK(chatroom_member_of(&chr_t.rooms, CHR_S(3), 0) != 0);
   CHECK(chatpend_of(&chr_t, CHR_S(3)) == 0);
   CHECK(chr_t.rooms.refused[CHATROOM_R_NONE] == 1);
+}
+
+/* A valid NIP-98 token on a raw SETUP changes nothing: the session is a
+ * guest, the token is never read (no verification, no replay entry). */
+static void test_chatraw_open_room_token_unread(void) {
+  chr_live_ab();
+  CHECK(chr_admit_raw(CHR_S(3), chrfx_path_a1, chrfx_j3a) == 0);
+  CHECK(chr_t.rooms.room[0].n == 2 && chr_closes == 0);
+  CHECK(chatroom_member_of(&chr_t.rooms, CHR_S(3), 0) != 0);
+  CHECK(chr_replay_n() == 0 && chr_t.verifies == 0);
 }
 
 /* A room that asks for a login is a wrong path to a raw session, with or
@@ -742,8 +758,10 @@ static void test_chatraw_query_shapes(void) {
 /* What a raw peer may not enter all looks the same from outside: a room
  * that asks for a login, no such room, no PATH, a full room. */
 static void test_chatraw_one_answer(void) {
-  u32  code[4];
-  char why[4][sizeof chr_close_why];
+  static const char* const path[4] = {
+      chrfx_path_b2, chrfx_path_c1, 0, chrfx_path_a1};
+  u32  code[4], sent[4];
+  char why[4][sizeof chr_close_why], sent_why[4][sizeof chr_close_why];
   chr_live_ab();
   for (usz i = 2; i <= CHATROOM_PEOPLE; i++) {
     CHECK(chr_admit_raw(CHR_S(i + 1), chrfx_path_a1, 0) == 0);
@@ -752,17 +770,20 @@ static void test_chatraw_one_answer(void) {
   CHECK(chr_admit_raw(CHR_S(9), chrfx_path_a1, 0) != 0);
   CHECK(chr_t.rooms.room[0].n == CHATROOM_PEOPLE);
   bytes_memset(why, 0, sizeof why);
-  code[0] = chr_admit_raw(CHR_S(9), chrfx_path_b2, 0);
-  bytes_memcpy(why[0], chr_close_why, sizeof why[0]);
-  code[1] = chr_admit_raw(CHR_S(9), chrfx_path_c1, 0);
-  bytes_memcpy(why[1], chr_close_why, sizeof why[1]);
-  code[2] = chr_admit_raw(CHR_S(9), 0, 0);
-  bytes_memcpy(why[2], chr_close_why, sizeof why[2]);
-  code[3] = chr_admit_raw(CHR_S(9), chrfx_path_a1, 0);
-  bytes_memcpy(why[3], chr_close_why, sizeof why[3]);
+  bytes_memset(sent_why, 0, sizeof sent_why);
+  for (usz i = 0; i < 4; i++) {
+    chr_close_code   = 0;
+    chr_close_why[0] = 0;
+    code[i]          = chr_admit_raw(CHR_S(9), path[i], 0);
+    sent[i]          = chr_close_code;
+    bytes_memcpy(why[i], chr_raw_why, sizeof why[i]);
+    bytes_memcpy(sent_why[i], chr_close_why, sizeof sent_why[i]);
+  }
   for (usz i = 0; i < 4; i++) {
     CHECK(code[i] == 0x8 && wired_cstr_eq(why[i], "invalid-path"));
     CHECK(chr_same(why[i], why[0], sizeof why[0]));
+    CHECK(sent[i] == 0x8 && wired_cstr_eq(sent_why[i], "invalid-path"));
+    CHECK(chr_same(sent_why[i], sent_why[0], sizeof sent_why[0]));
   }
   CHECK(chr_t.rooms.room[0].n == CHATROOM_PEOPLE);
   CHECK(chr_t.rooms.refused[CHATROOM_R_ROOM_FULL] == 0);
@@ -777,7 +798,7 @@ static void test_chatraw_no_authority(void) {
   CHECK(chr_t.rooms.room[0].n == 1);
   CHECK(chatpend_of(&chr_t, CHR_S(3)) == 0);
   CHECK(chr_admit_raw_noauth(CHR_S(3), 0) == 0x19);
-  CHECK(wired_cstr_eq(chr_close_why, "invalid-authority"));
+  CHECK(wired_cstr_eq(chr_raw_why, "invalid-authority"));
   CHECK(chr_t.rooms.refused[CHATROOM_R_INVALID_AUTHORITY] == 2);
   CHECK(chr_t.rooms.refused[CHATROOM_R_INVALID_PATH] == 0);
   CHECK(chr_admit_raw(CHR_S(3), chrfx_path_a1, 0) == 0);
@@ -846,6 +867,7 @@ static void test_chatraw_wt_join_unchanged(void) {
 
 static void test_chatraw(void) {
   test_chatraw_open_room_admits();
+  test_chatraw_open_room_token_unread();
   test_chatraw_auth_room_invalid_path();
   test_chatraw_no_path();
   test_chatraw_unknown_room();

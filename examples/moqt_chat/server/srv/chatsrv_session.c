@@ -14,6 +14,15 @@ void chatsrv_on_session(
   chatpend_opened(&v->gate, s, path, wired_server_wt_aux(s));
 }
 
+/* wired_rawq_on_session-shaped: the same for a raw-QUIC session, which
+ * has no CONNECT -- its room comes in the SETUP's PATH. */
+void chatsrv_on_session_raw(void* ctx, wired_wt_session* s, wired_span alpn) {
+  chatsrv* v = ctx;
+  v->sessions_live++;
+  wired_moqt_on_session_raw(&v->hub, s, alpn);
+  chatpend_opened_raw(&v->gate, s, wired_server_wt_aux(s));
+}
+
 /* wired_wt_on_session_close-shaped: frees the session's staging ring (its
  * views are dead with the connection) before the hub forgets the peer. */
 void chatsrv_on_session_close(void* ctx, wired_wt_session* s) {

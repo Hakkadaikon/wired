@@ -1,7 +1,8 @@
 /* moqt_chat's configuration: argv and the environment, parsed once by
- * chatcfg_parse (cli/chatcfg.c, chatcfg_lobby.c, chatcfg_nip05.c). The
- * cli layer is the only reader of argc/argv; it dies on bad input and
- * every other layer takes the typed values. Depends on the SDK only. */
+ * chatcfg_parse (cli/chatcfg.c, chatcfg_lobby.c, chatcfg_nip05.c,
+ * chatcfg_raw.c). The cli layer is the only reader of argc/argv; it dies
+ * on bad input and every other layer takes the typed values. Depends on
+ * the SDK only. */
 #ifndef MOQT_CHAT_CFG_H
 #define MOQT_CHAT_CFG_H
 
@@ -24,7 +25,10 @@ typedef struct {
   const char*         allowed_origins; /* WIRED_ALLOWED_ORIGINS, 0 unset */
   u64 lifetime_ms, alone_ms, empty_ms; /* --room-*; 0 = chatroom_init's */
   u16 lobby_port;                      /* 0 = no lobby */
-  wired_https_opt nip05; /* --nip05-*; srv adds the timeout and body */
+  /* The canonical host:port raw-QUIC clients must name, from --public-url
+   * in either spelling. Held by value. */
+  wired_moquri_authority raw_authority;
+  wired_https_opt        nip05; /* --nip05-*; srv adds the timeout and body */
 } chatcfg;
 
 /* argv and environ into *cfg; dies with a usage message on bad input.

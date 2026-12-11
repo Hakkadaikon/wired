@@ -84,18 +84,29 @@ static int chatlive_fits(const chatlive_slot* slot, usz n) {
   return slot && n <= sizeof slot->buf - CHATLIVE_SIG_MAX;
 }
 
-/* Signal prefix + head + body staged into slot, opened as a uni stream; on
- * success the slot (and its session, on a first send) is armed. */
+int chatlive_prefix(int raw, u64 connect_stream_id, u8* buf, usz cap, usz* n) {
+  *n = 0;
+  if (raw) {
+    return 1;
+  }
+  *n = wired_wtwire_signal_put(buf, cap, 0, connect_stream_id);
+  return *n != 0;
+}
+
+/* The session's prefix + head + body staged into slot, opened as a uni
+ * stream; on success the slot (and its session, on a first send) is
+ * armed. */
 static i64 chatlive_stage(
     chatlive_session* ls,
     chatlive_slot*    slot,
     wired_wt_session* s,
     wired_span        head,
     wired_span        body) {
-  usz sig = wired_wtwire_signal_put(
-      slot->buf, CHATLIVE_SIG_MAX, 0, s->connect_stream_id);
+  usz sig;
   i64 sid;
-  if (sig == 0) {
+  if (!chatlive_prefix(
+          wired_server_session_is_raw(s), s->connect_stream_id, slot->buf,
+          CHATLIVE_SIG_MAX, &sig)) {
     return -1;
   }
   bytes_memcpy(slot->buf + sig, head.p, head.n);

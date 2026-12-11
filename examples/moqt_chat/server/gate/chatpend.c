@@ -55,8 +55,9 @@ int chatpend_query_ok(wired_span path) {
 
 /* ----- session kinds ----- */
 
-#define CHATPEND_SETUP_MS 5000 /* a room session must send SETUP by then */
-#define CHATLOBBY_MS 10000     /* a lobby session is closed by then */
+/* A room session, WebTransport or raw QUIC, must send SETUP by then. */
+#define CHATPEND_SETUP_MS 5000
+#define CHATLOBBY_MS 10000 /* a lobby session is closed by then */
 
 /* One kind: how long it may stay pending and how its timeout closes. A
  * room or raw session is refused setup-timeout (counted); a lobby session

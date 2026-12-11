@@ -57,20 +57,33 @@ static void chatsrv_hooks(chatsrv* v) {
   hub->tap_max             = sizeof v->gate.buf;
 }
 
+/* A raw-QUIC SETUP must name this server (cfg's --public-url host:port);
+ * its PATH is left to the admission hook, which knows the rooms. */
+static void chatsrv_hub_raw(chatsrv* v, const chatcfg* cfg) {
+  v->raw_authority                   = cfg->raw_authority;
+  v->hub.raw_policy.accept_authority = wired_moquri_accept_authority;
+  v->hub.raw_policy.ctx              = &v->raw_authority;
+}
+
 void chatsrv_init(chatsrv* v, const chatcfg* cfg) {
   chatsrv_goaway_init(v, cfg->goaway_uri);
   chatsrv_hub_setup(v);
   chatsrv_rooms_setup(v, cfg);
   chatsrv_hooks(v);
+  chatsrv_hub_raw(v, cfg);
   v->lobby_port      = cfg->lobby_port;
   v->allowed_origins = cfg->allowed_origins;
 }
 
-/* Routes the WebTransport session callbacks to the hub (via
+const char* chatsrv_raw_alpns(const chatsrv* v) { return v->wt_protocols; }
+
+/* Routes the WebTransport and raw-QUIC session callbacks to the hub (via
  * srv/chatsrv_session.c's counting wrappers for open/close). */
 static void chatsrv_hub_callbacks(chatsrv* v, wired_srvrun_opt* run) {
   run->wt_on_session      = chatsrv_on_session;
   run->wt_session_ctx     = v;
+  run->raw_on_session     = chatsrv_on_session_raw;
+  run->raw_session_ctx    = v;
   run->wt_on_stream_data  = wired_moqt_on_stream_data;
   run->wt_stream_data_ctx = &v->hub;
   run->wt_on_datagram     = wired_moqt_on_datagram;
