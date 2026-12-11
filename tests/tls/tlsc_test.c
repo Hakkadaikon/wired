@@ -1778,7 +1778,9 @@ static void test_tlsc_ku_out_full(void) {
 
 /* The private key of the p256 trace's leaf (tasks/i341-tls/pki/
  * leaf256.key, a throwaway test PKI): a CertificateRequest changes the
- * transcript, so the test signs the CertificateVerify again. */
+ * transcript, so the test signs the CertificateVerify again.
+ * Re-running the PKI generator (tasks/i341-tls/pki via gen.sh) makes a
+ * new leaf: update this key and the p256 trace together. */
 static const u8 tlsct_leaf_key[32] = {
     0x65, 0x95, 0x02, 0x24, 0x1d, 0xb5, 0x93, 0x89, 0x5b, 0x76, 0x76,
     0x50, 0x86, 0x97, 0x8a, 0xb2, 0xee, 0xed, 0x0e, 0x4f, 0xb9, 0xe9,
@@ -1869,6 +1871,13 @@ static void test_tlsc_certreq_anonymous(void) {
   CHECK(tlsrec_seal(&d, TLSREC_APPDATA, wired_span_of(x, 1), &rb) != 0);
   CHECK(tlsct_feed(rec, rb.len, TLSCT_ALL) == TLSC_OPEN);
   CHECK(tlsct_ab.len == 1 && tlsct_app[0] == 'x');
+  /* a client record opens under "c ap traffic" over the same transcript:
+   * the client Certificate and Finished are not in it (7.1) */
+  tlsct_secret(h, "c ap traffic", &tlsct_crs.tr, secret);
+  tlsrec_keys(&d, secret);
+  CHECK(tlsc_seal(&tlsct_c, wired_span_of(x, 1), &tlsct_ob) == 23);
+  CHECK(tlsrec_open(&d, wired_mspan_of(tlsct_out + 88, 23), &type, &c));
+  CHECK(type == TLSREC_APPDATA && bytes_span_eq(c, wired_span_of(x, 1)));
 }
 
 /* RFC 9846 4.4.2 / B.3.2 (9846-152): extensions<0..2^16-1> may be
@@ -1888,23 +1897,28 @@ static int tlsct_cr_refused(const wired_span* pre, usz n, u8 stage, u8 alert) {
 }
 
 static void test_tlsc_certreq_refused(void) {
-  static const u8 ctx1[8]     = {13, 0, 0, 4, 1, 0xaa, 0, 0};
-  static const u8 nobody[4]   = {13, 0, 0, 0};
-  static const u8 nolen[6]    = {13, 0, 0, 2, 0, 0};
-  static const u8 past[7]     = {13, 0, 0, 3, 0, 0, 1};
-  static const u8 short_by[8] = {13, 0, 0, 4, 0, 0, 0, 0};
-  static const u8 hdr3[10]    = {13, 0, 0, 6, 0, 0, 3, 0, 13, 0};
-  static const u8 overrun[11] = {13, 0, 0, 7, 0, 0, 4, 0, 13, 0, 1};
+  static const u8 ctx1[8]    = {13, 0, 0, 4, 1, 0xaa, 0, 0};
+  static const u8 ctxover[5] = {13, 0, 0, 1, 5};
+  /* key_share (51), then three bytes of an extension header */
+  static const u8 bad_both[14] = {13, 0, 0, 10, 0, 0, 7, 0, 51, 0, 0, 0, 13, 0};
+  static const u8 nobody[4]    = {13, 0, 0, 0};
+  static const u8 nolen[6]     = {13, 0, 0, 2, 0, 0};
+  static const u8 past[7]      = {13, 0, 0, 3, 0, 0, 1};
+  static const u8 short_by[8]  = {13, 0, 0, 4, 0, 0, 0, 0};
+  static const u8 hdr3[10]     = {13, 0, 0, 6, 0, 0, 3, 0, 13, 0};
+  static const u8 overrun[11]  = {13, 0, 0, 7, 0, 0, 4, 0, 13, 0, 1};
   static const struct {
     wired_span cr;
     u8         alert;
   } bad[] = {
-      {{ctx1, 8}, 47}, /* a certificate_request_context in the handshake */
-      {{nobody, 4}, 50},   {{nolen, 6}, 50},
-      {{past, 7}, 50},     /* extensions length one past the body */
-      {{short_by, 8}, 50}, /* ...and one short of it */
-      {{hdr3, 10}, 50},    /* three bytes of an extension header */
-      {{overrun, 11}, 50}, /* an extension overrunning the block */
+      {{ctx1, 8}, 47},    /* a certificate_request_context in the handshake */
+      {{ctxover, 5}, 50}, /* a context overrunning the body (Section 6) */
+      {{nobody, 4}, 50},    {{nolen, 6}, 50},
+      {{past, 7}, 50},      /* extensions length one past the body */
+      {{short_by, 8}, 50},  /* ...and one short of it */
+      {{hdr3, 10}, 50},     /* three bytes of an extension header */
+      {{overrun, 11}, 50},  /* an extension overrunning the block */
+      {{bad_both, 14}, 50}, /* unparseable wins over a misplaced type */
   };
   wired_span cr = wired_span_of(tlsct_cr_empty, sizeof(tlsct_cr_empty));
   wired_span m[4];
@@ -1933,6 +1947,37 @@ static void test_tlsc_certreq_refused(void) {
   m[1] = ee;
   m[2] = cert;
   CHECK(tlsct_cr_refused(m, 3, TLSC_WAIT_EE, 10));
+}
+
+/* RFC 9846 4.3 (Table 1): a type the SDK recognizes that the table does
+ * not list for CertificateRequest is illegal_parameter; the recognized
+ * ones it lists (server_name, signature_algorithms,
+ * signature_algorithms_cert) and unknown types are accepted unread.
+ * `0d 00 00 07 00 00 04 tt tt 00 00`. */
+static void test_tlsc_certreq_ext_types(void) {
+  static const struct {
+    u16 type;
+    u8  alert; /* 0: accepted */
+  } rows[]          = {{51, 47}, {43, 47}, {41, 47}, {10, 47}, {16, 47},
+                       {42, 47}, {44, 47}, {45, 47}, {57, 47}, {0xfe00, 0},
+                       {13, 0},  {0, 0},   {50, 0}};
+  u8         cr[11] = {13, 0, 0, 7, 0, 0, 4, 0, 0, 0, 0};
+  wired_span m[3];
+  tlsct_msgs_of(tlsco_p256_srv, sizeof(tlsco_p256_srv), tlsct_msgs);
+  m[0] = tlsct_msg(tlsct_msgs, 0);
+  m[1] = wired_span_of(cr, 11);
+  m[2] = tlsct_msg(tlsct_msgs, 1);
+  for (usz i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
+    usz n;
+    be_put_be16(cr + 7, rows[i].type);
+    n = tlsct_cr_flight(m, 3);
+    if (rows[i].alert == 0) {
+      CHECK(tlsct_run(tlsct_flight, n) == TLSC_OPEN && tlsct_c.cert_req == 1);
+      continue;
+    }
+    CHECK(tlsct_run(tlsct_flight, n) == TLSC_ERR && tlsct_c.cert_req == 0);
+    CHECK(tlsct_c.stage == TLSC_WAIT_CERT && tlsct_hs_alert(0, rows[i].alert));
+  }
 }
 
 /* The client flight (Certificate 30 + Finished 58) is written whole or
@@ -2006,6 +2051,7 @@ void test_tlsc(void) {
   test_tlsc_certreq_anonymous();
   test_tlsc_certreq_empty_exts();
   test_tlsc_certreq_refused();
+  test_tlsc_certreq_ext_types();
   test_tlsc_certreq_flight_no_room();
   test_tlsc_certreq_post_handshake();
 }

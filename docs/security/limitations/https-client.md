@@ -116,6 +116,8 @@ NewSessionTicket は無視する。KeyUpdate を受け取ると受信の鍵を�
 
 ハンドシェイク中の CertificateRequest には空の Certificate で応え、匿名のままハンドシェイクを続ける(RFC 9846 4.5.1.2)。クライアント証明書は送らないので、証明書を必須とするサーバーはハンドシェイクを中止する。
 
+CertificateRequest の拡張は枠と型だけを確かめ、中身は読まない。signature_algorithms のない CertificateRequest も受け入れる。クライアントは証明書を送らず署名もしないので、そのリストを使わないためである。ほかのメッセージに属する既知の拡張(key_share、supported_versions、pre_shared_key など)が CertificateRequest にあると、illegal_parameter で中止する(RFC 9846 4.3)。知らない型の拡張は無視する。
+
 アラートの扱いは次のとおりである(RFC 9846 6.1)。
 
 | 受け取るもの | 動作 |
@@ -124,7 +126,7 @@ NewSessionTicket は無視する。KeyUpdate を受け取ると受信の鍵を�
 | ハンドシェイク中の user_canceled | 失敗になる |
 | close_notify のあとのレコード | 無視する |
 
-参照: `tlsc_stages`、`tlsc_user_canceled`、`tlsc_on_ku`、`test_tlsc_ku_table`、`test_tlsc_user_canceled_table`、`test_https_user_canceled_then_timeout`、[rfc9846.md](../../features/rfc9846.md) 9846-165、166
+参照: `tlsc_stages`、`tlsc_user_canceled`、`tlsc_on_ku`、`test_tlsc_ku_table`、`test_tlsc_user_canceled_table`、`test_https_user_canceled_then_timeout`、`test_tlsc_certreq_ext_types`、[rfc9846.md](../../features/rfc9846.md) 9846-165、166
 
 ### 3.5 証明書チェーンは 10 枚、フライトは `TLSC_MSGBUF_CAP` まで
 

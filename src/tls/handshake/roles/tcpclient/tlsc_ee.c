@@ -21,10 +21,8 @@ static const u16 tlsc_ee_misplaced[7] = {13, 41, 43, 44, 45, 50, 51};
  * QUIC transport parameters, which 4.3 allows here but this client never
  * offers). */
 static u8 tlsc_ee_unoffered_alert(u16 type) {
-  for (usz i = 0; i < 7; i++) {
-    if (tlsc_ee_misplaced[i] == type) {
-      return TLSC_AL_ILLEGAL_PARAMETER;
-    }
+  if (tlsc_type_in(tlsc_ee_misplaced, 7, type)) {
+    return TLSC_AL_ILLEGAL_PARAMETER;
   }
   return TLSC_AL_UNSUPPORTED_EXTENSION;
 }

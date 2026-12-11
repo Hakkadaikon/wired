@@ -124,27 +124,55 @@ static int tlsc_cr_exts_ok(wired_span b) {
   return off == b.n;
 }
 
-/* body: certificate_request_context<0..2^8-1>, extensions<0..2^16-1>
- * spanning the rest (an empty block is valid). */
-static int tlsc_cr_framed(wired_span body) {
-  return body.n >= 3 && be_get_be16(body.p + 1) == body.n - 3 &&
-         tlsc_cr_exts_ok(wired_span_of(body.p + 3, body.n - 3));
-}
+/* RFC 9846 4.3 (Table 1): the types the SDK recognizes that the table
+ * does not list for CertificateRequest: supported_groups, ALPN,
+ * pre_shared_key, early_data, supported_versions, cookie,
+ * psk_key_exchange_modes, key_share, quic_transport_parameters. The
+ * recognized ones it does list (server_name, signature_algorithms,
+ * signature_algorithms_cert) and unknown types pass unread. */
+static const u16 tlsc_cr_misplaced[9] = {10, 16, 41, 42, 43, 44, 45, 51, 57};
 
-static int tlsc_cr_has_ctx(wired_span body) {
-  return body.n != 0 && body.p[0] != 0;
-}
-
-/* RFC 9846 4.4.2: the context is zero length in the main handshake
- * (illegal_parameter); a framing error is decode_error. 0 accepts. */
-static u8 tlsc_cr_alert(wired_span body) {
-  if (tlsc_cr_has_ctx(body)) {
-    return TLSC_AL_ILLEGAL_PARAMETER;
-  }
-  if (!tlsc_cr_framed(body)) {
-    return TLSC_AL_DECODE_ERROR;
+/* b passed tlsc_cr_exts_ok. */
+static u8 tlsc_cr_types_alert(wired_span b) {
+  for (usz off = 0; off < b.n; off += 4 + be_get_be16(b.p + off + 2)) {
+    if (tlsc_type_in(tlsc_cr_misplaced, 9, be_get_be16(b.p + off))) {
+      return TLSC_AL_ILLEGAL_PARAMETER;
+    }
   }
   return TLSC_AL_NONE;
+}
+
+/* certificate_request_context<0..2^8-1> and the extensions length lie
+ * inside the body. */
+static int tlsc_cr_ctx_fits(wired_span body) {
+  return body.n >= 3 && body.n - 3 >= body.p[0];
+}
+
+/* body: certificate_request_context<0..2^8-1>, extensions<0..2^16-1>
+ * spanning the rest (an empty block is valid), left in *exts. */
+static int tlsc_cr_framed(wired_span body, wired_span* exts) {
+  usz off;
+  if (!tlsc_cr_ctx_fits(body)) {
+    return 0;
+  }
+  off   = 3 + (usz)body.p[0];
+  *exts = wired_span_of(body.p + off, body.n - off);
+  return be_get_be16(body.p + off - 2) == exts->n && tlsc_cr_exts_ok(*exts);
+}
+
+/* Framing first: a message that cannot be parsed is decode_error (RFC
+ * 9846 6), whatever it carries. Then the context, zero length in the
+ * main handshake (4.4.2), and a misplaced extension (4.3) are
+ * illegal_parameter. 0 accepts. */
+static u8 tlsc_cr_alert(wired_span body) {
+  wired_span exts;
+  if (!tlsc_cr_framed(body, &exts)) {
+    return TLSC_AL_DECODE_ERROR;
+  }
+  if (body.p[0] != 0) {
+    return TLSC_AL_ILLEGAL_PARAMETER;
+  }
+  return tlsc_cr_types_alert(exts);
 }
 
 /* RFC 9846 4.4.2: one CertificateRequest may follow EncryptedExtensions;

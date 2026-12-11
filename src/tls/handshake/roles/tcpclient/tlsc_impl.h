@@ -38,6 +38,15 @@ typedef struct {
 /* RFC 9846 4.7.3: the sending epoch never exceeds 2^48-1. */
 #define TLSC_KU_MAX ((1ULL << 48) - 1)
 
+/* 1 when the extension type is one of set[0..n). */
+static inline int tlsc_type_in(const u16* set, usz n, u16 type) {
+  usz i = 0;
+  while (i < n && set[i] != type) {
+    i++;
+  }
+  return i < n;
+}
+
 /* Record a final error code (TLSC_ERR*) and the alert to send for it
  * (TLSC_AL_NONE: none) if the state is live: the first failure sticks.
  * Returns 0. */
@@ -90,8 +99,9 @@ int tlsc_on_ee(tlsc* c, wired_span msg, tlsc_io* io);
 int tlsc_on_cert(tlsc* c, wired_span msg, tlsc_io* io);
 /* RFC 9846 4.4.2: a CertificateRequest, accepted once in place of the
  * Certificate it precedes (the stage stays TLSC_WAIT_CERT); sets
- * cert_req. A second one is unexpected_message, a non-empty context
- * illegal_parameter, a framing error decode_error. */
+ * cert_req. A second one is unexpected_message, a framing error
+ * decode_error, a non-empty context or an extension that belongs in
+ * another message (RFC 9846 4.3) illegal_parameter. */
 int tlsc_on_cr(tlsc* c, wired_span msg, tlsc_io* io);
 int tlsc_on_cv(tlsc* c, wired_span msg, tlsc_io* io);
 int tlsc_on_fin(tlsc* c, wired_span msg, tlsc_io* io);
