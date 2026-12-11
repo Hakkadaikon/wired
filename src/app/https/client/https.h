@@ -34,7 +34,8 @@
  * (<= ~420 with a 253-byte SNI), client Certificate (30), Finished (58),
  * the request record (<= 854 + 22) and close_notify or one alert (24) are
  * 1408. The remaining 640 bytes hold the KeyUpdate answers one request
- * can make (23 x 27); the next request for one fails the request. */
+ * can make (at least 23 x 27; a shorter flight leaves room for more);
+ * the request for one that no longer fits fails the request. */
 #define WIRED_HTTPS_TX_CAP 2048
 
 /** Trust bundle PEM capacity: the host bundle measured 2026-11-30

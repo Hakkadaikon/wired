@@ -556,6 +556,7 @@ static void httpst_drain(i64 afd) {
             httpst_tail + httpst_tail_n, sizeof(httpst_tail) - httpst_tail_n));
     httpst_tail_n += k > 0 ? (usz)k : 0;
   }
+  CHECK(k == 0); /* a FIN, not an RST: the tail was not cut short */
   wired_arch_close(afd);
 }
 
@@ -714,7 +715,9 @@ static void test_https_ku_flood_fails(void) {
   static const u8 ku[5] = {24, 0, 0, 1, 1};
   u8              rec[64];
   wired_obuf      rb = {rec, sizeof(rec), 0};
-  tlsrec_dir      d;
+  tlsrec_dir      d, wr;
+  u8              type = 0;
+  wired_span      c    = {0};
   i64             lfd, dfd;
   i64             afd = httpst_e2e_open(&lfd, &dfd);
   if (afd < 0) {
@@ -723,6 +726,7 @@ static void test_https_ku_flood_fails(void) {
   httpst_r.tx_n   = WIRED_HTTPS_TX_CAP - 26; /* earlier answers, all sent */
   httpst_r.tx_off = httpst_r.tx_n;
   d               = httpst_r.tls.rd;
+  wr              = httpst_r.tls.wr; /* the alert's key and sequence */
   CHECK(tlsrec_seal(&d, TLSREC_HANDSHAKE, wired_span_of(ku, 5), &rb) != 0);
   httpst_write(afd, rec, rb.len);
   CHECK(httpst_past(&httpst_r, HTTPS_ST_HTTP, 1) == WIRED_HTTPS_ERR);
@@ -730,6 +734,10 @@ static void test_https_ku_flood_fails(void) {
   CHECK(httpst_r.tx_n == WIRED_HTTPS_TX_CAP - 2);
   httpst_drain(afd);
   CHECK(httpst_tail_alert());
+  /* internal_error (80), not the bad_record_mac a KeyUpdate the client
+   * could not open would draw */
+  CHECK(tlsrec_open(&wr, wired_mspan_of(httpst_tail, 24), &type, &c));
+  CHECK(type == TLSREC_ALERT && c.n == 2 && c.p[0] == 2 && c.p[1] == 80);
   wired_arch_close(lfd);
   wired_udp_close(dfd);
 }

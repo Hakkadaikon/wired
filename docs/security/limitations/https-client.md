@@ -164,7 +164,14 @@ ServerHello、EncryptedExtensions、Certificate のエントリが、クライ�
 
 クライアントは、ソケットを閉じる前に close_notify か、中止の理由を示すアラートを送る(RFC 9846 6.1、6.2)。送信はノンブロッキングで 1 回だけ試みる。ソケットがそのとき書き込めなければ、アラートは届かないまま接続が閉じる。
 
-参照: `https_end`、`test_https_abort_sends_close_notify`、[rfc9846.md](../../features/rfc9846.md) 9846-155、167、168
+受信済みで未読のデータを残してソケットを閉じると、Linux は FIN の代わりに RST を送る。このとき、相手がまだ読んでいないアラートは捨てられることがある。該当する経路は次の 4 つである。
+
+- 上限を超えるレスポンス
+- HTTP の構文エラー
+- 成功でないステータス
+- サーバーのフライトの途中で起きた証明書エラー
+
+参照: `https_end`、`test_https_abort_sends_close_notify`、`test_https_e2e_untrusted_root`、[rfc9846.md](../../features/rfc9846.md) 9846-155、167、168
 
 ## 4. HTTP/1.1 のレスポンス
 

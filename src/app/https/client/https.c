@@ -13,8 +13,11 @@ int https_status_ok(u16 status) { return status >= 200 && status <= 299; }
  * nothing) or the alert tlsc_take queued, before the socket closes. Needs
  * the write key, so before the TLS state is wiped.
  * shortcut: one non-blocking send; a socket that would block loses the
- * alert (RFC 9846 6.2 SHOULD). Upgrade to a draining close state if a
- * peer is seen to depend on it. */
+ * alert (RFC 9846 6.2 SHOULD), and closing with received data still
+ * unread makes Linux send RST instead of FIN, so the peer may drop the
+ * alert it has not read yet (a too-large response, an HTTP parse error,
+ * a bad status, a certificate error in mid-flight). Upgrade to a
+ * draining close state if a peer is seen to depend on it. */
 static void https_bye(wired_https_req* r) {
   wired_obuf tx = https_tx_room(r);
   if (r->fd < 0) {
