@@ -27,7 +27,11 @@ just spec-freshness   # stdlib python3, network; writes tasks/spec-freshness/<da
   user grouped by verdict.
 - Commit the report with `git add -f` (tasks/ is gitignored). Add
   `closed (YYYY-MM-DD), successor: tasks/spec-freshness/<new>.md` as the
-  first line of the previous report (tasks-ledger rule: one entry point).
+  first line of the previous report (`.claude/rules/tasks-ledger.md`: one
+  entry point).
+- The checker finds citations under `src`, `examples`, `guide` and `docs`,
+  plus the file names in `tasks/specs/`. A spec cited only under `tests/`
+  is not in the report.
 - `current` means the published final is live. A NIST draft revision of it
   (e.g. an SP `r1` draft) is not detected; check csrc.nist.gov when a
   revision is rumored.
@@ -47,7 +51,7 @@ count, so `grep -rn '<spec id>' src examples guide docs` to see them.
 | Verdict | Action |
 |---|---|
 | `newer-draft`, MoQT | Each tracked draft is its own row, so 18/19/22 all say "newer-draft → 23". If the newest rev already has a ledger and a `moqver.c` entry, nothing to do. Otherwise **add** a version beside the existing ones: `src/app/moqt/ver/moqver.c`, a new `docs/features/draft-moq-transport-NN.md`, `tasks/specs/draft-ietf-moq-transport-NN.txt`. Old drafts stay unless the user drops one. |
-| `newer-draft`, other drafts | Diff the revisions. Editorial only (no change to a MUST/SHOULD/MAY, a wire format, a constant or an error code) → update the citations and the ledger's version line; keep the ledger file name. Otherwise → the update workflow (§3). Drafts cited at several revs (WebTransport -15/-16) follow the MoQT rule. |
+| `newer-draft`, other drafts | Diff the revisions. Editorial only (no change to a MUST/SHOULD/MAY, a wire format, a constant or an error code) → update the citations and the ledger's version line; keep the ledger file name. Otherwise → the update workflow (§3). Drafts tracked at several revs side by side (two WebTransport drafts, for example) follow the MoQT rule. |
 | `obsoleted` by a -bis | The successor ledger starts as a copy of the old ledger's rows whose text is unchanged, under the new ledger's own ID prefix, plus the delta from §3. Not a rewrite from scratch. The old ledger keeps its IDs (code cites them) and is closed, not deleted. |
 | `obsoleted` / `withdrawn`, other | New ledger for the successor, then close the old one (below). |
 | `updated` / `errata` | Read each updating RFC and each Verified (and Held) erratum. Act only on ones that change a requirement the ledger tracks; list the rest as read, no change. |
@@ -92,13 +96,14 @@ point (today `tasks/fix-plan-2026-11-20.md`) — not into a new tracker.
    - Wire-format changes stay `[~]` until a test is pinned to the spec's own
      vectors or a real peer (`.claude/rules/rfc-and-verification-layers.md`);
      re-run interop (moqt_interop, the interop runner) when the wire changes.
-   - Update `examples/` and `guide/` in the same change (`no-compat.md`);
+   - Update `examples/` and `guide/` in the same change (`.claude/rules/no-compat.md`);
      `just guide-verify` goldens change only with a reviewed diff.
 6. The coordinator (never a subagent) commits and pushes after each task,
    then watches CI (`gh run list`). Subagents edit only.
 7. A delta that fixes a vulnerability (the new text closes an attack the old
-   one allowed, an erratum on a security check) goes to a draft security
-   advisory, never a public issue — see the `labeling-issues` skill.
+   one allowed, an erratum on a security check) never becomes a public
+   issue. Ask the user first; with their approval, create a draft security
+   advisory as the `labeling-issues` skill describes.
 
 ## Red flags
 
