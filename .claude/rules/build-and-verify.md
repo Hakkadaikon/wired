@@ -208,6 +208,37 @@ domain, run the test binary once under valgrind `--track-origins=yes`. Any
 non-deterministic hang or "sometimes passes" is treated as uninitialized/UB
 first, concurrency second.
 
+### Size the valgrind run to the machine
+
+Whether that run is possible depends on the machine. On a 4-core / 3.9 GB
+box, `valgrind --track-origins=yes` on a whole test binary (`quic_test_room`)
+neither finished in 900 s nor stayed in memory: RAM and the 2 GB of swap
+filled, the load went past 100 with every task blocked on I/O, ssh stopped
+answering, and the machine had to be rebooted (2026-12-11). No OOM kill
+fired, so nothing stopped it.
+
+- Look first: `nproc`, `free -m`, and the size of the binary's static data
+  (the chat fixtures alone are tens of MiB of BSS; memcheck's shadow memory
+  multiplies what the program touches).
+- Run it inside a memory cap, never bare, so a runaway is killed instead of
+  taking the machine down:
+  ```sh
+  systemd-run --user --scope -p MemoryMax=<about half of RAM> \
+    -p MemorySwapMax=200M -- timeout 900 valgrind --track-origins=yes <binary>
+  ```
+  The same cap is what the e2e browser runs use on that box. A valgrind run
+  that dies under the cap did not pass: say "not run", not "clean".
+- When the whole binary does not fit, do not retry it. Check a small harness
+  in `$TMPDIR` that holds only the new domain, or read every new local
+  struct and buffer for full initialization and let CI's `sanitize` job
+  (`just test-san`, ASan + UBSan) be the run-time check. Record which of the
+  three was done.
+- The same goes for `just test-san` / `just san-check` and for anything that
+  starts several headless browsers: on a small machine run one of them at a
+  time, with no build alongside, and under the cap.
+- Tell a subagent the limit in its brief. A brief that only says "run
+  valgrind" is how the run above started.
+
 ## libc independence is proven by the freestanding build
 
 `just ninja` compiling every `.c` under `-ffreestanding -nostdlib` IS the
