@@ -491,6 +491,8 @@
 
 - [x] MQ22-076 実装は、Setup Option の PATH (0x01) と AUTHORITY (0x05) をバイト列の値としてデコードしなければならない。
   - test: `tests/app/moqctl_test.c` — `test_moqctl_setup_path_option_decode`
+  - test: `tests/app/moqtrun_rawpeer_test.c` — `test_moqtrun_rawpeer_moqgo_setup` (moq-go のクライアントが raw QUIC で送った SETUP から PATH と AUTHORITY を取り出す)
+  - test: `tests/moqgo_golden.h` — `moqgo_setup_join`
 - [x] MQ22-077 WebTransport を使っている間に PATH または AUTHORITY オプションを受信した場合、実装はそれぞれ INVALID_PATH または INVALID_AUTHORITY でセッションを閉じなければならない。ネイティブ QUIC では、不正なものを MALFORMED_PATH または MALFORMED_AUTHORITY で閉じる。
   - test: `tests/app/moqtrun_test.c` —
     `test_moqtrun_setup_path_closes_invalid_path`
@@ -499,6 +501,9 @@
   - test: `tests/app/moqtrun_raw_test.c` —
     `test_moqtrun_raw_same_setup_on_wt_closes`
   - test: `tests/app/moqtrun_raw_test.c` — `test_moqtrun_raw_malformed_closes`
+  - test: `tests/app/moqtrun_rawpeer_test.c` — `test_moqtrun_rawpeer_moqgo_other_authority` (ネイティブ QUIC で、サーバーが応じない AUTHORITY を INVALID_AUTHORITY (0x19) で閉じる。moq-go のクライアントが送ったバイト列)
+  - test: `tests/app/moqtrun_rawpeer_test.c` — `test_moqtrun_rawpeer_moqgo_upper_authority` (同じサーバーを大文字で書いた AUTHORITY は受け入れる)
+  - note: moq-go は不正な形の PATH や AUTHORITY を送らないので、MALFORMED_PATH と MALFORMED_AUTHORITY はプロセス内のテストだけです。サーバーが AUTHORITY と PATH を受け入れるかどうかの規則は [draft-jennings-moq-uri の台帳](draft-jennings-moq-uri.md) にあります。
 - [x] MQ22-078 実装は、Setup Option の MOQT_IMPLEMENTATION (0x07) を UTF-8 のバイト列の値としてデコードしなければならない。
   - test: `tests/app/moqctl_test.c` — `test_moqctl_setup_roundtrip`
 
@@ -1515,7 +1520,7 @@ draft-22 のリレーの範囲内ですが、まだ実装していない項目�
 
 - (SS8.8) 名前空間と Track の名前を人が読める文字列として表示・解析すること: 運用者やログの関心事です。この SDK は名前を生のバイト列としてだけ比較します。
 - (SS12.1) 受信側での Malformed Track の検出の目録の残り(Subgroup の最終 Object より後の Object ID、FIN したストリームをまたいで異なる最終 Object、購読の経路でペイロードが異なる重複した Object): デコード時の違反(未知の Object Status、Object ID のオーバーフロー)のほかに検出するのは、END_OF_GROUP / END_OF_TRACK より後の Object、Subgroup の中での Publisher Priority の不一致、ストリームからデータグラムへの Delivery Mode の変化だけです(MQ22-025)。
-- (SS6.1, SS6.2) `moqt` URI スキーム、フラグメント識別子、MOQT URI の参照解決、SVCB/HTTPS RR によるホストの解決: サーバー専用のハブにとってはクライアント側の関心事です。ネイティブ QUIC のセッションそのもの(SS6.2.2: ALPN `moqt-22`、PATH/AUTHORITY の Setup Options、CONNECTION_CLOSE による終了)は実装しています(`wired_moqt_on_session_raw`、`tests/app/moqtrun_raw_test.c`)。実際のピアの固定したトレースができるまでは、プロセス内でしか確かめていません。
+- (SS6.1, SS6.2) `moqt` URI スキーム、フラグメント識別子、MOQT URI の参照解決、SVCB/HTTPS RR によるホストの解決: サーバー専用のハブにとってはクライアント側の関心事です。ネイティブ QUIC のセッションそのもの(SS6.2.2: ALPN `moqt-22`、PATH/AUTHORITY の Setup Options、CONNECTION_CLOSE による終了)は実装しています(`wired_moqt_on_session_raw`、`tests/app/moqtrun_raw_test.c`)。draft-22 の SETUP は、moq-go のクライアントが raw QUIC で送ったバイト列に固定しています(`tests/moqgo_golden.h`、`tests/app/moqtrun_rawpeer_test.c` の `test_moqtrun_rawpeer_moqgo_setup`)。moqt URI の正規形と、サーバーが AUTHORITY と PATH を判定する規則は [draft-jennings-moq-uri の台帳](draft-jennings-moq-uri.md) にあります。
 - (SS6.6.1, SS7.2, SS7.3) 上で扱った GOAWAY の仕組みを超えるセッションの移行と、リレーの穏やかな切り替え: これは単一のハブで、切り替え先の上流のリレーがありません。
 - (SS5, SS5.1--5.2) 優先度: スケジューリングのアルゴリズムは WebTransport の送信のポンプで動きます(Subscriber、次に Publisher Priority、次に 1 つの購読の中での Group の順序と fill を先・ライブを後。MQ22-180)。残っているのは次の点です。すでにキューに入った一度きりのストリームは、REQUEST_UPDATE をまたいでもクラスを保ちます。データグラムはストリームのクラスを迂回します。FETCH 自身の SUBSCRIBER_PRIORITY は保持しません(128 として順位付けする)。購読をまたいで等しいクラスは、ポンプの各回をラウンドロビンで分け合います。制御ストリームとリクエストストリームの、Object に対する優先度(SS5.1.2)は、WebTransport 層のストリームの既定値に任せています。
 - (SS7.3) 1 つの Track の複数のパブリッシャー: 複数のパブリッシャーが 1 つの名前空間を共有することはできます(MQ22-187)が、各 Track のパブリッシャーは依然として 1 つです。1 つの Track のパブリッシャーをまたいだ集約や重複の除去は実装していません。

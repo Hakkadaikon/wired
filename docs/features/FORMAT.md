@@ -69,6 +69,7 @@
 | draft-ietf-webtrans-http3-15 | `WTH3` |
 | draft-ietf-webtrans-http3-17 | `WT17` |
 | draft-ietf-moq-transport-19 | `MOQT` |
+| draft-jennings-moq-uri | `MQURI` |
 
 ### 2.2 EARS の書き方
 
