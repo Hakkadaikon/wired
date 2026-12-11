@@ -171,7 +171,7 @@ MoQT はそのセッションの TLS 1.3 による機密性、完全性、エン
 
 | リクエスト | フック |
 |---|---|
-| クライアントの SETUP(AUTHORIZATION TOKEN オプション) | `admit`(0 以外の戻り値がクローズコード、理由文字列つき) |
+| クライアントの SETUP(AUTHORIZATION TOKEN オプション。raw QUIC では PATH と AUTHORITY のオプションも渡す) | `admit`(0 以外の戻り値がクローズコード、理由文字列つき) |
 | SUBSCRIBE、TRACK_STATUS、FETCH | `authorize_subscribe` |
 | PUBLISH | `authorize_publish` |
 | PUBLISH_NAMESPACE、SUBSCRIBE_NAMESPACE、SUBSCRIBE_TRACKS | `authorize_namespace` |

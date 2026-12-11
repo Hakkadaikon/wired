@@ -1329,7 +1329,7 @@ static void test_srvboot_refusal_after_hrr_takes_fresh_pn(void) {
   hrr_pn = sb_server_initial_pn(ini, iob.len);
   CHECK(hrr_pn == 1);
   next = a.ack_pn;
-  CHECK(next > hrr_pn);
+  CHECK(next == 2);
   nr = wired_srvboot_refusal(&a, wired_span_of(g_scid, 6), 0, ref, sizeof ref);
   CHECK(nr >= 1200);
   CHECK(sb_server_initial_pn(ref, nr) == next); /* fresh, not the HRR's 1 */

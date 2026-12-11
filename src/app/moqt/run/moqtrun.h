@@ -696,7 +696,9 @@ typedef struct {
    * wired_moqt_init default) sends the name and major version. */
   u8 no_implementation;
   /** Session admission at the client's SETUP (wired_moqt_admit_fn); 0
-   * (the wired_moqt_init default) admits every session. When set, the
+   * (the wired_moqt_init default) admits every session. The hook receives
+   * the SETUP's first AUTHORIZATION TOKEN and, on raw QUIC, its PATH and
+   * AUTHORITY (wired_moqt_admit_req). When set, the
    * hub's own SETUP goes out only once the client's is admitted. */
   wired_moqt_admit_fn admit;
   /** Opaque first argument handed to admit. */

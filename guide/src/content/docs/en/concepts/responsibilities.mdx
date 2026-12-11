@@ -23,8 +23,9 @@ over several machines. Those are the application's decisions.
   WebTransport sessions per second (`SRVRUN_MAX_WT_SESSIONS_PER_WINDOW`).
 - **A self-signed certificate** built from the identity the app passes in
   (see [Browser requirements](../browser-requirements/)).
-- **Hooks where policy goes**: the hub calls `admit` (the client's SETUP
-  and its AUTHORIZATION TOKEN), `authorize_subscribe` (SUBSCRIBE,
+- **Hooks where policy goes**: the hub calls `admit` (the client's SETUP:
+  its AUTHORIZATION TOKEN and, on raw QUIC, its PATH and AUTHORITY),
+  `authorize_subscribe` (SUBSCRIBE,
   TRACK_STATUS, FETCH), `authorize_publish` (PUBLISH) and
   `authorize_namespace` (PUBLISH_NAMESPACE, SUBSCRIBE_NAMESPACE,
   SUBSCRIBE_TRACKS), each with the requesting session, and the server

@@ -153,6 +153,7 @@ raw QUIC のセッションには CONNECT がない。クライアントは接�
 |---|---|---|
 | SETUP に AUTHORITY がない | INVALID_AUTHORITY 0x19 | `invalid-authority` |
 | PATH がない、PATH が空、クエリーが上の形でない | INVALID_PATH 0x8 | `invalid-path` |
+| PATH が `CHATPEND_PATH_MAX` バイトより長い | INVALID_PATH 0x8 | `invalid-path` |
 | ルームがない、終わった、まだ開いていない、Login required である、満員である、`host` がルームのホストと違う | INVALID_PATH 0x8 | `invalid-path` |
 | ロビーのポートへの接続 | INVALID_PATH 0x8 | `invalid-path` |
 | SETUP を 5 秒以内に送らない | UNAUTHORIZED 0x2 | (空) |

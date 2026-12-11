@@ -209,7 +209,7 @@ static void mqu_policy_child(void* argv) {
   mqu_exit = (status >> 8) & 0xff;
 }
 
-/* S-107: moqt_interop's --authority. A moqt:// value arms the hub's raw
+/* moqt_interop's --authority. A moqt:// value arms the hub's raw
  * policy; absent leaves it off; any other value dies at startup. */
 static void test_moquri_authority_flag(void) {
   char* ok[]   = {"wired_server", "--authority", "moqt://Example.com", 0, 0};

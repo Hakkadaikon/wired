@@ -14,7 +14,7 @@ draft-22 と変わらない要件は、draft-22 の台帳の文言とテスト�
 - `[~]`: 間接的に確認(専用のテストはなく、evidence 行で確かめ方を説明)
 - `[ ]`: まだどのテストでも確認していない
 
-**カバレッジ: テスト済み 284/299、間接 15、未テスト 0。**
+**カバレッジ: テスト済み 283/299、間接 16、未テスト 0。**
 
 
 ## SS8.1 可変長整数
@@ -529,14 +529,8 @@ draft-22 と変わらない要件は、draft-22 の台帳の文言とテスト�
 
 - [x] MQ23-076 実装は、Setup Option の PATH (0x01) と AUTHORITY (0x05) をバイト列の値としてデコードしなければならない。
   - test: `tests/app/moqctl_test.c` — `test_moqctl_setup_path_option_decode`
-- [x] MQ23-077 WebTransport を使っている間に PATH または AUTHORITY オプションを受信した場合、実装はそれぞれ INVALID_PATH または INVALID_AUTHORITY でセッションを閉じなければならない。ネイティブ QUIC では、不正なものを MALFORMED_PATH または MALFORMED_AUTHORITY で閉じる。
-  - test: `tests/app/moqtrun_test.c` —
-    `test_moqtrun_setup_path_closes_invalid_path`
-  - test: `tests/app/moqtrun_test.c` —
-    `test_moqtrun_setup_authority_closes_invalid_authority`
-  - test: `tests/app/moqtrun_raw_test.c` —
-    `test_moqtrun_raw_same_setup_on_wt_closes`
-  - test: `tests/app/moqtrun_raw_test.c` — `test_moqtrun_raw_malformed_closes`
+- [~] MQ23-077 WebTransport を使っている間に PATH または AUTHORITY オプションを受信した場合、実装はそれぞれ INVALID_PATH または INVALID_AUTHORITY でセッションを閉じなければならない。ネイティブ QUIC では、不正なものを MALFORMED_PATH または MALFORMED_AUTHORITY で閉じる。
+  - evidence: `test_moqtrun_setup_path_closes_invalid_path`、`test_moqtrun_setup_authority_closes_invalid_authority`(`tests/app/moqtrun_test.c`)、`test_moqtrun_raw_same_setup_on_wt_closes`、`test_moqtrun_raw_malformed_closes`(`tests/app/moqtrun_raw_test.c`)。プロセス内のテストだけです。第三者のバイト列では確かめていません。
 - [x] MQ23-078 実装は、Setup Option の MOQT_IMPLEMENTATION (0x07) を UTF-8 のバイト列の値としてデコードしなければならない。
   - test: `tests/app/moqctl_test.c` — `test_moqctl_setup_roundtrip`
 

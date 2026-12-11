@@ -56,7 +56,7 @@ static void chr_norm_log(void* in) {
   chatcfg_public_url_norm(wired_span_cstr(in), out, sizeof out);
 }
 
-/* S-109: a moqt:// --public-url logs its canonical (":443"-explicit,
+/* A moqt:// --public-url logs its canonical (":443"-explicit,
  * comparison) form at startup; an https value logs nothing. */
 static void test_chatcfg_public_url_moqt_log(void) {
   char log[96];

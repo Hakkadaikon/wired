@@ -12,7 +12,7 @@
 - `[~]`: 間接的に確認(専用のテストはなく、evidence 行で確かめ方を説明)
 - `[ ]`: まだどのテストでも確認していない
 
-**カバレッジ: テスト済み 247/259、間接 12、未テスト 0。**
+**カバレッジ: テスト済み 246/259、間接 13、未テスト 0。**
 
 ## SS8.1 可変長整数
 
@@ -493,17 +493,8 @@
   - test: `tests/app/moqctl_test.c` — `test_moqctl_setup_path_option_decode`
   - test: `tests/app/moqtrun_rawpeer_test.c` — `test_moqtrun_rawpeer_moqgo_setup` (moq-go のクライアントが raw QUIC で送った SETUP から PATH と AUTHORITY を取り出す)
   - test: `tests/moqgo_golden.h` — `moqgo_setup_join`
-- [x] MQ22-077 WebTransport を使っている間に PATH または AUTHORITY オプションを受信した場合、実装はそれぞれ INVALID_PATH または INVALID_AUTHORITY でセッションを閉じなければならない。ネイティブ QUIC では、不正なものを MALFORMED_PATH または MALFORMED_AUTHORITY で閉じる。
-  - test: `tests/app/moqtrun_test.c` —
-    `test_moqtrun_setup_path_closes_invalid_path`
-  - test: `tests/app/moqtrun_test.c` —
-    `test_moqtrun_setup_authority_closes_invalid_authority`
-  - test: `tests/app/moqtrun_raw_test.c` —
-    `test_moqtrun_raw_same_setup_on_wt_closes`
-  - test: `tests/app/moqtrun_raw_test.c` — `test_moqtrun_raw_malformed_closes`
-  - test: `tests/app/moqtrun_rawpeer_test.c` — `test_moqtrun_rawpeer_moqgo_other_authority` (ネイティブ QUIC で、サーバーが応じない AUTHORITY を INVALID_AUTHORITY (0x19) で閉じる。moq-go のクライアントが送ったバイト列)
-  - test: `tests/app/moqtrun_rawpeer_test.c` — `test_moqtrun_rawpeer_moqgo_upper_authority` (同じサーバーを大文字で書いた AUTHORITY は受け入れる)
-  - note: moq-go は不正な形の PATH や AUTHORITY を送らないので、MALFORMED_PATH と MALFORMED_AUTHORITY はプロセス内のテストだけです。サーバーが AUTHORITY と PATH を受け入れるかどうかの規則は [draft-jennings-moq-uri の台帳](draft-jennings-moq-uri.md) にあります。
+- [~] MQ22-077 WebTransport を使っている間に PATH または AUTHORITY オプションを受信した場合、実装はそれぞれ INVALID_PATH または INVALID_AUTHORITY でセッションを閉じなければならない。ネイティブ QUIC では、不正なものを MALFORMED_PATH または MALFORMED_AUTHORITY で閉じる。
+  - evidence: `test_moqtrun_setup_path_closes_invalid_path`、`test_moqtrun_setup_authority_closes_invalid_authority`(`tests/app/moqtrun_test.c`)、`test_moqtrun_raw_same_setup_on_wt_closes`、`test_moqtrun_raw_malformed_closes`(`tests/app/moqtrun_raw_test.c`)はプロセス内のテストです。第三者のバイト列で確かめているのは、ネイティブ QUIC でサーバーが応じない AUTHORITY を INVALID_AUTHORITY (0x19) で閉じる場合だけです(`test_moqtrun_rawpeer_moqgo_other_authority`、`test_moqtrun_rawpeer_moqgo_upper_authority`。`tests/app/moqtrun_rawpeer_test.c`、moq-go のクライアントが送ったバイト列)。moq-go は WebTransport で PATH や AUTHORITY を送らず、不正な形の値も送らないので、WebTransport の場合と MALFORMED_PATH、MALFORMED_AUTHORITY はプロセス内でしか確かめていません。サーバーが AUTHORITY と PATH を受け入れるかどうかの規則は [draft-jennings-moq-uri の台帳](draft-jennings-moq-uri.md) にあります。
 - [x] MQ22-078 実装は、Setup Option の MOQT_IMPLEMENTATION (0x07) を UTF-8 のバイト列の値としてデコードしなければならない。
   - test: `tests/app/moqctl_test.c` — `test_moqctl_setup_roundtrip`
 

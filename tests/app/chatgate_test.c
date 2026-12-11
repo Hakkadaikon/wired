@@ -723,11 +723,16 @@ static void test_chatraw_query_shapes(void) {
   static char up[CHATROOM_HOST_LEN + 1];
   static char swapped[160];
   static char host_only[96];
+  static char pct[sizeof CHR_RA + 2];
   for (usz i = 0; i < CHATROOM_HOST_LEN; i++) {
     up[i] = (char)(chrfx_pk1[i] >= 'a' ? chrfx_pk1[i] - 32 : chrfx_pk1[i]);
   }
   snprintf(swapped, sizeof swapped, "/?host=%s&room=%s", chrfx_pk1, CHR_RA);
   snprintf(host_only, sizeof host_only, "/?host=%s", chrfx_pk1);
+  /* the live room's own id, first character percent-encoded: a reader
+   * that decoded "%41" would name room A and admit */
+  CHECK(CHR_RA[0] == 0x41);
+  snprintf(pct, sizeof pct, "%%41%s", &CHR_RA[1]);
   chr_live_a();
   CHECK(chr_raw_bad(chr_admit_raw(CHR_S(5), "", 0)));
   CHECK(chr_raw_bad(chr_admit_raw(CHR_S(5), "/", 0)));
@@ -741,9 +746,8 @@ static void test_chatraw_query_shapes(void) {
       CHR_S(5), chr_raw_path(CHR_RA, chrfx_pk1, "&x=", CHATPEND_PATH_MAX + 1),
       0)));
   CHECK(chr_raw_bad(chr_admit_raw(CHR_S(5), CHATLOBBY_PATH, 0)));
-  CHECK(chr_raw_bad(chr_admit_raw(
-      CHR_S(5), chr_raw_path("%41AAAAAAAAAAAAAAAAAAAAA", chrfx_pk1, "", 0),
-      0)));
+  CHECK(chr_raw_bad(
+      chr_admit_raw(CHR_S(5), chr_raw_path(pct, chrfx_pk1, "", 0), 0)));
   CHECK(chr_t.rooms.room[0].n == 1 && chr_closes == 9);
   CHECK(chr_admit_raw(CHR_S(2), swapped, 0) == 0);
   CHECK(
