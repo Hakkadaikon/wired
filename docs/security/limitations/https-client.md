@@ -93,7 +93,7 @@ ClientHello が提示するのはこの 1 組だけである。HelloRetryRequest
 
 TLS 1.2 の ServerHello を受け取ると失敗する。
 
-参照: `tlsc_sh_shape`
+参照: `tlsc_sh_alert`
 
 ### 3.3 CertificateVerify の署名スキームは 4 つ
 
@@ -161,7 +161,7 @@ CRL と OCSP は実装していない([対象外と予定なし](scope.md))。
 
 ServerHello、EncryptedExtensions、Certificate のエントリが、クライアントの提示していない拡張を含むと、ハンドシェイクは失敗する(RFC 9846 4.3)。
 
-参照: `sh_ext`、`tlsc_ee_ok`、`test_tlsc_sh_9846_checks`、`test_tlsc_ee_allowed_only`、`test_tlsc_cert_entry_ext_refused`、[rfc9846.md](../../features/rfc9846.md) 9846-146
+参照: `sh_ext`、`tlsc_ee_alert`、`test_tlsc_sh_9846_checks`、`test_tlsc_ee_allowed_only`、`test_tlsc_cert_entry_ext_refused`、[rfc9846.md](../../features/rfc9846.md) 9846-146
 
 ### 3.8 1 つの鍵で封じるレコードは 2^24 個まで
 
