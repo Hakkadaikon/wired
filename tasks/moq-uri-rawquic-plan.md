@@ -1,3 +1,7 @@
+closed (2026-12-12), successor: docs/features/draft-jennings-moq-uri.md
+
+> 実行の記録と、計画からの逸脱・裁定は `.superpowers/sdd/moq-uri-rawquic-plan/progress.md` を正とする。この文書のチェックボックスは消し込んでいない。計画と違う点: 重複する PATH / AUTHORITY は last-wins ではなく PROTOCOL_VIOLATION(テスト名は `test_moqraw_repeat_refused`)。新規の example ファイルは `chatadmit_raw.c`、`chatroom_guest.c`、`chatcfg_raw.c` の 3 つ。`chatpend_opened_raw` は `chatadmit_raw.c` にある。Task 10 は 2026-12-12 に実施(https://github.com/Hakkadaikon/moq-go)。
+
 # moqt:// over raw QUIC (fix-plan J-1 / J-2) Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. Execution is fixed:
