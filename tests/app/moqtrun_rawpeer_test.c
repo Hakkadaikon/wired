@@ -1,3 +1,4 @@
+#include "moqgo_golden.h"
 #include "moqtail_golden.h"
 
 /* Raw-QUIC MoQT hub pinned to a REAL peer's bytes (a wire
@@ -302,6 +303,124 @@ static void test_moqtrun_moqtail_switch(void) {
   mtml_check(&mtml_hard);
 }
 
+/* ===== moq-go over raw QUIC against the chat hub (moqgo_golden.h) =====
+ * The Go client's ClientHello extensions and control-stream bytes of the
+ * 2026-12-11 run, fed to a hub set up as examples/moqt_chat sets its own
+ * (srv/chatsrv_hub.c: the switching settings, the authority policy of
+ * --public-url moqgo_uri). */
+
+static struct mtrp_moqgo_seen_s {
+  int calls;
+  int path_ok;
+  int has_authority;
+} mtrp_moqgo_seen;
+
+/* Admits, noting whether the PATH is the join URI's
+ * "/?room=<id>&host=<hex>". */
+static u32 mtrp_moqgo_admit(
+    void*                       ctx,
+    wired_wt_session*           s,
+    const wired_moqt_admit_req* rq,
+    wired_span*                 reason) {
+  char want[128];
+  (void)ctx;
+  (void)s;
+  (void)reason;
+  snprintf(
+      want, sizeof want, "/?room=%s&host=%s", moqgo_room_open, moqgo_host_open);
+  mtrp_moqgo_seen.calls++;
+  mtrp_moqgo_seen.path_ok = rq->has_path && wired_span_eq_cstr(rq->path, want);
+  mtrp_moqgo_seen.has_authority = rq->has_authority;
+  return 0;
+}
+
+/* SESS_A joins that hub over raw QUIC under moqt-22 and sends the captured
+ * bytes on its control stream (uni 2). */
+static void mtrp_moqgo_session(const u8* setup, usz n) {
+  static const u64 algs[] = {
+      MOQCTL_SSTS_ALG_BACKPRESSURE, MOQCTL_SSTS_ALG_DEFAULT};
+  static wired_moquri_authority authority;
+  mtrp_moqgo_seen = (struct mtrp_moqgo_seen_s){0};
+  CHECK(wired_moquri_authority_set(&authority, wired_span_cstr(moqgo_uri)));
+  moqtrun_test_reset();
+  wired_moqt_init(&mtraw_hub, moqtrun_test_io());
+  mtraw_hub.switch_track                = 1;
+  mtraw_hub.ssts_algs                   = algs;
+  mtraw_hub.ssts_alg_n                  = 2;
+  mtraw_hub.admit                       = mtrp_moqgo_admit;
+  mtraw_hub.raw_policy.accept_authority = wired_moquri_accept_authority;
+  mtraw_hub.raw_policy.ctx              = &authority;
+  wired_moqt_on_session_raw(&mtraw_hub, SESS_A, moqtrun_test_proto("moqt-22"));
+  mt_feed(&mtraw_hub, SESS_A, 2, wired_span_of(setup, n), 0);
+}
+
+/* The hub admitted, sent no close, and its SETUP is the 23 bytes moq-go
+ * accepted. */
+static int mtrp_moqgo_admitted(void) {
+  return mtrp_moqgo_seen.calls == 1 && mtrp_moqgo_seen.path_ok &&
+         mtrp_moqgo_seen.has_authority && moqtrun_test_count_kind(11) == 0 &&
+         mtrp_sent_is(
+             moqtrun_test_last_kind(5), moqgo_want_setup,
+             sizeof moqgo_want_setup);
+}
+
+/* The ALPN extension picks moqt-22 from the chat's list (draft 22); the
+ * SETUP carries PATH and AUTHORITY once each (a repeat is not MOQCTL_OK),
+ * the admission hook is asked with the URI's path and query, and the hub
+ * answers with the captured SETUP. */
+static void test_moqtrun_rawpeer_moqgo_setup(void) {
+  wired_span   tok = {0, 0};
+  moqctl_setup m   = {0};
+  usz          off = 0;
+  usz          n   = sizeof moqgo_setup_join;
+  CHECK(
+      salpn_raw_pick(
+          moqgo_alpn, sizeof moqgo_alpn, "moqt-23 moqt-22 moqt-19 moqt-18",
+          &tok) == SALPN_RAW);
+  CHECK(tok.n == 7 && ct_diffn(tok.p, (const u8*)"moqt-22", 7) == 0);
+  CHECK(
+      moqctl_setup_take_v(
+          MOQVER_D22, wired_span_of(moqgo_setup_join + 4, n - 4), &off, &m) ==
+      MOQCTL_OK);
+  CHECK(m.has_path == 1 && m.has_authority == 1);
+  CHECK(wired_span_eq_cstr(m.authority, moqgo_uri + sizeof "moqt://" - 1));
+  mtrp_moqgo_session(moqgo_setup_join, n);
+  CHECK(moqtrun_find_by_wt(&mtraw_hub, SESS_A)->ver == MOQVER_D22);
+  CHECK(mtrp_moqgo_admitted());
+  CHECK(moqsess_established(&mtraw_hub.peers[0].sess));
+}
+
+/* moqt://127.0.0.1:<port> against a hub that answers to localhost:<port>:
+ * the policy closes INVALID_AUTHORITY (0x19, what the client reported)
+ * before the admission hook, and no hub SETUP is sent. */
+static void test_moqtrun_rawpeer_moqgo_other_authority(void) {
+  mtrp_moqgo_session(
+      moqgo_setup_other_authority, sizeof moqgo_setup_other_authority);
+  CHECK(mtrp_moqgo_seen.calls == 0);
+  CHECK(mtraw_close_code() == 0x19);
+  CHECK(moqtrun_test_count_kind(5) == 0);
+}
+
+/* AUTHORITY "LOCALHOST:<port>", as the client sent it for the URI typed in
+ * upper case: the same server, accepted. */
+static void test_moqtrun_rawpeer_moqgo_upper_authority(void) {
+  mtrp_moqgo_session(
+      moqgo_setup_upper_authority, sizeof moqgo_setup_upper_authority);
+  CHECK(mtrp_moqgo_admitted());
+}
+
+/* RFC 6066 3: the captured server_name extension is one host_name, the
+ * host of the URI the run dialed. The server decides nothing from it; this
+ * keeps the captured value and the run record together. */
+static void test_moqtrun_rawpeer_moqgo_sni(void) {
+  const char* host = moqgo_uri + sizeof "moqt://" - 1;
+  usz         n    = sizeof moqgo_sni;
+  CHECK(n > 5 && moqgo_sni[0] == 0 && moqgo_sni[1] == n - 2);
+  CHECK(moqgo_sni[2] == 0 && moqgo_sni[3] == 0 && moqgo_sni[4] == n - 5);
+  CHECK(ct_diffn(moqgo_sni + 5, (const u8*)host, n - 5) == 0);
+  CHECK(host[n - 5] == ':');
+}
+
 void test_moqtrun_rawpeer(void) {
   test_moqtrun_rawpeer_alpn();
   test_moqtrun_rawpeer_setup();
@@ -312,4 +431,8 @@ void test_moqtrun_rawpeer(void) {
   test_moqtrun_moqtail_goaway_timeout();
   test_moqtrun_moqtail_prefix_overlap();
   test_moqtrun_moqtail_switch();
+  test_moqtrun_rawpeer_moqgo_setup();
+  test_moqtrun_rawpeer_moqgo_other_authority();
+  test_moqtrun_rawpeer_moqgo_upper_authority();
+  test_moqtrun_rawpeer_moqgo_sni();
 }

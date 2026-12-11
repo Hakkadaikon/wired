@@ -3,6 +3,7 @@
  * hooks, the tap and the lobby rules. The room domain itself is tested in
  * chatroom_test.c. */
 #include "chat_fixture.h"
+#include "moqgo_golden.h"
 
 /* ===================== token layer ===================== */
 
@@ -865,6 +866,106 @@ static void test_chatraw_wt_join_unchanged(void) {
   CHECK(chr_t.rooms.room[0].n == 3 && chr_closes == 0);
 }
 
+/* ===== moq-go's captured SETUPs (moqgo_golden.h) =====
+ * What the gate answers the bytes the Go client sent, each against the
+ * room state of the live run; the expected code is the one the client
+ * reported. */
+
+/* The run's open room (auth 0) or its auth room (1), live in slot 0 with
+ * s1 its creator. */
+static void chr_moqgo_room(int auth) {
+  const char* id   = auth ? moqgo_room_auth : moqgo_room_open;
+  const char* host = auth ? moqgo_host_auth : moqgo_host_open;
+  chr_init();
+  chr_enter(CHR_S(1), chr_create(id, host, "alice@d1.example", auth));
+  chatroom_verdict(&chr_t.rooms, 0, chr_t.rooms.room[0].nonce, 1);
+  CHECK(chr_state(0) == CHATROOM_LIVE && chr_t.rooms.room[0].auth == auth);
+  chr_closes = 0;
+}
+
+/* A raw session opens on s and sends the captured control-stream bytes:
+ * SETUP Type AF 00, a 16-bit Length, the options read at draft 22. The
+ * close code of the admission. */
+static u32 chr_moqgo_admit(wired_wt_session* s, const u8* b, usz n) {
+  moqctl_setup m      = {0};
+  usz          off    = 0;
+  wired_span   reason = wired_span_of(0, 0);
+  u32          code;
+  CHECK(n > 4 && b[0] == 0xAF && b[1] == 0x00);
+  CHECK((((usz)b[2] << 8) | b[3]) == n - 4);
+  CHECK(
+      moqctl_setup_take_v(MOQVER_D22, wired_span_of(b + 4, n - 4), &off, &m) ==
+      MOQCTL_OK);
+  chatpend_opened_raw(&chr_t, s, 0);
+  code = chatadmit_session(
+      &chr_t, s,
+      &(wired_moqt_admit_req){
+          .has_path      = m.has_path,
+          .path          = m.path,
+          .has_authority = m.has_authority,
+          .authority     = m.authority},
+      &reason);
+  wired_span_to_cstr(chr_raw_why, sizeof chr_raw_why, reason);
+  return code;
+}
+
+#define CHR_MOQGO(a) CHR_S(3), a, sizeof a
+
+static void test_chatraw_moqgo_join(void) {
+  chr_moqgo_room(0);
+  CHECK(chr_moqgo_admit(CHR_MOQGO(moqgo_setup_join)) == 0);
+  CHECK(chr_t.rooms.room[0].n == 2 && chr_closes == 0);
+  CHECK(chatroom_member_of(&chr_t.rooms, CHR_S(3), 0) != 0);
+  CHECK(chr_t.rooms.refused[CHATROOM_R_NONE] == 1);
+}
+
+static void test_chatraw_moqgo_auth_room(void) {
+  chr_moqgo_room(1);
+  CHECK(chr_raw_bad(chr_moqgo_admit(CHR_MOQGO(moqgo_setup_auth_room))));
+  CHECK(chr_t.rooms.room[0].n == 1 && chr_closes == 1);
+}
+
+static void test_chatraw_moqgo_unknown_room(void) {
+  chr_moqgo_room(0);
+  CHECK(chr_raw_bad(chr_moqgo_admit(CHR_MOQGO(moqgo_setup_unknown_room))));
+  CHECK(chr_t.rooms.room[0].n == 1 && chr_closes == 1);
+}
+
+/* The join bytes once more, the room holding CHATROOM_PEOPLE members. */
+static void test_chatraw_moqgo_full_room(void) {
+  chr_moqgo_room(0);
+  for (usz i = 2; i <= CHATROOM_PEOPLE; i++) {
+    chatroom_who w = chr_join(moqgo_room_open, moqgo_host_open, 0);
+    CHECK(chr_enter(CHR_S(3 + i), w) == CHATROOM_R_NONE);
+  }
+  CHECK(chr_t.rooms.room[0].n == CHATROOM_PEOPLE);
+  CHECK(chr_raw_bad(chr_moqgo_admit(CHR_MOQGO(moqgo_setup_join))));
+  CHECK(chr_t.rooms.room[0].n == CHATROOM_PEOPLE && chr_closes == 1);
+}
+
+/* Upstream's SETUP for a URI with no path: no PATH option at all. */
+static void test_chatraw_moqgo_no_path(void) {
+  chr_moqgo_room(0);
+  CHECK(chr_raw_bad(chr_moqgo_admit(CHR_MOQGO(moqgo_setup_no_path))));
+  CHECK(chr_t.rooms.refused[CHATROOM_R_INVALID_PATH] == 1);
+}
+
+/* The same URI from the patched client: PATH present, zero length. */
+static void test_chatraw_moqgo_empty_path(void) {
+  chr_moqgo_room(0);
+  CHECK(chr_raw_bad(chr_moqgo_admit(CHR_MOQGO(moqgo_setup_empty_path))));
+  CHECK(chr_t.rooms.refused[CHATROOM_R_INVALID_PATH] == 1);
+}
+
+static void test_chatraw_moqgo_no_authority(void) {
+  chr_moqgo_room(0);
+  CHECK(chr_moqgo_admit(CHR_MOQGO(moqgo_setup_no_authority)) == 0x19);
+  CHECK(wired_cstr_eq(chr_raw_why, "invalid-authority"));
+  CHECK(chr_closes == 1 && chr_close_code == 0x19);
+  CHECK(wired_cstr_eq(chr_close_why, "invalid-authority"));
+  CHECK(chr_t.rooms.room[0].n == 1);
+}
+
 static void test_chatraw(void) {
   test_chatraw_open_room_admits();
   test_chatraw_open_room_token_unread();
@@ -879,6 +980,13 @@ static void test_chatraw(void) {
   test_chatraw_pending_full_busy();
   test_chatraw_no_record_unauthorized();
   test_chatraw_wt_join_unchanged();
+  test_chatraw_moqgo_join();
+  test_chatraw_moqgo_auth_room();
+  test_chatraw_moqgo_unknown_room();
+  test_chatraw_moqgo_full_room();
+  test_chatraw_moqgo_no_path();
+  test_chatraw_moqgo_empty_path();
+  test_chatraw_moqgo_no_authority();
 }
 
 void test_chatgate(void) {
