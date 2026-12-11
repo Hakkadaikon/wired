@@ -18,8 +18,8 @@
 #define HTTPS_ST_HTTP 5
 #define HTTPS_ST_END 6
 
-/* Close every socket, wipe the TLS state and make res final. Returns
- * res. */
+/* Send close_notify or the pending alert (one attempt), close every
+ * socket, wipe the TLS state and make res final. Returns res. */
 int https_end(wired_https_req* r, int res, u8 err);
 
 /* https_end(r, WIRED_HTTPS_ERR, err) */
@@ -31,6 +31,10 @@ int https_dns_begin(wired_https_req* r, u16 qtype, u8 stage);
 
 /* Where the next outgoing bytes go (tx only grows). */
 wired_obuf https_tx_room(wired_https_req* r);
+
+/* One send attempt of the queued bytes; a partial send leaves the rest
+ * queued and a send error is ignored. */
+void https_flush(wired_https_req* r);
 
 /* CONNECT -> TLS: start tlsc (clock_ymdhms() for validity) and queue the
  * ClientHello. Returns the step result. */

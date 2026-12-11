@@ -36,7 +36,7 @@ int https_tls_begin(wired_https_req* r) {
 /* One send attempt of the queued bytes; a partial send leaves the rest
  * queued. A send error is left to the receive that follows: a reset or
  * closed socket reads as an error or EOF there. */
-static void https_flush(wired_https_req* r) {
+void https_flush(wired_https_req* r) {
   wired_span rest = wired_span_of(r->tx + r->tx_off, r->tx_n - r->tx_off);
   i64        n    = rest.n ? tcpc_send(r->fd, rest) : 0;
   r->tx_off += n > 0 ? (usz)n : 0;

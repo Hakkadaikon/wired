@@ -8,11 +8,11 @@
  * needs them). A CertificateRequest in the handshake is answered with an
  * empty Certificate: the client stays anonymous and never sends a
  * certificate (RFC 9846 4.5.1.2); after the handshake it ends the
- * connection (4.7.2). NewSessionTicket is ignored, a
- * middlebox ChangeCipherSpec before the server Finished is dropped. A
- * KeyUpdate is followed and, when it asks, answered; the client never
- * starts one (RFC 9846 4.7.3). The server's close_notify ends the stream and is
- * answered with one; tlsc_close sends it first (RFC 9846 6.1; user_canceled is
+ * connection (4.7.2). NewSessionTicket is ignored, a middlebox
+ * ChangeCipherSpec before the server Finished is dropped. A KeyUpdate is
+ * followed and, when it asks, answered; the client never starts one (RFC
+ * 9846 4.7.3). The server's close_notify ends the stream and is answered
+ * with one; tlsc_close sends it first (RFC 9846 6.1; user_canceled is
  * never sent). An abort the peer caused sends one fatal alert (RFC 9846
  * 6.2). */
 
@@ -83,7 +83,8 @@ typedef struct {
    * 6.1 / 6.2). */
   u8 wr_shut;
   /** The current client application_traffic_secret_N (RFC 9846 7.2):
-   * replaced in place by every write-key update, wiped with the struct. */
+   * replaced in place by every write-key update, wiped by the owner
+   * (https_end). */
   u8 c_ap[32];
   /** The current server application_traffic_secret_N, likewise. */
   u8 s_ap[32];

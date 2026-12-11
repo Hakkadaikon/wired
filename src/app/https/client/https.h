@@ -31,8 +31,10 @@
 #define WIRED_HTTPS_PATH_MAX 512
 
 /** Everything one request sends (the buffer only grows): ClientHello
- * (<= ~420 with a 253-byte SNI), client Finished (58) and the request
- * record (<= 854 + 22), with room. */
+ * (<= ~420 with a 253-byte SNI), client Certificate (30), Finished (58),
+ * the request record (<= 854 + 22) and close_notify or one alert (24) are
+ * 1408. The remaining 640 bytes hold the KeyUpdate answers one request
+ * can make (23 x 27); the next request for one fails the request. */
 #define WIRED_HTTPS_TX_CAP 2048
 
 /** Trust bundle PEM capacity: the host bundle measured 2026-11-30

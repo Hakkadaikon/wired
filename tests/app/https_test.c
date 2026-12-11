@@ -24,6 +24,7 @@ int dup(int fd);
 int dup2(int fd, int fd2);
 int fcntl(int fd, int cmd, ...);
 int close(int fd);
+int shutdown(int fd, int how);
 
 /* fcntl(2) F_GETFD (asm-generic/fcntl.h) */
 #define HTTPST_F_GETFD 1
@@ -537,6 +538,37 @@ static void httpst_post(i64 afd) {
   httpst_write(afd, tlsco_p256_post + first, sizeof(tlsco_p256_post) - first);
 }
 
+/* What the server side read between the last httpst_read and the
+ * client's FIN. */
+static u8  httpst_tail[64];
+static usz httpst_tail_n;
+
+/* The request has ended (its socket is closed): read afd to EOF into
+ * httpst_tail and close it. */
+static void httpst_drain(i64 afd) {
+  i64 k         = 1;
+  httpst_tail_n = 0;
+  CHECK(httpst_r.fd == -1);
+  while (httpst_r.fd == -1 && k > 0 && httpst_tail_n < sizeof(httpst_tail)) {
+    k = tcpc_recv(
+        afd,
+        wired_mspan_of(
+            httpst_tail + httpst_tail_n, sizeof(httpst_tail) - httpst_tail_n));
+    httpst_tail_n += k > 0 ? (usz)k : 0;
+  }
+  wired_arch_close(afd);
+}
+
+/* httpst_tail is exactly one 24-byte protected record: an alert (2
+ * bytes, the inner type and the tag; its content is pinned in
+ * tlsc_test.c). */
+static int httpst_tail_alert(void) {
+  static const u8 hdr[TLSREC_HDR] = {TLSREC_APPDATA, 3, 3, 0, 0x13};
+  return httpst_tail_n == 24 && bytes_span_eq(
+                                    wired_span_of(httpst_tail, TLSREC_HDR),
+                                    wired_span_of(hdr, TLSREC_HDR));
+}
+
 /* After the handshake: the client Finished (byte for byte) and the GET,
  * then the rest of the trace, or a FIN with no response when fin. */
 static void httpst_e2e_http(i64 afd, int fin) {
@@ -546,8 +578,9 @@ static void httpst_e2e_http(i64 afd, int fin) {
   CHECK(httpst_read(afd, 0, httpst_get_record_len()));
   if (!fin) {
     httpst_post(afd);
+  } else {
+    shutdown((int)afd, 1); /* SHUT_WR: the FIN, still readable */
   }
-  wired_arch_close(afd);
   httpst_past(&httpst_r, HTTPS_ST_HTTP, 1);
   CHECK(httpst_closed(fd));
 }
@@ -571,9 +604,8 @@ static u8 httpst_e2e(wired_span root, usz cap, int fin) {
   afd = httpst_e2e_hs(dfd, lfd);
   if (httpst_r.stage == HTTPS_ST_HTTP) {
     httpst_e2e_http(afd, fin);
-  } else {
-    wired_arch_close(afd);
   }
+  httpst_drain(afd);
   wired_arch_close(lfd);
   wired_udp_close(dfd);
   return httpst_r.err;
@@ -605,6 +637,8 @@ static void test_https_e2e_openssl_replay(void) {
   CHECK(
       httpst_r.tx_n == sizeof(tlsco_ch) + sizeof(tlsco_p256_cfin) +
                            httpst_get_record_len() + 24);
+  /* ...and that answer reached the server before the FIN */
+  CHECK(httpst_tail_alert());
   CHECK(httpst_zero((const u8*)&httpst_r.tls, sizeof(httpst_r.tls)));
   /* final: another step changes nothing */
   CHECK(wired_https_step(&httpst_r, 1) == WIRED_HTTPS_DONE);
@@ -620,12 +654,84 @@ static void test_https_e2e_untrusted_root(void) {
   u8 err = httpst_e2e(wired_span_of(tlsco_root2, sizeof(tlsco_root2)), 0, 0);
   CHECK(err == WIRED_HTTPS_E_CERT || err == 0xff);
   CHECK(httpst_r.res == WIRED_HTTPS_ERR && httpst_r.fd == -1);
+  /* RFC 9846 6.2: after the ClientHello, the bad_certificate alert and
+   * then the FIN */
+  CHECK(err == 0xff || httpst_tail_alert());
 }
 
-/* RFC 9112 9.8: a FIN without close_notify never completes a response */
+/* RFC 9112 9.8: a FIN without close_notify never completes a response;
+ * the client still sends its own (RFC 9846 6.1) */
 static void test_https_e2e_fin_without_close_notify(void) {
   u8 err = httpst_e2e(httpst_root(), sizeof(httpst_body), 1);
   CHECK(err == WIRED_HTTPS_E_CONNECT || err == 0xff);
+  CHECK(err == 0xff || httpst_tail_alert());
+}
+
+/* A replayed handshake with the Finished and the GET read by the server
+ * side: the request waits in HTTP. Returns the accepted socket, -1 when
+ * loopback is unavailable; *lfd and *dfd are the caller's to close. */
+static i64 httpst_e2e_open(i64* lfd, i64* dfd) {
+  wired_https_opt o;
+  dnsstub_ns      ns;
+  u16             port = 0;
+  i64             afd;
+  *dfd = httpst_begin(&o, &ns);
+  *lfd = httpst_listener(&port);
+  if (*dfd < 0 || *lfd < 0) {
+    printf("SKIP https: loopback e2e unavailable\n");
+    return -1;
+  }
+  CHECK(httpst_e2e_get(&o, port, httpst_root()));
+  afd = httpst_e2e_hs(*dfd, *lfd);
+  CHECK(httpst_r.stage == HTTPS_ST_HTTP);
+  httpst_flush(HTTPS_ST_HTTP);
+  CHECK(httpst_read(afd, tlsco_p256_cfin, sizeof(tlsco_p256_cfin)));
+  CHECK(httpst_read(afd, 0, httpst_get_record_len()));
+  return afd;
+}
+
+/* RFC 9846 6.1: wired_https_abort on an open connection sends
+ * close_notify before the FIN. */
+static void test_https_abort_sends_close_notify(void) {
+  i64 lfd, dfd;
+  i64 afd = httpst_e2e_open(&lfd, &dfd);
+  if (afd < 0) {
+    return;
+  }
+  wired_https_abort(&httpst_r);
+  httpst_drain(afd);
+  CHECK(httpst_tail_alert());
+  wired_arch_close(lfd);
+  wired_udp_close(dfd);
+}
+
+/* Review Focus 1: tx only grows, so a server that keeps asking for
+ * KeyUpdates fills it. With 26 bytes left the 27-byte answer does not
+ * fit and the request fails; the 24-byte internal_error alert does and
+ * is sent. The KeyUpdate is sealed with a copy of the client's read
+ * state (the server's write key and sequence). */
+static void test_https_ku_flood_fails(void) {
+  static const u8 ku[5] = {24, 0, 0, 1, 1};
+  u8              rec[64];
+  wired_obuf      rb = {rec, sizeof(rec), 0};
+  tlsrec_dir      d;
+  i64             lfd, dfd;
+  i64             afd = httpst_e2e_open(&lfd, &dfd);
+  if (afd < 0) {
+    return;
+  }
+  httpst_r.tx_n   = WIRED_HTTPS_TX_CAP - 26; /* earlier answers, all sent */
+  httpst_r.tx_off = httpst_r.tx_n;
+  d               = httpst_r.tls.rd;
+  CHECK(tlsrec_seal(&d, TLSREC_HANDSHAKE, wired_span_of(ku, 5), &rb) != 0);
+  httpst_write(afd, rec, rb.len);
+  CHECK(httpst_past(&httpst_r, HTTPS_ST_HTTP, 1) == WIRED_HTTPS_ERR);
+  CHECK(httpst_r.err == WIRED_HTTPS_E_TLS);
+  CHECK(httpst_r.tx_n == WIRED_HTTPS_TX_CAP - 2);
+  httpst_drain(afd);
+  CHECK(httpst_tail_alert());
+  wired_arch_close(lfd);
+  wired_udp_close(dfd);
 }
 
 /* Step at now 1 until tlsc records a user_canceled (or 100 tries). */
@@ -799,6 +905,8 @@ void test_https(void) {
   test_https_e2e_body_too_large();
   test_https_e2e_untrusted_root();
   test_https_e2e_fin_without_close_notify();
+  test_https_abort_sends_close_notify();
+  test_https_ku_flood_fails();
   test_https_user_canceled_then_timeout();
   test_https_trust_bundle();
   test_https_trust_too_big();

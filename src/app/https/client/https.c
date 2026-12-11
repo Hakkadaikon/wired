@@ -8,8 +8,25 @@
 /* RFC 9110 15.3 */
 int https_status_ok(u16 status) { return status >= 200 && status <= 299; }
 
+/* RFC 9846 6.1, 6.2: close_notify (written only by an open connection:
+ * the DNS and connect stages, an abort and an answered close_notify add
+ * nothing) or the alert tlsc_take queued, before the socket closes. Needs
+ * the write key, so before the TLS state is wiped.
+ * shortcut: one non-blocking send; a socket that would block loses the
+ * alert (RFC 9846 6.2 SHOULD). Upgrade to a draining close state if a
+ * peer is seen to depend on it. */
+static void https_bye(wired_https_req* r) {
+  wired_obuf tx = https_tx_room(r);
+  if (r->fd < 0) {
+    return;
+  }
+  r->tx_n += tlsc_close(&r->tls, &tx);
+  https_flush(r);
+}
+
 int https_end(wired_https_req* r, int res, u8 err) {
   dnsstub_close(&r->dns);
+  https_bye(r);
   tcpc_close(r->fd);
   r->fd = -1;
   bytes_wipe(&r->tls, sizeof(r->tls));

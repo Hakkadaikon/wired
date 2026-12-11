@@ -38,7 +38,7 @@ stateDiagram-v2
     HTTP --> END: error
 ```
 
-END に入るとソケットをすべて閉じ、TLS の状態を消去する(`https_end`)。期限切れと `wired_https_abort` は、END 以外のどのステージからも END へ進める。
+END に入ると、close_notify か保留中のアラートを 1 回だけ送信してからソケットをすべて閉じ、TLS の状態を消去する(`https_end`)。期限切れと `wired_https_abort` は、END 以外のどのステージからも END へ進める。
 
 ## 2. API
 
@@ -72,7 +72,7 @@ END に入るとソケットをすべて閉じ、TLS の状態を消去する(`h
 |---|---|
 | 0 で埋めた領域 | 何もしていないリクエスト(アイドル)として扱う。`wired_https_step` は `WIRED_HTTPS_ERR` を返し、`wired_https_abort` は何もしない。どちらも fd 0 を閉じない |
 | 実行中の領域に `wired_https_get` を呼ぶ | 先に実行中のリクエストを打ち切ってから、新しいリクエストを始める |
-| 実行中の領域に `wired_https_abort` を呼ぶ | ソケットを閉じて領域を消去する。以後の結果は `WIRED_HTTPS_ERR`、`err` は `WIRED_HTTPS_E_NONE` になる |
+| 実行中の領域に `wired_https_abort` を呼ぶ | 接続が確立していれば close_notify を送り、ソケットを閉じて領域を消去する。以後の結果は `WIRED_HTTPS_ERR`、`err` は `WIRED_HTTPS_E_NONE` になる |
 | 終わった領域に `wired_https_abort` を呼ぶ | 何も変えない |
 
 `wired_https_get` は URL のホストとパスを `r` にコピーし、`url` へのビューを残さない。URL、パスの長さ、pin のどれかを拒んだときは I/O をせずに 0 を返す。

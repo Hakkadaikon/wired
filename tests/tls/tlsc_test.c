@@ -1381,7 +1381,7 @@ static void test_tlsc_abort_rows_pinned(void) {
   wired_obuf      rb = {rec, sizeof(rec), 0}, sb = {sink, sizeof(sink), 0};
   wired_obuf      small = {tlsct_out, sizeof(tlsco_ch) - 1, 0};
   tlsrec_dir      d;
-  usz             n, ee, body;
+  usz             n, ee, body, sh;
   /* a protected record before any key: plaintext unexpected_message */
   CHECK(tlsct_run(early, 6) == TLSC_ERR);
   CHECK(tlsct_out_alert(0, 0, 10));
@@ -1440,15 +1440,16 @@ static void test_tlsc_abort_rows_pinned(void) {
    * its last record: internal_error */
   tlsct_msgs_of(tlsco_p256_srv, sizeof(tlsco_p256_srv), tlsct_msgs);
   ee   = tlsct_msg(tlsct_msgs, 0).n;
-  body = TLSC_MSGBUF_CAP - 90 - ee - 4;
-  bytes_memset(tlsct_msgs + ee, 0, TLSC_MSGBUF_CAP - 90 + 1 - ee);
+  sh   = be_get_be16(tlsco_p256_srv + 3); /* the ServerHello record's body */
+  body = TLSC_MSGBUF_CAP - sh - ee - 4;
+  bytes_memset(tlsct_msgs + ee, 0, TLSC_MSGBUF_CAP - sh + 1 - ee);
   tlsct_msgs[ee]     = 11;
   tlsct_msgs[ee + 1] = (u8)(body >> 16);
   tlsct_msgs[ee + 2] = (u8)(body >> 8);
   tlsct_msgs[ee + 3] = (u8)body;
   n                  = tlsct_reseal(
       tlsco_p256_srv, tlsct_ch(),
-      wired_span_of(tlsct_msgs, TLSC_MSGBUF_CAP - 90 + 1), TLSREC_PLAIN_MAX);
+      wired_span_of(tlsct_msgs, TLSC_MSGBUF_CAP - sh + 1), TLSREC_PLAIN_MAX);
   CHECK(tlsct_run(tlsct_flight, n) == TLSC_ERR);
   CHECK(tlsct_c.stage == TLSC_WAIT_CERT && tlsct_hs_alert(0, 80));
 }
@@ -1684,7 +1685,12 @@ static void test_tlsc_ku_table(void) {
   CHECK(tlsc_close(&tlsct_c, &tlsct_ob) == 24);
   CHECK(tlsct_ku(1) == TLSC_OPEN && tlsct_ob.len == fin + 24);
   CHECK(tlsct_ku_data() && tlsct_c.wr_epoch == 0);
-  /* row 6: at 2^48-1 the request is ignored (L3401-3408) */
+  /* row 6: one below 2^48-1 the request is still answered... */
+  CHECK(tlsct_ku_open());
+  tlsct_c.wr_epoch = TLSC_KU_MAX - 1;
+  CHECK(tlsct_ku(1) == TLSC_OPEN && tlsct_ob.len == fin + 27);
+  CHECK(tlsct_ku_answered(fin) && tlsct_c.wr_epoch == TLSC_KU_MAX);
+  /* ...at 2^48-1 it is ignored (L3401-3408) */
   CHECK(tlsct_ku_open());
   tlsct_c.wr_epoch = TLSC_KU_MAX;
   CHECK(tlsct_ku(1) == TLSC_OPEN && tlsct_ob.len == fin);
