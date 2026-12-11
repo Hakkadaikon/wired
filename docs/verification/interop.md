@@ -61,9 +61,11 @@ MoQT は [moq-interop-runner](https://github.com/englishm/moq-interop-runner) �
 | WebTransport | 5 種 | 合格 27、不合格 8 |
 | MoQT リレー | 14 種 | WebTransport 経由で 12、raw QUIC 経由で 13 が合格 |
 
-CI の実行のあとに入れた修正は、同じ日にローカルのランナーで確かめた(2.2)。
+CI の実行のあとに入れた修正の結果は、2026-12-12 のローカルの実行のものである(2.2)。
 
 WebTransport と、MoQT の WebTransport 経由の最新の結果は、2026-12-10 のローカルの実行のものである(4 章、5.1)。
+
+2026-12-12 より前にローカルの quic-interop-runner で実行したもののログは残っていない。その実行を指す `logs_` の名前は、実行時のディレクトリ名である。
 
 ### 2.1 損失と破損のテストケースの揺れ
 
@@ -77,31 +79,41 @@ WebTransport と、MoQT の WebTransport 経由の最新の結果は、2026-12-1
 
 ### 2.2 CI の実行のあとにローカルで確かめたもの
 
-2026-11-17 に、作業ツリーから作ったイメージでローカルの quic-interop-runner を実行した。ログは `~/.cache/wired-interop/quic-interop-runner/` の下にある。
+2026-12-12 に、`efb1aef8b` から作ったイメージでローカルの quic-interop-runner(上流の `75fb917`)を実行した。クライアントを 1 つずつ指定して `run.py` を呼んだ。ログは `~/.cache/wired-interop/quic-interop-runner/` の下にある。
 
 | テストケース | クライアント | CI の結果 | ローカルの結果 | ログ |
 |---|---|---|---|---|
-| `v2` | msquic | 不合格 | 合格。サーバーが自分の優先順(v2、v1)で版を選ぶようにした(`d8f61b688`) | `logs_2026-11-17T07:33:02` |
-| `v2` | ngtcp2 | 合格 | 合格 | `logs_2026-11-17T07:33:15` |
-| `transfercorruption` | xquic | 不合格 | 合格。CUBIC に Reno と同等の成長を下限にする領域(RFC 9438 4.3)を足した | `logs_2026-11-17T07:45:10` |
-| `transferloss` | xquic | 合格 | 合格 | `logs_2026-11-17T07:45:29` |
-| `transfercorruption` | quic-go | 合格 | 合格 | `logs_2026-11-17T07:45:46` |
-| `zerortt` | quinn | 不合格 | 合格 | `logs_2026-11-17T07:23:52` |
+| `v2` | msquic | 不合格 | 合格。サーバーを `--prefer-v2` で起動する(表の下) | `logs_2026-12-12_l1_msquic_v2` |
+| `v2` | ngtcp2 | 合格 | 合格 | `logs_2026-12-12_l1_ngtcp2_v2` |
+| `transfercorruption` | xquic | 不合格 | 合格。CUBIC に Reno と同等の成長を下限にする領域(RFC 9438 4.3)を足した | `logs_2026-12-12_xquic_loss` |
+| `transferloss` | xquic | 合格 | 合格 | `logs_2026-12-12_xquic_loss` |
+| `transfercorruption` | quic-go | 合格 | 合格 | `logs_2026-12-12_quicgo_corruption` |
+| `zerortt` | quinn | 不合格 | 合格 | `logs_2026-12-12_quinn_zerortt` |
+
+サーバーは既定でクライアントの Chosen Version を保つ。v2 への切り替えは、アプリケーションが `wired_srvboot_id.prefer_versions` で有効にしたときだけ行う([RFC 9368 の台帳](../features/rfc9368.md))。example の `--prefer-v2` がこれを有効にし、`interop/run_endpoint.sh` は `TESTCASE=v2` のときだけこのオプションを付ける(`1db418b03`)。
+
+同じ実行のうち、CI の結果と比べていないものは次のとおりである。
+
+| クライアント | テストケース | 結果 | ログ |
+|---|---|---|---|
+| aioquic | `handshake`、`transfer`、`http3`、`resumption`、`zerortt`、`chacha20`、`keyupdate`、`retry` | すべて合格 | `logs_2026-12-12_l1_aioquic` |
+| quic-go | `handshake`、`transfer`、`http3`、`resumption`、`zerortt` | すべて合格 | `logs_2026-12-12_l1_quicgo` |
+| msquic | `zerortt` | 不合格(6 章) | `logs_2026-12-12_msquic_zerortt` |
 
 ### 2.3 移行のテストケースのログ
 
-CI の実行はログを残さない。2026-11-30 に `ff7f26ec6` のイメージで、移行の 3 テストケースをローカルで実行した。ログは 2.2 と同じディレクトリにある。ngtcp2 のディレクトリは実行の後に改名したので、中の `result.json` の `log_dir` は `logs_i321_ngtcp2_mig` のままである。
+CI の実行はログを残さない。移行の 3 テストケースは 2.2 と同じ 2026-12-12 の実行に含めた。ログは 2.2 と同じディレクトリにある。
 
 | クライアント | `rebind-port` | `rebind-addr` | `connectionmigration` | ログ |
 |---|---|---|---|---|
-| ngtcp2 | 合格 | 合格 | 合格 | `logs_2026-11-30_i321_ngtcp2` |
-| picoquic | 合格 | 合格 | 合格 | `logs_2026-11-30_i321_picoquic` |
+| ngtcp2 | 合格 | 合格 | 合格 | `logs_2026-12-12_ngtcp2_mig` |
+| picoquic | 合格 | 合格 | 合格 | `logs_2026-12-12_picoquic_mig` |
 
-ランナーが判定しない接続 ID の規則は、キャプチャをクライアントの keys.log で復号して確かめた。結果は [RFC 9000 の台帳](../features/rfc9000.md)の §5.1.2、§8.2.2、§9.3.3、§9.5 の行にある。ngtcp2 の NEW_CONNECTION_ID のバイト列は `test_srvrun_path_wire_ngtcp2_trace` に固定した。
+ランナーが判定しない接続 ID の規則は、2026-11-30 の `ff7f26ec6` のイメージでの実行のキャプチャを、クライアントの keys.log で復号して確かめた。この実行のログは残っていない(2 章)。結果は [RFC 9000 の台帳](../features/rfc9000.md)の §5.1.2、§8.2.2、§9.3.3、§9.5 の行にある。ngtcp2 の NEW_CONNECTION_ID のバイト列は `test_srvrun_path_wire_ngtcp2_trace` に固定した。
 
 ### 2.4 TLS_AES_256_GCM_SHA384 だけを提示するクライアント
 
-ランナーには AES-256 を強制するテストケースがない。2026-11-30 に `9f47fa68f` のイメージで、ngtcp2 クライアントに `CLIENT_PARAMS` で暗号スイートを 1 つだけ渡して実行した。ログは 2.2 と同じディレクトリにある。
+ランナーには AES-256 を強制するテストケースがない。2026-11-30 に `9f47fa68f` のイメージで、ngtcp2 クライアントに `CLIENT_PARAMS` で暗号スイートを 1 つだけ渡して実行した。ログは残っていない(2 章)。
 
 ```sh
 CLIENT_PARAMS=--ciphers=TLS_AES_256_GCM_SHA384 python3 run.py -s wired -c ngtcp2 \
@@ -343,10 +355,10 @@ ClientHello の ALPN と SNI、場合ごとのクライアントの SETUP、ハ�
 | `handshakecorruption` | 合格 | 同じシナリオを破損のもとで実行 |
 | `retry` | 合格 | `--force-retry` による RFC 9000 §8.1.2 の強制アドレス検証 |
 | `resumption` | 合格 | 実際の 2 回目のハンドシェイクでの PSK によるセッション再開 |
-| `zerortt` | 合格 | 0-RTT データを受け取って処理する。quinn は CI の実行で不合格、ローカルの再実行で合格(2.2)。mvfst は実行していない |
+| `zerortt` | 合格 | 0-RTT データを受け取って処理する。quinn は CI の実行で不合格、ローカルの再実行で合格(2.2)。msquic はローカルの実行で不合格(6 章)。mvfst は実行していない |
 | `ecn` | 判定なし | quic-go クライアントが `unsupported test case: ecn` を宣言。ngtcp2、picoquic、neqo、lsquic、quinn、s2n-quic では合格(2026-11-17) |
 | `ipv6` | 合格 | ネイティブ IPv6 での転送 |
-| `v2` | 判定なし | quic-go クライアントが `unsupported test case: v2` を宣言。ngtcp2、kwik、picoquic、aioquic、neqo、lsquic では合格(2026-11-17)。msquic はローカルの再実行で合格(2.2)。quinn では不合格(6 章) |
+| `v2` | 判定なし | サーバーは `--prefer-v2` で起動したときだけ v2 へ切り替え、ランナーのイメージは `TESTCASE=v2` のときだけこのオプションを付ける(2.2)。quic-go クライアントが `unsupported test case: v2` を宣言。ngtcp2、kwik、picoquic、aioquic、neqo、lsquic では合格(2026-11-17)。msquic はローカルの再実行で合格(2.2)。quinn では不合格(6 章) |
 | `rebind-port` / `rebind-addr` | 合格 | これらを実行するクライアント 13 種すべてで合格(2026-11-17)。ngtcp2 と picoquic のログは 2.3 |
 | `connectionmigration` | 不合格 | quic-go とほか 7 種のクライアントで不合格(6 章)。ngtcp2、picoquic、aioquic、neqo、lsquic では合格(2026-11-17)。ngtcp2 と picoquic のログは 2.3 |
 | `crosstraffic`(計測) | 合格 | 競合する TCP cubic フローと並べて 25 MB。quic-go に対して、CI の実行で 1633(± 108)kbps、輻輳制御と送信の修正(`ae2474b47`、`e83e35035`、`52f772d7e`)のあとのローカルの実行で 4870(± 373)kbps、ACK の同乗の修正(`4a0d5542c`)も入れた最終の状態で 4370〜4676 kbps(4 回)。go-x-net に対しては修正後に 3661(± 41)kbps で合格。msquic と xquic では不合格(6 章) |
@@ -367,7 +379,7 @@ ClientHello の ALPN と SNI、場合ごとのクライアントの SETUP、ハ�
 
 ### 4.1 クライアント 5 種の結果
 
-2026-12-10 に、`0927b2dda` から作ったイメージでローカルの quic-interop-runner を実行した。テストケースごとに `run.py` を 1 回ずつ呼んだ。ログは 2.2 と同じディレクトリにある。
+2026-12-10 に、`0927b2dda` から作ったイメージでローカルの quic-interop-runner を実行した。テストケースごとに `run.py` を 1 回ずつ呼んだ。ログは残っていない(2 章)。
 
 | クライアント | 合格 | 不合格 | ログ |
 |---|---|---|---|
@@ -458,10 +470,11 @@ quic-zig のテスト 13 の不合格は、原因を確かめていない。
 
 ## 6. 未解決の失敗
 
-2026-11-17 の実行で残った不合格と、ローカルの再実行で分かった原因である。WebTransport と MoQT の行は 2026-12-10 のローカルの実行による。
+2026-11-17 の実行で残った不合格と、ローカルの再実行で分かった原因である。WebTransport と MoQT の行は 2026-12-10 のローカルの実行、msquic の `zerortt` の行は 2026-12-12 のローカルの実行(2.2)による。
 
 | 不合格 | クライアント | 原因 | 追跡 |
 |---|---|---|---|
+| `zerortt` | msquic | 2026-12-11 の調査では、サーバーは 0-RTT を受けて応答を返している。msquic は 0-RTT に一部のリクエストだけを載せ、残りを 1-RTT で送る。ランナーがファイルを見つけられない理由は特定していない | なし |
 | `connectionmigration` | quic-go、go-x-net、kwik、msquic、quiche、quinn、s2n-quic、xquic | クライアントが、サーバーの知らせた推奨アドレスへ移行しない。転送は元のパスだけで完了し、ランナーは `Server saw only a single path in use` と記録する | なし(クライアントの動作) |
 | `multiplexing` | xquic | クライアントが、サーバーの知らせた上限(`initial_max_streams_bidi` 40)を超えて 128 本のストリームを開く。サーバーは STREAM_LIMIT_ERROR で接続を閉じる | なし(クライアントの動作) |
 | `v2` | quinn | クライアントが version_information を送らないので、サーバーは版を切り替えられない(RFC 9368 §2.3) | なし(クライアントの動作) |
@@ -474,10 +487,11 @@ quic-zig のテスト 13 の不合格は、原因を確かめていない。
 | MoQT の WebTransport 経由 | moq-rs-draft-18 | 3 回のうち最初の 1 回だけ不合格。その回はリレーが 14 回接続を断った。再実行の 2 回は合格した(5.1) | wired の側の調査項目(5.1) |
 | MoQT の WebTransport 経由のテスト 13 | quic-zig | 3 回のうち最初の 1 回だけ `StreamLimitError` で不合格。原因は確かめていない(5.1) | なし |
 
-`connectionmigration`、`multiplexing`、`v2` の原因は、ローカルの再実行のログとキャプチャで確かめた。
+`connectionmigration`、`multiplexing`、`v2` の原因は、ローカルの再実行のログとキャプチャで確かめた。下の表のうち、残っているログは msquic の `zerortt` のものだけである(2 章)。
 
 | テストケース | クライアント | ログ |
 |---|---|---|
+| `zerortt` | msquic | `logs_2026-12-12_msquic_zerortt` |
 | `connectionmigration` | quiche、msquic、xquic、quinn、go-x-net、s2n-quic、kwik | `logs_2026-11-17T07:19:54`、`07:20:17`、`07:21:22`、`07:23:03`、`07:24:07`、`07:24:34`、`07:25:12` |
 | `multiplexing` | xquic | `logs_2026-11-17T07:22:08` |
 | `v2` | quinn | `logs_2026-11-17T07:23:39` |
@@ -521,7 +535,7 @@ ngtcp2 と msquic のクライアントで、ローカルのランナーを使�
 
 この表から結論を出せるのは ngtcp2 だけである。msquic は試行が少ない。また QUIC Bit を 0 にしないので、1 つ目の原因の影響を受けない。ngtcp2 の各実行で、HANDSHAKE_DONE の届かない接続を数えた。修正前は 4〜12 個、修正後は 3 個だった。`740985586` では 10 回で 1 個だった。
 
-ログはこのマシンの quic-interop-runner の下にだけある。名前は `logs_b7_ngtcp2_L1_1`、`logs_b7_{before,after}_<クライアント>_<テストケース>_<回>`、`logs_b9_<クライアント>_<テストケース>_<回>`、`logs_b10_<クライアント>_<テストケース>_<回>` である。
+ログは残っていない(2 章)。実行時の名前は `logs_b7_ngtcp2_L1_1`、`logs_b7_{before,after}_<クライアント>_<テストケース>_<回>`、`logs_b9_<クライアント>_<テストケース>_<回>`、`logs_b10_<クライアント>_<テストケース>_<回>` である。
 
 `fcba6b2c0` で残る不合格の原因は次のとおりである。
 
