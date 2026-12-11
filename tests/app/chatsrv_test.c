@@ -238,6 +238,64 @@ static void test_chatsrv_raw_wiring(void) {
   CHECK(v->hub.admit == chatadmit_session);
 }
 
+/* chr_srv initialised from `--public-url https://hub.example:4433`, its
+ * session counters zeroed. */
+static chatsrv* chr_srv_fresh(void) {
+  static wired_srvrun_opt run;
+  chatsrv*                v = &chr_srv;
+  CHECK(chr_cfg_authority("https://hub.example:4433", "hub.example:4433"));
+  chatsrv_init(v, &chr_cfg);
+  chatsrv_callbacks(v, &run);
+  v->sessions_live = v->sessions_closed = 0;
+  return v;
+}
+
+/* A confirmed raw-QUIC srvrun connection, not yet stepped, whose session
+ * open and close go to v as in the real run. */
+static srvrun_conn* chr_srv_raw(chatsrv* v) {
+  srvrun_conn* c                = srr_fixture(SALPN_RAW);
+  g_srvrun_env.raw_on_session   = chatsrv_on_session_raw;
+  g_srvrun_env.raw_session_ctx  = v;
+  g_sl_cfg.wt_on_session_close  = chatsrv_on_session_close;
+  g_sl_cfg.wt_session_close_ctx = v;
+  return c;
+}
+
+/* A raw-QUIC connection that arrived on --lobby-port is refused when its
+ * session opens: no pending record, counted invalid-path, closed with
+ * 0x8 (an application CONNECTION_CLOSE, RFC 9000 19.19). */
+static void test_chatsrv_raw_lobby_port_refused(void) {
+  chatsrv*     v = chr_srv_fresh();
+  srvrun_conn* c = chr_srv_raw(v);
+  c->aux         = 1;
+  srr_ping(c);
+  CHECK(chatpend_kind_of(&v->gate, &c->wt) == CHATPEND_NONE);
+  CHECK(v->gate.rooms.refused[CHATROOM_R_INVALID_PATH] == 1);
+  srr_ping(c);
+  CHECK(c->closing == 1 && c->close_pln >= 2);
+  CHECK(c->close_pl[0] == 0x1d && c->close_pl[1] == 0x08);
+}
+
+/* The WebTransport sibling: a room path on --lobby-port is no lobby
+ * session and no room session. */
+static void test_chatsrv_wt_lobby_port_refused(void) {
+  struct lp_fix f;
+  u8            obuf[1024];
+  wired_obuf    ob = obuf_of(obuf, sizeof obuf);
+  chatsrv*      v  = chr_srv_fresh();
+  srvrun_conn*  c  = sr_wtsend_fixture(&f, &ob);
+  c->aux           = 1;
+  chatsrv_on_session(
+      v, &c->wt, wired_span_cstr(chrfx_path_a1), wired_span_of(0, 0));
+  CHECK(chatpend_kind_of(&v->gate, &c->wt) == CHATPEND_NONE);
+  CHECK(v->gate.rooms.refused[CHATROOM_R_NO_SUCH_ROOM] == 1);
+  c->aux = 0;
+  chatsrv_on_session(
+      v, &c->wt, wired_span_cstr(chrfx_path_a1), wired_span_of(0, 0));
+  CHECK(chatpend_kind_of(&v->gate, &c->wt) == CHATPEND_ROOM);
+  chatsrv_on_session_close(v, &c->wt);
+}
+
 /* A raw-QUIC session that closes before its SETUP reaches the same close
  * hook as a WebTransport one (srvrun reports both through
  * wt_on_session_close), so its pending record is dropped: a later session
@@ -245,17 +303,12 @@ static void test_chatsrv_raw_wiring(void) {
  * CONNECTION_CLOSE, stepped through srvrun. */
 static void test_chatsrv_raw_close_drops_pending(void) {
   static const u8  why[] = "bye";
-  chatsrv*         v     = &chr_srv;
-  srvrun_conn*     c     = srr_fixture(SALPN_RAW);
+  chatsrv*         v     = chr_srv_fresh();
+  srvrun_conn*     c     = chr_srv_raw(v);
   conn_close_frame cc    = {1, 0, 0, 3, why};
   u8               pl[32], spkt[256];
   usz              pln = frame_put_conn_close(pl, sizeof pl, &cc);
   usz              slen;
-  g_srvrun_env.raw_on_session   = chatsrv_on_session_raw;
-  g_srvrun_env.raw_session_ctx  = v;
-  g_sl_cfg.wt_on_session_close  = chatsrv_on_session_close;
-  g_sl_cfg.wt_session_close_ctx = v;
-  v->sessions_live = v->sessions_closed = 0;
   srr_ping(c);
   CHECK(chatpend_kind_of(&v->gate, &c->wt) == CHATPEND_RAW);
   CHECK(v->sessions_live == 1);
@@ -334,6 +387,8 @@ void test_chatsrv(void) {
   test_chatcfg_raw_authority_log();
   test_chatsrv_raw_wiring();
   test_chatsrv_raw_close_drops_pending();
+  test_chatsrv_raw_lobby_port_refused();
+  test_chatsrv_wt_lobby_port_refused();
   test_chatlive_prefix();
   test_chatlive_stage_raw_has_no_signal();
   test_chatlive_stage_wt_has_signal();

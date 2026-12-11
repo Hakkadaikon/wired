@@ -19,7 +19,9 @@ void chatcfg_raw_parse(chatcfg* cfg) {
   char                          host[WIRED_MOQURI_AUTHORITY_CAP + 1];
   char                          line[WIRED_MOQURI_AUTHORITY_CAP + 32];
   if (!chatcfg_raw_authority(cfg->public_url, &cfg->raw_authority)) {
-    wired_die("--public-url: no raw QUIC authority in it\n");
+    wired_die(
+        "--public-url: scheme://host[:port] only: no userinfo, path, query "
+        "or fragment\n");
   }
   wired_span_to_cstr(host, sizeof host, wired_span_of(a->canon, a->n));
   wired_snprintf(line, sizeof line, "raw QUIC authority: %s\n", host);

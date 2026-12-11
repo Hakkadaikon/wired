@@ -47,9 +47,10 @@ typedef struct chatsrv {
   /* GOAWAY URI scratch: --goaway-uri plus one member's ?room=&host=. */
   char goaway_out[WIRED_MOQTRUN_GOAWAY_URI_MAX + 1];
   /* The lobby status event, staged for wired_moqt_publish_blob. */
-  u8   lobby_wire[MOQDATA_BLOB_WIRE_CAP(CHATLOBBY_EVENT_MAX)];
-  u8   tap_prefix[32];   /* the encoded wired/moqt_chat namespace */
-  char wt_protocols[64]; /* the offered WT subprotocols */
+  u8 lobby_wire[MOQDATA_BLOB_WIRE_CAP(CHATLOBBY_EVENT_MAX)];
+  u8 tap_prefix[32]; /* the encoded wired/moqt_chat namespace */
+  /* The offered WT subprotocols, also the raw-QUIC ALPN list. */
+  char wt_protocols[64];
   /* The host:port a raw-QUIC SETUP's AUTHORITY must name: the ctx of
    * hub.raw_policy.accept_authority. */
   wired_moquri_authority raw_authority;
