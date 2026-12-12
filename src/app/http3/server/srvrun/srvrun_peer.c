@@ -26,8 +26,10 @@ static void srvrun_send_wt_stream_reset(
 /* Drain the wired_server_wt_stream_reset latch (the wt_stream_reset_*
  * fields' own doc): every entry gets its own RESET_STREAM packet. The send
  * slots were already freed at latch time (wired_server_wt_stream_reset),
- * so only the wire bytes remain to send. */
+ * so only the wire bytes remain to send. Resets held for their WT header
+ * go out first once it is sent (srvrun_wtsend_flush_held). */
 void srvrun_drain_wt_stream_reset(const srvrun_cfg* cfg, srvrun_conn* c) {
+  srvrun_wtsend_flush_held(cfg, c);
   for (usz i = 0; i < c->wt_stream_reset_n; i++) {
     srvrun_send_wt_stream_reset(cfg, c, i);
   }

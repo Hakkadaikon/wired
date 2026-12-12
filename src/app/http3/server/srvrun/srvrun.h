@@ -922,7 +922,12 @@ int wired_server_wt_stream_hold(wired_wt_session* s, u64 stream_id, int hold);
  * stream untouched, so a caller can retry once a later step drains it. On
  * success the stream's send slot is freed at once, releasing the app's
  * payload view and dropping any not-yet-sent bytes (RFC 9000 19.4:
- * delivery is abandoned). No STOP_SENDING accompanies the reset: the
+ * delivery is abandoned). A peer that negotiated reset_stream_at gets
+ * RESET_STREAM_AT covering the WebTransport header instead
+ * (draft-ietf-webtrans-http3-17 4.4); if the header has not all been sent
+ * yet, the SDK keeps a copy of it, sends it, and only then the reset. The
+ * stream counts as ended for the app right away (writes fail, not in
+ * flight, the view is free). No STOP_SENDING accompanies the reset: the
  * streams this API opens are server-initiated uni streams, which have no
  * peer-to-server half to stop (RFC 9000 19.5).
  * @param s the session whose connection carries the stream

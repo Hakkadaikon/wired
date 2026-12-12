@@ -1,4 +1,5 @@
 #include "app/http3/server/srvrun/srvrun_impl.h"
+#include "common/bytes/util/bits.h"
 
 static srvrun_rst* srvrun_rst_free(srvrun_conn* c);
 static int         srvrun_rst_fits(usz pln);
@@ -89,6 +90,9 @@ void srvrun_send_wt_busy_reset(
     const srvrun_cfg* cfg, srvrun_conn* c, u64 stream_id, u64 err_code) {
   u8         pl[SRVRUN_RST_PL];
   wired_obuf plb = obuf_of(pl, sizeof pl);
+  if (srvrun_wtsend_hold_reset(c, stream_id, err_code)) {
+    return;
+  }
   srvrun_send_kept(
       cfg, c, pl, srvrun_wt_busy_reset_payload(c, stream_id, err_code, &plb),
       "WT stream abort sent\n");
@@ -96,6 +100,79 @@ void srvrun_send_wt_busy_reset(
    * past its Final Size would be a FINAL_SIZE_ERROR at the peer. */
   srvrun_wtsend_release(c, stream_id);
   srvrun_wt_send_done_mark(c, stream_id);
+}
+
+/* 1 iff w holds a reset (srvrun_wtsend.held_code1). */
+static int srvrun_wtsend_held(const srvrun_wtsend* w) {
+  return w && w->held_code1;
+}
+
+/* Hold the reset on w until the pump has sent its hdr-byte WT header: the
+ * queue is cut to the header -- copied into roundbuf, since a view round's
+ * storage is the app's again once the reset call returns -- held open (no
+ * FIN, no reap as finished), and the slot leaves its session, so app calls
+ * and the session-close sweep no longer reach it. */
+static void srvrun_wtsend_hold(
+    srvrun_conn* c, srvrun_wtsend* w, usz hdr, u64 code) {
+  bytes_memcpy(w->roundbuf, w->sess.q.p, hdr);
+  w->held_sid   = srvrun_wt_slot_c(c, w->wt_session_slot)->connect_stream_id;
+  w->held_code1 = code + 1;
+  w->wt_session_slot = -1;
+  w->sess.q.p        = w->roundbuf;
+  w->sess.q.len      = hdr;
+  w->view_round      = 0;
+  w->append_open     = 1;
+  w->fin_requested   = 0;
+}
+
+/* draft-ietf-webtrans-http3-17 4.4: a WT data stream is reset with
+ * RESET_STREAM_AT whose Reliable Size covers its header, so a reset before
+ * the header went out waits for it (reliable-stream-reset-11 4: the pump
+ * sends it under the stream and connection credit, deferring the reset as
+ * long as flow control holds it). 1 when stream_id's reset is held, now or
+ * by an earlier call; 0 when it can go out at once. */
+int srvrun_wtsend_hold_reset(srvrun_conn* c, u64 stream_id, u64 code) {
+  usz hdr;
+  if (srvrun_wtsend_held(srvrun_wtsend_find(c, stream_id))) {
+    return 1;
+  }
+  hdr = srvrun_wt_hdr_owed(c, stream_id);
+  if (!hdr) {
+    return 0;
+  }
+  srvrun_wtsend_hold(c, srvrun_wtsend_find(c, stream_id), hdr, code);
+  return 1;
+}
+
+/* w holds a reset and the pump has sent its whole header. */
+static int srvrun_wtsend_held_due(const srvrun_wtsend* w) {
+  return w->in_use && w->held_code1 && wired_sendq_all_sent(&w->sess.q);
+}
+
+/* Send w's held reset once its header is out: STREAM [0, header) +
+ * RESET_STREAM_AT with Final Size = Reliable Size = the header on a kept
+ * packet (srvrun_wt_reset_frames), which also carries the retransmission
+ * of any header byte lost after the slot is freed. */
+static void srvrun_wtsend_send_held(
+    const srvrun_cfg* cfg, srvrun_conn* c, srvrun_wtsend* w) {
+  u8                 pl[SRVRUN_RST_PL];
+  srvrun_wt_reset_in in = {
+      w->stream_id, w->held_code1 - 1, srvrun_sess_consumed(&w->sess),
+      w->held_sid};
+  if (!srvrun_wtsend_held_due(w)) {
+    return;
+  }
+  srvrun_send_kept(
+      cfg, c, pl, srvrun_wt_reset_frames(c, &in, pl, sizeof pl),
+      "WT stream RESET sent\n");
+  w->in_use     = 0;
+  w->held_code1 = 0;
+}
+
+void srvrun_wtsend_flush_held(const srvrun_cfg* cfg, srvrun_conn* c) {
+  for (u64 b = srvrun_wtsend_maybe(c); b; b &= b - 1) {
+    srvrun_wtsend_send_held(cfg, c, &c->wtsend[bits_ctz64(b)]);
+  }
 }
 
 /* 1 iff e awaits an ACK that the range [lo, hi] carries. e->pn is a plain

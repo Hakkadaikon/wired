@@ -21,6 +21,13 @@
  *   on a client-opened stream (no header on our half), plain RESET_STREAM;
  *   Reliable Size never exceeds the bytes sent; the frame equals aiomoqt's
  *   captured RESET_STREAM_AT byte for byte (same code and sizes).
+ * - held reset (draft-ietf-webtrans-http3-17 4.4, reliable-stream-reset-11
+ *   4): a reset before the header went out (app reset, session sweep, peer
+ *   STOP_SENDING; pump not run yet, or stream credit short) sends nothing
+ *   until the pump sent the header, then STREAM[0, 3) + RESET_STREAM_AT
+ *   (final 3, reliable 3) and frees the slot; meanwhile app writes fail, a
+ *   repeat reset is a no-op, an ACKed header is not reaped, and a session
+ *   close keeps the held reset.
  * - shutdown close: a live WT session gets WT_CLOSE_SESSION + FIN on its
  *   CONNECT stream and no CONNECTION_CLOSE yet; the wait holds until the
  *   peer FINs (or resets) that CONNECT stream; raw / closing / sessionless
@@ -201,8 +208,8 @@ static srvrun_conn* wtf_sent_uni(struct lp_fix* f, wired_obuf* ob, int rsa) {
 }
 
 /* e holds STREAM(15, off 0, the 3 header bytes) + RESET_STREAM_AT(15,
- * code, final 5, reliable 3). */
-static void wtf_check_reset_at(const srvrun_rst* e, u64 code) {
+ * code, final, reliable 3). */
+static void wtf_check_reset_at(const srvrun_rst* e, u64 code, u64 final) {
   stream_frame          sf;
   reset_stream_at_frame ra;
   usz                   sn;
@@ -216,7 +223,7 @@ static void wtf_check_reset_at(const srvrun_rst* e, u64 code) {
   CHECK(ct_diffn(sf.data, wtf_uni_pay, 3) == 0);
   CHECK(reset_stream_at_decode(e->pl + sn, e->pln - sn, &ra) == e->pln - sn);
   CHECK(ra.stream_id == 15 && ra.error_code == code);
-  CHECK(ra.final_size == 5 && ra.reliable_size == 3);
+  CHECK(ra.final_size == final && ra.reliable_size == 3);
 }
 
 static void test_srvrun_wt_reset_stream_at_covers_header(void) {
@@ -229,12 +236,22 @@ static void test_srvrun_wt_reset_stream_at_covers_header(void) {
   c  = wtf_sent_uni(&f, &ob, 1);
   CHECK(wired_server_wt_stream_reset(&c->wt, 15, 7) == 1);
   CHECK(srvrun_seal_wt_stream_reset(c, 0, &out) == 1);
-  wtf_check_reset_at(wtf_kept_last(c), wired_wterrmap_to_http3(7));
+  wtf_check_reset_at(wtf_kept_last(c), wired_wterrmap_to_http3(7), 5);
+  /* exactly the header sent: nothing owed, latched at once */
+  ob                             = (wired_obuf){obuf, sizeof obuf, 0};
+  c                              = sr_wtsend_fixture(&f, &ob);
+  c->s.sdrv.peer_reset_stream_at = 1;
+  CHECK(
+      wired_server_wt_open_uni_stream(&c->wt, wired_span_of(wtf_uni_pay, 3)) ==
+      15);
+  sr_prio_pump();
+  CHECK(wired_server_wt_stream_reset(&c->wt, 15, 7) == 1);
+  CHECK(c->wt_stream_reset_n == 1 && srvrun_wtsend_find(c, 15) == 0);
   /* teardown path: the session-close sweep resets its own streams */
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   c  = wtf_sent_uni(&f, &ob, 1);
   srvrun_send_wt_busy_reset(&g_wtf_cfg, c, 15, WTERR_SESSION_GONE);
-  wtf_check_reset_at(wtf_kept_last(c), WTERR_SESSION_GONE);
+  wtf_check_reset_at(wtf_kept_last(c), WTERR_SESSION_GONE, 5);
 }
 
 /* 4.4: the reset this server sends is, byte for byte, the RESET_STREAM_AT
@@ -264,8 +281,23 @@ static void test_srvrun_wt_reset_stream_at_matches_peer_bytes(void) {
   CHECK(e && ct_diffn(e->pl + e->pln - sizeof peer, peer, sizeof peer) == 0);
 }
 
-/* Without the peer's reset_stream_at TP: RESET_STREAM (0x04), never 0x24;
- * a client-initiated bidi carries no header on our half: RESET_STREAM. */
+/* Stream 15 opened (open_uni_stream: held open for appends) on a peer
+ * that negotiated reset_stream_at, nothing pumped yet. */
+static srvrun_conn* wtf_unsent_uni(struct lp_fix* f, wired_obuf* ob) {
+  srvrun_conn* c                 = sr_wtsend_fixture(f, ob);
+  c->s.sdrv.peer_reset_stream_at = 1;
+  CHECK(
+      wired_server_wt_open_uni_stream(
+          &c->wt, wired_span_of(wtf_uni_pay, sizeof wtf_uni_pay)) == 15);
+  return c;
+}
+
+/* Without the peer's reset_stream_at TP: RESET_STREAM (0x04), never 0x24
+ * (reliable-stream-reset-11 3), and nothing waits for the header, sent or
+ * not; a client-initiated bidi carries no header on our half: RESET_STREAM
+ * (Reliable Size 0, reliable-stream-reset-11 5). With the TP, a WT stream's
+ * reset never goes out short of its header (the _holds tests below); the
+ * builder still never claims a Reliable Size past the Final Size. */
 static void test_srvrun_wt_reset_stream_at_fallbacks(void) {
   struct lp_fix      f;
   wired_obuf         ob = {0};
@@ -283,15 +315,144 @@ static void test_srvrun_wt_reset_stream_at_fallbacks(void) {
   CHECK(e != 0 && e->pl[0] == 0x04);
   CHECK(e && reset_stream_decode(e->pl, e->pln, &rs) == e->pln);
   CHECK(rs.final_size == 5);
+  ob                             = (wired_obuf){obuf, sizeof obuf, 0};
+  c                              = wtf_unsent_uni(&f, &ob);
+  c->s.sdrv.peer_reset_stream_at = 0; /* unsent, no TP: not held */
+  CHECK(wired_server_wt_stream_reset(&c->wt, 15, 7) == 1);
+  CHECK(c->wt_stream_reset_n == 1 && srvrun_wtsend_find(c, 15) == 0);
   c->s.sdrv.peer_reset_stream_at = 1;
   CHECK(srvrun_wt_reset_frames(c, &in, p, sizeof p) != 0);
   CHECK(p[0] == 0x04);
-  in.stream_id = 15; /* server uni, but nothing sent yet: Reliable Size 0 */
-  CHECK(srvrun_wt_reset_frames(c, &in, p, sizeof p) != 0);
-  CHECK(p[0] == 0x04);
-  in.final = 2; /* fewer bytes sent than the header: capped at 2 */
+  in.stream_id = 15;
+  in.final     = 2; /* the builder caps Reliable Size at the Final Size */
   CHECK(srvrun_wt_reset_frames(c, &in, p, sizeof p) != 0);
   CHECK(p[0] != 0x04);
+}
+
+/* The pump sends the held header and nothing past it; the next drain sends
+ * STREAM[0, 3) + RESET_STREAM_AT(code, final 3, reliable 3) and frees the
+ * slot. */
+static void wtf_release_held(srvrun_conn* c, u64 code) {
+  CHECK(wtf_kept_last(c) == 0);
+  sr_prio_pump();
+  CHECK(srvrun_wtsend_final_size(c, 15) == 3);
+  srvrun_drain_wt_stream_reset(&g_wtf_cfg, c);
+  wtf_check_reset_at(wtf_kept_last(c), code, 3);
+  CHECK(srvrun_wtsend_find(c, 15) == 0);
+}
+
+/* draft-ietf-webtrans-http3-17 4.4: an app reset before the pump ran waits
+ * for the header (Reliable Size == header length, never 0 or short); the
+ * app sees the stream gone at once (writes fail, not in flight), a repeat
+ * reset is a no-op, and a fully ACKed header is not reaped as finished. */
+static void test_srvrun_wt_reset_before_header_holds(void) {
+  struct lp_fix  f;
+  u8             obuf[1024];
+  wired_obuf     ob = {obuf, sizeof obuf, 0};
+  srvrun_conn*   c  = wtf_unsent_uni(&f, &ob);
+  wired_span     p  = wired_span_of(wtf_uni_pay, 2);
+  srvrun_wtsend* w  = srvrun_wtsend_find(c, 15);
+  CHECK(wired_server_wt_stream_fin(&c->wt, 15) == 1); /* deferred FIN */
+  CHECK(wired_server_wt_stream_reset(&c->wt, 15, 7) == 1);
+  CHECK(c->wt_stream_reset_n == 0);
+  CHECK(w && !w->fin_requested);
+  CHECK(wired_server_wt_stream_inflight(&c->wt, 15) == 0);
+  CHECK(wired_server_wt_stream_send(&c->wt, 15, p, 0) <= 0);
+  CHECK(wired_server_wt_stream_reset(&c->wt, 15, 8) == 1);
+  CHECK(c->wt_stream_reset_n == 0);
+  srvrun_drain_wt_stream_reset(&g_wtf_cfg, c);
+  CHECK(wtf_kept_last(c) == 0);
+  sr_prio_pump();
+  sr_wtsend_ack_all_inflight(c, &w->sess, 0);
+  srvrun_reap_one_wtsend(c, w);
+  CHECK(srvrun_wtsend_find(c, 15) == w);
+  srvrun_drain_wt_stream_reset(&g_wtf_cfg, c);
+  wtf_check_reset_at(wtf_kept_last(c), wired_wterrmap_to_http3(7), 3);
+  CHECK(srvrun_wtsend_find(c, 15) == 0);
+}
+
+/* A payload above SRVRUN_WTSEND_BUF is the app's view, free again once the
+ * reset returns: the held header is the slot's own copy. A one-shot stream
+ * (FIN planned) with its reset held is not reaped as finished. */
+static void test_srvrun_wt_held_reset_copies_view_header(void) {
+  static u8      big[SRVRUN_WTSEND_BUF + 1] = {0x40, 0x54, 0x04};
+  struct lp_fix  f;
+  u8             obuf[1024];
+  wired_obuf     ob = {obuf, sizeof obuf, 0};
+  srvrun_conn*   c  = sr_wtsend_fixture(&f, &ob);
+  srvrun_wtsend* w;
+  c->s.sdrv.peer_reset_stream_at = 1;
+  CHECK(wired_server_wt_open_uni(&c->wt, wired_span_of(big, sizeof big)) == 15);
+  w = srvrun_wtsend_find(c, 15);
+  CHECK(w && w->view_round);
+  CHECK(wired_server_wt_stream_reset(&c->wt, 15, 7) == 1);
+  big[1] = 0; /* the app reuses its buffer */
+  CHECK(w && w->sess.q.p == w->roundbuf && !w->view_round);
+  CHECK(w && ct_diffn(w->roundbuf, wtf_uni_pay, 3) == 0);
+  big[1] = 0x54;
+  sr_prio_pump(); /* a one-shot stream's ACKed header is not "finished" */
+  sr_wtsend_ack_all_inflight(c, &w->sess, 0);
+  srvrun_reap_one_wtsend(c, w);
+  CHECK(srvrun_wtsend_find(c, 15) == w);
+  srvrun_drain_wt_stream_reset(&g_wtf_cfg, c);
+  wtf_check_reset_at(wtf_kept_last(c), wired_wterrmap_to_http3(7), 3);
+}
+
+/* reliable-stream-reset-11 4: with the header held by flow control no
+ * reset goes out; once credit arrives the header and then the reset do. */
+static void test_srvrun_wt_reset_waits_for_header_credit(void) {
+  struct lp_fix  f;
+  u8             obuf[1024];
+  wired_obuf     ob = {obuf, sizeof obuf, 0};
+  srvrun_conn*   c  = wtf_unsent_uni(&f, &ob);
+  srvrun_wtsend* w  = srvrun_wtsend_find(c, 15);
+  w->stream_credit  = 0;
+  sr_prio_pump();
+  CHECK(srvrun_wtsend_final_size(c, 15) == 0);
+  CHECK(wired_server_wt_stream_reset(&c->wt, 15, 7) == 1);
+  sr_prio_pump();
+  srvrun_drain_wt_stream_reset(&g_wtf_cfg, c);
+  CHECK(wtf_kept_last(c) == 0);
+  CHECK(srvrun_wtsend_final_size(c, 15) == 0);
+  w->stream_credit = 1u << 24; /* MAX_STREAM_DATA */
+  wtf_release_held(c, wired_wterrmap_to_http3(7));
+}
+
+/* Session teardown: a stream with its reset held keeps it (the app's code;
+ * draft-ietf-webtrans-http3-17 6 still wants the send side reset), and a
+ * stream the sweep itself resets before its header went out is held the
+ * same way with WT_SESSION_GONE. Neither sends a short reset at close. */
+static void test_srvrun_wt_session_close_keeps_held_reset(void) {
+  struct lp_fix f;
+  u8            obuf[1024];
+  wired_obuf    ob = {obuf, sizeof obuf, 0};
+  srvrun_conn*  c  = wtf_unsent_uni(&f, &ob);
+  CHECK(wired_server_wt_stream_reset(&c->wt, 15, 7) == 1);
+  srvrun_reset_wt_sends_for_session(&g_wtf_cfg, c, 0, WTERR_SESSION_GONE);
+  wtf_release_held(c, wired_wterrmap_to_http3(7));
+  ob = (wired_obuf){obuf, sizeof obuf, 0};
+  c  = wtf_unsent_uni(&f, &ob);
+  srvrun_reset_wt_sends_for_session(&g_wtf_cfg, c, 0, WTERR_SESSION_GONE);
+  CHECK(srvrun_wtsend_find(c, 15) != 0);
+  wtf_release_held(c, WTERR_SESSION_GONE);
+}
+
+/* RFC 9000 3.5: a peer STOP_SENDING before the header went out is answered
+ * with the header and RESET_STREAM_AT once the pump sent it -- not with a
+ * short reset; a second STOP_SENDING while held changes nothing. */
+static void test_srvrun_wt_stop_before_header_holds(void) {
+  struct lp_fix   f;
+  u8              obuf[1024];
+  wired_obuf      ob  = {obuf, sizeof obuf, 0};
+  srvrun_conn*    c   = wtf_unsent_uni(&f, &ob);
+  srvrun_state    st  = {g_srvrun_table, g_srvrun_state.conns};
+  srvrun_step_ctx ctx = {&g_wtf_cfg, 0, &st, 0, 0};
+  c->l.peer_resets[0] = (wired_srvloop_reset){15, 0x99, 1};
+  c->l.peer_reset_n   = 1;
+  srvrun_answer_peer_stops(&ctx, c);
+  CHECK(srvrun_wtsend_find(c, 15) != 0);
+  srvrun_answer_peer_stops(&ctx, c);
+  wtf_release_held(c, 0x99);
 }
 
 static void test_srvrun_wt_shutdown_waits_for_connect_close(void) {
@@ -652,6 +813,11 @@ void test_srvrun_wtflow(void) {
   test_srvrun_wt_reset_stream_at_covers_header();
   test_srvrun_wt_reset_stream_at_matches_peer_bytes();
   test_srvrun_wt_reset_stream_at_fallbacks();
+  test_srvrun_wt_reset_before_header_holds();
+  test_srvrun_wt_held_reset_copies_view_header();
+  test_srvrun_wt_reset_waits_for_header_credit();
+  test_srvrun_wt_session_close_keeps_held_reset();
+  test_srvrun_wt_stop_before_header_holds();
   test_srvrun_wt_data_limited_send_emits_data_blocked_once();
   test_srvrun_wt_exporter_matches_tls_exporter();
   test_srvrun_wt_exporter_sha384_suite();

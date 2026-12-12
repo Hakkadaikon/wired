@@ -88,11 +88,19 @@ static int srvrun_wt_send_over(srvrun_conn* c, u64 stream_id) {
   return wired_srvloop_closed_has(&c->l.send_done, stream_id);
 }
 
+/* 1 iff a send slot holds stream_id and no reset is held on it. */
+static int srvrun_wtsend_unheld(srvrun_conn* c, u64 stream_id) {
+  const srvrun_wtsend* w = srvrun_wtsend_find(c, stream_id);
+  return w && !w->held_code1;
+}
+
 /* 1 iff stream_id's send part already ended: its send slot is gone (reaped
  * after the FIN was ACKed -- RFC 9000 3.1 "Data Recvd" -- or freed by an
- * earlier reset that already carried the Final Size). */
+ * earlier reset that already carried the Final Size) or holds a reset
+ * waiting for its WT header (srvrun_wtsend_hold_reset). */
 int srvrun_wt_send_ended(srvrun_conn* c, u64 stream_id) {
-  return !srvrun_wtsend_find(c, stream_id) && srvrun_wt_send_over(c, stream_id);
+  return !srvrun_wtsend_unheld(c, stream_id) &&
+         srvrun_wt_send_over(c, stream_id);
 }
 
 /* Record a client-bidi reply's send part as over (l.send_done's doc).
@@ -132,20 +140,16 @@ int srvrun_wt_stop_refused(srvrun_conn* c, int sidx, u64 stream_id) {
   return !c || srvrun_wt_stop_moot(c, sidx, stream_id);
 }
 
-int wired_server_wt_stream_reset(
-    wired_wt_session* s, u64 stream_id, u32 error_code) {
-  srvrun_conn* c    = srvrun_session_conn(s);
-  int          sidx = srvrun_wt_session_slot_or_absent(c, s);
-  usz          i;
-  if (!c) {
-    return 0;
-  }
-  /* Latch full: refuse WITHOUT touching the send slot. Freeing it here
-   * would abandon delivery with no wire notification ever queued -- the
-   * peer would wait on the stream forever. A send part already ended has
-   * nothing left to reset (srvrun_wt_abort_reset): done, nothing latched. */
-  if (srvrun_wt_reset_refused(c, sidx, stream_id)) {
-    return srvrun_wt_send_ended(c, stream_id);
+/* Latch stream_id's reset for the next drain and free its send slot --
+ * unless a WT header still unsent holds it in the slot instead
+ * (srvrun_wtsend_hold_reset). */
+static void srvrun_wt_reset_latch(
+    srvrun_conn* c, wired_wt_session* s, u64 stream_id, u32 error_code) {
+  usz i;
+  if (srvrun_wtsend_hold_reset(
+          c, stream_id,
+          rawq_reset_code_out(srvrun_conn_is_raw(c), error_code))) {
+    return;
   }
   i                              = c->wt_stream_reset_n++;
   c->wtx.reset_id[i]             = stream_id;
@@ -159,5 +163,22 @@ int wired_server_wt_stream_reset(
    * repeated reset must not send a second one with another code (RFC 9000
    * 19.4, 3.5; draft-ietf-webtrans-http3-16 6). */
   srvrun_wt_send_done_mark(c, stream_id);
+}
+
+int wired_server_wt_stream_reset(
+    wired_wt_session* s, u64 stream_id, u32 error_code) {
+  srvrun_conn* c    = srvrun_session_conn(s);
+  int          sidx = srvrun_wt_session_slot_or_absent(c, s);
+  if (!c) {
+    return 0;
+  }
+  /* Latch full: refuse WITHOUT touching the send slot. Freeing it here
+   * would abandon delivery with no wire notification ever queued -- the
+   * peer would wait on the stream forever. A send part already ended has
+   * nothing left to reset (srvrun_wt_abort_reset): done, nothing latched. */
+  if (srvrun_wt_reset_refused(c, sidx, stream_id)) {
+    return srvrun_wt_send_ended(c, stream_id);
+  }
+  srvrun_wt_reset_latch(c, s, stream_id, error_code);
   return 1;
 }

@@ -113,11 +113,8 @@ static int srvrun_wt_reset_at_ok(
  * shortcut: the header is recomputed from the session id, relying on
  * srvrun.h's open contract (the payload starts with that exact prefix);
  * keep the sent bytes if an app ever opens a stream with another head.
- * shortcut: a reset before the whole header went out (the pump has not run,
- * or flow control holds it) gets a Reliable Size short of the header, or
- * RESET_STREAM, against draft-ietf-webtrans-http3-17 4.4; defer the reset
- * until the header is sent (reliable-stream-reset-11 4) once the send slot
- * can outlive wired_server_wt_stream_reset. */
+ * The cap is a guard: every reset path holds a WT stream's reset until its
+ * header is out (srvrun_wtsend_hold_reset). */
 static usz srvrun_wt_reset_hdr(
     const srvrun_conn* c, const srvrun_wt_reset_in* in, u8* hdr, usz cap) {
   usz n;
@@ -126,6 +123,18 @@ static usz srvrun_wt_reset_hdr(
   }
   n = wired_wtwire_signal_put(hdr, cap, !(in->stream_id & 2), in->sid);
   return n < in->final ? n : (usz)in->final;
+}
+
+/* The WT header length of stream_id when a reset now would carry less of
+ * it than RESET_STREAM_AT must (draft-ietf-webtrans-http3-17 4.4: the bytes
+ * sent so far fall short), 0 when the header is out or RESET_STREAM_AT does
+ * not apply. */
+usz srvrun_wt_hdr_owed(srvrun_conn* c, u64 stream_id) {
+  u8                 hdr[16];
+  srvrun_wt_reset_in in = {
+      stream_id, 0, ~(u64)0, srvrun_wtsend_sid(c, stream_id)};
+  usz n = srvrun_wt_reset_hdr(c, &in, hdr, sizeof hdr);
+  return n > srvrun_wtsend_final_size(c, stream_id) ? n : 0;
 }
 
 /* STREAM [0, rel) re-carrying the header, then RESET_STREAM_AT with that
@@ -151,8 +160,10 @@ static usz srvrun_wt_reset_at_put(
  * session association always arrives; a standard RESET_STREAM (RFC 9000
  * 19.4) when the peer did not negotiate it
  * (draft-ietf-quic-reliable-stream-reset-11 3: never send 0x24 to such a peer
- * -- Chrome kills the connection over it) or no header byte went out (Reliable
- * Size 0 is RESET_STREAM, draft-ietf-quic-reliable-stream-reset-11 5). */
+ * -- Chrome kills the connection over it). Reliable Size 0 would be
+ * RESET_STREAM (draft-ietf-quic-reliable-stream-reset-11 5), but with the
+ * TP no reset path builds one for a server-opened WT data stream: each
+ * waits for its header (srvrun_wtsend_hold_reset). */
 usz srvrun_wt_reset_frames(
     const srvrun_conn* c, const srvrun_wt_reset_in* in, u8* p, usz cap) {
   u8                 hdr[16];
