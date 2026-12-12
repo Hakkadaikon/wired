@@ -66,7 +66,10 @@ PROFILES = {
     "e2e": (fn_limits(5627, 37.5, 1.18, 41.8, 24.4, 4, 8), file_limits(21638, 4.42)),
 }
 # Generated data, not code: its volume counts the table's literals.
-EXEMPT = ("src/crypto/asymmetric/ecc/p256fixed/p256fixed_table.c",)
+EXEMPT = (
+    "src/crypto/asymmetric/ecc/p256fixed/p256fixed_table.c",
+    "src/crypto/pki/encoding/x509/dirstring_table.c",
+)
 
 
 def cell(v, width, prec):
