@@ -60,9 +60,11 @@ count, so `grep -rn '<spec id>' src examples guide docs` to see them.
 | `unreachable` | Retry later. Never record it as current. |
 
 Closing an old ledger (all in one commit):
-- Add `closed (YYYY-MM-DD), successor: <new>.md` as the first line. This is
-  the one allowed exception to the no-forwarding-pages rule: `src/` cites
-  the old ledger's IDs, so the file stays.
+- `grep -rn '<old ID prefix>-[0-9]' src tests examples guide docs` first.
+  If the old IDs are still cited, the file stays: add
+  `closed (YYYY-MM-DD), successor: <new>.md` as its first line (the one
+  allowed exception to the no-forwarding-pages rule). If nothing cites
+  them any more, delete the file (`.claude/rules/no-compat.md`).
 - Remove its coverage line (`**カバレッジ: …**`, see `docs/features/FORMAT.md`)
   and its row in `docs/features/README.md` together — a README row for a
   non-ledger fails features-check. Then `python3 scripts/check_features.py
@@ -73,6 +75,8 @@ Append the triage to the report itself as a `## Triage` section: every
 non-current row and its decision. Actionable rows go, one line each, into
 the live fix ledger — the `tasks/` file that names itself the single entry
 point (today `tasks/fix-plan-2026-11-20.md`) — not into a new tracker.
+When a later report shows an item done, check its box in that ledger in
+the same commit, with the commit and ledger that prove it.
 
 ## 3. Update workflow (per spec that needs a change)
 
