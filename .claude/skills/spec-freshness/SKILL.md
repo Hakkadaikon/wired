@@ -52,7 +52,7 @@ count, so `grep -rn '<spec id>' src examples guide docs` to see them.
 |---|---|
 | `newer-draft`, MoQT | Each tracked draft is its own row, so 18/19/22 all say "newer-draft → 23". If the newest rev already has a ledger and a `moqver.c` entry, nothing to do. Otherwise **add** a version beside the existing ones: `src/app/moqt/ver/moqver.c`, a new `docs/features/draft-moq-transport-NN.md`, `tasks/specs/draft-ietf-moq-transport-NN.txt`. Old drafts stay unless the user drops one. |
 | `newer-draft`, other drafts | Diff the revisions. Editorial only (no change to a MUST/SHOULD/MAY, a wire format, a constant or an error code) → update the citations and the ledger's version line; keep the ledger file name. Otherwise → the update workflow (§3). Drafts tracked at several revs side by side (two WebTransport drafts, for example) follow the MoQT rule. |
-| `obsoleted` by a -bis | The successor ledger starts as a copy of the old ledger's rows whose text is unchanged, under the new ledger's own ID prefix, plus the delta from §3. Not a rewrite from scratch. The old ledger keeps its IDs (code cites them) and is closed, not deleted. |
+| `obsoleted` by a -bis | The successor ledger starts as a copy of the old ledger's rows whose text is unchanged, under the new ledger's own ID prefix, plus the delta from §3. Not a rewrite from scratch. Then close or delete the old ledger (below). |
 | `obsoleted` / `withdrawn`, other | New ledger for the successor, then close the old one (below). |
 | `updated` / `errata` | Read each updating RFC and each Verified (and Held) erratum. Act only on ones that change a requirement the ledger tracks; list the rest as read, no change. |
 | `current (revised: updN)` | The same FIPS number was reissued with an update notice. Read the update page; treat a changed requirement like an erratum. |
@@ -60,14 +60,28 @@ count, so `grep -rn '<spec id>' src examples guide docs` to see them.
 | `unreachable` | Retry later. Never record it as current. |
 
 Closing an old ledger (all in one commit):
-- `grep -rn '<old ID prefix>-[0-9]' src tests examples guide docs` first.
-  If the old IDs are still cited, the file stays: add
+- First look for citations of the old ledger, outside `tasks/` (scratch,
+  not a citation target):
+  ```sh
+  # ledger IDs: the prefix from FORMAT.md 2.1, then exactly 3 digits
+  grep -rnE '<prefix>-[0-9]{3}[a-z]?\b' src tests examples guide docs scripts fuzz
+  # spec cited by name in comments (RFC 9001 5.8 style)
+  grep -rn 'RFC <old number>\b\|FIPS <old number>\b' src tests examples guide scripts fuzz
+  ```
+  The 3-digit anchor matters: `docs/security/vuln-ledger.md` labels rows
+  `S-6125-7.1-1`, which a looser `6125-[0-9]` would count as a citation.
+  Hits in the checker's own tests and fixtures (`tests/scripts/`) are
+  sample data, not citations.
+- If either search hits, the file stays: add
   `closed (YYYY-MM-DD), successor: <new>.md` as its first line (the one
-  allowed exception to the no-forwarding-pages rule). If nothing cites
-  them any more, delete the file (`.claude/rules/no-compat.md`).
+  allowed exception to the no-forwarding-pages rule), and move name
+  citations to the successor. If nothing cites it, delete the file
+  (`.claude/rules/no-compat.md`) and grep `docs README.md guide` for links
+  to its path.
 - Remove its coverage line (`**カバレッジ: …**`, see `docs/features/FORMAT.md`)
   and its row in `docs/features/README.md` together — a README row for a
-  non-ledger fails features-check. Then `python3 scripts/check_features.py
+  non-ledger fails features-check, but a coverage line left without a
+  README row is not detected, so check both by eye. Then `python3 scripts/check_features.py
   --fix` to recompute the totals, and `just features-check` must pass.
 - Never renumber IDs in either ledger.
 
@@ -117,3 +131,4 @@ the same commit, with the commit and ledger that prove it.
 | "replace draft-22 with draft-24" | Several drafts stay live. Add a version. |
 | "the diff is small, skip the delta ledger" | It is the only place a changed MUST is enumerated. |
 | "curl -k / verify=False past the cert error" | Never. Report the fetch failure. |
+| "the old IDs look unused, delete the ledger" | Run both searches first. |
