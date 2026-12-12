@@ -85,6 +85,7 @@ WebTransport の webtransport-go、ngtcp2、flupke-webtransport の最新の結�
 |---|---|---|---|---|
 | `v2` | msquic | 不合格 | 合格。サーバーを `--prefer-v2` で起動する(表の下) | `logs_2026-12-12_l1_msquic_v2` |
 | `v2` | ngtcp2 | 合格 | 合格 | `logs_2026-12-12_l1_ngtcp2_v2` |
+| `v2`(HelloRetryRequest あり。クライアントに `CLIENT_PARAMS=--groups=P-384:X25519`) | ngtcp2 | なし | 合格。クライアントは v1 の ClientHello を送り、v2 の HelloRetryRequest(CRYPTO 78 バイト)を受けて 2 回目の ClientHello を送り、v2 の ServerHello を受けた | `logs_2026-12-13_l5_ngtcp2_v2_hrr` |
 | `transfercorruption` | xquic | 不合格 | 合格。CUBIC に Reno と同等の成長を下限にする領域(RFC 9438 4.3)を足した | `logs_2026-12-12_xquic_loss` |
 | `transferloss` | xquic | 合格 | 合格 | `logs_2026-12-12_xquic_loss` |
 | `transfercorruption` | quic-go | 合格 | 合格 | `logs_2026-12-12_quicgo_corruption` |
