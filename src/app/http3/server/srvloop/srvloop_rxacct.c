@@ -67,9 +67,13 @@ static int rxacct_known_where(const wired_srvloop* l, u8 held) {
 /* An entry whose final size is known; one whose reset is held
  * (reset_held's doc) only when no other is, so held entries outlive a busy
  * connection yet never pin the table.
- * shortcut: a held entry retired this way loses its code, and the late
- * header replays the reset with code 0 (wired_srvloop_replay_peer_reset);
- * keep held codes apart from the table if a real peer ever overflows it. */
+ * shortcut: a held entry retired this way loses its code: a late WT header
+ * (or raw QUIC first byte) replays the reset with no application error
+ * code (wired_srvloop_replay_peer_reset), and a stream that turns out to be
+ * an HTTP/3 request is never cancelled (srvloop_reset_held_requests finds
+ * no entry), so it stays an unfinished request until the idle timeout or a
+ * retransmitted reset; keep held codes apart from the table if a real peer
+ * ever overflows it. */
 static int rxacct_known_slot(const wired_srvloop* l) {
   int i = rxacct_known_where(l, 0);
   return i >= 0 ? i : rxacct_known_where(l, 1);
@@ -162,15 +166,25 @@ u64 wired_srvloop_rx_extent(const wired_srvloop* l, u64 stream_id) {
   return u64_max(l->rxacct[i].fs.highest, l->rxacct[i].fs.final_size);
 }
 
+/* Replay code for a reset whose record a full table lost: above u32 and
+ * outside WT_APPLICATION_ERROR, so raw QUIC (rawq_reset_code_in) and
+ * WebTransport both deliver it with no application error code. */
+#define SRVLOOP_RESET_CODE_LOST (~0ull)
+
+/* Entry i (-1: none) still carries the peer's reset code. */
+static int rxacct_reset_kept(const wired_srvloop* l, int i) {
+  return i >= 0 && l->rxacct[i].reset_seen;
+}
+
 /* The caller knows stream_id was reset. A record lost to a full table
- * (retired, or claimed afresh: reset_code 0) is replayed with code 0: the
- * slot still ends, and 0 is outside the WebTransport range, so the
- * application sees a reset with no application error code
- * (draft-ietf-webtrans-http3-17 4.4). */
+ * (retired, or claimed afresh: reset_seen 0) is replayed with
+ * SRVLOOP_RESET_CODE_LOST: the slot still ends, and the application sees a
+ * reset with no application error code (draft-ietf-webtrans-http3-17 4.4),
+ * never a code the peer did not send. */
 void wired_srvloop_replay_peer_reset(wired_srvloop* l, u64 stream_id) {
   int i    = rxacct_find(l, stream_id);
-  u64 code = 0;
-  if (i >= 0) {
+  u64 code = SRVLOOP_RESET_CODE_LOST;
+  if (rxacct_reset_kept(l, i)) { /* a held entry has reset_seen */
     code                    = l->rxacct[i].reset_code;
     l->rxacct[i].reset_held = 0;
   }

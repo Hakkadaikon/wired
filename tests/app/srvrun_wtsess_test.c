@@ -565,22 +565,56 @@ static void test_srvrun_wt_reset_stream_before_header_ends_slot(void) {
   wts_check_one_reset(c, 14, 1);
 }
 
-/* The same on raw QUIC (no stream header): a RESET_STREAM ahead of the
- * stream's first byte ends the slot that byte opens. */
+/* open 1: every accounting entry a live stream with no final size (the
+ * table full, rxacct_room's shortcut); open 0: every entry freed, as when
+ * those streams end and retire. */
+static void wts_rxacct_open_all(srvrun_conn* c, int open) {
+  for (usz k = 0; k < WIRED_SRVLOOP_RXACCT_CAP; k++) {
+    wired_srvloop_rxacct* e = &c->l.rxacct[k];
+    e->in_use               = open;
+    e->stream_id            = 400 + 4 * k;
+    finalsize_init(&e->fs);
+  }
+}
+
+/* The same on raw QUIC (no stream header): a RESET_STREAM (code, Final
+ * Size 1) ahead of the stream's first byte ends the slot that byte opens,
+ * with the code sent -- 0 included, raw QUIC passes any u32. When the
+ * record is lost -- churn retired it (lose 1), or the table was full of
+ * open entries when the reset came (lose 2) -- the app is told so (mapped
+ * 0), not handed a code 0 the peer never sent. */
 static void test_srvrun_raw_reset_stream_before_data_ends_slot(void) {
+  static const struct {
+    u8  code, lose;
+    int mapped;
+  } rows[]            = {{1, 0, 1}, {0, 0, 1}, {1, 1, 0}, {1, 2, 0}};
   static const u8 b[] = {'x'};
-  u8              rst[12];
-  srvrun_conn*    c           = sr_sl_fixture();
-  g_sl_cfg.wt_on_stream_reset = wts_on_reset;
-  g_wts_resets                = 0;
-  c->s.sdrv.alpn              = SALPN_RAW;
-  sr_sl_step(c, rst, wts_rst(2, 1, rst));
-  CHECK(g_wts_resets == 0);
-  wts_stream(c, 2, b, sizeof b);
-  CHECK(g_wts_resets == 1);
-  CHECK(g_wts_reset_id == 2);
-  CHECK(c->l.wt_uni_streams[0].in_use == 0);
-  CHECK(c->closing == 0);
+  for (usz i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+    u8           rst[]          = {0x04, 0x02, rows[i].code, 0x01};
+    srvrun_conn* c              = sr_sl_fixture();
+    g_sl_cfg.wt_on_stream_reset = wts_on_reset;
+    g_wts_resets                = 0;
+    g_wts_reset_mapped          = -1;
+    c->s.sdrv.alpn              = SALPN_RAW;
+    if (rows[i].lose == 2) {
+      wts_rxacct_open_all(c, 1);
+    }
+    sr_sl_step(c, rst, sizeof rst);
+    if (rows[i].lose == 2) {
+      wts_rxacct_open_all(c, 0);
+    }
+    if (rows[i].lose == 1) {
+      wts_rxacct_churn(c);
+    }
+    CHECK(g_wts_resets == 0);
+    wts_stream(c, 2, b, sizeof b);
+    CHECK(g_wts_resets == 1);
+    CHECK(g_wts_reset_id == 2);
+    CHECK(g_wts_reset_mapped == rows[i].mapped);
+    CHECK(rows[i].mapped == 0 || g_wts_reset_code == rows[i].code);
+    CHECK(c->l.wt_uni_streams[0].in_use == 0);
+    CHECK(c->closing == 0);
+  }
 }
 
 /* RFC 9000 3.2 / 4.6, draft-ietf-quic-reliable-stream-reset-11 5: an early

@@ -36,6 +36,10 @@ static int reset_early(const wired_srvloop* l, u64 id, int owed) {
   return owed && reset_no_slot(l, id);
 }
 
+/* A hold on a control, QPACK or unknown uni stream is harmless: nothing
+ * replays or cancels it, so it only ranks that entry last for retirement.
+ * shortcut: with the table full of open entries no hold is set, which ends
+ * like rxacct_known_slot's shortcut (code lost, a request left open). */
 int srvloop_reset_hold_owed(
     wired_srvloop* l, u64 type, wired_span frame, u64 id) {
   int                   owed = srvloop_reset_owes_data(type, frame);
