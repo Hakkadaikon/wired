@@ -4,31 +4,37 @@
 #include "common/bytes/span/span.h"
 #include "common/platform/sys/syscall.h"
 
-/* RFC 5280 4.1.2.4 / RFC 4518. DirectoryString string preparation +
- * caseIgnoreMatch, scoped to what a DN comparison needs:
- *   - ASCII case folding (RFC 4518 2.3's Map step, ASCII subset only --
- *     this SDK has no Unicode case-folding table, so this is not the full
- *     RFC 4518 algorithm for non-ASCII text);
- *   - leading/trailing whitespace trimmed and internal whitespace runs
- *     collapsed to one space (RFC 4518 2.6.1 Insignificant Space Handling,
- *     ASCII space only).
- * A DirectoryString value byte containing any octet >= 0x80 (part of a
- * multi-byte UTF-8/BMPString/UniversalString/TeletexString encoding this
- * SDK does not decode) makes the two values compare unequal unless they are
- * byte-identical -- this fails closed (rejects a match) rather than risk
- * mis-folding a multi-byte sequence into a false match. */
+/* RFC 5280 7.1 / RFC 4518. DirectoryString values are compared with RFC
+ * 4518 string preparation and caseIgnoreMatch:
+ *   - 2.1 transcode: UTF8String, BMPString (UCS-2), UniversalString (UCS-4)
+ *     and the ASCII content of every other string type (PrintableString,
+ *     TeletexString, IA5String);
+ *   - 2.2 map: RFC 4518's map-to-nothing and map-to-SPACE lists, RFC 3454
+ *     B.2 case folding;
+ *   - 2.3 normalize: NFKC (Unicode 3.2, the RFC 3454 version);
+ *   - 2.4 prohibit: RFC 3454 A.1, C.3, C.4, C.5, C.8 and U+FFFD;
+ *   - 2.5 bidi: not checked (RFC 4518);
+ *   - 2.6.1 insignificant space handling.
+ * A value whose preparation fails (malformed UTF-8, a BMPString or
+ * UniversalString of partial code units, a prohibited code point, longer
+ * than X509_DIRSTRING_CAP) matches nothing, not even itself. A value that
+ * is not decoded (8-bit content of any other type, TeletexString
+ * included) matches only a byte-identical value. */
 
-/* 1 if the two DirectoryString content octets (tag+length stripped, e.g. the
- * value of a PrintableString/UTF8String/IA5String/TeletexString/BMPString/
- * UniversalString TLV) are equal under the above rules; 0 otherwise. */
-int x509_dirstring_ci_equal(wired_span a, wired_span b);
+/* Prepared code points per value. RFC 5280 Appendix A bounds attributes at
+ * 255 characters at most (ub-emailaddress-length; ub-name 32768 is not
+ * used by CAs); twice that leaves room for the decompositions. */
+#define X509_DIRSTRING_CAP 512
 
-/* 1 unless the two values are certainly different under RFC 4518: they are
- * ci-equal above, or either holds an octet outside printable ASCII (which
- * the unimplemented Map/Normalize steps may rewrite) and the first
- * characters do not differ as printable ASCII. For an excludedSubtrees
- * check, where an undecided comparison must count as a match. */
-int x509_dirstring_maybe_equal(wired_span a, wired_span b);
+/* 1 if the two values (tag ta/tb, content octets a/b) are equal under the
+ * rules above; 0 otherwise. */
+int x509_dirstring_ci_equal(u8 ta, wired_span a, u8 tb, wired_span b);
+
+/* 1 unless the two values are certainly different: equal above, or either
+ * value's preparation failed or is not decoded and the pair is not
+ * byte-identical. For an excludedSubtrees check, where an undecided
+ * comparison must count as a match. */
+int x509_dirstring_maybe_equal(u8 ta, wired_span a, u8 tb, wired_span b);
 
 /* RFC 5280 7.1. 1 if Name a and Name b (each the Name SEQUENCE's TLV,
  * header included, as returned by x509_issuer/x509_subject) are
@@ -57,8 +63,7 @@ int x509_dn_prefix_ci(wired_span base, wired_span name);
 
 /* RFC 5280 4.2.1.10 / RFC 4518. Like x509_dn_prefix_ci, but a value pair
  * this SDK cannot decide counts as equal: values compare with
- * x509_dirstring_maybe_equal, and a BMPString or UniversalString value
- * (multi-octet code units) on either side is undecided. RDNs compare as
+ * x509_dirstring_maybe_equal. RDNs compare as
  * SETs (X.501): every ATV on each side has a same-type partner on the
  * other, in any order. Returns 1 if either
  * Name's outer SEQUENCE does not parse; deeper malformation is not checked

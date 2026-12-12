@@ -1,10 +1,5 @@
 #include "crypto/pki/encoding/x509/dirstring_impl.h"
 
-/* X.680 universal tag of BMPString. UniversalString needs no tag check:
- * every 4-octet code unit starts with 0x00, an octet x509_dirstring_maybe_equal
- * already treats as undecided. */
-#define DIRSTRING_TAG_BMP 0x1e
-
 /* One AttributeTypeAndValue: type OID, value tag, value content octets. */
 typedef struct {
   wired_span oid;
@@ -16,8 +11,6 @@ static int atv_parts(wired_span atv, dirstring_atv* p);
 static int atv_pair(
     wired_span a, wired_span b, dirstring_atv* pa, dirstring_atv* pb);
 static int atv_ci_equal(wired_span a, wired_span b);
-static int tag_wide(u8 tag);
-static int pair_wide(const dirstring_atv* pa, const dirstring_atv* pb);
 static int atv_maybe_equal(wired_span a, wired_span b);
 static int set_has_maybe(wired_span set, wired_span x);
 static int set_covers(wired_span a, wired_span b);
@@ -66,23 +59,16 @@ static int atv_ci_equal(wired_span a, wired_span b) {
   if (!atv_pair(a, b, &pa, &pb)) {
     return 0;
   }
-  return x509_dirstring_ci_equal(pa.val, pb.val);
+  return x509_dirstring_ci_equal(pa.tag, pa.val, pb.tag, pb.val);
 }
 
-static int tag_wide(u8 tag) { return tag == DIRSTRING_TAG_BMP; }
-
-static int pair_wide(const dirstring_atv* pa, const dirstring_atv* pb) {
-  return tag_wide(pa->tag) || tag_wide(pb->tag);
-}
-
-/* RFC 4518 2.1 transcodes every arm to Unicode before comparing, which this
- * SDK does not do for multi-octet code units: such a value is undecided. */
+/* Same type, and the values are not certainly different (dirstring.h). */
 static int atv_maybe_equal(wired_span a, wired_span b) {
   dirstring_atv pa, pb;
   if (!atv_pair(a, b, &pa, &pb)) {
     return 0;
   }
-  return pair_wide(&pa, &pb) || x509_dirstring_maybe_equal(pa.val, pb.val);
+  return x509_dirstring_maybe_equal(pa.tag, pa.val, pb.tag, pb.val);
 }
 
 static int parallel_step(

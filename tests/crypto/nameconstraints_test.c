@@ -178,8 +178,8 @@ static const u8 nct_name_ou_ze_lower[] = {
     0x55, 0x04, 0x0b, 0x0c, 0x03, 0x5a, 0xc3, 0xa9,
 };
 
-/* RFC 5280 4.2.1.10 / RFC 4518: a non-ASCII value this SDK cannot fold is
- * treated as possibly within an excluded base of the same type. */
+/* RFC 5280 4.2.1.10 / RFC 4518: "Zé" case folds to the excluded "ZÉ"
+ * of the same type, so it is excluded. */
 static void test_nc_excluded_dn_non_ascii_case_rejects(void) {
   CHECK(
       nct_admit_subject(
@@ -187,8 +187,8 @@ static void test_nc_excluded_dn_non_ascii_case_rejects(void) {
           wired_span_of(nct_name_ze_lower, sizeof(nct_name_ze_lower))) == 0);
 }
 
-/* A different leading ASCII character, or a different attribute type,
- * still decides the name is outside the excluded base. */
+/* A different first character, or a different attribute type, decides the
+ * name is outside the excluded base. */
 static void test_nc_excluded_dn_non_ascii_unrelated_ok(void) {
   wired_span tbs =
       wired_span_of(nct_tbs_excl_ze_upper, sizeof(nct_tbs_excl_ze_upper));
@@ -202,16 +202,15 @@ static void test_nc_excluded_dn_non_ascii_unrelated_ok(void) {
                    nct_name_ou_ze_lower, sizeof(nct_name_ou_ze_lower))) == 1);
 }
 
-/* Permitted handling is unchanged: "Zé" is not admitted by a permitted
- * "ZÉ" (byte-exact for non-ASCII, fails closed). */
-static void test_nc_permitted_dn_non_ascii_case_rejects(void) {
+/* RFC 4518 case folding: a permitted "ZÉ" admits "Zé". */
+static void test_nc_permitted_dn_non_ascii_case_admits(void) {
   u8 tbs[sizeof(nct_tbs_excl_ze_upper)];
   bytes_memcpy(tbs, nct_tbs_excl_ze_upper, sizeof(tbs));
   tbs[29] = NC_PERMITTED_TAG;
   CHECK(
       nct_admit_subject(
           wired_span_of(tbs, sizeof(tbs)),
-          wired_span_of(nct_name_ze_lower, sizeof(nct_name_ze_lower))) == 0);
+          wired_span_of(nct_name_ze_lower, sizeof(nct_name_ze_lower))) == 1);
 }
 
 /* Same shape, excluded base Name { RDN { CN = "A", OU = "B" } } (one
@@ -318,8 +317,9 @@ static void test_nc_excluded_dn_malformed_shapes(void) {
   CHECK(x509_dn_within_excluded(NCX(nct_name_b), NCX(nct_name_a)) == 0);
 }
 
-/* UniversalString values are undecided; an RDN that is a strict superset
- * or subset of the base RDN is a different RDN (X.501 SET equality). */
+/* UniversalString values are prepared like any other: "A" is outside an
+ * excluded "B"; an RDN that is a strict superset or subset of the base RDN
+ * is a different RDN (X.501 SET equality). */
 static void test_nc_excluded_dn_universal_and_superset(void) {
   static const u8 uni_a[] = {0x30, 0x0f, 0x31, 0x0d, 0x30, 0x0b,
                              0x06, 0x03, 0x55, 0x04, 0x03, 0x1c,
@@ -327,7 +327,8 @@ static void test_nc_excluded_dn_universal_and_superset(void) {
   static const u8 uni_b[] = {0x30, 0x0f, 0x31, 0x0d, 0x30, 0x0b,
                              0x06, 0x03, 0x55, 0x04, 0x03, 0x1c,
                              0x04, 0x00, 0x00, 0x00, 0x42};
-  CHECK(x509_dn_within_excluded(NCX(uni_a), NCX(uni_b)) == 1);
+  CHECK(x509_dn_within_excluded(NCX(uni_a), NCX(uni_b)) == 0);
+  CHECK(x509_dn_within_excluded(NCX(uni_a), NCX(uni_a)) == 1);
   CHECK(x509_dn_within_excluded(NCX(nct_name_a), NCX(nct_name_mv_swap)) == 0);
   CHECK(x509_dn_within_excluded(NCX(nct_name_mv_swap), NCX(nct_name_a)) == 0);
 }
@@ -871,7 +872,7 @@ void test_nameconstraints(void) {
   test_nc_permitted_dn_case_mismatch_ok();
   test_nc_excluded_dn_non_ascii_case_rejects();
   test_nc_excluded_dn_non_ascii_unrelated_ok();
-  test_nc_permitted_dn_non_ascii_case_rejects();
+  test_nc_permitted_dn_non_ascii_case_admits();
   test_nc_excluded_dn_rdn_set_order_rejects();
   test_nc_permitted_dn_rdn_set_order_rejects();
   test_nc_dn_malformed_subject_rejects();
