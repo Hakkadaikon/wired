@@ -188,10 +188,18 @@ CHECKS = {
 }
 
 
+def _failed(e):
+    # A 404 is not an outage: the page the citation maps to does not exist
+    # (an SP cited without its revision or part), so retrying cannot help.
+    if getattr(e, "code", None) == 404:
+        return "HTTP 404", "manual"
+    return type(e).__name__, "unreachable"
+
+
 def check(spec, fetch):
     link = url(spec)
     try:
         current, verdict = CHECKS[spec.kind](spec, fetch, link)
-    except Exception as e:  # any failure is unreachable, never current
-        current, verdict = type(e).__name__, "unreachable"
+    except Exception as e:  # any failure is manual or unreachable, never current
+        current, verdict = _failed(e)
     return Row(spec, current, verdict, link)

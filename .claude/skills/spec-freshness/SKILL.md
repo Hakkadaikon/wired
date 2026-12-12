@@ -56,7 +56,7 @@ count, so `grep -rn '<spec id>' src examples guide docs` to see them.
 | `obsoleted` / `withdrawn`, other | New ledger for the successor, then close the old one (below). |
 | `updated` / `errata` | Read each updating RFC and each Verified (and Held) erratum. Act only on ones that change a requirement the ledger tracks; list the rest as read, no change. |
 | `current (revised: updN)` | The same FIPS number was reissued with an update notice. Read the update page; treat a changed requirement like an erratum. |
-| `manual` | Open the URL, compare with what the repo cites, record the date checked in the triage list. |
+| `manual` | Open the URL, compare with what the repo cites, record the date checked in the triage list. `HTTP 404` in the `current` column means the page the citation maps to does not exist: a NIST SP cited without its revision or part (SP 800-56A, SP 800-57). Find the current revision on csrc.nist.gov and, where the text drives code, cite it with the revision. |
 | `unreachable` | Retry later. Never record it as current. |
 
 Closing an old ledger (all in one commit):

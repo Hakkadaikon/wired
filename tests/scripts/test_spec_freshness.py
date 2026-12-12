@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import urllib.error
 from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -365,6 +366,22 @@ class OutageTest(unittest.TestCase):
             self.assertEqual(
                 (row.current, row.verdict), ("TimeoutError", "unreachable")
             )
+
+    def test_missing_page_is_manual_not_a_retry(self):
+        # SP 800-56A cited without its revision: the unrevisioned page is a 404
+        def gone(url):
+            raise urllib.error.HTTPError(url, 404, "Not Found", None, None)
+
+        row = pub.check(spec("sp", "SP 800-56A", "800-56A"), gone)
+        self.assertEqual((row.current, row.verdict), ("HTTP 404", "manual"))
+        self.assertEqual(row.evidence, "https://csrc.nist.gov/pubs/sp/800/56/a/final")
+
+    def test_server_error_stays_unreachable(self):
+        def down(url):
+            raise urllib.error.HTTPError(url, 503, "Unavailable", None, None)
+
+        row = pub.check(spec("sp", "SP 800-56A", "800-56A"), down)
+        self.assertEqual((row.current, row.verdict), ("HTTPError", "unreachable"))
 
     def test_bip_and_nip_are_manual_with_url(self):
         rows = [pub.check(spec("bip", "BIP-340", "340"), boom)]
