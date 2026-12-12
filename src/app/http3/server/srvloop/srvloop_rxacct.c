@@ -1,3 +1,4 @@
+#include "app/http3/server/srvloop/dispatch_impl.h"
 #include "app/http3/server/srvloop/srvloop_impl.h"
 
 /* RFC 9000 4.1 / 4.5: receive accounting for every stream the peer sends
@@ -13,7 +14,8 @@ static void rxacct_retire(wired_srvloop* l, int i);
 static int  rxacct_room(wired_srvloop* l);
 static int  rxacct_claim(wired_srvloop* l, u64 id);
 static int  rxacct_find_or_claim(wired_srvloop* l, u64 id);
-static void rxacct_requeue(wired_srvloop* l, u64 id, u64 code);
+static int  rxacct_known_as(const wired_srvloop_rxacct* e, u8 held);
+static int  rxacct_known_where(const wired_srvloop* l, u8 held);
 
 void srvloop_rxacct_reset(wired_srvloop* l) {
   for (usz i = 0; i < WIRED_SRVLOOP_RXACCT_CAP; i++) {
@@ -47,14 +49,30 @@ static int rxacct_free_slot(const wired_srvloop* l) {
   return -1;
 }
 
-/* An entry whose final size is known: its bytes are all counted. */
-static int rxacct_known_slot(const wired_srvloop* l) {
+/* e's final size is known (its bytes are all counted) and its reset_held
+ * is held. */
+static int rxacct_known_as(const wired_srvloop_rxacct* e, u8 held) {
+  return e->fs.known && e->reset_held == held;
+}
+
+static int rxacct_known_where(const wired_srvloop* l, u8 held) {
   for (usz i = 0; i < WIRED_SRVLOOP_RXACCT_CAP; i++) {
-    if (l->rxacct[i].fs.known) {
+    if (rxacct_known_as(&l->rxacct[i], held)) {
       return (int)i;
     }
   }
   return -1;
+}
+
+/* An entry whose final size is known; one whose reset is held
+ * (reset_held's doc) only when no other is, so held entries outlive a busy
+ * connection yet never pin the table.
+ * shortcut: a held entry retired this way loses its code, and the late
+ * header replays the reset with code 0 (wired_srvloop_replay_peer_reset);
+ * keep held codes apart from the table if a real peer ever overflows it. */
+static int rxacct_known_slot(const wired_srvloop* l) {
+  int i = rxacct_known_where(l, 0);
+  return i >= 0 ? i : rxacct_known_where(l, 1);
 }
 
 static void rxacct_retire(wired_srvloop* l, int i) {
@@ -88,6 +106,7 @@ static int rxacct_claim(wired_srvloop* l, u64 id) {
     l->rxacct[i].gaps       = (srvloop_rxgap){0};
     l->rxacct[i].max_data   = 0;
     l->rxacct[i].reset_seen = 0;
+    l->rxacct[i].reset_held = 0;
     l->rxacct[i].reset_code = 0;
   }
   return i;
@@ -143,21 +162,17 @@ u64 wired_srvloop_rx_extent(const wired_srvloop* l, u64 stream_id) {
   return u64_max(l->rxacct[i].fs.highest, l->rxacct[i].fs.final_size);
 }
 
-/* One RESET_STREAM entry at the tail of l->peer_resets, as dispatch_max.c's
- * push_peer_reset queues a received one (not counted as a peer frame). */
-static void rxacct_requeue(wired_srvloop* l, u64 id, u64 code) {
-  if (l->peer_reset_n < WIRED_SRVLOOP_RESET_Q) {
-    l->peer_resets[l->peer_reset_n] = (wired_srvloop_reset){id, code, 0};
-  }
-  l->peer_reset_n++;
-}
-
-/* shortcut: an entry retired by a full table (rxacct_room) has forgotten
- * its code and nothing is queued; keep the code in the closed window if
- * that ever loses a reset in practice. */
+/* The caller knows stream_id was reset. A record lost to a full table
+ * (retired, or claimed afresh: reset_code 0) is replayed with code 0: the
+ * slot still ends, and 0 is outside the WebTransport range, so the
+ * application sees a reset with no application error code
+ * (draft-ietf-webtrans-http3-17 4.4). */
 void wired_srvloop_replay_peer_reset(wired_srvloop* l, u64 stream_id) {
-  int i = rxacct_find(l, stream_id);
-  if (i >= 0 && l->rxacct[i].reset_seen) {
-    rxacct_requeue(l, stream_id, l->rxacct[i].reset_code);
+  int i    = rxacct_find(l, stream_id);
+  u64 code = 0;
+  if (i >= 0) {
+    code                    = l->rxacct[i].reset_code;
+    l->rxacct[i].reset_held = 0;
   }
+  srvloop_push_peer_reset(l, stream_id, code, 0);
 }

@@ -71,8 +71,8 @@ flowchart TD
 
 ## 5. 仕様ごとのカバレッジ
 
-**合計: 2806/2806 件の要件を確認済み(100.0%)。内訳は直接テスト 2591 件、
-間接 215 件、未テスト 0 件。**
+**合計: 2806/2806 件の要件を確認済み(100.0%)。内訳は直接テスト 2589 件、
+間接 217 件、未テスト 0 件。**
 
 
 ### 5.1 QUIC のコア
@@ -147,8 +147,8 @@ flowchart TD
 
 | 仕様 | 確認済み | テスト済み | 間接 | 未テスト |
 |---|---|---|---|---|
-| [draft-ietf-webtrans-http3-16](draft-webtrans-http3.md) | 81/81 | 77 | 4 | 0 |
-| [draft-ietf-webtrans-http3-17](draft-webtrans-http3-17.md) | 85/85 | 76 | 9 | 0 |
+| [draft-ietf-webtrans-http3-16](draft-webtrans-http3.md) | 81/81 | 76 | 5 | 0 |
+| [draft-ietf-webtrans-http3-17](draft-webtrans-http3-17.md) | 85/85 | 75 | 10 | 0 |
 | [RFC 9220: Extended CONNECT](rfc9220.md) | 10/10 | 9 | 1 | 0 |
 | [RFC 9297: HTTP データグラムとカプセル](rfc9297.md) | 27/27 | 25 | 2 | 0 |
 

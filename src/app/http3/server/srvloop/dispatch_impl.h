@@ -127,7 +127,16 @@ int srvloop_gather_rx_datagrams(wired_srvloop* l, const u8* payload, usz len);
 int srvloop_reset_stream_id(u64 type, wired_span frame, u64* stream_id_out);
 int srvloop_wt_reset_frame(u64 type, wired_span frame, reset_stream_frame* out);
 int srvloop_reset_owes_data(u64 type, wired_span frame);
-int srvloop_wt_stop_frame(u64 type, wired_span frame, stop_sending_frame* out);
+void srvloop_push_peer_reset(wired_srvloop* l, u64 id, u64 code, int is_stop);
+/* draft-ietf-quic-reliable-stream-reset-11 5: 1 if the reset frame on id
+ * owes stream bytes (srvloop_reset_owes_data). One that arrives ahead of
+ * the stream's first bytes keeps its code in the accounting table until
+ * they arrive (wired_srvloop_rxacct's reset_held); once they open a
+ * request, srvloop_reset_held_requests cancels it. */
+int srvloop_reset_hold_owed(
+    wired_srvloop* l, u64 type, wired_span frame, u64 id);
+void srvloop_reset_held_requests(wired_srvloop* l);
+int  srvloop_wt_stop_frame(u64 type, wired_span frame, stop_sending_frame* out);
 void srvloop_gather_one_wt_reset(wired_srvloop* l, u64 type, wired_span frame);
 void srvloop_gather_one_stream_close(
     wired_srvloop* l, u64 type, wired_span frame);

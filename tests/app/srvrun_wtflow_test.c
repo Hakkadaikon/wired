@@ -31,6 +31,8 @@
  *   Opening: with two sessions each may hold at most half the send table;
  *   with one session the whole table. */
 
+#include "wt_reset_peer_golden.h"
+
 static srvrun_cfg g_wtf_cfg;
 
 /* RFC 9846 7.5 composed by hand over suite's hash: Derive-Secret(secret,
@@ -237,18 +239,18 @@ static void test_srvrun_wt_reset_stream_at_covers_header(void) {
 
 /* 4.4: the reset this server sends is, byte for byte, the RESET_STREAM_AT
  * aiomoqt sent for the same code, Final Size and Reliable Size
- * (srvrun_wtsess_test.c's capture: WT code 1 = 0x52e4a40fa8dc, final 94,
+ * (wt_reset_peer_golden.h: WT code 1 = 0x52e4a40fa8dc, final 94,
  * reliable 3 = the stream header), bar the stream id (15 here, 4 there). */
 static void test_srvrun_wt_reset_stream_at_matches_peer_bytes(void) {
-  static const u8   peer[]  = {0x24, 0x0f, 0xc0, 0x00, 0x52, 0xe4, 0xa4,
-                               0x0f, 0xa8, 0xdc, 0x40, 0x5e, 0x03};
   static const u8   pay[94] = {0x40, 0x54, 0x04};
   struct lp_fix     f;
-  u8                obuf[1024], o[1500];
+  u8                obuf[1024], o[1500], peer[sizeof wt_aiomoqt_reset_at];
   wired_obuf        ob  = {obuf, sizeof obuf, 0};
   wired_obuf        out = obuf_of(o, sizeof o);
   srvrun_conn*      c   = sr_wtsend_fixture(&f, &ob);
   const srvrun_rst* e;
+  bytes_memcpy(peer, wt_aiomoqt_reset_at, sizeof peer);
+  peer[1]                        = 0x0f; /* stream 15 */
   c->s.sdrv.peer_reset_stream_at = 1;
   CHECK(
       wired_server_wt_open_uni_stream(&c->wt, wired_span_of(pay, sizeof pay)) ==

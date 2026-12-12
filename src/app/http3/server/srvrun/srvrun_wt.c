@@ -112,7 +112,12 @@ static int srvrun_wt_reset_at_ok(
  * sent; 0 when RESET_STREAM_AT does not apply.
  * shortcut: the header is recomputed from the session id, relying on
  * srvrun.h's open contract (the payload starts with that exact prefix);
- * keep the sent bytes if an app ever opens a stream with another head. */
+ * keep the sent bytes if an app ever opens a stream with another head.
+ * shortcut: a reset before the whole header went out (the pump has not run,
+ * or flow control holds it) gets a Reliable Size short of the header, or
+ * RESET_STREAM, against draft-ietf-webtrans-http3-17 4.4; defer the reset
+ * until the header is sent (reliable-stream-reset-11 4) once the send slot
+ * can outlive wired_server_wt_stream_reset. */
 static usz srvrun_wt_reset_hdr(
     const srvrun_conn* c, const srvrun_wt_reset_in* in, u8* hdr, usz cap) {
   usz n;

@@ -44,6 +44,11 @@ typedef struct {
   u64 reset_code;
   /** 1 once a RESET_STREAM or RESET_STREAM_AT arrived on this stream. */
   u8 reset_seen;
+  /** 1 while that reset waits for the stream's first bytes (a
+   * RESET_STREAM_AT with Reliable Size > 0 ahead of them,
+   * srvloop_reset_hold_owed): the entry is retired only when no other
+   * entry can be, so the code is still there when the bytes arrive. */
+  u8 reset_held;
 } wired_srvloop_rxacct;
 
 /** draft-ietf-webtrans-http3-16 5.4/5.6.2: the client WT bidi streams

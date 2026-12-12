@@ -10,7 +10,7 @@
 - `[~]`: 間接的に確認(専用のテストはなく、evidence 行で確かめ方を説明)
 - `[ ]`: まだどのテストでも確認していない
 
-**カバレッジ: テスト済み 77/81、間接 4、未テスト 0。**
+**カバレッジ: テスト済み 76/81、間接 5、未テスト 0。**
 
 ## §3.1 WebTransport に対応した HTTP/3 接続の確立
 
@@ -227,7 +227,7 @@
     `test_srvrun_wt_stream_stop_sends_stop_sending`
 - [x] WTH3-037 (§4.4) ストリームに対する WebTransport のアプリケーションエラーコードは、WT_APPLICATION_ERROR の範囲にマッピングしなければならない。0x00000000 は 0x52e4a40fa8db に、0xffffffff は 0x52e5ac983162 に対応し、0x1f*N+0x21 の形の予約済みコードポイントは飛ばす。
   - test: `tests/app/wterrmap_test.c` — `test_wterrmap`
-- [x] WTH3-038 (§4.4) WebTransport の実装は、WebTransport のデータストリームをリセットするとき、Reliable Size を少なくとも WebTransport ヘッダーのサイズにした RESET_STREAM_AT フレームを使わなければならない。
+- [~] WTH3-038 (§4.4) WebTransport の実装は、WebTransport のデータストリームをリセットするとき、Reliable Size を少なくとも WebTransport ヘッダーのサイズにした RESET_STREAM_AT フレームを使わなければならない。
   - test: `tests/app/srvrun_wtflow_test.c` —
     `test_srvrun_wt_reset_stream_at_covers_header`
   - test: `tests/app/srvrun_wtflow_test.c` —
@@ -239,6 +239,7 @@
   - test: `tests/tls/sdrv_test.c` —
     `test_sdrv_recv_client_hello_reset_stream_at`
   - evidence: reset_stream_at トランスポートパラメーターを広告した相手にだけ送り(draft-ietf-quic-reliable-stream-reset-11 §3。ネゴシエートしていない 0x24 を送ると Chrome の接続が切れます)、それ以外には RESET_STREAM を送ります(`test_srvrun_wt_abort_frames_match_stream_type`)。ヘッダーのバイトは STREAM フレームとして同じ保持中のパケットに載るので、送信スロットを解放したあとも ACK されるまで再送されます。クライアントが開始したストリームでは、サーバー側の半分にヘッダーがないので、RESET_STREAM でリセットします(Reliable Size 0 と同等。draft-ietf-quic-reliable-stream-reset-11 §5)。STOP_SENDING への応答でも Reliable Size は WebTransport ヘッダーの長さのままにします。draft-ietf-quic-reliable-stream-reset-11 §5.4 の 0 にする規定は SHOULD で、このページの §4.4 はヘッダーを届けることを MUST とするためです。
+  - gap: ヘッダーを送りきる前にリセットすると、この MUST を満たしません。送る Reliable Size は実際に送ったバイト数を超えないので、ヘッダーの途中なら Reliable Size はヘッダーより短く、1 バイトも送っていなければ RESET_STREAM になります(`test_srvrun_wt_reset_stream_at_fallbacks`)。詳細は draft-webtrans-http3-17.md の WT17-038 を参照してください。
 - [x] WTH3-039 (§4.4) サーバーは、既知のセッションに結びついたストリームのリセットのエラーコードを、そのセッションを持つアプリケーションへそのまま渡さなければならない。
   - test: `tests/app/srvrun_test.c` —
     `test_srvrun_wt_reset_mapped_delivers_app_error_code`
@@ -251,8 +252,15 @@
     示した時点でアプリケーションへ渡す。双方向と単方向)
   - test: `tests/app/srvrun_wtsess_test.c` —
     `test_srvrun_wt_reset_stream_at_with_header_delivers_once`
+  - test: `tests/app/srvrun_wtsess_test.c` —
+    `test_srvrun_wt_reset_stream_at_survives_table_churn`
+  - test: `tests/app/srvrun_wtsess_test.c` —
+    `test_srvrun_wt_reset_stream_at_between_type_and_session`
+  - test: `tests/app/srvrun_wtsess_test.c` —
+    `test_srvrun_wt_reset_stream_before_header_ends_slot`
   - evidence: エラーコードを変えるリセットは STREAM_STATE_ERROR で、最終サイズを変えるリセットは FINAL_SIZE_ERROR で接続を閉じます(draft-ietf-quic-reliable-stream-reset-11 §5.2。`test_srvloop_rxacct_reset_code_change_is_stream_state_error` と `test_srvloop_rxacct_reset_at_fixes_final_size`)。RESET_STREAM と RESET_STREAM_AT の Final Size は接続単位のフロー制御に計上し、そのストリームに広告した上限とも比べます。どちらかを超えると FLOW_CONTROL_ERROR で接続を閉じます(draft-ietf-quic-reliable-stream-reset-11 §4。`test_srvrun_rfc9000_uni_stream_limit_closes`)。
   - gap: ヘッダーより先に届くリセットのテストは、aiomoqt のフレームを使って順序を手で組み立てたものです。相手の実装がその順序で送った記録はありません。Reliable Size がヘッダーより大きい RESET_STREAM_AT を受け取った場合、まだ届いていない Reliable Size 未満のアプリケーションデータは、リセットを先に処理するので渡しません(dispatch_queue.c の `srvloop_reset_at_frame` の shortcut)。
+  - gap: ヘッダーを待つリセットのコードは、受信の管理表に外せる項目がほかにないとき失われ、アプリケーションのエラーコードのないリセットとして渡します。ヘッダーの型の可変長整数が STREAM フレームの境目で割れたストリームは WebTransport と認識されません。どちらも WT17-039 の gap を参照してください。
 - [x] WTH3-040 (§4.4) WT_APPLICATION_ERROR の範囲外のエラーコードを持つ RESET_STREAM または STOP_SENDING フレームを受け取った場合、実装はそれをアプリケーションのエラーコードのないストリームのリセットとしてアプリケーションへ渡すべきである。
   - test: `tests/app/srvrun_test.c` —
     `test_srvrun_wt_reset_unmapped_delivers_no_app_error_code`

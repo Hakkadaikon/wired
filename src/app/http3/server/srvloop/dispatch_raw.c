@@ -51,11 +51,11 @@ static void reset_request_stream(
 /* The slotless half of reset_request_stream. owed
  * (srvloop_reset_owes_data): the bytes below Reliable Size still arrive,
  * and on a WebTransport stream they are the header naming its session
- * (draft-ietf-webtrans-http3-17 4.4) -- the stream stays open for them, and
- * srvrun replays the reset once that header is in (srvrun_wt_replay_reset).
- * shortcut: owed bytes that open a request instead leave it waiting like any
- * unfinished request; cancel it from rxacct's reset record if a peer ever
- * resets a request stream this way. */
+ * (draft-ietf-webtrans-http3-17 4.4) -- the stream stays open for them
+ * with its reset held (srvloop_reset_hold_owed), applied once the bytes
+ * show what the stream is: srvrun replays it for a WebTransport stream
+ * (srvrun_wt_replay_reset), srvloop_reset_held_requests cancels a
+ * request. */
 static void reset_slotless(wired_srvloop* l, u64 id, int owed) {
   if (owed) {
     return;
@@ -75,7 +75,8 @@ static void reset_request_streams(wired_srvloop* l, wired_span payload) {
   while (framewalk_next(&it, &fr)) {
     wired_span f = wired_span_of(fr.start, fr.remaining);
     if (srvloop_wt_reset_frame(fr.type, f, &rs)) {
-      reset_request_stream(l, &rs, srvloop_reset_owes_data(fr.type, f));
+      reset_request_stream(
+          l, &rs, srvloop_reset_hold_owed(l, fr.type, f, rs.stream_id));
     }
   }
 }
@@ -91,6 +92,9 @@ static void dispatch_request_resets(
     const wired_srvloop_dispatch_ctx* ctx, wired_span payload, u32 kinds) {
   if (dispatch_resets_due(ctx, kinds)) {
     reset_request_streams(ctx->l, payload);
+  }
+  if (ctx->l) {
+    srvloop_reset_held_requests(ctx->l);
   }
 }
 

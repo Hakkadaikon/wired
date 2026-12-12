@@ -113,8 +113,9 @@ static u64 rxacct_reset_entry(
   /* RFC 9000 21.9: data later sent on a RESET_STREAM'd stream is discarded,
    * so its holes are no longer bytes the application can receive. For
    * RESET_STREAM_AT the bytes below Reliable Size are still owed
-   * (draft-ietf-quic-reliable-stream-reset-11 5), but this server acts on
-   * the reset at once and drops them too (the shortcut in
+   * (draft-ietf-quic-reliable-stream-reset-11 5): the ones that open the
+   * stream are waited for (srvloop_reset_hold_owed), but once a slot exists
+   * the reset is acted on and the rest dropped (the shortcut in
    * srvloop_reset_at_frame, dispatch_queue.c), so they are no progress.
    * shortcut: after the server sends STOP_SENDING and until the peer's
    * RESET_STREAM, fills still count as progress, up to the stream's
@@ -137,8 +138,8 @@ static u64 rxacct_reset(wired_srvloop* l, const framewalk_item* fr) {
 }
 
 /* draft-ietf-quic-reliable-stream-reset-11 4 / 5.2: RESET_STREAM_AT is
- * accounted like RESET_STREAM. Reliable Size is unused: the receiver acts on
- * the reset at once (the shortcut in dispatch_queue.c). */
+ * accounted like RESET_STREAM. Reliable Size does not change the
+ * accounting; what it does to delivery is srvloop_reset_hold_owed. */
 static u64 rxacct_reset_at(wired_srvloop* l, const framewalk_item* fr) {
   reset_stream_at_frame ra;
   reset_stream_at_decode(fr->start, fr->remaining, &ra);

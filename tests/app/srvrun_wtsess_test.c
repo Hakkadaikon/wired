@@ -30,6 +30,8 @@
  *   (client bidi and client uni); a resent copy adds nothing; header and
  *   reset in one packet are one reset, queued once. */
 
+#include "wt_reset_peer_golden.h"
+
 #define WTS_NONE (~(u64)0)
 
 /* The error code of the kept RESET_STREAM on stream id, WTS_NONE if none. */
@@ -379,27 +381,228 @@ static srvrun_conn* wts_reset_step(const u8* pkt, usz n) {
 
 /* 4.4: a WT stream is reset with RESET_STREAM_AT (reliable size = the
  * stream header), and that is still the peer's reset. The frame is
- * aiomoqt's actual withdrawal of its announce stream 4 in session 0:
- * code 0x52e4a40fa8dc (WT code 1), final size 94, reliable size 3. */
+ * aiomoqt's (wt_reset_peer_golden.h): WT code 1, final size 94, reliable
+ * size 3. */
 static void test_srvrun_wt_reset_stream_at_delivers_reset(void) {
-  static const u8 rsa[] = {0x24, 0x04, 0xc0, 0x00, 0x52, 0xe4, 0xa4,
-                           0x0f, 0xa8, 0xdc, 0x40, 0x5e, 0x03};
-  srvrun_conn*    c     = wts_reset_step(rsa, sizeof rsa);
+  srvrun_conn* c =
+      wts_reset_step(wt_aiomoqt_reset_at, sizeof wt_aiomoqt_reset_at);
   CHECK(g_wts_resets == 1);
   CHECK(g_wts_reset_id == 4);
   CHECK(g_wts_reset_mapped == 1 && g_wts_reset_code == 1);
   CHECK(c->closing == 0);
 }
 
-/* aiomoqt's RESET_STREAM_AT (above) on stream id: code 0x52e4a40fa8dc
- * (WT code 1), final size 94, reliable size 3 -- only the id byte differs
- * for the uni row. */
+/* aiomoqt's RESET_STREAM_AT (wt_reset_peer_golden.h) on stream id: only
+ * the id byte differs from the capture. */
 static usz wts_rsa(u8 id, u8* out) {
-  static const u8 rsa[] = {0x24, 0x04, 0xc0, 0x00, 0x52, 0xe4, 0xa4,
-                           0x0f, 0xa8, 0xdc, 0x40, 0x5e, 0x03};
-  bytes_memcpy(out, rsa, sizeof rsa);
+  bytes_memcpy(out, wt_aiomoqt_reset_at, sizeof wt_aiomoqt_reset_at);
   out[1] = id;
-  return sizeof rsa;
+  return sizeof wt_aiomoqt_reset_at;
+}
+
+/* A plain RESET_STREAM (RFC 9000 19.4) on stream id with the same code
+ * (0x52e4a40fa8dc, WT code 1) and Final Size final. */
+static usz wts_rst(u8 id, u8 final, u8* out) {
+  bytes_memcpy(out, wt_aiomoqt_reset_at, 10);
+  out[0]  = 0x04;
+  out[1]  = id;
+  out[10] = 0x40; /* a 2-byte varint, as the capture encodes 94 */
+  out[11] = final;
+  return 12;
+}
+
+/* One STREAM frame on stream id at offset off. */
+static void wts_stream_at(srvrun_conn* c, u64 id, u64 off, const u8* d, usz n) {
+  u8           pl[64];
+  wired_obuf   sob = obuf_of(pl, sizeof pl);
+  stream_frame sf  = {id, off, n, d, 0};
+  CHECK(appdata_stream_frame(&sf, &sob) == 1);
+  sr_sl_step(c, pl, sob.len);
+}
+
+/* A fixture with session 0 established and the reset callback counting. */
+static srvrun_conn* wts_reset_fixture(void) {
+  srvrun_conn* c              = sr_sl_fixture();
+  g_sl_cfg.wt_on_stream_reset = wts_on_reset;
+  g_wts_resets                = 0;
+  g_wts_reset_id              = 0;
+  g_wts_reset_code            = 0;
+  g_wts_reset_mapped          = 0;
+  wts_connect(c, 0, "https", "webtransport", 0, 0);
+  return c;
+}
+
+/* 1 if the accounting table still holds a reset for stream id
+ * (wired_srvloop_rxacct's reset_held). */
+static int wts_held(const srvrun_conn* c, u64 id) {
+  int held = 0;
+  for (usz i = 0; i < WIRED_SRVLOOP_RXACCT_CAP; i++) {
+    const wired_srvloop_rxacct* e = &c->l.rxacct[i];
+    held |= e->in_use && e->stream_id == id && e->reset_held;
+  }
+  return held;
+}
+
+/* Exactly one reset reached the app for stream id, with WT code 1 when
+ * mapped, no stream slot is left in use, no reset is left held, and the
+ * one peer reset frame counted once toward the reset limit. */
+static void wts_check_one_reset(const srvrun_conn* c, u64 id, int mapped) {
+  CHECK(wts_held(c, id) == 0);
+  CHECK(c->l.peer_reset_count == 1); /* the replay is not a peer frame */
+  CHECK(g_wts_resets == 1);
+  CHECK(g_wts_reset_id == id);
+  CHECK(g_wts_reset_mapped == mapped);
+  CHECK(g_wts_reset_code == (u32)mapped);
+  CHECK(c->l.wt_streams[0].in_use == 0);
+  CHECK(c->l.wt_uni_streams[0].in_use == 0);
+  CHECK(c->closing == 0);
+  CHECK(c->wt_active == 1);
+}
+
+/* More streams with a known final size than the receive accounting table
+ * holds: every entry that may be retired is (rxacct_room). */
+static void wts_rxacct_churn(srvrun_conn* c) {
+  for (usz k = 0; k < 2 * WIRED_SRVLOOP_RXACCT_CAP; k++) {
+    wired_srvloop_rxacct* e = srvloop_rxacct_entry(&c->l, 400 + 4 * k);
+    if (e) {
+      finalsize_set(&e->fs, 0);
+    }
+  }
+}
+
+/* 4.4: the recorded reset outlives a full accounting table -- the header
+ * is resent a PTO later, and a busy connection claims many entries in
+ * between. Rows: client bidi 4, client uni 14. */
+static void test_srvrun_wt_reset_stream_at_survives_table_churn(void) {
+  static const struct {
+    u8 id, sig;
+  } rows[] = {{4, 0x41}, {14, 0x54}};
+  for (usz i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+    u8           rsa[13], hdr[] = {0x40, rows[i].sig, 0x00};
+    srvrun_conn* c = wts_reset_fixture();
+    sr_sl_step(c, rsa, wts_rsa(rows[i].id, rsa));
+    wts_rxacct_churn(c);
+    CHECK(g_wts_resets == 0);
+    wts_stream(c, rows[i].id, hdr, sizeof hdr);
+    wts_check_one_reset(c, rows[i].id, 1);
+  }
+}
+
+/* Held entries never pin the table: a peer that holds more early resets
+ * than the accounting table has entries still gets every new stream
+ * accounted, the oldest held entry giving way. The reset whose code was
+ * given up still ends its slot when the header arrives, with no
+ * application code (client uni 14). */
+static void test_srvrun_wt_reset_stream_at_held_overflow(void) {
+  static const u8 uni[] = {0x40, 0x54, 0x00};
+  u8              rsa[13];
+  srvrun_conn*    c = wts_reset_fixture();
+  sr_sl_step(c, rsa, wts_rsa(14, rsa));
+  for (usz k = 0; k < 2 * WIRED_SRVLOOP_RXACCT_CAP; k++) {
+    wired_srvloop_rxacct* e = srvloop_rxacct_entry(&c->l, 400 + 4 * k);
+    CHECK(e != 0);
+    if (e) {
+      finalsize_set(&e->fs, 0);
+      e->reset_held = 1;
+    }
+  }
+  wts_stream(c, 14, uni, sizeof uni);
+  wts_check_one_reset(c, 14, 0);
+}
+
+/* A limit this pins, not a goal: a stream header whose type varint is
+ * split across STREAM frames is never recognised as WebTransport (the type
+ * is decoded from the offset-0 frame alone, srvloop_sf_is_wt_signalled /
+ * sf_is_wt_uni_typed). So one header byte, RESET_STREAM_AT, the rest of the
+ * header gives the app no stream and no reset -- and leaves nothing behind:
+ * no stream slot, no request slot, the connection open. */
+static void test_srvrun_wt_reset_stream_at_inside_split_header(void) {
+  static const struct {
+    u8 id, sig;
+  } rows[] = {{4, 0x41}, {14, 0x54}};
+  for (usz i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+    u8           rsa[13], hdr[] = {0x40, rows[i].sig, 0x00};
+    srvrun_conn* c = wts_reset_fixture();
+    wts_stream_at(c, rows[i].id, 0, hdr, 1);
+    sr_sl_step(c, rsa, wts_rsa(rows[i].id, rsa));
+    wts_stream_at(c, rows[i].id, 1, hdr + 1, 2);
+    CHECK(g_wts_resets == 0);
+    CHECK(c->l.wt_streams[0].in_use == 0);
+    CHECK(c->l.wt_uni_streams[0].in_use == 0);
+    CHECK(srvloop_stream_slot_find(&c->l, rows[i].id) < 0);
+    CHECK(c->l.strays.n == 0);
+    CHECK(c->closing == 0);
+    CHECK(c->wt_active == 1);
+  }
+}
+
+/* 4.4: the header split after its type (0x40 0x41 / 0x40 0x54, then the
+ * session id), with RESET_STREAM_AT in between: the session id completes
+ * the header, the app gets the reset once, and no slot lingers. */
+static void test_srvrun_wt_reset_stream_at_between_type_and_session(void) {
+  static const struct {
+    u8 id, sig;
+  } rows[] = {{4, 0x41}, {14, 0x54}};
+  for (usz i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+    u8           rsa[13], hdr[] = {0x40, rows[i].sig, 0x00};
+    srvrun_conn* c = wts_reset_fixture();
+    wts_stream_at(c, rows[i].id, 0, hdr, 2);
+    sr_sl_step(c, rsa, wts_rsa(rows[i].id, rsa));
+    wts_stream_at(c, rows[i].id, 2, hdr + 2, 1);
+    wts_check_one_reset(c, rows[i].id, 1);
+  }
+}
+
+/* RFC 9000 3.2: a plain RESET_STREAM ahead of a reordered stream header
+ * (client uni 14) ends the slot the late header opens, with its code. */
+static void test_srvrun_wt_reset_stream_before_header_ends_slot(void) {
+  static const u8 hdr[] = {0x40, 0x54, 0x00};
+  u8              rst[12];
+  srvrun_conn*    c = wts_reset_fixture();
+  sr_sl_step(c, rst, wts_rst(14, 3, rst));
+  CHECK(g_wts_resets == 0);
+  wts_stream(c, 14, hdr, sizeof hdr);
+  wts_check_one_reset(c, 14, 1);
+}
+
+/* The same on raw QUIC (no stream header): a RESET_STREAM ahead of the
+ * stream's first byte ends the slot that byte opens. */
+static void test_srvrun_raw_reset_stream_before_data_ends_slot(void) {
+  static const u8 b[] = {'x'};
+  u8              rst[12];
+  srvrun_conn*    c           = sr_sl_fixture();
+  g_sl_cfg.wt_on_stream_reset = wts_on_reset;
+  g_wts_resets                = 0;
+  c->s.sdrv.alpn              = SALPN_RAW;
+  sr_sl_step(c, rst, wts_rst(2, 1, rst));
+  CHECK(g_wts_resets == 0);
+  wts_stream(c, 2, b, sizeof b);
+  CHECK(g_wts_resets == 1);
+  CHECK(g_wts_reset_id == 2);
+  CHECK(c->l.wt_uni_streams[0].in_use == 0);
+  CHECK(c->closing == 0);
+}
+
+/* RFC 9000 3.2 / 4.6, draft-ietf-quic-reliable-stream-reset-11 5: an early
+ * RESET_STREAM_AT with Reliable Size 3 on client bidi 4 that turns out to
+ * be an HTTP/3 request (a HEADERS frame cut short): the request is
+ * cancelled and its stream credit returned once, as a RESET_STREAM on an
+ * open request does; a later RESET_STREAM for the stream changes nothing. */
+static void test_srvrun_early_reset_stream_at_then_request_cancels(void) {
+  static const u8 req[] = {0x01, 0x10, 0x00, 0x00};
+  u8              rsa[13], rst[12];
+  srvrun_conn*    c    = sr_sl_fixture();
+  u64             base = srvrun_stream_limit_base(&g_sl_ctx);
+  sr_sl_step(c, rsa, wts_rsa(4, rsa));
+  CHECK(c->stream_limit_advertised == 0); /* nothing granted yet */
+  wts_stream(c, 4, req, sizeof req);
+  CHECK(c->stream_limit_advertised == base + 1);
+  CHECK(srvloop_stream_slot_find(&c->l, 4) < 0);
+  CHECK(g_sr_wt_handler_calls == 0);
+  CHECK(wts_held(c, 4) == 0);
+  sr_sl_step(c, rst, wts_rst(4, 94, rst));
+  CHECK(c->stream_limit_advertised == base + 1);
+  CHECK(c->closing == 0);
 }
 
 /* 4.4: the reset can overtake the stream header it promises (Reliable
@@ -494,6 +697,13 @@ void test_srvrun_wtsess(void) {
   test_srvrun_wt_reset_stream_at_delivers_reset();
   test_srvrun_wt_reset_stream_at_before_header_delivers_reset();
   test_srvrun_wt_reset_stream_at_with_header_delivers_once();
+  test_srvrun_wt_reset_stream_at_survives_table_churn();
+  test_srvrun_wt_reset_stream_at_held_overflow();
+  test_srvrun_wt_reset_stream_at_inside_split_header();
+  test_srvrun_wt_reset_stream_at_between_type_and_session();
+  test_srvrun_wt_reset_stream_before_header_ends_slot();
+  test_srvrun_raw_reset_stream_before_data_ends_slot();
+  test_srvrun_early_reset_stream_at_then_request_cancels();
   test_srvrun_wt_stop_sending_mapped_delivers_app_error_code();
   test_srvrun_wt_stop_sending_unmapped_delivers_no_app_error_code();
   test_srvrun_wt_reset_stream_at_unmapped_delivers_no_app_error_code();
