@@ -249,10 +249,15 @@
     `test_srvrun_wt_reset_stream_at_covers_header`
   - test: `tests/app/srvrun_wtflow_test.c` —
     `test_srvrun_wt_reset_stream_at_fallbacks`
+  - test: `tests/app/srvrun_wtflow_test.c` —
+    `test_srvrun_wt_reset_stream_at_matches_peer_bytes`(送る
+    RESET_STREAM_AT が、同じコード・Final Size・Reliable Size の aiomoqt
+    のフレームと、ストリーム ID を除いてバイト単位で一致する)
   - test: `tests/tls/sdrv_test.c` —
     `test_sdrv_recv_client_hello_reset_stream_at`
   - evidence: リセットの API(`wired_server_wt_stream_reset`)はオフセットを受け取らないので、Reliable Size は常に WebTransport ヘッダーの長さです。RESET_STREAM_AT は reset_stream_at トランスポートパラメーターを広告した相手にだけ送り(draft-ietf-quic-reliable-stream-reset-11 §3。ネゴシエートしていない 0x24 を送ると Chrome の接続が切れます)、それ以外には RESET_STREAM を送ります(`test_srvrun_wt_abort_frames_match_stream_type`)。ヘッダーのバイトは STREAM フレームとして同じ保持中のパケットに載るので、送信スロットを解放したあとも ACK されるまで再送されます。クライアントが開始したストリームでは、サーバー側の半分にヘッダーがないので、RESET_STREAM でリセットします(Reliable Size 0 と同等。draft-ietf-quic-reliable-stream-reset-11 §5)。STOP_SENDING への応答でも Reliable Size は WebTransport ヘッダーの長さのままにします。draft-ietf-quic-reliable-stream-reset-11 §5.4 の 0 にする規定は SHOULD で、この仕様の §4.4 はヘッダーを届けることを MUST とするためです。
-  - gap: WebTransport ストリームのリセットに reliable offset を渡す API はありません。
+  - evidence: 送る Reliable Size は、実際に送ったバイト数を超えません。フロー制御でヘッダーを送りきれていないストリームをリセットすると、Reliable Size はヘッダーより短くなり、1 バイトも送っていなければ RESET_STREAM になります(`test_srvrun_wt_reset_stream_at_fallbacks`)。相手はそのストリームをセッションに結びつけられません。draft-ietf-quic-reliable-stream-reset-11 §4 は、クレジットが足りるまで RESET_STREAM_AT を遅らせることを認めていますが、この SDK は遅らせません。
+  - gap: アプリケーションが渡すオフセットは常に 0 です(API がないため。「対象外」の §4.4 を参照)。-17 を話す相手がこのサーバーの RESET_STREAM_AT を受け取った記録はありません。ngtcp2 から取り込んだのは SETTINGS だけです(`tests/app/wt17_peer_golden.h`)。
 - [x] WT17-039 (§4.4) WT_APPLICATION_ERROR の範囲のエラーコードを持つ RESET_STREAM、RESET_STREAM_AT または STOP_SENDING フレームを受け取ったとき、サーバーはそのエラーコードをアプリケーションへ変えずに渡さなければならない。
   - test: `tests/app/srvrun_test.c` —
     `test_srvrun_wt_reset_mapped_delivers_app_error_code`
@@ -260,9 +265,16 @@
     `test_srvrun_wt_reset_stream_at_delivers_reset`(相手の
     RESET_STREAM_AT もリセットとして扱う。フレームは aiomoqt から取り込んだもの)
   - test: `tests/app/srvrun_wtsess_test.c` —
+    `test_srvrun_wt_reset_stream_at_before_header_delivers_reset`
+    (ヘッダーより先に届いた RESET_STREAM_AT を、ヘッダーがセッションを
+    示した時点でアプリケーションへ渡す。双方向と単方向)
+  - test: `tests/app/srvrun_wtsess_test.c` —
+    `test_srvrun_wt_reset_stream_at_with_header_delivers_once`
+  - test: `tests/app/srvrun_wtsess_test.c` —
     `test_srvrun_wt_stop_sending_mapped_delivers_app_error_code`
   - evidence: STOP_SENDING のテストと、範囲外のコードを持つ RESET_STREAM_AT のテスト(WT17-040)のフレームは、§4.4 の対応付けの式から手で組み立てたものです。相手の実装から取り込んだものではありません。
   - evidence: エラーコードを変えるリセットは STREAM_STATE_ERROR で、最終サイズを変えるリセットは FINAL_SIZE_ERROR で接続を閉じます(draft-ietf-quic-reliable-stream-reset-11 §5.2。`test_srvloop_rxacct_reset_code_change_is_stream_state_error` と `test_srvloop_rxacct_reset_at_fixes_final_size`)。RESET_STREAM と RESET_STREAM_AT の Final Size は接続単位のフロー制御に計上し、そのストリームに広告した上限とも比べます。どちらかを超えると FLOW_CONTROL_ERROR で接続を閉じます(draft-ietf-quic-reliable-stream-reset-11 §4。`test_srvrun_rfc9000_uni_stream_limit_closes`)。
+  - gap: ヘッダーより先に届くリセットのテストは、aiomoqt のフレームを使って順序を手で組み立てたものです。相手の実装がその順序で送った記録はありません。Reliable Size がヘッダーより大きい RESET_STREAM_AT を受け取った場合、まだ届いていない Reliable Size 未満のアプリケーションデータは、リセットを先に処理するので渡しません(dispatch_queue.c の `srvloop_reset_at_frame` の shortcut)。
 - [x] WT17-040 (§4.4) WT_APPLICATION_ERROR の範囲外のエラーコードを持つ RESET_STREAM、RESET_STREAM_AT または STOP_SENDING フレームを受け取った場合、実装はそれをアプリケーションのエラーコードのないストリームのリセットとしてアプリケーションへ渡すべきである。
   - test: `tests/app/srvrun_test.c` —
     `test_srvrun_wt_reset_unmapped_delivers_no_app_error_code`
@@ -661,12 +673,14 @@
 - (§2.1.2) draft-ietf-webtrans-http2 が定義する、カプセルを使って 1 本のストリームの上で WebTransport を運ぶプロトコル("webtransport" HTTP/2 アップグレードトークンの変種)と、この文書のプロトコルを優先する SHOULD。この文書のネイティブなストリームへの対応付けとは別のプロトコルであり、HTTP/3 専用というこの SDK の範囲の外です。
 - (§3.1) クライアントの義務: 1 より大きい SETTINGS_WT_ENABLED を H3_SETTINGS_ERROR として扱うこと、サーバーの設定より前にセッションを試みないこと、サポートする各ドラフト版とこの文書の版の SETTINGS_WT_ENABLED を送ること、サーバーの要件が満たされないときにセッションを確立しないこと、任意の WT_REQUIREMENTS_NOT_MET でのクローズ。クライアントの動作です。
 - (§3.2) ブラウザーのクライアントが Origin を送る義務、3xx のリダイレクトに自動で従わないこと、前の接続から保持したこの文書の設定の値を捨てること。クライアントの動作です。
-- (§3.2) サーバーが、前に送った設定の値と比べずに 0-RTT を受け入れること。任意(MAY)の緩和です。-16 のクライアントにも同じ規則を当てるため、使いません。
+- (§3.2) サーバーが、前に送った設定の値と比べずに 0-RTT を受け入れること。任意の緩和("A server can therefore accept 0-RTT regardless of ...")で、サーバーへの MUST はありません。この SDK は使わず、-16 の規則(WTH3-019。下げていれば 0-RTT を断る)を -17 のクライアントにも当てます。0-RTT を断るのはいつでも許されます。この文書の設定の値はコンパイル時の定数なので、WebTransport を広告し続けるかぎり、2 つの規則の結果は同じです(`tests/app/h3settings_control_settings_test.c` の `test_h3settings_zerortt_remembered_ok`)。
+- (§3.2) 0-RTT で届いた拡張 CONNECT を断ること。0-RTT でセッションを始めないのはクライアントの義務で、サーバーへの要件はありません。0-RTT は既定で無効(`wired_srvboot_id.early_data`)です。有効にしたサーバーは、0-RTT で届いたかどうかでリクエストを分けないので、0-RTT の CONNECT もほかのリクエストと同じように処理します。
 - (§3.3) アプリケーションプロトコルのネゴシエーションを必須とするサーバーが、適切な WT-Available-Protocols のない、または不正な形式の WT-Available-Protocols を持つリクエストを拒否すること。この SDK が提供しない任意(MAY)の厳格モードです。ネゴシエーションはオプトインで、拒否はしません。
 - (§3.3) クライアント側での WT-Available-Protocols ヘッダーの組み立てと、不正な WT-Protocol のレスポンスに対する WT_ALPN_ERROR でのセッションのクローズ。クライアントの動作です。
 - (§3.4) 同じ接続上のほかのセッションやリクエストと比べて WebTransport セッションの優先度を決めるときの、エンドポイント間のやり取りに関する懸念。定性的な指針であり、直接テストできるサーバーの動作ではありません。
 - (§4.1) "Pooling" トランスポートプロパティーで、本当のプーリングのサポートの代わりにクォータのヘッダーを使う方法。任意(MAY)の補足であり、この SDK では、すでに確かめているセッション数の上限の動作(WT17-052/054/055)とは別のコード経路として実装していません。
 - (§4.3) クライアントが開く双方向ストリームで 0x41 のシグナルを送るクライアントの義務。クライアントの動作です(サーバーの認識は WT17-034)。
+- (§4.4) アプリケーションが Reliable Size にヘッダーより後ろのオフセットを足す API(draft-ietf-webtrans-overview-14 §4.3 の "abort send side" のオフセット)。§4.4 が求めるのは「ヘッダーのサイズに、アプリケーションが渡したオフセットを足す」ことで、オフセットを渡す手段そのものは MUST ではありません。overview は "The sender can indicate an offset"、省略時は 0 としています。`wired_server_wt_stream_reset` はオフセットを受け取らないので、常に 0 です(WT17-038)。
 - (§4.4) 中継者が RESET_STREAM、RESET_STREAM_AT、STOP_SENDING を同じフレーム型とエラーコードで転送することと、RESET_STREAM_AT を転送するときに WebTransport ヘッダーより後ろの Reliable Size を保つこと。中継者の動作です。
 - (§4.6) クライアントが CONNECT を送る前にサーバーの SETTINGS を待つこと。クライアントの動作です(サーバー側の保留は WT17-009)。
 - (§4.7) GOAWAY を受け取ったクライアントが、新しいセッションのために新しい接続を開くこと。クライアントの動作です。

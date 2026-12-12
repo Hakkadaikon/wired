@@ -85,6 +85,7 @@ static void srvrun_offer_wt_uni_slot(
   slot->offered         = 1;
   slot->wt_session_slot = sidx;
   srvrun_wtfc_offer(cfg, c, sidx, 0);
+  srvrun_wt_replay_reset(c, slot->stream_id);
 }
 
 /* A reassembled-but-not-yet-associated uni slot, mirroring

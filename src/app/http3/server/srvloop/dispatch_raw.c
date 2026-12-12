@@ -1,6 +1,8 @@
 #include "app/http3/server/srvloop/dispatch_impl.h"
 
-static void reset_request_stream(wired_srvloop* l, u64 id, u64 code);
+static void reset_slotless(wired_srvloop* l, u64 id, int owed);
+static void reset_request_stream(
+    wired_srvloop* l, const reset_stream_frame* rs, int owed);
 static void reset_request_streams(wired_srvloop* l, wired_span payload);
 static int  dispatch_resets_due(
     const wired_srvloop_dispatch_ctx* ctx, u32 kinds);
@@ -32,14 +34,30 @@ static int dispatch_raw(
  * none yet, the stream is cancelled if anything could be referenced and marked
  * closed either way, so its late data never opens a request, and its stream
  * credit is owed back (4.6) -- once, since a closed stream returns above. */
-static void reset_request_stream(wired_srvloop* l, u64 id, u64 code) {
+static void reset_request_stream(
+    wired_srvloop* l, const reset_stream_frame* rs, int owed) {
   int i;
-  if (!srvloop_qdec_stream_open(l, id)) {
+  if (!srvloop_qdec_stream_open(l, rs->stream_id)) {
     return;
   }
-  i = srvloop_qdec_slot_find(l, id);
+  i = srvloop_qdec_slot_find(l, rs->stream_id);
   if (i >= 0) {
-    srvloop_reset_cancel_slot(l, i, code);
+    srvloop_reset_cancel_slot(l, i, rs->error_code);
+    return;
+  }
+  reset_slotless(l, rs->stream_id, owed);
+}
+
+/* The slotless half of reset_request_stream. owed
+ * (srvloop_reset_owes_data): the bytes below Reliable Size still arrive,
+ * and on a WebTransport stream they are the header naming its session
+ * (draft-ietf-webtrans-http3-17 4.4) -- the stream stays open for them, and
+ * srvrun replays the reset once that header is in (srvrun_wt_replay_reset).
+ * shortcut: owed bytes that open a request instead leave it waiting like any
+ * unfinished request; cancel it from rxacct's reset record if a peer ever
+ * resets a request stream this way. */
+static void reset_slotless(wired_srvloop* l, u64 id, int owed) {
+  if (owed) {
     return;
   }
   srvloop_qdec_cancel_id(l, id);
@@ -55,9 +73,9 @@ static void reset_request_streams(wired_srvloop* l, wired_span payload) {
   reset_stream_frame rs;
   framewalk_init(&it, payload.p, payload.n);
   while (framewalk_next(&it, &fr)) {
-    if (srvloop_wt_reset_frame(
-            fr.type, wired_span_of(fr.start, fr.remaining), &rs)) {
-      reset_request_stream(l, rs.stream_id, rs.error_code);
+    wired_span f = wired_span_of(fr.start, fr.remaining);
+    if (srvloop_wt_reset_frame(fr.type, f, &rs)) {
+      reset_request_stream(l, &rs, srvloop_reset_owes_data(fr.type, f));
     }
   }
 }

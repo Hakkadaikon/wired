@@ -126,6 +126,7 @@ int srvloop_gather_req_priupdate(wired_srvloop* l, const u8* payload, usz len);
 int srvloop_gather_rx_datagrams(wired_srvloop* l, const u8* payload, usz len);
 int srvloop_reset_stream_id(u64 type, wired_span frame, u64* stream_id_out);
 int srvloop_wt_reset_frame(u64 type, wired_span frame, reset_stream_frame* out);
+int srvloop_reset_owes_data(u64 type, wired_span frame);
 int srvloop_wt_stop_frame(u64 type, wired_span frame, stop_sending_frame* out);
 void srvloop_gather_one_wt_reset(wired_srvloop* l, u64 type, wired_span frame);
 void srvloop_gather_one_stream_close(

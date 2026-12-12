@@ -23,7 +23,12 @@
  * - WT_MAX_STREAM_DATA / WT_STREAM_DATA_BLOCKED (5.4): close the session.
  * - after the peer's WT_CLOSE_SESSION (6): more bytes in the same frame, or
  *   in a later one, reset the CONNECT stream with H3_MESSAGE_ERROR; a bare
- *   FIN at the capsule's end does not. */
+ *   FIN at the capsule's end does not.
+ * - RESET_STREAM_AT ahead of the stream header (4.4, draft-17 wording; the
+ *   frame is aiomoqt's capture): nothing reaches the app until the header
+ *   names the session, then one reset with the code, and the slot is freed
+ *   (client bidi and client uni); a resent copy adds nothing; header and
+ *   reset in one packet are one reset, queued once. */
 
 #define WTS_NONE (~(u64)0)
 
@@ -386,6 +391,68 @@ static void test_srvrun_wt_reset_stream_at_delivers_reset(void) {
   CHECK(c->closing == 0);
 }
 
+/* aiomoqt's RESET_STREAM_AT (above) on stream id: code 0x52e4a40fa8dc
+ * (WT code 1), final size 94, reliable size 3 -- only the id byte differs
+ * for the uni row. */
+static usz wts_rsa(u8 id, u8* out) {
+  static const u8 rsa[] = {0x24, 0x04, 0xc0, 0x00, 0x52, 0xe4, 0xa4,
+                           0x0f, 0xa8, 0xdc, 0x40, 0x5e, 0x03};
+  bytes_memcpy(out, rsa, sizeof rsa);
+  out[1] = id;
+  return sizeof rsa;
+}
+
+/* 4.4: the reset can overtake the stream header it promises (Reliable
+ * Size 3 = the header, which the peer resends until ACKed,
+ * draft-ietf-quic-reliable-stream-reset-11 5): once the header names the
+ * session, the app gets the reset and its code, and the stream slot is
+ * freed. Rows: client bidi 4 (signal 0x41), client uni 14 (type 0x54). */
+static void test_srvrun_wt_reset_stream_at_before_header_delivers_reset(void) {
+  static const struct {
+    u8 id, sig;
+  } rows[] = {{4, 0x41}, {14, 0x54}};
+  for (usz i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+    u8           rsa[13], hdr[] = {0x40, rows[i].sig, 0x00};
+    srvrun_conn* c              = sr_sl_fixture();
+    g_sl_cfg.wt_on_stream_reset = wts_on_reset;
+    g_wts_resets                = 0;
+    g_wts_reset_id              = 0;
+    g_wts_reset_code            = 0;
+    wts_connect(c, 0, "https", "webtransport", 0, 0);
+    sr_sl_step(c, rsa, wts_rsa(rows[i].id, rsa));
+    CHECK(g_wts_resets == 0); /* no session known for the stream yet */
+    wts_stream(c, rows[i].id, hdr, sizeof hdr);
+    CHECK(g_wts_resets == 1);
+    CHECK(g_wts_reset_id == rows[i].id);
+    CHECK(g_wts_reset_mapped == 1 && g_wts_reset_code == 1);
+    CHECK(c->l.wt_streams[0].in_use == 0);
+    CHECK(c->l.wt_uni_streams[0].in_use == 0);
+    CHECK(c->closing == 0);
+    CHECK(c->wt_active == 1);
+    sr_sl_step(c, rsa, wts_rsa(rows[i].id, rsa)); /* a resent copy */
+    CHECK(g_wts_resets == 1);
+  }
+}
+
+/* 4.4: header and reset in ONE packet reach the app as one reset. */
+static void test_srvrun_wt_reset_stream_at_with_header_delivers_once(void) {
+  static const u8 hdr[] = {0x40, 0x41, 0x00};
+  u8              pl[64];
+  wired_obuf      sob         = obuf_of(pl, sizeof pl);
+  stream_frame    sf          = {4, 0, sizeof hdr, hdr, 0};
+  srvrun_conn*    c           = sr_sl_fixture();
+  g_sl_cfg.wt_on_stream_reset = wts_on_reset;
+  g_wts_resets                = 0;
+  wts_connect(c, 0, "https", "webtransport", 0, 0);
+  CHECK(appdata_stream_frame(&sf, &sob) == 1);
+  sob.len += wts_rsa(4, pl + sob.len);
+  sr_sl_step(c, pl, sob.len);
+  CHECK(c->l.peer_reset_n == 1); /* not queued a second time */
+  CHECK(g_wts_resets == 1);
+  CHECK(g_wts_reset_id == 4);
+  CHECK(c->l.wt_streams[0].in_use == 0);
+}
+
 /* 4.4: STOP_SENDING carries the WT code like RESET_STREAM and reaches the
  * app through wt_on_stream_reset. It frees the whole bidi slot (existing
  * behaviour, out of scope), so only delivery and the open session are
@@ -425,6 +492,8 @@ static void test_srvrun_wt_reset_stream_at_unmapped_delivers_no_app_error_code(
 
 void test_srvrun_wtsess(void) {
   test_srvrun_wt_reset_stream_at_delivers_reset();
+  test_srvrun_wt_reset_stream_at_before_header_delivers_reset();
+  test_srvrun_wt_reset_stream_at_with_header_delivers_once();
   test_srvrun_wt_stop_sending_mapped_delivers_app_error_code();
   test_srvrun_wt_stop_sending_unmapped_delivers_no_app_error_code();
   test_srvrun_wt_reset_stream_at_unmapped_delivers_no_app_error_code();

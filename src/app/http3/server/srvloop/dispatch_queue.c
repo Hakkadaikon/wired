@@ -188,10 +188,11 @@ int srvloop_reset_stream_id(u64 type, wired_span frame, u64* stream_id_out) {
 }
 
 /* draft-ietf-quic-reliable-stream-reset-11 4: RESET_STREAM_AT's leading
- * fields as a reset_stream_frame. shortcut: the reset is acted on at once,
- * so bytes below Reliable Size still in flight are dropped; WT peers set it
- * to the stream header (draft-ietf-webtrans-http3-16 4.4), which a slot only
- * exists after. Hold the reset until Reliable Size arrives if a peer ever
+ * fields as a reset_stream_frame. A reset ahead of the WT stream header it
+ * covers (draft-ietf-webtrans-http3-17 4.4) is replayed once that header is
+ * in (srvrun_wt_replay_reset). shortcut: with a slot the reset is acted on
+ * at once, so application bytes below Reliable Size still in flight are
+ * dropped; hold the reset until Reliable Size arrives if a peer ever
  * reliably resets application data. */
 static int srvloop_reset_at_frame(wired_span frame, reset_stream_frame* out) {
   reset_stream_at_frame f;
@@ -200,6 +201,16 @@ static int srvloop_reset_at_frame(wired_span frame, reset_stream_frame* out) {
   }
   *out = (reset_stream_frame){f.stream_id, f.error_code, f.final_size};
   return 1;
+}
+
+/* draft-ietf-quic-reliable-stream-reset-11 5: 1 if frame is a
+ * RESET_STREAM_AT with a Reliable Size above 0 -- the peer still owes (and
+ * resends) the stream's bytes below it. */
+int srvloop_reset_owes_data(u64 type, wired_span frame) {
+  reset_stream_at_frame f;
+  return frame_classify(type) == FK_RESET_STREAM_AT &&
+         reset_stream_at_decode(frame.p, frame.n, &f) != 0 &&
+         f.reliable_size > 0;
 }
 
 /* RFC 9000 19.4: 1 if frame is a RESET_STREAM (or a RESET_STREAM_AT, the

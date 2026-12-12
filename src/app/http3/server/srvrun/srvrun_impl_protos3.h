@@ -79,5 +79,6 @@ int srvrun_take_slice(
     srvrun_conn* c, wired_sendsess* s, wired_sendq_slice* out);
 int srvrun_seal_send_slice(
     const srvrun_step_ctx* ctx, srvrun_conn* c, wired_span pl, u64 pn, usz al);
+void srvrun_wt_replay_reset(srvrun_conn* c, u64 stream_id);
 
 #endif

@@ -13,6 +13,7 @@ static void rxacct_retire(wired_srvloop* l, int i);
 static int  rxacct_room(wired_srvloop* l);
 static int  rxacct_claim(wired_srvloop* l, u64 id);
 static int  rxacct_find_or_claim(wired_srvloop* l, u64 id);
+static void rxacct_requeue(wired_srvloop* l, u64 id, u64 code);
 
 void srvloop_rxacct_reset(wired_srvloop* l) {
   for (usz i = 0; i < WIRED_SRVLOOP_RXACCT_CAP; i++) {
@@ -140,4 +141,23 @@ u64 wired_srvloop_rx_extent(const wired_srvloop* l, u64 stream_id) {
   }
   /* final_size stays 0 until known (finalsize_init) */
   return u64_max(l->rxacct[i].fs.highest, l->rxacct[i].fs.final_size);
+}
+
+/* One RESET_STREAM entry at the tail of l->peer_resets, as dispatch_max.c's
+ * push_peer_reset queues a received one (not counted as a peer frame). */
+static void rxacct_requeue(wired_srvloop* l, u64 id, u64 code) {
+  if (l->peer_reset_n < WIRED_SRVLOOP_RESET_Q) {
+    l->peer_resets[l->peer_reset_n] = (wired_srvloop_reset){id, code, 0};
+  }
+  l->peer_reset_n++;
+}
+
+/* shortcut: an entry retired by a full table (rxacct_room) has forgotten
+ * its code and nothing is queued; keep the code in the closed window if
+ * that ever loses a reset in practice. */
+void wired_srvloop_replay_peer_reset(wired_srvloop* l, u64 stream_id) {
+  int i = rxacct_find(l, stream_id);
+  if (i >= 0 && l->rxacct[i].reset_seen) {
+    rxacct_requeue(l, stream_id, l->rxacct[i].reset_code);
+  }
 }

@@ -26,6 +26,15 @@ int wired_srvloop_rx_final_known(const wired_srvloop* l, u64 stream_id);
  * @return that offset, 0 when the stream has no accounting entry. */
 u64 wired_srvloop_rx_extent(const wired_srvloop* l, u64 stream_id);
 
+/** draft-ietf-quic-reliable-stream-reset-11 5.3: queue stream_id's earlier
+ * RESET_STREAM / RESET_STREAM_AT (its recorded error code) on peer_resets
+ * again, for a caller that could not act on it when it arrived because the
+ * bytes below its Reliable Size were still on their way. Nothing is queued
+ * for a stream that was never reset.
+ * @param l the loop
+ * @param stream_id the stream whose reset to queue again */
+void wired_srvloop_replay_peer_reset(wired_srvloop* l, u64 stream_id);
+
 /** RFC 9000 4.1 / 19.10: record that a MAX_STREAM_DATA of value is being
  * sent for stream_id, so the receive accounting bounds the stream by the
  * largest value sent instead of its initial_max_stream_data_*.

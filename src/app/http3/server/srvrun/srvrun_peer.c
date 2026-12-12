@@ -158,6 +158,17 @@ int srvrun_peer_reset_seen(const srvrun_conn* c, u64 stream_id) {
       &c->peer_reset_seen[stream_id & 3], stream_id);
 }
 
+/* draft-ietf-webtrans-http3-17 4.4: a reset can overtake the stream header
+ * its Reliable Size covers. No session was known for it then; now that
+ * stream_id's slot is offered, a reset from an earlier step
+ * (srvrun_peer_reset_seen) is queued again, so this step delivers it after
+ * the slot's bytes (srvrun_deliver_wt_reset_if_owned). */
+void srvrun_wt_replay_reset(srvrun_conn* c, u64 stream_id) {
+  if (srvrun_peer_reset_seen(c, stream_id)) {
+    wired_srvloop_replay_peer_reset(&c->l, stream_id);
+  }
+}
+
 void srvrun_deliver_wt_reset_if_owned(const srvrun_cfg* cfg, srvrun_conn* c) {
   usz n = srvrun_peer_resets_stored(c);
   for (usz i = 0; i < n; i++) {

@@ -19,7 +19,8 @@
  *   (Reliable Size = header length) on the kept (resent) packet, both on
  *   the app-latched path and the session-teardown path; without the TP, or
  *   on a client-opened stream (no header on our half), plain RESET_STREAM;
- *   Reliable Size never exceeds the bytes sent.
+ *   Reliable Size never exceeds the bytes sent; the frame equals aiomoqt's
+ *   captured RESET_STREAM_AT byte for byte (same code and sizes).
  * - shutdown close: a live WT session gets WT_CLOSE_SESSION + FIN on its
  *   CONNECT stream and no CONNECTION_CLOSE yet; the wait holds until the
  *   peer FINs (or resets) that CONNECT stream; raw / closing / sessionless
@@ -232,6 +233,33 @@ static void test_srvrun_wt_reset_stream_at_covers_header(void) {
   c  = wtf_sent_uni(&f, &ob, 1);
   srvrun_send_wt_busy_reset(&g_wtf_cfg, c, 15, WTERR_SESSION_GONE);
   wtf_check_reset_at(wtf_kept_last(c), WTERR_SESSION_GONE);
+}
+
+/* 4.4: the reset this server sends is, byte for byte, the RESET_STREAM_AT
+ * aiomoqt sent for the same code, Final Size and Reliable Size
+ * (srvrun_wtsess_test.c's capture: WT code 1 = 0x52e4a40fa8dc, final 94,
+ * reliable 3 = the stream header), bar the stream id (15 here, 4 there). */
+static void test_srvrun_wt_reset_stream_at_matches_peer_bytes(void) {
+  static const u8   peer[]  = {0x24, 0x0f, 0xc0, 0x00, 0x52, 0xe4, 0xa4,
+                               0x0f, 0xa8, 0xdc, 0x40, 0x5e, 0x03};
+  static const u8   pay[94] = {0x40, 0x54, 0x04};
+  struct lp_fix     f;
+  u8                obuf[1024], o[1500];
+  wired_obuf        ob  = {obuf, sizeof obuf, 0};
+  wired_obuf        out = obuf_of(o, sizeof o);
+  srvrun_conn*      c   = sr_wtsend_fixture(&f, &ob);
+  const srvrun_rst* e;
+  c->s.sdrv.peer_reset_stream_at = 1;
+  CHECK(
+      wired_server_wt_open_uni_stream(&c->wt, wired_span_of(pay, sizeof pay)) ==
+      15);
+  sr_prio_pump();
+  CHECK(srvrun_wtsend_final_size(c, 15) == sizeof pay);
+  CHECK(wired_server_wt_stream_reset(&c->wt, 15, 1) == 1);
+  CHECK(srvrun_seal_wt_stream_reset(c, 0, &out) == 1);
+  e = wtf_kept_last(c);
+  CHECK(e != 0 && e->pln > sizeof peer);
+  CHECK(e && ct_diffn(e->pl + e->pln - sizeof peer, peer, sizeof peer) == 0);
 }
 
 /* Without the peer's reset_stream_at TP: RESET_STREAM (0x04), never 0x24;
@@ -620,6 +648,7 @@ void test_srvrun_wtflow(void) {
   test_srvrun_wt_shutdown_wait_ends_on_reset_or_closing();
   g_wtf_cfg = sr_wt_send_cfg();
   test_srvrun_wt_reset_stream_at_covers_header();
+  test_srvrun_wt_reset_stream_at_matches_peer_bytes();
   test_srvrun_wt_reset_stream_at_fallbacks();
   test_srvrun_wt_data_limited_send_emits_data_blocked_once();
   test_srvrun_wt_exporter_matches_tls_exporter();
