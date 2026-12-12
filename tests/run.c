@@ -736,6 +736,7 @@
 #include "app/http3/server/srvrun/srvrun_wtfc.c"
 #include "app/http3/server/srvrun/srvrun_wtfc_grant.c"
 #include "app/http3/server/srvrun/srvrun_wtfc_pend.c"
+#include "app/http3/server/srvrun/srvrun_wt_defer.c"
 #include "app/http3/server/srvrun/srvrun_wtsend.c"
 #include "app/http3/server/srvrun/httpx.c"
 #include "app/http3/server/staticfile/staticfile.c"
