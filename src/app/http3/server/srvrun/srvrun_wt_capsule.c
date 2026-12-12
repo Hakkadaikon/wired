@@ -151,13 +151,20 @@ int srvrun_wt_rx_walk(
 }
 
 /* RESET_STREAM + STOP_SENDING carrying code on session slot sidx's own
- * CONNECT stream, final size every byte already sent on it (RFC 9000 4.5:
- * wt_connect_sent_len), kept until ACKed. The session itself is untouched. */
+ * CONNECT stream, kept until ACKed. The session itself is untouched. Final
+ * size is every byte actually sent (RFC 9000 4.5): a capsule slot's unsent
+ * bytes are dropped with the slot, whose sent bytes then count against
+ * conn credit (srvrun_wtsend_release); with no slot, wt_connect_sent_len. */
 void srvrun_reset_connect_stream_code(
     const srvrun_cfg* cfg, srvrun_conn* c, int sidx, u64 code) {
-  srvrun_reset_stream_final(
-      cfg, c, srvrun_wt_slot(c, sidx)->connect_stream_id,
-      c->wt_connect_sent_len[sidx], code);
+  u64            id    = srvrun_wt_slot(c, sidx)->connect_stream_id;
+  srvrun_wtsend* w     = srvrun_wtsend_find(c, id);
+  u64            final = c->wt_connect_sent_len[sidx];
+  if (w) {
+    final = srvrun_sess_consumed(&w->sess);
+    srvrun_wtsend_release(c, id);
+  }
+  srvrun_reset_stream_final(cfg, c, id, final, code);
 }
 
 /* RESET_STREAM (final size final) + STOP_SENDING carrying code on CONNECT

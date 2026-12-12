@@ -54,13 +54,14 @@ void srvrun_note_app_limited(const srvrun_step_ctx* ctx, srvrun_conn* c) {
 }
 
 /* Sum of consumed (taken-from-sendq) stream bytes across every WT send
- * slot, plus every freed slot's final size (acct_retired) -- the wtsend
- * side of srvrun_conn_consumed_bytes' fan-out. */
+ * slot, plus acct_retired -- the final size of every freed slot that sent,
+ * response slots included, added once here -- the wtsend side of
+ * srvrun_conn_consumed_bytes' fan-out. */
 static usz srvrun_wtsend_consumed_bytes(const srvrun_conn* c) {
   usz total = c->acct_retired;
   for (usz i = 0; i < SRVRUN_WT_SEND_SLOTS; i++) {
     if (c->wtsend[i].in_use) {
-      total += srvrun_wtsend_own(&c->wtsend[i]);
+      total += srvrun_wtsend_own_bytes(&c->wtsend[i]);
     }
   }
   return total;
@@ -95,7 +96,7 @@ usz srvrun_sess_consumed(const wired_sendsess* sess) {
 /* The bytes w itself sent: its stream's bytes below acct_base were counted
  * by the slot that sent them (a CONNECT stream's 2xx, an earlier capsule
  * slot). */
-usz srvrun_wtsend_own(const srvrun_wtsend* w) {
+usz srvrun_wtsend_own_bytes(const srvrun_wtsend* w) {
   return srvrun_sess_consumed(&w->sess) - w->acct_base;
 }
 
@@ -117,8 +118,8 @@ static void srvrun_acct_wtsends(const srvrun_conn* c, srvrun_acct* a) {
   for (u64 b = srvrun_wtsend_maybe(c); b; b &= b - 1) {
     usz i = bits_ctz64(b);
     if (c->wtsend[i].in_use) {
-      srvrun_acct_sess(a, &c->wtsend[i].sess);
-      a->consumed -= c->wtsend[i].acct_base;
+      a->inflight += c->wtsend[i].sess.inflight_len;
+      a->consumed += srvrun_wtsend_own_bytes(&c->wtsend[i]);
     }
   }
 }

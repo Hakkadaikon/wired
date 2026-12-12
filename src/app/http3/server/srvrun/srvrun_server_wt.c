@@ -50,7 +50,7 @@ void srvrun_wtsend_release(srvrun_conn* c, u64 stream_id) {
   if (!w) {
     return;
   }
-  c->acct_retired += srvrun_wtsend_own(w); /* final size, RFC 9000 4.5 */
+  c->acct_retired += srvrun_wtsend_own_bytes(w); /* final size, RFC 9000 4.5 */
   w->in_use = 0;
   srvrun_wt_send_done_mark(c, stream_id);
 }

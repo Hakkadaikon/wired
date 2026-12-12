@@ -32,7 +32,7 @@ usz  srvrun_inflight_bytes_all(const srvrun_conn* c);
 int  srvrun_sess_log_room(const wired_sendsess* sess);
 usz  srvrun_conn_consumed_bytes(const srvrun_conn* c);
 usz  srvrun_sess_consumed(const wired_sendsess* sess);
-usz  srvrun_wtsend_own(const srvrun_wtsend* w);
+usz  srvrun_wtsend_own_bytes(const srvrun_wtsend* w);
 void srvrun_acct_resync(srvrun_conn* c);
 int  srvrun_conn_credit_has_room(const srvrun_conn* c);
 void srvrun_note_app_limited(const srvrun_step_ctx* ctx, srvrun_conn* c);

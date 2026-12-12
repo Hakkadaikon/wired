@@ -1062,6 +1062,38 @@ static void test_srvrun_conn_credit_capsule_slot_counts_own_bytes(void) {
   CHECK(srvrun_conn_consumed_bytes(c) == c0 + 2 * n);
 }
 
+/* RFC 9000 4.5 on the CONNECT stream: a capsule stuck behind connection
+ * credit was never sent, so the reset's Final Size is what went out (here
+ * the 100 bytes before the capsule slot), the slot ends with the reset, and
+ * the server counts exactly the bytes the peer will. */
+static void test_srvrun_connect_reset_final_size_is_sent_bytes(void) {
+  struct lp_fix      f;
+  u8                 obuf[1024];
+  wired_obuf         ob     = {obuf, sizeof obuf, 0};
+  srvrun_conn*       c      = sr_wtsend_fixture(&f, &ob);
+  const u8           cap[4] = {1, 2, 3, 4};
+  reset_stream_frame rs     = {0, 0, 0};
+  const srvrun_rst*  e;
+  usz                c0;
+  c->s.sdrv.peer_initial_max_stream_data_bidi_local = 1u << 24;
+  sr_prio_pump();
+  c->wt_connect_sent_len[0] = 100;
+  srvrun_acct_resync(c);
+  c0             = c->acct_consumed;
+  c->conn_credit = c0; /* no room for another chunk */
+  CHECK(srvrun_send_wt_capsule(c, 0, wired_span_of(cap, sizeof cap), 0) == 1);
+  c->next_send_ms = 0;
+  sr_prio_pump();
+  CHECK(srvrun_wtsend_final_size(c, 4) == 100);
+  srvrun_reset_connect_stream_code(&g_wtf_cfg, c, 0, 7);
+  e = wtf_kept_last(c);
+  CHECK(e && reset_stream_decode(e->pl, e->pln, &rs) > 0);
+  CHECK(rs.stream_id == 4 && rs.final_size == 100);
+  CHECK(srvrun_wtsend_find(c, 4) == 0);
+  srvrun_acct_resync(c);
+  CHECK(c->acct_consumed == c0 + (rs.final_size - 100));
+}
+
 /* RFC 9000 4.5: a reset response's Final Size (bytes sent) stays counted
  * after its slot is freed (srvrun_resp_stop). */
 static void test_srvrun_conn_credit_keeps_reset_resp(void) {
@@ -1123,6 +1155,7 @@ void test_srvrun_wtflow(void) {
   test_srvrun_conn_credit_keeps_released_wtsend();
   test_srvrun_conn_credit_keeps_reset_resp();
   test_srvrun_conn_credit_capsule_slot_counts_own_bytes();
+  test_srvrun_connect_reset_final_size_is_sent_bytes();
   test_srvrun_wt_stop_before_header_defers();
   test_srvrun_wt_data_limited_send_emits_data_blocked_once();
   test_srvrun_wt_exporter_matches_tls_exporter();

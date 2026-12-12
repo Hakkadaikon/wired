@@ -245,7 +245,7 @@ typedef struct {
   int defer_sidx1;
   /** Stream offset this slot started at: a CONNECT-stream capsule slot
    * continues the stream (srvrun_wt_connect_sender), and the bytes below
-   * it were counted by the slot that sent them (srvrun_wtsend_own). */
+   * it were counted by the slot that sent them (srvrun_wtsend_own_bytes). */
   u64 acct_base;
 } srvrun_wtsend;
 

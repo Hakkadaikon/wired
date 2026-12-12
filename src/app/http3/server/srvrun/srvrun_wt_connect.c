@@ -110,7 +110,7 @@ void srvrun_wt_connect_sender_drop(srvrun_conn* c, int sidx) {
   srvrun_wtsend* w =
       srvrun_wtsend_find(c, srvrun_wt_slot(c, sidx)->connect_stream_id);
   if (srvrun_wt_connect_finable(w)) {
-    c->acct_retired += srvrun_wtsend_own(w);
+    c->acct_retired += srvrun_wtsend_own_bytes(w);
     w->in_use = 0;
   }
 }

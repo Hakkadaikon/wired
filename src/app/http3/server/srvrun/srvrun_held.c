@@ -124,12 +124,12 @@ static int srvrun_wtsend_reapable(const srvrun_conn* c, srvrun_wtsend* w) {
 void srvrun_reap_one_wtsend(srvrun_conn* c, srvrun_wtsend* w) {
   if (srvrun_wtsend_finished(w)) {
     srvrun_wt_send_done_mark(c, w->stream_id);
-    c->acct_retired += srvrun_wtsend_own(w);
+    c->acct_retired += srvrun_wtsend_own_bytes(w);
     w->in_use = 0;
     return;
   }
   if (srvrun_wtsend_reapable(c, w)) {
-    c->acct_retired += srvrun_wtsend_own(w);
+    c->acct_retired += srvrun_wtsend_own_bytes(w);
     w->in_use = 0;
   }
 }
