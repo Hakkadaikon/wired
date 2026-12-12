@@ -66,12 +66,13 @@ Closing an old ledger (all in one commit):
   # ledger IDs: the prefix from FORMAT.md 2.1, then exactly 3 digits
   grep -rnE '<prefix>-[0-9]{3}[a-z]?\b' src tests examples guide docs scripts fuzz
   # spec cited by name in comments (RFC 9001 5.8 style)
-  grep -rn 'RFC <old number>\b\|FIPS <old number>\b' src tests examples guide scripts fuzz
+  grep -rnE 'RFC <old number>\b|FIPS <old number>\b' src tests examples guide docs scripts fuzz
   ```
   The 3-digit anchor matters: `docs/security/vuln-ledger.md` labels rows
   `S-6125-7.1-1`, which a looser `6125-[0-9]` would count as a citation.
-  Hits in the checker's own tests and fixtures (`tests/scripts/`) are
-  sample data, not citations.
+  Hits in the old ledger itself, in history rows of
+  `docs/security/vuln-ledger.md`, and in the checker's own tests and
+  fixtures (`tests/scripts/`) are not citations.
 - If either search hits, the file stays: add
   `closed (YYYY-MM-DD), successor: <new>.md` as its first line (the one
   allowed exception to the no-forwarding-pages rule), and move name
