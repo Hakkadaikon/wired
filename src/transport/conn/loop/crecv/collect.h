@@ -33,7 +33,8 @@ typedef struct {
   usz cap;         /**< stream bytes the backing memory holds */
   usz received_to; /**< contiguous bytes available from offset 0 */
   /** Highest stream offset any placed CRYPTO frame ended at, contiguous or
-   * not (RFC 9000 19.6) -- how far the peer's stream is known to reach. */
+   * not (RFC 9000 19.6), counted from the last crecv_truncate: how far the
+   * bytes placed since then reach. */
   usz top;
   /** RFC 9000 7.5: 1 once a CRYPTO frame reached past cap -- the buffer is
    * never expanded, so the owner closes with CRYPTO_BUFFER_EXCEEDED. */
@@ -55,5 +56,13 @@ void crecv_init(crecv* s, u8* mem, usz cap);
  * @return 1, or 0 if a CRYPTO frame falls outside the buffer
  * (RFC 9000 19.6). */
 int crecv_collect(crecv* s, u8* mem, const u8* frames, usz len);
+
+/** Forget every byte placed at or past off: the stream is known up to off
+ * and nothing beyond it counts as received (or as placed, for top) until it
+ * is placed again.
+ * @param s reassembly state
+ * @param mem the backing memory given to crecv_init
+ * @param off stream offset to cut at, at most the contiguous prefix */
+void crecv_truncate(crecv* s, u8* mem, usz off);
 
 #endif

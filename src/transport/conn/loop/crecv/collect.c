@@ -67,3 +67,8 @@ int crecv_collect(crecv* s, u8* mem, const u8* frames, usz len) {
   advance_prefix(s, mem);
   return 1;
 }
+
+void crecv_truncate(crecv* s, u8* mem, usz off) {
+  bytes_memset(mem + s->cap + off, 0, s->cap - off);
+  s->top = off;
+}

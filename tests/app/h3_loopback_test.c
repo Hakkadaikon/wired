@@ -1827,13 +1827,21 @@ static u64 sb_recv_server_initial(i64 fd, u8* pkt, wired_span* frames) {
  * HelloRetryRequest again. The other half then completes the handshake.
  * A retransmitted ClientHello1 before any of that still gets the cached
  * HRR byte for byte. Packet numbers: HRR 1, the ACK sent with it 2, the
- * fragment's ACK 3, the accept flight 4 (RFC 9000 12.3). */
-static void sb_hrr_split_ch2(int rev) {
+ * fragment's ACK 3, the accept flight 4 (RFC 9000 12.3).
+ * With stray set, an Initial whose CRYPTO lies past the end of ClientHello1
+ * (junk at the offsets ClientHello2's second half will take) arrives before
+ * ClientHello1 does and is acknowledged at pn 2, moving the rest up by 2.
+ * Nothing placed before the HelloRetryRequest is ClientHello2: the
+ * retransmitted ClientHello1 still draws the HRR, and the junk neither
+ * completes nor corrupts the real ClientHello2. */
+static void sb_hrr_split_ch2(int rev, int stray) {
   static const u8  lo[4] = {127, 0, 0, 1};
   client           c;
   wired_srvboot_id id;
   u8               seed[32], rnd[32], ch1[512], ch2[512];
   u8           dg[1400], dup[1400], hrr[PMTU_MAX], pkt[PMTU_MAX], part[2][1400];
+  u8           junk[900];
+  u64          base = stray ? 2 : 0; /* server pns the stray's ACK moved */
   conntable    table[WIRED_CONNTABLE_CAP];
   sockaddr     srv, peer;
   srvrun_state st  = {table, sr_test_conns()};
@@ -1850,12 +1858,19 @@ static void sb_hrr_split_ch2(int rev) {
   conntable_init(table, WIRED_CONNTABLE_CAP);
   n1 = sb_build_raw_ch(&c, ch1, sizeof ch1);
   CHECK(sb_break_keyshare_group(ch1, n1) == 1);
+  if (stray) {
+    bytes_memset(junk, 0xaa, sizeof junk);
+    nd = sb_seal_ch_chunk(
+        dg, sizeof dg, wired_span_of(junk, sizeof junk), n1 + 100, 2);
+    srvrun_serve(&ctx, wired_mspan_of(dg, nd));
+    CHECK(sb_recv_server_initial(cfd, pkt, &frames) == 2);
+  }
   nd = sb_seal_ch_chunk(dg, sizeof dg, wired_span_of(ch1, n1), 0, 3);
   bytes_memcpy(dup, dg, nd); /* rx unprotects in place */
   srvrun_serve(&ctx, wired_mspan_of(dg, nd));
   nh = rfcpin_recv(cfd, hrr); /* the HelloRetryRequest, kept sealed */
   CHECK(nh > 0);
-  CHECK(sb_recv_server_initial(cfd, pkt, &frames) == 2);
+  CHECK(sb_recv_server_initial(cfd, pkt, &frames) == 2 + base);
   /* a retransmitted ClientHello1: the cached HRR again, byte-identical */
   srvrun_serve(&ctx, wired_mspan_of(dup, nd));
   CHECK(rfcpin_recv(cfd, pkt) == nh);
@@ -1864,7 +1879,7 @@ static void sb_hrr_split_ch2(int rev) {
   /* ClientHello2 continues the crypto stream at n1, in two packets */
   n2 = sb_build_raw_ch(&c, ch2, sizeof ch2);
   n2 = test_ch_add_cookie(ch2, n2, sizeof ch2, st.conns[0].s.sdrv.hrr_cookie);
-  h  = n2 / 2;
+  h  = stray ? 100 : n2 / 2;
   np[0] =
       sb_seal_ch_chunk(part[0], sizeof part[0], wired_span_of(ch2, h), n1, 4);
   np[1] = sb_seal_ch_chunk(
@@ -1873,7 +1888,7 @@ static void sb_hrr_split_ch2(int rev) {
   srvrun_serve(&ctx, wired_mspan_of(part[rev], np[rev]));
   CHECK(st.conns[0].up == 0);
   CHECK(srvrun_test_send_count() == 1);
-  CHECK(sb_recv_server_initial(cfd, pkt, &frames) == 3);
+  CHECK(sb_recv_server_initial(cfd, pkt, &frames) == 3 + base);
   CHECK(frames.p[0] == 0x02);          /* ACK (RFC 9000 19.3) */
   CHECK(frames.p[1] == (u8)(4 + rev)); /* Largest Acknowledged */
   CHECK(!framewalk_kinds_ack_eliciting(framewalk_kinds(frames)));
@@ -1881,15 +1896,19 @@ static void sb_hrr_split_ch2(int rev) {
   srvrun_serve(&ctx, wired_mspan_of(part[!rev], np[!rev]));
   CHECK(st.conns[0].up == 1);
   CHECK(st.conns[0].s.ini_rx_end == n1 + n2);
-  CHECK(sb_recv_server_initial(cfd, pkt, &frames) == 4);
+  CHECK(sb_recv_server_initial(cfd, pkt, &frames) == 4 + base);
   CHECK(framewalk_kinds_ack_eliciting(framewalk_kinds(frames))); /* CRYPTO */
   wired_udp_close(sfd);
   wired_udp_close(cfd);
 }
 
 static void test_srvrun_hrr_split_ch2_fragment_acked(void) {
-  sb_hrr_split_ch2(0);
-  sb_hrr_split_ch2(1);
+  sb_hrr_split_ch2(0, 0);
+  sb_hrr_split_ch2(1, 0);
+}
+
+static void test_srvrun_hrr_ignores_crypto_placed_before_it(void) {
+  sb_hrr_split_ch2(0, 1);
 }
 
 /* RFC 9000 13.4.1: ECN codepoints counted into the boot accumulator surface
@@ -2289,6 +2308,7 @@ void test_h3_loopback(void) {
   test_srvrun_hrr_lost_ch1_retransmit_resends_hrr();
   test_srvrun_hrr_ch2_retransmit_not_closed();
   test_srvrun_hrr_split_ch2_fragment_acked();
+  test_srvrun_hrr_ignores_crypto_placed_before_it();
   test_srvboot_initial_ack_carries_ecn_counts();
   test_srvboot_refusal_reports_missing_tp_ext();
   test_srvboot_split_flight_datagrams();

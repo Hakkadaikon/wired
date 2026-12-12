@@ -6,8 +6,9 @@ static int srvboot_acc_start(
     const wired_srvboot_conn* conn,
     const wired_srvboot_id*   id,
     wired_srvboot_acc*        a);
-static usz srvboot_ch1_total(const wired_srvboot_acc* a);
-static int srvboot_hrr(
+static usz  srvboot_ch1_total(const wired_srvboot_acc* a);
+static void srvboot_hrr_arm(wired_srvboot_acc* a);
+static int  srvboot_hrr(
     const wired_srvboot_conn* conn,
     wired_srvboot_acc*        a,
     wired_srvboot_out*        out);
@@ -77,6 +78,15 @@ static usz srvboot_ch1_total(const wired_srvboot_acc* a) {
   return 4 + ((usz)ch[1] << 16 | (usz)ch[2] << 8 | ch[3]);
 }
 
+/* The HelloRetryRequest is out: ClientHello2 starts where ClientHello1
+ * ended. RFC 9846 4.2.2: ClientHello2 exists only in answer to the HRR, so
+ * CRYPTO already placed past ClientHello1 is not part of it -- dropped, or
+ * it would pass for (and be reassembled into) ClientHello2. */
+static void srvboot_hrr_arm(wired_srvboot_acc* a) {
+  a->hrr_off = srvboot_ch1_total(a);
+  crecv_truncate(&a->cr, a->cr_mem, a->hrr_off);
+}
+
 /* RFC 9846 4.2.4: seal the HelloRetryRequest the just-folded ClientHello1
  * owes as one server Initial, acking ClientHello1's packet number, and arm
  * the accumulator for ClientHello2. Its pn follows the accept flight's rule
@@ -113,9 +123,9 @@ static int srvboot_hrr(
     return 0;
   }
   a->switched_version = ver;
-  a->hrr_off          = srvboot_ch1_total(a);
-  a->ini_tx_off       = hob.len; /* the ServerHello continues past the HRR */
-  out->dgram_count    = 0;       /* no Handshake flight yet -- Initial only */
+  srvboot_hrr_arm(a);
+  a->ini_tx_off    = hob.len; /* the ServerHello continues past the HRR */
+  out->dgram_count = 0;       /* no Handshake flight yet -- Initial only */
   return WIRED_SRVBOOT_HRR;
 }
 
