@@ -56,7 +56,7 @@ static int srvrun_retry_token_gen_ok(
   keyring_key(srvkeys_retry(), now, back, key);
   return retrytoken_wire_verify(
       key, wired_span_of((const u8*)ctx->peer, sizeof(*ctx->peer)), token,
-      odcid);
+      (u32)now, odcid);
 }
 
 /* Verify a presented token against the peer address under the current or

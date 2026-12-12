@@ -239,7 +239,7 @@ static int sr_pin_token_gen_ok(u64 back) {
   keyring_key(srvkeys_retry(), wired_clock_epoch_secs(), back, key);
   n = retrytoken_wire_make(
       key, wired_span_of((const u8*)&peer, sizeof peer),
-      wired_span_of(odcid, 4), tok);
+      wired_span_of(odcid, 4), (u32)wired_clock_epoch_secs(), tok);
   return srvrun_retry_token_ok(&ctx, wired_span_of(tok, n), &got);
 }
 
@@ -257,7 +257,7 @@ static int sr_pin_token_cut_ok(usz cut, u8 odl) {
   keyring_key(srvkeys_retry(), wired_clock_epoch_secs(), 0, key);
   n = retrytoken_wire_make(
       key, wired_span_of((const u8*)&peer, sizeof peer),
-      wired_span_of(odcid, 4), tok);
+      wired_span_of(odcid, 4), (u32)wired_clock_epoch_secs(), tok);
   tok[0] = odl;
   return srvrun_retry_token_ok(&ctx, wired_span_of(tok, n - cut), &got);
 }

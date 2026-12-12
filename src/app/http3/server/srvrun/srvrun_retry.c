@@ -173,12 +173,13 @@ void srvrun_retry_prep(
     return;
   }
   srvrun_retry_scid_distinct(scid, h->dcid);
-  u8 key[KEYRING_KEY];
-  keyring_key(srvkeys_retry(), wired_clock_epoch_secs(), 0, key);
+  u8  key[KEYRING_KEY];
+  u64 now = wired_clock_epoch_secs();
+  keyring_key(srvkeys_retry(), now, 0, key);
   token[0] = TOKEN_TAG_RETRY;
   n        = retrytoken_wire_make(
       key, wired_span_of((const u8*)ctx->peer, sizeof(*ctx->peer)), h->dcid,
-      token + 1);
+      (u32)now, token + 1);
   *tn = n ? 1 + n : 0;
 }
 

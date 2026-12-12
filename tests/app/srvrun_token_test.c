@@ -80,7 +80,7 @@ static usz srvtok_retry_token(const srvrun_step_ctx* ctx, u8* tok) {
   usz             tn;
   h.dcid = wired_span_of(odcid, 4);
   srvrun_retry_prep(ctx, &h, scid, tok, &tn);
-  CHECK(tn == 1 + 1 + 4 + RETRYTOKEN_LEN);
+  CHECK(tn == 1 + 1 + 4 + 4 + RETRYTOKEN_LEN);
   CHECK(tok[0] == TOKEN_TAG_RETRY); /* RFC 9000 8.1.1 */
   return tn;
 }
