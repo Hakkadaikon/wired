@@ -21,11 +21,23 @@ static u32 nst_clamp_lifetime(u32 lifetime_secs) {
 }
 
 /* RFC 9846 4.7.1: ticket_age_add MUST be a fresh random value per ticket, so
- * an observer cannot correlate ticket_age across issuances. */
-static u32 nst_random_age_add(void) {
-  u8 b[4];
-  rng_bytes(b, 4);
-  return be_get_be32(b);
+ * an observer cannot correlate ticket_age across issuances. 0 when the RNG
+ * fails. */
+static int nst_random_age_add(u32* age_add) {
+  u8  b[4] = {0};
+  int ok   = rng_bytes(b, 4);
+  *age_add = be_get_be32(b);
+  return ok;
+}
+
+/* A fresh ticket_age_add, then the sealed ticket; 0 when either RNG draw
+ * fails, so no ticket goes out. */
+static int nst_seal(ticket* t, const u8 key[TICKET_KEY_LEN], u8* sealed) {
+  return nst_random_age_add(&t->age_add) && ticket_seal(t, key, sealed);
+}
+
+static int nst_room(usz off, usz cap) {
+  return off != 0 && cap - off >= NST_PREFIX_LEN + 2;
 }
 
 static void put_nst_prefix(
@@ -63,14 +75,12 @@ usz tls_new_session_ticket_encode(
     const u8      key[TICKET_KEY_LEN],
     u32           max_early_data_size) {
   u8     sealed[TICKET_SEALED_LEN];
-  ticket sealed_t = *t;
-  usz    off      = hs_begin(out, cap, HS_NEW_SESSION_TICKET);
-  if (off == 0 || cap - off < NST_PREFIX_LEN + 2) {
+  ticket sealed_t        = *t;
+  usz    off             = hs_begin(out, cap, HS_NEW_SESSION_TICKET);
+  sealed_t.lifetime_secs = nst_clamp_lifetime(t->lifetime_secs);
+  if (!nst_room(off, cap) || !nst_seal(&sealed_t, key, sealed)) {
     return 0;
   }
-  sealed_t.lifetime_secs = nst_clamp_lifetime(t->lifetime_secs);
-  sealed_t.age_add       = nst_random_age_add();
-  ticket_seal(&sealed_t, key, sealed);
   put_nst_prefix(out + off, &sealed_t, sealed_t.age_add, sealed);
   off += NST_PREFIX_LEN;
   off += put_nst_exts(out + off, cap - off, max_early_data_size);

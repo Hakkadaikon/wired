@@ -215,7 +215,28 @@ static void test_nst_ticket_nonce(void) {
   CHECK(opened.ticket_nonce == 7);
 }
 
+/* No NewSessionTicket when either RNG draw fails: ticket_age_add (the
+ * first draw, RFC 9846 4.7.1) or the sealing nonce (the second). */
+static usz nst_encode_rng_fail_after(int n) {
+  u8     key[TICKET_KEY_LEN];
+  u8     out[256];
+  ticket t = nst_sample_ticket();
+  usz    w;
+  fill_nst_key(key, 0x55);
+  rng_test_fail_after(n);
+  w = tls_new_session_ticket_encode(out, sizeof out, &t, key, 0);
+  rng_test_fail_after(-1);
+  return w;
+}
+
+static void test_nst_rng_failure_no_ticket(void) {
+  CHECK(nst_encode_rng_fail_after(0) == 0);
+  CHECK(nst_encode_rng_fail_after(1) == 0);
+  CHECK(nst_encode_rng_fail_after(2) != 0);
+}
+
 void test_newsessionticket(void) {
+  test_nst_rng_failure_no_ticket();
   test_nst_ticket_nonce();
   test_nst_header();
   test_nst_no_room();

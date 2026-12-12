@@ -63,8 +63,9 @@ typedef struct {
 /* Seal a ticket under the server's fixed key: out receives
  * TICKET_SEALED_LEN bytes (a fresh random nonce, then the encrypted
  * ticket, then the auth tag). The nonce is drawn fresh per call so the same
- * key never reuses a nonce. */
-void ticket_seal(const ticket* t, const u8 key[TICKET_KEY_LEN], u8* out);
+ * key never reuses a nonce. Returns 1, or 0 when the RNG fails (out holds
+ * no ticket then and must not be sent). */
+int ticket_seal(const ticket* t, const u8 key[TICKET_KEY_LEN], u8* out);
 
 /* Open a sealed ticket produced by ticket_seal. in must span exactly
  * TICKET_SEALED_LEN bytes. Returns 1 and fills *out on success; returns

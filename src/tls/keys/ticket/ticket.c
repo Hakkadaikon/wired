@@ -61,16 +61,18 @@ static void ticket_decode(const u8 in[TICKET_PLAIN_LEN], ticket* t) {
   ticket_decode_tail(ts + 28 + TICKET_SNI_LEN, t);
 }
 
-void ticket_seal(const ticket* t, const u8 key[TICKET_KEY_LEN], u8* out) {
-  u8 plain[TICKET_PLAIN_LEN];
-  ticket_encode(t, plain);
-
+int ticket_seal(const ticket* t, const u8 key[TICKET_KEY_LEN], u8* out) {
+  u8  plain[TICKET_PLAIN_LEN];
   u8* nonce = out;
-  rng_bytes(nonce, TICKET_NONCE_LEN);
+  if (!rng_bytes(nonce, TICKET_NONCE_LEN)) {
+    return 0;
+  }
+  ticket_encode(t, plain);
 
   chapoly_ctx c = {key, nonce, {0, 0}};
   chapoly_seal(
       &c, wired_span_of(plain, TICKET_PLAIN_LEN), out + TICKET_NONCE_LEN);
+  return 1;
 }
 
 int ticket_open(wired_span in, const u8 key[TICKET_KEY_LEN], ticket* out) {

@@ -24,7 +24,8 @@
  * the pre-existing wire format); nonzero appends it (RFC 9001 4.6.1: QUIC
  * servers that accept 0-RTT always advertise 0xffffffff here -- QUIC bounds
  * 0-RTT via transport parameters, not this TLS field).
- * Returns total message length, or 0 if cap is too small. */
+ * Returns total message length, or 0 if cap is too small or the RNG fails
+ * (no ticket may be sent then). */
 usz tls_new_session_ticket_encode(
     u8*           out,
     usz           cap,

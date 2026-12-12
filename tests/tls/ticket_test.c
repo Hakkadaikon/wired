@@ -154,7 +154,21 @@ static void test_ticket_seal_distinct_secret_per_ticket(void) {
   CHECK(!same);
 }
 
+/* RFC 9846 4.6.1 / RFC 8439 4: no fresh nonce, no ticket -- a failed RNG
+ * draw seals nothing. */
+static void test_ticket_seal_rng_failure(void) {
+  u8     key[TICKET_KEY_LEN];
+  u8     sealed[TICKET_SEALED_LEN];
+  ticket in = sample_ticket();
+  fill_key(key, 0x44);
+  CHECK(ticket_seal(&in, key, sealed) == 1);
+  rng_test_fail_after(0);
+  CHECK(ticket_seal(&in, key, sealed) == 0);
+  rng_test_fail_after(-1);
+}
+
 static void test_ticket(void) {
+  test_ticket_seal_rng_failure();
   test_ticket_roundtrip();
   test_ticket_tamper_detected();
   test_ticket_wrong_key_rejected();
