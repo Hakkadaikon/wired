@@ -391,6 +391,8 @@ ClientHello の ALPN と SNI、場合ごとのクライアントの SETUP、ハ�
 
 2026-12-12 に、`334ba14e8` から作ったイメージで webtransport-go、ngtcp2、flupke-webtransport を実行し直した。3 つとも 7 個のテストケースすべてに合格した。ログは `~/.cache/wired-interop/quic-interop-runner/` の `logs_2026-12-12_wt3_webtransport-go`、`logs_2026-12-12_wt3_ngtcp2`、`logs_2026-12-12_wt3_flupke-webtransport` にある。
 
+2026-12-13 に、`cc320d681` から作ったイメージで 5 種すべてを実行し直した。webtransport-go、ngtcp2、flupke-webtransport は 7 個すべて合格した。Firefox は `handshake` だけが不合格で、理由は同じく `negotiated protocol` が空であること。Chrome は 7 個すべて不合格で、クライアントの netlog(`chrome.json`)には QUIC のセッションが 1 つもない。ログは `logs_2026-12-13_wt4_<クライアント>` にある。
+
 Chrome と Firefox の不合格で観測したことは次のとおりである。
 
 | クライアント | 観測したこと | ログ |
