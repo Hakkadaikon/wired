@@ -639,6 +639,29 @@ static void test_srvrun_early_reset_stream_at_then_request_cancels(void) {
   CHECK(c->closing == 0);
 }
 
+/* One packet [RESET_STREAM_AT 4, STREAM 8 FIN] with the accounting table
+ * full of open entries (8 among them): the reset finds no entry, and the
+ * FIN frees one that dispatch then claims for 4 with no reset recorded.
+ * No hold is set on it, so the request 4 later opens is not cancelled with
+ * a code 0 the peer never sent; it stays open (the
+ * srvloop_reset_hold_owed shortcut). */
+static void test_srvrun_early_reset_stream_at_full_table_holds_nothing(void) {
+  static const u8 req[] = {0x01, 0x10, 0x00, 0x00};
+  u8              pl[64];
+  usz             n   = wts_rsa(4, pl);
+  wired_obuf      sob = obuf_of(pl + n, sizeof pl - n);
+  stream_frame    fin = {8, 0, 0, 0, 1};
+  srvrun_conn*    c   = sr_sl_fixture();
+  CHECK(appdata_stream_frame(&fin, &sob) == 1);
+  wts_rxacct_open_all(c, 1);
+  c->l.rxacct[0].stream_id = 8;
+  sr_sl_step(c, pl, n + sob.len);
+  CHECK(wts_held(c, 4) == 0);
+  wts_stream(c, 4, req, sizeof req);
+  CHECK(srvloop_stream_slot_find(&c->l, 4) >= 0);
+  CHECK(c->closing == 0);
+}
+
 /* 4.4: the reset can overtake the stream header it promises (Reliable
  * Size 3 = the header, which the peer resends until ACKed,
  * draft-ietf-quic-reliable-stream-reset-11 5): once the header names the
@@ -738,6 +761,7 @@ void test_srvrun_wtsess(void) {
   test_srvrun_wt_reset_stream_before_header_ends_slot();
   test_srvrun_raw_reset_stream_before_data_ends_slot();
   test_srvrun_early_reset_stream_at_then_request_cancels();
+  test_srvrun_early_reset_stream_at_full_table_holds_nothing();
   test_srvrun_wt_stop_sending_mapped_delivers_app_error_code();
   test_srvrun_wt_stop_sending_unmapped_delivers_no_app_error_code();
   test_srvrun_wt_reset_stream_at_unmapped_delivers_no_app_error_code();
