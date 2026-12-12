@@ -470,6 +470,17 @@ CI 実行が 12 で合格した理由は分かっていない。CI 実行のク�
 
 quic-zig のテスト 13 の不合格は、原因を確かめていない。
 
+### 5.2 接続テーブルを 64 にした実行
+
+2026-12-13 に、`2bafde258` のリレーを `CONNTABLE_CAP=64` でビルドし、ローカルの moq-interop-runner で両方のトランスポートを実行した。どちらの実行でも、リレーのログに `conn refused: table full` と `FLOW_CONTROL_ERROR` は出ない。
+
+| トランスポート | 合格 | 不合格のクライアントと理由 | 結果 |
+|---|---|---|---|
+| WebTransport | 14 中 11 | xquic-draft-18 と moqtopus(raw QUIC 専用のクライアント)、quic-zig(テスト 13 の `StreamLimitError`) | `results/2026-12-13_011422` |
+| raw QUIC | 14 中 11 | moq-dev-js(raw QUIC のトランスポートを持たない)、xquic-draft-18(QUIC DATAGRAM を交渉しない。draft-18 3.1 の MUST)、quic-zig(テスト 12 で Object (0, 2) が届かない) | `results/2026-12-13_012947` |
+
+quic-zig を raw QUIC で 3 回再実行すると、3 回ともすべて合格した(`results/2026-12-13_013259`、`013309`、`013319`)。
+
 ## 6. 未解決の失敗
 
 2026-11-17 の実行で残った不合格と、ローカルの再実行で分かった原因である。WebTransport と MoQT の行は 2026-12-10 のローカルの実行、msquic の `zerortt` の行は 2026-12-12 のローカルの実行(2.2)による。
