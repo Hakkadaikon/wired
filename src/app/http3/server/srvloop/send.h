@@ -50,7 +50,8 @@ typedef struct {
  * in->cli_scid (RFC 9000 7.2) and protected with the Initial keys derived
  * from the odcid recorded at boot (RFC 9001 5.2). When in->ack_pn >= 0 the
  * flight acknowledges that received client Initial packet number (RFC 9000
- * 13.2.1); ack_pn < 0 sends CRYPTO only.
+ * 13.2.1); ack_pn < 0 sends CRYPTO only. The version (header and Initial
+ * keys) is the connection's wire version (RFC 9368 2.3, sdrv_wire_version).
  * @param s the server orchestrator holding the sealing keys
  * @param in the reply DCID, packet number, ACK target, and TLS flight
  * @param out receives the sealed packet

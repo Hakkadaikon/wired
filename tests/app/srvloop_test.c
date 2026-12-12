@@ -390,6 +390,27 @@ static void test_srvloop_send_initial_roundtrip(void) {
   }
 }
 
+/* RFC 9368 2.3 / RFC 9369 3.1: after a switch to v2, send_initial writes
+ * the switched version, not v1 (a v2 client cannot open a v1 Initial). */
+static void test_srvloop_send_initial_follows_switched_version(void) {
+  struct lp_fix f;
+  u8            pkt[1300];
+  wired_obuf    ob = {pkt, sizeof pkt, 0};
+  lp_make_client_hello(&f);
+  lp_drive_to_flight(&f);
+  f.s.sdrv.negotiated_version = VERSION_2;
+  wired_srvloop_send_in in    = {wired_span_of(g_cli_scid, 6),
+                                 1,
+                                 -1,
+                                 wired_span_of(f.sh, f.sh_len),
+                                 0,
+                                 0,
+                                 0,
+                                 0};
+  CHECK(wired_srvloop_send_initial(&f.s, &in, &ob));
+  CHECK(be_get_be32(pkt + 1) == VERSION_2);
+}
+
 /* A chacha20-only ClientHello negotiates CHACHA20_POLY1305_SHA256 (RFC 9846
  * B.4), and the server's Handshake and 1-RTT sends are actually sealed with
  * it -- not silently kept on AES. The client-side open (independent of the
@@ -9259,6 +9280,7 @@ void test_srvloop(void) {
   test_srvloop_stream_leading_0x40_not_wt_signal();
   test_srvloop_wt_signal_offset_zero_opens_wt();
   test_srvloop_send_initial_roundtrip();
+  test_srvloop_send_initial_follows_switched_version();
   test_srvloop_wrong_direction_open_fails();
   test_srvloop_no_onertt_seal_before_confirm();
   test_srvloop_forged_finished_no_promote();

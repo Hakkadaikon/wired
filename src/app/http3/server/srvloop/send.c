@@ -42,7 +42,8 @@ int wired_srvloop_send_initial_ver(
 
 int wired_srvloop_send_initial(
     const wired_server* s, const wired_srvloop_send_in* in, wired_obuf* out) {
-  return wired_srvloop_send_initial_ver(VERSION_1, s, in, out);
+  return wired_srvloop_send_initial_ver(
+      sdrv_wire_version(&s->sdrv), s, in, out);
 }
 
 /* RFC 9001 5 / 5.1: Handshake flight sealed with the own-direction SERVER_HS,
