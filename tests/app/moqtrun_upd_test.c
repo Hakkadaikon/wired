@@ -1198,8 +1198,77 @@ static void test_moqtrun_upd_ns_prefix_overlap_refused(void) {
   CHECK(mtrq_fin_on(MTRQ_S2) == 1); /* 10.9.1: refusal closes the stream */
 }
 
+/* mtns_authorize installed on the hub, answering allow. */
+static void mtup_ns_auth(int allow) {
+  mtns_auth_calls              = 0;
+  mtns_auth_allow              = allow;
+  mtst_hub.authorize_namespace = mtns_authorize;
+  mtst_hub.authorize_ns_ctx    = &mtns_auth_calls;
+}
+
+/* q's live prefix is still "chat". */
+static int mtup_ns_is_chat(void) {
+  u8                 want[16];
+  usz                n    = 0;
+  moqctl_ns          chat = mtns_ns("chat");
+  wired_moqtrun_req* q    = moqtrun_req_find(&mtst_hub, SESS_B, MTRQ_S1);
+  CHECK(moqctl_ns_put(wired_mspan_of(want, sizeof want), &n, &chat));
+  return q && q->ns_len == n && moqtrun_bytes_eq(q->ns, want, n);
+}
+
+/* B's granted SUBSCRIBE_NAMESPACE "chat" updated to prefix z after the
+ * authorizer switched to allow. */
+static void mtup_ns_auth_update(const char* z, int allow) {
+  mtns_init();
+  mtup_ns_auth(1);
+  mtns_sub(SESS_B, MTRQ_S1, "chat");
+  mtns_auth_allow = allow;
+  moqctl_params p = mtup_ns_param(z);
+  mtup_update(SESS_B, MTRQ_S1, &p);
+}
+
+/* 10.9.1 / 10.18: a REQUEST_UPDATE's new TRACK_NAMESPACE_PREFIX is shown
+ * to the namespace authorizer like a fresh SUBSCRIBE_NAMESPACE's: a
+ * refusal is UNAUTHORIZED and the old prefix stays. */
+static void test_moqtrun_upd_ns_prefix_unauthorized(void) {
+  mtup_ns_auth_update("video", 0);
+  CHECK(mtup_err_code(MTRQ_S1) == MOQCTL_ERR_UNAUTHORIZED);
+  CHECK(mtns_auth_calls == 2);
+  CHECK(mtns_auth_type == MOQNS_T_SUBSCRIBE_NAMESPACE);
+  CHECK(mtns_auth_sess == SESS_B && mtns_auth_fields == 1);
+  CHECK(mtup_ns_is_chat());
+}
+
+/* The empty prefix (every namespace) is authorized too, not waved
+ * through. */
+static void test_moqtrun_upd_ns_empty_prefix_unauthorized(void) {
+  mtup_ns_auth_update("", 0);
+  CHECK(mtup_err_code(MTRQ_S1) == MOQCTL_ERR_UNAUTHORIZED);
+  CHECK(mtns_auth_calls == 2 && mtns_auth_fields == 0);
+  CHECK(mtup_ns_is_chat());
+}
+
+/* A reserved prefix (2.4.2) is DOES_NOT_EXIST, as on a fresh request. */
+static void test_moqtrun_upd_ns_reserved_prefix(void) {
+  mtup_ns_auth_update("./x", 1);
+  CHECK(mtup_err_code(MTRQ_S1) == MOQCTL_ERR_DOES_NOT_EXIST);
+  CHECK(mtns_auth_calls == 1);
+  CHECK(mtup_ns_is_chat());
+}
+
+/* A granted update still changes the prefix. */
+static void test_moqtrun_upd_ns_prefix_authorized(void) {
+  mtup_ns_auth_update("video", 1);
+  CHECK(mtns_is(SESS_B, MTRQ_S1, "OK|OK|"));
+  CHECK(mtns_auth_calls == 2 && !mtup_ns_is_chat());
+}
+
 /* Version-invariant scenarios: every supported draft. */
 static void mtall_upd(void) {
+  test_moqtrun_upd_ns_prefix_unauthorized();
+  test_moqtrun_upd_ns_empty_prefix_unauthorized();
+  test_moqtrun_upd_ns_reserved_prefix();
+  test_moqtrun_upd_ns_prefix_authorized();
   test_moqtrun_upd_credit_restored_by_flush();
   test_moqtrun_upd_credit_reply_unqueued();
   test_moqtrun_upd_ns_prefix_changes();
