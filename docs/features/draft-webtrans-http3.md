@@ -233,13 +233,20 @@
   - test: `tests/app/srvrun_wtflow_test.c` —
     `test_srvrun_wt_reset_stream_at_fallbacks`
   - test: `tests/app/srvrun_wtflow_test.c` —
+    `test_srvrun_wt_reset_before_header_holds`、
+    `test_srvrun_wt_held_reset_copies_view_header`、
+    `test_srvrun_wt_reset_waits_for_header_credit`、
+    `test_srvrun_wt_session_close_keeps_held_reset`、
+    `test_srvrun_wt_stop_before_header_holds`
+  - test: `tests/app/srvrun_wtflow_test.c` —
     `test_srvrun_wt_reset_stream_at_matches_peer_bytes`(送る
     RESET_STREAM_AT が、同じコード・Final Size・Reliable Size の aiomoqt
     のフレームと、ストリーム ID を除いてバイト単位で一致する)
   - test: `tests/tls/sdrv_test.c` —
     `test_sdrv_recv_client_hello_reset_stream_at`
   - evidence: reset_stream_at トランスポートパラメーターを広告した相手にだけ送り(draft-ietf-quic-reliable-stream-reset-11 §3。ネゴシエートしていない 0x24 を送ると Chrome の接続が切れます)、それ以外には RESET_STREAM を送ります(`test_srvrun_wt_abort_frames_match_stream_type`)。ヘッダーのバイトは STREAM フレームとして同じ保持中のパケットに載るので、送信スロットを解放したあとも ACK されるまで再送されます。クライアントが開始したストリームでは、サーバー側の半分にヘッダーがないので、RESET_STREAM でリセットします(Reliable Size 0 と同等。draft-ietf-quic-reliable-stream-reset-11 §5)。STOP_SENDING への応答でも Reliable Size は WebTransport ヘッダーの長さのままにします。draft-ietf-quic-reliable-stream-reset-11 §5.4 の 0 にする規定は SHOULD で、このページの §4.4 はヘッダーを届けることを MUST とするためです。
-  - gap: ヘッダーを送りきる前にリセットすると、この MUST を満たしません。送る Reliable Size は実際に送ったバイト数を超えないので、ヘッダーの途中なら Reliable Size はヘッダーより短く、1 バイトも送っていなければ RESET_STREAM になります(`test_srvrun_wt_reset_stream_at_fallbacks`)。詳細は draft-webtrans-http3-17.md の WT17-038 を参照してください。
+  - evidence: ヘッダーを送りきる前のリセットは、送信がヘッダーを送りきるまで保留し、そのあと Reliable Size をヘッダーの長さにした RESET_STREAM_AT を送ります。詳細は draft-webtrans-http3-17.md の WT17-038 を参照してください。
+  - gap: このサーバーの RESET_STREAM_AT(保留したあとに送るものを含む)を第三者の実装が受け取り、ストリームをセッションに結びつけた記録はありません。テストはループバックと、aiomoqt のフレームとのバイト比較だけです。
 - [x] WTH3-039 (§4.4) サーバーは、既知のセッションに結びついたストリームのリセットのエラーコードを、そのセッションを持つアプリケーションへそのまま渡さなければならない。
   - test: `tests/app/srvrun_test.c` —
     `test_srvrun_wt_reset_mapped_delivers_app_error_code`
