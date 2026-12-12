@@ -232,8 +232,9 @@ typedef struct {
   int wt_session_slot;
   /** draft-ietf-webtrans-http3-17 4.4: 1 + the wire code of a reset deferred
    * until the pump has sent the WT header (srvrun_wtsend_defer_reset), 0
-   * when none. The slot then belongs to no session (wt_session_slot -1)
-   * and its queue is cut to the header. */
+   * when none. The slot then leaves its session (wt_session_slot -1;
+   * defer_sidx1 still names it until STOP_SENDING is sent) and its queue
+   * is cut to the header. */
   u64 defer_code1;
   /** The deferred reset's Session ID (CONNECT stream id), for its header. */
   u64 defer_sid;

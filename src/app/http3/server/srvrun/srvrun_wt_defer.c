@@ -41,8 +41,9 @@ static int srvrun_wtsend_deferred(const srvrun_wtsend* w) {
  * so q.p + 0 is stream offset 0; a view round's storage is the app's again
  * once the reset call returns, and a first round shorter than the header
  * is completed), held open (no FIN, no reap as finished), and the slot
- * leaves its session, so app calls and the session-close sweep no longer
- * reach it. n != 0 means wt_session_slot >= 0 (srvrun_wt_hdr_owed). */
+ * leaves its session, so app calls no longer reach it; the close sweep
+ * reaches it once via defer_sidx1 for its STOP_SENDING. n != 0 means
+ * wt_session_slot >= 0 (srvrun_wt_hdr_owed). */
 static void srvrun_wtsend_defer(
     srvrun_conn* c, srvrun_wtsend* w, const u8* hdr, usz n, u64 code) {
   bytes_memcpy(w->roundbuf, hdr, n);

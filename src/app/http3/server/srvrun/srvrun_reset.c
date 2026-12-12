@@ -148,8 +148,8 @@ static void srvrun_reset_wt_uni_if_owned(
  * STREAM frames for a dead session, and an unfinished server uni stream
  * never returns the peer's uni-stream credit. srvrun_send_wt_busy_reset
  * picks the type-appropriate frames (final size = bytes sent, kept until
- * ACKed) and releases the slot. A slot the receive-table pass already
- * reset is free by now and skipped. */
+ * ACKed) and releases the slot. A deferred slot whose STOP the receive-
+ * table pass already sent has defer_sidx1 0 and is skipped. */
 /* The session w belongs to: a deferred slot left its session
  * (wt_session_slot -1) but keeps the one still owing it STOP_SENDING, so
  * a server bidi without a receive slot is still aborted at close. */
