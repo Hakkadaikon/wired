@@ -397,7 +397,74 @@ static void test_dirstring_prep_t61(void) {
           DST_T61, DST_SPAN(hi1), DST_T61, DST_SPAN(hi2)) == 1);
 }
 
+/* A UniversalString code unit 0xffffffff is no code point: the value
+ * fails, so it never matches (not even itself) and is undecided against
+ * "A". */
+static void test_dirstring_prep_ucs4_max_unit(void) {
+  static const u8 bad[] = {0, 0, 0, 'A', 0xff, 0xff, 0xff, 0xff};
+  static const u8 a[]   = {'A'};
+  CHECK(
+      x509_dirstring_ci_equal(
+          DST_UNIVERSAL, DST_SPAN(bad), DST_UTF8, DST_SPAN(a)) == 0);
+  CHECK(
+      x509_dirstring_ci_equal(
+          DST_UNIVERSAL, DST_SPAN(bad), DST_UNIVERSAL, DST_SPAN(bad)) == 0);
+  CHECK(
+      x509_dirstring_maybe_equal(
+          DST_UNIVERSAL, DST_SPAN(bad), DST_UTF8, DST_SPAN(a)) == 1);
+}
+
+/* An undecoded value matches byte-identical only under the same tag:
+ * TeletexString C3 A9 is not UTF8String U+00E9. */
+static void test_dirstring_prep_opaque_needs_same_tag(void) {
+  static const u8 e[] = {0xc3, 0xa9};
+  CHECK(
+      x509_dirstring_ci_equal(DST_T61, DST_SPAN(e), DST_UTF8, DST_SPAN(e)) ==
+      0);
+}
+
+/* A tag that is no DirectoryString type (OCTET STRING) is not prepared,
+ * even with ASCII content. */
+static void test_dirstring_prep_non_string_tag(void) {
+  static const u8 abc[] = {'A', 'B', 'C'};
+  static const u8 low[] = {'a', 'b', 'c'};
+  CHECK(
+      x509_dirstring_ci_equal(0x04, DST_SPAN(abc), DST_UTF8, DST_SPAN(low)) ==
+      0);
+}
+
+/* A run of more than X509_DIRSTRING_MARK_RUN combining marks fails closed;
+ * exactly the cap still compares. */
+static void test_dirstring_prep_mark_run_cap(void) {
+  static u8 run[1 + 2 * (X509_DIRSTRING_MARK_RUN + 1)];
+  run[0] = 'a';
+  for (usz i = 0; i <= X509_DIRSTRING_MARK_RUN; i++) {
+    run[1 + 2 * i] = 0xcc;
+    run[2 + 2 * i] = 0x81; /* U+0301 */
+  }
+  wired_span cap  = wired_span_of(run, sizeof(run) - 2);
+  wired_span over = DST_SPAN(run);
+  CHECK(x509_dirstring_ci_equal(DST_UTF8, cap, DST_UTF8, cap) == 1);
+  CHECK(x509_dirstring_ci_equal(DST_UTF8, over, DST_UTF8, over) == 0);
+}
+
+/* U+0340/U+0341 are in RFC 3454 C.8 but decompose (2.3) to U+0300/U+0301
+ * before the prohibit step (2.4), so they match their decomposition. */
+static void test_dirstring_prep_0340_decomposes(void) {
+  static const u8 a340[] = {'a', 0xcd, 0x80};
+  static const u8 a300[] = {'a', 0xcc, 0x80};
+  static const u8 a341[] = {'a', 0xcd, 0x81};
+  static const u8 a301[] = {'a', 0xcc, 0x81};
+  CHECK(DST_EQ(a340, a300) == 1);
+  CHECK(DST_EQ(a341, a301) == 1);
+}
+
 void test_dirstring(void) {
+  test_dirstring_prep_ucs4_max_unit();
+  test_dirstring_prep_opaque_needs_same_tag();
+  test_dirstring_prep_non_string_tag();
+  test_dirstring_prep_mark_run_cap();
+  test_dirstring_prep_0340_decomposes();
   test_dirstring_prep_non_ascii_case();
   test_dirstring_prep_utf8_vs_bmp();
   test_dirstring_prep_nfkc();

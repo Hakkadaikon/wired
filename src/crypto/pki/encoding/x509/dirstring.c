@@ -9,8 +9,9 @@
 #define X509_DS_EQ 1
 #define X509_DS_UNDECIDED 2
 
-/* Both values, raw and prepared. */
+/* Both values: tags, raw and prepared. */
 typedef struct {
+  u8          ta, tb;
   wired_span  a, b;
   x509_sp_buf pa, pb;
 } x509_ds_pair;
@@ -37,9 +38,14 @@ static int x509_ds_prepared(const x509_ds_pair* p) {
   return diff == 0;
 }
 
-/* A value this SDK does not decode matches only byte-identical. */
+static int x509_ds_same_bytes(const x509_ds_pair* p) {
+  return p->a.n == p->b.n && ct_diffn(p->a.p, p->b.p, p->a.n) == 0;
+}
+
+/* A value this SDK does not decode matches only the same tag with the same
+ * bytes. */
 static int x509_ds_opaque(const x509_ds_pair* p) {
-  int same = p->a.n == p->b.n && ct_diffn(p->a.p, p->b.p, p->a.n) == 0;
+  int same = p->ta == p->tb && x509_ds_same_bytes(p);
   return same ? X509_DS_EQ : X509_DS_UNDECIDED;
 }
 
@@ -53,6 +59,8 @@ static int x509_ds_cmp(u8 ta, wired_span a, u8 tb, wired_span b) {
   x509_ds_pair p;
   int          oa = x509_sp_prepare(ta, a, &p.pa);
   int          ob = x509_sp_prepare(tb, b, &p.pb);
+  p.ta            = ta;
+  p.tb            = tb;
   p.a             = a;
   p.b             = b;
   return x509_ds_by_outcome[u64_max((u64)oa, (u64)ob)](&p);

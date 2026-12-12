@@ -5,30 +5,42 @@
 /* RFC 4518 2.1 Transcode: a DirectoryString value's content octets to
  * code points, by its universal tag. */
 
+/* X.680 universal tags of the string types. */
 #define X509_SP_TAG_UTF8 0x0c
+#define X509_SP_TAG_NUMERIC 0x12
+#define X509_SP_TAG_PRINTABLE 0x13
+#define X509_SP_TAG_TELETEX 0x14
+#define X509_SP_TAG_IA5 0x16
+#define X509_SP_TAG_VISIBLE 0x1a
 #define X509_SP_TAG_UNIVERSAL 0x1c
 #define X509_SP_TAG_BMP 0x1e
+#define X509_SP_UCS_MAX 0x10ffff
 
 static u32 x509_sp_utf8(wired_span s, usz* i);
 static u32 x509_sp_bmp(wired_span s, usz* i);
 static u32 x509_sp_byte(wired_span s, usz* i);
 static int x509_sp_even(wired_span s);
 static u32 x509_sp_ucs4(wired_span s, usz* i);
-static int x509_sp_quad(wired_span s);
+static int x509_sp_ucs4_ok(wired_span s);
+static int x509_sp_never(wired_span s);
 static int x509_sp_high(u8 c);
 static int x509_sp_ascii(wired_span s);
 
 static const u8 x509_sp_utf8_mask[5] = {0, 0x7f, 0x1f, 0x0f, 0x07};
 
-/* TeletexString and every other tag but UTF8String,
- * BMPString and UniversalString: ASCII content only, 8-bit content is not
+/* The ASCII-based string types: ASCII content only, 8-bit content is not
  * decoded (RFC 4518 leaves TeletexString a local matter). The last entry
- * matches any tag. */
+ * matches any other tag, which is no string: it fails. */
 static const x509_sp_kind x509_sp_kinds[] = {
     {utf8_valid, x509_sp_utf8, X509_SP_FAIL, X509_SP_TAG_UTF8},
     {x509_sp_even, x509_sp_bmp, X509_SP_FAIL, X509_SP_TAG_BMP},
-    {x509_sp_quad, x509_sp_ucs4, X509_SP_FAIL, X509_SP_TAG_UNIVERSAL},
-    {x509_sp_ascii, x509_sp_byte, X509_SP_OPAQUE, 0},
+    {x509_sp_ucs4_ok, x509_sp_ucs4, X509_SP_FAIL, X509_SP_TAG_UNIVERSAL},
+    {x509_sp_ascii, x509_sp_byte, X509_SP_OPAQUE, X509_SP_TAG_PRINTABLE},
+    {x509_sp_ascii, x509_sp_byte, X509_SP_OPAQUE, X509_SP_TAG_TELETEX},
+    {x509_sp_ascii, x509_sp_byte, X509_SP_OPAQUE, X509_SP_TAG_IA5},
+    {x509_sp_ascii, x509_sp_byte, X509_SP_OPAQUE, X509_SP_TAG_VISIBLE},
+    {x509_sp_ascii, x509_sp_byte, X509_SP_OPAQUE, X509_SP_TAG_NUMERIC},
+    {x509_sp_never, x509_sp_byte, X509_SP_FAIL, 0},
 };
 #define X509_SP_NKINDS (sizeof(x509_sp_kinds) / sizeof(x509_sp_kinds[0]) - 1)
 
@@ -62,7 +74,19 @@ static u32 x509_sp_ucs4(wired_span s, usz* i) {
   return c;
 }
 
-static int x509_sp_quad(wired_span s) { return (s.n & 3) == 0; }
+/* Whole 4-octet units, each a code point (<= U+10FFFF). */
+static int x509_sp_ucs4_ok(wired_span s) {
+  usz i = 0;
+  while (i + 4 <= s.n && be_get_be32(s.p + i) <= X509_SP_UCS_MAX) {
+    i += 4;
+  }
+  return i == s.n;
+}
+
+static int x509_sp_never(wired_span s) {
+  (void)s;
+  return 0;
+}
 
 static int x509_sp_high(u8 c) { return c >= 0x80; }
 

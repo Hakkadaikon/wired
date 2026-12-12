@@ -7,24 +7,30 @@
 /* RFC 5280 7.1 / RFC 4518. DirectoryString values are compared with RFC
  * 4518 string preparation and caseIgnoreMatch:
  *   - 2.1 transcode: UTF8String, BMPString (UCS-2), UniversalString (UCS-4)
- *     and the ASCII content of every other string type (PrintableString,
- *     TeletexString, IA5String);
+ *     and the ASCII content of PrintableString, TeletexString, IA5String,
+ *     VisibleString and NumericString;
  *   - 2.2 map: RFC 4518's map-to-nothing and map-to-SPACE lists, RFC 3454
  *     B.2 case folding;
  *   - 2.3 normalize: NFKC (Unicode 3.2, the RFC 3454 version);
  *   - 2.4 prohibit: RFC 3454 A.1, C.3, C.4, C.5, C.8 and U+FFFD;
  *   - 2.5 bidi: not checked (RFC 4518);
  *   - 2.6.1 insignificant space handling.
- * A value whose preparation fails (malformed UTF-8, a BMPString or
- * UniversalString of partial code units, a prohibited code point, longer
- * than X509_DIRSTRING_CAP) matches nothing, not even itself. A value that
- * is not decoded (8-bit content of any other type, TeletexString
- * included) matches only a byte-identical value. */
+ * A value whose preparation fails (a tag that is no string type, malformed
+ * UTF-8, a BMPString or UniversalString of partial code units, a code unit
+ * past U+10FFFF, a prohibited code point, a run of more than
+ * X509_DIRSTRING_MARK_RUN combining marks, longer than X509_DIRSTRING_CAP)
+ * matches nothing, not even itself. A value that is not decoded (8-bit content
+ * of an ASCII-based type, TeletexString included) matches only a value of the
+ * same tag with the same bytes. */
 
 /* Prepared code points per value. RFC 5280 Appendix A bounds attributes at
  * 255 characters at most (ub-emailaddress-length; ub-name 32768 is not
  * used by CAs); twice that leaves room for the decompositions. */
 #define X509_DIRSTRING_CAP 512
+
+/* Longest run of combining marks prepared: the UAX #15 Stream-Safe Text
+ * Format bound (30 non-starters), so canonical reordering stays linear. */
+#define X509_DIRSTRING_MARK_RUN 30
 
 /* 1 if the two values (tag ta/tb, content octets a/b) are equal under the
  * rules above; 0 otherwise. */

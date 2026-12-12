@@ -4,7 +4,6 @@
  * applied as NFKD: NFKC(a) == NFKC(b) iff NFKD(a) == NFKD(b) (UAX #15), and
  * the prohibit and space steps see the same code points either way. */
 
-#define X509_SP_SPACE 0x20
 /* Unicode 3.12 Hangul syllable decomposition. */
 #define X509_SP_S_BASE 0xac00
 #define X509_SP_S_LAST 0xd7a3
@@ -20,8 +19,11 @@ static void x509_sp_decomp(x509_sp_buf* b, u32 cp);
 
 /* 2.2 Map and 2.4 Prohibit by the generated class of a code point. */
 static void (*const x509_sp_by_class[5])(x509_sp_buf*, u32) = {
-    x509_sp_decomp,   x509_sp_drop,   x509_sp_space,
-    x509_sp_prohibit, x509_sp_decomp,
+    [0]                        = x509_sp_decomp,
+    [X509_SP_CLASS_NOTHING]    = x509_sp_drop,
+    [X509_SP_CLASS_SPACE]      = x509_sp_space,
+    [X509_SP_CLASS_PROHIBITED] = x509_sp_prohibit,
+    [X509_SP_CLASS_MARK]       = x509_sp_decomp,
 };
 
 /* First index whose key is >= cp; every table ends with a 0xffffffff
@@ -85,10 +87,15 @@ static void x509_sp_jamo(x509_sp_buf* b, u32 s) {
   }
 }
 
+/* Entry k is cp's own, never the sentinel (it has no off[k + 1]). */
+static int x509_sp_hit(usz k, u32 cp) {
+  return k + 1 < x509_sp_map_n && x509_sp_map_key[k] == cp;
+}
+
 /* B.2 case fold then NFKD, one table lookup; an absent cp maps to itself. */
 static void x509_sp_lookup(x509_sp_buf* b, u32 cp) {
   usz k = x509_sp_lower(x509_sp_map_key, x509_sp_map_n, cp);
-  if (x509_sp_map_key[k] != cp) {
+  if (!x509_sp_hit(k, cp)) {
     x509_sp_push(b, cp);
     return;
   }

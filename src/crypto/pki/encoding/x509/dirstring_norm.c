@@ -3,9 +3,6 @@
 /* RFC 4518 2.3 canonical ordering and 2.6.1 insignificant space handling
  * of a mapped value. */
 
-#define X509_SP_SPACE 0x20
-#define X509_SP_CLASS_MARK 4
-
 /* A mark of class c must move before prev (canonical ordering). */
 static int x509_sp_after(u32 prev, u8 c) {
   return c != 0 && x509_sp_ccc(prev) > c;
@@ -21,9 +18,20 @@ static void x509_sp_sink(u32* p, usz i) {
   }
 }
 
-/* Stable insertion sort of every run of marks by combining class. */
+/* Length of the mark run cp ends; past the cap the value fails. */
+static usz x509_sp_count(x509_sp_buf* b, usz run, u32 cp) {
+  run     = x509_sp_ccc(cp) ? run + 1 : 0;
+  b->fail = run > X509_DIRSTRING_MARK_RUN;
+  return run;
+}
+
+/* Stable insertion sort of every run of marks by combining class; a run
+ * longer than X509_DIRSTRING_MARK_RUN fails the value, so each sink is bounded.
+ */
 void x509_sp_reorder(x509_sp_buf* b) {
-  for (usz i = 1; i < b->n; i++) {
+  usz run = 0;
+  for (usz i = 0; i < b->n && !b->fail; i++) {
+    run = x509_sp_count(b, run, b->p[i]);
     x509_sp_sink(b->p, i);
   }
 }

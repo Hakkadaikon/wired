@@ -10,13 +10,23 @@
 #include "crypto/pki/encoding/asn1/derval.h"
 #include "crypto/pki/encoding/x509/dirstring.h"
 
-/* x509_sp_prepare outcome: prepared; not decoded (8-bit content of a type
- * other than UTF8String, BMPString, UniversalString); failed (malformed
- * encoding, a prohibited code point, or longer than X509_DIRSTRING_CAP).
+/* x509_sp_prepare outcome: prepared; not decoded (8-bit content of an
+ * ASCII-based string type); failed (no string tag, malformed encoding, a
+ * prohibited code point, too many marks in a row, or longer than
+ * X509_DIRSTRING_CAP).
  * Ordered so the larger of two outcomes decides a comparison. */
 #define X509_SP_OK 0
 #define X509_SP_OPAQUE 1
 #define X509_SP_FAIL 2
+
+/* Code point classes of the generated table (scripts/gen_stringprep.py
+ * reads these): 0 none, map to nothing / map to SPACE (RFC 4518 2.2),
+ * prohibited (2.4), combining mark (2.6.1). */
+#define X509_SP_CLASS_NOTHING 1
+#define X509_SP_CLASS_SPACE 2
+#define X509_SP_CLASS_PROHIBITED 3
+#define X509_SP_CLASS_MARK 4
+#define X509_SP_SPACE 0x20
 
 /* One value's prepared code points, p[0..n). */
 typedef struct {
