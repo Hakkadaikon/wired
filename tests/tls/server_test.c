@@ -207,6 +207,7 @@ static void test_server_hs_secrets_wiped_on_confirm(void) {
   struct srv_fix  f;
   u8              payload[256], res[32], hs[32], want[32];
   usz             plen;
+  const u8*       left;
   make_client_hello(&f);
   drive_to_flight(&f);
   bytes_memcpy(hs, f.s.sdrv.hs_secret, 32);
@@ -217,6 +218,7 @@ static void test_server_hs_secrets_wiped_on_confirm(void) {
   CHECK(wired_server_feed(&f.s, payload, plen) == 1);
   CHECK(f.s.phase == WIRED_SERVER_HS_CONFIRMED);
   CHECK(ct_diffn(f.s.sdrv.hs_secret, zero, 32) == 0);
+  CHECK(sdrv_handshake_secret(&f.s.sdrv, &left) == 0);
   CHECK(ct_diffn(f.s.sdrv.s_hs_traffic, zero, 32) == 0);
   CHECK(ct_diffn(f.s.sched.master, zero, 32) == 0);
   CHECK(ct_diffn(f.s.sched.client_ap_secret, zero, 32) != 0);
@@ -224,6 +226,7 @@ static void test_server_hs_secrets_wiped_on_confirm(void) {
   CHECK(ct_diffn(f.s.sched.exporter_secret, zero, 32) != 0);
   CHECK(ct_diffn(f.s.ku_secret, zero, 32) != 0);
   CHECK(wired_server_resumption_secret(&f.s, res) == 1);
+  CHECK(f.s.tr_through_client_fin == f.s.tr_through_flight + f.cli_fin_len);
   srvt_res_secret(hs, &f.s, want);
   CHECK(ct_diffn(res, want, 32) == 0);
   wired_server_close(&f.s); /* F.1.4: teardown takes it too */

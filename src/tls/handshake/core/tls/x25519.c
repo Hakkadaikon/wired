@@ -101,8 +101,6 @@ static void x25519_fe_sqn(fe out, const fe in, usz n) {
   }
 }
 
-/* z = f^(2^252-3)... full inverse via the standard 254-square addition
- * chain for p-2 = 2^255 - 21 (RFC 7748 / ref10). */
 /* RFC 9846 F.1: x25519_fe_invert's powers of the scalar-dependent z. */
 static void x25519_fe_wipe4(fe a, fe b, fe c, fe d) {
   bytes_wipe64(a, sizeof(fe));
@@ -110,6 +108,9 @@ static void x25519_fe_wipe4(fe a, fe b, fe c, fe d) {
   bytes_wipe64(c, sizeof(fe));
   bytes_wipe64(d, sizeof(fe));
 }
+
+/* z = f^(2^252-3)... full inverse via the standard 254-square addition
+ * chain for p-2 = 2^255 - 21 (RFC 7748 / ref10). */
 
 void x25519_fe_invert(fe out, const fe z) {
   fe t0, t1, t2, t3;

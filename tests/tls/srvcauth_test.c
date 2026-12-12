@@ -13,6 +13,7 @@
 #include "test.h"
 #include "tls/handshake/core/tls/clienthello.h"
 #include "tls/handshake/core/tls/handshake.h"
+#include "tls/handshake/core/tls/master.h"
 #include "tls/handshake/core/tls/schedule.h"
 #include "tls/handshake/core/tls/x25519.h"
 #include "tls/handshake/roles/server/server_impl.h"
@@ -365,6 +366,31 @@ static void test_srvcauth_valid_cert_confirms(void) {
     CHECK(wired_server_handshake_done(&f.s, &ob) == 1);
     CHECK(mtls_peer_is(&f.s, mtlsg_leaf_ok, sizeof mtlsg_leaf_ok));
   }
+}
+
+/* RFC 9846 7.1 / F.1 under TLS_AES_256_GCM_SHA384: the resumption secret
+ * kept past the Main Secret's wipe is the full 48 bytes of Derive-Secret(
+ * Main Secret, "res master", ClientHello..client Finished), recomputed over
+ * the client's own transcript. */
+static void test_srvcauth_res_secret_sha384(void) {
+  static const u8  zero[48] = {0};
+  mtls_fix         f;
+  const u8*        hs;
+  u8               hs_copy[48], master[48], want[48], res[48];
+  derive_secret_in d;
+  mtlsf_start(&f, WIRED_CLIENT_AUTH_OFF, MTLS_SUITE_384);
+  CHECK(sdrv_handshake_secret(&f.s.sdrv, &hs) == 1);
+  bytes_memcpy(hs_copy, hs, sizeof hs_copy);
+  CHECK(mtlsf_send_fin(&f) == 1);
+  CHECK(wired_server_resumption_secret(&f.s, res) == 1);
+  tls_master_secret_suite(MTLS_SUITE_384, hs_copy, master);
+  d = (derive_secret_in){
+      master, wired_span_of((const u8*)"res master", 10),
+      wired_span_of(f.tr, f.tr_len), MTLS_SUITE_384};
+  tls_derive_secret(&d, want);
+  CHECK(ct_diffn(res, want, 48) == 0);
+  CHECK(ct_diffn(res + 32, zero + 32, 16) != 0); /* past a SHA-256 length */
+  CHECK(ct_diffn(f.s.sched.master, zero, 48) == 0);
 }
 
 /* RFC 5280 4.2.1.12: a clientAuth-only leaf passes as a client and fails
@@ -889,6 +915,7 @@ void test_srvcauth(void) {
   test_srvcauth_off_flight_unchanged();
   test_srvcauth_no_ticket();
   test_srvcauth_valid_cert_confirms();
+  test_srvcauth_res_secret_sha384();
   test_castore_leaf_purpose_by_role();
   test_srvcauth_coalesced_messages();
   test_srvcauth_optional_empty_unauth();

@@ -28,6 +28,7 @@ void server_retire_hs_secrets(wired_server* s) {
   in.suite    = s->sdrv.cipher_suite;
   tls_derive_secret(&in, s->res_secret);
   bytes_wipe(s->sdrv.hs_secret, sizeof s->sdrv.hs_secret);
+  s->sdrv.hs_ready = 0; /* sdrv_handshake_secret refuses from now on */
   bytes_wipe(s->sdrv.s_hs_traffic, sizeof s->sdrv.s_hs_traffic);
   bytes_wipe(s->sched.master, sizeof s->sched.master);
 }
