@@ -52,15 +52,6 @@ static usz cv_build_signed(
 /* Accepts the SPKI (tbs for its parameters, algorithm OID) for a scheme. */
 typedef int (*certverify_alg_fn)(wired_span tbs, wired_span alg_oid);
 
-/* RFC 5480 2.1.1: ecdsa_secp256r1_sha256 needs id-ecPublicKey (not the
- * restricted id-ecDH / id-ecMQV) with the secp256r1 namedCurve; absent,
- * implicitCurve and specifiedCurve parameters fail x509_ec_curve. */
-static int cv_alg_p256(wired_span tbs, wired_span alg_oid) {
-  wired_span curve;
-  return x509_is_ec(alg_oid) && x509_ec_curve(tbs, &curve) &&
-         x509_is_p256(curve);
-}
-
 /* RFC 9846 4.3.3: ecdsa_secp384r1_sha384 needs a secp384r1 key (RFC 5480
  * 2.1.1, as for P-256). */
 static int cv_alg_p384(wired_span tbs, wired_span alg_oid) {
@@ -105,7 +96,8 @@ typedef struct {
 static int ecdsa_inputs(
     wired_span cert, wired_span sig, certverify_ecdsa_fields* f) {
   wired_span key;
-  if (!cert_spki_key(cert, cv_alg_p256, &key)) {
+  /* RFC 5480 2.1.1: ecdsa_secp256r1_sha256 needs a secp256r1 key */
+  if (!cert_spki_key(cert, x509_spki_p256, &key)) {
     return 0;
   }
   if (!x509_ec_pubkey(key, f->x, f->y)) {

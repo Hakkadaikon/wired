@@ -105,33 +105,6 @@ static int ks_entry_matches(
   return entry_ok(buf, avail, klen) && *klen <= pub_cap;
 }
 
-/* Copy the matched entry's key (klen bytes, starting 4 past buf) into pub. */
-static int ks_take_key(const u8* buf, usz end, usz off, usz klen, u8* pub) {
-  usz key = off + 4;
-  return bytes_take(wired_span_of(buf, end), &key, wired_mspan_of(pub, klen));
-}
-
-/* Scan the KeyShareEntry list in buf[off..end) for want_group; on success
- * copy its key into pub and return 1. *off advances past each entry. */
-static int ks_find_group(
-    const u8* buf,
-    usz*      off,
-    usz       end,
-    u16       want_group,
-    u8*       pub,
-    usz*      pub_len,
-    usz       pub_cap) {
-  while (ks_entry_fits(buf + *off, end - *off)) {
-    usz klen;
-    if (ks_entry_matches(buf + *off, end - *off, want_group, pub_cap, &klen)) {
-      *pub_len = klen;
-      return ks_take_key(buf, end, *off, klen, pub);
-    }
-    *off += 4 + be_get_be16(buf + *off + 2);
-  }
-  return 0;
-}
-
 /* A test on one fitting KeyShareEntry at e; ctx is the test's argument. */
 typedef int (*ks_entry_test)(const u8* e, const void* ctx);
 
@@ -177,11 +150,29 @@ int tls_ext_key_share_listed(const u8* buf, usz n, wired_span groups) {
   return !ks_any(buf, n, ks_unlisted, &groups);
 }
 
-int tls_ext_key_share_scan(
-    const u8* buf, usz n, u16 want_group, u8* pub, usz* pub_len, usz pub_cap) {
-  usz list, off = 2;
-  if (!ks_list_len(buf, n, &list)) {
+/* What tls_ext_key_share_scan looks for and where the key goes. */
+typedef struct {
+  u16  group;
+  usz  cap;
+  u8*  pub;
+  usz* pub_len;
+} ks_want;
+
+/* The entry is a well-formed share for w->group that fits w->cap: its key
+ * is copied out. ks_seek already checked the entry fits. */
+static int ks_takes(const u8* e, const void* want) {
+  const ks_want* w = want;
+  usz            klen;
+  if (!ks_entry_matches(e, 4 + be_get_be16(e + 2), w->group, w->cap, &klen)) {
     return 0;
   }
-  return ks_find_group(buf, &off, 2 + list, want_group, pub, pub_len, pub_cap);
+  bytes_memcpy(w->pub, e + 4, klen);
+  *w->pub_len = klen;
+  return 1;
+}
+
+int tls_ext_key_share_scan(
+    const u8* buf, usz n, u16 want_group, u8* pub, usz* pub_len, usz pub_cap) {
+  ks_want w = {want_group, pub_cap, pub, pub_len};
+  return ks_any(buf, n, ks_takes, &w);
 }

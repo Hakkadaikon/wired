@@ -63,6 +63,12 @@ int x509_is_p256(wired_span oid) {
   return der_oid_equal(oid, wired_span_of(oid_p256, sizeof(oid_p256)));
 }
 
+int x509_spki_p256(wired_span tbs, wired_span alg_oid) {
+  wired_span curve;
+  return x509_is_ec(alg_oid) && x509_ec_curve(tbs, &curve) &&
+         x509_is_p256(curve);
+}
+
 int x509_is_p384(wired_span oid) {
   return der_oid_equal(oid, wired_span_of(oid_p384, sizeof(oid_p384)));
 }

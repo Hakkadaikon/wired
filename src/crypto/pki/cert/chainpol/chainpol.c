@@ -50,33 +50,22 @@ static int chainpol_body_ok(const wired_span* chain, usz n) {
   return 1;
 }
 
-/* RFC 5480 2.1.1: an id-ecPublicKey SPKI on namedCurve prime256v1. */
-static int chainpol_p256_spki(wired_span tbs, wired_span oid) {
-  wired_span curve;
-  return x509_is_ec(oid) && x509_ec_curve(tbs, &curve) && x509_is_p256(curve);
-}
-
 /* cert's P-256 public key into key; 0 when it does not parse or is not
  * P-256 (RSA, P-384, Ed25519, X25519/X448, ...). */
 static int chainpol_p256_key(wired_span cert, wired_span* key) {
   x509       c;
   wired_span oid;
   return x509_parse(cert, &c) && x509_public_key(c.tbs, &oid, key) &&
-         chainpol_p256_spki(c.tbs, oid);
+         x509_spki_p256(c.tbs, oid);
 }
 
-/* RFC 9846 4.5.1.2: the leaf's key is "compatible with some supported
- * signature scheme" -- supported by THIS server, which signs
- * CertificateVerify only with ecdsa_secp256r1_sha256 (sdrv_flight_emit.c),
- * so the leaf key must be P-256. */
-static int chainpol_key_signs(wired_span cert) {
-  wired_span key;
-  return chainpol_p256_key(cert, &key);
-}
-
-/* RFC 9846 4.5.1.2: the leaf's key must be allowed to sign. */
+/* RFC 9846 4.5.1.2: the leaf's key must be allowed to sign and be
+ * "compatible with some supported signature scheme" -- supported by THIS
+ * server, which signs CertificateVerify only with ecdsa_secp256r1_sha256
+ * (sdrv_flight_emit.c), so the leaf key must be P-256. */
 static int chainpol_head_ok(const wired_span* chain, usz n) {
-  return castore_leaf_ku_signs(chain[0]) && chainpol_key_signs(chain[0]) &&
+  wired_span key;
+  return castore_leaf_ku_signs(chain[0]) && chainpol_p256_key(chain[0], &key) &&
          chainpol_body_ok(chain, n - 1);
 }
 

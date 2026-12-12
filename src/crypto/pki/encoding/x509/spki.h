@@ -35,6 +35,11 @@ int x509_is_p256(wired_span oid);
 int x509_is_p384(wired_span oid);
 int x509_is_p521(wired_span oid);
 
+/* RFC 5480 2.1.1. 1 if tbs's SPKI with algorithm alg_oid is
+ * id-ecPublicKey (not the restricted id-ecDH / id-ecMQV) on namedCurve
+ * secp256r1; absent, implicitCurve and specifiedCurve parameters fail. */
+int x509_spki_p256(wired_span tbs, wired_span alg_oid);
+
 /* RFC 5480 2.1.2. 1 if the SubjectPublicKeyInfo algorithm OID is the
  * restricted id-ecDH (1.3.132.1.12) / id-ecMQV (1.3.132.1.13) key-agreement
  * identifier (as opposed to the unrestricted id-ecPublicKey). */
