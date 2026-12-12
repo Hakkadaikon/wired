@@ -73,6 +73,7 @@ srvrun_wtsend* srvrun_wt_connect_sender(srvrun_conn* c, int sidx) {
   w->append_open = 1;
   w->stream_id   = id;
   w->stream_off  = c->wt_connect_sent_len[sidx];
+  w->acct_base   = w->stream_off;
   srvrun_wtsend_epoch_reset(c, w);
   return w;
 }
@@ -109,6 +110,7 @@ void srvrun_wt_connect_sender_drop(srvrun_conn* c, int sidx) {
   srvrun_wtsend* w =
       srvrun_wtsend_find(c, srvrun_wt_slot(c, sidx)->connect_stream_id);
   if (srvrun_wt_connect_finable(w)) {
+    c->acct_retired += srvrun_wtsend_own(w);
     w->in_use = 0;
   }
 }

@@ -75,6 +75,7 @@ usz srvrun_resp_reap(
   }
   srvrun_resp_release_stream(c, r->stream_id);
   srvrun_resp_release_bigbuf(ctx->cfg->env, r);
+  c->acct_retired += srvrun_sess_consumed(&r->sess);
   r->in_use = 0;
   return 1;
 }
@@ -115,6 +116,7 @@ usz srvrun_resp_stop(
       "response RESET sent\n");
   srvrun_resp_release_stream(c, r->stream_id);
   srvrun_resp_release_bigbuf(ctx->cfg->env, r);
+  c->acct_retired += rs.final_size; /* RFC 9000 4.5 */
   r->in_use = 0;
   return 1;
 }

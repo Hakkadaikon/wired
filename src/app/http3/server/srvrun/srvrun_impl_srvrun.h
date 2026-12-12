@@ -243,6 +243,10 @@ typedef struct {
    * a server bidi with no receive slot is found by this alone
    * (srvrun_reset_wt_sends_for_session). */
   int defer_sidx1;
+  /** Stream offset this slot started at: a CONNECT-stream capsule slot
+   * continues the stream (srvrun_wt_connect_sender), and the bytes below
+   * it were counted by the slot that sent them (srvrun_wtsend_own). */
+  u64 acct_base;
 } srvrun_wtsend;
 
 /* Concurrent server-initiated stream sends per connection. Sized for a
@@ -596,6 +600,10 @@ typedef struct {
    * oracle. */
   usz acct_inflight;
   usz acct_consumed;
+  /** RFC 9000 4.1/4.5: bytes sent (final size) on resp[]/wtsend slots
+   * already freed -- they stay counted against conn_credit; added wherever
+   * a slot that sent is freed. */
+  usz acct_retired;
   /** RFC 9218 visiting order for resp[] (h3prio_order output), built
    * once per pump pass (srvrun_prio_refresh) instead of once per round --
    * claims/releases/PRIORITY_UPDATEs only happen between passes, so the

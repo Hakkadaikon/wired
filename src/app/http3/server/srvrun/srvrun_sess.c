@@ -54,12 +54,13 @@ void srvrun_note_app_limited(const srvrun_step_ctx* ctx, srvrun_conn* c) {
 }
 
 /* Sum of consumed (taken-from-sendq) stream bytes across every WT send
- * slot -- the wtsend side of srvrun_conn_consumed_bytes' fan-out. */
+ * slot, plus every freed slot's final size (acct_retired) -- the wtsend
+ * side of srvrun_conn_consumed_bytes' fan-out. */
 static usz srvrun_wtsend_consumed_bytes(const srvrun_conn* c) {
-  usz total = 0;
+  usz total = c->acct_retired;
   for (usz i = 0; i < SRVRUN_WT_SEND_SLOTS; i++) {
     if (c->wtsend[i].in_use) {
-      total += c->wtsend[i].sess.stream_base_offset + c->wtsend[i].sess.q.cur;
+      total += srvrun_wtsend_own(&c->wtsend[i]);
     }
   }
   return total;
@@ -91,6 +92,13 @@ usz srvrun_sess_consumed(const wired_sendsess* sess) {
   return sess->stream_base_offset + sess->q.cur;
 }
 
+/* The bytes w itself sent: its stream's bytes below acct_base were counted
+ * by the slot that sent them (a CONNECT stream's 2xx, an earlier capsule
+ * slot). */
+usz srvrun_wtsend_own(const srvrun_wtsend* w) {
+  return srvrun_sess_consumed(&w->sess) - w->acct_base;
+}
+
 /* Both totals of srvrun_acct_resync, summed in one pass per slot table
  * (srvrun_inflight_bytes_all and srvrun_conn_consumed_bytes make four). */
 typedef struct {
@@ -110,6 +118,7 @@ static void srvrun_acct_wtsends(const srvrun_conn* c, srvrun_acct* a) {
     usz i = bits_ctz64(b);
     if (c->wtsend[i].in_use) {
       srvrun_acct_sess(a, &c->wtsend[i].sess);
+      a->consumed -= c->wtsend[i].acct_base;
     }
   }
 }
@@ -133,7 +142,7 @@ void srvrun_acct_resync(srvrun_conn* c) {
   srvrun_acct_wtsends(c, &a);
   srvrun_acct_resps(c, &a);
   c->acct_inflight = a.inflight;
-  c->acct_consumed = a.consumed;
+  c->acct_consumed = a.consumed + c->acct_retired;
 }
 
 /* 1 when the connection's send credit (RFC 9000 18.2/19.9) has room for one

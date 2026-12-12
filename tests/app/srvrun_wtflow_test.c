@@ -991,6 +991,109 @@ static void test_srvrun_rst_none_tracks_kept(void) {
   CHECK(c->wtx.rst_none == 1);
 }
 
+/* RFC 9000 4.1: a released send slot's bytes stay counted against the
+ * peer's MAX_DATA. Stream 15 sends its 3 bytes and is released; with the
+ * credit then one byte short of another chunk, stream 19 must send
+ * nothing (counting only live slots, 3 bytes of room reappear). */
+static void test_srvrun_conn_credit_keeps_released_wtsend(void) {
+  struct lp_fix f;
+  u8            obuf[1024];
+  wired_obuf    ob = {obuf, sizeof obuf, 0};
+  srvrun_conn*  c  = wtf_sent_uni(&f, &ob, 0);
+  wired_span    p  = wired_span_of(wtf_uni_pay, sizeof wtf_uni_pay);
+  usz           c1;
+  srvrun_acct_resync(c);
+  c1 = c->acct_consumed;
+  srvrun_wtsend_release(c, 15);
+  c->conn_credit = c1 + srvrun_mps(c) - 1;
+  CHECK(wired_server_wt_open_uni_stream(&c->wt, p) == 19);
+  sr_prio_pump();
+  CHECK(srvrun_wtsend_final_size(c, 19) == 0);
+  srvrun_acct_resync(c);
+  CHECK(c->acct_consumed == c1);
+  CHECK(srvrun_conn_consumed_bytes(c) == c1);
+  /* the same through a FIN ACKed and reaped (srvrun_reap_one_wtsend) */
+  ob                                     = (wired_obuf){obuf, sizeof obuf, 0};
+  c                                      = wtf_sent_uni(&f, &ob, 0);
+  srvrun_wtsend_find(c, 15)->append_open = 0; /* its last round, FIN */
+  srvrun_acct_resync(c);
+  c1 = c->acct_consumed;
+  sr_wtsend_ack_all_inflight(c, &srvrun_wtsend_find(c, 15)->sess, 0);
+  srvrun_reap_one_wtsend(c, srvrun_wtsend_find(c, 15));
+  CHECK(srvrun_wtsend_find(c, 15) == 0);
+  srvrun_acct_resync(c);
+  CHECK(c->acct_consumed == c1);
+}
+
+/* A CONNECT-stream capsule slot continues the stream at the 2xx's end
+ * (srvrun_wt_connect_sender): only the bytes it sends itself are counted,
+ * live or freed -- the 2xx bytes below it were its response slot's. */
+static void test_srvrun_conn_credit_capsule_slot_counts_own_bytes(void) {
+  struct lp_fix f;
+  u8            obuf[1024];
+  wired_obuf    ob     = {obuf, sizeof obuf, 0};
+  srvrun_conn*  c      = sr_wtsend_fixture(&f, &ob);
+  const u8      cap[4] = {1, 2, 3, 4};
+  usz           c0;
+  u64           n;
+  c->s.sdrv.peer_initial_max_stream_data_bidi_local = 1u << 24;
+  sr_prio_pump();
+  c->wt_connect_sent_len[0] = 100;
+  srvrun_acct_resync(c);
+  c0 = c->acct_consumed;
+  CHECK(srvrun_send_wt_capsule(c, 0, wired_span_of(cap, sizeof cap), 0) == 1);
+  n = c->wt_connect_sent_len[0] - 100;
+  sr_prio_pump();
+  CHECK(srvrun_wtsend_final_size(c, 4) == 100 + n);
+  srvrun_acct_resync(c);
+  CHECK(c->acct_consumed == c0 + n);
+  sr_wtsend_ack_all_inflight(c, &srvrun_wtsend_find(c, 4)->sess, 0);
+  srvrun_reap_one_wtsend(c, srvrun_wtsend_find(c, 4)); /* epoch ACKed */
+  CHECK(srvrun_wtsend_find(c, 4) == 0);
+  srvrun_acct_resync(c);
+  CHECK(c->acct_consumed == c0 + n);
+  CHECK(srvrun_send_wt_capsule(c, 0, wired_span_of(cap, sizeof cap), 0) == 1);
+  sr_prio_pump();
+  CHECK(srvrun_wtsend_final_size(c, 4) == 100 + 2 * n);
+  srvrun_wt_connect_sender_drop(c, 0);
+  CHECK(srvrun_wtsend_find(c, 4) == 0);
+  srvrun_acct_resync(c);
+  CHECK(c->acct_consumed == c0 + 2 * n);
+  CHECK(srvrun_conn_consumed_bytes(c) == c0 + 2 * n);
+}
+
+/* RFC 9000 4.5: a reset response's Final Size (bytes sent) stays counted
+ * after its slot is freed (srvrun_resp_stop). */
+static void test_srvrun_conn_credit_keeps_reset_resp(void) {
+  struct lp_fix   f;
+  u8              obuf[1024];
+  wired_obuf      ob                 = {obuf, sizeof obuf, 0};
+  srvrun_conn*    c                  = sr_wtsend_fixture(&f, &ob);
+  srvrun_cfg      cfg                = sr_wt_send_cfg();
+  srvrun_state    st                 = {g_srvrun_table, g_srvrun_state.conns};
+  srvrun_step_ctx ctx                = {&cfg, 0, &st, 0, 0};
+  c->resp[0].in_use                  = 1;
+  c->resp[0].stream_id               = 0;
+  c->resp[0].sess.stream_base_offset = 100;
+  c->resp[0].sess.q.cur              = 20;
+  srvrun_acct_resync(c);
+  CHECK(c->acct_consumed == 120);
+  CHECK(srvrun_resp_stop(&ctx, c, &c->resp[0], 0) == 1);
+  srvrun_acct_resync(c);
+  CHECK(c->acct_consumed == 120);
+  CHECK(srvrun_conn_consumed_bytes(c) == 120);
+  /* a finished response reaped (srvrun_resp_reap) stays counted too */
+  c->resp[0]                         = (srvrun_resp){0};
+  c->resp[0].in_use                  = 1;
+  c->resp[0].sess.active             = 1;
+  c->resp[0].sess.stream_base_offset = 100;
+  c->resp[0].sess.q.len              = 20;
+  c->resp[0].sess.q.cur              = 20;
+  CHECK(srvrun_resp_reap(&ctx, c, 0, &c->resp[0]) == 1);
+  srvrun_acct_resync(c);
+  CHECK(c->acct_consumed == 240);
+}
+
 void test_srvrun_wtflow(void) {
   test_srvrun_rst_none_tracks_kept();
   test_srvrun_resp_idle_tracks_claims();
@@ -1017,6 +1120,9 @@ void test_srvrun_wtflow(void) {
   test_srvrun_wt_deferred_reset_partial_header();
   test_srvrun_wt_deferred_reset_ignores_full_latch();
   test_srvrun_wt_deferred_resets_fill_send_slots();
+  test_srvrun_conn_credit_keeps_released_wtsend();
+  test_srvrun_conn_credit_keeps_reset_resp();
+  test_srvrun_conn_credit_capsule_slot_counts_own_bytes();
   test_srvrun_wt_stop_before_header_defers();
   test_srvrun_wt_data_limited_send_emits_data_blocked_once();
   test_srvrun_wt_exporter_matches_tls_exporter();
