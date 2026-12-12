@@ -38,7 +38,7 @@ QUIC は送信元アドレスを偽装しやすい UDP の上で動く。ここ�
 
 | 検査 | 内容 | テスト |
 |---|---|---|
-| フロー制御 | MAX_DATA、MAX_STREAM_DATA、MAX_STREAMS を超えるデータを拒否する | — |
+| フロー制御 | MAX_DATA、MAX_STREAM_DATA、MAX_STREAMS を超えるデータを拒否する(RFC 9000 4.1)。ストリーム単位の検査は STREAM のオフセットと、STREAM+FIN / RESET_STREAM / RESET_STREAM_AT の Final Size の両方に及ぶ(4.5)。受信の集計表が満杯の接続では、その検査を止める([容量の上限](limitations/capacity.md)) | `test_srvrun_rfc9000_uni_stream_limit_closes`、`test_srvrun_rfc9000_bidi_stream_limit_closes`、`test_srvrun_rfc9000_raised_stream_limit_applies`、`test_srvrun_rfc9000_reset_past_limit_on_open_stream`、`test_srvloop_rxacct_reset_at_counts_conn_bytes`、`test_srvloop_wt_refuse_overflow_latched` |
 | STREAM と STOP_SENDING | STREAM の final size のオーバーフローと、向きを間違えて送られた STREAM フレームや STOP_SENDING フレームを拒否する(RFC 9000 19.5 / 19.8 / 4.5) | `test_frame_stream_final_size_overflow_rejected`、`test_srvrun_receive_only_stream_frames_close` |
 | 接続の移行 | 新しいパスでの新しい PATH_CHALLENGE を求める(RFC 9000 8.2.1 / 9.3) | `test_srvrun_path_wire_both_challenged` |
 | バージョンと接続 ID | バージョンのダウングレードを検出する。接続 ID は乱数生成器から作る | — |
