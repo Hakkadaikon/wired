@@ -154,7 +154,8 @@ static void test_tlsrec_oversize(void) {
   CHECK(tlsrec_open(&d, wired_mspan_of(out, ob.len), &type, &c));
   out[3] = 0x40, out[4] = 0x01;
   CHECK(!tlsrec_open(&d, wired_mspan_of(out, ob.len + 1), &type, &c));
-  /* RFC 9846 5.3: a sequence number never wraps */
+  /* RFC 9846 5.3's never-wrap rule is subsumed by the 2^24 seal limit
+   * (5.5): ~0 is far past it */
   ob    = (wired_obuf){out, sizeof(out), 0};
   d.seq = ~(u64)0;
   CHECK(tlsrec_seal(&d, TLSREC_APPDATA, wired_span_of(big, 1), &ob) == 0);

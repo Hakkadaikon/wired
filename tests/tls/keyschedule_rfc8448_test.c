@@ -125,7 +125,7 @@ static void test_rfc8448_1rtt_keysched_ap(void) {
 }
 
 /* RFC 8448 3: resumption_secret over CH..client Finished (the
- * Derive-Secret srv_resumption_master_secret makes), then the ticket PSK
+ * Derive-Secret server_retire_hs_secrets makes), then the ticket PSK
  * HKDF-Expand-Label(res, "resumption", ticket_nonce 00 00, 32) (RFC 9846
  * 4.7.1; the trace's nonce is two octets, the server's own tickets use
  * one, so the expand is pinned directly). */
