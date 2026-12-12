@@ -1,7 +1,5 @@
 #include "tls/handshake/roles/server/server_impl.h"
 
-static void srv_resumption_master_secret(const wired_server* s, u8* out);
-
 /* RFC 9001 4.9 / RFC 9846 7.1 (0.5-RTT) */
 int wired_server_early_send_keys(wired_server* s) {
   if (s->phase != WIRED_SERVER_HS_FLIGHT_SENT) {
@@ -10,26 +8,35 @@ int wired_server_early_send_keys(wired_server* s) {
   return srvfin_early_send_keys(&s->fin, s->tr, s->tr_through_flight);
 }
 
-/* RFC 9846 7.1: resumption_secret = Derive-Secret(Main Secret,
+/* At confirmation, once 1-RTT keys are installed. RFC 9001 4.9.3: the
+ * 0-RTT keys must not outlive the switch. RFC 9846 F.1: the ECDHE private
+ * key and shared secret go (srv_derive_hs, their only reader, ran before).
+ * RFC 9846 7.1: resumption_secret = Derive-Secret(Main Secret,
  * "res master", ClientHello...client Finished) -- the transcript spans all
- * handshake messages through the CLIENT's Finished, not the server's. This
- * server only ever issues a ticket post-confirmation
- * (wired_server_is_confirmed), by which point tr_through_client_fin is
- * always set -- see wired_server_resumption_secret. */
-static void srv_resumption_master_secret(const wired_server* s, u8* out) {
+ * handshake messages through the CLIENT's Finished, not the server's. It is
+ * kept for the tickets issued once confirmed; then F.1: nothing reads the
+ * Handshake Secret, the server handshake traffic secret or the Main Secret
+ * any more. The application traffic secrets (Key Update) and
+ * exporter_secret stay. */
+void server_retire_hs_secrets(wired_server* s) {
   derive_secret_in in;
+  sdrv_discard_early_keys(&s->sdrv);
+  sdrv_discard_ecdhe(&s->sdrv);
   in.secret   = s->sched.master;
   in.label    = wired_span_of((const u8*)"res master", 10);
   in.messages = wired_span_of(s->tr, s->tr_through_client_fin);
   in.suite    = s->sdrv.cipher_suite;
-  tls_derive_secret(&in, out);
+  tls_derive_secret(&in, s->res_secret);
+  bytes_wipe(s->sdrv.hs_secret, sizeof s->sdrv.hs_secret);
+  bytes_wipe(s->sdrv.s_hs_traffic, sizeof s->sdrv.s_hs_traffic);
+  bytes_wipe(s->sched.master, sizeof s->sched.master);
 }
 
 int wired_server_resumption_secret(const wired_server* s, u8* out) {
   if (!wired_server_is_confirmed(s)) {
     return 0;
   }
-  srv_resumption_master_secret(s, out);
+  bytes_memcpy(out, s->res_secret, server_srv_hash(s)->len);
   return 1;
 }
 

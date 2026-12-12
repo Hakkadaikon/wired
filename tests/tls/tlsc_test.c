@@ -1,5 +1,6 @@
 #include "common/bytes/util/be.h"
 #include "common/bytes/util/bytes.h"
+#include "common/bytes/util/ct.h"
 #include "crypto/asymmetric/ecc/cvecdsa/cvecdsa.h"
 #include "crypto/kdf/hkdf/hkdf.h"
 #include "test.h"
@@ -288,6 +289,22 @@ static void test_tlsc_openssl_trace(void) {
   CHECK(
       tlsc_start(&tlsct_c, &(tlsc_cfg){&tlsct_cs, host, TLSCT_NOW}, &tlsct_ob));
   CHECK(tlsct_ob.len == sizeof(tlsco_ch) && !tlsct_sent(tlsco_ch, 157));
+}
+
+/* RFC 9846 F.1: once open, the x25519 key and the handshake secrets are
+ * erased; the application traffic secrets KeyUpdate needs stay. */
+static void test_tlsc_hs_secrets_wiped_on_open(void) {
+  static const u8 zero[32] = {0};
+  CHECK(tlsct_std());
+  CHECK(
+      tlsct_feed(tlsco_p256_srv, sizeof(tlsco_p256_srv), TLSCT_ALL) ==
+      TLSC_OPEN);
+  CHECK(ct_diffn(tlsct_c.priv, zero, 32) == 0);
+  CHECK(ct_diffn(tlsct_c.hs, zero, 32) == 0);
+  CHECK(ct_diffn(tlsct_c.c_hs, zero, 32) == 0);
+  CHECK(ct_diffn(tlsct_c.s_hs, zero, 32) == 0);
+  CHECK(ct_diffn(tlsct_c.c_ap, zero, 32) != 0);
+  CHECK(ct_diffn(tlsct_c.s_ap, zero, 32) != 0);
 }
 
 /* RFC 9846 4.7.1: OpenSSL's NewSessionTickets are skipped; the response
@@ -838,21 +855,16 @@ static void test_tlsc_ee_sni_nonempty(void) {
   static const u8 sni[5] = {0, 0, 0, 1, 0};
   u8              ee[512];
   wired_span      cap;
-  usz             at, k = 5;
   tlsct_msgs_of(tlsco_p256_srv, sizeof(tlsco_p256_srv), tlsct_msgs);
   cap = tlsct_msg(tlsct_msgs, 0);
   CHECK(cap.n + 5 <= sizeof(ee));
   CHECK(tlsct_ee_run(cap.p, cap.n) == TLSC_HANDSHAKE);
-  at = tlsct_ee_find(cap, 0);
+  CHECK(tlsct_ee_find(cap, 0) == 0); /* the capture echoes no server_name */
   bytes_memcpy(ee, cap.p, cap.n);
   bytes_memcpy(ee + cap.n, sni, 5);
-  if (at != 0) { /* already there (empty): give it a one-byte body */
-    bytes_memcpy(ee + at + 5, cap.p + at + 4, cap.n - at - 4);
-    ee[at + 3] = 1, ee[at + 4] = 0, k = 1;
-  }
-  be_put_be16(ee + 4, (u16)(be_get_be16(ee + 4) + k));
-  be_put_be32(ee, be_get_be32(ee) + (u32)k);
-  CHECK(tlsct_ee_run(ee, cap.n + k) == TLSC_ERR);
+  be_put_be16(ee + 4, (u16)(be_get_be16(ee + 4) + 5));
+  be_put_be32(ee, be_get_be32(ee) + 5);
+  CHECK(tlsct_ee_run(ee, cap.n + 5) == TLSC_ERR);
   CHECK(tlsct_hs_alert(0, 50)); /* RFC 9846 4.3: trailing data */
 }
 
@@ -2098,6 +2110,7 @@ static void test_tlsc_openssl_hrr(void) {
 
 void test_tlsc(void) {
   test_tlsc_openssl_trace();
+  test_tlsc_hs_secrets_wiped_on_open();
   test_tlsc_nst_ignored();
   test_tlsc_cv_p384();
   test_tlsc_no_alpn_accepted();

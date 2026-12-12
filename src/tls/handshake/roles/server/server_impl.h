@@ -65,5 +65,6 @@ int             server_cauth_on_cv(wired_server* s, const u8* msg, usz len);
 usz             server_srv_tr_add(wired_server* s, const u8* msg, usz len);
 int             server_srv_verify_finished(
     wired_server* s, const u8* msg, usz len, u8* c_traffic);
+void server_retire_hs_secrets(wired_server* s);
 
 #endif

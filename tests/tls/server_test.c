@@ -185,6 +185,51 @@ static void test_server_ecdhe_wiped_on_confirm(void) {
   }
 }
 
+/* RFC 9846 7.1: resumption_secret = Derive-Secret(Main Secret,
+ * "res master", ClientHello..client Finished), recomputed from hs. */
+static void srvt_res_secret(
+    const u8 hs[32], const wired_server* s, u8 out[32]) {
+  u8 master[32];
+  tls_master_secret(hs, master);
+  tls_derive_secret(
+      &(derive_secret_in){
+          master, wired_span_of((const u8*)"res master", 10),
+          wired_span_of(s->tr, s->tr_through_client_fin),
+          TLS_AES_128_GCM_SHA256},
+      out);
+}
+
+/* RFC 9846 F.1: confirmation erases the Handshake Secret, the server
+ * handshake traffic secret and the Main Secret; the application traffic
+ * secrets (Key Update), exporter_secret and the resumption secret stay. */
+static void test_server_hs_secrets_wiped_on_confirm(void) {
+  static const u8 zero[32] = {0};
+  struct srv_fix  f;
+  u8              payload[256], res[32], hs[32], want[32];
+  usz             plen;
+  make_client_hello(&f);
+  drive_to_flight(&f);
+  bytes_memcpy(hs, f.s.sdrv.hs_secret, 32);
+  CHECK(ct_diffn(hs, zero, 32) != 0);
+  CHECK(ct_diffn(f.s.sdrv.s_hs_traffic, zero, 32) != 0);
+  make_client_finished(&f);
+  plen = srv_wrap_crypto(f.cli_fin, f.cli_fin_len, payload, sizeof(payload));
+  CHECK(wired_server_feed(&f.s, payload, plen) == 1);
+  CHECK(f.s.phase == WIRED_SERVER_HS_CONFIRMED);
+  CHECK(ct_diffn(f.s.sdrv.hs_secret, zero, 32) == 0);
+  CHECK(ct_diffn(f.s.sdrv.s_hs_traffic, zero, 32) == 0);
+  CHECK(ct_diffn(f.s.sched.master, zero, 32) == 0);
+  CHECK(ct_diffn(f.s.sched.client_ap_secret, zero, 32) != 0);
+  CHECK(ct_diffn(f.s.sched.server_ap_secret, zero, 32) != 0);
+  CHECK(ct_diffn(f.s.sched.exporter_secret, zero, 32) != 0);
+  CHECK(ct_diffn(f.s.ku_secret, zero, 32) != 0);
+  CHECK(wired_server_resumption_secret(&f.s, res) == 1);
+  srvt_res_secret(hs, &f.s, want);
+  CHECK(ct_diffn(res, want, 32) == 0);
+  wired_server_close(&f.s); /* F.1.4: teardown takes it too */
+  CHECK(ct_diffn(f.s.res_secret, zero, 32) == 0);
+}
+
 /* RFC 9001 4.6.1/9.2 + 4.9.3: the orchestrator exposes whether 0-RTT was
  * accepted (wired_server_early_data_used) and, the moment the client
  * Finished verifies and 1-RTT keys are installed, discards the cached 0-RTT
@@ -1070,6 +1115,7 @@ void test_server(void) {
   test_server_build_hrr_guards();
   test_server_happy();
   test_server_ecdhe_wiped_on_confirm();
+  test_server_hs_secrets_wiped_on_confirm();
   test_server_init_draws_spin();
   test_wired_server_exposes_early_data_used();
   test_server_finished_trailing_bytes_not_in_transcript();

@@ -1,8 +1,10 @@
+#include "common/bytes/util/bytes.h"
 #include "tls/handshake/core/tls/x25519_impl.h"
 
 static unsigned __int128 x25519_mul_col(const fe f, const fe g, usz i);
 static void              x25519_fe_reduce(fe h, unsigned __int128 t[5]);
 static void              x25519_fe_sqn(fe out, const fe in, usz n);
+static void              x25519_fe_wipe4(fe a, fe b, fe c, fe d);
 
 void x25519_fe_0(fe h) {
   for (usz i = 0; i < 5; i++) {
@@ -101,6 +103,14 @@ static void x25519_fe_sqn(fe out, const fe in, usz n) {
 
 /* z = f^(2^252-3)... full inverse via the standard 254-square addition
  * chain for p-2 = 2^255 - 21 (RFC 7748 / ref10). */
+/* RFC 9846 F.1: x25519_fe_invert's powers of the scalar-dependent z. */
+static void x25519_fe_wipe4(fe a, fe b, fe c, fe d) {
+  bytes_wipe64(a, sizeof(fe));
+  bytes_wipe64(b, sizeof(fe));
+  bytes_wipe64(c, sizeof(fe));
+  bytes_wipe64(d, sizeof(fe));
+}
+
 void x25519_fe_invert(fe out, const fe z) {
   fe t0, t1, t2, t3;
   x25519_fe_sq(t0, z);
@@ -125,4 +135,5 @@ void x25519_fe_invert(fe out, const fe z) {
   x25519_fe_mul(t1, t2, t1);
   x25519_fe_sqn(t1, t1, 5);
   x25519_fe_mul(out, t1, t0);
+  x25519_fe_wipe4(t0, t1, t2, t3);
 }

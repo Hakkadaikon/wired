@@ -72,6 +72,7 @@ static void srv_reset_counters(wired_server* s) {
   s->hs_wait        = SRV_WAIT_FIN;
   s->hs_aborted     = 0;
   s->cauth_clock    = clock_ymdhms;
+  bytes_wipe(s->res_secret, sizeof s->res_secret);
   server_reset_xkeys(s);
 }
 

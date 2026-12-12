@@ -69,6 +69,9 @@ typedef struct {
                               * ClientHello..client Finished, exactly what
                               * resumption_secret is derived over.
                               * 0 until WIRED_SERVER_HS_CONFIRMED. */
+  /** RFC 9846 7.1 resumption_secret (Hash.length bytes), derived at
+   * confirmation so the Main Secret can be wiped (F.1). */
+  u8 res_secret[TLS_HASH_MAX];
   u8 client_random[32]; /**< ClientHello.random (RFC 9846 4.2.2), recorded by
                          * wired_server_recv_initial for keylog lines */
   const char*    keylog_path; /**< NSS key log file path, or 0 to disable */

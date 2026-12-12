@@ -135,12 +135,7 @@ static int srv_complete(
    * own Finished -- fold it in now that it has actually verified. */
   s->tr_through_client_fin = server_srv_tr_add(s, msg, len);
   srv_seed_kuswitch(s);
-  /* RFC 9001 4.9.3: 1-RTT keys are installed now; the 0-RTT keys are no
-   * longer needed and must not outlive the switch. */
-  sdrv_discard_early_keys(&s->sdrv);
-  /* RFC 9846 F.1: the ECDHE private key and shared secret are erased once
-   * the handshake completes; srv_derive_hs, their only reader, ran before. */
-  sdrv_discard_ecdhe(&s->sdrv);
+  server_retire_hs_secrets(s);
   s->phase = WIRED_SERVER_HS_CONFIRMED;
   return 1;
 }
@@ -176,11 +171,12 @@ int server_srv_latch(wired_server* s, u8 alert) {
  * does not verify is decrypt_error (4.4.4). Neither path promotes
  * anything. */
 static int srv_on_finished(wired_server* s, const u8* msg, usz len) {
-  u8 c_traffic[TLS_HASH_MAX];
-  if (!server_srv_verify_finished(s, msg, len, c_traffic)) {
-    return server_srv_latch(s, 51); /* decrypt_error */
-  }
-  return srv_complete(s, msg, len, c_traffic);
+  u8  c_traffic[TLS_HASH_MAX];
+  int ok = server_srv_verify_finished(s, msg, len, c_traffic);
+  int r  = ok ? srv_complete(s, msg, len, c_traffic)
+              : server_srv_latch(s, 51);   /* decrypt_error */
+  bytes_wipe(c_traffic, sizeof c_traffic); /* RFC 9846 F.1 */
+  return r;
 }
 
 /* One complete message of exactly its declared length: anything hs_wait
