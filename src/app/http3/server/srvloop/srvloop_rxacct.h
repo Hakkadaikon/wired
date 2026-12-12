@@ -36,6 +36,9 @@ typedef struct {
   u64           stream_id; /**< the stream this entry accounts */
   finalsize     fs;        /**< highest offset seen, final size once known */
   srvloop_rxgap gaps;      /**< holes below fs.highest (RFC 9000 21.9) */
+  /** RFC 9000 19.10: the largest MAX_STREAM_DATA sent for this stream (0:
+   * none -- its initial_max_stream_data_* stands). */
+  u64 max_data;
   /** draft-ietf-quic-reliable-stream-reset-11 5.2: the Application Error
    * Code of the first RESET_STREAM or RESET_STREAM_AT (once reset_seen). */
   u64 reset_code;

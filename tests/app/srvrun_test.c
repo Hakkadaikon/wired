@@ -32349,25 +32349,33 @@ static void test_srvrun_final_size_violations_close(void) {
   CHECK(sr_fv_close(match, sizeof match) == ~0ULL);
 }
 
-/* RFC 9000 4.1 / 4.5: two streams' final sizes summing past the connection
- * limit (STP_DEFAULT_MAX_DATA, nothing raised) close with
+/* One packet resetting client uni streams 2 and 6 at final sizes a and b on
+ * a connection whose initial_max_data is max_data; the close code. */
+static u64 sr_two_resets_close(u64 max_data, u64 a, u64 b) {
+  static wired_srvboot_id id;
+  srvrun_conn*            c      = sr_sl_fixture();
+  int                     is_app = 0;
+  u8                      pl[32];
+  reset_stream_frame      r2 = {2, 0, a}, r6 = {6, 0, b};
+  usz                     n = reset_stream_encode(pl, sizeof pl, &r2);
+  n += reset_stream_encode(pl + n, sizeof pl - n, &r6);
+  id          = (wired_srvboot_id){0};
+  id.max_data = max_data;
+  g_sl_cfg.id = &id;
+  sr_sl_step(c, pl, n);
+  g_sl_cfg.id = 0;
+  return sr_close_code(c, &is_app);
+}
+
+/* RFC 9000 4.1 / 4.5: two streams' final sizes, each within its own
+ * stream's limit, summing past the connection limit close with
  * FLOW_CONTROL_ERROR; summing exactly to it does not. Each reset counts
  * every byte up to its final size, sent or not. */
 static void test_srvrun_conn_receive_limit_closes(void) {
-  u8  pl[32];
-  u64 half = STP_DEFAULT_MAX_DATA / 2;
-  usz n    = 0;
-  for (u64 id = 2; id <= 6; id += 4) {
-    reset_stream_frame rs = {id, 0, half};
-    n += reset_stream_encode(pl + n, sizeof pl - n, &rs);
-  }
-  CHECK(sr_fv_close(pl, n) == ~0ULL);
-  n = 0;
-  for (u64 id = 2; id <= 6; id += 4) {
-    reset_stream_frame rs = {id, 0, half + (id == 6)};
-    n += reset_stream_encode(pl + n, sizeof pl - n, &rs);
-  }
-  CHECK(sr_fv_close(pl, n) == ERR_FLOW_CONTROL_ERROR);
+  u64 half = STP_DEFAULT_STREAM_DATA_LOCAL - 1;
+  CHECK(sr_two_resets_close(2 * half, half, half) == ~0ULL);
+  CHECK(
+      sr_two_resets_close(2 * half, half, half + 1) == ERR_FLOW_CONTROL_ERROR);
 }
 
 /* RFC 9000 13.3: once client uni stream 2's FIN fixed its final size no

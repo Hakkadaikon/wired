@@ -225,6 +225,172 @@ static void test_srvrun_rfc9001_unauth_initial_not_acted_on(void) {
   CHECK(sr_close_code(bf.c, &is_app) == ERR_PROTOCOL_VIOLATION);
 }
 
+/* ===== RFC 9000 4.1 / 4.5 / 19.4 / 19.8, draft-ietf-quic-reliable-stream-
+ * reset-11 4: the per-stream receive limit, for every frame that moves a
+ * stream's highest offset or fixes its final size. */
+
+/* The transport error code of the CONNECTION_CLOSE c latched, read back off
+ * the 1-RTT packet the server seals for it; ~0 when c is not closing, ~1
+ * when the packet does not open to a transport CONNECTION_CLOSE (0x1c). */
+static u64 rfc9000_wire_close(srvrun_conn* c) {
+  u8               pkt[256];
+  wired_obuf       ob = obuf_of(pkt, sizeof pkt);
+  const u8*        pl;
+  usz              pll;
+  conn_close_frame ccf;
+  if (!c->closing) {
+    return ~0ULL;
+  }
+  CHECK(srvrun_seal_close_pl(c, wired_span_of(c->close_pl, c->close_pln), &ob));
+  if (client_open_onertt(&g_sl_f, pkt, ob.len, &pl, &pll) != 1 ||
+      pl[0] != 0x1c || !frame_get_conn_close(pl, pll, &ccf)) {
+    return ~1ULL;
+  }
+  return ccf.error_code;
+}
+
+enum { RFC9000_RS, RFC9000_RSAT, RFC9000_FIN, RFC9000_DATA, RFC9000_KINDS };
+
+/* One frame on stream id whose final size (RESET_STREAM, RESET_STREAM_AT,
+ * an empty STREAM with FIN) or highest offset (a one-byte STREAM) is fs. */
+static usz rfc9000_end_frame(int kind, u64 id, u64 fs, u8* pl, usz cap) {
+  static const u8       b    = 0x21;
+  reset_stream_frame    rs   = {id, 0, fs};
+  reset_stream_at_frame ra   = {id, 0, fs, 0};
+  stream_frame          fin  = {id, fs, 0, &b, 1};
+  stream_frame          data = {id, fs - 1, 1, &b, 0};
+  if (kind == RFC9000_RS) {
+    return reset_stream_encode(pl, cap, &rs);
+  }
+  if (kind == RFC9000_RSAT) {
+    return reset_stream_at_encode(pl, cap, &ra);
+  }
+  return frame_put_stream(pl, cap, kind == RFC9000_FIN ? &fin : &data);
+}
+
+/* A fresh connection, stream id's credit raised to raise by a
+ * MAX_STREAM_DATA (0: the initial credit stands), then one client packet
+ * ending stream id at fs; the close code the server put on the wire. */
+static u64 rfc9000_end_close(int kind, u64 id, u64 fs, u64 raise) {
+  srvrun_conn* c = sr_sl_fixture();
+  u8           pl[64];
+  usz          n = rfc9000_end_frame(kind, id, fs, pl, sizeof pl);
+  CHECK(n > 0);
+  c->s.sdrv.peer_reset_stream_at = 1;
+  if (raise) {
+    srvrun_send_max_stream_data(&g_sl_cfg, c, id, raise);
+  }
+  sr_sl_step(c, pl, n);
+  return rfc9000_wire_close(c);
+}
+
+/* RFC 9000 4.1: "A receiver MUST close the connection with an error of type
+ * FLOW_CONTROL_ERROR if the sender violates the advertised ... stream data
+ * limits". Client uni stream 2, never opened: ending exactly at
+ * initial_max_stream_data_uni is accepted, one byte past it closes with
+ * 0x03 -- for a RESET_STREAM (19.4), a RESET_STREAM_AT (reset-11 4), a
+ * STREAM with FIN and a STREAM without (19.8). */
+static void test_srvrun_rfc9000_uni_stream_limit_closes(void) {
+  u64 lim = STP_DEFAULT_STREAM_DATA_LOCAL;
+  for (int k = 0; k < RFC9000_KINDS; k++) {
+    CHECK(rfc9000_end_close(k, 2, lim, 0) == ~0ULL);
+    CHECK(rfc9000_end_close(k, 2, lim + 1, 0) == 0x03);
+  }
+}
+
+/* The same on client bidi (request) streams against
+ * initial_max_stream_data_bidi_remote: stream 0, and stream 4 with stream 0
+ * never used (RFC 9000 3.2: a frame for a higher id opens the lower ones). */
+static void test_srvrun_rfc9000_bidi_stream_limit_closes(void) {
+  u64 lim = STP_DEFAULT_STREAM_DATA_REMOTE;
+  for (int k = 0; k < RFC9000_KINDS; k++) {
+    CHECK(rfc9000_end_close(k, 0, lim, 0) == ~0ULL);
+    CHECK(rfc9000_end_close(k, 0, lim + 1, 0) == 0x03);
+    CHECK(rfc9000_end_close(k, 4, lim + 1, 0) == 0x03);
+  }
+}
+
+/* RFC 9000 19.10: "the largest maximum stream data that it has sent for the
+ * affected stream" -- after a MAX_STREAM_DATA the raised value is the
+ * limit; one below the initial credit does not lower it. */
+static void test_srvrun_rfc9000_raised_stream_limit_applies(void) {
+  u64 lim = STP_DEFAULT_STREAM_DATA_LOCAL, up = 1u << 20;
+  for (int k = 0; k <= RFC9000_FIN; k++) {
+    CHECK(rfc9000_end_close(k, 6, up, up) == ~0ULL);
+    CHECK(rfc9000_end_close(k, 6, up + 1, up) == 0x03);
+    CHECK(rfc9000_end_close(k, 6, lim, 100) == ~0ULL);
+    CHECK(rfc9000_end_close(k, 6, lim + 1, 100) == 0x03);
+  }
+  { /* "the largest": a later, smaller MAX_STREAM_DATA takes nothing back */
+    srvrun_conn*       c  = sr_sl_fixture();
+    reset_stream_frame rs = {6, 0, up};
+    u8                 pl[32];
+    usz                n = reset_stream_encode(pl, sizeof pl, &rs);
+    srvrun_send_max_stream_data(&g_sl_cfg, c, 6, up);
+    srvrun_send_max_stream_data(&g_sl_cfg, c, 6, up / 2);
+    sr_sl_step(c, pl, n);
+    CHECK(rfc9000_wire_close(c) == ~0ULL);
+  }
+}
+
+/* RFC 9000 4.5: a reset of a stream with data already received counts its
+ * Final Size, not the bytes that arrived, against the stream's limit. */
+static void test_srvrun_rfc9000_reset_past_limit_on_open_stream(void) {
+  srvrun_conn*       c    = sr_sl_fixture();
+  u8                 pl[] = {0x0a, 2, 1, 0x21, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+  reset_stream_frame rs   = {2, 0, STP_DEFAULT_STREAM_DATA_LOCAL + 1};
+  usz                n    = 4 + reset_stream_encode(pl + 4, sizeof pl - 4, &rs);
+  sr_sl_step(c, pl, n);
+  CHECK(rfc9000_wire_close(c) == 0x03);
+}
+
+/* RFC 9000 18.2: which initial_max_stream_data_* bounds a stream follows
+ * from who opened it. A server-initiated bidi stream (id 1) is bounded by
+ * bidi_local; a server uni stream (id 3) has no receive side, so its frames
+ * are left to the stream-state check (STREAM_STATE_ERROR), not judged
+ * here. */
+static void test_srvloop_rfc9000_stream_limit_by_initiator(void) {
+  srvrun_conn*       c = sr_sl_fixture();
+  u8                 pl[32];
+  reset_stream_frame ok   = {1, 0, STP_DEFAULT_STREAM_DATA_LOCAL};
+  reset_stream_frame over = {5, 0, STP_DEFAULT_STREAM_DATA_LOCAL + 1};
+  reset_stream_frame uni  = {3, 0, STP_DEFAULT_STREAM_DATA_LOCAL + 1};
+  usz                n    = reset_stream_encode(pl, sizeof pl, &ok);
+  CHECK(srvloop_rxacct_payload(&c->l, wired_span_of(pl, n)) == 0);
+  n = reset_stream_encode(pl, sizeof pl, &over);
+  CHECK(
+      srvloop_rxacct_payload(&c->l, wired_span_of(pl, n)) ==
+      ERR_FLOW_CONTROL_ERROR);
+  n = reset_stream_encode(pl, sizeof pl, &uni);
+  CHECK(srvloop_rxacct_payload(&c->l, wired_span_of(pl, n)) == 0);
+}
+
+/* A MAX_STREAM_DATA the full accounting table cannot record must not turn
+ * into a refusal of the bytes it allowed once the stream gets an entry: the
+ * per-stream check stands down for the connection (the connection limit
+ * still holds). One for a stream already retired loses nothing. */
+static void test_srvloop_rfc9000_unrecorded_grant_stands_down(void) {
+  srvrun_conn*       c  = sr_sl_fixture();
+  wired_srvloop*     l  = &c->l;
+  u64                id = 2 + 4 * (u64)WIRED_SRVLOOP_RXACCT_CAP, up = 1u << 20;
+  reset_stream_frame rs = {id, 0, up};
+  u8                 pl[32];
+  usz                n = reset_stream_encode(pl, sizeof pl, &rs);
+  for (u64 i = 0; i < WIRED_SRVLOOP_RXACCT_CAP; i++) {
+    CHECK(srvloop_rxacct_entry(l, 2 + 4 * i) != 0);
+  }
+  l->rxacct[0].fs.known = 1;               /* stream 2: final size known */
+  CHECK(srvloop_rxacct_entry(l, id) != 0); /* retires stream 2 */
+  wired_srvloop_rx_stream_grant(l, 2, up);
+  CHECK(l->rxacct_grant_lost == 0);
+  wired_srvloop_rx_stream_grant(l, id + 4, up); /* table full */
+  CHECK(l->rxacct_grant_lost == 1);
+  rs.stream_id          = id + 4;
+  l->rxacct[1].fs.known = 1; /* room again: id + 4 now gets an entry */
+  n                     = reset_stream_encode(pl, sizeof pl, &rs);
+  CHECK(srvloop_rxacct_payload(l, wired_span_of(pl, n)) == 0);
+}
+
 void test_srvrun_rfc9000(void) {
   test_srvloop_rfc9000_late_lower_request_ids_open();
   test_srvloop_rfc9000_size_known_before_all_data();
@@ -232,4 +398,10 @@ void test_srvrun_rfc9000(void) {
   test_srvloop_rfc9000_reserved_tp_ignored();
   test_srvrun_rfc9001_no_initial_after_handshake();
   test_srvrun_rfc9001_unauth_initial_not_acted_on();
+  test_srvrun_rfc9000_uni_stream_limit_closes();
+  test_srvrun_rfc9000_bidi_stream_limit_closes();
+  test_srvrun_rfc9000_raised_stream_limit_applies();
+  test_srvrun_rfc9000_reset_past_limit_on_open_stream();
+  test_srvloop_rfc9000_stream_limit_by_initiator();
+  test_srvloop_rfc9000_unrecorded_grant_stands_down();
 }

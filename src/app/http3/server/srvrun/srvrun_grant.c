@@ -77,6 +77,9 @@ int srvrun_seal_max_stream_data(
   if (!pln) {
     return 0;
   }
+  /* before the seal: a limit recorded for a frame that never left only
+   * errs toward accepting */
+  wired_srvloop_rx_stream_grant(&c->l, stream_id, value);
   sin = (wired_srvloop_send_in){
       wired_span_of(c->l.cli_scid, c->l.cli_scid_len),
       c->l.tx_pn++,

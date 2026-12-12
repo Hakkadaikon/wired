@@ -10,6 +10,7 @@
 #include "app/http3/server/srvloop/srvloop_closed.h"
 #include "app/http3/server/srvloop/srvloop_h3peer.h"
 #include "app/http3/server/srvloop/srvloop_pending_priority.h"
+#include "app/http3/server/srvloop/srvloop_rxdgram.h"
 #include "app/http3/server/srvloop/srvloop_stray.h"
 #include "common/bytes/span/span.h"
 #include "common/profile/moqt_room.h"
@@ -480,34 +481,6 @@ typedef struct {
    * wired_srvloop_wt_stream_slot's credit_hold field (see its doc). */
   int credit_hold;
 } wired_srvloop_wt_uni_stream_slot;
-
-/** RFC 9221 5: how many received QUIC DATAGRAM frames one connection queues
- * before a future consumer (a WebTransport session, Phase 7b Slice 2) drains
- * them. Datagrams are unordered/unreliable per RFC 9221, so — unlike the
- * single-slot send side — the receive side uses a small fixed queue rather
- * than one overwritable slot: losing an already-arrived datagram to a same-step
- * overwrite is a worse user-visible bug than the send side's "last write wins"
- * (see rx_datagram_n's overflow policy below). Sized to a full receive
- * batch of coalesced tiny datagrams: 16 packets per step (srvrun's receive
- * batch) x ~16 sub-80-byte frames per 1252-byte packet. A real client
- * (flupke's transfer-datagram-receive) coalesces ~9 "GET <file>" datagrams
- * per packet and fires 200 in one burst; the old depth of 4 dropped 129 of
- * them with zero network loss. */
-#define WIRED_SRVLOOP_MAX_RX_DATAGRAMS 256
-
-/** Byte capacity of one queued received QUIC DATAGRAM's payload (RFC 9221
- * 5/3). 1200 comfortably covers a max_datagram_frame_size-bounded HTTP
- * Datagram (RFC 9297 2.1: quarter-stream-id varint, up to 8 bytes, plus up to
- * ~998 bytes of application payload under a typical ~1200-byte
- * max_datagram_frame_size) without truncating it on receive. */
-#define WIRED_SRVLOOP_RX_DATAGRAM_CAP 1200
-
-/** One queued received QUIC DATAGRAM frame's payload (RFC 9221 5). Copied
- * (not a view) since the source packet buffer does not outlive the step. */
-typedef struct {
-  u8  buf[WIRED_SRVLOOP_RX_DATAGRAM_CAP]; /**< the datagram's payload bytes */
-  usz len;                                /**< bytes valid in buf */
-} wired_srvloop_rx_datagram;
 
 #include "app/http3/server/srvloop/srvloop_rxacct.h" /* needs the caps */
 #include "app/http3/server/srvloop/srvloop_wt_watch.h"
@@ -1000,6 +973,10 @@ typedef struct {
    * initial_max_data sent and the last MAX_DATA sent), set by the caller
    * before each step; 0 leaves it unchecked. */
   u64 rx_max_data;
+  /** 1 once a MAX_STREAM_DATA went out for a stream the full rxacct table
+   * could not record: the per-stream limit is then no longer known for
+   * every stream, and is not enforced for the rest of the connection. */
+  int rxacct_grant_lost;
   /** RFC 9000 4.1: streamed request-body bytes consumed (window base) on
    * every request slot released so far -- with the live slots' bases, the
    * request side of the connection-wide MAX_DATA ceiling (srvrun.c). */

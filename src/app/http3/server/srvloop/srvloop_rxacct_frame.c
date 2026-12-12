@@ -3,13 +3,16 @@
 #include "transport/packet/frame/frame/stream_ctl.h"
 
 /* RFC 9000 4.1 / 4.5: the frame side of the receive accounting. Each
- * stream's highest offset feeds the connection-level byte count checked
- * against MAX_DATA; a FIN, RESET_STREAM or RESET_STREAM_AT fixes its final
- * size, and data past it or a different one is a FINAL_SIZE_ERROR
+ * stream's highest offset is checked against the stream's own limit and
+ * feeds the connection-level byte count checked against MAX_DATA; a FIN,
+ * RESET_STREAM or RESET_STREAM_AT fixes its final size, and data past it or
+ * a different one is a FINAL_SIZE_ERROR
  * (draft-ietf-quic-reliable-stream-reset-11 5.2 for RESET_STREAM_AT). */
 
 typedef u64 (*rxacct_fn)(wired_srvloop* l, const framewalk_item* fr);
 
+static u64 rxacct_stream_error(
+    const wired_srvloop* l, const wired_srvloop_rxacct* e);
 static u64 rxacct_grow(
     wired_srvloop* l, wired_srvloop_rxacct* e, u64 off, u64 len);
 static u64 rxacct_fin(wired_srvloop_rxacct* e, const stream_frame* sf);
@@ -24,6 +27,31 @@ static u64 rxacct_reset_at(wired_srvloop* l, const framewalk_item* fr);
 static u64 rxacct_frame(wired_srvloop* l, const framewalk_item* fr);
 static u64 rxacct_conn_error(const wired_srvloop* l);
 
+/* RFC 9000 18.2: the initial_max_stream_data_* this server advertises
+ * (server_tp.c) for a stream, by the two low bits of its id (RFC 9000 2.1):
+ * client bidi -> bidi_remote, server bidi -> bidi_local, client uni -> uni.
+ * A server uni stream has no receive part: its frames are refused by the
+ * stream-state check (STREAM_STATE_ERROR), not judged here. */
+static const u64 RXACCT_INITIAL[4] = {
+    STP_DEFAULT_STREAM_DATA_REMOTE,
+    STP_DEFAULT_STREAM_DATA_LOCAL,
+    STP_DEFAULT_STREAM_DATA_LOCAL,
+    ~0ULL,
+};
+
+/* RFC 9000 4.1 / 19.10: "An endpoint MUST terminate a connection with an
+ * error of type FLOW_CONTROL_ERROR if it receives more data than the
+ * largest maximum stream data that it has sent for the affected stream".
+ * e's highest offset is its final size once a FIN, RESET_STREAM (19.4) or
+ * RESET_STREAM_AT (draft-ietf-quic-reliable-stream-reset-11 4) fixed it. */
+static u64 rxacct_stream_error(
+    const wired_srvloop* l, const wired_srvloop_rxacct* e) {
+  u64 limit = u64_max(RXACCT_INITIAL[e->stream_id & 3], e->max_data);
+  return l->rxacct_grant_lost || e->fs.highest <= limit
+             ? 0
+             : ERR_FLOW_CONTROL_ERROR;
+}
+
 /* RFC 9000 4.5: [off, off+len) received; the stream's growth counts toward
  * the connection's bytes, and every byte not received before toward
  * ackst.rx_fresh (RFC 9000 21.9). */
@@ -33,7 +61,7 @@ static u64 rxacct_grow(
   int ok     = finalsize_data(&e->fs, off, len);
   l->rx_conn_bytes += e->fs.highest - before;
   l->ackst.rx_fresh += srvloop_rxgap_fresh(&e->gaps, before, off, off + len);
-  return ok ? 0 : ERR_FINAL_SIZE_ERROR;
+  return ok ? rxacct_stream_error(l, e) : ERR_FINAL_SIZE_ERROR;
 }
 
 /* RFC 9000 4.5: a FIN fixes the final size; one that changes it, or lands
@@ -47,15 +75,14 @@ static u64 rxacct_fin(wired_srvloop_rxacct* e, const stream_frame* sf) {
 static u64 rxacct_stream(wired_srvloop* l, const framewalk_item* fr) {
   stream_frame          sf;
   wired_srvloop_rxacct* e;
+  u64                   err;
   frame_get_stream(fr->start, fr->remaining, &sf);
   e = srvloop_rxacct_entry(l, sf.stream_id);
   if (!e) {
     return 0;
   }
-  if (rxacct_grow(l, e, sf.offset, sf.length)) {
-    return ERR_FINAL_SIZE_ERROR;
-  }
-  return rxacct_fin(e, &sf);
+  err = rxacct_grow(l, e, sf.offset, sf.length);
+  return err ? err : rxacct_fin(e, &sf);
 }
 
 /* draft-ietf-quic-reliable-stream-reset-11 5.2: every RESET_STREAM and

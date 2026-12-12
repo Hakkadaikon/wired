@@ -26,6 +26,14 @@ int wired_srvloop_rx_final_known(const wired_srvloop* l, u64 stream_id);
  * @return that offset, 0 when the stream has no accounting entry. */
 u64 wired_srvloop_rx_extent(const wired_srvloop* l, u64 stream_id);
 
+/** RFC 9000 4.1 / 19.10: record that a MAX_STREAM_DATA of value is being
+ * sent for stream_id, so the receive accounting bounds the stream by the
+ * largest value sent instead of its initial_max_stream_data_*.
+ * @param l the loop
+ * @param stream_id the stream the frame names
+ * @param value the frame's Maximum Stream Data */
+void wired_srvloop_rx_stream_grant(wired_srvloop* l, u64 stream_id, u64 value);
+
 /** draft-ietf-webtrans-http3-15 4.3: free the wt_streams[] slot reassembling
  * stream_id once its FIN has been fully delivered to the app, mirroring
  * wired_srvloop_slot_release for the WT bidi table. Also raises the table's

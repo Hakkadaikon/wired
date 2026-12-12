@@ -19,8 +19,9 @@ void srvloop_rxacct_reset(wired_srvloop* l) {
     l->rxacct[i].in_use = 0;
   }
   bytes_memset(l->rxacct_done, 0, sizeof l->rxacct_done);
-  l->rx_conn_bytes = 0;
-  l->rx_max_data   = 0;
+  l->rx_conn_bytes     = 0;
+  l->rx_max_data       = 0;
+  l->rxacct_grant_lost = 0;
 }
 
 static int rxacct_is(const wired_srvloop_rxacct* e, u64 id) {
@@ -84,6 +85,7 @@ static int rxacct_claim(wired_srvloop* l, u64 id) {
     l->rxacct[i].stream_id = id;
     finalsize_init(&l->rxacct[i].fs);
     l->rxacct[i].gaps       = (srvloop_rxgap){0};
+    l->rxacct[i].max_data   = 0;
     l->rxacct[i].reset_seen = 0;
     l->rxacct[i].reset_code = 0;
   }
@@ -104,6 +106,23 @@ wired_srvloop_rxacct* srvloop_rxacct_entry(wired_srvloop* l, u64 id) {
   }
   i = rxacct_find_or_claim(l, id);
   return i < 0 ? 0 : &l->rxacct[i];
+}
+
+/* A stream already retired has its final size known: its credit no longer
+ * matters. Any other miss is the full table (rxacct_room's shortcut), where
+ * a limit judged later from the initial credit alone would refuse bytes
+ * this grant allowed -- so the per-stream check stands down instead. */
+void wired_srvloop_rx_stream_grant(wired_srvloop* l, u64 stream_id, u64 value) {
+  int i;
+  if (wired_srvloop_closed_has(&l->rxacct_done[stream_id & 3], stream_id)) {
+    return;
+  }
+  i = rxacct_find_or_claim(l, stream_id);
+  if (i < 0) {
+    l->rxacct_grant_lost = 1;
+    return;
+  }
+  l->rxacct[i].max_data = u64_max(l->rxacct[i].max_data, value);
 }
 
 int wired_srvloop_rx_final_known(const wired_srvloop* l, u64 stream_id) {
