@@ -15,13 +15,14 @@
  *   - 2.4 prohibit: RFC 3454 A.1, C.3, C.4, C.5, C.8 and U+FFFD;
  *   - 2.5 bidi: not checked (RFC 4518);
  *   - 2.6.1 insignificant space handling.
- * A value whose preparation fails (a tag that is no string type, malformed
- * UTF-8, a BMPString or UniversalString of partial code units, a code unit
- * past U+10FFFF, a prohibited code point, a run of more than
- * X509_DIRSTRING_MARK_RUN combining marks, longer than X509_DIRSTRING_CAP)
- * matches nothing, not even itself. A value that is not decoded (8-bit content
- * of an ASCII-based type, TeletexString included) matches only a value of the
- * same tag with the same bytes. */
+ * A value whose preparation fails (malformed UTF-8, a BMPString or
+ * UniversalString of partial code units, a code unit past U+10FFFF, a
+ * prohibited code point, a run of more than X509_DIRSTRING_MARK_RUN combining
+ * marks, longer than X509_DIRSTRING_CAP) matches nothing, not even itself. A
+ * value that is not decoded (8-bit content of an ASCII-based type,
+ * TeletexString included, or a type that is no DirectoryString, compared
+ * exactly per RFC 5280 7.1) matches only a value of the same tag with the same
+ * bytes. */
 
 /* Prepared code points per value. RFC 5280 Appendix A bounds attributes at
  * 255 characters at most (ub-emailaddress-length; ub-name 32768 is not

@@ -172,8 +172,8 @@ ECDSA の発行者には曲線に見合う強度のハッシュを求める(P-38
 
 | 項目 | issuer と subject の連鎖、permittedSubtrees | excludedSubtrees |
 |---|---|---|
-| 準備処理が失敗した値(文字列の型でないタグ、不正な UTF-8、符号単位の途中で終わる BMPString と UniversalString、U+10FFFF を超える符号単位、禁止文字、31 個以上続く結合文字、準備後に 512 コードポイントを超える値) | 一致しない(同じバイト列どうしでも) | 一致するものとして扱う |
-| 解釈しない値(PrintableString、TeletexString、IA5String、VisibleString、NumericString で、0x80 以上のバイトを持つ値) | 同じタグでバイト列が完全に一致するときだけ一致する | バイト列が違えば一致するものとして扱う |
+| 準備処理が失敗した値(不正な UTF-8、符号単位の途中で終わる BMPString と UniversalString、U+10FFFF を超える符号単位、禁止文字、31 個以上続く結合文字、準備後に 512 コードポイントを超える値) | 一致しない(同じバイト列どうしでも) | 一致するものとして扱う |
+| 解釈しない値(PrintableString、TeletexString、IA5String、VisibleString、NumericString で 0x80 以上のバイトを持つ値と、DirectoryString でない型の値。RFC 5280 7.1 のとおり完全一致で比べる) | 同じタグでバイト列が完全に一致するときだけ一致する | バイト列が違えば一致するものとして扱う |
 | 複数の値を持つ RDN | 符号化された順に比べる | 集合として比べる(順序を問わない) |
 | DN として解析できない名前 | 一致しない | サブツリーの内側として扱う |
 

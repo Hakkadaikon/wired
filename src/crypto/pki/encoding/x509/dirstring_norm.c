@@ -20,8 +20,8 @@ static void x509_sp_sink(u32* p, usz i) {
 
 /* Length of the mark run cp ends; past the cap the value fails. */
 static usz x509_sp_count(x509_sp_buf* b, usz run, u32 cp) {
-  run     = x509_sp_ccc(cp) ? run + 1 : 0;
-  b->fail = run > X509_DIRSTRING_MARK_RUN;
+  run = x509_sp_ccc(cp) ? run + 1 : 0;
+  b->fail |= run > X509_DIRSTRING_MARK_RUN;
   return run;
 }
 

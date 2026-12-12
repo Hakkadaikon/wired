@@ -11,7 +11,7 @@
 #include "crypto/pki/encoding/x509/dirstring.h"
 
 /* x509_sp_prepare outcome: prepared; not decoded (8-bit content of an
- * ASCII-based string type); failed (no string tag, malformed encoding, a
+ * ASCII-based string type, or no string tag); failed (malformed encoding, a
  * prohibited code point, too many marks in a row, or longer than
  * X509_DIRSTRING_CAP).
  * Ordered so the larger of two outcomes decides a comparison. */

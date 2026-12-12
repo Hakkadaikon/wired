@@ -433,6 +433,21 @@ static void test_dirstring_prep_non_string_tag(void) {
       0);
 }
 
+/* RFC 5280 7.1 prepares DirectoryString only: a value of another type (BIT
+ * STRING here, e.g. x500UniqueIdentifier) matches the same tag with the
+ * same bytes, so a CA with such an attribute still chains. */
+static void test_dirstring_non_string_identical_matches(void) {
+  static const u8 bits[] = {0x00, 0xa5, 0x5a};
+  static const u8 diff[] = {0x00, 0xa5, 0x5b};
+  CHECK(
+      x509_dirstring_ci_equal(0x03, DST_SPAN(bits), 0x03, DST_SPAN(bits)) == 1);
+  CHECK(
+      x509_dirstring_ci_equal(0x03, DST_SPAN(bits), 0x03, DST_SPAN(diff)) == 0);
+  CHECK(
+      x509_dirstring_maybe_equal(0x03, DST_SPAN(bits), 0x03, DST_SPAN(diff)) ==
+      1);
+}
+
 /* A run of more than X509_DIRSTRING_MARK_RUN combining marks fails closed;
  * exactly the cap still compares. */
 static void test_dirstring_prep_mark_run_cap(void) {
@@ -463,6 +478,7 @@ void test_dirstring(void) {
   test_dirstring_prep_ucs4_max_unit();
   test_dirstring_prep_opaque_needs_same_tag();
   test_dirstring_prep_non_string_tag();
+  test_dirstring_non_string_identical_matches();
   test_dirstring_prep_mark_run_cap();
   test_dirstring_prep_0340_decomposes();
   test_dirstring_prep_non_ascii_case();

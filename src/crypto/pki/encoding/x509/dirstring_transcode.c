@@ -30,7 +30,8 @@ static const u8 x509_sp_utf8_mask[5] = {0, 0x7f, 0x1f, 0x0f, 0x07};
 
 /* The ASCII-based string types: ASCII content only, 8-bit content is not
  * decoded (RFC 4518 leaves TeletexString a local matter). The last entry
- * matches any other tag, which is no string: it fails. */
+ * matches any other tag, no DirectoryString type: not prepared, compared
+ * exactly (RFC 5280 7.1). */
 static const x509_sp_kind x509_sp_kinds[] = {
     {utf8_valid, x509_sp_utf8, X509_SP_FAIL, X509_SP_TAG_UTF8},
     {x509_sp_even, x509_sp_bmp, X509_SP_FAIL, X509_SP_TAG_BMP},
@@ -40,7 +41,7 @@ static const x509_sp_kind x509_sp_kinds[] = {
     {x509_sp_ascii, x509_sp_byte, X509_SP_OPAQUE, X509_SP_TAG_IA5},
     {x509_sp_ascii, x509_sp_byte, X509_SP_OPAQUE, X509_SP_TAG_VISIBLE},
     {x509_sp_ascii, x509_sp_byte, X509_SP_OPAQUE, X509_SP_TAG_NUMERIC},
-    {x509_sp_never, x509_sp_byte, X509_SP_FAIL, 0},
+    {x509_sp_never, x509_sp_byte, X509_SP_OPAQUE, 0},
 };
 #define X509_SP_NKINDS (sizeof(x509_sp_kinds) / sizeof(x509_sp_kinds[0]) - 1)
 
