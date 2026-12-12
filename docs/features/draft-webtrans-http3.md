@@ -233,11 +233,15 @@
   - test: `tests/app/srvrun_wtflow_test.c` —
     `test_srvrun_wt_reset_stream_at_fallbacks`
   - test: `tests/app/srvrun_wtflow_test.c` —
-    `test_srvrun_wt_reset_before_header_holds`、
-    `test_srvrun_wt_held_reset_copies_view_header`、
+    `test_srvrun_wt_reset_before_header_defers`、
+    `test_srvrun_wt_deferred_reset_copies_view_header`、
     `test_srvrun_wt_reset_waits_for_header_credit`、
-    `test_srvrun_wt_session_close_keeps_held_reset`、
-    `test_srvrun_wt_stop_before_header_holds`
+    `test_srvrun_wt_deferred_reset_partial_header`、
+    `test_srvrun_wt_deferred_reset_ignores_full_latch`、
+    `test_srvrun_wt_deferred_resets_fill_send_slots`、
+    `test_srvrun_wt_session_close_keeps_deferred_reset`、
+    `test_srvrun_wt_session_close_stops_deferred_bidi`、
+    `test_srvrun_wt_stop_before_header_defers`
   - test: `tests/app/srvrun_wtflow_test.c` —
     `test_srvrun_wt_reset_stream_at_matches_peer_bytes`(送る
     RESET_STREAM_AT が、同じコード・Final Size・Reliable Size の aiomoqt
@@ -523,6 +527,8 @@
     `test_srvrun_connect_stream_reset_resets_owned_wt_bidi_stream`
   - test: `tests/app/srvrun_test.c` —
     `test_srvrun_connect_stream_reset_resets_owned_wt_uni_stream`
+  - test: `tests/app/srvrun_wtflow_test.c` —
+    `test_srvrun_wt_session_close_stops_deferred_bidi`(ヘッダーを送りきる前のサーバーの双方向ストリームにも、セッションの終了で STOP_SENDING を送る)
   - test: `tests/app/srvrun_test.c` —
     `test_srvrun_connect_stream_reset_leaves_other_sessions_streams`
   - test: `tests/app/srvrun_test.c` —

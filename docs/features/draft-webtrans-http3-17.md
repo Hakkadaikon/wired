@@ -250,18 +250,22 @@
   - test: `tests/app/srvrun_wtflow_test.c` —
     `test_srvrun_wt_reset_stream_at_fallbacks`
   - test: `tests/app/srvrun_wtflow_test.c` —
-    `test_srvrun_wt_reset_before_header_holds`、
-    `test_srvrun_wt_held_reset_copies_view_header`、
+    `test_srvrun_wt_reset_before_header_defers`、
+    `test_srvrun_wt_deferred_reset_copies_view_header`、
     `test_srvrun_wt_reset_waits_for_header_credit`、
-    `test_srvrun_wt_session_close_keeps_held_reset`、
-    `test_srvrun_wt_stop_before_header_holds`
+    `test_srvrun_wt_deferred_reset_partial_header`、
+    `test_srvrun_wt_deferred_reset_ignores_full_latch`、
+    `test_srvrun_wt_deferred_resets_fill_send_slots`、
+    `test_srvrun_wt_session_close_keeps_deferred_reset`、
+    `test_srvrun_wt_session_close_stops_deferred_bidi`、
+    `test_srvrun_wt_stop_before_header_defers`
   - test: `tests/app/srvrun_wtflow_test.c` —
     `test_srvrun_wt_reset_stream_at_matches_peer_bytes`(送る
     RESET_STREAM_AT が、同じコード・Final Size・Reliable Size の aiomoqt
     のフレームと、ストリーム ID を除いてバイト単位で一致する)
   - test: `tests/tls/sdrv_test.c` —
     `test_sdrv_recv_client_hello_reset_stream_at`
-  - evidence: リセットの API(`wired_server_wt_stream_reset`)はオフセットを受け取らないので、Reliable Size は常に WebTransport ヘッダーの長さです。RESET_STREAM_AT は reset_stream_at トランスポートパラメーターを広告した相手にだけ送り(draft-ietf-quic-reliable-stream-reset-11 §3。ネゴシエートしていない 0x24 を送ると Chrome の接続が切れます)、それ以外には RESET_STREAM を送ります(`test_srvrun_wt_abort_frames_match_stream_type`)。ヘッダーのバイトは STREAM フレームとして同じ保持中のパケットに載るので、送信スロットを解放したあとも ACK されるまで再送されます。クライアントが開始したストリームでは、サーバー側の半分にヘッダーがないので、RESET_STREAM でリセットします(Reliable Size 0 と同等。draft-ietf-quic-reliable-stream-reset-11 §5)。STOP_SENDING への応答でも Reliable Size は WebTransport ヘッダーの長さのままにします。draft-ietf-quic-reliable-stream-reset-11 §5.4 の 0 にする規定は SHOULD で、この仕様の §4.4 はヘッダーを届けることを MUST とするためです。ヘッダーを送りきる前のリセット(アプリケーションのリセット、セッション終了時の一括リセット、STOP_SENDING への応答)は、送信スロットに保留します。キューはヘッダーまでに切り詰め、ヘッダーはスロット自身のバッファーに写すので、アプリケーションのバッファーはすぐに再利用できます。送信がストリームとコネクションのフロー制御の範囲でヘッダーを送りきったら、次のステップで Final Size と Reliable Size をヘッダーの長さにした RESET_STREAM_AT を送り、スロットを解放します(draft-ietf-quic-reliable-stream-reset-11 §4 の、クレジットが足りるまで遅らせる扱い)。保留したストリームはセッションから外れるので、その間にセッションが閉じても、保留したリセットはそのまま送ります(§6 はセッションのストリームの送信側をリセットすることを求めるためです)。
+  - evidence: リセットの API(`wired_server_wt_stream_reset`)はオフセットを受け取らないので、Reliable Size は常に WebTransport ヘッダーの長さです。RESET_STREAM_AT は reset_stream_at トランスポートパラメーターを広告した相手にだけ送り(draft-ietf-quic-reliable-stream-reset-11 §3。ネゴシエートしていない 0x24 を送ると Chrome の接続が切れます)、それ以外には RESET_STREAM を送ります(`test_srvrun_wt_abort_frames_match_stream_type`)。ヘッダーのバイトは STREAM フレームとして同じ保持中のパケットに載るので、送信スロットを解放したあとも ACK されるまで再送されます。クライアントが開始したストリームでは、サーバー側の半分にヘッダーがないので、RESET_STREAM でリセットします(Reliable Size 0 と同等。draft-ietf-quic-reliable-stream-reset-11 §5)。STOP_SENDING への応答でも Reliable Size は WebTransport ヘッダーの長さのままにします。draft-ietf-quic-reliable-stream-reset-11 §5.4 の 0 にする規定は SHOULD で、この仕様の §4.4 はヘッダーを届けることを MUST とするためです。ヘッダーを送りきる前のリセット(アプリケーションのリセット、セッション終了時の一括リセット、STOP_SENDING への応答)は、送信スロットに保留します。キューはヘッダーまでに切り詰め、ヘッダーはスロット自身のバッファーに写すので、アプリケーションのバッファーはすぐに再利用できます。送信がストリームとコネクションのフロー制御の範囲でヘッダーを送りきったら、次のステップで Final Size と Reliable Size をヘッダーの長さにした RESET_STREAM_AT を送り、スロットを解放します(draft-ietf-quic-reliable-stream-reset-11 §4 の、クレジットが足りるまで遅らせる扱い)。保留したストリームはセッションから外れるので、その間にセッションが閉じても、保留したリセットはそのまま送ります(§6 はセッションのストリームの送信側をリセットすることを求めるためです)。サーバーが開いた双方向ストリームには、セッションが閉じた時点で STOP_SENDING(WT_SESSION_GONE)をすぐに送り、受信側の読み取りを中止します(§6)。保留中は送信スロットを使い続けるので、相手がストリームのクレジットを与えない限り、こうしたリセットが重なると送信スロットが埋まり、新しいストリームを開けなくなります(`srvrun.h` の `wired_server_wt_stream_reset` に記載)。
   - gap: アプリケーションが渡すオフセットは常に 0 です(API がないため。「対象外」の §4.4 を参照)。-17 を話す相手がこのサーバーの RESET_STREAM_AT を受け取った記録はありません。ngtcp2 から取り込んだのは SETTINGS だけです(`tests/app/wt17_peer_golden.h`)。
 - [x] WT17-039 (§4.4) WT_APPLICATION_ERROR の範囲のエラーコードを持つ RESET_STREAM、RESET_STREAM_AT または STOP_SENDING フレームを受け取ったとき、サーバーはそのエラーコードをアプリケーションへ変えずに渡さなければならない。
   - test: `tests/app/srvrun_test.c` —
@@ -551,6 +555,8 @@
     `test_srvrun_connect_stream_reset_resets_owned_wt_bidi_stream`
   - test: `tests/app/srvrun_test.c` —
     `test_srvrun_connect_stream_reset_resets_owned_wt_uni_stream`
+  - test: `tests/app/srvrun_wtflow_test.c` —
+    `test_srvrun_wt_session_close_stops_deferred_bidi`(ヘッダーを送りきる前のサーバーの双方向ストリームにも、セッションの終了で STOP_SENDING を送る)
   - test: `tests/app/srvrun_test.c` —
     `test_srvrun_connect_stream_reset_leaves_other_sessions_streams`
   - test: `tests/app/srvrun_test.c` —
