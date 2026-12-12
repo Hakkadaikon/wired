@@ -12,9 +12,9 @@
  * single-slot send side — the receive side uses a small fixed queue rather
  * than one overwritable slot: losing an already-arrived datagram to a same-step
  * overwrite is a worse user-visible bug than the send side's "last write wins"
- * (see rx_datagram_n's overflow policy below). Sized to a full receive
- * batch of coalesced tiny datagrams: 16 packets per step (srvrun's receive
- * batch) x ~16 sub-80-byte frames per 1252-byte packet. A real client
+ * (see rx_datagram_n's overflow policy in srvloop_wt.h). Sized to a full
+ * receive batch of coalesced tiny datagrams: 16 packets per step (srvrun's
+ * receive batch) x ~16 sub-80-byte frames per 1252-byte packet. A real client
  * (flupke's transfer-datagram-receive) coalesces ~9 "GET <file>" datagrams
  * per packet and fires 200 in one burst; the old depth of 4 dropped 129 of
  * them with zero network loss. */
