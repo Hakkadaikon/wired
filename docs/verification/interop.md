@@ -63,7 +63,7 @@ MoQT は [moq-interop-runner](https://github.com/englishm/moq-interop-runner) �
 
 CI の実行のあとに入れた修正の結果は、2026-12-12 のローカルの実行のものである(2.2)。
 
-WebTransport と、MoQT の WebTransport 経由の最新の結果は、2026-12-10 のローカルの実行のものである(4 章、5.1)。
+WebTransport の webtransport-go、ngtcp2、flupke-webtransport の最新の結果は 2026-12-12、Firefox と Chrome と MoQT の WebTransport 経由の結果は 2026-12-10 のローカルの実行のものである(4 章、5.1)。
 
 2026-12-12 より前にローカルの quic-interop-runner で実行したもののログは残っていない。その実行を指す `logs_` の名前は、実行時のディレクトリ名である。
 
@@ -388,6 +388,8 @@ ClientHello の ALPN と SNI、場合ごとのクライアントの SETUP、ハ�
 | flupke-webtransport | 7(うち 2 つは再実行で合格。4.2) | 0 | `logs_2026-12-10T03:54:21` から `03:59:20` までの 13 個 |
 | Firefox | 6 | 1(`handshake`) | `logs_2026-12-10T03:59:44` から `04:02:52` までの 7 個 |
 | Chrome | 0 | 7 | `logs_2026-12-10T04:11:39` から `04:12:32` までの 7 個 |
+
+2026-12-12 に、`334ba14e8` から作ったイメージで webtransport-go、ngtcp2、flupke-webtransport を実行し直した。3 つとも 7 個のテストケースすべてに合格した。ログは `~/.cache/wired-interop/quic-interop-runner/` の `logs_2026-12-12_wt3_webtransport-go`、`logs_2026-12-12_wt3_ngtcp2`、`logs_2026-12-12_wt3_flupke-webtransport` にある。
 
 Chrome と Firefox の不合格で観測したことは次のとおりである。
 
