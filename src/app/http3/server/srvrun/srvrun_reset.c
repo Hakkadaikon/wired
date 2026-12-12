@@ -150,13 +150,20 @@ static void srvrun_reset_wt_uni_if_owned(
  * picks the type-appropriate frames (final size = bytes sent, kept until
  * ACKed) and releases the slot. A slot the receive-table pass already
  * reset is free by now and skipped. */
+/* The session w belongs to: a deferred slot left its session
+ * (wt_session_slot -1) but keeps the one still owing it STOP_SENDING, so
+ * a server bidi without a receive slot is still aborted at close. */
+static int srvrun_wtsend_owner(const srvrun_wtsend* w) {
+  return w->wt_session_slot >= 0 ? w->wt_session_slot : w->defer_sidx1 - 1;
+}
+
 static void srvrun_reset_wt_send_if_owned(
     const srvrun_cfg* cfg,
     srvrun_conn*      c,
     srvrun_wtsend*    w,
     int               session_slot,
     u64               err_code) {
-  if (!w->in_use || w->wt_session_slot != session_slot) {
+  if (!w->in_use || srvrun_wtsend_owner(w) != session_slot) {
     return;
   }
   srvrun_send_wt_busy_reset(cfg, c, w->stream_id, err_code);

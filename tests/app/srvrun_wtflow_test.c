@@ -430,14 +430,14 @@ static void test_srvrun_wt_reset_waits_for_header_credit(void) {
 /* server bidi 1 of session 4: header 0x41 (2-byte varint) + 4, then "hi" */
 static const u8 wtf_bidi_pay[] = {0x40, 0x41, 0x04, 'h', 'i'};
 
-/* 1 iff a kept packet is exactly STOP_SENDING(id, code). */
+/* How many kept packets are exactly STOP_SENDING(id, code). */
 static int wtf_kept_stop(const srvrun_conn* c, u64 id, u64 code) {
   int k = 0;
   for (usz i = 0; i < SRVRUN_RST_RETX; i++) {
     const srvrun_rst*  e = &c->rst[i];
     stop_sending_frame ss;
     usz                n = e->pln ? stop_sending_decode(e->pl, e->pln, &ss) : 0;
-    k |= n == e->pln && n && ss.stream_id == id && ss.error_code == code;
+    k += n == e->pln && n && ss.stream_id == id && ss.error_code == code;
   }
   return k;
 }
@@ -496,7 +496,7 @@ static void test_srvrun_wt_session_close_stops_deferred_bidi(void) {
   wired_obuf    ob = {obuf, sizeof obuf, 0};
   srvrun_conn*  c  = wtf_unsent_bidi(&f, &ob);
   wtf_close_and_reuse(c);
-  CHECK(wtf_kept_stop(c, 1, WTERR_SESSION_GONE));
+  CHECK(wtf_kept_stop(c, 1, WTERR_SESSION_GONE) == 1);
   CHECK(srvrun_wtsend_find(c, 1) != 0);
   wtf_release_deferred(c, 1, wtf_bidi_pay, WTERR_SESSION_GONE);
   ob = (wired_obuf){obuf, sizeof obuf, 0};
@@ -504,8 +504,45 @@ static void test_srvrun_wt_session_close_stops_deferred_bidi(void) {
   CHECK(wired_server_wt_stream_reset(&c->wt, 1, 7) == 1);
   CHECK(!wtf_kept_stop(c, 1, WTERR_SESSION_GONE));
   wtf_close_and_reuse(c);
-  CHECK(wtf_kept_stop(c, 1, WTERR_SESSION_GONE));
+  CHECK(wtf_kept_stop(c, 1, WTERR_SESSION_GONE) == 1);
   wtf_release_deferred(c, 1, wtf_bidi_pay, wired_wterrmap_to_http3(7));
+}
+
+/* Server bidi 1 opened while wt_streams[] is full: no receive slot. */
+static srvrun_conn* wtf_unsent_bidi_no_rx(struct lp_fix* f, wired_obuf* ob) {
+  srvrun_conn* c                 = sr_wtsend_fixture(f, ob);
+  c->s.sdrv.peer_reset_stream_at = 1;
+  for (usz i = 0; i < WIRED_SRVLOOP_MAX_WT_STREAMS; i++) {
+    c->l.wt_streams[i].in_use          = 1;
+    c->l.wt_streams[i].stream_id       = 1001 + 4 * (u64)i;
+    c->l.wt_streams[i].wt_session_slot = -1;
+  }
+  CHECK(
+      wired_server_wt_open_bidi_stream(
+          &c->wt, wired_span_of(wtf_bidi_pay, sizeof wtf_bidi_pay)) == 1);
+  CHECK(wired_srvloop_wt_slot_find(&c->l, 1) < 0);
+  return c;
+}
+
+/* draft-ietf-webtrans-http3-17 6 with no receive slot to sweep: the
+ * send-side sweep still sends the deferred bidi exactly one STOP_SENDING,
+ * whether the app reset it first or the close found its header unsent. */
+static void test_srvrun_wt_session_close_stops_deferred_bidi_no_rx(void) {
+  struct lp_fix f;
+  u8            obuf[1024];
+  wired_obuf    ob = {obuf, sizeof obuf, 0};
+  srvrun_conn*  c  = wtf_unsent_bidi_no_rx(&f, &ob);
+  CHECK(wired_server_wt_stream_reset(&c->wt, 1, 7) == 1);
+  wtf_close_and_reuse(c);
+  CHECK(wtf_kept_stop(c, 1, WTERR_SESSION_GONE) == 1);
+  srvrun_close_wt_session_slot(&g_wtf_cfg, c, 0, WTERR_SESSION_GONE);
+  CHECK(wtf_kept_stop(c, 1, WTERR_SESSION_GONE) == 1); /* reused slot */
+  wtf_release_deferred(c, 1, wtf_bidi_pay, wired_wterrmap_to_http3(7));
+  ob = (wired_obuf){obuf, sizeof obuf, 0};
+  c  = wtf_unsent_bidi_no_rx(&f, &ob);
+  wtf_close_and_reuse(c);
+  CHECK(wtf_kept_stop(c, 1, WTERR_SESSION_GONE) == 1);
+  wtf_release_deferred(c, 1, wtf_bidi_pay, WTERR_SESSION_GONE);
 }
 
 /* The deferred header is written at stream offset 0 whatever went out: a
@@ -541,6 +578,7 @@ static void test_srvrun_wt_deferred_reset_partial_header(void) {
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   c  = wtf_unsent_uni(&f, &ob);
   srvrun_wtsend_find(c, 15)->sess.stream_base_offset = 1;
+  /* if ever reached, Reliable Size < header violates 4.4; unreachable now */
   CHECK(wired_server_wt_stream_reset(&c->wt, 15, 7) == 1);
   CHECK(c->wt_stream_reset_n == 1 && srvrun_wtsend_find(c, 15) == 0);
 }
@@ -975,6 +1013,7 @@ void test_srvrun_wtflow(void) {
   test_srvrun_wt_reset_waits_for_header_credit();
   test_srvrun_wt_session_close_keeps_deferred_reset();
   test_srvrun_wt_session_close_stops_deferred_bidi();
+  test_srvrun_wt_session_close_stops_deferred_bidi_no_rx();
   test_srvrun_wt_deferred_reset_partial_header();
   test_srvrun_wt_deferred_reset_ignores_full_latch();
   test_srvrun_wt_deferred_resets_fill_send_slots();

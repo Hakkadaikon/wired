@@ -237,6 +237,11 @@ typedef struct {
   u64 defer_code1;
   /** The deferred reset's Session ID (CONNECT stream id), for its header. */
   u64 defer_sid;
+  /** 1 + the session slot that still owes this deferred stream its
+   * STOP_SENDING at close (draft-ietf-webtrans-http3-17 6), 0 once sent:
+   * a server bidi with no receive slot is found by this alone
+   * (srvrun_reset_wt_sends_for_session). */
+  int defer_sidx1;
 } srvrun_wtsend;
 
 /* Concurrent server-initiated stream sends per connection. Sized for a

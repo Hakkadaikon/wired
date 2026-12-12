@@ -529,6 +529,8 @@
     `test_srvrun_connect_stream_reset_resets_owned_wt_uni_stream`
   - test: `tests/app/srvrun_wtflow_test.c` —
     `test_srvrun_wt_session_close_stops_deferred_bidi`(ヘッダーを送りきる前のサーバーの双方向ストリームにも、セッションの終了で STOP_SENDING を送る)
+  - test: `tests/app/srvrun_wtflow_test.c` —
+    `test_srvrun_wt_session_close_stops_deferred_bidi_no_rx`(wt_streams[] が満杯で受信スロットのない双方向ストリームにも、STOP_SENDING を 1 回だけ送る)
   - test: `tests/app/srvrun_test.c` —
     `test_srvrun_connect_stream_reset_leaves_other_sessions_streams`
   - test: `tests/app/srvrun_test.c` —
