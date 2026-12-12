@@ -163,6 +163,6 @@ srvrun_wtsend* srvrun_wtsend_take(srvrun_wtsend* w, u64 credit) {
   w->order           = 0;
   w->tie             = 0;
   w->wt_session_slot = -1;
-  w->held_code1      = 0;
+  w->defer_code1     = 0;
   return w;
 }

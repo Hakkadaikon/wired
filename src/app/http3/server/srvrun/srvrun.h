@@ -927,7 +927,12 @@ int wired_server_wt_stream_hold(wired_wt_session* s, u64 stream_id, int hold);
  * (draft-ietf-webtrans-http3-17 4.4); if the header has not all been sent
  * yet, the SDK keeps a copy of it, sends it, and only then the reset. The
  * stream counts as ended for the app right away (writes fail, not in
- * flight, the view is free). No STOP_SENDING accompanies the reset: the
+ * flight, the view is free), but it keeps its send slot until the header
+ * is out: a peer that withholds the stream's flow-control credit keeps the
+ * slot taken, and enough such resets fill the connection's send slots, so
+ * later opens fail until the peer grants credit or the connection ends.
+ * Such a deferred reset needs no latch entry, so a full latch does not
+ * refuse it. No STOP_SENDING accompanies the reset: the
  * streams this API opens are server-initiated uni streams, which have no
  * peer-to-server half to stop (RFC 9000 19.5).
  * @param s the session whose connection carries the stream

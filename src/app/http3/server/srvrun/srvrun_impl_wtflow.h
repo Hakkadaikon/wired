@@ -3,6 +3,10 @@
 
 #include "app/http3/server/srvrun/srvrun_impl_protos4.h"
 
+/* Room for one WT stream header: a signal varint (up to 8 bytes, 0x41 /
+ * 0x54 take 2) and the Session ID varint (up to 8). */
+#define SRVRUN_WT_HDR_MAX 16
+
 /* WebTransport flow, teardown and reset (srvrun_open.c, srvrun_wt_shut.c,
  * srvrun_wt.c, srvrun_rst.c). */
 void srvrun_wt_notify_data_blocked(
@@ -12,9 +16,10 @@ void srvrun_wt_close_wait_note(srvrun_conn* c);
 int  srvrun_wt_close_waiting(const srvrun_state* st);
 usz  srvrun_wt_reset_frames(
     const srvrun_conn* c, const srvrun_wt_reset_in* in, u8* p, usz cap);
-usz  srvrun_wt_hdr_owed(srvrun_conn* c, u64 stream_id);
-int  srvrun_wtsend_hold_reset(srvrun_conn* c, u64 stream_id, u64 code);
-void srvrun_wtsend_flush_held(const srvrun_cfg* cfg, srvrun_conn* c);
+usz srvrun_wt_reset_hdr(
+    const srvrun_conn* c, const srvrun_wt_reset_in* in, u8* hdr, usz cap);
+int  srvrun_wtsend_defer_reset(srvrun_conn* c, u64 stream_id, u64 code);
+void srvrun_wtsend_flush_deferred(const srvrun_cfg* cfg, srvrun_conn* c);
 
 /* draft-ietf-webtrans-http3-16 6: data after the peer's WT_CLOSE_SESSION
  * (srvrun_wt_watch.c, srvrun_wt_capsule.c). */

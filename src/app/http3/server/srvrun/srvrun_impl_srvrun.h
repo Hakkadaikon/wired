@@ -230,13 +230,13 @@ typedef struct {
    * (the QPACK encoder and decoder streams, CONNECT-stream capsule
    * sends), which no session teardown may touch. */
   int wt_session_slot;
-  /** draft-ietf-webtrans-http3-17 4.4: 1 + the wire code of a reset held
-   * until the pump has sent the WT header (srvrun_wtsend_hold_reset), 0
+  /** draft-ietf-webtrans-http3-17 4.4: 1 + the wire code of a reset deferred
+   * until the pump has sent the WT header (srvrun_wtsend_defer_reset), 0
    * when none. The slot then belongs to no session (wt_session_slot -1)
    * and its queue is cut to the header. */
-  u64 held_code1;
-  /** The held reset's Session ID (CONNECT stream id), for its header. */
-  u64 held_sid;
+  u64 defer_code1;
+  /** The deferred reset's Session ID (CONNECT stream id), for its header. */
+  u64 defer_sid;
 } srvrun_wtsend;
 
 /* Concurrent server-initiated stream sends per connection. Sized for a

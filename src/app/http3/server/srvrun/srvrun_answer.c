@@ -17,8 +17,8 @@ static usz srvrun_answer_stream_stop(
     const srvrun_step_ctx* ctx, srvrun_conn* c, const wired_srvloop_reset* e);
 
 /* RFC 9000 3.5 on a WT stream this server sends on: RESET_STREAM with the
- * peer's code at the bytes already sent, and stop sending -- held until a
- * WT header still unsent is out (srvrun_wtsend_hold_reset). */
+ * peer's code at the bytes already sent, and stop sending -- deferred until a
+ * WT header still unsent is out (srvrun_wtsend_defer_reset). */
 static void srvrun_wtsend_stop(
     const srvrun_cfg* cfg, srvrun_conn* c, const wired_srvloop_reset* e) {
   u8                   pl[SRVRUN_RST_PL];
@@ -28,7 +28,7 @@ static void srvrun_wtsend_stop(
     return;
   }
   srvrun_wtsend_stop_notify(cfg, c, w, e);
-  if (srvrun_wtsend_hold_reset(c, e->stream_id, e->error_code)) {
+  if (srvrun_wtsend_defer_reset(c, e->stream_id, e->error_code)) {
     return;
   }
   srvrun_send_kept(
