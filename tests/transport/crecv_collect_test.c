@@ -127,7 +127,32 @@ static void test_crecv_buffers_4096_out_of_order(void) {
   CHECK(s.overflow == 1);
 }
 
+/* crecv_truncate is self-contained: it pulls the contiguous prefix and the
+ * high-water mark back to the cut, re-collecting past it starts from the cut,
+ * and a cut beyond the buffer changes nothing. */
+static void test_crecv_truncate_pulls_prefix_back(void) {
+  crecv    s;
+  const u8 d[] = {1, 2, 3, 4, 5, 6, 7, 8};
+  const u8 e[] = {9, 9};
+  u8       f[64];
+  usz      n = mk_crypto(f, 0, d, sizeof d);
+
+  crecv_init(&s, g_crecv_collect_mem, CRECV_BUF);
+  CHECK(crecv_collect(&s, g_crecv_collect_mem, f, n) == 1);
+  crecv_truncate(&s, g_crecv_collect_mem, CRECV_BUF + 1);
+  CHECK(s.received_to == sizeof d);
+  CHECK(s.top == sizeof d);
+  crecv_truncate(&s, g_crecv_collect_mem, 4);
+  CHECK(s.received_to == 4);
+  CHECK(s.top == 4);
+  n = mk_crypto(f, 6, e, sizeof e); /* bytes 4..5 are missing again */
+  CHECK(crecv_collect(&s, g_crecv_collect_mem, f, n) == 1);
+  CHECK(s.received_to == 4);
+  CHECK(s.top == 8);
+}
+
 void test_crecv_collect(void) {
+  test_crecv_truncate_pulls_prefix_back();
   test_crecv_buffers_4096_out_of_order();
   test_crecv_single_offset0();
   test_crecv_out_of_order();

@@ -57,12 +57,13 @@ void crecv_init(crecv* s, u8* mem, usz cap);
  * (RFC 9000 19.6). */
 int crecv_collect(crecv* s, u8* mem, const u8* frames, usz len);
 
-/** Forget every byte placed at or past off: the stream is known up to off
- * and nothing beyond it counts as received (or as placed, for top) until it
- * is placed again.
+/** Forget every byte placed at or past off: nothing beyond it counts as
+ * received (the contiguous prefix and top are pulled back to off) until it
+ * is placed again. Only the received marks are cleared; the data bytes stay
+ * in mem, so readers go through the prefix or the marks, never mem alone.
  * @param s reassembly state
  * @param mem the backing memory given to crecv_init
- * @param off stream offset to cut at, at most the contiguous prefix */
+ * @param off stream offset to cut at; past the buffer it changes nothing */
 void crecv_truncate(crecv* s, u8* mem, usz off);
 
 #endif

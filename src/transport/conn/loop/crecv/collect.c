@@ -69,6 +69,8 @@ int crecv_collect(crecv* s, u8* mem, const u8* frames, usz len) {
 }
 
 void crecv_truncate(crecv* s, u8* mem, usz off) {
+  off = (usz)u64_min(off, s->cap);
   bytes_memset(mem + s->cap + off, 0, s->cap - off);
-  s->top = off;
+  s->top         = (usz)u64_min(s->top, off);
+  s->received_to = (usz)u64_min(s->received_to, off);
 }
