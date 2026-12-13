@@ -55,12 +55,20 @@ void qxconn_rx_close(qxconn_rx* r) {
 }
 
 /* 7.4: no output; a connection already closing just finishes. */
-void qxconn_abort(qxconn* c) {
+void qxconn_abort(qxconn* c, int cause) {
   if (c->st >= QXCONN_ST_CLOSING) {
     c->st = QXCONN_ST_CLOSED;
     return;
   }
-  qxconn_end(c, QXCONN_ST_CLOSED, QXCONN_CAUSE_ABRUPT, 0, wired_span_of(0, 0));
+  qxconn_end(c, QXCONN_ST_CLOSED, cause, 0, wired_span_of(0, 0));
+}
+
+void qxconn_error(qxconn* c, u64 err, wired_obuf* out) {
+  if (c->st >= QXCONN_ST_CLOSING) {
+    return;
+  }
+  qxconn_fail(c, err, 0);
+  qxconn_error_close(c, out);
 }
 
 /* 4.2: the peer's QX_TRANSPORT_PARAMETERS are overdue. */

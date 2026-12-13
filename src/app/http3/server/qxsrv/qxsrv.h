@@ -7,6 +7,11 @@
  * qxsrv_step every step. */
 
 #include "app/http3/server/srvrun/srvrun_impl_cfg.h"
+#include "app/http3/server/srvrun/srvrun_impl_srvrun.h"
+#include "app/webtransport/session/session/session.h"
+#include "tls/handshake/roles/tcpserver/tlss.h"
+#include "transport/qmux/conn/qxconn.h"
+#include "transport/qmux/rec/qxrec.h"
 
 /* Connection slots: one per moqt_chat peer, well above its room sizes. */
 #define QXSRV_MAX_CONNS 64
@@ -19,6 +24,34 @@
 /* Shutdown drain wait before the hard close. */
 #define QXSRV_DRAIN_MS 3000
 
+/* The largest payload copied at call time, srvrun's contract
+ * (wired_server_wt_open_uni): a larger one is held as a view until it has
+ * been written out. */
+#define QXSRV_OP_MAX SRVRUN_WTSEND_BUF
+/* One shared plaintext staging buffer per process (ops are serialized):
+ * QXSRV_OP_MAX is 9 records of 2 B Size + at most 22 B STREAM header,
+ * plus headroom. */
+#define QXSRV_PT_BUF (QXSRV_OP_MAX + 1024)
+/* Bytes one TLS record adds: 5 B header, 1 B inner type, 16 B tag. */
+#define QXSRV_TLS_OVH 22
+/* The per-slot ciphertext ring: a copied op is at most 9 TLS records of
+ * QXSRV_TLS_OVH more; twice that lets a second op land while the kernel
+ * drains, and a refused copied op always fits once the ring drains. */
+#define QXSRV_TX_BUF (2 * (QXSRV_OP_MAX + 9 * QXSRV_TLS_OVH) + 2048)
+/* Decrypted application data of one TLS record. */
+#define QXSRV_RX_BUF TLSS_RX_CAP
+/* Ring offsets where a written record ends (the write-side idle restart,
+ * draft-ietf-quic-qmux-02 7.1); when full the newest replaces the oldest. */
+#define QXSRV_REC_ENDS 64
+/* Per-slot control output of one qxconn call: the credit flush
+ * (QXCONN_FC_ROOM) plus a CONNECTION_CLOSE and a QX_PING answer. */
+#define QXSRV_CTL_BUF (QXCONN_FC_ROOM + 2 * (QXCONN_CTRL_MAX + 8))
+/* Ring room needed before a TLS record is read: the control records one
+ * record of input can cause (credit for up to 100 streams crossing their
+ * thresholds, a close, a ping answer, a KeyUpdate answer). Less room stops
+ * reading, so a peer that does not read cannot make the slot buffer. */
+#define QXSRV_RX_RESV 8192
+
 typedef enum {
   QXSRV_FREE = 0,
   QXSRV_TLS,
@@ -29,25 +62,70 @@ typedef enum {
   QXSRV_DRAIN
 } qxsrv_phase;
 
+/** A payload above QXSRV_OP_MAX, held until written: live while off < len
+ * or its last byte (end) is still in the ring. views: ptr=caller */
+typedef struct {
+  const u8* ptr;
+  usz       len;
+  usz       off; /**< bytes moved into the ring */
+  u64       sid;
+  u64       end; /**< ring position after the last byte, once off == len */
+  int       fin;
+} qxsrv_view;
+
 /** One accepted TCP connection. */
 typedef struct qxsrv_conn {
   i64         fd;
   qxsrv_phase phase;
   u64         accepted_ms;
-  /** The phase's deadline: the slot is closed once the clock reaches it. */
+  /** TLS and DRAIN: the slot is closed once the clock reaches it; QMUX:
+   * the next qxconn timer (a wakeup only). */
   u64 deadline_ms;
-  /** 1 while counted in qxsrv.pending (handshake not finished). */
+  /** 1 while counted in qxsrv.pending (until the peer's transport
+   * parameters are processed). */
   int pending;
+  u64 now_ms;   /**< the current step's clock */
+  int gone;     /**< EOF, reset or a failed write: close at once */
+  int notified; /**< our close_notify is in the ring */
+  int shut;     /**< SHUT_WR sent */
+  /** Ring: the unsent bytes start at tx_off; tx_total bytes were appended
+   * and tx_sent accepted by the socket since accept. */
+  usz tx_off;
+  u64 tx_total;
+  u64 tx_sent;
+  /** Ring bytes promised to a control op still open. */
+  usz              tx_resv;
+  u64              rec_end[QXSRV_REC_ENDS];
+  usz              rec_head;
+  usz              rec_n;
+  qxsrv_view       views[QXCONN_MAX_STREAMS];
+  wired_wt_session sess;
+  tlss             tls;
+  qxrec_rx         rec;
+  qxconn           qx;
+  u8               rx[QXSRV_RX_BUF];
+  u8               ctl[QXSRV_CTL_BUF];
+  u8               tx[QXSRV_TX_BUF];
 } qxsrv_conn;
 
 /** The TCP side: listener, slots and the bounds taken from the opt. */
 typedef struct qxsrv {
-  i64        lfd; /**< listener fd, -1 when stopped */
+  i64        lfd;  /**< listener fd, -1 when stopped or shutting down */
+  int        live; /**< 1 between qxsrv_start and qxsrv_stop */
   qxsrv_conn conns[QXSRV_MAX_CONNS];
   u32        pending;
   u32        pending_max;
   u32        hs_timeout_ms;
   u32        tp_timeout_ms;
+  u32        gen;     /**< last session generation handed out */
+  u64        shut_ms; /**< shutdown hard-close time, 0 = running */
+  /** The run's identity (cfg->id) for tlss. */
+  sdrv_init_in id;
+  tlss_cfg     tls;
+  /** Our QX_TRANSPORT_PARAMETERS. */
+  qxtp local;
+  /** Events new QMux slots get; ctx is the slot. */
+  const qxconn_ev* ev;
 } qxsrv;
 
 /* The running TCP side, or 0 when none is. */
@@ -77,5 +155,39 @@ void qxsrv_step(qxsrv* q, const srvrun_cfg* cfg, u64 now_ms);
 
 /* The earliest slot deadline, 0 when none. */
 u64 qxsrv_next_deadline_ms(const qxsrv* q);
+
+/* The qxconn event table new QMux slots get (ctx is the slot). */
+void qxsrv_set_conn_ev(qxsrv* q, const qxconn_ev* ev);
+
+/* 1 when s is the session of a live qxsrv slot still holding generation
+ * gen (the wired_wt_session.gen it was handed out with). */
+int qxsrv_owns(const wired_wt_session* s, u32 gen);
+
+/* The slot holding s at generation gen, or 0 (not qxsrv's, or the slot
+ * was reused). */
+qxsrv_conn* qxsrv_conn_of(wired_wt_session* s, u32 gen);
+
+/* Send data (and FIN) on sid: up to QXSRV_OP_MAX bytes are copied now, a
+ * larger payload is held as a view the caller keeps alive while
+ * qxsrv_stream_pending is 1. Returns 1 accepted, 0 refused (busy with a
+ * held view, not open, no credit or no ring room: retry later). */
+int qxsrv_send(qxsrv_conn* c, u64 sid, wired_span data, int fin);
+
+/* 1 while sid holds a view with unwritten bytes, or its last byte is
+ * still in the ring; 0 after that. */
+int qxsrv_stream_pending(const qxsrv_conn* c, u64 sid);
+
+/* Close with an application CONNECTION_CLOSE (0x1d), then close_notify,
+ * SHUT_WR and the drain (draft-ietf-quic-qmux-02 7.2). Returns 1, or 0
+ * when not open. */
+int qxsrv_close(qxsrv_conn* c, u64 code, wired_span reason);
+
+/* Process shutdown, called every step while the srvrun shutdown word is
+ * set: the first call closes the listener, each QMux session (0x1d code
+ * 0) and each handshake; after QXSRV_DRAIN_MS every slot is closed. */
+void qxsrv_shutdown(qxsrv* q, u64 now_ms);
+
+/* 1 when q is 0 or has no slot left. */
+int qxsrv_drained(const qxsrv* q);
 
 #endif

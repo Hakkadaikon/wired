@@ -12,7 +12,7 @@ int tlss_init_seeded(tlss* t, const tlss_cfg* cfg, const u8 seed[64]) {
   bytes_memcpy(t->srv_random, seed, 32);
   wired_x25519_base(pub, seed + 32);
   in.server_priv_x25519 = seed + 32;
-  in.server_pub_x25519  = pub;
+  in.server_pub_x25519  = pub; /* view-ok: sdrv_init copies the key */
   sdrv_init(&t->drv, &in);
   sdrv_set_tcp(&t->drv, 1);
   sdrv_set_raw_alpns(&t->drv, cfg->alpns);

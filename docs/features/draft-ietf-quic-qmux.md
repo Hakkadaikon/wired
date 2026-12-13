@@ -12,13 +12,14 @@ QMux は QUIC のフレームを TCP 上の TLS などの信頼性のあるバ�
 - `[~]`: 間接的に確認(専用のテストはなく、evidence 行で確かめ方を説明)
 - `[ ]`: まだどのテストでも確認していない
 
-**カバレッジ: テスト済み 0/124、間接 69、未テスト 55。**
+**カバレッジ: テスト済み 0/124、間接 74、未テスト 50。**
 
 ## §1, §3 プロトコルの形と下位のトランスポート
 
 - [ ] QMUX-001 (§1) サーバーは、RFC 9000 §2.4 のストリームの操作と §5.3 の接続の操作をアプリケーションに提供しなければならない。
 - [ ] QMUX-002 (§3.1) サーバーは、順序が保たれ信頼性のある双方向のバイトストリーム(ここでは TCP 上の TLS 1.3)の上でだけ QMux を動かさなければならない。
-- [ ] QMUX-003 (§3) サーバーは、QMux レコードを個別に暗号化せず、TLS のレコード層に application_data として渡さなければならない。
+- [~] QMUX-003 (§3) サーバーは、QMux レコードを個別に暗号化せず、TLS のレコード層に application_data として渡さなければならない。
+  - evidence: `tests/app/qxsrv_conn_test.c` の各テスト(`test_qxsrv_conn_echo_stream` など)で、qxconn のレコードを tlss_seal で application_data のレコードに入れ、tlsc と qxconn のクライアントが読み取れることを確かめています。qxsrv の TLS 上の QMux は、ALPN の設定(Task 13)が入るまで本番の経路から届きません。
 - [ ] QMUX-004 (§3) サーバーは、QUIC のパケットヘッダー、パケット番号、ヘッダー保護、接続 ID を送っても解析してもならない。
 - [ ] QMUX-005 (§3.1) TLS の上で QMux を動かす構成では、サーバーはアプリケーションプロトコルを TLS の ALPN から得なければならない。
 
@@ -66,8 +67,10 @@ QMux は QUIC のフレームを TCP 上の TLS などの信頼性のあるバ�
 
 - [~] QMUX-028 (§4.2) 実装は、QX_TRANSPORT_PARAMETERS を 8 バイトの可変長整数の型 0x3f5153300d0a0d0a、可変長整数の Length、Length バイトの RFC 9000 §18 のトランスポートパラメーターとして符号化しなければならない。
   - evidence: `tests/transport/qxtp_test.c` の `test_qxtp_frame_prefix` と `test_qxtp_roundtrip` で、型のバイト列 ff 51 53 30 0d 0a 0d 0a と Length を確かめています。qxtp_put_frame は本番の経路からまだ呼ばれていません。
-- [ ] QMUX-029 (§4.2) TLS 接続で application_data を送れるようになった最初のとき(サーバーは自分の Finished の直後)、サーバーは最初のフレームとして QX_TRANSPORT_PARAMETERS を送らなければならない。
-- [ ] QMUX-030 (§4.2) サーバーは、ピアの QX_TRANSPORT_PARAMETERS を待たずに、自分の QX_TRANSPORT_PARAMETERS を送らなければならない。
+- [~] QMUX-029 (§4.2) TLS 接続で application_data を送れるようになった最初のとき(サーバーは自分の Finished の直後)、サーバーは最初のフレームとして QX_TRANSPORT_PARAMETERS を送らなければならない。
+  - evidence: `tests/app/qxsrv_conn_test.c` の `test_qxsrv_tp_before_client_finished` で、クライアントが自分の Finished を送る前に、サーバーの QX_TRANSPORT_PARAMETERS を受け取ることを確かめています。サーバーはその時点でもハンドシェイク中で、受け取ったレコードを qxconn に渡していません。送れるかどうかの判定(tlss_can_send)は `tests/tls/tlss_test.c` の `test_tlss_server_appdata_before_client_fin` で確かめています。qxsrv の TLS 上の QMux は、ALPN の設定(Task 13)が入るまで本番の経路から届きません。
+- [~] QMUX-030 (§4.2) サーバーは、ピアの QX_TRANSPORT_PARAMETERS を待たずに、自分の QX_TRANSPORT_PARAMETERS を送らなければならない。
+  - evidence: `tests/app/qxsrv_conn_test.c` の `test_qxsrv_tp_before_client_finished` で、クライアントが Finished も QX_TRANSPORT_PARAMETERS も送る前に、サーバーの QX_TRANSPORT_PARAMETERS が届くことを確かめています。qxsrv の TLS 上の QMux は、ALPN の設定(Task 13)が入るまで本番の経路から届きません。
 - [~] QMUX-031 (§4.2) ピアの QX_TRANSPORT_PARAMETERS を処理し終えるまでの間、サーバーはストリームを開いてはならず、STREAM のデータ、DATAGRAM、RESET_STREAM_AT を送ってはならない。
   - evidence: `tests/transport/qxconn_stream_test.c` の `test_qxconn_no_open_before_peer_tp` で、ピアの QX_TRANSPORT_PARAMETERS の前に qxconn_open が -1 を返すことを確かめています。開いていないストリームには STREAM を送れません。DATAGRAM は `tests/transport/qxconn_ext_test.c` の `test_qxconn_dgram_refused_when_peer_zero` で、ピアの QX_TRANSPORT_PARAMETERS の前に qxconn_send_dgram が 0 を返すことを確かめています。RESET_STREAM_AT は開いたストリームにしか送れません。qxconn は本番の経路からまだ呼ばれていません。
 - [~] QMUX-032 (§4.2) サーバーは、QX_TRANSPORT_PARAMETERS フレームを、最初のレコードの最初のフレームとしてちょうど 1 つ送らなければならない。
@@ -154,20 +157,21 @@ QMux は QUIC のフレームを TCP 上の TLS などの信頼性のあるバ�
 ## §7 接続の終了
 
 - [~] QMUX-072 (§7) サーバーは、アイドルタイムアウト、CONNECTION_CLOSE、下位のトランスポートの終了、ローカルからの終了のときだけ接続を終え、その原因をアプリケーションに知らせなければならない。
-  - evidence: `tests/transport/qxconn_test.c` の各テストで、on_close に原因(IDLE、PEER_CLOSE、ERROR、LOCAL、ABRUPT)が渡ることを確かめています。qxconn は本番の経路からまだ呼ばれていません。
+  - evidence: `tests/transport/qxconn_test.c` の各テストで、on_close に原因(IDLE、PEER_CLOSE、ERROR、LOCAL、ABRUPT)が渡ることを確かめています。TRANSPORT_CLOSE は `tests/app/qxsrv_conn_test.c` の `test_qxsrv_peer_close_notify_cause` で確かめています。qxconn は本番の経路からまだ呼ばれていません。
 - [~] QMUX-073 (§7.1) サーバーは、両側の 0 でない max_idle_timeout のうち小さいほうをアイドルタイムアウトとし、両方とも 0 か送られていないときはアイドルタイムアウトなしとしなければならない(RFC 9000 §10.1)。
   - evidence: `tests/transport/qxconn_test.c` の `test_qxconn_idle_min_of_both` で確かめています。qxconn は本番の経路からまだ呼ばれていません。
 - [~] QMUX-074 (§7.1) レコードを最後まで受信したとき、サーバーはアイドルタイマーをやり直さなければならない。
   - evidence: `tests/transport/qxconn_test.c` の `test_qxconn_idle_restart_on_record_and_write` で確かめています。qxconn は本番の経路からまだ呼ばれていません。
 - [~] QMUX-075 (§7.1) レコードの最後のバイトをカーネルのソケットが受け取ったとき(書き込みがそのバイトまで書けたと返したとき)、サーバーはアイドルタイマーをやり直さなければならない。
-  - evidence: `tests/transport/qxconn_test.c` の `test_qxconn_idle_restart_on_record_and_write` で、qxconn_on_written がタイマーをやり直すことを確かめています。書き込みの完了を知らせる呼び出し側(Task 12)はまだありません。qxconn は本番の経路からまだ呼ばれていません。
+  - evidence: `tests/transport/qxconn_test.c` の `test_qxconn_idle_restart_on_record_and_write` で、qxconn_on_written がタイマーをやり直すことを確かめています。`tests/app/qxsrv_conn_test.c` の `test_qxsrv_idle_restart_on_write` で、6 秒と 12 秒に書いたレコードをソケットが受け取るたびにタイマーがやり直され、10 秒のアイドルタイムアウトでも 15 秒の時点で接続が開いたままであることを確かめています。qxsrv の TLS 上の QMux は、ALPN の設定(Task 13)が入るまで本番の経路から届きません。
 - [ ] QMUX-076 (§7.1) サーバーは、TCP の ACK、キープアライブ、TLS の KeyUpdate など、レコードを運ばない通信でアイドルタイマーをやり直してはならない。
 - [ ] QMUX-077 (§7.1) サーバーは、アイドルタイムアウトを PTO の倍数に合わせて引き上げてはならない。
 - [~] QMUX-078 (§7.2) アイドルタイマーが切れたとき、サーバーはフレームを送らずに、TLS の close_notify を送って TCP の送信側を閉じなければならない。
-  - evidence: `tests/transport/qxconn_test.c` の `test_qxconn_idle_restart_on_record_and_write` で、アイドルタイムアウトがフレームを書かずに接続を閉じることを確かめています。close_notify と TCP の送信側を閉じる部分はまだありません。qxconn は本番の経路からまだ呼ばれていません。
+  - evidence: `tests/transport/qxconn_test.c` の `test_qxconn_idle_restart_on_record_and_write` で、アイドルタイムアウトがフレームを書かずに接続を閉じることを確かめています。`tests/app/qxsrv_conn_test.c` の `test_qxsrv_idle_expiry_close_notify` で、クライアントが CONNECTION_CLOSE を受けずに close_notify を受け、そのあと FIN を受けることを確かめています。qxsrv の TLS 上の QMux は、ALPN の設定(Task 13)が入るまで本番の経路から届きません。
 - [~] QMUX-079 (§7.2) アプリケーションかプロトコルのエラーで接続を閉じるとき、サーバーは CONNECTION_CLOSE を 1 つ送り、次に close_notify を送り、それから TCP の送信側を閉じなければならない。
-  - evidence: `tests/transport/qxconn_test.c` の `test_qxconn_close_app_code` とエラーで閉じる各テストで、CONNECTION_CLOSE を 1 つ書くことを確かめています。close_notify と TCP の送信側を閉じる部分はまだありません。qxconn は本番の経路からまだ呼ばれていません。
-- [ ] QMUX-080 (§7.2) 送信側を閉じたあとの間、サーバーはピアの close_notify か FIN を、アイドルタイムアウトを超えない固定の時間まで待ってから TCP 接続を閉じるべきである。
+  - evidence: `tests/transport/qxconn_test.c` の `test_qxconn_close_app_code` とエラーで閉じる各テストで、CONNECTION_CLOSE を 1 つ書くことを確かめています。`tests/app/qxsrv_conn_test.c` の `test_qxsrv_close_sequence` で、クライアントが CONNECTION_CLOSE、close_notify、FIN の順に受けることを確かめています。qxsrv の TLS 上の QMux は、ALPN の設定(Task 13)が入るまで本番の経路から届きません。
+- [~] QMUX-080 (§7.2) 送信側を閉じたあとの間、サーバーはピアの close_notify か FIN を、アイドルタイムアウトを超えない固定の時間まで待ってから TCP 接続を閉じるべきである。
+  - evidence: `tests/app/qxsrv_conn_test.c` の `test_qxsrv_close_sequence` で、クライアントの close_notify を受けて接続を閉じることを、`test_qxsrv_drain_bounded` で、閉じないクライアントでも QXSRV_DRAIN_MS(アイドルタイムアウトとの小さいほう)で閉じることを確かめています。qxsrv の TLS 上の QMux は、ALPN の設定(Task 13)が入るまで本番の経路から届きません。
 - [~] QMUX-081 (§7.2) ピアの終了を待つ間、サーバーは受信したバイトを処理せずに捨てるべきである。
   - evidence: `tests/transport/qxconn_test.c` の `test_qxconn_close_app_code` と `test_qxconn_peer_close_answered_once` で、閉じたあとのレコードを処理しないことを確かめています。qxconn は本番の経路からまだ呼ばれていません。
 - [~] QMUX-082 (§7.3) CONNECTION_CLOSE か、ピアの close_notify か FIN を受信したとき、サーバーは CONNECTION_CLOSE を多くても 1 つ送って、送信側を閉じるべきである。
@@ -175,7 +179,7 @@ QMux は QUIC のフレームを TCP 上の TLS などの信頼性のあるバ�
 - [~] QMUX-083 (§7) トランスポートのエラーで閉じるとき、サーバーは型 0x1c のフレームに RFC 9000 §20.1 のエラーコードと原因のフレーム型を入れて送り、アプリケーションが閉じるときは型 0x1d を使わなければならない(RFC 9000 §19.19)。
   - evidence: `tests/transport/qxconn_test.c` の `test_qxconn_first_frame_not_tp_closes` などで 0x1c のエラーコードと原因のフレーム型を、`test_qxconn_close_app_code` で 0x1d を確かめています。qxconn は本番の経路からまだ呼ばれていません。
 - [~] QMUX-084 (§7.4) TCP のリセット、TLS の致命的なアラート、TLS のレコードの処理の失敗が起きたとき、サーバーはすぐに接続を終えてすべてのストリームを中断しなければならず、それ以上何も送ってはならない。
-  - evidence: `tests/transport/qxconn_test.c` の `test_qxconn_abort_no_output` で、qxconn_abort が何も書かずに接続を終えることを確かめています。TCP と TLS の失敗から呼ぶ部分はまだありません。qxconn は本番の経路からまだ呼ばれていません。
+  - evidence: `tests/transport/qxconn_test.c` の `test_qxconn_abort_no_output` で、qxconn_abort が何も書かずに接続を終えることを確かめています。`tests/app/qxsrv_conn_test.c` の `test_qxsrv_peer_reset_mid_handshake_frees_slot` で、ハンドシェイク中の TCP のリセットのあと次のステップでスロットが空くことを、`test_qxsrv_eof_without_close_notify_abrupt` で、close_notify のない EOF が ABRUPT として知らされることを確かめています。qxsrv の TLS 上の QMux は、ALPN の設定(Task 13)が入るまで本番の経路から届きません。
 - [ ] QMUX-085 (§7.4) レコードの途中で下位のトランスポートが終わった(FIN か close_notify が来た)場合、サーバーはそれを突然の終了として扱い、すべてのストリームを中断しなければならず、何も送ってはならない。
   - note: 仕様はレコードの途中での終了を定めていません。この SDK は §7.4 の突然の終了と同じに扱うと決めています。
 
@@ -236,9 +240,10 @@ QMux は QUIC のフレームを TCP 上の TLS などの信頼性のあるバ�
 - [~] QMUX-115 (§12.1) サーバーは、アプリケーションがまったく読まない場合を含むどの読み方でも、QMUX-064 と QMUX-065 を満たさなければならない。
   - evidence: `tests/transport/qxconn_stream_test.c` の `test_qxconn_never_reading_app_no_growth` で、まったく読まないアプリケーションに対して、届くバイトが最初のクレジットで止まり、MAX_STREAM_DATA も接続のエラーも出ないことを確かめています。qxconn は本番の経路からまだ呼ばれていません。
 - [~] QMUX-116 (§12.2) サーバーは、小さなレコードの大量の送信、PADDING フレーム、小さなフロー制御の引き上げ、QX_PING フレームのような通信のパターンを監視するべきであり、疑わしい動きを接続エラーとして扱ってもよい。
-  - evidence: `tests/transport/qxmon_test.c` の `test_qxmon_small_records`、`test_qxmon_padding`、`test_qxmon_ping`、`test_qxmon_credit` でしきい値を、`tests/transport/qxconn_test.c` の `test_qxconn_monitor_small_records_closes` で PROTOCOL_VIOLATION で閉じることを確かめています。小さなフロー制御の引き上げは、`tests/transport/qxconn_stream_test.c` の `test_qxconn_tiny_credit_monitor_pv` で 1001 回目に PROTOCOL_VIOLATION で閉じることを確かめています。qxconn は本番の経路からまだ呼ばれていません。
+  - evidence: `tests/transport/qxmon_test.c` の `test_qxmon_small_records`、`test_qxmon_padding`、`test_qxmon_ping`、`test_qxmon_credit` でしきい値を、`tests/transport/qxconn_test.c` の `test_qxconn_monitor_small_records_closes` で PROTOCOL_VIOLATION で閉じることを確かめています。小さなフロー制御の引き上げは、`tests/transport/qxconn_stream_test.c` の `test_qxconn_tiny_credit_monitor_pv` で 1001 回目に PROTOCOL_VIOLATION で閉じることを確かめています。qxconn に届かない Size 0 のレコードは、`tests/app/qxsrv_conn_test.c` の `test_qxsrv_empty_records_trip_monitor` で、1000 個までは開いたまま、1001 個目で PROTOCOL_VIOLATION で閉じることを確かめています。qxsrv の TLS 上の QMux は、ALPN の設定(Task 13)が入るまで本番の経路から届きません。
 - [ ] QMUX-117 (§12.2) サーバーは、下位のバイトストリームで少しずつ届く受信途中のレコードを保持するために使う資源を考慮しなければならない。
-- [ ] QMUX-118 (§12.2) TCP 接続がリセットされたとき、または close_notify なしで終わったとき、サーバーはピアの CONNECTION_CLOSE と区別できるトランスポートの終了としてアプリケーションに知らせなければならない。
+- [~] QMUX-118 (§12.2) TCP 接続がリセットされたとき、または close_notify なしで終わったとき、サーバーはピアの CONNECTION_CLOSE と区別できるトランスポートの終了としてアプリケーションに知らせなければならない。
+  - evidence: `tests/app/qxsrv_conn_test.c` の `test_qxsrv_eof_without_close_notify_abrupt` で、close_notify のない EOF が PEER_CLOSE ではなく ABRUPT として on_close に渡ることを確かめています。確立後の TCP のリセットは同じ経路(gone から qxconn_abort)を通りますが、専用のテストはありません。CONNECTION_CLOSE のない close_notify は、`test_qxsrv_peer_close_notify_cause` で TRANSPORT_CLOSE として渡ることを確かめています。qxsrv の TLS 上の QMux は、ALPN の設定(Task 13)が入るまで本番の経路から届きません。
 
 ## §13 IANA のコードポイント
 

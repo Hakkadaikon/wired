@@ -7,8 +7,64 @@
 
 #include "app/http3/server/qxsrv/qxsrv.h"
 #include "common/arch/sysops.h"
+#include "common/bytes/util/bytes.h"
 #include "common/bytes/util/num.h"
+#include "common/diag/error/error.h"
 #include "transport/io/socket/poll/wait.h"
+#include "transport/io/socket/tcp/tcpc.h"
 #include "transport/io/socket/tcp/tcpl.h"
+
+/* The events a slot gets until qxsrv_set_conn_ev installs others: none. */
+extern const qxconn_ev qxsrv_noev;
+
+/* End the slot's session (qxconn_abort once started), close the fd and
+ * wipe the slot back to FREE. */
+void qxsrv_drop(qxsrv* q, qxsrv_conn* c);
+
+/* One step of a live slot at now_ms: read, tick, write, close. */
+void qxsrv_conn_step(qxsrv* q, qxsrv_conn* c, u64 now_ms);
+
+/* Unsent ring bytes. */
+static inline usz qxsrv_tx_queued(const qxsrv_conn* c) {
+  return (usz)(c->tx_total - c->tx_sent);
+}
+
+/* The ring's free tail (compacted first); add what is written to
+ * tx_total. */
+wired_obuf qxsrv_tx_room(qxsrv_conn* c);
+
+/* A control op: the slot's ctl buffer cut to what the ring can take, its
+ * sealed size reserved until qxsrv_ctl_end seals it into the ring. */
+wired_obuf qxsrv_ctl(qxsrv_conn* c);
+void       qxsrv_ctl_end(qxsrv_conn* c, const wired_obuf* o);
+
+/* A send or close op: the shared plaintext staging buffer from its cursor
+ * on, cut and reserved the same way. */
+wired_obuf qxsrv_pt(qxsrv_conn* c);
+void       qxsrv_pt_end(qxsrv_conn* c, const wired_obuf* o);
+
+/* Seal QMux bytes into TLS records in the ring; a failure marks the slot
+ * gone. */
+void qxsrv_seal(qxsrv_conn* c, const wired_obuf* pt);
+
+/* Free ring bytes beside those open ops reserved. */
+usz qxsrv_tx_free(const qxsrv_conn* c);
+
+/* One socket write of the ring (the rest waits for POLLOUT). */
+void qxsrv_flush(qxsrv_conn* c);
+
+/* The plaintext an op may write so its sealed form fits in free ring
+ * bytes. */
+usz qxsrv_fit(usz free);
+
+/* Before the write: a QMux close starts the drain (qxsrv_close.c). */
+void qxsrv_settle(qxsrv* q, qxsrv_conn* c);
+
+/* After the write: SHUT_WR, the drain end and closing gone slots. */
+void qxsrv_reap(qxsrv* q, qxsrv_conn* c);
+
+/* Move held views into the ring as credit and room allow
+ * (qxsrv_send.c). */
+void qxsrv_views(qxsrv_conn* c);
 
 #endif

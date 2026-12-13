@@ -45,7 +45,7 @@
  * with the record overhead and headroom. */
 #define TLSS_EARLY_SKIP_MAX ((usz)4 * TLSS_RX_CAP)
 
-/** What tlss_init needs. views: id=caller, alpns=caller,
+/** What tlss_init needs. views: alpns=caller,
  * alpn_absent=caller, keylog_path=caller */
 typedef struct {
   /** Certificate chain and signing key (the x25519 members are ignored:
@@ -108,6 +108,11 @@ wired_mspan tlss_room(tlss* t);
  * application data to app (it needs TLSREC_PLAIN_MAX bytes of room). Returns
  * the state. */
 int tlss_take(tlss* t, usz n, wired_obuf* out, wired_obuf* app);
+
+/* 1 while tlss_seal may write: the server Finished is sent (0.5-RTT data
+ * may follow it, RFC 9846 2), no alert or tlss_close closed the write
+ * side and no error ended the connection. */
+int tlss_can_send(const tlss* t);
 
 /* Seal application data (<= TLSREC_PLAIN_MAX) into one record appended to
  * out, allowed once the server Finished is sent, while the write side is

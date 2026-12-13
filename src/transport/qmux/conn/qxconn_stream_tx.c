@@ -98,6 +98,18 @@ static int qxconn_credit_ok(const qxconn* c, const qxconn_strm* s, usz n) {
   return s->tx_off + n <= s->tx_max && c->tx_data + n <= c->tx_max_data;
 }
 
+int qxconn_writable(qxconn* c, u64 sid) {
+  return qxconn_tx_ok(c, qxconn_strm_find(c, sid));
+}
+
+u64 qxconn_credit(qxconn* c, u64 sid) {
+  qxconn_strm* s = qxconn_strm_find(c, sid);
+  if (!qxconn_tx_ok(c, s)) {
+    return 0;
+  }
+  return u64_min(s->tx_max - s->tx_off, c->tx_max_data - c->tx_data);
+}
+
 static int qxconn_nothing(wired_span d, int fin) { return d.n == 0 && !fin; }
 
 /* All or nothing: a short out drops what was written. */

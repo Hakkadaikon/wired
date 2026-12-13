@@ -45,7 +45,9 @@ enum {
   QXCONN_CAUSE_PEER_CLOSE, /* peer CONNECTION_CLOSE (7.3) */
   QXCONN_CAUSE_ERROR,      /* we closed on a protocol error */
   QXCONN_CAUSE_LOCAL,      /* qxconn_close */
-  QXCONN_CAUSE_ABRUPT      /* underlying transport lost (7.4) */
+  QXCONN_CAUSE_ABRUPT,     /* underlying transport lost (7.4) */
+  /* underlying transport closed cleanly with no CONNECTION_CLOSE (7.4) */
+  QXCONN_CAUSE_TRANSPORT_CLOSE
 };
 
 /* Connection states. */
@@ -137,8 +139,9 @@ void qxconn_init(
 int qxconn_start(qxconn* c, wired_obuf* out);
 
 /* Process the Frames of one complete record. Size-0 records never reach
- * here (qxrec does not report them): the driver must count qxrec_rx.empty
- * into qxmon_record (12.2) itself. Returns 1 while open (or
+ * here (qxrec does not report them): the driver counts qxrec_rx.empty
+ * into qxmon_record on c->mon (12.2) itself and closes with qxconn_error
+ * when it trips. Returns 1 while open (or
  * waiting for the peer's parameters), 0 once closing or closed; out may
  * then hold one CONNECTION_CLOSE record. Credit raises are written only
  * when out has QXCONN_FC_ROOM bytes free. */
@@ -159,8 +162,14 @@ int qxconn_tick(qxconn* c, wired_obuf* out, u64 now_ms);
  * when not started, already closing or out has no room. */
 int qxconn_close(qxconn* c, u64 app_code, wired_span reason, wired_obuf* out);
 
-/* The underlying transport is gone (7.4): close without output. */
-void qxconn_abort(qxconn* c);
+/* The underlying transport is gone (7.4): close without output; cause is
+ * QXCONN_CAUSE_ABRUPT (lost) or QXCONN_CAUSE_TRANSPORT_CLOSE (clean). */
+void qxconn_abort(qxconn* c, int cause);
+
+/* Close with the transport error err (0x1c, RFC 9000 19.19) the driver
+ * found: a record-layer error (3.2) or an abuse monitor trip (12.2).
+ * Nothing happens once closing. */
+void qxconn_error(qxconn* c, u64 err, wired_obuf* out);
 
 /* Write a QX_PING request with the next sequence number (4.3). Returns 1,
  * or 0 when not open or out has no room. */
@@ -190,6 +199,14 @@ i64 qxconn_open(qxconn* c, int bidi);
  * stream, not open, no credit, out too small). A refusal for credit writes
  * one STREAM_DATA_BLOCKED / DATA_BLOCKED per limit value (RFC 9000 4.1). */
 int qxconn_send(qxconn* c, u64 sid, wired_span data, int fin, wired_obuf* out);
+
+/* 1 while sid can still send: known, not finished or reset, and the
+ * connection open with our parameters sent. */
+int qxconn_writable(qxconn* c, u64 sid);
+
+/* Bytes qxconn_send takes on sid now: the smaller of the stream's and the
+ * connection's send credit; 0 for an unknown or finished stream. */
+u64 qxconn_credit(qxconn* c, u64 sid);
 
 /* Abandon sending on sid with RESET_STREAM (RFC 9000 19.4), or with
  * RESET_STREAM_AT when reliable_size > 0 and the peer advertised

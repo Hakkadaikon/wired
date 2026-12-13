@@ -4,13 +4,32 @@
  * per slot. */
 #define QXSRV_POLL_MAX (POLL_WAIT_MAX + 1 + QXSRV_MAX_CONNS)
 
-usz qxsrv_poll_set(const qxsrv* q, i64* fds, u16* events, usz cap) {
-  if (!cap) {
+static usz qxsrv_poll_lfd(const qxsrv* q, i64* fds, u16* events, usz cap) {
+  if (q->lfd < 0 || !cap) {
     return 0;
   }
   fds[0]    = q->lfd;
   events[0] = POLLIN;
   return 1;
+}
+
+/* POLLIN always (records, close_notify, FIN); POLLOUT while the ring holds
+ * bytes. */
+static usz qxsrv_poll_slot(const qxsrv_conn* c, i64* fd, u16* ev) {
+  if (c->phase == QXSRV_FREE) {
+    return 0;
+  }
+  *fd = c->fd;
+  *ev = (u16)(POLLIN | (qxsrv_tx_queued(c) ? POLLOUT : 0));
+  return 1;
+}
+
+usz qxsrv_poll_set(const qxsrv* q, i64* fds, u16* events, usz cap) {
+  usz n = qxsrv_poll_lfd(q, fds, events, cap);
+  for (usz i = 0; i < QXSRV_MAX_CONNS && n < cap; i++) {
+    n += qxsrv_poll_slot(&q->conns[i], fds + n, events + n);
+  }
+  return n;
 }
 
 static int qxsrv_sooner(u64 best, const qxsrv_conn* c) {

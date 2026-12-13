@@ -78,8 +78,8 @@ static void srvrun_app_step(const srvrun_cfg* cfg) {
   }
 }
 
-/* The TCP side's accepts and timers, every step. */
-static void srvrun_qx_step(const srvrun_cfg* cfg) {
+/* The TCP side's accepts, connections and timers, every step. */
+void srvrun_qx_step(const srvrun_cfg* cfg) {
   if (cfg->env->qx) {
     qxsrv_step(cfg->env->qx, cfg, srvrun_now_ms(cfg));
   }

@@ -271,11 +271,11 @@ static void test_qxconn_peer_close_truncated_fee(void) {
 static void test_qxconn_abort_no_output(void) {
   wired_obuf o = qxcnt_out();
   qxcnt_open(30000, 30000);
-  qxconn_abort(&qxcnt_c);
+  qxconn_abort(&qxcnt_c, QXCONN_CAUSE_ABRUPT);
   CHECK(qxconn_state(&qxcnt_c) == QXCONN_ST_CLOSED);
   CHECK(qxcnt_log.closes == 1 && qxcnt_log.cause == QXCONN_CAUSE_ABRUPT);
   CHECK(qxconn_tick(&qxcnt_c, &o, 100000) == 0 && o.len == 0);
-  qxconn_abort(&qxcnt_c);
+  qxconn_abort(&qxcnt_c, QXCONN_CAUSE_ABRUPT);
   CHECK(qxcnt_log.closes == 1);
 }
 

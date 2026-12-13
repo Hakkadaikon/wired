@@ -19,14 +19,19 @@ static int srvrun_drain_tick(
   if (poll_wait_readable(cfg->fd, SRVRUN_DRAIN_TICK_MS) > 0) {
     srvrun_step(cfg, st, bufs, SRVRUN_RX_BATCH);
   }
+  /* shortcut: while UDP is silent the TCP side moves once per tick (200
+   * ms), well inside its 3 s drain; wait on its fds here too if a drain
+   * ever needs faster turns. */
+  srvrun_qx_step(cfg);
   return srvrun_drain_over(cfg, st, end_ms);
 }
 
-/* The drain ends once every connection is down or the monotonic clock
- * reached end_ms (SRVRUN_DRAIN_MS after GOAWAY). */
+/* The drain ends once every connection (the TCP side's too) is down or
+ * the monotonic clock reached end_ms (SRVRUN_DRAIN_MS after GOAWAY). */
 int srvrun_drain_over(
     const srvrun_cfg* cfg, const srvrun_state* st, u64 end_ms) {
-  return srvrun_all_drained(st) || srvrun_now_ms(cfg) >= end_ms;
+  return (srvrun_all_drained(st) && qxsrv_drained(cfg->env->qx)) ||
+         srvrun_now_ms(cfg) >= end_ms;
 }
 
 /* draft-ietf-webtrans-http3-16 6 (WTH3-081): after WT_CLOSE_SESSION went

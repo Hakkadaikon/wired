@@ -133,6 +133,9 @@ void srvrun_start_wt_resource_status(
     srvrun_resp*                      r,
     const wired_wt_resource_decision* d);
 
+/* The TCP side's step (qxsrv_step), 0 = none running; the shutdown drain
+ * runs it every tick. */
+void srvrun_qx_step(const srvrun_cfg* cfg);
 /* Shutdown waits (srvrun_recv_shut.c): over once nothing is left to wait for or
  * the monotonic clock reached end_ms. */
 int srvrun_drain_over(

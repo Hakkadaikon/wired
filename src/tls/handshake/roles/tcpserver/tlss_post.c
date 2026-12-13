@@ -59,7 +59,7 @@ int tlss_on_ku(tlss* t, wired_span msg, tlss_io* io) {
   return 1;
 }
 
-static int tlss_wr_open(const tlss* t) { return tlss_keyed(t) && !t->wr_shut; }
+int tlss_can_send(const tlss* t) { return tlss_keyed(t) && !t->wr_shut; }
 
 /* RFC 9846 5.5: the record that would take the write key to
  * TLSREC_SEAL_LIMIT is a KeyUpdate instead, so the data goes under the
@@ -79,7 +79,7 @@ static int tlss_rekey(tlss* t, usz pt_n, wired_obuf* out) {
 
 usz tlss_seal(tlss* t, wired_span pt, wired_obuf* out) {
   usz before = out->len, mid;
-  if (!tlss_wr_open(t) || !tlss_rekey(t, pt.n, out)) {
+  if (!tlss_can_send(t) || !tlss_rekey(t, pt.n, out)) {
     return 0;
   }
   mid = out->len; /* after a rekey KeyUpdate */
@@ -92,7 +92,7 @@ usz tlss_seal(tlss* t, wired_span pt, wired_obuf* out) {
 usz tlss_close(tlss* t, wired_obuf* out) {
   static const u8 body[2] = {1, 0};
   usz             n;
-  if (!tlss_wr_open(t)) {
+  if (!tlss_can_send(t)) {
     return 0;
   }
   n          = tlsrec_seal(&t->wr, TLSREC_ALERT, wired_span_of(body, 2), out);

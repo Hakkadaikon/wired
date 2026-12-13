@@ -321,10 +321,12 @@ static void test_tlss_decode_error_on_garbage_ch(void) {
 /* RFC 9846 2: the server may send data right after its Finished. */
 static void test_tlss_server_appdata_before_client_fin(void) {
   tlsst_std();
+  CHECK(!tlss_can_send(&tlsst_s));
   CHECK(
       tlss_seal(&tlsst_s, wired_span_of((const u8*)"x", 1), &tlsst_l.s2c) == 0);
   tlss_fixture_to_srv(&tlsst_l);
   CHECK(tlsst_s.state == TLSS_HANDSHAKE);
+  CHECK(tlss_can_send(&tlsst_s));
   CHECK(
       tlss_seal(&tlsst_s, wired_span_of((const u8*)"x", 1), &tlsst_l.s2c) > 0);
   tlss_fixture_pump(&tlsst_l);
@@ -405,7 +407,9 @@ static void test_tlss_close_notify_keeps_writes(void) {
   CHECK(tlss_room(&tlsst_s).n == 0);
   CHECK(
       tlss_seal(&tlsst_s, wired_span_of((const u8*)"x", 1), &tlsst_l.s2c) > 0);
+  CHECK(tlss_can_send(&tlsst_s));
   CHECK(tlss_close(&tlsst_s, &tlsst_l.s2c) == 24);
+  CHECK(!tlss_can_send(&tlsst_s));
   CHECK(tlss_close(&tlsst_s, &tlsst_l.s2c) == 0);
   CHECK(
       tlss_seal(&tlsst_s, wired_span_of((const u8*)"y", 1), &tlsst_l.s2c) == 0);

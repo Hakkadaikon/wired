@@ -428,7 +428,9 @@ void sdrv_set_prefer_versions(sdrv* s, u32 prefer);
  * not a truncated/overflowing copy. sign_priv must satisfy 1 <= d <= n-1
  * (FIPS 186-5 6.4.1); out of range, no certificate or CertificateVerify is
  * produced and full handshakes fail (PSK resumption, which sends neither,
- * is unaffected). */
+ * is unaffected). views: server_priv_x25519=caller,
+ * server_pub_x25519=caller, sign_priv=caller, chain=caller,
+ * san_ipv4=caller, ticket_key=caller */
 typedef struct {
   const u8*         server_priv_x25519; /**< ECDHE x25519 private (32 bytes) */
   const u8*         server_pub_x25519;  /**< ECDHE x25519 public (32 bytes) */
