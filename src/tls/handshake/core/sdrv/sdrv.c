@@ -176,6 +176,7 @@ static void sdrv_reset_hs(sdrv* s) {
   s->client_version      = 0;
   s->negotiated_version  = 0;
   s->pref_cid_len        = 0;
+  s->client_sid_len      = 0;
   bytes_memset(s->ch1_hash, 0, sizeof s->ch1_hash);
   bytes_memset(s->sni_digest, 0, sizeof s->sni_digest);
   bytes_memset(s->hrr_cookie, 0, sizeof s->hrr_cookie);
