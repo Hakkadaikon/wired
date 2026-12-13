@@ -9,11 +9,20 @@
 #include "transport/qmux/frame/qxfr.h"
 #include "transport/qmux/mon/qxmon.h"
 #include "transport/qmux/tp/qxtp.h"
+#include "transport/stream/flow/flow/finalsize.h"
 
 /* Scratch for one control record's frames: the QX_TRANSPORT_PARAMETERS
  * frame (8 + 2 + at most 128 parameter bytes) or a CONNECTION_CLOSE
  * (1 + 8 + 8 + 2 header bytes, so a reason up to 237 bytes). */
 #define QXCONN_CTRL_MAX 256
+/* One record of credit: MAX_DATA, two MAX_STREAMS and about 55
+ * MAX_STREAM_DATA (at most 17 bytes each); the rest waits for the next
+ * flush. */
+#define QXCONN_FC_MAX 1024
+/* Out room the credit flush (in qxconn_on_record and qxconn_tick) needs:
+ * the frames plus an 8-byte Size. With less room no credit is sent and it
+ * waits for a later call, so a driver should offer at least this much. */
+#define QXCONN_FC_ROOM (QXCONN_FC_MAX + 8)
 /* Longest CONNECTION_CLOSE reason sent; qxconn_close truncates to it. */
 #define QXCONN_REASON_MAX (QXCONN_CTRL_MAX - 19)
 
@@ -47,6 +56,28 @@ enum {
   QXCONN_ST_CLOSED
 };
 
+/* Stream slots: the peer's 100 bidi + 100 uni streams (the MoQT
+ * initial_max_streams_*) plus our own. */
+#define QXCONN_MAX_STREAMS 256
+/* Cap on each local initial_max_streams_* (qxconn_init clamps to it): the
+ * peer's streams then always fit, with 56 slots left for our own. */
+#define QXCONN_PEER_STREAMS_MAX 100
+
+/* One stream. rx.highest is the bytes received: data arrives in order
+ * (draft-ietf-quic-qmux-02 4.1), so nothing is buffered. */
+typedef struct {
+  u64       id;
+  u64       rx_max; /* receive credit we advertised */
+  u64       tx_off; /* bytes written */
+  u64       tx_max; /* send credit from the peer */
+  u64       tx_blk; /* 1 + the limit of the last STREAM_DATA_BLOCKED */
+  finalsize rx;
+  u8        used;
+  u8        held;     /* no credit raise while set */
+  u8        rx_reset; /* RESET_STREAM received: later data is dropped */
+  u8        tx_done;  /* FIN or RESET_STREAM written, or receive-only */
+} qxconn_strm;
+
 /* Connection state; set up with qxconn_init. */
 typedef struct {
   qxtp             local;
@@ -70,6 +101,18 @@ typedef struct {
   int              started;
   int              resp_pending;
   int              failed;
+  u64              rx_data;       /* stream bytes received, final sizes */
+  u64              rx_max_data;   /* connection credit we advertised */
+  u64              tx_data;       /* stream bytes written */
+  u64              tx_max_data;   /* connection credit from the peer */
+  u64              tx_dblk;       /* 1 + the limit of the last DATA_BLOCKED */
+  u64              peer_next[2];  /* [uni]: peer streams opened so far */
+  u64              peer_max[2];   /* [uni]: streams the peer may open */
+  u64              peer_freed[2]; /* [uni]: closed, not yet in MAX_STREAMS */
+  u64              own_next[2];   /* [uni]: our streams opened so far */
+  u64              own_live;      /* our streams holding a slot */
+  u64              own_max[2];    /* [uni]: streams we may open */
+  qxconn_strm      strm[QXCONN_MAX_STREAMS];
 } qxconn;
 
 /* Reset c. local is copied; ev and ctx must outlive c. The peer must send
@@ -94,7 +137,8 @@ int qxconn_start(qxconn* c, wired_obuf* out);
  * here (qxrec does not report them): the driver must count qxrec_rx.empty
  * into qxmon_record (12.2) itself. Returns 1 while open (or
  * waiting for the peer's parameters), 0 once closing or closed; out may
- * then hold one CONNECTION_CLOSE record. */
+ * then hold one CONNECTION_CLOSE record. Credit raises are written only
+ * when out has QXCONN_FC_ROOM bytes free. */
 int qxconn_on_record(qxconn* c, wired_span frames, wired_obuf* out, u64 now_ms);
 
 /* A record was completely written: restarts the idle timer (7.1). */
@@ -102,8 +146,9 @@ void qxconn_on_written(qxconn* c, u64 now_ms);
 
 /* Fire timers. Idle for longer than the idle timeout closes without
  * writing a frame (7.2, cause IDLE); a missing peer QX_TRANSPORT_PARAMETERS
- * past its timeout closes with PROTOCOL_VIOLATION. Returns 1 while open, else
- * 0. */
+ * past its timeout closes with PROTOCOL_VIOLATION. While open it also
+ * writes the credit due (a released qxconn_hold), given QXCONN_FC_ROOM.
+ * Returns 1 while open, else 0. */
 int qxconn_tick(qxconn* c, wired_obuf* out, u64 now_ms);
 
 /* Close with an application CONNECTION_CLOSE (0x1d, RFC 9000 19.19).
@@ -129,5 +174,35 @@ int qxconn_state(const qxconn* c);
  * QX_TRANSPORT_PARAMETERS. A deliberate deviation from 4.2, which counts
  * PADDING as a first frame. */
 void qxconn_set_ws(qxconn* c);
+
+/* Open our next stream (RFC 9000 2.1). Returns its id, or -1 before the
+ * peer's QX_TRANSPORT_PARAMETERS, without stream credit (MAX_STREAMS) or
+ * with every slot in use. */
+i64 qxconn_open(qxconn* c, int bidi);
+
+/* Write data (and FIN when fin) on stream sid, in order, as STREAM frames
+ * in records no larger than the peer's max_record_size (4.1, 5.2). No data
+ * and no FIN writes nothing and returns 1.
+ * All or nothing: returns 1 written, 0 refused (unknown or finished
+ * stream, not open, no credit, out too small). A refusal for credit writes
+ * one STREAM_DATA_BLOCKED / DATA_BLOCKED per limit value (RFC 9000 4.1). */
+int qxconn_send(qxconn* c, u64 sid, wired_span data, int fin, wired_obuf* out);
+
+/* Abandon sending on sid with RESET_STREAM (RFC 9000 19.4). reliable_size
+ * is ignored until RESET_STREAM_AT. Returns 1, or 0 for an unknown or
+ * finished stream or no room. */
+int qxconn_reset(
+    qxconn* c, u64 sid, u64 code, u64 reliable_size, wired_obuf* out);
+
+/* Ask the peer to stop sending on sid with STOP_SENDING (RFC 9000 19.5).
+ * Returns 1, or 0 for an unknown stream, one already finished or reset by
+ * the peer, or no room. */
+int qxconn_stop(qxconn* c, u64 sid, u64 code, wired_obuf* out);
+
+/* Hold (1) or release (0) sid's receive credit: while held no
+ * MAX_STREAM_DATA is sent, so the peer stops at the credit it has (6).
+ * A release is sent by the next qxconn_on_record or qxconn_tick. Returns
+ * 1, or 0 for an unknown stream. */
+int qxconn_hold(qxconn* c, u64 sid, int hold);
 
 #endif

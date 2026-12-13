@@ -33,6 +33,7 @@ void qxconn_init(
   c->start_ms             = now_ms;
   c->last_ms              = now_ms;
   c->tp_timeout_ms        = tp_timeout_ms;
+  qxconn_fc_init(c);
 }
 
 void qxconn_fail(qxconn* c, u64 err, u64 type) {
@@ -75,10 +76,9 @@ static void qxconn_rx_pad(qxconn_rx* r) {
 static int qxconn_len_bad(usz len, usz left) { return len == 0 || len > left; }
 
 /* shortcut: accepted and ignored, skipped by the frame's measured length
- * (STREAM without LEN and DATAGRAM 0x30 run to the record end, 3.2); a
- * malformed or truncated frame is FRAME_ENCODING_ERROR (3.2). Task 10
- * (streams, flow control) and Task 11 (DATAGRAM, RESET_STREAM_AT) replace
- * these entries with real handlers. */
+ * (DATAGRAM 0x30 runs to the record end, 3.2); a malformed or truncated
+ * frame is FRAME_ENCODING_ERROR (3.2). Task 11 (DATAGRAM, RESET_STREAM_AT)
+ * replaces these entries with real handlers. */
 static void qxconn_rx_later(qxconn_rx* r) {
   usz left = r->rec.n - r->off;
   usz len  = framewalk_frame_len(r->type, r->rec.p + r->off, left);
@@ -99,17 +99,17 @@ static void (*const qxconn_on[])(qxconn_rx*) = {
     [FK_PADDING]              = qxconn_rx_pad,
     [FK_PING]                 = qxconn_rx_bad,
     [FK_ACK]                  = qxconn_rx_bad,
-    [FK_RESET_STREAM]         = qxconn_rx_later,
-    [FK_STOP_SENDING]         = qxconn_rx_later,
+    [FK_RESET_STREAM]         = qxconn_rx_reset,
+    [FK_STOP_SENDING]         = qxconn_rx_stop,
     [FK_CRYPTO]               = qxconn_rx_bad,
     [FK_NEW_TOKEN]            = qxconn_rx_bad,
-    [FK_STREAM]               = qxconn_rx_later,
-    [FK_MAX_DATA]             = qxconn_rx_later,
-    [FK_MAX_STREAM_DATA]      = qxconn_rx_later,
-    [FK_MAX_STREAMS]          = qxconn_rx_later,
-    [FK_DATA_BLOCKED]         = qxconn_rx_later,
-    [FK_STREAM_DATA_BLOCKED]  = qxconn_rx_later,
-    [FK_STREAMS_BLOCKED]      = qxconn_rx_later,
+    [FK_STREAM]               = qxconn_rx_stream,
+    [FK_MAX_DATA]             = qxconn_rx_max_data,
+    [FK_MAX_STREAM_DATA]      = qxconn_rx_max_sd,
+    [FK_MAX_STREAMS]          = qxconn_rx_max_streams,
+    [FK_DATA_BLOCKED]         = qxconn_rx_dblk,
+    [FK_STREAM_DATA_BLOCKED]  = qxconn_rx_sdblk,
+    [FK_STREAMS_BLOCKED]      = qxconn_rx_sblk,
     [FK_NEW_CONNECTION_ID]    = qxconn_rx_bad,
     [FK_RETIRE_CONNECTION_ID] = qxconn_rx_bad,
     [FK_PATH_CHALLENGE]       = qxconn_rx_bad,
@@ -177,6 +177,7 @@ static void qxconn_after(qxconn* c, wired_obuf* out) {
     return;
   }
   qxconn_flush_ping(c, out);
+  qxconn_fc_flush(c, out);
 }
 
 /* 7.2: input after a close is discarded unprocessed; 7.1: a complete

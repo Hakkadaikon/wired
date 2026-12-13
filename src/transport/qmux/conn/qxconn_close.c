@@ -83,10 +83,10 @@ static int qxconn_idle_due(const qxconn* c, u64 now) {
 /* 7.2: the idle timeout closes without sending any frame, once idle for
  * longer than the timeout (RFC 9000 10.1). */
 static void qxconn_tick_idle(qxconn* c, wired_obuf* out, u64 now) {
-  (void)out;
   if (qxconn_idle_due(c, now)) {
     qxconn_end(c, QXCONN_ST_CLOSED, QXCONN_CAUSE_IDLE, 0, wired_span_of(0, 0));
   }
+  qxconn_fc_flush(c, out); /* a released hold's credit; nothing once closed */
 }
 
 /* CLOSING waits for the driver (drain timer, peer shutdown) to abort. */

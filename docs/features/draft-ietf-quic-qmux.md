@@ -12,7 +12,7 @@ QMux は QUIC のフレームを TCP 上の TLS などの信頼性のあるバ�
 - `[~]`: 間接的に確認(専用のテストはなく、evidence 行で確かめ方を説明)
 - `[ ]`: まだどのテストでも確認していない
 
-**カバレッジ: テスト済み 0/124、間接 32、未テスト 92。**
+**カバレッジ: テスト済み 0/124、間接 55、未テスト 69。**
 
 ## §1, §3 プロトコルの形と下位のトランスポート
 
@@ -35,13 +35,17 @@ QMux は QUIC のフレームを TCP 上の TLS などの信頼性のあるバ�
 
 ## §4 QUIC のフレーム
 
-- [ ] QMUX-013 (§4) サーバーは、PADDING、RESET_STREAM、STOP_SENDING、STREAM、MAX_DATA、MAX_STREAM_DATA、MAX_STREAMS、DATA_BLOCKED、STREAM_DATA_BLOCKED、STREAMS_BLOCKED、CONNECTION_CLOSE(0x1c と 0x1d)を 1-RTT のフレームとして受け入れなければならない。
+- [~] QMUX-013 (§4) サーバーは、PADDING、RESET_STREAM、STOP_SENDING、STREAM、MAX_DATA、MAX_STREAM_DATA、MAX_STREAMS、DATA_BLOCKED、STREAM_DATA_BLOCKED、STREAMS_BLOCKED、CONNECTION_CLOSE(0x1c と 0x1d)を 1-RTT のフレームとして受け入れなければならない。
+  - evidence: `tests/transport/qxconn_stream_test.c` の `test_qxconn_stream_roundtrip_bidi_uni`、`test_qxconn_late_stream_after_reset_ignored`、`test_qxconn_stop_sending_answers_reset`、`test_qxconn_send_refused_then_blocked_once`(MAX_STREAM_DATA)、`test_qxconn_no_open_before_peer_tp`(MAX_STREAMS)、`test_qxconn_tiny_credit_monitor_pv`(MAX_DATA)、`test_qxconn_blocked_frames_accepted`(3 種の BLOCKED)で、各フレームを受け入れて処理することを確かめています。qxconn は本番の経路からまだ呼ばれていません。
 - [ ] QMUX-014 (§4) サーバーは、§4.1 の順序の規則を除き、使ってよいフレームを RFC 9000 §19 の定めどおりに符号化、復号、処理しなければならない。
 - [ ] QMUX-015 (§4) サーバーは、冗長なフィールド(STREAM の Offset など)を省かずに送り、受信したときは検証しなければならない。
-- [ ] QMUX-016 (§4) サーバーは、再送のために送信済みのフレームを記録してはならず、ACK フレームを送ってはならない。
-- [ ] QMUX-017 (§4) ストリームのデータ、FIN、RESET_STREAM を TLS の層に渡したとき、サーバーは RFC 9000 §3.1 の送信ストリームの状態を、確認応答を受けたものとして進めなければならない。
+- [~] QMUX-016 (§4) サーバーは、再送のために送信済みのフレームを記録してはならず、ACK フレームを送ってはならない。
+  - evidence: `tests/transport/qxconn_stream_test.c` の `test_qxconn_no_ack_frames_sent` で、送信、リセット、STOP_SENDING、クレジットの引き上げ、BLOCKED の出力に ACK フレームがないことを確かめています。送ったフレームは記録せず、再送もしません。qxconn は本番の経路からまだ呼ばれていません。
+- [~] QMUX-017 (§4) ストリームのデータ、FIN、RESET_STREAM を TLS の層に渡したとき、サーバーは RFC 9000 §3.1 の送信ストリームの状態を、確認応答を受けたものとして進めなければならない。
+  - evidence: `tests/transport/qxconn_stream_test.c` の `test_qxconn_stop_sending_answers_reset` で、RESET_STREAM を書いたあとの送信が拒否されることを確かめています。FIN か RESET_STREAM を書いた時点で送信側を終わったものとして扱います。qxconn は本番の経路からまだ呼ばれていません。
 - [ ] QMUX-018 (§4) サーバーは、書き込んだデータをピアのアプリケーションが消費したものとして報告してはならない。
-- [ ] QMUX-019 (§4) サーバーは、型 0x01、0x02-0x03、0x06、0x07、0x18、0x19、0x1a、0x1b、0x1e のフレームを送ってはならない。
+- [~] QMUX-019 (§4) サーバーは、型 0x01、0x02-0x03、0x06、0x07、0x18、0x19、0x1a、0x1b、0x1e のフレームを送ってはならない。
+  - evidence: `tests/transport/qxconn_stream_test.c` の `test_qxconn_no_ack_frames_sent` で、出力のどのフレームも型 0x01、0x02-0x03、0x06、0x07、0x18-0x1b、0x1e でないことを確かめています。qxconn は本番の経路からまだ呼ばれていません。
 - [ ] QMUX-020 (§4) 型 0x01、0x02-0x03、0x06、0x07、0x18、0x19、0x1a、0x1b、0x1e のフレームを受信した場合、サーバーは FRAME_ENCODING_ERROR で接続を閉じなければならない。
 - [ ] QMUX-021 (§9) フレーム型が QMUX-013 のどれでもなく、QX_TRANSPORT_PARAMETERS でも QX_PING でもなく、ネゴシエーション済みの拡張のフレームでもない場合、サーバーは FRAME_ENCODING_ERROR で接続を閉じなければならない。
 - [ ] QMUX-022 (§4) サーバーは、すべてのフレーム型を最短の可変長整数で符号化しなければならない(RFC 9000 §12.4)。
@@ -49,10 +53,14 @@ QMux は QUIC のフレームを TCP 上の TLS などの信頼性のあるバ�
 
 ## §4.1 STREAM フレームの順序
 
-- [ ] QMUX-024 (§4.1) サーバーは、各ストリームのペイロードを隙間も重なりも再送もなく、オフセットの昇順に続けて送らなければならない。
-- [ ] QMUX-025 (§4.1) STREAM フレームの Offset が、同じストリームの直前の STREAM フレームの終わりのオフセット(最初のフレームでは 0)と異なる場合、サーバーは PROTOCOL_VIOLATION で接続を閉じなければならない。
-- [ ] QMUX-026 (§4.1) サーバーは、順序どおりに届いた STREAM のペイロードを、並べ直し用のバッファーを使わずにアプリケーションに渡さなければならない。
-- [ ] QMUX-027 (§4.1) サーバーは、異なるストリームの STREAM フレームがどの順序で入り混じって届いても受け入れなければならない。
+- [~] QMUX-024 (§4.1) サーバーは、各ストリームのペイロードを隙間も重なりも再送もなく、オフセットの昇順に続けて送らなければならない。
+  - evidence: `tests/transport/qxconn_stream_test.c` の `test_qxconn_stream_split_by_peer_record_max` で、65536 バイトの送信がオフセット順に届き、パターンのずれがないことを確かめています。qxconn は本番の経路からまだ呼ばれていません。
+- [~] QMUX-025 (§4.1) STREAM フレームの Offset が、同じストリームの直前の STREAM フレームの終わりのオフセット(最初のフレームでは 0)と異なる場合、サーバーは PROTOCOL_VIOLATION で接続を閉じなければならない。
+  - evidence: `tests/transport/qxconn_stream_test.c` の `test_qxconn_offset_gap_pv` で、オフセットが 1 バイト飛んだ STREAM フレームが PROTOCOL_VIOLATION になることを確かめています。qxconn は本番の経路からまだ呼ばれていません。
+- [~] QMUX-026 (§4.1) サーバーは、順序どおりに届いた STREAM のペイロードを、並べ直し用のバッファーを使わずにアプリケーションに渡さなければならない。
+  - evidence: `tests/transport/qxconn_stream_test.c` の `test_qxconn_stream_split_by_peer_record_max` と `test_qxconn_never_reading_app_no_growth` で、各 STREAM フレームがそのままコールバックに渡ることを確かめています。qxconn は並べ直し用のバッファーを持ちません。qxconn は本番の経路からまだ呼ばれていません。
+- [~] QMUX-027 (§4.1) サーバーは、異なるストリームの STREAM フレームがどの順序で入り混じって届いても受け入れなければならない。
+  - evidence: `tests/transport/qxconn_stream_test.c` の `test_qxconn_open_implicit_lower`(ストリーム 8、0、4 の順)と `test_qxconn_stream_roundtrip_bidi_uni` で、ストリームが入り混じって届いても受け入れることを確かめています。qxconn は本番の経路からまだ呼ばれていません。
 
 ## §4.2 QX_TRANSPORT_PARAMETERS フレーム
 
@@ -60,7 +68,8 @@ QMux は QUIC のフレームを TCP 上の TLS などの信頼性のあるバ�
   - evidence: `tests/transport/qxtp_test.c` の `test_qxtp_frame_prefix` と `test_qxtp_roundtrip` で、型のバイト列 ff 51 53 30 0d 0a 0d 0a と Length を確かめています。qxtp_put_frame は本番の経路からまだ呼ばれていません。
 - [ ] QMUX-029 (§4.2) TLS 接続で application_data を送れるようになった最初のとき(サーバーは自分の Finished の直後)、サーバーは最初のフレームとして QX_TRANSPORT_PARAMETERS を送らなければならない。
 - [ ] QMUX-030 (§4.2) サーバーは、ピアの QX_TRANSPORT_PARAMETERS を待たずに、自分の QX_TRANSPORT_PARAMETERS を送らなければならない。
-- [ ] QMUX-031 (§4.2) ピアの QX_TRANSPORT_PARAMETERS を処理し終えるまでの間、サーバーはストリームを開いてはならず、STREAM のデータ、DATAGRAM、RESET_STREAM_AT を送ってはならない。
+- [~] QMUX-031 (§4.2) ピアの QX_TRANSPORT_PARAMETERS を処理し終えるまでの間、サーバーはストリームを開いてはならず、STREAM のデータ、DATAGRAM、RESET_STREAM_AT を送ってはならない。
+  - evidence: `tests/transport/qxconn_stream_test.c` の `test_qxconn_no_open_before_peer_tp` で、ピアの QX_TRANSPORT_PARAMETERS の前に qxconn_open が -1 を返すことを確かめています。開いていないストリームには STREAM を送れません。DATAGRAM と RESET_STREAM_AT は Task 11 の範囲です。qxconn は本番の経路からまだ呼ばれていません。
 - [~] QMUX-032 (§4.2) サーバーは、QX_TRANSPORT_PARAMETERS フレームを、最初のレコードの最初のフレームとしてちょうど 1 つ送らなければならない。
   - evidence: `tests/transport/qxconn_test.c` の `test_qxconn_start_emits_tp_first` で、最初のレコードが QX_TRANSPORT_PARAMETERS だけを運び、2 回目の qxconn_start が何も書かないことを確かめています。qxconn は本番の経路からまだ呼ばれていません。
 - [~] QMUX-033 (§4.2) 最初に受信したフレーム(PADDING を含む)が QX_TRANSPORT_PARAMETERS でない場合か、QX_TRANSPORT_PARAMETERS が 2 つ目以降のフレームとして届いた場合、サーバーは PROTOCOL_VIOLATION で接続を閉じなければならない。
@@ -118,20 +127,28 @@ QMux は QUIC のフレームを TCP 上の TLS などの信頼性のあるバ�
 - [ ] QMUX-058 (§5.2) サーバーは、16382 以上の max_record_size を通知するか、通知を省かなければならない。
 - [~] QMUX-059 (§5.2) ピアの max_record_size が 16382 未満の場合、サーバーは TRANSPORT_PARAMETER_ERROR で接続を閉じなければならない。
   - evidence: `tests/transport/qxtp_test.c` の `test_qxtp_record_size_below_min` で、16381 が 0x08、16382 が受け入れられることを確かめています。本番の経路からはまだ呼ばれていません。
-- [ ] QMUX-060 (§5.2) サーバーは、各レコードの Size をピアの max_record_size(ピアのトランスポートパラメーターを処理するまでは 16382)以下にしなければならない。
+- [~] QMUX-060 (§5.2) サーバーは、各レコードの Size をピアの max_record_size(ピアのトランスポートパラメーターを処理するまでは 16382)以下にしなければならない。
+  - evidence: `tests/transport/qxconn_stream_test.c` の `test_qxconn_stream_split_by_peer_record_max` で、65536 バイトの送信のどのレコードも Size が 16382 以下であることを確かめています。qxconn は本番の経路からまだ呼ばれていません。
 - [ ] QMUX-061 (§5.2) 復号した Size が自分の通知した max_record_size を超える場合、サーバーは Frames をバッファーに入れる前に FRAME_ENCODING_ERROR で接続を閉じなければならない。
 - [ ] QMUX-062 (§5.2) サーバーは、QUIC バージョン 1 の接続では max_record_size を送ってはならず、受信したときは無視しなければならない。
 - [ ] QMUX-063 (§5.2) 送るレコードの大きさを決めるとき、サーバーは 1 つのレコード(Size フィールドと Frames)を 2^14 バイトの TLS の平文レコード 1 つに収めるべきである。
 
 ## §6 前進の保証とフロー制御
 
-- [ ] QMUX-064 (§6) アプリケーションがストリームを読んでいない間も、サーバーは TLS からレコードを読んで処理し続けなければならない。
-- [ ] QMUX-065 (§6) サーバーは、トランスポートからの読み込みを、どれか 1 つのストリームについてのアプリケーションの読み込みに待たせてはならない。
-- [ ] QMUX-066 (§6) ピアがサーバーの通知したストリームか接続の上限を超えてデータを送った場合、サーバーは FLOW_CONTROL_ERROR で接続を閉じなければならない(RFC 9000 §4.1)。
-- [ ] QMUX-067 (§6) ピアが通知したストリーム数を超えてストリームを開いた場合、サーバーは STREAM_LIMIT_ERROR で接続を閉じなければならない(RFC 9000 §4.6)。
-- [ ] QMUX-068 (§6) ストリームの最終サイズが変わった場合か、最終サイズを越えてデータが届いた場合、サーバーは FINAL_SIZE_ERROR で接続を閉じなければならない(RFC 9000 §4.5)。
-- [ ] QMUX-069 (§6) サーバーは、ピアの接続、ストリーム、ストリーム数の上限を超えて送ってはならず、アプリケーションがデータを消費するにつれて MAX_DATA、MAX_STREAM_DATA、MAX_STREAMS を送らなければならない(RFC 9000 §4)。
-- [ ] QMUX-070 (§6) ピアの上限で送信が止まったとき、サーバーは DATA_BLOCKED、STREAM_DATA_BLOCKED、STREAMS_BLOCKED を送るべきである(RFC 9000 §4)。
+- [~] QMUX-064 (§6) アプリケーションがストリームを読んでいない間も、サーバーは TLS からレコードを読んで処理し続けなければならない。
+  - evidence: `tests/transport/qxconn_stream_test.c` の `test_qxconn_never_reading_app_no_growth` で、アプリケーションがストリームを保留している間もレコードを処理し続けることを確かめています。qxconn は本番の経路からまだ呼ばれていません。
+- [~] QMUX-065 (§6) サーバーは、トランスポートからの読み込みを、どれか 1 つのストリームについてのアプリケーションの読み込みに待たせてはならない。
+  - evidence: `tests/transport/qxconn_stream_test.c` の `test_qxconn_never_reading_app_no_growth` で、保留中のストリームがあってもレコードの処理が止まらないことを確かめています。qxconn はデータをコールバックに渡すだけで、読み込みをアプリケーションの読み込みに結び付けません。qxconn は本番の経路からまだ呼ばれていません。
+- [~] QMUX-066 (§6) ピアがサーバーの通知したストリームか接続の上限を超えてデータを送った場合、サーバーは FLOW_CONTROL_ERROR で接続を閉じなければならない(RFC 9000 §4.1)。
+  - evidence: `tests/transport/qxconn_stream_test.c` の `test_qxconn_flow_control_error` で、ストリームの上限と接続の上限を超えたデータが FLOW_CONTROL_ERROR になることを確かめています。qxconn は本番の経路からまだ呼ばれていません。
+- [~] QMUX-067 (§6) ピアが通知したストリーム数を超えてストリームを開いた場合、サーバーは STREAM_LIMIT_ERROR で接続を閉じなければならない(RFC 9000 §4.6)。
+  - evidence: `tests/transport/qxconn_stream_test.c` の `test_qxconn_stream_limit_error` と `test_qxconn_max_streams_after_close` で、上限を超えたストリームが STREAM_LIMIT_ERROR になることを確かめています。qxconn は本番の経路からまだ呼ばれていません。
+- [~] QMUX-068 (§6) ストリームの最終サイズが変わった場合か、最終サイズを越えてデータが届いた場合、サーバーは FINAL_SIZE_ERROR で接続を閉じるべきである(RFC 9000 §4.5)。
+  - evidence: `tests/transport/qxconn_stream_test.c` の `test_qxconn_final_size_error` で FIN のあとのデータと受信済みより小さい RESET_STREAM の最終サイズを、`test_qxconn_data_past_reset_final_fse` で RESET_STREAM の最終サイズを越えるデータを確かめ、どれも FINAL_SIZE_ERROR になります。qxconn は本番の経路からまだ呼ばれていません。
+- [~] QMUX-069 (§6) サーバーは、ピアの接続、ストリーム、ストリーム数の上限を超えて送ってはならず、アプリケーションがデータを消費するにつれて MAX_DATA、MAX_STREAM_DATA、MAX_STREAMS を送らなければならない(RFC 9000 §4)。
+  - evidence: `tests/transport/qxconn_stream_test.c` の `test_qxconn_send_refused_then_blocked_once`(上限を超える送信の拒否)、`test_qxconn_max_stream_data_after_delivery`(MAX_STREAM_DATA)、`test_qxconn_max_streams_after_close`(MAX_STREAMS)で確かめています。MAX_DATA は同じ半分の窓の規則で送りますが、専用のテストはありません。qxconn は本番の経路からまだ呼ばれていません。
+- [~] QMUX-070 (§6) ピアの上限で送信が止まったとき、サーバーは DATA_BLOCKED、STREAM_DATA_BLOCKED、STREAMS_BLOCKED を送るべきである(RFC 9000 §4)。
+  - evidence: `tests/transport/qxconn_stream_test.c` の `test_qxconn_send_refused_then_blocked_once` で、STREAM_DATA_BLOCKED を上限の値ごとに 1 回だけ送ることを確かめています。DATA_BLOCKED は同じ規則で送ります。STREAMS_BLOCKED は送りません(qxconn_open は出力先を受け取りません)。qxconn は本番の経路からまだ呼ばれていません。
 - [ ] QMUX-071 (§6) アプリケーションが受信した DATAGRAM をすぐに受け取れない場合、サーバーはそれを捨ててもよい。
 
 ## §7 接続の終了
@@ -202,9 +219,10 @@ QMux は QUIC のフレームを TCP 上の TLS などの信頼性のあるバ�
 
 - [ ] QMUX-113 (§11) トランスポートに書き込めるようになったとき、サーバーは前もって積んだ深いフレームのキューからではなく、その時点のストリームの優先度からフレームを組み立てなければならない。
 - [ ] QMUX-114 (§12) サーバーは、RFC 9000 §21 の資源の制限のうち QMux にも当てはまるもの(ストリーム数、フロー制御、CONNECTION_CLOSE の理由の長さ、フレームの処理のコスト)を適用しなければならない。
-- [ ] QMUX-115 (§12.1) サーバーは、アプリケーションがまったく読まない場合を含むどの読み方でも、QMUX-064 と QMUX-065 を満たさなければならない。
+- [~] QMUX-115 (§12.1) サーバーは、アプリケーションがまったく読まない場合を含むどの読み方でも、QMUX-064 と QMUX-065 を満たさなければならない。
+  - evidence: `tests/transport/qxconn_stream_test.c` の `test_qxconn_never_reading_app_no_growth` で、まったく読まないアプリケーションに対して、届くバイトが最初のクレジットで止まり、MAX_STREAM_DATA も接続のエラーも出ないことを確かめています。qxconn は本番の経路からまだ呼ばれていません。
 - [~] QMUX-116 (§12.2) サーバーは、小さなレコードの大量の送信、PADDING フレーム、小さなフロー制御の引き上げ、QX_PING フレームのような通信のパターンを監視するべきであり、疑わしい動きを接続エラーとして扱ってもよい。
-  - evidence: `tests/transport/qxmon_test.c` の `test_qxmon_small_records`、`test_qxmon_padding`、`test_qxmon_ping`、`test_qxmon_credit` でしきい値を、`tests/transport/qxconn_test.c` の `test_qxconn_monitor_small_records_closes` で PROTOCOL_VIOLATION で閉じることを確かめています。小さなフロー制御の引き上げを数える呼び出し側(Task 10)はまだありません。qxconn は本番の経路からまだ呼ばれていません。
+  - evidence: `tests/transport/qxmon_test.c` の `test_qxmon_small_records`、`test_qxmon_padding`、`test_qxmon_ping`、`test_qxmon_credit` でしきい値を、`tests/transport/qxconn_test.c` の `test_qxconn_monitor_small_records_closes` で PROTOCOL_VIOLATION で閉じることを確かめています。小さなフロー制御の引き上げは、`tests/transport/qxconn_stream_test.c` の `test_qxconn_tiny_credit_monitor_pv` で 1001 回目に PROTOCOL_VIOLATION で閉じることを確かめています。qxconn は本番の経路からまだ呼ばれていません。
 - [ ] QMUX-117 (§12.2) サーバーは、下位のバイトストリームで少しずつ届く受信途中のレコードを保持するために使う資源を考慮しなければならない。
 - [ ] QMUX-118 (§12.2) TCP 接続がリセットされたとき、または close_notify なしで終わったとき、サーバーはピアの CONNECTION_CLOSE と区別できるトランスポートの終了としてアプリケーションに知らせなければならない。
 
@@ -215,11 +233,16 @@ QMux は QUIC のフレームを TCP 上の TLS などの信頼性のあるバ�
 
 ## §4 が引き継ぐ RFC 9000 のストリームの規則
 
-- [ ] QMUX-120 (§4) サーバーは、ストリーム ID の種類(bit 0 が開始した側、bit 1 が方向)を使い、ストリーム N を開くことを、同じ種類で番号の小さいストリームをすべて開くこととして扱わなければならない(RFC 9000 §2.1、§3.2)。
-- [ ] QMUX-121 (§4) フレームが向きの合わないストリームか、自分が開始するはずでまだ開いていないストリームを対象にする場合、サーバーは STREAM_STATE_ERROR で接続を閉じなければならない(RFC 9000 §19.4、§19.5、§19.8、§19.10)。
-- [ ] QMUX-122 (§4) STREAM フレームのオフセットと長さの和が 2^62-1 を超える場合、サーバーは FRAME_ENCODING_ERROR で接続を閉じなければならない(RFC 9000 §19.8)。
-- [ ] QMUX-123 (§4) MAX_STREAMS か STREAMS_BLOCKED の値が 2^60 を超える場合、サーバーは FRAME_ENCODING_ERROR で接続を閉じなければならない(RFC 9000 §19.11、§19.14)。
-- [ ] QMUX-124 (§4) Ready か Send の状態のストリームに STOP_SENDING が届いたとき、サーバーは RESET_STREAM を送らなければならない(RFC 9000 §3.5)。
+- [~] QMUX-120 (§4) サーバーは、ストリーム ID の種類(bit 0 が開始した側、bit 1 が方向)を使い、ストリーム N を開くことを、同じ種類で番号の小さいストリームをすべて開くこととして扱わなければならない(RFC 9000 §2.1、§3.2)。
+  - evidence: `tests/transport/qxconn_stream_test.c` の `test_qxconn_open_implicit_lower` で、ストリーム 8 を開くとストリーム 0 と 4 も開いたものとして扱うことを確かめています。qxconn は本番の経路からまだ呼ばれていません。
+- [~] QMUX-121 (§4) フレームが向きの合わないストリームか、自分が開始するはずでまだ開いていないストリームを対象にする場合、サーバーは STREAM_STATE_ERROR で接続を閉じなければならない(RFC 9000 §19.4、§19.5、§19.8、§19.10)。
+  - evidence: `tests/transport/qxconn_stream_test.c` の `test_qxconn_wrong_direction_stream_state` で、自分の単方向ストリーム 3 と、まだ開いていない自分のストリーム 1 への STREAM が STREAM_STATE_ERROR になることを確かめています。qxconn は本番の経路からまだ呼ばれていません。
+- [~] QMUX-122 (§4) STREAM フレームのオフセットと長さの和が 2^62-1 を超える場合、サーバーは FRAME_ENCODING_ERROR で接続を閉じなければならない(RFC 9000 §19.8)。
+  - evidence: `tests/transport/qxconn_stream_test.c` の `test_qxconn_offset_overflow_fee` で、オフセット 2^62-2 と長さ 2 の STREAM が FRAME_ENCODING_ERROR になることを確かめています。qxconn は本番の経路からまだ呼ばれていません。
+- [~] QMUX-123 (§4) MAX_STREAMS か STREAMS_BLOCKED の値が 2^60 を超える場合、サーバーは FRAME_ENCODING_ERROR で接続を閉じなければならない(RFC 9000 §19.11、§19.14)。
+  - evidence: `tests/transport/qxconn_stream_test.c` の `test_qxconn_max_streams_over_2p60_fee` で、2^60+1 の MAX_STREAMS が FRAME_ENCODING_ERROR になることを確かめています。STREAMS_BLOCKED も同じ検査を通ります。qxconn は本番の経路からまだ呼ばれていません。
+- [~] QMUX-124 (§4) Ready か Send の状態のストリームに STOP_SENDING が届いたとき、サーバーは RESET_STREAM を送らなければならない(RFC 9000 §3.5)。
+  - evidence: `tests/transport/qxconn_stream_test.c` の `test_qxconn_stop_sending_answers_reset` で、STOP_SENDING(コード 9)に同じコードと送信済みのバイト数を最終サイズにした RESET_STREAM で応えることを確かめています。qxconn は本番の経路からまだ呼ばれていません。
 
 ## 対象外
 

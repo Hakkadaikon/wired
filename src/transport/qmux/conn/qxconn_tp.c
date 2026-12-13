@@ -18,6 +18,7 @@ static void qxconn_ready(qxconn* c, const qxtp* peer) {
   c->st   = QXCONN_ST_OPEN;
   c->idle_ms =
       qxconn_idle_of(c->local.max_idle_timeout_ms, peer->max_idle_timeout_ms);
+  qxconn_fc_ready(c);
   c->ev->on_ready(c->ctx);
 }
 
