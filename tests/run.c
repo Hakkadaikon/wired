@@ -234,6 +234,11 @@
 #include "tls/handshake/roles/tcpclient/tlsc_fin.c"
 #include "tls/handshake/roles/tcpclient/tlsc_alert.c"
 #include "tls/handshake/roles/tcpclient/tlsc_post.c"
+#include "tls/handshake/roles/tcpserver/tlss.c"
+#include "tls/handshake/roles/tcpserver/tlss_rec.c"
+#include "tls/handshake/roles/tcpserver/tlss_hs.c"
+#include "tls/handshake/roles/tcpserver/tlss_msg.c"
+#include "tls/handshake/roles/tcpserver/tlss_fin.c"
 #include "app/http1/h1/h1req.c"
 #include "app/http1/h1/h1resp.c"
 #include "app/http1/h1/h1resp_head.c"
@@ -1492,6 +1497,7 @@
 #include "tls/tlsrec_test.c"
 #include "tls/tlsc_test.c"
 #include "tls/tlsc_alpn_test.c"
+#include "tls/tlss_test.c"
 #include "app/h1_test.c"
 #include "app/ssrf_test.c"
 #include "app/https_test.c"
@@ -2053,6 +2059,7 @@ int main(void) {
   test_tlsrec();
   test_tlsc();
   test_tlsc_alpn();
+  test_tlss();
   test_h1();
   test_ssrf();
   test_https();
