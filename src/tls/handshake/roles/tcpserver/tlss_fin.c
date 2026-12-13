@@ -1,7 +1,6 @@
 #include "common/bytes/util/bytes.h"
 #include "common/platform/keylog/keylog.h"
 #include "tls/handshake/core/tls/finished.h"
-#include "tls/handshake/core/tls/handshake.h"
 #include "tls/handshake/core/tls/master.h"
 #include "tls/handshake/roles/tcpserver/tlss_impl.h"
 
@@ -81,47 +80,5 @@ int tlss_on_fin(tlss* t, wired_span msg, tlss_io* io) {
   bytes_wipe(t->c_hs, sizeof(t->c_hs));
   t->stage = TLSS_ST_DONE;
   t->state = TLSS_OPEN;
-  return 1;
-}
-
-/* RFC 9846 4.7.3: request_update is 0 or 1 (else illegal_parameter) and
- * the KeyUpdate ends its record. 0 accepts. */
-static u8 tlss_ku_alert(const tlss* t, wired_span msg) {
-  if (msg.n != 5) {
-    return TLSS_AL_DECODE_ERROR;
-  }
-  if (msg.p[4] > 1) {
-    return TLSS_AL_ILLEGAL_PARAMETER;
-  }
-  return tlss_boundary_alert(t);
-}
-
-/* update_requested is answered unless the write side is closed (6.1). */
-static int tlss_ku_answers(const tlss* t, wired_span msg) {
-  return msg.p[4] == 1 && !t->wr_shut;
-}
-
-/* KeyUpdate(update_not_requested) under the old write key, then the
- * write key advances; without room the peer would wait forever, so the
- * connection fails. */
-static int tlss_ku_answer(tlss* t, tlss_io* io) {
-  static const u8 ku[5] = {HS_KEY_UPDATE, 0, 0, 1, 0};
-  if (!tlsrec_seal(&t->wr, TLSREC_HANDSHAKE, wired_span_of(ku, 5), io->out)) {
-    return tlss_fail(t, TLSS_AL_INTERNAL_ERROR);
-  }
-  tlsrec_ku_next(&t->wr, t->s_ap);
-  return 1;
-}
-
-/* RFC 9846 4.7.3: every KeyUpdate advances the read key once. */
-int tlss_on_ku(tlss* t, wired_span msg, tlss_io* io) {
-  u8 alert = tlss_ku_alert(t, msg);
-  if (alert != TLSS_AL_NONE) {
-    return tlss_fail(t, alert);
-  }
-  tlsrec_ku_next(&t->rd, t->c_ap);
-  if (tlss_ku_answers(t, msg)) {
-    return tlss_ku_answer(t, io);
-  }
   return 1;
 }

@@ -198,6 +198,7 @@ static void test_tlsrec_all_zero_inner(void) {
   wired_span c    = {0};
   CHECK(tlsrec_seal(&w, 0, wired_span_of(zero, 3), &ob) == 5 + 4 + 16);
   CHECK(!tlsrec_open(&r, wired_mspan_of(out, ob.len), &type, &c));
+  CHECK(r.seq == 1); /* authenticated: the caller tells it from a bad tag */
   /* padding after a real type is stripped */
   ob      = (wired_obuf){out, sizeof(out), 0};
   r       = (tlsrec_dir){0};

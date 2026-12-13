@@ -10,7 +10,8 @@
  * 9846 E.4); the client's are dropped until its Finished. Application
  * data may be sent once the server Finished is (0.5-RTT, RFC 9846 2). A
  * KeyUpdate is followed and, when it asks, answered (4.7.3); the server
- * never starts one. The client's close_notify closes the read side only:
+ * starts one only before its write key reaches TLSREC_SEAL_LIMIT (5.5).
+ * The client's close_notify closes the read side only:
  * the server keeps writing until tlss_close (6.1); a user_canceled after
  * the handshake is noted and reading goes on. A protocol error the client
  * makes gets one fatal alert, a received alert none (6.2). Early data
@@ -70,6 +71,9 @@ typedef struct {
   /** The current ClientHello offered early_data: its 0-RTT records are
    * skipped (RFC 9846 4.3.10) until one opens. */
   u8 early;
+  /** A KeyUpdate answer went out since our last application data: one
+   * answer per burst of requests (RFC 9846 4.7.3). */
+  u8 ku_answered;
   /** Bytes of 0-RTT records skipped so far (TLSS_EARLY_SKIP_MAX). */
   usz         early_skipped;
   u8          srv_random[32];      /**< ServerHello.random */
@@ -108,7 +112,9 @@ int tlss_take(tlss* t, usz n, wired_obuf* out, wired_obuf* app);
 /* Seal application data (<= TLSREC_PLAIN_MAX) into one record appended to
  * out, allowed once the server Finished is sent, while the write side is
  * open and no error ended the connection (the client's close_notify does
- * not stop it). Returns its length, or 0 (nothing written). */
+ * not stop it). When the record would reach TLSREC_SEAL_LIMIT, a KeyUpdate
+ * goes first and the data under the next key (RFC 9846 5.5). Returns the
+ * bytes appended (that KeyUpdate included), or 0 (nothing written). */
 usz tlss_seal(tlss* t, wired_span pt, wired_obuf* out);
 
 /* RFC 9846 6.1: append close_notify under the write key and close the

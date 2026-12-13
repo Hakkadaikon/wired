@@ -9,120 +9,14 @@
 #include "test.h"
 #include "tls/handshake/core/hrr/hrr_build.h"
 #include "tls/handshake/roles/tcpserver/tlss_impl.h"
+#include "tlss_drive.h"
 #include "tlss_fixture.h"
 
 /* tlss, the TLS 1.3 server over TLS records (RFC 9846 5), driven by tlsc
  * through the in-memory link of tlss_fixture.h, or by hand-built
  * ClientHellos (stcpt_ch.h) where tlsc cannot produce the shape. */
 
-#define TLSST_NOW 20270101000000ull
-
-static tlss              tlsst_s;
-static tlsc              tlsst_c;
-static u8                tlsst_c2s[2 * TLSS_RX_CAP];
-static u8                tlsst_s2c[2 * TLSS_RX_CAP];
-static u8                tlsst_capp[TLSC_RX_CAP];
-static u8                tlsst_sapp[TLSS_RX_CAP];
-static u8                tlsst_ch[2048];
-static tlss_fixture_link tlsst_l;
-static sdrv_init_in      tlsst_id;
-static const char*       tlsst_keylog; /* tlss_cfg keylog_path of tlsst_srv */
-static wired_span        tlsst_chain[2];
-
-static const u8 tlsst_alpn_moqt[] = {9,   'm', 'o', 'q', 't',
-                                     '-', '2', '2', 'q', 'x'};
-
-/* Server tlsst_s with the realchain identity (leaf and intermediate; the
- * client trusts the root) and an empty link. */
-static void tlsst_srv(const char* alpns, const char* absent) {
-  u8 seed[64];
-  for (usz i = 0; i < 32; i++) {
-    seed[i]      = (u8)(0x10 + i);
-    seed[32 + i] = (u8)(0x40 + i);
-  }
-  tlsst_chain[0] = wired_span_of(realchain_leaf_der, sizeof realchain_leaf_der);
-  tlsst_chain[1] = wired_span_of(realchain_int_der, sizeof realchain_int_der);
-  tlsst_id       = (sdrv_init_in){
-      .sign_priv = realchain_leaf_priv, .chain = tlsst_chain, .chain_count = 2};
-  CHECK(tlss_init_seeded(
-      &tlsst_s, &(tlss_cfg){&tlsst_id, alpns, absent, tlsst_keylog}, seed));
-  tlss_fixture_trust(
-      wired_span_of(realchain_root_der, sizeof realchain_root_der));
-  tlsst_l = (tlss_fixture_link){
-      &tlsst_c,
-      &tlsst_s,
-      obuf_of(tlsst_c2s, sizeof tlsst_c2s),
-      obuf_of(tlsst_s2c, sizeof tlsst_s2c),
-      obuf_of(tlsst_capp, sizeof tlsst_capp),
-      obuf_of(tlsst_sapp, sizeof tlsst_sapp),
-      0};
-}
-
-/* Client tlsst_c offering alpn, its ClientHello in c2s. The x25519 key is
- * the stcpt_ch.h one (1, 2, ..., 32), so a hand-built ClientHello can
- * stand in for tlsc's. */
-static void tlsst_cli(wired_span alpn) {
-  u8 seed[64];
-  for (usz i = 0; i < 32; i++) {
-    seed[i]      = (u8)i;
-    seed[32 + i] = (u8)(i + 1);
-  }
-  CHECK(tlsc_start_seeded(
-      &tlsst_c,
-      &(tlsc_cfg){
-          &tlss_fixture_cs, wired_span_of((const u8*)"example.com", 11),
-          TLSST_NOW, alpn},
-      seed, &tlsst_l.c2s));
-}
-
-static void tlsst_std(void) {
-  tlsst_srv("moqt-22qx h3qx-02", 0);
-  tlsst_cli(wired_span_of(tlsst_alpn_moqt, sizeof tlsst_alpn_moqt));
-}
-
-/* Put msg into c2s as one plaintext record of type, version 3.minor. */
-static void tlsst_plain(u8 type, u8 minor, wired_span msg) {
-  u8* r = tlsst_l.c2s.p + tlsst_l.c2s.len;
-  r[0]  = type;
-  r[1]  = 3;
-  r[2]  = minor;
-  be_put_be16(r + 3, (u16)msg.n);
-  bytes_memcpy(r + 5, msg.p, msg.n);
-  tlsst_l.c2s.len += 5 + msg.n;
-}
-
-/* The record types in buf; returns how many records. */
-static usz tlsst_types(const u8* buf, usz n, u8* types, usz max) {
-  usz k = 0;
-  for (usz off = 0; off + 5 <= n && k < max; k++) {
-    types[k] = buf[off];
-    off += 5 + be_get_be16(buf + off + 3);
-  }
-  return k;
-}
-
-/* The body of the idx-th record in buf. */
-static wired_span tlsst_rec(const u8* buf, usz idx) {
-  usz off = 0;
-  for (usz i = 0; i < idx; i++) {
-    off += 5 + be_get_be16(buf + off + 3);
-  }
-  return wired_span_of(buf + off + 5, be_get_be16(buf + off + 3));
-}
-
-static int tlsst_eq(wired_obuf b, const char* s) {
-  return bytes_span_eq(
-      wired_span_of(b.p, b.len),
-      wired_span_of((const u8*)s, wired_cstr_len(s)));
-}
-
-/* The plaintext fatal alert desc, alone in s2c. */
-static int tlsst_plain_alert(u8 desc) {
-  const u8 want[] = {21, 3, 3, 0, 2, 2, desc};
-  return bytes_span_eq(
-      wired_span_of(tlsst_l.s2c.p, tlsst_l.s2c.len),
-      wired_span_of(want, sizeof want));
-}
+static u8 tlsst_ch[2048];
 
 static void test_tlss_tlsc_handshake_loopback(void) {
   tlsst_std();
@@ -227,12 +121,12 @@ static void tlsst_cli_finish(void) {
   tlss_fixture_pump(&tlsst_l);
 }
 
-/* recs application_data records of 16000 bytes the server cannot open
- * (stand-ins for 0-RTT records), each taken on its own. */
-static void tlsst_junk(usz recs) {
+/* recs application_data records of len (<= 16000) bytes the server
+ * cannot open (stand-ins for 0-RTT records), each taken on its own. */
+static void tlsst_junk(usz recs, usz len) {
   static const u8 junk[16000];
   for (usz i = 0; i < recs; i++) {
-    tlsst_plain(23, 3, wired_span_of(junk, sizeof junk));
+    tlsst_plain(23, 3, wired_span_of(junk, len));
     tlss_fixture_to_srv(&tlsst_l);
   }
 }
@@ -245,23 +139,28 @@ static u8 tlsst_hrr[512];
  * 0-RTT records; the client's CCS and ClientHello2 with x25519 ->
  * ServerHello (no second CCS) and flight; the client finishes. Returns
  * the server state. */
-static int tlsst_hrr_run(int early, usz junk) {
-  u8         t[4];
-  wired_span ch1, hrr, ch2;
+static void tlsst_to_hrr(int early, wired_span* ch1, wired_span* hrr) {
+  u8 t[4];
   tlsst_std();
   tlsst_l.c2s.len = 0; /* tlsc's own ClientHello is replaced */
-  ch1             = tlsst_hello(32, 1, 0, early);
-  bytes_memcpy(tlsst_ch1, ch1.p, ch1.n);
-  ch1 = wired_span_of(tlsst_ch1, ch1.n);
-  tlsst_plain(22, 1, ch1);
+  *ch1            = tlsst_hello(32, 1, 0, early);
+  bytes_memcpy(tlsst_ch1, ch1->p, ch1->n);
+  *ch1 = wired_span_of(tlsst_ch1, ch1->n);
+  tlsst_plain(22, 1, *ch1);
   CHECK(tlss_fixture_to_srv(&tlsst_l) == TLSS_HANDSHAKE);
   CHECK(tlsst_types(tlsst_l.s2c.p, tlsst_l.s2c.len, t, 4) == 2);
   CHECK(t[0] == 22 && t[1] == 20);
-  hrr = tlsst_rec(tlsst_l.s2c.p, 0);
-  bytes_memcpy(tlsst_hrr, hrr.p, hrr.n);
-  hrr             = wired_span_of(tlsst_hrr, hrr.n);
+  *hrr = tlsst_rec(tlsst_l.s2c.p, 0);
+  bytes_memcpy(tlsst_hrr, hrr->p, hrr->n);
+  *hrr            = wired_span_of(tlsst_hrr, hrr->n);
   tlsst_l.s2c.len = 0;
-  tlsst_junk(junk);
+}
+
+static int tlsst_hrr_run(int early, usz junk) {
+  u8         t[4];
+  wired_span ch1, hrr, ch2;
+  tlsst_to_hrr(early, &ch1, &hrr);
+  tlsst_junk(junk, 16000);
   if (tlsst_s.state != TLSS_HANDSHAKE) {
     return tlsst_s.state;
   }
@@ -293,11 +192,23 @@ static void test_tlss_early_budget_after_hrr(void) {
   CHECK(tlsst_s.alert == 10);
 }
 
+/* RFC 9846 5.1: an application_data record inside a ClientHello2 split
+ * across records is not early data: unexpected_message. */
+static void test_tlss_early_inside_split_ch2(void) {
+  wired_span ch1, hrr, ch2;
+  tlsst_to_hrr(1, &ch1, &hrr);
+  ch2 = tlsst_hello(32, 0, tlsst_s.drv.hrr_cookie, 0);
+  tlsst_plain(22, 3, wired_span_of(ch2.p, 10));
+  CHECK(tlss_fixture_to_srv(&tlsst_l) == TLSS_HANDSHAKE);
+  tlsst_junk(1, 100);
+  CHECK(tlsst_s.state == TLSS_ERR && tlsst_s.alert == 10);
+}
+
 /* RFC 9846 4.3.10: early_data offered and declined (no PSK over TCP):
  * records that fail to open under the handshake key are skipped, up to
  * TLSS_EARLY_SKIP_MAX bytes; the client Finished still opens. Returns the
  * server state. */
-static int tlsst_early_run(usz junk) {
+static usz tlsst_early_ch(void) {
   wired_span ch;
   tlsst_std();
   tlsst_l.c2s.len = 0;
@@ -305,24 +216,48 @@ static int tlsst_early_run(usz junk) {
   bytes_memcpy(tlsst_ch1, ch.p, ch.n);
   tlsst_plain(22, 1, wired_span_of(tlsst_ch1, ch.n));
   CHECK(tlss_fixture_to_srv(&tlsst_l) == TLSS_HANDSHAKE);
-  tlsst_junk(junk);
+  return ch.n;
+}
+
+static int tlsst_early_run(usz junk, usz len) {
+  usz ch_n = tlsst_early_ch();
+  tlsst_junk(junk, len);
   if (tlsst_s.state != TLSS_HANDSHAKE) {
     return tlsst_s.state;
   }
   transcript_init(&tlsst_c.tr);
-  transcript_add(&tlsst_c.tr, tlsst_ch1, ch.n);
+  transcript_add(&tlsst_c.tr, tlsst_ch1, ch_n);
   tlsst_cli_finish();
   CHECK(tlsst_c.state == TLSC_OPEN);
   return tlsst_s.state;
 }
 
 static void test_tlss_early_skipped(void) {
-  CHECK(tlsst_early_run(2) == TLSS_OPEN);
+  CHECK(tlsst_early_run(2, 16000) == TLSS_OPEN);
 }
 
 static void test_tlss_early_budget(void) {
-  CHECK(tlsst_early_run(5) == TLSS_ERR);
+  CHECK(tlsst_early_run(5, 16000) == TLSS_ERR);
   CHECK(tlsst_s.alert == 20);
+}
+
+/* The budget counts bytes, not records: 100 records of 100 bytes (more
+ * records than the budget test's 5) are skipped. */
+static void test_tlss_early_many_small(void) {
+  CHECK(100 * (5 + 100) < TLSS_EARLY_SKIP_MAX);
+  CHECK(tlsst_early_run(100, 100) == TLSS_OPEN);
+}
+
+/* A record that opens under the handshake key but has no content type is
+ * not early data: unexpected_message, not skipped (RFC 9846 5.4). */
+static void test_tlss_early_malformed_not_skipped(void) {
+  static const u8 zero[3];
+  tlsrec_dir      d;
+  tlsst_early_ch();
+  d = tlsst_s.rd;
+  tlsrec_seal(&d, 0, wired_span_of(zero, 3), &tlsst_l.c2s);
+  CHECK(tlss_fixture_to_srv(&tlsst_l) == TLSS_ERR);
+  CHECK(tlsst_s.alert == 10);
 }
 
 /* Without an early_data offer nothing is skipped. */
@@ -330,7 +265,7 @@ static void test_tlss_no_early_no_skip(void) {
   tlsst_srv("moqt-22qx", 0);
   tlsst_plain(22, 1, tlsst_hello(0, 0, 0, 0));
   tlss_fixture_to_srv(&tlsst_l);
-  tlsst_junk(1);
+  tlsst_junk(1, 16000);
   CHECK(tlsst_s.state == TLSS_ERR && tlsst_s.alert == 20);
 }
 
@@ -378,6 +313,9 @@ static void test_tlss_decode_error_on_garbage_ch(void) {
   tlsst_plain(22, 1, ch);
   CHECK(tlss_fixture_to_srv(&tlsst_l) == TLSS_ERR);
   CHECK(tlsst_plain_alert(50));
+  /* RFC 9846 6: the failed connection forgets its ECDHE key */
+  CHECK(tlsst_zero(tlsst_s.drv.server_priv, sizeof tlsst_s.drv.server_priv));
+  CHECK(tlsst_zero(tlsst_s.drv.ecdhe_secret, sizeof tlsst_s.drv.ecdhe_secret));
 }
 
 /* RFC 9846 2: the server may send data right after its Finished. */
@@ -476,11 +414,6 @@ static void test_tlss_close_notify_keeps_writes(void) {
   CHECK(tlsst_c.state == TLSC_CLOSED);
 }
 
-/* A record sealed by the client under its current key. */
-static void tlsst_cli_seal(u8 type, const u8* p, usz n) {
-  tlsrec_seal(&tlsst_c.wr, type, wired_span_of(p, n), &tlsst_l.c2s);
-}
-
 /* RFC 9846 6: an alert that is not 2 bytes is decode_error. */
 static void test_tlss_alert_length_decode_error(void) {
   static const u8 bad[] = {1, 0, 0};
@@ -493,8 +426,8 @@ static void test_tlss_alert_length_decode_error(void) {
 
 /* RFC 9846 6.1: a user_canceled after the handshake is noted; reading
  * goes on until close_notify. */
-static void test_tlss_user_canceled_keeps_reading(void) {
-  static const u8 uc[] = {1, 90};
+static void tlsst_canceled_run(u8 level) {
+  const u8 uc[] = {level, 90};
   tlsst_std();
   tlss_fixture_pump(&tlsst_l);
   tlsst_cli_seal(21, uc, 2);
@@ -503,6 +436,16 @@ static void test_tlss_user_canceled_keeps_reading(void) {
   tlsst_cli_seal(23, (const u8*)"z", 1);
   tlss_fixture_to_srv(&tlsst_l);
   CHECK(tlsst_eq(tlsst_l.sapp, "z"));
+}
+
+static void test_tlss_user_canceled_keeps_reading(void) {
+  tlsst_canceled_run(1);
+}
+
+/* RFC 9846 6: the level may be ignored, so a fatal-level user_canceled is
+ * still user_canceled. */
+static void test_tlss_user_canceled_fatal_level_keeps_reading(void) {
+  tlsst_canceled_run(2);
 }
 
 /* Nothing is processed once the state is final: an alert record cut
@@ -653,8 +596,12 @@ void test_tlss(void) {
   test_tlss_early_skipped();
   test_tlss_early_budget();
   test_tlss_no_early_no_skip();
+  test_tlss_early_inside_split_ch2();
+  test_tlss_early_many_small();
+  test_tlss_early_malformed_not_skipped();
   test_tlss_alert_length_decode_error();
   test_tlss_user_canceled_keeps_reading();
+  test_tlss_user_canceled_fatal_level_keeps_reading();
   test_tlss_no_processing_after_final();
   test_tlss_record_limits_exact();
   test_tlss_unknown_content_type();

@@ -101,25 +101,45 @@ int tlss_take(tlss* t, usz n, wired_obuf* out, wired_obuf* app) {
   return t->state;
 }
 
-static int tlss_wr_open(const tlss* t) { return tlss_keyed(t) && !t->wr_shut; }
-
-usz tlss_seal(tlss* t, wired_span pt, wired_obuf* out) {
-  if (!tlss_wr_open(t)) {
-    return 0;
-  }
-  return tlsrec_seal(&t->wr, TLSREC_APPDATA, pt, out);
+static int tlss_alert_due(const tlss* t) {
+  return t->state == TLSS_ERR && t->alert != TLSS_AL_NONE && !t->wr_shut;
 }
 
-/* RFC 9846 6.1: close_notify (0) at level warning (1). */
-usz tlss_close(tlss* t, wired_obuf* out) {
-  static const u8 body[2] = {1, 0};
-  usz             n;
-  if (!tlss_wr_open(t)) {
-    return 0;
+/* RFC 9846 7.3: under the write key once there is one (the flight
+ * stage), else plaintext. */
+static void tlss_alert_put(tlss* t, wired_span b, wired_obuf* out) {
+  if (t->stage >= TLSS_ST_FIN) {
+    tlsrec_seal(&t->wr, TLSREC_ALERT, b, out);
+    return;
   }
-  n          = tlsrec_seal(&t->wr, TLSREC_ALERT, wired_span_of(body, 2), out);
-  t->wr_shut = n != 0;
-  return n;
+  tlsrec_put_plain(TLSREC_ALERT, 3, b, out);
+}
+
+/* RFC 9846 6: a failed connection's secrets and keys are forgotten,
+ * the handshake ones sdrv holds included (the transcript hash covers only
+ * public messages). */
+static void tlss_forget(tlss* t) {
+  sdrv_discard_ecdhe(&t->drv);
+  bytes_wipe(t->drv.hs_secret, sizeof(t->drv.hs_secret));
+  bytes_wipe(t->drv.s_hs_traffic, sizeof(t->drv.s_hs_traffic));
+  bytes_wipe(t->c_hs, sizeof(t->c_hs));
+  bytes_wipe(t->c_ap, sizeof(t->c_ap));
+  bytes_wipe(t->s_ap, sizeof(t->s_ap));
+  bytes_wipe(&t->rd, sizeof(t->rd));
+  bytes_wipe(&t->wr, sizeof(t->wr));
+}
+
+/* RFC 9846 6: error alerts are sent at level fatal (2); once the alert
+ * is out (or none is due) a failed connection forgets its keys. */
+void tlss_alert_flush(tlss* t, wired_obuf* out) {
+  const u8 body[2] = {2, t->alert};
+  if (tlss_alert_due(t)) {
+    t->wr_shut = 1;
+    tlss_alert_put(t, wired_span_of(body, 2), out);
+  }
+  if (t->state == TLSS_ERR) {
+    tlss_forget(t);
+  }
 }
 
 usz tlss_alert(tlss* t, u8 desc, wired_obuf* out) {

@@ -65,7 +65,9 @@ usz tlsrec_seal(tlsrec_dir* d, u8 type, wired_span pt, wired_obuf* out);
  * middlebox ChangeCipherSpec) for the caller to accept or reject.
  * Returns 0 on a framing, authentication, all-zero inner plaintext,
  * overflow (also an unprotected body over TLSREC_PLAIN_MAX) or sequence
- * wrap failure. */
+ * wrap failure. d->seq advances exactly when the record authenticated, so
+ * a 0 with d->seq moved is an all-zero inner plaintext (RFC 9846 5.4
+ * unexpected_message), any other 0 a record that did not decrypt. */
 int tlsrec_open(tlsrec_dir* d, wired_mspan rec, u8* type, wired_span* content);
 
 #endif

@@ -44,7 +44,8 @@ int tlss_keyed(const tlss* t);
 int tlss_fail(tlss* t, u8 alert);
 
 /* RFC 9846 6.2: send the pending fatal alert once, plaintext before the
- * server flight, else under the write key; the write side closes. */
+ * server flight, else under the write key; the write side closes. Then a
+ * failed connection wipes its secrets and record keys (RFC 9846 6). */
 void tlss_alert_flush(tlss* t, wired_obuf* out);
 
 /* Derive-Secret(secret, label, Messages) over the transcript so far

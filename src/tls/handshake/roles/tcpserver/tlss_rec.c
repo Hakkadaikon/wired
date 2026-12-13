@@ -20,38 +20,15 @@ int tlss_fail(tlss* t, u8 alert) {
   return 0;
 }
 
-static int tlss_alert_due(const tlss* t) {
-  return t->state == TLSS_ERR && t->alert != TLSS_AL_NONE && !t->wr_shut;
-}
-
-/* RFC 9846 7.3: under the write key once there is one (the flight
- * stage), else plaintext. */
-static void tlss_alert_put(tlss* t, wired_span b, wired_obuf* out) {
-  if (t->stage >= TLSS_ST_FIN) {
-    tlsrec_seal(&t->wr, TLSREC_ALERT, b, out);
-    return;
-  }
-  tlsrec_put_plain(TLSREC_ALERT, 3, b, out);
-}
-
-/* RFC 9846 6: error alerts are sent at level fatal (2). */
-void tlss_alert_flush(tlss* t, wired_obuf* out) {
-  const u8 body[2] = {2, t->alert};
-  if (!tlss_alert_due(t)) {
-    return;
-  }
-  t->wr_shut = 1;
-  tlss_alert_put(t, wired_span_of(body, 2), out);
-}
-
 static int tlss_closing(const tlss* t, wired_span body) {
   return body.p[1] == 0 && t->stage == TLSS_ST_DONE;
 }
 
-/* RFC 9846 6.1: user_canceled (90) at warning level (1) after the
- * handshake; close_notify should follow, so reading goes on. */
+/* RFC 9846 6.1: user_canceled (90) after the handshake, at any level
+ * (6: the level may be ignored); close_notify should follow, so reading
+ * goes on. */
 static int tlss_canceled(const tlss* t, wired_span body) {
-  return body.p[0] == 1 && body.p[1] == 90 && t->stage == TLSS_ST_DONE;
+  return body.p[1] == 90 && t->stage == TLSS_ST_DONE;
 }
 
 /* RFC 9846 6.1: close_notify after the handshake closes the read side
@@ -139,11 +116,15 @@ static int tlss_early_take(tlss* t) {
   return 1;
 }
 
+static int tlss_ch2_appdata(const tlss* t) {
+  return t->stage == TLSS_ST_CH2 && t->rx[0] == TLSREC_APPDATA;
+}
+
 /* After our HelloRetryRequest the 0-RTT records are not even tried: every
- * application_data record before the second ClientHello is early data. */
+ * application_data record before the second ClientHello is early data,
+ * unless it lands inside a split ClientHello2 (5.1: unexpected_message). */
 static int tlss_ch2_skip(tlss* t) {
-  return t->stage == TLSS_ST_CH2 && t->rx[0] == TLSREC_APPDATA &&
-         tlss_early_take(t);
+  return tlss_ch2_appdata(t) && tlss_at_boundary(t) && tlss_early_take(t);
 }
 
 static void tlss_rx_plain(tlss* t, wired_mspan rec, tlss_io* io) {
@@ -151,16 +132,28 @@ static void tlss_rx_plain(tlss* t, wired_mspan rec, tlss_io* io) {
       t, rec.p[0], wired_span_of(rec.p + TLSREC_HDR, rec.n - TLSREC_HDR), io);
 }
 
-/* RFC 9846 5.2: a record that fails to open is bad_record_mac.
- * shortcut: tlsrec_open reports no reason, so an inner plaintext over
- * 2^14 + 1 and an all-zero one also send bad_record_mac (as in tlsc). */
+/* A record that failed to open: one that authenticated (the sequence
+ * number moved, see tlsrec_open) has no content type (RFC 9846 5.4,
+ * unexpected_message); one that did not is bad_record_mac (5.2) unless it
+ * is skipped early data (4.3.10).
+ * shortcut: an inner plaintext over 2^14 + 1 is refused before decrypting
+ * and also sends bad_record_mac, not record_overflow (as in tlsc). */
+static void tlss_unopened(tlss* t, u64 seq) {
+  if (t->rd.seq != seq) {
+    tlss_fail(t, TLSS_AL_UNEXPECTED_MESSAGE);
+    return;
+  }
+  if (!tlss_early_take(t)) {
+    tlss_fail(t, TLSS_AL_BAD_RECORD_MAC);
+  }
+}
+
 static void tlss_rx_prot(tlss* t, wired_mspan rec, tlss_io* io) {
+  u64        seq = t->rd.seq;
   u8         type;
   wired_span body;
   if (!tlsrec_open(&t->rd, rec, &type, &body)) {
-    if (!tlss_early_take(t)) {
-      tlss_fail(t, TLSS_AL_BAD_RECORD_MAC);
-    }
+    tlss_unopened(t, seq);
     return;
   }
   t->early = 0; /* a record that opens ends the early data */
