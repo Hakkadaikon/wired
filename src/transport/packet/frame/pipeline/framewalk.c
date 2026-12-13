@@ -109,7 +109,7 @@ static usz path_response_len(const u8* buf, usz n) {
 }
 
 /* Single-byte kinds (PADDING/PING/HANDSHAKE_DONE) have no table row; they are
- * measured before the lookup (see frame_len, single_byte below). */
+ * measured before the lookup (see framewalk_frame_len, single_byte below). */
 typedef usz (*len_fn)(const u8*, usz);
 typedef struct {
   u8     kind;
@@ -154,8 +154,7 @@ static int single_byte(frame_kind kind) {
   return kind == FK_PADDING || kind == FK_PING || kind == FK_HANDSHAKE_DONE;
 }
 
-/* Bytes the frame at buf occupies, or 0 if the walker cannot measure it. */
-static usz frame_len(u64 type, const u8* buf, usz n) {
+usz framewalk_frame_len(u64 type, const u8* buf, usz n) {
   frame_kind kind = frame_classify(type);
   if (single_byte(kind)) {
     return 1;
@@ -170,7 +169,7 @@ static usz measure(const framewalk* it, u64* type) {
   if (varint_decode(it->cur, it->remaining, type) == 0) {
     return 0;
   }
-  len = frame_len(*type, it->cur, it->remaining);
+  len = framewalk_frame_len(*type, it->cur, it->remaining);
   return len > it->remaining ? 0 : len;
 }
 

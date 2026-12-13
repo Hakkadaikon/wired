@@ -30,6 +30,12 @@ typedef struct {
  * on a frame the walker cannot measure. */
 int framewalk_next(framewalk* it, framewalk_item* out);
 
+/** Bytes the frame of the given type at buf (n readable, type field
+ * included) occupies, measured by its decoder; 1 for PADDING, PING and
+ * HANDSHAKE_DONE; 0 when the kind is unmeasurable or the frame is
+ * malformed. STREAM without LEN and DATAGRAM 0x30 run to buf + n. */
+usz framewalk_frame_len(u64 type, const u8* buf, usz n);
+
 /** RFC 9000 13.2 / RFC 9002 2: 1 if any frame in the payload is
  * ack-eliciting (anything but PADDING, ACK, CONNECTION_CLOSE). */
 int framewalk_ack_eliciting(wired_span pl);

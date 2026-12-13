@@ -225,6 +225,11 @@
 #include "transport/qmux/rec/qxrec.c"
 #include "transport/qmux/tp/qxtp.c"
 #include "transport/qmux/tp/qxtp_put.c"
+#include "transport/qmux/mon/qxmon.c"
+#include "transport/qmux/conn/qxconn.c"
+#include "transport/qmux/conn/qxconn_close.c"
+#include "transport/qmux/conn/qxconn_ping.c"
+#include "transport/qmux/conn/qxconn_tp.c"
 #include "tls/record/tlsrec.c"
 #include "tls/record/tlsrec_keys.c"
 #include "tls/record/tlsrec_ku.c"
@@ -1503,6 +1508,8 @@
 #include "transport/qxfr_test.c"
 #include "transport/qxrec_test.c"
 #include "transport/qxtp_test.c"
+#include "transport/qxconn_test.c"
+#include "transport/qxmon_test.c"
 #include "tls/tlsrec_test.c"
 #include "tls/tlsc_test.c"
 #include "tls/tlsc_alpn_test.c"
@@ -2069,6 +2076,8 @@ int main(void) {
   test_qxfr();
   test_qxrec();
   test_qxtp();
+  test_qxconn();
+  test_qxmon();
   test_tlsrec();
   test_tlsc();
   test_tlsc_alpn();
