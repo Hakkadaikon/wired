@@ -166,7 +166,19 @@ static void mtml_on_tick(const mtml_case* c, const mtml_ev* e, wired_span uri) {
   (void)uri;
 }
 
-static void mtml_replay(const mtml_case* c, wired_span uri) {
+/* srvrun with an on_step hook never waits longer than SRVRUN_PTO_MS for
+ * input (srvrun_bounded_wait_forced), so the live hub also ticked at least
+ * that often between the captured packets. The ssts case depends on it
+ * (the 0xff01 tier observes on ticks), so a change to SRVRUN_PTO_MS
+ * legitimately breaks that golden. */
+static void mtml_tick_gap(u32 from, u32 to) {
+  for (u32 t = from + SRVRUN_PTO_MS; t < to; t += SRVRUN_PTO_MS) {
+    wired_moqt_tick(&mtraw_hub, MTML_T0 + t);
+  }
+}
+
+/* Replays c's events [0, n). */
+static void mtml_replay_to(const mtml_case* c, wired_span uri, u32 n) {
   static void (*const on[])(const mtml_case*, const mtml_ev*, wired_span) = {
       mtml_on_open,  mtml_on_stream, mtml_on_dg,  mtml_on_reset,
       mtml_on_close, mtml_on_goaway, mtml_on_tick};
@@ -180,11 +192,16 @@ static void mtml_replay(const mtml_case* c, wired_span uri) {
   mtraw_hub.ssts_algs         = algs;
   mtraw_hub.ssts_alg_n        = 2;
   wired_moqt_cache_attach(&mtraw_hub, mtml_cache, sizeof mtml_cache);
-  for (u32 i = 0; i < c->n_ev; i++) {
+  for (u32 i = 0; i < n; i++) {
+    mtml_tick_gap(i ? c->ev[i - 1].ms : c->ev[i].ms, c->ev[i].ms);
     wired_moqt_tick(&mtraw_hub, MTML_T0 + c->ev[i].ms);
     on[c->ev[i].kind](c, &c->ev[i], uri);
   }
   CHECK(g_overflow == 0);
+}
+
+static void mtml_replay(const mtml_case* c, wired_span uri) {
+  mtml_replay_to(c, uri, c->n_ev);
 }
 
 /* The hub's bytes to s on stream sid (a bidi reply, or a uni stream it
@@ -301,6 +318,51 @@ static void test_moqtrun_moqtail_switch(void) {
   mtml_check(&mtml_soft);
   mtml_replay(&mtml_hard, wired_span_of(0, 0));
   mtml_check(&mtml_hard);
+}
+
+static int mtml_ev_on(const mtml_ev* e, u8 s, u32 sid) {
+  return e->kind == 1 && e->s == s && e->sid == sid;
+}
+
+/* The index of c's last stream-data event of session s on stream sid. */
+static u32 mtml_last_on(const mtml_case* c, u8 s, u32 sid) {
+  u32 k = 0;
+  for (u32 i = 0; i < c->n_ev; i++) {
+    k = mtml_ev_on(&c->ev[i], s, sid) ? i : k;
+  }
+  return k;
+}
+
+/* The browser is session 2, after both publishers. */
+#define MTML_SSTS_BROWSER 2
+
+static const wired_moqtrun_peer* mtml_ssts_peer(void) {
+  return moqtrun_find_by_wt(&mtraw_hub, mtml_sess(MTML_SSTS_BROWSER));
+}
+
+/* draft-22 SSTS against moqtail-ts in Chrome (case ssts, 2026-12-13; the
+ * browser's messages timed by its own log, see gen_golden.py): the hub
+ * answers SETUP SSTS_ALGORITHMS [0xff01, 0] with the same list, both
+ * SUBSCRIBEs with SWITCHING_SET_ASSIGNMENT get SUBSCRIBE_OK, the
+ * REQUEST_UPDATE moving the set to algorithm 0 gets REQUEST_OK, every
+ * Group after it still reaches the subscriber once on hi, and both
+ * subscriptions end with PUBLISH_DONE; byte for byte what moqtail got. */
+static void test_moqtrun_moqtail_ssts(void) {
+  /* the browser's REQUEST_UPDATE ends its request stream (bidi 4) */
+  u32 upd = mtml_last_on(&mtml_ssts, MTML_SSTS_BROWSER, 4);
+  mtml_replay_to(&mtml_ssts, wired_span_of(0, 0), upd);
+  CHECK(mtml_ssts_peer()->ssts.algs == 3); /* 0xff01 and 0 negotiated */
+  CHECK(mtml_ssts_peer()->ssts.sets[0].n == 2);
+  CHECK(
+      mtml_ssts_peer()->ssts.sets[0].algorithm_id ==
+      MOQCTL_SSTS_ALG_BACKPRESSURE);
+  mtml_replay_to(&mtml_ssts, wired_span_of(0, 0), upd + 1);
+  /* the same set, both members kept, now under algorithm 0 */
+  CHECK(mtml_ssts_peer()->ssts.sets[0].in_use);
+  CHECK(mtml_ssts_peer()->ssts.sets[0].n == 2);
+  CHECK(mtml_ssts_peer()->ssts.sets[0].algorithm_id == MOQCTL_SSTS_ALG_DEFAULT);
+  mtml_replay(&mtml_ssts, wired_span_of(0, 0));
+  mtml_check(&mtml_ssts);
 }
 
 /* ===== moq-go over raw QUIC against the chat hub (moqgo_golden.h) =====
@@ -431,6 +493,7 @@ void test_moqtrun_rawpeer(void) {
   test_moqtrun_moqtail_goaway_timeout();
   test_moqtrun_moqtail_prefix_overlap();
   test_moqtrun_moqtail_switch();
+  test_moqtrun_moqtail_ssts();
   test_moqtrun_rawpeer_moqgo_setup();
   test_moqtrun_rawpeer_moqgo_other_authority();
   test_moqtrun_rawpeer_moqgo_upper_authority();
