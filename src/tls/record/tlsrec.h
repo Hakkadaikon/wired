@@ -35,6 +35,12 @@ typedef struct {
  * secret; the sequence number restarts at 0. */
 void tlsrec_keys(tlsrec_dir* d, const u8 secret[32]);
 
+/* RFC 9846 7.2: application_traffic_secret_N+1 = HKDF-Expand-Label(
+ * application_traffic_secret_N, "traffic upd", "", 32) replaces secret,
+ * and its key and iv (7.3) replace d's; the sequence number restarts
+ * (5.3). Nothing of generation N is left. */
+void tlsrec_ku_next(tlsrec_dir* d, u8 secret[32]);
+
 /* The length of the whole record at the head of in (header included),
  * 0 when more bytes are needed, or -1 when the header declares more than
  * TLSREC_CT_MAX (record_overflow). */

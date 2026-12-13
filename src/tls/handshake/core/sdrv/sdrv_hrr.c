@@ -1,12 +1,12 @@
 #include "common/bytes/util/be.h"
-#include "tls/handshake/core/sdrv/sdrv_impl.h"
+#include "tls/handshake/core/sdrv/sdrv_tcp_impl.h"
 
-static int  sdrv_ch_run_gates(sdrv* s, const u8* ch_msg, usz ch_len);
 static void sdrv_hrr_reset_transcript(sdrv* s, const u8* hrr, usz hrr_len);
 
-static int sdrv_ch_run_gates(sdrv* s, const u8* ch_msg, usz ch_len) {
-  for (usz i = 0; i < SDRV_CH_GATE_COUNT; i++) {
-    if (!SDRV_CH_GATES[i](s, ch_msg, ch_len)) {
+int sdrv_ch_run_table(
+    const sdrv_ch_gate* gates, usz n, sdrv* s, const u8* ch_msg, usz ch_len) {
+  for (usz i = 0; i < n; i++) {
+    if (!gates[i](s, ch_msg, ch_len)) {
       return 0;
     }
   }
@@ -16,7 +16,8 @@ static int sdrv_ch_run_gates(sdrv* s, const u8* ch_msg, usz ch_len) {
 int sdrv_recv_client_hello(sdrv* s, const u8* ch_msg, usz ch_len) {
   s->last_error = 0;
   s->hrr_needed = 0;
-  if (!sdrv_ch_run_gates(s, ch_msg, ch_len)) {
+  if (!sdrv_ch_run_table(
+          SDRV_CH_GATES, SDRV_CH_GATE_COUNT, s, ch_msg, ch_len)) {
     return 0;
   }
   return sdrv_ch_after_gate(s, ch_msg, ch_len);
@@ -98,7 +99,9 @@ int sdrv_build_hrr(sdrv* s, wired_obuf* out) {
   if (!rng_bytes(s->hrr_cookie, SDRV_HRR_COOKIE_LEN)) {
     return 0;
   }
-  if (!hrr_build(s->cipher_suite, s->group, ck, out)) {
+  if (!hrr_build(
+          s->cipher_suite, s->group,
+          wired_span_of(s->client_sid, s->client_sid_len), ck, out)) {
     return 0;
   }
   sdrv_hrr_reset_transcript(s, out->p, out->len);

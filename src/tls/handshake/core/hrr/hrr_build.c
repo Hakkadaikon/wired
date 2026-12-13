@@ -12,16 +12,17 @@ const u8 hrr_random[32] = {0xcf, 0x21, 0xad, 0x74, 0xe5, 0x9a, 0x61, 0x11,
                            0xc2, 0xa2, 0x11, 0x16, 0x7a, 0xbb, 0x8c, 0x5e,
                            0x07, 0x9e, 0x09, 0xe2, 0xc8, 0xa8, 0x33, 0x9c};
 
-/* RFC 9846 4.2.3 prefix with empty session_id, the negotiated cipher_suite
- * (4.2.4: the one the connection will use -- a fixed suite here made a
- * ChaCha20-only client reject the HRR with illegal_parameter), and the HRR
- * random sentinel. Returns the offset past it. */
-static usz hrr_prefix(u8* out, usz off, u16 cipher_suite) {
+/* RFC 9846 4.2.3 prefix with the echoed legacy_session_id (sid, 4.1.3),
+ * the negotiated cipher_suite (4.2.4: the one the connection will use -- a
+ * fixed suite here made a ChaCha20-only client reject the HRR with
+ * illegal_parameter), and the HRR random sentinel. Returns the offset past
+ * it. */
+static usz hrr_prefix(u8* out, usz off, u16 cipher_suite, wired_span sid) {
   be_put_be16(out + off, 0x0303);
-  for (usz i = 0; i < 32; i++) {
-    out[off + 2 + i] = hrr_random[i];
-  }
-  out[off + 34] = 0; /* empty session_id */
+  bytes_memcpy(out + off + 2, hrr_random, 32);
+  out[off + 34] = (u8)sid.n;
+  bytes_memcpy(out + off + 35, sid.p, sid.n);
+  off += sid.n;
   be_put_be16(out + off + 35, cipher_suite);
   out[off + 37] = 0; /* compression */
   return off + 38;
@@ -93,20 +94,25 @@ static usz hrr_finish(u8* buf, usz off, usz block_start) {
   return end;
 }
 
-/* Header(4) + prefix(38) + ext block length(2) must fit before extensions. */
-static int hrr_head_fits(usz off, usz cap) {
-  return off != 0 && off + 40 <= cap;
+/* Header(4) + prefix(38 + sid) + ext block length(2) must fit before
+ * extensions; sid is at most 32 bytes (RFC 9846 4.1.2). */
+static int hrr_head_fits(usz off, usz cap, wired_span sid) {
+  return off != 0 && sid.n <= 32 && off + 40 + sid.n <= cap;
 }
 
 int hrr_build(
-    u16 cipher_suite, u16 selected_group, wired_span cookie, wired_obuf* out) {
+    u16         cipher_suite,
+    u16         selected_group,
+    wired_span  sid,
+    wired_span  cookie,
+    wired_obuf* out) {
   usz        off = hs_begin(out->p, out->cap, HS_SERVER_HELLO);
   usz        block_start, end;
   wired_obuf w;
-  if (!hrr_head_fits(off, out->cap)) {
+  if (!hrr_head_fits(off, out->cap, sid)) {
     return 0;
   }
-  off         = hrr_prefix(out->p, off, cipher_suite);
+  off         = hrr_prefix(out->p, off, cipher_suite, sid);
   block_start = off;
   w           = obuf_of(out->p, out->cap);
   w.len       = off + 2;

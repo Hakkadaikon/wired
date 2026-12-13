@@ -1,4 +1,4 @@
-#include "tls/handshake/core/sdrv/sdrv_impl.h"
+#include "tls/handshake/core/sdrv/sdrv_tcp_impl.h"
 
 static int cipher_vec_ok(usz p, usz n, usz body_len);
 static int sdrv_ch_cipher_suites(const u8* body, usz body_len, wired_span* out);
@@ -8,11 +8,11 @@ static wired_span sdrv_psk_truncate(
 static int  sdrv_binder_len_ok(const sdrv* s, const tlsext_psk_offer* off);
 static void sdrv_psk_binder_hash(const sdrv* s, wired_span truncated, u8* out);
 
-/* RFC 9846 4.2.2 / RFC 9001 8.4: a compliant ClientHello's legacy_session_id
- * is always empty (rejected otherwise by sdrv_reject_nonempty_sid), so there
- * is never a nonzero length to copy -- client_sid stays at its init-time
- * empty state and only the length is recorded. Returns 1 on success, 0 if
- * the field overruns ch_msg, exceeds 32 bytes, or is non-empty. */
+/* RFC 9846 4.1.3: record legacy_session_id for the ServerHello's (and
+ * HelloRetryRequest's) echo. Over QUIC it is always empty (RFC 9001 8.4,
+ * rejected otherwise by sdrv_reject_nonempty_sid). Returns 1 on success, 0
+ * if the field overruns ch_msg, exceeds 32 bytes, or is non-empty over
+ * QUIC. */
 int sdrv_take_client_sid(sdrv* s, const u8* ch_msg, usz ch_len) {
   u8 len;
   if (!sdrv_sid_fits(ch_msg, ch_len)) {
@@ -22,6 +22,7 @@ int sdrv_take_client_sid(sdrv* s, const u8* ch_msg, usz ch_len) {
   if (!sdrv_reject_nonempty_sid(s, len)) {
     return 0;
   }
+  bytes_memcpy(s->client_sid, ch_msg + 4 + 35, len);
   s->client_sid_len = len;
   return 1;
 }
@@ -35,8 +36,10 @@ static const sdrv_alpn_pick_fn SDRV_ALPN_PICK[2] = {
 /* RFC 7301 3.1/3.2: negotiate ALPN from the ClientHello's ALPN extension
  * (0x0010) across the configured raw ids, h3 and hq-interop -- in this
  * server's preference order (salpn_raw_pick_server), or the client's when
- * alpn_client_order is set (salpn_raw_pick). A malformed ALPN extension was
- * already refused with decode_error (sdrv_ch_require_ext_shapes, RFC 9846
+ * alpn_client_order is set (salpn_raw_pick) -- never over TCP, where
+ * the client's first pick may be a QUIC-only id that SDRV_ALPN_BY_MODE
+ * refuses while a raw id it also offers would do. A malformed ALPN extension
+ * was already refused with decode_error (sdrv_ch_require_ext_shapes, RFC 9846
  * 4.3); an absent one negotiates SALPN_NONE the same as one offering
  * nothing this server speaks, which the flight build refuses with
  * no_application_protocol. */
@@ -46,10 +49,12 @@ void sdrv_negotiate_alpn(sdrv* s, const u8* ch_msg, usz ch_len) {
   s->alpn_tok = wired_span_of(0, 0);
   if (!salpn_find_extension(
           wired_span_of(ch_msg, ch_len), SALPN_EXT_TYPE, &ext)) {
+    sdrv_alpn_absent(s);
     return;
   }
-  s->alpn = SDRV_ALPN_PICK[s->alpn_client_order](
-      ext.p, ext.n, s->raw_alpns, &s->alpn_tok);
+  s->alpn =
+      SDRV_ALPN_BY_MODE[s->tcp][SDRV_ALPN_PICK[s->alpn_client_order & !s->tcp](
+          ext.p, ext.n, s->raw_alpns, &s->alpn_tok)];
 }
 
 /* RFC 6066 3: record the digest of a server_name that matched (the name a

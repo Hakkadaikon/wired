@@ -124,6 +124,7 @@
 #include "tls/handshake/core/sdrv/sdrv_psk.c"
 #include "tls/handshake/core/sdrv/sdrv_set.c"
 #include "tls/handshake/core/sdrv/sdrv_take.c"
+#include "tls/handshake/core/sdrv/sdrv_tcp.c"
 #include "tls/handshake/core/tls/aead_params.c"
 #include "tls/handshake/core/tls/alpn_match.c"
 #include "tls/handshake/core/tls/appkeys.c"

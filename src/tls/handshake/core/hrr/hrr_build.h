@@ -18,11 +18,18 @@ extern const u8 hrr_random[32];
 /* Build a HelloRetryRequest into out: cipher_suite is the one negotiated
  * from ClientHello1 (RFC 9846 4.2.4: the HRR carries the suite the
  * connection will use, and the client checks it against its own offer);
- * selected_group is the group the client must retry with; cookie (may be
- * empty) is echoed in a cookie extension. On success writes the total
- * message length to out->len and returns 1; returns 0 if it does not fit. */
+ * selected_group is the group the client must retry with; sid is the
+ * ClientHello's legacy_session_id, echoed (RFC 9846 4.1.3: empty over
+ * QUIC, up to 32 bytes over TCP); cookie (may be empty) is echoed in a
+ * cookie extension. On success writes the total message length to
+ * out->len and returns 1; returns 0 if it does not fit or sid exceeds 32
+ * bytes. */
 int hrr_build(
-    u16 cipher_suite, u16 selected_group, wired_span cookie, wired_obuf* out);
+    u16         cipher_suite,
+    u16         selected_group,
+    wired_span  sid,
+    wired_span  cookie,
+    wired_obuf* out);
 
 /* RFC 9846 4.1: after a HelloRetryRequest, ClientHello1 is replaced in the
  * transcript by a synthetic "message_hash" message: msg_type 254, a 3-byte

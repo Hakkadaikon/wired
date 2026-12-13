@@ -222,6 +222,7 @@
 #include "transport/io/socket/tcp/tcpl.c"
 #include "tls/record/tlsrec.c"
 #include "tls/record/tlsrec_keys.c"
+#include "tls/record/tlsrec_ku.c"
 #include "tls/record/tlsrec_open.c"
 #include "tls/handshake/roles/tcpclient/tlsc.c"
 #include "tls/handshake/roles/tcpclient/tlsc_msgbuf.c"
@@ -467,6 +468,7 @@
 #include "tls/handshake/core/sdrv/sdrv_psk.c"
 #include "tls/handshake/core/sdrv/sdrv_set.c"
 #include "tls/handshake/core/sdrv/sdrv_take.c"
+#include "tls/handshake/core/sdrv/sdrv_tcp.c"
 #include "tls/handshake/core/sdrv/sdrv_flight.c"
 #include "tls/handshake/core/sdrv/sdrv_flight_emit.c"
 #include "crypto/pki/cert/selfcert/derenc.c"
@@ -1258,6 +1260,7 @@
 #include "tls/sflight_finished_build_test.c"
 #include "tls/sdrv_test.c"
 #include "tls/sdrv_hrr_test.c"
+#include "tls/sdrv_tcp_test.c"
 #include "crypto/selfcert_test.c"
 #include "transport/hspkt_build_test.c"
 #include "transport/onertt_test.c"
@@ -1771,6 +1774,7 @@ int main(void) {
   test_sflight_finished_build();
   test_sdrv();
   test_sdrv_hrr();
+  test_sdrv_tcp();
   test_selfcert();
   test_hspkt_build();
   test_onertt();

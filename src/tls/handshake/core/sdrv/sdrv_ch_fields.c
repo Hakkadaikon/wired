@@ -1,5 +1,5 @@
 #include "tls/ext/grease/grease.h"
-#include "tls/handshake/core/sdrv/sdrv_impl.h"
+#include "tls/handshake/core/sdrv/sdrv_tcp_impl.h"
 
 static int sdrv_ch_retry_cipher_ok(sdrv* s);
 static int sdrv_ch_negotiate_cipher_gate(sdrv* s, const u8* ch_msg, usz ch_len);
@@ -38,7 +38,7 @@ static int sdrv_ch_negotiate_cipher_gate(
   if (!sdrv_ch_negotiate(s, ch_msg, ch_len, &body)) {
     return 0;
   }
-  return sdrv_ch_retry_cipher_ok(s);
+  return sdrv_ch_retry_cipher_ok(s) && sdrv_tcp_suite_ok(s);
 }
 
 /* Cipher suite negotiated (and, on the post-HRR ClientHello2, checked
@@ -52,13 +52,14 @@ static int sdrv_ch_negotiate_and_keyshare(
   return sdrv_ch_keyshare_or_arm_hrr(s, ch_msg, ch_len);
 }
 
-/* Negotiated, key_share taken, and legacy_session_id recorded -- the
- * required-field half of sdrv_recv_client_hello. */
+/* legacy_session_id recorded (first, so a HelloRetryRequest echoes it
+ * too), negotiated, and key_share taken -- the required-field half of
+ * sdrv_recv_client_hello. */
 int sdrv_ch_required_fields(sdrv* s, const u8* ch_msg, usz ch_len) {
-  if (!sdrv_ch_negotiate_and_keyshare(s, ch_msg, ch_len)) {
+  if (!sdrv_take_client_sid(s, ch_msg, ch_len)) {
     return 0;
   }
-  return sdrv_take_client_sid(s, ch_msg, ch_len);
+  return sdrv_ch_negotiate_and_keyshare(s, ch_msg, ch_len);
 }
 
 /* RFC 9001 8.2: MUST close with missing_extension (RFC 9846 B.2 alert 109)

@@ -1,5 +1,3 @@
-#include "common/bytes/util/bytes.h"
-#include "crypto/kdf/hkdf/hkdf.h"
 #include "tls/handshake/core/tls/handshake.h"
 #include "tls/handshake/roles/tcpclient/tlsc_impl.h"
 
@@ -9,19 +7,6 @@
 int tlsc_on_nst(tlsc* c, wired_span msg, tlsc_io* io) {
   (void)c, (void)msg, (void)io;
   return 1;
-}
-
-/* RFC 9846 7.2: application_traffic_secret_N+1 = HKDF-Expand-Label(
- * application_traffic_secret_N, "traffic upd", "", 32) replaces secret,
- * and its key and iv (7.3) replace d's; the sequence number restarts
- * (5.3). Nothing of generation N is left. */
-static void tlsc_ku_next(u8 secret[32], tlsrec_dir* d) {
-  static const hkdf_label l = {"traffic upd", 11, {0, 0}};
-  u8                      next[32];
-  hkdf_expand_label(secret, &l, wired_mspan_of(next, sizeof(next)));
-  bytes_memcpy(secret, next, sizeof(next));
-  bytes_wipe(next, sizeof(next));
-  tlsrec_keys(d, secret);
 }
 
 /* RFC 9846 4.7.3: the body is one byte (decode_error), 0 or 1
@@ -53,7 +38,7 @@ static int tlsc_ku_answer(tlsc* c, tlsc_io* io) {
   if (!tlsrec_seal(&c->wr, TLSREC_HANDSHAKE, wired_span_of(ku, 5), io->out)) {
     return tlsc_fail(c, TLSC_ERR, TLSC_AL_INTERNAL_ERROR);
   }
-  tlsc_ku_next(c->c_ap, &c->wr);
+  tlsrec_ku_next(&c->wr, c->c_ap);
   c->wr_epoch++;
   return 1;
 }
@@ -65,7 +50,7 @@ int tlsc_on_ku(tlsc* c, wired_span msg, tlsc_io* io) {
   if (alert != TLSC_AL_NONE) {
     return tlsc_fail(c, TLSC_ERR, alert);
   }
-  tlsc_ku_next(c->s_ap, &c->rd);
+  tlsrec_ku_next(&c->rd, c->s_ap);
   if (!tlsc_ku_answers(c, msg)) {
     return 1;
   }

@@ -145,6 +145,8 @@ static void sdrv_reset_nego(sdrv* s) {
   s->alpn_tok                     = wired_span_of(0, 0);
   s->raw_alpns                    = 0;
   s->alpn_client_order            = 0;
+  s->alpn_absent                  = 0;
+  s->tcp                          = 0;
   s->versions                     = 0;
   s->prefer_versions              = 0;
   s->client_auth                  = WIRED_CLIENT_AUTH_OFF;
@@ -174,9 +176,7 @@ static void sdrv_reset_hs(sdrv* s) {
   s->client_version      = 0;
   s->negotiated_version  = 0;
   s->pref_cid_len        = 0;
-  for (usz i = 0; i < sizeof s->ch1_hash; i++) {
-    s->ch1_hash[i] = 0;
-  }
+  bytes_memset(s->ch1_hash, 0, sizeof s->ch1_hash);
   bytes_memset(s->sni_digest, 0, sizeof s->sni_digest);
   bytes_memset(s->hrr_cookie, 0, sizeof s->hrr_cookie);
   s->cert_sigs_offered = 0;

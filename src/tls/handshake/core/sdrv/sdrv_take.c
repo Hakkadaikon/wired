@@ -155,9 +155,11 @@ int sdrv_sid_fits(const u8* ch_msg, usz ch_len) {
 /* RFC 9001 8.4: QUIC runs TLS 1.3 over QUIC framing rather than TLS
  * record framing, so a compliant client's ClientHello always carries an
  * empty legacy_session_id; a non-empty one is a connection error of type
- * PROTOCOL_VIOLATION. Sets s->last_error and returns 0 on that rejection. */
+ * PROTOCOL_VIOLATION. Over TCP any 0..32-byte id is fine (RFC 9846 4.1.2
+ * middlebox compatibility). Sets s->last_error and returns 0 on that
+ * rejection. */
 int sdrv_reject_nonempty_sid(sdrv* s, u8 len) {
-  if (len == 0) {
+  if (len == 0 || s->tcp) {
     return 1;
   }
   s->last_error = ERR_PROTOCOL_VIOLATION;

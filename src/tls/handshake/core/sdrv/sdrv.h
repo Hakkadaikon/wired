@@ -35,10 +35,17 @@
  * sends (a random value, 128 bits so it cannot be guessed). */
 #define SDRV_HRR_COOKIE_LEN 16
 
+/** Server Handshake flight buffer, sized past a real 9-cert
+ * amplificationlimit chain's flight (EncryptedExtensions + 9 CERTIFICATE
+ * entries + CertificateVerify + Finished) with headroom -- matches
+ * srvrun_conn.boot_hs, the buffer the QUIC flight is copied into for
+ * retransmission. See TLS_CERT_CHAIN_MAX/WIRED_CERTRELOAD_CHAIN_MAX. */
+#define SDRV_FLIGHT_MAX 16384
+
 /** Server-side handshake driver state. Members are grouped by alignment
  * (8-byte, 4, 2, then byte arrays) to keep the struct free of padding.
  * views: certs=own|env|slot|caller, alpn_tok=own|caller,
- * raw_alpns=own|caller */
+ * raw_alpns=own|caller, alpn_absent=own|caller */
 typedef struct {
   wired_span certs[TLS_CERT_CHAIN_MAX]; /**< RFC 9846 4.5.1
                                          * certificate_list, leaf first
@@ -103,10 +110,16 @@ typedef struct {
   wired_span alpn_tok;
   /** Configured raw-QUIC ids (sdrv_set_raw_alpns), or 0 for none. */
   const char* raw_alpns;
+  /** TCP mode: the protocol id assumed when the ClientHello carries no
+   * ALPN extension (sdrv_set_alpn_absent), or 0 to refuse it. */
+  const char* alpn_absent;
   /** 1: pick ALPN in the client's order (salpn_raw_pick) instead of this
    * server's (salpn_raw_pick_server, the default) -- for clients that
    * ignore the selected protocol (sdrv_set_alpn_client_order). */
   int alpn_client_order;
+  /** 1: TLS over TCP (sdrv_set_tcp) -- no QUIC transport parameters, an
+   * echoed legacy_session_id, raw ALPN ids only, no PSK. */
+  int tcp;
   /** RFC 9308 13: WIRED_VERSIONS_* bits this server accepts (0 = all),
    * set by sdrv_set_versions; compatible version negotiation and the
    * advertised Available Versions draw from this set. */
@@ -369,6 +382,24 @@ void sdrv_set_raw_alpns(sdrv* s, const char* raw_alpns);
  * @param s driver state
  * @param on 1 client order, 0 server order (the sdrv_init default) */
 void sdrv_set_alpn_client_order(sdrv* s, int on);
+
+/** TLS 1.3 over TCP (TLS records) instead of QUIC. On: the
+ * quic_transport_parameters extension is neither required, read nor sent;
+ * a non-empty legacy_session_id is accepted and echoed (RFC 9846 4.1.3);
+ * ALPN is picked from raw_alpns only (never h3/hq-interop, alert 120
+ * otherwise); TLS_AES_128_GCM_SHA256 must be offered (alert 40, the record
+ * layer's only suite); pre_shared_key is ignored, so no resumption, no
+ * 0-RTT and no ticket. HelloRetryRequest stays. Call after sdrv_init.
+ * @param s driver state
+ * @param on 1 TCP mode, 0 QUIC (the sdrv_init default) */
+void sdrv_set_tcp(sdrv* s, int on);
+
+/** RFC 7301 3.2: in TCP mode, the protocol id assumed for a ClientHello
+ * without an ALPN extension; the EncryptedExtensions then carries no ALPN.
+ * tok must outlive the connection: alpn_tok views into it.
+ * @param s driver state
+ * @param tok the assumed id, or 0 (the sdrv_init default) for alert 120 */
+void sdrv_set_alpn_absent(sdrv* s, const char* tok);
 
 /** RFC 9308 13: restrict the versions compatible version negotiation may
  * select and the version_information this server advertises.

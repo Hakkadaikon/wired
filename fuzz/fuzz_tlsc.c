@@ -169,6 +169,7 @@
 #include "tls/keys/xkeys/xkeys.c"
 #include "tls/record/tlsrec.c"
 #include "tls/record/tlsrec_keys.c"
+#include "tls/record/tlsrec_ku.c"
 #include "tls/record/tlsrec_open.c"
 #include "transport/packet/protect/hp/hp.c"
 #include "transport/packet/protect/hp/hp_chacha.c"

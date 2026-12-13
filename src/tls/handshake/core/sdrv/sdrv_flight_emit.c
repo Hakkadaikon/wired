@@ -1,4 +1,5 @@
 #include "tls/handshake/core/sdrv/sdrv_flight_impl.h"
+#include "tls/handshake/core/sdrv/sdrv_tcp_impl.h"
 
 static int      emit_ee_tp(sdrv* s, wired_obuf* tob);
 static int      sdrv_alpn_settled(sdrv* s);
@@ -38,9 +39,10 @@ static int sdrv_alpn_settled(sdrv* s) {
   return 0;
 }
 
-/* ALPN negotiated and the transport parameters built into tob. */
+/* ALPN negotiated and the transport parameters built into tob (none over
+ * TCP). */
 static int emit_ee_ready(sdrv* s, wired_obuf* tob) {
-  return sdrv_alpn_settled(s) && emit_ee_tp(s, tob);
+  return sdrv_alpn_settled(s) && (s->tcp || emit_ee_tp(s, tob));
 }
 
 /* RFC 6066 3: echo an empty server_name when the name was checked against
@@ -57,7 +59,7 @@ static unsigned sdrv_ee_sni_flag(const sdrv* s) {
 static unsigned sdrv_ee_flags(const sdrv* s) {
   unsigned groups = s->group != GROUP_X25519 ? EEBUILD_GROUPS : 0;
   return (s->early_data_accepted ? EEBUILD_EARLY_DATA : 0) |
-         sdrv_ee_sni_flag(s) | groups;
+         sdrv_ee_sni_flag(s) | groups | sdrv_tcp_ee_flags(s);
 }
 
 static int emit_ee(sdrv* s, wired_obuf* flight) {

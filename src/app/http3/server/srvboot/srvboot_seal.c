@@ -129,7 +129,7 @@ static int srvboot_build_flight_bytes(
     u8*                       flight,
     srvboot_flight_bytes*     fb) {
   wired_obuf      sh_ob = obuf_of(sh, SRVBOOT_SH_MAX);
-  wired_obuf      fl_ob = obuf_of(flight, SRVBOOT_HS_FLIGHT_MAX);
+  wired_obuf      fl_ob = obuf_of(flight, SDRV_FLIGHT_MAX);
   sdrv_flight_out fo    = {&sh_ob, &fl_ob};
   if (!version_compatible(client_version, reply_version)) {
     return 0;
@@ -166,7 +166,7 @@ int srvboot_flight(
     const wired_srvboot_id*   id,
     wired_srvboot_acc*        a,
     wired_srvboot_out*        out) {
-  u8                   sh[SRVBOOT_SH_MAX], flight[SRVBOOT_HS_FLIGHT_MAX];
+  u8                   sh[SRVBOOT_SH_MAX], flight[SDRV_FLIGHT_MAX];
   srvboot_flight_bytes fb;
   u32                  reply_version = srvboot_acc_ini_version(a);
   srvboot_server       sv            = {

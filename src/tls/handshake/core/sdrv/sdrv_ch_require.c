@@ -1,4 +1,4 @@
-#include "tls/handshake/core/sdrv/sdrv_impl.h"
+#include "tls/handshake/core/sdrv/sdrv_tcp_impl.h"
 
 static wired_span sdrv_ch_exts(const u8* ch_msg, usz ch_len);
 static int        sdrv_ch_reject_dup_ext(sdrv* s, const u8* ch_msg, usz ch_len);
@@ -198,13 +198,17 @@ static int sdrv_ch_require_scheme_offered(
 }
 
 /* RFC 9846 4.3.9: the ClientHello's psk_key_exchange_modes offers
- * psk_dhe_ke -- the only mode this server resumes with. Recorded in
+ * psk_dhe_ke -- the only mode this server resumes with; never over TCP,
+ * where pre_shared_key is ignored (RFC 9846 4.3.11: a server may decline
+ * every PSK) and so no ticket is issued either. Recorded in
  * s->psk_dhe_ke before sdrv_ch_take_psk, so PSK selection (sdrv_early.c's
  * sdrv_psk_selectable) and NewSessionTicket issuance (respond_ticket.c)
  * read one decision. */
-static int sdrv_ch_offers_psk_dhe_ke(const u8* ch_msg, usz ch_len) {
+static int sdrv_ch_offers_psk_dhe_ke(
+    const sdrv* s, const u8* ch_msg, usz ch_len) {
   wired_span ext;
-  return sdrv_find_client_ext(ch_msg, ch_len, TLSEXT_T_PSK_MODES, &ext) &&
+  return !s->tcp &&
+         sdrv_find_client_ext(ch_msg, ch_len, TLSEXT_T_PSK_MODES, &ext) &&
          tlsext_psk_modes_parse(ext.p, ext.n);
 }
 
@@ -213,7 +217,7 @@ static int sdrv_ch_offers_psk_dhe_ke(const u8* ch_msg, usz ch_len) {
 static int sdrv_ch_after_required(sdrv* s, const u8* ch_msg, usz ch_len) {
   sdrv_negotiate_alpn(s, ch_msg, ch_len); /* the 0-RTT gate reads it */
   sdrv_check_sni(s, ch_msg, ch_len);      /* the ticket check reads it */
-  s->psk_dhe_ke = sdrv_ch_offers_psk_dhe_ke(ch_msg, ch_len);
+  s->psk_dhe_ke = sdrv_ch_offers_psk_dhe_ke(s, ch_msg, ch_len);
   if (!sdrv_ch_take_psk(s, ch_msg, ch_len)) {
     return 0;
   }
@@ -246,26 +250,12 @@ static int sdrv_ch_require_early_data_empty(
 }
 
 const sdrv_ch_gate SDRV_CH_GATES[] = {
-    sdrv_ch_require_decodable,
-    sdrv_ch_require_legacy_version,
-    sdrv_ch_require_null_compression,
-    sdrv_ch_require_ext_shapes,
-    sdrv_ch_reject_dup_groups,
-    sdrv_ch_require_early_data_empty,
-    sdrv_ch_require_psk_shape,
-    sdrv_ch_require_tp_ext,
-    sdrv_ch_reject_dup_tp,
-    sdrv_ch_check_client_tp,
-    sdrv_ch_check_iscid,
-    sdrv_ch_check_version_information,
-    sdrv_ch_check_grease_quic_bit,
-    sdrv_ch_check_reset_stream_at,
-    sdrv_ch_reject_dup_ext,
-    sdrv_ch_reject_illegal_ext,
-    sdrv_ch_require_version,
-    sdrv_ch_require_algs,
-    sdrv_ch_require_ks_with_groups,
-    sdrv_ch_require_psk_modes,
-    sdrv_ch_require_psk_last,
-    sdrv_ch_check_cookie,
+    sdrv_ch_require_decodable,        sdrv_ch_require_legacy_version,
+    sdrv_ch_require_null_compression, sdrv_ch_require_ext_shapes,
+    sdrv_ch_reject_dup_groups,        sdrv_ch_require_early_data_empty,
+    sdrv_ch_require_psk_shape,        sdrv_ch_quic_tp,
+    sdrv_ch_reject_dup_ext,           sdrv_ch_reject_illegal_ext,
+    sdrv_ch_require_version,          sdrv_ch_require_algs,
+    sdrv_ch_require_ks_with_groups,   sdrv_ch_require_psk_modes,
+    sdrv_ch_require_psk_last,         sdrv_ch_check_cookie,
 };

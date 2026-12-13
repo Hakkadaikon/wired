@@ -760,7 +760,7 @@ typedef struct {
    * (EncryptedExtensions + 9 CERTIFICATE entries + CertificateVerify +
    * Finished) with headroom -- see TLS_CERT_CHAIN_MAX/
    * WIRED_CERTRELOAD_CHAIN_MAX. */
-  u8 boot_hs[16384];
+  u8 boot_hs[SDRV_FLIGHT_MAX];
   /** Which half of the cached flight a resend offers the antiamp budget
    * first: 1 = the Handshake datagrams, 0 = the Initial. While the budget
    * fits only part of the flight, a fixed order starves the other half --

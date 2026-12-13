@@ -66,13 +66,8 @@ typedef struct {
  * 1500-byte MTU datagram. */
 #define SRVBOOT_HS_CHUNK 1100
 
-/* flight sized past a real 9-cert amplificationlimit chain's Handshake
- * flight (EncryptedExtensions + 9 CERTIFICATE entries + CertificateVerify +
- * Finished) with headroom -- matches srvrun_conn.boot_hs, the buffer this
- * flight is copied into for retransmission. See
- * TLS_CERT_CHAIN_MAX/WIRED_CERTRELOAD_CHAIN_MAX. */
+/* ServerHello buffer; the Handshake flight's is SDRV_FLIGHT_MAX. */
 #define SRVBOOT_SH_MAX 512
-#define SRVBOOT_HS_FLIGHT_MAX 16384
 
 /* Coalesced packets per boot datagram (RFC 9000 12.2). */
 #define SRVBOOT_ACC_PKTS 4

@@ -73,12 +73,21 @@ static int eebuild_fits(usz alpn_len, usz tp_len, unsigned flags, usz cap) {
          4 + 2 + 7 + alpn_len + 4 + tp_len + eebuild_opt_len(flags) <= cap;
 }
 
-/* quic_transport_parameters then the optional extensions, written at p.
- * Returns bytes. */
+/* quic_transport_parameters (unless EEBUILD_NO_TP) then the optional
+ * extensions, written at p. Returns bytes. */
 static usz eebuild_tail(u8* p, usz cap, wired_span tp, unsigned flags) {
   wired_obuf eob = obuf_of(p, cap);
-  usz        ext = tpext_encode(&eob, tp);
+  usz        ext = (flags & EEBUILD_NO_TP) ? 0 : tpext_encode(&eob, tp);
   return ext + eebuild_opt(p + ext, flags);
+}
+
+/* The ALPN extension selecting alpn, unless EEBUILD_NO_ALPN; 0 when alpn
+ * is empty or does not fit. */
+static int eebuild_alpn(wired_span alpn, unsigned flags, wired_obuf* eob) {
+  if (flags & EEBUILD_NO_ALPN) {
+    return 1;
+  }
+  return salpn_build_response_tok(alpn, eob);
 }
 
 int eebuild_encrypted_extensions(
@@ -93,7 +102,7 @@ int eebuild_encrypted_extensions(
   }
   off = hs_begin(out->p, out->cap, HS_ENCRYPTED_EXT);
   eob = obuf_of(out->p + off + 2, out->cap - off - 2);
-  if (!salpn_build_response_tok(alpn, &eob)) {
+  if (!eebuild_alpn(alpn, flags, &eob)) {
     return 0; /* nothing negotiated or too small -- nothing built */
   }
   at = off + 2 + eob.len;

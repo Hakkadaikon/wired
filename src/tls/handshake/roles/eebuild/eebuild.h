@@ -16,6 +16,12 @@
  * x25519 then secp256r1, sent when the negotiated group is not the
  * server's first choice (RFC 9846 4.3.7). */
 #define EEBUILD_GROUPS 4u
+/** eebuild_encrypted_extensions flag: omit quic_transport_parameters (TLS
+ * over TCP, where RFC 9001 8.2 does not apply). */
+#define EEBUILD_NO_TP 8u
+/** eebuild_encrypted_extensions flag: omit ALPN (the ClientHello offered
+ * none, RFC 7301 3.2); alpn may then be empty. */
+#define EEBUILD_NO_ALPN 16u
 
 /* RFC 9846 4.4.1: build the server EncryptedExtensions message (type 0x08)
  * carrying the ALPN extension selecting alpn (RFC 7301 / RFC 9001 8.1 --
@@ -23,10 +29,11 @@
  * see salpn_choice_name), the quic_transport_parameters extension (0x39,
  * RFC 9001 8.2) wrapping transport_params, then each optional extension
  * flags names (EEBUILD_EARLY_DATA, EEBUILD_SERVER_NAME, EEBUILD_GROUPS),
- * in that order. Writes the full handshake message (msg_type + 24-bit
- * length + extensions block) into out and sets out->len. Returns 1 on
- * success, 0 if it does not fit or alpn is empty (nothing negotiated --
- * the caller must not have reached here with an unresolved negotiation). */
+ * in that order; EEBUILD_NO_TP / EEBUILD_NO_ALPN drop those two. Writes the
+ * full handshake message (msg_type + 24-bit length + extensions block) into out
+ * and sets out->len. Returns 1 on success, 0 if it does not fit or alpn is
+ * empty (nothing negotiated -- the caller must not have reached here with an
+ * unresolved negotiation). */
 int eebuild_encrypted_extensions(
     wired_span  alpn,
     wired_span  transport_params,
