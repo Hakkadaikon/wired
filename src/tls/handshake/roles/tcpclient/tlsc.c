@@ -25,7 +25,7 @@ static int tlsc_hello(tlsc* c, const u8* random, wired_obuf* out) {
       &chb);
   transcript_add(&c->tr, ch, n);
   return n != 0 &&
-         tlsrec_put_plain(TLSREC_HANDSHAKE, wired_span_of(ch, n), out) != 0;
+         tlsrec_put_plain(TLSREC_HANDSHAKE, 1, wired_span_of(ch, n), out) != 0;
 }
 
 int tlsc_start_seeded(

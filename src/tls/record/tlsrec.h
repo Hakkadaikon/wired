@@ -46,10 +46,11 @@ void tlsrec_ku_next(tlsrec_dir* d, u8 secret[32]);
  * TLSREC_CT_MAX (record_overflow). */
 i64 tlsrec_deframe(wired_span in);
 
-/* Append pt as an unprotected record of type (legacy_record_version
- * 0x0301, RFC 9846 5.1: the ClientHello's record). Returns the record
- * length, or 0 if pt is over TLSREC_PLAIN_MAX or out has no room. */
-usz tlsrec_put_plain(u8 type, wired_span pt, wired_obuf* out);
+/* Append pt as an unprotected record of type with legacy_record_version
+ * 3.minor (RFC 9846 5.1: 0x0303 on every record, 0x0301 allowed on the
+ * initial ClientHello). Returns the record length, or 0 if pt is over
+ * TLSREC_PLAIN_MAX or out has no room (nothing written). */
+usz tlsrec_put_plain(u8 type, u8 minor, wired_span pt, wired_obuf* out);
 
 /* RFC 9846 5.2: append pt as a protected record whose inner content type
  * is type (no padding). Returns the record length, or 0 if pt is over

@@ -116,4 +116,15 @@ static inline wired_obuf obuf_of(u8* p, usz cap) {
   return b;
 }
 
+/**
+ * Whether n more bytes fit in an output buffer.
+ *
+ * @param o the buffer
+ * @param n bytes to append
+ * @return 1 when o has at least n bytes of room left, else 0
+ */
+static inline int obuf_fits(const wired_obuf* o, usz n) {
+  return o->cap - o->len >= n;
+}
+
 #endif

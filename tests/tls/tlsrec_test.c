@@ -137,7 +137,7 @@ static void test_tlsrec_oversize(void) {
       0);
   CHECK(
       tlsrec_put_plain(
-          TLSREC_HANDSHAKE, wired_span_of(big, sizeof(big)), &ob) == 0);
+          TLSREC_HANDSHAKE, 1, wired_span_of(big, sizeof(big)), &ob) == 0);
   CHECK(
       tlsrec_seal(
           &d, TLSREC_APPDATA, wired_span_of(big, sizeof(big) - 1), &ob) ==
@@ -149,7 +149,7 @@ static void test_tlsrec_oversize(void) {
   ob = (wired_obuf){out, sizeof(out), 0};
   CHECK(
       tlsrec_put_plain(
-          TLSREC_HANDSHAKE, wired_span_of(big, TLSREC_PLAIN_MAX), &ob) ==
+          TLSREC_HANDSHAKE, 1, wired_span_of(big, TLSREC_PLAIN_MAX), &ob) ==
       TLSREC_HDR + TLSREC_PLAIN_MAX);
   CHECK(tlsrec_open(&d, wired_mspan_of(out, ob.len), &type, &c));
   out[3] = 0x40, out[4] = 0x01;
@@ -242,7 +242,7 @@ static void test_tlsrec_ccs_passthrough(void) {
   CHECK(type == TLSREC_CCS && c.n == 1 && c.p[0] == 1 && d.seq == 0);
   CHECK(!tlsrec_open(&d, wired_mspan_of(ccs, 5), &type, &c));
   CHECK(!tlsrec_open(&d, wired_mspan_of(ccs, 4), &type, &c));
-  CHECK(tlsrec_put_plain(TLSREC_HANDSHAKE, wired_span_of(ccs, 2), &ob) == 7);
+  CHECK(tlsrec_put_plain(TLSREC_HANDSHAKE, 1, wired_span_of(ccs, 2), &ob) == 7);
   CHECK(out[0] == TLSREC_HANDSHAKE && out[1] == 3 && out[2] == 1);
   CHECK(out[3] == 0 && out[4] == 2 && out[5] == TLSREC_CCS);
 }

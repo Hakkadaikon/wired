@@ -34,11 +34,11 @@ static int tlsrec_fits(usz pt_n, usz ct_n, const wired_obuf* out) {
   return pt_n <= TLSREC_PLAIN_MAX && out->cap - out->len >= TLSREC_HDR + ct_n;
 }
 
-usz tlsrec_put_plain(u8 type, wired_span pt, wired_obuf* out) {
+usz tlsrec_put_plain(u8 type, u8 minor, wired_span pt, wired_obuf* out) {
   if (!tlsrec_fits(pt.n, pt.n, out)) {
     return 0;
   }
-  bytes_memcpy(tlsrec_head(out, type, 1, pt.n), pt.p, pt.n);
+  bytes_memcpy(tlsrec_head(out, type, minor, pt.n), pt.p, pt.n);
   return TLSREC_HDR + pt.n;
 }
 
