@@ -12,7 +12,7 @@ QMux は QUIC のフレームを TCP 上の TLS などの信頼性のあるバ�
 - `[~]`: 間接的に確認(専用のテストはなく、evidence 行で確かめ方を説明)
 - `[ ]`: まだどのテストでも確認していない
 
-**カバレッジ: テスト済み 0/124、間接 0、未テスト 124。**
+**カバレッジ: テスト済み 0/124、間接 12、未テスト 112。**
 
 ## §1, §3 プロトコルの形と下位のトランスポート
 
@@ -56,18 +56,21 @@ QMux は QUIC のフレームを TCP 上の TLS などの信頼性のあるバ�
 
 ## §4.2 QX_TRANSPORT_PARAMETERS フレーム
 
-- [ ] QMUX-028 (§4.2) 実装は、QX_TRANSPORT_PARAMETERS を 8 バイトの可変長整数の型 0x3f5153300d0a0d0a、可変長整数の Length、Length バイトの RFC 9000 §18 のトランスポートパラメーターとして符号化しなければならない。
+- [~] QMUX-028 (§4.2) 実装は、QX_TRANSPORT_PARAMETERS を 8 バイトの可変長整数の型 0x3f5153300d0a0d0a、可変長整数の Length、Length バイトの RFC 9000 §18 のトランスポートパラメーターとして符号化しなければならない。
+  - evidence: `tests/transport/qxtp_test.c` の `test_qxtp_frame_prefix` と `test_qxtp_roundtrip` で、型のバイト列 ff 51 53 30 0d 0a 0d 0a と Length を確かめています。qxtp_put_frame は本番の経路からまだ呼ばれていません。
 - [ ] QMUX-029 (§4.2) TLS 接続で application_data を送れるようになった最初のとき(サーバーは自分の Finished の直後)、サーバーは最初のフレームとして QX_TRANSPORT_PARAMETERS を送らなければならない。
 - [ ] QMUX-030 (§4.2) サーバーは、ピアの QX_TRANSPORT_PARAMETERS を待たずに、自分の QX_TRANSPORT_PARAMETERS を送らなければならない。
 - [ ] QMUX-031 (§4.2) ピアの QX_TRANSPORT_PARAMETERS を処理し終えるまでの間、サーバーはストリームを開いてはならず、STREAM のデータ、DATAGRAM、RESET_STREAM_AT を送ってはならない。
 - [ ] QMUX-032 (§4.2) サーバーは、QX_TRANSPORT_PARAMETERS フレームを、最初のレコードの最初のフレームとしてちょうど 1 つ送らなければならない。
 - [ ] QMUX-033 (§4.2) 最初に受信したフレーム(PADDING を含む)が QX_TRANSPORT_PARAMETERS でない場合か、QX_TRANSPORT_PARAMETERS が 2 つ目以降のフレームとして届いた場合、サーバーは PROTOCOL_VIOLATION で接続を閉じなければならない。
 - [ ] QMUX-034 (§4.2) QX_TRANSPORT_PARAMETERS の Length がレコードの終わりを越える場合、サーバーは FRAME_ENCODING_ERROR で接続を閉じなければならない(§3.2)。
-- [ ] QMUX-035 (§4.2) トランスポートパラメーターの並びが壊れている(ID、長さ、値がはみ出す、値の可変長整数の長さが合わない)場合、サーバーは TRANSPORT_PARAMETER_ERROR で接続を閉じなければならない(RFC 9000 §7.4)。
+- [~] QMUX-035 (§4.2) トランスポートパラメーターの並びが壊れている(ID、長さ、値がはみ出す、値の可変長整数の長さが合わない)場合、サーバーは TRANSPORT_PARAMETER_ERROR で接続を閉じなければならない(RFC 9000 §7.4)。
+  - evidence: `tests/transport/qxtp_test.c` の `test_qxtp_bad_varint_len` で、値の可変長整数の長さの不一致、空の値、はみ出し、途中で切れた ID を確かめています。qxtp_take は本番の経路からまだ呼ばれていません。
 
 ## §4.3 QX_PING フレーム
 
-- [ ] QMUX-036 (§4.3) 実装は、QX_PING を型 0x348c67529ef8c7bd(要求)か 0x348c67529ef8c7be(応答)と、それに続く可変長整数の Sequence Number として符号化しなければならない。
+- [~] QMUX-036 (§4.3) 実装は、QX_PING を型 0x348c67529ef8c7bd(要求)か 0x348c67529ef8c7be(応答)と、それに続く可変長整数の Sequence Number として符号化しなければならない。
+  - evidence: `tests/transport/qxtp_test.c` の `test_qxping_roundtrip` で、要求と応答の型と Sequence Number のラウンドトリップを確かめています。qxping_put/qxping_get は本番の経路からまだ呼ばれていません。
 - [ ] QMUX-037 (§4.3) QX_PING の要求を受信したとき、サーバーは QX_PING の応答を送らなければならない。
 - [ ] QMUX-038 (§4.3) サーバーは、QX_PING の要求の Sequence Number を、送るたびに必ず大きくしなければならない。
 - [ ] QMUX-039 (§4.3) 応答するとき、サーバーは受信した要求の Sequence Number を応答に入れなければならない。
@@ -82,21 +85,30 @@ QMux は QUIC のフレームを TCP 上の TLS などの信頼性のあるバ�
 - [ ] QMUX-045 (§5.1) サーバーは、max_idle_timeout(0x01)、initial_max_data(0x04)、initial_max_stream_data_bidi_local(0x05)、initial_max_stream_data_bidi_remote(0x06)、initial_max_stream_data_uni(0x07)、initial_max_streams_bidi(0x08)、initial_max_streams_uni(0x09)を、RFC 9000 §18.2 の定めどおりに受け入れて適用しなければならない。
 - [ ] QMUX-046 (§5.1) ストリームを開いたとき、サーバーは開いた時期にかかわらず、そのストリームのフロー制御の上限を対応する initial_max_stream_data_* の値で初期化しなければならない。
 - [ ] QMUX-047 (§5.1) サーバーは、トランスポートパラメーター 0x00、0x02、0x03、0x0a、0x0b、0x0c、0x0d、0x0e、0x0f、0x10 を送ってはならない。
-- [ ] QMUX-048 (§5.1) 受信したトランスポートパラメーターに 0x00、0x02、0x03、0x0a、0x0b、0x0c、0x0d、0x0e、0x0f、0x10 が含まれる場合、サーバーは TRANSPORT_PARAMETER_ERROR で接続を閉じなければならない。
-- [ ] QMUX-049 (§5.1) サーバーは、予約済みのトランスポートパラメーター(31 * N + 27)を送ってもよく、受信したときは無視しなければならない。
+- [~] QMUX-048 (§5.1) 受信したトランスポートパラメーターに 0x00、0x02、0x03、0x0a、0x0b、0x0c、0x0d、0x0e、0x0f、0x10 が含まれる場合、サーバーは TRANSPORT_PARAMETER_ERROR で接続を閉じなければならない。
+  - evidence: `tests/transport/qxtp_test.c` の `test_qxtp_forbidden_params` で、10 個の ID すべてが 0x08 になることを確かめています。本番の経路からはまだ呼ばれていません。
+- [~] QMUX-049 (§5.1) サーバーは、予約済みのトランスポートパラメーター(31 * N + 27)を送ってもよく、受信したときは無視しなければならない。
+  - evidence: `tests/transport/qxtp_test.c` の `test_qxtp_reserved_and_unknown_ignored` で、予約済みの ID 27 を無視することを確かめています。本番の経路からはまだ呼ばれていません。
 - [ ] QMUX-050 (§5.1) サーバーは、RFC 9000 の外で定義されたトランスポートパラメーターのうち、max_record_size、max_datagram_frame_size(0x20)、reset_stream_at 以外を送ってはならない。
-- [ ] QMUX-051 (§5.1) RFC 9000 の外で定義され、QMux に対応付けられていないトランスポートパラメーターを受信したとき、サーバーはエラーにせずに無視しなければならない。
-- [ ] QMUX-052 (§5.1) 使ってよいトランスポートパラメーターの値が不正な(initial_max_streams_* が 2^60 を超える、値のバイト列が長さちょうどの 1 つの可変長整数でない)場合、サーバーは TRANSPORT_PARAMETER_ERROR で接続を閉じなければならない(RFC 9000 §7.4、§4.6)。
+- [~] QMUX-051 (§5.1) RFC 9000 の外で定義され、QMux に対応付けられていないトランスポートパラメーターを受信したとき、サーバーはエラーにせずに無視しなければならない。
+  - evidence: `tests/transport/qxtp_test.c` の `test_qxtp_reserved_and_unknown_ignored` で ID 0x11 と 0x2ab2 を、`test_qxtp_many_unknown_ignored` で 40 個の未知の ID を無視することを確かめています。本番の経路からはまだ呼ばれていません。
+- [~] QMUX-052 (§5.1) 使ってよいトランスポートパラメーターの値が不正な(initial_max_streams_* が 2^60 を超える、値のバイト列が長さちょうどの 1 つの可変長整数でない)場合、サーバーは TRANSPORT_PARAMETER_ERROR で接続を閉じなければならない(RFC 9000 §7.4、§4.6)。
+  - evidence: `tests/transport/qxtp_test.c` の `test_qxtp_streams_over_2p60` と `test_qxtp_bad_varint_len` で確かめています。本番の経路からはまだ呼ばれていません。
 - [ ] QMUX-053 (§5) サーバーは、各トランスポートパラメーターを 1 回までしか送ってはならない(RFC 9000 §7.4)。
-- [ ] QMUX-054 (§5) 受信したトランスポートパラメーターの ID が重複する場合、サーバーは TRANSPORT_PARAMETER_ERROR で接続を閉じなければならない(RFC 9000 §7.4)。
-- [ ] QMUX-055 (§5.1) 使ってよいトランスポートパラメーターが送られてこなかったとき、サーバーは RFC 9000 §18.2 の既定値(0。フロー制御の上限なし、ストリームなし、アイドルタイムアウトなし)を使わなければならない。
+- [~] QMUX-054 (§5) 受信したトランスポートパラメーターの ID が重複する場合、サーバーは TRANSPORT_PARAMETER_ERROR で接続を閉じるべきである(RFC 9000 §7.4)。
+  - evidence: `tests/transport/qxtp_test.c` の `test_qxtp_duplicate_param` と `test_qxtp_duplicate_known_ext` で、QMux が扱う ID の重複を確かめています。扱わない未知の ID の重複は無視します(RFC 9000 §7.4.2)。本番の経路からはまだ呼ばれていません。
+- [~] QMUX-055 (§5.1) 使ってよいトランスポートパラメーターが送られてこなかったとき、サーバーは RFC 9000 §18.2 の既定値(0。フロー制御の上限なし、ストリームなし、アイドルタイムアウトなし)を使わなければならない。
+  - evidence: `tests/transport/qxtp_test.c` の `test_qxtp_absent_defaults` で確かめています。本番の経路からはまだ呼ばれていません。
 
 ## §5.2 max_record_size トランスポートパラメーター
 
-- [ ] QMUX-056 (§5.2) サーバーは、受信できるレコードの大きさの上限を max_record_size(ID 0x0571c59429cd0845、値はバイト数を表す可変長整数)で通知しなければならない。
-- [ ] QMUX-057 (§5.2) ピアが max_record_size を送ってこなかったとき、サーバーは 16382 を使わなければならない。
+- [~] QMUX-056 (§5.2) サーバーは、受信できるレコードの大きさの上限を max_record_size(ID 0x0571c59429cd0845、値はバイト数を表す可変長整数)で通知しなければならない。
+  - evidence: `tests/transport/qxtp_test.c` の `test_qxtp_max_record_id_on_wire` で、ID のバイト列 c5 71 c5 94 29 cd 08 45 と値 16382 を確かめています。本番の経路からはまだ呼ばれていません。
+- [~] QMUX-057 (§5.2) ピアが max_record_size を送ってこなかったとき、サーバーは 16382 を使わなければならない。
+  - evidence: `tests/transport/qxtp_test.c` の `test_qxtp_record_size_below_min` で、省略時に 16382 になることを確かめています。本番の経路からはまだ呼ばれていません。
 - [ ] QMUX-058 (§5.2) サーバーは、16382 以上の max_record_size を通知するか、通知を省かなければならない。
-- [ ] QMUX-059 (§5.2) ピアの max_record_size が 16382 未満の場合、サーバーは TRANSPORT_PARAMETER_ERROR で接続を閉じなければならない。
+- [~] QMUX-059 (§5.2) ピアの max_record_size が 16382 未満の場合、サーバーは TRANSPORT_PARAMETER_ERROR で接続を閉じなければならない。
+  - evidence: `tests/transport/qxtp_test.c` の `test_qxtp_record_size_below_min` で、16381 が 0x08、16382 が受け入れられることを確かめています。本番の経路からはまだ呼ばれていません。
 - [ ] QMUX-060 (§5.2) サーバーは、各レコードの Size をピアの max_record_size(ピアのトランスポートパラメーターを処理するまでは 16382)以下にしなければならない。
 - [ ] QMUX-061 (§5.2) 復号した Size が自分の通知した max_record_size を超える場合、サーバーは Frames をバッファーに入れる前に FRAME_ENCODING_ERROR で接続を閉じなければならない。
 - [ ] QMUX-062 (§5.2) サーバーは、QUIC バージョン 1 の接続では max_record_size を送ってはならず、受信したときは無視しなければならない。

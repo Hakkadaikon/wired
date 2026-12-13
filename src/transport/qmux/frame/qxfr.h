@@ -14,6 +14,9 @@
 /* QX_PING response (4.3), on the wire f4 8c 67 52 9e f8 c7 be. */
 #define QXFR_TYPE_PING_RESP 0x348c67529ef8c7beULL
 
+/* Either QX_PING type (4.3). */
+static inline int qxfr_is_ping(u64 t) { return t - QXFR_TYPE_PING_REQ < 2; }
+
 /* Verdict on one frame type. */
 typedef enum {
   QXFR_OK = 0,      /* permitted in QMux */
@@ -41,5 +44,15 @@ qxfr_class qxfr_type(
  * PROTOCOL_VIOLATION (0x0a); 0 for QXFR_OK; 0x07 for a value outside
  * qxfr_class. */
 u64 qxfr_error(qxfr_class k);
+
+/* Append a QX_PING frame (4.3): the request type, or the response type
+ * when response is non-zero, then seq. Returns the bytes written, or 0
+ * when out has no room or seq exceeds 2^62-1. */
+usz qxping_put(wired_obuf* out, int response, u64 seq);
+
+/* Decode a QX_PING frame at rec[*off]. Returns 1 and advances *off past
+ * it, or 0 (and *off unchanged) when the type is not QX_PING or the
+ * frame is truncated. */
+int qxping_get(wired_span rec, usz* off, int* response, u64* seq);
 
 #endif

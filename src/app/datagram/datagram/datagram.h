@@ -11,9 +11,6 @@
 #define FRAME_DATAGRAM_LEN 0x31 /* LEN bit set */
 #define DATAGRAM_LEN_BIT 0x01
 
-/* max_datagram_frame_size transport parameter (RFC 9221 3). */
-#define TP_MAX_DATAGRAM_FRAME_SIZE 0x20
-
 /** RFC 9221: a decoded DATAGRAM frame view (data borrowed in place). */
 typedef struct {
   u64       length; /* data length */

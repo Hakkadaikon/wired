@@ -34,6 +34,12 @@ static const u8 qxfr_by_kind[] = {
     [FK_DATAGRAM]             = QXFR_UNNEG_DGRAM,
     [FK_RESET_STREAM_AT]      = QXFR_UNKNOWN,
 };
+/* qxfr_by_kind and on[] are indexed by frame_classify(): a new frame_kind
+ * must get a verdict here before it can be read out of bounds. */
+_Static_assert(
+    FK_KIND_COUNT == FK_RESET_STREAM_AT + 1 &&
+        sizeof qxfr_by_kind == FK_KIND_COUNT,
+    "qxfr_by_kind needs a verdict for every frame_kind");
 
 /* Error per qxfr_class: prohibited/unknown/truncated -> FRAME_ENCODING_ERROR
  * (draft-ietf-quic-qmux-02 3.2, 4; RFC 9000 12.4); un-negotiated DATAGRAM
@@ -48,9 +54,7 @@ static const u8 qxfr_err[] = {
 };
 
 /* The QMux frames: QX_TRANSPORT_PARAMETERS (4.2) and both QX_PING (4.3). */
-static int qxfr_is_qmux(u64 t) {
-  return t == QXFR_TYPE_TP || t - QXFR_TYPE_PING_REQ < 2;
-}
+static int qxfr_is_qmux(u64 t) { return t == QXFR_TYPE_TP || qxfr_is_ping(t); }
 
 static qxfr_class qxfr_kind_class(frame_kind k, const qxfr_ext* e) {
   const int on[FK_RESET_STREAM_AT + 1] = {

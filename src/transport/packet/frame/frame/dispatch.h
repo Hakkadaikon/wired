@@ -31,7 +31,9 @@ typedef enum {
   FK_CONNECTION_CLOSE,
   FK_HANDSHAKE_DONE,
   FK_DATAGRAM,
-  FK_RESET_STREAM_AT
+  FK_RESET_STREAM_AT,
+  /* Number of kinds; tables sized by FK_RESET_STREAM_AT + 1 assert it. */
+  FK_KIND_COUNT
 } frame_kind;
 
 /* Classify a frame type value into its kind. */

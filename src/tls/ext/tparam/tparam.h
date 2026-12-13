@@ -34,12 +34,10 @@
 #define TP_RESET_STREAM_AT 0x1d
 /* max_datagram_frame_size (RFC 9221 3): the max DATAGRAM frame size this
  * endpoint will accept; 0 or absent means DATAGRAM frames are not supported,
- * RECOMMENDED value when supported is 65535. Encode/decode is just the
- * generic single-varint form below (tparam_put_int/get_int); any size
- * enforcement is a different domain's job. Defined in
- * app/datagram/datagram/datagram.h (TP_MAX_DATAGRAM_FRAME_SIZE) since
- * that domain owns the DATAGRAM frame codec this parameter gates -- not
- * redefined here to avoid a duplicate macro. */
+ * RECOMMENDED value when supported is 65535. Encoded with the generic
+ * single-varint form below (tparam_put_int/get_int); any size enforcement is
+ * a different domain's job. */
+#define TP_MAX_DATAGRAM_FRAME_SIZE 0x20
 
 /* Encode one integer-valued parameter (id, varint value) into out->p (out->cap
  * bytes). Returns bytes written, or 0 if it does not fit / value out of range.
