@@ -275,6 +275,20 @@ timeout のパブリッシャーと overlap の 2 つ目のプレフィックス
 | シャットダウンのドレインが 200 ms のポーリング 25 回で終わる。ポーリングはデータグラムが届くたびに早く終わるので、送り続けるパブリッシャーがいると GOAWAY の 1.75 秒後に WT_CLOSE_SESSION(コード 0)で切った。2000 ms の GOAWAY Timeout は効かなかった | ドレインを `SRVRUN_DRAIN_MS`(5 秒)、WT_CLOSE_SESSION の後の待ちを `SRVRUN_WT_CLOSE_MS`(2 秒)の単調時計の期限で区切る |
 | 切り替えの PUBLISH_DONE を 0x3 で送る。moqtail は `ba39077` で 0x3(SUBSCRIPTION_ENDED)を外し、今は TRACK_ENDED を送る。moqtail の購読者は 0x3 を INTERNAL_ERROR として読んだ | 古い購読を TRACK_ENDED で終える |
 
+#### SSTS(2026-12-13)
+
+SSTS を送るのは moqtail のブラウザー用ライブラリだけなので、moqtail main `3c233e4` の `libs/moqtail-ts` をヘッドレスの Chrome で動かした(WebTransport、SDK は `ec27b67ba`)。パブリッシャーは上と同じ `apps/client` 2 つ(`hi` 1000 kbps、`lo` 200 kbps)。
+
+| moqtail が送ったもの | ハブの動作と moqtail の結果 | ログ |
+|---|---|---|
+| SETUP の SSTS_ALGORITHMS [0xff01, 0]。`hi`、`lo` の順に SUBSCRIBE、どちらも SWITCHING_SET_ASSIGNMENT {セット 0、アルゴリズム 0xff01、重み 1、activate 2、rank 0}。4 秒後に `hi` の REQUEST_UPDATE でセットをアルゴリズム 0 へ移す | ハブの SETUP は [0xff01, 0] を返し、2 つとも SUBSCRIBE_OK、REQUEST_UPDATE には REQUEST_OK。Group 4〜19 の 16 本はすべて `hi` に流れ、`lo` には流れなかった。ブラウザーは Object 48 個と PUBLISH_DONE 2 つ(Stream Count 16 と 0)を受けて正常に終わった | `tasks/i316-moqt/runs/ssts` |
+
+Chrome のクライアントの Connection ID は長さ 0 で、tshark 4.2.2 はサーバーの 1-RTT を復号できない。そこでブラウザーの接続は `tasks/i316-moqt/qdec.mjs` で復号した(moqtail の CLI の接続では、tshark の結果と 62 本のストリームがバイト単位で一致した)。ブラウザーのメッセージの時刻はブラウザー自身のログから取り、キャプチャーの時計に合わせた。誤差は数 ms で、いちばん近いほかのイベントからは約 100 ms 離れている。
+
+`test_moqtrun_moqtail_ssts` はこの実行を同じ方法で通し直し、3 つのセッションへのハブの出力をバイト単位で比べる。アルゴリズム 0 と 0xff01 はこの実行ではどちらも `hi` を選ぶのでワイヤーでは区別できない。そのため REQUEST_UPDATE の直前まで通し直した状態で、ネゴシエートしたアルゴリズムが 2 つあること、セット 0 のメンバーが 2 つあること、セットのアルゴリズムが更新の前は 0xff01、後は 0 であることも確かめる。0x09 の広告を消すとバイトの比較が落ち、アルゴリズムの切り替えを外すと状態の比較が落ちることを確かめた。通し直しでは、ライブのハブと同じく、パケットの合間にも 25 ms(`SRVRUN_PTO_MS`)ごとにハブを進める。0xff01 の段階が上がるのはこの刻みに依存するので、この定数を変えるとこの固定値は正しく落ちる。
+
+moqtail 自身のアルゴリズムのテストケースとの突き合わせ、`lo` が選ばれる経路、0x33 による拒否は、第三者の相手ではまだ起こしていない。
+
 moxygen は、公開されているイメージにリレーとランナー用のテストクライアントしかなく、ここで使えるクライアントがない。PREFIX_OVERLAP の読み方だけ、moxygen `69266dd` の `MoQRelay::hasOverlappingSubscription` のコードで確かめた。祖先か子孫のプレフィックスだけを重なりとする。
 
 取り直しの手順は `tasks/i316-moqt/README.md` にある。結果は [draft-22 の台帳](../features/draft-moq-transport-22.md)の MQ22-187、MQ22-188、MQ22-192、MQ22-233、MQ22-X06〜X13 の行と、[WebTransport over HTTP/3 の台帳](../features/draft-webtrans-http3.md)の WTH3-048 の行にある。

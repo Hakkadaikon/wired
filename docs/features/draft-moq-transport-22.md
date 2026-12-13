@@ -1399,7 +1399,7 @@ draft-22 では、購読者は、すでに購読している Track の範囲を�
 
 ここに挙げる項目は **draft-22 の要件ではありません。** 以下のコードポイントは、draft-22 ではどれも未割り当てです。これらは、2 つの実装が相互接続できるように moqtail(`ee9753c`)の値を使う、明示的に有効にする拡張を記述しています。上のカバレッジの行と、[機能の索引](README.md)の合計からは除いています。概要: [MoQT の Track 切り替え](moqt-track-switching.md)。
 
-どれも draft-22 のセッションに限られ、ハブが有効にしたとき(`wired_moqt_hub.switch_track`、`ssts_algs` / `ssts_alg_n`)にだけ動きます。ワイヤーの状況: コーデックは moqtail-rs の単体テストから写したバイトベクターで固定しています。SWITCH_FROM の Hard と Soft は moqtail `af2bc0d` のクライアントと動かし、ハブが送ったバイト列を `test_moqtrun_moqtail_switch` で固定しました([相互接続性の検証](../verification/interop.md) 2.9)。SSTS は第三者の実装と動かしていません。ワイヤー形式の規則(`.claude/rules/rfc-and-verification-layers.md`)により、第三者の実行を固定したテストのない項目は `[~]` のままにします。
+どれも draft-22 のセッションに限られ、ハブが有効にしたとき(`wired_moqt_hub.switch_track`、`ssts_algs` / `ssts_alg_n`)にだけ動きます。ワイヤーの状況: コーデックは moqtail-rs の単体テストから写したバイトベクターで固定しています。SWITCH_FROM の Hard と Soft は moqtail `af2bc0d` のクライアントと動かし、ハブが送ったバイト列を `test_moqtrun_moqtail_switch` で固定しました([相互接続性の検証](../verification/interop.md) 2.9)。SSTS は moqtail `3c233e4` のブラウザー用ライブラリと動かし、ハブが送ったバイト列を `test_moqtrun_moqtail_ssts` で固定しました(同 2.9)。ワイヤー形式の規則(`.claude/rules/rfc-and-verification-layers.md`)により、第三者の実行を固定したテストのない項目は `[~]` のままにします。
 
 - [x] MQ22-X01 (0x24 SWITCH_FROM, codec) コーデックは、draft-22 に限り、SUBSCRIBE と REQUEST_UPDATE(購読)の SWITCH_FROM {Request ID, Mode 0 Hard / 1 Soft, Flags 0x80 Publish Done} をデコード・エンコードしなければならない。末尾の余分なバイト、未知の Mode、ほかの Flags のビットは違反とする。
   - test: `tests/app/moqctl_switch_test.c` —
@@ -1476,6 +1476,8 @@ draft-22 では、購読者は、すでに購読している Track の範囲を�
     `test_moqtrun_ssts_refused_not_negotiated`,
     `test_moqtrun_ssts_track_in_other_set`,
     `test_moqtrun_ssts_cancel_removes_member`
+  - test: `tests/app/moqtrun_rawpeer_test.c` — `test_moqtrun_moqtail_ssts`
+  - evidence: moqtail-ts の [0xff01, 0] に対し、ハブの SETUP の 0x09 と、共通部分の 2 つのアルゴリズム、1 つのセットに入った 2 つのメンバーを確かめました。0x33 の拒否と、draft-22 より前で 0x09 を広告しないことは、第三者の相手では起こしていません。
 - [~] MQ22-X11 (SSTS per-Group decision, SS-1..SS-4) 各 Group のメンバーは、その Group が最初に届いたときに一度だけ決め、その決定は変えない。ストリームでもデータグラムでも、ちょうど 1 つのメンバーの Group を丸ごと転送する。
   - test: `tests/app/moqtrun_ssts_test.c` —
     `test_moqtrun_ssts_one_member_per_group`,
@@ -1485,6 +1487,8 @@ draft-22 では、購読者は、すでに購読している Track の範囲を�
     `test_moqtrun_ssts_one_member_reliable`, `test_moqtrun_ssts_datagram`,
     `test_moqtrun_ssts_inactive_set_forwards_nothing`
   - note: TLA+ の `SstsDecision.tla`(git には含まない)。
+  - test: `tests/app/moqtrun_rawpeer_test.c` — `test_moqtrun_moqtail_ssts`
+  - evidence: moqtail-ts の購読者に、Group 4〜19 がそれぞれ 1 つのメンバーで丸ごと届きました。この実行では `lo` が選ばれず、データグラムも通っていないので、行は `[~]` のままです。
 - [x] MQ22-206 Group の途中でセットに加わったメンバー(SUBSCRIBE または REQUEST_UPDATE)には、Track の最大の Group をすぐに決める。その Group についてすでに記録した決定があればそれを使い、なければその場で決めて記録する。これにより、信頼性のあるリングがその Group を新しいメンバーへ再送する。
   - test: `tests/app/moqtrun_ssts_test.c` —
     `test_moqtrun_ssts_mid_group_join_decides`,
@@ -1493,10 +1497,12 @@ draft-22 では、購読者は、すでに購読している Track の範囲を�
   - test: `tests/app/moqssts_test.c` — `test_moqssts`(moqtail のテストケースを移植)、例: `test_moqssts_rises_one_tier_per_five_clear_groups`、`test_moqssts_falls_one_tier_at_the_downshift_depth`、`test_moqssts_two_sets_of_the_same_rank_split_by_weight`
   - test: `tests/app/moqtrun_ssts_test.c` — `test_moqtrun_ssts_bp_upshift`,
     `test_moqtrun_ssts_bp_downshift`, `test_moqtrun_ssts_default_cap`
-  - evidence: SSTS を送るのは moqtail のブラウザーのプレイヤーだけで、ヘッドレスでは動かしていません。
-- [~] MQ22-X13 (相互接続性) moqtail(またはこれらのコードポイントを実装したほかの実装)とのサードパーティの相互接続性。
-  - test: `tests/app/moqtrun_rawpeer_test.c` — `test_moqtrun_moqtail_switch`
-  - evidence: moqtail `af2bc0d` の `apps/client` を相手に、SWITCH_FROM の Hard と Soft を動かし、ハブが送ったバイト列を固定しました([相互接続性の検証](../verification/interop.md) 2.9)。この実行で、PUBLISH_DONE の「switched」を moqtail が読む TRACK_ENDED に直しました。SSTS は動かしていません(MQ22-X12)。
+  - test: `tests/app/moqtrun_rawpeer_test.c` — `test_moqtrun_moqtail_ssts`
+  - evidence: moqtail `3c233e4` のブラウザー用ライブラリをヘッドレスの Chrome で動かし、REQUEST_UPDATE でセットのアルゴリズムが 0xff01 から 0 に変わることを確かめました([相互接続性の検証](../verification/interop.md) 2.9)。moqtail 自身のアルゴリズムのテストケースとは突き合わせていないので、行は `[~]` のままです。
+- [x] MQ22-X13 (相互接続性) moqtail(またはこれらのコードポイントを実装したほかの実装)とのサードパーティの相互接続性。
+  - test: `tests/app/moqtrun_rawpeer_test.c` — `test_moqtrun_moqtail_switch`,
+    `test_moqtrun_moqtail_ssts`
+  - evidence: moqtail `af2bc0d` の `apps/client` を相手に、SWITCH_FROM の Hard と Soft を動かし、ハブが送ったバイト列を固定しました([相互接続性の検証](../verification/interop.md) 2.9)。この実行で、PUBLISH_DONE の「switched」を moqtail が読む TRACK_ENDED に直しました。SSTS は moqtail `3c233e4` の `libs/moqtail-ts` をヘッドレスの Chrome で動かし、ハブが送ったバイト列を固定しました(2026-12-13)。
 - 未実装: PUBLISH_OK / REQUEST_OK での SWITCHING_SET_ASSIGNMENT(moqtail は許している)と、講演で述べられた切り替えの促し、GOP の拡張、遅延の予算。後の 3 つは moqtail のコードにもない。
 
 ## 未実装
