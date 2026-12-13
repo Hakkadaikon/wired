@@ -220,6 +220,8 @@
 #include "app/dns/dnsstub/dnsstub_resolvconf.c"
 #include "transport/io/socket/tcp/tcpc.c"
 #include "transport/io/socket/tcp/tcpl.c"
+#include "transport/qmux/frame/qxfr.c"
+#include "transport/qmux/rec/qxrec.c"
 #include "tls/record/tlsrec.c"
 #include "tls/record/tlsrec_keys.c"
 #include "tls/record/tlsrec_ku.c"
@@ -1495,6 +1497,8 @@
 #include "app/dnsstub_test.c"
 #include "transport/tcpc_test.c"
 #include "transport/tcpl_test.c"
+#include "transport/qxfr_test.c"
+#include "transport/qxrec_test.c"
 #include "tls/tlsrec_test.c"
 #include "tls/tlsc_test.c"
 #include "tls/tlsc_alpn_test.c"
@@ -2058,6 +2062,8 @@ int main(void) {
   test_dnsstub();
   test_tcpc();
   test_tcpl();
+  test_qxfr();
+  test_qxrec();
   test_tlsrec();
   test_tlsc();
   test_tlsc_alpn();

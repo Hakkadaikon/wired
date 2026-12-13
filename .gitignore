@@ -21,6 +21,7 @@
 /fuzz/fuzz_h1resp
 /fuzz/fuzz_nip05json
 /fuzz/fuzz_sfield
+/fuzz/fuzz_qxrec
 /fuzz/crash-*
 /fuzz/leak-*
 /fuzz/oom-*
