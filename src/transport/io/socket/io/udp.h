@@ -12,6 +12,9 @@
 #define WIRED_AF_INET 2
 /** AF_INET6 address family constant. */
 #define WIRED_AF_INET6 10
+/** EAFNOSUPPORT (Linux uapi errno-base.h): the kernel has no IPv6 at all
+ * (booted with ipv6.disable=1), so no AF_INET6 socket can be created. */
+#define WIRED_EAFNOSUPPORT 97
 /** SOCK_DGRAM socket type constant. */
 #define WIRED_SOCK_DGRAM 2
 /** SOCK_NONBLOCK socket type flag (Linux, equal to O_NONBLOCK). */

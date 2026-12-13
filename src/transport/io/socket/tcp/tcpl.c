@@ -23,10 +23,26 @@ static i64 tcpl_bind_listen(i64 fd, const sockaddr* sa, u16 family) {
   return wired_arch_listen(fd, TCPL_BACKLOG);
 }
 
+static i64 tcpl_socket_of(u16 family) {
+  return wired_arch_socket(
+      family, TCPL_SOCK_STREAM | WIRED_SOCK_NONBLOCK | TCPL_SOCK_CLOEXEC, 0);
+}
+
+/* A socket of *family; on a host without IPv6 an AF_INET6 request falls
+ * back to AF_INET, and *family says so (the bind address layout follows
+ * it), as wired_udp_socket does. */
+static i64 tcpl_socket(u16* family) {
+  i64 fd = tcpl_socket_of(*family);
+  if (fd != -WIRED_EAFNOSUPPORT || *family != WIRED_AF_INET6) {
+    return fd;
+  }
+  *family = WIRED_AF_INET;
+  return tcpl_socket_of(WIRED_AF_INET);
+}
+
 i64 tcpl_open(const sockaddr* sa, u16 family) {
   int val = 1;
-  i64 fd  = wired_arch_socket(
-      family, TCPL_SOCK_STREAM | WIRED_SOCK_NONBLOCK | TCPL_SOCK_CLOEXEC, 0);
+  i64 fd  = tcpl_socket(&family);
   i64 rc;
   if (fd < 0) {
     return fd;

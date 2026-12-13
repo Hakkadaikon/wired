@@ -1039,6 +1039,8 @@ struct wired_srvrun_env {
   /** The aux listener (wired_srvrun_opt.aux_port), 0 = none; its slot
    * share is aux_cap. */
   i64 aux_fd;
+  /** The run's TCP side (wired_srvrun_opt.qmux_port), 0 = none. */
+  struct qxsrv* qx;
   /* The fd the batch currently being served arrived on (0 = the primary
    * cfg->fd). Set around srvrun_serve_batch by the two-socket receive
    * path; single-threaded, so a plain field, not a parameter, keeps every

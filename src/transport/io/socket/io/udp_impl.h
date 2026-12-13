@@ -18,10 +18,6 @@
 /* IPV6_V6ONLY setsockopt name (Linux uapi in6.h). */
 #define WIRED_IPV6_V6ONLY 26
 
-/* EAFNOSUPPORT (Linux uapi errno-base.h): the kernel has no IPv6 at all
- * (booted with ipv6.disable=1), so no AF_INET6 socket can be created. */
-#define WIRED_EAFNOSUPPORT 97
-
 /* Kernel struct sockaddr_in size (uapi in.h): family, port, 4-byte address,
  * 8 bytes of zero padding. */
 #define WIRED_SOCKADDR_IN_LEN 16

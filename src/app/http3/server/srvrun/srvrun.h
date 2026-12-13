@@ -536,6 +536,23 @@ typedef struct {
    * is full refuses (or evicts within its share for) a new Initial, and
    * an aux connection holds at most one WebTransport session. */
   u16 aux_conns;
+  /** draft-ietf-quic-qmux-02: a TCP port served beside the UDP port (bound
+   * like it, including bind_ipv4); 0, the default, opens none. One TCP
+   * side per process and only with the poll(2) driver: the run is refused
+   * while another run's TCP side is active, with busy_poll or with xdp.
+   * So pass it to a single-env run only -- not with srvthreads (every env
+   * after the first refuses its whole run) nor srvworkers (children fail
+   * the bind). */
+  u16 qmux_port;
+  /** Bound on TCP connections still in their handshake; 0 means
+   * QXSRV_PENDING_DEFAULT, values above QXSRV_MAX_CONNS / 2 are clamped.
+   * A connection over the bound is closed at accept. */
+  u16 qmux_pending_max;
+  /** TLS handshake deadline after accept in ms; 0 means 10000. */
+  u32 qmux_hs_timeout_ms;
+  /** Deadline for the peer's first QX_TRANSPORT_PARAMETERS in ms; 0 means
+   * 10000. */
+  u32 qmux_tp_timeout_ms;
 } wired_srvrun_opt;
 
 /** Same as wired_server_run, plus opt-in polling-driver behavior. `opt` must

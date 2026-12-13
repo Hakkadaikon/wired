@@ -55,12 +55,13 @@ static void srvrun_recv_serve_single(
 }
 
 /* One socket: its own (possibly blocking) receive. Several (the
- * preferred-address and/or aux listener): each drained non-blocking. */
+ * preferred-address and/or aux listener, or a TCP side beside it): each
+ * drained non-blocking. */
 static void srvrun_recv_serve(
     const srvrun_cfg* cfg, srvrun_state* st, mmsg_buf* bufs, usz nbufs) {
   i64 fds[POLL_WAIT_MAX];
   usz n = srvrun_listen_fds(cfg, fds);
-  if (n == 1) {
+  if (srvrun_single_socket(cfg)) {
     srvrun_recv_serve_single(cfg, st, bufs, nbufs);
     return;
   }
@@ -74,6 +75,13 @@ static void srvrun_recv_serve(
 static void srvrun_app_step(const srvrun_cfg* cfg) {
   if (cfg->on_step) {
     cfg->on_step(cfg->on_step_ctx, srvrun_now_ms(cfg));
+  }
+}
+
+/* The TCP side's accepts and timers, every step. */
+static void srvrun_qx_step(const srvrun_cfg* cfg) {
+  if (cfg->env->qx) {
+    qxsrv_step(cfg->env->qx, cfg, srvrun_now_ms(cfg));
   }
 }
 
@@ -100,6 +108,7 @@ void srvrun_step(
   if (ready) {
     srvrun_recv_serve(cfg, st, bufs, nbufs);
   }
+  srvrun_qx_step(cfg);
   srvrun_app_step(cfg);
   /* RFC 9002 6.2: evaluate every slot's PTO deadlines on EVERY iteration,
    * not only on a poll timeout -- a steady inbound stream (e.g. the peer's

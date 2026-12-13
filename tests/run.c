@@ -728,6 +728,8 @@
 #include "app/http3/server/srvrun/srvrun_sess.c"
 #include "app/http3/server/srvrun/srvrun_slice.c"
 #include "app/http3/server/srvrun/srvrun_stage.c"
+#include "app/http3/server/qxsrv/qxsrv.c"
+#include "app/http3/server/qxsrv/qxsrv_poll.c"
 #include "app/http3/server/srvrun/srvrun_start.c"
 #include "app/http3/server/srvrun/srvrun_stream.c"
 #include "app/http3/server/srvrun/srvrun_io.c"
@@ -1352,6 +1354,7 @@
 #include "app/srvrun_test.c"
 #include "app/srvrun_httpx_test.c"
 #include "app/srvrun_pin_test.c"
+#include "app/qxsrv_test.c"
 #include "app/srvrun_token_test.c"
 #include "app/srvrun_close_test.c"
 #include "app/srvrun_raw_test.c"
@@ -1910,6 +1913,7 @@ int main(void) {
   test_sendsess();
   test_srvrun();
   test_srvrun_pin();
+  test_qxsrv();
   test_srvrun_token();
   test_srvrun_close();
   test_srvrun_raw();

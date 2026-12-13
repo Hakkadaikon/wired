@@ -70,17 +70,40 @@ static int srvrun_datagram_ok(
   return 0;
 }
 
-/* The id is servable (srvrun_can_serve) and datagram-capable for opt's
- * session callbacks (srvrun_datagram_ok), and the run's own copy of it, of
- * obs's paths and of opt's WebTransport list is taken (srvrun_own_config);
- * opt is read only past the first check. */
+/* qmux_port with a TCP side already running in this process (one per
+ * process: a concurrent run), or with a driver that never calls poll(2). */
+static int srvrun_qx_conflict(const wired_srvrun_opt* opt) {
+  return qxsrv_active() != 0 || opt->busy_poll || opt->xdp != 0;
+}
+
+static int srvrun_qx_ok(const wired_srvrun_opt* opt) {
+  if (!opt->qmux_port || !srvrun_qx_conflict(opt)) {
+    return 1;
+  }
+  WIRED_LOG(
+      "refusing to run: qmux_port needs the poll(2) driver and no other "
+      "TCP side in this process\n");
+  return 0;
+}
+
+/* The id is servable (srvrun_can_serve), the qmux_port settings are usable
+ * (srvrun_qx_ok) and the id is datagram-capable for opt's session
+ * callbacks (srvrun_datagram_ok); opt is read only past the first check. */
+static int srvrun_start_ok(
+    const wired_srvboot_id* id, const wired_srvrun_opt* opt) {
+  return srvrun_can_serve(id) && srvrun_qx_ok(opt) &&
+         srvrun_datagram_ok(id, opt);
+}
+
+/* srvrun_start_ok, and the run's own copy of the id, of obs's paths and of
+ * opt's WebTransport list is taken (srvrun_own_config). */
 static int srvrun_start_config(
     wired_srvrun_env*       env,
     wired_srvboot_id**      id,
     wired_srvrun_obs*       obs,
     const char**            wt,
     const wired_srvrun_opt* opt) {
-  if (!srvrun_can_serve(*id) || !srvrun_datagram_ok(*id, opt)) {
+  if (!srvrun_start_ok(*id, opt)) {
     return 0;
   }
   *wt = opt->wt_protocols;
@@ -112,6 +135,14 @@ static void srvrun_close_fd(i64* fd) {
   }
 }
 
+/* Stop the run's TCP side, so its port is free for a later run. */
+static void srvrun_qx_close(wired_srvrun_env* env) {
+  if (env->qx) {
+    qxsrv_stop(env->qx);
+    env->qx = 0;
+  }
+}
+
 /* Close the run's sockets once its loop returns: they are SO_REUSEPORT, so
  * one left open after shutdown would keep taking a share of the port's
  * packets from a later run on the same port, and nobody reads it. A
@@ -125,6 +156,7 @@ void srvrun_close_listen(srvrun_cfg* cfg) {
   }
   srvrun_close_fd(&cfg->env->pref_fd);
   srvrun_close_fd(&cfg->env->aux_fd);
+  srvrun_qx_close(cfg->env);
 }
 
 /* The preferred-address and aux sockets beside cfg->fd; 0, every socket
@@ -139,9 +171,24 @@ static int srvrun_listen_rest(
   return 0;
 }
 
+/* The TCP listener when qmux_port is set; 0, every socket closed, when
+ * its bind fails. */
+static int srvrun_qx_listen(srvrun_cfg* cfg, const wired_srvrun_opt* opt) {
+  if (!opt->qmux_port) {
+    return 1;
+  }
+  cfg->env->qx = qxsrv_start(cfg, opt);
+  if (cfg->env->qx) {
+    return 1;
+  }
+  srvrun_close_listen(cfg);
+  return 0;
+}
+
 static int srvrun_listen_all(
     srvrun_cfg* cfg, wired_srvboot_id* id, const wired_srvrun_opt* opt) {
-  return cfg->fd >= 0 && srvrun_listen_rest(cfg, id, opt);
+  return cfg->fd >= 0 && srvrun_listen_rest(cfg, id, opt) &&
+         srvrun_qx_listen(cfg, opt);
 }
 
 /* Build the self-signed certificate once; a cert_seed outside [1, n-1]
@@ -203,7 +250,7 @@ int wired_server_run(
     wired_srvrun_handler h,
     wired_srvrun_obs     obs) {
   static const wired_srvrun_opt default_opt = {
-      0, 0, 0, 0, 0, 0, 0, 0, -1, 0, 0, -1, 0, 0, 0, 0,   0, 0, 0,
-      0, 0, 0, 0, 0, 0, 0, 0, 0,  0, 0, 0,  0, 0, 0, {0}, 0, 0, 0};
+      0, 0, 0, 0, 0, 0, 0, 0, -1, 0, 0, -1, 0, 0,   0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0, 0,  0, 0, 0,  0, {0}, 0, 0, 0, 0, 0, 0, 0};
   return wired_server_run_opt(port, id, h, obs, &default_opt);
 }

@@ -1,6 +1,7 @@
 #ifndef APP_HTTP3_SERVER_SRVRUN_SRVRUN_IMPL_H
 #define APP_HTTP3_SERVER_SRVRUN_SRVRUN_IMPL_H
 
+#include "app/http3/server/qxsrv/qxsrv.h"
 #include "app/http3/server/srvrun/srvrun_impl_protos4.h"
 #include "app/http3/server/srvrun/srvrun_impl_token.h"
 #include "app/http3/server/srvrun/srvrun_impl_wtflow.h"
@@ -141,6 +142,7 @@ int  srvrun_pto_due(const srvrun_cfg* cfg, wired_srvrun_env* env);
 void srvrun_polling_ptos(const srvrun_cfg* cfg, srvrun_state* st);
 int  srvrun_may_block_unbounded(const srvrun_cfg* cfg, srvrun_state* st);
 int  srvrun_recv_blocks_unbounded(const srvrun_cfg* cfg, srvrun_state* st);
+int  srvrun_single_socket(const srvrun_cfg* cfg);
 int  srvrun_wait_input(const srvrun_cfg* cfg, srvrun_state* st);
 i64  srvrun_recv(const srvrun_cfg* cfg, mmsg_buf* bufs, usz nbufs);
 void srvrun_step(
