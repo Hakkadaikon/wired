@@ -62,8 +62,10 @@ typedef enum {
   QXSRV_DRAIN
 } qxsrv_phase;
 
-/** A payload above QXSRV_OP_MAX, held until written: live while off < len
- * or its last byte (end) is still in the ring. views: ptr=caller */
+/** A payload above QXSRV_OP_MAX (the caller's), or one above the
+ * stream's credit (copied into the slot's stage), held until written:
+ * live while off < len or its last byte (end) is still in the ring.
+ * views: ptr=caller|own */
 typedef struct {
   const u8* ptr;
   usz       len;
@@ -94,11 +96,16 @@ typedef struct qxsrv_conn {
   u64 tx_total;
   u64 tx_sent;
   /** Ring bytes promised to a control op still open. */
-  usz              tx_resv;
-  u64              rec_end[QXSRV_REC_ENDS];
-  usz              rec_head;
-  usz              rec_n;
-  qxsrv_view       views[QXCONN_MAX_STREAMS];
+  usz        tx_resv;
+  u64        rec_end[QXSRV_REC_ENDS];
+  usz        rec_head;
+  usz        rec_n;
+  qxsrv_view views[QXCONN_MAX_STREAMS];
+  /** Staging for one copied payload above its stream's credit, drained
+   * as a view: a peer whose stream window is under QXSRV_OP_MAX never
+   * raises it for data it never got, so an all-or-nothing copy would be
+   * refused forever. One per slot; busy refuses (the caller retries). */
+  u8               stage[QXSRV_OP_MAX];
   wired_wt_session sess;
   tlss             tls;
   qxrec_rx         rec;
@@ -170,11 +177,15 @@ int qxsrv_owns(const wired_wt_session* s, u32 gen);
  * was reused). */
 qxsrv_conn* qxsrv_conn_of(wired_wt_session* s, u32 gen);
 
-/* Send data (and FIN) on sid: up to QXSRV_OP_MAX bytes are copied now, a
- * larger payload is held as a view the caller keeps alive while
- * qxsrv_stream_pending is 1. Returns 1 accepted, 0 refused (busy with a
- * held view, not open, no credit or no ring room: retry later). */
+/* Send data (and FIN) on sid: up to QXSRV_OP_MAX bytes are copied now,
+ * into the ring when credit and room allow, else into the slot's stage
+ * and drained like a view; a larger payload is held as a view the caller
+ * keeps alive while qxsrv_stream_pending is 1. Returns 1 accepted, 0
+ * refused (busy with a held view or the stage, not open: retry later). */
 int qxsrv_send(qxsrv_conn* c, u64 sid, wired_span data, int fin);
+
+/* 1 when a send of n bytes on a newly opened stream will be accepted. */
+int qxsrv_send_room(const qxsrv_conn* c, usz n);
 
 /* 1 while sid holds a view with unwritten bytes, or its last byte is
  * still in the ring; 0 after that. */
@@ -192,5 +203,43 @@ void qxsrv_shutdown(qxsrv* q, u64 now_ms);
 
 /* 1 when q is 0 or has no slot left. */
 int qxsrv_drained(const qxsrv* q);
+
+/* The wired_server_wt_* ops on a QMux session (qxsrv_wt.c): srvrun's
+ * public functions call these when qxsrv_wt_owns(s). Results follow the
+ * raw-QUIC path's, a refusal (-1 or 0) being retried by the caller. */
+
+/* 1 when s is an established session of a live qxsrv slot. A raw pointer
+ * carries no generation of its own: s's gen is used, so a stale pointer
+ * is caught only once its slot is freed; wired_wt_ref_get refuses one to
+ * a reused slot. */
+int qxsrv_wt_owns(wired_wt_session* s);
+
+/* Open a stream and send p (and FIN when fin): its id, or -1. */
+i64 qxsrv_wt_open(wired_wt_session* s, int bidi, wired_span p, int fin);
+
+/* qxsrv_send: 1 taken, -1 refused (busy). */
+int qxsrv_wt_send(wired_wt_session* s, u64 sid, wired_span p, int fin);
+
+/* qxsrv_send on a stream the peer opened: 1 taken, 0 refused. */
+int qxsrv_wt_reply(wired_wt_session* s, u64 sid, wired_span p, int fin);
+
+/* FIN after sid's data (a held view still moving takes it): 1, or -1. */
+int qxsrv_wt_fin(wired_wt_session* s, u64 sid);
+
+/* RESET_STREAM / STOP_SENDING with code mapped as on raw QUIC: 1, or 0. */
+int qxsrv_wt_reset(wired_wt_session* s, u64 sid, u32 code);
+int qxsrv_wt_stop(wired_wt_session* s, u64 sid, u32 code);
+
+/* Hold or release sid's receive credit: 1, or -1 for an unknown stream. */
+int qxsrv_wt_hold(wired_wt_session* s, u64 sid, int hold);
+
+/* One DATAGRAM, written now (no priority queue): 1, or 0. */
+int qxsrv_wt_dgram(wired_wt_session* s, wired_span p);
+
+/* qxsrv_close: 1, or 0. */
+int qxsrv_wt_close(wired_wt_session* s, u32 code, wired_span reason);
+
+/* qxsrv_stream_pending. */
+int qxsrv_wt_inflight(wired_wt_session* s, u64 sid);
 
 #endif

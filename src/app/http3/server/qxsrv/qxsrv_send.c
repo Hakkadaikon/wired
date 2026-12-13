@@ -1,9 +1,9 @@
 #include "app/http3/server/qxsrv/qxsrv_impl.h"
 
-/* Stream sends over a QMux slot (draft-ietf-quic-qmux-02 4.1): copied up
- * to QXSRV_OP_MAX, larger payloads held as views and moved each step. */
+/* Held views over a QMux slot (draft-ietf-quic-qmux-02 4.1): moved into
+ * the ring each step as credit and room allow (entry: qxsrv_stage.c). */
 
-static int qxsrv_view_live(const qxsrv_conn* c, const qxsrv_view* v) {
+int qxsrv_view_live(const qxsrv_conn* c, const qxsrv_view* v) {
   return v->off < v->len || c->tx_sent < v->end;
 }
 
@@ -20,7 +20,7 @@ int qxsrv_stream_pending(const qxsrv_conn* c, u64 sid) {
   return 0;
 }
 
-static usz qxsrv_view_free(const qxsrv_conn* c) {
+usz qxsrv_view_free(const qxsrv_conn* c) {
   for (usz i = 0; i < QXCONN_MAX_STREAMS; i++) {
     if (!qxsrv_view_live(c, &c->views[i])) {
       return i;
@@ -30,7 +30,7 @@ static usz qxsrv_view_free(const qxsrv_conn* c) {
 }
 
 /* All or nothing; a refusal for credit may still write DATA_BLOCKED. */
-static int qxsrv_copy(qxsrv_conn* c, u64 sid, wired_span d, int fin) {
+int qxsrv_copy(qxsrv_conn* c, u64 sid, wired_span d, int fin) {
   wired_obuf o  = qxsrv_pt(c);
   int        ok = qxconn_send(&c->qx, sid, d, fin, &o);
   qxsrv_pt_end(c, &o);
@@ -42,25 +42,13 @@ static int qxsrv_hold_ok(qxsrv_conn* c, usz i, u64 sid) {
   return i < QXCONN_MAX_STREAMS && qxsrv_copy(c, sid, wired_span_of(0, 0), 0);
 }
 
-static int qxsrv_hold(qxsrv_conn* c, u64 sid, wired_span d, int fin) {
+int qxsrv_hold(qxsrv_conn* c, u64 sid, wired_span d, int fin) {
   usz i = qxsrv_view_free(c);
   if (!qxsrv_hold_ok(c, i, sid)) {
     return 0;
   }
   c->views[i] = (qxsrv_view){.ptr = d.p, .len = d.n, .sid = sid, .fin = fin};
   return 1;
-}
-
-static int qxsrv_busy(const qxsrv_conn* c, u64 sid) {
-  return c->phase != QXSRV_QMUX || qxsrv_stream_pending(c, sid);
-}
-
-int qxsrv_send(qxsrv_conn* c, u64 sid, wired_span data, int fin) {
-  if (qxsrv_busy(c, sid)) {
-    return 0;
-  }
-  return data.n > QXSRV_OP_MAX ? qxsrv_hold(c, sid, data, fin)
-                               : qxsrv_copy(c, sid, data, fin);
 }
 
 /* Staging room for payload: a STREAM header and Size (21 B) per QXREC_MAX

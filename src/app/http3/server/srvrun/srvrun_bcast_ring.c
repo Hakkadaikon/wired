@@ -44,7 +44,7 @@ static void srvrun_wt_close_record_message(
   c->wt_close_msg_len[sidx] = n;
 }
 
-int wired_server_wt_drain_session(wired_wt_session* s) {
+static int srvrun_wt_drain_session_quic(wired_wt_session* s) {
   srvrun_conn* c    = srvrun_session_conn(s);
   int          sidx = srvrun_wt_session_slot_or_absent(c, s);
   /* draft-ietf-moq-transport-19 3.6: raw QUIC has no WT_DRAIN_SESSION */
@@ -53,6 +53,12 @@ int wired_server_wt_drain_session(wired_wt_session* s) {
   }
   c->wt_drain_pending[sidx] = 1;
   return 1;
+}
+
+/* QMux has no WT_DRAIN_SESSION: success with the session left open, MoQT
+ * GOAWAY being the app's drain signal. */
+int wired_server_wt_drain_session(wired_wt_session* s) {
+  return qxsrv_wt_owns(s) || srvrun_wt_drain_session_quic(s);
 }
 
 /* Client-opened WT stream slots in use on c, 0 for a connection that is
@@ -76,12 +82,17 @@ int wired_server_wt_occupancy(wired_wt_occupancy* out) {
   return 1;
 }
 
-int wired_server_session_is_raw(wired_wt_session* s) {
+static int srvrun_session_is_raw_quic(wired_wt_session* s) {
   srvrun_conn* c = srvrun_session_conn(s);
   return c && srvrun_conn_is_raw(c);
 }
 
-int wired_server_wt_close_session(
+/* A moqt-NNqx session over QMux is raw: no WT signal, no capsules. */
+int wired_server_session_is_raw(wired_wt_session* s) {
+  return qxsrv_wt_owns(s) || srvrun_session_is_raw_quic(s);
+}
+
+static int srvrun_wt_close_session_quic(
     wired_wt_session* s, u32 app_error_code, wired_span message) {
   srvrun_conn* c    = srvrun_session_conn(s);
   int          sidx = srvrun_wt_session_slot_or_absent(c, s);
@@ -92,4 +103,11 @@ int wired_server_wt_close_session(
   srvrun_wt_close_record_message(c, sidx, message);
   c->wt_close_pending[sidx] = 1;
   return 1;
+}
+
+int wired_server_wt_close_session(
+    wired_wt_session* s, u32 app_error_code, wired_span message) {
+  return qxsrv_wt_owns(s)
+             ? qxsrv_wt_close(s, app_error_code, message)
+             : srvrun_wt_close_session_quic(s, app_error_code, message);
 }

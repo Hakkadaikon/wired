@@ -5,6 +5,8 @@
  * moqtrun_test.c, and the moqrawio recorder backend of moqraw_test.c, in
  * the same unity TU. */
 
+#include "moqt_setup_fixture.h"
+
 static wired_moqt_hub mtraw_hub;
 
 /* A fresh hub with SESS_A joined over raw QUIC under ALPN alpn. */

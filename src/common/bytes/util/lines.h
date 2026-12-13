@@ -61,4 +61,20 @@ static inline wired_span bytes_next_line(wired_span s, usz* off) {
   return wired_span_of(s.p + b, e - b);
 }
 
+/**
+ * Bytes of the space-delimited token at the start of a NUL-terminated
+ * list such as "moqt-22qx moqt-19qx" (the ALPN lists of the run's
+ * configuration).
+ *
+ * @param p the token start, inside a NUL-terminated string
+ * @return bytes before the next space or the terminator
+ */
+static inline usz cstr_tok_len(const char* p) {
+  usz n = 0;
+  while (p[n] != ' ' && p[n] != 0) {
+    n++;
+  }
+  return n;
+}
+
 #endif

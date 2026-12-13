@@ -191,6 +191,8 @@ typedef struct {
   int        cause;
   u64        code;
   int        fins;
+  int        dgrams;   /* DATAGRAMs received */
+  u64        last_sid; /* stream of the last data received */
   usz        got_n;
   u8         app[TLSC_RX_CAP];
   u8         pt[QXSRVT_PT_MAX];
@@ -201,7 +203,8 @@ typedef struct {
 static qxsrvt_client qxsrvt_cl;
 
 static void qxsrvt_cl_stream(void* ctx, u64 sid, wired_span d, int fin) {
-  (void)ctx, (void)sid;
+  (void)ctx;
+  qxsrvt_cl.last_sid = sid;
   if (qxsrvt_cl.got_n + d.n <= QXSRVT_GOT_MAX) {
     bytes_memcpy(qxsrvt_cl.got + qxsrvt_cl.got_n, d.p, d.n);
     qxsrvt_cl.got_n += d.n;
@@ -213,7 +216,10 @@ static void qxsrvt_cl_code(void* ctx, u64 sid, u64 code) {
   (void)ctx, (void)sid, (void)code;
 }
 
-static void qxsrvt_cl_dgram(void* ctx, wired_span d) { (void)ctx, (void)d; }
+static void qxsrvt_cl_dgram(void* ctx, wired_span d) {
+  (void)ctx, (void)d;
+  qxsrvt_cl.dgrams++;
+}
 
 static void qxsrvt_cl_ready(void* ctx) {
   (void)ctx;

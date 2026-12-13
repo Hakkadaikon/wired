@@ -22,7 +22,7 @@ static salpn_choice salpn_raw_first_offered(
     const u8* m, usz len, const char* raw_list, wired_span* tok) {
   const char* p = salpn_raw_str(raw_list);
   while (*p) {
-    wired_span nm = wired_span_of((const u8*)p, salpn_raw_tok_len(p));
+    wired_span nm = wired_span_of((const u8*)p, cstr_tok_len(p));
     if (salpn_raw_offered(m, len, nm)) { /* an empty nm never matches */
       *tok = nm;
       return SALPN_RAW;

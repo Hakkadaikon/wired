@@ -1,4 +1,5 @@
 #include "app/http3/server/qxsrv/qxsrv_impl.h"
+#include "common/bytes/util/lines.h"
 #include "tls/ext/stp/server_tp.h"
 
 /* ALPN routing and the MoQT-over-QMux configuration (draft-ietf-quic-qmux-02
@@ -20,6 +21,20 @@ int qxsrv_alpn_native(wired_span alpn, wired_span* native) {
   *native = wired_span_of(alpn.p, ok ? alpn.n - 2 : 0);
   return ok;
 }
+
+static int qxsrv_alpns_each(const char* p) {
+  int ok = 1;
+  while (*p) {
+    usz n = cstr_tok_len(p);
+    ok &= n == 0 || qxsrv_moqt_qx(wired_span_of((const u8*)p, n));
+    p += n + (p[n] == ' ');
+  }
+  return ok;
+}
+
+/* Any other listed id would complete TLS and then be dropped with no
+ * alert (qxsrv_qmux_start), so the list is refused up front. */
+int qxsrv_alpns_ok(const char* list) { return !list || qxsrv_alpns_each(list); }
 
 int qxsrv_routes_qmux(const qxsrv_conn* c) {
   wired_span native;

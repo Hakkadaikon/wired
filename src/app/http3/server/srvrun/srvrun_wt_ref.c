@@ -12,11 +12,18 @@ wired_wt_ref wired_wt_ref_of(wired_wt_session* s) {
   return (wired_wt_ref){s, s->gen};
 }
 
-/* s is open on a live connection of the caller's own env; *cur_gen is its
+/* An established QMux session of the TCP side the caller's env runs
+ * (qxsrv is process-wide; env->qx says whether this env owns it). */
+static int srvrun_wt_qx_owned(wired_wt_session* s) {
+  return srvrun_caller_env()->qx && qxsrv_wt_owns(s);
+}
+
+/* s is open on a live connection of the caller's own env, or is an
+ * established QMux session of its TCP side; *cur_gen is its
  * generation then (srvrun_wt_ref_resolves reads it only when owned). */
 static int srvrun_wt_owned(const void* s, u32* cur_gen) {
-  const wired_wt_session* session = s;
-  if (!srvrun_session_conn((wired_wt_session*)session)) {
+  wired_wt_session* session = (wired_wt_session*)s;
+  if (!srvrun_wt_qx_owned(session) && !srvrun_session_conn(session)) {
     return 0;
   }
   *cur_gen = session->gen;

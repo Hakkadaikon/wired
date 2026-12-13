@@ -71,8 +71,8 @@ flowchart TD
 
 ## 5. 仕様ごとのカバレッジ
 
-**合計: 2900/2942 件の要件を確認済み(98.6%)。内訳は直接テスト 2591 件、
-間接 309 件、未テスト 42 件。**
+**合計: 2911/2962 件の要件を確認済み(98.3%)。内訳は直接テスト 2591 件、
+間接 320 件、未テスト 51 件。**
 
 
 ### 5.1 QUIC のコア
@@ -188,6 +188,7 @@ flowchart TD
 
 | 仕様 | 確認済み | テスト済み | 間接 | 未テスト |
 |---|---|---|---|---|
-| [draft-ietf-quic-qmux-02: QMux](draft-ietf-quic-qmux.md) | 82/124 | 0 | 82 | 42 |
+| [draft-ietf-quic-qmux-02: QMux](draft-ietf-quic-qmux.md) | 83/124 | 0 | 83 | 41 |
+| [draft-nandakumar-moq-qmux-moqt-00: QMux 上の MoQT](draft-nandakumar-moq-qmux-moqt.md) | 10/20 | 0 | 10 | 10 |
 
 意図的な制限、仕様からの逸脱、容量の制限は [既知の制限](../security/limitations/README.md) にまとめている。

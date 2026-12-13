@@ -46,11 +46,13 @@ i64 srvrun_wt_open_uni_common(
 }
 
 i64 wired_server_wt_open_uni(wired_wt_session* s, wired_span payload) {
-  return srvrun_wt_open_uni_common(s, payload, 0);
+  return qxsrv_wt_owns(s) ? qxsrv_wt_open(s, 0, payload, 1)
+                          : srvrun_wt_open_uni_common(s, payload, 0);
 }
 
 i64 wired_server_wt_open_uni_stream(wired_wt_session* s, wired_span payload) {
-  return srvrun_wt_open_uni_common(s, payload, 1);
+  return qxsrv_wt_owns(s) ? qxsrv_wt_open(s, 0, payload, 0)
+                          : srvrun_wt_open_uni_common(s, payload, 1);
 }
 
 /* RFC 9000 2.1 / draft-ietf-webtrans-http3-15 4.3: pre-register id's receive
@@ -111,11 +113,13 @@ static i64 srvrun_wt_open_bidi_common(
 }
 
 i64 wired_server_wt_open_bidi(wired_wt_session* s, wired_span payload) {
-  return srvrun_wt_open_bidi_common(s, payload, 0);
+  return qxsrv_wt_owns(s) ? qxsrv_wt_open(s, 1, payload, 1)
+                          : srvrun_wt_open_bidi_common(s, payload, 0);
 }
 
 i64 wired_server_wt_open_bidi_stream(wired_wt_session* s, wired_span payload) {
-  return srvrun_wt_open_bidi_common(s, payload, 1);
+  return qxsrv_wt_owns(s) ? qxsrv_wt_open(s, 1, payload, 0)
+                          : srvrun_wt_open_bidi_common(s, payload, 1);
 }
 
 /* draft-ietf-webtrans-http3-15 SS5.4 (WTH3-061): same WT_MAX_DATA gate as

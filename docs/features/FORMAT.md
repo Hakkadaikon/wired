@@ -71,6 +71,7 @@
 | draft-ietf-moq-transport-19 | `MOQT` |
 | draft-jennings-moq-uri | `MQURI` |
 | draft-ietf-quic-qmux | `QMUX` |
+| draft-nandakumar-moq-qmux-moqt | `MQQX` |
 
 ### 2.2 EARS の書き方
 

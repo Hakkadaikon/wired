@@ -556,7 +556,8 @@ typedef struct {
   /** Space-separated TLS ALPN ids the TCP side selects, in server order,
    * e.g. from wired_moqt_qx_alpns; 0 refuses every connection (alert 120,
    * no_application_protocol). Each moqt-NNqx id reaches raw_on_session
-   * as moqt-NN (draft-ietf-quic-qmux-02 8.1). */
+   * as moqt-NN (draft-ietf-quic-qmux-02 8.1); any other id fails the
+   * start. */
   const char* qmux_alpns;
 } wired_srvrun_opt;
 

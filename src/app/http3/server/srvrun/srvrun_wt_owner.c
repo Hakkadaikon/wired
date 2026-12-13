@@ -132,12 +132,16 @@ static int srvrun_wt_stream_reply_common(
 
 int wired_server_wt_stream_reply(
     wired_wt_session* s, u64 stream_id, wired_span payload) {
-  return srvrun_wt_stream_reply_common(s, stream_id, payload, 0);
+  return qxsrv_wt_owns(s)
+             ? qxsrv_wt_reply(s, stream_id, payload, 1)
+             : srvrun_wt_stream_reply_common(s, stream_id, payload, 0);
 }
 
 int wired_server_wt_stream_reply_open(
     wired_wt_session* s, u64 stream_id, wired_span payload) {
-  return srvrun_wt_stream_reply_common(s, stream_id, payload, 1);
+  return qxsrv_wt_owns(s)
+             ? qxsrv_wt_reply(s, stream_id, payload, 0)
+             : srvrun_wt_stream_reply_common(s, stream_id, payload, 1);
 }
 
 /* 1 iff w names a claimed slot still open for appending. */

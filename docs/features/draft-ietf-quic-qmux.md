@@ -12,11 +12,12 @@ QMux は QUIC のフレームを TCP 上の TLS などの信頼性のあるバ�
 - `[~]`: 間接的に確認(専用のテストはなく、evidence 行で確かめ方を説明)
 - `[ ]`: まだどのテストでも確認していない
 
-**カバレッジ: テスト済み 0/124、間接 82、未テスト 42。**
+**カバレッジ: テスト済み 0/124、間接 83、未テスト 41。**
 
 ## §1, §3 プロトコルの形と下位のトランスポート
 
-- [ ] QMUX-001 (§1) サーバーは、RFC 9000 §2.4 のストリームの操作と §5.3 の接続の操作をアプリケーションに提供しなければならない。
+- [~] QMUX-001 (§1) サーバーは、RFC 9000 §2.4 のストリームの操作と §5.3 の接続の操作をアプリケーションに提供しなければならない。
+  - evidence: `tests/app/qxsrv_moq_test.c` の `test_qxsrv_wt_routed_ops`、`test_qxsrv_wt_dispatch_owned`、`test_qxsrv_moq_close_maps_to_0x1d` で、QUIC と同じ wired_server_wt_* の呼び出し(ストリームを開く、送る、FIN、データグラム、接続を閉じる)が QMux のセッションに届くことを確かめています。第三者の実装との突き合わせ(Task 21-23)はまだです。
 - [ ] QMUX-002 (§3.1) サーバーは、順序が保たれ信頼性のある双方向のバイトストリーム(ここでは TCP 上の TLS 1.3)の上でだけ QMux を動かさなければならない。
 - [~] QMUX-003 (§3) サーバーは、QMux レコードを個別に暗号化せず、TLS のレコード層に application_data として渡さなければならない。
   - evidence: `tests/app/qxsrv_conn_test.c` の各テスト(`test_qxsrv_conn_echo_stream` など)で、qxconn のレコードを tlss_seal で application_data のレコードに入れ、tlsc と qxconn のクライアントが読み取れることを確かめています。wired_srvrun_opt.qmux_alpns を設定した srvrun からこの経路に届きますが、第三者の実装との突き合わせ(Task 21-23)はまだです。
@@ -190,7 +191,7 @@ QMux は QUIC のフレームを TCP 上の TLS などの信頼性のあるバ�
 - [~] QMUX-086 (§8.1) QMux の TLS クライアントは ALPN の識別子を提示しなければならず、サーバーはその中から 1 つを選ばなければならない。
   - evidence: サーバーが選ぶ側を、`tests/app/qxsrv_route_test.c` の `test_qxsrv_route_native_alpn` で確かめています。サーバーは wired_srvrun_opt.qmux_alpns の中から 1 つを選びます。第三者の実装との突き合わせ(Task 21-23)はまだです。
 - [~] QMUX-087 (§8.1) サーバーは、アプリケーションが TLS 上の QMux 用に登録した ALPN の識別子(moqt-NNqx、h3qx-02)だけを選ばなければならない。
-  - evidence: tlss が選ぶのは wired_srvrun_opt.qmux_alpns の識別子だけで、MoQT 用の一覧は wired_moqt_qx_alpns が作ります。`tests/app/qxsrv_route_test.c` の `test_qxsrv_qx_alpns_list` で一覧が moqt-23qx moqt-22qx moqt-19qx moqt-18qx であることを確かめています。h3qx-02 はまだ扱いません。
+  - evidence: tlss が選ぶのは wired_srvrun_opt.qmux_alpns の識別子だけで、MoQT 用の一覧は wired_moqt_qx_alpns が作ります。`tests/app/qxsrv_route_test.c` の `test_qxsrv_qx_alpns_list` で一覧が moqt-23qx moqt-22qx moqt-19qx moqt-18qx であることを確かめています。`tests/app/qxsrv_moq_test.c` の `test_qxsrv_start_rejects_non_qmux_alpn` で、moqt-NNqx 以外の識別子を含む qmux_alpns では TCP の側が起動しないことを確かめています。h3qx-02 はまだ扱いません。
 - [~] QMUX-088 (§8.1) サーバーは、アプリケーションごとに、TLS 上の QMux の ALPN 識別子の集合と QUIC の ALPN 識別子の集合が重ならないようにしなければならない(MoQT は QUIC で moqt-22、TLS 上の QMux で moqt-22qx。HTTP/3 は h3 と h3qx-02)。
   - evidence: MoQT の QUIC 用の一覧(wired_moqt_wt_protocols、moqt-NN)と TLS 上の QMux 用の一覧(wired_moqt_qx_alpns、moqt-NNqx)を同じ表から作るため、重なりません。`tests/app/qxsrv_route_test.c` の `test_qxsrv_qx_alpns_list` で後者の全体を確かめています。
 - [~] QMUX-089 (§8.1) クライアントがサーバーの対応する ALPN を 1 つも提示しない場合、サーバーは致命的なアラート no_application_protocol(120)でハンドシェイクを中断しなければならない(RFC 7301 §3.2)。

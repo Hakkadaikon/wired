@@ -5,6 +5,7 @@
 #include "app/moqt/ver/moqver.h"
 #include "common/bytes/util/ct.h"
 #include "moqt_golden.h"
+#include "moqt_setup_fixture.h"
 #include "test.h"
 
 /* draft-ietf-moq-transport-19 hub relay: wires the six MOQT domains
@@ -760,19 +761,6 @@ static void test_moqtrun_on_session_stores_negotiated_ver(void) {
 
 /* ============ 1b. control-stream pair (draft-19 3.3 / 10.4) ============ */
 
-/* Raw client SETUP envelope: Type 0x2F00 (draft-19 1.4.1 varint: 2-byte,
- * AF 00) + 16-bit Length + Setup Options bytes. */
-static usz mtctl_setup_msg(u8* buf, const u8* opts, usz opts_len) {
-  buf[0] = 0xAF;
-  buf[1] = 0x00;
-  buf[2] = (u8)(opts_len >> 8);
-  buf[3] = (u8)opts_len;
-  for (usz i = 0; i < opts_len; i++) {
-    buf[4 + i] = opts[i];
-  }
-  return 4 + opts_len;
-}
-
 /* draft-19 3.3 leniency: a SETUP written back on the hub's legacy bidi
  * control stream is the client's SETUP -- no REQUEST_ERROR goes back, no
  * close, and the session establishes. */
@@ -791,15 +779,6 @@ static void test_moqtrun_setup_on_hub_bidi_accepted(void) {
   CHECK(moqtrun_test_count_kind(11) == 0); /* no close */
   CHECK(moqsess_established(&hub->peers[0].sess));
 }
-
-/* Client uni control stream (draft-19 3.4): the Stream Type varint IS
- * the SETUP message's own Type field (0x2F00), not a separate one --
- * same one-varint-does-both shape as FETCH_HEADER (11.4.4). */
-static usz mtctl_uni_ctl(u8* buf, const u8* opts, usz opts_len) {
-  return mtctl_setup_msg(buf, opts, opts_len);
-}
-
-static wired_span mtctl_span(const u8* p, usz n) { return wired_span_of(p, n); }
 
 /* draft-19 3.3: a client uni stream of type 0x2F00 is the client's
  * control stream, not discarded -- SETUP decoded, MOQT_IMPLEMENTATION

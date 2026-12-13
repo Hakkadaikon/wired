@@ -22,7 +22,7 @@ static int srvrun_dgring_push(
     u8                urgency);
 static int srvrun_bcast_ring_target(wired_srvrun_env* env, int cslot, int i);
 
-int wired_server_wt_stream_stop(
+static int srvrun_wt_stream_stop_quic(
     wired_wt_session* s, u64 stream_id, u32 error_code) {
   srvrun_conn* c = srvrun_session_conn(s);
   usz          i;
@@ -37,6 +37,13 @@ int wired_server_wt_stream_stop(
   c->wt_stream_reset_stop[i]     = 1;
   c->wtx.reset_sid[i]            = SRVRUN_WT_NO_SID;
   return 1;
+}
+
+int wired_server_wt_stream_stop(
+    wired_wt_session* s, u64 stream_id, u32 error_code) {
+  return qxsrv_wt_owns(s)
+             ? qxsrv_wt_stop(s, stream_id, error_code)
+             : srvrun_wt_stream_stop_quic(s, stream_id, error_code);
 }
 
 /* RFC 9297 2 (9297-001): "HTTP Datagrams MUST only be sent with an
@@ -156,7 +163,7 @@ int wired_server_wt_send_datagram_to(wired_wt_session* s, wired_span payload) {
   return wired_server_wt_send_datagram_prio(s, payload, DGPRIORITY_DEFAULT);
 }
 
-int wired_server_wt_send_datagram_prio(
+static int srvrun_wt_send_datagram_prio_quic(
     wired_wt_session* s, wired_span payload, u8 urgency) {
   wired_srvrun_env* env;
   int               slot;
@@ -168,6 +175,14 @@ int wired_server_wt_send_datagram_prio(
     return 0;
   }
   return srvrun_dgring_push(env, slot, s->connect_stream_id, payload, urgency);
+}
+
+/* QMux writes the datagram at call time, so urgency orders nothing. */
+int wired_server_wt_send_datagram_prio(
+    wired_wt_session* s, wired_span payload, u8 urgency) {
+  return qxsrv_wt_owns(s)
+             ? qxsrv_wt_dgram(s, payload)
+             : srvrun_wt_send_datagram_prio_quic(s, payload, urgency);
 }
 
 /* Connection slot cslot's session slot i is an eligible ring-broadcast

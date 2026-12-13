@@ -2,6 +2,7 @@
 #define SALPN_RAW_IMPL_H
 
 #include "common/bytes/span/span.h"
+#include "common/bytes/util/lines.h"
 #include "common/platform/sys/syscall.h"
 #include "tls/handshake/core/tls/alpn_match.h"
 
@@ -13,26 +14,15 @@ static inline const char* salpn_raw_str(const char* list) {
   return list ? list : "";
 }
 
-static inline int salpn_raw_is_tok_byte(char c) { return c != ' ' && c != 0; }
-
-/* Bytes of the space-delimited token starting at p. */
-static inline usz salpn_raw_tok_len(const char* p) {
-  usz n = 0;
-  while (salpn_raw_is_tok_byte(p[n])) {
-    n++;
-  }
-  return n;
-}
-
 /* The token at p is exactly nm (RFC 7301 3.1: opaque, case-sensitive). */
 static inline int salpn_raw_tok_is(const char* p, wired_span nm) {
-  usz n = salpn_raw_tok_len(p);
+  usz n = cstr_tok_len(p);
   return n != 0 && tls_alpn_equal(wired_span_of((const u8*)p, n), nm);
 }
 
 /* Past the token at p and one separator (p at a space: past that space). */
 static inline const char* salpn_raw_next(const char* p) {
-  usz n = salpn_raw_tok_len(p);
+  usz n = cstr_tok_len(p);
   return p + n + (p[n] == ' ');
 }
 

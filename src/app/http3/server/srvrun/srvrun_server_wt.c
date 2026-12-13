@@ -29,7 +29,8 @@ static int srvrun_wt_rx_hold_uni(wired_srvloop* l, u64 stream_id, int hold) {
   return 1;
 }
 
-int wired_server_wt_stream_hold(wired_wt_session* s, u64 stream_id, int hold) {
+static int srvrun_wt_stream_hold_quic(
+    wired_wt_session* s, u64 stream_id, int hold) {
   srvrun_conn* c    = srvrun_session_conn(s);
   int          sidx = srvrun_wt_session_slot_or_absent(c, s);
   if (!srvrun_wt_rx_owns(c, sidx, stream_id)) {
@@ -39,6 +40,11 @@ int wired_server_wt_stream_hold(wired_wt_session* s, u64 stream_id, int hold) {
     return 1;
   }
   return srvrun_wt_rx_hold_uni(&c->l, stream_id, hold);
+}
+
+int wired_server_wt_stream_hold(wired_wt_session* s, u64 stream_id, int hold) {
+  return qxsrv_wt_owns(s) ? qxsrv_wt_hold(s, stream_id, hold)
+                          : srvrun_wt_stream_hold_quic(s, stream_id, hold);
 }
 
 /* Free the WT send slot armed on stream_id, if any: abandoning delivery
@@ -114,8 +120,12 @@ void srvrun_wt_send_done_mark(srvrun_conn* c, u64 stream_id) {
   }
 }
 
+/* QMux: 1 while a held view still has unwritten bytes; a copied payload
+ * is done once in the ring (written = acknowledged,
+ * draft-ietf-quic-qmux-02 4). */
 int wired_server_wt_stream_inflight(wired_wt_session* s, u64 stream_id) {
-  return srvrun_wtsend_of(s, stream_id) != 0;
+  return qxsrv_wt_owns(s) ? qxsrv_wt_inflight(s, stream_id)
+                          : srvrun_wtsend_of(s, stream_id) != 0;
 }
 
 /* 1 iff wired_server_wt_stream_reset has nothing to do for stream_id: its
@@ -171,7 +181,7 @@ static int srvrun_wt_reset_latch(
   return 1;
 }
 
-int wired_server_wt_stream_reset(
+static int srvrun_wt_stream_reset_quic(
     wired_wt_session* s, u64 stream_id, u32 error_code) {
   srvrun_conn* c    = srvrun_session_conn(s);
   int          sidx = srvrun_wt_session_slot_or_absent(c, s);
@@ -184,4 +194,11 @@ int wired_server_wt_stream_reset(
     return srvrun_wt_send_ended(c, stream_id);
   }
   return srvrun_wt_reset_latch(c, s, stream_id, error_code);
+}
+
+int wired_server_wt_stream_reset(
+    wired_wt_session* s, u64 stream_id, u32 error_code) {
+  return qxsrv_wt_owns(s)
+             ? qxsrv_wt_reset(s, stream_id, error_code)
+             : srvrun_wt_stream_reset_quic(s, stream_id, error_code);
 }
