@@ -17,38 +17,20 @@ static i64 qxsrv_listen(const wired_srvrun_opt* opt) {
   return tcpl_open(&sa, WIRED_AF_INET6);
 }
 
-/* RFC 9000 10.1: the idle timeout srvrun advertises over QUIC (0 = its
- * 30 s default). */
-#define QXSRV_IDLE_DEFAULT_MS 30000
-
-/* The MoQT-over-QMux parameters (draft-ietf-quic-qmux-02 5). */
-static qxtp qxsrv_local_tp(const wired_srvboot_id* id) {
-  qxtp tp = {
-      .max_idle_timeout_ms =
-          id->idle_timeout_ms ? id->idle_timeout_ms : QXSRV_IDLE_DEFAULT_MS,
-      .initial_max_data                    = 1048576,
-      .initial_max_stream_data_bidi_local  = 262144,
-      .initial_max_stream_data_bidi_remote = 262144,
-      .initial_max_stream_data_uni         = 262144,
-      .initial_max_streams_bidi            = 100,
-      .initial_max_streams_uni             = 100,
-      .max_record_size                     = QXREC_MAX,
-      .max_datagram_frame_size             = QXREC_MAX,
-      .reset_stream_at                     = 1};
-  return tp;
-}
-
 /* The run's certificate (no session tickets over TCP). */
-static void qxsrv_identity(qxsrv* q, const wired_srvboot_id* id) {
-  q->id = (sdrv_init_in){
+static void qxsrv_identity(
+    qxsrv* q, const srvrun_cfg* cfg, const wired_srvrun_opt* opt) {
+  const wired_srvboot_id* id = cfg->id;
+  q->id                      = (sdrv_init_in){
       .sign_priv   = id->cert_seed,
       .chain       = id->chain,
       .chain_count = id->chain_count,
       .san_ipv4    = id->san_ipv4,
       .now_secs    = id->now_secs};
-  q->tls   = (tlss_cfg){.id = &q->id};
-  q->local = qxsrv_local_tp(id);
-  q->ev    = &qxsrv_noev;
+  q->tls   = (tlss_cfg){.id = &q->id, .alpns = opt->qmux_alpns};
+  q->local = qxsrv_moqt_tp(id);
+  q->ev    = &qxsrv_bridge_ev;
+  q->cfg   = cfg;
 }
 
 qxsrv* qxsrv_start(const srvrun_cfg* cfg, const wired_srvrun_opt* opt) {
@@ -71,7 +53,7 @@ qxsrv* qxsrv_start(const srvrun_cfg* cfg, const wired_srvrun_opt* opt) {
       qxsrv_or(opt->qmux_hs_timeout_ms, QXSRV_HS_TIMEOUT_MS);
   g_qxsrv.tp_timeout_ms =
       qxsrv_or(opt->qmux_tp_timeout_ms, QXSRV_TP_TIMEOUT_MS);
-  qxsrv_identity(&g_qxsrv, cfg->id);
+  qxsrv_identity(&g_qxsrv, cfg, opt);
   return &g_qxsrv;
 }
 

@@ -126,6 +126,9 @@ typedef struct qxsrv {
   qxtp local;
   /** Events new QMux slots get; ctx is the slot. */
   const qxconn_ev* ev;
+  /** The run's context (its callbacks), for the session bridge; it
+   * outlives the TCP side (qxsrv_stop runs before the run returns). */
+  const srvrun_cfg* cfg;
 } qxsrv;
 
 /* The running TCP side, or 0 when none is. */

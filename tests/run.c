@@ -761,6 +761,8 @@
 #include "app/http3/server/qxsrv/qxsrv_send.c"
 #include "app/http3/server/qxsrv/qxsrv_close.c"
 #include "app/http3/server/qxsrv/qxsrv_shut.c"
+#include "app/http3/server/qxsrv/qxsrv_alpn.c"
+#include "app/http3/server/qxsrv/qxsrv_bridge.c"
 #include "app/http3/server/srvrun/srvrun_start.c"
 #include "app/http3/server/srvrun/srvrun_stream.c"
 #include "app/http3/server/srvrun/srvrun_io.c"
@@ -1388,6 +1390,7 @@
 #include "app/srvrun_pin_test.c"
 #include "app/qxsrv_test.c"
 #include "app/qxsrv_conn_test.c"
+#include "app/qxsrv_route_test.c"
 #include "app/srvrun_token_test.c"
 #include "app/srvrun_close_test.c"
 #include "app/srvrun_raw_test.c"
@@ -1959,6 +1962,7 @@ int main(void) {
   test_srvrun_pin();
   test_qxsrv();
   test_qxsrv_conn();
+  test_qxsrv_route();
   test_srvrun_token();
   test_srvrun_close();
   test_srvrun_raw();

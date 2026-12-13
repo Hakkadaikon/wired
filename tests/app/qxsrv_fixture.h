@@ -45,7 +45,8 @@ static qxsrv* qxsrvt_start_hs(u16 pending_max, u32 hs_ms) {
       .core_id            = -1,
       .qmux_port          = QXSRVT_PORT,
       .qmux_pending_max   = pending_max,
-      .qmux_hs_timeout_ms = hs_ms};
+      .qmux_hs_timeout_ms = hs_ms,
+      .qmux_alpns         = "moqt-22qx"};
   qxsrvt_cfg = (srvrun_cfg){
       .fd = -1, .id = &qxsrvt_id, .env = &g_srvrun_env, .core_id = -1};
   qxsrvt_chain[0] =
@@ -55,9 +56,6 @@ static qxsrv* qxsrvt_start_hs(u16 pending_max, u32 hs_ms) {
   qxsrvt_id.chain       = qxsrvt_chain;
   qxsrvt_id.chain_count = 2;
   g_srvrun_env.qx       = qxsrv_start(&qxsrvt_cfg, &qxsrvt_opt);
-  if (g_srvrun_env.qx) {
-    g_srvrun_env.qx->tls.alpns = "moqt-22qx"; /* opt.qmux_alpns: Task 13 */
-  }
   return g_srvrun_env.qx;
 }
 

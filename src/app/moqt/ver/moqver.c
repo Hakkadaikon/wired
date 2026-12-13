@@ -84,41 +84,52 @@ u64 moqver_caps(int ver) {
   return moqver_valid(ver) ? moqver_table[ver].caps : 0;
 }
 
-/* Bytes row i adds to the list: its token plus a separating space when
- * it is not the first one (off != 0). */
-static usz moqver_offer_add(int i, usz off) {
-  return wired_cstr_len(moqver_table[i].tok) + (off != 0);
+/* Bytes row i adds to the list: its token, the suffix (sn bytes) and a
+ * separating space when it is not the first one (off != 0). */
+static usz moqver_offer_add(int i, usz sn, usz off) {
+  return wired_cstr_len(moqver_table[i].tok) + sn + (off != 0);
 }
 
-static usz moqver_offer_len(void) {
+static usz moqver_offer_len(usz sn) {
   usz off = 0;
   for (int i = 0; i < MOQVER_COUNT; i++) {
-    off += moqver_offer_add(i, off);
+    off += moqver_offer_add(i, sn, off);
   }
   return off;
 }
 
-static usz moqver_offer_one(char* out, usz off, int i) {
+static usz moqver_offer_one(char* out, usz off, int i, wired_span sfx) {
   usz tn   = wired_cstr_len(moqver_table[i].tok);
   out[off] = ' ';
   off += (off != 0);
   bytes_memcpy(out + off, moqver_table[i].tok, tn);
-  return off + tn;
+  bytes_memcpy(out + off + tn, sfx.p, sfx.n);
+  return off + tn + sfx.n;
 }
 
-static void moqver_offer_write(char* out) {
+static void moqver_offer_write(char* out, wired_span sfx) {
   usz off = 0;
   for (int i = 0; i < MOQVER_COUNT; i++) {
-    off = moqver_offer_one(out, off, i);
+    off = moqver_offer_one(out, off, i, sfx);
   }
   out[off] = 0;
 }
 
-usz wired_moqt_wt_protocols(char* out, usz cap) {
-  usz len = moqver_offer_len();
+/* Every row's token plus sfx, space-separated and NUL-terminated. */
+static usz moqver_offer(char* out, usz cap, wired_span sfx) {
+  usz len = moqver_offer_len(sfx.n);
   if (len + 1 > cap) {
     return 0;
   }
-  moqver_offer_write(out);
+  moqver_offer_write(out, sfx);
   return len;
+}
+
+usz wired_moqt_wt_protocols(char* out, usz cap) {
+  return moqver_offer(out, cap, wired_span_of(0, 0));
+}
+
+/* draft-ietf-quic-qmux-02 8.1: the QMux ALPN is the QUIC ALPN plus "qx". */
+usz wired_moqt_qx_alpns(char* out, usz cap) {
+  return moqver_offer(out, cap, wired_span_of((const u8*)"qx", 2));
 }

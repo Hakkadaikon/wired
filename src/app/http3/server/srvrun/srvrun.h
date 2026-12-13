@@ -367,7 +367,7 @@ const wired_srvboot_id* wired_server_run_id(void);
 
 /** Opt-in polling-driver knobs, both off (0) by default so
  * wired_server_run's behavior is unchanged.
- * views: wt_protocols=caller */
+ * views: wt_protocols=caller, qmux_alpns=caller */
 typedef struct {
   int busy_poll; /**< 1: MSG_DONTWAIT spin loop instead of blocking poll(2) */
   int so_busy_poll_us; /**< >0: also enable SO_BUSY_POLL (microseconds).
@@ -553,6 +553,11 @@ typedef struct {
   /** Deadline for the peer's first QX_TRANSPORT_PARAMETERS in ms; 0 means
    * 10000. */
   u32 qmux_tp_timeout_ms;
+  /** Space-separated TLS ALPN ids the TCP side selects, in server order,
+   * e.g. from wired_moqt_qx_alpns; 0 refuses every connection (alert 120,
+   * no_application_protocol). Each moqt-NNqx id reaches raw_on_session
+   * as moqt-NN (draft-ietf-quic-qmux-02 8.1). */
+  const char* qmux_alpns;
 } wired_srvrun_opt;
 
 /** Same as wired_server_run, plus opt-in polling-driver behavior. `opt` must

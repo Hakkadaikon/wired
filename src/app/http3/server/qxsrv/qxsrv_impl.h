@@ -14,8 +14,19 @@
 #include "transport/io/socket/tcp/tcpc.h"
 #include "transport/io/socket/tcp/tcpl.h"
 
-/* The events a slot gets until qxsrv_set_conn_ev installs others: none. */
-extern const qxconn_ev qxsrv_noev;
+/* The events a slot gets unless qxsrv_set_conn_ev installs others: the
+ * session bridge to the srvrun callbacks (qxsrv_bridge.c). */
+extern const qxconn_ev qxsrv_bridge_ev;
+
+/* 1 for a moqt-NNqx id, with native set to it minus "qx"
+ * (draft-ietf-quic-qmux-02 8.1); 0 otherwise (native empty). */
+int qxsrv_alpn_native(wired_span alpn, wired_span* native);
+
+/* 1 when the slot's negotiated ALPN is served over QMux. */
+int qxsrv_routes_qmux(const qxsrv_conn* c);
+
+/* Our QX_TRANSPORT_PARAMETERS for MoQT (draft-ietf-quic-qmux-02 5). */
+qxtp qxsrv_moqt_tp(const wired_srvboot_id* id);
 
 /* End the slot's session (qxconn_abort once started), close the fd and
  * wipe the slot back to FREE. */

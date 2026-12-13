@@ -4,28 +4,15 @@
  * socket feeds tlss, tlss qxrec, qxrec qxconn; qxconn's records are sealed
  * into TLS records in the slot's ring and the ring is written out. */
 
-static void qxsrv_ev_stream(void* ctx, u64 sid, wired_span d, int fin) {
-  (void)ctx, (void)sid, (void)d, (void)fin;
-}
-static void qxsrv_ev_code(void* ctx, u64 sid, u64 code) {
-  (void)ctx, (void)sid, (void)code;
-}
-static void qxsrv_ev_dgram(void* ctx, wired_span d) { (void)ctx, (void)d; }
-static void qxsrv_ev_ready(void* ctx) { (void)ctx; }
-static void qxsrv_ev_close(void* ctx, int cause, u64 code, wired_span r) {
-  (void)ctx, (void)cause, (void)code, (void)r;
-}
-
-const qxconn_ev qxsrv_noev = {
-    qxsrv_ev_stream, qxsrv_ev_code,  qxsrv_ev_code,
-    qxsrv_ev_dgram,  qxsrv_ev_ready, qxsrv_ev_close,
-};
-
 /* 4.2: as soon as TLS can send (right after the server Finished, as
  * 0.5-RTT data) QMux starts with our QX_TRANSPORT_PARAMETERS, before any
  * received record reaches qxconn. */
 static void qxsrv_qmux_start(qxsrv* q, qxsrv_conn* c) {
   wired_obuf o;
+  if (!qxsrv_routes_qmux(c)) {
+    c->gone = 1; /* not a QMux ALPN (8.1) */
+    return;
+  }
   c->phase = QXSRV_QMUX;
   q->gen += 1 + (q->gen == 0xffffffffu); /* 0 never names a session */
   c->sess.gen = q->gen;

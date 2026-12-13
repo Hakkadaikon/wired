@@ -152,4 +152,11 @@ u64 moqver_caps(int ver);
  * when cap is too small. */
 usz wired_moqt_wt_protocols(char* out, usz cap);
 
+/** Writes the TLS ALPN list for MoQT over QMux ("moqt-23qx moqt-22qx
+ * moqt-19qx moqt-18qx", NUL-terminated) to out, for
+ * wired_srvrun_opt.qmux_alpns: each row's token with the "qx" suffix
+ * draft-ietf-quic-qmux-02 8.1 appends to an application's QUIC ALPN.
+ * Returns its length without the NUL, 0 when cap is too small. */
+usz wired_moqt_qx_alpns(char* out, usz cap);
+
 #endif
