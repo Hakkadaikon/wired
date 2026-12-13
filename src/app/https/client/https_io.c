@@ -26,7 +26,9 @@ int https_tls_started(wired_https_req* r, int ok, const wired_obuf* tx) {
 }
 
 int https_tls_begin(wired_https_req* r) {
-  tlsc_cfg cfg  = {r->trust, wired_span_of(r->host, r->host_n), clock_ymdhms()};
+  tlsc_cfg cfg = {
+      r->trust, wired_span_of(r->host, r->host_n), clock_ymdhms(),
+      wired_span_of(0, 0)};
   wired_obuf tx = https_tx_room(r);
   return https_tls_started(r, tlsc_start(&r->tls, &cfg, &tx), &tx);
 }

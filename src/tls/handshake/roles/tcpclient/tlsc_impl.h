@@ -47,6 +47,23 @@ static inline int tlsc_type_in(const u16* set, usz n, u16 type) {
   return i < n;
 }
 
+/* 1 if cfg_alpn is empty (the default will be offered) or a well-formed,
+ * bounded ProtocolNameList body (RFC 7301 3.1); called from tlsc_cfg_ok
+ * before any other field of cfg_alpn is trusted. */
+int tlsc_alpn_cfg_ok(wired_span cfg_alpn);
+
+/* Resolve cfg_alpn (empty: the default "http/1.1") and copy it into
+ * c->alpn_off / c->alpn_off_n, both for the ClientHello and for
+ * tlsc_alpn_reply_ok's later check. Called once from tlsc_start_seeded;
+ * cfg_alpn is already validated by tlsc_cfg_ok (tlsc_alpn_cfg_ok). */
+void tlsc_alpn_init(tlsc* c, wired_span cfg_alpn);
+
+/* RFC 7301 3.2: the EncryptedExtensions ALPN reply data names exactly one
+ * protocol, and it must be one c->alpn_off offered. On success copies it
+ * into c->alpn_sel / c->alpn_sel_n (tlsc_alpn) and returns 1; 0 on a
+ * malformed reply or one not offered. */
+int tlsc_alpn_reply_ok(tlsc* c, wired_span data);
+
 /* Record a final error code (TLSC_ERR*) and the alert to send for it
  * (TLSC_AL_NONE: none) if the state is live: the first failure sticks.
  * Returns 0. */

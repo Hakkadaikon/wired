@@ -13,6 +13,7 @@
 #include "tls/handshake/roles/tcpclient/tlsc_impl.h"
 #include "tlsc_openssl_golden.h"
 #include "tlsc_openssl_golden_post.h"
+#include "tlss_fixture.h"
 
 /* tlsc pinned by OpenSSL traces (tlsc_openssl_golden.h). The error cases
  * re-arrange OpenSSL's own handshake messages: the test derives the
@@ -23,16 +24,14 @@
 #define TLSCT_BIG (TLSC_MSGBUF_CAP + 2 * TLSC_RX_CAP)
 #define TLSCT_ALL ((usz) - 1)
 
-static tlsc          tlsct_c;
-static castore       tlsct_cs;
-static castore_entry tlsct_ent[1];
-static u8            tlsct_out[1024];
-static u8            tlsct_app[TLSC_RX_CAP * 2];
-static wired_obuf    tlsct_ob, tlsct_ab;
-static u8            tlsct_flight[TLSCT_BIG];
-static u8            tlsct_msgs[TLSCT_BIG];
-static u8            tlsct_msgs2[8192];
-static u8            tlsct_mix[8192];
+static tlsc       tlsct_c;
+static u8         tlsct_out[1024];
+static u8         tlsct_app[TLSC_RX_CAP * 2];
+static wired_obuf tlsct_ob, tlsct_ab;
+static u8         tlsct_flight[TLSCT_BIG];
+static u8         tlsct_msgs[TLSCT_BIG];
+static u8         tlsct_msgs2[8192];
+static u8         tlsct_mix[8192];
 
 /* Start tlsct_c for host (seed 0..63) trusting root; 1 on success. */
 static int tlsct_begin(wired_span root, const char* host, u64 now) {
@@ -40,14 +39,15 @@ static int tlsct_begin(wired_span root, const char* host, u64 now) {
   for (usz i = 0; i < 64; i++) {
     seed[i] = (u8)i;
   }
-  castore_init(&tlsct_cs, tlsct_ent, 1);
-  castore_add(&tlsct_cs, root);
+  tlss_fixture_trust(root);
   tlsct_ob = (wired_obuf){tlsct_out, sizeof(tlsct_out), 0};
   tlsct_ab = (wired_obuf){tlsct_app, sizeof(tlsct_app), 0};
   return tlsc_start_seeded(
       &tlsct_c,
       &(tlsc_cfg){
-          &tlsct_cs, wired_span_of((const u8*)host, wired_cstr_len(host)), now},
+          &tlss_fixture_cs,
+          wired_span_of((const u8*)host, wired_cstr_len(host)), now,
+          wired_span_of(0, 0)},
       seed, &tlsct_ob);
 }
 
@@ -277,17 +277,26 @@ static void test_tlsc_openssl_trace(void) {
   CHECK(tlsct_sent(tlsco_p256_cfin, sizeof(tlsco_p256_cfin)));
   /* refused configurations; the RNG entry point draws a fresh hello */
   CHECK(!tlsc_start_seeded(
-      &tlsct_c, &(tlsc_cfg){&tlsct_cs, wired_span_of(0, 0), TLSCT_NOW}, seed,
-      &tlsct_ob));
+      &tlsct_c,
+      &(tlsc_cfg){
+          &tlss_fixture_cs, wired_span_of(0, 0), TLSCT_NOW,
+          wired_span_of(0, 0)},
+      seed, &tlsct_ob));
   CHECK(tlsct_c.state == TLSC_ERR);
   CHECK(!tlsc_start_seeded(
-      &tlsct_c, &(tlsc_cfg){&tlsct_cs, wired_span_of(tlsct_msgs, 254), 1}, seed,
-      &tlsct_ob));
+      &tlsct_c,
+      &(tlsc_cfg){
+          &tlss_fixture_cs, wired_span_of(tlsct_msgs, 254), 1,
+          wired_span_of(0, 0)},
+      seed, &tlsct_ob));
   CHECK(!tlsc_start_seeded(
-      &tlsct_c, &(tlsc_cfg){&tlsct_cs, host, 0}, seed, &tlsct_ob));
+      &tlsct_c, &(tlsc_cfg){&tlss_fixture_cs, host, 0, wired_span_of(0, 0)},
+      seed, &tlsct_ob));
   tlsct_ob.len = 0;
-  CHECK(
-      tlsc_start(&tlsct_c, &(tlsc_cfg){&tlsct_cs, host, TLSCT_NOW}, &tlsct_ob));
+  CHECK(tlsc_start(
+      &tlsct_c,
+      &(tlsc_cfg){&tlss_fixture_cs, host, TLSCT_NOW, wired_span_of(0, 0)},
+      &tlsct_ob));
   CHECK(tlsct_ob.len == sizeof(tlsco_ch) && !tlsct_sent(tlsco_ch, 157));
 }
 
@@ -1429,7 +1438,8 @@ static void test_tlsc_abort_rows_pinned(void) {
   CHECK(!tlsc_start_seeded(
       &tlsct_c,
       &(tlsc_cfg){
-          &tlsct_cs, wired_span_of((const u8*)"nip05.test", 10), TLSCT_NOW},
+          &tlss_fixture_cs, wired_span_of((const u8*)"nip05.test", 10),
+          TLSCT_NOW, wired_span_of(0, 0)},
       seed, &small));
   CHECK(tlsct_c.state == TLSC_ERR && tlsct_c.alert == TLSC_AL_NONE);
   CHECK(tlsc_take(&tlsct_c, 0, &small, &tlsct_ab) == TLSC_ERR);

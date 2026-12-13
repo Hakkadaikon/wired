@@ -19,6 +19,7 @@
 #include "common/bytes/span/span.h"
 #include "common/platform/sys/syscall.h"
 #include "crypto/pki/trust/castore/castore.h"
+#include "tls/handshake/core/tls/alpn.h"
 #include "tls/handshake/core/tls/cert.h"
 #include "tls/handshake/core/tls/transcript.h"
 #include "tls/record/tlsrec.h"
@@ -45,11 +46,15 @@
 
 /** What tlsc_start needs: trust anchors, the host (SNI and the RFC 9525
  * name check; copied) and the time for validity (YYYYMMDDHHMMSS, e.g.
- * clock_ymdhms(); 0 is refused). */
+ * clock_ymdhms(); 0 is refused). views: alpn=caller */
 typedef struct {
   const castore* trust; /**< trust anchors */
   wired_span     host;  /**< server host name */
   u64            now;   /**< YYYYMMDDHHMMSS */
+  /** RFC 7301 3.1: the ProtocolNameList body to offer (length-prefixed
+   * names, each <= TLS_ALPN_LIST_MAX total); empty offers the default
+   * "http/1.1". */
+  wired_span alpn;
 } tlsc_cfg;
 
 /** One client connection, about 103 KiB (rx and msg): keep it in static
@@ -93,6 +98,17 @@ typedef struct {
   /** The server sent a CertificateRequest (RFC 9846 4.4.2): the client
    * flight starts with an empty Certificate (4.5.1.2). */
   u8 cert_req;
+  /** Bytes in alpn_off. */
+  u8 alpn_off_n;
+  /** RFC 7301 3.1: the ProtocolNameList body offered (tlsc_cfg.alpn,
+   * resolved to the default when empty), copied for tlsc_on_ee to check
+   * the server's reply against. */
+  u8 alpn_off[TLS_ALPN_LIST_MAX];
+  /** Bytes in alpn_sel. */
+  u8 alpn_sel_n;
+  /** The server-selected protocol name (no length byte); empty until
+   * EncryptedExtensions accepts one. */
+  u8 alpn_sel[TLS_ALPN_LIST_MAX];
 } tlsc;
 
 /* Start a connection: the random and the x25519 key come from the
@@ -100,6 +116,10 @@ typedef struct {
  * the host is empty or too long, cfg->now is 0, the RNG fails or out has
  * no room. */
 int tlsc_start(tlsc* c, const tlsc_cfg* cfg, wired_obuf* out);
+
+/* RFC 7301 3.1: the server-selected protocol, empty before
+ * EncryptedExtensions accepts one. */
+wired_span tlsc_alpn(const tlsc* c);
 
 /* Where the next received bytes go (never empty while the state is not
  * final); report how many were written with tlsc_take. */

@@ -225,6 +225,7 @@
 #include "tls/record/tlsrec_ku.c"
 #include "tls/record/tlsrec_open.c"
 #include "tls/handshake/roles/tcpclient/tlsc.c"
+#include "tls/handshake/roles/tcpclient/tlsc_alpn.c"
 #include "tls/handshake/roles/tcpclient/tlsc_msgbuf.c"
 #include "tls/handshake/roles/tcpclient/tlsc_flight.c"
 #include "tls/handshake/roles/tcpclient/tlsc_cert.c"
@@ -1490,6 +1491,7 @@
 #include "transport/tcpl_test.c"
 #include "tls/tlsrec_test.c"
 #include "tls/tlsc_test.c"
+#include "tls/tlsc_alpn_test.c"
 #include "app/h1_test.c"
 #include "app/ssrf_test.c"
 #include "app/https_test.c"
@@ -2050,6 +2052,7 @@ int main(void) {
   test_tcpl();
   test_tlsrec();
   test_tlsc();
+  test_tlsc_alpn();
   test_h1();
   test_ssrf();
   test_https();

@@ -135,6 +135,7 @@
 #include "tls/handshake/core/hrr/hrr_detect.c"
 #include "tls/handshake/core/tls/aead_params.c"
 #include "tls/handshake/core/tls/alpn.c"
+#include "tls/handshake/core/tls/alpn_match.c"
 #include "tls/handshake/core/tls/cert.c"
 #include "tls/handshake/core/tls/certverify.c"
 #include "tls/handshake/core/tls/clienthello.c"
@@ -159,6 +160,7 @@
 #include "tls/handshake/core/tls/x25519_fe.c"
 #include "tls/handshake/roles/tcpclient/tlsc.c"
 #include "tls/handshake/roles/tcpclient/tlsc_alert.c"
+#include "tls/handshake/roles/tcpclient/tlsc_alpn.c"
 #include "tls/handshake/roles/tcpclient/tlsc_cert.c"
 #include "tls/handshake/roles/tcpclient/tlsc_ee.c"
 #include "tls/handshake/roles/tcpclient/tlsc_fin.c"
@@ -193,11 +195,17 @@ int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
   }
   castore_init(&fz_cs, fz_ent, 1);
   castore_add(&fz_cs, wired_span_of(tlsco_root, sizeof(tlsco_root)));
+  /* cfg.alpn (empty here) is a caller-chosen value tlsc_cfg_ok validates
+   * once at tlsc_start, not peer/attacker-controlled wire data -- out of
+   * this harness's "input == the server's byte stream" scope. The
+   * peer-controlled counterpart, the EncryptedExtensions ALPN reply
+   * (tlsc_alpn_reply_ok / tls_alpn_member), IS exercised below: data is
+   * fed as that byte stream and can drive the client to TLSC_WAIT_EE. */
   tlsc_start_seeded(
       &fz_c,
       &(tlsc_cfg){
-          &fz_cs, wired_span_of((const u8*)"nip05.test", 10),
-          20270101000000ull},
+          &fz_cs, wired_span_of((const u8*)"nip05.test", 10), 20270101000000ull,
+          wired_span_of(0, 0)},
       seed, &out);
   for (size_t off = 0; off < size && tlsc_live(&fz_c);) {
     wired_mspan room = tlsc_room(&fz_c);

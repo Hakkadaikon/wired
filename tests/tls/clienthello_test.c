@@ -98,7 +98,8 @@ static usz build_tcp(u8* buf, usz cap) {
   }
   return tls_client_hello_tcp(
       &(clienthello_tcp_in){
-          random, pub, wired_span_of((const u8*)"nip05.test", 10)},
+          random, pub, wired_span_of((const u8*)"nip05.test", 10),
+          wired_span_of(0, 0)},
       &(wired_obuf){buf, cap, 0});
 }
 

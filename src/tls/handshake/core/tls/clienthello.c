@@ -22,9 +22,14 @@ typedef struct {
   int        tcp;
 } clienthello_exts_in;
 
-/* RFC 7301 3.1 protocol ids: h3 (RFC 9114 3.1), http/1.1 (IANA). */
+/* RFC 7301 3.1 protocol ids: h3 (RFC 9114 3.1, a raw name for
+ * append_alpn's QUIC path), http/1.1 (IANA, already name-length-prefixed:
+ * the TCP ClientHello's default ProtocolNameList body). */
 #define CH_ALPN_H3 wired_span_of((const u8*)"h3", 2)
-#define CH_ALPN_HTTP11 wired_span_of((const u8*)"http/1.1", 8)
+static const u8 CH_ALPN_HTTP11_BODY[] = {8,   'h', 't', 't', 'p',
+                                         '/', '1', '.', '1'};
+#define CH_ALPN_HTTP11 \
+  wired_span_of(CH_ALPN_HTTP11_BODY, sizeof(CH_ALPN_HTTP11_BODY))
 
 /* legacy_version(2) random(32) session_id_len(1)=0 cipher_suites(2+2)
  * compression(1+1). RFC 9846 4.2.2. */
@@ -88,11 +93,13 @@ static int append_sni(wired_obuf* out, wired_span sni) {
   return (e != 0) & append_wrapped(out, SNI_TYPE, wired_span_of(body, e + 2));
 }
 
-/* ALPN offering one protocol (RFC 7301). */
-static int append_alpn(wired_obuf* out, wired_span proto) {
-  u8         body[16];
+/* ALPN (RFC 7301): a raw single name over QUIC (tcp 0, CH_ALPN_H3), or
+ * the caller's already-prefixed ProtocolNameList body over TCP (tcp 1,
+ * tlsc_cfg.alpn or the default). */
+static int append_alpn(wired_obuf* out, wired_span alpn, int tcp) {
+  u8         body[2 + TLS_ALPN_LIST_MAX];
   wired_obuf bob = obuf_of(body, sizeof(body));
-  usz        a   = tls_alpn_encode(&bob, proto);
+  usz a = tcp ? tls_alpn_encode_list(&bob, alpn) : tls_alpn_encode(&bob, alpn);
   return (a != 0) & append_wrapped(out, ALPN_TYPE, wired_span_of(body, a));
 }
 
@@ -113,7 +120,7 @@ static usz append_exts(
     wired_obuf* out, const u8* pub, const clienthello_exts_in* in) {
   int ok = append_core(out, pub, in);
   ok &= append_sni(out, in->sni);
-  ok &= append_alpn(out, in->alpn);
+  ok &= append_alpn(out, in->alpn, in->tcp);
   ok &= append_tp(out, in->tp, in->tcp);
   return ok ? out->len : 0;
 }
@@ -162,7 +169,8 @@ usz tls_client_hello_group(const clienthello_group_in* in, wired_obuf* out) {
 }
 
 usz tls_client_hello_tcp(const clienthello_tcp_in* in, wired_obuf* out) {
+  wired_span          alpn = in->alpn.n ? in->alpn : CH_ALPN_HTTP11;
   clienthello_exts_in exts = {
-      in->sni, wired_span_of(0, 0), CH_ALPN_HTTP11, GROUP_X25519, 32, 1};
+      in->sni, wired_span_of(0, 0), alpn, GROUP_X25519, 32, 1};
   return build_client_hello(in->random, in->pub, &exts, out);
 }

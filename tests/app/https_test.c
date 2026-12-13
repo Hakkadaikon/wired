@@ -490,10 +490,11 @@ static int httpst_e2e_get(wired_https_opt* o, u16 port, wired_span root) {
 /* The CONNECT stage by hand: once connected, start tlsc the way the trace's
  * client did (seed 0..63, HTTPST_NOW) and hand it to https_tls_started. */
 static void httpst_seeded_tls(void) {
-  u8         seed[64];
-  tlsc_cfg   cfg = {httpst_r.trust, httpst_s("nip05.test"), HTTPST_NOW};
-  wired_obuf tx  = https_tx_room(&httpst_r);
-  int        rc  = 0;
+  u8       seed[64];
+  tlsc_cfg cfg = {
+      httpst_r.trust, httpst_s("nip05.test"), HTTPST_NOW, wired_span_of(0, 0)};
+  wired_obuf tx = https_tx_room(&httpst_r);
+  int        rc = 0;
   for (usz i = 0; i < 64; i++) {
     seed[i] = (u8)i;
   }

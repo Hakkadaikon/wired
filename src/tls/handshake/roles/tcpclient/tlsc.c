@@ -7,7 +7,8 @@
 int tlsc_at_boundary(const tlsc* c) { return c->msg_off == c->msg_n; }
 
 static int tlsc_cfg_ok(const tlsc_cfg* cfg) {
-  return cfg->host.n - 1 < TLSC_HOST_MAX && cfg->now != 0;
+  return cfg->host.n - 1 < TLSC_HOST_MAX && cfg->now != 0 &&
+         tlsc_alpn_cfg_ok(cfg->alpn);
 }
 
 /* RFC 9846 4.2.2: the ClientHello, sent in a plaintext record and folded
@@ -18,7 +19,9 @@ static int tlsc_hello(tlsc* c, const u8* random, wired_obuf* out) {
   usz        n;
   wired_x25519_base(pub, c->priv);
   n = tls_client_hello_tcp(
-      &(clienthello_tcp_in){random, pub, wired_span_of(c->host, c->host_n)},
+      &(clienthello_tcp_in){
+          random, pub, wired_span_of(c->host, c->host_n),
+          wired_span_of(c->alpn_off, c->alpn_off_n)},
       &chb);
   transcript_add(&c->tr, ch, n);
   return n != 0 &&
@@ -38,6 +41,7 @@ int tlsc_start_seeded(
   c->host_n = cfg->host.n;
   bytes_memcpy(c->host, cfg->host.p, cfg->host.n);
   bytes_memcpy(c->priv, seed + 32, 32);
+  tlsc_alpn_init(c, cfg->alpn);
   transcript_init(&c->tr);
   /* nothing is connected yet and tlsc_take never runs: no alert */
   return tlsc_hello(c, seed, out) || tlsc_fail(c, TLSC_ERR, TLSC_AL_NONE);
