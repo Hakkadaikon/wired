@@ -5849,6 +5849,43 @@ static void test_srvrun_path_empty_cid_not_retired(void) {
   CHECK(c.pcid.e[0].in_use && c.pcid.retire_n == 0);
 }
 
+/* RFC 9000 9.3 / 5.1: a client using a zero-length ID migrates without a
+ * new peer ID; the server's first datagram to the new address is a short
+ * header with an empty DCID carrying the armed PATH_CHALLENGE. */
+static void test_srvrun_path_empty_cid_first_send_challenges(void) {
+  struct lp_fix f;
+  srvrun_conn   c;
+  conntable     table[WIRED_CONNTABLE_CAP];
+  sockaddr      old_peer, new_peer, srv, from;
+  srvrun_state  st  = {table, &c};
+  i64           sfd = wired_udp_socket();
+  i64           nfd = wired_udp_socket();
+  u8            pkt[1500], wire[PATH_DATA];
+  const u8*     pl  = 0;
+  usz           pll = 0;
+  i64           r;
+  int           ready;
+  pathsel_slot* s;
+  sr_path_setup(&c, &f, table, &old_peer, &new_peer);
+  wired_udp_addr(&srv, 4464, (const u8[4]){127, 0, 0, 1});
+  wired_udp_addr(&new_peer, 4465, (const u8[4]){127, 0, 0, 1});
+  CHECK(wired_udp_bind(sfd, &srv) >= 0);
+  CHECK(wired_udp_bind(nfd, &new_peer) >= 0);
+  c.l.cli_scid_len = 0;
+  sr_path_serve_fd(&f, &st, &new_peer, sfd, 5, wired_span_of(g_sr_ping, 1));
+  ready = poll_wait_readable(nfd, 100) > 0; /* bounded: never block */
+  CHECK(ready);
+  r = ready ? wired_udp_recvfrom(nfd, wired_mspan_of(pkt, sizeof pkt), &from)
+            : 0;
+  CHECK(r > 0 && (pkt[0] & 0x80) == 0); /* short header (RFC 9000 17.3) */
+  CHECK(client_open_onertt_dcid(&f, pkt, (usz)r, 0, &pl, &pll) == 1);
+  CHECK(pl && sr_find_path_challenge(pl, pll, wire) == 1);
+  s = sr_chal(&c, sfd, &new_peer);
+  CHECK(s && ct_diff8(wire, s->data) == 0);
+  wired_udp_close(sfd);
+  wired_udp_close(nfd);
+}
+
 /* RFC 9000 19.15: a held sequence number carrying another ID closes the
  * connection with PROTOCOL_VIOLATION. */
 static void test_srvrun_path_ncid_seq_reuse_closes(void) {
@@ -33185,6 +33222,7 @@ void test_srvrun(void) {
   test_srvrun_path_response_to_earlier_challenge();
   test_srvrun_path_resend_floor();
   test_srvrun_path_empty_cid_not_retired();
+  test_srvrun_path_empty_cid_first_send_challenges();
   test_srvrun_path_ncid_over_limit_closes();
   test_srvrun_path_ncid_malformed_closes();
   test_srvrun_path_ncid_cid_len_over_20_closes();
