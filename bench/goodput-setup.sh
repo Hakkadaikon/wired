@@ -6,7 +6,7 @@ set -eu
 RUNNER=$1
 PIN=1d6f655
 if [ ! -d "$RUNNER/.git" ]; then
-  git clone https://github.com/quic-interop/quic-interop-runner "$RUNNER"
+  git clone https://github.com/Hakkadaikon/quic-interop-runner "$RUNNER"
 fi
 git -C "$RUNNER" checkout -q "$PIN"
 python3 -m venv "$RUNNER/.venv"

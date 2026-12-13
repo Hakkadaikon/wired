@@ -54,8 +54,12 @@ jobs:
       - name: build docker image
         run: docker build -t wired-interop -f interop/Dockerfile .
 
+      # Upstream quic-interop/quic-interop-runner is gone; the fork keeps its
+      # history up to 1d6f655, the same pin bench/goodput-setup.sh uses.
       - name: clone quic-interop-runner
-        run: git clone --depth 1 https://github.com/quic-interop/quic-interop-runner.git runner
+        run: |
+          git clone https://github.com/Hakkadaikon/quic-interop-runner.git runner
+          git -C runner checkout -q 1d6f655
 
       # The runner's pyshark calls asyncio.get_event_loop() with no running
       # loop, which Python 3.14 (ubuntu-latest's python3) turned into an
