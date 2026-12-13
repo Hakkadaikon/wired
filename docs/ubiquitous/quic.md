@@ -92,3 +92,15 @@
 | PMTU / DPLPMTUD | PMTU / DPLPMTUD | PMTU 54 | 1 |
 | black hole | ブラックホール | ブラックホール 15 | 3 |
 | retire(接続 ID) | リタイア | 引退 8、リタイア 3 | 4。RETIRE_CONNECTION_ID と対応させる |
+
+## 6. QMux
+
+QMux のドラフト(draft-ietf-quic-qmux-02)には既存の日本語訳がない。表記は TLS と QUIC の既存の表記に合わせる。
+
+| 英語 | 表記 | 出典の訳 | 規則・備考 |
+|---|---|---|---|
+| QMux | QMux | 訳なし | 1。プロトコルの名前 |
+| QMux Record | QMux レコード | 訳なし | 1、3。Size と Frames からなる単位。TLS の record と区別するときは「QMux レコード」と書く |
+| record(TLS) | レコード | 訳なし | 3。TLS のレコード層の単位。QMux の単位と紛れるときは「TLS レコード」と書く |
+| underlying transport | 下位のトランスポート | 訳なし | 3。QMux を運ぶ TCP、TLS など |
+| QX_TRANSPORT_PARAMETERS / QX_PING / max_record_size | 英語のまま | 訳なし | 1。フレーム型とパラメーターの名前 |
