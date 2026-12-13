@@ -34,6 +34,9 @@
 #define SYS_sendto 206            /**< sendto(2) syscall number */
 #define SYS_recvfrom 207          /**< recvfrom(2) syscall number */
 #define SYS_bind 200              /**< bind(2) syscall number */
+#define SYS_listen 201            /**< listen(2) syscall number */
+#define SYS_shutdown 210          /**< shutdown(2) syscall number */
+#define SYS_accept4 242           /**< accept4(2) syscall number */
 #define SYS_recvmmsg 243          /**< recvmmsg(2) syscall number */
 #define SYS_setsockopt 208        /**< setsockopt(2) syscall number */
 #define SYS_clone 220             /**< clone(2) syscall number */

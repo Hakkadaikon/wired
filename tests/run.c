@@ -219,6 +219,7 @@
 #include "app/dns/dnsstub/dnsstub.c"
 #include "app/dns/dnsstub/dnsstub_resolvconf.c"
 #include "transport/io/socket/tcp/tcpc.c"
+#include "transport/io/socket/tcp/tcpl.c"
 #include "tls/record/tlsrec.c"
 #include "tls/record/tlsrec_keys.c"
 #include "tls/record/tlsrec_open.c"
@@ -1480,6 +1481,7 @@
 #include "app/dnsmsg_test.c"
 #include "app/dnsstub_test.c"
 #include "transport/tcpc_test.c"
+#include "transport/tcpl_test.c"
 #include "tls/tlsrec_test.c"
 #include "tls/tlsc_test.c"
 #include "app/h1_test.c"
@@ -2037,6 +2039,7 @@ int main(void) {
   test_dnsmsg();
   test_dnsstub();
   test_tcpc();
+  test_tcpl();
   test_tlsrec();
   test_tlsc();
   test_h1();
