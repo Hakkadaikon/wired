@@ -67,14 +67,17 @@ enum {
  * (draft-ietf-quic-qmux-02 4.1), so nothing is buffered. */
 typedef struct {
   u64       id;
-  u64       rx_max; /* receive credit we advertised */
-  u64       tx_off; /* bytes written */
-  u64       tx_max; /* send credit from the peer */
-  u64       tx_blk; /* 1 + the limit of the last STREAM_DATA_BLOCKED */
+  u64       rx_max;  /* receive credit we advertised */
+  u64       tx_off;  /* bytes written */
+  u64       tx_max;  /* send credit from the peer */
+  u64       tx_blk;  /* 1 + the limit of the last STREAM_DATA_BLOCKED */
+  u64       rx_code; /* the peer's reset error code, once reset */
+  u64       rx_rel;  /* smallest Reliable Size the peer sent */
   finalsize rx;
   u8        used;
   u8        held;     /* no credit raise while set */
-  u8        rx_reset; /* RESET_STREAM received: later data is dropped */
+  u8        rx_reset; /* peer reset signalled: later data is dropped */
+  u8        rx_wait;  /* peer reset waiting for data up to rx_rel */
   u8        tx_done;  /* FIN or RESET_STREAM written, or receive-only */
 } qxconn_strm;
 
@@ -188,9 +191,12 @@ i64 qxconn_open(qxconn* c, int bidi);
  * one STREAM_DATA_BLOCKED / DATA_BLOCKED per limit value (RFC 9000 4.1). */
 int qxconn_send(qxconn* c, u64 sid, wired_span data, int fin, wired_obuf* out);
 
-/* Abandon sending on sid with RESET_STREAM (RFC 9000 19.4). reliable_size
- * is ignored until RESET_STREAM_AT. Returns 1, or 0 for an unknown or
- * finished stream or no room. */
+/* Abandon sending on sid with RESET_STREAM (RFC 9000 19.4), or with
+ * RESET_STREAM_AT when reliable_size > 0 and the peer advertised
+ * reset_stream_at (draft-ietf-quic-reliable-stream-reset-11 4); its
+ * Reliable Size is capped at the bytes written. Returns 1, or 0 for an
+ * unknown or finished stream or no room. A stream is reset once, so its
+ * Reliable Size never grows (5.2). */
 int qxconn_reset(
     qxconn* c, u64 sid, u64 code, u64 reliable_size, wired_obuf* out);
 
@@ -204,5 +210,15 @@ int qxconn_stop(qxconn* c, u64 sid, u64 code, wired_obuf* out);
  * A release is sent by the next qxconn_on_record or qxconn_tick. Returns
  * 1, or 0 for an unknown stream. */
 int qxconn_hold(qxconn* c, u64 sid, int hold);
+
+/* Write payload as one DATAGRAM frame in its own record (RFC 9221 4).
+ * Returns 1, or 0 when not open, the peer's max_datagram_frame_size is 0,
+ * payload exceeds qxconn_dgram_max or out has no room. */
+int qxconn_send_dgram(qxconn* c, wired_span payload, wired_obuf* out);
+
+/* Largest payload qxconn_send_dgram takes: the peer's
+ * max_datagram_frame_size and max_record_size, less the type byte
+ * (draft-ietf-quic-qmux-02 9.1); 0 when the peer accepts none. */
+usz qxconn_dgram_max(const qxconn* c);
 
 #endif

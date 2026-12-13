@@ -12,7 +12,7 @@ QMux は QUIC のフレームを TCP 上の TLS などの信頼性のあるバ�
 - `[~]`: 間接的に確認(専用のテストはなく、evidence 行で確かめ方を説明)
 - `[ ]`: まだどのテストでも確認していない
 
-**カバレッジ: テスト済み 0/124、間接 55、未テスト 69。**
+**カバレッジ: テスト済み 0/124、間接 69、未テスト 55。**
 
 ## §1, §3 プロトコルの形と下位のトランスポート
 
@@ -69,7 +69,7 @@ QMux は QUIC のフレームを TCP 上の TLS などの信頼性のあるバ�
 - [ ] QMUX-029 (§4.2) TLS 接続で application_data を送れるようになった最初のとき(サーバーは自分の Finished の直後)、サーバーは最初のフレームとして QX_TRANSPORT_PARAMETERS を送らなければならない。
 - [ ] QMUX-030 (§4.2) サーバーは、ピアの QX_TRANSPORT_PARAMETERS を待たずに、自分の QX_TRANSPORT_PARAMETERS を送らなければならない。
 - [~] QMUX-031 (§4.2) ピアの QX_TRANSPORT_PARAMETERS を処理し終えるまでの間、サーバーはストリームを開いてはならず、STREAM のデータ、DATAGRAM、RESET_STREAM_AT を送ってはならない。
-  - evidence: `tests/transport/qxconn_stream_test.c` の `test_qxconn_no_open_before_peer_tp` で、ピアの QX_TRANSPORT_PARAMETERS の前に qxconn_open が -1 を返すことを確かめています。開いていないストリームには STREAM を送れません。DATAGRAM と RESET_STREAM_AT は Task 11 の範囲です。qxconn は本番の経路からまだ呼ばれていません。
+  - evidence: `tests/transport/qxconn_stream_test.c` の `test_qxconn_no_open_before_peer_tp` で、ピアの QX_TRANSPORT_PARAMETERS の前に qxconn_open が -1 を返すことを確かめています。開いていないストリームには STREAM を送れません。DATAGRAM は `tests/transport/qxconn_ext_test.c` の `test_qxconn_dgram_refused_when_peer_zero` で、ピアの QX_TRANSPORT_PARAMETERS の前に qxconn_send_dgram が 0 を返すことを確かめています。RESET_STREAM_AT は開いたストリームにしか送れません。qxconn は本番の経路からまだ呼ばれていません。
 - [~] QMUX-032 (§4.2) サーバーは、QX_TRANSPORT_PARAMETERS フレームを、最初のレコードの最初のフレームとしてちょうど 1 つ送らなければならない。
   - evidence: `tests/transport/qxconn_test.c` の `test_qxconn_start_emits_tp_first` で、最初のレコードが QX_TRANSPORT_PARAMETERS だけを運び、2 回目の qxconn_start が何も書かないことを確かめています。qxconn は本番の経路からまだ呼ばれていません。
 - [~] QMUX-033 (§4.2) 最初に受信したフレーム(PADDING を含む)が QX_TRANSPORT_PARAMETERS でない場合か、QX_TRANSPORT_PARAMETERS が 2 つ目以降のフレームとして届いた場合、サーバーは PROTOCOL_VIOLATION で接続を閉じなければならない。
@@ -192,23 +192,37 @@ QMux は QUIC のフレームを TCP 上の TLS などの信頼性のあるバ�
 ## §9 拡張
 
 - [ ] QMUX-093 (§9) サーバーは、QMux に対応付けられた QUIC の拡張(DATAGRAM、RESET_STREAM_AT)だけを有効にしなければならない。
-- [ ] QMUX-094 (§9.1) データグラムを有効にした構成では、サーバーは max_datagram_frame_size(0x20)を通知し、DATAGRAM フレーム 0x30 と 0x31 を RFC 9221 §4 の定めどおりに符号化しなければならない。
-- [ ] QMUX-095 (§9.1) サーバーは、ピアが 0 でない max_datagram_frame_size を通知する前に DATAGRAM を送ってはならず、フレーム全体がその値を超える DATAGRAM も送ってはならない(RFC 9221 §3)。
-- [ ] QMUX-096 (§9.1) サーバーがサポートを通知していないのに DATAGRAM が届いた場合か、通知した大きさを超える DATAGRAM が届いた場合、サーバーは PROTOCOL_VIOLATION で接続を閉じなければならない(RFC 9221 §3)。
-- [ ] QMUX-097 (§9.1) サーバーは、各 DATAGRAM フレームをピアの max_record_size から同じレコードのほかのフレームの分を引いた大きさ以下にもしなければならない。
+- [~] QMUX-094 (§9.1) データグラムを有効にした構成では、サーバーは max_datagram_frame_size(0x20)を通知し、DATAGRAM フレーム 0x30 と 0x31 を RFC 9221 §4 の定めどおりに符号化しなければならない。
+  - evidence: `tests/transport/qxconn_ext_test.c` の `test_qxconn_dgram_roundtrip` で、qxconn_send_dgram が 0x30 のフレームを 1 つだけ運ぶレコードを書き、受信側が 0x30 と 0x31(Length 付き)の両方を on_datagram に渡すことを確かめています。max_datagram_frame_size の通知は qxtp が行い、値を決める構成は Task 12 の範囲です。qxconn は本番の経路からまだ呼ばれていません。
+- [~] QMUX-095 (§9.1) サーバーは、ピアが 0 でない max_datagram_frame_size を通知する前に DATAGRAM を送ってはならず、フレーム全体がその値を超える DATAGRAM も送ってはならない(RFC 9221 §3)。
+  - evidence: `tests/transport/qxconn_ext_test.c` の `test_qxconn_dgram_refused_when_peer_zero`(ピアの QX_TRANSPORT_PARAMETERS の前と、ピアが 0 を通知したとき)と `test_qxconn_dgram_max_16381`(ピアの値が 100 のときペイロードは 99 バイトまで)で確かめています。qxconn は本番の経路からまだ呼ばれていません。
+- [~] QMUX-096 (§9.1) サーバーがサポートを通知していないのに DATAGRAM が届いた場合か、通知した大きさを超える DATAGRAM が届いた場合、サーバーは PROTOCOL_VIOLATION で接続を閉じなければならない(RFC 9221 §3)。
+  - evidence: `tests/transport/qxconn_ext_test.c` の `test_qxconn_dgram_unadvertised_pv` と `test_qxconn_dgram_oversize_pv`(通知した 10 バイトちょうどのフレームは受け入れ、11 バイトで PROTOCOL_VIOLATION)で確かめています。qxconn は本番の経路からまだ呼ばれていません。
+- [~] QMUX-097 (§9.1) サーバーは、各 DATAGRAM フレームをピアの max_record_size から同じレコードのほかのフレームの分を引いた大きさ以下にもしなければならない。
+  - evidence: `tests/transport/qxconn_ext_test.c` の `test_qxconn_dgram_max_16381` で、ピアの max_datagram_frame_size が 65535 でも、レコードが 16382 バイトを超えないことを確かめています。DATAGRAM はいつも自分だけのレコードで送ります。qxconn は本番の経路からまだ呼ばれていません。
 - [ ] QMUX-098 (§9.1) レコードに収まる DATAGRAM をすべて受け入れる構成では、サーバーは自分の max_record_size と同じ値の max_datagram_frame_size を通知するべきである。
-- [ ] QMUX-099 (§9.1) サーバーは、使えるデータグラムのペイロードの大きさを上限からフレーム型と Length フィールドの分を引いた値(既定の大きさのレコードに 0x30 のフレームが 1 つだけのときは 16381)として報告しなければならない。
+- [~] QMUX-099 (§9.1) サーバーは、使えるデータグラムのペイロードの大きさを上限からフレーム型と Length フィールドの分を引いた値(既定の大きさのレコードに 0x30 のフレームが 1 つだけのときは 16381)として報告しなければならない。
+  - evidence: `tests/transport/qxconn_ext_test.c` の `test_qxconn_dgram_max_16381` で、qxconn_dgram_max が 16381 を返し、16381 バイトは送れて 16382 バイトは断ることを確かめています。qxconn は本番の経路からまだ呼ばれていません。
 - [ ] QMUX-100 (§9.1) トランスポートかフロー制御で送信が止まっている間、サーバーはまだ書き込んでいない DATAGRAM を捨ててもよいが、書き込んだ DATAGRAM を捨ててはならない。
-- [ ] QMUX-101 (§9.2) RESET_STREAM_AT を有効にした構成では、サーバーは reset_stream_at トランスポートパラメーター(値は空)を通知し、RESET_STREAM_AT を draft-ietf-quic-reliable-stream-reset-11 の定めどおりに符号化しなければならない。
+- [~] QMUX-101 (§9.2) RESET_STREAM_AT を有効にした構成では、サーバーは reset_stream_at トランスポートパラメーター(値は空)を通知し、RESET_STREAM_AT を draft-ietf-quic-reliable-stream-reset-11 の定めどおりに符号化しなければならない。
+  - evidence: `tests/transport/qxconn_ext_test.c` の `test_qxconn_rsa_sender_never_increases` で、送った RESET_STREAM_AT を既存のデコーダーで読み戻しています。トランスポートパラメーターの通知は qxtp が行います。qxconn は本番の経路からまだ呼ばれていません。
 - [ ] QMUX-102 (§9.2) reset_stream_at トランスポートパラメーターの値が空でない場合、サーバーは TRANSPORT_PARAMETER_ERROR で接続を閉じなければならない。
-- [ ] QMUX-103 (§9.2) RESET_STREAM_AT の Reliable Size が Final Size より大きい場合、サーバーは FRAME_ENCODING_ERROR で接続を閉じなければならない。
-- [ ] QMUX-104 (§9.2) RESET_STREAM_AT がストリームのフロー制御の上限を超える場合、サーバーは FLOW_CONTROL_ERROR で接続を閉じなければならない。
-- [ ] QMUX-105 (§9.2) あとから届いた RESET_STREAM_AT、RESET_STREAM、FIN が Application Error Code を変える場合、サーバーは STREAM_STATE_ERROR で接続を閉じなければならない。
-- [ ] QMUX-106 (§9.2) あとから届いた RESET_STREAM_AT、RESET_STREAM、FIN が Final Size を変える場合、サーバーは FINAL_SIZE_ERROR で接続を閉じなければならない。
-- [ ] QMUX-107 (§9.2) RESET_STREAM_AT が前に受信したものより Reliable Size を大きくする場合、サーバーはその RESET_STREAM_AT を無視しなければならない。
-- [ ] QMUX-108 (§9.2) サーバーは、同じストリームをあとからリセットするときに Reliable Size を大きくしてはならない。
-- [ ] QMUX-109 (§9.2) RESET_STREAM_AT を受信したとき、サーバーは Reliable Size までのストリームのデータをアプリケーションに渡してから、リセットを知らせなければならない。
-- [ ] QMUX-110 (§9) ネゴシエーションしていない DATAGRAM(0x30、0x31)が届いた場合は PROTOCOL_VIOLATION で、ネゴシエーションしていない RESET_STREAM_AT(0x24)が届いた場合は FRAME_ENCODING_ERROR で、サーバーは接続を閉じなければならない。
+- [~] QMUX-103 (§9.2) RESET_STREAM_AT の Reliable Size が Final Size より大きい場合、サーバーは FRAME_ENCODING_ERROR で接続を閉じなければならない。
+  - evidence: `tests/transport/qxconn_ext_test.c` の `test_qxconn_rsa_reliable_gt_final_fee` で、手で組んだフレームに FRAME_ENCODING_ERROR で閉じることを確かめています。qxconn は本番の経路からまだ呼ばれていません。
+- [~] QMUX-104 (§9.2) RESET_STREAM_AT がストリームのフロー制御の上限を超える場合、サーバーは FLOW_CONTROL_ERROR で接続を閉じなければならない。
+  - evidence: `tests/transport/qxconn_ext_test.c` の `test_qxconn_rsa_over_credit_fce` で、Final Size がストリームの上限ちょうどなら受け入れ、1 バイト超えると FLOW_CONTROL_ERROR で閉じることを確かめています。qxconn は本番の経路からまだ呼ばれていません。
+- [~] QMUX-105 (§9.2) あとから届いた RESET_STREAM_AT、RESET_STREAM、FIN が Application Error Code を変える場合、サーバーは STREAM_STATE_ERROR で接続を閉じなければならない。
+  - evidence: `tests/transport/qxconn_ext_test.c` の `test_qxconn_rsa_code_change_sse` で、2 つ目の RESET_STREAM_AT と RESET_STREAM のどちらでも STREAM_STATE_ERROR になることを確かめています。FIN にはエラーコードがありません。qxconn は本番の経路からまだ呼ばれていません。
+- [~] QMUX-106 (§9.2) あとから届いた RESET_STREAM_AT、RESET_STREAM、FIN が Final Size を変える場合、サーバーは FINAL_SIZE_ERROR で接続を閉じなければならない。
+  - evidence: `tests/transport/qxconn_ext_test.c` の `test_qxconn_rsa_final_change_fse` で確かめています。FIN と RESET_STREAM の組み合わせは `tests/transport/qxconn_stream_test.c` の既存のテストが固定しています。qxconn は本番の経路からまだ呼ばれていません。
+- [~] QMUX-107 (§9.2) RESET_STREAM_AT が前に受信したものより Reliable Size を大きくする場合、サーバーはその RESET_STREAM_AT を無視しなければならない。
+  - evidence: `tests/transport/qxconn_ext_test.c` の `test_qxconn_rsa_increase_ignored` で、大きくした Reliable Size を無視し、小さくした値はすぐに使うことを確かめています。qxconn は本番の経路からまだ呼ばれていません。
+- [~] QMUX-108 (§9.2) サーバーは、同じストリームをあとからリセットするときに Reliable Size を大きくしてはならない。
+  - evidence: `tests/transport/qxconn_ext_test.c` の `test_qxconn_rsa_sender_never_increases` で、2 回目の qxconn_reset が何も書かずに 0 を返すことと、Reliable Size が書いたバイト数を超えないことを確かめています。ピアが reset_stream_at を通知していないときは RESET_STREAM を送ります(`test_qxconn_rsa_unadvertised_sends_reset_stream`)。qxconn は本番の経路からまだ呼ばれていません。
+- [~] QMUX-109 (§9.2) RESET_STREAM_AT を受信したとき、サーバーは Reliable Size までのストリームのデータをアプリケーションに渡してから、リセットを知らせなければならない。
+  - evidence: `tests/transport/qxconn_ext_test.c` の `test_qxconn_rsa_delivers_up_to_reliable` で、Reliable Size の 60 バイトを渡してから on_reset を呼ぶことを確かめています。フレームのあとに残りのデータが届く場合も、60 バイトに達したときにリセットを知らせ、それより後ろのデータは捨てます。qxconn は本番の経路からまだ呼ばれていません。
+- [~] QMUX-110 (§9) ネゴシエーションしていない DATAGRAM(0x30、0x31)が届いた場合は PROTOCOL_VIOLATION で、ネゴシエーションしていない RESET_STREAM_AT(0x24)が届いた場合は FRAME_ENCODING_ERROR で、サーバーは接続を閉じなければならない。
+  - evidence: `tests/transport/qxconn_ext_test.c` の `test_qxconn_dgram_unadvertised_pv`(PROTOCOL_VIOLATION)と `test_qxconn_rsa_unnegotiated_fee`(FRAME_ENCODING_ERROR)で確かめています。qxconn は本番の経路からまだ呼ばれていません。
 
 ## §10 バージョンの切り替え
 

@@ -71,8 +71,13 @@ qxconn_strm* qxconn_strm_new(qxconn* c, u64 id) {
   return s;
 }
 
+/* A reset still delivering up to its Reliable Size keeps its slot. */
+static int qxconn_rx_done(const qxconn_strm* s) {
+  return s->rx.known && !s->rx_wait;
+}
+
 static int qxconn_strm_done(const qxconn_strm* s) {
-  return s->used && s->rx.known && s->tx_done;
+  return s->used && qxconn_rx_done(s) && s->tx_done;
 }
 
 void qxconn_strm_gc(qxconn* c, qxconn_strm* s) {

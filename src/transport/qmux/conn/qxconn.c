@@ -4,7 +4,6 @@
 #include "common/diag/error/error.h"
 #include "transport/packet/frame/frame/dispatch.h"
 #include "transport/packet/frame/frame/frame.h"
-#include "transport/packet/frame/pipeline/framewalk.h"
 #include "transport/qmux/conn/qxconn_impl.h"
 #include "transport/qmux/rec/qxrec.h"
 
@@ -73,22 +72,6 @@ static void qxconn_rx_pad(qxconn_rx* r) {
   r->off += r->tl;
 }
 
-static int qxconn_len_bad(usz len, usz left) { return len == 0 || len > left; }
-
-/* shortcut: accepted and ignored, skipped by the frame's measured length
- * (DATAGRAM 0x30 runs to the record end, 3.2); a malformed or truncated
- * frame is FRAME_ENCODING_ERROR (3.2). Task 11 (DATAGRAM, RESET_STREAM_AT)
- * replaces these entries with real handlers. */
-static void qxconn_rx_later(qxconn_rx* r) {
-  usz left = r->rec.n - r->off;
-  usz len  = framewalk_frame_len(r->type, r->rec.p + r->off, left);
-  if (qxconn_len_bad(len, left)) {
-    qxconn_fail(r->c, ERR_FRAME_ENCODING_ERROR, r->type);
-    return;
-  }
-  r->off += len;
-}
-
 /* qxfr_type already rejects these (4); kept so no entry is empty. */
 static void qxconn_rx_bad(qxconn_rx* r) {
   qxconn_fail(r->c, ERR_FRAME_ENCODING_ERROR, r->type);
@@ -116,8 +99,8 @@ static void (*const qxconn_on[])(qxconn_rx*) = {
     [FK_PATH_RESPONSE]        = qxconn_rx_bad,
     [FK_CONNECTION_CLOSE]     = qxconn_rx_close,
     [FK_HANDSHAKE_DONE]       = qxconn_rx_bad,
-    [FK_DATAGRAM]             = qxconn_rx_later,
-    [FK_RESET_STREAM_AT]      = qxconn_rx_later,
+    [FK_DATAGRAM]             = qxconn_rx_dgram,
+    [FK_RESET_STREAM_AT]      = qxconn_rx_rsa,
     [QXCONN_K_TP]             = qxconn_rx_tp,
     [QXCONN_K_PING]           = qxconn_rx_ping,
 };

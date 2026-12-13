@@ -90,6 +90,32 @@ void qxconn_rx_dblk(qxconn_rx* r);
 void qxconn_rx_sdblk(qxconn_rx* r);
 void qxconn_rx_sblk(qxconn_rx* r);
 
+/* Writing is allowed: our parameters went out and the connection is open
+ * (4.2). */
+static inline int qxconn_can_write(const qxconn* c) {
+  return c->started && c->st == QXCONN_ST_OPEN;
+}
+
+/* The room in out after a reserved 2-byte record Size (empty when out is
+ * full), and the record closed with its n frame bytes (0: nothing written,
+ * returns 0). */
+wired_mspan qxconn_rec_room(wired_obuf* out);
+int         qxconn_rec_seal(wired_obuf* out, usz n);
+
+/* DATAGRAM (RFC 9221 4) and RESET_STREAM_AT
+ * (draft-ietf-quic-reliable-stream-reset-11 4) frame handlers. */
+void qxconn_rx_dgram(qxconn_rx* r);
+void qxconn_rx_rsa(qxconn_rx* r);
+
+/* Encode s's reset into b: RESET_STREAM_AT when the peer advertised
+ * reset_stream_at and rel > 0 (rel capped at the bytes written), else
+ * RESET_STREAM. Returns the bytes written, or 0. */
+usz qxconn_rsa_put(
+    const qxconn* c, const qxconn_strm* s, u64 code, u64 rel, wired_mspan b);
+
+/* Signal a peer reset whose Reliable Size has now been delivered. */
+void qxconn_rsa_due(qxconn* c, qxconn_strm* s);
+
 /* Answer the largest QX_PING request seen in the record, once (4.3). */
 void qxconn_flush_ping(qxconn* c, wired_obuf* out);
 

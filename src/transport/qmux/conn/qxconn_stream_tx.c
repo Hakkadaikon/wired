@@ -15,8 +15,9 @@
 /* Data per STREAM frame: one QXREC_MAX record, which every peer accepts
  * (its max_record_size is at least 16382, 5.2). */
 #define QXCONN_CHUNK (QXREC_MAX - QXCONN_STREAM_HDR)
-/* RESET_STREAM or STOP_SENDING: a type and up to three 8-byte varints. */
-#define QXCONN_RST_MAX 32
+/* RESET_STREAM_AT, RESET_STREAM or STOP_SENDING: a type and up to four
+ * 8-byte varints. */
+#define QXCONN_RST_MAX 40
 
 /* The peer's streams (at most our initial_max_streams_*, RFC 9000 4.6)
  * keep their slots: ours take only the rest. */
@@ -49,25 +50,28 @@ i64 qxconn_open(qxconn* c, int bidi) {
  * record here is at most QXREC_MAX = 16382 < 2^14 bytes. */
 #define QXCONN_SIZE_LEN 2
 
-static int qxconn_can_write(const qxconn* c) {
-  return c->started && c->st == QXCONN_ST_OPEN;
+wired_mspan qxconn_rec_room(wired_obuf* out) {
+  if (!obuf_fits(out, QXCONN_SIZE_LEN)) {
+    return wired_mspan_of(out->p, 0);
+  }
+  return wired_mspan_of(
+      out->p + out->len + QXCONN_SIZE_LEN,
+      out->cap - out->len - QXCONN_SIZE_LEN);
 }
 
-/* One record holding one STREAM frame, encoded straight into out after a
- * reserved Size. */
-static int qxconn_put_chunk(wired_obuf* out, const stream_frame* f) {
-  usz n = 0;
-  if (obuf_fits(out, QXCONN_SIZE_LEN)) {
-    n = frame_put_stream(
-        out->p + out->len + QXCONN_SIZE_LEN,
-        out->cap - out->len - QXCONN_SIZE_LEN, f);
-  }
+int qxconn_rec_seal(wired_obuf* out, usz n) {
   if (n == 0) {
     return 0;
   }
   be_put_be16(out->p + out->len, (u16)(0x4000 | n));
   out->len += QXCONN_SIZE_LEN + n;
   return 1;
+}
+
+/* One record holding one STREAM frame. */
+static int qxconn_put_chunk(wired_obuf* out, const stream_frame* f) {
+  wired_mspan m = qxconn_rec_room(out);
+  return qxconn_rec_seal(out, frame_put_stream(m.p, m.n, f));
 }
 
 /* 4.1: in offset order, one frame per record; FIN rides the last. */
@@ -128,11 +132,10 @@ int qxconn_send(qxconn* c, u64 sid, wired_span data, int fin, wired_obuf* out) {
 
 /* The final size is what was written (RFC 9000 19.4). */
 static int qxconn_put_reset(
-    qxconn* c, qxconn_strm* s, u64 code, wired_obuf* out) {
-  u8                 b[QXCONN_RST_MAX];
-  wired_obuf         f  = obuf_of(b, sizeof b);
-  reset_stream_frame rs = {s->id, code, s->tx_off};
-  f.len                 = reset_stream_encode(b, sizeof b, &rs);
+    qxconn* c, qxconn_strm* s, u64 code, u64 rel, wired_obuf* out) {
+  u8         b[QXCONN_RST_MAX];
+  wired_obuf f = obuf_of(b, sizeof b);
+  f.len        = qxconn_rsa_put(c, s, code, rel, wired_mspan_of(b, sizeof b));
   if (!qxconn_put_rec(c, out, &f)) {
     return 0;
   }
@@ -144,11 +147,10 @@ static int qxconn_put_reset(
 int qxconn_reset(
     qxconn* c, u64 sid, u64 code, u64 reliable_size, wired_obuf* out) {
   qxconn_strm* s = qxconn_strm_find(c, sid);
-  (void)reliable_size;
   if (!qxconn_tx_ok(c, s)) {
     return 0;
   }
-  return qxconn_put_reset(c, s, code, out);
+  return qxconn_put_reset(c, s, code, reliable_size, out);
 }
 
 static int qxconn_rx_open(const qxconn* c, const qxconn_strm* s) {
