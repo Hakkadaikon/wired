@@ -12,7 +12,7 @@
 - `[~]`: 間接的に確認(専用のテストはなく、evidence 行で確かめ方を説明)
 - `[ ]`: まだどのテストでも確認していない
 
-**カバレッジ: テスト済み 0/17、間接 13、未テスト 4。**
+**カバレッジ: テスト済み 5/17、間接 8、未テスト 4。**
 
 ## §3 接続の確立
 
@@ -21,22 +21,30 @@
 
 ## §3.1 サブプロトコルの交渉
 
-- [~] QXWS-003 (§3.1) サーバーは、Sec-WebSocket-Protocol のトークンを `qmux-` と 2 桁の数字からなる Version と、任意の "." と ALPN の形として解釈しなければならない。
-  - evidence: `tests/app/wshs_test.c` の `test_wshs_pick_token` で、`qmux-02.moqt-22` と単独の `qmux-02` を選び、`qmux-00` と `qmux-01.moqt-22` を選ばないことを確かめています。
-- [~] QXWS-004 (§3.1) サーバーは、クライアントが優先度の高い順に提示したトークンから多くても 1 つを選び、それをそのまま返さなければならない。
-  - evidence: `tests/app/wshs_test.c` の `test_wshs_pick_token` で、提示順の最初の対応するトークンを選び、`test_wshs_101_single_protocol_no_extensions` で 101 がそのトークンを 1 つだけ返すことを確かめています。
+- [x] QXWS-003 (§3.1) サーバーは、Sec-WebSocket-Protocol のトークンを `qmux-` と 2 桁の数字からなる Version と、任意の "." と ALPN の形として解釈しなければならない。
+  - test: `tests/app/wshs_test.c` — `test_wshs_pick_token`
+  - test: `tests/app/qxsrv_qmuxgo_ws_test.c` — `test_qmuxgo_ws_upgrade_replay`
+  - interop: qmux-go(wired-local 1b81c9d、quic-go v0.66.0)を gorilla/websocket v1.5.3 で動かし、クライアントが提示した qmux-02.moqt-22 をサーバーは Version 02 と ALPN moqt-22 として解釈して選び、その上で QMux が動きました(`tasks/qmux-peer/logs_ws_2026-12-14/`、2026-12-14)。
+- [x] QXWS-004 (§3.1) サーバーは、クライアントが優先度の高い順に提示したトークンから多くても 1 つを選び、それをそのまま返さなければならない。
+  - test: `tests/app/wshs_test.c` — `test_wshs_pick_token`, `test_wshs_101_single_protocol_no_extensions`
+  - test: `tests/app/qxsrv_qmuxgo_ws_test.c` — `test_qmuxgo_ws_upgrade_replay`
+  - interop: qmux-go(wired-local 1b81c9d、quic-go v0.66.0)を gorilla/websocket v1.5.3 で動かし、101 はクライアントの提示したトークンをそのまま 1 つだけ返し、gorilla はその一致を確かめて受け入れました(`tasks/qmux-peer/logs_ws_2026-12-14/`、2026-12-14)。
   - note: 単独の Version のトークンはアプリケーションを決めないので、この SDK は登録したアプリケーションが 1 つのときだけ選びます。
 - [~] QXWS-005 (§3.1) 提示されたトークンのどれにも対応しない場合、サーバーはハンドシェイクを失敗させなければならない。
   - evidence: `tests/app/qxsrv_ws_test.c` の `test_qxsrv_ws_no_protocol_400` で、対応するトークンがないと 400 を返してアップグレードしないことを確かめています。
 
 ## §4 レコードのフレーミング
 
-- [~] QXWS-006 (§4) サーバーは、各バイナリメッセージに QMux レコードの Frames だけを入れ、Size を送らず、受け取るときにも期待してはならない。
-  - evidence: `tests/app/qxsrv_ws_test.c` の `test_qxsrv_ws_upgrade_and_qmux` で、最初のバイナリメッセージが Size なしで QX_TRANSPORT_PARAMETERS の型(`ff 51 53 30 0d 0a 0d 0a`)から始まること、40000 バイトの送信がレコードごとのメッセージで欠けずに届くこと、クライアントが Size を外して送ったメッセージをサーバーが受け取ることを確かめています。
+- [x] QXWS-006 (§4) サーバーは、各バイナリメッセージに QMux レコードの Frames だけを入れ、Size を送らず、受け取るときにも期待してはならない。
+  - test: `tests/app/qxsrv_ws_test.c` — `test_qxsrv_ws_upgrade_and_qmux`
+  - test: `tests/app/qxsrv_qmuxgo_ws_test.c` — `test_qmuxgo_ws_tp_message_replay`, `test_qmuxgo_ws_stream_replay`
+  - interop: qmux-go(wired-local 1b81c9d、quic-go v0.66.0)を gorilla/websocket v1.5.3 で動かし、サーバーの各バイナリメッセージは Size なしの Frames だけで(最初のメッセージは QX_TRANSPORT_PARAMETERS の型から始まります)、qmux-go の DialMessages がそれを解析し、qmux-go が Size なしで送ったメッセージをサーバーはエコーしました(`tasks/qmux-peer/logs_ws_2026-12-14/`、2026-12-14)。
 - [~] QXWS-007 (§4) サーバーは、空のバイナリメッセージを何もしないメッセージとして受け付けなければならない。
   - evidence: `tests/app/wsconn_test.c` の `test_wsconn_empty_message` で空のメッセージを Pong も Close もなしに渡すことを確かめています。qxsrv はそれを qxconn に渡さず、Size 0 のレコードと同じく小さなレコードの監視(draft-ietf-quic-qmux-02 §12.2)にだけ数えます。
-- [~] QXWS-008 (§4) サーバーは、最初に送る PADDING 以外の QMux フレームを QX_TRANSPORT_PARAMETERS にしなければならない。
-  - evidence: `tests/app/qxsrv_ws_test.c` の `test_qxsrv_ws_upgrade_and_qmux` で、101 のあとの最初のメッセージが QX_TRANSPORT_PARAMETERS であることを確かめています。
+- [x] QXWS-008 (§4) サーバーは、最初に送る PADDING 以外の QMux フレームを QX_TRANSPORT_PARAMETERS にしなければならない。
+  - test: `tests/app/qxsrv_ws_test.c` — `test_qxsrv_ws_upgrade_and_qmux`
+  - test: `tests/app/qxsrv_qmuxgo_ws_test.c` — `test_qmuxgo_ws_tp_message_replay`
+  - interop: qmux-go(wired-local 1b81c9d、quic-go v0.66.0)を gorilla/websocket v1.5.3 で動かし、101 のあとのサーバーの最初のメッセージは QX_TRANSPORT_PARAMETERS で、qmux-go はそれを受け入れて接続を開きました(`tasks/qmux-peer/logs_ws_2026-12-14/`、2026-12-14)。
 - [~] QXWS-009 (§4) Record 層のある QMux の版では、サーバーは、相手が通知した max_record_size を超えるバイナリメッセージを送ってはならない。
   - evidence: qxconn は相手の max_record_size を超えないレコードを作り、qxsrv はレコード 1 つを 1 メッセージにします。`tests/app/qxsrv_ws_test.c` の `test_qxsrv_ws_upgrade_and_qmux` で、40000 バイトの送信が 16382 バイト以下の複数のメッセージに分かれて届くことを確かめています。
 
@@ -53,8 +61,10 @@
 
 ## §6 接続を閉じる
 
-- [~] QXWS-013 (§6) 接続を終えるとき、サーバーは WebSocket の Close フレームを送って WebSocket のストリームを閉じなければならず、QMux の CONNECTION_CLOSE を使うならその前の最後のバイナリメッセージで送るべきである。
-  - evidence: `tests/app/qxsrv_ws_test.c` の `test_qxsrv_ws_close_drains` で、CONNECTION_CLOSE のメッセージ、Close の順に送り、相手が送り続けても両方が届くことを確かめています。TCP は相手の Close、EOF、close_notify、`QXSRV_DRAIN_MS` のどれかで閉じます(RFC 6455 §7.1.1)。
+- [x] QXWS-013 (§6) 接続を終えるとき、サーバーは WebSocket の Close フレームを送って WebSocket のストリームを閉じなければならず、QMux の CONNECTION_CLOSE を使うならその前の最後のバイナリメッセージで送るべきである。
+  - test: `tests/app/qxsrv_ws_test.c` — `test_qxsrv_ws_close_drains`
+  - test: `tests/app/qxsrv_qmuxgo_ws_test.c` — `test_qmuxgo_ws_close_replay`
+  - interop: qmux-go(wired-local 1b81c9d、quic-go v0.66.0)を gorilla/websocket v1.5.3 で動かし、接続 B でサーバーは CONNECTION_CLOSE(0x1d、コード 0x15)のメッセージ、Close 1000、close_notify の順に送り、qmux-go はリモートのアプリケーションエラー 0x15 として受け取りました(`tasks/qmux-peer/logs_ws_2026-12-14/`、2026-12-14)。
 - [~] QXWS-014 (§6) WebSocket の Close フレームを受け取ったとき、または下位のトランスポートを失ったとき、サーバーは QMux の接続とすべてのストリームを終えなければならない。
   - evidence: `tests/app/qxsrv_ws_test.c` の `test_qxsrv_ws_peer_close` で、Close を受け取るとセッションを終え(`wt_on_session_close` が 1 回)、スロットを空けることを確かめています。トランスポートを失った場合は TCP の QMux と同じ経路(`test_qxsrv_peer_reset_mid_handshake_frees_slot` など)です。
 

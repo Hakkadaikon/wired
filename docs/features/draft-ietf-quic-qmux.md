@@ -27,7 +27,7 @@ QMux は QUIC のフレームを TCP 上の TLS などの信頼性のあるバ�
 - [x] QMUX-005 (§3.1) TLS の上で QMux を動かす構成では、サーバーはアプリケーションプロトコルを TLS の ALPN から得なければならない。
   - test: `tests/app/qxsrv_route_test.c` — `test_qxsrv_route_native_alpn`
   - test: `tests/app/qxsrv_qmuxgo_test.c` — `test_qmuxgo_tls_handshake_replay`
-  - interop: qmux-go(wired-local 1b81c9d、quic-go v0.66.0)は ALPN に moqt-22qx だけを提示し、サーバーはそれを選んで QMux を始めました(`tasks/qmux-peer/logs_2026-12-14/`、2026-12-14)。
+  - interop: qmux-go(wired-local 1b81c9d、quic-go v0.66.0)は ALPN に moqt-22qx だけを提示し、サーバーはそれを選んで QMux を始めました(`tasks/qmux-peer/logs_2026-12-14/`、2026-12-14)。この固定のクライアントは X25519 だけを提示します(go1.27.5 の既定の ClientHello は HelloRetryRequest を引き、その cookie が乱数なので再生できません)。
 
 ## §3.2 QMux レコード
 
@@ -213,7 +213,7 @@ QMux は QUIC のフレームを TCP 上の TLS などの信頼性のあるバ�
 - [x] QMUX-086 (§8.1) QMux の TLS クライアントは ALPN の識別子を提示しなければならず、サーバーはその中から 1 つを選ばなければならない。
   - test: `tests/app/qxsrv_route_test.c` — `test_qxsrv_route_native_alpn`
   - test: `tests/app/qxsrv_qmuxgo_test.c` — `test_qmuxgo_tls_handshake_replay`
-  - interop: qmux-go(wired-local 1b81c9d、quic-go v0.66.0)は moqt-22qx を提示し、サーバーはそれを選びました(`tasks/qmux-peer/logs_2026-12-14/`、2026-12-14)。
+  - interop: qmux-go(wired-local 1b81c9d、quic-go v0.66.0)は moqt-22qx を提示し、サーバーはそれを選びました(`tasks/qmux-peer/logs_2026-12-14/`、2026-12-14)。この固定のクライアントは X25519 だけを提示します(go1.27.5 の既定の ClientHello は HelloRetryRequest を引き、その cookie が乱数なので再生できません)。
 - [~] QMUX-087 (§8.1) サーバーは、アプリケーションが TLS 上の QMux 用に登録した ALPN の識別子(moqt-NNqx、h3qx-02)だけを選ばなければならない。
   - evidence: tlss が選ぶのは wired_srvrun_opt.qmux_alpns の識別子だけで、MoQT 用の一覧は wired_moqt_qx_alpns が作ります。`tests/app/qxsrv_route_test.c` の `test_qxsrv_qx_alpns_list` で一覧が moqt-23qx moqt-22qx moqt-19qx moqt-18qx であることを確かめています。`tests/app/qxsrv_moq_test.c` の `test_qxsrv_start_rejects_non_qmux_alpn` で、moqt-NNqx 以外の識別子を含む qmux_alpns では TCP の側が起動しないことを確かめています。h3qx-02 はまだ扱いません。
 - [~] QMUX-088 (§8.1) サーバーは、アプリケーションごとに、TLS 上の QMux の ALPN 識別子の集合と QUIC の ALPN 識別子の集合が重ならないようにしなければならない(MoQT は QUIC で moqt-22、TLS 上の QMux で moqt-22qx。HTTP/3 は h3 と h3qx-02)。

@@ -71,8 +71,8 @@ flowchart TD
 
 ## 5. 仕様ごとのカバレッジ
 
-**合計: 2979/3038 件の要件を確認済み(98.1%)。内訳は直接テスト 2606 件、
-間接 373 件、未テスト 59 件。**
+**合計: 2979/3038 件の要件を確認済み(98.1%)。内訳は直接テスト 2618 件、
+間接 361 件、未テスト 59 件。**
 
 
 ### 5.1 QUIC のコア
@@ -190,7 +190,7 @@ flowchart TD
 |---|---|---|---|---|
 | [draft-ietf-quic-qmux-02: QMux](draft-ietf-quic-qmux.md) | 83/124 | 13 | 70 | 41 |
 | [draft-nandakumar-moq-qmux-moqt-00: QMux 上の MoQT](draft-nandakumar-moq-qmux-moqt.md) | 10/20 | 0 | 10 | 10 |
-| [draft-lcurley-qmux-websocket-01: QMux over WebSocket](draft-lcurley-qmux-websocket.md) | 13/17 | 0 | 13 | 4 |
-| [RFC 6455: WebSocket プロトコル](rfc6455.md) | 50/54 | 0 | 50 | 4 |
+| [draft-lcurley-qmux-websocket-01: QMux over WebSocket](draft-lcurley-qmux-websocket.md) | 13/17 | 5 | 8 | 4 |
+| [RFC 6455: WebSocket プロトコル](rfc6455.md) | 50/54 | 7 | 43 | 4 |
 
 意図的な制限、仕様からの逸脱、容量の制限は [既知の制限](../security/limitations/README.md) にまとめている。

@@ -1,4 +1,5 @@
 #include "app/qxsrv_fixture.h"
+#include "common/bytes/text/text.h"
 #include "qmuxgo_golden.h"
 #include "tls/handshake/roles/tcpserver/tlss_impl.h"
 
@@ -260,18 +261,14 @@ static int qmuxgo_run_b(void) {
       qmuxgo_b_c2s, sizeof qmuxgo_b_c2s, qmuxgo_b_s2c, sizeof qmuxgo_b_s2c);
 }
 
-static int qmuxgo_is(const u8* p, usz n, const char* s) {
-  return bytes_span_eq(
-      wired_span_of(p, n), wired_span_of((const u8*)s, wired_cstr_len(s)));
-}
-
 /* RFC 9846 4 / RFC 7301 3.2: qmux-go's ClientHello (Go crypto/tls) gets
  * the server flight the capture has, and moqt-22qx is selected. */
 static void test_qmuxgo_tls_handshake_replay(void) {
   CHECK(qmuxgo_run_a());
   CHECK(qmuxgo_log.ready == 1);
   CHECK(qmuxgo_log.tls_open);
-  CHECK(qmuxgo_is(qmuxgo_log.alpn, qmuxgo_log.alpn_n, "moqt-22qx"));
+  CHECK(wired_span_eq_cstr(
+      wired_span_of(qmuxgo_log.alpn, qmuxgo_log.alpn_n), "moqt-22qx"));
 }
 
 /* draft-ietf-quic-qmux-02 5: qmux-go's QX_TRANSPORT_PARAMETERS are its
@@ -296,8 +293,9 @@ static void test_qmuxgo_tp_parsed(void) {
  * echoed (the server uni stream 3, the bidi stream 0). */
 static void test_qmuxgo_stream_replay(void) {
   CHECK(qmuxgo_run_a());
-  CHECK(qmuxgo_is(
-      qmuxgo_log.got, qmuxgo_log.got_n, "uni-hellobidi-helloreliable-part"));
+  CHECK(wired_span_eq_cstr(
+      wired_span_of(qmuxgo_log.got, qmuxgo_log.got_n),
+      "uni-hellobidi-helloreliable-part"));
   CHECK(qmuxgo_log.uni_to == 3);
   CHECK(qmuxgo_log.send_fail == 0);
 }
@@ -305,7 +303,8 @@ static void test_qmuxgo_stream_replay(void) {
 /* RFC 9221 via draft-ietf-quic-qmux-02 5: one DATAGRAM each way. */
 static void test_qmuxgo_datagram_replay(void) {
   CHECK(qmuxgo_run_a());
-  CHECK(qmuxgo_is(qmuxgo_log.dg, qmuxgo_log.dg_n, "dgram-hello"));
+  CHECK(wired_span_eq_cstr(
+      wired_span_of(qmuxgo_log.dg, qmuxgo_log.dg_n), "dgram-hello"));
   CHECK(qmuxgo_log.dg_ok == 1);
 }
 
@@ -323,7 +322,7 @@ static void test_qmuxgo_reset_stream_at_replay(void) {
  * and answered (the answers are in the compared server bytes). */
 static void test_qmuxgo_ping_replay(void) {
   CHECK(qmuxgo_run_a());
-  CHECK(qmuxgo_log.pings >= 1);
+  CHECK(qmuxgo_log.pings == 3);
 }
 
 /* draft-ietf-quic-qmux-02 7.2/7.3: qmux-go's application CONNECTION_CLOSE
@@ -334,9 +333,11 @@ static void test_qmuxgo_close_replay(void) {
   CHECK(qmuxgo_log.cause == QXCONN_CAUSE_PEER_CLOSE);
   CHECK(qmuxgo_log.code == 0x2a);
   CHECK(qmuxgo_run_b());
-  CHECK(qmuxgo_is(qmuxgo_log.got, qmuxgo_log.got_n, qmuxgo_close_me));
+  CHECK(wired_span_eq_cstr(
+      wired_span_of(qmuxgo_log.got, qmuxgo_log.got_n), qmuxgo_close_me));
   CHECK(qmuxgo_log.closes == 1);
   CHECK(qmuxgo_log.cause == QXCONN_CAUSE_LOCAL);
+  CHECK(qmuxgo_log.code == QMUXGO_SRV_CODE);
 }
 
 void test_qxsrv_qmuxgo(void) {
