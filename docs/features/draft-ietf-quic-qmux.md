@@ -12,18 +12,22 @@ QMux は QUIC のフレームを TCP 上の TLS などの信頼性のあるバ�
 - `[~]`: 間接的に確認(専用のテストはなく、evidence 行で確かめ方を説明)
 - `[ ]`: まだどのテストでも確認していない
 
-**カバレッジ: テスト済み 0/124、間接 83、未テスト 41。**
+**カバレッジ: テスト済み 13/124、間接 70、未テスト 41。**
 
 ## §1, §3 プロトコルの形と下位のトランスポート
 
 - [~] QMUX-001 (§1) サーバーは、RFC 9000 §2.4 のストリームの操作と §5.3 の接続の操作をアプリケーションに提供しなければならない。
   - evidence: `tests/app/qxsrv_moq_test.c` の `test_qxsrv_wt_routed_ops`、`test_qxsrv_wt_dispatch_owned`、`test_qxsrv_moq_close_maps_to_0x1d` で、QUIC と同じ wired_server_wt_* の呼び出し(ストリームを開く、送る、FIN、データグラム、接続を閉じる)が QMux のセッションに届くことを確かめています。第三者の実装との突き合わせ(Task 21-23)はまだです。
 - [ ] QMUX-002 (§3.1) サーバーは、順序が保たれ信頼性のある双方向のバイトストリーム(ここでは TCP 上の TLS 1.3)の上でだけ QMux を動かさなければならない。
-- [~] QMUX-003 (§3) サーバーは、QMux レコードを個別に暗号化せず、TLS のレコード層に application_data として渡さなければならない。
-  - evidence: `tests/app/qxsrv_conn_test.c` の各テスト(`test_qxsrv_conn_echo_stream` など)で、qxconn のレコードを tlss_seal で application_data のレコードに入れ、tlsc と qxconn のクライアントが読み取れることを確かめています。wired_srvrun_opt.qmux_alpns を設定した srvrun からこの経路に届きますが、第三者の実装との突き合わせ(Task 21-23)はまだです。
+- [x] QMUX-003 (§3) サーバーは、QMux レコードを個別に暗号化せず、TLS のレコード層に application_data として渡さなければならない。
+  - test: `tests/app/qxsrv_conn_test.c` — `test_qxsrv_conn_echo_stream`
+  - test: `tests/app/qxsrv_qmuxgo_test.c` — `test_qmuxgo_stream_replay`
+  - interop: qmux-go(wired-local 1b81c9d、quic-go v0.66.0)は TLS の application_data からサーバーのレコードを読み、ストリームと DATAGRAM のエコーを受け取りました(`tasks/qmux-peer/logs_2026-12-14/`、2026-12-14)。
 - [ ] QMUX-004 (§3) サーバーは、QUIC のパケットヘッダー、パケット番号、ヘッダー保護、接続 ID を送っても解析してもならない。
-- [~] QMUX-005 (§3.1) TLS の上で QMux を動かす構成では、サーバーはアプリケーションプロトコルを TLS の ALPN から得なければならない。
-  - evidence: `tests/app/qxsrv_route_test.c` の `test_qxsrv_route_native_alpn` で、TLS の ALPN で選ばれた moqt-22qx から qx を除いた moqt-22 がアプリケーション(raw_on_session)に渡ることを確かめています。moqt-NNqx 以外の ALPN の接続は QMux を始めずに閉じます(qxsrv_routes_qmux)。第三者の実装との突き合わせ(Task 21-23)はまだです。
+- [x] QMUX-005 (§3.1) TLS の上で QMux を動かす構成では、サーバーはアプリケーションプロトコルを TLS の ALPN から得なければならない。
+  - test: `tests/app/qxsrv_route_test.c` — `test_qxsrv_route_native_alpn`
+  - test: `tests/app/qxsrv_qmuxgo_test.c` — `test_qmuxgo_tls_handshake_replay`
+  - interop: qmux-go(wired-local 1b81c9d、quic-go v0.66.0)は ALPN に moqt-22qx だけを提示し、サーバーはそれを選んで QMux を始めました(`tasks/qmux-peer/logs_2026-12-14/`、2026-12-14)。
 
 ## §3.2 QMux レコード
 
@@ -67,10 +71,15 @@ QMux は QUIC のフレームを TCP 上の TLS などの信頼性のあるバ�
 
 ## §4.2 QX_TRANSPORT_PARAMETERS フレーム
 
-- [~] QMUX-028 (§4.2) 実装は、QX_TRANSPORT_PARAMETERS を 8 バイトの可変長整数の型 0x3f5153300d0a0d0a、可変長整数の Length、Length バイトの RFC 9000 §18 のトランスポートパラメーターとして符号化しなければならない。
-  - evidence: `tests/transport/qxtp_test.c` の `test_qxtp_frame_prefix` と `test_qxtp_roundtrip` で、型のバイト列 ff 51 53 30 0d 0a 0d 0a と Length を確かめています。qxtp_put_frame は本番の経路からまだ呼ばれていません。
-- [~] QMUX-029 (§4.2) TLS 接続で application_data を送れるようになった最初のとき(サーバーは自分の Finished の直後)、サーバーは最初のフレームとして QX_TRANSPORT_PARAMETERS を送らなければならない。
-  - evidence: `tests/app/qxsrv_conn_test.c` の `test_qxsrv_tp_before_client_finished` で、クライアントが自分の Finished を送る前に、サーバーの QX_TRANSPORT_PARAMETERS を受け取ることを確かめています。サーバーはその時点でもハンドシェイク中で、受け取ったレコードを qxconn に渡していません。送れるかどうかの判定(tlss_can_send)は `tests/tls/tlss_test.c` の `test_tlss_server_appdata_before_client_fin` で確かめています。wired_srvrun_opt.qmux_alpns を設定した srvrun からこの経路に届きますが、第三者の実装との突き合わせ(Task 21-23)はまだです。
+- [x] QMUX-028 (§4.2) 実装は、QX_TRANSPORT_PARAMETERS を 8 バイトの可変長整数の型 0x3f5153300d0a0d0a、可変長整数の Length、Length バイトの RFC 9000 §18 のトランスポートパラメーターとして符号化しなければならない。
+  - test: `tests/transport/qxtp_test.c` — `test_qxtp_frame_prefix`, `test_qxtp_roundtrip`
+  - test: `tests/app/qxsrv_qmuxgo_test.c` — `test_qmuxgo_tp_parsed`, `test_qmuxgo_tls_handshake_replay`
+  - interop: qmux-go(wired-local 1b81c9d、quic-go v0.66.0)はサーバーの QX_TRANSPORT_PARAMETERS を受け入れ、サーバーは qmux-go のものを解析しました(`tasks/qmux-peer/logs_2026-12-14/`、2026-12-14)。
+- [x] QMUX-029 (§4.2) TLS 接続で application_data を送れるようになった最初のとき(サーバーは自分の Finished の直後)、サーバーは最初のフレームとして QX_TRANSPORT_PARAMETERS を送らなければならない。
+  - test: `tests/app/qxsrv_conn_test.c` — `test_qxsrv_tp_before_client_finished`
+  - test: `tests/tls/tlss_test.c` — `test_tlss_server_appdata_before_client_fin`
+  - test: `tests/app/qxsrv_qmuxgo_test.c` — `test_qmuxgo_tls_handshake_replay`
+  - interop: qmux-go(wired-local 1b81c9d、quic-go v0.66.0)は、サーバーの Finished の直後に届いた QX_TRANSPORT_PARAMETERS を最初のフレームとして受け入れました(`tasks/qmux-peer/logs_2026-12-14/`、2026-12-14)。
 - [~] QMUX-030 (§4.2) サーバーは、ピアの QX_TRANSPORT_PARAMETERS を待たずに、自分の QX_TRANSPORT_PARAMETERS を送らなければならない。
   - evidence: `tests/app/qxsrv_conn_test.c` の `test_qxsrv_tp_before_client_finished` で、クライアントが Finished も QX_TRANSPORT_PARAMETERS も送る前に、サーバーの QX_TRANSPORT_PARAMETERS が届くことを確かめています。wired_srvrun_opt.qmux_alpns を設定した srvrun からこの経路に届きますが、第三者の実装との突き合わせ(Task 21-23)はまだです。
 - [~] QMUX-031 (§4.2) ピアの QX_TRANSPORT_PARAMETERS を処理し終えるまでの間、サーバーはストリームを開いてはならず、STREAM のデータ、DATAGRAM、RESET_STREAM_AT を送ってはならない。
@@ -86,14 +95,20 @@ QMux は QUIC のフレームを TCP 上の TLS などの信頼性のあるバ�
 
 ## §4.3 QX_PING フレーム
 
-- [~] QMUX-036 (§4.3) 実装は、QX_PING を型 0x348c67529ef8c7bd(要求)か 0x348c67529ef8c7be(応答)と、それに続く可変長整数の Sequence Number として符号化しなければならない。
-  - evidence: `tests/transport/qxtp_test.c` の `test_qxping_roundtrip` で、要求と応答の型と Sequence Number のラウンドトリップを確かめています。qxping_put/qxping_get は本番の経路からまだ呼ばれていません。
-- [~] QMUX-037 (§4.3) QX_PING の要求を受信したとき、サーバーは QX_PING の応答を送らなければならない。
-  - evidence: `tests/transport/qxconn_test.c` の `test_qxconn_ping_echo` で確かめています。qxconn は本番の経路からまだ呼ばれていません。
+- [x] QMUX-036 (§4.3) 実装は、QX_PING を型 0x348c67529ef8c7bd(要求)か 0x348c67529ef8c7be(応答)と、それに続く可変長整数の Sequence Number として符号化しなければならない。
+  - test: `tests/transport/qxtp_test.c` — `test_qxping_roundtrip`
+  - test: `tests/app/qxsrv_qmuxgo_test.c` — `test_qmuxgo_ping_replay`
+  - interop: qmux-go(wired-local 1b81c9d、quic-go v0.66.0)のキープアライブの QX_PING 要求 3 つ(番号 0〜2)に、サーバーは同じ番号の応答を返しました(`tasks/qmux-peer/logs_2026-12-14/`、2026-12-14)。
+- [x] QMUX-037 (§4.3) QX_PING の要求を受信したとき、サーバーは QX_PING の応答を送らなければならない。
+  - test: `tests/transport/qxconn_test.c` — `test_qxconn_ping_echo`
+  - test: `tests/app/qxsrv_qmuxgo_test.c` — `test_qmuxgo_ping_replay`
+  - interop: qmux-go(wired-local 1b81c9d、quic-go v0.66.0)のキープアライブの QX_PING 要求 3 つ(番号 0〜2)に、サーバーは同じ番号の応答を返しました(`tasks/qmux-peer/logs_2026-12-14/`、2026-12-14)。
 - [~] QMUX-038 (§4.3) サーバーは、QX_PING の要求の Sequence Number を、送るたびに必ず大きくしなければならない。
   - evidence: `tests/transport/qxconn_test.c` の `test_qxconn_ping_seq_increasing` で、要求の番号が 0、1 と増えることを確かめています。qxconn は本番の経路からまだ呼ばれていません。
-- [~] QMUX-039 (§4.3) 応答するとき、サーバーは受信した要求の Sequence Number を応答に入れなければならない。
-  - evidence: `tests/transport/qxconn_test.c` の `test_qxconn_ping_echo` で、要求の番号 5 が応答に入ることを確かめています。qxconn は本番の経路からまだ呼ばれていません。
+- [x] QMUX-039 (§4.3) 応答するとき、サーバーは受信した要求の Sequence Number を応答に入れなければならない。
+  - test: `tests/transport/qxconn_test.c` — `test_qxconn_ping_echo`
+  - test: `tests/app/qxsrv_qmuxgo_test.c` — `test_qmuxgo_ping_replay`
+  - interop: qmux-go(wired-local 1b81c9d、quic-go v0.66.0)のキープアライブの QX_PING 要求 3 つ(番号 0〜2)に、サーバーは同じ番号の応答を返しました(`tasks/qmux-peer/logs_2026-12-14/`、2026-12-14)。
 - [~] QMUX-040 (§4.3) 応答を送る前に複数の要求が届いた場合、サーバーは受信した最大の Sequence Number を入れた応答を 1 つだけ送ってもよい。
   - evidence: `tests/transport/qxconn_test.c` の `test_qxconn_ping_coalesce` で、1、2、3 の要求に番号 3 の応答を 1 つだけ返すことを確かめています。qxconn は本番の経路からまだ呼ばれていません。
 - [~] QMUX-041 (§4.3) QX_PING の応答の Sequence Number が、送った要求の最大の番号より大きい場合か、要求を送る前に応答が届いた場合、サーバーは PROTOCOL_VIOLATION で接続を閉じなければならない。
@@ -125,10 +140,14 @@ QMux は QUIC のフレームを TCP 上の TLS などの信頼性のあるバ�
 
 ## §5.2 max_record_size トランスポートパラメーター
 
-- [~] QMUX-056 (§5.2) サーバーは、受信できるレコードの大きさの上限を max_record_size(ID 0x0571c59429cd0845、値はバイト数を表す可変長整数)で通知しなければならない。
-  - evidence: `tests/transport/qxtp_test.c` の `test_qxtp_max_record_id_on_wire` で、ID のバイト列 c5 71 c5 94 29 cd 08 45 と値 16382 を確かめています。本番の経路からはまだ呼ばれていません。
-- [~] QMUX-057 (§5.2) ピアが max_record_size を送ってこなかったとき、サーバーは 16382 を使わなければならない。
-  - evidence: `tests/transport/qxtp_test.c` の `test_qxtp_record_size_below_min` で、省略時に 16382 になることを確かめています。本番の経路からはまだ呼ばれていません。
+- [x] QMUX-056 (§5.2) サーバーは、受信できるレコードの大きさの上限を max_record_size(ID 0x0571c59429cd0845、値はバイト数を表す可変長整数)で通知しなければならない。
+  - test: `tests/transport/qxtp_test.c` — `test_qxtp_max_record_id_on_wire`
+  - test: `tests/app/qxsrv_qmuxgo_test.c` — `test_qmuxgo_tls_handshake_replay`
+  - interop: qmux-go(wired-local 1b81c9d、quic-go v0.66.0)は、max_record_size 16382 を含むサーバーの QX_TRANSPORT_PARAMETERS を受け入れました(`tasks/qmux-peer/logs_2026-12-14/`、2026-12-14)。
+- [x] QMUX-057 (§5.2) ピアが max_record_size を送ってこなかったとき、サーバーは 16382 を使わなければならない。
+  - test: `tests/transport/qxtp_test.c` — `test_qxtp_record_size_below_min`
+  - test: `tests/app/qxsrv_qmuxgo_test.c` — `test_qmuxgo_tp_parsed`
+  - interop: qmux-go(wired-local 1b81c9d、quic-go v0.66.0)は max_record_size を送らず、サーバーは 16382 を使いました(`tasks/qmux-peer/logs_2026-12-14/`、2026-12-14)。
 - [~] QMUX-058 (§5.2) サーバーは、16382 以上の max_record_size を通知するか、通知を省かなければならない。
   - evidence: `tests/app/qxsrv_route_test.c` の `test_qxsrv_server_tp_values` で、クライアントが受け取ったサーバーの max_record_size が 16382 であることを確かめています。第三者の実装との突き合わせ(Task 21-23)はまだです。
 - [~] QMUX-059 (§5.2) ピアの max_record_size が 16382 未満の場合、サーバーは TRANSPORT_PARAMETER_ERROR で接続を閉じなければならない。
@@ -171,8 +190,11 @@ QMux は QUIC のフレームを TCP 上の TLS などの信頼性のあるバ�
 - [ ] QMUX-077 (§7.1) サーバーは、アイドルタイムアウトを PTO の倍数に合わせて引き上げてはならない。
 - [~] QMUX-078 (§7.2) アイドルタイマーが切れたとき、サーバーはフレームを送らずに、TLS の close_notify を送って TCP の送信側を閉じなければならない。
   - evidence: `tests/transport/qxconn_test.c` の `test_qxconn_idle_restart_on_record_and_write` で、アイドルタイムアウトがフレームを書かずに接続を閉じることを確かめています。`tests/app/qxsrv_conn_test.c` の `test_qxsrv_idle_expiry_close_notify` で、クライアントが CONNECTION_CLOSE を受けずに close_notify を受け、そのあと FIN を受けることを確かめています。wired_srvrun_opt.qmux_alpns を設定した srvrun からこの経路に届きますが、第三者の実装との突き合わせ(Task 21-23)はまだです。
-- [~] QMUX-079 (§7.2) アプリケーションかプロトコルのエラーで接続を閉じるとき、サーバーは CONNECTION_CLOSE を 1 つ送り、次に close_notify を送り、それから TCP の送信側を閉じなければならない。
-  - evidence: `tests/transport/qxconn_test.c` の `test_qxconn_close_app_code` とエラーで閉じる各テストで、CONNECTION_CLOSE を 1 つ書くことを確かめています。`tests/app/qxsrv_conn_test.c` の `test_qxsrv_close_sequence` で、クライアントが CONNECTION_CLOSE、close_notify、FIN の順に受けることを確かめています。wired_srvrun_opt.qmux_alpns を設定した srvrun からこの経路に届きますが、第三者の実装との突き合わせ(Task 21-23)はまだです。
+- [x] QMUX-079 (§7.2) アプリケーションかプロトコルのエラーで接続を閉じるとき、サーバーは CONNECTION_CLOSE を 1 つ送り、次に close_notify を送り、それから TCP の送信側を閉じなければならない。
+  - test: `tests/transport/qxconn_test.c` — `test_qxconn_close_app_code`
+  - test: `tests/app/qxsrv_conn_test.c` — `test_qxsrv_close_sequence`
+  - test: `tests/app/qxsrv_qmuxgo_test.c` — `test_qmuxgo_close_replay`
+  - interop: qmux-go(wired-local 1b81c9d、quic-go v0.66.0)との接続 B で、サーバーは CONNECTION_CLOSE(0x1d、コード 0x15)、close_notify、FIN の順に送り、qmux-go はそれをリモートのアプリケーションエラー 0x15 として受け取りました(`tasks/qmux-peer/logs_2026-12-14/`、2026-12-14)。
 - [~] QMUX-080 (§7.2) 送信側を閉じたあとの間、サーバーはピアの close_notify か FIN を、アイドルタイムアウトを超えない固定の時間まで待ってから TCP 接続を閉じるべきである。
   - evidence: `tests/app/qxsrv_conn_test.c` の `test_qxsrv_close_sequence` で、クライアントの close_notify を受けて接続を閉じることを、`test_qxsrv_drain_bounded` で、閉じないクライアントでも QXSRV_DRAIN_MS(アイドルタイムアウトとの小さいほう)で閉じることを確かめています。wired_srvrun_opt.qmux_alpns を設定した srvrun からこの経路に届きますが、第三者の実装との突き合わせ(Task 21-23)はまだです。
 - [~] QMUX-081 (§7.2) ピアの終了を待つ間、サーバーは受信したバイトを処理せずに捨てるべきである。
@@ -188,8 +210,10 @@ QMux は QUIC のフレームを TCP 上の TLS などの信頼性のあるバ�
 
 ## §8 TLS の使用
 
-- [~] QMUX-086 (§8.1) QMux の TLS クライアントは ALPN の識別子を提示しなければならず、サーバーはその中から 1 つを選ばなければならない。
-  - evidence: サーバーが選ぶ側を、`tests/app/qxsrv_route_test.c` の `test_qxsrv_route_native_alpn` で確かめています。サーバーは wired_srvrun_opt.qmux_alpns の中から 1 つを選びます。第三者の実装との突き合わせ(Task 21-23)はまだです。
+- [x] QMUX-086 (§8.1) QMux の TLS クライアントは ALPN の識別子を提示しなければならず、サーバーはその中から 1 つを選ばなければならない。
+  - test: `tests/app/qxsrv_route_test.c` — `test_qxsrv_route_native_alpn`
+  - test: `tests/app/qxsrv_qmuxgo_test.c` — `test_qmuxgo_tls_handshake_replay`
+  - interop: qmux-go(wired-local 1b81c9d、quic-go v0.66.0)は moqt-22qx を提示し、サーバーはそれを選びました(`tasks/qmux-peer/logs_2026-12-14/`、2026-12-14)。
 - [~] QMUX-087 (§8.1) サーバーは、アプリケーションが TLS 上の QMux 用に登録した ALPN の識別子(moqt-NNqx、h3qx-02)だけを選ばなければならない。
   - evidence: tlss が選ぶのは wired_srvrun_opt.qmux_alpns の識別子だけで、MoQT 用の一覧は wired_moqt_qx_alpns が作ります。`tests/app/qxsrv_route_test.c` の `test_qxsrv_qx_alpns_list` で一覧が moqt-23qx moqt-22qx moqt-19qx moqt-18qx であることを確かめています。`tests/app/qxsrv_moq_test.c` の `test_qxsrv_start_rejects_non_qmux_alpn` で、moqt-NNqx 以外の識別子を含む qmux_alpns では TCP の側が起動しないことを確かめています。h3qx-02 はまだ扱いません。
 - [~] QMUX-088 (§8.1) サーバーは、アプリケーションごとに、TLS 上の QMux の ALPN 識別子の集合と QUIC の ALPN 識別子の集合が重ならないようにしなければならない(MoQT は QUIC で moqt-22、TLS 上の QMux で moqt-22qx。HTTP/3 は h3 と h3qx-02)。
@@ -205,8 +229,11 @@ QMux は QUIC のフレームを TCP 上の TLS などの信頼性のあるバ�
 ## §9 拡張
 
 - [ ] QMUX-093 (§9) サーバーは、QMux に対応付けられた QUIC の拡張(DATAGRAM、RESET_STREAM_AT)だけを有効にしなければならない。
-- [~] QMUX-094 (§9.1) データグラムを有効にした構成では、サーバーは max_datagram_frame_size(0x20)を通知し、DATAGRAM フレーム 0x30 と 0x31 を RFC 9221 §4 の定めどおりに符号化しなければならない。
-  - evidence: `tests/transport/qxconn_ext_test.c` の `test_qxconn_dgram_roundtrip` で、qxconn_send_dgram が 0x30 のフレームを 1 つだけ運ぶレコードを書き、受信側が 0x30 と 0x31(Length 付き)の両方を on_datagram に渡すことを確かめています。max_datagram_frame_size は qxsrv_moqt_tp が 16382(QXREC_MAX)で通知し、`tests/app/qxsrv_route_test.c` の `test_qxsrv_server_tp_values` でクライアントがその値を受け取ることを確かめています。第三者の実装との突き合わせ(Task 21-23)はまだです。
+- [x] QMUX-094 (§9.1) データグラムを有効にした構成では、サーバーは max_datagram_frame_size(0x20)を通知し、DATAGRAM フレーム 0x30 と 0x31 を RFC 9221 §4 の定めどおりに符号化しなければならない。
+  - test: `tests/transport/qxconn_ext_test.c` — `test_qxconn_dgram_roundtrip`
+  - test: `tests/app/qxsrv_route_test.c` — `test_qxsrv_server_tp_values`
+  - test: `tests/app/qxsrv_qmuxgo_test.c` — `test_qmuxgo_datagram_replay`
+  - interop: qmux-go(wired-local 1b81c9d、quic-go v0.66.0)が送った 0x31 の DATAGRAM をサーバーは受け取り、サーバーの 0x30 のエコーを qmux-go は受け取りました(`tasks/qmux-peer/logs_2026-12-14/`、2026-12-14)。
 - [~] QMUX-095 (§9.1) サーバーは、ピアが 0 でない max_datagram_frame_size を通知する前に DATAGRAM を送ってはならず、フレーム全体がその値を超える DATAGRAM も送ってはならない(RFC 9221 §3)。
   - evidence: `tests/transport/qxconn_ext_test.c` の `test_qxconn_dgram_refused_when_peer_zero`(ピアの QX_TRANSPORT_PARAMETERS の前と、ピアが 0 を通知したとき)と `test_qxconn_dgram_max_16381`(ピアの値が 100 のときペイロードは 99 バイトまで)で確かめています。qxconn は本番の経路からまだ呼ばれていません。
 - [~] QMUX-096 (§9.1) サーバーがサポートを通知していないのに DATAGRAM が届いた場合か、通知した大きさを超える DATAGRAM が届いた場合、サーバーは PROTOCOL_VIOLATION で接続を閉じなければならない(RFC 9221 §3)。
@@ -232,8 +259,10 @@ QMux は QUIC のフレームを TCP 上の TLS などの信頼性のあるバ�
   - evidence: `tests/transport/qxconn_ext_test.c` の `test_qxconn_rsa_increase_ignored` で、大きくした Reliable Size を無視し、小さくした値はすぐに使うことを確かめています。qxconn は本番の経路からまだ呼ばれていません。
 - [~] QMUX-108 (§9.2) サーバーは、同じストリームをあとからリセットするときに Reliable Size を大きくしてはならない。
   - evidence: `tests/transport/qxconn_ext_test.c` の `test_qxconn_rsa_sender_never_increases` で、2 回目の qxconn_reset が何も書かずに 0 を返すことと、Reliable Size が書いたバイト数を超えないことを確かめています。ピアが reset_stream_at を通知していないときは RESET_STREAM を送ります(`test_qxconn_rsa_unadvertised_sends_reset_stream`)。qxconn は本番の経路からまだ呼ばれていません。
-- [~] QMUX-109 (§9.2) RESET_STREAM_AT を受信したとき、サーバーは Reliable Size までのストリームのデータをアプリケーションに渡してから、リセットを知らせなければならない。
-  - evidence: `tests/transport/qxconn_ext_test.c` の `test_qxconn_rsa_delivers_up_to_reliable` で、Reliable Size の 60 バイトを渡してから on_reset を呼ぶことを確かめています。フレームのあとに残りのデータが届く場合も、60 バイトに達したときにリセットを知らせ、それより後ろのデータは捨てます。qxconn は本番の経路からまだ呼ばれていません。
+- [x] QMUX-109 (§9.2) RESET_STREAM_AT を受信したとき、サーバーは Reliable Size までのストリームのデータをアプリケーションに渡してから、リセットを知らせなければならない。
+  - test: `tests/transport/qxconn_ext_test.c` — `test_qxconn_rsa_delivers_up_to_reliable`
+  - test: `tests/app/qxsrv_qmuxgo_test.c` — `test_qmuxgo_reset_stream_at_replay`
+  - interop: qmux-go(wired-local 1b81c9d、quic-go v0.66.0)はストリーム 4 に 13 バイトを書いてから RESET_STREAM_AT(コード 7、Reliable Size 13)を送り、サーバーは 13 バイトを渡してからリセットを知らせました(`tasks/qmux-peer/logs_2026-12-14/`、2026-12-14)。
 - [~] QMUX-110 (§9) ネゴシエーションしていない DATAGRAM(0x30、0x31)が届いた場合は PROTOCOL_VIOLATION で、ネゴシエーションしていない RESET_STREAM_AT(0x24)が届いた場合は FRAME_ENCODING_ERROR で、サーバーは接続を閉じなければならない。
   - evidence: `tests/transport/qxconn_ext_test.c` の `test_qxconn_dgram_unadvertised_pv`(PROTOCOL_VIOLATION)と `test_qxconn_rsa_unnegotiated_fee`(FRAME_ENCODING_ERROR)で確かめています。qxconn は本番の経路からまだ呼ばれていません。
 
