@@ -262,6 +262,12 @@
 #include "app/http1/h1/h1resp_head.c"
 #include "app/http1/h1/h1resp_field.c"
 #include "app/http1/h1/h1resp_chunk.c"
+#include "app/http1/ws/wshs.c"
+#include "app/http1/ws/wshs_field.c"
+#include "app/http1/ws/wshs_list.c"
+#include "app/http1/ws/wshs_origin.c"
+#include "app/http1/ws/wshs_pick.c"
+#include "app/http1/ws/wshs_resp.c"
 #include "app/https/ssrf/ssrf_url.c"
 #include "app/https/ssrf/ssrf_addr.c"
 #include "app/https/client/https.c"
@@ -316,6 +322,7 @@
 #include "app/http3/core/h3/stream_type.c"
 #include "crypto/symmetric/hash/hash/hmac.c"
 #include "crypto/symmetric/hash/hash/sha256.c"
+#include "crypto/symmetric/hash/hash/sha1.c"
 #include "crypto/kdf/hkdf/hkdf.c"
 #include "crypto/kdf/hkdf/hkdf_expand.c"
 #include "transport/packet/protect/hp/hp.c"
@@ -1032,6 +1039,7 @@
 #include "tls/tparam_test.c"
 #include "transport/frame_test.c"
 #include "crypto/sha256_test.c"
+#include "crypto/sha1_test.c"
 #include "crypto/hmac_test.c"
 #include "crypto/hkdf_test.c"
 #include "crypto/aes_test.c"
@@ -1537,6 +1545,7 @@
 #include "tls/tlss_test.c"
 #include "tls/tlss_post_test.c"
 #include "app/h1_test.c"
+#include "app/wshs_test.c"
 #include "app/ssrf_test.c"
 #include "app/https_test.c"
 #include "app/chatroom_test.c"
@@ -1556,6 +1565,7 @@ int main(void) {
   test_tparam();
   test_frame();
   test_sha256();
+  test_sha1();
   test_hmac();
   test_hkdf();
   test_aes();
@@ -2110,6 +2120,7 @@ int main(void) {
   test_tlss();
   test_tlss_post();
   test_h1();
+  test_wshs();
   test_ssrf();
   test_https();
   test_chatroom();

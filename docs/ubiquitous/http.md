@@ -69,3 +69,18 @@
 | session | セッション | guide | 3 |
 | datagram | データグラム | guide | 3 |
 | drain | ドレイン | 台帳 | 4 |
+
+## 5. WebSocket
+
+出典は RFC 6455 と draft-lcurley-qmux-websocket-01。ここでは訳の頻度を数えていないので、出典の訳の欄は空けている。表記は 1 節と 4 節の表記に合わせる。
+
+| 英語 | 表記 | 出典 | 規則・備考 |
+|---|---|---|---|
+| WebSocket | WebSocket | RFC 6455 | 1。プロトコルの名前 |
+| opening handshake | オープニングハンドシェイク | RFC 6455 §4 | 3。HTTP/1.1 の Upgrade リクエストと 101 レスポンスのやり取り |
+| closing handshake | クローズハンドシェイク | RFC 6455 §7 | 3。Close フレームのやり取り |
+| subprotocol | サブプロトコル | RFC 6455 §1.9 | 3。`Sec-WebSocket-Protocol` で合意する上位のプロトコル。QMux では `qmux-02.<ALPN>` の形のトークン |
+| extension | 拡張 | RFC 6455 §9 | 3。`Sec-WebSocket-Extensions` で合意するもの |
+| message / frame | メッセージ / フレーム | RFC 6455 §5 | 3。QUIC のフレームと紛れるときは「WebSocket フレーム」と書く |
+| Ping / Pong / Close | Ping / Pong / Close | RFC 6455 §5.5 | 1。制御フレームの名前 |
+| `Sec-WebSocket-Key` などのヘッダーフィールド名 | コードのまま | RFC 6455 §11.3 | 1 |

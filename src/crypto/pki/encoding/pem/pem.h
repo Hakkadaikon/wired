@@ -44,4 +44,15 @@ int wired_pem_next(
  *   overflow. */
 int pem_b64_decode(wired_span body, wired_obuf* der);
 
+/** Encode in as RFC 4648 4 base64 (padded, no line breaks) after out->len.
+ *
+ * Branch-free per sextet, like the decoder. Also the encoder of the
+ * WebSocket Sec-WebSocket-Accept value.
+ *
+ * @param in  bytes to encode (borrowed)
+ * @param out receives 4 * ceil(in.n / 3) characters; the callee advances
+ *   out->len
+ * @return 1 on success, 0 (out untouched) when the text does not fit. */
+int pem_b64_encode(wired_span in, wired_obuf* out);
+
 #endif

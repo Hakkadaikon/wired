@@ -71,8 +71,8 @@ flowchart TD
 
 ## 5. 仕様ごとのカバレッジ
 
-**合計: 2911/2962 件の要件を確認済み(98.3%)。内訳は直接テスト 2591 件、
-間接 320 件、未テスト 51 件。**
+**合計: 2940/3038 件の要件を確認済み(96.8%)。内訳は直接テスト 2591 件、
+間接 349 件、未テスト 98 件。**
 
 
 ### 5.1 QUIC のコア
@@ -127,7 +127,7 @@ flowchart TD
 | [FIPS 197: AES](fips197.md) | 15/15 | 14 | 1 | 0 |
 | [SP 800-38D: GCM](sp800-38d.md) | 23/23 | 16 | 7 | 0 |
 | [FIPS 186-5: ECDSA / EdDSA / DSS](fips186-5.md) | 47/47 | 39 | 8 | 0 |
-| [FIPS 180-4: SHA-2](fips180-4.md) | 26/26 | 24 | 2 | 0 |
+| [FIPS 180-4: SHA-1 / SHA-2](fips180-4.md) | 31/31 | 24 | 7 | 0 |
 | [FIPS 198-1: HMAC](fips198-1.md) | 10/10 | 9 | 1 | 0 |
 | [BIP-340: secp256k1 上の Schnorr 署名](bip340.md) | 12/12 | 0 | 12 | 0 |
 
@@ -190,5 +190,7 @@ flowchart TD
 |---|---|---|---|---|
 | [draft-ietf-quic-qmux-02: QMux](draft-ietf-quic-qmux.md) | 83/124 | 0 | 83 | 41 |
 | [draft-nandakumar-moq-qmux-moqt-00: QMux 上の MoQT](draft-nandakumar-moq-qmux-moqt.md) | 10/20 | 0 | 10 | 10 |
+| [draft-lcurley-qmux-websocket-01: QMux over WebSocket](draft-lcurley-qmux-websocket.md) | 4/17 | 0 | 4 | 13 |
+| [RFC 6455: WebSocket プロトコル](rfc6455.md) | 20/54 | 0 | 20 | 34 |
 
 意図的な制限、仕様からの逸脱、容量の制限は [既知の制限](../security/limitations/README.md) にまとめている。

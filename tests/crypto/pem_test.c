@@ -1,5 +1,6 @@
 #include "crypto/pki/encoding/pem/pem.h"
 
+#include "common/bytes/util/ct.h"
 #include "realchain_golden.h"
 #include "test.h"
 
@@ -250,7 +251,41 @@ static void test_pem_reject_pad_then_data(void) {
   CHECK(der.len == 1);
 }
 
+/* RFC 4648 10 vectors through the encoder, appended after a 1-byte prefix
+ * so out->len is honored; then a buffer one byte short fails whole. */
+static void test_pem_b64_encode_rfc4648(void) {
+  static const char* const want[7] = {"",         "Zg==",     "Zm8=",    "Zm9v",
+                                      "Zm9vYg==", "Zm9vYmE=", "Zm9vYmFy"};
+  u8                       buf[16];
+  for (usz i = 0; i < 7; i++) {
+    wired_obuf o = obuf_of(buf, sizeof(buf));
+    o.len        = 1;
+    CHECK(pem_b64_encode(wired_span_of((const u8*)"foobar", i), &o) == 1);
+    CHECK(o.len == 1 + wired_cstr_len(want[i]));
+    CHECK(ct_diffn(buf + 1, (const u8*)want[i], o.len - 1) == 0);
+  }
+  wired_obuf small = obuf_of(buf, 7);
+  CHECK(pem_b64_encode(wired_span_of((const u8*)"foobar", 6), &small) == 0);
+  CHECK(small.len == 0);
+}
+
+/* Every byte value encodes and decodes back (all 64 sextets reached). */
+static void test_pem_b64_encode_round_trip(void) {
+  u8         in[256], txt[344], back[256];
+  wired_obuf t = obuf_of(txt, sizeof(txt));
+  wired_obuf b = obuf_of(back, sizeof(back));
+  for (usz i = 0; i < 256; i++) {
+    in[i] = (u8)i;
+  }
+  CHECK(pem_b64_encode(wired_span_of(in, 256), &t) == 1);
+  CHECK(t.len == 344);
+  CHECK(pem_b64_decode(wired_span_of(txt, t.len), &b) == 1);
+  CHECK(b.len == 256 && ct_diffn(in, back, 256) == 0);
+}
+
 void test_pem(void) {
+  test_pem_b64_encode_rfc4648();
+  test_pem_b64_encode_round_trip();
   test_pem_reject_pad_then_data();
   test_pem_reject_open_label_and_early_pad();
   test_pem_leaf_golden();

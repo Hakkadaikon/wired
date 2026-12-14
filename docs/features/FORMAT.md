@@ -72,6 +72,8 @@
 | draft-jennings-moq-uri | `MQURI` |
 | draft-ietf-quic-qmux | `QMUX` |
 | draft-nandakumar-moq-qmux-moqt | `MQQX` |
+| draft-lcurley-qmux-websocket | `QXWS` |
+| rfc6455 | `6455` |
 
 ### 2.2 EARS の書き方
 

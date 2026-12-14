@@ -1,3 +1,5 @@
+#include "common/bytes/util/bytes.h"
+#include "common/bytes/util/num.h"
 #include "crypto/pki/encoding/pem/pem_impl.h"
 
 static int pem_emit_fits(const wired_obuf* der, usz n);
@@ -93,4 +95,42 @@ int wired_pem_next(
   }
   *at = pem_line_end(text, e);
   return pem_b64_decode(wired_span_of(text.p + body, e - body), der);
+}
+
+/* RFC 4648 4: the character of sextet v (0-63) by arithmetic, no table
+ * index or branch on v: each step adds the gap to the next alphabet run
+ * once v passes that run's start ((u32)(edge - v) >> 8 is all ones then). */
+static u8 pem_b64_char(u32 v) {
+  u32 c = v + 'A';
+  c += ((u32)(25 - v) >> 8) & 6;
+  c -= ((u32)(51 - v) >> 8) & 75;
+  c -= ((u32)(61 - v) >> 8) & 15;
+  c += ((u32)(62 - v) >> 8) & 3;
+  return (u8)c;
+}
+
+/* The quad for in[i..i+3) (fewer at the end) written to q, '=' padded. */
+static void pem_b64_quad(wired_span in, usz i, u8 q[4]) {
+  usz m    = (usz)u64_min(in.n - i, 3);
+  u8  b[3] = {0};
+  bytes_memcpy(b, in.p + i, m);
+  u32 acc = ((u32)b[0] << 16) | ((u32)b[1] << 8) | b[2];
+  for (usz j = 0; j < 4; j++) {
+    q[j] = pem_b64_char((acc >> (18 - 6 * j)) & 63);
+  }
+  for (usz j = m + 1; j < 4; j++) {
+    q[j] = '=';
+  }
+}
+
+int pem_b64_encode(wired_span in, wired_obuf* out) {
+  usz need = (in.n + 2) / 3 * 4;
+  if (!obuf_fits(out, need)) {
+    return 0;
+  }
+  for (usz i = 0; i < in.n; i += 3) {
+    pem_b64_quad(in, i, out->p + out->len + i / 3 * 4);
+  }
+  out->len += need;
+  return 1;
 }
