@@ -23,6 +23,7 @@ import { urlError } from "@/lib/joinForm";
 import { type MicPipeline, startMicPipeline } from "@/lib/micPipeline";
 import { MoqNostr, type NostrTrack } from "@/lib/moqNostr";
 import {
+	HUB_SETUP_TIMEOUT_MS,
 	type MoqtChatCallbacks,
 	MoqtChatClient,
 	type ChatAttachment as WireChatAttachment,
@@ -366,7 +367,8 @@ const roomClient = (
 				callbacks.onStatusChange(status);
 			},
 			onCloseReason: (reason) => {
-				if (!settling.has(c)) noteCloseReason(reason);
+				if (!settling.has(c) && !replacedAfterSwitch(c, reason))
+					noteCloseReason(reason);
 			},
 		},
 		(url) =>
@@ -379,6 +381,13 @@ const roomClient = (
 };
 
 const settling = new WeakSet<MoqtChatClient>();
+// Clients a switch moved (or tried to move) away from. The hub closes such
+// an old session `replaced` once its id went to our new session: that is
+// no end of the room. A live new session carries on; a lost one rejoins
+// through its own status.
+const retired = new WeakSet<MoqtChatClient>();
+const replacedAfterSwitch = (c: MoqtChatClient, reason: string) =>
+	reason === "replaced" && retired.has(c);
 
 // Starts the session's nickname re-announce subscription for `typed` (the
 // TYPED name; the announced value is derived from the current login/profile,
@@ -1006,11 +1015,28 @@ export async function switchSession(
 	const store = useMoqtChatStore.getState();
 	if (store.transportSwitching) return true; // one at a time: ignored
 	store.setTransportSwitching(true);
+	retired.add(old);
 	try {
-		return await runSwitch(ctx, old, args, target, url ?? args.url);
+		const ok = await runSwitch(ctx, old, args, target, url ?? args.url);
+		// Kept: its id stays its own, so a later `replaced` is real.
+		if (ctx.client.current === old) retired.delete(old);
+		return ok;
 	} finally {
 		useMoqtChatStore.getState().setTransportSwitching(false);
+		const act = pendingGoaway;
+		pendingGoaway = null;
+		act?.();
 	}
+}
+
+// A GOAWAY that came while a switch ran: acted on once it settles.
+let pendingGoaway: (() => void) | null = null;
+
+/** Runs a GOAWAY's handling now, or after the running switch settles (the
+ * latest one wins): the switch would ignore it, and the URI is lost. */
+export function deferGoaway(act: () => void): void {
+	if (useMoqtChatStore.getState().transportSwitching) pendingGoaway = act;
+	else act();
 }
 
 // switchTransport's deps from `from`: a new client is settling until
@@ -1044,27 +1070,77 @@ async function runSwitch(
 	to: string,
 ): Promise<boolean> {
 	const oldClosed = old.webTransport?.closed;
-	const r = await switchTransport(old, target, switchDeps(ctx, old, args, to));
-	if (!r.ok) {
-		if (ctx.args.current)
-			notify("warning", `Kept ${kindName(old)}: ${r.reason}`);
-		return false;
-	}
-	ctx.args.current = { ...args, url: to };
-	if (await adopted(ctx, r.client, args)) return switched(r.client, r.gap);
-	// The hub saw our PUBLISH before the old close (id-taken): once more
-	// under the same id, after the old close has landed (bounded wait).
+	const deps = switchDeps(ctx, old, args, to);
+	// The old session joined with a key: the hub hands our id over to the
+	// new session on PUBLISH, so it publishes before the old one closes and
+	// peers see no leave. A refused chat PUBLISH moved nothing: the old one
+	// stays open.
+	let held: Promise<Adopt> | undefined;
+	if (old.signed)
+		deps.adopt = async (c) => {
+			held = adopted(ctx, c, args);
+			return (await held) !== "refused";
+		};
+	const r = await switchTransport(old, target, deps);
+	if (!r.ok) return kept(ctx, old, r.reason);
+	moveUrl(ctx, args, to);
+	const got = await (held ?? adopted(ctx, r.client, args));
+	if (got === "ok") return switched(r.client, r.gap);
+	if (held && got === "refused") return keep(ctx, old, r.client, args);
+	if (held) return lost(ctx); // no same-id retry: the id went over already
+	return retrySameId(ctx, r.client, args, target, to, oldClosed);
+}
+
+// Keyless: the hub saw our PUBLISH before the old close (id-taken). Once
+// more under the same id, after the old close has landed (bounded wait).
+async function retrySameId(
+	ctx: SwitchCtx,
+	c: MoqtChatClient,
+	args: SessionArgs,
+	target: TransportMode,
+	to: string,
+	oldClosed: Promise<unknown> | undefined,
+): Promise<boolean> {
 	await Promise.race([
 		Promise.allSettled([oldClosed]),
 		new Promise((r) => setTimeout(r, QMUX_FALLBACK_DELAY_MS)),
 	]);
-	const again = await switchTransport(
-		r.client,
-		target,
-		switchDeps(ctx, r.client, args, to),
-	);
-	if (again.ok && (await adopted(ctx, again.client, args)))
+	const again = await switchTransport(c, target, switchDeps(ctx, c, args, to));
+	if (again.ok && (await adopted(ctx, again.client, args)) === "ok")
 		return switched(again.client, true);
+	return lost(ctx);
+}
+
+// The new session's chat PUBLISH was refused before the old one closed:
+// back to the old one (unless the user left meanwhile).
+function keep(
+	ctx: SwitchCtx,
+	old: MoqtChatClient,
+	c: MoqtChatClient,
+	args: SessionArgs,
+): false {
+	c.close();
+	if (!ctx.args.current) {
+		old.close();
+		return false;
+	}
+	ctx.client.current = old;
+	ctx.args.current = args;
+	return kept(ctx, old, "the hub refused the new session");
+}
+
+function kept(ctx: SwitchCtx, old: MoqtChatClient, why: string): false {
+	if (ctx.args.current) notify("warning", `Kept ${kindName(old)}: ${why}`);
+	return false;
+}
+
+// The switch's URL becomes the session's; left meanwhile, the args stay
+// cleared.
+function moveUrl(ctx: SwitchCtx, args: SessionArgs, to: string): void {
+	if (ctx.args.current) ctx.args.current = { ...args, url: to };
+}
+
+function lost(ctx: SwitchCtx): true {
 	if (!ctx.args.current) return true; // left meanwhile
 	notify("warning", "Lost the session while switching: rejoining");
 	ctx.rejoin();
@@ -1082,15 +1158,34 @@ function switched(c: MoqtChatClient, gap?: boolean): true {
 	return true;
 }
 
+// "refused": the chat PUBLISH was refused, nothing moved yet; "lost":
+// the session closed, or the adopt timed out, midway.
+type Adopt = "ok" | "refused" | "lost";
+
 // adoptClient settled `c` as the session's client; it reports again.
+// Bounded: a hub that answers nothing fails the adopt after
+// HUB_SETUP_TIMEOUT_MS, and the adopt stops at its next step.
 async function adopted(
 	ctx: SwitchCtx,
 	c: MoqtChatClient,
 	args: SessionArgs,
-): Promise<boolean> {
-	const ok = await adoptClient(ctx, c, args).catch(() => false);
-	if (ok) settling.delete(c);
-	return ok;
+): Promise<Adopt> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	let over = false;
+	const late = new Promise<Adopt>((r) => {
+		timer = setTimeout(() => {
+			over = true;
+			r("lost");
+		}, HUB_SETUP_TIMEOUT_MS);
+	});
+	const live = () => !over && ctx.client.current === c;
+	const got = await Promise.race([
+		adoptClient(ctx, c, args, live).catch((): Adopt => "lost"),
+		late,
+	]);
+	clearTimeout(timer);
+	if (got === "ok") settling.delete(c);
+	return got;
 }
 
 // Whether `target` is another transport than `c`'s (Auto keeps it).
@@ -1101,45 +1196,69 @@ const moves = (c: MoqtChatClient, target: TransportMode) =>
 const kindName = (c: MoqtChatClient) =>
 	KIND_NAME[c.transportKind as keyof typeof KIND_NAME];
 
-// The session's own tracks on the newly current client `c`.
-// False when the chat PUBLISH was refused (the session is gone) or the
-// session closed meanwhile.
+// The session's own tracks on the newly current client `c`, step by step
+// while `live` holds.
 async function adoptClient(
 	ctx: SwitchCtx,
 	c: MoqtChatClient,
 	args: SessionArgs,
-): Promise<boolean> {
-	cancelReconnect(ctx.reconnect);
-	ctx.reconnect.attempt.current = 0;
+	live: () => boolean,
+): Promise<Adopt> {
+	if (!(await c.publishChat())) return "refused";
+	for (const step of adoptSteps(ctx, c, args, live)) {
+		if (!live()) return "lost";
+		await step();
+	}
+	return live() && c.webTransport ? "ok" : "lost";
+}
+
+// After the chat PUBLISH: the store, voice, video (awaited: a same-key
+// switch closes the old session right after), nickname, Nostr + announce.
+function adoptSteps(
+	ctx: SwitchCtx,
+	c: MoqtChatClient,
+	args: SessionArgs,
+	live: () => boolean,
+): (() => Promise<unknown>)[] {
 	const store = useMoqtChatStore.getState();
-	store.setConnectionState("connected");
-	store.setScreenSwitching(c.trackSwitching);
-	store.setActiveTransport(c.transportKind);
-	if (!(await c.publishChat())) return false;
-	const voice = ctx.voice.current;
-	const screen = ctx.screen.current;
-	const camera = ctx.camera.current;
-	voice?.rebind(c);
-	await voice?.publishAudioTrack().catch(() => {});
-	screen?.rebind(c);
-	camera?.rebind(c);
-	void handOverVideo({
-		screen: ctx.ownShare(),
-		publishScreen: async () => screen?.publishScreenTrack(),
-		onScreenBack: () => store.addScreenTile("own"),
-		camera,
-		live: () => ctx.client.current === c,
-	});
-	ctx.nickSync.current?.();
-	ctx.nickSync.current = syncNickname(
-		args.nickname,
-		args.localId,
-		c,
-		store.setNickname,
-	);
-	await c.publishNostrTracks();
-	await c.announce();
-	return c.webTransport !== undefined;
+	const { voice, screen, camera } = {
+		voice: ctx.voice.current,
+		screen: ctx.screen.current,
+		camera: ctx.camera.current,
+	};
+	return [
+		async () => {
+			cancelReconnect(ctx.reconnect);
+			ctx.reconnect.attempt.current = 0;
+			store.setConnectionState("connected");
+			store.setScreenSwitching(c.trackSwitching);
+			store.setActiveTransport(c.transportKind);
+			voice?.rebind(c);
+			await voice?.publishAudioTrack().catch(() => {});
+		},
+		() => {
+			screen?.rebind(c);
+			camera?.rebind(c);
+			return handOverVideo({
+				screen: ctx.ownShare(),
+				publishScreen: async () => screen?.publishScreenTrack(),
+				onScreenBack: () => store.addScreenTile("own"),
+				camera,
+				live,
+			}).catch(() => {});
+		},
+		async () => {
+			ctx.nickSync.current?.();
+			ctx.nickSync.current = syncNickname(
+				args.nickname,
+				args.localId,
+				c,
+				store.setNickname,
+			);
+			await c.publishNostrTracks();
+			await c.announce();
+		},
+	];
 }
 
 // Draws a decoded remote screen frame and feeds its sender's stall detector.
@@ -1698,17 +1817,19 @@ export function useMoqtChat() {
 				onHubSetup: () =>
 					store.setScreenSwitching(Boolean(clientRef.current?.trackSwitching)),
 				onGoaway: (uri) =>
-					handleGoaway(
-						sessionArgsRef.current,
-						uri,
-						rejoin,
-						() => dropCapture(ownShare(), SCREEN_MOVED_TEXT),
-						{
-							kind: clientRef.current?.transportKind,
-							// A failed switch away from a going-away session: rejoin.
-							to: (t, u) =>
-								void switchRef.current(t, u).then((ok) => ok || rejoin(u)),
-						},
+					deferGoaway(() =>
+						handleGoaway(
+							sessionArgsRef.current,
+							uri,
+							rejoin,
+							() => dropCapture(ownShare(), SCREEN_MOVED_TEXT),
+							{
+								kind: clientRef.current?.transportKind,
+								// A failed switch away from a going-away session: rejoin.
+								to: (t, u) =>
+									void switchRef.current(t, u).then((ok) => ok || rejoin(u)),
+							},
+						),
 					),
 				onNamespace: (suffix, active) =>
 					handleRoomNamespace(suffix, active, {

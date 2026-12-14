@@ -176,7 +176,13 @@ export const useMoqtChatStore = create<MoqtChatState>((set, get) => ({
 	nostrRoom: EMPTY_NOSTR_ROOM,
 	roomClosed: null,
 	authFailed: false,
-	setConnectionState: (connectionState) => set({ connectionState }),
+	// Only a connected session runs on a transport.
+	setConnectionState: (connectionState) =>
+		set(
+			connectionState === "connected"
+				? { connectionState }
+				: { connectionState, activeTransport: undefined },
+		),
 	setMuted: (muted) => set({ muted }),
 	addMessage: (message) => {
 		const seen =

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { closeMessage, remaining } from "@/lib/roomAuth";
-import { activeRoom } from "@/lib/roomLink";
+import { activeRoom, heldId, saveHeldId } from "@/lib/roomLink";
 import { newlyRaised, nextParticipantId, timerLevel } from "@/lib/roomUi";
 import { useMoqtChatStore } from "@/stores/moqtChatStore";
 import { notify } from "@/stores/notificationsStore";
@@ -79,6 +79,14 @@ export function useEndOnRoomClosed(end: () => void): void {
 	);
 }
 
+// Signed in, the id held before comes first: our own stale session may
+// hold it, and the hub hands it over to the same key (nextParticipantId
+// would skip it as a peer's).
+const ownHeld = (
+	l: { held?: string; tried: string[] },
+	pubkey: string | null,
+) => (pubkey && l.held && !l.tried.includes(l.held) ? l.held : undefined);
+
 /** id-taken (the id is held in an open room, or by another key): joins
  * again right away as the next free id and says so; the final screen
  * (end) only once every id was tried. current is the id the page joined
@@ -94,6 +102,7 @@ export function useIdTakenRetry(
 		end,
 		tried: [] as string[],
 		room: activeRoom.id,
+		held: heldId(activeRoom.id), // the id a connect last held
 	});
 	useEffect(() => {
 		Object.assign(latest.current, { current, rejoin, end });
@@ -110,11 +119,15 @@ export function useIdTakenRetry(
 				if (held || l.room !== activeRoom.id) {
 					l.tried = [];
 					l.room = activeRoom.id;
+					if (held) saveHeldId(activeRoom.id, l.current);
+					l.held = heldId(activeRoom.id);
 				}
 				if (s.roomClosed !== "id-taken" || prev.roomClosed === "id-taken")
 					return;
 				l.tried.push(l.current);
-				const next = nextParticipantId(l.current, s.peers, l.tried);
+				const next =
+					ownHeld(l, s.nostrPubkey) ??
+					nextParticipantId(l.current, s.peers, l.tried);
 				if (!next) {
 					l.tried = [];
 					l.end(); // the final screen, after a full teardown

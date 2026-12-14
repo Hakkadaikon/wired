@@ -238,6 +238,47 @@ describe("useMoqtChat transport switch", () => {
 		expect(useMoqtChatStore.getState().activeTransport).toBe("webtransport");
 	});
 
+	it("disconnecting or connecting again clears the transport in use", async () => {
+		const { connect } = mount();
+		await connect();
+		act(() => rec.callbacks[0].onStatusChange("connected"));
+		act(() => rec.callbacks[0].onStatusChange("disconnected"));
+		expect(useMoqtChatStore.getState().activeTransport).toBeUndefined();
+		act(() => rec.callbacks[0].onStatusChange("connected"));
+		act(() => rec.callbacks[0].onStatusChange("connecting"));
+		expect(useMoqtChatStore.getState().activeTransport).toBeUndefined();
+	});
+
+	it("replaced on a session a switch moved away from is no end screen; its drop rejoins", async () => {
+		const { out, connect } = mount();
+		await connect();
+		await act(async () => out.hook?.switchTransport("qmux"));
+		act(() => rec.callbacks[0].onCloseReason?.("replaced"));
+		expect(useMoqtChatStore.getState().roomClosed).toBeNull();
+		act(() => rec.callbacks[0].onStatusChange("disconnected"));
+		await act(async () => vi.advanceTimersByTime(60_000));
+		expect(rec.publish.at(-1)).toBeUndefined(); // a plain connect()
+		expect(rec.modes).toHaveLength(3);
+	});
+
+	// Kept after a failed switch, its id is its own again: a later replaced
+	// (another device of the key took over) is real.
+	it("replaced on a session kept after a failed switch is the end screen", async () => {
+		const { out, connect, fail } = mount();
+		await connect();
+		await act(async () => out.hook?.switchTransport("qmux"));
+		await fail(1, "room-full");
+		act(() => rec.callbacks[0].onCloseReason?.("replaced"));
+		expect(useMoqtChatStore.getState().roomClosed).toBe("replaced");
+	});
+
+	it("replaced on a session no switch touched is the end screen", async () => {
+		const { connect } = mount();
+		await connect();
+		act(() => rec.callbacks[0].onCloseReason?.("replaced"));
+		expect(useMoqtChatStore.getState().roomClosed).toBe("replaced");
+	});
+
 	it("leaving the page closes the current client", async () => {
 		const { connect } = mount();
 		await connect();

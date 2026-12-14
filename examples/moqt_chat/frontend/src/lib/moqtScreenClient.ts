@@ -410,8 +410,12 @@ export class MoqtScreenClient {
 
 	/** A transport switch moved the call to `chat`: the send streams and
 	 * the announcement go with the old session, and the tracks are not
-	 * PUBLISHed on the new one yet (publishScreenTrack next). */
+	 * PUBLISHed on the new one yet (publishScreenTrack next). The
+	 * announcement is dropped, not cancelled: the old session's close
+	 * withdraws it once the new one announced, so peers see no
+	 * NAMESPACE_DONE. */
 	rebind(chat: MoqtChatClient): void {
+		this.#announcement = undefined;
 		this.close();
 		this.#chat = chat;
 		this.#published = false;

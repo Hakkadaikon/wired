@@ -3,10 +3,11 @@
 // session moving onto the new client. Its own file: useMoqtChat.test.ts is
 // at its Halstead cap.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { MoqtChatClient } from "@/lib/moqtClient";
+import { HUB_SETUP_TIMEOUT_MS, type MoqtChatClient } from "@/lib/moqtClient";
 import { useMoqtChatStore } from "@/stores/moqtChatStore";
 import { useNotificationsStore } from "@/stores/notificationsStore";
 import {
+	deferGoaway,
 	handleGoaway,
 	handleRoomNamespace,
 	type SwitchCtx,
@@ -20,7 +21,10 @@ afterEach(() => {
 	useMoqtChatStore.setState({
 		transportSwitching: false,
 		activeTransport: undefined,
+		nostrPubkey: null,
+		roomClosed: null,
 	});
+	vi.useRealTimers();
 });
 
 const texts = () =>
@@ -71,6 +75,7 @@ function fakeClient(
 		webTransport: { closed },
 		subscriptions: [["user2", new Uint8Array([1])]],
 		trackSwitching: false,
+		signed: false,
 		localId: "user1",
 		connect: vi.fn(connect),
 		subscribeTrack: vi.fn(async () => true),
@@ -284,6 +289,226 @@ describe("switchSession", () => {
 		ctx.args.current = null;
 		expect(await switchSession(ctx, "qmux")).toBe(true);
 		expect(make).not.toHaveBeenCalled();
+	});
+});
+
+// Signed in, the hub hands the participant id over to the same key's new
+// session on PUBLISH: the own tracks go out there before the old closes.
+describe("switchSession with a key", () => {
+	// Records old.close and the new client's publishing, in order.
+	function logged(signed = true) {
+		const order: string[] = [];
+		const old = fakeClient("webtransport");
+		old.signed = signed;
+		const next = fakeClient("qmux-ws");
+		old.close = vi.fn(() => {
+			order.push("close");
+		});
+		next.publishChat = vi.fn(async () => order.push("chat") > 0);
+		next.publishNostrTracks = vi.fn(async () => order.push("nostr") > 0);
+		next.announce = vi.fn(async () => {
+			order.push("announce");
+		});
+		const { ctx } = ctxWith(old, next);
+		(
+			ctx.voice.current as { publishAudioTrack: () => Promise<void> }
+		).publishAudioTrack = vi.fn(async () => {
+			order.push("audio");
+		});
+		ctx.ownShare = () => ({ requestKeyframe: vi.fn(), stop: vi.fn() });
+		(
+			ctx.screen.current as { publishScreenTrack: () => Promise<void> }
+		).publishScreenTrack = vi.fn(async () => {
+			order.push("screen");
+		});
+		(ctx.camera.current as { reattach: () => Promise<void> }).reattach = vi.fn(
+			async () => {
+				order.push("camera");
+			},
+		);
+		return { order, old, next, ctx };
+	}
+
+	it("publishes and announces on the new session, then closes the old", async () => {
+		const { order, ctx, next } = logged();
+		expect(await switchSession(ctx, "qmux")).toBe(true);
+		expect(order).toEqual([
+			"chat",
+			"audio",
+			"screen",
+			"camera",
+			"nostr",
+			"announce",
+			"close",
+		]);
+		expect(ctx.client.current).toBe(next);
+		expect(texts()).toEqual(["Switched to QMux over WebSocket"]);
+	});
+
+	// The old session's own join decides, not the sign-in state now.
+	it("a session that joined without a key closes the old first, then publishes (Task 20's order)", async () => {
+		useMoqtChatStore.setState({ nostrPubkey: "a".repeat(64) });
+		const { order, ctx } = logged(false);
+		await switchSession(ctx, "qmux");
+		expect(order).toEqual([
+			"close",
+			"chat",
+			"audio",
+			"screen",
+			"camera",
+			"nostr",
+			"announce",
+		]);
+	});
+
+	it("a refused chat PUBLISH (the id never moved) swaps back and keeps the old one", async () => {
+		const { ctx, next, old } = logged();
+		next.publishChat = vi.fn(async () => false);
+		expect(await switchSession(ctx, "qmux")).toBe(false);
+		expect(old.close).not.toHaveBeenCalled();
+		expect(next.close).toHaveBeenCalledOnce();
+		expect(ctx.client.current).toBe(old);
+		expect(ctx.args.current?.url).toBe("https://h/");
+		expect(ctx.voice.current?.rebind).not.toHaveBeenCalled();
+		expect(ctx.rejoin).not.toHaveBeenCalled();
+		expect(texts()).toEqual([
+			"Kept WebTransport: the hub refused the new session",
+		]);
+	});
+
+	it("refused while the user left: both sessions close, nothing is kept", async () => {
+		const { ctx, next, old } = logged();
+		next.publishChat = vi.fn(async () => {
+			ctx.args.current = null;
+			return false;
+		});
+		await switchSession(ctx, "qmux");
+		expect(old.close).toHaveBeenCalledOnce();
+		expect(next.close).toHaveBeenCalledOnce();
+		expect(texts()).toEqual([]);
+	});
+
+	it("lost after the id moved: the old one closes and the call rejoins, with no same-id retry", async () => {
+		const { order, ctx, next } = logged();
+		next.announce = vi.fn(async () => {
+			throw new Error("closed");
+		});
+		await switchSession(ctx, "qmux");
+		expect(order.at(-1)).toBe("close");
+		expect(ctx.make).toHaveBeenCalledOnce();
+		expect(ctx.rejoin).toHaveBeenCalledOnce();
+		expect(texts()).toEqual(["Lost the session while switching: rejoining"]);
+	});
+
+	it("a new session that closed during the adopt is lost; a failed voice PUBLISH is not", async () => {
+		const { ctx, next } = logged();
+		(
+			ctx.voice.current as { publishAudioTrack: () => Promise<void> }
+		).publishAudioTrack = vi.fn(async () => {
+			throw new Error("refused");
+		});
+		next.announce = vi.fn(async () => {
+			(next as { webTransport?: unknown }).webTransport = undefined;
+		});
+		await switchSession(ctx, "qmux");
+		expect(ctx.screen.current?.rebind).toHaveBeenCalled();
+		expect(ctx.rejoin).toHaveBeenCalledOnce();
+	});
+
+	it("a timed-out adopt stops: nothing more moves to the new session", async () => {
+		vi.useFakeTimers();
+		const { ctx } = logged();
+		let audioIn = () => {};
+		(
+			ctx.voice.current as { publishAudioTrack: () => Promise<void> }
+		).publishAudioTrack = vi.fn(() => new Promise<void>((r) => (audioIn = r)));
+		const done = switchSession(ctx, "qmux");
+		await vi.advanceTimersByTimeAsync(HUB_SETUP_TIMEOUT_MS);
+		await done;
+		audioIn();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(ctx.screen.current?.rebind).not.toHaveBeenCalled();
+		expect(ctx.rejoin).toHaveBeenCalledOnce();
+	});
+
+	it("an adopt that never settles gives up after HUB_SETUP_TIMEOUT_MS", async () => {
+		vi.useFakeTimers();
+		const { ctx, next, old } = logged();
+		next.publishChat = vi.fn(() => new Promise<boolean>(() => {}));
+		const done = switchSession(ctx, "qmux");
+		await vi.advanceTimersByTimeAsync(HUB_SETUP_TIMEOUT_MS);
+		expect(await done).toBe(true);
+		expect(old.close).toHaveBeenCalledOnce();
+		expect(ctx.rejoin).toHaveBeenCalledOnce();
+	});
+
+	it("a camera that fails to come back does not fail the switch", async () => {
+		const { ctx, order } = logged();
+		(ctx.camera.current as { reattach: () => Promise<void> }).reattach = vi.fn(
+			async () => {
+				throw new Error("camera gone");
+			},
+		);
+		expect(await switchSession(ctx, "qmux")).toBe(true);
+		expect(order.at(-1)).toBe("close");
+		expect(ctx.rejoin).not.toHaveBeenCalled();
+	});
+
+	it("the store reads connected only once the new client's PUBLISH is in", async () => {
+		const { ctx, next } = logged();
+		useMoqtChatStore.getState().setConnectionState("disconnected");
+		let during = "";
+		next.publishChat = vi.fn(async () => {
+			during = useMoqtChatStore.getState().connectionState;
+			return true;
+		});
+		await switchSession(ctx, "qmux");
+		expect(during).toBe("disconnected");
+		expect(useMoqtChatStore.getState().connectionState).toBe("connected");
+	});
+
+	it("room-full on the new session keeps the old one: no rejoin, no end screen", async () => {
+		const old = fakeClient("webtransport");
+		old.signed = true;
+		const next = fakeClient("qmux-ws", async () => {
+			throw new Error("room-full");
+		});
+		const { ctx } = ctxWith(old, next);
+		expect(await switchSession(ctx, "qmux")).toBe(false);
+		expect(ctx.client.current).toBe(old);
+		expect(old.close).not.toHaveBeenCalled();
+		expect(ctx.rejoin).not.toHaveBeenCalled();
+		expect(useMoqtChatStore.getState().roomClosed).toBeNull();
+		expect(texts()).toEqual(["Kept WebTransport: room-full"]);
+	});
+});
+
+describe("deferGoaway", () => {
+	it("acts at once outside a switch", () => {
+		const act = vi.fn();
+		deferGoaway(act);
+		expect(act).toHaveBeenCalledOnce();
+	});
+
+	it("a GOAWAY during a switch is acted on once the switch settles", async () => {
+		let up = () => {};
+		const next = fakeClient(
+			"qmux-ws",
+			() => new Promise<void>((r) => (up = r)),
+		);
+		const { ctx } = ctxWith(fakeClient("webtransport"), next);
+		const running = switchSession(ctx, "qmux");
+		let switchingThen: boolean | undefined;
+		const act = vi.fn(() => {
+			switchingThen = useMoqtChatStore.getState().transportSwitching;
+		});
+		deferGoaway(act);
+		expect(act).not.toHaveBeenCalled();
+		await vi.waitFor(() => expect(next.connect).toHaveBeenCalled());
+		up();
+		await running;
+		expect(act).toHaveBeenCalledOnce();
+		expect(switchingThen).toBe(false);
 	});
 });
 

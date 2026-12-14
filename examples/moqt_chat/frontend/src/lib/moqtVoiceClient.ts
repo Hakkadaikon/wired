@@ -81,6 +81,8 @@ export class MoqtVoiceClient {
 	#seq = 0;
 	#writer: WritableStreamDefaultWriter<Uint8Array> | undefined;
 	#datagramWriter: WritableStreamDefaultWriter<Uint8Array> | undefined;
+	// The session the writers belong to, while a rebind waits for the PUBLISH.
+	#sending: MoqtChatClient | undefined;
 	// Frames by seq: during a transport switch both sessions deliver them.
 	#dedup = new ObjectDeduper(VOICE_DEDUP_WINDOW);
 
@@ -89,10 +91,12 @@ export class MoqtVoiceClient {
 		this.#callbacks = callbacks;
 	}
 
-	/** A transport switch moved the call to `chat`: the send stream goes
-	 * with the old session, the seq goes on (publishAudioTrack next). */
+	/** A transport switch moved the call to `chat`: the seq goes on
+	 * (publishAudioTrack next). Frames keep going out on the old session
+	 * until the new one has PUBLISHed the track; then the old send stream
+	 * goes. */
 	rebind(chat: MoqtChatClient): void {
-		this.close();
+		this.#sending ??= this.#chat;
 		this.#chat = chat;
 	}
 
@@ -118,6 +122,9 @@ export class MoqtVoiceClient {
 			audioTrackName(this.#chat.localId),
 			this.#trackAlias,
 		);
+		if (!this.#sending) return;
+		this.#sending = undefined;
+		this.close();
 	}
 
 	/** SUBSCRIBEs to participantId's "<id>/audio" track (live only, no
@@ -153,7 +160,7 @@ export class MoqtVoiceClient {
 			t: performance.now(),
 			bytes: payload.byteLength,
 		});
-		const wt = this.#chat.webTransport;
+		const wt = (this.#sending ?? this.#chat).webTransport;
 		if (!wt) return;
 		const datagram = encodeObjectDatagram({
 			type: 0x08n,

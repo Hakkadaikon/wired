@@ -412,4 +412,36 @@ describe("MoqtVoiceClient across a transport switch", () => {
 			[1],
 		);
 	});
+
+	// No audio gap on a same-key switch: the old session carries the voice
+	// until the new one has PUBLISHed it.
+	it("after rebind, frames go out on the old session until the new PUBLISH is in", async () => {
+		const wt1 = fakeWebTransport();
+		const client = new MoqtVoiceClient(fakeChatClient(wt1), {
+			onOpusFrame: vi.fn(),
+		});
+		await client.publishAudioTrack();
+		await client.sendOpusFrame(new Uint8Array([1]));
+		client.rebind(fakeChatClient(fakeWebTransport()));
+		await client.sendOpusFrame(new Uint8Array([2]));
+		expect(wt1.writer.close).not.toHaveBeenCalled();
+		const wire = concatBytes(wt1.writes);
+		const { len } = decodeSubgroupHeader(wire);
+		expect(decodeVoiceObjectStream(wire, len, false).map((p) => p.seq)).toEqual(
+			[0, 1],
+		);
+		await client.publishAudioTrack();
+		expect(wt1.writer.close).toHaveBeenCalledOnce();
+	});
+
+	it("after rebind, an old session already gone drops the frames until the PUBLISH", async () => {
+		const chat1 = fakeChatClient(fakeWebTransport());
+		const client = new MoqtVoiceClient(chat1, { onOpusFrame: vi.fn() });
+		await client.publishAudioTrack();
+		const wt2 = fakeWebTransport();
+		client.rebind(fakeChatClient(wt2));
+		(chat1 as { webTransport?: unknown }).webTransport = undefined;
+		await client.sendOpusFrame(new Uint8Array([1]));
+		expect(wt2.writes).toEqual([]);
+	});
 });

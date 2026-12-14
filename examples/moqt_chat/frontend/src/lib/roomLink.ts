@@ -114,6 +114,24 @@ export function hostedRoom(id: string): Hosted | undefined {
 	}
 }
 
+// The participant id a connect in this room last held, for the id-taken
+// retry after a reload (roomStatus.tsx): the page's stale session may hold it.
+const heldKey = (id: string) => `wired-room-held:${id}`;
+
+export function saveHeldId(room: string, id: string): void {
+	try {
+		sessionStorage.setItem(heldKey(room), id);
+	} catch {} // storage unavailable: a reload forgets it
+}
+
+export function heldId(room: string): string | undefined {
+	try {
+		return sessionStorage.getItem(heldKey(room)) ?? undefined;
+	} catch {
+		return undefined;
+	}
+}
+
 /** Leaving (or a final close): the next connect is no longer this page's
  * create, and a later Create room starts a fresh `created`. */
 export function exitRoom(): void {

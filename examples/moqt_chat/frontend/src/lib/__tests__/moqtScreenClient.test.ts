@@ -998,4 +998,20 @@ describe("MoqtScreenClient across a transport switch", () => {
 		expect(chat2.publishTrack).toHaveBeenCalledOnce();
 		expect(wt2.createUnidirectionalStream).toHaveBeenCalledOnce();
 	});
+
+	// The old session's close withdraws it, after the new one announced:
+	// a cancel first would end <id>/screen for peers (NAMESPACE_DONE).
+	it("rebind leaves the old session's announcement to that session's close", async () => {
+		const cancel = vi.fn();
+		const chat1 = fakeChatClient(fakeWebTransport());
+		(chat1 as { publishNamespace: unknown }).publishNamespace = vi.fn(
+			async () => ({ cancel }),
+		);
+		const client = new MoqtScreenClient(chat1, { onScreenChunk: vi.fn() });
+		await client.publishScreenTrack();
+		client.rebind(fakeChatClient(fakeWebTransport()));
+		await client.publishScreenTrack();
+		client.close();
+		expect(cancel).not.toHaveBeenCalled();
+	});
 });

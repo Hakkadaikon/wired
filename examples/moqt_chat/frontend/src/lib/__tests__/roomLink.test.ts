@@ -4,11 +4,13 @@ import {
 	activeRoom,
 	enterRoom,
 	exitRoom,
+	heldId,
 	hostedRoom,
 	isRoomId,
 	newRoomId,
 	parseRoomLink,
 	roomName,
+	saveHeldId,
 	withRoom,
 } from "../roomLink";
 
@@ -166,8 +168,16 @@ describe("enterRoom", () => {
 			),
 		).not.toThrow();
 		expect(hostedRoom(ID)).toBeUndefined();
+		expect(() => saveHeldId(ID, "user2")).not.toThrow();
+		expect(heldId(ID)).toBeUndefined();
 		expect(spy).toHaveBeenCalled();
 		vi.restoreAllMocks();
+	});
+	it("keeps the held participant id per room", () => {
+		saveHeldId(ID, "user2");
+		expect(heldId(ID)).toBe("user2");
+		expect(heldId(`${ID.slice(1)}Q`)).toBeUndefined();
+		sessionStorage.clear();
 	});
 	it("names a room by its id until the host's space says otherwise", () => {
 		expect(roomName(ID)).toBe("Room AAAAAA");

@@ -136,6 +136,46 @@ describe("useIdTakenRetry", () => {
 		act(() => st().setRoomClosed(null));
 	});
 
+	// The own id held before, seen as a peer's (our stale session holds it):
+	// a signed-in participant takes it back first; a guest skips it.
+	it.each([
+		["a".repeat(64), "user1"],
+		[null, "user4"],
+	])("signed in (%s), id-taken on user3 retries %s", (pubkey, want) => {
+		const rejoin = vi.fn();
+		const st = () => useMoqtChatStore.getState();
+		useMoqtChatStore.setState({ nostrPubkey: pubkey });
+		render(<RetryProbe id="user1" rejoin={rejoin} />);
+		act(() => st().setConnectionState("connected"));
+		act(() => st().setConnectionState("disconnected"));
+		act(() => root?.render(<RetryProbe id="user3" rejoin={rejoin} />));
+		act(() => st().addPeer("user1"));
+		act(() => st().setRoomClosed("id-taken"));
+		expect(rejoin).toHaveBeenLastCalledWith(want);
+		act(() => st().setRoomClosed(null));
+		useMoqtChatStore.setState({ nostrPubkey: null, peers: [] });
+		sessionStorage.clear();
+	});
+
+	// A reload keeps the held id (per room, sessionStorage): the stale
+	// session of the page before the reload is reclaimed first.
+	it("signed in, the id held before a reload is retried first", () => {
+		const rejoin = vi.fn();
+		const st = () => useMoqtChatStore.getState();
+		useMoqtChatStore.setState({ nostrPubkey: "a".repeat(64) });
+		render(<RetryProbe id="user2" rejoin={rejoin} />);
+		act(() => st().setConnectionState("connected"));
+		act(() => st().setConnectionState("disconnected"));
+		act(() => root?.unmount()); // the reload
+		render(<RetryProbe id="user4" rejoin={rejoin} />);
+		act(() => st().addPeer("user2"));
+		act(() => st().setRoomClosed("id-taken"));
+		expect(rejoin).toHaveBeenLastCalledWith("user2");
+		act(() => st().setRoomClosed(null));
+		useMoqtChatStore.setState({ nostrPubkey: null, peers: [] });
+		sessionStorage.clear();
+	});
+
 	it("leaves every other reason to the final screen", () => {
 		const rejoin = vi.fn();
 		render(<RetryProbe id="user1" rejoin={rejoin} />);

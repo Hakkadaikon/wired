@@ -764,6 +764,7 @@ export class MoqtChatClient {
 	// on (the user left while the extension was signing, or while `ready`
 	// was pending) stops at its next step instead of opening a ghost session.
 	#gen = 0;
+	#signed = false;
 
 	#alive(gen: number): void {
 		if (gen !== this.#gen) throw new Error("closed");
@@ -822,6 +823,7 @@ export class MoqtChatClient {
 			? await this.#session(server)
 			: { url: server, token: undefined };
 		this.#alive(gen);
+		this.#signed = token !== undefined;
 		// `protocols` (WebTransportOptions, not yet in lib.dom): a browser that
 		// ignores it negotiates nothing, and connect refuses the session.
 		const opts = {
@@ -945,6 +947,13 @@ export class MoqtChatClient {
 
 	get localId(): string {
 		return this.#localId;
+	}
+
+	/** Whether the last connect joined with a sign-in token: the hub ties the
+	 * participant id to that key (and hands it over to the key's next
+	 * session). */
+	get signed(): boolean {
+		return this.#signed;
 	}
 
 	/** The SSTS algorithm ids the hub's SETUP advertised ([] when none

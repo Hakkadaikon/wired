@@ -79,6 +79,11 @@ export type SwitchDeps<C> = {
 	connect(c: C): Promise<void>;
 	/** Makes `c` the current client; false when another connect took over. */
 	swap(c: C): boolean;
+	/** Settles the swapped-in `c` before the old one closes (the hub hands a
+	 * same-key participant's id over on PUBLISH); false keeps the old one
+	 * open (the caller takes over). Absent, the old one closes right after
+	 * the swap. */
+	adopt?(c: C): Promise<boolean>;
 };
 
 export type SwitchResult<C> =
@@ -125,8 +130,8 @@ async function establish<C extends SwitchClient>(
 
 /** Moves the call from `old` to a session over `target`: the old session
  * is closed (NO_ERROR) only after the new one has every subscription
- * established. On failure the old one is kept and no new attempt starts
- * within QMUX_FALLBACK_DELAY_MS. If the old session dies first, the call
+ * established (and adopted, when deps.adopt is given). On failure the old
+ * one is kept and no new attempt starts within QMUX_FALLBACK_DELAY_MS. If the old session dies first, the call
  * reconnects under the old session's transport and reports a gap. */
 export async function switchTransport<C extends SwitchClient>(
 	old: C,
@@ -155,7 +160,7 @@ export async function switchTransport<C extends SwitchClient>(
 			return swapIn(again, deps, { ok: true, client: again, gap: true });
 		}
 		const r = swapIn(won, deps, { ok: true, client: won });
-		if (r.ok) old.close();
+		if (r.ok && (await deps.adopt?.(won)) !== false) old.close();
 		return r;
 	} catch (err) {
 		failedAt.set(old, Date.now());

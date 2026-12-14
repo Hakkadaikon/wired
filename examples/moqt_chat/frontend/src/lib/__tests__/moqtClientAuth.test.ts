@@ -78,6 +78,13 @@ describe("MoqtChatClient room session", () => {
 		const t = start(async (url) => ({ url }));
 		const fake = await connectOnce(t);
 		expect(bytesToHex(fake.uniStreams[0].written[0])).toBe(setupHex([SSTS]));
+		expect(t.client.signed).toBe(false);
+	});
+
+	it("a session that joined with a token is signed (a key holds its id)", async () => {
+		const t = start(async (url) => ({ url, token: "ev" }));
+		await connectOnce(t);
+		expect(t.client.signed).toBe(true);
 	});
 
 	it("asks the session afresh on every connect", async () => {
