@@ -38,6 +38,7 @@ import {
 	type ObjectDatagram,
 	type SubgroupHeader,
 } from "./moqtWire";
+import { ObjectDeduper } from "./transportSwitch";
 import { voiceTap } from "./voiceTap";
 
 const AUDIO_ALIAS_OFFSET = BigInt(CANDIDATE_PARTICIPANT_IDS.length);
@@ -47,6 +48,9 @@ const AUDIO_ALIAS_OFFSET = BigInt(CANDIDATE_PARTICIPANT_IDS.length);
 // uplink: 0.1-0.5 % delivered; 68 % with this set). 100 ms lets them wait
 // for a send slot and matches the playback backlog cap (playbackSink.ts).
 export const VOICE_DATAGRAM_MAX_AGE_MS = 100;
+// Frames remembered per peer for dedup: 5 s at 50 frames/s, longer than a
+// switch's overlap.
+const VOICE_DEDUP_WINDOW = 256;
 
 export function ownAudioTrackAlias(localId: string): bigint {
 	return ownTrackAlias(localId) + AUDIO_ALIAS_OFFSET;
@@ -77,10 +81,32 @@ export class MoqtVoiceClient {
 	#seq = 0;
 	#writer: WritableStreamDefaultWriter<Uint8Array> | undefined;
 	#datagramWriter: WritableStreamDefaultWriter<Uint8Array> | undefined;
+	// Frames by seq: during a transport switch both sessions deliver them.
+	#dedup = new ObjectDeduper(VOICE_DEDUP_WINDOW);
 
 	constructor(chat: MoqtChatClient, callbacks: MoqtVoiceCallbacks) {
 		this.#chat = chat;
 		this.#callbacks = callbacks;
+	}
+
+	/** A transport switch moved the call to `chat`: the send stream goes
+	 * with the old session, the seq goes on (publishAudioTrack next). */
+	rebind(chat: MoqtChatClient): void {
+		this.close();
+		this.#chat = chat;
+	}
+
+	/** A peer left: its next session's seq starts over. */
+	forgetParticipant(participant: string): void {
+		this.#dedup.forget(`${participant}/audio`);
+	}
+
+	// The one way out to onOpusFrame: a frame seen already is dropped.
+	#emit(participant: string, payload: VoiceObjectPayload): void {
+		const seq = BigInt(payload.seq);
+		if (this.#dedup.accept(`${participant}/audio`, 0n, 0n, seq) === "dup")
+			return;
+		this.#callbacks.onOpusFrame(participant, payload);
 	}
 
 	/** PUBLISHes this client's "<id>/audio" track. No stream is opened here
@@ -190,7 +216,7 @@ export class MoqtVoiceClient {
 		} catch {
 			return;
 		}
-		this.#callbacks.onOpusFrame(participant, payload);
+		this.#emit(participant, payload);
 	}
 
 	/** Routes one incoming uni stream (the publisher's long-lived audio relay
@@ -228,7 +254,7 @@ export class MoqtVoiceClient {
 		const wt = this.#chat.webTransport; // the session this stream belongs to
 		const seq = voiceObjectSeqInit();
 		const onPayload = (payload: VoiceObjectPayload) =>
-			this.#callbacks.onOpusFrame(participant, payload);
+			this.#emit(participant, payload);
 		let buffered = firstChunk;
 		try {
 			for (;;) {

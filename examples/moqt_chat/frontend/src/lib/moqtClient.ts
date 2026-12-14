@@ -742,6 +742,9 @@ export class MoqtChatClient {
 	// in flight or established. A label is never subscribed twice at once.
 	#subs = new Map<string, Promise<Request | undefined>>();
 	#subscribed = new Set<string>();
+	// Each label's track name: what a transport switch subscribes again.
+	#trackNames = new Map<string, Uint8Array>();
+	#kind?: "webtransport" | "qmux-ws";
 	// Histories by the Request ID their fill stream's FETCH_HEADER carries
 	// (the SUBSCRIBE's), until it ends.
 	#fetches = new Map<bigint, JoiningFetch>();
@@ -803,7 +806,14 @@ export class MoqtChatClient {
 		};
 	}
 
-	async connect(server: string, certHashesHex: string[]): Promise<void> {
+	/** `publish` false: no chat PUBLISH yet (publishChat), so the session
+	 * claims no participant id while another session still holds it
+	 * (transportSwitch.ts). */
+	async connect(
+		server: string,
+		certHashesHex: string[],
+		publish = true,
+	): Promise<void> {
 		this.#callbacks.onStatusChange("connecting");
 		const gen = ++this.#gen;
 		this.#leave.abort();
@@ -818,7 +828,7 @@ export class MoqtChatClient {
 			...certHashesToWebTransportOptions(certHashesHex),
 			protocols: [MOQT_WT_PROTOCOL],
 		};
-		const { t: wt } = await openTransport(
+		const { t: wt, kind } = await openTransport(
 			this.#transport,
 			url,
 			opts as WebTransportOptions,
@@ -828,6 +838,7 @@ export class MoqtChatClient {
 		if (gen !== this.#gen) closeQuietly(wt);
 		this.#alive(gen); // a winner after close() or a newer connect is stale
 		this.#wt = wt;
+		this.#kind = kind;
 		try {
 			await wt.ready;
 			this.#alive(gen);
@@ -889,10 +900,7 @@ export class MoqtChatClient {
 				}),
 			]).finally(() => clearTimeout(setupTimer));
 			this.#alive(gen);
-			await this.publishTrack(
-				utf8ToBytes(this.#localId),
-				this.#localTrackAlias,
-			);
+			if (publish) await this.publishChat();
 			this.#alive(gen);
 
 			this.#callbacks.onStatusChange("connected");
@@ -914,6 +922,25 @@ export class MoqtChatClient {
 	 * every future track type. */
 	get webTransport(): MoqtTransport | undefined {
 		return this.#wt;
+	}
+
+	/** Which transport the session runs on, once one won. */
+	get transportKind(): "webtransport" | "qmux-ws" | undefined {
+		return this.#kind;
+	}
+
+	/** The established subscriptions as [label, track name]. */
+	get subscriptions(): [string, Uint8Array][] {
+		// subscribeTrack names every label before it can be established.
+		return [...this.#subscribed].map(
+			(l) => [l, this.#trackNames.get(l)] as [string, Uint8Array],
+		);
+	}
+
+	/** PUBLISHes this client's own chat track (connect does, unless told
+	 * not to). */
+	publishChat(): Promise<boolean> {
+		return this.publishTrack(utf8ToBytes(this.#localId), this.#localTrackAlias);
 	}
 
 	get localId(): string {
@@ -1371,6 +1398,7 @@ export class MoqtChatClient {
 		opts: SubscribeOptions = {},
 	): Promise<boolean> {
 		if (this.#subs.has(label)) return false;
+		this.#trackNames.set(label, trackName);
 		const fill = history !== undefined;
 		const extra = this.trackSwitching ? (opts.params ?? []) : [];
 		// The fill's Request ID, registered before the SUBSCRIBE goes out (its

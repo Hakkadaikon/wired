@@ -60,6 +60,7 @@ import {
 	switchingSetAssignmentParam,
 } from "./moqtWire";
 import { resetCode, videoCount } from "./screenTap";
+import { ObjectDeduper } from "./transportSwitch";
 
 /** hi: the share as captured; lo: the low-quality copy (track switching). */
 export type ScreenVariant = "hi" | "lo";
@@ -285,6 +286,9 @@ export interface MoqtScreenCallbacks {
 // the pipeline's 10 fps -- long past any healthy round trip, short enough
 // that the viewer sees a hiccup, not a freeze.
 export const SCREEN_WRITE_TIMEOUT_MS = 1000;
+// Chunks remembered per track for dedup: a few seconds of a share, longer
+// than a transport switch's overlap.
+const SCREEN_DEDUP_WINDOW = 1024;
 
 // createUnidirectionalStream rejected: the hub's uni-stream credit is used up
 // and Chrome rejects at once, queueing one STREAMS_BLOCKED frame per call. A
@@ -356,6 +360,9 @@ export class MoqtScreenClient {
 	#generation = new Map<string, number>();
 
 	#kind: VideoTrackKind;
+	// Chunks by Group, frame and index: during a transport switch both
+	// sessions deliver them.
+	#dedup = new ObjectDeduper(SCREEN_DEDUP_WINDOW);
 
 	constructor(
 		chat: MoqtChatClient,
@@ -397,6 +404,18 @@ export class MoqtScreenClient {
 		this.#joining.delete(participantId);
 		this.#qualityTurn.delete(participantId);
 		this.#generation.set(participantId, this.#generationOf(participantId) + 1);
+		for (const v of ["hi", "lo"] as const)
+			this.#dedup.forget(this.#label(participantId, v));
+	}
+
+	/** A transport switch moved the call to `chat`: the send streams and
+	 * the announcement go with the old session, and the tracks are not
+	 * PUBLISHed on the new one yet (publishScreenTrack next). */
+	rebind(chat: MoqtChatClient): void {
+		this.close();
+		this.#chat = chat;
+		this.#published = false;
+		this.#loPublished = false;
 	}
 
 	#generationOf(participantId: string): number {
@@ -641,6 +660,10 @@ export class MoqtScreenClient {
 	// The one way out to onScreenChunk: held while a history runs, then
 	// through the participant's Group gate (track switching only).
 	#deliver(participantId: string, item: ScreenItem): void {
+		const { chunk, group, variant } = item;
+		const label = this.#label(participantId, variant);
+		const at = [group, BigInt(chunk.seq), BigInt(chunk.idx)] as const;
+		if (this.#dedup.accept(label, ...at) === "dup") return;
 		const gate = this.#gates.get(participantId);
 		if (
 			gate &&

@@ -63,6 +63,7 @@ vi.mock("@/lib/moqtScreenClient", async (orig) => ({
 			sendVideoChunk: vi.fn(),
 			publishScreenTrack: vi.fn(async () => {}),
 			close: vi.fn(),
+			rebind: vi.fn(),
 		});
 	}),
 }));
@@ -164,6 +165,18 @@ describe("useCameraVideo", () => {
 			expect(oldReceiver.forget).toHaveBeenCalledWith(id);
 		expect(oldClient.close).toHaveBeenCalledTimes(1);
 		expect(rec.client.close).not.toHaveBeenCalled();
+	});
+
+	it("rebind (a transport switch) keeps the client and receiver, moved to the new chat", () => {
+		const { session } = started();
+		const oldReceiver = rec.receiver;
+		const oldClient = rec.client;
+		const chat2 = {} as MoqtChatClient;
+		session.rebind(chat2);
+		expect(oldClient.rebind).toHaveBeenCalledWith(chat2);
+		expect(rec.client).toBe(oldClient);
+		expect(rec.receiver).toBe(oldReceiver);
+		expect(oldReceiver.forget).not.toHaveBeenCalled();
 	});
 
 	it("reattach of a stale session: a failed publish leaves the camera alone", async () => {

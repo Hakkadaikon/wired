@@ -74,6 +74,9 @@ export type CameraSession = {
 	 * videoHandover.ts): a fresh track client and receiver on `chat`; the
 	 * source and its encoder keep running and now send to it. */
 	rejoin(chat: MoqtChatClient): void;
+	/** A transport switch (transportSwitch.ts): the same client and receiver
+	 * move to `chat`, so the decoders go on without a keyframe wait. */
+	rebind(chat: MoqtChatClient): void;
 	/** Once the new session is up: PUBLISH a running camera there, unless
 	 * `live` turned false meanwhile (videoHandover.ts). */
 	reattach(live?: () => boolean): Promise<void>;
@@ -191,6 +194,7 @@ function createCameraSession(
 			link.client.close();
 			link = attach(c);
 		},
+		rebind: (c) => link.client.rebind(c),
 		reattach: async (live) => {
 			const { client } = link;
 			await reattachCapture(

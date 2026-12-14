@@ -355,3 +355,61 @@ describe("MoqtVoiceClient.handleIncomingStream (Object framing, 11.3)", () => {
 		expect(chat.dataStreamEnded).toHaveBeenCalledWith(wt.webTransport, object);
 	});
 });
+
+// A transport switch (transportSwitch.ts): both sessions deliver the same
+// frames for a while, and the sends move to the new session.
+describe("MoqtVoiceClient across a transport switch", () => {
+	const datagram = (seq: number) =>
+		decodeObjectDatagram(
+			encodeObjectDatagram({
+				type: 0x08n,
+				trackAlias: ownAudioTrackAlias("user2"),
+				groupId: 0n,
+				objectId: BigInt(seq),
+				payload: encodeVoiceObjectPayload({ seq, opus: new Uint8Array([1]) }),
+			}),
+		);
+
+	it("a frame that arrives over both sessions is played once", () => {
+		const onOpusFrame = vi.fn();
+		const client = new MoqtVoiceClient(fakeChatClient(fakeWebTransport()), {
+			onOpusFrame,
+		});
+		client.handleIncomingDatagram(datagram(7));
+		client.handleIncomingDatagram(datagram(7));
+		client.handleIncomingDatagram(datagram(8));
+		expect(onOpusFrame.mock.calls.map((c) => c[1].seq)).toEqual([7, 8]);
+	});
+
+	it("a peer forgotten (left) starts over: its seq 7 again is played", () => {
+		const onOpusFrame = vi.fn();
+		const client = new MoqtVoiceClient(fakeChatClient(fakeWebTransport()), {
+			onOpusFrame,
+		});
+		client.handleIncomingDatagram(datagram(7));
+		client.forgetParticipant("user2");
+		client.handleIncomingDatagram(datagram(7));
+		expect(onOpusFrame).toHaveBeenCalledTimes(2);
+	});
+
+	it("rebind FINs the old stream and sends on the new session, seq going on", async () => {
+		const wt1 = fakeWebTransport();
+		const wt2 = fakeWebTransport();
+		const client = new MoqtVoiceClient(fakeChatClient(wt1), {
+			onOpusFrame: vi.fn(),
+		});
+		await client.publishAudioTrack();
+		await client.sendOpusFrame(new Uint8Array([1]));
+		const chat2 = fakeChatClient(wt2);
+		client.rebind(chat2);
+		await client.publishAudioTrack();
+		await client.sendOpusFrame(new Uint8Array([2]));
+		expect(wt1.writer.close).toHaveBeenCalledOnce();
+		expect(chat2.publishTrack).toHaveBeenCalledOnce();
+		const wire = concatBytes(wt2.writes);
+		const { len } = decodeSubgroupHeader(wire);
+		expect(decodeVoiceObjectStream(wire, len, false).map((p) => p.seq)).toEqual(
+			[1],
+		);
+	});
+});

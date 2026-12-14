@@ -937,3 +937,65 @@ describe("MoqtScreenClient with CAMERA_TRACK", () => {
 		expect(onScreenChunk).not.toHaveBeenCalled();
 	});
 });
+
+// A transport switch (transportSwitch.ts): both sessions deliver the same
+// chunks for a while, and the shares move to the new session.
+describe("MoqtScreenClient across a transport switch", () => {
+	const header = {
+		trackAlias: ownScreenTrackAlias("user2"),
+		groupId: 4n,
+		flags: { properties: false },
+	};
+	const object = (seq: number) => {
+		const body = encodeScreenObjectMessage(chunkAt(seq));
+		return concatBytes([
+			encodeVarint(0n),
+			encodeVarint(BigInt(body.length)),
+			body,
+		]);
+	};
+	const receive = (client: MoqtScreenClient, seq: number) =>
+		client.handleIncomingStream(header as never, object(seq), {
+			read: vi.fn(async () => ({ value: undefined, done: true })),
+			cancel: vi.fn(),
+		} as never);
+
+	it("a chunk that arrives over both sessions is decoded once", () => {
+		const onScreenChunk = vi.fn();
+		const client = new MoqtScreenClient(fakeChatClient(fakeWebTransport()), {
+			onScreenChunk,
+		});
+		receive(client, 0);
+		receive(client, 0);
+		receive(client, 1);
+		expect(onScreenChunk.mock.calls.map((c) => c[1].seq)).toEqual([0, 1]);
+	});
+
+	it("a participant forgotten (left) starts over: the same chunk is new", () => {
+		const onScreenChunk = vi.fn();
+		const client = new MoqtScreenClient(fakeChatClient(fakeWebTransport()), {
+			onScreenChunk,
+		});
+		receive(client, 0);
+		client.forgetParticipant("user2");
+		receive(client, 0);
+		expect(onScreenChunk).toHaveBeenCalledTimes(2);
+	});
+
+	it("rebind FINs the old streams and PUBLISHes again on the new session", async () => {
+		const wt1 = fakeWebTransport();
+		const client = new MoqtScreenClient(fakeChatClient(wt1), {
+			onScreenChunk: vi.fn(),
+		});
+		await client.publishScreenTrack();
+		await client.sendVideoChunk({ ...chunkAt(0), keyframe: true });
+		const wt2 = fakeWebTransport();
+		const chat2 = fakeChatClient(wt2);
+		client.rebind(chat2);
+		await client.publishScreenTrack();
+		await client.sendVideoChunk({ ...chunkAt(1), keyframe: true });
+		expect(wt1.writer.close).toHaveBeenCalledOnce();
+		expect(chat2.publishTrack).toHaveBeenCalledOnce();
+		expect(wt2.createUnidirectionalStream).toHaveBeenCalledOnce();
+	});
+});

@@ -33,9 +33,14 @@ import {
 	type ScreenVariant,
 } from "@/lib/moqtScreenClient";
 import {
+	type ScreenChunk,
 	screenFrameReassemblerInit,
 	screenFrameReassemblerPush,
 } from "@/lib/moqtScreenWire";
+import {
+	QMUX_FALLBACK_DELAY_MS,
+	type TransportMode,
+} from "@/lib/moqtTransport";
 import { relayHttps } from "@/lib/moqtUri";
 import { MoqtVoiceClient } from "@/lib/moqtVoiceClient";
 import { startNicknameSync } from "@/lib/nicknameSync";
@@ -73,8 +78,14 @@ import {
 	SCREEN_STALL_MS,
 	type StallDetector,
 } from "@/lib/stallDetector";
+import {
+	goawayTarget,
+	type SwitchDeps,
+	switchTransport,
+} from "@/lib/transportSwitch";
 import { routeUniStream } from "@/lib/uniStreamRoute";
 import {
+	type Capture,
 	currentScreenSends,
 	dropCapture,
 	handOverVideo,
@@ -109,7 +120,7 @@ import {
 	nostrRoom,
 	toggleMute,
 } from "./nostrRoomSession";
-import { useCameraVideo } from "./useCameraVideo";
+import { type CameraSession, useCameraVideo } from "./useCameraVideo";
 
 const JITTER_BUFFER_CAPACITY = 8;
 const DRAIN_INTERVAL_MS = 20;
@@ -335,17 +346,39 @@ function connectUrl(
 // fresh NIP-98 token per connect when logged in; a close reason token ends
 // the room for us (no rejoin: handleSessionStatus). Outside useMoqtChat,
 // which is at its Halstead cap.
-const roomClient = (localId: string, callbacks: MoqtChatCallbacks) =>
-	new MoqtChatClient(
+// A client a transport switch is still bringing in (settling) reports
+// neither its status nor its close reason: the switch handles both, so an
+// id-taken there never reaches useIdTakenRetry (no other id is tried).
+const roomClient = (
+	localId: string,
+	callbacks: MoqtChatCallbacks,
+	mode = useMoqtChatStore.getState().transportMode,
+) => {
+	const c: MoqtChatClient = new MoqtChatClient(
 		localId,
 		activeRoom.id,
-		{ ...callbacks, onCloseReason: noteCloseReason },
+		{
+			...callbacks,
+			onStatusChange: (status) => {
+				if (settling.has(c)) return;
+				if (status === "connected")
+					useMoqtChatStore.getState().setActiveTransport(c.transportKind);
+				callbacks.onStatusChange(status);
+			},
+			onCloseReason: (reason) => {
+				if (!settling.has(c)) noteCloseReason(reason);
+			},
+		},
 		(url) =>
 			authSession(() =>
 				roomSession(url, activeRoom, useMoqtChatStore.getState().nostrPubkey),
 			),
-		useMoqtChatStore.getState().transportMode,
+		mode,
 	);
+	return c;
+};
+
+const settling = new WeakSet<MoqtChatClient>();
 
 // Starts the session's nickname re-announce subscription for `typed` (the
 // TYPED name; the announced value is derived from the current login/profile,
@@ -532,7 +565,10 @@ export function handleRoomNamespace(
 	active: boolean,
 	deps: {
 		store: Pick<MoqtChatState, "addPeer" | "removePeer">;
-		voice: { subscribeToAudioTrack(id: string): Promise<void> } | null;
+		voice: {
+			subscribeToAudioTrack(id: string): Promise<void>;
+			forgetParticipant?(id: string): void;
+		} | null;
 		screen: {
 			subscribeToScreenTrack(id: string): Promise<void>;
 			forgetParticipant?(id: string): void;
@@ -556,6 +592,7 @@ export function handleRoomNamespace(
 	if (sub !== undefined) return;
 	if (!active) {
 		deps.store.removePeer(peer);
+		deps.voice?.forgetParticipant?.(peer);
 		deps.screen?.forgetParticipant?.(peer);
 		deps.camera?.forget(peer);
 		return;
@@ -895,19 +932,311 @@ export function handleSessionStatus(
 // camera included (lib/videoHandover.ts) -- but a screen share does not
 // follow the session to another origin without the user acting: `moved`
 // stops it first.
-// ponytail: break-before-make -- the old session is torn down before the
-// new one is up; keep both open if the gap ever matters.
+// A URI naming the other transport (wss:// on WebTransport, https:// on
+// QMux) goes to `sw` instead: the make-before-break switch
+// (lib/transportSwitch.ts), at the URI mapped to https.
 export function handleGoaway(
 	args: { url: string } | null,
 	newUri: string,
 	reconnect: (url: string) => void,
 	moved: () => void = () => {},
+	sw?: {
+		kind: MoqtChatClient["transportKind"];
+		to: (target: TransportMode, url: string) => void;
+	},
 ): void {
 	if (!args) return;
+	const target = sw && goawayTarget(sw.kind, newUri);
 	// An unmappable New Session URI goes on as is: connect() reports it.
-	const next = relayHttps(newUri || args.url) ?? newUri;
+	const next =
+		relayHttps(newUri.replace(/^wss:/, "https:") || args.url) ?? newUri;
 	if (movedOrigin(args.url, next)) moved();
-	reconnect(next);
+	if (target) sw.to(target, next);
+	else reconnect(next);
+}
+
+type SessionArgs = {
+	url: string;
+	localId: string;
+	certHashesHex: string[];
+	nickname: string;
+};
+
+/** What switchSession moves from the old client to the new one: the
+ * hook's refs, plus a client factory with the session's callbacks. */
+export type SwitchCtx = {
+	client: { current: MoqtChatClient | null };
+	voice: {
+		current: Pick<MoqtVoiceClient, "rebind" | "publishAudioTrack"> | null;
+	};
+	screen: {
+		current: Pick<MoqtScreenClient, "rebind" | "publishScreenTrack"> | null;
+	};
+	camera: { current: Pick<CameraSession, "rebind" | "reattach"> | null };
+	nickSync: { current: (() => void) | null };
+	args: { current: SessionArgs | null };
+	reconnect: ReconnectRefs;
+	make(mode: TransportMode): MoqtChatClient;
+	ownShare(): Capture | null;
+	/** The plain rejoin, when a switch lost the session. */
+	rejoin(): void;
+};
+
+const KIND_OF = { quic: "webtransport", qmux: "qmux-ws" } as const;
+const KIND_NAME = {
+	webtransport: "WebTransport",
+	"qmux-ws": "QMux over WebSocket",
+} as const;
+
+/** Moves the call to `target` (at `url`, else the session's): the new
+ * client subscribes what the old one has, the old one closes, then the own
+ * tracks go out on the new one -- after the close, since the hub lets one
+ * session hold a participant id and a PUBLISH claims it. The mic, the
+ * share and the camera keep running; the voice, screen and camera clients
+ * move along (rebind). Auto, or the transport in use, keeps the session.
+ * False when the switch failed (the old session is kept). */
+export async function switchSession(
+	ctx: SwitchCtx,
+	target: TransportMode,
+	url?: string,
+): Promise<boolean> {
+	const old = ctx.client.current;
+	const args = ctx.args.current;
+	if (!old || !args || !moves(old, target)) return true;
+	const store = useMoqtChatStore.getState();
+	if (store.transportSwitching) return true; // one at a time: ignored
+	store.setTransportSwitching(true);
+	try {
+		return await runSwitch(ctx, old, args, target, url ?? args.url);
+	} finally {
+		useMoqtChatStore.getState().setTransportSwitching(false);
+	}
+}
+
+// switchTransport's deps from `from`: a new client is settling until
+// adopted; the swap is refused once a connect() took over or the user left.
+function switchDeps(
+	ctx: SwitchCtx,
+	from: MoqtChatClient,
+	args: SessionArgs,
+	to: string,
+): SwitchDeps<MoqtChatClient> {
+	return {
+		make: (mode) => {
+			const c = ctx.make(mode);
+			settling.add(c);
+			return c;
+		},
+		connect: (c) => c.connect(to, args.certHashesHex, false),
+		swap: (c) => {
+			if (ctx.client.current !== from || !ctx.args.current) return false;
+			ctx.client.current = c;
+			return true;
+		},
+	};
+}
+
+async function runSwitch(
+	ctx: SwitchCtx,
+	old: MoqtChatClient,
+	args: SessionArgs,
+	target: TransportMode,
+	to: string,
+): Promise<boolean> {
+	const oldClosed = old.webTransport?.closed;
+	const r = await switchTransport(old, target, switchDeps(ctx, old, args, to));
+	if (!r.ok) {
+		if (ctx.args.current)
+			notify("warning", `Kept ${kindName(old)}: ${r.reason}`);
+		return false;
+	}
+	ctx.args.current = { ...args, url: to };
+	if (await adopted(ctx, r.client, args)) return switched(r.client, r.gap);
+	// The hub saw our PUBLISH before the old close (id-taken): once more
+	// under the same id, after the old close has landed (bounded wait).
+	await Promise.race([
+		Promise.allSettled([oldClosed]),
+		new Promise((r) => setTimeout(r, QMUX_FALLBACK_DELAY_MS)),
+	]);
+	const again = await switchTransport(
+		r.client,
+		target,
+		switchDeps(ctx, r.client, args, to),
+	);
+	if (again.ok && (await adopted(ctx, again.client, args)))
+		return switched(again.client, true);
+	if (!ctx.args.current) return true; // left meanwhile
+	notify("warning", "Lost the session while switching: rejoining");
+	ctx.rejoin();
+	return true;
+}
+
+function switched(c: MoqtChatClient, gap?: boolean): true {
+	const name = kindName(c);
+	if (gap)
+		notify(
+			"warning",
+			`Reconnected over ${name}: what was sent in the gap may be missing`,
+		);
+	else notify("info", `Switched to ${name}`);
+	return true;
+}
+
+// adoptClient settled `c` as the session's client; it reports again.
+async function adopted(
+	ctx: SwitchCtx,
+	c: MoqtChatClient,
+	args: SessionArgs,
+): Promise<boolean> {
+	const ok = await adoptClient(ctx, c, args).catch(() => false);
+	if (ok) settling.delete(c);
+	return ok;
+}
+
+// Whether `target` is another transport than `c`'s (Auto keeps it).
+const moves = (c: MoqtChatClient, target: TransportMode) =>
+	target !== "auto" && KIND_OF[target] !== c.transportKind;
+
+// A connected client always has a transport kind.
+const kindName = (c: MoqtChatClient) =>
+	KIND_NAME[c.transportKind as keyof typeof KIND_NAME];
+
+// The session's own tracks on the newly current client `c`.
+// False when the chat PUBLISH was refused (the session is gone) or the
+// session closed meanwhile.
+async function adoptClient(
+	ctx: SwitchCtx,
+	c: MoqtChatClient,
+	args: SessionArgs,
+): Promise<boolean> {
+	cancelReconnect(ctx.reconnect);
+	ctx.reconnect.attempt.current = 0;
+	const store = useMoqtChatStore.getState();
+	store.setConnectionState("connected");
+	store.setScreenSwitching(c.trackSwitching);
+	store.setActiveTransport(c.transportKind);
+	if (!(await c.publishChat())) return false;
+	const voice = ctx.voice.current;
+	const screen = ctx.screen.current;
+	const camera = ctx.camera.current;
+	voice?.rebind(c);
+	await voice?.publishAudioTrack().catch(() => {});
+	screen?.rebind(c);
+	camera?.rebind(c);
+	void handOverVideo({
+		screen: ctx.ownShare(),
+		publishScreen: async () => screen?.publishScreenTrack(),
+		onScreenBack: () => store.addScreenTile("own"),
+		camera,
+		live: () => ctx.client.current === c,
+	});
+	ctx.nickSync.current?.();
+	ctx.nickSync.current = syncNickname(
+		args.nickname,
+		args.localId,
+		c,
+		store.setNickname,
+	);
+	await c.publishNostrTracks();
+	await c.announce();
+	return c.webTransport !== undefined;
+}
+
+// Draws a decoded remote screen frame and feeds its sender's stall detector.
+// Outside useMoqtChat, which is at its Halstead cap.
+export function screenFrameSink(
+	stalls: Map<string, StallDetector>,
+	drawScreenFrame: (key: string, frame: DrawableFrame) => void,
+): (senderKey: string, frame: unknown) => void {
+	return (senderKey, frame) => {
+		const vf = frame as CanvasImageSource & {
+			close?: () => void;
+			timestamp?: number;
+		};
+		try {
+			drawScreenFrame(senderKey, vf);
+			let stall = stalls.get(senderKey);
+			if (!stall) {
+				stall = createStallDetector(SCREEN_STALL_MS);
+				stalls.set(senderKey, stall);
+			}
+			stall.frame(performance.now());
+			screenTap(senderKey, vf);
+		} finally {
+			vf.close?.();
+		}
+	};
+}
+
+type ScreenChunkRefs = {
+	screenReassemblers: {
+		current: Map<string, ReturnType<typeof screenFrameReassemblerInit>>;
+	};
+	screenKeyframeMeta: {
+		current: Map<string, { width?: number; height?: number; codec?: string }>;
+	};
+	screen: { current: MoqtScreenClient | null };
+	screenReceive: { current: ScreenReceivePipeline | null };
+};
+
+// A remote screen chunk into its sender+variant reassembler, a whole frame
+// on to the decoder. Outside useMoqtChat, which is at its Halstead cap.
+export function screenChunkSink(refs: ScreenChunkRefs) {
+	const screenReassemblersRef = refs.screenReassemblers;
+	const screenKeyframeMetaRef = refs.screenKeyframeMeta;
+	const screenRef = refs.screen;
+	const screenReceiveRef = refs.screenReceive;
+	return (
+		participantId: string,
+		chunk: ScreenChunk,
+		variant: ScreenVariant,
+	) => {
+		try {
+			const key = `${participantId}/${variant}`;
+			let reassembler = screenReassemblersRef.current.get(key);
+			if (!reassembler) {
+				reassembler = screenFrameReassemblerInit();
+				screenReassemblersRef.current.set(key, reassembler);
+			}
+			if (chunk.keyframe && chunk.idx === 0) {
+				screenKeyframeMetaRef.current.set(key, {
+					width: chunk.width,
+					height: chunk.height,
+					codec: chunk.codec,
+				});
+			}
+			const frameBytes = screenFrameReassemblerPush(reassembler, chunk);
+			if (!frameBytes) return;
+			useMoqtChatStore.getState().addScreenTile(participantId);
+			const switching = screenRef.current?.variantsEnabled ?? false;
+			noteScreenTileVariant(
+				useMoqtChatStore.getState(),
+				switching,
+				participantId,
+				chunk.keyframe,
+				variant,
+			);
+			const meta = screenKeyframeMetaRef.current.get(key);
+			screenReceiveRef.current?.handleFrame(participantId, {
+				data: frameBytes,
+				seq: chunk.seq,
+				variant,
+				keyframe: chunk.keyframe,
+				width: meta?.width,
+				height: meta?.height,
+				codec: meta?.codec,
+			});
+		} catch {
+			// A malformed/incoming screen stream must never break chat or
+			// voice, which share this same onUnknownUniStream callback.
+			// A fixed text: the raw error can carry wire-derived data
+			// (e.g. the peer's codec string in a configure() throw) and
+			// would vary per chunk, flooding the notification history.
+			useMoqtChatStore
+				.getState()
+				.setScreenShareError("Screen share receive failed");
+		}
+	};
 }
 
 export function cancelReconnect(refs: ReconnectRefs): void {
@@ -1014,12 +1343,11 @@ export function useMoqtChat() {
 	// and connect's identity changes with the store.
 	const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const reconnectAttemptRef = useRef(0);
-	const sessionArgsRef = useRef<{
-		url: string;
-		localId: string;
-		certHashesHex: string[];
-		nickname: string;
-	} | null>(null);
+	const sessionArgsRef = useRef<SessionArgs | null>(null);
+	// The current session's switchSession (set by connect).
+	const switchRef = useRef<
+		(target: TransportMode, url?: string) => Promise<boolean>
+	>(async () => true);
 	const connectRef = useRef<
 		| ((
 				url: string,
@@ -1333,8 +1661,10 @@ export function useMoqtChat() {
 						args.nickname,
 					);
 			};
-			const reportStatus = (status: ConnectionState) => {
-				if (clientRef.current !== client) return;
+			// `self`: the client reporting; only the current one counts (a
+			// transport switch's other client stays silent).
+			const reportStatus = (status: ConnectionState, self = client) => {
+				if (clientRef.current !== self) return;
 				store.setConnectionState(status);
 				handleSessionStatus(
 					reconnectRefs,
@@ -1347,9 +1677,10 @@ export function useMoqtChat() {
 					},
 				);
 			};
-			const client: MoqtChatClient = roomClient(localId, {
-				...moqtChatCallbacks(store, () => client),
-				onStatusChange: reportStatus,
+			// Shared by this session's clients: a transport switch's new one
+			// (switchSession) gets the same, with its own status report.
+			const callbacks: MoqtChatCallbacks = {
+				...moqtChatCallbacks(store, () => clientRef.current ?? client),
 				onUnknownUniStream: (header, firstChunkTail, reader) =>
 					routeUniStream(header, firstChunkTail, reader, {
 						camera: cameraRef.current,
@@ -1364,10 +1695,20 @@ export function useMoqtChat() {
 				},
 				// Track switching is known once the hub's SETUP is in: it shows
 				// the per-tile quality selector.
-				onHubSetup: () => store.setScreenSwitching(client.trackSwitching),
+				onHubSetup: () =>
+					store.setScreenSwitching(Boolean(clientRef.current?.trackSwitching)),
 				onGoaway: (uri) =>
-					handleGoaway(sessionArgsRef.current, uri, rejoin, () =>
-						dropCapture(ownShare(), SCREEN_MOVED_TEXT),
+					handleGoaway(
+						sessionArgsRef.current,
+						uri,
+						rejoin,
+						() => dropCapture(ownShare(), SCREEN_MOVED_TEXT),
+						{
+							kind: clientRef.current?.transportKind,
+							// A failed switch away from a going-away session: rejoin.
+							to: (t, u) =>
+								void switchRef.current(t, u).then((ok) => ok || rejoin(u)),
+						},
 					),
 				onNamespace: (suffix, active) =>
 					handleRoomNamespace(suffix, active, {
@@ -1376,8 +1717,34 @@ export function useMoqtChat() {
 						screen: screenRef.current,
 						camera: cameraRef.current,
 					}),
-			});
+			};
+			const make = (mode?: TransportMode) => {
+				const c: MoqtChatClient = roomClient(
+					localId,
+					{ ...callbacks, onStatusChange: (s) => reportStatus(s, c) },
+					mode,
+				);
+				return c;
+			};
+			const client = make();
 			clientRef.current = client;
+			switchRef.current = (target, to) =>
+				switchSession(
+					{
+						client: clientRef,
+						voice: voiceRef,
+						screen: screenRef,
+						camera: cameraRef,
+						nickSync: stopNicknameSyncRef,
+						args: sessionArgsRef,
+						reconnect: reconnectRefs,
+						make,
+						ownShare,
+						rejoin: () => rejoin(),
+					},
+					target,
+					to,
+				);
 
 			// Screen-share receive side. Wrapped so a decode-pipeline throw can
 			// never propagate into onUnknownUniStream's routing (which chat/voice
@@ -1386,24 +1753,7 @@ export function useMoqtChat() {
 			screenReceiveRef.current = createScreenReceivePipeline({
 				VideoDecoderCtor: VideoDecoder as never,
 				EncodedVideoChunkCtor: EncodedVideoChunk,
-				onFrame: (senderKey, frame) => {
-					const vf = frame as CanvasImageSource & {
-						close?: () => void;
-						timestamp?: number;
-					};
-					try {
-						drawScreenFrame(senderKey, vf);
-						let stall = screenStallRef.current.get(senderKey);
-						if (!stall) {
-							stall = createStallDetector(SCREEN_STALL_MS);
-							screenStallRef.current.set(senderKey, stall);
-						}
-						stall.frame(performance.now());
-						screenTap(senderKey, vf);
-					} finally {
-						vf.close?.();
-					}
-				},
+				onFrame: screenFrameSink(screenStallRef.current, drawScreenFrame),
 				onDecodeError: () =>
 					useMoqtChatStore
 						.getState()
@@ -1413,59 +1763,18 @@ export function useMoqtChat() {
 				// The send stream was reopened: the receiver's reassembler and
 				// decoder can only resync on a keyframe.
 				onStreamReset: () => screenShareRef.current?.requestKeyframe(),
-				onScreenChunk: (participantId, chunk, variant) => {
-					try {
-						const key = `${participantId}/${variant}`;
-						let reassembler = screenReassemblersRef.current.get(key);
-						if (!reassembler) {
-							reassembler = screenFrameReassemblerInit();
-							screenReassemblersRef.current.set(key, reassembler);
-						}
-						if (chunk.keyframe && chunk.idx === 0) {
-							screenKeyframeMetaRef.current.set(key, {
-								width: chunk.width,
-								height: chunk.height,
-								codec: chunk.codec,
-							});
-						}
-						const frameBytes = screenFrameReassemblerPush(reassembler, chunk);
-						if (!frameBytes) return;
-						useMoqtChatStore.getState().addScreenTile(participantId);
-						const switching = screenRef.current?.variantsEnabled ?? false;
-						noteScreenTileVariant(
-							useMoqtChatStore.getState(),
-							switching,
-							participantId,
-							chunk.keyframe,
-							variant,
-						);
-						const meta = screenKeyframeMetaRef.current.get(key);
-						screenReceiveRef.current?.handleFrame(participantId, {
-							data: frameBytes,
-							seq: chunk.seq,
-							variant,
-							keyframe: chunk.keyframe,
-							width: meta?.width,
-							height: meta?.height,
-							codec: meta?.codec,
-						});
-					} catch {
-						// A malformed/incoming screen stream must never break chat or
-						// voice, which share this same onUnknownUniStream callback.
-						// A fixed text: the raw error can carry wire-derived data
-						// (e.g. the peer's codec string in a configure() throw) and
-						// would vary per chunk, flooding the notification history.
-						useMoqtChatStore
-							.getState()
-							.setScreenShareError("Screen share receive failed");
-					}
-				},
+				onScreenChunk: screenChunkSink({
+					screenReassemblers: screenReassemblersRef,
+					screenKeyframeMeta: screenKeyframeMetaRef,
+					screen: screenRef,
+					screenReceive: screenReceiveRef,
+				}),
 			});
 			screenRef.current = screen;
 			startCamera(client);
 
 			unregisterLifecycleRef.current = registerPageLifecycleCleanup({
-				closeTransport: () => client.close(),
+				closeTransport: () => clientRef.current?.close(),
 				getMicTracks: () => micTracksFrom(micRef.current),
 			});
 
@@ -1745,6 +2054,8 @@ export function useMoqtChat() {
 
 	return {
 		connect,
+		// The in-call transport selector: Auto keeps the current transport.
+		switchTransport: (mode: TransportMode) => void switchRef.current(mode),
 		sendMessage,
 		toggleMute,
 		leave,

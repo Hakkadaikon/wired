@@ -89,6 +89,8 @@ export type MoqtChatState = {
 	nostrPubkey: string | null; // own pubkey after NIP-07 login; null = chat in the extension-less format
 	nostrRelays: string[]; // read-only profile relays in effect; [] until the page sets them
 	transportMode: TransportMode; // the join form's transport, read by the next connect
+	activeTransport?: "webtransport" | "qmux-ws"; // what the current session runs on
+	transportSwitching: boolean; // a mid-call transport switch is running
 	nostrProfiles: Record<string, NostrProfile>; // pubkey -> kind 0 name/picture; absent = short npub + placeholder
 	nostrRoom: NostrRoom; // the meeting space, presence, reactions and deletions
 	roomClosed: string | null; // the hub's close reason token (roomAuth.ts): final screen, no rejoin
@@ -127,6 +129,8 @@ export type MoqtChatState = {
 	setNostrPubkey: (pubkey: string | null) => void;
 	setNostrRelays: (relays: string[]) => void;
 	setTransportMode: (mode: TransportMode) => void;
+	setActiveTransport: (kind: MoqtChatState["activeTransport"]) => void;
+	setTransportSwitching: (on: boolean) => void;
 	setNostrProfile: (pubkey: string, profile: NostrProfile) => void;
 	setNostrRoom: (patch: Partial<NostrRoom>) => void;
 	setRoomClosed: (token: string | null) => void;
@@ -167,6 +171,7 @@ export const useMoqtChatStore = create<MoqtChatState>((set, get) => ({
 	nostrPubkey: null,
 	nostrRelays: [],
 	transportMode: "auto",
+	transportSwitching: false,
 	nostrProfiles: {},
 	nostrRoom: EMPTY_NOSTR_ROOM,
 	roomClosed: null,
@@ -286,6 +291,8 @@ export const useMoqtChatStore = create<MoqtChatState>((set, get) => ({
 	setNostrPubkey: (nostrPubkey) => set({ nostrPubkey }),
 	setNostrRelays: (nostrRelays) => set({ nostrRelays }),
 	setTransportMode: (transportMode) => set({ transportMode }),
+	setActiveTransport: (activeTransport) => set({ activeTransport }),
+	setTransportSwitching: (transportSwitching) => set({ transportSwitching }),
 	// Bounded like ProfileResolver's cache: the oldest profile goes first.
 	setNostrProfile: (pubkey, profile) =>
 		set((s) => {

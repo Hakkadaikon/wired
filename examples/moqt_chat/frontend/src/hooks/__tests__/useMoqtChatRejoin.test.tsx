@@ -20,6 +20,16 @@ const rec = vi.hoisted(() => ({
 	pending: [] as { reject: (e: Error) => void }[],
 	urls: [] as string[],
 	session: undefined as ((url: string) => Promise<{ url: string }>) | undefined,
+	// Each client's transport mode and callbacks, in construction order.
+	modes: [] as unknown[],
+	callbacks: [] as {
+		onGoaway?: (uri: string) => void;
+		onCloseReason?: (reason: string) => void;
+		onHubSetup?: (algs: bigint[]) => void;
+		onStatusChange: (s: "connecting" | "connected" | "disconnected") => void;
+	}[],
+	clients: [] as { close: () => void }[],
+	publish: [] as unknown[],
 }));
 vi.mock("@/lib/moqtClient", async (orig) => ({
 	...(await orig<object>()),
@@ -27,13 +37,22 @@ vi.mock("@/lib/moqtClient", async (orig) => ({
 		this: object,
 		_id: string,
 		_room: string,
-		_cb: object,
+		cb: (typeof rec.callbacks)[number],
 		session: typeof rec.session,
+		mode: unknown,
 	) {
 		rec.session = session;
+		rec.modes.push(mode);
+		rec.callbacks.push(cb);
+		rec.clients.push(this as { close: () => void });
 		Object.assign(this, {
-			connect: vi.fn((url: string) => {
+			trackSwitching: true,
+			transportKind: "webtransport",
+			webTransport: { closed: new Promise(() => {}) },
+			subscriptions: [],
+			connect: vi.fn((url: string, _c: unknown, publish?: boolean) => {
 				rec.urls.push(url);
+				rec.publish.push(publish);
 				return new Promise((_, reject) => rec.pending.push({ reject }));
 			}),
 			close: vi.fn(),
@@ -58,10 +77,18 @@ afterEach(() => {
 	root = null;
 	rec.pending = [];
 	rec.urls = [];
+	rec.modes = [];
+	rec.callbacks = [];
+	rec.clients = [];
+	rec.publish = [];
 	vi.unstubAllGlobals();
 	vi.useRealTimers();
 	useNotificationsStore.setState({ notifications: [], toasts: [] });
 	useMoqtChatStore.getState().setRoomClosed(null);
+	useMoqtChatStore.setState({
+		transportSwitching: false,
+		activeTransport: undefined,
+	});
 });
 
 type Out = { hook?: ReturnType<typeof useMoqtChat> };
@@ -167,5 +194,66 @@ describe("handleGoaway: the relay address", () => {
 		const reconnect = vi.fn();
 		handleGoaway({ url: "https://old.example/" }, "ftp://x/", reconnect);
 		expect(reconnect).toHaveBeenCalledExactlyOnceWith("ftp://x/");
+	});
+});
+
+// The make-before-break switch (lib/transportSwitch.ts) through the hook.
+describe("useMoqtChat transport switch", () => {
+	it("the in-call selector opens a QMux client that connects without publishing", async () => {
+		const { out, connect } = mount();
+		await connect();
+		await act(async () => out.hook?.switchTransport("qmux"));
+		expect(rec.modes.at(-1)).toBe("qmux");
+		expect(rec.publish).toEqual([undefined, false]);
+	});
+
+	it("until it is current, the new client's status and SETUP change nothing", async () => {
+		const { out, connect } = mount();
+		await connect();
+		await act(async () => out.hook?.switchTransport("qmux"));
+		act(() => useMoqtChatStore.getState().setConnectionState("connecting"));
+		act(() => rec.callbacks[1].onStatusChange("connected"));
+		expect(useMoqtChatStore.getState().connectionState).toBe("connecting");
+		act(() => rec.callbacks[1].onHubSetup?.([]));
+		expect(useMoqtChatStore.getState().screenSwitching).toBe(true); // the current client's
+	});
+
+	it("id-taken on a client a switch is still bringing in is the switch's, not useIdTakenRetry's", async () => {
+		const { out, connect } = mount();
+		await connect();
+		await act(async () => out.hook?.switchTransport("qmux"));
+		act(() => rec.callbacks[1].onCloseReason?.("id-taken"));
+		expect(useMoqtChatStore.getState().roomClosed).toBeNull();
+		act(() => rec.callbacks[0].onCloseReason?.("id-taken"));
+		expect(useMoqtChatStore.getState().roomClosed).toBe("id-taken");
+	});
+
+	it("the current client's connected names the transport in use", async () => {
+		const { connect } = mount();
+		await connect();
+		act(() => rec.callbacks[0].onStatusChange("connecting"));
+		expect(useMoqtChatStore.getState().activeTransport).toBeUndefined();
+		act(() => rec.callbacks[0].onStatusChange("connected"));
+		expect(useMoqtChatStore.getState().connectionState).toBe("connected");
+		expect(useMoqtChatStore.getState().activeTransport).toBe("webtransport");
+	});
+
+	it("leaving the page closes the current client", async () => {
+		const { connect } = mount();
+		await connect();
+		act(() => window.dispatchEvent(new Event("beforeunload")));
+		expect(rec.clients[0].close).toHaveBeenCalled();
+	});
+
+	it("a GOAWAY to wss:// switches; when that fails it rejoins the new URI", async () => {
+		const { connect, fail } = mount();
+		await connect();
+		await act(async () => rec.callbacks[0].onGoaway?.("wss://hub2/"));
+		expect(rec.modes.at(-1)).toBe("qmux");
+		expect(rec.urls.at(-1)).toBe("https://hub2/");
+		await fail(1, "no WebSocket");
+		expect(rec.publish.at(-1)).toBeUndefined(); // a plain connect()
+		expect(rec.urls.at(-1)).toBe("https://hub2/");
+		expect(rec.modes).toHaveLength(3);
 	});
 });

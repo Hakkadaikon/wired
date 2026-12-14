@@ -212,7 +212,12 @@ type Connection = {
 
 /** Auto tries QUIC first and falls back to QMux over WebSocket (TCP). A
  * WebSocket cannot pin a certificate hash, so the hint says so. */
-function TransportField(c: Connection) {
+function TransportField(
+	c: Pick<Connection, "certHash" | "transport" | "setTransport"> & {
+		busy?: boolean;
+		note?: ReactNode;
+	},
+) {
 	const hint = c.certHash.trim() !== "" && c.transport !== "quic";
 	return (
 		<div className="field">
@@ -223,6 +228,8 @@ function TransportField(c: Connection) {
 				id="transport"
 				value={c.transport}
 				data-testid="transport"
+				disabled={c.busy}
+				aria-busy={c.busy}
 				aria-describedby={hint ? "trust-hint" : undefined}
 				onChange={(e) => c.setTransport(e.target.value as TransportMode)}
 			>
@@ -243,6 +250,41 @@ function TransportField(c: Connection) {
 		</div>
 	);
 }
+
+/** The transport selector during a call (the room's Settings): a choice
+ * is kept for the next join and switched to now (useMoqtChat's
+ * switchTransport; Auto keeps the transport in use). */
+export function CallTransport(props: {
+	certHash: string;
+	onSwitch: (mode: TransportMode) => void;
+}) {
+	const transport = useMoqtChatStore((s) => s.transportMode);
+	const busy = useMoqtChatStore((s) => s.transportSwitching);
+	const active = useMoqtChatStore((s) => s.activeTransport);
+	const setTransport = (mode: TransportMode) => {
+		useMoqtChatStore.getState().setTransportMode(mode);
+		props.onSwitch(mode);
+	};
+	return (
+		<>
+			<TransportField
+				{...{ certHash: props.certHash, transport, setTransport, busy }}
+			/>
+			<span
+				className="field__reason"
+				data-testid="transport-in-use"
+				aria-live="polite"
+			>
+				{busy ? "Switching…" : active && `In use: ${TRANSPORT_NAME[active]}`}
+			</span>
+		</>
+	);
+}
+
+const TRANSPORT_NAME = {
+	webtransport: "WebTransport",
+	"qmux-ws": "QMux over WebSocket",
+} as const;
 
 /** Server URL, certificate hash and relays: closed until wanted, but while
  * a value is invalid it stays open (a collapse re-opens) so the error is

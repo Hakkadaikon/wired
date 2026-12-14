@@ -3,7 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { shortNpub } from "@/lib/nostr";
 import { useMoqtChatStore } from "@/stores/moqtChatStore";
-import { JoinScreen, NostrAccount } from "../joinScreen";
+import { CallTransport, JoinScreen, NostrAccount } from "../joinScreen";
 
 beforeAll(() => {
 	(
@@ -406,5 +406,46 @@ describe("NostrAccount", () => {
 		useMoqtChatStore.setState({ nostrPubkey: "cd".repeat(32) });
 		const el = mount(<NostrAccount />);
 		expect(q(el, "nostr-user")?.textContent).toContain("Logged in");
+	});
+});
+
+describe("CallTransport (in-call selector)", () => {
+	afterEach(() =>
+		useMoqtChatStore.setState({
+			transportMode: "auto",
+			transportSwitching: false,
+			activeTransport: undefined,
+		}),
+	);
+
+	it("names the transport in use, and is disabled and busy while switching", () => {
+		useMoqtChatStore.setState({ activeTransport: "qmux-ws" });
+		const el = mount(<CallTransport certHash="" onSwitch={() => {}} />);
+		const select = q(el, "transport") as HTMLSelectElement;
+		expect(q(el, "transport-in-use")?.textContent).toBe(
+			"In use: QMux over WebSocket",
+		);
+		expect(select.disabled).toBe(false);
+		act(() => useMoqtChatStore.setState({ transportSwitching: true }));
+		expect(select.disabled).toBe(true);
+		expect(select.getAttribute("aria-busy")).toBe("true");
+		expect(q(el, "transport-in-use")?.textContent).toBe("Switching…");
+	});
+
+	it("is the labelled transport select; a choice is kept and switched to", () => {
+		const onSwitch = vi.fn();
+		const el = mount(<CallTransport certHash="" onSwitch={onSwitch} />);
+		const select = q(el, "transport") as HTMLSelectElement;
+		expect(document.querySelector('label[for="transport"]')?.textContent).toBe(
+			"Transport",
+		);
+		expect(select.value).toBe("auto");
+		act(() => {
+			select.value = "qmux";
+			select.dispatchEvent(new Event("change", { bubbles: true }));
+		});
+		expect(useMoqtChatStore.getState().transportMode).toBe("qmux");
+		expect(onSwitch).toHaveBeenCalledWith("qmux");
+		expect(select.value).toBe("qmux");
 	});
 });

@@ -59,6 +59,7 @@ import {
 import { notify } from "@/stores/notificationsStore";
 import { Icon } from "./icons";
 import {
+	CallTransport,
 	DEFAULT_RELAYS_TEXT,
 	DEFAULT_URL,
 	JoinScreen,
@@ -1334,6 +1335,7 @@ export default function Home() {
 	const setTransport = useMoqtChatStore((s) => s.setTransportMode);
 	const {
 		connect,
+		switchTransport,
 		sendMessage,
 		toggleMute,
 		leave,
@@ -1552,6 +1554,7 @@ export default function Home() {
 								onPickFile={pickVideoFile}
 							/>
 							<OutputDevice onSelect={setOutputDevice} />
+							<CallTransport certHash={certHash} onSwitch={switchTransport} />
 						</details>
 					</aside>
 					<RoomMain
