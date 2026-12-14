@@ -4,26 +4,39 @@
  * socket feeds tlss, tlss qxrec, qxrec qxconn; qxconn's records are sealed
  * into TLS records in the slot's ring and the ring is written out. */
 
-/* 4.2: as soon as TLS can send (right after the server Finished, as
- * 0.5-RTT data) QMux starts with our QX_TRANSPORT_PARAMETERS, before any
- * received record reaches qxconn. */
-static void qxsrv_qmux_start(qxsrv* q, qxsrv_conn* c) {
+/* 4.2: QMux starts with our QX_TRANSPORT_PARAMETERS, before any received
+ * record reaches qxconn; over WebSocket PADDING may precede the peer's. */
+void qxsrv_qmux_begin(qxsrv* q, qxsrv_conn* c) {
   wired_obuf o;
-  if (!qxsrv_routes_qmux(c)) {
-    c->gone = 1; /* not a QMux ALPN (8.1) */
-    return;
-  }
   c->phase = QXSRV_QMUX;
   q->gen += 1 + (q->gen == 0xffffffffu); /* 0 never names a session */
   c->sess.gen = q->gen;
   c->gone     = !qxrec_rx_init(&c->rec, QXREC_MAX);
   qxconn_init(&c->qx, 1, &q->local, q->ev, c, c->now_ms, q->tp_timeout_ms);
+  if (c->ws) {
+    qxconn_set_ws(&c->qx);
+  }
   o = qxsrv_ctl(c);
   qxconn_start(&c->qx, &o);
   qxsrv_ctl_end(c, &o);
 }
 
-static int qxsrv_on_rec(void* ctx, wired_span frames) {
+/* As soon as TLS can send (right after the server Finished, as 0.5-RTT
+ * data): QMux for a moqt-NNqx ALPN, the WebSocket upgrade for http/1.1
+ * when served, else the connection ends (8.1). */
+static void qxsrv_route(qxsrv* q, qxsrv_conn* c) {
+  if (qxsrv_routes_qmux(c)) {
+    qxsrv_qmux_begin(q, c);
+    return;
+  }
+  if (qxsrv_routes_ws(q, c)) {
+    qxsrv_ws_begin(c);
+    return;
+  }
+  c->gone = 1;
+}
+
+int qxsrv_on_rec(void* ctx, wired_span frames) {
   qxsrv_conn* c = ctx;
   wired_obuf  o = qxsrv_ctl(c);
   int         r = qxconn_on_record(&c->qx, frames, &o, c->now_ms);
@@ -31,7 +44,7 @@ static int qxsrv_on_rec(void* ctx, wired_span frames) {
   return r;
 }
 
-static void qxsrv_error(qxsrv_conn* c, u64 err) {
+void qxsrv_error(qxsrv_conn* c, u64 err) {
   wired_obuf o = qxsrv_ctl(c);
   qxconn_error(&c->qx, err, &o);
   qxsrv_ctl_end(c, &o);
@@ -39,7 +52,7 @@ static void qxsrv_error(qxsrv_conn* c, u64 err) {
 
 /* 12.2: Size-0 records never reach qxconn; they count as small records on
  * its monitor here, and a trip closes with PROTOCOL_VIOLATION. */
-static void qxsrv_empties(qxsrv_conn* c, u64 n) {
+void qxsrv_empties(qxsrv_conn* c, u64 n) {
   int ok = 1;
   for (u64 i = 0; i < n; i++) {
     ok &= qxmon_record(&c->qx.mon, 0, c->now_ms);
@@ -55,19 +68,41 @@ static int qxsrv_feeds(const qxsrv_conn* c) {
   return c->phase == QXSRV_QMUX && c->tls.state >= TLSS_OPEN;
 }
 
-/* Records from TLS application data; while draining they are discarded
- * unprocessed (7.2). A Size above our max_record_size is
- * FRAME_ENCODING_ERROR (3.2; a no-op once qxconn is closing). */
-static void qxsrv_app(qxsrv_conn* c, wired_span app) {
+/* Records from TLS application data. A Size above our max_record_size
+ * is FRAME_ENCODING_ERROR (3.2; a no-op once qxconn is closing). */
+static void qxsrv_recs(qxsrv_conn* c, wired_span app) {
   u64 e0 = c->rec.empty;
   int ok;
-  if (!qxsrv_feeds(c)) {
+  if (c->ws) {
+    qxsrv_ws_app(c, app);
     return;
   }
   ok = qxrec_feed(&c->rec, app, qxsrv_on_rec, c);
   qxsrv_empties(c, c->rec.empty - e0);
   if (!ok) {
     qxsrv_error(c, ERR_FRAME_ENCODING_ERROR);
+  }
+}
+
+/* Over WebSocket the drain reads frames for the peer's Close (RFC 6455
+ * 7.1.1); wsconn drops their messages. */
+static int qxsrv_ws_drains(const qxsrv_conn* c) {
+  return c->phase == QXSRV_DRAIN && c->ws;
+}
+
+static int qxsrv_takes(const qxsrv_conn* c) {
+  return qxsrv_feeds(c) || qxsrv_ws_drains(c);
+}
+
+/* TLS application data: the WebSocket request head, or QMux input once
+ * TLS is open; while draining it is discarded unprocessed (7.2). */
+static void qxsrv_app(qxsrv* q, qxsrv_conn* c, wired_span app) {
+  if (c->phase == QXSRV_WS_HEAD) {
+    qxsrv_ws_head(q, c, app);
+    return;
+  }
+  if (qxsrv_takes(c)) {
+    qxsrv_recs(c, app);
   }
 }
 
@@ -81,9 +116,9 @@ static int qxsrv_take(qxsrv* q, qxsrv_conn* c, usz n) {
   int        st  = tlss_take(&c->tls, n, &out, &app);
   c->tx_total += out.len;
   if (c->phase == QXSRV_TLS && tlss_can_send(&c->tls)) {
-    qxsrv_qmux_start(q, c);
+    qxsrv_route(q, c);
   }
-  qxsrv_app(c, wired_span_of(app.p, app.len));
+  qxsrv_app(q, c, wired_span_of(app.p, app.len));
   return qxsrv_reading(st);
 }
 

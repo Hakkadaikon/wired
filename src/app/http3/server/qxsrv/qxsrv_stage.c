@@ -59,7 +59,7 @@ int qxsrv_send(qxsrv_conn* c, u64 sid, wired_span data, int fin) {
  * can hold, whatever the credit and ring room; an empty one (written now,
  * never staged) needs ring room for its FIN. */
 static int qxsrv_hold_room(const qxsrv_conn* c, usz n) {
-  return n == 0 ? qxsrv_fit(qxsrv_tx_free(c)) >= QXSRV_FIN_ROOM
+  return n == 0 ? qxsrv_op_room(c) >= QXSRV_FIN_ROOM
                 : n > QXSRV_OP_MAX || qxsrv_stage_free(c);
 }
 

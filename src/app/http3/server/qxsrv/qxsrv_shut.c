@@ -2,15 +2,21 @@
 
 /* Process shutdown of the TCP side: no new accepts, each QMux session
  * closed with 0x1d code 0 (then close_notify and the drain,
- * draft-ietf-quic-qmux-02 7.2), handshakes dropped, and after
- * min(QXSRV_DRAIN_MS, idle timeout) every slot closed. */
+ * draft-ietf-quic-qmux-02 7.2; over WebSocket a Close 1001 follows the
+ * 0x1d, RFC 6455 7.4.1), handshakes (TLS or the WebSocket request head)
+ * dropped, and after min(QXSRV_DRAIN_MS, idle timeout) every slot
+ * closed. */
+
+static int qxsrv_handshaking(const qxsrv_conn* c) {
+  return c->phase == QXSRV_TLS || c->phase == QXSRV_WS_HEAD;
+}
 
 static void qxsrv_shut_one(qxsrv* q, qxsrv_conn* c) {
   if (c->phase == QXSRV_QMUX) {
     qxsrv_close(c, 0, wired_span_of(0, 0));
     return;
   }
-  if (c->phase == QXSRV_TLS) {
+  if (qxsrv_handshaking(c)) {
     qxsrv_drop(q, c);
   }
 }

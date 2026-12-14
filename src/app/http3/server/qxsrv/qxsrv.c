@@ -1,8 +1,9 @@
 #include "app/http3/server/qxsrv/qxsrv_impl.h"
 
 /* Static, never in wired_srvrun_env: apps without QMux keep the env size,
- * and the per-slot TLS/QMux buffers (ring, stage) bring it near 34 MiB of
- * BSS, touched only by slots in use. */
+ * and the per-slot TLS/QMux/WebSocket buffers (ring, stage, message,
+ * request head) bring it near 36 MiB of BSS, touched only by slots in
+ * use. */
 static qxsrv g_qxsrv = {.lfd = -1};
 _Static_assert(sizeof(qxsrv) <= (40u << 20), "qxsrv exceeds its budget");
 
@@ -10,11 +11,16 @@ qxsrv* qxsrv_active(void) { return g_qxsrv.live ? &g_qxsrv : 0; }
 
 static u32 qxsrv_or(u32 v, u32 dflt) { return v ? v : dflt; }
 
+static int qxsrv_opt_ok(const wired_srvrun_opt* opt) {
+  return qxsrv_alpns_ok(opt->qmux_alpns) && qxsrv_ws_fits(opt);
+}
+
 /* opt->qmux_port on the dual-stack :: (or bind_ipv4), as the UDP
- * listeners bind; -1 when qmux_alpns lists an id not served over QMux. */
+ * listeners bind; -1 when qmux_alpns lists an id not served over QMux,
+ * or is too long to take http/1.1 as well. */
 static i64 qxsrv_listen(const wired_srvrun_opt* opt) {
   sockaddr sa;
-  if (!qxsrv_alpns_ok(opt->qmux_alpns)) {
+  if (!qxsrv_opt_ok(opt)) {
     return -1;
   }
   wired_udp_addr(&sa, opt->qmux_port, opt->bind_ipv4);
@@ -31,7 +37,8 @@ static void qxsrv_identity(
       .chain_count = id->chain_count,
       .san_ipv4    = id->san_ipv4,
       .now_secs    = id->now_secs};
-  q->tls   = (tlss_cfg){.id = &q->id, .alpns = opt->qmux_alpns};
+  q->tls = (tlss_cfg){.id = &q->id};
+  qxsrv_ws_conf(q, opt);
   q->local = qxsrv_moqt_tp(id);
   q->ev    = &qxsrv_bridge_ev;
   q->cfg   = cfg;

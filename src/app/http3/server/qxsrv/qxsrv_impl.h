@@ -28,6 +28,22 @@ int qxsrv_alpns_ok(const char* list);
 /* 1 when the slot's negotiated ALPN is served over QMux. */
 int qxsrv_routes_qmux(const qxsrv_conn* c);
 
+/* 1 when the slot's ALPN is http/1.1 and q serves WebSocket. */
+int qxsrv_routes_ws(const qxsrv* q, const qxsrv_conn* c);
+
+/* The native ALPN the app is told (draft-ietf-quic-qmux-02 8.1): the TLS
+ * one minus "qx", or the one the WebSocket subprotocol picked. */
+wired_span qxsrv_native(const qxsrv_conn* c);
+
+/* 1 unless WebSocket is on and qmux_alpns plus " http/1.1" overflows
+ * QXSRV_ALPN_LIST. */
+int qxsrv_ws_fits(const wired_srvrun_opt* opt);
+
+/* tls.alpns from opt; with WebSocket on, the list plus http/1.1 (also
+ * the id for a ClientHello without ALPN, RFC 7301 3.2), the path and the
+ * native ALPNs a subprotocol picks from. */
+void qxsrv_ws_conf(qxsrv* q, const wired_srvrun_opt* opt);
+
 /* Our QX_TRANSPORT_PARAMETERS for MoQT (draft-ietf-quic-qmux-02 5). */
 qxtp qxsrv_moqt_tp(const wired_srvboot_id* id);
 
@@ -37,6 +53,52 @@ void qxsrv_drop(qxsrv* q, qxsrv_conn* c);
 
 /* One step of a live slot at now_ms: read, tick, write, close. */
 void qxsrv_conn_step(qxsrv* q, qxsrv_conn* c, u64 now_ms);
+
+/* Start QMux on the slot (phase QMUX, a session generation, our
+ * QX_TRANSPORT_PARAMETERS first, draft-ietf-quic-qmux-02 4.2). */
+void qxsrv_qmux_begin(qxsrv* q, qxsrv_conn* c);
+
+/* The Frames of one received record (or WebSocket message) into qxconn;
+ * ctx is the slot. Returns qxconn_on_record's result. */
+int qxsrv_on_rec(void* ctx, wired_span frames);
+
+/* Close with transport error err (a ctl op). */
+void qxsrv_error(qxsrv_conn* c, u64 err);
+
+/* 12.2: n empty records (or messages) on the small-record monitor; a
+ * trip closes with PROTOCOL_VIOLATION. */
+void qxsrv_empties(qxsrv_conn* c, u64 n);
+
+/* QMux over WebSocket (qxsrv_ws.c, draft-lcurley-qmux-websocket-01). */
+
+/* ALPN http/1.1: wait for the upgrade request (WSHS_HEAD_TIMEOUT_MS). */
+void qxsrv_ws_begin(qxsrv_conn* c);
+
+/* Request head bytes: the 101 and QMux, or an error status and the
+ * close. */
+void qxsrv_ws_head(qxsrv* q, qxsrv_conn* c, wired_span app);
+
+/* Client frames: messages into qxconn, Pong and Close written back. */
+void qxsrv_ws_app(qxsrv_conn* c, wired_span app);
+
+/* Seal an op's QMux records as binary messages, Size dropped. */
+void qxsrv_ws_seal(qxsrv_conn* c, const wired_obuf* pt);
+
+/* In the drain step, before close_notify: our Close frame (1001 in
+ * shutdown, 1008 after the first-frame timeout or the ping limit, 1002
+ * after another error, else 1000) unless one went already. 1 when done or
+ * not a WebSocket slot, 0 while the ring has no room (retried until the
+ * drain timer ends the slot). */
+int qxsrv_ws_bye(const qxsrv* q, qxsrv_conn* c);
+
+/* Write wsconn's due Pong and Close as the ring has room (qxsrv_ws.c). */
+void qxsrv_ws_flush(qxsrv_conn* c);
+
+/* 1 once the WebSocket peer's Close arrived. */
+int qxsrv_ws_peer(const qxsrv_conn* c);
+
+/* WS_HEAD after the write: 408 once the head deadline passed. */
+void qxsrv_ws_reap(qxsrv* q, qxsrv_conn* c);
 
 /* Unsent ring bytes. */
 static inline usz qxsrv_tx_queued(const qxsrv_conn* c) {
@@ -67,9 +129,9 @@ usz qxsrv_tx_free(const qxsrv_conn* c);
 /* One socket write of the ring (the rest waits for POLLOUT). */
 void qxsrv_flush(qxsrv_conn* c);
 
-/* The plaintext an op may write so its sealed form fits in free ring
- * bytes. */
-usz qxsrv_fit(usz free);
+/* The plaintext an op may write now so its sealed form (re-framed over
+ * WebSocket) fits in free ring bytes. */
+usz qxsrv_op_room(const qxsrv_conn* c);
 
 /* Before the write: a QMux close starts the drain (qxsrv_close.c). */
 void qxsrv_settle(qxsrv* q, qxsrv_conn* c);

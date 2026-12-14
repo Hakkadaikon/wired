@@ -4,7 +4,7 @@
 
 仕様の本文(`tasks/specs/draft-lcurley-qmux-websocket-01.txt`。git には含まない)から抽出した EARS 形式の要件台帳です。各要件には、それを確かめるテストを付けています。チェックがなくテスト行もない項目は、未解決のギャップです。
 
-この文書は個人の提案で、moq-dev/moq の実装から AI が生成したと冒頭に書かれています。この SDK は draft-ietf-quic-qmux-02 に従い、Record 層のない qmux-00 の規則は「対象外」に置いています。オープニングハンドシェイクの部品(`src/app/http1/ws/wshs*.c`)はありますが、本番の経路からはまだ呼ばれていません。ワイヤー形式に関わる項目は、第三者の実装の記録でテストを固定するまで `[x]` にしません。
+この文書は個人の提案で、moq-dev/moq の実装から AI が生成したと冒頭に書かれています。この SDK は draft-ietf-quic-qmux-02 に従い、Record 層のない qmux-00 の規則は「対象外」に置いています。この結び付けは `wired_srvrun_opt.qmux_ws_path` を設定したときに TCP 側(`src/app/http3/server/qxsrv/qxsrv_ws.c`)で動きます。確かめたのは自分の実装どうしのループバックだけです。ワイヤー形式に関わる項目は、第三者の実装の記録でテストを固定するまで `[x]` にしません。
 
 凡例:
 
@@ -12,7 +12,7 @@
 - `[~]`: 間接的に確認(専用のテストはなく、evidence 行で確かめ方を説明)
 - `[ ]`: まだどのテストでも確認していない
 
-**カバレッジ: テスト済み 0/17、間接 4、未テスト 13。**
+**カバレッジ: テスト済み 0/17、間接 13、未テスト 4。**
 
 ## §3 接続の確立
 
@@ -26,20 +26,25 @@
 - [~] QXWS-004 (§3.1) サーバーは、クライアントが優先度の高い順に提示したトークンから多くても 1 つを選び、それをそのまま返さなければならない。
   - evidence: `tests/app/wshs_test.c` の `test_wshs_pick_token` で、提示順の最初の対応するトークンを選び、`test_wshs_101_single_protocol_no_extensions` で 101 がそのトークンを 1 つだけ返すことを確かめています。
   - note: 単独の Version のトークンはアプリケーションを決めないので、この SDK は登録したアプリケーションが 1 つのときだけ選びます。
-- [ ] QXWS-005 (§3.1) 提示されたトークンのどれにも対応しない場合、サーバーはハンドシェイクを失敗させなければならない。
-  - gap: `wshs_pick` は 0 を返しますが、ハンドシェイクを失敗させるのは呼び出し側(Task 16)です。
+- [~] QXWS-005 (§3.1) 提示されたトークンのどれにも対応しない場合、サーバーはハンドシェイクを失敗させなければならない。
+  - evidence: `tests/app/qxsrv_ws_test.c` の `test_qxsrv_ws_no_protocol_400` で、対応するトークンがないと 400 を返してアップグレードしないことを確かめています。
 
 ## §4 レコードのフレーミング
 
-- [ ] QXWS-006 (§4) サーバーは、各バイナリメッセージに QMux レコードの Frames だけを入れ、Size を送らず、受け取るときにも期待してはならない。
-- [ ] QXWS-007 (§4) サーバーは、空のバイナリメッセージを何もしないメッセージとして受け付けなければならない。
-- [ ] QXWS-008 (§4) サーバーは、最初に送る PADDING 以外の QMux フレームを QX_TRANSPORT_PARAMETERS にしなければならない。
-- [ ] QXWS-009 (§4) Record 層のある QMux の版では、サーバーは、相手が通知した max_record_size を超えるバイナリメッセージを送ってはならない。
+- [~] QXWS-006 (§4) サーバーは、各バイナリメッセージに QMux レコードの Frames だけを入れ、Size を送らず、受け取るときにも期待してはならない。
+  - evidence: `tests/app/qxsrv_ws_test.c` の `test_qxsrv_ws_upgrade_and_qmux` で、最初のバイナリメッセージが Size なしで QX_TRANSPORT_PARAMETERS の型(`ff 51 53 30 0d 0a 0d 0a`)から始まること、40000 バイトの送信がレコードごとのメッセージで欠けずに届くこと、クライアントが Size を外して送ったメッセージをサーバーが受け取ることを確かめています。
+- [~] QXWS-007 (§4) サーバーは、空のバイナリメッセージを何もしないメッセージとして受け付けなければならない。
+  - evidence: `tests/app/wsconn_test.c` の `test_wsconn_empty_message` で空のメッセージを Pong も Close もなしに渡すことを確かめています。qxsrv はそれを qxconn に渡さず、Size 0 のレコードと同じく小さなレコードの監視(draft-ietf-quic-qmux-02 §12.2)にだけ数えます。
+- [~] QXWS-008 (§4) サーバーは、最初に送る PADDING 以外の QMux フレームを QX_TRANSPORT_PARAMETERS にしなければならない。
+  - evidence: `tests/app/qxsrv_ws_test.c` の `test_qxsrv_ws_upgrade_and_qmux` で、101 のあとの最初のメッセージが QX_TRANSPORT_PARAMETERS であることを確かめています。
+- [~] QXWS-009 (§4) Record 層のある QMux の版では、サーバーは、相手が通知した max_record_size を超えるバイナリメッセージを送ってはならない。
+  - evidence: qxconn は相手の max_record_size を超えないレコードを作り、qxsrv はレコード 1 つを 1 メッセージにします。`tests/app/qxsrv_ws_test.c` の `test_qxsrv_ws_upgrade_and_qmux` で、40000 バイトの送信が 16382 バイト以下の複数のメッセージに分かれて届くことを確かめています。
 
 ## §4.1 WebSocket のメッセージの種類
 
 - [ ] QXWS-010 (§4.1) サーバーはテキストメッセージを送ってはならない。
-- [ ] QXWS-011 (§4.1) テキストメッセージを受け取ったとき、サーバーは接続エラーとして WebSocket 接続を閉じなければならない。
+- [~] QXWS-011 (§4.1) テキストメッセージを受け取ったとき、サーバーは接続エラーとして WebSocket 接続を閉じなければならない。
+  - evidence: `tests/app/qxsrv_ws_test.c` の `test_qxsrv_ws_text_closes_1003` で、テキストメッセージを受け取ると CONNECTION_CLOSE(PROTOCOL_VIOLATION)のメッセージのあとに Close 1003 を送ることを確かめています。
 
 ## §4.2 QMux の版
 
@@ -48,13 +53,16 @@
 
 ## §6 接続を閉じる
 
-- [ ] QXWS-013 (§6) 接続を終えるとき、サーバーは WebSocket の Close フレームを送って WebSocket のストリームを閉じなければならず、QMux の CONNECTION_CLOSE を使うならその前の最後のバイナリメッセージで送るべきである。
-- [ ] QXWS-014 (§6) WebSocket の Close フレームを受け取ったとき、または下位のトランスポートを失ったとき、サーバーは QMux の接続とすべてのストリームを終えなければならない。
+- [~] QXWS-013 (§6) 接続を終えるとき、サーバーは WebSocket の Close フレームを送って WebSocket のストリームを閉じなければならず、QMux の CONNECTION_CLOSE を使うならその前の最後のバイナリメッセージで送るべきである。
+  - evidence: `tests/app/qxsrv_ws_test.c` の `test_qxsrv_ws_close_drains` で、CONNECTION_CLOSE のメッセージ、Close の順に送り、相手が送り続けても両方が届くことを確かめています。TCP は相手の Close、EOF、close_notify、`QXSRV_DRAIN_MS` のどれかで閉じます(RFC 6455 §7.1.1)。
+- [~] QXWS-014 (§6) WebSocket の Close フレームを受け取ったとき、または下位のトランスポートを失ったとき、サーバーは QMux の接続とすべてのストリームを終えなければならない。
+  - evidence: `tests/app/qxsrv_ws_test.c` の `test_qxsrv_ws_peer_close` で、Close を受け取るとセッションを終え(`wt_on_session_close` が 1 回)、スロットを空けることを確かめています。トランスポートを失った場合は TCP の QMux と同じ経路(`test_qxsrv_peer_reset_mid_handshake_frees_slot` など)です。
 
 ## §7 セキュリティの考慮事項
 
 - [ ] QXWS-015 (§7) 機密性と完全性が必要な配備では、サーバーは wss を使わなければならない。
-- [ ] QXWS-016 (§7) サーバーは、Ping と Pong の量を制限するべきである。
+- [~] QXWS-016 (§7) サーバーは、Ping と Pong の量を制限するべきである。
+  - evidence: `tests/app/wsconn_test.c` の `test_wsconn_ping_flood_1008` で、10 秒に 100 回を超える Ping を 1008 で閉じることを確かめています。
 - [~] QXWS-017 (§7) サーバーは、選んだサブプロトコルを自分が対応する集合と照らし合わせなければならず、クライアントの値を無条件に返してはならない。
   - evidence: `tests/app/wshs_test.c` の `test_wshs_pick_token` で、登録した ALPN にないトークン(`qmux-02.moqt-19` 相当)を選ばないことを確かめています。
 

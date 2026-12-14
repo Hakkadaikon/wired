@@ -78,7 +78,7 @@ QMux は QUIC のフレームを TCP 上の TLS などの信頼性のあるバ�
 - [~] QMUX-032 (§4.2) サーバーは、QX_TRANSPORT_PARAMETERS フレームを、最初のレコードの最初のフレームとしてちょうど 1 つ送らなければならない。
   - evidence: `tests/transport/qxconn_test.c` の `test_qxconn_start_emits_tp_first` で、最初のレコードが QX_TRANSPORT_PARAMETERS だけを運び、2 回目の qxconn_start が何も書かないことを確かめています。qxconn は本番の経路からまだ呼ばれていません。
 - [~] QMUX-033 (§4.2) 最初に受信したフレーム(PADDING を含む)が QX_TRANSPORT_PARAMETERS でない場合か、QX_TRANSPORT_PARAMETERS が 2 つ目以降のフレームとして届いた場合、サーバーは PROTOCOL_VIOLATION で接続を閉じなければならない。
-  - evidence: `tests/transport/qxconn_test.c` の `test_qxconn_first_frame_not_tp_closes`(先頭が PADDING)と `test_qxconn_second_tp_closes_pv` で PROTOCOL_VIOLATION を確かめています。WebSocket 上では PADDING を先に受け入れる意図的な逸脱があり、`test_qxconn_ws_padding_before_tp_ok` で固定しています。qxconn は本番の経路からまだ呼ばれていません。
+  - evidence: `tests/transport/qxconn_test.c` の `test_qxconn_first_frame_not_tp_closes`(先頭が PADDING)と `test_qxconn_second_tp_closes_pv` で PROTOCOL_VIOLATION を確かめています。WebSocket 上では PADDING を先に受け入れる意図的な逸脱があり、`test_qxconn_ws_padding_before_tp_ok` で固定しています。TCP 側の WebSocket の経路では `tests/app/qxsrv_ws_test.c` の `test_qxsrv_ws_padding_before_tp_ok` で確かめています。qxconn は本番の経路からまだ呼ばれていません。
 - [~] QMUX-034 (§4.2) QX_TRANSPORT_PARAMETERS の Length がレコードの終わりを越える場合、サーバーは FRAME_ENCODING_ERROR で接続を閉じなければならない(§3.2)。
   - evidence: `tests/transport/qxconn_test.c` の `test_qxconn_tp_len_past_record_fee` で FRAME_ENCODING_ERROR を確かめています。qxconn は本番の経路からまだ呼ばれていません。
 - [~] QMUX-035 (§4.2) トランスポートパラメーターの並びが壊れている(ID、長さ、値がはみ出す、値の可変長整数の長さが合わない)場合、サーバーは TRANSPORT_PARAMETER_ERROR で接続を閉じなければならない(RFC 9000 §7.4)。

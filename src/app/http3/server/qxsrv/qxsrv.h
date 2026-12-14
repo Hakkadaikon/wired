@@ -6,6 +6,8 @@
  * and the per-slot timers. srvrun polls its fds in the same wait and calls
  * qxsrv_step every step. */
 
+#include "app/http1/ws/wsconn.h"
+#include "app/http1/ws/wshs.h"
 #include "app/http3/server/srvrun/srvrun_impl_cfg.h"
 #include "app/http3/server/srvrun/srvrun_impl_srvrun.h"
 #include "app/webtransport/session/session/session.h"
@@ -75,7 +77,8 @@ typedef struct {
   int       fin;
 } qxsrv_view;
 
-/** One accepted TCP connection. */
+/** One accepted TCP connection.
+ * views: ws_alpn=caller */
 typedef struct qxsrv_conn {
   i64         fd;
   qxsrv_phase phase;
@@ -90,6 +93,8 @@ typedef struct qxsrv_conn {
   int gone;     /**< EOF, reset or a failed write: close at once */
   int notified; /**< our close_notify is in the ring */
   int shut;     /**< SHUT_WR sent */
+  /** An HTTP refusal: the TCP close follows SHUT_WR (RFC 9112 9.6). */
+  int hangup;
   /** Ring: the unsent bytes start at tx_off; tx_total bytes were appended
    * and tx_sent accepted by the socket since accept. */
   usz tx_off;
@@ -110,12 +115,33 @@ typedef struct qxsrv_conn {
   tlss             tls;
   qxrec_rx         rec;
   qxconn           qx;
-  u8               rx[QXSRV_RX_BUF];
-  u8               ctl[QXSRV_CTL_BUF];
-  u8               tx[QXSRV_TX_BUF];
+  /** 1 once QMux runs over WebSocket: each record leaves as one binary
+   * message with its Size dropped (draft-lcurley-qmux-websocket-01 4),
+   * and a close drains until the peer's Close (6; RFC 6455 7.1.1). */
+  int ws;
+  /** WS_HEAD: request head bytes so far and wshs_parse's resume offset
+   * (both 0 in a fresh slot). */
+  usz head_n;
+  usz head_scan;
+  /** The native ALPN the subprotocol picked: an entry of qxsrv.ws_alpns. */
+  wired_span ws_alpn;
+  wsconn     wsc;
+  u8         head[WSHS_HEAD_MAX];
+  u8         rx[QXSRV_RX_BUF];
+  u8         ctl[QXSRV_CTL_BUF];
+  u8         tx[QXSRV_TX_BUF];
 } qxsrv_conn;
 
-/** The TCP side: listener, slots and the bounds taken from the opt. */
+/* Native ALPNs a WebSocket subprotocol can pick (wired_moqt_qx_alpns
+ * lists 4); more moqt-NNqx ids than this are not offered over it. */
+#define QXSRV_WS_ALPNS 8
+/* The TLS ALPN list with " http/1.1" appended: the 4 moqt-NNqx ids of
+ * wired_moqt_qx_alpns take 39 bytes. A longer qmux_alpns fails the start
+ * when WebSocket is on. */
+#define QXSRV_ALPN_LIST 128
+
+/** The TCP side: listener, slots and the bounds taken from the opt.
+ * views: ws_path=caller, ws_alpns=caller */
 typedef struct qxsrv {
   i64        lfd;  /**< listener fd, -1 when stopped or shutting down */
   int        live; /**< 1 between qxsrv_start and qxsrv_stop */
@@ -131,6 +157,13 @@ typedef struct qxsrv {
   tlss_cfg     tls;
   /** Our QX_TRANSPORT_PARAMETERS. */
   qxtp local;
+  /** opt->qmux_ws_path, 0 when WebSocket is off. */
+  const char* ws_path;
+  /** The native ALPNs of opt->qmux_alpns (moqt-NNqx minus "qx"). */
+  wired_span ws_alpns[QXSRV_WS_ALPNS];
+  usz        ws_n;
+  /** tls.alpns when WebSocket is on. */
+  char alpn_list[QXSRV_ALPN_LIST];
   /** Events new QMux slots get; ctx is the slot. */
   const qxconn_ev* ev;
   /** The run's context (its callbacks), for the session bridge; it
@@ -198,7 +231,8 @@ int qxsrv_close(qxsrv_conn* c, u64 code, wired_span reason);
 
 /* Process shutdown, called every step while the srvrun shutdown word is
  * set: the first call closes the listener, each QMux session (0x1d code
- * 0) and each handshake; after QXSRV_DRAIN_MS every slot is closed. */
+ * 0, then Close 1001 over WebSocket) and each handshake; after
+ * QXSRV_DRAIN_MS every slot is closed. */
 void qxsrv_shutdown(qxsrv* q, u64 now_ms);
 
 /* 1 when q is 0 or has no slot left. */

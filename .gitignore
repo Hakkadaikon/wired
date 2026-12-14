@@ -23,6 +23,7 @@
 /fuzz/fuzz_sfield
 /fuzz/fuzz_qxrec
 /fuzz/fuzz_wshead
+/fuzz/fuzz_wsframe
 /fuzz/crash-*
 /fuzz/leak-*
 /fuzz/oom-*

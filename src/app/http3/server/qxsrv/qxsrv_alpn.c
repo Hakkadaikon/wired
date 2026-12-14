@@ -41,6 +41,62 @@ int qxsrv_routes_qmux(const qxsrv_conn* c) {
   return qxsrv_alpn_native(tlss_alpn(&c->tls), &native);
 }
 
+static const char qxsrv_h11[] = "http/1.1";
+
+int qxsrv_routes_ws(const qxsrv* q, const qxsrv_conn* c) {
+  return q->ws_path &&
+         bytes_span_eq(
+             tlss_alpn(&c->tls),
+             wired_span_of((const u8*)qxsrv_h11, sizeof qxsrv_h11 - 1));
+}
+
+wired_span qxsrv_native(const qxsrv_conn* c) {
+  wired_span native;
+  if (c->ws) {
+    return c->ws_alpn;
+  }
+  qxsrv_alpn_native(tlss_alpn(&c->tls), &native);
+  return native;
+}
+
+static const char* qxsrv_or_empty(const char* s) { return s ? s : ""; }
+
+int qxsrv_ws_fits(const wired_srvrun_opt* opt) {
+  return !opt->qmux_ws_path ||
+         wired_cstr_len(qxsrv_or_empty(opt->qmux_alpns)) + sizeof qxsrv_h11 <
+             QXSRV_ALPN_LIST;
+}
+
+/* shortcut: moqt-NNqx ids past QXSRV_WS_ALPNS are not offered over
+ * WebSocket; raise the cap if wired_moqt_qx_alpns grows past it. */
+static usz qxsrv_natives(const char* p, wired_span* out) {
+  usz k = 0;
+  while (*p) {
+    usz n = cstr_tok_len(p);
+    if (k < QXSRV_WS_ALPNS) {
+      k += (usz)qxsrv_alpn_native(wired_span_of((const u8*)p, n), &out[k]);
+    }
+    p += n + (p[n] == ' ');
+  }
+  return k;
+}
+
+void qxsrv_ws_conf(qxsrv* q, const wired_srvrun_opt* opt) {
+  const char* list = qxsrv_or_empty(opt->qmux_alpns);
+  usz         n    = wired_cstr_len(list);
+  q->tls.alpns     = opt->qmux_alpns;
+  q->ws_path       = opt->qmux_ws_path;
+  if (!q->ws_path) {
+    return;
+  }
+  bytes_memcpy(q->alpn_list, list, n);
+  q->alpn_list[n] = ' ';
+  bytes_memcpy(q->alpn_list + n + 1, qxsrv_h11, sizeof qxsrv_h11);
+  q->tls.alpns       = q->alpn_list + (n == 0); /* no leading space */
+  q->tls.alpn_absent = qxsrv_h11;
+  q->ws_n            = qxsrv_natives(list, q->ws_alpns);
+}
+
 /* The MoQT-over-QMux parameters; max_idle_timeout is the value srvrun
  * advertises over QUIC (RFC 9000 10.1). */
 qxtp qxsrv_moqt_tp(const wired_srvboot_id* id) {

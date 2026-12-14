@@ -15,15 +15,13 @@ static const srvrun_cfg* qxsrv_br_cfg(void) { return qxsrv_active()->cfg; }
 static void qxsrv_br_ready(void* ctx) {
   qxsrv_conn*       c = ctx;
   wired_srvrun_env* e = qxsrv_br_cfg()->env;
-  wired_span        native;
   if (!e->raw_on_session) {
     return;
   }
   wired_wt_session_init(&c->sess, RAWQ_NO_CONNECT_ID); /* keeps gen */
   wired_wt_session_establish(&c->sess);
   e->wt_usage.sessions++;
-  qxsrv_alpn_native(tlss_alpn(&c->tls), &native);
-  e->raw_on_session(e->raw_session_ctx, &c->sess, native);
+  e->raw_on_session(e->raw_session_ctx, &c->sess, qxsrv_native(c));
 }
 
 static void qxsrv_br_stream(void* ctx, u64 sid, wired_span d, int fin) {

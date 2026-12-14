@@ -31,11 +31,11 @@ static u64 qxsrv_drain_ms(const qxsrv_conn* c) {
   return idle ? u64_min(idle, QXSRV_DRAIN_MS) : QXSRV_DRAIN_MS;
 }
 
-/* RFC 9846 6.1: our close_notify, retried until the ring takes it. */
+/* RFC 9846 6.1: our close_notify, retried until the ring takes it; over
+ * WebSocket only after our Close frame, retried the same way. */
 static void qxsrv_settle_drain(qxsrv* q, qxsrv_conn* c) {
   wired_obuf o;
-  (void)q;
-  if (c->notified) {
+  if (c->notified || !qxsrv_ws_bye(q, c)) {
     return;
   }
   o           = qxsrv_tx_room(c);
@@ -43,16 +43,27 @@ static void qxsrv_settle_drain(qxsrv* q, qxsrv_conn* c) {
   c->tx_total += o.len;
 }
 
-/* 7.2/7.3: once qxconn closes (our CONNECTION_CLOSE, the peer's, an error
- * or idle with no frame) the held views are dropped and the drain starts.
- * The peer's close_notify without a CONNECTION_CLOSE ends the session as a
- * clean transport close (QXCONN_CAUSE_TRANSPORT_CLOSE) and drains the
- * same way. */
-static void qxsrv_settle_qmux(qxsrv* q, qxsrv_conn* c) {
-  qxsrv_unpend(q, c);
-  if (c->tls.state == TLSS_CLOSED) {
+/* The peer's close_notify, or its WebSocket Close
+ * (draft-lcurley-qmux-websocket-01 6), with no CONNECTION_CLOSE. */
+static int qxsrv_peer_ended(const qxsrv_conn* c) {
+  return c->tls.state == TLSS_CLOSED || qxsrv_ws_peer(c);
+}
+
+static void qxsrv_settle_peer(qxsrv_conn* c) {
+  if (qxsrv_peer_ended(c)) {
     qxconn_abort(&c->qx, QXCONN_CAUSE_TRANSPORT_CLOSE);
   }
+}
+
+/* 7.2/7.3: once qxconn closes (our CONNECTION_CLOSE, the peer's, an error
+ * or idle with no frame) the held views are dropped and the drain starts.
+ * The peer ending the transport without a CONNECTION_CLOSE ends the
+ * session as a clean transport close (QXCONN_CAUSE_TRANSPORT_CLOSE) and
+ * drains the same way. DRAIN starts even when the Close frame does not
+ * fit yet, so the drain timer bounds a peer that never reads. */
+static void qxsrv_settle_qmux(qxsrv* q, qxsrv_conn* c) {
+  qxsrv_unpend(q, c);
+  qxsrv_settle_peer(c);
   if (qxconn_state(&c->qx) < QXCONN_ST_CLOSING) {
     return;
   }
@@ -95,24 +106,31 @@ static int qxsrv_can_shut(const qxsrv_conn* c) {
   return c->notified && !qxsrv_tx_queued(c) && !c->shut;
 }
 
-static int qxsrv_peer_done(const qxsrv_conn* c) {
-  return c->shut && c->tls.state == TLSS_CLOSED;
+/* The peer's close_notify, or its WebSocket Close (RFC 6455 7.1.1), ends
+ * the drain; an HTTP refusal has none. */
+static int qxsrv_drain_ok(const qxsrv_conn* c) {
+  return c->hangup || c->tls.state == TLSS_CLOSED || qxsrv_ws_peer(c);
 }
 
-/* SHUT_WR once our close_notify is written (7.2); the peer's close_notify
- * ends the drain (its FIN reads as EOF, which closes too). */
+/* After SHUT_WR, once drained (EOF and the timer end it too). */
+static int qxsrv_drain_end(const qxsrv_conn* c) {
+  return c->shut && qxsrv_drain_ok(c);
+}
+
+/* SHUT_WR once our close_notify is written (7.2); the drain end closes
+ * (the peer's FIN reads as EOF, which closes too). */
 static void qxsrv_reap_drain(qxsrv* q, qxsrv_conn* c) {
   if (qxsrv_can_shut(c)) {
     c->shut = tcpl_shutdown_wr(c->fd);
   }
-  if (qxsrv_peer_done(c)) {
+  if (qxsrv_drain_end(c)) {
     qxsrv_drop(q, c);
   }
 }
 
 static void (*const qxsrv_reap_by[])(qxsrv*, qxsrv_conn*) = {
     [QXSRV_FREE] = qxsrv_phase_none,  [QXSRV_TLS] = qxsrv_phase_none,
-    [QXSRV_QMUX] = qxsrv_reap_qmux,   [QXSRV_WS_HEAD] = qxsrv_phase_none,
+    [QXSRV_QMUX] = qxsrv_reap_qmux,   [QXSRV_WS_HEAD] = qxsrv_ws_reap,
     [QXSRV_WS] = qxsrv_phase_none,    [QXSRV_H3] = qxsrv_phase_none,
     [QXSRV_DRAIN] = qxsrv_reap_drain,
 };

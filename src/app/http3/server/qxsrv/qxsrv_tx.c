@@ -10,9 +10,18 @@ static usz qxsrv_ovh(usz n) {
   return QXSRV_TLS_OVH * (n / TLSREC_PLAIN_MAX + 3);
 }
 
-usz qxsrv_fit(usz free) {
+static usz qxsrv_fit(usz free) {
   usz o = qxsrv_ovh(free);
   return free > o ? free - o : 0;
+}
+
+/* Ring bytes n plaintext bytes take sealed. Over WebSocket a record's
+ * Size becomes a frame header at most half the record longer (a 1-byte
+ * record gains 1 byte, a 126-byte one 2), draft-lcurley-qmux-websocket-01
+ * 4. */
+static usz qxsrv_wire(const qxsrv_conn* c, usz n) {
+  usz m = n + (usz)c->ws * (n / 2);
+  return m + qxsrv_ovh(m);
 }
 
 usz qxsrv_tx_free(const qxsrv_conn* c) {
@@ -75,14 +84,23 @@ void qxsrv_seal(qxsrv_conn* c, const wired_obuf* pt) {
 
 /* An op's out buffer over b (at most cap bytes), cut so its sealed form
  * fits beside the ring bytes earlier open ops reserved. */
+usz qxsrv_op_room(const qxsrv_conn* c) {
+  usz f = qxsrv_fit(qxsrv_tx_free(c));
+  return c->ws ? f / 3 * 2 : f; /* n + n / 2 <= f */
+}
+
 static wired_obuf qxsrv_op(qxsrv_conn* c, u8* b, usz cap) {
-  usz n = (usz)u64_min(cap, qxsrv_fit(qxsrv_tx_free(c)));
-  c->tx_resv += n + qxsrv_ovh(n);
+  usz n = (usz)u64_min(cap, qxsrv_op_room(c));
+  c->tx_resv += qxsrv_wire(c, n);
   return obuf_of(b, n);
 }
 
 static void qxsrv_op_end(qxsrv_conn* c, const wired_obuf* o) {
-  c->tx_resv -= o->cap + qxsrv_ovh(o->cap);
+  c->tx_resv -= qxsrv_wire(c, o->cap);
+  if (c->ws) {
+    qxsrv_ws_seal(c, o);
+    return;
+  }
   qxsrv_seal(c, o);
 }
 

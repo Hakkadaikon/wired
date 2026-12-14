@@ -27,6 +27,8 @@ static u8               qxsrvt_scid[6] = {1, 2, 3, 4, 5, 6};
 static wired_srvboot_id qxsrvt_id = {.scid = qxsrvt_scid, .scid_len = 6};
 /* The realchain leaf and intermediate; the client trusts the root. */
 static wired_span qxsrvt_chain[2];
+/* qmux_ws_path of the next qxsrvt_start (WebSocket tests set it). */
+static const char* qxsrvt_ws_path;
 
 static void qxsrvt_stop(void) {
   qxsrv* q = qxsrv_active();
@@ -46,7 +48,8 @@ static qxsrv* qxsrvt_start_hs(u16 pending_max, u32 hs_ms) {
       .qmux_port          = QXSRVT_PORT,
       .qmux_pending_max   = pending_max,
       .qmux_hs_timeout_ms = hs_ms,
-      .qmux_alpns         = "moqt-22qx"};
+      .qmux_alpns         = "moqt-22qx",
+      .qmux_ws_path       = qxsrvt_ws_path};
   qxsrvt_cfg = (srvrun_cfg){
       .fd = -1, .id = &qxsrvt_id, .env = &g_srvrun_env, .core_id = -1};
   qxsrvt_chain[0] =
@@ -193,11 +196,15 @@ typedef struct {
   int        fins;
   int        dgrams;   /* DATAGRAMs received */
   u64        last_sid; /* stream of the last data received */
-  usz        got_n;
-  u8         app[TLSC_RX_CAP];
-  u8         pt[QXSRVT_PT_MAX];
-  u8         out[QXSRV_TX_BUF];
-  u8         got[QXSRVT_GOT_MAX];
+  /* WebSocket tests: decrypted bytes and QMux output go here instead of
+   * qxrec and the TLS seal (0 = plain QMux). */
+  void (*app_hook)(wired_span app);
+  void (*pt_hook)(wired_span pt);
+  usz got_n;
+  u8  app[TLSC_RX_CAP];
+  u8  pt[QXSRVT_PT_MAX];
+  u8  out[QXSRV_TX_BUF];
+  u8  got[QXSRVT_GOT_MAX];
 } qxsrvt_client;
 
 static qxsrvt_client qxsrvt_cl;
@@ -252,6 +259,10 @@ static wired_obuf qxsrvt_cl_pt(void) {
 }
 
 static void qxsrvt_cl_flush_pt(const wired_obuf* o) {
+  if (qxsrvt_cl.pt_hook) {
+    qxsrvt_cl.pt_hook(wired_span_of(o->p, o->len));
+    return;
+  }
   qxsrvt_cl_seal(wired_span_of(o->p, o->len));
 }
 
@@ -278,7 +289,11 @@ static void qxsrvt_cl_take(usz n) {
   tlsc_take(&qxsrvt_cl.tls, n, &qxsrvt_cl.ob, &app);
   qxsrvt_cl_start();
   /* the records before a close_notify taken in the same call come first */
-  qxrec_feed(&qxsrvt_cl.rec, wired_span_of(app.p, app.len), qxsrvt_cl_rec, 0);
+  if (qxsrvt_cl.app_hook) {
+    qxsrvt_cl.app_hook(wired_span_of(app.p, app.len));
+  } else {
+    qxrec_feed(&qxsrvt_cl.rec, wired_span_of(app.p, app.len), qxsrvt_cl_rec, 0);
+  }
   if (qxsrvt_cl.tls.state == TLSC_CLOSED && !qxsrvt_cl.tlsclosed_at) {
     qxsrvt_cl.tlsclosed_at = ++qxsrvt_cl.seq;
   }

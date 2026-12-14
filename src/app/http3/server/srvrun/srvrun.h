@@ -367,7 +367,7 @@ const wired_srvboot_id* wired_server_run_id(void);
 
 /** Opt-in polling-driver knobs, both off (0) by default so
  * wired_server_run's behavior is unchanged.
- * views: wt_protocols=caller, qmux_alpns=caller */
+ * views: wt_protocols=caller, qmux_alpns=caller, qmux_ws_path=caller */
 typedef struct {
   int busy_poll; /**< 1: MSG_DONTWAIT spin loop instead of blocking poll(2) */
   int so_busy_poll_us; /**< >0: also enable SO_BUSY_POLL (microseconds).
@@ -559,6 +559,13 @@ typedef struct {
    * as moqt-NN (draft-ietf-quic-qmux-02 8.1); any other id fails the
    * start. */
   const char* qmux_alpns;
+  /** draft-lcurley-qmux-websocket-01: the path a WebSocket upgrade on the
+   * TCP side must name (e.g. "/moq"; a query is ignored), 0 (the default)
+   * for none. When set, http/1.1 joins the TCP ALPN set and is assumed
+   * for a ClientHello without ALPN; the Sec-WebSocket-Protocol
+   * qmux-02.moqt-NN then reaches raw_on_session as moqt-NN, and
+   * wt_origin_check (when set) gets the normalized Origin. */
+  const char* qmux_ws_path;
 } wired_srvrun_opt;
 
 /** Same as wired_server_run, plus opt-in polling-driver behavior. `opt` must

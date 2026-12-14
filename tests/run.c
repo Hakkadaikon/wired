@@ -268,6 +268,9 @@
 #include "app/http1/ws/wshs_origin.c"
 #include "app/http1/ws/wshs_pick.c"
 #include "app/http1/ws/wshs_resp.c"
+#include "app/http1/ws/wsfr.c"
+#include "app/http1/ws/wsconn.c"
+#include "app/http1/ws/wsconn_ctl.c"
 #include "app/https/ssrf/ssrf_url.c"
 #include "app/https/ssrf/ssrf_addr.c"
 #include "app/https/client/https.c"
@@ -772,6 +775,8 @@
 #include "app/http3/server/qxsrv/qxsrv_alpn.c"
 #include "app/http3/server/qxsrv/qxsrv_bridge.c"
 #include "app/http3/server/qxsrv/qxsrv_wt.c"
+#include "app/http3/server/qxsrv/qxsrv_ws.c"
+#include "app/http3/server/qxsrv/qxsrv_ws_close.c"
 #include "app/http3/server/srvrun/srvrun_start.c"
 #include "app/http3/server/srvrun/srvrun_stream.c"
 #include "app/http3/server/srvrun/srvrun_io.c"
@@ -1402,6 +1407,7 @@
 #include "app/qxsrv_conn_test.c"
 #include "app/qxsrv_route_test.c"
 #include "app/qxsrv_moq_test.c"
+#include "app/qxsrv_ws_test.c"
 #include "app/srvrun_token_test.c"
 #include "app/srvrun_close_test.c"
 #include "app/srvrun_raw_test.c"
@@ -1546,6 +1552,8 @@
 #include "tls/tlss_post_test.c"
 #include "app/h1_test.c"
 #include "app/wshs_test.c"
+#include "app/wsfr_test.c"
+#include "app/wsconn_test.c"
 #include "app/ssrf_test.c"
 #include "app/https_test.c"
 #include "app/chatroom_test.c"
@@ -1977,6 +1985,7 @@ int main(void) {
   test_qxsrv_conn();
   test_qxsrv_route();
   test_qxsrv_moq();
+  test_qxsrv_ws();
   test_srvrun_token();
   test_srvrun_close();
   test_srvrun_raw();
@@ -2121,6 +2130,8 @@ int main(void) {
   test_tlss_post();
   test_h1();
   test_wshs();
+  test_wsfr();
+  test_wsconn();
   test_ssrf();
   test_https();
   test_chatroom();
