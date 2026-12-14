@@ -5,6 +5,7 @@
 // There is no room field (moqt_chat is a single fixed room, moqt-plan.md
 // decision 3) and no mic-off field until voice ships (M5).
 
+import type { TransportMode } from "./moqtTransport";
 import { isShortNpubShape } from "./nickname";
 
 const KEY = "moqt-chat.join";
@@ -21,7 +22,12 @@ export type JoinPrefs = {
 	// Relays for Nostr kind 0 profile lookups (nostr.ts parseRelayList
 	// re-validates them on load). Absent = the defaults.
 	relays?: string[];
+	// Older saved prefs lack it; loadJoinPrefs backfills "auto".
+	transport?: TransportMode;
 };
+
+const TRANSPORTS: unknown[] = [undefined, "auto", "quic", "qmux"];
+const isTransport = (v: unknown) => TRANSPORTS.includes(v);
 
 function isStringArray(v: unknown): v is string[] {
 	return Array.isArray(v) && v.every((x) => typeof x === "string");
@@ -35,7 +41,8 @@ function isJoinPrefs(v: unknown): v is JoinPrefs {
 		typeof p.certHash === "string" &&
 		typeof p.name === "string" &&
 		(p.nickname === undefined || typeof p.nickname === "string") &&
-		(p.relays === undefined || isStringArray(p.relays))
+		(p.relays === undefined || isStringArray(p.relays)) &&
+		isTransport(p.transport)
 	);
 }
 
@@ -53,11 +60,12 @@ export function loadJoinPrefs(): JoinPrefs | null {
 		if (raw === null) return null;
 		const parsed: unknown = JSON.parse(raw);
 		if (!isJoinPrefs(parsed)) return null;
+		const prefs = { ...parsed, transport: parsed.transport ?? "auto" };
 		// A short npub is stale data from the era when a NIP-07 login wrote it
 		// into the field (the name is derived now, lib/nickname.ts): drop it.
-		return parsed.nickname && isShortNpubShape(parsed.nickname)
-			? { ...parsed, nickname: "" }
-			: parsed;
+		return prefs.nickname && isShortNpubShape(prefs.nickname)
+			? { ...prefs, nickname: "" }
+			: prefs;
 	} catch {
 		return null;
 	}

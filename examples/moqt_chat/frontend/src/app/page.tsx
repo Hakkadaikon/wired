@@ -1330,6 +1330,8 @@ export default function Home() {
 	const [relaysText, setRelaysText] = useState(DEFAULT_RELAYS_TEXT);
 	const [room, setRoom] = useState<RoomLink | null>(null);
 	const [roomError, setRoomError] = useState<string | null>(null);
+	const transport = useMoqtChatStore((s) => s.transportMode);
+	const setTransport = useMoqtChatStore((s) => s.setTransportMode);
 	const {
 		connect,
 		sendMessage,
@@ -1385,6 +1387,8 @@ export default function Home() {
 			if (saved.name) setParticipantId(saved.name);
 			if (saved.nickname) setNickname(saved.nickname);
 			if (saved.relays) setRelaysText(saved.relays.join("\n"));
+			if (saved.transport)
+				useMoqtChatStore.getState().setTransportMode(saved.transport);
 		}, 0);
 		return () => window.clearTimeout(t);
 	}, []);
@@ -1418,6 +1422,7 @@ export default function Home() {
 		setNickname("");
 		setParticipantId(DEFAULT_PARTICIPANT_ID);
 		setRelaysText(DEFAULT_RELAYS_TEXT);
+		setTransport("auto");
 	};
 
 	const connecting = connectionState === "connecting";
@@ -1597,12 +1602,15 @@ export default function Home() {
 							name: participantId,
 							nickname,
 							relays: parseRelayList(relaysText),
+							transport,
 						});
 						void connect(url, participantId, pins, nickname);
 					}}
 					onClearSaved={clearSaved}
 					relaysText={relaysText}
 					setRelaysText={setRelaysText}
+					transport={transport}
+					setTransport={setTransport}
 					room={room}
 					roomError={roomError}
 					setRoom={setRoom}

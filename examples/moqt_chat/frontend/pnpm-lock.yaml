@@ -19,6 +19,9 @@ importers:
       '@mediapipe/tasks-vision':
         specifier: 1.2.3
         version: 1.2.3
+      '@moq/qmux':
+        specifier: 0.4.0
+        version: 0.4.0
       next:
         specifier: 16.4.6
         version: 16.4.6(@types/node@26.6.6)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -388,6 +391,12 @@ packages:
 
   '@mediapipe/tasks-vision@1.2.3':
     resolution: {integrity: sha512-sxJyfhbN+EamexhaaCmUlw7v8vWWMum7VDsORe6d4c8Dk/xlI4qiIgoSw9cE9hpvYhVRRVLIA8y605FbqWkNeQ==}
+
+  '@moq/clock@0.22.0':
+    resolution: {integrity: sha512-LqkPhA6HKrSkETyvnYI+4SBlzeFTvSvOrQwLJzU7NuEuJCGcD2K2uUfNmPOWj2e1tQd9zwIqzUpN3kfV0+TK/Q==}
+
+  '@moq/qmux@0.4.0':
+    resolution: {integrity: sha512-MIV4zIJcy9ar6CNy9vHrFbbJtawg3uutDa4TF3hjhKawJW4weA0WoCzFQtuKBQ0KAakpxnvYyQBb/QiL0vvQMA==}
 
   '@napi-rs/wasm-runtime@1.1.6':
     resolution: {integrity: sha512-ZLv/JdUfkvOy9eCnnBaGfiO+XimbjebAeO+MRQqD/B+FR1tnRN0tpKSJHRbE8sFfS6aqsXZ67TQjfwfsxULVbg==}
@@ -1404,6 +1413,12 @@ snapshots:
       '@jridgewell/sourcemap-codec': 1.5.5
 
   '@mediapipe/tasks-vision@1.2.3': {}
+
+  '@moq/clock@0.22.0': {}
+
+  '@moq/qmux@0.4.0':
+    dependencies:
+      '@moq/clock': 0.22.0
 
   '@napi-rs/wasm-runtime@1.1.6(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.1)':
     dependencies:

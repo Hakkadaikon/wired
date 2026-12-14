@@ -33,6 +33,7 @@ describe("joinPrefs", () => {
 			certHash: "ab:cd",
 			name: "user1",
 			nickname: "Alice",
+			transport: "auto",
 		});
 	});
 
@@ -52,7 +53,12 @@ describe("joinPrefs", () => {
 			"moqt-chat.join",
 			JSON.stringify({ url: "u", certHash: "c", name: "user1" }),
 		);
-		expect(loadJoinPrefs()).toEqual({ url: "u", certHash: "c", name: "user1" });
+		expect(loadJoinPrefs()).toEqual({
+			url: "u",
+			certHash: "c",
+			name: "user1",
+			transport: "auto",
+		});
 	});
 
 	it("drops a saved nickname that is a short npub (the pre-derived era)", () => {
@@ -67,6 +73,7 @@ describe("joinPrefs", () => {
 			certHash: "c",
 			name: "user1",
 			nickname: "",
+			transport: "auto",
 		});
 	});
 
@@ -86,7 +93,7 @@ describe("joinPrefs", () => {
 			relays: ["wss://a"],
 		};
 		saveJoinPrefs(prefs);
-		expect(loadJoinPrefs()).toEqual(prefs);
+		expect(loadJoinPrefs()).toEqual({ ...prefs, transport: "auto" });
 		localStorage.setItem(
 			"moqt-chat.join",
 			JSON.stringify({ ...prefs, relays: "wss://a" }),
@@ -95,6 +102,19 @@ describe("joinPrefs", () => {
 		localStorage.setItem(
 			"moqt-chat.join",
 			JSON.stringify({ ...prefs, relays: [1] }),
+		);
+		expect(loadJoinPrefs()).toBeNull();
+	});
+
+	it("joinPrefs round-trips the transport mode", () => {
+		const prefs = { url: "u", certHash: "c", name: "user1" };
+		saveJoinPrefs({ ...prefs, transport: "qmux" });
+		expect(loadJoinPrefs()?.transport).toBe("qmux");
+		saveJoinPrefs(prefs);
+		expect(loadJoinPrefs()?.transport).toBe("auto");
+		localStorage.setItem(
+			"moqt-chat.join",
+			JSON.stringify({ ...prefs, transport: "tcp" }),
 		);
 		expect(loadJoinPrefs()).toBeNull();
 	});

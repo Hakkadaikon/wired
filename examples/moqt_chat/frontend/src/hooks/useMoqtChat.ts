@@ -344,6 +344,7 @@ const roomClient = (localId: string, callbacks: MoqtChatCallbacks) =>
 			authSession(() =>
 				roomSession(url, activeRoom, useMoqtChatStore.getState().nostrPubkey),
 			),
+		useMoqtChatStore.getState().transportMode,
 	);
 
 // Starts the session's nickname re-announce subscription for `typed` (the

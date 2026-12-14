@@ -42,6 +42,14 @@ import {
 } from "./moqtAttachmentWire";
 import { authTokenOption } from "./moqtAuthWire";
 import {
+	MOQT_WT_PROTOCOL,
+	type MoqtTransport,
+	openTransport,
+	TRANSPORT_DEPS,
+	type TransportDeps,
+	type TransportMode,
+} from "./moqtTransport";
+import {
 	bytesToUtf8,
 	closingCodeOf,
 	concatBytes,
@@ -122,10 +130,6 @@ const MSG_TYPE_GOAWAY = 0x10n;
 const STREAM_TYPE_FETCH_HEADER = 0x5n;
 // SETUP (9.1): its Type doubles as the control stream's type (6.4.1).
 const MSG_TYPE_SETUP = 0x2f00n;
-
-// The WebTransport subprotocol that selects draft-23 (6.2.1); the hub
-// (wired_moqt_wt_protocols) also accepts older drafts, this client none.
-export const MOQT_WT_PROTOCOL = "moqt-23";
 
 // LOCATION_FILTER (9.19.9) of type Next Object (0x05): live delivery starts
 // after the Largest Object. Paired with an open-ended fill range the hub
@@ -508,7 +512,7 @@ interface Request {
 
 /** WebTransport.close() throws on a session the browser already ended
  * (a closing tab, a dropped connection); either way it is closed. */
-function closeQuietly(wt: WebTransport, info?: WebTransportCloseInfo): void {
+function closeQuietly(wt: MoqtTransport, info?: WebTransportCloseInfo): void {
 	try {
 		wt.close(info);
 	} catch {
@@ -725,7 +729,7 @@ function randomMessageIdSeed(): number {
  * track, announces itself and follows the room through namespace discovery,
  * and relays incoming SUBGROUP / FETCH Objects to onMessage. */
 export class MoqtChatClient {
-	#wt?: WebTransport;
+	#wt?: MoqtTransport;
 	#localId: string;
 	#localTrackAlias: bigint;
 	#groupId = 0n;
@@ -749,6 +753,10 @@ export class MoqtChatClient {
 	#callbacks: MoqtChatCallbacks;
 	#roomNs: Uint8Array[];
 	#session?: RoomSessionOf;
+	#transport: TransportMode;
+	// Aborted by close() and by the next connect: openTransport closes the
+	// attempts still in flight.
+	#leave = new AbortController();
 	// Advanced by every connect and close(): a connect whose generation moved
 	// on (the user left while the extension was signing, or while `ready`
 	// was pending) stops at its next step instead of opening a ghost session.
@@ -763,17 +771,43 @@ export class MoqtChatClient {
 		room: string,
 		callbacks: MoqtChatCallbacks,
 		session?: RoomSessionOf,
+		transport: TransportMode = "quic",
 	) {
 		this.#localId = localId;
 		this.#roomNs = roomNamespace(room);
 		this.#localTrackAlias = ownTrackAlias(localId);
 		this.#callbacks = callbacks;
 		this.#session = session;
+		this.#transport = transport;
+	}
+
+	/** The transport factories, each attempt's close watched from its
+	 * construction: a refused SETUP or a session refused before ready closes
+	 * while connect is still running, and its reason is all the client
+	 * learns. Not for a session close()d since: that client is torn down. */
+	#watched(gen: number): TransportDeps {
+		const watch = <T extends { closed: Promise<unknown> }>(t: T): T => {
+			t.closed.then(
+				(info) => {
+					const reason = (info as { reason?: string } | undefined)?.reason;
+					if (reason && gen === this.#gen)
+						this.#callbacks.onCloseReason?.(reason);
+				},
+				() => {},
+			);
+			return t;
+		};
+		return {
+			makeWebTransport: (u, o) => watch(TRANSPORT_DEPS.makeWebTransport(u, o)),
+			makeQmux: (u, o) => watch(TRANSPORT_DEPS.makeQmux(u, o)),
+		};
 	}
 
 	async connect(server: string, certHashesHex: string[]): Promise<void> {
 		this.#callbacks.onStatusChange("connecting");
 		const gen = ++this.#gen;
+		this.#leave.abort();
+		this.#leave = new AbortController();
 		const { url, token } = this.#session
 			? await this.#session(server)
 			: { url: server, token: undefined };
@@ -784,20 +818,16 @@ export class MoqtChatClient {
 			...certHashesToWebTransportOptions(certHashesHex),
 			protocols: [MOQT_WT_PROTOCOL],
 		};
-		const wt = new WebTransport(url, opts as WebTransportOptions);
-		this.#wt = wt;
-		// Attached first, in both paths: a refused SETUP closes the session
-		// while connect is still running, and its reason is all the client
-		// learns. A rejection (a failed attempt, a network loss) is handled
-		// here too, or every failed attempt logs an uncaught WebTransportError.
-		wt.closed.then(
-			(info) => {
-				// Not for a session close()d since: that client is torn down.
-				if (info?.reason && gen === this.#gen)
-					this.#callbacks.onCloseReason?.(info.reason);
-			},
-			() => {},
+		const { t: wt } = await openTransport(
+			this.#transport,
+			url,
+			opts as WebTransportOptions,
+			this.#watched(gen),
+			this.#leave.signal,
 		);
+		if (gen !== this.#gen) closeQuietly(wt);
+		this.#alive(gen); // a winner after close() or a newer connect is stale
+		this.#wt = wt;
 		try {
 			await wt.ready;
 			this.#alive(gen);
@@ -882,7 +912,7 @@ export class MoqtChatClient {
 	 * moqtVoiceClient.ts can open its own long-lived uni stream for the audio
 	 * track's Objects without this class re-exposing a send/receive API for
 	 * every future track type. */
-	get webTransport(): WebTransport | undefined {
+	get webTransport(): MoqtTransport | undefined {
 		return this.#wt;
 	}
 
@@ -1133,6 +1163,7 @@ export class MoqtChatClient {
 
 	close(): void {
 		this.#gen++;
+		this.#leave.abort(); // a connect still racing transports stops
 		const wt = this.#wt;
 		if (!wt) return; // already down -- its "disconnected" was reported once
 		this.#wt = undefined; // stale first: our own closed settling reports nothing
@@ -1143,7 +1174,7 @@ export class MoqtChatClient {
 	// The transport died out from under us. A settling for anything but the
 	// CURRENT transport is stale -- a close()d session's own wind-down or a
 	// replaced epoch after a reconnect -- and reports nothing.
-	#onClosed(wt: WebTransport): void {
+	#onClosed(wt: MoqtTransport): void {
 		if (this.#wt !== wt) return;
 		this.#wt = undefined;
 		this.#callbacks.onStatusChange("disconnected");
@@ -1156,7 +1187,7 @@ export class MoqtChatClient {
 	// like any unknown option, 9.1). Ascending Types: 0x03 first.
 	// The hub holds our requests until both SETUPs are exchanged, so connect
 	// goes on without waiting for the hub's (#readServerControl reads it).
-	async #openControlStream(wt: WebTransport, token?: string): Promise<void> {
+	async #openControlStream(wt: MoqtTransport, token?: string): Promise<void> {
 		const stream = await wt.createUnidirectionalStream();
 		const writer = stream.getWriter();
 		const ssts = {
@@ -1190,7 +1221,7 @@ export class MoqtChatClient {
 		);
 	}
 
-	#onControlFrame(wt: WebTransport): (r: Reply) => void {
+	#onControlFrame(wt: MoqtTransport): (r: Reply) => void {
 		return ({ type, body }) => {
 			if (type === MSG_TYPE_SETUP) {
 				this.#onHubSetup(wt, body);
@@ -1208,7 +1239,7 @@ export class MoqtChatClient {
 	}
 
 	// The hub's SETUP (9.1): only its SSTS_ALGORITHMS is acted on.
-	#onHubSetup(wt: WebTransport, body: Uint8Array): void {
+	#onHubSetup(wt: MoqtTransport, body: Uint8Array): void {
 		if (this.#wt !== wt) return;
 		try {
 			this.#hubSsts = sstsAlgorithmsOf(decodeSetup(body).setupOptions);
@@ -1222,7 +1253,7 @@ export class MoqtChatClient {
 	// A protocol violation on the current session closes it with the
 	// draft-23 code the decode failure names (12.2, 16.12.1); its closed
 	// settling then reports "disconnected" like any other drop.
-	#violation(wt: WebTransport, err: MoqtDecodeError): void {
+	#violation(wt: MoqtTransport, err: MoqtDecodeError): void {
 		if (this.#wt !== wt) return;
 		closeQuietly(wt, {
 			closeCode: closingCodeOf(err),
@@ -1230,11 +1261,11 @@ export class MoqtChatClient {
 		});
 	}
 
-	#goneAway?: WebTransport;
+	#goneAway?: MoqtTransport;
 
 	// Reports the session's first going-away signal; a stale or closed
 	// session's, or a second one, reports nothing.
-	#goAway(wt: WebTransport, uri: string): void {
+	#goAway(wt: MoqtTransport, uri: string): void {
 		if (this.#wt !== wt || this.#goneAway === wt) return;
 		this.#goneAway = wt;
 		this.#callbacks.onGoaway?.(uri);
@@ -1260,7 +1291,7 @@ export class MoqtChatClient {
 	}
 
 	async #openRequest(
-		wt: WebTransport,
+		wt: MoqtTransport,
 		requestId: bigint,
 		type: bigint,
 		build: (requestId: bigint) => Uint8Array,
@@ -1575,7 +1606,7 @@ export class MoqtChatClient {
 	// A Malformed Track (12.1) cancels the SUBSCRIBE the fill belongs to; any
 	// other malformed fetch item (11.4.1) closes the session; else the stream
 	// was reset and the history just ends.
-	#fetchFailed(wt: WebTransport | undefined, rid: bigint, err: unknown): void {
+	#fetchFailed(wt: MoqtTransport | undefined, rid: bigint, err: unknown): void {
 		if (err instanceof MoqtMalformedTrackError) {
 			for (const [label, pending] of this.#subs)
 				void pending.then((req) => {
@@ -1586,7 +1617,7 @@ export class MoqtChatClient {
 
 	/** A subgroup or fetch stream's FIN (11.3): bytes of an Object still
 	 * undecoded close wt's session with TRUNCATED_OBJECT. */
-	dataStreamEnded(wt: WebTransport | undefined, rest: Uint8Array): void {
+	dataStreamEnded(wt: MoqtTransport | undefined, rest: Uint8Array): void {
 		if (wt && rest.length > 0)
 			this.#violation(
 				wt,

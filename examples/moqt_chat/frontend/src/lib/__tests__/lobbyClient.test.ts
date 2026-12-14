@@ -6,12 +6,9 @@ import {
 	parseLobbyEvent,
 } from "../lobbyClient";
 import { NOSTR_TRACKS } from "../moqNostr";
-import {
-	CANDIDATE_PARTICIPANT_IDS,
-	MOQT_WT_PROTOCOL,
-	nostrTrackAlias,
-} from "../moqtClient";
+import { CANDIDATE_PARTICIPANT_IDS, nostrTrackAlias } from "../moqtClient";
 import { CAMERA_ALIAS_OFFSET } from "../moqtScreenClient";
+import { MOQT_WT_PROTOCOL } from "../moqtTransport";
 import {
 	bytesToUtf8,
 	concatBytes,

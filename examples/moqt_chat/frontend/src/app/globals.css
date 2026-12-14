@@ -411,7 +411,8 @@ textarea {
 	gap: var(--s-2);
 }
 
-.field input {
+.field input,
+.field select {
 	width: 100%;
 	min-height: var(--control-h);
 	padding: var(--s-1) 0;

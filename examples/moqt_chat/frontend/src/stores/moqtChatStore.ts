@@ -14,6 +14,7 @@ import type { Event as NostrEvent } from "nostr-tools/pure";
 import { create } from "zustand";
 import { noiseSuppressionDefault } from "@/lib/joinPrefs";
 import type { ScreenQuality, ScreenVariant } from "@/lib/moqtScreenClient";
+import type { TransportMode } from "@/lib/moqtTransport";
 import { type NostrProfile, ProfileResolver } from "@/lib/nostr";
 import type { VideoSourceView } from "@/lib/videoSourceController";
 import type { QualityLevel } from "@/lib/voiceQuality";
@@ -87,6 +88,7 @@ export type MoqtChatState = {
 	noiseSuppressionEnabled: boolean; // RNNoise on/off (masthead "NS" toggle)
 	nostrPubkey: string | null; // own pubkey after NIP-07 login; null = chat in the extension-less format
 	nostrRelays: string[]; // read-only profile relays in effect; [] until the page sets them
+	transportMode: TransportMode; // the join form's transport, read by the next connect
 	nostrProfiles: Record<string, NostrProfile>; // pubkey -> kind 0 name/picture; absent = short npub + placeholder
 	nostrRoom: NostrRoom; // the meeting space, presence, reactions and deletions
 	roomClosed: string | null; // the hub's close reason token (roomAuth.ts): final screen, no rejoin
@@ -124,6 +126,7 @@ export type MoqtChatState = {
 	setNoiseSuppressionEnabled: (enabled: boolean) => void;
 	setNostrPubkey: (pubkey: string | null) => void;
 	setNostrRelays: (relays: string[]) => void;
+	setTransportMode: (mode: TransportMode) => void;
 	setNostrProfile: (pubkey: string, profile: NostrProfile) => void;
 	setNostrRoom: (patch: Partial<NostrRoom>) => void;
 	setRoomClosed: (token: string | null) => void;
@@ -163,6 +166,7 @@ export const useMoqtChatStore = create<MoqtChatState>((set, get) => ({
 			: noiseSuppressionDefault(window.location.search),
 	nostrPubkey: null,
 	nostrRelays: [],
+	transportMode: "auto",
 	nostrProfiles: {},
 	nostrRoom: EMPTY_NOSTR_ROOM,
 	roomClosed: null,
@@ -281,6 +285,7 @@ export const useMoqtChatStore = create<MoqtChatState>((set, get) => ({
 		set({ noiseSuppressionEnabled }),
 	setNostrPubkey: (nostrPubkey) => set({ nostrPubkey }),
 	setNostrRelays: (nostrRelays) => set({ nostrRelays }),
+	setTransportMode: (transportMode) => set({ transportMode }),
 	// Bounded like ProfileResolver's cache: the oldest profile goes first.
 	setNostrProfile: (pubkey, profile) =>
 		set((s) => {

@@ -2,10 +2,8 @@
 // (examples/moqt_chat/server/gate/chatgate.h) that SUBSCRIBEs the status track
 // and reads its single kind-20312 event.
 
-import {
-	certHashesToWebTransportOptions,
-	MOQT_WT_PROTOCOL,
-} from "./moqtClient";
+import { certHashesToWebTransportOptions } from "./moqtClient";
+import { MOQT_WT_PROTOCOL } from "./moqtTransport";
 import { relayHttps } from "./moqtUri";
 import {
 	bytesToUtf8,

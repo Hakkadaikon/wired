@@ -50,6 +50,8 @@ function join(over: Partial<Parameters<typeof JoinScreen>[0]> = {}) {
 		room: ROOM,
 		roomError: null,
 		setRoom: () => {},
+		transport: "auto" as const,
+		setTransport: () => {},
 		...over,
 	};
 	return { el: mount(<JoinScreen {...props} />), props };
@@ -171,6 +173,35 @@ describe("JoinScreen", () => {
 			Object.getOwnPropertyDescriptor(proto, "value")?.set?.call(input, v);
 			input?.dispatchEvent(new Event("input", { bubbles: true }));
 		});
+
+	it("the transport selector is labelled and reports the choice", () => {
+		const setTransport = vi.fn();
+		const { el } = join({ setTransport });
+		const select = q(el, "transport") as HTMLSelectElement;
+		expect(document.querySelector('label[for="transport"]')?.textContent).toBe(
+			"Transport",
+		);
+		expect([...select.options].map((o) => o.value)).toEqual([
+			"auto",
+			"quic",
+			"qmux",
+		]);
+		act(() => {
+			select.value = "qmux";
+			select.dispatchEvent(new Event("change", { bubbles: true }));
+		});
+		expect(setTransport).toHaveBeenCalledWith("qmux");
+	});
+
+	it("shows a trust hint when certHash is set and mode is not quic", () => {
+		expect(q(join({ transport: "auto" }).el, "trust-hint")).not.toBeNull();
+		act(() => root?.unmount());
+		expect(q(join({ transport: "qmux" }).el, "trust-hint")).not.toBeNull();
+		act(() => root?.unmount());
+		expect(q(join({ transport: "quic" }).el, "trust-hint")).toBeNull();
+		act(() => root?.unmount());
+		expect(q(join({ certHash: "" }).el, "trust-hint")).toBeNull();
+	});
 
 	it("edits reach the setters; Reset restores the default relays", () => {
 		const setUrl = vi.fn();
@@ -305,7 +336,7 @@ describe("JoinScreen", () => {
 		act(() => q(el, "clear-saved")?.click());
 		const dialog = q(el, "clear-saved-dialog");
 		expect(dialog?.textContent).toContain(
-			"server URL, certificate hash, participant slot, display name and profile relays",
+			"server URL, certificate hash, transport, participant slot, display name and profile relays",
 		);
 		act(() => q(el, "clear-saved-cancel")?.click());
 		expect(props.onClearSaved).not.toHaveBeenCalled();

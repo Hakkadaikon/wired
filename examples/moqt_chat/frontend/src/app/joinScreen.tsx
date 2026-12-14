@@ -9,6 +9,7 @@ import {
 	urlError,
 } from "@/lib/joinForm";
 import { CANDIDATE_PARTICIPANT_IDS } from "@/lib/moqtClient";
+import type { TransportMode } from "@/lib/moqtTransport";
 import {
 	nicknameHint,
 	nicknamePlaceholder,
@@ -205,7 +206,43 @@ type Connection = {
 	setCertHash: (v: string) => void;
 	relaysText: string;
 	setRelaysText: (v: string) => void;
+	transport: TransportMode;
+	setTransport: (v: TransportMode) => void;
 };
+
+/** Auto tries QUIC first and falls back to QMux over WebSocket (TCP). A
+ * WebSocket cannot pin a certificate hash, so the hint says so. */
+function TransportField(c: Connection) {
+	const hint = c.certHash.trim() !== "" && c.transport !== "quic";
+	return (
+		<div className="field">
+			<span className="field__label">
+				<label htmlFor="transport">Transport</label>
+			</span>
+			<select
+				id="transport"
+				value={c.transport}
+				data-testid="transport"
+				aria-describedby={hint ? "trust-hint" : undefined}
+				onChange={(e) => c.setTransport(e.target.value as TransportMode)}
+			>
+				<option value="auto">Auto</option>
+				<option value="quic">QUIC (WebTransport)</option>
+				<option value="qmux">QMux over WebSocket</option>
+			</select>
+			{hint && (
+				<span
+					className="field__reason"
+					id="trust-hint"
+					data-testid="trust-hint"
+				>
+					QMux over WebSocket cannot use the certificate hash: the browser must
+					already trust the server's certificate.
+				</span>
+			)}
+		</div>
+	);
+}
 
 /** Server URL, certificate hash and relays: closed until wanted, but while
  * a value is invalid it stays open (a collapse re-opens) so the error is
@@ -256,6 +293,7 @@ function Advanced(c: Connection & { errors: number }) {
 				onChange={c.setCertHash}
 				error={certHashError(c.certHash)}
 			/>
+			<TransportField {...c} />
 			<NostrRelays relaysText={c.relaysText} setRelaysText={c.setRelaysText} />
 		</details>
 	);
@@ -298,7 +336,7 @@ function SlotPicker({
 }
 
 const SAVED_ITEMS =
-	"server URL, certificate hash, participant slot, display name and profile relays";
+	"server URL, certificate hash, transport, participant slot, display name and profile relays";
 
 /** An in-page confirm (window.confirm's buttons are in the browser's
  * language): modal where showModal exists, Esc cancels. */

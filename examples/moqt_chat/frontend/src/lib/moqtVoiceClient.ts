@@ -22,6 +22,7 @@ import {
 	ownTrackAlias,
 	participantForTrackAlias,
 } from "./moqtClient";
+import type { MoqtTransport } from "./moqtTransport";
 import {
 	buildVoiceSubgroupHeader,
 	decodeVoiceObjectPayload,
@@ -159,7 +160,7 @@ export class MoqtVoiceClient {
 	 * absolute id (0), and decodeSubgroupObject's own chaining rule
 	 * (prevId + delta + 1) turns a delta of 0 into a plain increment for
 	 * every Object after that. */
-	async #sendOnStream(wt: WebTransport, object: Uint8Array): Promise<void> {
+	async #sendOnStream(wt: MoqtTransport, object: Uint8Array): Promise<void> {
 		if (!this.#writer) {
 			const stream = await wt.createUnidirectionalStream();
 			this.#writer = stream.getWriter();
