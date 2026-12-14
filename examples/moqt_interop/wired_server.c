@@ -14,6 +14,10 @@
  * --authority moqt://host[:port] refuses a raw-QUIC AUTHORITY whose
  * canonical host:port differs (INVALID_AUTHORITY); without it every
  * well-formed AUTHORITY is accepted.
+ * --qmux-port N (0 = off, the default) serves the same relay over QMux on
+ * TLS/TCP (draft-ietf-quic-qmux-02, ALPN moqt-NNqx) and over a WebSocket
+ * Upgrade at --qmux-ws-path (draft-lcurley-qmux-websocket-01, default "/")
+ * on that TCP port.
  * Single-process only: the hub keeps its peer table in this process. */
 
 #define WIRED_MAIN /* this TU emits the libc memcpy/memset shim */
@@ -96,6 +100,62 @@ static wired_srvrun_obs cli_obs(int argc, char** argv) {
       wired_cliargs_str(argc, argv, "--key", 0), 0};
 }
 
+/* A --qmux-port value that is neither "0" (off) nor 1-65535. */
+static int qmux_port_bad(const char* s, u16* port) {
+  return s && !wired_cstr_eq(s, "0") && !wired_cliargs_port(s, port);
+}
+
+static u16 qmux_port(int argc, char** argv) {
+  u16 port = 0;
+  if (qmux_port_bad(wired_cliargs_str(argc, argv, "--qmux-port", 0), &port)) {
+    wired_die("--qmux-port: expected 0-65535\n");
+  }
+  return port;
+}
+
+/* No query, fragment or space: the SDK compares the Upgrade path without
+ * its query, so such a path could never match. */
+static int qmux_path_clean(wired_span s) {
+  return bytes_find(s, 0, '?') == s.n && bytes_find(s, 0, '#') == s.n &&
+         bytes_find(s, 0, ' ') == s.n;
+}
+
+/* Orphan (no --qmux-port) or not a clean absolute path. */
+static int qmux_ws_arg_bad(const char* p, u16 port) {
+  return !port || p[0] != '/' || !qmux_path_clean(wired_span_cstr(p));
+}
+
+static const char* qmux_ws_path(int argc, char** argv, u16 port) {
+  const char* p = wired_cliargs_str(argc, argv, "--qmux-ws-path", 0);
+  if (!p) {
+    return "/";
+  }
+  if (qmux_ws_arg_bad(p, port)) {
+    wired_die(
+        "--qmux-ws-path: needs --qmux-port and a /path with no ?, # or "
+        "space\n");
+  }
+  return p;
+}
+
+/* --qmux-port as the SDK's TCP side. A native QMux session reaches
+ * raw_on_session like raw QUIC; a WebSocket one reaches wt_on_session with
+ * the GET request-target -- both land in the same hub callbacks. */
+static void qmux_setup(wired_srvrun_opt* run, int argc, char** argv) {
+  static char alpns[64]; /* "moqt-NNqx,...": 39 bytes today (qxsrv.h) */
+  u16         port = qmux_port(argc, argv);
+  const char* path = qmux_ws_path(argc, argv, port);
+  if (!port) {
+    return;
+  }
+  if (!wired_moqt_qx_alpns(alpns, sizeof alpns)) {
+    wired_die("qmux alpns buffer too small\n");
+  }
+  run->qmux_port    = port;
+  run->qmux_alpns   = alpns;
+  run->qmux_ws_path = path;
+}
+
 /* Driver flags, the offered MoQT versions, and the hub callbacks. */
 static void run_setup(
     wired_srvdriver_opt* opt, wired_srvboot_id* id, int argc, char** argv) {
@@ -108,6 +168,7 @@ static void run_setup(
   raw_alpns(id, wt_protocols, argc, argv);
   opt->run.incoming_cpu = -1;
   opt->run.wt_protocols = wt_protocols;
+  qmux_setup(&opt->run, argc, argv);
   hub_callbacks(&opt->run);
 }
 
