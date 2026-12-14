@@ -139,74 +139,165 @@ static void test_chatroom_id_claims(void) {
 }
 
 static int chr_pub(wired_wt_session* s, const char* room, const char* name);
+static moqctl_ns chr_ns(const char* room, const char* f3, const char* f4);
+static int       chr_pubns(wired_wt_session* s, moqctl_ns ns);
 
-/* In an auth room a new session of the holder's key takes its id
- * over (the stale one is closed "replaced", code 0); another key, or an
- * open room, gets id-taken. */
-static void test_chatroom_id_takeover(void) {
-  chr_live_a();
-  chr_enter(CHR_S(2), chr_join(CHR_RA, chrfx_pk1, chrfx_pk2));
-  chr_enter(CHR_S(3), chr_join(CHR_RA, chrfx_pk1, chrfx_pk2));
-  CHECK(chatauth_claim(&chr_t.rooms, CHR_S(2), wired_span_cstr("user2")));
-  CHECK(!chatauth_claim(&chr_t.rooms, CHR_S(3), wired_span_cstr("user2")));
-  CHECK(wired_cstr_eq(chr_close_why, "id-taken") && chr_close_s == CHR_S(3));
+static u32 chr_people(void) {
+  u32 open = 0, people = 0;
+  chatroom_stats(&chr_t.rooms, &open, &people);
+  return people;
+}
+
+/* p1's room A (auth 0 open, 1 Login-required) live, s1 its creator; room
+ * events recorded from here on. */
+static void chr_live_mode(int auth) {
   chr_init();
-  chr_enter(CHR_S(1), chr_create(CHR_RA, chrfx_pk1, "alice@d1.example", 1));
+  chr_enter(CHR_S(1), chr_create(CHR_RA, chrfx_pk1, "alice@d1.example", auth));
   chatroom_verdict(&chr_t.rooms, 0, chr_t.rooms.room[0].nonce, 1);
+  chr_t.rooms.ports.event = chr_event;
+  chr_events              = 0;
+}
+
+/* A second session of the holder's key (both keyed, open or auth room) is
+ * a transport switch: it takes the id over on its claim, nobody is closed,
+ * the old member is retired (never claims again) and stays seated, not
+ * counted, until it closes -- then it leaves with no leave event. */
+static void chr_handover(int auth) {
+  chr_live_mode(auth);
   chr_enter(CHR_S(2), chr_join(CHR_RA, chrfx_pk1, chrfx_pk2));
-  CHECK(chatauth_claim(&chr_t.rooms, CHR_S(2), wired_span_cstr("user2")));
-  chr_enter(CHR_S(3), chr_join(CHR_RA, chrfx_pk1, chrfx_pk3));
-  CHECK(!chatauth_claim(&chr_t.rooms, CHR_S(3), wired_span_cstr("user2")));
-  CHECK(wired_cstr_eq(chr_close_why, "id-taken") && chr_close_s == CHR_S(3));
-  chr_enter(CHR_S(4), chr_join(CHR_RA, chrfx_pk1, chrfx_pk2));
-  CHECK(chatauth_claim(&chr_t.rooms, CHR_S(4), wired_span_cstr("user2")));
-  CHECK(wired_cstr_eq(chr_close_why, "replaced") && chr_close_s == CHR_S(2));
+  CHECK(chr_pub(CHR_S(2), CHR_RA, "user2"));
+  CHECK(
+      chr_enter(CHR_S(3), chr_join(CHR_RA, chrfx_pk1, chrfx_pk2)) ==
+      CHATROOM_R_NONE);
+  CHECK(chr_people() == 2);
+  chr_closes = 0;
+  CHECK(chr_pub(CHR_S(3), CHR_RA, "user2"));
+  CHECK(chr_pub(CHR_S(3), CHR_RA, "user2/audio"));
+  CHECK(chr_closes == 0 && chr_people() == 2);
+  CHECK(chatroom_member_of(&chr_t.rooms, CHR_S(3), 0)->claim == 2);
+  CHECK(!chr_pub(CHR_S(2), CHR_RA, "user2"));
+  CHECK(!chr_pub(CHR_S(2), CHR_RA, "user3"));
+  CHECK(chr_closes == 0 && chatroom_member_of(&chr_t.rooms, CHR_S(2), 0));
+  CHECK(chr_pubns(CHR_S(3), chr_ns(CHR_RA, "user2", 0)));
+  chatpend_closed(&chr_t, CHR_S(2));
+  CHECK(chr_events == 0 && chr_people() == 2);
+  CHECK(chatroom_member_of(&chr_t.rooms, CHR_S(3), 0)->claim == 2);
+  chatpend_closed(&chr_t, CHR_S(3));
+  CHECK(chr_events == 1 && wired_cstr_eq(chr_ev_what, "leave"));
+  chr_t.rooms.ports.event = 0;
+}
+
+/* The overlap may take only its pair's id (one key, one participant):
+ * another id closes it id-taken, silently, freeing the overlap seat. */
+static void chr_handover_wrong_id(int auth) {
+  chr_live_mode(auth);
+  chr_enter(CHR_S(2), chr_join(CHR_RA, chrfx_pk1, chrfx_pk2));
+  CHECK(chr_pub(CHR_S(2), CHR_RA, "user2"));
+  chr_enter(CHR_S(3), chr_join(CHR_RA, chrfx_pk1, chrfx_pk2));
+  CHECK(chr_t.rooms.room[0].dup == 1);
+  chr_closes = 0;
+  CHECK(!chr_pub(CHR_S(3), CHR_RA, "user3"));
+  CHECK(chr_closes == 1 && chr_close_s == CHR_S(3));
+  CHECK(wired_cstr_eq(chr_close_why, "id-taken"));
+  CHECK(!chatroom_member_of(&chr_t.rooms, CHR_S(3), 0));
+  CHECK(chr_t.rooms.room[0].dup == 0 && chr_people() == 2);
+  CHECK(chr_events == 0);
+  CHECK(chatroom_member_of(&chr_t.rooms, CHR_S(2), 0)->claim == 2);
+  chr_t.rooms.ports.event = 0;
+}
+
+/* The new session closes first after taking the id: the retired old one
+ * is closed "replaced" (its client reconnects) and the participant leaves. */
+static void chr_handover_new_closes(int auth) {
+  chr_live_mode(auth);
+  chr_enter(CHR_S(2), chr_join(CHR_RA, chrfx_pk1, chrfx_pk2));
+  CHECK(chr_pub(CHR_S(2), CHR_RA, "user2"));
+  chr_enter(CHR_S(3), chr_join(CHR_RA, chrfx_pk1, chrfx_pk2));
+  CHECK(chr_pub(CHR_S(3), CHR_RA, "user2"));
+  chr_closes = 0;
+  chatpend_closed(&chr_t, CHR_S(3));
+  CHECK(chr_closes == 1 && chr_close_s == CHR_S(2));
+  CHECK(wired_cstr_eq(chr_close_why, "replaced"));
   CHECK(chr_close_code == CHATROOM_NO_ERROR);
   CHECK(!chatroom_member_of(&chr_t.rooms, CHR_S(2), 0));
-  CHECK(chatroom_member_of(&chr_t.rooms, CHR_S(4), 0)->claim == 2);
-  /* the hooks the hub calls: the new session PUBLISHes user2's tracks, the
-   * replaced one (closed, detached) is refused */
-  CHECK(chr_pub(CHR_S(4), CHR_RA, "user2"));
-  CHECK(chr_pub(CHR_S(4), CHR_RA, "user2/audio"));
-  CHECK(!chr_pub(CHR_S(2), CHR_RA, "user2"));
+  CHECK(chr_events == 1 && wired_cstr_eq(chr_ev_what, "leave"));
+  CHECK(chr_people() == 1 && chr_t.rooms.room[0].dup == 0);
+  chr_t.rooms.ports.event = 0;
+}
+
+/* Another key, or a keyless guest, asking a held id is still id-taken. */
+static void chr_handover_strangers(int auth) {
+  chr_live_mode(auth);
+  chr_enter(CHR_S(2), chr_join(CHR_RA, chrfx_pk1, chrfx_pk2));
+  CHECK(chr_pub(CHR_S(2), CHR_RA, "user2"));
+  chr_enter(CHR_S(3), chr_join(CHR_RA, chrfx_pk1, chrfx_pk3));
+  CHECK(!chr_pub(CHR_S(3), CHR_RA, "user2"));
+  CHECK(wired_cstr_eq(chr_close_why, "id-taken") && chr_close_s == CHR_S(3));
+  if (!auth) { /* a keyless guest enters an open room only */
+    chr_enter(CHR_S(4), chr_join(CHR_RA, chrfx_pk1, 0));
+    CHECK(!chr_pub(CHR_S(4), CHR_RA, "user2"));
+    CHECK(wired_cstr_eq(chr_close_why, "id-taken") && chr_close_s == CHR_S(4));
+  }
+  CHECK(chatroom_member_of(&chr_t.rooms, CHR_S(2), 0)->claim == 2);
+  chr_t.rooms.ports.event = 0;
+}
+
+static void test_chatroom_id_handover(void) {
+  for (int auth = 0; auth < 2; auth++) {
+    chr_handover(auth);
+    chr_handover_new_closes(auth);
+    chr_handover_wrong_id(auth);
+    chr_handover_strangers(auth);
+  }
 }
 
 #define CHR_K5 \
   "5555555555555555555555555555555555555555555555555555555555555555"
 
-/* A full Login-required room admits a rejoin of a member's key (its
- * crashed session holds the seat until the idle timeout): the stale member
- * is replaced at admission, so the room never holds more than 4; another
- * key is still room-full, and an open room never takes over. */
-static void test_chatroom_full_takeover(void) {
-  chr_init();
-  chr_enter(CHR_S(1), chr_create(CHR_RA, chrfx_pk1, "alice@d1.example", 1));
-  chatroom_verdict(&chr_t.rooms, 0, chr_t.rooms.room[0].nonce, 1);
+/* A full room (4) seats a member key's second session in its one overlap
+ * seat: still 4 people, nobody closed, another key still room-full. A
+ * third session of that key is refused while the switch is in progress
+ * (nobody retired); once the id moved, it replaces the retired one (a
+ * crash and quick reloads). Closing the old one frees the overlap. */
+static void chr_full_handover(int auth) {
+  chr_live_mode(auth);
   chr_enter(CHR_S(2), chr_join(CHR_RA, chrfx_pk1, chrfx_pk2));
   chr_enter(CHR_S(3), chr_join(CHR_RA, chrfx_pk1, chrfx_pk3));
   chr_enter(CHR_S(4), chr_join(CHR_RA, chrfx_pk1, CHR_K4));
-  CHECK(chatauth_claim(&chr_t.rooms, CHR_S(2), wired_span_cstr("user2")));
-  CHECK(chr_t.rooms.room[0].n == 4);
-  CHECK(
-      chr_enter(CHR_S(6), chr_join(CHR_RA, chrfx_pk1, CHR_K5)) ==
-      CHATROOM_R_ROOM_FULL);
+  CHECK(chr_pub(CHR_S(2), CHR_RA, "user2"));
+  CHECK(chr_people() == 4);
   chr_closes = 0;
   CHECK(
       chr_enter(CHR_S(5), chr_join(CHR_RA, chrfx_pk1, chrfx_pk2)) ==
       CHATROOM_R_NONE);
-  CHECK(chr_t.rooms.room[0].n == 4);
+  CHECK(chr_closes == 0 && chr_people() == 4);
+  CHECK(
+      chr_enter(CHR_S(6), chr_join(CHR_RA, chrfx_pk1, chrfx_pk2)) ==
+      CHATROOM_R_ROOM_FULL);
+  CHECK(
+      chr_enter(CHR_S(7), chr_join(CHR_RA, chrfx_pk1, CHR_K5)) ==
+      CHATROOM_R_ROOM_FULL);
+  CHECK(chr_pub(CHR_S(5), CHR_RA, "user2"));
+  CHECK(
+      chr_enter(CHR_S(6), chr_join(CHR_RA, chrfx_pk1, chrfx_pk2)) ==
+      CHATROOM_R_NONE);
   CHECK(chr_closes == 1 && chr_close_s == CHR_S(2));
   CHECK(wired_cstr_eq(chr_close_why, "replaced"));
   CHECK(!chatroom_member_of(&chr_t.rooms, CHR_S(2), 0));
-  CHECK(chatauth_claim(&chr_t.rooms, CHR_S(5), wired_span_cstr("user2")));
-  /* open room: a full room stays full for the same key */
-  chr_live_a();
-  chr_enter(CHR_S(2), chr_join(CHR_RA, chrfx_pk1, chrfx_pk2));
-  chr_enter(CHR_S(3), chr_join(CHR_RA, chrfx_pk1, chrfx_pk3));
-  chr_enter(CHR_S(4), chr_join(CHR_RA, chrfx_pk1, CHR_K4));
+  CHECK(chr_events == 0 && chr_people() == 4);
+  CHECK(chatroom_member_of(&chr_t.rooms, CHR_S(5), 0)->claim == 2);
+  CHECK(chr_pub(CHR_S(6), CHR_RA, "user2"));
+  chatpend_closed(&chr_t, CHR_S(5));
+  CHECK(chr_events == 0 && chr_people() == 4);
   CHECK(
-      chr_enter(CHR_S(5), chr_join(CHR_RA, chrfx_pk1, chrfx_pk2)) ==
+      chr_enter(CHR_S(7), chr_join(CHR_RA, chrfx_pk1, CHR_K5)) ==
       CHATROOM_R_ROOM_FULL);
+  chr_t.rooms.ports.event = 0;
+}
+
+static void test_chatroom_full_handover(void) {
+  chr_full_handover(0);
+  chr_full_handover(1);
 }
 
 /* wired/moqt_chat/<room>[/f3[/f4]] */
@@ -1008,8 +1099,8 @@ void test_chatgate(void) {
   test_chatroom_host_mismatch();
   test_chatroom_moqt_public_url_admits();
   test_chatroom_id_claims();
-  test_chatroom_id_takeover();
-  test_chatroom_full_takeover();
+  test_chatroom_id_handover();
+  test_chatroom_full_handover();
   test_chatroom_ns_confinement();
   test_chatroom_closed_session_stays_out();
   test_chatroom_setup_timeout();

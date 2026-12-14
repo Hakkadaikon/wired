@@ -40,18 +40,17 @@ const chatroom* chatroom_find(const chatroom_table* t, wired_span id) {
 
 /* ----- join rules (the room exists) ----- */
 
+/* A new person needs a free place among the people and a seat. */
 static chatroom_reason chatroom_seat(const chatroom* r) {
-  return r->n >= CHATROOM_PEOPLE ? CHATROOM_R_ROOM_FULL : CHATROOM_R_NONE;
+  return chatroom_people(r) >= CHATROOM_PEOPLE || r->n > CHATROOM_PEOPLE
+             ? CHATROOM_R_ROOM_FULL
+             : CHATROOM_R_NONE;
 }
 
-/* A Login-required room lets a member's own key past the full check: its
- * crashed session holds the seat until the idle timeout, and the enter
- * replaces that session, so the room stays at most full. */
 static chatroom_reason chatroom_seat_for(
     const chatroom* r, const chatroom_who* w) {
-  return r->auth && chatroom_key_index(r, w->pubkey) < CHATROOM_PEOPLE
-             ? CHATROOM_R_NONE
-             : chatroom_seat(r);
+  usz k = chatroom_key_count(r, w->pubkey);
+  return k ? chatroom_overlap(r, k, w->pubkey) : chatroom_seat(r);
 }
 
 /* Verifying: only the creator, on reconnect; ending: nobody. */
@@ -59,7 +58,7 @@ static chatroom_reason chatroom_pre_live(
     const chatroom* r, const chatroom_who* w) {
   return r->state == CHATROOM_VERIFYING &&
                  bytes_span_eq(chatroom_host_of(r), w->pubkey)
-             ? chatroom_seat(r)
+             ? chatroom_seat_for(r, w)
              : CHATROOM_R_NO_SUCH_ROOM;
 }
 

@@ -310,6 +310,31 @@ static void test_chatroom_end_closes_members(void) {
   CHECK(chr_t.rooms.room[0].n == 0 && chr_t.rooms.room[0].m[0].claim == 0);
 }
 
+/* A close recorder that notes the overlap count seen while ending. */
+static u32 chr_end_dup;
+
+static void chr_close_dup(
+    void* ctx, wired_wt_session* s, u32 code, wired_span reason) {
+  (void)ctx;
+  (void)s;
+  (void)code;
+  (void)reason;
+  chr_end_dup |= chr_t.rooms.room[0].dup;
+}
+
+/* Ending a room with a same-key pair drops the overlap count first, so
+ * chatroom_people never wraps while the members are kicked. */
+static void test_chatroom_end_pair_no_wrap(void) {
+  chr_live_a();
+  chr_enter(CHR_S(2), chr_join(CHR_RA, chrfx_pk1, chrfx_pk2));
+  chr_enter(CHR_S(3), chr_join(CHR_RA, chrfx_pk1, chrfx_pk2));
+  CHECK(chr_t.rooms.room[0].dup == 1);
+  chr_t.rooms.ports.close = chr_close_dup;
+  chr_end_dup             = 0;
+  chatroom_end(&chr_t.rooms, &chr_t.rooms.room[0], CHATROOM_END_LIFETIME);
+  CHECK(chr_end_dup == 0 && chr_state(0) == CHATROOM_FREE);
+}
+
 static void test_chatroom_slot_freed_once(void) {
   chr_live_a();
   chatroom_end(&chr_t.rooms, &chr_t.rooms.room[0], CHATROOM_END_HOST);
@@ -645,6 +670,7 @@ void test_chatroom(void) {
   test_chatroom_alone_restarts();
   test_chatroom_empty_grace();
   test_chatroom_end_closes_members();
+  test_chatroom_end_pair_no_wrap();
   test_chatroom_slot_freed_once();
   test_chatroom_no_join_while_ending();
   test_chatroom_squat_key_domain();

@@ -72,20 +72,6 @@ usz chatroom_free_slot(const chatroom_table* t) {
   return i;
 }
 
-static int chatroom_key_is(const chatroom_member* m, wired_span pk) {
-  return m->has_pk &&
-         bytes_span_eq(wired_span_of(m->pk, CHATROOM_HOST_LEN), pk);
-}
-
-usz chatroom_key_index(const chatroom* r, wired_span pk) {
-  for (usz i = 0; i < r->n; i++) {
-    if (chatroom_key_is(&r->m[i], pk)) {
-      return i;
-    }
-  }
-  return CHATROOM_PEOPLE;
-}
-
 int chatroom_alnum(u8 c) {
   u8 l = (u8)(c | 0x20);
   return (l >= 'a' && l <= 'z') || ascii_dec(c) >= 0;
@@ -105,7 +91,7 @@ void chatroom_stats(const chatroom_table* t, u32* open, u32* people) {
   for (usz i = 0; i < WIRED_MOQT_CHAT_MAX_ROOMS; i++) {
     if (chatroom_open(&t->room[i])) {
       o++;
-      p += t->room[i].n;
+      p += chatroom_people(&t->room[i]);
     }
   }
   *open   = o;

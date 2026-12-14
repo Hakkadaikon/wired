@@ -39,49 +39,69 @@ static int chatauth_keyed(const chatroom_member* a, const chatroom_member* b) {
   return a->has_pk && b->has_pk;
 }
 
-/* Only an auth room ties an id to a key; in an open room a stranger
- * must not kick a member out. */
+/* Both hold the same token key: the same participant, not a stranger. */
 static int chatauth_same_key(
-    const chatroom* r, const chatroom_member* a, const chatroom_member* b) {
-  return r->auth && chatauth_keyed(a, b) &&
-         bytes_span_eq(
-             wired_span_of(a->pk, CHATROOM_HOST_LEN),
-             wired_span_of(b->pk, CHATROOM_HOST_LEN));
+    const chatroom_member* a, const chatroom_member* b) {
+  return chatauth_keyed(a, b) && bytes_span_eq(
+                                     wired_span_of(a->pk, CHATROOM_HOST_LEN),
+                                     wired_span_of(b->pk, CHATROOM_HOST_LEN));
 }
 
-/* 1 when k is free for m. A holder with m's key (a crashed session that
- * still holds the id until the idle timeout) is closed "replaced" and
- * detached, which may move m within r. */
-static int chatauth_free_for(
-    chatroom_table* t, chatroom* r, const chatroom_member* m, u8 k) {
-  chatroom_member*  h = chatauth_holder(r, k);
-  wired_wt_session* hs;
+/* 1 when k is free for m. A holder with m's key (the old session of a
+ * transport switch, or a crashed one that still holds the id until the
+ * idle timeout) hands the id over: it is retired and stays seated until
+ * it closes, so the hub only withdraws its copy (no NAMESPACE_DONE). */
+static int chatauth_free_for(chatroom* r, const chatroom_member* m, u8 k) {
+  chatroom_member* h = chatauth_holder(r, k);
   if (!h) {
     return 1;
   }
-  if (!chatauth_same_key(r, h, m)) {
+  if (!chatauth_same_key(h, m)) {
     return 0;
   }
-  hs = h->s;
-  chatroom_replace(t, hs);
+  h->claim = CHATROOM_RETIRED; /* never matched, never claims again */
   return 1;
 }
 
-/* One id per session; a second session asking a held id is
- * closed id-taken (and detached). */
-static int chatauth_take_id(
+/* The live id m's same-key pair holds, 0 when none. */
+static u8 chatauth_pair_claim(chatroom* r, const chatroom_member* m) {
+  chatroom_member* o = chatroom_twin(r, m);
+  return o && o->claim != CHATROOM_RETIRED ? o->claim : 0;
+}
+
+/* An overlap may take only its pair's id: one key, one participant. */
+static int chatauth_pair_blocks(chatroom* r, const chatroom_member* m, u8 k) {
+  u8 p = chatauth_pair_claim(r, m);
+  return p && p != k;
+}
+
+/* k is not m's: another participant holds it, or m's pair holds another
+ * id (m is its overlap). */
+static int chatauth_not_for(chatroom* r, chatroom_member* m, u8 k) {
+  return chatauth_pair_blocks(r, m, k) || !chatauth_free_for(r, m, k);
+}
+
+/* A session asking an id not its own is closed id-taken and detached (an
+ * overlap silently: its pair stays). */
+static int chatauth_first_claim(
     chatroom_table* t, chatroom* r, chatroom_member* m, u8 k) {
   wired_wt_session* s = m->s;
-  if (m->claim) {
-    return m->claim == k;
-  }
-  if (!chatauth_free_for(t, r, m, k)) {
+  if (chatauth_not_for(r, m, k)) {
     chatroom_detach(t, s);
     chatroom_refuse(t, s, CHATROOM_R_ID_TAKEN);
     return 0;
   }
-  chatroom_member_of(t, s, &r)->claim = k;
+  m->claim = k;
   return 1;
+}
+
+/* One id per session, none again once retired. */
+static int chatauth_take_id(
+    chatroom_table* t, chatroom* r, chatroom_member* m, u8 k) {
+  if (m->claim) {
+    return m->claim == k;
+  }
+  return chatauth_first_claim(t, r, m, k);
 }
 
 static int chatauth_claim(

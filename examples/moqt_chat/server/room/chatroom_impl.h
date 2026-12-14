@@ -11,8 +11,6 @@
 int chatroom_open(const chatroom* r);
 /* The first free slot, WIRED_MOQT_CHAT_MAX_ROOMS when none. */
 usz chatroom_free_slot(const chatroom_table* t);
-/* The index of r's member whose token key is pk, CHATROOM_PEOPLE if none. */
-usz chatroom_key_index(const chatroom* r, wired_span pk);
 
 /* --- room/chatroom_rules.c --- */
 /* The non-free room named id, 0 when none. */
@@ -21,8 +19,25 @@ const chatroom* chatroom_find(const chatroom_table* t, wired_span id);
 chatroom_reason chatroom_join_rule(const chatroom* r, const chatroom_who* w);
 
 /* --- room/chatroom_enter.c --- */
+/* m leaves r's seats, nothing else (the last member fills its seat). */
+void chatroom_drop(chatroom* r, chatroom_member* m);
 /* Closes every member with why's reason, then frees the slot. */
 void chatroom_end(chatroom_table* t, chatroom* r, chatroom_end_why why);
+
+/* --- room/chatroom_pair.c --- */
+/* How many of r's members hold token key pk. */
+usz chatroom_key_count(const chatroom* r, wired_span pk);
+/* The index of r's retired member of key pk, r->n when none. */
+usz chatroom_retired_index(const chatroom* r, wired_span pk);
+/* Whether a session of key pk, which k members of r already hold, may
+ * take the overlap seat. */
+chatroom_reason chatroom_overlap(const chatroom* r, usz k, wired_span pk);
+/* A newcomer of key pk replaces the key's retired session, if any. */
+void chatroom_evict_retired(chatroom_table* t, chatroom* r, wired_span pk);
+/* m, whose twin is o, leaves r silently; a retired o is closed
+ * "replaced". */
+void chatroom_leave_pair(
+    chatroom_table* t, chatroom* r, chatroom_member* m, chatroom_member* o);
 
 /* --- room/chatroom_life.c --- */
 /* Notes r's id as just ended, if r reached live. */

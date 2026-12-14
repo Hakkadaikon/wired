@@ -53,19 +53,17 @@ static void chatroom_seat_in(
   }
 }
 
-void chatroom_replace(chatroom_table* t, wired_wt_session* s) {
-  chatroom_detach(t, s);
-  chatroom_refuse(t, s, CHATROOM_R_REPLACED);
-}
-
-/* A full room admitted w only for its key's own stale session
- * (chatroom_seat_for): that session goes first. */
-static void chatroom_make_seat(chatroom_table* t, chatroom* r, wired_span pk) {
-  usz i = chatroom_key_index(r, pk);
-  if (r->n < CHATROOM_PEOPLE || i >= CHATROOM_PEOPLE) {
-    return;
+/* s takes r's next seat; a second session of a seated key is an overlap,
+ * which changes no count. */
+static void chatroom_seat_add(
+    chatroom_table* t, chatroom* r, wired_wt_session* s, wired_span pk) {
+  u8 twin = chatroom_key_count(r, pk) > 0;
+  chatroom_seat_in(&r->m[r->n], s, pk);
+  r->n++;
+  r->dup = (u8)(r->dup + twin);
+  if (!twin) {
+    r->since_ms = t->now_ms;
   }
-  chatroom_replace(t, r->m[i].s);
 }
 
 void chatroom_enter(
@@ -75,13 +73,11 @@ void chatroom_enter(
     slot = chatroom_create(t, w);
   }
   r = &t->room[slot];
-  chatroom_make_seat(t, r, w->pubkey);
-  if (r->n >= CHATROOM_PEOPLE) {
-    return; /* decide admits a full room only with a seat to free */
+  chatroom_evict_retired(t, r, w->pubkey);
+  if (r->n > CHATROOM_PEOPLE) {
+    return; /* decide admits only with a seat free */
   }
-  chatroom_seat_in(&r->m[r->n], s, w->pubkey);
-  r->n++;
-  r->since_ms = t->now_ms;
+  chatroom_seat_add(t, r, s, w->pubkey);
 }
 
 /* ----- membership ----- */
@@ -128,28 +124,39 @@ chatroom_member* chatroom_member_of(
 }
 
 /* m leaves r: the last member fills its seat, its id is free again. */
-static void chatroom_remove(
-    chatroom_table* t, chatroom* r, chatroom_member* m) {
+void chatroom_drop(chatroom* r, chatroom_member* m) {
   *m = r->m[r->n - 1];
   bytes_memset(&r->m[r->n - 1], 0, sizeof r->m[0]);
   r->n--;
+}
+
+static void chatroom_remove(
+    chatroom_table* t, chatroom* r, chatroom_member* m) {
+  chatroom_drop(r, m);
   r->since_ms = t->now_ms;
 }
 
 /* "leave ... n=<members left>": the e2e waits on it (s28). */
 static void chatroom_log_leave(const chatroom_table* t, const chatroom* r) {
   char n[16];
-  wired_snprintf(n, sizeof n, "n=%llu", (u64)r->n);
+  wired_snprintf(n, sizeof n, "n=%llu", (u64)chatroom_people(r));
   chatroom_event(t, (usz)(r - t->room), "leave", n);
 }
 
 void chatroom_detach(chatroom_table* t, const wired_wt_session* s) {
   chatroom*        r = 0;
   chatroom_member* m = chatroom_locate(t, s, &r);
-  if (m) {
-    chatroom_remove(t, r, m);
-    chatroom_log_leave(t, r);
+  chatroom_member* o;
+  if (!m) {
+    return;
   }
+  o = chatroom_twin(r, m);
+  if (o) {
+    chatroom_leave_pair(t, r, m, o);
+    return;
+  }
+  chatroom_remove(t, r, m);
+  chatroom_log_leave(t, r);
 }
 
 /* ----- end ----- */
@@ -175,6 +182,7 @@ void chatroom_end(chatroom_table* t, chatroom* r, chatroom_end_why why) {
   }
   chatroom_note_gone(t, r);
   r->state = CHATROOM_ENDING;
+  r->dup   = 0; /* kicked one by one: people must not wrap */
   chatroom_event(t, (usz)(r - t->room), "end", chatroom_whys[why]);
   while (r->n) {
     chatroom_kick_last(t, r, chatroom_end_reason(why));

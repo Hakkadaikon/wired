@@ -7,6 +7,8 @@
  * room/chatroom_rules.c who may enter: join and create rules (pure)
  * room/chatroom_guest.c who may enter with no identity: guest rule (pure)
  * room/chatroom_enter.c enter, membership, detach, end
+ * room/chatroom_pair.c  a key's two sessions: overlap seat, retired
+ *                       member, the "replaced" close
  * room/chatroom_life.c  tick (due ends first, then time), NIP-05
  *                       verdict, the host's end, tombstones
  *
@@ -93,8 +95,9 @@ typedef enum {
 } chatroom_end_why;
 
 /* One member: its session, the participant id it claimed (k for
- * user<k>, 0 for none) and its token's pubkey (hex; has_pk 0 without a
- * token), so a crash-rejoin of the same key can take its id over. */
+ * user<k>, 0 for none, a value no id matches once retired) and its
+ * token's pubkey (hex; has_pk 0 without a token), so a second session of
+ * the same key can take its id over. */
 typedef struct {
   wired_wt_session* s;
   u8                claim;
@@ -102,10 +105,17 @@ typedef struct {
   u8                pk[CHATROOM_HOST_LEN];
 } chatroom_member;
 
+/* The claim of a member whose id moved to its key's newer session: no id
+ * matches it (gate/chatauth.c). */
+#define CHATROOM_RETIRED 0xFF
+
 /* One room slot. The NIP-05 identifier is a copy (lowercased), not the
  * token: only it and the pubkey are needed after SETUP. */
 typedef struct {
-  u8 state, auth, n;
+  /* n: seated sessions, m[0..n); dup: how many of them are the second
+   * session of a key already seated (a transport switch or crash-rejoin
+   * overlap), not counted as people -- see chatroom_people. */
+  u8 state, auth, n, dup;
   /* The tap's per-room verify budget this tick: it stays in the domain
    * because chatroom_tick zeroes it (and a freed slot is memset), so a
    * slot reused within one tick starts at 0. */
@@ -119,7 +129,7 @@ typedef struct {
   u64             created_s;     /* unix seconds, for 30313 created_at */
   u64             since_ms;      /* member count last changed */
   u64             open_at;       /* newest host 30313 non-ended created_at */
-  chatroom_member m[CHATROOM_PEOPLE];
+  chatroom_member m[CHATROOM_PEOPLE + 1]; /* + one overlap seat */
 } chatroom;
 
 /* A room id that ended at ended_ms. */
@@ -172,7 +182,7 @@ typedef struct {
 } chatroom_table;
 
 /* --- room/chatroom.c, room/chatroom_rules.c, room/chatroom_guest.c,
- * room/chatroom_enter.c --- */
+ * room/chatroom_enter.c, room/chatroom_pair.c --- */
 void       chatroom_init(chatroom_table* t);
 wired_span chatroom_reason_token(chatroom_reason r);
 u32        chatroom_reason_code(chatroom_reason r);
@@ -182,6 +192,10 @@ void chatroom_refuse(chatroom_table* t, wired_wt_session* s, chatroom_reason r);
 int chatroom_alnum(u8 c);
 /* Every byte of s passes ok (1 for an empty s). */
 int chatroom_all(wired_span s, int (*ok)(u8));
+/* The other seated session of m's key (m keyed), 0 when none. */
+chatroom_member* chatroom_twin(chatroom* r, const chatroom_member* m);
+/* r's people: its seated sessions less the overlaps. */
+u32 chatroom_people(const chatroom* r);
 /* Rooms open (verifying or live) and their people, across every slot. */
 void chatroom_stats(const chatroom_table* t, u32* open, u32* people);
 /* CHATROOM_R_NONE when w may enter; *slot is its room, or
@@ -201,13 +215,13 @@ void chatroom_enter(
 /* s's membership in a verifying/live room (0 when none). */
 chatroom_member* chatroom_member_of(
     chatroom_table* t, const wired_wt_session* s, chatroom** room);
-/* Removes s from its room, releasing its id; a no-op when not a member. */
+/* Removes s from its room, releasing its id; a no-op when not a member.
+ * One of a same-key pair leaves silently: the participant stays -- unless
+ * the one left is retired, which is then closed "replaced". */
 void chatroom_detach(chatroom_table* t, const wired_wt_session* s);
 /* Fires ports.event for room slot; silent when ports.event is 0. */
 void chatroom_event(
     const chatroom_table* t, usz slot, const char* what, const char* tail);
-/* Detaches s and closes it "replaced" (its key's newer session took over). */
-void chatroom_replace(chatroom_table* t, wired_wt_session* s);
 
 /* --- room/chatroom_life.c --- */
 /* Ends every room due at now (before time moves on to now), then advances

@@ -12,12 +12,12 @@ static int chatroom_verify_due(const chatroom* r, u64 now) {
  * the count is 1 / 0, so any other count stops them. */
 static int chatroom_alone_due(
     const chatroom_table* t, const chatroom* r, u64 held) {
-  return r->n == 1 && held >= t->alone_ms;
+  return chatroom_people(r) == 1 && held >= t->alone_ms;
 }
 
 static int chatroom_empty_due(
     const chatroom_table* t, const chatroom* r, u64 held) {
-  return r->n == 0 && held >= t->empty_ms;
+  return chatroom_people(r) == 0 && held >= t->empty_ms;
 }
 
 static chatroom_end_why chatroom_count_due(
