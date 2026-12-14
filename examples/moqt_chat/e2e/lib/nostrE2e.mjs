@@ -36,6 +36,23 @@ export function nostrLogin(sk) {
 	};
 }
 
+/** Whether `text` shows up in the messages list within timeoutMs. */
+export async function sawChat(client, text, timeoutMs) {
+	try {
+		await client.page.waitForFunction(
+			(t) =>
+				document
+					.querySelector('[data-testid="messages"]')
+					?.textContent?.includes(t),
+			{ timeout: timeoutMs },
+			text,
+		);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
 /** Types text into the chat input and presses Enter. */
 export async function sendChat(client, text) {
 	await client.page.evaluate((t) => {

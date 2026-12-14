@@ -187,6 +187,11 @@ export const WT_INSTRUMENTATION_SCRIPT = `
  * @param {string} opts.certHash      server cert fingerprint
  * @param {string} opts.participantId user1..user4
  * @param {string[]} [opts.initScripts] extra scripts injected before navigation (after WT_INSTRUMENTATION_SCRIPT)
+ * @param {string[]} [opts.chromeArgs]  extra Chrome switches (e.g.
+ *   --ignore-certificate-errors-spki-list=<spki> for a wss:// QMux dial,
+ *   which cannot pin the certificate by hash)
+ * @param {string} [opts.transport]    join-form transport mode seeded into
+ *   the saved prefs: "auto" (the default), "quic" or "qmux"
  * @param {(page) => Promise<void>} [opts.beforeConnect] runs on the loaded join screen, before Join
  * @param {boolean} [opts.expectClosed] a final screen instead of connected
  *   is the expected outcome (client.closedReason)
@@ -276,6 +281,8 @@ async function joinOnce({
 	certHash,
 	participantId,
 	initScripts,
+	chromeArgs,
+	transport,
 	beforeConnect,
 	expectClosed,
 }) {
@@ -293,6 +300,7 @@ async function joinOnce({
 			"--no-sandbox",
 			"--use-fake-device-for-media-stream",
 			"--use-fake-ui-for-media-stream",
+			...(chromeArgs ?? []),
 		],
 	});
 	const client = {
@@ -309,6 +317,7 @@ async function joinOnce({
 		certHash,
 		participantId,
 		initScripts,
+		transport,
 		beforeConnect,
 		expectClosed,
 	}).catch(async (err) => {
@@ -339,6 +348,7 @@ export async function connectClient(
 		certHash,
 		participantId,
 		initScripts = [],
+		transport,
 		beforeConnect,
 		expectClosed,
 	},
@@ -355,6 +365,7 @@ export async function connectClient(
 			url: serverUrl || E2E_SERVER_URL,
 			certHash,
 			name: participantId,
+			...(transport ? { transport } : {}),
 		},
 	);
 	// The e2e harness always runs with RNNoise off: 4 worklets (one per
@@ -435,6 +446,14 @@ export async function clientMetrics(client) {
 	} catch {
 		return null;
 	}
+}
+
+/** The room Settings' "In use: <transport>" text ("" until it rendered):
+ * which transport the session runs on, as the user sees it. */
+export async function transportInUse(client) {
+	return client.page
+		.$eval('[data-testid="transport-in-use"]', (el) => el.textContent.trim())
+		.catch(() => "");
 }
 
 /** Abrupt disconnect: SIGKILL the whole browser process. No clean close is
