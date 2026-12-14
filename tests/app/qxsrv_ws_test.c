@@ -46,6 +46,11 @@ static struct {
   usz origin_n;
   u8  auth[32];
   usz auth_n;
+  int wt_sessions; /* wt_on_session calls */
+  u8  path[64];
+  usz path_n;
+  u8  proto[16];
+  usz proto_n;
 } qxwst;
 
 static u8 qxwst_frame_b[QXREC_MAX + WSFR_HDR_MAX];
@@ -175,7 +180,7 @@ static usz qxwst_cat(char* b, usz n, const char* s) {
 
 /* The upgrade request for path, with Origin when origin is not 0. */
 static void qxwst_get(const char* path, const char* origin, const char* proto) {
-  static char b[1024];
+  static char b[WSHS_HEAD_MAX + 1024];
   usz         n = qxwst_cat(b, 0, "GET ");
   n             = qxwst_cat(b, n, path);
   n             = qxwst_cat(
@@ -200,6 +205,16 @@ static void qxwst_session(void* ctx, wired_wt_session* s, wired_span alpn) {
   qxwst.sessions++;
   qxwst.alpn_n = (usz)u64_min(alpn.n, sizeof qxwst.alpn);
   bytes_memcpy(qxwst.alpn, alpn.p, qxwst.alpn_n);
+}
+
+static void qxwst_wt_session(
+    void* ctx, wired_wt_session* s, wired_span path, wired_span proto) {
+  (void)ctx, (void)s;
+  qxwst.wt_sessions++;
+  qxwst.path_n = (usz)u64_min(path.n, sizeof qxwst.path);
+  bytes_memcpy(qxwst.path, path.p, qxwst.path_n);
+  qxwst.proto_n = (usz)u64_min(proto.n, sizeof qxwst.proto);
+  bytes_memcpy(qxwst.proto, proto.p, qxwst.proto_n);
 }
 
 static void qxwst_data(
@@ -305,7 +320,8 @@ static void test_qxsrv_ws_upgrade_and_qmux(void) {
   CHECK(qxwst.first_n == 8);
   CHECK(bytes_span_eq(wired_span_of(qxwst.first, 8), wired_span_of(tp, 8)));
   CHECK(qxwst.masked == 0);
-  CHECK(qxwst.sessions == 1);
+  /* no wt_on_session registered: told as raw QUIC */
+  CHECK(qxwst.sessions == 1 && qxwst.wt_sessions == 0);
   CHECK(bytes_span_eq(
       wired_span_of(qxwst.alpn, qxwst.alpn_n),
       wired_span_of((const u8*)"moqt-22", 7)));
@@ -405,6 +421,41 @@ static void test_qxsrv_ws_no_protocol_400(void) {
   CHECK(q != 0);
   CHECK(qxwst_ask(q, "/moq", 0, "qmux-02.moqt-19"));
   CHECK(qxwst.status == 400 && qxwst.sessions == 0);
+  qxwst_end();
+}
+
+/* With wt_on_session registered, a WebSocket session is told like a
+ * WebTransport one: path is the GET request-target with its query, and
+ * protocol the native ALPN the subprotocol picked. */
+static void test_qxsrv_ws_wt_session_path(void) {
+  static const char target[] = "/moq?room=AAAAAAAAAAAAAAAAAAAAAA&host=ab";
+  qxsrv*            q        = qxwst_up();
+  CHECK(q != 0);
+  qxsrvt_cfg.wt_on_session = qxwst_wt_session;
+  CHECK(qxwst_ask(q, target, 0, QXWST_PROTO) && qxwst.status == 101);
+  CHECK(qxsrvt_until(q, QXWST_T0, TLSC_RX_CAP, qxsrvt_both_ready));
+  CHECK(qxwst.wt_sessions == 1 && qxwst.sessions == 0);
+  CHECK(bytes_span_eq(
+      wired_span_of(qxwst.path, qxwst.path_n),
+      wired_span_of((const u8*)target, sizeof target - 1)));
+  CHECK(bytes_span_eq(
+      wired_span_of(qxwst.proto, qxwst.proto_n),
+      wired_span_of((const u8*)"moqt-22", 7)));
+  qxwst_end();
+}
+
+/* The target is kept in the slot's head buffer, so its bound is
+ * WSHS_HEAD_MAX: a longer one fills the head and is refused 431. */
+static void test_qxsrv_ws_long_target_431(void) {
+  static char path[WSHS_HEAD_MAX + 8];
+  qxsrv*      q = qxwst_up();
+  CHECK(q != 0);
+  bytes_memcpy(path, "/moq?q=", 7);
+  bytes_memset(path + 7, 'a', WSHS_HEAD_MAX);
+  path[sizeof path - 1]    = 0;
+  qxsrvt_cfg.wt_on_session = qxwst_wt_session;
+  CHECK(qxwst_ask(q, path, 0, QXWST_PROTO));
+  CHECK(qxwst.status == 431 && qxwst.wt_sessions == 0);
   qxwst_end();
 }
 
@@ -618,6 +669,8 @@ void test_qxsrv_ws(void) {
   test_qxsrv_ws_origin_403();
   test_qxsrv_ws_wrong_path_404();
   test_qxsrv_ws_no_protocol_400();
+  test_qxsrv_ws_wt_session_path();
+  test_qxsrv_ws_long_target_431();
   test_qxsrv_ws_head_timeout_408();
   test_qxsrv_ws_tp_timeout_1008();
   test_qxsrv_ws_close_drains();

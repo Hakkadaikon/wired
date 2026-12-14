@@ -52,6 +52,7 @@
   - evidence: `tests/app/qxsrv_moq_test.c` の `test_qxsrv_moq_close_maps_to_0x1d` で wired_moqt_close がアプリケーションの CONNECTION_CLOSE(0x1d、コード 3)になることを、`test_qxsrv_wt_stale_session` で TCP の切断のあとにセッションの終了が 1 回だけ通知されることを確かめています。ストリームのリセットの経路は Task 13 の qxsrv_bridge.c が raw QUIC と同じ対応で通知します。
 - [ ] MQQX-015 (§7) MoQT の層は、認可トークンとセットアップのオプションを含め、QMux と QUIC で同じように振る舞わなければならない。
 - [ ] MQQX-016 (draft-22 §6.2.2) MoQT を QMux で動かす場合、エンドポイントは authority、path、query のセットアップのオプションをネイティブの QUIC と同じように送り、検査しなければならない。
+  - note: TLS/TCP の QMux のセッションは raw_on_session に渡し、ネイティブの QUIC と同じくセットアップのオプションを検査します。WebSocket の QMux のセッションは、wt_on_session が設定されていれば WebTransport と同じく GET の request-target(path と query)を path として渡します(`tests/app/qxsrv_ws_test.c` の `test_qxsrv_ws_wt_session_path`)。ブラウザーはセットアップで authority と path を送らないためです。
 - [~] MQQX-017 (draft-22 §6.2) MoQT を QMux で動かす場合、エンドポイントは自身の max_record_size と同じ max_datagram_frame_size を広告しなければならない。
   - evidence: `tests/app/qxsrv_route_test.c` の `test_qxsrv_server_tp_values` で max_datagram_frame_size が max_record_size(16382)と等しいことを、`tests/app/qxsrv_moq_test.c` の `test_qxsrv_wt_routed_ops` で wired_server_wt_send_datagram_prio が DATAGRAM としてクライアントに届くことを確かめています。
 - [~] MQQX-018 (draft-22 §6.3) セッション中にピアの制御ストリームが QMux 上で終わるかリセットされた場合、エンドポイントは QUIC と同じく PROTOCOL_VIOLATION でセッションを閉じなければならない。

@@ -94,7 +94,8 @@ static void qxsrv_ws_accept(
   wshs_accept_key(r->key, acc);
   wshs_put_101(&o, acc, tok);
   qxsrv_seal(c, &o);
-  c->ws = 1;
+  c->ws        = 1;
+  c->ws_target = r->target;
   wsconn_init(&c->wsc, QXREC_MAX);
   qxsrv_qmux_begin(q, c);
 }

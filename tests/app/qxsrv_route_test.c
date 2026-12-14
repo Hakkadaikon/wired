@@ -19,7 +19,15 @@ static struct {
   int               fin;
   int               closes;
   wired_wt_session* closed;
+  int               wt_sessions;
 } qxsrt_log;
+
+/* Registered so a TLS/TCP session shows it is NOT told through it. */
+static void qxsrt_wt_session(
+    void* ctx, wired_wt_session* s, wired_span path, wired_span proto) {
+  (void)ctx, (void)s, (void)path, (void)proto;
+  qxsrt_log.wt_sessions++;
+}
 
 static void qxsrt_session(void* ctx, wired_wt_session* s, wired_span alpn) {
   (void)ctx;
@@ -54,6 +62,7 @@ static qxsrv* qxsrt_up(void) {
   }
   qxsrvt_cfg.wt_on_stream_data   = qxsrt_data;
   qxsrvt_cfg.wt_on_session_close = qxsrt_close;
+  qxsrvt_cfg.wt_on_session       = qxsrt_wt_session;
   g_srvrun_env.raw_on_session    = qxsrt_session;
   return qxsrvt_open(q, QXSRT_T0) ? q : 0;
 }
@@ -73,6 +82,7 @@ static void test_qxsrv_route_native_alpn(void) {
       wired_span_of(qxsrt_log.alpn, qxsrt_log.alpn_n),
       wired_span_of((const u8*)"moqt-22", 7)));
   CHECK(q && qxsrt_log.sess == &qxsrvt_slot(q)->sess);
+  CHECK(qxsrt_log.wt_sessions == 0); /* QMux over TLS/TCP stays raw */
   qxsrt_end();
 }
 

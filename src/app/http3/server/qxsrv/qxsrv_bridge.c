@@ -4,24 +4,46 @@
 
 /* The session bridge: a moqt-NNqx connection is one implicit session
  * (&slot->sess), told to the app like a raw-QUIC one (raw_on_session with
- * the native ALPN, draft-ietf-quic-qmux-02 8.1); its events then reach the
- * same wt_on_* callbacks. ctx is the slot. */
+ * the native ALPN, draft-ietf-quic-qmux-02 8.1), or, over WebSocket with
+ * wt_on_session set, like a WebTransport one (the GET request-target as
+ * path, the native ALPN as protocol), since a browser sends no SETUP
+ * AUTHORITY/PATH; its events then reach the same wt_on_* callbacks. ctx
+ * is the slot. */
 
 static const srvrun_cfg* qxsrv_br_cfg(void) { return qxsrv_active()->cfg; }
+
+static int qxsrv_br_wt(const srvrun_cfg* cfg, const qxsrv_conn* c) {
+  return c->ws && cfg->wt_on_session;
+}
+
+/* 1 when some callback will be told about the session. */
+static int qxsrv_br_told(const srvrun_cfg* cfg, const qxsrv_conn* c) {
+  return qxsrv_br_wt(cfg, c) || cfg->env->raw_on_session;
+}
+
+static void qxsrv_br_tell(const srvrun_cfg* cfg, qxsrv_conn* c) {
+  wired_srvrun_env* e = cfg->env;
+  if (qxsrv_br_wt(cfg, c)) {
+    cfg->wt_on_session(
+        cfg->wt_session_ctx, &c->sess, c->ws_target, qxsrv_native(c));
+    return;
+  }
+  e->raw_on_session(e->raw_session_ctx, &c->sess, qxsrv_native(c));
+}
 
 /* The peer's transport parameters arrived: the session exists. It is
  * established (ops reach it, its end is told) only once the app is told
  * about it, and then counted in wt_usage.sessions. */
 static void qxsrv_br_ready(void* ctx) {
-  qxsrv_conn*       c = ctx;
-  wired_srvrun_env* e = qxsrv_br_cfg()->env;
-  if (!e->raw_on_session) {
+  qxsrv_conn*       c   = ctx;
+  const srvrun_cfg* cfg = qxsrv_br_cfg();
+  if (!qxsrv_br_told(cfg, c)) {
     return;
   }
   wired_wt_session_init(&c->sess, RAWQ_NO_CONNECT_ID); /* keeps gen */
   wired_wt_session_establish(&c->sess);
-  e->wt_usage.sessions++;
-  e->raw_on_session(e->raw_session_ctx, &c->sess, qxsrv_native(c));
+  cfg->env->wt_usage.sessions++;
+  qxsrv_br_tell(cfg, c);
 }
 
 static void qxsrv_br_stream(void* ctx, u64 sid, wired_span d, int fin) {
@@ -53,7 +75,7 @@ static void qxsrv_br_reset(void* ctx, u64 sid, u64 code) {
 
 /* Every cause (IDLE, PEER_CLOSE, ERROR, LOCAL, ABRUPT, TRANSPORT_CLOSE)
  * ends the session the same way: wt_on_session_close once, only for a
- * session raw_on_session was told about. */
+ * session the app was told about. */
 static void qxsrv_br_close(void* ctx, int cause, u64 code, wired_span r) {
   qxsrv_conn* c = ctx;
   (void)cause, (void)code, (void)r;

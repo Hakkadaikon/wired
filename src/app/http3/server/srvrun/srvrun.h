@@ -429,7 +429,9 @@ typedef struct {
   /** Session-established notification, 0 to disable (the default) -- called
    * once per accepted Extended CONNECT, after its 2xx response is built,
    * with the session's :path and the negotiated subprotocol (empty span when
-   * none was negotiated). */
+   * none was negotiated). A QMux session over WebSocket (qmux_ws_path)
+   * reaches it too, with the GET request-target (path and query) and the
+   * native moqt-NN; QMux over TLS/TCP reaches raw_on_session. */
   wired_wt_on_session wt_on_session;
   void*               wt_session_ctx; /**< opaque ctx passed to wt_on_session */
   /** RFC 9000 8.1.2: 1 = answer every tokenless Initial with a stateless
@@ -563,8 +565,10 @@ typedef struct {
    * TCP side must name (e.g. "/moq"; a query is ignored), 0 (the default)
    * for none. When set, http/1.1 joins the TCP ALPN set and is assumed
    * for a ClientHello without ALPN; the Sec-WebSocket-Protocol
-   * qmux-02.moqt-NN then reaches raw_on_session as moqt-NN, and
-   * wt_origin_check (when set) gets the normalized Origin. */
+   * qmux-02.moqt-NN then reaches wt_on_session (the GET request-target
+   * as path, moqt-NN as protocol), or raw_on_session as moqt-NN when
+   * wt_on_session is 0, and wt_origin_check (when set) gets the
+   * normalized Origin. */
   const char* qmux_ws_path;
 } wired_srvrun_opt;
 

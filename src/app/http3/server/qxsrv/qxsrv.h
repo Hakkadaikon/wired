@@ -78,7 +78,7 @@ typedef struct {
 } qxsrv_view;
 
 /** One accepted TCP connection.
- * views: ws_alpn=caller */
+ * views: ws_alpn=caller, ws_target=slot */
 typedef struct qxsrv_conn {
   i64         fd;
   qxsrv_phase phase;
@@ -125,6 +125,10 @@ typedef struct qxsrv_conn {
   usz head_scan;
   /** The native ALPN the subprotocol picked: an entry of qxsrv.ws_alpns. */
   wired_span ws_alpn;
+  /** The GET request-target (path and query) the upgrade named: a view
+   * into head, which no later phase rewrites, so its bound is
+   * WSHS_HEAD_MAX (a longer head is refused 431). */
+  wired_span ws_target;
   wsconn     wsc;
   u8         head[WSHS_HEAD_MAX];
   u8         rx[QXSRV_RX_BUF];
