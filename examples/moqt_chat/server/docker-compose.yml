@@ -31,6 +31,8 @@ services:
     # from the SAN unless WIRED_PUBLIC_URL is set. NIP-05 lookups use the
     # image's CA bundle and the host's first resolv.conf nameserver.
     # --lobby-port 4434 matches the frontend's default NEXT_PUBLIC_LOBBY_URL.
+    # QMux (TLS/TCP and wss://) stays off; to serve browsers over QMux too,
+    # append `- --qmux-port` and `- "4433"` (TCP, beside the UDP 4433).
     command:
       - --san-ipv4
       - ${WIRED_SAN_IPV4:-127.0.0.1}

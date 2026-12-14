@@ -16,6 +16,8 @@ FROM scratch
 COPY --from=ca /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 COPY examples/moqt_chat/server/wired_server /wired_server
 
-EXPOSE 4433/udp 4434/udp
+# 4433/tcp documents the QMux port used with --qmux-port 4433 (off by
+# default; EXPOSE only labels the image, compose uses host networking).
+EXPOSE 4433/udp 4434/udp 4433/tcp
 
 ENTRYPOINT ["/wired_server"]

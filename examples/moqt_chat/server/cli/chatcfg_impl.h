@@ -11,6 +11,16 @@
  * main_port, else dies; 0 when neither is set. */
 u16 chatcfg_lobby_port(int argc, char** argv, u16 main_port);
 
+/* --- cli/chatcfg_qmux.c --- */
+/* --qmux-port (or WIRED_QMUX_PORT): 0-65535, else dies; 0 when unset. */
+u16 chatcfg_qmux_port(int argc, char** argv);
+/* --qmux-ws-path (or WIRED_QMUX_WS_PATH): "/" when unset; dies unless
+ * it starts with '/' and has no '?', '#' or space. */
+const char* chatcfg_qmux_ws_path(int argc, char** argv);
+/* Both into cfg->qmux_port and cfg->qmux_ws_path; dies on a ws path
+ * without a port. */
+void chatcfg_qmux(int argc, char** argv, chatcfg* cfg);
+
 /* --- cli/chatcfg_raw.c --- */
 /* cfg->public_url (normalized) into cfg->raw_authority, logged once as
  * "raw QUIC authority: <host:port>"; dies when it has none. */

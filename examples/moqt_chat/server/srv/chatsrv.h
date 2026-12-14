@@ -12,6 +12,7 @@
  * srv/chatsrv_goaway.c  graceful-restart GOAWAY
  * srv/chatsrv_stats.c   the relay and rooms log lines
  * srv/chatsrv_lobby.c   the lobby listener and status publisher
+ * srv/chatsrv_qmux.c    the QMux TCP listener (TLS and WebSocket)
  * srv/chatsrv_http.c    the plain HTTP/3 answer
  * srv/chatsrv_origin.c  the Origin allow-list */
 #ifndef MOQT_CHAT_SRV_H
@@ -51,6 +52,9 @@ typedef struct chatsrv {
   u8 tap_prefix[32]; /* the encoded wired/moqt_chat namespace */
   /* The offered WT subprotocols, also the raw-QUIC ALPN list. */
   char wt_protocols[64];
+  /* The TCP ALPN list run.qmux_alpns views ("moqt-23qx moqt-22qx
+   * moqt-19qx moqt-18qx", 39 bytes; room for later drafts). */
+  char qmux_alpns[64];
   /* The host:port a raw-QUIC SETUP's AUTHORITY must name: the ctx of
    * hub.raw_policy.accept_authority. */
   wired_moquri_authority raw_authority;
@@ -72,6 +76,9 @@ void chatsrv_init(chatsrv* v, const chatcfg* cfg);
 /* The run's WT/step callbacks (ctx = v, SDK handlers get &v->hub), the
  * offered subprotocols, the lobby listener and the Origin check. */
 void chatsrv_callbacks(chatsrv* v, wired_srvrun_opt* run);
+/* --qmux-port (when set) as the run's TCP side: the moqt-NNqx ALPNs in
+ * v's storage and the WebSocket path (srv/chatsrv_qmux.c). */
+void chatsrv_qmux_setup(chatsrv* v, wired_srvrun_opt* run, const chatcfg* cfg);
 /* The raw-QUIC ALPN list: the hub's protocol list chatsrv_callbacks
  * wrote. */
 const char* chatsrv_raw_alpns(const chatsrv* v);

@@ -372,6 +372,85 @@ static void test_chatlive_stage_wt_has_signal(void) {
   chatlive_release(&c->wt);
 }
 
+/* --qmux-port: absent (or 0) is off, so no TCP side opens; srv leaves
+ * every qmux member of the run at zero. */
+static void test_chatcfg_qmux_off_by_default(void) {
+  static wired_srvrun_opt run;
+  char*                   none[] = {"wired_server", 0, 0};
+  char*                   zero[] = {"wired_server", "--qmux-port", "0", 0, 0};
+  chatcfg                 cfg    = {0};
+  CHECK(chatcfg_qmux_port(1, none) == 0);
+  CHECK(chatcfg_qmux_port(3, zero) == 0);
+  chatcfg_qmux(1, none, &cfg);
+  chatsrv_qmux_setup(&chr_srv, &run, &cfg);
+  CHECK(run.qmux_port == 0 && run.qmux_alpns == 0 && run.qmux_ws_path == 0);
+}
+
+/* --qmux-port N (or WIRED_QMUX_PORT; the flag wins); a malformed value
+ * is refused. */
+static void test_chatcfg_qmux_port_set(void) {
+  char* argv[] = {
+      "wired_server", "--qmux-port", "4443", 0, "WIRED_QMUX_PORT=4444", 0};
+  char* envonly[] = {"wired_server", 0, "WIRED_QMUX_PORT=4444", 0};
+  u16   port      = 0;
+  CHECK(chatcfg_qmux_port(3, argv) == 4443);
+  CHECK(chatcfg_qmux_port(1, envonly) == 4444);
+  CHECK(!chatcfg_qmux_bad(0, &port) && !chatcfg_qmux_bad("0", &port));
+  CHECK(chatcfg_qmux_bad("65536", &port) && chatcfg_qmux_bad("x", &port));
+}
+
+/* --qmux-ws-path P (or WIRED_QMUX_WS_PATH): "/" when unset. */
+static void test_chatcfg_qmux_ws_path(void) {
+  char* none[] = {"wired_server", 0, 0};
+  char* argv[] = {"wired_server", "--qmux-ws-path", "/moq", 0, 0};
+  char* env[]  = {"wired_server", 0, "WIRED_QMUX_WS_PATH=/ws", 0};
+  CHECK(wired_cstr_eq(chatcfg_qmux_ws_path(1, none), "/"));
+  CHECK(wired_cstr_eq(chatcfg_qmux_ws_path(3, argv), "/moq"));
+  CHECK(wired_cstr_eq(chatcfg_qmux_ws_path(1, env), "/ws"));
+  CHECK(!chatcfg_qmux_path_bad("/") && chatcfg_qmux_path_bad("moq"));
+  CHECK(!chatcfg_qmux_path_bad("/moq/ws"));
+  CHECK(chatcfg_qmux_path_bad("/moq?x=1") && chatcfg_qmux_path_bad("/moq#f"));
+  CHECK(chatcfg_qmux_path_bad("/m oq"));
+}
+
+/* A ws path (flag or env) without a QMux port is a usage error. */
+static void test_chatcfg_qmux_ws_path_needs_port(void) {
+  char* flag[] = {"wired_server", "--qmux-ws-path", "/moq", 0, 0};
+  char* env[]  = {"wired_server", 0, "WIRED_QMUX_WS_PATH=/ws", 0};
+  char* none[] = {"wired_server", 0, 0};
+  CHECK(chatcfg_qmux_orphan(chatcfg_qmux_ws_arg(3, flag), 0));
+  CHECK(chatcfg_qmux_orphan(chatcfg_qmux_ws_arg(1, env), 0));
+  CHECK(!chatcfg_qmux_orphan(chatcfg_qmux_ws_arg(3, flag), 4443));
+  CHECK(!chatcfg_qmux_orphan(chatcfg_qmux_ws_arg(1, none), 0));
+}
+
+/* With a port, the run gets it, the MoQT-over-QMux ALPN list (the
+ * moqver string, in chatsrv storage that outlives the run) and the
+ * WebSocket path. */
+static void test_chatsrv_qmux_alpns(void) {
+  static wired_srvrun_opt run;
+  char                    want[64];
+  chatcfg                 cfg = {.qmux_port = 4443, .qmux_ws_path = "/moq"};
+  CHECK(wired_moqt_qx_alpns(want, sizeof want) > 0);
+  chatsrv_qmux_setup(&chr_srv, &run, &cfg);
+  CHECK(run.qmux_port == 4443);
+  CHECK(run.qmux_alpns == chr_srv.qmux_alpns);
+  CHECK(wired_cstr_eq(run.qmux_alpns, want));
+  CHECK(wired_cstr_eq(run.qmux_ws_path, "/moq"));
+}
+
+/* --goaway-uri passes through verbatim: a wss:// URI (move browsers to
+ * QMux) reaches the GOAWAY state unchanged. */
+static void test_chatsrv_goaway_wss_uri_passthrough(void) {
+  char* argv[] = {"wired_server", "--goaway-uri", "wss://h2.example/moq", 0, 0};
+  chatcfg cfg  = {0};
+  chatcfg_goaway(3, argv, &cfg);
+  CHECK(wired_cstr_eq(cfg.goaway_uri, "wss://h2.example/moq"));
+  chatsrv_goaway_init(&chr_srv, cfg.goaway_uri);
+  CHECK(wired_cstr_eq(chr_srv.goaway_uri, "wss://h2.example/moq"));
+  chatsrv_goaway_init(&chr_srv, "");
+}
+
 void test_chatsrv(void) {
   test_chatroom_port_parse();
   test_chatcfg_public_url();
@@ -392,4 +471,10 @@ void test_chatsrv(void) {
   test_chatlive_prefix();
   test_chatlive_stage_raw_has_no_signal();
   test_chatlive_stage_wt_has_signal();
+  test_chatcfg_qmux_off_by_default();
+  test_chatcfg_qmux_port_set();
+  test_chatcfg_qmux_ws_path();
+  test_chatcfg_qmux_ws_path_needs_port();
+  test_chatsrv_qmux_alpns();
+  test_chatsrv_goaway_wss_uri_passthrough();
 }

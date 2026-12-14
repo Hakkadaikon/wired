@@ -3,6 +3,8 @@
 # Every setting comes from the environment: fly.toml [env] (WIRED_BIND,
 # WIRED_NO_DF, WIRED_CERT, WIRED_KEY, WIRED_ALLOWED_ORIGINS) and the deploy
 # workflow's --env (WIRED_PORT, WIRED_LOBBY_PORT, WIRED_PUBLIC_URL).
+# WIRED_QMUX_PORT (QMux over TCP) is unset, so no TCP listener opens;
+# fly.toml carries the commented TCP service that goes with it.
 # WIRED_BIND names fly-global-services, which the server looks up in
 # /etc/hosts itself: Fly routes UDP only to a socket bound to that
 # per-machine address. The certificate and key come from Fly secrets as

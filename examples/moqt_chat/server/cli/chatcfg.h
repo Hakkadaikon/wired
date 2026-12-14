@@ -13,7 +13,7 @@
  * the run; public_url points at cli's static buffer; goaway_uri points
  * at a static "" when neither the flag nor the env is set.
  * views: public_url=static, goaway_uri=caller, room_allow=caller,
- * allowed_origins=caller */
+ * allowed_origins=caller, qmux_ws_path=caller */
 typedef struct {
   wired_srvdriver_opt opt;         /* --port/--bind/--no-df (single-process) */
   wired_srvrun_obs    obs;         /* --qlog/--keylog/--cc/--cert/--key */
@@ -25,6 +25,8 @@ typedef struct {
   const char*         allowed_origins; /* WIRED_ALLOWED_ORIGINS, 0 unset */
   u64 lifetime_ms, alone_ms, empty_ms; /* --room-*; 0 = chatroom_init's */
   u16 lobby_port;                      /* 0 = no lobby */
+  u16 qmux_port;                       /* --qmux-port; 0 = no TCP side */
+  const char* qmux_ws_path;            /* --qmux-ws-path; "/" when unset */
   /* The canonical host:port raw-QUIC clients must name, from --public-url
    * in either spelling. Held by value. */
   wired_moquri_authority raw_authority;

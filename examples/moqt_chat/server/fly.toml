@@ -51,6 +51,20 @@ primary_region = "nrt"
   [[services.ports]]
     port = 4434
 
+# QMux over TCP (WIRED_QMUX_PORT, off by default). To turn it on, set
+# WIRED_QMUX_PORT = "4433" in [env] and uncomment this raw TCP service
+# (no handlers: the server terminates TLS itself). Left commented so a
+# deploy opens no public TCP port.
+# [[services]]
+#   protocol = "tcp"
+#   internal_port = 4433
+#   auto_stop_machines = "off"
+#   auto_start_machines = false
+#   min_machines_running = 1
+#
+#   [[services.ports]]
+#     port = 4433
+
 # Secrets hold base64 PEM; the cert workflow sets them.
 [[files]]
   guest_path = "/certs/fullchain.pem"
