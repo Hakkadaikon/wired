@@ -6,13 +6,14 @@
 
 /* 4.2: QMux starts with our QX_TRANSPORT_PARAMETERS, before any received
  * record reaches qxconn; over WebSocket PADDING may precede the peer's. */
-void qxsrv_qmux_begin(qxsrv* q, qxsrv_conn* c) {
+void qxsrv_qmux_launch(
+    qxsrv* q, qxsrv_conn* c, const qxtp* tp, const qxconn_ev* ev) {
   wired_obuf o;
   c->phase = QXSRV_QMUX;
   q->gen += 1 + (q->gen == 0xffffffffu); /* 0 never names a session */
   c->sess.gen = q->gen;
   c->gone     = !qxrec_rx_init(&c->rec, QXREC_MAX);
-  qxconn_init(&c->qx, 1, &q->local, q->ev, c, c->now_ms, q->tp_timeout_ms);
+  qxconn_init(&c->qx, 1, tp, ev, c, c->now_ms, q->tp_timeout_ms);
   if (c->ws) {
     qxconn_set_ws(&c->qx);
   }
@@ -21,12 +22,28 @@ void qxsrv_qmux_begin(qxsrv* q, qxsrv_conn* c) {
   qxsrv_ctl_end(c, &o);
 }
 
-/* As soon as TLS can send (right after the server Finished, as 0.5-RTT
- * data): QMux for a moqt-NNqx ALPN, the WebSocket upgrade for http/1.1
- * when served, else the connection ends (8.1). */
-static void qxsrv_route(qxsrv* q, qxsrv_conn* c) {
+void qxsrv_qmux_begin(qxsrv* q, qxsrv_conn* c) {
+  qxsrv_qmux_launch(q, c, &q->local, q->ev);
+}
+
+/* QMux for h3qx-02 (HTTP/3) or a moqt-NNqx ALPN. */
+static int qxsrv_route_qx(qxsrv* q, qxsrv_conn* c) {
+  if (qxsrv_routes_h3(c)) {
+    qxsrv_h3_begin(q, c);
+    return 1;
+  }
   if (qxsrv_routes_qmux(c)) {
     qxsrv_qmux_begin(q, c);
+    return 1;
+  }
+  return 0;
+}
+
+/* As soon as TLS can send (right after the server Finished, as 0.5-RTT
+ * data): QMux for an h3qx-02 or moqt-NNqx ALPN, the WebSocket upgrade
+ * for http/1.1 when served, else the connection ends (8.1). */
+static void qxsrv_route(qxsrv* q, qxsrv_conn* c) {
+  if (qxsrv_route_qx(q, c)) {
     return;
   }
   if (qxsrv_routes_ws(q, c)) {

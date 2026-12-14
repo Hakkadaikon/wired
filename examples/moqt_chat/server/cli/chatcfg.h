@@ -27,6 +27,7 @@ typedef struct {
   u16 lobby_port;                      /* 0 = no lobby */
   u16 qmux_port;                       /* --qmux-port; 0 = no TCP side */
   const char* qmux_ws_path;            /* --qmux-ws-path; "/" when unset */
+  int         qmux_h3;                 /* --qmux-h3; h3qx-02 on the TCP side */
   /* The canonical host:port raw-QUIC clients must name, from --public-url
    * in either spelling. Held by value. */
   wired_moquri_authority raw_authority;

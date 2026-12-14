@@ -58,6 +58,18 @@ void qxsrv_conn_step(qxsrv* q, qxsrv_conn* c, u64 now_ms);
  * QX_TRANSPORT_PARAMETERS first, draft-ietf-quic-qmux-02 4.2). */
 void qxsrv_qmux_begin(qxsrv* q, qxsrv_conn* c);
 
+/* qxsrv_qmux_begin with the given transport parameters and event table
+ * (the h3qx route differs in both). */
+void qxsrv_qmux_launch(
+    qxsrv* q, qxsrv_conn* c, const qxtp* tp, const qxconn_ev* ev);
+
+/* 1 when the slot's ALPN is h3qx-02 (HTTP/3 over QMux). */
+int qxsrv_routes_h3(const qxsrv_conn* c);
+
+/* Start HTTP/3 over QMux on the slot (qxsrv_h3.c): h3 transport
+ * parameters, the h3qx event table, an h3qx pool entry. */
+void qxsrv_h3_begin(qxsrv* q, qxsrv_conn* c);
+
 /* The Frames of one received record (or WebSocket message) into qxconn;
  * ctx is the slot. Returns qxconn_on_record's result. */
 int qxsrv_on_rec(void* ctx, wired_span frames);

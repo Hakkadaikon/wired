@@ -1,3 +1,4 @@
+#include "app/http3/h3qx/h3qx.h"
 #include "app/http3/server/qxsrv/qxsrv_impl.h"
 #include "common/bytes/util/lines.h"
 #include "tls/ext/stp/server_tp.h"
@@ -41,6 +42,14 @@ int qxsrv_routes_qmux(const qxsrv_conn* c) {
   return qxsrv_alpn_native(tlss_alpn(&c->tls), &native);
 }
 
+/* draft-kazuho-httpbis-http3-over-qmux-00 4.1: the exact draft id only;
+ * bare "h3qx" is never listed, so it ends in alert 120. */
+int qxsrv_routes_h3(const qxsrv_conn* c) {
+  return bytes_span_eq(
+      tlss_alpn(&c->tls),
+      wired_span_of((const u8*)H3QX_ALPN, sizeof H3QX_ALPN - 1));
+}
+
 static const char qxsrv_h11[] = "http/1.1";
 
 int qxsrv_routes_ws(const qxsrv* q, const qxsrv_conn* c) {
@@ -61,10 +70,17 @@ wired_span qxsrv_native(const qxsrv_conn* c) {
 
 static const char* qxsrv_or_empty(const char* s) { return s ? s : ""; }
 
+/* Bytes the composed list adds beyond opt->qmux_alpns: a separator and
+ * NUL per appended id. */
+static usz qxsrv_alpn_extra(const wired_srvrun_opt* opt) {
+  return (opt->qmux_h3 ? sizeof H3QX_ALPN : 0) +
+         (opt->qmux_ws_path ? sizeof qxsrv_h11 : 0);
+}
+
 int qxsrv_ws_fits(const wired_srvrun_opt* opt) {
-  return !opt->qmux_ws_path ||
-         wired_cstr_len(qxsrv_or_empty(opt->qmux_alpns)) + sizeof qxsrv_h11 <
-             QXSRV_ALPN_LIST;
+  return wired_cstr_len(qxsrv_or_empty(opt->qmux_alpns)) +
+             qxsrv_alpn_extra(opt) <
+         QXSRV_ALPN_LIST;
 }
 
 /* shortcut: moqt-NNqx ids past QXSRV_WS_ALPNS are not offered over
@@ -81,20 +97,45 @@ static usz qxsrv_natives(const char* p, wired_span* out) {
   return k;
 }
 
-void qxsrv_ws_conf(qxsrv* q, const wired_srvrun_opt* opt) {
-  const char* list = qxsrv_or_empty(opt->qmux_alpns);
-  usz         n    = wired_cstr_len(list);
-  q->tls.alpns     = opt->qmux_alpns;
-  q->ws_path       = opt->qmux_ws_path;
+/* Append tok (when on) to the space-separated list at dst[0..n). */
+static usz qxsrv_alpn_append(char* dst, usz n, const char* tok, int on) {
+  usz k = wired_cstr_len(tok);
+  if (!on) {
+    return n;
+  }
+  if (n) {
+    dst[n++] = ' ';
+  }
+  bytes_memcpy(dst + n, tok, k);
+  return n + k;
+}
+
+/* qmux_alpns plus h3qx-02 (qmux_h3) and http/1.1 (WebSocket), composed
+ * in q->alpn_list (qxsrv_ws_fits bounds it). */
+static void qxsrv_alpn_compose(qxsrv* q, const wired_srvrun_opt* opt) {
+  const char* list = opt->qmux_alpns;
+  usz         n    = 0;
+  if (list) {
+    n = wired_cstr_len(list);
+    bytes_memcpy(q->alpn_list, list, n);
+  }
+  n = qxsrv_alpn_append(q->alpn_list, n, H3QX_ALPN, opt->qmux_h3);
+  n = qxsrv_alpn_append(q->alpn_list, n, qxsrv_h11, q->ws_path != 0);
+  q->alpn_list[n] = 0;
+  q->tls.alpns    = q->alpn_list;
   if (!q->ws_path) {
     return;
   }
-  bytes_memcpy(q->alpn_list, list, n);
-  q->alpn_list[n] = ' ';
-  bytes_memcpy(q->alpn_list + n + 1, qxsrv_h11, sizeof qxsrv_h11);
-  q->tls.alpns       = q->alpn_list + (n == 0); /* no leading space */
   q->tls.alpn_absent = qxsrv_h11;
-  q->ws_n            = qxsrv_natives(list, q->ws_alpns);
+  q->ws_n            = qxsrv_natives(qxsrv_or_empty(list), q->ws_alpns);
+}
+
+void qxsrv_ws_conf(qxsrv* q, const wired_srvrun_opt* opt) {
+  q->tls.alpns = opt->qmux_alpns;
+  q->ws_path   = opt->qmux_ws_path;
+  if (opt->qmux_h3 || q->ws_path) {
+    qxsrv_alpn_compose(q, opt);
+  }
 }
 
 /* The MoQT-over-QMux parameters; max_idle_timeout is the value srvrun

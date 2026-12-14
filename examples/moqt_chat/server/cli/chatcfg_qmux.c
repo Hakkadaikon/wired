@@ -4,7 +4,9 @@
  *   --qmux-port <port>     env WIRED_QMUX_PORT when absent (the flag wins);
  *                          0 or neither set: no TCP listener
  *   --qmux-ws-path <path>  env WIRED_QMUX_WS_PATH; "/" when unset; only
- *                          with a QMux port */
+ *                          with a QMux port
+ *   --qmux-h3              adds h3qx-02 (HTTP/3 over QMux) to the TCP
+ *                          ALPN set; only with a QMux port */
 
 #include "moqt_chat/server/cli/chatcfg_impl.h"
 
@@ -59,8 +61,17 @@ const char* chatcfg_qmux_ws_path(int argc, char** argv) {
   return p;
 }
 
+/* --qmux-h3 (draft-kazuho-httpbis-http3-over-qmux-00): flag only. */
+static void chatcfg_qmux_h3(int argc, char** argv, chatcfg* cfg) {
+  cfg->qmux_h3 = wired_cliargs_flag(argc, argv, "--qmux-h3");
+  if (cfg->qmux_h3 && !cfg->qmux_port) {
+    wired_die("--qmux-h3 needs --qmux-port\n");
+  }
+}
+
 void chatcfg_qmux(int argc, char** argv, chatcfg* cfg) {
   cfg->qmux_port = chatcfg_qmux_port(argc, argv);
+  chatcfg_qmux_h3(argc, argv, cfg);
   if (chatcfg_qmux_orphan(chatcfg_qmux_ws_arg(argc, argv), cfg->qmux_port)) {
     wired_die("--qmux-ws-path (or WIRED_QMUX_WS_PATH) needs --qmux-port\n");
   }

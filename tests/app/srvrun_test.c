@@ -8658,7 +8658,7 @@ static void test_srvrun_polling_pto_tick(void) {
 static void test_srvrun_opt_zeroed_matches_plain_default(void) {
   wired_srvrun_opt opt = {0, 0, 0, 0, 0,   0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
                           0, 0, 0, 0, 0,   0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                          0, 0, 0, 0, {0}, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+                          0, 0, 0, 0, {0}, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
   CHECK(opt.busy_poll == 0);
   CHECK(opt.so_busy_poll_us == 0);
   CHECK(opt.so_prefer_busy_poll == 0);
@@ -8678,7 +8678,7 @@ static void test_srvrun_opt_zeroed_matches_plain_default(void) {
 static void test_srvrun_so_busy_poll_zero_still_binds(void) {
   wired_srvrun_opt opt = {0, 0, 0, 0, 0,   0, 0, 0, -1, 0, 0, -1, 0, 0, 0,
                           0, 0, 0, 0, 0,   0, 0, 0, 0,  0, 0, 0,  0, 0, 0,
-                          0, 0, 0, 0, {0}, 0, 0, 0, 0,  0, 0, 0,  0, 0};
+                          0, 0, 0, 0, {0}, 0, 0, 0, 0,  0, 0, 0,  0, 0, 0};
   i64              fd  = srvrun_listen(4492, &opt);
   CHECK(fd >= 0);
   wired_udp_close(fd);

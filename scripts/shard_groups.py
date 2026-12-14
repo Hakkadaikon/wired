@@ -98,6 +98,8 @@ COLOCATE = [
     # chatsrv_test.c stages live fragments on srvrun_test.c's and
     # srvrun_raw_test.c's sessions (sr_wtsend_fixture, srr_raw_live)
     ["chatsrv", "srvrun"],
+    # h3qx_test.c shares qxsrv_fixture.h's statics with the qxsrv tests
+    ["h3qx", "app/http3/server/qxsrv"],
     # x25519_mult_count is a static in tls core's x25519.c
     ["server", "tls/handshake/core/tls"],
     # p256_field_test uses `fe`, a TU-local typedef of ed25519_field.c

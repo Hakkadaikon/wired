@@ -16,6 +16,7 @@ void chatsrv_qmux_setup(chatsrv* v, wired_srvrun_opt* run, const chatcfg* cfg) {
   run->qmux_port    = cfg->qmux_port;
   run->qmux_alpns   = v->qmux_alpns;
   run->qmux_ws_path = cfg->qmux_ws_path;
+  run->qmux_h3      = cfg->qmux_h3;
   wired_snprintf(
       line, sizeof line, "moqt qmux: tcp port %u, ws path %s\n",
       (u32)cfg->qmux_port, cfg->qmux_ws_path);

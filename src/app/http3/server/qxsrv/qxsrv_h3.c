@@ -1,0 +1,147 @@
+#include "app/http3/core/h3/frame.h"
+#include "app/http3/h3qx/h3qx.h"
+#include "app/http3/server/qxsrv/qxsrv_impl.h"
+#include "app/qpack/qpackdyn/enc_stream.h"
+
+/* HTTP/3 over QMux (H3QX_ALPN): an h3qx-02 slot's qxconn events feed an
+ * h3qx connection instead of the MoQT session bridge (qxsrv_bridge.c).
+ * ctx is the slot. */
+
+/* h3qx connections at once. h3qx serves the wired_http_handler's
+ * endpoints, not the MoQT data path; 8 matches a browser's usual
+ * per-host connection limit. One h3qx is ~128 KiB (sizeof 131096), so
+ * the pool stays near 1 MiB of BSS beside qxsrv's ~36 MiB (its 40 MiB
+ * budget holds). */
+#define QXSRV_H3_CONNS 8
+
+/** One pooled h3qx connection and the slot (at a generation) it serves.
+ * views: owner=static */
+typedef struct {
+  qxsrv_conn* owner; /**< 0 = free; stale once its gen moved on */
+  u32         gen;   /**< owner->sess.gen when claimed */
+  h3qx        h;
+} qxsrv_h3_slot;
+
+static qxsrv_h3_slot qxsrv_h3_pool[QXSRV_H3_CONNS];
+
+static int qxsrv_h3_mine(const qxsrv_h3_slot* e, const qxsrv_conn* c) {
+  return e->owner == c && e->gen == c->sess.gen;
+}
+
+static qxsrv_h3_slot* qxsrv_h3_of(qxsrv_conn* c) {
+  for (usz i = 0; i < QXSRV_H3_CONNS; i++) {
+    if (qxsrv_h3_mine(&qxsrv_h3_pool[i], c)) {
+      return &qxsrv_h3_pool[i];
+    }
+  }
+  return 0;
+}
+
+/* Free, or left behind by a dropped slot whose generation moved on. */
+static int qxsrv_h3_stale(const qxsrv_h3_slot* e) {
+  return !e->owner || e->owner->sess.gen != e->gen;
+}
+
+static qxsrv_h3_slot* qxsrv_h3_claim(qxsrv_conn* c) {
+  for (usz i = 0; i < QXSRV_H3_CONNS; i++) {
+    if (qxsrv_h3_stale(&qxsrv_h3_pool[i])) {
+      qxsrv_h3_pool[i].owner = c;
+      qxsrv_h3_pool[i].gen   = c->sess.gen;
+      return &qxsrv_h3_pool[i];
+    }
+  }
+  return 0;
+}
+
+/* The peer's transport parameters arrived: open the HTTP/3 control and
+ * QPACK streams (RFC 9114 6.2.1). */
+static void qxsrv_h3_ready(void* ctx) {
+  qxsrv_conn*    c = ctx;
+  qxsrv_h3_slot* e = qxsrv_h3_of(c);
+  wired_obuf     o;
+  if (!e) {
+    return;
+  }
+  o = qxsrv_pt(c);
+  if (!h3qx_start(&e->h, &c->qx, 0, &o)) {
+    c->gone = 1;
+  }
+  qxsrv_pt_end(c, &o);
+}
+
+static void qxsrv_h3_stream(void* ctx, u64 sid, wired_span d, int fin) {
+  qxsrv_conn*    c = ctx;
+  qxsrv_h3_slot* e = qxsrv_h3_of(c);
+  wired_obuf     o;
+  if (!e) {
+    return;
+  }
+  o = qxsrv_pt(c);
+  h3qx_on_stream(&e->h, &c->qx, sid, d, fin, &o);
+  qxsrv_pt_end(c, &o);
+}
+
+static void qxsrv_h3_reset(void* ctx, u64 sid, u64 code) {
+  qxsrv_conn*    c = ctx;
+  qxsrv_h3_slot* e = qxsrv_h3_of(c);
+  wired_obuf     o;
+  (void)code;
+  if (!e) {
+    return;
+  }
+  o = qxsrv_pt(c);
+  h3qx_abort(&e->h, &c->qx, sid, &o);
+  qxsrv_pt_end(c, &o);
+}
+
+static void qxsrv_h3_stop(void* ctx, u64 sid, u64 code) {
+  (void)ctx, (void)sid, (void)code;
+}
+
+static void qxsrv_h3_dgram(void* ctx, wired_span d) { (void)ctx, (void)d; }
+
+static void qxsrv_h3_close(void* ctx, int cause, u64 code, wired_span r) {
+  qxsrv_h3_slot* e = qxsrv_h3_of(ctx);
+  (void)cause, (void)code, (void)r;
+  if (e) {
+    e->owner = 0;
+  }
+}
+
+static const qxconn_ev qxsrv_h3_ev = {
+    qxsrv_h3_stream, qxsrv_h3_reset, qxsrv_h3_stop,
+    qxsrv_h3_dgram,  qxsrv_h3_ready, qxsrv_h3_close,
+};
+
+/* The h3qx transport parameters: the MoQT ones (idle timeout, connection
+ * data, record size) with HTTP/3's stream shape -- the client's control
+ * + QPACK encoder + decoder uni streams (RFC 9114 6.2), request streams
+ * bounded by the h3qx slots, each request stream by its buffer, and the
+ * encoder stream by the decoder's reassembly window. */
+static qxtp qxsrv_h3_tp(const qxtp* base) {
+  qxtp tp                                = *base;
+  tp.initial_max_streams_uni             = H3QX_UNIS + H3QX_UNIS_EXTRA;
+  tp.initial_max_streams_bidi            = H3QX_REQS;
+  tp.initial_max_stream_data_bidi_remote = H3QX_REQ_BUF;
+  tp.initial_max_stream_data_bidi_local  = H3QX_REQ_BUF;
+  tp.initial_max_stream_data_uni         = QDYN_ENCRX_CAP;
+  tp.max_datagram_frame_size             = 0; /* no HTTP/3 datagrams yet */
+  return tp;
+}
+
+void qxsrv_h3_begin(qxsrv* q, qxsrv_conn* c) {
+  qxtp           tp = qxsrv_h3_tp(&q->local);
+  qxsrv_h3_slot* e;
+  qxsrv_qmux_launch(q, c, &tp, &qxsrv_h3_ev);
+  e = qxsrv_h3_claim(c);
+  if (!e) {
+    /* no free h3qx: refuse so the client can retry later rather than
+     * hang (H3_REQUEST_REJECTED); grow QXSRV_H3_CONNS if h3qx ever
+     * serves that many at once */
+    wired_obuf o = qxsrv_pt(c);
+    qxconn_close(&c->qx, H3_REQUEST_REJECTED, wired_span_of(0, 0), &o);
+    qxsrv_pt_end(c, &o);
+    return;
+  }
+  h3qx_init(&e->h, q->cfg->http, q->cfg->ctx);
+}

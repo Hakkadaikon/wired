@@ -29,6 +29,8 @@ static wired_srvboot_id qxsrvt_id = {.scid = qxsrvt_scid, .scid_len = 6};
 static wired_span qxsrvt_chain[2];
 /* qmux_ws_path of the next qxsrvt_start (WebSocket tests set it). */
 static const char* qxsrvt_ws_path;
+/* qmux_h3 of the next qxsrvt_start (h3qx tests set it). */
+static int qxsrvt_h3;
 
 static void qxsrvt_stop(void) {
   qxsrv* q = qxsrv_active();
@@ -49,7 +51,8 @@ static qxsrv* qxsrvt_start_hs(u16 pending_max, u32 hs_ms) {
       .qmux_pending_max   = pending_max,
       .qmux_hs_timeout_ms = hs_ms,
       .qmux_alpns         = "moqt-22qx",
-      .qmux_ws_path       = qxsrvt_ws_path};
+      .qmux_ws_path       = qxsrvt_ws_path,
+      .qmux_h3            = qxsrvt_h3};
   qxsrvt_cfg = (srvrun_cfg){
       .fd = -1, .id = &qxsrvt_id, .env = &g_srvrun_env, .core_id = -1};
   qxsrvt_chain[0] =
@@ -209,8 +212,14 @@ typedef struct {
 
 static qxsrvt_client qxsrvt_cl;
 
+/* Per-test tap on every client on_stream delivery (0 = none). */
+static void (*qxsrvt_cl_stream_hook)(u64 sid, wired_span d, int fin);
+
 static void qxsrvt_cl_stream(void* ctx, u64 sid, wired_span d, int fin) {
   (void)ctx;
+  if (qxsrvt_cl_stream_hook) {
+    qxsrvt_cl_stream_hook(sid, d, fin);
+  }
   qxsrvt_cl.last_sid = sid;
   if (qxsrvt_cl.got_n + d.n <= QXSRVT_GOT_MAX) {
     bytes_memcpy(qxsrvt_cl.got + qxsrvt_cl.got_n, d.p, d.n);
@@ -381,6 +390,15 @@ static void qxsrvt_rounds(qxsrv* q, u64 now, usz rd, int n) {
 static const u8 qxsrvt_alpn[] = {9,   'm', 'o', 'q', 't',
                                  '-', '2', '2', 'q', 'x'};
 
+/* The client's ALPN protocol list (length-prefixed ids); .n == 0 offers
+ * the default moqt-22qx. h3qx tests override it per test. */
+static wired_span qxsrvt_cl_alpn;
+
+static wired_span qxsrvt_cl_alpn_pick(void) {
+  return qxsrvt_cl_alpn.n ? qxsrvt_cl_alpn
+                          : wired_span_of(qxsrvt_alpn, sizeof qxsrvt_alpn);
+}
+
 /* A fresh client connected to QXSRVT_PORT with its ClientHello queued;
  * its qxconn uses q's parameters. */
 static int qxsrvt_cl_new(qxsrv* q, u64 now, int no_tp) {
@@ -398,7 +416,7 @@ static int qxsrvt_cl_new(qxsrv* q, u64 now, int no_tp) {
              &qxsrvt_cl.tls,
              &(tlsc_cfg){
                  &tlss_fixture_cs, wired_span_of((const u8*)"example.com", 11),
-                 QXSRVT_NOW, wired_span_of(qxsrvt_alpn, sizeof qxsrvt_alpn)},
+                 QXSRVT_NOW, qxsrvt_cl_alpn_pick()},
              &qxsrvt_cl.ob);
 }
 

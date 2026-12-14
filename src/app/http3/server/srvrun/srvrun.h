@@ -570,6 +570,12 @@ typedef struct {
    * wt_on_session is 0, and wt_origin_check (when set) gets the
    * normalized Origin. */
   const char* qmux_ws_path;
+  /** draft-kazuho-httpbis-http3-over-qmux-00: 1 adds h3qx-02 (HTTP/3
+   * over QMux; the id is self-defined for draft-ietf-quic-qmux-02) to
+   * the TCP ALPN set. Such a connection serves HTTP/3 requests through
+   * this run's wired_srvrun_handler.http; without that handler every
+   * request is answered 501. Only meaningful with qmux_port. */
+  int qmux_h3;
 } wired_srvrun_opt;
 
 /** Same as wired_server_run, plus opt-in polling-driver behavior. `opt` must

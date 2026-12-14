@@ -1,0 +1,61 @@
+#ifndef APP_HTTP3_H3QX_H3QX_IMPL_H
+#define APP_HTTP3_H3QX_H3QX_IMPL_H
+
+/* Internal to h3qx (h3qx.c + h3qx_req.c). */
+
+#include "app/http3/core/h3/frame.h"
+#include "app/http3/core/h3conn/establish.h"
+#include "app/http3/core/h3settings/control_settings.h"
+#include "app/http3/h3qx/h3qx.h"
+#include "app/http3/server/h3srv/control.h"
+#include "app/http3/server/h3srv/peer.h"
+#include "app/http3/server/h3srv/respond.h"
+#include "app/qpack/qpack/error.h"
+#include "common/bytes/util/bytes.h"
+
+/* The empty CONNECTION_CLOSE reason every h3qx close carries. */
+static inline wired_span h3qx_none(void) { return wired_span_of(0, 0); }
+
+/* Buffer control-stream bytes; callers cap d to the free space. */
+static inline void h3qx_ctrl_take(h3qx* h, wired_span d) {
+  bytes_memcpy(h->ctrl + h->ctrl_n, d.p, d.n);
+  h->ctrl_n += d.n;
+}
+
+/* Slide the parsed front off the control buffer, keeping the tail. */
+static inline void h3qx_ctrl_drop(h3qx* h, usz used) {
+  bytes_move_down(h->ctrl, h->ctrl + used, h->ctrl_n - used);
+  h->ctrl_n -= used;
+}
+
+/* Post-SETTINGS control-stream bytes: frame heads are parsed (a
+ * disallowed type is H3_FRAME_UNEXPECTED), ignorable payloads skipped
+ * unbuffered (h3qx_ctrl_skip.c). Returns 0 once closed. */
+int h3qx_ctrl_feed(h3qx* h, qxconn* c, wired_span d, wired_obuf* out);
+
+/* Data (and FIN) on request stream sid; answers at FIN (h3qx_req.c). */
+void h3qx_request(
+    h3qx* h, qxconn* c, u64 sid, wired_span d, int fin, wired_obuf* out);
+
+/* Write the owed QPACK decoder-stream bytes -- Section Acknowledgments
+ * and an Insert Count Increment (RFC 9204 4.4) -- onto our decoder
+ * stream (h3qx.c). */
+void h3qx_dec_flush(h3qx* h, qxconn* c, wired_obuf* out);
+
+/* Data (and FIN) on client uni stream sid: classify by its first data,
+ * feed the control and QPACK streams (h3qx_uni.c). */
+void h3qx_uni(
+    h3qx* h, qxconn* c, u64 sid, wired_span d, int fin, wired_obuf* out);
+
+/* The peer reset uni stream sid: recycle its slot, or close when it was
+ * a critical stream (h3qx_uni.c). */
+void h3qx_uni_reset(h3qx* h, qxconn* c, u64 sid, wired_obuf* out);
+
+/* The first data on a new peer control stream (h3qx_ctrl.c). */
+void h3qx_ctrl_new(
+    h3qx* h, qxconn* c, u64 sid, wired_span d, int fin, wired_obuf* out);
+
+/* Later data (and FIN) on the known control stream (h3qx_ctrl.c). */
+void h3qx_ctrl_data(h3qx* h, qxconn* c, wired_span d, int fin, wired_obuf* out);
+
+#endif
