@@ -12,26 +12,35 @@
 - `[~]`: 間接的に確認(専用のテストはなく、evidence 行で確かめ方を説明)
 - `[ ]`: まだどのテストでも確認していない
 
-**カバレッジ: テスト済み 0/20、間接 10、未テスト 10。**
+**カバレッジ: テスト済み 4/20、間接 6、未テスト 10。**
 
 ## §1, §2 構成とトランスポートの選択
 
-- [~] MQQX-001 (§1) SDK は、ネイティブの QUIC の代わりに QMux(TCP 上の TLS 1.3)の上で MoQT のセッションを動かさなければならない。
-  - evidence: `tests/app/qxsrv_moq_test.c` の `test_qxsrv_moq_setup_roundtrip` で、wired_moqraw_io のハブが moqt-22qx の QMux 接続で SETUP をやり取りし、セッションが確立することを確かめています。相手は自前の tlsc と qxconn のクライアントで、第三者の実装との突き合わせ(Task 21-23)はまだです。
-- [~] MQQX-002 (§2.1) MoQT の層は、間に HTTP の層を挟まず、QMux のストリームとデータグラムの操作の上に直接載らなければならない。
-  - evidence: `tests/app/qxsrv_moq_test.c` の `test_qxsrv_wt_dispatch_owned` と `test_qxsrv_wt_routed_ops` で、wired_server_wt_* の呼び出しが qxconn のストリームとデータグラムになってクライアントに届くことを確かめています(qxsrv_wt.c)。第三者の実装との突き合わせはまだです。
+- [x] MQQX-001 (§1) SDK は、ネイティブの QUIC の代わりに QMux(TCP 上の TLS 1.3)の上で MoQT のセッションを動かさなければならない。
+  - test: `tests/app/qxsrv_moq_test.c` — `test_qxsrv_moq_setup_roundtrip`
+  - test: `tests/app/qxsrv_moqgo_test.c` — `test_moqgo_qmux_setup_replay`, `test_moqgo_qmux_subscribe_replay`
+  - interop: moq-go の interop-client(フォーク wired-qmux 72a2519、MoQT draft-22)が TCP 上の TLS 1.3 の QMux で wired_moqt_ ハブと SETUP を終え、setup-only と subscribe-error のシナリオを TAP の ok で完走しました(`tasks/qmux-peer/logs_moqgo_2026-12-14/`、2026-12-14)。
+- [x] MQQX-002 (§2.1) MoQT の層は、間に HTTP の層を挟まず、QMux のストリームとデータグラムの操作の上に直接載らなければならない。
+  - test: `tests/app/qxsrv_moq_test.c` — `test_qxsrv_wt_dispatch_owned`, `test_qxsrv_wt_routed_ops`
+  - test: `tests/app/qxsrv_moqgo_test.c` — `test_moqgo_qmux_subscribe_replay`
+  - interop: ハブの制御ストリーム、SETUP、SUBSCRIBE への REQUEST_ERROR が、HTTP の層を挟まず QMux のストリームとして moq-go の interop-client に届きました(`tasks/qmux-peer/logs_moqgo_2026-12-14/`、2026-12-14)。
 - [ ] MQQX-003 (§2.2) クライアントは、Auto、QUIC のみ、QMux のみのモードを持つトランスポートの選択を実装しなければならない。Auto では QUIC を先に試し、失敗したとき、または短い遅延のあとに QMux へ切り替えなければならない。
 - [ ] MQQX-004 (§2.2.1) モードが Auto の場合、クライアントは QUIC の試行から短い遅延をおいて QMux の試行を始め、先に MoQT のセットアップを終えた接続を使い、もう一方を閉じてもよい。
 
 ## §3 接続の確立とトランスポートパラメーター
 
-- [~] MQQX-005 (§3.1) MoQT の ALPN の QMux 接続が確立したとき、エンドポイントは QX_TRANSPORT_PARAMETERS を交換し、そのあと draft-22 §6.3 のセットアップを 1 組の単方向の制御ストリームで行わなければならない。
-  - evidence: `tests/app/qxsrv_moq_test.c` の `test_qxsrv_moq_setup_roundtrip` で、ハブの SETUP(型 0x2F00、先頭 `AF 00`)がサーバーの開いた単方向ストリームで届き、クライアントの単方向の制御ストリームの SETUP でセッションが確立することを確かめています。第三者の実装との突き合わせはまだです。
+- [x] MQQX-005 (§3.1) MoQT の ALPN の QMux 接続が確立したとき、エンドポイントは QX_TRANSPORT_PARAMETERS を交換し、そのあと draft-22 §6.3 のセットアップを 1 組の単方向の制御ストリームで行わなければならない。
+  - test: `tests/app/qxsrv_moq_test.c` — `test_qxsrv_moq_setup_roundtrip`
+  - test: `tests/app/qxsrv_moqgo_test.c` — `test_moqgo_qmux_setup_replay`
+  - test: `tests/app/qxsrv_browser_test.c` — `test_moqqmux_browser_ws_replay`
+  - interop: moq-go の interop-client(TLS/TCP、ALPN moqt-22qx)も、ヘッドレス Chrome 上の @moq/qmux 0.4.0(WebSocket、サブプロトコル qmux-02.moqt-22)も、QX_TRANSPORT_PARAMETERS の交換のあと単方向の制御ストリームの SETUP でセッションを確立しました(`tasks/qmux-peer/logs_moqgo_2026-12-14/`、`tasks/qmux-peer/logs_browser_2026-12-14/`、2026-12-14)。
 - [ ] MQQX-006 (§3.2) MoQT を QMux 上の WebTransport で動かす場合、エンドポイントは MoQT の版を WT-Available-Protocols で決めなければならない。
 - [~] MQQX-007 (§3.2) サーバーは、MoQT のセッションのトランスポートを、ALPN ではなく受け付けたリスナー(UDP か TCP か)から知らなければならない。
   - evidence: `tests/app/qxsrv_moq_test.c` の `test_qxsrv_wt_dispatch_owned` で、TCP のリスナーで受け付けたセッションへの呼び出しが QMux の経路に回ることを確かめています。振り分けはセッションが qxsrv のスロットにあるかどうかで決まり(qxsrv_wt_owns)、ALPN は見ません。
-- [~] MQQX-008 (§3.3) 設定で上書きしない場合、QMux 上の MoQT のエンドポイントは表 1 の値と、QUIC でハブが使うストリームごとの値と同じで 262144 以上の initial_max_stream_data_uni を広告するべきである。
-  - evidence: `tests/app/qxsrv_route_test.c` の `test_qxsrv_server_tp_values` で、サーバーが広告するトランスポートパラメーター(initial_max_data 1048576、各ストリーム 262144、ストリーム数 100)を確かめています。第三者の実装との突き合わせはまだです。
+- [x] MQQX-008 (§3.3) 設定で上書きしない場合、QMux 上の MoQT のエンドポイントは表 1 の値と、QUIC でハブが使うストリームごとの値と同じで 262144 以上の initial_max_stream_data_uni を広告するべきである。
+  - test: `tests/app/qxsrv_route_test.c` — `test_qxsrv_server_tp_values`
+  - test: `tests/app/qxsrv_moqgo_test.c` — `test_moqgo_qmux_setup_replay`
+  - interop: サーバーの広告(initial_max_data 1048576、各ストリーム 262144、ストリーム数 100)はピン留めしたバイト列に含まれ、moq-go の interop-client はそれを受け入れてセッションを進めました(`tasks/qmux-peer/logs_moqgo_2026-12-14/`、2026-12-14)。
 
 ## §4 ストリームの対応と流量制御
 

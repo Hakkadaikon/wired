@@ -28,7 +28,9 @@
 - [x] QXWS-004 (§3.1) サーバーは、クライアントが優先度の高い順に提示したトークンから多くても 1 つを選び、それをそのまま返さなければならない。
   - test: `tests/app/wshs_test.c` — `test_wshs_pick_token`, `test_wshs_101_single_protocol_no_extensions`
   - test: `tests/app/qxsrv_qmuxgo_ws_test.c` — `test_qmuxgo_ws_upgrade_replay`
+  - test: `tests/app/qxsrv_browser_test.c` — `test_moqqmux_browser_ws_replay`
   - interop: qmux-go(wired-local 1b81c9d、quic-go v0.66.0)を gorilla/websocket v1.5.3 で動かし、101 はクライアントの提示したトークンをそのまま 1 つだけ返し、gorilla はその一致を確かめて受け入れました(`tasks/qmux-peer/logs_ws_2026-12-14/`、2026-12-14)。
+  - interop: ヘッドレス Chrome 155 の @moq/qmux 0.4.0 が qmux-02.moqt-22 と素の Version のトークンを提示し、サーバーは qmux-02.moqt-22 を 1 つだけ返し、ページは protocol=moqt-22 を報告しました(`tasks/qmux-peer/logs_browser_2026-12-14/`、2026-12-14)。
   - note: 単独の Version のトークンはアプリケーションを決めないので、この SDK は登録したアプリケーションが 1 つのときだけ選びます。
 - [~] QXWS-005 (§3.1) 提示されたトークンのどれにも対応しない場合、サーバーはハンドシェイクを失敗させなければならない。
   - evidence: `tests/app/qxsrv_ws_test.c` の `test_qxsrv_ws_no_protocol_400` で、対応するトークンがないと 400 を返してアップグレードしないことを確かめています。
@@ -44,7 +46,9 @@
 - [x] QXWS-008 (§4) サーバーは、最初に送る PADDING 以外の QMux フレームを QX_TRANSPORT_PARAMETERS にしなければならない。
   - test: `tests/app/qxsrv_ws_test.c` — `test_qxsrv_ws_upgrade_and_qmux`
   - test: `tests/app/qxsrv_qmuxgo_ws_test.c` — `test_qmuxgo_ws_tp_message_replay`
+  - test: `tests/app/qxsrv_browser_test.c` — `test_moqqmux_browser_ws_replay`
   - interop: qmux-go(wired-local 1b81c9d、quic-go v0.66.0)を gorilla/websocket v1.5.3 で動かし、101 のあとのサーバーの最初のメッセージは QX_TRANSPORT_PARAMETERS で、qmux-go はそれを受け入れて接続を開きました(`tasks/qmux-peer/logs_ws_2026-12-14/`、2026-12-14)。
+  - interop: ヘッドレス Chrome 155 の @moq/qmux 0.4.0 でも、Session.ready はサーバーの QX_TRANSPORT_PARAMETERS を受けて解決し、セッションが開きました(`tasks/qmux-peer/logs_browser_2026-12-14/`、2026-12-14)。
 - [~] QXWS-009 (§4) Record 層のある QMux の版では、サーバーは、相手が通知した max_record_size を超えるバイナリメッセージを送ってはならない。
   - evidence: qxconn は相手の max_record_size を超えないレコードを作り、qxsrv はレコード 1 つを 1 メッセージにします。`tests/app/qxsrv_ws_test.c` の `test_qxsrv_ws_upgrade_and_qmux` で、40000 バイトの送信が 16382 バイト以下の複数のメッセージに分かれて届くことを確かめています。
 

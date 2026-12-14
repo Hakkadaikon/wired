@@ -1410,6 +1410,8 @@
 #include "app/qxsrv_ws_test.c"
 #include "app/qxsrv_qmuxgo_test.c"
 #include "app/qxsrv_qmuxgo_ws_test.c"
+#include "app/qxsrv_moqgo_test.c"
+#include "app/qxsrv_browser_test.c"
 #include "app/srvrun_token_test.c"
 #include "app/srvrun_close_test.c"
 #include "app/srvrun_raw_test.c"
@@ -1990,6 +1992,8 @@ int main(void) {
   test_qxsrv_ws();
   test_qxsrv_qmuxgo();
   test_qxsrv_qmuxgo_ws();
+  test_qxsrv_moqgo();
+  test_qxsrv_browser();
   test_srvrun_token();
   test_srvrun_close();
   test_srvrun_raw();
