@@ -98,7 +98,11 @@ import {
 	sstsAlgorithmsOf,
 	utf8ToBytes,
 } from "./moqtWire";
-import { requireConnected, SendFailedError } from "./sendErrors";
+import {
+	NotConnectedError,
+	requireConnected,
+	SendFailedError,
+} from "./sendErrors";
 
 // Message type IDs used on the wire here (9, Table 5).
 const MSG_TYPE_PUBLISH = 0x1dn;
@@ -765,6 +769,22 @@ export class MoqtChatClient {
 	// was pending) stops at its next step instead of opening a ghost session.
 	#gen = 0;
 	#signed = false;
+	// Set while this session's chat track is not yet claimed (a transport
+	// switch's connect publishes nothing; the adopt PUBLISHes later):
+	// outgoing uni streams wait on it, or their Objects land on a track the
+	// hub has not attached subscribers to and are relayed to nobody
+	// (finding 6). Only an ACCEPTED publishChat resolves it; a refused one,
+	// close() and the session dying REJECT it (NotConnectedError), so a held
+	// send fails deterministically into the UI's Retry instead of riding a
+	// session whose track was never claimed (racing its close).
+	#chatClaimed: Promise<void> | undefined;
+	#chatClaimDone: ((err?: Error) => void) | undefined;
+
+	#releaseChatGate(err?: Error): void {
+		this.#chatClaimDone?.(err);
+		this.#chatClaimDone = undefined;
+		this.#chatClaimed = undefined;
+	}
 
 	#alive(gen: number): void {
 		if (gen !== this.#gen) throw new Error("closed");
@@ -819,6 +839,15 @@ export class MoqtChatClient {
 		const gen = ++this.#gen;
 		this.#leave.abort();
 		this.#leave = new AbortController();
+		this.#releaseChatGate(new NotConnectedError()); // a previous gate's holds
+		if (!publish) {
+			this.#chatClaimed = new Promise((resolve, reject) => {
+				this.#chatClaimDone = (err) => (err ? reject(err) : resolve());
+			});
+			// A rejected gate nobody holds a send on must not be an unhandled
+			// rejection; each held send still sees the rejection itself.
+			this.#chatClaimed.catch(() => {});
+		}
 		const { url, token } = this.#session
 			? await this.#session(server)
 			: { url: server, token: undefined };
@@ -914,6 +943,8 @@ export class MoqtChatClient {
 				this.#wt = undefined;
 				closeQuietly(wt);
 			}
+			// a held send fails instead of hanging
+			this.#releaseChatGate(new NotConnectedError());
 			throw err;
 		}
 	}
@@ -940,9 +971,18 @@ export class MoqtChatClient {
 	}
 
 	/** PUBLISHes this client's own chat track (connect does, unless told
-	 * not to). */
+	 * not to). Accepted, it releases the sends held since a publish-less
+	 * connect; refused, it rejects them (the track was never claimed). */
 	publishChat(): Promise<boolean> {
-		return this.publishTrack(utf8ToBytes(this.#localId), this.#localTrackAlias);
+		const p = this.publishTrack(
+			utf8ToBytes(this.#localId),
+			this.#localTrackAlias,
+		);
+		// #request never rejects, but a leak would hang sends.
+		const done = (ok: unknown) =>
+			this.#releaseChatGate(ok === true ? undefined : new NotConnectedError());
+		void p.then(done, done);
+		return p;
 	}
 
 	get localId(): string {
@@ -1180,6 +1220,7 @@ export class MoqtChatClient {
 		parts: Uint8Array[],
 		onPart: (i: number) => void,
 	): Promise<void> {
+		await this.#chatClaimed; // held until the chat track is claimed
 		const wt = requireConnected(this.#wt);
 		const stream = await wt.createUnidirectionalStream();
 		const writer = stream.getWriter();
@@ -1199,6 +1240,7 @@ export class MoqtChatClient {
 
 	close(): void {
 		this.#gen++;
+		this.#releaseChatGate(new NotConnectedError());
 		this.#leave.abort(); // a connect still racing transports stops
 		const wt = this.#wt;
 		if (!wt) return; // already down -- its "disconnected" was reported once
@@ -1213,6 +1255,7 @@ export class MoqtChatClient {
 	#onClosed(wt: MoqtTransport): void {
 		if (this.#wt !== wt) return;
 		this.#wt = undefined;
+		this.#releaseChatGate(new NotConnectedError());
 		this.#callbacks.onStatusChange("disconnected");
 	}
 

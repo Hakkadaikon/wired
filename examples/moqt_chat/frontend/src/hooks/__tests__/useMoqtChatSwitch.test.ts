@@ -2,27 +2,35 @@
 // (lib/transportSwitch.ts): a GOAWAY naming the other transport, and the
 // session moving onto the new client. Its own file: useMoqtChat.test.ts is
 // at its Halstead cap.
+import { finalizeEvent, getPublicKey } from "nostr-tools/pure";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { HUB_SETUP_TIMEOUT_MS, type MoqtChatClient } from "@/lib/moqtClient";
+import { activeRoom } from "@/lib/roomLink";
 import { useMoqtChatStore } from "@/stores/moqtChatStore";
 import { useNotificationsStore } from "@/stores/notificationsStore";
 import {
+	closeMoqNostr,
 	deferGoaway,
 	handleGoaway,
 	handleRoomNamespace,
+	openMoqNostr,
 	type SwitchCtx,
 	screenChunkSink,
 	screenFrameSink,
+	sendChatMessage,
 	switchSession,
 } from "../useMoqtChat";
 
 afterEach(() => {
+	closeMoqNostr();
 	useNotificationsStore.setState({ notifications: [], toasts: [] });
 	useMoqtChatStore.setState({
 		transportSwitching: false,
 		activeTransport: undefined,
 		nostrPubkey: null,
 		roomClosed: null,
+		messages: [],
+		transportMode: "auto",
 	});
 	vi.useRealTimers();
 });
@@ -57,9 +65,33 @@ describe("handleGoaway to the other transport", () => {
 			kind: "webtransport",
 			to,
 		});
-		expect(reconnect).toHaveBeenCalledExactlyOnceWith("https://h2/");
+		expect(reconnect).toHaveBeenCalledExactlyOnceWith("https://h2/", "quic");
 		expect(to).not.toHaveBeenCalled();
 	});
+
+	// The selector governs the seamless switch too: a pinned selector never
+	// moves the live call silently -- a notice, and the stored-mode rejoin.
+	it.each([
+		["quic", "webtransport", "wss://h2/", "WebTransport"],
+		["qmux", "qmux-ws", "https://h2/", "QMux over WebSocket"],
+	] as const)(
+		"a pinned selector %s refuses the %s switch: notice + plain rejoin",
+		(selector, kind, uri, keptName) => {
+			useMoqtChatStore.setState({ transportMode: selector });
+			const reconnect = vi.fn();
+			const to = vi.fn();
+			handleGoaway({ url: "https://h/" }, uri, reconnect, () => {}, {
+				kind,
+				to,
+			});
+			expect(to).not.toHaveBeenCalled();
+			expect(reconnect).toHaveBeenCalledExactlyOnceWith(
+				"https://h2/",
+				undefined, // the rejoin keeps the stored mode
+			);
+			expect(texts()[0]).toContain(`Staying on ${keptName}`);
+		},
+	);
 });
 
 function fakeClient(
@@ -84,6 +116,7 @@ function fakeClient(
 		publishNostrTracks: vi.fn(async () => true),
 		announce: vi.fn(async () => {}),
 		sendNickname: vi.fn(async () => {}),
+		sendNostrEvent: vi.fn(async () => {}),
 	};
 }
 
@@ -343,6 +376,43 @@ describe("switchSession with a key", () => {
 		]);
 		expect(ctx.client.current).toBe(next);
 		expect(texts()).toEqual(["Switched to QMux over WebSocket"]);
+	});
+
+	// Gate B's residual (s40 runs 1/4): a chat write still unacknowledged on
+	// the old session dies with its close; the adopt re-sends recent chat on
+	// the new session, and every page drops the repeat by event id.
+	it("re-sends a chat event published just before the switch on the new session", async () => {
+		const { ctx, old, next } = logged();
+		openMoqNostr(
+			() => ctx.client.current as unknown as MoqtChatClient,
+			useMoqtChatStore.getState(),
+		);
+		const sk = new Uint8Array(32).fill(7);
+		const ev = finalizeEvent(
+			{
+				kind: 1311,
+				created_at: Math.floor(Date.now() / 1000),
+				tags: [["a", activeRoom.space]],
+				content: "last",
+			},
+			sk,
+		);
+		useMoqtChatStore.setState({ nostrPubkey: getPublicKey(sk) });
+		await sendChatMessage(
+			ctx.client.current,
+			useMoqtChatStore.getState(),
+			"user1",
+			"last",
+			[],
+			undefined,
+			async () => ev,
+		);
+		expect(old.sendNostrEvent).toHaveBeenCalledOnce(); // rode the old session
+		expect(await switchSession(ctx, "qmux")).toBe(true);
+		expect(next.sendNostrEvent).toHaveBeenCalledWith(
+			JSON.stringify(ev),
+			"chat",
+		);
 	});
 
 	// The old session's own join decides, not the sign-in state now.

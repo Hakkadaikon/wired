@@ -181,6 +181,14 @@ function swapIn<C extends SwitchClient>(
 	return { ok: false, reason: "superseded" };
 }
 
+/** The transport a GOAWAY URI's scheme names, for the plain rejoin when no
+ * seamless switch is possible: wss:// QMux over WebSocket, https://
+ * WebTransport, anything else no opinion (the stored mode). */
+export function schemeTransport(uri: string): TransportMode | undefined {
+	if (uri.startsWith("wss:")) return "qmux";
+	return uri.startsWith("https:") ? "quic" : undefined;
+}
+
 /** The transport a GOAWAY's New Session URI names, when it is not the
  * session's own: wss:// means QMux over WebSocket, https:// WebTransport.
  * Undefined keeps today's rejoin. */

@@ -51,6 +51,12 @@ export const VOICE_DATAGRAM_MAX_AGE_MS = 100;
 // Frames remembered per peer for dedup: 5 s at 50 frames/s, longer than a
 // switch's overlap.
 const VOICE_DEDUP_WINDOW = 256;
+// Frames held while a transport switch's PUBLISH is in flight: 100 ms at
+// one 20 ms frame per call, the datagram max age / playback backlog cap --
+// an older frame would be dropped as late anyway. The measured window is
+// 11-14 ms (task-23-step4-report.md Round 3), so this is ample headroom
+// while bounding a slow PUBLISH_OK (up to HUB_SETUP_TIMEOUT_MS).
+export const VOICE_SWITCH_HELD_FRAMES = 5;
 
 export function ownAudioTrackAlias(localId: string): bigint {
 	return ownTrackAlias(localId) + AUDIO_ALIAS_OFFSET;
@@ -83,6 +89,11 @@ export class MoqtVoiceClient {
 	#datagramWriter: WritableStreamDefaultWriter<Uint8Array> | undefined;
 	// The session the writers belong to, while a rebind waits for the PUBLISH.
 	#sending: MoqtChatClient | undefined;
+	// Held frames, set while the new session's PUBLISH is in flight: the hub
+	// retires the old session's track the moment it processes the PUBLISH, so
+	// a frame written to the old session in that window is dropped (finding
+	// 6). Newest VOICE_SWITCH_HELD_FRAMES only; flushed on PUBLISH_OK.
+	#held: { seq: number; opus: Uint8Array }[] | undefined;
 	// Frames by seq: during a transport switch both sessions deliver them.
 	#dedup = new ObjectDeduper(VOICE_DEDUP_WINDOW);
 
@@ -93,8 +104,8 @@ export class MoqtVoiceClient {
 
 	/** A transport switch moved the call to `chat`: the seq goes on
 	 * (publishAudioTrack next). Frames keep going out on the old session
-	 * until the new one has PUBLISHed the track; then the old send stream
-	 * goes. */
+	 * until the new one's PUBLISH goes out, are held while it is in flight,
+	 * and follow it to the new session; then the old send stream goes. */
 	rebind(chat: MoqtChatClient): void {
 		this.#sending ??= this.#chat;
 		this.#chat = chat;
@@ -115,16 +126,41 @@ export class MoqtVoiceClient {
 
 	/** PUBLISHes this client's "<id>/audio" track. No stream is opened here
 	 * -- sendOpusFrame opens the one long-lived stream on its first call
-	 * (class doc). */
+	 * (class doc). On a switch (rebind came first), frames are held from the
+	 * PUBLISH to its answer, then flushed to the new session in order; a
+	 * failed PUBLISH sheds them and stays on the old session. */
 	async publishAudioTrack(): Promise<void> {
 		this.#trackAlias = ownAudioTrackAlias(this.#chat.localId);
-		await this.#chat.publishTrack(
-			audioTrackName(this.#chat.localId),
-			this.#trackAlias,
-		);
-		if (!this.#sending) return;
+		// Held iff this PUBLISH is a switch's (rebind came first); the array
+		// reference stays the one sendOpusFrame fills while we await.
+		const held = this.#sending ? [] : undefined;
+		this.#held = held;
+		try {
+			await this.#chat.publishTrack(
+				audioTrackName(this.#chat.localId),
+				this.#trackAlias,
+			);
+		} catch (err) {
+			this.#held = undefined;
+			throw err;
+		}
+		if (!held) return;
 		this.#sending = undefined;
-		this.close();
+		// Cleared before the flush awaits: a frame sent meanwhile goes straight
+		// to the new session, a reorder the receiver's jitter buffer absorbs.
+		this.#held = undefined;
+		await this.#flushHeld(held);
+	}
+
+	// FINs the old session's send stream and waits for it (its last writes
+	// flush before switchTransport closes the session), then the held frames
+	// go out on the new session in order.
+	async #flushHeld(held: { seq: number; opus: Uint8Array }[]): Promise<void> {
+		await this.#writer?.close().catch(() => {});
+		this.#writer = undefined;
+		this.#datagramWriter?.releaseLock();
+		this.#datagramWriter = undefined;
+		for (const f of held) await this.#writeFrame(f.seq, f.opus);
 	}
 
 	/** SUBSCRIBEs to participantId's "<id>/audio" track (live only, no
@@ -160,6 +196,17 @@ export class MoqtVoiceClient {
 			t: performance.now(),
 			bytes: payload.byteLength,
 		});
+		if (this.#held) {
+			this.#held.push({ seq, opus: payload });
+			if (this.#held.length > VOICE_SWITCH_HELD_FRAMES) this.#held.shift();
+			return;
+		}
+		await this.#writeFrame(seq, payload);
+	}
+
+	// One frame onto the sending session, datagram path first (sendOpusFrame's
+	// doc); also the flush path for frames held across a switch.
+	async #writeFrame(seq: number, payload: Uint8Array): Promise<void> {
 		const wt = (this.#sending ?? this.#chat).webTransport;
 		if (!wt) return;
 		const datagram = encodeObjectDatagram({

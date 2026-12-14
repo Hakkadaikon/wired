@@ -1,5 +1,5 @@
 import { finalizeEvent, getPublicKey } from "nostr-tools/pure";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { MoqNostr, type NostrFilter } from "../moqNostr";
 import { activeRoom } from "../roomLink";
 
@@ -262,6 +262,75 @@ describe("MoqNostr track matching", () => {
 		const { seen } = collect(n, { kinds: [7] });
 		n.receive(wire(chat("+", { kind: 7, tags: [] })), true, "nostr-react");
 		expect(seen).toEqual(["END", "+"]);
+	});
+});
+
+// Gate B's residual (s40 runs 1/4: s40:user1:5): a transport switch can
+// close the old session before a chat write is delivered. republishRecent
+// re-sends what just went out on the current session; every consumer drops
+// repeats by event id (#seen here, the store's message key), so an extra
+// copy is harmless.
+describe("MoqNostr.republishRecent", () => {
+	afterEach(() => vi.useRealTimers());
+
+	it("re-sends a chat event published within the window, unchanged", async () => {
+		const send = vi.fn().mockResolvedValue(undefined);
+		const n = new MoqNostr(send);
+		const ev = chat("hi");
+		await n.publish(ev);
+		await n.republishRecent(1000);
+		expect(send).toHaveBeenCalledTimes(2);
+		expect(send).toHaveBeenLastCalledWith(JSON.stringify(ev), "chat", {});
+	});
+
+	it("skips one published longer ago than the window", async () => {
+		vi.useFakeTimers();
+		const send = vi.fn().mockResolvedValue(undefined);
+		const n = new MoqNostr(send);
+		await n.publish(chat("old"));
+		vi.setSystemTime(Date.now() + 5001);
+		await n.republishRecent(5000);
+		expect(send).toHaveBeenCalledTimes(1);
+	});
+
+	it("keeps the newest 16 only", async () => {
+		const send = vi.fn().mockResolvedValue(undefined);
+		const n = new MoqNostr(send);
+		for (let i = 0; i <= 16; i++) await n.publish(chat(`m${i}`));
+		send.mockClear();
+		await n.republishRecent(60_000);
+		expect(send).toHaveBeenCalledTimes(16);
+		expect(send.mock.calls[0][0]).toContain('"m1"');
+	});
+
+	it("a failed re-send is swallowed and the rest still go out", async () => {
+		const send = vi.fn().mockResolvedValue(undefined);
+		const n = new MoqNostr(send);
+		await n.publish(chat("a"));
+		await n.publish(chat("b"));
+		send.mockClear();
+		send.mockRejectedValueOnce(new Error("closed"));
+		await expect(n.republishRecent(1000)).resolves.toBeUndefined();
+		expect(send).toHaveBeenCalledTimes(2);
+	});
+
+	it("a non-chat kind is never re-sent", async () => {
+		const send = vi.fn().mockResolvedValue(undefined);
+		const n = new MoqNostr(send);
+		await n.publish(chat("p", { kind: 10312 }));
+		send.mockClear();
+		await n.republishRecent(1000);
+		expect(send).not.toHaveBeenCalled();
+	});
+
+	it("a publish whose send rejected is not re-sent (Retry owns it)", async () => {
+		const send = vi.fn().mockRejectedValueOnce(new Error("reset"));
+		const n = new MoqNostr(send);
+		await expect(n.publish(chat("x"))).rejects.toThrow("reset");
+		send.mockClear();
+		send.mockResolvedValue(undefined);
+		await n.republishRecent(1000);
+		expect(send).not.toHaveBeenCalled();
 	});
 });
 

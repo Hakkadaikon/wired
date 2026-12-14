@@ -342,13 +342,19 @@ describe("handleGoaway", () => {
 			"https://new.example/",
 			reconnect,
 		);
-		expect(reconnect).toHaveBeenCalledExactlyOnceWith("https://new.example/");
+		expect(reconnect).toHaveBeenCalledExactlyOnceWith(
+			"https://new.example/",
+			"quic",
+		);
 	});
 
 	it("reconnects to the current URI when the GOAWAY has none", () => {
 		const reconnect = vi.fn();
 		handleGoaway({ url: "https://old.example/" }, "", reconnect);
-		expect(reconnect).toHaveBeenCalledExactlyOnceWith("https://old.example/");
+		expect(reconnect).toHaveBeenCalledExactlyOnceWith(
+			"https://old.example/",
+			undefined,
+		);
 	});
 
 	it("does nothing once the user has left the room", () => {

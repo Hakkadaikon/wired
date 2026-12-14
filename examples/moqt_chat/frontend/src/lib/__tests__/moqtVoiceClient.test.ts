@@ -1,9 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import {
-	CANDIDATE_PARTICIPANT_IDS,
-	type MoqtChatClient,
-	ownTrackAlias,
-} from "../moqtClient";
+import { CANDIDATE_PARTICIPANT_IDS, ownTrackAlias } from "../moqtClient";
 import { MoqtVoiceClient, ownAudioTrackAlias } from "../moqtVoiceClient";
 import {
 	decodeVoiceObjectStream,
@@ -18,6 +14,7 @@ import {
 	hexToBytes,
 	MoqtMalformedTrackError,
 } from "../moqtWire";
+import { fakeChatClient, fakeWebTransport } from "./fakeVoiceTransport";
 
 describe("ownAudioTrackAlias", () => {
 	it("never collides with a chat Track Alias (0..N-1)", () => {
@@ -42,65 +39,7 @@ describe("ownAudioTrackAlias", () => {
 	});
 });
 
-// Minimal fake: createUnidirectionalStream and (when maxDatagramSize is
-// given) wt.datagrams are what MoqtVoiceClient.sendOpusFrame exercises; the
-// fake writers just record what they were written. No maxDatagramSize
-// models a transport without a usable datagram path, so the pre-datagram
-// stream-path tests below double as the fallback-path coverage.
-function fakeWebTransport(opts: { maxDatagramSize?: number } = {}) {
-	const writes: Uint8Array[] = [];
-	const datagramWrites: Uint8Array[] = [];
-	let closed = false;
-	const writer = {
-		write: vi.fn(async (chunk: Uint8Array) => {
-			writes.push(chunk);
-		}),
-		close: vi.fn(async () => {
-			closed = true;
-		}),
-	};
-	const stream = { getWriter: () => writer };
-	const createUnidirectionalStream = vi.fn(async () => stream);
-	const datagrams =
-		opts.maxDatagramSize === undefined
-			? undefined
-			: {
-					maxDatagramSize: opts.maxDatagramSize,
-					outgoingMaxAge: null as number | null,
-					writable: {
-						getWriter: () => ({
-							write: async (chunk: Uint8Array) => {
-								datagramWrites.push(chunk);
-							},
-						}),
-					},
-				};
-	return {
-		webTransport: {
-			createUnidirectionalStream,
-			datagrams,
-		} as unknown as WebTransport,
-		createUnidirectionalStream,
-		writer,
-		writes,
-		datagramWrites,
-		get closed() {
-			return closed;
-		},
-	};
-}
-
-function fakeChatClient(
-	wt: ReturnType<typeof fakeWebTransport>,
-): MoqtChatClient {
-	return {
-		localId: "user1",
-		webTransport: wt.webTransport,
-		publishTrack: vi.fn(async () => {}),
-		dataStreamEnded: vi.fn(),
-		dataStreamFailed: vi.fn(),
-	} as unknown as MoqtChatClient;
-}
+// The fakes live in fakeVoiceTransport.ts (shared with moqtVoiceHold.test.ts).
 
 describe("MoqtVoiceClient.sendOpusFrame", () => {
 	it("opens exactly one uni stream on the first call, and reuses its writer after", async () => {

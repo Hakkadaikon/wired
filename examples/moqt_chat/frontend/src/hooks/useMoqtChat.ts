@@ -82,6 +82,7 @@ import {
 import {
 	goawayTarget,
 	type SwitchDeps,
+	schemeTransport,
 	switchTransport,
 } from "@/lib/transportSwitch";
 import { routeUniStream } from "@/lib/uniStreamRoute";
@@ -206,6 +207,11 @@ function attachBlobUrls(attachments: WireChatAttachment[]) {
 // The page's one MoQ session's Nostr client (openMoqNostr); module scope
 // keeps it out of useMoqtChat, which is at its Halstead cap.
 const chatNostr: { current: MoqNostr | null } = { current: null };
+
+// How far back a transport switch re-sends own chat (republishRecent): the
+// old session closes a few RTTs after the swap, so anything older than a
+// few seconds has long been delivered.
+const REPUBLISH_CHAT_MS = 5000;
 
 /** Drops the session's MoqNostr (teardownSession): a later send must not
  * reach a closed session's client. */
@@ -947,7 +953,7 @@ export function handleSessionStatus(
 export function handleGoaway(
 	args: { url: string } | null,
 	newUri: string,
-	reconnect: (url: string) => void,
+	reconnect: (url: string, mode?: TransportMode) => void,
 	moved: () => void = () => {},
 	sw?: {
 		kind: MoqtChatClient["transportKind"];
@@ -960,8 +966,29 @@ export function handleGoaway(
 	const next =
 		relayHttps(newUri.replace(/^wss:/, "https:") || args.url) ?? newUri;
 	if (movedOrigin(args.url, next)) moved();
-	if (target) sw.to(target, next);
-	else reconnect(next);
+	// The selector governs the seamless switch too: a forbidden target gets
+	// allowedTransport's notice here and the stored-mode rejoin below.
+	const allowed = target && allowedTransport(target);
+	if (allowed) sw.to(allowed, next);
+	// The plain reconnect dials the transport the URI's scheme names: a
+	// wss:// target may not listen for WebTransport at all (finding 7).
+	else reconnect(next, target ? undefined : schemeTransport(newUri));
+}
+
+/** The transport a GOAWAY told the rejoin to use, unless the user's
+ * selector pins the other one: then a notice, and the stored behavior. */
+export function allowedTransport(
+	mode?: TransportMode,
+): TransportMode | undefined {
+	const selector = useMoqtChatStore.getState().transportMode;
+	if (!mode || mode === "auto" || selector === "auto" || selector === mode)
+		return mode;
+	notify(
+		"warning",
+		`Staying on ${KIND_NAME[KIND_OF[selector]]}: the server asked for ` +
+			`${KIND_NAME[KIND_OF[mode]]}, which the transport setting does not allow`,
+	);
+	return undefined;
 }
 
 type SessionArgs = {
@@ -969,6 +996,9 @@ type SessionArgs = {
 	localId: string;
 	certHashesHex: string[];
 	nickname: string;
+	/** Pinned by a GOAWAY whose URI named a transport (allowedTransport);
+	 * undefined dials under the user's selector. */
+	mode?: TransportMode;
 };
 
 /** What switchSession moves from the old client to the new one: the
@@ -1257,6 +1287,10 @@ function adoptSteps(
 			);
 			await c.publishNostrTracks();
 			await c.announce();
+			// Gate B's residual (s40 runs 1/4): a chat write still unconfirmed
+			// on the old session dies with its close -- re-send what just went
+			// out; every page drops the repeat by event id. Never rejects.
+			await chatNostr.current?.republishRecent(REPUBLISH_CHAT_MS);
 		},
 	];
 }
@@ -1473,6 +1507,8 @@ export function useMoqtChat() {
 				localId: string,
 				certHashesHex: string[],
 				nickname?: string,
+				mode?: TransportMode,
+				dialMode?: TransportMode,
 		  ) => Promise<void>)
 		| null
 	>(null);
@@ -1733,6 +1769,10 @@ export function useMoqtChat() {
 			localId: string,
 			certHashesHex: string[],
 			nickname = "",
+			mode?: TransportMode,
+			// A reconnect address's scheme names the transport for THAT dial
+			// only; `mode` is what the session stores for later rejoins.
+			dialMode?: TransportMode,
 		) => {
 			const reconnectRefs = {
 				timer: reconnectTimerRef,
@@ -1753,7 +1793,7 @@ export function useMoqtChat() {
 			// The running share as lib/videoHandover.ts's Capture.
 			const ownShare = () =>
 				shareCapture(screenShareRef.current, stopScreenShareRef.current);
-			sessionArgsRef.current = { url, localId, certHashesHex, nickname };
+			sessionArgsRef.current = { url, localId, certHashesHex, nickname, mode };
 			localIdRef.current = localId;
 			setMicError(null);
 			store.clearPeers();
@@ -1770,7 +1810,7 @@ export function useMoqtChat() {
 			// consistent stream. A torn-down session's late report is dropped.
 			// `rejoin`: the automatic rejoin and GOAWAY's (to `next`, else the
 			// same URL), through the latest connect().
-			const rejoin = (next?: string) => {
+			const rejoin = (next?: string, wanted?: TransportMode) => {
 				const args = sessionArgsRef.current;
 				if (args)
 					void connectRef.current?.(
@@ -1778,6 +1818,8 @@ export function useMoqtChat() {
 						args.localId,
 						args.certHashesHex,
 						args.nickname,
+						args.mode,
+						allowedTransport(wanted),
 					);
 			};
 			// `self`: the client reporting; only the current one counts (a
@@ -1825,9 +1867,10 @@ export function useMoqtChat() {
 							() => dropCapture(ownShare(), SCREEN_MOVED_TEXT),
 							{
 								kind: clientRef.current?.transportKind,
-								// A failed switch away from a going-away session: rejoin.
+								// A failed switch away from a going-away session: rejoin
+								// over the GOAWAY's own transport (finding 7).
 								to: (t, u) =>
-									void switchRef.current(t, u).then((ok) => ok || rejoin(u)),
+									void switchRef.current(t, u).then((ok) => ok || rejoin(u, t)),
 							},
 						),
 					),
@@ -1847,7 +1890,7 @@ export function useMoqtChat() {
 				);
 				return c;
 			};
-			const client = make();
+			const client = make(dialMode ?? mode);
 			clientRef.current = client;
 			switchRef.current = (target, to) =>
 				switchSession(

@@ -43,6 +43,9 @@ export type SubscribeHandlers = {
 // (65 Groups) for each of the 4 participants, rounded up.
 const HISTORY_MAX = 512;
 const LATEST_MAX = 512; // replaceable keys remembered
+// Own chat publishes kept for republishRecent: its window is seconds, and
+// the UI sends one message at a time, so 16 is far more than a window holds.
+const SENT_MAX = 16;
 
 /** The MoQ track a kind rides, under the participant's namespace. */
 export type NostrTrack =
@@ -125,6 +128,8 @@ export class MoqNostr {
 	// updated goes first).
 	#latest = new Map<string, Event>();
 	#start = Date.now() / 1000;
+	// Chat events this session published, oldest first (republishRecent).
+	#sentChat: { at: number; json: string }[] = [];
 	#subs = new Set<Sub>();
 	#send: Send;
 	#accept: (ev: Event) => boolean;
@@ -142,7 +147,30 @@ export class MoqNostr {
 	async publish(ev: Event, opts: PublishOptions = {}): Promise<void> {
 		const track = trackForKind(ev.kind);
 		if (!track) throw new Error(`unsupported: kind ${ev.kind} has no track`);
-		await this.#send(JSON.stringify(ev), track, opts);
+		const json = JSON.stringify(ev);
+		await this.#send(json, track, opts);
+		if (track !== "chat") return; // a rejected send stays with the UI's Retry
+		this.#sentChat.push({ at: Date.now(), json });
+		if (this.#sentChat.length > SENT_MAX) this.#sentChat.shift();
+	}
+
+	/** Re-sends the chat events published within `withinMs` on the current
+	 * session: a transport switch can close the old session before a write
+	 * is delivered (s40 runs 1/4: s40:user1:5), and every consumer drops
+	 * repeats by event id (#seen here, the store's message key), so the
+	 * extra copy is harmless. A re-send failure is swallowed: it is a
+	 * best-effort duplicate of a write that likely arrived. */
+	async republishRecent(withinMs: number): Promise<void> {
+		const since = Date.now() - withinMs;
+		for (const { at, json } of this.#sentChat) {
+			if (at < since) continue;
+			try {
+				// PublishOptions are dropped: chat publishes none today.
+				await this.#send(json, "chat", {});
+			} catch {
+				// best-effort
+			}
+		}
 	}
 
 	/** Feeds one Nostr payload from a peer's track (live, or its history

@@ -180,20 +180,36 @@ describe("useMoqtChat connect: the relay address", () => {
 	});
 });
 
+// The transport a reconnect address's scheme names is for THAT rejoin only:
+// storing it would pin one https:// GOAWAY under selector Auto to
+// WebTransport for every later automatic rejoin.
+describe("useMoqtChat GOAWAY rejoin: the scheme-named transport", () => {
+	it("a later automatic rejoin dials the selector again, not the pinned scheme", async () => {
+		const { connect, fail } = mount();
+		await connect();
+		// Same transport, so no seamless switch: the plain rejoin dials quic.
+		await act(async () => rec.callbacks[0].onGoaway?.("https://hub2/"));
+		expect(rec.modes).toEqual(["auto", "quic"]);
+		await fail(1, "closed");
+		await act(async () => vi.advanceTimersByTime(1500));
+		expect(rec.modes).toEqual(["auto", "quic", "auto"]);
+	});
+});
+
 // The hub's New Session URI (the reconnect is the session's connect()).
 describe("handleGoaway: the relay address", () => {
 	it("maps a moqt:// New Session URI to https", () => {
 		const reconnect = vi.fn();
 		const moved = vi.fn();
 		handleGoaway({ url: "https://h2/" }, "moqt://h2", reconnect, moved);
-		expect(reconnect).toHaveBeenCalledExactlyOnceWith("https://h2/");
+		expect(reconnect).toHaveBeenCalledExactlyOnceWith("https://h2/", undefined);
 		expect(moved).not.toHaveBeenCalled();
 	});
 
 	it("hands an unmappable New Session URI to the reconnect as is", () => {
 		const reconnect = vi.fn();
 		handleGoaway({ url: "https://old.example/" }, "ftp://x/", reconnect);
-		expect(reconnect).toHaveBeenCalledExactlyOnceWith("ftp://x/");
+		expect(reconnect).toHaveBeenCalledExactlyOnceWith("ftp://x/", undefined);
 	});
 });
 
