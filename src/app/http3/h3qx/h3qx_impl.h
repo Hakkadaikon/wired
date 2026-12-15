@@ -48,6 +48,25 @@ void h3qx_respond(
     wired_span  body,
     wired_obuf* out);
 
+/* Send what the credit allows of r's held response (h3qx_respond's
+ * slot), then finish a CONNECT whose 200 is out (h3qx_resp.c). */
+void h3qx_resp_push(h3qx* h, qxconn* c, h3qx_req* r, wired_obuf* out);
+
+/* Hold the 200 for a CONNECT that passed every gate in r's slot and send
+ * it as the credit allows; no room for it, or an output that refuses it
+ * though the credit allows, closes with H3_INTERNAL_ERROR
+ * (h3qx_wt_end.c, -17 3.3). */
+void h3qx_wt_open(
+    h3qx*                       h,
+    qxconn*                     c,
+    h3qx_req*                   r,
+    const wired_h3reqdrive_req* q,
+    wired_obuf*                 out);
+
+/* r's held 200 went out whole: establish the session and call
+ * wt_on_session (h3qx_wt_end.c, -17 3.3); otherwise nothing. */
+void h3qx_wt_sent(h3qx* h, h3qx_req* r);
+
 /* Write the owed QPACK decoder-stream bytes -- Section Acknowledgments
  * and an Insert Count Increment (RFC 9204 4.4) -- onto our decoder
  * stream (h3qx.c). */

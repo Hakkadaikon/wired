@@ -62,6 +62,8 @@ typedef struct {
   u8  stop; /**< STOP_SENDING seen: dropped at FIN, never served */
   /** looked at as a WebTransport CONNECT once its HEADERS was whole */
   u8 looked;
+  /** buf holds a CONNECT's held 200 (no FIN), its path and token behind */
+  u8 wt;
   u8 buf[H3QX_REQ_BUF];
 } h3qx_req;
 
@@ -115,7 +117,10 @@ typedef struct {
   u8                peer_dgram; /**< peer SETTINGS_H3_DATAGRAM == 1 */
   u8                wt_known;   /**< wt_sid holds the CONNECT stream */
   u64               wt_sid;
-  h3qx_wt_strm      wt_strm[H3QX_WT_SIDS];
+  /** lengths of the path and token behind the held 200 (h3qx_req.wt) */
+  usz          wt_path_n;
+  usz          wt_tok_n;
+  h3qx_wt_strm wt_strm[H3QX_WT_SIDS];
 } h3qx;
 
 /* Reset h. http (with its http_ctx) answers requests; 0 answers 501. */

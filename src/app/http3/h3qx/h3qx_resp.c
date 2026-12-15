@@ -22,6 +22,11 @@ static usz h3qx_push_len(usz credit, usz left) {
   return credit ? credit : left;
 }
 
+/* FIN rides the last piece, except on a CONNECT's 200 (RFC 9220 3). */
+static int h3qx_push_fin(const h3qx_req* r, usz n, usz left) {
+  return n == left && !r->wt;
+}
+
 /* Send as much of r's response as the credit allows, FIN with the last
  * piece; the rest waits in the slot for h3qx_tick (no credit, no room). A
  * stream no longer writable (reset, STOP_SENDING) drops it. */
@@ -33,7 +38,8 @@ static void h3qx_push(qxconn* c, h3qx_req* r, wired_obuf* out) {
     return;
   }
   if (qxconn_send(
-          c, r->sid, wired_span_of(r->buf + r->off, n), n == left, out)) {
+          c, r->sid, wired_span_of(r->buf + r->off, n),
+          h3qx_push_fin(r, n, left), out)) {
     r->off += n;
   }
   r->used = r->off < r->n;
@@ -59,14 +65,19 @@ void h3qx_respond(
   h3qx_push(c, r, out);
 }
 
-static void h3qx_retry(qxconn* c, h3qx_req* r, wired_obuf* out) {
+void h3qx_resp_push(h3qx* h, qxconn* c, h3qx_req* r, wired_obuf* out) {
+  h3qx_push(c, r, out);
+  h3qx_wt_sent(h, r);
+}
+
+static void h3qx_retry(h3qx* h, qxconn* c, h3qx_req* r, wired_obuf* out) {
   if (r->used && r->resp) {
-    h3qx_push(c, r, out);
+    h3qx_resp_push(h, c, r, out);
   }
 }
 
 void h3qx_tick(h3qx* h, qxconn* c, wired_obuf* out) {
   for (usz i = 0; i < H3QX_REQS; i++) {
-    h3qx_retry(c, &h->reqs[i], out);
+    h3qx_retry(h, c, &h->reqs[i], out);
   }
 }

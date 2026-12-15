@@ -123,14 +123,19 @@ static void h3qx_wt_connect_data(qxconn* c, int fin, wired_obuf* out) {
  * is handled as HTTP/3 (a uni one ignored, a bidi one a malformed
  * request), not buffered (-17 4.6); buffer it if a client races its
  * streams ahead of the 200. */
+/* The CONNECT stream, from the moment its 200 is held (h3qx_wt_end.c). */
+static int h3qx_wt_is_connect_sid(const h3qx* h, u64 sid) {
+  return h->wt_known && sid == h->wt_sid;
+}
+
 int h3qx_wt_stream(
     h3qx* h, qxconn* c, u64 sid, wired_span d, int fin, wired_obuf* out) {
-  if (!h3qx_wt_live(h)) {
-    return 0;
-  }
-  if (sid == h->wt_sid) {
+  if (h3qx_wt_is_connect_sid(h, sid)) {
     h3qx_wt_connect_data(c, fin, out);
     return 1;
+  }
+  if (!h3qx_wt_live(h)) {
+    return 0;
   }
   return h3qx_wt_flow(h, c, sid, d, fin);
 }

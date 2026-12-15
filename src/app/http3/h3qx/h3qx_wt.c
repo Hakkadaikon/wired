@@ -9,7 +9,7 @@
  * draft-kazuho-httpbis-http3-over-qmux-00): the Extended CONNECT that
  * opens the connection's one session on the driver slot's sess, answered
  * with srvrun's subprotocol negotiation and origin check. Its streams:
- * h3qx_wt_strm.c, datagrams and end: h3qx_wt_end.c. */
+ * h3qx_wt_strm.c; the held 200, datagrams and end: h3qx_wt_end.c. */
 
 void h3qx_wt_enable(h3qx* h, const srvrun_cfg* cfg, wired_wt_session* sess) {
   h->wtcfg   = cfg;
@@ -110,19 +110,18 @@ static u16 h3qx_wt_verdict(h3qx_wt_ask* a) {
   return 200;
 }
 
-/* A HEADERS-only answer on sid: the 200 keeps the CONNECT stream open
- * (RFC 9220 3), a rejection ends it. 1 when it went out. */
-static int h3qx_wt_answer(
+/* A HEADERS-only refusal on sid, ending the stream. shortcut: one the
+ * credit or the output cannot take closes the connection; hold it in the
+ * slot as the 200 is if a client opens with a zero window and is refused. */
+static void h3qx_wt_answer(
     qxconn* c, u64 sid, u16 st, const qpack_field* f, wired_obuf* out) {
   /* +16: RFC 9114 7.1 HEADERS frame type + length varints (8 + 8 max) */
   static u8  buf[H3RESP_FIELD_SECTION_MAX + 16];
   wired_obuf rb = obuf_of(buf, sizeof buf);
   if (!h3resp_prefix_field(st, 0, 0, f, &rb) ||
-      !qxconn_send(c, sid, wired_span_of(rb.p, rb.len), st != 200, out)) {
+      !qxconn_send(c, sid, wired_span_of(rb.p, rb.len), 1, out)) {
     qxconn_close(c, H3_INTERNAL_ERROR, h3qx_none(), out);
-    return 0;
   }
-  return 1;
 }
 
 /* A refusal; a 3xx from the resource check carries its location
@@ -136,53 +135,20 @@ static void h3qx_wt_refuse(
   h3qx_wt_answer(c, sid, st, st / 100 == 3 ? &f : 0, out);
 }
 
-static void h3qx_wt_establish(h3qx* h, u64 sid) {
-  wired_wt_session_init(h->wt_sess, sid); /* keeps gen */
-  wired_wt_session_establish(h->wt_sess);
-  h->wtcfg->env->wt_usage.sessions++;
-  h->wt_known = 1;
-  h->wt_sid   = sid;
-}
-
-/* -17 3.3: negotiate the subprotocol and answer 200 with wt-protocol;
- * only an answer that went out establishes the session and tells the
- * app. */
-static void h3qx_wt_session(
-    h3qx*                       h,
-    qxconn*                     c,
-    u64                         sid,
-    const wired_h3reqdrive_req* r,
-    wired_obuf*                 out) {
-  static const u8   name[] = {'w', 't', '-', 'p', 'r', 'o',
-                              't', 'o', 'c', 'o', 'l'};
-  const srvrun_cfg* cfg    = h->wtcfg;
-  srvrun_wt_proto   p;
-  qpack_field       f;
-  srvrun_wt_proto_pick(cfg, r, &p);
-  f = (qpack_field){
-      wired_span_of(name, sizeof name), wired_span_of(p.sfv, p.sfv_len)};
-  if (!h3qx_wt_answer(c, sid, 200, p.sfv_len ? &f : 0, out)) {
-    return;
-  }
-  h3qx_wt_establish(h, sid);
-  cfg->wt_on_session(
-      cfg->wt_session_ctx, h->wt_sess, wired_span_of(r->path, r->path_len),
-      wired_span_of(p.tok, p.tok_len));
-}
-
 static void h3qx_wt_connect(
     h3qx*                       h,
     qxconn*                     c,
-    u64                         sid,
-    const wired_h3reqdrive_req* r,
+    h3qx_req*                   r,
+    const wired_h3reqdrive_req* q,
     wired_obuf*                 out) {
-  h3qx_wt_ask a  = {h, c, r, {0}};
+  h3qx_wt_ask a  = {h, c, q, {0}};
   u16         st = h3qx_wt_verdict(&a);
   if (st != 200) {
-    h3qx_wt_refuse(c, sid, &a, st, out);
+    r->used = 0; /* a refused CONNECT stream leaves the request slots */
+    h3qx_wt_refuse(c, r->sid, &a, st, out);
     return;
   }
-  h3qx_wt_session(h, c, sid, r, out);
+  h3qx_wt_open(h, c, r, q, out);
 }
 
 /* One decode for the early CONNECT look (~10 KiB: static, one call). */
@@ -223,6 +189,5 @@ void h3qx_wt_try(h3qx* h, qxconn* c, h3qx_req* r, wired_obuf* out) {
   }
   qdyn_dec_section_ack(&h->h3.qdec, r->sid, h3qx_wt_req.qpack_ric);
   h3qx_dec_flush(h, c, out);
-  r->used = 0; /* the CONNECT stream leaves the request slots */
-  h3qx_wt_connect(h, c, r->sid, &h3qx_wt_req, out);
+  h3qx_wt_connect(h, c, r, &h3qx_wt_req, out);
 }

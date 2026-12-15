@@ -15,6 +15,10 @@
 #include "app/qxsrv_fixture.h"
 #include "common/bytes/text/text.h"
 #include "common/bytes/varint/varint.h"
+#include "transport/packet/frame/frame/flowctl.h"
+#include "transport/packet/frame/frame/frame.h"
+#include "transport/qmux/conn/qxconn_impl.h"
+#include "transport/qmux/rec/qxrec.h"
 
 /* WebTransport over HTTP/3 over QMux (draft-ietf-webtrans-http3-17,
  * RFC 9220, RFC 9297, draft-kazuho-httpbis-http3-over-qmux-00): a
@@ -213,11 +217,11 @@ static int h3qxw_hdr(wired_obuf* fso, const char* name, const char* v) {
   return 1;
 }
 
-/* An Extended CONNECT (RFC 9220 3) with :protocol proto on client bidi
- * sid, no FIN; avail rides wt-available-protocols (-17 3.3), origin the
- * Origin header (3.2), each when set. */
-static int h3qxw_cl_connect_on(
-    u64 sid, const char* proto, const char* avail, const char* origin) {
+/* The bytes of an Extended CONNECT (RFC 9220 3) with :protocol proto;
+ * avail rides wt-available-protocols (-17 3.3), origin the Origin header
+ * (3.2), each when set. Empty when it does not build. */
+static wired_span h3qxw_connect_req(
+    const char* proto, const char* avail, const char* origin) {
   static u8       fs[256];
   static u8       req[512];
   wired_obuf      fso = obuf_of(fs, sizeof fs);
@@ -228,13 +232,20 @@ static int h3qxw_cl_connect_on(
   if (!h3req_enc_pseudo(&pin, &fso) ||
       !h3qxw_hdr(&fso, "wt-available-protocols", avail) ||
       !h3qxw_hdr(&fso, "origin", origin)) {
-    return 0;
+    return wired_span_of(0, 0);
   }
   if (!h3req_build(wired_span_of(fso.p, fso.len), wired_span_of(0, 0), &ro)) {
-    return 0;
+    return wired_span_of(0, 0);
   }
-  return qxconn_open(&qxsrvt_cl.qx, 1) == (i64)sid &&
-         qxsrvt_cl_stream_send(sid, wired_span_of(ro.p, ro.len), 0);
+  return wired_span_of(ro.p, ro.len);
+}
+
+/* That CONNECT on client bidi sid, no FIN. */
+static int h3qxw_cl_connect_on(
+    u64 sid, const char* proto, const char* avail, const char* origin) {
+  wired_span r = h3qxw_connect_req(proto, avail, origin);
+  return r.n && qxconn_open(&qxsrvt_cl.qx, 1) == (i64)sid &&
+         qxsrvt_cl_stream_send(sid, r, 0);
 }
 
 static int h3qxw_cl_connect(const char* avail) {
@@ -786,11 +797,27 @@ static void test_h3qx_wt_unknown_protocol_501(void) {
 
 static int h3qxw_cl_closed(void) { return qxsrvt_cl.closed_at != 0; }
 
-/* The 200 is written before wt_on_session runs: with no credit on the
- * CONNECT stream (the client's initial_max_stream_data_bidi_local 0) the
- * 200 cannot go out, the connection closes with H3_INTERNAL_ERROR, and
- * the app hears of no session, opened or closed. */
-static void test_h3qx_wt_200_before_session_cb(void) {
+/* The client raises CONNECT stream sid's window to max: its own receive
+ * limit, then MAX_STREAM_DATA (RFC 9000 19.10) to the server. */
+static int h3qxw_cl_msd(u64 sid, u64 max) {
+  qxconn_strm*      s = qxconn_strm_find(&qxsrvt_cl.qx, sid);
+  stream_data_frame f = {sid, max};
+  wired_obuf        o = qxsrvt_cl_pt();
+  wired_mspan       m = qxconn_rec_room(&o);
+  int ok = s && qxconn_rec_seal(&o, max_stream_data_encode(m.p, m.n, &f));
+  if (s) {
+    s->rx_max = max;
+  }
+  qxsrvt_cl_flush_pt(&o);
+  return ok;
+}
+
+/* With no credit on the CONNECT stream (the client's
+ * initial_max_stream_data_bidi_local 0) the 200 waits in its slot, as a
+ * plain h3qx response does: no answer, no session, the connection open.
+ * Once MAX_STREAM_DATA arrives the 200 goes out (no FIN, RFC 9220 3) and
+ * only then wt_on_session runs, once (-17 3.3). */
+static void test_h3qx_wt_200_waits_for_credit(void) {
   static qxtp tp;
   qxsrv*      q;
   tp                                    = qxsrv_moqt_tp(&qxsrvt_id);
@@ -798,9 +825,110 @@ static void test_h3qx_wt_200_before_session_cb(void) {
   qxsrvt_cl_tp                          = &tp;
   q                                     = h3qxw_up();
   CHECK(q != 0);
-  CHECK(q && h3qxw_connect_until(q, 1, h3qxw_cl_closed));
+  CHECK(q && h3qxw_cl_settings(1) && h3qxw_cl_connect("\"moqt-22\""));
+  qxsrvt_rounds(q, H3QXW_T0, TLSC_RX_CAP, 8);
+  CHECK(h3qxw.sessions == 0 && h3qxw_cl.resp_n == 0 && !h3qxw_cl_closed());
+  CHECK(q && h3qxw_cl_msd(0, 4096));
+  CHECK(q && qxsrvt_until(q, H3QXW_T0, TLSC_RX_CAP, h3qxw_has_session));
   qxsrvt_rounds(q, H3QXW_T0, TLSC_RX_CAP, 4);
-  CHECK(qxsrvt_cl.code == H3_INTERNAL_ERROR);
+  CHECK(h3qxw_resp_status() == 200 && !h3qxw_cl.resp_fin);
+  CHECK(h3qxw.sessions == 1 && h3qxw.closes == 0 && !h3qxw_cl_closed());
+  h3qxw_end();
+}
+
+/* -17 6: the client ending the CONNECT stream while its 200 waits for
+ * credit closes the connection (H3_NO_ERROR), and the app hears of no
+ * session, opened or closed. */
+static void test_h3qx_wt_fin_while_200_held(void) {
+  static qxtp tp;
+  qxsrv*      q;
+  tp                                    = qxsrv_moqt_tp(&qxsrvt_id);
+  tp.initial_max_stream_data_bidi_local = 0;
+  qxsrvt_cl_tp                          = &tp;
+  q                                     = h3qxw_up();
+  CHECK(q != 0);
+  CHECK(q && h3qxw_cl_settings(1) && h3qxw_cl_connect("\"moqt-22\""));
+  qxsrvt_rounds(q, H3QXW_T0, TLSC_RX_CAP, 8);
+  CHECK(q && qxsrvt_cl_stream_send(0, wired_span_of(0, 0), 1));
+  CHECK(q && qxsrvt_until(q, H3QXW_T0, TLSC_RX_CAP, h3qxw_cl_closed));
+  qxsrvt_rounds(q, H3QXW_T0, TLSC_RX_CAP, 4);
+  CHECK(qxsrvt_cl.code == 0x100);
+  CHECK(h3qxw.sessions == 0 && h3qxw.closes == 0);
+  h3qxw_end();
+}
+
+/* A unit server for an output the test sizes: qxconn + h3qx with
+ * WebTransport on the fixture's run context, no sockets. Stream data
+ * reaches h3qx through qxconn's on_stream, output to h3qxw_uo. */
+static h3qx             h3qxw_uh;
+static qxconn           h3qxw_us;
+static wired_wt_session h3qxw_usess;
+static u8               h3qxw_ub[QXREC_BUF];
+static wired_obuf*      h3qxw_uo;
+
+static void h3qxw_u_stream(void* ctx, u64 sid, wired_span d, int fin) {
+  (void)ctx;
+  h3qx_on_stream(&h3qxw_uh, &h3qxw_us, sid, d, fin, h3qxw_uo);
+}
+static void h3qxw_u_code(void* ctx, u64 sid, u64 code) {
+  (void)ctx, (void)sid, (void)code;
+}
+static void h3qxw_u_dgram(void* ctx, wired_span d) { (void)ctx, (void)d; }
+static void h3qxw_u_ready(void* ctx) { (void)ctx; }
+static void h3qxw_u_close(void* ctx, int cause, u64 code, wired_span r) {
+  (void)ctx, (void)cause, (void)code, (void)r;
+}
+static const qxconn_ev h3qxw_u_ev = {
+    h3qxw_u_stream, h3qxw_u_code,  h3qxw_u_code,
+    h3qxw_u_dgram,  h3qxw_u_ready, h3qxw_u_close,
+};
+
+/* One STREAM frame on sid (no FIN) in one record, output to out. */
+static void h3qxw_u_rec(u64 sid, wired_span d, wired_obuf* out) {
+  static u8    rec[1024];
+  stream_frame f = {sid, 0, d.n, d.p, 0};
+  h3qxw_uo       = out;
+  qxconn_on_record(
+      &h3qxw_us, wired_span_of(rec, frame_put_stream(rec, sizeof rec, &f)), out,
+      1);
+}
+
+/* Both sides' parameters exchanged, h3qx started with WebTransport, the
+ * client's SETTINGS (H3_DATAGRAM=1) on its control stream 2. */
+static void h3qxw_unit(void) {
+  static const u8 st[] = {0x00, 0x04, 0x02, 0x33, 0x01};
+  qxtp            tp   = qxsrv_moqt_tp(&qxsrvt_id);
+  wired_obuf      o    = obuf_of(h3qxw_ub, sizeof h3qxw_ub);
+  u8              f[256];
+  wired_obuf      fo = obuf_of(f, sizeof f);
+  qxconn_init(&h3qxw_us, 1, &tp, &h3qxw_u_ev, 0, 0, 0);
+  qxconn_start(&h3qxw_us, &o);
+  qxtp_put_frame(&fo, &tp);
+  qxconn_on_record(&h3qxw_us, wired_span_of(fo.p, fo.len), &o, 1);
+  h3qx_init(&h3qxw_uh, 0, 0);
+  h3qx_wt_enable(&h3qxw_uh, &qxsrvt_cfg, &h3qxw_usess);
+  h3qx_start(&h3qxw_uh, &h3qxw_us, 1, &o);
+  h3qxw_u_rec(2, wired_span_of(st, sizeof st), &o);
+}
+
+/* The 200 is written before wt_on_session runs: when it cannot be
+ * written for a reason other than credit (an output with room for a
+ * CONNECTION_CLOSE, 5 bytes, not for the 200) the connection closes with
+ * H3_INTERNAL_ERROR and the app hears of no session, opened or closed. */
+static void test_h3qx_wt_200_before_session_cb(void) {
+  /* one record of Size 4: CONNECTION_CLOSE 0x1d, H3_INTERNAL_ERROR 0x102
+   * as the varint 0x41 0x02, an empty reason (RFC 9000 19.19) */
+  static const u8 cc[] = {0x04, 0x1d, 0x41, 0x02, 0x00};
+  static u8       small[8];
+  wired_obuf      o = obuf_of(small, sizeof small);
+  qxsrv*          q = h3qxw_up();
+  CHECK(q != 0);
+  h3qxw_unit();
+  CHECK(qxconn_state(&h3qxw_us) == QXCONN_ST_OPEN);
+  h3qxw_u_rec(0, h3qxw_connect_req("webtransport", "\"moqt-22\"", 0), &o);
+  CHECK(qxconn_state(&h3qxw_us) == QXCONN_ST_CLOSING);
+  CHECK(
+      bytes_span_eq(wired_span_of(small, o.len), wired_span_of(cc, sizeof cc)));
   CHECK(h3qxw.sessions == 0 && h3qxw.closes == 0);
   h3qxw_end();
 }
@@ -882,6 +1010,8 @@ void test_h3qx_wt(void) {
   test_h3qx_wt_second_connect_429();
   test_h3qx_wt_unknown_protocol_501();
   test_h3qx_wt_200_before_session_cb();
+  test_h3qx_wt_200_waits_for_credit();
+  test_h3qx_wt_fin_while_200_held();
   test_h3qx_wt_close_session_capsule();
   test_h3qx_wt_session_close_once();
   test_h3qx_wt_datagram_in();
