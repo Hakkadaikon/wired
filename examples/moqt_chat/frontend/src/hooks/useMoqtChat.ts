@@ -307,10 +307,19 @@ export function openMoqNostr(
 	participant?: string,
 	track?: NostrTrack,
 ) => void {
-	const nostr = new MoqNostr(
-		(json, track) => client().sendNostrEvent(json, track),
-		fromHostIfRoom,
-	);
+	const nostr = new MoqNostr(async (json, track) => {
+		const c = client();
+		try {
+			await c.sendNostrEvent(json, track);
+		} catch (err) {
+			// A transport switch swapped the session mid-write: the hub
+			// STOP_SENDINGs the old one's write once the new PUBLISH took the
+			// id (s40). Send again on the new one (held until its PUBLISH is
+			// answered); receivers drop a repeat by event id.
+			if (client() === c) throw err;
+			await client().sendNostrEvent(json, track);
+		}
+	}, fromHostIfRoom);
 	nostr.subscribe(
 		{ kinds: [LIVE_CHAT_KIND], a: activeRoom.space },
 		{ onEvent: (ev, raw) => addNostrMessage(store, ev, raw) },

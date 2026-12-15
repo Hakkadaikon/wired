@@ -415,6 +415,89 @@ describe("switchSession with a key", () => {
 		);
 	});
 
+	// s40 run 2026-12-15: the hub STOP_SENDINGs a chat write still in flight
+	// on the old session once the new PUBLISH took the id; that send failed
+	// ("Not sent") and, never published, was not in republishRecent's list.
+	it("a chat write the old session loses mid-switch is sent again on the new one", async () => {
+		const { ctx, old, next } = logged();
+		openMoqNostr(
+			() => ctx.client.current as unknown as MoqtChatClient,
+			useMoqtChatStore.getState(),
+		);
+		let stop: (err: Error) => void = () => {};
+		old.sendNostrEvent = vi.fn(
+			() => new Promise<void>((_, reject) => (stop = reject)),
+		);
+		const sk = new Uint8Array(32).fill(7);
+		const ev = finalizeEvent(
+			{
+				kind: 1311,
+				created_at: Math.floor(Date.now() / 1000),
+				tags: [["a", activeRoom.space]],
+				content: "mid",
+			},
+			sk,
+		);
+		useMoqtChatStore.setState({ nostrPubkey: getPublicKey(sk) });
+		const sending = sendChatMessage(
+			ctx.client.current,
+			useMoqtChatStore.getState(),
+			"user1",
+			"mid",
+			[],
+			undefined,
+			async () => ev,
+		);
+		await vi.waitFor(() => expect(old.sendNostrEvent).toHaveBeenCalledOnce());
+		expect(await switchSession(ctx, "qmux")).toBe(true);
+		stop(new Error("Received STOP_SENDING."));
+		await sending;
+		expect(next.sendNostrEvent).toHaveBeenCalledWith(
+			JSON.stringify(ev),
+			"chat",
+		);
+		const msg = useMoqtChatStore
+			.getState()
+			.messages.find((m) => m.text === "mid");
+		expect(msg?.failed).toBeFalsy();
+	});
+
+	it("a chat write that fails without a switch stays failed (Retry)", async () => {
+		const { ctx, old, next } = logged();
+		openMoqNostr(
+			() => ctx.client.current as unknown as MoqtChatClient,
+			useMoqtChatStore.getState(),
+		);
+		old.sendNostrEvent = vi.fn(async () => {
+			throw new Error("Received STOP_SENDING.");
+		});
+		const sk = new Uint8Array(32).fill(7);
+		const ev = finalizeEvent(
+			{
+				kind: 1311,
+				created_at: Math.floor(Date.now() / 1000),
+				tags: [["a", activeRoom.space]],
+				content: "alone",
+			},
+			sk,
+		);
+		useMoqtChatStore.setState({ nostrPubkey: getPublicKey(sk) });
+		await sendChatMessage(
+			ctx.client.current,
+			useMoqtChatStore.getState(),
+			"user1",
+			"alone",
+			[],
+			undefined,
+			async () => ev,
+		);
+		expect(next.sendNostrEvent).not.toHaveBeenCalled();
+		const msg = useMoqtChatStore
+			.getState()
+			.messages.find((m) => m.text === "alone");
+		expect(msg?.failed).toBe(true);
+	});
+
 	// The old session's own join decides, not the sign-in state now.
 	it("a session that joined without a key closes the old first, then publishes (Task 20's order)", async () => {
 		useMoqtChatStore.setState({ nostrPubkey: "a".repeat(64) });
