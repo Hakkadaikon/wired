@@ -656,6 +656,18 @@ describe("MoqtChatClient incoming datagrams", () => {
 		expect(aliases).toEqual([4n, 5n]);
 	});
 
+	// s40 (2026-12-15): after a hub hiccup, a peer's audio arrives as a burst
+	// within one task; at Chrome's default high-water mark of 1 all but the
+	// newest two were dropped (frames 129/130 lost, 131/132 kept).
+	it("takes a burst of datagrams without dropping any", async () => {
+		const { fake, aliases } = await connectedWithDatagrams();
+
+		for (const a of [4n, 5n, 6n, 7n, 8n, 9n]) fake.datagrams.push(dgram(a));
+		await vi.advanceTimersByTimeAsync(0);
+
+		expect(aliases).toEqual([4n, 5n, 6n, 7n, 8n, 9n]);
+	});
+
 	it("drops a malformed datagram and keeps reading, and ignores a chat alias", async () => {
 		const { fake, aliases } = await connectedWithDatagrams();
 

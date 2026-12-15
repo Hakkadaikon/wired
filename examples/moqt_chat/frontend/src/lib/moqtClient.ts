@@ -104,6 +104,13 @@ import {
 	SendFailedError,
 } from "./sendErrors";
 
+// Incoming datagrams queued before the read loop takes them. Chrome's
+// default is 1, and it drops the oldest beyond that: a hub hiccup's burst
+// of audio (s40: four frames in one task) lost all but the newest two.
+// Three peers' 100 ms of audio (the playback backlog cap) is 15 frames;
+// 32 doubles it. QMux's own default (1024) is kept.
+const INCOMING_DATAGRAM_HWM = 32;
+
 // Message type IDs used on the wire here (9, Table 5).
 const MSG_TYPE_PUBLISH = 0x1dn;
 const MSG_TYPE_SUBSCRIBE = 0x3n;
@@ -1732,6 +1739,10 @@ export class MoqtChatClient {
 	async #readIncomingDatagrams(): Promise<void> {
 		const datagrams = this.#wt?.datagrams;
 		if (!datagrams) return;
+		datagrams.incomingHighWaterMark = Math.max(
+			datagrams.incomingHighWaterMark,
+			INCOMING_DATAGRAM_HWM,
+		);
 		const reader = datagrams.readable.getReader();
 		for (;;) {
 			const { value, done } = await reader.read();

@@ -160,9 +160,12 @@ export class FakeHubRequest {
 }
 
 /** Fake wt.datagrams: the writable records what was written, the readable
- * serves whatever a test push()es (parking between pushes). */
+ * serves whatever a test push()es (parking between pushes). Like Chrome, a
+ * push beyond incomingHighWaterMark (Chrome's default: 1) queued datagrams
+ * not yet read drops the oldest; a parked read takes one off the queue. */
 export class FakeDatagrams {
 	maxDatagramSize = 1200;
+	incomingHighWaterMark = 1;
 	written: Uint8Array[] = [];
 	#queue: Uint8Array[] = [];
 	#wake: (() => void) | undefined;
@@ -192,6 +195,8 @@ export class FakeDatagrams {
 
 	push(datagram: Uint8Array): void {
 		this.#queue.push(datagram);
+		const room = this.incomingHighWaterMark + (this.#wake ? 1 : 0);
+		while (this.#queue.length > room) this.#queue.shift();
 		this.#wake?.();
 		this.#wake = undefined;
 	}
