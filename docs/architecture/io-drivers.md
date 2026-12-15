@@ -4,7 +4,7 @@
 
 | 項目 | 内容 |
 |---|---|
-| 目的 | データグラムがプロセスに届く経路、ドライバーの選択、次のパケットの待ち方を示す |
+| 目的 | データグラムがプロセスに届く経路、ドライバーの選択、次のパケットの待ち方、TCP 側(QMux)のループへの組み込みを示す |
 | 読む人 | `src/transport/io/` と `src/app/http3/server/srvrun/` の受信ループを変更するコントリビューター |
 | 前提文書 | [基本設計](README.md) |
 | 関連文書 | [データの流れ](dataflow.md)、[メモリ配置とサイズ](memory.md) |
@@ -163,6 +163,18 @@ flowchart TD
 ```
 
 優先アドレスのソケット(RFC 9000 §9.6)があるときは、両方のソケットの受信がノンブロッキングになり、時間制限なしの眠りは使わない。
+
+## 4. TCP 側(QMux)のループへの組み込み
+
+`wired_srvrun_opt.qmux_alpns` と `qmux_port` を設定すると、起動時に `qxsrv_start` が UDP のソケットの横に TCP のリスナーを開く(`src/app/http3/server/qxsrv/`。リスナーは `src/transport/io/socket/tcp/tcpl.c`)。QMux(draft-ietf-quic-qmux-02)は TCP 上の TLS 1.3 で QUIC のフレームを運ぶ。
+
+| 項目 | 内容 |
+|---|---|
+| 待ち方 | `srvrun_wait_input` の poll は、UDP の fd に qxsrv の fd(リスナーと各接続)を加えた 1 回の `poll(2)` になり、時間制限を qxsrv の次の期限で切り詰める(`qxsrv_poll_wait`) |
+| ステップ | `srvrun_step` は受信のあと毎回 `qxsrv_step` を呼び、accept、TLS 1.3 のハンドシェイク(tlss)、QMux のレコード、各スロットのタイマーを進める |
+| スロット | 確立した接続は `QXSRV_MAX_CONNS`(64)。ハンドシェイク中の接続は別に数え、上限は `QXSRV_PENDING_DEFAULT`(32。`qmux_pending_max` で変えられ、64 の半分が上限) |
+
+TCP の fd が同じ poll に入るので、UDP が静かな間も TCP の入力で 1 ステップが返り、逆も同じである。アイドルな TCP 接続が poll に残っていても、UDP の Initial には通常どおり答える。このことは `tests/app/qxsrv_test.c` の `test_qxsrv_tcp_served_while_udp_idle` と `test_qxsrv_udp_served_with_idle_tcp` で、ハーフオープンの接続の束で確立済みの接続が生き残ることは `tests/app/qxsrv_conn_test.c` の `test_qxsrv_established_survives_halfopen_burst` で確かめている。
 
 各分岐で時間制限を強制する理由(`srvrun_bounded_wait_forced`、`srvrun_may_block_unbounded`)は次のとおりである。
 

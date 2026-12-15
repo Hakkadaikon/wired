@@ -4,7 +4,7 @@
 
 仕様の本文(`tasks/specs/draft-lcurley-qmux-websocket-01.txt`。git には含まない)から抽出した EARS 形式の要件台帳です。各要件には、それを確かめるテストを付けています。チェックがなくテスト行もない項目は、未解決のギャップです。
 
-この文書は個人の提案で、moq-dev/moq の実装から AI が生成したと冒頭に書かれています。この SDK は draft-ietf-quic-qmux-02 に従い、Record 層のない qmux-00 の規則は「対象外」に置いています。この結び付けは `wired_srvrun_opt.qmux_ws_path` を設定したときに TCP 側(`src/app/http3/server/qxsrv/qxsrv_ws.c`)で動きます。確かめたのは自分の実装どうしのループバックだけです。ワイヤー形式に関わる項目は、第三者の実装の記録でテストを固定するまで `[x]` にしません。
+この文書は個人の提案で、moq-dev/moq の実装から AI が生成したと冒頭に書かれています。この SDK は draft-ietf-quic-qmux-02 に従い、Record 層のない qmux-00 の規則は「対象外」に置いています。この結び付けは `wired_srvrun_opt.qmux_ws_path` を設定したときに TCP 側(`src/app/http3/server/qxsrv/qxsrv_ws.c`)で動きます。qmux-go(gorilla/websocket)とヘッドレス Chrome 上の @moq/qmux の記録で、固定できた項目を `[x]` にしています([相互運用性の検証結果](../verification/interop.md) の 2.11)。ほかのワイヤー形式に関わる項目は、第三者の実装の記録でテストを固定するまで `[x]` にしません。
 
 凡例:
 

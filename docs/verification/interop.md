@@ -63,7 +63,7 @@ MoQT は [moq-interop-runner](https://github.com/englishm/moq-interop-runner) �
 
 CI の実行のあとに入れた修正の結果は、2026-12-12 のローカルの実行のものである(2.2)。
 
-WebTransport の webtransport-go、ngtcp2、flupke-webtransport の最新の結果は 2026-12-12、Firefox と Chrome と MoQT の WebTransport 経由の結果は 2026-12-10 のローカルの実行のものである(4 章、5.1)。
+WebTransport の webtransport-go、ngtcp2、flupke-webtransport の最新の結果は 2026-12-12、Firefox と Chrome と MoQT の WebTransport 経由の結果は 2026-12-10 のローカルの実行のものである(4 章、5.1)。QMux(TCP 上の TLS 1.3)と QMux over WebSocket の結果は、2026-12-14 から 12-15 のローカルの実行のものである(2.11)。
 
 2026-12-12 より前にローカルの quic-interop-runner で実行したもののログは残っていない。その実行を指す `logs_` の名前は、実行時のディレクトリ名である。
 
@@ -348,6 +348,69 @@ ClientHello の ALPN と SNI、場合ごとのクライアントの SETUP、ハ�
 - raw QUIC のメンバーへのデータグラムの Object の中継は、相手のクライアントで確かめていない。`interop-client` の `subscribe-one` は Subgroup のストリームの Object だけを読むので、この実行ではホストの音声をストリームで送らせた。
 - draft-18、19、23 の raw QUIC と、形の不正な PATH と AUTHORITY は、プロセス内のテストだけで確かめている。この 3 つのドラフトを raw QUIC で moqt_chat に接続した第三者のクライアントはない。
 
+### 2.11 QMux(TCP 上の TLS 1.3)と QMux over WebSocket
+
+2026-12-14 から 12-15 に、ホストのループバックで確かめた。相手は 3 種で、どれも独立した実装である。固定したバイト列を使うテストは、[draft-ietf-quic-qmux の台帳](../features/draft-ietf-quic-qmux.md)、[draft-lcurley-qmux-websocket の台帳](../features/draft-lcurley-qmux-websocket.md)、[draft-nandakumar-moq-qmux-moqt の台帳](../features/draft-nandakumar-moq-qmux-moqt.md)、[RFC 6455 の台帳](../features/rfc6455.md)、[RFC 9846 の台帳](../features/rfc9846.md)の `- interop:` の行にある。
+
+| 相手 | 経路 | 版 |
+|---|---|---|
+| qmux-go | TLS/TCP と WebSocket(gorilla/websocket v1.5.3) | 上流 [okdaichi/qmux-go](https://github.com/okdaichi/qmux-go)。公開していないローカルのフォークのブランチ `wired-local`(`1b81c9d`)、quic-go v0.66.0、go1.27.5 |
+| moq-go の `cmd/interop-client` | TLS/TCP の QMux(ALPN `moqt-22qx`)と `wss://` | 上流 [floatdrop/moq-go](https://github.com/floatdrop/moq-go)。公開していないローカルのフォークのブランチ `wired-qmux`(`72a2519`)、MoQT draft-22 |
+| ヘッドレス Chrome + @moq/qmux 0.4.0 | QMux over WebSocket(サブプロトコル `qmux-02.moqt-22`) | 再生の固定は Chrome for Testing 155.0.8059.39、e2e は Chrome 146 |
+
+#### qmux-go の再生の固定
+
+乱数を種で固定した qxsrv のサーバーに対して、記録用の中継を挟んで qmux-go クライアントを動かし、両方向の全バイト列を記録した。再生のテストはクライアントのバイト列を本番の経路へ通し直し、サーバーの出力が記録と 1 バイトも違わないことを確かめる。クライアントは X25519 だけを提示する。go1.27.5 の既定の ClientHello は HelloRetryRequest を引き、その cookie が乱数なので再生できない(Chrome の既定の ClientHello は下の再生で固定した)。
+
+| 経路 | 場面 | 固定先 | ログ |
+|---|---|---|---|
+| TLS/TCP | ハンドシェイクと QX_TRANSPORT_PARAMETERS、ストリームのエコー、DATAGRAM、RESET_STREAM_AT、QX_PING、両方向の CONNECTION_CLOSE | `tests/qmuxgo_golden.h` と `tests/app/qxsrv_qmuxgo_test.c` の `test_qmuxgo_*` | `tasks/qmux-peer/logs_2026-12-14/` |
+| WebSocket | アップグレード(101、Sec-WebSocket-Accept、サブプロトコル)、Size なしのメッセージ、WS の Ping と Close | `tests/qmuxgo_ws_golden.h` と `tests/app/qxsrv_qmuxgo_ws_test.c` の `test_qmuxgo_ws_*` | `tasks/qmux-peer/logs_ws_2026-12-14/` |
+
+#### moq-go の interop-client と動かした MoQT over QMux
+
+`examples/moqt_interop` のリレーに `--qmux-port`(と `--qmux-ws-path`)を足し、interop-client の 8 テストすべてを 3 つの経路で動かした。結果は 24/24 合格である。
+
+```sh
+wired_server --port 4433 --qmux-port 4433 --public-url moqt://127.0.0.1:4433 \
+  --cert cert.pem --key key.pem
+interop-client -tls-ca cert.pem -v -r moqt://127.0.0.1:4433 -transport qmux
+```
+
+| 経路 | 結果 | ログ |
+|---|---|---|
+| `-transport qmux` | 8/8 合格 | `tasks/qmux-peer/logs_2026-12-14/moqgo-relay-a.*` |
+| `-transport auto -fallback-delay 250ms`(UDP は別のポートで、QUIC は届かない) | 8/8 合格。所要時間は遅延とハンドシェイクの和で、QMux 側で通った | `moqgo-relay-b.*` |
+| `-r wss://127.0.0.1:4433/` | 8/8 合格 | `moqgo-relay-c.*`。表は `moqgo-summary.md` |
+
+`examples/moqt_chat` のハブは部屋のない接続を拒む設計なので、同じクライアントはセットアップだけを確かめた。拒否の種類ごとに、クライアントの出力とハブの数の動きが一致した(`moqgo-chat-{a,b,c}.*`。raw QUIC の 2.10 と同じ形式)。SETUP と SUBSCRIBE への REQUEST_ERROR のバイト列は、種で固定したハブの再生として `tests/moqgo_qmux_golden.h` と `tests/app/qxsrv_moqgo_test.c`(`test_moqgo_qmux_setup_replay`、`test_moqgo_qmux_subscribe_replay`)に固定した。ログは `tasks/qmux-peer/logs_moqgo_2026-12-14/` にある。
+
+#### ヘッドレス Chrome と @moq/qmux の再生の固定
+
+Chrome の既定の ClientHello(GREASE、32 バイトの legacy_session_id、X25519MLKEM768 と x25519 の key_share)に対して、サーバーが HelloRetryRequest なしで x25519 を選び、session id を返し、ServerHello の直後にダミーの CCS を 1 つ送ることを含めて、全バイト列を `tests/moqqmux_browser_golden.h` と `tests/app/qxsrv_browser_test.c` の `test_moqqmux_browser_ws_replay` に固定した。@moq/qmux の Session は QX_TRANSPORT_PARAMETERS の交換と draft-22 の SETUP でセッションを確立した。ログは `tasks/qmux-peer/logs_browser_2026-12-14/` にある。
+
+#### ブラウザーの e2e(moqt_chat)
+
+`examples/moqt_chat/e2e` のシナリオを、実際のハブと Chrome 146 で 1 つずつ動かした。
+
+```sh
+bash examples/moqt_chat/e2e/run-stability.sh s38-qmux-ws-join --evidence-dir=<dir>
+```
+
+| シナリオ | 結果 | ログ |
+|---|---|---|
+| s38(QMux over WebSocket で参加) | 合格。WebTransport を作らずに参加し、チャットが両方向に届いた | `tasks/qmux-peer/logs_2026-12-14/e2e-s38-qmux-ws-join/` |
+| s39(Auto で QUIC が届かないときのフォールバック) | 合格。WebTransport の失敗のあと QMux で接続した。Chrome の `--disable-quic` は WebTransport を止めないので、UDP の届かないポートで確かめた | `tasks/qmux-peer/logs_2026-12-14/e2e-s39-transport-fallback/` |
+| s40(通話中のトランスポートの切り替え。鍵ありは座席の引き継ぎで leave なし) | 7 回の記録のうち、切り替えの瞬間の取りこぼしの修正(`fe2dcf6`)の前が 2 勝 2 敗、あとの 3 回は合格 | `tasks/qmux-peer/logs_2026-12-15/e2e-s40-run1/` から `e2e-s40-run7/` |
+
+s40 は切り替えの瞬間の取りこぼしを見張る回帰テストとして残す。最後のレビューの修正のあとの確認の実行(8 回目と 9 回目)は行っていない。
+
+#### まだないもの
+
+- gap: HTTP/3 over QMux(ALPN `h3qx-02`)は、自分の実装どうしのループバックのテスト(`tests/app/h3qx_test.c`)だけで確かめている。この ALPN を実装した第二の実装がない。
+- gap: WebTransport over HTTP/3 over QMux は未実装である。MoQT とブラウザーのセッションが QMux に届く経路は、TLS/TCP の QMux(ALPN `moqt-NNqx`)と QMux over WebSocket である。
+- QMux 上の SUBSCRIBE_OK と Object の配送は、ライブの実行(上の 24/24)でだけ確かめた。2 つの接続の時間に依存するため、バイト列は固定していない。
+
 ## 3. QUIC のテストケース(サーバー: wired、クライアント: quic-go)
 
 ほかのクライアントで結果が違う場合は備考に書く。
@@ -611,3 +674,5 @@ mvfst は、クライアントのイメージを取得できず、2026-11-17 の
 - サードパーティのクライアントから受けたカプセルは WT_CLOSE_SESSION だけである。ブラウザーの WebTransport クライアントからのカプセルは試していない(2.8)。
 - MoQT の SSTS は、SSTS を送るクライアントが moqtail のブラウザーのプレイヤーしかなく、第三者の相手と動かしていない。ピアからの WT_DRAIN_SESSION と、moxygen のクライアントとの実行もない(2.9)。
 - moqt_chat の raw QUIC を第三者のクライアントと動かしたのは draft-22 だけである。raw QUIC のメンバーへのデータグラムの中継と、DNS 名の合わない証明書をクライアントが拒むところも、実際の接続では確かめていない(2.10)。
+- HTTP/3 over QMux(ALPN `h3qx-02`)には第二の実装がなく、自分の実装どうしのループバックのテストだけである。WebTransport over HTTP/3 over QMux は未実装である(2.11)。
+- QMux 上の MoQT の SUBSCRIBE_OK と Object の配送のバイト列は固定していない。確かめたのはライブの実行(24/24)だけである。e2e の s40 は、最後の修正(`fe2dcf6`)のあとの確認の実行(8 回目と 9 回目)を行っていない(2.11)。
