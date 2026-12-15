@@ -181,6 +181,7 @@ static void qxsrv_tick(qxsrv_conn* c) {
   qxconn_tick(&c->qx, &o, c->now_ms);
   qxsrv_ctl_end(c, &o);
   qxsrv_views(c);
+  qxsrv_h3_tick(c);
 }
 
 void qxsrv_conn_step(qxsrv* q, qxsrv_conn* c, u64 now_ms) {

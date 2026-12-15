@@ -4,6 +4,7 @@
 #include "common/bytes/util/bytes.h"
 #include "test.h"
 #include "tls/ext/salpn/ch_ext.h"
+#include "tls/handshake/core/tls/alpn.h"
 
 /* Walk the ClientHello extensions block and return 1 if extension `type` is
  * present. body points at the ClientHello body (after the 4-byte hs header). */
@@ -99,7 +100,7 @@ static usz build_tcp(u8* buf, usz cap) {
   return tls_client_hello_tcp(
       &(clienthello_tcp_in){
           random, pub, wired_span_of((const u8*)"nip05.test", 10),
-          wired_span_of(0, 0)},
+          TLS_ALPN_HTTP11},
       &(wired_obuf){buf, cap, 0});
 }
 

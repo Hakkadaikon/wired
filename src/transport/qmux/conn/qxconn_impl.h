@@ -96,6 +96,11 @@ static inline int qxconn_can_write(const qxconn* c) {
   return c->started && c->st == QXCONN_ST_OPEN;
 }
 
+/* s can still send: known, not finished or reset, and writing allowed. */
+static inline int qxconn_tx_ok(const qxconn* c, const qxconn_strm* s) {
+  return s && !s->tx_done && qxconn_can_write(c);
+}
+
 /* The room in out after a reserved 2-byte record Size (empty when out is
  * full), and the record closed with its n frame bytes (0: nothing written,
  * returns 0). */
@@ -115,6 +120,10 @@ usz qxconn_rsa_put(
 
 /* Signal a peer reset whose Reliable Size has now been delivered. */
 void qxconn_rsa_due(qxconn* c, qxconn_strm* s);
+
+/* Write the RESET_STREAM answers to STOP_SENDING still owed (RFC 9000
+ * 3.5); one that does not fit waits for the next call. */
+void qxconn_stop_flush(qxconn* c, wired_obuf* out);
 
 /* Answer the largest QX_PING request seen in the record, once (4.3). */
 void qxconn_flush_ping(qxconn* c, wired_obuf* out);

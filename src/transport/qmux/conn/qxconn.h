@@ -69,18 +69,20 @@ enum {
  * (draft-ietf-quic-qmux-02 4.1), so nothing is buffered. */
 typedef struct {
   u64       id;
-  u64       rx_max;  /* receive credit we advertised */
-  u64       tx_off;  /* bytes written */
-  u64       tx_max;  /* send credit from the peer */
-  u64       tx_blk;  /* 1 + the limit of the last STREAM_DATA_BLOCKED */
-  u64       rx_code; /* the peer's reset error code, once reset */
-  u64       rx_rel;  /* smallest Reliable Size the peer sent */
+  u64       rx_max;    /* receive credit we advertised */
+  u64       tx_off;    /* bytes written */
+  u64       tx_max;    /* send credit from the peer */
+  u64       tx_blk;    /* 1 + the limit of the last STREAM_DATA_BLOCKED */
+  u64       rx_code;   /* the peer's reset error code, once reset */
+  u64       rx_rel;    /* smallest Reliable Size the peer sent */
+  u64       stop_code; /* the peer's STOP_SENDING code, while stop_due */
   finalsize rx;
   u8        used;
   u8        held;     /* no credit raise while set */
   u8        rx_reset; /* peer reset signalled: later data is dropped */
   u8        rx_wait;  /* peer reset waiting for data up to rx_rel */
   u8        tx_done;  /* FIN or RESET_STREAM written, or receive-only */
+  u8        stop_due; /* the RESET_STREAM answering STOP_SENDING is owed */
 } qxconn_strm;
 
 /* Connection state; set up with qxconn_init. */
@@ -153,7 +155,8 @@ void qxconn_on_written(qxconn* c, u64 now_ms);
 /* Fire timers. Idle for longer than the idle timeout closes without
  * writing a frame (7.2, cause IDLE); a missing peer QX_TRANSPORT_PARAMETERS
  * past its timeout closes with PROTOCOL_VIOLATION. While open it also
- * writes the credit due (a released qxconn_hold), given QXCONN_FC_ROOM.
+ * writes the credit due (a released qxconn_hold), given QXCONN_FC_ROOM,
+ * and the RESET_STREAM answers to STOP_SENDING that did not fit before.
  * Returns 1 while open, else 0. */
 int qxconn_tick(qxconn* c, wired_obuf* out, u64 now_ms);
 
@@ -219,7 +222,8 @@ int qxconn_reset(
 
 /* Ask the peer to stop sending on sid with STOP_SENDING (RFC 9000 19.5).
  * Returns 1, or 0 for an unknown stream, one already finished or reset by
- * the peer, or no room. */
+ * the peer, or no room. Each call writes another STOP_SENDING: the caller
+ * limits repeats. */
 int qxconn_stop(qxconn* c, u64 sid, u64 code, wired_obuf* out);
 
 /* Hold (1) or release (0) sid's receive credit: while held no

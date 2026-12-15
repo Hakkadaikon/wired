@@ -22,14 +22,9 @@ typedef struct {
   int        tcp;
 } clienthello_exts_in;
 
-/* RFC 7301 3.1 protocol ids: h3 (RFC 9114 3.1, a raw name for
- * append_alpn's QUIC path), http/1.1 (IANA, already name-length-prefixed:
- * the TCP ClientHello's default ProtocolNameList body). */
+/* RFC 7301 3.1 protocol id h3 (RFC 9114 3.1), a raw name for
+ * append_alpn's QUIC path. */
 #define CH_ALPN_H3 wired_span_of((const u8*)"h3", 2)
-static const u8 CH_ALPN_HTTP11_BODY[] = {8,   'h', 't', 't', 'p',
-                                         '/', '1', '.', '1'};
-#define CH_ALPN_HTTP11 \
-  wired_span_of(CH_ALPN_HTTP11_BODY, sizeof(CH_ALPN_HTTP11_BODY))
 
 /* legacy_version(2) random(32) session_id_len(1)=0 cipher_suites(2+2)
  * compression(1+1). RFC 9846 4.2.2. */
@@ -169,8 +164,7 @@ usz tls_client_hello_group(const clienthello_group_in* in, wired_obuf* out) {
 }
 
 usz tls_client_hello_tcp(const clienthello_tcp_in* in, wired_obuf* out) {
-  wired_span          alpn = in->alpn.n ? in->alpn : CH_ALPN_HTTP11;
   clienthello_exts_in exts = {
-      in->sni, wired_span_of(0, 0), alpn, GROUP_X25519, 32, 1};
+      in->sni, wired_span_of(0, 0), in->alpn, GROUP_X25519, 32, 1};
   return build_client_hello(in->random, in->pub, &exts, out);
 }

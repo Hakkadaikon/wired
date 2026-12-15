@@ -94,6 +94,7 @@ static void qxconn_tick_idle(qxconn* c, wired_obuf* out, u64 now) {
   if (qxconn_idle_due(c, now)) {
     qxconn_end(c, QXCONN_ST_CLOSED, QXCONN_CAUSE_IDLE, 0, wired_span_of(0, 0));
   }
+  qxconn_stop_flush(c, out);
   qxconn_fc_flush(c, out); /* a released hold's credit; nothing once closed */
 }
 

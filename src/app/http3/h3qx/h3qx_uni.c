@@ -195,6 +195,21 @@ void h3qx_uni_reset(h3qx* h, qxconn* c, u64 sid, wired_obuf* out) {
   s->used = 0;
 }
 
+/* A slot is claimed by the delivery that carries the type: an empty one
+ * (data 0 bytes) leaves the stream unclassified for the next. */
+static void h3qx_uni_first(
+    h3qx* h, qxconn* c, u64 sid, wired_span d, int fin, wired_obuf* out) {
+  h3qx_uni_slot* s;
+  if (!d.n) {
+    return;
+  }
+  s = h3qx_uni_claim(h, sid);
+  if (s) {
+    h3qx_uni_new(h, c, s, d, fin, out);
+    h3qx_uni_done(s, fin);
+  }
+}
+
 /* Uni streams' first bytes may surface in any sid order: classification
  * keys each sid's first data, tracked per sid. Slots match the
  * advertised uni credit (H3QX_UNI_SLOTS): the transport replenishes
@@ -209,9 +224,5 @@ void h3qx_uni(
     h3qx_uni_done(s, fin);
     return;
   }
-  s = h3qx_uni_claim(h, sid);
-  if (s) {
-    h3qx_uni_new(h, c, s, d, fin, out);
-    h3qx_uni_done(s, fin);
-  }
+  h3qx_uni_first(h, c, sid, d, fin, out);
 }

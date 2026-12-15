@@ -1,7 +1,9 @@
+#include "app/http3/core/h3/frame.h"
 #include "app/http3/server/qxsrv/qxsrv_impl.h"
 
 /* Process shutdown of the TCP side: no new accepts, each QMux session
- * closed with 0x1d code 0 (then close_notify and the drain,
+ * closed with 0x1d -- H3_NO_ERROR for h3qx (RFC 9114 8.1), 0 for
+ * moqt-NNqx -- (then close_notify and the drain,
  * draft-ietf-quic-qmux-02 7.2; over WebSocket a Close 1001 follows the
  * 0x1d, RFC 6455 7.4.1), handshakes (TLS or the WebSocket request head)
  * dropped, and after min(QXSRV_DRAIN_MS, idle timeout) every slot
@@ -11,9 +13,13 @@ static int qxsrv_handshaking(const qxsrv_conn* c) {
   return c->phase == QXSRV_TLS || c->phase == QXSRV_WS_HEAD;
 }
 
+static u64 qxsrv_shut_code(const qxsrv_conn* c) {
+  return qxsrv_routes_h3(c) ? H3_NO_ERROR : 0;
+}
+
 static void qxsrv_shut_one(qxsrv* q, qxsrv_conn* c) {
   if (c->phase == QXSRV_QMUX) {
-    qxsrv_close(c, 0, wired_span_of(0, 0));
+    qxsrv_close(c, qxsrv_shut_code(c), wired_span_of(0, 0));
     return;
   }
   if (qxsrv_handshaking(c)) {

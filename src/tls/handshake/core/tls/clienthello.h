@@ -42,7 +42,7 @@ usz tls_client_hello_group(const clienthello_group_in* in, wired_obuf* out);
 /** TLS 1.3 over TCP (no QUIC): the 32-byte random, the 32-byte x25519
  * public key pub, an optional SNI host (sni.n 0 to omit) and the ALPN
  * ProtocolNameList body to offer (RFC 7301 3.1: length-prefixed names;
- * alpn.n 0 offers the default "http/1.1"). */
+ * tlsc passes its offer, TLS_ALPN_HTTP11 by default). */
 typedef struct {
   const u8*  random; /* 32 bytes */
   const u8*  pub;    /* 32 bytes */
@@ -52,7 +52,7 @@ typedef struct {
 
 /* Build the ClientHello into out from in: no quic_transport_parameters,
  * signature_algorithms adds ecdsa_secp384r1_sha384. Returns the handshake
- * message length, or 0 if it does not fit or in->alpn exceeds
+ * message length, or 0 if it does not fit or in->alpn is empty or exceeds
  * TLS_ALPN_LIST_MAX. */
 usz tls_client_hello_tcp(const clienthello_tcp_in* in, wired_obuf* out);
 

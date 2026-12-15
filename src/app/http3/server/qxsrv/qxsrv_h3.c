@@ -94,11 +94,28 @@ static void qxsrv_h3_reset(void* ctx, u64 sid, u64 code) {
   qxsrv_pt_end(c, &o);
 }
 
+/* RFC 9000 3.5: qxconn answers with RESET_STREAM after this returns; the
+ * request slot lets go of the stream. */
 static void qxsrv_h3_stop(void* ctx, u64 sid, u64 code) {
-  (void)ctx, (void)sid, (void)code;
+  qxsrv_h3_slot* e = qxsrv_h3_of(ctx);
+  (void)code;
+  if (e) {
+    h3qx_stop(&e->h, sid);
+  }
 }
 
 static void qxsrv_h3_dgram(void* ctx, wired_span d) { (void)ctx, (void)d; }
+
+void qxsrv_h3_tick(qxsrv_conn* c) {
+  qxsrv_h3_slot* e = qxsrv_h3_of(c);
+  wired_obuf     o;
+  if (!e) {
+    return;
+  }
+  o = qxsrv_pt(c);
+  h3qx_tick(&e->h, &c->qx, &o);
+  qxsrv_pt_end(c, &o);
+}
 
 static void qxsrv_h3_close(void* ctx, int cause, u64 code, wired_span r) {
   qxsrv_h3_slot* e = qxsrv_h3_of(ctx);

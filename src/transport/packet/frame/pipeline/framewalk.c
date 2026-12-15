@@ -154,7 +154,11 @@ static int single_byte(frame_kind kind) {
   return kind == FK_PADDING || kind == FK_PING || kind == FK_HANDSHAKE_DONE;
 }
 
-usz framewalk_frame_len(u64 type, const u8* buf, usz n) {
+/* Bytes the frame of the given type at buf (n readable, type field
+ * included) occupies, measured by its decoder; 1 for PADDING, PING and
+ * HANDSHAKE_DONE; 0 when the kind is unmeasurable or the frame is
+ * malformed. STREAM without LEN and DATAGRAM 0x30 run to buf + n. */
+static usz framewalk_frame_len(u64 type, const u8* buf, usz n) {
   frame_kind kind = frame_classify(type);
   if (single_byte(kind)) {
     return 1;

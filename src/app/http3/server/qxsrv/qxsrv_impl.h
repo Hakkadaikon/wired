@@ -70,6 +70,10 @@ int qxsrv_routes_h3(const qxsrv_conn* c);
  * parameters, the h3qx event table, an h3qx pool entry. */
 void qxsrv_h3_begin(qxsrv* q, qxsrv_conn* c);
 
+/* Every step of an h3qx slot: the responses qxconn refused before
+ * (h3qx_tick); a no-op for other slots. */
+void qxsrv_h3_tick(qxsrv_conn* c);
+
 /* The Frames of one received record (or WebSocket message) into qxconn;
  * ctx is the slot. Returns qxconn_on_record's result. */
 int qxsrv_on_rec(void* ctx, wired_span frames);

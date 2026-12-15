@@ -5,8 +5,10 @@
  * (draft-ietf-quic-qmux-02 4, 8.1). Reset and STOP_SENDING codes map as on
  * raw QUIC (rawq_reset_code_out), the binding moqrawio already uses. */
 
+int qxsrv_wt_mine(wired_wt_session* s) { return s && qxsrv_owns(s, s->gen); }
+
 int qxsrv_wt_owns(wired_wt_session* s) {
-  return s && qxsrv_owns(s, s->gen) && s->state == WIRED_WT_ESTABLISHED;
+  return qxsrv_wt_mine(s) && s->state == WIRED_WT_ESTABLISHED;
 }
 
 static qxsrv_conn* qxsrv_wt_conn(wired_wt_session* s) {

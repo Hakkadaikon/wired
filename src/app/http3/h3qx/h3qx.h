@@ -4,7 +4,7 @@
 /* HTTP/3 over QMux (draft-kazuho-httpbis-http3-over-qmux-00, RFC 9114):
  * one server-side HTTP/3 connection riding a qxconn's streams. The
  * control and QPACK streams and the SETTINGS exchange live here; request
- * buffering and responses in h3qx_req.c. */
+ * buffering in h3qx_req.c, responses in h3qx_resp.c. */
 
 #include "app/http3/core/h3run/settings_seq.h"
 #include "app/http3/server/h3srv/state.h"
@@ -48,12 +48,15 @@
  * when an h3qx application needs a larger body. */
 #define H3QX_BODY_MAX 8192
 
-/** One buffered request stream (client bidi), decoded at FIN. */
+/** One buffered request stream (client bidi), decoded at FIN; then its
+ * framed response while qxconn_send refuses it (h3qx_tick retries). */
 typedef struct {
   u64 sid;
-  usz n;    /**< bytes buffered */
+  usz n;    /**< bytes buffered (request, then response) */
   u8  used; /**< slot taken */
   u8  over; /**< past H3QX_REQ_BUF: the rest dropped, 413 at FIN */
+  u8  resp; /**< buf holds the response waiting to be sent */
+  u8  stop; /**< STOP_SENDING seen: dropped at FIN, never served */
   u8  buf[H3QX_REQ_BUF];
 } h3qx_req;
 
@@ -109,5 +112,14 @@ int h3qx_on_stream(
 /* The peer reset request stream sid: drop its slot and queue a QPACK
  * Stream Cancellation (RFC 9204 4.4.2). Non-request sids are ignored. */
 void h3qx_abort(h3qx* h, qxconn* c, u64 sid, wired_obuf* out);
+
+/* Retry the responses qxconn_send refused (no credit or no room); call
+ * every step. */
+void h3qx_tick(h3qx* h, qxconn* c, wired_obuf* out);
+
+/* The peer sent STOP_SENDING on request stream sid (RFC 9000 3.5; qxconn
+ * answers with RESET_STREAM): a waiting response is dropped, and a
+ * request still arriving is never served. */
+void h3qx_stop(h3qx* h, u64 sid);
 
 #endif

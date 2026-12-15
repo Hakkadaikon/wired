@@ -46,10 +46,16 @@ static void qxsrv_br_ready(void* ctx) {
   qxsrv_br_tell(cfg, c);
 }
 
+/* Stream events reach the app only for a session it was told about
+ * (qxsrv_br_ready), as qxsrv_br_close does. */
+static int qxsrv_br_live(const qxsrv_conn* c) {
+  return c->sess.state == WIRED_WT_ESTABLISHED;
+}
+
 static void qxsrv_br_stream(void* ctx, u64 sid, wired_span d, int fin) {
   qxsrv_conn*       c   = ctx;
   const srvrun_cfg* cfg = qxsrv_br_cfg();
-  if (cfg->wt_on_stream_data) {
+  if (cfg->wt_on_stream_data && qxsrv_br_live(c)) {
     cfg->wt_on_stream_data(cfg->wt_stream_data_ctx, &c->sess, sid, d, fin);
   }
 }
@@ -57,7 +63,7 @@ static void qxsrv_br_stream(void* ctx, u64 sid, wired_span d, int fin) {
 static void qxsrv_br_dgram(void* ctx, wired_span d) {
   qxsrv_conn*       c   = ctx;
   const srvrun_cfg* cfg = qxsrv_br_cfg();
-  if (cfg->wt_on_datagram) {
+  if (cfg->wt_on_datagram && qxsrv_br_live(c)) {
     cfg->wt_on_datagram(cfg->wt_datagram_ctx, &c->sess, d);
   }
 }
@@ -68,7 +74,7 @@ static void qxsrv_br_reset(void* ctx, u64 sid, u64 code) {
   const srvrun_cfg* cfg = qxsrv_br_cfg();
   u32               app = 0;
   int               map = rawq_reset_code_in(1, code, &app);
-  if (cfg->wt_on_stream_reset) {
+  if (cfg->wt_on_stream_reset && qxsrv_br_live(c)) {
     cfg->wt_on_stream_reset(cfg->wt_stream_reset_ctx, &c->sess, sid, map, app);
   }
 }

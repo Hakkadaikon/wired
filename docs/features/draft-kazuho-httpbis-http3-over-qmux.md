@@ -17,7 +17,7 @@
 ## §3 プロトコル
 
 - [~] H3QX-001 (§3) サーバーは、QMux が提供する QUIC と同じ操作の組の上で、HTTP/3 を変更なしで動かさなければならない。
-  - evidence: `tests/app/h3qx_test.c` の `test_h3qx_settings_on_control_stream` と `test_h3qx_get_handler` で、制御ストリーム(型 0x00 + SETTINGS)、QPACK の 2 ストリーム、リクエストとレスポンスが RFC 9114 の形のまま qxconn のストリームで流れることを確かめています。RFC 9114 側の拒否規則は `test_h3qx_fin_on_encoder_stream_closes`(6.2.1 の critical stream)、`test_h3qx_data_frame_on_control_closes` と `test_h3qx_second_settings_on_control_closes`(7.2 のフレーム列)、`test_h3qx_client_push_stream_closes`(6.2.2)、`test_h3qx_second_control_stream_closes`(6.2.1)で確かめています。
+  - evidence: `tests/app/h3qx_test.c` の `test_h3qx_settings_on_control_stream` と `test_h3qx_get_handler` で、制御ストリーム(型 0x00 + SETTINGS)、QPACK の 2 ストリーム、リクエストとレスポンスが RFC 9114 の形のまま qxconn のストリームで流れることを確かめています。RFC 9114 側の拒否規則は `test_h3qx_fin_on_encoder_stream_closes`(6.2.1 の critical stream)、`test_h3qx_data_frame_on_control_closes` と `test_h3qx_second_settings_on_control_closes`(7.2 のフレーム列)、`test_h3qx_client_push_stream_closes`(6.2.2)、`test_h3qx_second_control_stream_closes`(6.2.1)で確かめています。ストリームの扱いは、最初の配送が 0 バイトの単方向ストリームを `test_h3qx_uni_empty_first_then_control` で、クレジットや出力の空きが足りずに送れなかったレスポンスを次の tick で送ることを `test_h3qx_response_waits_for_credit` と `test_h3qx_two_requests_partly_full_ring` で、リクエストストリームへの STOP_SENDING(RFC 9000 §3.5)を `test_h3qx_stop_drops_pending_response` と `test_qxsrv_h3qx_stop_sending_request` で、シャットダウン時の H3_NO_ERROR(RFC 9114 §8.1)を `test_qxsrv_h3qx_shutdown_h3_no_error` で確かめています。
   - gap: h3qx-02 を実装した第二の実装がないため、自分の実装どうしのループバック以外で確かめられません。
 
 ## §3.1 QPACK の考慮事項

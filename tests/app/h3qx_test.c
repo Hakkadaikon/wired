@@ -6,6 +6,10 @@
 #include "app/qpack/qpack/error.h"
 #include "app/qpack/qpack/string.h"
 #include "app/qxsrv_fixture.h"
+#include "common/bytes/varint/varint.h"
+#include "transport/packet/frame/frame/flowctl.h"
+#include "transport/packet/frame/frame/frame.h"
+#include "transport/qmux/rec/qxrec.h"
 
 /* HTTP/3 over QMux (draft-kazuho-httpbis-http3-over-qmux-00, RFC 9114,
  * RFC 9204): an h3qx-02 connection against a tlsc + qxconn client over
@@ -515,6 +519,210 @@ static void test_h3qx_grease_uni_slots_recycle(void) {
   CHECK(th.ctrl_known && th.ctrl_sid == 42);
 }
 
+/* An empty first delivery on a uni stream claims nothing: the type byte
+ * and SETTINGS that follow still classify it (RFC 9114 6.2). */
+static void test_h3qx_uni_empty_first_then_control(void) {
+  static h3qx     th;
+  static qxconn   tqx;
+  static const u8 ctrl[] = {0x00, 0x04, 0x00};
+  h3qx_init(&th, 0, 0);
+  h3qx_on_stream(&th, &tqx, 2, wired_span_of(0, 0), 0, 0);
+  h3qx_on_stream(&th, &tqx, 2, wired_span_of(ctrl, sizeof ctrl), 0, 0);
+  CHECK(th.ctrl_known && th.ctrl_sid == 2 && th.ctrl_seq.settings_done);
+}
+
+/* A unit server: qxconn + h3qx without sockets; the client's parameters
+ * set the response credit (initial_max_stream_data_bidi_local). Stream
+ * data reaches h3qx through qxconn's on_stream, output to h3qxt_uo. */
+static h3qx        h3qxt_uh;
+static qxconn      h3qxt_us;
+static u8          h3qxt_ub[QXREC_BUF];
+static wired_obuf* h3qxt_uo;
+
+static void h3qxt_nop_stream(void* ctx, u64 sid, wired_span d, int fin) {
+  (void)ctx;
+  h3qx_on_stream(&h3qxt_uh, &h3qxt_us, sid, d, fin, h3qxt_uo);
+}
+static void h3qxt_nop_code(void* ctx, u64 sid, u64 code) {
+  (void)ctx, (void)sid, (void)code;
+}
+static void h3qxt_nop_dgram(void* ctx, wired_span d) { (void)ctx, (void)d; }
+static void h3qxt_nop_ready(void* ctx) { (void)ctx; }
+static void h3qxt_nop_close(void* ctx, int cause, u64 code, wired_span r) {
+  (void)ctx, (void)cause, (void)code, (void)r;
+}
+static const qxconn_ev h3qxt_nop_ev = {
+    h3qxt_nop_stream, h3qxt_nop_code,  h3qxt_nop_code,
+    h3qxt_nop_dgram,  h3qxt_nop_ready, h3qxt_nop_close,
+};
+
+static qxtp h3qxt_unit_tp(u64 bidi_local) {
+  qxtp tp = {
+      .initial_max_data                    = 1u << 20,
+      .initial_max_stream_data_bidi_local  = bidi_local,
+      .initial_max_stream_data_bidi_remote = H3QX_REQ_BUF,
+      .initial_max_stream_data_uni         = 4096,
+      .initial_max_streams_bidi            = H3QX_REQS,
+      .initial_max_streams_uni             = 8,
+      .max_record_size                     = QXREC_MAX,
+  };
+  return tp;
+}
+
+static void h3qxt_unit(u64 bidi_local) {
+  qxtp       local = h3qxt_unit_tp(H3QX_REQ_BUF);
+  qxtp       peer  = h3qxt_unit_tp(bidi_local);
+  wired_obuf o     = obuf_of(h3qxt_ub, sizeof h3qxt_ub);
+  u8         f[256];
+  wired_obuf fo = obuf_of(f, sizeof f);
+  qxconn_init(&h3qxt_us, 1, &local, &h3qxt_nop_ev, 0, 0, 0);
+  qxconn_start(&h3qxt_us, &o);
+  qxtp_put_frame(&fo, &peer);
+  qxconn_on_record(&h3qxt_us, wired_span_of(fo.p, fo.len), &o, 1);
+  h3qx_init(&h3qxt_uh, h3qxt_hello, 0);
+  h3qx_start(&h3qxt_uh, &h3qxt_us, 0, &o);
+}
+
+/* The bytes of a plain GET request stream. */
+static wired_span h3qxt_get_bytes(void) {
+  static u8        fs[256];
+  static u8        req[512];
+  wired_obuf       fso = obuf_of(fs, sizeof fs);
+  wired_obuf       ro  = obuf_of(req, sizeof req);
+  h3req_headers_in in  = {
+      wired_span_of((const u8*)"/", 1),
+      wired_span_of((const u8*)"example.com", 11)};
+  h3req_enc_method(wired_span_of((const u8*)"GET", 3), &in, &fso);
+  h3req_build(wired_span_of(fso.p, fso.len), wired_span_of(0, 0), &ro);
+  return wired_span_of(ro.p, ro.len);
+}
+
+/* A whole GET on request stream sid, through qxconn, output to out. */
+static void h3qxt_unit_get(u64 sid, wired_obuf* out) {
+  static u8    rec[1024];
+  wired_span   g = h3qxt_get_bytes();
+  stream_frame f = {sid, 0, g.n, g.p, 1};
+  h3qxt_uo       = out;
+  qxconn_on_record(
+      &h3qxt_us, wired_span_of(rec, frame_put_stream(rec, sizeof rec, &f)), out,
+      1);
+}
+
+/* One STREAM frame (types 0x08-0x0f, RFC 9000 19.8) on sid. */
+static int h3qxt_is_stream(const u8* p, usz n, u64 sid, stream_frame* f) {
+  return n && (p[0] & 0xf8) == 0x08 && frame_get_stream(p, n, f) &&
+         f->stream_id == sid;
+}
+
+/* The first STREAM frame on sid in o, with its fin. */
+static int h3qxt_stream_in(const wired_obuf* o, u64 sid, int* fin) {
+  usz off = 0;
+  while (off < o->len) {
+    u64          n  = 0;
+    stream_frame f  = {0};
+    usz          at = off;
+    varint_take(wired_span_of(o->p, o->len), &at, &n);
+    off = at + (usz)n;
+    if (h3qxt_is_stream(o->p + at, (usz)n, sid, &f)) {
+      *fin = f.fin;
+      return 1;
+    }
+  }
+  return 0;
+}
+
+/* A response the client's window cannot take yet stays in its slot and
+ * goes out once MAX_STREAM_DATA raises the credit. */
+static void test_h3qx_response_waits_for_credit(void) {
+  static u8         b[32];
+  stream_data_frame m   = {0, 4096};
+  wired_obuf        o   = obuf_of(h3qxt_ub, sizeof h3qxt_ub);
+  int               fin = 0;
+  h3qxt_handler_hits    = 0;
+  h3qxt_unit(4);
+  h3qxt_unit_get(0, &o);
+  CHECK(qxconn_state(&h3qxt_us) == QXCONN_ST_OPEN);
+  CHECK(h3qxt_uh.reqs[0].used && !h3qxt_stream_in(&o, 0, &fin));
+  o = obuf_of(h3qxt_ub, sizeof h3qxt_ub);
+  qxconn_on_record(
+      &h3qxt_us, wired_span_of(b, max_stream_data_encode(b, sizeof b, &m)), &o,
+      2);
+  o = obuf_of(h3qxt_ub, sizeof h3qxt_ub);
+  h3qx_tick(&h3qxt_uh, &h3qxt_us, &o);
+  CHECK(h3qxt_stream_in(&o, 0, &fin) && fin && !h3qxt_uh.reqs[0].used);
+  CHECK(h3qxt_handler_hits == 1);
+}
+
+/* Two requests in one step while the ring holds one response: both are
+ * answered, the second on the next tick. */
+static void test_h3qx_two_requests_partly_full_ring(void) {
+  wired_obuf o   = obuf_of(h3qxt_ub, sizeof h3qxt_ub);
+  int        fin = 0;
+  usz        one;
+  h3qxt_handler_hits = 0;
+  h3qxt_unit(4096);
+  h3qxt_unit_get(0, &o);
+  one = o.len;
+  h3qxt_unit(4096);
+  o = obuf_of(h3qxt_ub, one);
+  h3qxt_unit_get(0, &o);
+  h3qxt_unit_get(4, &o);
+  CHECK(qxconn_state(&h3qxt_us) == QXCONN_ST_OPEN);
+  CHECK(h3qxt_stream_in(&o, 0, &fin) && fin && !h3qxt_stream_in(&o, 4, &fin));
+  o = obuf_of(h3qxt_ub, sizeof h3qxt_ub);
+  h3qx_tick(&h3qxt_uh, &h3qxt_us, &o);
+  CHECK(h3qxt_stream_in(&o, 4, &fin) && fin && h3qxt_handler_hits == 3);
+}
+
+/* A complete request whose response waits for credit: STOP_SENDING
+ * frees its slot at once (RFC 9000 3.5). */
+static void test_h3qx_stop_drops_pending_response(void) {
+  wired_obuf o = obuf_of(h3qxt_ub, sizeof h3qxt_ub);
+  h3qxt_unit(4);
+  h3qxt_unit_get(0, &o);
+  CHECK(h3qxt_uh.reqs[0].used);
+  h3qx_stop(&h3qxt_uh, 0);
+  CHECK(!h3qxt_uh.reqs[0].used);
+}
+
+static int h3qxt_cl_stop(u64 sid) {
+  wired_obuf o  = qxsrvt_cl_pt();
+  int        ok = qxconn_stop(&qxsrvt_cl.qx, sid, H3_REQUEST_CANCELLED, &o);
+  qxsrvt_cl_flush_pt(&o);
+  return ok;
+}
+
+static int h3qxt_cl_was_reset(void) { return qxsrvt_cl.resets == 1; }
+
+/* RFC 9000 3.5: STOP_SENDING on a request still arriving is answered with
+ * RESET_STREAM; its rest is never served and the connection serves on. */
+static void test_qxsrv_h3qx_stop_sending_request(void) {
+  qxsrv*     q   = h3qxt_up(h3qxt_hello);
+  wired_span get = h3qxt_get_bytes();
+  CHECK(q != 0);
+  CHECK(q && qxconn_open(&qxsrvt_cl.qx, 1) == 0);
+  CHECK(q && qxsrvt_cl_stream_send(0, wired_span_of(get.p, 3), 0));
+  CHECK(q && h3qxt_cl_stop(0));
+  CHECK(q && qxsrvt_until(q, H3QXT_T0, TLSC_RX_CAP, h3qxt_cl_was_reset));
+  CHECK(q && qxsrvt_cl_stream_send(0, wired_span_of(get.p + 3, get.n - 3), 1));
+  CHECK(q && qxconn_open(&qxsrvt_cl.qx, 1) == 4);
+  CHECK(q && qxsrvt_cl_stream_send(4, get, 1));
+  CHECK(q && qxsrvt_until(q, H3QXT_T0, TLSC_RX_CAP, h3qxt_resp_done));
+  CHECK(h3qxt_handler_hits == 1 && !h3qxt_closed());
+  h3qxt_end();
+}
+
+/* Shutdown closes an h3qx connection with H3_NO_ERROR (RFC 9114 8.1). */
+static void test_qxsrv_h3qx_shutdown_h3_no_error(void) {
+  qxsrv* q = h3qxt_up(h3qxt_hello);
+  CHECK(q != 0);
+  __atomic_store_n(wired_srvrun_shutdown_word(), 1, __ATOMIC_RELEASE);
+  CHECK(q && qxsrvt_until(q, H3QXT_T0, TLSC_RX_CAP, h3qxt_closed));
+  CHECK(qxsrvt_cl.code == H3_NO_ERROR);
+  __atomic_store_n(wired_srvrun_shutdown_word(), 0, __ATOMIC_RELEASE);
+  h3qxt_end();
+}
+
 void test_h3qx(void) {
   test_h3qx_settings_on_control_stream();
   test_h3qx_get_handler();
@@ -538,4 +746,10 @@ void test_h3qx(void) {
   test_h3qx_grease_frame_at_buffer_boundary_skipped();
   test_h3qx_grease_uni_before_critical_streams();
   test_h3qx_grease_uni_slots_recycle();
+  test_h3qx_uni_empty_first_then_control();
+  test_h3qx_response_waits_for_credit();
+  test_h3qx_two_requests_partly_full_ring();
+  test_h3qx_stop_drops_pending_response();
+  test_qxsrv_h3qx_stop_sending_request();
+  test_qxsrv_h3qx_shutdown_h3_no_error();
 }

@@ -5,9 +5,21 @@
  * bounded drain until the peer shuts its side; EOF, a reset or a TLS error
  * closes at once (7.4). */
 
+static int qxsrv_qmux_closing(const qxsrv_conn* c) {
+  return c->phase == QXSRV_QMUX && qxconn_state(&c->qx) >= QXCONN_ST_CLOSING;
+}
+
+/* A close already under way (DRAIN, or qxconn closing before the settle). */
+static int qxsrv_closing(const qxsrv_conn* c) {
+  return c->phase == QXSRV_DRAIN || qxsrv_qmux_closing(c);
+}
+
 int qxsrv_close(qxsrv_conn* c, u64 code, wired_span reason) {
   wired_obuf o;
   int        ok;
+  if (qxsrv_closing(c)) {
+    return 1;
+  }
   if (c->phase != QXSRV_QMUX) {
     return 0;
   }
@@ -78,7 +90,6 @@ static void qxsrv_phase_none(qxsrv* q, qxsrv_conn* c) { (void)q, (void)c; }
 static void (*const qxsrv_settle_by[])(qxsrv*, qxsrv_conn*) = {
     [QXSRV_FREE] = qxsrv_phase_none,    [QXSRV_TLS] = qxsrv_phase_none,
     [QXSRV_QMUX] = qxsrv_settle_qmux,   [QXSRV_WS_HEAD] = qxsrv_phase_none,
-    [QXSRV_WS] = qxsrv_phase_none,      [QXSRV_H3] = qxsrv_phase_none,
     [QXSRV_DRAIN] = qxsrv_settle_drain,
 };
 
@@ -131,7 +142,6 @@ static void qxsrv_reap_drain(qxsrv* q, qxsrv_conn* c) {
 static void (*const qxsrv_reap_by[])(qxsrv*, qxsrv_conn*) = {
     [QXSRV_FREE] = qxsrv_phase_none,  [QXSRV_TLS] = qxsrv_phase_none,
     [QXSRV_QMUX] = qxsrv_reap_qmux,   [QXSRV_WS_HEAD] = qxsrv_ws_reap,
-    [QXSRV_WS] = qxsrv_phase_none,    [QXSRV_H3] = qxsrv_phase_none,
     [QXSRV_DRAIN] = qxsrv_reap_drain,
 };
 

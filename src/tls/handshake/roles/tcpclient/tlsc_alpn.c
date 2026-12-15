@@ -2,11 +2,6 @@
 #include "common/bytes/util/bytes.h"
 #include "tls/handshake/roles/tcpclient/tlsc_impl.h"
 
-/* RFC 7301 3.1 / IANA: "http/1.1" as a one-entry ProtocolNameList body
- * (length-prefixed): the default offer when tlsc_cfg.alpn is empty. */
-static const u8 TLSC_ALPN_DEFAULT[] = {8,   'h', 't', 't', 'p',
-                                       '/', '1', '.', '1'};
-
 /* cfg_alpn is unset (the default is offered) or a well-formed, bounded
  * ProtocolNameList body (RFC 7301 3.1): every name non-empty, the
  * length-prefixes exactly fill cfg_alpn, and the total within
@@ -17,9 +12,8 @@ int tlsc_alpn_cfg_ok(wired_span cfg_alpn) {
 }
 
 void tlsc_alpn_init(tlsc* c, wired_span cfg_alpn) {
-  wired_span dflt = wired_span_of(TLSC_ALPN_DEFAULT, sizeof(TLSC_ALPN_DEFAULT));
-  wired_span eff  = cfg_alpn.n ? cfg_alpn : dflt;
-  c->alpn_off_n   = (u8)eff.n;
+  wired_span eff = cfg_alpn.n ? cfg_alpn : TLS_ALPN_HTTP11;
+  c->alpn_off_n  = (u8)eff.n;
   bytes_memcpy(c->alpn_off, eff.p, eff.n);
 }
 

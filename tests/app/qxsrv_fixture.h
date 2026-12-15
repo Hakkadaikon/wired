@@ -198,6 +198,7 @@ typedef struct {
   u64        code;
   int        fins;
   int        dgrams;   /* DATAGRAMs received */
+  int        resets;   /* RESET_STREAMs received */
   u64        last_sid; /* stream of the last data received */
   /* WebSocket tests: decrypted bytes and QMux output go here instead of
    * qxrec and the TLS seal (0 = plain QMux). */
@@ -232,6 +233,11 @@ static void qxsrvt_cl_code(void* ctx, u64 sid, u64 code) {
   (void)ctx, (void)sid, (void)code;
 }
 
+static void qxsrvt_cl_reset(void* ctx, u64 sid, u64 code) {
+  (void)ctx, (void)sid, (void)code;
+  qxsrvt_cl.resets++;
+}
+
 static void qxsrvt_cl_dgram(void* ctx, wired_span d) {
   (void)ctx, (void)d;
   qxsrvt_cl.dgrams++;
@@ -250,7 +256,7 @@ static void qxsrvt_cl_closed(void* ctx, int cause, u64 code, wired_span r) {
 }
 
 static const qxconn_ev qxsrvt_cl_ev = {
-    qxsrvt_cl_stream, qxsrvt_cl_code,  qxsrvt_cl_code,
+    qxsrvt_cl_stream, qxsrvt_cl_reset, qxsrvt_cl_code,
     qxsrvt_cl_dgram,  qxsrvt_cl_ready, qxsrvt_cl_closed,
 };
 

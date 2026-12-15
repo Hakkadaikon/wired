@@ -341,6 +341,73 @@ static void test_qxconn_stop_sending_answers_reset(void) {
   CHECK(qxcst_send(1, 1) == 0 && qxcst_o.len == 0);
 }
 
+/* Resets per stream index (bidi id >> 2) in every record of o. */
+static int qxcst_resets[16];
+
+static void qxcst_count_resets(const wired_obuf* o) {
+  usz off = 0;
+  while (off < o->len) {
+    wired_span         fr = qxct_rec(o, &off);
+    reset_stream_frame rs = {0};
+    if (fr.n && reset_stream_decode(fr.p, fr.n, &rs) == fr.n) {
+      qxcst_resets[(rs.stream_id >> 2) & 15]++;
+    }
+  }
+}
+
+static int qxcst_each_reset_once(int n) {
+  int ok = 1;
+  for (int i = 0; i < n; i++) {
+    ok &= qxcst_resets[i] == 1;
+  }
+  return ok;
+}
+
+/* RFC 9000 3.5: STOP_SENDING on 10 streams in one record whose answers do
+ * not fit in out: the rest go out on tick, one RESET_STREAM per stream. */
+static void test_qxconn_stop_reset_retried_on_tick(void) {
+  static u8  b[256];
+  static u8  small[20];
+  wired_obuf in = obuf_of(b, sizeof b);
+  wired_obuf o  = obuf_of(small, sizeof small);
+  qxcst_srv0();
+  bytes_memset(qxcst_resets, 0, sizeof qxcst_resets);
+  for (u64 i = 0; i < 10; i++) {
+    stop_sending_frame ss = {i << 2 | 1, 9};
+    CHECK(qxconn_open(&qxcst_s, 1) == (i64)(i << 2 | 1));
+    in.len += stop_sending_encode(in.p + in.len, in.cap - in.len, &ss);
+  }
+  CHECK(qxconn_on_record(&qxcst_s, wired_span_of(in.p, in.len), &o, 1) == 1);
+  CHECK(o.len > 0);
+  qxcst_count_resets(&o);
+  qxcst_o = obuf_of(qxcst_ob, sizeof qxcst_ob);
+  CHECK(qxconn_tick(&qxcst_s, &qxcst_o, 2) == 1);
+  qxcst_count_resets(&qxcst_o);
+  qxcst_o = obuf_of(qxcst_ob, sizeof qxcst_ob);
+  CHECK(qxconn_tick(&qxcst_s, &qxcst_o, 3) == 1);
+  qxcst_count_resets(&qxcst_o);
+  CHECK(qxcst_each_reset_once(10) && qxcst_ls.stops == 10);
+}
+
+/* A STOP_SENDING while out is full is answered once room appears. */
+static void test_qxconn_stop_reset_after_full_out(void) {
+  static u8          b[16];
+  stop_sending_frame ss = {1, 7};
+  wired_obuf         o  = obuf_of(b + 8, 0);
+  usz                n  = stop_sending_encode(b, 8, &ss);
+  qxcst_srv0();
+  bytes_memset(qxcst_resets, 0, sizeof qxcst_resets);
+  CHECK(qxconn_open(&qxcst_s, 1) == 1);
+  CHECK(qxconn_on_record(&qxcst_s, wired_span_of(b, n), &o, 1) == 1);
+  CHECK(o.len == 0);
+  qxcst_o = obuf_of(qxcst_ob, sizeof qxcst_ob);
+  CHECK(qxconn_tick(&qxcst_s, &qxcst_o, 2) == 1);
+  qxcst_count_resets(&qxcst_o);
+  qxcst_o = obuf_of(qxcst_ob, sizeof qxcst_ob);
+  CHECK(qxconn_tick(&qxcst_s, &qxcst_o, 3) == 1 && qxcst_o.len == 0);
+  CHECK(qxcst_each_reset_once(1) && qxcst_ls.code == 7);
+}
+
 static void test_qxconn_never_reading_app_no_growth(void) {
   wired_obuf b = obuf_of(qxcst_cb, sizeof qxcst_cb);
   wired_obuf r = obuf_of(qxcst_f, sizeof qxcst_f);
@@ -423,22 +490,30 @@ static int qxcst_type_ok(u64 t) {
 }
 
 /* Count o's frames; -1 when one is forbidden or unmeasurable. */
+/* The frames of one record; -1 when one is forbidden or unmeasurable. */
+static int qxcst_rec_frames(wired_span fr) {
+  framewalk      it;
+  framewalk_item f;
+  int            n   = 0;
+  int            bad = 0;
+  framewalk_init(&it, fr.p, fr.n);
+  while (framewalk_next(&it, &f)) {
+    bad |= !qxcst_type_ok(f.type);
+    n++;
+  }
+  return bad || it.remaining ? -1 : n;
+}
+
 static int qxcst_frames_ok(const wired_obuf* o) {
   usz off = 0;
   int n   = 0;
+  int bad = 0;
   while (off < o->len) {
-    wired_span fr = qxct_rec(o, &off);
-    usz        p  = 0;
-    while (p < fr.n) {
-      usz len = framewalk_frame_len(fr.p[p], fr.p + p, fr.n - p);
-      if (!qxcst_type_ok(fr.p[p]) || len == 0) {
-        return -1;
-      }
-      p += len;
-      n++;
-    }
+    int k = qxcst_rec_frames(qxct_rec(o, &off));
+    bad |= k < 0;
+    n += k;
   }
-  return n;
+  return bad ? -1 : n;
 }
 
 static void test_qxconn_no_ack_frames_sent(void) {
@@ -541,6 +616,8 @@ void test_qxconn_stream(void) {
   test_qxconn_max_stream_data_after_delivery();
   test_qxconn_hold_stops_credit();
   test_qxconn_stop_sending_answers_reset();
+  test_qxconn_stop_reset_retried_on_tick();
+  test_qxconn_stop_reset_after_full_out();
   test_qxconn_never_reading_app_no_growth();
   test_qxconn_late_stream_after_reset_ignored();
   test_qxconn_no_ack_frames_sent();

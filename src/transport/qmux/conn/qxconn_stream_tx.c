@@ -1,13 +1,12 @@
 #include "common/bytes/util/be.h"
 #include "common/bytes/util/num.h"
 #include "transport/packet/frame/frame/frame.h"
-#include "transport/packet/frame/frame/stream_ctl.h"
 #include "transport/qmux/conn/qxconn_impl.h"
 #include "transport/qmux/rec/qxrec.h"
 #include "transport/stream/data/stream/stream_id.h"
 
-/* QMux stream opening, sending, RESET_STREAM and STOP_SENDING
- * (draft-ietf-quic-qmux-02 4, 4.1, 5.2; RFC 9000 3.5, 19.4, 19.5, 19.8). */
+/* QMux stream opening and sending (draft-ietf-quic-qmux-02 4, 4.1, 5.2;
+ * RFC 9000 19.8); RESET_STREAM and STOP_SENDING in qxconn_stop.c. */
 
 /* A STREAM frame header at most: type, 8-byte id, 8-byte offset and a
  * 2-byte Length (a frame never exceeds QXREC_MAX). */
@@ -15,9 +14,6 @@
 /* Data per STREAM frame: one QXREC_MAX record, which every peer accepts
  * (its max_record_size is at least 16382, 5.2). */
 #define QXCONN_CHUNK (QXREC_MAX - QXCONN_STREAM_HDR)
-/* RESET_STREAM_AT, RESET_STREAM or STOP_SENDING: a type and up to four
- * 8-byte varints. */
-#define QXCONN_RST_MAX 40
 
 /* The peer's streams (at most our initial_max_streams_*, RFC 9000 4.6)
  * keep their slots: ours take only the rest. */
@@ -90,10 +86,6 @@ static int qxconn_put_data(
   return 1;
 }
 
-static int qxconn_tx_ok(const qxconn* c, const qxconn_strm* s) {
-  return s && !s->tx_done && qxconn_can_write(c);
-}
-
 static int qxconn_credit_ok(const qxconn* c, const qxconn_strm* s, usz n) {
   return s->tx_off + n <= s->tx_max && c->tx_data + n <= c->tx_max_data;
 }
@@ -140,57 +132,4 @@ int qxconn_send(qxconn* c, u64 sid, wired_span data, int fin, wired_obuf* out) {
     return 0;
   }
   return qxconn_send_now(c, s, data, fin, out);
-}
-
-/* The final size is what was written (RFC 9000 19.4). */
-static int qxconn_put_reset(
-    qxconn* c, qxconn_strm* s, u64 code, u64 rel, wired_obuf* out) {
-  u8         b[QXCONN_RST_MAX];
-  wired_obuf f = obuf_of(b, sizeof b);
-  f.len        = qxconn_rsa_put(c, s, code, rel, wired_mspan_of(b, sizeof b));
-  if (!qxconn_put_rec(c, out, &f)) {
-    return 0;
-  }
-  s->tx_done = 1;
-  qxconn_strm_gc(c, s);
-  return 1;
-}
-
-int qxconn_reset(
-    qxconn* c, u64 sid, u64 code, u64 reliable_size, wired_obuf* out) {
-  qxconn_strm* s = qxconn_strm_find(c, sid);
-  if (!qxconn_tx_ok(c, s)) {
-    return 0;
-  }
-  return qxconn_put_reset(c, s, code, reliable_size, out);
-}
-
-static int qxconn_rx_open(const qxconn* c, const qxconn_strm* s) {
-  return s && !s->rx.known && c->st == QXCONN_ST_OPEN;
-}
-
-int qxconn_stop(qxconn* c, u64 sid, u64 code, wired_obuf* out) {
-  u8                 b[QXCONN_RST_MAX];
-  wired_obuf         f  = obuf_of(b, sizeof b);
-  stop_sending_frame ss = {sid, code};
-  if (!qxconn_rx_open(c, qxconn_strm_find(c, sid))) {
-    return 0;
-  }
-  f.len = stop_sending_encode(b, sizeof b, &ss);
-  return qxconn_put_rec(c, out, &f);
-}
-
-/* RFC 9000 3.5: STOP_SENDING is answered with RESET_STREAM carrying its
- * code, unless the application already finished or reset the stream in
- * on_stop. */
-void qxconn_rx_stop(qxconn_rx* r) {
-  stop_sending_frame f = {0};
-  if (!qxconn_took(r, stop_sending_decode(qxconn_at(r), qxconn_left(r), &f))) {
-    return;
-  }
-  if (!qxconn_strm_rx(r->c, f.stream_id, 1, r->type)) {
-    return;
-  }
-  r->c->ev->on_stop(r->c->ctx, f.stream_id, f.error_code);
-  qxconn_reset(r->c, f.stream_id, f.error_code, 0, r->out);
 }

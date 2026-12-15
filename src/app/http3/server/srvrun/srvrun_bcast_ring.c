@@ -107,7 +107,7 @@ static int srvrun_wt_close_session_quic(
 
 int wired_server_wt_close_session(
     wired_wt_session* s, u32 app_error_code, wired_span message) {
-  return qxsrv_wt_owns(s)
+  return qxsrv_wt_mine(s)
              ? qxsrv_wt_close(s, app_error_code, message)
              : srvrun_wt_close_session_quic(s, app_error_code, message);
 }

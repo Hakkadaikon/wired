@@ -1,7 +1,7 @@
 #ifndef APP_HTTP3_H3QX_H3QX_IMPL_H
 #define APP_HTTP3_H3QX_H3QX_IMPL_H
 
-/* Internal to h3qx (h3qx.c + h3qx_req.c). */
+/* Internal to h3qx (its h3qx*.c pieces). */
 
 #include "app/http3/core/h3/frame.h"
 #include "app/http3/core/h3conn/establish.h"
@@ -36,6 +36,17 @@ int h3qx_ctrl_feed(h3qx* h, qxconn* c, wired_span d, wired_obuf* out);
 /* Data (and FIN) on request stream sid; answers at FIN (h3qx_req.c). */
 void h3qx_request(
     h3qx* h, qxconn* c, u64 sid, wired_span d, int fin, wired_obuf* out);
+
+/* Frame the response into r's slot and send it with FIN; kept for
+ * h3qx_tick while refused. A build failure closes c with
+ * H3_INTERNAL_ERROR (h3qx_resp.c). */
+void h3qx_respond(
+    qxconn*     c,
+    h3qx_req*   r,
+    u16         status,
+    const char* ct,
+    wired_span  body,
+    wired_obuf* out);
 
 /* Write the owed QPACK decoder-stream bytes -- Section Acknowledgments
  * and an Insert Count Increment (RFC 9204 4.4) -- onto our decoder

@@ -14,6 +14,11 @@
  * ClientHello's scratch buffer and tlsc_cfg.alpn's bound. */
 #define TLS_ALPN_LIST_MAX 255
 
+/* RFC 7301 3.1 / IANA: "http/1.1" as a one-entry ProtocolNameList body
+ * (length-prefixed): the TCP client's default offer when tlsc_cfg.alpn
+ * is empty. */
+#define TLS_ALPN_HTTP11 wired_span_of((const u8*)"\x08http/1.1", 9)
+
 /* Encode a ProtocolNameList holding one protocol: list length(2) +
  * name length(1) + proto. Returns bytes written into out, or 0 if it does not
  * fit or proto.n is 0 or exceeds 0xFF. */

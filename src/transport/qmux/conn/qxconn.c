@@ -160,6 +160,7 @@ static void qxconn_after(qxconn* c, wired_obuf* out) {
     return;
   }
   qxconn_flush_ping(c, out);
+  qxconn_stop_flush(c, out);
   qxconn_fc_flush(c, out);
 }
 

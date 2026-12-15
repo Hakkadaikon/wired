@@ -59,8 +59,6 @@ typedef enum {
   QXSRV_TLS,
   QXSRV_QMUX,
   QXSRV_WS_HEAD,
-  QXSRV_WS,
-  QXSRV_H3,
   QXSRV_DRAIN
 } qxsrv_phase;
 
@@ -229,13 +227,15 @@ int qxsrv_send_room(const qxsrv_conn* c, usz n);
 int qxsrv_stream_pending(const qxsrv_conn* c, u64 sid);
 
 /* Close with an application CONNECTION_CLOSE (0x1d), then close_notify,
- * SHUT_WR and the drain (draft-ietf-quic-qmux-02 7.2). Returns 1, or 0
- * when not open. */
+ * SHUT_WR and the drain (draft-ietf-quic-qmux-02 7.2). Returns 1 (also
+ * when already closing or draining), or 0 when not open or the ring has
+ * no room. */
 int qxsrv_close(qxsrv_conn* c, u64 code, wired_span reason);
 
 /* Process shutdown, called every step while the srvrun shutdown word is
- * set: the first call closes the listener, each QMux session (0x1d code
- * 0, then Close 1001 over WebSocket) and each handshake; after
+ * set: the first call closes the listener, each QMux session (0x1d with
+ * H3_NO_ERROR for h3qx, code 0 for moqt-NNqx; then Close 1001 over
+ * WebSocket) and each handshake; after
  * QXSRV_DRAIN_MS every slot is closed. */
 void qxsrv_shutdown(qxsrv* q, u64 now_ms);
 
@@ -251,6 +251,10 @@ int qxsrv_drained(const qxsrv* q);
  * is caught only once its slot is freed; wired_wt_ref_get refuses one to
  * a reused slot. */
 int qxsrv_wt_owns(wired_wt_session* s);
+
+/* 1 when s is the session of a live qxsrv slot in any state: a close of
+ * one already closing or draining stays on qxsrv (qxsrv_wt_close). */
+int qxsrv_wt_mine(wired_wt_session* s);
 
 /* Open a stream and send p (and FIN when fin): its id, or -1. */
 i64 qxsrv_wt_open(wired_wt_session* s, int bidi, wired_span p, int fin);

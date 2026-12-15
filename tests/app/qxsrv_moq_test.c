@@ -15,6 +15,7 @@ static struct {
   int               sessions;
   wired_wt_session* sess;
   int               closes;
+  int               data;      /* stream data and datagram deliveries */
   u64               peer_bidi; /* last client bidi the server saw */
 } qxsmq_log;
 
@@ -28,6 +29,12 @@ static void qxsmq_data(
     void* ctx, wired_wt_session* s, u64 sid, wired_span d, int fin) {
   (void)ctx, (void)s, (void)d, (void)fin;
   qxsmq_log.peer_bidi = sid;
+  qxsmq_log.data++;
+}
+
+static void qxsmq_dgram(void* ctx, wired_wt_session* s, wired_span d) {
+  (void)ctx, (void)s, (void)d;
+  qxsmq_log.data++;
 }
 
 static void qxsmq_close(void* ctx, wired_wt_session* s) {
@@ -47,6 +54,7 @@ static qxsrv* qxsmq_up_cb(int silent) {
   }
   qxsrvt_cfg.wt_on_stream_data   = qxsmq_data;
   qxsrvt_cfg.wt_on_session_close = qxsmq_close;
+  qxsrvt_cfg.wt_on_datagram      = qxsmq_dgram;
   g_srvrun_env.raw_on_session    = silent ? 0 : qxsmq_session;
   if (!qxsrvt_open(q, QXSMQ_T0)) {
     return 0;
@@ -110,6 +118,61 @@ static void test_qxsrv_wt_unannounced_session(void) {
   CHECK(qxsrv_close(c, 0, wired_span_of(0, 0)));
   qxsrvt_rounds(q, QXSMQ_T0, TLSC_RX_CAP, 4);
   CHECK(qxsmq_log.closes == 0);
+  qxsmq_end();
+}
+
+static int qxsmq_cl_dgram(void) {
+  wired_obuf o = qxsrvt_cl_pt();
+  int ok = qxconn_send_dgram(&qxsrvt_cl.qx, wired_span_of(qxsmq_x, 1), &o);
+  qxsrvt_cl_flush_pt(&o);
+  return ok;
+}
+
+/* Stream data and a datagram from the client; the deliveries the app saw
+ * (-1 when the session did not come up). */
+/* The server's connection took the client's stream byte. */
+static int qxsmq_srv_got(void) {
+  qxsrv_conn* c = qxsrvt_slot(qxsrvt_q);
+  return c && c->qx.rx_data >= 1;
+}
+
+/* Stream data and a datagram (in the same TLS record) from the client;
+ * the deliveries the app saw once the server read them (-1 when the
+ * session did not come up). */
+static int qxsmq_data_seen(int silent) {
+  qxsrv* q = qxsmq_up_cb(silent);
+  int    n = -1;
+  if (q && qxconn_open(&qxsrvt_cl.qx, 1) == 0 &&
+      qxsrvt_cl_stream_send(0, wired_span_of(qxsmq_x, 1), 0) &&
+      qxsmq_cl_dgram() &&
+      qxsrvt_until(q, QXSMQ_T0, TLSC_RX_CAP, qxsmq_srv_got)) {
+    qxsrvt_rounds(q, QXSMQ_T0, TLSC_RX_CAP, 2);
+    n = qxsmq_log.data;
+  }
+  qxsmq_end();
+  return n;
+}
+
+/* Stream data and datagrams reach the app only for a session it was told
+ * about. */
+static void test_qxsrv_wt_unannounced_no_data(void) {
+  CHECK(qxsmq_data_seen(0) == 2);
+  CHECK(qxsmq_data_seen(1) == 0);
+}
+
+/* Closing a session already draining reports success, as on QUIC. */
+static void test_qxsrv_wt_close_in_drain(void) {
+  qxsrv*            q = qxsmq_up();
+  wired_wt_session* s = qxsmq_log.sess;
+  CHECK(q != 0);
+  if (!q) {
+    qxsmq_end();
+    return;
+  }
+  CHECK(wired_server_wt_close_session(s, 0, wired_span_of(0, 0)) == 1);
+  qxsrv_step(q, &qxsrvt_cfg, QXSMQ_T0);
+  CHECK(qxsrvt_slot(q) && qxsrvt_slot(q)->phase == QXSRV_DRAIN);
+  CHECK(wired_server_wt_close_session(s, 0, wired_span_of(0, 0)) == 1);
   qxsmq_end();
 }
 
@@ -517,6 +580,8 @@ static void test_qxsrv_start_rejects_non_qmux_alpn(void) {
 void test_qxsrv_moq(void) {
   test_qxsrv_wt_dispatch_owned();
   test_qxsrv_wt_unannounced_session();
+  test_qxsrv_wt_unannounced_no_data();
+  test_qxsrv_wt_close_in_drain();
   test_qxsrv_wt_stale_session();
   test_qxsrv_wt_usage_counts();
   test_qxsrv_wt_unrouted_documented();
