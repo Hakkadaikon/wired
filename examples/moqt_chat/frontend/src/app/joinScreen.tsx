@@ -9,7 +9,7 @@ import {
 	urlError,
 } from "@/lib/joinForm";
 import { CANDIDATE_PARTICIPANT_IDS } from "@/lib/moqtClient";
-import type { TransportMode } from "@/lib/moqtTransport";
+import { TRANSPORT_NAME, type TransportMode } from "@/lib/moqtTransport";
 import {
 	nicknameHint,
 	nicknamePlaceholder,
@@ -280,11 +280,6 @@ export function CallTransport(props: {
 		</>
 	);
 }
-
-const TRANSPORT_NAME = {
-	webtransport: "WebTransport",
-	"qmux-ws": "QMux over WebSocket",
-} as const;
 
 /** Server URL, certificate hash and relays: closed until wanted, but while
  * a value is invalid it stays open (a collapse re-opens) so the error is

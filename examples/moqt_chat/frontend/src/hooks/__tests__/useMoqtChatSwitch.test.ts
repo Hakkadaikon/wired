@@ -222,7 +222,7 @@ describe("switchSession", () => {
 		expect(await switchSession(ctx, "qmux")).toBe(false);
 		expect(ctx.client.current).toBe(other);
 		expect(next.close).toHaveBeenCalledOnce();
-		expect(texts()).toEqual(["Kept WebTransport: superseded"]);
+		expect(texts()).toEqual([]); // the other connection reports itself
 	});
 
 	it("a running share is PUBLISHed on the new session and its tile comes back", async () => {

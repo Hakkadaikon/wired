@@ -128,7 +128,8 @@ export class MoqtVoiceClient {
 	 * -- sendOpusFrame opens the one long-lived stream on its first call
 	 * (class doc). On a switch (rebind came first), frames are held from the
 	 * PUBLISH to its answer, then flushed to the new session in order; a
-	 * failed PUBLISH sheds them and stays on the old session. */
+	 * failed or refused PUBLISH sheds them, stays on the old session and
+	 * rejects. */
 	async publishAudioTrack(): Promise<void> {
 		this.#trackAlias = ownAudioTrackAlias(this.#chat.localId);
 		// Held iff this PUBLISH is a switch's (rebind came first); the array
@@ -136,10 +137,11 @@ export class MoqtVoiceClient {
 		const held = this.#sending ? [] : undefined;
 		this.#held = held;
 		try {
-			await this.#chat.publishTrack(
+			const accepted = await this.#chat.publishTrack(
 				audioTrackName(this.#chat.localId),
 				this.#trackAlias,
 			);
+			if (!accepted) throw new Error("the hub refused the audio track");
 		} catch (err) {
 			this.#held = undefined;
 			throw err;

@@ -40,6 +40,7 @@ import {
 } from "@/lib/moqtScreenWire";
 import {
 	QMUX_FALLBACK_DELAY_MS,
+	TRANSPORT_NAME,
 	type TransportMode,
 } from "@/lib/moqtTransport";
 import { relayHttps } from "@/lib/moqtUri";
@@ -985,8 +986,8 @@ export function allowedTransport(
 		return mode;
 	notify(
 		"warning",
-		`Staying on ${KIND_NAME[KIND_OF[selector]]}: the server asked for ` +
-			`${KIND_NAME[KIND_OF[mode]]}, which the transport setting does not allow`,
+		`Staying on ${TRANSPORT_NAME[KIND_OF[selector]]}: the server asked for ` +
+			`${TRANSPORT_NAME[KIND_OF[mode]]}, which the transport setting does not allow`,
 	);
 	return undefined;
 }
@@ -1022,10 +1023,6 @@ export type SwitchCtx = {
 };
 
 const KIND_OF = { quic: "webtransport", qmux: "qmux-ws" } as const;
-const KIND_NAME = {
-	webtransport: "WebTransport",
-	"qmux-ws": "QMux over WebSocket",
-} as const;
 
 /** Moves the call to `target` (at `url`, else the session's): the new
  * client subscribes what the old one has, the old one closes, then the own
@@ -1159,8 +1156,11 @@ function keep(
 	return kept(ctx, old, "the hub refused the new session");
 }
 
+// "superseded": another connection took over and reports itself, so no
+// notice.
 function kept(ctx: SwitchCtx, old: MoqtChatClient, why: string): false {
-	if (ctx.args.current) notify("warning", `Kept ${kindName(old)}: ${why}`);
+	if (ctx.args.current && why !== "superseded")
+		notify("warning", `Kept ${kindName(old)}: ${why}`);
 	return false;
 }
 
@@ -1224,7 +1224,7 @@ const moves = (c: MoqtChatClient, target: TransportMode) =>
 
 // A connected client always has a transport kind.
 const kindName = (c: MoqtChatClient) =>
-	KIND_NAME[c.transportKind as keyof typeof KIND_NAME];
+	TRANSPORT_NAME[c.transportKind as keyof typeof TRANSPORT_NAME];
 
 // The session's own tracks on the newly current client `c`, step by step
 // while `live` holds.

@@ -57,7 +57,7 @@ export function fakeChatClient(
 	return {
 		localId: "user1",
 		webTransport: wt.webTransport,
-		publishTrack: vi.fn(async () => {}),
+		publishTrack: vi.fn(async () => true),
 		dataStreamEnded: vi.fn(),
 		dataStreamFailed: vi.fn(),
 	} as unknown as MoqtChatClient;

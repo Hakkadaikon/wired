@@ -42,6 +42,14 @@ describe("ownAudioTrackAlias", () => {
 // The fakes live in fakeVoiceTransport.ts (shared with moqtVoiceHold.test.ts).
 
 describe("MoqtVoiceClient.sendOpusFrame", () => {
+	it("publishAudioTrack rejects when the hub refuses the audio track", async () => {
+		const wt = fakeWebTransport();
+		const chat = fakeChatClient(wt);
+		chat.publishTrack = vi.fn(async () => false);
+		const client = new MoqtVoiceClient(chat, { onOpusFrame: vi.fn() });
+		await expect(client.publishAudioTrack()).rejects.toThrow("refused");
+	});
+
 	it("opens exactly one uni stream on the first call, and reuses its writer after", async () => {
 		const wt = fakeWebTransport();
 		const client = new MoqtVoiceClient(fakeChatClient(wt), {

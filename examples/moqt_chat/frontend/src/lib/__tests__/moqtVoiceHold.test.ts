@@ -45,6 +45,7 @@ async function midPublish() {
 		wt2,
 		published,
 		ok: () => ok(true),
+		refuse: () => ok(false),
 		fail: (e: Error) => fail(e),
 	};
 }
@@ -96,6 +97,16 @@ describe("MoqtVoiceClient: frames while the new PUBLISH is in flight", () => {
 		await client.sendOpusFrame(new Uint8Array([2])); // seq 1: held, shed
 		fail(new Error("gone"));
 		await expect(published).rejects.toThrow("gone");
+		await client.sendOpusFrame(new Uint8Array([3])); // seq 2: old again
+		expect(seqsOn(wt1)).toEqual([0, 2]);
+		expect(wt2.writes).toEqual([]);
+	});
+
+	it("a refused PUBLISH sheds the held frames and resumes on the old session", async () => {
+		const { client, wt1, wt2, published, refuse } = await midPublish();
+		await client.sendOpusFrame(new Uint8Array([2])); // seq 1: held, shed
+		refuse();
+		await expect(published).rejects.toThrow("refused");
 		await client.sendOpusFrame(new Uint8Array([3])); // seq 2: old again
 		expect(seqsOn(wt1)).toEqual([0, 2]);
 		expect(wt2.writes).toEqual([]);

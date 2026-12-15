@@ -33,6 +33,12 @@ export interface MoqtTransport
 
 type Opened = { t: MoqtTransport; kind: "webtransport" | "qmux-ws" };
 
+/** A transport kind's name as the UI shows it. */
+export const TRANSPORT_NAME = {
+	webtransport: "WebTransport",
+	"qmux-ws": "QMux over WebSocket",
+} as const;
+
 export type TransportDeps = {
 	makeWebTransport: (url: string, opts: WebTransportOptions) => MoqtTransport;
 	makeQmux: (url: string, opts: SessionOptions) => Session;

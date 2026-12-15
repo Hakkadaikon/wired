@@ -251,7 +251,7 @@ describe("qmux adapter", () => {
 		const chat = {
 			localId: "user1",
 			webTransport: t,
-			publishTrack: vi.fn(async () => {}),
+			publishTrack: vi.fn(async () => true),
 		} as unknown as MoqtChatClient;
 		const voice = new MoqtVoiceClient(chat, { onOpusFrame: vi.fn() });
 		await voice.publishAudioTrack();
