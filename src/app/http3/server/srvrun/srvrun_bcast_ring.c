@@ -87,9 +87,10 @@ static int srvrun_session_is_raw_quic(wired_wt_session* s) {
   return c && srvrun_conn_is_raw(c);
 }
 
-/* A moqt-NNqx session over QMux is raw: no WT signal, no capsules. */
+/* A moqt-NNqx session over QMux is raw: no WT signal, no capsules. An
+ * h3qx WebTransport session is not (qxsrv_wt_raw). */
 int wired_server_session_is_raw(wired_wt_session* s) {
-  return qxsrv_wt_owns(s) || srvrun_session_is_raw_quic(s);
+  return qxsrv_wt_raw(s) || srvrun_session_is_raw_quic(s);
 }
 
 static int srvrun_wt_close_session_quic(

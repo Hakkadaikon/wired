@@ -37,6 +37,7 @@ static void h3qx_ctrl_accept(h3qx* h) {
   h3_stream_type_parse(wired_span_of(h->ctrl, h->ctrl_n), &type, &tused);
   fused = h3_frame_get(wired_span_of(h->ctrl + tused, h->ctrl_n - tused), &f);
   h3_settings_first(&h->ctrl_seq, f.type);
+  h3qx_wt_settings(h, wired_span_of(f.payload, (usz)f.payload_len));
   h3qx_ctrl_drop(h, tused + fused);
 }
 

@@ -17,7 +17,7 @@ static int h3qx_req_is(const h3qx_req* r, u64 sid) {
   return r->used && r->sid == sid;
 }
 
-static h3qx_req* h3qx_req_find(h3qx* h, u64 sid) {
+h3qx_req* h3qx_req_find(h3qx* h, u64 sid) {
   for (usz i = 0; i < H3QX_REQS; i++) {
     if (h3qx_req_is(&h->reqs[i], sid)) {
       return &h->reqs[i];
@@ -107,7 +107,7 @@ static void h3qx_reject(
   qxconn_reset(c, r->sid, h3qx_reject_code(req), 0, out);
 }
 
-static int h3qx_decode(h3qx* h, const h3qx_req* r, wired_h3reqdrive_req* req) {
+int h3qx_req_decode(h3qx* h, const h3qx_req* r, wired_h3reqdrive_req* req) {
   wired_h3reqdrive_h3_in in = {
       wired_span_of(r->buf, r->n), 1,
       wired_mspan_of(h3qx_scratch, sizeof h3qx_scratch), 0};
@@ -122,7 +122,7 @@ static void h3qx_answer(h3qx* h, qxconn* c, h3qx_req* r, wired_obuf* out) {
     h3qx_respond(c, r, 413, 0, h3qx_none(), out);
     return;
   }
-  if (!h3qx_decode(h, r, &req)) {
+  if (!h3qx_req_decode(h, r, &req)) {
     h3qx_reject(c, r, &req, out);
     return;
   }
@@ -150,30 +150,24 @@ static void h3qx_fin(h3qx* h, qxconn* c, h3qx_req* r, wired_obuf* out) {
 void h3qx_request(
     h3qx* h, qxconn* c, u64 sid, wired_span d, int fin, wired_obuf* out) {
   h3qx_req* r = h3qx_req_at(h, c, sid);
-  if (!r) { /* a stopped stream; never for lack of slots (H3QX_REQS) */
+  /* a stopped stream, or with WebTransport (whose bidi credit passes
+   * H3QX_REQS) a request beyond the slots */
+  if (!r) {
     qxconn_reset(c, sid, H3_REQUEST_REJECTED, 0, out);
     return;
   }
   h3qx_req_put(r, d);
   if (fin) {
     h3qx_fin(h, c, r, out);
+    return;
   }
+  h3qx_wt_try(h, c, r, out); /* RFC 9220 3: a CONNECT stream stays open */
 }
 
-static void h3qx_abort_req(h3qx* h, qxconn* c, u64 sid, wired_obuf* out) {
+void h3qx_abort_req(h3qx* h, qxconn* c, u64 sid, wired_obuf* out) {
   h3qx_req* r = h3qx_req_find(h, sid);
   if (r) {
     h3qx_cancel(h, c, r, out);
-  }
-}
-
-void h3qx_abort(h3qx* h, qxconn* c, u64 sid, wired_obuf* out) {
-  if ((sid & 3) == 2) { /* a peer uni stream (h3qx_uni.c) */
-    h3qx_uni_reset(h, c, sid, out);
-    return;
-  }
-  if ((sid & 3) == 0) {
-    h3qx_abort_req(h, c, sid, out);
   }
 }
 

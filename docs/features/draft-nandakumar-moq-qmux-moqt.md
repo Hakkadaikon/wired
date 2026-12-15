@@ -12,7 +12,7 @@
 - `[~]`: 間接的に確認(専用のテストはなく、evidence 行で確かめ方を説明)
 - `[ ]`: まだどのテストでも確認していない
 
-**カバレッジ: テスト済み 4/20、間接 8、未テスト 8。**
+**カバレッジ: テスト済み 4/20、間接 9、未テスト 7。**
 
 ## §1, §2 構成とトランスポートの選択
 
@@ -36,8 +36,9 @@
   - test: `tests/app/qxsrv_moqgo_test.c` — `test_moqgo_qmux_setup_replay`
   - test: `tests/app/qxsrv_browser_test.c` — `test_moqqmux_browser_ws_replay`
   - interop: moq-go の interop-client(TLS/TCP、ALPN moqt-22qx)も、ヘッドレス Chrome 上の @moq/qmux 0.4.0(WebSocket、サブプロトコル qmux-02.moqt-22)も、QX_TRANSPORT_PARAMETERS の交換のあと単方向の制御ストリームの SETUP でセッションを確立しました(`tasks/qmux-peer/logs_moqgo_2026-12-14/`、`tasks/qmux-peer/logs_browser_2026-12-14/`、2026-12-14)。
-- [ ] MQQX-006 (§3.2) MoQT を QMux 上の WebTransport で動かす場合、エンドポイントは MoQT の版を WT-Available-Protocols で決めなければならない。
-  - gap: WebTransport over HTTP/3 over QMux は未実装です。MoQT のセッションが QMux に届く経路は、TLS/TCP の QMux(ALPN moqt-NNqx)と QMux over WebSocket だけです。
+- [~] MQQX-006 (§3.2) MoQT を QMux 上の WebTransport で動かす場合、エンドポイントは MoQT の版を WT-Available-Protocols で決めなければならない。
+  - evidence: `tests/app/h3qx_wt_test.c` の `test_h3qx_wt_moq_setup` で、HTTP/3 over QMux(ALPN h3qx-02)の Extended CONNECT が `"moqt-22"` を提示すると、ハブのセッションが draft-22 になり、`wired_moqraw_io()` が SERVER_SETUP をストリームの合図のあとに送ることを確かめています。
+  - gap: h3qx-02 で WebTransport を話す第二の実装がないため、自分の実装どうしのループバック以外で確かめられません。
 - [~] MQQX-007 (§3.2) サーバーは、MoQT のセッションのトランスポートを、ALPN ではなく受け付けたリスナー(UDP か TCP か)から知らなければならない。
   - evidence: `tests/app/qxsrv_moq_test.c` の `test_qxsrv_wt_dispatch_owned` で、TCP のリスナーで受け付けたセッションへの呼び出しが QMux の経路に回ることを確かめています。振り分けはセッションが qxsrv のスロットにあるかどうかで決まり(qxsrv_wt_owns)、ALPN は見ません。
 - [x] MQQX-008 (§3.3) 設定で上書きしない場合、QMux 上の MoQT のエンドポイントは表 1 の値と、QUIC でハブが使うストリームごとの値と同じで 262144 以上の initial_max_stream_data_uni を広告するべきである。

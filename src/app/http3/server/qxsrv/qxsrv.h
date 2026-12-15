@@ -252,6 +252,11 @@ int qxsrv_drained(const qxsrv* q);
  * a reused slot. */
 int qxsrv_wt_owns(wired_wt_session* s);
 
+/* 1 when s is an established raw QMux session (moqt-NNqx or WebSocket:
+ * no stream signal, no capsules); an h3qx WebTransport session is not
+ * raw (draft-ietf-webtrans-http3-17 4.2/4.3: signal prefix present). */
+int qxsrv_wt_raw(wired_wt_session* s);
+
 /* 1 when s is the session of a live qxsrv slot in any state: a close of
  * one already closing or draining stays on qxsrv (qxsrv_wt_close). */
 int qxsrv_wt_mine(wired_wt_session* s);

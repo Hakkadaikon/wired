@@ -74,6 +74,9 @@ void qxsrv_h3_begin(qxsrv* q, qxsrv_conn* c);
  * (h3qx_tick); a no-op for other slots. */
 void qxsrv_h3_tick(qxsrv_conn* c);
 
+/* wired_server_wt_close_session on an h3qx connection (h3qx_wt_end). */
+int qxsrv_h3_wt_close(qxsrv_conn* c, u32 code, wired_span reason);
+
 /* The Frames of one received record (or WebSocket message) into qxconn;
  * ctx is the slot. Returns qxconn_on_record's result. */
 int qxsrv_on_rec(void* ctx, wired_span frames);

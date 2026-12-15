@@ -4,7 +4,7 @@
 
 仕様の本文(`tasks/specs/draft-kazuho-httpbis-http3-over-qmux-00.txt`。git には含まない)から抽出した EARS 形式の要件台帳です。各要件には、それを確かめるテストを付けています。チェックがなくテスト行もない項目は、未解決のギャップです。
 
-このドラフトは HTTP/3(RFC 9114)を QMux の上でそのまま動かす結び付けを定めます。この SDK では `wired_srvrun_opt.qmux_h3` を設定したときに TCP 側(`src/app/http3/server/qxsrv/qxsrv_h3.c` と `src/app/http3/h3qx/`)で動きます。ドラフトが定める ALPN ID は draft-ietf-quic-qmux-01 向けの `h3qx-01` だけなので、この SDK が追う draft-ietf-quic-qmux-02 に合わせて `h3qx-02` を自分で定義しています。確かめたのは自分の実装どうしのループバックだけです。ワイヤー形式に関わる項目は、第三者の実装の記録でテストを固定するまで `[x]` にしません。WebTransport over HTTP/3 over QMux(draft-ietf-webtrans-http3-17 をこの結び付きの上で動かすこと)は未実装です([相互運用性の検証結果](../verification/interop.md) の 2.11)。
+このドラフトは HTTP/3(RFC 9114)を QMux の上でそのまま動かす結び付けを定めます。この SDK では `wired_srvrun_opt.qmux_h3` を設定したときに TCP 側(`src/app/http3/server/qxsrv/qxsrv_h3.c` と `src/app/http3/h3qx/`)で動きます。ドラフトが定める ALPN ID は draft-ietf-quic-qmux-01 向けの `h3qx-01` だけなので、この SDK が追う draft-ietf-quic-qmux-02 に合わせて `h3qx-02` を自分で定義しています。確かめたのは自分の実装どうしのループバックだけです。ワイヤー形式に関わる項目は、第三者の実装の記録でテストを固定するまで `[x]` にしません。WebTransport over HTTP/3 over QMux(draft-ietf-webtrans-http3-17 をこの結び付きの上で動かすこと)は、`wt_on_session` を登録したときに `src/app/http3/h3qx/h3qx_wt.c` と `h3qx_wt_strm.c` で動きます。セッションは 1 接続に 1 つで、QUIC のときと同じ `wt_on_*` コールバックに届きます([相互運用性の検証結果](../verification/interop.md) の 2.11)。
 
 凡例:
 
@@ -12,7 +12,7 @@
 - `[~]`: 間接的に確認(専用のテストはなく、evidence 行で確かめ方を説明)
 - `[ ]`: まだどのテストでも確認していない
 
-**カバレッジ: テスト済み 0/4、間接 4、未テスト 0。**
+**カバレッジ: テスト済み 0/10、間接 10、未テスト 0。**
 
 ## §3 プロトコル
 
@@ -33,6 +33,29 @@
   - gap: h3qx-02 を実装した第二の実装がないため、自分の実装どうしのループバック以外で確かめられません。
 - [~] H3QX-004 (§4) RFC として公開されるまで、実装は ALPN ID "h3qx" を名乗ってはならない。
   - evidence: `tests/app/h3qx_test.c` の `test_qxsrv_h3qx_bare_refused` で、`h3qx` だけを提示した ClientHello が alert 120(no_application_protocol)で拒否されることを確かめています。
+  - gap: h3qx-02 を実装した第二の実装がないため、自分の実装どうしのループバック以外で確かめられません。
+
+## WebTransport over HTTP/3 over QMux
+
+この節の要件文は draft-ietf-webtrans-http3-17(括弧の節番号)、RFC 9220、RFC 9297 から取ったもので、QMux の上で動かすときに当てはめています。
+
+- [~] H3QX-005 (§3.1) WebTransport を受け付けるサーバーは、SETTINGS_WT_ENABLED、SETTINGS_ENABLE_CONNECT_PROTOCOL、SETTINGS_H3_DATAGRAM をすべて 1 で送らなければならない。
+  - evidence: `tests/app/h3qx_wt_test.c` の `test_h3qx_wt_settings` で、`wt_on_session` を登録した h3qx-02 の接続の制御ストリームに 3 つの設定が値 1 で載ることを確かめています。
+  - gap: h3qx-02 を実装した第二の実装がないため、自分の実装どうしのループバック以外で確かめられません。
+- [~] H3QX-006 (§3.2、§3.3) サーバーは、:protocol が WebTransport の Extended CONNECT でセッションを作り、WT-Available-Protocols から選んだプロトコルを 200 の応答の WT-Protocol で返さなければならない。
+  - evidence: `tests/app/h3qx_wt_test.c` の `test_h3qx_wt_connect_session_cb` で、`"moqt-22"` の提示に 200 と `wt-protocol: "moqt-22"` が返り、`wt_on_session` がトークン `moqt-22`、:path、`wired_server_session_is_raw` が 0 の状態で呼ばれることを確かめています。200 の応答を送れたときだけセッションを作って `wt_on_session` を呼ぶこと(`test_h3qx_wt_200_before_session_cb`)、2 つ目の CONNECT に QUIC と同じ 429 を返すこと(`test_h3qx_wt_second_connect_429`、1 接続に 1 セッション)、知らない :protocol に 501(`test_h3qx_wt_unknown_protocol_501`)、アプリが断った Origin に 403(`test_h3qx_wt_origin_refused_403`)、`wt_resource_check` の応答コード(`test_h3qx_wt_resource_check_status`)を返すことも確かめています。
+  - gap: h3qx-02 を実装した第二の実装がないため、自分の実装どうしのループバック以外で確かめられません。
+- [~] H3QX-007 (§3.1) クライアントの SETTINGS に値 1 の SETTINGS_H3_DATAGRAM がない場合、サーバーはそのクライアントとの WebTransport のセッションを作ってはならない。
+  - evidence: `tests/app/h3qx_wt_test.c` の `test_h3qx_wt_client_without_dgram_rejected` で、SETTINGS_H3_DATAGRAM のないクライアントの CONNECT に 400 が返り、セッションができないことを確かめています。`test_h3qx_wt_client_tp_without_dgram_rejected` で、トランスポートパラメーターに max_datagram_frame_size のないクライアントも 400 で断ることを確かめています。
+  - gap: h3qx-02 を実装した第二の実装がないため、自分の実装どうしのループバック以外で確かめられません。
+- [~] H3QX-008 (§4.2、§4.3) サーバーは、ストリームの合図(単方向は型 0x54、双方向はフレーム型 0x41)で始まるストリームを、その合図のセッションへ渡さなければならない。
+  - evidence: `tests/app/h3qx_wt_test.c` の `test_h3qx_wt_uni_stream_signal_routed` で、0x54 とセッション ID で始まるクライアントの単方向ストリームが、合図を取り除いて `wt_on_stream_data` に届くことを確かめています。`test_h3qx_wt_server_bidi_reply` でサーバーが開いた双方向ストリームへのクライアントの返信が届くこと、`test_h3qx_wt_body_chunk_not_hijacked` でリクエストの本文の途中が合図と同じバイトで始まっても HTTP/3 のままであることを確かめています。WebTransport のストリームには HTTP/3 のストリームとは別に `H3QX_WT_STREAMS` のクレジットを広告し、grease 用の単方向ストリームの枠は使いません。
+  - gap: h3qx-02 を実装した第二の実装がないため、自分の実装どうしのループバック以外で確かめられません。
+- [~] H3QX-009 (§4.4) WebTransport のストリームをリセットするとき、サーバーは、Reliable Size にストリームの先頭の WebTransport のヘッダーの長さを入れた RESET_STREAM_AT を使わなければならない。
+  - evidence: `tests/app/h3qx_wt_test.c` の `test_h3qx_wt_reset_uses_rsa` で、サーバーが開いた単方向ストリームを `wired_server_wt_stream_reset` でリセットすると、クライアントに Reliable Size 3(0x54 とセッション ID 0 のヘッダー)が届くことを確かめています。Reliable Size を運ぶのは RESET_STREAM_AT(0x24)だけです。クライアントからの RESET_STREAM と STOP_SENDING が、アプリのエラーコードに戻されて `wt_on_stream_reset` に届くことを `test_h3qx_wt_server_stream_resets_reported` と `test_h3qx_wt_client_bidi_stop_then_reset` で確かめています。
+  - gap: h3qx-02 を実装した第二の実装がないため、自分の実装どうしのループバック以外で確かめられません。
+- [~] H3QX-010 (§4.5) サーバーは、WebTransport のデータグラムを、CONNECT ストリームの Quarter Stream ID のあとに置いた HTTP Datagram として送らなければならない。
+  - evidence: `tests/app/h3qx_wt_test.c` の `test_h3qx_wt_datagram_fits_record` で、データグラムが QMux の DATAGRAM フレームで Quarter Stream ID 0 を先頭に届くこと、Quarter Stream ID と合わせて 1 つのレコードに収まる最大のペイロードが送れ、1 バイト多いものは断られることを確かめています。クライアントのデータグラムが Quarter Stream ID を外して `wt_on_datagram` に届くことを `test_h3qx_wt_datagram_in` で確かめています。
   - gap: h3qx-02 を実装した第二の実装がないため、自分の実装どうしのループバック以外で確かめられません。
 
 ## 対象外

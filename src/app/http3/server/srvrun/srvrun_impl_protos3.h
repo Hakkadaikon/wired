@@ -5,7 +5,7 @@
 
 void srvrun_wt_record_path(srvrun_conn* c, int sidx);
 void srvrun_wt_proto_pick(
-    const srvrun_cfg* cfg, const srvrun_conn* c, srvrun_wt_proto* p);
+    const srvrun_cfg* cfg, const wired_h3reqdrive_req* req, srvrun_wt_proto* p);
 void srvrun_wt_seed_limits(const srvrun_conn* c, wired_wt_session* s);
 void srvrun_start_wt(
     const srvrun_cfg* cfg, int slot, srvrun_conn* c, srvrun_resp* r);
@@ -71,6 +71,10 @@ void srvrun_wt_hold(srvrun_conn* c, srvrun_resp* r);
 void srvrun_dispatch_wt_gated(
     const srvrun_cfg* cfg, srvrun_conn* c, int slot, srvrun_resp* r);
 u16  srvrun_method_status(const wired_h3reqdrive_req* r);
+void srvrun_wt_resource_ask(
+    const srvrun_cfg*           cfg,
+    const wired_h3reqdrive_req* r,
+    wired_wt_resource_decision* out);
 void srvrun_start_resp(const srvrun_step_ctx* ctx, int slot);
 u8   srvrun_slice_fin(
     const srvrun_conn* c, const srvrun_resp* r, const wired_sendq_slice* sl);

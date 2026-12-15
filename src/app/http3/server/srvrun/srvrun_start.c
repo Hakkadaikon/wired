@@ -108,7 +108,7 @@ void srvrun_start_wt(
   if (sidx < 0) {
     return;
   }
-  srvrun_wt_proto_pick(cfg, c, &p);
+  srvrun_wt_proto_pick(cfg, &c->l.req, &p);
   f = (qpack_field){
       wired_span_of(name, sizeof name), wired_span_of(p.sfv, p.sfv_len)};
   srvrun_wt_session_open(cfg, c, sidx);

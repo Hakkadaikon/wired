@@ -154,7 +154,7 @@ static int h3qx_uni_is(const h3qx_uni_slot* s, u64 sid) {
   return s->used && s->sid == sid;
 }
 
-static h3qx_uni_slot* h3qx_uni_find(h3qx* h, u64 sid) {
+h3qx_uni_slot* h3qx_uni_find(h3qx* h, u64 sid) {
   for (usz i = 0; i < H3QX_UNI_SLOTS; i++) {
     if (h3qx_uni_is(&h->unis[i], sid)) {
       return &h->unis[i];
@@ -214,8 +214,10 @@ static void h3qx_uni_first(
  * keys each sid's first data, tracked per sid. Slots match the
  * advertised uni credit (H3QX_UNI_SLOTS): the transport replenishes
  * credit when a peer uni stream closes, and h3qx_uni_done recycles the
- * slot with it, so a stream with data always finds a slot -- a claim
- * can only fail against a peer the transport already closed on. */
+ * slot with it. WebTransport uni streams never take a slot (h3qx_wt.c).
+ * shortcut: with WebTransport the uni credit passes these slots, so a
+ * peer holding more than H3QX_UNIS_EXTRA grease streams open has the
+ * rest dropped unclassified; track them if a real client does that. */
 void h3qx_uni(
     h3qx* h, qxconn* c, u64 sid, wired_span d, int fin, wired_obuf* out) {
   h3qx_uni_slot* s = h3qx_uni_find(h, sid);

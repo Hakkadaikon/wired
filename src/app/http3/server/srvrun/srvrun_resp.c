@@ -144,11 +144,19 @@ void srvrun_wt_resource_decide(
   /* RFC 9110 7.4 (9110-037): an origin the certificate does not cover is
    * 421 before the app's resource check runs (srvrun_origin_status). */
   *out = (wired_wt_resource_decision){srvrun_origin_status(c, 0), 0, 0};
+  srvrun_wt_resource_ask(cfg, &c->l.req, out);
+}
+
+/* The app's wt_resource_check on r, unless *out already holds a status
+ * (h3qx's CONNECT runs it too). */
+void srvrun_wt_resource_ask(
+    const srvrun_cfg*           cfg,
+    const wired_h3reqdrive_req* r,
+    wired_wt_resource_decision* out) {
   if (out->status || !cfg->wt_resource_check) {
     return;
   }
   cfg->wt_resource_check(
-      cfg->wt_resource_ctx,
-      wired_span_of(c->l.req.authority, c->l.req.authority_len),
-      wired_span_of(c->l.req.path, c->l.req.path_len), out);
+      cfg->wt_resource_ctx, wired_span_of(r->authority, r->authority_len),
+      wired_span_of(r->path, r->path_len), out);
 }

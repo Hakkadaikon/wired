@@ -408,7 +408,7 @@ s40 は切り替えの瞬間の取りこぼしを見張る回帰テストとし�
 #### まだないもの
 
 - gap: HTTP/3 over QMux(ALPN `h3qx-02`)は、自分の実装どうしのループバックのテスト(`tests/app/h3qx_test.c`)だけで確かめている。この ALPN を実装した第二の実装がない。
-- gap: WebTransport over HTTP/3 over QMux は未実装である。MoQT とブラウザーのセッションが QMux に届く経路は、TLS/TCP の QMux(ALPN `moqt-NNqx`)と QMux over WebSocket である。
+- gap: WebTransport over HTTP/3 over QMux(ALPN `h3qx-02` の Extended CONNECT)は、自分の実装どうしのループバックのテスト(`tests/app/h3qx_wt_test.c`)だけで確かめている。h3qx-02 で WebTransport を話す第二の実装がない。
 - QMux 上の SUBSCRIBE_OK と Object の配送は、ライブの実行(上の 24/24)でだけ確かめた。2 つの接続の時間に依存するため、バイト列は固定していない。
 
 ## 3. QUIC のテストケース(サーバー: wired、クライアント: quic-go)
@@ -674,5 +674,5 @@ mvfst は、クライアントのイメージを取得できず、2026-11-17 の
 - サードパーティのクライアントから受けたカプセルは WT_CLOSE_SESSION だけである。ブラウザーの WebTransport クライアントからのカプセルは試していない(2.8)。
 - MoQT の SSTS は、SSTS を送るクライアントが moqtail のブラウザーのプレイヤーしかなく、第三者の相手と動かしていない。ピアからの WT_DRAIN_SESSION と、moxygen のクライアントとの実行もない(2.9)。
 - moqt_chat の raw QUIC を第三者のクライアントと動かしたのは draft-22 だけである。raw QUIC のメンバーへのデータグラムの中継と、DNS 名の合わない証明書をクライアントが拒むところも、実際の接続では確かめていない(2.10)。
-- HTTP/3 over QMux(ALPN `h3qx-02`)には第二の実装がなく、自分の実装どうしのループバックのテストだけである。WebTransport over HTTP/3 over QMux は未実装である(2.11)。
+- HTTP/3 over QMux(ALPN `h3qx-02`)には第二の実装がなく、自分の実装どうしのループバックのテストだけである。WebTransport over HTTP/3 over QMux も同じで、ループバックのテストだけである(2.11)。
 - QMux 上の MoQT の SUBSCRIBE_OK と Object の配送のバイト列は固定していない。確かめたのはライブの実行(24/24)だけである。e2e の s40 は、最後の修正(`fe2dcf6`)のあとの確認の実行(8 回目と 9 回目)を行っていない(2.11)。

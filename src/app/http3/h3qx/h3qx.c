@@ -60,13 +60,30 @@ void h3qx_dec_flush(h3qx* h, qxconn* c, wired_obuf* out) {
   }
 }
 
-int h3qx_on_stream(
+static void h3qx_h3_stream(
     h3qx* h, qxconn* c, u64 sid, wired_span data, int fin, wired_obuf* out) {
   if ((sid & 3) == 0) { /* client bidi: a request (RFC 9114 4.1) */
     h3qx_request(h, c, sid, data, fin, out);
   }
   if ((sid & 3) == 2) { /* client uni (RFC 9114 6.2) */
     h3qx_uni(h, c, sid, data, fin, out);
+  }
+}
+
+void h3qx_abort(h3qx* h, qxconn* c, u64 sid, wired_obuf* out) {
+  if ((sid & 3) == 2) { /* a peer uni stream (h3qx_uni.c) */
+    h3qx_uni_reset(h, c, sid, out);
+    return;
+  }
+  if ((sid & 3) == 0) { /* a request (h3qx_req.c) */
+    h3qx_abort_req(h, c, sid, out);
+  }
+}
+
+int h3qx_on_stream(
+    h3qx* h, qxconn* c, u64 sid, wired_span data, int fin, wired_obuf* out) {
+  if (!h3qx_wt_stream(h, c, sid, data, fin, out)) { /* WT goes to the app */
+    h3qx_h3_stream(h, c, sid, data, fin, out);
   }
   return qxconn_state(c) == QXCONN_ST_OPEN;
 }

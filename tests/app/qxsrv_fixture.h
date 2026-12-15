@@ -216,6 +216,9 @@ static qxsrvt_client qxsrvt_cl;
 /* Per-test tap on every client on_stream delivery (0 = none). */
 static void (*qxsrvt_cl_stream_hook)(u64 sid, wired_span d, int fin);
 
+/* Per-test tap on every client on_datagram delivery (0 = none). */
+static void (*qxsrvt_cl_dgram_hook)(wired_span d);
+
 static void qxsrvt_cl_stream(void* ctx, u64 sid, wired_span d, int fin) {
   (void)ctx;
   if (qxsrvt_cl_stream_hook) {
@@ -233,13 +236,23 @@ static void qxsrvt_cl_code(void* ctx, u64 sid, u64 code) {
   (void)ctx, (void)sid, (void)code;
 }
 
+/* Per-test tap on every client on_reset, called while the stream's slot
+ * still holds the reset (0 = none). */
+static void (*qxsrvt_cl_reset_hook)(u64 sid, u64 code);
+
 static void qxsrvt_cl_reset(void* ctx, u64 sid, u64 code) {
-  (void)ctx, (void)sid, (void)code;
+  (void)ctx;
+  if (qxsrvt_cl_reset_hook) {
+    qxsrvt_cl_reset_hook(sid, code);
+  }
   qxsrvt_cl.resets++;
 }
 
 static void qxsrvt_cl_dgram(void* ctx, wired_span d) {
-  (void)ctx, (void)d;
+  (void)ctx;
+  if (qxsrvt_cl_dgram_hook) {
+    qxsrvt_cl_dgram_hook(d);
+  }
   qxsrvt_cl.dgrams++;
 }
 
@@ -405,8 +418,12 @@ static wired_span qxsrvt_cl_alpn_pick(void) {
                           : wired_span_of(qxsrvt_alpn, sizeof qxsrvt_alpn);
 }
 
+/* The client's transport parameters for the next qxsrvt_cl_new (0 = the
+ * server's own, q->local). */
+static const qxtp* qxsrvt_cl_tp;
+
 /* A fresh client connected to QXSRVT_PORT with its ClientHello queued;
- * its qxconn uses q's parameters. */
+ * its qxconn uses q's parameters unless qxsrvt_cl_tp is set. */
 static int qxsrvt_cl_new(qxsrv* q, u64 now, int no_tp) {
   bytes_memset(&qxsrvt_cl, 0, sizeof qxsrvt_cl);
   qxsrvt_cl.ob    = obuf_of(qxsrvt_cl.out, sizeof qxsrvt_cl.out);
@@ -416,7 +433,9 @@ static int qxsrvt_cl_new(qxsrv* q, u64 now, int no_tp) {
   tlss_fixture_trust(
       wired_span_of(realchain_root_der, sizeof realchain_root_der));
   qxrec_rx_init(&qxsrvt_cl.rec, QXREC_MAX);
-  qxconn_init(&qxsrvt_cl.qx, 0, &q->local, &qxsrvt_cl_ev, 0, now, 0);
+  qxconn_init(
+      &qxsrvt_cl.qx, 0, qxsrvt_cl_tp ? qxsrvt_cl_tp : &q->local, &qxsrvt_cl_ev,
+      0, now, 0);
   return qxsrvt_cl.fd >= 0 &&
          tlsc_start(
              &qxsrvt_cl.tls,

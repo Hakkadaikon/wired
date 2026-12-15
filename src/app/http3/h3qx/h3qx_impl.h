@@ -61,6 +61,9 @@ void h3qx_uni(
 /* The peer reset uni stream sid: recycle its slot, or close when it was
  * a critical stream (h3qx_uni.c). */
 void h3qx_uni_reset(h3qx* h, qxconn* c, u64 sid, wired_obuf* out);
+/* The request / peer uni slot holding sid, 0 when none does. */
+h3qx_req*      h3qx_req_find(h3qx* h, u64 sid);
+h3qx_uni_slot* h3qx_uni_find(h3qx* h, u64 sid);
 
 /* The first data on a new peer control stream (h3qx_ctrl.c). */
 void h3qx_ctrl_new(
@@ -68,5 +71,29 @@ void h3qx_ctrl_new(
 
 /* Later data (and FIN) on the known control stream (h3qx_ctrl.c). */
 void h3qx_ctrl_data(h3qx* h, qxconn* c, wired_span d, int fin, wired_obuf* out);
+
+/* The peer reset request stream sid: its slot is dropped and a QPACK
+ * Stream Cancellation queued (h3qx_req.c). */
+void h3qx_abort_req(h3qx* h, qxconn* c, u64 sid, wired_obuf* out);
+
+/* Decode the buffered request r against the connection's QPACK state
+ * (h3qx_req.c). */
+int h3qx_req_decode(h3qx* h, const h3qx_req* r, wired_h3reqdrive_req* req);
+
+/* Latch WebTransport-relevant pairs of the peer's SETTINGS payload
+ * (h3qx_wt.c, RFC 9297 2.1.1). */
+void h3qx_wt_settings(h3qx* h, wired_span p);
+
+/* A request before its FIN: once its HEADERS is whole, a WebTransport
+ * Extended CONNECT is consumed and answered (h3qx_wt.c, RFC 9220 3). */
+void h3qx_wt_try(h3qx* h, qxconn* c, h3qx_req* r, wired_obuf* out);
+/* An established session on this connection (h3qx_wt_strm.c). */
+int h3qx_wt_live(const h3qx* h);
+
+/* Peer stream data: 1 when sid is (or just opened as) a WebTransport
+ * stream or the CONNECT stream, consumed here (h3qx_wt.c,
+ * draft-ietf-webtrans-http3-17 4.2/4.3); 0 leaves it to HTTP/3. */
+int h3qx_wt_stream(
+    h3qx* h, qxconn* c, u64 sid, wired_span d, int fin, wired_obuf* out);
 
 #endif

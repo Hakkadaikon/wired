@@ -1,9 +1,12 @@
 #include "app/http3/server/qxsrv/qxsrv_impl.h"
 #include "app/rawquic/rawq.h"
+#include "app/webtransport/wtwire/wtwire.h"
 
 /* WebTransport-shaped stream ops over a QMux session
  * (draft-ietf-quic-qmux-02 4, 8.1). Reset and STOP_SENDING codes map as on
- * raw QUIC (rawq_reset_code_out), the binding moqrawio already uses. */
+ * raw QUIC (rawq_reset_code_out), the binding moqrawio already uses; an
+ * h3qx WebTransport session maps them into the WebTransport range
+ * (draft-ietf-webtrans-http3-17 4.4) as srvrun does over QUIC. */
 
 int qxsrv_wt_mine(wired_wt_session* s) { return s && qxsrv_owns(s, s->gen); }
 
@@ -15,9 +18,39 @@ static qxsrv_conn* qxsrv_wt_conn(wired_wt_session* s) {
   return qxsrv_conn_of(s, s->gen);
 }
 
+int qxsrv_wt_raw(wired_wt_session* s) {
+  return qxsrv_wt_owns(s) && !qxsrv_routes_h3(qxsrv_wt_conn(s));
+}
+
+static u64 qxsrv_wt_code(const qxsrv_conn* c, u32 code) {
+  return rawq_reset_code_out(!qxsrv_routes_h3(c), code);
+}
+
+/* A stream we opened on an h3qx session: it begins with our stream
+ * signal header. */
+static int qxsrv_wt_signed(const qxsrv_conn* c, u64 sid) {
+  return qxsrv_routes_h3(c) && (sid & 1);
+}
+
+/* The Reliable Size: the signal header is delivered whole, so the peer
+ * can still route the reset stream to its session
+ * (draft-ietf-webtrans-http3-17 4.4). Raw sessions and the peer's own
+ * streams (no header of ours) reset plainly. */
+static u64 qxsrv_wt_rel(const qxsrv_conn* c, u64 sid) {
+  u8 hdr[16];
+  if (!qxsrv_wt_signed(c, sid)) {
+    return 0;
+  }
+  return wired_wtwire_signal_put(
+      hdr, sizeof hdr, !(sid & 2), c->sess.connect_stream_id);
+}
+
+/* RESET_STREAM_AT (0x24, draft-ietf-quic-reliable-stream-reset-11 4)
+ * when a Reliable Size is due, RESET_STREAM otherwise (qxconn_reset). */
 static int qxsrv_wt_reset_c(qxsrv_conn* c, u64 sid, u32 code) {
-  wired_obuf o = qxsrv_pt(c);
-  int ok       = qxconn_reset(&c->qx, sid, rawq_reset_code_out(1, code), 0, &o);
+  wired_obuf o  = qxsrv_pt(c);
+  int        ok = qxconn_reset(
+      &c->qx, sid, qxsrv_wt_code(c, code), qxsrv_wt_rel(c, sid), &o);
   qxsrv_pt_end(c, &o);
   return ok;
 }
@@ -83,7 +116,7 @@ int qxsrv_wt_reset(wired_wt_session* s, u64 sid, u32 code) {
 int qxsrv_wt_stop(wired_wt_session* s, u64 sid, u32 code) {
   qxsrv_conn* c  = qxsrv_wt_conn(s);
   wired_obuf  o  = qxsrv_pt(c);
-  int         ok = qxconn_stop(&c->qx, sid, rawq_reset_code_out(1, code), &o);
+  int         ok = qxconn_stop(&c->qx, sid, qxsrv_wt_code(c, code), &o);
   qxsrv_pt_end(c, &o);
   return ok;
 }
@@ -92,16 +125,45 @@ int qxsrv_wt_hold(wired_wt_session* s, u64 sid, int hold) {
   return qxconn_hold(&qxsrv_wt_conn(s)->qx, sid, hold) ? 1 : -1;
 }
 
+/* One prefixed datagram's staging: a record's payload bound (QXREC_MAX)
+ * holds anything qxconn_send_dgram takes, quarter stream id included. */
+static u8 qxsrv_wt_dgbuf[QXREC_MAX];
+
+/* RFC 9297 2.1: over h3qx the payload rides behind varint(quarter stream
+ * id); qxconn_send_dgram refuses what then overflows one record. */
+static int qxsrv_wt_dgram_h3(qxsrv_conn* c, wired_span p, wired_obuf* o) {
+  usz qn = wtwire_qsid_put(
+      qxsrv_wt_dgbuf, sizeof qxsrv_wt_dgbuf, c->sess.connect_stream_id);
+  if (p.n > sizeof qxsrv_wt_dgbuf - qn) {
+    return 0;
+  }
+  bytes_memcpy(qxsrv_wt_dgbuf + qn, p.p, p.n);
+  return qxconn_send_dgram(&c->qx, wired_span_of(qxsrv_wt_dgbuf, qn + p.n), o);
+}
+
+static int qxsrv_wt_dgram_c(qxsrv_conn* c, wired_span p, wired_obuf* o) {
+  if (qxsrv_routes_h3(c)) {
+    return qxsrv_wt_dgram_h3(c, p, o);
+  }
+  return qxconn_send_dgram(&c->qx, p, o);
+}
+
 int qxsrv_wt_dgram(wired_wt_session* s, wired_span p) {
   qxsrv_conn* c  = qxsrv_wt_conn(s);
   wired_obuf  o  = qxsrv_pt(c);
-  int         ok = qxconn_send_dgram(&c->qx, p, &o);
+  int         ok = qxsrv_wt_dgram_c(c, p, &o);
   qxsrv_pt_end(c, &o);
   return ok;
 }
 
+/* h3qx: a WT_CLOSE_SESSION capsule carries the app's code, the
+ * connection closes with H3_NO_ERROR (-17 6). */
 int qxsrv_wt_close(wired_wt_session* s, u32 code, wired_span reason) {
-  return qxsrv_close(qxsrv_wt_conn(s), code, reason);
+  qxsrv_conn* c = qxsrv_wt_conn(s);
+  if (qxsrv_routes_h3(c)) {
+    return qxsrv_h3_wt_close(c, code, reason);
+  }
+  return qxsrv_close(c, code, reason);
 }
 
 int qxsrv_wt_inflight(wired_wt_session* s, u64 sid) {

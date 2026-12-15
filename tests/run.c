@@ -784,6 +784,9 @@
 #include "app/http3/h3qx/h3qx_uni.c"
 #include "app/http3/h3qx/h3qx_req.c"
 #include "app/http3/h3qx/h3qx_resp.c"
+#include "app/http3/h3qx/h3qx_wt.c"
+#include "app/http3/h3qx/h3qx_wt_strm.c"
+#include "app/http3/h3qx/h3qx_wt_end.c"
 #include "app/http3/server/qxsrv/qxsrv_h3.c"
 #include "app/http3/server/srvrun/srvrun_start.c"
 #include "app/http3/server/srvrun/srvrun_stream.c"
@@ -1416,6 +1419,7 @@
 #include "app/qxsrv_route_test.c"
 #include "app/qxsrv_moq_test.c"
 #include "app/h3qx_test.c"
+#include "app/h3qx_wt_test.c"
 #include "app/qxsrv_ws_test.c"
 #include "app/qxsrv_qmuxgo_test.c"
 #include "app/qxsrv_qmuxgo_ws_test.c"
@@ -1999,6 +2003,7 @@ int main(void) {
   test_qxsrv_route();
   test_qxsrv_moq();
   test_h3qx();
+  test_h3qx_wt();
   test_qxsrv_ws();
   test_qxsrv_qmuxgo();
   test_qxsrv_qmuxgo_ws();

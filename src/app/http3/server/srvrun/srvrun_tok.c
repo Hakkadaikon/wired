@@ -14,7 +14,7 @@ static int srvrun_wt_offer_ok(wired_span avail);
 static int srvrun_wt_offered(
     const srvrun_cfg* cfg, const wired_h3reqdrive_req* req);
 static usz srvrun_wt_negotiate(
-    const srvrun_cfg* cfg, const srvrun_conn* c, u8* out, usz cap);
+    const srvrun_cfg* cfg, const wired_h3reqdrive_req* req, u8* out, usz cap);
 
 /* 1 if status is in the 3xx range (RFC 9110 15.4), the only range
  * wired_wt_resource_decision.location applies to. */
@@ -160,8 +160,7 @@ static int srvrun_wt_offered(
  * negotiation is disabled (cfg->wt_protocols == 0), no offer was sent, or
  * the offer is not a valid list. */
 static usz srvrun_wt_negotiate(
-    const srvrun_cfg* cfg, const srvrun_conn* c, u8* out, usz cap) {
-  const wired_h3reqdrive_req* req = &c->l.req;
+    const srvrun_cfg* cfg, const wired_h3reqdrive_req* req, u8* out, usz cap) {
   if (!srvrun_wt_offered(cfg, req)) {
     return 0;
   }
@@ -174,8 +173,10 @@ static usz srvrun_wt_negotiate(
  * it for the wt-protocol header; an encoding failure drops the selection
  * entirely (no header, empty notification). */
 void srvrun_wt_proto_pick(
-    const srvrun_cfg* cfg, const srvrun_conn* c, srvrun_wt_proto* p) {
-  p->tok_len = srvrun_wt_negotiate(cfg, c, p->tok, sizeof p->tok);
+    const srvrun_cfg*           cfg,
+    const wired_h3reqdrive_req* req,
+    srvrun_wt_proto*            p) {
+  p->tok_len = srvrun_wt_negotiate(cfg, req, p->tok, sizeof p->tok);
   p->sfv_len = 0;
   if (p->tok_len) {
     p->sfv_len = sfield_string_encode(
