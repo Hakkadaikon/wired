@@ -413,22 +413,6 @@ static void test_h3qx_abort_sends_stream_cancellation(void) {
   h3qxt_end();
 }
 
-/* The request buffer boundary, shared constant H3QX_REQ_BUF: exactly
- * H3QX_REQ_BUF bytes fit; one more sets over (413 at FIN). The transport
- * window equals H3QX_REQ_BUF, so this guard is exercised directly. */
-static void test_h3qx_request_at_buffer_boundary_flags_413(void) {
-  static h3qx   th;
-  static qxconn tqx;
-  static u8     big[H3QX_REQ_BUF];
-  u8            one = 0;
-  h3qx_init(&th, 0, 0);
-  h3qx_on_stream(&th, &tqx, 0, wired_span_of(big, sizeof big), 0, 0);
-  CHECK(th.reqs[0].used && th.reqs[0].n == H3QX_REQ_BUF);
-  CHECK(th.reqs[0].over == 0);
-  h3qx_on_stream(&th, &tqx, 0, wired_span_of(&one, 1), 0, 0);
-  CHECK(th.reqs[0].over == 1 && th.reqs[0].n == H3QX_REQ_BUF);
-}
-
 /* RFC 9000 2.1 orders sids but QMux records may surface a later uni's
  * first bytes first: classification keys each sid's first data. */
 static void test_h3qx_uni_streams_out_of_sid_order_classified(void) {
@@ -631,26 +615,84 @@ static int h3qxt_stream_in(const wired_obuf* o, u64 sid, int* fin) {
   return 0;
 }
 
-/* A response the client's window cannot take yet stays in its slot and
- * goes out once MAX_STREAM_DATA raises the credit. */
-static void test_h3qx_response_waits_for_credit(void) {
+/* Append the data of every STREAM frame on sid in o to *acc (in order);
+ * fin set when one carries FIN. */
+typedef struct {
+  u8  p[1024];
+  usz n;
+  int fin;
+} h3qxt_acc;
+
+static void h3qxt_take(const wired_obuf* o, u64 sid, h3qxt_acc* acc) {
+  usz off = 0;
+  while (off < o->len) {
+    u64          n  = 0;
+    stream_frame f  = {0};
+    usz          at = off;
+    varint_take(wired_span_of(o->p, o->len), &at, &n);
+    off = at + (usz)n;
+    if (h3qxt_is_stream(o->p + at, (usz)n, sid, &f) && f.offset == acc->n &&
+        acc->n + f.length <= sizeof acc->p) {
+      bytes_memcpy(acc->p + acc->n, f.data, f.length);
+      acc->n += f.length;
+      acc->fin |= f.fin;
+    }
+  }
+}
+
+/* The client raises request stream 0's window to max. */
+static void h3qxt_unit_msd(u64 max, wired_obuf* o) {
   static u8         b[32];
-  stream_data_frame m   = {0, 4096};
-  wired_obuf        o   = obuf_of(h3qxt_ub, sizeof h3qxt_ub);
-  int               fin = 0;
-  h3qxt_handler_hits    = 0;
-  h3qxt_unit(4);
-  h3qxt_unit_get(0, &o);
-  CHECK(qxconn_state(&h3qxt_us) == QXCONN_ST_OPEN);
-  CHECK(h3qxt_uh.reqs[0].used && !h3qxt_stream_in(&o, 0, &fin));
-  o = obuf_of(h3qxt_ub, sizeof h3qxt_ub);
+  stream_data_frame m = {0, max};
   qxconn_on_record(
-      &h3qxt_us, wired_span_of(b, max_stream_data_encode(b, sizeof b, &m)), &o,
+      &h3qxt_us, wired_span_of(b, max_stream_data_encode(b, sizeof b, &m)), o,
       2);
+}
+
+/* A response larger than the client's window goes out as the credit
+ * allows: the client raises its window only by what it received, and the
+ * whole response arrives in order with FIN on the last piece. */
+static void test_h3qx_response_follows_credit(void) {
+  static h3qxt_acc ref;
+  static h3qxt_acc got;
+  wired_obuf       o = obuf_of(h3qxt_ub, sizeof h3qxt_ub);
+  ref                = (h3qxt_acc){0};
+  got                = (h3qxt_acc){0};
+  h3qxt_unit(4096);
+  h3qxt_unit_get(0, &o);
+  h3qxt_take(&o, 0, &ref);
+  h3qxt_handler_hits = 0;
+  h3qxt_unit(4);
   o = obuf_of(h3qxt_ub, sizeof h3qxt_ub);
-  h3qx_tick(&h3qxt_uh, &h3qxt_us, &o);
-  CHECK(h3qxt_stream_in(&o, 0, &fin) && fin && !h3qxt_uh.reqs[0].used);
-  CHECK(h3qxt_handler_hits == 1);
+  h3qxt_unit_get(0, &o);
+  h3qxt_take(&o, 0, &got);
+  CHECK(qxconn_state(&h3qxt_us) == QXCONN_ST_OPEN && got.n == 4);
+  for (int i = 0; i < 64 && !got.fin; i++) {
+    o = obuf_of(h3qxt_ub, sizeof h3qxt_ub);
+    h3qxt_unit_msd(got.n + 4, &o);
+    h3qx_tick(&h3qxt_uh, &h3qxt_us, &o);
+    h3qxt_take(&o, 0, &got);
+  }
+  CHECK(ref.fin && got.fin && got.n == ref.n && ref.n > 4);
+  CHECK(
+      bytes_span_eq(wired_span_of(got.p, got.n), wired_span_of(ref.p, ref.n)));
+  CHECK(!h3qxt_uh.reqs[0].used && h3qxt_handler_hits == 1);
+}
+
+/* RFC 9000 3.5: STOP_SENDING before any request byte; the request that
+ * follows never reaches the handler. */
+static void test_h3qx_request_after_stop_not_served(void) {
+  static u8          b[16];
+  stop_sending_frame ss = {0, H3_REQUEST_CANCELLED};
+  wired_obuf         o  = obuf_of(h3qxt_ub, sizeof h3qxt_ub);
+  h3qxt_unit(4096);
+  h3qxt_handler_hits = 0;
+  qxconn_on_record(
+      &h3qxt_us, wired_span_of(b, stop_sending_encode(b, sizeof b, &ss)), &o,
+      1);
+  h3qxt_unit_get(0, &o);
+  CHECK(h3qxt_handler_hits == 0 && !h3qxt_uh.reqs[0].used);
+  CHECK(qxconn_state(&h3qxt_us) == QXCONN_ST_OPEN);
 }
 
 /* Two requests in one step while the ring holds one response: both are
@@ -723,6 +765,27 @@ static void test_qxsrv_h3qx_shutdown_h3_no_error(void) {
   h3qxt_end();
 }
 
+/* The request buffer boundary, shared constant H3QX_REQ_BUF: exactly
+ * H3QX_REQ_BUF bytes fit; one more sets over (413 at FIN). The transport
+ * window equals H3QX_REQ_BUF, so this guard is exercised directly. */
+static void test_h3qx_request_at_buffer_boundary_flags_413(void) {
+  static u8    big[H3QX_REQ_BUF];
+  static u8    rec[16];
+  u8           one = 0;
+  stream_frame f   = {0, 0, 0, big, 0};
+  wired_obuf   o   = obuf_of(h3qxt_ub, sizeof h3qxt_ub);
+  h3qxt_unit(4096); /* qxconn knows stream 0 from an empty STREAM frame */
+  h3qxt_uo = &o;
+  qxconn_on_record(
+      &h3qxt_us, wired_span_of(rec, frame_put_stream(rec, sizeof rec, &f)), &o,
+      1);
+  h3qx_on_stream(&h3qxt_uh, &h3qxt_us, 0, wired_span_of(big, sizeof big), 0, 0);
+  CHECK(h3qxt_uh.reqs[0].used && h3qxt_uh.reqs[0].n == H3QX_REQ_BUF);
+  CHECK(h3qxt_uh.reqs[0].over == 0);
+  h3qx_on_stream(&h3qxt_uh, &h3qxt_us, 0, wired_span_of(&one, 1), 0, 0);
+  CHECK(h3qxt_uh.reqs[0].over == 1 && h3qxt_uh.reqs[0].n == H3QX_REQ_BUF);
+}
+
 void test_h3qx(void) {
   test_h3qx_settings_on_control_stream();
   test_h3qx_get_handler();
@@ -747,7 +810,8 @@ void test_h3qx(void) {
   test_h3qx_grease_uni_before_critical_streams();
   test_h3qx_grease_uni_slots_recycle();
   test_h3qx_uni_empty_first_then_control();
-  test_h3qx_response_waits_for_credit();
+  test_h3qx_response_follows_credit();
+  test_h3qx_request_after_stop_not_served();
   test_h3qx_two_requests_partly_full_ring();
   test_h3qx_stop_drops_pending_response();
   test_qxsrv_h3qx_stop_sending_request();

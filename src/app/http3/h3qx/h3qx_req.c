@@ -36,9 +36,14 @@ static h3qx_req* h3qx_req_open(h3qx* h, u64 sid) {
   return 0;
 }
 
-static h3qx_req* h3qx_req_at(h3qx* h, u64 sid) {
+/* A stream that can no longer send (reset, or STOP_SENDING answered,
+ * RFC 9000 3.5) gets no new slot: its request is never served. */
+static h3qx_req* h3qx_req_at(h3qx* h, qxconn* c, u64 sid) {
   h3qx_req* r = h3qx_req_find(h, sid);
-  return r ? r : h3qx_req_open(h, sid);
+  if (r || !qxconn_writable(c, sid)) {
+    return r;
+  }
+  return h3qx_req_open(h, sid);
 }
 
 static void h3qx_req_put(h3qx_req* r, wired_span d) {
@@ -144,8 +149,8 @@ static void h3qx_fin(h3qx* h, qxconn* c, h3qx_req* r, wired_obuf* out) {
 
 void h3qx_request(
     h3qx* h, qxconn* c, u64 sid, wired_span d, int fin, wired_obuf* out) {
-  h3qx_req* r = h3qx_req_at(h, sid);
-  if (!r) { /* cannot happen within initial_max_streams_bidi == H3QX_REQS */
+  h3qx_req* r = h3qx_req_at(h, c, sid);
+  if (!r) { /* a stopped stream; never for lack of slots (H3QX_REQS) */
     qxconn_reset(c, sid, H3_REQUEST_REJECTED, 0, out);
     return;
   }

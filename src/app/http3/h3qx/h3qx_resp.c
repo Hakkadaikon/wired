@@ -1,9 +1,10 @@
 #include "app/http3/h3qx/h3qx_impl.h"
 #include "app/http3/request/h3resp/resp_build.h"
+#include "common/bytes/util/num.h"
 
 /* HTTP/3-over-QMux responses: framed into the request's slot and sent
- * with FIN; one qxconn_send refused (no credit, no room) is retried by
- * h3qx_tick. */
+ * as the stream credit allows, FIN with the last piece; h3qx_tick sends
+ * the rest. */
 
 /* The framed response: HEADERS (:status + content-type field section,
  * under H3RESP_FIELD_SECTION_MAX) plus the DATA frame around the body. */
@@ -15,12 +16,21 @@ static u8 h3qx_resp[H3QX_BODY_MAX + H3RESP_FIELD_SECTION_MAX + 16];
 _Static_assert(
     sizeof h3qx_resp <= H3QX_REQ_BUF, "a response fits its request slot");
 
-/* Send r's response; a refusal (no credit, no room) keeps it in the slot
- * for h3qx_tick, a stream no longer writable (reset, STOP_SENDING) drops
- * it. */
+/* Send as much of r's response as the credit allows, FIN with the last
+ * piece; the rest waits in the slot for h3qx_tick (no credit, no room). A
+ * stream no longer writable (reset, STOP_SENDING) drops it. */
 static void h3qx_push(qxconn* c, h3qx_req* r, wired_obuf* out) {
-  r->used = qxconn_writable(c, r->sid) &&
-            !qxconn_send(c, r->sid, wired_span_of(r->buf, r->n), 1, out);
+  usz left = r->n - r->off;
+  usz n    = (usz)u64_min(qxconn_credit(c, r->sid), left);
+  if (!qxconn_writable(c, r->sid)) {
+    r->used = 0;
+    return;
+  }
+  if (qxconn_send(
+          c, r->sid, wired_span_of(r->buf + r->off, n), n == left, out)) {
+    r->off += n;
+  }
+  r->used = r->off < r->n;
 }
 
 void h3qx_respond(
@@ -38,6 +48,7 @@ void h3qx_respond(
   }
   bytes_memcpy(r->buf, rb.p, rb.len);
   r->n    = rb.len;
+  r->off  = 0;
   r->resp = 1;
   h3qx_push(c, r, out);
 }

@@ -299,7 +299,7 @@ QMux は QUIC のフレームを TCP 上の TLS などの信頼性のあるバ�
 - [~] QMUX-123 (§4) MAX_STREAMS か STREAMS_BLOCKED の値が 2^60 を超える場合、サーバーは FRAME_ENCODING_ERROR で接続を閉じなければならない(RFC 9000 §19.11、§19.14)。
   - evidence: `tests/transport/qxconn_stream_test.c` の `test_qxconn_max_streams_over_2p60_fee` で、2^60+1 の MAX_STREAMS が FRAME_ENCODING_ERROR になることを確かめています。STREAMS_BLOCKED も同じ検査を通ります。第三者の実装の記録でこの行を固定したテストはまだありません。
 - [~] QMUX-124 (§4) Ready か Send の状態のストリームに STOP_SENDING が届いたとき、サーバーは RESET_STREAM を送らなければならない(RFC 9000 §3.5)。
-  - evidence: `tests/transport/qxconn_stream_test.c` の `test_qxconn_stop_sending_answers_reset` で、STOP_SENDING(コード 9)に同じコードと送信済みのバイト数を最終サイズにした RESET_STREAM で応えることを確かめています。出力に入りきらなかった応答は `test_qxconn_stop_reset_retried_on_tick`(1 レコードで 10 本)と `test_qxconn_stop_reset_after_full_out`(出力が満杯のとき)で、次の qxconn_tick で 1 ストリームに 1 回だけ送ることを確かめています。第三者の実装の記録でこの行を固定したテストはまだありません。
+  - evidence: `tests/transport/qxconn_stream_test.c` の `test_qxconn_stop_sending_answers_reset` で、STOP_SENDING(コード 9)に同じコードと送信済みのバイト数を最終サイズにした RESET_STREAM で応えることを確かめています。出力に入りきらなかった応答は `test_qxconn_stop_reset_retried_on_tick`(1 レコードで 10 本)と `test_qxconn_stop_reset_after_full_out`(出力が満杯のとき)で、次の qxconn_tick で 1 ストリームに 1 回だけ、STOP_SENDING と同じコードで送ることを確かめています。応答を送るまでそのストリームがデータも FIN も受け付けないことは `test_qxconn_send_refused_while_reset_owed` で確かめています。第三者の実装の記録でこの行を固定したテストはまだありません。
 
 ## 対象外
 

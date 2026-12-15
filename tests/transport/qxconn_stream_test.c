@@ -343,6 +343,7 @@ static void test_qxconn_stop_sending_answers_reset(void) {
 
 /* Resets per stream index (bidi id >> 2) in every record of o. */
 static int qxcst_resets[16];
+static u64 qxcst_rcodes[16]; /* error code of the last reset per index */
 
 static void qxcst_count_resets(const wired_obuf* o) {
   usz off = 0;
@@ -351,14 +352,16 @@ static void qxcst_count_resets(const wired_obuf* o) {
     reset_stream_frame rs = {0};
     if (fr.n && reset_stream_decode(fr.p, fr.n, &rs) == fr.n) {
       qxcst_resets[(rs.stream_id >> 2) & 15]++;
+      qxcst_rcodes[(rs.stream_id >> 2) & 15] = rs.error_code;
     }
   }
 }
 
-static int qxcst_each_reset_once(int n) {
+/* Streams 0..n-1 each got exactly one RESET_STREAM carrying code. */
+static int qxcst_each_reset_once(int n, u64 code) {
   int ok = 1;
   for (int i = 0; i < n; i++) {
-    ok &= qxcst_resets[i] == 1;
+    ok &= qxcst_resets[i] == 1 && qxcst_rcodes[i] == code;
   }
   return ok;
 }
@@ -372,6 +375,7 @@ static void test_qxconn_stop_reset_retried_on_tick(void) {
   wired_obuf o  = obuf_of(small, sizeof small);
   qxcst_srv0();
   bytes_memset(qxcst_resets, 0, sizeof qxcst_resets);
+  bytes_memset(qxcst_rcodes, 0, sizeof qxcst_rcodes);
   for (u64 i = 0; i < 10; i++) {
     stop_sending_frame ss = {i << 2 | 1, 9};
     CHECK(qxconn_open(&qxcst_s, 1) == (i64)(i << 2 | 1));
@@ -386,7 +390,7 @@ static void test_qxconn_stop_reset_retried_on_tick(void) {
   qxcst_o = obuf_of(qxcst_ob, sizeof qxcst_ob);
   CHECK(qxconn_tick(&qxcst_s, &qxcst_o, 3) == 1);
   qxcst_count_resets(&qxcst_o);
-  CHECK(qxcst_each_reset_once(10) && qxcst_ls.stops == 10);
+  CHECK(qxcst_each_reset_once(10, 9) && qxcst_ls.stops == 10);
 }
 
 /* A STOP_SENDING while out is full is answered once room appears. */
@@ -397,6 +401,7 @@ static void test_qxconn_stop_reset_after_full_out(void) {
   usz                n  = stop_sending_encode(b, 8, &ss);
   qxcst_srv0();
   bytes_memset(qxcst_resets, 0, sizeof qxcst_resets);
+  bytes_memset(qxcst_rcodes, 0, sizeof qxcst_rcodes);
   CHECK(qxconn_open(&qxcst_s, 1) == 1);
   CHECK(qxconn_on_record(&qxcst_s, wired_span_of(b, n), &o, 1) == 1);
   CHECK(o.len == 0);
@@ -405,7 +410,24 @@ static void test_qxconn_stop_reset_after_full_out(void) {
   qxcst_count_resets(&qxcst_o);
   qxcst_o = obuf_of(qxcst_ob, sizeof qxcst_ob);
   CHECK(qxconn_tick(&qxcst_s, &qxcst_o, 3) == 1 && qxcst_o.len == 0);
-  CHECK(qxcst_each_reset_once(1) && qxcst_ls.code == 7);
+  CHECK(qxcst_each_reset_once(1, 7) && qxcst_ls.code == 7);
+}
+
+/* While its RESET_STREAM is owed, the stream takes no data and no FIN
+ * (RFC 9000 3.5: the answer ends the send part). */
+static void test_qxconn_send_refused_while_reset_owed(void) {
+  static u8          b[16];
+  stop_sending_frame ss = {1, 7};
+  wired_obuf         o  = obuf_of(b + 8, 0);
+  usz                n  = stop_sending_encode(b, 8, &ss);
+  qxcst_srv0();
+  CHECK(qxconn_open(&qxcst_s, 1) == 1);
+  CHECK(qxconn_on_record(&qxcst_s, wired_span_of(b, n), &o, 1) == 1);
+  CHECK(qxconn_writable(&qxcst_s, 1) == 0 && qxconn_credit(&qxcst_s, 1) == 0);
+  CHECK(qxcst_send(1, 3) == 0 && qxcst_o.len == 0);
+  qxcst_o = obuf_of(qxcst_ob, sizeof qxcst_ob);
+  CHECK(qxconn_send(&qxcst_s, 1, wired_span_of(0, 0), 1, &qxcst_o) == 0);
+  CHECK(qxcst_o.len == 0);
 }
 
 static void test_qxconn_never_reading_app_no_growth(void) {
@@ -618,6 +640,7 @@ void test_qxconn_stream(void) {
   test_qxconn_stop_sending_answers_reset();
   test_qxconn_stop_reset_retried_on_tick();
   test_qxconn_stop_reset_after_full_out();
+  test_qxconn_send_refused_while_reset_owed();
   test_qxconn_never_reading_app_no_growth();
   test_qxconn_late_stream_after_reset_ignored();
   test_qxconn_no_ack_frames_sent();

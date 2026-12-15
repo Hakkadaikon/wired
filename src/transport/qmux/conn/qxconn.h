@@ -199,16 +199,18 @@ i64 qxconn_open(qxconn* c, int bidi);
  * in records no larger than the peer's max_record_size (4.1, 5.2). No data
  * and no FIN writes nothing and returns 1.
  * All or nothing: returns 1 written, 0 refused (unknown or finished
- * stream, not open, no credit, out too small). A refusal for credit writes
+ * stream, a RESET_STREAM owed to the peer's STOP_SENDING, not open, no
+ * credit, out too small). A refusal for credit writes
  * one STREAM_DATA_BLOCKED / DATA_BLOCKED per limit value (RFC 9000 4.1). */
 int qxconn_send(qxconn* c, u64 sid, wired_span data, int fin, wired_obuf* out);
 
-/* 1 while sid can still send: known, not finished or reset, and the
- * connection open with our parameters sent. */
+/* 1 while sid can still send: known, not finished or reset, no
+ * RESET_STREAM owed to STOP_SENDING, and the connection open with our
+ * parameters sent. */
 int qxconn_writable(qxconn* c, u64 sid);
 
 /* Bytes qxconn_send takes on sid now: the smaller of the stream's and the
- * connection's send credit; 0 for an unknown or finished stream. */
+ * connection's send credit; 0 when qxconn_writable is 0. */
 u64 qxconn_credit(qxconn* c, u64 sid);
 
 /* Abandon sending on sid with RESET_STREAM (RFC 9000 19.4), or with

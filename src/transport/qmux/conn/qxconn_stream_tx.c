@@ -90,13 +90,19 @@ static int qxconn_credit_ok(const qxconn* c, const qxconn_strm* s, usz n) {
   return s->tx_off + n <= s->tx_max && c->tx_data + n <= c->tx_max_data;
 }
 
+/* The send path: qxconn_tx_ok, and no RESET_STREAM answering STOP_SENDING
+ * owed (RFC 9000 3.5: that answer ends the send part). */
+static int qxconn_send_ok(const qxconn* c, const qxconn_strm* s) {
+  return qxconn_tx_ok(c, s) && !s->stop_due;
+}
+
 int qxconn_writable(qxconn* c, u64 sid) {
-  return qxconn_tx_ok(c, qxconn_strm_find(c, sid));
+  return qxconn_send_ok(c, qxconn_strm_find(c, sid));
 }
 
 u64 qxconn_credit(qxconn* c, u64 sid) {
   qxconn_strm* s = qxconn_strm_find(c, sid);
-  if (!qxconn_tx_ok(c, s)) {
+  if (!qxconn_send_ok(c, s)) {
     return 0;
   }
   return u64_min(s->tx_max - s->tx_off, c->tx_max_data - c->tx_data);
@@ -124,7 +130,7 @@ static int qxconn_send_now(
 
 int qxconn_send(qxconn* c, u64 sid, wired_span data, int fin, wired_obuf* out) {
   qxconn_strm* s = qxconn_strm_find(c, sid);
-  if (!qxconn_tx_ok(c, s)) {
+  if (!qxconn_send_ok(c, s)) {
     return 0;
   }
   if (!qxconn_credit_ok(c, s, data.n)) {

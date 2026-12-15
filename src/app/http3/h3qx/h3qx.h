@@ -49,10 +49,11 @@
 #define H3QX_BODY_MAX 8192
 
 /** One buffered request stream (client bidi), decoded at FIN; then its
- * framed response while qxconn_send refuses it (h3qx_tick retries). */
+ * framed response, sent as the stream credit allows (h3qx_tick). */
 typedef struct {
   u64 sid;
   usz n;    /**< bytes buffered (request, then response) */
+  usz off;  /**< response bytes sent */
   u8  used; /**< slot taken */
   u8  over; /**< past H3QX_REQ_BUF: the rest dropped, 413 at FIN */
   u8  resp; /**< buf holds the response waiting to be sent */
@@ -113,7 +114,7 @@ int h3qx_on_stream(
  * Stream Cancellation (RFC 9204 4.4.2). Non-request sids are ignored. */
 void h3qx_abort(h3qx* h, qxconn* c, u64 sid, wired_obuf* out);
 
-/* Retry the responses qxconn_send refused (no credit or no room); call
+/* Send more of each unfinished response as credit and room allow; call
  * every step. */
 void h3qx_tick(h3qx* h, qxconn* c, wired_obuf* out);
 

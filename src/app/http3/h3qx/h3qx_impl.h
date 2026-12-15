@@ -37,8 +37,8 @@ int h3qx_ctrl_feed(h3qx* h, qxconn* c, wired_span d, wired_obuf* out);
 void h3qx_request(
     h3qx* h, qxconn* c, u64 sid, wired_span d, int fin, wired_obuf* out);
 
-/* Frame the response into r's slot and send it with FIN; kept for
- * h3qx_tick while refused. A build failure closes c with
+/* Frame the response into r's slot and send what the credit allows;
+ * h3qx_tick sends the rest. A build failure closes c with
  * H3_INTERNAL_ERROR (h3qx_resp.c). */
 void h3qx_respond(
     qxconn*     c,
