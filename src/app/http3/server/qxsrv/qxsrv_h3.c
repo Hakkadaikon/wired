@@ -134,8 +134,8 @@ int qxsrv_h3_wt_close(qxsrv_conn* c, u32 code, wired_span reason) {
   qxsrv_h3_slot* e = qxsrv_h3_of(c);
   wired_obuf     o;
   int            ok;
-  if (!e) {
-    return 0;
+  if (!e) { /* closing already freed the slot: 1, as qxsrv_close says */
+    return qxconn_state(&c->qx) >= QXCONN_ST_CLOSING;
   }
   o  = qxsrv_pt(c);
   ok = h3qx_wt_end(&e->h, &c->qx, code, reason, &o);

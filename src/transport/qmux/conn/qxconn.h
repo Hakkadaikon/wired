@@ -213,6 +213,11 @@ int qxconn_writable(qxconn* c, u64 sid);
  * connection's send credit; 0 when qxconn_writable is 0. */
 u64 qxconn_credit(qxconn* c, u64 sid);
 
+/* Bytes received on sid so far; inside on_stream they include the chunk
+ * being delivered, so that chunk began at offset 0 when this equals its
+ * length. 0 for an unknown stream. */
+u64 qxconn_rx_bytes(qxconn* c, u64 sid);
+
 /* Abandon sending on sid with RESET_STREAM (RFC 9000 19.4), or with
  * RESET_STREAM_AT when reliable_size > 0 and the peer advertised
  * reset_stream_at (draft-ietf-quic-reliable-stream-reset-11 4); its

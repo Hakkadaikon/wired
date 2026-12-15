@@ -96,3 +96,8 @@ void qxconn_rx_stream(qxconn_rx* r) {
     qxconn_data(r->c, s, &f, r->type);
   }
 }
+
+u64 qxconn_rx_bytes(qxconn* c, u64 sid) {
+  qxconn_strm* s = qxconn_strm_find(c, sid);
+  return s ? s->rx.highest : 0;
+}

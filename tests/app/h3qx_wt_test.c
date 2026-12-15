@@ -70,7 +70,6 @@ static struct {
   int               dgrams; /* wt_on_datagram calls */
   u8                dg[32];
   usz               dg_n;
-  u64               tx_at_cb; /* CONNECT stream bytes written at on_session */
 } h3qxw;
 
 static void h3qxw_take(u8* buf, usz cap, usz* n, wired_span d) {
@@ -99,13 +98,6 @@ static void h3qxw_hook(u64 sid, wired_span d, int fin) {
   }
 }
 
-/* The server's bytes written on CONNECT stream 0 so far. */
-static u64 h3qxw_srv_tx0(void) {
-  qxsrv_conn*  c = qxsrvt_slot(qxsrv_active());
-  qxconn_strm* s = c ? qxconn_strm_find(&c->qx, 0) : 0;
-  return s ? s->tx_off : 0;
-}
-
 static void h3qxw_dg_hook(wired_span d) {
   h3qxw_cl.dgrams++;
   h3qxw_cl.dg_n = (usz)u64_min(d.n, sizeof h3qxw_cl.dg);
@@ -122,7 +114,6 @@ static void h3qxw_session(
   bytes_memcpy(h3qxw.proto, protocol.p, h3qxw.proto_n);
   h3qxw.path_n = (usz)u64_min(path.n, sizeof h3qxw.path);
   bytes_memcpy(h3qxw.path, path.p, h3qxw.path_n);
-  h3qxw.tx_at_cb = h3qxw_srv_tx0();
 }
 
 static void h3qxw_reset(
@@ -690,6 +681,28 @@ static void test_h3qx_wt_body_chunk_not_hijacked(void) {
   h3qxw_end();
 }
 
+/* A request stream refused past H3QX_REQS (no slot) is not claimed by
+ * a later chunk that starts with "@A": only data at receive offset 0
+ * opens a WebTransport stream (-17 4.2). */
+static void test_h3qx_wt_rejected_request_chunk_not_claimed(void) {
+  static const u8 head[] = {0x01, 0x08, 0x00, 0x00, 0xd1, 0xd7,
+                            0xc1, 0x50, 0x01, 'a',  0x00, 0x03};
+  static const u8 body[] = {0x40, 0x41, 0x00};
+  qxsrv*          q      = h3qxw_session_up();
+  u64             sid    = 0;
+  CHECK(q != 0);
+  for (int i = 0; q && i <= H3QX_REQS; i++) { /* the last has no slot */
+    sid += 4;
+    CHECK(qxconn_open(&qxsrvt_cl.qx, 1) == (i64)sid);
+    CHECK(qxsrvt_cl_stream_send(sid, wired_span_of(head, sizeof head), 0));
+  }
+  qxsrvt_rounds(q, H3QXW_T0, TLSC_RX_CAP, 4);
+  CHECK(q && qxsrvt_cl_stream_send(sid, wired_span_of(body, sizeof body), 1));
+  qxsrvt_rounds(q, H3QXW_T0, TLSC_RX_CAP, 4);
+  CHECK(h3qxw.streams == 0);
+  h3qxw_end();
+}
+
 /* -17 3.1: a client whose transport parameters lack
  * max_datagram_frame_size gets 400 and no session, as srvrun_wt_peer_ok
  * refuses it on QUIC. */
@@ -771,16 +784,26 @@ static void test_h3qx_wt_unknown_protocol_501(void) {
   h3qxw_end();
 }
 
-/* The 200 is written before wt_on_session runs: the app never sees a
- * session whose answer could not be sent. */
+static int h3qxw_cl_closed(void) { return qxsrvt_cl.closed_at != 0; }
+
+/* The 200 is written before wt_on_session runs: with no credit on the
+ * CONNECT stream (the client's initial_max_stream_data_bidi_local 0) the
+ * 200 cannot go out, the connection closes with H3_INTERNAL_ERROR, and
+ * the app hears of no session, opened or closed. */
 static void test_h3qx_wt_200_before_session_cb(void) {
-  qxsrv* q = h3qxw_session_up();
+  static qxtp tp;
+  qxsrv*      q;
+  tp                                    = qxsrv_moqt_tp(&qxsrvt_id);
+  tp.initial_max_stream_data_bidi_local = 0;
+  qxsrvt_cl_tp                          = &tp;
+  q                                     = h3qxw_up();
   CHECK(q != 0);
-  CHECK(h3qxw.tx_at_cb > 0);
+  CHECK(q && h3qxw_connect_until(q, 1, h3qxw_cl_closed));
+  qxsrvt_rounds(q, H3QXW_T0, TLSC_RX_CAP, 4);
+  CHECK(qxsrvt_cl.code == H3_INTERNAL_ERROR);
+  CHECK(h3qxw.sessions == 0 && h3qxw.closes == 0);
   h3qxw_end();
 }
-
-static int h3qxw_cl_closed(void) { return qxsrvt_cl.closed_at != 0; }
 
 /* -17 6: wired_server_wt_close_session sends WT_CLOSE_SESSION (0x2843)
  * with the app's code and message in a DATA frame plus FIN on the
@@ -796,6 +819,8 @@ static void test_h3qx_wt_close_session_capsule(void) {
   CHECK(q != 0);
   if (q) {
     at = h3qxw_cl.resp_n;
+    CHECK(wired_server_wt_close_session(h3qxw.sess, 0x2a, h3qxw_s("bye")));
+    /* already closing: 1, as qxsrv_close answers on raw QMux */
     CHECK(wired_server_wt_close_session(h3qxw.sess, 0x2a, h3qxw_s("bye")));
   }
   CHECK(q && qxsrvt_until(q, H3QXW_T0, TLSC_RX_CAP, h3qxw_cl_closed));
@@ -850,6 +875,7 @@ void test_h3qx_wt(void) {
   test_h3qx_wt_server_stream_resets_reported();
   test_h3qx_wt_client_bidi_stop_then_reset();
   test_h3qx_wt_body_chunk_not_hijacked();
+  test_h3qx_wt_rejected_request_chunk_not_claimed();
   test_h3qx_wt_client_tp_without_dgram_rejected();
   test_h3qx_wt_resource_check_status();
   test_h3qx_wt_origin_refused_403();

@@ -727,6 +727,40 @@ static void test_h3qx_stop_drops_pending_response(void) {
   CHECK(!h3qxt_uh.reqs[0].used);
 }
 
+/* Records in o that start with STREAM_DATA_BLOCKED (RFC 9000 19.13). */
+static int h3qxt_sblk_count(const wired_obuf* o) {
+  usz off = 0;
+  int k   = 0;
+  while (off < o->len) {
+    u64 n  = 0;
+    usz at = off;
+    varint_take(wired_span_of(o->p, o->len), &at, &n);
+    off = at + (usz)n;
+    k += n && o->p[at] == FRAME_STREAM_DATA_BLOCKED;
+  }
+  return k;
+}
+
+/* RFC 9000 4.1: a response with no stream credit at all sends
+ * STREAM_DATA_BLOCKED once (no data), and goes out once credit comes. */
+static void test_h3qx_zero_window_sends_blocked(void) {
+  static h3qxt_acc got;
+  wired_obuf       o   = obuf_of(h3qxt_ub, sizeof h3qxt_ub);
+  int              fin = 0;
+  got                  = (h3qxt_acc){0};
+  h3qxt_unit(0);
+  h3qxt_unit_get(0, &o);
+  CHECK(h3qxt_sblk_count(&o) == 1 && !h3qxt_stream_in(&o, 0, &fin));
+  o = obuf_of(h3qxt_ub, sizeof h3qxt_ub);
+  h3qx_tick(&h3qxt_uh, &h3qxt_us, &o);
+  CHECK(h3qxt_sblk_count(&o) == 0 && !h3qxt_stream_in(&o, 0, &fin));
+  o = obuf_of(h3qxt_ub, sizeof h3qxt_ub);
+  h3qxt_unit_msd(4096, &o);
+  h3qx_tick(&h3qxt_uh, &h3qxt_us, &o);
+  h3qxt_take(&o, 0, &got);
+  CHECK(got.fin && got.n > 0 && !h3qxt_uh.reqs[0].used);
+}
+
 static int h3qxt_cl_stop(u64 sid) {
   wired_obuf o  = qxsrvt_cl_pt();
   int        ok = qxconn_stop(&qxsrvt_cl.qx, sid, H3_REQUEST_CANCELLED, &o);
@@ -814,6 +848,7 @@ void test_h3qx(void) {
   test_h3qx_request_after_stop_not_served();
   test_h3qx_two_requests_partly_full_ring();
   test_h3qx_stop_drops_pending_response();
+  test_h3qx_zero_window_sends_blocked();
   test_qxsrv_h3qx_stop_sending_request();
   test_qxsrv_h3qx_shutdown_h3_no_error();
 }

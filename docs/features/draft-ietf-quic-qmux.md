@@ -173,7 +173,7 @@ QMux は QUIC のフレームを TCP 上の TLS などの信頼性のあるバ�
 - [~] QMUX-069 (§6) サーバーは、ピアの接続、ストリーム、ストリーム数の上限を超えて送ってはならず、アプリケーションがデータを消費するにつれて MAX_DATA、MAX_STREAM_DATA、MAX_STREAMS を送らなければならない(RFC 9000 §4)。
   - evidence: `tests/transport/qxconn_stream_test.c` の `test_qxconn_send_refused_then_blocked_once`(上限を超える送信の拒否)、`test_qxconn_max_stream_data_after_delivery`(MAX_STREAM_DATA)、`test_qxconn_max_streams_after_close`(MAX_STREAMS)で確かめています。MAX_DATA は同じ半分の窓の規則で送りますが、専用のテストはありません。第三者の実装の記録でこの行を固定したテストはまだありません。
 - [~] QMUX-070 (§6) ピアの上限で送信が止まったとき、サーバーは DATA_BLOCKED、STREAM_DATA_BLOCKED、STREAMS_BLOCKED を送るべきである(RFC 9000 §4)。
-  - evidence: `tests/transport/qxconn_stream_test.c` の `test_qxconn_send_refused_then_blocked_once` で、STREAM_DATA_BLOCKED を上限の値ごとに 1 回だけ送ることを確かめています。DATA_BLOCKED は同じ規則で送ります。STREAMS_BLOCKED は送りません(qxconn_open は出力先を受け取りません)。第三者の実装の記録でこの行を固定したテストはまだありません。
+  - evidence: `tests/transport/qxconn_stream_test.c` の `test_qxconn_send_refused_then_blocked_once` で、STREAM_DATA_BLOCKED を上限の値ごとに 1 回だけ送ることを確かめています。`tests/app/h3qx_test.c` の `test_h3qx_zero_window_sends_blocked` で、クレジットが 0 のときの HTTP/3 の応答も STREAM_DATA_BLOCKED を 1 回だけ送り、クレジットが来てから応答を送り切ることを確かめています。DATA_BLOCKED は同じ規則で送ります。STREAMS_BLOCKED は送りません(qxconn_open は出力先を受け取りません)。第三者の実装の記録でこの行を固定したテストはまだありません。
 - [ ] QMUX-071 (§6) アプリケーションが受信した DATAGRAM をすぐに受け取れない場合、サーバーはそれを捨ててもよい。
 
 ## §7 接続の終了

@@ -16,12 +16,18 @@ static u8 h3qx_resp[H3QX_BODY_MAX + H3RESP_FIELD_SECTION_MAX + 16];
 _Static_assert(
     sizeof h3qx_resp <= H3QX_REQ_BUF, "a response fits its request slot");
 
+/* No credit: offer the whole rest, which qxconn refuses with its
+ * once-per-limit STREAM_DATA_BLOCKED / DATA_BLOCKED (RFC 9000 4.1). */
+static usz h3qx_push_len(usz credit, usz left) {
+  return credit ? credit : left;
+}
+
 /* Send as much of r's response as the credit allows, FIN with the last
  * piece; the rest waits in the slot for h3qx_tick (no credit, no room). A
  * stream no longer writable (reset, STOP_SENDING) drops it. */
 static void h3qx_push(qxconn* c, h3qx_req* r, wired_obuf* out) {
   usz left = r->n - r->off;
-  usz n    = (usz)u64_min(qxconn_credit(c, r->sid), left);
+  usz n    = h3qx_push_len((usz)u64_min(qxconn_credit(c, r->sid), left), left);
   if (!qxconn_writable(c, r->sid)) {
     r->used = 0;
     return;

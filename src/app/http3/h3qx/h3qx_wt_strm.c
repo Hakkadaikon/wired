@@ -49,33 +49,33 @@ static int h3qx_wt_signal(rawq_route_kind k) {
   return k == RAWQ_ROUTE_WT_BIDI || k == RAWQ_ROUTE_WT_UNI;
 }
 
-/* A stream HTTP/3 already holds (a request or a peer uni stream): its
- * later bytes are never classified again, so a body chunk that starts
- * like a signal stays HTTP/3. */
-static int h3qx_wt_h3_holds(h3qx* h, u64 sid) {
-  return h3qx_req_find(h, sid) || h3qx_uni_find(h, sid);
+/* Only a stream's first bytes (receive offset 0) are classified: a later
+ * chunk that starts like a signal stays HTTP/3, whether its request holds
+ * a slot or was refused one. */
+static int h3qx_wt_first(qxconn* c, u64 sid, wired_span d) {
+  return qxconn_rx_bytes(c, sid) == d.n;
 }
 
-static int h3qx_wt_opens(h3qx* h, u64 sid, wired_span d) {
-  return !h3qx_wt_h3_holds(h, sid) && h3qx_wt_signal(rawq_route(0, sid, d));
+static int h3qx_wt_opens(qxconn* c, u64 sid, wired_span d) {
+  return h3qx_wt_first(c, sid, d) && h3qx_wt_signal(rawq_route(0, sid, d));
 }
 
 /* d opens a WebTransport stream (rawq_route, -17 4.2/4.3): its signal
  * header's length, else 0. shortcut: the session id is not checked (one
  * session per connection), and a header split across records is not
  * recognized; check both when sessions multiply. */
-static usz h3qx_wt_sig(h3qx* h, u64 sid, wired_span d) {
-  return h3qx_wt_opens(h, sid, d) ? h3qx_wt_head(d) : 0;
+static usz h3qx_wt_sig(qxconn* c, u64 sid, wired_span d) {
+  return h3qx_wt_opens(c, sid, d) ? h3qx_wt_head(d) : 0;
 }
 
 /* sid's slot; a new stream claims one, its header cut off *d. */
-static h3qx_wt_strm* h3qx_wt_at(h3qx* h, u64 sid, wired_span* d) {
+static h3qx_wt_strm* h3qx_wt_at(h3qx* h, qxconn* c, u64 sid, wired_span* d) {
   h3qx_wt_strm* s = h3qx_wt_find(h, sid);
   usz           n;
   if (s) {
     return s;
   }
-  n  = h3qx_wt_sig(h, sid, *d);
+  n  = h3qx_wt_sig(c, sid, *d);
   *d = wired_span_of(d->p + n, d->n - n);
   return n ? h3qx_wt_claim(h, sid) : 0;
 }
@@ -87,8 +87,8 @@ static void h3qx_wt_tell(h3qx* h, u64 sid, wired_span d, int fin) {
   }
 }
 
-static int h3qx_wt_route(h3qx* h, u64 sid, wired_span d, int fin) {
-  h3qx_wt_strm* s = h3qx_wt_at(h, sid, &d);
+static int h3qx_wt_route(h3qx* h, qxconn* c, u64 sid, wired_span d, int fin) {
+  h3qx_wt_strm* s = h3qx_wt_at(h, c, sid, &d);
   if (!s) {
     return 0;
   }
@@ -99,12 +99,12 @@ static int h3qx_wt_route(h3qx* h, u64 sid, wired_span d, int fin) {
 
 /* -17 4.3: HTTP/3 never opens a server bidi stream, so every byte on one
  * is the session's (the reply side of wired_server_wt_open_bidi*). */
-static int h3qx_wt_flow(h3qx* h, u64 sid, wired_span d, int fin) {
+static int h3qx_wt_flow(h3qx* h, qxconn* c, u64 sid, wired_span d, int fin) {
   if ((sid & 3) == 1) {
     h3qx_wt_tell(h, sid, d, fin);
     return 1;
   }
-  return h3qx_wt_route(h, sid, d, fin);
+  return h3qx_wt_route(h, c, sid, d, fin);
 }
 
 /* -17 6: ending the CONNECT stream ends the session; with one session
@@ -132,7 +132,7 @@ int h3qx_wt_stream(
     h3qx_wt_connect_data(c, fin, out);
     return 1;
   }
-  return h3qx_wt_flow(h, sid, d, fin);
+  return h3qx_wt_flow(h, c, sid, d, fin);
 }
 
 /* RESET_STREAM / STOP_SENDING codes in the WebTransport range map back
