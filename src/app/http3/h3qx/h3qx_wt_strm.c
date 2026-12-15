@@ -178,14 +178,16 @@ static int h3qx_wt_reset_strm(h3qx* h, u64 sid, u64 code, int stop) {
   return 1;
 }
 
+/* The CONNECT stream reset or stopped ends the session, held 200 or
+ * live (as h3qx_wt_stream treats its FIN). */
 int h3qx_wt_reset(
     h3qx* h, qxconn* c, u64 sid, u64 code, int stop, wired_obuf* out) {
-  if (!h3qx_wt_live(h)) {
-    return 0;
-  }
-  if (sid == h->wt_sid) {
+  if (h3qx_wt_is_connect_sid(h, sid)) {
     h3qx_wt_connect_data(c, 1, out);
     return 1;
+  }
+  if (!h3qx_wt_live(h)) {
+    return 0;
   }
   return h3qx_wt_reset_strm(h, sid, code, stop);
 }

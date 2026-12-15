@@ -836,10 +836,22 @@ static void test_h3qx_wt_200_waits_for_credit(void) {
   h3qxw_end();
 }
 
-/* -17 6: the client ending the CONNECT stream while its 200 waits for
- * credit closes the connection (H3_NO_ERROR), and the app hears of no
- * session, opened or closed. */
-static void test_h3qx_wt_fin_while_200_held(void) {
+/* How the client ends the CONNECT stream: FIN, RESET_STREAM or
+ * STOP_SENDING (RFC 9000 3.1-3.3). */
+static int h3qxw_cl_end_connect(int how) {
+  if (how == 1) {
+    return h3qxw_cl_reset(0, H3_REQUEST_CANCELLED, 0);
+  }
+  if (how == 2) {
+    return h3qxw_cl_stop(0, H3_REQUEST_CANCELLED);
+  }
+  return qxsrvt_cl_stream_send(0, wired_span_of(0, 0), 1);
+}
+
+/* -17 6: the client ending the CONNECT stream (how) while its 200 waits
+ * for credit closes the connection (H3_NO_ERROR), and the app hears of
+ * no session, opened or closed. */
+static void h3qxw_end_held(int how) {
   static qxtp tp;
   qxsrv*      q;
   tp                                    = qxsrv_moqt_tp(&qxsrvt_id);
@@ -849,11 +861,31 @@ static void test_h3qx_wt_fin_while_200_held(void) {
   CHECK(q != 0);
   CHECK(q && h3qxw_cl_settings(1) && h3qxw_cl_connect("\"moqt-22\""));
   qxsrvt_rounds(q, H3QXW_T0, TLSC_RX_CAP, 8);
-  CHECK(q && qxsrvt_cl_stream_send(0, wired_span_of(0, 0), 1));
+  CHECK(q && h3qxw_cl_end_connect(how));
   CHECK(q && qxsrvt_until(q, H3QXW_T0, TLSC_RX_CAP, h3qxw_cl_closed));
   qxsrvt_rounds(q, H3QXW_T0, TLSC_RX_CAP, 4);
   CHECK(qxsrvt_cl.code == 0x100);
   CHECK(h3qxw.sessions == 0 && h3qxw.closes == 0);
+  h3qxw_end();
+}
+
+static void test_h3qx_wt_fin_while_200_held(void) { h3qxw_end_held(0); }
+
+static void test_h3qx_wt_reset_while_200_held(void) { h3qxw_end_held(1); }
+
+static void test_h3qx_wt_stop_while_200_held(void) { h3qxw_end_held(2); }
+
+/* -17 6: on a live session the client resetting the CONNECT stream ends
+ * it: the connection closes with H3_NO_ERROR and wt_on_session_close
+ * fires once. */
+static void test_h3qx_wt_connect_reset_ends_session(void) {
+  qxsrv* q = h3qxw_session_up();
+  CHECK(q != 0);
+  CHECK(q && h3qxw_cl_reset(0, H3_REQUEST_CANCELLED, 0));
+  CHECK(q && qxsrvt_until(q, H3QXW_T0, TLSC_RX_CAP, h3qxw_cl_closed));
+  qxsrvt_rounds(q, H3QXW_T0, TLSC_RX_CAP, 4);
+  CHECK(qxsrvt_cl.code == 0x100);
+  CHECK(h3qxw.sessions == 1 && h3qxw.closes == 1);
   h3qxw_end();
 }
 
@@ -1012,6 +1044,9 @@ void test_h3qx_wt(void) {
   test_h3qx_wt_200_before_session_cb();
   test_h3qx_wt_200_waits_for_credit();
   test_h3qx_wt_fin_while_200_held();
+  test_h3qx_wt_reset_while_200_held();
+  test_h3qx_wt_stop_while_200_held();
+  test_h3qx_wt_connect_reset_ends_session();
   test_h3qx_wt_close_session_capsule();
   test_h3qx_wt_session_close_once();
   test_h3qx_wt_datagram_in();
