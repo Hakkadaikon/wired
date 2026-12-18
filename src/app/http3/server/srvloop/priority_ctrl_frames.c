@@ -12,7 +12,6 @@ static void ctrl_h3_datagram_set(wired_srvloop* l, u64 id, u64 v);
 static void ctrl_qpack_cap_set(wired_srvloop* l, u64 id, u64 v);
 static void ctrl_settings_walk(wired_srvloop* l, wired_span p);
 static void ctrl_on_settings(wired_srvloop* l, const h3_frame* f);
-static int  ctrl_one_varint(const h3_frame* f, u64* v);
 static int  ctrl_take_id(wired_srvloop* l, const h3_frame* f, u64* v);
 static void ctrl_on_goaway(wired_srvloop* l, const h3_frame* f);
 static void ctrl_on_cancel_push(wired_srvloop* l, const h3_frame* f);
@@ -91,16 +90,10 @@ static void ctrl_on_settings(wired_srvloop* l, const h3_frame* f) {
   l->h3peer.wt_draft = wtver_select(l->h3peer.wt_seen);
 }
 
-/* 1 iff f's payload is exactly one varint (RFC 9114 7.2.3/7.2.6/7.2.7). */
-static int ctrl_one_varint(const h3_frame* f, u64* v) {
-  wired_span p   = wired_span_of(f->payload, (usz)f->payload_len);
-  usz        off = 0;
-  return varint_take(p, &off, v) && off == p.n;
-}
-
 /* RFC 9114 7.1: any other payload is an H3_FRAME_ERROR. */
 static int ctrl_take_id(wired_srvloop* l, const h3_frame* f, u64* v) {
-  int ok = ctrl_one_varint(f, v);
+  int ok =
+      h3_frame_one_varint(wired_span_of(f->payload, (usz)f->payload_len), v);
   srvloop_ctrl_check(l, ok, H3_FRAME_ERROR);
   return ok;
 }

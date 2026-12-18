@@ -101,6 +101,10 @@ typedef struct {
 usz h3_frame_put(wired_obuf* out, u64 type, wired_span payload);
 usz h3_frame_get(wired_span buf, h3_frame* f);
 
+/* 1 iff payload p is exactly one varint, stored in *v (RFC 9114 7.1 for
+ * CANCEL_PUSH 7.2.3, GOAWAY 7.2.6, MAX_PUSH_ID 7.2.7). */
+int h3_frame_one_varint(wired_span p, u64* v);
+
 /* GOAWAY: a single-varint payload carrying a Stream ID or Push ID. */
 usz h3_goaway_put(u8* buf, usz cap, u64 id);
 usz h3_goaway_get(const u8* buf, usz n, u64* id);

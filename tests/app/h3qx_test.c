@@ -282,6 +282,28 @@ static void test_h3qx_cut_settings_frame_error(void) {
   h3qxt_bad_settings(cut, sizeof cut, H3_FRAME_ERROR);
 }
 
+/* RFC 9114 7.1, 7.2.3/7.2.6/7.2.7: after SETTINGS, a GOAWAY, MAX_PUSH_ID
+ * or CANCEL_PUSH payload that is not exactly one varint is H3_FRAME_ERROR
+ * (0x106): one varint short of its length (0x00 in 2 bytes), a varint
+ * overrunning it (0x40 opens a 2-byte varint in 1), or longer than any
+ * varint (9 bytes). */
+static void test_h3qx_ctrl_varint_frame_error(void) {
+  static const u8 goaway_short[] = {0x00, 0x04, 0x00, 0x07, 0x02, 0x00, 0x00};
+  static const u8 maxpush_over[] = {0x00, 0x04, 0x00, 0x0d, 0x01, 0x40};
+  static const u8 cancel_long[]  = {0x00, 0x04, 0x00, 0x03, 0x09, 0, 0,
+                                    0,    0,    0,    0,    0,    0, 0};
+  h3qxt_bad_settings(goaway_short, sizeof goaway_short, H3_FRAME_ERROR);
+  h3qxt_bad_settings(maxpush_over, sizeof maxpush_over, H3_FRAME_ERROR);
+  h3qxt_bad_settings(cancel_long, sizeof cancel_long, H3_FRAME_ERROR);
+}
+
+/* RFC 9114 7.2.3: h3qx never sends PUSH_PROMISE, so a well-formed
+ * CANCEL_PUSH (push ID 0) names an unpromised push: H3_ID_ERROR (0x108). */
+static void test_h3qx_cancel_push_id_error(void) {
+  static const u8 cancel[] = {0x00, 0x04, 0x00, 0x03, 0x01, 0x00};
+  h3qxt_bad_settings(cancel, sizeof cancel, H3_ID_ERROR);
+}
+
 /* RFC 9114 6.2.1: a first frame that is not SETTINGS is
  * H3_MISSING_SETTINGS even when it is larger than H3QX_CTRL_BUF (here a
  * 600-byte GOAWAY, varint 0x42 0x58, in one chunk). */
@@ -905,6 +927,8 @@ void test_h3qx(void) {
   test_h3qx_data_frame_on_control_closes();
   test_h3qx_second_settings_on_control_closes();
   test_h3qx_goaway_after_settings_ignored();
+  test_h3qx_ctrl_varint_frame_error();
+  test_h3qx_cancel_push_id_error();
   test_h3qx_second_control_stream_closes();
   test_h3qx_abort_sends_stream_cancellation();
   test_h3qx_request_at_buffer_boundary_flags_413();

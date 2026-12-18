@@ -95,6 +95,11 @@ static usz get_one(wired_span buf, u64 want_type, u64* v) {
   return r.off;
 }
 
+int h3_frame_one_varint(wired_span p, u64* v) {
+  usz off = 0;
+  return varint_take(p, &off, v) && off == p.n;
+}
+
 usz h3_goaway_put(u8* buf, usz cap, u64 id) {
   wired_obuf ob = obuf_of(buf, cap);
   return put_one(&ob, H3_FRAME_GOAWAY, id);

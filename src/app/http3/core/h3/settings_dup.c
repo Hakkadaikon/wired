@@ -28,9 +28,9 @@ int h3_settings_mark(h3_settings_seen* s, u64 id) {
   return 1;
 }
 
-static int h3_settings_pair_ok(h3_settings_seen* seen, u64 id, u64 v) {
+static int h3_settings_pair_ok(h3_settings_seen* ids, u64 id, u64 v) {
   return h3_setting_allowed(id) && h3_setting_h3_datagram_value_ok(id, v) &&
-         h3_settings_mark(seen, id);
+         h3_settings_mark(ids, id);
 }
 
 /* One whole pair; *off moves only past a complete one, so a payload cut
@@ -50,14 +50,14 @@ static u64 h3_settings_end(int ok, usz off, usz n) {
 }
 
 u64 h3_settings_verdict(wired_span p) {
-  h3_settings_seen seen;
+  h3_settings_seen ids;
   usz              off = 0;
   u64              id  = 0;
   u64              v   = 0;
   int              ok  = 1;
-  h3_settings_seen_init(&seen);
+  h3_settings_seen_init(&ids);
   while (ok && h3_settings_take(p, &off, &id, &v)) {
-    ok = h3_settings_pair_ok(&seen, id, v);
+    ok = h3_settings_pair_ok(&ids, id, v);
   }
   return h3_settings_end(ok, off, p.n);
 }

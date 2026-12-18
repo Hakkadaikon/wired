@@ -5,9 +5,10 @@
 
 /* HTTP/3 over QMux: the control stream after SETTINGS. Every later
  * frame we receive is ignored (RFC 9114 7.2.6-7.2.8), so only frame
- * heads are buffered and parsed; a payload of any length -- a reserved
- * (grease) or extension frame larger than H3QX_CTRL_BUF included -- is
- * skipped unbuffered via a byte counter (h->ctrl_skip). */
+ * heads (and a one-varint id frame's payload) are buffered and parsed; a
+ * payload of any length -- a reserved (grease) or extension frame larger than
+ * H3QX_CTRL_BUF included -- is skipped unbuffered via a byte counter
+ * (h->ctrl_skip). */
 
 /* RFC 9114 7.2: may this frame follow SETTINGS on the control stream?
  * DATA/HEADERS (7.2.1/7.2.2) may not; a 2nd SETTINGS (7.2.4) may not
@@ -39,22 +40,88 @@ static void h3qx_ctrl_eat(h3qx* h) {
   h->ctrl_skip -= k;
 }
 
-/* Parse frame heads off the buffer front; after the pump the buffer
- * holds at most one incomplete head. Returns 0 once closed. */
-static int h3qx_ctrl_pump(h3qx* h, qxconn* c, wired_obuf* out) {
+static int h3qx_ctrl_close(qxconn* c, u64 code, wired_obuf* out) {
+  qxconn_close(c, code, h3qx_none(), out);
+  return 0;
+}
+
+/* RFC 9114 7.2.3/7.2.6/7.2.7: CANCEL_PUSH, GOAWAY and MAX_PUSH_ID carry
+ * exactly one varint, so their payload is buffered and checked. */
+static int h3qx_ctrl_id_frame(u64 type) {
+  return type == H3_FRAME_CANCEL_PUSH || type == H3_FRAME_GOAWAY ||
+         type == H3_FRAME_MAX_PUSH_ID;
+}
+
+/* The pump steps: closed, waiting for more bytes, one frame consumed. */
+enum { H3QX_CTRL_CLOSED, H3QX_CTRL_WAIT, H3QX_CTRL_NEXT };
+
+/* RFC 9114 7.1: a payload other than one varint is H3_FRAME_ERROR;
+ * 7.2.3: h3qx never sends PUSH_PROMISE, so every CANCEL_PUSH names an
+ * unpromised push ID, H3_ID_ERROR. 0 when the frame is acceptable. */
+static u64 h3qx_ctrl_id_code(u64 type, wired_span p) {
+  u64 v;
+  if (!h3_frame_one_varint(p, &v)) {
+    return H3_FRAME_ERROR;
+  }
+  return H3_ID_ERROR * (u64)(type == H3_FRAME_CANCEL_PUSH);
+}
+
+static int h3qx_ctrl_id_whole(
+    h3qx* h, qxconn* c, u64 type, usz hd, usz len, wired_obuf* out) {
+  u64 e;
+  if (h->ctrl_n < hd + len) {
+    return H3QX_CTRL_WAIT;
+  }
+  e = h3qx_ctrl_id_code(type, wired_span_of(h->ctrl + hd, len));
+  if (e) {
+    return h3qx_ctrl_close(c, e, out);
+  }
+  h3qx_ctrl_drop(h, hd + len);
+  return H3QX_CTRL_NEXT;
+}
+
+/* A varint is at most 8 bytes, so a longer payload fails unbuffered. */
+static int h3qx_ctrl_id(
+    h3qx* h, qxconn* c, u64 type, usz hd, u64 len, wired_obuf* out) {
+  if (len > 8) {
+    return h3qx_ctrl_close(c, H3_FRAME_ERROR, out);
+  }
+  return h3qx_ctrl_id_whole(h, c, type, hd, (usz)len, out);
+}
+
+static int h3qx_ctrl_body(
+    h3qx* h, qxconn* c, u64 type, usz hd, u64 len, wired_obuf* out) {
+  if (h3qx_ctrl_id_frame(type)) {
+    return h3qx_ctrl_id(h, c, type, hd, len, out);
+  }
+  h3qx_ctrl_drop(h, hd);
+  h->ctrl_skip = len;
+  h3qx_ctrl_eat(h);
+  return H3QX_CTRL_NEXT;
+}
+
+/* One frame off the buffer front. */
+static int h3qx_ctrl_step(h3qx* h, qxconn* c, wired_obuf* out) {
   u64 type;
   u64 len;
-  usz hd;
-  while ((hd = h3qx_ctrl_head(h, &type, &len)) != 0) {
-    if (!h3qx_ctrl_frame_ok(h, type)) {
-      qxconn_close(c, H3_FRAME_UNEXPECTED, h3qx_none(), out);
-      return 0;
-    }
-    h3qx_ctrl_drop(h, hd);
-    h->ctrl_skip = len;
-    h3qx_ctrl_eat(h);
+  usz hd = h3qx_ctrl_head(h, &type, &len);
+  if (!hd) {
+    return H3QX_CTRL_WAIT;
   }
-  return 1;
+  if (!h3qx_ctrl_frame_ok(h, type)) {
+    return h3qx_ctrl_close(c, H3_FRAME_UNEXPECTED, out);
+  }
+  return h3qx_ctrl_body(h, c, type, hd, len, out);
+}
+
+/* Parse frames off the buffer front; after the pump the buffer holds at
+ * most one incomplete head plus an id frame's payload. Returns 0 once
+ * closed. */
+static int h3qx_ctrl_pump(h3qx* h, qxconn* c, wired_obuf* out) {
+  int r;
+  while ((r = h3qx_ctrl_step(h, c, out)) == H3QX_CTRL_NEXT) {
+  }
+  return r;
 }
 
 /* Incoming bytes of the payload being skipped: discarded unbuffered. */
@@ -79,8 +146,8 @@ static int h3qx_ctrl_feed_more(
   return 1;
 }
 
-/* The pump leaves under a head's worth buffered, so a record's bytes
- * always drain. */
+/* The pump leaves under a head and a varint buffered, so a record's
+ * bytes always drain. */
 int h3qx_ctrl_feed(h3qx* h, qxconn* c, wired_span d, wired_obuf* out) {
   return h3qx_ctrl_pump(h, c, out) && h3qx_ctrl_feed_more(h, c, d, out);
 }
