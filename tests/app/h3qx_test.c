@@ -252,6 +252,36 @@ static void test_h3qx_missing_settings_closes(void) {
   h3qxt_end();
 }
 
+/* RFC 9114 7.2.4: a SETTINGS frame repeating an identifier (0x06 twice)
+ * is H3_SETTINGS_ERROR (0x109); 7.2.4.1: so is an HTTP/2 identifier
+ * (0x02..0x05, here 0x02 and 0x05). */
+static void h3qxt_bad_settings(const u8* ctrl, usz n, u64 code) {
+  qxsrv* q = h3qxt_up(0);
+  CHECK(q != 0);
+  CHECK(q && qxconn_open(&qxsrvt_cl.qx, 0) == 2);
+  CHECK(q && qxsrvt_cl_stream_send(2, wired_span_of(ctrl, n), 0));
+  CHECK(q && qxsrvt_until(q, H3QXT_T0, TLSC_RX_CAP, h3qxt_closed));
+  CHECK(qxsrvt_cl.code == code);
+  h3qxt_end();
+}
+
+static void test_h3qx_bad_settings_closes(void) {
+  static const u8 dup[] = {0x00, 0x04, 0x04, 0x06, 0x01, 0x06, 0x01};
+  static const u8 h2a[] = {0x00, 0x04, 0x02, 0x02, 0x00};
+  static const u8 h2b[] = {0x00, 0x04, 0x02, 0x05, 0x00};
+  h3qxt_bad_settings(dup, sizeof dup, H3_SETTINGS_ERROR);
+  h3qxt_bad_settings(h2a, sizeof h2a, H3_SETTINGS_ERROR);
+  h3qxt_bad_settings(h2b, sizeof h2b, H3_SETTINGS_ERROR);
+}
+
+/* RFC 9114 7.1: a SETTINGS payload ending inside a setting (id 0x06, then
+ * 0x40, the first byte of a 2-byte value varint) is H3_FRAME_ERROR
+ * (0x106). */
+static void test_h3qx_cut_settings_frame_error(void) {
+  static const u8 cut[] = {0x00, 0x04, 0x02, 0x06, 0x40};
+  h3qxt_bad_settings(cut, sizeof cut, H3_FRAME_ERROR);
+}
+
 /* RFC 9114 6.2.1: a first frame that is not SETTINGS is
  * H3_MISSING_SETTINGS even when it is larger than H3QX_CTRL_BUF (here a
  * 600-byte GOAWAY, varint 0x42 0x58, in one chunk). */
@@ -881,6 +911,8 @@ void test_h3qx(void) {
   test_h3qx_uni_streams_out_of_sid_order_classified();
   test_h3qx_large_grease_frame_on_control_skipped();
   test_h3qx_big_first_frame_missing_settings();
+  test_h3qx_bad_settings_closes();
+  test_h3qx_cut_settings_frame_error();
   test_qxsrv_h3_pool_full_rejects();
   test_h3qx_grease_frame_at_buffer_boundary_skipped();
   test_h3qx_grease_uni_before_critical_streams();

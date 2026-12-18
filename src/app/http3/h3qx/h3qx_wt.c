@@ -23,7 +23,7 @@ static void h3qx_wt_setting(h3qx* h, u64 id, u64 v) {
 }
 
 /* RFC 9297 2.1.1: latch the peer's SETTINGS_H3_DATAGRAM (the payload was
- * validated by h3conn_peer_settings_ok). */
+ * checked by h3_settings_verdict). */
 void h3qx_wt_settings(h3qx* h, wired_span p) {
   usz off = 0;
   u64 id  = 0;

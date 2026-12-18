@@ -1,3 +1,4 @@
+#include "app/http3/core/h3/settings_dup.h"
 #include "app/http3/core/h3/stream_type.h"
 #include "app/http3/h3qx/h3qx_impl.h"
 #include "common/bytes/util/num.h"
@@ -31,24 +32,43 @@ static int h3qx_ctrl_missing(h3qx* h, qxconn* c, int fin, wired_obuf* out) {
   return miss;
 }
 
-/* Consume the validated stream type + first SETTINGS frame and latch
- * settings_done (h3_settings_first, RFC 9114 7.2.4). */
-static void h3qx_ctrl_accept(h3qx* h) {
-  u64      type;
-  usz      tused;
-  usz      fused;
-  h3_frame f;
+/* Consume the stream type + first SETTINGS frame and latch settings_done
+ * (h3_settings_first, RFC 9114 7.2.4); a bad setting closes with
+ * H3_SETTINGS_ERROR (7.2.4, 7.2.4.1), a payload ending inside a setting
+ * with H3_FRAME_ERROR (7.1). Returns 1 when accepted. */
+static int h3qx_ctrl_accept(h3qx* h, qxconn* c, wired_obuf* out) {
+  u64        type;
+  usz        tused;
+  usz        fused;
+  h3_frame   f;
+  wired_span p;
+  u64        e;
   h3_stream_type_parse(wired_span_of(h->ctrl, h->ctrl_n), &type, &tused);
   fused = h3_frame_get(wired_span_of(h->ctrl + tused, h->ctrl_n - tused), &f);
+  p     = wired_span_of(f.payload, (usz)f.payload_len);
+  e     = h3_settings_verdict(p);
+  if (e) {
+    qxconn_close(c, e, h3qx_none(), out);
+    return 0;
+  }
+  h3qx_wt_settings(h, p);
   h3_settings_first(&h->ctrl_seq, f.type);
-  h3qx_wt_settings(h, wired_span_of(f.payload, (usz)f.payload_len));
   h3qx_ctrl_drop(h, tused + fused);
+  return 1;
 }
 
 /* RFC 9114 6.2.1: the control stream never ends. */
 static void h3qx_ctrl_fin(qxconn* c, int fin, wired_obuf* out) {
   if (fin) {
     qxconn_close(c, H3_CLOSED_CRITICAL_STREAM, h3qx_none(), out);
+  }
+}
+
+/* Frames after SETTINGS, then the end-of-stream check. */
+static void h3qx_ctrl_rest(
+    h3qx* h, qxconn* c, wired_span d, int fin, wired_obuf* out) {
+  if (h3qx_ctrl_feed(h, c, d, out)) {
+    h3qx_ctrl_fin(c, fin, out);
   }
 }
 
@@ -71,9 +91,8 @@ static void h3qx_ctrl_start(
     h3qx_ctrl_nosettings(h, c, d, fin, out);
     return;
   }
-  h3qx_ctrl_accept(h);
-  if (h3qx_ctrl_feed(h, c, d, out)) {
-    h3qx_ctrl_fin(c, fin, out);
+  if (h3qx_ctrl_accept(h, c, out)) {
+    h3qx_ctrl_rest(h, c, d, fin, out);
   }
 }
 
@@ -83,9 +102,7 @@ void h3qx_ctrl_data(
     h3qx_ctrl_start(h, c, d, fin, out);
     return;
   }
-  if (h3qx_ctrl_feed(h, c, d, out)) {
-    h3qx_ctrl_fin(c, fin, out);
-  }
+  h3qx_ctrl_rest(h, c, d, fin, out);
 }
 
 void h3qx_ctrl_new(

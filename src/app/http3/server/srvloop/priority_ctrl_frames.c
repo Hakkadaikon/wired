@@ -10,8 +10,7 @@ static void ctrl_wt_seen_set(wired_srvloop* l, u64 id);
 static void ctrl_field_section_set(wired_srvloop* l, u64 id, u64 v);
 static void ctrl_h3_datagram_set(wired_srvloop* l, u64 id, u64 v);
 static void ctrl_qpack_cap_set(wired_srvloop* l, u64 id, u64 v);
-static int  ctrl_setting_ok(h3_settings_seen* seen, u64 id, u64 v);
-static usz  ctrl_settings_walk(wired_srvloop* l, wired_span p);
+static void ctrl_settings_walk(wired_srvloop* l, wired_span p);
 static void ctrl_on_settings(wired_srvloop* l, const h3_frame* f);
 static int  ctrl_one_varint(const h3_frame* f, u64* v);
 static int  ctrl_take_id(wired_srvloop* l, const h3_frame* f, u64* v);
@@ -65,40 +64,30 @@ static void ctrl_qpack_cap_set(wired_srvloop* l, u64 id, u64 v) {
   }
 }
 
-/* RFC 9114 7.2.4.1 (HTTP/2-reserved ids), 7.2.4 (a repeated id), RFC 9297
- * 2.1.1 (SETTINGS_H3_DATAGRAM > 1): 0 if the pair is an H3_SETTINGS_ERROR. */
-static int ctrl_setting_ok(h3_settings_seen* seen, u64 id, u64 v) {
-  return h3_setting_allowed(id) && h3_setting_h3_datagram_value_ok(id, v) &&
-         h3_settings_mark(seen, id);
-}
-
-/* Walk p's (Identifier, Value) pairs, checking each and latching the
- * WebTransport initial limits, the field-section limit,
- * SETTINGS_H3_DATAGRAM and the QPACK table capacity; returns the bytes
- * the complete pairs took. */
-static usz ctrl_settings_walk(wired_srvloop* l, wired_span p) {
-  h3_settings_seen seen;
-  usz              off = 0, done = 0;
-  u64              id, v;
-  h3_settings_seen_init(&seen);
+/* Walk p's (Identifier, Value) pairs, latching the WebTransport initial
+ * limits, the field-section limit, SETTINGS_H3_DATAGRAM and the QPACK
+ * table capacity (h3_settings_verdict checked them). */
+static void ctrl_settings_walk(wired_srvloop* l, wired_span p) {
+  usz off = 0;
+  u64 id, v;
   while (varint_take(p, &off, &id) && varint_take(p, &off, &v)) {
-    srvloop_ctrl_check(l, ctrl_setting_ok(&seen, id, v), H3_SETTINGS_ERROR);
     ctrl_wt_initial_set(l, id, v);
     ctrl_wt_seen_set(l, id);
     ctrl_field_section_set(l, id, v);
     ctrl_h3_datagram_set(l, id, v);
     ctrl_qpack_cap_set(l, id, v);
-    done = off;
   }
-  return done;
 }
 
-/* RFC 9114 7.1: a payload ending inside a pair is an H3_FRAME_ERROR. Then
- * latch the WebTransport draft the ids select (draft-ietf-webtrans-http3-17
+/* A bad pair is an H3_SETTINGS_ERROR, a payload ending inside a pair an
+ * H3_FRAME_ERROR (RFC 9114 7.1, 7.2.4; h3_settings_verdict). Then latch
+ * the WebTransport draft the ids select (draft-ietf-webtrans-http3-17
  * 7.1). */
 static void ctrl_on_settings(wired_srvloop* l, const h3_frame* f) {
   wired_span p = wired_span_of(f->payload, (usz)f->payload_len);
-  srvloop_ctrl_check(l, ctrl_settings_walk(l, p) == p.n, H3_FRAME_ERROR);
+  u64        e = h3_settings_verdict(p);
+  srvloop_ctrl_check(l, e == 0, (u16)e);
+  ctrl_settings_walk(l, p);
   l->h3peer.wt_draft = wtver_select(l->h3peer.wt_seen);
 }
 

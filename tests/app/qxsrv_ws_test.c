@@ -646,6 +646,7 @@ static void test_qxsrv_ws_no_data_after_close(void) {
   CHECK(
       wired_server_wt_stream_send(
           qxwst.sess, (u64)qxwst_late_sid, wired_span_of(bye, 1), 0) < 0);
+  /* backstop: cannot fail on its own while the API gate above refuses */
   CHECK(qxwst.after_close == 0);
   qxsrvt_cfg.wt_on_session_close = 0;
   qxwst_end();

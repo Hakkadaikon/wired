@@ -336,6 +336,23 @@ static void test_qxconn_rsa_reserves_conn_credit(void) {
   CHECK(qxcxt_s.rx_data == 499);
 }
 
+/* A repeated RESET_STREAM_AT (same Final Size, same Reliable Size) on a
+ * waiting stream takes no more connection credit (RFC 9000 4.5). Both
+ * frames ride one record, so no MAX_DATA raise comes between them: a
+ * second charge of 501 would pass the 1000-byte window. */
+static void test_qxconn_rsa_repeat_no_recharge(void) {
+  qxtp                  local = qxcxt_tp(0, 1);
+  qxtp                  peer  = qxcxt_tp(QXREC_MAX, 1);
+  reset_stream_at_frame f     = {0, 7, 501, 20};
+  usz                   n;
+  local.initial_max_data = 1000;
+  qxcxt_srv(&local, &peer);
+  n = reset_stream_at_encode(qxcxt_f, 40, &f);
+  n += reset_stream_at_encode(qxcxt_f + n, 40, &f);
+  CHECK(qxcxt_in(qxcxt_f, n) == 1);
+  CHECK(qxcxt_ls.closes == 0 && qxcxt_s.rx_data == 501);
+}
+
 /* 9.2: the reset alone ends a waiting stream; the FIN that completes it is
  * not reported as well. */
 static void test_qxconn_rsa_fin_reports_reset_only(void) {
@@ -415,6 +432,7 @@ void test_qxconn_ext(void) {
   test_qxconn_rsa_increase_ignored();
   test_qxconn_rst_code_change_unnegotiated_ok();
   test_qxconn_rsa_reserves_conn_credit();
+  test_qxconn_rsa_repeat_no_recharge();
   test_qxconn_rsa_fin_reports_reset_only();
   test_qxconn_rsa_unnegotiated_fee();
   test_qxconn_rsa_sender_never_increases();
