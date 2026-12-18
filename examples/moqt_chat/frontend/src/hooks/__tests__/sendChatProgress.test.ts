@@ -30,13 +30,14 @@ describe("sendChatMessage progress and failure text", () => {
 
 	it("a SendFailedError maps to the bytes text; the progress entry is gone", async () => {
 		const client = {
+			takeMessageId: () => 1,
 			sendMessage: vi
 				.fn()
 				.mockRejectedValue(
 					new SendFailedError(12_300_000, 48_000_000, new Error("x")),
 				),
 		};
-		await sendChatMessage(client, fakeStore(), "user1", "", [], null);
+		await sendChatMessage(() => client, fakeStore(), "user1", "", [], null);
 		expect(notifications()).toHaveLength(1);
 		expect(notifications()[0]).toMatchObject({
 			level: "error",
@@ -49,6 +50,7 @@ describe("sendChatMessage progress and failure text", () => {
 	it("progress samples land in the send-progress store during the send and are removed after", async () => {
 		let during: unknown;
 		const client = {
+			takeMessageId: () => 1,
 			sendMessage: vi.fn(
 				async (
 					_t: string,
@@ -57,10 +59,11 @@ describe("sendChatMessage progress and failure text", () => {
 				) => {
 					on?.(50, 100);
 					during = Object.values(progressEntries());
+					return 1; // the messageId
 				},
 			),
 		};
-		await sendChatMessage(client, fakeStore(), "user1", "", [], null);
+		await sendChatMessage(() => client, fakeStore(), "user1", "", [], null);
 		// One sample: no rate yet, so no speed (bps null).
 		expect(during).toEqual([{ sent: 50, total: 100, bps: null }]);
 		expect(progressEntries()).toEqual({});

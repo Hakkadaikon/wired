@@ -12,7 +12,7 @@
 // participant id itself is the sender key (no senderId bytes to hex-encode).
 
 import type { Event as NostrEvent } from "nostr-tools/pure";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
 	type AudioContextGate,
 	createAudioContextGate,
@@ -118,6 +118,12 @@ import {
 } from "@/stores/moqtChatStore";
 import { notify } from "@/stores/notificationsStore";
 import {
+	clearGuestSent,
+	type GuestSender,
+	republishGuest,
+	sendGuest,
+} from "./guestSend";
+import {
 	endNostrRoom,
 	NostrRoomSession,
 	nostrRoom,
@@ -214,10 +220,11 @@ const chatNostr: { current: MoqNostr | null } = { current: null };
 // few seconds has long been delivered.
 const REPUBLISH_CHAT_MS = 5000;
 
-/** Drops the session's MoqNostr (teardownSession): a later send must not
- * reach a closed session's client. */
+/** Drops the session's MoqNostr and guest re-send list (teardownSession): a
+ * later send must not reach a closed session's client. */
 export function closeMoqNostr(): void {
 	chatNostr.current = null;
+	clearGuestSent();
 	nostrRoom.current?.stop();
 	nostrRoom.current = null;
 }
@@ -505,7 +512,7 @@ export function moqtChatCallbacks(
 // the extension's answer is untrusted; a message with attachments keeps the
 // extension-less format.
 export async function sendChatMessage(
-	client: Pick<MoqtChatClient, "sendMessage"> | null,
+	client: () => GuestSender | null, // re-read after a failed write (sendGuest)
 	store: Pick<MoqtChatState, "addMessage" | "updateMessage" | "nostrPubkey">,
 	senderId: string,
 	text: string,
@@ -514,6 +521,7 @@ export async function sendChatMessage(
 	sign: (text: string) => Promise<NostrEvent> = (text) =>
 		signChatEvent(text, nostrRoom.current?.liveMeeting(), senderId),
 ): Promise<void> {
+	const first = client();
 	// D-24: shown at once as pending; the signed id becomes its key before
 	// publish, so the event's echo lands on this entry (store.addMessage).
 	const id = store.addMessage({
@@ -527,7 +535,7 @@ export async function sendChatMessage(
 	try {
 		// I-1: throw before sign() -- not connected must neither prompt the
 		// NIP-07 extension nor fake-succeed through a stale MoqNostr.
-		const c = requireConnected(client);
+		const c = requireConnected(first);
 		const pubkey = nostr && attachments.length === 0 && store.nostrPubkey;
 		const ev = pubkey
 			? checkOwnChatEvent(await sign(text), pubkey, text)
@@ -541,7 +549,7 @@ export async function sendChatMessage(
 			await nostr?.publish(ev);
 		} else
 			await trackedSend(id, (onProgress) =>
-				c.sendMessage(text, attachments, onProgress),
+				sendGuest(c, client, text, attachments, onProgress),
 			);
 		store.updateMessage(id, { pending: false });
 	} catch (err) {
@@ -551,6 +559,23 @@ export async function sendChatMessage(
 		notify("error", sendFailureText(err));
 		store.updateMessage(id, { pending: false, failed: true });
 	}
+}
+
+/** The hook's sendMessage: the client is read from the ref at each use,
+ * so a send a transport switch cut off goes on to the swapped-in client. */
+export function chatSender(
+	clientRef: { current: GuestSender | null },
+	store: Parameters<typeof sendChatMessage>[1],
+	localIdRef: { current: string },
+) {
+	return (text: string, attachments: WireChatAttachment[]) =>
+		sendChatMessage(
+			() => clientRef.current,
+			store,
+			localIdRef.current,
+			text,
+			attachments,
+		);
 }
 
 export async function connectChatThenVoice(
@@ -1148,18 +1173,20 @@ async function retrySameId(
 }
 
 // The new session's chat PUBLISH was refused before the old one closed:
-// back to the old one (unless the user left meanwhile).
+// back to the old one (unless the user left meanwhile, or it died during
+// the round trip: then the session is lost).
 function keep(
 	ctx: SwitchCtx,
 	old: MoqtChatClient,
 	c: MoqtChatClient,
 	args: SessionArgs,
-): false {
+): boolean {
 	c.close();
 	if (!ctx.args.current) {
 		old.close();
 		return false;
 	}
+	if (!old.webTransport) return lost(ctx);
 	ctx.client.current = old;
 	ctx.args.current = args;
 	return kept(ctx, old, "the hub refused the new session");
@@ -1298,8 +1325,10 @@ function adoptSteps(
 			await c.announce();
 			// Gate B's residual (s40 runs 1/4): a chat write still unconfirmed
 			// on the old session dies with its close -- re-send what just went
-			// out; every page drops the repeat by event id. Never rejects.
+			// out; every page drops the repeat by event id (a guest's by
+			// "<sender>:<messageId>"). Neither rejects.
 			await chatNostr.current?.republishRecent(REPUBLISH_CHAT_MS);
+			await republishGuest(c, REPUBLISH_CHAT_MS);
 		},
 	];
 }
@@ -1998,15 +2027,8 @@ export function useMoqtChat() {
 		],
 	);
 
-	const sendMessage = useCallback(
-		(text: string, attachments: WireChatAttachment[]) =>
-			sendChatMessage(
-				clientRef.current,
-				store,
-				localIdRef.current,
-				text,
-				attachments,
-			),
+	const sendMessage = useMemo(
+		() => chatSender(clientRef, store, localIdRef),
 		[store],
 	);
 

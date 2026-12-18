@@ -740,6 +740,31 @@ describe("MoqtChatClient.sendMessage", () => {
 		return payloads;
 	}
 
+	// A transport switch re-sends a keyless message under its first id, so
+	// receivers drop the repeat by "<sender>:<messageId>".
+	it("resolves to the messageId it sent, and re-sends under a given one", async () => {
+		const { client, streams } = await connectedWithCapture();
+		const idOf = (wire: Uint8Array) => {
+			const { header, len } = decodeSubgroupHeader(wire);
+			const { object } = decodeSubgroupObject(
+				wire,
+				len,
+				header.flags.properties,
+				0n,
+				true,
+			);
+			return decodeTextPartMessage(object.payload);
+		};
+		const id = await client.sendMessage("hi", []);
+		expect(idOf(streams[0]).messageId).toBe(id);
+		expect(await client.sendMessage("hi", [], undefined, id)).toBe(id);
+		expect(idOf(streams[1])).toEqual({
+			messageId: id,
+			attachmentCount: 0,
+			text: "hi",
+		});
+	});
+
 	it("publishes the text part once, then one stream per attachment, in order", async () => {
 		const { client, streams } = await connectedWithCapture();
 

@@ -1127,14 +1127,16 @@ export class MoqtChatClient {
 	 * attachment-stream write with the data bytes written so far (headers
 	 * count nothing); total is the attachments' summed byte length, so a
 	 * text-only message never calls it. An attachment failure rejects with a
-	 * SendFailedError carrying sent/total and the original cause. */
+	 * SendFailedError carrying sent/total and the original cause. Resolves
+	 * to the messageId; passing one re-sends under it (a transport switch). */
 	async sendMessage(
 		text: string,
 		attachments: ChatAttachment[],
 		onProgress?: (sent: number, total: number) => void,
-	): Promise<void> {
+		messageId?: number,
+	): Promise<number> {
 		requireConnected(this.#wt);
-		const messageId = this.#nextMessageId++;
+		messageId ??= this.takeMessageId();
 		const total = attachments.reduce((n, a) => n + a.bytes.length, 0);
 		await this.#sendTextPart(messageId, attachments.length, text);
 		let sent = 0;
@@ -1153,6 +1155,13 @@ export class MoqtChatClient {
 		} catch (err) {
 			throw new SendFailedError(sent, total, err);
 		}
+		return messageId;
+	}
+
+	/** A fresh messageId for sendMessage: known before the write, so a send
+	 * a transport switch cut off can go again under it. */
+	takeMessageId(): number {
+		return this.#nextMessageId++;
 	}
 
 	async #sendTextPart(

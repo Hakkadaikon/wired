@@ -487,7 +487,7 @@ describe("sendChatMessage", () => {
 
 	it("with no client, the message is kept with failed: true and an error notification fires", async () => {
 		const store = fakeStore();
-		await sendChatMessage(null, store, "user1", "hi", [], null);
+		await sendChatMessage(() => null, store, "user1", "hi", [], null);
 		expect(store.addMessage).toHaveBeenCalledTimes(1);
 		expect(msgs()[0]).toMatchObject({
 			text: "hi",
@@ -509,7 +509,7 @@ describe("sendChatMessage", () => {
 		const store = fakeStore(PK);
 		const nostr = { publish: vi.fn() };
 		const sign = vi.fn(() => Promise.reject(new Error("should not sign")));
-		await sendChatMessage(null, store, "user1", "hi", [], nostr, sign);
+		await sendChatMessage(() => null, store, "user1", "hi", [], nostr, sign);
 		expect(sign).not.toHaveBeenCalled();
 		expect(nostr.publish).not.toHaveBeenCalled();
 		expect(msgs()[0]).toMatchObject({ failed: true, pending: false });
@@ -518,7 +518,7 @@ describe("sendChatMessage", () => {
 
 	it("no client, no Nostr session, pubkey set: failed and exactly one notification", async () => {
 		const store = fakeStore(PK);
-		await sendChatMessage(null, store, "user1", "hi", [], null);
+		await sendChatMessage(() => null, store, "user1", "hi", [], null);
 		expect(msgs()[0]).toMatchObject({ failed: true, pending: false });
 		expect(notifications()).toHaveLength(1);
 	});
@@ -526,15 +526,17 @@ describe("sendChatMessage", () => {
 	it("on success, adds the message as own with no failed flag", async () => {
 		const store = fakeStore();
 		const client = {
-			sendMessage: vi.fn().mockResolvedValue(undefined),
+			sendMessage: vi.fn().mockResolvedValue(1),
+			takeMessageId: () => 1,
 			sendNostrEvent: vi.fn(),
 		};
-		await sendChatMessage(client, store, "user1", "hi", []);
+		await sendChatMessage(() => client, store, "user1", "hi", []);
 
 		expect(client.sendMessage).toHaveBeenCalledWith(
 			"hi",
 			[],
 			expect.any(Function),
+			1,
 		);
 		expect(notifications()).toHaveLength(0);
 		expect(store.addMessage).toHaveBeenCalledTimes(1);
@@ -554,9 +556,10 @@ describe("sendChatMessage", () => {
 		const store = fakeStore();
 		const client = {
 			sendMessage: vi.fn().mockRejectedValue(new Error("transport gone")),
+			takeMessageId: () => 1,
 			sendNostrEvent: vi.fn(),
 		};
-		await sendChatMessage(client, store, "user1", "hi", []);
+		await sendChatMessage(() => client, store, "user1", "hi", []);
 
 		expect(notifications()).toHaveLength(1);
 		expect(notifications()[0]).toMatchObject({
@@ -578,10 +581,11 @@ describe("sendChatMessage", () => {
 		const store = fakeStore();
 		const client = {
 			sendMessage: vi.fn().mockRejectedValue(new Error("transport gone")),
+			takeMessageId: () => 1,
 			sendNostrEvent: vi.fn(),
 		};
-		await sendChatMessage(client, store, "user1", "one", []);
-		await sendChatMessage(client, store, "user1", "two", []);
+		await sendChatMessage(() => client, store, "user1", "one", []);
+		await sendChatMessage(() => client, store, "user1", "two", []);
 		expect(notifications().map((n) => n.text)).toEqual([
 			"Not sent: transport gone",
 			"Not sent: transport gone",
@@ -607,7 +611,8 @@ describe("sendChatMessage", () => {
 		);
 	const ev = signedBy(SK);
 	const okClient = () => ({
-		sendMessage: vi.fn().mockResolvedValue(undefined),
+		sendMessage: vi.fn().mockResolvedValue(1),
+		takeMessageId: () => 1,
 	});
 	const fakeNostr = () => ({ publish: vi.fn().mockResolvedValue(undefined) });
 
@@ -616,7 +621,7 @@ describe("sendChatMessage", () => {
 		const client = okClient();
 		const nostr = fakeNostr();
 		const sign = vi.fn().mockResolvedValue(ev);
-		await sendChatMessage(client, store, "user1", "hi", [], nostr, sign);
+		await sendChatMessage(() => client, store, "user1", "hi", [], nostr, sign);
 
 		expect(sign).toHaveBeenCalledWith("hi");
 		expect(nostr.publish).toHaveBeenCalledWith(ev);
@@ -639,7 +644,15 @@ describe("sendChatMessage", () => {
 		const store = fakeStore(PK);
 		const nostr = fakeNostr();
 		const sign = vi.fn().mockResolvedValue(make());
-		await sendChatMessage(okClient(), store, "user1", "hi", [], nostr, sign);
+		await sendChatMessage(
+			() => okClient(),
+			store,
+			"user1",
+			"hi",
+			[],
+			nostr,
+			sign,
+		);
 		expect(nostr.publish).not.toHaveBeenCalled();
 		expect(notifications()).toHaveLength(1);
 		expect(notifications()[0]).toMatchObject({
@@ -652,12 +665,13 @@ describe("sendChatMessage", () => {
 	it("logged out, the message keeps the extension-less format", async () => {
 		const client = okClient();
 		const nostr = fakeNostr();
-		await sendChatMessage(client, fakeStore(), "user1", "hi", [], nostr);
+		await sendChatMessage(() => client, fakeStore(), "user1", "hi", [], nostr);
 		expect(nostr.publish).not.toHaveBeenCalled();
 		expect(client.sendMessage).toHaveBeenCalledWith(
 			"hi",
 			[],
 			expect.any(Function),
+			1,
 		);
 	});
 
@@ -668,7 +682,14 @@ describe("sendChatMessage", () => {
 		const client = okClient();
 		const nostr = fakeNostr();
 		const att = [{ bytes: new Uint8Array([1]), mimeType: "image/png" }];
-		await sendChatMessage(client, fakeStore("p1"), "user1", "hi", att, nostr);
+		await sendChatMessage(
+			() => client,
+			fakeStore("p1"),
+			"user1",
+			"hi",
+			att,
+			nostr,
+		);
 		expect(nostr.publish).not.toHaveBeenCalled();
 		expect(client.sendMessage).toHaveBeenCalledWith(
 			"hi",
@@ -681,7 +702,15 @@ describe("sendChatMessage", () => {
 		const store = fakeStore(PK);
 		const nostr = { publish: vi.fn().mockRejectedValue(new Error("reset")) };
 		const sign = vi.fn().mockResolvedValue(ev);
-		await sendChatMessage(okClient(), store, "user1", "hi", [], nostr, sign);
+		await sendChatMessage(
+			() => okClient(),
+			store,
+			"user1",
+			"hi",
+			[],
+			nostr,
+			sign,
+		);
 		expect(msgs()[0].failed).toBe(true);
 	});
 
@@ -698,7 +727,7 @@ describe("sendChatMessage", () => {
 		const store = fakeStore(PK);
 		const { sign, release } = held();
 		const sending = sendChatMessage(
-			okClient(),
+			() => okClient(),
 			store,
 			"user1",
 			"hi",
@@ -718,7 +747,15 @@ describe("sendChatMessage", () => {
 		const store = fakeStore(PK);
 		const nostr = { publish: vi.fn().mockRejectedValueOnce(new Error("x")) };
 		const sign = vi.fn().mockResolvedValue(ev);
-		await sendChatMessage(okClient(), store, "user1", "hi", [], nostr, sign);
+		await sendChatMessage(
+			() => okClient(),
+			store,
+			"user1",
+			"hi",
+			[],
+			nostr,
+			sign,
+		);
 		expect(msgs()).toMatchObject([{ pending: false, failed: true }]);
 		const { removeMessage } = useMoqtChatStore.getState();
 		const again = held();
@@ -726,7 +763,7 @@ describe("sendChatMessage", () => {
 			msgs()[0],
 			(text, att) =>
 				sendChatMessage(
-					okClient(),
+					() => okClient(),
 					store,
 					"user1",
 					text,
@@ -756,7 +793,15 @@ describe("sendChatMessage", () => {
 			}),
 		};
 		echo = () => addNostrMessage(store, ev, JSON.stringify(ev));
-		void sendChatMessage(okClient(), store, "user1", "hi", [], nostr, sign);
+		void sendChatMessage(
+			() => okClient(),
+			store,
+			"user1",
+			"hi",
+			[],
+			nostr,
+			sign,
+		);
 		release(ev);
 		await vi.waitFor(() => expect(nostr.publish).toHaveBeenCalled());
 		expect(msgs()).toHaveLength(1);
@@ -767,7 +812,15 @@ describe("sendChatMessage", () => {
 		const store = fakeStore(PK);
 		const nostr = { publish: vi.fn().mockRejectedValue(new Error("reset")) };
 		const sign = vi.fn().mockResolvedValue(ev);
-		await sendChatMessage(okClient(), store, "user1", "hi", [], nostr, sign);
+		await sendChatMessage(
+			() => okClient(),
+			store,
+			"user1",
+			"hi",
+			[],
+			nostr,
+			sign,
+		);
 		addNostrMessage(store, ev, JSON.stringify(ev)); // the rejoin's history
 		expect(msgs()).toHaveLength(1);
 		expect(msgs()[0]).toMatchObject({

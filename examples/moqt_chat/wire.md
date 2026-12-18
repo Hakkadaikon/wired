@@ -222,6 +222,8 @@ FILL_PARAMETERS(0x23、9.19.15)は、Length を持たない Parameter の数と 
 
 ハブは SUBGROUP のバイト列をそのまま購読者全員に送る(`moqtrun.c` の `moqtrun_relay_object`)。ハブが 1 つの Object に持つのは 16384 バイト(`WIRED_MOQTRUN_RELAY_FRAG_MAX`)までである。
 
+チャットのメッセージ(鍵なしのゲストのもの、と添付付きのもの)は、本文の部分(text part)の Object で送る(`moqtAttachmentWire.ts` の `encodeTextPartMessage`)。形は `0xFE`(1 バイト)、messageId(u32 BE)、添付の数(u8)、本文の長さ(u16 BE)、本文の UTF-8 である。messageId は送る側のクライアントごとに乱数から始めて 1 ずつ増やし、添付の Object も同じ messageId を持つ。受け取る側は `<送信者 ID>:<messageId>` をメッセージのキーにして、同じキーの 2 つ目を捨てる(`moqtChatStore` の `addMessage`)。トランスポートを切り替えたクライアントは、直近 5 秒に送った添付なしのメッセージを、新しいセッションで同じ messageId のままもう一度送る([フロントエンド](frontend.md))。本文の部分を使わない古いクライアントの、印のない UTF-8 の本文もそのまま表示する。キーがないので重複は捨てない。ハブはチャットのペイロードを読まずに中継する。
+
 添付ファイルは専用の Group に入れる。ハブは購読の Location Filter を、確実な中継の途中参加の再送にだけ当てる。そのため、添付ファイルの Group は全体が再送されるか、まったく再送されないかのどちらかになる。
 
 ### 5.1 添付ファイルの上限

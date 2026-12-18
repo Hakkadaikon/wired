@@ -9,6 +9,7 @@ import { activeRoom } from "@/lib/roomLink";
 import { useMoqtChatStore } from "@/stores/moqtChatStore";
 import { useNotificationsStore } from "@/stores/notificationsStore";
 import {
+	chatSender,
 	closeMoqNostr,
 	deferGoaway,
 	handleGoaway,
@@ -117,6 +118,10 @@ function fakeClient(
 		announce: vi.fn(async () => {}),
 		sendNickname: vi.fn(async () => {}),
 		sendNostrEvent: vi.fn(async () => {}),
+		sendMessage: vi.fn(
+			async (_t: string, _a: unknown[], _p?: unknown, id = 7) => id,
+		),
+		takeMessageId: vi.fn(() => 7),
 	};
 }
 
@@ -399,7 +404,7 @@ describe("switchSession with a key", () => {
 		);
 		useMoqtChatStore.setState({ nostrPubkey: getPublicKey(sk) });
 		await sendChatMessage(
-			ctx.client.current,
+			() => ctx.client.current,
 			useMoqtChatStore.getState(),
 			"user1",
 			"last",
@@ -413,6 +418,124 @@ describe("switchSession with a key", () => {
 			JSON.stringify(ev),
 			"chat",
 		);
+	});
+
+	// A guest's chat has no event id, but its text part carries a messageId:
+	// the new session re-sends it under that id, and receivers drop the
+	// repeat by "<sender>:<messageId>".
+	const guestSend = (ctx: SwitchCtx, text: string, attachments = []) =>
+		sendChatMessage(
+			() => ctx.client.current,
+			useMoqtChatStore.getState(),
+			"user1",
+			text,
+			attachments,
+			null,
+		);
+
+	it("re-sends a guest's text sent just before the switch under its id", async () => {
+		const { ctx, old, next } = logged(false);
+		await guestSend(ctx, "plain");
+		expect(old.sendMessage).toHaveBeenCalledOnce();
+		expect(await switchSession(ctx, "qmux")).toBe(true);
+		expect(next.sendMessage).toHaveBeenCalledExactlyOnceWith(
+			"plain",
+			[],
+			undefined,
+			7,
+		);
+	});
+
+	it("re-sends no guest attachment message, nothing older than 5 s, and swallows a failed re-send", async () => {
+		vi.useFakeTimers({ toFake: ["Date"] });
+		const { ctx, next } = logged(false);
+		await guestSend(ctx, "old");
+		vi.setSystemTime(Date.now() + 5001);
+		await guestSend(ctx, "with file", [
+			{ bytes: new Uint8Array([1]), mimeType: "image/png" },
+		] as never);
+		await guestSend(ctx, "new");
+		next.sendMessage = vi.fn(async () => {
+			throw new Error("gone");
+		});
+		expect(await switchSession(ctx, "qmux")).toBe(true);
+		expect(next.sendMessage).toHaveBeenCalledExactlyOnceWith(
+			"new",
+			[],
+			undefined,
+			7,
+		);
+		expect(ctx.rejoin).not.toHaveBeenCalled();
+		expect(texts()).toEqual(["Switched to QMux over WebSocket"]);
+	});
+
+	// The guest twin of the signed rule below: a write the switch cut off
+	// (the old session closed under it) goes again on the new session under
+	// the same messageId; without a swap it stays "Not sent".
+	const ownMsg = (text: string) =>
+		useMoqtChatStore.getState().messages.find((m) => m.text === text);
+
+	it("a guest text write the switch cuts off is sent again on the new session under its id", async () => {
+		const { ctx, old, next } = logged(false);
+		old.takeMessageId = vi.fn(() => 9);
+		old.sendMessage = vi.fn(async () => {
+			ctx.client.current = next as unknown as MoqtChatClient;
+			throw new Error("Received STOP_SENDING.");
+		});
+		await guestSend(ctx, "cut");
+		expect(next.sendMessage).toHaveBeenCalledExactlyOnceWith(
+			"cut",
+			[],
+			expect.any(Function),
+			9,
+		);
+		expect(ownMsg("cut")?.failed).toBeFalsy();
+	});
+
+	// The hook's sendMessage (chatSender): it reads the client ref, not a
+	// snapshot, so a mid-write swap lands on the new client.
+	it("the hook's send follows the client ref through a mid-write swap", async () => {
+		const { ctx, old, next } = logged(false);
+		old.sendMessage = vi.fn(async () => {
+			ctx.client.current = next as unknown as MoqtChatClient;
+			throw new Error("Received STOP_SENDING.");
+		});
+		const send = chatSender(ctx.client, useMoqtChatStore.getState(), {
+			current: "user1",
+		});
+		await send("via hook", []);
+		expect(next.sendMessage).toHaveBeenCalledOnce();
+		expect(ownMsg("via hook")?.failed).toBeFalsy();
+	});
+
+	it("a guest text write that fails without a switch stays failed (Retry)", async () => {
+		const { ctx, old, next } = logged(false);
+		old.sendMessage = vi.fn(async () => {
+			throw new Error("Received STOP_SENDING.");
+		});
+		await guestSend(ctx, "alone");
+		expect(next.sendMessage).not.toHaveBeenCalled();
+		expect(ownMsg("alone")?.failed).toBe(true);
+	});
+
+	it("a guest text write cut off by leaving stays failed", async () => {
+		const { ctx, old } = logged(false);
+		old.sendMessage = vi.fn(async () => {
+			ctx.client.current = null;
+			throw new Error("closed");
+		});
+		await guestSend(ctx, "left");
+		expect(ownMsg("left")?.failed).toBe(true);
+		expect(texts()[0]).toContain("closed"); // the write's own error
+	});
+
+	it("keeps the newest 16 guest messages for the re-send", async () => {
+		const { ctx, next } = logged(false);
+		for (let i = 0; i < 17; i++) await guestSend(ctx, `m${i}`);
+		await switchSession(ctx, "qmux");
+		const sent = next.sendMessage.mock.calls.map((c) => c[0]);
+		expect(sent).toHaveLength(16);
+		expect(sent[0]).toBe("m1");
 	});
 
 	// s40 run 2026-12-15: the hub STOP_SENDINGs a chat write still in flight
@@ -440,7 +563,7 @@ describe("switchSession with a key", () => {
 		);
 		useMoqtChatStore.setState({ nostrPubkey: getPublicKey(sk) });
 		const sending = sendChatMessage(
-			ctx.client.current,
+			() => ctx.client.current,
 			useMoqtChatStore.getState(),
 			"user1",
 			"mid",
@@ -483,7 +606,7 @@ describe("switchSession with a key", () => {
 		);
 		useMoqtChatStore.setState({ nostrPubkey: getPublicKey(sk) });
 		await sendChatMessage(
-			ctx.client.current,
+			() => ctx.client.current,
 			useMoqtChatStore.getState(),
 			"user1",
 			"alone",
@@ -527,6 +650,18 @@ describe("switchSession with a key", () => {
 		expect(texts()).toEqual([
 			"Kept WebTransport: the hub refused the new session",
 		]);
+	});
+
+	it("refused after the old session died meanwhile: lost, not kept", async () => {
+		const { ctx, next, old } = logged();
+		next.publishChat = vi.fn(async () => {
+			(old as { webTransport?: unknown }).webTransport = undefined;
+			return false;
+		});
+		expect(await switchSession(ctx, "qmux")).toBe(true);
+		expect(ctx.client.current).not.toBe(old);
+		expect(ctx.rejoin).toHaveBeenCalledOnce();
+		expect(texts()).toEqual(["Lost the session while switching: rejoining"]);
 	});
 
 	it("refused while the user left: both sessions close, nothing is kept", async () => {

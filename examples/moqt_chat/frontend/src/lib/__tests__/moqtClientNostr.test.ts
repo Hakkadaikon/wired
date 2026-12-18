@@ -6,6 +6,7 @@ import {
 	MoqtChatClient,
 	nostrTrackAlias,
 	nostrTrackOfAlias,
+	ownTrackAlias,
 } from "../moqtClient";
 import {
 	bytesToUtf8,
@@ -139,6 +140,22 @@ describe("MoqtChatClient Nostr tracks", () => {
 		await flush();
 		expect(got).toEqual([[json, true, "user2", "nostr-presence"]]);
 		expect(messages).not.toHaveBeenCalled();
+	});
+
+	// An older client's chat text without a text part (no messageId) still
+	// shows, with no dedup key.
+	it("a bare chat text Object reaches onMessage with no key", async () => {
+		const messages = vi.fn();
+		const { fake } = await connected({ onMessage: messages });
+		fake.incomingUnidirectionalStreams.push(
+			buildChatObjectMessage({
+				trackAlias: ownTrackAlias("user2"),
+				groupId: 0n,
+				text: "hi",
+			}),
+		);
+		await flush();
+		expect(messages).toHaveBeenCalledExactlyOnceWith("user2", "hi", []);
 	});
 
 	it("a hub-refused Nostr track is not sent on; publishNostrTracks says false", async () => {
