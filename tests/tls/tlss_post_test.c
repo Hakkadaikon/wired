@@ -181,6 +181,15 @@ static void test_tlss_forgets_hs_secrets_on_bad_fin(void) {
   CHECK(tlsspt_hs_forgotten());
 }
 
+/* An out with no room for SH + CCS + the flight fails internal_error
+ * after the handshake secret was derived, and forgets it (RFC 9846 6). */
+static void test_tlss_forgets_hs_secrets_on_big_flight(void) {
+  tlsst_std();
+  tlsst_l.s2c.cap = 200;
+  CHECK(tlss_fixture_to_srv(&tlsst_l) == TLSS_ERR && tlsst_s.alert == 80);
+  CHECK(tlsspt_hs_forgotten());
+}
+
 static void test_tlss_forgets_secrets_on_error(void) {
   static const u8 ku2[5]  = {24, 0, 0, 1, 2};
   static const u8 fatal[] = {2, 40};
@@ -294,6 +303,7 @@ void test_tlss_post(void) {
   test_tlss_keyupdate_burst_answered_once();
   test_tlss_forgets_secrets_on_error();
   test_tlss_forgets_hs_secrets_on_bad_fin();
+  test_tlss_forgets_hs_secrets_on_big_flight();
   test_tlss_close_and_alert_at_limit();
   test_tlss_ccs_dropped_during_hs();
   test_tlss_close_notify_then_ignore();

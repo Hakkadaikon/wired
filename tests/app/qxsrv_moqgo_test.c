@@ -1,10 +1,9 @@
 #include "app/moqt/qraw/moqrawio.h"
 #include "app/moqt/run/moqtrun.h"
 #include "app/moqt/ver/moqver.h"
-#include "app/qxsrv_fixture.h"
+#include "app/qxsrv_replay.h"
 #include "common/bytes/text/text.h"
 #include "moqgo_qmux_golden.h"
-#include "tls/handshake/roles/tcpserver/tlss_impl.h"
 
 /* MoQT over QMux pinned to the moq-go interop-client
  * (draft-nandakumar-moq-qmux-moqt-00 over draft-ietf-quic-qmux-02 over
@@ -18,9 +17,6 @@
 
 /* The server clock in the capture and here: no timer fires. */
 #define MOQGOQ_T0 1000
-/* Server output kept per run: the larger capture with headroom; a
- * longer output fails the comparison. */
-#define MOQGOQ_OUT_MAX (8u << 10)
 
 static wired_moqt_hub moqgoq_hub;
 
@@ -36,9 +32,6 @@ static struct {
   int hub_raw;     /* hub peer raw flag at close */
   int established; /* moqsess_established at close */
   int closes;
-  int eof;
-  usz out_n;
-  u8  out[MOQGOQ_OUT_MAX];
 } moqgoq_log;
 
 static void moqgoq_session(void* ctx, wired_wt_session* s, wired_span alpn) {
@@ -61,24 +54,6 @@ static void moqgoq_closed(void* ctx, wired_wt_session* s) {
   moqgoq_log.hub_raw     = moqgoq_hub.peers[0].raw;
   moqgoq_log.established = moqsess_established(&moqgoq_hub.peers[0].sess);
   wired_moqt_on_session_close(ctx, s);
-}
-
-static int moqgoq_untouched(const tlss* t) {
-  return t->stage == TLSS_ST_CH && t->rx_len == 0;
-}
-
-static int moqgoq_fresh(const qxsrv_conn* c) {
-  return c->phase == QXSRV_TLS && moqgoq_untouched(&c->tls);
-}
-
-/* Give every slot that has not read a byte yet the capture's tlss seed
- * (ServerHello.random, then the x25519 key); idempotent. */
-static void moqgoq_reseed(qxsrv* q) {
-  for (usz i = 0; i < QXSRV_MAX_CONNS; i++) {
-    if (moqgoq_fresh(&q->conns[i])) {
-      tlss_init_seeded(&q->conns[i].tls, &q->tls, moqgoq_seed);
-    }
-  }
 }
 
 /* A started TCP side whose application is the wired_moqt_ hub, wired the
@@ -122,78 +97,17 @@ static void moqgoq_end(void) {
 
 /* ---- Replay: the client bytes in, the server bytes out. ---- */
 
-static i64 moqgoq_fd;
-
-static int moqgoq_accepted(void) {
-  return qxsrvt_count(qxsrvt_q, QXSRV_TLS) == 1;
-}
-
-/* Send what is left of c2s. */
-static void moqgoq_push(wired_span c2s, usz* sent) {
-  i64 n;
-  if (*sent == c2s.n) {
-    return;
-  }
-  n = tcpc_send(moqgoq_fd, wired_span_of(c2s.p + *sent, c2s.n - *sent));
-  *sent += (usz)(n > 0 ? n : 0);
-}
-
-/* Half-close once everything was sent and the expected server bytes are
- * in (the capture's client read the server's close before its socket
- * went); returns the new state. */
-static int moqgoq_shut(int shut, usz sent, wired_span c2s, usz want) {
-  if (shut || sent < c2s.n || moqgoq_log.out_n < want) {
-    return shut;
-  }
-  tcpl_shutdown_wr(moqgoq_fd);
-  return 1;
-}
-
-static void moqgoq_pull(void) {
-  i64 n = tcpc_recv(
-      moqgoq_fd, wired_mspan_of(
-                     moqgoq_log.out + moqgoq_log.out_n,
-                     MOQGOQ_OUT_MAX - moqgoq_log.out_n));
-  moqgoq_log.out_n += (usz)(n > 0 ? n : 0);
-  moqgoq_log.eof = n == 0;
-}
-
-/* Server steps until it closed the connection (EOF) or QXSRVT_WAIT_MS. */
-static void moqgoq_pump(qxsrv* q, wired_span c2s, usz want) {
-  u64 end  = clock_mono_ms() + QXSRVT_WAIT_MS;
-  usz sent = 0;
-  int shut = 0;
-  while (!moqgoq_log.eof && clock_mono_ms() < end) {
-    moqgoq_step(q);
-    moqgoq_push(c2s, &sent);
-    moqgoq_pull();
-    shut = moqgoq_shut(shut, sent, c2s, want);
-  }
-}
-
-static int moqgoq_drive(qxsrv* q, wired_span c2s, usz want) {
-  moqgoq_fd = qxsrvt_connect();
-  if (!qxsrvt_until(q, MOQGOQ_T0, 0, moqgoq_accepted)) {
-    return 0;
-  }
-  moqgoq_reseed(q);
-  moqgoq_pump(q, c2s, want);
-  return moqgoq_log.eof;
-}
+static const qxsrvr_cfg moqgoq_replay_cfg = {
+    moqgoq_seed, MOQGOQ_T0, moqgoq_step};
 
 /* Replay one captured connection; 1 when the server ended it and wrote
  * exactly s2c. */
 static int moqgoq_replay(const u8* c2s, usz c2s_n, const u8* s2c, usz s2c_n) {
-  qxsrv* q  = moqgoq_up();
-  int    ok = q && moqgoq_drive(q, wired_span_of(c2s, c2s_n), s2c_n);
-  if (moqgoq_fd > 0) {
-    tcpc_close(moqgoq_fd);
-  }
-  moqgoq_fd = -1;
+  int ok = qxsrvr_run(
+      &moqgoq_replay_cfg, moqgoq_up(), wired_span_of(c2s, c2s_n),
+      wired_span_of(s2c, s2c_n), s2c_n);
   moqgoq_end();
-  return ok && bytes_span_eq(
-                   wired_span_of(moqgoq_log.out, moqgoq_log.out_n),
-                   wired_span_of(s2c, s2c_n));
+  return ok;
 }
 
 static int moqgoq_run_setup(void) {

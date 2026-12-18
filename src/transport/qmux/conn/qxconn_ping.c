@@ -69,6 +69,5 @@ void qxconn_flush_ping(qxconn* c, wired_obuf* out) {
   if (!qxconn_resp_due(c)) {
     return;
   }
-  c->resp_pending = 0;
-  qxconn_put_ping(c, out, 1, c->ping_resp);
+  c->resp_pending = !qxconn_put_ping(c, out, 1, c->ping_resp);
 }

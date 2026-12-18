@@ -11,8 +11,15 @@ static int qxconn_rst_seen(const qxconn_strm* s) {
   return s->rx_wait || s->rx_reset;
 }
 
+/* Connection credit the final size still takes: none once a reset
+ * charged it (qxconn_rst_note). */
+static u64 qxconn_rst_fresh(const qxconn_strm* s, u64 fin) {
+  return (fin - s->rx.highest) * (u64)!qxconn_rst_seen(s);
+}
+
 static int qxconn_rst_over(const qxconn* c, const qxconn_strm* s, u64 fin) {
-  return fin > s->rx_max || c->rx_data + (fin - s->rx.highest) > c->rx_max_data;
+  return fin > s->rx_max ||
+         c->rx_data + qxconn_rst_fresh(s, fin) > c->rx_max_data;
 }
 
 /* RFC 9000 4.5: the final size may not change or fall below what came. */
@@ -23,15 +30,17 @@ static u64 qxconn_rst_err(const qxconn* c, qxconn_strm* s, u64 fin) {
   return qxconn_rst_over(c, s, fin) ? ERR_FLOW_CONTROL_ERROR : 0;
 }
 
-/* 5.2: nor may the error code. */
+/* 5.2: nor may the error code -- a rule of reset_stream_at only; RFC 9000
+ * alone has no such error. */
 static int qxconn_code_changed(
-    const qxconn_strm* s, const reset_stream_at_frame* f) {
-  return qxconn_rst_seen(s) && s->rx_code != f->error_code;
+    const qxconn* c, const qxconn_strm* s, const reset_stream_at_frame* f) {
+  return c->ext.reset_stream_at && qxconn_rst_seen(s) &&
+         s->rx_code != f->error_code;
 }
 
 static u64 qxconn_rsa_err(
     const qxconn* c, qxconn_strm* s, const reset_stream_at_frame* f) {
-  if (qxconn_code_changed(s, f)) {
+  if (qxconn_code_changed(c, s, f)) {
     return ERR_STREAM_STATE_ERROR;
   }
   return qxconn_rst_err(c, s, f->final_size);
@@ -42,13 +51,11 @@ static int qxconn_rsa_ready(const qxconn_strm* s) {
 }
 
 /* 9.2: the reset is signalled once Reliable Size bytes reached the
- * application; the final size counts against connection credit (RFC 9000
- * 4.5). */
+ * application. */
 void qxconn_rsa_due(qxconn* c, qxconn_strm* s) {
   if (!qxconn_rsa_ready(s)) {
     return;
   }
-  c->rx_data += s->rx.final_size - s->rx.highest;
   s->rx.highest = s->rx.final_size;
   s->rx_wait    = 0;
   s->rx_reset   = 1;
@@ -56,13 +63,17 @@ void qxconn_rsa_due(qxconn* c, qxconn_strm* s) {
 }
 
 /* The first reset fixes the code and Reliable Size; a later one may only
- * lower it (5.2: a raise is ignored). After a FIN nothing is signalled. */
+ * lower it (5.2: a raise is ignored). After a FIN nothing is signalled.
+ * The final size holds connection credit from now on (RFC 9000 4.5); the
+ * bytes still to come up to it are not charged again (qxconn_stream_rx.c).
+ */
 static void qxconn_rst_note(
-    qxconn_strm* s, const reset_stream_at_frame* f, int fin_seen) {
+    qxconn* c, qxconn_strm* s, const reset_stream_at_frame* f, int fin_seen) {
   if (qxconn_rst_seen(s)) {
     s->rx_rel = u64_min(s->rx_rel, f->reliable_size);
     return;
   }
+  c->rx_data += f->final_size - s->rx.highest;
   s->rx_code  = f->error_code;
   s->rx_rel   = f->reliable_size;
   s->rx_wait  = (u8)!fin_seen;
@@ -82,7 +93,7 @@ static void qxconn_rst_in(qxconn_rx* r, const reset_stream_at_frame* f) {
     qxconn_fail(r->c, e, r->type);
     return;
   }
-  qxconn_rst_note(s, f, fin_seen);
+  qxconn_rst_note(r->c, s, f, fin_seen);
   qxconn_rsa_due(r->c, s);
   qxconn_strm_gc(r->c, s);
 }

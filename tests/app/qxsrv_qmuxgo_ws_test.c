@@ -1,9 +1,9 @@
 #include "app/http1/ws/wshs.h"
-#include "app/qxsrv_fixture.h"
+#include "app/qxsrv_replay.h"
 #include "common/bytes/text/text.h"
 #include "common/bytes/util/be.h"
 #include "qmuxgo_ws_golden.h"
-#include "tls/handshake/roles/tcpserver/tlss_impl.h"
+#include "qmuxgo_ws_noalpn_golden.h"
 
 /* qxsrv pinned to qmux-go over WebSocket (draft-lcurley-qmux-websocket-01
  * over RFC 6455 over RFC 9846 TLS): the client bytes of
@@ -15,9 +15,6 @@
 
 /* The server clock in the capture and here: no timer fires. */
 #define QMUXWS_T0 1000
-/* Server output kept per run: the larger capture with headroom; a longer
- * output fails the comparison. */
-#define QMUXWS_OUT_MAX (4u << 10)
 /* What the events keep of received stream data and datagrams. */
 #define QMUXWS_GOT_MAX 64
 /* The CONNECTION_CLOSE (0x1d) code the server sends on "close-me". */
@@ -47,9 +44,6 @@ static struct {
   int  closes;
   int  cause;
   u64  code;
-  int  eof;
-  usz  out_n;
-  u8   out[QMUXWS_OUT_MAX];
 } qmuxws_log;
 
 static void qmuxws_keep(u8* buf, usz* n, usz max, wired_span d) {
@@ -133,24 +127,6 @@ static const qxconn_ev qmuxws_ev = {
     qmuxws_dgram,  qmuxws_ready, qmuxws_closed,
 };
 
-static int qmuxws_untouched(const tlss* t) {
-  return t->stage == TLSS_ST_CH && t->rx_len == 0;
-}
-
-static int qmuxws_fresh(const qxsrv_conn* c) {
-  return c->phase == QXSRV_TLS && qmuxws_untouched(&c->tls);
-}
-
-/* Give every slot that has not read a byte yet the capture's tlss seed
- * (ServerHello.random, then the x25519 key); idempotent. */
-static void qmuxws_reseed(qxsrv* q) {
-  for (usz i = 0; i < QXSRV_MAX_CONNS; i++) {
-    if (qmuxws_fresh(&q->conns[i])) {
-      tlss_init_seeded(&q->conns[i].tls, &q->tls, qmuxws_seed);
-    }
-  }
-}
-
 /* A started TCP side serving WebSocket on /moq with the events above. */
 static qxsrv* qmuxws_up(void) {
   qxsrv* q;
@@ -167,79 +143,21 @@ static qxsrv* qmuxws_up(void) {
 
 /* ---- Replay: the client bytes in, the server bytes out. ---- */
 
-static i64 qmuxws_fd;
+static void qmuxws_step(qxsrv* q) { qxsrv_step(q, &qxsrvt_cfg, QMUXWS_T0); }
 
-static int qmuxws_accepted(void) {
-  return qxsrvt_count(qxsrvt_q, QXSRV_TLS) == 1;
-}
-
-/* Send what is left of c2s. */
-static void qmuxws_push(wired_span c2s, usz* sent) {
-  i64 n;
-  if (*sent == c2s.n) {
-    return;
-  }
-  n = tcpc_send(qmuxws_fd, wired_span_of(c2s.p + *sent, c2s.n - *sent));
-  *sent += (usz)(n > 0 ? n : 0);
-}
-
-/* Half-close once everything was sent and the expected server bytes are
- * in: the capture's client kept the connection open until it read the
- * server's close (so the drain of draft-lcurley-qmux-websocket-01 6 saw
- * EOF only after the Close frame went out); returns the new state. */
-static int qmuxws_shut(int shut, usz sent, wired_span c2s, usz want) {
-  if (shut || sent < c2s.n || qmuxws_log.out_n < want) {
-    return shut;
-  }
-  tcpl_shutdown_wr(qmuxws_fd);
-  return 1;
-}
-
-static void qmuxws_pull(void) {
-  i64 n = tcpc_recv(
-      qmuxws_fd, wired_mspan_of(
-                     qmuxws_log.out + qmuxws_log.out_n,
-                     QMUXWS_OUT_MAX - qmuxws_log.out_n));
-  qmuxws_log.out_n += (usz)(n > 0 ? n : 0);
-  qmuxws_log.eof = n == 0;
-}
-
-/* Server steps until it closed the connection (EOF) or QXSRVT_WAIT_MS. */
-static void qmuxws_pump(qxsrv* q, wired_span c2s, usz want) {
-  u64 end  = clock_mono_ms() + QXSRVT_WAIT_MS;
-  usz sent = 0;
-  int shut = 0;
-  while (!qmuxws_log.eof && clock_mono_ms() < end) {
-    qxsrv_step(q, &qxsrvt_cfg, QMUXWS_T0);
-    qmuxws_push(c2s, &sent);
-    qmuxws_pull();
-    shut = qmuxws_shut(shut, sent, c2s, want);
-  }
-}
-
-static int qmuxws_drive(qxsrv* q, wired_span c2s, usz want) {
-  qmuxws_fd = qxsrvt_connect();
-  if (!qxsrvt_until(q, QMUXWS_T0, 0, qmuxws_accepted)) {
-    return 0;
-  }
-  qmuxws_reseed(q);
-  qmuxws_pump(q, c2s, want);
-  return qmuxws_log.eof;
-}
+static const qxsrvr_cfg qmuxws_replay_cfg = {
+    qmuxws_seed, QMUXWS_T0, qmuxws_step};
 
 /* Replay one captured connection; 1 when the server ended it and wrote
- * exactly s2c. */
+ * exactly s2c. The capture's client kept the connection open until it
+ * read the server's close (so the drain of draft-lcurley-qmux-websocket-01
+ * 6 saw EOF only after the Close frame went out). */
 static int qmuxws_replay(const u8* c2s, usz c2s_n, const u8* s2c, usz s2c_n) {
-  qxsrv* q  = qmuxws_up();
-  int    ok = q && qmuxws_drive(q, wired_span_of(c2s, c2s_n), s2c_n);
-  if (qmuxws_fd > 0) {
-    tcpc_close(qmuxws_fd);
-  }
-  qmuxws_fd = -1;
+  int ok = qxsrvr_run(
+      &qmuxws_replay_cfg, qmuxws_up(), wired_span_of(c2s, c2s_n),
+      wired_span_of(s2c, s2c_n), s2c_n);
   qxsrvt_stop();
-  return ok && bytes_span_eq(
-                   wired_span_of(qmuxws_log.out, qmuxws_log.out_n),
-                   wired_span_of(s2c, s2c_n));
+  return ok;
 }
 
 /* Connection A: upgrade, TP, uni, bidi, datagram, WebSocket Ping/Pong,
@@ -255,27 +173,17 @@ static int qmuxws_run_b(void) {
       qmuxws_b_c2s, sizeof qmuxws_b_c2s, qmuxws_b_s2c, sizeof qmuxws_b_s2c);
 }
 
-/* The offset of needle in hay, or -1. */
-static i64 qmuxws_find(wired_span hay, wired_span needle) {
-  for (usz i = 0; i + needle.n <= hay.n; i++) {
-    if (bytes_span_eq(wired_span_of(hay.p + i, needle.n), needle)) {
-      return (i64)i;
-    }
-  }
-  return -1;
-}
-
 static wired_span qmuxws_pt_a(void) {
   return wired_span_of(qmuxws_a_pt_s2c, sizeof qmuxws_a_pt_s2c);
 }
 
 static int qmuxws_pt_has(wired_span pt, const u8* p, usz n) {
-  return qmuxws_find(pt, wired_span_of(p, n)) >= 0;
+  return qxsrvr_find(pt, wired_span_of(p, n)) >= 0;
 }
 
 /* The decrypted bytes right after the 101 head (the first message). */
 static wired_span qmuxws_after_head(wired_span pt) {
-  i64 i = qmuxws_find(pt, wired_span_of((const u8*)"\r\n\r\n", 4));
+  i64 i = qxsrvr_find(pt, wired_span_of((const u8*)"\r\n\r\n", 4));
   if (i < 0) {
     return wired_span_of(pt.p, 0); /* no head: an empty view, compares fail */
   }
@@ -409,6 +317,23 @@ static void test_qmuxgo_ws_close_replay(void) {
   CHECK(qmuxws_rec_from_end(b, 0) == 2 + 1 + 16); /* close_notify */
 }
 
+/* RFC 7301 3.1 / draft-lcurley-qmux-websocket-01 3.1: qmux-go with no
+ * ALPN extension at all (qmuxgo_ws_noalpn_golden.h) still upgrades: the
+ * server's bytes equal the capture, the 101 names qmux-02.moqt-22, and
+ * the subprotocol alone picks the native ALPN moqt-22. */
+static void test_qmuxgo_ws_no_alpn_replay(void) {
+  wired_span pt = wired_span_of(qmuxws_n_pt_s2c, sizeof qmuxws_n_pt_s2c);
+  CHECK(qmuxws_replay(
+      qmuxws_n_c2s, sizeof qmuxws_n_c2s, qmuxws_n_s2c, sizeof qmuxws_n_s2c));
+  CHECK(qmuxws_log.ready == 1 && qmuxws_log.ws == 1);
+  CHECK(wired_span_eq_cstr(
+      wired_span_of(qmuxws_log.native, qmuxws_log.native_n), "moqt-22"));
+  CHECK(qmuxws_pt_has(pt, (const u8*)"HTTP/1.1 101 ", 13));
+  CHECK(qmuxws_pt_has(
+      pt, (const u8*)"Sec-WebSocket-Protocol: qmux-02.moqt-22\r\n", 41));
+  CHECK(qmuxws_log.closes == 1 && qmuxws_log.code == 0x2a);
+}
+
 void test_qxsrv_qmuxgo_ws(void) {
   test_qmuxgo_ws_upgrade_replay();
   test_qmuxgo_ws_tp_message_replay();
@@ -416,4 +341,5 @@ void test_qxsrv_qmuxgo_ws(void) {
   test_qmuxgo_ws_datagram_replay();
   test_qmuxgo_ws_ping_replay();
   test_qmuxgo_ws_close_replay();
+  test_qmuxgo_ws_no_alpn_replay();
 }

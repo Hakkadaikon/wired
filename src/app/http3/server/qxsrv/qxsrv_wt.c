@@ -73,7 +73,7 @@ i64 qxsrv_wt_open(wired_wt_session* s, int bidi, wired_span p, int fin) {
 }
 
 int qxsrv_wt_send(wired_wt_session* s, u64 sid, wired_span p, int fin) {
-  return qxsrv_send(qxsrv_wt_conn(s), sid, p, fin) ? 1 : -1;
+  return p.n && qxsrv_send(qxsrv_wt_conn(s), sid, p, fin) ? 1 : -1;
 }
 
 int qxsrv_wt_reply(wired_wt_session* s, u64 sid, wired_span p, int fin) {

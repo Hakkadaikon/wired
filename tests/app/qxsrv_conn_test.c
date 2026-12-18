@@ -175,6 +175,37 @@ static void test_qxsrv_first_frame_timeout(void) {
   qxsrvt_end();
 }
 
+static int qxsct_accepted(void) {
+  return qxsrvt_count(qxsrvt_q, QXSRV_TLS) == 1;
+}
+
+/* 4.2 with the handshake deadline: the first-frame timeout counts from
+ * accept, so a ClientHello sent late cannot stretch a silent slot's life
+ * past QXSRV_TP_TIMEOUT_MS. */
+static void test_qxsrv_tp_deadline_from_accept(void) {
+  qxsrv* q = qxsrvt_start(0);
+  bytes_memset(&qxsct_log, 0, sizeof qxsct_log);
+  if (!q) {
+    CHECK(0);
+    return;
+  }
+  qxsrv_set_conn_ev(q, &qxsct_ev);
+  qxsrvt_q = q;
+  CHECK(qxsrvt_cl_new(q, QXSCT_T0, 1));
+  for (int i = 0; i < 100 && !qxsct_accepted(); i++) {
+    qxsrv_step(q, &qxsrvt_cfg, QXSCT_T0); /* accept only: CH not sent yet */
+  }
+  CHECK(qxsct_accepted());
+  CHECK(qxsrvt_until(q, QXSCT_T0 + 9000, TLSC_RX_CAP, qxsrvt_cl_is_ready));
+  qxsrvt_rounds(q, QXSCT_T0 + QXSRV_TP_TIMEOUT_MS - 1, TLSC_RX_CAP, 4);
+  CHECK(qxsrvt_cl.closed_at == 0);
+  CHECK(qxsrvt_until(
+      q, QXSCT_T0 + QXSRV_TP_TIMEOUT_MS + 1, TLSC_RX_CAP, qxsct_cl_closed));
+  CHECK(qxsrvt_cl.code == ERR_PROTOCOL_VIOLATION);
+  CHECK(qxsrvt_count(q, QXSRV_QMUX) == 0);
+  qxsrvt_end();
+}
+
 /* Idle timeout the idle tests advertise. */
 #define QXSCT_IDLE_MS 10000
 
@@ -652,6 +683,7 @@ void test_qxsrv_conn(void) {
   test_qxsrv_close_sequence();
   test_qxsrv_drain_bounded();
   test_qxsrv_first_frame_timeout();
+  test_qxsrv_tp_deadline_from_accept();
   test_qxsrv_idle_restart_on_write();
   test_qxsrv_idle_expiry_close_notify();
   test_qxsrv_partial_write_resumes();

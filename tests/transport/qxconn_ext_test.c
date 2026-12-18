@@ -14,6 +14,7 @@ typedef struct {
   u64 reset_at; /* bytes delivered when on_reset fired */
   u64 code;
   int resets;
+  int fins; /* on_stream calls with fin set */
   int closes;
   int dgrams;
   usz dgram_n; /* length of the last datagram */
@@ -23,8 +24,9 @@ typedef struct {
 static u8 qxcxt_pat[QXREC_MAX];
 
 static void qxcxt_on_stream(void* ctx, u64 sid, wired_span d, int fin) {
-  (void)sid, (void)fin;
+  (void)sid;
   ((qxcxt_log*)ctx)->bytes += d.n;
+  ((qxcxt_log*)ctx)->fins += fin;
 }
 
 static void qxcxt_on_reset(void* ctx, u64 sid, u64 code) {
@@ -297,6 +299,54 @@ static void test_qxconn_rsa_increase_ignored(void) {
   CHECK(qxcxt_ls.resets == 1 && qxcxt_ls.reset_at == 30);
 }
 
+/* A STREAM frame of n bytes at off on sid, with fin, in to the server. */
+static int qxcxt_stream_on(u64 sid, u64 off, usz n, int fin) {
+  stream_frame f = {sid, off, n, qxcxt_pat, (u8)fin};
+  return qxcxt_in(qxcxt_f, frame_put_stream(qxcxt_f, sizeof qxcxt_f, &f));
+}
+
+/* RFC 9000 has no code-change error: without reset_stream_at
+ * (reliable-stream-reset 5.2 not negotiated) a second RESET_STREAM with
+ * another code is accepted. */
+static void test_qxconn_rst_code_change_unnegotiated_ok(void) {
+  reset_stream_frame rs = {0, 7, 100};
+  qxcxt_srv_ext(QXREC_MAX, 0);
+  CHECK(qxcxt_in(qxcxt_f, reset_stream_encode(qxcxt_f, 40, &rs)) == 1);
+  rs.error_code = 8;
+  CHECK(qxcxt_in(qxcxt_f, reset_stream_encode(qxcxt_f, 40, &rs)) == 1);
+  CHECK(qxcxt_ls.closes == 0 && qxcxt_ls.resets == 1);
+}
+
+/* RFC 9000 4.5: a waiting RESET_STREAM_AT's Final Size holds connection
+ * credit at once; the reliable bytes then arriving are not charged again.
+ * A 1000-byte connection window and a Final Size of 499 stay below the
+ * half-window MAX_DATA raise (qxconn_fc.c), so the window does not move. */
+static void test_qxconn_rsa_reserves_conn_credit(void) {
+  qxtp local             = qxcxt_tp(0, 1);
+  qxtp peer              = qxcxt_tp(QXREC_MAX, 1);
+  local.initial_max_data = 1000;
+  qxcxt_srv(&local, &peer);
+  CHECK(qxcxt_rsa(7, 499, 20) == 1 && qxcxt_ls.resets == 0);
+  CHECK(qxcxt_stream_on(4, 0, 502, 0) == 0);
+  CHECK(qxcxt_closed(ERR_FLOW_CONTROL_ERROR));
+  qxcxt_srv(&local, &peer);
+  CHECK(qxcxt_rsa(7, 499, 20) == 1);
+  CHECK(qxcxt_stream_on(0, 0, 20, 0) == 1);
+  CHECK(qxcxt_ls.closes == 0 && qxcxt_ls.resets == 1);
+  CHECK(qxcxt_s.rx_data == 499);
+}
+
+/* 9.2: the reset alone ends a waiting stream; the FIN that completes it is
+ * not reported as well. */
+static void test_qxconn_rsa_fin_reports_reset_only(void) {
+  qxcxt_srv_ext(0, 1);
+  CHECK(qxcxt_stream(0, 30) == 1);
+  CHECK(qxcxt_rsa(7, 60, 60) == 1);
+  CHECK(qxcxt_stream_on(0, 30, 30, 1) == 1);
+  CHECK(qxcxt_ls.fins == 0 && qxcxt_ls.resets == 1);
+  CHECK(qxcxt_ls.reset_at == 60);
+}
+
 /* qxfr: a frame type we did not advertise is unknown (RFC 9000 12.4). */
 static void test_qxconn_rsa_unnegotiated_fee(void) {
   qxcxt_srv_ext(QXREC_MAX, 0);
@@ -363,6 +413,9 @@ void test_qxconn_ext(void) {
   test_qxconn_rsa_code_change_sse();
   test_qxconn_rsa_final_change_fse();
   test_qxconn_rsa_increase_ignored();
+  test_qxconn_rst_code_change_unnegotiated_ok();
+  test_qxconn_rsa_reserves_conn_credit();
+  test_qxconn_rsa_fin_reports_reset_only();
   test_qxconn_rsa_unnegotiated_fee();
   test_qxconn_rsa_sender_never_increases();
   test_qxconn_rsa_unadvertised_sends_reset_stream();

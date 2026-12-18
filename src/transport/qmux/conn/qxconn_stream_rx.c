@@ -23,10 +23,22 @@ int qxconn_hold(qxconn* c, u64 sid, int hold) {
   return 1;
 }
 
+/* Connection credit f takes: none on a stream whose RESET_STREAM_AT
+ * already charged its final size (qxconn_rsa.c, RFC 9000 4.5). */
+static u64 qxconn_fresh(const qxconn_strm* s, const stream_frame* f) {
+  return f->length * (u64)!s->rx_wait;
+}
+
 static int qxconn_fc_over(
     const qxconn* c, const qxconn_strm* s, const stream_frame* f) {
   return f->offset + f->length > s->rx_max ||
-         c->rx_data + f->length > c->rx_max_data;
+         c->rx_data + qxconn_fresh(s, f) > c->rx_max_data;
+}
+
+/* The FIN that completes a waiting RESET_STREAM_AT is not reported: the
+ * reset alone ends the stream (draft-ietf-quic-qmux-02 9.2). */
+static int qxconn_fin_out(const qxconn_strm* s, const stream_frame* f) {
+  return f->fin && !s->rx_wait;
 }
 
 /* finalsize_data advances rx.highest: the bytes now received (RFC 9000
@@ -79,8 +91,9 @@ static void qxconn_data(
   if (drop) {
     return;
   }
-  c->rx_data += f->length;
-  c->ev->on_stream(c->ctx, s->id, wired_span_of(f->data, f->length), f->fin);
+  c->rx_data += qxconn_fresh(s, f);
+  c->ev->on_stream(
+      c->ctx, s->id, wired_span_of(f->data, f->length), qxconn_fin_out(s, f));
   qxconn_rsa_due(c, s);
   qxconn_strm_gc(c, s);
 }

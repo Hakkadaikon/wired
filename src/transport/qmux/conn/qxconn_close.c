@@ -1,4 +1,4 @@
-#include "common/bytes/util/num.h"
+#include "common/bytes/text/utf8.h"
 #include "common/diag/error/error.h"
 #include "transport/packet/frame/frame/frame.h"
 #include "transport/qmux/conn/qxconn_impl.h"
@@ -29,7 +29,7 @@ void qxconn_error_close(qxconn* c, wired_obuf* out) {
 
 int qxconn_close(qxconn* c, u64 app_code, wired_span reason, wired_obuf* out) {
   conn_close_frame f;
-  reason.n = (usz)u64_min(reason.n, QXCONN_REASON_MAX);
+  reason.n = utf8_truncate_len(reason, QXCONN_REASON_MAX); /* RFC 9000 19.19 */
   f        = (conn_close_frame){1, app_code, 0, reason.n, reason.p};
   if (c->st >= QXCONN_ST_CLOSING || !qxconn_put_close(c, out, &f)) {
     return 0;
@@ -94,6 +94,7 @@ static void qxconn_tick_idle(qxconn* c, wired_obuf* out, u64 now) {
   if (qxconn_idle_due(c, now)) {
     qxconn_end(c, QXCONN_ST_CLOSED, QXCONN_CAUSE_IDLE, 0, wired_span_of(0, 0));
   }
+  qxconn_flush_ping(c, out); /* an answer that did not fit before */
   qxconn_stop_flush(c, out);
   qxconn_fc_flush(c, out); /* a released hold's credit; nothing once closed */
 }

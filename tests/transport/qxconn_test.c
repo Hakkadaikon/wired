@@ -1,5 +1,6 @@
 #include "transport/qmux/conn/qxconn.h"
 
+#include "common/bytes/text/utf8.h"
 #include "common/diag/error/error.h"
 #include "qxconn_fixture.h"
 #include "test.h"
@@ -139,6 +140,22 @@ static void test_qxconn_ping_echo(void) {
   qxcnt_open(30000, 30000);
   CHECK(qxconn_on_record(&qxcnt_c, qxcnt_pings(0, s, 1), &o, 1) == 1);
   CHECK(qxcnt_ping_out(&o, &resp, &seq) && resp == 1 && seq == 5);
+}
+
+/* 4.3: a response that did not fit in out stays due for the next tick. */
+static void test_qxconn_ping_answer_retried_on_tick(void) {
+  static const u64 s[1] = {5};
+  wired_obuf       o    = obuf_of(qxcnt_buf, 0);
+  int              resp = 0;
+  u64              seq  = 0;
+  qxcnt_open(30000, 30000);
+  CHECK(qxconn_on_record(&qxcnt_c, qxcnt_pings(0, s, 1), &o, 1) == 1);
+  CHECK(o.len == 0);
+  o = qxcnt_out();
+  CHECK(qxconn_tick(&qxcnt_c, &o, 2) == 1);
+  CHECK(qxcnt_ping_out(&o, &resp, &seq) && resp == 1 && seq == 5);
+  o = qxcnt_out();
+  CHECK(qxconn_tick(&qxcnt_c, &o, 3) == 1 && o.len == 0);
 }
 
 static void test_qxconn_ping_coalesce(void) {
@@ -414,6 +431,22 @@ static void test_qxconn_close_reason_truncated(void) {
   CHECK(qxct_close_of(&o, &f) && f.reason_len == QXCONN_REASON_MAX);
 }
 
+/* RFC 9000 19.19: the reason is UTF-8; the cut must not split a character. */
+static void test_qxconn_close_reason_utf8_boundary(void) {
+  static u8        reason[QXCONN_REASON_MAX + 1];
+  wired_obuf       o = qxcnt_out();
+  conn_close_frame f = {0};
+  for (usz i = 0; i < QXCONN_REASON_MAX - 1; i++) {
+    reason[i] = 'a';
+  }
+  reason[QXCONN_REASON_MAX - 1] = 0xc3;
+  reason[QXCONN_REASON_MAX]     = 0xa9;
+  qxcnt_open(30000, 30000);
+  CHECK(qxconn_close(&qxcnt_c, 2, wired_span_of(reason, sizeof reason), &o));
+  CHECK(qxct_close_of(&o, &f) && f.reason_len == QXCONN_REASON_MAX - 1);
+  CHECK(utf8_valid(wired_span_of(f.reason, (usz)f.reason_len)));
+}
+
 void test_qxconn(void) {
   test_qxconn_stub_frame_then_ping_answered();
   test_qxconn_stub_frame_then_forbidden_fee();
@@ -422,6 +455,7 @@ void test_qxconn(void) {
   test_qxconn_nothing_before_start();
   test_qxconn_tp_timeout_zero_none();
   test_qxconn_close_reason_truncated();
+  test_qxconn_close_reason_utf8_boundary();
   test_qxconn_start_emits_tp_first();
   test_qxconn_first_frame_not_tp_closes();
   test_qxconn_second_tp_closes_pv();
@@ -430,6 +464,7 @@ void test_qxconn(void) {
   test_qxconn_tp_timeout_pv();
   test_qxconn_ping_echo();
   test_qxconn_ping_coalesce();
+  test_qxconn_ping_answer_retried_on_tick();
   test_qxconn_ping_resp_unsolicited_pv();
   test_qxconn_ping_resp_above_sent_pv();
   test_qxconn_ping_req_nonincreasing_pv();

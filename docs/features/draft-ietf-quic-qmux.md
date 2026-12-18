@@ -12,7 +12,7 @@ QMux は QUIC のフレームを TCP 上の TLS などの信頼性のあるバ�
 - `[~]`: 間接的に確認(専用のテストはなく、evidence 行で確かめ方を説明)
 - `[ ]`: まだどのテストでも確認していない
 
-**カバレッジ: テスト済み 13/124、間接 70、未テスト 41。**
+**カバレッジ: テスト済み 13/124、間接 71、未テスト 40。**
 
 ## §1, §3 プロトコルの形と下位のトランスポート
 
@@ -101,6 +101,7 @@ QMux は QUIC のフレームを TCP 上の TLS などの信頼性のあるバ�
   - interop: qmux-go(wired-local 1b81c9d、quic-go v0.66.0)のキープアライブの QX_PING 要求 3 つ(番号 0〜2)に、サーバーは同じ番号の応答を返しました(`tasks/qmux-peer/logs_2026-12-14/`、2026-12-14)。
 - [x] QMUX-037 (§4.3) QX_PING の要求を受信したとき、サーバーは QX_PING の応答を送らなければならない。
   - test: `tests/transport/qxconn_test.c` — `test_qxconn_ping_echo`
+  - test: `tests/transport/qxconn_test.c` — `test_qxconn_ping_answer_retried_on_tick`
   - test: `tests/app/qxsrv_qmuxgo_test.c` — `test_qmuxgo_ping_replay`
   - interop: qmux-go(wired-local 1b81c9d、quic-go v0.66.0)のキープアライブの QX_PING 要求 3 つ(番号 0〜2)に、サーバーは同じ番号の応答を返しました(`tasks/qmux-peer/logs_2026-12-14/`、2026-12-14)。
 - [~] QMUX-038 (§4.3) サーバーは、QX_PING の要求の Sequence Number を、送るたびに必ず大きくしなければならない。
@@ -246,13 +247,14 @@ QMux は QUIC のフレームを TCP 上の TLS などの信頼性のあるバ�
 - [ ] QMUX-100 (§9.1) トランスポートかフロー制御で送信が止まっている間、サーバーはまだ書き込んでいない DATAGRAM を捨ててもよいが、書き込んだ DATAGRAM を捨ててはならない。
 - [~] QMUX-101 (§9.2) RESET_STREAM_AT を有効にした構成では、サーバーは reset_stream_at トランスポートパラメーター(値は空)を通知し、RESET_STREAM_AT を draft-ietf-quic-reliable-stream-reset-11 の定めどおりに符号化しなければならない。
   - evidence: `tests/transport/qxconn_ext_test.c` の `test_qxconn_rsa_sender_never_increases` で、送った RESET_STREAM_AT を既存のデコーダーで読み戻しています。トランスポートパラメーターの通知は qxtp が行います。第三者の実装の記録でこの行を固定したテストはまだありません。
-- [ ] QMUX-102 (§9.2) reset_stream_at トランスポートパラメーターの値が空でない場合、サーバーは TRANSPORT_PARAMETER_ERROR で接続を閉じなければならない。
+- [~] QMUX-102 (§9.2) reset_stream_at トランスポートパラメーターの値が空でない場合、サーバーは TRANSPORT_PARAMETER_ERROR で接続を閉じなければならない。
+  - evidence: `tests/transport/qxtp_test.c` の `test_qxtp_reset_stream_at_nonempty` で、値が 1 バイトの reset_stream_at を TRANSPORT_PARAMETER_ERROR(0x08)として断り、空の値は受け入れることを確かめています。デコードのエラーで接続を閉じることは `tests/transport/qxconn_test.c` の `test_qxconn_tp_bad_params_tpe` が固定しています。第三者の実装の記録でこの行を固定したテストはまだありません。
 - [~] QMUX-103 (§9.2) RESET_STREAM_AT の Reliable Size が Final Size より大きい場合、サーバーは FRAME_ENCODING_ERROR で接続を閉じなければならない。
   - evidence: `tests/transport/qxconn_ext_test.c` の `test_qxconn_rsa_reliable_gt_final_fee` で、手で組んだフレームに FRAME_ENCODING_ERROR で閉じることを確かめています。第三者の実装の記録でこの行を固定したテストはまだありません。
 - [~] QMUX-104 (§9.2) RESET_STREAM_AT がストリームのフロー制御の上限を超える場合、サーバーは FLOW_CONTROL_ERROR で接続を閉じなければならない。
   - evidence: `tests/transport/qxconn_ext_test.c` の `test_qxconn_rsa_over_credit_fce` で、Final Size がストリームの上限ちょうどなら受け入れ、1 バイト超えると FLOW_CONTROL_ERROR で閉じることを確かめています。第三者の実装の記録でこの行を固定したテストはまだありません。
 - [~] QMUX-105 (§9.2) あとから届いた RESET_STREAM_AT、RESET_STREAM、FIN が Application Error Code を変える場合、サーバーは STREAM_STATE_ERROR で接続を閉じなければならない。
-  - evidence: `tests/transport/qxconn_ext_test.c` の `test_qxconn_rsa_code_change_sse` で、2 つ目の RESET_STREAM_AT と RESET_STREAM のどちらでも STREAM_STATE_ERROR になることを確かめています。FIN にはエラーコードがありません。第三者の実装の記録でこの行を固定したテストはまだありません。
+  - evidence: `tests/transport/qxconn_ext_test.c` の `test_qxconn_rsa_code_change_sse` で、2 つ目の RESET_STREAM_AT と RESET_STREAM のどちらでも STREAM_STATE_ERROR になることを確かめています。reset_stream_at を通知していない接続では RFC 9000 にこの規則がないため、コードの違う RESET_STREAM を受け入れます(`test_qxconn_rst_code_change_unnegotiated_ok`)。FIN にはエラーコードがありません。第三者の実装の記録でこの行を固定したテストはまだありません。
 - [~] QMUX-106 (§9.2) あとから届いた RESET_STREAM_AT、RESET_STREAM、FIN が Final Size を変える場合、サーバーは FINAL_SIZE_ERROR で接続を閉じなければならない。
   - evidence: `tests/transport/qxconn_ext_test.c` の `test_qxconn_rsa_final_change_fse` で確かめています。FIN と RESET_STREAM の組み合わせは `tests/transport/qxconn_stream_test.c` の既存のテストが固定しています。第三者の実装の記録でこの行を固定したテストはまだありません。
 - [~] QMUX-107 (§9.2) RESET_STREAM_AT が前に受信したものより Reliable Size を大きくする場合、サーバーはその RESET_STREAM_AT を無視しなければならない。
@@ -261,6 +263,7 @@ QMux は QUIC のフレームを TCP 上の TLS などの信頼性のあるバ�
   - evidence: `tests/transport/qxconn_ext_test.c` の `test_qxconn_rsa_sender_never_increases` で、2 回目の qxconn_reset が何も書かずに 0 を返すことと、Reliable Size が書いたバイト数を超えないことを確かめています。ピアが reset_stream_at を通知していないときは RESET_STREAM を送ります(`test_qxconn_rsa_unadvertised_sends_reset_stream`)。第三者の実装の記録でこの行を固定したテストはまだありません。
 - [x] QMUX-109 (§9.2) RESET_STREAM_AT を受信したとき、サーバーは Reliable Size までのストリームのデータをアプリケーションに渡してから、リセットを知らせなければならない。
   - test: `tests/transport/qxconn_ext_test.c` — `test_qxconn_rsa_delivers_up_to_reliable`
+  - test: `tests/transport/qxconn_ext_test.c` — `test_qxconn_rsa_fin_reports_reset_only`
   - test: `tests/app/qxsrv_qmuxgo_test.c` — `test_qmuxgo_reset_stream_at_replay`
   - interop: qmux-go(wired-local 1b81c9d、quic-go v0.66.0)はストリーム 4 に 13 バイトを書いてから RESET_STREAM_AT(コード 7、Reliable Size 13)を送り、サーバーは 13 バイトを渡してからリセットを知らせました(`tasks/qmux-peer/logs_2026-12-14/`、2026-12-14)。
 - [~] QMUX-110 (§9) ネゴシエーションしていない DATAGRAM(0x30、0x31)が届いた場合は PROTOCOL_VIOLATION で、ネゴシエーションしていない RESET_STREAM_AT(0x24)が届いた場合は FRAME_ENCODING_ERROR で、サーバーは接続を閉じなければならない。

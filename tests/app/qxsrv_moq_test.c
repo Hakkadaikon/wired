@@ -291,6 +291,35 @@ static void test_qxsrv_wt_routed_ops(void) {
   qxsmq_end();
 }
 
+static int qxsmq_deliveries; /* client on_stream calls */
+
+static void qxsmq_count_stream(u64 sid, wired_span d, int fin) {
+  (void)sid, (void)d, (void)fin;
+  qxsmq_deliveries++;
+}
+
+/* srvrun.h: stream_send's payload must be non-empty, FIN or not; the
+ * refusal puts nothing on the wire. */
+static void test_qxsrv_wt_send_empty_refused(void) {
+  qxsrv*            q = qxsmq_up();
+  wired_wt_session* s = qxsmq_log.sess;
+  i64               sid;
+  CHECK(q != 0);
+  if (!q) {
+    qxsmq_end();
+    return;
+  }
+  sid = wired_server_wt_open_uni_stream(s, wired_span_of(qxsmq_x, 1));
+  CHECK(sid >= 0 && qxsmq_wait_got(q, 1));
+  qxsmq_deliveries      = 0;
+  qxsrvt_cl_stream_hook = qxsmq_count_stream;
+  CHECK(wired_server_wt_stream_send(s, (u64)sid, wired_span_of(0, 0), 0) < 0);
+  qxsrvt_rounds(q, QXSMQ_T0, TLSC_RX_CAP, 8);
+  CHECK(qxsmq_deliveries == 0);
+  qxsrvt_cl_stream_hook = 0;
+  qxsmq_end();
+}
+
 /* The chat live path: a CHATLIVE_FRAG_MAX fragment through open_uni is a
  * held view; inflight is 1 while it drains and 0 after the last byte. */
 static u8 qxsmq_frag[QXSRVT_GOT_MAX];
@@ -441,9 +470,11 @@ static void test_qxsrv_refused_open_keeps_ids(void) {
   qxsmq_end();
 }
 
-/* An empty FIN with the ring full is refused (busy -1), never staged and
- * lost; the retry once the ring has room is written. An empty open is
- * refused the same way without burning a stream id. */
+/* A bare FIN (wired_server_wt_stream_fin; stream_send refuses an empty
+ * payload, FIN or not, as on QUIC) with the ring full is refused (busy
+ * -1), never staged and lost; the retry once the ring has room is
+ * written. An empty open is refused the same way without burning a
+ * stream id. */
 static void test_qxsrv_empty_fin_ring_full(void) {
   qxsrv*            q = qxsmq_up();
   wired_wt_session* s = qxsmq_log.sess;
@@ -459,10 +490,11 @@ static void test_qxsrv_empty_fin_ring_full(void) {
   CHECK(sid == 3);
   CHECK(qxsmq_wait_got(q, 1));
   c->tx_resv = QXSRV_TX_BUF - qxsrv_tx_queued(c); /* no room for an op */
-  CHECK(wired_server_wt_stream_send(s, 3, wired_span_of(0, 0), 1) == -1);
+  CHECK(wired_server_wt_stream_fin(s, 3) == -1);
   CHECK(wired_server_wt_open_uni(s, wired_span_of(0, 0)) == -1);
   c->tx_resv = 0;
-  CHECK(wired_server_wt_stream_send(s, 3, wired_span_of(0, 0), 1) == 1);
+  CHECK(wired_server_wt_stream_send(s, 3, wired_span_of(0, 0), 1) == -1);
+  CHECK(wired_server_wt_stream_fin(s, 3) == 1);
   CHECK(wired_server_wt_open_uni(s, wired_span_of(0, 0)) == 7);
   qxsrvt_rounds(q, QXSMQ_T0, TLSC_RX_CAP, 8);
   CHECK(qxsrvt_cl.fins == 2 && qxsrvt_cl.last_sid == 7);
@@ -586,6 +618,7 @@ void test_qxsrv_moq(void) {
   test_qxsrv_wt_usage_counts();
   test_qxsrv_wt_unrouted_documented();
   test_qxsrv_wt_routed_ops();
+  test_qxsrv_wt_send_empty_refused();
   test_qxsrv_chatlive_over_qmux();
   test_qxsrv_copied_send_small_window();
   test_qxsrv_moq_busy_refusal_retried();

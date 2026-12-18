@@ -1,7 +1,6 @@
-#include "app/qxsrv_fixture.h"
+#include "app/qxsrv_replay.h"
 #include "common/bytes/text/text.h"
 #include "qmuxgo_golden.h"
-#include "tls/handshake/roles/tcpserver/tlss_impl.h"
 
 /* qxsrv pinned to qmux-go (draft-ietf-quic-qmux-02 over RFC 9846 TLS):
  * the client bytes of qmuxgo_golden.h go into a qxsrv slot whose tlss is
@@ -12,9 +11,6 @@
 
 /* The server clock in the capture and here: no timer fires. */
 #define QMUXGO_T0 1000
-/* Server output kept per run: the larger capture (qmuxgo_a_s2c) with
- * headroom; a longer output fails the comparison. */
-#define QMUXGO_OUT_MAX (4u << 10)
 /* What the events keep of received stream data and datagrams. */
 #define QMUXGO_GOT_MAX 64
 /* The CONNECTION_CLOSE (0x1d) code the server sends on "close-me". */
@@ -46,9 +42,6 @@ static struct {
   int  closes;
   int  cause;
   u64  code;
-  int  eof;
-  usz  out_n;
-  u8   out[QMUXGO_OUT_MAX];
 } qmuxgo_log;
 
 static void qmuxgo_keep(u8* buf, usz* n, wired_span d) {
@@ -152,24 +145,6 @@ static const qxconn_ev qmuxgo_ev = {
     qmuxgo_dgram,  qmuxgo_ready, qmuxgo_closed,
 };
 
-static int qmuxgo_untouched(const tlss* t) {
-  return t->stage == TLSS_ST_CH && t->rx_len == 0;
-}
-
-static int qmuxgo_fresh(const qxsrv_conn* c) {
-  return c->phase == QXSRV_TLS && qmuxgo_untouched(&c->tls);
-}
-
-/* Give every slot that has not read a byte yet the capture's tlss seed
- * (ServerHello.random, then the x25519 key); idempotent. */
-static void qmuxgo_reseed(qxsrv* q) {
-  for (usz i = 0; i < QXSRV_MAX_CONNS; i++) {
-    if (qmuxgo_fresh(&q->conns[i])) {
-      tlss_init_seeded(&q->conns[i].tls, &q->tls, qmuxgo_seed);
-    }
-  }
-}
-
 /* A started TCP side with the events above, the log cleared. */
 static qxsrv* qmuxgo_up(void) {
   qxsrv* q = qxsrvt_start(0);
@@ -183,69 +158,20 @@ static qxsrv* qmuxgo_up(void) {
 
 /* ---- Replay: the client bytes in, the server bytes out. ---- */
 
-static i64 qmuxgo_fd;
+static void qmuxgo_step(qxsrv* q) { qxsrv_step(q, &qxsrvt_cfg, QMUXGO_T0); }
 
-static int qmuxgo_accepted(void) {
-  return qxsrvt_count(qxsrvt_q, QXSRV_TLS) == 1;
-}
+static const qxsrvr_cfg qmuxgo_replay_cfg = {
+    qmuxgo_seed, QMUXGO_T0, qmuxgo_step};
 
-/* Send what is left of c2s; once all of it is out, half-close as the
- * capture's relay did when qmux-go closed its side. */
-static void qmuxgo_push(wired_span c2s, usz* sent) {
-  i64 n;
-  if (*sent == c2s.n) {
-    return;
-  }
-  n = tcpc_send(qmuxgo_fd, wired_span_of(c2s.p + *sent, c2s.n - *sent));
-  *sent += (usz)(n > 0 ? n : 0);
-  if (*sent == c2s.n) {
-    tcpl_shutdown_wr(qmuxgo_fd);
-  }
-}
-
-static void qmuxgo_pull(void) {
-  i64 n = tcpc_recv(
-      qmuxgo_fd, wired_mspan_of(
-                     qmuxgo_log.out + qmuxgo_log.out_n,
-                     QMUXGO_OUT_MAX - qmuxgo_log.out_n));
-  qmuxgo_log.out_n += (usz)(n > 0 ? n : 0);
-  qmuxgo_log.eof = n == 0;
-}
-
-/* Server steps until it closed the connection (EOF) or QXSRVT_WAIT_MS. */
-static void qmuxgo_pump(qxsrv* q, wired_span c2s) {
-  u64 end  = clock_mono_ms() + QXSRVT_WAIT_MS;
-  usz sent = 0;
-  while (!qmuxgo_log.eof && clock_mono_ms() < end) {
-    qxsrv_step(q, &qxsrvt_cfg, QMUXGO_T0);
-    qmuxgo_push(c2s, &sent);
-    qmuxgo_pull();
-  }
-}
-
-static int qmuxgo_drive(qxsrv* q, wired_span c2s) {
-  qmuxgo_fd = qxsrvt_connect();
-  if (!qxsrvt_until(q, QMUXGO_T0, 0, qmuxgo_accepted)) {
-    return 0;
-  }
-  qmuxgo_reseed(q);
-  qmuxgo_pump(q, c2s);
-  return qmuxgo_log.eof;
-}
-
-/* Replay one captured connection; 1 when the server ended it and wrote
- * exactly s2c. */
+/* Replay one captured connection, half-closing as soon as all of c2s is
+ * out, as the capture's relay did when qmux-go closed its side; 1 when the
+ * server ended it and wrote exactly s2c. */
 static int qmuxgo_replay(const u8* c2s, usz c2s_n, const u8* s2c, usz s2c_n) {
-  qxsrv* q  = qmuxgo_up();
-  int    ok = q && qmuxgo_drive(q, wired_span_of(c2s, c2s_n));
-  if (qmuxgo_fd > 0) {
-    tcpc_close(qmuxgo_fd);
-  }
-  qmuxgo_fd = -1;
+  int ok = qxsrvr_run(
+      &qmuxgo_replay_cfg, qmuxgo_up(), wired_span_of(c2s, c2s_n),
+      wired_span_of(s2c, s2c_n), 0);
   qxsrvt_stop();
-  return ok && bytes_span_eq(
-                   wired_span_of(qmuxgo_log.out, qmuxgo_log.out_n),
-                   wired_span_of(s2c, s2c_n));
+  return ok;
 }
 
 /* Connection A: TP, uni, bidi, datagram, RESET_STREAM_AT, QX_PING, then

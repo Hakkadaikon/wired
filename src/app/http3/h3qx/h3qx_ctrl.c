@@ -1,30 +1,34 @@
 #include "app/http3/core/h3/stream_type.h"
 #include "app/http3/h3qx/h3qx_impl.h"
 #include "common/bytes/util/num.h"
+#include "common/bytes/varint/varint.h"
 
 /* HTTP/3 over QMux: the peer's control stream -- SETTINGS first and only
  * once, never closed, only one stream (RFC 9114 6.2.1, 7.2.4). Frames
  * after SETTINGS go through h3qx_ctrl_feed (h3qx_ctrl_skip.c). */
 
-/* A whole first control frame that is not SETTINGS (RFC 9114 6.2.1). */
+/* A first control frame whose type is not SETTINGS (RFC 9114 6.2.1):
+ * known from its type alone, whatever its length. */
 static int h3qx_ctrl_bad_first(const h3qx* h) {
-  u64      type;
-  usz      used;
-  h3_frame f;
+  u64 type;
+  usz used;
+  u64 ft = H3_FRAME_SETTINGS;
   if (!h3_stream_type_parse(wired_span_of(h->ctrl, h->ctrl_n), &type, &used)) {
     return 0;
   }
-  return h3_frame_get(wired_span_of(h->ctrl + used, h->ctrl_n - used), &f) !=
-             0 &&
-         f.type != H3_FRAME_SETTINGS;
+  return varint_decode(h->ctrl + used, h->ctrl_n - used, &ft) != 0 &&
+         ft != H3_FRAME_SETTINGS;
 }
 
-/* No SETTINGS yet: a whole non-SETTINGS first frame or end-of-stream is
- * H3_MISSING_SETTINGS; an unfinished first frame waits for more bytes. */
-static void h3qx_ctrl_missing(h3qx* h, qxconn* c, int fin, wired_obuf* out) {
-  if (h3qx_ctrl_bad_first(h) || fin) {
+/* No SETTINGS yet: a non-SETTINGS first frame or end-of-stream is
+ * H3_MISSING_SETTINGS; an unfinished first frame waits for more bytes.
+ * Returns 1 when it closed. */
+static int h3qx_ctrl_missing(h3qx* h, qxconn* c, int fin, wired_obuf* out) {
+  int miss = h3qx_ctrl_bad_first(h) || fin;
+  if (miss) {
     qxconn_close(c, H3_MISSING_SETTINGS, h3qx_none(), out);
   }
+  return miss;
 }
 
 /* Consume the validated stream type + first SETTINGS frame and latch
@@ -48,16 +52,14 @@ static void h3qx_ctrl_fin(qxconn* c, int fin, wired_obuf* out) {
   }
 }
 
-/* No valid SETTINGS in the head buffer yet. Bytes left over mean the
- * first frame -- the one frame we must parse whole -- cannot fit:
- * H3_EXCESSIVE_LOAD (RFC 9114 7.2.4). */
+/* No valid SETTINGS in the head buffer yet. Bytes left over after a
+ * SETTINGS type mean the first frame -- the one frame we must parse
+ * whole -- cannot fit: H3_EXCESSIVE_LOAD (RFC 9114 7.2.4). */
 static void h3qx_ctrl_nosettings(
     h3qx* h, qxconn* c, wired_span d, int fin, wired_obuf* out) {
-  if (d.n) {
+  if (!h3qx_ctrl_missing(h, c, fin, out) && d.n) {
     qxconn_close(c, H3_EXCESSIVE_LOAD, h3qx_none(), out);
-    return;
   }
-  h3qx_ctrl_missing(h, c, fin, out);
 }
 
 static void h3qx_ctrl_start(

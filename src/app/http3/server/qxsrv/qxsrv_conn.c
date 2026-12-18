@@ -13,7 +13,8 @@ void qxsrv_qmux_launch(
   q->gen += 1 + (q->gen == 0xffffffffu); /* 0 never names a session */
   c->sess.gen = q->gen;
   c->gone     = !qxrec_rx_init(&c->rec, QXREC_MAX);
-  qxconn_init(&c->qx, 1, tp, ev, c, c->now_ms, q->tp_timeout_ms);
+  /* the first-frame timer runs from accept, bounding the handshake too */
+  qxconn_init(&c->qx, 1, tp, ev, c, c->accepted_ms, q->tp_timeout_ms);
   if (c->ws) {
     qxconn_set_ws(&c->qx);
   }

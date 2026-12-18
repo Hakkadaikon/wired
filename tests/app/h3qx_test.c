@@ -252,6 +252,46 @@ static void test_h3qx_missing_settings_closes(void) {
   h3qxt_end();
 }
 
+/* RFC 9114 6.2.1: a first frame that is not SETTINGS is
+ * H3_MISSING_SETTINGS even when it is larger than H3QX_CTRL_BUF (here a
+ * 600-byte GOAWAY, varint 0x42 0x58, in one chunk). */
+static void test_h3qx_big_first_frame_missing_settings(void) {
+  static u8 badctrl[4 + 600] = {0x00, 0x07, 0x42, 0x58};
+  qxsrv*    q                = h3qxt_up(0);
+  CHECK(q != 0);
+  CHECK(q && qxconn_open(&qxsrvt_cl.qx, 0) == 2);
+  CHECK(
+      q && qxsrvt_cl_stream_send(2, wired_span_of(badctrl, sizeof badctrl), 0));
+  CHECK(q && qxsrvt_until(q, H3QXT_T0, TLSC_RX_CAP, h3qxt_closed));
+  CHECK(qxsrvt_cl.code == H3_MISSING_SETTINGS);
+  h3qxt_end();
+}
+
+/* Every pooled h3qx taken: the next h3qx connection is refused with
+ * H3_REQUEST_REJECTED (0x010b) and its slot drains. The owners are the
+ * last, never-used slot (free, gen 0), so the pool stays live. */
+static void test_qxsrv_h3_pool_full_rejects(void) {
+  qxsrv* q;
+  qxsrvt_h3 = 1;
+  q         = qxsrvt_start(0);
+  CHECK(q != 0);
+  if (!q) {
+    h3qxt_end();
+    return;
+  }
+  for (usz i = 0; i < QXSRV_H3_CONNS; i++) {
+    qxsrv_h3_pool[i].owner = &q->conns[QXSRV_MAX_CONNS - 1];
+    qxsrv_h3_pool[i].gen   = q->conns[QXSRV_MAX_CONNS - 1].sess.gen;
+  }
+  qxsrvt_cl_alpn = wired_span_of(h3qxt_alpn, sizeof h3qxt_alpn);
+  CHECK(qxsrvt_cl_new(q, H3QXT_T0, 0));
+  CHECK(qxsrvt_until(q, H3QXT_T0, TLSC_RX_CAP, h3qxt_closed));
+  CHECK(qxsrvt_cl.code == H3_REQUEST_REJECTED);
+  CHECK(qxsrvt_count(q, QXSRV_DRAIN) == 1);
+  bytes_memset(qxsrv_h3_pool, 0, sizeof qxsrv_h3_pool);
+  h3qxt_end();
+}
+
 /* The h3qx transport parameters leave room for the client's control and
  * QPACK streams: streams_uni >= 3, uni stream data >= 1024. */
 static void test_qxsrv_h3qx_alpn_selected(void) {
@@ -840,6 +880,8 @@ void test_h3qx(void) {
   test_h3qx_request_at_buffer_boundary_flags_413();
   test_h3qx_uni_streams_out_of_sid_order_classified();
   test_h3qx_large_grease_frame_on_control_skipped();
+  test_h3qx_big_first_frame_missing_settings();
+  test_qxsrv_h3_pool_full_rejects();
   test_h3qx_grease_frame_at_buffer_boundary_skipped();
   test_h3qx_grease_uni_before_critical_streams();
   test_h3qx_grease_uni_slots_recycle();

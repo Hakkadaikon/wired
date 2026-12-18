@@ -51,6 +51,8 @@ static struct {
   usz path_n;
   u8  proto[16];
   usz proto_n;
+  wired_wt_session* sess;        /* the last raw session */
+  int               after_close; /* frames read after the Close */
 } qxwst;
 
 static u8 qxwst_frame_b[QXREC_MAX + WSFR_HDR_MAX];
@@ -136,6 +138,7 @@ static void qxwst_binary(wired_span p) {
 
 static void qxwst_frame(const wsfr_hdr* h, const u8* p) {
   qxwst.masked += h->masked;
+  qxwst.after_close += qxwst.close_at != 0;
   if (h->opcode == WSFR_OP_BINARY) {
     qxwst_binary(wired_span_of(p, (usz)h->len));
   }
@@ -201,7 +204,8 @@ static void qxwst_get(const char* path, const char* origin, const char* proto) {
 }
 
 static void qxwst_session(void* ctx, wired_wt_session* s, wired_span alpn) {
-  (void)ctx, (void)s;
+  (void)ctx;
+  qxwst.sess = s;
   qxwst.sessions++;
   qxwst.alpn_n = (usz)u64_min(alpn.n, sizeof qxwst.alpn);
   bytes_memcpy(qxwst.alpn, alpn.p, qxwst.alpn_n);
@@ -615,6 +619,38 @@ static void test_qxsrv_ws_peer_close(void) {
   qxwst_end();
 }
 
+static i64 qxwst_late_sid;
+static int qxwst_late_rc; /* stream_send's result inside the close event */
+
+static void qxwst_late_send(void* ctx, wired_wt_session* s) {
+  (void)ctx;
+  qxwst_late_rc = wired_server_wt_stream_send(
+      s, (u64)qxwst_late_sid, wired_span_of((const u8*)"y", 1), 0);
+}
+
+/* RFC 6455 5.5.1: after the peer's Close no data frame follows our Close;
+ * the app's send during and after the session's end is refused. */
+static void test_qxsrv_ws_no_data_after_close(void) {
+  static const u8 bye[2] = {0x03, 0xe8};
+  qxsrv*          q      = qxwst_up();
+  CHECK(q != 0);
+  qxwst_late_rc                  = 0;
+  qxsrvt_cfg.wt_on_session_close = qxwst_late_send;
+  CHECK(qxwst_open(q) && qxwst.sess != 0);
+  qxwst_late_sid =
+      wired_server_wt_open_uni_stream(qxwst.sess, wired_span_of(bye, 1));
+  CHECK(qxwst_late_sid >= 0);
+  qxwst_send_frame(0x88, wired_span_of(bye, sizeof bye));
+  CHECK(qxsrvt_until(q, QXWST_T0, TLSC_RX_CAP, qxwst_gone));
+  CHECK(qxwst.close_code == 1000 && qxwst_late_rc < 0);
+  CHECK(
+      wired_server_wt_stream_send(
+          qxwst.sess, (u64)qxwst_late_sid, wired_span_of(bye, 1), 0) < 0);
+  CHECK(qxwst.after_close == 0);
+  qxsrvt_cfg.wt_on_session_close = 0;
+  qxwst_end();
+}
+
 /* draft-lcurley-qmux-websocket-01 4.1: a text message is a connection
  * error: CONNECTION_CLOSE 0x0a, then Close 1003. */
 static void test_qxsrv_ws_text_closes_1003(void) {
@@ -678,6 +714,7 @@ void test_qxsrv_ws(void) {
   test_qxsrv_ws_shutdown_close_1001();
   test_qxsrv_ws_text_closes_1003();
   test_qxsrv_ws_peer_close();
+  test_qxsrv_ws_no_data_after_close();
   test_qxsrv_ws_qmux_error_1002();
   test_qxsrv_ws_ping_limit_1008();
 }
