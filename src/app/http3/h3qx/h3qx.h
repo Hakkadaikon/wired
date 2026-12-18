@@ -7,6 +7,8 @@
  * buffering in h3qx_req.c, responses in h3qx_resp.c, WebTransport in
  * h3qx_wt.c. */
 
+#include "app/http3/core/h3/control.h"
+#include "app/http3/core/h3/pushid.h"
 #include "app/http3/core/h3run/settings_seq.h"
 #include "app/http3/server/h3srv/state.h"
 #include "app/http3/server/srvrun/srvrun_impl_cfg.h"
@@ -107,9 +109,13 @@ typedef struct {
   int           ctrl_known;
   /** RFC 9114 7.2.4: the peer's single SETTINGS, accepted first */
   h3_settings_state ctrl_seq;
-  usz               ctrl_n;
-  u8                ctrl[H3QX_CTRL_BUF];
-  h3qx_req          reqs[H3QX_REQS];
+  /** RFC 9114 5.2: the peer's GOAWAY ids (srvloop's h3_control rule) */
+  h3_control ctrl_goaway;
+  /** RFC 9114 7.2.7: the peer's MAX_PUSH_ID (h3_push_set_max) */
+  h3_push_state ctrl_push;
+  usz           ctrl_n;
+  u8            ctrl[H3QX_CTRL_BUF];
+  h3qx_req      reqs[H3QX_REQS];
   /** WebTransport (h3qx_wt.c): the driver's run context and its slot's
    * one session; wtcfg == 0 leaves WebTransport off. */
   const srvrun_cfg* wtcfg;

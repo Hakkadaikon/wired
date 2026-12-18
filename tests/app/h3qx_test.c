@@ -304,6 +304,40 @@ static void test_h3qx_cancel_push_id_error(void) {
   h3qxt_bad_settings(cancel, sizeof cancel, H3_ID_ERROR);
 }
 
+/* RFC 9114 5.2: a GOAWAY id larger than an earlier one (4, then 8), and
+ * 7.2.7: a MAX_PUSH_ID smaller than an earlier one (8, then 4), are
+ * H3_ID_ERROR (0x108). */
+static void test_h3qx_goaway_max_push_id_order(void) {
+  static const u8 goaway_up[]  = {0x00, 0x04, 0x00, 0x07, 0x01,
+                                  0x04, 0x07, 0x01, 0x08};
+  static const u8 maxpush_dn[] = {0x00, 0x04, 0x00, 0x0d, 0x01,
+                                  0x08, 0x0d, 0x01, 0x04};
+  h3qxt_bad_settings(goaway_up, sizeof goaway_up, H3_ID_ERROR);
+  h3qxt_bad_settings(maxpush_dn, sizeof maxpush_dn, H3_ID_ERROR);
+}
+
+/* A MAX_PUSH_ID whose head and payload byte arrive in separate sends is
+ * buffered whole: no close, requests still served, and its value (8) is
+ * applied -- a later MAX_PUSH_ID 4 is H3_ID_ERROR (RFC 9114 7.2.7). */
+static void test_h3qx_split_max_push_id(void) {
+  static const u8 head[]  = {0x00, 0x04, 0x00, 0x0d, 0x01};
+  static const u8 body[]  = {0x08};
+  static const u8 lower[] = {0x0d, 0x01, 0x04};
+  qxsrv*          q       = h3qxt_up(h3qxt_hello);
+  CHECK(q != 0);
+  CHECK(q && qxconn_open(&qxsrvt_cl.qx, 0) == 2);
+  CHECK(q && qxsrvt_cl_stream_send(2, wired_span_of(head, sizeof head), 0));
+  CHECK(q && qxsrvt_cl_stream_send(2, wired_span_of(body, sizeof body), 0));
+  CHECK(q && h3qxt_send_get());
+  CHECK(q && qxsrvt_until(q, H3QXT_T0, TLSC_RX_CAP, h3qxt_resp_done));
+  CHECK(h3qxt_handler_hits == 1);
+  CHECK(qxsrvt_cl.closed_at == 0);
+  CHECK(q && qxsrvt_cl_stream_send(2, wired_span_of(lower, sizeof lower), 0));
+  CHECK(q && qxsrvt_until(q, H3QXT_T0, TLSC_RX_CAP, h3qxt_closed));
+  CHECK(qxsrvt_cl.code == H3_ID_ERROR);
+  h3qxt_end();
+}
+
 /* RFC 9114 6.2.1: a first frame that is not SETTINGS is
  * H3_MISSING_SETTINGS even when it is larger than H3QX_CTRL_BUF (here a
  * 600-byte GOAWAY, varint 0x42 0x58, in one chunk). */
@@ -929,6 +963,8 @@ void test_h3qx(void) {
   test_h3qx_goaway_after_settings_ignored();
   test_h3qx_ctrl_varint_frame_error();
   test_h3qx_cancel_push_id_error();
+  test_h3qx_goaway_max_push_id_order();
+  test_h3qx_split_max_push_id();
   test_h3qx_second_control_stream_closes();
   test_h3qx_abort_sends_stream_cancellation();
   test_h3qx_request_at_buffer_boundary_flags_413();

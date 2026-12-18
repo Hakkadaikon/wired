@@ -3,16 +3,18 @@
 #include "common/bytes/util/num.h"
 #include "common/bytes/varint/varint.h"
 
-/* HTTP/3 over QMux: the control stream after SETTINGS. Every later
- * frame we receive is ignored (RFC 9114 7.2.6-7.2.8), so only frame
- * heads (and a one-varint id frame's payload) are buffered and parsed; a
- * payload of any length -- a reserved (grease) or extension frame larger than
- * H3QX_CTRL_BUF included -- is skipped unbuffered via a byte counter
- * (h->ctrl_skip). */
+/* HTTP/3 over QMux: the control stream after SETTINGS. Checked: the
+ * frame type may appear there (RFC 9114 7.2); CANCEL_PUSH, GOAWAY and
+ * MAX_PUSH_ID are buffered whole and carry exactly one varint (7.1);
+ * CANCEL_PUSH is H3_ID_ERROR, a rising GOAWAY id (5.2) or a falling
+ * MAX_PUSH_ID (7.2.7) too. Every other frame's payload -- a reserved
+ * (grease) or extension frame larger than H3QX_CTRL_BUF included -- is
+ * skipped unbuffered via a byte counter (h->ctrl_skip). */
 
 /* RFC 9114 7.2: may this frame follow SETTINGS on the control stream?
  * DATA/HEADERS (7.2.1/7.2.2) may not; a 2nd SETTINGS (7.2.4) may not
- * (h3_settings_first); GOAWAY, MAX_PUSH_ID and unknown types pass. */
+ * (h3_settings_first); CANCEL_PUSH, GOAWAY, MAX_PUSH_ID and unknown
+ * types pass. */
 static int h3qx_ctrl_frame_ok(h3qx* h, u64 type) {
   if (type == H3_FRAME_SETTINGS) {
     return h3_settings_first(&h->ctrl_seq, type); /* 0: already done */
@@ -45,25 +47,48 @@ static int h3qx_ctrl_close(qxconn* c, u64 code, wired_obuf* out) {
   return 0;
 }
 
-/* RFC 9114 7.2.3/7.2.6/7.2.7: CANCEL_PUSH, GOAWAY and MAX_PUSH_ID carry
- * exactly one varint, so their payload is buffered and checked. */
+/* RFC 9114 7.2.3: h3qx never sends PUSH_PROMISE, so every CANCEL_PUSH
+ * names an unpromised push ID. */
+static u64 h3qx_ctrl_on_cancel(h3qx* h, u64 id) {
+  (void)h;
+  (void)id;
+  return H3_ID_ERROR;
+}
+
+/* RFC 9114 5.2: a GOAWAY id larger than an earlier one is H3_ID_ERROR. */
+static u64 h3qx_ctrl_on_goaway(h3qx* h, u64 id) {
+  h3_control_goaway(&h->ctrl_goaway, id);
+  return H3_ID_ERROR * (u64)(h->ctrl_goaway.error != H3_ERR_NONE);
+}
+
+/* RFC 9114 7.2.7: a MAX_PUSH_ID smaller than an earlier one too. */
+static u64 h3qx_ctrl_on_max_push(h3qx* h, u64 id) {
+  return H3_ID_ERROR * (u64)!h3_push_set_max(&h->ctrl_push, id);
+}
+
+/* The one-varint frames (RFC 9114 7.2.3/7.2.6/7.2.7), by type. */
+static u64 (*const h3qx_ctrl_id_fns[])(h3qx*, u64) = {
+    [H3_FRAME_CANCEL_PUSH] = h3qx_ctrl_on_cancel,
+    [H3_FRAME_GOAWAY]      = h3qx_ctrl_on_goaway,
+    [H3_FRAME_MAX_PUSH_ID] = h3qx_ctrl_on_max_push};
+#define H3QX_CTRL_ID_FNS_N \
+  (sizeof h3qx_ctrl_id_fns / sizeof h3qx_ctrl_id_fns[0])
+
 static int h3qx_ctrl_id_frame(u64 type) {
-  return type == H3_FRAME_CANCEL_PUSH || type == H3_FRAME_GOAWAY ||
-         type == H3_FRAME_MAX_PUSH_ID;
+  return type < H3QX_CTRL_ID_FNS_N && h3qx_ctrl_id_fns[type];
 }
 
 /* The pump steps: closed, waiting for more bytes, one frame consumed. */
 enum { H3QX_CTRL_CLOSED, H3QX_CTRL_WAIT, H3QX_CTRL_NEXT };
 
 /* RFC 9114 7.1: a payload other than one varint is H3_FRAME_ERROR;
- * 7.2.3: h3qx never sends PUSH_PROMISE, so every CANCEL_PUSH names an
- * unpromised push ID, H3_ID_ERROR. 0 when the frame is acceptable. */
-static u64 h3qx_ctrl_id_code(u64 type, wired_span p) {
+ * else the frame's own rule. 0 when the frame is acceptable. */
+static u64 h3qx_ctrl_id_code(h3qx* h, u64 type, wired_span p) {
   u64 v;
   if (!h3_frame_one_varint(p, &v)) {
     return H3_FRAME_ERROR;
   }
-  return H3_ID_ERROR * (u64)(type == H3_FRAME_CANCEL_PUSH);
+  return h3qx_ctrl_id_fns[type](h, v);
 }
 
 static int h3qx_ctrl_id_whole(
@@ -72,7 +97,7 @@ static int h3qx_ctrl_id_whole(
   if (h->ctrl_n < hd + len) {
     return H3QX_CTRL_WAIT;
   }
-  e = h3qx_ctrl_id_code(type, wired_span_of(h->ctrl + hd, len));
+  e = h3qx_ctrl_id_code(h, type, wired_span_of(h->ctrl + hd, len));
   if (e) {
     return h3qx_ctrl_close(c, e, out);
   }
