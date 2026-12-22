@@ -61,6 +61,8 @@ qxsrv* qxsrv_start(const srvrun_cfg* cfg, const wired_srvrun_opt* opt) {
   g_qxsrv.live        = 1;
   g_qxsrv.shut_ms     = 0;
   g_qxsrv.pending     = 0;
+  g_qxsrv.rdy         = 0;
+  g_qxsrv.lrev        = 0;
   g_qxsrv.pending_max = (u32)u64_min(
       qxsrv_or(opt->qmux_pending_max, QXSRV_PENDING_DEFAULT),
       QXSRV_MAX_CONNS / 2);
@@ -101,6 +103,8 @@ void qxsrv_stop(qxsrv* q) {
   q->lfd     = -1;
   q->live    = 0;
   q->pending = 0;
+  q->rdy     = 0;
+  q->lrev    = 0;
 }
 
 static qxsrv_conn* qxsrv_free_slot(qxsrv* q) {
@@ -175,16 +179,23 @@ static void qxsrv_shut_check(qxsrv* q, u64 now_ms) {
   }
 }
 
-void qxsrv_step(qxsrv* q, const srvrun_cfg* cfg, u64 now_ms) {
+/* bounded: a connect flood cannot hold the step */
+static void qxsrv_accepts(qxsrv* q, u64 now_ms) {
   usz n = 0;
-  (void)cfg;
-  qxsrv_shut_check(q, now_ms);
-  /* bounded: a connect flood cannot hold the step */
   while (n < QXSRV_MAX_CONNS && qxsrv_accept_one(q, now_ms)) {
     n++;
   }
+}
+
+void qxsrv_step(qxsrv* q, const srvrun_cfg* cfg, u64 now_ms) {
+  (void)cfg;
+  qxsrv_shut_check(q, now_ms);
+  if (qxsrv_flagged(q, q->lrev)) {
+    qxsrv_accepts(q, now_ms);
+  }
   qxsrv_conns(q, now_ms);
   qxsrv_timers(q, now_ms);
+  q->rdy = 0;
 }
 
 /* The slot index of s inside g_qxsrv.conns, or QXSRV_MAX_CONNS. */

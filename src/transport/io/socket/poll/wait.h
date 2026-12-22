@@ -5,6 +5,8 @@
 
 #define POLLIN 0x001  /* POLLIN: data to read */
 #define POLLOUT 0x004 /* POLLOUT: writable (a connect finished) */
+#define POLLERR 0x008 /* POLLERR: error pending (revents only) */
+#define POLLHUP 0x010 /* POLLHUP: hung up (revents only) */
 
 /** struct pollfd as the kernel expects it (events/revents are short). */
 typedef struct {

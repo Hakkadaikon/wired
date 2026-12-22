@@ -259,7 +259,132 @@ static void test_qxsrv_bind_collision_refused(void) {
   wired_arch_close(occ);
 }
 
+/* Readiness from qxsrv_poll_wait gates the accept and each slot's read;
+ * a step without a fresh poll (rdy 0) tries both, as before. */
+static void test_qxsrv_accept_waits_for_pollin(void) {
+  qxsrv* q = qxsrvt_start(0);
+  i64    c = qxsrvt_connect();
+  if (!q) {
+    CHECK(0);
+    return;
+  }
+  q->rdy  = 1;
+  q->lrev = 0;
+  qxsrv_step(q, &qxsrvt_cfg, 1000);
+  CHECK(qxsrvt_count(q, QXSRV_TLS) == 0); /* not flagged: still queued */
+  CHECK(qxsrv_poll_wait(q, 0, 0, 1000, 1000) > 0);
+  CHECK(q->rdy && (q->lrev & POLLIN));
+  qxsrv_step(q, &qxsrvt_cfg, 1000);
+  CHECK(qxsrvt_count(q, QXSRV_TLS) == 1);
+  CHECK(q->rdy == 0); /* consumed by the step */
+  tcpc_close(c);
+  qxsrvt_stop();
+}
+
+static void test_qxsrv_unknown_readiness_accepts(void) {
+  qxsrv* q = qxsrvt_start(0);
+  i64    c = qxsrvt_connect();
+  if (!q) {
+    CHECK(0);
+    return;
+  }
+  q->rdy = 1;
+  qxsrv_step(q, &qxsrvt_cfg, 1000);
+  qxsrv_step(q, &qxsrvt_cfg, 1000); /* rdy cleared: tries the accept */
+  CHECK(qxsrvt_count(q, QXSRV_TLS) == 1);
+  tcpc_close(c);
+  qxsrvt_stop();
+}
+
+/* A partial TLS header (no alert yet) shows whether the slot was read. */
+static void test_qxsrv_read_waits_for_pollin(void) {
+  static const u8 part[3] = {0x16, 0x03, 0x01};
+  qxsrv*          q       = qxsrvt_start(0);
+  i64             c       = qxsrvt_connect();
+  if (!q) {
+    CHECK(0);
+    return;
+  }
+  qxsrv_step(q, &qxsrvt_cfg, 1000);
+  CHECK(tcpc_send(c, wired_span_of(part, sizeof part)) == sizeof part);
+  q->rdy          = 1;
+  q->conns[0].rev = 0;
+  qxsrv_step(q, &qxsrvt_cfg, 1000);
+  CHECK(q->conns[0].tls.rx_len == 0);
+  CHECK(qxsrv_poll_wait(q, 0, 0, 1000, 1000) > 0);
+  CHECK(q->conns[0].rev & POLLIN);
+  qxsrv_step(q, &qxsrvt_cfg, 1000);
+  CHECK(q->conns[0].tls.rx_len == sizeof part);
+  tcpc_close(c);
+  qxsrvt_stop();
+}
+
+/* POLLHUP (or POLLERR) without POLLIN still reads, sees EOF and reaps. */
+static void test_qxsrv_pollhup_reaps(void) {
+  qxsrv* q = qxsrvt_start(0);
+  i64    c = qxsrvt_connect();
+  if (!q) {
+    CHECK(0);
+    return;
+  }
+  qxsrv_step(q, &qxsrvt_cfg, 1000);
+  tcpc_close(c);
+  poll_wait_readable(q->conns[0].fd, 1000);
+  q->rdy          = 1;
+  q->lrev         = 0;
+  q->conns[0].rev = POLLHUP;
+  qxsrv_step(q, &qxsrvt_cfg, 1000);
+  CHECK(qxsrvt_count(q, QXSRV_FREE) == QXSRV_MAX_CONNS);
+  qxsrvt_stop();
+}
+
+/* A free slot 0 is skipped in the poll set: the revents of the live
+ * slot 1 land on conns[1], not conns[0]. */
+static void test_qxsrv_poll_maps_past_free_slot(void) {
+  static const u8 part[3] = {0x16, 0x03, 0x01};
+  qxsrv*          q       = qxsrvt_start(0);
+  i64             a       = qxsrvt_connect();
+  i64             b       = qxsrvt_connect();
+  if (!q) {
+    CHECK(0);
+    return;
+  }
+  qxsrv_step(q, &qxsrvt_cfg, 1000);
+  qxsrv_drop(q, &q->conns[0]);
+  CHECK(tcpc_send(b, wired_span_of(part, sizeof part)) == sizeof part);
+  CHECK(qxsrv_poll_wait(q, 0, 0, 1000, 1000) > 0);
+  CHECK(q->conns[0].phase == QXSRV_FREE && q->conns[0].rev == 0);
+  CHECK(q->conns[1].rev & POLLIN);
+  tcpc_close(a);
+  tcpc_close(b);
+  qxsrvt_stop();
+}
+
+/* A poll result never outlives a stop: the next start begins unknown. */
+static void test_qxsrv_restart_clears_readiness(void) {
+  qxsrv* q = qxsrvt_start(0);
+  if (!q) {
+    CHECK(0);
+    return;
+  }
+  q->rdy  = 1;
+  q->lrev = POLLIN;
+  qxsrv_stop(q);
+  CHECK(q->rdy == 0 && q->lrev == 0);
+  q->rdy  = 1;
+  q->lrev = POLLIN;
+  q       = qxsrv_start(&qxsrvt_cfg, &qxsrvt_opt);
+  CHECK(q != 0 && q->rdy == 0 && q->lrev == 0);
+  qxsrvt_stop();
+}
+
 void test_qxsrv(void) {
+  test_qxsrv_poll_maps_past_free_slot();
+  test_qxsrv_restart_clears_readiness();
+  test_qxsrv_accept_waits_for_pollin();
+  test_qxsrv_unknown_readiness_accepts();
+  test_qxsrv_read_waits_for_pollin();
+  test_qxsrv_pollhup_reaps();
   test_qxsrv_accept_counts_pending();
   test_qxsrv_pending_cap_closes_at_accept();
   test_qxsrv_pending_clamped();

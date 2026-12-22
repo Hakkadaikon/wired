@@ -13,10 +13,14 @@ static usz qxsrv_poll_lfd(const qxsrv* q, i64* fds, u16* events, usz cap) {
   return 1;
 }
 
+/* 1 for a slot in the poll set: qxsrv_poll_slot and qxsrv_keep_slot must
+ * agree, or revents land on the wrong slot. */
+static int qxsrv_polled(const qxsrv_conn* c) { return c->phase != QXSRV_FREE; }
+
 /* POLLIN always (records, close_notify, FIN); POLLOUT while the ring holds
  * bytes. */
 static usz qxsrv_poll_slot(const qxsrv_conn* c, i64* fd, u16* ev) {
-  if (c->phase == QXSRV_FREE) {
+  if (!qxsrv_polled(c)) {
     return 0;
   }
   *fd = c->fd;
@@ -55,20 +59,56 @@ static u64 qxsrv_timeout(const qxsrv* q, u64 timeout_ms, u64 now_ms) {
   return u64_min(timeout_ms, d > now_ms ? d - now_ms : 0);
 }
 
+/* q's part of the pollfds, in qxsrv_poll_set's order. */
+static usz qxsrv_poll_fill(const qxsrv* q, pollfd* p) {
+  i64 fds[QXSRV_POLL_MAX - POLL_WAIT_MAX];
+  u16 ev[QXSRV_POLL_MAX - POLL_WAIT_MAX];
+  usz m = qxsrv_poll_set(q, fds, ev, QXSRV_POLL_MAX - POLL_WAIT_MAX);
+  for (usz i = 0; i < m; i++) {
+    poll_fill_readable(&p[i], fds[i]);
+    p[i].events = ev[i];
+  }
+  return m;
+}
+
+static usz qxsrv_keep_slot(qxsrv_conn* c, const pollfd* p) {
+  if (!qxsrv_polled(c)) {
+    return 0;
+  }
+  c->rev = p->revents;
+  return 1;
+}
+
+static usz qxsrv_keep_lfd(qxsrv* q, const pollfd* p, usz m) {
+  usz k   = q->lfd >= 0 && m;
+  q->lrev = k ? p[0].revents : 0;
+  return k;
+}
+
+/* The revents back where qxsrv_poll_set took the m fds from; the next
+ * step reads only what was flagged. */
+static void qxsrv_poll_keep(qxsrv* q, const pollfd* p, usz m) {
+  usz k = qxsrv_keep_lfd(q, p, m);
+  for (usz i = 0; i < QXSRV_MAX_CONNS && k < m; i++) {
+    k += qxsrv_keep_slot(&q->conns[i], p + k);
+  }
+  q->rdy = 1;
+}
+
 i64 qxsrv_poll_wait(
-    const qxsrv* q, const i64* udp, usz n, u64 timeout_ms, u64 now_ms) {
+    qxsrv* q, const i64* udp, usz n, u64 timeout_ms, u64 now_ms) {
   pollfd p[QXSRV_POLL_MAX];
-  i64    fds[QXSRV_POLL_MAX - POLL_WAIT_MAX];
-  u16    ev[QXSRV_POLL_MAX - POLL_WAIT_MAX];
-  usz    m = qxsrv_poll_set(q, fds, ev, QXSRV_POLL_MAX - POLL_WAIT_MAX);
+  usz    m;
+  i64    r;
   for (usz i = 0; i < n; i++) {
     poll_fill_readable(&p[i], udp[i]);
   }
-  for (usz i = 0; i < m; i++) {
-    poll_fill_readable(&p[n + i], fds[i]);
-    p[n + i].events = ev[i];
-  }
+  m = qxsrv_poll_fill(q, p + n);
   /* (u64)-1, srvrun's "no bound", becomes poll's -1 */
-  return wired_arch_poll(
+  r = wired_arch_poll(
       p, (i64)(n + m), (i64)qxsrv_timeout(q, timeout_ms, now_ms));
+  if (r >= 0) {
+    qxsrv_poll_keep(q, p + n, m);
+  }
+  return r;
 }

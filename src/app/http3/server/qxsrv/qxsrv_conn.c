@@ -187,7 +187,9 @@ static void qxsrv_tick(qxsrv_conn* c) {
 
 void qxsrv_conn_step(qxsrv* q, qxsrv_conn* c, u64 now_ms) {
   c->now_ms = now_ms;
-  qxsrv_read(q, c);
+  if (qxsrv_flagged(q, c->rev)) {
+    qxsrv_read(q, c);
+  }
   qxsrv_tick(c);
   qxsrv_settle(q, c);
   qxsrv_flush(c);

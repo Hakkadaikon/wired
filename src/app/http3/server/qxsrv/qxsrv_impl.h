@@ -120,6 +120,13 @@ int qxsrv_ws_peer(const qxsrv_conn* c);
 /* WS_HEAD after the write: 408 once the head deadline passed. */
 void qxsrv_ws_reap(qxsrv* q, qxsrv_conn* c);
 
+/* 1 unless the last poll (q->rdy) saw nothing on the fd with revents
+ * rev: HUP and ERR count, as the read that follows sees the EOF or
+ * error. Without a poll since the last step, every fd is tried. */
+static inline int qxsrv_flagged(const qxsrv* q, u16 rev) {
+  return !q->rdy || (rev & (POLLIN | POLLHUP | POLLERR));
+}
+
 /* Unsent ring bytes. */
 static inline usz qxsrv_tx_queued(const qxsrv_conn* c) {
   return (usz)(c->tx_total - c->tx_sent);

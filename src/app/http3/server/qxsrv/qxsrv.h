@@ -117,6 +117,8 @@ typedef struct qxsrv_conn {
    * message with its Size dropped (draft-lcurley-qmux-websocket-01 4),
    * and a close drains until the peer's Close (6; RFC 6455 7.1.1). */
   int ws;
+  /** poll(2) revents from the last qxsrv_poll_wait (see qxsrv.rdy). */
+  u16 rev;
   /** WS_HEAD: request head bytes so far and wshs_parse's resume offset
    * (both 0 in a fresh slot). */
   usz head_n;
@@ -154,6 +156,11 @@ typedef struct qxsrv {
   u32        tp_timeout_ms;
   u32        gen;     /**< last session generation handed out */
   u64        shut_ms; /**< shutdown hard-close time, 0 = running */
+  /** 1 from a qxsrv_poll_wait until the next qxsrv_step: lrev and each
+   * slot's rev then gate the accept and the reads. */
+  int rdy;
+  /** The listener's revents from that poll. */
+  u16 lrev;
   /** The run's identity (cfg->id) for tlss. */
   sdrv_init_in id;
   tlss_cfg     tls;
@@ -191,11 +198,13 @@ void qxsrv_close_all(qxsrv* q);
 usz qxsrv_poll_set(const qxsrv* q, i64* fds, u16* events, usz cap);
 
 /* One poll(2) over the UDP fds udp[0..n) and q's fds; timeout_ms is cut
- * to q's next deadline. Returns poll's result. */
+ * to q's next deadline. Keeps q's revents for the next qxsrv_step.
+ * Returns poll's result. */
 i64 qxsrv_poll_wait(
-    const qxsrv* q, const i64* udp, usz n, u64 timeout_ms, u64 now_ms);
+    qxsrv* q, const i64* udp, usz n, u64 timeout_ms, u64 now_ms);
 
-/* Accept what is waiting and run the timers at now_ms. */
+/* Accept what is waiting and run the timers at now_ms. After a
+ * qxsrv_poll_wait only the fds it flagged are accepted on or read. */
 void qxsrv_step(qxsrv* q, const srvrun_cfg* cfg, u64 now_ms);
 
 /* The earliest slot deadline, 0 when none. */
