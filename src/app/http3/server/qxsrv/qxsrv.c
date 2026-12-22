@@ -3,8 +3,10 @@
 /* Static, never in wired_srvrun_env: apps without QMux keep the env size,
  * and the per-slot TLS/QMux/WebSocket buffers (ring, stage, message,
  * request head) bring it near 36 MiB of BSS, touched only by slots in
- * use. */
-static qxsrv g_qxsrv = {.lfd = -1};
+ * use. Zero-initialized on purpose: any nonzero member (an lfd of -1)
+ * moves all of it into .data and the binary grows by 35 MB. Unseen until
+ * qxsrv_start sets lfd: qxsrv_active() is 0 while live is. */
+static qxsrv g_qxsrv;
 _Static_assert(sizeof(qxsrv) <= (40u << 20), "qxsrv exceeds its budget");
 
 qxsrv* qxsrv_active(void) { return g_qxsrv.live ? &g_qxsrv : 0; }
