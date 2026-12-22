@@ -11,10 +11,18 @@
 # (examples/moqt_chat/justfile's `up` recipe does both steps for you.)
 FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS ca
 
+# The image's copy only loses its symbol tables (~250 KB of 1.4 MB): the
+# build output keeps them for debugging, the running server never reads
+# them.
+FROM ca AS strip
+RUN apk add --no-cache binutils
+COPY examples/moqt_chat/server/wired_server /wired_server
+RUN strip /wired_server
+
 FROM scratch
 
 COPY --from=ca /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
-COPY examples/moqt_chat/server/wired_server /wired_server
+COPY --from=strip /wired_server /wired_server
 
 # 4433/tcp documents the QMux port used with --qmux-port 4433 (off by
 # default; EXPOSE only labels the image, compose uses host networking).
