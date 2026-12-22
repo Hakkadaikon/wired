@@ -3,7 +3,8 @@
 # main touches what goes into the binary or the image, by hand
 # (workflow_dispatch), and from moqt-chat-cert.yml after it stages a new
 # certificate (workflow_call), so every machine restart is a full deploy
-# that carries the variables below. The ports and public URL come from the
+# that carries the variables below. The ports (UDP, the lobby's UDP and
+# QMux's TCP on the UDP port's number) and public URL come from the
 # repository variables MOQT_CHAT_HOST / MOQT_CHAT_PORT /
 # MOQT_CHAT_LOBBY_PORT; the rest of the server's settings live in fly.toml
 # [env].
@@ -73,18 +74,20 @@ jobs:
         run: nix develop -c just ninja examples/moqt_chat/server/wired_server
       # Fly does not translate UDP ports: each service listens on the same
       # port it is reached on, so both of its lines take one value -- the
-      # first [[services]] MOQT_CHAT_PORT, the second MOQT_CHAT_LOBBY_PORT.
-      # The ports differ (checked above), so each count is one service's.
-      - name: Point fly.toml's UDP services at the two ports
+      # first [[services]] (UDP) and the third (QMux TCP) MOQT_CHAT_PORT,
+      # the second MOQT_CHAT_LOBBY_PORT. The ports differ (checked above),
+      # so each count is its services'.
+      - name: Point fly.toml's services at the two ports
         working-directory: examples/moqt_chat/server
         run: |
           awk -v main="$PORT" -v lobby="$LOBBY_PORT" '
             /^\[\[services\]\]$/ { n++ }
-            /^ *(internal_port|port) = [0-9]+$/ { sub(/[0-9]+$/, n == 1 ? main : lobby) }
+            /^ *(internal_port|port) = [0-9]+$/ { sub(/[0-9]+$/, n == 2 ? lobby : main) }
             { print }
           ' fly.toml > fly.toml.new
           mv fly.toml.new fly.toml
-          test "$(grep -cE "^ *(internal_port|port) = $PORT\$" fly.toml)" = 2
+          test "$(grep -c '^\[\[services\]\]$' fly.toml)" = 3
+          test "$(grep -cE "^ *(internal_port|port) = $PORT\$" fly.toml)" = 4
           test "$(grep -cE "^ *(internal_port|port) = $LOBBY_PORT\$" fly.toml)" = 2
       # Also applies secrets moqt-chat-cert.yml staged.
       - name: Deploy
@@ -95,4 +98,5 @@ jobs:
           nix develop ../../..#deploy -c flyctl deploy --remote-only \
             --env "WIRED_PORT=$PORT" \
             --env "WIRED_LOBBY_PORT=$LOBBY_PORT" \
+            --env "WIRED_QMUX_PORT=$PORT" \
             --env "WIRED_PUBLIC_URL=https://$HOST:$PORT"

@@ -5,9 +5,9 @@ primary_region = "nrt"
 [build]
   dockerfile = "Dockerfile.fly"
 
-# WIRED_PORT, WIRED_LOBBY_PORT and WIRED_PUBLIC_URL come from the deploy
-# workflow's --env (repository variables MOQT_CHAT_HOST / MOQT_CHAT_PORT /
-# MOQT_CHAT_LOBBY_PORT).
+# WIRED_PORT, WIRED_LOBBY_PORT, WIRED_QMUX_PORT and WIRED_PUBLIC_URL come
+# from the deploy workflow's --env (repository variables MOQT_CHAT_HOST /
+# MOQT_CHAT_PORT / MOQT_CHAT_LOBBY_PORT).
 # WIRED_BIND: Fly delivers UDP only to (and accepts replies only from) the
 # per-machine fly-global-services address; the server resolves the name
 # through /etc/hosts. WIRED_NO_DF: Fly's UDP egress silently drops
@@ -51,22 +51,21 @@ primary_region = "nrt"
   [[services.ports]]
     port = 4434
 
-# QMux over TCP (WIRED_QMUX_PORT, off by default). To turn it on, set
-# WIRED_QMUX_PORT to MOQT_CHAT_PORT's value in [env] and uncomment this raw
-# TCP service with both ports set to that value (no handlers: the server
-# terminates TLS itself). The bundled frontend dials wss:// at the public
-# URL's port, so it must be MOQT_CHAT_PORT. The deploy workflow rewrites
-# only the two UDP services: extend it before uncommenting. Left commented
-# so a deploy opens no public TCP port.
-# [[services]]
-#   protocol = "tcp"
-#   internal_port = MOQT_CHAT_PORT
-#   auto_stop_machines = "off"
-#   auto_start_machines = false
-#   min_machines_running = 1
-#
-#   [[services.ports]]
-#     port = MOQT_CHAT_PORT
+# QMux over TCP and over WebSocket (WIRED_QMUX_PORT, from the deploy
+# workflow's --env): browsers dial wss:// at the public URL's port, so it
+# is MOQT_CHAT_PORT's number, on TCP beside the UDP service. Raw TCP, no
+# handlers: the server terminates TLS itself. The server binds TCP on ::,
+# not WIRED_BIND (fly-global-services takes UDP only). The deploy workflow
+# rewrites this service's two 4433s to MOQT_CHAT_PORT as well.
+[[services]]
+  protocol = "tcp"
+  internal_port = 4433
+  auto_stop_machines = "off"
+  auto_start_machines = false
+  min_machines_running = 1
+
+  [[services.ports]]
+    port = 4433
 
 # Secrets hold base64 PEM; the cert workflow sets them.
 [[files]]
