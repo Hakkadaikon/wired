@@ -31,20 +31,16 @@ static int tlsrec_can_open(const tlsrec_dir* d, usz ct_n) {
 
 static int tlsrec_decrypt(
     tlsrec_dir* d, wired_mspan rec, u8* type, wired_span* content) {
-  usz    ct_n = rec.n - TLSREC_HDR;
-  u8*    body = rec.p + TLSREC_HDR;
-  u8     nonce[GCM_NONCE];
-  aes128 a;
-  int    ok;
+  usz ct_n = rec.n - TLSREC_HDR;
+  u8* body = rec.p + TLSREC_HDR;
+  u8  nonce[GCM_NONCE];
   if (!tlsrec_can_open(d, ct_n)) {
     return 0;
   }
-  tlsrec_aead(d, &a, nonce);
-  ok = gcm_open(
-      &(gcm_ctx){&a, nonce, wired_span_of(rec.p, TLSREC_HDR)},
-      wired_span_of(body, ct_n), body);
-  bytes_wipe(&a, sizeof(a));
-  if (!ok) {
+  const gcm_key* k = tlsrec_aead(d, nonce);
+  if (!gcm_key_open(
+          k, nonce, wired_span_of(rec.p, TLSREC_HDR), wired_span_of(body, ct_n),
+          body)) {
     return 0; /* bad_record_mac */
   }
   d->seq++;

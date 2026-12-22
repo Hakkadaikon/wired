@@ -1,7 +1,7 @@
 #include "crypto/symmetric/aead/gcmx86/gcmx86_impl.h"
 
 static gcmx86_v gcmx86_rk_word(const u32* rk);
-static void     gcmx86_init_powers(gcmx86* x);
+static void     gcmx86_init_powers(gcmx86* x, usz from, usz to);
 
 /* SubWord (FIPS 197 5.2) by the S-box inside aesenclast: with w in all four
  * columns ShiftRows (5.1.2) moves nothing, so column 0 is SubBytes(w) and
@@ -32,17 +32,17 @@ void gcmx86_aes_words(const u32* rk, usz nr, const u8 in[16], u8 out[16]) {
   gcmx86_store(out, wired_arch_aesenclast(s, gcmx86_rk_word(rk + 4 * nr)));
 }
 
-/* hp[i] = H^(i+1) as GHASH operands, for the four-block fold
- * (gcmx86_ghash.c). */
-static void gcmx86_init_powers(gcmx86* x) {
+/* hp[from..to) = H^(from+1)..H^to as GHASH operands, for the 4- and
+ * 8-block folds (gcmx86_gh_foldn); hp[from - 1] is already set. */
+static void gcmx86_init_powers(gcmx86* x, usz from, usz to) {
   gcmx86_v h = gcmx86_load_rev(x->h, 16);
-  gcmx86_v p = h;
-  gcmx86_store(x->hp[0], p);
-  for (usz i = 1; i < 4; i++) {
-    p = gcmx86_gfmul(p, h);
-    gcmx86_store(x->hp[i], p);
+  for (usz i = from; i < to; i++) {
+    gcmx86_store(x->hp[i], gcmx86_gfmul(gcmx86_load(x->hp[i - 1]), h));
   }
+  x->np = to;
 }
+
+void gcmx86_powers8(gcmx86* x) { gcmx86_init_powers(x, 4, 8); }
 
 void gcmx86_init_rk(gcmx86* x, const u32* rk, usz nr) {
   gcmx86_v zero = {0};
@@ -51,7 +51,8 @@ void gcmx86_init_rk(gcmx86* x, const u32* rk, usz nr) {
     be_put_be32((u8*)x->rk + 4 * i, rk[i]); /* be words = FIPS bytes */
   }
   gcmx86_store(x->h, gcmx86_aes(x, zero)); /* H = E(K, 0^128), 6.4 */
-  gcmx86_init_powers(x);
+  gcmx86_store(x->hp[0], gcmx86_load_rev(x->h, 16));
+  gcmx86_init_powers(x, 1, 4);
 }
 
 void gcmx86_init(gcmx86* x, const u8 key[16]) {

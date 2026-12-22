@@ -248,7 +248,28 @@ static void test_tlsrec_ccs_passthrough(void) {
   CHECK(out[3] == 0 && out[4] == 2 && out[5] == TLSREC_CCS);
 }
 
+/* RFC 9846 4.6.3: after a key update both ends seal and open under
+ * generation N+1, and a generation-N record no longer opens. */
+static void test_tlsrec_ku_round_trip(void) {
+  u8         sw[32] = {7}, sr[32] = {7}, out[2][64], buf[64], type;
+  wired_obuf ob[2] = {{out[0], 64, 0}, {out[1], 64, 0}};
+  tlsrec_dir w, r;
+  wired_span c;
+  tlsrec_keys(&w, sw);
+  tlsrec_keys(&r, sr);
+  CHECK(tlsrec_seal(&w, TLSREC_APPDATA, wired_span_of(sw, 20), &ob[0]) > 0);
+  tlsrec_ku_next(&w, sw);
+  CHECK(tlsrec_seal(&w, TLSREC_APPDATA, wired_span_of(sr, 20), &ob[1]) > 0);
+  CHECK(tlsrt_open(&r, out[0], ob[0].len, buf, &type, &c));
+  tlsrec_ku_next(&r, sr);
+  CHECK(tlsrec_open(&r, wired_mspan_of(out[1], ob[1].len), &type, &c));
+  CHECK(type == TLSREC_APPDATA && c.n == 20 && c.p[0] == 7);
+  r.seq = 0; /* the generation-0 record at its own sequence number */
+  CHECK(!tlsrt_open(&r, out[0], ob[0].len, buf, &type, &c));
+}
+
 void test_tlsrec(void) {
+  test_tlsrec_ku_round_trip();
   test_tlsrec_rfc8448_server_hs_record();
   test_tlsrec_rfc8448_client_fin_record();
   test_tlsrec_rfc8448_app_records();

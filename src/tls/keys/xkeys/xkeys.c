@@ -16,6 +16,7 @@ static int xkeys_current(const xkeys* x, const initial_keys* k) {
 
 static void xkeys_build(xkeys* x, const initial_keys* k) {
   gcmx86_init(&x->aead, k->key);
+  gcmx86_powers8(&x->aead); /* only the AEAD runs GHASH; hp is ECB only */
   gcmx86_init(&x->hp, k->hp);
   bytes_memcpy(x->key, k->key, sizeof x->key);
   bytes_memcpy(x->hpkey, k->hp, sizeof x->hpkey);

@@ -119,6 +119,7 @@
 #include "crypto/symmetric/aead/gcm/gcm_ctr.c"
 #include "crypto/symmetric/aead/gcm/gcm_gcm256.c"
 #include "crypto/symmetric/aead/gcm/gcm_gcm256x86.c"
+#include "crypto/symmetric/aead/gcm/gcm_key.c"
 #include "crypto/symmetric/aead/gcm/gcm_open.c"
 #include "crypto/symmetric/aead/gcmx86/gcmx86.c"
 #include "crypto/symmetric/aead/gcmx86/gcmx86_aes.c"

@@ -112,6 +112,7 @@ static void gcmx86_diff_one(usz n, usz an) {
   gcmx86_cached = 0;
 
   gcmx86_init(&x, key);
+  gcmx86_powers8(&x); /* the 8-block folds (gcm_key / xkeys AEAD) */
   CHECK(
       gcmx86_seal(
           &x, nonce, wired_span_of(aad, an), wired_span_of(pt, n), got) ==
@@ -199,16 +200,19 @@ static void test_gcmx86_ctr_wraps(void) {
   CHECK(be_get_be32(j + 12) == 0xfffffffeu); /* J0 itself is left alone */
 }
 
-/* hp[] holds H, H^2, H^3, H^4 (as GHASH operands): each is the one before
- * times H. */
+/* hp[] holds H .. H^8 (as GHASH operands): each is the one before times
+ * H. gcmx86_init builds the first four, gcmx86_powers8 the rest. */
 static void test_gcmx86_h_powers(void) {
   u8       key[16] = {1, 2, 3}, got[16];
   gcmx86   x;
   gcmx86_v h, p;
   gcmx86_init(&x, key);
+  CHECK(x.np == 4);
+  gcmx86_powers8(&x);
   h = gcmx86_load_rev(x.h, 16);
   p = h;
-  for (usz i = 0; i < 4; i++) {
+  CHECK(x.np == 8);
+  for (usz i = 0; i < 8; i++) {
     gcmx86_store(got, p);
     for (usz k = 0; k < 16; k++) {
       CHECK(got[k] == x.hp[i][k]);

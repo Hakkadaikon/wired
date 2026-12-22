@@ -8,11 +8,10 @@ typedef struct {
   usz      n;    /**< how many wait */
 } gcmx86_gh;
 
-static gcmx86_v gcmx86_gh_fold4(const gcmx86* x, gcmx86_v y, const u8* p);
-static void     gcmx86_gh_fold(const gcmx86* x, gcmx86_gh* g);
-static void     gcmx86_gh_push(const gcmx86* x, gcmx86_gh* g, gcmx86_v blk);
-static usz      gcmx86_gh_lead(const gcmx86* x, gcmx86_gh* g, wired_span in);
-static usz      gcmx86_gh_bulk(
+static void gcmx86_gh_fold(const gcmx86* x, gcmx86_gh* g);
+static void gcmx86_gh_push(const gcmx86* x, gcmx86_gh* g, gcmx86_v blk);
+static usz  gcmx86_gh_lead(const gcmx86* x, gcmx86_gh* g, wired_span in);
+static usz  gcmx86_gh_bulk(
     const gcmx86* x, gcmx86_gh* g, wired_span in, usz off);
 static void gcmx86_gh_rest(
     const gcmx86* x, gcmx86_gh* g, wired_span in, usz off);
@@ -20,37 +19,15 @@ static void     gcmx86_gh_absorb(const gcmx86* x, gcmx86_gh* g, wired_span in);
 static gcmx86_v gcmx86_gh_lens(usz aad_n, usz ct_n);
 static gcmx86_v gcmx86_gh_done(const gcmx86* x, gcmx86_gh* g);
 
-/* Four whole blocks at p in one reduction:
- * Y' = (Y ^ X1) * H^4 ^ X2 * H^3 ^ X3 * H^2 ^ X4 * H.
- * The four 256-bit carry-less products are added before the one shift and
- * reduction. Both are linear over GF(2), so the sum reduces to what four
- * chained Y = (Y ^ X) * H steps give, and the four multiplies no longer
- * wait on each other. */
-static gcmx86_v gcmx86_gh_fold4(const gcmx86* x, gcmx86_v y, const u8* p) {
-  gcmx86_v lo, hi, l, h;
-  gcmx86_clmul256(
-      y ^ gcmx86_rev(gcmx86_load(p)), gcmx86_load(x->hp[3]), &lo, &hi);
-  for (usz i = 1; i < 4; i++) {
-    gcmx86_clmul256(
-        gcmx86_rev(gcmx86_load(p + 16 * i)), gcmx86_load(x->hp[3 - i]), &l, &h);
-    lo ^= l;
-    hi ^= h;
-  }
-  gcmx86_shl1_256(&lo, &hi);
-  return gcmx86_reduce(lo, hi);
-}
-
-/* The same fold for the n (1..4) waiting blocks: the first meets H^n. */
+/* The waiting n (1..4) blocks in one reduction, as gcmx86_gh_foldn does
+ * for whole blocks in place: the first meets H^n. */
 static void gcmx86_gh_fold(const gcmx86* x, gcmx86_gh* g) {
-  gcmx86_v lo = {0}, hi = {0}, l, h;
+  gcmx86_acc acc = {{0}, {0}, {0}};
   g->b[0] ^= g->y;
   for (usz i = 0; i < g->n; i++) {
-    gcmx86_clmul256(g->b[i], gcmx86_load(x->hp[g->n - 1 - i]), &l, &h);
-    lo ^= l;
-    hi ^= h;
+    gcmx86_acc_mul(&acc, g->b[i], x->hp[g->n - 1 - i]);
   }
-  gcmx86_shl1_256(&lo, &hi);
-  g->y = gcmx86_reduce(lo, hi);
+  g->y = gcmx86_acc_reduce(&acc);
   g->n = 0;
 }
 
@@ -71,16 +48,25 @@ static usz gcmx86_gh_lead(const gcmx86* x, gcmx86_gh* g, wired_span in) {
   return off;
 }
 
-/* With none waiting, every 64 bytes fold straight from in. */
+/* Fold every n-block run at off straight from in (n a constant once
+ * inlined, so the fold unrolls). */
+static inline __attribute__((always_inline)) usz
+gcmx86_gh_runs(const gcmx86* x, gcmx86_gh* g, wired_span in, usz off, usz n) {
+  for (; off + 16 * n <= in.n; off += 16 * n) {
+    g->y = gcmx86_gh_foldn(x, g->y, in.p + off, n);
+  }
+  return off;
+}
+
+/* With none waiting, every 128 (with H^8) then 64 bytes fold straight
+ * from in. */
 static usz gcmx86_gh_bulk(
     const gcmx86* x, gcmx86_gh* g, wired_span in, usz off) {
   if (g->n) {
     return off;
   }
-  for (; off + 64 <= in.n; off += 64) {
-    g->y = gcmx86_gh_fold4(x, g->y, in.p + off);
-  }
-  return off;
+  off = x->np == 8 ? gcmx86_gh_runs(x, g, in, off, 8) : off;
+  return gcmx86_gh_runs(x, g, in, off, 4);
 }
 
 /* The whole blocks left (fewer than four), then the zero-padded tail. */
@@ -119,8 +105,9 @@ static gcmx86_v gcmx86_gh_done(const gcmx86* x, gcmx86_gh* g) {
 }
 
 /* tag = GHASH(H; aad, ct, len block) ^ E(K, J0) (SP 800-38D 7.1). The
- * AAD, the ciphertext and the length block share the four-block folds, so
- * a short packet pays for a reduction per four blocks too. */
+ * AAD, the ciphertext and the length block share the folds (8 blocks per
+ * reduction with H^8, else 4; the waiting ones up to 4), so a short
+ * packet pays for a reduction per four blocks too. */
 void gcmx86_tag(
     const gcmx86* x,
     const u8      j0[16],

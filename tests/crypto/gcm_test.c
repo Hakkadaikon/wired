@@ -44,6 +44,21 @@ static void test_gcm_nist(void) {
   for (usz i = 0; i < 16; i++) {
     CHECK(ct[pl + i] == want_tag[i]);
   }
+  /* the same vector through the precomputed key, on the AES-NI path
+   * (when present) and on the software path forced by gcmx86_cached = 1 */
+  static gcm_key k;
+  for (int sw = 0; sw < 2; sw++) {
+    gcmx86_cached = sw;
+    gcm_key_init(&k, key);
+    CHECK(
+        gcm_key_seal(
+            &k, iv, wired_span_of(aad, al), wired_span_of(pt, pl), ct) ==
+        pl + 16);
+    CHECK(bytes_span_eq(wired_span_of(ct, pl), wired_span_of(want_ct, pl)));
+    CHECK(
+        bytes_span_eq(wired_span_of(ct + pl, 16), wired_span_of(want_tag, 16)));
+  }
+  gcmx86_cached = 0; /* re-probe */
 }
 
 /* Round-trip plus tamper detection (prover: AUTH_FAIL leaves pt untouched). */
@@ -215,7 +230,82 @@ static void test_gcm_open_short_ct_fails(void) {
   CHECK(gcm256_open(&g256, wired_span_of(tag256, GCM_TAG), pt) == 1);
 }
 
+/* gcm_key seal/open against the per-call gcm_seal oracle, byte for byte;
+ * an open writes pt only when the tag verifies (SP 800-38D 7.2). */
+static u8 gk_pt[16384], gk_want[16384 + 16], gk_got[16384 + 16], gk_dec[16384];
+
+static void gcm_key_tamper(
+    const gcm_key* k, const u8* nonce, wired_span aad, usz n, usz at) {
+  bytes_memset(gk_dec, 0xCC, n);
+  gk_got[at] ^= 0x80;
+  CHECK(
+      gcm_key_open(k, nonce, aad, wired_span_of(gk_got, n + 16), gk_dec) == 0);
+  gk_got[at] ^= 0x80;
+  CHECK(n == 0 || (gk_dec[0] == 0xCC && gk_dec[n - 1] == 0xCC));
+}
+
+static void gcm_key_one(usz n, usz an) {
+  u8             key[16], nonce[12], aad[32];
+  aes128         a;
+  static gcm_key k;
+  gcm_diff_fill(key, 16);
+  gcm_diff_fill(nonce, 12);
+  gcm_diff_fill(aad, an);
+  gcm_diff_fill(gk_pt, n);
+  aes128_init(&a, key);
+  gcm_key_init(&k, key);
+  wired_span ad = wired_span_of(aad, an);
+  CHECK(
+      gcm_seal(&(gcm_ctx){&a, nonce, ad}, wired_span_of(gk_pt, n), gk_want) ==
+      n + 16);
+  CHECK(gcm_key_seal(&k, nonce, ad, wired_span_of(gk_pt, n), gk_got) == n + 16);
+  CHECK(bytes_span_eq(
+      wired_span_of(gk_got, n + 16), wired_span_of(gk_want, n + 16)));
+  CHECK(
+      gcm_key_open(&k, nonce, ad, wired_span_of(gk_got, n + 16), gk_dec) == 1);
+  CHECK(bytes_span_eq(wired_span_of(gk_dec, n), wired_span_of(gk_pt, n)));
+  gcm_key_tamper(&k, nonce, ad, n, n); /* tag byte */
+  gcm_key_tamper(&k, nonce, ad, n, 0); /* first ct byte (tag when n == 0) */
+  CHECK(gcm_key_open(&k, nonce, ad, wired_span_of(gk_got, 15), gk_dec) == 0);
+}
+
+/* Lengths straddle the 4- and 8-block CTR/GHASH groups (64/128 bytes,
+ * 213 = 8 + 4 + 1 blocks + 5), the QUIC/TLS sizes and a full record. */
+static void gcm_key_sweep(void) {
+  static const usz lens[] = {0,   1,   15,  16,  17,  63,   64,   65,
+                             127, 128, 129, 213, 255, 1200, 16384};
+  static const usz aads[] = {0, 5, 13};
+  for (usz i = 0; i < sizeof(lens) / sizeof(lens[0]); i++) {
+    for (usz j = 0; j < sizeof(aads) / sizeof(aads[0]); j++) {
+      gcm_key_one(lens[i], aads[j]);
+    }
+  }
+}
+
+/* Both paths: AES-NI when present, and the software path forced through
+ * gcmx86_cached = 1 (restored to 0, re-probed, after). */
+static void test_gcm_key(void) {
+  static gcm_key k;
+  u8             key[16] = {0}, nonce[12] = {0}, ct[16 + 16], pt[16] = {0};
+  gcm_diff_rng = 0x6b657931;
+  gcm_key_sweep();
+  gcmx86_cached = 1;
+  gcm_key_sweep();
+  gcm_key_init(&k, key); /* built without the hardware context */
+  gcmx86_cached = 0;
+  CHECK(
+      gcm_key_seal(
+          &k, nonce, wired_span_of(pt, 0), wired_span_of(pt, 16), ct) == 32);
+  gcm_key_init(&k, key);
+  gcmx86_cached = 1; /* built with it, called without: software path */
+  CHECK(
+      gcm_key_open(
+          &k, nonce, wired_span_of(pt, 0), wired_span_of(ct, 32), pt) == 1);
+  gcmx86_cached = 0;
+}
+
 void test_gcm(void) {
+  test_gcm_key();
   test_gcm_open_short_ct_fails();
   test_gcm_nist();
   test_gcm_open();

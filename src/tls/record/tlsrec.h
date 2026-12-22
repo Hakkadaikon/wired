@@ -6,6 +6,7 @@
 
 #include "common/bytes/span/span.h"
 #include "common/platform/sys/syscall.h"
+#include "crypto/symmetric/aead/gcm/gcm.h"
 
 /* RFC 9846 5.1 header: type(1) legacy_record_version(2) length(2) */
 #define TLSREC_HDR 5
@@ -28,6 +29,11 @@ typedef struct {
   u8  key[16]; /**< AES-128-GCM key */
   u8  iv[12];  /**< write IV (the per-record nonce base) */
   u64 seq;     /**< next record sequence number */
+  /** key expanded once (tlsrec_keys); a zeroed dir expands it on first use
+   */
+  gcm_key gk;
+  /** gk holds key's expansion */
+  int gk_ok;
 } tlsrec_dir;
 
 /* RFC 9846 7.3: key = HKDF-Expand-Label(secret, "key", "", 16) and

@@ -27,9 +27,12 @@ typedef struct __attribute__((aligned(16))) {
   /** Rounds: 10 (AES-128) or 14 (AES-256), FIPS 197 5. */
   usz nr;
   u8  h[16]; /**< GHASH subkey H = AES_K(0^128) */
-  /** H^1..H^4 as GHASH operands (byte-reversed), hp[i] = H^(i+1): GHASH
-   * folds up to four blocks per reduction with them. */
-  u8 hp[4][16];
+  /** H^1..H^np as GHASH operands (byte-reversed), hp[i] = H^(i+1): GHASH
+   * folds up to np blocks per reduction with them. */
+  u8 hp[8][16];
+  /** Powers in hp: 4 from gcmx86_init / gcmx86_init_rk, 8 once
+   * gcmx86_powers8 ran (an AEAD key expanded once for many records). */
+  usz np;
 } gcmx86;
 
 /** 0 not yet known, 2 AES instructions present, 1 forced software path.
@@ -47,13 +50,18 @@ int gcmx86_supported(void);
  * header-protection mask (RFC 9001 5.4.3); x->h is not used. */
 void gcmx86_ecb(const gcmx86* x, const u8 in[16], u8 out[16]);
 
-/* Expand key into the round-key schedule and precompute H. Call only when
- * gcmx86_supported() returned 1. */
+/* Expand key into the round-key schedule and precompute H^1..H^4 (add
+ * H^5..H^8 with gcmx86_powers8). Call only when gcmx86_supported()
+ * returned 1. */
 void gcmx86_init(gcmx86* x, const u8 key[16]);
 
 /* Load an expanded FIPS 197 5.2 word schedule (aes128 / aes256 rk, nr = 10
  * or 14) and precompute H. Call only when gcmx86_supported() returned 1. */
 void gcmx86_init_rk(gcmx86* x, const u32* rk, usz nr);
+
+/* Extend x's H powers to H^8, for 8-block GHASH folds. Four more GF
+ * multiplies: worth it for a context kept across calls. */
+void gcmx86_powers8(gcmx86* x);
 
 /* SubWord (FIPS 197 5.2) through aesenclast: no table lookup. */
 u32 gcmx86_subword(u32 w);

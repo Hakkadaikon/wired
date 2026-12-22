@@ -6,8 +6,8 @@
 #include "crypto/symmetric/aead/gcm/gcm.h"
 #include "tls/record/tlsrec.h"
 
-/* RFC 9846 5.3: d's AES-128 key schedule into *a and the nonce iv XOR the
- * left-padded sequence number. The caller wipes *a after use. */
-void tlsrec_aead(const tlsrec_dir* d, aes128* a, u8 nonce[GCM_NONCE]);
+/* RFC 9846 5.3: d's expanded key (built here if d was zero-filled rather
+ * than keyed) and the nonce iv XOR the left-padded sequence number. */
+const gcm_key* tlsrec_aead(tlsrec_dir* d, u8 nonce[GCM_NONCE]);
 
 #endif

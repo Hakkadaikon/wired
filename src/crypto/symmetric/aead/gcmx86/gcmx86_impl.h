@@ -138,4 +138,46 @@ static inline gcmx86_v gcmx86_ctr_at(gcmx86_v j0, u32 c) {
   return (gcmx86_v)w;
 }
 
+/** Unreduced sum of Karatsuba products: the low, high and middle
+ * 128-bit terms, each added up over the blocks of one fold. */
+typedef struct {
+  gcmx86_v lo, hi, mid;
+} gcmx86_acc;
+
+/* acc += a * h without combining the Karatsuba middle term: it is added
+ * as is and split into lo/hi once per fold (gcmx86_acc_reduce), saving
+ * two byte shifts per block on the shuffle port. */
+static inline void gcmx86_acc_mul(gcmx86_acc* acc, gcmx86_v a, const u8* hp) {
+  gcmx86_v h = gcmx86_load(hp);
+  acc->lo ^= WIRED_ARCH_CLMUL(a, h, 0x00);
+  acc->hi ^= WIRED_ARCH_CLMUL(a, h, 0x11);
+  acc->mid ^= WIRED_ARCH_CLMUL(
+      a ^ WIRED_ARCH_VSHRB(a, 8), h ^ WIRED_ARCH_VSHRB(h, 8), 0x00);
+}
+
+/* The sum's 256-bit product, shifted and reduced (SP 800-38D 6.3). */
+static inline gcmx86_v gcmx86_acc_reduce(const gcmx86_acc* acc) {
+  gcmx86_v e  = acc->mid ^ acc->lo ^ acc->hi;
+  gcmx86_v lo = acc->lo ^ WIRED_ARCH_VSHLB(e, 8);
+  gcmx86_v hi = acc->hi ^ WIRED_ARCH_VSHRB(e, 8);
+  gcmx86_shl1_256(&lo, &hi);
+  return gcmx86_reduce(lo, hi);
+}
+
+/* n (4 or 8) whole blocks at p in one reduction:
+ * Y' = (Y ^ X1) * H^n ^ X2 * H^(n-1) ^ ... ^ Xn * H.
+ * The n carry-less products are added before the one shift and
+ * reduction. Both are linear over GF(2), so the sum reduces to what n
+ * chained Y = (Y ^ X) * H steps give, and the n multiplies no longer
+ * wait on each other. */
+static inline __attribute__((always_inline)) gcmx86_v
+gcmx86_gh_foldn(const gcmx86* x, gcmx86_v y, const u8* p, usz n) {
+  gcmx86_acc acc = {{0}, {0}, {0}};
+  gcmx86_acc_mul(&acc, y ^ gcmx86_rev(gcmx86_load(p)), x->hp[n - 1]);
+  for (usz i = 1; i < n; i++) {
+    gcmx86_acc_mul(&acc, gcmx86_rev(gcmx86_load(p + 16 * i)), x->hp[n - 1 - i]);
+  }
+  return gcmx86_acc_reduce(&acc);
+}
+
 #endif

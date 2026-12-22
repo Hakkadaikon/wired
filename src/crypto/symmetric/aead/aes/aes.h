@@ -13,6 +13,7 @@
 
 /** Expanded AES-128 round-key schedule. */
 typedef struct {
+  /** Round-key words w[0..43] (FIPS 197 5.2) */
   u32 rk[AES_RK_WORDS];
 } aes128;
 
@@ -30,6 +31,7 @@ void aes128_encrypt(const aes128* a, const u8 in[AES_BLOCK], u8 out[AES_BLOCK]);
 
 /** Expanded AES-256 round-key schedule. */
 typedef struct {
+  /** Round-key words w[0..59] (FIPS 197 5.2) */
   u32 rk[AES256_RK_WORDS];
 } aes256;
 

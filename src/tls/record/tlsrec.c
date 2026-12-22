@@ -44,16 +44,19 @@ usz tlsrec_put_plain(u8 type, u8 minor, wired_span pt, wired_obuf* out) {
 
 /* RFC 9846 5.3: nonce = iv XOR the left-padded sequence number (the QUIC
  * packet-protection nonce has the same shape). */
-void tlsrec_aead(const tlsrec_dir* d, aes128* a, u8 nonce[GCM_NONCE]) {
-  aes128_init(a, d->key);
+const gcm_key* tlsrec_aead(tlsrec_dir* d, u8 nonce[GCM_NONCE]) {
+  if (!d->gk_ok) {
+    gcm_key_init(&d->gk, d->key);
+    d->gk_ok = 1;
+  }
   protect_nonce(d->iv, d->seq, nonce);
+  return &d->gk;
 }
 
 usz tlsrec_seal(tlsrec_dir* d, u8 type, wired_span pt, wired_obuf* out) {
-  usz    ct_n = pt.n + 1 + GCM_TAG;
-  u8     nonce[GCM_NONCE];
-  aes128 a;
-  u8*    body;
+  usz ct_n = pt.n + 1 + GCM_TAG;
+  u8  nonce[GCM_NONCE];
+  u8* body;
   /* RFC 9846 5.5: stop before the AES-GCM limit; the caller closes */
   if (d->seq >= TLSREC_SEAL_LIMIT || !tlsrec_fits(pt.n, ct_n, out)) {
     return 0;
@@ -61,11 +64,10 @@ usz tlsrec_seal(tlsrec_dir* d, u8 type, wired_span pt, wired_obuf* out) {
   body = tlsrec_head(out, TLSREC_APPDATA, 3, ct_n);
   bytes_memcpy(body, pt.p, pt.n);
   body[pt.n] = type;
-  tlsrec_aead(d, &a, nonce);
-  gcm_seal(
-      &(gcm_ctx){&a, nonce, wired_span_of(body - TLSREC_HDR, TLSREC_HDR)},
+  gcm_key_seal(
+      tlsrec_aead(d, nonce), nonce,
+      wired_span_of(body - TLSREC_HDR, TLSREC_HDR),
       wired_span_of(body, pt.n + 1), body);
-  bytes_wipe(&a, sizeof(a));
   d->seq++;
   return TLSREC_HDR + ct_n;
 }
