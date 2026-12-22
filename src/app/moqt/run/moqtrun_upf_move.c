@@ -88,7 +88,7 @@ static void moqtrun_upf_reissue(
       wired_span_of(ns, l->ns_len), wired_span_of(name, l->name_len)};
   bytes_memcpy(ns, l->ns, l->ns_len);
   bytes_memcpy(name, l->name, l->name_len);
-  if (moqtrun_upf_open(hub, f, pp, k, &rl, &MOQTRUN_UPF_NO_PARAMS)) {
+  if (moqtrun_upf_open(hub, f, pp, k, &rl, &moqtrun_upf_no_params)) {
     moqtrun_upf_carry(hub, pp, f, &old);
   }
 }

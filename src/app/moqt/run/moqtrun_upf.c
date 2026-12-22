@@ -28,8 +28,10 @@ static moqtrun_body_encode_fn moqtrun_upf_encoder(int ver);
  * A draft-23 GOAWAY on the request stream re-issues the rest of the leg
  * (moqtrun_upf_moves). ponytail: no two FETCHes share an upstream one. */
 
-/* No parameters: a fill carries no Range Filter of its own. */
-const moqctl_params MOQTRUN_UPF_NO_PARAMS;
+/* No parameters: a fill carries no Range Filter of its own. Not const:
+ * a const zero object is 16 KB of .rodata in the file, .bss is free;
+ * callers only read it. */
+moqctl_params moqtrun_upf_no_params;
 
 /* ----- choosing the publisher ----- */
 

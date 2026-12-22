@@ -111,6 +111,6 @@ void moqtrun_upf_no_track(
     moqtrun_key         k);
 
 extern const moqtrun_start_fn MOQTRUN_START_FNS[3];
-extern const moqctl_params    MOQTRUN_UPF_NO_PARAMS;
+extern moqctl_params          moqtrun_upf_no_params;
 
 #endif

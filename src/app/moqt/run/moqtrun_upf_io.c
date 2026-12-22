@@ -94,7 +94,7 @@ void moqtrun_upf_fill(
     wired_moqt_hub* hub, wired_moqtrun_fetch* f, const moqtrun_frange* r) {
   wired_moqtrun_track* t = moqtrun_pubst_track(hub, f->cache_tag);
   if (t) {
-    moqtrun_upf_try(hub, f, moqtrun_track_key(t), r, &MOQTRUN_UPF_NO_PARAMS);
+    moqtrun_upf_try(hub, f, moqtrun_track_key(t), r, &moqtrun_upf_no_params);
   }
 }
 
