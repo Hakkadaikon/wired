@@ -1,3 +1,4 @@
+#include "common/bytes/util/bytes.h"
 #include "tls/handshake/roles/tcpclient/tlsc_impl.h"
 
 /* RFC 9846 6.1: CLOSED is final, so data after close_notify is ignored. */
@@ -37,12 +38,17 @@ static int tlsc_alert_due(const tlsc* c) {
   return c->state < 0 && c->alert != TLSC_AL_NONE && !c->wr_shut;
 }
 
+/* RFC 9846 6: once the alert is out (or none is due) a failed client
+ * forgets both directions' record keys, as tlss_forget does. */
 void tlsc_alert_flush(tlsc* c, wired_obuf* out) {
-  if (!tlsc_alert_due(c)) {
-    return;
+  if (tlsc_alert_due(c)) {
+    tlsc_alert_put(c, out);
+    c->wr_shut = 1;
   }
-  tlsc_alert_put(c, out);
-  c->wr_shut = 1;
+  if (c->state < 0) {
+    bytes_wipe(&c->rd, sizeof(c->rd));
+    bytes_wipe(&c->wr, sizeof(c->wr));
+  }
 }
 
 static int tlsc_wr_open(const tlsc* c) {

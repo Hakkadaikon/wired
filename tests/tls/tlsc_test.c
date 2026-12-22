@@ -510,6 +510,31 @@ static void test_tlsc_alert(void) {
   CHECK(tlsct_ap_alert(10));
 }
 
+/* 1 when every byte of both record directions is zero. */
+static int tlsct_dirs_zero(void) {
+  const u8* p = (const u8*)&tlsct_c.rd;
+  const u8* q = (const u8*)&tlsct_c.wr;
+  u8        d = 0;
+  for (usz i = 0; i < sizeof(tlsrec_dir); i++) {
+    d |= p[i] | q[i];
+  }
+  return d == 0;
+}
+
+/* RFC 9846 6: once its alert is out, a failed client forgets both record
+ * directions' keys, like tlss (expanded AES/GHASH keys included). */
+static void test_tlsc_fail_forgets_dirs(void) {
+  static const u8 ccs[6] = {TLSREC_CCS, 3, 3, 0, 1, 1};
+  CHECK(tlsct_std());
+  CHECK(
+      tlsct_feed(tlsco_p256_srv, sizeof(tlsco_p256_srv), TLSCT_ALL) ==
+      TLSC_OPEN);
+  CHECK(!tlsct_dirs_zero());
+  CHECK(tlsct_feed(ccs, 6, TLSCT_ALL) == TLSC_ERR);
+  CHECK(tlsct_ap_alert(10)); /* the alert still went out under wr */
+  CHECK(tlsct_dirs_zero());
+}
+
 /* EncryptedExtensions..Finished in one record: the same Finished. */
 static void test_tlsc_msgs_coalesced_one_record(void) {
   usz m = tlsct_msgs_of(tlsco_p256_srv, sizeof(tlsco_p256_srv), tlsct_msgs);
@@ -1593,13 +1618,12 @@ static void tlsct_ku_rows_refused(void) {
   };
   static const u8 early[10] = {TLSREC_HANDSHAKE, 3, 3, 0, 5, 24, 0, 0, 1, 0};
   usz             fin       = sizeof(tlsco_p256_cfin);
+  /* no generation N+1 key: the failure forgets both directions */
   for (usz i = 0; i < 3; i++) {
-    tlsrec_dir rd;
     CHECK(tlsct_ku_open());
-    rd = tlsct_c.rd;
     CHECK(tlsct_ku_hs(bad[i].m, bad[i].n) == TLSC_ERR);
     CHECK(tlsct_out_alert(fin, &tlsct_kp.cd, bad[i].alert));
-    CHECK(tlsct_dir_key_eq(&rd, &tlsct_c.rd) && tlsct_c.wr_epoch == 0);
+    CHECK(tlsct_dirs_zero() && tlsct_c.wr_epoch == 0);
   }
   /* row 10: in place of EncryptedExtensions .. Finished (L3346-3349) */
   for (usz k = 0; k < 4; k++) {
@@ -1741,17 +1765,16 @@ static void test_tlsc_ku_table(void) {
 }
 
 /* RFC 9846 5.1: a KeyUpdate must end its record (Review Focus 5); a
- * refused one leaves the read key alone. */
+ * refused one installs no next read key (the failure forgets both
+ * directions). */
 static void test_tlsc_ku_boundary(void) {
   static const u8 ku_nst[10] = {24, 0, 0, 1, 0, 4, 0, 0, 1, 0};
   static const u8 x[1]       = {'x'};
   usz             fin        = sizeof(tlsco_p256_cfin);
-  tlsrec_dir      rd;
   /* row 12: a NewSessionTicket behind it in the same record */
   CHECK(tlsct_ku_open());
-  rd = tlsct_c.rd;
   CHECK(tlsct_ku_hs(ku_nst, 10) == TLSC_ERR);
-  CHECK(tlsct_dir_key_eq(&rd, &tlsct_c.rd));
+  CHECK(tlsct_dirs_zero());
   CHECK(tlsct_out_alert(fin, &tlsct_kp.cd, 10));
   /* row 13: split across two records */
   CHECK(tlsct_ku_open());
@@ -1761,12 +1784,11 @@ static void test_tlsc_ku_boundary(void) {
   CHECK(tlsct_ku_data() && tlsct_ob.len == fin);
   /* ...with application data between the halves */
   CHECK(tlsct_ku_open());
-  rd = tlsct_c.rd;
   CHECK(tlsct_ku_hs(tlsct_ku0, 2) == TLSC_OPEN);
   CHECK(
       tlsct_ku_rec(&tlsct_kp.sd, TLSREC_APPDATA, wired_span_of(x, 1)) ==
       TLSC_ERR);
-  CHECK(tlsct_ab.len == 0 && tlsct_dir_key_eq(&rd, &tlsct_c.rd));
+  CHECK(tlsct_ab.len == 0 && tlsct_dirs_zero());
   CHECK(tlsct_out_alert(fin, &tlsct_kp.cd, 10));
 }
 
@@ -2152,6 +2174,7 @@ void test_tlsc(void) {
   test_tlsc_abort_alert_table();
   test_tlsc_abort_alert_once();
   test_tlsc_abort_alert_no_room();
+  test_tlsc_fail_forgets_dirs();
   test_tlsc_close_sends_warning();
   test_tlsc_close_notify_answered();
   test_tlsc_close_table();
