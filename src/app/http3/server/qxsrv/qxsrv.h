@@ -176,7 +176,7 @@ typedef struct qxsrv {
 /* The running TCP side, or 0 when none is. */
 qxsrv* qxsrv_active(void);
 
-/* Bind opt->qmux_port (on opt->bind_ipv4) and arm the bounds; 0 when a
+/* Bind opt->qmux_port (on ::) and arm the bounds; 0 when a
  * TCP side already runs or the bind fails. */
 qxsrv* qxsrv_start(const srvrun_cfg* cfg, const wired_srvrun_opt* opt);
 

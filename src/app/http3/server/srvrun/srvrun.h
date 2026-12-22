@@ -538,13 +538,13 @@ typedef struct {
    * is full refuses (or evicts within its share for) a new Initial, and
    * an aux connection holds at most one WebTransport session. */
   u16 aux_conns;
-  /** draft-ietf-quic-qmux-02: a TCP port served beside the UDP port (bound
-   * like it, including bind_ipv4); 0, the default, opens none. One TCP
-   * side per process and only with the poll(2) driver: the run is refused
-   * while another run's TCP side is active, with busy_poll or with xdp.
-   * So pass it to a single-env run only -- not with srvthreads (every env
-   * after the first refuses its whole run) nor srvworkers (children fail
-   * the bind). */
+  /** draft-ietf-quic-qmux-02: a TCP port served beside the UDP port,
+   * always on the wildcard :: (bind_ipv4 is UDP only); 0, the default,
+   * opens none. One TCP side per process and only with the poll(2)
+   * driver: the run is refused while another run's TCP side is active,
+   * with busy_poll or with xdp. So pass it to a single-env run only -- not
+   * with srvthreads (every env after the first refuses its whole run) nor
+   * srvworkers (children fail the bind). */
   u16 qmux_port;
   /** Bound on TCP connections still in their handshake; 0 means
    * QXSRV_PENDING_DEFAULT, values above QXSRV_MAX_CONNS / 2 are clamped.
