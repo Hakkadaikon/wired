@@ -1,3 +1,4 @@
+closed (2026-12-26), successor: なし
 # Size and speed ledger (2026-12-26)
 
 The single entry point for this round. Base: main `9c8b2e1`.
@@ -54,3 +55,15 @@ The in-call CPU could not be broken down: `perf` is not allowed on this machine
   ct-check, fuzz-smoke. Two reviews approved (the second after removing `>>` on negative values).
   e2e: s1 and s38 PASS (Chrome verifies the server's ECDSA signature), s29 PASS 4/4 (chain
   verification of openssl-made P-256 certificates) after fixing a race in the s29 test itself.
+
+## Looked at after P1, not adopted
+
+- P-256 variable-base scalar multiply (ECDH 303 us after P1): now about 6,420 field multiplies of
+  37 ns; going further needs a windowed ladder with constant-time table lookups. Not adopted:
+  browsers negotiate X25519 (70 us), so the server rarely runs P-256 ECDH; ECDSA verify runs only
+  for NIP-05 chains and client certificates.
+- BIP-340 verify per join (276 us): secp256k1 already uses a CIOS Montgomery multiply with
+  128-bit products; the cost is the number of multiplies (no windowing). Not adopted for the same
+  reason: once per join, against an in-call server load of 30-40 ms/s.
+
+All items are closed: Z1 and P1 done, the rest measured and rejected with the reason above.
