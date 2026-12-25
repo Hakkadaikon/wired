@@ -110,7 +110,7 @@ dbgsrcs=$(printf '%s\n' "$srcs" | grep -v '^src/common/platform/sys/sys\.c$' \
     echo "  description = CC \$out"
     echo
     echo "rule cc_freestanding_bin"
-    echo "  command = \$cc \$cflags \$extra \$in -o \$out"
+    echo "  command = \$cc \$cflags \$extra \$in -o \$out -Wl,--gc-sections"
     echo "  description = CC \$out"
     echo
     echo "# lint: clang-tidy on one file, then a stamp. clang-tidy drops -MD,"

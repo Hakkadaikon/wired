@@ -31,7 +31,9 @@ if [ -n "${WT_SESSIONS:-}" ]; then
 fi
 # freestanding: every src file must compile with no libc at all (the product
 # constraint). Also the base of the example binaries (plus -DWIRED_DEBUG).
-CFLAGS="$TARGET $ISAFLAGS -ffreestanding -fno-stack-protector -fno-builtin -nostdlib -static $WARNFLAGS $CONNFLAGS -Isrc -Iexamples"
+# One section per function and object, so the example link (--gc-sections in
+# gen_ninja.sh) drops what nothing reaches: -57 KB on the chat server.
+CFLAGS="$TARGET $ISAFLAGS -ffreestanding -fno-stack-protector -fno-builtin -nostdlib -static -ffunction-sections -fdata-sections $WARNFLAGS $CONNFLAGS -Isrc -Iexamples"
 # hosted test: -mbranches-within-32B-boundaries works around this host's
 # Cascade Lake JCC erratum, which otherwise swings test runtime ~40% on
 # code-placement luck and makes perf comparisons between commits meaningless.
