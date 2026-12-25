@@ -1,91 +1,85 @@
 #include "crypto/asymmetric/ecc/p256/p256_field_impl.h"
 
-static void from_words(p256_fe t, const u64 e[8]);
-static void reduce_once_p(p256_fe r);
-static void build_term(p256_fe out, const u64 w[8], usz t);
-static void fp_add_p(p256_fe r, const p256_fe t);
-static void fp_sub_p(p256_fe r, const p256_fe t);
-static void reduce_add_half(p256_fe r, const u64 w[8]);
-static void reduce_sub_half(p256_fe r, const u64 w[8]);
+static void p256_solinas_lo(u64 a[8], const u64 c[16]);
+static void p256_solinas_hi(u64 a[8], const u64 c[16]);
+static void p256_bias(u64 a[8]);
+static u64  p256_carry(u64 a[8]);
+static void p256_fold(u64 a[8]);
 static void fp_reduce_p256(p256_fe r, const u64 w[8]);
 
-/* Assemble a 256-bit value from eight 32-bit words, e[0] least significant. */
-static void from_words(p256_fe t, const u64 e[8]) {
-  for (usz i = 0; i < 4; i++) {
-    t[i] = e[2 * i] | (e[2 * i + 1] << 32);
+/* Solinas reduction for p256 (SP 800-186 G.1.2): with c0..c15 the 32-bit
+ * words of w, w = s1 + 2s2 + 2s3 + s4 + s5 - s6 - s7 - s8 - s9 (mod p). Each
+ * output word j below is that sum's column j: a signed value held in two's
+ * complement (u64 arithmetic wraps, so no signed overflow or shift). */
+static void p256_solinas_lo(u64 a[8], const u64 c[16]) {
+  a[0] = c[0] + c[8] + c[9] - c[11] - c[12] - c[13] - c[14];
+  a[1] = c[1] + c[9] + c[10] - c[12] - c[13] - c[14] - c[15];
+  a[2] = c[2] + c[10] + c[11] - c[13] - c[14] - c[15];
+  a[3] = c[3] + 2 * (c[11] + c[12]) + c[13] - c[15] - c[8] - c[9];
+}
+
+static void p256_solinas_hi(u64 a[8], const u64 c[16]) {
+  a[4] = c[4] + 2 * (c[12] + c[13]) + c[14] - c[9] - c[10];
+  a[5] = c[5] + 2 * (c[13] + c[14]) + c[15] - c[10] - c[11];
+  a[6] = c[6] + 3 * c[14] + 2 * c[15] + c[13] - c[8] - c[9];
+  a[7] = c[7] + 3 * c[15] + c[8] - c[10] - c[11] - c[12] - c[13];
+}
+
+/* Every word stays below 2^35 in magnitude (column sums < 8 * 2^32 plus small
+ * carries), so adding 2^40 makes it non-negative and `>> 32` is then
+ * floor(a / 2^32) + 256. Words 1..7 take 2^40 - 256 so that the +256 of the
+ * incoming carry restores exactly 2^40; 2^40 is 0 mod 2^32, so the low 32
+ * bits (the digit) are unchanged. */
+static void p256_bias(u64 a[8]) {
+  for (usz j = 0; j < 8; j++) {
+    a[j] += (1ULL << 40) - 256;
   }
+  a[0] += 256;
 }
 
-/* The nine Solinas terms s1..s9 as word-index tables into c0..c15; 0xff marks a
- * zero word. Rows 0..3 are added, rows 4..8 (s5..s9) are handled by the
- * caller's sign vector. Order of the eight entries is least-significant word
- * first. */
-static const u8 P256_TERMS[9][8] = {
-    {0, 1, 2, 3, 4, 5, 6, 7},                 /* s1 */
-    {0xff, 0xff, 0xff, 11, 12, 13, 14, 15},   /* s2 (doubled) */
-    {0xff, 0xff, 0xff, 12, 13, 14, 15, 0xff}, /* s3 (doubled) */
-    {8, 9, 10, 0xff, 0xff, 0xff, 14, 15},     /* s4 */
-    {9, 10, 11, 13, 14, 15, 13, 8},           /* s5 */
-    {11, 12, 13, 0xff, 0xff, 0xff, 8, 10},    /* s6 (subtract) */
-    {12, 13, 14, 15, 0xff, 0xff, 9, 11},      /* s7 (subtract) */
-    {13, 14, 15, 8, 9, 10, 0xff, 12},         /* s8 (subtract) */
-    {14, 15, 0xff, 9, 10, 11, 0xff, 13}};     /* s9 (subtract) */
-
-/* A 256-bit term is < 2^256 < 2p, so one masked subtraction of p brings it
- * below p (the precondition of p256_fp_add / p256_fp_sub). */
-static void reduce_once_p(p256_fe r) { p256_fe_csub(r, r, 0, p256_p); }
-
-/* Build term row `t` (0..8) from the 512-bit accumulator into fe out, reduced
- * below p so it satisfies the < p precondition of p256_fp_add / p256_fp_sub. */
-static void build_term(p256_fe out, const u64 w[8], usz t) {
-  u64 e[8];
-  for (usz i = 0; i < 8; i++) {
-    e[i] = (P256_TERMS[t][i] == 0xff) ? 0 : p256_w32(w, P256_TERMS[t][i]);
+/* Normalise biased a[0..7] to 32-bit digits; returns the signed carry out of
+ * a[7] (a floor division, so negative words borrow), in two's complement. */
+static u64 p256_carry(u64 a[8]) {
+  for (usz j = 0; j < 7; j++) {
+    a[j + 1] += a[j] >> 32;
+    a[j] &= 0xffffffff;
   }
-  from_words(out, e);
-  reduce_once_p(out);
+  u64 t = (a[7] >> 32) - 256;
+  a[7] &= 0xffffffff;
+  return t;
 }
 
-/* r += t (mod p), one reduced add. */
-static void fp_add_p(p256_fe r, const p256_fe t) {
-  p256_fp_add(r, (fpab){r, t}, p256_p);
+/* Fold the carry t back as t * (2^256 mod p) and re-bias for the next pass,
+ * with 2^256 mod p = 2^224 - 2^192 - 2^96 + 1. */
+static void p256_fold(u64 a[8]) {
+  u64 t = p256_carry(a);
+  p256_bias(a);
+  a[0] += t;
+  a[3] -= t;
+  a[6] -= t;
+  a[7] += t;
 }
 
-/* r -= t (mod p), one reduced sub. */
-static void fp_sub_p(p256_fe r, const p256_fe t) {
-  p256_fp_sub(r, (fpab){r, t}, p256_p);
-}
-
-/* r = s1 + 2*s2 + 2*s3 + s4 + s5 (the additive half). */
-static void reduce_add_half(p256_fe r, const u64 w[8]) {
-  p256_fe t;
-  build_term(r, w, 0); /* s1 */
-  build_term(t, w, 1);
-  fp_add_p(r, t);
-  fp_add_p(r, t); /* 2*s2 */
-  build_term(t, w, 2);
-  fp_add_p(r, t);
-  fp_add_p(r, t); /* 2*s3 */
-  build_term(t, w, 3);
-  fp_add_p(r, t); /* s4 */
-  build_term(t, w, 4);
-  fp_add_p(r, t); /* s5 */
-}
-
-/* r -= s6 + s7 + s8 + s9 (the subtractive half). */
-static void reduce_sub_half(p256_fe r, const u64 w[8]) {
-  p256_fe t;
-  for (usz k = 5; k < 9; k++) {
-    build_term(t, w, k);
-    fp_sub_p(r, t);
-  }
-}
-
-/* r = w mod p via the Solinas reduction. The reduced add/sub keep r < p at each
- * step, so no final correction is needed. */
+/* r = w mod p, constant time. Column 7 has at most 5 positive and 4 negative
+ * unit coefficients, so the column sums total (-5 * 2^256, 6 * 2^256) and the
+ * first carry t has |t| <= 5; the first fold leaves (-2^227, 2^256 + 2^227),
+ * so the second carry is -1, 0 or 1 and the second fold cannot carry again:
+ * the value is in [0, 2^256), below 2p, and one masked subtraction finishes. */
 static void fp_reduce_p256(p256_fe r, const u64 w[8]) {
-  reduce_add_half(r, w);
-  reduce_sub_half(r, w);
+  u64 c[16], a[8];
+  for (usz k = 0; k < 16; k++) {
+    c[k] = p256_w32(w, k);
+  }
+  p256_solinas_lo(a, c);
+  p256_solinas_hi(a, c);
+  p256_bias(a);
+  p256_fold(a);
+  p256_fold(a);
+  (void)p256_carry(a); /* 0 by the bound above */
+  for (usz i = 0; i < 4; i++) {
+    r[i] = a[2 * i] | (a[2 * i + 1] << 32);
+  }
+  p256_fe_csub(r, r, 0, p256_p);
 }
 
 void p256_fp_mul_p(p256_fe r, const p256_fe a, const p256_fe b) {

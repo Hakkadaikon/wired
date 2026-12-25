@@ -43,7 +43,14 @@ The in-call CPU could not be broken down: `perf` is not allowed on this machine
   1,073,776 -> 1,016,432; webtransport_interop 819,816 -> 762,472; word_list 832,112 -> 770,672;
   word_list_debug 1,139,312 -> 774,768. `just guide-verify` ok, `just sh-check` ok, e2e s1 and
   s38 PASS (s37 skips without moq-go). Speed: AES-GCM bench equal within noise with and without the flags.
-- [ ] P1. Faster P-256 Solinas reduction (`fp_reduce_p256` in
+- [x] P1. Faster P-256 Solinas reduction (`fp_reduce_p256` in
   `src/crypto/asymmetric/ecc/p256/p256_field_p256.c`): same interface, constant time,
   word-level signed accumulation instead of building nine reduced terms.
   Target: reduction well under 140 ns; ECDSA sign and ECDH faster in proportion.
+  Evidence (hosted bench, median of 3, identical outputs): `p256_fp_mul_p` 0.144 -> 0.037 us,
+  ECDSA sign 186 -> 72 us, ECDH 926 -> 303 us. Tests: edge-operand cross and 0/all-ones word
+  pattern differential tests against the generic reducer (both pass on the old code; dropping a
+  carry fold fails the pattern test). Gates: test, ninja, ccn, lint, fmt-check, halstead-check,
+  ct-check, fuzz-smoke. Two reviews approved (the second after removing `>>` on negative values).
+  e2e: s1 and s38 PASS (Chrome verifies the server's ECDSA signature), s29 PASS 4/4 (chain
+  verification of openssl-made P-256 certificates) after fixing a race in the s29 test itself.

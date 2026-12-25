@@ -172,6 +172,74 @@ static void test_p256_field_fast_matches_generic(void) {
   }
 }
 
+/* Edge operands for the Solinas carry fold, crossed pairwise against the
+ * generic oracle: 0, 1, p-1, p, p+1, 2^256-1, 2^255, 2^224. Covers results
+ * exactly 0 (a = p) and p-1 (p-1 times 1), all-ones squared (high half
+ * 2^256-2, the largest possible) and 2^256-1 times p-1. */
+static void p256f_edge_operands(fe e[8]) {
+  for (usz i = 0; i < 8; i++) {
+    for (usz j = 0; j < 4; j++) {
+      e[i][j] = 0;
+    }
+  }
+  e[1][0] = 1;
+  for (usz j = 0; j < 4; j++) {
+    e[2][j] = e[3][j] = e[4][j] = p256_p[j];
+    e[5][j]                     = ~0ULL;
+  }
+  e[2][0] -= 1;
+  e[4][0] += 1;
+  e[6][3] = 1ULL << 63;
+  e[7][3] = 1ULL << 32;
+}
+
+static void test_p256_field_fast_edges(void) {
+  static const fe want = {
+      0x0000000000000002ULL, 0xfffffffdffffffffULL, 0xfffffffffffffffeULL,
+      0x00000002ffffffffULL}; /* (2^256-1)^2 mod p */
+  fe e[8], r1, r2;
+  p256f_edge_operands(e);
+  for (usz i = 0; i < 8; i++) {
+    for (usz j = 0; j < 8; j++) {
+      p256_fp_mul(r1, (fpab){e[i], e[j]}, p256_p);
+      p256_fp_mul_p(r2, e[i], e[j]);
+      CHECK(p256_fp_eq(r1, r2));
+    }
+  }
+  p256_fp_mul_p(r2, e[5], e[5]);
+  CHECK(p256_fp_eq(r2, want));
+  p256_fp_mul_p(r2, e[3], e[1]);
+  CHECK(p256_fp_is_zero(r2));
+  p256_fp_mul_p(r2, e[2], e[1]);
+  CHECK(p256_fp_eq(r2, e[2]));
+}
+
+/* Random operands whose 32-bit words are each 0, 0xffffffff or random, so the
+ * product's words hit the extremes of every signed Solinas accumulator. */
+static u64 p256f_word_pattern(u64* s) {
+  u64 v = 0;
+  for (usz k = 0; k < 2; k++) {
+    u64 r = p256_rng(s), pick = r & 3;
+    u64 w = pick == 0 ? 0 : (pick == 1 ? 0xffffffffULL : (r >> 32));
+    v |= w << (32 * k);
+  }
+  return v;
+}
+
+static void test_p256_field_fast_word_patterns(void) {
+  u64 s = 0x6a09e667f3bcc908ULL;
+  fe  a, b, r1, r2;
+  for (int it = 0; it < 2048; it++) {
+    for (int i = 0; i < 4; i++) {
+      a[i] = p256f_word_pattern(&s);
+      b[i] = p256f_word_pattern(&s);
+    }
+    p256_fp_mul(r1, (fpab){a, b}, p256_p);
+    p256_fp_mul_p(r2, a, b);
+    CHECK(p256_fp_eq(r1, r2));
+  }
+}
+
 /* a * (a^-1) == 1 (mod n) via the fast Montgomery inverse, cross-checked
  * against the generic Fermat inverse on a few values (the generic one is the
  * oracle but ~100ms each, so only a handful). Pins the Montgomery constants
@@ -294,6 +362,8 @@ void test_p256_field(void) {
   test_p256_field_addsub();
   test_p256_field_bytes();
   test_p256_field_fast_matches_generic();
+  test_p256_field_fast_edges();
+  test_p256_field_fast_word_patterns();
   test_p256_field_mont_inv_n();
   test_p256_field_inv_p_edges();
   test_p256_field_mont_inv_n_edges();
