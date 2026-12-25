@@ -49,6 +49,12 @@ function stamps(since) {
 	return { at, stop: () => clearInterval(timer) };
 }
 
+// Up to 3 s for the end line, so stop() does not race the hub's log write.
+async function settled(at) {
+	for (let i = 0; i < 150 && at.end === undefined; i++)
+		await new Promise((r) => setTimeout(r, 20));
+}
+
 const status = (c) =>
 	c.page.evaluate(() =>
 		document
@@ -117,6 +123,8 @@ export async function run({ pageUrl, serverUrl, server, rooms, log }) {
 		log("hang: the hub's lookup deadline ends key 4's room");
 		hub = stamps(hubLogMark());
 		report.hang = await refused(4, "hang");
+		// The client can show its screen before the hub writes the end line.
+		await settled(hub.at);
 		hub.stop();
 		// The client's 2.5 s deadline, from the hub's create line to its end
 		// line (each seen within a 20 ms poll). The "err=timeout" line above
