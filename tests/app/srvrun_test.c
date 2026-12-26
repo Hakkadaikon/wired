@@ -20819,7 +20819,10 @@ static void test_srvrun_wt_est_kbps(void) {
   c                      = sr_wtsend_fixture(&f, &ob);
   c->srtt_ms             = 0;
   CHECK(wired_server_wt_est_kbps(&c->wt) == 0);
+  CHECK(wired_server_wt_srtt_ms(&c->wt) == 0);
   c->srtt_ms = 40;
+  CHECK(wired_server_wt_srtt_ms(&c->wt) == 40);
+  CHECK(wired_server_wt_srtt_ms(&stray) == 0);
   c->cc.algo = CC_ALGO_CUBIC;
   c->cc.cwnd = 50000; /* 1250 B/ms */
   CHECK(wired_server_wt_est_kbps(&c->wt) == 10000);
@@ -26521,6 +26524,31 @@ static void test_srvrun_wt_stream_inflight_append_open_survives_reap(void) {
   srvrun_reap_wtsends(c);
   CHECK(c->wtsend[0].in_use == 1);
   CHECK(wired_server_wt_stream_inflight(&c->wt, (u64)id) == 1);
+}
+
+/* Unsent bytes are the staged ones never transmitted: a sent round counts
+ * 0 before any ACK, and a round appended behind it counts alone. */
+static void test_srvrun_wt_stream_unsent(void) {
+  struct lp_fix     f;
+  wired_obuf        ob = {0};
+  u8                obuf[1024];
+  srvrun_conn*      c;
+  wired_sendq_slice sl;
+  wired_span hello = wired_span_of(sr_wtsend_hello, sizeof sr_wtsend_hello);
+  u64        id;
+  ob = (wired_obuf){obuf, sizeof obuf, 0};
+  c  = sr_wtsend_fixture(&f, &ob);
+  id = (u64)wired_server_wt_open_uni_stream(&c->wt, hello);
+  CHECK(wired_server_wt_stream_unsent(&c->wt, id) == hello.n);
+  while (wired_sendsess_take(&c->wtsend[0].sess, &sl) == 1) {
+    CHECK(wired_sendsess_sent(&c->wtsend[0].sess, &sl, c->l.tx_pn, 0));
+  }
+  CHECK(wired_server_wt_stream_inflight(&c->wt, id) == 1);
+  CHECK(wired_server_wt_stream_unsent(&c->wt, id) == 0);
+  CHECK(wired_server_wt_stream_send(&c->wt, id, hello, 0) == 1);
+  CHECK(wired_server_wt_stream_unsent(&c->wt, id) == hello.n);
+  CHECK(wired_server_wt_stream_unsent(&c->wt, id + 4) == 0);
+  CHECK(wired_server_wt_stream_unsent(0, id) == 0);
 }
 
 /* RFC 9114 8.1 / 10.5 (V-0438, CVE-2023-44487-class rapid reset): one
@@ -33648,6 +33676,7 @@ void test_srvrun(void) {
   test_srvrun_wt_stream_inflight_open_stream_is_one();
   test_srvrun_wt_stream_inflight_zero_after_reap();
   test_srvrun_wt_stream_inflight_append_open_survives_reap();
+  test_srvrun_wt_stream_unsent();
   test_srvrun_closes_with_aead_limit_reached_on_step();
   test_srvrun_closes_on_key_update_error();
   test_srvrun_closes_with_aead_limit_when_no_update();

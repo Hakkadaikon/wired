@@ -5,7 +5,7 @@ static int  moqtss_hold_pick(u64 tier, const moqssts_set* s);
 static void moqtss_bp_hold(const moqtss_sess* ss, moqtss_view* v);
 static u64  moqtss_est(const wired_moqt_hub* hub, usz sidx);
 static void moqtss_view_run(
-    const wired_moqt_hub* hub, usz sidx, u64 alg, moqtss_view* v, int pace);
+    wired_moqt_hub* hub, usz sidx, u64 alg, moqtss_view* v, int pace);
 static u64 moqtss_pick_alias(const moqtss_view* v, usz j);
 static u64 moqtss_view_pick(const moqtss_view* v, usz k);
 
@@ -49,8 +49,8 @@ static u64 moqtss_est(const wired_moqt_hub* hub, usz sidx) {
  * and consumes the session's reset count; any other backpressure set
  * holds the tier. */
 static void moqtss_view_run(
-    const wired_moqt_hub* hub, usz sidx, u64 alg, moqtss_view* v, int pace) {
-  moqtss_sess* ss = (moqtss_sess*)&hub->peers[sidx].ssts;
+    wired_moqt_hub* hub, usz sidx, u64 alg, moqtss_view* v, int pace) {
+  moqtss_sess* ss = &hub->peers[sidx].ssts;
   if (alg != MOQSSTS_ALG_BACKPRESSURE) {
     moqssts_default_decide(
         moqssts_budget_kbps(moqtss_est(hub, sidx), hub->ssts_cap_kbps), v->sets,
@@ -61,6 +61,11 @@ static void moqtss_view_run(
     moqtss_bp_hold(ss, v);
     return;
   }
+  moqtss_tx_look(hub, sidx, hub->live.last_now_ms);
+  moqtss_tx_note(
+      ss, (usz)moqtss_pacer(ss), hub->live.last_now_ms,
+      moqtss_stand_group(hub, sidx));
+  ss->bp.tick = 0;
   moqssts_bp_decide(&ss->bp, v->sets, v->n, v->open, ss->timeouts, v->out);
   ss->timeouts = 0;
 }

@@ -298,4 +298,8 @@ int qxsrv_wt_close(wired_wt_session* s, u32 code, wired_span reason);
 /* qxsrv_stream_pending. */
 int qxsrv_wt_inflight(wired_wt_session* s, u64 sid);
 
+/* Bytes of sid not yet in the ring plus the ring bytes the socket has not
+ * taken (the ring is shared by all streams and written in order). */
+u64 qxsrv_wt_unsent(wired_wt_session* s, u64 sid);
+
 #endif

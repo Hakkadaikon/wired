@@ -1012,6 +1012,24 @@ int wired_server_wt_stream_stop(
  * @return 1 in flight, 0 otherwise */
 int wired_server_wt_stream_inflight(wired_wt_session* s, u64 stream_id);
 
+/** Bytes accepted on stream_id that never went out once. Bytes sent and
+ * waiting for an ACK, or lost and waiting for a resend, do not count. A
+ * link (or peer window) slower than the app's rounds leaves some, and so
+ * does a congestion window still growing over a long RTT, for a few round
+ * trips. On a QMux session the connection's ring is shared and
+ * written in order, so everything in it the socket has not taken counts
+ * too, whichever stream it belongs to.
+ * @param s the session whose connection carries the stream
+ * @param stream_id a stream holding an open send slot
+ * @return the byte count, 0 when no send slot holds stream_id */
+u64 wired_server_wt_stream_unsent(wired_wt_session* s, u64 stream_id);
+
+/** The smoothed RTT of s's connection (RFC 9002 5.3), in ms.
+ * @param s the session whose connection is asked
+ * @return ms, or 0 when unknown (no RTT sample yet, a QMux session, or s
+ *   resolves to no live connection) */
+u64 wired_server_wt_srtt_ms(wired_wt_session* s);
+
 /** Queue one HTTP Datagram (RFC 9297) to this session's peer: the SDK
  * prefixes the quarter-stream-id varint (the session's CONNECT stream id /
  * 4, RFC 9297 2.1) and sends it as a QUIC DATAGRAM (RFC 9221) on one of the

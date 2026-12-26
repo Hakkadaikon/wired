@@ -291,6 +291,8 @@ static void test_moqrawio_real(void) {
   wired_moqt_io io = wired_moqraw_io();
   CHECK(io.open_bidi_stream && io.send_uni && io.open_uni_stream);
   CHECK(io.send_budget && io.close_session && io.send_datagram);
+  CHECK(io.stream_unsent == wired_server_wt_stream_unsent);
+  CHECK(io.srtt_ms == wired_server_wt_srtt_ms);
   CHECK(io.send_uni2 == 0);
 }
 

@@ -424,6 +424,16 @@ static int fz_stream_inflight(wired_wt_session* s, u64 stream_id) {
   return !fz_ok(FZ_IO_INFLIGHT);
 }
 
+static u64 fz_stream_unsent(wired_wt_session* s, u64 stream_id) {
+  (void)s, (void)stream_id;
+  return fz_ok(FZ_IO_INFLIGHT) ? 0 : 60000;
+}
+
+static u64 fz_srtt_ms(wired_wt_session* s) {
+  (void)s;
+  return fz_ok(FZ_IO_BUDGET) ? 30 : 0;
+}
+
 /* Every callback set, as wired_moqraw_io plus moqt_chat's send_uni2. */
 static wired_moqt_io fz_io(void) {
   return (wired_moqt_io){
@@ -444,6 +454,8 @@ static wired_moqt_io fz_io(void) {
       .est_kbps          = fz_est_kbps,
       .stream_sched      = fz_stream_sched,
       .stream_inflight   = fz_stream_inflight,
+      .stream_unsent     = fz_stream_unsent,
+      .srtt_ms           = fz_srtt_ms,
   };
 }
 

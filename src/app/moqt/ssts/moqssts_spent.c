@@ -53,11 +53,28 @@ void moqssts_bp_init(moqssts_bp* st) {
   st->in_cooldown  = 0;
   st->cooldown_ref = 0;
   st->high_streak  = 0;
+  st->probe        = 0;
+  st->backoff      = 0;
+  st->hold         = 0;
+  st->busy         = 0;
+  st->tick         = 0;
+  st->untried      = 0;
 }
 
+void moqssts_bp_forget(moqssts_bp* st) {
+  st->probe   = 0;
+  st->backoff = 0;
+  st->hold    = 0;
+  st->untried = 0;
+}
+
+/* A reset stream has already left the hub's open count, so one reset alone
+ * would sum to 1 and read as uncongested. It is proof of congestion: floor
+ * the depth at the downshift threshold. Departs from moqtail. */
 moqssts_obs moqssts_obs_make(u64 depth, u64 timeouts) {
   moqssts_obs ob;
-  ob.depth     = depth + timeouts;
   ob.timed_out = timeouts > 0;
+  ob.depth =
+      u64_max(depth + timeouts, (u64)ob.timed_out * MOQSSTS_DOWNSHIFT_DEPTH);
   return ob;
 }

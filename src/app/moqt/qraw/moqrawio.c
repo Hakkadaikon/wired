@@ -77,6 +77,8 @@ wired_moqt_io moqrawio_io(const moqrawio_backend* be) {
       .est_kbps          = wired_server_wt_est_kbps,
       .stream_sched      = wired_server_wt_stream_schedule,
       .stream_inflight   = wired_server_wt_stream_inflight,
+      .stream_unsent     = wired_server_wt_stream_unsent,
+      .srtt_ms           = wired_server_wt_srtt_ms,
   };
 }
 

@@ -61,6 +61,7 @@ usz moqtss_set_claim(moqtss_sess* ss, u64 set_id) {
   ss->sets[k].set_id = set_id;
   ss->sets[k].n      = 0;
   moqtss_ring_clear(&ss->sets[k]);
+  moqtss_tx_start(&ss->sets[k], 0);
   return (usz)k;
 }
 

@@ -21,14 +21,20 @@
  * - Stream depth is the number of subscriber subgroup streams the hub
  *   still holds open for the session's member tracks (relay entries with
  *   sub_stream_set): a stream counts from its open until the publisher's
- *   FIN is relayed (or it is shed / reset), not until the subscriber ACKs
+ *   FIN is relayed (or it is shed / reset, or a newer Group superseded it),
+ *   not until the subscriber ACKs
  *   that FIN as moqtail's finish() does. One-shot streams (io.send_uni)
  *   never count. The observation takes the deepest set's count, not
  *   moqtail's sum over sets (moqssts_active_depth). The timeouts input is every
  * subscriber stream of the session the hub reset (busy shed, DELIVERY_TIMEOUT,
  * reliable stall: moqtss_note_shed) while the session had a pacing set, since
  * the pacing set's last decision -- in place of moqtail's discard-timeout
- * resets.
+ * resets. A reset stream no longer counts as open, so any reset makes the
+ * observation congested by itself (moqssts_obs_make).
+ * - Unsent bytes standing on a set's current stream (io.stream_unsent,
+ *   moqtss_tx_look) count as one reset: moqtail bounds a stream's queue
+ *   and discards, the hub stages up to a whole send buffer and would shed
+ *   nothing while the subscriber falls behind.
  * - The default algorithm's budget is the stricter of the subscriber
  *   connection's delivery-rate estimate (io.est_kbps, moqtail's bandwidth
  *   estimate) and wired_moqt_hub.ssts_cap_kbps; unlimited when both are 0.
@@ -56,10 +62,14 @@ static int moqtss_unsettable_ssa(int unsettable, const moqctl_params* params);
 
 /* The tick schedule belongs to one pacing period: it is dropped the moment
  * the session has no pacing set, so a set that becomes the pacer again
- * between two ticks starts with an arming tick, not an observation. Called
+ * between two ticks starts with an arming tick, not an observation, and
+ * without the last share's wait before an upshift. Called
  * wherever set membership or properties change. */
 void moqtss_sync_arm(moqtss_sess* ss) {
-  ss->obs_armed = ss->obs_armed && moqtss_pacer(ss) >= 0;
+  if (moqtss_pacer(ss) < 0) {
+    ss->obs_armed = 0;
+    moqssts_bp_forget(&ss->bp);
+  }
 }
 
 /* ===== configuration and negotiation ===== */
@@ -128,6 +138,7 @@ void moqtss_sess_reset(moqtss_sess* s) {
   moqssts_bp_init(&s->bp);
   for (usz k = 0; k < WIRED_MOQTRUN_SSTS_SETS; k++) {
     s->sets[k].in_use = 0;
+    moqtss_tx_start(&s->sets[k], 0);
   }
 }
 

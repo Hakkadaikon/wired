@@ -55,6 +55,16 @@
 /** Backpressure: consecutive deeper cooldown groups before a further drop. */
 #define MOQSSTS_COOLDOWN_HIGH_STREAK 2ULL
 
+/** Backpressure: Groups that must start on a new tier without congestion
+ * before it counts as carried by the link. Counted in Groups, not time: a
+ * still screen sends nothing, and an idle link proves nothing. The first
+ * one only starts the trial, so 5 is four whole Groups. */
+#define MOQSSTS_PROBE_GROUPS 5ULL
+
+/** Backpressure: longest wait before the next upshift, in observations
+ * (about 30 s at 10 a second). */
+#define MOQSSTS_BACKOFF_MAX 300ULL
+
 /** Observation event: the tier stayed where it was. */
 #define MOQSSTS_EV_HELD 0
 
@@ -107,11 +117,29 @@ typedef struct {
   u64 cooldown_ref;
   /** Consecutive cooldown groups deeper than their predecessor. */
   u64 high_streak;
+  /** Groups still to start clear before the last upshift counts as carried
+   * by the link; 0 when none is on trial. */
+  u64 probe;
+  /** Wait set by the last failed upshift, in observations; 0 when the last
+   * one held. Doubles per failure up to MOQSSTS_BACKOFF_MAX. */
+  u64 backoff;
+  /** Observations left of that wait: no upshift before it is 0. */
+  u64 hold;
+  /** Set by the caller before a decision: nonzero while unsent bytes stand
+   * on a set's stream. Such an observation is not clear. */
+  int busy;
+  /** Set by the caller before a decision: 0 when a Group starts with it, 1
+   * for an observation between Groups. */
+  int tick;
+  /** 1 after a downshift until a Group starts on the lower tier: no
+   * upshift before that. */
+  int untried;
 } moqssts_bp;
 
 /** One group's congestion evidence. */
 typedef struct {
-  /** Open streams on active sets plus streams reset for timeout. */
+  /** Open streams on active sets plus streams reset for timeout; at least
+   * MOQSSTS_DOWNSHIFT_DEPTH when any was reset. */
   u64 depth;
   /** Nonzero when at least one stream timed out since the last group. */
   int timed_out;
@@ -136,7 +164,12 @@ void moqssts_default_decide(
 /** Fresh backpressure state: lowest tier, no streaks, not in cooldown. */
 void moqssts_bp_init(moqssts_bp* st);
 
-/** Observation from open-stream depth and timeouts since the last decision. */
+/** Forgets what the last upshifts taught (trial, wait), keeping the tier:
+ * the caller's last active set went away. */
+void moqssts_bp_forget(moqssts_bp* st);
+
+/** Observation from open-stream depth and timeouts since the last decision.
+ * Any timeout counts as congested, whatever the depth. */
 moqssts_obs moqssts_obs_make(u64 depth, u64 timeouts);
 
 /** Advance the tier state machine by one group; returns MOQSSTS_EV_*. */
@@ -145,9 +178,11 @@ int moqssts_bp_observe(moqssts_bp* st, moqssts_obs ob);
 /** Algorithm 0xff01: observe, clamp the tier to the longest ladder - 1, and
  * write out[i] = min(tier, n_members-1) for active sets, else MOQSSTS_NONE.
  * open is parallel to sets. Returns MOQSSTS_EV_* of the observation; an
- * MOQSSTS_EV_UPSHIFT at the top rung is then cancelled by the clamp.
- * Depth is moqssts_active_depth (deepest set), so several sharers with one
- * stream each are uncongested. */
+ * MOQSSTS_EV_UPSHIFT at the top rung is then cancelled by the clamp. The
+ * caller sets st->busy and st->tick first. An upshift followed by congestion
+ * within MOQSSTS_PROBE_GROUPS Groups doubles the wait before the next. Depth is
+ * moqssts_active_depth (deepest set), so several sharers with one stream each
+ * are uncongested. */
 int moqssts_bp_decide(
     moqssts_bp*        st,
     const moqssts_set* sets,

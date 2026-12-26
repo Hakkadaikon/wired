@@ -199,18 +199,20 @@ static void test_moqssts_falls_one_tier_at_the_downshift_depth(void) {
   CHECK(moqssts_t_bp_once(&st, s, 1, two, 0) == 11);
 }
 
+/* From a tier the link has carried for a while (the trial of its upshift is
+ * over), the climb back takes the plain 5 clear groups. */
 static void test_moqssts_recovers_as_soon_as_the_streams_are_gone(void) {
   moqssts_set s[]   = {moqssts_t_bpset(1, 1)};
   const u64   one[] = {1}, two[] = {2}, drained[] = {0};
   moqssts_bp  st;
   moqssts_bp_init(&st);
-  moqssts_t_climb(&st, s, 5);
-  CHECK(moqssts_t_bp_once(&st, s, 1, one, 0) == 11);
-  CHECK(moqssts_t_bp_once(&st, s, 1, two, 0) == 10);
-  for (int g = 7; g < 11; g++) {
-    CHECK(moqssts_t_bp_once(&st, s, 1, drained, 0) == 10);
+  moqssts_t_climb(&st, s, 200);
+  CHECK(moqssts_t_bp_once(&st, s, 1, one, 0) == 12);
+  CHECK(moqssts_t_bp_once(&st, s, 1, two, 0) == 11);
+  for (int g = 0; g < 4; g++) {
+    CHECK(moqssts_t_bp_once(&st, s, 1, drained, 0) == 11);
   }
-  CHECK(moqssts_t_bp_once(&st, s, 1, drained, 0) == 11);
+  CHECK(moqssts_t_bp_once(&st, s, 1, drained, 0) == 12);
 }
 
 static void test_moqssts_a_timeout_during_cooldown_drops_the_tier_again(void) {
@@ -493,6 +495,254 @@ static void test_moqssts_no_ladder_clamps_the_tier_to_zero(void) {
   CHECK(moqssts_t_bp_once(&st, s, 1, one, 0) == 10);
 }
 
+/* A shed stream has already left the open count, so one shed is congestion
+ * at any depth: the tier drops at depth 0 and at depth 1 alike. */
+static void test_moqssts_one_shed_drops_the_tier_at_any_depth(void) {
+  for (u64 depth = 0; depth < 2; depth++) {
+    moqssts_set s[]    = {moqssts_t_bpset(1, 1)};
+    const u64   open[] = {depth};
+    moqssts_bp  st;
+    moqssts_bp_init(&st);
+    moqssts_t_climb(&st, s, 10);
+    CHECK(st.tier == 2);
+    CHECK(moqssts_t_bp_once(&st, s, 1, open, 1) == 11);
+    CHECK(st.in_cooldown);
+  }
+}
+
+/* During cooldown a shed drops one more tier with no other stream open. */
+static void test_moqssts_a_lone_shed_during_cooldown_drops_again(void) {
+  moqssts_set s[]   = {moqssts_t_bpset(1, 1)};
+  const u64   two[] = {2}, none[] = {0};
+  moqssts_bp  st;
+  moqssts_bp_init(&st);
+  moqssts_t_climb(&st, s, 10);
+  CHECK(moqssts_t_bp_once(&st, s, 1, two, 0) == 11);
+  CHECK(moqssts_t_bp_once(&st, s, 1, none, 1) == 10);
+  CHECK(st.in_cooldown);
+}
+
+/* At the lowest tier a shed holds and restarts the climb. */
+static void test_moqssts_a_shed_at_the_lowest_tier_restarts_the_climb(void) {
+  moqssts_set s[]    = {moqssts_t_bpset(1, 1)};
+  const u64   none[] = {0};
+  moqssts_bp  st;
+  moqssts_bp_init(&st);
+  moqssts_t_climb(&st, s, 4);
+  CHECK(moqssts_t_bp_once(&st, s, 1, none, 1) == 10);
+  CHECK(!st.in_cooldown);
+  moqssts_t_climb(&st, s, 4);
+  CHECK(st.tier == 0);
+  moqssts_t_climb(&st, s, 1);
+  CHECK(st.tier == 1);
+}
+
+/* After a lone shed the climb back takes the usual 5 clear groups. */
+static void test_moqssts_recovers_five_clear_groups_after_a_shed(void) {
+  moqssts_set s[]    = {moqssts_t_bpset(1, 1)};
+  const u64   none[] = {0};
+  moqssts_bp  st;
+  moqssts_bp_init(&st);
+  moqssts_t_climb(&st, s, 200);
+  CHECK(moqssts_t_bp_once(&st, s, 1, none, 1) == 11);
+  for (int g = 0; g < 4; g++) {
+    CHECK(moqssts_t_bp_once(&st, s, 1, none, 0) == 11);
+  }
+  CHECK(moqssts_t_bp_once(&st, s, 1, none, 0) == 12);
+}
+
+/* ===== wait before the next upshift ===== */
+
+/* Observations at clear depth until the tier rises (at most cap). */
+static u64 moqssts_t_until_up(moqssts_bp* st, const moqssts_set* s, u64 cap) {
+  const u64 none[1] = {0};
+  u64       from = st->tier, n = 0;
+  while (st->tier <= from && n < cap) {
+    moqssts_t_bp_once(st, s, 1, none, 0);
+    n++;
+  }
+  return n;
+}
+
+/* One congested observation. */
+static void moqssts_t_fail(moqssts_bp* st, const moqssts_set* s) {
+  const u64 none[1] = {0};
+  moqssts_t_bp_once(st, s, 1, none, 1);
+}
+
+static moqssts_set moqssts_t_hilo(void) {
+  static const moqssts_t_pair l[] = {{400, 10}, {2000, 11}};
+  return moqssts_t_set(1, 0, 1, 1, l, 2);
+}
+
+/* Each upshift that fails soon doubles the wait, up to the bound. */
+static void test_moqssts_a_failed_upshift_doubles_the_wait(void) {
+  static const u64 want[] = {5, 10, 20, 40, 80, 160, 300, 300};
+  moqssts_set      s      = moqssts_t_hilo();
+  moqssts_bp       st;
+  moqssts_bp_init(&st);
+  for (usz i = 0; i < sizeof want / sizeof want[0]; i++) {
+    CHECK(moqssts_t_until_up(&st, &s, 1000) == want[i]);
+    moqssts_t_fail(&st, &s);
+    CHECK(st.tier == 0);
+  }
+}
+
+/* 60 s on a link that never carries hi: one Group per 2 s (20
+ * observations), congested half a second after it started on hi. */
+static void test_moqssts_a_link_without_room_is_tried_rarely(void) {
+  moqssts_set s = moqssts_t_hilo();
+  moqssts_bp  st;
+  u64         ups = 0, age = 0; /* observations since a Group began on hi */
+  const u64   none[1] = {0};
+  moqssts_bp_init(&st);
+  for (int i = 0; i < 600; i++) {
+    u64 was = st.tier;
+    st.tick = i % 20 != 0;
+    moqssts_t_bp_once(&st, &s, 1, none, age == 5);
+    ups += st.tier > was;
+    age = age == 5 ? 0 : age + (age != 0);
+    age = st.tick ? age : st.tier;
+  }
+  CHECK(ups == 6);
+}
+
+/* The link recovers while the wait is at its bound: hi returns within it,
+ * and once hi held for MOQSSTS_PROBE_GROUPS the next wait is 5 again. */
+static void test_moqssts_a_recovered_link_returns_to_the_short_wait(void) {
+  moqssts_set s = moqssts_t_hilo();
+  moqssts_bp  st;
+  const u64   none[1] = {0};
+  moqssts_bp_init(&st);
+  for (int i = 0; i < 9; i++) {
+    moqssts_t_until_up(&st, &s, 1000);
+    moqssts_t_fail(&st, &s);
+  }
+  CHECK(moqssts_t_until_up(&st, &s, 1000) == MOQSSTS_BACKOFF_MAX);
+  for (u64 i = 0; i < MOQSSTS_PROBE_GROUPS; i++) {
+    moqssts_t_bp_once(&st, &s, 1, none, 0);
+  }
+  moqssts_t_fail(&st, &s);
+  CHECK(st.tier == 0);
+  CHECK(moqssts_t_until_up(&st, &s, 1000) == MOQSSTS_UPSHIFT_GOP_STREAK);
+}
+
+/* The trial ends exactly at MOQSSTS_PROBE_GROUPS Groups. */
+static void test_moqssts_the_trial_ends_at_its_bound(void) {
+  moqssts_set s       = moqssts_t_hilo();
+  const u64   none[1] = {0};
+  moqssts_bp  st;
+  moqssts_bp_init(&st);
+  moqssts_t_until_up(&st, &s, 1000);
+  for (u64 i = 0; i < MOQSSTS_PROBE_GROUPS - 1; i++) {
+    moqssts_t_bp_once(&st, &s, 1, none, 0);
+  }
+  moqssts_t_fail(&st, &s);
+  CHECK(moqssts_t_until_up(&st, &s, 1000) == 10);
+}
+
+/* One transient after a long stay at the top costs the usual 5: rising
+ * against the top rung starts no new trial. */
+static void test_moqssts_a_single_transient_keeps_the_short_wait(void) {
+  moqssts_set s = moqssts_t_hilo();
+  moqssts_bp  st;
+  moqssts_bp_init(&st);
+  moqssts_t_climb(&st, &s, 1003);
+  CHECK(st.tier == 1);
+  moqssts_t_fail(&st, &s);
+  CHECK(st.tier == 0);
+  CHECK(moqssts_t_until_up(&st, &s, 1000) == MOQSSTS_UPSHIFT_GOP_STREAK);
+}
+
+/* The wait runs out on any observation, so isolated blips on the lower
+ * tier cannot postpone the next try for ever. */
+static void test_moqssts_blips_do_not_extend_the_wait(void) {
+  moqssts_set s = moqssts_t_hilo();
+  moqssts_bp  st;
+  moqssts_bp_init(&st);
+  for (int i = 0; i < 4; i++) { /* the wait is now 80 */
+    moqssts_t_until_up(&st, &s, 1000);
+    moqssts_t_fail(&st, &s);
+  }
+  for (int i = 0; i < 7; i++) { /* 70 observations, one in ten congested */
+    moqssts_t_climb(&st, &s, 9);
+    moqssts_t_fail(&st, &s);
+  }
+  CHECK(st.tier == 0);
+  CHECK(moqssts_t_until_up(&st, &s, 1000) == 10);
+}
+
+/* n observations between Groups at clear depth. */
+static void moqssts_t_idle(moqssts_bp* st, const moqssts_set* s, int n) {
+  st->tick = 1;
+  moqssts_t_climb(st, s, n);
+  st->tick = 0;
+}
+
+/* A still screen sends nothing on the new tier: idle time does not end the
+ * trial, so the first Group that fails still doubles the wait. */
+static void test_moqssts_idle_time_does_not_end_the_trial(void) {
+  moqssts_set s = moqssts_t_hilo();
+  moqssts_bp  st;
+  moqssts_bp_init(&st);
+  CHECK(moqssts_t_until_up(&st, &s, 1000) == 5);
+  moqssts_t_idle(&st, &s, 100);
+  moqssts_t_climb(&st, &s, 1); /* the first Group on hi */
+  moqssts_t_fail(&st, &s);
+  CHECK(moqssts_t_until_up(&st, &s, 1000) == 10);
+}
+
+/* A drop between Groups stands until one Group went out on the lower
+ * tier, however long the link is idle before it. */
+static void test_moqssts_a_drop_lasts_until_a_group_used_it(void) {
+  moqssts_set s       = moqssts_t_hilo();
+  const u64   none[1] = {0};
+  moqssts_bp  st;
+  moqssts_bp_init(&st);
+  moqssts_t_climb(&st, &s, 100);
+  st.tick = 1;
+  moqssts_t_fail(&st, &s);
+  CHECK(st.tier == 0);
+  moqssts_t_idle(&st, &s, 50);
+  CHECK(st.tier == 0);
+  CHECK(moqssts_t_bp_once(&st, &s, 1, none, 0) == 10);
+  moqssts_t_idle(&st, &s, 5);
+  CHECK(st.tier == 1);
+}
+
+/* Forgetting drops the wait and the trial, not the tier. */
+static void test_moqssts_forget_clears_the_wait(void) {
+  moqssts_set s = moqssts_t_hilo();
+  moqssts_bp  st;
+  moqssts_bp_init(&st);
+  for (int i = 0; i < 7; i++) {
+    moqssts_t_until_up(&st, &s, 1000);
+    moqssts_t_fail(&st, &s);
+  }
+  moqssts_bp_forget(&st);
+  CHECK(moqssts_t_until_up(&st, &s, 1000) == 5);
+  moqssts_bp_forget(&st);
+  CHECK(st.tier == 1);
+  moqssts_t_fail(&st, &s);
+  CHECK(moqssts_t_until_up(&st, &s, 1000) == 5);
+}
+
+/* Standing unsent bytes: neither clear nor a reason to drop. */
+static void test_moqssts_a_busy_observation_only_holds(void) {
+  moqssts_set s = moqssts_t_hilo();
+  moqssts_bp  st;
+  moqssts_bp_init(&st);
+  moqssts_t_climb(&st, &s, 4);
+  st.busy = 1;
+  moqssts_t_climb(&st, &s, 20);
+  CHECK(st.tier == 0);
+  st.busy = 0;
+  CHECK(moqssts_t_until_up(&st, &s, 1000) == MOQSSTS_UPSHIFT_GOP_STREAK);
+  st.busy = 1;
+  moqssts_t_climb(&st, &s, 20);
+  CHECK(st.tier == 1);
+}
+
 void test_moqssts(void) {
   test_moqssts_budget_is_the_stricter_of_estimate_and_cap();
   test_moqssts_single_set_picks_the_highest_affordable_track();
@@ -530,4 +780,18 @@ void test_moqssts(void) {
   test_moqssts_a_timeout_at_the_lowest_tier_holds();
   test_moqssts_rank_255_is_served();
   test_moqssts_no_ladder_clamps_the_tier_to_zero();
+  test_moqssts_one_shed_drops_the_tier_at_any_depth();
+  test_moqssts_a_lone_shed_during_cooldown_drops_again();
+  test_moqssts_a_shed_at_the_lowest_tier_restarts_the_climb();
+  test_moqssts_recovers_five_clear_groups_after_a_shed();
+  test_moqssts_a_failed_upshift_doubles_the_wait();
+  test_moqssts_a_link_without_room_is_tried_rarely();
+  test_moqssts_a_recovered_link_returns_to_the_short_wait();
+  test_moqssts_the_trial_ends_at_its_bound();
+  test_moqssts_a_single_transient_keeps_the_short_wait();
+  test_moqssts_blips_do_not_extend_the_wait();
+  test_moqssts_a_busy_observation_only_holds();
+  test_moqssts_idle_time_does_not_end_the_trial();
+  test_moqssts_a_drop_lasts_until_a_group_used_it();
+  test_moqssts_forget_clears_the_wait();
 }

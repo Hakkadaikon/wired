@@ -103,6 +103,12 @@ int moqtss_sub_in_set(const wired_moqtrun_sub* s);
  * while the session has an active backpressure set. */
 void moqtss_note_shed(wired_moqt_hub* hub, wired_wt_session* wt);
 
+/** Subscriber stream sid was just opened for s: its set's unsent bytes are
+ * looked up on it from now on (io.stream_unsent). No-op outside a set.
+ * shortcut: one stream per set, so a Group of several Subgroups is judged
+ * by the last one opened; keep one per Subgroup if such tracks join sets. */
+void moqtss_note_open(wired_moqt_hub* hub, const wired_moqtrun_sub* s, u64 sid);
+
 /** Group g of track reached the hub: decide it for every member
  * subscriber session lacking a decision and stamp each member
  * subscription's verdict. Call before any forward of g. */

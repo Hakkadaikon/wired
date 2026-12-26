@@ -286,7 +286,7 @@ flowchart TD
     rec -- no --> alg{Set's algorithm?}
     alg -- default 0 --> def[moqssts_default_decide over the<br/>session's default sets, budget =<br/>stricter of estimate and ssts_cap_kbps]
     alg -- backpressure 0xff01 --> pace{This set is the<br/>pacing set?}
-    pace -- yes --> bp[moqssts_bp_decide: observe depth<br/>and resets, move the tier]
+    pace -- yes --> bp[moqssts_bp_decide: observe depth, resets<br/>and unsent bytes, move the tier]
     pace -- no --> hold[Take the current tier,<br/>clamped to this set's ladder]
     def --> save[Record the pick for g<br/>final while g is in the window]
     bp --> save
@@ -327,6 +327,22 @@ flowchart TD
 | DELIVERY_TIMEOUT | Object が購読者の配信期限より長く残った |
 | reliable stall | 信頼性のある経路のストリームが進まなかったので、ハブがそのストリームを諦めた |
 
+リセットしたストリームは、もう深さに入っていない。1 本だけのリセットを足すと 1 になり、詰まっていないと読めてしまうので、数えるリセットが 1 本でもあれば、深さを 2 以上として扱う(`moqssts_obs_make`)。
+
+リセットが起きる前に詰まりに気づくために、ハブは各セットが最後に開いたストリームの未送信バイトも見る(`io.stream_unsent`、`wired_server_wt_stream_unsent`)。未送信バイトは、ハブが送信バッファーに積んだが一度も送っていないバイトである。送信済みで ACK を待つバイトは含まない。ただし往復時間が長い経路では、輻輳ウィンドウが大きくなるまでの数往復の間、経路が速くても未送信バイトが残る。そこで、待つ時間は平滑化 RTT(`io.srtt_ms`)にも合わせる。RTT が不明なら固定の値だけを使う。未送信バイトが途切れずに残り続けた時間が次の値に達すると、リセット 1 本と同じ詰まりの証拠として数える。
+
+| 見るとき | 残り続けた時間 | 理由 |
+|---|---|---|
+| pacing set の新しい Group が届いたとき | 100 ms と 1 RTT の長いほう | 前の Group のストリームには Group 1 つ分の時間があった。たった今積んだバイトと区別できればよい |
+| ハブの tick(すべての有効な backpressure セット) | 500 ms と 4 RTT の長いほう | 60 KB のキーフレームは、2 Mbps の経路なら 240 ms、同時に 640 kbps のメディアを流しても 350 ms ほどで送り終わる。この条件では、約 85 KB を超えるキーフレームは 500 ms に達し、詰まりとして数える |
+
+- 数えるのは 1 本のストリームにつき 1 回である。1 本を数えたとき、ほかのセットで同じく残っているストリームも数えたものとする。tier は次の Group から効くので、同じ滞留をもう一度数えると、まだ試していない tier まで下げてしまう。
+- 表の「新しい Group」の時間以上残っている間の観測は、詰まっていない観測として数えない。
+- `io.stream_unsent` が 0(関数なし)なら、この証拠はない。
+- QMux では、接続で共有する送信リングの未送信バイトも含む。
+
+選ばれたメンバーが変わると、`newest_group_only` のハブは、選ばれなくなったメンバーの古い Group のストリームを手放す(`moqtss_supersede`)。未送信バイトが残っていれば、新しい Group と帯域を分け合わないように CANCELLED でリセットする。手放したストリームは、パブリッシャーの FIN がまだ届いていなくても深さに数えない。
+
 これらを数えるのは、セッションに pacing set(有効な backpressure セット)がある間だけである。そのため、あとから有効になったセットは古いリセットを持ち込まずに始まる。
 
 #### 4.1.3 backpressure で tier が動くとき
@@ -337,11 +353,20 @@ tier は pacing set(セッションのセット表で最初の有効な backpres
 
 | 条件 | 動作 |
 |---|---|
-| 深さ ≤ 1 が 5 回の観測で続く | tier を 1 段上げる |
-| 深さ ≥ 2 | すぐに tier を 1 段下げ、クールダウンを始める |
+| 詰まっていない観測(深さ ≤ 1 で、数えるリセットも残り続ける未送信バイトもない)が 5 回続き、下の待ちも終わっている | tier を 1 段上げる |
+| 深さ ≥ 2(数えるリセットか未送信バイトの証拠が 1 つでもあれば、深さによらずこれに当たる) | すぐに tier を 1 段下げ、クールダウンを始める |
 | クールダウン中にタイムアウトがある、または深さが前回より大きい決定が 2 回続く | tier をもう一度下げる |
 
-定数は `src/app/moqt/ssts/moqssts.h` にある(`MOQSSTS_DEPTH_TARGET`、`MOQSSTS_DOWNSHIFT_DEPTH`、`MOQSSTS_UPSHIFT_GOP_STREAK`、`MOQSSTS_COOLDOWN_HIGH_STREAK`)。
+経路が運べない tier との間を往復し続けないように、上げた tier には試用期間がある。
+
+- 上げた tier で、詰まっていない Group の始まりが 5 回に達する前に詰まると、その tier は経路に合わなかったとみなす。次に上げるまでの待ちは 10 回の観測になり、失敗が続くたびに 20、40 と 2 倍になる。上限は 300 回(約 30 秒)である。
+- 待ちは、詰まった観測を含むどの観測でも 1 回ずつ減る。低い tier でたまに詰まっても、待ちは延びない。
+- 試用期間は時間ではなく pacing set の Group で数える。静止した画面は何も送らないので、時間が過ぎても経路が運べる証拠にはならない。
+- 試用期間を終えると、待ちは通常の 5 回に戻る。セッションに pacing set がなくなったときも、待ちと試用期間を忘れる。
+
+Group と Group の間に tier が下がったときは、低い tier で Group を 1 つ始めるまで tier を上げない。
+
+定数は `src/app/moqt/ssts/moqssts.h` にある(`MOQSSTS_DEPTH_TARGET`、`MOQSSTS_DOWNSHIFT_DEPTH`、`MOQSSTS_UPSHIFT_GOP_STREAK`、`MOQSSTS_COOLDOWN_HIGH_STREAK`、`MOQSSTS_PROBE_GROUPS`、`MOQSSTS_BACKOFF_MAX`)。未送信バイトの時間は `src/app/moqt/run/moqtssts_run_impl.h` の `MOQTSS_STAND_GROUP_MS`、`MOQTSS_STAND_TICK_MS`、`MOQTSS_STAND_TICK_RTTS` である。
 
 
 ## 5. ハブの設定
