@@ -59,7 +59,6 @@ import {
 	closingCodeOf,
 	concatBytes,
 	decodeControlFrame,
-	decodeFetchHeader,
 	decodeFetchObject,
 	decodeGoaway,
 	decodeNamespaceSuffix,
@@ -111,6 +110,7 @@ import {
 	requireConnected,
 	SendFailedError,
 } from "./sendErrors";
+import { readUniStreamHeader } from "./uniStreamHeader";
 
 // Incoming datagrams queued before the read loop takes them. Chrome's
 // default is 1, and it drops the oldest beyond that: a hub hiccup's burst
@@ -147,7 +147,6 @@ const MSG_TYPE_SUBSCRIBE_NAMESPACE = 0x50n;
 const MSG_TYPE_NAMESPACE = 0x8n;
 const MSG_TYPE_NAMESPACE_DONE = 0xen;
 const MSG_TYPE_GOAWAY = 0x10n;
-const STREAM_TYPE_FETCH_HEADER = 0x5n;
 // The Track Property that lets subscribers ask for a new Group (10.6).
 const PROPERTY_DYNAMIC_GROUPS = 0x30n;
 // SETUP (9.1): its Type doubles as the control stream's type (6.4.1).
@@ -623,25 +622,6 @@ function untilTruncated<T>(
 		}
 		pos += len;
 		use(item);
-	}
-}
-
-/** Reads until buffered holds the whole FETCH_HEADER (11.4): it and the
- * bytes after it, or undefined when the stream ends first. */
-async function readFetchHeader(
-	buffered: Uint8Array,
-	reader: ReadableStreamDefaultReader<Uint8Array>,
-): Promise<[bigint, Uint8Array] | undefined> {
-	for (;;) {
-		try {
-			const head = decodeFetchHeader(buffered);
-			return [head.requestId, buffered.slice(head.len)];
-		} catch {
-			// cut short: the Type is 0x05 already, so only the Request ID can fail
-		}
-		const { value, done } = await reader.read();
-		if (done) return undefined;
-		buffered = concatBytes([buffered, value]);
 	}
 }
 
@@ -1763,19 +1743,16 @@ export class MoqtChatClient {
 	// FETCH_HEADER names the SUBSCRIBE, then fetch Objects until FIN. An
 	// unknown Request ID is not ours.
 	async #readFetchStream(
-		first: Uint8Array,
+		rid: bigint,
+		buffered: Uint8Array,
 		reader: ReadableStreamDefaultReader<Uint8Array>,
 	): Promise<void> {
 		const wt = this.#wt; // the session this stream belongs to
-		const head = await readFetchHeader(first, reader);
-		if (!head) return;
-		const [rid, rest] = head;
 		const history = this.#fetches.get(rid);
 		if (!history) {
 			void reader.cancel().catch(() => {});
 			return;
 		}
-		let buffered = rest;
 		const seq = newFetchSeq();
 		try {
 			for (;;) {
@@ -1870,55 +1847,31 @@ export class MoqtChatClient {
 		}
 	}
 
-	// Reads only enough of the stream to decode its SUBGROUP_HEADER (assumed
-	// to arrive whole in the first chunk -- it is a handful of bytes, always
-	// written in one call by both buildChatObjectMessage and
-	// buildVoiceSubgroupHeader), then routes by Track Alias: a chat alias
-	// (0..N-1, this room's candidate-list range) has its chat Objects parsed
-	// here; anything else (the audio track's separate
-	// alias range, moqtVoiceClient.ts's ownAudioTrackAlias, or the screen
-	// track's alias range, moqtScreenClient.ts) is handed to onUnknownUniStream
-	// instead.
+	// Reads only enough of the stream to decode its header, then routes by
+	// kind and Track Alias: a chat alias (0..N-1, this room's candidate-list
+	// range) has its chat Objects parsed here; anything else (the audio
+	// track's separate alias range, moqtVoiceClient.ts's ownAudioTrackAlias,
+	// or the screen track's alias range, moqtScreenClient.ts) is handed to
+	// onUnknownUniStream instead.
 	async #readOneUniStream(stream: ReadableStream<Uint8Array>): Promise<void> {
 		const reader = stream.getReader();
-		const { value: first, done } = await reader.read();
-		if (done || !first || first.length === 0) {
-			reader.releaseLock();
-			return;
-		}
-		const streamType = decodeVarint(first).value;
-		if (streamType === STREAM_TYPE_FETCH_HEADER) {
-			await this.#readFetchStream(first, reader);
-			return;
-		}
-		if (streamType === MSG_TYPE_SETUP) {
-			await this.#readServerControl(first, reader);
-			return;
-		}
-		let header: SubgroupHeader;
-		let headerLen: number;
-		try {
-			const decoded = decodeSubgroupHeader(first);
-			header = decoded.header;
-			headerLen = decoded.len;
-		} catch {
-			reader.releaseLock();
-			return;
-		}
+		const head = await readUniStreamHeader(reader);
+		if (!head) return;
+		const rest = head.bytes.subarray(head.len);
+		if (head.kind === "fetch")
+			return this.#readFetchStream(head.requestId, rest, reader);
+		if (head.kind === "control") return this.#readServerControl(rest, reader);
+		const { header } = head;
 		// The publisher's own alias, unmodified by the relay (ownTrackAlias).
 		const route = chatRouteOf(header.trackAlias);
 		if (!route) {
-			this.#callbacks.onUnknownUniStream?.(
-				header,
-				first.slice(headerLen),
-				reader,
-			);
+			this.#callbacks.onUnknownUniStream?.(header, rest, reader);
 			return;
 		}
 		await this.#readChatObjectStream(
 			route,
 			header.flags.properties,
-			first.slice(headerLen),
+			rest,
 			reader,
 		);
 	}

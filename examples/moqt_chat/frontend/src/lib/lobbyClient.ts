@@ -7,16 +7,15 @@ import { MOQT_WT_PROTOCOL } from "./moqtTransport";
 import { relayHttps } from "./moqtUri";
 import {
 	bytesToUtf8,
-	classifyStreamType,
-	decodeSubgroupHeader,
 	decodeSubgroupObject,
-	decodeVarint,
 	encodeControlFrame,
 	encodeSetup,
 	encodeSubscribe,
 	readToEof,
+	type SubgroupHeader,
 	utf8ToBytes,
 } from "./moqtWire";
+import { readUniStreamHeader } from "./uniStreamHeader";
 
 export const LOBBY_KIND = 20312;
 // CHATLOBBY_ALIAS: above every participant alias (moqtClient.ts).
@@ -101,12 +100,14 @@ async function subscribeStatus(wt: WebTransport): Promise<void> {
 	);
 }
 
-function parseStatusStream(wire: Uint8Array): LobbyStats | null {
-	const { header, len } = decodeSubgroupHeader(wire);
+function parseStatusStream(
+	header: SubgroupHeader,
+	objects: Uint8Array,
+): LobbyStats | null {
 	if (header.trackAlias !== LOBBY_TRACK_ALIAS) return null;
 	const { object } = decodeSubgroupObject(
-		wire,
-		len,
+		objects,
+		0,
 		header.flags.properties,
 		0n,
 		true,
@@ -127,12 +128,13 @@ async function readStats(wt: WebTransport): Promise<LobbyStats | null> {
 		// Incoming streams end only with the session: the undefined stream then
 		// throws, and fetchLobbyStats answers null.
 		const reader = (await incoming.read()).value.getReader();
-		const { value: first } = await reader.read();
-		if (!first) continue; // a stream FINed empty
-		const kind = classifyStreamType(decodeVarint(first).value);
-		if (kind === "control") await subscribeStatus(wt);
-		if (kind === "subgroup")
-			return parseStatusStream(await readToEof(first, reader));
+		const head = await readUniStreamHeader(reader);
+		if (head?.kind === "control") await subscribeStatus(wt);
+		if (head?.kind === "subgroup")
+			return parseStatusStream(
+				head.header,
+				await readToEof(head.bytes.subarray(head.len), reader),
+			);
 	}
 }
 

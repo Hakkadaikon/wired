@@ -196,6 +196,44 @@ describe("fetchLobbyStats", () => {
 		await expect(p).resolves.toMatchObject({ rooms: 1 });
 	});
 
+	const statsAfter = async (...streams: Uint8Array[][]) => {
+		const { wt } = setup();
+		const p = fetchLobbyStats("https://localhost:4434/", []);
+		wt.resolveReady();
+		await flush();
+		for (const chunks of streams) {
+			const s = new FakeControlReplies();
+			for (const c of chunks) s.push(c);
+			s.end();
+			wt.incomingUnidirectionalStreams.pushStream(s);
+		}
+		return p;
+	};
+
+	it("reads an Object whose stream is cut inside its header", async () => {
+		const wire = objectStream(LOBBY_TRACK_ALIAS, VALID);
+		for (let k = 0; k < 8; k++)
+			expect(await statsAfter([wire.slice(0, k), wire.slice(k)])).toMatchObject(
+				{ rooms: 1 },
+			);
+	});
+
+	it("skips a stream that ends inside its header", async () => {
+		const wire = objectStream(LOBBY_TRACK_ALIAS, VALID);
+		// 0x70, a two-byte alias, the Group: whole from the 4th byte on.
+		for (let k = 0; k < 4; k++)
+			expect(await statsAfter([wire.slice(0, k)], [wire])).toMatchObject({
+				rooms: 1,
+			});
+	});
+
+	it("skips a stream of a type it does not read", async () => {
+		const wire = objectStream(LOBBY_TRACK_ALIAS, VALID);
+		expect(await statsAfter([encodeVarint(0x132b3e28n)], [wire])).toMatchObject(
+			{ rooms: 1 },
+		);
+	});
+
 	it("rejects an Object on another Track Alias", async () => {
 		const { wt } = setup();
 		const p = fetchLobbyStats("https://localhost:4434/", []);
