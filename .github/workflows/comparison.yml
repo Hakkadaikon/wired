@@ -133,7 +133,8 @@ jobs:
 
   goodput:
     if: inputs.lanes == 'all' || inputs.lanes == 'goodput'
-    runs-on: ubuntu-latest
+    # Python 3.12: the interop runner's pyshark fails on 3.14.
+    runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
