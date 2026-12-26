@@ -62,6 +62,11 @@ static u64 srvrun_boot_pto_wait(const srvrun_conn* c) {
       SRVRUN_BOOT_RESEND_CAP_MS);
 }
 
+u64 srvrun_boot_pto_at_ms(const srvrun_conn* c) {
+  int sp = srvrun_boot_earliest(c);
+  return sp < 0 ? 0 : c->boot_sent_ms[sp] + srvrun_boot_pto_wait(c);
+}
+
 /* The space whose PTO has expired at now_ms, or -1. */
 static int srvrun_boot_pto_due(const srvrun_conn* c, u64 now_ms) {
   int sp = srvrun_boot_earliest(c);

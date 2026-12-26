@@ -143,6 +143,10 @@ void srvrun_polling_ptos(const srvrun_cfg* cfg, srvrun_state* st);
 int  srvrun_may_block_unbounded(const srvrun_cfg* cfg, srvrun_state* st);
 int  srvrun_recv_blocks_unbounded(const srvrun_cfg* cfg, srvrun_state* st);
 int  srvrun_single_socket(const srvrun_cfg* cfg);
+/* The bounded poll's timeout at now_ms: SRVRUN_PTO_MS, or less when a
+ * connection's own deadline comes first; never below 1 ms. */
+u64 srvrun_poll_timeout_ms(
+    wired_srvrun_env* env, const srvrun_state* st, u64 now_ms);
 int  srvrun_wait_input(const srvrun_cfg* cfg, srvrun_state* st);
 i64  srvrun_recv(const srvrun_cfg* cfg, mmsg_buf* bufs, usz nbufs);
 void srvrun_step(

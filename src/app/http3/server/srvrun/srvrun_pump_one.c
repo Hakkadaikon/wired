@@ -98,6 +98,26 @@ u32 srvrun_wt_pass_key(const srvrun_conn* c, u64 live) {
   return m;
 }
 
+/* r has new bytes to send, and window, credit and log let them go. */
+static int srvrun_resp_ready(const srvrun_conn* c, const srvrun_resp* r) {
+  return r->in_use && !wired_sendq_all_sent(&r->sess.q) &&
+         srvrun_can_send_new(c, &r->sess, r->stream_credit);
+}
+
+static int srvrun_any_resp_ready(const srvrun_conn* c) {
+  for (usz i = 0; i < SRVRUN_RESP_SLOTS; i++) {
+    if (srvrun_resp_ready(c, &c->resp[i])) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+int srvrun_stream_ready(const srvrun_conn* c) {
+  return srvrun_wt_pass_key(c, srvrun_wtsend_maybe(c)) != SRVRUN_WT_KEY_IDLE ||
+         srvrun_any_resp_ready(c);
+}
+
 /* v and w share a flow and a class. */
 static int srvrun_wt_same_flow_class(
     const srvrun_wtsend* v, const srvrun_wtsend* w) {

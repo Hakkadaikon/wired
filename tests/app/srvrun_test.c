@@ -24097,13 +24097,11 @@ static void test_srvrun_dgring_stream_starved_datagram_leaves(void) {
   CHECK(c->resp[0].sess.q.cur < sizeof body); /* still saturating */
 }
 
-/* RFC 9221 5.1 / RFC 9002 7.7 at a low pacing rate: cwnd 14000, srtt 100ms
- * refill 1.25 * 14000 / 100 = 175 B/ms, under one ring packet (len +
- * SRVRUN_DG_PKT_OVERHEAD) per step, and the stream pump spends every token.
- * Once the entry is overdue (max(2 * 100, 25) = 200ms) BOTH stream pumps of
- * a step -- the send pass and the tick pass -- yield, so the bucket refills
- * and the datagram leaves while the stream still has data. */
-static void test_srvrun_dgring_overdue_yields_at_low_rate(void) {
+/* RFC 9221 5.1 / RFC 9002 7.7 at a low pacing rate: srtt 100ms refills 1.25
+ * * cwnd / 100 B/ms, under one ring packet (len + SRVRUN_DG_PKT_OVERHEAD)
+ * per step. The datagram leaves while the stream still has data; the ms it
+ * did (plus one). */
+static u64 sr_dgring_low_rate(u64 cwnd) {
   static u8     body[800 * SRVRUN_CHUNK];
   struct lp_fix f;
   wired_obuf    ob = {0};
@@ -24128,12 +24126,28 @@ static void test_srvrun_dgring_overdue_yields_at_low_rate(void) {
   for (t = 2; t <= 2 + 200 + 20 && g_srvrun_env.dgring_n; t++) {
     sr_wtsend_ack_all_inflight(c, &c->resp[0].sess, t);
     c->srtt_ms = 100;
-    c->cc.cwnd = 14000;
+    c->cc.cwnd = cwnd;
     sr_mixed_step(&cfg, c, t);
   }
   CHECK(g_srvrun_env.dgring_n == 0);
-  CHECK(t > 2 + 200); /* streams kept priority before the bound */
   CHECK(c->resp[0].sess.q.cur < sizeof body); /* still saturating */
+  return t;
+}
+
+/* 175 B/ms: the bucket holds the packet while the stream waits out its
+ * overdraft (pace_debt), so it leaves between two slices, before it is
+ * overdue (max(2 * 100, 25) = 200ms). */
+static void test_srvrun_dgring_leaves_between_slices_at_low_rate(void) {
+  u64 t = sr_dgring_low_rate(14000);
+  CHECK(t > 3 && t <= 2 + 200);
+}
+
+/* 200 B/ms: the stream is out of debt just before the bucket holds the
+ * packet, every time. Once the entry is overdue BOTH stream pumps of a step
+ * -- the send pass and the tick pass -- yield, so the bucket refills and it
+ * leaves. */
+static void test_srvrun_dgring_overdue_yields_at_low_rate(void) {
+  CHECK(sr_dgring_low_rate(16000) > 2 + 200);
 }
 
 /* RFC 9221 5.1: removing a sent entry from the middle of the ring keeps
@@ -33583,6 +33597,7 @@ void test_srvrun(void) {
   test_srvrun_dg_refill_held_counts_packet_overhead();
   test_srvrun_wt_datagram_ring_small_payload_rate();
   test_srvrun_dgring_stream_starved_datagram_leaves();
+  test_srvrun_dgring_leaves_between_slices_at_low_rate();
   test_srvrun_dgring_overdue_yields_at_low_rate();
   test_srvrun_dgring_middle_removal_keeps_call_order();
   test_srvrun_dgring_overdue_bound();

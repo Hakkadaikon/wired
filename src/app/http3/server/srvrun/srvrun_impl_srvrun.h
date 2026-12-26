@@ -617,6 +617,11 @@ typedef struct {
    * until the first RTT sample (srtt_ms == 0: unpaced, like next_send_ms).
    */
   u64 pace_tokens;
+  /** Bytes sent beyond the bucket (a slice is admitted while any token is
+   * left, RFC 9002 7.7): stream data waits until pace_tokens is above it,
+   * so an overdraft is repaid instead of forgotten at the next wake. Kept
+   * apart from the tokens because a DATAGRAM does not wait for it. */
+  u64 pace_debt;
   u64 pace_refill_ms; /**< monotonic ms of the last token refill */
   /** RFC 9114 10.5 / RFC 9000 21.9: the window l.peer_reset_count and the
    * no-progress count share (srvrun_impl_load.h). */
@@ -900,15 +905,12 @@ _Static_assert(
  * reaches this value (RFC 9000 12.3 packet numbers are monotonic from 0 in
  * this SDK, nowhere near 2^64-1 in any run's lifetime). */
 #define SRVRUN_PMTU_NO_PROBE ((u64) - 1)
-/* srvrun_wait_input's poll(2) timeout: how often srvrun_step wakes up to
- * check whether any in-flight resp[] has crossed its own RTT-derived PTO
- * deadline (srvrun_pto_deadline_ms) -- this is a poll cadence, NOT the PTO
- * duration itself (that used to be conflated: firing a probe on every
- * SRVRUN_PTO_MS tick regardless of actual RTT resent real, merely-slow
- * packets on any link faster than ~300ms RTT, stalling large transfers --
- * see interop http3 500KB case). Short enough that the deadline check below
- * still fires close to on time even on a fast link (RFC 9002 6.2's own PTO
- * floor is far below this). */
+/* The longest srvrun_wait_input's bounded poll(2) sleeps; a connection's
+ * earlier deadline shortens it (srvrun_poll_timeout_ms). This is a poll
+ * cadence, NOT the PTO duration itself (srvrun_pto_deadline_ms; that used to
+ * be conflated: firing a probe on every SRVRUN_PTO_MS tick regardless of
+ * actual RTT resent real, merely-slow packets on any link faster than ~300ms
+ * RTT, stalling large transfers -- see interop http3 500KB case). */
 #define SRVRUN_PTO_MS 25
 /* How often srvrun_qlog_metrics snapshots one connection's recovery state
  * into the qlog (recovery:metrics_updated): frequent enough to plot a
@@ -978,6 +980,11 @@ struct wired_srvrun_env {
   u64 step_now_ms;
   /* See step_now_ms. */
   u8 step_now_on;
+  /* The clock reading srvrun_step's last timer and datagram pass ran at: a
+   * deadline up to here had its chance (srvrun_poll_timeout_ms). The timer
+   * pass before the wait (srvrun_polling_ptos) leaves it alone: no ring drain
+   * follows that one, so a DATAGRAM due by then has not had its chance. */
+  u64 tick_ms;
   /* Test-only: how many times srvrun_send has fired since the last
    * srvrun_test_reset_send_count (see its doc below). */
   usz send_count;

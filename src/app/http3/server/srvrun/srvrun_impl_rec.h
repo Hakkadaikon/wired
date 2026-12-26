@@ -26,6 +26,20 @@ int  srvrun_rec_eliciting(const srvrun_conn* c);
 int  srvrun_loss_timer_due(const srvrun_conn* c, u64 now_ms);
 void srvrun_loss_timer_slot(const srvrun_step_ctx* ctx, int slot);
 void srvrun_ack_tick_slot(const srvrun_step_ctx* ctx, int slot);
+/* When a timer of c is due, monotonic ms; 0 = not armed. */
+u64 srvrun_loss_at_ms(const srvrun_conn* c);
+u64 srvrun_boot_pto_at_ms(const srvrun_conn* c);
+u64 srvrun_ack_at_ms(const srvrun_conn* c);
+/* 1 when some send slot of c passes every gate but the pacer's. */
+int srvrun_stream_ready(const srvrun_conn* c);
+/* When c's PTO is due if srvrun_pto_armed, which it does not check. */
+u64 srvrun_pto_at_ms(const srvrun_conn* c);
+/* When the pacer lets c's next STREAM packet go / its bucket holds a
+ * DATAGRAM packet with len payload bytes; 0 = c is not paced, or cwnd holds
+ * the DATAGRAM. */
+u64  srvrun_pace_stream_at_ms(const srvrun_conn* c);
+u64  srvrun_pace_dg_at_ms(const srvrun_conn* c, usz len);
+void srvrun_pace_charge_dg(srvrun_conn* c, usz bytes);
 void srvrun_loss_pass(
     const srvrun_cfg* cfg, srvrun_conn* c, u64 now_ms, u64 largest_before);
 

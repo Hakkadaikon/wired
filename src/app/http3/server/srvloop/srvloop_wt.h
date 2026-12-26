@@ -22,7 +22,7 @@
 
 /** RFC 9000 13.2.1: how long this server holds back an ACK for a single
  * ack-eliciting 1-RTT packet. The advertised max_ack_delay
- * (STP_DEFAULT_MAX_ACK_DELAY_MS) adds the poll tick that checks it. */
+ * (STP_DEFAULT_MAX_ACK_DELAY_MS) adds one poll tick for a late wake. */
 #define WIRED_SRVLOOP_MAX_ACK_DELAY_MS 25
 
 /** NEW_CONNECTION_ID frames kept per step (wired_srvloop.ncid_rx); more are

@@ -472,7 +472,9 @@ typedef struct {
    * registered the loop never blocks without a timeout: it keeps the
    * bounded SRVRUN_PTO_MS poll cadence, so the hook fires at least every
    * SRVRUN_PTO_MS (25 ms) whether or not any connection is live or any
-   * traffic flows. */
+   * traffic flows. There is no upper bound on the rate: traffic wakes the
+   * loop, and so does a connection's own timer or pacer, up to about 1000
+   * times a second -- pace by now_ms, never by counting calls. */
   wired_srvrun_on_step on_step;
   void*                on_step_ctx; /**< opaque ctx passed to on_step */
   /** draft-ietf-webtrans-http3-15 SS3.1 / RFC 6454: app-facing Origin

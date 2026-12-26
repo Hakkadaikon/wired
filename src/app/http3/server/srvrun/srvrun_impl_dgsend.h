@@ -13,6 +13,8 @@ int srvrun_dgring_send_best(
 /* Ring entry i (0 = the head); remove frees it, older entries shift up. */
 srvrun_dgring_entry* srvrun_dgring_at(wired_srvrun_env* env, usz i);
 void                 srvrun_dgring_remove(wired_srvrun_env* env, usz i);
+/* When the pacer lets entry i go (srvrun_pace_dg_at_ms); 0 = no timer. */
+u64 srvrun_dgring_at_ms(wired_srvrun_env* env, const srvrun_state* st, usz i);
 /* Full ring: drop the oldest entry of a connection holding more entries
  * than slot (srvrun_dgring_evict.c); 0 when none. */
 int  srvrun_dgring_evict(wired_srvrun_env* env, int slot);

@@ -49,13 +49,19 @@ static int srvrun_dgring_send_one(
     return 0;
   }
   srvrun_send_datagram_now(cfg, c, wired_span_of(e->buf, e->len), &ob);
-  srvrun_pace_charge(c, ob.len);
+  srvrun_pace_charge_dg(c, ob.len);
   return 1;
 }
 
 /* Queued entry i (0 = the ring head). */
 srvrun_dgring_entry* srvrun_dgring_at(wired_srvrun_env* env, usz i) {
   return &env->dgring[(env->dgring_head + i) % SRVRUN_DGRING_CAP];
+}
+
+u64 srvrun_dgring_at_ms(wired_srvrun_env* env, const srvrun_state* st, usz i) {
+  const srvrun_dgring_entry* e = srvrun_dgring_at(env, i);
+  const srvrun_conn*         c = &st->conns[e->conn_slot];
+  return srvrun_dgring_live(c, e) ? srvrun_pace_dg_at_ms(c, e->len) : 0;
 }
 
 /* 1 when e can leave now: its connection is gone

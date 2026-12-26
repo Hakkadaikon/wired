@@ -1918,7 +1918,464 @@ static void test_srvrun_rec_skip_long_transfer_completes(void) {
   CHECK(slots >= 3); /* the transfer really crossed several skips */
 }
 
+/* Idle slots, an empty ring, and a last tick at 1000. */
+static srvrun_state srvwake_state(void) {
+  srvrun_state st       = {0, sr_test_conns()};
+  g_srvrun_env.dgring_n = 0;
+  g_srvrun_env.tick_ms  = 1000;
+  return st;
+}
+
+/* The bounded poll's timeout asked for at now_ms. */
+static u64 srvwake_wait(srvrun_state* st, u64 now_ms) {
+  return srvrun_poll_timeout_ms(&g_srvrun_env, st, now_ms);
+}
+
+/* No deadline waits the full tick; one waits for it, in ms rounded up; one
+ * passed since the last tick gets the 1 ms floor; one that tick already saw
+ * and could not clear does not shorten anything (no spin). */
+static void test_srvrun_wake_loss_timer(void) {
+  srvrun_state st = srvwake_state();
+  CHECK(srvwake_wait(&st, 1000) == SRVRUN_PTO_MS);
+  st.conns[3].loss_time_us = 1005001;
+  CHECK(srvwake_wait(&st, 1000) == SRVRUN_PTO_MS); /* slot not up */
+  st.conns[3].up = 1;
+  CHECK(srvwake_wait(&st, 1000) == 6);
+  CHECK(srvwake_wait(&st, 1006) == 1);
+  CHECK(srvwake_wait(&st, 1030) == 1);
+  g_srvrun_env.tick_ms = 1030;
+  CHECK(srvwake_wait(&st, 1030) == SRVRUN_PTO_MS);
+  CHECK(srvwake_wait(&st, 1031) == SRVRUN_PTO_MS);
+  g_srvrun_env.tick_ms     = 1000;
+  st.conns[3].loss_time_us = 1026000; /* later than the tick */
+  CHECK(srvwake_wait(&st, 1000) == SRVRUN_PTO_MS);
+  st.conns[3].loss_time_us = 1024000;
+  CHECK(srvwake_wait(&st, 1000) == 24);
+  st.conns[3].closing = 1; /* a closing slot's tick runs no timer */
+  CHECK(srvwake_wait(&st, 1000) == SRVRUN_PTO_MS);
+}
+
+/* The earliest of several connections wins, whichever slot it is on. */
+static void test_srvrun_wake_earliest_conn(void) {
+  srvrun_state st          = srvwake_state();
+  srvrun_conn* last        = &st.conns[WIRED_CONNTABLE_CAP - 1];
+  st.conns[0].up           = 1;
+  st.conns[1].up           = 1;
+  last->up                 = 1;
+  st.conns[0].loss_time_us = 1020000;
+  st.conns[1].loss_time_us = 1011000;
+  last->loss_time_us       = 1004000;
+  CHECK(srvwake_wait(&st, 1000) == 4);
+  last->loss_time_us = 0;
+  CHECK(srvwake_wait(&st, 1000) == 11);
+}
+
+/* RFC 9000 13.2.1: a delayed ACK is due one delay window after its packet
+ * arrived. */
+static void test_srvrun_wake_ack_pending(void) {
+  srvrun_state st = srvwake_state();
+  ackpolicy*   p  = &st.conns[0].l.app_ack_policy;
+  st.conns[0].up  = 1;
+  ackpolicy_on_eliciting(p, 990);
+  CHECK(srvwake_wait(&st, 1000) == 990 + WIRED_SRVLOOP_MAX_ACK_DELAY_MS - 1000);
+  ackpolicy_on_ack_sent(p);
+  CHECK(srvwake_wait(&st, 1000) == SRVRUN_PTO_MS);
+}
+
+/* RFC 9002 6.2.1: the PTO runs from the last ack-eliciting send, for as
+ * long as such a packet is unacknowledged. */
+static void test_srvrun_wake_pto(void) {
+  struct lp_fix f;
+  u8            obuf[1024];
+  wired_obuf    ob = {obuf, sizeof obuf, 0};
+  srvrun_state  st = srvwake_state();
+  srvrun_conn*  c  = &st.conns[0];
+  u64           pto;
+  srvrec_bare(c, &f, &ob);
+  ackpolicy_on_ack_sent(&c->l.app_ack_policy);
+  srvrun_rtt_note(c, 8);
+  pto = srvrun_pto_deadline_ms(c, 0);
+  CHECK(srvwake_wait(&st, 1000 + pto - 7) == SRVRUN_PTO_MS);
+  srvrec_ctrl(c, 1000);
+  CHECK(srvwake_wait(&st, 1000 + pto - 7) == 7);
+}
+
+/* RFC 9002 6.2.1: the same for the boot flight of a slot not confirmed yet
+ * (no RTT sample, so srvrun_boot_pto_wait gives its cap). */
+static void test_srvrun_wake_boot_pto(void) {
+  struct lp_fix f;
+  u8            obuf[1024];
+  wired_obuf    ob = {obuf, sizeof obuf, 0};
+  srvrun_state  st = srvwake_state();
+  srvrun_conn*  c  = &st.conns[0];
+  srvrec_bare(c, &f, &ob);
+  ackpolicy_on_ack_sent(&c->l.app_ack_policy);
+  c->s.phase                          = WIRED_SERVER_HS_INITIAL;
+  c->l.hs_rx_seen                     = 0; /* the Initial is in flight */
+  c->boot_ini_len                     = 1;
+  c->boot_sent_ms[SRVRUN_BOOT_SP_INI] = 1000;
+  CHECK(srvwake_wait(&st, 1000 + SRVRUN_BOOT_RESEND_CAP_MS - 9) == 9);
+}
+
+/* c paced by the bucket at 300 B/ms (1.25 * cwnd / srtt), empty at 1000,
+ * with stream data every other gate lets go. */
+static void srvwake_paced(srvrun_conn* c, struct lp_fix* f, u8* body, usz n) {
+  u8         obuf[1024];
+  wired_obuf ob = {obuf, sizeof obuf, 0};
+  srvrec_conn(c, f, body, n, &ob);
+  ackpolicy_on_ack_sent(&c->l.app_ack_policy);
+  c->cc.cwnd               = 240000;
+  c->srtt_ms               = 1000;
+  c->conn_credit           = 1u << 24;
+  c->resp[0].stream_credit = 1u << 24;
+  c->pace_tokens           = 0;
+  c->pace_refill_ms        = 1000;
+}
+
+/* RFC 9002 7.7: data the pacer holds asks for the time until the bucket is
+ * above its debt. The same data held by cwnd, either credit or the send log
+ * as well asks for nothing: an ACK or a credit frame wakes the loop. */
+static void test_srvrun_wake_pacer_only_when_it_blocks(void) {
+  static u8     body[4 * SRVRUN_CHUNK];
+  struct lp_fix f;
+  srvrun_state  st = srvwake_state();
+  srvrun_conn*  c  = &st.conns[0];
+  srvwake_paced(c, &f, body, sizeof body);
+  CHECK(srvwake_wait(&st, 1000) == 1);
+  c->pace_debt = 1199;
+  CHECK(srvwake_wait(&st, 1000) == 4);
+  c->pace_debt = 1200; /* 1201 B at 300 B/ms, rounded up */
+  CHECK(srvwake_wait(&st, 1000) == 5);
+  c->acct_inflight = c->cc.cwnd;
+  CHECK(srvwake_wait(&st, 1000) == SRVRUN_PTO_MS); /* cwnd */
+  c->acct_inflight = 0;
+  c->conn_credit   = 0;
+  CHECK(srvwake_wait(&st, 1000) == SRVRUN_PTO_MS); /* MAX_DATA */
+  c->conn_credit           = 1u << 24;
+  c->resp[0].stream_credit = 0;
+  CHECK(srvwake_wait(&st, 1000) == SRVRUN_PTO_MS); /* MAX_STREAM_DATA */
+  c->resp[0].stream_credit   = 1u << 24;
+  c->resp[0].sess.inflight_n = WIRED_SENDSESS_LOG;
+  CHECK(srvwake_wait(&st, 1000) == SRVRUN_PTO_MS); /* send log */
+  c->resp[0].sess.inflight_n = 0;
+  c->resp[0].sess.q.cur      = c->resp[0].sess.q.len;
+  CHECK(srvwake_wait(&st, 1000) == SRVRUN_PTO_MS); /* nothing to send */
+}
+
+/* At more than one poll tick per packet next_send_ms is the deadline; a WT
+ * send slot's data counts like a response's. */
+static void test_srvrun_wake_pacer_next_send_wt(void) {
+  static u8     body[SRVRUN_CHUNK];
+  struct lp_fix f;
+  srvrun_state  st = srvwake_state();
+  srvrun_conn*  c  = &st.conns[0];
+  srvwake_paced(c, &f, body, sizeof body);
+  c->resp[0].in_use = 0;
+  c->cc.cwnd        = 12000;
+  c->next_send_ms   = 1013;
+  CHECK(!srvrun_pace_within_poll_tick(c));
+  CHECK(srvwake_wait(&st, 1000) == SRVRUN_PTO_MS);
+  c->wtsend[5].in_use        = 1;
+  c->wtsend[5].stream_credit = 1u << 24;
+  wired_sendsess_arm(&c->wtsend[5].sess, body, sizeof body, SRVRUN_CHUNK);
+  CHECK(srvwake_wait(&st, 1000) == 13);
+}
+
+/* RFC 9221 5.4: a queued DATAGRAM the pacer holds asks for the time its
+ * whole packet's tokens take; one that cwnd holds, or whose client left,
+ * asks for nothing. */
+static void test_srvrun_wake_datagram_held(void) {
+  static u8            body[SRVRUN_CHUNK];
+  struct lp_fix        f;
+  srvrun_state         st = srvwake_state();
+  srvrun_conn*         c  = &st.conns[2];
+  srvrun_dgring_entry* e  = srvrun_dgring_at(&g_srvrun_env, 0);
+  srvwake_paced(c, &f, body, sizeof body);
+  c->resp[0].in_use     = 0;
+  g_srvrun_env.dgring_n = 1;
+  e->conn_slot          = 2;
+  e->conn_gen           = c->gen;
+  e->len                = 900 - SRVRUN_DG_PKT_OVERHEAD;
+  CHECK(srvwake_wait(&st, 1000) == 3);
+  c->acct_inflight = c->cc.cwnd;
+  CHECK(srvwake_wait(&st, 1000) == SRVRUN_PTO_MS);
+  c->acct_inflight = 0;
+  c->gen++;
+  CHECK(srvwake_wait(&st, 1000) == SRVRUN_PTO_MS);
+  g_srvrun_env.dgring_n = 0;
+}
+
+/* One loop step's send passes at t: every live slot's, then the ring's. */
+static void srvpace_step(srvrun_state* st, u64 t) {
+  srvrun_cfg      cfg  = srvrec_cfg();
+  srvrun_step_ctx ctx  = {&cfg, 0, st, t, 0};
+  g_srvrun_env.tick_ms = t;
+  for (int i = 0; i < WIRED_CONNTABLE_CAP; i++) {
+    st->conns[i].l.now_ms = t;
+    if (st->conns[i].up) {
+      srvrun_send_tick_slot(&ctx, i);
+    }
+  }
+  srvrun_dgring_drain(&cfg, st, t);
+}
+
+/* n bytes sent in the 100 ms after an empty bucket keep to c's rate: at
+ * most one slice above it, and not far below it. */
+static void srvpace_check(const srvrun_conn* c, u64 n) {
+  u64 want = 100 * srvrun_pace_rate(c);
+  CHECK(n <= want + SRVRUN_CHUNK);
+  CHECK(n + 2 * SRVRUN_CHUNK >= want);
+}
+
+/* c at 300 B/ms under one congestion controller. */
+static void srvpace_algo(srvrun_conn* c, int algo) {
+  c->cc.algo       = algo;
+  c->cc.bbr.btl_bw = 300;
+  c->cc.bbr.phase  = BBR_PROBE_RTT; /* pacing gain 100% */
+}
+
+/* RFC 9002 7.7: the loop's own wake for the pacer sends at the pacing rate,
+ * under every congestion controller. */
+static void test_srvrun_pace_rate_own_wake(void) {
+  static const int algos[] = {CC_ALGO_NEWRENO, CC_ALGO_CUBIC, CC_ALGO_BBR};
+  static u8        body[120 * SRVRUN_CHUNK];
+  for (usz k = 0; k < sizeof algos / sizeof algos[0]; k++) {
+    struct lp_fix f;
+    srvrun_state  st = srvwake_state();
+    srvrun_conn*  c  = &st.conns[0];
+    srvwake_paced(c, &f, body, sizeof body);
+    srvpace_algo(c, algos[k]);
+    for (u64 t = 1000; t <= 1100; t += srvwake_wait(&st, t)) {
+      srvpace_step(&st, t);
+    }
+    srvpace_check(c, c->resp[0].sess.q.cur);
+  }
+}
+
+/* The same when something else wakes the loop every ms, as another
+ * connection's traffic or pacer does: both connections keep to their rate. */
+static void test_srvrun_pace_rate_foreign_wake(void) {
+  static u8     body[120 * SRVRUN_CHUNK];
+  struct lp_fix f, g;
+  srvrun_state  st = srvwake_state();
+  srvwake_paced(&st.conns[0], &f, body, sizeof body);
+  srvwake_paced(&st.conns[1], &g, body, sizeof body);
+  for (u64 t = 1000; t <= 1100; t++) {
+    srvpace_step(&st, t);
+  }
+  srvpace_check(&st.conns[0], st.conns[0].resp[0].sess.q.cur);
+  srvpace_check(&st.conns[1], st.conns[1].resp[0].sess.q.cur);
+}
+
+/* Queue one more 120-byte DATAGRAM for slot 0. */
+static void srvpace_voice(const srvrun_state* st) {
+  srvrun_dgring_entry* e =
+      srvrun_dgring_at(&g_srvrun_env, g_srvrun_env.dgring_n++);
+  e->conn_slot = 0;
+  e->conn_gen  = st->conns[0].gen;
+  e->len       = 120;
+  e->urgency   = 0;
+  e->seen_ms   = 0;
+}
+
+/* RFC 9221 5.1 / RFC 9002 7.7: a stream that always has data and a DATAGRAM
+ * every 20 ms share one connection's rate, and what the stream overdrew does
+ * not hold the DATAGRAM: 120 bytes plus overhead are under 1 ms of tokens,
+ * and at most one slice goes ahead of it. */
+static void test_srvrun_pace_rate_stream_and_datagram(void) {
+  static u8     body[120 * SRVRUN_CHUNK];
+  struct lp_fix f;
+  srvrun_state  st    = srvwake_state();
+  srvrun_conn*  c     = &st.conns[0];
+  u64           voice = 0, due = 1010, queued = 0, worst = 0;
+  srvwake_paced(c, &f, body, sizeof body);
+  c->s.sdrv.peer_max_datagram_frame_size = 1500;
+  for (u64 t = 1000; t <= 1100; t += srvwake_wait(&st, t)) {
+    if (t >= due && !g_srvrun_env.dgring_n) {
+      srvpace_voice(&st);
+      queued = t;
+      due += 20;
+    }
+    srvpace_step(&st, t);
+    if (queued && !g_srvrun_env.dgring_n) {
+      voice++;
+      worst  = u64_max(worst, t - queued);
+      queued = 0;
+    }
+  }
+  CHECK(voice == 5);
+  CHECK(worst <= 2);
+  srvpace_check(c, c->resp[0].sess.q.cur + voice * 120);
+  g_srvrun_env.dgring_n = 0;
+}
+
+/* 400 ms at 300 B/ms of an endless stream beside 120-byte DATAGRAMs that
+ * never run out, each packet acknowledged 100 ms (one RTT) later: neither
+ * starves, the stream never waits longer than max_gap ms, and the packets
+ * together keep to the rate. */
+static void srvpace_backlog(int algo, u64 cwnd, u64 max_gap) {
+  static u8     body[120 * SRVRUN_CHUNK];
+  struct lp_fix f;
+  srvrun_state  st = srvwake_state();
+  srvrun_conn*  c  = &st.conns[0];
+  u64           pn[401], acked, sent = 0, voice = 0, last = 0, gap = 0;
+  srvwake_paced(c, &f, body, sizeof body);
+  c->s.sdrv.peer_max_datagram_frame_size = 1500;
+  c->l.pn_skip_at                        = ~(u64)0;
+  acked                                  = c->l.tx_pn;
+  for (u64 i = 0; i <= 400; i++) {
+    usz before, cur = c->resp[0].sess.q.cur;
+    if (i >= 100 && pn[i - 100] > acked) {
+      srvrec_ack(c, acked, pn[i - 100] - 1, 1000 + i);
+      acked = pn[i - 100];
+    }
+    srvpace_algo(c, algo); /* the ACKs moved all three */
+    c->cc.cwnd = cwnd;
+    c->srtt_ms = 100;
+    while (g_srvrun_env.dgring_n < 8) {
+      srvpace_voice(&st);
+    }
+    srvrun_acct_resync(c); /* before counting: what the ACK released */
+    before = srvrun_bytes_in_flight(c);
+    srvpace_step(&st, 1000 + i);
+    sent += srvrun_bytes_in_flight(c) - before;
+    voice += 8 - g_srvrun_env.dgring_n;
+    if (c->resp[0].sess.q.cur > cur) {
+      gap  = u64_max(gap, i - last);
+      last = i;
+    }
+    pn[i] = c->l.tx_pn;
+  }
+  CHECK(u64_max(gap, 400 - last) <= max_gap);
+  /* the pacer charges a slice's data, not its packet's header */
+  CHECK(
+      sent <=
+      400 * 300 + MAX_DATAGRAM +
+          c->resp[0].sess.q.cur / SRVRUN_CHUNK * SRVRUN_DG_PKT_OVERHEAD);
+  CHECK(sent >= 400 * 300 * 3 / 4);
+  CHECK(voice * 120 * 8 >= sent);
+  CHECK(c->l.transport_error == 0);
+  g_srvrun_env.dgring_n = 0;
+}
+
+/* RFC 9221 5.1 / RFC 9002 7.7: a DATAGRAM backlog does not starve the
+ * streams of its connection, with the pacer as the only limit (BBR) and
+ * with a congestion window of rate * RTT / 1.25 (CUBIC). */
+static void test_srvrun_pace_backlog_leaves_streams_a_share(void) {
+  srvpace_backlog(CC_ALGO_BBR, 1u << 20, 15);
+  srvpace_backlog(CC_ALGO_CUBIC, 24000, 50);
+}
+
+/* The debt of an overdraft: paid by the refill before the next slice, gone
+ * after an idle spell, never more than one bucket, and none is run up
+ * before the first RTT sample, when nothing is paced. */
+static void test_srvrun_pace_debt(void) {
+  srvrun_conn     c   = {0};
+  srvrun_cfg      cfg = srvrec_cfg();
+  srvrun_step_ctx ctx = {&cfg, 0, 0, 1000, 0};
+  cc_init(&c.cc);
+  srvrun_pace_charge(&c, 5000);
+  CHECK(c.pace_debt == 0);
+  c.cc.cwnd        = 240000;
+  c.srtt_ms        = 1000; /* 300 B/ms */
+  c.pace_refill_ms = 1000;
+  c.pace_tokens    = 100;
+  srvrun_pace_charge(&c, 1000);
+  CHECK(c.pace_tokens == 0 && c.pace_debt == 900);
+  ctx.now_ms = 1003;
+  srvrun_pace_refill(&ctx, &c);
+  CHECK(!srvrun_pace_ok(&ctx, &c)); /* 900 in, 900 owed */
+  ctx.now_ms = 1004;
+  srvrun_pace_refill(&ctx, &c);
+  CHECK(srvrun_pace_ok(&ctx, &c));
+  srvrun_pace_charge(&c, 1000000);
+  CHECK(c.pace_debt == SRVRUN_PACE_BURST);
+  ctx.now_ms = 1004 + 2 * SRVRUN_PACE_BURST / 300;
+  srvrun_pace_refill(&ctx, &c);
+  CHECK(c.pace_tokens == SRVRUN_PACE_BURST && c.pace_debt == 0);
+}
+
+/* One step of the real loop on a silent socket; the wait the next one will
+ * ask for. */
+static u64 srvwake_step(const srvrun_cfg* cfg, srvrun_state* st) {
+  static u8 storage[256];
+  mmsg_buf  buf;
+  buf.buf = wired_mspan_of(storage, sizeof storage);
+  srvrun_step(cfg, st, &buf, 1);
+  return srvwake_wait(st, g_srvrun_env.step_now_ms);
+}
+
+/* The loop itself: after each step a response the pacer holds asks for the
+ * time one slice's debt takes (4 ms at 300 B/ms), and each step sends. Held
+ * by cwnd instead, it asks for the whole tick. */
+static void test_srvrun_wake_step_paces_stream(void) {
+  static u8     body[60 * SRVRUN_CHUNK];
+  struct lp_fix f;
+  srvrun_cfg    cfg = srvrec_cfg();
+  srvrun_state  st  = srvwake_state();
+  srvrun_conn*  c   = &st.conns[0];
+  sockaddr      sa;
+  usz           cur;
+  cfg.fd = wired_udp_socket();
+  wired_udp_addr(&sa, 0, (const u8[4]){127, 0, 0, 1});
+  CHECK(cfg.fd >= 0 && wired_udp_bind(cfg.fd, &sa) >= 0);
+  srvwake_paced(c, &f, body, sizeof body);
+  srvwake_step(&cfg, &st); /* spends the first burst */
+  for (int i = 0; i < 5; i++) {
+    cur = c->resp[0].sess.q.cur;
+    CHECK(srvwake_step(&cfg, &st) <= 4);
+    CHECK(c->resp[0].sess.q.cur > cur);
+  }
+  c->cc.cwnd = srvrun_bytes_in_flight(c);
+  CHECK(srvwake_step(&cfg, &st) == SRVRUN_PTO_MS);
+  CHECK(srvwake_step(&cfg, &st) == SRVRUN_PTO_MS);
+  wired_udp_close(cfg.fd);
+}
+
+/* A stream that yielded its pump to an overdue DATAGRAM is pumped again in
+ * the same step once that has left: no timer of its own would wake the loop
+ * for it. A closing connection still sends nothing. */
+static void test_srvrun_wake_step_pumps_after_yield(void) {
+  static u8     body[60 * SRVRUN_CHUNK];
+  struct lp_fix f;
+  srvrun_cfg    cfg = srvrec_cfg();
+  srvrun_state  st  = srvwake_state();
+  srvrun_conn*  c   = &st.conns[0];
+  sockaddr      sa;
+  cfg.fd = wired_udp_socket();
+  wired_udp_addr(&sa, 0, (const u8[4]){127, 0, 0, 1});
+  CHECK(cfg.fd >= 0 && wired_udp_bind(cfg.fd, &sa) >= 0);
+  srvwake_paced(c, &f, body, sizeof body);
+  c->s.sdrv.peer_max_datagram_frame_size = 1500;
+  c->srtt_ms                             = 10;
+  srvpace_voice(&st);
+  srvrun_dgring_at(&g_srvrun_env, 0)->seen_ms = 1; /* long overdue */
+  srvwake_step(&cfg, &st);
+  CHECK(g_srvrun_env.dgring_n == 0);
+  CHECK(c->resp[0].sess.q.cur > 0);
+  wired_udp_close(cfg.fd);
+}
+
+static void test_srvrun_wake(void) {
+  test_srvrun_wake_loss_timer();
+  test_srvrun_wake_earliest_conn();
+  test_srvrun_wake_ack_pending();
+  test_srvrun_wake_pto();
+  test_srvrun_wake_boot_pto();
+  test_srvrun_wake_pacer_only_when_it_blocks();
+  test_srvrun_wake_pacer_next_send_wt();
+  test_srvrun_wake_datagram_held();
+  test_srvrun_wake_step_paces_stream();
+  test_srvrun_wake_step_pumps_after_yield();
+  test_srvrun_pace_backlog_leaves_streams_a_share();
+  test_srvrun_pace_rate_own_wake();
+  test_srvrun_pace_rate_foreign_wake();
+  test_srvrun_pace_rate_stream_and_datagram();
+  test_srvrun_pace_debt();
+}
+
 void test_srvrun_rec(void) {
+  test_srvrun_wake();
   test_srvrun_rec_time_threshold_latest_rtt();
   test_srvrun_cc_grows_on_datagram_ack();
   test_srvrun_cc_ack_counts_once();

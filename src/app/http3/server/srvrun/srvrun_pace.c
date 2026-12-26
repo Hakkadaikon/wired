@@ -35,16 +35,19 @@ static u64 srvrun_pace_new_tokens(const srvrun_conn* c, u64 now_ms) {
 }
 
 /* Advance the token bucket by the wall time since the last refill, capped
- * at the burst ceiling. Run by every pump pass (srvrun_pump_sess) and every
- * ring-datagram check (srvrun_dg_refill_held) -- repeated calls at one
- * now_ms add nothing, so a frozen-time pass never sends past one bucket. */
+ * at the burst ceiling; what does not fit pays off the debt. Run by every pump
+ * pass (srvrun_pump_sess) and every ring-datagram check (srvrun_dg_refill_held)
+ * -- repeated calls at one now_ms add nothing, so a frozen-time pass never
+ * sends past one bucket. */
 static void srvrun_pace_refill_at(srvrun_conn* c, u64 now_ms) {
-  u64 t;
+  u64 t, over;
   if (!c->srtt_ms) {
     return; /* unpaced until the first RTT sample */
   }
-  t                 = srvrun_pace_new_tokens(c, now_ms);
-  c->pace_tokens    = t > SRVRUN_PACE_BURST ? SRVRUN_PACE_BURST : t;
+  t    = srvrun_pace_new_tokens(c, now_ms);
+  over = u64_max(t, SRVRUN_PACE_BURST) - SRVRUN_PACE_BURST;
+  c->pace_debt -= u64_min(c->pace_debt, over);
+  c->pace_tokens    = t - over;
   c->pace_refill_ms = now_ms;
 }
 
@@ -56,19 +59,39 @@ void srvrun_pace_refill(const srvrun_step_ctx* ctx, srvrun_conn* c) {
  * then 1 while a ring DATAGRAM of len payload bytes must wait -- c's window
  * has no room, or the bucket holds less than the whole packet (len plus
  * SRVRUN_DG_PKT_OVERHEAD; the charge is the sealed packet, so a payload-only
- * gate let small datagrams overspend the rate). Unlike the stream pump's > 0
- * gate there is no overdraft: one datagram per refill would run at a packet
- * per ms whatever the rate. Unpaced until the first RTT sample. */
+ * gate let small datagrams overspend the rate). Unlike the stream pump's
+ * gate (srvrun_pace_ok) there is no overdraft. It does not wait for the
+ * streams' debt (pace_debt), which would hold voice behind up to a bucket of
+ * stream data; srvrun_pace_charge_dg keeps that from starving the streams.
+ * Unpaced until the first RTT sample. */
 int srvrun_dg_refill_held(srvrun_conn* c, usz len, u64 now_ms) {
   srvrun_pace_refill_at(c, now_ms);
   return srvrun_dg_cwnd_blocked(c, len) ||
          (c->srtt_ms && c->pace_tokens < len + SRVRUN_DG_PKT_OVERHEAD);
 }
 
-/* Spend bytes from the bucket (clamped at zero -- srvrun_pace_ok's > 0
- * gate deliberately allows the stream pump a one-slice overdraft). */
+/* Spend bytes from the bucket; what it does not hold becomes debt, which
+ * srvrun_pace_ok makes the stream pump wait out. Capped at one bucket so a
+ * burst of probes, which skip the pacer (RFC 9002 7.5), cannot silence the
+ * streams for long. Nothing is owed for unpaced sends. */
 void srvrun_pace_charge(srvrun_conn* c, usz bytes) {
-  c->pace_tokens = c->pace_tokens > bytes ? c->pace_tokens - bytes : 0;
+  u64 paid = u64_min(c->pace_tokens, bytes);
+  if (!c->srtt_ms) {
+    return;
+  }
+  c->pace_tokens -= paid;
+  c->pace_debt = u64_min(c->pace_debt + bytes - paid, SRVRUN_PACE_BURST);
+}
+
+/* Charge a sent DATAGRAM, then let up to as many tokens again pay off the
+ * streams' debt: tokens - debt stays as charged, but a DATAGRAM backlog
+ * cannot keep the bucket below the debt, and the streams silent, forever. */
+void srvrun_pace_charge_dg(srvrun_conn* c, usz bytes) {
+  u64 repay;
+  srvrun_pace_charge(c, bytes);
+  repay = u64_min(u64_min(c->pace_debt, c->pace_tokens), bytes);
+  c->pace_debt -= repay;
+  c->pace_tokens -= repay;
 }
 
 /* 1 when pacing allows a send now: unpaced until the first RTT sample; in
@@ -82,28 +105,45 @@ int srvrun_pace_ok(const srvrun_step_ctx* ctx, const srvrun_conn* c) {
     return 1;
   }
   if (srvrun_pace_within_poll_tick(c)) {
-    return c->pace_tokens > 0;
+    return c->pace_tokens > c->pace_debt;
   }
   return ctx->now_ms >= c->next_send_ms;
 }
 
-/* 1 if NewReno's pacing interval is under one poll-loop tick (RFC 9002 7.7
- * intends smoothing bursts, not capping throughput): srvrun has no timer-
- * driven send loop -- srvrun_pump_sess only ever runs from srvrun_sess_
- * on_step (a received datagram) or srvrun_pto_slot (the SRVRUN_PTO_MS=25ms
- * poll tick), so a real send opportunity is at best SRVRUN_PTO_MS away.
- * Deferring a send to next_send_ms when the theoretical gap is already
- * shorter than that just pins the whole connection to the poll cadence
- * instead of the pacing rate -- observed pinning "response slice sent" to
- * a ~25-30ms cadence against a real quic-go client even with cwnd grown
- * past 4MB and zero loss, an effective throughput far under the link's real
- * capacity (interop goodput timing out at 60s). Once the interval grows
- * past SRVRUN_PTO_MS, deferring is real: a later poll tick or the next ACK
- * will still be there to pick the send back up, and pacing spreads it
- * genuinely. BBR is ALWAYS token-gated: pacing at pacing_gain x btl_bw is
- * its core mechanism (srvrun_pace_rate_raw), and the next_send_ms deferral
- * would pin it to the poll cadence exactly like the pre-token-bucket
- * regression this comment records. */
+/* The ms at which c's bucket, refilled at the pacing rate, holds need
+ * bytes. Callers guarantee srtt_ms != 0. */
+static u64 srvrun_pace_tokens_at_ms(const srvrun_conn* c, u64 need) {
+  u64 rate = srvrun_pace_rate(c);
+  if (c->pace_tokens >= need) {
+    return c->pace_refill_ms;
+  }
+  return c->pace_refill_ms + (need - c->pace_tokens + rate - 1) / rate;
+}
+
+/* The first ms srvrun_pace_ok holds. */
+u64 srvrun_pace_stream_at_ms(const srvrun_conn* c) {
+  if (!c->srtt_ms) {
+    return 0;
+  }
+  return srvrun_pace_within_poll_tick(c)
+             ? srvrun_pace_tokens_at_ms(c, c->pace_debt + 1)
+             : c->next_send_ms;
+}
+
+u64 srvrun_pace_dg_at_ms(const srvrun_conn* c, usz len) {
+  if (!c->srtt_ms || srvrun_dg_cwnd_blocked(c, len)) {
+    return 0;
+  }
+  return srvrun_pace_tokens_at_ms(c, len + SRVRUN_DG_PKT_OVERHEAD);
+}
+
+/* 1 if the token bucket paces c rather than next_send_ms: BBR always
+ * (pacing at pacing_gain x btl_bw is its core mechanism,
+ * srvrun_pace_rate_raw), NewReno and CUBIC while the pacing interval is
+ * under SRVRUN_PTO_MS. RFC 9002 7.7 intends smoothing bursts, not capping
+ * throughput: next_send_ms admits one pass per interval, so at short
+ * intervals the send rate would follow how often the loop wakes, while the
+ * bucket credits all the time that passed in between. */
 int srvrun_pace_within_poll_tick(const srvrun_conn* c) {
   return c->cc.algo == CC_ALGO_BBR ||
          pacing_interval(c->srtt_ms, c->cc.cwnd, MAX_DATAGRAM) < SRVRUN_PTO_MS;

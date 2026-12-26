@@ -43,13 +43,16 @@ int srvrun_pto_armed(const srvrun_conn* c) {
 }
 
 /* A.8 GetPtoTimeAndSpace: due at time_of_last_ack_eliciting_packet + PTO
- * scaled by 2^pto_count, so every ack-eliciting send restarts it (6.2.1).
- * The time is compared first: it is almost never up, and the armed test
+ * scaled by 2^pto_count, so every ack-eliciting send restarts it (6.2.1). */
+u64 srvrun_pto_at_ms(const srvrun_conn* c) {
+  return c->l.ackst.last_elicit_ms +
+         srvrun_pto_deadline_ms(c, c->l.ackst.pto_count);
+}
+
+/* The time is compared first: it is almost never up, and the armed test
  * walks the sent-packet record. */
 int srvrun_pto_fire_due(const srvrun_conn* c, u64 now_ms) {
-  return now_ms >= c->l.ackst.last_elicit_ms +
-                       srvrun_pto_deadline_ms(c, c->l.ackst.pto_count) &&
-         srvrun_pto_armed(c);
+  return now_ms >= srvrun_pto_at_ms(c) && srvrun_pto_armed(c);
 }
 
 /* 1 when sess can carry new data in a probe (srvrun_can_send_new without
@@ -139,6 +142,11 @@ void srvrun_send_tick_slot(const srvrun_step_ctx* ctx, int slot) {
 /* 1 while the loss timer is armed and has come due at now_ms. */
 int srvrun_loss_timer_due(const srvrun_conn* c, u64 now_ms) {
   return c->loss_time_us && now_ms * 1000 >= c->loss_time_us;
+}
+
+/* Rounded up: a wake before loss_time_us would find nothing due. */
+u64 srvrun_loss_at_ms(const srvrun_conn* c) {
+  return (c->loss_time_us + 999) / 1000;
 }
 
 /* RFC 9002 A.9 OnLossDetectionTimeout, time-threshold mode: the timer

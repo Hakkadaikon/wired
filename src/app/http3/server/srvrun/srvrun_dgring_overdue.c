@@ -42,7 +42,8 @@ static int srvrun_dgring_for(
 /* Only slot's oldest live entry is stamped and checked: each datagram's wait
  * starts when it reaches the front of its connection's queue, so the
  * streams get a full wait between two overdue datagrams even when the ring
- * stays full (no stream starvation under a datagram flood). */
+ * stays full. The pacer's side of not starving streams under a datagram
+ * flood is srvrun_pace_charge_dg. */
 int srvrun_dgring_overdue(const srvrun_step_ctx* ctx, int slot) {
   wired_srvrun_env* env = ctx->cfg->env;
   for (usz i = 0; i < env->dgring_n; i++) {
