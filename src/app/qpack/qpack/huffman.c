@@ -9,10 +9,6 @@
 
 #include "app/qpack/qpack/huffman_impl.h"
 
-static int  code_ready(u32 acc, u32 L);
-static void put_sym(hctx* c, u16 sym);
-static void emit_code(hctx* c);
-
 const u16 qpack_hsym[257] = {
     48,  49,  50,  97,  99,  101, 105, 111, 115, 116, 32,  37,  45,  46,  47,
     51,  52,  53,  54,  55,  56,  57,  61,  65,  95,  98,  100, 102, 103, 104,
@@ -48,39 +44,3 @@ const u16 qpack_hidx[31] = {0,   0,   0,   0,   0,   0,   10,  36,  68, 74, 74,
 const u16 qpack_hcnt[31] = {0,  0,  0,  0, 0,  10, 26, 32, 6, 0, 5,
                             3,  2,  6,  2, 3,  0,  0,  0,  3, 8, 13,
                             26, 29, 12, 4, 15, 19, 29, 0,  4};
-
-/* A complete code of length L sits in acc when its offset is within range. */
-static int code_ready(u32 acc, u32 L) {
-  return qpack_hcnt[L] != 0 && (acc - qpack_hfirst[L]) < qpack_hcnt[L];
-}
-
-/* Write one decoded symbol; fail on EOS (sym > 255) or dst overflow. */
-static void put_sym(hctx* c, u16 sym) {
-  if (sym > 255 || c->olen >= c->dcap) {
-    c->ok = 0;
-    return;
-  }
-  c->out[c->olen++] = (u8)sym;
-}
-
-/* A code completed at length nbits: emit its symbol and reset the bit run. */
-static void emit_code(hctx* c) {
-  put_sym(
-      c, qpack_hsym[qpack_hidx[c->nbits] + (c->acc - qpack_hfirst[c->nbits])]);
-  c->acc   = 0;
-  c->nbits = 0;
-}
-
-/* Fold one input bit into the accumulator, completing a symbol if ready or
- * failing once the run exceeds the longest code (RFC 7541 Appendix B). */
-void qpack_step_bit(hctx* c, u32 bit) {
-  c->acc = (c->acc << 1) | bit;
-  c->nbits++;
-  if (c->nbits > HUFF_MAXLEN) {
-    c->ok = 0;
-    return;
-  }
-  if (code_ready(c->acc, c->nbits)) {
-    emit_code(c);
-  }
-}

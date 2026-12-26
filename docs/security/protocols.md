@@ -94,7 +94,7 @@ flowchart TD
 | 先頭の HEADERS フレーム | 大きすぎるときは `431` で応答する(RFC 6585 5) | `test_srvrun_full_window_headers_get_431` |
 | ファジング | `fuzz/fuzz_qpack.c` が QPACK のデコードを対象にする。push ごとに `just fuzz-smoke`、夜間に `just fuzz-ci` | — |
 
-既知の制限: `test_qpack_huffman_decode_cost_bounded` は、`HUFF_MAXLEN` のガードを書き換えるミューテーションを入れても失敗しない。正準ハフマンテーブルの最長の符号は、そのガードに届く前に終わるからである。このテストは悪意のある入力に対してデコード時間が抑えられることを示すが、ガード自体は実行しない(V-0448)。
+`qpack_huffman_decode` は 1 シンボルごとに 5 ビット以上を消費し、符号の長さを探す手順は最大 26 回で終わる。この上限はコードから決まり、テストは手順の回数を数えない(V-0448)。`test_qpack_huffman_decode_cost_bounded` は、すべて 1 の長い入力を最初のシンボルで拒否することを示す。`test_huffman_long_run_of_long_codes` は、28 ビットの符号が続く長い入力を最後までデコードする。
 
 ## 3. WebTransport
 
