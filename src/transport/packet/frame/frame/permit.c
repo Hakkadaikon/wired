@@ -35,6 +35,16 @@ static const u8 allowed[] = {
     [FK_HANDSHAKE_DONE]       = O,
     [FK_DATAGRAM]             = Z | O,
     [FK_RESET_STREAM_AT]      = Z | O,
+    /* RFC 10069 4 */
+    [FK_PATH_ACK]                  = O,
+    [FK_PATH_ABANDON]              = O,
+    [FK_PATH_STATUS_BACKUP]        = O,
+    [FK_PATH_STATUS_AVAILABLE]     = O,
+    [FK_PATH_NEW_CONNECTION_ID]    = O,
+    [FK_PATH_RETIRE_CONNECTION_ID] = O,
+    [FK_MAX_PATH_ID]               = O,
+    [FK_PATHS_BLOCKED]             = O,
+    [FK_PATH_CIDS_BLOCKED]         = O,
 };
 
 int frame_permitted(frame_kind kind, packet_type pkt) {

@@ -7,6 +7,7 @@
 #include "transport/packet/frame/frame/dispatch.h"
 #include "transport/packet/frame/frame/flowctl.h"
 #include "transport/packet/frame/frame/frame.h"
+#include "transport/packet/frame/frame/mpfr.h"
 #include "transport/packet/frame/frame/ncid.h"
 #include "transport/packet/frame/frame/stream_ctl.h"
 
@@ -107,6 +108,21 @@ static usz path_response_len(const u8* buf, usz n) {
   u8 data[PATH_DATA];
   return path_decode(buf, n, FRAME_PATH_RESPONSE, data);
 }
+/* RFC 10069 4: the frames of the multipath extension. */
+static usz mp_ack_len(const u8* buf, usz n) {
+  u64       path_id;
+  ack_frame f;
+  return mpfr_ack_decode(buf, n, &path_id, &f);
+}
+static usz mp_ncid_len(const u8* buf, usz n) {
+  u64        path_id;
+  ncid_frame f;
+  return mpfr_ncid_decode(buf, n, &path_id, &f);
+}
+static usz mp_pair_len(const u8* buf, usz n) {
+  mpfr_pair f;
+  return mpfr_pair_decode(buf, n, &f);
+}
 
 /* Single-byte kinds (PADDING/PING/HANDSHAKE_DONE) have no table row; they are
  * measured before the lookup (see framewalk_frame_len, single_byte below). */
@@ -135,6 +151,15 @@ static const len_row LEN_TABLE[] = {
     {FK_RETIRE_CONNECTION_ID, retire_cid_len},
     {FK_PATH_CHALLENGE, path_challenge_len},
     {FK_PATH_RESPONSE, path_response_len},
+    {FK_PATH_ACK, mp_ack_len},
+    {FK_PATH_ABANDON, mp_pair_len},
+    {FK_PATH_STATUS_BACKUP, mp_pair_len},
+    {FK_PATH_STATUS_AVAILABLE, mp_pair_len},
+    {FK_PATH_NEW_CONNECTION_ID, mp_ncid_len},
+    {FK_PATH_RETIRE_CONNECTION_ID, mp_pair_len},
+    {FK_MAX_PATH_ID, mp_pair_len},
+    {FK_PATHS_BLOCKED, mp_pair_len},
+    {FK_PATH_CIDS_BLOCKED, mp_pair_len},
 };
 
 /* Length of a frame the walker measures via a decoder, or 0 if kind has no
@@ -191,41 +216,4 @@ int framewalk_next(framewalk* it, framewalk_item* out) {
   it->cur += len;
   it->remaining -= len;
   return 1;
-}
-
-_Static_assert(FK_KIND_COUNT <= 32, "a kind mask is a u32");
-
-/* RFC 9000 13.2: the kinds that do not elicit an ACK. */
-#define FRAMEWALK_NON_ELICITING \
-  (1u << FK_PADDING | 1u << FK_ACK | 1u << FK_CONNECTION_CLOSE)
-/* RFC 9000 9.1: the probing frame kinds. */
-#define FRAMEWALK_PROBING                                                    \
-  (1u << FK_PADDING | 1u << FK_NEW_CONNECTION_ID | 1u << FK_PATH_CHALLENGE | \
-   1u << FK_PATH_RESPONSE)
-
-int framewalk_kinds_ack_eliciting(u32 kinds) {
-  return (kinds & ~FRAMEWALK_NON_ELICITING) != 0;
-}
-
-int framewalk_kinds_non_probing(u32 kinds) {
-  return (kinds & ~FRAMEWALK_PROBING) != 0;
-}
-
-int framewalk_ack_eliciting(wired_span pl) {
-  return framewalk_kinds_ack_eliciting(framewalk_kinds(pl));
-}
-
-int framewalk_non_probing(wired_span pl) {
-  return framewalk_kinds_non_probing(framewalk_kinds(pl));
-}
-
-u32 framewalk_kinds(wired_span pl) {
-  framewalk      it;
-  framewalk_item fr;
-  u32            kinds = 0;
-  framewalk_init(&it, pl.p, pl.n);
-  while (framewalk_next(&it, &fr)) {
-    kinds |= 1u << frame_classify(fr.type);
-  }
-  return kinds;
 }

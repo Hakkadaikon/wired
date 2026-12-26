@@ -54,7 +54,7 @@ static int step_newer_dropped(
  * is not processed further. */
 static u64 step_error(
     wired_srvloop* l, const srvloop_opened* o, wired_span pl) {
-  u64 e = srvloop_payload_error(l, o->level, o->pkt.p[0], pl);
+  u64 e = srvloop_payload_error(l, o->level, o->pkt.p[0], pl, l->mp_on);
   return e ? e : srvloop_rxacct_kinds(l, pl, o->kinds);
 }
 

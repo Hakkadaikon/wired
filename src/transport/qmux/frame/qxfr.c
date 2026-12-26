@@ -33,11 +33,21 @@ static const u8 qxfr_by_kind[] = {
     [FK_HANDSHAKE_DONE]       = QXFR_FORBIDDEN,
     [FK_DATAGRAM]             = QXFR_UNNEG_DGRAM,
     [FK_RESET_STREAM_AT]      = QXFR_UNKNOWN,
+    /* RFC 10069 4 frames: not in QMux */
+    [FK_PATH_ACK]                  = QXFR_UNKNOWN,
+    [FK_PATH_ABANDON]              = QXFR_UNKNOWN,
+    [FK_PATH_STATUS_BACKUP]        = QXFR_UNKNOWN,
+    [FK_PATH_STATUS_AVAILABLE]     = QXFR_UNKNOWN,
+    [FK_PATH_NEW_CONNECTION_ID]    = QXFR_UNKNOWN,
+    [FK_PATH_RETIRE_CONNECTION_ID] = QXFR_UNKNOWN,
+    [FK_MAX_PATH_ID]               = QXFR_UNKNOWN,
+    [FK_PATHS_BLOCKED]             = QXFR_UNKNOWN,
+    [FK_PATH_CIDS_BLOCKED]         = QXFR_UNKNOWN,
 };
 /* qxfr_by_kind and on[] are indexed by frame_classify(): a new frame_kind
  * must get a verdict here before it can be read out of bounds. */
 _Static_assert(
-    FK_KIND_COUNT == FK_RESET_STREAM_AT + 1 &&
+    FK_KIND_COUNT == FK_PATH_CIDS_BLOCKED + 1 &&
         sizeof qxfr_by_kind == FK_KIND_COUNT,
     "qxfr_by_kind needs a verdict for every frame_kind");
 

@@ -8146,7 +8146,8 @@ static void test_srvloop_zerortt_refused_frames_latch_error(void) {
   {
     static wired_srvloop zl;
     CHECK(
-        srvloop_payload_error(&zl, LEVEL_ONERTT, 0x40, wired_span_of(0, 0)) ==
+        srvloop_payload_error(
+            &zl, LEVEL_ONERTT, 0x40, wired_span_of(0, 0), 0) ==
         ERR_PROTOCOL_VIOLATION);
   }
 }

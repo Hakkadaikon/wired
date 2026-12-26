@@ -13,12 +13,17 @@ static int srvloop_frame_stream_bad(
     const wired_srvloop* l, const framewalk_item* fr, frame_kind k);
 static u64 srvloop_frame_value_error(
     const wired_srvloop* l, const framewalk_item* fr, frame_kind k);
+static u64 srvloop_known_error(
+    const wired_srvloop*  l,
+    const framewalk_item* fr,
+    frame_kind            k,
+    packet_type           pt);
 static u64 srvloop_frame_error(
-    const wired_srvloop* l, const framewalk_item* fr, packet_type pt);
+    const wired_srvloop* l, const framewalk_item* fr, packet_type pt, int mp);
 static u64 srvloop_walk_left(const framewalk* it);
 static int srvloop_header_bad(u8 byte0, wired_span pl);
 static u64 srvloop_frames_error(
-    const wired_srvloop* l, wired_span pl, packet_type pt);
+    const wired_srvloop* l, wired_span pl, packet_type pt, int mp);
 
 /* RFC 9000 12.4 Table 3: the packet type an opened slice is, for the
  * frame-permission matrix; a long header at the application level is 0-RTT. */
@@ -137,12 +142,27 @@ static int srvloop_ack_unsent(
   return k == FK_ACK && pt == PKT_1RTT && srvloop_ack_past_sent(l, fr);
 }
 
-static u64 srvloop_frame_error(
-    const wired_srvloop* l, const framewalk_item* fr, packet_type pt) {
-  frame_kind k = frame_classify(fr->type);
+static u64 srvloop_known_error(
+    const wired_srvloop*  l,
+    const framewalk_item* fr,
+    frame_kind            k,
+    packet_type           pt) {
   return srvloop_frame_forbidden(k, pt) || srvloop_ack_unsent(l, fr, k, pt)
              ? ERR_PROTOCOL_VIOLATION
              : srvloop_frame_value_error(l, fr, k);
+}
+
+/* RFC 10069 2: without the extension (mp 0) its frames are unknown types,
+ * whatever packet they come in. */
+static int srvloop_mp_unknown(frame_kind k, int mp) {
+  return !mp && k >= FK_PATH_ACK;
+}
+
+static u64 srvloop_frame_error(
+    const wired_srvloop* l, const framewalk_item* fr, packet_type pt, int mp) {
+  frame_kind k = frame_classify(fr->type);
+  return srvloop_mp_unknown(k, mp) ? ERR_FRAME_ENCODING_ERROR
+                                   : srvloop_known_error(l, fr, k, pt);
 }
 
 /* RFC 9000 12.4 / 19.3.1: the walk stops at an unknown frame type or at a
@@ -160,12 +180,12 @@ static int srvloop_header_bad(u8 byte0, wired_span pl) {
 
 /* Every frame of pl checked in order; the first error wins. */
 static u64 srvloop_frames_error(
-    const wired_srvloop* l, wired_span pl, packet_type pt) {
+    const wired_srvloop* l, wired_span pl, packet_type pt, int mp) {
   framewalk      it;
   framewalk_item fr;
   framewalk_init(&it, pl.p, pl.n);
   while (framewalk_next(&it, &fr)) {
-    u64 e = srvloop_frame_error(l, &fr, pt);
+    u64 e = srvloop_frame_error(l, &fr, pt, mp);
     if (e) {
       return e;
     }
@@ -174,11 +194,13 @@ static u64 srvloop_frames_error(
 }
 
 /* RFC 9000 12.4: the transport error an opened packet's header bits and
- * frames carry, 0 when it is fine. */
+ * frames carry, 0 when it is fine. mp is 1 when the multipath extension is
+ * negotiated: an argument, because l->mp_on is still 0 for the packets of the
+ * handshake (RFC 10069 4 refuses its frames there too). */
 u64 srvloop_payload_error(
-    const wired_srvloop* l, int level, u8 byte0, wired_span pl) {
+    const wired_srvloop* l, int level, u8 byte0, wired_span pl, int mp) {
   if (srvloop_header_bad(byte0, pl)) {
     return ERR_PROTOCOL_VIOLATION;
   }
-  return srvloop_frames_error(l, pl, srvloop_pkt_type(level, byte0));
+  return srvloop_frames_error(l, pl, srvloop_pkt_type(level, byte0), mp);
 }

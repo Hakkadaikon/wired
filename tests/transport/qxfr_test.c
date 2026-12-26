@@ -120,7 +120,18 @@ static void test_qxfr_error_out_of_range(void) {
   CHECK(qxfr_error((qxfr_class)99) == 0x07);
 }
 
+/* draft-ietf-quic-qmux-02 4: the frames of RFC 10069 are not among the QMux
+ * frames, whatever is negotiated. */
+static void test_qxfr_mp_unknown(void) {
+  CHECK(qxfrt_class(0x3e, &qxfrt_all) == QXFR_UNKNOWN);
+  CHECK(qxfrt_class(0x3f, &qxfrt_all) == QXFR_UNKNOWN);
+  for (u64 t = 0x3e75; t <= 0x3e7c; t++) {
+    CHECK(qxfrt_class(t, &qxfrt_all) == QXFR_UNKNOWN);
+  }
+}
+
 void test_qxfr(void) {
+  test_qxfr_mp_unknown();
   test_qxfr_codepoints_on_wire();
   test_qxfr_forbidden_types();
   test_qxfr_permitted();

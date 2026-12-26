@@ -67,7 +67,7 @@ int srvloop_reset_reliable_in(const wired_srvloop* l, u64 id, u64 n);
 int srvloop_rxacct_all_in(const wired_srvloop* l, u64 id);
 int srvloop_rxacct_find(const wired_srvloop* l, u64 id);
 u64 srvloop_payload_error(
-    const wired_srvloop* l, int level, u8 byte0, wired_span pl);
+    const wired_srvloop* l, int level, u8 byte0, wired_span pl, int mp);
 void srvloop_note_app_rx(
     wired_srvloop* l, wired_server* s, const srvloop_opened* o);
 u64  srvloop_hs_largest_pn(const wired_srvloop* l);

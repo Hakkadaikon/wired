@@ -342,7 +342,75 @@ static void test_framewalk_kinds_bits(void) {
       (1u << FK_PING | 1u << FK_DATAGRAM));
 }
 
+/* One frame of each RFC 10069 kind, FK_PATH_ACK first. */
+static const struct {
+  u8 n;
+  u8 b[32];
+} g_fw_mp[] = {{6, {0x3e, 1, 9, 0, 0, 0}},     {4, {0x7e, 0x75, 1, 0}},
+               {4, {0x7e, 0x76, 1, 0}},        {4, {0x7e, 0x77, 1, 0}},
+               {30, {0x7e, 0x78, 1, 0, 0, 8}}, {4, {0x7e, 0x79, 1, 0}},
+               {3, {0x7e, 0x7a, 1}},           {3, {0x7e, 0x7b, 1}},
+               {4, {0x7e, 0x7c, 1, 0}}};
+#define FW_MP_N (sizeof g_fw_mp / sizeof g_fw_mp[0])
+
+/* RFC 10069 4: each frame is measured whole, so the walk goes on to the
+ * PING behind it and reports the kind. */
+static void test_framewalk_mp_measured(void) {
+  for (usz i = 0; i < FW_MP_N; i++) {
+    u8  buf[64];
+    usz n = g_fw_mp[i].n;
+    bytes_memcpy(buf, g_fw_mp[i].b, n);
+    buf[n] = FRAME_PING;
+    CHECK(
+        framewalk_kinds(wired_span_of(buf, n + 1)) ==
+        (1u << (FK_PATH_ACK + i) | 1u << FK_PING));
+  }
+}
+
+/* RFC 10069 4.2-4.7: every frame but PATH_ACK is ack-eliciting (RFC 9000
+ * 13.2 for PATH_ACK, an ACK of a named path). */
+static void test_framewalk_mp_eliciting(void) {
+  for (usz i = 0; i < FW_MP_N; i++) {
+    int want = i != 0;
+    CHECK(frame_ack_eliciting((frame_kind)(FK_PATH_ACK + i)) == want);
+    CHECK(
+        framewalk_ack_eliciting(wired_span_of(g_fw_mp[i].b, g_fw_mp[i].n)) ==
+        want);
+  }
+}
+
+/* RFC 9000 9.1: PATH_NEW_CONNECTION_ID probes as NEW_CONNECTION_ID does; any
+ * other frame of the extension makes the packet non-probing. */
+static void test_framewalk_mp_probing(void) {
+  static const u8 data[PATH_DATA] = {1, 2, 3, 4, 5, 6, 7, 8};
+  for (usz i = 0; i < FW_MP_N; i++) {
+    u8  buf[64];
+    usz n = path_encode(buf, sizeof buf, FRAME_PATH_CHALLENGE, data);
+    bytes_memcpy(buf + n, g_fw_mp[i].b, g_fw_mp[i].n);
+    CHECK(
+        framewalk_non_probing(wired_span_of(buf, n + g_fw_mp[i].n)) ==
+        (FK_PATH_ACK + i != FK_PATH_NEW_CONNECTION_ID));
+  }
+}
+
+/* RFC 10069 4: the part of a payload a packet other than 1-RTT may use. */
+static void test_framewalk_before_mp(void) {
+  for (usz i = 0; i < FW_MP_N; i++) {
+    u8  buf[64] = {FRAME_PING, FRAME_PING};
+    usz n       = g_fw_mp[i].n;
+    bytes_memcpy(buf + 2, g_fw_mp[i].b, n);
+    buf[2 + n] = FRAME_PING;
+    CHECK(framewalk_before_mp(wired_span_of(buf, n + 3)).n == 2);
+    CHECK(framewalk_before_mp(wired_span_of(buf + 2, n + 1)).n == 0);
+    CHECK(framewalk_before_mp(wired_span_of(buf, 2)).n == 2);
+  }
+}
+
 void test_framewalk(void) {
+  test_framewalk_before_mp();
+  test_framewalk_mp_measured();
+  test_framewalk_mp_eliciting();
+  test_framewalk_mp_probing();
   test_framewalk_kinds_bits();
   test_framewalk_cut_type_varint();
   test_framewalk_sequence();

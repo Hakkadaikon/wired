@@ -98,11 +98,11 @@ static int take_ack_rest(wired_span in, usz* off, ackdec* d) {
   return take_ack_ecn(in, off, d->f);
 }
 
-usz ack_decode(const u8* buf, usz n, ack_frame* f) {
-  wired_span in  = wired_span_of(buf, n);
-  usz        off = 1; /* type byte */
-  ackdec     d   = {f, 0, 0, 0};
-  f->has_ecn     = (buf[0] == FRAME_ACK_ECN);
+/* Decode what follows the type (and, in a PATH_ACK, the Path Identifier),
+ * from off on; f->has_ecn is set by the caller, from the type. Returns the
+ * offset behind the frame, 0 on malformed / truncated input. */
+usz ack_take_body(wired_span in, usz off, ack_frame* f) {
+  ackdec d = {f, 0, 0, 0};
   if (!ack_take_ack_head(in, &off, &d)) {
     return 0;
   }
@@ -111,4 +111,9 @@ usz ack_decode(const u8* buf, usz n, ack_frame* f) {
   }
   f->n_ranges = ranges_kept(d.count);
   return off;
+}
+
+usz ack_decode(const u8* buf, usz n, ack_frame* f) {
+  f->has_ecn = (buf[0] == FRAME_ACK_ECN);
+  return ack_take_body(wired_span_of(buf, n), 1, f);
 }

@@ -5,7 +5,8 @@
 
 /* RFC 9000 12.4: a frame begins with its type as a varint. This classifies
  * the type into a frame kind and reports whether it is ack-eliciting
- * (anything other than ACK, PADDING, CONNECTION_CLOSE — RFC 9000 1.2). */
+ * (anything other than ACK, PATH_ACK, PADDING, CONNECTION_CLOSE — RFC 9000
+ * 1.2, RFC 10069 4). */
 
 /** The classified kind of a QUIC frame (RFC 9000 12.4), by type. */
 typedef enum {
@@ -32,7 +33,18 @@ typedef enum {
   FK_HANDSHAKE_DONE,
   FK_DATAGRAM,
   FK_RESET_STREAM_AT,
-  /* Number of kinds; tables sized by FK_RESET_STREAM_AT + 1 assert it. */
+  /* RFC 10069 4, FK_PATH_ACK to FK_PATH_CIDS_BLOCKED: the frames of the
+   * multipath extension, unknown types where it is not negotiated. */
+  FK_PATH_ACK,
+  FK_PATH_ABANDON,
+  FK_PATH_STATUS_BACKUP,
+  FK_PATH_STATUS_AVAILABLE,
+  FK_PATH_NEW_CONNECTION_ID,
+  FK_PATH_RETIRE_CONNECTION_ID,
+  FK_MAX_PATH_ID,
+  FK_PATHS_BLOCKED,
+  FK_PATH_CIDS_BLOCKED,
+  /* Number of kinds: the size of every table indexed by kind. */
   FK_KIND_COUNT
 } frame_kind;
 

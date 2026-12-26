@@ -28,7 +28,10 @@
 #include "transport/packet/frame/frame/flowctl.c"
 #include "transport/packet/frame/frame/frame.c"
 #include "transport/packet/frame/frame/frame_take.c"
+#include "transport/packet/frame/frame/mpfr.c"
+#include "transport/packet/frame/frame/mpfr_ack.c"
 #include "transport/packet/frame/frame/ncid.c"
+#include "transport/packet/frame/frame/ncid_check.c"
 #include "transport/packet/frame/frame/permit.c"
 #include "transport/packet/frame/frame/stream_bounds.c"
 #include "transport/packet/frame/frame/stream_ctl.c"
@@ -48,7 +51,8 @@ static void fuzz_frame_decoders(const u8* buf, usz n) {
   stream_data_frame     sd;
   streams_frame         st;
   new_token_frame       nt;
-  u64                   seq;
+  mpfr_pair             mp;
+  u64                   seq, path_id;
   u8                    path[PATH_DATA];
 
   frame_get_crypto(buf, n, &cf);
@@ -70,6 +74,9 @@ static void fuzz_frame_decoders(const u8* buf, usz n) {
   path_decode(buf, n, FRAME_PATH_CHALLENGE, path);
   path_decode(buf, n, FRAME_PATH_RESPONSE, path);
   handshake_done_decode(buf, n);
+  mpfr_pair_decode(buf, n, &mp);
+  mpfr_ncid_decode(buf, n, &path_id, &nf);
+  mpfr_ack_decode(buf, n, &path_id, &af);
 }
 
 /* RFC 9000 12.4: classify the leading type varint and run the per-kind

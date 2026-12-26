@@ -1,4 +1,5 @@
 #include "app/http3/server/srvboot/srvboot_impl.h"
+#include "transport/packet/frame/pipeline/framewalk.h"
 
 static u8  srvboot_cid_diff(const u8* x, const u8* y, u8 len);
 static int srvboot_cid_match(const u8* x, u8 len, const u8* y, u8 ylen);
@@ -130,6 +131,7 @@ int srvboot_acc_take(wired_srvboot_acc* a, wired_mspan pkt) {
   if (!initpkt_open_ver(odcid, v, pkt, a->largest_pn, &payload)) {
     return 0;
   }
+  payload = framewalk_before_mp(payload);
   crecv_collect(&a->cr, a->cr_mem, payload.p, payload.n);
   a->largest_pn =
       u64_max(a->largest_pn, srvboot_initial_pn(pkt, a->largest_pn));

@@ -17,5 +17,6 @@ typedef struct {
 } ackdec;
 
 int ack_take_ack_head(wired_span in, usz* off, ackdec* d);
+usz ack_take_body(wired_span in, usz off, ack_frame* f);
 
 #endif

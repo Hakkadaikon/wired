@@ -53,6 +53,7 @@
 #include "tls/keys/schedule_drive/keyschedule.c"
 #include "crypto/kdf/keys/keyset.c"
 #include "transport/packet/frame/pipeline/framewalk.c"
+#include "transport/packet/frame/pipeline/framewalk_kinds.c"
 #include "transport/packet/frame/pipeline/rxpacket.c"
 #include "transport/packet/frame/pipeline/txpacket.c"
 #include "tls/handshake/core/tls/hsdriver.c"
@@ -288,6 +289,8 @@
 #include "transport/packet/frame/frame/flowctl.c"
 #include "transport/packet/frame/frame/frame.c"
 #include "transport/packet/frame/frame/frame_take.c"
+#include "transport/packet/frame/frame/mpfr.c"
+#include "transport/packet/frame/frame/mpfr_ack.c"
 #include "transport/packet/frame/frame/ncid.c"
 #include "transport/packet/frame/frame/ncid_check.c"
 #include "transport/packet/frame/frame/ncid_worker.c"
@@ -1284,6 +1287,7 @@
 #include "transport/txpacket_test.c"
 #include "transport/rxpacket_test.c"
 #include "transport/framewalk_test.c"
+#include "transport/mpfr_test.c"
 #include "crypto/keyset_test.c"
 #include "crypto/chain_test.c"
 #include "crypto/basicconstraints_test.c"
@@ -1451,6 +1455,7 @@
 #include "app/srvrun_rfc9297_test.c"
 #include "app/srvrun_rfc9204_test.c"
 #include "app/srvrun_rfc9218_test.c"
+#include "app/srvrun_mp_test.c"
 #include "app/sigmask_test.c"
 #include "app/certreload_test.c"
 #include "app/srvkeys_test.c"
@@ -1822,6 +1827,7 @@ int main(void) {
   test_txpacket();
   test_rxpacket();
   test_framewalk();
+  test_mpfr();
   test_keyset();
   test_chain();
   test_basicconstraints();
@@ -2035,6 +2041,7 @@ int main(void) {
   test_srvrun_rfc9297();
   test_srvrun_rfc9204();
   test_srvrun_rfc9218();
+  test_srvrun_mp();
   test_sigmask();
   test_certreload();
   test_srvkeys();

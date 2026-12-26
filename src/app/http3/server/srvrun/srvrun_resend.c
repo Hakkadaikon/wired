@@ -168,6 +168,7 @@ static int srvrun_boot_ini_ack_only(srvrun_conn* c, wired_mspan dg) {
   if (!wired_srvloop_recv(&c->s, &in, &out)) {
     return 0;
   }
+  out.payload = framewalk_before_mp(out.payload);
   wired_server_crypto_level_ok(&c->s, LEVEL_INITIAL, out.payload);
   /* RFC 9000 10.2.2 / RFC 9001 7: an Initial close drains the boot too.
    * shortcut: only the datagram's first Initial is opened, so a CLOSE in a

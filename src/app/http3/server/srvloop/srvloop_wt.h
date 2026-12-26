@@ -933,6 +933,10 @@ typedef struct {
    * stream, which never exceeds the window. The caller (srvrun.c) closes
    * with FLOW_CONTROL_ERROR. */
   int flow_control_violation;
+  /** RFC 10069 2: 1 once the handshake is complete and both endpoints offered
+   * initial_max_path_id; while 0 the frames of the multipath extension are
+   * unknown types. */
+  u8 mp_on;
   /** RFC 9000 12.4 / 17.2 / 19: the transport error code (PROTOCOL_
    * VIOLATION, FRAME_ENCODING_ERROR, STREAM_STATE_ERROR, ...) of the first
    * opened packet this loop refused (srvloop_payload_error), 0 when none.
