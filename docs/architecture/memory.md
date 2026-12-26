@@ -44,33 +44,34 @@ flowchart LR
 
 ## 2. デフォルト設定での 1 接続
 
-1 つの接続のスロット(`sizeof(srvrun_conn)`)は、デフォルトで **9,609,072 バイト(9.16 MiB)** である。このうち 7,296 バイトは、受信を数えるストリームのエントリごとの穴の記録(`srvloop_rxgap`、RFC 9000 21.9)である。
+1 つの接続のスロット(`sizeof(srvrun_conn)`)は、デフォルトで **10,209,584 バイト(9.74 MiB)** である。このうち 7,296 バイトは、受信を数えるストリームのエントリごとの穴の記録(`srvloop_rxgap`、RFC 9000 21.9)である。
 
 | 部分 | 接続あたりのサイズ | 割合 |
 |---|---|---|
-| WT 送信のステージング、`wtsend[41]` | 5,802,648 B | 60.5% |
-| WT 双方向ストリーム、`l.wt_streams[24]` | 1,330,176 B | 13.9% |
-| リクエストストリーム、`l.streams[40]` | 924,160 B | 9.6% |
-| WT 単方向ストリーム、`l.wt_uni_streams[]` | 498,816 B | 5.2% |
-| レスポンス、`resp[]` | 487,680 B | 5.1% |
-| 受信した DATAGRAM、`l.rx_datagrams[256]` | 309,248 B | 3.2% |
-| その他(TLS の状態、起動時のフライト、鍵、カウンター) | 234,576 B | 2.4% |
+| WT 送信のステージング、`wtsend[41]` | 5,803,960 B | 56.8% |
+| WT 双方向ストリーム、`l.wt_streams[24]` | 1,330,368 B | 13.0% |
+| リクエストストリーム、`l.streams[40]` | 1,013,440 B | 9.9% |
+| レスポンス、`resp[40]` | 966,400 B | 9.5% |
+| WT 単方向ストリーム、`l.wt_uni_streams[9]` | 498,888 B | 4.9% |
+| 受信した DATAGRAM、`l.rx_datagrams[256]` | 309,248 B | 3.0% |
+| その他(TLS の状態、起動時のフライト、鍵、カウンター) | 287,280 B | 2.8% |
+| 合計 | 10,209,584 B | 100% |
 
 ```mermaid
 pie showData
     title "One connection slot at the defaults (KiB)"
-    "WT send staging" : 5667
+    "WT send staging" : 5668
     "WT bidi streams" : 1299
-    "Request streams" : 903
+    "Request streams" : 990
+    "Responses" : 944
     "WT uni streams" : 487
-    "Responses" : 476
     "Received DATAGRAMs" : 302
-    "Everything else" : 229
+    "Everything else" : 281
 ```
 
-moqt_chat のプロファイル(`-DWIRED_PROFILE_MOQT_ROOM`、`src/common/profile/moqt_room.h`)では、1 接続は 15,353,120 バイト(14.64 MiB)である。WT 双方向 47、送信スロット 64、リクエストストリーム 49、WT 単方向 12 で、既定より 5,151,440 バイト大きい。
+moqt_chat のプロファイル(`-DWIRED_PROFILE_MOQT_ROOM`、`src/common/profile/moqt_room.h`)では、1 接続は 15,362,528 バイト(14.65 MiB)である。WT 双方向 47、送信スロット 64、リクエストストリーム 49、WT 単方向 12 で、既定より 5,152,944 バイト(4.91 MiB)大きい。
 
-WT 双方向ストリームのスロット(`wired_srvloop_wt_stream_slot`、55,424 B)は、48 KiB の受信ウィンドウ(`WIRED_SRVLOOP_WT_BUF_CAP`)、そのウィンドウの 6 KiB の受信済みバイトのビットマップ、管理情報からなる。
+WT 双方向ストリームのスロット(`wired_srvloop_wt_stream_slot`、55,432 B)は、48 KiB の受信ウィンドウ(`WIRED_SRVLOOP_WT_BUF_CAP`)、そのウィンドウの 6 KiB の受信済みバイトのビットマップ、管理情報からなる。
 
 HTTP/3 のリクエスト用バッファー(`req_scratch`、`req_buf`)はリクエストストリームのスロットだけが持つ。リクエストは `req_buf` の上でその場でデコードし、ウィンドウを連続した領域に並べ直したコピーは持たない。
 
@@ -82,11 +83,11 @@ HTTP/3 のリクエスト用バッファー(`req_scratch`、`req_buf`)はリク�
 |---|---|---|---|
 | `SRVRUN_WTSEND_BUF`(スロットごとの WT 送信のステージング) | 131,072 B | 1 バイトあたり +41 B(送信スロットごとに 1 回) | `ceil(SRVRUN_WTSEND_BUF / 1100) ≤ WIRED_SENDSESS_LOG` |
 | `WIRED_SENDSESS_LOG`(送信セッションごとの送信中のスライス) | 128 | 1 エントリあたり +6,480 B | 上の下限以上 |
-| `SRVRUN_WT_SEND_SLOTS`(同時に使える WT 送信スロット) | 41(17 + `WIRED_SRVLOOP_MAX_WT_STREAMS`) | 1 スロットあたり +141,616 B | ≤ 64(送信パスのマスクが 64 ビットのため) |
-| `WIRED_SRVLOOP_MAX_STREAMS`(リクエストストリーム) | 40 | 1 ストリームあたり +35,514 B | ≤ 64(`wt_held_mask` が 64 ビットのマスク 1 つのため) |
+| `SRVRUN_WT_SEND_SLOTS`(同時に使える WT 送信スロット) | 41(17 + `WIRED_SRVLOOP_MAX_WT_STREAMS`) | 1 スロットあたり +141,648 B | ≤ 64(送信パスのマスクが 64 ビットのため) |
+| `WIRED_SRVLOOP_MAX_STREAMS`(リクエストストリーム) | 40 | 1 ストリームあたり +49,948 B(受信のスロット 25,336 B とレスポンスのスロット 24,160 B を含む) | ≤ 64(`wt_held_mask` が 64 ビットのマスク 1 つのため) |
 | `BODYWIN_CAP`(リクエストの body のウィンドウ) | 10,240 B | 1 バイトあたり +45 B | — |
-| `WIRED_H3_MAX_FIELD_SECTION`(リクエストのフィールドセクション) | 10,240 B | 1 バイトあたり +40 B | RFC 9110 §4.1 のリクエストターゲットのため ≥ 8000 |
-| `WIRED_SRVLOOP_MAX_WT_STREAMS`(WT 双方向ストリーム) | 24 | 1 ストリームあたり +197,176 B(受信のスロット 55,560 B と送信スロット 1 つ) | ≤ 47(`SRVRUN_WT_SEND_SLOTS` ≤ 64 のため) |
+| `WIRED_H3_MAX_FIELD_SECTION`(リクエストのフィールドセクション) | 10,240 B | 1 バイトあたり約 +102 B | RFC 9110 §4.1 のリクエストターゲットのため ≥ 8000 |
+| `WIRED_SRVLOOP_MAX_WT_STREAMS`(WT 双方向ストリーム) | 24 | 1 ストリームあたり +197,216 B(受信の側 55,568 B と送信スロット 1 つ) | ≤ 47(`SRVRUN_WT_SEND_SLOTS` ≤ 64 のため) |
 | `WIRED_SRVLOOP_MAX_RX_DATAGRAMS`(キューに入る受信 DATAGRAM) | 256 | 1 スロットあたり +1,208 B | — |
 
 `SRVRUN_WTSEND_BUF` と `WIRED_SENDSESS_LOG` は連動する。ステージングした WT 送信の 1 ラウンドは 1,100 バイトのスライスに切り分け、スライスごとに送信ログのエントリを 1 つ使う。
@@ -95,14 +96,14 @@ HTTP/3 のリクエスト用バッファー(`req_scratch`、`req_buf`)はリク�
 
 ### 3.1 定数ごとの 1 接続の増え方
 
-各グラフは 1 つの定数を動かしたときの 1 接続のスロットのサイズ(MiB)である。ほかの定数はデフォルトのままで、デフォルトの点はどのグラフも 9.14 MiB である(スロットが 9,587,304 バイトだった時点の値)。
+各グラフは 1 つの定数を動かしたときの 1 接続のスロットのサイズ(MiB)である。ほかの定数はデフォルトのままで、デフォルトの点はどのグラフも 9.74 MiB である。
 
 ```mermaid
 xychart-beta
     title "SRVRUN_WTSEND_BUF (KiB) vs. one connection (MiB)"
     x-axis ["16", "32", "64", "128 (default)"]
     y-axis "MiB" 0 --> 12
-    line [4.66, 5.30, 6.58, 9.14]
+    line [5.25, 5.89, 7.17, 9.74]
 ```
 
 ```mermaid
@@ -110,7 +111,7 @@ xychart-beta
     title "SRVRUN_WT_SEND_SLOTS vs. one connection (MiB)"
     x-axis ["17", "33", "41 (default)", "48"]
     y-axis "MiB" 0 --> 12
-    line [5.90, 8.06, 9.14, 10.09]
+    line [6.49, 8.66, 9.74, 10.68]
 ```
 
 ```mermaid
@@ -118,7 +119,7 @@ xychart-beta
     title "WIRED_SRVLOOP_MAX_STREAMS vs. one connection (MiB)"
     x-axis ["10", "20", "40 (default)"]
     y-axis "MiB" 0 --> 12
-    line [8.13, 8.47, 9.14]
+    line [8.31, 8.78, 9.74]
 ```
 
 ```mermaid
@@ -126,7 +127,7 @@ xychart-beta
     title "BODYWIN_CAP (KiB) vs. one connection (MiB)"
     x-axis ["2", "4", "10 (default)", "16"]
     y-axis "MiB" 0 --> 12
-    line [8.79, 8.88, 9.14, 9.41]
+    line [9.39, 9.47, 9.74, 10.00]
 ```
 
 ```mermaid
@@ -134,7 +135,7 @@ xychart-beta
     title "WIRED_SRVLOOP_MAX_WT_STREAMS vs. one connection (MiB)"
     x-axis ["6", "12", "24 (default)", "36"]
     y-axis "MiB" 0 --> 12
-    line [5.76, 6.89, 9.14, 11.40]
+    line [6.35, 7.48, 9.74, 11.99]
 ```
 
 ```mermaid
@@ -142,40 +143,40 @@ xychart-beta
     title "WIRED_SRVLOOP_MAX_RX_DATAGRAMS vs. one connection (MiB)"
     x-axis ["16", "64", "256 (default)", "1024"]
     y-axis "MiB" 0 --> 12
-    line [8.87, 8.92, 9.14, 10.03]
+    line [9.46, 9.52, 9.74, 10.62]
 ```
 
 グラフのない 2 つの定数の値は次のとおりである。
 
 | 定数 | 値 | 1 接続 |
 |---|---|---|
-| `WIRED_H3_MAX_FIELD_SECTION`(`BODYWIN_CAP` の半分の傾き) | 2 KiB / 10 KiB(デフォルト)/ 16 KiB | 8.83 / 9.14 / 9.38 MiB |
-| `WIRED_SENDSESS_LOG` | 256 | 9.93 MiB |
+| `WIRED_H3_MAX_FIELD_SECTION` | 2 KiB / 10 KiB(デフォルト)/ 16 KiB | 8.94 / 9.74 / 10.33 MiB |
+| `WIRED_SENDSESS_LOG` | 256 | 10.53 MiB |
 
 ## 4. サーバー全体
 
-ここまでの値に接続数(`WIRED_CONNTABLE_CAP`)が掛かる。接続 1 つあたり **10,264,512 B(9.79 MiB)** で、9.16 MiB の接続のスロットに、レスポンスの保存領域とテーブルのエントリを加えた値である。ワーカーごとの固定分は約 1.7 MiB である。
+ここまでの値に接続数(`WIRED_CONNTABLE_CAP`)が掛かる。接続 1 つあたり **10,865,024 B(10.36 MiB)** で、9.74 MiB の接続のスロットに、レスポンスの保存領域とテーブルのエントリを加えた値である。ワーカーごとの固定分は 1,741,120 B(1.66 MiB)である。
 
 ```text
-bss per worker ≈ 1.7 MiB + WIRED_CONNTABLE_CAP × 9.79 MiB
+bss per worker ≈ 1.66 MiB + WIRED_CONNTABLE_CAP × 10.36 MiB
 ```
 
 | `WIRED_CONNTABLE_CAP` | ワーカーあたりの予約サイズ |
 |---|---|
-| 4 | 40.7 MiB |
-| 16 | 158 MiB |
-| 64(ライブラリのデフォルト) | 627 MiB |
-| 128 | 1,252 MiB |
+| 4 | 43.1 MiB |
+| 16 | 167.4 MiB |
+| 64(ライブラリのデフォルト) | 664.8 MiB |
+| 128 | 1,328.0 MiB |
 
 ```mermaid
 xychart-beta
     title "WIRED_CONNTABLE_CAP vs. reserved memory per worker (MiB)"
     x-axis ["4", "16", "64 (default)", "128"]
-    y-axis "MiB" 0 --> 1300
-    line [40.7, 158, 627, 1252]
+    y-axis "MiB" 0 --> 1400
+    line [43.1, 167.4, 664.8, 1328.0]
 ```
 
-threads ドライバーでは、これにワーカー数が掛かる。デフォルトの ninja ビルドは `-DWIRED_CONNTABLE_CAP=4` を設定し、moqt_chat のサーバー(ルームのプロファイル)は 20(参加者 16 とロビー 4。BSS は約 384 MiB)、interop イメージは 64 でビルドする。
+threads ドライバーでは、これにワーカー数が掛かる。デフォルトの ninja ビルドは `-DWIRED_CONNTABLE_CAP=4` を設定し、moqt_chat のサーバー(ルームのプロファイル)は 20(参加者 16 とロビー 4。BSS は約 419 MiB)、interop イメージは 64 でビルドする。
 
 固定分には、起動時に渡された ID 情報とパスを実行側が持つコピー(`srvrun_own`、約 34 KiB)が入る。中身は 16 KiB の証明書チェーン、4 KiB のパス 4 つ、512 バイトの ID リスト 2 つ、鍵である。実行中に読むもので呼び出し側のメモリに置くものはない。
 
