@@ -44,7 +44,7 @@ covered by any number here: Safari, macOS, phones, real access networks.
 - [ ] 6 Parallel reads of uni streams — (already done; a header split across chunks loses the stream in the app: T14).
 - [x] 7 Refill of flow-control and stream credit — already done, one fault fixed: stream and connection credit and MAX_STREAMS are raised as data is consumed (`srvrun_grant.c`, `srvrun_reannounce.c`). A stream reset before its first byte, or whose header arrived in pieces, kept its credit; fixed in 9108bfa6c. See "Stream credit".
 - [~] 8 Small writes joined — server already done, late FIN adopted (point 3); browser video still goes out in 480-byte writes: T6.
-- [ ] 9 Priorities — (adopt, T3 and T8). The hub orders by priority; the app never sends one.
+- [x] 9 Priorities — adopted (app; the SDK already orders by them): on the uplink chat, voice, camera, screen, attachments through `sendOrder`; on the downlink through Publisher Priority. The browser has no queue for the stream limit to order. DATAGRAM before stream data: T3. See "Priorities".
 - [ ] 10 Old data is not sent — (adopt, T3 and T13). Queued DATAGRAMs have no age limit.
 - [x] 11 First frame in one round trip — already done: SUBSCRIBE carries the request for the current Group, so history and live start in one round trip without waiting for SUBSCRIBE_OK. First picture 89-114 ms after the join in s17.
 - [~] 12 Keyframes on demand — a longer keyframe interval: not adopted, see "Keyframe interval". Asking for one only when it is needed: being measured (T10).
@@ -200,3 +200,22 @@ e47757d9c, 739a4e181 to b7bfac97b.
   also a longer wait while the server is overloaded. Commit 3da279ce7.
 - Huffman decoding of the header strings of one WebTransport CONNECT: 3281 ns
   to 1034 ns. Commit bf9c1d025.
+
+### Priorities (point 9)
+
+Base and new build on the same runner, seeds 1 to 4 (cap-q100, 555 kbps
+uplink) and 1, 2 (rtt150-loss5).
+
+| Value | Before | After |
+| --- | --- | --- |
+| cap-q100, camera frames drawn | 192, 205, 206, 206 | 1073, 1081, 1102, 1089 |
+| cap-q100, camera p95, ms | 2956, 3027, 2342, 2551 | 362, 357, 338, 354 |
+| cap-q100, screen frames drawn | 263, 276, 268, 276 | 238, 261, 256, 251 |
+| rtt150-loss5, camera frames drawn | 375, 380 | 757, 689 |
+| rtt150-loss5, longest screen freeze, s | 1.15, 1.56 | 4.18, 2.31 |
+
+On a 300 kbps uplink the median chat delay falls from 303 and 267 ms to 167
+and 165 ms, and the camera ends at its lowest bitrate in 6 of 6 runs. A 1 MB
+attachment beside video on a 600 kbps downlink now arrives after 157-163 s;
+before, it never did. The price: the screen waits behind the camera, so it
+can stand still longer on a slow, lossy link.
