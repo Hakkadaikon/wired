@@ -377,4 +377,63 @@ describe("voiceReceivePipeline", () => {
 			expect(ctor).toHaveBeenCalledTimes(2);
 		});
 	});
+
+	describe("frames in the decoder", () => {
+		// A decoder that keeps its output until flush(), as WebCodecs does.
+		function queued() {
+			const jb = new JitterBufferManager(OWN, 8);
+			const note = vi.spyOn(jb, "noteDecode");
+			let init: {
+				output: (f: unknown) => void;
+				error: (e: unknown) => void;
+			} | null = null;
+			let closed = false;
+			const ctor = vi.fn(function (this: unknown, i: typeof init) {
+				init = i;
+				return {
+					configure: vi.fn(),
+					decode: () => {
+						if (closed) throw new Error("closed codec");
+					},
+				};
+			});
+			const pipeline = createVoiceReceivePipeline({
+				jitterBuffer: jb,
+				AudioDecoderCtor: ctor as never,
+				enqueuePlayback: vi.fn(),
+			});
+			pipeline.handleObjectPayload(payload(1, [1]), PEER);
+			pipeline.handleObjectPayload(payload(2, [2]), PEER);
+			pipeline.drainAndDecode(PEER);
+			return {
+				pipeline,
+				deltas: () => note.mock.calls.map(([, n]) => n),
+				output: () => init?.output({}),
+				fail: () => init?.error(new Error("bad opus")),
+				close: () => {
+					closed = true;
+				},
+			};
+		}
+
+		it("count from the decode to the output", () => {
+			const q = queued();
+			expect(q.deltas()).toEqual([1]);
+			q.output();
+			expect(q.deltas()).toEqual([1, -1]);
+		});
+
+		it("are forgotten when the decoder reports an error", () => {
+			const q = queued();
+			q.fail();
+			expect(q.deltas()).toEqual([1, Number.NEGATIVE_INFINITY]);
+		});
+
+		it("are forgotten when decode() throws", () => {
+			const q = queued();
+			q.close();
+			q.pipeline.drainAndDecode(PEER);
+			expect(q.deltas()).toEqual([1, 1, Number.NEGATIVE_INFINITY]);
+		});
+	});
 });

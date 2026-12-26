@@ -58,13 +58,17 @@ export function createVoiceReceivePipeline(
 	// builds a fresh one instead of throwing on every frame forever.
 	const dropDecoder = (senderKey: string) => {
 		decoders.delete(senderKey);
+		deps.jitterBuffer.noteDecode(senderKey, Number.NEGATIVE_INFINITY);
 	};
 
 	const decoderFor = (senderKey: string): Decoder => {
 		let decoder = decoders.get(senderKey);
 		if (!decoder) {
 			decoder = new deps.AudioDecoderCtor({
-				output: (frame) => deps.enqueuePlayback(senderKey, frame),
+				output: (frame) => {
+					deps.jitterBuffer.noteDecode(senderKey, -1);
+					deps.enqueuePlayback(senderKey, frame);
+				},
 				error: (err) => {
 					dropDecoder(senderKey);
 					deps.onDecodeError?.(err);
@@ -94,6 +98,7 @@ export function createVoiceReceivePipeline(
 		opus: Uint8Array,
 	): boolean => {
 		try {
+			deps.jitterBuffer.noteDecode(senderKey, 1);
 			decoder.decode(opus);
 			return true;
 		} catch (err) {
