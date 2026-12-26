@@ -34,6 +34,7 @@
  *   bidi limit covers the CONNECT stream, 47 WT streams and one stream past
  *   the WT limit (refused with WT_FLOW_CONTROL_ERROR, not a connection
  *   STREAM_LIMIT_ERROR).
+ * - Multipath (RFC 10069) is not used: one path per connection.
  * - Peers (WIRED_MOQTRUN_MAX_SESSIONS 32) and subscribers per track (31)
  *   keep their SDK defaults, above 3 x 4. The connection table is 20
  *   (3 x 4 plus 4 spare, plus 4 for the lobby listener), set with the
@@ -98,6 +99,9 @@
 #endif
 #ifndef WIRED_SRVLOOP_MAX_STREAMS
 #define WIRED_SRVLOOP_MAX_STREAMS 49
+#endif
+#ifndef WIRED_PATH_SLOTS
+#define WIRED_PATH_SLOTS 1
 #endif
 _Static_assert(
     WIRED_MOQTRUN_MAX_REQS % 64 == 0 &&

@@ -389,6 +389,7 @@
 #include "transport/conn/cid/peercid/peercid_live.c"
 #include "transport/conn/cid/peercid/peercid_reset.c"
 #include "transport/conn/cid/peercid/peercid_retire.c"
+#include "transport/conn/path/mpath/mpath.c"
 #include "transport/conn/cid/pmtu/pmtu.c"
 #include "transport/packet/protect/protect/protect.c"
 #include "app/qpack/qpack/huffman.c"
@@ -1163,6 +1164,7 @@
 #include "tls/msgassembly_test.c"
 #include "transport/ncid_check_test.c"
 #include "transport/pacing_test.c"
+#include "transport/mpath_test.c"
 #include "transport/pathsel_test.c"
 #include "transport/peercid_test.c"
 #include "transport/permit_test.c"
@@ -1700,6 +1702,7 @@ int main(void) {
   test_msgassembly();
   test_ncid_check();
   test_pacing();
+  test_mpath();
   test_pathsel();
   test_peercid();
   test_permit();
