@@ -147,10 +147,25 @@ static void test_cc_cubic_mode(void) {
   cc_init_algo(&c, CC_ALGO_CUBIC);
   cc_on_loss(&c, 1000, 1000);
   CHECK(c.cwnd == 8400); /* 12000 * 0.7 */
-  cc_on_ack(&c, 1200, 1500, 1000 + 1957);
+  cc_on_ack(&c, 8400, 1500, 1000 + 1957);
   CHECK(c.cwnd == 12000); /* the curve reaches W_max at t = K */
-  cc_on_ack(&c, 1200, 1500, 1000 + 1957 + 5000);
+  for (int i = 0; i < 5; i++) {
+    cc_on_ack(&c, c.cwnd, 1500, 1000 + 1957 + 5000);
+  }
   CHECK(c.cwnd == 72000); /* K+5s: 10 + 50 segments, convex growth */
+}
+
+/* RFC 9438 4.2: however far the curve is ahead (100 s here), a window's worth
+ * of acked bytes lifts cwnd to 1.5 times itself at most, and one packet by
+ * half its size. */
+static void test_cc_cubic_growth_capped_per_window(void) {
+  cc c;
+  cc_init_algo(&c, CC_ALGO_CUBIC);
+  cc_on_loss(&c, 1000, 1000);
+  cc_on_ack(&c, 8400, 1500, 101000);
+  CHECK(c.cwnd == 12600);
+  cc_on_ack(&c, 1200, 1500, 101000);
+  CHECK(c.cwnd == 13200);
 }
 
 /* RFC 9438 4.3 (Reno-friendly region): after a loss at a small window the
@@ -431,6 +446,7 @@ static void test_cc_cubic_never_limited_unchanged(void) {
 
 void test_cc(void) {
   test_cc_cubic_limited_time_not_counted();
+  test_cc_cubic_growth_capped_per_window();
   test_cc_cubic_limited_periods_add_up();
   test_cc_cubic_loss_while_limited();
   test_cc_cubic_limited_clock_steps_back();

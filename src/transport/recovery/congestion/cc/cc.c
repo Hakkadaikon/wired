@@ -61,6 +61,7 @@ static void grow_cubic(cc* c, u64 acked, u64 now) {
   }
   cubic_west_grow(c, acked);
   target = cubic_w(now - c->epoch_ms, c->k_ms, c->w_max_seg) * c->mss;
+  target = u64_min(target, c->cwnd + acked / 2); /* 4.2: 1.5 cwnd per window */
   target = u64_max(target, c->w_est);
   if (target > c->cwnd) {
     c->cwnd = target;
