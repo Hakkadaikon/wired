@@ -14,6 +14,23 @@
 #define MOQTSS_OBS_MS \
   100u /* tick observation period (moqtail DECISION_INTERVAL) */
 
+/* How long unsent bytes stand on a set's stream before they count.
+ * At a new Group: its predecessor had a whole Group to drain, so 100 ms (or
+ * one RTT, if longer) is enough to tell them from bytes staged just now.
+ * Inside a Group: a 60 KB keyframe on the 2 Mbps the hi variant asks for
+ * drains in 240 ms, 350 ms with 640 kbps of media behind it; 500 ms is
+ * reached at about 85 KB, so a larger one on such a link reads as
+ * congestion. The window may start at 12000 bytes (RFC 9002 7.2) and does
+ * not grow while the sender is app-limited, so on a long link the same
+ * keyframe goes out over several round trips however fast the link is:
+ * hence 4 RTTs if that is longer. The RTT is the minimum one: the smoothed
+ * RTT holds the queue's own delay, and a limit that grows with the queue
+ * never sees it. After persistent congestion the minimum restarts from the
+ * newest sample (RFC 9002 5.2), so the limit may be longer for a while. */
+#define MOQTSS_STAND_GROUP_MS 100u
+#define MOQTSS_STAND_TICK_MS 500u
+#define MOQTSS_STAND_TICK_RTTS 4u
+
 /* The algorithm's view of the session's sets of one algorithm (mod.rs
  * decision_snapshot). */
 typedef struct {
@@ -41,6 +58,14 @@ void              moqtss_member_insert(moqtss_set* st, u64 alias, u64 kbps);
 void              moqtss_unplace(moqtss_set* st, u64 alias);
 void              moqtss_leave(moqtss_sess* ss, u64 alias);
 void              moqtss_set_props(moqtss_set* st, const moqctl_ssa* a);
+int               moqtss_paces(const moqtss_set* st);
+u64  moqtss_unsent(const wired_moqt_hub* hub, wired_wt_session* wt, u64 sid);
+u64  moqtss_min_rtt(const wired_moqt_hub* hub, usz sidx);
+u64  moqtss_stand_group(const wired_moqt_hub* hub, usz sidx);
+void moqtss_tx_start(moqtss_set* st, u64 sid);
+void moqtss_tx_look(wired_moqt_hub* hub, usz sidx, u64 now_ms);
+int  moqtss_tx_stood(const moqtss_set* st, u64 now_ms, u64 stand_ms);
+void moqtss_tx_note(moqtss_sess* ss, usz k, u64 now_ms, u64 stand_ms);
 int  moqtss_live(const wired_moqt_hub* hub, usz sidx, u64 alias, u64* open);
 void moqtss_prune_set(
     const wired_moqt_hub* hub, moqtss_sess* ss, usz sidx, usz k);

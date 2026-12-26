@@ -128,6 +128,23 @@ int wired_server_wt_stream_inflight(wired_wt_session* s, u64 stream_id) {
                           : srvrun_wtsend_of(s, stream_id) != 0;
 }
 
+/* The send queue's tail: q.cur passes a byte the first time it is taken,
+ * so sent, lost and requeued bytes are all below it. */
+static u64 srvrun_wt_unsent_quic(wired_wt_session* s, u64 stream_id) {
+  const srvrun_wtsend* w = srvrun_wtsend_of(s, stream_id);
+  return w ? w->sess.q.len - w->sess.q.cur : 0;
+}
+
+u64 wired_server_wt_stream_unsent(wired_wt_session* s, u64 stream_id) {
+  return qxsrv_wt_owns(s) ? qxsrv_wt_unsent(s, stream_id)
+                          : srvrun_wt_unsent_quic(s, stream_id);
+}
+
+u64 wired_server_wt_min_rtt_ms(wired_wt_session* s) {
+  const srvrun_conn* c = srvrun_session_conn(s);
+  return c ? c->rtt.min_rtt / 1000 : 0;
+}
+
 /* 1 iff wired_server_wt_stream_reset has nothing to do for stream_id: its
  * send part already ended, or it is foreign to session slot sidx. */
 static int srvrun_wt_reset_moot(srvrun_conn* c, int sidx, u64 stream_id) {

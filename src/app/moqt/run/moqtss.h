@@ -75,6 +75,15 @@ typedef struct {
   u8 n;
   /** 1 while this slot holds a set; cleared when its last member leaves. */
   u8 in_use;
+  /** 1 while tx_sid held unsent bytes at every look since tx_since_ms. */
+  u8 tx_busy;
+  /** 1 once tx_sid's standing bytes counted as congestion: once a stream. */
+  u8 tx_noted;
+  /** The last subscriber stream opened for a member, 0 for none (a
+   * server-initiated uni stream id is never 0). */
+  u64 tx_sid;
+  /** wired_moqt_tick clock of the first of those looks. */
+  u64 tx_since_ms;
   /** Members, sorted ascending by threshold_kbps. */
   moqtss_member m[MOQSSTS_MAX_MEMBERS];
   /** Ring of recent per-group decisions (stale entries pruned). */

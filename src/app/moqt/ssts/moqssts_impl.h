@@ -25,4 +25,7 @@ u32  moqssts_tier_mask(const moqssts_set* sets, usz n, u32 rank);
 u32  moqssts_round(
     const moqssts_set* sets, usz n, u32 contending, u64 pool, int* out);
 
+void moqssts_bp_trial(moqssts_bp* st);
+void moqssts_bp_trial_failed(moqssts_bp* st);
+
 #endif

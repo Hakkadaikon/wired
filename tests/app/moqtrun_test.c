@@ -567,6 +567,8 @@ static wired_moqt_io moqtrun_test_io(void) {
   io.est_kbps          = 0; /* default: unknown, like a table without */
   io.stream_sched      = 0; /* default: off, like a table without */
   io.stream_inflight   = 0; /* default: off, like a table without */
+  io.stream_unsent     = 0; /* default: no signal, like a table without */
+  io.min_rtt_ms        = 0; /* default: unknown, like a table without */
   return io;
 }
 

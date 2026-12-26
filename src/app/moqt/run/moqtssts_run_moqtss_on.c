@@ -13,7 +13,6 @@ static u64 moqtss_upd_verdict(
     int                      settable);
 static int moqtss_peer_is(const wired_moqtrun_peer* p, wired_wt_session* wt);
 static int moqtss_active(const moqtss_set* st);
-static int moqtss_paces(const moqtss_set* st);
 
 /* A member joining mid-Group gets that Group's verdict now (its recorded
  * decision, else one made now) instead of waiting for the next Group. */
@@ -94,7 +93,7 @@ static int moqtss_active(const moqtss_set* st) {
   return st->activate > 0 && st->n >= st->activate;
 }
 
-static int moqtss_paces(const moqtss_set* st) {
+int moqtss_paces(const moqtss_set* st) {
   return st->in_use && st->algorithm_id == MOQSSTS_ALG_BACKPRESSURE &&
          moqtss_active(st);
 }
@@ -117,5 +116,22 @@ void moqtss_note_shed(wired_moqt_hub* hub, wired_wt_session* wt) {
     if (moqtss_peer_is(&hub->peers[i], wt)) {
       hub->peers[i].ssts.timeouts += moqtss_pacer(&hub->peers[i].ssts) >= 0;
     }
+  }
+}
+
+/* st's stream is sid now: nothing seen on it yet. */
+void moqtss_tx_start(moqtss_set* st, u64 sid) {
+  st->tx_sid      = sid;
+  st->tx_busy     = 0;
+  st->tx_noted    = 0;
+  st->tx_since_ms = 0;
+}
+
+void moqtss_note_open(
+    wired_moqt_hub* hub, const wired_moqtrun_sub* s, u64 sid) {
+  moqtss_sess* ss = &hub->peers[s->session_idx].ssts;
+  int          k  = s->ssts_on ? moqtss_set_of_alias(ss, s->track_alias) : -1;
+  if (k >= 0) {
+    moqtss_tx_start(&ss->sets[k], sid);
   }
 }
