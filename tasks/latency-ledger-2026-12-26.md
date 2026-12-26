@@ -31,6 +31,7 @@ covered by any number here: Safari, macOS, phones, real access networks.
 | T11 | 17 | both | Earlier transport fallback; TLS resumption |
 | T12 | 18 | app | Second copy of voice under loss; DTX |
 | T13 | 10, 16 | app | Earlier congestion signal; reset of a stale video Group |
+| T15 | 25 | SDK | Multipath QUIC (RFC 10069) |
 | T14 | 2, 6, 19, 21, 26, 28 | SDK | Buffer sizes, UDP receive buffer, split headers, fragment copies, Huffman |
 
 ## Points
@@ -59,7 +60,7 @@ covered by any number here: Safari, macOS, phones, real access networks.
 - [ ] 22 Interactive video without A/V sync — (already done). Frames are drawn as they are decoded.
 - [ ] 23 Generated speech sent as a burst — (out of scope). The app has none.
 - [ ] 24 Smooth drawing — (out of scope). There is no playout queue to smooth.
-- [ ] 25 Multipath QUIC — (out of scope). Needs a new protocol extension on both ends; browsers have none.
+- [ ] 25 Multipath QUIC — (adopt, T15). RFC 10069, implemented in the SDK from the RFC text with its own requirement ledger. Browsers do not offer it, so the chat app gains nothing by itself.
 - [ ] 26 QPACK Huffman and table lookup — (measure, T14). Decoding goes bit by bit.
 - [ ] 27 Embedded hardware encoders — (out of scope).
 - [ ] 28 Cut-through relay and transport limits — (relay already done; limits: T14).

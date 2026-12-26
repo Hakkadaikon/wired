@@ -69,7 +69,11 @@ const serverWrap = cpuQuota
 	: undefined;
 const startHub = (rooms) =>
 	startServer({
-		binPath: path.join(e2eDir, "..", "server", "wired_server"),
+		// --server-bin=<path> compares two builds of the hub.
+		binPath: arg(
+			"server-bin",
+			path.join(e2eDir, "..", "server", "wired_server"),
+		),
 		logPath: hubLog.path,
 		args: serverArgs(rooms),
 		wrap: serverWrap,

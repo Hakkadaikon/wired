@@ -59,6 +59,8 @@ function voiceLossBound(lossRate) {
 export async function run({ pageUrl, server, arg, log }) {
 	const lossRate = Number(arg("loss-rate", "0.01"));
 	const seed = Number(arg("impair-seed", "1"));
+	// One-way delay per leg, so a leg's RTT is twice this.
+	const jitterBaseMs = Number(arg("delay-ms", "0"));
 	const messagesPerClient = Number(arg("messages", "15"));
 	const gateOverrides = {
 		// Voice rides datagrams over two lossy hops (publisher->hub,
@@ -79,7 +81,7 @@ export async function run({ pageUrl, server, arg, log }) {
 		listenBase: PROXY_BASE,
 		upstreamPort: SERVER_PORT,
 		flowCount: TAGS.length,
-		profile: { lossRate, seed },
+		profile: { lossRate, seed, jitterBaseMs },
 	});
 	const clients = [];
 	try {
@@ -178,6 +180,7 @@ export async function run({ pageUrl, server, arg, log }) {
 		const report = {
 			lossRate,
 			seed,
+			jitterBaseMs,
 			gateOverrides,
 			chatMissing,
 			chatMissingAtSettle: missingAtSettle.length,

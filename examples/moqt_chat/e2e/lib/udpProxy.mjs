@@ -77,11 +77,12 @@ function bindSocket(port) {
 }
 
 // Through the flow's bottleneck for that direction, if it has one; the
-// bytes count once actually sent.
+// packet counts once actually sent.
 function shaped(flow, dir, bytes, send) {
 	const out = () => {
 		if (flow.proxy.closed) return;
 		flow.stats[`${dir}Bytes`] += bytes;
+		flow.stats[`${dir}Packets`]++;
 		send();
 	};
 	if (flow.links[dir]) flow.links[dir].push(bytes, out);
@@ -105,6 +106,8 @@ function newFlow(down, rand, shape = {}, proxy) {
 			rebinds: 0,
 			upBytes: 0,
 			downBytes: 0,
+			upPackets: 0,
+			downPackets: 0,
 		},
 		links: {
 			up: shape.up && createBottleneck(shape.up),

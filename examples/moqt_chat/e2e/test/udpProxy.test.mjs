@@ -43,6 +43,8 @@ test("transparent: clean profile forwards every packet both ways", async () => {
 	assert.equal(got.length, 20);
 	assert.equal(replies.length, 20);
 	assert.ok(replies.includes("echo:p0") && replies.includes("echo:p19"));
+	assert.equal(proxy.stats()[0].upPackets, 20);
+	assert.equal(proxy.stats()[0].downPackets, 20);
 	client.close();
 	proxy.close();
 	server.close();

@@ -21,8 +21,14 @@ import { E2E_PORT } from "../lib/args.mjs";
 import { hubLog } from "../lib/roomsE2e.mjs";
 import { freezeStats, videoLatencyStats } from "../lib/screenMetrics.mjs";
 import { FAKE_DISPLAY_MEDIA_SCRIPT } from "../lib/screenShareFake.mjs";
-import { closeClient, joinStabilityClient } from "../lib/stabilityClient.mjs";
+import {
+	clientMetrics,
+	closeClient,
+	joinStabilityClient,
+} from "../lib/stabilityClient.mjs";
 import { startUdpProxy } from "../lib/udpProxy.mjs";
+import { HUB_FIELDS, table } from "../lib/videoLatencyTable.mjs";
+import { summarizeVoiceTrace } from "../lib/voiceMetrics.mjs";
 
 const PROXY_BASE = 24533;
 // The default room's creator joins through flow 0: the hub's --public-url.
@@ -51,16 +57,24 @@ const PROFILES = [
 	{ name: "loss2-jitter40", net: { lossRate: 0.02, jitterSpreadMs: 40 } },
 	{ name: "cap-q100", queueMs: 100 },
 	{ name: "cap-q500", queueMs: 500 },
+	// user2's downlink (flow 1, hub->client) capped: the hub's own queues.
+	...[400, 600].map((kbps) => ({
+		name: `down${kbps}`,
+		extra: true,
+		net: { shape: [{}, { down: { rateBps: kbps * 1000, queueMs: 300 } }] },
+	})),
+	// RTT per leg x random loss per leg.
+	...[50, 150].flatMap((rtt) =>
+		[0, 2, 5, 10].map((pct) => ({
+			name: `rtt${rtt}-loss${pct}`,
+			extra: true,
+			net: { jitterBaseMs: rtt / 2, lossRate: pct / 100 },
+		})),
+	),
 ];
+// The extra profiles run only when --profiles names them.
+const DEFAULT_PROFILES = PROFILES.filter((p) => !p.extra).map((p) => p.name);
 const CAP_RATIO = 0.7;
-const HUB_FIELDS = [
-	"relay_full",
-	"rel_capped",
-	"dropped",
-	"reset",
-	"rel_stall",
-	"rel_overflow",
-];
 
 const hubLog_ = () => (hubLog.path ? readFileSync(hubLog.path, "utf8") : "");
 
@@ -148,6 +162,7 @@ const resetTaps = (c) =>
 		window.__wiredCameraTap.length = 0;
 		window.__wiredVideoSendTap.length = 0;
 		window.__wiredVideoCounters = {};
+		window.__wiredVoiceTapBuf = [];
 	});
 
 const tapsOf = (c) =>
@@ -162,10 +177,23 @@ function proxyDelta(a, b, ms) {
 	return b.map((f, i) => ({
 		upKbps: Math.round(((f.upBytes - a[i].upBytes) * 8) / ms),
 		downKbps: Math.round(((f.downBytes - a[i].downBytes) * 8) / ms),
+		upPackets: f.upPackets - a[i].upPackets,
+		downPackets: f.downPackets - a[i].downPackets,
 		lossDrops: f.dropped - a[i].dropped,
 		upQueueDrops: f.up ? f.up.drops - a[i].up.drops : null,
 		upMaxQueueMs: f.up ? Math.round(f.up.maxQueueMs) : null,
+		downQueueDrops: f.down ? f.down.drops - a[i].down.drops : null,
+		downMaxQueueMs: f.down ? Math.round(f.down.maxQueueMs) : null,
 	}));
+}
+
+/** What user2 heard of user1 in the window, beside the video. */
+async function voiceOf(clients) {
+	const events = {};
+	for (const c of clients)
+		events[c.tag] = (await clientMetrics(c))?.voiceTapEvents ?? [];
+	const user2 = summarizeVoiceTrace(events).user2;
+	return { ...user2.perSender.user1, playheadLag: user2.playheadLag };
 }
 
 /** Per-track numbers of one profile's window. */
@@ -187,7 +215,7 @@ function summarize(send, view, t0, t1) {
 	};
 }
 
-async function measure(ctx, p, net) {
+async function measure(ctx, p, net, last) {
 	const proxy = await startUdpProxy({
 		listenBase: PROXY_BASE,
 		upstreamPort: E2E_PORT,
@@ -208,11 +236,20 @@ async function measure(ctx, p, net) {
 		const [send, view] = [await tapsOf(clients[0]), await tapsOf(clients[1])];
 		const t1 = Date.now();
 		const proxyStats = proxyDelta(p0, proxy.stats(), t1 - t0);
+		const voice = await voiceOf(clients);
 		const n1 = hubLines().length;
 		const hub = hubDelta(await hubLineAt(n0), await hubLineAt(n1));
-		return { net, ...summarize(send, view, t0, t1), hub, proxy: proxyStats };
+		return {
+			net,
+			...summarize(send, view, t0, t1),
+			voice,
+			hub,
+			proxy: proxyStats,
+		};
 	} finally {
-		await closeAll(clients, ctx.log);
+		// Nobody joins after the last profile: no need for an empty hub.
+		if (last) for (const c of clients) await closeClient(c);
+		else await closeAll(clients, ctx.log);
 		proxy.close();
 		await sleep(1000);
 	}
@@ -237,62 +274,6 @@ function tapFailures(name, r) {
 	return out;
 }
 
-const fmt = (v) => (v === null || v === undefined ? "-" : String(v));
-// "<last key part>:<count> ..." of the counters under prefix (a reset's
-// cause or code), "0" for none.
-const countsBy = (c, prefix) =>
-	Object.entries(c ?? {})
-		.filter(([k]) => k.startsWith(prefix))
-		.map(([k, v]) => `${k.split(".").pop()}:${v}`)
-		.join(" ") || "0";
-
-// The sender's bitrate target after its last change in the window ("-":
-// it did not change, so it is still the max).
-const bitrateKbps = (bps) => (bps === undefined ? "-" : Math.round(bps / 1000));
-
-function rowsOf(name, r) {
-	return Object.entries(r.latency).map(([key, l]) => {
-		const [track, variant] = key.split(" ")[1].split("/");
-		const f = r.freezes[track];
-		const px = r.proxy[0];
-		return [
-			name,
-			key.split(" ")[1],
-			`${fmt(l.p50)}/${fmt(l.p95)}/${fmt(l.p99)}/${fmt(l.max)}`,
-			`${l.sent}/${l.rendered}`,
-			`${f.over500}/${f.over1000}/${f.longestMs}`,
-			countsBy(r.senderCounters, `${track}.sendReset.${variant}.`),
-			countsBy(r.viewerCounters, `${track}.recvReset.`),
-			HUB_FIELDS.map((h) => fmt(r.hub[h])).join("/"),
-			`${px.upKbps}/${r.proxy[1].downKbps}`,
-			`${fmt(px.upQueueDrops)}/${fmt(px.upMaxQueueMs)}`,
-			bitrateKbps(r.senderCounters?.[`${track}.bitrate.${variant}`]),
-		].join(" | ");
-	});
-}
-
-function table(results) {
-	const head = [
-		"profile",
-		"track",
-		"latency ms p50/p95/p99/max",
-		"frames sent/rendered",
-		"freezes >500/>1000 ms / longest ms",
-		"sender resets by cause",
-		"viewer resets by code",
-		`hub ${HUB_FIELDS.join("/")}`,
-		"user1 up / user2 down kbps",
-		"uplink queue drops / max queue ms",
-		"sender last bitrate kbps",
-	];
-	const rows = Object.entries(results).flatMap(([n, r]) => rowsOf(n, r));
-	return [head, head.map(() => "---")]
-		.map((h) => h.join(" | "))
-		.concat(rows)
-		.map((l) => `| ${l} |`)
-		.join("\n");
-}
-
 function netOf(p, capBps) {
 	if (p.queueMs === undefined) return p.net;
 	if (!(capBps > 0))
@@ -308,7 +289,7 @@ export async function run({ pageUrl, server, arg, log }) {
 		ms: Number(arg("profile-ms", "75000")),
 		seed: Number(arg("impair-seed", "1")),
 	};
-	const names = arg("profiles", PROFILES.map((p) => p.name).join(","));
+	const names = arg("profiles", DEFAULT_PROFILES.join(","));
 	const evidenceDir = arg(
 		"evidence-dir",
 		path.join(
@@ -319,8 +300,9 @@ export async function run({ pageUrl, server, arg, log }) {
 	let capBps = Number(arg("cap-bps", "0"));
 	const results = {};
 	const failures = [];
-	for (const p of PROFILES.filter((x) => names.split(",").includes(x.name))) {
-		const r = await measure(ctx, p, netOf(p, capBps));
+	const chosen = PROFILES.filter((x) => names.split(",").includes(x.name));
+	for (const p of chosen) {
+		const r = await measure(ctx, p, netOf(p, capBps), p === chosen.at(-1));
 		results[p.name] = r;
 		failures.push(...tapFailures(p.name, r));
 		if (p.name === "clean" && !capBps)
