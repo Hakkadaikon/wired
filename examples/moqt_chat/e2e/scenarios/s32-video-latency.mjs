@@ -6,6 +6,13 @@
 // tap on the wire seq), frames sent/rendered, freezes (render gaps over
 // 500 / 1000 ms), sender/viewer stream resets, the hub's relay-counter
 // deltas, and the proxy's throughput, bottleneck drops and queue delay.
+// frames-<profile>.json beside the report has one row per sent frame,
+// [track, variant, seq, sentAt, drawnAt] (Date.now(), null: never drawn).
+//
+// --attach-bytes=N: user1 also sends one N-byte attachment in the middle of
+// the window; attachmentMs is how long it took to show on user2's page, null
+// if it did not within the half window left. Name one profile with it: the
+// next profile's joiners would load the attachment from the chat history.
 //
 // A measurement, not a gate: it passes when every profile produced its
 // rows; it fails when the taps are broken (no frame sent, or frames
@@ -18,8 +25,13 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { E2E_PORT } from "../lib/args.mjs";
+import { pickPatternFile, sawChat, sendChat } from "../lib/nostrE2e.mjs";
 import { hubLog } from "../lib/roomsE2e.mjs";
-import { freezeStats, videoLatencyStats } from "../lib/screenMetrics.mjs";
+import {
+	frameTimes,
+	freezeStats,
+	videoLatencyStats,
+} from "../lib/screenMetrics.mjs";
 import { FAKE_DISPLAY_MEDIA_SCRIPT } from "../lib/screenShareFake.mjs";
 import {
 	clientMetrics,
@@ -196,12 +208,14 @@ async function voiceOf(clients) {
 	return { ...user2.perSender.user1, playheadLag: user2.playheadLag };
 }
 
+const rendersOf = (view) => [
+	...view.screen.map((e) => ({ ...e, track: "screen" })),
+	...view.camera.map((e) => ({ ...e, track: "camera" })),
+];
+
 /** Per-track numbers of one profile's window. */
 function summarize(send, view, t0, t1) {
-	const recv = [
-		...view.screen.map((e) => ({ ...e, track: "screen" })),
-		...view.camera.map((e) => ({ ...e, track: "camera" })),
-	];
+	const recv = rendersOf(view);
 	return {
 		windowMs: t1 - t0,
 		latency: videoLatencyStats({ user1: send.sent }, { user2: recv }),
@@ -213,6 +227,18 @@ function summarize(send, view, t0, t1) {
 		senderCounters: send.counters,
 		viewerCounters: view.counters,
 	};
+}
+
+/** The --attach-bytes transfer. The page shows a message, text included, only
+ * once all its attachments are in, so its text marks the end. */
+async function attachmentMs([sender, viewer], bytes, windowMs) {
+	if (!(bytes > 0)) return undefined;
+	await sleep(windowMs / 2);
+	await pickPatternFile(sender, bytes);
+	const text = "s32 attachment.";
+	const t = Date.now();
+	await sendChat(sender, text);
+	return (await sawChat(viewer, text, windowMs / 2)) ? Date.now() - t : null;
 }
 
 async function measure(ctx, p, net, last) {
@@ -232,10 +258,17 @@ async function measure(ctx, p, net, last) {
 		const p0 = proxy.stats();
 		const t0 = Date.now();
 		ctx.log(`${p.name}: measuring ${ctx.ms} ms (${JSON.stringify(net)})`);
-		await sleep(ctx.ms);
+		const [attachment] = await Promise.all([
+			attachmentMs(clients, ctx.attachBytes, ctx.ms),
+			sleep(ctx.ms),
+		]);
 		const [send, view] = [await tapsOf(clients[0]), await tapsOf(clients[1])];
 		const t1 = Date.now();
 		const proxyStats = proxyDelta(p0, proxy.stats(), t1 - t0);
+		writeFileSync(
+			path.join(ctx.evidenceDir, `frames-${p.name}.json`),
+			JSON.stringify(frameTimes(send.sent, rendersOf(view))),
+		);
 		const voice = await voiceOf(clients);
 		const n1 = hubLines().length;
 		const hub = hubDelta(await hubLineAt(n0), await hubLineAt(n1));
@@ -243,6 +276,7 @@ async function measure(ctx, p, net, last) {
 			net,
 			...summarize(send, view, t0, t1),
 			voice,
+			attachmentMs: attachment,
 			hub,
 			proxy: proxyStats,
 		};
@@ -287,16 +321,17 @@ export async function run({ pageUrl, server, arg, log }) {
 		server,
 		log,
 		ms: Number(arg("profile-ms", "75000")),
+		attachBytes: Number(arg("attach-bytes", "0")),
 		seed: Number(arg("impair-seed", "1")),
+		evidenceDir: arg(
+			"evidence-dir",
+			path.join(
+				path.dirname(new URL(import.meta.url).pathname),
+				"../../../../tasks/voice-stability/s32-video-latency",
+			),
+		),
 	};
 	const names = arg("profiles", DEFAULT_PROFILES.join(","));
-	const evidenceDir = arg(
-		"evidence-dir",
-		path.join(
-			path.dirname(new URL(import.meta.url).pathname),
-			"../../../../tasks/voice-stability/s32-video-latency",
-		),
-	);
 	let capBps = Number(arg("cap-bps", "0"));
 	const results = {};
 	const failures = [];
@@ -309,7 +344,7 @@ export async function run({ pageUrl, server, arg, log }) {
 			capBps = Math.round(r.proxy[0].upKbps * 1000 * CAP_RATIO);
 	}
 	const md = table(results);
-	writeFileSync(path.join(evidenceDir, "table.md"), `${md}\n`);
+	writeFileSync(path.join(ctx.evidenceDir, "table.md"), `${md}\n`);
 	log(`\n${md}`);
 	const report = { profileMs: ctx.ms, seed: ctx.seed, capBps, results };
 	return { report, failures };

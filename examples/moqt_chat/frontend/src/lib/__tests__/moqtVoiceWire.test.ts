@@ -47,11 +47,13 @@ describe("encodeVoiceObjectPayload / decodeVoiceObjectPayload", () => {
 describe("buildVoiceSubgroupHeader", () => {
 	it("round-trips through decodeSubgroupHeader", () => {
 		const wire = buildVoiceSubgroupHeader(5n, 42n);
+		// Type, alias, Group, Publisher Priority 32 (draft-23 11.3.1).
+		expect(wire).toEqual(new Uint8Array([0x50, 0x05, 0x2a, 0x20]));
 		const { header } = decodeSubgroupHeader(wire);
 		expect(header.trackAlias).toBe(5n);
 		expect(header.groupId).toBe(42n);
 		expect(header.flags.firstObject).toBe(true);
-		expect(header.flags.defaultPriority).toBe(true);
+		expect(header.publisherPriority).toBe(32);
 		expect(header.flags.properties).toBe(false);
 	});
 });

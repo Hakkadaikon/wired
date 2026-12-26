@@ -9,6 +9,7 @@
 // moqtClient.ts's ownTrackAlias/participantForTrackAlias).
 
 import { SUBGROUP_HEADER_TYPE } from "./moqtClient";
+import { TRACK_PRIORITY } from "./moqtTransport";
 import {
 	concatBytes,
 	decodeSubgroupObject,
@@ -59,6 +60,7 @@ export function buildVoiceSubgroupHeader(
 		encodeVarint(SUBGROUP_HEADER_TYPE),
 		encodeVarint(trackAlias),
 		encodeVarint(groupId),
+		Uint8Array.of(TRACK_PRIORITY.voice),
 	]);
 }
 

@@ -643,7 +643,7 @@ describe("MoqtScreenClient Groups and discovery", () => {
 		expect(wt.createUnidirectionalStream).toHaveBeenCalledTimes(2);
 		expect(wt.writer.close).toHaveBeenCalledTimes(1);
 		const groups = wt.writes
-			.filter((w) => w[0] === 0x70)
+			.filter((w) => w[0] === 0x50)
 			.map((w) => decodeSubgroupHeader(w).header.groupId);
 		expect(groups).toEqual([0n, 1n]);
 	});
