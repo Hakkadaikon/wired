@@ -93,7 +93,6 @@ import {
 	type ObjectDatagram,
 	PARAM_FILL_PARAMETERS,
 	PARAM_LOCATION_FILTER,
-	readToEof,
 	SETUP_OPTION_SSTS_ALGORITHMS,
 	SSTS_ALGORITHM_BACKPRESSURE,
 	SSTS_ALGORITHM_DEFAULT,
@@ -716,10 +715,10 @@ async function readControlFrames(
 // order (or interleaved with other messages), so one message's delivery is
 // buffered here, keyed by `${participantId}:${messageId}`, until both the
 // text and every attachment have arrived -- then onMessage fires once and
-// the entry is removed. A PendingMessage stale for more than this long is
-// dropped the next time any text-part/attachment-chunk is handled (no
-// separate sweep timer -- see moqtAttachmentWire.ts's own per-chunk
-// ATTACHMENT_TIMEOUT_MS, which this mirrors for the whole-message case).
+// the entry is removed. A PendingMessage whose text and attachment chunks
+// have all been silent for this long is dropped the next time any
+// text-part/attachment-chunk is handled (no separate sweep timer -- it
+// mirrors moqtAttachmentWire.ts's ATTACHMENT_IDLE_MS for the whole message).
 const PENDING_MESSAGE_TIMEOUT_MS = 30_000;
 
 interface PendingMessage {
@@ -1792,11 +1791,11 @@ export class MoqtChatClient {
 	// to arrive whole in the first chunk -- it is a handful of bytes, always
 	// written in one call by both buildChatObjectMessage and
 	// buildVoiceSubgroupHeader), then routes by Track Alias: a chat alias
-	// (0..N-1, this room's candidate-list range) is read to completion and
-	// its chat Objects parsed; anything else (the audio track's separate
+	// (0..N-1, this room's candidate-list range) has its chat Objects parsed
+	// here; anything else (the audio track's separate
 	// alias range, moqtVoiceClient.ts's ownAudioTrackAlias, or the screen
 	// track's alias range, moqtScreenClient.ts) is handed to onUnknownUniStream
-	// instead of read to EOF here.
+	// instead.
 	async #readOneUniStream(stream: ReadableStream<Uint8Array>): Promise<void> {
 		const reader = stream.getReader();
 		const { value: first, done } = await reader.read();
@@ -1823,7 +1822,9 @@ export class MoqtChatClient {
 			reader.releaseLock();
 			return;
 		}
-		if (!chatRouteOf(header.trackAlias)) {
+		// The publisher's own alias, unmodified by the relay (ownTrackAlias).
+		const route = chatRouteOf(header.trackAlias);
+		if (!route) {
 			this.#callbacks.onUnknownUniStream?.(
 				header,
 				first.slice(headerLen),
@@ -1831,64 +1832,41 @@ export class MoqtChatClient {
 			);
 			return;
 		}
-		await this.#readChatObjectStream(first, reader);
+		await this.#readChatObjectStream(
+			route,
+			header.flags.properties,
+			first.slice(headerLen),
+			reader,
+		);
 	}
 
+	// Objects are handed on as they arrive: a slow attachment's chunks keep its
+	// message waiting (#handleAttachmentChunkPayload). The payload stays bytes
+	// until classifyChatPayload has seen its marker (a chunk is not UTF-8). An
+	// Object cut by the FIN closes the session TRUNCATED_OBJECT (11.3); a
+	// Malformed Track (3.7) cancels the sender's chat subscription.
 	async #readChatObjectStream(
+		{ participant, track }: { participant: string; track: NostrTrack },
+		hasProperties: boolean,
 		firstChunk: Uint8Array,
 		reader: ReadableStreamDefaultReader<Uint8Array>,
 	): Promise<void> {
 		const wt = this.#wt; // the session this stream belongs to
-		const wire = await readToEof(firstChunk, reader);
-
-		// Decode only the SUBGROUP_HEADER + Object framing here -- NOT via
-		// parseChatObjectMessage, which also UTF-8-decodes the payload and
-		// would corrupt/throw on binary image-chunk bytes (classifyChatPayload's
-		// own doc on why the marker byte must be checked first). A text or
-		// nickname stream carries one Object; an attachment stream carries one
-		// per chunk, so walk them all. A torn trailing Object ends the walk --
-		// whatever decoded before it still counts -- and, cut by the FIN,
-		// closes the session TRUNCATED_OBJECT (11.3); a Malformed Track
-		// (3.7) cancels the sender's chat subscription.
-		let header: SubgroupHeader;
-		let offset: number;
-		try {
-			const decoded = decodeSubgroupHeader(wire);
-			header = decoded.header;
-			offset = decoded.len;
-		} catch {
-			return;
-		}
-		// ownTrackAlias's doc: resolve the sender from the fixed candidate-list
-		// mapping (the publisher's own alias, unmodified by relay), not from
-		// this session's SUBSCRIBE_OK aliases.
-		const route = chatRouteOf(header.trackAlias);
-		if (!route) return;
-		const { participant, track } = route;
 		const label = track === "chat" ? participant : `${participant}/${track}`;
-
-		let prevObjectId = 0n;
-		let first = true;
-		while (offset < wire.length) {
-			let payload: Uint8Array;
-			try {
-				const { object, len } = decodeSubgroupObject(
-					wire,
-					offset,
-					header.flags.properties,
-					prevObjectId,
-					first,
-				);
-				payload = object.payload;
-				prevObjectId = object.objectId;
-				offset += len;
-				first = false;
-			} catch (err) {
-				if (err instanceof MoqtTruncatedError)
-					this.dataStreamEnded(wt, wire.slice(offset));
-				this.dataStreamFailed(label, err);
-				return;
-			}
+		let buffered = firstChunk;
+		let prev: bigint | undefined;
+		const decode = (pos: number): [Uint8Array, number] => {
+			const { object, len } = decodeSubgroupObject(
+				buffered,
+				pos,
+				hasProperties,
+				prev ?? 0n,
+				prev === undefined,
+			);
+			prev = object.objectId;
+			return [object.payload, len];
+		};
+		const use = (payload: Uint8Array) => {
 			if (track === "chat") this.#dispatchChatPayload(participant, payload);
 			else
 				this.#callbacks.onNostrEvent?.(
@@ -1897,6 +1875,17 @@ export class MoqtChatClient {
 					participant,
 					track,
 				);
+		};
+		try {
+			for (;;) {
+				buffered = untilTruncated(buffered, decode, use);
+				const { value, done } = await reader.read();
+				if (done) return this.dataStreamEnded(wt, buffered);
+				buffered = concatBytes([buffered, value]);
+			}
+		} catch (err) {
+			reader.cancel().catch(() => {});
+			this.dataStreamFailed(label, err);
 		}
 	}
 
@@ -2031,6 +2020,8 @@ export class MoqtChatClient {
 		} catch {
 			return;
 		}
+		const now = Date.now();
+		this.#pruneExpiredMessages(now);
 		// I1(b2): once the text part has confirmed this message's real
 		// attachmentCount, a chunk claiming an attachmentIdx outside that
 		// confirmed range is untrusted (attachmentReassemblerPush's own
@@ -2045,6 +2036,7 @@ export class MoqtChatClient {
 		) {
 			return;
 		}
+		if (knownPending) knownPending.receivedAt = now;
 		if (chunk.idx === 0 && chunk.mimeType !== undefined) {
 			this.#attachmentMimeTypes.set(
 				`${participant}:${chunk.messageId}:${chunk.attachmentIdx}`,
@@ -2063,9 +2055,6 @@ export class MoqtChatClient {
 		const mimeKey = `${participant}:${chunk.messageId}:${chunk.attachmentIdx}`;
 		const mimeType = this.#attachmentMimeTypes.get(mimeKey) ?? "";
 		this.#attachmentMimeTypes.delete(mimeKey);
-
-		const now = Date.now();
-		this.#pruneExpiredMessages(now);
 
 		const key = this.#pendingKey(participant, chunk.messageId);
 		const pending = this.#pendingFor(participant, chunk.messageId);

@@ -17,7 +17,7 @@ describe("buildScreenSubgroupHeader", () => {
 	// Type 0x50 (base 0x10, FIRST_OBJECT 0x40, DEFAULT_PRIORITY off), alias,
 	// Group, then one Publisher Priority byte (draft-23 11.3.1).
 	it.each([
-		["camera", 0x40],
+		["camera", 0x80],
 		["screen", 0x80],
 	] as const)("%s: the header's bytes, and back", (kind, priority) => {
 		const wire = buildScreenSubgroupHeader(kind, 9n, 3n);

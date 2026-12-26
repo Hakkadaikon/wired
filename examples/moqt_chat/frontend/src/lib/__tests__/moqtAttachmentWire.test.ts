@@ -347,41 +347,63 @@ describe("attachmentReassemblerPush timeout", () => {
 		}
 	});
 
-	it("keeps a near-the-byte-limit pending frame alive well past 30s", () => {
-		// A chunk's own declared count is all attachmentReassemblerPush ever
-		// sees -- the deadline must come from that, not the bytes actually
-		// delivered so far (seeing only the first few chunks must already
-		// imply the long deadline the full count calls for).
+	// Pushes chunk idx (of count) at each [seconds, idx]; the last result.
+	function pushAt(count: number, steps: [number, number][]) {
 		vi.useFakeTimers();
 		try {
-			vi.setSystemTime(0);
 			const state = attachmentReassemblerInit();
-			const count = Math.floor(
-				ATTACHMENT_MAX_BYTES / MAX_ATTACHMENT_CHUNK_BYTES,
-			);
-			const first: AttachmentChunk = {
-				messageId: 1,
-				attachmentIdx: 0,
-				seq: 0,
-				idx: 0,
-				count,
-				mimeType: "image/png",
-				totalBytes: ATTACHMENT_MAX_BYTES,
-				data: new Uint8Array([1]),
-			};
-			expect(attachmentReassemblerPush(state, first)).toBeNull();
-
-			// 30s and 60s, both well under a max-size frame's deadline, must
-			// not have pruned it.
-			vi.setSystemTime(30_001);
-			expect(attachmentReassemblerPush(state, first)).toBeNull();
-			expect(state.pending.size).toBe(1);
-			vi.setSystemTime(60_001);
-			expect(attachmentReassemblerPush(state, first)).toBeNull();
-			expect(state.pending.size).toBe(1);
+			let last: Uint8Array | null = null;
+			for (const [s, idx] of steps) {
+				vi.setSystemTime(s * 1000);
+				last = attachmentReassemblerPush(state, {
+					messageId: 1,
+					attachmentIdx: 0,
+					seq: 0,
+					idx,
+					count,
+					mimeType: idx === 0 ? "image/png" : undefined,
+					data: bytes(idx),
+				});
+			}
+			return last;
 		} finally {
 			vi.useRealTimers();
 		}
+	}
+	const everySeconds = (step: number, n: number) =>
+		Array.from({ length: n }, (_, i): [number, number] => [i * step, i]);
+
+	it("30s count from the last new chunk, not from the first", () => {
+		// 20 chunks: 105 s in all, so only the 30 s rule can end these.
+		const withGap = (s: number) =>
+			everySeconds(0, 20).map(([, i]): [number, number] => [
+				Math.min(i, 2) * s,
+				i,
+			]);
+		expect(pushAt(20, withGap(29.9))).toHaveLength(20);
+		expect(pushAt(20, withGap(30))).toBeNull();
+	});
+
+	it("a repeated chunk does not count as progress", () => {
+		const steps: [number, number][] = [
+			[0, 0],
+			[20, 0],
+			[31, 1],
+		];
+		expect(pushAt(2, steps)).toBeNull();
+	});
+
+	it("1 MB at 7 kB/s completes; a trickle ends at 30s plus the declared size at 4 KiB/s", () => {
+		expect(pushAt(66, everySeconds(2.2, 66))).toHaveLength(66);
+		// 4 chunks of 15 KiB: 30 + 4 * 3.75 = 45 s.
+		const upTo = (s: number): [number, number][] => [
+			[0, 0],
+			[20, 1],
+			[40, 2],
+			[s, 3],
+		];
+		expect(pushAt(4, upTo(44.9))).toEqual(bytes(0, 1, 2, 3));
+		expect(pushAt(4, upTo(45))).toBeNull();
 	});
 });
 

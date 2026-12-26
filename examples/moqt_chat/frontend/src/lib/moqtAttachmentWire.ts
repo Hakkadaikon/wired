@@ -252,27 +252,21 @@ export function isTextPartPayload(bytes: Uint8Array): boolean {
 
 // Attachment reassembly: collects chunks by `messageId:attachmentIdx` key and
 // only emits once every idx in [0, count) has arrived for that key. A
-// pending frame older than its deadline (attachmentTimeoutMs, below) is
-// silently dropped (no log) the next time any chunk is pushed, and the key
-// starts a fresh cycle.
+// pending frame with no new chunk for ATTACHMENT_IDLE_MS, or older than
+// attachmentTimeoutMs, is silently dropped (no log) the next time any chunk
+// is pushed, and the key starts a fresh cycle.
 
-/** Fixed floor: covers connection setup/stalls regardless of size, and
- * matches this module's original flat 30s for a message-sized attachment. */
-const ATTACHMENT_TIMEOUT_FLOOR_MS = 30_000;
+const ATTACHMENT_IDLE_MS = 30_000;
 
-/** Assumed worst-case throughput the timeout budgets for, in bytes/ms.
- * 1 MiB/s: roughly 1/3 of the ~3.6 MiB/s a 50 MiB attachment measured end to
- * end on this machine (s20-attachment-1mb), so a real slow link still has
- * room before the deadline a size implies starts looking too tight. */
-const ATTACHMENT_MIN_BYTES_PER_MS = (1024 * 1024) / 1000;
+/** The slowest transfer still waited for, 4 KiB/s in bytes/ms: under the
+ * 6 to 9 kB/s an attachment gets beside camera and screen on a 600 kbps
+ * downlink. */
+const ATTACHMENT_MIN_BYTES_PER_MS = 4096 / 1000;
 
-/** How long a pending attachment of `totalBytes` may sit incomplete before
- * attachmentReassemblerPush drops it: the fixed floor plus the time a link
- * no faster than ATTACHMENT_MIN_BYTES_PER_MS would need for the whole
- * thing, so a bigger attachment gets a longer deadline instead of the one
- * flat timeout racing every size the same. */
+/** How long an attachment of `totalBytes` may take in all, so that a peer
+ * trickling chunks cannot hold its buffer forever. */
 function attachmentTimeoutMs(totalBytes: number): number {
-	return ATTACHMENT_TIMEOUT_FLOOR_MS + totalBytes / ATTACHMENT_MIN_BYTES_PER_MS;
+	return ATTACHMENT_IDLE_MS + totalBytes / ATTACHMENT_MIN_BYTES_PER_MS;
 }
 
 interface PendingAttachment {
@@ -280,7 +274,8 @@ interface PendingAttachment {
 	mimeType: string;
 	chunks: (Uint8Array | undefined)[];
 	received: number;
-	startedAt: number;
+	/** When the last new chunk came. */
+	progressAt: number;
 	deadlineMs: number;
 }
 
@@ -301,7 +296,9 @@ function pruneExpired(
 	now: number,
 ): void {
 	for (const [key, frame] of pending) {
-		if (now >= frame.deadlineMs) {
+		if (
+			now >= Math.min(frame.progressAt + ATTACHMENT_IDLE_MS, frame.deadlineMs)
+		) {
 			pending.delete(key);
 		}
 	}
@@ -338,18 +335,18 @@ function newPendingAttachment(
 		mimeType: chunk.idx === 0 ? (chunk.mimeType ?? "") : "",
 		chunks: new Array(chunk.count),
 		received: 0,
-		startedAt: now,
+		progressAt: now,
 		deadlineMs: now + attachmentTimeoutMs(sizeBound),
 	};
 }
 
 /** Feeds one chunk into the reassembler. Returns the reassembled attachment
  * bytes once `count` distinct chunks for the same messageId+attachmentIdx
- * key have all arrived, else null. A pending frame stale for more than its
- * size-scaled deadline (attachmentTimeoutMs) is dropped silently before
- * being fed further. A chunk that fails isTrustedChunk's guards is dropped
- * the same way (no log, matching this module's existing silent-drop
- * pattern). */
+ * key have all arrived, else null. A pending frame that stopped growing
+ * (ATTACHMENT_IDLE_MS) or outlived its size (attachmentTimeoutMs) is dropped
+ * silently before being fed further. A chunk that fails isTrustedChunk's
+ * guards is dropped the same way (no log, matching this module's existing
+ * silent-drop pattern). */
 export function attachmentReassemblerPush(
 	reassembler: AttachmentReassembler,
 	chunk: AttachmentChunk,
@@ -371,6 +368,7 @@ export function attachmentReassemblerPush(
 	if (chunk.idx < frame.count && frame.chunks[chunk.idx] === undefined) {
 		frame.chunks[chunk.idx] = chunk.data;
 		frame.received++;
+		frame.progressAt = now;
 	}
 	if (frame.received < frame.count) return null;
 

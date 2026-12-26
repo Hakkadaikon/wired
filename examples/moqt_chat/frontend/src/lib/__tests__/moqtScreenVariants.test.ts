@@ -340,12 +340,12 @@ describe("MoqtScreenClient variants: publishing", () => {
 		const [cam, old, newer] = opened.map((s) => must(s.sendOrder));
 		expect(newer).toBeGreaterThan(old);
 		expect(cam).toBeGreaterThan(newer);
-		// Down, the hub orders by the header's Publisher Priority.
+		// Down, camera and screen share the link: one Publisher Priority.
 		expect(
 			opened.map(
 				(s) => decodeSubgroupHeader(s.written[0]).header.publisherPriority,
 			),
-		).toEqual([64, 128, 128]);
+		).toEqual([128, 128, 128]);
 	});
 
 	it("a lo chunk is dropped when the lo variant is not published (extension off)", async () => {

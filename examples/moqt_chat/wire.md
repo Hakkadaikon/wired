@@ -240,9 +240,10 @@ FILL_PARAMETERS(0x23、9.19.15)は、Length を持たない Parameter の数と 
 | 項目 | 値 | 場所 |
 |---|---|---|
 | 1 ファイルの上限 | 50 MiB | `ATTACHMENT_MAX_BYTES`(`attachmentValidation.ts`) |
-| 組み立てのタイムアウト | 宣言されたサイズに比例する | `attachmentTimeoutMs`(`moqtAttachmentWire.ts`) |
+| 新しいチャンクを待つ時間 | 30 秒 | `ATTACHMENT_IDLE_MS`(`moqtAttachmentWire.ts`) |
+| 最初のチャンクから届き終わるまで | 30 秒 + 宣言されたサイズ ÷ 4 KiB/秒 | `attachmentTimeoutMs`(`moqtAttachmentWire.ts`) |
 
-50 MiB はこのアプリケーションの上限で、プロトコルの上限ではない。
+本文は、同じメッセージの添付ファイルのチャンクが届く間は待つ。本文にもチャンクにも 30 秒(`PENDING_MESSAGE_TIMEOUT_MS`、`moqtClient.ts`)動きがないと、メッセージを捨てる。期限は、次の本文かチャンクが届いたときに調べる。50 MiB はこのアプリケーションの上限で、プロトコルの上限ではない。
 
 ### 5.2 Nostr のイベント
 
@@ -306,23 +307,25 @@ presence と kind 1311 には、署名した人の参加者 ID を `["wired-part
 
 ### 5.4 送る順
 
-帯域が足りないとき、番号の小さいものから先に送る。番号は `moqtTransport.ts` の `TRACK_PRIORITY` で決める。
+帯域が足りないときに先に送る順は、`moqtTransport.ts` の `TRACK_PRIORITY` で決める。下りでは番号の小さいものから、上りでは行の順に送る。
 
-| 中身 | 番号 |
-|---|---|
-| チャットの本文、Nostr のイベント | 16 |
-| 音声のストリーム | 32 |
-| カメラ | 64 |
-| 画面共有(hi、lo) | 128 |
-| 添付ファイル | 192 |
+| 中身 | 番号(下り) | 上りの順 |
+|---|---|---|
+| チャットの本文、Nostr のイベント | 16 | 1 |
+| 音声のストリーム | 32 | 2 |
+| カメラ | 128 | 3 |
+| 画面共有(hi、lo) | 128 | 4 |
+| 添付ファイル | 192 | 5 |
+
+下りでは、カメラと画面共有が同じ番号で帯域を分け合う。カメラを先にすると、400 kbps の下りで画面共有が 12〜15 秒止まる(`s32-video-latency` の `down400`)。
 
 下りの順は、送信者が SUBGROUP_HEADER(Type 0x50)の Publisher Priority に書く番号で決まる(11.3.1)。SUBSCRIBE には SUBSCRIBER_PRIORITY を付けないので、購読の側はすべて既定の 128 になる。ハブは、番号の小さいストリームに送るバイト列がある間、大きいストリームを送らない(5.1.2)。
 
-カメラと画面共有が下りを使い切る間、添付ファイルは待つ。ハブは、添付ファイルのストリームに 10 秒(`WIRED_MOQTREL_STALL_MS`)続けて何も送れないと、そのストリームをリセットする。その受信者には、本文も含めてメッセージが表示されない。本文が届いてから添付ファイルが届き終わるまでに 30 秒(`PENDING_MESSAGE_TIMEOUT_MS`)以上かかるときも、表示されない。
+カメラと画面共有が下りを使い切る間、添付ファイルは待つ。ハブは、添付ファイルのストリームに 10 秒(`WIRED_MOQTREL_STALL_MS`)続けて何も送れないと、そのストリームをリセットする。その受信者には、本文も含めてメッセージが表示されない。届くのが遅くても、5.1 の期限の中でチャンクが届き続ければ表示される。
 
-途中で参加した人に送る fill は、中身によらず Publisher Priority が 128 になる。
+途中で参加した人に送る fill は、中身によらず Publisher Priority が 128 で、カメラと画面共有と同じになる。
 
-上りでは、ストリームを `createUnidirectionalStream({ sendOrder })` で開く。W3C の WebTransport は `sendOrder` の大きいストリームを先に送るので、番号の符号を反転した値を使う。カメラと画面共有では、新しい Group を先に送る。制御ストリーム、リクエスト、データグラムは既定の 0 のままで、どの中身よりも先になる。QMux のセッションでは `sendOrder` を渡さない。
+上りでは、ストリームを `createUnidirectionalStream({ sendOrder })` で開く。W3C の WebTransport は `sendOrder` の大きいストリームを先に送るので、上りの順の符号を反転した値を使う。カメラと画面共有では、新しい Group を先に送る。制御ストリーム、リクエスト、データグラムは既定の 0 のままで、どの中身よりも先になる。QMux のセッションでは `sendOrder` を渡さない。
 
 ## 6. Track 切り替え(実験的)
 

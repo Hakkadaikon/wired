@@ -6,6 +6,7 @@ import {
 	buildAttachmentSubgroupHeader,
 	decodeTextPartMessage,
 	encodeAttachmentChunkMessage,
+	encodeTextPartMessage,
 	MAX_ATTACHMENT_CHUNK_BYTES,
 	splitAttachmentIntoChunks,
 } from "../moqtAttachmentWire";
@@ -22,7 +23,11 @@ import {
 	NotConnectedError,
 	SendFailedError,
 } from "../sendErrors";
-import { FakeWebTransport, stubWebTransport } from "./fakeWebTransport";
+import {
+	FakeControlReplies,
+	FakeWebTransport,
+	stubWebTransport,
+} from "./fakeWebTransport";
 
 describe("MoqtChatClient.sendMessage progress and stream failure", () => {
 	afterEach(() => {
@@ -30,13 +35,13 @@ describe("MoqtChatClient.sendMessage progress and stream failure", () => {
 		vi.useRealTimers();
 	});
 
-	async function connectedFake() {
+	async function connectedFake(onMessage: () => void = () => {}) {
 		vi.useFakeTimers();
 		const fake = new FakeWebTransport();
 		stubWebTransport(() => fake);
 		const client = new MoqtChatClient("user1", "room1", {
 			onStatusChange: () => {},
-			onMessage: () => {},
+			onMessage,
 		});
 		const connected = client.connect("https://hub.example/", []);
 		fake.resolveReady();
@@ -387,5 +392,86 @@ describe("MoqtChatClient.sendMessage progress and stream failure", () => {
 		);
 		expect(failure).toBe(fake.failUniWriteError);
 		expect(fake.uniStreams).toHaveLength(2); // no attachment stream opened
+	});
+
+	// user2's message 7 (text, one 3-chunk attachment) on a slow link: its
+	// text, then a third of the attachment stream after each gap. Returns what
+	// onMessage got, with another message arriving 1 s before the end.
+	async function receiveSlowly(gapMs: number) {
+		const onMessage = vi.fn();
+		const { fake } = await connectedFake(onMessage);
+		const text = (messageId: number, attachments: number, s: string) => {
+			const body = encodeTextPartMessage(messageId, attachments, s);
+			return concatBytes([
+				buildAttachmentSubgroupHeader("chat", 1n, BigInt(messageId)),
+				encodeVarint(0n),
+				encodeVarint(BigInt(body.length)),
+				body,
+			]);
+		};
+		const streams = fake.incomingUnidirectionalStreams;
+		streams.push(text(7, 1, "slow"));
+		const wire = concatBytes([
+			buildAttachmentSubgroupHeader("attachment", 1n, 8n),
+			singleBufferObjects(7, 0, "image/png", fillData(CHUNK * 3)),
+		]);
+		const slow = new FakeControlReplies();
+		streams.pushStream(slow);
+		const third = Math.ceil(wire.length / 3); // cuts inside an Object
+		for (let at = 0; at < wire.length; at += third) {
+			slow.push(wire.slice(at, at + third));
+			await vi.advanceTimersByTimeAsync(gapMs);
+		}
+		streams.push(text(9, 0, "other"));
+		await vi.advanceTimersByTimeAsync(1000);
+		slow.end();
+		await vi.advanceTimersByTimeAsync(0);
+		return onMessage.mock.calls.map(([, s, atts]) => [s, atts[0]?.bytes]);
+	}
+
+	it("an attachment that keeps arriving is shown, however long after its text", async () => {
+		expect(await receiveSlowly(20_000)).toEqual([
+			["slow", fillData(CHUNK * 3)],
+			["other", undefined],
+		]);
+	});
+
+	it("an attachment that stops for 30s is dropped with its text", async () => {
+		expect(await receiveSlowly(31_000)).toEqual([["other", undefined]]);
+	});
+
+	it("a message whose attachment is still arriving survives other messages' sweeps", async () => {
+		const onMessage = vi.fn();
+		const { fake } = await connectedFake(onMessage);
+		const streams = fake.incomingUnidirectionalStreams;
+		const object = (body: Uint8Array) =>
+			concatBytes([encodeVarint(0n), encodeVarint(BigInt(body.length)), body]);
+		const textStream = (messageId: number, attachments: number) =>
+			concatBytes([
+				buildAttachmentSubgroupHeader("chat", 1n, BigInt(messageId)),
+				object(encodeTextPartMessage(messageId, attachments, `m${messageId}`)),
+			]);
+		const chunks = splitAttachmentIntoChunks(
+			7,
+			0,
+			"image/png",
+			fillData(CHUNK * 3),
+		).map((c) => object(encodeAttachmentChunkMessage(c)));
+		streams.push(textStream(7, 1));
+		const slow = new FakeControlReplies();
+		streams.pushStream(slow);
+		slow.push(buildAttachmentSubgroupHeader("attachment", 1n, 8n));
+		for (const [i, chunk] of chunks.entries()) {
+			slow.push(chunk);
+			await vi.advanceTimersByTimeAsync(14_000);
+			streams.push(textStream(20 + i, 0)); // sweeps
+			await vi.advanceTimersByTimeAsync(1000);
+		}
+		expect(onMessage.mock.calls.map(([, s]) => s)).toEqual([
+			"m20",
+			"m21",
+			"m7",
+			"m22",
+		]);
 	});
 });

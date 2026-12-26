@@ -394,17 +394,17 @@ describe("wssUrlFor", () => {
 });
 
 describe("track priorities", () => {
-	it("chat, then voice, then camera, then screen (or level with it), then attachments; each fits the header's byte", () => {
+	it("down: chat, then voice, then camera level with screen and a fill (128), then attachments; each fits the header's byte", () => {
 		const p = TRACK_PRIORITY;
 		expect(p.voice).toBeGreaterThan(p.chat);
 		expect(p.camera).toBeGreaterThan(p.voice);
-		expect(p.screen).toBeGreaterThanOrEqual(p.camera);
+		expect([p.camera, p.screen]).toEqual([128, 128]);
 		expect(p.attachment).toBeGreaterThan(p.screen);
 		expect(p.attachment).toBeLessThan(256);
 	});
 
 	// Both numbers must hold in a double and in the W3C API's long long.
-	it("sendOrder: lower priority numbers first, then the newer Group, all below the default 0", () => {
+	it("sendOrder: the table's rows in order (camera before screen), then the newer Group, all below the default 0", () => {
 		const kinds = Object.keys(TRACK_PRIORITY) as TrackKind[];
 		const at = (k: TrackKind, g: bigint) => sendOrderOf(k, g).sendOrder;
 		const lastGroup = 2n ** 44n - 1n;
@@ -413,10 +413,9 @@ describe("track priorities", () => {
 			expect(at(k, lastGroup)).toBeLessThan(0);
 			expect(Number.isSafeInteger(at(k, 0n))).toBe(true);
 			for (const next of kinds.slice(i + 1))
-				if (TRACK_PRIORITY[next] > TRACK_PRIORITY[k])
-					expect(at(k, 0n)).toBeGreaterThan(at(next, lastGroup));
+				expect(at(k, 0n)).toBeGreaterThan(at(next, lastGroup));
 		});
-		expect(at("attachment", 0n)).toBeLessThan(at("screen", 0n));
+		expect(kinds).toEqual(["chat", "voice", "camera", "screen", "attachment"]);
 	});
 });
 
