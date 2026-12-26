@@ -24599,6 +24599,49 @@ static void test_srvrun_dgring_middle_removal_keeps_call_order(void) {
   CHECK(e->buf[e->len - 1] == 2); /* A1 went first, A2 is next */
 }
 
+/* RFC 9002 7.8: ring DATAGRAMs held back, by the window or by the pacer,
+ * mean the window is in use although no stream has data: not application
+ * limited, also in a step whose stream pump is skipped for an overdue entry.
+ * With the ring empty it is limited again. */
+static void test_srvrun_dg_held_not_app_limited(void) {
+  struct lp_fix f;
+  wired_obuf    ob = {0};
+  u8            obuf[1024];
+  u8            pay[1000] = {0};
+  srvrun_cfg    cfg       = sr_wt_send_cfg();
+  srvrun_conn*  c;
+  ob                                     = (wired_obuf){obuf, sizeof obuf, 0};
+  c                                      = sr_wtsend_fixture(&f, &ob);
+  c->s.sdrv.peer_max_datagram_frame_size = 65535;
+  g_srvrun_env.datagram_first            = 0;
+  for (int i = 0; i < 4; i++) {
+    CHECK(wired_server_wt_send_datagram_to(
+        &c->wt, wired_span_of(pay, sizeof pay)));
+  }
+  c->cc.cwnd = srvrun_bytes_in_flight(c) + 2500; /* room for two */
+  (void)sr_mixed_step(&cfg, c, 2);
+  CHECK(g_srvrun_env.dgring_n == 2);
+  CHECK(!c->cc.app_limited);
+  c->cc.cwnd        = 1u << 20;
+  c->srtt_ms        = 100;
+  c->pace_tokens    = 1;
+  c->pace_refill_ms = 3;
+  (void)sr_mixed_step(&cfg, c, 3);
+  CHECK(g_srvrun_env.dgring_n == 2);
+  CHECK(!c->cc.app_limited);
+  c->cc.app_limited = 1;
+  c->pace_tokens    = 1;
+  c->pace_refill_ms = 500; /* overdue by now */
+  (void)sr_mixed_step(&cfg, c, 500);
+  CHECK(g_srvrun_env.dgring_n == 2);
+  CHECK(!c->cc.app_limited);
+  c->srtt_ms = 0; /* unpaced */
+  (void)sr_mixed_step(&cfg, c, 501);
+  CHECK(g_srvrun_env.dgring_n == 0);
+  (void)sr_mixed_step(&cfg, c, 502);
+  CHECK(c->cc.app_limited);
+}
+
 /* srvrun_dgring_overdue at now_ms on slot (stamps first-seen times). */
 static int sr_dgring_overdue_at(int slot, u64 now_ms) {
   srvrun_cfg      cfg = sr_wt_send_cfg();
@@ -34054,6 +34097,7 @@ void test_srvrun(void) {
   test_srvrun_dgring_stream_starved_datagram_leaves();
   test_srvrun_dgring_overdue_yields_at_low_rate();
   test_srvrun_dgring_middle_removal_keeps_call_order();
+  test_srvrun_dg_held_not_app_limited();
   test_srvrun_dgring_overdue_bound();
   test_srvrun_wt_datagram_ring_drains_200_queued();
   test_srvrun_wt_datagram_ring_waits_for_cwnd();

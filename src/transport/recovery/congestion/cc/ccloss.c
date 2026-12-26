@@ -12,9 +12,16 @@ void cc_on_persistent(cc* c) {
     return;
   }
   c->cwnd           = CC_MIN_WINDOW;
-  c->w_est          = CC_MIN_WINDOW; /* RFC 9438 4.3: restart from here */
+  c->w_max_seg      = 0; /* RFC 9438 4.8: a new curve after slow start */
   c->in_recovery    = 0;
   c->recovery_start = 0;
+}
+
+/* W_max - cwnd_epoch in thousandths of a segment; 0 when the minimum window
+ * is above W_max. */
+static u64 cc_epoch_gap(const cc* c) {
+  u64 w_max = c->w_max_seg * c->mss;
+  return w_max > c->w_est ? (w_max - c->w_est) * 1000 / c->mss : 0;
 }
 
 /* RFC 9438 4.6/4.7: remember W_max (fast convergence), re-anchor the cubic
@@ -22,11 +29,11 @@ void cc_on_persistent(cc* c) {
 static u64 loss_window_cubic(cc* c, u64 now) {
   u64 w_seg     = c->cwnd / c->mss;
   c->w_max_seg  = cubic_wmax_fastconv(w_seg, c->w_max_seg);
-  c->k_ms       = cubic_k_ms(c->w_max_seg);
   c->epoch_ms   = now;
   c->limited_ms = now; /* limited time before the loss is not this epoch's */
   c->cwnd_prior = c->cwnd;
   c->w_est      = u64_max(c->cwnd * 7 / 10, CC_MIN_WINDOW); /* cwnd_epoch */
+  c->k_ms       = cubic_k_ms(cc_epoch_gap(c));
   return c->w_est;
 }
 

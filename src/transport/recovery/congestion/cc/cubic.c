@@ -1,5 +1,7 @@
 #include "transport/recovery/congestion/cc/cubic.h"
 
+#include "common/bytes/util/num.h"
+
 /* Digit-by-digit integer cube root (Hacker's Delight 11-2 shape). */
 static u64 icbrt(u64 x) {
   u64 y = 0;
@@ -15,7 +17,7 @@ static u64 icbrt(u64 x) {
   return y;
 }
 
-u64 cubic_k_ms(u64 w_max_seg) { return icbrt(w_max_seg * 750000000u); }
+u64 cubic_k_ms(u64 gap_mseg) { return icbrt(gap_mseg * 2500000u); }
 
 /* |t - K| capped so the cube fits i64 (100s past K is far beyond any real
  * epoch between losses at these window sizes). */
@@ -46,4 +48,39 @@ u64 cubic_wmax_fastconv(u64 w_seg, u64 prev_wmax_seg) {
     return w_seg * 17 / 20;
   }
   return w_seg;
+}
+
+/* RFC 9438 4.3 Figure 4, in bytes: W_est += alpha * SMSS * acked / cwnd.
+ * alpha is 3 * (1 - beta) / (1 + beta) = 9/17 until W_est is back at the
+ * window the last loss cut (cwnd_prior), then 1 -- Reno's own increase. */
+static void cubic_west_grow(cc* c, u64 acked) {
+  u64 inc = c->mss * acked / c->cwnd;
+  c->w_est += (c->w_est >= c->cwnd_prior) ? inc : inc * 9 / 17;
+}
+
+/* RFC 9438 4.8 / 4.10: slow start ended with no loss to set the curve (after
+ * persistent congestion, or a HyStart++ exit): it starts at the present
+ * window, K = 0. */
+static void cubic_start(cc* c, u64 now) {
+  c->w_max_seg = c->cwnd / c->mss;
+  c->k_ms      = 0;
+  c->epoch_ms  = now;
+  c->w_est     = c->cwnd;
+}
+
+/* RFC 9438 4.1 / 4.3: lift cwnd onto the cubic curve at `now`, or onto
+ * W_est where the curve is below it (the Reno-friendly region: with a small
+ * window or a short RTT the curve alone takes seconds to regain a segment).
+ * cwnd is put on W(now) itself, so 4.2's look-ahead to W(now + RTT), which
+ * spreads the step over the next window of ACKs, would run one RTT early. */
+void cc_cubic_grow(cc* c, u64 acked, u64 now) {
+  u64 target;
+  if (!c->w_max_seg) {
+    cubic_start(c, now);
+  }
+  cubic_west_grow(c, acked);
+  target = cubic_w(now - c->epoch_ms, c->k_ms, c->w_max_seg) * c->mss;
+  /* 4.2: at most 1.5 cwnd per window of ACKs */
+  target  = u64_min(target, c->cwnd + acked / 2);
+  c->cwnd = u64_max(c->cwnd, u64_max(target, c->w_est));
 }

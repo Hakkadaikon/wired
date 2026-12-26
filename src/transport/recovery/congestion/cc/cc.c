@@ -41,42 +41,20 @@ static void maybe_exit_recovery(cc* c, u64 sent_time) {
   }
 }
 
-/* RFC 9438 4.3 Figure 4, in bytes: W_est += alpha * SMSS * acked / cwnd.
- * alpha is 3 * (1 - beta) / (1 + beta) = 9/17 until W_est is back at the
- * window the last loss cut (cwnd_prior), then 1 -- Reno's own increase. */
-static void cubic_west_grow(cc* c, u64 acked) {
-  u64 inc = c->mss * acked / c->cwnd;
-  c->w_est += (c->w_est >= c->cwnd_prior) ? inc : inc * 9 / 17;
-}
-
-/* RFC 9438 4.1 / 4.3: lift cwnd onto the cubic curve at `now`, or onto
- * W_est where the curve is below it (the Reno-friendly region: with a small
- * window or a short RTT the curve alone takes seconds to regain a segment).
- * Before the first loss (no epoch) CUBIC slow-starts like NewReno. */
-static void grow_cubic(cc* c, u64 acked, u64 now) {
-  u64 target;
-  if (!c->w_max_seg) {
-    grow(c, acked);
-    return;
-  }
-  cubic_west_grow(c, acked);
-  target = cubic_w(now - c->epoch_ms, c->k_ms, c->w_max_seg) * c->mss;
-  target = u64_min(target, c->cwnd + acked / 2); /* 4.2: 1.5 cwnd per window */
-  target = u64_max(target, c->w_est);
-  if (target > c->cwnd) {
-    c->cwnd = target;
-  }
-}
-
 /* BBR: acks only feed the samplers; cwnd moves in cc_bbr_tick. */
 static void feed_bbr(cc* c, u64 acked, u64 sent_time, u64 now) {
   bbr_on_rtt(&c->bbr, now - sent_time, now);
   c->round_bytes += acked;
 }
 
+/* RFC 9438 4.10: below ssthresh CUBIC slow-starts like NewReno. */
+static int cc_on_curve(const cc* c) {
+  return c->algo == CC_ALGO_CUBIC && c->cwnd >= c->ssthresh;
+}
+
 static void grow_algo(cc* c, u64 acked, u64 now) {
-  if (c->algo == CC_ALGO_CUBIC) {
-    grow_cubic(c, acked, now);
+  if (cc_on_curve(c)) {
+    cc_cubic_grow(c, acked, now);
     return;
   }
   grow(c, acked);

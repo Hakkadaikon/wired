@@ -1575,6 +1575,24 @@ static void test_srvrun_cc_limited_time_off_cubic_clock(void) {
   CHECK(c.cc.in_recovery == 0 && c.cc.cwnd <= w);
 }
 
+/* RFC 9000 9.4: a move to a new path while limited starts the controller
+ * afresh; none of the old path's limited time reaches the new one. */
+static void test_srvrun_cc_path_restart_while_limited(void) {
+  srvrun_cfg  cfg = srvrec_cfg();
+  srvrun_conn c   = {0};
+  pathsel_key k   = {0};
+  cc_init_algo(&c.cc, CC_ALGO_CUBIC);
+  cc_on_loss(&c.cc, 500, 1000);
+  cc_note_limited(&c.cc, 1, 1000);
+  k.peer.addr[0] = 1;
+  srvrun_path_cc_restart(&cfg, &c, &k);
+  CHECK(!c.cc.app_limited);
+  cc_note_limited(&c.cc, 0, 50000);
+  CHECK(c.cc.epoch_ms == 0);
+  cc_on_ack(&c.cc, 1200, 50000, 50100);
+  CHECK(c.cc.cwnd == CC_INIT_WINDOW + 1200);
+}
+
 /* Fill c's sent-packet record with SENTMETA_CAP entries no ACK covers and
  * nothing counts, so the packets sent next go unrecorded. */
 static void srvrec_record_full(srvrun_conn* c) {
@@ -1999,6 +2017,7 @@ void test_srvrun_rec(void) {
   test_srvrun_dg_blocked_by_cwnd();
   test_srvrun_cc_no_growth_app_limited();
   test_srvrun_cc_limited_time_off_cubic_clock();
+  test_srvrun_cc_path_restart_while_limited();
   test_srvrun_cc_paced_not_app_limited();
   test_srvrun_dg_priority_vs_stream();
   test_srvrun_dg_pending_by_urgency();

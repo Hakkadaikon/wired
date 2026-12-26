@@ -5,6 +5,7 @@ static u64  srvrun_pace_rate(const srvrun_conn* c);
 static u64  srvrun_pace_new_tokens(const srvrun_conn* c, u64 now_ms);
 static int  srvrun_hystart_paces(const srvrun_conn* c);
 static void srvrun_pace_refill_at(srvrun_conn* c, u64 now_ms);
+static int  srvrun_dg_must_wait(const srvrun_conn* c, usz len);
 
 /* Bytes per ms the pacer refills at: BBR paces at its own model's
  * pacing_gain% x btl_bw (falling back to the generic formula until the
@@ -52,17 +53,29 @@ void srvrun_pace_refill(const srvrun_step_ctx* ctx, srvrun_conn* c) {
   srvrun_pace_refill_at(c, ctx->now_ms);
 }
 
+/* c's window has no room for a DATAGRAM of len payload bytes, or its bucket
+ * holds less than the whole packet. */
+static int srvrun_dg_must_wait(const srvrun_conn* c, usz len) {
+  return srvrun_dg_cwnd_blocked(c, len) ||
+         (c->srtt_ms && c->pace_tokens < len + SRVRUN_DG_PKT_OVERHEAD);
+}
+
 /* RFC 9221 5.4 / RFC 9002 7.7: refills c's pacer to now_ms (side effect),
  * then 1 while a ring DATAGRAM of len payload bytes must wait -- c's window
  * has no room, or the bucket holds less than the whole packet (len plus
  * SRVRUN_DG_PKT_OVERHEAD; the charge is the sealed packet, so a payload-only
  * gate let small datagrams overspend the rate). Unlike the stream pump's > 0
  * gate there is no overdraft: one datagram per refill would run at a packet
- * per ms whatever the rate. Unpaced until the first RTT sample. */
+ * per ms whatever the rate. Unpaced until the first RTT sample. A held
+ * datagram means c is not application limited (RFC 9002 7.8), which the
+ * stream pump, run before the drain, cannot know. */
 int srvrun_dg_refill_held(srvrun_conn* c, usz len, u64 now_ms) {
   srvrun_pace_refill_at(c, now_ms);
-  return srvrun_dg_cwnd_blocked(c, len) ||
-         (c->srtt_ms && c->pace_tokens < len + SRVRUN_DG_PKT_OVERHEAD);
+  if (!srvrun_dg_must_wait(c, len)) {
+    return 0;
+  }
+  cc_note_limited(&c->cc, 0, now_ms);
+  return 1;
 }
 
 /* Spend bytes from the bucket (clamped at zero -- srvrun_pace_ok's > 0

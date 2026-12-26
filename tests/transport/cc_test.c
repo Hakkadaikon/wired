@@ -136,8 +136,8 @@ static void test_cc_bbr_no_estimate_yet(void) {
 
 /* CUBIC mode (RFC 9438): loss shrinks by beta_cubic 0.7 and re-anchors the
  * cubic epoch; acks lift cwnd onto the curve — back at W_max when K elapses
- * (W_max 10 segments -> K = cbrt(7.5e9) ms = 1957), convex past it. Slow
- * start before the first loss grows as usual. */
+ * (W_max 10 segments, cwnd_epoch 7 -> K = cbrt(7.5e9) ms = 1957), convex past
+ * it. Slow start before the first loss grows as usual. */
 static void test_cc_cubic_mode(void) {
   cc c;
   cc_init_algo(&c, CC_ALGO_CUBIC);
@@ -191,9 +191,6 @@ static void test_cc_cubic_reno_friendly_region(void) {
     cc_on_ack(&c, 1177, 2000, 2030);
     CHECK(c.cwnd == before + MAX_DATAGRAM * 1177 / before); /* alpha = 1 */
   }
-  /* RFC 9002 B.8: persistent congestion restarts W_est with the window */
-  cc_on_persistent(&c);
-  CHECK(c.cwnd == CC_MIN_WINDOW && c.w_est == CC_MIN_WINDOW);
 }
 
 /* RFC 9002 7.2 / 7.3.3: the window grows by the path's maximum datagram
@@ -397,6 +394,150 @@ static void test_cc_cubic_loss_while_limited(void) {
   CHECK(c.cwnd == CC_MIN_WINDOW && c.epoch_ms == 9020);
 }
 
+/* One 1200-byte ACK at `now` moves cwnd to `want`. */
+static void cct_ack_to(cc* c, u64 now, u64 want) {
+  cc_on_ack(c, 1200, now - 10, now);
+  CHECK(c->cwnd == want);
+}
+
+/* cct_cubic_lost, then persistent congestion and slow start by whole packets
+ * from 2400 past ssthresh (18480); the last ACK at 1500 ms. */
+static void cct_cubic_restarted(cc* c) {
+  cct_cubic_lost(c);
+  cc_on_persistent(c);
+  CHECK(c->cwnd == CC_MIN_WINDOW && c->ssthresh == 18480);
+  for (u64 w = 3600; w <= 19200; w += 1200) {
+    cct_ack_to(c, 1500, w);
+  }
+}
+
+/* RFC 9438 4.8: after persistent congestion CUBIC slow-starts to ssthresh and
+ * leaves the old curve behind. The first avoidance ACK starts a new one there:
+ * K = 0 and W_max = 16 segments, so 2 s later it is at 16 + 0.4 * 2^3 = 19.
+ * W_est starts from the same window. */
+static void test_cc_cubic_persistent_restarts_curve(void) {
+  cc c;
+  cct_cubic_restarted(&c);
+  cct_ack_to(&c, 5000, 19239); /* W_est: + (1200 * 1200 / 19200) * 9 / 17 */
+  cc_on_ack(&c, 12000, 6990, 7000);
+  CHECK(c.cwnd == 22800);
+}
+
+/* Persistent congestion again, first from a window of three packets, then
+ * from the minimum: ssthresh follows the smaller window (never below two
+ * packets) and the curve starts from there. */
+static void test_cc_cubic_persistent_twice(void) {
+  cc c;
+  cct_cubic_lost(&c);
+  cc_on_persistent(&c);
+  cct_ack_to(&c, 1500, 3600);
+  cc_on_loss(&c, 2000, 2100);
+  cc_on_persistent(&c);
+  CHECK(c.cwnd == CC_MIN_WINDOW && c.ssthresh == 2520);
+  cct_ack_to(&c, 2200, 3600);
+  cct_ack_to(&c, 2300, 4000); /* avoidance, back at cwnd_prior: alpha = 1 */
+  cct_cubic_lost(&c);
+  cc_on_persistent(&c);
+  cc_on_loss(&c, 2000, 2100);
+  cc_on_persistent(&c);
+  CHECK(c.cwnd == CC_MIN_WINDOW && c.ssthresh == CC_MIN_WINDOW);
+  cct_ack_to(&c, 2200, 3000);
+  cc_on_ack(&c, 6000, 4190, 4200);
+  CHECK(c.cwnd == 6000); /* 2 + 0.4 * 2^3 = 5 segments */
+}
+
+/* Limited time after persistent congestion: slow start holds the window, and
+ * in the avoidance that follows it stays off the new curve's clock. */
+static void test_cc_cubic_persistent_then_limited(void) {
+  cc c;
+  cct_cubic_lost(&c);
+  cc_on_persistent(&c);
+  cc_note_limited(&c, 1, 1100);
+  cct_ack_to(&c, 30000, CC_MIN_WINDOW);
+  cc_note_limited(&c, 0, 60000);
+  cct_ack_to(&c, 60050, 3600);
+  cct_cubic_restarted(&c);
+  cc_note_limited(&c, 0, 4000);
+  cct_ack_to(&c, 5000, 19239);
+  cc_note_limited(&c, 1, 6000);
+  cc_note_limited(&c, 0, 26000);
+  cc_on_ack(&c, 12000, 26990, 27000); /* 2 s used */
+  CHECK(c.cwnd == 22800);
+}
+
+/* RFC 9438 4.2 / 4.7: after fast convergence (W_max 100, loss at 22) W_max is
+ * 18 segments but cwnd_epoch still 0.7 * 22: K = cbrt((21600 - 18480) / 1200
+ * / 0.4) = 1.866 s, when the curve is back at 18 segments. */
+static void test_cc_cubic_k_after_fast_convergence(void) {
+  cc c;
+  cc_init_algo(&c, CC_ALGO_CUBIC);
+  c.cwnd      = 22 * MAX_DATAGRAM;
+  c.w_max_seg = 100;
+  cc_on_loss(&c, 500, 1000);
+  CHECK(c.w_max_seg == 18 && c.k_ms == 1866);
+  c.w_max_seg = 100;
+  c.cwnd      = 2 * MAX_DATAGRAM; /* W_max 1, cwnd_epoch 2 */
+  cc_on_loss(&c, 2000, 3000);
+  CHECK(c.w_max_seg == 1 && c.k_ms == 0);
+}
+
+/* Noted limited and not at one time stamp: no time passed, no clock moved. */
+static void test_cc_cubic_limited_and_back_at_once(void) {
+  cc c;
+  cct_cubic_lost(&c);
+  cc_note_limited(&c, 1, 2000);
+  cc_note_limited(&c, 0, 2000);
+  cc_note_limited(&c, 1, 3000);
+  cc_note_limited(&c, 0, 3000);
+  CHECK(c.epoch_ms == 1000 && !c.app_limited);
+}
+
+/* RTTs of 100 ms that `left` bytes sent at *t take; the window is limited for
+ * the rest of the 2 s to the next burst. */
+static int cct_burst(cc* c, u64* t, u64 left) {
+  int rtts = 0;
+  u64 end  = *t + 2000;
+  cc_note_limited(c, 0, *t);
+  while (left) {
+    u64 n = left < c->cwnd ? left : c->cwnd;
+    cc_note_limited(c, n < c->cwnd, *t);
+    *t += 100;
+    cc_on_ack(c, n, *t - 100, *t);
+    left -= n;
+    rtts++;
+  }
+  cc_note_limited(c, 1, *t);
+  *t = end;
+  return rtts;
+}
+
+/* 60 kB bursts every 2 s after 10 s of little use: the first takes four
+ * RTTs from the window the loss left, and the window still grows, so that
+ * the eighth takes three. */
+static void test_cc_cubic_grows_over_bursts(void) {
+  cc  c;
+  u64 t = 11000;
+  cct_cubic_lost(&c);
+  cc_note_limited(&c, 1, 1000);
+  CHECK(cct_burst(&c, &t, 60000) == 4);
+  for (int i = 0; i < 6; i++) {
+    (void)cct_burst(&c, &t, 60000);
+  }
+  CHECK(cct_burst(&c, &t, 60000) <= 3);
+  CHECK(c.cwnd > 22 * MAX_DATAGRAM);
+}
+
+/* RFC 9438 4.10: a slow start ended without a loss (HyStart++) enters
+ * avoidance the same way: 10 segments, 2 s later 13. */
+static void test_cc_cubic_curve_after_hystart_exit(void) {
+  cc c;
+  cc_init_algo(&c, CC_ALGO_CUBIC);
+  c.ssthresh = c.cwnd;
+  cct_ack_to(&c, 5000, CC_INIT_WINDOW + 120);
+  cc_on_ack(&c, 12000, 6990, 7000);
+  CHECK(c.cwnd == 13 * MAX_DATAGRAM);
+}
+
 /* A clock that steps back neither wraps the epoch nor lifts the window. */
 static void test_cc_cubic_limited_clock_steps_back(void) {
   cc c;
@@ -450,6 +591,13 @@ void test_cc(void) {
   test_cc_cubic_limited_periods_add_up();
   test_cc_cubic_loss_while_limited();
   test_cc_cubic_limited_clock_steps_back();
+  test_cc_cubic_persistent_restarts_curve();
+  test_cc_cubic_persistent_twice();
+  test_cc_cubic_persistent_then_limited();
+  test_cc_cubic_curve_after_hystart_exit();
+  test_cc_cubic_k_after_fast_convergence();
+  test_cc_cubic_limited_and_back_at_once();
+  test_cc_cubic_grows_over_bursts();
   test_cc_slow_start_limited_then_grows();
   test_cc_cubic_never_limited_unchanged();
   test_cc_loss_at_recovery_start_ignored();

@@ -25,9 +25,11 @@ typedef struct {
   int in_recovery;
   u64 recovery_start; /* time the current recovery period began */
   int algo;           /* CC_ALGO_* */
-  u64 w_max_seg;      /* CUBIC: window at the last loss, in segments */
-  u64 k_ms;           /* CUBIC: plateau offset for the current epoch */
-  u64 epoch_ms;       /* CUBIC: when the current epoch (loss) began */
+  /** CUBIC: window at the last loss, or where the last slow start ended, in
+   * segments; 0 while there is no curve. */
+  u64 w_max_seg;
+  u64 k_ms;     /* CUBIC: plateau offset for the current epoch */
+  u64 epoch_ms; /* CUBIC: when the curve began, plus the limited time */
   /** CUBIC, RFC 9438 4.3: W_est in bytes -- what an AIMD (Reno-like) sender
    * would have reached since the last loss. cwnd is never left below it. */
   u64 w_est;
@@ -63,8 +65,9 @@ void cc_note_limited(cc* c, int limited, u64 now);
 
 /* On ACK of `acked` bytes for a packet sent at time `sent_time`, observed at
  * `now`. Grows the window unless we are in recovery or app_limited; an ack of a
- * post-recovery packet exits recovery. CUBIC lifts cwnd onto the cubic curve
- * evaluated at `now` once a loss has anchored an epoch. */
+ * post-recovery packet exits recovery. CUBIC grows by
+ * acked bytes below ssthresh (RFC 9438 4.10), then lifts cwnd onto its curve
+ * at `now`, by at most half the acked bytes (4.2). */
 void cc_on_ack(cc* c, u64 acked, u64 sent_time, u64 now);
 
 /* On detected loss of a packet sent at `sent_time`: enter recovery and halve
