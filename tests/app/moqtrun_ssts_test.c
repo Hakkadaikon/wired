@@ -1598,6 +1598,22 @@ static void test_moqtrun_ssts_inactive_set_forgets_its_backlog(void) {
   CHECK(mtss_b()->bp.tier == 1);
 }
 
+/* B unsubscribes from hi and the next Group on lo comes before a tick: the
+ * set notices only while deciding that Group, one member short of Activate
+ * 2. It paces no more, so it observes nothing. */
+static void test_moqtrun_ssts_pacer_lost_in_its_own_decision(void) {
+  mtss_room();
+  mtss_push(2, 5, 1, 1);
+  mtss_tier(1);
+  mtss_tick(1000);
+  mtss_b()->timeouts = 1;
+  wired_moqt_on_stream_reset(&mtst_hub, SESS_B, MTSS_SID_HI, 0, 0);
+  mtss_push(2, 6, 1, 1);
+  CHECK(mtss_set7()->n == 1);
+  CHECK(mtss_b()->timeouts == 1);
+  CHECK(mtss_b()->bp.tier == 1);
+}
+
 /* The wait belongs to one share: it ends with the pacing set. */
 static void test_moqtrun_ssts_pacer_loss_forgets_the_wait(void) {
   mtss_room();
@@ -1753,6 +1769,7 @@ void test_moqtrun_ssts(void) {
   test_moqtrun_ssts_refused_reset_is_retried();
   test_moqtrun_ssts_two_backlogs_count_once();
   test_moqtrun_ssts_inactive_set_forgets_its_backlog();
+  test_moqtrun_ssts_pacer_lost_in_its_own_decision();
   test_moqtrun_ssts_pacer_loss_forgets_the_wait();
   test_moqtrun_ssts_pacer_loss_disarms();
   test_moqtrun_ssts_resubscribe_other_set();

@@ -90,13 +90,17 @@ static u64 moqtss_view_pick(const moqtss_view* v, usz k) {
 
 /* Decides group g for set slot k now (one algorithm run, joint over the
  * session's sets of k's algorithm) and records it: final for (k, g).
- * Backpressure observes only when pace is set. */
+ * Backpressure observes only when pace is set and k still paces after the
+ * prune: a member that just left may have ended that, and then the session
+ * has no pacing set to look at. */
 u64 moqtss_decide_as(wired_moqt_hub* hub, usz sidx, usz k, u64 g, int pace) {
   moqtss_sess* ss = &hub->peers[sidx].ssts;
   moqtss_view  v;
   moqtss_prune(hub, sidx);
   moqtss_view_of(hub, sidx, ss->sets[k].algorithm_id, &v);
-  moqtss_view_run(hub, sidx, ss->sets[k].algorithm_id, &v, pace);
+  moqtss_view_run(
+      hub, sidx, ss->sets[k].algorithm_id, &v,
+      pace && moqtss_paces(&ss->sets[k]));
   u64 pick = moqtss_view_pick(&v, k);
   moqtss_ring_record(&ss->sets[k], g, pick);
   return pick;
