@@ -67,7 +67,7 @@ typedef struct {
 } chatpend;
 
 /* The gate around one hub's rooms: pending sessions, the NIP-98 replay
- * cache and parse scratch, and the per-tick verify budget. The gate reads
+ * cache and parse scratch, and the timed verify budget. The gate reads
  * the domain's clock (rooms.now_ms / now_s), never its own. rooms is the
  * first member, so &g->rooms would work as a hook ctx by accident: the
  * hooks (chatadmit_session, chatauth_authorize_*, chattap_tap) take the
@@ -81,14 +81,16 @@ typedef struct {
   u8             buf[2 * CHATGATE_TOKEN_MAX];   /* nip98_check's decode */
   u8             pubhex[CHATROOM_HOST_LEN + 1]; /* ev's pubkey, hex */
   const char*    public_url;   /* scheme://authority the CONNECT went to */
-  u32            verifies;     /* this tick */
+  u32            verifies;     /* since refill_ms */
+  u64            refill_ms;    /* the verify budgets' last refill */
   u64            lobby_opened; /* lobby sessions accepted */
 } chatgate;
 
 /* --- gate/chatgate.c --- */
 void chatgate_init(chatgate* g);
 /* chatroom_tick (due rooms end, then time moves), then pending-session
- * expiry, then the verify budget resets. */
+ * expiry, on every call; then the verify budgets (admission's and each
+ * room's taps) refill, at most once per 25 ms of now_ms. */
 void chatgate_tick(chatgate* g, u64 now_ms, u64 now_s);
 
 /* --- gate/chatpend.c --- */

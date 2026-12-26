@@ -1,5 +1,5 @@
 /* moqt_chat's gate: the NIP-98 token at SETUP (gate/chatgate.h). A token is
- * checked first (cheap checks, then BIP-340 within the per-tick cap), the room
+ * checked first (cheap checks, then BIP-340 within the gate's cap), the room
  * rules decide, and only an admitted token is recorded in the replay cache: a
  * refused one spends nothing. The token itself is never logged or kept. */
 
@@ -25,7 +25,7 @@ static const chatroom_reason chatadmit_by_replay[] = {
     [NIP98_REPLAY_SEEN] = CHATROOM_R_UNAUTHORIZED,
     [NIP98_REPLAY_FULL] = CHATROOM_R_BUSY};
 
-/* The id and BIP-340 check, the only step that spends the tick's budget
+/* The id and BIP-340 check, the only step that spends the verify budget
  * (the cheap checks of nip98_precheck run first). */
 static chatroom_reason chatadmit_signed(chatgate* g) {
   if (!chatgate_spend_verify(g)) {

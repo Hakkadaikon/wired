@@ -395,8 +395,41 @@ static void test_chatroom_verify_cap(void) {
   /* the cheap checks run before the budget: a wrong u is unauthorized */
   CHECK(chr_admit(CHR_S(1), chrfx_path_a2, chrfx_c1a) == CHATROOM_UNAUTHORIZED);
   CHECK(wired_cstr_eq(chr_close_why, "unauthorized"));
-  chatgate_tick(&chr_t, 1001, CHR_T);
+  chatgate_tick(&chr_t, 1024, CHR_T);
+  CHECK(chr_admit(CHR_S(1), chrfx_path_a1, chrfx_c1a) == CHATROOM_UNAUTHORIZED);
+  CHECK(wired_cstr_eq(chr_close_why, "server-busy"));
+  chatgate_tick(&chr_t, 1025, CHR_T); /* the refused token was not spent */
   CHECK(chr_admit(CHR_S(1), chrfx_path_a1, chrfx_c1a) == 0);
+}
+
+/* Ticks the gate at every ms of [from, to), asking for two verifications
+ * after each tick; how many were allowed. */
+static u32 chr_spend_ms(u64 from, u64 to) {
+  u32 n = 0;
+  for (u64 ms = from; ms < to; ms++) {
+    chatgate_tick(&chr_t, ms, CHR_T);
+    n += (u32)chatgate_spend_verify(&chr_t);
+    n += (u32)chatgate_spend_verify(&chr_t);
+  }
+  return n;
+}
+
+/* The allowance is per 25 ms of the clock, however often the loop turns. */
+static void test_chatgate_verify_per_period(void) {
+  chr_init(); /* ticks at 1000 */
+  CHECK(chr_spend_ms(1000, 1025) == 8);
+  CHECK(chr_spend_ms(1025, 1050) == 8);
+  chatgate_tick(&chr_t, 1049, CHR_T); /* the clock stands still */
+  CHECK(!chatgate_spend_verify(&chr_t));
+  CHECK(chr_spend_ms(900000, 900025) == 8); /* one far jump, one refill */
+  CHECK(chr_spend_ms(5, 30) == 8);          /* a clock set back never blocks */
+}
+
+/* The first tick may be at any time, 0 included. */
+static void test_chatgate_verify_from_zero(void) {
+  chatgate_init(&chr_t);
+  CHECK(chr_spend_ms(0, 25) == 8);
+  CHECK(chr_spend_ms(25, 50) == 8);
 }
 
 static void test_chatroom_token_codes(void) {
@@ -413,16 +446,57 @@ static void test_chatroom_token_codes(void) {
   CHECK(wired_cstr_eq(chr_close_why, "no-such-room"));
 }
 
-/* The host's ended with a broken signature, tapped from s1; 1. */
-static int chr_tap_badsig(void) {
+/* ev, published by s on its 30313 Track. */
+static void chr_tap(wired_wt_session* s, const char* ev) {
+  chattap_tap(
+      &chr_t, s, wired_span_cstr("x"), wired_span_cstr("user1/nostr-30313"),
+      wired_span_cstr(ev));
+}
+
+/* The host's ended with a broken signature, tapped from s; 1. */
+static int chr_tap_badsig(wired_wt_session* s) {
   static char bad[sizeof chrfx_end1];
   usz         i = sizeof bad - 5; /* a hex digit of "sig" */
   bytes_memcpy(bad, chrfx_end1, sizeof bad);
   bad[i] = bad[i] == '0' ? '1' : '0';
-  chattap_tap(
-      &chr_t, CHR_S(1), wired_span_cstr("x"),
-      wired_span_cstr("user1/nostr-30313"), wired_span_cstr(bad));
+  chr_tap(s, bad);
   return 1;
+}
+
+/* Only the host's own seat is read: what a guest or another key's member
+ * publishes checks nothing, and the host's ended still ends the room. */
+static void test_chatroom_tap_host_seat_only(void) {
+  chr_live_a();
+  chr_enter(CHR_S(2), chr_join(CHR_RA, chrfx_pk1, 0));
+  chr_enter(CHR_S(3), chr_join(CHR_RA, chrfx_pk1, chrfx_pk3));
+  CHECK(chr_t.rooms.room[0].n == 3);
+  for (usz i = 2; i <= 3; i++) {
+    chr_tap_badsig(CHR_S(i));
+    chr_tap(CHR_S(i), chrfx_end1);
+    CHECK(chr_t.rooms.room[0].taps == 0 && chr_state(0) == CHATROOM_LIVE);
+  }
+  chr_tap(CHR_S(1), chrfx_end1);
+  CHECK(chr_state(0) == CHATROOM_FREE);
+}
+
+/* A host that left and joined again logged in is the host. */
+static void test_chatroom_tap_host_rejoined(void) {
+  chr_live_a();
+  chr_enter(CHR_S(2), chr_join(CHR_RA, chrfx_pk1, 0));
+  chatroom_detach(&chr_t.rooms, CHR_S(1));
+  chr_enter(CHR_S(3), chr_join(CHR_RA, chrfx_pk1, chrfx_pk1));
+  chr_tap(CHR_S(3), chrfx_end1);
+  CHECK(chr_state(0) == CHATROOM_FREE);
+}
+
+/* The host's live and its ended both count within one period. */
+static void test_chatroom_tap_live_then_ended(void) {
+  chr_live_a();
+  chr_tap(CHR_S(1), chrfx_live1);
+  CHECK(chr_t.rooms.room[0].open_at == CHR_T + 10);
+  CHECK(chr_t.rooms.room[0].taps == 1 && chr_state(0) == CHATROOM_LIVE);
+  chr_tap(CHR_S(1), chrfx_end1);
+  CHECK(chr_state(0) == CHATROOM_FREE);
 }
 
 static void test_chatroom_tap_host_end(void) {
@@ -444,8 +518,7 @@ static void test_chatroom_tap_host_end(void) {
       &chr_t, CHR_S(1), ns, wired_span_cstr("user1/nostr-30313"),
       wired_span_cstr(chrfx_end1b)); /* the host's space for room B */
   CHECK(chr_state(0) == CHATROOM_LIVE);
-  CHECK(chr_tap_badsig() && chr_state(0) == CHATROOM_LIVE);
-  chatgate_tick(&chr_t, 1001, CHR_T);
+  CHECK(chr_tap_badsig(CHR_S(1)) && chr_state(0) == CHATROOM_LIVE);
   chattap_tap(
       &chr_t, CHR_S(1), ns, wired_span_cstr("user1/nostr-30313"),
       wired_span_cstr(chrfx_end1));
@@ -517,16 +590,36 @@ static void test_chatroom_path_bounds(void) {
       "server-busy"));
 }
 
-/* The tap has its own budget, one per room and tick: spent by
- * a forged host event, it blocks that room's taps only; a valid token is
- * still admitted. */
+/* Each room's tap allowance refills with the gate's, once per 25 ms; a
+ * slot freed and taken again within the period starts at 0. */
+static void test_chatroom_tap_per_period(void) {
+  chr_live_a(); /* ticks at 1000 */
+  chr_t.rooms.room[1].taps = 2;
+  chr_tap_badsig(CHR_S(1));
+  for (u64 ms = 1001; ms < 1025; ms++) {
+    chatgate_tick(&chr_t, ms, CHR_T);
+    chr_tap_badsig(CHR_S(1));
+    CHECK(chr_t.rooms.room[0].taps == 2 && chr_t.rooms.room[1].taps == 2);
+  }
+  chr_tap(CHR_S(1), chrfx_end1);
+  CHECK(chr_state(0) == CHATROOM_LIVE);
+  chatgate_tick(&chr_t, 1025, CHR_T);
+  CHECK(chr_t.rooms.room[0].taps == 0 && chr_t.rooms.room[1].taps == 0);
+  chr_tap_badsig(CHR_S(1));
+  chatroom_end(&chr_t.rooms, &chr_t.rooms.room[0], CHATROOM_END_HOST);
+  chr_enter(CHR_S(2), chr_create(CHR_RB, chrfx_pk2, "bob@d2.example", 0));
+  CHECK(chr_state(0) == CHATROOM_VERIFYING);
+  CHECK(chr_t.rooms.room[0].taps == 0);
+}
+
+/* The tap has its own budget, two per room and period: once spent, that
+ * room's taps wait for the refill, and a valid token is still admitted. */
 static void test_chatroom_tap_budget_apart(void) {
   chr_live_a();
-  chr_tap_badsig();
-  CHECK(chr_t.rooms.room[0].taps == 1 && chr_t.verifies == 0);
-  chattap_tap(
-      &chr_t, CHR_S(1), wired_span_cstr("x"),
-      wired_span_cstr("user1/nostr-30313"), wired_span_cstr(chrfx_end1));
+  chr_tap_badsig(CHR_S(1));
+  chr_tap_badsig(CHR_S(1));
+  CHECK(chr_t.rooms.room[0].taps == 2 && chr_t.verifies == 0);
+  chr_tap(CHR_S(1), chrfx_end1);
   CHECK(chr_state(0) == CHATROOM_LIVE);
   CHECK(chr_admit(CHR_S(2), chrfx_path_a1, chrfx_j3a) == 0);
   CHECK(chr_t.rooms.room[0].n == 2);
@@ -1090,6 +1183,12 @@ void test_chatgate(void) {
   test_chatraw();
   test_chatroom_path_bounds();
   test_chatroom_tap_budget_apart();
+  test_chatroom_tap_per_period();
+  test_chatroom_tap_host_seat_only();
+  test_chatroom_tap_host_rejoined();
+  test_chatroom_tap_live_then_ended();
+  test_chatgate_verify_per_period();
+  test_chatgate_verify_from_zero();
   test_chatroom_auth_room_token_join();
   test_chatroom_invalid_token_spends_nothing();
   test_chatroom_refused_token_not_spent();

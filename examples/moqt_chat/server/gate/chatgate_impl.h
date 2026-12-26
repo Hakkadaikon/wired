@@ -42,7 +42,7 @@ u32 chatadmit_raw(
     wired_span*                 reason);
 
 /* --- gate/chatgate.c --- */
-/* 1 and counted when one more BIP-340 verification fits in this tick. */
+/* 1 and counted when one more BIP-340 verification fits in the budget. */
 int chatgate_spend_verify(chatgate* g);
 
 /* --- gate/chatlobby.c --- */

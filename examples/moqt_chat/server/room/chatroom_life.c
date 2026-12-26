@@ -53,7 +53,6 @@ void chatroom_tick(chatroom_table* t, u64 now_ms, u64 now_s) {
   t->clock_ms = now_ms;
   for (usz i = 0; i < WIRED_MOQT_CHAT_MAX_ROOMS; i++) {
     chatroom_end_why why = chatroom_due(t, &t->room[i], now_ms);
-    t->room[i].taps      = 0;
     if (why) {
       chatroom_end(t, &t->room[i], why);
     }

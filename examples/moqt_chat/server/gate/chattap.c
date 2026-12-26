@@ -1,15 +1,22 @@
 /* moqt_chat's gate: the Object tap that sees the host's 30313
- * (gate/chatgate.h). Its BIP-340 budget is per room and tick
- * (CHATTAP_VERIFY_CAP), apart from admission's: a member spamming
- * fake 30313s stalls only its own room's host-end, never another room or
- * the NIP-98 checks. */
+ * (gate/chatgate.h). Only sessions that joined with the room host's key
+ * are read. Its BIP-340 budget is per room and 25 ms (CHATTAP_VERIFY_CAP),
+ * apart from other rooms' and admission's. */
 
 #include "moqt_chat/server/gate/chatgate.h"
 
 #define CHATTAP_MEETING_KIND 30313
-/* BIP-340 verifications of tapped 30313s per room and tick, apart from
- * admission's CHATGATE_VERIFY_CAP. */
-#define CHATTAP_VERIFY_CAP 1
+/* BIP-340 verifications of tapped 30313s per room between two refills
+ * (chatgate_tick): the host's "live" update and its "ended" both fit. */
+#define CHATTAP_VERIFY_CAP 2
+
+/* m (0 for a session in no room) joined r with the host's key. */
+static int chattap_host_seat(const chatroom_member* m, const chatroom* r) {
+  return m && m->has_pk &&
+         bytes_span_eq(
+             wired_span_of(m->pk, CHATROOM_HOST_LEN),
+             wired_span_of(r->host, CHATROOM_HOST_LEN));
+}
 
 static int chattap_meeting_track(wired_span name) {
   static const char sfx[] = "/nostr-30313";
@@ -71,7 +78,7 @@ static int chattap_meeting_news(
 
 static int chattap_tapped(
     chatgate* g, chatroom* r, wired_span name, wired_span payload, int* ended) {
-  return r && chattap_meeting_track(name) &&
+  return chattap_meeting_track(name) &&
          chattap_meeting_news(g, r, payload, ended);
 }
 
@@ -82,12 +89,12 @@ void chattap_tap(
     wired_span        ns,
     wired_span        name,
     wired_span        payload) {
-  chatgate* g     = (chatgate*)ctx;
-  chatroom* r     = 0;
-  int       ended = 0;
+  chatgate*        g     = (chatgate*)ctx;
+  chatroom*        r     = 0;
+  int              ended = 0;
+  chatroom_member* m     = chatroom_member_of(&g->rooms, s, &r);
   (void)ns;
-  chatroom_member_of(&g->rooms, s, &r);
-  if (chattap_tapped(g, r, name, payload, &ended)) {
+  if (chattap_host_seat(m, r) && chattap_tapped(g, r, name, payload, &ended)) {
     chatroom_host(&g->rooms, r, ended, g->ev.created_at);
   }
 }

@@ -116,9 +116,9 @@ typedef struct {
    * session of a key already seated (a transport switch or crash-rejoin
    * overlap), not counted as people -- see chatroom_people. */
   u8 state, auth, n, dup;
-  /* The tap's per-room verify budget this tick: it stays in the domain
-   * because chatroom_tick zeroes it (and a freed slot is memset), so a
-   * slot reused within one tick starts at 0. */
+  /* The tap's verifications since the gate's last refill (gate/chatgate.c):
+   * per room, and a freed slot is memset, so a slot reused before the next
+   * refill starts at 0. */
   u8              taps;
   u8              id[CHATROOM_ID_LEN];
   u8              host[CHATROOM_HOST_LEN];
@@ -225,8 +225,9 @@ void chatroom_event(
 
 /* --- room/chatroom_life.c --- */
 /* Ends every room due at now (before time moves on to now), then advances
- * now_ms / now_s. Pending-session expiry and the verify budget are the
- * gate's (chatgate_tick runs them right after this). */
+ * now_ms / now_s. Pending-session expiry and the verify budgets are the
+ * gate's: chatgate_tick runs the expiry right after this and refills the
+ * budgets at most once per 25 ms. */
 void chatroom_tick(chatroom_table* t, u64 now_ms, u64 now_s);
 /* 1 while room slot is still verifying instance nonce. */
 int  chatroom_awaits(const chatroom_table* t, usz slot, u64 nonce);
