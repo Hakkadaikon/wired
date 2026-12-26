@@ -217,10 +217,17 @@ FILL_PARAMETERS(0x23、9.19.15)は、Length を持たない Parameter の数と 
 |---|---|---|
 | チャットのメッセージ | 1 つの Group に 1 つの Object | 確実に中継する |
 | 添付ファイル | 1 つの Group に、15 KiB(`MAX_ATTACHMENT_CHUNK_BYTES`)ずつの Object | 確実に中継する |
-| 音声 | Opus の 1 フレームを 1 つの OBJECT_DATAGRAM。データグラムに入らないフレームはストリーム | 送れないときは捨てる |
+| 音声 | Opus の 1 フレームを 1 つの OBJECT_DATAGRAM。直前のフレームの写しを Object Property 0x79 に付ける。データグラムに入らないフレームはストリーム | 送れないときは捨てる |
 | 画面共有、カメラ | VP8 のフレーム。キーフレームで新しい Group | 送れないときは捨てる |
 
 ハブは SUBGROUP のバイト列をそのまま購読者全員に送る(`moqtrun.c` の `moqtrun_relay_object`)。ハブが 1 つの Object に持つのは 16384 バイト(`WIRED_MOQTRUN_RELAY_FRAG_MAX`)までである。
+
+音声の Object Property 0x79 の値は、Object ID が 1 つ前のフレームの Opus のバイト列である(`moqtVoiceWire.ts` の `encodePreviousOpus`)。型はアプリケーション用の範囲 0x78〜0x7F から選んだ。受け取る側は、1 つ前のフレームが届いていないときだけこの写しを使う。続けて 2 つ以上のデータグラムを失うと、戻せるのは最後のフレームだけである。送る側は次のときに写しを付けない(`moqtVoiceClient.ts` の `#copyFor`)。
+
+- 最初のフレーム、または 1 つ前のフレームをデータグラムで送っていないとき
+- 1 つ前のフレームを送ってから 40 ms を超えたとき(消音のあとなど)
+- 写しを付けると `maxDatagramSize` を超えるとき
+- QMux over WebSocket で送るとき
 
 チャットのメッセージ(鍵なしのゲストのもの、と添付付きのもの)は、本文の部分(text part)の Object で送る(`moqtAttachmentWire.ts` の `encodeTextPartMessage`)。形は `0xFE`(1 バイト)、messageId(u32 BE)、添付の数(u8)、本文の長さ(u16 BE)、本文の UTF-8 である。messageId は送る側のクライアントごとに乱数から始めて 1 ずつ増やし、添付の Object も同じ messageId を持つ。受け取る側は `<送信者 ID>:<messageId>` をメッセージのキーにして、同じキーの 2 つ目を捨てる(`moqtChatStore` の `addMessage`)。トランスポートを切り替えたクライアントは、直近 5 秒に送った添付なしのメッセージを、新しいセッションで同じ messageId のままもう一度送る([フロントエンド](frontend.md))。本文の部分を使わない古いクライアントの、印のない UTF-8 の本文もそのまま表示する。キーがないので重複は捨てない。ハブはチャットのペイロードを読まずに中継する。
 

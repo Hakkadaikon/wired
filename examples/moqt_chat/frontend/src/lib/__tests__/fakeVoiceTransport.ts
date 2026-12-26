@@ -8,9 +8,7 @@
 import { vi } from "vitest";
 import type { MoqtChatClient } from "../moqtClient";
 
-export function fakeWebTransport(
-	opts: { maxDatagramSize?: number; onDatagramWrite?: () => void } = {},
-) {
+export function fakeWebTransport(opts: { maxDatagramSize?: number } = {}) {
 	const writes: Uint8Array[] = [];
 	const datagramWrites: Uint8Array[] = [];
 	let closed = false;
@@ -34,7 +32,6 @@ export function fakeWebTransport(
 						getWriter: () => ({
 							write: async (chunk: Uint8Array) => {
 								datagramWrites.push(chunk);
-								opts.onDatagramWrite?.();
 							},
 						}),
 					},

@@ -14,6 +14,7 @@ const trace = ({
 	skippedCount = 0,
 	playCount = 100,
 	plcCount = 0,
+	restoredCount,
 }) => ({
 	user1: {
 		perSender: {
@@ -22,6 +23,7 @@ const trace = ({
 				interArrivalMs: { p50: 20, p95: 25, p99 },
 				sendBytesMean,
 				plcCount,
+				restoredCount,
 			},
 		},
 		playheadLag: {
@@ -131,6 +133,18 @@ test("plcCount below minPlcCount fails when overridden; default minPlcCount (0) 
 		}),
 		[],
 	);
+});
+
+test("restoredCount below minRestoredCount fails when overridden; the default (0) never fails", () => {
+	assert.deepEqual(evaluateVoiceGates(trace({})), []);
+	const g = { minRestoredCount: 1 };
+	// A page that restores nothing reports 0, one that cannot reports none.
+	for (const restoredCount of [0, undefined]) {
+		const fails = evaluateVoiceGates(trace({ restoredCount }), g);
+		assert.equal(fails.length, 1);
+		assert.match(fails[0], /restored/);
+	}
+	assert.deepEqual(evaluateVoiceGates(trace({ restoredCount: 1 }), g), []);
 });
 
 test("maxPlcCount Infinity never fails", () => {

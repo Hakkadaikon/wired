@@ -56,27 +56,38 @@ function voiceLossBound(lossRate) {
 	return expected + 4 * Math.sqrt((expected * (1 - expected)) / PAIR_FRAMES);
 }
 
-export async function run({ pageUrl, server, arg, log }) {
-	const lossRate = Number(arg("loss-rate", "0.01"));
-	const seed = Number(arg("impair-seed", "1"));
-	// One-way delay per leg, so a leg's RTT is twice this.
-	const jitterBaseMs = Number(arg("delay-ms", "0"));
-	const messagesPerClient = Number(arg("messages", "15"));
-	const gateOverrides = {
+function lossGates(lossRate, maxInterArrivalP99Ms) {
+	return {
 		// Voice rides datagrams over two lossy hops (publisher->hub,
 		// hub->subscriber), so the expected end-to-end loss is 1-(1-p)^2
 		// (1% -> 1.99%, 5% -> 9.75%). The gate sits 4 sigma of the per-pair
 		// binomial sampling error above that (PAIR_FRAMES deliveries per pair:
 		// 0.42pt at 1% loss, so 3.67%). 12 pairs are judged per run, and the old
 		// 2.65-sigma bound (3.09%) failed about one run in three on sampling
-		// noise alone (3.09-3.30% seen with chat fully delivered). This gate
-		// measures wire loss (seq gaps), not audible gaps: PLC repeats the last
-		// frame for up to 2 consecutive lost frames before going silent.
+		// noise alone (3.09-3.30% seen with chat fully delivered). A frame
+		// restored from the copy in the next datagram counts as received, so the
+		// loss measured is far below this wire-loss bound, which holds even with
+		// no copies sent; minRestoredCount is what fails then.
 		maxFrameLossRate: Math.max(0.005, voiceLossBound(lossRate)),
-		maxInterArrivalP99Ms: Number(arg("max-inter-arrival-p99", "150")),
-		minPlcCount: 1, // a lossy profile must actually exercise PLC
+		maxInterArrivalP99Ms,
+		// Two datagrams in a row must be lost to conceal a frame: about 10 per
+		// pair at 5%, under 1 at 1%.
+		minPlcCount: lossRate >= 0.05 ? 1 : 0,
+		minRestoredCount: lossRate >= 0.01 ? 1 : 0, // about 20 per pair at 1%
 		maxPlcCount: Infinity, // concealment count is reported, not capped, under injected loss
 	};
+}
+
+export async function run({ pageUrl, server, arg, log }) {
+	const lossRate = Number(arg("loss-rate", "0.01"));
+	const seed = Number(arg("impair-seed", "1"));
+	// One-way delay per leg, so a leg's RTT is twice this.
+	const jitterBaseMs = Number(arg("delay-ms", "0"));
+	const messagesPerClient = Number(arg("messages", "15"));
+	const gateOverrides = lossGates(
+		lossRate,
+		Number(arg("max-inter-arrival-p99", "150")),
+	);
 	const proxy = await startUdpProxy({
 		listenBase: PROXY_BASE,
 		upstreamPort: SERVER_PORT,

@@ -25,6 +25,11 @@ const U16_SPACE = 0x10000;
 export interface VoiceObjectPayload {
 	seq: number;
 	opus: Uint8Array;
+	/** Receive only, for the tap: this frame came from the copy in the next
+	 * datagram. */
+	restored?: boolean;
+	/** Receive only, for the tap: this frame's datagram carried a copy. */
+	copied?: boolean;
 }
 
 export function encodeVoiceObjectPayload(

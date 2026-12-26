@@ -398,30 +398,22 @@ describe("MoqtVoiceClient across a transport switch", () => {
 // 0x79), so one lost datagram costs no frame.
 describe("MoqtVoiceClient: the copy of the previous frame", () => {
 	let now = 0;
-	let writeMs = 0;
 	beforeEach(() => {
 		now = 1000;
-		writeMs = 0;
 		vi.spyOn(performance, "now").mockImplementation(() => now);
 	});
 	afterEach(() => vi.restoreAllMocks());
 
 	async function sender(maxDatagramSize = 1200, kind = "webtransport") {
-		const wt = fakeWebTransport({
-			maxDatagramSize,
-			onDatagramWrite: () => {
-				now += writeMs;
-			},
-		});
+		const wt = fakeWebTransport({ maxDatagramSize });
 		const chat = Object.assign(fakeChatClient(wt), { transportKind: kind });
 		const client = new MoqtVoiceClient(chat, { onOpusFrame: vi.fn() });
 		await client.publishAudioTrack();
 		/** `count` frames 20 ms apart, frame n holding the byte n. */
 		const talk = async (count: number) => {
 			for (let i = 0; i < count; i++) {
-				const start = now;
 				await client.sendOpusFrame(new Uint8Array([n++]));
-				now = Math.max(now, start + 20);
+				now += 20;
 			}
 		};
 		let n = 0;
@@ -477,6 +469,28 @@ describe("MoqtVoiceClient: the copy of the previous frame", () => {
 	it("restores the second of two frames lost in a row", async () => {
 		const got = await deliver(4, [0, 3]);
 		expect(got.map(([seq]) => seq)).toEqual([0, 2, 3]);
+	});
+
+	it("marks a frame that came from a copy, and one whose datagram carried one", async () => {
+		const s = await sender();
+		await s.talk(3);
+		const onOpusFrame = vi.fn();
+		const client = new MoqtVoiceClient(fakeChatClient(fakeWebTransport()), {
+			onOpusFrame,
+		});
+		for (const i of [0, 2])
+			client.handleIncomingDatagram(relayed(s.wt.datagramWrites[i]));
+		expect(
+			onOpusFrame.mock.calls.map(([, { seq, restored, copied }]) => ({
+				seq,
+				restored,
+				copied,
+			})),
+		).toEqual([
+			{ seq: 0, restored: undefined, copied: false },
+			{ seq: 1, restored: true, copied: undefined },
+			{ seq: 2, restored: undefined, copied: true },
+		]);
 	});
 
 	it("passes no frame on twice when two datagrams swap", async () => {
@@ -544,29 +558,22 @@ describe("MoqtVoiceClient: the copy of the previous frame", () => {
 		expect(enough.copies()).toEqual([[], [0x79, 1, 0]]);
 	});
 
-	it("is left out over QMux, whose datagrams are not lost", async () => {
+	it("is left out over QMux, whose uplink loses nothing", async () => {
 		const { talk, copies } = await sender(1200, "qmux-ws");
 		await talk(2);
 		expect(copies()).toEqual([[], []]);
 	});
 
-	it("is left out from the second slow write in a row until 4 s after the last", async () => {
-		const { talk, copies } = await sender();
-		const last = () => copies().at(-1)?.length;
-		await talk(2);
-		writeMs = 5;
+	it("goes out on a slow uplink too: loss makes the writes wait", async () => {
+		const { wt, talk, copies } = await sender();
 		await talk(1);
-		writeMs = 4;
-		await talk(3); // one slow write alone says nothing, nor do quick ones
-		expect(last()).toBe(3);
-		writeMs = 5;
-		await talk(3); // the third is sent after two slow ones
-		expect(last()).toBe(0);
-		writeMs = 0;
-		await talk(198);
-		expect(last()).toBe(0);
-		await talk(5);
-		expect(last()).toBe(3);
+		const write = wt.datagramWrites.push.bind(wt.datagramWrites);
+		wt.datagramWrites.push = (...chunk) => {
+			now += 30; // the write waits
+			return write(...chunk);
+		};
+		await talk(4);
+		expect(copies().slice(1)).toEqual([0, 1, 2, 3].map((i) => [0x79, 1, i]));
 	});
 
 	it("a property list that does not decode costs only the copy", () => {

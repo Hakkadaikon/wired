@@ -242,6 +242,28 @@ describe("voiceReceivePipeline", () => {
 			pipeline.drainAndDecode(PEER); // frame 11
 		}
 
+		it("taps where a received frame came from", () => {
+			const taps: unknown[] = [];
+			(
+				globalThis as { __wiredVoiceTap?: (e: unknown) => void }
+			).__wiredVoiceTap = (e) => taps.push(e);
+			const pipeline = createVoiceReceivePipeline({
+				jitterBuffer: new JitterBufferManager(OWN, 8),
+				AudioDecoderCtor: fakeDecoder().ctor as never,
+				enqueuePlayback: vi.fn(),
+			});
+			pipeline.handleObjectPayload(
+				{ ...payload(10, [1]), restored: true },
+				PEER,
+			);
+			pipeline.handleObjectPayload({ ...payload(11, [2]), copied: true }, PEER);
+			delete (globalThis as { __wiredVoiceTap?: unknown }).__wiredVoiceTap;
+			expect(taps).toMatchObject([
+				{ dir: "recv", seq: 10, restored: true },
+				{ dir: "recv", seq: 11, copied: true },
+			]);
+		});
+
 		it("taps plc:true on a concealed lost pull", () => {
 			const jb = new JitterBufferManager(OWN, 8);
 			const decoder = fakeDecoder();
