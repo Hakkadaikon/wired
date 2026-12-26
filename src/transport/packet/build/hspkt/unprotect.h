@@ -18,16 +18,13 @@ typedef struct {
   usz         pn_off;
   u8          bits_mask;
   u64         largest_pn;
+  /** RFC 10069 2.4: 0 for a long header packet and without multipath. */
+  u32 path_id;
 } hspkt_unprotect_desc;
 
-/* On success *payload views the plaintext within pkt. Returns 1 on success,
- * 0 on auth failure or short input (AES-128-GCM; equivalent to
- * hspkt_unprotect_suite with suite = TLS_AES_128_GCM_SHA256). */
-int hspkt_unprotect(
-    const protect_keys* k, const hspkt_unprotect_desc* d, wired_span* payload);
-
-/* Same as hspkt_unprotect, but opens under the given negotiated TLS 1.3
- * cipher suite (RFC 9846 B.4). Returns 0 on an unrecognized suite. */
+/* On success *payload views the plaintext within pkt. suite is the negotiated
+ * TLS 1.3 cipher suite (RFC 9846 B.4). Returns 1 on success, 0 on auth
+ * failure, short input or an unrecognized suite. */
 int hspkt_unprotect_suite(
     u16                         suite,
     const protect_keys*         k,

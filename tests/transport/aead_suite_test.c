@@ -2,7 +2,27 @@
 
 static void test_aead_suite_nonce(void);
 
+/* RFC 10069 2.4, Figure 3: the IV XOR the path ID (32 bits), two zero bits
+ * and the packet number (62 bits). Path 0 leaves RFC 9001's nonce. */
+static void test_aead_suite_mp_nonce(void) {
+  static const u8 iv[12]    = {0x6b, 0x26, 0x11, 0x4b, 0x9c, 0xba,
+                               0x2b, 0x63, 0xa9, 0xe8, 0xdd, 0x4f};
+  static const u8 path3[12] = {0x6b, 0x26, 0x11, 0x48, 0x9c, 0xba,
+                               0x2b, 0x63, 0xa9, 0xe8, 0x09, 0x7e};
+  static const u8 last[12]  = {0x94, 0xd9, 0xee, 0xb4, 0x9c, 0xba,
+                               0x2b, 0x63, 0xa9, 0xe8, 0xdd, 0x4f};
+  u8              n[12], want[12];
+  suite_nonce(iv, 3, 54321, n);
+  CHECK(ct_diffn(n, path3, 12) == 0);
+  suite_nonce(iv, 0xffffffff, 0, n);
+  CHECK(ct_diffn(n, last, 12) == 0);
+  suite_nonce(iv, 0, 54321, n);
+  protect_nonce(iv, 54321, want);
+  CHECK(ct_diffn(n, want, 12) == 0);
+}
+
 void test_aead_suite(void) {
+  test_aead_suite_mp_nonce();
   u8 key[32], iv[12], aad[7], pt[20], ct[40], out[20];
   for (usz i = 0; i < 32; i++) {
     key[i] = (u8)(0x40 + i);
@@ -19,7 +39,7 @@ void test_aead_suite(void) {
 
   /* RFC 9001 5.3 AES suite: matches the fixed GCM pipeline directly. */
   aead_suite_op aes = {TLS_AES_128_GCM_SHA256, key, iv, 2,
-                       wired_span_of(aad, 7),  0};
+                       wired_span_of(aad, 7),  0,   0};
   usz           n   = aead_suite_seal(&aes, wired_span_of(pt, 20), ct);
   CHECK(n == 20 + 16);
   aes128 a;
@@ -45,7 +65,7 @@ void test_aead_suite(void) {
    * round-trips. */
   {
     aead_suite_op a256 = {TLS_AES_256_GCM_SHA384, key, iv, 2,
-                          wired_span_of(aad, 7),  0};
+                          wired_span_of(aad, 7),  0,   0};
     aes256        k256;
     aes256_init(&k256, key);
     gcm256_ctx g256 = {&k256, nonce, {aad, 7}};
@@ -71,7 +91,7 @@ void test_aead_suite(void) {
         TLS_CHACHA20_POLY1305_SHA256};
     u8 mask[5];
     for (usz i = 0; i < 3; i++) {
-      aead_suite_op op = {suites[i], key, iv, 2, wired_span_of(aad, 7), 0};
+      aead_suite_op op = {suites[i], key, iv, 2, wired_span_of(aad, 7), 0, 0};
       CHECK(aead_suite_seal(&op, wired_span_of(pt, 20), ct) == 36);
       CHECK(hp_suite_mask(suites[i], key, pt, mask) == 1);
     }
@@ -79,7 +99,7 @@ void test_aead_suite(void) {
 
   /* RFC 9001 5.3 ChaCha suite: seal -> open round-trips. */
   aead_suite_op cha = {TLS_CHACHA20_POLY1305_SHA256, key, iv, 5,
-                       wired_span_of(aad, 7),        0};
+                       wired_span_of(aad, 7),        0,   0};
   n                 = aead_suite_seal(&cha, wired_span_of(pt, 20), ct);
   CHECK(n == 20 + 16);
   CHECK(aead_suite_open(&cha, wired_span_of(ct, 20), out) == 20);
@@ -92,7 +112,7 @@ void test_aead_suite(void) {
   CHECK(aead_suite_open(&cha, wired_span_of(ct, 20), out) == 0);
 
   /* Unknown suite seals/opens nothing. */
-  aead_suite_op bad = {0x0000, key, iv, 2, wired_span_of(aad, 7), 0};
+  aead_suite_op bad = {0x0000, key, iv, 2, wired_span_of(aad, 7), 0, 0};
   CHECK(aead_suite_seal(&bad, wired_span_of(pt, 20), ct) == 0);
   CHECK(aead_suite_open(&bad, wired_span_of(ct, 20), out) == 0);
 
@@ -116,9 +136,9 @@ static void test_aead_suite_nonce(void) {
   }
 
   aead_suite_op op1 = {TLS_AES_128_GCM_SHA256,           key, iv, 1,
-                       wired_span_of((const u8*)"h", 1), 0};
+                       wired_span_of((const u8*)"h", 1), 0,   0};
   aead_suite_op op2 = {TLS_AES_128_GCM_SHA256,           key, iv, 2,
-                       wired_span_of((const u8*)"h", 1), 0};
+                       wired_span_of((const u8*)"h", 1), 0,   0};
 
   CHECK(aead_suite_seal(&op1, wired_span_of(pt, 16), ct1) == 32);
   CHECK(aead_suite_seal(&op2, wired_span_of(pt, 16), ct2) == 32);

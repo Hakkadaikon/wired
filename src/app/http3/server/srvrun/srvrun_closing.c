@@ -133,7 +133,7 @@ static int srvrun_onertt_opens(srvrun_conn* c, wired_mspan dg) {
   {
     protect_keys           pk = {ap, 0, 0};
     hspkt_onertt_open_desc d  = {
-        wired_mspan_of(pkt, dg.n), c->s.sdrv.iscid_len, 0};
+        wired_mspan_of(pkt, dg.n), c->s.sdrv.iscid_len, 0, 0};
     return hspkt_onertt_open_suite(c->s.sdrv.cipher_suite, &pk, &d, &pt);
   }
 }

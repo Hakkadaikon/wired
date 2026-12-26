@@ -174,6 +174,7 @@ static usz lb_seal_onertt(
       wired_span_of(pl, pln),
       0,
       0,
+      0,
       0};
   wired_obuf o = obuf_of(pkt, cap);
   CHECK(hspkt_onertt_build(&pk, &d, &o));
@@ -189,7 +190,7 @@ static int lb_open_onertt(
   CHECK(keysched_get(&f->s.sched, KS_SERVER_AP, &k) == 1);
   aes128_init(&hp, k->hp);
   protect_keys           pk = {k, &hp, 0};
-  hspkt_onertt_open_desc d  = {wired_mspan_of(pkt, len), 6, 0};
+  hspkt_onertt_open_desc d  = {wired_mspan_of(pkt, len), 6, 0, 0};
   wired_span             v;
   if (!hspkt_onertt_open(&pk, &d, &v)) {
     return 0;

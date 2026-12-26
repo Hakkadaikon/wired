@@ -1,14 +1,17 @@
 #include "transport/packet/protect/protect_suite/aead_suite.h"
 
+#include "common/bytes/util/bytes.h"
 #include "crypto/symmetric/aead/chacha/aead.h"
 #include "crypto/symmetric/aead/gcm/gcm.h"
 #include "crypto/symmetric/aead/gcm/gcm256.h"
 #include "tls/handshake/core/tls/cipher.h"
 
-/* RFC 9001 5.3 nonce: iv with pn XORed into the low 8 bytes. */
-static void suite_nonce(const u8* iv, u64 pn, u8 nonce[12]) {
-  for (usz i = 0; i < 12; i++) {
-    nonce[i] = iv[i];
+/* RFC 9001 5.3 / RFC 10069 2.4 nonce: iv with the path ID XORed into the high
+ * 4 bytes and pn into the low 8. */
+static void suite_nonce(const u8* iv, u32 path_id, u64 pn, u8 nonce[12]) {
+  bytes_memcpy(nonce, iv, 12);
+  for (usz i = 0; i < 4; i++) {
+    nonce[3 - i] ^= (u8)(path_id >> (8 * i));
   }
   for (usz i = 0; i < 8; i++) {
     nonce[11 - i] ^= (u8)(pn >> (8 * i));
@@ -102,7 +105,7 @@ usz aead_suite_seal(const aead_suite_op* op, wired_span pt, u8* out) {
   if (r == AEAD_SUITE_ROWS) {
     return 0;
   }
-  suite_nonce(op->iv, op->pn, nonce);
+  suite_nonce(op->iv, op->path_id, op->pn, nonce);
   if (op->x) {
     return gcmx86_seal(op->x, nonce, op->aad, pt, out);
   }
@@ -123,7 +126,7 @@ usz aead_suite_open(const aead_suite_op* op, wired_span ct, u8* pt) {
   if (r == AEAD_SUITE_ROWS) {
     return 0;
   }
-  suite_nonce(op->iv, op->pn, nonce);
+  suite_nonce(op->iv, op->path_id, op->pn, nonce);
   if (aead_suite_x_opens(op, ct)) {
     return gcmx86_open(
         op->x, nonce, op->aad, wired_span_of(ct.p, ct.n + GCMX86_TAG), pt);

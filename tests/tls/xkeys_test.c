@@ -68,7 +68,7 @@ static void xkeys_seal_pair(const xkeys* x, const initial_keys* k, usz n) {
   static u8     pt[1500], a[1516], b[1516], back[1500];
   u8            hdr[13];
   aead_suite_op raw = {TLS_AES_128_GCM_SHA256, k->key, k->iv, 0x1234 + n,
-                       {hdr, sizeof hdr},      0};
+                       {hdr, sizeof hdr},      0,      0};
   aead_suite_op exp = raw;
   exp.x             = xkeys_aead(x);
   xkeys_fill(pt, n);
@@ -106,8 +106,8 @@ static void test_xkeys_empty_plaintext_opens(void) {
   xkeys_keys(&k);
   xkeys_sync(&x, TLS_AES_128_GCM_SHA256, &k);
   op = (aead_suite_op){
-      TLS_AES_128_GCM_SHA256,      k.key, k.iv, 7, {hdr, sizeof hdr},
-      xkeys_aead(xkeys_usable(&x))};
+      TLS_AES_128_GCM_SHA256,       k.key, k.iv, 7, {hdr, sizeof hdr},
+      xkeys_aead(xkeys_usable(&x)), 0};
   CHECK(aead_suite_seal(&op, wired_span_of(hdr, 0), ct) == 16);
   ct[3] ^= 0x40;
   CHECK(aead_suite_open(&op, wired_span_of(ct, 0), back) == 0);

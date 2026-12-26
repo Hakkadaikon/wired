@@ -3381,6 +3381,7 @@ static usz sr_client_onertt_ping(const srvrun_conn* c, u64 pn, u8* out) {
         wired_span_of(pl, sizeof pl),
         0,
         0,
+        0,
         0};
     wired_obuf o = obuf_of(out, PMTU_MAX);
     CHECK(hspkt_onertt_build_suite(c->s.sdrv.cipher_suite, &pk, &d, &o));
@@ -5345,7 +5346,7 @@ static usz sr_seal_dcid(
   aes128_init(&hp, k->hp);
   {
     protect_keys      pk = {k, &hp, 0};
-    hspkt_onertt_desc d  = {dcid, pn, pl, 0, g_sr_spin, 0};
+    hspkt_onertt_desc d  = {dcid, pn, pl, 0, g_sr_spin, 0, 0};
     wired_obuf        o  = obuf_of(pkt, cap);
     CHECK(hspkt_onertt_build(&pk, &d, &o));
     return o.len;

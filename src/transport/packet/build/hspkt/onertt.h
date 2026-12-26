@@ -25,6 +25,9 @@ typedef struct {
   /** RFC 9287 3: 1 clears the QUIC Bit (0x40) -- only toward a peer that
    * advertised grease_quic_bit; 0 (omitted) keeps it set. */
   int clear_quic_bit;
+  /** RFC 10069 2.4: the path whose packet number space pn is from; 0 without
+   * multipath. */
+  u32 path_id;
 } hspkt_onertt_desc;
 
 /* Build one protected 1-RTT packet into out; length to out->len.
@@ -49,6 +52,8 @@ typedef struct {
   wired_mspan pkt;
   u8          dcid_len;
   u64         largest_pn;
+  /** RFC 10069 2.4: the path dcid belongs to; 0 without multipath. */
+  u32 path_id;
 } hspkt_onertt_open_desc;
 
 /* On success *payload views the plaintext within pkt. Returns 1 on success,

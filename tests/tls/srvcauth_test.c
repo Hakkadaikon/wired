@@ -688,6 +688,7 @@ static usz mtls_onertt_ping(const mtls_fix* f, u8* pkt, usz cap) {
         wired_span_of(ping, 1),
         0,
         0,
+        0,
         0};
     wired_obuf o = obuf_of(pkt, cap);
     CHECK(hspkt_onertt_build(&pk, &d, &o));

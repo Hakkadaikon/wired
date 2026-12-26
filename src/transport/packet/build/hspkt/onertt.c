@@ -1,8 +1,8 @@
 #include "transport/packet/build/hspkt/onertt.h"
 
-#include "crypto/symmetric/aead/gcm/gcm.h"
 #include "tls/ext/grease/bitset.h"
 #include "tls/handshake/core/tls/aead_params.h"
+#include "tls/handshake/core/tls/cipher.h"
 #include "tls/keys/keyupdate/keyphase.h"
 #include "transport/conn/cid/spin/spin.h"
 #include "transport/packet/build/hspkt/unprotect.h"
@@ -35,53 +35,10 @@ static usz build_short_header(u8* hdr, const hspkt_onertt_desc* d) {
   return 5u + d->dcid.n;
 }
 
-/* RFC 9001 5.3: AES-128-GCM seal d->payload after the hdr_len-byte header
- * at o, the header as AAD. */
-static void onertt_seal_gcm(
-    const protect_keys* k, const hspkt_onertt_desc* d, u8* o, usz hdr_len) {
-  u8     nonce[INITIAL_IV];
-  aes128 aead;
-  protect_nonce(k->keys->iv, d->pn, nonce);
-  aes128_init(&aead, k->keys->key);
-  gcm_ctx g = {&aead, nonce, {o, hdr_len}};
-  gcm_seal(&g, d->payload, o + hdr_len);
-}
-
-/* RFC 9001 5.3/5.4: seal payload after the header, then header-protect with
- * the short-header byte0 mask. */
-int hspkt_onertt_build(
-    const protect_keys* k, const hspkt_onertt_desc* d, wired_obuf* out) {
-  u8        mask[5];
-  u8*       o       = out->p;
-  usz       hdr_len = build_short_header(o, d);
-  usz       pn_off  = 1u + d->dcid.n;
-  usz       need    = hdr_len + d->payload.n + GCM_TAG;
-  hp_fields hf      = {o, o + pn_off, 4, HP_SHORT_MASK};
-  if (need > out->cap) {
-    return 0;
-  }
-  onertt_seal_gcm(k, d, o, hdr_len);
-  hp_mask(k->hp, o + pn_off + 4, mask);
-  hp_apply(mask, &hf);
-  out->len = need;
-  return 1;
-}
-
-/* RFC 9001 5 / RFC 9000 A.3 */
-int hspkt_onertt_open(
-    const protect_keys*           k,
-    const hspkt_onertt_open_desc* d,
-    wired_span*                   payload) {
-  hspkt_unprotect_desc u = {
-      d->pkt, 5u + (usz)d->dcid_len, 1u + (usz)d->dcid_len, HP_SHORT_MASK,
-      d->largest_pn};
-  return hspkt_unprotect(k, &u, payload);
-}
-
 /* Seal d->payload after the short header already written at o (build_short_
  * header), under suite. op.iv is the raw key IV (aead_suite_seal
- * derives the nonce itself: iv XOR pn), not a precomputed nonce. Returns 1
- * on success, 0 on overflow/unknown suite. */
+ * derives the nonce itself: iv XOR path ID and pn), not a precomputed nonce.
+ * Returns 1 on success, 0 on overflow/unknown suite. */
 static int onertt_seal_suite(
     u16                      suite,
     const protect_keys*      k,
@@ -94,8 +51,8 @@ static int onertt_seal_suite(
   if (need > out->cap) {
     return 0;
   }
-  op = (aead_suite_op){suite, k->keys->key, k->keys->iv,
-                       d->pn, {o, hdr_len}, xkeys_aead(k->x)};
+  op = (aead_suite_op){suite,        k->keys->key,     k->keys->iv, d->pn,
+                       {o, hdr_len}, xkeys_aead(k->x), d->path_id};
   return aead_suite_seal(&op, d->payload, o + hdr_len) != 0;
 }
 
@@ -123,6 +80,11 @@ int hspkt_onertt_build_suite(
   return 1;
 }
 
+int hspkt_onertt_build(
+    const protect_keys* k, const hspkt_onertt_desc* d, wired_obuf* out) {
+  return hspkt_onertt_build_suite(TLS_AES_128_GCM_SHA256, k, d, out);
+}
+
 /* Same as hspkt_onertt_open, but opens under the given negotiated TLS
  * 1.3 cipher suite (RFC 9846 B.4). Returns 0 on an unrecognized suite. */
 int hspkt_onertt_open_suite(
@@ -131,7 +93,14 @@ int hspkt_onertt_open_suite(
     const hspkt_onertt_open_desc* d,
     wired_span*                   payload) {
   hspkt_unprotect_desc u = {
-      d->pkt, 5u + (usz)d->dcid_len, 1u + (usz)d->dcid_len, HP_SHORT_MASK,
-      d->largest_pn};
+      d->pkt,        5u + (usz)d->dcid_len, 1u + (usz)d->dcid_len,
+      HP_SHORT_MASK, d->largest_pn,         d->path_id};
   return hspkt_unprotect_suite(suite, k, &u, payload);
+}
+
+int hspkt_onertt_open(
+    const protect_keys*           k,
+    const hspkt_onertt_open_desc* d,
+    wired_span*                   payload) {
+  return hspkt_onertt_open_suite(TLS_AES_128_GCM_SHA256, k, d, payload);
 }

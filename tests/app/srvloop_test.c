@@ -349,6 +349,7 @@ static usz client_seal_onertt(
       wired_span_of(pl, pln),
       0,
       0,
+      0,
       0};
   wired_obuf o = obuf_of(pkt, cap);
   CHECK(hspkt_onertt_build(&pk, &d, &o));
@@ -512,7 +513,7 @@ static void test_srvloop_seal_chacha_roundtrip(void) {
       {
         protect_keys           pk = {sap, &hp, 0};
         hspkt_onertt_open_desc d  = {
-            wired_mspan_of(opkt + offs[1], lens[1]), 6, 0};
+            wired_mspan_of(opkt + offs[1], lens[1]), 6, 0, 0};
         CHECK(
             hspkt_onertt_open_suite(
                 TLS_CHACHA20_POLY1305_SHA256, &pk, &d, &pl) == 1);
@@ -587,6 +588,7 @@ static void test_srvloop_open_chacha(void) {
           wired_span_of(f.s.sdrv.iscid, f.s.sdrv.iscid_len),
           1,
           wired_span_of(reqb, rlen),
+          0,
           0,
           0,
           0};
@@ -699,9 +701,14 @@ static usz lp_seal_onertt_suite(
     u8*                 pkt,
     usz                 cap) {
   protect_keys      pk = {k, 0, 0};
-  hspkt_onertt_desc d  = {
-      wired_span_of(f->s.sdrv.iscid, f->s.sdrv.iscid_len), pn, pl, phase, 0, 0};
-  wired_obuf rb = {pkt, cap, 0};
+  hspkt_onertt_desc d  = {wired_span_of(f->s.sdrv.iscid, f->s.sdrv.iscid_len),
+                          pn,
+                          pl,
+                          phase,
+                          0,
+                          0,
+                          0};
+  wired_obuf        rb = {pkt, cap, 0};
   CHECK(hspkt_onertt_build_suite(suite, &pk, &d, &rb) == 1);
   return rb.len;
 }
@@ -888,7 +895,7 @@ static int client_open_onertt_dcid(
   CHECK(keysched_get(&f->s.sched, KS_SERVER_AP, &k) == 1);
   aes128_init(&hp, k->hp);
   protect_keys           pk = {k, &hp, 0};
-  hspkt_onertt_open_desc d  = {wired_mspan_of(pkt, len), dcid_len, 0};
+  hspkt_onertt_open_desc d  = {wired_mspan_of(pkt, len), dcid_len, 0, 0};
   wired_span             v;
   if (!hspkt_onertt_open(&pk, &d, &v)) {
     return 0;
@@ -1084,6 +1091,7 @@ static usz client_seal_onertt_pn(
       wired_span_of(f->s.sdrv.iscid, f->s.sdrv.iscid_len),
       pn,
       wired_span_of(pl, pln),
+      0,
       0,
       0,
       0};
@@ -6434,6 +6442,7 @@ static usz client_seal_onertt_pn_gen(
         wired_span_of(pl, pln),
         phase,
         0,
+        0,
         0};
     wired_obuf o = obuf_of(pkt, cap);
     CHECK(hspkt_onertt_build(&pk, &d, &o));
@@ -6525,7 +6534,7 @@ static int client_open_onertt_gen1(
   aes128_init(&hp, next.hp);
   {
     protect_keys           pk = {&next, &hp, 0};
-    hspkt_onertt_open_desc d  = {wired_mspan_of(pkt, len), 6, 0};
+    hspkt_onertt_open_desc d  = {wired_mspan_of(pkt, len), 6, 0, 0};
     if (!hspkt_onertt_open(&pk, &d, &v)) {
       return 0;
     }
@@ -6670,7 +6679,8 @@ static usz lp_client_onertt_bits(
         wired_span_of(ping, 1),
         0,
         spin,
-        clear};
+        clear,
+        0};
     CHECK(hspkt_onertt_build(&pk, &d, &o));
   }
   return o.len;
@@ -7026,6 +7036,7 @@ static usz lp_seal_ku(
         pn,
         wired_span_of(ping, 1),
         phase,
+        0,
         0,
         0};
     wired_obuf o = obuf_of(pkt, cap);
@@ -7467,7 +7478,7 @@ static usz lp_seal_v2_gen1(struct lp_fix* f, wired_span pl, u8* pkt, usz cap) {
   {
     protect_keys      pk = {&k, &hp, 0};
     hspkt_onertt_desc d  = {
-        wired_span_of(f->s.sdrv.iscid, f->s.sdrv.iscid_len), 7, pl, 1, 0, 0};
+        wired_span_of(f->s.sdrv.iscid, f->s.sdrv.iscid_len), 7, pl, 1, 0, 0, 0};
     CHECK(hspkt_onertt_build(&pk, &d, &o));
   }
   return o.len;
@@ -7485,7 +7496,7 @@ static int lp_open_v2_gen1(struct lp_fix* f, u8* pkt, usz len, wired_span* v) {
   aes128_init(&hp, k.hp);
   {
     protect_keys           pk = {&k, &hp, 0};
-    hspkt_onertt_open_desc d  = {wired_mspan_of(pkt, len), 6, 0};
+    hspkt_onertt_open_desc d  = {wired_mspan_of(pkt, len), 6, 0, 0};
     return hspkt_onertt_open(&pk, &d, v);
   }
 }

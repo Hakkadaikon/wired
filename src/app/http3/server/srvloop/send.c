@@ -205,7 +205,8 @@ static int send_onertt_seal(
       send_onertt_padded(in->payload, send_onertt_min_payload(s, in), buf),
       send_onertt_phase(s),
       send_onertt_spin(s),
-      send_onertt_clear_bit(s, in->pn)};
+      send_onertt_clear_bit(s, in->pn),
+      0};
   if (!send_onertt_keys(s, &dk, &pk)) {
     return 0;
   }
