@@ -101,9 +101,11 @@ int srvrun_wtsend_finished(srvrun_wtsend* w) {
 /* Free every fully-ACKed WT send slot; the app's payload view is released
  * (nothing SDK-side to return -- the sendsess only ever borrowed it). */
 /* 1 iff w is a live session's CONNECT-stream capsule slot still open for
- * more capsules (srvrun_wt_connect_sender). */
+ * more capsules (srvrun_wt_connect_sender), with no closing FIN waiting to
+ * be sent. */
 static int srvrun_wtsend_capsule_open(const srvrun_conn* c, srvrun_wtsend* w) {
-  return w->append_open && srvrun_wt_slot_by_connect_id(c, w->stream_id) >= 0;
+  return srvrun_wt_connect_finable(w) &&
+         srvrun_wt_slot_by_connect_id(c, w->stream_id) >= 0;
 }
 
 /* 1 iff w may be freed now: fully done, or an open capsule slot whose

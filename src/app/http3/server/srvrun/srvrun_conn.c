@@ -156,7 +156,6 @@ srvrun_wtsend* srvrun_wtsend_take(srvrun_wtsend* w, u64 credit) {
   w->view_round       = 0;
   w->fin_only_pending = 0; /* a reused slot may still carry a
                                stale 1 from its prior stream */
-  w->fin_requested   = 0;
   w->urgency1        = 0;
   w->fine            = 0;
   w->flow            = 0;

@@ -1166,12 +1166,10 @@ static void test_srvrun_wt_unacked_round_loss_detected(void) {
   srvrunt_qlog_unlink();
 }
 
-/* The bare-FIN round re-arms its session (srvrun_wtsend_start_fin_now), so
- * a dropped FIN packet leaves a round that will never see a session-local
- * ACK -- same blind spot as above, in the exact shape the s3 qlog caught:
- * data delivered, FIN lost, stream never closing on the receiver. The lost
- * FIN must be redeclared via later connection ACKs and resent on the next
- * pump. */
+/* Data delivered, then the bare FIN lost: no later ACK concerns this session
+ * itself -- same blind spot as above, in the exact shape the s3 qlog caught,
+ * the stream never closing on the receiver. The lost FIN must be redeclared
+ * via later connection ACKs and resent on the next pump. */
 static void test_srvrun_wt_lost_bare_fin_redetected_and_resent(void) {
   struct lp_fix f;
   srvrun_conn   c;
@@ -1230,8 +1228,8 @@ static void test_srvrun_wt_lost_bare_fin_redetected_and_resent(void) {
   pn_data = c.l.tx_pn;
   CHECK(srvrun_send_stream_slice(&ctx, &c, &c.wtsend[0].sess, 23, &sl, 0));
   srvrun_feed_ack_range(&c, pn_data, pn_data);
-  /* bare-FIN round: sent (re-arming the session), then dropped on the wire */
-  srvrun_wtsend_start_fin_now(&c, &c.wtsend[0]);
+  /* the bare FIN: sent, then dropped on the wire */
+  srvrun_wtsend_request_fin(&c.wtsend[0]);
   pn_fin = c.l.tx_pn;
   CHECK(srvrun_pump_wt_fin_only(&ctx, &c, &c.wtsend[0]));
   CHECK(
@@ -21547,60 +21545,241 @@ static void test_srvrun_boot_probe_needs_keys(void) {
   CHECK(c->boot_sent_ms[SRVRUN_BOOT_SP_HS] == 0);
 }
 
-/* WIRE: wired_server_wt_stream_fin, called while the round it must wait on
- * is still unacknowledged, is not refused (unlike wired_server_wt_stream_
- * send in the same situation, tested above) -- it is deferred and sent
- * automatically once that round's ACK lands, matching a real browser's
- * write()+close() (data first, a byte-less FIN call right after, often
- * before the data round's own ACK). */
-static void test_srvrun_wt_stream_fin_deferred_until_round_acked(void) {
-  struct lp_fix f;
-  wired_obuf    ob = {0};
-  u8            obuf[1024];
-  sockaddr      srv;
-  i64           sfd, cfd;
-  stream_frame  sf;
-  srvrun_conn*  c;
+/* WIRE: a FIN asked for once every byte is sent, but before any of it is
+ * ACKed, leaves on the next pump as an empty STREAM frame at the final
+ * offset (RFC 9000 19.8) -- a real browser's write() then close() arrives
+ * that way. The slot frees only when data and FIN are both ACKed (RFC 9000
+ * 3.1), whichever ACK comes first. */
+static void test_srvrun_wt_stream_fin_leaves_behind_unacked_data(void) {
+  struct lp_fix  f;
+  wired_obuf     ob = {0};
+  u8             obuf[1024];
+  sockaddr       srv;
+  i64            sfd, cfd;
+  stream_frame   sf;
+  srvrun_conn*   c;
+  srvrun_wtsend* w;
+  u64            pn;
   if (!sr_open_sockets(&sfd, &cfd, &srv)) {
     return; /* sandbox: skip */
   }
   ob      = (wired_obuf){obuf, sizeof obuf, 0};
   c       = sr_wtsend_fixture(&f, &ob);
   c->peer = srv;
+  w       = &c->wtsend[0];
+  pn      = c->l.tx_pn;
   CHECK(
       wired_server_wt_open_uni_stream(
           &c->wt, wired_span_of(sr_wtsend_hello, sizeof sr_wtsend_hello)) ==
       15);
-  /* the open round is still unacknowledged -- stream_fin is accepted
-   * (unlike stream_send, which is refused outright in this state) but
-   * cannot go out yet. */
+  CHECK(sr_wtsend_pump_recv_stream(&f, cfd, sfd, &srv, &sf));
+  CHECK(sf.offset == 0 && sf.fin == 0);
   CHECK(wired_server_wt_stream_fin(&c->wt, 15) == 1);
-  CHECK(c->wtsend[0].fin_requested == 1);
-  CHECK(c->wtsend[0].fin_only_pending == 0);
-  /* nothing new on the wire until the open round's own ACK: draining it
-   * still only yields the DATA round, not a synthesized FIN. */
-  CHECK(sr_wtsend_pump_recv_stream(&f, cfd, sfd, &srv, &sf));
-  CHECK(sf.offset == 0);
-  CHECK(sf.fin == 0);
-  sr_wtsend_ack_all_inflight(c, &c->wtsend[0].sess, 0);
-  /* the deferred FIN promotes itself and goes out on the very next pump. */
-  CHECK(sr_wtsend_pump_recv_stream(&f, cfd, sfd, &srv, &sf));
-  CHECK(sf.stream_id == 15);
-  CHECK(sf.offset == sizeof sr_wtsend_hello);
-  CHECK(sf.length == 0);
-  CHECK(sf.fin == 1);
-  CHECK(c->wtsend[0].fin_requested == 0);
-  CHECK(c->wtsend[0].append_open == 0);
-  sr_wtsend_ack_all_inflight(c, &c->wtsend[0].sess, 0);
+  CHECK(w->fin_only_pending == 1);
+  if (w->fin_only_pending) { /* else nothing is sent and recvfrom blocks */
+    CHECK(sr_wtsend_pump_recv_stream(&f, cfd, sfd, &srv, &sf));
+    CHECK(sf.stream_id == 15 && sf.fin == 1);
+    CHECK(sf.offset == sizeof sr_wtsend_hello && sf.length == 0);
+  }
+  CHECK(w->append_open == 0);
+  CHECK(wired_sendsess_inflight(&w->sess) == 2); /* the data is still logged */
+  srvrun_feed_ack_range(c, pn + 1, pn + 1);      /* the FIN alone */
   srvrun_reap_wtsends(c);
-  CHECK(c->wtsend[0].in_use == 0);
+  CHECK(w->in_use == 1);
+  srvrun_feed_ack_range(c, pn, pn);
+  srvrun_reap_wtsends(c);
+  CHECK(w->in_use == 0);
   wired_udp_close(cfd);
   wired_udp_close(sfd);
 }
 
+/* Stream 15 held open with sr_wtsend_hello (4 bytes) staged, nothing pumped
+ * yet; every STREAM frame sent is recorded in the qlog. */
+typedef struct {
+  struct lp_fix   f;
+  u8              obuf[1024];
+  wired_obuf      ob;
+  srvrun_cfg      cfg;
+  srvrun_state    st;
+  srvrun_step_ctx ctx;
+  srvrun_conn*    c;
+  srvrun_wtsend*  w;
+  u64             pn; /* the first packet the pump sends */
+} sr_finfix;
+
+static void sr_fin_open(sr_finfix* x) {
+  x->ob            = (wired_obuf){x->obuf, sizeof x->obuf, 0};
+  x->c             = sr_wtsend_fixture(&x->f, &x->ob);
+  x->w             = &x->c->wtsend[0];
+  x->cfg           = sr_wt_send_cfg();
+  x->cfg.qlog_path = srvrunt_qlog_path;
+  x->st            = (srvrun_state){g_srvrun_table, g_srvrun_state.conns};
+  x->ctx           = (srvrun_step_ctx){&x->cfg, 0, &x->st, 9000, 0};
+  x->pn            = x->c->l.tx_pn;
+  srvrunt_qlog_unlink();
+  CHECK(
+      wired_server_wt_open_uni_stream(
+          &x->c->wt, wired_span_of(sr_wtsend_hello, sizeof sr_wtsend_hello)) ==
+      15);
+}
+
+static void sr_fin_pump(sr_finfix* x) {
+  x->c->srtt_ms      = 0; /* unpaced */
+  x->c->next_send_ms = 0;
+  srvrun_pump_sess(&x->ctx, 0);
+}
+
+/* Data out as packet pn, then the FIN alone as pn + 1. */
+static void sr_fin_sent_apart(sr_finfix* x) {
+  sr_fin_open(x);
+  sr_fin_pump(x);
+  CHECK(wired_server_wt_stream_fin(&x->c->wt, 15) == 1);
+  sr_fin_pump(x);
+}
+
+/* The peer ACKs a later packet: every unacknowledged one is now lost (RFC
+ * 9002 6.1.1), and the next pump resends it. */
+static void sr_fin_lose_rest(sr_finfix* x) {
+  srvrun_feed_ack_range(x->c, x->pn + 5, x->pn + 5);
+  srvrun_reap_losses_all(&x->cfg, x->c, x->ctx.now_ms, &SRVRUN_LOSS_SPAN0);
+  srvrun_reap_wtsends(x->c);
+  CHECK(x->w->in_use == 1); /* not both ACKed: not done */
+  x->pn = x->c->l.tx_pn;
+  sr_fin_pump(x);
+}
+
+/* Packets pn.. (the resends) are ACKed: the slot is free. */
+static void sr_fin_ack_resent(sr_finfix* x) {
+  srvrun_feed_ack_range(x->c, x->pn, x->c->l.tx_pn);
+  srvrun_reap_wtsends(x->c);
+  CHECK(x->w->in_use == 0);
+  srvrunt_qlog_unlink();
+}
+
+#define SR_FIN_SENT(off, len, fin)                                      \
+  sr_qlog_count(                                                        \
+      "\"name\":\"stream_frame_sent\",\"stream_id\":15,\"offset\":" off \
+      ",\"length\":" len ",\"fin\":" fin ",")
+
+/* A FIN asked for with bytes still unsent rides the last of them: one
+ * frame, no empty one behind it, and the stream takes no more bytes. */
+static void test_srvrun_wt_stream_fin_rides_unsent_bytes(void) {
+  static sr_finfix x;
+  sr_fin_open(&x);
+  CHECK(wired_server_wt_stream_fin(&x.c->wt, 15) == 1);
+  CHECK(
+      wired_server_wt_stream_send(
+          &x.c->wt, 15, wired_span_of(sr_wtsend_hello, 1), 0) == -1);
+  sr_fin_pump(&x);
+  sr_fin_pump(&x);
+  CHECK(SR_FIN_SENT("0", "4", "1") == 1);
+  CHECK(sr_qlog_count("stream_frame_sent") == 1);
+  sr_fin_ack_resent(&x);
+}
+
+/* A stream that never carried a byte still ends: offset 0, length 0. */
+static void test_srvrun_wt_stream_fin_on_empty_stream(void) {
+  static sr_finfix x;
+  sr_fin_open(&x);
+  srvrun_wtsend_take(x.w, 1u << 20); /* a slot nothing was staged on */
+  x.w->stream_id       = 15;
+  x.w->append_open     = 1;
+  x.w->wt_session_slot = 0;
+  srvrun_wtsend_epoch_reset(x.c, x.w);
+  CHECK(wired_server_wt_stream_fin(&x.c->wt, 15) == 1);
+  sr_fin_pump(&x);
+  CHECK(SR_FIN_SENT("0", "0", "1") == 1);
+  sr_fin_ack_resent(&x);
+}
+
+/* RFC 9002 6.1 loss of the FIN alone: only the empty frame is resent, at
+ * the same final offset. */
+static void test_srvrun_wt_stream_fin_alone_lost(void) {
+  static sr_finfix x;
+  sr_fin_sent_apart(&x);
+  srvrun_feed_ack_range(x.c, x.pn, x.pn);
+  sr_fin_lose_rest(&x);
+  CHECK(SR_FIN_SENT("4", "0", "1") == 2);
+  CHECK(sr_qlog_count("stream_frame_sent") == 3);
+  sr_fin_ack_resent(&x);
+}
+
+/* The last data alone is lost: it is resent although the FIN is ACKed, and
+ * may carry FIN itself -- the final size stays 4 (RFC 9000 4.5). */
+static void test_srvrun_wt_stream_fin_data_alone_lost(void) {
+  static sr_finfix x;
+  sr_fin_sent_apart(&x);
+  srvrun_feed_ack_range(x.c, x.pn + 1, x.pn + 1);
+  sr_fin_lose_rest(&x);
+  CHECK(SR_FIN_SENT("0", "4", "1") == 1);
+  CHECK(sr_qlog_count("stream_frame_sent") == 3);
+  sr_fin_ack_resent(&x);
+}
+
+/* Both lost: both resent, each ending the stream at 4. */
+static void test_srvrun_wt_stream_fin_and_data_lost(void) {
+  static sr_finfix x;
+  sr_fin_sent_apart(&x);
+  sr_fin_lose_rest(&x);
+  CHECK(SR_FIN_SENT("0", "4", "1") == 1);
+  CHECK(SR_FIN_SENT("4", "0", "1") == 2);
+  CHECK(sr_qlog_count("stream_frame_sent") == 4);
+  sr_fin_ack_resent(&x);
+}
+
+/* RFC 9000 4.1: an empty frame uses no flow-control credit, so the FIN goes
+ * out with both limits reached exactly at the stream's end. */
+static void test_srvrun_wt_stream_fin_at_flow_limit(void) {
+  static sr_finfix x;
+  sr_fin_open(&x);
+  sr_fin_pump(&x);
+  x.w->stream_credit = 4;
+  x.c->conn_credit   = x.c->acct_consumed;
+  CHECK(wired_server_wt_stream_fin(&x.c->wt, 15) == 1);
+  sr_fin_pump(&x);
+  CHECK(SR_FIN_SENT("4", "0", "1") == 1);
+  sr_fin_ack_resent(&x);
+}
+
+/* A reset after the FIN left carries the FIN's own final size (RFC 9000
+ * 4.5), and the slot's next stream inherits no FIN. */
+static void test_srvrun_wt_stream_reset_after_fin(void) {
+  static sr_finfix x;
+  sr_fin_sent_apart(&x);
+  CHECK(srvrun_wtsend_final_size(x.c, 15) == 4);
+  CHECK(wired_server_wt_stream_reset(&x.c->wt, 15, 7) == 1);
+  CHECK(x.w->in_use == 0);
+  CHECK(
+      wired_server_wt_open_uni_stream(
+          &x.c->wt, wired_span_of(sr_wtsend_hello, sizeof sr_wtsend_hello)) ==
+      19);
+  CHECK(x.w->in_use == 1 && x.w->stream_id == 19);
+  sr_fin_pump(&x);
+  CHECK(x.w->append_open == 1 && x.w->fin_only_pending == 0);
+  CHECK(
+      sr_qlog_count("\"stream_id\":19,\"offset\":0,\"length\":4,\"fin\":0") ==
+      1);
+  srvrunt_qlog_unlink();
+}
+
+/* A CONNECT stream's slot frees as soon as its capsules are ACKed, but not
+ * while the closing FIN still waits to be sent. */
+static void test_srvrun_wt_connect_slot_waits_for_fin(void) {
+  static sr_finfix x;
+  srvrun_wtsend*   w;
+  sr_fin_open(&x);
+  w = srvrun_wt_connect_sender(x.c, 0);
+  srvrun_wt_connect_fin(&x.cfg, x.c, 0);
+  srvrun_reap_wtsends(x.c);
+  CHECK(w && w->in_use == 1);
+  sr_fin_pump(&x);
+  CHECK(w && w->append_open == 0);
+  srvrunt_qlog_unlink();
+}
+
 /* WIRE: wired_server_wt_stream_fin called once the previous round is
- * already fully acknowledged arms the bare-FIN round immediately (no
- * deferral needed) -- the counterpart to the deferred case above. */
+ * already fully acknowledged: the same empty frame, nothing else in
+ * flight. */
 static void test_srvrun_wt_stream_fin_immediate_when_round_already_done(void) {
   struct lp_fix f;
   wired_obuf    ob = {0};
@@ -21623,7 +21802,6 @@ static void test_srvrun_wt_stream_fin_immediate_when_round_already_done(void) {
   sr_wtsend_ack_all_inflight(c, &c->wtsend[0].sess, 0);
   CHECK(wired_server_wt_stream_fin(&c->wt, 15) == 1);
   CHECK(c->wtsend[0].fin_only_pending == 1);
-  CHECK(c->wtsend[0].fin_requested == 0);
   CHECK(sr_wtsend_pump_recv_stream(&f, cfd, sfd, &srv, &sf));
   CHECK(sf.length == 0);
   CHECK(sf.fin == 1);
@@ -33510,7 +33688,15 @@ void test_srvrun(void) {
   test_srvrun_rebind_not_before_confirm();
   test_srvrun_evict_needs_full_table();
   test_srvrun_boot_probe_needs_keys();
-  test_srvrun_wt_stream_fin_deferred_until_round_acked();
+  test_srvrun_wt_stream_fin_leaves_behind_unacked_data();
+  test_srvrun_wt_stream_fin_rides_unsent_bytes();
+  test_srvrun_wt_stream_fin_on_empty_stream();
+  test_srvrun_wt_stream_fin_alone_lost();
+  test_srvrun_wt_stream_fin_data_alone_lost();
+  test_srvrun_wt_stream_fin_and_data_lost();
+  test_srvrun_wt_stream_fin_at_flow_limit();
+  test_srvrun_wt_stream_reset_after_fin();
+  test_srvrun_wt_connect_slot_waits_for_fin();
   test_srvrun_wt_stream_fin_immediate_when_round_already_done();
   test_srvrun_wt_stream_open_variants_mark_append();
   test_srvrun_wt_stream_reset_sends_reset_and_frees_slot();

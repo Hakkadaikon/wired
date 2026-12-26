@@ -347,6 +347,34 @@ static void wtf_release_deferred(
   CHECK(srvrun_wtsend_find(c, id) == 0);
 }
 
+/* A stream FIN'd short of its WT header has its final size fixed: a reset
+ * must not complete the header past it (RFC 9000 4.5). With the FIN not yet
+ * sent, the header is completed and the FIN dropped. */
+static void test_srvrun_wt_reset_after_short_fin(void) {
+  struct lp_fix  f;
+  u8             obuf[1024];
+  wired_obuf     ob;
+  srvrun_conn*   c;
+  srvrun_wtsend* w;
+  for (int sent = 0; sent < 2; sent++) {
+    ob                             = (wired_obuf){obuf, sizeof obuf, 0};
+    c                              = sr_wtsend_fixture(&f, &ob);
+    w                              = &c->wtsend[0];
+    c->s.sdrv.peer_reset_stream_at = 1;
+    CHECK(
+        wired_server_wt_open_uni_stream(
+            &c->wt, wired_span_of(wtf_uni_pay, 1)) == 15);
+    sr_prio_pump();
+    CHECK(wired_server_wt_stream_fin(&c->wt, 15) == 1);
+    if (sent) {
+      sr_prio_pump();
+    }
+    CHECK(wired_server_wt_stream_reset(&c->wt, 15, 7) == 1);
+    CHECK(w->in_use == !sent && c->wt_stream_reset_n == (usz)sent);
+    CHECK(sent || (w->append_open && !w->fin_only_pending));
+  }
+}
+
 /* draft-ietf-webtrans-http3-17 4.4: an app reset before the pump ran waits
  * for the header (Reliable Size == header length, never 0 or short); the
  * app sees the stream gone at once (writes fail, not in flight), a repeat
@@ -358,10 +386,10 @@ static void test_srvrun_wt_reset_before_header_defers(void) {
   srvrun_conn*   c  = wtf_unsent_uni(&f, &ob);
   wired_span     p  = wired_span_of(wtf_uni_pay, 2);
   srvrun_wtsend* w  = srvrun_wtsend_find(c, 15);
-  CHECK(wired_server_wt_stream_fin(&c->wt, 15) == 1); /* deferred FIN */
+  CHECK(wired_server_wt_stream_fin(&c->wt, 15) == 1); /* the reset drops it */
   CHECK(wired_server_wt_stream_reset(&c->wt, 15, 7) == 1);
   CHECK(c->wt_stream_reset_n == 0);
-  CHECK(w && !w->fin_requested);
+  CHECK(w && w->append_open && !w->fin_only_pending);
   CHECK(wired_server_wt_stream_inflight(&c->wt, 15) == 0);
   CHECK(wired_server_wt_stream_send(&c->wt, 15, p, 0) <= 0);
   CHECK(wired_server_wt_stream_reset(&c->wt, 15, 8) == 1);
@@ -1144,6 +1172,7 @@ void test_srvrun_wtflow(void) {
   test_srvrun_wt_reset_stream_at_matches_peer_bytes();
   test_srvrun_wt_reset_stream_at_fallbacks();
   test_srvrun_wt_reset_before_header_defers();
+  test_srvrun_wt_reset_after_short_fin();
   test_srvrun_wt_deferred_reset_copies_view_header();
   test_srvrun_wt_reset_waits_for_header_credit();
   test_srvrun_wt_session_close_keeps_deferred_reset();

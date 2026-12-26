@@ -921,15 +921,16 @@ int wired_server_wt_exporter(
  * over but has no new bytes to send with it -- e.g. the peer's own source
  * stream closed with no trailing data of its own on that side (a
  * WebTransport writer's close() can arrive as its own byte-less frame,
- * separate from the data written just before it). The send slot frees
- * itself once this round is fully acknowledged, same as
- * wired_server_wt_stream_send's fin=1 round.
+ * separate from the data written just before it). The FIN does not wait for
+ * earlier rounds to be acknowledged: it rides their last unsent bytes, or
+ * follows at once when all were sent. The send slot frees itself once data
+ * and FIN are acknowledged, same as wired_server_wt_stream_send's fin=1
+ * round.
  * @param s the session whose connection carries the stream
  * @param stream_id a stream opened by one of the three open_*_stream calls,
  *   or already appended to via wired_server_wt_stream_send(fin=0)
- * @return 1 accepted, negative when s resolves to no live connection,
- *   stream_id names no open send slot, or the previous round is still in
- *   flight */
+ * @return 1 accepted, negative when s resolves to no live connection or
+ *   stream_id names no open send slot */
 int wired_server_wt_stream_fin(wired_wt_session* s, u64 stream_id);
 
 /** Hold or release the receive flow-control credit of a client-initiated

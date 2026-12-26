@@ -12,8 +12,7 @@ static int srvrun_pump_wt_round_matching(
 static int srvrun_pump_wt_round(const srvrun_step_ctx* ctx, srvrun_conn* c);
 
 /* w takes part in this pass's class: no worse than the pass key (a slot
- * better than it cannot send this pass anyway; visiting it only promotes
- * a deferred FIN) and first in its flow. */
+ * better than it cannot send this pass anyway) and first in its flow. */
 static int srvrun_wt_in_class(
     const srvrun_conn* c, const srvrun_wtsend* w, u32 key, u64 live) {
   return srvrun_wtsend_key(w) <= key && srvrun_wt_flow_ok(c, w, live);
@@ -70,7 +69,7 @@ static u64 srvrun_wt_work_mask(const srvrun_conn* c, u64 mask) {
   }
   for (u64 b = mask; b; b &= b - 1) {
     usz i = bits_ctz64(b);
-    work |= (u64)srvrun_wtsend_wants_pump(&c->wtsend[i]) << i;
+    work |= (u64)srvrun_wtsend_has_work(&c->wtsend[i]) << i;
   }
   return work;
 }

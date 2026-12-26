@@ -158,10 +158,10 @@ int srvrun_wtsend_epoch_acked(const srvrun_wtsend* w) {
          wired_sendsess_inflight(&w->sess) == 0;
 }
 
-/* 1 iff w's stream is already closing: a bare FIN was requested or armed,
- * so no further data round may be staged behind it. */
+/* 1 iff w's stream is already closing: a bare FIN waits to be sent, so no
+ * further data round may be staged behind it. */
 int srvrun_wtsend_closing(const srvrun_wtsend* w) {
-  return w->fin_requested || w->fin_only_pending;
+  return w->fin_only_pending;
 }
 
 /* 1 while an oversized view round is still in flight -- its bytes live in

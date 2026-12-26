@@ -4,6 +4,7 @@ static int srvrun_blocked_due(
     const srvrun_conn* c, const srvrun_blocked_mark* m, u64 ceiling, u64 now);
 static int srvrun_pump_one_slice(
     const srvrun_step_ctx* ctx, srvrun_conn* c, srvrun_resp* r);
+static int srvrun_wtsend_only_fin(const srvrun_wtsend* w);
 
 /* RFC 9000 4.1/19.10: apply EVERY distinct MAX_STREAM_DATA slot this step
  * latched (dispatch.c's gather_one_max_stream_data) -- several parallel
@@ -179,15 +180,15 @@ u8 srvrun_wt_slice_fin(const srvrun_wtsend* w, const wired_sendq_slice* sl) {
                   w->stream_off);
 }
 
-/* Sends w's pending bare-FIN round (srvrun_wtsend.fin_only_pending's own
- * doc): a synthetic 0-byte/fin=1 slice, since wired_sendsess_take never
- * yields one for w's 0-byte arm. Clears fin_only_pending and append_open
- * (the stream really is over now) once the slice is on the wire; the slot
- * itself reaps later, same as any other final round, once this one's ACK
- * lands (srvrun_wtsend_finished). */
+/* Sends w's pending bare FIN (srvrun_wtsend.fin_only_pending's own doc): a
+ * synthetic 0-byte/fin=1 slice at the end of the queue, since
+ * wired_sendsess_take never yields an empty one. Clears fin_only_pending and
+ * append_open (the stream really is over now) once the slice is on the wire
+ * and in the session's log, where loss detection resends it like any other;
+ * the slot reaps once it and all data are ACKed (srvrun_wtsend_finished). */
 int srvrun_pump_wt_fin_only(
     const srvrun_step_ctx* ctx, srvrun_conn* c, srvrun_wtsend* w) {
-  wired_sendq_slice sl = {0, 0, 1};
+  wired_sendq_slice sl = {w->sess.q.len, 0, 1};
   if (!w->fin_only_pending) {
     return 0;
   }
@@ -199,18 +200,16 @@ int srvrun_pump_wt_fin_only(
   return 1;
 }
 
-/* Promotes a deferred wired_server_wt_stream_fin request to fin_only_pending
- * the moment w's previous round finishes (srvrun_wtsend_request_fin's own
- * doc on why the request could not be armed immediately). No-op once
- * already promoted or if nothing was ever requested. */
-void srvrun_wtsend_promote_fin_if_ready(
-    const srvrun_conn* c, srvrun_wtsend* w) {
-  if (!w->fin_requested) {
-    return;
+/* A bare FIN is all w has to send. */
+static int srvrun_wtsend_only_fin(const srvrun_wtsend* w) {
+  return w->fin_only_pending && !srvrun_has_requeued(&w->sess);
+}
+
+/* srvrun_pump_gate_ok for w. A bare FIN carries no stream bytes, so neither
+ * flow-control limit holds it back (RFC 9000 4.1). */
+int srvrun_wtsend_gate_ok(const srvrun_conn* c, const srvrun_wtsend* w) {
+  if (srvrun_wtsend_only_fin(w)) {
+    return srvrun_sess_log_room(&w->sess) && srvrun_cwnd_has_room(c);
   }
-  if (!wired_sendsess_done(&w->sess)) {
-    return;
-  }
-  w->fin_requested = 0;
-  srvrun_wtsend_start_fin_now(c, w);
+  return srvrun_pump_gate_ok(c, &w->sess, w->stream_credit);
 }
