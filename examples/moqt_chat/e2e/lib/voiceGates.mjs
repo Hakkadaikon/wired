@@ -13,7 +13,19 @@ export const DEFAULT_VOICE_GATES = {
 	maxSkippedRate: 0.01, // fraction of play() calls dropped by the lag cap
 	maxPlcCount: 0, // concealed losses per pub->sub pair (0 = clean network)
 	minPlcCount: 0, // report-only unless a scenario overrides it (e.g. loss profile)
+	minRestoredCount: 0, // frames restored from a copy per pub->sub pair, likewise
 };
+
+// Events a lossy profile must show, or it tested nothing.
+function missingEvents(pair, s, g) {
+	const minimums = [
+		["plc count", s.plcCount ?? 0, g.minPlcCount],
+		["restored frames", s.restoredCount ?? 0, g.minRestoredCount],
+	];
+	return minimums
+		.filter(([, count, min]) => count < min)
+		.map(([name, count, min]) => `${pair}: ${name} ${count} < ${min}`);
+}
 
 /**
  * @param {object} voiceTrace summarizeVoiceTrace() result
@@ -51,11 +63,7 @@ export function evaluateVoiceGates(voiceTrace, overrides = {}) {
 					`${src}->${page}: plc count ${plcCount} > ${g.maxPlcCount}`,
 				);
 			}
-			if (plcCount < g.minPlcCount) {
-				failures.push(
-					`${src}->${page}: plc count ${plcCount} < ${g.minPlcCount}`,
-				);
-			}
+			failures.push(...missingEvents(`${src}->${page}`, s, g));
 		}
 		const lag = data.playheadLag;
 		if (lag) {

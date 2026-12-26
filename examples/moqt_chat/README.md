@@ -129,7 +129,7 @@ sequenceDiagram
     participant A as ブラウザー (user1)
     participant H as ハブ
     participant B as ブラウザー (user2)
-    A->>H: OBJECT_DATAGRAM user1/audio (Opus のフレーム 1 つ)
+    A->>H: OBJECT_DATAGRAM user1/audio (Opus のフレーム 1 つと、直前のフレームの写し)
     H->>B: Object user1/audio
     A->>H: PUBLISH_NAMESPACE wired/moqt_chat/{room}/user1/screen
     H->>B: NAMESPACE user1/screen
@@ -140,7 +140,7 @@ sequenceDiagram
 
 データグラムに入らない音声のフレームは、ストリームで送る。ハブは、チャット以外の Track の Object を送れないときに捨てる。カメラの Track は `<id>/camera` である。
 
-受信側は、必要以上にたまった音声のフレームを捨てて再生の遅れを縮める。縮めたあとに隣り合う 2 フレームの順序が入れ替わって届くと、追い越されたフレームを失われたとみなし、20 ms 分を直前の音声で補う。
+受信側は、必要以上にたまった音声のフレームを捨てて再生の遅れを縮める。縮めたあとに隣り合う 2 フレームの順序が入れ替わって届くと、追い越したデータグラムに入っている写しを使う。写しがないときは、追い越されたフレームを失われたとみなし、20 ms 分を直前の音声で補う。
 
 ### 3.5 ルームの終わり
 

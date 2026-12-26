@@ -25,8 +25,10 @@ import {
 import type { MoqtTransport } from "./moqtTransport";
 import {
 	buildVoiceSubgroupHeader,
+	decodePreviousOpus,
 	decodeVoiceObjectPayload,
 	drainVoiceObjectStream,
+	encodePreviousOpus,
 	encodeVoiceObjectMessage,
 	encodeVoiceObjectPayload,
 	type VoiceObjectPayload,
@@ -57,6 +59,10 @@ const VOICE_DEDUP_WINDOW = 256;
 // 11-14 ms (task-23-step4-report.md Round 3), so this is ample headroom
 // while bounding a slow PUBLISH_OK (up to HUB_SETUP_TIMEOUT_MS).
 export const VOICE_SWITCH_HELD_FRAMES = 5;
+// The copy of the previous frame (#copyFor). A frame older than one 20 ms
+// interval plus one of timer lateness is from before a pause: the receiver
+// has moved on, and the late sound would open the next sentence.
+const COPY_MAX_AGE_MS = 40;
 
 export function ownAudioTrackAlias(localId: string): bigint {
 	return ownTrackAlias(localId) + AUDIO_ALIAS_OFFSET;
@@ -94,7 +100,10 @@ export class MoqtVoiceClient {
 	// a frame written to the old session in that window is dropped (finding
 	// 6). Newest VOICE_SWITCH_HELD_FRAMES only; flushed on PUBLISH_OK.
 	#held: { seq: number; opus: Uint8Array }[] | undefined;
-	// Frames by seq: during a transport switch both sessions deliver them.
+	// The last frame sent as a datagram, and when its write ended.
+	#previous: { seq: number; opus: Uint8Array; at: number } | undefined;
+	// Frames by seq: during a transport switch both sessions deliver them, and
+	// every datagram repeats the frame before it.
 	#dedup = new ObjectDeduper(VOICE_DEDUP_WINDOW);
 
 	constructor(chat: MoqtChatClient, callbacks: MoqtVoiceCallbacks) {
@@ -177,7 +186,8 @@ export class MoqtVoiceClient {
 	}
 
 	/** Sends one Opus frame, preferring one OBJECT_DATAGRAM per frame (Type
-	 * 0x08, DEFAULT_PRIORITY: no priority byte on the wire) when the session
+	 * 0x08, DEFAULT_PRIORITY: no priority byte on the wire; 0x09, PROPERTIES
+	 * too, with a copy of the previous frame, #copyFor) when the session
 	 * has a datagram path and the encoded frame fits maxDatagramSize -- a
 	 * lost 20ms frame is better skipped than delivered late, which is what a
 	 * datagram's fire-and-forget gives over the stream's retransmits. A frame
@@ -211,26 +221,55 @@ export class MoqtVoiceClient {
 	async #writeFrame(seq: number, payload: Uint8Array): Promise<void> {
 		const wt = (this.#sending ?? this.#chat).webTransport;
 		if (!wt) return;
-		const datagram = encodeObjectDatagram({
+		const object = {
 			type: 0x08n,
 			trackAlias: this.#trackAlias,
 			groupId: 0n,
 			objectId: BigInt(seq),
 			payload: encodeVoiceObjectPayload({ seq, opus: payload }),
-		});
+		};
+		const datagram = encodeObjectDatagram(object);
 		const max = wt.datagrams?.maxDatagramSize;
 		if (max !== undefined && datagram.length <= max) {
+			const copy = this.#copyFor(seq);
+			const both =
+				copy &&
+				encodeObjectDatagram({
+					...object,
+					type: 0x09n,
+					properties: encodePreviousOpus(copy),
+				});
+			const sent = { seq, opus: payload, at: performance.now() };
+			this.#previous = sent;
 			if (!this.#datagramWriter) {
 				wt.datagrams.outgoingMaxAge = VOICE_DATAGRAM_MAX_AGE_MS;
 				this.#datagramWriter = wt.datagrams.writable.getWriter();
 			}
-			await this.#datagramWriter.write(datagram);
+			await this.#datagramWriter.write(
+				both && both.length <= max ? both : datagram,
+			);
+			// A write that waited holds the next frame back: that is no pause.
+			sent.at = performance.now();
 			return;
 		}
 		await this.#sendOnStream(
 			wt,
 			encodeVoiceObjectMessage(0n, { seq, opus: payload }),
 		);
+	}
+
+	// The frame before `seq`, to go out again with it (the receiver restores a
+	// single lost frame from it, 20 ms late): undefined when that frame was no
+	// datagram or is old, and over QMux, where this leg loses nothing. It adds
+	// bytes to a datagram that goes out anyway, not a packet, so it is not held
+	// back on a slow uplink: loss shrinks the congestion window, and a datagram
+	// that has to wait for it is the one that needs the copy most.
+	#copyFor(seq: number): Uint8Array | undefined {
+		const prev = this.#previous;
+		if (prev?.seq !== seq - 1 || performance.now() - prev.at > COPY_MAX_AGE_MS)
+			return undefined;
+		const reliable = (this.#sending ?? this.#chat).transportKind === "qmux-ws";
+		return reliable ? undefined : prev.opus;
 	}
 
 	/** The stream fallback: one long-lived uni stream kept open for the whole
@@ -259,7 +298,8 @@ export class MoqtVoiceClient {
 
 	/** Routes one incoming OBJECT_DATAGRAM (already decoded by
 	 * moqtClient.ts's datagram read loop) to onOpusFrame if its Track Alias
-	 * resolves to a known participant's audio track; anything else -- an
+	 * resolves to a known participant's audio track, after the copy of the
+	 * frame before it, if that one was lost; anything else -- an
 	 * alias outside the audio range, or a payload too short to carry the seq
 	 * header -- is dropped without throwing, mirroring handleIncomingStream's
 	 * own tolerance. */
@@ -272,7 +312,14 @@ export class MoqtVoiceClient {
 		} catch {
 			return;
 		}
-		this.#emit(participant, payload);
+		const previous = decodePreviousOpus(datagram.properties);
+		if (previous)
+			this.#emit(participant, {
+				seq: (payload.seq - 1) & 0xffff,
+				opus: previous,
+				restored: true,
+			});
+		this.#emit(participant, { ...payload, copied: previous !== undefined });
 	}
 
 	/** Routes one incoming uni stream (the publisher's long-lived audio relay
