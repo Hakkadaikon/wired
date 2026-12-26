@@ -67,4 +67,26 @@ covered by any number here: Safari, macOS, phones, real access networks.
 
 ## Measurements
 
-Filled in per task.
+### Baseline (server and frontend of 63b738574)
+
+Scenario `s32-video-latency`, 60 s per profile on one 4-core machine, two
+runs with impairment seeds 1 and 2 (shown as "seed 1, seed 2"). Latency is
+p50/p95 in ms from capture to picture; "drawn" is frames drawn of frames
+sent; voice is send to jitter-buffer drain, playback delay not included.
+
+| Profile | Camera ms | Camera drawn | Screen ms | Screen drawn | Voice ms |
+|---|---|---|---|---|---|
+| clean | 8/84, 5/31 | 100%, 100% | 32/217, 25/90 | 100%, 100% | 53/75, 52/72 |
+| delay80 | 176/265, 178/287 | 100%, 99% | 222/594, 221/527 | 99%, 100% | 210/246, 215/247 |
+| loss2-jitter40 | 540/1317, 509/1039 | 54%, 62% | 351/1238, 286/1250 | 64%, 75% | 141/195, 139/177 |
+| cap-q100 (uplink 555 kbps) | 2106/3946, 1952/3175 | 24%, 29% | 1805/4006, 1772/3130 | 40%, 52% | 146/174, 146/169 |
+| down400 | 686/1604, 714/1506 | 44%, 50% | 461/1409, 422/1202 | 62%, 64% | 284/334, 283/344 |
+| down600 | 469/820, 385/744 | 92%, 93% | 437/970, 337/934 | 91%, 93% | 279/345, 258/318 |
+| rtt50-loss5 | 152/372, 154/363 | 96%, 96% | 191/623, 183/511 | 97%, 97% | 112/147, 111/143 |
+| rtt150-loss5 | 1262/1963, 1144/2374 | 40%, 43% | 994/2174, 1219/2618 | 69%, 72% | 215/257, 217/264 |
+
+Two runs of the same build differ by up to about 20% in the camera's p50
+and more in p95, so a change counts only when both seeds move the same way
+by more than that. The low variant was drawn once in all 16 runs.
+
+Later results are filled in per task.
