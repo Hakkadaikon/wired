@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { evaluateVoiceGates } from "../lib/voiceGates.mjs";
+import { evaluateVoiceGates, restoredGate } from "../lib/voiceGates.mjs";
 
 const trace = ({
 	lossRate = 0,
@@ -14,7 +14,6 @@ const trace = ({
 	skippedCount = 0,
 	playCount = 100,
 	plcCount = 0,
-	restoredCount,
 }) => ({
 	user1: {
 		perSender: {
@@ -23,7 +22,6 @@ const trace = ({
 				interArrivalMs: { p50: 20, p95: 25, p99 },
 				sendBytesMean,
 				plcCount,
-				restoredCount,
 			},
 		},
 		playheadLag: {
@@ -135,16 +133,26 @@ test("plcCount below minPlcCount fails when overridden; default minPlcCount (0) 
 	);
 });
 
-test("restoredCount below minRestoredCount fails when overridden; the default (0) never fails", () => {
-	assert.deepEqual(evaluateVoiceGates(trace({})), []);
-	const g = { minRestoredCount: 1 };
-	// A page that restores nothing reports 0, one that cannot reports none.
-	for (const restoredCount of [0, undefined]) {
-		const fails = evaluateVoiceGates(trace({ restoredCount }), g);
-		assert.equal(fails.length, 1);
-		assert.match(fails[0], /restored/);
-	}
-	assert.deepEqual(evaluateVoiceGates(trace({ restoredCount: 1 }), g), []);
+// 1 % loss on each of two legs: 1000 frames lose 19.9, and the datagram after
+// 98 % of those arrives, so 19.5 can be restored; half of that is 9.75.
+test("restoredGate: a run must restore half of what its loss rate predicts", () => {
+	const run = (...counts) => ({
+		user1: {
+			perSender: Object.fromEntries(
+				counts.map((restoredCount, i) => [
+					`user${i + 2}`,
+					{ loss: { received: 490, lost: 10 }, restoredCount },
+				]),
+			),
+		},
+	});
+	assert.deepEqual(restoredGate(run(10, 0), 0.01), []); // pairs add up
+	const fails = restoredGate(run(9, 0), 0.01);
+	assert.equal(fails.length, 1);
+	assert.match(fails[0], /restored frames 9 < 9\.8/);
+	// A page that cannot restore reports no count.
+	assert.equal(restoredGate(run(undefined, undefined), 0.01).length, 1);
+	assert.deepEqual(restoredGate(run(0, 0), 0), []); // no loss, no copies used
 });
 
 test("maxPlcCount Infinity never fails", () => {

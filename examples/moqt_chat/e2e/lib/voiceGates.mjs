@@ -13,19 +13,7 @@ export const DEFAULT_VOICE_GATES = {
 	maxSkippedRate: 0.01, // fraction of play() calls dropped by the lag cap
 	maxPlcCount: 0, // concealed losses per pub->sub pair (0 = clean network)
 	minPlcCount: 0, // report-only unless a scenario overrides it (e.g. loss profile)
-	minRestoredCount: 0, // frames restored from a copy per pub->sub pair, likewise
 };
-
-// Events a lossy profile must show, or it tested nothing.
-function missingEvents(pair, s, g) {
-	const minimums = [
-		["plc count", s.plcCount ?? 0, g.minPlcCount],
-		["restored frames", s.restoredCount ?? 0, g.minRestoredCount],
-	];
-	return minimums
-		.filter(([, count, min]) => count < min)
-		.map(([name, count, min]) => `${pair}: ${name} ${count} < ${min}`);
-}
 
 /**
  * @param {object} voiceTrace summarizeVoiceTrace() result
@@ -63,7 +51,11 @@ export function evaluateVoiceGates(voiceTrace, overrides = {}) {
 					`${src}->${page}: plc count ${plcCount} > ${g.maxPlcCount}`,
 				);
 			}
-			failures.push(...missingEvents(`${src}->${page}`, s, g));
+			if (plcCount < g.minPlcCount) {
+				failures.push(
+					`${src}->${page}: plc count ${plcCount} < ${g.minPlcCount}`,
+				);
+			}
 		}
 		const lag = data.playheadLag;
 		if (lag) {
@@ -92,4 +84,24 @@ export function evaluateVoiceGates(voiceTrace, overrides = {}) {
 		}
 	}
 	return failures;
+}
+
+// A voice datagram carries a copy of the frame before it. A lost frame can be
+// restored when the next datagram arrives, so a run with random loss lossRate
+// on each of its two legs should restore about frames * q * (1 - q), where q is
+// the loss over both. Less than half of that means most copies are missing.
+// Judged over the whole run: one pair has only about 20 at 1 % loss, too few
+// to tell half from bad luck.
+export function restoredGate(voiceTrace, lossRate) {
+	const pairs = Object.values(voiceTrace).flatMap((page) =>
+		Object.values(page.perSender),
+	);
+	const sum = (count) => pairs.reduce((n, s) => n + count(s), 0);
+	const q = 1 - (1 - lossRate) ** 2;
+	const frames = sum((s) => s.loss.received + s.loss.lost);
+	const min = (frames * q * (1 - q)) / 2;
+	const restored = sum((s) => s.restoredCount ?? 0);
+	return restored < min
+		? [`restored frames ${restored} < ${min.toFixed(1)} over all pairs`]
+		: [];
 }
