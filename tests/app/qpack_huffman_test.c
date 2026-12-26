@@ -126,11 +126,10 @@ static void test_huffman_litname_hname(void) {
 }
 
 /* Pinning: RFC 9204 7 (see [QPACK] SS7 field-compression abuse) -- Huffman
- * decode cost must stay linear in the bounded input length, never blow up
- * on a maximal-length code path (each byte costs at most HUFF_MAXLEN=30
- * bit-steps before failing closed) (V-0448). This pins that a large input
- * of the worst-case (all-0xFF, longest code prefix) bytes fails closed
- * rather than looping or growing unbounded. */
+ * decode cost must stay linear in the bounded input length (V-0448): each
+ * symbol takes at least 5 bits and at most 26 length steps. This pins that a
+ * large all-0xFF input is refused at its first symbol (EOS);
+ * test_huffman_long_run_of_long_codes runs the long codes to the end. */
 static void test_qpack_huffman_decode_cost_bounded(void) {
   u8 src[256];
   for (usz i = 0; i < sizeof src; i++) {
@@ -192,6 +191,85 @@ static void test_huffman_encode_roundtrip_all_bytes(void) {
   CHECK(hf_roundtrip(all, sizeof all));
 }
 
+/* Property: every octet value decodes from every bit offset within an octet
+ * ('0' is five zero bits, so k of them start it at bit 5k mod 8), and what
+ * follows it stays in step. */
+static void test_huffman_every_symbol_every_offset(void) {
+  u8 s[9] = {'0', '0', '0', '0', '0', '0', '0', '0', '0'};
+  for (usz i = 0; i < 256; i++) {
+    for (usz k = 0; k < 8; k++) {
+      s[k] = (u8)i;
+      CHECK(hf_roundtrip(s, k + 2));
+      s[k] = '0';
+    }
+  }
+}
+
+/* RFC 7541 5.2: a code cut at an octet boundary leaves 8 or more bits that
+ * are no whole symbol: an error for every octet value coded in 2 octets or
+ * more. */
+static void test_huffman_cut_code_rejected(void) {
+  for (usz i = 0; i < 256; i++) {
+    u8         c  = (u8)i, enc[4], out[8];
+    wired_obuf ob = obuf_of(out, sizeof out);
+    usz        e  = qpack_huffman_encode(
+        wired_span_of(&c, 1), wired_mspan_of(enc, sizeof enc));
+    CHECK(e == 1 || qpack_huffman_decode(wired_span_of(enc, e - 1), &ob) == 0);
+  }
+}
+
+/* n octets holding k '0' symbols (5k zero bits), then ones to the end. */
+static void hf_zeros_then_ones(u8* b, usz n, usz k) {
+  for (usz i = 0; i < 8 * n; i++) {
+    u8 bit   = (u8)(0x80 >> (i & 7));
+    b[i / 8] = i < 5 * k ? (u8)(b[i / 8] & ~bit) : (u8)(b[i / 8] | bit);
+  }
+}
+
+/* RFC 7541 5.2, every run length of trailing ones up to 64 bits: 0..7 is
+ * padding; 8..29 is too long a padding and 30 or more holds the EOS symbol,
+ * both errors. A padding whose last bit is 0 is an error at each length. */
+static void test_huffman_trailing_ones_every_length(void) {
+  for (usz k = 0; k < 8; k++) {
+    for (usz n = (5 * k + 7) / 8; n <= 8; n++) {
+      u8         b[8] = {0}, out[16];
+      wired_obuf ob   = obuf_of(out, sizeof out);
+      usz        ones = 8 * n - 5 * k;
+      hf_zeros_then_ones(b, n, k);
+      CHECK(qpack_huffman_decode(wired_span_of(b, n), &ob) == (ones < 8));
+      if (ones - 1 < 7) {
+        CHECK(ob.len == k);
+        b[n - 1] ^= 1;
+        CHECK(qpack_huffman_decode(wired_span_of(b, n), &ob) == 0);
+      }
+    }
+  }
+}
+
+/* 0x06 is '0' (00000) and padding 110: a refused tail leaves no octet that
+ * was never coded in dst. */
+static void test_huffman_refused_tail_writes_nothing(void) {
+  const u8   enc[] = {0x06};
+  u8         out[2] = {0xaa, 0xaa};
+  wired_obuf ob     = obuf_of(out, sizeof out);
+  CHECK(qpack_huffman_decode(wired_span_of(enc, sizeof enc), &ob) == 0);
+  CHECK(out[0] == '0' && out[1] == 0xaa);
+}
+
+/* The dearest input that decodes: 256 times octet 0x02, whose code has 28
+ * bits (RFC 7541 Appendix B), so each symbol takes 24 length steps. */
+static void test_huffman_long_run_of_long_codes(void) {
+  u8 run[256];
+  for (usz i = 0; i < sizeof run; i++) {
+    run[i] = 0x02;
+  }
+  CHECK(
+      qpack_huffman_encode(
+          wired_span_of(run, sizeof run), wired_mspan_of(run, 0)) ==
+      sizeof run * 28 / 8);
+  CHECK(hf_roundtrip(run, sizeof run));
+}
+
 /* An empty dst only sizes the code; a short dst is never written past. */
 static void test_huffman_encode_sizing(void) {
   u8         out[4] = {0xaa, 0xaa, 0xaa, 0xaa};
@@ -226,6 +304,11 @@ static void test_huffman_string_picks_shorter(void) {
 void test_qpack_huffman(void) {
   test_huffman_encode_rfc_vectors();
   test_huffman_encode_roundtrip_all_bytes();
+  test_huffman_every_symbol_every_offset();
+  test_huffman_cut_code_rejected();
+  test_huffman_trailing_ones_every_length();
+  test_huffman_refused_tail_writes_nothing();
+  test_huffman_long_run_of_long_codes();
   test_huffman_encode_sizing();
   test_huffman_string_picks_shorter();
   test_huffman_rfc_vector();
