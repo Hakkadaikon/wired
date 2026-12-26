@@ -287,7 +287,201 @@ static void test_moqtrun_stream_mode1_torn_first_object(void) {
   CHECK(mcut_relay() && mcut_relay()->hdr_len == 0);
 }
 
+/* The bytes accepted on subscriber stream sid are want[0..n), in order. */
+static int mcut_sid_sends_are(u64 sid, const u8* want, usz n) {
+  usz off = 0;
+  for (usz i = 0; i < g_n_calls; i++) {
+    const moqtrun_test_call* c = &g_calls[i];
+    if (c->kind != 3 || c->refused || c->stream_id != sid) {
+      continue;
+    }
+    if (c->wire_len > n - off ||
+        c->payload_hash !=
+            moqtrun_test_fnv1a64(
+                MOQTRUN_TEST_FNV1A64_SEED, want + off, c->wire_len)) {
+      return 0;
+    }
+    off += c->wire_len;
+  }
+  return off == n;
+}
+
+/* Objects 1, 2, ... behind mcut_init's Object 0, one per payload length
+ * in len[0..k), each byte seeded so no two streams or offsets look alike;
+ * returns the wire length. A length of 0 is an empty Object. */
+static usz mcut_objs(wired_mspan out, u8 seed, const usz* len, usz k) {
+  static u8 pay[WIRED_MOQTRUN_RELAY_FRAG_MAX];
+  usz       n = 0;
+  for (usz i = 0; i < sizeof pay; i++) {
+    pay[i] = (u8)(i * 7 + i / 251 + seed);
+  }
+  for (usz j = 0; j < k; j++) {
+    CHECK(moqdata_obj_put(out, &n, 0, wired_span_of(pay + j, len[j])));
+  }
+  return n;
+}
+
+/* p[0..n) on A's stream sid, step bytes at a time. */
+static void mcut_send_steps(u64 sid, const u8* p, usz n, usz step) {
+  for (usz at = 0; at < n; at += step) {
+    usz k = (usz)u64_min(step, n - at);
+    mt_feed(&mtst_hub, SESS_A, sid, wired_span_of(p + at, k), 0);
+  }
+}
+
+/* A piece in the middle of an Object only joins the held bytes: the round
+ * scratch, where held and new bytes meet once the Object completes, stays
+ * untouched, so a long Object is not copied again with every piece. */
+static void test_moqtrun_cut_middle_piece_not_rejoined(void) {
+  static u8        big[2048];
+  static const usz len[1] = {2000};
+  u8               buf[MOQTRUN_TEST_MAX_PAYLOAD];
+  usz              ends[3];
+  mcut_init(buf, ends, 0);
+  mcut_send(buf, 0, ends[0], 0);
+  usz n = mcut_objs(wired_mspan_of(big, sizeof big), 1, len, 1);
+  moqtrun_test_reset();
+  mcut_send(big, 0, 500, 0);
+  bytes_memset(mtst_hub.relay_scratch, 0xEE, 16);
+  mcut_send(big, 500, 1000, 0);
+  mcut_send(big, 1000, 1500, 0);
+  CHECK(
+      mtst_hub.relay_scratch[0] == 0xEE && mtst_hub.relay_scratch[15] == 0xEE);
+  CHECK(mcut_relay() && mcut_relay()->frag_len == 1500);
+  mcut_send(big, 1500, n, 0);
+  CHECK(moqtrun_test_sends_are(big, n));
+  CHECK(mcut_relay() && mcut_relay()->frag_len == 0);
+}
+
+/* Every piece size from one byte to the whole run goes out byte for byte:
+ * heads split at each offset, an empty Object, pieces ending on, before
+ * and past an Object's end. */
+static void mcut_every_piece_size(int reliable) {
+  static const usz len[6] = {70, 0, 1, 63, 64, 20};
+  u8               buf[MOQTRUN_TEST_MAX_PAYLOAD], run[300];
+  usz              ends[3];
+  usz              n = mcut_objs(wired_mspan_of(run, sizeof run), 1, len, 6);
+  for (usz step = 1; step <= n; step++) {
+    mcut_init(buf, ends, reliable);
+    mcut_send(buf, 0, ends[0], 0);
+    moqtrun_test_reset();
+    mcut_send_steps(MCUT_SID, run, n, step);
+    CHECK(moqtrun_test_sends_are(run, n));
+    CHECK(moqtrun_test_frag_free(&mtst_hub) == WIRED_MOQTRUN_FRAG_POOL);
+  }
+}
+
+static void test_moqtrun_cut_every_piece_size(void) {
+  mcut_every_piece_size(0);
+  mcut_every_piece_size(1);
+}
+
+/* The longest Object that can wait in a buffer, and the pieces around its
+ * end: one byte short of it, exactly it, and one byte into the next. */
+static void test_moqtrun_cut_longest_object_pieces(void) {
+  static u8 run[WIRED_MOQTRUN_RELAY_FRAG_MAX + 16];
+  const usz len[2] = {WIRED_MOQTRUN_RELAY_FRAG_MAX - 4, 4};
+  u8        buf[MOQTRUN_TEST_MAX_PAYLOAD];
+  usz       ends[3];
+  usz       n   = mcut_objs(wired_mspan_of(run, sizeof run), 1, len, 2);
+  const usz end = n - 6; /* Object 2 is Delta, Length and 4 bytes */
+  for (usz last = end - 1; last <= end + 1; last++) {
+    mcut_init(buf, ends, 0);
+    mcut_send(buf, 0, ends[0], 0);
+    moqtrun_test_reset();
+    mcut_send_steps(MCUT_SID, run, 14400, 1200);
+    mcut_send(run, 14400, last, 0);
+    mcut_send(run, last, n, 0);
+    CHECK(moqtrun_test_sends_are(run, n));
+    CHECK(mtst_hub.stat_frag_drop == 0);
+  }
+}
+
+/* The held Object's age starts where its header completed (draft-23
+ * 9.19.4) and later pieces leave it alone. */
+static void test_moqtrun_cut_pieces_keep_age(void) {
+  u8  buf[MOQTRUN_TEST_MAX_PAYLOAD];
+  usz ends[3];
+  mcut_init(buf, ends, 0);
+  mcut_send(buf, 0, ends[0], 0);
+  wired_moqt_tick(&mtst_hub, 100);
+  mcut_send(buf, ends[0], ends[0] + 1, 0); /* the ID Delta alone */
+  wired_moqt_tick(&mtst_hub, 200);
+  mcut_send(buf, ends[0] + 1, ends[0] + 3, 0); /* the header is whole */
+  CHECK(mcut_relay() && mcut_relay()->frag_ms == 200);
+  wired_moqt_tick(&mtst_hub, 300);
+  mcut_send(buf, ends[0] + 3, ends[0] + 4, 0);
+  CHECK(mcut_relay() && mcut_relay()->frag_ms == 200);
+}
+
+/* Two streams of the track torn at the same time keep their bytes apart,
+ * and a reset of one mid-Object leaves the other whole and gives the
+ * buffer back. */
+static void mcut_two_streams(int reset) {
+  static u8        a[4096], b[4096];
+  static const usz len[2] = {2000, 1500};
+  u8               buf[MOQTRUN_TEST_MAX_PAYLOAD], hdr[MOQTRUN_TEST_MAX_PAYLOAD];
+  usz              ends[3];
+  mcut_init(buf, ends, 0);
+  mcut_send(buf, 0, ends[0], 0);
+  u64 sid_a = mcut_sub_sid();
+  mcut_stream(hdr, 1, 1, (const u64[1]){10}, 1, ends); /* same Group */
+  mt_feed(&mtst_hub, SESS_A, MCUT_SID + 4, wired_span_of(hdr, ends[0]), 0);
+  u64 sid_b = mcut_sub_sid();
+  usz n     = mcut_objs(wired_mspan_of(a, sizeof a), 1, len, 2);
+  mcut_objs(wired_mspan_of(b, sizeof b), 99, len, 2);
+  moqtrun_test_reset();
+  for (usz at = 0; at < n; at += 700) {
+    usz k = (usz)u64_min(700, n - at);
+    mcut_send(a, at, at + k, 0);
+    if (reset && at == 700) {
+      wired_moqt_on_stream_reset(&mtst_hub, SESS_A, MCUT_SID + 4, 1, 0);
+      CHECK(moqtrun_test_frag_free(&mtst_hub) == WIRED_MOQTRUN_FRAG_POOL - 1);
+    }
+    if (!reset) {
+      mt_feed(&mtst_hub, SESS_A, MCUT_SID + 4, wired_span_of(b + at, k), 0);
+    }
+  }
+  CHECK(sid_a != sid_b && mcut_sid_sends_are(sid_a, a, n));
+  CHECK(reset || mcut_sid_sends_are(sid_b, b, n));
+  CHECK(moqtrun_test_frag_free(&mtst_hub) == WIRED_MOQTRUN_FRAG_POOL);
+}
+
+static void test_moqtrun_cut_two_streams(void) {
+  mcut_two_streams(0);
+  mcut_two_streams(1);
+}
+
+/* C subscribes while an Object is half in: B's stream goes on unbroken,
+ * and C is sent nothing of the Object it has no start of. */
+static void test_moqtrun_cut_join_mid_object(void) {
+  static u8        a[4096];
+  static const usz len[2] = {2000, 4};
+  u8               buf[MOQTRUN_TEST_MAX_PAYLOAD];
+  usz              ends[3];
+  moqctl_ftn       f = mf_track();
+  mcut_init(buf, ends, 0);
+  mcut_send(buf, 0, ends[0], 0);
+  u64 sid = mcut_sub_sid();
+  usz n   = mcut_objs(wired_mspan_of(a, sizeof a), 1, len, 2);
+  mcut_send(a, 0, 700, 0);
+  mtst_subscribe(SESS_C, mtst_join(SESS_C), &f);
+  moqtrun_test_reset();
+  mcut_send(a, 700, 1400, 0);
+  for (usz i = 0; i < g_n_calls; i++) {
+    CHECK(g_calls[i].s != SESS_C);
+  }
+  mcut_send(a, 1400, n, 0);
+  CHECK(mcut_sid_sends_are(sid, a + 700, n - 700));
+}
+
 static void test_moqtrun_cut(void) {
+  test_moqtrun_cut_middle_piece_not_rejoined();
+  test_moqtrun_cut_every_piece_size();
+  test_moqtrun_cut_longest_object_pieces();
+  test_moqtrun_cut_pieces_keep_age();
+  test_moqtrun_cut_two_streams();
+  test_moqtrun_cut_join_mid_object();
   test_moqtrun_stream_gone_round_full();
   test_moqtrun_stream_header_then_gone_object();
   test_moqtrun_stream_mode1_torn_first_object();

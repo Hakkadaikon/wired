@@ -6,9 +6,20 @@ static i32 moqtrun_frag_slot_for(
     wired_moqt_hub* hub, wired_moqtrun_relay* relay, usz n);
 static u64 moqtrun_relay_born(
     const wired_moqt_hub* hub, const wired_moqtrun_relay* r, u64 now);
-static u64 moqtrun_tail_born(usz off, u64 now, u64 born);
 static usz moqtrun_frag_join(
     wired_moqt_hub* hub, const wired_moqtrun_relay* relay, wired_span data);
+static int moqtrun_frag_fits(const wired_moqtrun_relay* relay, usz n);
+static int moqtrun_frag_extend(
+    wired_moqt_hub*      hub,
+    wired_moqtrun_relay* relay,
+    wired_span           data,
+    u64                  born_ms);
+static usz moqtrun_frag_round(
+    wired_moqt_hub*      hub,
+    wired_moqtrun_track* track,
+    wired_moqtrun_relay* relay,
+    wired_span           data,
+    u64                  born_ms);
 
 static int moqtrun_frag_slot_free(const wired_moqt_hub* hub, usz i) {
   const wired_moqtrun_relay* o = hub->frag_owner[i];
@@ -111,22 +122,70 @@ static u64 moqtrun_relay_born(
   return moqtrun_cut_head(hub, r, &o) ? r->frag_ms : now;
 }
 
-/* Arrival of the tail held after a delivery whose whole Objects end at
- * off: a held fragment is under one Object, so past a whole one the tail
- * starts in this delivery (now); with none it still starts at born. */
-static u64 moqtrun_tail_born(usz off, u64 now, u64 born) {
-  return off ? now : born;
-}
-
 /* relay's held fragment, then data, in hub->relay_scratch; their length. */
 static usz moqtrun_frag_join(
     wired_moqt_hub* hub, const wired_moqtrun_relay* relay, wired_span data) {
-  if (relay->frag_len) {
+  if (relay->frag_idx >= 0) {
     bytes_memcpy(
         hub->relay_scratch, hub->frag_pool[relay->frag_idx], relay->frag_len);
   }
   bytes_memcpy(hub->relay_scratch + relay->frag_len, data.p, data.n);
   return relay->frag_len + data.n;
+}
+
+/* relay holds a fragment and n more bytes fit its buffer. */
+static int moqtrun_frag_fits(const wired_moqtrun_relay* relay, usz n) {
+  return relay->frag_idx >= 0 &&
+         relay->frag_len + n < WIRED_MOQTRUN_RELAY_FRAG_MAX;
+}
+
+/* data written behind relay's held fragment and, when the Object is still
+ * torn after it, held there: the bytes already held are not copied again
+ * with every piece of a long Object. 0, with the fragment as it was, when
+ * the delivery needs the whole round (moqtrun_frag_round). */
+static int moqtrun_frag_extend(
+    wired_moqt_hub*      hub,
+    wired_moqtrun_relay* relay,
+    wired_span           data,
+    u64                  born_ms) {
+  usz            off = 0;
+  moqdata_objseq seq = relay->seq;
+  moqdata_obj    o;
+  if (!moqtrun_frag_fits(relay, data.n)) {
+    return 0;
+  }
+  u8* held = hub->frag_pool[relay->frag_idx];
+  usz n    = relay->frag_len + data.n;
+  bytes_memcpy(held + relay->frag_len, data.p, data.n);
+  if (moqdata_obj_take(wired_span_of(held, n), &off, &seq, &o) !=
+      MOQDATA_INSUFFICIENT) {
+    return 0;
+  }
+  relay->frag_len = n;
+  relay->frag_ms  = born_ms;
+  return 1;
+}
+
+/* Joins the held fragment and data in hub->relay_scratch, decodes the
+ * whole Objects and holds the tail; the whole Objects' length. A held
+ * fragment is normally under one Object (a head cut at a nonexistent
+ * Object can hold whole ones), so a tail past a whole one starts in this
+ * delivery; with none it still starts at born_ms. */
+static usz moqtrun_frag_round(
+    wired_moqt_hub*      hub,
+    wired_moqtrun_track* track,
+    wired_moqtrun_relay* relay,
+    wired_span           data,
+    u64                  born_ms) {
+  usz total = moqtrun_frag_join(hub, relay, data);
+  usz off   = 0;
+  moqtrun_decode_object_loop(
+      hub, wired_span_of(hub->relay_scratch, total), &off, &relay->seq,
+      relay->group_id, track);
+  moqtrun_relay_save_frag(
+      hub, relay, hub->relay_scratch + off, total - off,
+      off ? hub->live.last_now_ms : born_ms);
+  return off;
 }
 
 /* Object-boundary normalization (wired_moqtrun_relay's frag doc): prepends
@@ -136,7 +195,9 @@ static usz moqtrun_frag_join(
  * forward as a round, because a forwarded round can be dropped per
  * subscriber and a dropped round must never end mid-Object (the tail
  * itself goes out through moqtrun_cut_push); Objects recorded
- * nonexistent are cut out of it (moqtrun_gone_round). Decoding continues the
+ * nonexistent are cut out of it (moqtrun_gone_round). A delivery that
+ * leaves the held Object torn is appended to it in place instead
+ * (moqtrun_frag_extend). Decoding continues the
  * stream's own Object sequence (relay->seq, set from its SUBGROUP_HEADER
  * by moqtrun_relay_start), so each Object's ID counts toward the track's
  * Largest. *seq0_out receives the downstream chaining state as it was
@@ -150,17 +211,11 @@ wired_span moqtrun_relay_normalize(
     wired_span           data,
     u64*                 born_ms,
     moqdata_objseq*      seq0_out) {
-  u64 now   = hub->live.last_now_ms;
-  usz total = moqtrun_frag_join(hub, relay, data);
-  usz off   = 0;
-  *born_ms  = moqtrun_relay_born(hub, relay, now);
+  *born_ms  = moqtrun_relay_born(hub, relay, hub->live.last_now_ms);
   *seq0_out = relay->seq;
-  moqtrun_decode_object_loop(
-      hub, wired_span_of(hub->relay_scratch, total), &off, &relay->seq,
-      relay->group_id, track);
-  moqtrun_relay_save_frag(
-      hub, relay, hub->relay_scratch + off, total - off,
-      moqtrun_tail_born(off, now, *born_ms));
+  usz off   = moqtrun_frag_extend(hub, relay, data, *born_ms)
+                  ? 0
+                  : moqtrun_frag_round(hub, track, relay, data, *born_ms);
   return moqtrun_gone_round(
       hub, track, relay, wired_span_of(hub->relay_scratch, off), seq0_out);
 }
