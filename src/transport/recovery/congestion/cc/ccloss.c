@@ -12,7 +12,7 @@ void cc_on_persistent(cc* c) {
     return;
   }
   c->cwnd           = CC_MIN_WINDOW;
-  c->w_max_seg      = 0; /* RFC 9438 4.8: a new curve after slow start */
+  c->k_ms           = CC_NO_CURVE; /* RFC 9438 4.8: a new one after this */
   c->in_recovery    = 0;
   c->recovery_start = 0;
 }
@@ -34,6 +34,7 @@ static u64 loss_window_cubic(cc* c, u64 now) {
   c->cwnd_prior = c->cwnd;
   c->w_est      = u64_max(c->cwnd * 7 / 10, CC_MIN_WINDOW); /* cwnd_epoch */
   c->k_ms       = cubic_k_ms(cc_epoch_gap(c));
+  c->grow_rem   = 0;
   return c->w_est;
 }
 

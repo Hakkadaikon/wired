@@ -16,6 +16,9 @@
 #define CC_ALGO_BBR 2
 #define CC_ALGO_NEWRENO 3
 
+/* k_ms while CUBIC has no curve: from slow start until avoidance begins. */
+#define CC_NO_CURVE (~(u64)0)
+
 /** RFC 9002 7 congestion controller state: cwnd/ssthresh plus per-algorithm
  * fields for NewReno recovery tracking, CUBIC's epoch/window, and BBR's
  * phase machine and round accounting. */
@@ -26,14 +29,18 @@ typedef struct {
   u64 recovery_start; /* time the current recovery period began */
   int algo;           /* CC_ALGO_* */
   /** CUBIC: window at the last loss, or where the last slow start ended, in
-   * segments; 0 while there is no curve. */
+   * segments. */
   u64 w_max_seg;
-  u64 k_ms;     /* CUBIC: plateau offset for the current epoch */
+  u64 k_ms;     /* CUBIC: plateau offset for the epoch, or CC_NO_CURVE */
   u64 epoch_ms; /* CUBIC: when the curve began, plus the limited time */
   /** CUBIC, RFC 9438 4.3: W_est in bytes -- what an AIMD (Reno-like) sender
    * would have reached since the last loss. cwnd is never left below it. */
   u64 w_est;
   u64 cwnd_prior; /* CUBIC: cwnd just before the last reduction (4.3) */
+  /** CUBIC, RFC 9438 4.2: smoothed RTT in ms, set by the caller before each
+   * cc_on_ack; the curve is read this far ahead. */
+  u64 srtt_ms;
+  u64 grow_rem; /* CUBIC: growth under one byte, times cwnd, carried over */
   /** RFC 9002 7.2 / B.2 max_datagram_size: the largest datagram the path is
    * known to carry (MAX_DATAGRAM until DPLPMTUD validates more). The unit
    * the window grows by; the initial and minimum windows stay at their
@@ -66,8 +73,8 @@ void cc_note_limited(cc* c, int limited, u64 now);
 /* On ACK of `acked` bytes for a packet sent at time `sent_time`, observed at
  * `now`. Grows the window unless we are in recovery or app_limited; an ack of a
  * post-recovery packet exits recovery. CUBIC grows by
- * acked bytes below ssthresh (RFC 9438 4.10), then lifts cwnd onto its curve
- * at `now`, by at most half the acked bytes (4.2). */
+ * acked bytes below ssthresh (RFC 9438 4.10), then steps towards its curve
+ * one srtt_ms ahead, by at most half the acked bytes (4.2). */
 void cc_on_ack(cc* c, u64 acked, u64 sent_time, u64 now);
 
 /* On detected loss of a packet sent at `sent_time`: enter recovery and halve

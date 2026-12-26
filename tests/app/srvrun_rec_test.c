@@ -1573,6 +1573,7 @@ static void test_srvrun_cc_limited_time_off_cubic_clock(void) {
   CHECK(c.cc.app_limited == 0 && c.cc.epoch_ms == 16000);
   srvrec_ack(&c, pn, pn, 16050);
   CHECK(c.cc.in_recovery == 0 && c.cc.cwnd <= w);
+  CHECK(c.srtt_ms && c.cc.srtt_ms == c.srtt_ms); /* 4.2 reads the RTT */
 }
 
 /* RFC 9000 9.4: a move to a new path while limited starts the controller

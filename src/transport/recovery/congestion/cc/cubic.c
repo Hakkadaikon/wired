@@ -66,21 +66,30 @@ static void cubic_start(cc* c, u64 now) {
   c->k_ms      = 0;
   c->epoch_ms  = now;
   c->w_est     = c->cwnd;
+  c->grow_rem  = 0;
 }
 
-/* RFC 9438 4.1 / 4.3: lift cwnd onto the cubic curve at `now`, or onto
- * W_est where the curve is below it (the Reno-friendly region: with a small
- * window or a short RTT the curve alone takes seconds to regain a segment).
- * cwnd is put on W(now) itself, so 4.2's look-ahead to W(now + RTT), which
- * spreads the step over the next window of ACKs, would run one RTT early. */
+/* RFC 9438 4.4 / 4.5: move cwnd up by (target - cwnd) / cwnd per byte acked,
+ * so a window's worth of ACKs reaches the target. The part under one byte is
+ * carried over, or single-packet ACKs would lose a slow climb to rounding. */
+static void cubic_step(cc* c, u64 target, u64 acked) {
+  u64 up      = (u64_max(target, c->cwnd) - c->cwnd) * acked + c->grow_rem;
+  c->grow_rem = up % c->cwnd;
+  c->cwnd += up / c->cwnd;
+}
+
+/* RFC 9438 4.2 / 4.3: step cwnd towards the curve one RTT ahead of `now`, at
+ * most 1.5 cwnd, or onto W_est where that is higher (the Reno-friendly
+ * region: with a small window or a short RTT the curve alone takes seconds to
+ * regain a segment). */
 void cc_cubic_grow(cc* c, u64 acked, u64 now) {
-  u64 target;
-  if (!c->w_max_seg) {
+  u64 t;
+  if (c->k_ms == CC_NO_CURVE) {
     cubic_start(c, now);
   }
   cubic_west_grow(c, acked);
-  target = cubic_w(now - c->epoch_ms, c->k_ms, c->w_max_seg) * c->mss;
-  /* 4.2: at most 1.5 cwnd per window of ACKs */
-  target  = u64_min(target, c->cwnd + acked / 2);
-  c->cwnd = u64_max(c->cwnd, u64_max(target, c->w_est));
+  t = now + c->srtt_ms - c->epoch_ms;
+  t = cubic_w(t, c->k_ms, c->w_max_seg) * c->mss;
+  cubic_step(c, u64_min(t, c->cwnd * 3 / 2), acked);
+  c->cwnd = u64_max(c->cwnd, c->w_est);
 }

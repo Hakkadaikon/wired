@@ -130,6 +130,7 @@ static int srvrun_ackstep_grows(const srvrun_conn* c) {
  * A recovery period the step itself started began at now, after every
  * packet it acks, so re-checking the newest one drops them all (B.5). */
 void srvrun_ackstep_grow(srvrun_conn* c, u64 now_ms) {
+  c->cc.srtt_ms = c->srtt_ms; /* RFC 9438 4.2: CUBIC looks one RTT ahead */
   if (srvrun_ackstep_grows(c)) {
     cc_on_ack(
         &c->cc, srvrun_css_acked(c, c->ackstep.cc_bytes), c->ackstep.cc_sent_ms,

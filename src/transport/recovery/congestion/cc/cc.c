@@ -13,10 +13,12 @@ void cc_init_algo(cc* c, int algo) {
   c->recovery_start = 0;
   c->algo           = algo;
   c->w_max_seg      = 0;
-  c->k_ms           = 0;
+  c->k_ms           = CC_NO_CURVE;
   c->epoch_ms       = 0;
   c->w_est          = 0;
   c->cwnd_prior     = 0;
+  c->srtt_ms        = 0;
+  c->grow_rem       = 0;
   c->mss            = MAX_DATAGRAM;
   c->round_bytes    = 0;
   c->round_start_ms = 0;

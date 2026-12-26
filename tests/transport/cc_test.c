@@ -155,6 +155,92 @@ static void test_cc_cubic_mode(void) {
   CHECK(c.cwnd == 72000); /* K+5s: 10 + 50 segments, convex growth */
 }
 
+/* CUBIC after a loss at 1000 ms with a window of 22 segments: W_max 22,
+ * K = cbrt(16.5e9) = 2545 ms, cwnd 18480. */
+static void cct_cubic_lost(cc* c) {
+  cc_init_algo(c, CC_ALGO_CUBIC);
+  c->cwnd = 22 * MAX_DATAGRAM;
+  cc_on_loss(c, 500, 1000);
+  CHECK(c->cwnd == 18480);
+}
+
+/* RFC 9438 4.2 / 4.4: cct_cubic_lost, RTT 100 ms, an ACK at t = 100 ms. The
+ * target is W(200 ms) = 22 - 0.4 * 2.345^3 = 17 segments, 1920 bytes up; a
+ * window's worth of ACKs gets there, one packet adds 1920 * 1200 / 18480. */
+static void test_cc_cubic_concave_step(void) {
+  cc c;
+  cct_cubic_lost(&c);
+  c.srtt_ms = 100;
+  cc_on_ack(&c, 18480, 1001, 1100);
+  CHECK(c.cwnd == 20400);
+  cct_cubic_lost(&c);
+  c.srtt_ms = 100;
+  cc_on_ack(&c, 1200, 1001, 1100);
+  CHECK(c.cwnd == 18480 + 124);
+}
+
+/* On the curve's convex side: cwnd at W_max and W(K + 2 s) = 22 + 0.4 * 2^3
+ * = 25 segments one RTT ahead of the ACK, 3600 bytes up. */
+static void cct_cubic_convex(cc* c, u64 cwnd) {
+  cct_cubic_lost(c);
+  c->srtt_ms = 100;
+  c->cwnd    = cwnd;
+}
+
+/* RFC 9438 4.2 / 4.5. */
+static void test_cc_cubic_convex_step(void) {
+  cc c;
+  cct_cubic_convex(&c, 26400);
+  cc_on_ack(&c, 26400, 1001, 5445);
+  CHECK(c.cwnd == 30000);
+  cct_cubic_convex(&c, 26400);
+  cc_on_ack(&c, 1200, 1001, 5445);
+  CHECK(c.cwnd == 26400 + 163);
+}
+
+/* 24 bytes short of the target one packet adds 0.96 bytes. The fraction is
+ * kept: a window's worth of ACKs adds 24 * (1 - 1/e) = 15 bytes, whether
+ * they come per packet or per two packets. */
+static void test_cc_cubic_small_steps_add_up(void) {
+  for (u64 acked = 1200; acked <= 2400; acked += 1200) {
+    cc c;
+    cct_cubic_convex(&c, 30000 - 24);
+    for (u64 got = 0; got < 30000; got += acked) {
+      cc_on_ack(&c, acked, 1001, 5445);
+    }
+    CHECK(c.cwnd >= 29976 + 14 && c.cwnd <= 29976 + 16);
+  }
+}
+
+/* While limited neither the window nor the kept fraction moves, and in the
+ * Reno-friendly region (see below, W_est 2816) the RTT changes nothing. */
+static void test_cc_cubic_step_limits(void) {
+  cc c;
+  cct_cubic_convex(&c, 26400);
+  cc_note_limited(&c, 1, 1000);
+  cc_on_ack(&c, 1200, 1001, 5445);
+  CHECK(c.cwnd == 26400 && c.grow_rem == 0);
+  cc_init_algo(&c, CC_ALGO_CUBIC);
+  c.cwnd = 3600;
+  cc_on_loss(&c, 1000, 1000);
+  c.srtt_ms = 40;
+  cc_on_ack(&c, 1177, 1001, 1040);
+  CHECK(c.cwnd == 2816);
+}
+
+/* RFC 9438 4.7: a loss during the slow start after persistent congestion is
+ * still measured against the W_max before it: 10 segments under 22 leave
+ * W_max at 0.85 * 10 = 8. */
+static void test_cc_cubic_fast_convergence_after_persistent(void) {
+  cc c;
+  cct_cubic_lost(&c);
+  cc_on_persistent(&c);
+  cc_on_ack(&c, 9600, 1400, 1500);
+  CHECK(c.cwnd == 12000);
+  cc_on_loss(&c, 2000, 2100);
+  CHECK(c.w_max_seg == 8);
+}
+
 /* RFC 9438 4.2: however far the curve is ahead (100 s here), a window's worth
  * of acked bytes lifts cwnd to 1.5 times itself at most, and one packet by
  * half its size. */
@@ -330,15 +416,6 @@ static void test_cc_on_ack_grow_bounded_no_overflow(void) {
   CHECK(c.cwnd > before);         /* strictly grew, did not wrap small */
 }
 
-/* CUBIC after a loss at 1000 ms with a window of 22 segments: W_max 22,
- * K = cbrt(16.5e9) = 2545 ms, cwnd 18480. */
-static void cct_cubic_lost(cc* c) {
-  cc_init_algo(c, CC_ALGO_CUBIC);
-  c->cwnd = 22 * MAX_DATAGRAM;
-  cc_on_loss(c, 500, 1000);
-  CHECK(c->cwnd == 18480);
-}
-
 /* RFC 9438 4.2: the curve's elapsed time excludes the application-limited
  * time. 15 s of it, with or without ACKs (a silent connection), then 50 ms
  * of use: the curve is at t = 50 ms, 22 - 0.4 * 2.495^3 = 16 segments (19200);
@@ -354,7 +431,7 @@ static void test_cc_cubic_limited_time_not_counted(void) {
     }
     CHECK(c.cwnd == 18480); /* limited all the time: unchanged */
     cc_note_limited(&c, 0, 16000);
-    cc_on_ack(&c, 12000, 16000, 16050);
+    cc_on_ack(&c, c.cwnd, 16000, 16050);
     CHECK(c.cwnd == 19200);
   }
 }
@@ -370,8 +447,8 @@ static void test_cc_cubic_limited_periods_add_up(void) {
   cc_note_limited(&c, 1, 7500);
   cc_note_limited(&c, 0, 17500);
   CHECK(c.epoch_ms == 16000);
-  cc_on_ack(&c, 12000, 17900, 18000);
-  cc_on_ack(&c, 12000, 17900, 18000);
+  cc_on_ack(&c, c.cwnd, 17900, 18000);
+  cc_on_ack(&c, c.cwnd, 17900, 18000);
   CHECK(c.cwnd == 26400);
 }
 
@@ -419,7 +496,7 @@ static void test_cc_cubic_persistent_restarts_curve(void) {
   cc c;
   cct_cubic_restarted(&c);
   cct_ack_to(&c, 5000, 19239); /* W_est: + (1200 * 1200 / 19200) * 9 / 17 */
-  cc_on_ack(&c, 12000, 6990, 7000);
+  cc_on_ack(&c, c.cwnd, 6990, 7000);
   CHECK(c.cwnd == 22800);
 }
 
@@ -442,7 +519,8 @@ static void test_cc_cubic_persistent_twice(void) {
   cc_on_persistent(&c);
   CHECK(c.cwnd == CC_MIN_WINDOW && c.ssthresh == CC_MIN_WINDOW);
   cct_ack_to(&c, 2200, 3000);
-  cc_on_ack(&c, 6000, 4190, 4200);
+  cc_on_ack(&c, c.cwnd, 4190, 4200);
+  cc_on_ack(&c, c.cwnd, 4190, 4200);
   CHECK(c.cwnd == 6000); /* 2 + 0.4 * 2^3 = 5 segments */
 }
 
@@ -461,7 +539,7 @@ static void test_cc_cubic_persistent_then_limited(void) {
   cct_ack_to(&c, 5000, 19239);
   cc_note_limited(&c, 1, 6000);
   cc_note_limited(&c, 0, 26000);
-  cc_on_ack(&c, 12000, 26990, 27000); /* 2 s used */
+  cc_on_ack(&c, c.cwnd, 26990, 27000); /* 2 s used */
   CHECK(c.cwnd == 22800);
 }
 
@@ -534,7 +612,7 @@ static void test_cc_cubic_curve_after_hystart_exit(void) {
   cc_init_algo(&c, CC_ALGO_CUBIC);
   c.ssthresh = c.cwnd;
   cct_ack_to(&c, 5000, CC_INIT_WINDOW + 120);
-  cc_on_ack(&c, 12000, 6990, 7000);
+  cc_on_ack(&c, c.cwnd, 6990, 7000);
   CHECK(c.cwnd == 13 * MAX_DATAGRAM);
 }
 
@@ -586,6 +664,11 @@ static void test_cc_cubic_never_limited_unchanged(void) {
 }
 
 void test_cc(void) {
+  test_cc_cubic_concave_step();
+  test_cc_cubic_convex_step();
+  test_cc_cubic_small_steps_add_up();
+  test_cc_cubic_step_limits();
+  test_cc_cubic_fast_convergence_after_persistent();
   test_cc_cubic_limited_time_not_counted();
   test_cc_cubic_growth_capped_per_window();
   test_cc_cubic_limited_periods_add_up();
