@@ -32,7 +32,7 @@ typedef struct {
    * segments. */
   u64 w_max_seg;
   u64 k_ms;     /* CUBIC: plateau offset for the epoch, or CC_NO_CURVE */
-  u64 epoch_ms; /* CUBIC: when the curve began, plus the limited time */
+  u64 epoch_ms; /* CUBIC: when avoidance began, plus the limited time */
   /** CUBIC, RFC 9438 4.3: W_est in bytes -- what an AIMD (Reno-like) sender
    * would have reached since the last loss. cwnd is never left below it. */
   u64 w_est;

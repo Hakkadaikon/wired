@@ -36,10 +36,14 @@ static void grow(cc* c, u64 acked) {
   c->cwnd += inc;
 }
 
-/* Leave recovery once an ack arrives for a packet sent after it began. */
-static void maybe_exit_recovery(cc* c, u64 sent_time) {
+/* Leave recovery once an ack arrives for a packet sent after it began.
+ * Congestion avoidance starts here, and with it CUBIC's clock (RFC 9438 4.2);
+ * limited time before it does not count. */
+static void maybe_exit_recovery(cc* c, u64 sent_time, u64 now) {
   if (c->in_recovery && sent_time > c->recovery_start) {
     c->in_recovery = 0;
+    c->epoch_ms    = now;
+    c->limited_ms  = now;
   }
 }
 
@@ -81,7 +85,7 @@ void cc_on_ack(cc* c, u64 acked, u64 sent_time, u64 now) {
     feed_bbr(c, acked, sent_time, now);
     return;
   }
-  maybe_exit_recovery(c, sent_time);
+  maybe_exit_recovery(c, sent_time, now);
   if (cc_may_grow(c)) {
     grow_algo(c, acked, now);
   }

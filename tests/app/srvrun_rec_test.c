@@ -1565,6 +1565,7 @@ static void test_srvrun_cc_limited_time_off_cubic_clock(void) {
   cc_init_algo(&c.cc, CC_ALGO_CUBIC);
   w = c.cc.cwnd = 4 * srvrun_pkt_max(&c);
   cc_on_loss(&c.cc, 500, 1000);
+  cc_on_ack(&c.cc, 0, 1001, 1000); /* recovery ends, the clock starts */
   srvrec_pump(&c, 1000);
   CHECK(c.cc.app_limited == 1);
   c.resp[0].stream_credit = sizeof body;

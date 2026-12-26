@@ -146,7 +146,8 @@ static void test_cc_cubic_mode(void) {
   CHECK(c.cwnd == CC_INIT_WINDOW + 1200);
   cc_init_algo(&c, CC_ALGO_CUBIC);
   cc_on_loss(&c, 1000, 1000);
-  CHECK(c.cwnd == 8400); /* 12000 * 0.7 */
+  CHECK(c.cwnd == 8400);        /* 12000 * 0.7 */
+  cc_on_ack(&c, 0, 1001, 1000); /* recovery ends, the clock starts */
   cc_on_ack(&c, 8400, 1500, 1000 + 1957);
   CHECK(c.cwnd == 12000); /* the curve reaches W_max at t = K */
   for (int i = 0; i < 5; i++) {
@@ -156,11 +157,13 @@ static void test_cc_cubic_mode(void) {
 }
 
 /* CUBIC after a loss at 1000 ms with a window of 22 segments: W_max 22,
- * K = cbrt(16.5e9) = 2545 ms, cwnd 18480. */
+ * K = cbrt(16.5e9) = 2545 ms, cwnd 18480. Recovery ends at once (an empty
+ * ACK), so the curve's clock starts at 1000 ms. */
 static void cct_cubic_lost(cc* c) {
   cc_init_algo(c, CC_ALGO_CUBIC);
   c->cwnd = 22 * MAX_DATAGRAM;
   cc_on_loss(c, 500, 1000);
+  cc_on_ack(c, 0, 1001, 1000);
   CHECK(c->cwnd == 18480);
 }
 
@@ -196,6 +199,39 @@ static void test_cc_cubic_convex_step(void) {
   cct_cubic_convex(&c, 26400);
   cc_on_ack(&c, 1200, 1001, 5445);
   CHECK(c.cwnd == 26400 + 163);
+}
+
+/* One ACK for more than a window counts as a window: it stops at the target
+ * (20400, as above) and at the 1.5 x bound (3600 from the minimum window),
+ * and W_est grows by one window's worth. */
+static void test_cc_cubic_ack_over_one_window(void) {
+  cc c;
+  cct_cubic_lost(&c);
+  c.srtt_ms = 100;
+  cc_on_ack(&c, 36960, 1001, 1100);
+  CHECK(c.cwnd == 20400 && c.w_est == 18480 + 635);
+  cc_init_algo(&c, CC_ALGO_CUBIC);
+  c.cwnd = CC_MIN_WINDOW;
+  cc_on_loss(&c, 500, 1000);
+  c.srtt_ms = 100;
+  cc_on_ack(&c, 7200, 9900, 10000);
+  CHECK(c.cwnd == 3600);
+}
+
+/* RFC 9438 4.2: t counts from the start of congestion avoidance, which is the
+ * end of recovery and not the loss. The first ACK after it, for a full
+ * window, is at t = 0: W(RTT) is 16, 18 and 19 segments for these RTTs. */
+static void test_cc_cubic_clock_starts_after_recovery(void) {
+  static const u64 want[3][2] = {{100, 16}, {350, 18}, {600, 19}};
+  for (usz i = 0; i < 3; i++) {
+    cc c;
+    cc_init_algo(&c, CC_ALGO_CUBIC);
+    c.cwnd = 22 * MAX_DATAGRAM;
+    cc_on_loss(&c, 500, 1000);
+    c.srtt_ms = want[i][0];
+    cc_on_ack(&c, 18480, 1001, 1001 + c.srtt_ms);
+    CHECK(c.cwnd == want[i][1] * MAX_DATAGRAM);
+  }
 }
 
 /* 24 bytes short of the target one packet adds 0.96 bytes. The fraction is
@@ -248,6 +284,7 @@ static void test_cc_cubic_growth_capped_per_window(void) {
   cc c;
   cc_init_algo(&c, CC_ALGO_CUBIC);
   cc_on_loss(&c, 1000, 1000);
+  cc_on_ack(&c, 0, 1001, 1000);
   cc_on_ack(&c, 8400, 1500, 101000);
   CHECK(c.cwnd == 12600);
   cc_on_ack(&c, 1200, 1500, 101000);
@@ -452,16 +489,17 @@ static void test_cc_cubic_limited_periods_add_up(void) {
   CHECK(c.cwnd == 26400);
 }
 
-/* A loss inside a limited period starts the epoch at the loss: the limited
- * time before it belongs to no epoch. Persistent congestion there leaves the
- * window at the minimum until it is used. */
+/* Recovery ends inside a limited period: the clock starts there, and neither
+ * the loss nor the limited time before it counts. Persistent congestion there
+ * leaves the window at the minimum until it is used. */
 static void test_cc_cubic_loss_while_limited(void) {
   cc c;
   cc_init_algo(&c, CC_ALGO_CUBIC);
   c.cwnd = 22 * MAX_DATAGRAM;
   cc_note_limited(&c, 1, 100);
   cc_on_loss(&c, 4000, 5000);
-  CHECK(c.cwnd == 18480 && c.epoch_ms == 5000);
+  cc_on_ack(&c, 1200, 5001, 5010);
+  CHECK(c.cwnd == 18480 && c.epoch_ms == 5010);
   cc_note_limited(&c, 0, 5020);
   CHECK(c.epoch_ms == 5020);
   cc_note_limited(&c, 1, 5030);
@@ -666,6 +704,8 @@ static void test_cc_cubic_never_limited_unchanged(void) {
 void test_cc(void) {
   test_cc_cubic_concave_step();
   test_cc_cubic_convex_step();
+  test_cc_cubic_ack_over_one_window();
+  test_cc_cubic_clock_starts_after_recovery();
   test_cc_cubic_small_steps_add_up();
   test_cc_cubic_step_limits();
   test_cc_cubic_fast_convergence_after_persistent();

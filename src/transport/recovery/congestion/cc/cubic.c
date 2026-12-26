@@ -70,8 +70,9 @@ static void cubic_start(cc* c, u64 now) {
 }
 
 /* RFC 9438 4.4 / 4.5: move cwnd up by (target - cwnd) / cwnd per byte acked,
- * so a window's worth of ACKs reaches the target. The part under one byte is
- * carried over, or single-packet ACKs would lose a slow climb to rounding. */
+ * so one ACK for a full window reaches the target, and a window of per-packet
+ * ACKs covers about 63 % of the way. The part under one byte is carried over,
+ * or single-packet ACKs would lose a slow climb to rounding. */
 static void cubic_step(cc* c, u64 target, u64 acked) {
   u64 up      = (u64_max(target, c->cwnd) - c->cwnd) * acked + c->grow_rem;
   c->grow_rem = up % c->cwnd;
@@ -81,9 +82,11 @@ static void cubic_step(cc* c, u64 target, u64 acked) {
 /* RFC 9438 4.2 / 4.3: step cwnd towards the curve one RTT ahead of `now`, at
  * most 1.5 cwnd, or onto W_est where that is higher (the Reno-friendly
  * region: with a small window or a short RTT the curve alone takes seconds to
- * regain a segment). */
+ * regain a segment). An ACK for more than a window counts as one window, or
+ * it would pass the target. */
 void cc_cubic_grow(cc* c, u64 acked, u64 now) {
   u64 t;
+  acked = u64_min(acked, c->cwnd);
   if (c->k_ms == CC_NO_CURVE) {
     cubic_start(c, now);
   }

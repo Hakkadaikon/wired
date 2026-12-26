@@ -24,13 +24,11 @@ static u64 cc_epoch_gap(const cc* c) {
   return w_max > c->w_est ? (w_max - c->w_est) * 1000 / c->mss : 0;
 }
 
-/* RFC 9438 4.6/4.7: remember W_max (fast convergence), re-anchor the cubic
- * epoch at this loss, shrink by beta_cubic (0.7). */
-static u64 loss_window_cubic(cc* c, u64 now) {
+/* RFC 9438 4.6/4.7: remember W_max (fast convergence), shrink by beta_cubic
+ * (0.7). The curve's clock starts when recovery ends (cc_on_ack). */
+static u64 loss_window_cubic(cc* c) {
   u64 w_seg     = c->cwnd / c->mss;
   c->w_max_seg  = cubic_wmax_fastconv(w_seg, c->w_max_seg);
-  c->epoch_ms   = now;
-  c->limited_ms = now; /* limited time before the loss is not this epoch's */
   c->cwnd_prior = c->cwnd;
   c->w_est      = u64_max(c->cwnd * 7 / 10, CC_MIN_WINDOW); /* cwnd_epoch */
   c->k_ms       = cubic_k_ms(cc_epoch_gap(c));
@@ -38,9 +36,9 @@ static u64 loss_window_cubic(cc* c, u64 now) {
   return c->w_est;
 }
 
-static u64 loss_window(cc* c, u64 now) {
+static u64 loss_window(cc* c) {
   if (c->algo == CC_ALGO_CUBIC) {
-    return loss_window_cubic(c, now);
+    return loss_window_cubic(c);
   }
   return u64_max(c->cwnd / 2, CC_MIN_WINDOW);
 }
@@ -64,7 +62,7 @@ void cc_on_loss(cc* c, u64 sent_time, u64 now) {
   if (cc_loss_ignored(c, sent_time)) {
     return; /* once/window */
   }
-  c->ssthresh       = loss_window(c, now);
+  c->ssthresh       = loss_window(c);
   c->cwnd           = c->ssthresh;
   c->in_recovery    = 1;
   c->recovery_start = now;
