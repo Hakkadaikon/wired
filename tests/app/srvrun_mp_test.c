@@ -284,10 +284,129 @@ static void test_srvloop_mp_off_unknown(void) {
   }
 }
 
+/* A client's encoded initial_max_path_id (RFC 10069 2.1): 0, the maximum
+ * 2^32-1, one above it, and values that are not one varint. */
+static const u8 g_srvmp_tp0[]     = {0x3e, 1, 0};
+static const u8 g_srvmp_tp_max[]  = {0x3e, 8,    0xc0, 0,    0,
+                                     0,    0xff, 0xff, 0xff, 0xff};
+static const u8 g_srvmp_tp_over[] = {0x3e, 8, 0xc0, 0, 0, 1, 0, 0, 0, 0};
+static const u8 g_srvmp_tp_bad[]  = {0x3e, 2, 0, 0};
+static const u8 g_srvmp_tp_none[] = {0x3e, 0};
+#define SRVMP_SPAN(a) wired_span_of(a, sizeof(a))
+
+/* The handshake up to the server's flight with max_paths on this side and
+ * tp in the ClientHello. */
+static void srvmp_flight(struct lp_fix* f, u32 max_paths, wired_span tp) {
+  bytes_memset(f, 0, sizeof *f);
+  g_lp_max_paths = max_paths;
+  g_lp_client_mp = tp;
+  lp_make_client_hello(f);
+  lp_drive_to_flight(f);
+  g_lp_max_paths = 0;
+  g_lp_client_mp = wired_span_of(0, 0);
+}
+
+/* A client Handshake packet: frame i when i is not negative, then the
+ * Finished. */
+static void srvmp_finish(struct lp_fix* f, int i) {
+  u8           pl[256], pkt[PMTU_MAX], out[1500];
+  usz          n  = 0, len;
+  wired_obuf   ob = {out, sizeof out, 0};
+  aes128       hp;
+  protect_keys pk = {lp_hs_key(f, KS_CLIENT_HS), &hp, 0};
+  aes128_init(&hp, pk.keys->hp);
+  lp_make_client_finished(f);
+  if (i >= 0) {
+    n = g_srvmp_frames[i].n;
+    bytes_memcpy(pl, g_srvmp_frames[i].b, n);
+  }
+  n += frame_put_crypto(
+      pl + n, sizeof pl - n, &(crypto_frame){0, f->cli_fin_len, f->cli_fin});
+  tx_desc t = {
+      0xe0,
+      SRVMP_SPAN(g_cli_scid),
+      SRVMP_SPAN(g_cli_scid),
+      0,
+      {0, 0},
+      1,
+      wired_span_of(pl, n),
+      0};
+  t.dcid = wired_span_of(f->s.sdrv.iscid, f->s.sdrv.iscid_len);
+  t.scid = wired_span_of(g_cli_scid, 6);
+  len    = tx_packet(&pk, &t, wired_mspan_of(pkt, sizeof pkt));
+  CHECK(len != 0);
+  wired_srvloop_step(
+      &(wired_srvloop_conn){&f->l, &f->s}, wired_mspan_of(pkt, len), &ob);
+}
+
+/* The value of the server's initial_max_path_id, one more; 0 without it. */
+static u64 srvmp_server_param(const struct lp_fix* f) {
+  /* EncryptedExtensions: type, 3-byte length, 2-byte list length */
+  const u8* p = f->flight + 6;
+  usz       n = (usz)be_get_be16(f->flight + 4);
+  CHECK(f->flight[0] == 8);
+  while (n >= 4) {
+    usz     el  = (usz)be_get_be16(p + 2);
+    u64     v   = 0;
+    stp_out out = {&v, 0};
+    if (be_get_be16(p) == 0x39) {
+      return stp_parse(wired_span_of(p + 4, el), 0x3e, &out) ? v + 1 : 0;
+    }
+    p += 4 + el;
+    n -= 4 + el;
+  }
+  CHECK(0); /* no quic_transport_parameters */
+  return 0;
+}
+
+/* RFC 10069 2: the server offers the extension only to a client that did; if
+ * either side does not, it stays off. */
+static void test_sdrv_mp_not_offered(void) {
+  static struct lp_fix f;
+  srvmp_flight(&f, 4, wired_span_of(0, 0));
+  CHECK(srvmp_server_param(&f) == 0);
+  CHECK(f.s.sdrv.mp_on == 0);
+  srvmp_flight(&f, 0, SRVMP_SPAN(g_srvmp_tp0));
+  CHECK(srvmp_server_param(&f) == 0);
+  CHECK(f.s.sdrv.mp_on == 0);
+  srvmp_flight(&f, 4, SRVMP_SPAN(g_srvmp_tp0));
+  CHECK(srvmp_server_param(&f) == 3 + 1);
+  CHECK(f.s.sdrv.mp_on == 1);
+}
+
+/* RFC 10069 2, 4: the same with a real handshake. Any of the frames beside
+ * the client's Finished closes; without one the extension is in effect from
+ * the end of the handshake on. */
+static void srvmp_level_handshake(void) {
+  static struct lp_fix f;
+  for (usz i = 0; i < SRVMP_FRAMES; i++) {
+    srvmp_flight(&f, 1, SRVMP_SPAN(g_srvmp_tp0));
+    srvmp_finish(&f, (int)i);
+    CHECK(f.l.transport_error == ERR_PROTOCOL_VIOLATION);
+    CHECK(wired_server_is_confirmed(&f.s) == 0);
+    CHECK(f.l.mp_on == 0);
+    srvmp_flight(&f, 1, wired_span_of(0, 0));
+    srvmp_finish(&f, (int)i);
+    CHECK(f.l.transport_error == ERR_FRAME_ENCODING_ERROR);
+  }
+  srvmp_flight(&f, 1, SRVMP_SPAN(g_srvmp_tp0));
+  CHECK(f.l.mp_on == 0);
+  srvmp_finish(&f, -1);
+  CHECK(wired_server_is_confirmed(&f.s) == 1);
+  CHECK(f.l.mp_on == 1);
+  srvloop_np_step(&f, 5, g_srvmp_frames[2].b, g_srvmp_frames[2].n);
+  CHECK(f.l.transport_error == 0);
+  srvmp_flight(&f, 1, wired_span_of(0, 0));
+  srvmp_finish(&f, -1);
+  CHECK(wired_server_is_confirmed(&f.s) == 1);
+  CHECK(f.l.mp_on == 0);
+}
+
 /* RFC 10069 4: negotiated, each frame in an Initial, Handshake or 0-RTT
  * packet is a PROTOCOL_VIOLATION, also while the handshake runs (mp_on is
  * still 0); in a 1-RTT packet it is accepted. */
 static void test_srvloop_mp_on_level(void) {
+  srvmp_level_handshake();
   for (usz i = 0; i < SRVMP_FRAMES; i++) {
     CHECK(srvmp_error(LEVEL_INITIAL, 0xc3, 1, i) == ERR_PROTOCOL_VIOLATION);
     CHECK(srvmp_error(LEVEL_HANDSHAKE, 0xe3, 1, i) == ERR_PROTOCOL_VIOLATION);
@@ -305,17 +424,16 @@ static wired_span srvmp_boot_pl(usz i, const u8* f, usz n) {
   return wired_span_of(pl, sizeof pl);
 }
 
-/* How much CRYPTO a client's first Initial, holding pl, gives the boot. */
-static usz srvmp_first_initial(wired_span pl) {
-  static wired_srvboot_acc a;
-  u8                       dg[PMTU_MAX];
-  initial_keys             k  = srvrec_client_ini_keys();
-  protect_keys             pk = {&k, 0, 0};
-  aes128                   hp;
-  tx_desc                  t = {
+/* Seal a client Initial holding pl into out, from a client whose connection
+ * ID has scid_len bytes. */
+static usz srvmp_initial(u8 scid_len, wired_span pl, wired_mspan out) {
+  initial_keys k  = srvrec_client_ini_keys();
+  protect_keys pk = {&k, 0, 0};
+  aes128       hp;
+  tx_desc      t = {
       0xc0,
       wired_span_of(g_sr_odcid, 8),
-      wired_span_of(g_cli_scid, 6),
+      wired_span_of(g_cli_scid, scid_len),
       1,
       {0, 0},
       1,
@@ -323,11 +441,214 @@ static usz srvmp_first_initial(wired_span pl) {
       0};
   aes128_init(&hp, k.hp);
   pk.hp = &hp;
+  return tx_packet(&pk, &t, out);
+}
+
+/* Give a boot one datagram: an Initial holding pl, then, when pad is not 0,
+ * one of that many PADDING bytes. */
+static void srvmp_feed(
+    wired_srvboot_acc* a, u8 scid_len, wired_span pl, usz pad) {
+  static const u8 zero[PMTU_MAX];
+  u8              dg[PMTU_MAX];
+  usz             n = srvmp_initial(scid_len, pl, wired_mspan_of(dg, PMTU_MAX));
+  CHECK(n != 0);
+  if (pad) {
+    usz m = srvmp_initial(
+        scid_len, wired_span_of(zero, pad),
+        wired_mspan_of(dg + n, sizeof dg - n));
+    CHECK(m != 0);
+    n += m;
+  }
+  CHECK(wired_srvboot_acc_feed(a, wired_mspan_of(dg, n)));
+}
+
+/* How much CRYPTO a client's first Initial, holding pl, gives the boot. */
+static usz srvmp_first_initial(wired_span pl) {
+  static wired_srvboot_acc a;
   wired_srvboot_acc_reset(&a);
-  CHECK(wired_srvboot_acc_feed(
-      &a,
-      wired_mspan_of(dg, tx_packet(&pk, &t, wired_mspan_of(dg, PMTU_MAX)))));
+  srvmp_feed(&a, 6, pl, 0);
   return a.cr.received_to;
+}
+
+/* What a client's first Initials hold: tp beside the usual transport
+ * parameters, tail behind the ClientHello, early in an Initial of its own
+ * before it, and pad bytes of PADDING in a second Initial of its datagram. */
+typedef struct {
+  wired_span tp;
+  u8         scid_len;
+  wired_span tail;
+  wired_span early;
+  usz        pad;
+} srvmp_ini;
+
+static struct {
+  wired_server      s;
+  wired_srvloop     l;
+  wired_srvboot_acc a;
+  u8                ch[512];
+  usz               ch_len;
+} g_srvmp_boot;
+
+static void srvmp_client_hello(const srvmp_ini* in, const u8 rnd[32]) {
+  u8         tp[32], pub[32];
+  wired_obuf tob = obuf_of(tp + in->tp.n, sizeof tp - in->tp.n);
+  usz        n   = in->tp.n;
+  bytes_memcpy(tp, in->tp.p, n);
+  n += tparam_put_blob(
+      &tob, TP_INITIAL_SOURCE_CONNECTION_ID,
+      wired_span_of(g_cli_scid, in->scid_len));
+  wired_x25519_base(pub, rnd);
+  g_srvmp_boot.ch_len = tls_client_hello(
+      &(clienthello_in){rnd, pub, wired_span_of(0, 0), wired_span_of(tp, n)},
+      &(wired_obuf){g_srvmp_boot.ch, sizeof g_srvmp_boot.ch, 0});
+  CHECK(g_srvmp_boot.ch_len != 0);
+}
+
+/* wired_srvboot_accept_acc's answer to in with max_paths configured. */
+static int srvmp_accept(u32 max_paths, const srvmp_ini* in) {
+  static u8          init[1500], flight[4096];
+  u8                 seed[32], rnd[32], pl[1170];
+  usz                n;
+  wired_srvboot_id   id;
+  wired_obuf         io   = obuf_of(init, sizeof init);
+  wired_obuf         fo   = obuf_of(flight, sizeof flight);
+  wired_srvboot_out  out  = {&io, &fo, {0}, 0, 0};
+  wired_srvboot_conn conn = {&g_srvmp_boot.s, &g_srvmp_boot.l};
+  bytes_memset(&g_srvmp_boot, 0, sizeof g_srvmp_boot);
+  sr_make_id(&id, seed, rnd);
+  id.max_paths = max_paths;
+  srvmp_client_hello(in, rnd);
+  wired_srvboot_acc_reset(&g_srvmp_boot.a);
+  if (in->early.n) {
+    bytes_memset(pl, 0, sizeof pl);
+    bytes_memcpy(pl, in->early.p, in->early.n);
+    srvmp_feed(&g_srvmp_boot.a, in->scid_len, SRVMP_SPAN(pl), 0);
+  }
+  bytes_memset(pl, 0, sizeof pl);
+  n = frame_put_crypto(
+      pl, sizeof pl, &(crypto_frame){0, g_srvmp_boot.ch_len, g_srvmp_boot.ch});
+  CHECK(n != 0);
+  bytes_memcpy(pl + n, in->tail.p, in->tail.n);
+  srvmp_feed(
+      &g_srvmp_boot.a, in->scid_len, wired_span_of(pl, sizeof pl - 2 * in->pad),
+      in->pad);
+  return wired_srvboot_accept_acc(&conn, &id, &g_srvmp_boot.a, &out);
+}
+
+static u64 srvmp_accept_error(void) {
+  return sdrv_last_error(&g_srvmp_boot.s.sdrv);
+}
+
+/* RFC 10069 2.1: initial_max_path_id up to 2^32-1 turns the extension on;
+ * above that, or not one varint (RFC 9000 7.4), is a
+ * TRANSPORT_PARAMETER_ERROR. */
+static void test_sdrv_mp_param(void) {
+  const sdrv* d = &g_srvmp_boot.s.sdrv;
+  CHECK(srvmp_accept(4, &(srvmp_ini){.scid_len = 6}) == 1);
+  CHECK(d->mp_on == 0);
+  CHECK(
+      srvmp_accept(
+          4, &(srvmp_ini){.tp = SRVMP_SPAN(g_srvmp_tp0), .scid_len = 6}) == 1);
+  CHECK(d->mp_on == 1);
+  CHECK(d->peer_max_path_id == 0);
+  CHECK(
+      srvmp_accept(
+          4, &(srvmp_ini){.tp = SRVMP_SPAN(g_srvmp_tp_max), .scid_len = 6}) ==
+      1);
+  CHECK(d->mp_on == 1);
+  CHECK(d->peer_max_path_id == 0xffffffff);
+  CHECK(
+      srvmp_accept(
+          4, &(srvmp_ini){.tp = SRVMP_SPAN(g_srvmp_tp_over), .scid_len = 6}) ==
+      0);
+  CHECK(srvmp_accept_error() == 0x8);
+  CHECK(d->mp_on == 0);
+  CHECK(
+      srvmp_accept(
+          4, &(srvmp_ini){.tp = SRVMP_SPAN(g_srvmp_tp_bad), .scid_len = 6}) ==
+      0);
+  CHECK(srvmp_accept_error() == 0x8);
+  CHECK(
+      srvmp_accept(
+          4, &(srvmp_ini){.tp = SRVMP_SPAN(g_srvmp_tp_none), .scid_len = 6}) ==
+      0);
+  CHECK(srvmp_accept_error() == 0x8);
+}
+
+/* RFC 10069 2.1: the parameter in a packet with a zero-length connection ID,
+ * the source or the destination, is a PROTOCOL_VIOLATION. */
+static void test_sdrv_mp_empty_cid(void) {
+  sdrv* d = &g_srvmp_boot.s.sdrv;
+  CHECK(srvmp_accept(4, &(srvmp_ini){.scid_len = 0}) == 1);
+  CHECK(
+      srvmp_accept(
+          4, &(srvmp_ini){.tp = SRVMP_SPAN(g_srvmp_tp0), .scid_len = 0}) == 0);
+  CHECK(srvmp_accept_error() == ERR_PROTOCOL_VIOLATION);
+  CHECK(
+      srvmp_accept(
+          4, &(srvmp_ini){.tp = SRVMP_SPAN(g_srvmp_tp0), .scid_len = 6}) == 1);
+  d->odcid_len = 0;
+  CHECK(
+      sdrv_ch_check_max_path_id(d, g_srvmp_boot.ch, g_srvmp_boot.ch_len) == 0);
+  CHECK(srvmp_accept_error() == ERR_PROTOCOL_VIOLATION);
+}
+
+/* RFC 9000 7.4.2: with the option off the parameter is an unknown one,
+ * whatever its value and the connection IDs. */
+static void test_sdrv_mp_off_ignored(void) {
+  CHECK(
+      srvmp_accept(
+          0, &(srvmp_ini){.tp = SRVMP_SPAN(g_srvmp_tp_over), .scid_len = 6}) ==
+      1);
+  CHECK(g_srvmp_boot.s.sdrv.mp_on == 0);
+  CHECK(
+      srvmp_accept(
+          0, &(srvmp_ini){.tp = SRVMP_SPAN(g_srvmp_tp_bad), .scid_len = 6}) ==
+      1);
+  CHECK(
+      srvmp_accept(
+          0, &(srvmp_ini){.tp = SRVMP_SPAN(g_srvmp_tp0), .scid_len = 0}) == 1);
+  CHECK(g_srvmp_boot.s.sdrv.mp_on == 0);
+}
+
+/* RFC 10069 4: a frame of the extension in any Initial up to the one that
+ * completes the ClientHello closes, once both sides turn out to offer the
+ * extension: behind the ClientHello, there with another Initial after it, and
+ * in an Initial before it. Offered by one side only, it is an unknown type as
+ * before. */
+static void test_srvrun_mp_boot_same_initial(void) {
+  wired_span tp = SRVMP_SPAN(g_srvmp_tp0);
+  for (usz i = 0; i < SRVMP_FRAMES; i++) {
+    wired_span fr = wired_span_of(g_srvmp_frames[i].b, g_srvmp_frames[i].n);
+    const srvmp_ini at[] = {
+        {.scid_len = 6, .tail = fr},
+        {.scid_len = 6, .tail = fr, .pad = 300},
+        {.scid_len = 6, .early = fr}};
+    for (usz k = 0; k < sizeof at / sizeof at[0]; k++) {
+      srvmp_ini in = at[k];
+      CHECK(srvmp_accept(4, &in) == 1);
+      in.tp = tp;
+      CHECK(srvmp_accept(0, &in) == 1);
+      CHECK(srvmp_accept(4, &in) == 0);
+      CHECK(srvmp_accept_error() == ERR_PROTOCOL_VIOLATION);
+    }
+  }
+}
+
+/* A new attempt does not inherit the frame another one sent: not in a slot
+ * freed and claimed again, nor in one whose boot bound no datagram yet. */
+static void test_srvrun_mp_boot_fresh(void) {
+  srvrec_bootfix  f;
+  u8              dg[PMTU_MAX];
+  static const u8 pl[1170];
+  usz n = srvmp_initial(6, SRVMP_SPAN(pl), wired_mspan_of(dg, sizeof dg));
+  srvrec_boot(&f, 3 * 1220, 0, 0);
+  f.c->boot.mp_cut = 1;
+  srvrun_free_slot(srvrun_test_envcfg(), &f.st, 0);
+  CHECK(f.c->boot.mp_cut == 0);
+  f.c->boot.mp_cut = 1;
+  CHECK(srvrun_boot_feed(f.c, wired_mspan_of(dg, n), 0) == 1);
+  CHECK(f.c->boot.mp_cut == 0);
 }
 
 /* RFC 9000 12.4, RFC 10069 4: at boot, what follows a frame of the extension
@@ -386,7 +707,65 @@ static void test_srvrun_mp_boot_later_initial(void) {
   }
 }
 
+/* RFC 10069 4: with the extension offered by both sides such an Initial
+ * closes the connection. */
+static void test_srvrun_mp_boot_later_closes(void) {
+  initial_keys k = srvrec_client_ini_keys();
+  for (usz i = 0; i < SRVMP_FRAMES; i++) {
+    srvrec_bootfix f;
+    u8             dg[PMTU_MAX];
+    int            is_app = -1;
+    wired_span     pl     = srvmp_boot_pl(i, 0, 0);
+    srvrec_boot(&f, 3 * 1220, 0, 0);
+    f.c->boot_rx_bytes = 100000;
+    f.c->s.sdrv.mp_on  = 1;
+    srvrun_serve(
+        &f.ctx, wired_mspan_of(dg, srvrec_client_pkt(f.c, &k, 0xc0, pl, dg)));
+    CHECK(sr_close_code(f.c, &is_app) == ERR_PROTOCOL_VIOLATION);
+    CHECK(is_app == 0);
+  }
+}
+
+/* A run takes max_paths up to what this build serves and its path table
+ * holds; over AF_XDP only one path. */
+static void test_srvrun_mp_gate(void) {
+  static const struct {
+    u32 n, ready;
+    int xdp, ok;
+  } t[] = {
+      {0, 0, 0, 1},
+      {0, 0, 1, 1},
+      {1, 0, 0, 0},
+      {1, 1, 0, 1},
+      {1, 1, 1, 1},
+      {2, 9, 1, 0},
+      {WIRED_PATH_SLOTS, 9, 0, 1},
+      {WIRED_PATH_SLOTS + 1, 9, 0, 0}};
+  wired_srvboot_id id  = {0};
+  wired_srvrun_opt opt = {0};
+  for (usz i = 0; i < sizeof t / sizeof *t; i++) {
+    CHECK(srvrun_paths_ok(t[i].n, t[i].ready, t[i].xdp) == t[i].ok);
+  }
+  id.scid_len = 8;
+  CHECK(srvrun_max_paths(&id) == WIRED_TEST_MAX_PATHS);
+  CHECK(srvrun_start_ok(&id, &opt) == srvkeys_ready());
+  id.max_paths = SRVRUN_PATHS_READY + 1;
+  CHECK(srvrun_max_paths(&id) == SRVRUN_PATHS_READY + 1);
+  CHECK(srvrun_start_ok(&id, &opt) == 0);
+  id.max_paths = 1; /* RFC 10069 2.1: no zero-length connection ID */
+  id.scid_len  = 0;
+  CHECK(srvrun_start_ok(&id, &opt) == 0);
+}
+
 void test_srvrun_mp(void) {
+  test_sdrv_mp_param();
+  test_sdrv_mp_empty_cid();
+  test_sdrv_mp_off_ignored();
+  test_sdrv_mp_not_offered();
+  test_srvrun_mp_gate();
+  test_srvrun_mp_boot_same_initial();
+  test_srvrun_mp_boot_fresh();
+  test_srvrun_mp_boot_later_closes();
   test_srvrun_mp_boot_first_initial();
   test_srvrun_mp_boot_later_initial();
   test_srvloop_mp_off_unknown();

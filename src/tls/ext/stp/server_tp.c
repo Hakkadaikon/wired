@@ -78,8 +78,14 @@ static int put_int_opt(wired_obuf* out, u64 id, u64 val) {
   return val ? put_int(out, id, val) : 1;
 }
 
+/* RFC 10069 2.1: unlike put_int_opt's parameters, 0 is a value of its own --
+ * multipath on, with path 0 only -- so max_paths 0 is what omits it. */
+static int put_max_path_id(wired_obuf* out, u32 max_paths) {
+  return max_paths ? put_int(out, TP_INITIAL_MAX_PATH_ID, max_paths - 1) : 1;
+}
+
 /* Append the operator-tunable limits (RFC 9000 18.2) plus the opt-in
- * max_datagram_frame_size (RFC 9221 3). */
+ * max_datagram_frame_size (RFC 9221 3) and initial_max_path_id. */
 static int put_tunables(wired_obuf* out, const stp_limits* lim) {
   stp_limits d = {0};
   if (!lim) {
@@ -96,7 +102,8 @@ static int put_tunables(wired_obuf* out, const stp_limits* lim) {
              out, TP_INITIAL_MAX_STREAMS_UNI,
              lim_or(lim->max_streams_uni, STP_DEFAULT_MAX_STREAMS_UNI)) &
          put_int_opt(
-             out, TP_MAX_DATAGRAM_FRAME_SIZE, lim->max_datagram_frame_size);
+             out, TP_MAX_DATAGRAM_FRAME_SIZE, lim->max_datagram_frame_size) &
+         put_max_path_id(out, lim->max_paths);
 }
 
 /* reset_stream_at (draft-ietf-quic-reliable-stream-reset-11 3): advertise

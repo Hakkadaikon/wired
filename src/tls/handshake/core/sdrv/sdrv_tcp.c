@@ -8,17 +8,18 @@ void sdrv_set_tcp(sdrv* s, int on) { s->tcp = on != 0; }
 
 void sdrv_set_alpn_absent(sdrv* s, const char* tok) { s->alpn_absent = tok; }
 
-/* RFC 9001 8.2 / RFC 9000 7.3-7.4 / RFC 9368 4 / RFC 9287 3 /
- * draft-ietf-quic-reliable-stream-reset-11 3: the quic_transport_parameters
- * gates, in SDRV_CH_GATES order. */
+void sdrv_set_client_version(sdrv* s, u32 version) {
+  s->client_version = version;
+}
+
+/* RFC 9001 8.2 / RFC 9000 7.3-7.4 / RFC 10069 2.1 / RFC 9368 4 / RFC 9287 3
+ * / draft-ietf-quic-reliable-stream-reset-11 3: the
+ * quic_transport_parameters gates, in SDRV_CH_GATES order. */
 static const sdrv_ch_gate SDRV_TP_GATES[] = {
-    sdrv_ch_require_tp_ext,
-    sdrv_ch_reject_dup_tp,
-    sdrv_ch_check_client_tp,
-    sdrv_ch_check_iscid,
-    sdrv_ch_check_version_information,
-    sdrv_ch_check_grease_quic_bit,
-    sdrv_ch_check_reset_stream_at,
+    sdrv_ch_require_tp_ext,        sdrv_ch_reject_dup_tp,
+    sdrv_ch_check_client_tp,       sdrv_ch_check_iscid,
+    sdrv_ch_check_max_path_id,     sdrv_ch_check_version_information,
+    sdrv_ch_check_grease_quic_bit, sdrv_ch_check_reset_stream_at,
 };
 
 /* QUIC runs the transport-parameter gates; TCP has no such extension and

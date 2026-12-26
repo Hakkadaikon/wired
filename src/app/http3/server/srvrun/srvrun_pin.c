@@ -86,12 +86,34 @@ static int srvrun_qx_ok(const wired_srvrun_opt* opt) {
   return 0;
 }
 
-/* The id is servable (srvrun_can_serve), the qmux_port settings are usable
+/* The paths a run serves per connection: id's own number, or the test
+ * build's. */
+u32 srvrun_max_paths(const wired_srvboot_id* id) {
+  return id->max_paths ? id->max_paths : WIRED_TEST_MAX_PATHS;
+}
+
+/* max_paths fits what this build serves (ready) and a connection's path
+ * table. An AF_XDP socket has one path only. */
+int srvrun_paths_ok(u32 max_paths, u32 ready, int xdp) {
+  u32 most = xdp ? 1 : WIRED_PATH_SLOTS;
+  return max_paths <= ready && max_paths <= most;
+}
+
+/* The id is servable (srvrun_can_serve, which also refuses the zero-length
+ * connection ID multipath forbids, RFC 10069 2.1) with its max_paths. */
+static int srvrun_id_ok(
+    const wired_srvboot_id* id, const wired_srvrun_opt* opt) {
+  return srvrun_can_serve(id) &&
+         srvrun_paths_ok(
+             srvrun_max_paths(id), SRVRUN_PATHS_READY, opt->xdp != 0);
+}
+
+/* The id is servable (srvrun_id_ok), the qmux_port settings are usable
  * (srvrun_qx_ok) and the id is datagram-capable for opt's session
  * callbacks (srvrun_datagram_ok); opt is read only past the first check. */
 static int srvrun_start_ok(
     const wired_srvboot_id* id, const wired_srvrun_opt* opt) {
-  return srvrun_can_serve(id) && srvrun_qx_ok(opt) &&
+  return srvrun_id_ok(id, opt) && srvrun_qx_ok(opt) &&
          srvrun_datagram_ok(id, opt);
 }
 

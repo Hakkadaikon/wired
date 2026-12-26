@@ -152,6 +152,22 @@ static int srvrun_boot_ini_newly_acked(
          ((u64)srvloop_acked_bits(pl) >> u64_min(pn, 63) & 1);
 }
 
+/* pl up to the first frame of the multipath extension. RFC 10069 4: when both
+ * sides offer the extension, one in an Initial is a PROTOCOL_VIOLATION. */
+static wired_span srvrun_boot_ini_cut(srvrun_conn* c, wired_span pl) {
+  wired_span cut = framewalk_before_mp(pl);
+  if (c->s.sdrv.mp_on && cut.n != pl.n) {
+    c->l.transport_error = ERR_PROTOCOL_VIOLATION;
+  }
+  return cut;
+}
+
+/* Nothing in pl, or found wrong with it, asks for an answer. */
+static int srvrun_boot_ini_silent(const srvrun_conn* c, wired_span pl) {
+  return !c->l.transport_error &&
+         !framewalk_kinds_ack_eliciting(framewalk_kinds(pl));
+}
+
 /* RFC 9002 A.7: dg is a client Initial; if it opens, note whether it
  * acknowledges the ServerHello Initial (pn ini_next_pn - 1, srvrun_boot_up)
  * and latch CRYPTO past the ClientHello(s) (RFC 9001 4.1.3,
@@ -168,7 +184,7 @@ static int srvrun_boot_ini_ack_only(srvrun_conn* c, wired_mspan dg) {
   if (!wired_srvloop_recv(&c->s, &in, &out)) {
     return 0;
   }
-  out.payload = framewalk_before_mp(out.payload);
+  out.payload = srvrun_boot_ini_cut(c, out.payload);
   wired_server_crypto_level_ok(&c->s, LEVEL_INITIAL, out.payload);
   /* RFC 9000 10.2.2 / RFC 9001 7: an Initial close drains the boot too.
    * shortcut: only the datagram's first Initial is opened, so a CLOSE in a
@@ -178,7 +194,7 @@ static int srvrun_boot_ini_ack_only(srvrun_conn* c, wired_mspan dg) {
     c->boot_ini_acked = 1;
     c->boot_pto_count = 0; /* RFC 9002 6.2.1: reset on an acknowledgment */
   }
-  return !framewalk_kinds_ack_eliciting(framewalk_kinds(out.payload));
+  return srvrun_boot_ini_silent(c, out.payload);
 }
 
 /* An Initial carrying a peer CONNECTION_CLOSE (RFC 9000 10.2.2: nothing
@@ -200,15 +216,16 @@ static int srvrun_boot_ini_quiet(
  * retransmission request (RFC 9002 6.2: loss detection and the PTO drive
  * retransmission), anything else (a ClientHello retransmit, a PING) is
  * answered with the flight (srvrun_resend_boot_flight), unless its CRYPTO
- * ran past the ClientHello(s) -- then the connection closes instead. An
- * Initial that does not open is treated as a retransmit. */
+ * ran past the ClientHello(s) or it holds a frame an Initial must not
+ * (srvrun_boot_ini_cut) -- then the connection closes instead. An Initial
+ * that does not open is treated as a retransmit. */
 void srvrun_boot_on_client_initial(
     const srvrun_step_ctx* ctx, srvrun_conn* c, wired_mspan dg) {
   srvrun_boot_flip_from_dcid(ctx, c, dg);
   if (srvrun_boot_ini_quiet(ctx, c, dg)) {
     return;
   }
-  if (srvrun_close_on_hs_error(ctx->cfg, c)) {
+  if (srvrun_close_on_step_violation(ctx->cfg, c)) {
     return;
   }
   srvrun_resend_boot_flight(ctx, c);

@@ -110,7 +110,8 @@ int srvrun_own_config(
   if (!ok) {
     return 0;
   }
-  o->id = **id;
+  o->id           = **id;
+  o->id.max_paths = srvrun_max_paths(*id);
   srvrun_own_keys(o, *id);
   srvrun_own_addrs(o, *id);
   ok = srvrun_own_chain(o, *id);

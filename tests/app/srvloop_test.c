@@ -132,6 +132,11 @@ static u64 g_lp_cli_pn;
 /* The same for the client's Handshake packets (client_seal_handshake). */
 static u64 g_lp_cli_hs_pn;
 
+/* RFC 10069 2.1: the server's max_paths and the client's encoded
+ * initial_max_path_id for the next handshakes; 0 and empty = no multipath. */
+static u32        g_lp_max_paths;
+static wired_span g_lp_client_mp;
+
 static void lp_make_client_hello_no_modes(struct lp_fix* f) {
   g_lp_cli_pn    = 0;
   g_lp_cli_hs_pn = 0;
@@ -145,7 +150,10 @@ static void lp_make_client_hello_no_modes(struct lp_fix* f) {
     f->srv_random[i] = (u8)(0xa0 + i);
   }
   wired_x25519_base(cli_pub, f->cli_priv);
-  tp_len    = lp_client_tp(tp, sizeof(tp));
+  tp_len = lp_client_tp(tp, sizeof(tp));
+  CHECK(tp_len + g_lp_client_mp.n <= sizeof tp);
+  bytes_memcpy(tp + tp_len, g_lp_client_mp.p, g_lp_client_mp.n);
+  tp_len += g_lp_client_mp.n;
   f->ch_len = tls_client_hello(
       &(clienthello_in){
           f->srv_random, cli_pub, wired_span_of(0, 0),
@@ -227,6 +235,7 @@ static void lp_drive_to_flight(struct lp_fix* f) {
   wired_obuf      fl_ob = obuf_of(f->flight, sizeof(f->flight));
   sdrv_flight_out fo    = {&sh_ob, &fl_ob};
   wired_server_init(&f->s, &sin);
+  f->s.sdrv.limits.max_paths = g_lp_max_paths;
   CHECK(
       wired_server_set_cids(
           &f->s, wired_span_of(g_cli_scid, 6), wired_span_of(g_cli_scid, 6)) ==

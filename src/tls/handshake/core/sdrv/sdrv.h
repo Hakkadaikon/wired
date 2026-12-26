@@ -61,6 +61,9 @@ typedef struct {
   /** peer's max_idle_timeout (0x01, RFC 9000 10.1) in ms from the
    * ClientHello transport parameters; 0 = absent (no limit). */
   u64 peer_max_idle_timeout;
+  /** The client's initial_max_path_id (0x3e, RFC 10069 2.1); valid while
+   * mp_on is 1. */
+  u64 peer_max_path_id;
   /** RFC 9287 3: 1 when the ClientHello carried grease_quic_bit (empty
    * value) -- the client accepts a cleared QUIC Bit, so 1-RTT packets to it
    * may grease the bit (wired_srvloop_send_onertt). */
@@ -307,6 +310,10 @@ typedef struct {
   /** 1 once sdrv_set_peer_scid ran: only a driver that saw the Initial
    * header can check initial_source_connection_id against it. */
   u8 peer_scid_set;
+  /** RFC 10069 2: 1 once a ClientHello with initial_max_path_id was taken
+   * while limits.max_paths is set -- both sides offer multipath. Its frames
+   * and nonce are for 1-RTT packets only, once the handshake is complete. */
+  u8 mp_on;
   /** stateless_reset_token (RFC 9000 10.3.1/18.2) for iscid, advertised in
    * the EncryptedExtensions transport parameters when sreset_token_set is 1.
    * The caller derives it from a restart-stable secret (sreset_key_

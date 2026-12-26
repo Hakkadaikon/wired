@@ -83,6 +83,9 @@ typedef struct {
   /** max_idle_timeout (0x01, RFC 9000 10.1) in ms; 0 = default
    * STP_DEFAULT_IDLE_TIMEOUT_MS. */
   u64 max_idle_timeout;
+  /** RFC 10069 2.1: path IDs 0 to max_paths - 1 are permitted, advertised as
+   * initial_max_path_id (0x3e) = max_paths - 1; 0 = not advertised. */
+  u32 max_paths;
 } stp_limits;
 
 /** The max_idle_timeout (ms) lim advertises: its field, or the built-in

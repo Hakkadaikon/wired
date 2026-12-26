@@ -148,6 +148,8 @@ typedef struct {
    * client_auth is not off (the connection's init fails without it). Not
    * copied: keep it alive while connections are served. */
   const castore* client_ca;
+  /** Reserved, leave 0: a run refuses anything else. */
+  u32 max_paths;
 } wired_srvboot_id;
 
 /** RFC 9000 17.2: 1 if dg is a long-header Initial datagram (a Handshake or
@@ -334,6 +336,9 @@ typedef struct {
   u8 alt_dcid[WIRED_MAX_CID_LEN];
   /** Length of alt_dcid; 0 while none is allowed. */
   u8 alt_dcid_len;
+  /** RFC 10069 4: 1 once an Initial of this attempt was read only up to a
+   * frame of the multipath extension, which an Initial must not hold. */
+  u8 mp_cut;
   /** RFC 9001 4.6.1: 0-RTT datagrams arrive interleaved with the Initials
    * this accumulator is reassembling the ClientHello from, but their own
    * packet-protection keys (sdrv_early_keys) do not exist until the

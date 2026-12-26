@@ -7,14 +7,23 @@ static int step_newer_dropped(
     const wired_srvloop* l, const wired_server* s, const srvloop_opened* o);
 static int step_admit(
     wired_srvloop* l, wired_server* s, const srvloop_opened* o, wired_span pl);
-static u64 step_error(wired_srvloop* l, const srvloop_opened* o, wired_span pl);
+static int step_mp(
+    const wired_srvloop* l, const wired_server* s, const srvloop_opened* o);
+static u64 step_error(
+    wired_srvloop*        l,
+    const wired_server*   s,
+    const srvloop_opened* o,
+    wired_span            pl);
 static int step_crypto_free(const srvloop_opened* o);
 static int step_crypto_ok(
     const wired_srvloop_conn* conn, const srvloop_opened* o, wired_span pl);
 static void step_note_close(
     wired_srvloop* l, const srvloop_opened* o, wired_span pl);
 static int step_refused(
-    wired_srvloop* l, const srvloop_opened* o, wired_span pl);
+    wired_srvloop*        l,
+    const wired_server*   s,
+    const srvloop_opened* o,
+    wired_span            pl);
 static int np_above(const wired_srvloop* l);
 static int step_np_raises(
     const wired_srvloop* l, const srvloop_opened* o, wired_span pl);
@@ -49,18 +58,32 @@ static int step_newer_dropped(
          short_pn(l, s, o->pkt) > srvloop_app_largest_pn(l);
 }
 
+/* RFC 10069 2 / 4: multipath is on for a 1-RTT packet once the handshake is
+ * complete; its frames are known, and refused, in the packets before that as
+ * soon as both sides offered it. */
+static int step_mp(
+    const wired_srvloop* l, const wired_server* s, const srvloop_opened* o) {
+  return opened_is_short(o) ? l->mp_on : s->sdrv.mp_on;
+}
+
 /* RFC 9000 12.4: an opened packet whose header bits or frames are a
  * connection error latches the code (the first one this step keeps it) and
  * is not processed further. */
 static u64 step_error(
-    wired_srvloop* l, const srvloop_opened* o, wired_span pl) {
-  u64 e = srvloop_payload_error(l, o->level, o->pkt.p[0], pl, l->mp_on);
+    wired_srvloop*        l,
+    const wired_server*   s,
+    const srvloop_opened* o,
+    wired_span            pl) {
+  u64 e = srvloop_payload_error(l, o->level, o->pkt.p[0], pl, step_mp(l, s, o));
   return e ? e : srvloop_rxacct_kinds(l, pl, o->kinds);
 }
 
 static int step_refused(
-    wired_srvloop* l, const srvloop_opened* o, wired_span pl) {
-  u64 e = step_error(l, o, pl);
+    wired_srvloop*        l,
+    const wired_server*   s,
+    const srvloop_opened* o,
+    wired_span            pl) {
+  u64 e = step_error(l, s, o, pl);
   if (!l->transport_error) {
     l->transport_error = e;
   }
@@ -78,7 +101,7 @@ static int step_admit(
   }
   srvloop_note_app_rx(l, s, o);
   srvloop_note_hs_rx(l, o);
-  return !srvloop_step_dup(l, o->level) && !step_refused(l, o, pl);
+  return !srvloop_step_dup(l, o->level) && !step_refused(l, s, o, pl);
 }
 
 /* The just-recorded application pn is above every earlier non-probing one
@@ -109,39 +132,6 @@ static void step_note_np(
   l->np_seen = 1;
 }
 
-/* The admitted packet's frames: ACKs, ack-owed bookkeeping, then dispatch
- * -- unless its encryption level may not carry the CRYPTO it holds
- * (wired_server_crypto_level_ok; Initial is never dispatched after boot). */
-/* RFC 9000 12.3: each space's ACKs apply to that space's own numbers only.
- * 1-RTT ACKs go to the caller's per-step list (wired_sendsess keys its
- * entries by 1-RTT pn); Handshake ACKs mark the boot flight's packets
- * (hs_acked, RFC 9002 A.7); an Initial opened after boot has no record. */
-static void step_acks_none(wired_srvloop* l, wired_span pl) {
-  (void)l;
-  (void)pl;
-}
-
-/* shortcut: an ACK of a Handshake number never sent is recorded, not
- * closed with PROTOCOL_VIOLATION (RFC 9000 13.1 SHOULD); its readers mask
- * with the numbers sent (srvrun_boot_hs_unacked). */
-static void step_acks_hs(wired_srvloop* l, wired_span pl) {
-  l->hs_acked |= srvloop_acked_bits(pl);
-}
-
-/* step_acks indexes its table by level. */
-_Static_assert(
-    LEVEL_INITIAL == 0 && LEVEL_HANDSHAKE == 1 && LEVEL_ONERTT == 2,
-    "step_acks take[] order");
-
-static void step_acks(
-    wired_srvloop* l, const srvloop_opened* o, wired_span pl) {
-  static void (*const take[])(wired_srvloop*, wired_span) = {
-      step_acks_none, step_acks_hs, srvloop_collect_acks};
-  if (o->kinds & 1u << FK_ACK) {
-    take[o->level](l, pl);
-  }
-}
-
 /* A 1-RTT packet without CRYPTO: wired_server_crypto_level_ok's walk would
  * find none and pass it. */
 static int step_crypto_free(const srvloop_opened* o) {
@@ -165,14 +155,18 @@ static void step_note_ack(
   }
 }
 
+/* The admitted packet's frames: ACKs, ack-owed bookkeeping, then dispatch
+ * -- unless its encryption level may not carry the CRYPTO it holds
+ * (wired_server_crypto_level_ok; Initial is never dispatched after boot). */
 static void step_frames(
     const wired_srvloop_conn*     conn,
     const wired_srvloop_recv_out* ro,
     const srvloop_opened*         o) {
-  step_acks(conn->l, o, ro->payload);
+  srvloop_step_acks(conn->l, o, ro->payload);
   if (step_crypto_ok(conn, o, ro->payload)) {
     srvloop_step_dispatch(conn, ro->payload, o->kinds);
   }
+  srvloop_step_note_mp(conn, o->level);
   step_note_ack(conn->l, ro, o->kinds);
 }
 

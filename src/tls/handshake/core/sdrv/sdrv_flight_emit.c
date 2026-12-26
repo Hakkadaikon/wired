@@ -16,15 +16,26 @@ static int      emit_cert_cv_fin(sdrv* s, wired_obuf* flight);
 static int      emit_hs_flight(sdrv* s, wired_obuf* flight);
 static int sdrv_build_server_hello(sdrv* s, const u8* random, wired_obuf* out);
 
+/* The limits to advertise: max_paths only to a client that offered multipath
+ * too (RFC 10069 2). */
+static stp_limits sdrv_sent_limits(const sdrv* s) {
+  stp_limits lim = s->limits;
+  if (!s->mp_on) {
+    lim.max_paths = 0;
+  }
+  return lim;
+}
+
 /* The EncryptedExtensions' transport parameter TLV sequence: the RFC 9000
  * 18.2 set, the RFC 9368 version_information, then the RFC 9000 9.6
  * preferred_address when armed. */
 static int emit_ee_tp(sdrv* s, wired_obuf* tob) {
+  stp_limits lim = sdrv_sent_limits(s);
   return stp_build_server_ret(
              wired_span_of(s->tp_odcid, s->tp_odcid_len),
              wired_span_of(s->iscid, s->iscid_len),
              wired_span_of(s->rscid, s->rscid_len), sdrv_sreset_token_span(s),
-             &s->limits, tob) &&
+             &lim, tob) &&
          sdrv_flight_emit_ee_version_info(s, tob) &&
          sdrv_flight_emit_ee_pref_addr(s, tob);
 }

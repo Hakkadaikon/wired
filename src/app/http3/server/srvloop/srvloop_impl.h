@@ -100,6 +100,9 @@ int  srvloop_app_ack_urgent(const wired_srvloop* l);
 void srvloop_step_dispatch(
     const wired_srvloop_conn* conn, wired_span payload, u32 kinds);
 void srvloop_step_note_ack_owed(wired_srvloop* l, int eliciting, int level);
+void srvloop_step_acks(
+    wired_srvloop* l, const srvloop_opened* o, wired_span pl);
+void srvloop_step_note_mp(const wired_srvloop_conn* conn, int level);
 /* dispatch_stray.c: keep sf until srvloop_stray_next hands it out, or mark
  * its packet not to be acknowledged. */
 void srvloop_stray_keep(wired_srvloop* l, const stream_frame* sf);

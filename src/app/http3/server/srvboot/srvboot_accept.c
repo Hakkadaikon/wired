@@ -155,6 +155,17 @@ static int srvboot_flight_adopted(
   return 0;
 }
 
+/* RFC 10069 4: both sides offer the extension, and one of the Initials up to
+ * the complete ClientHello held one of its frames: PROTOCOL_VIOLATION (RFC
+ * 9000 12.4), known only now that the ClientHello is read. */
+static int srvboot_mp_misplaced(sdrv* d, const wired_srvboot_acc* a) {
+  if (!d->mp_on || !a->mp_cut) {
+    return 0;
+  }
+  d->last_error = ERR_PROTOCOL_VIOLATION;
+  return 1;
+}
+
 /* The accumulator is complete and folded -- seal what the driver decided:
  * a HelloRetryRequest (no usable key_share offered) or the accept flight. */
 static int srvboot_accept_reply(
@@ -162,6 +173,9 @@ static int srvboot_accept_reply(
     const wired_srvboot_id*   id,
     wired_srvboot_acc*        a,
     wired_srvboot_out*        out) {
+  if (srvboot_mp_misplaced(&conn->s->sdrv, a)) {
+    return 0;
+  }
   out->client_pn = a->largest_pn;
   if (sdrv_hrr_pending(&conn->s->sdrv)) {
     return srvboot_hrr(conn, a, out);

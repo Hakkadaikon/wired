@@ -29,6 +29,11 @@ CONNFLAGS="-DWIRED_CONNTABLE_CAP=${CONNTABLE_CAP:-4}"
 if [ -n "${WT_SESSIONS:-}" ]; then
   CONNFLAGS="$CONNFLAGS -DWIRED_SRVRUN_MAX_WT_SESSIONS=$WT_SESSIONS"
 fi
+# Multipath (RFC 10069) is unfinished and off: `TEST_MAX_PATHS=1 just ninja`
+# builds servers that offer it, for a run against another implementation.
+if [ -n "${TEST_MAX_PATHS:-}" ]; then
+  CONNFLAGS="$CONNFLAGS -DWIRED_TEST_MAX_PATHS=$TEST_MAX_PATHS"
+fi
 # freestanding: every src file must compile with no libc at all (the product
 # constraint). Also the base of the example binaries (plus -DWIRED_DEBUG).
 # One section per function and object, so the example link (--gc-sections in

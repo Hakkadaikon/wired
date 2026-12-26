@@ -38,6 +38,9 @@
  * single-varint form below (tparam_put_int/get_int); any size enforcement is
  * a different domain's job. */
 #define TP_MAX_DATAGRAM_FRAME_SIZE 0x20
+/* initial_max_path_id (RFC 10069 2.1): the largest path ID this endpoint
+ * accepts, at most 2^32-1; absent means no multipath. */
+#define TP_INITIAL_MAX_PATH_ID 0x3e
 
 /* Encode one integer-valued parameter (id, varint value) into out->p (out->cap
  * bytes). Returns bytes written, or 0 if it does not fit / value out of range.

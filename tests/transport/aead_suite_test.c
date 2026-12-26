@@ -21,8 +21,34 @@ static void test_aead_suite_mp_nonce(void) {
   CHECK(ct_diffn(n, want, 12) == 0);
 }
 
+/* RFC 10069 2.1: a suite with a nonce shorter than 12 bytes cannot be used
+ * with multipath. Every suite the server can select uses all 12: each IV byte
+ * changes what it seals. */
+static void test_aead_suite_mp_iv12(void) {
+  static const u8 key[32], pt[4];
+  int             suites = 0;
+  CHECK(sizeof((initial_keys*)0)->iv == 12);
+  for (u32 s = 0; s <= 0xffff; s++) {
+    u8 iv[12] = {0}, base[20], ct[20];
+    if (!cipher_supported((u16)s)) {
+      continue;
+    }
+    aead_suite_op op = {(u16)s, key, iv, 0, wired_span_of(pt, 1), 0, 0};
+    suites++;
+    CHECK(aead_suite_seal(&op, wired_span_of(pt, 4), base) == 20);
+    for (usz i = 0; i < 12; i++) {
+      iv[i] = 1;
+      CHECK(aead_suite_seal(&op, wired_span_of(pt, 4), ct) == 20);
+      CHECK(ct_diffn(ct, base, 20) != 0);
+      iv[i] = 0;
+    }
+  }
+  CHECK(suites == 3);
+}
+
 void test_aead_suite(void) {
   test_aead_suite_mp_nonce();
+  test_aead_suite_mp_iv12();
   u8 key[32], iv[12], aad[7], pt[20], ct[40], out[20];
   for (usz i = 0; i < 32; i++) {
     key[i] = (u8)(0x40 + i);

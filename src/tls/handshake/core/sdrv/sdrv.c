@@ -141,6 +141,7 @@ static void sdrv_reset_nego(sdrv* s) {
   s->peer_max_datagram_frame_size = 0;
   s->peer_grease_quic_bit         = 0;
   s->peer_reset_stream_at         = 0;
+  s->mp_on                        = 0;
   s->alpn                         = SALPN_NONE;
   s->alpn_tok                     = wired_span_of(0, 0);
   s->raw_alpns                    = 0;
@@ -199,8 +200,4 @@ void sdrv_init(sdrv* s, const sdrv_init_in* in) {
   sdrv_reset_hs(s);
   transcript_init(&s->tr);
   sdrv_zerortt_open();
-}
-
-void sdrv_set_client_version(sdrv* s, u32 version) {
-  s->client_version = version;
 }

@@ -212,7 +212,7 @@ static void test_server_tp_tunable_limits(void) {
   u8         od[4] = {1, 2, 3, 4}, sc[4] = {5, 6, 7, 8};
   u8         tp[256];
   wired_obuf ob  = {tp, sizeof tp, 0};
-  stp_limits lim = {2000000, 5, 9, 0, 7000};
+  stp_limits lim = {2000000, 5, 9, 0, 7000, 0};
   u64        v   = 0;
   CHECK(stpt_build(wired_span_of(od, 4), wired_span_of(sc, 4), &lim, &ob));
   CHECK(tp_int_value(tp, ob.len, 0x01, &v) && v == 7000); /* RFC 9308 10 */
@@ -232,14 +232,14 @@ static void test_server_tp_datagram_frame_size(void) {
   u8         od[4] = {1, 2, 3, 4}, sc[4] = {5, 6, 7, 8};
   u8         tp[256];
   wired_obuf ob   = {tp, sizeof tp, 0};
-  stp_limits none = {0, 0, 0, 0, 0};
+  stp_limits none = {0};
   u64        v    = 7;
   CHECK(stpt_build(wired_span_of(od, 4), wired_span_of(sc, 4), &none, &ob));
   CHECK(tp_int_value(tp, ob.len, 0x20, &v) == 0);
   CHECK(v == 7);
 
   ob.len              = 0;
-  stp_limits opted_in = {0, 0, 0, 65535, 0};
+  stp_limits opted_in = {.max_datagram_frame_size = 65535};
   CHECK(stpt_build(wired_span_of(od, 4), wired_span_of(sc, 4), &opted_in, &ob));
   CHECK(tp_int_value(tp, ob.len, 0x20, &v) && v == 65535);
 
@@ -323,7 +323,54 @@ static void test_server_tp_remembered_defaults_and_bad_tlv(void) {
   CHECK(stp_parse(wired_span_of(bad, 1), TP_MAX_IDLE_TIMEOUT, &out) == 0);
 }
 
+/* RFC 10069 2.1: max_paths N is advertised as initial_max_path_id N-1; 0
+ * adds nothing, and every other byte stays where it was. */
+static void test_stp_mp_param(void) {
+  static const u8 want[2][3] = {{0x3e, 1, 0}, {0x3e, 1, 3}};
+  wired_span      od         = wired_span_of(odcid, sizeof odcid);
+  wired_span      sc         = wired_span_of(scid, sizeof scid);
+  stp_limits      lim        = {0};
+  u8              off[256], on[256];
+  wired_obuf      oo  = obuf_of(off, sizeof off);
+  wired_span      val = {0, 0};
+  stp_out         out = {0, &val};
+  CHECK(stpt_build(od, sc, &lim, &oo) == 1);
+  CHECK(oo.len == stp_build(on, sizeof on));
+  CHECK(ct_diffn(on, off, oo.len) == 0);
+  CHECK(stp_parse(wired_span_of(off, oo.len), 0x3e, &out) == 0);
+  for (usz i = 0; i < 2; i++) {
+    wired_obuf ob = obuf_of(on, sizeof on);
+    usz        at;
+    lim.max_paths = i ? 4 : 1;
+    CHECK(stpt_build(od, sc, &lim, &ob) == 1);
+    CHECK(ob.len == oo.len + 3);
+    if (!stp_parse(wired_span_of(on, ob.len), 0x3e, &out)) {
+      CHECK(0);
+      return;
+    }
+    at = (usz)(val.p - on) - 2;
+    CHECK(ct_diffn(on + at, want[i], 3) == 0);
+    CHECK(ct_diffn(on, off, at) == 0);
+    CHECK(ct_diffn(on + at + 3, off + at, oo.len - at) == 0);
+  }
+}
+
+/* RFC 10069 2.1: initial_max_path_id is not remembered for 0-RTT, so it is
+ * not among the limits a ticket records. */
+static void test_stp_mp_not_remembered(void) {
+  stp_limits lim = {0};
+  u64        a[STP_REMEMBERED_N], b[STP_REMEMBERED_N];
+  stp_remembered(&lim, a);
+  lim.max_paths = 4;
+  stp_remembered(&lim, b);
+  for (usz i = 0; i < STP_REMEMBERED_N; i++) {
+    CHECK(a[i] == b[i]);
+  }
+}
+
 void test_server_tp(void) {
+  test_stp_mp_param();
+  test_stp_mp_not_remembered();
   test_server_tp_remembered_defaults_and_bad_tlv();
   test_server_tp_grease_quic_bit();
   test_server_tp_tunable_limits();

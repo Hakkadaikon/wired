@@ -23,6 +23,7 @@ void wired_srvboot_acc_reset(wired_srvboot_acc* a) {
   a->ecn_ect1         = 0;
   a->ecn_ce           = 0;
   a->alt_dcid_len     = 0;
+  a->mp_cut           = 0;
   a->zerortt_n        = 0;
 }
 
@@ -122,7 +123,7 @@ static int srvboot_pkt_initial_version(wired_mspan pkt, u32* v) {
  * chunks and packet number; other packet types and chunks falling outside
  * the buffer are skipped (RFC 9000 12.2 / 19.6). */
 int srvboot_acc_take(wired_srvboot_acc* a, wired_mspan pkt) {
-  wired_span payload;
+  wired_span payload, known;
   wired_span odcid = wired_span_of(a->hdr.dcid, a->hdr.dcid_len);
   u32        v;
   if (!srvboot_pkt_initial_version(pkt, &v)) {
@@ -131,8 +132,9 @@ int srvboot_acc_take(wired_srvboot_acc* a, wired_mspan pkt) {
   if (!initpkt_open_ver(odcid, v, pkt, a->largest_pn, &payload)) {
     return 0;
   }
-  payload = framewalk_before_mp(payload);
-  crecv_collect(&a->cr, a->cr_mem, payload.p, payload.n);
+  known = framewalk_before_mp(payload);
+  a->mp_cut |= known.n != payload.n;
+  crecv_collect(&a->cr, a->cr_mem, known.p, known.n);
   a->largest_pn =
       u64_max(a->largest_pn, srvboot_initial_pn(pkt, a->largest_pn));
   a->opened++;
