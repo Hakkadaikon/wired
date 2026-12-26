@@ -83,7 +83,8 @@ export function videoLatencyStats(sendTaps, recvTaps) {
 }
 
 /** One [track, variant, seq, sentAt, drawnAt] row per send tap (Date.now();
- * drawnAt null: never drawn), joined with one viewer's render taps. */
+ * drawnAt null: not drawn by the end of the window), joined with one
+ * viewer's render taps. */
 export function frameTimes(sends, renders) {
 	const idx = sendIndex(sends);
 	const drawn = new Map();

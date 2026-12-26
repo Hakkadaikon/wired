@@ -4,8 +4,10 @@
 // after a settle, a window counts user2's received voice frames per
 // second against user1's sends, and samples user1's WebTransport
 // getStats(), camera bitrate target and stream resets once a second. user1
-// also sends a chat message every 2 s; chatMs is how long each took to show
-// on user2's page (not part of the verdict).
+// also sends chat messages, each 2 s after the one before it showed or was
+// given up; chatMs is how long each took to show on user2's page, null for
+// one not shown within 5 s. chat's percentiles count those as 5000 ms, and
+// chatLost is their number (not part of the verdict).
 //
 // Verdict: PASS when user2 gets >= 90 % of user1's voice frames sent in
 // the window AND user1's camera target ends <= cap - 60 kbps (room left
@@ -115,15 +117,19 @@ function proxyPerSec(snaps) {
 	});
 }
 
-/** user1's chat messages until `end`, one every 2 s: ms from the send to
- * the text on user2's page, null for one not shown within 5 s. */
+const CHAT_LOST_MS = 5000;
+
+/** user1's chat messages until `end`, each 2 s after the one before it was
+ * settled: ms from the send to the text on user2's page, null for one not
+ * shown within CHAT_LOST_MS. */
 async function chatDelays(clients, end) {
 	const out = [];
 	while (Date.now() < end) {
 		const text = `s34 chat ${out.length}.`;
 		const t = Date.now();
 		await sendChat(clients[0], text);
-		out.push((await sawChat(clients[1], text, 5000)) ? Date.now() - t : null);
+		const seen = await sawChat(clients[1], text, CHAT_LOST_MS);
+		out.push(seen ? Date.now() - t : null);
 		await sleep(2000);
 	}
 	return out;
@@ -174,7 +180,8 @@ function summarize(w, capBps, settleMs) {
 		verdict: pass ? "PASS" : "FAIL",
 		voice,
 		chatMs: w.chatMs,
-		chat: percentileStats(w.chatMs.filter((v) => v !== null)),
+		chat: percentileStats(w.chatMs.map((v) => v ?? CHAT_LOST_MS)),
+		chatLost: w.chatMs.filter((v) => v === null).length,
 		cameraTargetEnd: target,
 		cameraTargetSet: "camera.bitrate.hi" in w.u1.counters,
 		senderCounters: w.u1.counters,

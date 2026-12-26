@@ -57,8 +57,9 @@ export type TrackKind = keyof typeof TRACK_PRIORITY;
  * WebTransport sends the HIGHER sendOrder first, so the row number is negated:
  * the way up is camera, then screen, which TRACK_PRIORITY's numbers leave
  * level. Inside a kind the newer Group goes first. Every value is below 0, the
- * default of the control stream, the requests and the datagrams, which
- * therefore keep going first. 2^44 Groups per kind keep the number exact.
+ * default of the control stream and the requests, which therefore go first;
+ * datagrams have no sendOrder, and we only expect the browser to put them
+ * before the streams. 2^44 Groups per kind keep the number exact.
  * A browser that does not know the option ignores it. */
 export const sendOrderOf = (kind: TrackKind, group = 0n) => ({
 	sendOrder:

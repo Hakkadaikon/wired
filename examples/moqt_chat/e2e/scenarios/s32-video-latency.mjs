@@ -7,7 +7,8 @@
 // 500 / 1000 ms), sender/viewer stream resets, the hub's relay-counter
 // deltas, and the proxy's throughput, bottleneck drops and queue delay.
 // frames-<profile>.json beside the report has one row per sent frame,
-// [track, variant, seq, sentAt, drawnAt] (Date.now(), null: never drawn).
+// [track, variant, seq, sentAt, drawnAt] (Date.now(), null: not drawn by the
+// end of the window).
 //
 // --attach-bytes=N: user1 also sends one N-byte attachment in the middle of
 // the window; attachmentMs is how long it took to show on user2's page, null

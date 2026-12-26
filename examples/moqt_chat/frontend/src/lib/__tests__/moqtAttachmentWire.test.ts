@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	ATTACHMENT_MAX_BYTES,
 	ATTACHMENT_MAX_COUNT,
@@ -15,8 +15,11 @@ import {
 	isAttachmentChunkPayload,
 	isTextPartPayload,
 	MAX_ATTACHMENT_CHUNK_BYTES,
+	pruneExpired,
 	splitAttachmentIntoChunks,
 	TEXT_PART_MARKER,
+	takeAttachmentChunk,
+	takeTextPart,
 } from "../moqtAttachmentWire";
 import { MoqtDecodeError } from "../moqtWire";
 
@@ -299,13 +302,10 @@ describe("splitAttachmentIntoChunks + attachmentReassemblerPush", () => {
 		// shuffle: reverse order
 		const shuffled = [...chunks].reverse();
 		const state = attachmentReassemblerInit();
-		const results: (Uint8Array | null)[] = shuffled.map((c) =>
-			attachmentReassemblerPush(state, c),
-		);
+		const results = shuffled.map((c) => attachmentReassemblerPush(state, c));
 
 		const nonNull = results.filter((r) => r !== null);
-		expect(nonNull.length).toBe(1);
-		expect(nonNull[0]).toEqual(data);
+		expect(nonNull).toEqual([{ bytes: data, mimeType: "video/mp4" }]);
 	});
 });
 
@@ -338,7 +338,7 @@ describe("attachmentReassemblerPush timeout", () => {
 			);
 			let result: Uint8Array | null = null;
 			for (const c of fresh) {
-				const r = attachmentReassemblerPush(state, c);
+				const r = attachmentReassemblerPush(state, c)?.bytes;
 				if (r) result = r;
 			}
 			expect(result).toEqual(bytes(9, 8, 7));
@@ -347,23 +347,26 @@ describe("attachmentReassemblerPush timeout", () => {
 		}
 	});
 
-	// Pushes chunk idx (of count) at each [seconds, idx]; the last result.
+	// Pushes full chunk idx (of count) at each [seconds, idx]; how many chunks
+	// the attachment that came out of the last push holds.
 	function pushAt(count: number, steps: [number, number][]) {
 		vi.useFakeTimers();
 		try {
 			const state = attachmentReassemblerInit();
-			let last: Uint8Array | null = null;
+			const data = new Uint8Array(MAX_ATTACHMENT_CHUNK_BYTES);
+			let last = 0;
 			for (const [s, idx] of steps) {
 				vi.setSystemTime(s * 1000);
-				last = attachmentReassemblerPush(state, {
+				const whole = attachmentReassemblerPush(state, {
 					messageId: 1,
 					attachmentIdx: 0,
 					seq: 0,
 					idx,
 					count,
 					mimeType: idx === 0 ? "image/png" : undefined,
-					data: bytes(idx),
+					data,
 				});
+				last = (whole?.bytes.length ?? 0) / data.length;
 			}
 			return last;
 		} finally {
@@ -374,14 +377,14 @@ describe("attachmentReassemblerPush timeout", () => {
 		Array.from({ length: n }, (_, i): [number, number] => [i * step, i]);
 
 	it("30s count from the last new chunk, not from the first", () => {
-		// 20 chunks: 105 s in all, so only the 30 s rule can end these.
+		// 18 chunks at once pay for 135 s: only the 30 s rule can end these.
 		const withGap = (s: number) =>
 			everySeconds(0, 20).map(([, i]): [number, number] => [
-				Math.min(i, 2) * s,
+				Math.max(i - 17, 0) * s,
 				i,
 			]);
-		expect(pushAt(20, withGap(29.9))).toHaveLength(20);
-		expect(pushAt(20, withGap(30))).toBeNull();
+		expect(pushAt(20, withGap(29.9))).toBe(20);
+		expect(pushAt(20, withGap(30))).toBe(0);
 	});
 
 	it("a repeated chunk does not count as progress", () => {
@@ -390,20 +393,115 @@ describe("attachmentReassemblerPush timeout", () => {
 			[20, 0],
 			[31, 1],
 		];
-		expect(pushAt(2, steps)).toBeNull();
+		expect(pushAt(2, steps)).toBe(0);
 	});
 
-	it("1 MB at 7 kB/s completes; a trickle ends at 30s plus the declared size at 4 KiB/s", () => {
-		expect(pushAt(66, everySeconds(2.2, 66))).toHaveLength(66);
-		// 4 chunks of 15 KiB: 30 + 4 * 3.75 = 45 s.
-		const upTo = (s: number): [number, number][] => [
+	it("1 MB at 7 kB/s completes; a trickle ends 30s plus what it brought at 2 KiB/s after its start, whatever it declares", () => {
+		expect(pushAt(66, everySeconds(2.2, 66))).toBe(66);
+		// Two chunks of 15 KiB pay for 30 + 2 * 7.5 = 45 s.
+		const upTo = (count: number, s: number): [number, number][] => [
 			[0, 0],
 			[20, 1],
-			[40, 2],
-			[s, 3],
+			...everySeconds(0, count - 2).map(([, i]): [number, number] => [
+				s,
+				i + 2,
+			]),
 		];
-		expect(pushAt(4, upTo(44.9))).toEqual(bytes(0, 1, 2, 3));
-		expect(pushAt(4, upTo(45))).toBeNull();
+		expect(pushAt(3, upTo(3, 44.9))).toBe(3);
+		expect(pushAt(3, upTo(3, 45))).toBe(0);
+		expect(pushAt(200, upTo(200, 45))).toBe(0);
+	});
+});
+
+describe("one sender's messages under way", () => {
+	afterEach(() => vi.useRealTimers());
+	// A 1-byte chunk of a count-chunk attachment.
+	const part = (messageId: number, attachmentIdx = 0, count = 2, idx = 0) => ({
+		messageId,
+		attachmentIdx,
+		seq: 0,
+		idx,
+		count,
+		mimeType: "image/png",
+		data: bytes(messageId),
+	});
+	const text = (messageId: number, attachmentCount = 1) => ({
+		messageId,
+		attachmentCount,
+		text: `m${messageId}`,
+	});
+
+	it("at most 8 attachments are held, the whole ones of a waiting message included", () => {
+		const r = attachmentReassemblerInit();
+		takeTextPart(r, text(1, 4));
+		for (const idx of [0, 1, 2]) takeAttachmentChunk(r, part(1, idx, 1));
+		for (let id = 2; id <= 6; id++) takeAttachmentChunk(r, part(id));
+		takeAttachmentChunk(r, part(7));
+		expect([...r.pending.keys()]).toEqual(["2:0", "3:0", "4:0", "5:0", "6:0"]);
+		// Those already held go on.
+		expect(takeAttachmentChunk(r, part(6, 0, 2, 1))).toBeNull();
+		expect(r.messages.get(6)?.attachments.size).toBe(1);
+	});
+
+	it("at most 64 messages wait; the oldest goes first", () => {
+		const r = attachmentReassemblerInit();
+		for (let id = 0; id <= 64; id++) takeTextPart(r, text(id));
+		expect(r.messages.size).toBe(64);
+		expect(r.messages.has(0)).toBe(false);
+		expect(r.messages.has(64)).toBe(true);
+	});
+
+	it("a chunk longer than MAX_ATTACHMENT_CHUNK_BYTES is dropped", () => {
+		const r = attachmentReassemblerInit();
+		const data = new Uint8Array(MAX_ATTACHMENT_CHUNK_BYTES + 1);
+		expect(takeAttachmentChunk(r, { ...part(1), data })).toBeNull();
+		expect(r.pending.size).toBe(0);
+	});
+
+	// 30 s, and 7.5 s per declared chunk of its own and before it.
+	it("a message's cap counts its attachments and those before it, once each, not later ones", () => {
+		vi.useFakeTimers();
+		vi.setSystemTime(0);
+		const r = attachmentReassemblerInit();
+		takeAttachmentChunk(r, part(1, 0, 2)); // under way before any text
+		for (const id of [2, 3, 4]) takeTextPart(r, text(id));
+		takeAttachmentChunk(r, part(3, 0, 4));
+		takeAttachmentChunk(r, part(3, 0, 4)); // a repeat
+		const until = (s: number) => {
+			r.progressAt = s * 1000; // some attachment of the sender still grows
+			pruneExpired(r, s * 1000);
+			return [...r.messages.keys()];
+		};
+		expect(until(44.9)).toEqual([2, 3, 4]);
+		expect(until(45)).toEqual([3, 4]);
+		expect(until(74.9)).toEqual([3, 4]);
+		expect(until(75)).toEqual([]);
+	});
+
+	it("a repeated text does not renew a message's 30 s", () => {
+		vi.useFakeTimers();
+		vi.setSystemTime(0);
+		const r = attachmentReassemblerInit();
+		takeTextPart(r, text(1));
+		vi.setSystemTime(20_000);
+		takeTextPart(r, text(1));
+		pruneExpired(r, 29_999);
+		expect(r.messages.size).toBe(1);
+		pruneExpired(r, 30_000);
+		expect(r.messages.size).toBe(0);
+	});
+
+	it("an attachment that expired and starts again does not prolong the cap", () => {
+		vi.useFakeTimers();
+		vi.setSystemTime(0);
+		const r = attachmentReassemblerInit();
+		takeTextPart(r, text(1));
+		takeAttachmentChunk(r, part(1, 0, 2));
+		r.pending.clear();
+		takeAttachmentChunk(r, part(1, 0, 2));
+		expect(r.messages.get(1)?.declaredBytes).toBe(
+			2 * MAX_ATTACHMENT_CHUNK_BYTES,
+		);
 	});
 });
 
@@ -436,7 +534,7 @@ describe("attachmentReassemblerPush trust-boundary guards (I1)", () => {
 			totalBytes: 1,
 			data: new Uint8Array([1]),
 		};
-		expect(attachmentReassemblerPush(state, chunk)).toEqual(
+		expect(attachmentReassemblerPush(state, chunk)?.bytes).toEqual(
 			new Uint8Array([1]),
 		);
 	});
@@ -485,7 +583,7 @@ describe("attachmentReassemblerPush trust-boundary guards (I1)", () => {
 			totalBytes: 1,
 			data: new Uint8Array([1]),
 		};
-		expect(attachmentReassemblerPush(state, chunk)).toEqual(
+		expect(attachmentReassemblerPush(state, chunk)?.bytes).toEqual(
 			new Uint8Array([1]),
 		);
 	});
@@ -534,7 +632,7 @@ describe("attachmentReassemblerPush key reuse across independent cycles", () => 
 		const first = splitAttachmentIntoChunks(1, 0, "image/png", bytes(1, 2, 3));
 		let firstResult: Uint8Array | null = null;
 		for (const c of first) {
-			const r = attachmentReassemblerPush(state, c);
+			const r = attachmentReassemblerPush(state, c)?.bytes;
 			if (r) firstResult = r;
 		}
 		expect(firstResult).toEqual(bytes(1, 2, 3));
@@ -543,7 +641,7 @@ describe("attachmentReassemblerPush key reuse across independent cycles", () => 
 		const second = splitAttachmentIntoChunks(1, 0, "image/png", bytes(4, 5));
 		let secondResult: Uint8Array | null = null;
 		for (const c of second) {
-			const r = attachmentReassemblerPush(state, c);
+			const r = attachmentReassemblerPush(state, c)?.bytes;
 			if (r) secondResult = r;
 		}
 		expect(secondResult).toEqual(bytes(4, 5));
@@ -567,9 +665,10 @@ describe("attachmentReassemblerPush duplicate / out-of-range / late-metadata chu
 		expect(attachmentReassemblerPush(state, chunk(1, bytes(9)))).toBeNull();
 		expect(attachmentReassemblerPush(state, chunk(5, bytes(9)))).toBeNull();
 		expect(state.pending.get("7:0")?.received).toBe(1);
-		expect(attachmentReassemblerPush(state, chunk(0, bytes(1)))).toEqual(
-			bytes(1, 2),
-		);
+		expect(attachmentReassemblerPush(state, chunk(0, bytes(1)))).toEqual({
+			bytes: bytes(1, 2),
+			mimeType: "image/png",
+		});
 	});
 
 	it("records the mimeType when idx 0 opens the frame", () => {

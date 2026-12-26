@@ -1,5 +1,5 @@
-// sendMessage's progress reporting and stream-failure handling, apart from
-// moqtClient.test.ts only because that file sits at the Halstead file cap.
+// sendMessage's progress reporting and stream-failure handling, and messages
+// arriving on a slow link, apart from moqtClient.test.ts only because that file sits at the Halstead file cap.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -16,7 +16,10 @@ import {
 	concatBytes,
 	decodeSubgroupHeader,
 	decodeSubgroupObject,
+	encodeControlFrame,
+	encodeNamespace,
 	encodeVarint,
+	utf8ToBytes,
 } from "../moqtWire";
 import {
 	NOT_CONNECTED,
@@ -26,60 +29,61 @@ import {
 import {
 	FakeControlReplies,
 	FakeWebTransport,
+	MSG_SUBSCRIBE_NAMESPACE,
 	stubWebTransport,
 } from "./fakeWebTransport";
 
+afterEach(() => {
+	vi.unstubAllGlobals();
+	vi.useRealTimers();
+});
+
+async function connectedFake(onMessage: () => void = () => {}) {
+	vi.useFakeTimers();
+	const fake = new FakeWebTransport();
+	stubWebTransport(() => fake);
+	const client = new MoqtChatClient("user1", "room1", {
+		onStatusChange: () => {},
+		onMessage,
+	});
+	const connected = client.connect("https://hub.example/", []);
+	fake.resolveReady();
+	await connected;
+	// fake.uniStreams[0] is the control stream; sends start at [1].
+	return { fake, client };
+}
+
+const CHUNK = MAX_ATTACHMENT_CHUNK_BYTES;
+const BATCH = ATTACHMENT_WRITE_BATCH_CHUNKS;
+const att = (bytes: Uint8Array, mimeType = "image/png") => ({
+	bytes,
+	mimeType,
+});
+const fillData = (n: number) => new Uint8Array(n).map((_, i) => i % 251);
+
+// The old single-buffer construction of an attachment stream's bytes
+// after its SUBGROUP_HEADER: every chunk framed as its own Object.
+function singleBufferObjects(
+	messageId: number,
+	attachmentIdx: number,
+	mimeType: string,
+	data: Uint8Array,
+): Uint8Array {
+	return concatBytes(
+		splitAttachmentIntoChunks(messageId, attachmentIdx, mimeType, data).map(
+			(chunk) => {
+				const body = encodeAttachmentChunkMessage(chunk);
+				return concatBytes([
+					encodeVarint(0n),
+					encodeVarint(BigInt(body.length)),
+					body,
+				]);
+			},
+		),
+	);
+}
+
 describe("MoqtChatClient.sendMessage progress and stream failure", () => {
-	afterEach(() => {
-		vi.unstubAllGlobals();
-		vi.useRealTimers();
-	});
-
-	async function connectedFake(onMessage: () => void = () => {}) {
-		vi.useFakeTimers();
-		const fake = new FakeWebTransport();
-		stubWebTransport(() => fake);
-		const client = new MoqtChatClient("user1", "room1", {
-			onStatusChange: () => {},
-			onMessage,
-		});
-		const connected = client.connect("https://hub.example/", []);
-		fake.resolveReady();
-		await connected;
-		// fake.uniStreams[0] is the control stream; sends start at [1].
-		return { fake, client };
-	}
-
-	const CHUNK = MAX_ATTACHMENT_CHUNK_BYTES;
-	const BATCH = ATTACHMENT_WRITE_BATCH_CHUNKS;
-	const att = (bytes: Uint8Array, mimeType = "image/png") => ({
-		bytes,
-		mimeType,
-	});
-	const fillData = (n: number) => new Uint8Array(n).map((_, i) => i % 251);
-
-	// The old single-buffer construction of an attachment stream's bytes
-	// after its SUBGROUP_HEADER: every chunk framed as its own Object.
-	function singleBufferObjects(
-		messageId: number,
-		attachmentIdx: number,
-		mimeType: string,
-		data: Uint8Array,
-	): Uint8Array {
-		return concatBytes(
-			splitAttachmentIntoChunks(messageId, attachmentIdx, mimeType, data).map(
-				(chunk) => {
-					const body = encodeAttachmentChunkMessage(chunk);
-					return concatBytes([
-						encodeVarint(0n),
-						encodeVarint(BigInt(body.length)),
-						body,
-					]);
-				},
-			),
-		);
-	}
-
 	// The promise's rejection; a resolution fails the test.
 	async function rejection(p: Promise<unknown>): Promise<unknown> {
 		return await p.then(
@@ -393,7 +397,9 @@ describe("MoqtChatClient.sendMessage progress and stream failure", () => {
 		expect(failure).toBe(fake.failUniWriteError);
 		expect(fake.uniStreams).toHaveLength(2); // no attachment stream opened
 	});
+});
 
+describe("MoqtChatClient messages arriving on a slow link", () => {
 	// user2's message 7 (text, one 3-chunk attachment) on a slow link: its
 	// text, then a third of the attachment stream after each gap. Returns what
 	// onMessage got, with another message arriving 1 s before the end.
@@ -440,38 +446,182 @@ describe("MoqtChatClient.sendMessage progress and stream failure", () => {
 		expect(await receiveSlowly(31_000)).toEqual([["other", undefined]]);
 	});
 
-	it("a message whose attachment is still arriving survives other messages' sweeps", async () => {
+	// A slow link into user1: text(id, n) is message id's text naming n
+	// attachments; image(id) opens a live 3-chunk attachment stream of it, its
+	// chunk Objects to push one by one; shown() is what onMessage got.
+	async function receiving() {
 		const onMessage = vi.fn();
-		const { fake } = await connectedFake(onMessage);
+		const { fake, client } = await connectedFake(onMessage);
 		const streams = fake.incomingUnidirectionalStreams;
 		const object = (body: Uint8Array) =>
 			concatBytes([encodeVarint(0n), encodeVarint(BigInt(body.length)), body]);
-		const textStream = (messageId: number, attachments: number) =>
-			concatBytes([
-				buildAttachmentSubgroupHeader("chat", 1n, BigInt(messageId)),
-				object(encodeTextPartMessage(messageId, attachments, `m${messageId}`)),
-			]);
-		const chunks = splitAttachmentIntoChunks(
-			7,
-			0,
-			"image/png",
-			fillData(CHUNK * 3),
-		).map((c) => object(encodeAttachmentChunkMessage(c)));
-		streams.push(textStream(7, 1));
-		const slow = new FakeControlReplies();
-		streams.pushStream(slow);
-		slow.push(buildAttachmentSubgroupHeader("attachment", 1n, 8n));
+		const text = (id: number, attachments: number) =>
+			streams.push(
+				concatBytes([
+					buildAttachmentSubgroupHeader("chat", 1n, BigInt(id)),
+					object(encodeTextPartMessage(id, attachments, `m${id}`)),
+				]),
+			);
+		const image = (id: number, idx = 0, mimeType = "image/png") => {
+			const stream = new FakeControlReplies();
+			const link = { reset: false };
+			const reader = stream.getReader();
+			const read = async () => {
+				const got = await reader.read();
+				if (link.reset) throw new Error("reset by the hub");
+				return got;
+			};
+			streams.pushStream({ getReader: () => ({ ...reader, read }) });
+			stream.push(buildAttachmentSubgroupHeader("attachment", 1n, 99n));
+			const chunks = splitAttachmentIntoChunks(
+				id,
+				idx,
+				mimeType,
+				fillData(CHUNK * 3),
+			).map((c) => object(encodeAttachmentChunkMessage(c)));
+			return { stream, link, chunks };
+		};
+		const wait = (s: number) => vi.advanceTimersByTimeAsync(s * 1000);
+		const shown = () =>
+			onMessage.mock.calls.map(([, s, atts]) => `${s}:${atts.length}`);
+		return { fake, client, text, image, wait, shown };
+	}
+
+	it("a message whose attachment is still arriving survives other messages' sweeps", async () => {
+		const { text, image, wait, shown } = await receiving();
+		text(7, 1);
+		const { stream, chunks } = image(7);
 		for (const [i, chunk] of chunks.entries()) {
-			slow.push(chunk);
-			await vi.advanceTimersByTimeAsync(14_000);
-			streams.push(textStream(20 + i, 0)); // sweeps
-			await vi.advanceTimersByTimeAsync(1000);
+			stream.push(chunk);
+			await wait(14);
+			text(20 + i, 0); // sweeps
+			await wait(1);
 		}
-		expect(onMessage.mock.calls.map(([, s]) => s)).toEqual([
-			"m20",
-			"m21",
-			"m7",
-			"m22",
-		]);
+		expect(shown()).toEqual(["m20:0", "m21:0", "m7:1", "m22:0"]);
+	});
+
+	// The hub sends one sender's attachments strictly in Group order, but the
+	// texts overtake them.
+	it("a message whose attachment queues behind the sender's previous one is shown", async () => {
+		const { text, image, wait, shown } = await receiving();
+		text(7, 1);
+		text(9, 1);
+		const first = image(7);
+		for (const chunk of first.chunks) {
+			first.stream.push(chunk);
+			await wait(16);
+		}
+		const second = image(9);
+		for (const chunk of second.chunks) second.stream.push(chunk);
+		await wait(0);
+		expect(shown()).toEqual(["m7:1", "m9:1"]);
+	});
+
+	it("two attachments of one message on a slow link are shown together", async () => {
+		const { text, image, wait, shown } = await receiving();
+		text(7, 2);
+		for (const idx of [0, 1]) {
+			const { stream, chunks } = image(7, idx);
+			for (const chunk of chunks) {
+				stream.push(chunk);
+				await wait(12);
+			}
+		}
+		expect(shown()).toEqual(["m7:2"]);
+	});
+
+	it.each([
+		["a repeated chunk 0", "image/png"],
+		["a refused MIME type", "application/x-sh"],
+	])("%s does not keep a message waiting", async (_, mimeType) => {
+		const { text, image, wait, shown } = await receiving();
+		text(7, 1);
+		const bad = image(7, 0, mimeType);
+		for (let i = 0; i < 4; i++) {
+			bad.stream.push(bad.chunks[0]);
+			await wait(10);
+		}
+		const good = image(7);
+		for (const chunk of good.chunks) good.stream.push(chunk);
+		await wait(0);
+		expect(shown()).toEqual([]);
+	});
+
+	it("a sender's endless other attachments do not hold a message past its cap", async () => {
+		const { text, image, wait, shown } = await receiving();
+		text(7, 1);
+		for (let id = 100; id < 105; id++) {
+			const { stream, chunks } = image(id); // their texts never come
+			for (const chunk of chunks) stream.push(chunk);
+			await wait(10);
+		}
+		const { stream, chunks } = image(7);
+		for (const chunk of chunks) stream.push(chunk);
+		await wait(0);
+		expect(shown()).toEqual([]);
+	});
+
+	it("a stream reset in the middle loses that message only", async () => {
+		const { fake, text, image, wait, shown } = await receiving();
+		text(7, 1);
+		const cut = image(7);
+		cut.stream.push(cut.chunks[0]);
+		await wait(1);
+		cut.link.reset = true;
+		cut.stream.push(cut.chunks[1]);
+		await wait(1);
+		text(9, 1);
+		const next = image(9);
+		for (const chunk of next.chunks) next.stream.push(chunk);
+		await wait(31);
+		text(10, 0);
+		await wait(0);
+		expect(shown()).toEqual(["m9:1", "m10:0"]);
+		expect(fake.closeCalls).toBe(0);
+	});
+
+	it("a sender that leaves in the middle takes its waiting messages along", async () => {
+		const { fake, client, text, image, wait, shown } = await receiving();
+		await client.announce();
+		await wait(0);
+		text(7, 1);
+		const { stream, chunks } = image(7);
+		stream.push(chunks[0]);
+		await wait(1);
+		const [watch] = fake.requestsOf(MSG_SUBSCRIBE_NAMESPACE);
+		watch.replies.push(
+			encodeControlFrame(0xen, encodeNamespace([utf8ToBytes("user2")])),
+		);
+		await wait(0);
+		stream.push(chunks[1]);
+		stream.push(chunks[2]);
+		await wait(0);
+		expect(shown()).toEqual([]);
+	});
+
+	it("a malformed text part is dropped; the next message is shown", async () => {
+		const { fake, text, wait, shown } = await receiving();
+		fake.incomingUnidirectionalStreams.push(
+			concatBytes([
+				buildAttachmentSubgroupHeader("chat", 1n, 1n),
+				Uint8Array.of(0, 1, 0xfe), // one Object: the marker alone
+			]),
+		);
+		text(9, 0);
+		await wait(0);
+		expect(shown()).toEqual(["m9:0"]);
+	});
+
+	it("an Object longer than any chat payload ends its stream, unbuffered", async () => {
+		const { fake, wait } = await receiving();
+		const stream = new FakeControlReplies();
+		fake.incomingUnidirectionalStreams.pushStream(stream);
+		stream.push(buildAttachmentSubgroupHeader("attachment", 1n, 99n));
+		stream.push(concatBytes([encodeVarint(0n), encodeVarint(1n << 40n)]));
+		await wait(0);
+		expect(stream.cancelled).toBe(false);
+		stream.push(new Uint8Array(128 * 1024));
+		await wait(0);
+		expect(stream.cancelled).toBe(true);
 	});
 });

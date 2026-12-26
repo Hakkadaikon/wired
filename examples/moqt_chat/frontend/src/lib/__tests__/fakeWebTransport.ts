@@ -376,6 +376,8 @@ export class FakeWebTransport {
 	 * (as on a real errored stream). */
 	failUniWriteAt?: number;
 	failUniWriteError: Error = new Error("write failed");
+	/** true: writer.close() never settles (bytes that never get out). */
+	uniCloseHangs = false;
 	/** writer.close() calls so far across every client uni stream. */
 	uniCloseCount = 0;
 	/** When set, the Nth close (1-based, by uniCloseCount) rejects with
@@ -419,6 +421,7 @@ export class FakeWebTransport {
 					if (errored) throw this.failUniWriteError;
 					if (this.uniCloseCount === this.failUniCloseAt)
 						throw this.failUniCloseError;
+					if (this.uniCloseHangs) await new Promise(() => {});
 					rec.closed = true;
 				},
 				abort: (reason?: unknown) => this.#uniAbort(rec, reason),

@@ -25,12 +25,10 @@
 //    sendMessage), matching moqdata.h's moqdata_msg_build layout on the
 //    server side.
 
-import { ATTACHMENT_MAX_COUNT } from "./attachmentValidation";
 import { NOSTR_TRACKS, type NostrTrack } from "./moqNostr";
 import {
 	type AttachmentReassembler,
 	attachmentReassemblerInit,
-	attachmentReassemblerPush,
 	buildAttachmentSubgroupHeader,
 	decodeAttachmentChunkMessage,
 	decodeTextPartMessage,
@@ -38,7 +36,11 @@ import {
 	encodeTextPartMessage,
 	isAttachmentChunkPayload,
 	isTextPartPayload,
+	pruneExpired,
 	splitAttachmentIntoChunks,
+	takeAttachmentChunk,
+	takeTextPart,
+	type WholeMessage,
 } from "./moqtAttachmentWire";
 import { authTokenOption } from "./moqtAuthWire";
 import {
@@ -420,7 +422,7 @@ export interface MoqtChatCallbacks {
 	// Fires once per message, whether it carries attachments or not (a
 	// plain-text message fires with attachments: []) -- the text-part and
 	// attachment-chunk streams are reassembled into one call by
-	// #pendingMessages before this ever runs (see the class doc below).
+	// #handleMessagePart before this ever runs.
 	// key ("<sender>:<messageId>") names the message across sessions: a
 	// rejoin's history FETCH re-delivers messages already shown.
 	onMessage(
@@ -711,22 +713,9 @@ async function readControlFrames(
 	}
 }
 
-// A message's text-part and attachment-chunk streams can arrive in either
-// order (or interleaved with other messages), so one message's delivery is
-// buffered here, keyed by `${participantId}:${messageId}`, until both the
-// text and every attachment have arrived -- then onMessage fires once and
-// the entry is removed. A PendingMessage whose text and attachment chunks
-// have all been silent for this long is dropped the next time any
-// text-part/attachment-chunk is handled (no separate sweep timer -- it
-// mirrors moqtAttachmentWire.ts's ATTACHMENT_IDLE_MS for the whole message).
-const PENDING_MESSAGE_TIMEOUT_MS = 30_000;
-
-interface PendingMessage {
-	text?: string;
-	attachmentCount: number;
-	attachments: Map<number, ChatAttachment>;
-	receivedAt: number;
-}
+// More than any chat Object holds: a text part's or a Nostr event's 64 KiB,
+// or an attachment chunk. An Object that passes it is not waited for.
+const CHAT_OBJECT_MAX_BYTES = 128 * 1024;
 
 // A fixed starting point (e.g. 1) collides across page reloads: a receiver
 // can still hold a pending (attachment-only) entry keyed by a messageId the
@@ -734,8 +723,7 @@ interface PendingMessage {
 // would have its own unrelated text-only send absorbed into that stale
 // entry's leftover attachments. Seeding from crypto.getRandomValues instead
 // makes a same-id collision between two independent sessions vanishingly
-// unlikely, matching what #pendingKey's own doc assumes ("messageId re-use
-// needs no explicit cleanup" -- true only if re-use is rare).
+// unlikely.
 function randomMessageIdSeed(): number {
 	return crypto.getRandomValues(new Uint32Array(1))[0];
 }
@@ -749,8 +737,8 @@ export class MoqtChatClient {
 	#localTrackAlias: bigint;
 	#groupId = 0n;
 	#nextMessageId = randomMessageIdSeed();
+	// Each sender's messages and attachments still under way.
 	#attachmentReassemblers = new Map<string, AttachmentReassembler>();
-	#pendingMessages = new Map<string, PendingMessage>();
 	// Client-initiated Request IDs are even (draft-ietf-moq-transport-23 6.4.2.1).
 	#nextRequestId = 0n;
 	// Every SUBSCRIBE by its caller's label ("user2", "user2/audio", ...):
@@ -1126,7 +1114,7 @@ export class MoqtChatClient {
 	/** Sends one chat message: one text-part uni stream, then one uni stream
 	 * per attachment carrying every chunk as consecutive Objects
 	 * (splitAttachmentIntoChunks, moqtAttachmentWire.ts). All streams share
-	 * one messageId so the receiving end's #pendingMessages can regroup them
+	 * one messageId so the receiving end's reassembler can regroup them
 	 * regardless of arrival order. onProgress(sent, total) fires after each
 	 * attachment-stream write with the data bytes written so far (headers
 	 * count nothing); total is the attachments' summed byte length, so a
@@ -1658,8 +1646,10 @@ export class MoqtChatClient {
 	}
 
 	// The peer left: every subscription to it is cancelled (6.4.2.3),
-	// freeing the hub's request slots; a rejoin subscribes afresh.
+	// freeing the hub's request slots, and its unfinished messages go; a
+	// rejoin subscribes afresh.
 	#dropPeer(peer: string): void {
+		this.#attachmentReassemblers.delete(peer);
 		for (const [label, pending] of this.#subs) {
 			if (label !== peer && !label.startsWith(`${peer}/`)) continue;
 			this.#subs.delete(label);
@@ -1841,7 +1831,7 @@ export class MoqtChatClient {
 	}
 
 	// Objects are handed on as they arrive: a slow attachment's chunks keep its
-	// message waiting (#handleAttachmentChunkPayload). The payload stays bytes
+	// message waiting (#handleMessagePart). The payload stays bytes
 	// until classifyChatPayload has seen its marker (a chunk is not UTF-8). An
 	// Object cut by the FIN closes the session TRUNCATED_OBJECT (11.3); a
 	// Malformed Track (3.7) cancels the sender's chat subscription.
@@ -1879,6 +1869,8 @@ export class MoqtChatClient {
 		try {
 			for (;;) {
 				buffered = untilTruncated(buffered, decode, use);
+				if (buffered.length > CHAT_OBJECT_MAX_BYTES)
+					throw new MoqtDecodeError("chat Object too long");
 				const { value, done } = await reader.read();
 				if (done) return this.dataStreamEnded(wt, buffered);
 				buffered = concatBytes([buffered, value]);
@@ -1896,11 +1888,17 @@ export class MoqtChatClient {
 	): void {
 		const kind = classifyChatPayload(payload);
 		if (kind === "attachment-chunk") {
-			this.#handleAttachmentChunkPayload(participant, payload);
+			this.#handleMessagePart(participant, (r) => {
+				const chunk = decodeAttachmentChunkMessage(payload);
+				return [chunk.messageId, takeAttachmentChunk(r, chunk)];
+			});
 			return;
 		}
 		if (kind === "attachment-text") {
-			this.#handleTextPartPayload(participant, payload);
+			this.#handleMessagePart(participant, (r) => {
+				const part = decodeTextPartMessage(payload);
+				return [part.messageId, takeTextPart(r, part)];
+			});
 			return;
 		}
 		const text = bytesToUtf8(payload);
@@ -1918,160 +1916,33 @@ export class MoqtChatClient {
 		this.#callbacks.onMessage(participant, text, []);
 	}
 
-	// Key for both #pendingMessages and #attachmentMimeTypes: one message's
-	// reassembly state must never be confused with another participant's or
-	// another messageId's, and a delivered/timed-out messageId's key simply
-	// stops being looked up -- Map holds no memory of it (brief's own
-	// "messageId re-use needs no explicit cleanup" note).
-	#pendingKey(participant: string, messageId: number): string {
-		return `${participant}:${messageId}`;
-	}
-
-	#pendingFor(participant: string, messageId: number): PendingMessage {
-		const key = this.#pendingKey(participant, messageId);
-		let pending = this.#pendingMessages.get(key);
-		if (!pending) {
-			// attachmentCount stays 0 until the text part sets the real count;
-			// an attachment-chunk-only arrival never completes on its own (the
-			// completion check there also requires pending.text !== undefined).
-			pending = {
-				attachmentCount: 0,
-				attachments: new Map(),
-				receivedAt: Date.now(),
-			};
-			this.#pendingMessages.set(key, pending);
-		}
-		return pending;
-	}
-
-	// Attachments can complete reassembly in any order; onMessage always
-	// sees them in attachmentIdx order (the order sendMessage sent them in).
-	#orderedAttachments(pending: PendingMessage): ChatAttachment[] {
-		return [...pending.attachments.entries()]
-			.sort(([a], [b]) => a - b)
-			.map(([, v]) => v);
-	}
-
-	// A PendingMessage sits waiting for its sibling streams indefinitely
-	// otherwise (e.g. the text part never arrives). Swept lazily on every
-	// text-part/attachment-chunk delivery, mirroring moqtAttachmentWire.ts's
-	// own per-chunk pruning -- no dedicated timer (YAGNI).
-	#pruneExpiredMessages(now: number): void {
-		for (const [key, pending] of this.#pendingMessages) {
-			if (now - pending.receivedAt >= PENDING_MESSAGE_TIMEOUT_MS) {
-				this.#pendingMessages.delete(key);
-				// M1: an idx===0 chunk's mimeType recorded for this message (below)
-				// outlives the message itself otherwise -- #attachmentMimeTypes has
-				// no timeout of its own, so a message that never completes would
-				// leak one entry per attachment forever.
-				const prefix = `${key}:`;
-				for (const mimeKey of this.#attachmentMimeTypes.keys()) {
-					if (mimeKey.startsWith(prefix))
-						this.#attachmentMimeTypes.delete(mimeKey);
-				}
-			}
-		}
-	}
-
-	#handleTextPartPayload(participant: string, payload: Uint8Array): void {
-		let parsed: ReturnType<typeof decodeTextPartMessage>;
-		try {
-			parsed = decodeTextPartMessage(payload);
-		} catch {
-			return;
-		}
-		// I1(a): a text-part claiming more attachments than this app ever sends
-		// is untrusted input -- dropped whole, same silent-drop pattern as a
-		// decode failure above.
-		if (parsed.attachmentCount > ATTACHMENT_MAX_COUNT) return;
-		const now = Date.now();
-		this.#pruneExpiredMessages(now);
-
-		const key = this.#pendingKey(participant, parsed.messageId);
-		const pending = this.#pendingFor(participant, parsed.messageId);
-		pending.text = parsed.text;
-		pending.attachmentCount = parsed.attachmentCount;
-		pending.receivedAt = now;
-
-		if (pending.attachments.size >= pending.attachmentCount) {
-			this.#pendingMessages.delete(key);
-			this.#callbacks.onMessage(
-				participant,
-				pending.text,
-				this.#orderedAttachments(pending),
-				key,
-			);
-		}
-	}
-
-	// messageId:attachmentIdx -> mimeType, held only between an attachment's
-	// idx===0 chunk (the only one carrying mimeType) and that attachment's
-	// reassembly completing -- attachmentReassemblerPush itself returns just
-	// the concatenated bytes (moqtAttachmentWire.ts), not the mimeType.
-	#attachmentMimeTypes = new Map<string, string>();
-
-	#handleAttachmentChunkPayload(
+	// One text part or attachment chunk of participant's: every sender's
+	// expired leftovers go first, then onMessage fires if `take` finds the
+	// message whole. A malformed payload is dropped.
+	#handleMessagePart(
 		participant: string,
-		payload: Uint8Array,
+		take: (r: AttachmentReassembler) => [number, WholeMessage | null],
 	): void {
-		let chunk: ReturnType<typeof decodeAttachmentChunkMessage>;
+		const now = Date.now();
+		for (const r of this.#attachmentReassemblers.values()) pruneExpired(r, now);
+		let r = this.#attachmentReassemblers.get(participant);
+		if (!r) {
+			r = attachmentReassemblerInit();
+			this.#attachmentReassemblers.set(participant, r);
+		}
+		let messageId: number;
+		let whole: WholeMessage | null;
 		try {
-			chunk = decodeAttachmentChunkMessage(payload);
+			[messageId, whole] = take(r);
 		} catch {
 			return;
 		}
-		const now = Date.now();
-		this.#pruneExpiredMessages(now);
-		// I1(b2): once the text part has confirmed this message's real
-		// attachmentCount, a chunk claiming an attachmentIdx outside that
-		// confirmed range is untrusted (attachmentReassemblerPush's own
-		// isTrustedChunk already rejects attachmentIdx >= ATTACHMENT_MAX_COUNT
-		// unconditionally -- this is the tighter, message-specific bound).
-		const knownPending = this.#pendingMessages.get(
-			this.#pendingKey(participant, chunk.messageId),
-		);
-		if (
-			knownPending?.text !== undefined &&
-			chunk.attachmentIdx >= knownPending.attachmentCount
-		) {
-			return;
-		}
-		if (knownPending) knownPending.receivedAt = now;
-		if (chunk.idx === 0 && chunk.mimeType !== undefined) {
-			this.#attachmentMimeTypes.set(
-				`${participant}:${chunk.messageId}:${chunk.attachmentIdx}`,
-				chunk.mimeType,
-			);
-		}
-
-		let reassembler = this.#attachmentReassemblers.get(participant);
-		if (!reassembler) {
-			reassembler = attachmentReassemblerInit();
-			this.#attachmentReassemblers.set(participant, reassembler);
-		}
-		const bytes = attachmentReassemblerPush(reassembler, chunk);
-		if (!bytes) return;
-
-		const mimeKey = `${participant}:${chunk.messageId}:${chunk.attachmentIdx}`;
-		const mimeType = this.#attachmentMimeTypes.get(mimeKey) ?? "";
-		this.#attachmentMimeTypes.delete(mimeKey);
-
-		const key = this.#pendingKey(participant, chunk.messageId);
-		const pending = this.#pendingFor(participant, chunk.messageId);
-		pending.attachments.set(chunk.attachmentIdx, { bytes, mimeType });
-		pending.receivedAt = now;
-
-		if (
-			pending.text !== undefined &&
-			pending.attachments.size >= pending.attachmentCount
-		) {
-			this.#pendingMessages.delete(key);
+		if (whole)
 			this.#callbacks.onMessage(
 				participant,
-				pending.text,
-				this.#orderedAttachments(pending),
-				key,
+				whole.text,
+				whole.attachments,
+				`${participant}:${messageId}`,
 			);
-		}
 	}
 }

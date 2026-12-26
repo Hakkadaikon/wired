@@ -288,6 +288,11 @@ export interface MoqtScreenCallbacks {
 // the pipeline's 10 fps -- long past any healthy round trip, short enough
 // that the viewer sees a hiccup, not a freeze.
 export const SCREEN_WRITE_TIMEOUT_MS = 1000;
+// How long a finished Group's last bytes may take to get out: newer Groups,
+// and for a screen the camera, go before them (sendOrderOf), so on a full
+// uplink they would wait, and hold a stream credit, for as long as it is
+// full. Past two keyframe intervals no viewer needs them.
+const SCREEN_TAIL_TIMEOUT_MS = 5000;
 // Chunks remembered per track for dedup: a few seconds of a share, longer
 // than a transport switch's overlap.
 const SCREEN_DEDUP_WINDOW = 1024;
@@ -326,6 +331,19 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
 		);
 	});
 	return Promise.race([p, timeout]).finally(() => clearTimeout(timer));
+}
+
+/** FINs lane's stream, if it has one; a tail that does not get out in time is
+ * reset (`counter`). */
+function endStream(lane: SendLane, counter: string): void {
+	const writer = lane.writer;
+	lane.writer = undefined;
+	if (!writer) return;
+	withTimeout(writer.close(), SCREEN_TAIL_TIMEOUT_MS).catch((err) => {
+		if (!(err instanceof SendTimeoutError)) return; // the stream is gone
+		videoCount(counter);
+		writer.abort().catch(() => {});
+	});
 }
 
 /** sendVideoChunk's routing: `group` set = the caller's (aligned) Group, a
@@ -714,10 +732,8 @@ export class MoqtScreenClient {
 				: opts.group !== lane.group;
 		if (this.#blocked(lane, newGroup, opts.group === undefined))
 			throw LANE_BLOCKED;
-		if (newGroup && lane.writer) {
-			void lane.writer.close().catch(() => {});
-			lane.writer = undefined;
-		}
+		if (newGroup)
+			endStream(lane, `${this.#kind.hiSuffix}.tailReset.${variant}`);
 		const body = encodeScreenObjectMessage(chunk);
 		// objectIdDelta 0 on every call is correct either way -- FIRST_OBJECT
 		// mode makes the first one's delta the absolute id (0), and
@@ -861,9 +877,8 @@ export class MoqtScreenClient {
 	/** FINs the send streams, if any were ever opened, and withdraws the
 	 * announcement of this kind's namespace (<id>/screen or <id>/camera). */
 	close(): void {
-		for (const lane of Object.values(this.#lanes)) {
-			lane.writer?.close().catch(() => {});
-			lane.writer = undefined;
+		for (const [variant, lane] of Object.entries(this.#lanes)) {
+			endStream(lane, `${this.#kind.hiSuffix}.tailReset.${variant}`);
 			lane.group = undefined;
 		}
 		this.#announcement?.cancel();

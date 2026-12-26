@@ -8,7 +8,7 @@ import {
 	ATTACHMENT_MAX_COUNT,
 	isAllowedAttachmentMimeType,
 } from "./attachmentValidation";
-import { SUBGROUP_HEADER_TYPE } from "./moqtClient";
+import { type ChatAttachment, SUBGROUP_HEADER_TYPE } from "./moqtClient";
 import { TRACK_PRIORITY } from "./moqtTransport";
 import { concatBytes, encodeVarint, MoqtDecodeError } from "./moqtWire";
 
@@ -250,58 +250,189 @@ export function isTextPartPayload(bytes: Uint8Array): boolean {
 	return bytes[0] === TEXT_PART_MARKER;
 }
 
-// Attachment reassembly: collects chunks by `messageId:attachmentIdx` key and
-// only emits once every idx in [0, count) has arrived for that key. A
-// pending frame with no new chunk for ATTACHMENT_IDLE_MS, or older than
-// attachmentTimeoutMs, is silently dropped (no log) the next time any chunk
-// is pushed, and the key starts a fresh cycle.
+// What one sender has under way. Its attachments' chunks are collected by
+// `messageId:attachmentIdx`, each emitted once every idx in [0, count) has
+// arrived; its messages wait until their text and every attachment are in,
+// in any order. There is no timer: what expired is dropped silently the next
+// time any text part or chunk comes in, and the key starts a fresh cycle.
 
+/** How long an attachment may stop growing, and a message wait while none of
+ * its sender's attachments grows: the hub sends one sender's attachments
+ * strictly one after the other, but the texts overtake them. */
 const ATTACHMENT_IDLE_MS = 30_000;
 
-/** The slowest transfer still waited for, 4 KiB/s in bytes/ms: under the
- * 6 to 9 kB/s an attachment gets beside camera and screen on a 600 kbps
- * downlink. */
-const ATTACHMENT_MIN_BYTES_PER_MS = 4096 / 1000;
+/** The slowest transfer still waited for, 2 KiB/s in bytes/ms: a third of the
+ * 6 to 9 kB/s that attachments get beside camera and screen on a 600 kbps
+ * downlink, which several senders share. */
+const ATTACHMENT_MIN_BYTES_PER_MS = 2048 / 1000;
 
-/** How long an attachment of `totalBytes` may take in all, so that a peer
- * trickling chunks cannot hold its buffer forever. */
-function attachmentTimeoutMs(totalBytes: number): number {
-	return ATTACHMENT_IDLE_MS + totalBytes / ATTACHMENT_MIN_BYTES_PER_MS;
-}
+/** Attachments held per sender, whole or not, at ATTACHMENT_MAX_BYTES each:
+ * one full message, and the next one's. */
+const MAX_HELD_ATTACHMENTS = 2 * ATTACHMENT_MAX_COUNT;
+
+/** Messages waiting per sender: a joiner's history of them. */
+const MAX_WAITING_MESSAGES = 64;
 
 interface PendingAttachment {
 	count: number;
 	mimeType: string;
 	chunks: (Uint8Array | undefined)[];
 	received: number;
-	/** When the last new chunk came. */
+	receivedBytes: number;
+	/** When the first and the last new chunk came. */
+	since: number;
 	progressAt: number;
-	deadlineMs: number;
+}
+
+interface PendingMessage {
+	text?: string;
+	attachmentCount: number; // 0 until the text part names it
+	attachments: Map<number, ChatAttachment>;
+	/** When the text part came, or without one yet the first attachment. */
+	since: number;
+	/** The attachments of its own counted in declaredBytes. */
+	declared: Set<number>;
+	/** Sizes of its attachments and of those before them in the queue. */
+	declaredBytes: number;
 }
 
 export interface AttachmentReassembler {
 	pending: Map<string, PendingAttachment>;
+	messages: Map<number, PendingMessage>;
+	/** When any attachment of this sender last grew. */
+	progressAt: number;
 }
 
 export function attachmentReassemblerInit(): AttachmentReassembler {
-	return { pending: new Map() };
+	return { pending: new Map(), messages: new Map(), progressAt: 0 };
 }
 
 function keyOf(chunk: AttachmentChunk): string {
 	return `${chunk.messageId}:${chunk.attachmentIdx}`;
 }
 
-function pruneExpired(
-	pending: Map<string, PendingAttachment>,
+// chunk.count * MAX_ATTACHMENT_CHUNK_BYTES over- rather than under-estimates
+// the real size (the last chunk is usually smaller).
+const declaredSize = (a: { count: number }) =>
+	a.count * MAX_ATTACHMENT_CHUNK_BYTES;
+
+// Silent for ATTACHMENT_IDLE_MS, or slower than the slowest transfer: an
+// attachment pays with the bytes it brought, so a trickle ends early.
+const expired = (
 	now: number,
-): void {
-	for (const [key, frame] of pending) {
-		if (
-			now >= Math.min(frame.progressAt + ATTACHMENT_IDLE_MS, frame.deadlineMs)
-		) {
-			pending.delete(key);
-		}
+	since: number,
+	progressAt: number,
+	bytes: number,
+) =>
+	now - ATTACHMENT_IDLE_MS >=
+	Math.min(
+		Math.max(since, progressAt),
+		since + bytes / ATTACHMENT_MIN_BYTES_PER_MS,
+	);
+
+/** Drops the sender's attachments and messages that expired by `now`. */
+export function pruneExpired(r: AttachmentReassembler, now: number): void {
+	for (const [key, a] of r.pending)
+		if (expired(now, a.since, a.progressAt, a.receivedBytes))
+			r.pending.delete(key);
+	for (const [id, m] of r.messages)
+		if (expired(now, m.since, r.progressAt, m.declaredBytes))
+			r.messages.delete(id);
+}
+
+function heldAttachments(r: AttachmentReassembler): number {
+	let n = r.pending.size;
+	for (const m of r.messages.values()) n += m.attachments.size;
+	return n;
+}
+
+// A new attachment's size counts, once, for its message and those that came
+// after it (Map order): only what a message queues behind may prolong it.
+function declare(r: AttachmentReassembler, chunk: AttachmentChunk): void {
+	const own = r.messages.get(chunk.messageId);
+	if (!own || own.declared.has(chunk.attachmentIdx)) return;
+	own.declared.add(chunk.attachmentIdx);
+	let behind = false;
+	for (const m of r.messages.values()) {
+		behind ||= m === own;
+		if (behind) m.declaredBytes += declaredSize(chunk);
 	}
+}
+
+function waitingMessage(
+	r: AttachmentReassembler,
+	messageId: number,
+	now: number,
+): PendingMessage {
+	let m = r.messages.get(messageId);
+	if (!m) {
+		if (r.messages.size >= MAX_WAITING_MESSAGES)
+			r.messages.delete([...r.messages.keys()][0]);
+		m = {
+			attachmentCount: 0,
+			attachments: new Map(),
+			since: now,
+			declared: new Set(),
+			declaredBytes: [...r.pending.values()].reduce(
+				(n, a) => n + declaredSize(a),
+				0,
+			),
+		};
+		r.messages.set(messageId, m);
+	}
+	return m;
+}
+
+/** A message whose text and attachments are all in, in attachmentIdx order. */
+export interface WholeMessage {
+	text: string;
+	attachments: ChatAttachment[];
+}
+
+function takeWhole(
+	r: AttachmentReassembler,
+	messageId: number,
+	m: PendingMessage,
+): WholeMessage | null {
+	if (m.text === undefined || m.attachments.size < m.attachmentCount)
+		return null;
+	r.messages.delete(messageId);
+	const attachments = [...m.attachments]
+		.sort(([a], [b]) => a - b)
+		.map(([, v]) => v);
+	return { text: m.text, attachments };
+}
+
+/** Takes in a text part; the message if that completes it. One naming more
+ * attachments than this app ever sends is untrusted and dropped whole. */
+export function takeTextPart(
+	r: AttachmentReassembler,
+	part: ReturnType<typeof decodeTextPartMessage>,
+): WholeMessage | null {
+	if (part.attachmentCount > ATTACHMENT_MAX_COUNT) return null;
+	const now = Date.now();
+	const m = waitingMessage(r, part.messageId, now);
+	if (m.text === undefined) m.since = now;
+	m.text = part.text;
+	m.attachmentCount = part.attachmentCount;
+	return takeWhole(r, part.messageId, m);
+}
+
+/** Takes in an attachment chunk; the message if that completes it. Once the
+ * text part named the message's attachmentCount, a chunk outside it is
+ * untrusted and dropped. */
+export function takeAttachmentChunk(
+	r: AttachmentReassembler,
+	chunk: AttachmentChunk,
+): WholeMessage | null {
+	const known = r.messages.get(chunk.messageId);
+	if (known?.text !== undefined && chunk.attachmentIdx >= known.attachmentCount)
+		return null;
+	const attachment = attachmentReassemblerPush(r, chunk);
+	if (!attachment) return null;
+	const m = waitingMessage(r, chunk.messageId, Date.now());
+	m.attachments.set(chunk.attachmentIdx, attachment);
+	return takeWhole(r, chunk.messageId, m);
 }
 
 // Trust-boundary guards on an incoming chunk, checked before it is ever
@@ -310,13 +441,14 @@ function pruneExpired(
 // - count===0 would otherwise satisfy `0 < 0` as "already complete" and
 //   emit a bogus empty attachment on the very first (and only) chunk.
 // - the chunk's own declared count, at MAX_ATTACHMENT_CHUNK_BYTES each,
-//   must not imply a total past the per-attachment byte limit.
+//   must not imply a total past the per-attachment byte limit, nor may its
+//   data be longer than that.
 // - an idx===0 chunk's mimeType must be one Compose/Message can render.
 function isTrustedChunk(chunk: AttachmentChunk): boolean {
 	if (chunk.attachmentIdx >= ATTACHMENT_MAX_COUNT) return false;
 	if (chunk.count === 0) return false;
-	if (chunk.count * MAX_ATTACHMENT_CHUNK_BYTES > ATTACHMENT_MAX_BYTES)
-		return false;
+	if (declaredSize(chunk) > ATTACHMENT_MAX_BYTES) return false;
+	if (chunk.data.length > MAX_ATTACHMENT_CHUNK_BYTES) return false;
 	if (chunk.idx === 0 && !isAllowedAttachmentMimeType(chunk.mimeType ?? ""))
 		return false;
 	return true;
@@ -326,41 +458,39 @@ function newPendingAttachment(
 	chunk: AttachmentChunk,
 	now: number,
 ): PendingAttachment {
-	// chunk.count * MAX_ATTACHMENT_CHUNK_BYTES over- rather than
-	// under-estimates the real size (the last chunk is usually smaller),
-	// which only makes the deadline a bit more generous -- never tighter.
-	const sizeBound = chunk.count * MAX_ATTACHMENT_CHUNK_BYTES;
 	return {
 		count: chunk.count,
-		mimeType: chunk.idx === 0 ? (chunk.mimeType ?? "") : "",
+		mimeType: "",
 		chunks: new Array(chunk.count),
 		received: 0,
+		receivedBytes: 0,
+		since: now,
 		progressAt: now,
-		deadlineMs: now + attachmentTimeoutMs(sizeBound),
 	};
 }
 
 /** Feeds one chunk into the reassembler. Returns the reassembled attachment
- * bytes once `count` distinct chunks for the same messageId+attachmentIdx
- * key have all arrived, else null. A pending frame that stopped growing
- * (ATTACHMENT_IDLE_MS) or outlived its size (attachmentTimeoutMs) is dropped
- * silently before being fed further. A chunk that fails isTrustedChunk's
- * guards is dropped the same way (no log, matching this module's existing
- * silent-drop pattern). */
+ * once `count` distinct chunks for the same messageId+attachmentIdx key have
+ * all arrived, else null. A pending frame that expired is dropped silently
+ * before being fed further; so is a chunk that fails isTrustedChunk's
+ * guards, or that would start one attachment more than MAX_HELD_ATTACHMENTS
+ * (no log, matching this module's existing silent-drop pattern). */
 export function attachmentReassemblerPush(
 	reassembler: AttachmentReassembler,
 	chunk: AttachmentChunk,
-): Uint8Array | null {
+): ChatAttachment | null {
 	if (!isTrustedChunk(chunk)) return null;
 
 	const now = Date.now();
-	pruneExpired(reassembler.pending, now);
+	pruneExpired(reassembler, now);
 
 	const key = keyOf(chunk);
 	let frame = reassembler.pending.get(key);
 	if (!frame) {
+		if (heldAttachments(reassembler) >= MAX_HELD_ATTACHMENTS) return null;
 		frame = newPendingAttachment(chunk, now);
 		reassembler.pending.set(key, frame);
+		declare(reassembler, chunk);
 	}
 	if (chunk.idx === 0 && chunk.mimeType !== undefined) {
 		frame.mimeType = chunk.mimeType;
@@ -368,10 +498,15 @@ export function attachmentReassemblerPush(
 	if (chunk.idx < frame.count && frame.chunks[chunk.idx] === undefined) {
 		frame.chunks[chunk.idx] = chunk.data;
 		frame.received++;
+		frame.receivedBytes += chunk.data.length;
 		frame.progressAt = now;
+		reassembler.progressAt = now;
 	}
 	if (frame.received < frame.count) return null;
 
 	reassembler.pending.delete(key);
-	return concatBytes(frame.chunks as Uint8Array[]);
+	return {
+		bytes: concatBytes(frame.chunks as Uint8Array[]),
+		mimeType: frame.mimeType,
+	};
 }

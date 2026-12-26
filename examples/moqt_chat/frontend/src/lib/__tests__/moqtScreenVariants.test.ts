@@ -322,6 +322,39 @@ describe("MoqtScreenClient variants: publishing", () => {
 		expect(streams[0].written).toHaveLength(2); // hi Group g: keyframe + delta on one stream
 	});
 
+	it("an old Group's tail still unsent after 5 s is reset; one that got out is not", async () => {
+		const { fake, screen } = await session();
+		await screen.publishScreenTrack();
+		await flush();
+		const before = fake.uniStreams.length;
+		await screen.sendVideoChunk(chunk(0, true), { group: 1n });
+		await screen.sendVideoChunk(chunk(1, true), { group: 2n }); // 1 got out
+		fake.uniCloseHangs = true;
+		await screen.sendVideoChunk(chunk(2, true), { group: 3n }); // 2 hangs
+		await vi.advanceTimersByTimeAsync(4999);
+		const aborts = () => fake.uniStreams.slice(before).map((s) => s.abortCalls);
+		expect(aborts()).toEqual([0, 0, 0]);
+		await vi.advanceTimersByTimeAsync(1);
+		expect(aborts()).toEqual([0, 1, 0]);
+		screen.close(); // the last Group's tail is bounded too
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(aborts()).toEqual([0, 1, 1]);
+	});
+
+	it("a close that fails is not reset, and sending goes on", async () => {
+		const { fake, screen } = await session();
+		await screen.publishScreenTrack();
+		await flush();
+		const before = fake.uniStreams.length;
+		await screen.sendVideoChunk(chunk(0, true), { group: 1n });
+		fake.failUniCloseAt = fake.uniCloseCount + 1;
+		await screen.sendVideoChunk(chunk(1, true), { group: 2n });
+		await vi.advanceTimersByTimeAsync(5000);
+		const [old, next] = fake.uniStreams.slice(before);
+		expect([old.closed, old.abortCalls]).toEqual([false, 0]);
+		expect(next.written).toHaveLength(1);
+	});
+
 	it("the newer Group's stream has the higher sendOrder; any camera Group goes before any screen Group", async () => {
 		const { chat, fake, screen } = await session();
 		const camera = new MoqtScreenClient(
