@@ -57,7 +57,7 @@ static const u8 qxfr_err[] = {
 static int qxfr_is_qmux(u64 t) { return t == QXFR_TYPE_TP || qxfr_is_ping(t); }
 
 static qxfr_class qxfr_kind_class(frame_kind k, const qxfr_ext* e) {
-  const int on[FK_RESET_STREAM_AT + 1] = {
+  const int on[FK_KIND_COUNT] = {
       [FK_DATAGRAM]        = e->datagram,
       [FK_RESET_STREAM_AT] = e->reset_stream_at,
   };

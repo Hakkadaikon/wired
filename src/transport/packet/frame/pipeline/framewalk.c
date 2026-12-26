@@ -193,6 +193,8 @@ int framewalk_next(framewalk* it, framewalk_item* out) {
   return 1;
 }
 
+_Static_assert(FK_KIND_COUNT <= 32, "a kind mask is a u32");
+
 /* RFC 9000 13.2: the kinds that do not elicit an ACK. */
 #define FRAMEWALK_NON_ELICITING \
   (1u << FK_PADDING | 1u << FK_ACK | 1u << FK_CONNECTION_CLOSE)

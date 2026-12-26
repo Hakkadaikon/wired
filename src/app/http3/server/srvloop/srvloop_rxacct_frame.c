@@ -160,7 +160,7 @@ static u64 rxacct_reset_at(wired_srvloop* l, const framewalk_item* fr) {
 }
 
 /* The frame kinds that carry stream bytes or a final size. */
-static const rxacct_fn RXACCT_BY_KIND[FK_RESET_STREAM_AT + 1] = {
+static const rxacct_fn RXACCT_BY_KIND[FK_KIND_COUNT] = {
     [FK_STREAM]          = rxacct_stream,
     [FK_RESET_STREAM]    = rxacct_reset,
     [FK_RESET_STREAM_AT] = rxacct_reset_at,

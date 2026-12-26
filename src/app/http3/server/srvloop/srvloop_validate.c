@@ -38,7 +38,7 @@ static int srvloop_frame_forbidden(frame_kind k, packet_type pt) {
 
 /* RFC 9000 4.6 / 19.11 / 19.14: MAX_STREAMS and STREAMS_BLOCKED share one
  * varint body; a count above 2^60 cannot name a stream id. */
-static const u8 SRVLOOP_HAS_COUNT[FK_RESET_STREAM_AT + 1] = {
+static const u8 SRVLOOP_HAS_COUNT[FK_KIND_COUNT] = {
     [FK_MAX_STREAMS]     = 1,
     [FK_STREAMS_BLOCKED] = 1,
 };
@@ -55,7 +55,7 @@ static int srvloop_count_too_big(const framewalk_item* fr, frame_kind k) {
 /* RFC 9000 19.4/19.5/19.8/19.10/19.13 (and RESET_STREAM_AT): 1 when the
  * frame needs the client to send on the stream it names, 2 when it needs the
  * client to receive on it; 0 for frames naming no stream. */
-static const u8 SRVLOOP_STREAM_DIR[FK_RESET_STREAM_AT + 1] = {
+static const u8 SRVLOOP_STREAM_DIR[FK_KIND_COUNT] = {
     [FK_STREAM]              = 1,
     [FK_RESET_STREAM]        = 1,
     [FK_STREAM_DATA_BLOCKED] = 1,
