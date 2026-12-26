@@ -361,7 +361,7 @@ export function bytesToUtf8(bytes: Uint8Array): string {
 // ---------------------------------------------------------------------
 
 /** Decode Key-Value-Pairs spanning the bytes up to `end` (exclusive). */
-function decodeKvpSpan(
+export function decodeKvpSpan(
 	bytes: Uint8Array,
 	offset: number,
 	end: number,

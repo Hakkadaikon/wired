@@ -315,6 +315,23 @@ static wired_span mtdn_prop1(u8* buf, usz cap, u64 type) {
   return wired_span_of(buf, n);
 }
 
+/* An OBJECT_DATAGRAM with an odd application Property (0x79: a byte
+ * string) reaches B byte for byte, between any two drafts. */
+static void test_moqtrun_dg_app_prop_relayed_whole(void) {
+  static const u8 dg[] = {0x09, 0x01, 0x00, 0x05, 0x04, 0x79,
+                          0x02, 0xaa, 0xbb, 0x00, 0x05, 0xcc};
+  for (int v = 0; v < 16; v++) {
+    mtdn_setup_v(v / 4, v % 4); /* MOQVER_D23 .. MOQVER_D18 */
+    wired_moqt_on_datagram(&mtst_hub, SESS_A, wired_span_of(dg, sizeof dg));
+    CHECK(moqtrun_test_count_kind(9) == 1);
+    const moqtrun_test_call* c = moqtrun_test_last_kind(9);
+    CHECK(c && c->s == SESS_B && c->payload_len == sizeof dg);
+    for (usz i = 0; c && i < sizeof dg; i++) {
+      CHECK(c->payload[i] == dg[i]);
+    }
+  }
+}
+
 /* draft-19 2.5.1 (draft-18 2.5.1, draft-22 3.7): "An Object received with
  * a Mandatory Track Property as an Object Property is malformed" -- on a
  * subgroup stream or a datagram, B's subscription ends PUBLISH_DONE
@@ -752,6 +769,7 @@ static void mtall_pubdone(void) {
   test_moqtrun_pubdone_malformed_after_end_of_track();
   test_moqtrun_pubdone_malformed_after_end_of_group();
   test_moqtrun_pubdone_malformed_mandatory_obj_prop();
+  test_moqtrun_dg_app_prop_relayed_whole();
   test_moqtrun_pubdone_malformed_prio_mismatch();
   test_moqtrun_pubdone_prio_cross_group();
   test_moqtrun_pubdone_prio_reopen();

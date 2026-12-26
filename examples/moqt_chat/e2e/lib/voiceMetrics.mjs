@@ -173,6 +173,10 @@ export function summarizeVoiceTrace(pagesEvents) {
 				),
 				depth: depthStats(drains),
 				plcCount: drains.filter((e) => e.plc === true).length,
+				// Frames taken from the copy in the next datagram, and datagrams
+				// received that carried a copy.
+				restoredCount: recvs.filter((e) => e.restored === true).length,
+				copiedCount: recvs.filter((e) => e.copied === true).length,
 			};
 		}
 		const plays = evs.filter((e) => e.dir === "play");

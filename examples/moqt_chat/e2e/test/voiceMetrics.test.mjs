@@ -172,6 +172,20 @@ test("summarizeVoiceTrace: per-sender plcCount counts drain events with plc:true
 	assert.equal(out.B.perSender.A.plcCount, 2);
 });
 
+test("summarizeVoiceTrace: counts the frames restored from a copy and the datagrams that carried one", () => {
+	const recv = (seq, from) => ({ dir: "recv", seq, src: "A", t: 0, ...from });
+	const out = summarizeVoiceTrace({
+		B: [
+			recv(0, { copied: false }),
+			recv(1, { restored: true }),
+			recv(2, { copied: true }),
+			recv(3, { copied: true }),
+		],
+	});
+	assert.equal(out.B.perSender.A.restoredCount, 1);
+	assert.equal(out.B.perSender.A.copiedCount, 2);
+});
+
 test("summarizeVoiceTrace: skippedCount counts page-level play events with skipped:true", () => {
 	const pages = {
 		B: [

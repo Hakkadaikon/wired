@@ -131,6 +131,8 @@ export function createVoiceReceivePipeline(
 				seq: payload.seq,
 				src: senderKey,
 				t: performance.now(),
+				restored: payload.restored,
+				copied: payload.copied,
 			});
 			deps.jitterBuffer.push(senderKey, payload.seq);
 			let bySeq = payloadBySeq.get(senderKey);

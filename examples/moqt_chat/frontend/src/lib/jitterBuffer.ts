@@ -193,7 +193,8 @@ function steadyStep(state: SenderState): Pull {
 		return { type: "frame", seq: expected };
 	}
 	// At target 1, common once trimmed, a frame overtaken by the next one is
-	// concealed (20 ms). Waiting for a second frame past the gap would avoid that,
+	// concealed (20 ms), unless the next one's datagram carried a copy of it
+	// (moqtVoiceClient.ts). Waiting for a second frame past the gap would avoid that,
 	// but turns an ordinary single loss into short gaps in the sound.
 	if (state.buf.length >= state.target || state.waitTicks >= GAP_WAIT_TICKS) {
 		advanceCursor(state, expected);
