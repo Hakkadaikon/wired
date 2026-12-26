@@ -224,3 +224,22 @@ and 165 ms, and the camera ends at its lowest bitrate in 6 of 6 runs. A 1 MB
 attachment beside video on a 600 kbps downlink now arrives after 157-163 s;
 before, it never did. The price: the screen waits behind the camera, so it
 can stand still longer on a slow, lossy link.
+
+### Screen sharing beside a busy chat
+
+Four people share their screens for 3 minutes; frames drawn per pair of
+sharer and viewer, mean of each run.
+
+| Build | A message every 0.5 s | A message every 60 s |
+| --- | --- | --- |
+| Before | 392, 503, 374, 378, 393, 484, 431, 393 | 667, 704, 675, 661 |
+| After | 662, 677, 715, 696, 718 | not measured |
+
+The two builds ran in different jobs. The page rendered the whole chat list
+ten times a second in a call; now it renders only what changed. Gaps of 3 s
+or more: 5 in the 8 runs before, 0 in the 5 after. Commit 00c76c989.
+
+Not adopted: dropping frames by the number held inside the encoder. Beside
+the change above it gave no measurable gain (685, 687, 709, 722, 733 frames,
+no gaps), and an encoder that stops answering could hold back the low
+variant too.
