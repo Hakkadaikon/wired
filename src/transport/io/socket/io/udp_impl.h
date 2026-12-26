@@ -152,6 +152,10 @@ typedef struct {
  * SO_BUSY_POLL is also enabled. */
 #define WIRED_SO_PREFER_BUSY_POLL 69
 
+/* SO_RCVBUF socket option name (Linux, socket(7)): the kernel stores twice
+ * the value set, and reads back what it stored. */
+#define WIRED_SO_RCVBUF 8
+
 /* SO_BUSY_POLL_BUDGET setsockopt name (Linux): caps packets processed per
  * busy-poll spin. */
 #define WIRED_SO_BUSY_POLL_BUDGET 70

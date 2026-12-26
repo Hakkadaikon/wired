@@ -1,6 +1,17 @@
 #include "app/http3/server/srvrun/srvrun_impl.h"
 #include "app/http3/server/srvsteer/srvsteer.h"
 
+/* Receive buffer asked for on a server socket: one socket queues every
+ * client's datagrams while the loop is busy or not scheduled. The kernel
+ * doubles this and on loopback charges a 1200-byte datagram 2304 bytes (a
+ * network card's driver may charge another amount), so it holds 455 of them:
+ * SRVRUN_PTO_MS (25 ms) at 175 Mbit/s. Under a stock net.core.rmem_max of
+ * 212992 it holds 185 (71 Mbit/s), against 93 without the option.
+ * A fuller queue is also a longer wait: where rmem_max is raised to this
+ * size or more, about 1,100 small (100-byte) datagrams fit, and a server
+ * that stays overloaded adds the time it needs to serve them all. */
+#define SRVRUN_RCVBUF (512 * 1024)
+
 static void srvrun_ghost_add(const srvrun_step_ctx* ctx, const u8* cid, u8 len);
 static void srvrun_refuse_unroutable(
     const srvrun_step_ctx* ctx, wired_span dcid, wired_mspan dg);
@@ -157,6 +168,7 @@ static void srvrun_maybe_incoming_cpu(i64 fd, const wired_srvrun_opt* opt) {
  * srvrun_pmtu.c's probe drive), so the kernel's own PMTU enforcement must
  * be suspended for this socket's flows -- unless opt->no_df clears DF. */
 static void srvrun_listen_opts(i64 fd, const wired_srvrun_opt* opt) {
+  wired_udp_rcvbuf_raise(fd, SRVRUN_RCVBUF);
   wired_udp_ect0_enable(fd);
   wired_udp_recvtos_enable(fd);
   wired_udp_df_set(fd, !opt->no_df);

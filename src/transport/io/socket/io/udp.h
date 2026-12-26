@@ -324,10 +324,20 @@ i64 wired_udp_prefer_busy_poll_enable(i64 fd, int enable);
  * @return 0 on success, or a negative errno. */
 i64 wired_udp_busy_poll_budget_set(i64 fd, int budget);
 
+/** Raise fd's receive buffer (SO_RCVBUF, Linux socket(7)) to bytes, which the
+ * kernel caps at net.core.rmem_max and then doubles for its own per-datagram
+ * overhead. A buffer that already holds twice bytes (a host with a raised
+ * net.core.rmem_default) is left alone. Exception: on a host whose
+ * rmem_default is over twice its rmem_max but under twice bytes, the cap
+ * makes this call lower the buffer to twice rmem_max.
+ * @param fd the socket fd
+ * @param bytes the size to ask for
+ * @return 0 on success, or a negative errno. */
+i64 wired_udp_rcvbuf_raise(i64 fd, int bytes);
+
 /** Set SO_INCOMING_CPU on fd: hints the kernel to steer this socket's
  * incoming packets toward the given CPU (RPS/RSS steering, Linux). SET
- * direction only -- this libc-free SDK has no getsockopt infrastructure, so
- * there is no corresponding getter.
+ * direction only: there is no corresponding getter.
  * @param fd the socket fd
  * @param cpu target CPU number
  * @return 0 on success, or a negative errno. */

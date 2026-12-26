@@ -157,6 +157,18 @@ i64 wired_udp_busy_poll_budget_set(i64 fd, int budget) {
       fd, WIRED_SOL_SOCKET, WIRED_SO_BUSY_POLL_BUDGET, &budget, sizeof(budget));
 }
 
+i64 wired_udp_rcvbuf_raise(i64 fd, int bytes) {
+  int cur = 0;
+  i32 len = sizeof(cur);
+  i64 r =
+      wired_arch_getsockopt(fd, WIRED_SOL_SOCKET, WIRED_SO_RCVBUF, &cur, &len);
+  if (r < 0 || cur / 2 >= bytes) {
+    return r;
+  }
+  return wired_arch_setsockopt(
+      fd, WIRED_SOL_SOCKET, WIRED_SO_RCVBUF, &bytes, sizeof(bytes));
+}
+
 i64 wired_udp_incoming_cpu_set(i64 fd, int cpu) {
   return wired_arch_setsockopt(
       fd, WIRED_SOL_SOCKET, WIRED_SO_INCOMING_CPU, &cpu, sizeof(cpu));
