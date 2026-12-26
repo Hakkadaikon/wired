@@ -16,7 +16,11 @@
 //   just e2e-stability s33-share-survives-rejoin
 
 import { FAKE_DISPLAY_MEDIA_SCRIPT } from "../lib/screenShareFake.mjs";
-import { closeClient, joinStabilityClient } from "../lib/stabilityClient.mjs";
+import {
+	cameraOn,
+	closeClient,
+	joinStabilityClient,
+} from "../lib/stabilityClient.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -123,7 +127,7 @@ export async function run({ pageUrl, server, arg, log }) {
 
 		log("user1 shares its screen and camera");
 		await user1.page.click('[data-testid="screen-toggle"]');
-		await user1.page.click('[data-testid="camera-toggle"]');
+		await cameraOn(user1.page);
 		if ((await waitBoth(user2, 0, 3, 30000)) === null)
 			failures.push("user2 never rendered user1's screen and camera");
 

@@ -19,6 +19,7 @@
 //   just e2e-stability s35-camera-background --background=none  (baseline)
 
 import {
+	cameraOn,
 	clientMetrics,
 	closeClient,
 	joinStabilityClient,
@@ -123,7 +124,7 @@ export async function run({ pageUrl, serverUrl, server, arg, log }) {
 		const user2 = await join(opts, "user2");
 		clients.push(user1, user2);
 		const cameraAt = Date.now();
-		await user1.page.click('[data-testid="camera-toggle"]');
+		await cameraOn(user1.page);
 		await user1.page.select('[data-testid="background-select"]', background);
 		const imageColour =
 			background !== "image" ||

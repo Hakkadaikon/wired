@@ -15,6 +15,7 @@
 import { fileURLToPath } from "node:url";
 import { leaveProd } from "../lib/prodClient.mjs";
 import {
+	cameraOn,
 	closeClient,
 	crashClient,
 	joinStabilityClient,
@@ -153,7 +154,7 @@ async function pickStep({ user1, user2, failures, log }) {
 async function leaveStep({ user1, user2, report, failures, log }) {
 	log("user2 turns the camera on and leaves");
 	const t0 = await now(user1);
-	await user2.page.click('[data-testid="camera-toggle"]');
+	await cameraOn(user2.page);
 	if (!(await waitFor(() => lastFrameSize(user1, "user2", t0), 15000)))
 		failures.push("user1 never decoded user2's camera");
 	if (!(await leaveProd(user2))) {
@@ -190,7 +191,7 @@ const cameraState = (c) =>
 // after its back-off (1+2+4+8+10 s): only then is the camera released.
 async function dropStep({ user1, server, report, failures, log }) {
 	log("user1 turns the camera on again; the hub dies");
-	await user1.page.click('[data-testid="camera-toggle"]');
+	await cameraOn(user1.page);
 	const live = await waitFor(async () => {
 		const rgb = await canvasColour(
 			user1,
@@ -282,7 +283,7 @@ const stageFill = (client) =>
 async function stallStep({ user2, user3, report, failures, log }) {
 	log("user3 turns the camera on, then its browser dies");
 	const t0 = await now(user2);
-	await user3.page.click('[data-testid="camera-toggle"]');
+	await cameraOn(user3.page);
 	if (!(await waitFor(() => lastFrameSize(user2, "user3", t0), 15000))) {
 		failures.push("user2 never decoded user3's camera");
 		return;
@@ -355,7 +356,7 @@ export async function run({ pageUrl, serverUrl, server, log }) {
 
 		log("user1 turns the camera on");
 		let t0 = await now(user2);
-		await user1.page.click('[data-testid="camera-toggle"]');
+		await cameraOn(user1.page);
 		const first = await waitFor(() => lastFrameSize(user2, "user1", t0), 15000);
 		if (!first) failures.push("user2 never decoded user1's camera");
 		else report.cameraSize = `${first.width}x${first.height}`;

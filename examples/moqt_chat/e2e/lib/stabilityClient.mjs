@@ -468,3 +468,12 @@ export async function crashClient(client) {
 export async function closeClient(client) {
 	await client.browser.close().catch(() => {});
 }
+
+/** Turns the camera on. The page's own click(), not a mouse click at a
+ * position read before: a participant appearing in between moves the button,
+ * and the click lands on something else. */
+export async function cameraOn(page, timeout = 15000) {
+	const sel = '[data-testid="camera-toggle"]';
+	await page.$eval(sel, (b) => b.click());
+	await page.waitForSelector(`${sel}[aria-pressed="true"]`, { timeout });
+}

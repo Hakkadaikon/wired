@@ -35,6 +35,7 @@ import {
 } from "../lib/screenMetrics.mjs";
 import { FAKE_DISPLAY_MEDIA_SCRIPT } from "../lib/screenShareFake.mjs";
 import {
+	cameraOn,
 	clientMetrics,
 	closeClient,
 	joinStabilityClient,
@@ -159,7 +160,7 @@ async function joinBoth({ pageUrl, server, proxy }) {
 
 async function startVideo(sender, viewer) {
 	await sender.page.click('[data-testid="screen-toggle"]');
-	await sender.page.click('[data-testid="camera-toggle"]');
+	await cameraOn(sender.page);
 	await viewer.page.waitForFunction(
 		() =>
 			(window.__wiredScreenTap ?? []).length > 0 &&

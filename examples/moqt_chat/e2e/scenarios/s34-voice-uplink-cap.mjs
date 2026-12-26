@@ -21,6 +21,7 @@
 import { E2E_PORT } from "../lib/args.mjs";
 import { sawChat, sendChat } from "../lib/nostrE2e.mjs";
 import {
+	cameraOn,
 	clientMetrics,
 	closeClient,
 	joinStabilityClient,
@@ -208,7 +209,7 @@ export async function run({ pageUrl, server, arg, log }) {
 	try {
 		for (let i = 0; i < TAGS.length; i++)
 			clients.push(await join(pageUrl, server, proxy, i));
-		await clients[0].page.click('[data-testid="camera-toggle"]');
+		await cameraOn(clients[0].page);
 		await clients[1].page.waitForFunction(
 			() => (window.__wiredCameraTap ?? []).length > 0,
 			{ timeout: 30000 },
