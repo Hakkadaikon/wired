@@ -284,6 +284,19 @@ describe("switchSession", () => {
 		]);
 	});
 
+	it("the same-id retry waits at most 2 s for the old close", async () => {
+		vi.useFakeTimers();
+		const { ctx, second } = refusedOnce();
+		const old = ctx.client.current as unknown as { close: unknown };
+		old.close = vi.fn(); // the close never lands
+		const done = switchSession(ctx, "qmux");
+		await vi.advanceTimersByTimeAsync(1999);
+		expect(ctx.make).toHaveBeenCalledOnce();
+		await vi.advanceTimersByTimeAsync(1);
+		expect(await done).toBe(true);
+		expect(ctx.client.current).toBe(second);
+	});
+
 	it("refused twice, or failing to settle, it gives up and rejoins", async () => {
 		const { ctx, second } = refusedOnce();
 		second.announce = vi.fn(async () => {

@@ -6,20 +6,25 @@
 //
 // Impairments per profile: seeded random loss (reproducible via seed),
 // jitter (base+spread ms; independent timers reorder naturally), burst
-// outage (outage(i, ms), callable mid-run), NAT rebind (rebind(i),
+// outage (outage(i, ms), callable mid-run), a changed loss rate
+// (flows[i].lossRate), NAT rebind (rebind(i),
 // report-only), and a per-direction bottleneck (profile.shape[i].up /
 // .down: a drain rate and a bounded queue, createBottleneck), so a slow
 // link shows as delay first and loss once its queue is full.
 
 import dgram from "node:dgram";
 
-// Deterministic LCG (Numerical Recipes constants) so a loss pattern can be
-// reproduced exactly from --impair-seed. One stream per flow.
-function lcg(seed) {
+/** Deterministic numbers in [0, 1) (mulberry32), so a loss pattern can be
+ * reproduced exactly from --impair-seed. One stream per flow. The state is
+ * hashed into each number: neighbouring seeds must not share a first number,
+ * or no seed of a small range ever loses a flow's first packet. */
+export function seededRandom(seed) {
 	let s = seed >>> 0;
 	return () => {
-		s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
-		return s / 2 ** 32;
+		s = (s + 0x6d2b79f5) >>> 0;
+		let t = Math.imul(s ^ (s >>> 15), s | 1);
+		t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+		return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32;
 	};
 }
 
@@ -91,8 +96,9 @@ function shaped(flow, dir, bytes, send) {
 
 const linkStats = (link) => (link ? { ...link.stats } : null);
 
-function newFlow(down, rand, shape = {}, proxy) {
+function newFlow(down, rand, shape = {}, proxy, lossRate = 0) {
 	return {
+		lossRate,
 		down,
 		up: null,
 		clientPort: null,
@@ -151,7 +157,7 @@ export async function startUdpProxy({
 			flow.stats.dropped++;
 			return;
 		}
-		if (lossRate > 0 && flow.rand() < lossRate) {
+		if (flow.lossRate > 0 && flow.rand() < flow.lossRate) {
 			flow.stats.dropped++;
 			return;
 		}
@@ -170,7 +176,13 @@ export async function startUdpProxy({
 
 	for (let i = 0; i < flowCount; i++) {
 		const down = await bindSocket(listenBase + i);
-		const flow = newFlow(down, lcg(seed + i), shape[i], state);
+		const flow = newFlow(
+			down,
+			seededRandom(seed + i),
+			shape[i],
+			state,
+			lossRate,
+		);
 		const attachUpstream = (sock) => {
 			sock.on("message", (msg) => {
 				if (flow.clientPort === null) return;
@@ -196,6 +208,7 @@ export async function startUdpProxy({
 	}
 
 	return {
+		flows, // flows[i].lossRate may be set mid-run
 		port(i) {
 			return listenBase + i;
 		},

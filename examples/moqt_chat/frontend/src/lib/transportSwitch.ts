@@ -4,7 +4,11 @@
 // ObjectDeduper drops the second copy where the two sessions' objects meet.
 
 import { HUB_SETUP_TIMEOUT_MS, type MoqtChatClient } from "./moqtClient";
-import { QMUX_FALLBACK_DELAY_MS, type TransportMode } from "./moqtTransport";
+import type { TransportMode } from "./moqtTransport";
+
+/** The pause after a failed switch, and the longest wait for an old
+ * session's close to land before a retry under the same id. */
+export const SWITCH_RETRY_DELAY_MS = 2000;
 
 type Position = [bigint, bigint, bigint];
 
@@ -131,14 +135,15 @@ async function establish<C extends SwitchClient>(
 /** Moves the call from `old` to a session over `target`: the old session
  * is closed (NO_ERROR) only after the new one has every subscription
  * established (and adopted, when deps.adopt is given). On failure the old
- * one is kept and no new attempt starts within QMUX_FALLBACK_DELAY_MS. If the old session dies first, the call
- * reconnects under the old session's transport and reports a gap. */
+ * one is kept and no new attempt starts within SWITCH_RETRY_DELAY_MS. If
+ * the old session dies first, the call reconnects under the old session's
+ * transport and reports a gap. */
 export async function switchTransport<C extends SwitchClient>(
 	old: C,
 	target: TransportMode,
 	deps: SwitchDeps<C>,
 ): Promise<SwitchResult<C>> {
-	if (Date.now() - (failedAt.get(old) ?? -Infinity) < QMUX_FALLBACK_DELAY_MS)
+	if (Date.now() - (failedAt.get(old) ?? -Infinity) < SWITCH_RETRY_DELAY_MS)
 		return { ok: false, reason: "a switch failed moments ago" };
 	const oldWt = old.webTransport;
 	const subs = old.subscriptions;

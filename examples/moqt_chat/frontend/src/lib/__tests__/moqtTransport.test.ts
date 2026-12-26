@@ -114,6 +114,7 @@ describe("openTransport", () => {
 		expect(qmuxes).toHaveLength(0);
 		await vi.advanceTimersByTimeAsync(1);
 		expect(qmuxes).toHaveLength(1);
+		await vi.advanceTimersByTimeAsync(2000); // the hold is over
 		qmuxes[0].t.resolveReady();
 		const r = await p;
 		expect(r).toEqual({ t: qmuxes[0].t, kind: "qmux-ws" });
@@ -175,6 +176,153 @@ describe("openTransport", () => {
 			protocols: [QMUX_SUBPROTOCOL],
 			requireProtocol: true,
 		});
+	});
+});
+
+// Times are ms since WebTransport was started.
+describe("openTransport auto: QMux from 750 ms, held until 1250 ms", () => {
+	/** Auto with QMux ready at qmuxAt; `won` is the outcome so far. */
+	async function qmuxReadyAt(qmuxAt: number) {
+		const s = setup();
+		const leave = new AbortController();
+		const won = vi.fn();
+		openTransport("auto", URL_, OPTS, s.deps, leave.signal).then(
+			(o) => won(o.kind),
+			(e: Error) => won(e.message),
+		);
+		await vi.advanceTimersByTimeAsync(749);
+		expect(s.qmuxes).toHaveLength(0);
+		await vi.advanceTimersByTimeAsync(1);
+		expect(s.qmuxes).toHaveLength(1);
+		await vi.advanceTimersByTimeAsync(qmuxAt - 750);
+		s.qmuxes[0].t.resolveReady();
+		await vi.advanceTimersByTimeAsync(0);
+		return { wt: s.wts[0], qmux: s.qmuxes[0].t, won, leave };
+	}
+
+	it("UDP dead: a ready QMux wins at 1250 and not before", async () => {
+		const { wt, qmux, won } = await qmuxReadyAt(800);
+		await vi.advanceTimersByTimeAsync(449);
+		expect(won).not.toHaveBeenCalled();
+		expect(wt.closeCalls).toBe(0);
+		await vi.advanceTimersByTimeAsync(1);
+		expect(won).toHaveBeenCalledWith("qmux-ws");
+		expect([wt.closeCalls, qmux.closeCalls]).toEqual([1, 0]);
+	});
+
+	it("UDP dead and a slow QMux: it wins as soon as it is ready", async () => {
+		const { won } = await qmuxReadyAt(1400);
+		expect(won).toHaveBeenCalledWith("qmux-ws");
+	});
+
+	it.each([900, 1200, 1249])(
+		"webtransport ready at %i beats a QMux ready at 800",
+		async (at) => {
+			const { wt, qmux, won } = await qmuxReadyAt(800);
+			await vi.advanceTimersByTimeAsync(at - 800);
+			wt.resolveReady();
+			await vi.advanceTimersByTimeAsync(5000);
+			expect(won).toHaveBeenCalledExactlyOnceWith("webtransport");
+			expect([wt.closeCalls, qmux.closeCalls]).toEqual([0, 1]);
+		},
+	);
+
+	it.each([1251, 1300, 2500])(
+		"webtransport ready at %i is too late for a QMux ready at 800",
+		async (at) => {
+			const { wt, qmux, won } = await qmuxReadyAt(800);
+			await vi.advanceTimersByTimeAsync(at - 800);
+			wt.resolveReady();
+			await vi.advanceTimersByTimeAsync(5000);
+			expect(won).toHaveBeenCalledExactlyOnceWith("qmux-ws");
+			expect([wt.closeCalls, qmux.closeCalls]).toEqual([1, 0]);
+		},
+	);
+
+	it.each([749, 751])(
+		"webtransport ready at %i wins with QMux not ready",
+		async (at) => {
+			const { wts, qmuxes, deps } = setup();
+			const p = openTransport("auto", URL_, OPTS, deps);
+			await vi.advanceTimersByTimeAsync(at);
+			wts[0].resolveReady();
+			expect((await p).t).toBe(wts[0]);
+			await vi.advanceTimersByTimeAsync(5000);
+			expect(qmuxes.map((q) => q.t.closeCalls)).toEqual(at < 750 ? [] : [1]);
+		},
+	);
+
+	it.each([900, 1300])(
+		"both ready in the same tick at %i: webtransport wins",
+		async (at) => {
+			const { wts, qmuxes, deps } = setup();
+			const p = openTransport("auto", URL_, OPTS, deps);
+			await vi.advanceTimersByTimeAsync(at);
+			qmuxes[0].t.resolveReady();
+			wts[0].resolveReady();
+			expect((await p).t).toBe(wts[0]);
+			expect([wts[0].closeCalls, qmuxes[0].t.closeCalls]).toEqual([0, 1]);
+		},
+	);
+
+	it("a QMux lost during the hold, then webtransport failing: the error names QMux's close reason", async () => {
+		const { wt, qmux, won } = await qmuxReadyAt(800);
+		qmux.resolveClosed({ closeCode: 0, reason: "server-busy" });
+		wt.rejectReady(new Error("wt down"));
+		await vi.advanceTimersByTimeAsync(0);
+		expect(won).toHaveBeenCalledExactlyOnceWith("QMux closed: server-busy");
+	});
+
+	it("QMux failing first, then webtransport: QMux's error", async () => {
+		const { wts, qmuxes, deps } = setup();
+		const p = openTransport("auto", URL_, OPTS, deps);
+		const settled = p.catch((e: Error) => e.message);
+		await vi.advanceTimersByTimeAsync(800);
+		qmuxes[0].t.rejectReady(new Error("ws down"));
+		await vi.advanceTimersByTimeAsync(100);
+		wts[0].rejectReady(new Error("wt down"));
+		expect(await settled).toBe("ws down");
+	});
+
+	it("webtransport failing during the hold hands over to QMux at once", async () => {
+		const { wt, won } = await qmuxReadyAt(800);
+		wt.rejectReady(new Error("wt down"));
+		await vi.advanceTimersByTimeAsync(0);
+		expect(won).toHaveBeenCalledWith("qmux-ws");
+	});
+
+	it.each([
+		["cleanly", (t: FakeQmux) => t.resolveClosed()],
+		["with an error", (t: FakeQmux) => t.rejectClosed(new Error("ws gone"))],
+	])("a QMux that closes %s during the hold does not win", async (_, end) => {
+		const { wt, qmux, won } = await qmuxReadyAt(800);
+		end(qmux);
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(won).not.toHaveBeenCalled();
+		wt.resolveReady();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(won).toHaveBeenCalledWith("webtransport");
+	});
+
+	it("QMux failing first leaves webtransport to win late", async () => {
+		const { wts, qmuxes, deps } = setup();
+		const p = openTransport("auto", URL_, OPTS, deps);
+		await vi.advanceTimersByTimeAsync(800);
+		qmuxes[0].t.rejectReady(new Error("ws down"));
+		await vi.advanceTimersByTimeAsync(1700);
+		wts[0].resolveReady();
+		expect((await p).kind).toBe("webtransport");
+	});
+
+	it("leaving during the hold closes both and installs neither", async () => {
+		const { wt, qmux, won, leave } = await qmuxReadyAt(800);
+		leave.abort();
+		expect([wt.closeCalls, qmux.closeCalls]).toEqual([1, 1]);
+		wt.rejectReady(new Error("closed")); // before the WebSocket's own close
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(won).toHaveBeenCalledOnce();
+		expect(won).not.toHaveBeenCalledWith("qmux-ws");
+		expect([wt.closeCalls, qmux.closeCalls]).toEqual([1, 1]);
 	});
 });
 

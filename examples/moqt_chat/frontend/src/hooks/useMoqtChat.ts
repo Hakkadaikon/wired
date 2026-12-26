@@ -38,11 +38,7 @@ import {
 	screenFrameReassemblerInit,
 	screenFrameReassemblerPush,
 } from "@/lib/moqtScreenWire";
-import {
-	QMUX_FALLBACK_DELAY_MS,
-	TRANSPORT_NAME,
-	type TransportMode,
-} from "@/lib/moqtTransport";
+import { TRANSPORT_NAME, type TransportMode } from "@/lib/moqtTransport";
 import { relayHttps } from "@/lib/moqtUri";
 import { MoqtVoiceClient } from "@/lib/moqtVoiceClient";
 import { startNicknameSync } from "@/lib/nicknameSync";
@@ -82,6 +78,7 @@ import {
 } from "@/lib/stallDetector";
 import {
 	goawayTarget,
+	SWITCH_RETRY_DELAY_MS,
 	type SwitchDeps,
 	schemeTransport,
 	switchTransport,
@@ -1166,7 +1163,7 @@ async function retrySameId(
 ): Promise<boolean> {
 	await Promise.race([
 		Promise.allSettled([oldClosed]),
-		new Promise((r) => setTimeout(r, QMUX_FALLBACK_DELAY_MS)),
+		new Promise((r) => setTimeout(r, SWITCH_RETRY_DELAY_MS)),
 	]);
 	const again = await switchTransport(c, target, switchDeps(ctx, c, args, to));
 	if (again.ok && (await adopted(ctx, again.client, args)) === "ok")

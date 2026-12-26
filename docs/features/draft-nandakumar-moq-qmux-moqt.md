@@ -27,7 +27,7 @@
 - [~] MQQX-003 (§2.2) クライアントは、Auto、QUIC のみ、QMux のみのモードを持つトランスポートの選択を実装しなければならない。Auto では QUIC を先に試し、失敗したとき、または短い遅延のあとに QMux へ切り替えなければならない。
   - evidence: moq-go の interop-client(フォーク wired-qmux)の `-transport auto|quic|qmux` と、moqt_chat のフロントエンドのトランスポート選択(`examples/moqt_chat/frontend/src/lib/moqtTransport.ts`)が実装しています。UDP の死んだ環境の auto の実行は QUIC の失敗のあと QMux で 8/8 に合格し、ブラウザーの e2e(s39)は WebTransport の失敗のあと QMux へ切り替えて合格しました([相互運用性の検証結果](../verification/interop.md) の 2.11)。この SDK の tests/ のテストはありません。
 - [~] MQQX-004 (§2.2.1) モードが Auto の場合、クライアントは QUIC の試行から短い遅延をおいて QMux の試行を始め、先に MoQT のセットアップを終えた接続を使い、もう一方を閉じてもよい。
-  - evidence: moq-go の interop-client の auto は `-fallback-delay`(実行では 250 ms)のあとに QMux の試行を始め、先にセットアップを終えた接続を使います。UDP の死んだ環境の実行では、各テストの所要時間が遅延とハンドシェイクの和になり、QMux 側で合格しました([相互運用性の検証結果](../verification/interop.md) の 2.11)。この SDK の tests/ のテストはありません。
+  - evidence: moq-go の interop-client の auto は `-fallback-delay`(実行では 250 ms)のあとに QMux の試行を始め、先にセットアップを終えた接続を使います。UDP の死んだ環境の実行では、各テストの所要時間が遅延とハンドシェイクの和になり、QMux 側で合格しました([相互運用性の検証結果](../verification/interop.md) の 2.11)。moqt_chat のフロントエンドの Auto は 750 ms 後(WebTransport が失敗したときはすぐ)に QMux の試行を始めます。WebTransport は、開始から 1250 ms までに準備ができれば QMux より優先し、そのあとは先に準備できたほうを使って、もう一方を閉じます(`examples/moqt_chat/frontend/src/lib/moqtTransport.ts`)。この SDK の tests/ のテストはありません。
 
 ## §3 接続の確立とトランスポートパラメーター
 

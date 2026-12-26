@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { HUB_SETUP_TIMEOUT_MS } from "../moqtClient";
-import { QMUX_FALLBACK_DELAY_MS } from "../moqtTransport";
 import {
 	goawayTarget,
 	ObjectDeduper,
@@ -95,7 +94,7 @@ describe("switchTransport", () => {
 		expect(deps.swap).not.toHaveBeenCalled();
 	});
 
-	it("does not retry before the fallback delay", async () => {
+	it("does not retry within 2 s of a failed switch", async () => {
 		vi.useFakeTimers();
 		const log: string[] = [];
 		const old = fake(log, "old");
@@ -107,7 +106,7 @@ describe("switchTransport", () => {
 		const good = fake(log, "good");
 		const deps = depsFor(log, [bad.c, good.c]);
 		await switchTransport(old.c, "qmux", deps);
-		vi.advanceTimersByTime(QMUX_FALLBACK_DELAY_MS - 1);
+		vi.advanceTimersByTime(1999);
 		const early = await switchTransport(old.c, "qmux", deps);
 		expect(early.ok).toBe(false);
 		expect(deps.make).toHaveBeenCalledOnce();

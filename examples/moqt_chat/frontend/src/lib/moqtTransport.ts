@@ -13,7 +13,13 @@ export const MOQT_WT_PROTOCOL = "moqt-23";
 // draft-lcurley-qmux-websocket-01 3: "qmux-02." + the native ALPN.
 export const QMUX_SUBPROTOCOL = `qmux-02.${MOQT_WT_PROTOCOL}`;
 // Auto: how long WebTransport runs alone before QMux races it.
-export const QMUX_FALLBACK_DELAY_MS = 2000;
+export const QMUX_FALLBACK_DELAY_MS = 750;
+// Auto: a ready QMux waits this long after WebTransport's start before it
+// wins. A lost handshake packet is usually repeated within it, so a slow
+// UDP path that works usually keeps its unreliable voice datagrams; a
+// WebTransport ready later loses to a ready QMux, and Auto does not go back
+// to it by itself.
+export const QMUX_HOLD_MS = 1250;
 
 export type TransportMode = "auto" | "quic" | "qmux";
 
@@ -74,20 +80,33 @@ const closeQuietly = (t: MoqtTransport) => {
 };
 
 /** Auto: QMux joins after QMUX_FALLBACK_DELAY_MS, or at once when
- * WebTransport fails; the first ready wins. Both failing rejects with
- * QMux's error. */
+ * WebTransport fails. A WebTransport ready within QMUX_HOLD_MS wins even
+ * over a QMux ready before it; after that the first ready wins. Both
+ * failing rejects with QMux's error. */
 async function race(
 	first: Promise<Opened>,
 	qx: () => Promise<Opened>,
 	signal: AbortSignal,
 ): Promise<Opened> {
-	let timer: ReturnType<typeof setTimeout> | undefined;
-	const cancel = () => clearTimeout(timer);
+	const timers: ReturnType<typeof setTimeout>[] = [];
+	const cancel = () => timers.forEach(clearTimeout);
 	signal.addEventListener("abort", cancel);
-	const second = new Promise<void>((start) => {
-		timer = setTimeout(start, QMUX_FALLBACK_DELAY_MS);
-		first.catch(() => start());
-	}).then(qx);
+	// Resolves ms after WebTransport's start, or at once when it fails.
+	const after = (ms: number) =>
+		new Promise<void>((go) => {
+			timers.push(setTimeout(go, ms));
+			first.catch(() => go());
+		});
+	const held = after(QMUX_HOLD_MS);
+	const second = after(QMUX_FALLBACK_DELAY_MS).then(async () => {
+		const q = await qx();
+		const gone = q.t.closed.then((info) => {
+			throw new Error(`QMux closed: ${info?.reason ?? ""}`);
+		});
+		await Promise.race([gone, held]); // a QMux lost while held cannot win
+		signal.throwIfAborted();
+		return q;
+	});
 	try {
 		return await Promise.any([first, second]);
 	} catch (e) {

@@ -4,7 +4,11 @@
 import assert from "node:assert/strict";
 import dgram from "node:dgram";
 import test from "node:test";
-import { createBottleneck, startUdpProxy } from "../lib/udpProxy.mjs";
+import {
+	createBottleneck,
+	seededRandom,
+	startUdpProxy,
+} from "../lib/udpProxy.mjs";
 
 const BASE = 39100; // test-local port range; each test uses its own offset
 
@@ -48,6 +52,21 @@ test("transparent: clean profile forwards every packet both ways", async () => {
 	client.close();
 	proxy.close();
 	server.close();
+});
+
+test("seededRandom: consecutive seeds lose their first and fourth packet independently", () => {
+	const draws = Array.from({ length: 1000 }, (_, seed) => {
+		const rand = seededRandom(seed);
+		return Array.from({ length: 4 }, rand);
+	});
+	const below = (nth, p) => draws.filter((d) => d[nth] < p).length;
+	for (const nth of [0, 3]) {
+		// 1000 seeds: within about 3 standard deviations of 50 and 100
+		assert.ok(Math.abs(below(nth, 0.05) - 50) <= 21, `${below(nth, 0.05)}`);
+		assert.ok(Math.abs(below(nth, 0.1) - 100) <= 29, `${below(nth, 0.1)}`);
+	}
+	const again = seededRandom(7);
+	assert.deepEqual(Array.from({ length: 4 }, again), draws[7]);
 });
 
 test("seeded loss is deterministic across runs", async () => {
@@ -220,6 +239,30 @@ test("shape: an uplink bottleneck on a flow delays then tail-drops, and is repor
 	assert.equal(st.upBytes, 2000);
 	assert.ok(st.up.maxQueueMs > 150 && st.up.maxQueueMs <= 250);
 	assert.equal(st.down, null);
+	client.close();
+	proxy.close();
+	server.close();
+});
+
+test("loss: a flow's rate can be changed mid-run", async () => {
+	const { got, sock: server } = await bindSink(BASE + 120);
+	const proxy = await startUdpProxy({
+		listenBase: BASE + 130,
+		upstreamPort: BASE + 120,
+		flowCount: 1,
+		profile: { lossRate: 1 },
+	});
+	const client = dgram.createSocket("udp4");
+	for (let i = 0; i < 20; i++) await sendVia(client, proxy.port(0), "dead");
+	await sleep(50);
+	assert.equal(got.length, 0);
+	proxy.flows[0].lossRate = 0;
+	await sendVia(client, proxy.port(0), "alive");
+	await sleep(50);
+	assert.deepEqual(
+		got.map((g) => g.msg),
+		["alive"],
+	);
 	client.close();
 	proxy.close();
 	server.close();
