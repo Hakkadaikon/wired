@@ -619,6 +619,7 @@ export function handleRoomNamespace(
 			subscribeToAudioTrack(id: string): Promise<void>;
 			forgetParticipant?(id: string): void;
 		} | null;
+		jitterBuffer?: { forget(id: string): void } | null;
 		screen: {
 			subscribeToScreenTrack(id: string): Promise<void>;
 			forgetParticipant?(id: string): void;
@@ -643,6 +644,7 @@ export function handleRoomNamespace(
 	if (!active) {
 		deps.store.removePeer(peer);
 		deps.voice?.forgetParticipant?.(peer);
+		deps.jitterBuffer?.forget(peer);
 		deps.screen?.forgetParticipant?.(peer);
 		deps.camera?.forget(peer);
 		return;
@@ -1654,6 +1656,8 @@ export function useMoqtChat() {
 				// (voiceQuality.ts's onLevel), snapshotted by the same timer below.
 				onLevel: (senderKey, level) =>
 					qualityWindowRef.current.onLevel(senderKey, level),
+				trim: (senderKey, lagMs, quiet) =>
+					jitterBufferRef.current?.trim(senderKey, lagMs, quiet) ?? false,
 			});
 			sinkRef.current = sink;
 			// Pick up whatever the rail's sliders were already set to (e.g. a
@@ -1916,6 +1920,7 @@ export function useMoqtChat() {
 					handleRoomNamespace(suffix, active, {
 						store,
 						voice: voiceRef.current,
+						jitterBuffer: jitterBufferRef.current,
 						screen: screenRef.current,
 						camera: cameraRef.current,
 					}),
