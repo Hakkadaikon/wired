@@ -1,11 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BITRATE_QUIET_MS } from "../bitrateControl";
+import type { MoqtChatClient } from "../moqtClient";
+import { MoqtScreenClient } from "../moqtScreenClient";
 import {
 	decodeScreenObjectMessage,
 	encodeScreenObjectMessage,
 	type ScreenChunk,
 } from "../moqtScreenWire";
+import { decodeSubgroupHeader } from "../moqtWire";
 import {
+	type ScreenSharePipeline,
 	screenBitrate,
 	startScreenSharePipeline,
 } from "../screenSharePipeline";
@@ -43,7 +47,6 @@ function fakeGetDisplayMedia(track: Track) {
 // encode() call -- avoids needing a real VideoFrame/decoder round trip
 // (task brief: "so you don't need real video frames").
 function fakeEncoder(chunkByteLength: number) {
-	let outputCb: ((chunk: unknown, metadata: unknown) => void) | null = null;
 	let errorCb: (e: unknown) => void = () => {};
 	const configureCalls: unknown[] = [];
 	const encodeCalls: { frame: unknown; opts: unknown }[] = [];
@@ -55,14 +58,13 @@ function fakeEncoder(chunkByteLength: number) {
 			error: (e: unknown) => void;
 		},
 	) {
-		outputCb = init.output;
 		errorCb = init.error;
 		return {
 			configure: vi.fn((config: unknown) => configureCalls.push(config)),
 			encode: vi.fn((frame: unknown, opts: unknown) => {
 				encodeCalls.push({ frame, opts });
 				const bytes = new Uint8Array(chunkByteLength).fill(0xab);
-				outputCb?.(
+				init.output(
 					{
 						byteLength: bytes.length,
 						type: (opts as { keyFrame?: boolean } | undefined)?.keyFrame
@@ -596,6 +598,92 @@ describe("screenSharePipeline", () => {
 			expect(screenBitrate(640, 360)).toBe(1_000_000);
 			expect(screenBitrate(3840, 2160)).toBe(4_000_000);
 		});
+	});
+});
+
+describe("over MoqtScreenClient", () => {
+	afterEach(() => vi.useRealTimers());
+
+	// A running share: the Groups it opened a stream for, `run` its frames for
+	// `ms`, `ask` a viewer's request.
+	async function sharing() {
+		vi.useFakeTimers();
+		const groups: bigint[] = []; // of the streams opened
+		const createUnidirectionalStream = vi.fn(async () => {
+			let first = true;
+			const write = async (wire: Uint8Array) => {
+				if (first) groups.push(decodeSubgroupHeader(wire).header.groupId);
+				first = false;
+			};
+			return { getWriter: () => ({ write, close: async () => {} }) };
+		});
+		const publishTrack = vi.fn<MoqtChatClient["publishTrack"]>(
+			async () => true,
+		);
+		const chat = {
+			localId: "user1",
+			webTransport: { createUnidirectionalStream },
+			publishTrack,
+			publishNamespace: async () => ({ cancel: () => {} }),
+		} as unknown as MoqtChatClient;
+		const share: { current?: ScreenSharePipeline } = {};
+		const screen = new MoqtScreenClient(chat, {
+			onScreenChunk: vi.fn(),
+			onNewGroupRequest: () => share.current?.requestKeyframe(true),
+		});
+		await screen.publishScreenTrack();
+		share.current = await startScreenSharePipeline({
+			getDisplayMedia: fakeGetDisplayMedia(fakeTrack()),
+			VideoEncoderCtor: fakeEncoder(10).ctor as never,
+			sendVideoChunk: (c, group) => screen.sendVideoChunk(c, { group }),
+			sendLoVideoChunk: () => {},
+			loActive: () => false,
+			allocateGroup: () => screen.allocateGroup(),
+		});
+		const run = async (ms: number) => {
+			for (let t = 0; t < ms; t += 100) {
+				share.current?.pushFrame(fakeFrame());
+				await vi.advanceTimersByTimeAsync(100);
+			}
+		};
+		const ask = (group: bigint) => publishTrack.mock.calls[0][2]?.(group);
+		return { groups, createUnidirectionalStream, run, ask };
+	}
+
+	it("a Group that got no stream is replaced in about a second, though a viewer's request for it counts as met", async () => {
+		const { groups, createUnidirectionalStream, run, ask } = await sharing();
+		await run(2000);
+		createUnidirectionalStream.mockRejectedValueOnce(new Error("no credit"));
+		await run(100); // Group 1 has a keyframe but no stream
+		ask(1n);
+		await run(1500);
+		expect(groups).toEqual([0n, 2n]);
+	});
+
+	it("ten viewers that join Group 0 within a second cost one keyframe", async () => {
+		const { groups, run, ask } = await sharing();
+		await run(1000);
+		for (let i = 0; i < 10; i++) {
+			ask(1n); // the Group after the one their histories hold
+			await run(100);
+		}
+		await run(900);
+		expect(groups).toEqual([0n, 1n]);
+	});
+
+	it("a viewer's request gets a keyframe 1 s after the last one, none when the regular one is near", async () => {
+		const { groups, run, ask } = await sharing();
+		await run(200);
+		ask(0n);
+		await run(800);
+		expect(groups).toEqual([0n]);
+		await run(1600);
+		expect(groups).toEqual([0n, 1n]);
+		ask(0n);
+		await run(400);
+		expect(groups).toEqual([0n, 1n]);
+		await run(100);
+		expect(groups).toEqual([0n, 1n, 2n]);
 	});
 });
 

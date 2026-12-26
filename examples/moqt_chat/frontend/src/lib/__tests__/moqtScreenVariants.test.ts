@@ -6,7 +6,11 @@
 // SWITCH_FROM, and the unchanged single-subscription path everywhere the
 // extension is off.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { CANDIDATE_PARTICIPANT_IDS, MoqtChatClient } from "../moqtClient";
+import {
+	CANDIDATE_PARTICIPANT_IDS,
+	decodeRequestUpdate,
+	MoqtChatClient,
+} from "../moqtClient";
 import {
 	CAMERA_TRACK,
 	isScreenTrackAlias,
@@ -29,6 +33,7 @@ import {
 	bytesToHex,
 	bytesToUtf8,
 	concatBytes,
+	decodeControlFrame,
 	decodeNamespace,
 	decodePublish,
 	decodeSubgroupHeader,
@@ -51,6 +56,7 @@ import {
 	MSG_PUBLISH_NAMESPACE,
 	MSG_SUBSCRIBE,
 	must,
+	requestOk,
 	stubWebTransport,
 } from "./fakeWebTransport";
 
@@ -644,7 +650,7 @@ describe("MoqtScreenClient per-tile quality", () => {
 		expect(screen.screenQuality("user2")).toBe("low");
 	});
 
-	it("low -> high is one SUBSCRIBE with SWITCH_FROM (Soft, Publish Done) of the lo subscription", async () => {
+	it("low -> high is one SUBSCRIBE with SWITCH_FROM (Soft, Publish Done) of the lo subscription and NEW_GROUP_REQUEST", async () => {
 		const { fake, screen, chat } = await subscribedPair();
 		const toLow = screen.setScreenQuality("user2", "low");
 		await flush();
@@ -660,7 +666,7 @@ describe("MoqtScreenClient per-tile quality", () => {
 		const loRid = decodeVarint(lo.request.body, 0).value;
 		expect(trackNameOf(hi)).toBe("user2/screen");
 		expect(paramsHex(hi.request.body)).toBe(
-			`012403${loRid.toString(16).padStart(2, "0")}0180`,
+			`022403${loRid.toString(16).padStart(2, "0")}0180` + "0e00",
 		);
 		expect(lo.closed || lo.aborted).toBe(false); // the old one keeps flowing until the hub ends it
 		hi.replies.push(subscribeOk());
@@ -784,6 +790,7 @@ function minimalChat(opts: { loPublishOk?: boolean } = {}) {
 			bytesToUtf8(name).endsWith("-lo") ? (opts.loPublishOk ?? true) : true,
 		),
 		publishNamespace: vi.fn(async () => ({ cancel: vi.fn() })),
+		isSubscribed: () => false,
 		dataStreamEnded: vi.fn(),
 		dataStreamFailed: vi.fn(),
 	} as unknown as MoqtChatClient;
@@ -1135,5 +1142,243 @@ describe("review round 1: receive side", () => {
 		expect(screen.screenQuality("user2")).toBe("low");
 		screen.forgetParticipant("user2");
 		expect(screen.screenQuality("user2")).toBe("auto");
+	});
+});
+
+describe("asking for a new Group (draft-ietf-moq-transport-23 9.19.19)", () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		vi.useRealTimers();
+	});
+
+	const dynamicOk = (largest?: bigint) =>
+		encodeControlFrame(
+			0x4n,
+			encodeSubscribeOk({
+				trackAlias: 9n,
+				parameters:
+					largest === undefined
+						? []
+						: [{ type: 0x09n, value: { group: largest, object: 0n } }],
+				trackProperties: [{ type: 0x30n, num: 1n }],
+			}),
+		);
+
+	async function watching(largest?: bigint) {
+		const s = await session({ hubAlgs: [0xff01n] });
+		const sub = s.screen.subscribeToScreenTrack("user2");
+		await flush();
+		const subs = s.fake.requestsOf(MSG_SUBSCRIBE);
+		for (const r of subs) r.replies.push(dynamicOk(largest));
+		await sub;
+		await flush();
+		/** Every NEW_GROUP_REQUEST sent so far; the hub answers each. */
+		const asked = () =>
+			subs.flatMap((r) =>
+				r.written
+					.slice(1)
+					.map(
+						(w) =>
+							decodeRequestUpdate(decodeControlFrame(w).frame.body)
+								.parameters[0].value,
+					),
+			);
+		let answered = 0;
+		const wait = async (ms: number) => {
+			await vi.advanceTimersByTimeAsync(ms);
+			for (; answered < asked().length; answered++)
+				for (const r of subs) r.replies.push(requestOk());
+			await flush();
+		};
+		const wireOf = (g: bigint, keyframe = true, v: ScreenVariant = "hi") =>
+			screenStream(
+				screenVariantAlias("user2", v),
+				g,
+				chunk(Number(g), keyframe),
+			);
+		/** A whole stream of `group`: its one chunk, then the FIN. */
+		const group = async (...of: Parameters<typeof wireOf>) => {
+			s.fake.incomingUnidirectionalStreams.push(wireOf(...of));
+			await flush();
+		};
+		/** user2's stream of `g`, its keyframe sent; ends at the returned call. */
+		const openGroup = async (g: bigint, v: ScreenVariant = "hi") => {
+			let end = () => {};
+			const ended = new Promise<void>((resolve) => {
+				end = resolve;
+			});
+			const wire = [wireOf(g, true, v)];
+			s.fake.incomingUnidirectionalStreams.pushStream({
+				getReader: () => ({
+					read: async () => {
+						const value = wire.shift();
+						if (!value) await ended;
+						return { value, done: !value };
+					},
+				}),
+			} as never);
+			await flush();
+			return async () => {
+				end();
+				await flush();
+			};
+		};
+		/** Switches user2's variant by hand; the accepted SUBSCRIBE. */
+		const choose = async (quality: "low" | "high") => {
+			const done = s.screen.setScreenQuality("user2", quality);
+			await flush();
+			const [r] = s.fake.requestsOf(MSG_SUBSCRIBE).slice(-1);
+			r.replies.push(dynamicOk());
+			await done;
+			return r;
+		};
+		return { ...s, subs, asked, wait, group, openGroup, choose };
+	}
+
+	it("a picture that stays broken asks once per 2 s", async () => {
+		const { screen, asked, wait, group } = await watching();
+		await group(5n);
+		for (let ms = 0; ms < 2000; ms += 100) {
+			screen.requestNewGroup("user2");
+			await wait(100);
+		}
+		expect(asked()).toEqual([6n]);
+		screen.requestNewGroup("user2");
+		await wait(0);
+		expect(asked()).toEqual([6n, 6n]);
+	});
+
+	it("a broken picture asks at once for the Group after the newest one, the history's Group too", async () => {
+		const { fake, screen, subs, asked, wait } = await watching(5n);
+		const rid = decodeVarint(subs[0].request.body, 0).value;
+		fake.incomingUnidirectionalStreams.push(
+			fillStream(rid, 5n, chunk(5, true)),
+		);
+		await flush();
+		screen.requestNewGroup("user2");
+		await wait(0);
+		expect(asked()).toEqual([6n]);
+	});
+
+	it("Auto: histories that end before their SUBSCRIBE_OKs come still ask for one Group", async () => {
+		const { fake, screen } = await session({ hubAlgs: [0xff01n] });
+		void screen.subscribeToScreenTrack("user2");
+		await flush();
+		const subs = fake.requestsOf(MSG_SUBSCRIBE);
+		for (const r of subs)
+			fake.incomingUnidirectionalStreams.push(
+				fillStream(decodeVarint(r.request.body, 0).value, 5n, chunk(5, true)),
+			);
+		await flush();
+		for (const r of subs) r.replies.push(dynamicOk(5n));
+		await flush();
+		// hi's stream: its SUBSCRIBE and the request; lo's: its SUBSCRIBE
+		expect(subs.map((r) => r.written.length)).toEqual([2, 1]);
+	});
+
+	it("the end of a stream of a replaced subscription asks nothing", async () => {
+		const { screen, asked, wait, openGroup } = await watching();
+		const end = await openGroup(5n);
+		await screen.subscribeToScreenTrack("user2");
+		await end();
+		await wait(2000);
+		expect(asked()).toEqual([]);
+	});
+
+	it.each([
+		["no Group follows within 500 ms: asks on the new one", 1],
+		["its first Group follows: asks nothing", 0],
+	])("the variant switched away from ends and %s", async (_, asks) => {
+		const { choose, wait, openGroup } = await watching();
+		await choose("high");
+		const end = await openGroup(5n);
+		const lo = await choose("low");
+		await end();
+		await wait(400);
+		if (!asks) await openGroup(6n, "lo");
+		await wait(100);
+		expect(lo.written.slice(1)).toHaveLength(asks);
+	});
+
+	it("the end of a stream of the session left behind asks nothing", async () => {
+		const { screen, wait, openGroup } = await watching();
+		const end = await openGroup(5n);
+		const next = {
+			...minimalChat().chat,
+			isSubscribed: () => true,
+			requestNewGroup: vi.fn(),
+			dataStreamEnded: vi.fn(),
+		} as unknown as MoqtChatClient;
+		screen.rebind(next);
+		await end();
+		await wait(2000);
+		expect(next.requestNewGroup).not.toHaveBeenCalled();
+	});
+
+	it("the newest Group's stream ended and no next one came within 500 ms: asks", async () => {
+		const { asked, wait, group } = await watching();
+		await group(5n);
+		await wait(499);
+		expect(asked()).toEqual([]);
+		await wait(1);
+		// Any Group: the hub drops a request for one it already has (9.19.19),
+		// and this viewer may have lost exactly that one.
+		expect(asked()).toEqual([0n]);
+	});
+
+	it("a normal change of Groups asks nothing", async () => {
+		const { asked, wait, group } = await watching();
+		for (let g = 5n; g < 12n; g++) {
+			await group(g);
+			await wait(400);
+		}
+		expect(asked()).toEqual([]);
+	});
+
+	it("an older Group's stream that ends late asks nothing", async () => {
+		const { asked, wait, group, openGroup } = await watching();
+		await openGroup(6n);
+		await group(5n);
+		await wait(2000);
+		expect(asked()).toEqual([]);
+	});
+
+	it("a Group that opens without its keyframe is asked past", async () => {
+		const { asked, wait, group, got } = await watching();
+		await group(5n);
+		await group(6n, false);
+		expect(got.map((g) => g.seq)).toEqual([5]);
+		await wait(500);
+		expect(asked()).toEqual([7n]);
+	});
+
+	it("a peer that left, or whose share starts again, is not asked for", async () => {
+		const { screen, asked, wait, group } = await watching();
+		await group(5n);
+		await screen.subscribeToScreenTrack("user2");
+		await wait(1000);
+		await group(6n);
+		screen.forgetParticipant("user2");
+		await wait(1000);
+		expect(asked()).toEqual([]);
+	});
+
+	it("asks on the variant that is subscribed", async () => {
+		const { choose, screen, wait } = await watching();
+		const lo = await choose("low");
+		screen.requestNewGroup("user2");
+		await wait(0);
+		expect(lo.written).toHaveLength(2);
+	});
+
+	it("choosing the other variant asks for the Group where the switch happens", async () => {
+		const { choose, group } = await watching();
+		await choose("low");
+		await group(5n, true, "lo");
+		const { parameters } = decodeSubscribe((await choose("high")).request.body);
+		expect(parameters.map((p) => p.type)).toEqual([0x24n, 0x32n]);
+		// Any new Group: the hub drops a request for one it already has, and it
+		// may be ahead of this viewer.
+		expect(parameters[1].value).toBe(0n);
 	});
 });

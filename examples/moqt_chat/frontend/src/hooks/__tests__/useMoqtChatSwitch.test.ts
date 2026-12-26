@@ -9,6 +9,12 @@ import { activeRoom } from "@/lib/roomLink";
 import { useMoqtChatStore } from "@/stores/moqtChatStore";
 import { useNotificationsStore } from "@/stores/notificationsStore";
 import {
+	screenChunkSink,
+	screenClientCallbacks,
+	screenFrameSink,
+	screenReceiveCallbacks,
+} from "../screenSession";
+import {
 	chatSender,
 	closeMoqNostr,
 	deferGoaway,
@@ -16,8 +22,6 @@ import {
 	handleRoomNamespace,
 	openMoqNostr,
 	type SwitchCtx,
-	screenChunkSink,
-	screenFrameSink,
 	sendChatMessage,
 	switchSession,
 } from "../useMoqtChat";
@@ -859,6 +863,36 @@ describe("screen receive sinks", () => {
 			codec: "vp8",
 		});
 		expect(useMoqtChatStore.getState().screenTiles).toContain("user2");
+	});
+
+	it("a reset stream gets its keyframe at once, a viewer's request a rate-limited one", () => {
+		const requestKeyframe = vi.fn();
+		const cb = screenClientCallbacks({
+			...refs(),
+			screenShare: { current: { requestKeyframe } as never },
+		});
+		cb.onStreamReset?.();
+		expect(requestKeyframe).toHaveBeenLastCalledWith();
+		cb.onNewGroupRequest?.();
+		expect(requestKeyframe).toHaveBeenLastCalledWith(true);
+	});
+
+	it("screenReceiveCallbacks draw a frame, tell a decode error, and ask the sender for a keyframe", () => {
+		const draw = vi.fn();
+		const requestNewGroup = vi.fn();
+		const cb = screenReceiveCallbacks(
+			{ current: { requestNewGroup } as never },
+			new Map(),
+			draw,
+		);
+		cb.onFrame("user2", { close: vi.fn() });
+		expect(draw).toHaveBeenCalledTimes(1);
+		cb.onDecodeError();
+		expect(useMoqtChatStore.getState().screenShareError).toBe(
+			"A peer's screen share could not be decoded",
+		);
+		cb.onNeedKeyframe("user2");
+		expect(requestNewGroup.mock.calls).toEqual([["user2"]]);
 	});
 
 	it("screenChunkSink waits for the rest of a frame, keeping its keyframe size", () => {

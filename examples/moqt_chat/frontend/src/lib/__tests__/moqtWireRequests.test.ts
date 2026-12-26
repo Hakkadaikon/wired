@@ -4,6 +4,7 @@
 // 10xxxxxx a 2-byte form (200 -> 80 c8, 0x8C -> 80 8c, 0x40C -> 84 0c),
 // 110xxxxx a 3-byte one (65536 -> c1 00 00).
 import { describe, expect, it } from "vitest";
+import { decodeRequestUpdate, encodeRequestUpdate } from "../moqtClient";
 import {
 	bytesToHex,
 	bytesToUtf8,
@@ -527,6 +528,22 @@ describe("truncated vs malformed, and the session close code (12.2)", () => {
 		);
 		expect(bytesToHex(encodeParams([{ type: 0x11n, value: 1n }]))).toBe(
 			"011101",
+		);
+	});
+
+	// Request ID 200 (80 c8), one parameter: NEW_GROUP_REQUEST (0x32) = 7.
+	it("REQUEST_UPDATE (9.5) carries its own Request ID and the parameters", () => {
+		const msg = {
+			requestId: 200n,
+			parameters: [{ type: 0x32n, value: 7n }],
+		};
+		expect(bytesToHex(encodeRequestUpdate(msg))).toBe("80c8013207");
+		expect(decodeRequestUpdate(hex("80c8 01 32 07"))).toEqual(msg);
+	});
+
+	it("a REQUEST_UPDATE with bytes after its parameters is malformed", () => {
+		expect(() => decodeRequestUpdate(hex("00 01 32 07 ff"))).toThrow(
+			MoqtDecodeError,
 		);
 	});
 });

@@ -55,6 +55,7 @@ import {
 	encodeVarint,
 	type MessageParam,
 	MoqtTruncatedError,
+	PARAM_NEW_GROUP_REQUEST,
 	type SubgroupHeader,
 	SWITCH_MODE_SOFT,
 	switchFromParam,
@@ -252,6 +253,19 @@ interface JoinHold {
 	pending: number;
 }
 
+/** What a watcher knows of a participant's Groups, and its asking for a new
+ * one (NEW_GROUP_REQUEST, draft-ietf-moq-transport-23 9.19.19). */
+interface GroupAsk {
+	/** The newest Group seen; -1 before any. */
+	known: bigint;
+	/** The newest Group whose keyframe came. */
+	keyed: bigint;
+	/** The last request. */
+	askedAt: number;
+	/** Waits for the Group after one that ended. */
+	timer?: ReturnType<typeof setTimeout>;
+}
+
 /** One variant's send stream: the Group it carries and its writer. */
 interface SendLane {
 	writer?: WritableStreamDefaultWriter<Uint8Array>;
@@ -284,6 +298,9 @@ export interface MoqtScreenCallbacks {
 	 * SCREEN_WRITE_TIMEOUT_MS: the uplink carries less than the encoder makes.
 	 * No write need fail for that, since the newer Group goes first. */
 	onUplinkFull?(variant: ScreenVariant): void;
+	/** A watcher needs a new Group: a keyframe soon, but rate-limited, since
+	 * every watcher may ask. */
+	onNewGroupRequest?(): void;
 }
 
 // A write() that has not returned in this long is a stream the hub is not
@@ -308,6 +325,15 @@ const SCREEN_DEDUP_WINDOW = 1024;
 // rejoin-video-debug-report.md). Credit came back at ~30 streams/s under the
 // cap, so a few tries per second find it as soon as one is useful.
 export const SCREEN_CREATE_BACKOFF_MS = 300;
+
+// The newest Group's stream ended (the sender FINs it when the next Group
+// starts, the hub resets it when it falls behind), so the next keyframe is
+// due: how long to wait for it before asking.
+const NEXT_GROUP_GRACE_MS = 500;
+// One request per this time and participant, apart from a manual switch: the
+// sender's regular keyframe interval. A request that goes unanswered, or whose
+// Group breaks too, is left to the regular keyframe.
+const ASK_EVERY_MS = 2000;
 
 class SendTimeoutError extends Error {}
 class StreamCreateError extends Error {}
@@ -392,6 +418,7 @@ export class MoqtScreenClient {
 	#qualityTurn = new Map<string, Promise<void>>();
 	// Bumped by forgetParticipant: a quality change begun before it is stale.
 	#generation = new Map<string, number>();
+	#asks = new Map<string, GroupAsk>();
 
 	#kind: VideoTrackKind;
 	// Chunks by Group, frame and index: during a transport switch both
@@ -437,6 +464,7 @@ export class MoqtScreenClient {
 		this.#gates.delete(participantId);
 		this.#joining.delete(participantId);
 		this.#qualityTurn.delete(participantId);
+		this.#forgetGroups(participantId);
 		this.#generation.set(participantId, this.#generationOf(participantId) + 1);
 		for (const v of ["hi", "lo"] as const)
 			this.#dedup.forget(this.#label(participantId, v));
@@ -460,6 +488,38 @@ export class MoqtScreenClient {
 		return this.#generation.get(participantId) ?? 0;
 	}
 
+	#groupsOf(participantId: string): GroupAsk {
+		let g = this.#asks.get(participantId);
+		if (!g) {
+			g = { known: -1n, keyed: -1n, askedAt: -Infinity };
+			this.#asks.set(participantId, g);
+		}
+		return g;
+	}
+
+	#forgetGroups(participantId: string): void {
+		clearTimeout(this.#asks.get(participantId)?.timer);
+		this.#asks.delete(participantId);
+	}
+
+	#noteGroup(participantId: string, { chunk, group }: ScreenItem): void {
+		const g = this.#groupsOf(participantId);
+		if (group > g.known) g.known = group;
+		if (chunk.keyframe && group > g.keyed) g.keyed = group;
+	}
+
+	/** participantId's picture is broken until its next keyframe: asks for the
+	 * Group after the newest one seen, or for `group`. */
+	requestNewGroup(participantId: string, group?: bigint): void {
+		const g = this.#groupsOf(participantId);
+		if (Date.now() - g.askedAt < ASK_EVERY_MS) return;
+		g.askedAt = Date.now();
+		void this.#chat.requestNewGroup(
+			this.#label(participantId, this.#plan(participantId)[0].variant),
+			group ?? g.known + 1n,
+		);
+	}
+
 	/** The next Group ID, shared by both variants: the screen pipeline takes
 	 * one per keyframe decision, so Group g of hi and lo open on the same
 	 * captured frame. */
@@ -475,10 +535,17 @@ export class MoqtScreenClient {
 	 * caller must not keep a capture running that nobody can receive. */
 	async publishScreenTrack(): Promise<void> {
 		const id = this.#chat.localId;
+		// Both variants share their Groups, so either one's request will do; one
+		// for a Group already begun is met (9.19.19).
+		const asked = (group: bigint) => {
+			if (group === 0n || group >= this.#groupId)
+				this.#callbacks.onNewGroupRequest?.();
+		};
 		if (!this.#published) {
 			this.#published = await this.#chat.publishTrack(
 				this.#trackName(id, "hi"),
 				screenVariantAlias(id, "hi", this.#kind),
+				asked,
 			);
 		}
 		if (!this.#published) throw new Error("the hub refused the video track");
@@ -486,6 +553,7 @@ export class MoqtScreenClient {
 			this.#loPublished = await this.#chat.publishTrack(
 				this.#trackName(id, "lo"),
 				screenVariantAlias(id, "lo", this.#kind),
+				asked,
 			);
 		}
 		this.#announcement = await this.#chat.publishNamespace([
@@ -509,6 +577,7 @@ export class MoqtScreenClient {
 		const variants = this.#plan(participantId);
 		if (this.variantsEnabled) this.#gates.set(participantId, {});
 		else this.#gates.delete(participantId);
+		this.#forgetGroups(participantId);
 		const hold: JoinHold = { held: [], pending: variants.length };
 		this.#joining.set(participantId, hold);
 		await Promise.all(
@@ -566,12 +635,9 @@ export class MoqtScreenClient {
 				onObject: (o) => {
 					try {
 						const { chunk } = decodeScreenObjectMessage(o.payload);
-						this.#deliver(participantId, {
-							chunk,
-							group: o.group,
-							variant,
-							live: false,
-						});
+						const item = { chunk, group: o.group, variant, live: false };
+						this.#noteGroup(participantId, item);
+						this.#deliver(participantId, item);
 					} catch {
 						// a malformed fetched chunk is skipped, like a live one
 					}
@@ -590,16 +656,25 @@ export class MoqtScreenClient {
 		if (hold.pending > 0 || this.#joining.get(participantId) !== hold) return;
 		this.#joining.delete(participantId);
 		for (const item of hold.held) this.#deliver(participantId, item);
+		// Auto, joined in the middle of a Group: the hub may forward none of its
+		// live Objects, or only those of the variant the Group gate rejects, so
+		// the picture would stand still until the next Group.
+		if (
+			this.#plan(participantId).length > 1 &&
+			this.#groupsOf(participantId).known >= 0n
+		)
+			this.requestNewGroup(participantId);
 	}
 
 	/** Changes participantId's tile quality. Between "high" and "low" it is
 	 * one SUBSCRIBE carrying SWITCH_FROM (Soft, Publish Done) of the current
-	 * subscription -- the hub ends the old one at the Group boundary -- and
-	 * the quality only changes once that SUBSCRIBE is accepted. To or from
-	 * "auto" the current subscriptions are cancelled and the new plan
-	 * subscribed; a variant the sender does not have (its SUBSCRIBE refused)
-	 * restores the previous choice. Calls for one participant run in order,
-	 * each after the previous one settled. A no-op without track switching. */
+	 * subscription -- the hub ends the old one at the Group boundary, which
+	 * its NEW_GROUP_REQUEST brings about -- and the quality only changes once
+	 * that SUBSCRIBE is accepted. To or from "auto" the current subscriptions
+	 * are cancelled and the new plan subscribed; a variant the sender does not
+	 * have (its SUBSCRIBE refused) restores the previous choice. Calls for one
+	 * participant run in order, each after the previous one settled. A no-op
+	 * without track switching. */
 	setScreenQuality(
 		participantId: string,
 		quality: ScreenQuality,
@@ -682,6 +757,12 @@ export class MoqtScreenClient {
 							mode: SWITCH_MODE_SOFT,
 							publishDone: true,
 						}),
+						{
+							type: PARAM_NEW_GROUP_REQUEST,
+							// Any new one: the hub drops a request for a Group it already
+							// has, and it may be ahead of this viewer.
+							value: 0n,
+						},
 					];
 		await this.#chat.subscribeTrack(
 			this.#trackName(participantId, to),
@@ -712,12 +793,17 @@ export class MoqtScreenClient {
 				item.chunk.keyframe,
 				item.live,
 			)
-		)
+		) {
+			// A newer Group without its keyframe: nothing to decode it from.
+			if (group > this.#groupsOf(participantId).keyed)
+				this.requestNewGroup(participantId);
 			return;
+		}
 		this.#callbacks.onScreenChunk(participantId, item.chunk, item.variant);
 	}
 
 	#emitLive(participantId: string, item: ScreenItem): void {
+		this.#noteGroup(participantId, item);
 		const hold = this.#joining.get(participantId);
 		if (hold) hold.held.push(item);
 		else this.#deliver(participantId, item);
@@ -790,9 +876,10 @@ export class MoqtScreenClient {
 	}
 
 	// Whether `lane` still waits out a creation failure: until the backoff
-	// passed and a new Group starts. Past the backoff mid-Group, a lane whose
-	// Groups follow keyframes (`ownGroups`) asks once for the keyframe that
-	// opens one, instead of idling until the periodic one (up to 2 s).
+	// passed and a new Group starts. Past the backoff mid-Group, asks once for
+	// the keyframe that opens one, instead of idling until the periodic one:
+	// a viewer's request for this Group counts as met. With the caller's Groups
+	// (not `ownGroups`) both variants get that keyframe, so it is rate-limited.
 	#blocked(lane: SendLane, newGroup: boolean, ownGroups: boolean): boolean {
 		if (lane.resumeAt === undefined) return false;
 		if (Date.now() < lane.resumeAt) return true;
@@ -800,9 +887,10 @@ export class MoqtScreenClient {
 			lane.resumeAt = undefined;
 			return false;
 		}
-		if (ownGroups && !lane.keyAsked) {
+		if (!lane.keyAsked) {
 			lane.keyAsked = true;
-			this.#callbacks.onStreamReset?.();
+			if (ownGroups) this.#callbacks.onStreamReset?.();
+			else this.#callbacks.onNewGroupRequest?.();
 		}
 		return true;
 	}
@@ -867,6 +955,7 @@ export class MoqtScreenClient {
 		reader: ReadableStreamDefaultReader<Uint8Array>,
 	): Promise<void> {
 		const wt = this.#chat.webTransport; // the session this stream belongs to
+		const asks = this.#groupsOf(participant); // and its subscription
 		const group = header.groupId;
 		let buffered = firstChunk;
 		const seq: ScreenObjectSeq = {
@@ -887,6 +976,23 @@ export class MoqtScreenClient {
 			// aborted mid-stream or a bad chunk: whatever wasn't decoded yet is dropped
 			videoCount(`${this.#kind.hiSuffix}.recvReset.${resetCode(err)}`);
 			this.#chat.dataStreamFailed(this.#label(participant, variant), err);
+		} finally {
+			// The newest Group's stream is over, so the next Group is due -- unless
+			// the session or the subscriptions were replaced meanwhile. After a
+			// switch of variant the old one's end still counts: it may be the only
+			// sign that the new one's first Group was lost.
+			if (
+				group >= asks.keyed &&
+				this.#asks.get(participant) === asks &&
+				this.#chat.webTransport === wt
+			) {
+				clearTimeout(asks.timer);
+				asks.timer = setTimeout(() => {
+					// Any Group (0): the hub drops a request for one it already has, and
+					// this viewer may have lost exactly that one.
+					if (asks.keyed <= group) this.requestNewGroup(participant, 0n);
+				}, NEXT_GROUP_GRACE_MS);
+			}
 		}
 	}
 

@@ -64,6 +64,7 @@ import {
 	decodeGoaway,
 	decodeNamespaceSuffix,
 	decodeObjectDatagram,
+	decodeParams,
 	decodePublish,
 	decodeRequestError,
 	decodeSetup,
@@ -75,8 +76,10 @@ import {
 	encodeFillParameters,
 	encodeLocationFilter,
 	encodeNamespaceRequest,
+	encodeParams,
 	encodePublish,
 	encodeRequestError,
+	encodeRequestOk,
 	encodeSetup,
 	encodeSstsAlgorithms,
 	encodeSubscribe,
@@ -95,6 +98,7 @@ import {
 	type ObjectDatagram,
 	PARAM_FILL_PARAMETERS,
 	PARAM_LOCATION_FILTER,
+	PARAM_NEW_GROUP_REQUEST,
 	SETUP_OPTION_SSTS_ALGORITHMS,
 	SSTS_ALGORITHM_BACKPRESSURE,
 	SSTS_ALGORITHM_DEFAULT,
@@ -137,12 +141,15 @@ const REQUEST_ERROR_CODES = new Set(
 		.map(BigInt),
 );
 const MSG_TYPE_REQUEST_OK = 0x7n;
+const MSG_TYPE_REQUEST_UPDATE = 0x2n;
 const MSG_TYPE_PUBLISH_NAMESPACE = 0x6n;
 const MSG_TYPE_SUBSCRIBE_NAMESPACE = 0x50n;
 const MSG_TYPE_NAMESPACE = 0x8n;
 const MSG_TYPE_NAMESPACE_DONE = 0xen;
 const MSG_TYPE_GOAWAY = 0x10n;
 const STREAM_TYPE_FETCH_HEADER = 0x5n;
+// The Track Property that lets subscribers ask for a new Group (10.6).
+const PROPERTY_DYNAMIC_GROUPS = 0x30n;
 // SETUP (9.1): its Type doubles as the control stream's type (6.4.1).
 const MSG_TYPE_SETUP = 0x2f00n;
 
@@ -516,11 +523,17 @@ export interface JoiningFetch {
 
 type Reply = { type: bigint; body: Uint8Array };
 
+/** Writes one control message on a request stream. */
+type Send = (type: bigint, body: Uint8Array) => void;
+
 /** One request stream (6.4.2). */
 interface Request {
 	requestId: bigint;
 	/** The first answer, undefined if the stream ended without one. */
 	first: Promise<Reply | undefined>;
+	/** Sends a REQUEST_UPDATE (9.5), or nothing while the last one is not
+	 * answered: any MAX_REQUEST_UPDATES (9.1.7) allows one outstanding. */
+	update(parameters: MessageParam[]): void;
 	/** FIN our side: the request stays alive (6.4.2.2). */
 	close(): void;
 	/** Reset our side and stop reading: cancels the request (6.4.2.3). */
@@ -655,6 +668,50 @@ function subscribeOkLargest(body: Uint8Array): Location | undefined | null {
 		return null;
 	}
 }
+
+/** REQUEST_UPDATE (0x2; 9.5). Here and not in moqtWire.ts, which is at its
+ * Halstead file cap. */
+export interface RequestUpdateMessage {
+	/** The update's own Request ID, not the updated request's. */
+	requestId: bigint;
+	parameters: MessageParam[];
+}
+
+export function decodeRequestUpdate(body: Uint8Array): RequestUpdateMessage {
+	const rid = decodeVarint(body, 0);
+	const { params, len } = decodeParams(body, rid.len);
+	if (rid.len + len !== body.length)
+		throw new MoqtDecodeError("MALFORMED_MESSAGE: bytes after REQUEST_UPDATE");
+	return { requestId: rid.value, parameters: params };
+}
+
+export function encodeRequestUpdate(msg: RequestUpdateMessage): Uint8Array {
+	return concatBytes([
+		encodeVarint(msg.requestId),
+		encodeParams(msg.parameters),
+	]);
+}
+
+/** Whether a SUBSCRIBE_OK body's Track has DYNAMIC_GROUPS 1 (10.6). */
+const hasDynamicGroups = (body: Uint8Array): boolean =>
+	decodeSubscribeOk(body).trackProperties.some(
+		(p) => p.type === PROPERTY_DYNAMIC_GROUPS && p.num === 1n,
+	);
+
+/** A PUBLISH stream's later messages: each REQUEST_UPDATE is answered once
+ * (9.5 MUST), its NEW_GROUP_REQUEST (9.19.19) handed on. */
+const onPublishUpdate =
+	(onNewGroupRequest?: (group: bigint) => void) =>
+	({ type, body }: Reply, send: Send): void => {
+		if (type !== MSG_TYPE_REQUEST_UPDATE) return;
+		const { parameters } = decodeRequestUpdate(body);
+		send(
+			MSG_TYPE_REQUEST_OK,
+			encodeRequestOk({ parameters: [], trackProperties: [] }),
+		);
+		const ask = parameters.find((p) => p.type === PARAM_NEW_GROUP_REQUEST);
+		if (ask) onNewGroupRequest?.(ask.value as bigint);
+	};
 
 /** Hands every whole fetch Object in buffered to onObject (indicators are
  * skipped) and returns the undecoded rest; throws on a malformed one. */
@@ -1375,7 +1432,7 @@ export class MoqtChatClient {
 	async #request(
 		type: bigint,
 		build: (requestId: bigint) => Uint8Array,
-		onLater: (r: Reply) => void = () => {},
+		onLater: (r: Reply, send: Send) => void = () => {},
 	): Promise<Request | undefined> {
 		const wt = this.#wt;
 		if (!wt) return undefined;
@@ -1393,7 +1450,7 @@ export class MoqtChatClient {
 		requestId: bigint,
 		type: bigint,
 		build: (requestId: bigint) => Uint8Array,
-		onLater: (r: Reply) => void,
+		onLater: (r: Reply, send: Send) => void,
 	): Promise<Request> {
 		const stream = await wt.createBidirectionalStream();
 		const writer = stream.writable.getWriter();
@@ -1402,10 +1459,17 @@ export class MoqtChatClient {
 		const first = new Promise<Reply | undefined>(
 			(resolve) => (resolveFirst = resolve),
 		);
+		const send: Send = (t, body) =>
+			void writer.write(encodeControlFrame(t, body)).catch(() => {});
+		let updating = false;
 		void readControlFrames(
 			reader,
 			(r) => {
-				if (!resolveFirst) return onLater(r);
+				if (!resolveFirst) {
+					// Its REQUEST_OK or REQUEST_ERROR ends the wait.
+					if (r.type !== MSG_TYPE_REQUEST_UPDATE) updating = false;
+					return onLater(r, send);
+				}
 				resolveFirst(r);
 				resolveFirst = undefined;
 			},
@@ -1415,6 +1479,16 @@ export class MoqtChatClient {
 		return {
 			requestId,
 			first,
+			update: (parameters) => {
+				if (updating) return;
+				updating = true;
+				const updateId = this.#nextRequestId;
+				this.#nextRequestId += 2n;
+				send(
+					MSG_TYPE_REQUEST_UPDATE,
+					encodeRequestUpdate({ requestId: updateId, parameters }),
+				);
+			},
 			close: () => void writer.close().catch(() => {}),
 			cancel: () => {
 				void writer.abort().catch(() => {});
@@ -1426,20 +1500,28 @@ export class MoqtChatClient {
 	/** PUBLISHes a track under this room's fixed namespace (moqtVoiceClient
 	 * and moqtScreenClient PUBLISH "<id>/audio" / "<id>/screen" through it).
 	 * Resolves true once the hub answers REQUEST_OK, so a namespace announced
-	 * after it only ever names tracks a subscriber can already find. */
+	 * after it only ever names tracks a subscriber can already find.
+	 * `onNewGroupRequest`: the track has dynamic Groups (10.6), and a
+	 * subscriber asks for one newer than Group `group` - 1 (0: any). */
 	async publishTrack(
 		trackName: Uint8Array,
 		trackAlias: bigint,
+		onNewGroupRequest?: (group: bigint) => void,
 	): Promise<boolean> {
-		const req = await this.#request(MSG_TYPE_PUBLISH, (requestId) =>
-			encodePublish({
-				requestId,
-				trackNamespace: this.#roomNs,
-				trackName,
-				trackAlias,
-				parameters: [],
-				trackProperties: [],
-			}),
+		const req = await this.#request(
+			MSG_TYPE_PUBLISH,
+			(requestId) =>
+				encodePublish({
+					requestId,
+					trackNamespace: this.#roomNs,
+					trackName,
+					trackAlias,
+					parameters: [],
+					trackProperties: onNewGroupRequest
+						? [{ type: PROPERTY_DYNAMIC_GROUPS, num: 1n }]
+						: [],
+				}),
+			onPublishUpdate(onNewGroupRequest),
 		);
 		const reply = await req?.first;
 		if (reply?.type === MSG_TYPE_REQUEST_OK) return true;
@@ -1544,6 +1626,17 @@ export class MoqtChatClient {
 		// Else the fill stream's end ends the history (#readFetchStream).
 		if (!largest || !history) noHistory();
 		return true;
+	}
+
+	/** Asks the publisher of the subscription under `label` for a Group with
+	 * an ID of at least `group` (9.19.19; 0: any new one). Nothing goes out
+	 * for a track without dynamic Groups. */
+	async requestNewGroup(label: string, group: bigint): Promise<void> {
+		const req = await this.#subs.get(label);
+		const reply = await req?.first;
+		if (reply?.type !== MSG_TYPE_SUBSCRIBE_OK || !hasDynamicGroups(reply.body))
+			return;
+		req?.update([{ type: PARAM_NEW_GROUP_REQUEST, value: group }]);
 	}
 
 	/** The Request ID of the SUBSCRIBE under `label` (what a SWITCH_FROM

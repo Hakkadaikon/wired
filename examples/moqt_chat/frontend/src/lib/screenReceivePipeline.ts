@@ -49,6 +49,9 @@ export type ScreenReceivePipelineDeps = {
 	}) => unknown;
 	onFrame: (senderKey: string, frame: unknown) => void;
 	onDecodeError?: (err: unknown) => void;
+	/** The sender's picture is broken until its next keyframe: the decoder
+	 * failed, or a delta came without the frame before it. */
+	onNeedKeyframe?: (senderKey: string) => void;
 };
 
 export type ScreenReceivePipeline = {
@@ -62,10 +65,22 @@ export function createScreenReceivePipeline(
 ): ScreenReceivePipeline {
 	const decoders = new Map<string, Decoder>();
 	const states = new Map<string, SenderState>();
+	const lastSeq = new Map<string, number>();
 
 	const dropDecoder = (senderKey: string) => {
 		decoders.delete(senderKey);
 		states.set(senderKey, "WaitKey");
+		deps.onNeedKeyframe?.(senderKey);
+	};
+
+	// Whether frames are missing between the newest one and this delta. The
+	// seq is a u16; a step back is an older Group's late tail, not a gap.
+	const skipsFrames = (senderKey: string, frame: ScreenFrameInput) => {
+		if (frame.seq === undefined) return false;
+		const last = lastSeq.get(senderKey) ?? frame.seq;
+		const step = (frame.seq - last) & 0xffff;
+		if (frame.keyframe || step < 0x8000) lastSeq.set(senderKey, frame.seq);
+		return !frame.keyframe && step > 1 && step < 0x8000;
 	};
 
 	// One VideoDecoder per sender, reused across keyframes -- mirrors
@@ -97,7 +112,12 @@ export function createScreenReceivePipeline(
 	return {
 		handleFrame: (senderKey, frame) => {
 			const state = states.get(senderKey) ?? "WaitKey";
-			if (state === "WaitKey" && !frame.keyframe) return; // no decoder to configure yet
+			const gap = skipsFrames(senderKey, frame);
+			if (state === "WaitKey" && !frame.keyframe) {
+				deps.onNeedKeyframe?.(senderKey);
+				return; // no decoder to configure yet
+			}
+			if (gap) deps.onNeedKeyframe?.(senderKey);
 
 			const decoder = frame.keyframe
 				? configure(senderKey, frame)
@@ -122,6 +142,7 @@ export function createScreenReceivePipeline(
 			decoders.get(senderKey)?.close?.();
 			decoders.delete(senderKey);
 			states.delete(senderKey);
+			lastSeq.delete(senderKey);
 		},
 	};
 }

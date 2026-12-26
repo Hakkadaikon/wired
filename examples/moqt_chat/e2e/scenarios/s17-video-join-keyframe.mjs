@@ -73,6 +73,17 @@ export async function run({ pageUrl, serverUrl, server, arg, log }) {
 			(await framesFrom(user2, "user1")) - report.framesAfter2s;
 		if (report.framesLive < 20)
 			failures.push(`only ${report.framesLive} frames in the 4 s after that`);
+		// The hub may forward nothing of the Group user2 joined in, so the
+		// picture can stand still between the fill and the next Group. A value
+		// only: how long depends on where in a Group the join lands.
+		const drawn = await user2.page.evaluate(() =>
+			window.__wiredScreenTap
+				.filter((e) => e.senderId === "user1")
+				.map((e) => e.t),
+		);
+		report.longestGapMs = Math.max(
+			...drawn.slice(1).map((t, i) => t - drawn[i]),
+		);
 		// The decoded frames reach the tile's canvas, not just the decoder.
 		report.tilePainted = await user2.page.evaluate(() => {
 			const c = document.querySelector('[data-testid="screen-tile-user1"]');

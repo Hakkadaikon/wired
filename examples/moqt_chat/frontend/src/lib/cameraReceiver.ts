@@ -33,7 +33,7 @@ type DecodedFrame = {
 
 export type CameraReceiverDeps = Pick<
 	ScreenReceivePipelineDeps,
-	"VideoDecoderCtor" | "EncodedVideoChunkCtor"
+	"VideoDecoderCtor" | "EncodedVideoChunkCtor" | "onNeedKeyframe"
 > & {
 	draw: (senderId: string, frame: DecodedFrame) => void;
 	addTile: (senderId: string) => void;
@@ -85,6 +85,7 @@ export function createCameraReceiver(deps: CameraReceiverDeps): CameraReceiver {
 		EncodedVideoChunkCtor: deps.EncodedVideoChunkCtor,
 		onFrame,
 		onDecodeError: () => deps.onError(DECODE_FAILED),
+		onNeedKeyframe: deps.onNeedKeyframe,
 	});
 
 	const reassemble = (senderId: string, chunk: ScreenChunk) => {

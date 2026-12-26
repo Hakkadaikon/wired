@@ -58,6 +58,65 @@ function fakeDecoder(behavior: "ok" | "error" | "throw" = "ok") {
 	return { ctor, configureCalls, decodeCalls };
 }
 
+describe("onNeedKeyframe", () => {
+	function start(behavior: "ok" | "error" | "throw" = "ok") {
+		const need = vi.fn();
+		const pipeline = createScreenReceivePipeline({
+			VideoDecoderCtor: fakeDecoder(behavior).ctor as never,
+			EncodedVideoChunkCtor: FakeEncodedVideoChunk,
+			onFrame: vi.fn(),
+			onNeedKeyframe: need,
+		});
+		const push = (keyframe: boolean, seq?: number, who = PEER) =>
+			pipeline.handleFrame(who, { ...frame(keyframe), seq });
+		return { need, push };
+	}
+
+	it("names the sender of a delta no keyframe came before", () => {
+		const { need, push } = start();
+		push(false, 4);
+		expect(need.mock.calls).toEqual([[PEER]]);
+	});
+
+	it("fires when the decoder reports an error or throws", () => {
+		for (const behavior of ["error", "throw"] as const) {
+			const { need, push } = start(behavior);
+			push(true, 0);
+			expect(need.mock.calls).toEqual([[PEER]]);
+		}
+	});
+
+	it("fires on a delta that skips a frame, not on the ones around it", () => {
+		const { need, push } = start();
+		push(true, 5);
+		push(false, 6);
+		expect(need).not.toHaveBeenCalled();
+		push(false, 8);
+		expect(need).toHaveBeenCalledTimes(1);
+		push(false, 9);
+		push(true, 20); // a keyframe needs nothing before it
+		push(false, 21);
+		expect(need).toHaveBeenCalledTimes(1);
+	});
+
+	it("follows the u16 seq over its wrap and each sender on its own", () => {
+		const { need, push } = start();
+		push(true, 0xffff);
+		push(true, 40, PEER2);
+		push(false, 0);
+		push(false, 41, PEER2);
+		expect(need).not.toHaveBeenCalled();
+	});
+
+	it("an older Group's late tail is no gap", () => {
+		const { need, push } = start();
+		push(true, 10);
+		push(false, 8);
+		push(false, 11);
+		expect(need).not.toHaveBeenCalled();
+	});
+});
+
 describe("screenReceivePipeline", () => {
 	it("drops a delta frame arriving before any keyframe (WaitKey)", () => {
 		const decoder = fakeDecoder();

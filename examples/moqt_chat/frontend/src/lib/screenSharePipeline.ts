@@ -56,9 +56,16 @@ const DEFAULT_HEIGHT = 720;
 export const FRAME_RATE = 10;
 const CODEC = "vp8";
 const MAX_CHUNK_BYTES = 480;
-// A keyframe lets a late-joining/reassembling receiver resync; 2s is the
-// brief's cadence, not derived from anything finer-grained.
+// A keyframe lets a late-joining/reassembling receiver resync. Not longer:
+// the hub drops and switches at a Group's start, so on a slow or lossy link
+// longer Groups freeze the picture for longer.
 const KEYFRAME_INTERVAL_MS = 2000;
+// The requests of all viewers together get one keyframe per this time; an
+// earlier request waits for it.
+const VIEWER_KEYFRAME_MS = 1000;
+// A request (NEW_GROUP_REQUEST) takes about this long to help: with the
+// regular keyframe nearer than that, it is left to that one.
+const REQUEST_MS = 500;
 // Latest wins: once this many frames sit unencoded (encoder or send path
 // not keeping up), a new frame is dropped instead of queued -- a queued
 // backlog only adds delay the viewer can never get back.
@@ -197,8 +204,10 @@ export type ScreenSharePipeline = {
 	pushFrame: (frame: ScreenFrameLike) => boolean;
 	/** Makes the next pushed frame a keyframe regardless of the cadence --
 	 * for when the send stream was reopened and the receiver needs to
-	 * resync (moqtScreenClient.ts's onStreamReset). */
-	requestKeyframe: () => void;
+	 * resync (moqtScreenClient.ts's onStreamReset). `byViewer`: a viewer
+	 * asked (onNewGroupRequest), so not within VIEWER_KEYFRAME_MS of the
+	 * last keyframe. */
+	requestKeyframe: (byViewer?: boolean) => void;
 	/** The uplink does not carry `variant`: cuts its bitrate, as a rejected
 	 * send does (moqtScreenClient.ts's onUplinkFull). */
 	congested: (variant: ScreenVariant) => void;
@@ -332,6 +341,12 @@ export async function startScreenSharePipeline(
 	// Variants only: the Group the next encoded frame belongs to.
 	let currentGroup = 0n;
 	let lastKeyframeAt = -Infinity;
+	let viewerAsked = false; // since the last keyframe
+	const keyframeDue = (age: number) =>
+		age >= KEYFRAME_INTERVAL_MS ||
+		(viewerAsked &&
+			age >= VIEWER_KEYFRAME_MS &&
+			age < KEYFRAME_INTERVAL_MS - REQUEST_MS);
 	let loWasActive = false;
 	// The lanes fed this frame: hi always, lo while loActive() holds.
 	const activeLanes = (): Lane[] => {
@@ -396,9 +411,10 @@ export async function startScreenSharePipeline(
 			track?.stop();
 			for (const lane of lanes) lane.encoder.close();
 		},
-		requestKeyframe: () => {
-			videoCount(`${trackName}.keyframeRequested`);
-			lastKeyframeAt = -Infinity;
+		requestKeyframe: (byViewer = false) => {
+			videoCount(`${trackName}.keyframe${byViewer ? "Asked" : "Requested"}`);
+			if (byViewer) viewerAsked = true;
+			else lastKeyframeAt = -Infinity;
 		},
 		congested: (variant) => {
 			const lane = lanes.find((l) => l.variant === variant);
@@ -416,9 +432,10 @@ export async function startScreenSharePipeline(
 				return true;
 			}
 			followFrameSize(frame);
-			const forceKeyframe = now - lastKeyframeAt >= KEYFRAME_INTERVAL_MS;
+			const forceKeyframe = keyframeDue(now - lastKeyframeAt);
 			if (forceKeyframe) {
 				lastKeyframeAt = now;
+				viewerAsked = false;
 				videoCount(`${trackName}.keyframe`);
 			}
 			// One keyframe decision for every variant, and with variants one new

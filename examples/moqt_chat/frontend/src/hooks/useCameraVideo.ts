@@ -147,6 +147,7 @@ function createCameraSession(
 			addTile: (id) => store().addCameraTile(id),
 			removeTile: (id) => store().removeCameraTile(id),
 			onError: (msg) => console.warn(msg),
+			onNeedKeyframe: (id) => client.requestNewGroup(id),
 			now: () => performance.now(),
 		});
 		const client = new MoqtScreenClient(
@@ -154,6 +155,7 @@ function createCameraSession(
 			{
 				onStreamReset: () => source.requestKeyframe(),
 				onUplinkFull: (variant) => source.congested(variant),
+				onNewGroupRequest: () => source.requestKeyframe(true),
 				onScreenChunk: (id, chunk) => receive.onChunk(id, chunk),
 			},
 			CAMERA_TRACK,

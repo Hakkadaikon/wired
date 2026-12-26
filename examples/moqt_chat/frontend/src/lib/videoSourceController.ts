@@ -52,7 +52,7 @@ export type BackgroundProcessor = {
 export type PipelineLike = {
 	/** True: dropped, the encoder or send path is backed up. */
 	pushFrame: (frame: FrameLike) => boolean;
-	requestKeyframe: () => void;
+	requestKeyframe: (byViewer?: boolean) => void;
 	congested: (variant: ScreenVariant) => void;
 	stop: () => void;
 };
@@ -88,8 +88,9 @@ export type VideoSourceController = {
 	pickFile: (url: string) => void;
 	setBackground: (mode: BackgroundMode) => void;
 	leave: () => void;
-	/** The send stream was reopened: the next frame must be a keyframe. */
-	requestKeyframe: () => void;
+	/** The send stream was reopened, or a viewer asked (`byViewer`): the
+	 * running pipeline's requestKeyframe. */
+	requestKeyframe: (byViewer?: boolean) => void;
 	/** The uplink does not carry the video: the encoder's bitrate goes down. */
 	congested: (variant: ScreenVariant) => void;
 };
@@ -378,7 +379,7 @@ export function createVideoSourceController(
 		pickFile: (url) => dispatch({ kind: "selectFile", url }),
 		setBackground: (mode) => dispatch({ kind: "setBackground", mode }),
 		leave: () => dispatch({ kind: "leave" }),
-		requestKeyframe: () => pipeline?.requestKeyframe(),
+		requestKeyframe: (byViewer) => pipeline?.requestKeyframe(byViewer),
 		congested: (variant) => pipeline?.congested(variant),
 	};
 }

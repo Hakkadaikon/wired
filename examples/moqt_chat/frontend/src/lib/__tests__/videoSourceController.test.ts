@@ -592,6 +592,8 @@ describe("videoSourceController", () => {
 		t.pipeline.requestKeyframe.mockClear();
 		t.ctl.requestKeyframe();
 		expect(t.pipeline.requestKeyframe).toHaveBeenCalledTimes(1);
+		t.ctl.requestKeyframe(true); // a viewer's request stays one
+		expect(t.pipeline.requestKeyframe).toHaveBeenLastCalledWith(true);
 	});
 
 	it("a full uplink reaches the running pipeline", async () => {

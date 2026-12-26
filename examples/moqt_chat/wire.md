@@ -205,6 +205,16 @@ FILL_PARAMETERS(0x23、9.19.15)は、Length を持たない Parameter の数と 
 
 画面共有とカメラは、キーフレームごとに新しい Group を始める。途中参加した購読者は最新の Group をキーフレームから受け取るので、最初のフレームをすぐにデコードできる。
 
+キーフレームは 2 秒ごとに送る(`screenSharePipeline.ts` の `KEYFRAME_INTERVAL_MS`)。それより早くキーフレームが必要になった購読者は、新しい Group を頼む(9.19.19)。
+
+- 送る側は、画面共有とカメラの Track を Track Property の DYNAMIC_GROUPS(0x30)= 1 を付けて PUBLISH する(10.6)。この Property がない Track には頼まない。
+- 購読する側は、SUBSCRIBE のストリームで REQUEST_UPDATE(9.5)を送り、NEW_GROUP_REQUEST(0x32)を付ける。値は、受け取った最新の Group の ID + 1 である。最新の Group のストリームが終わっても次のキーフレームが届かないときは、値を 0(どの Group でもよい)にする。
+- ハブは、その値を REQUEST_UPDATE で送る側の PUBLISH のストリームに送る。送る側は REQUEST_UPDATE ごとに REQUEST_OK を 1 つ返す。もう始めた Group を頼まれたときは、REQUEST_OK だけを返す。
+- 購読する側が頼むのは、デコードに失敗したとき、フレームが抜けたとき、最新の Group のストリームが終わって 500 ms たっても次のキーフレームが届かないときである。
+- 画質が Auto(6.2 節)の購読者は、共有の途中で参加すると、両方の別版の履歴を受け取り終えたときにも頼む。ハブは、履歴と同じ Group の続きを転送しないか、もう一方の別版の続きだけを転送することがある。そのままでは、次の Group が届くまで画面が止まる。
+- 購読する側が頼む回数は、手動の画質の切り替え(6.2 節)を除いて、相手 1 人につき 2 秒に 1 回までである。頼んだ Group が届かないときは、2 秒ごとのキーフレームを待つ。
+- 送る側がこの頼みに応じるのは、全員の分を合わせて 1 秒に 1 回までである。次の 2 秒ごとのキーフレームまで 500 ms 以下のときは応じず、そのキーフレームに任せる。
+
 ### 4.1 fill の枠が足りないとき
 
 ハブの fill の表は 41 スロット(`WIRED_MOQTRUN_MAX_FETCHES`)と待ちの 41 スロットである(SDK の既定は 8 と 8。moqt_chat のサーバーは `-DWIRED_PROFILE_MOQT_ROOM` でビルドする)。4 人のルームに途中参加すると、ほかの 3 人 × 9 Track で最大 27 の fill を同時に頼む。両方が埋まると、ハブは履歴付きの SUBSCRIBE 全体を REQUEST_ERROR INTERNAL_ERROR で拒否する。受け付けた fill には fill のストリームを開く必要があるので(3.4.1)、ハブは返答の前に判断する。
@@ -364,7 +374,7 @@ presence と kind 1311 には、署名した人の参加者 ID を `["wired-part
 | 選択 | 購読 | 切り替え |
 |---|---|---|
 | Auto(既定) | 両方の別版を 1 つの switching set で購読する。ハブが Group ごとにどちらかを転送する | ハブがネゴシエーションしたアルゴリズムで選ぶ |
-| High / Low | 1 つの別版だけを購読する | SWITCH_FROM {Soft, Publish Done} 付きの SUBSCRIBE 1 つ |
+| High / Low | 1 つの別版だけを購読する | SWITCH_FROM {Soft, Publish Done} と NEW_GROUP_REQUEST(値 0)付きの SUBSCRIBE 1 つ |
 | Auto との間 | — | 購読を取り消して購読し直す |
 
 Auto の switching set の値は次のとおりである。

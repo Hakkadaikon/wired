@@ -61,6 +61,7 @@ vi.mock("@/lib/moqtScreenClient", async (orig) => ({
 			handleIncomingStream: vi.fn(),
 			subscribeToScreenTrack: vi.fn(async () => {}),
 			forgetParticipant: vi.fn(),
+			requestNewGroup: vi.fn(),
 			sendVideoChunk: vi.fn(),
 			publishScreenTrack: vi.fn(async () => {}),
 			close: vi.fn(),
@@ -312,6 +313,10 @@ describe("useCameraVideo", () => {
 		expect(source().requestKeyframe).toHaveBeenCalledTimes(1);
 		cb.onUplinkFull("hi");
 		expect(source().congested).toHaveBeenCalledWith("hi");
+		cb.onNewGroupRequest();
+		expect(source().requestKeyframe).toHaveBeenLastCalledWith(true);
+		receiverDeps().onNeedKeyframe?.("peer");
+		expect(client().requestNewGroup).toHaveBeenCalledWith("peer");
 	});
 
 	it("the session forwards streams, subscriptions, forgets, ticks and leave", async () => {

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	BITRATE_HOLD_MS,
 	bitrateCongested,
@@ -15,6 +15,9 @@ import {
 	SCREEN_ALIAS_OFFSET,
 	SCREEN_CREATE_BACKOFF_MS,
 	SCREEN_WRITE_TIMEOUT_MS,
+	type ScreenQuality,
+	type ScreenVariant,
+	screenVariantAlias,
 } from "../moqtScreenClient";
 import {
 	decodeScreenObjectMessage,
@@ -98,6 +101,7 @@ function fakeChatClient(
 		publishTrack: vi.fn(async () => true),
 		subscribeTrack: vi.fn(async () => true),
 		publishNamespace: vi.fn(async () => ({ cancel: vi.fn() })),
+		isSubscribed: () => false,
 		dataStreamEnded: vi.fn(),
 		dataStreamFailed: vi.fn(),
 	} as unknown as MoqtChatClient;
@@ -312,11 +316,13 @@ describe("MoqtScreenClient.sendVideoChunk stream-creation backoff", () => {
 			Promise.reject(new Error("NetworkError: Failed to create send stream.")),
 		);
 		const onStreamReset = vi.fn();
+		const onNewGroupRequest = vi.fn();
 		const client = new MoqtScreenClient(fakeChatClient(wt), {
 			onScreenChunk: vi.fn(),
 			onStreamReset,
+			onNewGroupRequest,
 		});
-		return { wt, client, onStreamReset };
+		return { wt, client, onStreamReset, onNewGroupRequest };
 	}
 
 	it("N keyframes over T ms try at most ceil(T / backoff) + 1 streams and never reset", async () => {
@@ -414,7 +420,7 @@ describe("MoqtScreenClient.sendVideoChunk stream-creation backoff", () => {
 
 	it("with caller Groups: drops the failed Group's rest and opens the next Group after the backoff", async () => {
 		vi.useFakeTimers();
-		const { wt, client, onStreamReset } = blockedClient();
+		const { wt, client, onStreamReset, onNewGroupRequest } = blockedClient();
 		await client.publishScreenTrack();
 		expect(await rejects(client.sendVideoChunk(key(0), { group: 5n }))).toBe(
 			true,
@@ -422,11 +428,14 @@ describe("MoqtScreenClient.sendVideoChunk stream-creation backoff", () => {
 		wt.createUnidirectionalStream.mockImplementation(async () => ({
 			getWriter: () => wt.writer,
 		}));
+		expect(onNewGroupRequest).not.toHaveBeenCalled(); // not within the backoff
 		await vi.advanceTimersByTimeAsync(SCREEN_CREATE_BACKOFF_MS);
-		expect(
-			await rejects(client.sendVideoChunk(chunkAt(1), { group: 5n })),
-		).toBe(true);
-		// The caller picks its Groups: no keyframe request from here.
+		for (const seq of [1, 2])
+			expect(
+				await rejects(client.sendVideoChunk(chunkAt(seq), { group: 5n })),
+			).toBe(true);
+		// The next Group may be 2 s away: one rate-limited request per episode.
+		expect(onNewGroupRequest).toHaveBeenCalledTimes(1);
 		expect(onStreamReset).not.toHaveBeenCalled();
 		expect(wt.createUnidirectionalStream).toHaveBeenCalledTimes(1);
 		await client.sendVideoChunk(key(2), { group: 6n });
@@ -465,6 +474,27 @@ describe("MoqtScreenClient publish gate", () => {
 		await client.publishScreenTrack();
 		await client.sendVideoChunk({ ...chunkAt(1), keyframe: true });
 		expect(wt.createUnidirectionalStream).toHaveBeenCalledTimes(1);
+	});
+
+	it("hands on a viewer's request past the current Group, on either variant, and no other", async () => {
+		const onNewGroupRequest = vi.fn();
+		const chat = Object.assign(fakeChatClient(fakeWebTransport()), {
+			trackSwitching: true,
+		});
+		const client = new MoqtScreenClient(chat, {
+			onScreenChunk: vi.fn(),
+			onNewGroupRequest,
+		});
+		await client.publishScreenTrack();
+		const [hi, lo] = vi.mocked(chat.publishTrack).mock.calls.map((c) => c[2]);
+		client.allocateGroup();
+		client.allocateGroup(); // the current Group is 1
+		hi?.(1n);
+		lo?.(1n);
+		expect(onNewGroupRequest).not.toHaveBeenCalled();
+		hi?.(2n);
+		lo?.(0n);
+		expect(onNewGroupRequest).toHaveBeenCalledTimes(2);
 	});
 
 	it("a refused hi PUBLISH rejects publishScreenTrack and announces nothing", async () => {
@@ -765,6 +795,88 @@ describe("MoqtScreenClient Groups and discovery", () => {
 			["user2", 1],
 			["user2", 2],
 		]);
+	});
+});
+
+describe("MoqtScreenClient joining in the middle of a Group", () => {
+	beforeEach(() => vi.useFakeTimers());
+	afterEach(() => vi.useRealTimers());
+
+	// user2's share, watched at `quality`; its histories hold Group 4's
+	// keyframe, or nothing without `shared`.
+	async function join(quality: ScreenQuality, shared = true) {
+		const subscribeTrack = vi.fn<MoqtChatClient["subscribeTrack"]>(
+			async () => true,
+		);
+		const requestNewGroup = vi.fn();
+		const chat = {
+			...fakeChatClient(fakeWebTransport()),
+			trackSwitching: true,
+			sstsAlgorithm: 0xff01n,
+			isSubscribed: () => true,
+			unsubscribe: vi.fn(),
+			subscribeTrack,
+			requestNewGroup,
+		} as unknown as MoqtChatClient;
+		const onScreenChunk = vi.fn();
+		const client = new MoqtScreenClient(chat, { onScreenChunk });
+		await client.setScreenQuality("user2", quality);
+		if (quality === "auto") await client.subscribeToScreenTrack("user2");
+		const payload = encodeScreenObjectMessage({
+			...chunkAt(0),
+			keyframe: true,
+		});
+		for (const [, , history] of subscribeTrack.mock.calls) {
+			if (shared) history?.onObject({ group: 4n, object: 0n, payload });
+			history?.onDone?.();
+		}
+		/** A Group stream of one Object that stays open. */
+		const live = (
+			variant: ScreenVariant,
+			groupId: bigint,
+			seq: number,
+			keyframe = false,
+		) => {
+			const body = encodeScreenObjectMessage({ ...chunkAt(seq), keyframe });
+			client.handleIncomingStream(
+				{
+					trackAlias: screenVariantAlias("user2", variant),
+					groupId,
+					flags: { properties: false },
+				} as never,
+				concatBytes([
+					encodeVarint(0n),
+					encodeVarint(BigInt(body.length)),
+					body,
+				]),
+				{ read: () => new Promise(() => {}) } as never,
+			);
+		};
+		return { live, requestNewGroup, onScreenChunk };
+	}
+
+	it.each([
+		["nothing", false],
+		["only the other variant's deltas", true],
+	])("Auto: both histories, then %s: asks for one Group", async (_, other) => {
+		const { live, requestNewGroup, onScreenChunk } = await join("auto");
+		if (other) live("lo", 4n, 1);
+		expect(onScreenChunk).toHaveBeenCalledTimes(1);
+		await vi.advanceTimersByTimeAsync(0);
+		live("hi", 5n, 2, true);
+		await vi.advanceTimersByTimeAsync(9000);
+		expect(requestNewGroup.mock.calls).toEqual([["user2/screen", 5n]]);
+		expect(onScreenChunk).toHaveBeenCalledTimes(2);
+	});
+
+	it("a pinned variant whose Group goes on, or Auto with nothing shared yet, asks for none", async () => {
+		const low = await join("low");
+		low.live("lo", 4n, 1);
+		const idle = await join("auto", false);
+		await vi.advanceTimersByTimeAsync(9000);
+		expect(low.onScreenChunk).toHaveBeenCalledTimes(2);
+		expect(low.requestNewGroup).not.toHaveBeenCalled();
+		expect(idle.requestNewGroup).not.toHaveBeenCalled();
 	});
 });
 

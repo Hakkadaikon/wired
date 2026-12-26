@@ -53,6 +53,7 @@ function setup() {
 		addTile: vi.fn(),
 		removeTile: vi.fn(),
 		onError: vi.fn(),
+		onNeedKeyframe: vi.fn(),
 		now: vi.fn(() => 0),
 	};
 	return { deps, rx: createCameraReceiver(deps) };
@@ -67,6 +68,12 @@ afterEach(() => {
 });
 
 describe("cameraReceiver", () => {
+	it("a delta it cannot decode asks for its sender's keyframe", () => {
+		const { deps, rx } = setup();
+		rx.onChunk("user1", { ...key(3), keyframe: false });
+		expect(deps.onNeedKeyframe.mock.calls).toEqual([["user1"]]);
+	});
+
 	it("a decoded frame shows the tile, draws it, taps it and is closed", async () => {
 		const tap: unknown[] = [];
 		(globalThis as { __wiredCameraTap?: unknown[] }).__wiredCameraTap = tap;

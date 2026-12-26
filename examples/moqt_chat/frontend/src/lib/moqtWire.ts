@@ -411,6 +411,7 @@ export interface MessageParam {
 export const PARAM_LARGEST_OBJECT = 0x09n;
 export const PARAM_LOCATION_FILTER = 0x21n;
 export const PARAM_FILL_PARAMETERS = 0x23n;
+export const PARAM_NEW_GROUP_REQUEST = 0x32n;
 const PARAM_PAUSED = 0x11n;
 const PARAM_TRACK_NAMESPACE_PREFIX = 0x34n;
 const PARAM_UINT8 = new Set([PARAM_PAUSED, 0x20n, 0x22n, 0x35n]);

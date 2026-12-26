@@ -16,6 +16,7 @@ import { retryMessage } from "@/lib/roomUi";
 import { createQualityWindow, qualityLevel } from "@/lib/voiceQuality";
 import { useMoqtChatStore } from "@/stores/moqtChatStore";
 import { useNotificationsStore } from "@/stores/notificationsStore";
+import { noteScreenTileVariant } from "../screenSession";
 import {
 	addNostrMessage,
 	applyVoiceTapEvent,
@@ -33,7 +34,6 @@ import {
 	micTracksFrom,
 	moqtChatCallbacks,
 	noteCloseReason,
-	noteScreenTileVariant,
 	OWN_SCREEN_KEY,
 	openMoqNostr,
 	type ReconnectRefs,
