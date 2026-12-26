@@ -38,31 +38,31 @@ covered by any number here: Safari, macOS, phones, real access networks.
 
 - [ ] 1 Event loop without fixed waits — (adopt, T1). The loop has no sleep, but its poll always waits up to 25 ms, whatever timer is due.
 - [ ] 2 Send window against bandwidth x delay — (measure, T14). 128 KiB per stream.
-- [ ] 3 No wait for the old stream's close at a Group switch — (media: already done; late FIN: T4).
-- [ ] 4 Voice as DATAGRAM — (already done). 20 ms = 1 Object = 1 DATAGRAM, stream fallback kept.
+- [x] 3 No wait for the old stream's close at a Group switch — adopted (SDK): video never waited for the old stream's close; a late FIN now leaves at once instead of after the last ACK. See "Late FIN".
+- [x] 4 Voice as DATAGRAM — already done: 20 ms = 1 Object = 1 DATAGRAM (`moqtVoiceClient.ts`), relayed without state (`moqtrun_dg.c`), stream fallback kept (scenario s23).
 - [x] 5 Fixed receive buffers and start waits — adopted: the voice buffer and the playhead give back delay they no longer need. See "Voice delay".
 - [ ] 6 Parallel reads of uni streams — (already done; a header split across chunks loses the stream in the app: T14).
-- [ ] 7 Refill of flow-control and stream credit — (already done).
-- [ ] 8 Small writes joined — (server: already done; browser video: T6).
+- [x] 7 Refill of flow-control and stream credit — already done, one fault fixed: stream and connection credit and MAX_STREAMS are raised as data is consumed (`srvrun_grant.c`, `srvrun_reannounce.c`). A stream reset before its first byte, or whose header arrived in pieces, kept its credit; fixed in 9108bfa6c. See "Stream credit".
+- [~] 8 Small writes joined — server already done, late FIN adopted (point 3); browser video still goes out in 480-byte writes: T6.
 - [ ] 9 Priorities — (adopt, T3 and T8). The hub orders by priority; the app never sends one.
 - [ ] 10 Old data is not sent — (adopt, T3 and T13). Queued DATAGRAMs have no age limit.
-- [ ] 11 First frame in one round trip — (already done). SUBSCRIBE carries the fill request.
-- [ ] 12 Keyframes on demand — (adopt, T10). Hub ready, app never asks; fixed 2 s interval.
+- [x] 11 First frame in one round trip — already done: SUBSCRIBE carries the request for the current Group, so history and live start in one round trip without waiting for SUBSCRIBE_OK. First picture 89-114 ms after the join in s17.
+- [~] 12 Keyframes on demand — a longer keyframe interval: not adopted, see "Keyframe interval". Asking for one only when it is needed: being measured (T10).
 - [ ] 13 Low-latency encoder and decoder settings — (adopt, T7).
 - [x] 14 Jitter buffer follows the measured jitter — adopted: the buffer already grew with the jitter; now it also shrinks again. See "Voice delay".
 - [ ] 15 Congestion control chosen by measurement — (measure, T9).
-- [ ] 16 Bitrate adaptation — (adopt, T2 and T13).
-- [ ] 17 Fast connection setup — (adopt, T11). TCP_NODELAY already set.
-- [ ] 18 DATAGRAM loss and capacity — (capacity already done; T3, T12).
+- [~] 16 Bitrate adaptation — hub side adopted: a viewer whose link is too slow is moved to the low variant and back. See "Track switching". Sender side: T13.
+- [x] 17 Fast connection setup — adopted: the TCP path starts 750 ms after WebTransport and may win after 1250 ms; `TCP_NODELAY` was already set. 0-RTT for rejoin: not adopted, the first flight changes state (PUBLISH, room join) and the server hands out no ticket key. See "Connection setup".
+- [~] 18 DATAGRAM loss and capacity — second copy of voice: adopted, see "Voice loss"; order by Object ID and capacity already done. Age limit for queued DATAGRAMs: T3.
 - [ ] 19 Copies and allocation — (measure, T14). No allocation at run time.
 - [ ] 20 Send as long as possible — (already done except the wake-up of T1).
-- [ ] 21 Batched UDP I/O — (GSO and recvmmsg already done; receive buffer size: T14).
-- [ ] 22 Interactive video without A/V sync — (already done). Frames are drawn as they are decoded.
-- [ ] 23 Generated speech sent as a burst — (out of scope). The app has none.
-- [ ] 24 Smooth drawing — (out of scope). There is no playout queue to smooth.
+- [x] 21 Batched UDP I/O — GSO and recvmmsg already done; UDP receive buffer raised to 512 KiB: adopted, see "SDK micro-measurements". UDP_GRO: not adopted, clients rarely send runs of equal packets.
+- [x] 22 Interactive video without A/V sync — already done: a frame is decoded and drawn as it arrives, there is no A/V sync.
+- [x] 23 Generated speech sent as a burst — out of scope: the app has only live microphones.
+- [x] 24 Smooth drawing — out of scope: no playout clock; 5-30 fps on a 60 Hz display, drawn at once.
 - [ ] 25 Multipath QUIC — (adopt, T15). RFC 10069, implemented in the SDK from the RFC text with its own requirement ledger. Browsers do not offer it, so the chat app gains nothing by itself.
-- [ ] 26 QPACK Huffman and table lookup — (measure, T14). Decoding goes bit by bit.
-- [ ] 27 Embedded hardware encoders — (out of scope).
+- [x] 26 QPACK Huffman and table lookup — adopted (SDK): a Huffman code's length is found in one look. No whole-buffer copies per capsule were found. See "SDK micro-measurements".
+- [x] 27 Embedded hardware encoders — out of scope: no embedded client.
 - [ ] 28 Cut-through relay and transport limits — (relay already done; limits: T14).
 
 ## Measurements
@@ -89,8 +89,6 @@ Two runs of the same build differ by up to about 20% in the camera's p50
 and more in p95, so a change counts only when both seeds move the same way
 by more than that. The low variant was drawn once in all 16 runs.
 
-Later results are filled in per task.
-
 ### Voice delay (points 5 and 14)
 
 Receive delay of voice in ms: jitter-buffer drain p50 plus the playhead lag of
@@ -111,3 +109,94 @@ CI runner, one after the other; compare within a pair only.
   them (20 ms); a pause of the page shorter than about 83 ms is never learned
   and costs at most one gap each time; a second page of the same person that
   takes over within the first 5 s of a session can be silent for up to 5.1 s.
+
+### Late FIN (points 3 and 8)
+
+In process, round trip 50 ms: a FIN without data leaves after 1 ms instead of
+50 ms, and the stream slot is free after 51 ms instead of 100 ms. Calls with
+5 % loss, voice with and without delay, a join and a 1 MB attachment show no
+regression in the browser. Commit 43177b7fc.
+
+### Stream credit (point 7)
+
+Scenario `s34-voice-uplink-cap` (300 kbps uplink): before, the sender's rate
+fell from 43 to about 1 packet per second for good in 4 of 12 runs. With the
+fix, none of the 7 runs that finished had a second without voice. With a
+555 kbps uplink the longest camera freeze is 1.6-1.8 s in 3 runs; before, it
+reached 8 to 45 s in some runs. Commit 9108bfa6c.
+
+### Track switching (point 16)
+
+Scenario `s32-video-latency`, base and new build on the same runner, seeds 1,
+2, 3. Frames drawn (screen: both variants).
+
+| Profile | Camera before | Camera after | Screen before | Screen after |
+| --- | --- | --- | --- | --- |
+| down400 | 600, 567, 656 | 783, 723, 749 | 366, 386, 282 | 436, 466, 459 |
+| down600 | 1083, 1053, 1060 | 1108, 1114, 1120 | 519, 551, 510 | 567, 572, 590 |
+| loss2-jitter40 | 706, 753, 758 | 901, 792, 884 | 470, 430, 422 | 566, 559, 571 |
+
+Clean links stay on the high variant. The price: much of the screen is shown
+640 px wide on slow links. On down600 the longest camera freeze grew (0.44,
+0.34, 0.58 to 0.98, 0.62, 2.44 s); the cause was the congestion window, fixed
+before this landed, see "Congestion window" below. Commit 5e7a17e21.
+
+### Voice loss (point 18)
+
+Every voice DATAGRAM also carries the frame before it. Concealed frames in %:
+
+| Loss | Before | After |
+| --- | --- | --- |
+| 1 % | 2.24 | 0.05 |
+| 2 % | 4.17 | 0.16 |
+| 5 % | 9.71 | 1.00 |
+| 5 %, RTT 50 ms, beside video | 10.7, 9.6 | 0.8, 1.1 |
+
+The price: about 24 kbps of uplink per talker, and at 400 kbps downlink fewer
+camera frames (771, 770, 717 to 720, 665, 716). Commit 23f32c2fb.
+
+### Connection setup (point 17)
+
+Scenario `s41-join-transport`, 30 joins per setting.
+
+| Link | Join p50 before | after |
+| --- | --- | --- |
+| UDP blocked | 2169 ms | 1330 ms |
+| clean | 96 ms | 94 ms |
+
+With 150 ms each way and 5-10 % loss, 71 of 80 joins still get WebTransport
+(77 before). The TCP path in this scenario has the delay but no loss. Commit
+b18d2048b.
+
+### Keyframe interval (point 12), not adopted
+
+5 s (camera) and 10 s (screen) instead of 2 s, with requests on demand; seeds
+1, 2, 3.
+
+| Value | 2 s | longer |
+| --- | --- | --- |
+| down400, longest camera freeze, s | 0.99, 0.90, 0.88 | 1.93, 2.36, 2.57 |
+| down600, camera p95, ms | 520, 460, 570 | 1205, 1943, 1273 |
+| rtt50-loss5, longest screen freeze, s | 0.93, 0.60, 0.58 | 6.69, 6.96, 0.65 |
+| down400, uplink, kbps | 763, 761, 779 | 762, 769, 768 |
+
+The encoder spends the saved bits, so the uplink does not get lighter, and a
+Group start is where the hub drops and switches.
+
+### Congestion window while the sender has little to send
+
+Found while measuring point 16: the CUBIC clock kept running while the app
+sent less than the window allows, and the window then jumped. With the clock
+stopped and the target limited to 1.5 times the window (RFC 9438), down600
+over 5 seeds: longest camera freeze 1.99, 2.73, 1.23, 1.14, 1.84 s to 0.41,
+0.40, 0.38, 0.45, 0.39 s; packets lost 304, 293, 291, 240, 157 to 52, 64, 42,
+64, 89. Bulk transfer over 10 Mbps is unchanged (9.5 Mbps). Commits 9330a7970,
+e47757d9c, 739a4e181 to b7bfac97b.
+
+### SDK micro-measurements (points 21 and 26)
+
+- UDP receive buffer, 8 connections with 5,000 requests each, 15 runs per
+  build: 311 dropped datagrams in 10 runs before, 0 after. A longer queue is
+  also a longer wait while the server is overloaded. Commit 3da279ce7.
+- Huffman decoding of the header strings of one WebTransport CONNECT: 3281 ns
+  to 1034 ns. Commit bf9c1d025.
