@@ -182,14 +182,6 @@ function expectedSeq(state: SenderState): number {
 	return state.hasPlayed ? nextSeq(state.lastSeq) : oldest(state.buf);
 }
 
-// How many frames past a gap show that it is a loss. One is not enough on a
-// link without recent losses: two frames that swapped places look the same, and
-// a trimmed buffer often holds only the one that came first.
-function gapDepth(state: SenderState): number {
-	const lossy = performance.now() < state.lossUntil;
-	return lossy ? state.target : Math.max(state.target, 2);
-}
-
 // One steady-state emission attempt (primed): play the expected seq if
 // buffered, else wait/report-lost per the shared GAP_WAIT_TICKS budget.
 function steadyStep(state: SenderState): Pull {
@@ -200,8 +192,10 @@ function steadyStep(state: SenderState): Pull {
 		advanceCursor(state, expected);
 		return { type: "frame", seq: expected };
 	}
-	const waited = state.waitTicks >= GAP_WAIT_TICKS;
-	if (state.buf.length >= gapDepth(state) || waited) {
+	// At target 1, common once trimmed, a frame overtaken by the next one is
+	// concealed (20 ms). Waiting for a second frame past the gap would avoid that,
+	// but turns an ordinary single loss into short gaps in the sound.
+	if (state.buf.length >= state.target || state.waitTicks >= GAP_WAIT_TICKS) {
 		advanceCursor(state, expected);
 		return { type: "lost", seq: expected };
 	}
@@ -282,7 +276,8 @@ export class JitterBufferManager {
 
 	// Takes a frame far behind playback. It is neither late nor jitter: it says
 	// nothing until RESTART_RUN of them follow each other, and then the sender's
-	// state starts over with them.
+	// state starts over with them. A stream backlog of more than 2 s can look the
+	// same; that heals within about 0.5 s.
 	private takesFarBehind(
 		senderId: string,
 		state: SenderState,

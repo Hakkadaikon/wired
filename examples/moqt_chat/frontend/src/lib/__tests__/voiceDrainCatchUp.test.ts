@@ -200,7 +200,8 @@ const lossy = (seed: number) => {
 // A pause of 200 ms in every 1.5 s of speech.
 const speech = (seq: number) => (seq % 75 < 10 ? 0 : 0.5);
 
-describe("voice standing delay", () => {
+// Each test simulates minutes of a call, some of them many times.
+describe("voice standing delay", { timeout: 30_000 }, () => {
 	it("falls back to the low depth within 20 s of one 80 ms stall", () => {
 		const before = simulate({ seconds: 40, delay: oneStall, trim: false });
 		const after = simulate({ seconds: 40, delay: oneStall });
@@ -244,15 +245,27 @@ describe("voice standing delay", () => {
 		}
 	});
 
-	it("conceals nothing when frames only swap places", () => {
-		for (const seed of [1, 2, 3, 4, 5]) {
-			const r = mulberry(seed);
-			// 1 % of the frames arrive just after the next one.
-			const delay = (seq: number) => oneStall(seq) + (r() < 0.01 ? 23 : 0);
-			const after = simulate({ seconds: 120, delay });
-			expect(after.skipped()).toBeGreaterThan(0);
-			expect(after.plc).toBe(0);
+	it("turns one lost frame every 15 s into few, short gaps after a trim", () => {
+		let gaps = 0;
+		for (const from of [20, 22, 24, 26, 28, 30, 32, 34]) {
+			const delay = (seq: number) => {
+				const since = seq * 20 - from * 1000;
+				return since >= 0 && since % 15_000 === 0 ? null : oneStall(seq);
+			};
+			const before = simulate({ seconds: 180, delay, trim: false });
+			const after = simulate({ seconds: 180, delay });
+			expect(after.skips[0].t).toBeLessThan(from * 1000);
+			expect(after.plc).toBe(before.plc);
+			expect(before.underruns(6)).toBe(0);
+			gaps += after.underruns(6);
+			const silences = after.sounds
+				.slice(1)
+				.map((s, i) => s.start - after.sounds[i].start - 20)
+				.filter((_, i) => after.sounds[i + 1].start > 6000);
+			expect(Math.max(...silences)).toBeLessThan(8);
 		}
+		// 14 in the 8 calls when written.
+		expect(gaps).toBeLessThanOrEqual(24);
 	});
 
 	it("drops only quiet frames when the speech has pauses", () => {
@@ -286,7 +299,6 @@ describe("voice standing delay", () => {
 			// The learning itself stays cheap.
 			expect(after.underruns(3) - before.underruns(3)).toBeLessThanOrEqual(6);
 		},
-		20_000, // two 8 minute simulations
 	);
 
 	it("does not trim again between spikes that recur every 6 s", () => {

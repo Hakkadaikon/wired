@@ -645,41 +645,18 @@ describe("jitterBuffer/trim beside the decoder and reordering", () => {
 		expect(run(200, 60)).toBeGreaterThan(0);
 	});
 
-	// At the lowest target one buffered frame is enough to call a gap a loss,
-	// and moving frames over empties the buffer to that point.
-	it.each([0, 1, 2, 3, 4, 5])(
-		"loses no frame to a swap %i ticks after it began moving frames over",
-		(ticks) => {
-			const { jb, next } = hurried();
-			expect(jb.targetDepth(SPEAKER_B)).toBe(1);
-			const order = Array.from({ length: 12 }, (_, i) => next + i);
-			[order[ticks], order[ticks + 1]] = [order[ticks + 1], order[ticks]];
-			const items: string[] = [];
-			for (const seq of order) {
-				jb.push(SPEAKER_B, seq);
-				for (const r of jb.pull(SPEAKER_B)) {
-					items.push(r.type);
-					// 65 ms stand in all: what leaves the buffer is scheduled.
-					const depth = jb.bufferedSeqs(SPEAKER_B).length;
-					jb.trim(SPEAKER_B, Math.max(5, 65 - depth * 20), false);
-				}
-			}
-			expect(items).not.toContain("lost");
-		},
-	);
-
-	it("at the lowest target, declares a loss once two frames are past the gap", () => {
+	it("conceals one frame when two swap places at the lowest target", () => {
 		const { jb, next } = hurried();
 		while (jb.bufferedSeqs(SPEAKER_B).length > 0) jb.pull(SPEAKER_B);
-		jb.push(SPEAKER_B, next + 1);
-		expect(jb.pull(SPEAKER_B)).toEqual([{ type: "wait" }]);
-		jb.push(SPEAKER_B, next + 2);
-		expect(jb.pull(SPEAKER_B)).toEqual([{ type: "lost", seq: next }]);
-		jb.pull(SPEAKER_B);
-		jb.pull(SPEAKER_B);
-		// The link loses frames now: the next gap is declared at once.
-		jb.push(SPEAKER_B, next + 4);
-		expect(jb.pull(SPEAKER_B)).toEqual([{ type: "lost", seq: next + 3 }]);
+		expect(jb.targetDepth(SPEAKER_B)).toBe(1);
+		const items = [1, 0, 2, 3, 4, 5].flatMap((i) => {
+			jb.push(SPEAKER_B, next + i);
+			return jb.pull(SPEAKER_B);
+		});
+		const of = (type: "lost" | "frame") =>
+			items.flatMap((r) => (r.type === type ? [r.seq - next] : []));
+		expect(of("lost")).toEqual([0]);
+		expect(of("frame")).toEqual([1, 2, 3, 4, 5]);
 	});
 });
 
