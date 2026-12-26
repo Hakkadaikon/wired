@@ -14,6 +14,7 @@ import {
 	fpsInit,
 	fpsSample,
 } from "./frameRateControl";
+import type { ScreenVariant } from "./moqtScreenClient";
 import { videoSet } from "./screenTap";
 import {
 	type BackgroundMode,
@@ -52,6 +53,7 @@ export type PipelineLike = {
 	/** True: dropped, the encoder or send path is backed up. */
 	pushFrame: (frame: FrameLike) => boolean;
 	requestKeyframe: () => void;
+	congested: (variant: ScreenVariant) => void;
 	stop: () => void;
 };
 
@@ -88,6 +90,8 @@ export type VideoSourceController = {
 	leave: () => void;
 	/** The send stream was reopened: the next frame must be a keyframe. */
 	requestKeyframe: () => void;
+	/** The uplink does not carry the video: the encoder's bitrate goes down. */
+	congested: (variant: ScreenVariant) => void;
 };
 
 type Resource = { stop: () => void };
@@ -375,6 +379,7 @@ export function createVideoSourceController(
 		setBackground: (mode) => dispatch({ kind: "setBackground", mode }),
 		leave: () => dispatch({ kind: "leave" }),
 		requestKeyframe: () => pipeline?.requestKeyframe(),
+		congested: (variant) => pipeline?.congested(variant),
 	};
 }
 

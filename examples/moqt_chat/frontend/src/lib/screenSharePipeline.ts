@@ -29,6 +29,7 @@ import {
 	bitrateTick,
 	bitrateWithMax,
 } from "./bitrateControl";
+import type { ScreenVariant } from "./moqtScreenClient";
 import type { ScreenChunk } from "./moqtScreenWire";
 import {
 	type VideoTrackName,
@@ -198,6 +199,9 @@ export type ScreenSharePipeline = {
 	 * for when the send stream was reopened and the receiver needs to
 	 * resync (moqtScreenClient.ts's onStreamReset). */
 	requestKeyframe: () => void;
+	/** The uplink does not carry `variant`: cuts its bitrate, as a rejected
+	 * send does (moqtScreenClient.ts's onUplinkFull). */
+	congested: (variant: ScreenVariant) => void;
 };
 
 function splitIntoChunks(bytes: Uint8Array): Uint8Array[] {
@@ -396,6 +400,10 @@ export async function startScreenSharePipeline(
 			videoCount(`${trackName}.keyframeRequested`);
 			lastKeyframeAt = -Infinity;
 		},
+		congested: (variant) => {
+			const lane = lanes.find((l) => l.variant === variant);
+			if (lane) adapt(lane, bitrateCongested(lane.rate, Date.now()));
+		},
 		pushFrame: (frame) => {
 			if (pipeline.stopped) return false;
 			const now = Date.now();
@@ -499,9 +507,7 @@ export async function startScreenSharePipeline(
 			seq: 0,
 			unsent: 0,
 			sendChain: Promise.resolve(),
-			gatedSend: gateFor(send, () =>
-				adapt(lane, bitrateCongested(lane.rate, Date.now())),
-			),
+			gatedSend: gateFor(send, () => pipeline.congested(variant)),
 			inFlight: [],
 		} as unknown as Lane;
 		lane.encoder = new deps.VideoEncoderCtor({

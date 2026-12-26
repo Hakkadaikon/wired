@@ -42,6 +42,7 @@ import {
 	SCREEN_HI_MAX_BITRATE,
 	SCREEN_HI_MIN_BITRATE,
 	SCREEN_LO_BITRATE,
+	startScreenSharePipeline,
 } from "../screenSharePipeline";
 import {
 	FakeWebTransport,
@@ -339,6 +340,85 @@ describe("MoqtScreenClient variants: publishing", () => {
 		screen.close(); // the last Group's tail is bounded too
 		await vi.advanceTimersByTimeAsync(5000);
 		expect(aborts()).toEqual([0, 1, 1]);
+	});
+
+	const cameraOn = async (
+		chat: MoqtChatClient,
+		onUplinkFull: (v: ScreenVariant) => void,
+	) => {
+		const camera = new MoqtScreenClient(
+			chat,
+			{ onScreenChunk: vi.fn(), onUplinkFull },
+			CAMERA_TRACK,
+		);
+		await camera.publishScreenTrack();
+		await flush();
+		return camera;
+	};
+
+	it("a Group's tail still unsent after 1 s reports a full uplink once; one that got out, failed, or ended with the share does not", async () => {
+		const { chat, fake } = await session();
+		const full = vi.fn();
+		const camera = await cameraOn(chat, full);
+		await camera.sendVideoChunk(chunk(0, true));
+		await camera.sendVideoChunk(chunk(1, true)); // Group 0 got out
+		fake.failUniCloseAt = fake.uniCloseCount + 1;
+		await camera.sendVideoChunk(chunk(2, true)); // Group 1 failed
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(full).not.toHaveBeenCalled();
+		fake.uniCloseHangs = true;
+		await camera.sendVideoChunk(chunk(3, true)); // Group 2 hangs
+		await vi.advanceTimersByTimeAsync(999);
+		expect(full).not.toHaveBeenCalled();
+		await vi.advanceTimersByTimeAsync(1);
+		expect(full.mock.calls).toEqual([["hi"]]);
+		camera.close();
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(full).toHaveBeenCalledTimes(1);
+	});
+
+	it("an uplink that never sends the old Groups' tails brings the bitrate down though no write fails", async () => {
+		const { chat, fake } = await session();
+		const bitrates: number[] = [];
+		const camera = await cameraOn(chat, (v) => pipeline.congested(v));
+		const pipeline = await startScreenSharePipeline({
+			getDisplayMedia: async () => ({ getVideoTracks: () => [] }),
+			VideoEncoderCtor: class {
+				#output;
+				constructor(init: { output: (c: never, m: unknown) => void }) {
+					this.#output = init.output;
+				}
+				configure = (c: unknown) =>
+					bitrates.push((c as { bitrate: number }).bitrate);
+				encode = (_: unknown, opts?: { keyFrame: boolean }) =>
+					this.#output(
+						{
+							byteLength: 1,
+							type: opts?.keyFrame ? "key" : "delta",
+							copyTo: () => {},
+						} as never,
+						{},
+					);
+				close = () => {};
+			},
+			sendVideoChunk: (c) => camera.sendVideoChunk(c),
+			track: "camera",
+		});
+		const film = async (ms: number) => {
+			for (let t = 0; t < ms; t += 100) {
+				pipeline.pushFrame({});
+				await vi.advanceTimersByTimeAsync(100);
+			}
+		};
+		await film(10_000);
+		expect(bitrates).toHaveLength(1); // every tail gets out: the start value
+		fake.uniCloseHangs = true;
+		await film(20_000);
+		expect(bitrates.at(-1)).toBe(150_000);
+		fake.uniCloseHangs = false;
+		await film(10_000);
+		expect(bitrates.at(-1)).toBeGreaterThan(150_000);
+		pipeline.stop();
 	});
 
 	it("a close that fails is not reset, and sending goes on", async () => {

@@ -161,6 +161,25 @@ describe("screenSharePipeline variants", () => {
 		vi.restoreAllMocks();
 	});
 
+	it("congested() cuts the variant it names alone; a variant that is not there is ignored", async () => {
+		const enc = deferredEncoders();
+		const deps = {
+			getDisplayMedia: async () => ({ getVideoTracks: () => [fakeTrack()] }),
+			VideoEncoderCtor: enc.ctor as never,
+			sendVideoChunk: async () => {},
+		};
+		const both = await startScreenSharePipeline({
+			...deps,
+			sendLoVideoChunk: async () => {},
+		});
+		both.congested("lo");
+		expect(enc.instances[1].configs.at(-1)).toMatchObject({ bitrate: 245_000 });
+		expect(enc.instances[0].configs).toHaveLength(1);
+		const single = await startScreenSharePipeline(deps);
+		single.congested("lo");
+		expect(enc.instances[2].configs).toHaveLength(1);
+	});
+
 	it("runs a second encoder: lo at <=640 wide and SCREEN_LO_BITRATE, same codec/mode/fps", async () => {
 		const { enc } = await startVariants();
 		expect(enc.ctor).toHaveBeenCalledTimes(2);

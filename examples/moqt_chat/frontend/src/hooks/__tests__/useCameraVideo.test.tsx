@@ -39,6 +39,7 @@ vi.mock("@/lib/videoSourceController", () => ({
 			setBackground: vi.fn(),
 			leave: vi.fn(),
 			requestKeyframe: vi.fn(),
+			congested: vi.fn(),
 		};
 		return rec.source;
 	}),
@@ -309,6 +310,8 @@ describe("useCameraVideo", () => {
 		expect(rec.receiver.onChunk).toHaveBeenCalledWith("peer", "chunk");
 		cb.onStreamReset();
 		expect(source().requestKeyframe).toHaveBeenCalledTimes(1);
+		cb.onUplinkFull("hi");
+		expect(source().congested).toHaveBeenCalledWith("hi");
 	});
 
 	it("the session forwards streams, subscriptions, forgets, ticks and leave", async () => {

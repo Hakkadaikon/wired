@@ -5,6 +5,7 @@ import {
 	type FrameLike,
 	frameStep,
 	isStale,
+	type PipelineLike,
 	playLoopedVideo,
 	type SourceHandle,
 	type VideoSourceDeps,
@@ -69,6 +70,7 @@ function setup(over: Partial<VideoSourceDeps> = {}) {
 	const pipeline = {
 		pushFrame: vi.fn(),
 		requestKeyframe: vi.fn(),
+		congested: vi.fn(),
 		stop: vi.fn(),
 	};
 	const fileStop = vi.fn(() => file.stop());
@@ -395,11 +397,7 @@ describe("videoSourceController", () => {
 	});
 
 	it("a frame before the pipeline exists is closed, not pushed", async () => {
-		const p = deferred<{
-			pushFrame: () => boolean;
-			requestKeyframe: () => void;
-			stop: () => void;
-		}>();
+		const p = deferred<PipelineLike>();
 		const t = setup({ startPipeline: vi.fn(() => p.promise) });
 		t.ctl.toggle("camera");
 		await flush();
@@ -442,11 +440,7 @@ describe("videoSourceController", () => {
 	});
 
 	it("an off while the pipeline is starting stops that pipeline", async () => {
-		const p = deferred<{
-			pushFrame: () => boolean;
-			requestKeyframe: () => void;
-			stop: () => void;
-		}>();
+		const p = deferred<PipelineLike>();
 		const t = setup({ startPipeline: vi.fn(() => p.promise) });
 		t.ctl.toggle("camera");
 		await flush();
@@ -598,6 +592,15 @@ describe("videoSourceController", () => {
 		t.pipeline.requestKeyframe.mockClear();
 		t.ctl.requestKeyframe();
 		expect(t.pipeline.requestKeyframe).toHaveBeenCalledTimes(1);
+	});
+
+	it("a full uplink reaches the running pipeline", async () => {
+		const t = setup();
+		t.ctl.congested("hi"); // nothing runs yet
+		t.ctl.toggle("camera");
+		await flush();
+		t.ctl.congested("hi");
+		expect(t.pipeline.congested.mock.calls).toEqual([["hi"]]);
 	});
 
 	it("mp4 audio is never processed: only the player's video track is read", async () => {

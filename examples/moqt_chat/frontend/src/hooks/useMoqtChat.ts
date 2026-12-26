@@ -1967,6 +1967,7 @@ export function useMoqtChat() {
 				// The send stream was reopened: the receiver's reassembler and
 				// decoder can only resync on a keyframe.
 				onStreamReset: () => screenShareRef.current?.requestKeyframe(),
+				onUplinkFull: (variant) => screenShareRef.current?.congested(variant),
 				onScreenChunk: screenChunkSink({
 					screenReassemblers: screenReassemblersRef,
 					screenKeyframeMeta: screenKeyframeMetaRef,

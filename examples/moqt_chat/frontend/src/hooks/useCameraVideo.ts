@@ -153,6 +153,7 @@ function createCameraSession(
 			c,
 			{
 				onStreamReset: () => source.requestKeyframe(),
+				onUplinkFull: (variant) => source.congested(variant),
 				onScreenChunk: (id, chunk) => receive.onChunk(id, chunk),
 			},
 			CAMERA_TRACK,

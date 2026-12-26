@@ -280,6 +280,10 @@ export interface MoqtScreenCallbacks {
 	 * SCREEN_WRITE_TIMEOUT_MS, or a write that failed); the next chunk opens
 	 * a fresh stream, so the caller should make its next frame a keyframe. */
 	onStreamReset?(): void;
+	/** `variant`'s finished Group is not sent and acknowledged within
+	 * SCREEN_WRITE_TIMEOUT_MS: the uplink carries less than the encoder makes.
+	 * No write need fail for that, since the newer Group goes first. */
+	onUplinkFull?(variant: ScreenVariant): void;
 }
 
 // A write() that has not returned in this long is a stream the hub is not
@@ -333,14 +337,24 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
 	return Promise.race([p, timeout]).finally(() => clearTimeout(timer));
 }
 
-/** FINs lane's stream, if it has one; a tail that does not get out in time is
- * reset (`counter`). */
-function endStream(lane: SendLane, counter: string): void {
+/** Runs `late` if `p` is not settled after `ms`; its failure is ignored. */
+function ifLate(p: Promise<void>, ms: number, late: () => void): void {
+	withTimeout(p, ms).catch((err) => {
+		if (err instanceof SendTimeoutError) late();
+	});
+}
+
+/** FINs lane's stream, if it has one; a tail that does not get out calls
+ * `onLate`, and later is reset (`counter`). */
+function endStream(lane: SendLane, counter: string, onLate = () => {}): void {
 	const writer = lane.writer;
 	lane.writer = undefined;
 	if (!writer) return;
-	withTimeout(writer.close(), SCREEN_TAIL_TIMEOUT_MS).catch((err) => {
-		if (!(err instanceof SendTimeoutError)) return; // the stream is gone
+	const closed = writer.close();
+	// shortcut: the limit ignores the round trip, so a healthy path of 1 s or
+	// more stays at the lowest bitrate; scale it with the RTT if that matters.
+	ifLate(closed, SCREEN_WRITE_TIMEOUT_MS, onLate);
+	ifLate(closed, SCREEN_TAIL_TIMEOUT_MS, () => {
 		videoCount(counter);
 		writer.abort().catch(() => {});
 	});
@@ -733,7 +747,9 @@ export class MoqtScreenClient {
 		if (this.#blocked(lane, newGroup, opts.group === undefined))
 			throw LANE_BLOCKED;
 		if (newGroup)
-			endStream(lane, `${this.#kind.hiSuffix}.tailReset.${variant}`);
+			endStream(lane, `${this.#kind.hiSuffix}.tailReset.${variant}`, () =>
+				this.#callbacks.onUplinkFull?.(variant),
+			);
 		const body = encodeScreenObjectMessage(chunk);
 		// objectIdDelta 0 on every call is correct either way -- FIRST_OBJECT
 		// mode makes the first one's delta the absolute id (0), and

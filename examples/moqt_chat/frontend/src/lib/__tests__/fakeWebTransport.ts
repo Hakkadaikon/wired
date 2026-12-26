@@ -384,7 +384,9 @@ export class FakeWebTransport {
 	 * failUniCloseError and does not FIN the stream. */
 	failUniCloseAt?: number;
 	failUniCloseError: Error = new Error("close failed");
-	/** How writer.abort() settles: resolve (default), reject, or never. */
+	/** How writer.abort() settles: resolve (default), reject, or never. While a
+	 * close() hangs, abortCalls shows only that the client asked for the reset,
+	 * not that a browser sends one then. */
 	uniAbortMode: "resolve" | "reject" | "pending" = "resolve";
 
 	#uniAbort(rec: FakeUniWrite, reason?: unknown): Promise<void> {
