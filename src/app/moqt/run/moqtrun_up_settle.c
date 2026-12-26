@@ -12,7 +12,6 @@ static int moqtrun_up_wanted(
     const wired_moqtrun_track* t);
 static int moqtrun_up_gone(
     const wired_moqtrun_up* u, const wired_moqtrun_track* t);
-static int moqtrun_up_track_wanted(const wired_moqtrun_track* t);
 static int moqtrun_up_key_wanted(
     wired_moqt_hub* hub, const wired_moqtrun_up* u);
 static void moqtrun_up_drop(
@@ -79,7 +78,8 @@ static int moqtrun_up_any_sub(const wired_moqtrun_track* t) {
   return 0;
 }
 
-static int moqtrun_up_track_wanted(const wired_moqtrun_track* t) {
+/* t (0: none) has a downstream subscription. */
+int moqtrun_up_track_wanted(const wired_moqtrun_track* t) {
   return t && moqtrun_up_any_sub(t);
 }
 

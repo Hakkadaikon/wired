@@ -589,6 +589,9 @@ typedef struct {
    * oracle. */
   usz acct_inflight;
   usz acct_consumed;
+  /** acct_consumed when largest_acked last advanced
+   * (wired_server_wt_bytes_sent). */
+  usz acct_acked;
   /** RFC 9000 4.1/4.5: bytes sent (final size) on resp[]/wtsend slots
    * already freed -- they stay counted against conn_credit; added wherever
    * a slot that sent is freed. */

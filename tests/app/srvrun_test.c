@@ -27006,15 +27006,46 @@ static void test_srvrun_wt_stream_unsent(void) {
   c  = sr_wtsend_fixture(&f, &ob);
   id = (u64)wired_server_wt_open_uni_stream(&c->wt, hello);
   CHECK(wired_server_wt_stream_unsent(&c->wt, id) == hello.n);
+  srvrun_acct_resync(c); /* the send pass's own refresh */
+  u64 before = wired_server_wt_bytes_sent(&c->wt);
   while (wired_sendsess_take(&c->wtsend[0].sess, &sl) == 1) {
     CHECK(wired_sendsess_sent(&c->wtsend[0].sess, &sl, c->l.tx_pn, 0));
   }
-  CHECK(wired_server_wt_stream_inflight(&c->wt, id) == 1);
-  CHECK(wired_server_wt_stream_unsent(&c->wt, id) == 0);
+  srvrun_acct_resync(c);
+  CHECK(wired_server_wt_bytes_sent(&c->wt) == before); /* no ACK yet */
+  srvrun_feed_ack_range(c, 1, c->largest_acked + 1);
+  CHECK(wired_server_wt_bytes_sent(&c->wt) == before + hello.n);
   CHECK(wired_server_wt_stream_send(&c->wt, id, hello, 0) == 1);
   CHECK(wired_server_wt_stream_unsent(&c->wt, id) == hello.n);
+  srvrun_acct_resync(c); /* accepted is not sent */
+  srvrun_feed_ack_range(c, 1, c->largest_acked + 1);
+  CHECK(wired_server_wt_bytes_sent(&c->wt) == before + hello.n);
+  CHECK(wired_server_wt_bytes_sent(0) == 0);
   CHECK(wired_server_wt_stream_unsent(&c->wt, id + 4) == 0);
   CHECK(wired_server_wt_stream_unsent(0, id) == 0);
+}
+
+/* A peer that went silent while its windows are open: first-sent bytes
+ * still leave once a second, but no ACK comes back, so the reliable relay
+ * gives its cursor up WIRED_MOQTREL_STALL_MS after the last one. */
+static void test_srvrun_wt_silent_peer_is_stalled(void) {
+  static moqtrel_buf rb;
+  struct lp_fix      f;
+  u8                 obuf[1024];
+  wired_obuf         ob = {obuf, sizeof obuf, 0};
+  srvrun_conn*       c  = sr_wtsend_fixture(&f, &ob);
+  moqtrel_reset(&rb);
+  rb.subs[0].active = 1;
+  rb.tail           = 1; /* one byte that never gets its turn */
+  for (u64 t = 0; t <= WIRED_MOQTREL_STALL_MS; t += 1000) {
+    c->acct_consumed += 1200;
+    if (t == 0) {
+      srvrun_feed_ack_range(c, 1, c->largest_acked + 1);
+    }
+    moqtrel_note_conn(&rb, 0, wired_server_wt_bytes_sent(&c->wt), t);
+    CHECK(moqtrel_stalled(&rb, 0, t) == 0);
+  }
+  CHECK(moqtrel_stalled(&rb, 0, WIRED_MOQTREL_STALL_MS + 1) == 1);
 }
 
 /* RFC 9114 8.1 / 10.5 (V-0438, CVE-2023-44487-class rapid reset): one
@@ -34162,6 +34193,7 @@ void test_srvrun(void) {
   test_srvrun_wt_stream_inflight_zero_after_reap();
   test_srvrun_wt_stream_inflight_append_open_survives_reap();
   test_srvrun_wt_stream_unsent();
+  test_srvrun_wt_silent_peer_is_stalled();
   test_srvrun_closes_with_aead_limit_reached_on_step();
   test_srvrun_closes_on_key_update_error();
   test_srvrun_closes_with_aead_limit_when_no_update();

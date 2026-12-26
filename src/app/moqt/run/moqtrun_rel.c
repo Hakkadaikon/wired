@@ -37,9 +37,9 @@ static int moqtrun_track_is_reliable(
 /* Rings one publisher session may hold at once. The pool
  * (WIRED_MOQTREL_POOL) is hub-wide, so one session must leave rings for
  * the others. A ring stays bound until every cursor drained (past the
- * FIN, up to the WIRED_MOQTREL_STALL_MS shed for a slow subscriber), and
- * a client does not serialise its sends: a message's text and its
- * attachments, or a message sent during a long upload, overlap. Two
+ * FIN, for as long as moqtrel_stalled keeps a slow or waiting
+ * subscriber), and a client does not serialise its sends: a message's text
+ * and its attachments, or a message sent during a long upload, overlap. Two
  * covers one long stream plus the next one; FIN'd rings still count, so
  * a slowly reading subscriber cannot pin more than two per session. */
 #define MOQTRUN_REL_SESSION_RINGS 2
@@ -156,6 +156,8 @@ void moqtrun_rel_attach_sub(
   rb->subs[i].fin_done     = 0;
   rb->subs[i].sent         = sent;
   rb->subs[i].last_ok_ms   = now_ms;
+  rb->subs[i].conn_sent    = 0;
+  rb->subs[i].conn_ms      = now_ms;
   rb->subs[i].end          = 0;
   rb->subs[i].lead_skip    = 0;
   rb->subs[i].before_start = 0;

@@ -34,8 +34,12 @@ typedef struct {
   /** Descending only: the first Location of the whole range. */
   moqctl_loc lo;
   /** Clock (wired_moqt_tick) of the last accepted round: a fetch refused
-   * for longer than WIRED_MOQTREL_STALL_MS is given up. */
+   * for too long since is given up (moqtrel_timed_out). */
   u64 last_ok_ms;
+  /** wt's connection's sent byte count (io.bytes_sent) at the last tick. */
+  u64 conn_sent;
+  /** Clock when conn_sent last changed. */
+  u64 conn_ms;
   /** The upstream session the FETCH went to. */
   wired_wt_session* up_wt;
   /** The hub-opened request stream carrying the upstream FETCH. */

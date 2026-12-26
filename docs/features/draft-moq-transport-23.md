@@ -14,7 +14,7 @@ draft-22 と変わらない要件は、draft-22 の台帳の文言とテスト�
 - `[~]`: 間接的に確認(専用のテストはなく、evidence 行で確かめ方を説明)
 - `[ ]`: まだどのテストでも確認していない
 
-**カバレッジ: テスト済み 283/299、間接 16、未テスト 0。**
+**カバレッジ: テスト済み 284/300、間接 16、未テスト 0。**
 
 
 ## SS8.1 可変長整数
@@ -1537,6 +1537,11 @@ draft-22 と変わらない要件は、draft-22 の台帳の文言とテスト�
   - test: `tests/app/moqtrun_d23uo_test.c` — `test_moqtrun_d23uo_error_credits_only_answered`
   - test: `tests/app/moqtrun_d23uo_test.c` — `test_moqtrun_d23uo_honest_peer_never_closed`
   - gap: 応答をキューに入れられなかったときにも枠を戻してしまう問題が残っています([#223](https://github.com/hakkadaikon/wired/issues/223))。
+- [x] MQ23-292 (SS9.1.7) REQUEST_UPDATE の送信者は、1 つのリクエストストリームで、相手の MAX_REQUEST_UPDATES を超える数の応答待ちの REQUEST_UPDATE を持ってはならない。値が 0 か、オプションがなければ、相手からの制限はない。
+  - test: `tests/app/moqtrun_upsub_test.c` — `test_moqtrun_upsub_ngr_peer_limit`
+  - test: `tests/app/moqtrun_upsub_test.c` — `test_moqtrun_upsub_peer_limit_from_setup`
+  - test: `tests/app/moqtrun_upsub_test.c` — `test_moqtrun_upsub_resume_at_the_limit`
+  - note: ハブ自身の上限は 4 です(`MOQTRUN_UPD_OUT_MAX`)。
 - [x] MQ23-201 (SS3.3.2, SS8.6) Range Filter のパラメーターは、差分を解決してデコードし、検証しなければならない。デコードできない値、1 つのメッセージで繰り返された (Type, SetID)、広告した MAX_FILTER_RANGES を超える Range の総数(SUBSCRIBE、FETCH、REQUEST_UPDATE)は INVALID_FILTER とする。REQUEST_UPDATE は、触れたフィルターの型を丸ごと置き換え、長さ 0 の値はそれを取り除く。SetID どうしは OR で結ぶ。OBJECTID_FILTER と OBJECT_PROPERTY_FILTER は、ストリームとデータグラムで転送する各 Object を制御する。
   - test: `tests/app/moqctl_test.c` — `test_moqctl_rangefilter_value_roundtrip`
   - test: `tests/app/moqctl_test.c` —

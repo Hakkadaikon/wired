@@ -1,23 +1,25 @@
 #include "app/moqt/run/moqtrun_impl.h"
 
-static void moqtrun_buf_append(u8* buf, usz* len, usz cap, wired_span msg);
-static int  moqtrun_flush_idle(const wired_moqtrun_peer* p, int pending_idx);
-static int  moqtrun_req_send(
+static int moqtrun_buf_append(u8* buf, usz* len, usz cap, wired_span msg);
+static int moqtrun_flush_idle(const wired_moqtrun_peer* p, int pending_idx);
+static int moqtrun_req_send(
     wired_moqt_io* io, wired_wt_session* s, wired_moqtrun_req* q, wired_span b);
 
 /* ===================== control-message handlers ===================== */
 
-static void moqtrun_buf_append(u8* buf, usz* len, usz cap, wired_span msg) {
+/* 1, or 0 when msg does not fit whole and is dropped. */
+static int moqtrun_buf_append(u8* buf, usz* len, usz cap, wired_span msg) {
   if (*len + msg.n > cap) {
-    return;
+    return 0;
   }
   bytes_memcpy(buf + *len, msg.p, msg.n);
   *len += msg.n;
+  return 1;
 }
 
-void moqtrun_req_queue(wired_moqtrun_req* q, wired_span msg) {
+int moqtrun_req_queue(wired_moqtrun_req* q, wired_span msg) {
   int i = q->armed_idx ^ 1;
-  moqtrun_buf_append(
+  return moqtrun_buf_append(
       q->send_bufs[i], &q->send_lens[i], WIRED_MOQTRUN_REQ_SEND_BUF, msg);
 }
 

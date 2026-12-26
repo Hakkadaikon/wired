@@ -148,7 +148,7 @@ usz                 moqtrun_envelope_put(
 void moqtrun_setup_limits(moqctl_setup* s, int ver);
 void moqtrun_ctl_open(wired_moqt_hub* hub, wired_moqtrun_peer* p);
 void moqtrun_peer_ctl_reset(wired_moqtrun_peer* p);
-void moqtrun_req_queue(wired_moqtrun_req* q, wired_span msg);
+int  moqtrun_req_queue(wired_moqtrun_req* q, wired_span msg);
 void moqtrun_queue_reply(wired_moqtrun_peer* p, wired_span msg);
 void moqtrun_req_mark_live(wired_moqtrun_peer* p);
 wired_moqtrun_ctl_asm* moqtrun_cur_asm(wired_moqtrun_peer* p);

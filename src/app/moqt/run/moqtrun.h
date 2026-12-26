@@ -169,6 +169,9 @@ typedef struct {
    * still due before it (answers come in order, draft-23 9.5); 0 when none
    * is outstanding. */
   u8 resume_in;
+  /** 1 while that unpause did not fit the PUBLISH stream's queue: the tick
+   * asks again (moqtrun_resume_tick). */
+  u8 resume_retry;
   /** 1 while pub_start / pub_end_* hold the PUBLISH's filter. */
   u8 pub_has_filter;
   /** 1 when the PUBLISH's filter names a last Group. */
@@ -259,6 +262,9 @@ typedef struct {
   /** MAX_FILTER_RANGES the client's SETUP advertised (draft-22 9.1.6;
    * 0 when absent): the most Ranges an upstream FETCH to it may carry. */
   u64 peer_max_rngf;
+  /** MAX_REQUEST_UPDATES the client's SETUP advertised (draft-22 9.1.7; 0
+   * when absent: no limit), see moqtrun_upd_limit. */
+  u64 peer_max_upd;
   /** The client's MAX_CONTROL_MESSAGE_SIZE (draft-23 9.1.8; 65535 when
    * absent or before its SETUP). The hub never sends a body longer than
    * MOQCTL_MAX_MSG_LEN, which this always admits (moqtrun_envelope_put). */
@@ -548,9 +554,9 @@ typedef struct {
   /** SUBGROUP_DELIVERY_TIMEOUT timers armed at an upstream Subgroup FIN
    * (moqtrun_sgt.c). */
   wired_moqtrun_sgt sgt[WIRED_MOQTRUN_MAX_SGT];
-  /** Reliable-relay subscribers given up on after WIRED_MOQTREL_STALL_MS
-   * without an accepted send (their stream is reset and their cursor
-   * stops pinning the ring). Diagnostic only. */
+  /** Reliable-relay subscribers given up on as stalled (moqtrel_stalled:
+   * their stream is reset and their cursor stops pinning the ring).
+   * Diagnostic only. */
   u64 stat_rel_stall;
   /** Reliable-relay ring appends refused for lack of space. By design 0:
    * the publisher hold lands before the ring can fill, so a nonzero count
@@ -560,8 +566,8 @@ typedef struct {
    * remaining send credit (io.send_budget) could not carry the round and
    * still leave WIRED_MOQTREL_HEADROOM for the session's lossy traffic.
    * Each deferral retries on a later tick, and none restarts the
-   * subscriber's stall clock: a credit drought outlasting
-   * WIRED_MOQTREL_STALL_MS sheds it like sustained refusals do. */
+   * subscriber's stall clock: a long credit drought sheds it like
+   * sustained refusals do (moqtrel_stalled). */
   u64 stat_rel_wait;
   /** Reliable-relay rounds the subscriber's transport accepted (the
    * attachment bytes that actually left the hub; stat_relay_sent counts

@@ -33,9 +33,19 @@
 /** Longest contiguous slice handed to one stream_send round. */
 #define WIRED_MOQTREL_ROUND_MAX 16384
 
-/** A subscriber whose sends have been refused for this long while bytes
- * are pending is shed (reset) so it cannot pin the ring forever. */
+/** A subscriber with bytes pending is shed (reset) once neither its stream
+ * nor the rest of its connection took a byte for this long, so it cannot
+ * pin the ring forever. */
 #define WIRED_MOQTREL_STALL_MS 10000
+
+/** Longest a subscriber's stream may go without an accepted send while its
+ * connection does take bytes: publisher priority and flow order can put
+ * other streams first for that long. Until then the subscriber can hold the
+ * publisher, and with it every other subscriber of the stream. It is 60 s
+ * without an accepted send, not 60 s in all: each accepted send starts it
+ * again, so a subscriber that takes little can hold longer. 60 s is 4.5 MB
+ * of other streams at 600 kbit/s. */
+#define WIRED_MOQTREL_WAIT_MAX_MS 60000
 
 /** Session send credit (WT_MAX_DATA remaining) a reliable-relay round
  * must leave unspent, so one lossy screen-share round on the SAME session
@@ -66,6 +76,11 @@ typedef struct {
   u64 sent;
   /** Time (ms) of the last accepted send; the stall clock's anchor. */
   u64 last_ok_ms;
+  /** The subscriber connection's sent byte count at the last look
+   * (moqtrel_note_conn). */
+  u64 conn_sent;
+  /** Time (ms) conn_sent last changed (or the cursor attached). */
+  u64 conn_ms;
   /** 1 while this cursor tracks a live subscriber stream. */
   int active;
   /** 1 once the hub gave up on this subscriber (stall shed); a shed
@@ -151,6 +166,14 @@ wired_span moqtrel_next_round(const moqtrel_buf* b, u32 sub);
  * @param now_ms current time in ms */
 void moqtrel_note_sent(moqtrel_buf* b, u32 sub, usz n, u64 now_ms);
 
+/** Look at sub's connection: a changed byte count means the subscriber
+ * takes data, whichever stream carried it.
+ * @param b the ring
+ * @param sub subscriber index
+ * @param sent the connection's sent byte count now
+ * @param now_ms current time in ms */
+void moqtrel_note_conn(moqtrel_buf* b, u32 sub, u64 sent, u64 now_ms);
+
 /** Record that every byte up to tail has arrived by now_ms; call after
  * each moqtrel_append. Same-ms appends share a mark.
  * ponytail: with every mark taken, the newest mark absorbs the append
@@ -172,7 +195,8 @@ void moqtrel_mark(moqtrel_buf* b, u64 now_ms);
 u64 moqtrel_age_ms(const moqtrel_buf* b, u32 sub, u64 now_ms);
 
 /** Advance head to the slowest pinning cursor: min(sent) over cursors that
- * are active and not shed, or tail when no such cursor exists.
+ * are active and neither shed nor fin_done, or tail when no such cursor
+ * exists.
  * @param b the ring */
 void moqtrel_reclaim(moqtrel_buf* b);
 
@@ -188,9 +212,18 @@ int moqtrel_should_hold(const moqtrel_buf* b);
  * @return 1 to release now, 0 otherwise. */
 int moqtrel_should_release(const moqtrel_buf* b);
 
-/** Stall check for subscriber sub: 1 when it is active, not shed, has
- * pending bytes, and its last accepted send is more than
- * WIRED_MOQTREL_STALL_MS before now_ms.
+/** The stall rule of a stream with bytes pending, FETCH and fill streams
+ * included: its last accepted send and its connection's last sent byte are
+ * both more than WIRED_MOQTREL_STALL_MS before now_ms, or the accepted send
+ * alone is more than WIRED_MOQTREL_WAIT_MAX_MS before.
+ * @param last_ok_ms time (ms) of the stream's last accepted send
+ * @param conn_ms time (ms) its connection last took a byte
+ * @param now_ms current time in ms
+ * @return 1 give it up, 0 otherwise. */
+int moqtrel_timed_out(u64 last_ok_ms, u64 conn_ms, u64 now_ms);
+
+/** Stall check for subscriber sub: 1 when it is active, neither shed nor
+ * fin_done, has pending bytes and moqtrel_timed_out holds.
  * @param b the ring
  * @param sub subscriber index
  * @param now_ms current time in ms

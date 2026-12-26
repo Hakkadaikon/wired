@@ -1034,6 +1034,20 @@ u64 wired_server_wt_stream_unsent(wired_wt_session* s, u64 stream_id);
  *   resolves to no live connection) */
 u64 wired_server_wt_min_rtt_ms(wired_wt_session* s);
 
+/** Bytes s's connection has sent, all streams together: two calls that
+ * differ mean the peer acknowledged something in between, not necessarily
+ * these bytes. On QUIC these are the stream
+ * bytes sent for the first time (RFC 9000 4.1) by the time the newest ACK
+ * advanced the largest acknowledged packet number: a resend, a DATAGRAM or
+ * an ACK does not count, and the number stands still for a peer that
+ * acknowledges nothing, however open its windows are, or that opens no flow
+ * control window. On a QMux session they are all bytes the socket took,
+ * DATAGRAMs, QX_PING and other control frames included, and the socket
+ * takes some for a peer that is gone until its send buffer is full.
+ * @param s the session whose connection is asked
+ * @return the byte count, 0 when s resolves to no live connection */
+u64 wired_server_wt_bytes_sent(wired_wt_session* s);
+
 /** Queue one HTTP Datagram (RFC 9297) to this session's peer: the SDK
  * prefixes the quarter-stream-id varint (the session's CONNECT stream id /
  * 4, RFC 9297 2.1) and sends it as a QUIC DATAGRAM (RFC 9221) on one of the

@@ -748,6 +748,30 @@ static void test_moqtrun_fetch_stall_gives_up(void) {
   CHECK(mf_no_fetch());
 }
 
+/* A refused fetch whose connection takes other streams' bytes waits its
+ * turn: kept for WIRED_MOQTREL_WAIT_MAX_MS, or until WIRED_MOQTREL_STALL_MS
+ * after the connection's last byte when that comes first. */
+static void test_moqtrun_fetch_waits_its_turn(void) {
+  mf_stuck_fetch();
+  moqtrun_test_count_bytes(&mtst_hub, 0);
+  moqtrun_test_busy_seconds(
+      &mtst_hub, SESS_B, 0, WIRED_MOQTREL_WAIT_MAX_MS / 1000);
+  CHECK(!mf_no_fetch());
+  g_bytes_sent_val++;
+  wired_moqt_tick(&mtst_hub, WIRED_MOQTREL_WAIT_MAX_MS + 1);
+  CHECK(moqtrun_test_count_kind(7) == 1);
+  CHECK(mf_no_fetch());
+
+  mf_stuck_fetch();
+  moqtrun_test_count_bytes(&mtst_hub, 0);
+  moqtrun_test_busy_seconds(&mtst_hub, SESS_B, 0, 5);
+  wired_moqt_tick(&mtst_hub, 5000 + WIRED_MOQTREL_STALL_MS);
+  CHECK(!mf_no_fetch());
+  wired_moqt_tick(&mtst_hub, 5001 + WIRED_MOQTREL_STALL_MS);
+  CHECK(mf_no_fetch());
+  moqtrun_test_reset();
+}
+
 /* ===================== joining FETCH ===================== */
 
 static u64 mf_sub_rid;
@@ -1078,6 +1102,7 @@ static void mtall_fetch19(void) {
   test_moqtrun_fetch_old_incarnation();
   test_moqtrun_fetch_data_stream_stopped();
   test_moqtrun_fetch_stall_gives_up();
+  test_moqtrun_fetch_waits_its_turn();
   test_moqtrun_fetch_relative_join_no_gap();
   test_moqtrun_fetch_relative_join_clamped();
   test_moqtrun_fetch_join_invalid_range();

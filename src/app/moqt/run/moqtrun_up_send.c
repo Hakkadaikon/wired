@@ -69,7 +69,8 @@ static int moqtrun_up_send(
  * URI is provided), and close the old request stream". The hub is the
  * server, so no URI comes: u's SUBSCRIBE goes to pp again on a new
  * stream and the old one is cancelled. An Established track keeps its
- * subscribers until the new SUBSCRIBE_OK claims it again. With no stream
+ * subscribers until the new SUBSCRIBE_OK claims it again, and a
+ * NEW_GROUP_REQUEST not sent yet waits for that too. With no stream
  * to open the old request stays (GOAWAY does not impact subscription
  * state) and a later sweep tries again; a pp that sent a GOAWAY on its
  * control stream gets no new request (9.2), so it just stays. */
@@ -77,14 +78,24 @@ void moqtrun_up_reissue(
     wired_moqt_hub* hub, wired_moqtrun_peer* pp, wired_moqtrun_up* u) {
   u64 sid = u->stream_id;
   u64 tag = u->track_tag;
+
+  wired_moqtrun_ngr held = u->ngr;
   if (!moqtrun_up_peer_usable(pp) ||
       !moqtrun_up_send(hub, pp, u, moqtrun_up_key(u))) {
     return;
   }
   u->move      = 0;
   u->track_tag = tag;
+  held.out     = 0; /* sent on the old stream */
+  u->ngr       = held;
   hub->io.stream_reset(pp->wt, sid, MOQTRUN_RESET_CANCELLED);
   moqtrun_stream_stop(hub, pp, sid, MOQTRUN_RESET_CANCELLED);
+}
+
+/* u's SUBSCRIBE is answered -- until then a REQUEST_ERROR answers it, not
+ * an update -- and one more REQUEST_UPDATE fits. */
+int moqtrun_up_room(wired_moqt_hub* hub, const wired_moqtrun_up* u) {
+  return u->sub.responded && moqtrun_upd_room(hub, u->wt, u->upd_out);
 }
 
 /* 1 when an upstream SUBSCRIBE for k went to a's session. */

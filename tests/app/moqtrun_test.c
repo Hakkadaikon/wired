@@ -569,6 +569,7 @@ static wired_moqt_io moqtrun_test_io(void) {
   io.stream_inflight   = 0; /* default: off, like a table without */
   io.stream_unsent     = 0; /* default: no signal, like a table without */
   io.min_rtt_ms        = 0; /* default: unknown, like a table without */
+  io.bytes_sent        = 0; /* default: no signal, like a table without */
   return io;
 }
 
@@ -7194,6 +7195,225 @@ static void test_moqt_reliable_relay_budget_drought_sheds_sub(void) {
   CHECK(hub->stat_rel_wait == 2); /* the shed tick defers nothing */
 }
 
+/* ===== a stream that waits its turn is not a stalled viewer =====
+ * Test list (io.bytes_sent is the viewer's whole connection):
+ * - a second stream waits 30 s behind the first and arrives whole
+ * - a connection that takes nothing: given up right past
+ *   WIRED_MOQTREL_STALL_MS, with one stream and with two
+ * - a viewer that dies later: the clock runs from its last byte
+ * - one waiting viewer beside a fast one: the publisher is held until the
+ *   wait ends, at the latest right past WIRED_MOQTREL_WAIT_MAX_MS
+ * - the subscription's delivery timeout fires on a waiting stream too */
+
+/* What the bytes_sent stub reports for every session but the idle one,
+ * whose count stands still. */
+static u64               g_bytes_sent_val;
+static wired_wt_session* g_bytes_sent_idle;
+
+static u64 moqtrun_test_bytes_sent(wired_wt_session* s) {
+  return s == g_bytes_sent_idle ? 0 : g_bytes_sent_val;
+}
+
+/* Installs the stub, after the fixture ran. */
+static void moqtrun_test_count_bytes(
+    wired_moqt_hub* hub, wired_wt_session* idle) {
+  hub->io.bytes_sent = moqtrun_test_bytes_sent;
+  g_bytes_sent_val   = 0;
+  g_bytes_sent_idle  = idle;
+}
+
+/* Publisher stream sid opened on the reliable fixture's track; the
+ * subscriber-side stream id. */
+static u64 moqtrun_test_second_stream(wired_moqt_hub* hub, u64 sid) {
+  u8  first[MOQTRUN_TEST_MAX_PAYLOAD];
+  usz first_n = moqtrun_test_subgroup_with_alias(0x02, first);
+  mt_feed(hub, SESS_A, sid, wired_span_of(first, first_n), 0);
+  return moqtrun_test_last_kind(5)->stream_id;
+}
+
+/* Ticks once a second over (from_s, to_s] while the connection takes bytes
+ * for other streams and refuses sess. */
+static void moqtrun_test_busy_seconds(
+    wired_moqt_hub* hub, wired_wt_session* sess, u64 from_s, u64 to_s) {
+  for (u64 t = from_s + 1; t <= to_s; t++) {
+    moqtrun_test_reset();
+    g_stream_send_reject_sess = sess;
+    g_bytes_sent_val++;
+    wired_moqt_tick(hub, t * 1000);
+    CHECK(moqtrun_test_count_kind(7) == 0);
+  }
+}
+
+static void test_moqt_reliable_relay_second_stream_waits_its_turn(void) {
+  wired_moqt_hub* hub = &mt_hub_shared;
+  u8              exp[MOQTRUN_TEST_MAX_PAYLOAD];
+  usz             exp_n = 0;
+  moqtrun_test_start_reliable_fixture(hub);
+  moqtrun_test_count_bytes(hub, 0);
+  u64 sid2 = moqtrun_test_second_stream(hub, 1003);
+
+  g_stream_send_ok_n = 0;
+  for (u8 v = 1; v <= 3; v++) {
+    moqtrun_test_send_audio_round(hub, 1003, v);
+    moqdata_obj_put(
+        wired_mspan_of(exp, sizeof exp), &exp_n, 1, wired_span_of(&v, 1));
+  }
+  for (u64 t = 1; t <= 30; t++) { /* one send a second, the first stream's */
+    moqtrun_test_reset();
+    g_stream_send_ok_n = 1;
+    moqtrun_test_send_audio_round(hub, 999, (u8)t);
+    CHECK(moqtrun_test_last_kind(3)->stream_id != sid2);
+    g_bytes_sent_val++;
+    wired_moqt_tick(hub, t * 1000);
+    CHECK(moqtrun_test_last_kind(3)->stream_id == sid2);
+    CHECK(moqtrun_test_last_kind(3)->refused);
+    CHECK(moqtrun_test_count_kind(7) == 0);
+  }
+  moqtrun_test_reset();
+  mt_feed(hub, SESS_A, 999, wired_span_of(0, 0), 1);
+  mt_feed(hub, SESS_A, 1003, wired_span_of(0, 0), 1);
+  CHECK(moqtrun_test_count_kind(3) == 1);
+  CHECK(moqtrun_test_last_kind(3)->stream_id == sid2);
+  CHECK(moqtrun_test_last_kind(3)->fin == 1);
+  CHECK(moqtrun_test_sends_are(exp, exp_n));
+  CHECK(hub->stat_rel_stall == 0);
+}
+
+/* n (1 or 2) streams to a viewer whose connection takes nothing from t = 0:
+ * kept through WIRED_MOQTREL_STALL_MS, all given up one ms later. */
+static void moqtrun_test_dead_viewer(usz n) {
+  wired_moqt_hub* hub = &mt_hub_shared;
+  moqtrun_test_start_reliable_fixture(hub);
+  moqtrun_test_count_bytes(hub, 0);
+  if (n == 2) {
+    moqtrun_test_second_stream(hub, 1003);
+  }
+  g_stream_send_ok_n = 0;
+  moqtrun_test_send_audio_round(hub, 999, 1);
+  if (n == 2) {
+    moqtrun_test_send_audio_round(hub, 1003, 1);
+  }
+  wired_moqt_tick(hub, WIRED_MOQTREL_STALL_MS);
+  CHECK(moqtrun_test_count_kind(7) == 0);
+  wired_moqt_tick(hub, WIRED_MOQTREL_STALL_MS + 1);
+  CHECK(moqtrun_test_count_kind(7) == n);
+  CHECK(hub->stat_rel_stall == n);
+}
+
+static void test_moqt_reliable_relay_dead_viewer_given_up(void) {
+  moqtrun_test_dead_viewer(1);
+  moqtrun_test_dead_viewer(2);
+}
+
+/* The connection's last byte goes out at 5 s: given up 10 s after it. */
+static void test_moqt_reliable_relay_viewer_dies_while_waiting(void) {
+  wired_moqt_hub* hub = &mt_hub_shared;
+  moqtrun_test_start_reliable_fixture(hub);
+  moqtrun_test_count_bytes(hub, 0);
+  g_stream_send_ok_n = 0;
+  moqtrun_test_send_audio_round(hub, 999, 1);
+  moqtrun_test_busy_seconds(hub, SESS_B, 0, 5);
+  wired_moqt_tick(hub, 5000 + WIRED_MOQTREL_STALL_MS);
+  CHECK(moqtrun_test_count_kind(7) == 0);
+  wired_moqt_tick(hub, 5001 + WIRED_MOQTREL_STALL_MS);
+  CHECK(moqtrun_test_count_kind(7) == 1);
+  CHECK(hub->stat_rel_stall == 1);
+}
+
+/* B keeps up and C waits: the ring fills to the hold with C's backlog. */
+static void moqtrun_test_wait_beside_fast(wired_moqt_hub* hub) {
+  u64 sid_b = 0, sid_c = 0;
+  moqtrun_test_start_reliable_two_subs(hub, &sid_b, &sid_c);
+  moqtrun_test_count_bytes(hub, SESS_B); /* B has nothing else to take */
+  moqtrun_test_reset();
+  g_stream_send_reject_sess = SESS_C;
+  for (u8 v = 0; v < 4; v++) {
+    moqtrun_test_send_big_round(hub, 999, v, 16000);
+  }
+  CHECK(moqtrun_test_count_kind(10) == 1);
+  CHECK(moqtrun_test_last_kind(10)->fin == 1);
+}
+
+/* C's turn comes after 30 s: nothing is lost and the hold ends. */
+static void test_moqt_reliable_relay_waiting_viewer_beside_fast(void) {
+  wired_moqt_hub* hub = &mt_hub_shared;
+  moqtrun_test_wait_beside_fast(hub);
+  moqtrun_test_busy_seconds(hub, SESS_C, 0, 30);
+  moqtrun_test_reset();
+  CHECK(hub->rel_pool[0].tail - hub->rel_pool[0].head > 4 * 16000);
+  for (u64 t = 0; t < 8; t++) {
+    wired_moqt_tick(hub, 30001 + t);
+  }
+  CHECK(hub->rel_pool[0].head == hub->rel_pool[0].tail);
+  CHECK(moqtrun_test_count_kind(10) == 1);
+  CHECK(moqtrun_test_last_kind(10)->fin == 0);
+
+  /* the publisher goes on: still on the ring, for it was held and not idle,
+   * and B, caught up for 30 s, is not taken as stalled */
+  moqtrun_test_reset();
+  moqtrun_test_send_audio_round(hub, 999, 1);
+  CHECK(hub->rel_pool[0].in_use == 1);
+  CHECK(moqtrun_test_count_kind(3) == 2);
+  CHECK(hub->stat_rel_stall == 0);
+}
+
+/* C's turn never comes: B and the publisher wait for it no longer than
+ * WIRED_MOQTREL_WAIT_MAX_MS. */
+static void test_moqt_reliable_relay_wait_is_bounded(void) {
+  wired_moqt_hub* hub = &mt_hub_shared;
+  moqtrun_test_wait_beside_fast(hub);
+  moqtrun_test_busy_seconds(
+      hub, SESS_C, 0, WIRED_MOQTREL_WAIT_MAX_MS / 1000); /* last at the limit */
+  CHECK(moqtrun_test_count_kind(10) == 0);
+  g_bytes_sent_val++;
+  wired_moqt_tick(hub, WIRED_MOQTREL_WAIT_MAX_MS + 1);
+  CHECK(moqtrun_test_count_kind(7) == 1);
+  CHECK(moqtrun_test_last_kind(7)->s == SESS_C);
+  CHECK(moqtrun_test_count_kind(10) == 1);
+  CHECK(moqtrun_test_last_kind(10)->fin == 0);
+}
+
+static void test_moqt_reliable_relay_wait_keeps_delivery_timeout(void) {
+  wired_moqt_hub* hub = &mt_hub_shared;
+  moqtrun_test_start_reliable_fixture(hub);
+  moqtrun_test_count_bytes(hub, 0);
+  for (usz i = 0; i < WIRED_MOQTRUN_MAX_SUBS; i++) {
+    hub->peers[0].tracks[1].subs[i].has_delivery_timeout = 1;
+    hub->peers[0].tracks[1].subs[i].delivery_timeout     = 3000;
+  }
+  g_stream_send_ok_n = 0;
+  moqtrun_test_send_audio_round(hub, 999, 1);
+  moqtrun_test_busy_seconds(hub, SESS_B, 0, 2);
+  g_bytes_sent_val++;
+  wired_moqt_tick(hub, 3001);
+  CHECK(moqtrun_test_count_kind(7) == 1);
+  CHECK(moqtrun_test_last_kind(7)->fin == MOQTRUN_RESET_DELIVERY_TIMEOUT);
+  CHECK(hub->stat_rel_stall == 0);
+}
+
+/* A cursor at its End Object whose FIN the transport refuses, with later
+ * bytes in the ring behind it, still pins them: not caught up, given up
+ * right past WIRED_MOQTREL_STALL_MS. */
+static void test_moqt_reliable_relay_refused_end_fin_is_timed(void) {
+  wired_moqt_hub* hub = &mt_hub_shared;
+  moqtrun_test_start_reliable_fixture(hub);
+  moqtrel_buf* rb = &hub->rel_pool[0];
+  for (usz i = 0; i < WIRED_MOQTREL_MAX_SUBS; i++) {
+    rb->subs[i].end = rb->tail;
+  }
+  g_stream_fin_ret = 0;
+  moqtrun_test_send_audio_round(hub, 999, 1);
+  CHECK(rb->head < rb->tail);
+  for (u64 t = 1; t <= WIRED_MOQTREL_STALL_MS / 1000; t++) {
+    wired_moqt_tick(hub, t * 1000);
+  }
+  CHECK(moqtrun_test_count_kind(7) == 0);
+  wired_moqt_tick(hub, WIRED_MOQTREL_STALL_MS + 1);
+  CHECK(moqtrun_test_count_kind(7) == 1);
+  CHECK(hub->stat_rel_stall == 1);
+  g_stream_fin_ret = 1;
+}
+
 /* An io table without send_budget (0 -- every existing positional
  * initializer) is unconstrained: rounds send immediately and
  * stat_rel_wait never moves. */
@@ -7732,6 +7952,13 @@ static void mtall_main(void) {
   test_moqt_reliable_relay_budget_defers_then_sends_same_span();
   test_moqt_reliable_relay_budget_leaves_headroom();
   test_moqt_reliable_relay_budget_drought_sheds_sub();
+  test_moqt_reliable_relay_second_stream_waits_its_turn();
+  test_moqt_reliable_relay_dead_viewer_given_up();
+  test_moqt_reliable_relay_viewer_dies_while_waiting();
+  test_moqt_reliable_relay_waiting_viewer_beside_fast();
+  test_moqt_reliable_relay_wait_is_bounded();
+  test_moqt_reliable_relay_wait_keeps_delivery_timeout();
+  test_moqt_reliable_relay_refused_end_fin_is_timed();
   test_moqt_reliable_relay_no_send_budget_unchanged();
   test_moqt_reliable_relay_late_sub_gets_whole_stream();
   test_moqt_reliable_relay_late_sub_after_fin_gets_whole();

@@ -79,6 +79,7 @@ wired_moqt_io moqrawio_io(const moqrawio_backend* be) {
       .stream_inflight   = wired_server_wt_stream_inflight,
       .stream_unsent     = wired_server_wt_stream_unsent,
       .min_rtt_ms        = wired_server_wt_min_rtt_ms,
+      .bytes_sent        = wired_server_wt_bytes_sent,
   };
 }
 

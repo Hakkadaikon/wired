@@ -134,7 +134,7 @@ void moqtrun_up_store(
   u->request_id = rid;
   u->track_tag  = 0;
   u->done       = 0;
-  u->ngr.out    = 0;
+  u->ngr        = (wired_moqtrun_ngr){0};
   u->upd_out    = 0;
   u->failed     = 0;
   u->goaway     = 0;

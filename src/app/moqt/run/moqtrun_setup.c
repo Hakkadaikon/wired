@@ -38,6 +38,7 @@ static void moqtrun_setup_accept(wired_moqtrun_peer* p, const moqctl_setup* m) {
   p->peer_ctl_stream_id = p->rx_sid;
   p->setup_recv         = 1;
   p->peer_max_rngf      = m->max_filter_ranges;
+  p->peer_max_upd       = m->max_request_updates;
   p->peer_max_ctl       = moqtrun_peer_max_ctl_of(m);
   moqtrun_impl_copy(p, m);
   moqsess_step(&p->sess, MOQSESS_EV_RECV_SETUP);
@@ -48,6 +49,16 @@ static void moqtrun_setup_accept(wired_moqtrun_peer* p, const moqctl_setup* m) {
 u64 moqtrun_peer_max_rngf(const wired_moqtrun_peer* p) {
   return (moqver_caps(p->ver) & MOQVER_CAP_RANGE_FILTERS) ? p->peer_max_rngf
                                                           : 0;
+}
+
+/* REQUEST_UPDATEs the hub may have unanswered on one of p's request
+ * streams: MOQTRUN_UPD_OUT_MAX, or p's lower MAX_REQUEST_UPDATES on a
+ * draft that has it (draft-22 9.1.7, draft-19 10.3.1.7; 0 sets no limit). */
+u64 moqtrun_upd_limit(const wired_moqtrun_peer* p) {
+  u64 max = moqver_caps(p->ver) & MOQVER_CAP_MAX_REQUEST_UPDATES
+                ? p->peer_max_upd
+                : 0;
+  return max ? u64_min(max, MOQTRUN_UPD_OUT_MAX) : MOQTRUN_UPD_OUT_MAX;
 }
 
 /* 1 when the client's SETUP body closed the session: it does not decode

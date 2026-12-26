@@ -12,7 +12,7 @@
 - `[~]`: 間接的に確認(専用のテストはなく、evidence 行で確かめ方を説明)
 - `[ ]`: まだどのテストでも確認していない
 
-**カバレッジ: テスト済み 232/248、間接 16、未テスト 0。**
+**カバレッジ: テスト済み 233/249、間接 16、未テスト 0。**
 
 ## SS1.4.1 可変長整数
 
@@ -1156,6 +1156,11 @@
     `test_moqtrun_upd_credit_restored_by_flush`
   - test: `tests/app/moqtrun_vgate_test.c` — `test_moqtrun_vgate_update_credit`
   - note: 台帳 10-10。`MOQVER_CAP_MAX_REQUEST_UPDATES` で切り替える(12-5)。
+- [x] MOQT-248 (SS10.3.1.7) REQUEST_UPDATE の送信者は、1 つのリクエストストリームで、相手の MAX_REQUEST_UPDATES を超える数の応答待ちの REQUEST_UPDATE を持ってはならない。値が 0 か、オプションがなければ、相手からの制限はない。
+  - test: `tests/app/moqtrun_upsub_test.c` — `test_moqtrun_upsub_ngr_peer_limit`
+  - test: `tests/app/moqtrun_upsub_test.c` — `test_moqtrun_upsub_peer_limit_from_setup`
+  - test: `tests/app/moqtrun_upsub_test.c` — `test_moqtrun_upsub_resume_at_the_limit`
+  - note: ハブ自身の上限は 4 です(`MOQTRUN_UPD_OUT_MAX`)。draft-19 での上限は `test_moqtrun_upsub_peer_limit_from_setup` が確かめ、ほかの 2 つは draft-22 のセッションで動きます。
 - [x] MOQT-208 (SS5.1.3, SS10.2.10-10.2.14) Range Filter のパラメーターは、差分を解決してデコードし、検証しなければならない。デコードできない値、1 つのメッセージ内での (Type, SetID) の重複、告知した MAX_FILTER_RANGES を超える Range の総数(SUBSCRIBE、FETCH、REQUEST_UPDATE)は INVALID_FILTER とする。REQUEST_UPDATE は、指定されたフィルターの型を丸ごと置き換え、長さ 0 の値はそれを取り除く。SetID 同士は OR で結ぶ。OBJECTID_FILTER と OBJECT_PROPERTY_FILTER は、ストリームとデータグラムで転送する各 Object を通すかどうかを決める。
   - test: `tests/app/moqctl_test.c` — `test_moqctl_rangefilter_value_roundtrip`
   - test: `tests/app/moqctl_test.c` —

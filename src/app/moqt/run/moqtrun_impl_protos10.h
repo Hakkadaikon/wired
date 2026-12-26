@@ -160,5 +160,12 @@ void moqtrun_pre_drop(wired_moqtrun_peer* p, u64 sid);
 int  moqtrun_relay_fin_draining(
     const wired_moqt_hub* hub, const wired_moqtrun_relay* r);
 void moqtrun_track_sink_relays(wired_moqt_hub* hub, wired_moqtrun_track* t);
+void moqtrun_ngr_pending(
+    wired_moqt_hub* hub, const wired_moqtrun_track* t, wired_moqtrun_ngr* s);
+int  moqtrun_up_track_wanted(const wired_moqtrun_track* t);
+u64  moqtrun_upd_limit(const wired_moqtrun_peer* p);
+int  moqtrun_upd_room(wired_moqt_hub* hub, wired_wt_session* wt, u8 upd_out);
+void moqtrun_resume_tick(wired_moqt_hub* hub);
+int  moqtrun_up_room(wired_moqt_hub* hub, const wired_moqtrun_up* u);
 
 #endif

@@ -27,7 +27,7 @@ moqtail 互換の SWITCH_FROM(0x24)と SSTS(sender-side track switching: 0x41、
 | ティア | 品質の段階 |
 | ペーシングセット | その Group によってティアの変更を決めるセット 1 つ |
 | busy shed | トランスポートが拒み続けたストリームを lossy relay がリセットすること([2.13](#213-busy-shed-はネットワークが混んでいなくても品質を下げることがある)) |
-| reliable stall | データが残っているのに `WIRED_MOQTREL_STALL_MS` の間データを受け取らなかった購読者を、信頼リングが外すこと |
+| reliable stall | データが残っているのに接続全体で `WIRED_MOQTREL_STALL_MS` の間、またはそのストリームで `WIRED_MOQTREL_WAIT_MAX_MS` の間データを受け取らなかった購読者を、信頼リングが外すこと |
 
 ほかの用語は [MoQT の Track 切り替え](../../features/moqt-track-switching.md) と [既知の制限: MoQT](moqt.md#1-用語) で定義している。
 

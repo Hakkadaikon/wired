@@ -22,6 +22,15 @@ static void moqtrun_rel_send_round(
     usz                  i,
     u64                  now_ms);
 
+/* Cursor i with no byte of the ring behind it has nothing to time. One at
+ * its End Object with later bytes behind it still pins them, so its clock
+ * runs on. */
+static void moqtrun_rel_untime(moqtrel_buf* rb, usz i, u64 now_ms) {
+  if (rb->subs[i].sent >= rb->tail) {
+    moqtrel_note_sent(rb, (u32)i, 0, now_ms);
+  }
+}
+
 /* One send round for cursor i: the ring's next contiguous span, deferred
  * whole while the session's credit cannot spare it, the FIN riding the
  * last one. A refusal or deferral changes nothing -- the same span
@@ -34,7 +43,8 @@ static void moqtrun_rel_send_ring(
     usz                  i,
     u64                  now_ms) {
   wired_span span = moqtrun_rel_next(rb, i);
-  if (span.n == 0) { /* caught up: only the FIN can remain */
+  if (span.n == 0) { /* caught up or at its End Object: the FIN remains */
+    moqtrun_rel_untime(rb, i, now_ms);
     moqtrun_rel_try_fin(hub, wt, relay, rb, i);
     return;
   }
@@ -85,6 +95,19 @@ static void moqtrun_rel_send_round(
   }
 }
 
+/* What cursor i's viewer took on its whole connection: a stream waiting
+ * behind others is not a stalled one. */
+static void moqtrun_rel_look(
+    wired_moqt_hub*   hub,
+    wired_wt_session* wt,
+    moqtrel_buf*      rb,
+    usz               i,
+    u64               now_ms) {
+  if (hub->io.bytes_sent) {
+    moqtrel_note_conn(rb, (u32)i, hub->io.bytes_sent(wt), now_ms);
+  }
+}
+
 /* Cursor i's whole drain turn: skip one with nothing to do or a vanished
  * destination, shed a stalled one, send one round otherwise. */
 void moqtrun_rel_drain_sub(
@@ -98,6 +121,7 @@ void moqtrun_rel_drain_sub(
   if (!dst) {
     return;
   }
+  moqtrun_rel_look(hub, dst->wt, rb, i, now_ms);
   int code = moqtrun_rel_give_up(track, relay, rb, i, now_ms);
   if (code != MOQTRUN_REL_KEEP) {
     moqtrun_rel_shed(hub, dst->wt, relay, rb, i, (u32)code);
@@ -114,7 +138,8 @@ void moqtrun_rel_maybe_release(wired_moqt_hub* hub, moqtrel_buf* rb) {
     return;
   }
   hub->io.stream_hold(rb->pub, rb->pub_stream, 0);
-  rb->held = 0;
+  rb->held       = 0;
+  rb->last_in_ms = hub->live.last_now_ms; /* held, not idle, until now */
 }
 
 /* Returns the ring to the pool. A still-applied hold is released first --

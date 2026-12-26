@@ -58,6 +58,7 @@ void srvrun_pmtu_reap_ack(srvrun_conn* c, u64 lo, u64 hi) {
 void srvrun_feed_ack_range(srvrun_conn* c, u64 lo, u64 hi) {
   if (hi > c->largest_acked) {
     c->largest_acked = hi;
+    c->acct_acked    = c->acct_consumed;
   }
   srvrun_ack_range_wt(c, lo, hi);
   srvrun_ack_range_resps(c, lo, hi);

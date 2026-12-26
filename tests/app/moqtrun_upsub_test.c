@@ -1104,6 +1104,403 @@ static void test_moqtrun_upsub_ngr_send_refused(void) {
   CHECK(mups_ngr_sent(sid, &got) == 2 && got == 3);
 }
 
+/* ===== NEW_GROUP_REQUESTs while the publisher has not answered =====
+ * draft-22 9.5: each REQUEST_UPDATE gets one answer, in order. Test list,
+ * on the PUBLISH stream and on the hub's SUBSCRIBE stream:
+ * - rising values: MOQTRUN_UPD_OUT_MAX go out, the highest of the rest
+ *   follows the first answer, and every answer is accepted
+ * - two viewers share the limit; the highest value of both is kept
+ * - a REQUEST_ERROR ends the subscription (9.5.1): nothing follows it
+ * - a value the Largest Group passed while it waited is not sent, nor a 0
+ *   (any new Group) once a new one came
+ * - a value whose send is refused goes out with the next answer or tick
+ * - the publisher's MAX_REQUEST_UPDATES (9.1.7) lowers the limit; 0 or
+ *   absent does not
+ * - an unpause at the limit waits too, ahead of the value, and settles on
+ *   its own answer
+ * - neither is counted as sent while the stream's queue is full: each
+ *   goes out once from a tick
+ * - no viewer left, or the publisher left: the waiting value is dropped */
+
+/* B's (or s's) subscription on MRDV_S1 asks for Group v. */
+static void mups_ask(wired_wt_session* s, u64 v) {
+  moqctl_params p = mups_ngr(v);
+  mtup_update(s, MRDV_S1, &p);
+}
+
+/* s asks for Groups from..to. */
+static void mups_ask_range(wired_wt_session* s, u64 from, u64 to) {
+  for (u64 v = from; v <= to; v++) {
+    mups_ask(s, v);
+  }
+}
+
+/* The PUBLISH stream's fixture: B and C subscribed; its stream id. */
+static u64 mups_ngr_pub_fixture(void) {
+  mups_pub_init(MOQVER_D22);
+  mtst_join(SESS_C);
+  moqtrun_find_by_wt(&mtst_hub, SESS_C)->ver = MOQVER_D22;
+  mups_pub_stream(2);
+  mups_sub(SESS_B, MRDV_S1);
+  mups_sub(SESS_C, MRDV_S1);
+  return MUPS_PUB_SID;
+}
+
+/* The hub's SUBSCRIBE stream's fixture, alike. */
+static u64 mups_ngr_sub_fixture(void) {
+  u64 sid = mups_ngr_fixture();
+  mups_sub(SESS_C, MRDV_S1);
+  return sid;
+}
+
+static u64 (*const mups_ngr_fixtures[])(void) = {
+    mups_ngr_pub_fixture, mups_ngr_sub_fixture};
+
+static void test_moqtrun_upsub_ngr_unanswered_is_bounded(void) {
+  for (usz i = 0; i < 2; i++) {
+    u64 got = 0;
+    u64 sid = mups_ngr_fixtures[i]();
+    mups_ask_range(SESS_B, 1, 256);
+    CHECK(mups_ngr_sent(sid, &got) == MOQTRUN_UPD_OUT_MAX);
+    CHECK(got == MOQTRUN_UPD_OUT_MAX);
+    mtst_pub_ok(SESS_A, sid);
+    CHECK(mups_ngr_sent(sid, &got) == MOQTRUN_UPD_OUT_MAX + 1 && got == 256);
+    for (usz k = 0; k < MOQTRUN_UPD_OUT_MAX; k++) {
+      mtst_pub_ok(SESS_A, sid);
+    }
+    CHECK(mups_ngr_sent(sid, &got) == MOQTRUN_UPD_OUT_MAX + 1);
+    CHECK(moqtrun_test_count_kind(11) == 0);
+    mups_ask(SESS_B, 257); /* room again */
+    CHECK(mups_ngr_sent(sid, &got) == MOQTRUN_UPD_OUT_MAX + 2 && got == 257);
+  }
+}
+
+static void test_moqtrun_upsub_ngr_two_viewers_share_the_limit(void) {
+  for (usz i = 0; i < 2; i++) {
+    u64 got = 0;
+    u64 sid = mups_ngr_fixtures[i]();
+    mups_ask_range(SESS_B, 1, 2);
+    mups_ask_range(SESS_C, 3, 4);
+    mups_ask(SESS_B, 9);
+    mups_ask(SESS_C, 7);
+    CHECK(mups_ngr_sent(sid, &got) == 4 && got == 4);
+    mtst_pub_ok(SESS_A, sid);
+    CHECK(mups_ngr_sent(sid, &got) == 5 && got == 9);
+    mtst_pub_ok(SESS_A, sid);
+    CHECK(mups_ngr_sent(sid, &got) == 5); /* 9 covers 7 */
+    CHECK(moqtrun_test_count_kind(11) == 0);
+  }
+}
+
+static void test_moqtrun_upsub_ngr_dropped_after_error(void) {
+  for (usz i = 0; i < 2; i++) {
+    u64 got = 0;
+    u64 sid = mups_ngr_fixtures[i]();
+    mups_ask_range(SESS_B, 1, 5);
+    mtst_pub_err(SESS_A, sid, MOQCTL_ERR_INTERNAL_ERROR);
+    mtst_pub_ok(SESS_A, sid);
+    CHECK(mups_ngr_sent(sid, &got) == 4 && got == 4);
+    CHECK(moqtrun_test_count_kind(11) == 0);
+  }
+}
+
+/* A's Largest Group moves to g. */
+static void mups_largest(u64 g) {
+  for (usz k = 0; k < WIRED_MOQTRUN_MAX_TRACKS_PER_PEER; k++) {
+    moqtrun_find_by_wt(&mtst_hub, SESS_A)->tracks[k].has_largest   = 1;
+    moqtrun_find_by_wt(&mtst_hub, SESS_A)->tracks[k].largest.group = g;
+  }
+}
+
+static void test_moqtrun_upsub_ngr_passed_value_dropped(void) {
+  for (usz i = 0; i < 2; i++) {
+    u64 got = 0;
+    u64 sid = mups_ngr_fixtures[i]();
+    mups_ask_range(SESS_B, 1, 5);
+    mups_largest(5);
+    mtst_pub_ok(SESS_A, sid);
+    CHECK(mups_ngr_sent(sid, &got) == 4);
+    mups_ask(SESS_B, 6);
+    CHECK(mups_ngr_sent(sid, &got) == 5 && got == 6);
+  }
+}
+
+/* A 0 waits behind updates of an earlier Group: moved 1 when a new Group
+ * comes before the answer. */
+static void mups_ngr_zero_waits(usz i, int moved) {
+  u64 got = 9;
+  u64 sid = mups_ngr_fixtures[i]();
+  mups_ask_range(SESS_B, 1, 4);
+  mups_largest(4);
+  mups_ask(SESS_B, 0);
+  CHECK(mups_ngr_sent(sid, &got) == 4);
+  mups_largest(4 + (u64)moved);
+  mtst_pub_ok(SESS_A, sid);
+  CHECK(mups_ngr_sent(sid, &got) == (moved ? 4u : 5u));
+  CHECK(got == (moved ? 4u : 0u));
+}
+
+static void test_moqtrun_upsub_ngr_zero_waits_for_one_group(void) {
+  for (usz i = 0; i < 2; i++) {
+    mups_ngr_zero_waits(i, 0);
+    mups_ngr_zero_waits(i, 1);
+  }
+}
+
+/* A value passed while it waited does not hide a 0 asked for after it. */
+static void test_moqtrun_upsub_ngr_zero_after_passed_value(void) {
+  u64 got = 9;
+  u64 sid = mups_ngr_pub_fixture();
+  mups_ask_range(SESS_B, 1, 5);
+  mups_largest(5);
+  mups_ask(SESS_B, 0);
+  mtst_pub_ok(SESS_A, sid);
+  CHECK(mups_ngr_sent(sid, &got) == 5 && got == 0);
+}
+
+/* mups_ngr_sent counts the refused try as well. */
+static void test_moqtrun_upsub_ngr_refused_value_kept(void) {
+  u64 got = 0;
+  u64 sid = mups_ngr_sub_fixture();
+  mups_ask_range(SESS_B, 1, 5);
+  g_stream_send_reject_sess = SESS_A;
+  mtst_pub_ok(SESS_A, sid);
+  g_stream_send_reject_sess = 0;
+  CHECK(mups_ngr_sent(sid, &got) == 5 && got == 5);
+  mtst_pub_ok(SESS_A, sid);
+  CHECK(mups_ngr_sent(sid, &got) == 6 && got == 5);
+  mtst_pub_ok(SESS_A, sid);
+  CHECK(mups_ngr_sent(sid, &got) == 6);
+}
+
+static void test_moqtrun_upsub_ngr_peer_limit(void) {
+  static const u64 lim[][2] = {{0, 4}, {1, 1}, {3, 3}, {4, 4}, {300, 4}};
+  for (usz k = 0; k < 2 * (sizeof lim / sizeof lim[0]); k++) {
+    u64 got = 0;
+    u64 sid = mups_ngr_fixtures[k % 2]();
+    u64 max = lim[k / 2][1];
+    moqtrun_find_by_wt(&mtst_hub, SESS_A)->peer_max_upd = lim[k / 2][0];
+    mups_ask_range(SESS_B, 1, 9);
+    wired_moqt_tick(&mtst_hub, 1); /* makes no room */
+    CHECK(mups_ngr_sent(sid, &got) == max && got == max);
+    mtst_pub_ok(SESS_A, sid);
+    CHECK(mups_ngr_sent(sid, &got) == max + 1 && got == 9);
+  }
+}
+
+static int mups_enc_setup(wired_mspan buf, usz* off, const void* m) {
+  return moqctl_setup_encode(buf, off, m);
+}
+
+/* The limit is the one A's own SETUP carries; draft-18 has no such option
+ * (moqtrun_setup_limits), whatever its number says there. */
+static void test_moqtrun_upsub_peer_limit_from_setup(void) {
+  u8           buf[64];
+  u64          got      = 0;
+  moqctl_setup m        = {0};
+  m.max_request_updates = 1;
+  usz n                 = moqtrun_envelope_put(
+      MOQVER_D22, wired_mspan_of(buf, sizeof buf), MOQCTL_T_SETUP,
+      mups_enc_setup, &m);
+  mups_pub_init(MOQVER_D22);
+  mt_feed(&mtst_hub, SESS_A, 2, wired_span_of(buf, n), 0);
+  mups_pub_stream(2);
+  mups_sub(SESS_B, MRDV_S1);
+  mups_ask_range(SESS_B, 1, 3);
+  CHECK(mups_ngr_sent(MUPS_PUB_SID, &got) == 1 && got == 1);
+  wired_moqtrun_peer* a = moqtrun_find_by_wt(&mtst_hub, SESS_A);
+  CHECK(a->peer_max_upd == 1);
+  a->ver = MOQVER_D19;
+  CHECK(moqtrun_upd_limit(a) == 1);
+  a->ver = MOQVER_D18;
+  CHECK(moqtrun_upd_limit(a) == MOQTRUN_UPD_OUT_MAX);
+  wired_moqt_on_session_close(&mtst_hub, SESS_A);
+  mtst_join(SESS_A);
+  CHECK(moqtrun_find_by_wt(&mtst_hub, SESS_A)->peer_max_upd == 0);
+}
+
+/* B subscribes paused, so nothing resumes the paused PUBLISH until it
+ * asks for FORWARD 1 with max updates still unanswered and a value waiting
+ * behind them. */
+static void mups_resume_at(u64 max) {
+  u64           v = 9;
+  moqctl_ftn    f = mrdv_f();
+  moqctl_params p = {0};
+  mups_pub_init(MOQVER_D22);
+  moqtrun_find_by_wt(&mtst_hub, SESS_A)->peer_max_upd = max;
+  mups_pub_stream(0);
+  p.items[0].type = MOQCTL_PARAM_FORWARD;
+  p.items[0].enc  = MOQCTL_PENC_UINT8;
+  p.n             = 1;
+  mtst_subscribe_p(SESS_B, MRDV_S1, &f, mtst_rid += 4, &p);
+  mups_ask_range(SESS_B, 1, max + 1);
+  p.items[0].u8v = 1;
+  mtup_update(SESS_B, MRDV_S1, &p);
+  CHECK(mups_upd_sent(MUPS_PUB_SID, MOQCTL_PARAM_FORWARD, &v) == 0);
+  wired_moqtrun_track* t = &moqtrun_find_by_wt(&mtst_hub, SESS_A)->tracks[0];
+  mtst_pub_ok(SESS_A, MUPS_PUB_SID);
+  CHECK(mups_upd_sent(MUPS_PUB_SID, MOQCTL_PARAM_FORWARD, &v) == 1 && v == 1);
+  CHECK(mups_upd_sent(MUPS_PUB_SID, MOQCTL_PARAM_NEW_GROUP_REQUEST, &v) == max);
+  for (u64 k = 1; k < max; k++) {
+    mtst_pub_ok(SESS_A, MUPS_PUB_SID);
+    CHECK(!moqtrun_track_usable(t));
+  }
+  mtst_pub_ok(SESS_A, MUPS_PUB_SID);
+  CHECK(moqtrun_track_usable(t));
+  CHECK(
+      mups_upd_sent(MUPS_PUB_SID, MOQCTL_PARAM_NEW_GROUP_REQUEST, &v) ==
+          max + 1 &&
+      v == max + 1);
+  mtst_pub_ok(SESS_A, MUPS_PUB_SID);
+  CHECK(mups_upd_sent(MUPS_PUB_SID, MOQCTL_PARAM_FORWARD, &v) == 1);
+  CHECK(moqtrun_test_count_kind(11) == 0);
+}
+
+static void test_moqtrun_upsub_resume_at_the_limit(void) {
+  mups_resume_at(1);
+  mups_resume_at(MOQTRUN_UPD_OUT_MAX);
+}
+
+/* sid's queue holds unsent replies up to its last byte, and A's
+ * connection takes nothing. */
+static wired_moqtrun_req* mups_full_queue(u64 sid) {
+  static const u8    ok[4]  = {MOQCTL_T_REQUEST_OK, 0, 1, 0};
+  wired_moqtrun_req* q      = moqtrun_req_find(&mtst_hub, SESS_A, sid);
+  g_stream_send_reject_sess = SESS_A;
+  for (usz n = 0; n < WIRED_MOQTRUN_REQ_SEND_BUF; n += sizeof ok) {
+    moqtrun_req_queue(q, wired_span_of(ok, sizeof ok));
+  }
+  CHECK(q->send_lens[q->armed_idx ^ 1] == WIRED_MOQTRUN_REQ_SEND_BUF);
+  return q;
+}
+
+static void mups_ticks(void) {
+  for (u64 k = 1; k <= 3; k++) {
+    wired_moqt_tick(&mtst_hub, k);
+  }
+}
+
+/* A paused PUBLISH with ask NEW_GROUP_REQUESTs unanswered and a full
+ * queue, then B asks for FORWARD 1. */
+static wired_moqtrun_req* mups_full_then_forward(u64 ask) {
+  moqctl_ftn    f = mrdv_f();
+  moqctl_params p = {0};
+  mups_pub_init(MOQVER_D22);
+  mups_pub_stream(0);
+  p.items[0].type = MOQCTL_PARAM_FORWARD;
+  p.items[0].enc  = MOQCTL_PENC_UINT8;
+  p.n             = 1;
+  mtst_subscribe_p(SESS_B, MRDV_S1, &f, mtst_rid += 4, &p);
+  mups_ask_range(SESS_B, 1, ask);
+  wired_moqtrun_req* q = mups_full_queue(MUPS_PUB_SID);
+  p.items[0].u8v       = 1;
+  mtup_update(SESS_B, MRDV_S1, &p);
+  wired_moqt_tick(&mtst_hub, 0);
+  CHECK(q->upd_out == ask);
+  return q;
+}
+
+static void test_moqtrun_upsub_resume_after_full_queue(void) {
+  u64                  v    = 9;
+  wired_moqtrun_req*   q    = mups_full_then_forward(0);
+  wired_moqtrun_track* t    = &moqtrun_find_by_wt(&mtst_hub, SESS_A)->tracks[0];
+  g_stream_send_reject_sess = 0;
+  mups_ticks();
+  CHECK(mups_upd_sent(MUPS_PUB_SID, MOQCTL_PARAM_FORWARD, &v) == 1 && v == 1);
+  CHECK(q->upd_out == 1 && !moqtrun_track_usable(t));
+  mtst_pub_ok(SESS_A, MUPS_PUB_SID);
+  CHECK(q->upd_out == 0 && moqtrun_track_usable(t));
+  mups_ticks();
+  CHECK(mups_upd_sent(MUPS_PUB_SID, MOQCTL_PARAM_FORWARD, &v) == 1);
+}
+
+/* A REQUEST_ERROR ends the subscription (9.5.1): the tick asks no more,
+ * whether it answers the unpause or an update before it. */
+static void test_moqtrun_upsub_resume_not_retried_after_error(void) {
+  for (u64 ask = 0; ask < 2; ask++) {
+    u64 v = 9;
+    mups_full_then_forward(ask);
+    if (ask) {
+      mtst_pub_err(SESS_A, MUPS_PUB_SID, MOQCTL_ERR_INTERNAL_ERROR);
+    }
+    g_stream_send_reject_sess = 0;
+    mups_ticks();
+    if (!ask) {
+      mtst_pub_err(SESS_A, MUPS_PUB_SID, MOQCTL_ERR_INTERNAL_ERROR);
+    }
+    mups_ticks();
+    CHECK(mups_upd_sent(MUPS_PUB_SID, MOQCTL_PARAM_FORWARD, &v) == 1 - ask);
+  }
+}
+
+/* The ticks after a held value send it once, and nothing more follows it,
+ * nor A's REQUEST_ERROR to it. */
+static void mups_held_goes_once(u64 sid, usz sent, u64 v) {
+  u64 got                   = 0;
+  g_stream_send_reject_sess = 0;
+  mups_ticks();
+  CHECK(mups_ngr_sent(sid, &got) == sent && got == v);
+  mtst_pub_err(SESS_A, sid, MOQCTL_ERR_INTERNAL_ERROR);
+  mups_ticks();
+  CHECK(mups_ngr_sent(sid, &got) == sent);
+  CHECK(moqtrun_test_count_kind(11) == 0);
+}
+
+/* With out updates unanswered: at 0 no answer is coming to send it. */
+static void test_moqtrun_upsub_ngr_waits_for_full_queue(void) {
+  for (u64 out = 0; out < 2; out++) {
+    u64 sid = mups_ngr_pub_fixture();
+    mups_ask_range(SESS_B, 1, out);
+    wired_moqtrun_req* q = mups_full_queue(sid);
+    mups_ask(SESS_B, 2);
+    CHECK(q->upd_out == out);
+    mups_held_goes_once(sid, out + 1, 2);
+  }
+}
+
+/* On the hub's SUBSCRIBE stream a value whose send is refused is held;
+ * mups_ngr_sent counts the refused try as well. */
+static void test_moqtrun_upsub_ngr_waits_for_refused_send(void) {
+  u64 sid = mups_ngr_sub_fixture();
+  mups_ask(SESS_B, 5);
+  mups_largest(5);
+  g_stream_send_reject_sess = SESS_A;
+  mups_ask(SESS_C, 6);
+  mups_held_goes_once(sid, 3, 6);
+}
+
+static void test_moqtrun_upsub_ngr_dropped_with_no_viewer(void) {
+  u64 got = 0;
+  u64 sid = mups_ngr_pub_fixture();
+  mups_ask_range(SESS_B, 1, 5);
+  wired_moqt_on_session_close(&mtst_hub, SESS_B);
+  wired_moqt_on_session_close(&mtst_hub, SESS_C);
+  mtst_pub_ok(SESS_A, sid);
+  CHECK(mups_ngr_sent(sid, &got) == 4);
+  CHECK(moqtrun_test_count_kind(11) == 0);
+}
+
+/* The next publisher's streams start clean: B's re-attached subscription
+ * asks A nothing until B does, and A owes no answer. */
+static void test_moqtrun_upsub_ngr_dropped_with_the_publisher(void) {
+  u64 got = 0;
+  mups_ngr_pub_fixture();
+  mups_ask_range(SESS_B, 1, 5);
+  wired_moqt_on_session_close(&mtst_hub, SESS_A);
+  mtst_join(SESS_A);
+  moqtrun_find_by_wt(&mtst_hub, SESS_A)->ver = MOQVER_D22;
+  g_n_calls                                  = 0;
+  mups_pub_stream(2);
+  mups_sub(SESS_B, MRDV_S2);
+  wired_moqtrun_req* q = moqtrun_req_find(&mtst_hub, SESS_A, MUPS_PUB_SID);
+  CHECK(q && q->upd_out == 0);
+  moqctl_params p = mups_ngr(1);
+  mtup_update(SESS_B, MRDV_S2, &p);
+  CHECK(mups_ngr_sent(MUPS_PUB_SID, &got) == 1 && got == 1);
+  mtst_pub_ok(SESS_A, MUPS_PUB_SID);
+  CHECK(mups_ngr_sent(MUPS_PUB_SID, &got) == 1);
+}
+
 /* ===== GOAWAY on the hub's upstream SUBSCRIBE stream (draft-23 9.2) ===== */
 
 /* A sends reps GOAWAYs (New Session URI of uri_n bytes, Timeout 0) on its
@@ -1167,6 +1564,24 @@ static void mups_goaway_moves_established(void) {
       &mtst_hub, SESS_A, MUPS_DATA_SID,
       wired_span_of(buf, mups_stream(MUPS_ALIAS, buf)), 1);
   CHECK(mups_relayed_alias(SESS_B) == mrdv_alias(SESS_B, MRDV_S1));
+}
+
+/* A NEW_GROUP_REQUEST held on the old stream moves along: it goes out once
+ * on the new one, after A's SUBSCRIBE_OK there (a REQUEST_ERROR before it
+ * answers the SUBSCRIBE). */
+static void mups_goaway_moves_held_ngr(void) {
+  moqctl_subscribe m;
+  u64              got = 0;
+  u64              old = mups_ngr_fixture();
+  mups_ask_range(SESS_B, 1, MOQTRUN_UPD_OUT_MAX + 1);
+  mups_goaways(old, 1, 0);
+  u64 sid = (u64)mups_up(SESS_A, 1, &m);
+  mups_ticks();
+  CHECK(sid != old && mups_ngr_sent(sid, &got) == 0);
+  mups_ok_prop(sid, MOQTRUN_PROP_DYNAMIC_GROUPS, 1);
+  mups_ticks();
+  CHECK(mups_ngr_sent(sid, &got) == 1 && got == MOQTRUN_UPD_OUT_MAX + 1);
+  CHECK(moqtrun_test_count_kind(11) == 0);
 }
 
 /* "more than one GOAWAY ... on a single request stream" closes
@@ -1255,6 +1670,7 @@ static void mups_goaway_new_alias(void) {
 static void test_moqtrun_upsub_goaway(void) {
   moqtrun_test_vers(MOQVER_CAP_REQ_GOAWAY23, 0, mups_goaway_reissues);
   moqtrun_test_vers(MOQVER_CAP_REQ_GOAWAY23, 0, mups_goaway_moves_established);
+  moqtrun_test_vers(MOQVER_CAP_REQ_GOAWAY23, 0, mups_goaway_moves_held_ngr);
   moqtrun_test_vers(MOQVER_CAP_REQ_GOAWAY23, 0, mups_goaway_refused);
   moqtrun_test_vers(
       MOQVER_CAP_REQ_GOAWAY23, 0, mups_goaway_after_session_goaway);
@@ -1344,4 +1760,20 @@ void test_moqtrun_upsub(void) {
   test_moqtrun_upsub_ngr_on_publish_held();
   test_moqtrun_upsub_ngr_update_refused();
   test_moqtrun_upsub_ngr_send_refused();
+  test_moqtrun_upsub_ngr_unanswered_is_bounded();
+  test_moqtrun_upsub_ngr_two_viewers_share_the_limit();
+  test_moqtrun_upsub_ngr_dropped_after_error();
+  test_moqtrun_upsub_ngr_passed_value_dropped();
+  test_moqtrun_upsub_ngr_zero_waits_for_one_group();
+  test_moqtrun_upsub_ngr_zero_after_passed_value();
+  test_moqtrun_upsub_ngr_refused_value_kept();
+  test_moqtrun_upsub_ngr_peer_limit();
+  test_moqtrun_upsub_peer_limit_from_setup();
+  test_moqtrun_upsub_resume_at_the_limit();
+  test_moqtrun_upsub_resume_after_full_queue();
+  test_moqtrun_upsub_resume_not_retried_after_error();
+  test_moqtrun_upsub_ngr_waits_for_full_queue();
+  test_moqtrun_upsub_ngr_waits_for_refused_send();
+  test_moqtrun_upsub_ngr_dropped_with_no_viewer();
+  test_moqtrun_upsub_ngr_dropped_with_the_publisher();
 }

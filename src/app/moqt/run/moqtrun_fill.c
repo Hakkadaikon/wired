@@ -106,12 +106,23 @@ int moqtrun_fill_held_for(
          moqtrun_fill_held_in(hub->fetch_waits, s, rid);
 }
 
-/* Refused for longer than WIRED_MOQTREL_STALL_MS: a peer that stopped
- * reading, so the slot is not held forever. */
+/* Refused for too long: a peer that stopped reading, so the slot is not
+ * held forever. */
 static int moqtrun_fetch_stalled(
     const wired_moqt_hub* hub, const wired_moqtrun_fetch* f) {
   return f->in_use && !moqtrun_fetch_blocked(f) &&
-         hub->live.last_now_ms - f->last_ok_ms > WIRED_MOQTREL_STALL_MS;
+         moqtrel_timed_out(f->last_ok_ms, f->conn_ms, hub->live.last_now_ms);
+}
+
+/* What f's requester took on its whole connection: a stream waiting behind
+ * others is not a stalled one (moqtrun_rel_look). */
+static void moqtrun_fetch_look(
+    const wired_moqt_hub* hub, wired_moqtrun_fetch* f) {
+  u64 sent = hub->io.bytes_sent ? hub->io.bytes_sent(f->wt) : 0;
+  if (sent != f->conn_sent) {
+    f->conn_sent = sent;
+    f->conn_ms   = hub->live.last_now_ms;
+  }
 }
 
 /* The stall names its cause: a subscriber that stopped reading its fill
@@ -136,6 +147,7 @@ int moqtrun_fetch_fail_due(wired_moqt_hub* hub, wired_moqtrun_fetch* f) {
 
 static void moqtrun_fetch_tick_cache(
     wired_moqt_hub* hub, wired_moqtrun_fetch* f) {
+  moqtrun_fetch_look(hub, f);
   moqtrun_fetch_serve(hub, f);
   if (moqtrun_fetch_stalled(hub, f)) {
     moqtrun_fetch_stop_code(hub, f, moqtrun_fetch_stall_code(f));

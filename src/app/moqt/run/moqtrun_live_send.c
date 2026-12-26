@@ -58,6 +58,7 @@ void wired_moqt_tick(wired_moqt_hub* hub, u64 now_ms) {
   moqtrun_drain_tick(hub, now_ms);
   moqtrun_pubdone_sweep(hub);
   moqtrun_rdv_tick(hub, now_ms);
+  moqtrun_resume_tick(hub);
   moqtrun_reqs_tick(hub);
   moqtrun_live_tick(hub, now_ms);
   moqtss_tick(hub, now_ms);

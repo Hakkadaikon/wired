@@ -18,12 +18,10 @@ static u64 rel_free(const moqtrel_buf* b) {
   return WIRED_MOQTREL_CAP - rel_used(b);
 }
 
-/* 1 while cursor s still pins head (live and not given up on). */
-static int rel_sub_pins(const moqtrel_sub* s) { return s->active && !s->shed; }
-
-/* 1 while cursor s still needs delivery work before the ring can close. */
-static int rel_sub_open(const moqtrel_sub* s) {
-  return rel_sub_pins(s) && !s->fin_done;
+/* 1 while cursor s still pins head and keeps the ring from closing: live,
+ * not given up on, its FIN (at its End Object too) not yet accepted. */
+static int rel_sub_pins(const moqtrel_sub* s) {
+  return s->active && !s->shed && !s->fin_done;
 }
 
 /* Copy src at tail, splitting at the physical ring end; caller checked fit. */
@@ -56,6 +54,14 @@ wired_span moqtrel_next_round(const moqtrel_buf* b, u32 sub) {
 void moqtrel_note_sent(moqtrel_buf* b, u32 sub, usz n, u64 now_ms) {
   b->subs[sub].sent += n;
   b->subs[sub].last_ok_ms = now_ms;
+}
+
+void moqtrel_note_conn(moqtrel_buf* b, u32 sub, u64 sent, u64 now_ms) {
+  moqtrel_sub* s = &b->subs[sub];
+  if (s->conn_sent != sent) {
+    s->conn_sent = sent;
+    s->conn_ms   = now_ms;
+  }
 }
 
 /* 1 iff the newest mark takes this append: same ms, or no mark free. */
@@ -120,17 +126,23 @@ int moqtrel_should_release(const moqtrel_buf* b) {
   return b->held && rel_used(b) <= WIRED_SRVLOOP_WT_BUF_CAP / 2;
 }
 
+int moqtrel_timed_out(u64 last_ok_ms, u64 conn_ms, u64 now_ms) {
+  u64 moved = u64_max(last_ok_ms, conn_ms);
+  return now_ms - moved > WIRED_MOQTREL_STALL_MS ||
+         now_ms - last_ok_ms > WIRED_MOQTREL_WAIT_MAX_MS;
+}
+
 int moqtrel_stalled(const moqtrel_buf* b, u32 sub, u64 now_ms) {
   const moqtrel_sub* s = &b->subs[sub];
   if (!rel_sub_pins(s) || s->sent >= b->tail) {
     return 0;
   }
-  return now_ms - s->last_ok_ms > WIRED_MOQTREL_STALL_MS;
+  return moqtrel_timed_out(s->last_ok_ms, s->conn_ms, now_ms);
 }
 
 int moqtrel_all_done(const moqtrel_buf* b) {
   for (u32 i = 0; i < WIRED_MOQTREL_MAX_SUBS; i++) {
-    if (rel_sub_open(&b->subs[i])) {
+    if (rel_sub_pins(&b->subs[i])) {
       return 0;
     }
   }

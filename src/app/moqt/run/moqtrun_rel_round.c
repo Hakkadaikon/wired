@@ -111,10 +111,9 @@ static int moqtrun_rel_budget_ok(
 /* Budget gate for one round: 0 lets it proceed, 1 defers it whole,
  * counted on stat_rel_wait. The cursor AND its stall clock stay put: a
  * deferral is not progress, so a peer whose credit never recovers trips
- * moqtrel_stalled after WIRED_MOQTREL_STALL_MS and is shed exactly like
- * one whose sends are refused -- it must not pin the ring (and the
- * publisher hold) forever. A healthy line recovers credit within an RTT,
- * far under the stall clock. */
+ * moqtrel_stalled and is shed exactly like one whose sends are refused --
+ * it must not pin the ring (and the publisher hold) forever. A healthy line
+ * recovers credit within an RTT, far under the stall clock. */
 int moqtrun_rel_budget_wait(wired_moqt_hub* hub, wired_wt_session* wt, usz n) {
   if (moqtrun_rel_budget_ok(hub, wt, n)) {
     return 0;

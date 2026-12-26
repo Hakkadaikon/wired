@@ -175,3 +175,5 @@ u64 qxsrv_wt_unsent(wired_wt_session* s, u64 sid) {
   const qxsrv_view* v = qxsrv_wt_moving(c, sid);
   return (v ? v->len - v->off : 0) + (c->tx_total - c->tx_sent);
 }
+
+u64 qxsrv_wt_sent(wired_wt_session* s) { return qxsrv_wt_conn(s)->tx_sent; }

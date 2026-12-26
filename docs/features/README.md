@@ -71,7 +71,7 @@ flowchart TD
 
 ## 5. 仕様ごとのカバレッジ
 
-**合計: 2994/3189 件の要件を確認済み(93.9%)。内訳は直接テスト 2622 件、
+**合計: 2997/3192 件の要件を確認済み(93.9%)。内訳は直接テスト 2625 件、
 間接 372 件、未テスト 195 件。**
 
 
@@ -159,9 +159,9 @@ flowchart TD
 | 仕様 | 確認済み | テスト済み | 間接 | 未テスト |
 |---|---|---|---|---|
 | [draft-ietf-moq-transport-18](draft-moq-transport-18.md) | 248/248 | 233 | 15 | 0 |
-| [draft-ietf-moq-transport-19](draft-moq-transport.md) | 248/248 | 232 | 16 | 0 |
-| [draft-ietf-moq-transport-22](draft-moq-transport-22.md) | 259/259 | 246 | 13 | 0 |
-| [draft-ietf-moq-transport-23](draft-moq-transport-23.md) | 299/299 | 283 | 16 | 0 |
+| [draft-ietf-moq-transport-19](draft-moq-transport.md) | 249/249 | 233 | 16 | 0 |
+| [draft-ietf-moq-transport-22](draft-moq-transport-22.md) | 260/260 | 247 | 13 | 0 |
+| [draft-ietf-moq-transport-23](draft-moq-transport-23.md) | 300/300 | 284 | 16 | 0 |
 | [draft-jennings-moq-uri-01: MOQT URI と発見](draft-jennings-moq-uri.md) | 58/58 | 41 | 17 | 0 |
 
 上の表は実験的な機能を数えない。[MoQT の Track 切り替え](moqt-track-switching.md) は moqtail 互換のオプトインの拡張(SWITCH_FROM 0x24、SWITCHING_SET_ASSIGNMENT 0x41、SSTS_ALGORITHMS 0x09)で、draft-22 のセッションで使える。draft-23 のセッションでは SSTS_ALGORITHMS を 0x3F01 に移す。

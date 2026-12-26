@@ -162,9 +162,9 @@ static void moqtrun_up_on_upd_ok(
     wired_moqtrun_peer* pp,
     wired_moqtrun_up*   u,
     wired_span          body) {
-  (void)hub;
   u->upd_out -= (u8)(u->upd_out != 0);
   moqtrun_largest_note(pp, moqtrun_up_track(pp, u), body);
+  moqtrun_ngr_pending(hub, moqtrun_up_track(pp, u), &u->ngr);
 }
 
 /* PUBLISH_STATE_NOTIFY (draft-23 9.10): only its LARGEST_OBJECT is read
@@ -178,9 +178,9 @@ static void moqtrun_up_on_psn(
   moqtrun_largest_note(pp, moqtrun_up_track(pp, u), body);
 }
 
-/* REQUEST_ERROR: an outstanding REQUEST_UPDATE's answer (its
- * NEW_GROUP_REQUEST no longer outstanding, draft-18 10.2.13), else the
- * SUBSCRIBE's. */
+/* REQUEST_ERROR: an outstanding REQUEST_UPDATE's answer, else the
+ * SUBSCRIBE's. The publisher ends the subscription (draft-23 9.5.1,
+ * draft-18 10.9.1): no NEW_GROUP_REQUEST is outstanding or waiting. */
 static void moqtrun_up_on_reqerr(
     wired_moqt_hub*     hub,
     wired_moqtrun_peer* pp,
@@ -191,7 +191,7 @@ static void moqtrun_up_on_reqerr(
     return;
   }
   u->upd_out--;
-  u->ngr.out = 0;
+  u->ngr = (wired_moqtrun_ngr){0};
 }
 
 /* draft-23 9.5: the hub sent this SUBSCRIBE, so a REQUEST_UPDATE from

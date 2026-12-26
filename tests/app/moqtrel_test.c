@@ -128,6 +128,24 @@ static void test_moqtrel_reclaim_skips_abandoned_sub(void) {
   CHECK(g_moqtrel_rb.head == 100);
 }
 
+/* A cursor whose FIN went out at its End Object takes nothing more: it
+ * neither pins the bytes behind it, so a hold ends, nor stalls. */
+static void test_moqtrel_reclaim_skips_finished_sub(void) {
+  moqtrel_buf* b = &g_moqtrel_rb;
+  moqtrel_reset(b);
+  b->subs[0].active = 1;
+  b->subs[1].active = 1;
+  b->held           = 1;
+  CHECK(moqtrel_test_fill(WIRED_SRVLOOP_WT_BUF_CAP) == 1);
+  moqtrel_note_sent(b, 0, WIRED_SRVLOOP_WT_BUF_CAP, 0);
+  moqtrel_note_sent(b, 1, 40, 0);
+  b->subs[1].fin_done = 1;
+  moqtrel_reclaim(b);
+  CHECK(b->head == b->tail);
+  CHECK(moqtrel_should_release(b) == 1);
+  CHECK(moqtrel_stalled(b, 1, 2 * WIRED_MOQTREL_WAIT_MAX_MS) == 0);
+}
+
 static void test_moqtrel_reclaim_skips_detached_sub(void) {
   moqtrel_reset(&g_moqtrel_rb);
   g_moqtrel_rb.subs[0].active = 1;
@@ -169,6 +187,23 @@ static void test_moqtrel_stalled_after_timeout(void) {
   moqtrel_note_sent(&g_moqtrel_rb, 0, 10, 1000); /* caught up: no stall */
   CHECK(moqtrel_stalled(&g_moqtrel_rb, 0, 1001 + WIRED_MOQTREL_STALL_MS) == 0);
   CHECK(moqtrel_stalled(&g_moqtrel_rb, 1, 99999999) == 0); /* inactive */
+}
+
+/* Bytes on the connection restart the short clock, an unchanged count does
+ * not, and the long one runs from the cursor's own last send alone. */
+static void test_moqtrel_stalled_counts_the_connection(void) {
+  moqtrel_buf* b = &g_moqtrel_rb;
+  moqtrel_reset(b);
+  b->subs[0].active = 1;
+  CHECK(moqtrel_test_fill(10) == 1);
+  moqtrel_note_sent(b, 0, 0, 1000);
+  moqtrel_note_conn(b, 0, 500, 9000);
+  moqtrel_note_conn(b, 0, 500, 12000);
+  CHECK(moqtrel_stalled(b, 0, 9000 + WIRED_MOQTREL_STALL_MS) == 0);
+  CHECK(moqtrel_stalled(b, 0, 9001 + WIRED_MOQTREL_STALL_MS) == 1);
+  moqtrel_note_conn(b, 0, 501, 1000 + WIRED_MOQTREL_WAIT_MAX_MS);
+  CHECK(moqtrel_stalled(b, 0, 1000 + WIRED_MOQTREL_WAIT_MAX_MS) == 0);
+  CHECK(moqtrel_stalled(b, 0, 1001 + WIRED_MOQTREL_WAIT_MAX_MS) == 1);
 }
 
 static void test_moqtrel_all_done_when_subs_finish(void) {
@@ -267,9 +302,11 @@ void test_moqtrel(void) {
   test_moqtrel_note_sent_advances_cursor();
   test_moqtrel_reclaim_follows_slowest();
   test_moqtrel_reclaim_skips_abandoned_sub();
+  test_moqtrel_reclaim_skips_finished_sub();
   test_moqtrel_reclaim_skips_detached_sub();
   test_moqtrel_release_at_low_watermark();
   test_moqtrel_stalled_after_timeout();
+  test_moqtrel_stalled_counts_the_connection();
   test_moqtrel_all_done_when_subs_finish();
   test_moqtrel_wraps_ring_end_many_times();
 }

@@ -287,7 +287,8 @@
 - [x] MQ18-229 (§10.2.13) 下流の SUBSCRIBE や REQUEST_UPDATE が NEW_GROUP_REQUEST を持つ場合、ハブはそれを上流の SUBSCRIBE に含めるか、Established の購読なら上流へ REQUEST_UPDATE で送らなければならない(値が 0 か Largest Group より大きく、Track が動的な Group に対応し、未処理の要求がないとき)。
   - evidence: `moqtrun_ngr_upstream` は待っている側の値を上流の SUBSCRIBE にコピーする(`test_moqtrun_upsub_ngr_in_subscribe`)。`moqtrun_ngr_relay` は 3 つの条件の下で、ハブ自身の上流の SUBSCRIBE ストリームに REQUEST_UPDATE を送り、Largest Group が進むまで未処理として扱う(`test_moqtrun_upsub_ngr_update`)。
   - test: `tests/app/moqtrun_upsub_test.c` —
-    `test_moqtrun_upsub_ngr_on_publish` (PUBLISH で始まった Track。REQUEST_UPDATE は PUBLISH ストリームで運ばれ、その REQUEST_OK / REQUEST_ERROR の応答もそこで解析する)
+    `test_moqtrun_upsub_ngr_on_publish` (PUBLISH で始まった Track。REQUEST_UPDATE は PUBLISH ストリームで運ばれ、その REQUEST_OK / REQUEST_ERROR の応答もそこで解析する)、
+    `test_moqtrun_upsub_ngr_unanswered_is_bounded` (未応答の REQUEST_UPDATE が上限に達したら、最大の値だけを保留し、応答が届いてから送る)
   - note: 従来の双方向制御ストリーム 1 本で届いた PUBLISH には送らない。
 - [x] MQ18-053 (§9.4, §9.5) 複数の購読者が同じ Track を要求したとき、リレーはその Track への認可済みの購読を集約してもよい。その場合、Established の上流の購読がある Track への SUBSCRIBE には SUBSCRIBE_OK で応答し、上流の 1 つの Object を一致する下流の購読者全員へ転送する。
   - test: `tests/app/moqtrun_test.c` —

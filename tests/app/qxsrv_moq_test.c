@@ -345,6 +345,7 @@ static void test_qxsrv_chatlive_over_qmux(void) {
   CHECK(sid >= 0);
   qxsmq_inflight_seen = wired_server_wt_stream_inflight(s, (u64)sid);
   CHECK(wired_server_wt_stream_unsent(s, (u64)sid) >= sizeof qxsmq_frag);
+  u64 before = wired_server_wt_bytes_sent(s);
   while (wired_server_wt_stream_inflight(s, (u64)sid) &&
          clock_mono_ms() < end) {
     qxsrvt_rounds(q, QXSMQ_T0, TLSC_RX_CAP, 1);
@@ -352,6 +353,7 @@ static void test_qxsrv_chatlive_over_qmux(void) {
   CHECK(qxsmq_inflight_seen == 1);
   CHECK(wired_server_wt_stream_inflight(s, (u64)sid) == 0);
   CHECK(wired_server_wt_stream_unsent(s, (u64)sid) == 0);
+  CHECK(wired_server_wt_bytes_sent(s) >= before + sizeof qxsmq_frag);
   CHECK(qxsmq_wait_got(q, sizeof qxsmq_frag));
   CHECK(qxsrvt_cl.got_n == sizeof qxsmq_frag);
   CHECK(bytes_span_eq(

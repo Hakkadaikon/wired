@@ -302,4 +302,7 @@ int qxsrv_wt_inflight(wired_wt_session* s, u64 sid);
  * taken (the ring is shared by all streams and written in order). */
 u64 qxsrv_wt_unsent(wired_wt_session* s, u64 sid);
 
+/* Bytes the socket has taken since accept. */
+u64 qxsrv_wt_sent(wired_wt_session* s);
+
 #endif

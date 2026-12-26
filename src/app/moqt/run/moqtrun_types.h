@@ -183,6 +183,14 @@ typedef struct {
    * initializers stay valid; a table built without it (0) leaves the fixed
    * times alone. */
   u64 (*min_rtt_ms)(wired_wt_session* s);
+  /** wired_server_wt_bytes_sent-shaped: a byte count that moves while s's
+   * peer takes data, all streams together (on QMux it counts control frames
+   * too). The reliable relay reads a change as "this viewer still takes
+   * data", so a stream that only waits behind others of its connection is
+   * not given up as stalled. Kept last so older
+   * positional initializers stay valid; a table built without it (0) gives
+   * a waiting stream WIRED_MOQTREL_STALL_MS only. */
+  u64 (*bytes_sent)(wired_wt_session* s);
 } wired_moqt_io;
 
 /** RFC 9218 urgency of a subscriber stream from its subscription's

@@ -145,6 +145,15 @@ u64 wired_server_wt_min_rtt_ms(wired_wt_session* s) {
   return c ? c->rtt.min_rtt / 1000 : 0;
 }
 
+static u64 srvrun_wt_bytes_sent_quic(wired_wt_session* s) {
+  const srvrun_conn* c = srvrun_session_conn(s);
+  return c ? c->acct_acked : 0;
+}
+
+u64 wired_server_wt_bytes_sent(wired_wt_session* s) {
+  return qxsrv_wt_owns(s) ? qxsrv_wt_sent(s) : srvrun_wt_bytes_sent_quic(s);
+}
+
 /* 1 iff wired_server_wt_stream_reset has nothing to do for stream_id: its
  * send part already ended, or it is foreign to session slot sidx. */
 static int srvrun_wt_reset_moot(srvrun_conn* c, int sidx, u64 stream_id) {

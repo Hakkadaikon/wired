@@ -25,6 +25,7 @@
 | `WIRED_MOQTRUN_MAX_SUBS` | 31 | Track あたりの購読者数 | 購読者の空きスロットなし |
 | `WIRED_MOQTRUN_MAX_FILTER_RANGES` | 4 | リクエストあたりの Range Filter の範囲数 | REQUEST_ERROR INVALID_FILTER |
 | `WIRED_MOQTRUN_MAX_REQ_UPDATES` | 4 | 未応答の REQUEST_UPDATE | TOO_MANY_REQUEST_UPDATES(d19 以降) |
+| `MOQTRUN_UPD_OUT_MAX` | 4(パブリッシャーの MAX_REQUEST_UPDATES がこれより小さければその値) | ハブが上流のストリーム 1 本に送った未応答の REQUEST_UPDATE | 一時停止の解除と NEW_GROUP_REQUEST(最大の値だけ)を応答が届くまで保留する |
 | `WIRED_MOQTRUN_IMPL_MAX` | 64 | MOQT_IMPLEMENTATION のバイト数 | 値を切り詰め |
 | `WIRED_MOQTRUN_HOLD_BUF` | 2048 | SETUP の前に保持するバイト数 | リクエストを EXCESSIVE_LOAD でリセット、Object を破棄 |
 | `WIRED_MOQTRUN_EARLY_BUF` | 2048 | 上流の SUBSCRIBE_OK より前の SUBGROUP のバイト数 | ストリームを破棄 |
@@ -37,7 +38,7 @@
 | `WIRED_MOQTRUN_MAX_RDV` / `_RDV_PER_SESSION` | 16 / 4(moqt_chat のプロファイル では 24 / 6) | ランデブーの保留 | SUBSCRIBE を EXCESSIVE_LOAD で拒否 |
 | `WIRED_MOQTRUN_RDV_MAX_MS` | 1500 | ランデブーの保留時間 | 保留がタイムアウト(逸脱) |
 | `WIRED_MOQTRUN_MAX_UP` | 16(moqt_chat のプロファイル では 24) | 上流を待つもの | 待機を EXCESSIVE_LOAD で拒否 |
-| `WIRED_MOQTRUN_MAX_FETCHES`(+ fetch_waits) | 8 (+8)(moqt_chat のプロファイル では 16 (+16)) | 処理する FETCH とフィル | REQUEST_ERROR INTERNAL_ERROR |
+| `WIRED_MOQTRUN_MAX_FETCHES`(+ fetch_waits) | 8 (+8)(moqt_chat のプロファイル では 16 (+16)) | 処理する FETCH とフィル。順番を待つものは、送信を受け付けないまま `WIRED_MOQTREL_WAIT_MAX_MS`(接続全体が進まなければ `WIRED_MOQTREL_STALL_MS`)たつまで枠を占める | REQUEST_ERROR INTERNAL_ERROR |
 | `WIRED_MOQTRUN_UPFETCH_BUDGET_MS` | 2000 | 上流 FETCH のレッグの時間 | レッグが終わる |
 | `WIRED_MOQTRUN_RELAY_FRAG_MAX` | 16384 | 分断された Object を丸ごと保持する大きさ | それより大きいペイロードはそのまま流す |
 | `WIRED_MOQTRUN_TRACK_PROPS_MAX` | 96 | 転送する Track Properties | 空にして転送 |
@@ -49,9 +50,10 @@
 | `MOQSSTS_MAX_MEMBERS` | 4 | 切り替えセットあたりのメンバー数 | SWITCHING_SET_ASSIGNMENT を INTERNAL_ERROR で拒否 |
 | `MOQCTL_SSTS_MAX_ALGS` | 4 | SSTS_ALGORITHMS の ID | 超えた ID は保持も送信もしない |
 | `WIRED_MOQTSW_SOFT_WAIT_MS` | 4000 | Soft の切り替えの待ち時間 | 古い Track を諦める |
-| `WIRED_MOQTREL_POOL` | 4 | 信頼リング | 以降の信頼 Track は lossy な経路を使う |
+| `WIRED_MOQTREL_POOL` | 4 | 信頼リング。順番を待つ購読者がいるリングは、送信を受け付けないまま `WIRED_MOQTREL_WAIT_MAX_MS` たつまで戻らない | 以降の信頼 Track は lossy な経路を使う |
 | `WIRED_MOQTREL_CAP` | 3 x `WIRED_SRVLOOP_WT_BUF_CAP` | リングの大きさ | リングが一周する |
-| `WIRED_MOQTREL_STALL_MS` | 10000 | 遅い購読者を待つ時間 | 遅い購読者を外す(リセット) |
+| `WIRED_MOQTREL_STALL_MS` | 10000 | 接続全体で何も受け取らない購読者を待つ時間 | その購読者を外す(リセット) |
+| `WIRED_MOQTREL_WAIT_MAX_MS` | 60000 | 接続のほかのストリームは進むが、このストリームが順番を待つ時間(信頼 Track、FETCH、fill) | その購読者を外す(リセット) |
 | `WIRED_MOQTREL_MAX_SUBS` / `_MARKS` | 31 / 8 | リングのカーソル / 到着マーク | 購読者にカーソルがない / 配送のタイムアウトが早く発火することがある |
 | `MOQCACHE_OBJ_MAX` | 65472 | キャッシュする Object のペイロード | それより大きい Object はキャッシュしない |
 

@@ -128,14 +128,74 @@ void moqtrun_pub_answered(
 }
 
 /* The unpause on t's PUBLISH answered code: its waiters re-run on
- * REQUEST_OK; on REQUEST_ERROR they get its code and t stays paused, on
- * every draft (9.5: a refused REQUEST_UPDATE changes nothing). */
+ * REQUEST_OK; on REQUEST_ERROR they get its code and t counts as paused
+ * until its PUBLISH ends: the publisher closes the subscription (draft-23
+ * 9.5.1, draft-18 10.9.1). */
 static void moqtrun_resume_settle(
     wired_moqt_hub* hub, wired_moqtrun_track* t, u64 code) {
   int ok        = code == MOQTRUN_REQ_ACCEPT;
   t->pub_paused = (u8)!ok;
   moqtrun_resume_end(
       hub, t, ok ? moqtrun_rdv_do_resume : moqtrun_rdv_do_refuse, code);
+}
+
+static int moqtrun_resume_retries(
+    const wired_moqtrun_peer* p, const wired_moqtrun_track* t) {
+  return p->in_use && t->in_use && t->resume_retry;
+}
+
+static void moqtrun_resume_tick_peer(
+    wired_moqt_hub* hub, wired_moqtrun_peer* p) {
+  for (usz i = 0; i < WIRED_MOQTRUN_MAX_TRACKS_PER_PEER; i++) {
+    if (moqtrun_resume_retries(p, &p->tracks[i])) {
+      moqtrun_pub_resume(hub, &p->tracks[i]);
+    }
+  }
+}
+
+/* The NEW_GROUP_REQUEST waiting on PUBLISH stream q, if any. */
+static void moqtrun_resume_tick_req(wired_moqt_hub* hub, wired_moqtrun_req* q) {
+  wired_moqtrun_peer* p = moqtrun_open_peer(hub, q->wt);
+  if (p) {
+    moqtrun_ngr_pending(
+        hub, moqtrun_pubdone_track_of(p, q->request_id), &q->ngr);
+  }
+}
+
+/* The same for the hub's SUBSCRIBE stream u. */
+static void moqtrun_resume_tick_up(wired_moqt_hub* hub, wired_moqtrun_up* u) {
+  wired_moqtrun_peer* p = moqtrun_open_peer(hub, u->wt);
+  if (p) {
+    moqtrun_ngr_pending(hub, moqtrun_up_track(p, u), &u->ngr);
+  }
+}
+
+static void moqtrun_resume_tick_reqs(wired_moqt_hub* hub) {
+  for (usz i = 0; i < WIRED_MOQTRUN_MAX_REQS; i++) {
+    if (hub->reqs[i].in_use & hub->reqs[i].ngr.has_pend) {
+      moqtrun_resume_tick_req(hub, &hub->reqs[i]);
+    }
+  }
+}
+
+static void moqtrun_resume_tick_ups(wired_moqt_hub* hub) {
+  for (usz i = 0; i < WIRED_MOQTRUN_MAX_UP; i++) {
+    if (hub->ups[i].in_use & hub->ups[i].ngr.has_pend) {
+      moqtrun_resume_tick_up(hub, &hub->ups[i]);
+    }
+  }
+}
+
+/* Asks again for every unpause a full queue turned away, then for every
+ * NEW_GROUP_REQUEST still waiting: no answer may be due that would send
+ * them. Only those: an update the publisher refused would be sent again on
+ * every tick. */
+void moqtrun_resume_tick(wired_moqt_hub* hub) {
+  for (usz i = 0; i < WIRED_MOQTRUN_MAX_SESSIONS; i++) {
+    moqtrun_resume_tick_peer(hub, &hub->peers[i]);
+  }
+  moqtrun_resume_tick_reqs(hub);
+  moqtrun_resume_tick_ups(hub);
 }
 
 /* draft-23 12.4 -> 12.3: the REQUEST_ERROR twin of a PUBLISH_DONE Status

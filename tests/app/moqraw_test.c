@@ -293,6 +293,7 @@ static void test_moqrawio_real(void) {
   CHECK(io.send_budget && io.close_session && io.send_datagram);
   CHECK(io.stream_unsent == wired_server_wt_stream_unsent);
   CHECK(io.min_rtt_ms == wired_server_wt_min_rtt_ms);
+  CHECK(io.bytes_sent == wired_server_wt_bytes_sent);
   CHECK(io.send_uni2 == 0);
 }
 
