@@ -40,7 +40,7 @@ covered by any number here: Safari, macOS, phones, real access networks.
 - [ ] 2 Send window against bandwidth x delay — (measure, T14). 128 KiB per stream.
 - [ ] 3 No wait for the old stream's close at a Group switch — (media: already done; late FIN: T4).
 - [ ] 4 Voice as DATAGRAM — (already done). 20 ms = 1 Object = 1 DATAGRAM, stream fallback kept.
-- [ ] 5 Fixed receive buffers and start waits — (adopt, T5).
+- [x] 5 Fixed receive buffers and start waits — adopted: the voice buffer and the playhead give back delay they no longer need. See "Voice delay".
 - [ ] 6 Parallel reads of uni streams — (already done; a header split across chunks loses the stream in the app: T14).
 - [ ] 7 Refill of flow-control and stream credit — (already done).
 - [ ] 8 Small writes joined — (server: already done; browser video: T6).
@@ -49,7 +49,7 @@ covered by any number here: Safari, macOS, phones, real access networks.
 - [ ] 11 First frame in one round trip — (already done). SUBSCRIBE carries the fill request.
 - [ ] 12 Keyframes on demand — (adopt, T10). Hub ready, app never asks; fixed 2 s interval.
 - [ ] 13 Low-latency encoder and decoder settings — (adopt, T7).
-- [ ] 14 Jitter buffer follows the measured jitter — (adopt, T5).
+- [x] 14 Jitter buffer follows the measured jitter — adopted: the buffer already grew with the jitter; now it also shrinks again. See "Voice delay".
 - [ ] 15 Congestion control chosen by measurement — (measure, T9).
 - [ ] 16 Bitrate adaptation — (adopt, T2 and T13).
 - [ ] 17 Fast connection setup — (adopt, T11). TCP_NODELAY already set.
@@ -90,3 +90,24 @@ and more in p95, so a change counts only when both seeds move the same way
 by more than that. The low variant was drawn once in all 16 runs.
 
 Later results are filled in per task.
+
+### Voice delay (points 5 and 14)
+
+Receive delay of voice in ms: jitter-buffer drain p50 plus the playhead lag of
+the last quarter, mean over the clients. Both builds of a pair run on the same
+CI runner, one after the other; compare within a pair only.
+
+| Scenario | Pairs | Before | After | Concealed frames before / after |
+| --- | --- | --- | --- | --- |
+| `s1-voice-clean`, 90 s, no impairment | 10 | 73 (58-82) | 59 (54-65) | 0 / 0 |
+| `s3-voice-loss`, 2 % loss, 40 ms per leg | 4 | 179 | 180 | 5828 / 5910 |
+
+- Without impairment 9 of 10 pairs are faster and all 20 runs pass the gate.
+  With loss the buffer has to stay deep, so nothing changes.
+- An earlier version, which waited for two frames past a gap before it called
+  the gap a loss, was dropped: with one lost frame every 15 s it had 7 short
+  gaps in 3 minutes (18 ms in all) instead of 2 (4 ms).
+- Limits: two frames that swap places at the lowest target conceal one of
+  them (20 ms); a pause of the page shorter than about 83 ms is never learned
+  and costs at most one gap each time; a second page of the same person that
+  takes over within the first 5 s of a session can be silent for up to 5.1 s.
