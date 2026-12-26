@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { JitterBufferManager } from "../jitterBuffer";
 import { CANDIDATE_PARTICIPANT_IDS, ownTrackAlias } from "../moqtClient";
 import { MoqtVoiceClient, ownAudioTrackAlias } from "../moqtVoiceClient";
 import {
@@ -122,7 +123,7 @@ describe("MoqtVoiceClient.sendOpusFrame", () => {
 		expect(wt.createUnidirectionalStream).not.toHaveBeenCalled();
 		expect(wt.datagramWrites.length).toBe(2);
 		const d = decodeObjectDatagram(wt.datagramWrites[1]);
-		expect(d.type).toBe(0x08n);
+		expect(d.type).toBe(0x09n); // DEFAULT_PRIORITY + PROPERTIES (the copy)
 		expect(d.trackAlias).toBe(ownAudioTrackAlias("user1"));
 		expect(d.groupId).toBe(0n);
 		expect(d.objectId).toBe(1n);
@@ -390,5 +391,224 @@ describe("MoqtVoiceClient across a transport switch", () => {
 		(chat1 as { webTransport?: unknown }).webTransport = undefined;
 		await client.sendOpusFrame(new Uint8Array([1]));
 		expect(wt2.writes).toEqual([]);
+	});
+});
+
+// Each voice datagram also carries the frame before it (Object Property
+// 0x79), so one lost datagram costs no frame.
+describe("MoqtVoiceClient: the copy of the previous frame", () => {
+	let now = 0;
+	let writeMs = 0;
+	beforeEach(() => {
+		now = 1000;
+		writeMs = 0;
+		vi.spyOn(performance, "now").mockImplementation(() => now);
+	});
+	afterEach(() => vi.restoreAllMocks());
+
+	async function sender(maxDatagramSize = 1200, kind = "webtransport") {
+		const wt = fakeWebTransport({
+			maxDatagramSize,
+			onDatagramWrite: () => {
+				now += writeMs;
+			},
+		});
+		const chat = Object.assign(fakeChatClient(wt), { transportKind: kind });
+		const client = new MoqtVoiceClient(chat, { onOpusFrame: vi.fn() });
+		await client.publishAudioTrack();
+		/** `count` frames 20 ms apart, frame n holding the byte n. */
+		const talk = async (count: number) => {
+			for (let i = 0; i < count; i++) {
+				const start = now;
+				await client.sendOpusFrame(new Uint8Array([n++]));
+				now = Math.max(now, start + 20);
+			}
+		};
+		let n = 0;
+		/** Per datagram sent: the property bytes as an array. */
+		const copies = () =>
+			wt.datagramWrites.map((w) => [...decodeObjectDatagram(w).properties]);
+		return { wt, client, talk, copies };
+	}
+
+	// What user1 sent, relayed as user2's: the hub only changes the alias.
+	const relayed = (wire: Uint8Array) => ({
+		...decodeObjectDatagram(wire),
+		trackAlias: ownAudioTrackAlias("user2"),
+	});
+
+	function receiver() {
+		const got: [number, number[]][] = [];
+		const jitter = new JitterBufferManager("user1", 8);
+		const client = new MoqtVoiceClient(fakeChatClient(fakeWebTransport()), {
+			onOpusFrame: (id, p) => {
+				got.push([p.seq, [...p.opus]]);
+				jitter.push(id, p.seq);
+			},
+		});
+		return { client, got, jitter };
+	}
+
+	/** Frames 0..n-1 sent, then only the datagrams `arrive` delivered. */
+	async function deliver(n: number, arrive: number[]) {
+		const s = await sender();
+		await s.talk(n);
+		const r = receiver();
+		for (const i of arrive)
+			r.client.handleIncomingDatagram(relayed(s.wt.datagramWrites[i]));
+		return r.got;
+	}
+
+	it("goes out with every datagram but the first", async () => {
+		const { talk, copies } = await sender();
+		await talk(3);
+		expect(copies()).toEqual([[], [0x79, 1, 0], [0x79, 1, 1]]);
+	});
+
+	it("restores a single lost frame under its own seq, before the next one", async () => {
+		expect(await deliver(4, [0, 2, 3])).toEqual([
+			[0, [0]],
+			[1, [1]],
+			[2, [2]],
+			[3, [3]],
+		]);
+	});
+
+	it("restores the second of two frames lost in a row", async () => {
+		const got = await deliver(4, [0, 3]);
+		expect(got.map(([seq]) => seq)).toEqual([0, 2, 3]);
+	});
+
+	it("passes no frame on twice when two datagrams swap", async () => {
+		const got = await deliver(4, [0, 2, 1, 3]);
+		expect(got.map(([seq]) => seq)).toEqual([0, 1, 2, 3]);
+	});
+
+	it("passes no frame on twice when a datagram is duplicated", async () => {
+		const got = await deliver(3, [0, 1, 1, 2, 2]);
+		expect(got.map(([seq]) => seq)).toEqual([0, 1, 2]);
+	});
+
+	it("restores the frame before the seq wrap", async () => {
+		const s = await sender();
+		await s.talk(0x10001);
+		const r = receiver();
+		for (const i of [0xfffe, 0x10000])
+			r.client.handleIncomingDatagram(relayed(s.wt.datagramWrites[i]));
+		expect(r.got.map(([seq]) => seq)).toEqual([0xfffd, 0xfffe, 0xffff, 0]);
+	});
+
+	it("a new sender's first datagram names no frame before seq 0", async () => {
+		const r = receiver();
+		const old = await sender();
+		await old.talk(3);
+		for (const w of old.wt.datagramWrites)
+			r.client.handleIncomingDatagram(relayed(w));
+		r.client.forgetParticipant("user2");
+		const again = await sender();
+		await again.talk(2);
+		for (const w of again.wt.datagramWrites)
+			r.client.handleIncomingDatagram(relayed(w));
+		expect(r.got.map(([seq]) => seq)).toEqual([0, 1, 2, 0, 1]);
+	});
+
+	it("is left out after a mute: the frame before it is old", async () => {
+		const { talk, copies } = await sender();
+		await talk(1);
+		now += 21; // 41 ms since the last frame
+		await talk(1);
+		now += 20; // 40 ms: a frame's interval plus one of margin
+		await talk(1);
+		expect(copies()).toEqual([[], [], [0x79, 1, 1]]);
+	});
+
+	it("is left out when the frames between were never sent", async () => {
+		const { client, wt, talk, copies } = await sender();
+		await talk(1);
+		const datagrams = wt.webTransport.datagrams as { maxDatagramSize: number };
+		datagrams.maxDatagramSize = 1; // seq 1 goes on the stream
+		await client.sendOpusFrame(new Uint8Array([1]));
+		datagrams.maxDatagramSize = 1200;
+		await talk(1);
+		expect(copies()).toEqual([[], []]);
+	});
+
+	it("is left out when the datagram would exceed maxDatagramSize", async () => {
+		// Type, alias, group, object, seq (2) and one Opus byte: 7 bytes. The
+		// copy adds its Properties Length, type, length and one byte: 11.
+		const tight = await sender(10);
+		await tight.talk(2);
+		expect(tight.copies()).toEqual([[], []]);
+		const enough = await sender(11);
+		await enough.talk(2);
+		expect(enough.copies()).toEqual([[], [0x79, 1, 0]]);
+	});
+
+	it("is left out over QMux, whose datagrams are not lost", async () => {
+		const { talk, copies } = await sender(1200, "qmux-ws");
+		await talk(2);
+		expect(copies()).toEqual([[], []]);
+	});
+
+	it("is left out from the second slow write in a row until 4 s after the last", async () => {
+		const { talk, copies } = await sender();
+		const last = () => copies().at(-1)?.length;
+		await talk(2);
+		writeMs = 5;
+		await talk(1);
+		writeMs = 4;
+		await talk(3); // one slow write alone says nothing, nor do quick ones
+		expect(last()).toBe(3);
+		writeMs = 5;
+		await talk(3); // the third is sent after two slow ones
+		expect(last()).toBe(0);
+		writeMs = 0;
+		await talk(198);
+		expect(last()).toBe(0);
+		await talk(5);
+		expect(last()).toBe(3);
+	});
+
+	it("a property list that does not decode costs only the copy", () => {
+		for (const properties of [
+			[0x79, 9, 1], // a copy longer than the list
+			[0x79], // no length
+			[0x79, 0], // an empty copy
+			[0x02, 5], // some other property
+			[0x7b, 1, 5], // another application's
+		]) {
+			const r = receiver();
+			r.client.handleIncomingDatagram(
+				decodeObjectDatagram(
+					encodeObjectDatagram({
+						type: 0x09n,
+						trackAlias: ownAudioTrackAlias("user2"),
+						groupId: 0n,
+						objectId: 7n,
+						properties: new Uint8Array(properties),
+						payload: new Uint8Array([0, 7, 1]),
+					}),
+				),
+			);
+			expect(r.got).toEqual([[7, [1]]]);
+		}
+	});
+
+	// One datagram per 20 ms tick, every tenth lost. The buffer has walked its
+	// target down to 1 by the time the losses start.
+	it("the jitter buffer reports no loss and keeps its target", async () => {
+		const s = await sender();
+		await s.talk(1000);
+		const r = receiver();
+		const pulled = s.wt.datagramWrites.flatMap((w, i) => {
+			now += 20;
+			if (i < 600 || i % 10 !== 0) r.client.handleIncomingDatagram(relayed(w));
+			return r.jitter.pull("user2");
+		});
+		expect(pulled.filter((p) => p.type === "lost")).toEqual([]);
+		expect(pulled.filter((p) => p.type === "frame").length).toBeGreaterThan(
+			990,
+		);
+		expect(r.jitter.targetDepth("user2")).toBe(1);
 	});
 });

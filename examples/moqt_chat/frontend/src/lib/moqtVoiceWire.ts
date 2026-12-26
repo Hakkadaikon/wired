@@ -11,7 +11,9 @@
 import { SUBGROUP_HEADER_TYPE } from "./moqtClient";
 import {
 	concatBytes,
+	decodeKvpSpan,
 	decodeSubgroupObject,
+	encodeKvp,
 	encodeVarint,
 	MoqtDecodeError,
 	MoqtTruncatedError,
@@ -46,6 +48,29 @@ export function decodeVoiceObjectPayload(
 		seq: (bytes[0] << 8) | bytes[1],
 		opus: bytes.slice(SEQ_LEN),
 	};
+}
+
+// The Opus bytes of the Object before the one that carries this Object
+// Property (Object ID minus 1). 0x78-0x7F are for applications
+// (draft-ietf-moq-transport-23 8.4), and an odd Type has a byte-string value.
+const PROP_PREVIOUS_OPUS = 0x79n;
+
+/** The Properties of a datagram that also carries the frame before it. */
+export const encodePreviousOpus = (opus: Uint8Array): Uint8Array =>
+	encodeKvp({ type: PROP_PREVIOUS_OPUS, raw: opus }, 0n);
+
+/** The frame before, if `properties` hold one. A list that does not decode
+ * holds none: the datagram's own frame is still good. */
+export function decodePreviousOpus(
+	properties: Uint8Array,
+): Uint8Array | undefined {
+	try {
+		const pairs = decodeKvpSpan(properties, 0, properties.length);
+		const raw = pairs.find((p) => p.type === PROP_PREVIOUS_OPUS)?.raw;
+		return raw?.length ? raw : undefined;
+	} catch {
+		return undefined;
+	}
 }
 
 /** Builds the SUBGROUP_HEADER a voice stream opens with (once), before any

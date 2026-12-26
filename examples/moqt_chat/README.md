@@ -129,7 +129,7 @@ sequenceDiagram
     participant A as ブラウザー (user1)
     participant H as ハブ
     participant B as ブラウザー (user2)
-    A->>H: OBJECT_DATAGRAM user1/audio (Opus のフレーム 1 つ)
+    A->>H: OBJECT_DATAGRAM user1/audio (Opus のフレーム 1 つと、直前のフレームの写し)
     H->>B: Object user1/audio
     A->>H: PUBLISH_NAMESPACE wired/moqt_chat/{room}/user1/screen
     H->>B: NAMESPACE user1/screen
