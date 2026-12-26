@@ -84,6 +84,7 @@ static void moqtrun_relay_opened(
   moqtrun_ofilt_opened(relay, i, sub, out);
   sub->stream_count++;
   moqtrun_sub_note_open(hub, dst->wt, sub, relay, (u64)sid);
+  moqtss_note_open(hub, sub, (u64)sid); /* SSTS (moqtssts_run.c) */
   relay->sub_stream_id[i]   = (u64)sid;
   relay->sub_stream_set[i]  = 1;
   relay->sub_busy_streak[i] = 0;

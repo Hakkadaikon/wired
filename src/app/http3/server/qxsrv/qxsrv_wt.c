@@ -169,3 +169,9 @@ int qxsrv_wt_close(wired_wt_session* s, u32 code, wired_span reason) {
 int qxsrv_wt_inflight(wired_wt_session* s, u64 sid) {
   return qxsrv_stream_pending(qxsrv_wt_conn(s), sid);
 }
+
+u64 qxsrv_wt_unsent(wired_wt_session* s, u64 sid) {
+  qxsrv_conn*       c = qxsrv_wt_conn(s);
+  const qxsrv_view* v = qxsrv_wt_moving(c, sid);
+  return (v ? v->len - v->off : 0) + (c->tx_total - c->tx_sent);
+}

@@ -1,5 +1,6 @@
 #include "app/moqt/ssts/moqssts_impl.h"
 
+static int moqssts_bp_tried(const moqssts_bp* st);
 static u64 moqssts_spent(
     const moqssts_set* sets, usz n, u32 mask, const int* out);
 static u64  moqssts_sub_sat(u64 a, u64 b);
@@ -53,11 +54,65 @@ void moqssts_bp_init(moqssts_bp* st) {
   st->in_cooldown  = 0;
   st->cooldown_ref = 0;
   st->high_streak  = 0;
+  st->probe        = 0;
+  st->backoff      = 0;
+  st->hold         = 0;
+  st->busy         = 0;
+  st->tick         = 0;
+  st->untried      = 0;
 }
 
+void moqssts_bp_started(moqssts_bp* st) {
+  st->probe   = u64_min(st->probe, MOQSSTS_PROBE_GROUPS);
+  st->untried = 0;
+}
+
+void moqssts_bp_forget(moqssts_bp* st) {
+  st->probe   = 0;
+  st->backoff = 0;
+  st->hold    = 0;
+  st->untried = 0;
+}
+
+/* A Group starts and the link is clear, so the one before it was carried:
+ * one step of the last upshift's trial. Surviving it, the link carries the tier
+ * and the next wait is the plain clear streak again. */
+void moqssts_bp_trial(moqssts_bp* st) {
+  if (st->tick || !st->probe) {
+    return;
+  }
+  st->probe--;
+  st->backoff *= st->probe != 0;
+}
+
+/* The trial runs and a Group went out on the new tier. */
+static int moqssts_bp_tried(const moqssts_bp* st) {
+  return st->probe && st->probe <= MOQSSTS_PROBE_GROUPS;
+}
+
+/* Congestion inside the trial: the link does not carry the new tier. Each
+ * such failure doubles the wait, or the tier would swing for ever between
+ * one that fits and one that does not. Before any Group used the tier the
+ * congestion is not its own: the trial just ends. */
+void moqssts_bp_trial_failed(moqssts_bp* st) {
+  int tried = moqssts_bp_tried(st);
+  st->probe = 0;
+  if (!tried) {
+    return;
+  }
+  st->backoff = u64_min(
+      u64_max(st->backoff, MOQSSTS_UPSHIFT_GOP_STREAK) * 2,
+      MOQSSTS_BACKOFF_MAX);
+  st->hold = st->backoff;
+}
+
+/* A reset stream has already left the hub's open count, so one reset alone
+ * would sum to 1 and read as uncongested. It is proof of congestion: floor
+ * the depth at the downshift threshold. Departs from moqtail. */
 moqssts_obs moqssts_obs_make(u64 depth, u64 timeouts) {
   moqssts_obs ob;
-  ob.depth     = depth + timeouts;
   ob.timed_out = timeouts > 0;
+  ob.depth =
+      u64_max(depth + timeouts, (u64)ob.timed_out * MOQSSTS_DOWNSHIFT_DEPTH);
   return ob;
 }

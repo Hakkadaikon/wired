@@ -893,6 +893,28 @@ static void test_moqtrun_ssts_shed_downshifts(void) {
   CHECK(mtss_b()->timeouts == 0); /* consumed by the decision */
 }
 
+/* The common case, one viewer of one share: the only open stream (hi
+ * Group 5) is shed, which leaves no stream open. That lone reset is
+ * congestion, so Group 6 goes out on lo. */
+static void test_moqtrun_ssts_lone_shed_downshifts(void) {
+  mtss_room();
+  for (u64 g = 0; g < 5; g++) {
+    mtss_group_both(g);
+  }
+  u64 h5 = mtss_push(1, 5, 1, 0);
+  CHECK(mtss_opens(mtss_ah, 5) == 1);
+  g_stream_send_reject_sess = SESS_B;
+  for (int r = 0; r < WIRED_MOQTRUN_RESET_AFTER_BUSY; r++) {
+    mtss_more(h5, 1, 0);
+  }
+  g_stream_send_reject_sess = 0;
+  CHECK(mtst_hub.stat_relay_reset == 1);
+  CHECK(mtss_b()->timeouts == 1);
+  mtss_group_both(6);
+  CHECK(mtss_got(6, 1));
+  CHECK(mtss_b()->timeouts == 0);
+}
+
 /* A set member's shed Group is not re-opened mid-way: Objects after the
  * reset cannot decode without the Group's start, so the rest of Group 5
  * is not sent; Group 6 goes on. */
@@ -1228,7 +1250,8 @@ static void test_moqtrun_ssts_tick_drops_on_depth(void) {
   CHECK(mtss_b()->bp.tier == 0);
 }
 
-/* A shed is consumed by exactly one observation: the tick's. */
+/* A shed is consumed by exactly one observation, the tick's, which drops
+ * the tier: Group 6 goes out on lo. */
 static void test_moqtrun_ssts_tick_consumes_shed(void) {
   mtss_room();
   mtss_tick(1000);
@@ -1242,8 +1265,349 @@ static void test_moqtrun_ssts_tick_consumes_shed(void) {
   CHECK(mtss_b()->timeouts == 1);
   mtss_tick(1100);
   CHECK(mtss_b()->timeouts == 0);
+  CHECK(mtss_b()->bp.tier == 0);
   mtss_group_both(6);
+  CHECK(mtss_got(6, 1));
   CHECK(mtss_b()->timeouts == 0);
+}
+
+/* ===== unsent bytes standing on the pacing set (io.stream_unsent) ===== */
+
+static u64 g_mtss_unsent;     /* what the stub reports for g_mtss_unsent_sid */
+static u64 g_mtss_unsent_sid; /* the one stream holding unsent bytes */
+
+static u64 mtss_unsent_stub(wired_wt_session* s, u64 sid) {
+  return s == SESS_B && sid == g_mtss_unsent_sid ? g_mtss_unsent : 0;
+}
+
+static u64 mtss_unsent_all_stub(wired_wt_session* s, u64 sid) {
+  (void)sid;
+  return s == SESS_B ? 60000 : 0;
+}
+
+/* The standard room on hi at tick 1000, hi Group 5 open towards B with n
+ * unsent bytes. Returns A's stream of it. */
+static u64 mtss_backlog(u64 n) {
+  mtss_room();
+  mtst_hub.io.stream_unsent  = mtss_unsent_stub;
+  mtst_hub.newest_group_only = 1;
+  mtss_tier(1);
+  u64 h5            = mtss_push(1, 5, 1, 0);
+  g_mtss_unsent_sid = moqtrun_test_last_kind(5)->stream_id;
+  g_mtss_unsent     = n;
+  CHECK(mtss_opens(mtss_ah, 5) == 1);
+  mtss_tick(1000);
+  return h5;
+}
+
+/* A new Group supersedes a stream that still holds unsent bytes: that
+ * Group and the ones after it go out on lo. */
+static void test_moqtrun_ssts_unsent_at_next_group_downshifts(void) {
+  mtss_backlog(60000);
+  mtss_tick(1100);
+  CHECK(mtss_b()->bp.tier == 1);
+  mtss_group_both(6);
+  CHECK(mtss_got(6, 1));
+  g_mtss_unsent = 0;
+  mtss_group_both(7);
+  CHECK(mtss_got(7, 1));
+}
+
+/* Everything sent, nothing ACKed (a long link): no evidence. */
+static void test_moqtrun_ssts_unacked_is_not_congestion(void) {
+  mtss_backlog(0);
+  mtst_hub.io.stream_inflight = mtst_stream_inflight;
+  mtst_inflight               = 1;
+  for (u64 t = 1100; t <= 3000; t += 100) {
+    mtss_tick(t);
+  }
+  mtst_inflight = 0;
+  mtss_group_both(6);
+  CHECK(mtss_got(6, 0));
+}
+
+/* Bytes staged moments before the next Group have not stood. */
+static void test_moqtrun_ssts_fresh_bytes_are_not_congestion(void) {
+  mtss_backlog(60000);
+  mtss_tick(1099);
+  mtss_group_both(6);
+  CHECK(mtss_got(6, 0));
+}
+
+/* A table without the call: as before. */
+static void test_moqtrun_ssts_no_unsent_call_no_signal(void) {
+  mtss_backlog(60000);
+  mtst_hub.io.stream_unsent = 0;
+  for (u64 t = 1100; t <= 3000; t += 100) {
+    mtss_tick(t);
+  }
+  mtss_group_both(6);
+  CHECK(mtss_got(6, 0));
+}
+
+/* 60 KB keyframe on a 2 Mbps link: unsent for 240 ms, then drained. The
+ * tier stays; the wait for the next Group starts over. */
+static void test_moqtrun_ssts_a_draining_keyframe_keeps_the_tier(void) {
+  mtss_backlog(60000);
+  mtss_tick(1100);
+  mtss_tick(1200);
+  CHECK(mtss_b()->bp.clear_streak == 0);
+  g_mtss_unsent = 0;
+  mtss_tick(1240);
+  g_mtss_unsent = 1200; /* the next frame, just staged */
+  for (u64 t = 1300; t <= 1600; t += 100) {
+    mtss_tick(t);
+  }
+  CHECK(mtss_b()->bp.tier == 1);
+  mtss_tick(1700);
+  CHECK(mtss_b()->bp.tier == 1);
+}
+
+/* Unsent bytes standing 500 ms drop the tier before the Group ends, once
+ * per stream however long they stand, and the tier does not climb while
+ * they do. */
+static void test_moqtrun_ssts_standing_backlog_drops_on_the_tick(void) {
+  mtss_backlog(60000);
+  mtss_tick(1499);
+  CHECK(mtss_b()->bp.tier == 1);
+  mtss_tick(1599);
+  CHECK(mtss_b()->bp.tier == 0);
+  mtss_tier(1);
+  for (u64 t = 1700; t <= 3000; t += 100) {
+    mtss_tick(t);
+  }
+  CHECK(mtss_b()->bp.tier == 1);
+  CHECK(mtss_b()->bp.clear_streak == 0);
+}
+
+/* On the switch the old variant's backlog is reset, or it would share the
+ * link with the new Group; its later rounds go nowhere. */
+static void test_moqtrun_ssts_switch_resets_the_old_backlog(void) {
+  u64 h5  = mtss_backlog(60000);
+  u64 old = g_mtss_unsent_sid;
+  mtss_tick(1100);
+  moqtrun_test_reset();
+  mtss_push(2, 6, 1, 0);
+  mtss_push(1, 6, 1, 0);
+  CHECK(mtss_got(6, 1));
+  CHECK(moqtrun_test_count_kind(7) == 1);
+  CHECK(moqtrun_test_last_kind(7)->stream_id == old);
+  mtss_more(h5, 1, 0);
+  CHECK(moqtrun_test_count_kind(3) == 0);
+}
+
+/* Without unsent bytes the old variant's stream ends on its own. */
+static void test_moqtrun_ssts_switch_keeps_a_drained_stream(void) {
+  mtss_backlog(0);
+  mtss_tier(0);
+  moqtrun_test_reset();
+  mtss_push(2, 6, 1, 0);
+  mtss_push(1, 6, 1, 0);
+  CHECK(mtss_got(6, 1));
+  CHECK(moqtrun_test_count_kind(7) == 0);
+}
+
+static u64 g_mtss_min_rtt;
+
+static u64 mtss_min_rtt_stub(wired_wt_session* s) {
+  (void)s;
+  return g_mtss_min_rtt;
+}
+
+/* A long fast link (RTT 300 ms): the window needs a few round trips to
+ * grow to the first hi keyframe. 900 ms of unsent bytes keep the tier; past
+ * 4 RTTs they do not. */
+static void test_moqtrun_ssts_long_rtt_gets_more_time(void) {
+  mtss_backlog(60000);
+  mtst_hub.io.min_rtt_ms = mtss_min_rtt_stub;
+  g_mtss_min_rtt         = 300;
+  for (u64 t = 1100; t <= 2100; t += 100) {
+    mtss_tick(t);
+    CHECK(mtss_b()->bp.tier == 1);
+  }
+  mtss_tick(2200);
+  CHECK(mtss_b()->bp.tier == 0);
+}
+
+/* At a Group the bytes must have stood one RTT. */
+static void test_moqtrun_ssts_long_rtt_at_a_group(void) {
+  mtss_backlog(60000);
+  mtst_hub.io.min_rtt_ms = mtss_min_rtt_stub;
+  g_mtss_min_rtt         = 300;
+  mtss_tick(1299);
+  mtss_group_both(6);
+  CHECK(mtss_got(6, 0));
+  mtss_backlog(60000);
+  mtst_hub.io.min_rtt_ms = mtss_min_rtt_stub;
+  mtss_tick(1300);
+  mtss_group_both(6);
+  CHECK(mtss_got(6, 1));
+}
+
+/* A short path, whatever its queue adds to the smoothed RTT: a backlog
+ * counts at the next Group. */
+static void test_moqtrun_ssts_short_path_at_a_group(void) {
+  mtss_backlog(60000);
+  mtst_hub.io.min_rtt_ms = mtss_min_rtt_stub;
+  g_mtss_min_rtt         = 50;
+  mtss_tick(1100);
+  mtss_group_both(6);
+  CHECK(mtss_got(6, 1));
+}
+
+/* Set 7's screen is still, set 8's is not: after a drop, one Group of set 8
+ * on lo is enough for the shared tier to rise again. */
+static void test_moqtrun_ssts_second_share_tries_the_tier(void) {
+  u64 h, l;
+  mtss_room();
+  mtss_second_set(&h, &l);
+  mtss_tier(1);
+  mtss_tick(1000);
+  mtss_b()->timeouts = 1;
+  mtss_tick(1100);
+  CHECK(mtss_b()->bp.tier == 0);
+  mtss_push(3, 0, 1, 1);
+  mtss_push(4, 0, 1, 1);
+  CHECK(mtss_opens(l, 0) == 1);
+  for (u64 t = 1200; t <= 1600; t += 100) {
+    mtss_tick(t);
+  }
+  CHECK(mtss_b()->bp.tier == 1);
+}
+
+/* Open streams of B's set MTSS_SET. */
+static u64 mtss_depth(void) {
+  return moqtss_set_open(
+      &mtst_hub, mtss_set7(),
+      (usz)(moqtrun_find_by_wt(&mtst_hub, SESS_B) - mtst_hub.peers));
+}
+
+/* Upshift while lo Group 5's publisher stream still lacks its FIN: the
+ * hub gave lo Group 5 up for hi Group 6, so one stream is open and the
+ * next tick does not fail the upshift. */
+static void test_moqtrun_ssts_switch_up_leaves_one_open(void) {
+  mtss_room();
+  mtst_hub.newest_group_only = 1;
+  mtss_push(2, 5, 1, 0);
+  mtss_tick(1000);
+  mtss_tier(1);
+  mtss_push(1, 6, 1, 0);
+  mtss_push(2, 6, 1, 0);
+  CHECK(mtss_got(6, 0));
+  CHECK(mtss_depth() == 1);
+  mtss_tick(1100);
+  CHECK(mtss_b()->bp.tier == 1);
+}
+
+/* The same down, with a backlog, and within one track. */
+static void test_moqtrun_ssts_superseded_streams_are_not_open(void) {
+  mtss_backlog(60000);
+  mtss_tick(1100);
+  mtss_push(2, 6, 1, 0);
+  mtss_push(1, 6, 1, 0);
+  CHECK(mtss_got(6, 1));
+  CHECK(mtss_depth() == 1);
+  mtss_push(2, 7, 1, 0);
+  CHECK(mtss_opens(mtss_al, 7) == 1);
+  CHECK(mtss_depth() == 1);
+}
+
+/* Without newest_group_only every Group is delivered whole: a switch
+ * resets nothing and both streams stay open. */
+static void test_moqtrun_ssts_switch_without_newest_only(void) {
+  mtss_room();
+  g_mtss_unsent             = 60000;
+  mtst_hub.io.stream_unsent = mtss_unsent_stub;
+  mtss_tier(1);
+  mtss_push(1, 5, 1, 0);
+  g_mtss_unsent_sid = moqtrun_test_last_kind(5)->stream_id;
+  mtss_tick(1000);
+  mtss_tick(1100);
+  mtss_push(2, 6, 1, 0);
+  mtss_push(1, 6, 1, 0);
+  CHECK(mtss_got(6, 1));
+  CHECK(moqtrun_test_count_kind(7) == 0);
+  CHECK(mtss_depth() == 2);
+}
+
+/* An upshift gives up lo's backlog the same way. */
+static void test_moqtrun_ssts_switch_up_resets_the_lo_backlog(void) {
+  mtss_room();
+  mtst_hub.io.stream_unsent  = mtss_unsent_stub;
+  mtst_hub.newest_group_only = 1;
+  mtss_push(2, 5, 1, 0);
+  g_mtss_unsent_sid = moqtrun_test_last_kind(5)->stream_id;
+  g_mtss_unsent     = 60000;
+  mtss_tier(1);
+  mtss_push(1, 6, 1, 0);
+  mtss_push(2, 6, 1, 0);
+  CHECK(mtss_got(6, 0));
+  CHECK(moqtrun_test_count_kind(7) == 1);
+  CHECK(moqtrun_test_last_kind(7)->stream_id == g_mtss_unsent_sid);
+  CHECK(moqtrun_test_last_kind(7)->fin == MOQTRUN_RESET_CANCELLED);
+}
+
+/* The transport could not take the reset (its latch is full): the stream
+ * is not given up, and the next Group tries again. */
+static void test_moqtrun_ssts_refused_reset_is_retried(void) {
+  mtss_backlog(60000);
+  mtss_tick(1100);
+  moqtrun_test_reset();
+  g_stream_reset_ret = 0;
+  mtss_push(2, 6, 1, 0);
+  mtss_push(1, 6, 1, 0);
+  CHECK(mtss_got(6, 1));
+  CHECK(moqtrun_test_count_kind(7) == 1);
+  CHECK(mtss_depth() == 2);
+  g_stream_reset_ret = 1;
+  mtss_push(1, 7, 1, 0);
+  CHECK(moqtrun_test_count_kind(7) == 2);
+  CHECK(mtss_depth() == 1);
+  CHECK(moqtrun_test_last_kind(7)->stream_id == g_mtss_unsent_sid);
+}
+
+/* Two sets whose backlogs pass 500 ms on different ticks are one
+ * congestion: one count. */
+static void test_moqtrun_ssts_two_backlogs_count_once(void) {
+  u64 h, l;
+  mtss_backlog(60000);
+  mtss_second_set(&h, &l);
+  mtst_hub.io.stream_unsent = mtss_unsent_all_stub;
+  mtss_tick(1200);
+  mtss_push(3, 0, 1, 0); /* set 8's stream, 300 ms after set 7's */
+  mtss_tick(1300);
+  mtss_tick(1600);
+  CHECK(mtss_b()->bp.tier == 0);
+  mtss_tier(1);
+  mtss_tick(1700);
+  mtss_tick(1800);
+  mtss_tick(1900);
+  CHECK(mtss_b()->bp.tier == 1);
+}
+
+/* A set that stopped pacing does not keep its old standing time. */
+static void test_moqtrun_ssts_inactive_set_forgets_its_backlog(void) {
+  u64 h, l;
+  mtss_backlog(60000);
+  mtss_second_set(&h, &l); /* keeps the session ticking */
+  mtss_tick(1100);
+  ((moqtss_set*)mtss_set7())->activate = 3;
+  mtss_tick(1200);
+  ((moqtss_set*)mtss_set7())->activate = 2;
+  mtss_tick(1650);
+  CHECK(mtss_b()->bp.tier == 1);
+}
+
+/* The wait belongs to one share: it ends with the pacing set. */
+static void test_moqtrun_ssts_pacer_loss_forgets_the_wait(void) {
+  mtss_room();
+  mtss_tick(1000);
+  mtss_b()->bp.hold    = 300;
+  mtss_b()->bp.backoff = 300;
+  wired_moqt_on_stream_reset(&mtst_hub, SESS_B, MTSS_SID_HI, 0, 0);
+  mtss_tick(1100);
+  CHECK(mtss_b()->bp.hold == 0);
+  CHECK(mtss_b()->bp.backoff == 0);
 }
 
 /* Losing the pacing set disarms the schedule at once: a set that turns
@@ -1370,9 +1734,30 @@ void test_moqtrun_ssts(void) {
   test_moqtrun_ssts_paused_pacer_still_rises();
   test_moqtrun_ssts_tick_drops_on_depth();
   test_moqtrun_ssts_tick_consumes_shed();
+  test_moqtrun_ssts_unsent_at_next_group_downshifts();
+  test_moqtrun_ssts_unacked_is_not_congestion();
+  test_moqtrun_ssts_fresh_bytes_are_not_congestion();
+  test_moqtrun_ssts_no_unsent_call_no_signal();
+  test_moqtrun_ssts_a_draining_keyframe_keeps_the_tier();
+  test_moqtrun_ssts_standing_backlog_drops_on_the_tick();
+  test_moqtrun_ssts_switch_resets_the_old_backlog();
+  test_moqtrun_ssts_switch_keeps_a_drained_stream();
+  test_moqtrun_ssts_long_rtt_gets_more_time();
+  test_moqtrun_ssts_long_rtt_at_a_group();
+  test_moqtrun_ssts_short_path_at_a_group();
+  test_moqtrun_ssts_second_share_tries_the_tier();
+  test_moqtrun_ssts_switch_up_leaves_one_open();
+  test_moqtrun_ssts_superseded_streams_are_not_open();
+  test_moqtrun_ssts_switch_without_newest_only();
+  test_moqtrun_ssts_switch_up_resets_the_lo_backlog();
+  test_moqtrun_ssts_refused_reset_is_retried();
+  test_moqtrun_ssts_two_backlogs_count_once();
+  test_moqtrun_ssts_inactive_set_forgets_its_backlog();
+  test_moqtrun_ssts_pacer_loss_forgets_the_wait();
   test_moqtrun_ssts_pacer_loss_disarms();
   test_moqtrun_ssts_resubscribe_other_set();
   test_moqtrun_ssts_shed_downshifts();
+  test_moqtrun_ssts_lone_shed_downshifts();
   test_moqtrun_ssts_shed_no_reopen();
   test_moqtrun_ssts_switch_party_refused();
   test_moqtrun_ssts_update_joins();

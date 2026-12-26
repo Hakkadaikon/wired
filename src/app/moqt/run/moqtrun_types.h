@@ -169,6 +169,20 @@ typedef struct {
    * table built without it (0) never resets a stream for
    * SUBGROUP_DELIVERY_TIMEOUT. */
   int (*stream_inflight)(wired_wt_session* s, u64 stream_id);
+  /** wired_server_wt_stream_unsent-shaped: bytes staged on stream_id that
+   * never went out once -- not those waiting for an ACK. SSTS backpressure
+   * takes them, once they stand, as a downlink too slow for what the hub
+   * stages. Kept last so older positional initializers stay valid; a table
+   * built without it (0) gives no such signal. */
+  u64 (*stream_unsent)(wired_wt_session* s, u64 stream_id);
+  /** wired_server_wt_min_rtt_ms-shaped: the session's minimum RTT in ms, 0
+   * when unknown. A congestion window that still has to grow leaves bytes
+   * unsent for a few round trips on any link, so SSTS waits that long
+   * before it reads stream_unsent as congestion. Not the smoothed RTT: that
+   * grows with the very queue SSTS looks for. Kept last so older positional
+   * initializers stay valid; a table built without it (0) leaves the fixed
+   * times alone. */
+  u64 (*min_rtt_ms)(wired_wt_session* s);
 } wired_moqt_io;
 
 /** RFC 9218 urgency of a subscriber stream from its subscription's
