@@ -87,6 +87,8 @@
 | 英語 | 表記 | 出典の訳 | 規則・備考 |
 |---|---|---|---|
 | path(ネットワークの経路) | パス | パス 410、経路 31 | 3。HTTP の path は [HTTP](http.md) を参照 |
+| path ID | パス ID | (RFC 10069 の訳はない) | 4。connection ID と同じ形にする |
+| abandon(パス) | 放棄 | (RFC 10069 の訳はない) | 4。フレーム名 PATH_ABANDON は英語のまま |
 | connection migration | 接続の移行 | 移行 79、マイグレーション 9 | 3 |
 | preferred address | 優先アドレス | 優先アドレス 23 | 3 |
 | PMTU / DPLPMTUD | PMTU / DPLPMTUD | PMTU 54 | 1 |
