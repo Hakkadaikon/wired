@@ -10,6 +10,7 @@ import {
 	splitAttachmentIntoChunks,
 } from "../moqtAttachmentWire";
 import { ATTACHMENT_WRITE_BATCH_CHUNKS, MoqtChatClient } from "../moqtClient";
+import { sendOrderOf } from "../moqtTransport";
 import {
 	concatBytes,
 	decodeSubgroupHeader,
@@ -116,6 +117,21 @@ describe("MoqtChatClient.sendMessage progress and stream failure", () => {
 			[a.length, total],
 			[total, total],
 		]);
+	});
+
+	it("the text part goes before its attachments; the control stream keeps the default order", async () => {
+		const { fake, client } = await connectedFake();
+		await client.sendMessage("hi", [att(fillData(10))]);
+		expect(fake.uniStreams.map((s) => s.sendOrder)).toEqual([
+			undefined,
+			sendOrderOf("chat").sendOrder,
+			sendOrderOf("attachment").sendOrder,
+		]);
+		// Type, user1's chat alias, Group, Publisher Priority: 16, then 192.
+		expect([...fake.uniStreams[1].written[0].slice(0, 4)]).toEqual([
+			0x50, 0, 0, 0x10,
+		]);
+		expect([...fake.uniStreams[2].written[0]]).toEqual([0x50, 0, 1, 0xc0]);
 	});
 
 	it("writes 1 header + ceil(chunks/4) batches per attachment, then FINs", async () => {
@@ -251,6 +267,7 @@ describe("MoqtChatClient.sendMessage progress and stream failure", () => {
 		for (const [i, mime, data] of sent) {
 			const expected = concatBytes([
 				buildAttachmentSubgroupHeader(
+					"attachment",
 					text.trackAlias,
 					text.groupId + 1n + BigInt(i),
 				),

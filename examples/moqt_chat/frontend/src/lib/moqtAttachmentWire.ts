@@ -9,6 +9,7 @@ import {
 	isAllowedAttachmentMimeType,
 } from "./attachmentValidation";
 import { SUBGROUP_HEADER_TYPE } from "./moqtClient";
+import { TRACK_PRIORITY } from "./moqtTransport";
 import { concatBytes, encodeVarint, MoqtDecodeError } from "./moqtWire";
 
 /** Max bytes of attachment data per chunk (15 KiB). The hub forwards a
@@ -40,9 +41,10 @@ export interface AttachmentChunk {
 	data: Uint8Array;
 }
 
-/** Builds the SUBGROUP_HEADER an attachment stream opens with (once), before
- * any Objects. Identical shape to buildImageSubgroupHeader. */
+/** Builds the SUBGROUP_HEADER a message's text part ("chat") or one of its
+ * attachments opens its own stream with (once), before any Objects. */
 export function buildAttachmentSubgroupHeader(
+	kind: "chat" | "attachment",
 	trackAlias: bigint,
 	groupId: bigint,
 ): Uint8Array {
@@ -50,6 +52,7 @@ export function buildAttachmentSubgroupHeader(
 		encodeVarint(SUBGROUP_HEADER_TYPE),
 		encodeVarint(trackAlias),
 		encodeVarint(groupId),
+		Uint8Array.of(TRACK_PRIORITY[kind]),
 	]);
 }
 

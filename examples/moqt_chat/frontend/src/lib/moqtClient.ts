@@ -45,7 +45,10 @@ import {
 	MOQT_WT_PROTOCOL,
 	type MoqtTransport,
 	openTransport,
+	sendOrderOf,
+	TRACK_PRIORITY,
 	TRANSPORT_DEPS,
+	type TrackKind,
 	type TransportDeps,
 	type TransportMode,
 } from "./moqtTransport";
@@ -197,11 +200,12 @@ const NOSTR_RETRY_MS = 3000;
 export const ATTACHMENT_WRITE_BATCH_CHUNKS = 4;
 
 // SUBGROUP_HEADER Type (moqdata.h MOQDATA_MSG builder): PROPERTIES off,
-// SUBGROUP_ID_MODE 0b00, no end-of-group, DEFAULT_PRIORITY on, FIRST_OBJECT
-// on: 0x10 (base) | 0x40 (FIRST_OBJECT) | 0x20 (DEFAULT_PRIORITY) = 0x70.
-// Exported for moqtVoiceWire.ts, which builds the same shape of header for
-// the audio track's long-lived stream.
-export const SUBGROUP_HEADER_TYPE = 0x70n;
+// SUBGROUP_ID_MODE 0b00, no end-of-group, DEFAULT_PRIORITY off, FIRST_OBJECT
+// on: 0x10 (base) | 0x40 (FIRST_OBJECT) = 0x50. One Publisher Priority byte
+// (TRACK_PRIORITY) follows the Group ID (draft-23 11.3.1).
+// Exported for the voice, video and attachment wire files, which build the
+// same shape of header.
+export const SUBGROUP_HEADER_TYPE = 0x50n;
 
 // Fixed id pool: membership itself comes from namespace discovery, but each
 // id's index is its Track Alias (ownTrackAlias below), so ids stay a small
@@ -313,6 +317,7 @@ export function buildChatObjectMessage(input: ChatObjectInput): Uint8Array {
 		encodeVarint(SUBGROUP_HEADER_TYPE),
 		encodeVarint(input.trackAlias),
 		encodeVarint(input.groupId),
+		Uint8Array.of(TRACK_PRIORITY.chat),
 		encodeVarint(0n), // Object ID Delta (first object -> absolute id 0)
 		encodeVarint(BigInt(payload.length)),
 		payload,
@@ -1171,7 +1176,11 @@ export class MoqtChatClient {
 	): Promise<void> {
 		const body = encodeTextPartMessage(messageId, attachmentCount, text);
 		const wire = concatBytes([
-			buildAttachmentSubgroupHeader(this.#localTrackAlias, this.#groupId++),
+			buildAttachmentSubgroupHeader(
+				"chat",
+				this.#localTrackAlias,
+				this.#groupId++,
+			),
 			concatBytes([encodeVarint(0n), encodeVarint(BigInt(body.length)), body]),
 		]);
 		await this.#sendUniStream(wire);
@@ -1207,7 +1216,11 @@ export class MoqtChatClient {
 		// whole-attachment write, and every write ends on an Object boundary,
 		// so an aborted send never leaves a torn Object behind a FIN.
 		const parts = [
-			buildAttachmentSubgroupHeader(this.#localTrackAlias, this.#groupId++),
+			buildAttachmentSubgroupHeader(
+				"attachment",
+				this.#localTrackAlias,
+				this.#groupId++,
+			),
 		];
 		const dataLens = [0];
 		for (let i = 0; i < objects.length; i += ATTACHMENT_WRITE_BATCH_CHUNKS) {
@@ -1217,11 +1230,13 @@ export class MoqtChatClient {
 				chunks.slice(i, batch).reduce((n, c) => n + c.data.length, 0),
 			);
 		}
-		await this.#sendUniStreamParts(parts, (i) => report(dataLens[i]));
+		await this.#sendUniStreamParts("attachment", parts, (i) =>
+			report(dataLens[i]),
+		);
 	}
 
 	async #sendUniStream(wire: Uint8Array): Promise<void> {
-		await this.#sendUniStreamParts([wire], () => {});
+		await this.#sendUniStreamParts("chat", [wire], () => {});
 	}
 
 	// One uni stream: each part is one writer.write ending on an Object
@@ -1233,12 +1248,13 @@ export class MoqtChatClient {
 	// would be a FIN inside an Object, which dataStreamEnded turns into a
 	// TRUNCATED_OBJECT close of the receiver's whole session.
 	async #sendUniStreamParts(
+		kind: TrackKind,
 		parts: Uint8Array[],
 		onPart: (i: number) => void,
 	): Promise<void> {
 		await this.#chatClaimed; // held until the chat track is claimed
 		const wt = requireConnected(this.#wt);
-		const stream = await wt.createUnidirectionalStream();
+		const stream = await wt.createUnidirectionalStream(sendOrderOf(kind));
 		const writer = stream.getWriter();
 		try {
 			for (let i = 0; i < parts.length; i++) {

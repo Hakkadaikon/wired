@@ -22,7 +22,7 @@ import {
 	ownTrackAlias,
 	participantForTrackAlias,
 } from "./moqtClient";
-import type { MoqtTransport } from "./moqtTransport";
+import { type MoqtTransport, sendOrderOf } from "./moqtTransport";
 import {
 	buildVoiceSubgroupHeader,
 	decodePreviousOpus,
@@ -287,7 +287,7 @@ export class MoqtVoiceClient {
 	 * every Object after that. */
 	async #sendOnStream(wt: MoqtTransport, object: Uint8Array): Promise<void> {
 		if (!this.#writer) {
-			const stream = await wt.createUnidirectionalStream();
+			const stream = await wt.createUnidirectionalStream(sendOrderOf("voice"));
 			this.#writer = stream.getWriter();
 			await this.#writer.write(
 				concatBytes([

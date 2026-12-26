@@ -8,6 +8,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CANDIDATE_PARTICIPANT_IDS, MoqtChatClient } from "../moqtClient";
 import {
+	CAMERA_TRACK,
 	isScreenTrackAlias,
 	MoqtScreenClient,
 	ownScreenTrackAlias,
@@ -48,6 +49,7 @@ import {
 	MSG_PUBLISH,
 	MSG_PUBLISH_NAMESPACE,
 	MSG_SUBSCRIBE,
+	must,
 	stubWebTransport,
 } from "./fakeWebTransport";
 
@@ -115,7 +117,7 @@ function screenStream(
 ): Uint8Array {
 	const body = encodeScreenObjectMessage(c);
 	return concatBytes([
-		buildScreenSubgroupHeader(alias, group),
+		buildScreenSubgroupHeader("screen", alias, group),
 		encodeVarint(0n),
 		encodeVarint(BigInt(body.length)),
 		body,
@@ -318,6 +320,32 @@ describe("MoqtScreenClient variants: publishing", () => {
 		]);
 		expect(streams.map((s) => s.closed)).toEqual([true, true, false, false]);
 		expect(streams[0].written).toHaveLength(2); // hi Group g: keyframe + delta on one stream
+	});
+
+	it("the newer Group's stream has the higher sendOrder; any camera Group goes before any screen Group", async () => {
+		const { chat, fake, screen } = await session();
+		const camera = new MoqtScreenClient(
+			chat,
+			{ onScreenChunk: vi.fn() },
+			CAMERA_TRACK,
+		);
+		await screen.publishScreenTrack();
+		await camera.publishScreenTrack();
+		await flush();
+		const before = fake.uniStreams.length;
+		await camera.sendVideoChunk(chunk(0, true), { group: 0n });
+		await screen.sendVideoChunk(chunk(0, true), { group: 900n });
+		await screen.sendVideoChunk(chunk(1, true), { group: 901n });
+		const opened = fake.uniStreams.slice(before);
+		const [cam, old, newer] = opened.map((s) => must(s.sendOrder));
+		expect(newer).toBeGreaterThan(old);
+		expect(cam).toBeGreaterThan(newer);
+		// Down, the hub orders by the header's Publisher Priority.
+		expect(
+			opened.map(
+				(s) => decodeSubgroupHeader(s.written[0]).header.publisherPriority,
+			),
+		).toEqual([64, 128, 128]);
 	});
 
 	it("a lo chunk is dropped when the lo variant is not published (extension off)", async () => {

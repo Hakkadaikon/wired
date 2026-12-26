@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { JitterBufferManager } from "../jitterBuffer";
 import { CANDIDATE_PARTICIPANT_IDS, ownTrackAlias } from "../moqtClient";
+import { sendOrderOf } from "../moqtTransport";
 import { MoqtVoiceClient, ownAudioTrackAlias } from "../moqtVoiceClient";
 import {
 	decodeVoiceObjectStream,
@@ -63,6 +64,9 @@ describe("MoqtVoiceClient.sendOpusFrame", () => {
 		await client.sendOpusFrame(new Uint8Array([7, 8, 9]));
 
 		expect(wt.createUnidirectionalStream).toHaveBeenCalledTimes(1);
+		expect(wt.createUnidirectionalStream).toHaveBeenCalledWith(
+			sendOrderOf("voice"),
+		);
 		expect(wt.writer.write).toHaveBeenCalledTimes(3);
 	});
 

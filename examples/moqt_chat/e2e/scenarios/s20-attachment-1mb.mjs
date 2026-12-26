@@ -12,6 +12,7 @@
 //
 //   just e2e-stability s20-attachment-1mb [--bytes=N]
 
+import { pickPatternFile } from "../lib/nostrE2e.mjs";
 import { closeClient, joinStabilityClient } from "../lib/stabilityClient.mjs";
 
 // The numbers line's two segments: progress, and the speed (absent until
@@ -93,22 +94,7 @@ export async function run({ pageUrl, serverUrl, server, arg, log }) {
 		});
 
 		log(`user1 sends ${bytes} bytes`);
-		// The bytes are generated and later checked inside the pages: shipping
-		// them through CDP as base64 crashes the page target near 100 MB.
-		await sender.page.evaluate((n) => {
-			const data = new Uint8Array(n);
-			for (let i = 0; i < n; i++) data[i] = (i * 37 + 11) & 0xff;
-			const dt = new DataTransfer();
-			dt.items.add(new File([data], "big.png", { type: "image/png" }));
-			const input = document.querySelector(
-				'input[data-testid="attachment-file"]',
-			);
-			input.files = dt.files;
-			input.dispatchEvent(new Event("change", { bubbles: true }));
-		}, bytes);
-		await sender.page.waitForSelector('[data-testid="draft-remove"]', {
-			timeout: 10000,
-		});
+		await pickPatternFile(sender, bytes);
 		await sender.page.evaluate(watchProgress);
 		const start = Date.now();
 		await sender.page.evaluate(() =>

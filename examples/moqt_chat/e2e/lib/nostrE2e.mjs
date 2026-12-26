@@ -53,6 +53,26 @@ export async function sawChat(client, text, timeoutMs) {
 	}
 }
 
+/** Picks one file of `bytes` patterned bytes into the draft; the next Enter
+ * sends it. Made inside the page: shipping the bytes through CDP as base64
+ * crashes the page target near 100 MB. */
+export async function pickPatternFile(client, bytes) {
+	await client.page.evaluate((n) => {
+		const data = new Uint8Array(n);
+		for (let i = 0; i < n; i++) data[i] = (i * 37 + 11) & 0xff;
+		const dt = new DataTransfer();
+		dt.items.add(new File([data], "big.png", { type: "image/png" }));
+		const input = document.querySelector(
+			'input[data-testid="attachment-file"]',
+		);
+		input.files = dt.files;
+		input.dispatchEvent(new Event("change", { bubbles: true }));
+	}, bytes);
+	await client.page.waitForSelector('[data-testid="draft-remove"]', {
+		timeout: 10000,
+	});
+}
+
 /** Types text into the chat input and presses Enter. */
 export async function sendChat(client, text) {
 	await client.page.evaluate((t) => {

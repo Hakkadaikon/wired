@@ -68,7 +68,7 @@ function wireObject(
 	body: Uint8Array,
 ): Uint8Array {
 	return concatBytes([
-		buildAttachmentSubgroupHeader(trackAlias, groupId),
+		buildAttachmentSubgroupHeader("attachment", trackAlias, groupId),
 		encodeVarint(0n),
 		encodeVarint(BigInt(body.length)),
 		body,
@@ -979,7 +979,7 @@ describe("MoqtChatClient message aggregation", () => {
 		);
 		fake.incomingUnidirectionalStreams.push(
 			concatBytes([
-				buildAttachmentSubgroupHeader(SENDER_ALIAS, groupId),
+				buildAttachmentSubgroupHeader("attachment", SENDER_ALIAS, groupId),
 				...chunks.map((chunk) => {
 					const body = encodeAttachmentChunkMessage(chunk);
 					return concatBytes([

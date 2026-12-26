@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+	frameTimes,
 	freezeStats,
 	screenGapStats,
 	videoLatencyStats,
@@ -117,6 +118,29 @@ test("videoLatencyStats: a render with no send before it is rendered but not mat
 	);
 	assert.equal(r["a->b screen/hi"].rendered, 1);
 	assert.equal(r["a->b screen/hi"].matched, 0);
+});
+
+test("frameTimes: one row per sent frame with its draw time, null when never drawn", () => {
+	const rows = frameTimes(
+		[
+			send("camera", "hi", 0, 1000),
+			send("screen", "lo", 0, 1010),
+			send("screen", "hi", 0, 1010),
+			send("camera", "hi", 0, 9000), // seq wrapped around
+		],
+		[
+			recv("user1", "camera", "hi", 0, 1100),
+			recv("user1", "screen", "lo", 0, 1210),
+			recv("user1", "camera", "hi", 0, 9050),
+			recv("user1", "camera", "hi", 7, 1200), // sent before the window
+		],
+	);
+	assert.deepEqual(rows, [
+		["camera", "hi", 0, 1000, 1100],
+		["screen", "lo", 0, 1010, 1210],
+		["screen", "hi", 0, 1010, null],
+		["camera", "hi", 0, 9000, 9050],
+	]);
 });
 
 test("freezeStats: render gaps over 500 / 1000 ms, the window's edges included", () => {

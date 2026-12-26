@@ -255,9 +255,11 @@ class FakeIncomingUniStreams {
 	}
 }
 
-/** A client-opened uni stream: what the client wrote, whether it FINed, and
- * whether the client reset it (writer.abort) and with what reason. */
+/** A client-opened uni stream: the sendOrder it was opened with, what the
+ * client wrote, whether it FINed, and whether the client reset it
+ * (writer.abort) and with what reason. */
 export interface FakeUniWrite {
+	sendOrder?: number;
 	written: Uint8Array[];
 	closed: boolean;
 	abortCalls: number;
@@ -392,8 +394,13 @@ export class FakeWebTransport {
 		return Promise.resolve();
 	}
 
-	createUnidirectionalStream = async () => {
-		const rec: FakeUniWrite = { written: [], closed: false, abortCalls: 0 };
+	createUnidirectionalStream = async (opts?: { sendOrder?: number }) => {
+		const rec: FakeUniWrite = {
+			sendOrder: opts?.sendOrder,
+			written: [],
+			closed: false,
+			abortCalls: 0,
+		};
 		this.uniStreams.push(rec);
 		let errored = false;
 		return {

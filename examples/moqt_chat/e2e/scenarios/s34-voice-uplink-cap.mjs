@@ -3,7 +3,9 @@
 // camera + mic through a bottleneck on its uplink (flow 0, client->hub);
 // after a settle, a window counts user2's received voice frames per
 // second against user1's sends, and samples user1's WebTransport
-// getStats(), camera bitrate target and stream resets once a second.
+// getStats(), camera bitrate target and stream resets once a second. user1
+// also sends a chat message every 2 s; chatMs is how long each took to show
+// on user2's page (not part of the verdict).
 //
 // Verdict: PASS when user2 gets >= 90 % of user1's voice frames sent in
 // the window AND user1's camera target ends <= cap - 60 kbps (room left
@@ -15,13 +17,14 @@
 // 800 kbps never congests.
 
 import { E2E_PORT } from "../lib/args.mjs";
+import { sawChat, sendChat } from "../lib/nostrE2e.mjs";
 import {
 	clientMetrics,
 	closeClient,
 	joinStabilityClient,
 } from "../lib/stabilityClient.mjs";
 import { startUdpProxy } from "../lib/udpProxy.mjs";
-import { windowDelivery } from "../lib/voiceMetrics.mjs";
+import { percentileStats, windowDelivery } from "../lib/voiceMetrics.mjs";
 
 const PROXY_BASE = 25533;
 // The default room's creator joins through flow 0: the hub's --public-url.
@@ -112,9 +115,24 @@ function proxyPerSec(snaps) {
 	});
 }
 
+/** user1's chat messages until `end`, one every 2 s: ms from the send to
+ * the text on user2's page, null for one not shown within 5 s. */
+async function chatDelays(clients, end) {
+	const out = [];
+	while (Date.now() < end) {
+		const text = `s34 chat ${out.length}.`;
+		const t = Date.now();
+		await sendChat(clients[0], text);
+		out.push((await sawChat(clients[1], text, 5000)) ? Date.now() - t : null);
+		await sleep(2000);
+	}
+	return out;
+}
+
 async function window_(clients, proxy, ms) {
 	const snaps = [proxy.stats()];
 	const t0 = Date.now();
+	const chat = chatDelays(clients, t0 + ms);
 	while (Date.now() - t0 < ms) {
 		await sleep(1000);
 		snaps.push(proxy.stats());
@@ -133,7 +151,8 @@ async function window_(clients, proxy, ms) {
 			})),
 		),
 	);
-	return { t0, t1, m1, m2, u1, u2, proxy: proxyPerSec(snaps) };
+	const chatMs = await chat;
+	return { t0, t1, m1, m2, u1, u2, chatMs, proxy: proxyPerSec(snaps) };
 }
 
 function summarize(w, capBps, settleMs) {
@@ -154,6 +173,8 @@ function summarize(w, capBps, settleMs) {
 	return {
 		verdict: pass ? "PASS" : "FAIL",
 		voice,
+		chatMs: w.chatMs,
+		chat: percentileStats(w.chatMs.filter((v) => v !== null)),
 		cameraTargetEnd: target,
 		cameraTargetSet: "camera.bitrate.hi" in w.u1.counters,
 		senderCounters: w.u1.counters,

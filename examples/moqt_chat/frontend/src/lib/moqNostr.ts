@@ -28,8 +28,8 @@ export type NostrFilter = {
 };
 
 export type PublishOptions = {
-	// shortcut: moqtClient's chat send path writes no publisher priority yet;
-	// pass this through once SUBGROUP_HEADER priority is plumbed.
+	// shortcut: not passed on; every event goes with the chat's Publisher
+	// Priority (TRACK_PRIORITY) until a caller needs its own.
 	priority?: number;
 };
 
@@ -65,8 +65,8 @@ export const NOSTR_TRACKS: {
 	{ track: "nostr-presence", kinds: [10312], latest: true },
 	{ track: "nostr-30312", kinds: [30312], latest: true },
 	{ track: "nostr-30313", kinds: [30313], latest: true },
-	// shortcut: no publisher priority on the wire yet (PublishOptions); give
-	// reactions a lower one than chat once SUBGROUP_HEADER priority is plumbed.
+	// shortcut: reactions share the chat's Publisher Priority; give them a later
+	// one (TRACK_PRIORITY) if they ever delay chat.
 	{ track: "nostr-react", kinds: [7, 5], latest: false },
 ];
 
