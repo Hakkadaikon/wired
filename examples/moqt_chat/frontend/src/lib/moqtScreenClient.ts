@@ -48,6 +48,7 @@ import {
 	encodeScreenObjectMessage,
 	type ScreenChunk,
 } from "./moqtScreenWire";
+import { sendOrderOf } from "./moqtTransport";
 import {
 	concatBytes,
 	decodeSubgroupObject,
@@ -73,9 +74,10 @@ export const SCREEN_LO_ALIAS_OFFSET = SCREEN_ALIAS_OFFSET + POOL;
 export const CAMERA_ALIAS_OFFSET = SCREEN_LO_ALIAS_OFFSET + POOL;
 
 /** One kind of video track this transport carries: its track-name suffix
- * and alias range per variant. A kind without lo never publishes variants. */
+ * and alias range per variant. A kind without lo never publishes variants.
+ * hiSuffix is also the kind's key in TRACK_PRIORITY. */
 export interface VideoTrackKind {
-	hiSuffix: string;
+	hiSuffix: "camera" | "screen";
 	loSuffix?: string;
 	hiOffset: bigint;
 	loOffset?: bigint;
@@ -788,13 +790,16 @@ export class MoqtScreenClient {
 		const groupId = group ?? this.#groupId++;
 		if (this.#groupId <= groupId) this.#groupId = groupId + 1n;
 		lane.group = groupId;
-		const stream = await wt.createUnidirectionalStream().catch((err) => {
-			throw new StreamCreateError(String(err));
-		});
+		const kind = this.#kind.hiSuffix;
+		const stream = await wt
+			.createUnidirectionalStream(sendOrderOf(kind, groupId))
+			.catch((err) => {
+				throw new StreamCreateError(String(err));
+			});
 		lane.writer = stream.getWriter();
 		const alias = screenVariantAlias(this.#chat.localId, variant, this.#kind);
 		await lane.writer.write(
-			concatBytes([buildScreenSubgroupHeader(alias, groupId), object]),
+			concatBytes([buildScreenSubgroupHeader(kind, alias, groupId), object]),
 		);
 	}
 

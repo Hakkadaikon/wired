@@ -82,6 +82,22 @@ export function videoLatencyStats(sendTaps, recvTaps) {
 	return out;
 }
 
+/** One [track, variant, seq, sentAt, drawnAt] row per send tap (Date.now();
+ * drawnAt null: never drawn), joined with one viewer's render taps. */
+export function frameTimes(sends, renders) {
+	const idx = sendIndex(sends);
+	const drawn = new Map();
+	for (const e of renders)
+		drawn.set(`${streamKey(e)}/${e.seq}/${e.wall - latencyOf(idx, e)}`, e.wall);
+	return sends.map((e) => [
+		e.track,
+		e.variant,
+		e.seq,
+		e.t,
+		drawn.get(`${streamKey(e)}/${e.seq}/${e.t}`) ?? null,
+	]);
+}
+
 /** Freezes in a measured window [t0, t1] (Date.now()): gaps between
  * consecutive rendered frames' wall times, counting the window's edges, so
  * a viewer that rendered nothing shows one freeze as long as the window. */

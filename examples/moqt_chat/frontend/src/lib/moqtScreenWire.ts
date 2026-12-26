@@ -9,6 +9,7 @@
 // (`seq`) starts before the previous one collected all `count` chunks.
 
 import { SUBGROUP_HEADER_TYPE } from "./moqtClient";
+import { TRACK_PRIORITY } from "./moqtTransport";
 import { concatBytes, encodeVarint, MoqtDecodeError } from "./moqtWire";
 
 const CHUNK_HEADER_LEN = 2 + 2 + 2 + 1 + 4; // seq | idx | count | flags | ts
@@ -27,9 +28,10 @@ export interface ScreenChunk {
 	data: Uint8Array;
 }
 
-/** Builds the SUBGROUP_HEADER a screen-share stream opens with (once),
+/** Builds the SUBGROUP_HEADER a camera or screen stream opens with (once),
  * before any Objects. Mirrors buildVoiceSubgroupHeader. */
 export function buildScreenSubgroupHeader(
+	kind: "camera" | "screen",
 	trackAlias: bigint,
 	groupId: bigint,
 ): Uint8Array {
@@ -37,6 +39,7 @@ export function buildScreenSubgroupHeader(
 		encodeVarint(SUBGROUP_HEADER_TYPE),
 		encodeVarint(trackAlias),
 		encodeVarint(groupId),
+		Uint8Array.of(TRACK_PRIORITY[kind]),
 	]);
 }
 

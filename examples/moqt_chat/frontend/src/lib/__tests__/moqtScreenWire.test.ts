@@ -14,11 +14,19 @@ function bytes(...b: number[]): Uint8Array {
 }
 
 describe("buildScreenSubgroupHeader", () => {
-	it("round-trips through decodeSubgroupHeader", () => {
-		const wire = buildScreenSubgroupHeader(9n, 3n);
-		const { header } = decodeSubgroupHeader(wire);
+	// Type 0x50 (base 0x10, FIRST_OBJECT 0x40, DEFAULT_PRIORITY off), alias,
+	// Group, then one Publisher Priority byte (draft-23 11.3.1).
+	it.each([
+		["camera", 0x40],
+		["screen", 0x80],
+	] as const)("%s: the header's bytes, and back", (kind, priority) => {
+		const wire = buildScreenSubgroupHeader(kind, 9n, 3n);
+		expect(wire).toEqual(bytes(0x50, 0x09, 0x03, priority));
+		const { header, len } = decodeSubgroupHeader(wire);
+		expect(len).toBe(4);
 		expect(header.trackAlias).toBe(9n);
 		expect(header.groupId).toBe(3n);
+		expect(header.publisherPriority).toBe(priority);
 		expect(header.flags.firstObject).toBe(true);
 	});
 });
@@ -251,7 +259,7 @@ describe("encodeScreenObjectMessage validation", () => {
 describe("buildScreenSubgroupHeader + encodeScreenObjectMessage as Object body", () => {
 	it("embeds inside a MoQT Object with ID delta 0 and decodes back", async () => {
 		const { decodeSubgroupObject } = await import("../moqtWire");
-		const header = buildScreenSubgroupHeader(4n, 1n);
+		const header = buildScreenSubgroupHeader("screen", 4n, 1n);
 		const chunk: ScreenChunk = {
 			seq: 2,
 			idx: 0,

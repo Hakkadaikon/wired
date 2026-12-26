@@ -31,6 +31,31 @@ export interface MoqtTransport
 		| "datagrams"
 	> {}
 
+/** Who goes first on a full link: the Publisher Priority byte of every
+ * SUBGROUP_HEADER we write (draft-ietf-moq-transport-23 11.3.1), lower first
+ * (5.1.2). Our SUBSCRIBEs name no Subscriber Priority, so this number alone
+ * orders what the hub sends; sendOrderOf gives the way up the same order.
+ * Equal numbers share the link. The order is strict: a kind that fills the
+ * link stops every one after it. */
+export const TRACK_PRIORITY = {
+	chat: 16,
+	voice: 32,
+	camera: 64,
+	screen: 128,
+	attachment: 192,
+};
+export type TrackKind = keyof typeof TRACK_PRIORITY;
+
+/** The createUnidirectionalStream option for a stream of `kind`. W3C
+ * WebTransport sends the HIGHER sendOrder first, so the priority is negated;
+ * inside a kind the newer Group goes first. Every value stays below 0, the
+ * default of the control stream, the requests and the datagrams, which
+ * therefore keep going first. 2^44 Groups per kind keep the number exact.
+ * A browser that does not know the option ignores it. */
+export const sendOrderOf = (kind: TrackKind, group = 0n) => ({
+	sendOrder: Number(group) - TRACK_PRIORITY[kind] * 2 ** 44,
+});
+
 type Opened = { t: MoqtTransport; kind: "webtransport" | "qmux-ws" };
 
 /** A transport kind's name as the UI shows it. */
@@ -56,8 +81,12 @@ export const wssUrlFor = (url: string) =>
 
 /** @moq/qmux throws NotSupportedError for any non-null outgoingMaxAge, and a
  * written QMux datagram is reliable, so there is no age to enforce: the
- * setter becomes a no-op. The rest of Session already is a WebTransport. */
+ * setter becomes a no-op. Its uni streams are opened without the app's
+ * sendOrder, which @moq/qmux would act on: they share the link as equals.
+ * The rest of Session already is a WebTransport. */
 function adaptQmux(s: Session): MoqtTransport {
+	const openUni = s.createUnidirectionalStream.bind(s);
+	s.createUnidirectionalStream = () => openUni();
 	Object.defineProperty(s.datagrams, "outgoingMaxAge", {
 		get: () => null,
 		set: () => {},

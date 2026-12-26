@@ -120,6 +120,8 @@ describe("MoqtChatClient Nostr tracks", () => {
 			[nostrTrackAlias("user1", "nostr-react"), 1n],
 			[0n, 0n],
 		]);
+		// Events go with the chat's Publisher Priority.
+		expect(headers.map((h) => h.publisherPriority)).toEqual([16, 16, 16]);
 	});
 
 	it("hands a Nostr track's Object to onNostrEvent with its participant and track", async () => {

@@ -5,6 +5,9 @@ import {
 	openTransport,
 	QMUX_FALLBACK_DELAY_MS,
 	QMUX_SUBPROTOCOL,
+	sendOrderOf,
+	TRACK_PRIORITY,
+	type TrackKind,
 	wssUrlFor,
 } from "../moqtTransport";
 import { MoqtVoiceClient } from "../moqtVoiceClient";
@@ -242,7 +245,45 @@ describe("wssUrlFor", () => {
 	});
 });
 
+describe("track priorities", () => {
+	it("chat, then voice, then camera, then screen (or level with it), then attachments; each fits the header's byte", () => {
+		const p = TRACK_PRIORITY;
+		expect(p.voice).toBeGreaterThan(p.chat);
+		expect(p.camera).toBeGreaterThan(p.voice);
+		expect(p.screen).toBeGreaterThanOrEqual(p.camera);
+		expect(p.attachment).toBeGreaterThan(p.screen);
+		expect(p.attachment).toBeLessThan(256);
+	});
+
+	// Both numbers must hold in a double and in the W3C API's long long.
+	it("sendOrder: lower priority numbers first, then the newer Group, all below the default 0", () => {
+		const kinds = Object.keys(TRACK_PRIORITY) as TrackKind[];
+		const at = (k: TrackKind, g: bigint) => sendOrderOf(k, g).sendOrder;
+		const lastGroup = 2n ** 44n - 1n;
+		kinds.forEach((k, i) => {
+			expect(at(k, 8n)).toBe(at(k, 7n) + 1);
+			expect(at(k, lastGroup)).toBeLessThan(0);
+			expect(Number.isSafeInteger(at(k, 0n))).toBe(true);
+			for (const next of kinds.slice(i + 1))
+				if (TRACK_PRIORITY[next] > TRACK_PRIORITY[k])
+					expect(at(k, 0n)).toBeGreaterThan(at(next, lastGroup));
+		});
+		expect(at("attachment", 0n)).toBeLessThan(at("screen", 0n));
+	});
+});
+
 describe("qmux adapter", () => {
+	it("opens uni streams without a sendOrder, as before", async () => {
+		const { qmuxes, deps } = setup();
+		const p = openTransport("qmux", URL_, OPTS, deps);
+		qmuxes[0].t.resolveReady();
+		const { t } = await p;
+		await t.createUnidirectionalStream(sendOrderOf("camera", 3n));
+		expect(qmuxes[0].t.uniStreams).toEqual([
+			{ sendOrder: undefined, written: [], closed: false, abortCalls: 0 },
+		]);
+	});
+
 	it("voice datagram path does not throw over the qmux transport", async () => {
 		const { qmuxes, deps } = setup();
 		const p = openTransport("qmux", URL_, OPTS, deps);
