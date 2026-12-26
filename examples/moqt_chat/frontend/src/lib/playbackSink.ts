@@ -13,12 +13,15 @@ import { voiceTap } from "./voiceTap";
 
 // A scheduled-but-unplayed backlog beyond this many seconds means playback
 // has fallen behind real time badly enough that catching up audibly (by
-// speeding up or padding) is worse than dropping the frame outright. The
-// backlog only shrinks on an underrun, so whatever sits under this cap stays
-// as latency for the rest of the session: 140 ms keeps a catch-up burst's
-// leftover under the quality lamp's 150 ms play-lag threshold. 100 ms
-// skipped 2-7 % of frames on a real 4-window call (2026-12-07).
+// speeding up or padding) is worse than dropping the frame outright. Under
+// this cap only deps.trim shortens the backlog, slowly, so a catch-up burst's
+// leftover stands for seconds: 140 ms keeps it under the quality lamp's
+// 150 ms play-lag threshold. 100 ms skipped 2-7 % of frames on a real
+// 4-window call (2026-12-07).
 const MAX_LAG_S = 0.14;
+// rmsLevel (0..100) of a pause between words, -40 dBFS: far below the
+// speaking indicator's threshold, which soft speech does not reach.
+const QUIET_LEVEL_MAX = 1;
 // The playhead accumulates via repeated float addition (N * 20ms frame
 // duration), so a lag that is exactly at the cap in real seconds can land a
 // ULP to either side of it; round to microseconds before comparing so the
@@ -39,6 +42,10 @@ export type PlaybackSinkDeps = {
 	// frame's PCM, so a caller can drive the remote speaking indicator
 	// (voiceQuality.ts's onLevel) without this sink knowing about it.
 	onLevel?: (senderKey: string, level: number) => void;
+	// Asked per frame that fits under the cap, with the backlog ahead of it in
+	// ms: true drops the frame to shorten a standing delay
+	// (JitterBufferManager.trim owns the policy).
+	trim?: (senderKey: string, lagMs: number, quiet: boolean) => boolean;
 };
 
 export function createPlaybackSink(
@@ -56,6 +63,15 @@ export function createPlaybackSink(
 		}
 		return masterGain;
 	};
+
+	const tapSkipped = (senderKey: string) =>
+		voiceTap({
+			dir: "play",
+			seq: -1,
+			src: senderKey,
+			t: performance.now(),
+			skipped: true,
+		});
 
 	const getPeerGain = (senderKey: string) => {
 		let node = peerGains.get(senderKey);
@@ -84,13 +100,7 @@ export function createPlaybackSink(
 				// without moving the playhead, so the next arrival re-checks the
 				// same (unmoved) backlog against currentTime instead of compounding it.
 				audio.close();
-				voiceTap({
-					dir: "play",
-					seq: -1,
-					src: senderKey,
-					t: performance.now(),
-					skipped: true,
-				});
+				tapSkipped(senderKey);
 				return;
 			}
 			const buf = ctx.createBuffer(
@@ -98,14 +108,20 @@ export function createPlaybackSink(
 				audio.numberOfFrames,
 				audio.sampleRate,
 			);
+			let level = 0;
 			for (let ch = 0; ch < audio.numberOfChannels; ch++) {
 				const data = new Float32Array(audio.numberOfFrames);
 				audio.copyTo(data, { planeIndex: ch, format: "f32-planar" });
 				buf.copyToChannel(data, ch);
 				// channel 0 alone is representative enough for a speaking indicator
-				if (ch === 0) deps.onLevel?.(senderKey, rmsLevel(data));
+				if (ch === 0) level = rmsLevel(data);
 			}
 			audio.close();
+			deps.onLevel?.(senderKey, level);
+			if (deps.trim?.(senderKey, lagS * 1000, level <= QUIET_LEVEL_MAX)) {
+				tapSkipped(senderKey);
+				return;
+			}
 			const src = ctx.createBufferSource();
 			src.buffer = buf;
 			src.connect(getPeerGain(senderKey));

@@ -256,3 +256,36 @@ describe("createPlaybackSink lag cap", () => {
 		expect(sources[7].startedAt[0]).toBeCloseTo(playheadBeforeSkip, 5);
 	});
 });
+
+describe("createPlaybackSink trim", () => {
+	it("asks with the backlog and whether the frame is quiet, and drops it on true", () => {
+		const { ctx, sources } = fakeCtx();
+		const trim = vi.fn(() => false);
+		const sink = createPlaybackSink(ctx as never, { trim });
+		sink.play("peerA", fakeAudioData(0.02, 0.5) as never);
+		trim.mockReturnValueOnce(true);
+		const dropped = fakeAudioData(0.02, 0.001);
+		sink.play("peerA", dropped as never);
+		sink.play("peerA", fakeAudioData(0.02, 0.5) as never);
+		expect(trim.mock.calls).toEqual([
+			["peerA", 0, false],
+			["peerA", 20, true],
+			["peerA", 20, false], // the dropped frame did not move the playhead
+		]);
+		expect(sources).toHaveLength(2);
+		expect(dropped.close).toHaveBeenCalledTimes(1);
+	});
+
+	it("judges a stereo frame by its first channel", () => {
+		const { ctx } = fakeCtx();
+		const trim = vi.fn(() => false);
+		const sink = createPlaybackSink(ctx as never, { trim });
+		const stereo = fakeAudioData(0.02);
+		stereo.numberOfChannels = 2;
+		stereo.copyTo = vi.fn((dst: Float32Array, opts?: { planeIndex: number }) =>
+			dst.fill(opts?.planeIndex === 0 ? 0.5 : 0),
+		) as never;
+		sink.play("peerA", stereo as never);
+		expect(trim).toHaveBeenCalledWith("peerA", 0, false);
+	});
+});
