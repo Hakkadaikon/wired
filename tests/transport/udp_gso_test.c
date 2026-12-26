@@ -202,6 +202,48 @@ static void test_busy_poll_budget_set_does_not_crash(void) {
   CHECK(1);
 }
 
+/* fd's SO_RCVBUF as the kernel reads it back, or -1. */
+static int udp_rcvbuf_of(i64 fd) {
+  int val = -1, len = sizeof(val);
+  return wired_arch_getsockopt(
+             fd, WIRED_SOL_SOCKET, WIRED_SO_RCVBUF, &val, &len) == 0
+             ? val
+             : -1;
+}
+
+/* The most the kernel lets a socket's SO_RCVBUF reach here: twice
+ * net.core.rmem_max, read by asking for far more on a throwaway socket. */
+static int udp_rcvbuf_max(void) {
+  i64 fd  = wired_udp_socket();
+  int ask = 1 << 29, max;
+  wired_arch_setsockopt(
+      fd, WIRED_SOL_SOCKET, WIRED_SO_RCVBUF, &ask, sizeof(ask));
+  max = udp_rcvbuf_of(fd);
+  wired_udp_close(fd);
+  return max;
+}
+
+/* A larger request raises the buffer over the kernel's default (at most to
+ * twice net.core.rmem_max, so only where that is over the default); one the
+ * buffer already covers changes nothing. */
+static void test_rcvbuf_raise_keeps_a_larger_buffer(void) {
+  i64 fd = wired_udp_socket();
+  int dflt, up;
+  if (fd < 0) {
+    return; /* sandbox: skip */
+  }
+  dflt = udp_rcvbuf_of(fd);
+  CHECK(wired_udp_rcvbuf_raise(fd, dflt / 4) == 0);
+  CHECK(udp_rcvbuf_of(fd) == dflt);
+  CHECK(wired_udp_rcvbuf_raise(fd, dflt) == 0);
+  up = udp_rcvbuf_of(fd);
+  CHECK(up > dflt || udp_rcvbuf_max() <= dflt);
+  CHECK(wired_udp_rcvbuf_raise(fd, up / 2) == 0);
+  CHECK(udp_rcvbuf_of(fd) == up);
+  wired_udp_close(fd);
+  CHECK(wired_udp_rcvbuf_raise(-1, dflt) < 0);
+}
+
 /* SET direction only. */
 static void test_incoming_cpu_set_does_not_crash(void) {
   i64 fd = wired_udp_socket();
@@ -434,6 +476,7 @@ void test_udp_gso(void) {
   test_busy_poll_enable_does_not_crash();
   test_prefer_busy_poll_enable_does_not_crash();
   test_busy_poll_budget_set_does_not_crash();
+  test_rcvbuf_raise_keeps_a_larger_buffer();
   test_incoming_cpu_set_does_not_crash();
   test_udp_ect0_enable_sets_tos();
   test_udp_recvmmsg_no_cmsg_defaults_to_zero_e2e();

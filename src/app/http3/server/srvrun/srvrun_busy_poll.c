@@ -157,6 +157,7 @@ static void srvrun_maybe_incoming_cpu(i64 fd, const wired_srvrun_opt* opt) {
  * srvrun_pmtu.c's probe drive), so the kernel's own PMTU enforcement must
  * be suspended for this socket's flows -- unless opt->no_df clears DF. */
 static void srvrun_listen_opts(i64 fd, const wired_srvrun_opt* opt) {
+  wired_udp_rcvbuf_raise(fd, SRVRUN_RCVBUF);
   wired_udp_ect0_enable(fd);
   wired_udp_recvtos_enable(fd);
   wired_udp_df_set(fd, !opt->no_df);

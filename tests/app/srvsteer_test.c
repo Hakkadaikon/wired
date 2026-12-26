@@ -83,6 +83,18 @@ static void sst_check_issue_routes(u16 port) {
   CHECK(srvrun_udp_steer_routing(&cfg) == 0);
 }
 
+/* 1 if fd's receive buffer is larger than a fresh socket's, or the host's
+ * default already covers the request: one socket takes every client's
+ * datagrams while the loop is busy. */
+static int sst_rcvbuf_raised(i64 fd) {
+  int fresh = 0, val = 0, len = sizeof(int);
+  i64 s = wired_udp_socket();
+  wired_arch_getsockopt(s, WIRED_SOL_SOCKET, WIRED_SO_RCVBUF, &fresh, &len);
+  wired_udp_close(s);
+  wired_arch_getsockopt(fd, WIRED_SOL_SOCKET, WIRED_SO_RCVBUF, &val, &len);
+  return val > fresh || fresh >= 2 * SRVRUN_RCVBUF;
+}
+
 /* RFC 9000 5.2: srvrun_listen on the steered port takes the worker's
  * pre-bound socket; any other port (what srvrun_pref_listen passes) opens
  * its own fresh socket instead of hijacking the group's fd. */
@@ -95,6 +107,8 @@ static void sst_check_listen(u16 port, u16 other_port) {
   fd = srvrun_listen(other_port, &opt);
   CHECK(fd >= 0);
   CHECK(srvsteer_owned(fd) == 0);
+  CHECK(sst_rcvbuf_raised(srvsteer_fd(port, 0)));
+  CHECK(sst_rcvbuf_raised(fd));
   wired_udp_close(fd);
 }
 
