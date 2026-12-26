@@ -41,13 +41,13 @@ covered by any number here: Safari, macOS, phones, real access networks.
 - [x] 3 No wait for the old stream's close at a Group switch — adopted (SDK): video never waited for the old stream's close; a late FIN now leaves at once instead of after the last ACK. See "Late FIN".
 - [x] 4 Voice as DATAGRAM — already done: 20 ms = 1 Object = 1 DATAGRAM (`moqtVoiceClient.ts`), relayed without state (`moqtrun_dg.c`), stream fallback kept (scenario s23).
 - [x] 5 Fixed receive buffers and start waits — adopted: the voice buffer and the playhead give back delay they no longer need. See "Voice delay".
-- [ ] 6 Parallel reads of uni streams — (already done; a header split across chunks loses the stream in the app: T14).
+- [x] 6 Parallel reads of uni streams — already done, one fault fixed: a stream whose header arrived in two reads was lost in the app (chat, voice, screen, camera). `uniStreamHeader.ts` reads on until the header is whole; tested at every cut.
 - [x] 7 Refill of flow-control and stream credit — already done, one fault fixed: stream and connection credit and MAX_STREAMS are raised as data is consumed (`srvrun_grant.c`, `srvrun_reannounce.c`). A stream reset before its first byte, or whose header arrived in pieces, kept its credit; fixed in 9108bfa6c. See "Stream credit".
 - [~] 8 Small writes joined — server already done, late FIN adopted (point 3); browser video still goes out in 480-byte writes: T6.
 - [x] 9 Priorities — adopted (app; the SDK already orders by them): on the uplink chat, voice, camera, screen, attachments through `sendOrder`; on the downlink through Publisher Priority. The browser has no queue for the stream limit to order. DATAGRAM before stream data: T3. See "Priorities".
 - [ ] 10 Old data is not sent — (adopt, T3 and T13). Queued DATAGRAMs have no age limit.
 - [x] 11 First frame in one round trip — already done: SUBSCRIBE carries the request for the current Group, so history and live start in one round trip without waiting for SUBSCRIBE_OK. First picture 89-114 ms after the join in s17.
-- [~] 12 Keyframes on demand — a longer keyframe interval: not adopted, see "Keyframe interval". Asking for one only when it is needed: being measured (T10).
+- [x] 12 Keyframes on demand — a longer keyframe interval: not adopted, see "Keyframe interval". Asking for one when it is needed: adopted, see "Keyframe requests".
 - [ ] 13 Low-latency encoder and decoder settings — (adopt, T7).
 - [x] 14 Jitter buffer follows the measured jitter — adopted: the buffer already grew with the jitter; now it also shrinks again. See "Voice delay".
 - [ ] 15 Congestion control chosen by measurement — (measure, T9).
@@ -182,6 +182,21 @@ b18d2048b.
 
 The encoder spends the saved bits, so the uplink does not get lighter, and a
 Group start is where the hub drops and switches.
+
+### Keyframe requests (point 12)
+
+A viewer whose decoder failed or that misses a Group sends a
+NEW_GROUP_REQUEST; the 2 s interval stays. Scenario s17 (a viewer joins a
+running camera), 8 pairs on shared runners.
+
+| Value | before | after |
+| --- | --- | --- |
+| longest gap after the join, mean, ms | 442 | 268 |
+| longest gap after the join, range, ms | 304-623 | 111-482 |
+| first picture, mean, ms | 89 | 99 |
+
+The gap is shorter in 8 of 8 pairs. s13 and s32 (clean, down600, cap-q100,
+rtt150-loss5) show no difference beyond the noise.
 
 ### Congestion window while the sender has little to send
 
