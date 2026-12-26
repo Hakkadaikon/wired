@@ -32,7 +32,6 @@ static u64 loss_window_cubic(cc* c) {
   c->cwnd_prior = c->cwnd;
   c->w_est      = u64_max(c->cwnd * 7 / 10, CC_MIN_WINDOW); /* cwnd_epoch */
   c->k_ms       = cubic_k_ms(cc_epoch_gap(c));
-  c->grow_rem   = 0;
   return c->w_est;
 }
 
@@ -65,5 +64,7 @@ void cc_on_loss(cc* c, u64 sent_time, u64 now) {
   c->ssthresh       = loss_window(c);
   c->cwnd           = c->ssthresh;
   c->in_recovery    = 1;
+  c->grow_rem       = 0;
+  c->west_rem       = 0;
   c->recovery_start = now;
 }

@@ -19,6 +19,7 @@ void cc_init_algo(cc* c, int algo) {
   c->cwnd_prior     = 0;
   c->srtt_ms        = 0;
   c->grow_rem       = 0;
+  c->west_rem       = 0;
   c->mss            = MAX_DATAGRAM;
   c->round_bytes    = 0;
   c->round_start_ms = 0;
@@ -31,9 +32,11 @@ void cc_set_mss(cc* c, u64 size) { c->mss = u64_max(size, MAX_DATAGRAM); }
 
 /* Grow the window: exponential in slow start, linear in avoidance. */
 static void grow(cc* c, u64 acked) {
-  u64 inc = (c->cwnd < c->ssthresh) ? acked                     /* slow start */
-                                    : c->mss * acked / c->cwnd; /* avoidance */
-  c->cwnd += inc;
+  if (c->cwnd < c->ssthresh) {
+    c->cwnd += acked;
+    return;
+  }
+  c->cwnd += u64_div_carry(c->mss * acked, c->cwnd, &c->grow_rem);
 }
 
 /* Leave recovery once an ack arrives for a packet sent after it began.

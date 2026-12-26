@@ -54,8 +54,9 @@ u64 cubic_wmax_fastconv(u64 w_seg, u64 prev_wmax_seg) {
  * alpha is 3 * (1 - beta) / (1 + beta) = 9/17 until W_est is back at the
  * window the last loss cut (cwnd_prior), then 1 -- Reno's own increase. */
 static void cubic_west_grow(cc* c, u64 acked) {
-  u64 inc = c->mss * acked / c->cwnd;
-  c->w_est += (c->w_est >= c->cwnd_prior) ? inc : inc * 9 / 17;
+  u64 alpha17 = (c->w_est >= c->cwnd_prior) ? 17 : 9;
+  c->w_est +=
+      u64_div_carry(c->mss * acked * alpha17, 17 * c->cwnd, &c->west_rem);
 }
 
 /* RFC 9438 4.8 / 4.10: slow start ended with no loss to set the curve (after
@@ -67,6 +68,7 @@ static void cubic_start(cc* c, u64 now) {
   c->epoch_ms  = now;
   c->w_est     = c->cwnd;
   c->grow_rem  = 0;
+  c->west_rem  = 0;
 }
 
 /* RFC 9438 4.4 / 4.5: move cwnd up by (target - cwnd) / cwnd per byte acked,
@@ -74,9 +76,8 @@ static void cubic_start(cc* c, u64 now) {
  * ACKs covers about 63 % of the way. The part under one byte is carried over,
  * or single-packet ACKs would lose a slow climb to rounding. */
 static void cubic_step(cc* c, u64 target, u64 acked) {
-  u64 up      = (u64_max(target, c->cwnd) - c->cwnd) * acked + c->grow_rem;
-  c->grow_rem = up % c->cwnd;
-  c->cwnd += up / c->cwnd;
+  u64 gap = u64_max(target, c->cwnd) - c->cwnd;
+  c->cwnd += u64_div_carry(gap * acked, c->cwnd, &c->grow_rem);
 }
 
 /* RFC 9438 4.2 / 4.3: step cwnd towards the curve one RTT ahead of `now`, at

@@ -9,6 +9,14 @@ static inline u64 u64_min(u64 a, u64 b) { return a < b ? a : b; }
 static inline u64 u64_max(u64 a, u64 b) { return a > b ? a : b; }
 static inline u64 u64_absdiff(u64 a, u64 b) { return a > b ? a - b : b - a; }
 
+/* (num + *rem) / den, with the new remainder left in *rem: a sum of small
+ * steps then loses nothing to rounding. den must not be 0. */
+static inline u64 u64_div_carry(u64 num, u64 den, u64* rem) {
+  num += *rem;
+  *rem = num % den;
+  return num / den;
+}
+
 /* *out = a + b; returns 0 (and leaves *out alone) if that passes 2^64-1. */
 static inline int u64_add_ok(u64 a, u64 b, u64* out) {
   if (b > (u64)-1 - a) {

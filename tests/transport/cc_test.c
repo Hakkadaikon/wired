@@ -234,6 +234,59 @@ static void test_cc_cubic_clock_starts_after_recovery(void) {
   }
 }
 
+/* RFC 9002 7.3.3 with a window of 1250 packets acknowledged one by one: 0.96
+ * bytes per ACK add up to one packet per window. */
+static void test_cc_newreno_grows_per_packet_acks(void) {
+  cc c;
+  cc_init(&c);
+  c.cwnd = c.ssthresh = 1500000;
+  for (int i = 0; i < 1250; i++) {
+    cc_on_ack(&c, 1200, 10, 20);
+  }
+  CHECK(c.cwnd >= 1500000 + 1198 && c.cwnd <= 1500000 + 1200);
+}
+
+/* RFC 9438 4.3 with a window of 800 packets acknowledged one by one, the
+ * curve far below: W_est grows by 9/17 of a packet per window (635 bytes),
+ * and by a whole one once it is back at cwnd_prior. */
+static void test_cc_cubic_west_grows_per_packet_acks(void) {
+  for (int back = 0; back <= 1; back++) {
+    cc  c;
+    u64 want = back ? 1200 : 635;
+    cct_cubic_lost(&c);
+    c.cwnd = c.w_est = 960000;
+    c.cwnd_prior     = back ? 960000 : 2000000;
+    for (int i = 0; i < 800; i++) {
+      cc_on_ack(&c, 1200, 1001, 1100);
+    }
+    CHECK(c.cwnd == c.w_est);
+    CHECK(c.cwnd + 2 >= 960000 + want && c.cwnd <= 960000 + want);
+  }
+}
+
+/* Carried parts belong to one avoidance stage: a loss, a new curve and a
+ * fresh controller start without them. */
+static void test_cc_carried_growth_cleared(void) {
+  for (int algo = CC_ALGO_CUBIC; algo <= CC_ALGO_NEWRENO; algo += 2) {
+    cc c;
+    cc_init_algo(&c, algo);
+    c.grow_rem = c.west_rem = 7;
+    cc_on_loss(&c, 500, 1000);
+    CHECK(c.grow_rem == 0 && c.west_rem == 0);
+    c.grow_rem = c.west_rem = 7;
+    cc_init_algo(&c, algo);
+    CHECK(c.grow_rem == 0 && c.west_rem == 0);
+  }
+  {
+    cc c;
+    cc_init_algo(&c, CC_ALGO_CUBIC);
+    c.ssthresh = c.cwnd; /* avoidance with no curve yet */
+    c.grow_rem = c.west_rem = 7;
+    cc_on_ack(&c, 0, 10, 20);
+    CHECK(c.grow_rem == 0 && c.west_rem == 0);
+  }
+}
+
 /* 24 bytes short of the target one packet adds 0.96 bytes. The fraction is
  * kept: a window's worth of ACKs adds 24 * (1 - 1/e) = 15 bytes, whether
  * they come per packet or per two packets. */
@@ -706,6 +759,9 @@ void test_cc(void) {
   test_cc_cubic_convex_step();
   test_cc_cubic_ack_over_one_window();
   test_cc_cubic_clock_starts_after_recovery();
+  test_cc_newreno_grows_per_packet_acks();
+  test_cc_cubic_west_grows_per_packet_acks();
+  test_cc_carried_growth_cleared();
   test_cc_cubic_small_steps_add_up();
   test_cc_cubic_step_limits();
   test_cc_cubic_fast_convergence_after_persistent();

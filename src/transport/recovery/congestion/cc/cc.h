@@ -40,7 +40,10 @@ typedef struct {
   /** CUBIC, RFC 9438 4.2: smoothed RTT in ms, set by the caller before each
    * cc_on_ack; the curve is read this far ahead. */
   u64 srtt_ms;
-  u64 grow_rem; /* CUBIC: growth under one byte, times cwnd, carried over */
+  /** Growth under one byte carried to the next ACK: cwnd's in congestion
+   * avoidance (times cwnd) and W_est's (times 17 cwnd). */
+  u64 grow_rem;
+  u64 west_rem;
   /** RFC 9002 7.2 / B.2 max_datagram_size: the largest datagram the path is
    * known to carry (MAX_DATAGRAM until DPLPMTUD validates more). The unit
    * the window grows by; the initial and minimum windows stay at their
