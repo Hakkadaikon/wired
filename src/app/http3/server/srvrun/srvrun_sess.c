@@ -1,7 +1,6 @@
 #include "app/http3/server/srvrun/srvrun_impl.h"
 #include "common/bytes/util/bits.h"
 
-static int srvrun_cwnd_has_room(const srvrun_conn* c);
 static int srvrun_cwnd_fits(const srvrun_conn* c);
 static usz srvrun_wtsend_consumed_bytes(const srvrun_conn* c);
 static int srvrun_sess_credit_room(
@@ -36,7 +35,7 @@ int srvrun_sess_log_room(const wired_sendsess* sess) {
  * (srvrun_conn.acct_inflight) rather than re-walking every slot per slice,
  * plus the non-STREAM packets in flight (srvrun_bytes_in_flight). RFC 9002
  * 7.5: a PTO probe (probe_n) is not blocked by it. */
-static int srvrun_cwnd_has_room(const srvrun_conn* c) {
+int srvrun_cwnd_has_room(const srvrun_conn* c) {
   return c->l.ackst.probe_n || srvrun_cwnd_fits(c);
 }
 

@@ -16,13 +16,12 @@ static int srvrun_wt_flow_beaten(
     const srvrun_conn* c, const srvrun_wtsend* w, u64 live);
 
 /* Send one slice from WT send slot w under the same gates -- or, once its
- * own sess has nothing left to give (wired_sendsess_take), a bare-FIN
- * round if one is pending (promoting a deferred request first). */
+ * own sess has nothing left to give (wired_sendsess_take), a bare FIN if
+ * one is pending. */
 static int srvrun_pump_one_wt_slice(
     const srvrun_step_ctx* ctx, srvrun_conn* c, srvrun_wtsend* w) {
   wired_sendq_slice sl;
-  srvrun_wtsend_promote_fin_if_ready(c, w);
-  if (!srvrun_pump_gate_ok(c, &w->sess, w->stream_credit)) {
+  if (!srvrun_wtsend_gate_ok(c, w)) {
     srvrun_notify_conn_blocked(ctx, c);
     srvrun_notify_stream_blocked(
         ctx, c, w->stream_id, &w->sess, w->stream_credit, &w->sdb);
@@ -64,8 +63,7 @@ u8 srvrun_wtsend_urgency(const srvrun_wtsend* w) {
 /* w could send a slice right now. */
 
 static int srvrun_wtsend_ready(const srvrun_conn* c, const srvrun_wtsend* w) {
-  return w->in_use && srvrun_wtsend_has_work(w) &&
-         srvrun_pump_gate_ok(c, &w->sess, w->stream_credit);
+  return w->in_use && srvrun_wtsend_has_work(w) && srvrun_wtsend_gate_ok(c, w);
 }
 
 /* w's class key: (urgency, fine) packed so lexicographic order is plain

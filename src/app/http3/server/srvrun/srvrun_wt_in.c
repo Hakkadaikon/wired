@@ -12,8 +12,7 @@ static int srvrun_pump_wt_round_matching(
 static int srvrun_pump_wt_round(const srvrun_step_ctx* ctx, srvrun_conn* c);
 
 /* w takes part in this pass's class: no worse than the pass key (a slot
- * better than it cannot send this pass anyway; visiting it only promotes
- * a deferred FIN) and first in its flow. */
+ * better than it cannot send this pass anyway) and first in its flow. */
 static int srvrun_wt_in_class(
     const srvrun_conn* c, const srvrun_wtsend* w, u32 key, u64 live) {
   return srvrun_wtsend_key(w) <= key && srvrun_wt_flow_ok(c, w, live);
@@ -70,16 +69,15 @@ static u64 srvrun_wt_work_mask(const srvrun_conn* c, u64 mask) {
   }
   for (u64 b = mask; b; b &= b - 1) {
     usz i = bits_ctz64(b);
-    work |= (u64)srvrun_wtsend_wants_pump(&c->wtsend[i]) << i;
+    work |= (u64)srvrun_wtsend_has_work(&c->wtsend[i]) << i;
   }
   return work;
 }
 
-/* w takes part in this pass: it is in the pass's mask and matches
- * keep_open (append_open's own value, not just "is it set right now" -- a
- * slot mid-closing still counts as the keep-open pass so its final
- * slice/FIN is not pushed a whole extra pass behind fresh one-shot
- * arrivals). */
+/* w takes part in this half of the pass: it is in the pass's mask and its
+ * append_open matches keep_open. A closing slot whose last bytes carry the
+ * FIN has append_open 0 already, so it goes in the second half with the
+ * one-shot streams; one with only a bare FIN left stays in the first. */
 static int srvrun_wt_in_pass(
     const srvrun_wtsend* w, int keep_open, u64 mask, usz i) {
   return (w->append_open != 0) == keep_open && (mask >> i & 1);

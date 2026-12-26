@@ -5,17 +5,26 @@
  * whose header has not gone out waits here for stream credit
  * (reliable-stream-reset-11 4), then carries the header reliably. */
 
-/* w is a session's slot still at stream offset 0 (its first epoch: the
- * header's bytes are q.p's first bytes, srvrun_wtsend_defer). */
+/* w is still in its first epoch, at stream offset 0, and its FIN is not out:
+ * the header may be completed without moving a final size already sent (RFC
+ * 9000 4.5). */
+static int srvrun_wt_hdr_open(const srvrun_wtsend* w) {
+  return !w->sess.stream_base_offset &&
+         (w->append_open || !wired_sendq_all_sent(&w->sess.q));
+}
+
+/* w is a session's slot whose header may still be completed
+ * (srvrun_wt_hdr_open; its bytes are q.p's first bytes,
+ * srvrun_wtsend_defer). */
 static int srvrun_wt_hdr_slot(const srvrun_wtsend* w) {
-  return w && w->wt_session_slot >= 0 && !w->sess.stream_base_offset;
+  return w && w->wt_session_slot >= 0 && srvrun_wt_hdr_open(w);
 }
 
 /* The WT header of w's stream written into hdr (SRVRUN_WT_HDR_MAX bytes)
  * and its length, when a reset now would carry less of it than
  * RESET_STREAM_AT must (draft-ietf-webtrans-http3-17 4.4: the bytes sent so
  * far fall short); 0 when the header is out, RESET_STREAM_AT does not apply,
- * or w is no session's slot at offset 0 (srvrun_wt_hdr_slot). */
+ * or it may no longer be completed (srvrun_wt_hdr_slot). */
 static usz srvrun_wt_hdr_owed(
     const srvrun_conn* c, const srvrun_wtsend* w, u8* hdr) {
   srvrun_wt_reset_in in;
@@ -50,12 +59,12 @@ static void srvrun_wtsend_defer(
   w->defer_sid   = srvrun_wt_slot_c(c, w->wt_session_slot)->connect_stream_id;
   w->defer_code1 = code + 1;
   w->defer_sidx1 = w->wt_session_slot + 1;
-  w->wt_session_slot = -1;
-  w->sess.q.p        = w->roundbuf;
-  w->sess.q.len      = n;
-  w->view_round      = 0;
-  w->append_open     = 1;
-  w->fin_requested   = 0;
+  w->wt_session_slot  = -1;
+  w->sess.q.p         = w->roundbuf;
+  w->sess.q.len       = n;
+  w->view_round       = 0;
+  w->append_open      = 1;
+  w->fin_only_pending = 0;
 }
 
 /* draft-ietf-webtrans-http3-17 4.4: a WT data stream is reset with

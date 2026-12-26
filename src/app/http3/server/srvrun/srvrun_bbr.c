@@ -1,8 +1,7 @@
 #include "app/http3/server/srvrun/srvrun_impl.h"
 
-static void srvrun_wtsend_arm_fin_only(const srvrun_conn* c, srvrun_wtsend* w);
-static int  srvrun_bbr_has_bw(const srvrun_conn* c);
-static u64  srvrun_est_bpms(const srvrun_conn* c);
+static int srvrun_bbr_has_bw(const srvrun_conn* c);
+static u64 srvrun_est_bpms(const srvrun_conn* c);
 
 static int srvrun_wt_stream_send_quic(
     wired_wt_session* s, u64 stream_id, wired_span payload, int fin) {
@@ -30,34 +29,16 @@ int wired_server_wt_stream_send(
              : srvrun_wt_stream_send_quic(s, stream_id, payload, fin);
 }
 
-/* Arms w's sess for a bare-FIN round: no bytes, but wired_sendsess_arm is
- * still the only place that sets sess.active -- without it,
- * wired_sendsess_done keeps reading active=0 as "not done" forever (its own
- * early return), so the slot would never reap even after the bare-FIN
- * slice is ACKed. Mirrors srvrun_wtsend_append_round's arm+set_base_offset
- * pair, just with a NULL/0 payload. */
-static void srvrun_wtsend_arm_fin_only(const srvrun_conn* c, srvrun_wtsend* w) {
-  wired_sendsess_arm(&w->sess, 0, 0, srvrun_mps(c));
-  wired_sendsess_set_base_offset(&w->sess, w->stream_off);
-}
-
-void srvrun_wtsend_start_fin_now(const srvrun_conn* c, srvrun_wtsend* w) {
-  srvrun_wtsend_arm_fin_only(c, w);
-  w->fin_only_pending = 1;
-}
-
-/* Arms the bare-FIN round right away if w's previous round has already
- * finished (wired_sendsess_done), else defers it: fin_requested is
- * promoted to fin_only_pending by srvrun_pump_one_wt the moment that round
- * finishes, so a FIN requested while a data round is still in flight (the
- * common case -- a WebTransport writer's close() often follows its last
- * write() before that write's round has even been ACKed) is deferred, not
- * dropped. */
-void srvrun_wtsend_request_fin(const srvrun_conn* c, srvrun_wtsend* w) {
-  if (wired_sendsess_done(&w->sess)) {
-    srvrun_wtsend_start_fin_now(c, w);
+/* End w's stream after the bytes already staged. Unsent bytes left: the
+ * last of them carries the FIN (srvrun_wt_slice_fin). All sent, ACKed or
+ * not: an empty FIN frame follows on the next pump (RFC 9000 19.8). The
+ * session is not re-armed for it, so data in flight stays logged and is
+ * resent if lost. */
+void srvrun_wtsend_request_fin(srvrun_wtsend* w) {
+  if (wired_sendq_all_sent(&w->sess.q)) {
+    w->fin_only_pending = 1;
   } else {
-    w->fin_requested = 1;
+    w->append_open = 0;
   }
 }
 
@@ -66,7 +47,7 @@ void srvrun_wtsend_request_fin(const srvrun_conn* c, srvrun_wtsend* w) {
  * with code 0) -- "the recipient MUST either close or reset the stream in
  * response", so this server closes its own side with a FIN at the
  * stream's current end (wt_connect_sent_len, behind any capsule still in
- * flight: srvrun_wtsend_request_fin defers it until that round is done).
+ * flight).
  * A client that waits for the stream to end (transport.closed) settles on
  * it. A CONNECT stream this server already FINs (its own WT_CLOSE_SESSION
  * round) gets nothing more. With every send slot busy the stream is reset
@@ -80,7 +61,7 @@ void srvrun_wt_connect_fin(const srvrun_cfg* cfg, srvrun_conn* c, int sidx) {
     return;
   }
   if (srvrun_wt_connect_finable(w)) {
-    srvrun_wtsend_request_fin(c, w);
+    srvrun_wtsend_request_fin(w);
   }
 }
 
@@ -95,7 +76,7 @@ static int srvrun_wt_stream_fin_quic(wired_wt_session* s, u64 stream_id) {
   if (!srvrun_wtsend_open_slot(w)) {
     return -1;
   }
-  srvrun_wtsend_request_fin(c, w);
+  srvrun_wtsend_request_fin(w);
   return 1;
 }
 

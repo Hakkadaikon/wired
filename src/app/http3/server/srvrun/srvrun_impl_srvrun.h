@@ -179,23 +179,12 @@ typedef struct {
    * far -- the base offset the next append round re-arms at
    * (wired_sendsess_set_base_offset), mirroring srvrun_resp's stream_off. */
   u64 stream_off;
-  /** 1 while a bare-FIN round (wired_server_wt_stream_fin) is waiting to go
-   * out: wired_sendq_next never yields a slice for a 0-byte arm (RFC 9000
-   * 19.8's FIN needs SOME slice to ride, and an empty sendq is "already
-   * done" by construction, sendq.c's wired_sendq_all_sent), so a stream
-   * that must close with no further bytes to send (its last append_open
-   * round already went out, and the caller has nothing new to append) has
-   * no slice for the wire FIN to attach to through the normal sess.q path.
-   * srvrun_pump_one_wt sends one synthetic 0-byte/fin=1 slice directly
-   * when this is set, bypassing wired_sendsess_take. */
+  /** 1 while a bare FIN (wired_server_wt_stream_fin after every staged byte
+   * was sent) is waiting to go out: wired_sendq_next never yields an empty
+   * slice for the wire FIN (RFC 9000 19.8) to ride on, so
+   * srvrun_pump_wt_fin_only sends one synthetic 0-byte/fin=1 slice when this
+   * is set. The bytes before it may still be in flight. */
   int fin_only_pending;
-  /** 1 while wired_server_wt_stream_fin was called but the previous round
-   * was still in flight (wired_sendsess_done was false) -- the FIN could
-   * not be armed immediately. Promoted to fin_only_pending (and cleared)
-   * by srvrun_pump_one_wt the moment the in-flight round finishes, so the
-   * app's FIN request is never silently dropped -- just deferred, same as
-   * a data round would be. */
-  int fin_requested;
   /** Slot-owned staging for append rounds (and any payload that fits):
    * wired_server_wt_stream_send copies each accepted round behind the
    * bytes already staged and EXTENDS the live sendsess over it

@@ -38,6 +38,7 @@ int  srvrun_conn_credit_has_room(const srvrun_conn* c);
 void srvrun_note_app_limited(const srvrun_step_ctx* ctx, srvrun_conn* c);
 int  srvrun_sess_flow_room(
     const srvrun_conn* c, const wired_sendsess* sess, u64 credit);
+int srvrun_cwnd_has_room(const srvrun_conn* c);
 int srvrun_can_send_new(
     const srvrun_conn* c, const wired_sendsess* sess, u64 credit);
 void           srvrun_apply_conn_credit_update(srvrun_conn* c);
@@ -63,8 +64,8 @@ int srvrun_pump_one(const srvrun_step_ctx* ctx, srvrun_conn* c, srvrun_resp* r);
 u8  srvrun_wt_slice_fin(const srvrun_wtsend* w, const wired_sendq_slice* sl);
 int srvrun_pump_wt_fin_only(
     const srvrun_step_ctx* ctx, srvrun_conn* c, srvrun_wtsend* w);
-void srvrun_wtsend_promote_fin_if_ready(const srvrun_conn* c, srvrun_wtsend* w);
-int  srvrun_pump_one_wt(
+int srvrun_wtsend_gate_ok(const srvrun_conn* c, const srvrun_wtsend* w);
+int srvrun_pump_one_wt(
     const srvrun_step_ctx* ctx, srvrun_conn* c, srvrun_wtsend* w);
 u8  srvrun_wtsend_urgency(const srvrun_wtsend* w);
 u32 srvrun_wtsend_key(const srvrun_wtsend* w);
@@ -85,13 +86,6 @@ static inline u64 srvrun_wtsend_maybe(const srvrun_conn* c) {
 static inline int srvrun_wtsend_has_work(const srvrun_wtsend* w) {
   return w->sess.requeue_n != 0 || w->sess.q.cur < w->sess.q.len ||
          w->fin_only_pending;
-}
-
-/* 1 while a pump visit of in-use slot w could do anything: a slice to send
- * or resend, a bare FIN to send, or a deferred FIN to promote
- * (srvrun_wtsend_promote_fin_if_ready). */
-static inline int srvrun_wtsend_wants_pump(const srvrun_wtsend* w) {
-  return w->fin_requested || srvrun_wtsend_has_work(w);
 }
 
 u64  srvrun_wt_fair_mask(srvrun_conn* c, u64 mask);

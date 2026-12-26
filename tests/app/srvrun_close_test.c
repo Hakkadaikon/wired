@@ -18,7 +18,7 @@ static int src_connect_fin_sent(srvrun_conn* c) {
     return 0;
   }
   return w->append_open == 0 && w->fin_only_pending == 0 &&
-         w->fin_requested == 0 && w->stream_off == c->wt_connect_sent_len[0];
+         w->stream_off == c->wt_connect_sent_len[0];
 }
 
 /* In-use server send slots on stream id. */
