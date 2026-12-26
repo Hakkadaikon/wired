@@ -1192,7 +1192,7 @@ export class MoqtChatClient {
 		// One SUBGROUP_HEADER, then every chunk as its own Object: Object ID
 		// Delta 0 on each (FIRST_OBJECT makes the first one absolute, the
 		// decoder's prevId + delta + 1 rule increments the rest, exactly as
-		// moqtScreenClient.ts's sendVideoChunk does) + Length + body --
+		// moqtScreenClient.ts's sendVideoFrame does) + Length + body --
 		// encodeAttachmentChunkMessage only encodes the payload bytes.
 		const objects = chunks.map((chunk) => {
 			const body = encodeAttachmentChunkMessage(chunk);

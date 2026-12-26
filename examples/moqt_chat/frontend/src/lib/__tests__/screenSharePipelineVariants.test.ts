@@ -1,5 +1,5 @@
 // The screen share's hi/lo variants (tasks/moqt-trackswitch-plan.md W5):
-// with sendLoVideoChunk the pipeline runs a second, low-quality encoder over
+// with sendLoVideoFrame the pipeline runs a second, low-quality encoder over
 // the SAME captured frames, takes ONE keyframe decision for both, and stamps
 // each encoded frame with the Group its encode() call was made in, so Group g
 // of both variants starts at the same keyframe instant however the two
@@ -95,11 +95,11 @@ async function startVariants(track = fakeTrack()) {
 	const pipeline = await startScreenSharePipeline({
 		getDisplayMedia: async () => ({ getVideoTracks: () => [track] }),
 		VideoEncoderCtor: enc.ctor as never,
-		sendVideoChunk: async (chunk, group) => {
-			hi.push({ chunk, group });
+		sendVideoFrame: async (chunks, group) => {
+			for (const chunk of chunks) hi.push({ chunk, group });
 		},
-		sendLoVideoChunk: async (chunk, group) => {
-			lo.push({ chunk, group });
+		sendLoVideoFrame: async (chunks, group) => {
+			for (const chunk of chunks) lo.push({ chunk, group });
 		},
 		allocateGroup,
 	});
@@ -121,13 +121,13 @@ describe("screenLoSize", () => {
 });
 
 describe("screenSharePipeline variants", () => {
-	it("without sendLoVideoChunk only one encoder runs and sendVideoChunk gets no Group (extension-less hub)", async () => {
+	it("without sendLoVideoFrame only one encoder runs and sendVideoFrame gets no Group (extension-less hub)", async () => {
 		const enc = deferredEncoders();
 		const sent: unknown[][] = [];
 		const pipeline = await startScreenSharePipeline({
 			getDisplayMedia: async () => ({ getVideoTracks: () => [fakeTrack()] }),
 			VideoEncoderCtor: enc.ctor as never,
-			sendVideoChunk: async (...args) => {
+			sendVideoFrame: async (...args) => {
 				sent.push(args);
 			},
 		});
@@ -144,8 +144,8 @@ describe("screenSharePipeline variants", () => {
 		const pipeline = await startScreenSharePipeline({
 			getDisplayMedia: async () => ({ getVideoTracks: () => [fakeTrack()] }),
 			VideoEncoderCtor: enc.ctor as never,
-			sendVideoChunk: async () => {},
-			sendLoVideoChunk: () => Promise.reject(new Error("reset")),
+			sendVideoFrame: async () => {},
+			sendLoVideoFrame: () => Promise.reject(new Error("reset")),
 		});
 		const lo = enc.instances[1].configs;
 		for (let i = 0; i < 4; i++) {
@@ -266,8 +266,8 @@ describe("screenSharePipeline variants", () => {
 		const pipeline = await startScreenSharePipeline({
 			getDisplayMedia: async () => ({ getVideoTracks: () => [fakeTrack()] }),
 			VideoEncoderCtor: enc.ctor as never,
-			sendVideoChunk: vi.fn(),
-			sendLoVideoChunk: vi.fn(),
+			sendVideoFrame: vi.fn(),
+			sendLoVideoFrame: vi.fn(),
 			allocateGroup: () => next++,
 			loActive: () => active,
 		});

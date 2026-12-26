@@ -60,7 +60,7 @@ vi.mock("@/lib/moqtScreenClient", async (orig) => ({
 			handleIncomingStream: vi.fn(),
 			subscribeToScreenTrack: vi.fn(async () => {}),
 			forgetParticipant: vi.fn(),
-			sendVideoChunk: vi.fn(),
+			sendVideoFrame: vi.fn(),
 			publishScreenTrack: vi.fn(async () => {}),
 			close: vi.fn(),
 			rebind: vi.fn(),
@@ -225,8 +225,8 @@ describe("useCameraVideo", () => {
 		await sourceDeps().startPipeline(vi.fn());
 		const opts = vi.mocked(startScreenSharePipeline).mock.calls[0][0];
 		hook.start({} as MoqtChatClient);
-		opts.sendVideoChunk("chunk" as never);
-		expect(client().sendVideoChunk).toHaveBeenCalledWith("chunk");
+		opts.sendVideoFrame("chunk" as never);
+		expect(client().sendVideoFrame).toHaveBeenCalledWith("chunk");
 	});
 
 	it("the api is a no-op before start", () => {
@@ -364,7 +364,7 @@ describe("useCameraVideo", () => {
 		expect((await opts.getDisplayMedia({} as never)).getVideoTracks()).toEqual(
 			[],
 		);
-		opts.sendVideoChunk("chunk" as never);
-		expect(client().sendVideoChunk).toHaveBeenCalledWith("chunk");
+		opts.sendVideoFrame("chunk" as never);
+		expect(client().sendVideoFrame).toHaveBeenCalledWith("chunk");
 	});
 });

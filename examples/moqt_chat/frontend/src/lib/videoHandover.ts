@@ -64,8 +64,8 @@ export async function reattachCapture(
 	return true;
 }
 
-/** A fresh capture's first PUBLISH: the chunks encoded before it were
- * dropped (sendVideoChunk), so the next frame is a keyframe; a refused
+/** A fresh capture's first PUBLISH: the frames encoded before it were
+ * dropped (sendVideoFrame), so the next frame is a keyframe; a refused
  * PUBLISH stops the capture and rethrows. */
 export async function publishCapture(
 	capture: Capture,
@@ -108,7 +108,7 @@ export function movedOrigin(from: string, to: string): boolean {
 }
 
 /** The share pipeline's send deps, bound to whichever screen client is
- * current at each call -- none between two sessions: the chunk is dropped.
+ * current at each call -- none between two sessions: the frame is dropped.
  * With `variants` (track switching) also the lo variant, its Groups drawn
  * from the client's one counter so both align, and only once the lo
  * PUBLISH was accepted. */
@@ -117,12 +117,12 @@ export function currentScreenSends(
 	variants: boolean,
 ) {
 	return {
-		sendVideoChunk: (chunk: ScreenChunk, group?: bigint) =>
-			current()?.sendVideoChunk(chunk, { group }),
+		sendVideoFrame: (chunks: ScreenChunk[], group?: bigint) =>
+			current()?.sendVideoFrame(chunks, { group }),
 		...(variants
 			? {
-					sendLoVideoChunk: (chunk: ScreenChunk, group: bigint) =>
-						current()?.sendVideoChunk(chunk, { group, variant: "lo" }),
+					sendLoVideoFrame: (chunks: ScreenChunk[], group: bigint) =>
+						current()?.sendVideoFrame(chunks, { group, variant: "lo" }),
 					allocateGroup: () => current()?.allocateGroup() ?? 0n,
 					loActive: () => current()?.loPublished ?? false,
 				}

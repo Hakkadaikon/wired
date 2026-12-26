@@ -14,6 +14,7 @@ import {
 	SCREEN_ALIAS_OFFSET,
 	SCREEN_LO_ALIAS_OFFSET,
 	SCREEN_SSTS_THRESHOLD_KBPS,
+	SCREEN_WRITE_TIMEOUT_MAX_MS,
 	type ScreenGroupGate,
 	type ScreenVariant,
 	screenGroupGateAccept,
@@ -41,7 +42,11 @@ import {
 	SCREEN_HI_MAX_BITRATE,
 	SCREEN_HI_MIN_BITRATE,
 	SCREEN_LO_BITRATE,
+	type ScreenSharePipeline,
+	startScreenSharePipeline,
 } from "../screenSharePipeline";
+import { SCREEN_STALL_MS } from "../stallDetector";
+import { currentScreenSends } from "../videoHandover";
 import {
 	FakeWebTransport,
 	hubSetupBody,
@@ -291,18 +296,18 @@ describe("MoqtScreenClient variants: publishing", () => {
 		]);
 	});
 
-	it("sendVideoChunk with explicit Groups: one stream per (variant, Group), headers aligned, old one FINed", async () => {
+	it("sendVideoFrame with explicit Groups: one stream per (variant, Group), headers aligned, old one FINed", async () => {
 		const { fake, screen } = await session({ hubAlgs: [0xff01n] });
 		await screen.publishScreenTrack();
 		await flush();
 		const before = fake.uniStreams.length;
 		const g = screen.allocateGroup();
-		await screen.sendVideoChunk(chunk(0, true), { group: g, variant: "hi" });
-		await screen.sendVideoChunk(chunk(0, true), { group: g, variant: "lo" });
-		await screen.sendVideoChunk(chunk(1, false), { group: g, variant: "hi" });
+		await screen.sendVideoFrame([chunk(0, true)], { group: g, variant: "hi" });
+		await screen.sendVideoFrame([chunk(0, true)], { group: g, variant: "lo" });
+		await screen.sendVideoFrame([chunk(1, false)], { group: g, variant: "hi" });
 		const g2 = screen.allocateGroup();
-		await screen.sendVideoChunk(chunk(2, true), { group: g2, variant: "lo" });
-		await screen.sendVideoChunk(chunk(2, true), { group: g2, variant: "hi" });
+		await screen.sendVideoFrame([chunk(2, true)], { group: g2, variant: "lo" });
+		await screen.sendVideoFrame([chunk(2, true)], { group: g2, variant: "hi" });
 
 		const streams = fake.uniStreams.slice(before);
 		const heads = streams.map((s) => {
@@ -325,7 +330,7 @@ describe("MoqtScreenClient variants: publishing", () => {
 		await screen.publishScreenTrack();
 		await flush();
 		const before = fake.uniStreams.length;
-		await screen.sendVideoChunk(chunk(0, true), { group: 0n, variant: "lo" });
+		await screen.sendVideoFrame([chunk(0, true)], { group: 0n, variant: "lo" });
 		expect(fake.uniStreams.length).toBe(before);
 	});
 });
@@ -609,7 +614,7 @@ function minimalChat(opts: { loPublishOk?: boolean } = {}) {
 		closed: boolean;
 		aborted: boolean;
 	}[] = [];
-	const state = { hang: false };
+	const state: { hang: boolean; hangStream?: number } = { hang: false };
 	const wt = {
 		createUnidirectionalStream: vi.fn(async () => {
 			const rec = {
@@ -617,11 +622,12 @@ function minimalChat(opts: { loPublishOk?: boolean } = {}) {
 				closed: false,
 				aborted: false,
 			};
-			streams.push(rec);
+			const index = streams.push(rec) - 1;
 			return {
 				getWriter: () => ({
 					write: (c: Uint8Array) => {
-						if (state.hang) return new Promise<void>(() => {});
+						if (state.hang || state.hangStream === index)
+							return new Promise<void>(() => {});
 						rec.written.push(c);
 						return Promise.resolve();
 					},
@@ -661,10 +667,10 @@ describe("review round 1: send side", () => {
 			onStreamReset,
 		});
 		await screen.publishScreenTrack();
-		await screen.sendVideoChunk(chunk(0, true), { group: 5n, variant: "hi" });
+		await screen.sendVideoFrame([chunk(0, true)], { group: 5n, variant: "hi" });
 		state.hang = true;
 		const failed = screen
-			.sendVideoChunk(chunk(1, false), { group: 5n, variant: "hi" })
+			.sendVideoFrame([chunk(1, false)], { group: 5n, variant: "hi" })
 			.then(
 				() => false,
 				() => true,
@@ -674,13 +680,81 @@ describe("review round 1: send side", () => {
 		expect(onStreamReset).toHaveBeenCalledTimes(1);
 		state.hang = false;
 
-		await screen.sendVideoChunk(chunk(2, false), { group: 5n, variant: "hi" }); // still Group 5: dropped
+		await screen.sendVideoFrame([chunk(2, false)], {
+			group: 5n,
+			variant: "hi",
+		}); // still Group 5: dropped
 		expect(streams).toHaveLength(1);
-		await screen.sendVideoChunk(chunk(3, true), { group: 6n, variant: "hi" });
+		await screen.sendVideoFrame([chunk(3, true)], { group: 6n, variant: "hi" });
 		expect(streams).toHaveLength(2);
 		expect(
 			decodeSubgroupHeader(concatBytes(streams[1].written)).header.groupId,
 		).toBe(6n);
+	});
+
+	it("a hung hi keyframe stops lo no longer than the write cap", async () => {
+		vi.useFakeTimers();
+		const { chat, streams, state } = minimalChat();
+		let share: ScreenSharePipeline | undefined;
+		const screen = new MoqtScreenClient(chat, {
+			onScreenChunk: vi.fn(),
+			onStreamReset: () => share?.requestKeyframe(),
+		});
+		await screen.publishScreenTrack();
+		// Encodes at once: 100 KB keyframes, 1 KB deltas.
+		const VideoEncoderCtor = vi.fn(function (
+			this: unknown,
+			init: { output: (c: unknown, m: unknown) => void },
+		) {
+			return {
+				configure: () => {},
+				close: () => {},
+				encode: (_f: unknown, { keyFrame }: { keyFrame: boolean }) =>
+					init.output(
+						{
+							byteLength: keyFrame ? 100_000 : 1000,
+							type: keyFrame ? "key" : "delta",
+							copyTo: () => {},
+						},
+						{},
+					),
+			};
+		});
+		share = await startScreenSharePipeline({
+			getDisplayMedia: async () => ({ getVideoTracks: () => [] }),
+			VideoEncoderCtor: VideoEncoderCtor as never,
+			...currentScreenSends(() => screen, true),
+		});
+		state.hangStream = 0; // hi's first Group
+		const loAt: number[] = [];
+		const start = Date.now();
+		let seen = 0;
+		for (let t = 0; t < SCREEN_STALL_MS; t += 100) {
+			share.pushFrame({});
+			await vi.advanceTimersByTimeAsync(0);
+			const lo = streams
+				.filter(
+					(s) =>
+						s.written.length > 0 &&
+						decodeSubgroupHeader(s.written[0]).header.trackAlias === 14n,
+				)
+				.reduce((n, s) => n + s.written.length, 0);
+			if (lo > seen) loAt.push(Date.now() - start);
+			seen = lo;
+			await vi.advanceTimersByTimeAsync(100);
+		}
+		const gaps = loAt.slice(1).map((t, i) => t - loAt[i]);
+		expect(Math.max(...gaps)).toBeLessThanOrEqual(
+			SCREEN_WRITE_TIMEOUT_MAX_MS + 100,
+		);
+		expect(loAt.at(-1)).toBeGreaterThanOrEqual(SCREEN_WRITE_TIMEOUT_MAX_MS);
+		expect(streams[0].aborted).toBe(true);
+		// hi is back too, on a new Group both variants opened together.
+		const heads = streams
+			.slice(-2)
+			.map((s) => decodeSubgroupHeader(s.written[0]).header);
+		expect(heads.map((h) => h.trackAlias)).toEqual([10n, 14n]);
+		expect(heads[0].groupId).toBe(heads[1].groupId);
 	});
 
 	it("S3: loPublished reports whether the lo PUBLISH was accepted", async () => {
