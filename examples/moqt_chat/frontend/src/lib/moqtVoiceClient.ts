@@ -59,9 +59,10 @@ const VOICE_DEDUP_WINDOW = 256;
 // 11-14 ms (task-23-step4-report.md Round 3), so this is ample headroom
 // while bounding a slow PUBLISH_OK (up to HUB_SETUP_TIMEOUT_MS).
 export const VOICE_SWITCH_HELD_FRAMES = 5;
-// The copy of the previous frame (#copyFor). A frame older than one 20 ms
-// interval plus one of timer lateness is from before a pause: the receiver
-// has moved on, and the late sound would open the next sentence.
+// The copy of the previous frame (#copyFor) goes out until this long after
+// that frame's write ended (its start, while the write is pending): one 20 ms
+// interval plus one of timer lateness. After a longer pause the receiver has
+// moved on, and the late sound would open the next sentence.
 const COPY_MAX_AGE_MS = 40;
 
 export function ownAudioTrackAlias(localId: string): bigint {
@@ -100,7 +101,8 @@ export class MoqtVoiceClient {
 	// a frame written to the old session in that window is dropped (finding
 	// 6). Newest VOICE_SWITCH_HELD_FRAMES only; flushed on PUBLISH_OK.
 	#held: { seq: number; opus: Uint8Array }[] | undefined;
-	// The last frame sent as a datagram, and when its write ended.
+	// The last frame sent as a datagram, and when its write ended (while it is
+	// pending: when it began).
 	#previous: { seq: number; opus: Uint8Array; at: number } | undefined;
 	// Frames by seq: during a transport switch both sessions deliver them, and
 	// every datagram repeats the frame before it.
@@ -263,7 +265,9 @@ export class MoqtVoiceClient {
 	// datagram or is old, and over QMux, where this leg loses nothing. It adds
 	// bytes to a datagram that goes out anyway, not a packet, so it is not held
 	// back on a slow uplink: loss shrinks the congestion window, and a datagram
-	// that has to wait for it is the one that needs the copy most.
+	// that has to wait for it is the one that needs the copy most. The cost is
+	// about 24 kbps per talker, also on every listener's downlink: a full one
+	// is not visible from here, and there the bytes are taken from the video.
 	#copyFor(seq: number): Uint8Array | undefined {
 		const prev = this.#previous;
 		if (prev?.seq !== seq - 1 || performance.now() - prev.at > COPY_MAX_AGE_MS)

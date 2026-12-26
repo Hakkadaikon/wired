@@ -13,7 +13,7 @@ import {
 	waitFirstDecode,
 } from "../lib/stabilityClient.mjs";
 import { startUdpProxy } from "../lib/udpProxy.mjs";
-import { evaluateVoiceGates } from "../lib/voiceGates.mjs";
+import { evaluateVoiceGates, restoredGate } from "../lib/voiceGates.mjs";
 import { summarizeVoiceTrace } from "../lib/voiceMetrics.mjs";
 
 const PROXY_BASE = 24433;
@@ -67,13 +67,12 @@ function lossGates(lossRate, maxInterArrivalP99Ms) {
 		// noise alone (3.09-3.30% seen with chat fully delivered). A frame
 		// restored from the copy in the next datagram counts as received, so the
 		// loss measured is far below this wire-loss bound, which holds even with
-		// no copies sent; minRestoredCount is what fails then.
+		// no copies sent; restoredGate is what fails then.
 		maxFrameLossRate: Math.max(0.005, voiceLossBound(lossRate)),
 		maxInterArrivalP99Ms,
 		// Two datagrams in a row must be lost to conceal a frame: about 10 per
 		// pair at 5%, under 1 at 1%.
 		minPlcCount: lossRate >= 0.05 ? 1 : 0,
-		minRestoredCount: lossRate >= 0.01 ? 1 : 0, // about 20 per pair at 1%
 		maxPlcCount: Infinity, // concealment count is reported, not capped, under injected loss
 	};
 }
@@ -187,6 +186,7 @@ export async function run({ pageUrl, server, arg, log }) {
 		const chatMissing = missingFinal.length;
 		const voiceTrace = summarizeVoiceTrace(tapEvents);
 		failures.push(...evaluateVoiceGates(voiceTrace, gateOverrides));
+		failures.push(...restoredGate(voiceTrace, lossRate));
 
 		const report = {
 			lossRate,
