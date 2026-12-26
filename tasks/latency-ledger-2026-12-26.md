@@ -54,7 +54,7 @@ covered by any number here: Safari, macOS, phones, real access networks.
 - [~] 16 Bitrate adaptation — hub side adopted: a viewer whose link is too slow is moved to the low variant and back. See "Track switching". Sender side: T13.
 - [x] 17 Fast connection setup — adopted: the TCP path starts 750 ms after WebTransport and may win after 1250 ms; `TCP_NODELAY` was already set. 0-RTT for rejoin: not adopted, the first flight changes state (PUBLISH, room join) and the server hands out no ticket key. See "Connection setup".
 - [~] 18 DATAGRAM loss and capacity — second copy of voice: adopted, see "Voice loss"; order by Object ID and capacity already done. Age limit for queued DATAGRAMs: T3.
-- [ ] 19 Copies and allocation — (measure, T14). No allocation at run time.
+- [x] 19 Copies and allocation — adopted: a piece that only continues a held Object is appended in place instead of joining the whole Object again, see "SDK micro-measurements". No allocation at run time (already so).
 - [ ] 20 Send as long as possible — (already done except the wake-up of T1).
 - [x] 21 Batched UDP I/O — GSO and recvmmsg already done; UDP receive buffer raised to 512 KiB: adopted, see "SDK micro-measurements". UDP_GRO: not adopted, clients rarely send runs of equal packets.
 - [x] 22 Interactive video without A/V sync — already done: a frame is decoded and drawn as it arrives, there is no A/V sync.
@@ -193,13 +193,18 @@ over 5 seeds: longest camera freeze 1.99, 2.73, 1.23, 1.14, 1.84 s to 0.41,
 64, 89. Bulk transfer over 10 Mbps is unchanged (9.5 Mbps). Commits 9330a7970,
 e47757d9c, 739a4e181 to b7bfac97b.
 
-### SDK micro-measurements (points 21 and 26)
+### SDK micro-measurements (points 19, 21 and 26)
 
 - UDP receive buffer, 8 connections with 5,000 requests each, 15 runs per
   build: 311 dropped datagrams in 10 runs before, 0 after. A longer queue is
   also a longer wait while the server is overloaded. Commit 3da279ce7.
 - Huffman decoding of the header strings of one WebTransport CONNECT: 3281 ns
   to 1034 ns. Commit bf9c1d025.
+- Relaying a 15 KiB Object that arrives in 13 pieces of 1,200 B, instructions
+  per Object, one and eight viewers: reliable track 170,691 to 132,152 and
+  225,642 to 187,103; lossy track 116,559 to 78,020 and 136,415 to 97,876. An
+  Object in one or two pieces costs 4 to 162 instructions more. Native time
+  was too noisy to compare. Commit d9740b828.
 
 ### Priorities (point 9)
 
