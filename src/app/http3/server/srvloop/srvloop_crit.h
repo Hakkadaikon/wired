@@ -28,6 +28,11 @@ void srvloop_h3_fail(wired_srvloop* l, u16 code);
  *   retransmitted offset-0 frame), 0 otherwise */
 int srvloop_crit_note_type(wired_srvloop* l, u64 type, u64 id);
 
+/** 1 if id is a recorded critical stream.
+ * @param l the loop
+ * @param id the stream id */
+int srvloop_crit_has(const wired_srvloop* l, u64 id);
+
 /** RFC 9114 6.2.1 / RFC 9204 4.2: the peer closed stream id (FIN or
  * RESET_STREAM); a recorded critical stream latches
  * H3_CLOSED_CRITICAL_STREAM.

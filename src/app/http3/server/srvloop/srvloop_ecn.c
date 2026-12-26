@@ -2,6 +2,7 @@
 
 static void srvloop_init_violation(wired_srvloop* l);
 static void srvloop_init_ctrl(wired_srvloop* l);
+static void srvloop_init_strays(wired_srvloop* l);
 
 /* Protocol violation latches and peer limits. */
 static void srvloop_init_violation(wired_srvloop* l) {
@@ -28,9 +29,16 @@ static void srvloop_init_ctrl(wired_srvloop* l) {
   l->ctrl.len          = 0;
   l->ctrl.parsed       = 0;
   l->ctrl.open         = 0;
+  l->ctrl.type_len     = 0;
   l->ctrl.stream_id    = 0;
   l->h3peer            = (srvloop_h3peer){0}; /* push max 0 = h3_push_init */
   h3_control_init(&l->h3peer.ctrl);
+}
+
+/* No stray frame and no cut header kept. */
+static void srvloop_init_strays(wired_srvloop* l) {
+  bytes_memset(&l->strays, 0, sizeof l->strays);
+  bytes_memset(&l->heads, 0, sizeof l->heads);
 }
 
 int wired_srvloop_init(wired_srvloop* l, const u8* cli_scid, u8 cli_scid_len) {
@@ -59,7 +67,7 @@ int wired_srvloop_init(wired_srvloop* l, const u8* cli_scid, u8 cli_scid_len) {
   /* also zeroes wt_uni_closed/uni_typed */
   srvloop_wt_uni_streams_reset(l);
   srvloop_pending_priority_reset(l);
-  bytes_memset(&l->strays, 0, sizeof l->strays); /* no stray frame kept */
+  srvloop_init_strays(l);
   srvloop_rxacct_reset(l);
   return 1;
 }

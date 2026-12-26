@@ -42,6 +42,9 @@ typedef struct {
   /** draft-ietf-quic-reliable-stream-reset-11 5.2: the Application Error
    * Code of the first RESET_STREAM or RESET_STREAM_AT (once reset_seen). */
   u64 reset_code;
+  /** draft-ietf-quic-reliable-stream-reset-11 4: the smallest
+   * Reliable Size of its resets (0 for a RESET_STREAM). */
+  u64 reliable;
   /** 1 once a RESET_STREAM or RESET_STREAM_AT arrived on this stream. */
   u8 reset_seen;
   /** 1 while that reset waits for the stream's first bytes (a

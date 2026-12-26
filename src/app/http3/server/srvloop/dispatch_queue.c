@@ -1,5 +1,10 @@
 #include "app/http3/server/srvloop/dispatch_impl.h"
+#include "app/http3/server/srvloop/srvloop_impl.h"
 
+static int uni_head_join(
+    wired_srvloop* l, const stream_frame* sf, stream_frame* head);
+static void uni_head_land(wired_srvloop* l, const stream_frame* head);
+static void gather_uni_joined(wired_srvloop* l, const stream_frame* sf);
 static int  gather_uni_frame(wired_srvloop* l, u64 type, wired_span frame);
 static void queue_rx_datagram(wired_srvloop* l, wired_span payload);
 static int  datagram_size_ok(const wired_srvloop* l, usz payload_len);
@@ -28,6 +33,33 @@ void srvloop_gather_wt_uni_frame(wired_srvloop* l, const stream_frame* sf) {
   srvloop_gather_wt_uni_land(l, sf);
 }
 
+/* srvloop_head_join while the stream's type is not known. */
+static int uni_head_join(
+    wired_srvloop* l, const stream_frame* sf, stream_frame* head) {
+  return srvloop_uni_stream_known(l, sf)
+             ? SRVLOOP_HEAD_NONE
+             : srvloop_head_join(l, sf, H3_STREAM_WEBTRANSPORT, head);
+}
+
+/* A joined header goes to every reader of a uni stream's type. */
+static void uni_head_land(wired_srvloop* l, const stream_frame* head) {
+  srvloop_gather_wt_uni_frame(l, head);
+  srvloop_ctrl_feed(l, head);
+}
+
+/* RFC 9000 2.2: take sf, behind its stream's header when sf completes one
+ * that came in pieces. */
+static void gather_uni_joined(wired_srvloop* l, const stream_frame* sf) {
+  stream_frame head;
+  int          r = uni_head_join(l, sf, &head);
+  if (r == SRVLOOP_HEAD_JOINED) {
+    uni_head_land(l, &head);
+  }
+  if (r != SRVLOOP_HEAD_WAIT) {
+    srvloop_gather_wt_uni_frame(l, sf);
+  }
+}
+
 /* 1 if the walked frame at `frame` is a client uni STREAM frame whose leading
  * (or already-claimed) type classifies as WebTransport (0x54); gathers it into
  * wt_uni_streams[] when so. Returns 1 iff this frame belonged to a uni stream
@@ -40,8 +72,9 @@ static int gather_uni_frame(wired_srvloop* l, u64 type, wired_span frame) {
   if (!srvloop_client_uni_stream_of(type, frame, &sf)) {
     return 0;
   }
-  srvloop_gather_wt_uni_frame(l, &sf);
+  gather_uni_joined(l, &sf);
   srvloop_crit_note_fin(l, &sf);
+  srvloop_uni_note_in(l, sf.stream_id);
   return 1;
 }
 

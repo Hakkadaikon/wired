@@ -35,7 +35,7 @@ typedef struct {
   wired_srvloop_stray e[WIRED_SRVLOOP_STRAY_MAX]; /**< the entries */
   u8 n; /**< entries in use: 0 lets every landing skip the stash */
   /** 1 when a frame of the packet being dispatched found no room: that
-   * packet is then not acknowledged (srvloop_stray_refused_take). */
+   * packet is then not acknowledged (srvloop_stray_ackable). */
   u8 refused;
 } wired_srvloop_strays;
 

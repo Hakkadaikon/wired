@@ -10,10 +10,12 @@ static int srvrun_wt_bidi_held(const wired_srvloop_wt_stream_slot* slot);
 static int srvrun_ack_rode(srvrun_conn* c, usz al);
 
 /* RFC 9000 4.6/19.11: one MAX_STREAMS(uni) raise for every client WT uni
- * stream ended since the last one (wt_uni_credit_owed). */
+ * stream ended since the last one: with a slot (wt_uni_credit_owed), or
+ * before it had one (srvloop_uni_end). */
 void srvrun_grant_wt_uni(const srvrun_cfg* cfg, srvrun_conn* c) {
-  srvrun_grant_uni_streams(cfg, c, c->wt_uni_credit_owed);
+  srvrun_grant_uni_streams(cfg, c, c->wt_uni_credit_owed + c->l.heads.ended_n);
   c->wt_uni_credit_owed = 0;
+  c->l.heads.ended_n    = 0;
 }
 
 /* draft-ietf-webtrans-http3-15 4.3: after a step has reassembled this

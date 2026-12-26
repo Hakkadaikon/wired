@@ -35,6 +35,7 @@ int wired_srvloop_closed_has(const wired_srvloop_closed* w, u64 stream_id) {
 
 /* The client bidi (request + WT bidi) closed set. */
 void srvloop_req_closed_mark(wired_srvloop* l, u64 stream_id) {
+  srvloop_head_forget(l, stream_id);
   wired_srvloop_closed_mark(&l->req_closed, stream_id);
 }
 

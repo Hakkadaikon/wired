@@ -1,8 +1,6 @@
 #include "app/http3/server/srvloop/priority_ctrl_impl.h"
 
 static int  ctrl_is_uni_stream_id(u64 stream_id);
-static usz  ctrl_skip_len(const stream_frame* sf);
-static u64  ctrl_abs_off(const stream_frame* sf);
 static int  ctrl_trim_stale(const wired_srvloop* l, u64* abs, wired_span* d);
 static void ctrl_store(wired_srvloop* l, u64 abs, wired_span d);
 
@@ -37,24 +35,9 @@ int srvloop_ctrl_stream_of(u64 type, wired_span frame, stream_frame* sf) {
          ctrl_is_uni_stream_id(sf->stream_id);
 }
 
-/* sf's own bytes that are the leading type varint rather than control-stream
- * payload: the whole varint for the offset-0 frame, none for any later one
- * (the type never reappears mid-stream). */
-static usz ctrl_skip_len(const stream_frame* sf) {
-  if (sf->offset == 0) {
-    return CTRL_TYPE_LEN;
-  }
-  return 0;
-}
-
-/* sf's stream-level offset, shifted back by the type varint's own length so
- * it lands in l->ctrl's post-type-varint coordinate space (offset 0 of
- * l->ctrl.buf is the type varint's first following byte). */
-static u64 ctrl_abs_off(const stream_frame* sf) {
-  if (sf->offset == 0) {
-    return 0;
-  }
-  return sf->offset - CTRL_TYPE_LEN;
+/* RFC 9000 16: the bytes the varint that leads offset-0 frame sf takes. */
+u8 srvloop_ctrl_type_len(const stream_frame* sf) {
+  return (u8)(1u << (sf->data[0] >> 6));
 }
 
 /* RFC 9114 6.2.1: land sf's bytes past the leading 0x00 type varint into
@@ -91,8 +74,8 @@ static void ctrl_store(wired_srvloop* l, u64 abs, wired_span d) {
 }
 
 void srvloop_ctrl_land(wired_srvloop* l, const stream_frame* sf) {
-  usz        skip = ctrl_skip_len(sf);
-  u64        abs  = ctrl_abs_off(sf);
+  usz        skip = srvloop_wt_frame_skip(sf, l->ctrl.type_len);
+  u64        abs  = srvloop_wt_frame_abs(sf, l->ctrl.type_len, skip);
   wired_span d    = wired_span_of(sf->data + skip, (usz)sf->length - skip);
   if (ctrl_trim_stale(l, &abs, &d)) {
     ctrl_store(l, abs, d);

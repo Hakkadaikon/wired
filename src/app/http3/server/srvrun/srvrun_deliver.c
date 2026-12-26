@@ -96,17 +96,15 @@ static int wt_uni_slot_needs_offer(
 }
 
 /* RFC 9000 2.2 / 19.8: same reap-once-FIN-delivered policy as
- * srvrun_reap_wt_slot, for the separate uni table; the released slot's uni
- * stream-limit grant is owed (wt_uni_credit_owed). */
+ * srvrun_reap_wt_slot, for the separate uni table (srvrun_wt_uni_slot_free
+ * owes the peer the stream's credit). */
 static void srvrun_reap_wt_uni_slot(
     srvrun_conn* c, wired_srvloop_wt_uni_stream_slot* slot) {
   if (!slot->in_use || !slot->fin_delivered) {
     return;
   }
   c->wt_rx_reaped_total += slot->delivered_len;
-  srvrun_wtfc_release_uni(c, slot);
-  wired_srvloop_wt_uni_slot_release(&c->l, slot->stream_id);
-  c->wt_uni_credit_owed++;
+  srvrun_wt_uni_slot_free(c, slot);
 }
 
 /* One wt_uni_streams slot's per-step work, mirroring

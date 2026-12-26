@@ -40,7 +40,7 @@ static void reset_request_stream(
   if (!srvloop_qdec_stream_open(l, rs->stream_id)) {
     return;
   }
-  i = srvloop_qdec_slot_find(l, rs->stream_id);
+  i = srvloop_reset_slot_find(l, rs->stream_id);
   if (i >= 0) {
     srvloop_reset_cancel_slot(l, i, rs->error_code);
     return;

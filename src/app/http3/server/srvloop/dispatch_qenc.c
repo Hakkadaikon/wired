@@ -1,7 +1,6 @@
 #include "app/http3/server/srvloop/dispatch_impl.h"
 
-static void gather_wt_land(wired_srvloop* l, const stream_frame* sf);
-static int  uni_type_new(
+static int uni_type_new(
     wired_srvloop* l, const stream_frame* sf, u64* v, usz* n);
 static void uni_type_note_decoder(
     wired_srvloop* l, const stream_frame* sf, u64 v, usz n);
@@ -12,31 +11,6 @@ static int qenc_type_known(const wired_srvloop* l, const stream_frame* sf);
 static int qenc_stream_known(const wired_srvloop* l, const stream_frame* sf);
 static int qenc_window_free(const wired_srvloop* l);
 static int qenc_may_hold(const wired_srvloop* l, const stream_frame* sf);
-
-static void gather_wt_land(wired_srvloop* l, const stream_frame* sf) {
-  int i = srvloop_wt_slot_for(l, sf);
-  if (i >= 0 && srvloop_wt_sig_ready(&l->wt_streams[i], sf)) {
-    srvloop_gather_wt_one(sf, &l->wt_streams[i]);
-  }
-  srvloop_stray_adopt_bidi(l, sf->stream_id); /* overtook the signal */
-}
-
-/* draft-ietf-webtrans-http3-15 4.3: if the walked frame at `frame` is WT bidi
- * traffic (srvloop_wt_frame_relevant), gather it into its slot. Returns 1 if it
- * was (whether or not a slot was available to hold it — matching
- * srvloop_gather_request's seen semantics). */
-int srvloop_gather_wt_frame(wired_srvloop* l, u64 type, wired_span frame) {
-  stream_frame sf;
-  if (!srvloop_client_bidi_stream_of(type, frame, &sf)) {
-    return 0;
-  }
-  if (!srvloop_wt_frame_relevant(l, &sf)) {
-    srvloop_stray_keep_bidi(l, &sf); /* may still prove to be WT */
-    return 0;
-  }
-  gather_wt_land(l, &sf);
-  return 1;
-}
 
 /* RFC 9000 2.1: land one server-initiated bidi stream's reply frame into its
  * pre-claimed wt_streams[] slot (wired_server_wt_open_bidi's own

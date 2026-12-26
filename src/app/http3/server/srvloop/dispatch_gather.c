@@ -1,4 +1,5 @@
 #include "app/http3/server/srvloop/dispatch_impl.h"
+#include "app/http3/server/srvloop/srvloop_impl.h"
 
 static int  qenc_owns(wired_srvloop* l, const stream_frame* sf);
 static void qenc_note_released(wired_srvloop* l, u64 id);

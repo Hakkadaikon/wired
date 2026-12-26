@@ -15,14 +15,11 @@
 static int  stray_bidi_unseen(const wired_srvloop* l, u64 stream_id);
 static int  stray_bidi_open(const wired_srvloop* l, const stream_frame* sf);
 static int  stray_holds(const wired_srvloop* l, u64 stream_id);
-static int  stray_same(const wired_srvloop_stray* e, const stream_frame* sf);
-static int  stray_has(const wired_srvloop* l, const stream_frame* sf);
-static usz  stray_free(const wired_srvloop* l);
-static int  stray_fits(const stream_frame* sf, usz k);
-static void stray_put(wired_srvloop* l, usz k, const stream_frame* sf);
-static void stray_keep(wired_srvloop* l, const stream_frame* sf);
 static void stray_forget(wired_srvloop* l, u64 stream_id);
 static void stray_forget_some(wired_srvloop* l, u64 stream_id);
+static u64  stray_uni_end(const wired_srvloop* l, u64 stream_id);
+static void stray_drain_uni(wired_srvloop* l, u64 stream_id);
+static void stray_settle_uni(wired_srvloop* l, const stream_frame* sf);
 
 /* Entry e holds a frame of stream_id. */
 int srvloop_stray_is(const wired_srvloop_stray* e, u64 stream_id) {
@@ -38,70 +35,6 @@ static int stray_holds(const wired_srvloop* l, u64 stream_id) {
   return held;
 }
 
-/* Entry e holds this very frame: the peer sent it again. */
-static int stray_same(const wired_srvloop_stray* e, const stream_frame* sf) {
-  return srvloop_stray_is(e, sf->stream_id) && e->offset == sf->offset;
-}
-
-/* 1 if sf is already kept. */
-static int stray_has(const wired_srvloop* l, const stream_frame* sf) {
-  int has = 0;
-  for (usz k = 0; k < WIRED_SRVLOOP_STRAY_MAX; k++) {
-    has |= stray_same(&l->strays.e[k], sf);
-  }
-  return has;
-}
-
-/* The first free entry, or WIRED_SRVLOOP_STRAY_MAX when all are in use. */
-static usz stray_free(const wired_srvloop* l) {
-  usz k = 0;
-  while (k < WIRED_SRVLOOP_STRAY_MAX && l->strays.e[k].used) {
-    k++;
-  }
-  return k;
-}
-
-static void stray_put(wired_srvloop* l, usz k, const stream_frame* sf) {
-  wired_srvloop_stray* e = &l->strays.e[k];
-  e->stream_id           = sf->stream_id;
-  e->offset              = sf->offset;
-  e->len                 = (u16)sf->length;
-  e->fin                 = sf->fin;
-  e->used                = 1;
-  l->strays.n++;
-  bytes_memcpy(e->data, sf->data, (usz)sf->length);
-}
-
-/* sf fits entry k: k is an entry, and the frame is no larger than one. */
-static int stray_fits(const stream_frame* sf, usz k) {
-  return sf->length <= WIRED_SRVLOOP_STRAY_CAP && k < WIRED_SRVLOOP_STRAY_MAX;
-}
-
-/* Keep sf in a free entry. With none free, or a frame larger than an entry,
- * the packet is marked not to be acknowledged instead (RFC 9000 13.2: only
- * a packet that is acknowledged may be given up by the peer), so no kept
- * entry is ever overwritten. */
-static void stray_keep(wired_srvloop* l, const stream_frame* sf) {
-  usz k = stray_free(l);
-  if (stray_has(l, sf)) {
-    return;
-  }
-  if (!stray_fits(sf, k)) {
-    l->strays.refused = 1;
-    return;
-  }
-  stray_put(l, k, sf);
-}
-
-/* RFC 9000 13.2: the packet just dispatched may be acknowledged -- none of
- * its frames was refused by the stash. Clears the mark for the next packet.
- */
-int srvloop_stray_ackable(wired_srvloop* l) {
-  int ok            = !l->strays.refused;
-  l->strays.refused = 0;
-  return ok;
-}
-
 /* stream_id proved not to be WebTransport: its kept frames are dead copies
  * (the request or uni path took the same bytes), so their entries go free. */
 static void stray_forget(wired_srvloop* l, u64 stream_id) {
@@ -113,17 +46,52 @@ static void stray_forget(wired_srvloop* l, u64 stream_id) {
   }
 }
 
+/* RFC 9000 3.2: stream_id ended with none of its bytes still owed:
+ * nothing is kept for it any more. A uni stream counts as typed from here
+ * on, so a late frame of it is not kept either. */
+void srvloop_stray_reset(wired_srvloop* l, u64 stream_id) {
+  stray_forget_some(l, stream_id);
+  srvloop_head_forget(l, stream_id);
+  if (srvloop_is_uni_stream(stream_id)) {
+    wired_srvloop_closed_mark(&l->uni_typed, stream_id);
+    srvloop_uni_end(l, stream_id);
+  }
+}
+
+/* Up to where stream_id can read its kept frames now: the QPACK decoder
+ * stream reads in order, any other one here reads none, so all may go. */
+static u64 stray_uni_end(const wired_srvloop* l, u64 stream_id) {
+  return stream_id == l->h3.qdec_rx.stream_id ? l->h3.qdec_rx.off : ~0ull;
+}
+
+/* Take stream_id's kept frames out: decoder stream bytes are read, and a
+ * FIN on a critical stream counts (RFC 9114 6.2.1). */
+static void stray_drain_uni(wired_srvloop* l, u64 stream_id) {
+  stream_frame kept;
+  while (srvloop_stray_next(l, stream_id, stray_uni_end(l, stream_id), &kept)) {
+    srvloop_gather_qpack_dec(l, &kept);
+    srvloop_crit_note_fin(l, &kept);
+  }
+}
+
+/* sf's stream has a known type and frames are kept: the control and QPACK
+ * decoder streams take their own in order, any other stream's are let go. */
+static void stray_settle_uni(wired_srvloop* l, const stream_frame* sf) {
+  if (l->strays.n && !srvloop_ctrl_feed(l, sf)) {
+    stray_drain_uni(l, sf->stream_id);
+  }
+}
+
 /* A later frame of a client uni stream whose type is not known yet: kept.
  * A stream already typed (control, QPACK, WebTransport, or closed) is not a
- * stray -- its own reassembly, or none, takes the frame -- and whatever was
- * kept for it before its type arrived is let go. */
+ * stray -- its own reassembly, or none, takes the frame. */
 void srvloop_stray_keep_uni(wired_srvloop* l, const stream_frame* sf) {
   if (srvloop_uni_stream_known(l, sf)) {
-    stray_forget_some(l, sf->stream_id);
+    stray_settle_uni(l, sf);
     return;
   }
   if (sf->offset != 0) {
-    stray_keep(l, sf);
+    srvloop_stray_keep(l, sf);
   }
 }
 
@@ -135,9 +103,11 @@ static int stray_bidi_unseen(const wired_srvloop* l, u64 stream_id) {
 }
 
 /* sf's stream may still turn out to be WebTransport: this is its first
- * frame seen, or an earlier one is already waiting here. */
+ * frame seen, or an earlier one is already waiting here or as part of its
+ * header. */
 static int stray_bidi_open(const wired_srvloop* l, const stream_frame* sf) {
-  return stray_bidi_unseen(l, sf->stream_id) || stray_holds(l, sf->stream_id);
+  return stray_bidi_unseen(l, sf->stream_id) || stray_holds(l, sf->stream_id) ||
+         srvloop_head_held(l, sf->stream_id);
 }
 
 /* A later frame of a client bidi stream not (yet) known as WebTransport:
@@ -151,12 +121,12 @@ void srvloop_stray_keep_bidi(wired_srvloop* l, const stream_frame* sf) {
     return;
   }
   if (stray_bidi_open(l, sf)) {
-    stray_keep(l, sf);
+    srvloop_stray_keep(l, sf);
   }
 }
 
-/* stray_forget, skipped while nothing is kept (the usual case: this runs
- * for every later frame of the control and QPACK streams). */
+/* stray_forget, skipped while nothing is kept (the usual case: this
+ * runs for a request's first frame). */
 static void stray_forget_some(wired_srvloop* l, u64 stream_id) {
   if (l->strays.n) {
     stray_forget(l, stream_id);

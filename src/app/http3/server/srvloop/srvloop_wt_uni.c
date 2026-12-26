@@ -67,6 +67,8 @@ static int wt_uni_slot_claim_at(wired_srvloop* l, usz i, u64 stream_id) {
   l->wt_uni_streams[i].fin_delivered     = 0;
   l->wt_uni_streams[i].credit_advertised = 0;
   l->wt_uni_streams[i].credit_hold       = 0;
+  l->wt_uni_streams[i].credit_returned =
+      wired_srvloop_closed_has(&l->heads.ended, stream_id);
   srvloop_wt_window_reset(&l->wt_uni_streams[i].win);
   return (int)i;
 }

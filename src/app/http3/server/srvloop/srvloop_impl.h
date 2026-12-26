@@ -61,7 +61,12 @@ void srvloop_rxacct_reset(wired_srvloop* l);
 u64  srvloop_rxacct_payload(wired_srvloop* l, wired_span pl);
 u64  srvloop_rxacct_kinds(wired_srvloop* l, wired_span pl, u32 kinds);
 wired_srvloop_rxacct* srvloop_rxacct_entry(wired_srvloop* l, u64 id);
-u64                   srvloop_payload_error(
+/* 1 if stream id was reset and its first n bytes are all it still owed. */
+int srvloop_reset_reliable_in(const wired_srvloop* l, u64 id, u64 n);
+/* 1 if every byte of stream id up to its final size is in, or it was reset. */
+int srvloop_rxacct_all_in(const wired_srvloop* l, u64 id);
+int srvloop_rxacct_find(const wired_srvloop* l, u64 id);
+u64 srvloop_payload_error(
     const wired_srvloop* l, int level, u8 byte0, wired_span pl);
 void srvloop_note_app_rx(
     wired_srvloop* l, wired_server* s, const srvloop_opened* o);
@@ -95,6 +100,21 @@ int  srvloop_app_ack_urgent(const wired_srvloop* l);
 void srvloop_step_dispatch(
     const wired_srvloop_conn* conn, wired_span payload, u32 kinds);
 void srvloop_step_note_ack_owed(wired_srvloop* l, int eliciting, int level);
+/* dispatch_stray.c: keep sf until srvloop_stray_next hands it out, or mark
+ * its packet not to be acknowledged. */
+void srvloop_stray_keep(wired_srvloop* l, const stream_frame* sf);
+/* dispatch_stray_adopt.c: take out one kept frame of stream_id that starts
+ * at or before offset end; 0 if there is none. *sf views the freed entry. */
+int srvloop_stray_next(
+    wired_srvloop* l, u64 stream_id, u64 end, stream_frame* sf);
+/* dispatch_wt.c: the header bytes of sf (a header of sig_len bytes leads the
+ * stream), and the offset behind the header its other bytes start at. */
+usz srvloop_wt_frame_skip(const stream_frame* sf, usz sig_len);
+u64 srvloop_wt_frame_abs(const stream_frame* sf, usz sig_len, usz skip);
+/* priority_ctrl_ctrl.c: take sf if it is control stream traffic (1). */
+int srvloop_ctrl_feed(wired_srvloop* l, const stream_frame* sf);
+/* dispatch_head_tab.c: let go of stream_id's cut header, if any is kept. */
+void srvloop_head_forget(wired_srvloop* l, u64 stream_id);
 /* dispatch_stray.c: 1 if the packet just dispatched may be acknowledged. */
 int  srvloop_stray_ackable(wired_srvloop* l);
 int  srvloop_step_dup(const wired_srvloop* l, int level);

@@ -3586,6 +3586,376 @@ static usz lp_stray_plan(lp_stray_fr* fr, u16* total) {
   return n;
 }
 
+/* Seal and step one STREAM frame of n bytes at off; the payload is byte
+ * p of the stream = the header (40 sig id) for p < 3, else p * 7 + id. */
+static void lp_cut_step(
+    struct lp_fix* f, u64 pn, u64 id, u8 sig, u64 off, usz n, u8 fin) {
+  static u8 data[1400], frame[1450];
+  const u8  hdr[3] = {0x40, sig, 0x00};
+  for (usz i = 0; i < n; i++) {
+    usz p   = (usz)off + i;
+    data[i] = p < 3 ? hdr[p] : (u8)((p - 3) * 7u + id);
+  }
+  lp_stray_step(
+      f, pn, frame,
+      lp_stream_frame_at(frame, sizeof frame, id, off, data, n, fin));
+}
+
+/* 1 if buf holds the first n application bytes lp_cut_step sent on id. */
+static int lp_cut_bytes(const u8* buf, u64 id, usz n) {
+  usz p = 0;
+  while (p < n && buf[p] == lp_stray_byte(id, p)) {
+    p++;
+  }
+  return p == n;
+}
+
+/* The WT uni slot of id holds exactly total bytes, FIN included. */
+static void lp_cut_uni_whole(const struct lp_fix* f, u64 id, usz total) {
+  int i = wired_srvloop_wt_uni_slot_find(&f->l, id);
+  CHECK(i >= 0);
+  if (i >= 0) {
+    CHECK(f->l.wt_uni_streams[i].type_len == 3);
+    CHECK(f->l.wt_uni_streams[i].win.frontier == total);
+    CHECK(f->l.wt_uni_streams[i].fin == 1);
+    CHECK(lp_cut_bytes(f->l.wt_uni_streams[i].buf, id, total));
+  }
+}
+
+/* RFC 9000 2.2: a sender may cut a stream anywhere, its first varint
+ * included. A browser's first packet of WT uni stream 98 was lost and its
+ * 1151 bytes came again as [0, 1) and [1, 1151), behind frames sent after
+ * them (offsets and lengths from the server log of that run). Every byte
+ * arrives, every packet is acknowledged in the end, nothing stays kept. */
+static void test_srvloop_wt_uni_type_cut_after_one_byte(void) {
+  static const struct {
+    u16 off, len;
+  } later[] = {{1151, 1149}, {3449, 1156}, {5762, 1165}, {1, 1150},
+               {6927, 6},    {6933, 1151}, {8084, 1149}, {9233, 1143},
+               {2300, 1149}, {4605, 1157}, {10376, 1143}};
+  struct lp_fix f;
+  u8            out[1024];
+  wired_obuf    ob = {out, sizeof out, 0};
+  u64           pn = 3;
+  lp_confirm(&f, &ob);
+  lp_cut_step(&f, pn++, 98, 0x54, 0, 1, 0);
+  CHECK(lp_stray_acked(&f, pn - 1));
+  for (usz r = 0; r < 2; r++) {
+    for (usz k = 0; k < sizeof later / sizeof later[0]; k++) {
+      lp_cut_step(
+          &f, pn++, 98, 0x54, later[k].off, later[k].len,
+          later[k].off == 10376);
+    }
+  }
+  CHECK(lp_stray_acked(&f, pn - 1));
+  CHECK(f.l.strays.n == 0);
+  lp_cut_uni_whole(&f, 98, 11519 - 3);
+}
+
+/* Every cut of the 3-byte header, its pieces in either order, with a frame
+ * after it arriving first, between or last; uni and bidi. */
+static void lp_cut_order(u8 sig, u64 id, usz cut, const u8* order) {
+  struct lp_fix f;
+  u8            out[1024];
+  wired_obuf    ob     = {out, sizeof out, 0};
+  const u16     off[3] = {0, (u16)cut, 300},
+                len[3] = {(u16)cut, (u16)(300 - cut), 200};
+  lp_confirm(&f, &ob);
+  for (usz k = 0; k < 3; k++) {
+    usz j = order[k];
+    lp_cut_step(&f, 3 + k, id, sig, off[j], len[j], j == 2);
+    CHECK(lp_stray_acked(&f, 3 + k));
+  }
+  CHECK(f.l.strays.n == 0);
+  if (id & 2) {
+    lp_cut_uni_whole(&f, id, 497);
+  } else {
+    int i = wired_srvloop_wt_slot_find(&f.l, id);
+    CHECK(i >= 0);
+    CHECK(i >= 0 && f.l.wt_streams[i].win.frontier == 497);
+    CHECK(i >= 0 && f.l.wt_streams[i].fin == 1);
+    CHECK(i >= 0 && lp_cut_bytes(f.l.wt_streams[i].buf, id, 497));
+    CHECK(srvloop_stream_slot_find(&f.l, id) < 0);
+  }
+}
+
+static void test_srvloop_wt_header_any_cut_any_order(void) {
+  static const u8 order[6][3] = {{0, 1, 2}, {0, 2, 1}, {1, 0, 2},
+                                 {1, 2, 0}, {2, 0, 1}, {2, 1, 0}};
+  for (usz cut = 0; cut <= 4; cut++) {
+    for (usz k = 0; k < 6; k++) {
+      lp_cut_order(0x54, 2, cut, order[k]);
+      lp_cut_order(0x41, 4, cut, order[k]);
+    }
+  }
+}
+
+/* The rest of a cut header may also come as a longer resend from offset 0,
+ * and a header is taken however full the stash is. */
+static void test_srvloop_wt_cut_header_with_full_stash(void) {
+  struct lp_fix f;
+  u8            out[1024];
+  wired_obuf    ob = {out, sizeof out, 0};
+  u64           pn = 3;
+  lp_confirm(&f, &ob);
+  for (u64 k = 0; k < WIRED_SRVLOOP_STRAY_MAX; k++) {
+    lp_cut_step(&f, pn++, 6, 0x54, 300 + 100 * k, 100, 0);
+  }
+  CHECK(f.l.strays.n == WIRED_SRVLOOP_STRAY_MAX);
+  lp_cut_step(&f, pn++, 2, 0x54, 0, 1, 0);
+  CHECK(lp_stray_acked(&f, pn - 1));
+  lp_cut_step(&f, pn++, 2, 0x54, 1, 299, 1);
+  CHECK(lp_stray_acked(&f, pn - 1));
+  lp_cut_uni_whole(&f, 2, 297);
+  lp_cut_step(&f, pn++, 6, 0x54, 0, 1, 0);
+  lp_cut_step(&f, pn++, 6, 0x54, 0, 300, 0);
+  CHECK(f.l.strays.n == 0);
+  lp_cut_step(&f, pn++, 6, 0x54, 1100, 0, 1);
+  lp_cut_uni_whole(&f, 6, 1097);
+}
+
+/* A cut type varint that is not WebTransport's: a control stream whose
+ * type 0x00 is a 2-byte varint is still the control stream, a request
+ * keeps its slot, and a stream that ends inside its type leaves nothing. */
+static void test_srvloop_cut_type_other_streams(void) {
+  struct lp_fix f;
+  u8            fr[32], out[1024];
+  wired_obuf    ob = {out, sizeof out, 0};
+  usz           n;
+  lp_confirm(&f, &ob);
+  n = lp_stream_frame_at(fr, sizeof fr, 2, 0, (const u8*)"\x40", 1, 0);
+  lp_stray_step(&f, 3, fr, n);
+  CHECK(!f.l.ctrl.open);
+  n = lp_stream_frame_at(fr, sizeof fr, 2, 1, (const u8*)"\x00\x04\x00", 3, 0);
+  lp_stray_step(&f, 4, fr, n);
+  CHECK(f.l.ctrl.open && f.l.ctrl.stream_id == 2);
+  CHECK(f.l.ctrl.base == 2 && f.l.ctrl.len == 0); /* the empty SETTINGS */
+  CHECK(!f.l.h3peer.error);
+  n = lp_stream_frame_at(fr, sizeof fr, 4, 0, (const u8*)"\x40", 1, 0);
+  lp_stray_step(&f, 5, fr, n);
+  n = lp_stream_frame_at(fr, sizeof fr, 4, 1, (const u8*)"\x01", 1, 0);
+  lp_stray_step(&f, 6, fr, n);
+  CHECK(srvloop_stream_slot_find(&f.l, 4) >= 0);
+  CHECK(wired_srvloop_wt_slot_find(&f.l, 4) < 0);
+  n = lp_stream_frame_at(fr, sizeof fr, 6, 0, (const u8*)"\x40", 1, 1);
+  lp_stray_step(&f, 7, fr, n);
+  CHECK(f.l.strays.n == 0);
+  CHECK(f.l.heads.n == 0);
+}
+
+/* RFC 9000 2.2 / 13.2.1: control stream bytes that arrive before the type,
+ * or behind a gap, were acknowledged, so they are kept and read in order:
+ * SETTINGS, then a PRIORITY_UPDATE for stream 0 (urgency 1), in three
+ * frames of every order. */
+static void test_srvloop_ctrl_any_order_loses_nothing(void) {
+  static const u8 order[6][3] = {{0, 1, 2}, {0, 2, 1}, {1, 0, 2},
+                                 {1, 2, 0}, {2, 0, 1}, {2, 1, 0}};
+  static const u8 wire[]      = {0x00, 0x04, 0x00, 0x80, 0x0f, 0x07,
+                                 0x00, 0x04, 0x00, 'u',  '=',  '1'};
+  static const u8 off[] = {0, 1, 5}, len[] = {1, 4, 7};
+  for (usz k = 0; k < 6; k++) {
+    struct lp_fix f;
+    u8            fr[32], out[1024];
+    wired_obuf    ob = {out, sizeof out, 0};
+    lp_confirm(&f, &ob);
+    for (usz i = 0; i < 3; i++) {
+      usz j = order[k][i];
+      usz n = lp_stream_frame_at(
+          fr, sizeof fr, 2, off[j], wire + off[j], len[j], 0);
+      lp_stray_step(&f, 3 + i, fr, n);
+      CHECK(lp_stray_acked(&f, 3 + i));
+    }
+    CHECK(f.l.ctrl.base == sizeof wire - 1);
+    CHECK(f.l.ctrl.len == 0);
+    CHECK(f.l.strays.n == 0);
+    CHECK(!f.l.h3peer.error);
+  }
+}
+
+/* One frame of stream id holding wire[off..end) as packet pn. */
+static void lp_uni_piece(
+    struct lp_fix* f,
+    u64            pn,
+    u64            id,
+    const u8*      wire,
+    usz            off,
+    usz            end,
+    u8             fin) {
+  u8 fr[32];
+  lp_stray_step(
+      f, pn, fr,
+      lp_stream_frame_at(fr, sizeof fr, id, off, wire + off, end - off, fin));
+}
+
+/* RFC 9114 6.2.1 / RFC 9204 4.2: closing a critical stream is the same
+ * error when its FIN, RESET_STREAM or RESET_STREAM_AT (which still owes the
+ * type) arrives before the stream's type: control, QPACK encoder, QPACK
+ * decoder. */
+static void test_srvloop_critical_stream_closed_before_type(void) {
+  static const u8 wire[3][3] = {{0x00, 0x04, 0x00}, {0x02, 0x20}, {0x03, 0x41}};
+  for (u8 k = 0; k < 9; k++) {
+    struct lp_fix         f;
+    u8                    fr[32], out[1024];
+    wired_obuf            ob = {out, sizeof out, 0};
+    usz                   n  = k < 3 ? 3 : 2;
+    reset_stream_frame    rs = {2, 0, n};
+    reset_stream_at_frame ra = {2, 0, n, 1};
+    lp_confirm(&f, &ob);
+    if (k % 3 == 0) {
+      lp_uni_piece(&f, 3, 2, wire[k / 3], 1, n, 1);
+    } else if (k % 3 == 1) {
+      lp_stray_step(&f, 3, fr, reset_stream_encode(fr, sizeof fr, &rs));
+    } else {
+      lp_stray_step(&f, 3, fr, reset_stream_at_encode(fr, sizeof fr, &ra));
+    }
+    CHECK(lp_stray_acked(&f, 3));
+    CHECK(f.l.h3peer.error == 0);
+    lp_uni_piece(&f, 4, 2, wire[k / 3], 0, 1, 0);
+    CHECK(f.l.h3peer.error == H3_CLOSED_CRITICAL_STREAM);
+  }
+}
+
+/* RFC 9000 2.2 / 13.2.1: QPACK decoder stream bytes that arrive before the
+ * type were acknowledged, so they are kept and read in order: two Stream
+ * Cancellations (RFC 9204 4.4.2) in pieces of every order. */
+static void test_srvloop_qpack_decoder_bytes_before_type(void) {
+  static const u8 wire[]      = {0x03, 0x41, 0x42};
+  static const u8 order[2][2] = {{1, 2}, {2, 1}};
+  for (usz k = 0; k < 2; k++) {
+    struct lp_fix f;
+    u8            out[1024];
+    wired_obuf    ob = {out, sizeof out, 0};
+    lp_confirm(&f, &ob);
+    for (usz i = 0; i < 2; i++) {
+      lp_uni_piece(&f, 3 + i, 6, wire, order[k][i], order[k][i] + 1u, 0);
+      CHECK(lp_stray_acked(&f, 3 + i));
+    }
+    lp_uni_piece(&f, 5, 6, wire, 0, 1, 0);
+    CHECK(f.l.h3.qdec_rx.off == sizeof wire);
+    CHECK(f.l.strays.n == 0);
+    CHECK(f.l.qpack_stream_violation == 0);
+    CHECK(f.l.h3peer.error == 0);
+  }
+}
+
+/* A request stream whose first frame type (RFC 9114 7.2.8, reserved) is
+ * known keeps no header of its own when byte 0 is sent again. */
+static void test_srvloop_known_request_resend_keeps_no_head(void) {
+  static const u8 wire[] = {0x40, 0x5f, 0x01, 'x'};
+  struct lp_fix   f;
+  u8              out[1024];
+  wired_obuf      ob = {out, sizeof out, 0};
+  lp_confirm(&f, &ob);
+  lp_uni_piece(&f, 3, 4, wire, 0, sizeof wire, 0);
+  lp_uni_piece(&f, 4, 4, wire, 0, 1, 0);
+  CHECK(srvloop_stream_slot_find(&f.l, 4) >= 0);
+  CHECK(f.l.heads.n == 0);
+}
+
+static u32 lp_cut_rand(u32* s, u32 n) {
+  *s = *s * 1103515245u + 12345u;
+  return (*s >> 16) % n;
+}
+
+/* The first byte of stream bytes 0..total not acknowledged yet (total: the
+ * FIN), total + 1 when none is left. */
+static usz lp_cut_missing(const u8* got, usz total) {
+  usz k = 0;
+  while (k <= total && got[k]) {
+    k++;
+  }
+  return k;
+}
+
+/* RFC 9000 2.2 / 13.3: a sender that cuts a WT stream anywhere, repeats
+ * itself, and resends what was not acknowledged: the stream arrives whole
+ * and nothing stays kept. */
+static void lp_cut_random(u64 id, u8 sig, u32* seed) {
+  enum { TOTAL = 300 };
+  struct lp_fix f;
+  u8            out[1024], got[TOTAL + 1] = {0};
+  wired_obuf    ob = {out, sizeof out, 0};
+  u64           pn = 3;
+  usz           miss;
+  lp_confirm(&f, &ob);
+  while ((miss = lp_cut_missing(got, TOTAL)) <= TOTAL && pn < 200) {
+    usz off = pn < 25 ? lp_cut_rand(seed, pn & 1 ? 5 : TOTAL + 1) : miss;
+    usz end = u64_min(off + 1 + lp_cut_rand(seed, pn & 2 ? 4 : TOTAL), TOTAL);
+    lp_cut_step(&f, pn, id, sig, off, end - off, end == TOTAL);
+    if (lp_stray_acked(&f, pn)) {
+      bytes_memset(got + off, 1, end - off + (end == TOTAL));
+    }
+    pn++;
+  }
+  CHECK(miss == TOTAL + 1);
+  CHECK(f.l.strays.n == 0);
+  CHECK(f.l.heads.n == 0);
+  if (id & 2) {
+    lp_cut_uni_whole(&f, id, TOTAL - 3);
+  } else {
+    int i = wired_srvloop_wt_slot_find(&f.l, id);
+    CHECK(i >= 0 && f.l.wt_streams[i].win.frontier == TOTAL - 3);
+    CHECK(i >= 0 && f.l.wt_streams[i].fin == 1);
+    CHECK(i >= 0 && lp_cut_bytes(f.l.wt_streams[i].buf, id, TOTAL - 3));
+    CHECK(srvloop_stream_slot_find(&f.l, id) < 0);
+  }
+}
+
+static void test_srvloop_wt_cut_random_arrives_whole(void) {
+  u32 seed = 12345;
+  for (usz it = 0; it < 40; it++) {
+    lp_cut_random(2, 0x54, &seed);
+    lp_cut_random(4, 0x41, &seed);
+  }
+}
+
+/* RFC 9000 13.3: a resend need not keep the first cut. One that starts
+ * where a kept frame does but is longer, or adds the FIN, is acknowledged,
+ * so its extra bytes and its FIN are kept as well. */
+static void test_srvloop_wt_stray_longer_resend_kept(void) {
+  struct lp_fix f;
+  u8            out[1024];
+  wired_obuf    ob = {out, sizeof out, 0};
+  lp_confirm(&f, &ob);
+  lp_cut_step(&f, 3, 2, 0x54, 3, 300, 0);
+  lp_cut_step(&f, 4, 2, 0x54, 3, 1000, 0);
+  CHECK(lp_stray_acked(&f, 4));
+  lp_cut_step(&f, 5, 2, 0x54, 3, 1000, 1);
+  lp_cut_step(&f, 6, 2, 0x54, 3, 200, 0); /* shorter: nothing is given up */
+  CHECK(f.l.strays.n == 1);
+  lp_cut_step(&f, 7, 2, 0x54, 0, 3, 0);
+  lp_cut_uni_whole(&f, 2, 1000);
+}
+
+/* RFC 9000 3.2: a stream reset before its first bytes is over: what was
+ * kept for it is let go, and frames of it that arrive late are not kept. */
+static void test_srvloop_wt_stray_reset_lets_go(void) {
+  struct lp_fix f;
+  u8            fr[32], out[1024];
+  wired_obuf    ob = {out, sizeof out, 0};
+  for (u64 id = 2; id <= 4; id += 2) {
+    u8                 sig = id == 2 ? 0x54 : 0x41;
+    reset_stream_frame r   = {id, 0, 900};
+    ob.len                 = 0;
+    lp_confirm(&f, &ob);
+    lp_cut_step(&f, 3, id, sig, 0, 1, 0);
+    for (u64 k = 0; k < WIRED_SRVLOOP_STRAY_MAX; k++) {
+      lp_cut_step(&f, 4 + k, id, sig, 100 + 100 * k, 100, 0);
+    }
+    CHECK(f.l.strays.n == WIRED_SRVLOOP_STRAY_MAX);
+    lp_stray_step(&f, 20, fr, reset_stream_encode(fr, sizeof fr, &r));
+    CHECK(f.l.strays.n == 0);
+    CHECK(f.l.heads.n == 0);
+  }
+  lp_confirm(&f, &(wired_obuf){out, sizeof out, 0});
+  lp_stray_step(
+      &f, 3, fr,
+      reset_stream_encode(fr, sizeof fr, &(reset_stream_frame){2, 0, 900}));
+  lp_cut_step(&f, 4, 2, 0x54, 100, 100, 0);
+  CHECK(f.l.strays.n == 0);
+  CHECK(lp_stray_acked(&f, 4));
+}
+
 /* Send frame e as its own packet; 1 if the packet was acknowledged. */
 static int lp_stray_send(struct lp_fix* f, u64 pn, const lp_stray_fr* e) {
   u8  data[1200], frame[1300];
@@ -9241,6 +9611,17 @@ void test_srvloop(void) {
   test_srvloop_wt_stray_full_leaves_packet_unacked();
   test_srvloop_wt_stray_bounds();
   test_srvloop_wt_stray_random_arrival_loses_nothing();
+  test_srvloop_wt_uni_type_cut_after_one_byte();
+  test_srvloop_wt_header_any_cut_any_order();
+  test_srvloop_wt_cut_header_with_full_stash();
+  test_srvloop_cut_type_other_streams();
+  test_srvloop_ctrl_any_order_loses_nothing();
+  test_srvloop_critical_stream_closed_before_type();
+  test_srvloop_qpack_decoder_bytes_before_type();
+  test_srvloop_known_request_resend_keeps_no_head();
+  test_srvloop_wt_cut_random_arrives_whole();
+  test_srvloop_wt_stray_longer_resend_kept();
+  test_srvloop_wt_stray_reset_lets_go();
   test_srvloop_wt_uni_stream_split_data_then_bare_fin();
   test_srvloop_uni_control_qpack_still_ignored();
   test_srvloop_second_qpack_encoder_stream_violation();

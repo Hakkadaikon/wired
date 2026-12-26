@@ -8,6 +8,7 @@
 #include "app/http3/server/srvloop/body_window.h"
 #include "app/http3/server/srvloop/srvloop_ackst.h"
 #include "app/http3/server/srvloop/srvloop_closed.h"
+#include "app/http3/server/srvloop/srvloop_ctrl.h"
 #include "app/http3/server/srvloop/srvloop_h3peer.h"
 #include "app/http3/server/srvloop/srvloop_pending_priority.h"
 #include "app/http3/server/srvloop/srvloop_rxdgram.h"
@@ -213,30 +214,6 @@ typedef struct {
    * comes before the final response is armed. */
   u16 continue_len;
 } wired_srvloop_stream_slot;
-
-/** Byte capacity of the peer control stream's reassembly buffer (RFC 9114
- * 6.2.1, RFC 9218 7.1). Holds the stream's bytes AFTER the leading 0x00 type
- * varint -- SETTINGS plus any number of PRIORITY_UPDATE frames comfortably
- * fit; a real peer's control stream is a handful of small frames, not a bulk
- * transfer, so this need not match a WT stream's throughput-sized window. */
-#define WIRED_SRVLOOP_CTRL_BUF_CAP 512
-
-/** The peer's control stream, reassembled across datagrams (RFC 9000 2.2)
- * past its leading type varint, so its HTTP/3 frames (SETTINGS, GOAWAY,
- * PRIORITY_UPDATE, ...) can be walked once fully buffered up to `parsed`.
- * Offset-indexed like wired_srvloop_stream_slot's req_buf: a frame spanning
- * more than one STREAM frame (curl splits SETTINGS from a later
- * PRIORITY_UPDATE) still lands contiguously. Walked frames are reclaimed
- * (base moves past them), so only the unparsed backlog must fit; a chunk
- * reaching past it latches wired_srvloop.ctrl_overflow. */
-typedef struct {
-  u8  buf[WIRED_SRVLOOP_CTRL_BUF_CAP]; /**< offset-indexed control bytes */
-  u64 base;                            /**< post-type stream offset of buf[0] */
-  usz len;       /**< highest offset+len written into buf */
-  usz parsed;    /**< bytes already walked as complete HTTP/3 frames */
-  u8  open;      /**< a 0x00-typed offset-0 uni frame claimed the stream */
-  u64 stream_id; /**< the claimed stream's id; later chunks must match */
-} wired_srvloop_ctrl_stream;
 
 /** RFC 9000 2.2: how many concurrent WebTransport bidi streams (draft-ietf-
  * webtrans-http3-15 4.3) one connection can reassemble. Separate from
@@ -480,8 +457,13 @@ typedef struct {
   /** 1 while the app is holding this stream's receive credit, mirroring
    * wired_srvloop_wt_stream_slot's credit_hold field (see its doc). */
   int credit_hold;
+  /** RFC 9000 4.6: 1 when the stream's credit went back to the peer before
+   * this slot was claimed (srvloop_uni_end: its reset overtook its header),
+   * so freeing the slot owes none. */
+  int credit_returned;
 } wired_srvloop_wt_uni_stream_slot;
 
+#include "app/http3/server/srvloop/srvloop_head.h"   /* needs the caps */
 #include "app/http3/server/srvloop/srvloop_rxacct.h" /* needs the caps */
 #include "app/http3/server/srvloop/srvloop_wt_watch.h"
 
@@ -797,6 +779,8 @@ typedef struct {
   wired_srvloop_closed uni_typed;
   /** Frames that overtook their stream's leading bytes (srvloop_stray.h). */
   wired_srvloop_strays strays;
+  /** Stream headers cut across frames (srvloop_head.h). */
+  wired_srvloop_heads heads;
   /** RFC 9000 19.14: 1 once a client bidi STREAMS_BLOCKED frame was seen in
    * any 1-RTT payload opened this step (gather_streams_blocked in
    * dispatch.c) -- the peer's own reported limit value is not latched

@@ -510,12 +510,9 @@ static void test_srvrun_wt_reset_stream_at_held_overflow(void) {
   wts_check_one_reset(c, 14, 0);
 }
 
-/* A limit this pins, not a goal: a stream header whose type varint is
- * split across STREAM frames is never recognised as WebTransport (the type
- * is decoded from the offset-0 frame alone, srvloop_sf_is_wt_signalled /
- * sf_is_wt_uni_typed). So one header byte, RESET_STREAM_AT, the rest of the
- * header gives the app no stream and no reset -- and leaves nothing behind:
- * no stream slot, no request slot, the connection open. */
+/* 4.4: the header cut inside its type varint, with RESET_STREAM_AT in
+ * between (its Reliable Size covers the header, so the rest still comes):
+ * the app gets the reset once, and no slot lingers. */
 static void test_srvrun_wt_reset_stream_at_inside_split_header(void) {
   static const struct {
     u8 id, sig;
@@ -526,13 +523,223 @@ static void test_srvrun_wt_reset_stream_at_inside_split_header(void) {
     wts_stream_at(c, rows[i].id, 0, hdr, 1);
     sr_sl_step(c, rsa, wts_rsa(rows[i].id, rsa));
     wts_stream_at(c, rows[i].id, 1, hdr + 1, 2);
-    CHECK(g_wts_resets == 0);
-    CHECK(c->l.wt_streams[0].in_use == 0);
-    CHECK(c->l.wt_uni_streams[0].in_use == 0);
     CHECK(srvloop_stream_slot_find(&c->l, rows[i].id) < 0);
     CHECK(c->l.strays.n == 0);
+    wts_check_one_reset(c, rows[i].id, 1);
+  }
+}
+
+/* One STREAM frame of stream 14 holding wire[off..end). */
+static void wts_uni_piece(
+    srvrun_conn* c, const u8* wire, usz off, usz end, u8 fin) {
+  u8           pl[32];
+  stream_frame sf = {14, off, end - off, wire + off, fin};
+  sr_sl_step(c, pl, frame_put_stream(pl, sizeof pl, &sf));
+}
+
+/* The same, cut from the WT uni header of session sid plus one byte of
+ * data. */
+static void wts_uni_cut(srvrun_conn* c, u8 sid, usz off, usz end, u8 fin) {
+  const u8 wire[] = {0x40, 0x54, sid, 'x'};
+  wts_uni_piece(c, wire, off, end, fin);
+}
+
+static void wts_uni_reset(srvrun_conn* c, u8 id) {
+  u8 rst[12];
+  sr_sl_step(c, rst, wts_rst(id, 4, rst));
+}
+
+/* Stream 14's RESET_STREAM_AT with this Reliable Size. */
+static void wts_uni_reset_at(srvrun_conn* c, u64 reliable) {
+  u8                    pl[32];
+  reset_stream_at_frame ra = {14, 0x52e4a40fa8dc, 4, reliable};
+  sr_sl_step(c, pl, reset_stream_at_encode(pl, sizeof pl, &ra));
+}
+
+/* The uni streams the peer may open beyond the initial limit. */
+static u64 wts_uni_credit(const srvrun_conn* c) {
+  u64 lim = c->uni_stream_limit_advertised;
+  return lim ? lim - wired_srvloop_uni_stream_limit() : 0;
+}
+
+static void wts_uni_over(const srvrun_conn* c, u64 credit) {
+  CHECK(wts_uni_credit(c) == credit);
+  CHECK(c->l.wt_uni_streams[0].in_use == 0);
+  CHECK(c->l.heads.n == 0);
+  CHECK(c->l.strays.n == 0);
+  CHECK(c->closing == 0);
+}
+
+static void wts_on_data(
+    void* ctx, wired_wt_session* s, u64 id, wired_span data, int fin) {
+  (void)ctx, (void)s, (void)id, (void)data, (void)fin;
+}
+
+/* RFC 9000 4.6: a client uni stream reset before any byte of it arrived has
+ * ended like any other, so the peer may open one more -- once, whether the
+ * reset is resent or the late header still opens and ends a slot: by the
+ * reset, or (fin) by its FIN once the app took the data. */
+static void test_srvrun_wt_uni_reset_before_header_returns_credit(void) {
+  for (u8 fin = 0; fin < 2; fin++) {
+    srvrun_conn* c             = wts_reset_fixture();
+    g_sl_cfg.wt_on_stream_data = wts_on_data;
+    wts_uni_reset(c, 14);
+    CHECK(wts_uni_credit(c) == 1);
+    wts_uni_reset(c, 14);
+    CHECK(wts_uni_credit(c) == 1);
+    wts_uni_cut(c, 0, 0, 4, fin);
+    CHECK(g_wts_resets == !fin);
+    wts_uni_over(c, 1);
+    wts_uni_reset(c, 18); /* the next one counts again */
+    wts_uni_over(c, 2);
+    g_sl_cfg.wt_on_stream_data = 0;
+  }
+}
+
+/* RFC 9000 4.6: as above, the late header naming a session that is not open
+ * (its slot waits and ends with the resent reset), then one whose session
+ * has no room for another early stream (its slot ends at once). */
+static void test_srvrun_wt_uni_late_header_no_second_credit(void) {
+  srvrun_conn* c = wts_reset_fixture();
+  wts_uni_reset(c, 14);
+  wts_uni_cut(c, 4, 0, 3, 0);
+  CHECK(c->l.wt_uni_streams[0].in_use == 1);
+  wts_uni_reset(c, 14);
+  wts_uni_over(c, 1);
+  c           = wts_reset_fixture();
+  c->wt.state = WIRED_WT_UNESTABLISHED;
+  for (u64 k = 0; k < WIRED_WT_MAX_BUFFERED_STREAMS; k++) {
+    CHECK(wired_wt_session_offer_stream(&c->wt, 102 + 4 * k) == 1);
+  }
+  wts_uni_reset(c, 14);
+  wts_uni_cut(c, 0, 0, 3, 0);
+  wts_uni_over(c, 1);
+}
+
+/* RFC 9114 6.2: a stream may end before its header is whole. It has ended
+ * all the same: its credit goes back once (RFC 9000 4.6). */
+static void test_srvrun_wt_uni_fin_inside_header_returns_credit(void) {
+  for (usz n = 0; n < 3; n++) {
+    u8           rst[12];
+    srvrun_conn* c = wts_reset_fixture();
+    wts_uni_cut(c, 0, 0, n, 1);
+    wts_uni_over(c, 1);
+    wts_uni_cut(c, 0, 0, n, 1);
+    sr_sl_step(c, rst, wts_rst(14, (u8)n, rst));
+    wts_uni_over(c, 1);
+  }
+}
+
+/* draft-ietf-quic-reliable-stream-reset-11 5: a RESET_STREAM_AT ends the
+ * stream once the bytes below its Reliable Size are in; the credit goes
+ * back then, not before. Rows: they open a slot, a RESET_STREAM drops them,
+ * and they end inside the header, arriving after the reset or before. */
+static void test_srvrun_wt_uni_reset_at_credit_when_bytes_in(void) {
+  srvrun_conn* c = wts_reset_fixture();
+  wts_uni_reset_at(c, 3);
+  CHECK(wts_uni_credit(c) == 0);
+  wts_uni_cut(c, 0, 0, 3, 0);
+  wts_uni_over(c, 1);
+  c = wts_reset_fixture();
+  wts_uni_reset_at(c, 3);
+  wts_uni_reset(c, 14);
+  wts_uni_over(c, 1);
+  c = wts_reset_fixture();
+  wts_uni_reset_at(c, 2);
+  wts_uni_cut(c, 0, 0, 1, 0);
+  CHECK(wts_uni_credit(c) == 0);
+  wts_uni_cut(c, 0, 1, 2, 0);
+  wts_uni_over(c, 1);
+  c = wts_reset_fixture();
+  wts_uni_cut(c, 0, 0, 2, 0);
+  wts_uni_reset_at(c, 2);
+  wts_uni_over(c, 1);
+}
+
+/* draft-ietf-quic-reliable-stream-reset-11 5.2: a later RESET_STREAM_AT may
+ * lower the Reliable Size, not raise it: one that raises it was overtaken. */
+static void test_srvrun_wt_uni_reset_at_overtaken_credit(void) {
+  srvrun_conn* c = wts_reset_fixture();
+  wts_uni_reset_at(c, 1);
+  wts_uni_reset_at(c, 3);
+  wts_uni_cut(c, 0, 0, 1, 0);
+  wts_uni_over(c, 1);
+}
+
+/* RFC 9114 6.2: a stream of an unknown type is discarded, and it ends like
+ * any other (RFC 9000 4.6): with a RESET_STREAM_AT behind or ahead of its
+ * type, or once its FIN and every byte before it are in. */
+static void test_srvrun_uni_unknown_type_returns_credit(void) {
+  static const u8 wire[] = {0x21, 'a', 'b', 'c'};
+  for (u8 k = 0; k < 4; k++) {
+    srvrun_conn* c = wts_reset_fixture();
+    if (k == 0) {
+      wts_uni_piece(c, wire, 0, 1, 0);
+      CHECK(wts_uni_credit(c) == 0);
+      wts_uni_reset_at(c, 1);
+    } else if (k == 1) {
+      wts_uni_reset_at(c, 1);
+      CHECK(wts_uni_credit(c) == 0);
+      wts_uni_piece(c, wire, 0, 1, 0);
+    } else if (k == 2) {
+      wts_uni_piece(c, wire, 0, 4, 1);
+    } else {
+      wts_uni_piece(c, wire, 0, 1, 0);
+      wts_uni_piece(c, wire, 2, 4, 1);
+      CHECK(wts_uni_credit(c) == 0);
+      wts_uni_piece(c, wire, 1, 2, 0);
+    }
+    wts_uni_over(c, 1);
+    wts_uni_piece(c, wire, 0, 1, 0);
+    wts_uni_reset(c, 14);
+    wts_uni_over(c, 1);
+  }
+}
+
+static u32 wts_rand(u32* s, u32 n) {
+  *s = *s * 1103515245u + 12345u;
+  return (*s >> 16) % n;
+}
+
+/* RFC 9000 2.2 / 4.6: pieces of the stream and its reset in random order,
+ * then all of both: one credit, nothing left behind. */
+static void test_srvrun_wt_uni_random_order_one_credit(void) {
+  u32 seed = 12345;
+  for (usz it = 0; it < 40; it++) {
+    srvrun_conn* c = wts_reset_fixture();
+    for (u32 k = 2 + wts_rand(&seed, 8); k; k--) {
+      u32 off = wts_rand(&seed, 5), end = off + wts_rand(&seed, 5 - off);
+      if (wts_rand(&seed, 3) == 0) {
+        wts_uni_reset(c, 14);
+      } else {
+        wts_uni_cut(c, 0, off, end, end == 4);
+      }
+    }
+    wts_uni_cut(c, 0, 0, 4, 1);
+    wts_uni_reset(c, 14);
+    wts_uni_over(c, 1);
+  }
+}
+
+/* RFC 9000 4.6: a stream whose slot was already released gave its credit
+ * back then; a RESET_STREAM received after that, once or twice, adds none.
+ * Rows: released by FIN, by a first RESET_STREAM. */
+static void test_srvrun_wt_uni_reset_after_release_no_credit(void) {
+  static const u8 hdr[] = {0x40, 0x54, 0x00};
+  u64             base  = wired_srvloop_uni_stream_limit();
+  for (u8 fin = 0; fin < 2; fin++) {
+    u8           pl[32], rst[12];
+    wired_obuf   sob = obuf_of(pl, sizeof pl);
+    stream_frame sf  = {14, 0, sizeof hdr, hdr, fin};
+    srvrun_conn* c   = wts_reset_fixture();
+    CHECK(appdata_stream_frame(&sf, &sob) == 1);
+    sr_sl_step(c, pl, sob.len);
+    for (usz k = 0; k < 3; k++) {
+      sr_sl_step(c, rst, wts_rst(14, 3, rst));
+    }
+    CHECK(c->l.wt_uni_streams[0].in_use == 0);
+    CHECK(c->uni_stream_limit_advertised == base + 1);
     CHECK(c->closing == 0);
-    CHECK(c->wt_active == 1);
   }
 }
 
@@ -759,6 +966,14 @@ void test_srvrun_wtsess(void) {
   test_srvrun_wt_reset_stream_at_inside_split_header();
   test_srvrun_wt_reset_stream_at_between_type_and_session();
   test_srvrun_wt_reset_stream_before_header_ends_slot();
+  test_srvrun_wt_uni_reset_before_header_returns_credit();
+  test_srvrun_wt_uni_late_header_no_second_credit();
+  test_srvrun_wt_uni_fin_inside_header_returns_credit();
+  test_srvrun_wt_uni_reset_at_credit_when_bytes_in();
+  test_srvrun_wt_uni_reset_at_overtaken_credit();
+  test_srvrun_uni_unknown_type_returns_credit();
+  test_srvrun_wt_uni_random_order_one_credit();
+  test_srvrun_wt_uni_reset_after_release_no_credit();
   test_srvrun_raw_reset_stream_before_data_ends_slot();
   test_srvrun_early_reset_stream_at_then_request_cancels();
   test_srvrun_early_reset_stream_at_full_table_holds_nothing();

@@ -35,6 +35,15 @@ static inline usz srvloop_rxgap_free(const srvloop_rxgap* g) {
   return WIRED_SRVLOOP_RXGAPS;
 }
 
+/* 1 if no hole is recorded. */
+static inline int srvloop_rxgap_none(const srvloop_rxgap* g) {
+  u64 missing = 0;
+  for (usz i = 0; i < WIRED_SRVLOOP_RXGAPS; i++) {
+    missing |= g->hi[i] - g->lo[i];
+  }
+  return !missing;
+}
+
 /* Record the hole [lo, hi) if it is not empty and an entry is free. */
 static inline void srvloop_rxgap_add(srvloop_rxgap* g, u64 lo, u64 hi) {
   usz i = srvloop_rxgap_free(g);

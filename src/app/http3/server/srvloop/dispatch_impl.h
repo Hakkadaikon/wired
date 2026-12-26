@@ -16,6 +16,7 @@
 #include "app/http3/server/hq09/hq09.h"
 #include "app/http3/server/srvloop/dispatch.h"
 #include "app/http3/server/srvloop/dispatch_route.h"
+#include "app/http3/server/srvloop/dispatch_stray_impl.h"
 #include "app/http3/server/srvloop/priority_ctrl.h"
 #include "app/http3/server/srvloop/srvloop.h"
 #include "app/http3/server/srvloop/srvloop_crit.h"
@@ -86,8 +87,6 @@ int srvloop_client_bidi_stream_of(u64 type, wired_span frame, stream_frame* sf);
 int srvloop_server_bidi_stream_of(u64 type, wired_span frame, stream_frame* sf);
 int srvloop_wt_sig_resolve(
     u8* sig, u8* have, u8* pending, usz* len, const stream_frame* sf);
-usz  srvloop_wt_frame_skip(const stream_frame* sf, usz sig_len);
-u64  srvloop_wt_frame_abs(const stream_frame* sf, usz sig_len, usz skip);
 void srvloop_gather_wt_one(
     const stream_frame* sf, wired_srvloop_wt_stream_slot* slot);
 int srvloop_wt_slot_for(wired_srvloop* l, const stream_frame* sf);
@@ -113,11 +112,7 @@ void srvloop_gather_wt_uni_one(
 void dispatch_qlog_stream_received(wired_srvloop* l, const stream_frame* sf);
 void srvloop_gather_wt_uni_land(wired_srvloop* l, const stream_frame* sf);
 int  srvloop_uni_stream_known(const wired_srvloop* l, const stream_frame* sf);
-void srvloop_stray_keep_uni(wired_srvloop* l, const stream_frame* sf);
-void srvloop_stray_keep_bidi(wired_srvloop* l, const stream_frame* sf);
-void srvloop_stray_adopt_uni(wired_srvloop* l, u64 stream_id);
-void srvloop_stray_adopt_bidi(wired_srvloop* l, u64 stream_id);
-int  srvloop_stray_is(const wired_srvloop_stray* e, u64 stream_id);
+int  srvloop_reset_slot_find(const wired_srvloop* l, u64 id);
 void srvloop_gather_wt_uni_classify(wired_srvloop* l, const stream_frame* sf);
 void srvloop_gather_wt_uni_frame(wired_srvloop* l, const stream_frame* sf);
 int  srvloop_gather_uni_stream(wired_srvloop* l, const u8* payload, usz len);

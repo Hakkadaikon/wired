@@ -7,7 +7,6 @@
  * srvloop_rxacct_frame.c). */
 
 static int  rxacct_is(const wired_srvloop_rxacct* e, u64 id);
-static int  rxacct_find(const wired_srvloop* l, u64 id);
 static int  rxacct_free_slot(const wired_srvloop* l);
 static int  rxacct_known_slot(const wired_srvloop* l);
 static void rxacct_retire(wired_srvloop* l, int i);
@@ -31,7 +30,8 @@ static int rxacct_is(const wired_srvloop_rxacct* e, u64 id) {
   return e->in_use && e->stream_id == id;
 }
 
-static int rxacct_find(const wired_srvloop* l, u64 id) {
+/* The entry of stream id, or -1. */
+int srvloop_rxacct_find(const wired_srvloop* l, u64 id) {
   for (usz i = 0; i < WIRED_SRVLOOP_RXACCT_CAP; i++) {
     if (rxacct_is(&l->rxacct[i], id)) {
       return (int)i;
@@ -104,20 +104,14 @@ static int rxacct_room(wired_srvloop* l) {
 static int rxacct_claim(wired_srvloop* l, u64 id) {
   int i = rxacct_room(l);
   if (i >= 0) {
-    l->rxacct[i].in_use    = 1;
-    l->rxacct[i].stream_id = id;
+    l->rxacct[i] = (wired_srvloop_rxacct){.in_use = 1, .stream_id = id};
     finalsize_init(&l->rxacct[i].fs);
-    l->rxacct[i].gaps       = (srvloop_rxgap){0};
-    l->rxacct[i].max_data   = 0;
-    l->rxacct[i].reset_seen = 0;
-    l->rxacct[i].reset_held = 0;
-    l->rxacct[i].reset_code = 0;
   }
   return i;
 }
 
 static int rxacct_find_or_claim(wired_srvloop* l, u64 id) {
-  int i = rxacct_find(l, id);
+  int i = srvloop_rxacct_find(l, id);
   return i >= 0 ? i : rxacct_claim(l, id);
 }
 
@@ -150,7 +144,7 @@ void wired_srvloop_rx_stream_grant(wired_srvloop* l, u64 stream_id, u64 value) {
 }
 
 int wired_srvloop_rx_final_known(const wired_srvloop* l, u64 stream_id) {
-  int i = rxacct_find(l, stream_id);
+  int i = srvloop_rxacct_find(l, stream_id);
   if (i >= 0) {
     return l->rxacct[i].fs.known;
   }
@@ -158,35 +152,10 @@ int wired_srvloop_rx_final_known(const wired_srvloop* l, u64 stream_id) {
 }
 
 u64 wired_srvloop_rx_extent(const wired_srvloop* l, u64 stream_id) {
-  int i = rxacct_find(l, stream_id);
+  int i = srvloop_rxacct_find(l, stream_id);
   if (i < 0) {
     return 0;
   }
   /* final_size stays 0 until known (finalsize_init) */
   return u64_max(l->rxacct[i].fs.highest, l->rxacct[i].fs.final_size);
-}
-
-/* Replay code for a reset whose record a full table lost: above u32 and
- * outside WT_APPLICATION_ERROR, so raw QUIC (rawq_reset_code_in) and
- * WebTransport both deliver it with no application error code. */
-#define SRVLOOP_RESET_CODE_LOST (~0ull)
-
-/* Entry i (-1: none) still carries the peer's reset code. */
-static int rxacct_reset_kept(const wired_srvloop* l, int i) {
-  return i >= 0 && l->rxacct[i].reset_seen;
-}
-
-/* The caller knows stream_id was reset. A record lost to a full table
- * (retired, or claimed afresh: reset_seen 0) is replayed with
- * SRVLOOP_RESET_CODE_LOST: the slot still ends, and the application sees a
- * reset with no application error code (draft-ietf-webtrans-http3-17 4.4),
- * never a code the peer did not send. */
-void wired_srvloop_replay_peer_reset(wired_srvloop* l, u64 stream_id) {
-  int i    = rxacct_find(l, stream_id);
-  u64 code = SRVLOOP_RESET_CODE_LOST;
-  if (rxacct_reset_kept(l, i)) { /* a held entry has reset_seen */
-    code                    = l->rxacct[i].reset_code;
-    l->rxacct[i].reset_held = 0;
-  }
-  srvloop_push_peer_reset(l, stream_id, code, 0);
 }

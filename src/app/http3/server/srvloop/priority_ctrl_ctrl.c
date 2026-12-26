@@ -9,6 +9,9 @@ static usz  ctrl_walk_one(wired_srvloop* l, wired_span avail);
 static void ctrl_walk(wired_srvloop* l);
 static int  ctrl_is_claimed(const wired_srvloop* l, const stream_frame* sf);
 static int  ctrl_frame_relevant(wired_srvloop* l, const stream_frame* sf);
+static void ctrl_take(wired_srvloop* l, const stream_frame* sf);
+static u64  ctrl_end(const wired_srvloop* l);
+static void ctrl_order(wired_srvloop* l, const stream_frame* sf);
 static int  req_is_bidi_stream_id(u64 stream_id);
 static int  req_stream_of(u64 type, wired_span frame, stream_frame* sf);
 static int  req_carries_priupdate(const stream_frame* sf);
@@ -107,6 +110,7 @@ int srvloop_ctrl_claim(wired_srvloop* l, const stream_frame* sf) {
   if (!l->ctrl.open) {
     l->ctrl.open      = 1;
     l->ctrl.stream_id = sf->stream_id;
+    l->ctrl.type_len  = srvloop_ctrl_type_len(sf);
     h3_control_open(&l->h3peer.ctrl);
   }
   if (sf->stream_id != l->ctrl.stream_id) {
@@ -134,18 +138,45 @@ static int ctrl_frame_relevant(wired_srvloop* l, const stream_frame* sf) {
   return ctrl_is_claimed(l, sf);
 }
 
-int wired_srvloop_ctrl_gather(wired_srvloop* l, u64 type, wired_span frame) {
-  stream_frame sf;
-  if (!srvloop_ctrl_stream_of(type, frame, &sf)) {
-    return 0;
-  }
-  if (!ctrl_frame_relevant(l, &sf)) {
-    return 0;
-  }
-  srvloop_ctrl_land(l, &sf);
+/* Land sf, which starts at or before the bytes in hand, and act on what it
+ * completes. */
+static void ctrl_take(wired_srvloop* l, const stream_frame* sf) {
+  srvloop_ctrl_land(l, sf);
   ctrl_walk(l);
   srvloop_ctrl_compact(l);
+}
+
+/* The stream offset up to which the control stream arrived without a gap. */
+static u64 ctrl_end(const wired_srvloop* l) {
+  return l->ctrl.type_len + l->ctrl.base + l->ctrl.len;
+}
+
+/* RFC 9000 2.2: take sf and every kept frame it leads up to. A frame behind
+ * a gap waits in the stray stash, its packet being acknowledged. */
+static void ctrl_order(wired_srvloop* l, const stream_frame* sf) {
+  stream_frame kept;
+  if (sf->offset > ctrl_end(l)) {
+    srvloop_stray_keep(l, sf);
+    return;
+  }
+  ctrl_take(l, sf);
+  while (srvloop_stray_next(l, sf->stream_id, ctrl_end(l), &kept)) {
+    ctrl_take(l, &kept);
+    srvloop_crit_note_fin(l, &kept);
+  }
+}
+
+int srvloop_ctrl_feed(wired_srvloop* l, const stream_frame* sf) {
+  if (!ctrl_frame_relevant(l, sf)) {
+    return 0;
+  }
+  ctrl_order(l, sf);
   return 1;
+}
+
+int wired_srvloop_ctrl_gather(wired_srvloop* l, u64 type, wired_span frame) {
+  stream_frame sf;
+  return srvloop_ctrl_stream_of(type, frame, &sf) && srvloop_ctrl_feed(l, &sf);
 }
 
 /* RFC 9000 2.1: a client-initiated bidirectional (request) stream has low

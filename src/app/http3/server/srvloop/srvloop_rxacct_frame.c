@@ -20,8 +20,9 @@ static u64 rxacct_stream(wired_srvloop* l, const framewalk_item* fr);
 static u64 rxacct_code(wired_srvloop_rxacct* e, u64 code);
 static u64 rxacct_reset_entry(
     wired_srvloop* l, wired_srvloop_rxacct* e, u64 code, u64 final_size);
-static u64 rxacct_reset_fields(
-    wired_srvloop* l, u64 id, u64 code, u64 final_size);
+static void rxacct_reliable(wired_srvloop_rxacct* e, u64 size);
+static u64  rxacct_reset_fields(
+    wired_srvloop* l, const reset_stream_at_frame* ra);
 static u64 rxacct_reset(wired_srvloop* l, const framewalk_item* fr);
 static u64 rxacct_reset_at(wired_srvloop* l, const framewalk_item* fr);
 static u64 rxacct_frame(wired_srvloop* l, const framewalk_item* fr);
@@ -125,16 +126,28 @@ static u64 rxacct_reset_entry(
   return err ? err : rxacct_code(e, code);
 }
 
+/* draft-ietf-quic-reliable-stream-reset-11 5.2: a later reset may only lower
+ * the Reliable Size. */
+static void rxacct_reliable(wired_srvloop_rxacct* e, u64 size) {
+  e->reliable = e->reset_seen ? u64_min(e->reliable, size) : size;
+}
+
 static u64 rxacct_reset_fields(
-    wired_srvloop* l, u64 id, u64 code, u64 final_size) {
-  wired_srvloop_rxacct* e = srvloop_rxacct_entry(l, id);
-  return e ? rxacct_reset_entry(l, e, code, final_size) : 0;
+    wired_srvloop* l, const reset_stream_at_frame* ra) {
+  wired_srvloop_rxacct* e = srvloop_rxacct_entry(l, ra->stream_id);
+  if (!e) {
+    return 0;
+  }
+  rxacct_reliable(e, ra->reliable_size);
+  return rxacct_reset_entry(l, e, ra->error_code, ra->final_size);
 }
 
 static u64 rxacct_reset(wired_srvloop* l, const framewalk_item* fr) {
   reset_stream_frame rs;
   reset_stream_decode(fr->start, fr->remaining, &rs);
-  return rxacct_reset_fields(l, rs.stream_id, rs.error_code, rs.final_size);
+  return rxacct_reset_fields(
+      l,
+      &(reset_stream_at_frame){rs.stream_id, rs.error_code, rs.final_size, 0});
 }
 
 /* draft-ietf-quic-reliable-stream-reset-11 4 / 5.2: RESET_STREAM_AT is
@@ -143,7 +156,7 @@ static u64 rxacct_reset(wired_srvloop* l, const framewalk_item* fr) {
 static u64 rxacct_reset_at(wired_srvloop* l, const framewalk_item* fr) {
   reset_stream_at_frame ra;
   reset_stream_at_decode(fr->start, fr->remaining, &ra);
-  return rxacct_reset_fields(l, ra.stream_id, ra.error_code, ra.final_size);
+  return rxacct_reset_fields(l, &ra);
 }
 
 /* The frame kinds that carry stream bytes or a final size. */

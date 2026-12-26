@@ -79,6 +79,8 @@ MAX_DATA は接続全体のフロー制御の上限である。この上限で�
 
 クライアントのストリームが WebTransport かどうかは、オフセット 0 からの数バイト(双方向は 0x41 の合図、単方向は種類の 0x54)で判定する。それより先に届いた断片は、接続ごとの固定の領域に写しておき、先頭が届いた時点で WT のストリームへ戻す。
 
+先頭の数バイトは、どこで切れて届いてもよい(RFC 9000 2.2)。種類とセッション ID がそろうまで、ストリームごとに `WIRED_SRVLOOP_HEAD_CAP`(16)バイトまで別に保持し、そろった時点で判定する。この領域は、同時に開けるストリームの数だけある。下の表の断片の領域に空きがなくても、先頭のバイトは受け取る。
+
 | 項目 | 値 |
 |---|---|
 | 保持する断片 | 接続あたり `WIRED_SRVLOOP_STRAY_MAX`(8)個 |
@@ -87,9 +89,13 @@ MAX_DATA は接続全体のフロー制御の上限である。この上限で�
 
 保持した断片は上書きしない。空きがない断片と 1,400 バイトを超える断片は受け取らず、そのパケットを ACK の対象から外す。相手はそのパケットを損失と判定して STREAM フレームを再送するので、データは失われない。相手の輻輳制御は、その分を損失として数える。
 
-WebTransport ではないと分かったストリームの断片は、その時点で領域から外す。
+同じ位置から始まる、より長い断片が届いたときは、長いほうに置き換える。
 
-参照: `srvloop_stray_keep_uni`、`srvloop_stray_keep_bidi`、`srvloop_stray_adopt_uni`、`srvloop_stray_adopt_bidi`、`srvloop_stray_ackable`、`wt_drop_overtaken`
+制御ストリームと QPACK デコーダーストリームの断片は、種類が分かった時点でオフセットの順に読む。それ以外の WebTransport ではないストリームの断片と、先頭が届く前に終わったストリームの断片は、その時点で領域から外す。
+
+QPACK デコーダーストリームの種類が分かった後は、抜けの後ろのフレームを保持しない。抜けより後ろの命令は読まない(`qpackenc_decrx_feed`)。
+
+参照: `srvloop_stray_keep_uni`、`srvloop_stray_keep_bidi`、`srvloop_stray_adopt_uni`、`srvloop_stray_adopt_bidi`、`srvloop_stray_ackable`、`srvloop_stray_reset`、`srvloop_head_join`、`wt_drop_overtaken`
 
 ### 1.9 HTTP/2 上の WebTransport と、カプセルだけの WebTransport はない
 

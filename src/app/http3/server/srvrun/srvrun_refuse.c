@@ -20,10 +20,11 @@ static int wt_stream_delta_ready(
 static int wt_delivered_fin(u8 fin, u64 frontier_abs, u64 fin_off);
 
 /* srvrun_wt_bidi_slot_free's uni twin: free an ended client WT uni stream's
- * slot and owe the peer one stream of uni credit back (RFC 9000 4.6). */
+ * slot and owe the peer one stream of uni credit back (RFC 9000 4.6),
+ * unless it had it already (credit_returned). */
 void srvrun_wt_uni_slot_free(
     srvrun_conn* c, wired_srvloop_wt_uni_stream_slot* slot) {
-  c->wt_uni_credit_owed++;
+  c->wt_uni_credit_owed += !slot->credit_returned;
   srvrun_wtfc_release_uni(c, slot);
   wired_srvloop_wt_uni_slot_release(&c->l, slot->stream_id);
 }
