@@ -1550,6 +1550,31 @@ static void test_srvrun_cc_no_growth_app_limited(void) {
   CHECK(c.cc.cwnd == w + pkt);
 }
 
+/* RFC 9438 4.2: the send pass keeps the time it left the window open off
+ * CUBIC's clock -- 15 s after the loss the first full pass starts at t = 0,
+ * and the ACK 50 ms later leaves cwnd under the window before the loss. */
+static void test_srvrun_cc_limited_time_off_cubic_clock(void) {
+  static u8     body[4 * SRVRUN_CHUNK];
+  struct lp_fix f;
+  srvrun_conn   c;
+  u8            obuf[1024];
+  wired_obuf    ob = {obuf, sizeof obuf, 0};
+  u64           w, pn;
+  srvrec_conn(&c, &f, body, sizeof body, &ob);
+  c.resp[0].stream_credit = SRVRUN_CHUNK; /* one slice, window left open */
+  cc_init_algo(&c.cc, CC_ALGO_CUBIC);
+  w = c.cc.cwnd = 4 * srvrun_pkt_max(&c);
+  cc_on_loss(&c.cc, 500, 1000);
+  srvrec_pump(&c, 1000);
+  CHECK(c.cc.app_limited == 1);
+  c.resp[0].stream_credit = sizeof body;
+  pn                      = c.l.tx_pn;
+  srvrec_pump(&c, 16000);
+  CHECK(c.cc.app_limited == 0 && c.cc.epoch_ms == 16000);
+  srvrec_ack(&c, pn, pn, 16050);
+  CHECK(c.cc.in_recovery == 0 && c.cc.cwnd <= w);
+}
+
 /* Fill c's sent-packet record with SENTMETA_CAP entries no ACK covers and
  * nothing counts, so the packets sent next go unrecorded. */
 static void srvrec_record_full(srvrun_conn* c) {
@@ -1973,6 +1998,7 @@ void test_srvrun_rec(void) {
   test_srvrun_dg_piggyback_within_cwnd();
   test_srvrun_dg_blocked_by_cwnd();
   test_srvrun_cc_no_growth_app_limited();
+  test_srvrun_cc_limited_time_off_cubic_clock();
   test_srvrun_cc_paced_not_app_limited();
   test_srvrun_dg_priority_vs_stream();
   test_srvrun_dg_pending_by_urgency();

@@ -21,6 +21,7 @@ void cc_init_algo(cc* c, int algo) {
   c->round_bytes    = 0;
   c->round_start_ms = 0;
   c->app_limited    = 0;
+  c->limited_ms     = 0;
   bbr_init(&c->bbr);
 }
 
@@ -84,6 +85,14 @@ static void grow_algo(cc* c, u64 acked, u64 now) {
  * is underutilized. */
 static int cc_may_grow(const cc* c) {
   return !c->in_recovery && !c->app_limited;
+}
+
+void cc_note_limited(cc* c, int limited, u64 now) {
+  if (c->app_limited) {
+    c->epoch_ms += now - c->limited_ms;
+  }
+  c->limited_ms  = now;
+  c->app_limited = limited;
 }
 
 void cc_on_ack(cc* c, u64 acked, u64 sent_time, u64 now) {

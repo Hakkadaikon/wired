@@ -24,6 +24,7 @@ static u64 loss_window_cubic(cc* c, u64 now) {
   c->w_max_seg  = cubic_wmax_fastconv(w_seg, c->w_max_seg);
   c->k_ms       = cubic_k_ms(c->w_max_seg);
   c->epoch_ms   = now;
+  c->limited_ms = now; /* limited time before the loss is not this epoch's */
   c->cwnd_prior = c->cwnd;
   c->w_est      = u64_max(c->cwnd * 7 / 10, CC_MIN_WINDOW); /* cwnd_epoch */
   return c->w_est;

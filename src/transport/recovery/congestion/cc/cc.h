@@ -43,6 +43,7 @@ typedef struct {
   /** RFC 9002 7.8: 1 while the sender left the window underutilized (set by
    * the caller after each send pass); Reno/Cubic do not grow then. */
   int app_limited;
+  u64 limited_ms; /* when app_limited was last noted (cc_note_limited) */
 } cc;
 
 void cc_init(cc* c); /* NewReno */
@@ -53,6 +54,12 @@ void cc_init_algo(cc* c, int algo);
 /* RFC 9002 7.2: the path's maximum datagram size changed (DPLPMTUD raised
  * or lowered it); never below MAX_DATAGRAM. */
 void cc_set_mss(cc* c, u64 size);
+
+/* RFC 9002 7.8: note after a send pass whether the window was left
+ * underutilized. That time does not count on CUBIC's clock (RFC 9438 4.2),
+ * or the first ACK after a quiet stretch would lift cwnd to where the curve
+ * went without it. */
+void cc_note_limited(cc* c, int limited, u64 now);
 
 /* On ACK of `acked` bytes for a packet sent at time `sent_time`, observed at
  * `now`. Grows the window unless we are in recovery or app_limited; an ack of a

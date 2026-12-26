@@ -318,7 +318,124 @@ static void test_cc_on_ack_grow_bounded_no_overflow(void) {
   CHECK(c.cwnd > before);         /* strictly grew, did not wrap small */
 }
 
+/* CUBIC after a loss at 1000 ms with a window of 22 segments: W_max 22,
+ * K = cbrt(16.5e9) = 2545 ms, cwnd 18480. */
+static void cct_cubic_lost(cc* c) {
+  cc_init_algo(c, CC_ALGO_CUBIC);
+  c->cwnd = 22 * MAX_DATAGRAM;
+  cc_on_loss(c, 500, 1000);
+  CHECK(c->cwnd == 18480);
+}
+
+/* RFC 9438 4.2: the curve's elapsed time excludes the application-limited
+ * time. 15 s of it, with or without ACKs (a silent connection), then 50 ms
+ * of use: the curve is at t = 50 ms, 22 - 0.4 * 2.495^3 = 16 segments (19200);
+ * counting the 15 s it would be 804. */
+static void test_cc_cubic_limited_time_not_counted(void) {
+  for (u64 step = 100; step <= 15000; step += 14900) {
+    cc c;
+    cct_cubic_lost(&c);
+    cc_note_limited(&c, 1, 1000);
+    for (u64 t = 1000 + step; t < 16000; t += step) {
+      cc_on_ack(&c, 1200, t - 10, t);
+      cc_note_limited(&c, 1, t);
+    }
+    CHECK(c.cwnd == 18480); /* limited all the time: unchanged */
+    cc_note_limited(&c, 0, 16000);
+    cc_on_ack(&c, 12000, 16000, 16050);
+    CHECK(c.cwnd == 19200);
+  }
+}
+
+/* Several limited periods in one epoch: 1000 + 500 + 500 ms were used, so
+ * t = 2000 ms and the curve is 22 - 0.4 * 0.545^3 = 22 segments. */
+static void test_cc_cubic_limited_periods_add_up(void) {
+  cc c;
+  cct_cubic_lost(&c);
+  cc_note_limited(&c, 0, 1000);
+  cc_note_limited(&c, 1, 2000);
+  cc_note_limited(&c, 0, 7000);
+  cc_note_limited(&c, 1, 7500);
+  cc_note_limited(&c, 0, 17500);
+  CHECK(c.epoch_ms == 16000);
+  cc_on_ack(&c, 12000, 17900, 18000);
+  cc_on_ack(&c, 12000, 17900, 18000);
+  CHECK(c.cwnd == 26400);
+}
+
+/* A loss inside a limited period starts the epoch at the loss: the limited
+ * time before it belongs to no epoch. Persistent congestion there leaves the
+ * window at the minimum until it is used. */
+static void test_cc_cubic_loss_while_limited(void) {
+  cc c;
+  cc_init_algo(&c, CC_ALGO_CUBIC);
+  c.cwnd = 22 * MAX_DATAGRAM;
+  cc_note_limited(&c, 1, 100);
+  cc_on_loss(&c, 4000, 5000);
+  CHECK(c.cwnd == 18480 && c.epoch_ms == 5000);
+  cc_note_limited(&c, 0, 5020);
+  CHECK(c.epoch_ms == 5020);
+  cc_note_limited(&c, 1, 5030);
+  cc_on_persistent(&c);
+  cc_on_ack(&c, 1200, 6000, 6100);
+  cc_note_limited(&c, 0, 9030);
+  CHECK(c.cwnd == CC_MIN_WINDOW && c.epoch_ms == 9020);
+}
+
+/* A clock that steps back neither wraps the epoch nor lifts the window. */
+static void test_cc_cubic_limited_clock_steps_back(void) {
+  cc c;
+  cct_cubic_lost(&c);
+  cc_note_limited(&c, 1, 5000);
+  cc_note_limited(&c, 1, 4000);
+  cc_note_limited(&c, 0, 6000);
+  CHECK(c.epoch_ms == 2000);
+  cct_cubic_lost(&c);
+  cc_note_limited(&c, 1, 1000);
+  cc_note_limited(&c, 0, 900);
+  cc_on_ack(&c, 1200, 1001, 950);
+  CHECK(c.cwnd <= 22 * MAX_DATAGRAM);
+}
+
+/* RFC 9002 7.8 in slow start, before any loss (no epoch yet): CUBIC and
+ * NewReno hold the window while limited, then add only what is acked. */
+static void test_cc_slow_start_limited_then_grows(void) {
+  for (int algo = CC_ALGO_CUBIC; algo <= CC_ALGO_NEWRENO; algo += 2) {
+    cc c;
+    cc_init_algo(&c, algo);
+    cc_note_limited(&c, 1, 0);
+    for (u64 t = 100; t < 60000; t += 100) {
+      cc_on_ack(&c, 1200, t - 10, t);
+      cc_note_limited(&c, 1, t);
+    }
+    CHECK(c.cwnd == CC_INIT_WINDOW);
+    cc_note_limited(&c, 0, 60000);
+    cc_on_ack(&c, 1200, 60000, 60050);
+    CHECK(c.cwnd == CC_INIT_WINDOW + 1200);
+  }
+}
+
+/* A sender that always fills the window stays on the curve the epoch gives. */
+static void test_cc_cubic_never_limited_unchanged(void) {
+  cc a, b;
+  cct_cubic_lost(&a);
+  cct_cubic_lost(&b);
+  for (u64 t = 1050; t < 15000; t += 50) {
+    cc_on_ack(&a, a.cwnd, t - 40, t);
+    cc_on_ack(&b, b.cwnd, t - 40, t);
+    cc_note_limited(&b, 0, t);
+    CHECK(a.cwnd == b.cwnd);
+  }
+  CHECK(b.epoch_ms == 1000 && b.cwnd > 22 * MAX_DATAGRAM);
+}
+
 void test_cc(void) {
+  test_cc_cubic_limited_time_not_counted();
+  test_cc_cubic_limited_periods_add_up();
+  test_cc_cubic_loss_while_limited();
+  test_cc_cubic_limited_clock_steps_back();
+  test_cc_slow_start_limited_then_grows();
+  test_cc_cubic_never_limited_unchanged();
   test_cc_loss_at_recovery_start_ignored();
   test_cc_no_grow_app_limited();
   test_cc_bbr_mode();

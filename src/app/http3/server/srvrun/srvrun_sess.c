@@ -50,7 +50,8 @@ static int srvrun_cwnd_fits(const srvrun_conn* c) {
  * still has room and pacing did not end the pass -- a sender held back
  * only by pacing is not application limited (9002-071). */
 void srvrun_note_app_limited(const srvrun_step_ctx* ctx, srvrun_conn* c) {
-  c->cc.app_limited = srvrun_pace_ok(ctx, c) && srvrun_cwnd_fits(c);
+  cc_note_limited(
+      &c->cc, srvrun_pace_ok(ctx, c) && srvrun_cwnd_fits(c), ctx->now_ms);
 }
 
 /* Sum of consumed (taken-from-sendq) stream bytes across every WT send
