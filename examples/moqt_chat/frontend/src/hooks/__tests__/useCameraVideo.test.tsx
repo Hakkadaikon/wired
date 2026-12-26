@@ -60,7 +60,7 @@ vi.mock("@/lib/moqtScreenClient", async (orig) => ({
 			handleIncomingStream: vi.fn(),
 			subscribeToScreenTrack: vi.fn(async () => {}),
 			forgetParticipant: vi.fn(),
-			sendVideoChunk: vi.fn(),
+			sendVideoFrame: vi.fn(),
 			publishScreenTrack: vi.fn(async () => {}),
 			close: vi.fn(),
 			rebind: vi.fn(),
@@ -142,8 +142,13 @@ describe("useCameraVideo", () => {
 		expect(source().leave).not.toHaveBeenCalled();
 		expect(client().chat).toBe(chat2);
 		expect(rec.receiver).not.toBe(oldReceiver);
-		session.handleIncomingStream("h" as never, "c" as never, "r" as never);
-		expect(client().handleIncomingStream).toHaveBeenCalledWith("h", "c", "r");
+		session.handleIncomingStream("h" as never, "c" as never, "r" as never, 7);
+		expect(client().handleIncomingStream).toHaveBeenCalledWith(
+			"h",
+			"c",
+			"r",
+			7,
+		);
 	});
 
 	it("reattach: a published camera is PUBLISHed on the new client, then keyframed", async () => {
@@ -225,8 +230,8 @@ describe("useCameraVideo", () => {
 		await sourceDeps().startPipeline(vi.fn());
 		const opts = vi.mocked(startScreenSharePipeline).mock.calls[0][0];
 		hook.start({} as MoqtChatClient);
-		opts.sendVideoChunk("chunk" as never);
-		expect(client().sendVideoChunk).toHaveBeenCalledWith("chunk");
+		opts.sendVideoFrame("chunk" as never);
+		expect(client().sendVideoFrame).toHaveBeenCalledWith("chunk");
 	});
 
 	it("the api is a no-op before start", () => {
@@ -313,8 +318,13 @@ describe("useCameraVideo", () => {
 
 	it("the session forwards streams, subscriptions, forgets, ticks and leave", async () => {
 		const { session } = started();
-		session.handleIncomingStream("h" as never, "c" as never, "r" as never);
-		expect(client().handleIncomingStream).toHaveBeenCalledWith("h", "c", "r");
+		session.handleIncomingStream("h" as never, "c" as never, "r" as never, 7);
+		expect(client().handleIncomingStream).toHaveBeenCalledWith(
+			"h",
+			"c",
+			"r",
+			7,
+		);
 		await session.subscribe("peer");
 		expect(client().subscribeToScreenTrack).toHaveBeenCalledWith("peer");
 		session.forget("peer");
@@ -364,7 +374,7 @@ describe("useCameraVideo", () => {
 		expect((await opts.getDisplayMedia({} as never)).getVideoTracks()).toEqual(
 			[],
 		);
-		opts.sendVideoChunk("chunk" as never);
-		expect(client().sendVideoChunk).toHaveBeenCalledWith("chunk");
+		opts.sendVideoFrame("chunk" as never);
+		expect(client().sendVideoFrame).toHaveBeenCalledWith("chunk");
 	});
 });

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, type Mock, vi } from "vitest";
 import {
 	BITRATE_HOLD_MS,
 	bitrateCongested,
@@ -14,6 +14,8 @@ import {
 	ownScreenTrackAlias,
 	SCREEN_ALIAS_OFFSET,
 	SCREEN_CREATE_BACKOFF_MS,
+	SCREEN_SLOW_LINK_BYTES_PER_MS,
+	SCREEN_WRITE_TIMEOUT_MAX_MS,
 	SCREEN_WRITE_TIMEOUT_MS,
 } from "../moqtScreenClient";
 import {
@@ -21,6 +23,7 @@ import {
 	encodeScreenObjectMessage,
 } from "../moqtScreenWire";
 import {
+	bytesToHex,
 	concatBytes,
 	decodeSubgroupHeader,
 	decodeSubgroupObject,
@@ -28,6 +31,7 @@ import {
 	hexToBytes,
 	MoqtMalformedTrackError,
 } from "../moqtWire";
+import { SCREEN_STALL_MS } from "../stallDetector";
 
 describe("ownScreenTrackAlias", () => {
 	it("SCREEN_ALIAS_OFFSET is CANDIDATE_PARTICIPANT_IDS.length * 2 + 2 (10 for the current 4-id pool)", () => {
@@ -55,7 +59,7 @@ describe("ownScreenTrackAlias", () => {
 });
 
 // Minimal fake, same shape as moqtVoiceClient.test.ts's fakeWebTransport:
-// only createUnidirectionalStream is exercised by sendVideoChunk.
+// only createUnidirectionalStream is exercised by sendVideoFrame.
 function fakeWebTransport() {
 	const writes: Uint8Array[] = [];
 	let closed = false;
@@ -103,7 +107,7 @@ function fakeChatClient(
 	} as unknown as MoqtChatClient;
 }
 
-describe("MoqtScreenClient.sendVideoChunk", () => {
+describe("MoqtScreenClient.sendVideoFrame", () => {
 	it("opens exactly one uni stream on the first call, and reuses its writer after", async () => {
 		const wt = fakeWebTransport();
 		const client = new MoqtScreenClient(fakeChatClient(wt), {
@@ -111,22 +115,26 @@ describe("MoqtScreenClient.sendVideoChunk", () => {
 		});
 		await client.publishScreenTrack();
 
-		await client.sendVideoChunk({
-			seq: 0,
-			idx: 0,
-			count: 1,
-			keyframe: true,
-			timestampUs: 0,
-			data: new Uint8Array([1, 2, 3]),
-		});
-		await client.sendVideoChunk({
-			seq: 1,
-			idx: 0,
-			count: 1,
-			keyframe: false,
-			timestampUs: 1,
-			data: new Uint8Array([4, 5, 6]),
-		});
+		await client.sendVideoFrame([
+			{
+				seq: 0,
+				idx: 0,
+				count: 1,
+				keyframe: true,
+				timestampUs: 0,
+				data: new Uint8Array([1, 2, 3]),
+			},
+		]);
+		await client.sendVideoFrame([
+			{
+				seq: 1,
+				idx: 0,
+				count: 1,
+				keyframe: false,
+				timestampUs: 1,
+				data: new Uint8Array([4, 5, 6]),
+			},
+		]);
 
 		expect(wt.createUnidirectionalStream).toHaveBeenCalledTimes(1);
 		expect(wt.writer.write).toHaveBeenCalledTimes(2);
@@ -138,14 +146,16 @@ describe("MoqtScreenClient.sendVideoChunk", () => {
 			onScreenChunk: vi.fn(),
 		});
 		await client.publishScreenTrack();
-		await client.sendVideoChunk({
-			seq: 0,
-			idx: 0,
-			count: 1,
-			keyframe: true,
-			timestampUs: 0,
-			data: new Uint8Array([1]),
-		});
+		await client.sendVideoFrame([
+			{
+				seq: 0,
+				idx: 0,
+				count: 1,
+				keyframe: true,
+				timestampUs: 0,
+				data: new Uint8Array([1]),
+			},
+		]);
 
 		client.close();
 		await Promise.resolve();
@@ -168,17 +178,19 @@ describe("MoqtScreenClient.sendVideoChunk", () => {
 			onScreenChunk: vi.fn(),
 		});
 		await client.publishScreenTrack();
-		await client.sendVideoChunk({
-			seq: 7,
-			idx: 0,
-			count: 1,
-			keyframe: true,
-			timestampUs: 123,
-			width: 1920,
-			height: 1080,
-			codec: "vp8",
-			data: new Uint8Array([9, 8, 7]),
-		});
+		await client.sendVideoFrame([
+			{
+				seq: 7,
+				idx: 0,
+				count: 1,
+				keyframe: true,
+				timestampUs: 123,
+				width: 1920,
+				height: 1080,
+				codec: "vp8",
+				data: new Uint8Array([9, 8, 7]),
+			},
+		]);
 
 		const wire = concatBytes(wt.writes);
 		const { len: headerLen } = decodeSubgroupHeader(wire);
@@ -200,7 +212,56 @@ const chunkAt = (seq: number) => ({
 
 const g = globalThis as { __wiredVideoCounters?: Record<string, number> };
 
-describe("MoqtScreenClient.sendVideoChunk write timeout", () => {
+// A delta frame of `count` full pieces, as screenSharePipeline.ts cuts it.
+const framePieces = (seq: number, count: number) =>
+	Array.from({ length: count }, (_, idx) => ({
+		...chunkAt(seq),
+		idx,
+		count,
+		data: new Uint8Array(480),
+	}));
+
+describe("MoqtScreenClient.sendVideoFrame batching", () => {
+	it("writes each frame once: the stream header, then every piece as its own Object", async () => {
+		const wt = fakeWebTransport();
+		const client = new MoqtScreenClient(fakeChatClient(wt), {
+			onScreenChunk: vi.fn(),
+		});
+		await client.publishScreenTrack();
+		const piece = (idx: number, data: string) => ({
+			...chunkAt(7),
+			idx,
+			count: 2,
+			keyframe: true,
+			data: hexToBytes(data),
+		});
+		const size = { width: 1280, height: 720, codec: "vp8" };
+		await client.sendVideoFrame(
+			[{ ...piece(0, "aabb"), ...size }, piece(1, "cc")],
+			{ group: 3n },
+		);
+		await client.sendVideoFrame([{ ...chunkAt(8), data: hexToBytes("dd") }], {
+			group: 3n,
+		});
+		// Written out by hand (draft-23 11.4.2, 11.4.3, moqtScreenWire.ts).
+		// Header: Type 0x70, Track Alias 10, Group 3. Object: ID delta, Length,
+		// then seq, idx, count (u16), flags, timestamp (u32), and on the
+		// keyframe's first piece width, height (u16) and the codec's length+name.
+		expect(wt.writes.map(bytesToHex)).toEqual([
+			"700a03" +
+				"0015" +
+				"0007000000020100000000" +
+				"050002d003767038" +
+				"aabb" +
+				"000c" +
+				"0007000100020100000000" +
+				"cc",
+			"000c" + "0008000000010000000000" + "dd",
+		]);
+	});
+});
+
+describe("MoqtScreenClient.sendVideoFrame write timeout", () => {
 	afterEach(() => {
 		vi.useRealTimers();
 		delete g.__wiredVideoCounters;
@@ -216,12 +277,12 @@ describe("MoqtScreenClient.sendVideoChunk write timeout", () => {
 			onStreamReset,
 		});
 		await client.publishScreenTrack();
-		await client.sendVideoChunk(chunkAt(0));
+		await client.sendVideoFrame([chunkAt(0)]);
 
 		wt.hang = true;
 		// Handler attached up front: the rejection lands mid-advance, before
 		// an `await expect(...).rejects` could observe it.
-		const rejected = client.sendVideoChunk(chunkAt(1)).then(
+		const rejected = client.sendVideoFrame([chunkAt(1)]).then(
 			() => false,
 			() => true,
 		);
@@ -236,13 +297,152 @@ describe("MoqtScreenClient.sendVideoChunk write timeout", () => {
 		});
 
 		wt.hang = false;
-		await client.sendVideoChunk(chunkAt(2));
+		await client.sendVideoFrame([chunkAt(2)]);
 		expect(wt.createUnidirectionalStream).toHaveBeenCalledTimes(2);
 		// The reopened stream starts over with a SUBGROUP_HEADER, not a bare Object.
 		const last = wt.writes[wt.writes.length - 1];
 		expect(decodeSubgroupHeader(last).header.trackAlias).toBe(
 			ownScreenTrackAlias("user1"),
 		);
+	});
+
+	it("gives a large frame the time a slow link needs to drain it", async () => {
+		vi.useFakeTimers();
+		const wt = fakeWebTransport();
+		const client = new MoqtScreenClient(fakeChatClient(wt), {
+			onScreenChunk: vi.fn(),
+		});
+		await client.publishScreenTrack();
+		await client.sendVideoFrame([chunkAt(0)]);
+		wt.hang = true;
+		const rejected = client.sendVideoFrame(framePieces(1, 25)).then(
+			() => false,
+			() => true,
+		);
+		await vi.advanceTimersByTimeAsync(0);
+		const bytes = wt.writer.write.mock.calls[1][0].length;
+		const limit = Math.ceil(bytes / SCREEN_SLOW_LINK_BYTES_PER_MS);
+		expect(limit).toBeGreaterThan(SCREEN_WRITE_TIMEOUT_MS);
+		expect(limit).toBeLessThan(SCREEN_WRITE_TIMEOUT_MAX_MS);
+		await vi.advanceTimersByTimeAsync(limit - 1);
+		expect(wt.writer.abort).not.toHaveBeenCalled();
+		await vi.advanceTimersByTimeAsync(1);
+		expect(await rejected).toBe(true);
+		expect(wt.writer.abort).toHaveBeenCalledTimes(1);
+	});
+
+	it("caps that time, opening the stream included, below the viewer's stall mark", async () => {
+		expect(SCREEN_WRITE_TIMEOUT_MAX_MS).toBeLessThan(SCREEN_STALL_MS);
+		vi.useFakeTimers();
+		const wt = fakeWebTransport();
+		wt.hang = true;
+		wt.createUnidirectionalStream.mockImplementation(
+			() =>
+				new Promise((resolve) =>
+					setTimeout(() => resolve({ getWriter: () => wt.writer }), 900),
+				),
+		);
+		const client = new MoqtScreenClient(fakeChatClient(wt), {
+			onScreenChunk: vi.fn(),
+		});
+		await client.publishScreenTrack();
+		const rejected = client.sendVideoFrame(framePieces(0, 300)).then(
+			() => false,
+			() => true,
+		);
+		await vi.advanceTimersByTimeAsync(SCREEN_WRITE_TIMEOUT_MAX_MS - 1);
+		expect(wt.writer.abort).not.toHaveBeenCalled();
+		await vi.advanceTimersByTimeAsync(1);
+		expect(await rejected).toBe(true);
+		expect(wt.writer.abort).toHaveBeenCalledTimes(1);
+	});
+
+	// A chat whose streams each have their own writer; the first hangs.
+	function firstStreamHangs() {
+		const wt = fakeWebTransport();
+		const writers: { write: Mock; close: Mock; abort: Mock }[] = [];
+		const open = async () => {
+			const hangs = writers.length === 0;
+			const writer = {
+				write: vi.fn(() => (hangs ? new Promise(() => {}) : Promise.resolve())),
+				close: vi.fn(async () => {}),
+				abort: vi.fn(async () => {}),
+			};
+			writers.push(writer);
+			return { getWriter: () => writer, abort: writer.abort };
+		};
+		wt.createUnidirectionalStream.mockImplementation(open as never);
+		const onStreamReset = vi.fn();
+		const client = new MoqtScreenClient(fakeChatClient(wt), {
+			onScreenChunk: vi.fn(),
+			onStreamReset,
+		});
+		return { wt, writers, open, onStreamReset, client };
+	}
+
+	it("a write of a stopped share that times out leaves the next share's stream alone", async () => {
+		vi.useFakeTimers();
+		const { writers, onStreamReset, client } = firstStreamHangs();
+		await client.publishScreenTrack();
+		const old = client.sendVideoFrame([chunkAt(0)]).then(
+			() => false,
+			() => true,
+		);
+		await vi.advanceTimersByTimeAsync(500);
+		client.close();
+		await client.publishScreenTrack();
+		await client.sendVideoFrame([{ ...chunkAt(1), keyframe: true }]);
+		await vi.advanceTimersByTimeAsync(500);
+		expect(await old).toBe(true);
+		await client.sendVideoFrame([chunkAt(2)]);
+		expect(writers).toHaveLength(2);
+		expect(writers[0].abort).toHaveBeenCalledTimes(1); // the hung one is let go
+		expect(writers[1].abort).not.toHaveBeenCalled();
+		expect(writers[1].write).toHaveBeenCalledTimes(2);
+		expect(onStreamReset).not.toHaveBeenCalled();
+	});
+
+	it("a stream that opens after its share stopped is aborted unused", async () => {
+		vi.useFakeTimers();
+		const { wt, writers, open, client } = firstStreamHangs();
+		wt.createUnidirectionalStream.mockImplementationOnce((async () => {
+			await new Promise((resolve) => setTimeout(resolve, 100));
+			return open();
+		}) as never);
+		await client.publishScreenTrack();
+		const old = client.sendVideoFrame([chunkAt(0)]);
+		client.close();
+		await vi.advanceTimersByTimeAsync(100);
+		await old;
+		expect(writers[0].write).not.toHaveBeenCalled();
+		expect(writers[0].abort).toHaveBeenCalledTimes(1);
+	});
+
+	it("opening the stream keeps the short timeout for a large frame, and a late stream is aborted", async () => {
+		vi.useFakeTimers();
+		const wt = fakeWebTransport();
+		const late = { abort: vi.fn(async () => {}), getWriter: vi.fn() };
+		let open: (s: typeof late) => void = () => {};
+		wt.createUnidirectionalStream.mockImplementation(
+			() =>
+				new Promise((resolve) => {
+					open = resolve as never;
+				}),
+		);
+		const client = new MoqtScreenClient(fakeChatClient(wt), {
+			onScreenChunk: vi.fn(),
+		});
+		await client.publishScreenTrack();
+		const rejected = client.sendVideoFrame(framePieces(0, 100)).then(
+			() => false,
+			() => true,
+		);
+		await vi.advanceTimersByTimeAsync(SCREEN_WRITE_TIMEOUT_MS);
+		expect(await rejected).toBe(true);
+		open(late);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(late.abort).toHaveBeenCalledTimes(1);
+		expect(late.getWriter).not.toHaveBeenCalled();
 	});
 
 	it("times out a createUnidirectionalStream that never resolves, without a writer to abort", async () => {
@@ -257,7 +457,7 @@ describe("MoqtScreenClient.sendVideoChunk write timeout", () => {
 			onStreamReset,
 		});
 		await client.publishScreenTrack();
-		const rejected = client.sendVideoChunk(chunkAt(0)).then(
+		const rejected = client.sendVideoFrame([chunkAt(0)]).then(
 			() => false,
 			() => true,
 		);
@@ -268,7 +468,7 @@ describe("MoqtScreenClient.sendVideoChunk write timeout", () => {
 	});
 });
 
-describe("MoqtScreenClient.sendVideoChunk write failure", () => {
+describe("MoqtScreenClient.sendVideoFrame write failure", () => {
 	it("counts a failed (not hung) write apart from a timeout", async () => {
 		g.__wiredVideoCounters = {};
 		try {
@@ -280,7 +480,7 @@ describe("MoqtScreenClient.sendVideoChunk write failure", () => {
 			wt.writer.write.mockImplementationOnce(() =>
 				Promise.reject(new Error("stream aborted")),
 			);
-			await expect(client.sendVideoChunk(chunkAt(0))).rejects.toThrow();
+			await expect(client.sendVideoFrame([chunkAt(0)])).rejects.toThrow();
 			expect(g.__wiredVideoCounters).toEqual({
 				"screen.sendReset.hi.error": 1,
 			});
@@ -292,7 +492,7 @@ describe("MoqtScreenClient.sendVideoChunk write failure", () => {
 
 // The uni-stream credit is used up: Chrome rejects createUnidirectionalStream
 // at once and queues a STREAMS_BLOCKED per call (rejoin-video-debug-report.md).
-describe("MoqtScreenClient.sendVideoChunk stream-creation backoff", () => {
+describe("MoqtScreenClient.sendVideoFrame stream-creation backoff", () => {
 	afterEach(() => {
 		vi.useRealTimers();
 		delete g.__wiredVideoCounters;
@@ -326,7 +526,7 @@ describe("MoqtScreenClient.sendVideoChunk stream-creation backoff", () => {
 		const T = 2000;
 		let failures = 0;
 		for (let t = 0; t < T; t += 20) {
-			if (await rejects(client.sendVideoChunk(key(t)))) failures++;
+			if (await rejects(client.sendVideoFrame([key(t)]))) failures++;
 			await vi.advanceTimersByTimeAsync(20);
 		}
 		const bound = Math.ceil(T / SCREEN_CREATE_BACKOFF_MS) + 1;
@@ -347,7 +547,7 @@ describe("MoqtScreenClient.sendVideoChunk stream-creation backoff", () => {
 		let rate = bitrateInit(1_000_000, 100_000);
 		let cuts = 0;
 		for (let t = 0; t < 3000; t += 20) {
-			if (await rejects(client.sendVideoChunk(key(t)))) {
+			if (await rejects(client.sendVideoFrame([key(t)]))) {
 				const next = bitrateCongested(rate, Date.now());
 				if (next.target !== rate.target) cuts++;
 				rate = next;
@@ -362,8 +562,8 @@ describe("MoqtScreenClient.sendVideoChunk stream-creation backoff", () => {
 		g.__wiredVideoCounters = {};
 		const { client } = blockedClient();
 		await client.publishScreenTrack();
-		expect(await rejects(client.sendVideoChunk(key(0)))).toBe(true);
-		expect(await rejects(client.sendVideoChunk(key(1)))).toBe(true);
+		expect(await rejects(client.sendVideoFrame([key(0)]))).toBe(true);
+		expect(await rejects(client.sendVideoFrame([key(1)]))).toBe(true);
 		expect(g.__wiredVideoCounters).toEqual({
 			"screen.sendReset.hi.blocked": 1,
 		});
@@ -373,14 +573,14 @@ describe("MoqtScreenClient.sendVideoChunk stream-creation backoff", () => {
 		vi.useFakeTimers();
 		const { client, onStreamReset } = blockedClient();
 		await client.publishScreenTrack();
-		await rejects(client.sendVideoChunk(key(0)));
+		await rejects(client.sendVideoFrame([key(0)]));
 		await vi.advanceTimersByTimeAsync(SCREEN_CREATE_BACKOFF_MS);
-		await rejects(client.sendVideoChunk(chunkAt(1)));
-		await rejects(client.sendVideoChunk(chunkAt(2)));
+		await rejects(client.sendVideoFrame([chunkAt(1)]));
+		await rejects(client.sendVideoFrame([chunkAt(2)]));
 		expect(onStreamReset).toHaveBeenCalledTimes(1);
-		await rejects(client.sendVideoChunk(key(3))); // tries, blocked again
+		await rejects(client.sendVideoFrame([key(3)])); // tries, blocked again
 		await vi.advanceTimersByTimeAsync(SCREEN_CREATE_BACKOFF_MS);
-		await rejects(client.sendVideoChunk(chunkAt(4)));
+		await rejects(client.sendVideoFrame([chunkAt(4)]));
 		expect(onStreamReset).toHaveBeenCalledTimes(2);
 	});
 
@@ -388,21 +588,21 @@ describe("MoqtScreenClient.sendVideoChunk stream-creation backoff", () => {
 		vi.useFakeTimers();
 		const { wt, client, onStreamReset } = blockedClient();
 		await client.publishScreenTrack();
-		expect(await rejects(client.sendVideoChunk(key(0)))).toBe(true);
+		expect(await rejects(client.sendVideoFrame([key(0)]))).toBe(true);
 		wt.createUnidirectionalStream.mockImplementation(async () => ({
 			getWriter: () => wt.writer,
 		}));
 		// inside the backoff: dropped
-		expect(await rejects(client.sendVideoChunk(key(1)))).toBe(true);
+		expect(await rejects(client.sendVideoFrame([key(1)]))).toBe(true);
 		await vi.advanceTimersByTimeAsync(SCREEN_CREATE_BACKOFF_MS);
 		// a delta cannot open a stream; it asks for the keyframe instead
-		expect(await rejects(client.sendVideoChunk(chunkAt(2)))).toBe(true);
+		expect(await rejects(client.sendVideoFrame([chunkAt(2)]))).toBe(true);
 		expect(onStreamReset).toHaveBeenCalledTimes(1);
 		expect(wt.createUnidirectionalStream).toHaveBeenCalledTimes(1);
 		expect(wt.writes).toEqual([]);
 
-		await client.sendVideoChunk(key(3));
-		await client.sendVideoChunk(chunkAt(4));
+		await client.sendVideoFrame([key(3)]);
+		await client.sendVideoFrame([chunkAt(4)]);
 		expect(wt.createUnidirectionalStream).toHaveBeenCalledTimes(2);
 		const wire = concatBytes(wt.writes);
 		const { len } = decodeSubgroupHeader(wire);
@@ -416,7 +616,7 @@ describe("MoqtScreenClient.sendVideoChunk stream-creation backoff", () => {
 		vi.useFakeTimers();
 		const { wt, client, onStreamReset } = blockedClient();
 		await client.publishScreenTrack();
-		expect(await rejects(client.sendVideoChunk(key(0), { group: 5n }))).toBe(
+		expect(await rejects(client.sendVideoFrame([key(0)], { group: 5n }))).toBe(
 			true,
 		);
 		wt.createUnidirectionalStream.mockImplementation(async () => ({
@@ -424,12 +624,12 @@ describe("MoqtScreenClient.sendVideoChunk stream-creation backoff", () => {
 		}));
 		await vi.advanceTimersByTimeAsync(SCREEN_CREATE_BACKOFF_MS);
 		expect(
-			await rejects(client.sendVideoChunk(chunkAt(1), { group: 5n })),
+			await rejects(client.sendVideoFrame([chunkAt(1)], { group: 5n })),
 		).toBe(true);
 		// The caller picks its Groups: no keyframe request from here.
 		expect(onStreamReset).not.toHaveBeenCalled();
 		expect(wt.createUnidirectionalStream).toHaveBeenCalledTimes(1);
-		await client.sendVideoChunk(key(2), { group: 6n });
+		await client.sendVideoFrame([key(2)], { group: 6n });
 		expect(wt.createUnidirectionalStream).toHaveBeenCalledTimes(2);
 		expect(decodeSubgroupHeader(wt.writes[0]).header.groupId).toBe(6n);
 	});
@@ -442,14 +642,14 @@ describe("MoqtScreenClient.sendVideoChunk stream-creation backoff", () => {
 			onStreamReset,
 		});
 		await client.publishScreenTrack();
-		await client.sendVideoChunk(key(0));
+		await client.sendVideoFrame([key(0)]);
 		wt.writer.write.mockImplementationOnce(() =>
 			Promise.reject(new Error("stream aborted")),
 		);
-		expect(await rejects(client.sendVideoChunk(chunkAt(1)))).toBe(true);
+		expect(await rejects(client.sendVideoFrame([chunkAt(1)]))).toBe(true);
 		expect(onStreamReset).toHaveBeenCalledTimes(1);
 		// No backoff: the next chunk opens a stream at once.
-		await client.sendVideoChunk(key(2));
+		await client.sendVideoFrame([key(2)]);
 		expect(wt.createUnidirectionalStream).toHaveBeenCalledTimes(2);
 	});
 });
@@ -460,10 +660,10 @@ describe("MoqtScreenClient publish gate", () => {
 		const client = new MoqtScreenClient(fakeChatClient(wt), {
 			onScreenChunk: vi.fn(),
 		});
-		await client.sendVideoChunk({ ...chunkAt(0), keyframe: true });
+		await client.sendVideoFrame([{ ...chunkAt(0), keyframe: true }]);
 		expect(wt.createUnidirectionalStream).not.toHaveBeenCalled();
 		await client.publishScreenTrack();
-		await client.sendVideoChunk({ ...chunkAt(1), keyframe: true });
+		await client.sendVideoFrame([{ ...chunkAt(1), keyframe: true }]);
 		expect(wt.createUnidirectionalStream).toHaveBeenCalledTimes(1);
 	});
 
@@ -474,7 +674,7 @@ describe("MoqtScreenClient publish gate", () => {
 		const client = new MoqtScreenClient(chat, { onScreenChunk: vi.fn() });
 		await expect(client.publishScreenTrack()).rejects.toThrow();
 		expect(chat.publishNamespace).not.toHaveBeenCalled();
-		await client.sendVideoChunk({ ...chunkAt(0), keyframe: true });
+		await client.sendVideoFrame([{ ...chunkAt(0), keyframe: true }]);
 		expect(wt.createUnidirectionalStream).not.toHaveBeenCalled();
 	});
 });
@@ -636,16 +836,16 @@ describe("MoqtScreenClient Groups and discovery", () => {
 		});
 		await client.publishScreenTrack();
 
-		await client.sendVideoChunk({ ...chunkAt(0), keyframe: true });
-		await client.sendVideoChunk(chunkAt(1));
-		await client.sendVideoChunk({ ...chunkAt(2), keyframe: true });
+		await client.sendVideoFrame([{ ...chunkAt(0), keyframe: true }]);
+		await client.sendVideoFrame([chunkAt(1)]);
+		await client.sendVideoFrame([{ ...chunkAt(2), keyframe: true }]);
 
 		expect(wt.createUnidirectionalStream).toHaveBeenCalledTimes(2);
 		expect(wt.writer.close).toHaveBeenCalledTimes(1);
 		const groups = wt.writes
 			.filter((w) => w[0] === 0x70)
 			.map((w) => decodeSubgroupHeader(w).header.groupId);
-		expect(groups).toEqual([0n, 1n]);
+		expect(groups[1] - groups[0]).toBe(1n);
 	});
 
 	it("a keyframe's later chunks stay in the Group its first chunk opened", async () => {
@@ -655,13 +855,15 @@ describe("MoqtScreenClient Groups and discovery", () => {
 		});
 		await client.publishScreenTrack();
 
-		await client.sendVideoChunk({ ...chunkAt(0), keyframe: true, count: 2 });
-		await client.sendVideoChunk({
-			...chunkAt(0),
-			keyframe: true,
-			count: 2,
-			idx: 1,
-		});
+		await client.sendVideoFrame([{ ...chunkAt(0), keyframe: true, count: 2 }]);
+		await client.sendVideoFrame([
+			{
+				...chunkAt(0),
+				keyframe: true,
+				count: 2,
+				idx: 1,
+			},
+		]);
 
 		expect(wt.createUnidirectionalStream).toHaveBeenCalledTimes(1);
 	});
@@ -809,7 +1011,7 @@ describe("MoqtScreenClient with CAMERA_TRACK", () => {
 		const client = cameraClient(chat);
 
 		await client.publishScreenTrack();
-		await client.sendVideoChunk({ ...chunkAt(0), keyframe: true });
+		await client.sendVideoFrame([{ ...chunkAt(0), keyframe: true }]);
 
 		expect(client.variantsEnabled).toBe(false);
 		expect(
@@ -988,12 +1190,12 @@ describe("MoqtScreenClient across a transport switch", () => {
 			onScreenChunk: vi.fn(),
 		});
 		await client.publishScreenTrack();
-		await client.sendVideoChunk({ ...chunkAt(0), keyframe: true });
+		await client.sendVideoFrame([{ ...chunkAt(0), keyframe: true }]);
 		const wt2 = fakeWebTransport();
 		const chat2 = fakeChatClient(wt2);
 		client.rebind(chat2);
 		await client.publishScreenTrack();
-		await client.sendVideoChunk({ ...chunkAt(1), keyframe: true });
+		await client.sendVideoFrame([{ ...chunkAt(1), keyframe: true }]);
 		expect(wt1.writer.close).toHaveBeenCalledOnce();
 		expect(chat2.publishTrack).toHaveBeenCalledOnce();
 		expect(wt2.createUnidirectionalStream).toHaveBeenCalledOnce();

@@ -93,6 +93,7 @@ describe("screenReceivePipeline", () => {
 			codec: "vp8",
 			codedWidth: 1280,
 			codedHeight: 720,
+			optimizeForLatency: true,
 		});
 		expect(pipeline.stateFor(PEER)).toBe("Decoding");
 		expect(onFrame).toHaveBeenCalledWith(PEER, { decoded: true });
@@ -172,7 +173,72 @@ describe("screenReceivePipeline", () => {
 		expect(pipeline.stateFor(PEER)).toBe("Decoding");
 	});
 
-	it("re-configures the SAME decoder instance (no leak) when a new keyframe arrives while already Decoding", () => {
+	// A decoder with WebCodecs' state attribute.
+	function statefulDecoder() {
+		const configure = vi.fn();
+		const instances: { state: string; fail: () => void }[] = [];
+		const ctor = vi.fn(function (
+			this: unknown,
+			init: { error: (e: unknown) => void },
+		) {
+			const self = {
+				state: "unconfigured",
+				configure: (config: unknown) => {
+					configure(config);
+					self.state = "configured";
+				},
+				decode: vi.fn(),
+				fail: () => {
+					self.state = "closed";
+					init.error(new Error("bad vp8"));
+				},
+			};
+			instances.push(self);
+			return self;
+		});
+		const pipeline = createScreenReceivePipeline({
+			VideoDecoderCtor: ctor as never,
+			EncodedVideoChunkCtor: FakeEncodedVideoChunk,
+			onFrame: vi.fn(),
+		});
+		return { ctor, configure, instances, pipeline };
+	}
+
+	it("does not configure again on a keyframe of the same codec and size", () => {
+		const { configure, pipeline } = statefulDecoder();
+		pipeline.handleFrame(PEER, frame(true));
+		pipeline.handleFrame(PEER, frame(true));
+		expect(configure).toHaveBeenCalledTimes(1);
+		pipeline.handleFrame(PEER2, frame(true)); // another sender's decoder
+		expect(configure).toHaveBeenCalledTimes(2);
+	});
+
+	it.each([
+		["width", { width: 640 }],
+		["height", { height: 360 }],
+		["codec", { codec: "vp09.00.10.08" }],
+	])("configures again when the %s changes", (_what, change) => {
+		const { ctor, configure, pipeline } = statefulDecoder();
+		pipeline.handleFrame(PEER, frame(true));
+		pipeline.handleFrame(PEER, frame(true, change));
+		expect(configure).toHaveBeenCalledTimes(2);
+		expect(ctor).toHaveBeenCalledTimes(1);
+	});
+
+	it("configures again after an error, and after the decoder lost its configuration", () => {
+		const { ctor, configure, instances, pipeline } = statefulDecoder();
+		pipeline.handleFrame(PEER, frame(true));
+		instances[0].fail();
+		pipeline.handleFrame(PEER, frame(true));
+		expect(ctor).toHaveBeenCalledTimes(2);
+		expect(configure).toHaveBeenCalledTimes(2);
+		instances[1].state = "unconfigured"; // reset()
+		pipeline.handleFrame(PEER, frame(true));
+		expect(ctor).toHaveBeenCalledTimes(2);
+		expect(configure).toHaveBeenCalledTimes(3);
+	});
+
+	it("re-configures the SAME decoder instance (no leak) when a keyframe of a new size arrives while already Decoding", () => {
 		const decoder = fakeDecoder();
 		const pipeline = createScreenReceivePipeline({
 			VideoDecoderCtor: decoder.ctor as never,
@@ -181,10 +247,10 @@ describe("screenReceivePipeline", () => {
 		});
 
 		pipeline.handleFrame(PEER, frame(true));
-		pipeline.handleFrame(PEER, frame(true));
+		pipeline.handleFrame(PEER, frame(true, { width: 640, height: 360 }));
 
 		expect(pipeline.stateFor(PEER)).toBe("Decoding");
-		expect(decoder.configureCalls).toHaveLength(2); // configure() called each keyframe...
+		expect(decoder.configureCalls).toHaveLength(2); // configure() called for each size...
 		expect(decoder.ctor).toHaveBeenCalledTimes(1); // ...but the VideoDecoder instance is reused, not rebuilt
 	});
 

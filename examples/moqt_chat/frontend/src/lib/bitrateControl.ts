@@ -1,7 +1,7 @@
 // Sender bitrate adaptation for a video encoder (screenSharePipeline.ts):
 // classic AIMD, pure and driven by injected time. A rejected send (a write
-// that failed or hung past SCREEN_WRITE_TIMEOUT_MS; under a capped uplink
-// all measured ones were failures, not timeouts) means the uplink carries
+// that failed or ran past its timeout, moqtScreenClient.ts; under a capped
+// uplink all measured ones were failures, not timeouts) means the uplink carries
 // less than the encoder makes and the surplus waits in the browser's send
 // buffer (tasks/moqt-video-latency-plan.md, Task 2), so the target is cut
 // at once and raised back slowly once the rejections stop.

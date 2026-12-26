@@ -63,6 +63,7 @@ export type CameraSession = {
 		header: SubgroupHeader,
 		firstChunk: Uint8Array,
 		reader: ReadableStreamDefaultReader<Uint8Array>,
+		openedAt: number,
 	): void;
 	subscribe(id: string): Promise<void>;
 	/** A peer's camera went away: its tile and its subscription state. */
@@ -92,7 +93,7 @@ function startPipeline(
 	return startScreenSharePipeline({
 		getDisplayMedia: async () => ({ getVideoTracks: () => [] }),
 		VideoEncoderCtor: VideoEncoder as never,
-		sendVideoChunk: (chunk) => client().sendVideoChunk(chunk),
+		sendVideoFrame: (chunks) => client().sendVideoFrame(chunks),
 		contentHint: "motion",
 		track: "camera",
 		onEncodeError,
@@ -167,7 +168,7 @@ function createCameraSession(
 		makeProcessor,
 		(on) => {
 			published = on;
-			// Frames before the PUBLISH were dropped (sendVideoChunk).
+			// Frames before the PUBLISH were dropped (sendVideoFrame).
 			if (on) source.requestKeyframe();
 		},
 	);
@@ -176,8 +177,8 @@ function createCameraSession(
 			? { requestKeyframe: source.requestKeyframe, stop: source.leave }
 			: null;
 	return {
-		handleIncomingStream: (header, firstChunk, reader) =>
-			link.client.handleIncomingStream(header, firstChunk, reader),
+		handleIncomingStream: (header, firstChunk, reader, openedAt) =>
+			link.client.handleIncomingStream(header, firstChunk, reader, openedAt),
 		subscribe: (id) => link.client.subscribeToScreenTrack(id),
 		forget: (id) => {
 			link.receive.forget(id);

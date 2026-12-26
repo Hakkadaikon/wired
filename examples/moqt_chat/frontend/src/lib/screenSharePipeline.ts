@@ -2,27 +2,29 @@
 // micPipeline.ts's shape exactly: getDisplayMedia and VideoEncoder are both
 // injected so tests can supply fakes instead of real browser APIs, and
 // sendGate.ts (not a new gate) serializes sends against the one long-lived
-// stream moqtScreenClient.ts's sendVideoChunk writes to.
+// stream moqtScreenClient.ts's sendVideoFrame writes to. A frame's pieces go
+// out in one call, so the browser packs them into full packets.
 //
 // createSendGate's declared signature carries Uint8Array, but its body
 // (sendGate.ts) never touches the payload's type -- it only forwards
-// whatever `send` returns. sendVideoChunk takes a structured ScreenChunk
-// (not raw bytes, unlike sendVoiceFrame) plus its Group, so the gate is
-// instantiated over a { chunk, group } item via an `as` cast at this one
+// whatever `send` returns. sendVideoFrame takes a frame's ScreenChunks
+// (not raw bytes, unlike sendVoiceFrame) plus their Group, so the gate is
+// instantiated over a { chunks, group } item via an `as` cast at this one
 // call site (gateFor) rather than widening sendGate.ts's own type for every
 // other caller.
 //
-// Track switching (sendLoVideoChunk set): a second encoder makes the "lo"
+// Track switching (sendLoVideoFrame set): a second encoder makes the "lo"
 // variant (screenLoSize, SCREEN_LO_BITRATE) from the same frames. Each
 // variant has its own gate and send chain; one keyframe decision covers
 // both, and each keyframe decision draws one Group from allocateGroup, so
 // Group g of hi and lo start on the same captured frame. Every encode()
 // records its frame's Group; each output takes the Group of the frame it
 // came from (matched by timestamp, so a frame one encoder drops shifts
-// nothing). Without sendLoVideoChunk nothing of this runs: one encoder, and
-// sendVideoChunk gets no Group (the transport opens one per keyframe).
+// nothing). Without sendLoVideoFrame nothing of this runs: one encoder, and
+// sendVideoFrame gets no Group (the transport opens one per keyframe).
 
 import {
+	BITRATE_HOLD_MS,
 	type Bitrate,
 	bitrateCongested,
 	bitrateInit,
@@ -147,14 +149,18 @@ export type ScreenSharePipelineDeps = {
 		close: () => void;
 		encodeQueueSize?: number;
 	};
-	/** `group` is set only with sendLoVideoChunk (the variants' aligned
-	 * Group); without it the transport opens a Group per keyframe itself. */
-	sendVideoChunk: (chunk: ScreenChunk, group?: bigint) => void | Promise<void>;
+	/** Sends one frame's pieces together. `group` is set only with
+	 * sendLoVideoFrame (the variants' aligned Group); without it the
+	 * transport opens a Group per keyframe itself. */
+	sendVideoFrame: (
+		chunks: ScreenChunk[],
+		group?: bigint,
+	) => void | Promise<void>;
 	/** Present: also encode the low-quality variant from the same frames
 	 * (track switching). Each encoded frame of either variant then carries
 	 * the Group its encode() call was made in. */
-	sendLoVideoChunk?: (
-		chunk: ScreenChunk,
+	sendLoVideoFrame?: (
+		chunks: ScreenChunk[],
 		group: bigint,
 	) => void | Promise<void>;
 	/** The Group counter both variants share (MoqtScreenClient.allocateGroup):
@@ -227,17 +233,7 @@ function toScreenChunks(
 	}));
 }
 
-async function sendPieces(
-	pieces: ScreenChunk[],
-	gatedSend: (item: SendItem) => Promise<void>,
-	group: bigint | undefined,
-): Promise<void> {
-	for (const chunk of pieces) {
-		await gatedSend({ chunk, group });
-	}
-}
-
-type SendItem = { chunk: ScreenChunk; group?: bigint };
+type SendItem = { chunks: ScreenChunk[]; group?: bigint };
 
 type Encoder = InstanceType<ScreenSharePipelineDeps["VideoEncoderCtor"]>;
 
@@ -253,10 +249,12 @@ type Lane = {
 	width: number;
 	height: number;
 	seq: number;
-	// Serializes this lane's frames' piece sends (see output's doc below).
+	// Serializes this lane's frames (see onOutput's doc below).
 	sendChain: Promise<void>;
 	// Encoded frames of this lane not fully sent yet.
 	unsent: number;
+	// When the send now running started.
+	sendingSince?: number;
 	gatedSend: (item: SendItem) => Promise<void>;
 	// Every frame handed to encode(), in order, until its output arrives:
 	// its Group (variants only) and when it went in (the e2e send tap).
@@ -264,6 +262,11 @@ type Lane = {
 	// Variants only: the last Group a keyframe opened.
 	keyedGroup?: bigint;
 };
+
+// A send that has run past the hold window says the link is behind, though
+// nothing has failed yet.
+const sendLags = (lane: Lane, now: number) =>
+	lane.sendingSince !== undefined && now - lane.sendingSince >= BITRATE_HOLD_MS;
 
 // The in-flight frame an encoder output came from: the oldest one with its
 // timestamp (entries before it are frames the encoder dropped); none left,
@@ -287,11 +290,13 @@ function takeEntry(
 // `onFail`: a send rejected -- the transport reset its stream (write
 // timeout or error, moqtScreenClient.ts).
 function gateFor(
-	send: (chunk: ScreenChunk, group?: bigint) => void | Promise<void>,
+	send: (chunks: ScreenChunk[], group?: bigint) => void | Promise<void>,
 	onFail: () => void,
 ) {
 	const forward = (item: SendItem) =>
-		item.group === undefined ? send(item.chunk) : send(item.chunk, item.group);
+		item.group === undefined
+			? send(item.chunks)
+			: send(item.chunks, item.group);
 	return createSendGate(
 		forward as unknown as (bytes: Uint8Array) => void | Promise<void>,
 		onFail,
@@ -321,7 +326,7 @@ export async function startScreenSharePipeline(
 	let width = settings.width ?? DEFAULT_WIDTH;
 	let height = settings.height ?? DEFAULT_HEIGHT;
 
-	const variants = deps.sendLoVideoChunk !== undefined;
+	const variants = deps.sendLoVideoFrame !== undefined;
 	const trackName = deps.track ?? "screen";
 	let localGroup = 0n;
 	const allocateGroup = deps.allocateGroup ?? (() => localGroup++);
@@ -399,7 +404,8 @@ export async function startScreenSharePipeline(
 		pushFrame: (frame) => {
 			if (pipeline.stopped) return false;
 			const now = Date.now();
-			for (const lane of lanes) adapt(lane, bitrateTick(lane.rate, now));
+			for (const lane of lanes)
+				if (!sendLags(lane, now)) adapt(lane, bitrateTick(lane.rate, now));
 			const fed = activeLanes();
 			// Latest wins, for every variant at once: a frame one encoder cannot
 			// take is dropped for both, so they stay frame-aligned.
@@ -458,33 +464,35 @@ export async function startScreenSharePipeline(
 			seq: lane.seq & 0xffff, // the wire's u16 (putU16), so taps join after a wrap
 			t: entry.at,
 		});
-		const pieces = toScreenChunks(
+		const chunks = toScreenChunks(
 			lane.seq++,
 			isKey,
 			buffer,
 			lane.width,
 			lane.height,
 		);
-		// Sequential, awaited sends within a frame -- NOT fire-and-forget.
-		// sendGate's latest-wins coalescing (right for standalone voice
-		// frames) would drop pieces of the SAME frame if fired concurrently,
-		// and moqtScreenWire.ts's reassembler discards a frame missing any
-		// one chunk. Awaiting each call keeps the gate never "inFlight" when
-		// the next piece of this frame arrives, so none of them get
-		// coalesced away. Chained onto the lane's sendChain (not a detached
-		// IIFE) so this guarantee also holds ACROSS frames: output() itself can
-		// fire again before a prior frame's loop has finished (real encode() is
-		// async). .catch keeps one frame's rejection from wedging the chain.
+		// Chained, NOT fire-and-forget: output() can fire again before the
+		// prior frame's send has finished (real encode() is async), and
+		// sendGate's latest-wins coalescing (right for standalone voice frames)
+		// would then drop a frame later deltas build on. .catch keeps one
+		// frame's rejection from wedging the chain.
 		lane.unsent++;
 		lane.sendChain = lane.sendChain
-			.then(() => sendPieces(pieces, lane.gatedSend, group))
+			.then(() => {
+				if (pipeline.stopped) return; // the transport may carry a new share
+				lane.sendingSince = Date.now();
+				return lane.gatedSend({ chunks, group });
+			})
 			.catch(() => {})
-			.finally(() => lane.unsent--);
+			.finally(() => {
+				lane.sendingSince = undefined;
+				lane.unsent--;
+			});
 	};
 
 	const makeLane = (
 		variant: Lane["variant"],
-		send: (chunk: ScreenChunk, group?: bigint) => void | Promise<void>,
+		send: (chunks: ScreenChunk[], group?: bigint) => void | Promise<void>,
 		size: Lane["size"],
 		bitrate: Lane["bitrate"],
 		floor: number,
@@ -517,18 +525,18 @@ export async function startScreenSharePipeline(
 	lanes.push(
 		makeLane(
 			"hi",
-			deps.sendVideoChunk,
+			deps.sendVideoFrame,
 			(w, h) => ({ width: w, height: h }),
 			screenBitrate,
 			trackName === "camera" ? SMALL_MIN_BITRATE : SCREEN_MIN_BITRATE,
 		),
 	);
-	if (deps.sendLoVideoChunk) {
-		const sendLo = deps.sendLoVideoChunk;
+	if (deps.sendLoVideoFrame) {
+		const sendLo = deps.sendLoVideoFrame;
 		lanes.push(
 			makeLane(
 				"lo",
-				(chunk, group) => sendLo(chunk, group ?? 0n),
+				(chunks, group) => sendLo(chunks, group ?? 0n),
 				screenLoSize,
 				() => SCREEN_LO_BITRATE,
 				SMALL_MIN_BITRATE,

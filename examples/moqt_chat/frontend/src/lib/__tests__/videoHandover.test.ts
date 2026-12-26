@@ -173,11 +173,11 @@ describe("shareCapture", () => {
 describe("currentScreenSends", () => {
 	const fakeScreen = () =>
 		({
-			sendVideoChunk: vi.fn(async () => {}),
+			sendVideoFrame: vi.fn(async () => {}),
 			allocateGroup: vi.fn(() => 7n),
 			loPublished: true,
 		}) as unknown as MoqtScreenClient & {
-			sendVideoChunk: ReturnType<typeof vi.fn>;
+			sendVideoFrame: ReturnType<typeof vi.fn>;
 		};
 	const chunk = { seq: 0 } as ScreenChunk;
 
@@ -186,16 +186,16 @@ describe("currentScreenSends", () => {
 		const b = fakeScreen();
 		let current: MoqtScreenClient | null = a;
 		const deps = currentScreenSends(() => current, true);
-		deps.sendVideoChunk(chunk, 1n);
+		deps.sendVideoFrame([chunk], 1n);
 		current = null; // between sessions: dropped
-		expect(deps.sendVideoChunk(chunk)).toBeUndefined();
+		expect(deps.sendVideoFrame([chunk])).toBeUndefined();
 		expect(deps.allocateGroup?.()).toBe(0n);
 		expect(deps.loActive?.()).toBe(false);
 		current = b;
-		deps.sendLoVideoChunk?.(chunk, 2n);
-		expect(a.sendVideoChunk.mock.calls).toEqual([[chunk, { group: 1n }]]);
-		expect(b.sendVideoChunk.mock.calls).toEqual([
-			[chunk, { group: 2n, variant: "lo" }],
+		deps.sendLoVideoFrame?.([chunk], 2n);
+		expect(a.sendVideoFrame.mock.calls).toEqual([[[chunk], { group: 1n }]]);
+		expect(b.sendVideoFrame.mock.calls).toEqual([
+			[[chunk], { group: 2n, variant: "lo" }],
 		]);
 		expect(deps.allocateGroup?.()).toBe(7n);
 		expect(deps.loActive?.()).toBe(true);
@@ -203,7 +203,7 @@ describe("currentScreenSends", () => {
 
 	it("without variants: hi only, the transport's own Groups", () => {
 		const deps = currentScreenSends(() => fakeScreen(), false);
-		expect(deps.sendLoVideoChunk).toBeUndefined();
+		expect(deps.sendLoVideoFrame).toBeUndefined();
 		expect(deps.allocateGroup).toBeUndefined();
 		expect(deps.loActive).toBeUndefined();
 	});

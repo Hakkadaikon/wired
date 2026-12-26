@@ -5,15 +5,18 @@
 // participant behind a Group gate, the per-tile quality selection through
 // SWITCH_FROM, and the unchanged single-subscription path everywhere the
 // extension is off.
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CANDIDATE_PARTICIPANT_IDS, MoqtChatClient } from "../moqtClient";
 import {
+	CAMERA_TRACK,
 	isScreenTrackAlias,
 	MoqtScreenClient,
+	ownCameraTrackAlias,
 	ownScreenTrackAlias,
 	SCREEN_ALIAS_OFFSET,
 	SCREEN_LO_ALIAS_OFFSET,
 	SCREEN_SSTS_THRESHOLD_KBPS,
+	SCREEN_WRITE_TIMEOUT_MAX_MS,
 	type ScreenGroupGate,
 	type ScreenVariant,
 	screenGroupGateAccept,
@@ -41,7 +44,11 @@ import {
 	SCREEN_HI_MAX_BITRATE,
 	SCREEN_HI_MIN_BITRATE,
 	SCREEN_LO_BITRATE,
+	type ScreenSharePipeline,
+	startScreenSharePipeline,
 } from "../screenSharePipeline";
+import { SCREEN_STALL_MS } from "../stallDetector";
+import { currentScreenSends } from "../videoHandover";
 import {
 	FakeWebTransport,
 	hubSetupBody,
@@ -249,6 +256,249 @@ describe("screenGroupGateAccept", () => {
 	});
 });
 
+describe.each([
+	["screen", undefined, ownScreenTrackAlias("user1")],
+	["camera", CAMERA_TRACK, ownCameraTrackAlias("user1")],
+] as const)(
+	"MoqtScreenClient Group gate, single-variant %s",
+	(_n, kind, alias) => {
+		beforeEach(() => void vi.useFakeTimers());
+		afterEach(() => void vi.useRealTimers());
+
+		async function subscribed() {
+			const { chat } = minimalChat();
+			// no history to wait for
+			Object.assign(chat, {
+				trackSwitching: false,
+				subscribeTrack: vi.fn(async () => false),
+			});
+			const got: string[] = [];
+			const client = new MoqtScreenClient(
+				chat,
+				{ onScreenChunk: (_id, c) => got.push(`${c.seq}:${c.idx}`) },
+				kind,
+			);
+			await client.subscribeToScreenTrack("user1");
+			// One incoming Group stream; the returned push() feeds it more.
+			const open = (groupId: bigint, openedAt?: number) => {
+				const queue: Uint8Array[] = [];
+				let wake = () => {};
+				client.handleIncomingStream(
+					{ trackAlias: alias, groupId, flags: { properties: false } } as never,
+					new Uint8Array(0),
+					{
+						read: async () => {
+							while (queue.length === 0)
+								await new Promise<void>((resolve) => {
+									wake = resolve;
+								});
+							return { value: queue.shift(), done: false };
+						},
+						cancel: vi.fn(async () => {}),
+					} as never,
+					openedAt,
+				);
+				return async (
+					piece: Parameters<typeof encodeScreenObjectMessage>[0],
+				) => {
+					const body = encodeScreenObjectMessage(piece);
+					queue.push(
+						concatBytes([
+							encodeVarint(0n),
+							encodeVarint(BigInt(body.length)),
+							body,
+						]),
+					);
+					wake();
+					await vi.advanceTimersByTimeAsync(0);
+				};
+			};
+			return { client, got, open };
+		}
+		const delta = (seq: number) => chunk(seq, false);
+		const key = (seq: number, idx = 0) => ({
+			...chunk(seq, true),
+			idx,
+			count: 2,
+		});
+
+		it("drops the older Group's late chunks once a newer Group started", async () => {
+			const { got, open } = await subscribed();
+			const old = open(4n);
+			await old(key(0));
+			await old(key(0, 1));
+			await old(delta(1));
+			const next = open(5n);
+			await next(key(3));
+			await old(delta(2)); // the tail that was still in flight
+			await next(key(3, 1));
+			await next(delta(4));
+			expect(got).toEqual(["0:0", "0:1", "1:0", "3:0", "3:1", "4:0"]);
+		});
+
+		it("follows a publisher that restarts its Groups and frames without a new announcement, once the old ones went silent", async () => {
+			const { got, open } = await subscribed();
+			const oldRun = open(0n);
+			await oldRun(key(0));
+			await oldRun(key(0, 1));
+			await open(9n)(key(90));
+			got.length = 0;
+
+			await vi.advanceTimersByTimeAsync(SCREEN_STALL_MS - 1);
+			const early = open(0n);
+			await early(key(1)); // could still be a slow stream of the old run
+			expect(got).toEqual([]);
+			await vi.advanceTimersByTimeAsync(1);
+			const restarted = open(0n);
+			await restarted(key(0, 1)); // not a frame's start: no restart
+			expect(got).toEqual([]);
+			await restarted(key(0));
+			await restarted(key(0, 1));
+			await restarted(delta(1));
+			await open(1n)(key(2));
+			expect(got).toEqual(["0:0", "0:1", "1:0", "2:0"]);
+		});
+
+		it("follows a rejoined publisher at once, and its old session's stream cannot bind the new gate", async () => {
+			const { client, got, open } = await subscribed();
+			const old = open(50n);
+			await old(key(7));
+			await vi.advanceTimersByTimeAsync(1);
+			client.forgetParticipant("user1");
+			await client.subscribeToScreenTrack("user1");
+			await old(key(7, 1));
+			await open(0n)(key(0));
+			expect(got).toEqual(["7:0", "0:0"]);
+		});
+
+		it("ignores a stream opened before the peer left whose header was only whole after its rejoin", async () => {
+			const { client, got, open } = await subscribed();
+			const openedAt = performance.now();
+			await vi.advanceTimersByTimeAsync(1);
+			client.forgetParticipant("user1");
+			await client.subscribeToScreenTrack("user1");
+			await open(50n, openedAt)(key(7));
+			await open(0n)(key(0));
+			expect(got).toEqual(["0:0"]);
+		});
+
+		// The publishing side: every sent frame arrives at the viewer.
+		async function publisher(client: MoqtScreenClient) {
+			const { chat, streams } = minimalChat();
+			const sender = new MoqtScreenClient(
+				chat,
+				{ onScreenChunk: vi.fn() },
+				kind,
+			);
+			await sender.publishScreenTrack();
+			const groups: bigint[] = [];
+			const keyframe = async (seq: number) => {
+				await sender.sendVideoFrame([key(seq), key(seq, 1)]);
+				const wire = concatBytes(streams[streams.length - 1].written);
+				const { header, len } = decodeSubgroupHeader(wire);
+				groups.push(header.groupId);
+				client.handleIncomingStream(header, wire.slice(len), {
+					read: async () => ({ value: undefined, done: true }),
+					cancel: vi.fn(async () => {}),
+				} as never);
+			};
+			return { keyframe, groups };
+		}
+
+		it.each([1, 2, 10])(
+			"follows a second session of the same publisher at once (the first one at %i Groups)",
+			async (count) => {
+				const { client, got } = await subscribed();
+				const first = await publisher(client);
+				for (let i = 0; i < count; i++) await first.keyframe(i * 20);
+				got.length = 0;
+				await vi.advanceTimersByTimeAsync(500); // well inside the 3 s
+				const second = await publisher(client);
+				for (let i = 0; i < 3; i++) await second.keyframe(i * 20);
+				expect(got).toEqual(["0:0", "0:1", "20:0", "20:1", "40:0", "40:1"]);
+				expect(second.groups[0]).toBeGreaterThan(first.groups[count - 1]);
+				expect(second.groups[2] - second.groups[0]).toBe(2n);
+			},
+		);
+
+		it("plays a restarted count's Groups again when it reaches the old bound", async () => {
+			const { got, open } = await subscribed();
+			await open(0n)(key(0));
+			await open(1n)(key(20));
+			await vi.advanceTimersByTimeAsync(SCREEN_STALL_MS);
+			got.length = 0;
+			await open(0n)(key(0));
+			const again = open(1n);
+			await again(key(20));
+			await again(key(20, 1));
+			expect(got).toEqual(["0:0", "20:0", "20:1"]);
+		});
+	},
+);
+
+describe("a publisher's second session, two variants", () => {
+	beforeEach(() => void vi.useFakeTimers());
+	afterEach(() => void vi.useRealTimers());
+
+	async function room() {
+		const { chat } = minimalChat();
+		Object.assign(chat, {
+			sstsAlgorithm: 0xff01n,
+			subscribeTrack: vi.fn(async () => false),
+		});
+		const got: string[] = [];
+		const viewer = new MoqtScreenClient(chat, {
+			onScreenChunk: (_p, c, v) => got.push(`${c.seq}:${v}`),
+		});
+		await viewer.subscribeToScreenTrack("user1");
+		// A session of user1; send() delivers one keyframe of both variants.
+		const publish = async () => {
+			const { chat: own, streams } = minimalChat();
+			const sender = new MoqtScreenClient(own, { onScreenChunk: vi.fn() });
+			await sender.publishScreenTrack();
+			return async (seq: number, order: ScreenVariant[] = ["hi", "lo"]) => {
+				const group = sender.allocateGroup();
+				for (const variant of order) {
+					await sender.sendVideoFrame([chunk(seq, true)], { group, variant });
+					const wire = concatBytes(streams[streams.length - 1].written);
+					const { header, len } = decodeSubgroupHeader(wire);
+					expect(header.groupId).toBe(group);
+					viewer.handleIncomingStream(header, wire.slice(len), {
+						read: async () => ({ value: undefined, done: true }),
+						cancel: vi.fn(async () => {}),
+					} as never);
+				}
+			};
+		};
+		return { got, publish };
+	}
+
+	it("is followed at once, one variant per Group", async () => {
+		const { got, publish } = await room();
+		const first = await publish();
+		await first(0);
+		await first(20);
+		await vi.advanceTimersByTimeAsync(500);
+		const second = await publish();
+		await second(0, ["lo", "hi"]);
+		await second(20);
+		expect(got).toEqual(["0:hi", "20:hi", "0:lo", "20:hi"]);
+	});
+
+	it("with its clock behind is followed after the stall time, one variant per Group", async () => {
+		const { got, publish } = await room();
+		await (await publish())(0);
+		vi.setSystemTime(Date.now() - 60_000);
+		const second = await publish();
+		await second(0);
+		expect(got).toEqual(["0:hi"]);
+		await vi.advanceTimersByTimeAsync(SCREEN_STALL_MS);
+		await second(20, ["lo", "hi"]);
+		await second(40);
+		expect(got).toEqual(["0:hi", "20:lo", "40:hi"]);
+	});
+});
+
 describe("MoqtScreenClient variants: publishing", () => {
 	afterEach(() => {
 		vi.unstubAllGlobals();
@@ -291,18 +541,18 @@ describe("MoqtScreenClient variants: publishing", () => {
 		]);
 	});
 
-	it("sendVideoChunk with explicit Groups: one stream per (variant, Group), headers aligned, old one FINed", async () => {
+	it("sendVideoFrame with explicit Groups: one stream per (variant, Group), headers aligned, old one FINed", async () => {
 		const { fake, screen } = await session({ hubAlgs: [0xff01n] });
 		await screen.publishScreenTrack();
 		await flush();
 		const before = fake.uniStreams.length;
 		const g = screen.allocateGroup();
-		await screen.sendVideoChunk(chunk(0, true), { group: g, variant: "hi" });
-		await screen.sendVideoChunk(chunk(0, true), { group: g, variant: "lo" });
-		await screen.sendVideoChunk(chunk(1, false), { group: g, variant: "hi" });
+		await screen.sendVideoFrame([chunk(0, true)], { group: g, variant: "hi" });
+		await screen.sendVideoFrame([chunk(0, true)], { group: g, variant: "lo" });
+		await screen.sendVideoFrame([chunk(1, false)], { group: g, variant: "hi" });
 		const g2 = screen.allocateGroup();
-		await screen.sendVideoChunk(chunk(2, true), { group: g2, variant: "lo" });
-		await screen.sendVideoChunk(chunk(2, true), { group: g2, variant: "hi" });
+		await screen.sendVideoFrame([chunk(2, true)], { group: g2, variant: "lo" });
+		await screen.sendVideoFrame([chunk(2, true)], { group: g2, variant: "hi" });
 
 		const streams = fake.uniStreams.slice(before);
 		const heads = streams.map((s) => {
@@ -325,7 +575,7 @@ describe("MoqtScreenClient variants: publishing", () => {
 		await screen.publishScreenTrack();
 		await flush();
 		const before = fake.uniStreams.length;
-		await screen.sendVideoChunk(chunk(0, true), { group: 0n, variant: "lo" });
+		await screen.sendVideoFrame([chunk(0, true)], { group: 0n, variant: "lo" });
 		expect(fake.uniStreams.length).toBe(before);
 	});
 });
@@ -609,7 +859,7 @@ function minimalChat(opts: { loPublishOk?: boolean } = {}) {
 		closed: boolean;
 		aborted: boolean;
 	}[] = [];
-	const state = { hang: false };
+	const state: { hang: boolean; hangStream?: number } = { hang: false };
 	const wt = {
 		createUnidirectionalStream: vi.fn(async () => {
 			const rec = {
@@ -617,11 +867,12 @@ function minimalChat(opts: { loPublishOk?: boolean } = {}) {
 				closed: false,
 				aborted: false,
 			};
-			streams.push(rec);
+			const index = streams.push(rec) - 1;
 			return {
 				getWriter: () => ({
 					write: (c: Uint8Array) => {
-						if (state.hang) return new Promise<void>(() => {});
+						if (state.hang || state.hangStream === index)
+							return new Promise<void>(() => {});
 						rec.written.push(c);
 						return Promise.resolve();
 					},
@@ -661,10 +912,10 @@ describe("review round 1: send side", () => {
 			onStreamReset,
 		});
 		await screen.publishScreenTrack();
-		await screen.sendVideoChunk(chunk(0, true), { group: 5n, variant: "hi" });
+		await screen.sendVideoFrame([chunk(0, true)], { group: 5n, variant: "hi" });
 		state.hang = true;
 		const failed = screen
-			.sendVideoChunk(chunk(1, false), { group: 5n, variant: "hi" })
+			.sendVideoFrame([chunk(1, false)], { group: 5n, variant: "hi" })
 			.then(
 				() => false,
 				() => true,
@@ -674,13 +925,81 @@ describe("review round 1: send side", () => {
 		expect(onStreamReset).toHaveBeenCalledTimes(1);
 		state.hang = false;
 
-		await screen.sendVideoChunk(chunk(2, false), { group: 5n, variant: "hi" }); // still Group 5: dropped
+		await screen.sendVideoFrame([chunk(2, false)], {
+			group: 5n,
+			variant: "hi",
+		}); // still Group 5: dropped
 		expect(streams).toHaveLength(1);
-		await screen.sendVideoChunk(chunk(3, true), { group: 6n, variant: "hi" });
+		await screen.sendVideoFrame([chunk(3, true)], { group: 6n, variant: "hi" });
 		expect(streams).toHaveLength(2);
 		expect(
 			decodeSubgroupHeader(concatBytes(streams[1].written)).header.groupId,
 		).toBe(6n);
+	});
+
+	it("a hung hi keyframe stops lo no longer than the write cap", async () => {
+		vi.useFakeTimers();
+		const { chat, streams, state } = minimalChat();
+		let share: ScreenSharePipeline | undefined;
+		const screen = new MoqtScreenClient(chat, {
+			onScreenChunk: vi.fn(),
+			onStreamReset: () => share?.requestKeyframe(),
+		});
+		await screen.publishScreenTrack();
+		// Encodes at once: 100 KB keyframes, 1 KB deltas.
+		const VideoEncoderCtor = vi.fn(function (
+			this: unknown,
+			init: { output: (c: unknown, m: unknown) => void },
+		) {
+			return {
+				configure: () => {},
+				close: () => {},
+				encode: (_f: unknown, { keyFrame }: { keyFrame: boolean }) =>
+					init.output(
+						{
+							byteLength: keyFrame ? 100_000 : 1000,
+							type: keyFrame ? "key" : "delta",
+							copyTo: () => {},
+						},
+						{},
+					),
+			};
+		});
+		share = await startScreenSharePipeline({
+			getDisplayMedia: async () => ({ getVideoTracks: () => [] }),
+			VideoEncoderCtor: VideoEncoderCtor as never,
+			...currentScreenSends(() => screen, true),
+		});
+		state.hangStream = 0; // hi's first Group
+		const loAt: number[] = [];
+		const start = Date.now();
+		let seen = 0;
+		for (let t = 0; t < SCREEN_STALL_MS; t += 100) {
+			share.pushFrame({});
+			await vi.advanceTimersByTimeAsync(0);
+			const lo = streams
+				.filter(
+					(s) =>
+						s.written.length > 0 &&
+						decodeSubgroupHeader(s.written[0]).header.trackAlias === 14n,
+				)
+				.reduce((n, s) => n + s.written.length, 0);
+			if (lo > seen) loAt.push(Date.now() - start);
+			seen = lo;
+			await vi.advanceTimersByTimeAsync(100);
+		}
+		const gaps = loAt.slice(1).map((t, i) => t - loAt[i]);
+		expect(Math.max(...gaps)).toBeLessThanOrEqual(
+			SCREEN_WRITE_TIMEOUT_MAX_MS + 100,
+		);
+		expect(loAt.at(-1)).toBeGreaterThanOrEqual(SCREEN_WRITE_TIMEOUT_MAX_MS);
+		expect(streams[0].aborted).toBe(true);
+		// hi is back too, on a new Group both variants opened together.
+		const heads = streams
+			.slice(-2)
+			.map((s) => decodeSubgroupHeader(s.written[0]).header);
+		expect(heads.map((h) => h.trackAlias)).toEqual([10n, 14n]);
+		expect(heads[0].groupId).toBe(heads[1].groupId);
 	});
 
 	it("S3: loPublished reports whether the lo PUBLISH was accepted", async () => {

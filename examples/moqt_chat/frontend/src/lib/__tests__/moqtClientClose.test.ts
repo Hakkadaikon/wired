@@ -1,10 +1,16 @@
 // draft-ietf-moq-transport-23 12.2: a protocol violation the client reads
 // (a control message Length over 65535, a malformed fetch item) closes the
 // WebTransport session with the 16.12.1 code it names; running out of bytes
-// only waits for more. Also the 3.7 refusal of a hub PUBLISH.
+// only waits for more, a stream header included. Also the 3.7 refusal of a hub PUBLISH.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { MoqtChatClient, ownTrackAlias } from "../moqtClient";
 import {
+	buildChatObjectMessage,
+	type MoqtChatCallbacks,
+	MoqtChatClient,
+	ownTrackAlias,
+} from "../moqtClient";
+import {
+	bytesToUtf8,
 	concatBytes,
 	decodeRequestError,
 	decodeSubscribe,
@@ -311,5 +317,137 @@ describe("MoqtChatClient protocol violations (draft-23 12.2)", () => {
 
 		expect(decodeRequestError(mandatory.answer.body).errorCode).toBe(0x33n);
 		expect(decodeRequestError(plain.answer.body).errorCode).toBe(0x3n);
+	});
+});
+
+describe("an incoming uni stream's header split across reads", () => {
+	afterEach(() => {
+		vi.useRealTimers();
+		vi.unstubAllGlobals();
+	});
+
+	async function listening(callbacks: Partial<MoqtChatCallbacks> = {}) {
+		vi.useFakeTimers();
+		const fake = new FakeWebTransport();
+		stubWebTransport(() => fake);
+		const client = new MoqtChatClient("user1", "room1", {
+			onStatusChange: () => {},
+			onMessage: () => {},
+			...callbacks,
+		});
+		const connected = client.connect("https://hub.example/", []);
+		fake.resolveReady();
+		await connected;
+		// Hands over a stream delivering `reads`, then its FIN.
+		const receive = async (...reads: Uint8Array[]) => {
+			const reader = {
+				read: vi.fn(async () => {
+					const value = reads.shift();
+					return { value, done: value === undefined };
+				}),
+				cancel: vi.fn(async () => {}),
+				releaseLock: vi.fn(),
+			};
+			fake.incomingUnidirectionalStreams.pushStream({
+				getReader: () => reader,
+			} as never);
+			await vi.advanceTimersByTimeAsync(0);
+			return reader;
+		};
+		return { fake, receive };
+	}
+
+	// Alias 10 (user1's screen range), Group 300 (2 bytes), then "tail".
+	// 0x70: default priority; 0x54: explicit Subgroup ID and priority.
+	it.each([
+		["70", "700a812c"],
+		["54", "540a812c0380"],
+	])(
+		"type 0x%s: routed with the same header and bytes at every split",
+		async (_type, hex) => {
+			const seen: [bigint, bigint, string][] = [];
+			const { receive } = await listening({
+				onUnknownUniStream: (h, tail) =>
+					seen.push([h.trackAlias, h.groupId, bytesToUtf8(tail)]),
+			});
+			const head = hexToBytes(hex);
+			const wire = concatBytes([head, utf8ToBytes("tail")]);
+			for (let cut = 0; cut < head.length; cut++)
+				await receive(wire.slice(0, cut), wire.slice(cut));
+			expect(seen).toHaveLength(head.length);
+			// A split leaves the bytes after the header whole.
+			for (const s of seen) expect(s).toEqual([10n, 300n, "tail"]);
+			seen.length = 0;
+			await receive(...Array.from(head, (b) => Uint8Array.of(b)));
+			expect(seen).toEqual([[10n, 300n, ""]]);
+		},
+	);
+
+	it("a chat stream is delivered whatever the split", async () => {
+		const texts: string[] = [];
+		const { receive } = await listening({
+			onMessage: (_from, text) => texts.push(text),
+		});
+		const wire = buildChatObjectMessage({
+			trackAlias: 1n,
+			groupId: 300n,
+			text: "hi",
+		});
+		for (let cut = 0; cut <= wire.length; cut++)
+			await receive(wire.slice(0, cut), wire.slice(cut));
+		expect(texts).toEqual(Array(wire.length + 1).fill("hi"));
+	});
+
+	it("a header that is malformed, not short, cancels the reader; a FIN inside one just ends", async () => {
+		const onUnknownUniStream = vi.fn();
+		const { receive } = await listening({ onUnknownUniStream });
+		// 0x76: the reserved SUBGROUP_ID_MODE 3.
+		const bad = await receive(hexToBytes("760a"), hexToBytes("812c"));
+		expect(bad.cancel).toHaveBeenCalledTimes(1);
+		expect(bad.read).toHaveBeenCalledTimes(1);
+		const short = await receive(hexToBytes("700a"));
+		expect(short.cancel).not.toHaveBeenCalled();
+		expect(short.releaseLock).toHaveBeenCalledTimes(1);
+		expect(onUnknownUniStream).not.toHaveBeenCalled();
+	});
+
+	it("a stream reset in the middle of its header is dropped, and the next one is read", async () => {
+		const onUnknownUniStream = vi.fn();
+		const { fake, receive } = await listening({ onUnknownUniStream });
+		const reads = [hexToBytes("700a")];
+		fake.incomingUnidirectionalStreams.pushStream({
+			getReader: () => ({
+				read: async () => {
+					const value = reads.shift();
+					if (!value) throw new Error("RESET_STREAM");
+					return { value, done: false };
+				},
+				cancel: vi.fn(async () => {}),
+				releaseLock: vi.fn(),
+			}),
+		} as never);
+		await flush();
+		expect(onUnknownUniStream).not.toHaveBeenCalled();
+		await receive(hexToBytes("700a812c"));
+		expect(onUnknownUniStream).toHaveBeenCalledTimes(1);
+	});
+
+	it("tells when the stream opened, not when its header was whole", async () => {
+		const onUnknownUniStream = vi.fn();
+		const { fake } = await listening({ onUnknownUniStream });
+		const openedAt = performance.now();
+		const reads = [hexToBytes("700a"), hexToBytes("812c")];
+		fake.incomingUnidirectionalStreams.pushStream({
+			getReader: () => ({
+				read: async () => {
+					await new Promise((resolve) => setTimeout(resolve, 50));
+					return { value: reads.shift(), done: false };
+				},
+				cancel: vi.fn(async () => {}),
+				releaseLock: vi.fn(),
+			}),
+		} as never);
+		await vi.advanceTimersByTimeAsync(100);
+		expect(onUnknownUniStream.mock.calls.map((c) => c[3])).toEqual([openedAt]);
 	});
 });

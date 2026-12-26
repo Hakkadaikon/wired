@@ -11,6 +11,7 @@ type Sink = {
 		header: SubgroupHeader,
 		firstChunk: Uint8Array,
 		reader: ReadableStreamDefaultReader<Uint8Array>,
+		openedAt: number,
 	): void;
 } | null;
 
@@ -18,6 +19,7 @@ export function routeUniStream(
 	header: SubgroupHeader,
 	firstChunk: Uint8Array,
 	reader: ReadableStreamDefaultReader<Uint8Array>,
+	openedAt: number,
 	to: { camera: Sink; screen: Sink; voice: Sink },
 ): void {
 	const a = header.trackAlias;
@@ -28,5 +30,5 @@ export function routeUniStream(
 			: to.voice;
 	// No receiver yet (session still starting): close the stream, don't leak it.
 	if (!sink) return void reader.cancel().catch(() => {});
-	sink.handleIncomingStream(header, firstChunk, reader);
+	sink.handleIncomingStream(header, firstChunk, reader, openedAt);
 }

@@ -29,6 +29,8 @@ export type ScreenFrameInput = {
 export type SenderState = "WaitKey" | "Decoding";
 
 type Decoder = {
+	/** VideoDecoder.state. */
+	state?: string;
 	configure: (config: unknown) => void;
 	decode: (chunk: unknown) => void;
 	close?: () => void;
@@ -61,6 +63,8 @@ export function createScreenReceivePipeline(
 	deps: ScreenReceivePipelineDeps,
 ): ScreenReceivePipeline {
 	const decoders = new Map<string, Decoder>();
+	// What each sender's decoder was last configured to.
+	const configured = new Map<string, string>();
 	const states = new Map<string, SenderState>();
 
 	const dropDecoder = (senderKey: string) => {
@@ -69,10 +73,10 @@ export function createScreenReceivePipeline(
 	};
 
 	// One VideoDecoder per sender, reused across keyframes -- mirrors
-	// voiceReceivePipeline.ts's decoderFor. A keyframe still calls
-	// configure() again (VP8 dimensions can change between shares), but
-	// that reconfigures the existing decoder instead of leaking it: the
-	// previous instance was never closed before being replaced.
+	// voiceReceivePipeline.ts's decoderFor. A keyframe of a new codec or size
+	// (VP8 dimensions can change between shares) reconfigures the existing
+	// decoder; one like the last leaves a configured decoder alone, since
+	// configure() makes it start over.
 	const configure = (senderKey: string, frame: ScreenFrameInput): Decoder => {
 		let decoder = decoders.get(senderKey);
 		if (!decoder) {
@@ -85,11 +89,20 @@ export function createScreenReceivePipeline(
 			});
 			decoders.set(senderKey, decoder);
 		}
-		decoder.configure({
-			codec: frame.codec,
-			codedWidth: frame.width,
-			codedHeight: frame.height,
-		});
+		const wanted = `${frame.codec} ${frame.width}x${frame.height}`;
+		if (
+			decoder.state !== "configured" ||
+			configured.get(senderKey) !== wanted
+		) {
+			decoder.configure({
+				codec: frame.codec,
+				codedWidth: frame.width,
+				codedHeight: frame.height,
+				// Give each frame out at once: there is no playout buffer to fill.
+				optimizeForLatency: true,
+			});
+			configured.set(senderKey, wanted);
+		}
 		states.set(senderKey, "Decoding");
 		return decoder;
 	};

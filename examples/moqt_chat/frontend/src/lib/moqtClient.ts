@@ -450,11 +450,13 @@ export interface MoqtChatCallbacks {
 	// the caller's own incremental reader before anything further pulled
 	// from `reader`, or that Object's bytes are silently lost. reader lets
 	// the caller keep consuming the same stream from exactly where this
-	// class stopped -- no bytes are skipped or duplicated.
+	// class stopped -- no bytes are skipped or duplicated. openedAt is when
+	// the stream arrived (performance.now()), before its header was read.
 	onUnknownUniStream?(
 		header: SubgroupHeader,
 		firstChunkTail: Uint8Array,
 		reader: ReadableStreamDefaultReader<Uint8Array>,
+		openedAt: number,
 	): void;
 	// The datagram counterpart to onUnknownUniStream: fires for an incoming
 	// OBJECT_DATAGRAM whose Track Alias is outside the chat range (only the
@@ -623,6 +625,40 @@ async function readFetchHeader(
 		const { value, done } = await reader.read();
 		if (done) return undefined;
 		buffered = concatBytes([buffered, value]);
+	}
+}
+
+/** Reads until the stream's type and, on a subgroup stream, its whole
+ * SUBGROUP_HEADER decode: a header may be split over any number of reads.
+ * undefined when the stream ends first or is malformed (cancelled). */
+async function readUniStreamHead(
+	reader: ReadableStreamDefaultReader<Uint8Array>,
+): Promise<
+	| {
+			type: bigint;
+			first: Uint8Array;
+			subgroup?: ReturnType<typeof decodeSubgroupHeader>;
+	  }
+	| undefined
+> {
+	let first: Uint8Array = new Uint8Array(0);
+	for (;;) {
+		const { value, done } = await reader.read();
+		if (done) {
+			reader.releaseLock();
+			return undefined;
+		}
+		first = concatBytes([first, value]);
+		try {
+			const type = decodeVarint(first).value;
+			if (type === STREAM_TYPE_FETCH_HEADER || type === MSG_TYPE_SETUP)
+				return { type, first };
+			return { type, first, subgroup: decodeSubgroupHeader(first) };
+		} catch (err) {
+			if (err instanceof MoqtTruncatedError) continue;
+			void reader.cancel().catch(() => {});
+			return undefined;
+		}
 	}
 }
 
@@ -1192,7 +1228,7 @@ export class MoqtChatClient {
 		// One SUBGROUP_HEADER, then every chunk as its own Object: Object ID
 		// Delta 0 on each (FIRST_OBJECT makes the first one absolute, the
 		// decoder's prevId + delta + 1 rule increments the rest, exactly as
-		// moqtScreenClient.ts's sendVideoChunk does) + Length + body --
+		// moqtScreenClient.ts's sendVideoFrame does) + Length + body --
 		// encodeAttachmentChunkMessage only encodes the payload bytes.
 		const objects = chunks.map((chunk) => {
 			const body = encodeAttachmentChunkMessage(chunk);
@@ -1772,46 +1808,34 @@ export class MoqtChatClient {
 		}
 	}
 
-	// Reads only enough of the stream to decode its SUBGROUP_HEADER (assumed
-	// to arrive whole in the first chunk -- it is a handful of bytes, always
-	// written in one call by both buildChatObjectMessage and
-	// buildVoiceSubgroupHeader), then routes by Track Alias: a chat alias
+	// Reads only enough of the stream to decode its SUBGROUP_HEADER
+	// (readUniStreamHead), then routes by Track Alias: a chat alias
 	// (0..N-1, this room's candidate-list range) is read to completion and
 	// its chat Objects parsed; anything else (the audio track's separate
 	// alias range, moqtVoiceClient.ts's ownAudioTrackAlias, or the screen
 	// track's alias range, moqtScreenClient.ts) is handed to onUnknownUniStream
 	// instead of read to EOF here.
 	async #readOneUniStream(stream: ReadableStream<Uint8Array>): Promise<void> {
+		const openedAt = performance.now();
 		const reader = stream.getReader();
-		const { value: first, done } = await reader.read();
-		if (done || !first || first.length === 0) {
-			reader.releaseLock();
-			return;
-		}
-		const streamType = decodeVarint(first).value;
-		if (streamType === STREAM_TYPE_FETCH_HEADER) {
+		const head = await readUniStreamHead(reader);
+		if (!head) return;
+		const { type, first, subgroup } = head;
+		if (type === STREAM_TYPE_FETCH_HEADER) {
 			await this.#readFetchStream(first, reader);
 			return;
 		}
-		if (streamType === MSG_TYPE_SETUP) {
+		if (!subgroup) {
 			await this.#readServerControl(first, reader);
 			return;
 		}
-		let header: SubgroupHeader;
-		let headerLen: number;
-		try {
-			const decoded = decodeSubgroupHeader(first);
-			header = decoded.header;
-			headerLen = decoded.len;
-		} catch {
-			reader.releaseLock();
-			return;
-		}
+		const { header, len } = subgroup;
 		if (!chatRouteOf(header.trackAlias)) {
 			this.#callbacks.onUnknownUniStream?.(
 				header,
-				first.slice(headerLen),
+				first.slice(len),
 				reader,
+				openedAt,
 			);
 			return;
 		}

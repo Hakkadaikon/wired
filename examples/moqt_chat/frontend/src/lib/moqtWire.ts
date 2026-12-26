@@ -1225,7 +1225,7 @@ export function decodeSubgroupHeader(
 	let publisherPriority: number | undefined;
 	if (!flags.defaultPriority) {
 		if (pos >= bytes.length)
-			fail("truncated SUBGROUP_HEADER: missing Publisher Priority");
+			truncated("SUBGROUP_HEADER: missing Publisher Priority");
 		publisherPriority = bytes[pos];
 		pos += 1;
 	}

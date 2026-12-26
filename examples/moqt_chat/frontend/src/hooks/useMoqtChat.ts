@@ -682,7 +682,7 @@ export function settleScreenTileQuality(
 // transient user activation (a real-browser constraint the e2e harness's
 // faked getDisplayMedia cannot exercise, per its own doc comment), so
 // startCapture must be the first thing awaited after a click -- publish
-// only needs to complete before the first sendVideoChunk, which happens
+// only needs to complete before the first sendVideoFrame, which happens
 // later once frames start flowing. If startCapture rejects (permission
 // denied, user cancelled the picker), publish is never called -- no track
 // gets PUBLISHed for a share that never started.
@@ -1880,8 +1880,8 @@ export function useMoqtChat() {
 			// (switchSession) gets the same, with its own status report.
 			const callbacks: MoqtChatCallbacks = {
 				...moqtChatCallbacks(store, () => clientRef.current ?? client),
-				onUnknownUniStream: (header, firstChunkTail, reader) =>
-					routeUniStream(header, firstChunkTail, reader, {
+				onUnknownUniStream: (header, firstChunkTail, reader, openedAt) =>
+					routeUniStream(header, firstChunkTail, reader, openedAt, {
 						camera: cameraRef.current,
 						screen: screenRef.current,
 						voice: voiceRef.current,
@@ -2147,7 +2147,7 @@ export function useMoqtChat() {
 		clearOwnScreenStall(screenStallRef.current, store);
 		// Also FIN the long-lived send stream (MoqtScreenClient.close(), same
 		// shape as teardownSession's voice.close()): without this, a later
-		// startScreenShare() reuses the OLD stream's writer (sendVideoChunk's
+		// startScreenShare() reuses the OLD stream's writer (sendVideoFrame's
 		// #write only opens a new one when #writer is unset) and never sends a
 		// fresh SUBGROUP_HEADER. The hub clears its relay entry on every
 		// re-PUBLISH, so those un-headered bytes classify as neither a
