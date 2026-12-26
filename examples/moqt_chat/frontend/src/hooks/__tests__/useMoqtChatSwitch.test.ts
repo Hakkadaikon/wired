@@ -513,9 +513,7 @@ describe("switchSession with a key", () => {
 			ctx.client.current = next as unknown as MoqtChatClient;
 			throw new Error("Received STOP_SENDING.");
 		});
-		const send = chatSender(ctx.client, useMoqtChatStore.getState(), {
-			current: "user1",
-		});
+		const send = chatSender(ctx.client, { current: "user1" });
 		await send("via hook", []);
 		expect(next.sendMessage).toHaveBeenCalledOnce();
 		expect(ownMsg("via hook")?.failed).toBeFalsy();

@@ -289,9 +289,15 @@ export const useMoqtChatStore = create<MoqtChatState>((set, get) => ({
 		set((s) => ({ peerVolumes: { ...s.peerVolumes, [id]: v } })),
 	setVoiceQuality: (id, level) =>
 		set((s) => ({ voiceQuality: { ...s.voiceQuality, [id]: level } })),
+	// Both polled every 100 ms: an unchanged flag keeps the state object.
 	setSpeaking: (id, speaking) =>
-		set((s) => ({ speaking: { ...s.speaking, [id]: speaking } })),
-	setLocalSpeaking: (localSpeaking) => set({ localSpeaking }),
+		set((s) =>
+			s.speaking[id] === speaking
+				? s
+				: { speaking: { ...s.speaking, [id]: speaking } },
+		),
+	setLocalSpeaking: (localSpeaking) =>
+		set((s) => (s.localSpeaking === localSpeaking ? s : { localSpeaking })),
 	setNoiseSuppressionEnabled: (noiseSuppressionEnabled) =>
 		set({ noiseSuppressionEnabled }),
 	setNostrPubkey: (nostrPubkey) => set({ nostrPubkey }),

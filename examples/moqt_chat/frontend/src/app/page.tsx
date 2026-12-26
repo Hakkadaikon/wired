@@ -1,6 +1,7 @@
 "use client";
 
 import {
+	memo,
 	useCallback,
 	useEffect,
 	useId,
@@ -898,14 +899,23 @@ function NostrFoot({ m }: { m: ChatMessage }) {
 	);
 }
 
-function Message({ m, onRetry }: { m: ChatMessage; onRetry: Retry }) {
+// A fixed English 24 h clock, not the browser's locale (D-29). One for all
+// rows: building a formatter costs far more than using it.
+const clock = new Intl.DateTimeFormat("en", {
+	hour: "2-digit",
+	minute: "2-digit",
+	hourCycle: "h23",
+});
+
+// memo: a new message must not render every row before it again.
+const Message = memo(function Message({
+	m,
+	onRetry,
+}: {
+	m: ChatMessage;
+	onRetry: Retry;
+}) {
 	const deleted = useNostrPost(m)?.deleted;
-	// A fixed English 24 h clock, not the browser's locale (D-29).
-	const time = new Date(m.at).toLocaleTimeString("en", {
-		hour: "2-digit",
-		minute: "2-digit",
-		hourCycle: "h23",
-	});
 	// The Blob URLs are created once (attachBlobUrls in useMoqtChat.ts) and
 	// belong to this message instance for its whole lifetime, so revoke them
 	// on unmount only -- capture the values the effect closed over, not a
@@ -931,7 +941,7 @@ function Message({ m, onRetry }: { m: ChatMessage; onRetry: Retry }) {
 			<span className={m.own ? "message__sender you" : "message__sender"}>
 				<Sender m={m} />
 			</span>
-			<span className="message__time caption">{time}</span>
+			<span className="message__time caption">{clock.format(m.at)}</span>
 			{m.text && !deleted && <span className="message__text">{m.text}</span>}
 			<NostrFoot m={m} />
 			{m.attachments && m.attachments.length > 0 && (
@@ -950,7 +960,7 @@ function Message({ m, onRetry }: { m: ChatMessage; onRetry: Retry }) {
 			<SendState m={m} onRetry={onRetry} />
 		</div>
 	);
-}
+});
 
 function MessageList({ onRetry }: { onRetry: Retry }) {
 	const messages = useMoqtChatStore((s) => s.messages);
@@ -1427,6 +1437,12 @@ export default function Home() {
 		setTransport("auto");
 	};
 
+	// Stable, or every message row would render with the page.
+	const retry = useCallback<Retry>(
+		(m) => retryMessage(m, sendMessage, useMoqtChatStore.getState()),
+		[sendMessage],
+	);
+
 	const connecting = connectionState === "connecting";
 	const pins = certHash.trim() ? [certHash.trim()] : [];
 	const lost = joined && connectionState === "disconnected";
@@ -1572,11 +1588,7 @@ export default function Home() {
 							</>
 						)}
 					>
-						<MessageList
-							onRetry={(m) =>
-								retryMessage(m, sendMessage, useMoqtChatStore.getState())
-							}
-						/>
+						<MessageList onRetry={retry} />
 						<Compose
 							onSend={(text, attachments) =>
 								void sendMessage(text, attachments)

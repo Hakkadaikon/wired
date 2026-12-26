@@ -562,13 +562,12 @@ export async function sendChatMessage(
  * so a send a transport switch cut off goes on to the swapped-in client. */
 export function chatSender(
 	clientRef: { current: GuestSender | null },
-	store: Parameters<typeof sendChatMessage>[1],
 	localIdRef: { current: string },
 ) {
 	return (text: string, attachments: WireChatAttachment[]) =>
 		sendChatMessage(
 			() => clientRef.current,
-			store,
+			useMoqtChatStore.getState(), // per send: a login changes nostrPubkey
 			localIdRef.current,
 			text,
 			attachments,
@@ -1436,8 +1435,39 @@ export function cancelReconnect(refs: ReconnectRefs): void {
 	}
 }
 
+// Apply the rail's master/per-peer volume controls to the live gain
+// nodes: the peer GainNode carries that peer's own slider (clamped by
+// outputMixer.ts's effectiveGain against unity), the master GainNode
+// carries the master slider -- the two multiply acoustically once
+// connected in series (playbackSink.ts), so neither setter folds the
+// other's value in.
+function useVolumes(sinkRef: { current: PlaybackSink | null }): void {
+	const masterVolume = useMoqtChatStore((s) => s.masterVolume);
+	const peerVolumes = useMoqtChatStore((s) => s.peerVolumes);
+	useEffect(() => {
+		const sink = sinkRef.current;
+		if (!sink) return;
+		sink.setMasterGain(effectiveGain(masterVolume, 1));
+		for (const [id, v] of Object.entries(peerVolumes)) {
+			sink.setPeerGain(id, effectiveGain(v, 1));
+		}
+	}, [sinkRef, masterVolume, peerVolumes]);
+}
+
+/** The store's functions. They never change, unlike its values, which a
+ * long-lived callback must read through getState(). */
+type StoreActions = {
+	[K in keyof MoqtChatState as MoqtChatState[K] extends (
+		...args: never[]
+	) => unknown
+		? K
+		: never]: MoqtChatState[K];
+};
+
 export function useMoqtChat() {
-	const store = useMoqtChatStore();
+	// No subscription: the page would render on every store change, and every
+	// callback below would be a new one.
+	const store: StoreActions = useMoqtChatStore.getInitialState();
 	const [micError, setMicError] = useState<string | null>(null);
 	// Why the last connect attempt failed (e.g. the hub did not negotiate
 	// moqt-23); cleared once a connect succeeds or the user leaves.
@@ -1529,8 +1559,7 @@ export function useMoqtChat() {
 	// Auto-rejoin state: the back-off timer/attempt pair handleSessionStatus
 	// drives, the last connect()'s arguments (non-null while the user wants
 	// the session, i.e. between connect() and leave()), and the latest
-	// connect() itself -- the timer outlives the render that scheduled it,
-	// and connect's identity changes with the store.
+	// connect() itself -- the timer outlives the render that scheduled it.
 	const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const reconnectAttemptRef = useRef(0);
 	const sessionArgsRef = useRef<SessionArgs | null>(null);
@@ -2030,10 +2059,7 @@ export function useMoqtChat() {
 		],
 	);
 
-	const sendMessage = useMemo(
-		() => chatSender(clientRef, store, localIdRef),
-		[store],
-	);
+	const sendMessage = useMemo(() => chatSender(clientRef, localIdRef), []);
 
 	// Screen-share start/stop, modeled on startVoice/mic's shape but kept
 	// fully independent: any failure here (getDisplayMedia rejection,
@@ -2169,29 +2195,14 @@ export function useMoqtChat() {
 		stopScreenShareRef.current = stopScreenShare;
 	}, [stopScreenShare]);
 
-	// Keep the auto-rejoin timer retrying through the CURRENT connect() --
-	// connect's identity changes with the store, and a timer scheduled by an
-	// older render must not resurrect a stale closure's session.
+	// Keep the auto-rejoin timer retrying through the CURRENT connect(): a
+	// timer scheduled by an older render must not resurrect a stale closure's
+	// session.
 	useEffect(() => {
 		connectRef.current = connect;
 	}, [connect]);
 
-	// Apply the rail's master/per-peer volume controls to the live gain
-	// nodes: the peer GainNode carries that peer's own slider (clamped by
-	// outputMixer.ts's effectiveGain against unity), the master GainNode
-	// carries the master slider -- the two multiply acoustically once
-	// connected in series (playbackSink.ts), so neither setter folds the
-	// other's value in.
-	const masterVolume = store.masterVolume;
-	const peerVolumes = store.peerVolumes;
-	useEffect(() => {
-		const sink = sinkRef.current;
-		if (!sink) return;
-		sink.setMasterGain(effectiveGain(masterVolume, 1));
-		for (const [id, v] of Object.entries(peerVolumes)) {
-			sink.setPeerGain(id, effectiveGain(v, 1));
-		}
-	}, [masterVolume, peerVolumes]);
+	useVolumes(sinkRef);
 
 	const leave = useCallback(() => {
 		// The user no longer wants the session: cancel any pending automatic

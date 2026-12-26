@@ -171,6 +171,34 @@ describe("useMoqtChat connect errors", () => {
 	});
 });
 
+describe("useMoqtChat sendMessage", () => {
+	it("is one function for the hook's life, and signs once logged in later", async () => {
+		const { out, connect } = mount();
+		const signEvent = vi.fn(async () => {
+			throw new Error("declined");
+		});
+		vi.stubGlobal("nostr", { signEvent });
+		await connect();
+		const send = out.hook?.sendMessage;
+		try {
+			await act(async () => {
+				useMoqtChatStore.getState().setNostrPubkey("ab".repeat(32));
+				useMoqtChatStore.getState().setConnectionState("connected");
+			});
+			expect(out.hook?.sendMessage).toBe(send);
+			await act(async () => send?.("hi", []));
+			expect(signEvent).toHaveBeenCalledWith(
+				expect.objectContaining({ kind: 1311, content: "hi" }),
+			);
+		} finally {
+			act(() => {
+				useMoqtChatStore.getState().setNostrPubkey(null);
+				useMoqtChatStore.getState().clearMessages();
+			});
+		}
+	});
+});
+
 describe("useMoqtChat connect: the relay address", () => {
 	it("a moqt:// URI connects to its https URL, which the sign-in names", async () => {
 		const { connect } = mount();

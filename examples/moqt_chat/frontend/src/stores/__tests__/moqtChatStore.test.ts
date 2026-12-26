@@ -421,6 +421,16 @@ describe("resolveDisplayName", () => {
 		});
 	});
 
+	it("an unchanged speaking flag, polled every 100 ms, keeps the state object", () => {
+		const { setSpeaking, setLocalSpeaking } = useMoqtChatStore.getState();
+		setSpeaking("user2", true);
+		setLocalSpeaking(true);
+		const before = useMoqtChatStore.getState();
+		setSpeaking("user2", true);
+		setLocalSpeaking(true);
+		expect(useMoqtChatStore.getState()).toBe(before);
+	});
+
 	it("clears speaking when peers are cleared", () => {
 		useMoqtChatStore.getState().setSpeaking("user2", true);
 		useMoqtChatStore.getState().clearPeers();
