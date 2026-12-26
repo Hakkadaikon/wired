@@ -10,6 +10,13 @@ import {
 	vi,
 } from "vitest";
 import { usePanelErrorNotice } from "@/app/noticeFeed";
+import { JitterBufferManager } from "@/lib/jitterBuffer";
+import { ownAudioTrackAlias } from "@/lib/moqtVoiceClient";
+import {
+	encodeVoiceObjectMessage,
+	encodeVoiceObjectPayload,
+} from "@/lib/moqtVoiceWire";
+import type { ObjectDatagram, SubgroupHeader } from "@/lib/moqtWire";
 import { couldNotConnectText } from "@/lib/noticeEdges";
 import { useMoqtChatStore } from "@/stores/moqtChatStore";
 import { useNotificationsStore } from "@/stores/notificationsStore";
@@ -17,7 +24,7 @@ import { handleGoaway, useMoqtChat } from "../useMoqtChat";
 
 // Each client.connect() hands its settle functions to the test.
 const rec = vi.hoisted(() => ({
-	pending: [] as { reject: (e: Error) => void }[],
+	pending: [] as { reject: (e: Error) => void; resolve: () => void }[],
 	urls: [] as string[],
 	session: undefined as ((url: string) => Promise<{ url: string }>) | undefined,
 	// Each client's transport mode and callbacks, in construction order.
@@ -26,6 +33,14 @@ const rec = vi.hoisted(() => ({
 		onGoaway?: (uri: string) => void;
 		onCloseReason?: (reason: string) => void;
 		onHubSetup?: (algs: bigint[]) => void;
+		onUnknownDatagram?: (d: ObjectDatagram) => void;
+		onUnknownUniStream?: (
+			header: SubgroupHeader,
+			firstChunk: Uint8Array,
+			reader: ReadableStreamDefaultReader<Uint8Array>,
+			openedAt: number,
+		) => void;
+		onNamespace?: (suffix: string[], active: boolean) => void;
 		onStatusChange: (s: "connecting" | "connected" | "disconnected") => void;
 	}[],
 	clients: [] as { close: () => void }[],
@@ -53,8 +68,16 @@ vi.mock("@/lib/moqtClient", async (orig) => ({
 			connect: vi.fn((url: string, _c: unknown, publish?: boolean) => {
 				rec.urls.push(url);
 				rec.publish.push(publish);
-				return new Promise((_, reject) => rec.pending.push({ reject }));
+				return new Promise<void>((resolve, reject) =>
+					rec.pending.push({ reject, resolve }),
+				);
 			}),
+			localId: "user1",
+			publishTrack: vi.fn(async () => true),
+			subscribeTrack: vi.fn(async () => true),
+			publishNostrTracks: vi.fn(async () => false),
+			announce: vi.fn(async () => {}),
+			sendNickname: vi.fn(async () => {}),
 			close: vi.fn(),
 		});
 	}),
@@ -312,5 +335,155 @@ describe("useMoqtChat transport switch", () => {
 		expect(rec.publish.at(-1)).toBeUndefined(); // a plain connect()
 		expect(rec.urls.at(-1)).toBe("https://hub2/");
 		expect(rec.modes).toHaveLength(3);
+	});
+});
+
+// Voice datagrams through the hook's own wiring, down to Web Audio.
+describe("useMoqtChat received voice", () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	async function inCall() {
+		const started: number[] = [];
+		const node = () => ({ connect: () => {}, gain: { value: 1 } });
+		vi.stubGlobal(
+			"AudioContext",
+			class {
+				state = "running";
+				destination = {};
+				get currentTime() {
+					return performance.now() / 1000;
+				}
+				resume = async () => {};
+				close = async () => {};
+				createGain = node;
+				createBuffer = () => ({ duration: 0.02, copyToChannel: () => {} });
+				createBufferSource = () => ({
+					connect: () => {},
+					start: (when: number) => started.push(when),
+				});
+			},
+		);
+		vi.stubGlobal("EncodedAudioChunk", function ctor() {});
+		vi.stubGlobal("AudioEncoder", function ctor() {});
+		vi.stubGlobal(
+			"AudioDecoder",
+			class {
+				constructor(private init: { output: (f: unknown) => void }) {}
+				configure() {}
+				decode() {
+					this.init.output({
+						numberOfChannels: 1,
+						numberOfFrames: 960,
+						sampleRate: 48000,
+						copyTo: () => {},
+						close: () => {},
+					});
+				}
+			},
+		);
+		const { connect } = mount();
+		await connect();
+		await act(async () => rec.pending[0].resolve());
+		// Seqs [from, to) of user2, one per 20 ms.
+		const talk = async (from: number, to: number) => {
+			for (let seq = from; seq < to; seq++) {
+				rec.callbacks[0].onUnknownDatagram?.({
+					trackAlias: ownAudioTrackAlias("user2"),
+					payload: encodeVoiceObjectPayload({ seq, opus: new Uint8Array(1) }),
+				} as ObjectDatagram);
+				await act(async () => vi.advanceTimersByTimeAsync(20));
+			}
+		};
+		// The same on one long-lived uni stream.
+		const talkOnStream = async (from: number, to: number) => {
+			let out: ReadableStreamDefaultController<Uint8Array> | undefined;
+			const stream = new ReadableStream<Uint8Array>({
+				start: (c) => {
+					out = c;
+				},
+			});
+			rec.callbacks[0].onUnknownUniStream?.(
+				{
+					trackAlias: ownAudioTrackAlias("user2"),
+					groupId: 0n,
+					flags: { properties: false },
+				} as SubgroupHeader,
+				new Uint8Array(),
+				stream.getReader(),
+				0,
+			);
+			for (let seq = from; seq < to; seq++) {
+				out?.enqueue(
+					encodeVoiceObjectMessage(0n, { seq, opus: new Uint8Array(1) }),
+				);
+				await act(async () => vi.advanceTimersByTimeAsync(20));
+			}
+		};
+		return { started, talk, talkOnStream };
+	}
+
+	it("plays a peer's datagrams", async () => {
+		const { started, talk } = await inCall();
+		await talk(0, 50);
+		expect(started.length).toBeGreaterThan(40);
+	});
+
+	it("lets the jitter buffer drop a frame of a standing delay", async () => {
+		const trim = vi
+			.spyOn(JitterBufferManager.prototype, "trim")
+			.mockReturnValue(true);
+		const { started, talk } = await inCall();
+		await talk(0, 50);
+		expect(trim).toHaveBeenCalledWith("user2", expect.any(Number), true);
+		expect(started).toEqual([]);
+	});
+
+	it("plays a peer that left and came back under the same id, its seq at 0 again", async () => {
+		const { started, talk } = await inCall();
+		await talk(0, 300);
+		act(() => rec.callbacks[0].onNamespace?.(["user2"], false));
+		act(() => rec.callbacks[0].onNamespace?.(["user2"], true));
+		const before = started.length;
+		await talk(0, 50);
+		expect(started.length - before).toBeGreaterThan(40);
+	});
+
+	it("keeps the playback position when a peer's namespace is announced again", async () => {
+		const forget = vi.spyOn(JitterBufferManager.prototype, "forget");
+		const { started, talk } = await inCall();
+		await talk(0, 100);
+		// A transport switch: the hub sends no withdrawal, and the seq goes on.
+		act(() => rec.callbacks[0].onNamespace?.(["user2"], true));
+		const before = started.length;
+		await talk(100, 150);
+		expect(forget).not.toHaveBeenCalled();
+		expect(started.length - before).toBe(50);
+	});
+
+	// A crashed peer's rejoin takes its id over while the old session is still
+	// seated: the hub sends no withdrawal, and the seq starts over.
+	it.each(["talk", "talkOnStream"] as const)(
+		"plays a peer that took its own id over without a withdrawal (%s)",
+		async (path) => {
+			const call = await inCall();
+			await call[path](0, 300);
+			const before = call.started.length;
+			await call[path](0, 100);
+			expect(call.started.length - before).toBeGreaterThan(90);
+		},
+	);
+
+	// Up to 256 frames the dedup still remembers every old seq.
+	it("a takeover in a session's first five seconds plays from the old number on", async () => {
+		const { started, talk } = await inCall();
+		await talk(0, 200);
+		const before = started.length;
+		await talk(0, 200);
+		// At most the old session's last frame.
+		expect(started.length - before).toBeLessThanOrEqual(1);
+		await talk(200, 250);
+		expect(started.length - before).toBeGreaterThan(45);
 	});
 });
