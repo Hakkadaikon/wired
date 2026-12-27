@@ -75,11 +75,9 @@ static void test_moqtrun_pubdone_one_sub(void) {
   CHECK(mtrq_fin_on(MTDN_PUB) == 1);
 }
 
-/* B's reply queue is full (its transport takes nothing) when the track
- * ends: the PUBLISH_DONE waits for room, and the FIN for it (draft-23 9.9
- * "the final message before closing the subscription's bidi stream"). */
-static void test_moqtrun_pubdone_full_queue(void) {
-  u64                count = 0;
+/* One stream relayed to B, then the track ends while B's reply queue is
+ * full (its transport takes nothing). */
+static void mtdn_full_queue(void) {
   wired_moqtrun_req* q;
   mtdn_setup();
   mtdn_group(2002, 1);
@@ -88,14 +86,43 @@ static void test_moqtrun_pubdone_full_queue(void) {
   q->send_lens[q->armed_idx ^ 1] = sizeof q->send_bufs[0];
   g_stream_send_reject_sess      = SESS_B;
   mtdn_done(MOQCTL_DONE_TRACK_ENDED, 1);
-  wired_moqt_tick(&mtst_hub, 1);
-  CHECK(mtdn_published() == 0 && mtrq_fin_on(MTRQ_S1) == 0);
+}
+
+/* B's transport takes the queue: TRACK_ENDED with count 1, then the FIN. */
+static void mtdn_full_queue_drains(void) {
+  u64 count                 = 0;
   g_stream_send_reject_sess = 0;
   wired_moqt_tick(&mtst_hub, 2);
   wired_moqt_tick(&mtst_hub, 3);
   wired_moqt_tick(&mtst_hub, 4);
   CHECK(mtdr_done_on(MTRQ_S1, &count) == MOQCTL_DONE_TRACK_ENDED);
   CHECK(count == 1 && mtrq_fin_on(MTRQ_S1) == 1);
+}
+
+/* The PUBLISH_DONE waits for room in the queue, and the FIN for it
+ * (draft-23 9.9 "the final message before closing the subscription's bidi
+ * stream"). */
+static void test_moqtrun_pubdone_full_queue(void) {
+  mtdn_full_queue();
+  wired_moqt_tick(&mtst_hub, 1);
+  CHECK(mtdn_published() == 0 && mtrq_fin_on(MTRQ_S1) == 0);
+  mtdn_full_queue_drains();
+}
+
+/* A failing REQUEST_UPDATE (the same Range Filter twice) reaches a
+ * subscription whose PUBLISH_DONE waits: B is told the end that came
+ * first, not UPDATE_FAILED with no streams. */
+static void test_moqtrun_pubdone_pending_kept(void) {
+  moqctl_params      twice = {0};
+  moqctl_rangefilter f     = mtst_rngf1(0, 0, 4, 1);
+  mtst_rngf_param(&twice, MOQCTL_PARAM_OBJECTID_FILTER, &f);
+  mtst_rngf_param(&twice, MOQCTL_PARAM_OBJECTID_FILTER, &f);
+  mtdn_full_queue();
+  /* no room for the error reply either would close the session */
+  g_stream_send_reject_sess = 0;
+  mtup_update(SESS_B, MTRQ_S1, &twice);
+  CHECK(moqtrun_test_count_kind(11) == 0);
+  mtdn_full_queue_drains();
 }
 
 /* Two subscribers each get their own PUBLISH_DONE and count. */
@@ -875,6 +902,8 @@ void test_moqtrun_done(void) {
   test_moqtrun_ended_track_stops_ctl_sub();
   test_moqtrun_pubdone_expired_auth_d23();
   moqtrun_test_allver(mtall_pubdone);
+  moqtrun_test_vers(
+      MOQVER_CAP_RANGE_FILTERS, 0, test_moqtrun_pubdone_pending_kept);
   /* mf_stuck_fetch parks a draft-18/19-layout FETCH */
   moqtrun_test_vers(
       0, MOQVER_CAP_FETCH_BODY_V22,

@@ -163,24 +163,52 @@ static i64 mupf23_eot_cut(int refuse) {
   return sid;
 }
 
-/* An End of Track the transport refuses goes out, once, when it takes it:
- * with the FIN alone B would not learn that nothing follows {0,1} and might
- * wait for more of the Track. Until then the leg is held, and one refused
- * until its budget is over is given up with it. */
-static void test_moqtrun_upfetch_d23_eot_refused(void) {
-  i64 sid = mupf23_eot_cut(1);
-  CHECK(g_stream_send_reject_n == 0 && mupf_log_is(SESS_C, (u64)sid, ""));
+/* The transport takes writes again: B gets the End of Track, once, then the
+ * FIN. */
+static void mupf23_eot_comes(void) {
+  CHECK(mupf_used() == 1);
+  g_stream_send_reject_n = 0;
   wired_moqt_tick(&mtst_hub, 1);
   wired_moqt_tick(&mtst_hub, 2);
   CHECK(mupf_read(0) && mf_n == 3 && mf_fin && mf_is_obj(1, 0, 1, 1));
-  CHECK(mf_items[2].flags == MOQFETCH_END_OF_TRACK && mupf_used() == 0);
+  CHECK(mf_n == 3 && mf_items[2].flags == MOQFETCH_END_OF_TRACK);
+  CHECK(mupf_used() == 0);
+}
+
+/* An End of Track the transport refuses goes out, once, when it takes it:
+ * with the FIN alone B would not learn that nothing follows {0,1} and might
+ * wait for more of the Track. Until then the leg is held; one refused until
+ * its budget is over ends in a reset, not in a FIN that hides the loss. */
+static void test_moqtrun_upfetch_d23_eot_refused(void) {
+  i64 sid = mupf23_eot_cut(1);
+  CHECK(g_stream_send_reject_n == 0 && mupf_log_is(SESS_C, (u64)sid, ""));
+  mupf23_eot_comes();
   mupf23_eot_cut(1000);
   wired_moqt_tick(&mtst_hub, 1);
   CHECK(mupf_used() == 1);
   wired_moqt_tick(&mtst_hub, WIRED_MOQTRUN_UPFETCH_BUDGET_MS + 1);
   g_stream_send_reject_n = 0;
   wired_moqt_tick(&mtst_hub, WIRED_MOQTRUN_UPFETCH_BUDGET_MS + 2);
-  CHECK(mupf_used() == 0);
+  CHECK(mupf_used() == 0 && mupf_read(0) && !mf_fin && mf_n == 2);
+  CHECK(mtrq_reset_code(mupf_fetch_sid()) == MOQTRUN_RESET_INTERNAL_ERROR);
+}
+
+/* The complete response needs nothing more of C: B still gets its End of
+ * Track when C resets the request stream, or the data stream after its FIN,
+ * or closes its session meanwhile. A session that comes back under the same
+ * handle gets no op of the old one. */
+static void test_moqtrun_upfetch_d23_eot_outlives_upstream(void) {
+  i64 sid = mupf23_eot_cut(1000);
+  wired_moqt_on_stream_reset(&mtst_hub, SESS_C, (u64)sid, 1, 0);
+  mupf23_eot_comes();
+  mupf23_eot_cut(1000);
+  wired_moqt_on_stream_reset(&mtst_hub, SESS_C, MUPF_DATA_SID, 1, 0);
+  mupf23_eot_comes();
+  sid = mupf23_eot_cut(1000);
+  wired_moqt_on_session_close(&mtst_hub, SESS_C);
+  mtst_join(SESS_C);
+  mupf23_eot_comes();
+  CHECK(mupf_log_is(SESS_C, (u64)sid, ""));
 }
 
 /* draft-23 3.2.3: an upstream FETCH that fails once the response went
@@ -784,6 +812,7 @@ void test_moqtrun_upfetch_d23(void) {
   test_moqtrun_upfetch_d23_markers();
   test_moqtrun_upfetch_d23_eot();
   test_moqtrun_upfetch_d23_eot_refused();
+  test_moqtrun_upfetch_d23_eot_outlives_upstream();
   test_moqtrun_upfetch_d23_leg_fails();
   test_moqtrun_upfetch_d23_gone_cached();
   test_moqtrun_upfetch_d23_gone_expires();

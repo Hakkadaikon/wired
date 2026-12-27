@@ -169,5 +169,7 @@ u64  moqtrun_upd_limit(const wired_moqtrun_peer* p);
 int  moqtrun_upd_room(wired_moqt_hub* hub, wired_wt_session* wt, u8 upd_out);
 void moqtrun_resume_tick(wired_moqt_hub* hub);
 int  moqtrun_up_room(wired_moqt_hub* hub, const wired_moqtrun_up* u);
+int  moqtrun_upf_complete(
+    const wired_moqt_hub* hub, const wired_moqtrun_fetch* f);
 
 #endif

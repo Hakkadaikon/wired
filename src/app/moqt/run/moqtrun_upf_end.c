@@ -8,8 +8,6 @@ static int moqtrun_upf_largest_in(
 static void moqtrun_upf_nt_range(wired_moqt_hub* hub, wired_moqtrun_fetch* f);
 static void moqtrun_upf_answer_ok(
     wired_moqt_hub* hub, wired_moqtrun_fetch* f, const moqfetch_ok* up);
-static int moqtrun_upf_complete(
-    const wired_moqt_hub* hub, const wired_moqtrun_fetch* f);
 static int moqtrun_upf_props_stop(
     wired_moqt_hub*      hub,
     wired_moqtrun_peer*  pp,
@@ -85,8 +83,9 @@ static void moqtrun_upf_answer_ok(
 }
 
 /* The FETCH_OK and the data stream's FIN are in, and nothing of it is
- * kept back for a retry. */
-static int moqtrun_upf_complete(
+ * kept back for a retry: a live leg like that needs nothing more of the
+ * upstream, it only owes its marker (moqtrun_upf_done_if). */
+int moqtrun_upf_complete(
     const wired_moqt_hub* hub, const wired_moqtrun_fetch* f) {
   return f->up_state == WIRED_MOQTRUN_UPF_OK && f->up_data_end &&
          hub->upf_owner != f;

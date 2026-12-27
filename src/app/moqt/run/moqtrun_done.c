@@ -68,7 +68,8 @@ void moqtrun_done_emit(
  * a rejoining publisher does not revive it. While a fill of s is still
  * held unopened the message waits -- no stream may open after
  * PUBLISH_DONE -- and goes out when that fill gets its stream
- * (moqtrun_fill_opened); a cancel drops the held fill and the wait. */
+ * (moqtrun_fill_opened); a cancel drops the held fill and the wait. A
+ * message already waiting stays: it says how the subscription ended. */
 void moqtrun_done_send(
     wired_moqt_hub*     hub,
     wired_moqtrun_peer* p,
@@ -77,6 +78,9 @@ void moqtrun_done_send(
     u64                 status,
     u64                 count) {
   moqtrun_sub_names_forget(p, rid);
+  if (q->done_pending) {
+    return;
+  }
   if (!moqtrun_fill_held_for(hub, p->wt, rid)) {
     moqtrun_done_emit(p, q, status, count);
     return;

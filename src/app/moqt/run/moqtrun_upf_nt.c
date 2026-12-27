@@ -11,13 +11,24 @@ static int moqtrun_upf_ft0(const moqctl_params* params);
 static int moqtrun_upf_nt_askable(
     wired_moqt_hub* hub, const wired_moqtrun_peer* p, moqtrun_key k);
 
+/* The leg whose request stream is sid; 0 also for a complete one, which
+ * goes on without it. */
+static wired_moqtrun_fetch* moqtrun_upf_reset_req(
+    wired_moqt_hub* hub, const wired_wt_session* s, u64 sid) {
+  wired_moqtrun_fetch* f = moqtrun_upf_by_req(hub, s, sid);
+  return f && !moqtrun_upf_complete(hub, f) ? f : 0;
+}
+
 /* The upstream reset (or stopped) one of a leg's streams: the request is
  * cancelled and the leg failed (draft-22 3.2.4). */
 static wired_moqtrun_fetch* moqtrun_upf_reset_slot(
     wired_moqt_hub* hub, const wired_wt_session* s, u64 sid) {
   wired_moqtrun_fetch* d = moqtrun_upf_by_live_data(hub, s, sid);
   if (!d) {
-    return moqtrun_upf_by_req(hub, s, sid);
+    return moqtrun_upf_reset_req(hub, s, sid);
+  }
+  if (moqtrun_upf_complete(hub, d)) { /* a reset after its FIN */
+    return 0;
   }
   d->up_data_end = 1; /* nothing more comes on it: no STOP_SENDING */
   return d;
@@ -30,21 +41,33 @@ void moqtrun_upf_on_reset(wired_moqt_hub* hub, wired_moqtrun_peer* p, u64 sid) {
   }
 }
 
-/* Session s is closing: every leg to it ends now with no io toward it. A
- * FETCH still unanswered is refused; anything else is handed to the cache
- * side, served from the next tick -- a fill of s's own track is reset
- * INTERNAL_ERROR right after (moqtrun_fills_upstream_gone) instead. */
+/* f's leg loses its session, which is closing. A complete one goes on
+ * without it: a later session may come under the same handle, so f forgets
+ * that. */
+static void moqtrun_upf_detach_leg(
+    wired_moqt_hub* hub, wired_moqtrun_fetch* f) {
+  if (moqtrun_upf_complete(hub, f)) {
+    f->up_wt = 0;
+    return;
+  }
+  moqtrun_upf_drop(hub, f, MOQTRUN_UPF_IO_NONE);
+  moqtrun_upf_failed(hub, f, MOQCTL_ERR_INTERNAL_ERROR, 0);
+}
+
+/* Session s is closing: every leg to it ends now with no io toward it
+ * (but a complete one, moqtrun_upf_detach_leg). A FETCH still unanswered
+ * is refused; anything else is handed to the cache side, served from the
+ * next tick -- a fill of s's own track is reset INTERNAL_ERROR right after
+ * (moqtrun_fills_upstream_gone) instead. */
 static void moqtrun_upf_detach_one(
     wired_moqt_hub* hub, wired_moqtrun_fetch* f, const wired_wt_session* s) {
   if (f->up_wt == s) {
     f->up_data_open                      = 0; /* s's stream ids end with it */
     moqtrun_upf_leg_of(hub, f)->old_data = 0;
   }
-  if (!moqtrun_upf_leg_to(f, s)) {
-    return;
+  if (moqtrun_upf_leg_to(f, s)) {
+    moqtrun_upf_detach_leg(hub, f);
   }
-  moqtrun_upf_drop(hub, f, MOQTRUN_UPF_IO_NONE);
-  moqtrun_upf_failed(hub, f, MOQCTL_ERR_INTERNAL_ERROR, 0);
 }
 
 void moqtrun_upf_detach(wired_moqt_hub* hub, const wired_wt_session* s) {
@@ -66,17 +89,26 @@ void moqtrun_upf_retry(wired_moqt_hub* hub, wired_moqtrun_fetch* f) {
       f->up_data_end);
 }
 
-/* A leg past its budget fails (9.20.5) -- one still waiting on a refused
- * payload resets the downstream stream (moqtrun_upf_no_window); else what
- * it keeps is retried. 1 while f had a leg: the tick does nothing else
- * for it. */
+/* A leg past its budget fails (9.20.5). One still waiting on a refused
+ * payload (moqtrun_upf_no_window) or marker resets the downstream stream:
+ * a FIN there would say the response is whole. */
+static void moqtrun_upf_timeout(wired_moqt_hub* hub, wired_moqtrun_fetch* f) {
+  f->up_tmo = 1;
+  if (moqtrun_upf_complete(hub, f)) {
+    moqtrun_fetch_stop_code(hub, f, MOQTRUN_RESET_INTERNAL_ERROR);
+    return;
+  }
+  moqtrun_upf_fail(hub, f, MOQTRUN_UPF_IO_CANCEL, MOQTRUN_ERR_TIMEOUT);
+}
+
+/* Within its budget, what a leg keeps is retried. 1 while f had a leg: the
+ * tick does nothing else for it. */
 int moqtrun_upf_tick(wired_moqt_hub* hub, wired_moqtrun_fetch* f) {
   if (!moqtrun_upf_live(f)) {
     return 0;
   }
   if (hub->live.last_now_ms >= f->up_deadline_ms) {
-    f->up_tmo = 1;
-    moqtrun_upf_fail(hub, f, MOQTRUN_UPF_IO_CANCEL, MOQTRUN_ERR_TIMEOUT);
+    moqtrun_upf_timeout(hub, f);
   } else {
     moqtrun_upf_retry(hub, f);
   }
