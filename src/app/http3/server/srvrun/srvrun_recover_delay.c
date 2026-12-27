@@ -76,6 +76,7 @@ static void srvrun_wake_up_conn(srvrun_wake* w, const srvrun_conn* c) {
   srvrun_wake_note(w, srvrun_loss_at_ms(c));
   srvrun_wake_pto(w, c);
   srvrun_wake_note(w, srvrun_ack_at_ms(c));
+  srvrun_wake_note(w, c->l.ackst.reconfirm_at_ms);
   srvrun_wake_stream(w, c);
 }
 

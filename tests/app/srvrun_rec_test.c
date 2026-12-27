@@ -2022,6 +2022,16 @@ static void test_srvrun_wake_loss_timer(void) {
   CHECK(srvwake_wait(&st, 1000) == SRVRUN_PTO_MS);
 }
 
+/* The next resend of an unacknowledged HANDSHAKE_DONE is a deadline too. */
+static void test_srvrun_wake_reconfirm(void) {
+  srvrun_state st                     = srvwake_state();
+  st.conns[3].up                      = 1;
+  st.conns[3].l.ackst.reconfirm_at_ms = 1007;
+  CHECK(srvwake_wait(&st, 1000) == 7);
+  g_srvrun_env.tick_ms = 1007;
+  CHECK(srvwake_wait(&st, 1007) == SRVRUN_PTO_MS);
+}
+
 /* The earliest of several connections wins, whichever slot it is on. */
 static void test_srvrun_wake_earliest_conn(void) {
   srvrun_state st          = srvwake_state();
@@ -2860,6 +2870,7 @@ static void test_srvrun_wake(void) {
   test_srvrun_pace_dg_ack_not_charged();
   test_srvrun_pace_debt_rate_change();
   test_srvrun_wake_loss_timer();
+  test_srvrun_wake_reconfirm();
   test_srvrun_wake_earliest_conn();
   test_srvrun_wake_ack_pending();
   test_srvrun_wake_pto();

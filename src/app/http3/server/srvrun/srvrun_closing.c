@@ -55,9 +55,11 @@ static int srvrun_tick_freed(const srvrun_conn* c, u8 dirty) {
  * (its released tables then stay zero until the next claim, Issue #174). */
 static void srvrun_tick_tasks(const srvrun_step_ctx* ctx, int slot) {
   static void (*const task[])(const srvrun_step_ctx*, int) = {
-      srvrun_loss_timer_slot, srvrun_ack_tick_slot, srvrun_pto_slot,
-      srvrun_send_tick_slot,  srvrun_boot_pto_slot, srvrun_grant_retry_slot,
-      srvrun_rst_retry_slot,  srvrun_dg_slot,       srvrun_wt_app_pending_slot,
+      srvrun_loss_timer_slot,  srvrun_reconfirm_slot,
+      srvrun_ack_tick_slot,    srvrun_pto_slot,
+      srvrun_send_tick_slot,   srvrun_boot_pto_slot,
+      srvrun_grant_retry_slot, srvrun_rst_retry_slot,
+      srvrun_dg_slot,          srvrun_wt_app_pending_slot,
       srvrun_path_tick_slot};
   u8 dirty = ctx->st->conns[slot].tables_dirty;
   for (usz k = 0; k < sizeof task / sizeof task[0]; k++) {

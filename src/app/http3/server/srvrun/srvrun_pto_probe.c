@@ -10,7 +10,7 @@ static int srvrun_sess_new_data(
 static void srvrun_pto_sess(
     const srvrun_conn* c, wired_sendsess* sess, u64 credit, int in_use);
 static void srvrun_pto_requeue_all(srvrun_conn* c);
-static void srvrun_pto_ping(const srvrun_cfg* cfg, srvrun_conn* c);
+static void srvrun_pto_ping(const srvrun_step_ctx* ctx, srvrun_conn* c);
 static void srvrun_pto_probe(const srvrun_step_ctx* ctx, int slot);
 
 static int srvrun_rec_elicits(const sentmeta_pkt* p) {
@@ -40,6 +40,10 @@ static int srvrun_pto_space_ok(const srvrun_conn* c) {
  * STREAM, control frame or DATAGRAM (RFC 9221 5.2) -- is unacknowledged. */
 int srvrun_pto_armed(const srvrun_conn* c) {
   return srvrun_pto_space_ok(c) && srvrun_rec_eliciting(c);
+}
+
+int srvrun_probe_waiting(const srvrun_conn* c) {
+  return srvrun_pto_armed(c) || srvrun_reconfirm_lost(c);
 }
 
 /* A.8 GetPtoTimeAndSpace: due at time_of_last_ack_eliciting_packet + PTO
@@ -83,20 +87,24 @@ static void srvrun_pto_requeue_all(srvrun_conn* c) {
   }
 }
 
-/* RFC 9002 6.2.4: nothing new or old to send -- a single PING. */
-static void srvrun_pto_ping(const srvrun_cfg* cfg, srvrun_conn* c) {
+/* RFC 9002 6.2.4: no stream data to send -- the confirmation if it is still
+ * unacknowledged, else a single PING. */
+static void srvrun_pto_ping(const srvrun_step_ctx* ctx, srvrun_conn* c) {
   u8         pl[MIN_INITIAL_DATAGRAM];
   u8         out[1500];
   wired_obuf ob  = obuf_of(out, sizeof out);
   usz        pln = srvrun_path_payload(pl, 0, 0, 0, 1);
   wired_span d   = srvloop_tx_dcid(&c->l);
+  if (srvrun_reconfirm_probe(ctx, c)) {
+    return;
+  }
   if (srvrun_seal_path_payload(c, d, pl, pln, 0, &ob)) {
-    srvrun_send(cfg, c, wired_span_of(out, ob.len), "PTO PING sent\n");
+    srvrun_send(ctx->cfg, c, wired_span_of(out, ob.len), "PTO PING sent\n");
   }
 }
 
 /* RFC 9002 A.9 PTO mode: up to two ack-eliciting packets past cwnd and
- * pacing (7.5) -- new data, else retransmitted data, else a PING. */
+ * pacing (7.5) -- new data, else retransmitted data, else srvrun_pto_ping. */
 static void srvrun_pto_probe(const srvrun_step_ctx* ctx, int slot) {
   srvrun_conn*  c = &ctx->st->conns[slot];
   srvloop_path* p = &c->l.path[c->l.txp];
@@ -104,7 +112,7 @@ static void srvrun_pto_probe(const srvrun_step_ctx* ctx, int slot) {
   srvrun_pto_requeue_all(c);
   srvrun_pump_sess(ctx, slot);
   if (p->probe_n == SRVRUN_PTO_PROBES) {
-    srvrun_pto_ping(ctx->cfg, c);
+    srvrun_pto_ping(ctx, c);
   }
   p->probe_n = 0;
 }

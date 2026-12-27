@@ -127,9 +127,11 @@ static void sr_make_confirmed_conn(
   c->s.sdrv.peer_max_datagram_frame_size = 1500;
   /* RFC 9002 A.1: the handshake's own 1-RTT confirmation packet sits in the
    * sent-packet record; every test here starts with nothing in flight, as
-   * if it had been acknowledged. */
+   * if it had been acknowledged: gone from the record, and HANDSHAKE_DONE no
+   * longer owed (srvrun_reconfirm_on_acks). sr_owe_confirm undoes both. */
   sentmeta_init(&c->l.path[0].sent);
-  c->up = 1;
+  c->l.ackst.hs_done_pn1 = 0;
+  c->up                  = 1;
   cc_init(&c->cc);
   rtt_init(&c->rtt);
   /* RFC 9000 18.2/19.9: this test drives srvrun_conn directly (not through
@@ -149,6 +151,13 @@ static void sr_make_confirmed_conn(
   for (usz i = 0; i < SRVRUN_RESP_SLOTS; i++) {
     c->resp[i].stream_credit = c->s.sdrv.peer_initial_max_data;
   }
+}
+
+/* The confirmation packet, the last one sent, is in flight unacknowledged. */
+static void sr_owe_confirm(srvrun_conn* c) {
+  sentmeta_out pkt = {c->l.path[0].tx_pn - 1, c->l.now_ms, 1, 1, 600, 0};
+  CHECK(sentmeta_on_sent(&c->l.path[0].sent, &pkt) == 1);
+  c->l.ackst.hs_done_pn1 = c->l.path[0].tx_pn;
 }
 
 /* Record pn in the sent-packet record as an ack-eliciting STREAM packet
@@ -19181,6 +19190,7 @@ static void test_srvrun_serve_slot_reconfirms_on_handshake_probe(void) {
   conntable_init(table, WIRED_CONNTABLE_CAP);
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&st.conns[2], &f, &ob);
+  sr_owe_confirm(&st.conns[2]);
   CHECK(st.conns[2].l.confirm_frames_len != 0); /* cache primed at confirm */
   srvrun_test_reset_send_count();
   srvrun_serve_slot(&ctx, 2, wired_mspan_of(sh, sizeof sh));
@@ -19215,6 +19225,7 @@ static void test_srvrun_serve_slot_reconfirms_on_greased_probe(void) {
   conntable_init(table, WIRED_CONNTABLE_CAP);
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&st.conns[2], &f, &ob);
+  sr_owe_confirm(&st.conns[2]);
   srvrun_test_reset_send_count();
   srvrun_serve_slot(&ctx, 2, wired_mspan_of(v2, sizeof v2));
   CHECK(srvrun_test_send_count() == 0); /* v2 0-RTT: no replay */
@@ -19242,6 +19253,7 @@ static void test_srvrun_reconfirm_once_per_pto(void) {
   usz             sent;
   conntable_init(table, WIRED_CONNTABLE_CAP);
   sr_make_confirmed_conn(&st.conns[2], &f, &ob);
+  sr_owe_confirm(&st.conns[2]);
   srvrun_test_reset_send_count();
   srvrun_serve_slot(&ctx, 2, wired_mspan_of(hs, sizeof hs));
   sent = srvrun_test_send_count();
@@ -21792,7 +21804,7 @@ static void sr_fin_ack_from(sr_finfix* x, u64 lo) {
  * packet is now lost (RFC 9002 6.1.1), nothing resent yet. */
 static void sr_fin_lose(sr_finfix* x) {
   for (int i = 0; i < 3; i++) {
-    srvrun_pto_ping(&x->cfg, x->c);
+    srvrun_pto_ping(&x->ctx, x->c);
   }
   sr_fin_ack_from(x, x->c->l.path[0].tx_pn - 1);
   srvrun_reap_losses_all(&x->cfg, x->c, x->ctx.now_ms, &SRVRUN_LOSS_SPAN0);
@@ -28764,11 +28776,18 @@ static usz sr_np_ack(u8* pl, usz cap, u64 lo, u64 hi) {
   return ack_encode(pl, cap, &a);
 }
 
+/* sr_sl_fixture with the confirmation packet in flight. */
+static srvrun_conn* sr_sl_fixture_owed(void) {
+  srvrun_conn* c = sr_sl_fixture();
+  sr_owe_confirm(c);
+  return c;
+}
+
 /* RFC 9000 13.3: HANDSHAKE_DONE is retransmitted only until acknowledged.
  * Once the client's 1-RTT ACK covers the packet that carried it, a
  * header-only Handshake datagram draws no replay. */
 static void test_srvrun_reconfirm_stops_once_acked(void) {
-  srvrun_conn* c      = sr_sl_fixture();
+  srvrun_conn* c      = sr_sl_fixture_owed();
   u8           hs[40] = {0xe0, 0, 0, 0, 1}; /* v1 Handshake long header */
   u8           pl[64];
   CHECK(c->l.path[0].tx_pn > 0);
@@ -28783,7 +28802,7 @@ static void test_srvrun_reconfirm_stops_once_acked(void) {
  * the next, driven by header-only Handshake datagrams alone (no PTO fires
  * in between to raise pto_count). */
 static void test_srvrun_reconfirm_backs_off(void) {
-  srvrun_conn* c      = sr_sl_fixture();
+  srvrun_conn* c      = sr_sl_fixture_owed();
   u8           hs[40] = {0xe0, 0, 0, 0, 1};
   wired_mspan  dg     = wired_mspan_of(hs, sizeof hs);
   u64          gap0;
@@ -28801,7 +28820,7 @@ static void test_srvrun_reconfirm_backs_off(void) {
 /* RFC 9000 13.3: an ACK that covers only the earlier copy, not the latest
  * packet carrying HANDSHAKE_DONE, does not stop the re-sends. */
 static void test_srvrun_reconfirm_older_ack_keeps_resending(void) {
-  srvrun_conn* c      = sr_sl_fixture();
+  srvrun_conn* c      = sr_sl_fixture_owed();
   u8           hs[40] = {0xe0, 0, 0, 0, 1};
   wired_mspan  dg     = wired_mspan_of(hs, sizeof hs);
   u8           pl[64];
@@ -28816,6 +28835,161 @@ static void test_srvrun_reconfirm_older_ack_keeps_resending(void) {
   srvrun_test_reset_send_count();
   srvrun_reconfirm_on_hs_probe(&g_sl_ctx, c, dg);
   CHECK(srvrun_test_send_count() == 1);
+  g_sl_ctx.now_ms = 0;
+}
+
+/* RFC 9000 13.3: the packet with SETTINGS and HANDSHAKE_DONE is lost while
+ * later ones arrive. The client's ACK of those declares it lost (RFC 9002
+ * 6.1.1), and the next tick resends it with no Handshake probe: a client may
+ * drop its Handshake keys on the first 1-RTT ACK (RFC 9001 4.1.2) and then
+ * waits for SETTINGS in silence. A copy that is lost too waits out the PTO
+ * (the loop keeps ticking for it); an acknowledged one ends it. */
+static void test_srvrun_reconfirm_on_loss(void) {
+  srvrun_conn* c = sr_sl_fixture_owed();
+  u8           pl[64];
+  u64          first = c->l.ackst.hs_done_pn1;
+  u64          copy, cwnd;
+  CHECK(first != 0);
+  for (int i = 0; i < 4; i++) {
+    srvrun_send_stop_sending(&g_sl_cfg, c, 0);
+  }
+  bytes_memset(c->l.path[0].pn_skipped1, 0, sizeof c->l.path[0].pn_skipped1);
+  srvrun_reconfirm_slot(&g_sl_ctx, 0);
+  CHECK(c->l.ackst.hs_done_pn1 == first); /* in flight, not lost */
+  cwnd              = c->cc.cwnd;
+  c->cc.cwnd        = 0;
+  c->mig.cc_from_pn = ~(u64)0; /* this step's ACKs leave the window alone */
+  sr_sl_step(c, pl, sr_np_ack(pl, sizeof pl, first, c->l.path[0].tx_pn - 1));
+  CHECK(srvrun_reconfirm_lost(c));
+  CHECK(c->l.ackst.hs_done_pn1 == first); /* no probe: the window holds it */
+  c->cc.cwnd = cwnd;
+  srvrun_reconfirm_slot(&g_sl_ctx, 0);
+  copy = c->l.ackst.hs_done_pn1;
+  CHECK(copy > first);
+  srvrun_reconfirm_slot(&g_sl_ctx, 0);
+  CHECK(c->l.ackst.hs_done_pn1 == copy);
+  sentmeta_init(&c->l.path[0].sent); /* the copy is lost, nothing in flight */
+  ackpolicy_on_ack_sent(&c->l.path[0].app_ack_policy);
+  CHECK(srvrun_slot_waiting(c));
+  g_sl_ctx.now_ms = c->l.ackst.reconfirm_at_ms - 1;
+  srvrun_reconfirm_slot(&g_sl_ctx, 0);
+  CHECK(c->l.ackst.hs_done_pn1 == copy);
+  g_sl_ctx.now_ms++;
+  srvrun_reconfirm_slot(&g_sl_ctx, 0);
+  copy = c->l.ackst.hs_done_pn1;
+  CHECK(copy == c->l.path[0].tx_pn);
+  sr_sl_step(c, pl, sr_np_ack(pl, sizeof pl, copy - 1, copy - 1));
+  CHECK(c->l.ackst.hs_done_pn1 == 0);
+  srvrun_reconfirm_slot(&g_sl_ctx, 0);
+  CHECK(c->l.ackst.hs_done_pn1 == 0);
+  g_sl_ctx.now_ms = 0;
+}
+
+/* RFC 10069 2.4: the packet is looked up on the path it left on, by its key,
+ * whatever the other paths' records hold. */
+static void test_srvrun_reconfirm_lost_per_path(void) {
+  srvrun_conn* c    = sr_sl_fixture_owed();
+  int          slot = WIRED_PATH_SLOTS - 1;
+  sentmeta_out pkt  = {pnkey_of(slot, 5), 0, 1, 1, 600, 0};
+  sentmeta_init(&c->l.path[0].sent);
+  CHECK(sentmeta_on_sent(&c->l.path[slot].sent, &pkt) == 1);
+  c->l.ackst.hs_done_pn1 = pnkey_of(slot, 5) + 1;
+  CHECK(!srvrun_reconfirm_lost(c));
+  sentmeta_init(&c->l.path[slot].sent);
+  CHECK(srvrun_reconfirm_lost(c));
+}
+
+/* The loop's ticks at g_sl_ctx's clock from from_ms to to_ms with nothing
+ * received; the packets sent. */
+static usz sr_sl_silence(u64 from_ms, u64 to_ms) {
+  srvrun_test_reset_send_count();
+  g_srvrun_env.step_now_on = 1;
+  for (u64 t = from_ms; t <= to_ms; t += SRVRUN_PTO_MS) {
+    g_srvrun_env.step_now_ms = t;
+    srvrun_fire_ptos(&g_sl_cfg, &g_sl_st);
+    srvrun_sweep_idle(&g_sl_cfg, &g_sl_st, t);
+  }
+  g_srvrun_env.step_now_on = 0;
+  return srvrun_test_send_count();
+}
+
+/* RFC 9000 13.3: a lost confirmation goes before new stream data. A response
+ * larger than the window refills it in the very step whose ACK declares the
+ * loss, so the tick after it always finds the window shut. */
+static void test_srvrun_reconfirm_before_backlog(void) {
+  static u8    body[256 * SRVRUN_CHUNK];
+  srvrun_conn* c           = sr_sl_fixture_owed();
+  u64          first       = c->l.ackst.hs_done_pn1;
+  u64          lo          = first;
+  u8           pl[64]      = {0x01}; /* PING */
+  c->resp[0].in_use        = 1;
+  c->resp[0].stream_id     = 0;
+  c->resp[0].stream_credit = sizeof body;
+  c->wtx.resp_idle         = 0;
+  c->conn_credit           = 1u << 24;
+  c->cc.cwnd               = 10 * srvrun_pkt_max(c);
+  c->l.path[0].pn_skip_at  = ~(u64)0;
+  bytes_memset(c->l.path[0].pn_skipped1, 0, sizeof c->l.path[0].pn_skipped1);
+  wired_sendsess_arm(&c->resp[0].sess, body, sizeof body, SRVRUN_CHUNK);
+  sr_sl_step(c, pl, 1);
+  CHECK(!srvrun_cwnd_has_room(c));
+  for (int i = 0; i < 3; i++) {
+    u64 hi = c->l.path[0].tx_pn - 1;
+    sr_sl_step(c, pl, sr_np_ack(pl, sizeof pl, lo, hi));
+    (void)sr_sl_silence(0, 0);
+    lo = hi + 1;
+  }
+  CHECK(c->resp[0].sess.q.cur < sizeof body); /* still a backlog */
+  CHECK(c->l.ackst.hs_done_pn1 != first);
+}
+
+/* The loop's tick resends a lost confirmation by itself, and in a window
+ * that only the total cached before the last stream's reset calls full. */
+static void test_srvrun_reconfirm_on_tick(void) {
+  srvrun_conn* c     = sr_sl_fixture_owed();
+  u64          first = c->l.ackst.hs_done_pn1;
+  sentmeta_init(&c->l.path[0].sent);
+  c->acct_inflight = c->cc.cwnd;
+  (void)sr_sl_silence(0, 0);
+  CHECK(c->l.ackst.hs_done_pn1 > first);
+}
+
+/* RFC 9002 6.2.1/6.2.4: the server's handshake is confirmed when complete
+ * (RFC 9001 4.1.2), so the 1-RTT PTO runs from the first 1-RTT packet and
+ * its probe is that packet's content, with no packet from the client. A
+ * client that never answers draws one probe per doubled PTO, until the idle
+ * timeout frees the slot (RFC 9000 10.1). */
+static void test_srvrun_reconfirm_on_pto(void) {
+  conntable    table[WIRED_CONNTABLE_CAP] = {0};
+  srvrun_conn* c                          = sr_sl_fixture_owed();
+  u64          first                      = c->l.ackst.hs_done_pn1;
+  u64          pto                        = srvrun_pto_deadline_ms(c, 0);
+  usz          sent;
+  g_sl_st.table = table;
+  CHECK(sr_sl_silence(0, pto - SRVRUN_PTO_MS) == 0);
+  CHECK(sr_sl_silence(pto, pto) == 1);
+  CHECK(c->l.ackst.hs_done_pn1 > first);
+  CHECK(
+      c->l.ackst.hs_done_pn1 ==
+      c->l.path[0].tx_pn); /* no PING took its place */
+  sent = sr_sl_silence(pto + 1, 4 * WIRED_SRVRUN_IDLE_MS);
+  CHECK(sent >= 2 && sent <= SRVRUN_PTO_MAX);
+  CHECK(c->up == 0);
+}
+
+/* RFC 9002 6.2.1: no Application Data probe or resend before the handshake
+ * is complete, whether the packet is in flight or lost. */
+static void test_srvrun_reconfirm_not_before_complete(void) {
+  srvrun_conn* c  = sr_sl_fixture_owed();
+  u64          pn = c->l.path[0].tx_pn;
+  c->s.phase      = WIRED_SERVER_HS_INITIAL;
+  g_sl_ctx.now_ms = 10000;
+  srvrun_pto_slot(&g_sl_ctx, 0);
+  srvrun_reconfirm_slot(&g_sl_ctx, 0);
+  sentmeta_init(&c->l.path[0].sent);
+  srvrun_pto_slot(&g_sl_ctx, 0);
+  srvrun_reconfirm_slot(&g_sl_ctx, 0);
+  CHECK(c->l.path[0].tx_pn == pn);
   g_sl_ctx.now_ms = 0;
 }
 
@@ -33746,6 +33920,12 @@ void test_srvrun(void) {
   test_srvrun_reconfirm_stops_once_acked();
   test_srvrun_reconfirm_backs_off();
   test_srvrun_reconfirm_older_ack_keeps_resending();
+  test_srvrun_reconfirm_on_loss();
+  test_srvrun_reconfirm_before_backlog();
+  test_srvrun_reconfirm_on_tick();
+  test_srvrun_reconfirm_lost_per_path();
+  test_srvrun_reconfirm_on_pto();
+  test_srvrun_reconfirm_not_before_complete();
   test_srvrun_pto_probe_bypasses_pacing_too();
   test_srvrun_slot_release_grants_one_more_stream();
   test_srvrun_stream_limit_never_decreases();

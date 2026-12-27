@@ -70,9 +70,11 @@ static void srvrun_reconfirm(const srvrun_step_ctx* ctx, srvrun_conn* c) {
 }
 
 /* RFC 9000 13.3: HANDSHAKE_DONE is retransmitted until acknowledged --
- * confirmed, and the latest packet carrying it not yet acknowledged. */
+ * confirmed, and the latest packet carrying it (its frames cached) not yet
+ * acknowledged. */
 static int srvrun_reconfirm_owed(const srvrun_conn* c) {
-  return wired_server_is_confirmed(&c->s) && c->l.ackst.hs_done_pn1 != 0;
+  return wired_server_is_confirmed(&c->s) && c->l.ackst.hs_done_pn1 != 0 &&
+         c->l.confirm_frames_len != 0;
 }
 
 /* RFC 9002 6.2: the replay is paced like a probe -- at most once per PTO
@@ -88,15 +90,54 @@ static int srvrun_reconfirm_due(
  * count (reconfirm_n, capped at SRVRUN_PTO_MAX): the receive path runs
  * before the PTO timer, so a peer streaming header-only datagrams would
  * draw every re-send before pto_count ever rose. */
-void srvrun_reconfirm_on_hs_probe(
-    const srvrun_step_ctx* ctx, srvrun_conn* c, wired_mspan dg) {
-  srvloop_ackst* a = &c->l.ackst;
-  if (!srvrun_reconfirm_due(ctx, c, dg)) {
-    return;
-  }
+static void srvrun_reconfirm_paced(const srvrun_step_ctx* ctx, srvrun_conn* c) {
+  srvloop_ackst* a   = &c->l.ackst;
   a->reconfirm_at_ms = ctx->now_ms + srvrun_pto_deadline_ms(c, a->reconfirm_n);
   a->reconfirm_n     = (int)u64_min((u64)a->reconfirm_n + 1, SRVRUN_PTO_MAX);
   srvrun_reconfirm(ctx, c);
+}
+
+void srvrun_reconfirm_on_hs_probe(
+    const srvrun_step_ctx* ctx, srvrun_conn* c, wired_mspan dg) {
+  if (srvrun_reconfirm_due(ctx, c, dg)) {
+    srvrun_reconfirm_paced(ctx, c);
+  }
+}
+
+int srvrun_reconfirm_probe(const srvrun_step_ctx* ctx, srvrun_conn* c) {
+  if (!srvrun_reconfirm_owed(c)) {
+    return 0;
+  }
+  srvrun_reconfirm_paced(ctx, c);
+  return 1;
+}
+
+/* key's packet is not in the sent-packet record of the path it left on. */
+static int srvrun_key_unrecorded(const srvrun_conn* c, u64 key) {
+  return sentmeta_find(&c->l.path[pnkey_slot(key)].sent, key) == SENTMETA_CAP;
+}
+
+int srvrun_reconfirm_lost(const srvrun_conn* c) {
+  return c->up && srvrun_reconfirm_owed(c) &&
+         srvrun_key_unrecorded(c, c->l.ackst.hs_done_pn1 - 1);
+}
+
+/* RFC 9002 7.5 exempts only probes from the congestion window, and the
+ * resend after a declared loss is not one. A stream reset since the last
+ * resync still counts in the cached bytes in flight. */
+static void srvrun_reconfirm_if_room(
+    const srvrun_step_ctx* ctx, srvrun_conn* c) {
+  srvrun_acct_resync(c);
+  if (srvrun_cwnd_has_room(c)) {
+    srvrun_reconfirm_paced(ctx, c);
+  }
+}
+
+void srvrun_reconfirm_slot(const srvrun_step_ctx* ctx, int slot) {
+  srvrun_conn* c = &ctx->st->conns[slot];
+  if (ctx->now_ms >= c->l.ackst.reconfirm_at_ms && srvrun_reconfirm_lost(c)) {
+    srvrun_reconfirm_if_room(ctx, c);
+  }
 }
 
 /* RFC 9000 13.3: this step's ACK of the latest HANDSHAKE_DONE carrier ends

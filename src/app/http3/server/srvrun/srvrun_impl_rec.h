@@ -59,4 +59,21 @@ int  srvrun_boot_hs_probe(const srvrun_step_ctx* ctx, srvrun_conn* c);
 void srvrun_boot_on_client_initial(
     const srvrun_step_ctx* ctx, srvrun_conn* c, wired_mspan dg);
 
+/* RFC 9002 6.2.4: the unacknowledged confirmation as c's PTO probe; 0 when
+ * there is none to send. */
+int srvrun_reconfirm_probe(const srvrun_step_ctx* ctx, srvrun_conn* c);
+/* The latest packet carrying HANDSHAKE_DONE left the sent-packet record
+ * without an ACK: declared lost (RFC 9002 6.1), or never recorded because
+ * the record was full. */
+int srvrun_reconfirm_lost(const srvrun_conn* c);
+/* RFC 9000 13.3: a lost confirmation is resent without waiting for a
+ * Handshake probe. A client that takes the first 1-RTT ACK as confirmation
+ * (RFC 9001 4.1.2) has dropped its Handshake keys, sends no such probe, and
+ * waits in silence for the SETTINGS in the same packet. */
+void srvrun_reconfirm_slot(const srvrun_step_ctx* ctx, int slot);
+/* An armed 1-RTT PTO (RFC 9002 A.8 -- a DATAGRAM-only flight included, RFC
+ * 9221 5.2), or a lost confirmation, whose resend waits for its time with
+ * nothing in flight. */
+int srvrun_probe_waiting(const srvrun_conn* c);
+
 #endif
