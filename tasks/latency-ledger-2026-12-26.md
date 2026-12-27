@@ -45,7 +45,7 @@ covered by any number here: Safari, macOS, phones, real access networks.
 - [x] 7 Refill of flow-control and stream credit — already done, one fault fixed: stream and connection credit and MAX_STREAMS are raised as data is consumed (`srvrun_grant.c`, `srvrun_reannounce.c`). A stream reset before its first byte, or whose header arrived in pieces, kept its credit; fixed in 9108bfa6c. See "Stream credit".
 - [x] 8 Small writes joined — adopted (app): video goes out in writes of up to 8 KB, not 480 bytes; the server already joined its writes, and a late FIN is point 3. See "Video writes". Commit 025440e5b.
 - [x] 9 Priorities — adopted (app; the SDK already orders by them): on the uplink chat, voice, camera, screen, attachments through `sendOrder`; on the downlink through Publisher Priority. The browser has no queue for the stream limit to order. DATAGRAM before stream data: see "Send times". See "Priorities".
-- [ ] 10 Old data is not sent — (adopt, T3 and T13). Queued DATAGRAMs have no age limit.
+- [x] 10 Old data is not sent — already done for video: a new Group outranks the old one, delivery timeouts are honoured, and the viewer drops frames of an older Group (point 13). An age limit for queued DATAGRAMs: not adopted, it never acts in a call, see "Age limit".
 - [x] 11 First frame in one round trip — already done: SUBSCRIBE carries the request for the current Group, so history and live start in one round trip without waiting for SUBSCRIBE_OK. First picture 89-114 ms after the join in s17.
 - [x] 12 Keyframes on demand — a longer keyframe interval: not adopted, see "Keyframe interval". Asking for one when it is needed: adopted, see "Keyframe requests".
 - [x] 13 Low-latency encoder and decoder settings — adopted (app): the decoder gives each frame out at once and is configured again only when codec or size change; a frame of an older Group is dropped. The encoder already ran in real-time mode. See "Video writes".
@@ -53,7 +53,7 @@ covered by any number here: Safari, macOS, phones, real access networks.
 - [x] 15 Congestion control chosen by measurement — already done, CUBIC stays the default: BBR carries 4.5 to 7 times more at 2 % loss, but holds a queue that DATAGRAMs wait in (p95 73 against 27 ms). An application can choose BBR. See "Send times".
 - [x] 16 Bitrate adaptation — hub side adopted: a viewer whose link is too slow is moved to the low variant and back. See "Track switching". Sender side not adopted: the browser gave no connection statistics in any of 4,229 samples, and on a 300 kbps uplink the bitrate already reaches its floor within 13 s.
 - [x] 17 Fast connection setup — adopted: the TCP path starts 750 ms after WebTransport and may win after 1250 ms; `TCP_NODELAY` was already set. 0-RTT for rejoin: not adopted, the first flight changes state (PUBLISH, room join) and the server hands out no ticket key. See "Connection setup".
-- [~] 18 DATAGRAM loss and capacity — second copy of voice: adopted, see "Voice loss"; DATAGRAMs before streams for voice: adopted, see "Send times"; order by Object ID and capacity already done. Age limit for queued DATAGRAMs: T3.
+- [x] 18 DATAGRAM loss and capacity — second copy of voice: adopted, see "Voice loss"; DATAGRAMs before streams for voice: adopted, see "Send times"; order by Object ID and capacity already done. age limit for queued DATAGRAMs: not adopted, see "Age limit".
 - [x] 19 Copies and allocation — adopted: a piece that only continues a held Object is appended in place instead of joining the whole Object again, see "SDK micro-measurements". No allocation at run time (already so).
 - [x] 20 Send as long as possible — adopted with point 1: the loop comes back when the next send is due. An idle server uses 0 ms of CPU per second, as before.
 - [x] 21 Batched UDP I/O — GSO and recvmmsg already done; UDP receive buffer raised to 512 KiB: adopted, see "SDK micro-measurements". UDP_GRO: not adopted, clients rarely send runs of equal packets.
@@ -298,6 +298,29 @@ Without the stream turns above, camera p50 on the 600 kbps downlink rose by
 13 % over 10 seeds. Writes of 16 KB were worse on a 250 kbps uplink in 3 of
 3 runs, so the size is 8 KB. The price: on uplinks of 350 kbps or less an
 earlier run lost 0.2 to 0.8 points more voice.
+
+### Age limit for queued DATAGRAMs (points 10 and 18), not adopted
+
+Written, tested and measured: voice that waited over 160 ms in the server is
+dropped when newer voice waits behind it. In calls of 60 s the limit never
+acted, in 13 runs at 400 and 600 kbps downlink and at RTT 150 ms with 5 %
+loss, and in 8 more with a link queue of only 50 ms (runs 52134054990 and
+52136178650). Voice goes first already (see "Send times").
+
+It does act in the lab, with three people talking without a pause at
+400 kbps, RTT 150 ms and 5 % loss: p95 wait 1.3 and 3.1 s without, 0.11 and
+0.06 s with the limit. That is two runs a side, and voice frames in time were
+not counted. Worth another look if rooms grow beyond four people.
+
+### Stalls found on the way
+
+- A new Group whose first packet was lost filled a store of 8 early frames;
+  the server then acknowledged nothing for 4 to 5 s. With 32 the longest
+  camera freeze in 12 runs of 120 s is 0.81 s; before, one run reached
+  3.59 s. Commit a6231a607, run 52072572452.
+- A lost handshake confirmation was not sent again in time, and the setup
+  hung: 5 of 120 at 5 % loss and 3 of 56 at 10 %, now 0 and 0. Commit
+  8f044778c.
 
 ### SDK micro-measurements (points 19, 21 and 26)
 
