@@ -113,9 +113,12 @@ int srvrun_reconfirm_probe(const srvrun_step_ctx* ctx, srvrun_conn* c) {
   return 1;
 }
 
-/* key's packet is not in the sent-packet record of the path it left on. */
+/* key's packet is not in the sent-packet record of the path it left on, or
+ * that path does not answer. */
 static int srvrun_key_unrecorded(const srvrun_conn* c, u64 key) {
-  return sentmeta_find(&c->l.path[pnkey_slot(key)].sent, key) == SENTMETA_CAP;
+  int slot = pnkey_slot(key);
+  return c->pth[slot].skipped ||
+         sentmeta_find(&c->l.path[slot].sent, key) == SENTMETA_CAP;
 }
 
 int srvrun_reconfirm_lost(const srvrun_conn* c) {

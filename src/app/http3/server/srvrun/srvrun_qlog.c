@@ -34,6 +34,7 @@ void srvrun_pump_sess(const srvrun_step_ctx* ctx, int slot) {
   if (!wired_server_is_confirmed(&c->s)) {
     return;
   }
+  srvrun_mp_requeue_skipped(c);
   srvrun_acct_resync(c); /* pick up ACK/requeue/reap/re-arm effects wholesale
                           * before any gate reads the cached totals */
   srvrun_prio_refresh(c);

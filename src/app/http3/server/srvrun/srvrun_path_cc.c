@@ -29,21 +29,23 @@ void srvrun_path_cc_restart(
   p->mig.cc_from_pn = srvloop_next_key(&c->l, c->l.txp);
 }
 
-/* The lowest open path's slot; 0, the handshake's, while none is open. */
+/* The best open path's slot (srvrun_mp_other_open); 0, the handshake's, while
+ * none is open. */
 int srvrun_mp_open_slot(const srvrun_conn* c) {
-  for (int i = 0; i < c->mp.n; i++) {
-    if (c->mp.slot[i].st == MPATH_OPEN) {
-      return i;
-    }
-  }
-  return 0;
+  int best = srvrun_mp_other_open(c, -1);
+  return best < 0 ? 0 : best;
+}
+
+/* Slot i is open and answers. */
+static int srvrun_mp_answers(const srvrun_conn* c, int i) {
+  return c->mp.slot[i].st == MPATH_OPEN && !c->pth[i].skipped;
 }
 
 /* Where packets go that no rule sends elsewhere: back on the path of the
- * datagram being processed if that one is open, else the lowest open one. A
- * tick has no datagram (in_step 0). */
+ * datagram being processed if that one is open and not skipped, else on the
+ * best open one. A tick has no datagram (in_step 0). */
 void srvrun_mp_tx_default(srvrun_conn* c, int in_step) {
-  int back = in_step && c->mp.slot[c->l.rxp].st == MPATH_OPEN;
+  int back = in_step && srvrun_mp_answers(c, c->l.rxp);
   c->l.txp = back ? c->l.rxp : (u8)srvrun_mp_open_slot(c);
 }
 

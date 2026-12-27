@@ -1,7 +1,7 @@
 #include "app/http3/server/srvrun/srvrun_impl.h"
 
-/* RFC 9002 A.8-A.9 for the 1-RTT space on a poll tick: the loss-detection
- * timer's two modes, time-threshold loss and the PTO. */
+/* RFC 9002 A.8-A.9 for the 1-RTT space on a poll tick: the PTO mode of the
+ * loss-detection timer (srvrun_loss_timer.c has the other one). */
 
 static int srvrun_rec_elicits(const sentmeta_pkt* p);
 static int srvrun_pto_space_ok(const srvrun_conn* c, int slot);
@@ -11,10 +11,10 @@ static void srvrun_pto_sess(
     const srvrun_conn* c, wired_sendsess* sess, u64 credit, int in_use);
 static void srvrun_pto_requeue_all(srvrun_conn* c);
 static void srvrun_pto_ping(const srvrun_step_ctx* ctx, srvrun_conn* c);
+static void srvrun_pto_no_data(const srvrun_step_ctx* ctx, srvrun_conn* c);
 static void srvrun_pto_probe(const srvrun_step_ctx* ctx, int slot);
+static void srvrun_pto_send(const srvrun_step_ctx* ctx, int slot, int p);
 static void srvrun_pto_path(const srvrun_step_ctx* ctx, int slot, int p);
-static int  srvrun_loss_timer_path(
-    const srvrun_step_ctx* ctx, srvrun_conn* c, int slot);
 
 static int srvrun_rec_elicits(const sentmeta_pkt* p) {
   return p->used && p->ack_eliciting;
@@ -87,24 +87,29 @@ static void srvrun_pto_requeue_all(srvrun_conn* c) {
   }
 }
 
-/* RFC 9002 6.2.4: no stream data to send -- the confirmation if it is still
- * unacknowledged, else a single PING. */
+/* RFC 9002 6.2.4: a single PING. */
 static void srvrun_pto_ping(const srvrun_step_ctx* ctx, srvrun_conn* c) {
   u8         pl[MIN_INITIAL_DATAGRAM];
   u8         out[1500];
   wired_obuf ob  = obuf_of(out, sizeof out);
   usz        pln = srvrun_path_payload(pl, 0, 0, 0, 1);
   wired_span d   = srvloop_tx_dcid(&c->l);
-  if (srvrun_reconfirm_probe(ctx, c)) {
-    return;
-  }
   if (srvrun_seal_path_payload(c, d, pl, pln, 0, &ob)) {
     srvrun_send(ctx->cfg, c, wired_span_of(out, ob.len), "PTO PING sent\n");
   }
 }
 
+/* No stream data to send: the confirmation if it is still unacknowledged, else
+ * a PING. */
+static void srvrun_pto_no_data(const srvrun_step_ctx* ctx, srvrun_conn* c) {
+  if (!srvrun_reconfirm_probe(ctx, c)) {
+    srvrun_pto_ping(ctx, c);
+  }
+}
+
 /* RFC 9002 A.9 PTO mode: up to two ack-eliciting packets past cwnd and
- * pacing (7.5) -- new data, else retransmitted data, else srvrun_pto_ping. */
+ * pacing (7.5) -- new data, else retransmitted data, else
+ * srvrun_pto_no_data. */
 static void srvrun_pto_probe(const srvrun_step_ctx* ctx, int slot) {
   srvrun_conn*  c = &ctx->st->conns[slot];
   srvloop_path* p = &c->l.path[c->l.txp];
@@ -112,12 +117,23 @@ static void srvrun_pto_probe(const srvrun_step_ctx* ctx, int slot) {
   srvrun_pto_requeue_all(c);
   srvrun_pump_sess(ctx, slot);
   if (p->probe_n == SRVRUN_PTO_PROBES) {
-    srvrun_pto_ping(ctx, c);
+    srvrun_pto_no_data(ctx, c);
   }
   p->probe_n = 0;
 }
 
-/* The PTO of path p: its probe leaves on p itself. */
+/* The probe of path p leaves on p itself; a skipped path gets no data. */
+static void srvrun_pto_send(const srvrun_step_ctx* ctx, int slot, int p) {
+  srvrun_conn* c = &ctx->st->conns[slot];
+  c->l.txp       = (u8)p;
+  if (c->pth[p].skipped) {
+    srvrun_pto_ping(ctx, c);
+    return;
+  }
+  srvrun_pto_probe(ctx, slot);
+}
+
+/* The PTO of path p. */
 static void srvrun_pto_path(const srvrun_step_ctx* ctx, int slot, int p) {
   srvrun_conn* c = &ctx->st->conns[slot];
   if (!srvrun_pto_fire_due(c, p, ctx->now_ms)) {
@@ -131,9 +147,9 @@ static void srvrun_pto_path(const srvrun_step_ctx* ctx, int slot, int p) {
     srvrun_free_slot(ctx->cfg, ctx->st, slot);
     return;
   }
-  c->l.txp = (u8)p;
   c->l.path[p].pto_count++;
-  srvrun_pto_probe(ctx, slot);
+  srvrun_mp_note_pto(c, p, ctx->now_ms);
+  srvrun_pto_send(ctx, slot, p);
 }
 
 /* A slot the budget freed is down, so no later path of it is due. */
@@ -161,43 +177,6 @@ void srvrun_send_tick_slot(const srvrun_step_ctx* ctx, int slot) {
     return;
   }
   if (!srvrun_dgring_overdue(ctx, slot)) {
-    srvrun_pump_sess(ctx, slot);
-  }
-}
-
-/* 1 while the loss timer is armed and has come due at now_ms. */
-int srvrun_loss_timer_due(const srvrun_conn* c, int slot, u64 now_ms) {
-  return c->pth[slot].loss_time_us &&
-         now_ms * 1000 >= c->pth[slot].loss_time_us;
-}
-
-/* Rounded up: a wake before loss_time_us would find nothing due. */
-u64 srvrun_loss_at_ms(const srvrun_conn* c, int slot) {
-  return (c->pth[slot].loss_time_us + 999) / 1000;
-}
-
-/* 1 if the loss timer of path slot fired and its loss pass has run. */
-static int srvrun_loss_timer_path(
-    const srvrun_step_ctx* ctx, srvrun_conn* c, int slot) {
-  if (!c->up || !srvrun_loss_timer_due(c, slot, ctx->now_ms)) {
-    return 0;
-  }
-  srvrun_loss_pass(ctx->cfg, c, slot, ctx->now_ms, c->pth[slot].largest_acked);
-  return 1;
-}
-
-/* RFC 9002 A.9 OnLossDetectionTimeout, time-threshold mode: a path's timer
- * fired, so run its loss pass (requeue, window, timer re-arm) without an
- * ACK, then let the pump resend what it requeued. */
-void srvrun_loss_timer_slot(const srvrun_step_ctx* ctx, int slot) {
-  srvrun_conn* c     = &ctx->st->conns[slot];
-  int          fired = 0;
-  c->l.now_ms        = ctx->now_ms;
-  for (int p = srvrun_pth_next(c, 0); p < c->mp.n;
-       p     = srvrun_pth_next(c, p + 1)) {
-    fired |= srvrun_loss_timer_path(ctx, c, p);
-  }
-  if (fired) {
     srvrun_pump_sess(ctx, slot);
   }
 }

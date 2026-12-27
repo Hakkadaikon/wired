@@ -79,6 +79,10 @@ typedef struct {
   /** 1 once the client acknowledged a packet of this path: largest_acked 0
    * alone may also mean that nothing was. */
   u8 any_acked;
+  /** RFC 10069 5.7: 1 while the path does not answer and another one is open
+   * (srvrun_mp_note_pto): no data is sent on it, only the PINGs of its probe
+   * timer. The first ACK for one of its packets ends it. */
+  u8 skipped;
   /** RFC 8899 DPLPMTUD: the search state, giving pmtu_mps the Maximum
    * Packet Size to fill instead of a fixed guess. */
   pmtu pmtu;

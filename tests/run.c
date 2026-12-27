@@ -681,6 +681,7 @@
 #include "app/http3/server/srvrun/srvrun_amp.c"
 #include "app/http3/server/srvrun/srvrun_own_cid.c"
 #include "app/http3/server/srvrun/srvrun_mp_cid.c"
+#include "app/http3/server/srvrun/srvrun_mp_skip.c"
 #include "app/http3/server/srvrun/srvrun_path_cc.c"
 #include "app/http3/server/srvrun/srvrun_peer_reset.c"
 #include "app/http3/server/srvrun/srvrun_answer.c"
@@ -743,6 +744,7 @@
 #include "app/http3/server/srvrun/srvrun_prime.c"
 #include "app/http3/server/srvrun/srvrun_pto.c"
 #include "app/http3/server/srvrun/srvrun_pto_probe.c"
+#include "app/http3/server/srvrun/srvrun_loss_timer.c"
 #include "app/http3/server/srvrun/srvrun_pump.c"
 #include "app/http3/server/srvrun/srvrun_pump_one.c"
 #include "app/http3/server/srvrun/srvrun_qenc.c"
@@ -1465,6 +1467,7 @@
 #include "app/srvrun_rfc9218_test.c"
 #include "app/srvrun_mp_test.c"
 #include "app/srvrun_mp_cid_test.c"
+#include "app/srvrun_mp_rec_test.c"
 #include "app/sigmask_test.c"
 #include "app/certreload_test.c"
 #include "app/srvkeys_test.c"
@@ -2053,6 +2056,7 @@ int main(void) {
   test_srvrun_rfc9218();
   test_srvrun_mp();
   test_srvrun_mp_cid();
+  test_srvrun_mp_rec();
   test_sigmask();
   test_certreload();
   test_srvkeys();

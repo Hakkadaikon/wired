@@ -84,7 +84,7 @@ static u64 srvrun_rec_largest(const srvloop_path* p) {
 static void srvrun_rec_note(
     srvrun_conn* c, int slot, const srvrun_rec_acked* a, u64 now_ms) {
   if (a->any) {
-    c->l.path[slot].pto_count = 0;
+    srvrun_mp_note_ack(c, slot);
   }
   if (srvrun_rec_samples(&c->pth[slot], a)) {
     srvrun_rtt_update(

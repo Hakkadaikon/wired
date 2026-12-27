@@ -96,9 +96,21 @@ u32 srvrun_wt_pass_key(const srvrun_conn* c, u64 live) {
 }
 
 /* r has new bytes to send, and window, credit and log let them go. */
-static int srvrun_resp_ready(const srvrun_conn* c, const srvrun_resp* r) {
-  return r->in_use && !wired_sendq_all_sent(&r->sess.q) &&
+static int srvrun_resp_new_ready(const srvrun_conn* c, const srvrun_resp* r) {
+  return !wired_sendq_all_sent(&r->sess.q) &&
          srvrun_can_send_new(c, &r->sess, r->stream_credit);
+}
+
+/* A resend waits for the pacer only with several paths (srvrun_probe_owed). */
+static int srvrun_resp_resend_ready(
+    const srvrun_conn* c, const srvrun_resp* r) {
+  return c->mp.n > 1 && srvrun_has_requeued(&r->sess) &&
+         srvrun_pump_gate_ok(c, &r->sess, r->stream_credit);
+}
+
+static int srvrun_resp_ready(const srvrun_conn* c, const srvrun_resp* r) {
+  return r->in_use &&
+         (srvrun_resp_new_ready(c, r) || srvrun_resp_resend_ready(c, r));
 }
 
 static int srvrun_any_resp_ready(const srvrun_conn* c) {

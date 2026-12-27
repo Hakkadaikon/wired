@@ -18,12 +18,18 @@ static void srvrun_pmtu_chunk_set(wired_sendsess* s, usz mps);
 #define SRVRUN_PMTU_BASE_SLICE \
   (PMTU_BASE - PMTU_OVERHEAD - SRVRUN_STREAM_HDR_MAX)
 
+static int srvrun_resend_queued(const srvrun_conn* c) {
+  return srvrun_any_resp_requeued(c) || srvrun_any_wtsend_requeued(c);
+}
+
 /* A probe is owed: a retransmit queued in any resp[]/wtsend slot
  * (srvrun_has_requeued), or a PTO allowance (probe_n) that new data may use.
- * The round-level trigger for bypassing the pacing gate below. */
+ * The round-level trigger for bypassing the pacing gate below. With several
+ * paths a retransmit may be a whole window moved from another path, so only
+ * the allowance counts. */
 static int srvrun_probe_owed(const srvrun_conn* c) {
-  return c->l.path[c->l.txp].probe_n || srvrun_any_resp_requeued(c) ||
-         srvrun_any_wtsend_requeued(c);
+  return c->l.path[c->l.txp].probe_n ||
+         (c->mp.n < 2 && srvrun_resend_queued(c));
 }
 
 /* RFC 9002 7.5: a PTO probe must not be blocked by the congestion

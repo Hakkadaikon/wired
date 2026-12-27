@@ -70,7 +70,7 @@ void srvrun_boot_on_client_initial(
 int srvrun_reconfirm_probe(const srvrun_step_ctx* ctx, srvrun_conn* c);
 /* The latest packet carrying HANDSHAKE_DONE left the sent-packet record
  * without an ACK: declared lost (RFC 9002 6.1), or never recorded because
- * the record was full. */
+ * the record was full. Or its path is skipped (srvrun_pth.skipped). */
 int srvrun_reconfirm_lost(const srvrun_conn* c);
 /* RFC 9000 13.3: a lost confirmation is resent without waiting for a
  * Handshake probe. A client that takes the first 1-RTT ACK as confirmation
@@ -85,5 +85,16 @@ void srvrun_mp_tx_default(srvrun_conn* c, int in_step);
 void srvrun_mp_acct_split(srvrun_conn* c);
 /* The largest PTO, without backoff, of the validating and open paths. */
 u64 srvrun_mp_max_pto_ms(const srvrun_conn* c);
+
+/* The best open path other than slot: one that answers, else the one with the
+ * fewest PTOs, the lowest at a tie; -1 if there is none (srvrun_mp_skip.c). */
+int srvrun_mp_other_open(const srvrun_conn* c, int slot);
+/* The PTO of path slot fired: skip the path if it was the second in a row. */
+void srvrun_mp_note_pto(srvrun_conn* c, int slot, u64 now_ms);
+/* A packet sent on slot was acknowledged: the path answers. */
+void srvrun_mp_note_ack(srvrun_conn* c, int slot);
+/* Queue what is in flight on the skipped paths for a resend on the current
+ * one. What a full requeue leaves behind follows in a later pass. */
+void srvrun_mp_requeue_skipped(srvrun_conn* c);
 
 #endif

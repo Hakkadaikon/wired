@@ -118,6 +118,12 @@ void srvrun_notify_uni_blocked(const srvrun_cfg* cfg, srvrun_conn* c) {
   c->uni_blocked_sent_at = limit;
 }
 
+/* RFC 10069 5.3: with several paths a whole window may have moved here from
+ * another path, so only a PTO probe goes past this path's window. */
+static int srvrun_resend_fits(const srvrun_conn* c) {
+  return c->mp.n < 2 || srvrun_cwnd_has_room(c);
+}
+
 /* 1 when sess may send right now: a queued probe retransmit only needs the
  * log gate (RFC 9002 7.5 bypasses cwnd for it); brand-new data needs both
  * gates. The log gate is checked for a probe too, even though
@@ -130,7 +136,7 @@ void srvrun_notify_uni_blocked(const srvrun_cfg* cfg, srvrun_conn* c) {
 int srvrun_pump_gate_ok(
     const srvrun_conn* c, const wired_sendsess* sess, u64 credit) {
   if (srvrun_has_requeued(sess)) {
-    return srvrun_sess_log_room(sess);
+    return srvrun_sess_log_room(sess) && srvrun_resend_fits(c);
   }
   return srvrun_can_send_new(c, sess, credit);
 }
