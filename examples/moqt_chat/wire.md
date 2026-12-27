@@ -205,6 +205,10 @@ FILL_PARAMETERS(0x23、9.19.15)は、Length を持たない Parameter の数と 
 
 画面共有とカメラは、キーフレームごとに新しい Group を始める。途中参加した購読者は最新の Group をキーフレームから受け取るので、最初のフレームをすぐにデコードできる。
 
+画面共有とカメラの Group ID は 0 からではなく、送る側がセッションを始めた時刻(1970 年からのミリ秒)から 1 ずつ増える。同じ参加者が再読み込みや別のタブで始めた次のセッションの Group は、前のセッションの Group より新しくなる。
+
+Group ごとにストリームが違うので、前の Group の残りが新しい Group のキーフレームのあとに届くことがある。購読する側は、新しい Group のキーフレームが全部そろうまで前の Group を再生し、そろったら前の Group の残りを捨てる。別の端末の時計が遅れていて次のセッションの Group ID が小さくなったときは、再生中の Group が 3 秒(`SCREEN_STALL_MS`)止まったあとに届いた小さい Group のキーフレームから、その番号に合わせ直す。
+
 キーフレームは 2 秒ごとに送る(`screenSharePipeline.ts` の `KEYFRAME_INTERVAL_MS`)。それより早くキーフレームが必要になった購読者は、新しい Group を頼む(9.19.19)。
 
 - 送る側は、画面共有とカメラの Track を Track Property の DYNAMIC_GROUPS(0x30)= 1 を付けて PUBLISH する(10.6)。この Property がない Track には頼まない。
@@ -403,4 +407,4 @@ High と Low の間の切り替えでは、ハブが古い購読を Group の境
 | `ssts_algs`、`ssts_alg_n` | SSTS のアルゴリズムの一覧 | {0xff01(backpressure)、0(default)} |
 | `ssts_cap_kbps` | default のアルゴリズムの帯域 | 0(上限なし) |
 
-クライアントは、ハブの SETUP に SSTS_ALGORITHMS があるときだけ別版を使う。ないときは `<id>/screen` だけを配信・購読し、switching set も、この Group の選別も使わない。画質の選択と HI / LO のバッジも出さない。
+クライアントは、ハブの SETUP に SSTS_ALGORITHMS があるときだけ別版を使う。ないときは `<id>/screen` だけを配信・購読し、switching set は使わない。画質の選択と HI / LO のバッジも出さない。デコーダーの手前での Group の選別(4 節)は、別版を使わないときの画面共有にも、カメラにも働く。

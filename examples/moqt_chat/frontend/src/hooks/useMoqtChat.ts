@@ -29,7 +29,6 @@ import {
 	type ChatAttachment as WireChatAttachment,
 } from "@/lib/moqtClient";
 import { MoqtScreenClient, type ScreenQuality } from "@/lib/moqtScreenClient";
-import type { screenFrameReassemblerInit } from "@/lib/moqtScreenWire";
 import { TRANSPORT_NAME, type TransportMode } from "@/lib/moqtTransport";
 import { relayHttps } from "@/lib/moqtUri";
 import { MoqtVoiceClient } from "@/lib/moqtVoiceClient";
@@ -659,7 +658,7 @@ export function settleScreenTileQuality(
 // transient user activation (a real-browser constraint the e2e harness's
 // faked getDisplayMedia cannot exercise, per its own doc comment), so
 // startCapture must be the first thing awaited after a click -- publish
-// only needs to complete before the first sendVideoChunk, which happens
+// only needs to complete before the first sendVideoFrame, which happens
 // later once frames start flowing. If startCapture rejects (permission
 // denied, user cancelled the picker), publish is never called -- no track
 // gets PUBLISHed for a share that never started.
@@ -751,8 +750,6 @@ export type SessionRefs = {
 	screenShare: { current: { stop: () => void } | null };
 	screen: { current: { close: () => void } | null };
 	screenReceive: { current: unknown };
-	screenReassemblers: { current: Map<string, unknown> };
-	screenKeyframeMeta: { current: Map<string, unknown> };
 	screenStall: { current: Map<string, unknown> };
 	camera: { current: { leave: () => void } | null };
 	client: { current: { close: () => void } | null };
@@ -846,8 +843,6 @@ export function teardownSession(
 	refs.screen.current?.close();
 	refs.screen.current = null;
 	refs.screenReceive.current = null;
-	refs.screenReassemblers.current.clear();
-	refs.screenKeyframeMeta.current.clear();
 	clearStalls(refs.screenStall.current, store, keepCapture);
 	store.setScreenShareError(null);
 	store.clearCameraTiles();
@@ -1363,23 +1358,6 @@ export function useMoqtChat() {
 		start: startCamera,
 		api: cameraApi,
 	} = useCameraVideo(makeProcessor);
-	// One frame reassembler per remote sender AND variant ("<id>/hi",
-	// "<id>/lo"): moqtScreenWire.ts's reassembler is single-stream state (a
-	// `pending` frame keyed by seq), so sharing one across senders would
-	// corrupt whichever sender's frame wasn't currently being assembled the
-	// moment two people share at once -- and each variant has its own seq
-	// count, so a switch must not splice one variant's chunks onto the
-	// other's pending frame. The decoder stays one per sender.
-	const screenReassemblersRef = useRef<
-		Map<string, ReturnType<typeof screenFrameReassemblerInit>>
-	>(new Map());
-	// width/height/codec ride only on a keyframe's idx===0 chunk (wire
-	// format, moqtScreenWire.ts), but a frame reassembles on its LAST
-	// arriving chunk, whose own fields are undefined -- so the keyframe's
-	// metadata has to be remembered per-sender and reapplied at reassembly.
-	const screenKeyframeMetaRef = useRef<
-		Map<string, { width?: number; height?: number; codec?: string }>
-	>(new Map());
 	// One stall detector per remote sender, fed by onFrame below and polled
 	// from the drain loop's tick into the store's stalledScreenTiles.
 	const screenStallRef = useRef<Map<string, StallDetector>>(new Map());
@@ -1531,8 +1509,6 @@ export function useMoqtChat() {
 					screenShare: screenShareRef,
 					screen: screenRef,
 					screenReceive: screenReceiveRef,
-					screenReassemblers: screenReassemblersRef,
-					screenKeyframeMeta: screenKeyframeMetaRef,
 					screenStall: screenStallRef,
 					camera: cameraRef,
 					client: clientRef,
@@ -1877,8 +1853,6 @@ export function useMoqtChat() {
 			const screen = new MoqtScreenClient(
 				client,
 				screenClientCallbacks({
-					screenReassemblers: screenReassemblersRef,
-					screenKeyframeMeta: screenKeyframeMetaRef,
 					screen: screenRef,
 					screenReceive: screenReceiveRef,
 					screenShare: screenShareRef,
@@ -2056,7 +2030,7 @@ export function useMoqtChat() {
 		clearOwnScreenStall(screenStallRef.current, store);
 		// Also FIN the long-lived send stream (MoqtScreenClient.close(), same
 		// shape as teardownSession's voice.close()): without this, a later
-		// startScreenShare() reuses the OLD stream's writer (sendVideoChunk's
+		// startScreenShare() reuses the OLD stream's writer (sendVideoFrame's
 		// #write only opens a new one when #writer is unset) and never sends a
 		// fresh SUBGROUP_HEADER. The hub clears its relay entry on every
 		// re-PUBLISH, so those un-headered bytes classify as neither a

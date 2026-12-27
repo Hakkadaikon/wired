@@ -63,8 +63,6 @@ function fakeSessionRefs(): SessionRefs {
 		screenShare: { current: { stop: vi.fn() } },
 		screen: { current: { close: vi.fn() } },
 		screenReceive: { current: {} },
-		screenReassemblers: { current: new Map([["peerA", {}]]) },
-		screenKeyframeMeta: { current: new Map([["peerA", {}]]) },
 		screenStall: { current: new Map([["peerA", {}]]) },
 		camera: { current: { leave: vi.fn() } },
 		client: { current: { close: vi.fn() } },
@@ -1058,8 +1056,6 @@ describe("teardownSession", () => {
 		expect(screen.close).toHaveBeenCalledTimes(1);
 		expect(client.close).toHaveBeenCalledTimes(1);
 		expect(refs.knownSenders.current.size).toBe(0);
-		expect(refs.screenReassemblers.current.size).toBe(0);
-		expect(refs.screenKeyframeMeta.current.size).toBe(0);
 		expect(store.setScreenSharing).toHaveBeenCalledWith(false);
 		expect(store.setScreenShareError).toHaveBeenCalledWith(null);
 	});

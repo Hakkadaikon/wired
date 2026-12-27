@@ -6,9 +6,9 @@
 // on a fresh stream, so a late joiner's history of the current Group --
 // a fill of Relative Start 1 (draft-ietf-moq-transport-23 3.4, 9.19.9) --
 // begins at a keyframe. Each
-// Object carries one video chunk (moqtScreenWire.ts); the caller
-// (Task 7's screen-share pipeline) is responsible for chunking a frame and
-// reassembling it on receive (screenFrameReassemblerPush).
+// Object carries one video chunk (moqtScreenWire.ts); the caller (the
+// screen-share pipeline) cuts a frame into chunks, and gets whole frames back
+// on receive.
 //
 // Track Alias space: chat aliases are 0..N-1, audio N..2N-1
 // (moqtVoiceClient.ts). Screen aliases are offset from
@@ -26,8 +26,8 @@
 // quality selector -- just one, moving between them with SWITCH_FROM (0x24).
 // Both variants feed the participant's one decoder; a Group gate keeps
 // the other variant's copy of a Group and a switched-away variant's tail out
-// of it. Against an extension-less hub nothing changes: hi only,
-// one plain subscription, no gate.
+// of it. Against an extension-less hub: hi only, one plain subscription;
+// the gate then keeps out the late tail of an older Group.
 //
 // Lo aliases sit right above the hi range: SCREEN_LO_ALIAS_OFFSET =
 // SCREEN_ALIAS_OFFSET + N.
@@ -47,6 +47,7 @@ import {
 	decodeScreenObjectMessage,
 	encodeScreenObjectMessage,
 	type ScreenChunk,
+	type ScreenFrame,
 } from "./moqtScreenWire";
 import { sendOrderOf } from "./moqtTransport";
 import {
@@ -62,6 +63,7 @@ import {
 	switchingSetAssignmentParam,
 } from "./moqtWire";
 import { resetCode, videoCount } from "./screenTap";
+import { SCREEN_STALL_MS } from "./stallDetector";
 import { ObjectDeduper } from "./transportSwitch";
 
 /** hi: the share as captured; lo: the low-quality copy (track switching). */
@@ -196,23 +198,26 @@ export interface ScreenGroupGate {
 	variant?: ScreenVariant;
 	/** The binding came from a history fill, not yet confirmed live. */
 	byFill?: boolean;
+	/** When it last let a frame through (performance.now()). */
+	passedAt?: number;
 }
 
-/** Whether a chunk of Group `group` from `variant` may reach the decoder.
+/** Whether a frame of Group `group` from `variant` may reach the decoder.
  * Every Group opens with a keyframe on both variants (aligned Groups), so the
  * gate follows the first keyframe of each newer Group and drops: the other
  * variant's copy of the current Group (both forwarded, or both fills), any
  * older Group however late it arrives (a Soft switch's old track, a slow
  * stream), and a newer Group not opened by its keyframe. A publisher that
  * restarts its count (a new session) is followed through a fresh gate:
- * subscribeToScreenTrack resets it when the share is announced again.
+ * subscribeToScreenTrack resets it when the share is announced again, and
+ * publisherRestarted finds a restart that was not.
  *
  * `live` false = a history fill. Fills are per subscription and SSTS does
  * not gate them, so a fill may bind a Group to the variant the hub is NOT
  * forwarding live for it (Auto: lo's fill one Group ahead of hi's). A gate
  * a fill bound is therefore only provisional: the live keyframe of that
  * Group from the other variant -- the member the hub actually chose --
- * takes it over (the decoder reconfigures on a keyframe, so the switch
+ * takes it over (a keyframe needs nothing decoded before it, so the switch
  * mid-Group is safe). Live data of the bound variant confirms it. */
 export function screenGroupGateAccept(
 	gate: ScreenGroupGate,
@@ -238,7 +243,25 @@ export function screenGroupGateAccept(
 	return true;
 }
 
-/** One chunk on its way to onScreenChunk. */
+/** Whether `item` opens a Group of a publisher whose count went back. A
+ * second session of a peer whose first one the hub still holds takes over
+ * without an announcement. Groups count from the clock (#groupId), so its are
+ * newer, unless its clock is behind the first one's (another device). Then
+ * the bound Groups go silent and lower ones open: past the time after which a
+ * tile counts as stalled, the gate steps back to them. A link that stalled as
+ * long and then delivers an old Group first looks the same; that costs the
+ * wait for the next keyframe. */
+function publisherRestarted(
+	{ group: bound, passedAt }: ScreenGroupGate,
+	{ chunk, group, live }: ScreenItem,
+): boolean {
+	if (bound === undefined || passedAt === undefined || group >= bound)
+		return false;
+	const opensGroup = live && chunk.keyframe && chunk.idx === 0;
+	return opensGroup && performance.now() - passedAt >= SCREEN_STALL_MS;
+}
+
+/** One chunk on its way to onScreenFrame. */
 interface ScreenItem {
 	chunk: ScreenChunk;
 	group: bigint;
@@ -283,15 +306,15 @@ interface SendLane {
 }
 
 export interface MoqtScreenCallbacks {
-	/** `variant`: which of the sender's variants carried the chunk (always
+	/** `variant`: which of the sender's variants carried the frame (always
 	 * "hi" without track switching). */
-	onScreenChunk(
+	onScreenFrame(
 		participantId: string,
-		chunk: ScreenChunk,
+		frame: ScreenFrame,
 		variant: ScreenVariant,
 	): void;
 	/** The send stream was dropped (a write or open that hung past
-	 * SCREEN_WRITE_TIMEOUT_MS, or a write that failed); the next chunk opens
+	 * SCREEN_WRITE_TIMEOUT_MS, or a write that failed); the next frame opens
 	 * a fresh stream, so the caller should make its next frame a keyframe. */
 	onStreamReset?(): void;
 	/** `variant`'s finished Group is not sent and acknowledged within
@@ -303,12 +326,17 @@ export interface MoqtScreenCallbacks {
 	onNewGroupRequest?(): void;
 }
 
-// A write() that has not returned in this long is a stream the hub is not
-// draining (flow-control window shut, or the stream never got credit):
-// every later frame would queue behind it forever. 1 s is ten frames at
-// the pipeline's 10 fps -- long past any healthy round trip, short enough
-// that the viewer sees a hiccup, not a freeze.
+// A write() that has not returned in this long (opening the stream included)
+// is on a stream the hub is not draining (flow-control window shut, or the
+// stream never got credit): every later frame would queue behind it forever.
+// 1 s is ten frames at the pipeline's 10 fps -- long past any healthy round
+// trip, short enough that the viewer sees a hiccup, not a freeze.
 export const SCREEN_WRITE_TIMEOUT_MS = 1000;
+// A larger frame goes out in several writes, each with its own limit: write()
+// tells no progress before it returns, and a 150 KB keyframe takes 5 s at
+// 250 kbit/s, on a stream that is not stuck. Parts of this size get through
+// above 66 kbit/s, and cost at most one part-empty packet each.
+const SCREEN_WRITE_PART_BYTES = 8192;
 // How long a finished Group's last bytes may take to get out: newer Groups,
 // and for a screen the camera, go before them (sendOrderOf), so on a full
 // uplink they would wait, and hold a stream credit, for as long as it is
@@ -317,6 +345,9 @@ const SCREEN_TAIL_TIMEOUT_MS = 5000;
 // Chunks remembered per track for dedup: a few seconds of a share, longer
 // than a transport switch's overlap.
 const SCREEN_DEDUP_WINDOW = 1024;
+// Groups per track that may each have an unfinished frame: a tail lives up to
+// SCREEN_TAIL_TIMEOUT_MS, five Groups at the fastest keyframe rate (1/s).
+export const SCREEN_OPEN_FRAMES_MAX = 8;
 
 // createUnidirectionalStream rejected: the hub's uni-stream credit is used up
 // and Chrome rejects at once, queueing one STREAMS_BLOCKED frame per call. A
@@ -337,9 +368,9 @@ const ASK_EVERY_MS = 2000;
 
 class SendTimeoutError extends Error {}
 class StreamCreateError extends Error {}
-// A chunk dropped while its lane waits out a creation failure: rejected (not
+// A frame dropped while its lane waits out a creation failure: rejected (not
 // counted, no stream tried) so the send gate still reports the congestion to
-// the bitrate control per chunk, which holds it to one cut per second.
+// the bitrate control per frame, which holds it to one cut per second.
 const LANE_BLOCKED = new Error("video lane blocked: no stream credit");
 
 // The e2e's reset cause: a hung write (timeout), a stream that could not be
@@ -386,7 +417,49 @@ function endStream(lane: SendLane, counter: string, onLate = () => {}): void {
 	});
 }
 
-/** sendVideoChunk's routing: `group` set = the caller's (aligned) Group, a
+/** One chunk as an Object. objectIdDelta 0 on every one is correct either
+ * way -- FIRST_OBJECT mode makes the first one's delta the absolute id (0),
+ * and decodeSubgroupObject's own chaining rule (prevId + delta + 1) turns a
+ * delta of 0 into a plain increment for every Object after that (mirrors
+ * encodeVoiceObjectMessage's own doc). */
+function screenObject(chunk: ScreenChunk): Uint8Array {
+	const body = encodeScreenObjectMessage(chunk);
+	return concatBytes([
+		encodeVarint(0n),
+		encodeVarint(BigInt(body.length)),
+		body,
+	]);
+}
+
+/** A frame's Objects in as few writes as SCREEN_WRITE_PART_BYTES allows. Each
+ * ends on an Object boundary: a share that stops between two FINs the stream
+ * there, and a FIN inside an Object closes the viewer's whole session. */
+function frameParts(chunks: ScreenChunk[]): Uint8Array[] {
+	const parts: Uint8Array[][] = [];
+	let room = 0;
+	for (const object of chunks.map(screenObject)) {
+		if (object.length > room) {
+			parts.push([]);
+			room = SCREEN_WRITE_PART_BYTES;
+		}
+		parts[parts.length - 1].push(object);
+		room -= object.length;
+	}
+	return parts.map(concatBytes);
+}
+
+/** One frame on its way out (sendVideoFrame, #write). */
+interface Sending {
+	lane: SendLane;
+	variant: ScreenVariant;
+	group?: bigint;
+	/** The stream it is written to, once there is one. */
+	writer?: WritableStreamDefaultWriter<Uint8Array>;
+	/** It timed out: a stream that opens now is of no use. */
+	givenUp?: boolean;
+}
+
+/** sendVideoFrame's routing: `group` set = the caller's (aligned) Group, a
  * new stream whenever it changes; unset = the single-variant rule, a new
  * Group at every keyframe. `variant` defaults to hi. */
 export interface ScreenSendOptions {
@@ -398,8 +471,11 @@ export class MoqtScreenClient {
 	#chat: MoqtChatClient;
 	#callbacks: MoqtScreenCallbacks;
 	// Group of the NEXT Group opened: shared by both variants (allocateGroup),
-	// monotonic across the session's shares.
-	#groupId = 0n;
+	// monotonic across the session's shares. Starts at the clock, so a later
+	// session of this peer (a reload, a second tab) opens newer Groups than
+	// the one it takes over from, whose Groups watchers still follow. Far
+	// below sendOrderOf's 2^44.
+	#groupId = BigInt(Date.now());
 	#lanes: Record<ScreenVariant, SendLane> = { hi: {}, lo: {} };
 	#published = false;
 	#loPublished = false;
@@ -410,9 +486,12 @@ export class MoqtScreenClient {
 	// running: their live chunks wait here so the decoder sees the keyframe
 	// Group's start first.
 	#joining = new Map<string, JoinHold>();
-	// Per-participant Group gates, only for a track-switching subscription
-	// (two variants may feed one decoder).
+	// Per-participant Group gates: every Group is a stream of its own, so an
+	// older one's tail can come after the newer one's keyframe; with two
+	// variants, both feed one decoder.
 	#gates = new Map<string, ScreenGroupGate>();
+	// Per track label, by Group: the pieces of a frame that is not whole yet.
+	#partial = new Map<string, Map<bigint, ScreenChunk[]>>();
 	#quality = new Map<string, ScreenQuality>();
 	// setScreenQuality calls run one at a time per participant.
 	#qualityTurn = new Map<string, Promise<void>>();
@@ -466,8 +545,14 @@ export class MoqtScreenClient {
 		this.#qualityTurn.delete(participantId);
 		this.#forgetGroups(participantId);
 		this.#generation.set(participantId, this.#generationOf(participantId) + 1);
-		for (const v of ["hi", "lo"] as const)
+		this.#forgetSeen(participantId);
+	}
+
+	#forgetSeen(participantId: string): void {
+		for (const v of ["hi", "lo"] as const) {
 			this.#dedup.forget(this.#label(participantId, v));
+			this.#partial.delete(this.#label(participantId, v));
+		}
 	}
 
 	/** A transport switch moved the call to `chat`: the send streams and
@@ -512,8 +597,9 @@ export class MoqtScreenClient {
 	 * Group after the newest one seen, or for `group`. */
 	requestNewGroup(participantId: string, group?: bigint): void {
 		const g = this.#groupsOf(participantId);
-		if (Date.now() - g.askedAt < ASK_EVERY_MS) return;
-		g.askedAt = Date.now();
+		const now = performance.now();
+		if (now - g.askedAt < ASK_EVERY_MS) return;
+		g.askedAt = now;
 		void this.#chat.requestNewGroup(
 			this.#label(participantId, this.#plan(participantId)[0].variant),
 			group ?? g.known + 1n,
@@ -530,7 +616,7 @@ export class MoqtScreenClient {
 	/** PUBLISHes this client's "<id>/screen" track -- plus "<id>/screen-lo"
 	 * when variantsEnabled -- (once per session: a later share reuses them)
 	 * and announces wired/moqt_chat/<room>/<id>/screen so the room's watchers
-	 * subscribe. No stream is opened here -- sendVideoChunk opens one per
+	 * subscribe. No stream is opened here -- sendVideoFrame opens one per
 	 * Group. Rejects when the hub refuses the hi track (REQUEST_ERROR): the
 	 * caller must not keep a capture running that nobody can receive. */
 	async publishScreenTrack(): Promise<void> {
@@ -575,8 +661,7 @@ export class MoqtScreenClient {
 	 * switching set; "high"/"low" subscribe that variant alone. */
 	async subscribeToScreenTrack(participantId: string): Promise<void> {
 		const variants = this.#plan(participantId);
-		if (this.variantsEnabled) this.#gates.set(participantId, {});
-		else this.#gates.delete(participantId);
+		this.#gates.set(participantId, {});
 		this.#forgetGroups(participantId);
 		const hold: JoinHold = { held: [], pending: variants.length };
 		this.#joining.set(participantId, hold);
@@ -776,30 +861,60 @@ export class MoqtScreenClient {
 			this.#chat.forgetSubscription(fromLabel);
 	}
 
-	// The one way out to onScreenChunk: held while a history runs, then
-	// through the participant's Group gate (track switching only).
+	// The one way out to onScreenFrame: held while a history runs, then, frame
+	// by whole frame, through the participant's Group gate. A keyframe takes
+	// several round trips on a long, lossy path; the gate moves on when it can
+	// be decoded, not when it begins, so the older Group plays meanwhile.
 	#deliver(participantId: string, item: ScreenItem): void {
 		const { chunk, group, variant } = item;
+		let gate = this.#gates.get(participantId);
+		if (gate && publisherRestarted(gate, item)) {
+			gate = {};
+			this.#gates.set(participantId, gate);
+			this.#forgetSeen(participantId); // its frame numbers restarted too
+		}
 		const label = this.#label(participantId, variant);
 		const at = [group, BigInt(chunk.seq), BigInt(chunk.idx)] as const;
 		if (this.#dedup.accept(label, ...at) === "dup") return;
-		const gate = this.#gates.get(participantId);
+		const frame = this.#wholeFrame(label, item);
+		if (!frame) return;
 		if (
 			gate &&
-			!screenGroupGateAccept(
-				gate,
-				item.group,
-				item.variant,
-				item.chunk.keyframe,
-				item.live,
-			)
+			!screenGroupGateAccept(gate, group, variant, frame.keyframe, item.live)
 		) {
-			// A newer Group without its keyframe: nothing to decode it from.
-			if (group > this.#groupsOf(participantId).keyed)
+			// A newer Group whose keyframe is not whole: nothing to decode it from.
+			if (gate.group === undefined || group > gate.group)
 				this.requestNewGroup(participantId);
 			return;
 		}
-		this.#callbacks.onScreenChunk(participantId, item.chunk, item.variant);
+		if (gate) gate.passedAt = performance.now();
+		this.#callbacks.onScreenFrame(participantId, frame, variant);
+	}
+
+	// `item`'s frame once its last piece is in. By Group, not by stream: in a
+	// transport switch two streams can bring one frame.
+	#wholeFrame(
+		label: string,
+		{ chunk, group }: ScreenItem,
+	): ScreenFrame | undefined {
+		if (chunk.idx >= chunk.count) return undefined; // malformed
+		const open = this.#partial.get(label) ?? new Map<bigint, ScreenChunk[]>();
+		this.#partial.set(label, open);
+		let frame = open.get(group) ?? [];
+		if (frame[0]?.seq !== chunk.seq) frame = [];
+		// The dedup forgets the start of a frame longer than its window.
+		if (!frame.some((c) => c.idx === chunk.idx)) frame.push(chunk);
+		open.delete(group); // set again below: the Map keeps the latest last
+		if (frame.length >= chunk.count) {
+			frame.sort((a, b) => a.idx - b.idx);
+			return { ...frame[0], data: concatBytes(frame.map((c) => c.data)) };
+		}
+		open.set(group, frame);
+		if (open.size > SCREEN_OPEN_FRAMES_MAX) {
+			const [oldest] = open.keys();
+			open.delete(oldest);
+		}
+		return undefined;
 	}
 
 	#emitLive(participantId: string, item: ScreenItem): void {
@@ -809,16 +924,17 @@ export class MoqtScreenClient {
 		else this.#deliver(participantId, item);
 	}
 
-	/** Sends one video chunk as an Object on its variant's current Group
-	 * stream (SUBGROUP_HEADER once per stream, bare Objects after it). A new
-	 * Group -- `opts.group` changing, or without it a keyframe's first chunk --
-	 * FINs the previous stream and opens a fresh one. A chunk of a variant
-	 * not (yet) published is dropped: no stream on an unpublished alias.
-	 * Callers must serialize calls per variant
+	/** Sends one video frame, each chunk an Object, on its variant's current
+	 * Group stream (SUBGROUP_HEADER once per stream, bare Objects after it).
+	 * The frame is written whole, or in large parts: a write per Object left the
+	 * browser sending a part-empty packet for each. A new Group -- `opts.group`
+	 * changing, or without it a keyframe -- FINs the previous stream and opens
+	 * a fresh one. A frame of a variant not (yet) published is dropped: no
+	 * stream on an unpublished alias. Callers must serialize calls per variant
 	 * through sendGate.ts (same contract as sendOpusFrame) -- this method does
 	 * not lock the writer itself. */
-	async sendVideoChunk(
-		chunk: ScreenChunk,
+	async sendVideoFrame(
+		chunks: ScreenChunk[],
 		opts: ScreenSendOptions = {},
 	): Promise<void> {
 		const variant = opts.variant ?? "hi";
@@ -827,32 +943,26 @@ export class MoqtScreenClient {
 		if (opts.group !== undefined && opts.group === lane.dead) return;
 		lane.dead = undefined;
 		const newGroup =
-			opts.group === undefined
-				? chunk.keyframe && chunk.idx === 0
-				: opts.group !== lane.group;
+			opts.group === undefined ? chunks[0].keyframe : opts.group !== lane.group;
 		if (this.#blocked(lane, newGroup, opts.group === undefined))
 			throw LANE_BLOCKED;
 		if (newGroup)
 			endStream(lane, `${this.#kind.hiSuffix}.tailReset.${variant}`, () =>
 				this.#callbacks.onUplinkFull?.(variant),
 			);
-		const body = encodeScreenObjectMessage(chunk);
-		// objectIdDelta 0 on every call is correct either way -- FIRST_OBJECT
-		// mode makes the first one's delta the absolute id (0), and
-		// decodeSubgroupObject's own chaining rule (prevId + delta + 1) turns a
-		// delta of 0 into a plain increment for every Object after that
-		// (mirrors encodeVoiceObjectMessage's own doc).
-		const object = concatBytes([
-			encodeVarint(0n),
-			encodeVarint(BigInt(body.length)),
-			body,
-		]);
+		const sending: Sending = { lane, variant, group: opts.group };
+		const [first, ...rest] = frameParts(chunks);
 		try {
-			await withTimeout(
-				this.#write(variant, opts.group, object),
-				SCREEN_WRITE_TIMEOUT_MS,
-			);
+			await withTimeout(this.#write(sending, first), SCREEN_WRITE_TIMEOUT_MS);
+			for (const part of rest) {
+				if (!lane.writer) return; // the share stopped (close())
+				await withTimeout(lane.writer.write(part), SCREEN_WRITE_TIMEOUT_MS);
+			}
 		} catch (err) {
+			sending.givenUp = true;
+			sending.writer?.abort().catch(() => {});
+			// The share stopped meanwhile (close()): the next one starts clean.
+			if (lane !== this.#lanes[variant]) return;
 			videoCount(
 				`${this.#kind.hiSuffix}.sendReset.${variant}.${sendResetCause(err)}`,
 			);
@@ -860,13 +970,12 @@ export class MoqtScreenClient {
 			// Group, so a new stream, per failure). lane.group keeps the blocked
 			// Group so its rest is dropped.
 			if (err instanceof StreamCreateError) {
-				lane.resumeAt = Date.now() + SCREEN_CREATE_BACKOFF_MS;
+				lane.resumeAt = performance.now() + SCREEN_CREATE_BACKOFF_MS;
 				lane.keyAsked = false;
 				throw err;
 			}
 			// A hung or failed write means this stream is dead for good; drop it
-			// so the next chunk starts over, rather than queueing behind it.
-			lane.writer?.abort().catch(() => {});
+			// so the next frame starts over, rather than queueing behind it.
 			lane.writer = undefined;
 			lane.group = undefined;
 			lane.dead = opts.group;
@@ -882,7 +991,7 @@ export class MoqtScreenClient {
 	// (not `ownGroups`) both variants get that keyframe, so it is rate-limited.
 	#blocked(lane: SendLane, newGroup: boolean, ownGroups: boolean): boolean {
 		if (lane.resumeAt === undefined) return false;
-		if (Date.now() < lane.resumeAt) return true;
+		if (performance.now() < lane.resumeAt) return true;
 		if (newGroup) {
 			lane.resumeAt = undefined;
 			return false;
@@ -895,14 +1004,11 @@ export class MoqtScreenClient {
 		return true;
 	}
 
-	async #write(
-		variant: ScreenVariant,
-		group: bigint | undefined,
-		object: Uint8Array,
-	): Promise<void> {
-		const lane = this.#lanes[variant];
+	async #write(sending: Sending, objects: Uint8Array): Promise<void> {
+		const { lane, variant, group } = sending;
 		if (lane.writer) {
-			await lane.writer.write(object);
+			sending.writer = lane.writer;
+			await lane.writer.write(objects);
 			return;
 		}
 		const wt = this.#chat.webTransport;
@@ -916,14 +1022,20 @@ export class MoqtScreenClient {
 			.catch((err) => {
 				throw new StreamCreateError(String(err));
 			});
+		// Too late: the frame timed out, or its share stopped (close()).
+		if (sending.givenUp || lane !== this.#lanes[variant]) {
+			stream.abort().catch(() => {});
+			return;
+		}
 		lane.writer = stream.getWriter();
+		sending.writer = lane.writer;
 		const alias = screenVariantAlias(this.#chat.localId, variant, this.#kind);
 		await lane.writer.write(
-			concatBytes([buildScreenSubgroupHeader(kind, alias, groupId), object]),
+			concatBytes([buildScreenSubgroupHeader(kind, alias, groupId), objects]),
 		);
 	}
 
-	/** Routes one incoming uni stream to onScreenChunk if its Track Alias
+	/** Routes one incoming uni stream to onScreenFrame if its Track Alias
 	 * resolves to a known participant's screen track (either variant) --
 	 * called from useMoqtChat.ts's onUnknownUniStream. Like voice, decodes
 	 * incrementally as chunks arrive rather than reading to EOF first (a
@@ -999,10 +1111,11 @@ export class MoqtScreenClient {
 	/** FINs the send streams, if any were ever opened, and withdraws the
 	 * announcement of this kind's namespace (<id>/screen or <id>/camera). */
 	close(): void {
-		for (const [variant, lane] of Object.entries(this.#lanes)) {
+		for (const [variant, lane] of Object.entries(this.#lanes))
 			endStream(lane, `${this.#kind.hiSuffix}.tailReset.${variant}`);
-			lane.group = undefined;
-		}
+		// Fresh lanes: a send still running on an old one must not touch the
+		// next share's stream.
+		this.#lanes = { hi: {}, lo: {} };
 		this.#announcement?.cancel();
 		this.#announcement = undefined;
 	}

@@ -47,7 +47,7 @@ vi.mock("@/lib/videoSourceController", () => ({
 }));
 vi.mock("@/lib/cameraReceiver", () => ({
 	createCameraReceiver: vi.fn((deps) => {
-		rec.receiver = { deps, onChunk: vi.fn(), tick: vi.fn(), forget: vi.fn() };
+		rec.receiver = { deps, onFrame: vi.fn(), tick: vi.fn(), forget: vi.fn() };
 		return rec.receiver;
 	}),
 }));
@@ -62,7 +62,7 @@ vi.mock("@/lib/moqtScreenClient", async (orig) => ({
 			subscribeToScreenTrack: vi.fn(async () => {}),
 			forgetParticipant: vi.fn(),
 			requestNewGroup: vi.fn(),
-			sendVideoChunk: vi.fn(),
+			sendVideoFrame: vi.fn(),
 			publishScreenTrack: vi.fn(async () => {}),
 			close: vi.fn(),
 			rebind: vi.fn(),
@@ -227,8 +227,8 @@ describe("useCameraVideo", () => {
 		await sourceDeps().startPipeline(vi.fn());
 		const opts = vi.mocked(startScreenSharePipeline).mock.calls[0][0];
 		hook.start({} as MoqtChatClient);
-		opts.sendVideoChunk("chunk" as never);
-		expect(client().sendVideoChunk).toHaveBeenCalledWith("chunk");
+		opts.sendVideoFrame("chunk" as never);
+		expect(client().sendVideoFrame).toHaveBeenCalledWith("chunk");
 	});
 
 	it("the api is a no-op before start", () => {
@@ -307,8 +307,8 @@ describe("useCameraVideo", () => {
 	it("the client's callbacks reach the receiver and the source", () => {
 		started();
 		const cb = client().callbacks as unknown as Fns;
-		cb.onScreenChunk("peer", "chunk");
-		expect(rec.receiver.onChunk).toHaveBeenCalledWith("peer", "chunk");
+		cb.onScreenFrame("peer", "frame");
+		expect(rec.receiver.onFrame).toHaveBeenCalledWith("peer", "frame");
 		cb.onStreamReset();
 		expect(source().requestKeyframe).toHaveBeenCalledTimes(1);
 		cb.onUplinkFull("hi");
@@ -372,7 +372,7 @@ describe("useCameraVideo", () => {
 		expect((await opts.getDisplayMedia({} as never)).getVideoTracks()).toEqual(
 			[],
 		);
-		opts.sendVideoChunk("chunk" as never);
-		expect(client().sendVideoChunk).toHaveBeenCalledWith("chunk");
+		opts.sendVideoFrame("chunk" as never);
+		expect(client().sendVideoFrame).toHaveBeenCalledWith("chunk");
 	});
 });

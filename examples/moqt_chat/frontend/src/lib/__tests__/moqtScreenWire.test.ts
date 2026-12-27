@@ -4,8 +4,6 @@ import {
 	decodeScreenObjectMessage,
 	encodeScreenObjectMessage,
 	type ScreenChunk,
-	screenFrameReassemblerInit,
-	screenFrameReassemblerPush,
 } from "../moqtScreenWire";
 import { concatBytes, decodeSubgroupHeader } from "../moqtWire";
 
@@ -137,113 +135,6 @@ describe("encodeScreenObjectMessage / decodeScreenObjectMessage", () => {
 				data: bytes(0xcc),
 			}),
 		).toEqual(bytes(0, 1, 0, 1, 0, 2, 1, 0, 0, 0, 2, 0xcc));
-	});
-});
-
-describe("screen frame reassembly", () => {
-	it("emits a frame once all chunks for a seq have arrived", () => {
-		const reassembler = screenFrameReassemblerInit();
-		const chunks: ScreenChunk[] = [
-			{
-				seq: 5,
-				idx: 0,
-				count: 3,
-				keyframe: true,
-				timestampUs: 42,
-				width: 640,
-				height: 480,
-				codec: "vp8",
-				data: bytes(1, 2),
-			},
-			{
-				seq: 5,
-				idx: 1,
-				count: 3,
-				keyframe: false,
-				timestampUs: 42,
-				data: bytes(3, 4),
-			},
-			{
-				seq: 5,
-				idx: 2,
-				count: 3,
-				keyframe: false,
-				timestampUs: 42,
-				data: bytes(5, 6),
-			},
-		];
-
-		let emitted: Uint8Array | null = null;
-		for (const chunk of chunks) {
-			const frame = screenFrameReassemblerPush(reassembler, chunk);
-			if (frame) emitted = frame;
-		}
-
-		expect(emitted).toEqual(bytes(1, 2, 3, 4, 5, 6));
-	});
-
-	it("discards the entire frame when a chunk (idx) is missing", () => {
-		const reassembler = screenFrameReassemblerInit();
-		// 3-chunk frame, idx=1 never arrives.
-		const chunks: ScreenChunk[] = [
-			{
-				seq: 7,
-				idx: 0,
-				count: 3,
-				keyframe: true,
-				timestampUs: 1,
-				width: 320,
-				height: 240,
-				codec: "vp8",
-				data: bytes(1),
-			},
-			{
-				seq: 7,
-				idx: 2,
-				count: 3,
-				keyframe: false,
-				timestampUs: 1,
-				data: bytes(3),
-			},
-		];
-
-		let emitted: Uint8Array | null = null;
-		for (const chunk of chunks) {
-			const frame = screenFrameReassemblerPush(reassembler, chunk);
-			if (frame) emitted = frame;
-		}
-
-		expect(emitted).toBeNull();
-	});
-
-	it("drops a partial frame once a later seq starts, without emitting it", () => {
-		const reassembler = screenFrameReassemblerInit();
-		const first = {
-			seq: 1,
-			idx: 0,
-			count: 2,
-			keyframe: true,
-			timestampUs: 1,
-			width: 10,
-			height: 10,
-			codec: "vp8",
-			data: bytes(1),
-		};
-		const next = {
-			seq: 2,
-			idx: 0,
-			count: 1,
-			keyframe: true,
-			timestampUs: 2,
-			width: 10,
-			height: 10,
-			codec: "vp8",
-			data: bytes(9),
-		};
-
-		expect(screenFrameReassemblerPush(reassembler, first)).toBeNull();
-		const frame = screenFrameReassemblerPush(reassembler, next);
-		expect(frame).toEqual(bytes(9));
 	});
 });
 

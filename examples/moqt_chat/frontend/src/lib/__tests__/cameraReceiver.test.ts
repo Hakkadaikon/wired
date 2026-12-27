@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createCameraReceiver } from "../cameraReceiver";
-import type { ScreenChunk } from "../moqtScreenWire";
+import type { ScreenFrame } from "../moqtScreenWire";
 import { SCREEN_STALL_MS } from "../stallDetector";
 
 // A decoder that outputs one frame per decode() call, asynchronously like
@@ -33,10 +33,8 @@ const FakeChunk = vi.fn(function (this: unknown, init: unknown) {
 	return init;
 });
 
-const key = (seq: number): ScreenChunk => ({
+const key = (seq: number): ScreenFrame => ({
 	seq,
-	idx: 0,
-	count: 1,
 	keyframe: true,
 	timestampUs: 0,
 	data: new Uint8Array([1, 2, 3]),
@@ -70,7 +68,7 @@ afterEach(() => {
 describe("cameraReceiver", () => {
 	it("a delta it cannot decode asks for its sender's keyframe", () => {
 		const { deps, rx } = setup();
-		rx.onChunk("user1", { ...key(3), keyframe: false });
+		rx.onFrame("user1", { ...key(3), keyframe: false });
 		expect(deps.onNeedKeyframe.mock.calls).toEqual([["user1"]]);
 	});
 
@@ -78,7 +76,7 @@ describe("cameraReceiver", () => {
 		const tap: unknown[] = [];
 		(globalThis as { __wiredCameraTap?: unknown[] }).__wiredCameraTap = tap;
 		const { deps, rx } = setup();
-		rx.onChunk("user1", key(7));
+		rx.onFrame("user1", key(7));
 		await settle();
 		expect(deps.addTile).toHaveBeenCalledWith("user1");
 		expect(deps.draw).toHaveBeenCalledWith("user1", decoded[0]);
@@ -106,7 +104,7 @@ describe("cameraReceiver", () => {
 			displayHeight: 270,
 		};
 		const { rx } = setup();
-		rx.onChunk("user1", key(0));
+		rx.onFrame("user1", key(0));
 		await settle();
 		expect(tap).toEqual([
 			{
@@ -126,7 +124,7 @@ describe("cameraReceiver", () => {
 		(globalThis as { __wiredCameraTap?: unknown[] }).__wiredCameraTap = tap;
 		nextFrame = {};
 		const { rx } = setup();
-		rx.onChunk("user1", key(0));
+		rx.onFrame("user1", key(0));
 		await settle();
 		expect(tap).toEqual([
 			{
@@ -143,14 +141,14 @@ describe("cameraReceiver", () => {
 
 	it("works without a tap installed", async () => {
 		const { deps, rx } = setup();
-		rx.onChunk("user1", key(0));
+		rx.onFrame("user1", key(0));
 		await settle();
 		expect(deps.draw).toHaveBeenCalled();
 	});
 
 	it("a sender whose frames stall loses its tile", async () => {
 		const { deps, rx } = setup();
-		rx.onChunk("user1", key(0));
+		rx.onFrame("user1", key(0));
 		await settle();
 		rx.tick(SCREEN_STALL_MS - 1);
 		expect(deps.removeTile).not.toHaveBeenCalled();
@@ -162,24 +160,14 @@ describe("cameraReceiver", () => {
 
 	it("forget closes the decoder, removes the tile, and the next keyframe brings it back", async () => {
 		const { deps, rx } = setup();
-		rx.onChunk("user1", key(0));
+		rx.onFrame("user1", key(0));
 		await settle();
 		rx.forget("user1");
 		expect(decoders[0].close).toHaveBeenCalled();
 		expect(deps.removeTile).toHaveBeenCalledWith("user1");
-		rx.onChunk("user1", key(1));
+		rx.onFrame("user1", key(1));
 		await settle();
 		expect(deps.addTile).toHaveBeenCalledTimes(2);
-	});
-
-	it("a malformed chunk is ignored without throwing", async () => {
-		const { deps, rx } = setup();
-		expect(() =>
-			rx.onChunk("user1", { ...key(0), idx: 5 } as ScreenChunk),
-		).not.toThrow();
-		await settle();
-		expect(deps.draw).not.toHaveBeenCalled();
-		expect(deps.onError).not.toHaveBeenCalled();
 	});
 
 	const DECODE_FAILED = "a peer's camera could not be decoded";
@@ -191,7 +179,7 @@ describe("cameraReceiver", () => {
 			},
 		});
 		const { deps, rx } = setup();
-		expect(() => rx.onChunk("user1", key(0))).not.toThrow();
+		expect(() => rx.onFrame("user1", key(0))).not.toThrow();
 		expect(deps.onError).toHaveBeenCalledExactlyOnceWith(DECODE_FAILED);
 	});
 
@@ -202,7 +190,7 @@ describe("cameraReceiver", () => {
 			},
 		});
 		const { deps, rx } = setup();
-		expect(() => rx.onChunk("user1", key(0))).not.toThrow();
+		expect(() => rx.onFrame("user1", key(0))).not.toThrow();
 		expect(deps.onError).toHaveBeenCalledExactlyOnceWith(DECODE_FAILED);
 	});
 
@@ -211,7 +199,7 @@ describe("cameraReceiver", () => {
 			decode: () => queueMicrotask(() => init.error(new Error("corrupt"))),
 		});
 		const { deps, rx } = setup();
-		rx.onChunk("user1", key(0));
+		rx.onFrame("user1", key(0));
 		await settle();
 		expect(deps.onError).toHaveBeenCalledExactlyOnceWith(DECODE_FAILED);
 		expect(deps.draw).not.toHaveBeenCalled();
@@ -222,7 +210,7 @@ describe("cameraReceiver", () => {
 		deps.draw.mockImplementation(() => {
 			throw new Error("canvas");
 		});
-		rx.onChunk("user1", key(0));
+		rx.onFrame("user1", key(0));
 		await settle();
 		expect(deps.onError).toHaveBeenCalled();
 		expect(decoded[0].close).toHaveBeenCalled();
@@ -230,16 +218,8 @@ describe("cameraReceiver", () => {
 
 	it("two senders interleaved get separate tiles; forgetting one leaves the other", async () => {
 		const { deps, rx } = setup();
-		const two = (seq: number): ScreenChunk => ({ ...key(seq), count: 2 });
-		const tail = (seq: number): ScreenChunk => ({
-			...two(seq),
-			idx: 1,
-			keyframe: true,
-		});
-		rx.onChunk("user1", two(0));
-		rx.onChunk("user2", two(0));
-		rx.onChunk("user1", tail(0));
-		rx.onChunk("user2", tail(0));
+		rx.onFrame("user1", key(0));
+		rx.onFrame("user2", key(0));
 		await settle();
 		expect(deps.addTile.mock.calls).toEqual([["user1"], ["user2"]]);
 		expect(decoders).toHaveLength(2);
@@ -247,17 +227,17 @@ describe("cameraReceiver", () => {
 		rx.forget("user1");
 		expect(deps.removeTile).toHaveBeenCalledExactlyOnceWith("user1");
 		expect(decoders[1].close).not.toHaveBeenCalled();
-		rx.onChunk("user2", key(1));
+		rx.onFrame("user2", key(1));
 		await settle();
 		expect(deps.draw).toHaveBeenLastCalledWith("user2", decoded[2]);
 	});
 
 	it("a stall retires only the sender that stopped", async () => {
 		const { deps, rx } = setup();
-		rx.onChunk("user1", key(0));
+		rx.onFrame("user1", key(0));
 		await settle();
 		deps.now.mockReturnValue(SCREEN_STALL_MS - 1);
-		rx.onChunk("user2", key(0));
+		rx.onFrame("user2", key(0));
 		await settle();
 		rx.tick(SCREEN_STALL_MS);
 		expect(deps.removeTile).toHaveBeenCalledExactlyOnceWith("user1");

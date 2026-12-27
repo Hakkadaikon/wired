@@ -92,7 +92,7 @@ function startPipeline(
 	return startScreenSharePipeline({
 		getDisplayMedia: async () => ({ getVideoTracks: () => [] }),
 		VideoEncoderCtor: VideoEncoder as never,
-		sendVideoChunk: (chunk) => client().sendVideoChunk(chunk),
+		sendVideoFrame: (chunks) => client().sendVideoFrame(chunks),
 		contentHint: "motion",
 		track: "camera",
 		onEncodeError,
@@ -156,7 +156,7 @@ function createCameraSession(
 				onStreamReset: () => source.requestKeyframe(),
 				onUplinkFull: (variant) => source.congested(variant),
 				onNewGroupRequest: () => source.requestKeyframe(true),
-				onScreenChunk: (id, chunk) => receive.onChunk(id, chunk),
+				onScreenFrame: receive.onFrame,
 			},
 			CAMERA_TRACK,
 		);
@@ -170,7 +170,7 @@ function createCameraSession(
 		makeProcessor,
 		(on) => {
 			published = on;
-			// Frames before the PUBLISH were dropped (sendVideoChunk).
+			// Frames before the PUBLISH were dropped (sendVideoFrame).
 			if (on) source.requestKeyframe();
 		},
 	);

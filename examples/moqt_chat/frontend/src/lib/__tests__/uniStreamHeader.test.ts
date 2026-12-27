@@ -73,11 +73,11 @@ async function session(control: Uint8Array[] = []) {
 		onOpusFrame: (from, frame) => log.push(`voice ${from} ${frame.seq}`),
 	});
 	to.screen = new MoqtScreenClient(client, {
-		onScreenChunk: (from, chunk) => log.push(`screen ${from} ${chunk.seq}`),
+		onScreenFrame: (from, frame) => log.push(`screen ${from} ${frame.seq}`),
 	});
 	to.camera = new MoqtScreenClient(
 		client,
-		{ onScreenChunk: (from, chunk) => log.push(`camera ${from} ${chunk.seq}`) },
+		{ onScreenFrame: (from, frame) => log.push(`camera ${from} ${frame.seq}`) },
 		CAMERA_TRACK,
 	);
 	const ready = client.connect("https://hub.example/", []);

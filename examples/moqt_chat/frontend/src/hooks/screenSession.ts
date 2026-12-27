@@ -5,11 +5,7 @@ import type {
 	MoqtScreenClient,
 	ScreenVariant,
 } from "@/lib/moqtScreenClient";
-import {
-	type ScreenChunk,
-	screenFrameReassemblerInit,
-	screenFrameReassemblerPush,
-} from "@/lib/moqtScreenWire";
+import type { ScreenFrame } from "@/lib/moqtScreenWire";
 import type { ScreenReceivePipeline } from "@/lib/screenReceivePipeline";
 import type { ScreenSharePipeline } from "@/lib/screenSharePipeline";
 import { screenTap } from "@/lib/screenTap";
@@ -59,70 +55,38 @@ export function screenFrameSink(
 	};
 }
 
-type ScreenChunkRefs = {
-	screenReassemblers: {
-		current: Map<string, ReturnType<typeof screenFrameReassemblerInit>>;
-	};
-	screenKeyframeMeta: {
-		current: Map<string, { width?: number; height?: number; codec?: string }>;
-	};
+type ScreenReceiveRefs = {
 	screen: { current: MoqtScreenClient | null };
 	screenReceive: { current: ScreenReceivePipeline | null };
 };
 
-// A remote screen chunk into its sender+variant reassembler, a whole frame
-// on to the decoder. Outside useMoqtChat, which is at its Halstead cap.
-export function screenChunkSink(refs: ScreenChunkRefs) {
-	const screenReassemblersRef = refs.screenReassemblers;
-	const screenKeyframeMetaRef = refs.screenKeyframeMeta;
-	const screenRef = refs.screen;
-	const screenReceiveRef = refs.screenReceive;
+// A remote screen frame to its tile and the decoder. Outside useMoqtChat,
+// which is at its Halstead cap.
+export function screenReceiveSink(refs: ScreenReceiveRefs) {
 	return (
 		participantId: string,
-		chunk: ScreenChunk,
+		frame: ScreenFrame,
 		variant: ScreenVariant,
 	) => {
 		try {
-			const key = `${participantId}/${variant}`;
-			let reassembler = screenReassemblersRef.current.get(key);
-			if (!reassembler) {
-				reassembler = screenFrameReassemblerInit();
-				screenReassemblersRef.current.set(key, reassembler);
-			}
-			if (chunk.keyframe && chunk.idx === 0) {
-				screenKeyframeMetaRef.current.set(key, {
-					width: chunk.width,
-					height: chunk.height,
-					codec: chunk.codec,
-				});
-			}
-			const frameBytes = screenFrameReassemblerPush(reassembler, chunk);
-			if (!frameBytes) return;
 			useMoqtChatStore.getState().addScreenTile(participantId);
-			const switching = screenRef.current?.variantsEnabled ?? false;
 			noteScreenTileVariant(
 				useMoqtChatStore.getState(),
-				switching,
+				refs.screen.current?.variantsEnabled ?? false,
 				participantId,
-				chunk.keyframe,
+				frame.keyframe,
 				variant,
 			);
-			const meta = screenKeyframeMetaRef.current.get(key);
-			screenReceiveRef.current?.handleFrame(participantId, {
-				data: frameBytes,
-				seq: chunk.seq,
+			refs.screenReceive.current?.handleFrame(participantId, {
+				...frame,
 				variant,
-				keyframe: chunk.keyframe,
-				width: meta?.width,
-				height: meta?.height,
-				codec: meta?.codec,
 			});
 		} catch {
 			// A malformed/incoming screen stream must never break chat or
 			// voice, which share this same onUnknownUniStream callback.
 			// A fixed text: the raw error can carry wire-derived data
 			// (e.g. the peer's codec string in a configure() throw) and
-			// would vary per chunk, flooding the notification history.
+			// would vary per frame, flooding the notification history.
 			useMoqtChatStore
 				.getState()
 				.setScreenShareError("Screen share receive failed");
@@ -131,26 +95,26 @@ export function screenChunkSink(refs: ScreenChunkRefs) {
 }
 
 /** The screen client's callbacks: the running share's keyframes, and the
- * peers' chunks into screenChunkSink. */
+ * peers' frames into screenReceiveSink. */
 export function screenClientCallbacks(
-	refs: ScreenChunkRefs & {
+	refs: ScreenReceiveRefs & {
 		screenShare: { current: ScreenSharePipeline | null };
 	},
 ): MoqtScreenCallbacks {
 	return {
-		// The send stream was reopened: the receiver's reassembler and decoder
-		// can only resync on a keyframe.
+		// The send stream was reopened: the receiver's decoder can only resync
+		// on a keyframe.
 		onStreamReset: () => refs.screenShare.current?.requestKeyframe(),
 		onNewGroupRequest: () => refs.screenShare.current?.requestKeyframe(true),
 		onUplinkFull: (variant) => refs.screenShare.current?.congested(variant),
-		onScreenChunk: screenChunkSink(refs),
+		onScreenFrame: screenReceiveSink(refs),
 	};
 }
 
 /** The screen receive pipeline's callbacks: a decoded frame to its tile, a
  * decode error to the store, a broken picture to its sender. */
 export function screenReceiveCallbacks(
-	screen: ScreenChunkRefs["screen"],
+	screen: ScreenReceiveRefs["screen"],
 	...sink: Parameters<typeof screenFrameSink>
 ) {
 	return {

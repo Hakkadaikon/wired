@@ -9,10 +9,10 @@ import { activeRoom } from "@/lib/roomLink";
 import { useMoqtChatStore } from "@/stores/moqtChatStore";
 import { useNotificationsStore } from "@/stores/notificationsStore";
 import {
-	screenChunkSink,
 	screenClientCallbacks,
 	screenFrameSink,
 	screenReceiveCallbacks,
+	screenReceiveSink,
 } from "../screenSession";
 import {
 	chatSender,
@@ -830,15 +830,11 @@ describe("screen receive sinks", () => {
 	});
 
 	const refs = () => ({
-		screenReassemblers: { current: new Map() },
-		screenKeyframeMeta: { current: new Map() },
 		screen: { current: null },
 		screenReceive: { current: { handleFrame: vi.fn() } as never },
 	});
-	const chunk = {
+	const frame = {
 		seq: 3,
-		idx: 0,
-		count: 1,
 		keyframe: true,
 		timestampUs: 0,
 		width: 640,
@@ -847,21 +843,13 @@ describe("screen receive sinks", () => {
 		data: new Uint8Array([7]),
 	};
 
-	it("screenChunkSink hands a whole frame, with its keyframe size, to the decoder", () => {
+	it("screenReceiveSink hands a frame and its variant to the decoder and shows the tile", () => {
 		const r = refs();
-		screenChunkSink(r)("user2", chunk, "hi");
+		screenReceiveSink(r)("user2", frame, "hi");
 		expect(
 			(r.screenReceive.current as { handleFrame: ReturnType<typeof vi.fn> })
 				.handleFrame,
-		).toHaveBeenCalledWith("user2", {
-			data: new Uint8Array([7]),
-			seq: 3,
-			variant: "hi",
-			keyframe: true,
-			width: 640,
-			height: 360,
-			codec: "vp8",
-		});
+		).toHaveBeenCalledWith("user2", { ...frame, variant: "hi" });
 		expect(useMoqtChatStore.getState().screenTiles).toContain("user2");
 	});
 
@@ -895,29 +883,14 @@ describe("screen receive sinks", () => {
 		expect(requestNewGroup.mock.calls).toEqual([["user2"]]);
 	});
 
-	it("screenChunkSink waits for the rest of a frame, keeping its keyframe size", () => {
-		const r = refs();
-		const sink = screenChunkSink(r);
-		const handleFrame = (
-			r.screenReceive.current as { handleFrame: ReturnType<typeof vi.fn> }
-		).handleFrame;
-		sink("user2", { ...chunk, count: 2 }, "hi");
-		expect(handleFrame).not.toHaveBeenCalled();
-		sink("user2", { ...chunk, count: 2, idx: 1, width: undefined }, "hi");
-		expect(handleFrame).toHaveBeenCalledWith(
-			"user2",
-			expect.objectContaining({ width: 640, height: 360, codec: "vp8" }),
-		);
-	});
-
-	it("a chunk that throws is reported, never thrown into the stream routing", () => {
+	it("a frame that throws is reported, never thrown into the stream routing", () => {
 		const r = refs();
 		r.screenReceive.current = {
 			handleFrame: () => {
 				throw new Error("configure failed");
 			},
 		} as never;
-		expect(() => screenChunkSink(r)("user2", chunk, "hi")).not.toThrow();
+		expect(() => screenReceiveSink(r)("user2", frame, "hi")).not.toThrow();
 		expect(useMoqtChatStore.getState().screenShareError).toBe(
 			"Screen share receive failed",
 		);

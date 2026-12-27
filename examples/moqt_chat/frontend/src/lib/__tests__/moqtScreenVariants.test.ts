@@ -57,6 +57,7 @@ import {
 	MSG_SUBSCRIBE,
 	must,
 	requestOk,
+	sendVideoOnce,
 	stubWebTransport,
 } from "./fakeWebTransport";
 
@@ -77,8 +78,8 @@ async function session(opts: { hubAlgs?: bigint[] } = {}) {
 			routed.screen?.handleIncomingStream(header, tail, reader),
 	});
 	const screen = new MoqtScreenClient(chat, {
-		onScreenChunk: (participant, chunk, variant) =>
-			got.push({ participant, seq: chunk.seq, variant }),
+		onScreenFrame: (participant, frame, variant) =>
+			got.push({ participant, seq: frame.seq, variant }),
 	});
 	routed.screen = screen;
 	const ready = chat.connect("https://hub.example/", []);
@@ -224,7 +225,7 @@ describe("screenGroupGateAccept", () => {
 		});
 		const got: number[] = [];
 		const screen = new MoqtScreenClient(chat, {
-			onScreenChunk: (_p, c) => got.push(c.seq),
+			onScreenFrame: (_p, c) => got.push(c.seq),
 		});
 		await screen.subscribeToScreenTrack("user2");
 		const reader = {
@@ -300,18 +301,18 @@ describe("MoqtScreenClient variants: publishing", () => {
 		]);
 	});
 
-	it("sendVideoChunk with explicit Groups: one stream per (variant, Group), headers aligned, old one FINed", async () => {
+	it("sendVideoFrame with explicit Groups: one stream per (variant, Group), headers aligned, old one FINed", async () => {
 		const { fake, screen } = await session({ hubAlgs: [0xff01n] });
 		await screen.publishScreenTrack();
 		await flush();
 		const before = fake.uniStreams.length;
 		const g = screen.allocateGroup();
-		await screen.sendVideoChunk(chunk(0, true), { group: g, variant: "hi" });
-		await screen.sendVideoChunk(chunk(0, true), { group: g, variant: "lo" });
-		await screen.sendVideoChunk(chunk(1, false), { group: g, variant: "hi" });
+		await sendVideoOnce(screen, chunk(0, true), { group: g, variant: "hi" });
+		await sendVideoOnce(screen, chunk(0, true), { group: g, variant: "lo" });
+		await sendVideoOnce(screen, chunk(1, false), { group: g, variant: "hi" });
 		const g2 = screen.allocateGroup();
-		await screen.sendVideoChunk(chunk(2, true), { group: g2, variant: "lo" });
-		await screen.sendVideoChunk(chunk(2, true), { group: g2, variant: "hi" });
+		await sendVideoOnce(screen, chunk(2, true), { group: g2, variant: "lo" });
+		await sendVideoOnce(screen, chunk(2, true), { group: g2, variant: "hi" });
 
 		const streams = fake.uniStreams.slice(before);
 		const heads = streams.map((s) => {
@@ -334,10 +335,10 @@ describe("MoqtScreenClient variants: publishing", () => {
 		await screen.publishScreenTrack();
 		await flush();
 		const before = fake.uniStreams.length;
-		await screen.sendVideoChunk(chunk(0, true), { group: 1n });
-		await screen.sendVideoChunk(chunk(1, true), { group: 2n }); // 1 got out
+		await sendVideoOnce(screen, chunk(0, true), { group: 1n });
+		await sendVideoOnce(screen, chunk(1, true), { group: 2n }); // 1 got out
 		fake.uniCloseHangs = true;
-		await screen.sendVideoChunk(chunk(2, true), { group: 3n }); // 2 hangs
+		await sendVideoOnce(screen, chunk(2, true), { group: 3n }); // 2 hangs
 		await vi.advanceTimersByTimeAsync(4999);
 		const aborts = () => fake.uniStreams.slice(before).map((s) => s.abortCalls);
 		expect(aborts()).toEqual([0, 0, 0]);
@@ -354,7 +355,7 @@ describe("MoqtScreenClient variants: publishing", () => {
 	) => {
 		const camera = new MoqtScreenClient(
 			chat,
-			{ onScreenChunk: vi.fn(), onUplinkFull },
+			{ onScreenFrame: vi.fn(), onUplinkFull },
 			CAMERA_TRACK,
 		);
 		await camera.publishScreenTrack();
@@ -366,14 +367,14 @@ describe("MoqtScreenClient variants: publishing", () => {
 		const { chat, fake } = await session();
 		const full = vi.fn();
 		const camera = await cameraOn(chat, full);
-		await camera.sendVideoChunk(chunk(0, true));
-		await camera.sendVideoChunk(chunk(1, true)); // Group 0 got out
+		await sendVideoOnce(camera, chunk(0, true));
+		await sendVideoOnce(camera, chunk(1, true)); // Group 0 got out
 		fake.failUniCloseAt = fake.uniCloseCount + 1;
-		await camera.sendVideoChunk(chunk(2, true)); // Group 1 failed
+		await sendVideoOnce(camera, chunk(2, true)); // Group 1 failed
 		await vi.advanceTimersByTimeAsync(1000);
 		expect(full).not.toHaveBeenCalled();
 		fake.uniCloseHangs = true;
-		await camera.sendVideoChunk(chunk(3, true)); // Group 2 hangs
+		await sendVideoOnce(camera, chunk(3, true)); // Group 2 hangs
 		await vi.advanceTimersByTimeAsync(999);
 		expect(full).not.toHaveBeenCalled();
 		await vi.advanceTimersByTimeAsync(1);
@@ -407,7 +408,7 @@ describe("MoqtScreenClient variants: publishing", () => {
 					);
 				close = () => {};
 			},
-			sendVideoChunk: (c) => camera.sendVideoChunk(c),
+			sendVideoFrame: (c) => camera.sendVideoFrame(c),
 			track: "camera",
 		});
 		const film = async (ms: number) => {
@@ -432,9 +433,9 @@ describe("MoqtScreenClient variants: publishing", () => {
 		await screen.publishScreenTrack();
 		await flush();
 		const before = fake.uniStreams.length;
-		await screen.sendVideoChunk(chunk(0, true), { group: 1n });
+		await sendVideoOnce(screen, chunk(0, true), { group: 1n });
 		fake.failUniCloseAt = fake.uniCloseCount + 1;
-		await screen.sendVideoChunk(chunk(1, true), { group: 2n });
+		await sendVideoOnce(screen, chunk(1, true), { group: 2n });
 		await vi.advanceTimersByTimeAsync(5000);
 		const [old, next] = fake.uniStreams.slice(before);
 		expect([old.closed, old.abortCalls]).toEqual([false, 0]);
@@ -445,16 +446,16 @@ describe("MoqtScreenClient variants: publishing", () => {
 		const { chat, fake, screen } = await session();
 		const camera = new MoqtScreenClient(
 			chat,
-			{ onScreenChunk: vi.fn() },
+			{ onScreenFrame: vi.fn() },
 			CAMERA_TRACK,
 		);
 		await screen.publishScreenTrack();
 		await camera.publishScreenTrack();
 		await flush();
 		const before = fake.uniStreams.length;
-		await camera.sendVideoChunk(chunk(0, true), { group: 0n });
-		await screen.sendVideoChunk(chunk(0, true), { group: 900n });
-		await screen.sendVideoChunk(chunk(1, true), { group: 901n });
+		await sendVideoOnce(camera, chunk(0, true), { group: 0n });
+		await sendVideoOnce(screen, chunk(0, true), { group: 900n });
+		await sendVideoOnce(screen, chunk(1, true), { group: 901n });
 		const opened = fake.uniStreams.slice(before);
 		const [cam, old, newer] = opened.map((s) => must(s.sendOrder));
 		expect(newer).toBeGreaterThan(old);
@@ -472,7 +473,7 @@ describe("MoqtScreenClient variants: publishing", () => {
 		await screen.publishScreenTrack();
 		await flush();
 		const before = fake.uniStreams.length;
-		await screen.sendVideoChunk(chunk(0, true), { group: 0n, variant: "lo" });
+		await sendVideoOnce(screen, chunk(0, true), { group: 0n, variant: "lo" });
 		expect(fake.uniStreams.length).toBe(before);
 	});
 });
@@ -805,14 +806,14 @@ describe("review round 1: send side", () => {
 		const { chat, streams, state } = minimalChat();
 		const onStreamReset = vi.fn();
 		const screen = new MoqtScreenClient(chat, {
-			onScreenChunk: vi.fn(),
+			onScreenFrame: vi.fn(),
 			onStreamReset,
 		});
 		await screen.publishScreenTrack();
-		await screen.sendVideoChunk(chunk(0, true), { group: 5n, variant: "hi" });
+		await sendVideoOnce(screen, chunk(0, true), { group: 5n, variant: "hi" });
 		state.hang = true;
 		const failed = screen
-			.sendVideoChunk(chunk(1, false), { group: 5n, variant: "hi" })
+			.sendVideoFrame([chunk(1, false)], { group: 5n, variant: "hi" })
 			.then(
 				() => false,
 				() => true,
@@ -822,9 +823,9 @@ describe("review round 1: send side", () => {
 		expect(onStreamReset).toHaveBeenCalledTimes(1);
 		state.hang = false;
 
-		await screen.sendVideoChunk(chunk(2, false), { group: 5n, variant: "hi" }); // still Group 5: dropped
+		await sendVideoOnce(screen, chunk(2, false), { group: 5n, variant: "hi" }); // still Group 5: dropped
 		expect(streams).toHaveLength(1);
-		await screen.sendVideoChunk(chunk(3, true), { group: 6n, variant: "hi" });
+		await sendVideoOnce(screen, chunk(3, true), { group: 6n, variant: "hi" });
 		expect(streams).toHaveLength(2);
 		expect(
 			decodeSubgroupHeader(concatBytes(streams[1].written)).header.groupId,
@@ -833,13 +834,13 @@ describe("review round 1: send side", () => {
 
 	it("S3: loPublished reports whether the lo PUBLISH was accepted", async () => {
 		const ok = minimalChat();
-		const a = new MoqtScreenClient(ok.chat, { onScreenChunk: vi.fn() });
+		const a = new MoqtScreenClient(ok.chat, { onScreenFrame: vi.fn() });
 		expect(a.loPublished).toBe(false);
 		await a.publishScreenTrack();
 		expect(a.loPublished).toBe(true);
 
 		const refused = minimalChat({ loPublishOk: false });
-		const b = new MoqtScreenClient(refused.chat, { onScreenChunk: vi.fn() });
+		const b = new MoqtScreenClient(refused.chat, { onScreenFrame: vi.fn() });
 		await b.publishScreenTrack();
 		expect(b.loPublished).toBe(false);
 	});
@@ -861,7 +862,7 @@ describe("review round 1: send side", () => {
 			}),
 			subscribeTrack,
 		});
-		const screen = new MoqtScreenClient(chat, { onScreenChunk: vi.fn() });
+		const screen = new MoqtScreenClient(chat, { onScreenFrame: vi.fn() });
 		await screen.setScreenQuality("user2", "high"); // rejects inside: swallowed
 		await screen.setScreenQuality("user2", "low");
 		const names = subscribeTrack.mock.calls.map((c) =>
@@ -884,7 +885,7 @@ describe("review round 1: send side", () => {
 
 	it("variantsEnabled is exactly the chat client's trackSwitching", () => {
 		const { chat } = minimalChat();
-		const screen = new MoqtScreenClient(chat, { onScreenChunk: vi.fn() });
+		const screen = new MoqtScreenClient(chat, { onScreenFrame: vi.fn() });
 		expect(screen.variantsEnabled).toBe(true);
 		(chat as unknown as { trackSwitching: boolean }).trackSwitching = false;
 		expect(screen.variantsEnabled).toBe(false);
@@ -1243,6 +1244,7 @@ describe("asking for a new Group (draft-ietf-moq-transport-23 9.19.19)", () => {
 			await wait(100);
 		}
 		expect(asked()).toEqual([6n]);
+		vi.setSystemTime(Date.now() - 3_600_000); // the wall clock does not count
 		screen.requestNewGroup("user2");
 		await wait(0);
 		expect(asked()).toEqual([6n, 6n]);

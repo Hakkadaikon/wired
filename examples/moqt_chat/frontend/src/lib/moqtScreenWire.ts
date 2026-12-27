@@ -4,9 +4,9 @@
 //
 // Unlike voice, which tolerates a missing sample (drops it and keeps
 // going), a screen-share frame is useless if any chunk is missing --
-// partial video data cannot be handed to a decoder. So the frame
-// reassembler here discards the whole frame the moment a later frame
-// (`seq`) starts before the previous one collected all `count` chunks.
+// partial video data cannot be handed to a decoder. So MoqtScreenClient
+// hands on whole frames only, and discards one the moment a later frame
+// (`seq`) of its Group starts before all its `count` chunks came.
 
 import { SUBGROUP_HEADER_TYPE } from "./moqtClient";
 import { TRACK_PRIORITY } from "./moqtTransport";
@@ -27,6 +27,9 @@ export interface ScreenChunk {
 	codec?: string;
 	data: Uint8Array;
 }
+
+/** All chunks of one frame: the first one's fields, everyone's data. */
+export type ScreenFrame = Omit<ScreenChunk, "idx" | "count">;
 
 /** Builds the SUBGROUP_HEADER a camera or screen stream opens with (once),
  * before any Objects. Mirrors buildVoiceSubgroupHeader. */
@@ -139,51 +142,4 @@ export function decodeScreenObjectMessage(bytes: Uint8Array): {
 			data: bytes.slice(pos),
 		},
 	};
-}
-
-// Frame reassembly: collects chunks by `seq` and only emits a frame once
-// every idx in [0, count) has arrived. Unlike voice (which just forwards
-// whatever samples show up), a frame missing even one chunk is discarded
-// entirely -- a video decoder cannot use a frame with a hole in it. A new
-// seq starting always means the previous (incomplete) frame is abandoned.
-interface PendingFrame {
-	seq: number;
-	count: number;
-	chunks: (Uint8Array | undefined)[];
-	received: number;
-}
-
-export interface ScreenFrameReassembler {
-	pending: PendingFrame | null;
-}
-
-export function screenFrameReassemblerInit(): ScreenFrameReassembler {
-	return { pending: null };
-}
-
-/** Feeds one chunk into the reassembler. Returns the reassembled frame
- * bytes (chunk data concatenated in idx order) once `count` distinct
- * chunks for the same `seq` have all arrived, else null. Starting a new
- * `seq` drops any incomplete frame still pending for the previous one. */
-export function screenFrameReassemblerPush(
-	reassembler: ScreenFrameReassembler,
-	chunk: ScreenChunk,
-): Uint8Array | null {
-	if (!reassembler.pending || reassembler.pending.seq !== chunk.seq) {
-		reassembler.pending = {
-			seq: chunk.seq,
-			count: chunk.count,
-			chunks: new Array(chunk.count),
-			received: 0,
-		};
-	}
-	const frame = reassembler.pending;
-	if (chunk.idx < frame.count && frame.chunks[chunk.idx] === undefined) {
-		frame.chunks[chunk.idx] = chunk.data;
-		frame.received++;
-	}
-	if (frame.received < frame.count) return null;
-
-	reassembler.pending = null;
-	return concatBytes(frame.chunks as Uint8Array[]);
 }

@@ -27,8 +27,6 @@ function fakeSessionRefs(): SessionRefs {
 		screenShare: { current: { stop: vi.fn() } },
 		screen: { current: close() },
 		screenReceive: { current: {} },
-		screenReassemblers: { current: new Map() },
-		screenKeyframeMeta: { current: new Map() },
 		screenStall: { current: new Map() },
 		camera: { current: { leave: vi.fn() } },
 		client: { current: close() },

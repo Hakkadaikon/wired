@@ -9,6 +9,8 @@
 // Not a .test file, so vitest does not collect it.
 
 import { vi } from "vitest";
+import type { MoqtScreenClient, ScreenSendOptions } from "../moqtScreenClient";
+import type { ScreenChunk } from "../moqtScreenWire";
 import {
 	bytesToHex,
 	concatBytes,
@@ -21,6 +23,13 @@ import {
 	encodeSstsAlgorithms,
 	SETUP_OPTION_SSTS_ALGORITHMS,
 } from "../moqtWire";
+
+/** Sends a frame of one piece. */
+export const sendVideoOnce = (
+	client: MoqtScreenClient,
+	piece: ScreenChunk,
+	opts?: ScreenSendOptions,
+): Promise<void> => client.sendVideoFrame([piece], opts);
 
 /** A hub SETUP body (startControl's setupBody) advertising the
  * SSTS_ALGORITHMS `algs`; undefined: no such option (an extension-less hub). */

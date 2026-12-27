@@ -105,7 +105,7 @@ describe("screenSharePipeline", () => {
 		await startScreenSharePipeline({
 			getDisplayMedia,
 			VideoEncoderCtor: encoder.ctor as never,
-			sendVideoChunk: vi.fn(),
+			sendVideoFrame: vi.fn(),
 		});
 		expect(getDisplayMedia).toHaveBeenCalledWith({
 			video: { width: 1920, height: 1080, frameRate: 10 },
@@ -118,7 +118,7 @@ describe("screenSharePipeline", () => {
 		await startScreenSharePipeline({
 			getDisplayMedia: fakeGetDisplayMedia(track),
 			VideoEncoderCtor: fakeEncoder(10).ctor as never,
-			sendVideoChunk: vi.fn(),
+			sendVideoFrame: vi.fn(),
 		});
 		expect(track.contentHint).toBe("detail");
 	});
@@ -128,7 +128,7 @@ describe("screenSharePipeline", () => {
 		await startScreenSharePipeline({
 			getDisplayMedia: fakeGetDisplayMedia(track),
 			VideoEncoderCtor: fakeEncoder(10).ctor as never,
-			sendVideoChunk: vi.fn(),
+			sendVideoFrame: vi.fn(),
 			contentHint: "motion",
 		});
 		expect(track.contentHint).toBe("motion");
@@ -139,7 +139,7 @@ describe("screenSharePipeline", () => {
 		await startScreenSharePipeline({
 			getDisplayMedia: async () => ({ getVideoTracks: () => [] }),
 			VideoEncoderCtor: given.ctor as never,
-			sendVideoChunk: vi.fn(),
+			sendVideoFrame: vi.fn(),
 			contentHint: "motion",
 		});
 		expect(given.configureCalls[0]).toMatchObject({ contentHint: "motion" });
@@ -147,7 +147,7 @@ describe("screenSharePipeline", () => {
 		await startScreenSharePipeline({
 			getDisplayMedia: fakeGetDisplayMedia(fakeTrack()),
 			VideoEncoderCtor: none.ctor as never,
-			sendVideoChunk: vi.fn(),
+			sendVideoFrame: vi.fn(),
 		});
 		expect(none.configureCalls[0]).not.toHaveProperty("contentHint");
 	});
@@ -158,7 +158,7 @@ describe("screenSharePipeline", () => {
 		await startScreenSharePipeline({
 			getDisplayMedia: fakeGetDisplayMedia(track),
 			VideoEncoderCtor: encoder.ctor as never,
-			sendVideoChunk: vi.fn(),
+			sendVideoFrame: vi.fn(),
 		});
 		expect(encoder.configureCalls[0]).toMatchObject({
 			codec: "vp8",
@@ -176,8 +176,8 @@ describe("screenSharePipeline", () => {
 		const pipeline = await startScreenSharePipeline({
 			getDisplayMedia: fakeGetDisplayMedia(track),
 			VideoEncoderCtor: encoder.ctor as never,
-			sendVideoChunk: async (chunk) => {
-				sent.push(chunk);
+			sendVideoFrame: async (chunks) => {
+				sent.push(...chunks);
 			},
 		});
 		expect(encoder.configureCalls[0]).toMatchObject({
@@ -194,7 +194,7 @@ describe("screenSharePipeline", () => {
 		const pipeline = await startScreenSharePipeline({
 			getDisplayMedia: fakeGetDisplayMedia(fakeTrack()),
 			VideoEncoderCtor: encoder.ctor as never,
-			sendVideoChunk: vi.fn(),
+			sendVideoFrame: vi.fn(),
 		});
 		pipeline.pushFrame({
 			...fakeFrame({ codedWidth: 480, codedHeight: 290 }),
@@ -214,8 +214,8 @@ describe("screenSharePipeline", () => {
 		const pipeline = await startScreenSharePipeline({
 			getDisplayMedia: fakeGetDisplayMedia(track),
 			VideoEncoderCtor: encoder.ctor as never,
-			sendVideoChunk: async (chunk) => {
-				sent.push(chunk);
+			sendVideoFrame: async (chunks) => {
+				sent.push(...chunks);
 			},
 		});
 		pipeline.pushFrame(fakeFrame({ codedWidth: 1280, codedHeight: 720 }));
@@ -240,23 +240,59 @@ describe("screenSharePipeline", () => {
 		});
 	});
 
-	it("splits an encoded chunk into <=480-byte wire chunks and sends each through sendVideoChunk", async () => {
-		const track = fakeTrack();
-		const encoder = fakeEncoder(1000); // -> ceil(1000/480) = 3 pieces
-		const sent: ScreenChunk[] = [];
+	it("splits an encoded frame into <=480-byte pieces and sends them in one sendVideoFrame call", async () => {
+		const sendVideoFrame = vi.fn(async (_: ScreenChunk[]) => {});
 		const pipeline = await startScreenSharePipeline({
-			getDisplayMedia: fakeGetDisplayMedia(track),
-			VideoEncoderCtor: encoder.ctor as never,
-			sendVideoChunk: async (chunk) => {
-				sent.push(chunk);
-			},
+			getDisplayMedia: fakeGetDisplayMedia(fakeTrack()),
+			VideoEncoderCtor: fakeEncoder(1000).ctor as never,
+			sendVideoFrame,
 		});
 		pipeline.pushFrame(fakeFrame());
 		await new Promise((r) => setTimeout(r, 0));
 
-		expect(sent.length).toBe(3);
-		expect(sent.every((c) => c.data.length <= 480)).toBe(true);
-		expect(sent.reduce((n, c) => n + c.data.length, 0)).toBe(1000);
+		expect(
+			sendVideoFrame.mock.calls.map(([chunks]) =>
+				chunks.map((c) => c.data.length),
+			),
+		).toEqual([[480, 480, 40]]);
+	});
+
+	it("a frame still queued when the share stops is not sent: the next share may own the transport", async () => {
+		const resolvers: (() => void)[] = [];
+		const sendVideoFrame = vi.fn(
+			() => new Promise<void>((resolve) => resolvers.push(resolve)),
+		);
+		const pipeline = await startScreenSharePipeline({
+			getDisplayMedia: fakeGetDisplayMedia(fakeTrack()),
+			VideoEncoderCtor: fakeEncoder(10).ctor as never,
+			sendVideoFrame,
+		});
+		pipeline.pushFrame(fakeFrame());
+		pipeline.pushFrame(fakeFrame());
+		await nextFrameTick();
+		pipeline.stop();
+		resolvers[0]();
+		await nextFrameTick();
+		expect(sendVideoFrame).toHaveBeenCalledTimes(1);
+	});
+
+	it("the 2 s keyframe cadence does not follow a wall clock that is set back", async () => {
+		vi.useFakeTimers();
+		try {
+			const encoder = fakeEncoder(10);
+			const pipeline = await startScreenSharePipeline({
+				getDisplayMedia: fakeGetDisplayMedia(fakeTrack()),
+				VideoEncoderCtor: encoder.ctor as never,
+				sendVideoFrame: vi.fn(),
+			});
+			pipeline.pushFrame(fakeFrame());
+			vi.setSystemTime(Date.now() - 3_600_000);
+			await vi.advanceTimersByTimeAsync(2000);
+			pipeline.pushFrame(fakeFrame());
+			expect(encoder.encodeCalls[1].opts).toEqual({ keyFrame: true });
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it("round-trips sent chunks through the wire codec with matching seq/idx/count/flags", async () => {
@@ -266,8 +302,8 @@ describe("screenSharePipeline", () => {
 		const pipeline = await startScreenSharePipeline({
 			getDisplayMedia: fakeGetDisplayMedia(track),
 			VideoEncoderCtor: encoder.ctor as never,
-			sendVideoChunk: async (chunk) => {
-				sent.push(chunk);
+			sendVideoFrame: async (chunks) => {
+				sent.push(...chunks);
 			},
 		});
 		pipeline.pushFrame(fakeFrame());
@@ -297,8 +333,8 @@ describe("screenSharePipeline", () => {
 		const pipeline = await startScreenSharePipeline({
 			getDisplayMedia: fakeGetDisplayMedia(track),
 			VideoEncoderCtor: encoder.ctor as never,
-			sendVideoChunk: async (chunk) => {
-				sent.push(chunk);
+			sendVideoFrame: async (chunks) => {
+				sent.push(...chunks);
 			},
 		});
 		pipeline.pushFrame(fakeFrame());
@@ -319,8 +355,8 @@ describe("screenSharePipeline", () => {
 		const pipeline = await startScreenSharePipeline({
 			getDisplayMedia: fakeGetDisplayMedia(track),
 			VideoEncoderCtor: encoder.ctor as never,
-			sendVideoChunk: async (chunk) => {
-				sent.push(chunk);
+			sendVideoFrame: async (chunks) => {
+				sent.push(...chunks);
 			},
 		});
 		// First pushFrame forces a keyframe (cadence timer just started); a
@@ -335,9 +371,9 @@ describe("screenSharePipeline", () => {
 		expect(sent[0].codec).toBeUndefined();
 	});
 
-	it("serializes cross-frame sends: frame N+1's chunks don't start sending until frame N's are done", async () => {
-		// Regression test for cross-frame chunk interleaving: real WebCodecs can
-		// fire a second output() before the first frame's pieces have drained
+	it("serializes cross-frame sends: frame N+1 doesn't start sending until frame N is done", async () => {
+		// Regression test for a dropped frame: real WebCodecs can fire a
+		// second output() before the first frame's send has drained
 		// through gatedSend (e.g. under backpressure). Here we invoke the
 		// captured output callback directly, twice, without awaiting between --
 		// simulating that race deterministically instead of relying on a
@@ -365,10 +401,10 @@ describe("screenSharePipeline", () => {
 			};
 		});
 
-		const sendOrder: string[] = [];
+		const sendOrder: string[][] = [];
 		const resolvers: (() => void)[] = [];
-		const sendVideoChunk = vi.fn((chunk: ScreenChunk) => {
-			sendOrder.push(`${chunk.seq}:${chunk.idx}`);
+		const sendVideoFrame = vi.fn((chunks: ScreenChunk[]) => {
+			sendOrder.push(chunks.map((c) => `${c.seq}:${c.idx}`));
 			return new Promise<void>((resolve) => {
 				resolvers.push(resolve);
 			});
@@ -377,7 +413,7 @@ describe("screenSharePipeline", () => {
 		await startScreenSharePipeline({
 			getDisplayMedia: fakeGetDisplayMedia(track),
 			VideoEncoderCtor: ctor as never,
-			sendVideoChunk,
+			sendVideoFrame,
 		});
 
 		const bytes = new Uint8Array(500).fill(0xab); // -> 2 pieces per frame
@@ -393,19 +429,17 @@ describe("screenSharePipeline", () => {
 		outputCb?.(chunkLike(true), {});
 		await new Promise((r) => setTimeout(r, 0));
 
-		// Only frame 0's first piece should have started sending so far.
-		expect(sendOrder).toEqual(["0:0"]);
+		// Only frame 0 should have started sending so far.
+		expect(sendOrder).toEqual([["0:0", "0:1"]]);
 
-		resolvers[0](); // resolve frame 0 piece 0's send
+		resolvers[0](); // resolve frame 0's send
 		await new Promise((r) => setTimeout(r, 0));
 
-		expect(sendOrder).toEqual(["0:0", "0:1"]);
-
-		resolvers[1](); // resolve frame 0 piece 1's send
-		await new Promise((r) => setTimeout(r, 0));
-
-		// Only now should frame 1's pieces begin.
-		expect(sendOrder).toEqual(["0:0", "0:1", "1:0"]);
+		// Only now should frame 1 begin.
+		expect(sendOrder).toEqual([
+			["0:0", "0:1"],
+			["1:0", "1:1"],
+		]);
 	});
 
 	it("requestKeyframe() makes the next frame a keyframe even inside the 2 s cadence", async () => {
@@ -414,7 +448,7 @@ describe("screenSharePipeline", () => {
 		const pipeline = await startScreenSharePipeline({
 			getDisplayMedia: fakeGetDisplayMedia(track),
 			VideoEncoderCtor: encoder.ctor as never,
-			sendVideoChunk: vi.fn(),
+			sendVideoFrame: vi.fn(),
 		});
 		pipeline.pushFrame(fakeFrame());
 		pipeline.pushFrame(fakeFrame());
@@ -434,7 +468,7 @@ describe("screenSharePipeline", () => {
 		const pipeline = await startScreenSharePipeline({
 			getDisplayMedia: fakeGetDisplayMedia(track),
 			VideoEncoderCtor: encoder.ctor as never,
-			sendVideoChunk: vi.fn(),
+			sendVideoFrame: vi.fn(),
 		});
 		const instance = encoder.ctor.mock.results[0].value as {
 			encodeQueueSize?: number;
@@ -457,7 +491,7 @@ describe("screenSharePipeline", () => {
 		const pipeline = await startScreenSharePipeline({
 			getDisplayMedia: fakeGetDisplayMedia(track),
 			VideoEncoderCtor: encoder.ctor as never,
-			sendVideoChunk: () =>
+			sendVideoFrame: () =>
 				new Promise<void>((resolve) => resolvers.push(resolve)),
 		});
 		pipeline.pushFrame(fakeFrame()); // sending
@@ -484,7 +518,7 @@ describe("screenSharePipeline", () => {
 					throw err;
 				}),
 				VideoEncoderCtor: fakeEncoder(10).ctor as never,
-				sendVideoChunk: vi.fn(),
+				sendVideoFrame: vi.fn(),
 				onError,
 			}),
 		).rejects.toBe(err);
@@ -497,7 +531,7 @@ describe("screenSharePipeline", () => {
 		await startScreenSharePipeline({
 			getDisplayMedia: fakeGetDisplayMedia(fakeTrack()),
 			VideoEncoderCtor: encoder.ctor as never,
-			sendVideoChunk: vi.fn(),
+			sendVideoFrame: vi.fn(),
 			onEncodeError,
 		});
 		encoder.fail("boom");
@@ -507,11 +541,11 @@ describe("screenSharePipeline", () => {
 	it("stops the encoder and sending when the captured track fires 'ended'", async () => {
 		const track = fakeTrack();
 		const encoder = fakeEncoder(10);
-		const sendVideoChunk = vi.fn(async () => {});
+		const sendVideoFrame = vi.fn(async () => {});
 		const pipeline = await startScreenSharePipeline({
 			getDisplayMedia: fakeGetDisplayMedia(track),
 			VideoEncoderCtor: encoder.ctor as never,
-			sendVideoChunk,
+			sendVideoFrame,
 		});
 
 		track.fireEnded();
@@ -521,7 +555,7 @@ describe("screenSharePipeline", () => {
 
 		pipeline.pushFrame(fakeFrame());
 		await new Promise((r) => setTimeout(r, 0));
-		expect(sendVideoChunk).not.toHaveBeenCalled();
+		expect(sendVideoFrame).not.toHaveBeenCalled();
 	});
 
 	describe("e2e taps (window.__wiredVideoSendTap / __wiredVideoCounters)", () => {
@@ -541,7 +575,7 @@ describe("screenSharePipeline", () => {
 			const pipeline = await startScreenSharePipeline({
 				getDisplayMedia: fakeGetDisplayMedia(fakeTrack()),
 				VideoEncoderCtor: fakeEncoder(10).ctor as never,
-				sendVideoChunk: vi.fn(),
+				sendVideoFrame: vi.fn(),
 			});
 			vi.spyOn(Date, "now").mockReturnValue(1000);
 			pipeline.pushFrame(fakeFrame());
@@ -560,7 +594,7 @@ describe("screenSharePipeline", () => {
 			const pipeline = await startScreenSharePipeline({
 				getDisplayMedia: fakeGetDisplayMedia(fakeTrack()),
 				VideoEncoderCtor: fakeEncoder(10).ctor as never,
-				sendVideoChunk: vi.fn(),
+				sendVideoFrame: vi.fn(),
 				track: "camera",
 			});
 			pipeline.pushFrame(fakeFrame());
@@ -573,7 +607,7 @@ describe("screenSharePipeline", () => {
 			const pipeline = await startScreenSharePipeline({
 				getDisplayMedia: fakeGetDisplayMedia(fakeTrack()),
 				VideoEncoderCtor: fakeEncoder(10).ctor as never,
-				sendVideoChunk: vi.fn(),
+				sendVideoFrame: vi.fn(),
 			});
 			pipeline.pushFrame(fakeFrame()); // the first frame is a keyframe
 			await nextFrameTick();
@@ -607,7 +641,7 @@ describe("over MoqtScreenClient", () => {
 	// A running share: the Groups it opened a stream for, `run` its frames for
 	// `ms`, `ask` a viewer's request.
 	async function sharing() {
-		vi.useFakeTimers();
+		vi.useFakeTimers({ now: 0 }); // Groups count from the clock
 		const groups: bigint[] = []; // of the streams opened
 		const createUnidirectionalStream = vi.fn(async () => {
 			let first = true;
@@ -628,15 +662,15 @@ describe("over MoqtScreenClient", () => {
 		} as unknown as MoqtChatClient;
 		const share: { current?: ScreenSharePipeline } = {};
 		const screen = new MoqtScreenClient(chat, {
-			onScreenChunk: vi.fn(),
+			onScreenFrame: vi.fn(),
 			onNewGroupRequest: () => share.current?.requestKeyframe(true),
 		});
 		await screen.publishScreenTrack();
 		share.current = await startScreenSharePipeline({
 			getDisplayMedia: fakeGetDisplayMedia(fakeTrack()),
 			VideoEncoderCtor: fakeEncoder(10).ctor as never,
-			sendVideoChunk: (c, group) => screen.sendVideoChunk(c, { group }),
-			sendLoVideoChunk: () => {},
+			sendVideoFrame: (c, group) => screen.sendVideoFrame(c, { group }),
+			sendLoVideoFrame: () => {},
 			loActive: () => false,
 			allocateGroup: () => screen.allocateGroup(),
 		});
@@ -693,7 +727,7 @@ describe("bitrate adaptation (bitrateControl.ts)", () => {
 		vi.restoreAllMocks();
 		delete g.__wiredVideoCounters;
 	});
-	const at = (ms: number) => vi.spyOn(Date, "now").mockReturnValue(ms);
+	const at = (ms: number) => vi.spyOn(performance, "now").mockReturnValue(ms);
 	const failOnce = () =>
 		vi
 			.fn()
@@ -708,7 +742,7 @@ describe("bitrate adaptation (bitrateControl.ts)", () => {
 		const pipeline = await startScreenSharePipeline({
 			getDisplayMedia: fakeGetDisplayMedia(fakeTrack()),
 			VideoEncoderCtor: encoder.ctor as never,
-			sendVideoChunk: failOnce(),
+			sendVideoFrame: failOnce(),
 		});
 		at(1000);
 		pipeline.pushFrame(fakeFrame());
@@ -728,7 +762,7 @@ describe("bitrate adaptation (bitrateControl.ts)", () => {
 		const pipeline = await startScreenSharePipeline({
 			getDisplayMedia: fakeGetDisplayMedia(fakeTrack()),
 			VideoEncoderCtor: encoder.ctor as never,
-			sendVideoChunk: failOnce(),
+			sendVideoFrame: failOnce(),
 		});
 		at(1000);
 		pipeline.pushFrame(fakeFrame());
@@ -752,7 +786,7 @@ describe("bitrate adaptation (bitrateControl.ts)", () => {
 		const pipeline = await startScreenSharePipeline({
 			getDisplayMedia: fakeGetDisplayMedia(fakeTrack()),
 			VideoEncoderCtor: encoder.ctor as never,
-			sendVideoChunk: vi.fn().mockRejectedValue(new Error("reset")),
+			sendVideoFrame: vi.fn().mockRejectedValue(new Error("reset")),
 			track,
 		});
 		for (let i = 0; i < 10; i++) {
@@ -768,7 +802,7 @@ describe("bitrate adaptation (bitrateControl.ts)", () => {
 		const pipeline = await startScreenSharePipeline({
 			getDisplayMedia: fakeGetDisplayMedia(fakeTrack()),
 			VideoEncoderCtor: fakeEncoder(10).ctor as never,
-			sendVideoChunk: failOnce(),
+			sendVideoFrame: failOnce(),
 			track: "camera",
 		});
 		at(1000);
@@ -785,7 +819,7 @@ describe("bitrate adaptation (bitrateControl.ts)", () => {
 		const pipeline = await startScreenSharePipeline({
 			getDisplayMedia: fakeGetDisplayMedia(fakeTrack()),
 			VideoEncoderCtor: encoder.ctor as never,
-			sendVideoChunk: () =>
+			sendVideoFrame: () =>
 				new Promise<void>((_, rej) => {
 					reject = rej;
 				}),
