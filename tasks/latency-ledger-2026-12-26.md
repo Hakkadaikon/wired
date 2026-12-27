@@ -36,7 +36,7 @@ covered by any number here: Safari, macOS, phones, real access networks.
 
 ## Points
 
-- [ ] 1 Event loop without fixed waits — (adopt, T1). The loop has no sleep, but its poll always waits up to 25 ms, whatever timer is due.
+- [x] 1 Event loop without fixed waits — adopted (SDK): the poll wait ends at the earliest deadline of any connection (loss, ACK, next send time) instead of every 25 ms. See "Send times". Commit d9d0599bc.
 - [ ] 2 Send window against bandwidth x delay — (measure, T14). 128 KiB per stream.
 - [x] 3 No wait for the old stream's close at a Group switch — adopted (SDK): video never waited for the old stream's close; a late FIN now leaves at once instead of after the last ACK. See "Late FIN".
 - [x] 4 Voice as DATAGRAM — already done: 20 ms = 1 Object = 1 DATAGRAM (`moqtVoiceClient.ts`), relayed without state (`moqtrun_dg.c`), stream fallback kept (scenario s23).
@@ -50,12 +50,12 @@ covered by any number here: Safari, macOS, phones, real access networks.
 - [x] 12 Keyframes on demand — a longer keyframe interval: not adopted, see "Keyframe interval". Asking for one when it is needed: adopted, see "Keyframe requests".
 - [ ] 13 Low-latency encoder and decoder settings — (adopt, T7).
 - [x] 14 Jitter buffer follows the measured jitter — adopted: the buffer already grew with the jitter; now it also shrinks again. See "Voice delay".
-- [ ] 15 Congestion control chosen by measurement — (measure, T9).
-- [~] 16 Bitrate adaptation — hub side adopted: a viewer whose link is too slow is moved to the low variant and back. See "Track switching". Sender side: T13.
+- [x] 15 Congestion control chosen by measurement — already done, CUBIC stays the default: BBR carries 4.5 to 7 times more at 2 % loss, but holds a queue that DATAGRAMs wait in (p95 73 against 27 ms). An application can choose BBR. See "Send times".
+- [x] 16 Bitrate adaptation — hub side adopted: a viewer whose link is too slow is moved to the low variant and back. See "Track switching". Sender side not adopted: the browser gave no connection statistics in any of 4,229 samples, and on a 300 kbps uplink the bitrate already reaches its floor within 13 s.
 - [x] 17 Fast connection setup — adopted: the TCP path starts 750 ms after WebTransport and may win after 1250 ms; `TCP_NODELAY` was already set. 0-RTT for rejoin: not adopted, the first flight changes state (PUBLISH, room join) and the server hands out no ticket key. See "Connection setup".
-- [~] 18 DATAGRAM loss and capacity — second copy of voice: adopted, see "Voice loss"; order by Object ID and capacity already done. Age limit for queued DATAGRAMs: T3.
+- [~] 18 DATAGRAM loss and capacity — second copy of voice: adopted, see "Voice loss"; DATAGRAMs before streams for voice: adopted, see "Send times"; order by Object ID and capacity already done. Age limit for queued DATAGRAMs: T3.
 - [x] 19 Copies and allocation — adopted: a piece that only continues a held Object is appended in place instead of joining the whole Object again, see "SDK micro-measurements". No allocation at run time (already so).
-- [ ] 20 Send as long as possible — (already done except the wake-up of T1).
+- [x] 20 Send as long as possible — adopted with point 1: the loop comes back when the next send is due. An idle server uses 0 ms of CPU per second, as before.
 - [x] 21 Batched UDP I/O — GSO and recvmmsg already done; UDP receive buffer raised to 512 KiB: adopted, see "SDK micro-measurements". UDP_GRO: not adopted, clients rarely send runs of equal packets.
 - [x] 22 Interactive video without A/V sync — already done: a frame is decoded and drawn as it arrives, there is no A/V sync.
 - [x] 23 Generated speech sent as a burst — out of scope: the app has only live microphones.
@@ -207,6 +207,46 @@ over 5 seeds: longest camera freeze 1.99, 2.73, 1.23, 1.14, 1.84 s to 0.41,
 0.40, 0.38, 0.45, 0.39 s; packets lost 304, 293, 291, 240, 157 to 52, 64, 42,
 64, 89. Bulk transfer over 10 Mbps is unchanged (9.5 Mbps). Commits 9330a7970,
 e47757d9c, 739a4e181 to b7bfac97b.
+
+### Send times (points 1, 15, 18 and 20)
+
+Loopback with an impairment queue, a quic-go client, medians of 5 runs.
+
+| Case | Before | After |
+|---|---|---|
+| 1 GET, RTT 20 ms | 5.1 Mbit/s | 68.4 Mbit/s |
+| 10 GETs, RTT 20 ms | 6.0 Mbit/s | 100.1 Mbit/s |
+| 1 GET, RTT 100 ms | 5 Mbit/s | 13 Mbit/s |
+| 1 GET, 50 Mbit/s link, RTT 40 ms | 14.2 Mbit/s | 29.0 Mbit/s |
+| DATAGRAM p95 beside bulk data, same link | 125.8 ms | 71.2 ms |
+
+Bulk plus DATAGRAMs on that link, CUBIC against BBR, loss per direction:
+
+| RTT, loss | CUBIC | BBR |
+|---|---|---|
+| 20 ms, 0 % | 45.6 Mbit/s, p95 66.5 ms | 45.3 Mbit/s, p95 71.5 ms |
+| 20 ms, 2 % | 9.6 Mbit/s, p95 27.4 ms | 44.4 Mbit/s, p95 72.9 ms |
+| 100 ms, 2 % | 3.0 Mbit/s, p95 123.0 ms | 20.5 Mbit/s, p95 114.0 ms |
+
+One link size and one flow; fairness against other flows was not measured.
+
+Pacing alone made voice worse on a small window: video took the window first
+and voice left in bursts (voice loss about
+1.1 to 1.4 % at RTT 150 ms and 5 % loss, higher in 13 of 14 pairs).
+So a server can send DATAGRAMs before streams, and the chat hub does. A ready
+stream that has sent nothing for 800 ms then gets one packet first, so voice
+beyond the link's capacity cannot stop everything else.
+
+Calls, 6 seeds per profile, base and head on one runner (run 52095546555):
+
+| Profile | Frames drawn | Longest camera freeze | Longest screen freeze |
+|---|---|---|---|
+| RTT 150 ms, 5 % loss | 693 to 748 | 1.06 to 0.79 s (5 of 6) | 3.21 to 2.50 s (5 of 6) |
+| RTT 50 ms, 5 % loss | 1126 to 1132 | 0.40 to 0.41 s | 0.65 to 0.64 s |
+| 600 kbps downlink | 1127 to 1140 | 0.44 to 0.53 s (4 of 6 longer) | 0.89 to 0.97 s (3 of 6) |
+
+Voice loss is equal in all of them. A call sends far below the old limit, so
+the gain there is small; bulk transfer gains most.
 
 ### SDK micro-measurements (points 19, 21 and 26)
 
