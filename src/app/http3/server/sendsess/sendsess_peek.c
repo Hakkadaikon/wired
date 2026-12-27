@@ -1,10 +1,11 @@
 #include "app/http3/server/sendsess/sendsess_impl.h"
 
-static usz  peek_one(const wired_sent_slice* e, u64 lo, u64 hi, u64* newest);
-static int  sendsess_hit(const wired_sent_slice* e, u64 lo, u64 hi);
-static void sendsess_note_largest(wired_sendsess* s, u64 hi);
-static int  sendsess_requeue_acked(
+static usz peek_one(const wired_sent_slice* e, u64 lo, u64 hi, u64* newest);
+static int sendsess_hit(const wired_sent_slice* e, u64 lo, u64 hi);
+static int sendsess_requeue_acked(
     const wired_sendsess* s, usz i, u64 lo, u64 hi);
+static int sendsess_other_on(const wired_sendsess* s, int slot, int but, int i);
+static int sendsess_older(const wired_sendsess* s, int best, usz i);
 
 /* Fold one log entry into the peek accumulation. */
 static usz peek_one(const wired_sent_slice* e, u64 lo, u64 hi, u64* newest) {
@@ -39,16 +40,7 @@ static int sendsess_hit(const wired_sent_slice* e, u64 lo, u64 hi) {
   return wired_sendsess_covered(e, lo, hi);
 }
 
-/* Track the highest acknowledged pn; it never regresses. */
-static void sendsess_note_largest(wired_sendsess* s, u64 hi) {
-  if (!s->has_acked || hi > s->largest_acked) {
-    s->largest_acked = hi;
-  }
-  s->has_acked = 1;
-}
-
 void wired_sendsess_ack(wired_sendsess* s, u64 lo, u64 hi) {
-  sendsess_note_largest(s, hi);
   s->pto_count = 0; /* the peer is alive: probe budget starts over */
   for (usz i = 0; i < s->log_hi; i++) {
     if (sendsess_hit(&s->log[i], lo, hi)) {
@@ -77,4 +69,34 @@ void wired_sendsess_ack_requeued(wired_sendsess* s, u64 lo, u64 hi) {
     s->requeue[i]    = s->requeue[s->requeue_n];
     s->requeue_pn[i] = s->requeue_pn[s->requeue_n];
   }
+}
+
+/* 1 if log[i] is older (smaller pn) than log[best], both on one path. */
+static int sendsess_older(const wired_sendsess* s, int best, usz i) {
+  return best < 0 || s->log[i].pn < s->log[(usz)best].pn;
+}
+
+/* 1 if log entry i is in flight on slot and is not entry but. */
+static int sendsess_other_on(
+    const wired_sendsess* s, int slot, int but, int i) {
+  return i != but && sendsess_live_on(&s->log[i], slot);
+}
+
+int sendsess_oldest(const wired_sendsess* s, int slot, int but) {
+  int best = -1;
+  for (int i = 0; i < (int)s->log_hi; i++) {
+    if (sendsess_other_on(s, slot, but, i) & sendsess_older(s, best, (usz)i)) {
+      best = i;
+    }
+  }
+  return best;
+}
+
+int wired_sendsess_oldest_sent_ms(const wired_sendsess* s, int slot, u64* out) {
+  int i = sendsess_oldest(s, slot, -1);
+  if (i < 0) {
+    return 0;
+  }
+  *out = s->log[(usz)i].sent_ms;
+  return 1;
 }

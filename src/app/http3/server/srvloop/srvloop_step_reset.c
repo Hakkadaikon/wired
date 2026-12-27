@@ -9,8 +9,10 @@ static void srvloop_step_packets(
 
 /* Clear the per-step outputs a step reports. */
 static void srvloop_step_reset(wired_srvloop* l) {
-  l->ack_n              = 0;
-  l->ecn_ack_seen       = 0;
+  for (int i = 0; i < srvloop_path_n(l); i++) {
+    l->path[i].ack_n        = 0;
+    l->path[i].ecn_ack_seen = 0;
+  }
   l->step_np_new        = 0;
   l->ncid_rx_n          = 0;
   l->retire_rx_n        = 0;
@@ -56,6 +58,8 @@ int wired_srvloop_step(
   int answer;
   int r;
   srvloop_step_reset(conn->l);
+  conn->s->rx_slot    = conn->l->rxp;
+  conn->s->rx_path_id = conn->l->path[conn->l->rxp].path_id;
   srvloop_step_packets(conn, dgram);
   conn->l->got_request = conn->l->done_n > 0;
   /* takeover: the caller answers the request, the loop only confirms/ACKs */

@@ -84,8 +84,8 @@ static inline u64 srvrun_wtsend_maybe(const srvrun_conn* c) {
  * pending bare FIN. In line: the pump asks this of every in-use slot on
  * every round. */
 static inline int srvrun_wtsend_has_work(const srvrun_wtsend* w) {
-  return w->sess.requeue_n != 0 || w->sess.q.cur < w->sess.q.len ||
-         w->fin_only_pending;
+  return (w->sess.requeue_n | w->sess.lost_n) != 0 ||
+         w->sess.q.cur < w->sess.q.len || w->fin_only_pending;
 }
 
 u64  srvrun_wt_fair_mask(srvrun_conn* c, u64 mask);

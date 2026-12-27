@@ -20,7 +20,7 @@ int srvrun_seal_hs_frames(srvrun_conn* c, wired_span fr, wired_obuf* out) {
   wired_srvloop_dirkeys dk;
   protect_keys          pk;
   hspkt_desc            d = {
-      wired_span_of(c->l.cli_scid, c->l.cli_scid_len),
+      srvloop_tx_dcid(&c->l),
       wired_span_of(c->s.sdrv.iscid, c->s.sdrv.iscid_len), 0, fr,
       sdrv_wire_version(&c->s.sdrv)};
   if (!wired_srvloop_seal_keys(&c->s, LEVEL_HANDSHAKE, &dk)) {
@@ -38,7 +38,7 @@ static int srvrun_seal_close_ini(
     srvrun_conn* c, wired_span fr, wired_obuf* out) {
   srvwire_seal_in wi = {
       wired_span_of(c->s.sdrv.odcid, c->s.sdrv.odcid_len),
-      wired_span_of(c->l.cli_scid, c->l.cli_scid_len),
+      srvloop_tx_dcid(&c->l),
       wired_span_of(c->s.sdrv.iscid, c->s.sdrv.iscid_len),
       c->ini_next_pn++,
       -1,

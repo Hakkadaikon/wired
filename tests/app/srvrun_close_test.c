@@ -275,10 +275,10 @@ static void test_srvrun_close_closing_answers_only_close(void) {
   g_srsd_calls = 0;
   srvrun_close_on_bad_qsid(&g_sl_cfg, c);
   srvrun_test_reset_send_count();
-  pn = c->l.tx_pn;
+  pn = c->l.path[0].tx_pn;
   src_wt_stream_packet(c, 8);
   CHECK(srvrun_test_send_count() == 1);
-  CHECK(c->l.tx_pn == pn + 1); /* the resend, nothing else */
+  CHECK(c->l.path[0].tx_pn == pn + 1); /* the resend, nothing else */
   src_wt_stream_packet(c, 8);
   src_wt_stream_packet(c, 8);
   CHECK(srvrun_test_send_count() == 2); /* 3rd packet: rate-limited */

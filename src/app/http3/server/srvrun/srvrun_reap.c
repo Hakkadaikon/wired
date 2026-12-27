@@ -16,7 +16,7 @@ static int srvrun_sess_losable(const srvrun_wtsend* w);
 
 /* A slice of sess [lo, hi] acks whose packet the full sent-packet record
  * refused (sentmeta_on_sent), so srvrun_ackstep_scan cannot see it.
- * shortcut: a lost slice the full requeue (requeue_n >= WIRED_SENDSESS_LOG)
+ * shortcut: a lost slice the full requeue (requeue_n >= SENDSESS_REQUEUE_CAP)
  * could not take stays in flight while its record is reclaimed, so a late
  * ACK of it is noted here as one slice; rare and bounded, so left as is.
  * shortcut: newly counts slices, so a packet carrying several (only while
@@ -25,7 +25,8 @@ static int srvrun_sess_losable(const srvrun_wtsend* w);
 static int srvrun_unrecorded(
     const srvrun_conn* c, const wired_sent_slice* e, u64 lo, u64 hi) {
   return wired_sendsess_covered(e, lo, hi) &&
-         sentmeta_find(&c->l.ackst.sent, e->pn) == SENTMETA_CAP;
+         sentmeta_find(&c->l.path[SRVLOOP_ACK_SLOT].sent, e->pn) ==
+             SENTMETA_CAP;
 }
 
 /* srvrun_ackstep_note for those packets by their slices, the rest of the
@@ -58,10 +59,9 @@ static void srvrun_sess_ack_note(
 
 /* RFC 9000 9.4: packets sent before the congestion controller and RTT
  * estimator were reset for a new path (below cc_from_pn) are acknowledged
- * but feed neither. A range is broadcast to every session, and
- * wired_sendsess_ack raises the session's largest_acked to hi even when hi
- * is another session's pn -- falsely advancing its packet threshold (RFC
- * 9002 6.1.1) -- so only a range that hits sess's own log is applied. */
+ * but feed neither. A range is broadcast to every session, most of which
+ * sent none of its packets, so only one that hits sess's own log is
+ * applied. */
 static void srvrun_cc_range(
     srvrun_conn* c, wired_sendsess* sess, u64 lo, u64 hi) {
   wired_sendsess_ack_requeued(sess, lo, hi); /* RFC 9000 13.3 */

@@ -109,7 +109,7 @@ static void srvrun_ackstep_rtt(srvrun_conn* c, u64 now_ms) {
  * record; a STREAM packet the full record refused is noted by its send
  * session instead (srvrun_ackstep_unrecorded). */
 void srvrun_ackstep_scan(srvrun_conn* c, u64 now_ms) {
-  const sentmeta* m = &c->l.ackst.sent;
+  const sentmeta* m = &c->l.path[SRVLOOP_ACK_SLOT].sent;
   for (usz i = sentmeta_next(m, 0); i < SENTMETA_CAP;
        i     = sentmeta_next(m, i + 1)) {
     const sentmeta_pkt* p = &m->pkts[i];
@@ -163,17 +163,18 @@ void srvrun_ackstep_grow(srvrun_conn* c, u64 now_ms) {
  * (13.4.2.1: the path or peer dropped the marks). A failed validation
  * also stops marking this connection's packets (srvrun_ecn_unmarked). */
 void srvrun_feed_ecn(srvrun_conn* c, u64 largest_before, u64 now_ms) {
+  const srvloop_path* p = &c->l.path[SRVLOOP_ACK_SLOT];
   if (c->largest_acked <= largest_before) {
     return;
   }
-  if (!c->l.ecn_ack_seen) {
-    ecn_track_on_missing(&c->ecn, c->l.tx_pn);
+  if (!p->ecn_ack_seen) {
+    ecn_track_on_missing(&c->ecn, p->tx_pn);
     return;
   }
   ecn_report r = {
-      {c->l.ecn_ack_ce, c->l.ecn_ack_ect0},
-      c->l.ecn_ack_ect1,
-      c->l.tx_pn,
+      {p->ecn_ack_ce, p->ecn_ack_ect0},
+      p->ecn_ack_ect1,
+      p->tx_pn,
       c->ackstep.newly};
   ecn_track_on_counts(&c->ecn, &c->cc, &r, c->ackstep.newest_ms, now_ms);
 }
@@ -183,9 +184,10 @@ void srvrun_feed_ecn(srvrun_conn* c, u64 largest_before, u64 now_ms) {
  * pns, srvloop_push_ack / ack_decode keep only the first 32) were dropped
  * unseen, so the answer is unknown and counted as a hit. */
 static int srvrun_acked_between(const srvrun_conn* c, u64 lo, u64 hi) {
-  int hit = c->l.ack_n >= sizeof c->l.ack_lo / sizeof c->l.ack_lo[0];
-  for (usz i = 0; i < c->l.ack_n; i++) {
-    hit |= c->l.ack_lo[i] < hi && c->l.ack_hi[i] > lo;
+  const srvloop_path* p   = &c->l.path[SRVLOOP_ACK_SLOT];
+  int                 hit = p->ack_n >= sizeof p->ack_lo / sizeof p->ack_lo[0];
+  for (usz i = 0; i < p->ack_n; i++) {
+    hit |= p->ack_lo[i] < hi && p->ack_hi[i] > lo;
   }
   return hit;
 }

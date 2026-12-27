@@ -91,7 +91,7 @@ int srvrun_seal_path_payload(
   }
   pln = srvrun_path_pad(pl, pln, dcid.n, pad);
   sin = (wired_srvloop_send_in){
-      dcid, c->l.tx_pn++, -1, wired_span_of(pl, pln), 0, 0, 0, 0};
+      dcid, srvloop_take_pn(&c->l), -1, wired_span_of(pl, pln), 0, 0, 0, 0};
   return srvloop_send_onertt_rec(&c->l, &c->s, &sin, out);
 }
 
@@ -121,8 +121,8 @@ int srvrun_seal_max_data(srvrun_conn* c, u64 value, wired_obuf* out) {
   }
   plb.len = pln;
   sin     = (wired_srvloop_send_in){
-      wired_span_of(c->l.cli_scid, c->l.cli_scid_len),
-      c->l.tx_pn++,
+      srvloop_tx_dcid(&c->l),
+      srvloop_take_pn(&c->l),
       -1,
       wired_span_of(pl, pln),
       0,

@@ -106,8 +106,8 @@ static void test_srvrun_rfc9000_retransmit_sends_new_frames(void) {
   u64           r[1][2];
   srvrec_conn(&c, &f, body, sizeof body, &ob);
   sr_net_open(&n, &c);
-  pnspaces_on_recv(&c.l.ack_recv, PNS_APP, 40);
-  ackpolicy_on_eliciting(&c.l.app_ack_policy, 0);
+  pnspaces_on_recv(&c.l.path[0].ack_recv, PNS_APP, 40);
+  ackpolicy_on_eliciting(&c.l.path[0].app_ack_policy, 0);
   c.l.ackst.ack_defer = 1;
   rfcpin_pump(&c, n.sfd, 0);
   k = rfc9000_rx(&f, n.afd, &sf);

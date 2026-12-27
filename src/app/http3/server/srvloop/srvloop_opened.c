@@ -24,11 +24,9 @@ static int step_refused(
     const wired_server*   s,
     const srvloop_opened* o,
     wired_span            pl);
-static int np_above(const wired_srvloop* l);
-static int step_np_raises(
-    const wired_srvloop* l, const srvloop_opened* o, wired_span pl);
-static void step_note_np(
-    wired_srvloop* l, const srvloop_opened* o, wired_span pl);
+static int  np_above(const srvloop_path* p);
+static int  step_np_raises(const srvloop_path* p, const srvloop_opened* o);
+static void step_note_np(wired_srvloop* l, const srvloop_opened* o);
 static void step_note_ack(
     wired_srvloop* l, const wired_srvloop_recv_out* ro, u32 kinds);
 static void step_frames(
@@ -104,32 +102,30 @@ static int step_admit(
   return !srvloop_step_dup(l, o->level) && !step_refused(l, s, o, pl);
 }
 
-/* The just-recorded application pn is above every earlier non-probing one
- * (compared before np_hi is updated). */
-static int np_above(const wired_srvloop* l) {
-  return !l->np_seen || l->app_rx_pn > l->np_hi;
+/* The path's just-recorded application pn is above every earlier non-probing
+ * one (compared before np_hi is updated). */
+static int np_above(const srvloop_path* p) {
+  return !p->np_seen || p->app_rx_pn > p->np_hi;
 }
 
-static int step_np_raises(
-    const wired_srvloop* l, const srvloop_opened* o, wired_span pl) {
-  (void)pl;
+static int step_np_raises(const srvloop_path* p, const srvloop_opened* o) {
   return o->level == LEVEL_ONERTT && framewalk_kinds_non_probing(o->kinds) &&
-         np_above(l);
+         np_above(p);
 }
 
 /* RFC 9000 9.3: compare against the largest non-probing pn, then raise it.
  * Only a short-header packet sets step_np_new; a 0-RTT one only raises. */
-static void step_note_np(
-    wired_srvloop* l, const srvloop_opened* o, wired_span pl) {
-  int raised = step_np_raises(l, o, pl);
+static void step_note_np(wired_srvloop* l, const srvloop_opened* o) {
+  srvloop_path* p      = &l->path[l->rxp];
+  int           raised = step_np_raises(p, o);
   if (opened_is_short(o)) {
     l->step_np_new = raised;
   }
   if (!raised) {
     return;
   }
-  l->np_hi   = l->app_rx_pn;
-  l->np_seen = 1;
+  p->np_hi   = p->app_rx_pn;
+  p->np_seen = 1;
 }
 
 /* A 1-RTT packet without CRYPTO: wired_server_crypto_level_ok's walk would
@@ -198,7 +194,7 @@ void srvloop_step_opened(
   }
   l->rx_admitted[o.level]++;
   step_note_ecn(l, o.level);
-  step_note_np(l, &o, ro->payload);
+  step_note_np(l, &o);
   step_note_close(l, &o, ro->payload);
   step_frames(conn, ro, &o);
 }

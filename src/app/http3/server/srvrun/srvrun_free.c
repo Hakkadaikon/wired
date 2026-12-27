@@ -222,12 +222,22 @@ int srvrun_close_reap_due(const srvrun_conn* c, u64 now_ms) {
   return c->closing && now_ms >= c->closing_until_ms;
 }
 
+/* 1 if the packet numbers of any path are used up (RFC 10069 1: each path has
+ * its own, and none may be reused with the same key). */
+static int srvrun_pn_spent(const srvrun_conn* c) {
+  int spent = 0;
+  for (int i = 0; i < srvloop_path_n(&c->l); i++) {
+    spent |= c->l.path[i].tx_pn >= PN_LIMIT;
+  }
+  return spent;
+}
+
 /* RFC 9000 12.3: "If the packet number for sending reaches 2^62-1, the
  * sender MUST close the connection without sending a CONNECTION_CLOSE
  * frame" -- reaped silently like an idle one, or once its closing period
  * is over. */
 static int srvrun_silent_due(const srvrun_conn* c, u64 now_ms) {
-  return srvrun_close_reap_due(c, now_ms) || c->l.tx_pn >= PN_LIMIT;
+  return srvrun_close_reap_due(c, now_ms) || srvrun_pn_spent(c);
 }
 
 int srvrun_reap_due(const srvrun_conn* c, u64 now_ms) {

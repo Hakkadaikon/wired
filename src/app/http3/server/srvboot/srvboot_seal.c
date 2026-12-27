@@ -169,12 +169,11 @@ int srvboot_flight(
   u8                   sh[SRVBOOT_SH_MAX], flight[SDRV_FLIGHT_MAX];
   srvboot_flight_bytes fb;
   u32                  reply_version = srvboot_acc_ini_version(a);
-  srvboot_server       sv            = {
-      conn->s,       id,
-      a->largest_pn, wired_span_of(conn->l->cli_scid, conn->l->cli_scid_len),
-      reply_version, wired_srvboot_flight_pn(a),
-      a->ini_tx_off, a->ecn_ect0,
-      a->ecn_ect1,   a->ecn_ce};
+  srvboot_server       sv = {conn->s,       id,
+                             a->largest_pn, srvloop_tx_dcid(conn->l),
+                             reply_version, wired_srvboot_flight_pn(a),
+                             a->ini_tx_off, a->ecn_ect0,
+                             a->ecn_ect1,   a->ecn_ce};
   if (!srvboot_build_flight_bytes(
           conn, a->hdr.version, reply_version, sh, flight, &fb)) {
     return 0;

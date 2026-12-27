@@ -37,25 +37,28 @@ static void srvloop_sent_frame(srvloop_sent_kind* k, const framewalk_item* fr) {
 /* Remember pn as carrying an ACK whose Largest Acknowledged is
  * ack_largest1 - 1 (no-op when ack_largest1 is 0). */
 static void srvloop_ackd_note(wired_srvloop* l, u64 pn, u64 ack_largest1) {
+  srvloop_path* p = &l->path[SRVLOOP_ACK_SLOT];
   if (!ack_largest1) {
     return;
   }
-  l->ackst.ackd_pn1[l->ackst.ackd_next]     = pn + 1;
-  l->ackst.ackd_largest[l->ackst.ackd_next] = ack_largest1 - 1;
-  l->ackst.ackd_next = (u8)((l->ackst.ackd_next + 1) % WIRED_SRVLOOP_ACKD);
+  p->ackd_pn1[p->ackd_next]     = srvloop_tx_key(l, pn) + 1;
+  p->ackd_largest[p->ackd_next] = ack_largest1 - 1;
+  p->ackd_next                  = (u8)((p->ackd_next + 1) % WIRED_SRVLOOP_ACKD);
 }
 
-/* 1 if remembered slot i's packet lies in [lo, hi]. */
-static int srvloop_ackd_hit(const wired_srvloop* l, usz i, u64 lo, u64 hi) {
-  return u64_pn1_in(l->ackst.ackd_pn1[i], lo, hi);
-}
-
-void srvloop_ackd_on_acked(wired_srvloop* l, u64 lo, u64 hi) {
+static void srvloop_ackd_path(srvloop_path* p, u64 lo, u64 hi) {
   for (usz i = 0; i < WIRED_SRVLOOP_ACKD; i++) {
-    if (srvloop_ackd_hit(l, i, lo, hi)) {
-      l->ackst.floor1 = u64_max(l->ackst.floor1, l->ackst.ackd_largest[i] + 1);
-      l->ackst.ackd_pn1[i] = 0;
+    if (u64_pn1_in(p->ackd_pn1[i], lo, hi)) {
+      p->floor1      = u64_max(p->floor1, p->ackd_largest[i] + 1);
+      p->ackd_pn1[i] = 0;
     }
+  }
+}
+
+/* The acknowledged packet may have carried an ACK for any path. */
+void srvloop_ackd_on_acked(wired_srvloop* l, u64 lo, u64 hi) {
+  for (int i = 0; i < srvloop_path_n(l); i++) {
+    srvloop_ackd_path(&l->path[i], lo, hi);
   }
 }
 
@@ -91,12 +94,13 @@ static void srvloop_sent_idle(srvloop_ackst* a, u64 now_ms) {
  * (last_elicit_ms) and uses up one probe allowance (probe_n); RFC 9000
  * 10.1: and maybe the idle timer. */
 static void srvloop_sent_elicit(wired_srvloop* l, int eliciting) {
+  srvloop_path* p = &l->path[l->txp];
   if (!eliciting) {
     return;
   }
   srvloop_sent_idle(&l->ackst, l->now_ms);
-  l->ackst.last_elicit_ms = l->now_ms;
-  l->ackst.probe_n        = (u8)(l->ackst.probe_n ? l->ackst.probe_n - 1 : 0);
+  p->last_elicit_ms = l->now_ms;
+  p->probe_n        = (u8)(p->probe_n ? p->probe_n - 1 : 0);
 }
 
 /* Test-only override forcing the skip RNG to fail (getrandom failing is
@@ -142,12 +146,12 @@ static int srvloop_pn_skip_rng(u8 r[2]) {
  * bounds the worst-case interval, so detection latency is bounded too. A
  * failed RNG read leaves the skip unarmed (no skip; sending never blocks)
  * and the next send retries. */
-static void srvloop_pn_skip_arm(wired_srvloop* l) {
+static void srvloop_pn_skip_arm(srvloop_path* p) {
   u8 r[2];
   if (!srvloop_pn_skip_rng(r)) {
     return;
   }
-  l->pn_skip_at = l->tx_pn + 1 + (((u64)(r[1] & 1) << 8) | r[0]);
+  p->pn_skip_at = p->tx_pn + 1 + (((u64)(r[1] & 1) << 8) | r[0]);
 }
 
 /* RFC 9000 21.4: skip the next 1-RTT packet number (tx_pn, not yet used)
@@ -158,22 +162,22 @@ static void srvloop_pn_skip_arm(wired_srvloop* l) {
  * later; the number right after a skipped one always exists, but two
  * consecutive skips would be indistinguishable from one to the validator
  * anyway. */
-static void srvloop_pn_skip(wired_srvloop* l) {
-  l->pn_skipped1[l->pn_skip_next] = l->tx_pn + 1;
-  l->pn_skip_next = (u8)((l->pn_skip_next + 1) % WIRED_SRVLOOP_PN_SKIPS);
-  l->tx_pn++;
-  l->pn_skip_at = 0; /* on an RNG failure the next send retries the arm */
-  srvloop_pn_skip_arm(l);
+static void srvloop_pn_skip(srvloop_path* p) {
+  p->pn_skipped1[p->pn_skip_next] = p->tx_pn + 1;
+  p->pn_skip_next = (u8)((p->pn_skip_next + 1) % WIRED_SRVLOOP_PN_SKIPS);
+  p->tx_pn++;
+  p->pn_skip_at = 0; /* on an RNG failure the next send retries the arm */
+  srvloop_pn_skip_arm(p);
 }
 
 /* Arm, or fire, the packet-number skip after a recorded 1-RTT send. */
-static void srvloop_pn_skip_maybe(wired_srvloop* l) {
-  if (!l->pn_skip_at) {
-    srvloop_pn_skip_arm(l);
+static void srvloop_pn_skip_maybe(srvloop_path* p) {
+  if (!p->pn_skip_at) {
+    srvloop_pn_skip_arm(p);
     return;
   }
-  if (l->tx_pn >= l->pn_skip_at) {
-    srvloop_pn_skip(l);
+  if (p->tx_pn >= p->pn_skip_at) {
+    srvloop_pn_skip(p);
   }
 }
 
@@ -183,6 +187,9 @@ int srvloop_send_onertt_rec(
     const wired_srvloop_send_in* in,
     wired_obuf*                  out) {
   srvloop_sent_kind k;
+  srvloop_path*     p = &l->path[l->txp];
+  s->tx_slot          = l->txp;
+  s->tx_path_id       = p->path_id;
   if (!wired_srvloop_send_onertt(s, in, out)) {
     /* shortcut: a pn consumed by a failed seal stays unsent and is not in
      * the skip ring, so an ACK of it passes; upgrade if seal failures ever
@@ -191,14 +198,13 @@ int srvloop_send_onertt_rec(
   }
   k = srvloop_sent_classify(in, out->len);
   sentmeta_on_sent(
-      &l->ackst.sent,
-      &(sentmeta_out){
-          in->pn, l->now_ms, k.eliciting, pkt_in_flight(k.eliciting, k.padded),
-          out->len, k.app});
+      &p->sent, &(sentmeta_out){
+                    srvloop_tx_key(l, in->pn), l->now_ms, k.eliciting,
+                    pkt_in_flight(k.eliciting, k.padded), out->len, k.app});
   srvloop_ackd_note(l, in->pn, k.ack_largest1);
   srvloop_sent_elicit(l, k.eliciting);
-  l->ackst.nonelicit_n = k.eliciting ? 0 : l->ackst.nonelicit_n + 1;
-  srvloop_pn_skip_maybe(l);
+  p->nonelicit_n = k.eliciting ? 0 : p->nonelicit_n + 1;
+  srvloop_pn_skip_maybe(p);
   return 1;
 }
 

@@ -2,12 +2,16 @@
 #define WIRED_SENDSESS_SENDSESS_H
 
 #include "app/http3/server/sendq/sendq.h"
+#include "transport/conn/path/mpath/pnkey.h"
 
 /** @file
  * One in-flight multi-packet response: a sendq of unsent slices, a log of
  * sent-but-unacknowledged slices keyed by packet number, and a requeue of
  * slices that must be retransmitted (RFC 9002 6: acknowledgement-driven
- * delivery). Pure bookkeeping — sealing and sending stay with the caller. */
+ * delivery). Pure bookkeeping — sealing and sending stay with the caller.
+ *
+ * Every packet number here is a packet key (pnkey.h): the slices of one
+ * stream may leave on several paths, each with its own numbers. */
 
 /** Slices tracked at once (in flight or awaiting requeue). Sized past one
  * full BDP for quic-interop-runner's simulated link (10Mbps/30ms RTT is
@@ -22,9 +26,18 @@
  * check the instant they're recorded, stalling cwnd growth. */
 #define WIRED_SENDSESS_LOG 128
 
+/** Slices the requeue holds. With several paths, wired_sendsess_forget can
+ * leave lost slices in the log beside a full requeue. New data stops at a
+ * full log, so at most 130 slices exist, and each splits at most once
+ * (srvrun_impl_srvrun.h asserts it): while one is still whole there are at
+ * most 259 pieces, one less than log and requeue hold together, so a slice
+ * can always be split. */
+#define SENDSESS_REQUEUE_CAP \
+  (WIRED_PATH_SLOTS > 1 ? WIRED_SENDSESS_LOG + 4 : WIRED_SENDSESS_LOG)
+
 /** One sent slice awaiting acknowledgement. */
 typedef struct {
-  u64               pn;       /**< packet number it went out with */
+  u64               pn;       /**< key of the packet it went out with */
   wired_sendq_slice sl;       /**< the slice itself */
   int               inflight; /**< 1 until acked (or moved to requeue) */
   u64               sent_ms;  /**< monotonic send time (congestion input) */
@@ -32,36 +45,46 @@ typedef struct {
 
 /** One in-flight multi-packet response session (see @file above). */
 typedef struct {
-  wired_sendq       q;      /**< unsent tail of the response stream */
-  int               active; /**< 1 while a response is being delivered */
-  wired_sent_slice  log[WIRED_SENDSESS_LOG];     /**< sent, not yet acked */
-  wired_sendq_slice requeue[WIRED_SENDSESS_LOG]; /**< to retransmit */
-  usz               requeue_n; /**< entries pending in requeue */
-  /** RFC 9000 13.3: 1 + the packet number each requeue entry was declared
+  wired_sendq q;         /**< unsent tail of the response stream */
+  int         active;    /**< 1 while a response is being delivered */
+  int         pto_count; /**< probes fired since the last ACK */
+  /** Running count of log entries with inflight set, kept in step with
+   * every inflight transition so the per-step occupancy queries are O(1)
+   * instead of a WIRED_SENDSESS_LOG scan per slot per call. */
+  usz inflight_n;
+  /** Running sum of sl.len over the in-flight log entries: the sum of
+   * inflight_len. Every received ACK reads the counters from inflight_n
+   * to requeue_n of every session, so they stand together and before the
+   * arrays: a cache line or two per session. */
+  usz inflight_sum;
+  /** One past the highest log index wired_sendsess_sent filled since the
+   * last arm: no entry at or above it is in flight, so log scans stop
+   * here (first-free allocation keeps it near the live count). */
+  usz log_hi;
+  /** Log entries that are lost and wait for a resend where they are, because
+   * the requeue was full when their path went away (wired_sendsess_forget):
+   * pn is PNKEY_LOST and inflight stays 1, so neither their place in the
+   * log nor their bytes are reused. Counted in inflight_n, not in
+   * inflight_len. */
+  usz               lost_n;
+  usz               requeue_n;               /**< entries pending in requeue */
+  wired_sent_slice  log[WIRED_SENDSESS_LOG]; /**< sent, not yet acked */
+  wired_sendq_slice requeue[SENDSESS_REQUEUE_CAP]; /**< to retransmit */
+  /** RFC 9000 13.3: 1 + the packet key each requeue entry was declared
    * lost (or probed) on, 0 when unknown -- a late ACK of that packet
    * drops the entry instead of resending acknowledged data
    * (wired_sendsess_ack_requeued). */
-  u64 requeue_pn[WIRED_SENDSESS_LOG];
-  u64 taken_pn;      /**< requeue_pn of the slice the last take returned */
-  u64 largest_acked; /**< highest pn the peer acked (monotone) */
-  int has_acked;     /**< 1 once any ACK arrived */
-  int pto_count;     /**< probes fired since the last ACK */
+  u64 requeue_pn[SENDSESS_REQUEUE_CAP];
+  u64 taken_pn; /**< requeue_pn of the slice the last take returned */
   /** RFC 9000 19.8: bytes already sent on this QUIC stream before the
    * current arm's round-local offsets. 0 for a single-round response;
    * a streaming response advances this via wired_sendsess_set_base_offset
    * before each re-arm so the STREAM frame's absolute offset keeps
    * counting up instead of restarting at 0 every round. */
   u64 stream_base_offset;
-  /** Running count of log entries with inflight set, kept in step with
-   * every inflight transition so the per-step occupancy queries are O(1)
-   * instead of a WIRED_SENDSESS_LOG scan per slot per call. */
-  usz inflight_n;
-  /** Running sum of sl.len over the in-flight log entries. */
-  usz inflight_len;
-  /** One past the highest log index wired_sendsess_sent filled since the
-   * last arm: no entry at or above it is in flight, so log scans stop
-   * here (first-free allocation keeps it near the live count). */
-  usz log_hi;
+  /** Per path slot, the running sum of sl.len over the log entries in
+   * flight on it. */
+  usz inflight_len[WIRED_PATH_SLOTS];
 } wired_sendsess;
 
 /** Arm the session over a full response byte stream (borrowed; must stay
@@ -103,12 +126,20 @@ void wired_sendsess_set_base_offset(wired_sendsess* s, u64 base_offset);
 u64 wired_sendsess_stream_offset(
     const wired_sendsess* s, const wired_sendq_slice* sl);
 
-/** Take the next slice to transmit: a requeued (lost) slice first, else the
- * next unsent one.
+/** Take the next slice to transmit: a lost slice still in the log first, since
+ * that frees its place, then a requeued one, else the next unsent one.
  * @return 1 with *out filled, 0 if nothing is ready to send. */
 int wired_sendsess_take(wired_sendsess* s, wired_sendq_slice* out);
 
-/** Record that slice sl went out as packet pn at now_ms (fills a log slot).
+/** The log entry wired_sendsess_take returns next because it is lost and has no
+ * place in the requeue (lost_n). One longer than the chunk waits until the
+ * requeue has room for its rest.
+ * @param s the session
+ * @return its index in log, or -1 if there is none. */
+int wired_sendsess_lost_next(const wired_sendsess* s);
+
+/** Record that slice sl went out as packet pn (a key) at now_ms (fills a log
+ * slot).
  * @return 1, or 0 if the log is full (the caller should stop transmitting
  *   until acknowledgements drain it). */
 int wired_sendsess_sent(
@@ -127,8 +158,34 @@ void wired_sendsess_untake(wired_sendsess* s, const wired_sendq_slice* sl);
 /** @return 1 if log entry e is in flight and inside [lo, hi]. */
 int wired_sendsess_covered(const wired_sent_slice* e, u64 lo, u64 hi);
 
-/** Stream bytes currently in flight (congestion-window occupancy). */
-usz wired_sendsess_inflight_bytes(const wired_sendsess* s);
+/** Stream bytes currently in flight, on all paths. */
+static inline usz wired_sendsess_inflight_bytes(const wired_sendsess* s) {
+  return s->inflight_sum;
+}
+
+/** Stream bytes currently in flight on one path (its congestion window's
+ * occupancy).
+ * @param s the session
+ * @param slot the path slot
+ * @return the bytes */
+usz wired_sendsess_inflight_slot(const wired_sendsess* s, int slot);
+
+/** Queue every slice in flight on a path for a resend, for a path that stops
+ * being used. The keys are kept, so a late ACK still drops the resend. What
+ * does not fit the requeue stays in flight: call again.
+ * @param s the session
+ * @param slot the path slot
+ * @return slices queued */
+usz wired_sendsess_requeue_slot(wired_sendsess* s, int slot);
+
+/** Forget the packet numbers of a path whose slot the next path will use, so
+ * that no ACK of the new path's numbers can drop the old path's slices. Its
+ * slices in flight are queued for a resend; one that does not fit stays in
+ * the log as lost (lost_n).
+ * @param s the session
+ * @param slot the path slot
+ * @return entries changed */
+usz wired_sendsess_forget(wired_sendsess* s, int slot);
 
 /** Bytes an ACK of [lo, hi] would newly acknowledge, without consuming it.
  * @param s the session
@@ -169,9 +226,12 @@ typedef struct {
 /** Declare every in-flight packet lost by RFC 9002 6.1's two independent
  * criteria (packet threshold, 6.1.1, OR time threshold, 6.1.2 -- either one
  * alone is sufficient) and move its slice to the requeue for retransmission
- * (which always uses a fresh packet number via wired_sendsess_sent).
+ * (which always uses a fresh packet number via wired_sendsess_sent). Only
+ * packets of largest_acked's path are looked at (RFC 10069 1: each path
+ * has its own packet numbers).
  * @param s the session
- * @param largest_acked highest packet number the peer has acknowledged
+ * @param largest_acked key of the highest packet number the peer has
+ *   acknowledged on the path
  * @param now_ms current monotonic time
  * @param loss_delay_us RFC 9002 6.1.2's time threshold, microseconds
  *   (lossdrive_loss_delay; 0 before any RTT sample: the time threshold is
@@ -187,32 +247,35 @@ usz wired_sendsess_detect_lost(
     wired_sendsess_lost_slice* lost,
     usz                        cap);
 
-/** RFC 9002 6.2 / 6.2.4: queue copies of the two oldest in-flight slices
+/** RFC 9002 6.2 / 6.2.4: queue copies of a path's two oldest in-flight slices
  * for a probe retransmit (up to two probe datagrams). The originals stay in
  * flight -- a PTO is not a loss -- until acknowledged or declared lost.
  * A no-op while a resend is already queued.
  * @param s the session
+ * @param slot the path slot whose probe timer fired
  * @return 1 if a copy was queued, 0 otherwise. */
-int wired_sendsess_pto_probe(wired_sendsess* s);
+int wired_sendsess_pto_probe(wired_sendsess* s, int slot);
 
 /** Fire one probe timeout (RFC 9002 6.2): wired_sendsess_pto_probe, and
  * count the probe once. Any ACK resets the count (wired_sendsess_ack).
  * @param s the session
+ * @param slot the path slot
  * @param max probes allowed since the last ACK
  * @return 1 (probed, or nothing was in flight), 0 once the budget is spent —
  *   the caller should tear the connection down. */
-int wired_sendsess_pto_fire(wired_sendsess* s, int max);
+int wired_sendsess_pto_fire(wired_sendsess* s, int slot, int max);
 
-/** The send time of the oldest in-flight slice — what a PTO deadline
+/** The send time of a path's oldest in-flight slice — what a PTO deadline
  * (RFC 9002 6.2) counts forward from. The caller compares this against its
  * own now/RTT-derived PTO duration before calling wired_sendsess_pto_fire,
  * so a session with nothing in flight yet, or whose oldest slice is still
  * well within its PTO window, is never probed too early.
  * @param s the session
+ * @param slot the path slot
  * @param out receives the oldest in-flight entry's sent_ms (untouched if
  *   nothing is in flight)
  * @return 1 with *out filled, 0 if nothing is currently in flight. */
-int wired_sendsess_oldest_sent_ms(const wired_sendsess* s, u64* out);
+int wired_sendsess_oldest_sent_ms(const wired_sendsess* s, int slot, u64* out);
 
 /** The lowest round-local offset an unacknowledged slice (in flight or
  * requeued) still needs to retransmit from, or q.cur when none is pending:

@@ -325,7 +325,7 @@ static void qp318_packet(
     qp318_qstreams*  q) {
   u8  pl[1400];
   usz len = 0;
-  u64 lo  = c->l.tx_pn;
+  u64 lo  = c->l.path[0].tx_pn;
   for (; *fi < g->nfr && g->fr[*fi].pkt == pkt; (*fi)++) {
     const ngqp_frame* f  = &g->fr[*fi];
     stream_frame      sf = {f->id, f->off, f->len, g->cdata + f->at, f->fin};
@@ -334,7 +334,7 @@ static void qp318_packet(
     len += k;
   }
   sr_sl_step(c, pl, len);
-  if (c->l.tx_pn > lo) {
+  if (c->l.path[0].tx_pn > lo) {
     sr_sl_ack_from(c, lo);
   }
   qp318_drain(q, n->afd);

@@ -191,7 +191,8 @@ static int send_onertt_clear_bit(const wired_server* s, u64 pn) {
 /* RFC 9000 17.4: the server reflects the spin bit it last saw, unless the
  * current path / peer ID drew spin disablement (then its random value). */
 static int send_onertt_spin(const wired_server* s) {
-  return spin_outgoing_ex(1, s->spin_rx, s->spin_off, s->spin_rand);
+  int i = s->tx_slot;
+  return spin_outgoing_ex(1, s->spin_rx[i], s->spin_off[i], s->spin_rand[i]);
 }
 
 static int send_onertt_seal(
@@ -206,7 +207,7 @@ static int send_onertt_seal(
       send_onertt_phase(s),
       send_onertt_spin(s),
       send_onertt_clear_bit(s, in->pn),
-      0};
+      s->tx_path_id};
   if (!send_onertt_keys(s, &dk, &pk)) {
     return 0;
   }

@@ -115,8 +115,8 @@ void srvrun_qlog_stream_sent(
 
 srvrun_rxmark srvrun_rx_mark(const wired_srvloop* l) {
   return (srvrun_rxmark){
-      l->app_rx_seen,
-      l->app_rx_pn,
+      l->path[l->rxp].app_rx_seen,
+      l->path[l->rxp].app_rx_pn,
       l->hs_rx_seen,
       l->hs_rx_pn,
       l->hs_acked,
@@ -148,7 +148,8 @@ int srvrun_rx_processed(const srvrun_rxmark* m, const wired_srvloop* l) {
 }
 
 int srvrun_rx_app_adv(const srvrun_rxmark* m, const wired_srvloop* l) {
-  return l->app_rx_seen != m->app_seen || l->app_rx_pn != m->app_pn;
+  const srvloop_path* p = &l->path[l->rxp];
+  return p->app_rx_seen != m->app_seen || p->app_rx_pn != m->app_pn;
 }
 
 static int srvrun_rx_hs_adv(const srvrun_rxmark* m, const wired_srvloop* l) {
@@ -162,7 +163,7 @@ static int srvrun_rx_advanced(const srvrun_rxmark* m, const wired_srvloop* l) {
 /* The PN to log for this step: the 1-RTT space's if it moved, else the
  * Handshake space's. */
 static u64 srvrun_rx_pn(const srvrun_rxmark* m, const wired_srvloop* l) {
-  return srvrun_rx_app_adv(m, l) ? l->app_rx_pn : l->hs_rx_pn;
+  return srvrun_rx_app_adv(m, l) ? l->path[l->rxp].app_rx_pn : l->hs_rx_pn;
 }
 
 /* Log packet_received once per datagram that advanced a receive PN. */

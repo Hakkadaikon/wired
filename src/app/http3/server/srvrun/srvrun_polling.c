@@ -64,7 +64,7 @@ static int srvrun_latch_waiting(const srvrun_conn* c) {
 
 /* An ACK still owed (RFC 9000 13.2.1). */
 static int srvrun_ack_waiting(const srvrun_conn* c) {
-  return c->up && c->l.app_ack_policy.pending;
+  return c->up && c->l.path[c->l.rxp].app_ack_policy.pending;
 }
 
 /* An armed loss timer (RFC 9002 6.1.2), an ACK still owed, or an armed

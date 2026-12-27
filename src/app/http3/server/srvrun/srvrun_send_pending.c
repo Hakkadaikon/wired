@@ -100,8 +100,8 @@ static int srvrun_dg_emit(
 static wired_srvloop_send_in srvrun_dg_send_in(
     srvrun_conn* c, const u8* pl, usz n) {
   return (wired_srvloop_send_in){
-      wired_span_of(c->l.cli_scid, c->l.cli_scid_len),
-      c->l.tx_pn++,
+      srvloop_tx_dcid(&c->l),
+      srvloop_take_pn(&c->l),
       -1,
       wired_span_of(pl, n),
       0,

@@ -2,11 +2,11 @@
 
 static int  srvloop_close_type(u64 type);
 static u64  srvloop_close_alert_code(const conn_close_frame* cc);
-static void srvloop_push_ack(wired_srvloop* l, u64 lo, u64 hi);
-static int  srvloop_ecn_newer(const wired_srvloop* l, const ack_frame* f);
-static void srvloop_note_ecn(wired_srvloop* l, const ack_frame* f);
+static void srvloop_push_ack(srvloop_path* p, u64 lo, u64 hi);
+static int  srvloop_ecn_newer(const srvloop_path* p, const ack_frame* f);
+static void srvloop_note_ecn(srvloop_path* p, const ack_frame* f);
 static void srvloop_take_ack(wired_srvloop* l, const u8* buf, usz n);
-static void srvloop_note_largest(wired_srvloop* l, const ack_frame* f);
+static void srvloop_note_largest(srvloop_path* p, const ack_frame* f);
 
 /* RFC 9000 19.19: 1 if type is either CONNECTION_CLOSE variant. */
 static int srvloop_close_type(u64 type) {
@@ -39,60 +39,63 @@ int srvloop_has_close(wired_span pl, u64* code) {
   return 0;
 }
 
-/* Record one ACK range on l's per-step list; overflow is dropped. */
-static void srvloop_push_ack(wired_srvloop* l, u64 lo, u64 hi) {
-  srvloop_ackd_on_acked(l, lo, hi); /* RFC 9000 13.2.3 */
-  if (l->ack_n >= sizeof l->ack_lo / sizeof l->ack_lo[0]) {
+/* Record one ACK range on p's per-step list; overflow is dropped. */
+static void srvloop_push_ack(srvloop_path* p, u64 lo, u64 hi) {
+  if (p->ack_n >= sizeof p->ack_lo / sizeof p->ack_lo[0]) {
     return;
   }
-  l->ack_lo[l->ack_n] = lo;
-  l->ack_hi[l->ack_n] = hi;
-  l->ack_n++;
+  p->ack_lo[p->ack_n] = lo;
+  p->ack_hi[p->ack_n] = hi;
+  p->ack_n++;
 }
 
 /* 1 if f's ECN counts should replace the step's latched ones: a type-0x03
  * ACK, and none latched yet or f acknowledges at least as large a packet
  * number (RFC 9000 13.4.2.1 -- a reordered older ACK carries smaller
  * cumulative counts and must not be mistaken for a regression). */
-static int srvloop_ecn_newer(const wired_srvloop* l, const ack_frame* f) {
+static int srvloop_ecn_newer(const srvloop_path* p, const ack_frame* f) {
   return f->has_ecn &&
-         (!l->ecn_ack_seen || f->ranges[0].hi >= l->ecn_ack_largest);
+         (!p->ecn_ack_seen || f->ranges[0].hi >= p->ecn_ack_largest);
 }
 
 /* Latch a type-0x03 ACK's ECN counts for the caller's per-step ECN
  * validation (RFC 9000 13.4.2) -- counts are cumulative, largest wins. */
-static void srvloop_note_ecn(wired_srvloop* l, const ack_frame* f) {
-  if (!srvloop_ecn_newer(l, f)) {
+static void srvloop_note_ecn(srvloop_path* p, const ack_frame* f) {
+  if (!srvloop_ecn_newer(p, f)) {
     return;
   }
-  l->ecn_ack_seen    = 1;
-  l->ecn_ack_largest = f->ranges[0].hi;
-  l->ecn_ack_ect0    = f->ect0;
-  l->ecn_ack_ect1    = f->ect1;
-  l->ecn_ack_ce      = f->ce;
+  p->ecn_ack_seen    = 1;
+  p->ecn_ack_largest = f->ranges[0].hi;
+  p->ecn_ack_ect0    = f->ect0;
+  p->ecn_ack_ect1    = f->ect1;
+  p->ecn_ack_ce      = f->ce;
 }
 
 /* RFC 9002 5.1: latch f as the step's RTT-sample frame when it is the
  * first ACK this step or acknowledges a larger packet than the latched. */
-static void srvloop_note_largest(wired_srvloop* l, const ack_frame* f) {
-  if (l->ack_n != 0 && f->ranges[0].hi <= l->ackst.largest) {
+static void srvloop_note_largest(srvloop_path* p, const ack_frame* f) {
+  if (p->ack_n != 0 && f->ranges[0].hi <= p->largest) {
     return;
   }
-  l->ackst.largest   = f->ranges[0].hi;
-  l->ackst.delay_raw = f->ack_delay;
+  p->largest   = f->ranges[0].hi;
+  p->delay_raw = f->ack_delay;
 }
 
 /* Decode one ACK frame and record its ranges (RFC 9000 19.3). */
 static void srvloop_take_ack(wired_srvloop* l, const u8* buf, usz n) {
-  ack_frame f;
+  srvloop_path* p = &l->path[SRVLOOP_ACK_SLOT];
+  ack_frame     f;
   if (ack_decode(buf, n, &f) == 0) {
     return;
   }
-  srvloop_note_largest(l, &f);
+  srvloop_note_largest(p, &f);
   for (usz i = 0; i < f.n_ranges; i++) {
-    srvloop_push_ack(l, f.ranges[i].lo, f.ranges[i].hi);
+    u64 lo = pnkey_of(SRVLOOP_ACK_SLOT, f.ranges[i].lo);
+    u64 hi = pnkey_of(SRVLOOP_ACK_SLOT, f.ranges[i].hi);
+    srvloop_ackd_on_acked(l, lo, hi); /* RFC 9000 13.2.3 */
+    srvloop_push_ack(p, lo, hi);
   }
-  srvloop_note_ecn(l, &f);
+  srvloop_note_ecn(p, &f);
 }
 
 /* Surface every ACK frame in the opened payload to the caller's per-step

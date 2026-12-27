@@ -160,7 +160,8 @@ void dispatch_qlog_stream_received(wired_srvloop* l, const stream_frame* sf) {
     return;
   }
   in = (wired_qlogevent_stream_frame_in){
-      sf->stream_id, sf->offset, sf->length, sf->fin, l->app_rx_pn};
+      sf->stream_id, sf->offset, sf->length, sf->fin,
+      l->path[l->rxp].app_rx_pn};
   n = wired_qlogevent_stream_frame(
       rec, sizeof rec, l->now_ms, l->qlog_group, "stream_frame_received", &in);
   if (n) {

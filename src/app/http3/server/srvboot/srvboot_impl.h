@@ -5,7 +5,7 @@
  * and the functions and tables more than one piece uses. Not public API. */
 
 #include "app/http3/server/srvboot/srvboot.h"
-#include "app/http3/server/srvloop/send.h"
+#include "app/http3/server/srvloop/srvloop_sent.h"
 #include "app/http3/server/srvwire/wire.h"
 #include "common/bytes/util/be.h"
 #include "common/bytes/util/num.h"

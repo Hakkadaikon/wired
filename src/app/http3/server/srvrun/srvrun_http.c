@@ -17,6 +17,14 @@ void srvrun_sweep_idle(const srvrun_cfg* cfg, srvrun_state* st, u64 now_ms) {
   }
 }
 
+/* RFC 9000 17.4: the administrator can turn the spin bit off, for every path.
+ */
+static void srvrun_spin_admin(const srvrun_cfg* cfg, wired_server* s) {
+  for (usz i = 0; i < WIRED_PATH_SLOTS; i++) {
+    s->spin_off[i] |= cfg->env->spin_off;
+  }
+}
+
 /* Cold-start outcome for a slot: on success, rekey its table entry to the
  * slot's own SCID — the DCID the client addresses from its second flight on
  * (RFC 9000 7.2) — on failure, roll the whole claim back so the slot is not
@@ -31,7 +39,7 @@ void srvrun_open_done(const srvrun_step_ctx* ctx, int slot, int ok) {
   conntable_rekey(
       ctx->st->table, WIRED_CONNTABLE_CAP, slot, c->scid,
       ctx->cfg->id->scid_len);
-  c->s.spin_off |= ctx->cfg->env->spin_off; /* RFC 9000 17.4 admin switch */
+  srvrun_spin_admin(ctx->cfg, &c->s);
   /* RFC 9000 5.1.1: the spare CID this accept advertises (the
    * preferred_address parameter or the NEW_CONNECTION_ID frame) is usable
    * by the peer from the moment it learns it -- quic-go switches its DCID

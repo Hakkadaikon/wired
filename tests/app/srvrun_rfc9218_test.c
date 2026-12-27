@@ -86,7 +86,7 @@ static void test_srvrun_rfc9218_same_urgency_shares(void) {
   p9218_get(pl, sizeof pl, &len, 0, "u=3, i");
   p9218_get(pl, sizeof pl, &len, 4, "u=3, i");
   p9218_get(pl, sizeof pl, &len, 8, "u=3");
-  lo = c->l.tx_pn;
+  lo = c->l.path[0].tx_pn;
   sr_sl_step(c, pl, len);
   for (usz i = 0; i < 3; i++) {
     const wired_srvloop_stream_slot* s = srvrun_req_slot_of(c, ids[i]);
@@ -113,7 +113,7 @@ static void test_srvrun_rfc9218_connect_tunnel_shares(void) {
       1);
   p9218_req(pl, sizeof pl, &len, 0, wired_span_of(fs, fob.len), 0);
   p9218_get(pl, sizeof pl, &len, 4, "u=3");
-  lo = c->l.tx_pn;
+  lo = c->l.path[0].tx_pn;
   sr_sl_step(c, pl, len);
   CHECK(srvrun_resp_find(c, 0) != 0 && srvrun_resp_find(c, 4) != 0);
   p9218_rounds(c, &n, ids, 2, lo);

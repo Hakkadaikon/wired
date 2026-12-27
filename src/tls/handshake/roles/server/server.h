@@ -3,6 +3,7 @@
 
 #include "common/bytes/span/span.h"
 #include "common/platform/sys/syscall.h"
+#include "common/profile/path_slots.h"
 #include "tls/handshake/core/sdrv/sdrv.h"
 #include "tls/handshake/roles/srvfin/complete.h"
 #include "tls/keys/kuswitch/twogen.h"
@@ -132,15 +133,26 @@ typedef struct {
    * until then they still open under the original version's keys. */
   int hs_rx_seen;
   /** RFC 9000 17.4: spin bit of the highest-numbered 1-RTT packet received,
-   * which the server reflects on its own 1-RTT packets. */
-  int spin_rx;
+   * which the server reflects on its own 1-RTT packets. The three spin
+   * members are per path slot. */
+  int spin_rx[WIRED_PATH_SLOTS];
   /** RFC 9000 17.4: 1 when the random draw (1 in 8) for the current path
    * and peer ID disabled spin participation (drawn at wired_server_init,
    * re-drawn by srvrun_path_move). */
-  int spin_off;
+  int spin_off[WIRED_PATH_SLOTS];
   /** RFC 9000 17.4: the random spin value sent while spin_off, drawn with
    * it once per path / peer ID. */
-  int spin_rand;
+  int spin_rand[WIRED_PATH_SLOTS];
+  /** RFC 10069 2.4: the path slot and path ID of the 1-RTT packet about to be
+   * opened (rx) and sealed (tx), written by the packet loop just before; 0
+   * during the handshake and without multipath. */
+  u8 rx_slot;
+  /** See rx_slot. */
+  u8 tx_slot;
+  /** See rx_slot. */
+  u32 rx_path_id;
+  /** See rx_slot. */
+  u32 tx_path_id;
   /** RFC 9287 3.1: per-connection random seed the greased QUIC Bit of each
    * 1-RTT packet is drawn from. */
   u64 grease_seed;

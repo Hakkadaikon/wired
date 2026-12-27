@@ -187,14 +187,14 @@ static void mpoff_get_with_loss(mpoff* m) {
   ack_frame a = {.n_ranges = 2};
   mpoff_send(m, &m->net.a, pl, sr_sl_headers(0, "GET", 1, pl, 512, &hlen));
   CHECK(m->end > 4000 && m->resent == 0);
-  last        = m->c->l.tx_pn - 1;
+  last        = m->c->l.path[0].tx_pn - 1;
   a.ranges[0] = (ack_range){last, last};
   a.ranges[1] = (ack_range){last - 2, 0};
   mpoff_send(m, &m->net.a, pl, ack_encode(pl, sizeof pl, &a));
   mpoff_run(m, 50);
   CHECK(m->resent > 0);
   a.n_ranges  = 1;
-  a.ranges[0] = (ack_range){m->c->l.tx_pn - 1, 0};
+  a.ranges[0] = (ack_range){m->c->l.path[0].tx_pn - 1, 0};
   mpoff_send(m, &m->net.a, pl, ack_encode(pl, sizeof pl, &a));
 }
 
@@ -757,7 +757,473 @@ static void test_srvrun_mp_gate(void) {
   CHECK(srvrun_start_ok(&id, &opt) == 0);
 }
 
+#if WIRED_PATH_SLOTS > 1
+/* Path ID 5 on slot 1 beside path ID 0 on slot 0, both usable, each with its
+ * own client connection ID. */
+#define SRVMP_ID 5
+
+static void srvmp_two_paths(wired_srvloop* l) {
+  srvloop_path* p = &l->path[1];
+  l->mp_on        = 1;
+  p->path_id      = SRVMP_ID;
+  p->cli_scid_len = l->path[0].cli_scid_len;
+  bytes_memset(p->cli_scid, 0xc1, p->cli_scid_len);
+}
+
+/* 1 if the short-header packet pkt names slot's client connection ID. */
+static int srvmp_dcid_is(const wired_srvloop* l, int slot, const u8* pkt) {
+  const srvloop_path* p = &l->path[slot];
+  return p->cli_scid_len && !ct_diffn(pkt + 1, p->cli_scid, p->cli_scid_len);
+}
+
+/* The client's 1-RTT packet pn on path_id, carrying a PING. */
+static usz srvmp_client_ping(
+    struct lp_fix* f, u32 path_id, u64 pn, int spin, u8* pkt, usz cap) {
+  const initial_keys* k;
+  aes128              hp;
+  static const u8     ping[24] = {FRAME_PING};
+  wired_obuf          o        = obuf_of(pkt, cap);
+  hspkt_onertt_desc   d        = {
+      wired_span_of(f->s.sdrv.iscid, f->s.sdrv.iscid_len),
+      pn,
+      wired_span_of(ping, sizeof ping),
+      0,
+      spin,
+      0,
+      path_id};
+  CHECK(keysched_get(&f->s.sched, KS_CLIENT_AP, &k) == 1);
+  aes128_init(&hp, k->hp);
+  CHECK(hspkt_onertt_build(&(protect_keys){k, &hp, 0}, &d, &o));
+  return o.len;
+}
+
+/* 1 if the server's packet opens at the client as one of path_id. */
+static int srvmp_client_opens(struct lp_fix* f, u32 path_id, wired_span pkt) {
+  const initial_keys*    k;
+  aes128                 hp;
+  u8                     copy[1500];
+  wired_span             pl;
+  hspkt_onertt_open_desc d = {wired_mspan_of(copy, pkt.n), 6, 0, path_id};
+  bytes_memcpy(copy, pkt.p, pkt.n);
+  CHECK(keysched_get(&f->s.sched, KS_SERVER_AP, &k) == 1);
+  aes128_init(&hp, k->hp);
+  return hspkt_onertt_open(&(protect_keys){k, &hp, 0}, &d, &pl);
+}
+
+/* Step the client's PING on slot; 1 if it was processed. */
+static int srvmp_step_ping(
+    struct lp_fix* f, int slot, u32 path_id, u64 pn, int spin) {
+  u8         pkt[128], out[1500];
+  u32        before = f->l.rx_admitted[LEVEL_ONERTT];
+  wired_obuf ob     = obuf_of(out, sizeof out);
+  usz        n      = srvmp_client_ping(f, path_id, pn, spin, pkt, sizeof pkt);
+  f->l.rxp          = (u8)slot;
+  wired_srvloop_step(
+      &(wired_srvloop_conn){&f->l, &f->s}, wired_mspan_of(pkt, n), &ob);
+  return f->l.rx_admitted[LEVEL_ONERTT] != before;
+}
+
+/* The server's next 1-RTT packet, sent on slot. */
+static void srvmp_server_ping(struct lp_fix* f, int slot, wired_obuf* ob) {
+  static const u8       ping[24] = {FRAME_PING};
+  wired_srvloop_send_in in;
+  f->l.txp = (u8)slot;
+  in       = (wired_srvloop_send_in){
+      srvloop_tx_dcid(&f->l),
+      f->l.path[slot].tx_pn++,
+      -1,
+      wired_span_of(ping, sizeof ping),
+      0,
+      0,
+      0,
+      0};
+  CHECK(srvloop_send_onertt_rec(&f->l, &f->s, &in, ob) == 1);
+}
+
+/* RFC 10069 2.4: the path ID is part of the nonce, in both directions. The
+ * packet that confirms the handshake is path ID 0's. */
+static void test_srvloop_mp_nonce_used(void) {
+  static struct lp_fix f;
+  u8                   out[1500];
+  wired_obuf           ob = obuf_of(out, sizeof out);
+  const u8*            pkts[4];
+  usz                  offs[4], lens[4];
+  pktlist              plist = {pkts, offs, lens, 4};
+  lp_confirm(&f, &ob);
+  CHECK(udploop_split(wired_span_of(out, ob.len), &plist) == 2);
+  CHECK(srvmp_client_opens(&f, 0, wired_span_of(pkts[1], lens[1])) == 1);
+  srvmp_two_paths(&f.l);
+  srvmp_server_ping(&f, 1, &ob);
+  CHECK(srvmp_dcid_is(&f.l, 1, out));
+  CHECK(srvmp_client_opens(&f, SRVMP_ID, wired_span_of(ob.p, ob.len)) == 1);
+  CHECK(srvmp_client_opens(&f, 0, wired_span_of(ob.p, ob.len)) == 0);
+  srvmp_server_ping(&f, 0, &ob);
+  CHECK(srvmp_dcid_is(&f.l, 0, out));
+  CHECK(srvmp_client_opens(&f, 0, wired_span_of(ob.p, ob.len)) == 1);
+  CHECK(srvmp_step_ping(&f, 0, SRVMP_ID, 0, 0) == 0);
+  CHECK(f.s.ku_auth_fail == 1);
+  CHECK(srvmp_step_ping(&f, 1, SRVMP_ID, 0, 0) == 1);
+  CHECK(srvmp_step_ping(&f, 0, 0, 0, 0) == 1);
+}
+
+/* RFC 9000 17.4: the spin bit belongs to a path. */
+static void test_srvloop_mp_spin(void) {
+  static struct lp_fix f;
+  u8                   out[1500];
+  wired_obuf           ob = obuf_of(out, sizeof out);
+  lp_confirm(&f, &ob);
+  srvmp_two_paths(&f.l);
+  f.s.spin_off[0] = f.s.spin_off[1] = 0;
+  CHECK(srvmp_step_ping(&f, 1, SRVMP_ID, 0, 1) == 1);
+  srvmp_server_ping(&f, 0, &ob);
+  CHECK((out[0] & 0x20) == 0);
+  srvmp_server_ping(&f, 1, &ob);
+  CHECK((out[0] & 0x20) != 0);
+  f.s.spin_off[1]  = 1; /* its own draw: off, sending 0 */
+  f.s.spin_rand[1] = 0;
+  srvmp_server_ping(&f, 1, &ob);
+  CHECK((out[0] & 0x20) == 0);
+}
+
+/* RFC 10069 1: each path numbers its packets from 0, both ways, and its ACK
+ * and recovery state is its own. */
+static void test_srvloop_mp_numbers(void) {
+  static struct lp_fix f;
+  u8                   out[1500];
+  wired_obuf           ob = obuf_of(out, sizeof out);
+  u64                  tx0;
+  usz                  sent0;
+  lp_confirm(&f, &ob);
+  srvmp_two_paths(&f.l);
+  srvmp_server_ping(&f, 0, &ob);
+  tx0   = f.l.path[0].tx_pn;
+  sent0 = f.l.path[0].sent.count;
+  CHECK(tx0 >= 2 && f.l.path[1].tx_pn == 0);
+  srvmp_server_ping(&f, 1, &ob);
+  CHECK(f.l.path[1].tx_pn == 1 && f.l.path[0].tx_pn == tx0);
+  CHECK(f.l.path[1].sent.count == 1 && f.l.path[0].sent.count == sent0);
+  CHECK(sentmeta_find(&f.l.path[1].sent, pnkey_of(1, 0)) != SENTMETA_CAP);
+  CHECK(srvmp_step_ping(&f, 0, 0, 7, 0) == 1);
+  CHECK(srvmp_step_ping(&f, 1, SRVMP_ID, 7, 0) == 1);
+  CHECK(srvmp_step_ping(&f, 1, SRVMP_ID, 7, 0) == 0); /* now a duplicate */
+  CHECK(srvmp_step_ping(&f, 1, SRVMP_ID, 3, 0) == 1);
+  CHECK(f.l.path[0].app_rx_hi == 7 && f.l.path[0].app_rx_pn == 7);
+  CHECK(f.l.path[1].app_rx_hi == 7 && f.l.path[1].app_rx_pn == 3);
+  CHECK(srvmp_step_ping(&f, 0, 0, 3, 0) == 1);
+}
+
+/* The ACK the server owes on slot, now. */
+static ack_frame srvmp_ack(struct lp_fix* f, int slot) {
+  u8        buf[256];
+  ack_frame a = {0};
+  usz       n;
+  f->l.rxp = (u8)slot;
+  n        = wired_srvloop_ack_peek(&f->l, buf, sizeof buf);
+  CHECK(n != 0 && ack_decode(buf, n, &a) == n);
+  return a;
+}
+
+/* RFC 9000 13.2, 13.4: the ranges, the delay, the ECN counts and the pruning
+ * floor of an ACK are those of the path it is for. */
+static void test_srvloop_mp_ack(void) {
+  static struct lp_fix f;
+  u8                   out[1500];
+  wired_obuf           ob = obuf_of(out, sizeof out);
+  ack_frame            a;
+  lp_confirm(&f, &ob);
+  srvmp_two_paths(&f.l);
+  f.l.ackst.ack_defer = 1;
+  f.l.rx_ecn          = 2; /* ECT(0) */
+  f.l.now_ms          = 1000;
+  CHECK(srvmp_step_ping(&f, 0, 0, 3, 0) == 1);
+  f.l.rx_ecn = 3; /* CE */
+  f.l.now_ms = 1010;
+  CHECK(srvmp_step_ping(&f, 1, SRVMP_ID, 10, 0) == 1);
+  CHECK(srvmp_step_ping(&f, 1, SRVMP_ID, 12, 0) == 1);
+  f.l.now_ms = 1018;
+  a          = srvmp_ack(&f, 1);
+  CHECK(a.n_ranges == 2 && a.ranges[0].hi == 12 && a.ranges[1].lo == 10);
+  CHECK(a.ack_delay == 8000 >> 3);
+  CHECK(a.has_ecn && a.ect0 == 0 && a.ce == 2);
+  a = srvmp_ack(&f, 0);
+  CHECK(a.n_ranges == 1 && a.ranges[0].hi == 3 && a.ranges[0].lo == 3);
+  CHECK(a.ack_delay == 18000 >> 3);
+  CHECK(a.has_ecn && a.ect0 == 1 && a.ce == 0);
+  /* The client has an ACK for slot 1 that left on slot 0 as packet 9. */
+  f.l.path[1].ackd_pn1[0]     = pnkey_of(0, 9) + 1;
+  f.l.path[1].ackd_largest[0] = 10;
+  srvloop_ackd_on_acked(&f.l, 9, 9);
+  CHECK(f.l.path[1].floor1 == 11 && f.l.path[0].floor1 == 0);
+  CHECK(srvmp_ack(&f, 1).n_ranges == 1);
+  wired_srvloop_ack_mark_sent(&f.l);
+  CHECK(f.l.path[1].app_ack_policy.pending == 0);
+  CHECK(f.l.path[0].app_ack_policy.pending == 1);
+}
+
+/* RFC 9000 9.3: the highest non-probing number is the path's own. */
+static void test_srvloop_mp_non_probing(void) {
+  static struct lp_fix f;
+  u8                   out[1500];
+  wired_obuf           ob = obuf_of(out, sizeof out);
+  lp_confirm(&f, &ob);
+  srvmp_two_paths(&f.l);
+  CHECK(srvmp_step_ping(&f, 1, SRVMP_ID, 9, 0) == 1);
+  CHECK(f.l.step_np_new == 1 && f.l.path[1].np_hi == 9);
+  CHECK(srvmp_step_ping(&f, 0, 0, 4, 0) == 1);
+  CHECK(f.l.step_np_new == 1 && f.l.path[0].np_hi == 4);
+  CHECK(srvmp_step_ping(&f, 1, SRVMP_ID, 8, 0) == 1);
+  CHECK(f.l.step_np_new == 0 && f.l.path[1].np_hi == 9);
+}
+
+/* RFC 9002 6.2.4, RFC 9000 21.4: a send uses up its own path's probe
+ * allowance and skips a number of its own path. */
+static void test_srvloop_mp_send_state(void) {
+  static struct lp_fix f;
+  u8                   out[1500];
+  wired_obuf           ob = obuf_of(out, sizeof out);
+  u64                  tx0;
+  lp_confirm(&f, &ob);
+  srvmp_two_paths(&f.l);
+  tx0                        = f.l.path[0].tx_pn;
+  f.l.now_ms                 = 5000;
+  f.l.path[0].last_elicit_ms = 4000;
+  f.l.path[0].probe_n = f.l.path[1].probe_n = 2;
+  srvloop_test_pin_pn_skip_rng(1, 0, 0);
+  srvmp_server_ping(&f, 1, &ob);
+  srvmp_server_ping(&f, 1, &ob);
+  srvloop_test_pin_pn_skip_rng(0, 0, 0);
+  CHECK(f.l.path[1].probe_n == 0 && f.l.path[0].probe_n == 2);
+  CHECK(f.l.path[1].last_elicit_ms == 5000);
+  CHECK(f.l.path[0].last_elicit_ms == 4000);
+  CHECK(f.l.path[1].pn_skipped1[0] == 2 + 1 && f.l.path[1].tx_pn == 3);
+  CHECK(f.l.path[0].pn_skipped1[0] == 0 && f.l.path[0].tx_pn == tx0);
+}
+
+/* The handshake is path 0's, whatever path the datagram came in on. */
+static void test_srvloop_mp_handshake_window(void) {
+  static struct lp_fix f;
+  u8                   out[1500];
+  wired_obuf           ob = obuf_of(out, sizeof out);
+  lp_confirm(&f, &ob);
+  srvmp_two_paths(&f.l);
+  f.l.rxp = 1;
+  CHECK(srvloop_step_dup(&f.l, LEVEL_HANDSHAKE) == 1);
+  f.l.hs_rx_pn = 50;
+  CHECK(srvloop_step_dup(&f.l, LEVEL_HANDSHAKE) == 0);
+  srvloop_step_note_ack_owed(&f.l, 1, LEVEL_HANDSHAKE);
+  CHECK(srvloop_step_dup(&f.l, LEVEL_HANDSHAKE) == 1);
+  CHECK(recvpn_seen(&f.l.path[1].ack_recv.r[PNS_HANDSHAKE], 50) == 0);
+}
+
+/* A step clears every path's outputs, and a used slot starts over with the
+ * next connection. */
+static void test_srvloop_mp_reset(void) {
+  static struct lp_fix f;
+  static wired_srvloop fresh;
+  u8                   out[1500];
+  wired_obuf           ob = obuf_of(out, sizeof out);
+  lp_confirm(&f, &ob);
+  srvmp_two_paths(&f.l);
+  f.l.path[1].ack_n        = 3;
+  f.l.path[1].ecn_ack_seen = 1;
+  CHECK(srvmp_step_ping(&f, 0, 0, 0, 0) == 1);
+  CHECK(f.l.path[1].ack_n == 0 && f.l.path[1].ecn_ack_seen == 0);
+  bytes_memset(&f.l.path[1], 0xff, sizeof f.l.path[1]);
+  f.l.rxp = f.l.txp = 1;
+  srvloop_paths_init(&f.l);
+  srvloop_paths_init(&fresh);
+  CHECK(f.l.rxp == 0 && f.l.txp == 0 && f.l.mp_on == 0);
+  CHECK(fresh.path[1].path_id == 1);
+  CHECK(
+      ct_diffn(
+          (const u8*)&f.l.path[1], (const u8*)&fresh.path[1],
+          sizeof fresh.path[1]) == 0);
+}
+
+/* RFC 9000 12.3: a path out of packet numbers ends the connection, silently. */
+static void test_srvrun_mp_pn_limit(void) {
+  static mpoff m;
+  conntable    table[WIRED_CONNTABLE_CAP];
+  mpoff_open(&m, table);
+  srvmp_two_paths(&m.c->l);
+  m.kinds              = 0;
+  m.c->l.path[1].tx_pn = PN_LIMIT - 1;
+  srvrun_sweep_idle(&g_sl_cfg, &m.st, g_srvrun_env.step_now_ms);
+  CHECK(m.c->up == 1);
+  m.c->l.path[1].tx_pn = PN_LIMIT;
+  srvrun_sweep_idle(&g_sl_cfg, &m.st, g_srvrun_env.step_now_ms);
+  CHECK(m.c->up == 0);
+  mpoff_drain(&m, 'a', m.net.afd);
+  CHECK((m.kinds & 1u << FK_CONNECTION_CLOSE) == 0);
+  mpoff_close(&m);
+}
+
+/* A send session drained after wired_sendsess_forget, checked byte by byte
+ * against the pieces handed out. */
+#define SRVMP_FULL (WIRED_SENDSESS_LOG + SENDSESS_REQUEUE_CAP)
+#define SRVMP_LEN (SRVMP_FULL * 20)
+typedef struct {
+  srvrun_conn       c;
+  wired_sendsess    s;
+  u8                bytes[SRVMP_LEN];
+  u8                taken[SRVMP_LEN]; /* times each byte was handed out */
+  u8                acked[SRVMP_LEN];
+  wired_sendq_slice sent[SRVMP_FULL]; /* by packet number on slot 0 */
+  u64               pn, ack;          /* next to send, next to acknowledge */
+  usz               flying;           /* bytes sent and not acknowledged */
+} srvmp_full;
+
+/* A piece of n bytes at off: into the log as packet pn of slot 1, or, with
+ * the log full, onto the requeue. */
+static void srvmp_full_put(srvmp_full* t, usz off, usz n, u64 pn) {
+  wired_sendq_slice sl = {off, n, 0};
+  if (wired_sendsess_sent(&t->s, &sl, pnkey_of(1, pn), 0)) {
+    return;
+  }
+  t->s.requeue_pn[t->s.requeue_n] = pnkey_of(1, pn) + 1;
+  t->s.requeue[t->s.requeue_n++]  = sl;
+}
+
+static void srvmp_full_mark(u8* at, const wired_sendq_slice* sl) {
+  for (usz i = 0; i < sl->len; i++) {
+    at[sl->offset + i]++;
+  }
+}
+
+static usz srvmp_full_lowest(const srvmp_full* t) {
+  usz i = 0;
+  while (i < t->s.q.len && t->acked[i]) {
+    i++;
+  }
+  return i;
+}
+
+static void srvmp_full_check(const srvmp_full* t) {
+  usz sum = 0;
+  for (int i = 0; i < WIRED_PATH_SLOTS; i++) {
+    sum += wired_sendsess_inflight_slot(&t->s, i);
+  }
+  CHECK(sum == t->flying && wired_sendsess_inflight_bytes(&t->s) == sum);
+  CHECK(wired_sendsess_inflight_slot(&t->s, 0) == t->flying);
+  CHECK(
+      wired_sendsess_ring_room(&t->s, SRVMP_LEN) ==
+      SRVMP_LEN - (t->s.q.len - srvmp_full_lowest(t)));
+}
+
+static void srvmp_full_send(srvmp_full* t) {
+  wired_sendq_slice* sl = &t->sent[t->pn];
+  CHECK(wired_sendsess_take(&t->s, sl) == 1);
+  CHECK(sl->len <= t->s.q.chunk);
+  CHECK(wired_sendsess_sent(&t->s, sl, pnkey_of(0, t->pn), 0) == 1);
+  srvmp_full_mark(t->taken, sl);
+  t->flying += sl->len;
+  t->pn++;
+}
+
+static void srvmp_full_ack(srvmp_full* t) {
+  srvmp_full_mark(t->acked, &t->sent[t->ack]);
+  t->flying -= t->sent[t->ack].len;
+  wired_sendsess_ack(&t->s, t->ack, t->ack);
+  t->ack++;
+}
+
+/* Send one packet, or acknowledge one when the log is full. 0 if neither can
+ * be done: nothing would ever be sent again. */
+static int srvmp_full_step(srvmp_full* t) {
+  if (srvrun_pump_gate_ok(&t->c, &t->s, 0)) {
+    srvmp_full_send(t);
+    return t->pn < SRVMP_FULL;
+  }
+  if (t->ack == t->pn) {
+    return 0;
+  }
+  srvmp_full_ack(t);
+  return 1;
+}
+
+/* The slot's packets are forgotten, then everything goes out once more. */
+static void srvmp_full_drain(srvmp_full* t, usz pieces) {
+  int once = 1;
+  CHECK(wired_sendsess_forget(&t->s, 1) == pieces);
+  wired_sendsess_ack_requeued(&t->s, pnkey_of(1, 0), pnkey_of(1, 300));
+  wired_sendsess_ack(&t->s, pnkey_of(1, 0), pnkey_of(1, 300));
+  CHECK(wired_sendsess_inflight(&t->s) == pieces - SENDSESS_REQUEUE_CAP);
+  CHECK(wired_sendsess_done(&t->s) == 0);
+  srvmp_full_check(t);
+  while (srvrun_has_requeued(&t->s) && srvmp_full_step(t)) {
+    srvmp_full_check(t);
+  }
+  while (t->ack < t->pn) {
+    srvmp_full_ack(t);
+  }
+  srvmp_full_check(t);
+  for (usz i = 0; i < t->s.q.len; i++) {
+    once &= t->taken[i] == 1;
+  }
+  CHECK(once);
+  CHECK(wired_sendsess_done(&t->s) == 1);
+}
+
+static srvmp_full* srvmp_full_new(usz len, usz chunk) {
+  static srvmp_full t;
+  bytes_memset(&t, 0, sizeof t);
+  wired_sendsess_arm(&t.s, t.bytes, len, chunk);
+  t.s.q.cur = len;
+  return &t;
+}
+
+/* RFC 9000 13.3: no byte is lost or sent twice, with both arrays full. */
+static void test_sendsess_mp_forget_full(void) {
+  srvmp_full* t = srvmp_full_new(SRVMP_FULL * 20, 20);
+  for (u64 i = 0; i < SRVMP_FULL; i++) {
+    srvmp_full_put(t, i * 20, 20, i);
+  }
+  CHECK(t->s.requeue_n == SENDSESS_REQUEUE_CAP);
+  srvmp_full_drain(t, SRVMP_FULL);
+}
+
+/* Late ACKs can empty the requeue while the log still holds a lost slice:
+ * that slice alone is work for the pump. */
+static void test_srvrun_mp_lost_is_work(void) {
+  static wired_sendsess s;
+  static srvrun_wtsend  w;
+  CHECK(srvrun_has_requeued(&s) == 0);
+  s.lost_n      = 1;
+  w.sess.lost_n = 1;
+  CHECK(srvrun_has_requeued(&s) == 1);
+  CHECK(srvrun_wtsend_has_work(&w) == 1);
+}
+
+/* The most pieces a session can hold while one still has to be split: 130
+ * slices, all but the first split in two for a smaller packet size. */
+static void test_sendsess_mp_forget_split(void) {
+  srvmp_full* t  = srvmp_full_new(130 * 20, 12);
+  u64         pn = 0;
+  srvmp_full_put(t, 0, 20, pn++);
+  for (usz i = 1; i < 130; i++) {
+    srvmp_full_put(t, i * 20, 12, pn++);
+    srvmp_full_put(t, i * 20 + 12, 8, pn++);
+  }
+  CHECK(t->s.requeue_n == SENDSESS_REQUEUE_CAP - 1);
+  srvmp_full_drain(t, 259);
+}
+#endif
+
 void test_srvrun_mp(void) {
+#if WIRED_PATH_SLOTS > 1
+  test_srvloop_mp_nonce_used();
+  test_srvloop_mp_spin();
+  test_srvloop_mp_numbers();
+  test_srvloop_mp_ack();
+  test_srvloop_mp_non_probing();
+  test_srvloop_mp_send_state();
+  test_srvloop_mp_handshake_window();
+  test_srvloop_mp_reset();
+  test_srvrun_mp_pn_limit();
+  test_sendsess_mp_forget_full();
+  test_sendsess_mp_forget_split();
+  test_srvrun_mp_lost_is_work();
+#endif
   test_sdrv_mp_param();
   test_sdrv_mp_empty_cid();
   test_sdrv_mp_off_ignored();

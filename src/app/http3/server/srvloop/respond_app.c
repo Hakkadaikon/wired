@@ -14,14 +14,16 @@ static const u8* build_body(
  * right now (ackpolicy, already latched by srvloop.c's receive path). */
 static int app_ack_due(const wired_srvloop* l) {
   return ackpolicy_should_ack(
-      &l->app_ack_policy, l->now_ms, WIRED_SRVLOOP_MAX_ACK_DELAY_MS);
+      &l->path[l->rxp].app_ack_policy, l->now_ms,
+      WIRED_SRVLOOP_MAX_ACK_DELAY_MS);
 }
 
 /* 1 if l has ever counted an ECT(0)/ECT(1)/CE datagram. Split out of
  * app_ack_set_ecn so its && chain doesn't push that function's CCN past the
  * gate (ccn-and-complexity.md: each && is its own branch). */
 static int app_ack_ecn_any_seen(const wired_srvloop* l) {
-  return l->ecn_ect0 != 0 || l->ecn_ect1 != 0 || l->ecn_ce != 0;
+  const srvloop_path* p = &l->path[l->rxp];
+  return p->ecn_ect0 != 0 || p->ecn_ect1 != 0 || p->ecn_ce != 0;
 }
 
 /* RFC 9000 19.3.2: attach l's cumulative ECN counts to f (type 0x03) when at
@@ -30,13 +32,14 @@ static int app_ack_ecn_any_seen(const wired_srvloop* l) {
  * -- the pre-existing non-ECN wire format for a connection/path that never
  * reported an ECN-marked datagram. */
 static void app_ack_set_ecn(const wired_srvloop* l, ack_frame* f) {
+  const srvloop_path* p = &l->path[l->rxp];
   if (!app_ack_ecn_any_seen(l)) {
     return;
   }
   f->has_ecn = 1;
-  f->ect0    = l->ecn_ect0;
-  f->ect1    = l->ecn_ect1;
-  f->ce      = l->ecn_ce;
+  f->ect0    = p->ecn_ect0;
+  f->ect1    = p->ecn_ect1;
+  f->ce      = p->ecn_ce;
 }
 
 /* Ranges descend, so the ones still worth reporting -- any part at or
@@ -69,12 +72,13 @@ static void app_ack_prune(ack_frame* f, u64 floor1) {
  * (e.g. the range count would overflow ACK_MAX_RANGES -- caller then
  * sends no ACK this round rather than a corrupt one). */
 static usz app_ack_encode_ranges(wired_srvloop* l, u8* buf, usz cap) {
-  u64       raw[2 * ACK_MAX_RANGES + 1];
-  u64       largest;
-  u64obuf   ranges = {raw, sizeof raw / sizeof raw[0], 0};
-  ack_frame f      = {0};
+  const srvloop_path* p = &l->path[l->rxp];
+  u64                 raw[2 * ACK_MAX_RANGES + 1];
+  u64                 largest;
+  u64obuf             ranges = {raw, sizeof raw / sizeof raw[0], 0};
+  ack_frame           f      = {0};
   if (!pnspaces_ack_ranges(
-          &l->ack_recv, PNS_APP, &(pnspaces_ack_out){&largest, &ranges})) {
+          &p->ack_recv, PNS_APP, &(pnspaces_ack_out){&largest, &ranges})) {
     return 0;
   }
   /* RFC 9000 13.2.4: past ACK_MAX_RANGES ranges, send the newest ones
@@ -83,9 +87,9 @@ static usz app_ack_encode_ranges(wired_srvloop* l, u8* buf, usz cap) {
           largest, raw, u64_min(ranges.len, 2 * ACK_MAX_RANGES - 1), &f)) {
     return 0;
   }
-  app_ack_prune(&f, l->ackst.floor1);
+  app_ack_prune(&f, p->floor1);
   f.ack_delay = ack_delay_encode(
-      (l->now_ms - l->app_ack_policy.since_tick) * 1000,
+      (l->now_ms - p->app_ack_policy.since_tick) * 1000,
       ACK_DELAY_EXPONENT_DEFAULT);
   app_ack_set_ecn(l, &f);
   return ack_encode(buf, cap, &f);
@@ -102,7 +106,7 @@ static usz app_ack_encode_ranges(wired_srvloop* l, u8* buf, usz cap) {
 usz srvloop_app_ack_append(wired_srvloop* l, u8* buf, usz cap) {
   usz n = app_ack_encode_ranges(l, buf, cap);
   if (n) {
-    ackpolicy_on_ack_sent(&l->app_ack_policy);
+    ackpolicy_on_ack_sent(&l->path[l->rxp].app_ack_policy);
   }
   return n;
 }
@@ -124,19 +128,19 @@ usz srvloop_app_ack_append_if_due(wired_srvloop* l, u8* buf, usz cap) {
 }
 
 usz wired_srvloop_ack_peek(wired_srvloop* l, u8* buf, usz cap) {
-  if (!l->app_ack_policy.pending) {
+  if (!l->path[l->rxp].app_ack_policy.pending) {
     return 0;
   }
   return app_ack_encode_ranges(l, buf, cap);
 }
 
 void wired_srvloop_ack_mark_sent(wired_srvloop* l) {
-  ackpolicy_on_ack_sent(&l->app_ack_policy);
+  ackpolicy_on_ack_sent(&l->path[l->rxp].app_ack_policy);
 }
 
 usz srvloop_ack_ping(const wired_srvloop* l, u8* buf) {
   buf[0] = 0x01; /* PING (RFC 9000 19.2); unused when 0 is returned */
-  return l->ackst.nonelicit_n >= WIRED_SRVLOOP_ELICIT_EVERY;
+  return l->path[l->txp].nonelicit_n >= WIRED_SRVLOOP_ELICIT_EVERY;
 }
 
 /* RFC 9110 9.3: ask the registered handler to build the response body for the

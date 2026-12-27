@@ -47,9 +47,10 @@ static int srvrun_reset_flooded(const srvrun_cfg* cfg, const srvrun_conn* c) {
 
 /* 1 if one of this step's ACK ranges covers pn. */
 int srvrun_pn_acked(const srvrun_conn* c, u64 pn) {
-  int hit = 0;
-  for (usz r = 0; r < c->l.ack_n; r++) {
-    hit |= u64_pn1_in(pn + 1, c->l.ack_lo[r], c->l.ack_hi[r]);
+  const srvloop_path* p   = &c->l.path[SRVLOOP_ACK_SLOT];
+  int                 hit = 0;
+  for (usz r = 0; r < p->ack_n; r++) {
+    hit |= u64_pn1_in(pn + 1, p->ack_lo[r], p->ack_hi[r]);
   }
   return hit;
 }
@@ -59,9 +60,9 @@ int srvrun_pn_acked(const srvrun_conn* c, u64 pn) {
  * srvrun_rec_on_acks (RFC 9002 A.7) reclaims acknowledged slots later in
  * the step, from srvrun_feed_acks in srvrun_sess_on_step. */
 static int srvrun_ack_hits_sent(const srvrun_conn* c) {
-  const sentmeta* m   = &c->l.ackst.sent;
+  const sentmeta* m   = &c->l.path[SRVLOOP_ACK_SLOT].sent;
   int             hit = 0;
-  if (!c->l.ack_n) {
+  if (!c->l.path[SRVLOOP_ACK_SLOT].ack_n) {
     return 0;
   }
   for (usz i = sentmeta_next(m, 0); i < SENTMETA_CAP;
@@ -98,9 +99,10 @@ static int srvrun_sess_acked(const srvrun_conn* c, u64 lo, u64 hi) {
  * cwnd can exceed SENTMETA_CAP packets: DATAGRAM-only delivery at about
  * 100 Mbps x 100 ms could close in about 0.2 s, about 20 Mbps does not. */
 static int srvrun_ack_progress(const srvrun_conn* c) {
-  int hit = srvrun_ack_hits_sent(c);
-  for (usz r = 0; r < c->l.ack_n; r++) {
-    hit |= srvrun_sess_acked(c, c->l.ack_lo[r], c->l.ack_hi[r]);
+  const srvloop_path* p   = &c->l.path[SRVLOOP_ACK_SLOT];
+  int                 hit = srvrun_ack_hits_sent(c);
+  for (usz r = 0; r < p->ack_n; r++) {
+    hit |= srvrun_sess_acked(c, p->ack_lo[r], p->ack_hi[r]);
   }
   return hit;
 }

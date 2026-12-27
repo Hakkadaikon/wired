@@ -18,8 +18,8 @@ static int srvrun_seal_data_blocked(
   }
   plb.len = pln;
   sin     = (wired_srvloop_send_in){
-      wired_span_of(c->l.cli_scid, c->l.cli_scid_len),
-      c->l.tx_pn++,
+      srvloop_tx_dcid(&c->l),
+      srvloop_take_pn(&c->l),
       -1,
       wired_span_of(pl, pln),
       0,
@@ -73,8 +73,8 @@ int srvrun_seal_max_streams(
     return 0;
   }
   sin = (wired_srvloop_send_in){
-      wired_span_of(c->l.cli_scid, c->l.cli_scid_len),
-      c->l.tx_pn++,
+      srvloop_tx_dcid(&c->l),
+      srvloop_take_pn(&c->l),
       -1,
       wired_span_of(pl, plb.len),
       0,
@@ -96,8 +96,8 @@ static int srvrun_seal_streams_blocked(
     return 0;
   }
   sin = (wired_srvloop_send_in){
-      wired_span_of(c->l.cli_scid, c->l.cli_scid_len),
-      c->l.tx_pn++,
+      srvloop_tx_dcid(&c->l),
+      srvloop_take_pn(&c->l),
       -1,
       wired_span_of(pl, plb.len),
       0,

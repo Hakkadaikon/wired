@@ -27,6 +27,6 @@ u64 srvrun_peer_max_ack_delay_us(const srvrun_conn* c) {
  * rest of every in-flight 1-RTT packet the record counts, and the boot
  * flight until its keys are discarded. */
 usz srvrun_bytes_in_flight(const srvrun_conn* c) {
-  return c->acct_inflight + c->l.ackst.sent.total_in_flight +
+  return c->acct_inflight + c->l.path[c->l.txp].sent.total_in_flight +
          srvrun_boot_inflight(c);
 }

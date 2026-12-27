@@ -26,16 +26,19 @@ const tls_hash* server_srv_hash(const wired_server* s) {
   return tls_hash_of(s->sdrv.cipher_suite);
 }
 
-/* Append msg into the raw transcript buffer (truncates silently at capacity;
- * the cap is sized for a full flight). Returns the new length. */
-usz server_srv_tr_add(wired_server* s, const u8* msg, usz len) {
-  usz room = WIRED_SERVER_TRANSCRIPT_MAX - s->tr_len;
-  usz n    = len < room ? len : room;
-  for (usz i = 0; i < n; i++) {
-    s->tr[s->tr_len + i] = msg[i];
+/* The per-path state at the start: slot 0 sends and receives with path ID 0.
+ * RFC 9000 17.4: r decides per path slot whether the spin bit is off, and the
+ * value sent then. */
+static void srv_paths_init(wired_server* s, const u8 r[WIRED_PATH_SLOTS]) {
+  for (usz i = 0; i < WIRED_PATH_SLOTS; i++) {
+    s->spin_rx[i]   = 0;
+    s->spin_off[i]  = spin_disabled(r[i]);
+    s->spin_rand[i] = spin_random(r[i]);
   }
-  s->tr_len += n;
-  return s->tr_len;
+  s->rx_slot    = 0;
+  s->tx_slot    = 0;
+  s->rx_path_id = 0;
+  s->tx_path_id = 0;
 }
 
 /* RFC 9000 17.4 / RFC 9287 3.1: this connection's random draws -- spin
@@ -43,12 +46,11 @@ usz server_srv_tr_add(wired_server* s, const u8* msg, usz len) {
  * per path / peer ID) and the QUIC Bit grease seed. A failed RNG leaves
  * zeros: spin disabled sending 0, a fixed (still legal) grease pattern. */
 static void srv_draw_wire_seeds(wired_server* s) {
-  u8 r[9] = {0};
+  u8 r[WIRED_PATH_SLOTS + 8] = {0};
   rng_bytes(r, sizeof r);
-  s->spin_off    = spin_disabled(r[0]);
-  s->spin_rand   = spin_random(r[0]);
+  srv_paths_init(s, r);
   s->grease_seed = 0;
-  for (usz i = 1; i < sizeof r; i++) {
+  for (usz i = WIRED_PATH_SLOTS; i < sizeof r; i++) {
     s->grease_seed = (s->grease_seed << 8) | r[i];
   }
 }
@@ -94,7 +96,6 @@ void wired_server_init(wired_server* s, const wired_server_init_in* in) {
   s->tr_through_flight = 0;
   s->keylog_path       = 0;
   s->hs_rx_seen        = 0;
-  s->spin_rx           = 0;
   srv_reset_counters(s);
   srv_draw_wire_seeds(s);
 }

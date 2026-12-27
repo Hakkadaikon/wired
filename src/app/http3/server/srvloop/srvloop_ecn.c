@@ -46,22 +46,18 @@ int wired_srvloop_init(wired_srvloop* l, const u8* cli_scid, u8 cli_scid_len) {
     return 0;
   }
   wired_h3srv_state_init(&l->h3, DEFAULT_QPACK_MAX_TABLE_CAP);
-  l->cli_scid_len = cli_scid_len;
-  for (usz i = 0; i < cli_scid_len; i++) {
-    l->cli_scid[i] = cli_scid[i];
-  }
+  srvloop_paths_init(l);
+  l->path[0].cli_scid_len = cli_scid_len;
+  bytes_memcpy(l->path[0].cli_scid, cli_scid, cli_scid_len);
   srvloop_init_pn(l);
   srvloop_init_req(l);
   srvloop_init_ecn(l);
   srvloop_init_seen(l);
   srvloop_init_violation(l);
   srvloop_init_ctrl(l);
-  pnspaces_recv_init(&l->ack_recv);
-  ackpolicy_init(&l->app_ack_policy);
   ackpolicy_init(&l->ackst.hs_ack_policy);
   l->now_ms     = 0;
   l->rx_wait_ms = 0;
-  sentmeta_init(&l->ackst.sent);
   srvloop_streams_reset(l);
   srvloop_wt_streams_reset(l);
   /* also zeroes wt_uni_closed/uni_typed */
@@ -82,13 +78,14 @@ void wired_srvloop_set_handler(
  * Not-ECT (nothing to count). Table-dispatched so wired_srvloop_ecn_note
  * stays a single branch regardless of how many codepoints are countable. */
 u64* srvloop_ecn_counter_for(wired_srvloop* l, u8 ecn) {
-  u64* table[4] = {0, &l->ecn_ect1, &l->ecn_ect0, &l->ecn_ce};
+  srvloop_path* p        = &l->path[l->rxp];
+  u64*          table[4] = {0, &p->ecn_ect1, &p->ecn_ect0, &p->ecn_ce};
   return ecn < 4 ? table[ecn] : (u64*)0;
 }
 
 void wired_srvloop_ecn_note(wired_srvloop* l, u8 ecn) {
-  u64* counter   = srvloop_ecn_counter_for(l, ecn);
-  l->ackst.rx_ce = ecn == 3; /* RFC 3168 CE */
+  u64* counter          = srvloop_ecn_counter_for(l, ecn);
+  l->path[l->rxp].rx_ce = ecn == 3; /* RFC 3168 CE */
   if (counter) {
     (*counter)++;
   }

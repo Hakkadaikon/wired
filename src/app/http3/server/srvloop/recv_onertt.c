@@ -87,7 +87,8 @@ static int kurx_open(
     int                          pick,
     wired_srvloop_recv_out*      out) {
   protect_keys pk = {kurx_keys(s, pick), 0, xkeys_usable(&s->kx_recv[pick])};
-  hspkt_onertt_open_desc d = {in->dgram, s->sdrv.iscid_len, in->largest_pn, 0};
+  hspkt_onertt_open_desc d = {
+      in->dgram, s->sdrv.iscid_len, in->largest_pn, s->rx_path_id};
   return hspkt_onertt_open_suite(s->sdrv.cipher_suite, &pk, &d, &out->payload);
 }
 

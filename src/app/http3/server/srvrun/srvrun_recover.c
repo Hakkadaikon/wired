@@ -20,7 +20,7 @@ static int  srvrun_rec_samples(const srvrun_conn* c, const srvrun_rec_acked* a);
 static u64  srvrun_rec_ack_delay_us(const srvrun_conn* c);
 static void srvrun_rec_note(
     srvrun_conn* c, const srvrun_rec_acked* a, u64 now_ms);
-static u64 srvrun_rec_largest(const wired_srvloop* l);
+static u64 srvrun_rec_largest(const srvloop_path* p);
 static int srvrun_rec_eligible(const sentmeta_pkt* p, u64 largest_acked);
 static int srvrun_rec_lost(
     const sentmeta_pkt* p, u64 largest_acked, u64 now_us, u64 delay_us);
@@ -31,7 +31,7 @@ static void srvrun_rec_check(srvrun_conn* c, usz i, u64 now_us, u64 delay_us);
  * ack_delay_exponent (default 3), in us. */
 static u64 srvrun_rec_ack_delay_us(const srvrun_conn* c) {
   u64 p1 = c->s.sdrv.peer_ack_delay_exponent_p1;
-  return c->l.ackst.delay_raw << (p1 ? p1 - 1 : 3);
+  return c->l.path[SRVLOOP_ACK_SLOT].delay_raw << (p1 ? p1 - 1 : 3);
 }
 
 static int srvrun_rec_in(const sentmeta_pkt* p, u64 lo, u64 hi) {
@@ -69,10 +69,10 @@ static int srvrun_rec_samples(const srvrun_conn* c, const srvrun_rec_acked* a) {
 
 /* The largest Largest Acknowledged among the step's ACK frames -- the
  * highest range end, since each frame's first range ends at its own. */
-static u64 srvrun_rec_largest(const wired_srvloop* l) {
+static u64 srvrun_rec_largest(const srvloop_path* p) {
   u64 largest = 0;
-  for (usz i = 0; i < l->ack_n; i++) {
-    largest = u64_max(largest, l->ack_hi[i]);
+  for (usz i = 0; i < p->ack_n; i++) {
+    largest = u64_max(largest, p->ack_hi[i]);
   }
   return largest;
 }
@@ -83,7 +83,7 @@ static u64 srvrun_rec_largest(const wired_srvloop* l) {
 static void srvrun_rec_note(
     srvrun_conn* c, const srvrun_rec_acked* a, u64 now_ms) {
   if (a->any) {
-    c->l.ackst.pto_count = 0;
+    c->l.path[SRVLOOP_ACK_SLOT].pto_count = 0;
   }
   if (srvrun_rec_samples(c, a)) {
     srvrun_rtt_update(c, now_ms - a->largest_sent, srvrun_rec_ack_delay_us(c));
@@ -95,9 +95,10 @@ static void srvrun_rec_note(
  * and take this step's one RTT sample, adjusted by the peer's ACK Delay
  * (5.3). */
 void srvrun_rec_on_acks(srvrun_conn* c, u64 now_ms) {
-  srvrun_rec_acked a = {srvrun_rec_largest(&c->l), 0, 0, 0, 0};
-  for (usz i = 0; i < c->l.ack_n; i++) {
-    srvrun_rec_ack_range(&c->l.ackst.sent, c->l.ack_lo[i], c->l.ack_hi[i], &a);
+  srvloop_path*    p = &c->l.path[SRVLOOP_ACK_SLOT];
+  srvrun_rec_acked a = {srvrun_rec_largest(p), 0, 0, 0, 0};
+  for (usz i = 0; i < p->ack_n; i++) {
+    srvrun_rec_ack_range(&p->sent, p->ack_lo[i], p->ack_hi[i], &a);
   }
   srvrun_rec_note(c, &a, now_ms);
 }
@@ -123,9 +124,10 @@ static void srvrun_rec_arm(srvrun_conn* c, u64 at_us) {
 }
 
 static void srvrun_rec_check(srvrun_conn* c, usz i, u64 now_us, u64 delay_us) {
-  const sentmeta_pkt* p = &c->l.ackst.sent.pkts[i];
+  sentmeta*           m = &c->l.path[SRVLOOP_ACK_SLOT].sent;
+  const sentmeta_pkt* p = &m->pkts[i];
   if (srvrun_rec_lost(p, c->largest_acked, now_us, delay_us)) {
-    sentmeta_reclaim(&c->l.ackst.sent, i);
+    sentmeta_reclaim(m, i);
     return;
   }
   srvrun_rec_arm(c, p->time_sent * 1000 + delay_us);
@@ -138,7 +140,7 @@ static void srvrun_rec_check(srvrun_conn* c, usz i, u64 now_us, u64 delay_us) {
  * own pass (srvrun_reap_losses_all) requeues the STREAM data. */
 static void srvrun_rec_detect_scan(srvrun_conn* c, u64 now_ms) {
   u64             delay_us = srvrun_loss_delay_us(c);
-  const sentmeta* m        = &c->l.ackst.sent;
+  const sentmeta* m        = &c->l.path[SRVLOOP_ACK_SLOT].sent;
   for (usz i = sentmeta_next(m, 0); i < SENTMETA_CAP;
        i     = sentmeta_next(m, i + 1)) {
     if (srvrun_rec_eligible(&m->pkts[i], c->largest_acked)) {
@@ -150,7 +152,7 @@ static void srvrun_rec_detect_scan(srvrun_conn* c, u64 now_ms) {
 void srvrun_rec_detect(srvrun_conn* c, u64 now_ms) {
   c->loss_time_us = 0;
   /* an empty record has no candidate and arms nothing */
-  if (c->l.ackst.sent.count) {
+  if (c->l.path[SRVLOOP_ACK_SLOT].sent.count) {
     srvrun_rec_detect_scan(c, now_ms);
   }
 }

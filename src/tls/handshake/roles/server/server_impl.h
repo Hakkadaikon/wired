@@ -62,9 +62,20 @@ int             server_srv_latch(wired_server* s, u8 alert);
 int             server_srv_collect(wired_server* s, const u8* frames, usz len);
 int             server_cauth_on_cert(wired_server* s, const u8* msg, usz len);
 int             server_cauth_on_cv(wired_server* s, const u8* msg, usz len);
-usz             server_srv_tr_add(wired_server* s, const u8* msg, usz len);
 int             server_srv_verify_finished(
     wired_server* s, const u8* msg, usz len, u8* c_traffic);
 void server_retire_hs_secrets(wired_server* s);
+
+/* Append msg into the raw transcript buffer (truncates silently at capacity;
+ * the cap is sized for a full flight). Returns the new length. */
+static inline usz server_srv_tr_add(wired_server* s, const u8* msg, usz len) {
+  usz room = WIRED_SERVER_TRANSCRIPT_MAX - s->tr_len;
+  usz n    = len < room ? len : room;
+  for (usz i = 0; i < n; i++) {
+    s->tr[s->tr_len + i] = msg[i];
+  }
+  s->tr_len += n;
+  return s->tr_len;
+}
 
 #endif

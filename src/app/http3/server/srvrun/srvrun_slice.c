@@ -27,7 +27,7 @@ usz srvrun_slice_ack_peek(srvrun_conn* c, const wired_sendq_slice* sl, u8* pl) {
  * queued (a requeued slice keeps the size it was first cut at). */
 static usz srvrun_slice_ack_room(srvrun_conn* c, const wired_sendsess* s) {
   u8 pl[SRVRUN_ACK_ROOM];
-  if (!c->l.ackst.ack_defer || s->requeue_n) {
+  if (!c->l.ackst.ack_defer || srvrun_has_requeued(s)) {
     return 0;
   }
   return wired_srvloop_ack_peek(&c->l, pl, sizeof pl);
@@ -57,8 +57,7 @@ int srvrun_seal_send_slice(
     const srvrun_step_ctx* ctx, srvrun_conn* c, wired_span pl, u64 pn, usz al) {
   u8                    out[1500];
   wired_obuf            ob  = obuf_of(out, sizeof out);
-  wired_srvloop_send_in sin = {
-      wired_span_of(c->l.cli_scid, c->l.cli_scid_len), pn, -1, pl, 0, 0, 0, 0};
+  wired_srvloop_send_in sin = {srvloop_tx_dcid(&c->l), pn, -1, pl, 0, 0, 0, 0};
   if (!srvloop_send_onertt_rec(&c->l, &c->s, &sin, &ob)) {
     return 0;
   }
@@ -70,19 +69,20 @@ int srvrun_seal_send_slice(
   return 1;
 }
 
-/* Log the sent slice in sess; its stream bytes in flight are then sess's to
- * count, so the sent-packet record keeps only the rest of the packet (RFC
- * 9002 2: the whole packet is in flight -- headers, frames, AEAD tag). */
+/* Log the slice sent as packet pn in sess; its stream bytes in flight are then
+ * sess's to count, so the sent-packet record keeps only the rest of the packet
+ * (RFC 9002 2: the whole packet is in flight -- headers, frames, AEAD tag). */
 static int srvrun_slice_logged(
     srvrun_conn*             c,
     wired_sendsess*          sess,
     const wired_sendq_slice* sl,
     u64                      pn,
     u64                      now_ms) {
-  if (!wired_sendsess_sent(sess, sl, pn, now_ms)) {
+  u64 key = srvloop_tx_key(&c->l, pn);
+  if (!wired_sendsess_sent(sess, sl, key, now_ms)) {
     return 0;
   }
-  sentmeta_uncount(&c->l.ackst.sent, pn, sl->len);
+  sentmeta_uncount(&c->l.path[c->l.txp].sent, key, sl->len);
   return 1;
 }
 
@@ -103,7 +103,7 @@ int srvrun_send_stream_slice(
   if (!appdata_stream_frame(&f, &plb)) {
     return 0;
   }
-  pn = c->l.tx_pn++;
+  pn = srvloop_take_pn(&c->l);
   srvrun_qlog_stream_sent(ctx->cfg, c, ctx->now_ms, pn, &f);
   if (!srvrun_seal_send_slice(
           ctx, c, wired_span_of(pl, al + plb.len), pn, al)) {

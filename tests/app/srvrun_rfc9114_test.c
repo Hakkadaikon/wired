@@ -128,7 +128,7 @@ static void test_srvrun_rfc9114_idle_no_keepalive(void) {
   conntable    table[WIRED_CONNTABLE_CAP];
   u8           pkt[PMTU_MAX];
   int          sent = 0;
-  u64          lo   = c->l.tx_pn;
+  u64          lo   = c->l.path[0].tx_pn;
   conntable_init(table, WIRED_CONNTABLE_CAP);
   g_sl_st.table            = table;
   g_srvrun_env.step_now_on = 1;

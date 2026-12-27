@@ -21,5 +21,5 @@ void srvrun_path_cc_restart(
   rtt_init(&c->rtt);
   c->srtt_ms        = 0;
   c->latest_rtt_ms  = 0;
-  c->mig.cc_from_pn = c->l.tx_pn;
+  c->mig.cc_from_pn = srvloop_next_key(&c->l, c->l.rxp);
 }

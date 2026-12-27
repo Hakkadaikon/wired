@@ -384,11 +384,11 @@ static void test_server_init_draws_spin(void) {
   u8                    priv[32] = {1}, pub[32], seed[32] = {2};
   wired_server_init_in  sin = {priv, pub, seed, 0, 0, 0, 0, 0};
   wired_x25519_base(pub, priv);
-  f.s.spin_off  = 7;
-  f.s.spin_rand = 7;
+  f.s.spin_off[0]  = 7;
+  f.s.spin_rand[0] = 7;
   wired_server_init(&f.s, &sin);
-  CHECK(f.s.spin_off == 0 || f.s.spin_off == 1);
-  CHECK(f.s.spin_rand == 0 || f.s.spin_rand == 1);
+  CHECK(f.s.spin_off[0] == 0 || f.s.spin_off[0] == 1);
+  CHECK(f.s.spin_rand[0] == 0 || f.s.spin_rand[0] == 1);
 }
 
 /* Forbidden order: a client Finished before the flight is rejected. */

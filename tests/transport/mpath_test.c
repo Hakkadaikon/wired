@@ -1,6 +1,7 @@
 #include "transport/conn/path/mpath/mpath.h"
 
 #include "test.h"
+#include "transport/conn/path/mpath/pnkey.h"
 
 #define MPT_LAST (WIRED_PATH_SLOTS - 1)
 
@@ -126,7 +127,23 @@ static void test_mpath_fewer_paths(void) {
 #endif
 }
 
+/* RFC 10069 2.4: a key holds a 62-bit packet number and a slot. */
+static void test_pnkey(void) {
+  u64 max = ((u64)1 << 62) - 1;
+  CHECK(pnkey_of(0, 0) == 0 && pnkey_of(0, 7) == 7 && pnkey_of(0, max) == max);
+  CHECK(pnkey_of(3, max) == PNKEY_LOST && PNKEY_LOST == ~(u64)0);
+  for (int slot = 0; slot < 4; slot++) {
+    u64 k = pnkey_of(slot, max - 1);
+    CHECK(pnkey_slot(k) == slot && pnkey_pn(k) == max - 1);
+    CHECK(pnkey_on(k, slot) && !pnkey_on(k, slot ^ 1));
+    CHECK(pnkey_slot(pnkey_of(slot, 0)) == slot);
+    CHECK(pnkey_pn(pnkey_of(slot, 0)) == 0);
+  }
+  CHECK(!pnkey_on(PNKEY_LOST, 3)); /* no packet, so on no slot */
+}
+
 void test_mpath(void) {
+  test_pnkey();
   test_mpath_init();
   test_mpath_find();
   test_mpath_peer_max();

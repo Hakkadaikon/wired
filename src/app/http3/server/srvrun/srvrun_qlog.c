@@ -73,7 +73,7 @@ static void srvrun_qlog_lost_stream_frame(
     const wired_sendsess_lost_slice* l) {
   char                            rec[192];
   wired_qlogevent_stream_frame_in in = {
-      stream_id, l->offset, l->length, l->fin, l->pn};
+      stream_id, l->offset, l->length, l->fin, pnkey_pn(l->pn)};
   usz w = wired_qlogevent_stream_frame(
       rec, sizeof rec, now_ms, c->qlog_slot, "stream_frame_lost", &in);
   if (w) {
@@ -94,7 +94,7 @@ static void srvrun_qlog_lost_one(
   if (!cfg->qlog_path) {
     return;
   }
-  srvrun_qlog_lost_packet(cfg, c, now_ms, l->pn);
+  srvrun_qlog_lost_packet(cfg, c, now_ms, pnkey_pn(l->pn));
   srvrun_qlog_lost_stream_frame(cfg, c, now_ms, stream_id, l);
 }
 
@@ -120,7 +120,7 @@ void srvrun_qlog_lost(
  * pacing already relies on, unchanged. */
 void srvrun_rtt_update(srvrun_conn* c, u64 sample_ms, u64 ack_delay_us) {
   if (!c->rtt.have_sample) {
-    c->rtt_from_pn = c->l.tx_pn;
+    c->rtt_from_pn = srvloop_next_key(&c->l, SRVLOOP_ACK_SLOT);
   }
   c->latest_rtt_ms = sample_ms;
   c->srtt_ms       = c->srtt_ms ? (7 * c->srtt_ms + sample_ms) / 8 : sample_ms;

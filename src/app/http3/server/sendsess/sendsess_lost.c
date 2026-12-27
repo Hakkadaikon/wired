@@ -1,7 +1,5 @@
 #include "app/http3/server/sendsess/sendsess_impl.h"
 
-static int sendsess_lost_by_packet(
-    const wired_sent_slice* e, u64 largest_acked);
 static int sendsess_lost_by_time(
     const wired_sent_slice* e, u64 now_ms, u64 loss_delay_us);
 static int sendsess_lost_eligible(const wired_sent_slice* e, u64 largest_acked);
@@ -10,23 +8,16 @@ static int sendsess_lost(
     u64                     largest_acked,
     u64                     now_ms,
     u64                     loss_delay_us);
-static void sendsess_requeue(wired_sendsess* s, usz i);
+static int  sendsess_requeue(wired_sendsess* s, usz i, u64 pn1);
+static int  sendsess_forget_queued(wired_sendsess* s, usz i, int slot);
+static int  sendsess_forget_logged(wired_sendsess* s, usz i, int slot);
 static void sendsess_report_lost(
     const wired_sendsess*      s,
     const wired_sent_slice*    e,
     wired_sendsess_lost_slice* lost,
     usz                        cap,
     usz                        i);
-static int sendsess_live_above(const wired_sent_slice* e, u64 above1);
-static int sendsess_older(const wired_sendsess* s, int best, usz i, u64 above1);
-static int sendsess_oldest_above(const wired_sendsess* s, u64 above1);
 static void sendsess_copy(wired_sendsess* s, int i);
-
-/* RFC 9002 6.1.1: 1 if in-flight entry e is past the packet threshold. */
-static int sendsess_lost_by_packet(
-    const wired_sent_slice* e, u64 largest_acked) {
-  return loss_by_packet(largest_acked, e->pn);
-}
 
 /* RFC 9002 6.1.2 / A.10: 1 if in-flight entry e was sent at or before
  * now - loss_delay (the caller's max(kTimeThreshold * max(smoothed_rtt,
@@ -49,10 +40,12 @@ static int sendsess_lost_by_time(
  * elapsed time alone exceeds 9/8*RTT, even though none of them are
  * actually behind an ACK yet (RFC 9002 6.1.2's own text ties the time
  * threshold to the same "sent prior to an acknowledged packet" premise as
- * 6.1.1, it does not stand alone). */
+ * 6.1.1, it does not stand alone). Numbers of different paths have no order,
+ * so e must be on largest_acked's path; PNKEY_LOST is below no key. */
 static int sendsess_lost_eligible(
     const wired_sent_slice* e, u64 largest_acked) {
-  return e->inflight && e->pn < largest_acked;
+  return e->inflight && e->pn < largest_acked &&
+         pnkey_slot(e->pn) == pnkey_slot(largest_acked);
 }
 
 static int sendsess_lost(
@@ -63,19 +56,19 @@ static int sendsess_lost(
   if (!sendsess_lost_eligible(e, largest_acked)) {
     return 0;
   }
-  return sendsess_lost_by_packet(e, largest_acked) ||
+  return loss_by_packet(largest_acked, e->pn) ||
          sendsess_lost_by_time(e, now_ms, loss_delay_us);
 }
 
-/* Move log entry i's slice to the requeue (dropped silently if full — the
- * next detect pass picks it up again since the entry stays in flight). */
-static void sendsess_requeue(wired_sendsess* s, usz i) {
-  if (s->requeue_n >= WIRED_SENDSESS_LOG) {
-    return;
+/* Move log entry i's slice to the requeue under pn1 (sendsess_push). Returns
+ * 0 if that is full: the entry stays in flight and the next pass picks it up
+ * again. */
+static int sendsess_requeue(wired_sendsess* s, usz i, u64 pn1) {
+  if (!sendsess_push(s, &s->log[i].sl, pn1)) {
+    return 0;
   }
-  s->requeue_pn[s->requeue_n] = s->log[i].pn + 1;
-  s->requeue[s->requeue_n++]  = s->log[i].sl;
   sendsess_clear_inflight(s, i);
+  return 1;
 }
 
 /* Report one lost slice to the caller's array (skipped without one). */
@@ -104,75 +97,87 @@ usz wired_sendsess_detect_lost(
   for (usz i = 0; i < s->log_hi; i++) {
     if (sendsess_lost(&s->log[i], largest_acked, now_ms, loss_delay_us)) {
       sendsess_report_lost(s, &s->log[i], lost, cap, n);
-      sendsess_requeue(s, i);
+      (void)sendsess_requeue(s, i, s->log[i].pn + 1);
       n++;
     }
   }
   return n;
 }
 
-/* 1 if log entry e is in flight with pn + 1 > above1 (0: any pn). */
-static int sendsess_live_above(const wired_sent_slice* e, u64 above1) {
-  return e->inflight && e->pn + 1 > above1;
-}
-
-/* 1 if log[i] is live above above1 and older (smaller pn) than log[best]. */
-static int sendsess_older(
-    const wired_sendsess* s, int best, usz i, u64 above1) {
-  return sendsess_live_above(&s->log[i], above1) &&
-         (best < 0 || s->log[i].pn < s->log[(usz)best].pn);
-}
-
-/* Index of the oldest in-flight entry with pn + 1 > above1, -1 if none. */
-static int sendsess_oldest_above(const wired_sendsess* s, u64 above1) {
-  int best = -1;
+usz wired_sendsess_requeue_slot(wired_sendsess* s, int slot) {
+  usz n = 0;
   for (usz i = 0; i < s->log_hi; i++) {
-    if (sendsess_older(s, best, i, above1)) {
-      best = (int)i;
+    if (sendsess_live_on(&s->log[i], slot)) {
+      n += (usz)sendsess_requeue(s, i, s->log[i].pn + 1);
     }
   }
-  return best;
+  return n;
 }
 
-int wired_sendsess_oldest_sent_ms(const wired_sendsess* s, u64* out) {
-  int i = sendsess_oldest_above(s, 0);
-  if (i < 0) {
+/* Requeue entry i no longer names its lost packet if that was on slot (an
+ * unknown one, 0, reads as PNKEY_LOST: on no slot). */
+static int sendsess_forget_queued(wired_sendsess* s, usz i, int slot) {
+  if (!pnkey_on(s->requeue_pn[i] - 1, slot)) {
     return 0;
   }
-  *out = s->log[(usz)i].sent_ms;
+  s->requeue_pn[i] = 0;
   return 1;
+}
+
+/* Log entry i, if in flight on slot, waits for a resend without a packet
+ * number: in the requeue, or in its place if that is full. */
+static int sendsess_forget_logged(wired_sendsess* s, usz i, int slot) {
+  wired_sent_slice* e = &s->log[i];
+  if (!sendsess_live_on(e, slot)) {
+    return 0;
+  }
+  if (!sendsess_requeue(s, i, 0)) {
+    sendsess_bytes_out(s, slot, e->sl.len);
+    e->pn = PNKEY_LOST;
+    s->lost_n++;
+  }
+  return 1;
+}
+
+usz wired_sendsess_forget(wired_sendsess* s, int slot) {
+  usz n = 0;
+  for (usz i = 0; i < s->requeue_n; i++) {
+    n += (usz)sendsess_forget_queued(s, i, slot);
+  }
+  for (usz i = 0; i < s->log_hi; i++) {
+    n += (usz)sendsess_forget_logged(s, i, slot);
+  }
+  return n;
 }
 
 /* Queue a copy of log entry i for a probe resend; the entry itself stays
  * in flight. Nothing is queued for i < 0 or a full requeue. */
 static void sendsess_copy(wired_sendsess* s, int i) {
-  if (i < 0 || s->requeue_n >= WIRED_SENDSESS_LOG) {
-    return;
+  if (i >= 0) {
+    (void)sendsess_push(s, &s->log[(usz)i].sl, s->log[(usz)i].pn + 1);
   }
-  s->requeue_pn[s->requeue_n] = s->log[(usz)i].pn + 1;
-  s->requeue[s->requeue_n++]  = s->log[(usz)i].sl;
 }
 
 /* RFC 9002 6.2: a PTO is not a loss, so the probed packets stay in flight;
  * 6.2.4: up to two probe datagrams, the two oldest in-flight slices. */
-int wired_sendsess_pto_probe(wired_sendsess* s) {
-  int a = sendsess_oldest_above(s, 0);
+int wired_sendsess_pto_probe(wired_sendsess* s, int slot) {
+  int a = sendsess_oldest(s, slot, -1);
   if (a < 0 || s->requeue_n) {
     return 0;
   }
   sendsess_copy(s, a);
-  sendsess_copy(s, sendsess_oldest_above(s, s->log[(usz)a].pn + 1));
+  sendsess_copy(s, sendsess_oldest(s, slot, a));
   return 1;
 }
 
-int wired_sendsess_pto_fire(wired_sendsess* s, int max) {
-  if (sendsess_oldest_above(s, 0) < 0) {
+int wired_sendsess_pto_fire(wired_sendsess* s, int slot, int max) {
+  if (sendsess_oldest(s, slot, -1) < 0) {
     return 1;
   }
   if (s->pto_count >= max) {
     return 0;
   }
   s->pto_count++;
-  (void)wired_sendsess_pto_probe(s);
+  (void)wired_sendsess_pto_probe(s, slot);
   return 1;
 }

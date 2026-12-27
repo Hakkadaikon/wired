@@ -9,7 +9,8 @@ static void note_app_rx_spin(const wired_srvloop* l, wired_server* s, u8 byte0);
 /* The largest 1-RTT packet number received so far (0 before any), the baseline
  * for recovering a truncated PN (RFC 9000 A.3). */
 u64 srvloop_app_largest_pn(const wired_srvloop* l) {
-  return l->app_rx_seen ? l->app_rx_hi : 0;
+  const srvloop_path* p = &l->path[l->rxp];
+  return p->app_rx_seen ? p->app_rx_hi : 0;
 }
 
 /* RFC 9000 17.2/17.3: byte0's form bit tells a short-header 1-RTT packet
@@ -21,11 +22,12 @@ int srvloop_app_pkt_is_long(u8 byte0) { return (byte0 & 0x80u) != 0; }
 /* RFC 9000 A.3: recover the truncated PN at pn/pn_len against the largest
  * seen so far and record it as the number to ACK / the new baseline. */
 static void app_rx_record(wired_srvloop* l, const u8* pn, usz pn_len) {
-  u64 prev        = srvloop_app_largest_pn(l);
-  l->app_rx_pn    = pnum_decode(pn, pn_len, prev);
-  l->ackst.rx_gap = l->app_rx_seen && l->app_rx_pn > prev + 1;
-  l->app_rx_hi    = u64_max(prev, l->app_rx_pn);
-  l->app_rx_seen  = 1;
+  srvloop_path* p    = &l->path[l->rxp];
+  u64           prev = srvloop_app_largest_pn(l);
+  p->app_rx_pn       = pnum_decode(pn, pn_len, prev);
+  p->rx_gap          = p->app_rx_seen && p->app_rx_pn > prev + 1;
+  p->app_rx_hi       = u64_max(prev, p->app_rx_pn);
+  p->app_rx_seen     = 1;
 }
 
 /* RFC 9000 13.2.1 / A.3: a short-header 1-RTT packet's truncated pn sits
@@ -42,8 +44,9 @@ static void note_app_rx_short(
  * older packet leaves it alone. */
 static void note_app_rx_spin(
     const wired_srvloop* l, wired_server* s, u8 byte0) {
-  if (l->app_rx_pn == l->app_rx_hi) {
-    s->spin_rx = spin_get(byte0);
+  const srvloop_path* p = &l->path[l->rxp];
+  if (p->app_rx_pn == p->app_rx_hi) {
+    s->spin_rx[l->rxp] = spin_get(byte0);
   }
 }
 

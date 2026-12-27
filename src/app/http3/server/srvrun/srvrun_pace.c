@@ -156,7 +156,9 @@ void srvrun_hystart_ack(srvrun_conn* c, u64 pn, u64 sent_ms, u64 now) {
   if (!srvrun_hystart_paces(c)) {
     return;
   }
-  if (hystart_sample(&c->hs, now - sent_ms, pn, c->l.tx_pn)) {
+  if (hystart_sample(
+          &c->hs, now - sent_ms, pn,
+          srvloop_next_key(&c->l, SRVLOOP_ACK_SLOT))) {
     c->cc.ssthresh = c->cc.cwnd;
   }
 }

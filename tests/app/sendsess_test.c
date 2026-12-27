@@ -140,12 +140,6 @@ static void test_sendsess_threshold_declares_lost(void) {
   CHECK(sl.offset == 10 || sl.offset == 0); /* one of the lost slices */
   /* below-threshold in-flight packets are untouched */
   CHECK(wired_sendsess_detect_lost(&s, 4, 0, 0, 0, 0) == 0);
-  /* the largest acknowledged pn is tracked and never regresses */
-  CHECK(s.has_acked == 1 && s.largest_acked == 4);
-  wired_sendsess_ack(&s, 2, 2);
-  CHECK(s.largest_acked == 4);
-  wired_sendsess_arm(&s, bytes, 50, 10); /* re-arm resets the tracker */
-  CHECK(s.has_acked == 0);
 }
 
 /* RFC 9002 7.3.1: a loss only starts a new recovery period when the lost
@@ -264,18 +258,18 @@ static void test_sendsess_oldest_sent_ms(void) {
   wired_sendq_slice sl;
   u64               out = 999;
   wired_sendsess_arm(&s, bytes, 30, 10);
-  CHECK(wired_sendsess_oldest_sent_ms(&s, &out) == 0); /* nothing sent yet */
+  CHECK(wired_sendsess_oldest_sent_ms(&s, 0, &out) == 0); /* nothing sent yet */
   CHECK(wired_sendsess_take(&s, &sl) == 1);
   CHECK(wired_sendsess_sent(&s, &sl, 0, 1000) == 1);
   CHECK(wired_sendsess_take(&s, &sl) == 1);
   CHECK(wired_sendsess_sent(&s, &sl, 1, 1500) == 1);
-  CHECK(wired_sendsess_oldest_sent_ms(&s, &out) == 1);
+  CHECK(wired_sendsess_oldest_sent_ms(&s, 0, &out) == 1);
   CHECK(out == 1000);           /* the earlier of the two in-flight sends */
   wired_sendsess_ack(&s, 0, 0); /* the oldest slice is acked... */
-  CHECK(wired_sendsess_oldest_sent_ms(&s, &out) == 1);
+  CHECK(wired_sendsess_oldest_sent_ms(&s, 0, &out) == 1);
   CHECK(out == 1500); /* ...so the remaining slice is now the oldest */
   wired_sendsess_ack(&s, 1, 1); /* nothing in flight anymore */
-  CHECK(wired_sendsess_oldest_sent_ms(&s, &out) == 0);
+  CHECK(wired_sendsess_oldest_sent_ms(&s, 0, &out) == 0);
 }
 
 /* A PTO probe queues copies of the two oldest in-flight slices (smallest
@@ -291,7 +285,7 @@ static void test_sendsess_pto_probes_two_oldest(void) {
     CHECK(wired_sendsess_take(&s, &sl) == 1);
     CHECK(wired_sendsess_sent(&s, &sl, pn + 7, 0) == 1);
   }
-  CHECK(wired_sendsess_pto_fire(&s, 5) == 1);
+  CHECK(wired_sendsess_pto_fire(&s, 0, 5) == 1);
   CHECK(s.requeue_n == 2);
   CHECK(s.requeue[0].offset == 0);  /* pn 7 carried offset 0: the oldest */
   CHECK(s.requeue[1].offset == 10); /* pn 8: the second-oldest */
@@ -308,7 +302,7 @@ static void test_sendsess_pto_single_inflight_probes_one(void) {
   wired_sendsess_arm(&s, bytes, 10, 10);
   wired_sendsess_take(&s, &sl);
   wired_sendsess_sent(&s, &sl, 0, 0);
-  CHECK(wired_sendsess_pto_fire(&s, 5) == 1);
+  CHECK(wired_sendsess_pto_fire(&s, 0, 5) == 1);
   CHECK(s.requeue_n == 1);
   CHECK(wired_sendsess_inflight(&s) == 1);
   CHECK(s.pto_count == 1);
@@ -326,7 +320,7 @@ static void test_sendsess_pto_requeue_full_drops_second(void) {
   wired_sendsess_take(&s, &sl);
   wired_sendsess_sent(&s, &sl, 1, 0);
   s.requeue_n = 1;
-  CHECK(wired_sendsess_pto_fire(&s, 5) == 1);
+  CHECK(wired_sendsess_pto_fire(&s, 0, 5) == 1);
   CHECK(s.requeue_n == 1);
   CHECK(wired_sendsess_inflight(&s) == 2); /* both still in flight */
 }
@@ -341,12 +335,12 @@ static void test_sendsess_pto_resets_on_ack(void) {
   wired_sendsess_sent(&s, &sl, 0, 0);
   wired_sendsess_take(&s, &sl);
   wired_sendsess_sent(&s, &sl, 1, 0);
-  CHECK(wired_sendsess_pto_fire(&s, 5) == 1);
+  CHECK(wired_sendsess_pto_fire(&s, 0, 5) == 1);
   wired_sendsess_take(&s, &sl); /* re-send both requeued probe slices... */
   wired_sendsess_sent(&s, &sl, 2, 0);
   wired_sendsess_take(&s, &sl);
   wired_sendsess_sent(&s, &sl, 3, 0);
-  CHECK(wired_sendsess_pto_fire(&s, 5) == 1); /* ...so this probes again */
+  CHECK(wired_sendsess_pto_fire(&s, 0, 5) == 1); /* ...so this probes again */
   CHECK(s.pto_count == 2);
   wired_sendsess_ack(&s, 2, 2);
   CHECK(s.pto_count == 0);
@@ -359,17 +353,17 @@ static void test_sendsess_pto_exhaustion_fails(void) {
   wired_sendsess    s;
   wired_sendq_slice sl;
   wired_sendsess_arm(&s, bytes, 10, 10);
-  CHECK(wired_sendsess_pto_fire(&s, 2) == 1); /* nothing in flight: no-op */
+  CHECK(wired_sendsess_pto_fire(&s, 0, 2) == 1); /* nothing in flight: no-op */
   CHECK(s.pto_count == 0);
   wired_sendsess_take(&s, &sl);
   wired_sendsess_sent(&s, &sl, 0, 0);
-  CHECK(wired_sendsess_pto_fire(&s, 2) == 1); /* probe 1 */
-  wired_sendsess_take(&s, &sl);               /* re-send the probe */
+  CHECK(wired_sendsess_pto_fire(&s, 0, 2) == 1); /* probe 1 */
+  wired_sendsess_take(&s, &sl);                  /* re-send the probe */
   wired_sendsess_sent(&s, &sl, 1, 0);
-  CHECK(wired_sendsess_pto_fire(&s, 2) == 1); /* probe 2 */
+  CHECK(wired_sendsess_pto_fire(&s, 0, 2) == 1); /* probe 2 */
   wired_sendsess_take(&s, &sl);
   wired_sendsess_sent(&s, &sl, 2, 0);
-  CHECK(wired_sendsess_pto_fire(&s, 2) == 0); /* budget spent: failed */
+  CHECK(wired_sendsess_pto_fire(&s, 0, 2) == 0); /* budget spent: failed */
 }
 
 /* peek_ack reports the bytes and newest send time an ACK range would
@@ -527,7 +521,7 @@ static void test_sendsess_untake_reoffers_requeued_slice(void) {
   wired_sendsess_arm(&s, bytes, sizeof bytes, 10);
   wired_sendsess_take(&s, &a);
   wired_sendsess_sent(&s, &a, 1, 0);
-  wired_sendsess_pto_fire(&s, 3); /* requeues the one in-flight slice */
+  wired_sendsess_pto_fire(&s, 0, 3); /* requeues the one in-flight slice */
   CHECK(wired_sendsess_take(&s, &a) == 1); /* off the requeue */
   wired_sendsess_untake(&s, &a);
   CHECK(wired_sendsess_take(&s, &b) == 1);
@@ -556,8 +550,8 @@ static void test_sendsess_reclaim_base_and_ring_room(void) {
   CHECK(wired_sendsess_ring_room(&s, 100) == 80);
   CHECK(wired_sendsess_take(&s, &c) == 1); /* [40,60) */
   CHECK(wired_sendsess_sent(&s, &c, 3, 0) == 1);
-  CHECK(wired_sendsess_pto_fire(&s, 5) == 1);   /* moves [40,60) to requeue */
-  CHECK(wired_sendsess_reclaim_base(&s) == 40); /* requeued slice pins it */
+  CHECK(wired_sendsess_pto_fire(&s, 0, 5) == 1); /* moves [40,60) to requeue */
+  CHECK(wired_sendsess_reclaim_base(&s) == 40);  /* requeued slice pins it */
 }
 
 /* RFC 9000 13.3: a slice requeued as lost whose packet is then
@@ -674,16 +668,212 @@ static void test_sendsess_lost_with_requeue_full_stays_inflight(void) {
     CHECK(wired_sendsess_sent(&s, &sl, pn, 0) == 1);
   }
   wired_sendsess_ack(&s, 3, 3);
-  s.requeue_n = WIRED_SENDSESS_LOG;
+  s.requeue_n = SENDSESS_REQUEUE_CAP;
   CHECK(wired_sendsess_detect_lost(&s, 3, 0, 0, lost, 4) == 1);
-  CHECK(s.requeue_n == WIRED_SENDSESS_LOG);
+  CHECK(s.requeue_n == SENDSESS_REQUEUE_CAP);
   CHECK(wired_sendsess_inflight(&s) == 3); /* pn 0 still in flight */
   s.requeue_n = 0;
   CHECK(wired_sendsess_detect_lost(&s, 3, 0, 0, lost, 4) == 1);
   CHECK(s.requeue_n == 1 && s.requeue[0].offset == 0);
 }
 
+#if WIRED_PATH_SLOTS > 1
+/* Take the next slice and record it as packet pn of slot. */
+static wired_sendq_slice ssmp_send(wired_sendsess* s, int slot, u64 pn) {
+  wired_sendq_slice sl = {0};
+  CHECK(wired_sendsess_take(s, &sl) == 1);
+  CHECK(wired_sendsess_sent(s, &sl, pnkey_of(slot, pn), pn) == 1);
+  return sl;
+}
+
+/* RFC 10069 2.4: number 5 is a different packet on every path. */
+static void test_sendsess_mp_ack(void) {
+  u8             bytes[20];
+  wired_sendsess s;
+  wired_sendsess_arm(&s, bytes, 20, 10);
+  ssmp_send(&s, 0, 5);
+  ssmp_send(&s, 1, 5);
+  wired_sendsess_ack(&s, pnkey_of(1, 5), pnkey_of(1, 5));
+  CHECK(wired_sendsess_inflight(&s) == 1);
+  CHECK(s.log[0].inflight == 1 && s.log[0].pn == 5);
+  CHECK(wired_sendsess_inflight_slot(&s, 1) == 0);
+}
+
+/* An ACK on one path says nothing about packets sent on another, by the
+ * packet threshold or by time. */
+static void test_sendsess_mp_detect(void) {
+  u8             bytes[30];
+  wired_sendsess s;
+  wired_sendsess_arm(&s, bytes, 30, 10);
+  ssmp_send(&s, 0, 5);
+  ssmp_send(&s, 1, 5);
+  ssmp_send(&s, 1, 100);
+  wired_sendsess_ack(&s, pnkey_of(1, 100), pnkey_of(1, 100));
+  CHECK(
+      wired_sendsess_detect_lost(&s, pnkey_of(1, 100), 9999, 1000, 0, 0) == 1);
+  CHECK(s.requeue_n == 1 && s.requeue_pn[0] == pnkey_of(1, 5) + 1);
+  CHECK(s.log[0].inflight == 1);
+  /* the other way round: slot 1's keys are above every number of slot 0 */
+  CHECK(wired_sendsess_detect_lost(&s, 100, 9999, 1000, 0, 0) == 1);
+  CHECK(wired_sendsess_inflight(&s) == 0);
+}
+
+/* A slot about to be reused: its slices are resent, and an ACK of the new
+ * path's packet with the same number does not drop them. */
+static void test_sendsess_mp_forget(void) {
+  u8             bytes[40];
+  wired_sendsess s;
+  wired_sendsess_arm(&s, bytes, 40, 10);
+  ssmp_send(&s, 0, 5);
+  ssmp_send(&s, 1, 5);
+  ssmp_send(&s, 1, 6);
+  wired_sendsess_detect_lost(&s, pnkey_of(1, 9), 0, 0, 0, 0);
+  CHECK(s.requeue_n == 2);
+  ssmp_send(&s, 1, 10); /* one of the two resent, one still queued */
+  CHECK(wired_sendsess_forget(&s, 1) == 2);
+  CHECK(s.requeue_n == 2 && s.lost_n == 0);
+  CHECK(s.log[0].inflight == 1 && s.log[0].pn == 5);
+  CHECK(wired_sendsess_inflight_slot(&s, 0) == 10);
+  CHECK(wired_sendsess_inflight_slot(&s, 1) == 0);
+  wired_sendsess_ack_requeued(&s, pnkey_of(1, 0), pnkey_of(1, 200));
+  wired_sendsess_ack(&s, pnkey_of(1, 0), pnkey_of(1, 200));
+  CHECK(s.requeue_n == 2 && wired_sendsess_inflight(&s) == 1);
+  CHECK(wired_sendsess_forget(&s, 1) == 0);
+}
+
+/* A slot no longer used but not reused yet: a late ACK still counts. */
+static void test_sendsess_mp_requeue(void) {
+  u8             bytes[30];
+  wired_sendsess s;
+  wired_sendsess_arm(&s, bytes, 30, 10);
+  ssmp_send(&s, 0, 5);
+  ssmp_send(&s, 1, 5);
+  ssmp_send(&s, 1, 6);
+  CHECK(wired_sendsess_requeue_slot(&s, 1) == 2);
+  CHECK(wired_sendsess_inflight_slot(&s, 1) == 0);
+  CHECK(wired_sendsess_inflight(&s) == 1);
+  wired_sendsess_ack_requeued(&s, 5, 5); /* slot 0's packet 5 */
+  CHECK(s.requeue_n == 2);
+  wired_sendsess_ack_requeued(&s, pnkey_of(1, 5), pnkey_of(1, 5));
+  CHECK(s.requeue_n == 1 && s.requeue[0].offset == 20);
+}
+
+/* What does not fit the requeue stays in flight until the next call. */
+static void test_sendsess_mp_requeue_full(void) {
+  u8             bytes[20];
+  wired_sendsess s;
+  wired_sendsess_arm(&s, bytes, 20, 10);
+  ssmp_send(&s, 1, 0);
+  ssmp_send(&s, 1, 1);
+  s.requeue_n = SENDSESS_REQUEUE_CAP - 1;
+  CHECK(wired_sendsess_requeue_slot(&s, 1) == 1);
+  CHECK(wired_sendsess_inflight_slot(&s, 1) == 10);
+  CHECK(wired_sendsess_requeue_slot(&s, 1) == 0);
+  s.requeue_n = 0;
+  CHECK(wired_sendsess_requeue_slot(&s, 1) == 1);
+  CHECK(wired_sendsess_inflight_slot(&s, 1) == 0);
+}
+
+static int ssmp_bytes_are(const wired_sendsess* s, usz a, usz b) {
+  return wired_sendsess_inflight_slot(s, 0) == a &&
+         wired_sendsess_inflight_slot(s, 1) == b &&
+         wired_sendsess_inflight_bytes(s) == a + b;
+}
+
+/* RFC 10069 1: each path has its own congestion window. */
+static void test_sendsess_mp_inflight(void) {
+  u8             bytes[2300];
+  wired_sendsess s;
+  wired_sendsess_arm(&s, bytes, 2300, 1000);
+  ssmp_send(&s, 0, 0);
+  s.q.chunk = 300;
+  ssmp_send(&s, 1, 0);
+  CHECK(ssmp_bytes_are(&s, 1000, 300));
+  ssmp_send(&s, 1, 1);
+  wired_sendsess_ack(&s, pnkey_of(1, 1), pnkey_of(1, 1));
+  CHECK(ssmp_bytes_are(&s, 1000, 300));
+  CHECK(wired_sendsess_detect_lost(&s, pnkey_of(1, 9), 0, 0, 0, 0) == 1);
+  CHECK(ssmp_bytes_are(&s, 1000, 0));
+  wired_sendsess_arm(&s, bytes, 2300, 1000);
+  CHECK(ssmp_bytes_are(&s, 0, 0));
+}
+
+/* RFC 9002 6.2.4: slot 1's timer probes with slot 1's oldest data. */
+static void test_sendsess_mp_probe(void) {
+  u8             bytes[60];
+  u64            t = 0;
+  wired_sendsess s;
+  wired_sendsess_arm(&s, bytes, 60, 10);
+  ssmp_send(&s, 0, 0);
+  ssmp_send(&s, 0, 1);
+  ssmp_send(&s, 1, 7);
+  ssmp_send(&s, 1, 8);
+  ssmp_send(&s, 1, 9);
+  CHECK(wired_sendsess_oldest_sent_ms(&s, 1, &t) == 1 && t == 7);
+  CHECK(wired_sendsess_pto_probe(&s, 1) == 1);
+  CHECK(s.requeue_n == 2);
+  CHECK(s.requeue[0].offset == 20 && s.requeue[1].offset == 30);
+  CHECK(wired_sendsess_inflight(&s) == 5);
+  s.requeue_n = 0;
+  CHECK(wired_sendsess_pto_probe(&s, 2) == 0 && s.requeue_n == 0);
+}
+
+/* A log of LOG lost slices of len bytes beside a requeue filled with 1-byte
+ * slices: the worst wired_sendsess_forget can leave. */
+static void ssmp_both_full(wired_sendsess* s, const u8* bytes, usz len) {
+  wired_sendsess_arm(s, bytes, WIRED_SENDSESS_LOG * len, len);
+  for (u64 i = 0; i < WIRED_SENDSESS_LOG; i++) {
+    ssmp_send(s, 1, i);
+  }
+  for (usz i = 0; i < SENDSESS_REQUEUE_CAP; i++) {
+    s->requeue[i]    = (wired_sendq_slice){i, 1, 0};
+    s->requeue_pn[i] = 0;
+  }
+  s->requeue_n = SENDSESS_REQUEUE_CAP;
+  CHECK(wired_sendsess_forget(s, 1) == WIRED_SENDSESS_LOG);
+  CHECK(s->lost_n == WIRED_SENDSESS_LOG);
+}
+
+/* A lost slice whose send failed goes back to where it was. */
+static void test_sendsess_mp_forget_untake(void) {
+  static u8         bytes[WIRED_SENDSESS_LOG * 20];
+  wired_sendsess    s;
+  wired_sendq_slice a, b;
+  ssmp_both_full(&s, bytes, 20);
+  CHECK(wired_sendsess_take(&s, &a) == 1 && a.len == 20);
+  CHECK(s.lost_n == WIRED_SENDSESS_LOG - 1);
+  wired_sendsess_untake(&s, &a);
+  CHECK(s.lost_n == WIRED_SENDSESS_LOG);
+  CHECK(s.requeue_n == SENDSESS_REQUEUE_CAP);
+  CHECK(wired_sendsess_inflight(&s) == WIRED_SENDSESS_LOG);
+  CHECK(wired_sendsess_inflight_bytes(&s) == 0);
+  CHECK(wired_sendsess_take(&s, &b) == 1);
+  CHECK(b.offset == a.offset && b.len == 20);
+  wired_sendsess_untake(&s, &b);
+  /* the path's packets got smaller: no room for the rest of a split slice */
+  s.q.chunk = 12;
+  CHECK(wired_sendsess_lost_next(&s) < 0);
+  CHECK(wired_sendsess_take(&s, &b) == 1 && b.len == 1); /* from the requeue */
+  CHECK(wired_sendsess_lost_next(&s) == 0);
+  CHECK(wired_sendsess_take(&s, &b) == 1);
+  CHECK(b.offset == a.offset && b.len == 12);
+  CHECK(s.requeue_n == SENDSESS_REQUEUE_CAP);
+  CHECK(s.requeue[s.requeue_n - 1].offset == a.offset + 12);
+  CHECK(s.requeue[s.requeue_n - 1].len == 8);
+}
+#endif
+
 void test_sendsess(void) {
+#if WIRED_PATH_SLOTS > 1
+  test_sendsess_mp_ack();
+  test_sendsess_mp_detect();
+  test_sendsess_mp_forget();
+  test_sendsess_mp_forget_untake();
+  test_sendsess_mp_requeue();
+  test_sendsess_mp_requeue_full();
+  test_sendsess_mp_inflight();
+  test_sendsess_mp_probe();
+#endif
   test_sendsess_lost_with_requeue_full_stays_inflight();
   test_sendsess_inflight_totals_track_log();
   test_sendsess_never_past_final_size();

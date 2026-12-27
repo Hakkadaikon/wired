@@ -11,8 +11,8 @@
 static void rfc8899_probe_conn_dcid(
     srvrun_conn* c, struct lp_fix* f, wired_obuf* ob, sr_net* n, u8 dcid_len) {
   srvrec_bare(c, f, ob);
-  bytes_memset(c->l.cli_scid, 0xc1, dcid_len);
-  c->l.cli_scid_len = dcid_len;
+  bytes_memset(c->l.path[0].cli_scid, 0xc1, dcid_len);
+  c->l.path[0].cli_scid_len = dcid_len;
   sr_net_open(n, c);
   srvrun_pmtu_start(c, 0);
   rfcpin_pump(c, n->sfd, 0);

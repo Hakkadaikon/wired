@@ -179,8 +179,8 @@ static usz srvrun_seal_boot_probe(srvrun_conn* c, u8* out, usz cap) {
   static const u8       ping = 0x01; /* RFC 9000 19.2 */
   wired_obuf            ob   = obuf_of(out, cap);
   wired_srvloop_send_in sin  = {
-      wired_span_of(c->l.cli_scid, c->l.cli_scid_len),
-      c->l.tx_pn++,
+      srvloop_tx_dcid(&c->l),
+      srvloop_take_pn(&c->l),
       -1,
       wired_span_of(&ping, 1),
       0,

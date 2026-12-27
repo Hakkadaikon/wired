@@ -159,7 +159,10 @@ typedef struct {
  * only a larger payload is held as the app's own view (srvrun.h's liveness
  * contract). stream_credit mirrors srvrun_resp.stream_credit (RFC
  * 9000 18.2/19.10), seeded from whichever peer TP matches the stream's
- * direction and raised by MAX_STREAM_DATA naming this stream. */
+ * direction and raised by MAX_STREAM_DATA naming this stream.
+ * Every ACK reads each slot's first lines. A slot size with a small multiple
+ * next to a multiple of 4096 (5 x 141720 = 173 x 4096 - 8) puts them all in a
+ * few L1 cache sets: count the misses again when the size changes. */
 typedef struct {
   int            in_use;
   u64            stream_id;
@@ -298,12 +301,11 @@ typedef struct {
   /** RFC 9002 6.1.1: highest pn ACKed anywhere on this connection's ONE
    * packet number space (monotone) -- every resp[]'s packet-loss threshold
    * check must compare against this, not a per-stream value. Packet numbers
-   * are shared across every resp[] slot (c->l.tx_pn), so with several
+   * are shared across every resp[] slot (tx_pn), so with several
    * responses in flight at once a stream's own next ACK can lag well behind
    * pns its siblings have already burned through; a per-stream
-   * largest_acked (sess.largest_acked, still used only to gate whether a
-   * stream has been ACKed at all) reads that lag as reordering and
-   * mass-requeues slices that were never actually lost. */
+   * largest_acked reads that lag as reordering and mass-requeues slices
+   * that were never actually lost. A packet key (pnkey.h). */
   u64 largest_acked;
   /** RFC 9000 18.2/19.9: this connection's send credit -- the peer's
    * initial_max_data (seeded once at handshake confirm, srvrun_boot_finish)
@@ -867,6 +869,11 @@ _Static_assert(
  * -- black-holing them (never logged in flight, so never loss-detected or
  * resent) and stalling every large transfer once the search completed. */
 #define SRVRUN_SLICE_PL (PMTU_MAX - PMTU_OVERHEAD + 25)
+/* SENDSESS_REQUEUE_CAP counts on it: the largest slice, resent at the smallest
+ * size, is split only once. */
+_Static_assert(
+    PMTU_MAX - PMTU_OVERHEAD <= 2 * SRVRUN_CHUNK,
+    "a resent slice splits into at most two");
 /* Payload room reserved ahead of a slice for a piggybacked multi-range ACK
  * -- same sizing rationale as respond.c's emit_ack_only pl[288] (room for
  * ACK_MAX_RANGES ranges, not just one pn). */

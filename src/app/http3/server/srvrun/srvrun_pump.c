@@ -25,7 +25,7 @@ void srvrun_apply_stream_credit_update(srvrun_conn* c) {
  * can only grow from new ACKs, new ACKs need new sends, and a probe stuck
  * behind a full cwnd is the one send that would produce that ACK. */
 int srvrun_has_requeued(const wired_sendsess* sess) {
-  return sess->requeue_n != 0;
+  return (sess->requeue_n | sess->lost_n) != 0;
 }
 
 /* RFC 9000 4.1: "SHOULD send a STREAM_DATA_BLOCKED or DATA_BLOCKED frame

@@ -54,8 +54,8 @@ static int srvrun_seal_continue(
     return 0;
   }
   sin = (wired_srvloop_send_in){
-      wired_span_of(c->l.cli_scid, c->l.cli_scid_len),
-      c->l.tx_pn++,
+      srvloop_tx_dcid(&c->l),
+      srvloop_take_pn(&c->l),
       -1,
       wired_span_of(pl, plb.len),
       0,

@@ -20,7 +20,7 @@ static int srvrun_rec_elicits(const sentmeta_pkt* p) {
 /* RFC 9002 A.8: 1 while some ack-eliciting 1-RTT packet in the record is
  * neither acknowledged nor declared lost. */
 int srvrun_rec_eliciting(const srvrun_conn* c) {
-  const sentmeta* m = &c->l.ackst.sent;
+  const sentmeta* m = &c->l.path[c->l.txp].sent;
   for (usz i = sentmeta_next(m, 0); i < SENTMETA_CAP;
        i     = sentmeta_next(m, i + 1)) {
     if (srvrun_rec_elicits(&m->pkts[i])) {
@@ -47,8 +47,9 @@ int srvrun_pto_armed(const srvrun_conn* c) {
  * The time is compared first: it is almost never up, and the armed test
  * walks the sent-packet record. */
 int srvrun_pto_fire_due(const srvrun_conn* c, u64 now_ms) {
-  return now_ms >= c->l.ackst.last_elicit_ms +
-                       srvrun_pto_deadline_ms(c, c->l.ackst.pto_count) &&
+  const srvloop_path* p = &c->l.path[c->l.txp];
+  return now_ms >=
+             p->last_elicit_ms + srvrun_pto_deadline_ms(c, p->pto_count) &&
          srvrun_pto_armed(c);
 }
 
@@ -65,7 +66,7 @@ static int srvrun_sess_new_data(
 static void srvrun_pto_sess(
     const srvrun_conn* c, wired_sendsess* sess, u64 credit, int in_use) {
   if (in_use && !srvrun_sess_new_data(c, sess, credit)) {
-    (void)wired_sendsess_pto_probe(sess);
+    (void)wired_sendsess_pto_probe(sess, c->l.txp);
   }
 }
 
@@ -86,7 +87,7 @@ static void srvrun_pto_ping(const srvrun_cfg* cfg, srvrun_conn* c) {
   u8         out[1500];
   wired_obuf ob  = obuf_of(out, sizeof out);
   usz        pln = srvrun_path_payload(pl, 0, 0, 0, 1);
-  wired_span d   = wired_span_of(c->l.cli_scid, c->l.cli_scid_len);
+  wired_span d   = srvloop_tx_dcid(&c->l);
   if (srvrun_seal_path_payload(c, d, pl, pln, 0, &ob)) {
     srvrun_send(cfg, c, wired_span_of(out, ob.len), "PTO PING sent\n");
   }
@@ -95,14 +96,15 @@ static void srvrun_pto_ping(const srvrun_cfg* cfg, srvrun_conn* c) {
 /* RFC 9002 A.9 PTO mode: up to two ack-eliciting packets past cwnd and
  * pacing (7.5) -- new data, else retransmitted data, else a PING. */
 static void srvrun_pto_probe(const srvrun_step_ctx* ctx, int slot) {
-  srvrun_conn* c     = &ctx->st->conns[slot];
-  c->l.ackst.probe_n = SRVRUN_PTO_PROBES;
+  srvrun_conn*  c = &ctx->st->conns[slot];
+  srvloop_path* p = &c->l.path[c->l.txp];
+  p->probe_n      = SRVRUN_PTO_PROBES;
   srvrun_pto_requeue_all(c);
   srvrun_pump_sess(ctx, slot);
-  if (c->l.ackst.probe_n == SRVRUN_PTO_PROBES) {
+  if (p->probe_n == SRVRUN_PTO_PROBES) {
     srvrun_pto_ping(ctx->cfg, c);
   }
-  c->l.ackst.probe_n = 0;
+  p->probe_n = 0;
 }
 
 void srvrun_pto_slot(const srvrun_step_ctx* ctx, int slot) {
@@ -113,13 +115,13 @@ void srvrun_pto_slot(const srvrun_step_ctx* ctx, int slot) {
   }
   /* The budget is connection-wide: a silent peer stopped acknowledging the
    * whole connection, not one stream. */
-  if (c->l.ackst.pto_count >= SRVRUN_PTO_MAX) {
+  if (c->l.path[c->l.txp].pto_count >= SRVRUN_PTO_MAX) {
     srvrun_log_close(
         "conn dropped: probe budget exhausted", wired_span_of(0, 0));
     srvrun_free_slot(ctx->cfg, ctx->st, slot);
     return;
   }
-  c->l.ackst.pto_count++;
+  c->l.path[c->l.txp].pto_count++;
   srvrun_pto_probe(ctx, slot);
 }
 

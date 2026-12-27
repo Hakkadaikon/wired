@@ -19,8 +19,9 @@ static void srvrun_spin_redraw(
 
 /* 1 if e is the peer ID the send path already uses. */
 static int srvrun_cid_is(const srvrun_conn* c, const peercid_entry* e) {
-  return e->len == c->l.cli_scid_len &&
-         ct_diffn(e->cid, c->l.cli_scid, e->len) == 0;
+  const srvloop_path* p = &c->l.path[c->l.rxp];
+  return e->len == p->cli_scid_len &&
+         ct_diffn(e->cid, p->cli_scid, e->len) == 0;
 }
 
 /* RFC 9000 17.4: the path changed, or the send path takes a new peer ID
@@ -43,8 +44,8 @@ static void srvrun_spin_redraw(
     return;
   }
   rng_bytes(&r, 1);
-  c->s.spin_off  = spin_disabled(r) | cfg->env->spin_off;
-  c->s.spin_rand = spin_random(r);
+  c->s.spin_off[c->l.rxp]  = spin_disabled(r) | cfg->env->spin_off;
+  c->s.spin_rand[c->l.rxp] = spin_random(r);
 }
 
 /* The send path becomes k; every later packet carries k's peer ID (RFC
@@ -54,8 +55,9 @@ void srvrun_path_move(
   pathsel_key          to   = *k;
   pathsel_key          from = srvrun_send_key(cfg, c);
   const peercid_entry* e;
-  c->peer  = to.peer;
-  c->tx_fd = to.fd;
+  srvloop_path*        p = &c->l.path[c->l.rxp];
+  c->peer                = to.peer;
+  c->tx_fd               = to.fd;
   srvrun_pmtu_path_reset(c, &from, &to, cfg->env->no_df);
   e = srvrun_path_cid(cfg, c, &to, 0);
   srvrun_spin_redraw(cfg, c, srvrun_spin_moved(&from, &to, c, e));
@@ -64,9 +66,9 @@ void srvrun_path_move(
     return;
   }
   /* RFC 9000 17.4: the spin value restarts at 0 with a new peer ID */
-  c->s.spin_rx &= srvrun_cid_is(c, e);
-  bytes_memcpy(c->l.cli_scid, e->cid, e->len);
-  c->l.cli_scid_len = e->len;
+  c->s.spin_rx[c->l.rxp] &= srvrun_cid_is(c, e);
+  bytes_memcpy(p->cli_scid, e->cid, e->len);
+  p->cli_scid_len = e->len;
 }
 
 /* One sealed path packet to k, outside the send path's GSO stage. */

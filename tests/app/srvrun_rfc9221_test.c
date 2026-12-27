@@ -45,19 +45,20 @@ static void test_srvrun_rfc9221_dg_only_packet_acked_within_delay(void) {
   c.wt_slots[0].state             = WIRED_WT_ESTABLISHED;
   c.wt_slots[0].connect_stream_id = 4;
   rfc9221_serve(&f, &c, 20, wired_span_of(ping, 1), 0);
-  ackpolicy_on_ack_sent(&c.l.app_ack_policy); /* start from nothing owed */
-  tx = c.l.tx_pn;
+  ackpolicy_on_ack_sent(
+      &c.l.path[0].app_ack_policy); /* start from nothing owed */
+  tx = c.l.path[0].tx_pn;
   rfc9221_serve(&f, &c, 21, wired_span_of(dg, dn), 0);
   CHECK(c.closing == 0 && c.l.datagram_violation == 0); /* accepted */
-  CHECK(c.l.app_ack_policy.pending == 1);
-  CHECK(c.l.tx_pn == tx); /* delayed: nothing sent yet */
+  CHECK(c.l.path[0].app_ack_policy.pending == 1);
+  CHECK(c.l.path[0].tx_pn == tx); /* delayed: nothing sent yet */
   c.l.now_ms = ctx.now_ms = WIRED_SRVLOOP_MAX_ACK_DELAY_MS - 1;
   srvrun_ack_tick_slot(&ctx, 0);
-  CHECK(c.l.tx_pn == tx);
+  CHECK(c.l.path[0].tx_pn == tx);
   c.l.now_ms = ctx.now_ms = WIRED_SRVLOOP_MAX_ACK_DELAY_MS;
   srvrun_ack_tick_slot(&ctx, 0);
-  CHECK(c.l.tx_pn == tx + 1);
-  CHECK(c.l.app_ack_policy.pending == 0);
+  CHECK(c.l.path[0].tx_pn == tx + 1);
+  CHECK(c.l.path[0].app_ack_policy.pending == 0);
 }
 
 /* RFC 9221 5.2 (9221-021): a DATAGRAM declared lost is not sent again.
@@ -76,7 +77,7 @@ static void test_srvrun_rfc9221_lost_dg_not_resent(void) {
   u64             d0, tx, r[1][2];
   srvrec_bare(&c, &f, &ob);
   c.l.now_ms = 0;
-  d0         = c.l.tx_pn;
+  d0         = c.l.path[0].tx_pn;
   for (int i = 0; i < 3; i++) {
     wired_obuf dob = obuf_of(dg, sizeof dg);
     CHECK(srvrun_send_datagram_now(&cfg, &c, wired_span_of(dg, 10), &dob));
@@ -87,15 +88,15 @@ static void test_srvrun_rfc9221_lost_dg_not_resent(void) {
   CHECK(r[0][0] == d0 + 3);
   srvrec_ack_n(&c, r, 1, 0, 1);
   for (u64 pn = d0; pn < d0 + 3; pn++) {
-    CHECK(sentmeta_find(&c.l.ackst.sent, pn) == SENTMETA_CAP);
+    CHECK(sentmeta_find(&c.l.path[0].sent, pn) == SENTMETA_CAP);
   }
   CHECK(srvrun_bytes_in_flight(&c) == 0);
-  tx = c.l.tx_pn;
+  tx = c.l.path[0].tx_pn;
   srvrun_test_reset_send_count();
   srvrec_pump(&c, 1);
   srvrun_loss_timer_slot(&ctx, 0);
   srvrec_pto_tick(&c, 1000000);
-  CHECK(c.l.tx_pn == tx);
+  CHECK(c.l.path[0].tx_pn == tx);
   CHECK(srvrun_test_send_count() == 0);
   CHECK(c.dg_pending == 0);
 }
@@ -119,9 +120,9 @@ static void test_srvrun_rfc9221_dg_ignores_max_data(void) {
   c.conn_credit = used; /* MAX_DATA reached */
   for (int i = 0; i < 3; i++) {
     wired_obuf dob = obuf_of(dg, sizeof dg);
-    u64        tx  = c.l.tx_pn;
+    u64        tx  = c.l.path[0].tx_pn;
     CHECK(srvrun_send_datagram_now(&cfg, &c, wired_span_of(dg, 100), &dob));
-    CHECK(c.l.tx_pn == tx + 1);
+    CHECK(c.l.path[0].tx_pn == tx + 1);
   }
   CHECK(c.conn_credit == used);
   CHECK(srvrun_conn_consumed_bytes(&c) == used);

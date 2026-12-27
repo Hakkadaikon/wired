@@ -6,7 +6,7 @@ static usz sendsess_requeue_min_off(const wired_sendsess* s, usz base);
 static int sendsess_pending(const wired_sendsess* s);
 
 /* Ring-storage reclaim floor and session completion: what stays live once
- * slices are acknowledged, lost or requeued. */
+ * slices are acknowledged, lost or requeued, and the bytes in flight. */
 
 /* off if it is live (a candidate the retransmit path may still read) and
  * lower than the running minimum, else the minimum unchanged. */
@@ -53,4 +53,14 @@ int wired_sendsess_done(wired_sendsess* s) {
   }
   s->active = 0;
   return 1;
+}
+
+usz wired_sendsess_inflight_slot(const wired_sendsess* s, int slot) {
+  return s->inflight_len[slot];
+}
+
+void sendsess_clear_inflight(wired_sendsess* s, usz i) {
+  s->log[i].inflight = 0;
+  s->inflight_n--;
+  sendsess_bytes_out(s, pnkey_slot(s->log[i].pn), s->log[i].sl.len);
 }

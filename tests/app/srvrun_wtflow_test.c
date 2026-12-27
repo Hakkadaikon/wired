@@ -929,9 +929,9 @@ static void test_srvrun_ack_rides_max_stream_data(void) {
   sr_sl_step(c, pl, sizeof pl);
   CHECK(c->closing == 0);
   CHECK(wired_srvloop_ack_peek(&c->l, ack, sizeof ack) > 0);
-  pn = c->l.tx_pn;
+  pn = c->l.path[0].tx_pn;
   srvrun_send_max_stream_data(&g_sl_cfg, c, 6, 1u << 20);
-  CHECK(c->l.tx_pn == pn + 1);
+  CHECK(c->l.path[0].tx_pn == pn + 1);
   CHECK(wired_srvloop_ack_peek(&c->l, ack, sizeof ack) == 0);
 }
 

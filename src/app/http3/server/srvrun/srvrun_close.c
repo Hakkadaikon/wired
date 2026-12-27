@@ -109,14 +109,7 @@ usz srvrun_app_close_payload(
  * failed. */
 int srvrun_seal_close_pl(srvrun_conn* c, wired_span pl, wired_obuf* out) {
   wired_srvloop_send_in sin = {
-      wired_span_of(c->l.cli_scid, c->l.cli_scid_len),
-      c->l.tx_pn++,
-      -1,
-      pl,
-      0,
-      0,
-      0,
-      0};
+      srvloop_tx_dcid(&c->l), srvloop_take_pn(&c->l), -1, pl, 0, 0, 0, 0};
   return srvloop_send_onertt_rec(&c->l, &c->s, &sin, out);
 }
 

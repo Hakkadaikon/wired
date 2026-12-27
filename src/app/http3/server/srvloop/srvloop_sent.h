@@ -4,10 +4,32 @@
 #include "app/http3/server/srvloop/send.h"
 #include "app/http3/server/srvloop/srvloop_wt.h"
 
-/** wired_srvloop_send_onertt, then record the sealed packet in l->ackst.sent
- * (RFC 9002 A.5 OnPacketSent) at l->now_ms: in flight when it is
- * ack-eliciting or carries PADDING (RFC 9002 2), sized by the whole sealed
- * packet. A full record leaves the packet unrecorded.
+/** @return the key of 1-RTT packet number pn on the current send slot. */
+static inline u64 srvloop_tx_key(const wired_srvloop* l, u64 pn) {
+  return pnkey_of(l->txp, pn);
+}
+
+/** @return the send path's next 1-RTT packet number, which is then used up. */
+static inline u64 srvloop_take_pn(wired_srvloop* l) {
+  return l->path[l->txp].tx_pn++;
+}
+
+/** @return the key of the next 1-RTT packet to be sent on slot. */
+static inline u64 srvloop_next_key(const wired_srvloop* l, int slot) {
+  return pnkey_of(slot, l->path[slot].tx_pn);
+}
+
+/** @return the client's connection ID the next 1-RTT packet carries (a view
+ * into l). */
+static inline wired_span srvloop_tx_dcid(const wired_srvloop* l) {
+  const srvloop_path* p = &l->path[l->txp];
+  return wired_span_of(p->cli_scid, p->cli_scid_len);
+}
+
+/** wired_srvloop_send_onertt, then record the sealed packet in the send
+ * path's record (srvloop_path.sent, RFC 9002 A.5 OnPacketSent) at l->now_ms: in
+ * flight when it is ack-eliciting or carries PADDING (RFC 9002 2), sized by the
+ * whole sealed packet. A full record leaves the packet unrecorded.
  * @return wired_srvloop_send_onertt's result. */
 int srvloop_send_onertt_rec(
     wired_srvloop*               l,
@@ -15,9 +37,9 @@ int srvloop_send_onertt_rec(
     const wired_srvloop_send_in* in,
     wired_obuf*                  out);
 
-/** RFC 9000 13.2.3: the peer acknowledged [lo, hi]; every remembered
- * ACK-carrying packet in it raises l->ackst.floor1 past that ACK's Largest
- * Acknowledged. */
+/** RFC 9000 13.2.3: the peer acknowledged the packets with keys [lo, hi];
+ * every remembered ACK-carrying packet in it raises floor1 of the path that
+ * ACK was for past the ACK's Largest Acknowledged. */
 void srvloop_ackd_on_acked(wired_srvloop* l, u64 lo, u64 hi);
 
 /** RFC 9000 19.3 / RFC 9002 A.7: the packet numbers below 32 that the ACK

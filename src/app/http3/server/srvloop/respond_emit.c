@@ -28,8 +28,8 @@ static int seal_confirm_onertt(
   pll = plb.len;
   pll += srvloop_app_ack_append(c->l, pl + pll, sizeof pl - pll);
   wired_srvloop_send_in sin = {
-      wired_span_of(c->l->cli_scid, c->l->cli_scid_len),
-      c->l->tx_pn++,
+      srvloop_tx_dcid(c->l),
+      srvloop_take_pn(c->l),
       -1,
       wired_span_of(pl, pll),
       0,
@@ -48,7 +48,7 @@ static int srvloop_send_hs_done(
   if (!srvloop_send_onertt_rec(c->l, c->s, sin, out)) {
     return 0;
   }
-  c->l->ackst.hs_done_pn1 = sin->pn + 1;
+  c->l->ackst.hs_done_pn1 = srvloop_tx_key(c->l, sin->pn) + 1;
   return 1;
 }
 
@@ -86,8 +86,8 @@ static int emit_response(const wired_srvloop_conn* c, wired_obuf* out) {
   rl = plb.len;
   rl += srvloop_app_ack_append(c->l, pl + rl, sizeof pl - rl);
   wired_srvloop_send_in sin = {
-      wired_span_of(c->l->cli_scid, c->l->cli_scid_len),
-      c->l->tx_pn++,
+      srvloop_tx_dcid(c->l),
+      srvloop_take_pn(c->l),
       -1,
       wired_span_of(pl, rl),
       0,
@@ -112,8 +112,8 @@ int srvloop_emit_ack_only(const wired_srvloop_conn* c, wired_obuf* out) {
     return 0;
   }
   wired_srvloop_send_in sin = {
-      wired_span_of(c->l->cli_scid, c->l->cli_scid_len),
-      c->l->tx_pn++,
+      srvloop_tx_dcid(c->l),
+      srvloop_take_pn(c->l),
       -1,
       wired_span_of(pl, pg + a),
       0,
@@ -172,8 +172,8 @@ int wired_srvloop_reconfirm(const wired_srvloop_conn* conn, wired_obuf* out) {
     return 0;
   }
   wired_srvloop_send_in sin = {
-      wired_span_of(l->cli_scid, l->cli_scid_len),
-      l->tx_pn++,
+      srvloop_tx_dcid(l),
+      srvloop_take_pn(l),
       -1,
       wired_span_of(l->confirm_frames, l->confirm_frames_len),
       0,

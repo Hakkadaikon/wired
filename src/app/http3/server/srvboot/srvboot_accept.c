@@ -107,7 +107,7 @@ static int srvboot_hrr(
     return 0;
   }
   in0 = (wired_srvloop_send_in){
-      wired_span_of(conn->l->cli_scid, conn->l->cli_scid_len),
+      srvloop_tx_dcid(conn->l),
       wired_srvboot_flight_pn(a), /* before hrr_off is armed below */
       (i64)a->largest_pn,
       wired_span_of(hrr, hob.len),

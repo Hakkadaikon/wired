@@ -50,6 +50,7 @@ void srvloop_wt_window_reset(wired_srvloop_wt_window* w);
 void srvloop_wt_streams_reset(wired_srvloop* l);
 void srvloop_wt_uni_streams_reset(wired_srvloop* l);
 void srvloop_pending_priority_reset(wired_srvloop* l);
+void srvloop_paths_init(wired_srvloop* l);
 void srvloop_init_pn(wired_srvloop* l);
 void srvloop_init_req(wired_srvloop* l);
 void srvloop_init_ecn(wired_srvloop* l);

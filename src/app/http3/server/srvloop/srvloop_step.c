@@ -70,15 +70,16 @@ void srvloop_step_dispatch(
  * loop's scope (srvboot's own layer). Split out of srvloop_step_one to keep its
  * own branch count at the CCN gate. */
 void srvloop_step_note_ack_owed(wired_srvloop* l, int eliciting, int level) {
+  srvloop_path* p = &l->path[l->rxp];
   if (level == LEVEL_ONERTT) {
     srvloop_note_ack_owed(
-        &l->ack_recv, PNS_APP, &l->app_ack_policy, eliciting, l->app_rx_pn,
+        &p->ack_recv, PNS_APP, &p->app_ack_policy, eliciting, p->app_rx_pn,
         l->now_ms - l->rx_wait_ms, srvloop_app_ack_urgent(l));
   }
   if (level == LEVEL_HANDSHAKE) {
     l->hs_rx_elicit += (u32)(eliciting != 0);
     srvloop_note_ack_owed(
-        &l->ack_recv, PNS_HANDSHAKE, &l->ackst.hs_ack_policy, eliciting,
+        &l->path[0].ack_recv, PNS_HANDSHAKE, &l->ackst.hs_ack_policy, eliciting,
         l->hs_rx_pn, l->now_ms, 0);
   }
 }
@@ -86,14 +87,16 @@ void srvloop_step_note_ack_owed(wired_srvloop* l, int eliciting, int level) {
 /* RFC 9000 13.2.1: the 1-RTT packet just numbered is below an ack-eliciting
  * packet already received (recorded before this one). */
 static int srvloop_app_reordered(const wired_srvloop* l) {
-  const recvpn* r = &l->ack_recv.r[PNS_APP];
-  return r->any && l->app_rx_pn < r->largest;
+  const srvloop_path* p = &l->path[l->rxp];
+  const recvpn*       r = &p->ack_recv.r[PNS_APP];
+  return r->any && p->app_rx_pn < r->largest;
 }
 
 /* RFC 9000 13.2.1: acknowledge the 1-RTT packet just numbered without delay
  * -- it arrived out of order or after a gap, or its datagram was ECN-CE. */
 int srvloop_app_ack_urgent(const wired_srvloop* l) {
-  return l->ackst.rx_gap || l->ackst.rx_ce || srvloop_app_reordered(l);
+  const srvloop_path* p = &l->path[l->rxp];
+  return p->rx_gap || p->rx_ce || srvloop_app_reordered(l);
 }
 
 /* RFC 9001 5 / 5.1: open one coalesced packet slice and walk its frames. A
@@ -104,11 +107,12 @@ int srvloop_app_ack_urgent(const wired_srvloop* l) {
  * (an ack-eliciting packet seen before, or one older than the receive
  * window, which is treated as received). */
 int srvloop_step_dup(const wired_srvloop* l, int level) {
+  const srvloop_path* p = &l->path[l->rxp];
   if (level == LEVEL_ONERTT) {
-    return recvpn_seen(&l->ack_recv.r[PNS_APP], l->app_rx_pn);
+    return recvpn_seen(&p->ack_recv.r[PNS_APP], p->app_rx_pn);
   }
   return level == LEVEL_HANDSHAKE &&
-         recvpn_seen(&l->ack_recv.r[PNS_HANDSHAKE], l->hs_rx_pn);
+         recvpn_seen(&l->path[0].ack_recv.r[PNS_HANDSHAKE], l->hs_rx_pn);
 }
 
 /* RFC 9000 12.3: each space's ACKs apply to that space's own numbers only.

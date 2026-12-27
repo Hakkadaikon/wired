@@ -244,18 +244,11 @@ usz srvrun_wt_busy_reset_payload(
  * their own 1-RTT packet. Returns 1 with out->len set, 0 on failure. */
 int srvrun_seal_ctl(srvrun_conn* c, const u8* pl, usz pln, wired_obuf* out) {
   wired_srvloop_send_in sin = {
-      wired_span_of(c->l.cli_scid, c->l.cli_scid_len),
-      0,
-      -1,
-      wired_span_of(pl, pln),
-      0,
-      0,
-      0,
-      0};
+      srvloop_tx_dcid(&c->l), 0, -1, wired_span_of(pl, pln), 0, 0, 0, 0};
   if (!pln) {
     return 0;
   }
-  sin.pn = c->l.tx_pn++;
+  sin.pn = srvloop_take_pn(&c->l);
   return srvloop_send_onertt_rec(&c->l, &c->s, &sin, out);
 }
 

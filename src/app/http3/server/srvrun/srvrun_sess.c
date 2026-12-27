@@ -20,12 +20,14 @@ usz srvrun_inflight_bytes_all(const srvrun_conn* c) {
   return total;
 }
 
-/* 1 when sess's send log has a free entry. The log gate applies to every
+/* 1 when sess's send log has a free entry, or the next take frees one
+ * (wired_sendsess_lost_next). The log gate applies to every
  * send regardless of cwnd: a slice taken and sent while the log is full can
  * be recorded in neither log nor requeue -- if that packet then drops, the
  * stream has a permanent hole the peer waits on forever. */
 int srvrun_sess_log_room(const wired_sendsess* sess) {
-  return wired_sendsess_inflight(sess) < WIRED_SENDSESS_LOG;
+  return wired_sendsess_inflight(sess) < WIRED_SENDSESS_LOG ||
+         wired_sendsess_lost_next(sess) >= 0;
 }
 
 /* 1 when the connection's congestion window (RFC 9002 7) has room for one
@@ -36,7 +38,7 @@ int srvrun_sess_log_room(const wired_sendsess* sess) {
  * plus the non-STREAM packets in flight (srvrun_bytes_in_flight). RFC 9002
  * 7.5: a PTO probe (probe_n) is not blocked by it. */
 int srvrun_cwnd_has_room(const srvrun_conn* c) {
-  return c->l.ackst.probe_n || srvrun_cwnd_fits(c);
+  return c->l.path[c->l.txp].probe_n || srvrun_cwnd_fits(c);
 }
 
 /* 1 when the window itself has room for one more packet (RFC 9002 7:
@@ -108,7 +110,7 @@ typedef struct {
 } srvrun_acct;
 
 static void srvrun_acct_sess(srvrun_acct* a, const wired_sendsess* sess) {
-  a->inflight += sess->inflight_len; /* wired_sendsess_inflight_bytes */
+  a->inflight += wired_sendsess_inflight_bytes(sess);
   a->consumed += srvrun_sess_consumed(sess);
 }
 
@@ -118,7 +120,7 @@ static void srvrun_acct_wtsends(const srvrun_conn* c, srvrun_acct* a) {
   for (u64 b = srvrun_wtsend_maybe(c); b; b &= b - 1) {
     usz i = bits_ctz64(b);
     if (c->wtsend[i].in_use) {
-      a->inflight += c->wtsend[i].sess.inflight_len;
+      a->inflight += wired_sendsess_inflight_bytes(&c->wtsend[i].sess);
       a->consumed += srvrun_wtsend_own_bytes(&c->wtsend[i]);
     }
   }

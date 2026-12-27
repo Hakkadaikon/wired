@@ -58,7 +58,7 @@ void srvrun_path_seed(const srvrun_cfg* cfg, srvrun_conn* c) {
   }
   c->path.last_valid = k;
   c->path.seeded     = 1;
-  peercid_init(&c->pcid, wired_span_of(c->l.cli_scid, c->l.cli_scid_len));
+  peercid_init(&c->pcid, srvloop_tx_dcid(&c->l));
   (void)peercid_bind(&c->pcid, &k);
   bytes_memcpy(c->rx_dcid, c->s.sdrv.iscid, c->s.sdrv.iscid_len);
 }

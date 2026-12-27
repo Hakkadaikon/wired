@@ -10,6 +10,7 @@
 #include "app/http3/server/srvloop/srvloop_closed.h"
 #include "app/http3/server/srvloop/srvloop_ctrl.h"
 #include "app/http3/server/srvloop/srvloop_h3peer.h"
+#include "app/http3/server/srvloop/srvloop_path.h"
 #include "app/http3/server/srvloop/srvloop_pending_priority.h"
 #include "app/http3/server/srvloop/srvloop_rxdgram.h"
 #include "app/http3/server/srvloop/srvloop_stray.h"
@@ -17,7 +18,6 @@
 #include "common/profile/moqt_room.h"
 #include "tls/ext/stp/server_tp.h"
 #include "tls/handshake/roles/server/server.h"
-#include "transport/conn/pnspace/pnspaces/recv_spaces.h"
 #include "transport/packet/frame/frame/connctl.h"
 #include "transport/packet/frame/frame/ncid.h"
 
@@ -478,8 +478,6 @@ typedef struct {
 // NOLINTNEXTLINE(clang-analyzer-optin.performance.Padding)
 typedef struct {
   wired_h3srv_state h3; /**< HTTP/3 server response-layer state */
-  u8 cli_scid[20];      /**< the client's source id; DCID the server writes */
-  u8 cli_scid_len;      /**< cli_scid length in octets */
   /** RFC 9000 5.1.1/19.15: one spare connection ID handed to the client in
    * a NEW_CONNECTION_ID frame at confirmation, so it CAN migrate -- a
    * client holding no unused CID must not initiate migration (RFC 9000 9).
@@ -495,29 +493,7 @@ typedef struct {
    * flight then stands down its NEW_CONNECTION_ID frame (the parameter
    * already delivered the CID; a frame would re-issue the same sequence). */
   u8  spare_cid_in_tp;
-  u64 tx_pn; /**< monotone packet number for sealed 1-RTT output */
-  /** RFC 9000 21.4: 1-RTT packet numbers skipped on purpose (stored as
-   * 1 + pn, 0 = free) -- an ACK covering one acknowledges a packet never
-   * sent, a PROTOCOL_VIOLATION (srvloop_validate.c). The skip fires in
-   * srvloop_sent.c after a recorded send; the oldest slot is overwritten. */
-  u64 pn_skipped1[WIRED_SRVLOOP_PN_SKIPS];
-  /** The pn_skipped1 slot the next skip overwrites. */
-  u8 pn_skip_next;
-  /** The tx_pn at or above which the next skip fires; 0 = not armed
-   * (re-armed from the RNG at the next recorded send, RFC 9000 21.4). */
-  u64 pn_skip_at;
-  u64 hs_tx_pn;  /**< monotone packet number for sealed Handshake output */
-  u64 app_rx_pn; /**< last received 1-RTT (application) packet number to ACK */
-  /** Largest 1-RTT packet number received, valid with app_rx_seen: the
-   * baseline for recovering a truncated pn (RFC 9000 A.3). */
-  u64 app_rx_hi;
-  int app_rx_seen; /**< 1 once a 1-RTT packet has been received (app_rx_pn
-                    * valid) */
-  /** RFC 9000 9.3: largest application packet number (0-RTT or 1-RTT) that
-   * carried a non-probing frame, valid with np_seen. */
-  u64 np_hi;
-  /** 1 once np_hi holds a received packet number. */
-  int np_seen;
+  u64 hs_tx_pn; /**< monotone packet number for sealed Handshake output */
   /** 1 iff this step processed a short-header 1-RTT packet that was
    * non-probing and numbered above every earlier non-probing one -- the
    * only packet allowed to move the caller's send path. */
@@ -542,14 +518,6 @@ typedef struct {
    * duplicate, not refused), indexed by LEVEL_*; a change across a step is
    * what "received and processed successfully" means to the caller. */
   u32 rx_admitted[3];
-  /** RFC 9000 12.3/13.2.1/13.2.2/19.3: every packet number space's received-pn
-   * window (pnspaces_recv, independent per space -- Initial is out of
-   * this loop's scope, srvboot's own layer) plus whether/when each space
-   * owes an ACK (ackpolicy, one instance per space since App and
-   * Handshake ack independently). Indexed by PNS_APP/PNS_HANDSHAKE
-   * (transport/conn/lifecycle/conn/pnspace.h). */
-  pnspaces_recv ack_recv;
-  ackpolicy     app_ack_policy; /**< App space's delayed-ACK timer */
   /** Monotonic ms this step is being driven at -- the time source
    * ackpolicy's delayed-ACK timer measures against. The caller (e.g.
    * srvrun.c) sets this once per step, sharing its own PTO/RTT time source
@@ -563,8 +531,15 @@ typedef struct {
   /** How long (ms) the datagram being stepped already waited for its keys
    * before this step; the App delayed-ACK timer starts that much before
    * now_ms (RFC 9000 13.2.5). 0 except during a held-datagram replay. */
-  u64           rx_wait_ms;
-  srvloop_ackst ackst; /**< loss-recovery and ACK state */
+  u64 rx_wait_ms;
+  /** Packet numbers, ACK and loss-recovery state per path (RFC 10069 1).
+   * Without multipath only slot 0 is used. */
+  srvloop_path path[WIRED_PATH_SLOTS];
+  /** The slot of the datagram being processed; set before the step. */
+  u8 rxp;
+  /** The slot the next 1-RTT packet leaves on. */
+  u8            txp;
+  srvloop_ackst ackst; /**< ACK and recovery state all paths share */
   int hs_done_sent;    /**< 1 once the confirmation (HANDSHAKE_DONE) has been
                         * emitted */
   int ticket_sent;     /**< 1 once the post-confirmation session ticket
@@ -679,27 +654,6 @@ typedef struct {
    * of every wired_srvloop_step. */
   usz reset_slotless_n;
   int resp_external; /**< 1: the caller answers requests, not the loop */
-  /** ACK ranges (RFC 9000 19.3) seen in payloads opened this step, reset at
-   * the start of every wired_srvloop_step; overflow past the cap is dropped.
-   * 32 matches ack_decode's own max range count (ack.h), so a single
-   * ACK frame's ranges are never truncated here before the caller (multiple
-   * per-stream send sessions, each keyed by pn) gets to consume them. */
-  u64 ack_lo[32]; /**< range lows, parallel with ack_hi */
-  u64 ack_hi[32]; /**< range highs, ack_hi[0] from the frame's largest */
-  usz ack_n;      /**< ranges recorded this step */
-  /** RFC 9000 19.3.2: the ECN counts of the type-0x03 ACK with the largest
-   * acknowledged packet number opened this step (13.4.2.1: a reordered
-   * older ACK must not overwrite them), reset with ack_n. ecn_ack_seen == 0
-   * with ack_n > 0 means this step's ACKs carried no ECN feedback -- the
-   * caller's ECN validation (RFC 9000 13.4.2) consumes both cases. These
-   * are the PEER's counts about packets WE sent; the ecn_ect0/ect1/ce
-   * members further down are the opposite direction (our own receive-side
-   * running totals reported back in our ACKs). */
-  u8  ecn_ack_seen;    /**< 1 once a type-0x03 ACK was opened this step */
-  u64 ecn_ack_largest; /**< largest acknowledged pn of the ACK latched */
-  u64 ecn_ack_ect0;    /**< its cumulative ECT(0) count */
-  u64 ecn_ack_ect1;    /**< its cumulative ECT(1) count */
-  u64 ecn_ack_ce;      /**< its cumulative ECN-CE count */
   /** RFC 9221 5: received QUIC DATAGRAM frame payloads queued for a future
    * consumer to drain (Phase 7b Slice 2), oldest first. Filled by
    * gather_rx_datagrams in dispatch.c alongside the request/WT-stream
@@ -835,19 +789,6 @@ typedef struct {
   u64 retire_rx[WIRED_SRVLOOP_NCID_RX];
   /** Entries used in retire_rx; reset at the start of every step. */
   usz retire_rx_n;
-  /** RFC 9000 13.4 / RFC 9002 19.3.2: this connection's cumulative count of
-   * received datagrams marked ECT(0)/ECT(1)/CE (RFC 3168), monotonically
-   * increasing across the connection's whole lifetime -- an ACK frame reports
-   * this running total, not one step's delta (see app_ack_encode_ranges in
-   * respond.c). Advanced by wired_srvloop_ecn_note with rx_ecn, once per
-   * successfully processed (opened, non-duplicate) application-space packet
-   * (RFC 9000 13.4.1 / 21.10). 0 for all three until any ECN-marked
-   * packet is processed. */
-  u64 ecn_ect0;
-  /** ECT(1) running total (same lifecycle as ecn_ect0's doc above). */
-  u64 ecn_ect1;
-  /** CE running total (same lifecycle as ecn_ect0's doc above). */
-  u64 ecn_ce;
   /** The ECN codepoint the UDP layer read off the datagram being stepped
    * (mmsg_buf.ecn in udp.h), set by the caller before each step; counted
    * only for the packets in it that are processed. 0 = Not-ECT. */
@@ -996,6 +937,12 @@ typedef struct {
    * a random grease pair, so a re-encode may differ in length. */
   usz ctrl_settings_len;
 } wired_srvloop;
+
+/** @return the slots that may hold a path: one until the multipath extension
+ * is in effect. */
+static inline int srvloop_path_n(const wired_srvloop* l) {
+  return l->mp_on ? WIRED_PATH_SLOTS : 1;
+}
 
 /** Register the app response-body builder; pass 0 to clear (body-less 200).
  * @param l the loop to register on

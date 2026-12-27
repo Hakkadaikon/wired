@@ -32,11 +32,12 @@ static int srvrun_loss_counts(
 
 void srvrun_feed_acks(
     const srvrun_step_ctx* ctx, const srvrun_cfg* cfg, srvrun_conn* c) {
-  u64 largest_before = c->largest_acked;
-  c->ackstep         = (srvrun_ackstep){0};
+  const srvloop_path* p              = &c->l.path[SRVLOOP_ACK_SLOT];
+  u64                 largest_before = c->largest_acked;
+  c->ackstep                         = (srvrun_ackstep){0};
   srvrun_reconfirm_on_acks(c);
-  for (usz i = 0; i < c->l.ack_n; i++) {
-    srvrun_feed_ack_range(c, c->l.ack_lo[i], c->l.ack_hi[i]);
+  for (usz i = 0; i < p->ack_n; i++) {
+    srvrun_feed_ack_range(c, p->ack_lo[i], p->ack_hi[i]);
   }
   srvrun_ackstep_scan(c, ctx->now_ms); /* before the record drops them */
   srvrun_rec_on_acks(c, ctx->now_ms);

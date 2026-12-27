@@ -1532,9 +1532,15 @@ static void test_srvloop_confirm_and_200_coalesce(void) {
   CHECK(np == 2);
   CHECK((out[offs[0]] & 0x80) != 0); /* slice 0: long-header Handshake ACK */
   /* RFC 9000 12.2: both coalesced packets name the same DCID */
-  CHECK(out[offs[0] + 5] == f.l.cli_scid_len);
-  CHECK(ct_diffn(out + offs[0] + 6, f.l.cli_scid, f.l.cli_scid_len) == 0);
-  CHECK(ct_diffn(out + offs[1] + 1, f.l.cli_scid, f.l.cli_scid_len) == 0);
+  CHECK(out[offs[0] + 5] == f.l.path[0].cli_scid_len);
+  CHECK(
+      ct_diffn(
+          out + offs[0] + 6, f.l.path[0].cli_scid, f.l.path[0].cli_scid_len) ==
+      0);
+  CHECK(
+      ct_diffn(
+          out + offs[1] + 1, f.l.path[0].cli_scid, f.l.path[0].cli_scid_len) ==
+      0);
   {
     const u8* pl;
     usz       pll;
@@ -3484,7 +3490,7 @@ static void test_srvloop_wt_uni_stream_data_overtakes_split_type(void) {
 
 /* 1 if 1-RTT packet pn was recorded for acknowledgement. */
 static int lp_stray_acked(const struct lp_fix* f, u64 pn) {
-  return recvpn_seen(&f->l.ack_recv.r[PNS_APP], pn);
+  return recvpn_seen(&f->l.path[0].ack_recv.r[PNS_APP], pn);
 }
 
 /* The stash never gives up a kept fragment: with more overtaken fragments
@@ -5456,8 +5462,8 @@ static void test_srvloop_ack_eliciting_records_pn_and_pending(void) {
   ob   = (wired_obuf){out, sizeof out, 0};
   wired_srvloop_step(
       &(wired_srvloop_conn){&f.l, &f.s}, wired_mspan_of(spkt, slen), &ob);
-  CHECK(recvpn_seen(&f.l.ack_recv.r[PNS_APP], 7) == 1);
-  CHECK(f.l.app_ack_policy.pending == 1);
+  CHECK(recvpn_seen(&f.l.path[0].ack_recv.r[PNS_APP], 7) == 1);
+  CHECK(f.l.path[0].app_ack_policy.pending == 1);
 }
 
 /* A non-ack-eliciting 1-RTT packet (ACK-only) does not record its pn
@@ -5477,8 +5483,8 @@ static void test_srvloop_ack_non_eliciting_not_recorded(void) {
   ob   = (wired_obuf){out, sizeof out, 0};
   wired_srvloop_step(
       &(wired_srvloop_conn){&f.l, &f.s}, wired_mspan_of(spkt, slen), &ob);
-  CHECK(recvpn_seen(&f.l.ack_recv.r[PNS_APP], 7) == 0);
-  CHECK(f.l.app_ack_policy.pending == 0);
+  CHECK(recvpn_seen(&f.l.path[0].ack_recv.r[PNS_APP], 7) == 0);
+  CHECK(f.l.path[0].app_ack_policy.pending == 0);
 }
 
 /* With nothing ever received on the App pn space, no ACK is owed
@@ -5490,11 +5496,11 @@ static void test_srvloop_ack_no_eliciting_no_ack(void) {
   u8            out[1024];
   wired_obuf    ob = (wired_obuf){out, sizeof out, 0};
   lp_confirm(&f, &ob);
-  CHECK(f.l.app_ack_policy.pending == 0);
+  CHECK(f.l.path[0].app_ack_policy.pending == 0);
   CHECK(
       ackpolicy_should_ack(
-          &f.l.app_ack_policy, f.l.now_ms, WIRED_SRVLOOP_MAX_ACK_DELAY_MS) ==
-      0);
+          &f.l.path[0].app_ack_policy, f.l.now_ms,
+          WIRED_SRVLOOP_MAX_ACK_DELAY_MS) == 0);
 }
 
 /* A single lost packet between two received ones (pn 7 then pn 9,
@@ -5577,15 +5583,15 @@ static void test_srvloop_ack_duplicate_pn_not_double_counted(void) {
   ob   = (wired_obuf){out, sizeof out, 0};
   wired_srvloop_step(
       &(wired_srvloop_conn){&f.l, &f.s}, wired_mspan_of(spkt, slen), &ob);
-  CHECK(f.l.app_ack_policy.pending == 1);
+  CHECK(f.l.path[0].app_ack_policy.pending == 1);
   /* srvloop_app_ack_append's piggyback already cleared pending on this same
    * step's reply, so re-arm it deterministically before re-sending pn 7. */
-  ackpolicy_on_ack_sent(&f.l.app_ack_policy);
+  ackpolicy_on_ack_sent(&f.l.path[0].app_ack_policy);
   slen = client_seal_onertt_pn(&f, 7, ping, 1, spkt, sizeof spkt);
   ob   = (wired_obuf){out, sizeof out, 0};
   wired_srvloop_step(
       &(wired_srvloop_conn){&f.l, &f.s}, wired_mspan_of(spkt, slen), &ob);
-  CHECK(recvpn_seen(&f.l.ack_recv.r[PNS_APP], 7) == 1);
+  CHECK(recvpn_seen(&f.l.path[0].ack_recv.r[PNS_APP], 7) == 1);
 }
 
 /* A pn older than the RECVPN_WINDOW (64 packets behind the
@@ -5603,12 +5609,12 @@ static void test_srvloop_ack_stale_pn_outside_window_ignored(void) {
   ob = (wired_obuf){out, sizeof out, 0};
   wired_srvloop_step(
       &(wired_srvloop_conn){&f.l, &f.s}, wired_mspan_of(spkt, slen), &ob);
-  ackpolicy_on_ack_sent(&f.l.app_ack_policy);
+  ackpolicy_on_ack_sent(&f.l.path[0].app_ack_policy);
   slen = client_seal_onertt_pn(&f, 1, ping, 1, spkt, sizeof spkt);
   ob   = (wired_obuf){out, sizeof out, 0};
   wired_srvloop_step(
       &(wired_srvloop_conn){&f.l, &f.s}, wired_mspan_of(spkt, slen), &ob);
-  CHECK(recvpn_seen(&f.l.ack_recv.r[PNS_APP], 1) == 0);
+  CHECK(recvpn_seen(&f.l.path[0].ack_recv.r[PNS_APP], 1) == 0);
 }
 
 /* The receive window boundary (a pn exactly RECVPN_WINDOW behind
@@ -5625,13 +5631,13 @@ static void test_srvloop_ack_recvpn_window_boundary(void) {
   ob   = (wired_obuf){out, sizeof out, 0};
   wired_srvloop_step(
       &(wired_srvloop_conn){&f.l, &f.s}, wired_mspan_of(spkt, slen), &ob);
-  ackpolicy_on_ack_sent(&f.l.app_ack_policy);
+  ackpolicy_on_ack_sent(&f.l.path[0].app_ack_policy);
   slen =
       client_seal_onertt_pn(&f, 1 + RECVPN_WINDOW, ping, 1, spkt, sizeof spkt);
   ob = (wired_obuf){out, sizeof out, 0};
   wired_srvloop_step(
       &(wired_srvloop_conn){&f.l, &f.s}, wired_mspan_of(spkt, slen), &ob);
-  CHECK(recvpn_seen(&f.l.ack_recv.r[PNS_APP], 1) == 1);
+  CHECK(recvpn_seen(&f.l.path[0].ack_recv.r[PNS_APP], 1) == 1);
 }
 
 /* A large forward jump in pn (heavy loss, then one packet arriving far
@@ -5743,13 +5749,13 @@ static void test_srvloop_ack_pn_spaces_independent(void) {
   usz           slen;
   ob = (wired_obuf){out, sizeof out, 0};
   lp_confirm(&f, &ob);
-  CHECK(recvpn_seen(&f.l.ack_recv.r[PNS_HANDSHAKE], f.l.hs_rx_pn) == 1);
+  CHECK(recvpn_seen(&f.l.path[0].ack_recv.r[PNS_HANDSHAKE], f.l.hs_rx_pn) == 1);
   slen = client_seal_onertt_pn(&f, 7, ping, 1, spkt, sizeof spkt);
   ob   = (wired_obuf){out, sizeof out, 0};
   wired_srvloop_step(
       &(wired_srvloop_conn){&f.l, &f.s}, wired_mspan_of(spkt, slen), &ob);
-  CHECK(recvpn_seen(&f.l.ack_recv.r[PNS_APP], 7) == 1);
-  CHECK(recvpn_seen(&f.l.ack_recv.r[PNS_HANDSHAKE], 7) == 0);
+  CHECK(recvpn_seen(&f.l.path[0].ack_recv.r[PNS_APP], 7) == 1);
+  CHECK(recvpn_seen(&f.l.path[0].ack_recv.r[PNS_HANDSHAKE], 7) == 0);
 }
 
 /* With nothing pending on the App pn space and no request decoded,
@@ -5764,11 +5770,11 @@ static void test_srvloop_ack_nothing_pending_no_ack_frame_emitted(void) {
   u8            out[1024];
   wired_obuf    ob = (wired_obuf){out, sizeof out, 0};
   lp_confirm(&f, &ob);
-  CHECK(f.l.app_ack_policy.pending == 0);
+  CHECK(f.l.path[0].app_ack_policy.pending == 0);
   CHECK(
       ackpolicy_should_ack(
-          &f.l.app_ack_policy, f.l.now_ms, WIRED_SRVLOOP_MAX_ACK_DELAY_MS) ==
-      0);
+          &f.l.path[0].app_ack_policy, f.l.now_ms,
+          WIRED_SRVLOOP_MAX_ACK_DELAY_MS) == 0);
   {
     u8  buf[288];
     usz n = app_ack_encode_ranges(&f.l, buf, sizeof buf);
@@ -5806,7 +5812,7 @@ static void test_srvloop_ack_delay_field_encodes_actual_delay(void) {
   {
     u8  buf[288];
     usz n  = app_ack_encode_ranges(&f.l, buf, sizeof buf);
-    u64 us = (f.l.now_ms - f.l.app_ack_policy.since_tick) * 1000;
+    u64 us = (f.l.now_ms - f.l.path[0].app_ack_policy.since_tick) * 1000;
     CHECK(ack_decode(buf, n, &a) > 0);
     CHECK(a.ack_delay == ack_delay_encode(us, ACK_DELAY_EXPONENT_DEFAULT));
     CHECK(us > WIRED_SRVLOOP_MAX_ACK_DELAY_MS * 1000);
@@ -5854,16 +5860,20 @@ static void test_srvloop_ecn_counts_accumulate_on_receive(void) {
   u8            out[1024];
   ob = (wired_obuf){out, sizeof out, 0};
   lp_confirm(&f, &ob);
-  CHECK(f.l.ecn_ect0 == 0 && f.l.ecn_ect1 == 0 && f.l.ecn_ce == 0);
+  CHECK(
+      f.l.path[0].ecn_ect0 == 0 && f.l.path[0].ecn_ect1 == 0 &&
+      f.l.path[0].ecn_ce == 0);
   wired_srvloop_ecn_note(&f.l, 0); /* Not-ECT: no-op */
-  CHECK(f.l.ecn_ect0 == 0 && f.l.ecn_ect1 == 0 && f.l.ecn_ce == 0);
+  CHECK(
+      f.l.path[0].ecn_ect0 == 0 && f.l.path[0].ecn_ect1 == 0 &&
+      f.l.path[0].ecn_ce == 0);
   wired_srvloop_ecn_note(&f.l, 2); /* ECT(0) */
   wired_srvloop_ecn_note(&f.l, 2); /* ECT(0) again: accumulates to 2 */
   wired_srvloop_ecn_note(&f.l, 1); /* ECT(1) */
   wired_srvloop_ecn_note(&f.l, 3); /* CE */
-  CHECK(f.l.ecn_ect0 == 2);
-  CHECK(f.l.ecn_ect1 == 1);
-  CHECK(f.l.ecn_ce == 1);
+  CHECK(f.l.path[0].ecn_ect0 == 2);
+  CHECK(f.l.path[0].ecn_ect1 == 1);
+  CHECK(f.l.path[0].ecn_ce == 1);
 }
 
 /* Once the cumulative ECN counters are nonzero, the 1-RTT ACK this
@@ -5919,12 +5929,13 @@ static void test_srvloop_ack_delay_window_boundary(void) {
       &(wired_srvloop_conn){&f.l, &f.s}, wired_mspan_of(spkt, slen), &ob);
   CHECK(
       ackpolicy_should_ack(
-          &f.l.app_ack_policy, f.l.app_ack_policy.since_tick,
+          &f.l.path[0].app_ack_policy, f.l.path[0].app_ack_policy.since_tick,
           WIRED_SRVLOOP_MAX_ACK_DELAY_MS) == 0); /* not yet due */
   CHECK(
       ackpolicy_should_ack(
-          &f.l.app_ack_policy,
-          f.l.app_ack_policy.since_tick + WIRED_SRVLOOP_MAX_ACK_DELAY_MS,
+          &f.l.path[0].app_ack_policy,
+          f.l.path[0].app_ack_policy.since_tick +
+              WIRED_SRVLOOP_MAX_ACK_DELAY_MS,
           WIRED_SRVLOOP_MAX_ACK_DELAY_MS) == 1); /* exactly due */
 }
 
@@ -5967,7 +5978,7 @@ static void test_srvloop_ack_sent_clears_pending_state(void) {
    * second step's ping is the one under test. */
   wired_srvloop_step(
       &(wired_srvloop_conn){&f.l, &f.s}, wired_mspan_of(spkt, slen), &ob);
-  CHECK(f.l.app_ack_policy.pending == 1);
+  CHECK(f.l.path[0].app_ack_policy.pending == 1);
   /* GET decoded or not, confirm_pending is already false (post-confirm), so
    * produce_confirmed's srvloop_emit_ack_only/emit_response always piggybacks
    * via srvloop_app_ack_append (unconditional) -- proven directly here without
@@ -5977,7 +5988,7 @@ static void test_srvloop_ack_sent_clears_pending_state(void) {
     usz n = srvloop_app_ack_append(&f.l, buf, sizeof buf);
     CHECK(n > 0);
   }
-  CHECK(f.l.app_ack_policy.pending == 0);
+  CHECK(f.l.path[0].app_ack_policy.pending == 0);
 }
 
 /* RFC 9002 7.7: "packets containing only ACK frames SHOULD therefore not be
@@ -5997,8 +6008,8 @@ static void test_srvloop_produce_ack_only_ignores_pacing(void) {
   ob   = (wired_obuf){out, sizeof out, 0};
   wired_srvloop_step(
       &(wired_srvloop_conn){&f.l, &f.s}, wired_mspan_of(spkt, slen), &ob);
-  CHECK(f.l.app_ack_policy.pending == 1);       /* the ping owes an ACK */
-  f.l.now_ms += WIRED_SRVLOOP_MAX_ACK_DELAY_MS; /* delay window elapses */
+  CHECK(f.l.path[0].app_ack_policy.pending == 1); /* the ping owes an ACK */
+  f.l.now_ms += WIRED_SRVLOOP_MAX_ACK_DELAY_MS;   /* delay window elapses */
   {
     wired_obuf ob2 = {out, sizeof out, 0};
     int r = wired_srvloop_produce(&(wired_srvloop_conn){&f.l, &f.s}, 0, &ob2);
@@ -6039,10 +6050,10 @@ static void test_srvloop_ack_only_pings_after_run(void) {
     wired_srvloop_step(
         &(wired_srvloop_conn){&f.l, &f.s}, wired_mspan_of(spkt, slen), &ob);
     f.l.now_ms += WIRED_SRVLOOP_MAX_ACK_DELAY_MS;
-    f.l.ackst.nonelicit_n = n;
-    ob                    = (wired_obuf){out, sizeof out, 0};
+    f.l.path[0].nonelicit_n = n;
+    ob                      = (wired_obuf){out, sizeof out, 0};
     CHECK(wired_srvloop_produce(&(wired_srvloop_conn){&f.l, &f.s}, 0, &ob));
-    CHECK((f.l.ackst.nonelicit_n == 0) == (n == WIRED_SRVLOOP_ELICIT_EVERY));
+    CHECK((f.l.path[0].nonelicit_n == 0) == (n == WIRED_SRVLOOP_ELICIT_EVERY));
     ack_only_check_lead(&f, out, ob.len, n == WIRED_SRVLOOP_ELICIT_EVERY);
   }
 }
@@ -6375,7 +6386,9 @@ static void test_srvloop_peer_close_sets_flag(void) {
   wired_srvloop_step(
       &(wired_srvloop_conn){&f.l, &f.s}, wired_mspan_of(spkt, slen), &ob);
   CHECK(f.l.peer_closed == 1);
-  CHECK(wired_srvloop_init(&f.l, f.l.cli_scid, f.l.cli_scid_len) == 1);
+  CHECK(
+      wired_srvloop_init(
+          &f.l, f.l.path[0].cli_scid, f.l.path[0].cli_scid_len) == 1);
   CHECK(f.l.peer_closed == 0); /* re-arm clears the mark */
 }
 
@@ -6397,10 +6410,11 @@ static void test_srvloop_collects_ack_ranges(void) {
     ob         = (wired_obuf){out, sizeof out, 0};
     wired_srvloop_step(
         &(wired_srvloop_conn){&f.l, &f.s}, wired_mspan_of(spkt, slen), &ob);
-    CHECK(f.l.ack_n == 0);
+    CHECK(f.l.path[0].ack_n == 0);
   }
-  f.l.tx_pn   = u64_max(f.l.tx_pn, 10); /* pns 4..9 went out (RFC 9000 13.1) */
-  af.n_ranges = 2;
+  f.l.path[0].tx_pn =
+      u64_max(f.l.path[0].tx_pn, 10); /* pns 4..9 went out (RFC 9000 13.1) */
+  af.n_ranges     = 2;
   af.ranges[0].hi = 9;
   af.ranges[0].lo = 7;
   af.ranges[1].hi = 4;
@@ -6411,9 +6425,9 @@ static void test_srvloop_collects_ack_ranges(void) {
   ob   = (wired_obuf){out, sizeof out, 0};
   wired_srvloop_step(
       &(wired_srvloop_conn){&f.l, &f.s}, wired_mspan_of(spkt, slen), &ob);
-  CHECK(f.l.ack_n == 2);
-  CHECK(f.l.ack_hi[0] == 9 && f.l.ack_lo[0] == 7);
-  CHECK(f.l.ack_hi[1] == 4 && f.l.ack_lo[1] == 4);
+  CHECK(f.l.path[0].ack_n == 2);
+  CHECK(f.l.path[0].ack_hi[0] == 9 && f.l.path[0].ack_lo[0] == 7);
+  CHECK(f.l.path[0].ack_hi[1] == 4 && f.l.path[0].ack_lo[1] == 4);
 }
 
 /* RESPONSE TAKEOVER: with resp_external set, a decoded GET produces no 200
@@ -6452,8 +6466,11 @@ static void test_srvloop_external_resp_suppresses_200(void) {
     CHECK(h3conn_recv_response(wired_span_of(pl, pll), &resp_out) == 0);
   }
   /* re-arm clears takeover state */
-  CHECK(wired_srvloop_init(&f.l, f.l.cli_scid, f.l.cli_scid_len) == 1);
-  CHECK(f.l.resp_external == 0 && f.l.got_request == 0 && f.l.ack_n == 0);
+  CHECK(
+      wired_srvloop_init(
+          &f.l, f.l.path[0].cli_scid, f.l.path[0].cli_scid_len) == 1);
+  CHECK(
+      f.l.resp_external == 0 && f.l.got_request == 0 && f.l.path[0].ack_n == 0);
 }
 
 /* RFC 9001 6: seal a 1-RTT packet as the client would, either under the
@@ -6681,7 +6698,7 @@ static usz lp_seal_ping(struct lp_fix* f, u64 pn, u8* pkt, usz cap) {
   static const u8       ping[1] = {0x01};
   wired_obuf            ob      = obuf_of(pkt, cap);
   wired_srvloop_send_in sin     = {
-      wired_span_of(f->l.cli_scid, f->l.cli_scid_len),
+      wired_span_of(f->l.path[0].cli_scid, f->l.path[0].cli_scid_len),
       pn,
       -1,
       wired_span_of(ping, 1),
@@ -6710,8 +6727,8 @@ static void test_srvloop_send_pads_short_packet(void) {
   CHECK(n >= 22u + f.s.sdrv.iscid_len);
   CHECK(client_open_onertt(&f, pkt, n, &pl, &pll) == 1);
   CHECK(pll > 0 && pl[pll - 1] == 0x01); /* PADDING first, PING kept */
-  f.l.cli_scid_len = 0;
-  n                = lp_seal_ping(&f, 21, pkt, sizeof pkt);
+  f.l.path[0].cli_scid_len = 0;
+  n                        = lp_seal_ping(&f, 21, pkt, sizeof pkt);
   CHECK(n >= 22u + f.s.sdrv.iscid_len);
 }
 
@@ -6758,8 +6775,8 @@ static void test_srvloop_accepts_cleared_quic_bit(void) {
   n = lp_client_onertt_bits(&f, 30, 0, 1, pkt, sizeof pkt);
   CHECK((pkt[0] & 0x40) == 0);
   lp_step(&f, pkt, n);
-  CHECK(f.l.app_rx_seen == 1);
-  CHECK(f.l.app_rx_pn == 30);
+  CHECK(f.l.path[0].app_rx_seen == 1);
+  CHECK(f.l.path[0].app_rx_pn == 30);
 }
 
 /* RFC 9000 17.4: the server reflects the spin bit of the highest-numbered
@@ -6772,26 +6789,26 @@ static void test_srvloop_spin_reflects_highest_pn(void) {
   wired_obuf    ob = {out, sizeof out, 0};
   usz           n;
   lp_confirm(&f, &ob);
-  f.s.spin_off = 0;
-  n            = lp_client_onertt_bits(&f, 40, 1, 0, pkt, sizeof pkt);
+  f.s.spin_off[0] = 0;
+  n               = lp_client_onertt_bits(&f, 40, 1, 0, pkt, sizeof pkt);
   lp_step(&f, pkt, n);
   n = lp_client_onertt_bits(&f, 39, 0, 0, pkt, sizeof pkt);
   lp_step(&f, pkt, n);
-  CHECK(f.s.spin_rx == 1);
+  CHECK(f.s.spin_rx[0] == 1);
   n = lp_seal_ping(&f, 50, pkt, sizeof pkt);
   CHECK(n > 0 && spin_get(pkt[0]) == 1);
   n = lp_client_onertt_bits(&f, 41, 0, 0, pkt, sizeof pkt);
   lp_step(&f, pkt, n);
   n = lp_seal_ping(&f, 51, pkt, sizeof pkt);
   CHECK(n > 0 && spin_get(pkt[0]) == 0);
-  f.s.spin_rx   = 1;
-  f.s.spin_off  = 1;
-  f.s.spin_rand = 0;
-  n             = lp_seal_ping(&f, 52, pkt, sizeof pkt);
+  f.s.spin_rx[0]   = 1;
+  f.s.spin_off[0]  = 1;
+  f.s.spin_rand[0] = 0;
+  n                = lp_seal_ping(&f, 52, pkt, sizeof pkt);
   CHECK(n > 0 && spin_get(pkt[0]) == 0); /* the peer's 1 is ignored */
-  f.s.spin_rx   = 0;
-  f.s.spin_rand = 1;
-  n             = lp_seal_ping(&f, 53, pkt, sizeof pkt);
+  f.s.spin_rx[0]   = 0;
+  f.s.spin_rand[0] = 1;
+  n                = lp_seal_ping(&f, 53, pkt, sizeof pkt);
   CHECK(n > 0 && spin_get(pkt[0]) == 1); /* the per-CID random value */
 }
 
@@ -7402,8 +7419,8 @@ static void test_srvloop_step_zerortt_records_real_pn(void) {
   }
   wired_srvloop_step(
       &(wired_srvloop_conn){&f.l, &f.s}, wired_mspan_of(pkt, slen), &ob);
-  CHECK(f.l.app_rx_seen == 1);
-  CHECK(f.l.app_rx_pn == 3);
+  CHECK(f.l.path[0].app_rx_seen == 1);
+  CHECK(f.l.path[0].app_rx_pn == 3);
 }
 
 /* The fixture after a compatible switch: the client's first flight was v1
@@ -7709,7 +7726,7 @@ static void test_srvloop_pn_baseline_is_largest(void) {
   srvloop_zrtt_fix(&f);
   srvloop_zrtt_send(&f, 0xd3, 300);
   srvloop_zrtt_send(&f, 0xd3, 100);
-  CHECK(f.l.app_rx_pn == 100); /* the number to ACK is still the last */
+  CHECK(f.l.path[0].app_rx_pn == 100); /* the number to ACK is still the last */
   CHECK(srvloop_app_largest_pn(&f.l) == 300);
   CHECK(pnum_decode((const u8*)"\x90", 1, srvloop_app_largest_pn(&f.l)) == 400);
 }
@@ -7720,11 +7737,11 @@ static void test_srvloop_duplicate_packet_dropped(void) {
   struct lp_fix f;
   srvloop_zrtt_fix(&f);
   srvloop_zrtt_send(&f, 0xd3, 7);
-  u64 pending = f.l.app_ack_policy.pending;
+  u64 pending = f.l.path[0].app_ack_policy.pending;
   srvloop_zrtt_send(&f, 0xd3, 7);
-  CHECK(f.l.app_ack_policy.pending == pending);
+  CHECK(f.l.path[0].app_ack_policy.pending == pending);
   srvloop_zrtt_send(&f, 0xd3, 8);
-  CHECK(f.l.app_ack_policy.pending == pending + 1);
+  CHECK(f.l.path[0].app_ack_policy.pending == pending + 1);
 }
 
 /* RFC 9000 3.2/12.2: a request reset mid-receive in one packet can still
@@ -7855,27 +7872,27 @@ static void test_srvloop_stream_limit_clamps_to_table(void) {
 static void test_srvloop_note_ecn_keeps_largest_ack(void) {
   static wired_srvloop l;
   ack_frame            newer = {0}, older = {0}, newest = {0};
-  l.ecn_ack_seen   = 0;
-  newer.n_ranges   = 1;
-  newer.ranges[0]  = (ack_range){10, 0};
-  newer.has_ecn    = 1;
-  newer.ect0       = 10;
-  newer.ce         = 1;
-  older.n_ranges   = 1;
-  older.ranges[0]  = (ack_range){5, 0};
-  older.has_ecn    = 1;
-  older.ect0       = 5;
-  newest.n_ranges  = 1;
-  newest.ranges[0] = (ack_range){12, 0};
-  newest.has_ecn   = 1;
-  newest.ect0      = 11;
-  newest.ce        = 2;
-  srvloop_note_ecn(&l, &newer);
-  srvloop_note_ecn(&l, &older);
-  CHECK(l.ecn_ack_seen == 1);
-  CHECK(l.ecn_ack_ect0 == 10 && l.ecn_ack_ce == 1);
-  srvloop_note_ecn(&l, &newest);
-  CHECK(l.ecn_ack_ect0 == 11 && l.ecn_ack_ce == 2);
+  l.path[0].ecn_ack_seen = 0;
+  newer.n_ranges         = 1;
+  newer.ranges[0]        = (ack_range){10, 0};
+  newer.has_ecn          = 1;
+  newer.ect0             = 10;
+  newer.ce               = 1;
+  older.n_ranges         = 1;
+  older.ranges[0]        = (ack_range){5, 0};
+  older.has_ecn          = 1;
+  older.ect0             = 5;
+  newest.n_ranges        = 1;
+  newest.ranges[0]       = (ack_range){12, 0};
+  newest.has_ecn         = 1;
+  newest.ect0            = 11;
+  newest.ce              = 2;
+  srvloop_note_ecn(&l.path[0], &newer);
+  srvloop_note_ecn(&l.path[0], &older);
+  CHECK(l.path[0].ecn_ack_seen == 1);
+  CHECK(l.path[0].ecn_ack_ect0 == 10 && l.path[0].ecn_ack_ce == 1);
+  srvloop_note_ecn(&l.path[0], &newest);
+  CHECK(l.path[0].ecn_ack_ect0 == 11 && l.path[0].ecn_ack_ce == 2);
 }
 
 /* RFC 9000 19.4/19.5 (V-0438, CVE-2023-44487-class rapid reset): every
@@ -8076,11 +8093,11 @@ static void test_srvloop_np_new_only_above_largest(void) {
   wired_obuf    ob = {out, sizeof out, 0};
   lp_confirm(&f, &ob);
   srvloop_np_step(&f, 5, g_np_ping, 1);
-  CHECK(f.l.step_np_new == 1 && f.l.np_hi == 5);
+  CHECK(f.l.step_np_new == 1 && f.l.path[0].np_hi == 5);
   srvloop_np_step(&f, 3, g_np_ping, 1);
-  CHECK(f.l.step_np_new == 0 && f.l.np_hi == 5);
+  CHECK(f.l.step_np_new == 0 && f.l.path[0].np_hi == 5);
   srvloop_np_step(&f, 6, g_np_ping, 1);
-  CHECK(f.l.step_np_new == 1 && f.l.np_hi == 6);
+  CHECK(f.l.step_np_new == 1 && f.l.path[0].np_hi == 6);
 }
 
 /* RFC 9000 9.1/9.3: a higher-numbered probing packet neither flags nor
@@ -8092,9 +8109,9 @@ static void test_srvloop_np_probe_does_not_raise(void) {
   lp_confirm(&f, &ob);
   srvloop_np_step(&f, 5, g_np_ping, 1);
   srvloop_np_step(&f, 9, g_np_challenge, sizeof g_np_challenge);
-  CHECK(f.l.step_np_new == 0 && f.l.np_hi == 5);
+  CHECK(f.l.step_np_new == 0 && f.l.path[0].np_hi == 5);
   srvloop_np_step(&f, 7, g_np_ack, sizeof g_np_ack);
-  CHECK(f.l.step_np_new == 1 && f.l.np_hi == 7);
+  CHECK(f.l.step_np_new == 1 && f.l.path[0].np_hi == 7);
 }
 
 /* RFC 9000 12.3: a repeated number is never flagged -- an ACK-only packet
@@ -8110,7 +8127,7 @@ static void test_srvloop_np_repeat_not_flagged(void) {
   srvloop_np_step(&f, 6, g_np_ack, sizeof g_np_ack);
   CHECK(f.l.step_np_new == 1);
   srvloop_np_step(&f, 6, g_np_ack, sizeof g_np_ack);
-  CHECK(f.l.step_np_new == 0 && f.l.np_hi == 6);
+  CHECK(f.l.step_np_new == 0 && f.l.path[0].np_hi == 6);
 }
 
 /* A 0-RTT packet never flags (it cannot drive a path change), but its
@@ -8119,9 +8136,9 @@ static void test_srvloop_np_zerortt_raises_without_flag(void) {
   struct lp_fix f;
   srvloop_zrtt_fix(&f);
   srvloop_zrtt_send(&f, 0xd3, 3);
-  CHECK(f.l.app_rx_pn == 3);
+  CHECK(f.l.path[0].app_rx_pn == 3);
   CHECK(f.l.step_np_new == 0);
-  CHECK(f.l.np_seen == 1 && f.l.np_hi == 3);
+  CHECK(f.l.path[0].np_seen == 1 && f.l.path[0].np_hi == 3);
 }
 
 /* RFC 9000 9.6.2: with drop_newer set, a packet above every number received
@@ -8135,14 +8152,14 @@ static void test_srvloop_drop_newer_discards_only_newer(void) {
   srvloop_np_step(&f, 5, g_np_ping, 1);
   f.l.drop_newer = 1;
   srvloop_np_step(&f, 6, g_np_ping, 1);
-  CHECK(f.l.app_rx_hi == 5);
-  CHECK(recvpn_seen(&f.l.ack_recv.r[PNS_APP], 6) == 0);
-  CHECK(f.l.step_np_new == 0 && f.l.np_hi == 5);
+  CHECK(f.l.path[0].app_rx_hi == 5);
+  CHECK(recvpn_seen(&f.l.path[0].ack_recv.r[PNS_APP], 6) == 0);
+  CHECK(f.l.step_np_new == 0 && f.l.path[0].np_hi == 5);
   srvloop_np_step(&f, 4, g_np_ping, 1);
-  CHECK(recvpn_seen(&f.l.ack_recv.r[PNS_APP], 4) == 1);
+  CHECK(recvpn_seen(&f.l.path[0].ack_recv.r[PNS_APP], 4) == 1);
   f.l.drop_newer = 0;
   srvloop_np_step(&f, 6, g_np_ping, 1);
-  CHECK(recvpn_seen(&f.l.ack_recv.r[PNS_APP], 6) == 1);
+  CHECK(recvpn_seen(&f.l.path[0].ack_recv.r[PNS_APP], 6) == 1);
 }
 
 /* RFC 9000 19.15: every NEW_CONNECTION_ID frame the step processed is kept
@@ -8536,7 +8553,7 @@ static void test_srvloop_too_small_packet_discarded(void) {
   ob = (wired_obuf){out, sizeof out, 0};
   wired_srvloop_step(
       &(wired_srvloop_conn){&f.l, &f.s}, wired_mspan_of(spkt, 20), &ob);
-  CHECK(recvpn_seen(&f.l.ack_recv.r[PNS_APP], 9) == 0);
+  CHECK(recvpn_seen(&f.l.path[0].ack_recv.r[PNS_APP], 9) == 0);
   CHECK(f.l.transport_error == 0);
   CHECK(ob.len == 0);
 }
@@ -8555,10 +8572,11 @@ static void test_srvloop_send_pn_fixed_four_bytes(void) {
   lp_confirm(&f, &ob);
   for (usz i = 0; i < 4; i++) {
     n = lp_seal_ping(&f, pns[i], pkt, sizeof pkt);
-    CHECK(n >= 1 + f.l.cli_scid_len + 4 + 16); /* pn + sample-sized ct */
+    CHECK(
+        n >= 1 + f.l.path[0].cli_scid_len + 4 + 16); /* pn + sample-sized ct */
     CHECK(client_open_onertt(&f, pkt, n, &pl, &pll) == 1);
     CHECK((pkt[0] & 0x03) == 0x03); /* unmasked: pn_len - 1 == 3 */
-    CHECK(be_get_be32(pkt + 1 + f.l.cli_scid_len) == (u32)pns[i]);
+    CHECK(be_get_be32(pkt + 1 + f.l.path[0].cli_scid_len) == (u32)pns[i]);
   }
 }
 
@@ -8573,7 +8591,7 @@ static void test_srvloop_send_empty_payload_has_frame(void) {
   wired_srvloop_send_in sin;
   lp_confirm(&f, &ob);
   sin = (wired_srvloop_send_in){
-      wired_span_of(f.l.cli_scid, f.l.cli_scid_len),
+      wired_span_of(f.l.path[0].cli_scid, f.l.path[0].cli_scid_len),
       30,
       -1,
       wired_span_of(0, 0),
@@ -8624,7 +8642,7 @@ static void test_srvloop_zerortt_and_handshake_read_together(void) {
   bytes_memcpy(dg + zn, hp, hn);
   wired_srvloop_step(
       &(wired_srvloop_conn){&f.l, &f.s}, wired_mspan_of(dg, zn + hn), &ob);
-  CHECK(f.l.app_rx_seen == 1 && f.l.app_rx_pn == 3);
+  CHECK(f.l.path[0].app_rx_seen == 1 && f.l.path[0].app_rx_pn == 3);
   CHECK(wired_server_is_confirmed(&f.s) == 1);
   {
     /* RFC 9001 5.6: the 0-RTT packet's ACK rides a 1-RTT packet -- the
@@ -8648,7 +8666,7 @@ static void test_srvloop_zerortt_keys_dropped_after_finished(void) {
   wired_obuf    ob = {out, sizeof out, 0};
   srvloop_zrtt_fix(&f);
   srvloop_zrtt_send(&f, 0xd3, 3);
-  CHECK(f.l.app_rx_pn == 3);
+  CHECK(f.l.path[0].app_rx_pn == 3);
   lp_make_client_finished(&f);
   n = client_seal_handshake(&f, f.cli_fin, f.cli_fin_len, hp, sizeof hp);
   wired_srvloop_step(
@@ -8658,7 +8676,7 @@ static void test_srvloop_zerortt_keys_dropped_after_finished(void) {
   ob = (wired_obuf){out, sizeof out, 0};
   wired_srvloop_step(
       &(wired_srvloop_conn){&f.l, &f.s}, wired_mspan_of(pkt, n), &ob);
-  CHECK(f.l.app_rx_pn == 3); /* pn 9 never opened */
+  CHECK(f.l.path[0].app_rx_pn == 3); /* pn 9 never opened */
 }
 
 /* RFC 9000 7.4.1 / 17.2.2.1: 0-RTT data past the limits the client
@@ -8717,7 +8735,7 @@ static u64 lp_ack_error(u64 largest_from_tx) {
   ack_frame     a  = {0};
   lp_confirm(&f, &ob);
   a.n_ranges     = 1;
-  a.ranges[0].hi = f.l.tx_pn - 1 + largest_from_tx;
+  a.ranges[0].hi = f.l.path[0].tx_pn - 1 + largest_from_tx;
   a.ranges[0].lo = a.ranges[0].hi;
   fl             = ack_encode(fr, sizeof fr, &a);
   slen           = client_seal_onertt_pn(&f, 7, fr, fl, spkt, sizeof spkt);
@@ -8740,8 +8758,8 @@ static void lp_send_rec_ping(struct lp_fix* f) {
   wired_obuf            sob  = {sealed, sizeof sealed, 0};
   u8                    ping = 0x01;
   wired_srvloop_send_in sin  = {
-      wired_span_of(f->l.cli_scid, f->l.cli_scid_len),
-      f->l.tx_pn++,
+      wired_span_of(f->l.path[0].cli_scid, f->l.path[0].cli_scid_len),
+      f->l.path[0].tx_pn++,
       -1,
       wired_span_of(&ping, 1),
       0,
@@ -8777,14 +8795,16 @@ static void test_srvloop_pn_skip_skips_next_number(void) {
   u64           pn;
   lp_confirm(&f, &ob);
   srvloop_test_force_pn_skip_rng_fail(0); /* the real RNG, for the re-arm */
-  CHECK(f.l.tx_pn >= 1);
-  f.l.pn_skip_at = 1; /* armed and due */
-  pn             = f.l.tx_pn;
+  CHECK(f.l.path[0].tx_pn >= 1);
+  f.l.path[0].pn_skip_at = 1; /* armed and due */
+  pn                     = f.l.path[0].tx_pn;
   lp_send_rec_ping(&f);
-  CHECK(f.l.tx_pn == pn + 2);              /* pn sent, pn + 1 skipped */
-  CHECK(f.l.pn_skipped1[0] == pn + 1 + 1); /* stored as 1 + pn */
-  CHECK(f.l.pn_skip_at >= f.l.tx_pn + 1);  /* re-armed inside the skip */
-  CHECK(f.l.pn_skip_at <= f.l.tx_pn + WIRED_SRVLOOP_PN_GAP_MAX);
+  CHECK(f.l.path[0].tx_pn == pn + 2);              /* pn sent, pn + 1 skipped */
+  CHECK(f.l.path[0].pn_skipped1[0] == pn + 1 + 1); /* stored as 1 + pn */
+  CHECK(
+      f.l.path[0].pn_skip_at >=
+      f.l.path[0].tx_pn + 1); /* re-armed inside the skip */
+  CHECK(f.l.path[0].pn_skip_at <= f.l.path[0].tx_pn + WIRED_SRVLOOP_PN_GAP_MAX);
   srvloop_test_force_pn_skip_rng_fail(1); /* the harness default */
 }
 
@@ -8799,24 +8819,24 @@ static void test_srvloop_pn_skip_distance_bounds(void) {
   u64           s1, s2, s3;
   lp_confirm(&f, &ob);
   srvloop_test_pin_pn_skip_rng(1, 0, 0); /* the minimum draw */
-  f.l.pn_skip_at = 1;                    /* first skip at the next send */
+  f.l.path[0].pn_skip_at = 1;            /* first skip at the next send */
   lp_send_rec_ping(&f);                  /* skips s1, re-arms at s1 + 2 */
-  s1 = f.l.pn_skipped1[0] - 1;
-  CHECK(f.l.pn_skip_at == s1 + 2);
+  s1 = f.l.path[0].pn_skipped1[0] - 1;
+  CHECK(f.l.path[0].pn_skip_at == s1 + 2);
   lp_send_rec_ping(&f); /* consumes s1 + 1, then skips s1 + 2 */
-  s2 = f.l.pn_skipped1[1] - 1;
+  s2 = f.l.path[0].pn_skipped1[1] - 1;
   CHECK(s2 == s1 + 2);                         /* the minimum distance */
   srvloop_test_pin_pn_skip_rng(1, 0xff, 0xff); /* the maximum draw */
-  f.l.pn_skip_at = f.l.tx_pn;                  /* due at the next send */
+  f.l.path[0].pn_skip_at = f.l.path[0].tx_pn;  /* due at the next send */
   lp_send_rec_ping(&f);
-  s3 = f.l.pn_skipped1[2] - 1;
-  CHECK(f.l.pn_skip_at == s3 + WIRED_SRVLOOP_PN_GAP_MAX + 1);
+  s3 = f.l.path[0].pn_skipped1[2] - 1;
+  CHECK(f.l.path[0].pn_skip_at == s3 + WIRED_SRVLOOP_PN_GAP_MAX + 1);
   for (int i = 0; i < 511; i++) {
     lp_send_rec_ping(&f);
   }
-  CHECK(f.l.pn_skipped1[3] == 0); /* 511 sends later: no skip yet */
+  CHECK(f.l.path[0].pn_skipped1[3] == 0); /* 511 sends later: no skip yet */
   lp_send_rec_ping(&f);
-  CHECK(f.l.pn_skipped1[3] - 1 == s3 + 513); /* the maximum distance */
+  CHECK(f.l.path[0].pn_skipped1[3] - 1 == s3 + 513); /* the maximum distance */
   srvloop_test_pin_pn_skip_rng(0, 0, 0);
 }
 
@@ -8829,13 +8849,13 @@ static void test_srvloop_pn_skip_rng_fail_no_skip(void) {
   u64           pn;
   lp_confirm(&f, &ob);
   srvloop_test_force_pn_skip_rng_fail(1);
-  f.l.pn_skip_at = 0; /* unarmed: every arm draw will fail */
-  pn             = f.l.tx_pn;
+  f.l.path[0].pn_skip_at = 0; /* unarmed: every arm draw will fail */
+  pn                     = f.l.path[0].tx_pn;
   lp_send_rec_ping(&f);
   lp_send_rec_ping(&f);
-  CHECK(f.l.tx_pn == pn + 2); /* consecutive, nothing skipped */
-  CHECK(f.l.pn_skip_at == 0);
-  CHECK(f.l.pn_skipped1[0] == 0);
+  CHECK(f.l.path[0].tx_pn == pn + 2); /* consecutive, nothing skipped */
+  CHECK(f.l.path[0].pn_skip_at == 0);
+  CHECK(f.l.path[0].pn_skipped1[0] == 0);
 }
 
 /* RFC 9000 21.4: an ACK whose ranges cover a skipped packet number claims
@@ -8851,13 +8871,13 @@ static void test_srvloop_ack_of_skipped_pn_violation(void) {
   lp_send_rec_ping(&f);
   lp_send_rec_ping(&f);
   lp_send_rec_ping(&f);
-  k                  = f.l.tx_pn - 2;
-  f.l.pn_skipped1[0] = k + 1; /* k was skipped */
-  a.n_ranges         = 2;     /* adjacent on both sides, k uncovered */
-  a.ranges[0].hi     = k + 1;
-  a.ranges[0].lo     = k + 1;
-  a.ranges[1].hi     = k - 1;
-  a.ranges[1].lo     = k - 1;
+  k                          = f.l.path[0].tx_pn - 2;
+  f.l.path[0].pn_skipped1[0] = k + 1; /* k was skipped */
+  a.n_ranges                 = 2;     /* adjacent on both sides, k uncovered */
+  a.ranges[0].hi             = k + 1;
+  a.ranges[0].lo             = k + 1;
+  a.ranges[1].hi             = k - 1;
+  a.ranges[1].lo             = k - 1;
   CHECK(lp_step_peer_ack(&f, &a) == 0);
   a.n_ranges     = 1; /* exactly the skipped number */
   a.ranges[0].hi = k;
@@ -8877,11 +8897,11 @@ static void test_srvloop_ack_range_over_skipped_pn_violation(void) {
   lp_send_rec_ping(&f);
   lp_send_rec_ping(&f);
   lp_send_rec_ping(&f);
-  k                  = f.l.tx_pn - 2;
-  f.l.pn_skipped1[0] = k + 1;
-  a.n_ranges         = 1;
-  a.ranges[0].hi     = k + 1;
-  a.ranges[0].lo     = k - 1;
+  k                          = f.l.path[0].tx_pn - 2;
+  f.l.path[0].pn_skipped1[0] = k + 1;
+  a.n_ranges                 = 1;
+  a.ranges[0].hi             = k + 1;
+  a.ranges[0].lo             = k - 1;
   CHECK(lp_step_peer_ack(&f, &a) == ERR_PROTOCOL_VIOLATION);
 }
 
@@ -8895,14 +8915,14 @@ static void test_srvloop_pn_skip_ring_wrap_no_false_violation(void) {
   ack_frame     a  = {0};
   u64           first;
   lp_confirm(&f, &ob);
-  f.l.pn_skip_at = 1;
+  f.l.path[0].pn_skip_at = 1;
   lp_send_rec_ping(&f);
-  first = f.l.pn_skipped1[0] - 1; /* the first skipped number */
+  first = f.l.path[0].pn_skipped1[0] - 1; /* the first skipped number */
   for (usz i = 0; i < WIRED_SRVLOOP_PN_SKIPS; i++) {
-    f.l.pn_skip_at = 1; /* force one more skip per send */
+    f.l.path[0].pn_skip_at = 1; /* force one more skip per send */
     lp_send_rec_ping(&f);
   }
-  CHECK(f.l.pn_skipped1[0] != first + 1); /* slot 0 overwritten */
+  CHECK(f.l.path[0].pn_skipped1[0] != first + 1); /* slot 0 overwritten */
   a.n_ranges     = 1;
   a.ranges[0].hi = first;
   a.ranges[0].lo = first;
@@ -8921,15 +8941,15 @@ static void test_srvloop_ack_middle_range_slot1_violation(void) {
   for (int i = 0; i < 5; i++) {
     lp_send_rec_ping(&f);
   }
-  k                  = f.l.tx_pn - 3;
-  f.l.pn_skipped1[1] = k + 1; /* slot 1; slot 0 stays empty */
-  a.n_ranges         = 3;
-  a.ranges[0].hi     = k + 2;
-  a.ranges[0].lo     = k + 2;
-  a.ranges[1].hi     = k; /* the middle range covers the skipped number */
-  a.ranges[1].lo     = k;
-  a.ranges[2].hi     = k - 2;
-  a.ranges[2].lo     = k - 2;
+  k                          = f.l.path[0].tx_pn - 3;
+  f.l.path[0].pn_skipped1[1] = k + 1; /* slot 1; slot 0 stays empty */
+  a.n_ranges                 = 3;
+  a.ranges[0].hi             = k + 2;
+  a.ranges[0].lo             = k + 2;
+  a.ranges[1].hi = k; /* the middle range covers the skipped number */
+  a.ranges[1].lo = k;
+  a.ranges[2].hi = k - 2;
+  a.ranges[2].lo = k - 2;
   CHECK(lp_step_peer_ack(&f, &a) == ERR_PROTOCOL_VIOLATION);
 }
 
@@ -8941,12 +8961,12 @@ static void test_srvloop_ack_of_real_skipped_pn_violation(void) {
   wired_obuf    ob = {out, sizeof out, 0};
   ack_frame     a  = {0};
   lp_confirm(&f, &ob);
-  f.l.pn_skip_at = 1; /* due: the next recorded send skips */
+  f.l.path[0].pn_skip_at = 1; /* due: the next recorded send skips */
   lp_send_rec_ping(&f);
-  CHECK(f.l.pn_skipped1[0] != 0);
+  CHECK(f.l.path[0].pn_skipped1[0] != 0);
   a.n_ranges     = 1;
-  a.ranges[0].hi = f.l.pn_skipped1[0] - 1;
-  a.ranges[0].lo = f.l.pn_skipped1[0] - 1;
+  a.ranges[0].hi = f.l.path[0].pn_skipped1[0] - 1;
+  a.ranges[0].lo = f.l.path[0].pn_skipped1[0] - 1;
   CHECK(lp_step_peer_ack(&f, &a) == ERR_PROTOCOL_VIOLATION);
 }
 
@@ -8961,13 +8981,13 @@ static void test_srvloop_ack_ecn_of_skipped_pn_violation(void) {
   lp_confirm(&f, &ob);
   lp_send_rec_ping(&f);
   lp_send_rec_ping(&f);
-  k                  = f.l.tx_pn - 2;
-  f.l.pn_skipped1[0] = k + 1;
-  a.n_ranges         = 1;
-  a.ranges[0].hi     = k;
-  a.ranges[0].lo     = k;
-  a.has_ecn          = 1;
-  a.ect0             = 1;
+  k                          = f.l.path[0].tx_pn - 2;
+  f.l.path[0].pn_skipped1[0] = k + 1;
+  a.n_ranges                 = 1;
+  a.ranges[0].hi             = k;
+  a.ranges[0].lo             = k;
+  a.has_ecn                  = 1;
+  a.ect0                     = 1;
   CHECK(lp_step_peer_ack(&f, &a) == ERR_PROTOCOL_VIOLATION);
 }
 
@@ -8983,12 +9003,12 @@ static void test_srvloop_ack_range_spans_two_skipped_violation(void) {
   for (int i = 0; i < 5; i++) {
     lp_send_rec_ping(&f);
   }
-  k                  = f.l.tx_pn - 4;
-  f.l.pn_skipped1[0] = k + 1;
-  f.l.pn_skipped1[1] = k + 2 + 1; /* k and k + 2 both skipped */
-  a.n_ranges         = 1;
-  a.ranges[0].hi     = k + 3;
-  a.ranges[0].lo     = k - 1;
+  k                          = f.l.path[0].tx_pn - 4;
+  f.l.path[0].pn_skipped1[0] = k + 1;
+  f.l.path[0].pn_skipped1[1] = k + 2 + 1; /* k and k + 2 both skipped */
+  a.n_ranges                 = 1;
+  a.ranges[0].hi             = k + 3;
+  a.ranges[0].lo             = k - 1;
   CHECK(lp_step_peer_ack(&f, &a) == ERR_PROTOCOL_VIOLATION);
 }
 
@@ -9224,9 +9244,11 @@ static void test_srvloop_collect_acks_overflow_and_older(void) {
   n           = ack_encode(pl, sizeof pl, &a);
   n += ack_encode(pl + n, sizeof pl - n, &b);
   srvloop_collect_acks(l, wired_span_of(pl, n));
-  CHECK(l->ack_n == sizeof l->ack_lo / sizeof l->ack_lo[0]);
-  CHECK(l->ack_hi[0] == 1000);
-  CHECK(l->ackst.largest == 1000 && l->ackst.delay_raw == 7);
+  CHECK(
+      l->path[0].ack_n ==
+      sizeof l->path[0].ack_lo / sizeof l->path[0].ack_lo[0]);
+  CHECK(l->path[0].ack_hi[0] == 1000);
+  CHECK(l->path[0].largest == 1000 && l->path[0].delay_raw == 7);
 }
 
 /* RFC 9218 10: with the pending-priority table full, an update for yet

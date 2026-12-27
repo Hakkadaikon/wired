@@ -37,7 +37,7 @@ void srvrun_rst_send(
     const srvrun_cfg* cfg, srvrun_conn* c, srvrun_rst* e, u64 now_ms) {
   u8         out[128];
   wired_obuf ob = obuf_of(out, sizeof out);
-  e->pn         = c->l.tx_pn;
+  e->pn         = srvloop_next_key(&c->l, c->l.txp);
   e->due_ms =
       now_ms + srvrun_pto_deadline_ms(c, SRVRUN_PTO_MAX - (int)e->tries);
   if (!srvrun_seal_ctl(c, e->pl, e->pln, &ob)) {
@@ -76,7 +76,7 @@ void srvrun_rst_keep(srvrun_conn* c, const u8* pl, usz pln) {
   c->wtx.rst_none = 0;
   e->pln          = (u8)pln;
   e->tries        = SRVRUN_PTO_MAX;
-  e->pn           = c->l.tx_pn;
+  e->pn           = srvloop_next_key(&c->l, c->l.txp);
   e->due_ms       = c->l.now_ms + srvrun_pto_deadline_ms(c, 0);
 }
 
@@ -120,8 +120,8 @@ void srvrun_send_wt_busy_reset(
   srvrun_wt_send_done_mark(c, stream_id);
 }
 
-/* 1 iff e awaits an ACK that the range [lo, hi] carries. e->pn is a plain
- * packet number (e->pln is the in-use flag), so + 1 converts it to the
+/* 1 iff e awaits an ACK that the range [lo, hi] carries. e->pn is the
+ * packet's key (e->pln is the in-use flag), so + 1 converts it to the
  * 1 + pn form u64_pn1_in takes. */
 static int srvrun_rst_acked(const srvrun_rst* e, u64 lo, u64 hi) {
   return e->pln && u64_pn1_in(e->pn + 1, lo, hi);

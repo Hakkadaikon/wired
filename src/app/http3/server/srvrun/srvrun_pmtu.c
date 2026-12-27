@@ -1,6 +1,5 @@
 #include "app/http3/server/srvrun/srvrun_impl.h"
 
-static int srvrun_any_requeued(const srvrun_conn* c);
 static int srvrun_pace_or_probe_ok(
     const srvrun_step_ctx* ctx, const srvrun_conn* c);
 static usz srvrun_pmtu_probe_payload(u8* buf, usz cap, usz len);
@@ -19,16 +18,12 @@ static void srvrun_pmtu_chunk_set(wired_sendsess* s, usz mps);
 #define SRVRUN_PMTU_BASE_SLICE \
   (PMTU_BASE - PMTU_OVERHEAD - SRVRUN_STREAM_HDR_MAX)
 
-/* 1 if any resp[]/wtsend slot has a PTO probe queued (srvrun_has_requeued)
- * -- the round-level trigger for bypassing the pacing gate below. */
-static int srvrun_any_requeued(const srvrun_conn* c) {
-  return srvrun_any_resp_requeued(c) || srvrun_any_wtsend_requeued(c);
-}
-
-/* A probe is owed: a queued retransmit, or a PTO allowance (probe_n) that
- * new data may use. */
+/* A probe is owed: a retransmit queued in any resp[]/wtsend slot
+ * (srvrun_has_requeued), or a PTO allowance (probe_n) that new data may use.
+ * The round-level trigger for bypassing the pacing gate below. */
 static int srvrun_probe_owed(const srvrun_conn* c) {
-  return c->l.ackst.probe_n || srvrun_any_requeued(c);
+  return c->l.path[c->l.txp].probe_n || srvrun_any_resp_requeued(c) ||
+         srvrun_any_wtsend_requeued(c);
 }
 
 /* RFC 9002 7.5: a PTO probe must not be blocked by the congestion
@@ -109,21 +104,14 @@ static int srvrun_seal_pmtu_probe(
     srvrun_conn* c, usz size, wired_obuf* out, u64* pn) {
   u8                    pl[PMTU_MAX];
   wired_srvloop_send_in sin;
-  usz                   len = srvrun_pmtu_probe_len(size, c->l.cli_scid_len);
-  usz                   pln = srvrun_pmtu_probe_payload(pl, sizeof pl, len);
+  usz len = srvrun_pmtu_probe_len(size, srvloop_tx_dcid(&c->l).n);
+  usz pln = srvrun_pmtu_probe_payload(pl, sizeof pl, len);
   if (!pln) {
     return 0;
   }
-  *pn = c->l.tx_pn++;
+  *pn = srvloop_take_pn(&c->l);
   sin = (wired_srvloop_send_in){
-      wired_span_of(c->l.cli_scid, c->l.cli_scid_len),
-      *pn,
-      -1,
-      wired_span_of(pl, pln),
-      0,
-      0,
-      0,
-      0};
+      srvloop_tx_dcid(&c->l), *pn, -1, wired_span_of(pl, pln), 0, 0, 0, 0};
   return srvloop_send_onertt_rec(&c->l, &c->s, &sin, out);
 }
 
@@ -205,7 +193,7 @@ static int srvrun_pmtu_send_probe(
   if (!srvrun_seal_pmtu_probe(c, size, &out, &pn)) {
     return 0;
   }
-  c->pmtu_probe_pn      = pn;
+  c->pmtu_probe_pn      = srvloop_tx_key(&c->l, pn);
   c->pmtu_probe_size    = size;
   c->pmtu_probe_sent_ms = ctx->now_ms;
   /* RFC 9000 14: a probe still goes out on a halted path (pmtu_halted). */

@@ -46,7 +46,7 @@ static void srvrun_metrics_fill(
   m->smoothed_rtt = rtt.smoothed_rtt;
   m->cwnd         = cc.cwnd;
   m->bytes_in_flight =
-      srvrun_inflight_bytes_all(c) + c->l.ackst.sent.total_in_flight;
+      srvrun_inflight_bytes_all(c) + c->l.path[c->l.txp].sent.total_in_flight;
   m->wtsend_ok       = c->stat_wtsend_ok;
   m->wtsend_busy     = c->stat_wtsend_busy;
   m->wtsend_flow     = c->stat_wtsend_flow;
@@ -98,7 +98,8 @@ static int srvrun_deferred_ack_due(srvrun_conn* c) {
   }
   c->l.ackst.ack_defer = 0;
   return ackpolicy_should_ack(
-      &c->l.app_ack_policy, c->l.now_ms, WIRED_SRVLOOP_MAX_ACK_DELAY_MS);
+      &c->l.path[c->l.rxp].app_ack_policy, c->l.now_ms,
+      WIRED_SRVLOOP_MAX_ACK_DELAY_MS);
 }
 
 /* RFC 9000 13.2.1: an ACK still owed when no packet arrives (a lone
@@ -127,7 +128,7 @@ void srvrun_flush_deferred_ack(const srvrun_step_ctx* ctx, srvrun_conn* c) {
   al = wired_srvloop_ack_peek(&c->l, pl + pg, SRVRUN_ACK_ROOM);
   if (al) {
     srvrun_seal_send_slice(
-        ctx, c, wired_span_of(pl, pg + al), c->l.tx_pn++, al);
+        ctx, c, wired_span_of(pl, pg + al), srvloop_take_pn(&c->l), al);
   }
   srvrun_stage_flush(ctx->cfg); /* the bare ACK stages like a slice; nothing
                                  * later this step would flush it */
