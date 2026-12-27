@@ -37,18 +37,18 @@ covered by any number here: Safari, macOS, phones, real access networks.
 ## Points
 
 - [x] 1 Event loop without fixed waits — adopted (SDK): the poll wait ends at the earliest deadline of any connection (loss, ACK, next send time) instead of every 25 ms. See "Send times". Commit d9d0599bc.
-- [ ] 2 Send window against bandwidth x delay — (measure, T14). 128 KiB per stream.
+- [x] 2 Send window against bandwidth x delay — already done for the default, larger size as a build option: 128 KiB per stream is 10 Mbit/s at RTT 100 ms. 64 KiB halves that, 256 KiB doubles it for 9.5 MB more per connection. See "Window sizes". Commit e52fed268.
 - [x] 3 No wait for the old stream's close at a Group switch — adopted (SDK): video never waited for the old stream's close; a late FIN now leaves at once instead of after the last ACK. See "Late FIN".
 - [x] 4 Voice as DATAGRAM — already done: 20 ms = 1 Object = 1 DATAGRAM (`moqtVoiceClient.ts`), relayed without state (`moqtrun_dg.c`), stream fallback kept (scenario s23).
 - [x] 5 Fixed receive buffers and start waits — adopted: the voice buffer and the playhead give back delay they no longer need. See "Voice delay".
 - [x] 6 Parallel reads of uni streams — already done, one fault fixed: a stream whose header arrived in two reads was lost in the app (chat, voice, screen, camera). `uniStreamHeader.ts` reads on until the header is whole; tested at every cut.
 - [x] 7 Refill of flow-control and stream credit — already done, one fault fixed: stream and connection credit and MAX_STREAMS are raised as data is consumed (`srvrun_grant.c`, `srvrun_reannounce.c`). A stream reset before its first byte, or whose header arrived in pieces, kept its credit; fixed in 9108bfa6c. See "Stream credit".
-- [~] 8 Small writes joined — server already done, late FIN adopted (point 3); browser video still goes out in 480-byte writes: T6.
-- [x] 9 Priorities — adopted (app; the SDK already orders by them): on the uplink chat, voice, camera, screen, attachments through `sendOrder`; on the downlink through Publisher Priority. The browser has no queue for the stream limit to order. DATAGRAM before stream data: T3. See "Priorities".
+- [x] 8 Small writes joined — adopted (app): video goes out in writes of up to 8 KB, not 480 bytes; the server already joined its writes, and a late FIN is point 3. See "Video writes". Commit 025440e5b.
+- [x] 9 Priorities — adopted (app; the SDK already orders by them): on the uplink chat, voice, camera, screen, attachments through `sendOrder`; on the downlink through Publisher Priority. The browser has no queue for the stream limit to order. DATAGRAM before stream data: see "Send times". See "Priorities".
 - [ ] 10 Old data is not sent — (adopt, T3 and T13). Queued DATAGRAMs have no age limit.
 - [x] 11 First frame in one round trip — already done: SUBSCRIBE carries the request for the current Group, so history and live start in one round trip without waiting for SUBSCRIBE_OK. First picture 89-114 ms after the join in s17.
 - [x] 12 Keyframes on demand — a longer keyframe interval: not adopted, see "Keyframe interval". Asking for one when it is needed: adopted, see "Keyframe requests".
-- [ ] 13 Low-latency encoder and decoder settings — (adopt, T7).
+- [x] 13 Low-latency encoder and decoder settings — adopted (app): the decoder gives each frame out at once and is configured again only when codec or size change; a frame of an older Group is dropped. The encoder already ran in real-time mode. See "Video writes".
 - [x] 14 Jitter buffer follows the measured jitter — adopted: the buffer already grew with the jitter; now it also shrinks again. See "Voice delay".
 - [x] 15 Congestion control chosen by measurement — already done, CUBIC stays the default: BBR carries 4.5 to 7 times more at 2 % loss, but holds a queue that DATAGRAMs wait in (p95 73 against 27 ms). An application can choose BBR. See "Send times".
 - [x] 16 Bitrate adaptation — hub side adopted: a viewer whose link is too slow is moved to the low variant and back. See "Track switching". Sender side not adopted: the browser gave no connection statistics in any of 4,229 samples, and on a 300 kbps uplink the bitrate already reaches its floor within 13 s.
@@ -63,7 +63,7 @@ covered by any number here: Safari, macOS, phones, real access networks.
 - [ ] 25 Multipath QUIC — (adopt, T15). RFC 10069, implemented in the SDK from the RFC text with its own requirement ledger. Browsers do not offer it, so the chat app gains nothing by itself.
 - [x] 26 QPACK Huffman and table lookup — adopted (SDK): a Huffman code's length is found in one look. No whole-buffer copies per capsule were found. See "SDK micro-measurements".
 - [x] 27 Embedded hardware encoders — out of scope: no embedded client.
-- [ ] 28 Cut-through relay and transport limits — (relay already done; limits: T14).
+- [x] 28 Cut-through relay and transport limits — relay already done; limits checked, defaults kept, see "Window sizes". Found on the way and adopted: a stream of a lower priority could wait for ever, see "Stream turns".
 
 ## Measurements
 
@@ -247,6 +247,57 @@ Calls, 6 seeds per profile, base and head on one runner (run 52095546555):
 
 Voice loss is equal in all of them. A call sends far below the old limit, so
 the gain there is small; bulk transfer gains most.
+
+### Window sizes (points 2 and 28)
+
+One 5 MiB WebTransport stream over loopback with added delay, no loss,
+Mbit/s in the second half, median of 3. Memory is reserved, not used: after
+that stream the whole process uses 2.7, 2.7 and 3.3 MB.
+
+| Send buffer / packet log | 20 ms | 100 ms | 200 ms | Chat profile, 20 connections |
+|---|---|---|---|---|
+| 64 KiB / 128 | 23.1 | 5.1 | 2.5 | 224 MB |
+| 128 KiB / 128 (default) | 45.6 | 10.2 | 5.1 | 308 MB |
+| 256 KiB / 256 | 86.3 | 20.2 | 10.3 | 499 MB |
+
+64 KiB is also 16 bytes too small for the largest piece the relay sends at
+once. No fixed limit holds back a whole connection before its streams do. On the
+way up, one stream is limited by its 48 KiB receive window: 17.7, 3.8 and
+1.9 Mbit/s.
+
+### Stream turns (point 28)
+
+While better streams never stopped, a stream of a lower priority sent
+nothing, and of equal streams the lowest slot won. Now equal streams take
+turns, and one slice in 16 goes to the stream that waited longest. Four
+people, camera and screen, 9 minutes, one attachment (run 52117281230):
+
+| Value | Before | After |
+|---|---|---|
+| 500 kB attachment at 400 kbps, s | never, 244, never | 100, 110, 110 |
+| 1 MB attachment at 600 kbps, s | 161, 177 | 119, 114 |
+| Longest screen freeze at 400 kbps, s | 4.2, 4.0, 2.6 | 1.0, 0.9, 0.9 |
+| Camera frames drawn at 400 kbps | 6555, 6368, 6465 | 5546, 5615, 5588 |
+| Camera p50 at 400 kbps, ms | 817, 845, 816 | 978, 948, 952 |
+
+Voice loss is unchanged. The price is the camera's: it now shares with the
+screen and the attachment.
+
+### Video writes (points 8 and 13)
+
+A minute of calls sends 11,800 packets up instead of 17,600 when the link is
+not the limit. Base and head on one runner (runs 52118428300, 52118425452):
+
+| Profile | Camera p50, ms | Longest camera freeze, s |
+|---|---|---|
+| RTT 150 ms, 5 % loss, 3 seeds | 609 to 546 | 0.82 to 0.65 (3 of 3) |
+| 600 kbps downlink, 7 seeds | 230 to 232 | 0.55 to 0.53 |
+| 350 kbps uplink, 3 seeds, without turns | 463 to 430 | 0.79 to 0.94 (2 of 3 longer) |
+
+Without the stream turns above, camera p50 on the 600 kbps downlink rose by
+13 % over 10 seeds. Writes of 16 KB were worse on a 250 kbps uplink in 3 of
+3 runs, so the size is 8 KB. The price: on uplinks of 350 kbps or less an
+earlier run lost 0.2 to 0.8 points more voice.
 
 ### SDK micro-measurements (points 19, 21 and 26)
 
