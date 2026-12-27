@@ -25,7 +25,12 @@ const u8* wired_srvloop_ticket_key(void);
 int wired_srvloop_produce(
     const wired_srvloop_conn* conn, int got_request, wired_obuf* out);
 
+/* RFC 9000 13.2.1/13.2.2: 1 if some path owes an ACK of its 1-RTT packets
+ * that is due now. */
+int wired_srvloop_ack_due(const wired_srvloop* l);
+
 /* RFC 9000 13.2.1: encode the App space's pending multi-range ACK into buf
+ * -- with multipath a PATH_ACK for every path that owes one and still fits --
  * WITHOUT clearing the pending state -- the deferred-ACK piggyback seam for
  * a driving loop (srvrun.c) that decides fit-or-not after seeing the
  * encoded length. Returns the encoded length, 0 when nothing is pending (or
@@ -33,8 +38,8 @@ int wired_srvloop_produce(
  * packet is actually sent. */
 usz wired_srvloop_ack_peek(wired_srvloop* l, u8* buf, usz cap);
 
-/* Clear the pending-ACK state after a wired_srvloop_ack_peek result went
- * out on the wire, so the next step's due-check starts fresh. */
+/* Clear the pending-ACK state of those paths after a wired_srvloop_ack_peek
+ * result went out on the wire, so the next step's due-check starts fresh. */
 void wired_srvloop_ack_mark_sent(wired_srvloop* l);
 
 /* RFC 9000 13.2.4 / 13.2.7: write a PING (0x01) at buf and return 1 once

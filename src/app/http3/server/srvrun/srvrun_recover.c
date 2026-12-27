@@ -16,10 +16,10 @@ static int  srvrun_rec_in(const sentmeta_pkt* p, u64 lo, u64 hi);
 static void srvrun_rec_take(sentmeta* m, usz i, srvrun_rec_acked* a);
 static void srvrun_rec_ack_range(
     sentmeta* m, u64 lo, u64 hi, srvrun_rec_acked* a);
-static int  srvrun_rec_samples(const srvrun_conn* c, const srvrun_rec_acked* a);
-static u64  srvrun_rec_ack_delay_us(const srvrun_conn* c);
+static int  srvrun_rec_samples(const srvrun_pth* p, const srvrun_rec_acked* a);
+static u64  srvrun_rec_ack_delay_us(const srvrun_conn* c, int slot);
 static void srvrun_rec_note(
-    srvrun_conn* c, const srvrun_rec_acked* a, u64 now_ms);
+    srvrun_conn* c, int slot, const srvrun_rec_acked* a, u64 now_ms);
 static u64 srvrun_rec_largest(const srvloop_path* p);
 static int srvrun_rec_eligible(const sentmeta_pkt* p, u64 largest_acked);
 static int srvrun_rec_lost(
@@ -30,9 +30,9 @@ static void srvrun_rec_check(
 
 /* RFC 9000 19.3: the sample frame's ACK Delay field scaled by the peer's
  * ack_delay_exponent (default 3), in us. */
-static u64 srvrun_rec_ack_delay_us(const srvrun_conn* c) {
+static u64 srvrun_rec_ack_delay_us(const srvrun_conn* c, int slot) {
   u64 p1 = c->s.sdrv.peer_ack_delay_exponent_p1;
-  return c->l.path[SRVLOOP_ACK_SLOT].delay_raw << (p1 ? p1 - 1 : 3);
+  return c->l.path[slot].delay_raw << (p1 ? p1 - 1 : 3);
 }
 
 static int srvrun_rec_in(const sentmeta_pkt* p, u64 lo, u64 hi) {
@@ -64,9 +64,8 @@ static void srvrun_rec_ack_range(
  * newly acknowledged and some newly acknowledged packet is ack-eliciting;
  * RFC 9000 9.4: never from a packet sent before the estimator was reset
  * for a new path (below mig.cc_from_pn). */
-static int srvrun_rec_samples(const srvrun_conn* c, const srvrun_rec_acked* a) {
-  return a->largest_hit && a->eliciting &&
-         a->largest >= c->pth[SRVLOOP_ACK_SLOT].mig.cc_from_pn;
+static int srvrun_rec_samples(const srvrun_pth* p, const srvrun_rec_acked* a) {
+  return a->largest_hit && a->eliciting && a->largest >= p->mig.cc_from_pn;
 }
 
 /* The largest Largest Acknowledged among the step's ACK frames -- the
@@ -83,12 +82,13 @@ static u64 srvrun_rec_largest(const srvloop_path* p) {
  * server always does, PeerCompletedAddressValidation), and a qualifying
  * frame yields the one RTT sample. */
 static void srvrun_rec_note(
-    srvrun_conn* c, const srvrun_rec_acked* a, u64 now_ms) {
+    srvrun_conn* c, int slot, const srvrun_rec_acked* a, u64 now_ms) {
   if (a->any) {
-    c->l.path[SRVLOOP_ACK_SLOT].pto_count = 0;
+    c->l.path[slot].pto_count = 0;
   }
-  if (srvrun_rec_samples(c, a)) {
-    srvrun_rtt_update(c, now_ms - a->largest_sent, srvrun_rec_ack_delay_us(c));
+  if (srvrun_rec_samples(&c->pth[slot], a)) {
+    srvrun_rtt_update(
+        c, slot, now_ms - a->largest_sent, srvrun_rec_ack_delay_us(c, slot));
   }
 }
 
@@ -96,13 +96,13 @@ static void srvrun_rec_note(
  * acknowledged packet (bytes in flight shrink with it), reset pto_count,
  * and take this step's one RTT sample, adjusted by the peer's ACK Delay
  * (5.3). */
-void srvrun_rec_on_acks(srvrun_conn* c, u64 now_ms) {
-  srvloop_path*    p = &c->l.path[SRVLOOP_ACK_SLOT];
+void srvrun_rec_on_acks(srvrun_conn* c, int slot, u64 now_ms) {
+  srvloop_path*    p = &c->l.path[slot];
   srvrun_rec_acked a = {srvrun_rec_largest(p), 0, 0, 0, 0};
   for (usz i = 0; i < p->ack_n; i++) {
     srvrun_rec_ack_range(&p->sent, p->ack_lo[i], p->ack_hi[i], &a);
   }
-  srvrun_rec_note(c, &a, now_ms);
+  srvrun_rec_note(c, slot, &a, now_ms);
 }
 
 /* A.10: only packets below the largest acknowledged are candidates. */

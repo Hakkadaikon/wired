@@ -140,7 +140,7 @@ void srvloop_step_acks(
     wired_srvloop* l, const srvloop_opened* o, wired_span pl) {
   static void (*const take[])(wired_srvloop*, wired_span) = {
       step_acks_none, step_acks_hs, srvloop_collect_acks};
-  if (o->kinds & 1u << FK_ACK) {
+  if (o->kinds & (1u << FK_ACK | 1u << FK_PATH_ACK)) {
     take[o->level](l, pl);
   }
 }

@@ -89,6 +89,15 @@ int  srvloop_wt_slot_claim_at(wired_srvloop* l, usz i, u64 stream_id);
 void srvloop_wt_closed_mark(wired_srvloop* l, u64 stream_id);
 void srvloop_wt_refuse_full(wired_srvloop* l, u64 stream_id, u64 sid, usz hdr);
 void srvloop_collect_acks(wired_srvloop* l, wired_span pl);
+/* dispatch_mp.c: decode the ACK or PATH_ACK frame fr of a 1-RTT packet into f.
+ * Returns the slot of the path it is for, or MPATH_GONE (nothing to apply) or
+ * MPATH_OVER. */
+int srvloop_mp_ack_read(
+    const wired_srvloop* l, const framewalk_item* fr, ack_frame* f);
+/* 1 if k acknowledges packets. */
+static inline int srvloop_ack_kind(frame_kind k) {
+  return k == FK_ACK || k == FK_PATH_ACK;
+}
 void srvloop_note_ack_owed(
     pnspaces_recv* recv,
     int            space,

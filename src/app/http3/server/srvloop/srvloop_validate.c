@@ -110,26 +110,28 @@ static int srvloop_slot_acked(const ack_frame* f, u64 pn1) {
  * skipped on purpose (srvloop_sent.c) -- the peer claims receipt of a
  * packet never sent, an optimistic ACK. A number the ring has since
  * overwritten is no longer checked. */
-static int srvloop_ack_skipped(const wired_srvloop* l, const ack_frame* f) {
+static int srvloop_ack_skipped(const srvloop_path* p, const ack_frame* f) {
   for (usz i = 0; i < WIRED_SRVLOOP_PN_SKIPS; i++) {
-    if (srvloop_slot_acked(f, l->path[SRVLOOP_ACK_SLOT].pn_skipped1[i])) {
+    if (srvloop_slot_acked(f, p->pn_skipped1[i])) {
       return 1;
     }
   }
   return 0;
 }
 
-/* 1 if the ACK frame fr acknowledges a 1-RTT packet number at or past
- * tx_pn, the next one to send, or one skipped on purpose -- either way
- * a packet never sent. */
-static int srvloop_ack_past_sent(
-    const wired_srvloop* l, const framewalk_item* fr) {
+/* 1 if f acknowledges a 1-RTT packet number of p at or past tx_pn, the next
+ * one to send, or one skipped on purpose -- either way a packet never sent. */
+static int srvloop_ack_past_sent(const srvloop_path* p, const ack_frame* f) {
+  return f->ranges[0].hi >= p->tx_pn || srvloop_ack_skipped(p, f);
+}
+
+/* 1 if the ACK or PATH_ACK frame fr is wrong for the path it is for, or names
+ * a path ID we never permitted (RFC 10069 4). */
+static int srvloop_ack_bad(const wired_srvloop* l, const framewalk_item* fr) {
   ack_frame f;
-  if (!ack_decode(fr->start, fr->remaining, &f)) {
-    return 0;
-  }
-  return f.ranges[0].hi >= l->path[SRVLOOP_ACK_SLOT].tx_pn ||
-         srvloop_ack_skipped(l, &f);
+  int       slot = srvloop_mp_ack_read(l, fr, &f);
+  return slot < 0 ? slot == MPATH_OVER
+                  : srvloop_ack_past_sent(&l->path[slot], &f);
 }
 
 /* RFC 9000 13.1 / 21.4: "An endpoint SHOULD treat receipt of an
@@ -140,7 +142,7 @@ static int srvloop_ack_unsent(
     const framewalk_item* fr,
     frame_kind            k,
     packet_type           pt) {
-  return k == FK_ACK && pt == PKT_1RTT && srvloop_ack_past_sent(l, fr);
+  return srvloop_ack_kind(k) && pt == PKT_1RTT && srvloop_ack_bad(l, fr);
 }
 
 static u64 srvloop_known_error(

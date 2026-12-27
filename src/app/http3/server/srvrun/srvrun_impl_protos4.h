@@ -58,8 +58,9 @@ usz srvrun_reap_losses_all(
     srvrun_loss_span* span);
 void srvrun_pmtu_reap_ack(srvrun_conn* c, u64 lo, u64 hi);
 void srvrun_feed_ack_range(srvrun_conn* c, u64 lo, u64 hi);
-void srvrun_feed_ecn(srvrun_conn* c, u64 largest_before, u64 now_ms);
-int  srvrun_loss_unbroken(
+void srvrun_feed_ecn(
+    srvrun_pth* h, const srvloop_path* p, u64 largest_before, u64 now_ms);
+int srvrun_loss_unbroken(
     const srvloop_path* p, const srvrun_loss_span* s, u64 largest_before);
 int srvrun_loss_long(const srvrun_conn* c, int slot, const srvrun_loss_span* s);
 void srvrun_feed_acks(

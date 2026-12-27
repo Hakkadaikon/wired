@@ -14,6 +14,9 @@ typedef struct {
    * it itself at step end if no slice went out. A caller that never sets
    * it (0, every plain srvloop user) keeps the original behavior. */
   u8 ack_defer;
+  /** The slots whose acknowledgement the last wired_srvloop_ack_peek wrote,
+   * one bit each; wired_srvloop_ack_mark_sent clears what those owe. */
+  u8 ack_slots;
   /** RFC 9000 10.1: now_ms of the first ack-eliciting 1-RTT send since the
    * last receive (0 = none yet); the idle timer restarts here. srvloop only
    * sets it: srvrun owns clearing it on receipt (srvrun_serve_slot), so a

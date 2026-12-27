@@ -100,9 +100,7 @@ static int srvrun_deferred_ack_due(srvrun_conn* c) {
     return 0;
   }
   c->l.ackst.ack_defer = 0;
-  return ackpolicy_should_ack(
-      &c->l.path[c->l.rxp].app_ack_policy, c->l.now_ms,
-      WIRED_SRVLOOP_MAX_ACK_DELAY_MS);
+  return wired_srvloop_ack_due(&c->l);
 }
 
 /* RFC 9000 13.2.1: a delayed ACK waits at most the delay window. */

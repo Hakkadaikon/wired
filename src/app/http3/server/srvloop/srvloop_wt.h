@@ -19,6 +19,7 @@
 #include "tls/ext/stp/server_tp.h"
 #include "tls/handshake/roles/server/server.h"
 #include "transport/conn/cid/peercid/peercid.h"
+#include "transport/conn/path/mpath/mpath.h"
 #include "transport/packet/frame/frame/connctl.h"
 
 /** RFC 9000 13.2.1: how long this server holds back an ACK for a single
@@ -884,6 +885,9 @@ typedef struct {
    * initial_max_path_id; while 0 the frames of the multipath extension are
    * unknown types. */
   u8 mp_on;
+  /** Which path IDs exist (RFC 10069 3): the slot of a PATH_ACK. Set by the
+   * owner before mp_on can become 1; wired_srvloop_init leaves it alone. */
+  const mpath* mp;
   /** RFC 9000 12.4 / 17.2 / 19: the transport error code (PROTOCOL_
    * VIOLATION, FRAME_ENCODING_ERROR, STREAM_STATE_ERROR, ...) of the first
    * opened packet this loop refused (srvloop_payload_error), 0 when none.

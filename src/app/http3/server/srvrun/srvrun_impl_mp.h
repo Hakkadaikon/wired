@@ -76,6 +76,9 @@ typedef struct {
    * tokens toward pace_debt too (srvrun_dg_need), so a backlog of them
    * cannot starve the streams (RFC 9221 5.1). */
   u8 pace_dg_last;
+  /** 1 once the client acknowledged a packet of this path: largest_acked 0
+   * alone may also mean that nothing was. */
+  u8 any_acked;
   /** RFC 8899 DPLPMTUD: the search state, giving pmtu_mps the Maximum
    * Packet Size to fill instead of a fixed guess. */
   pmtu pmtu;

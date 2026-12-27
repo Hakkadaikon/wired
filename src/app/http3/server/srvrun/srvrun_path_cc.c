@@ -86,17 +86,18 @@ u64 srvrun_css_acked(const srvrun_pth* p, u64 bytes) {
 
 /* Feed the step's one RTT sample (srvrun_ackstep_rtt, RFC 9406 4.2) to
  * the slow-start exit detector; on the verdict, end slow start by dropping
- * ssthresh to the current window. Round boundary: the next pn to be sent.
- * Does NOT touch the RTT estimator, which takes its own sample per step
- * from the largest acknowledged (RFC 9002 5.1, srvrun_rec_on_acks). */
+ * ssthresh to the current window. The key pn names the path. Round boundary:
+ * the next pn to be sent on it. Does NOT touch the RTT estimator, which takes
+ * its own sample per step from the largest acknowledged (RFC 9002 5.1,
+ * srvrun_rec_on_acks). */
 void srvrun_hystart_ack(srvrun_conn* c, u64 pn, u64 sent_ms, u64 now) {
-  srvrun_pth* p = &c->pth[SRVLOOP_ACK_SLOT];
+  int         slot = pnkey_slot(pn);
+  srvrun_pth* p    = &c->pth[slot];
   if (!srvrun_hystart_paces(p)) {
     return;
   }
   if (hystart_sample(
-          &p->hs, now - sent_ms, pn,
-          srvloop_next_key(&c->l, SRVLOOP_ACK_SLOT))) {
+          &p->hs, now - sent_ms, pn, srvloop_next_key(&c->l, slot))) {
     p->cc.ssthresh = p->cc.cwnd;
   }
 }

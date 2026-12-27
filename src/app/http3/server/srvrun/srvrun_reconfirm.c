@@ -144,14 +144,14 @@ void srvrun_reconfirm_slot(const srvrun_step_ctx* ctx, int slot) {
   }
 }
 
-/* RFC 9000 13.3: this step's ACK of the latest HANDSHAKE_DONE carrier ends
- * the re-sends (hs_done_pn1 0 names no packet, so it stays 0).
+/* RFC 9000 13.3: this step's ACK, for path p, of the latest HANDSHAKE_DONE
+ * carrier ends the re-sends (hs_done_pn1 0 names no packet, so it stays 0).
  * shortcut: only the latest copy counts, so an ACK of an older copy is
  * missed; the re-sends still end once a later copy is delivered and acked,
  * and a real client drops its Handshake keys after the first copy, so it
  * stops drawing them anyway. */
-void srvrun_reconfirm_on_acks(srvrun_conn* c) {
-  if (srvrun_pn_acked(c, c->l.ackst.hs_done_pn1 - 1)) {
+void srvrun_reconfirm_on_acks(srvrun_conn* c, const srvloop_path* p) {
+  if (srvrun_pn_acked(p, c->l.ackst.hs_done_pn1 - 1)) {
     c->l.ackst.hs_done_pn1 = 0;
     c->l.ackst.reconfirm_n = 0;
   }

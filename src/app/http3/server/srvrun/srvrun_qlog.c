@@ -119,10 +119,11 @@ void srvrun_qlog_lost(
  * srvrun_pto_deadline_ms needs for rttvar, with the peer's ACK Delay and
  * max_ack_delay (5.3) -- srtt_ms above stays the simpler ms-only EWMA
  * pacing already relies on, unchanged. */
-void srvrun_rtt_update(srvrun_conn* c, u64 sample_ms, u64 ack_delay_us) {
-  srvrun_pth* p = &c->pth[SRVLOOP_ACK_SLOT];
+void srvrun_rtt_update(
+    srvrun_conn* c, int slot, u64 sample_ms, u64 ack_delay_us) {
+  srvrun_pth* p = &c->pth[slot];
   if (!p->rtt.have_sample) {
-    p->rtt_from_pn = srvloop_next_key(&c->l, SRVLOOP_ACK_SLOT);
+    p->rtt_from_pn = srvloop_next_key(&c->l, slot);
   }
   p->latest_rtt_ms = sample_ms;
   p->srtt_ms       = p->srtt_ms ? (7 * p->srtt_ms + sample_ms) / 8 : sample_ms;
@@ -132,9 +133,9 @@ void srvrun_rtt_update(srvrun_conn* c, u64 sample_ms, u64 ack_delay_us) {
 }
 
 /* srvrun_rtt_update for a sample no peer ACK Delay applies to (the
- * handshake-measured boot sample). */
+ * boot sample, measured by the handshake and so slot 0's). */
 void srvrun_rtt_note(srvrun_conn* c, u64 sample_ms) {
-  srvrun_rtt_update(c, sample_ms, 0);
+  srvrun_rtt_update(c, 0, sample_ms, 0);
 }
 
 /* When the boot flight last sent anything, in either space. */

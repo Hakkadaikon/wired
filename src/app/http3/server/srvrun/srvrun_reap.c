@@ -25,8 +25,7 @@ static int srvrun_sess_losable(const srvrun_wtsend* w);
 static int srvrun_unrecorded(
     const srvrun_conn* c, const wired_sent_slice* e, u64 lo, u64 hi) {
   return wired_sendsess_covered(e, lo, hi) &&
-         sentmeta_find(&c->l.path[SRVLOOP_ACK_SLOT].sent, e->pn) ==
-             SENTMETA_CAP;
+         sentmeta_find(&c->l.path[pnkey_slot(hi)].sent, e->pn) == SENTMETA_CAP;
 }
 
 /* srvrun_ackstep_note for those packets by their slices, the rest of the
@@ -38,7 +37,7 @@ static void srvrun_ackstep_unrecorded(
   for (usz i = 0; i < sess->log_hi; i++) {
     const wired_sent_slice* e = &sess->log[i];
     if (srvrun_unrecorded(c, e, lo, hi)) {
-      srvrun_ackstep_note(&c->pth[SRVLOOP_ACK_SLOT], e->sent_ms, e->sl.len);
+      srvrun_ackstep_note(&c->pth[pnkey_slot(hi)], e->sent_ms, e->sl.len);
     }
   }
 }
@@ -54,7 +53,7 @@ static void srvrun_sess_ack_note(
   }
   bytes = wired_sendsess_peek_ack(sess, lo, hi, &newest);
   srvrun_pmtu_note_ack(
-      &c->pth[SRVLOOP_ACK_SLOT], bytes, srvrun_range_hits(sess, lo, hi), hi);
+      &c->pth[pnkey_slot(hi)], bytes, srvrun_range_hits(sess, lo, hi), hi);
   srvrun_ackstep_unrecorded(c, sess, lo, hi);
 }
 
@@ -70,7 +69,7 @@ static void srvrun_cc_range(
     return;
   }
   srvrun_sess_ack_note(
-      c, sess, u64_max(lo, c->pth[SRVLOOP_ACK_SLOT].mig.cc_from_pn), hi);
+      c, sess, u64_max(lo, c->pth[pnkey_slot(hi)].mig.cc_from_pn), hi);
   wired_sendsess_ack(sess, lo, hi);
 }
 

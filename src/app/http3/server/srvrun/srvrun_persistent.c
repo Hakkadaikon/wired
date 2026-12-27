@@ -48,21 +48,38 @@ static int srvrun_loss_counts(
   return lost && s->hi_pn >= p->mig.cc_from_pn;
 }
 
-void srvrun_feed_acks(
-    const srvrun_step_ctx* ctx, const srvrun_cfg* cfg, srvrun_conn* c) {
-  const srvloop_path* p              = &c->l.path[SRVLOOP_ACK_SLOT];
-  u64                 largest_before = c->pth[SRVLOOP_ACK_SLOT].largest_acked;
-  c->pth[SRVLOOP_ACK_SLOT].ackstep   = (srvrun_ackstep){0};
-  srvrun_reconfirm_on_acks(c);
+/* What the step acknowledged of the packets sent on slot. */
+static void srvrun_feed_acks_slot(
+    const srvrun_step_ctx* ctx,
+    const srvrun_cfg*      cfg,
+    srvrun_conn*           c,
+    int                    slot) {
+  const srvloop_path* p              = &c->l.path[slot];
+  srvrun_pth*         h              = &c->pth[slot];
+  u64                 largest_before = h->largest_acked;
+  h->ackstep                         = (srvrun_ackstep){0};
+  srvrun_reconfirm_on_acks(c, p);
   for (usz i = 0; i < p->ack_n; i++) {
     srvrun_feed_ack_range(c, p->ack_lo[i], p->ack_hi[i]);
   }
-  srvrun_ackstep_scan(c, ctx->now_ms); /* before the record drops them */
-  srvrun_rec_on_acks(c, ctx->now_ms);
-  srvrun_feed_ecn(c, largest_before, ctx->now_ms);
+  srvrun_ackstep_scan(c, slot, ctx->now_ms); /* before the record drops them */
+  srvrun_rec_on_acks(c, slot, ctx->now_ms);
+  srvrun_feed_ecn(h, p, largest_before, ctx->now_ms);
   /* RFC 9002 A.7: lost packets are removed before OnPacketsAcked */
-  srvrun_loss_pass(cfg, c, SRVLOOP_ACK_SLOT, ctx->now_ms, largest_before);
-  srvrun_ackstep_grow(c, ctx->now_ms);
+  srvrun_loss_pass(cfg, c, slot, ctx->now_ms, largest_before);
+  srvrun_ackstep_grow(h, ctx->now_ms);
+}
+
+/* Slot 0 also gets its loss pass in a step without an ACK; the other paths
+ * leave that to their loss timers. */
+void srvrun_feed_acks(
+    const srvrun_step_ctx* ctx, const srvrun_cfg* cfg, srvrun_conn* c) {
+  srvrun_feed_acks_slot(ctx, cfg, c, 0);
+  for (int i = 1; i < srvloop_path_n(&c->l); i++) {
+    if (c->l.path[i].ack_n) {
+      srvrun_feed_acks_slot(ctx, cfg, c, i);
+    }
+  }
 }
 
 /* RFC 9002 A.10 + OnPacketsLost for the packets of path slot: the pass after an

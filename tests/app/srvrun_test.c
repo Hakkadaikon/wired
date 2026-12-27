@@ -7837,8 +7837,8 @@ static void test_srvrun_css_quarter_growth_on_ack(void) {
     c->l.path[0].tx_pn = 1;
     c->l.path[0].ack_n = 1; /* ack_lo/hi[0] = 0 */
     srvrun_cc_range(c, &c->resp[0].sess, 0, 0);
-    srvrun_ackstep_scan(c, 40);
-    srvrun_ackstep_grow(c, 40);
+    srvrun_ackstep_scan(c, 0, 40);
+    srvrun_ackstep_grow(&c->pth[0], 40);
     CHECK(c->pth[0].cc.cwnd == w0 + 25);
   }
   c->up = 0;
@@ -15961,7 +15961,7 @@ static void test_srvrun_multi_range_ack_via_srvrun_on_step(void) {
 
 /* Direct: srvrun_on_step writes its ctx->now_ms straight into
  * c->l.now_ms every step -- the exact field ackpolicy_should_ack reads
- * for the delayed-ACK timer (srvloop.c's app_ack_due) -- proving there is
+ * for the delayed-ACK timer (wired_srvloop_ack_due) -- proving there is
  * one shared clock, not a second independent one for the ACK timer.
  * srvrun_pto_deadline_ms/srvrun_pto_resps read the very same ctx->now_ms
  * argument on this same step (srvrun.c:2614), so a value observed here on
@@ -16479,6 +16479,7 @@ static void sr_ku_ack_tick(srvrun_state* st, u64 acked, u64 now_ms) {
   cfg.env                           = &g_srvrun_env;
   tick                              = (srvrun_step_ctx){&cfg, 0, st, now_ms, 0};
   st->conns[0].pth[0].largest_acked = acked;
+  st->conns[0].pth[0].any_acked     = 1;
   srvrun_sess_on_step(&tick, 0);
 }
 
@@ -20461,9 +20462,9 @@ static void sr_wtsend_ack_all_inflight(
   c->l.path[0].ack_n     = 1;
   c->pth[0].ackstep      = (srvrun_ackstep){0};
   srvrun_feed_ack_range(c, lo, hi);
-  srvrun_ackstep_scan(c, now); /* production order: srvrun_feed_acks */
-  srvrun_rec_on_acks(c, now);
-  srvrun_ackstep_grow(c, now);
+  srvrun_ackstep_scan(c, 0, now); /* production order: srvrun_feed_acks */
+  srvrun_rec_on_acks(c, 0, now);
+  srvrun_ackstep_grow(&c->pth[0], now);
   c->pth[0].srtt_ms      = 0;
   c->pth[0].next_send_ms = 0;
 }

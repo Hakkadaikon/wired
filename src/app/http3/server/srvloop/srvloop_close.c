@@ -5,7 +5,7 @@ static u64  srvloop_close_alert_code(const conn_close_frame* cc);
 static void srvloop_push_ack(srvloop_path* p, u64 lo, u64 hi);
 static int  srvloop_ecn_newer(const srvloop_path* p, const ack_frame* f);
 static void srvloop_note_ecn(srvloop_path* p, const ack_frame* f);
-static void srvloop_take_ack(wired_srvloop* l, const u8* buf, usz n);
+static void srvloop_take_ack(wired_srvloop* l, const framewalk_item* fr);
 static void srvloop_note_largest(srvloop_path* p, const ack_frame* f);
 
 /* RFC 9000 19.19: 1 if type is either CONNECTION_CLOSE variant. */
@@ -81,17 +81,20 @@ static void srvloop_note_largest(srvloop_path* p, const ack_frame* f) {
   p->delay_raw = f->ack_delay;
 }
 
-/* Decode one ACK frame and record its ranges (RFC 9000 19.3). */
-static void srvloop_take_ack(wired_srvloop* l, const u8* buf, usz n) {
-  srvloop_path* p = &l->path[SRVLOOP_ACK_SLOT];
+/* Decode one ACK or PATH_ACK frame and record its ranges (RFC 9000 19.3) for
+ * the path it is for, whichever path it came on (RFC 10069 3.1). */
+static void srvloop_take_ack(wired_srvloop* l, const framewalk_item* fr) {
   ack_frame     f;
-  if (ack_decode(buf, n, &f) == 0) {
+  int           slot = srvloop_mp_ack_read(l, fr, &f);
+  srvloop_path* p;
+  if (slot < 0) {
     return;
   }
+  p = &l->path[slot];
   srvloop_note_largest(p, &f);
   for (usz i = 0; i < f.n_ranges; i++) {
-    u64 lo = pnkey_of(SRVLOOP_ACK_SLOT, f.ranges[i].lo);
-    u64 hi = pnkey_of(SRVLOOP_ACK_SLOT, f.ranges[i].hi);
+    u64 lo = pnkey_of(slot, f.ranges[i].lo);
+    u64 hi = pnkey_of(slot, f.ranges[i].hi);
     srvloop_ackd_on_acked(l, lo, hi); /* RFC 9000 13.2.3 */
     srvloop_push_ack(p, lo, hi);
   }
@@ -106,8 +109,8 @@ void srvloop_collect_acks(wired_srvloop* l, wired_span pl) {
   framewalk_item fr;
   framewalk_init(&it, pl.p, pl.n);
   while (framewalk_next(&it, &fr)) {
-    if (frame_classify(fr.type) == FK_ACK) {
-      srvloop_take_ack(l, fr.start, fr.remaining);
+    if (srvloop_ack_kind(frame_classify(fr.type))) {
+      srvloop_take_ack(l, &fr);
     }
   }
 }

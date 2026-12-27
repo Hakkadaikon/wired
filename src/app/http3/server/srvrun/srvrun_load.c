@@ -10,10 +10,10 @@
 
 static u32 srvrun_reset_limit(const srvrun_cfg* cfg);
 static int srvrun_reset_flooded(const srvrun_cfg* cfg, const srvrun_conn* c);
-static int srvrun_ack_hits_sent(const srvrun_conn* c);
+static int srvrun_ack_hits_sent(const srvloop_path* p);
 static int srvrun_sess_hit(int in_use, const wired_sendsess* s, u64 lo, u64 hi);
 static int srvrun_sess_acked(const srvrun_conn* c, u64 lo, u64 hi);
-static int srvrun_ack_progress(const srvrun_conn* c);
+static int srvrun_ack_progress(const srvrun_conn* c, const srvloop_path* p);
 static int srvrun_dg_progress(const srvrun_rxmark* m, const srvrun_conn* c);
 static int srvrun_rx_progress(const srvrun_rxmark* m, const srvrun_conn* c);
 static int srvrun_noprog_counts(const srvrun_rxmark* m, const srvrun_conn* c);
@@ -45,10 +45,9 @@ static int srvrun_reset_flooded(const srvrun_cfg* cfg, const srvrun_conn* c) {
          c->l.peer_reset_n > WIRED_SRVLOOP_RESET_Q;
 }
 
-/* 1 if one of this step's ACK ranges covers pn. */
-int srvrun_pn_acked(const srvrun_conn* c, u64 pn) {
-  const srvloop_path* p   = &c->l.path[SRVLOOP_ACK_SLOT];
-  int                 hit = 0;
+/* 1 if one of this step's ACK ranges for p covers the key pn. */
+int srvrun_pn_acked(const srvloop_path* p, u64 pn) {
+  int hit = 0;
   for (usz r = 0; r < p->ack_n; r++) {
     hit |= u64_pn1_in(pn + 1, p->ack_lo[r], p->ack_hi[r]);
   }
@@ -59,15 +58,15 @@ int srvrun_pn_acked(const srvrun_conn* c, u64 pn) {
  * application data, i.e. a newly acknowledged STREAM or DATAGRAM packet:
  * srvrun_rec_on_acks (RFC 9002 A.7) reclaims acknowledged slots later in
  * the step, from srvrun_feed_acks in srvrun_sess_on_step. */
-static int srvrun_ack_hits_sent(const srvrun_conn* c) {
-  const sentmeta* m   = &c->l.path[SRVLOOP_ACK_SLOT].sent;
+static int srvrun_ack_hits_sent(const srvloop_path* p) {
+  const sentmeta* m   = &p->sent;
   int             hit = 0;
-  if (!c->l.path[SRVLOOP_ACK_SLOT].ack_n) {
+  if (!p->ack_n) {
     return 0;
   }
   for (usz i = sentmeta_next(m, 0); i < SENTMETA_CAP;
        i     = sentmeta_next(m, i + 1)) {
-    hit |= m->pkts[i].app & srvrun_pn_acked(c, m->pkts[i].pn);
+    hit |= m->pkts[i].app & srvrun_pn_acked(p, m->pkts[i].pn);
   }
   return hit;
 }
@@ -98,11 +97,18 @@ static int srvrun_sess_acked(const srvrun_conn* c, u64 lo, u64 hi) {
  * seen (it is not counted in cwnd either). Key DATAGRAM sends by pn once
  * cwnd can exceed SENTMETA_CAP packets: DATAGRAM-only delivery at about
  * 100 Mbps x 100 ms could close in about 0.2 s, about 20 Mbps does not. */
-static int srvrun_ack_progress(const srvrun_conn* c) {
-  const srvloop_path* p   = &c->l.path[SRVLOOP_ACK_SLOT];
-  int                 hit = srvrun_ack_hits_sent(c);
+static int srvrun_ack_progress(const srvrun_conn* c, const srvloop_path* p) {
+  int hit = srvrun_ack_hits_sent(p);
   for (usz r = 0; r < p->ack_n; r++) {
     hit |= srvrun_sess_acked(c, p->ack_lo[r], p->ack_hi[r]);
+  }
+  return hit;
+}
+
+static int srvrun_any_ack_progress(const srvrun_conn* c) {
+  int hit = 0;
+  for (int i = 0; i < srvloop_path_n(&c->l); i++) {
+    hit |= srvrun_ack_progress(c, &c->l.path[i]);
   }
   return hit;
 }
@@ -125,7 +131,7 @@ static int srvrun_dg_progress(const srvrun_rxmark* m, const srvrun_conn* c) {
  * a payload, or an ACK of our application data. */
 static int srvrun_rx_progress(const srvrun_rxmark* m, const srvrun_conn* c) {
   return c->l.ackst.rx_fresh != m->rx_fresh || srvrun_dg_progress(m, c) ||
-         srvrun_ack_progress(c);
+         srvrun_any_ack_progress(c);
 }
 
 /* The step admitted a 1-RTT packet on a confirmed connection -- a booting

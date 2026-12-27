@@ -5731,7 +5731,7 @@ static void test_srvloop_ack_encode_overflow_falls_back_safely(void) {
   {
     u8        buf[512];
     ack_frame a;
-    usz       n = app_ack_encode_ranges(&f.l, buf, sizeof buf);
+    usz       n = app_ack_encode_ranges(&f.l, 0, buf, sizeof buf);
     CHECK(n != 0 && ack_decode(buf, n, &a) == n);
     CHECK(a.n_ranges == ACK_MAX_RANGES);
     CHECK(a.ranges[0].hi == 65 && a.ranges[ACK_MAX_RANGES - 1].lo == 3);
@@ -5764,7 +5764,8 @@ static void test_srvloop_ack_pn_spaces_independent(void) {
  * case). Uses a second confirmed step with no new packet to observe: the
  * confirm step's own piggyback already cleared pending, so this next step
  * (an empty datagram is not a legal drive, so instead observe
- * srvloop_emit_ack_only declining directly) is exercised via app_ack_due. */
+ * srvloop_emit_ack_only declining directly) is exercised via
+ * wired_srvloop_ack_due. */
 static void test_srvloop_ack_nothing_pending_no_ack_frame_emitted(void) {
   struct lp_fix f;
   u8            out[1024];
@@ -5777,7 +5778,7 @@ static void test_srvloop_ack_nothing_pending_no_ack_frame_emitted(void) {
           WIRED_SRVLOOP_MAX_ACK_DELAY_MS) == 0);
   {
     u8  buf[288];
-    usz n = app_ack_encode_ranges(&f.l, buf, sizeof buf);
+    usz n = app_ack_encode_ranges(&f.l, 0, buf, sizeof buf);
     CHECK(n == 0);
   }
 }
@@ -5801,7 +5802,7 @@ static void test_srvloop_ack_delay_field_encodes_actual_delay(void) {
   f.l.now_ms += WIRED_SRVLOOP_MAX_ACK_DELAY_MS;
   {
     u8  buf[288];
-    usz n = app_ack_encode_ranges(&f.l, buf, sizeof buf);
+    usz n = app_ack_encode_ranges(&f.l, 0, buf, sizeof buf);
     CHECK(n > 0);
     CHECK(ack_decode(buf, n, &a) > 0);
     CHECK(a.ack_delay > 0);
@@ -5811,7 +5812,7 @@ static void test_srvloop_ack_delay_field_encodes_actual_delay(void) {
   f.l.now_ms += 4 * WIRED_SRVLOOP_MAX_ACK_DELAY_MS;
   {
     u8  buf[288];
-    usz n  = app_ack_encode_ranges(&f.l, buf, sizeof buf);
+    usz n  = app_ack_encode_ranges(&f.l, 0, buf, sizeof buf);
     u64 us = (f.l.now_ms - f.l.path[0].app_ack_policy.since_tick) * 1000;
     CHECK(ack_decode(buf, n, &a) > 0);
     CHECK(a.ack_delay == ack_delay_encode(us, ACK_DELAY_EXPONENT_DEFAULT));

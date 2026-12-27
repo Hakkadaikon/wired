@@ -12,13 +12,14 @@
 
 u64  srvrun_loss_delay_us(const srvrun_pth* p);
 u64  srvrun_peer_max_ack_delay_us(const srvrun_conn* c);
-void srvrun_rtt_update(srvrun_conn* c, u64 sample_ms, u64 ack_delay_us);
-int  srvrun_pn_acked(const srvrun_conn* c, u64 pn);
+void srvrun_rtt_update(
+    srvrun_conn* c, int slot, u64 sample_ms, u64 ack_delay_us);
+int  srvrun_pn_acked(const srvloop_path* p, u64 pn);
 int  srvrun_cc_recovering(const srvrun_pth* p, u64 sent_ms);
 void srvrun_ackstep_note(srvrun_pth* p, u64 sent_ms, u64 bytes);
-void srvrun_ackstep_scan(srvrun_conn* c, u64 now_ms);
-void srvrun_ackstep_grow(srvrun_conn* c, u64 now_ms);
-void srvrun_rec_on_acks(srvrun_conn* c, u64 now_ms);
+void srvrun_ackstep_scan(srvrun_conn* c, int slot, u64 now_ms);
+void srvrun_ackstep_grow(srvrun_pth* p, u64 now_ms);
+void srvrun_rec_on_acks(srvrun_conn* c, int slot, u64 now_ms);
 void srvrun_rec_detect(srvrun_conn* c, int slot, u64 now_ms);
 usz  srvrun_bytes_in_flight(const srvrun_conn* c, int slot);
 usz  srvrun_boot_inflight(const srvrun_conn* c);

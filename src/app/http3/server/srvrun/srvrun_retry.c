@@ -94,6 +94,7 @@ static void srvrun_conn_fresh(
   c->l.qlog_path   = ctx->cfg->qlog_path;
   c->l.qlog_group  = (u64)slot;
   mpath_init(&c->mp, 1, 0);
+  c->l.mp = &c->mp;
   srvrun_pth_init(ctx->cfg, &c->pth[0], ctx->peer, srvrun_rx_fd(ctx->cfg));
   /* the {0} slot wipe above left every resp[].bigbuf_row at 0 -- a VALID
    * pool row index. The teardown sweep (srvrun_free_bigbuf_rows) would then

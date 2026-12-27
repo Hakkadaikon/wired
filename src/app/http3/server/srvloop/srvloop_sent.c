@@ -1,49 +1,42 @@
 #include "app/http3/server/srvloop/srvloop_sent.h"
 
-#include "common/bytes/util/num.h"
+#include "app/http3/server/srvloop/srvloop_impl.h"
 #include "common/platform/rng/rng.h"
-#include "transport/packet/frame/frame/ack.h"
-#include "transport/packet/frame/frame/dispatch.h"
-#include "transport/packet/frame/pipeline/framewalk.h"
 #include "transport/recovery/detect/recovery/inflight.h"
 
 /** The parts of one 1-RTT payload the sent-packet record keeps. */
 typedef struct {
-  int eliciting;    /**< RFC 9002 2: an ack-eliciting frame */
-  int padded;       /**< a PADDING frame */
-  u64 ack_largest1; /**< 1 + an ACK frame's Largest Acknowledged, 0 none */
-  int app;          /**< a STREAM or DATAGRAM frame (RFC 9000 21.9) */
+  int eliciting; /**< RFC 9002 2: an ack-eliciting frame */
+  int padded;    /**< a PADDING frame */
+  int app;       /**< a STREAM or DATAGRAM frame (RFC 9000 21.9) */
 } srvloop_sent_kind;
 
-/* 1 + the Largest Acknowledged of the ACK frame at fr (0 if malformed). */
-static u64 srvloop_sent_ack_largest1(const framewalk_item* fr) {
-  ack_frame f;
-  if (!ack_decode(fr->start, fr->remaining, &f)) {
-    return 0;
+/* Remember the sent packet pn as carrying the ACK or PATH_ACK frame fr, with
+ * the path that frame is for: pn itself may have left on another. */
+static void srvloop_ackd_note(
+    wired_srvloop* l, u64 pn, const framewalk_item* fr) {
+  ack_frame     f;
+  int           slot = srvloop_mp_ack_read(l, fr, &f);
+  srvloop_path* p;
+  if (slot < 0) {
+    return;
   }
-  return f.ranges[0].hi + 1;
+  p                             = &l->path[slot];
+  p->ackd_pn1[p->ackd_next]     = srvloop_tx_key(l, pn) + 1;
+  p->ackd_largest[p->ackd_next] = f.ranges[0].hi;
+  p->ackd_next                  = (u8)((p->ackd_next + 1) % WIRED_SRVLOOP_ACKD);
 }
 
-static void srvloop_sent_frame(srvloop_sent_kind* k, const framewalk_item* fr) {
+/* Add frame fr of the sent packet pn to k. */
+static void srvloop_sent_frame(
+    wired_srvloop* l, u64 pn, srvloop_sent_kind* k, const framewalk_item* fr) {
   frame_kind kind = frame_classify(fr->type);
   k->eliciting |= frame_ack_eliciting(kind);
   k->padded |= kind == FK_PADDING;
   k->app |= (kind == FK_STREAM) | (kind == FK_DATAGRAM);
-  if (kind == FK_ACK) {
-    k->ack_largest1 = srvloop_sent_ack_largest1(fr);
+  if (srvloop_ack_kind(kind)) {
+    srvloop_ackd_note(l, pn, fr);
   }
-}
-
-/* Remember pn as carrying an ACK whose Largest Acknowledged is
- * ack_largest1 - 1 (no-op when ack_largest1 is 0). */
-static void srvloop_ackd_note(wired_srvloop* l, u64 pn, u64 ack_largest1) {
-  srvloop_path* p = &l->path[SRVLOOP_ACK_SLOT];
-  if (!ack_largest1) {
-    return;
-  }
-  p->ackd_pn1[p->ackd_next]     = srvloop_tx_key(l, pn) + 1;
-  p->ackd_largest[p->ackd_next] = ack_largest1 - 1;
-  p->ackd_next                  = (u8)((p->ackd_next + 1) % WIRED_SRVLOOP_ACKD);
 }
 
 static void srvloop_ackd_path(srvloop_path* p, u64 lo, u64 hi) {
@@ -70,13 +63,13 @@ static int srvloop_sent_grew(const wired_srvloop_send_in* in, usz sealed) {
 }
 
 static srvloop_sent_kind srvloop_sent_classify(
-    const wired_srvloop_send_in* in, usz sealed) {
-  srvloop_sent_kind k = {0, 0, 0, 0};
+    wired_srvloop* l, const wired_srvloop_send_in* in, usz sealed) {
+  srvloop_sent_kind k = {0, 0, 0};
   framewalk         it;
   framewalk_item    fr;
   framewalk_init(&it, in->payload.p, in->payload.n);
   while (framewalk_next(&it, &fr)) {
-    srvloop_sent_frame(&k, &fr);
+    srvloop_sent_frame(l, in->pn, &k, &fr);
   }
   k.padded |= srvloop_sent_grew(in, sealed);
   return k;
@@ -196,12 +189,11 @@ int srvloop_send_onertt_rec(
      * become reachable from peer input. */
     return 0;
   }
-  k = srvloop_sent_classify(in, out->len);
+  k = srvloop_sent_classify(l, in, out->len);
   sentmeta_on_sent(
       &p->sent, &(sentmeta_out){
                     srvloop_tx_key(l, in->pn), l->now_ms, k.eliciting,
                     pkt_in_flight(k.eliciting, k.padded), out->len, k.app});
-  srvloop_ackd_note(l, in->pn, k.ack_largest1);
   srvloop_sent_elicit(l, k.eliciting);
   p->nonelicit_n = k.eliciting ? 0 : p->nonelicit_n + 1;
   srvloop_pn_skip_maybe(p);

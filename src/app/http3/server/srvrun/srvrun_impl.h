@@ -71,7 +71,7 @@ void srvrun_path_step(
     const srvrun_rxmark*   mark);
 void srvrun_reconfirm_on_hs_probe(
     const srvrun_step_ctx* ctx, srvrun_conn* c, wired_mspan dg);
-void srvrun_reconfirm_on_acks(srvrun_conn* c);
+void srvrun_reconfirm_on_acks(srvrun_conn* c, const srvloop_path* p);
 int  srvrun_hs_probe_pending(
     const srvrun_conn* c,
     int                booting,

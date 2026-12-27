@@ -85,6 +85,9 @@ static void srvrun_live_prepare(const srvrun_step_ctx* ctx, srvrun_conn* c) {
   c->l.now_ms = ctx->now_ms; /* share srvrun's own PTO/RTT clock with
                               * ackpolicy's delayed-ACK timer, not a
                               * second one. */
+  /* RFC 9001 6.5: keys that went stale in silence must not be tried on this
+   * packet; the discard at the end of a step came too early for them. */
+  srvrun_ku_discard_stale(c, ctx->now_ms);
   srvrun_roll_reset_window(c, ctx->now_ms);
   c->l.peer_reset_n    = 0; /* this step's own queue (wired_srvloop doc) */
   c->l.ackst.ack_defer = 1; /* RFC 9000 13.2.1: suppress the bare-ACK packet

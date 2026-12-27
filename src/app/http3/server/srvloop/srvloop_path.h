@@ -33,10 +33,6 @@
  * acknowledges them (the value quic-go uses, maxNonAckElicitingAcks). */
 #define WIRED_SRVLOOP_ELICIT_EVERY 19
 
-/** The slot an ACK frame is for: RFC 9000 19.3's frame names no path, so it
- * is path ID 0's (RFC 10069 4.1), which has slot 0. */
-#define SRVLOOP_ACK_SLOT 0
-
 /** What one path of a connection keeps about its packets (RFC 10069 1:
  * every path has its own packet number space). Numbers are plain ones where
  * they can only be this path's; members holding keys (pnkey.h) say so. The

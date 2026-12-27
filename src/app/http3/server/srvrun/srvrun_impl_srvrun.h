@@ -821,7 +821,9 @@ _Static_assert(
     "a resent slice splits into at most two");
 /* Payload room reserved ahead of a slice for a piggybacked multi-range ACK
  * -- same sizing rationale as respond.c's emit_ack_only pl[288] (room for
- * ACK_MAX_RANGES ranges, not just one pn). */
+ * ACK_MAX_RANGES ranges, not just one pn). RECVPN_WINDOW keeps every gap and
+ * length after the first range in one byte, so a PATH_ACK takes at most 113
+ * bytes and two paths always fit; what does not fit stays owed. */
 #define SRVRUN_ACK_ROOM 288
 /* Sealed datagrams one GSO staging batch can hold: 16 x 1500 = 24KB per env
  * lands in the 14-48 packets/syscall ballpark quiche/quic-go batch at;
