@@ -1,0 +1,164 @@
+name: Interop run
+
+# Runs chosen quic-interop-runner cases against the interop image built from
+# one commit. By hand only: it answers "does this change still work with
+# other implementations". interop.yml is the weekly run.
+#
+# What the runner checks in the default cases (testcases_quic.py):
+#   rebind-port, rebind-addr -- the simulator changes the client's port (or
+#     address) 1 s into a 10 MB transfer and every 5 s after that. The files
+#     must arrive, the server's first packet on each new path must carry a
+#     PATH_CHALLENGE, and the client must answer every one of them.
+#   connectionmigration -- a 2 MB transfer during which the client itself
+#     moves to the server's preferred address; the checks above, and a new
+#     DCID in the client's first packet on the new path.
+# The client container is only asked for "transfer" in all three, so a client
+# that cannot migrate does not report "?". It gets a cross with "Server saw
+# only a single path in use" in output.txt. quic-go is known to do that in
+# connectionmigration; ngtcp2 and picoquic pass all three.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Commit, branch or tag to build (empty = the ref this run is started on)
+        default: ""
+      tests:
+        description: Comma-separated test cases
+        default: rebind-port,rebind-addr,connectionmigration
+      clients:
+        description: Comma-separated clients
+        default: quic-go,ngtcp2,picoquic
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      TESTS: ${{ inputs.tests }}
+      CLIENTS: ${{ inputs.clients }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+
+      # The simulator's compose file uses the network `interface_name`
+      # option, which needs Docker Engine 28.1 or later.
+      - name: upgrade Docker Engine to 28.1+
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ca-certificates curl
+          sudo install -m 0755 -d /etc/apt/keyrings
+          sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+          sudo chmod a+r /etc/apt/keyrings/docker.asc
+          . /etc/os-release
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $VERSION_CODENAME stable" \
+            | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
+          sudo apt-get update
+          sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin
+          docker version
+
+      - name: install tshark (the runner needs Wireshark 4.5+)
+        run: |
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y tshark
+          tshark --version
+
+      - name: build server binary
+        run: CONNTABLE_CAP=64 nix develop -c just ninja examples/word_list/wired_server
+
+      - name: build docker image
+        run: docker build -t wired-interop -f interop/Dockerfile .
+
+      # The same runner commit as interop.yml.
+      - name: clone quic-interop-runner
+        run: |
+          git clone https://github.com/Hakkadaikon/quic-interop-runner.git runner
+          git -C runner checkout -q 1d6f6554ac8e3b7c4cca0e3d40fd69f661420673
+          jq '.wired = {image: "wired-interop", url: "https://github.com/Hakkadaikon/wired", role: "server"}' \
+            runner/implementations_quic.json > impl.json
+          mv impl.json runner/implementations_quic.json
+
+      # The runner's pyshark does not work on Python 3.14 (see interop.yml).
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: install runner requirements
+        run: |
+          python3 -m venv runner/.venv
+          runner/.venv/bin/pip install --quiet -r runner/requirements.txt
+
+      # One runner process per cell: a trace check that raises ends the whole
+      # process, and with several clients the runner turns a case that fails
+      # with all of them into "unsupported".
+      - name: run the test cases
+        working-directory: runner
+        run: |
+          mkdir results
+          git -C .. rev-parse HEAD > results/commit
+          for client in $(echo "$CLIENTS" | tr ',' ' '); do
+            for t in $(echo "$TESTS" | tr ',' ' '); do
+              ./.venv/bin/python run.py -s wired -c "$client" -t "$t" \
+                --log-dir "logs/$client-$t" --json "results/$client-$t.json" \
+                2>&1 | tee "results/$client-$t.txt"
+            done
+          done
+          # The client and simulator images are "latest": record what ran.
+          docker image ls --digests > results/images.txt
+
+      # A cell without a result (unknown name, crashed check, client image
+      # that did not start) counts as failed: the runner exits 0 on some.
+      - name: result table
+        working-directory: runner
+        run: |
+          python3 - <<'PY' | tee results/table.md >> "$GITHUB_STEP_SUMMARY"
+          import json, os
+          names = lambda key: os.environ[key].replace(",", " ").split()
+          symbol = {"succeeded": "✓", "failed": "✕", "unsupported": "? (unsupported)"}
+
+          def cell(client, test):
+              try:
+                  with open(f"results/{client}-{test}.json") as f:
+                      out = json.load(f)
+              except FileNotFoundError:
+                  return "✕ (no result)"
+              got = [r["result"] for r in sum(out["results"] + out["measurements"], [])]
+              return symbol.get(got[0] if got else None, "✕ (no result)")
+
+          tests = names("TESTS")
+          print("| client | " + " | ".join(tests) + " |")
+          print("|---" * (len(tests) + 1) + "|")
+          for client in names("CLIENTS"):
+              print(f"| {client} | " + " | ".join(cell(client, t) for t in tests) + " |")
+          PY
+          cat results/table.md
+          grep -q '^| .*[✓✕?]' results/table.md
+          ! grep '✕' results/table.md
+
+      # Key log lines are removed, not only keys.log: a client may print them.
+      # The upload is skipped unless a second search finds nothing.
+      - name: remove TLS secrets from the logs
+        id: strip
+        if: always()
+        working-directory: runner
+        run: |
+          mkdir -p logs results
+          secret='TRAFFIC_SECRET|CLIENT_RANDOM|EXPORTER_SECRET'
+          grep -rlE "$secret" logs results | xargs -r -d '\n' sed -i -E "/$secret/d"
+          rc=0
+          grep -rqE "$secret" logs results || rc=$?
+          test "$rc" -eq 1
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && steps.strip.outcome == 'success'
+        with:
+          name: interop-run
+          path: |
+            runner/results
+            runner/logs
+            !runner/logs/**/keys.log
