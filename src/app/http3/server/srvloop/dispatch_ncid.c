@@ -2,6 +2,7 @@
 
 static void gather_one_path_response(wired_srvloop* l, wired_span frame);
 static int  ncid_well_formed(usz n, const ncid_frame* f);
+static void ncid_add(wired_srvloop* l, const ncid_frame* f);
 static void gather_one_ncid(wired_srvloop* l, wired_span frame);
 static void gather_one_retire(wired_srvloop* l, wired_span frame);
 static int  max_stream_data_slot_for(const wired_srvloop* l, u64 stream_id);
@@ -42,18 +43,24 @@ static int ncid_well_formed(usz n, const ncid_frame* f) {
   return n && ncid_check(f->seq, f->retire_prior_to, f->cid_len);
 }
 
-/* RFC 9000 19.15: keep one well-formed NEW_CONNECTION_ID frame for the
- * owner (one past WIRED_SRVLOOP_NCID_RX is skipped); a malformed one latches
- * ncid_malformed, a FRAME_ENCODING_ERROR. */
+/* Add f to the owner's pool, up to the step's first error: the connection
+ * closes on that one. */
+static void ncid_add(wired_srvloop* l, const ncid_frame* f) {
+  if (l->pcid && !l->ncid_err) {
+    l->ncid_err = peercid_add(l->pcid, f);
+  }
+}
+
+/* RFC 9000 19.15: every well-formed NEW_CONNECTION_ID frame goes to the pool
+ * at once, because its packet is acknowledged and the peer never sends it
+ * again; a malformed one latches ncid_malformed, a FRAME_ENCODING_ERROR. */
 static void gather_one_ncid(wired_srvloop* l, wired_span frame) {
   ncid_frame f;
   if (!ncid_well_formed(ncid_decode(frame.p, frame.n, &f), &f)) {
     l->ncid_malformed = 1;
     return;
   }
-  if (l->ncid_rx_n < WIRED_SRVLOOP_NCID_RX) {
-    l->ncid_rx[l->ncid_rx_n++] = f;
-  }
+  ncid_add(l, &f);
 }
 
 int srvloop_gather_ncid(wired_srvloop* l, const u8* payload, usz len) {
@@ -71,15 +78,16 @@ int srvloop_gather_ncid(wired_srvloop* l, const u8* payload, usz len) {
   return seen;
 }
 
-/* RFC 9000 19.16: keep one RETIRE_CONNECTION_ID's sequence number for the
- * owner; a truncated frame is ignored. */
+/* RFC 9000 19.16: note which live ID one RETIRE_CONNECTION_ID retires, for the
+ * owner to replace; a truncated frame is ignored. */
 static void gather_one_retire(wired_srvloop* l, wired_span frame) {
   u64 seq;
   if (!retire_cid_decode(frame.p, frame.n, &seq)) {
     return;
   }
-  if (l->retire_rx_n < WIRED_SRVLOOP_NCID_RX) {
-    l->retire_rx[l->retire_rx_n++] = seq;
+  l->retire_hi = u64_max(l->retire_hi, seq);
+  for (usz i = 0; i < l->own_n; i++) {
+    l->retire_hit |= (u8)((l->own_seq[i] == seq) << i);
   }
 }
 

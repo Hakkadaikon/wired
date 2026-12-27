@@ -29,7 +29,6 @@ void srvrun_path_step(
   if (!ctx->peer) {
     return;
   }
-  srvrun_path_seed(ctx->cfg, c);
   srvrun_path_note_rx(ctx, c, dg.n);
   srvrun_path_take_cids(ctx->cfg, c);
   srvrun_path_take_retires(ctx, c);

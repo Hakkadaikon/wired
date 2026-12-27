@@ -8162,8 +8162,8 @@ static void test_srvloop_drop_newer_discards_only_newer(void) {
   CHECK(recvpn_seen(&f.l.path[0].ack_recv.r[PNS_APP], 6) == 1);
 }
 
-/* RFC 9000 19.15: every NEW_CONNECTION_ID frame the step processed is kept
- * for the owner, one per frame; a malformed one is skipped. */
+/* RFC 9000 19.15: every NEW_CONNECTION_ID frame the step processed is added to
+ * the owner's pool; with no pool set it is only checked. */
 static void test_srvloop_ncid_latched(void) {
   struct lp_fix f;
   u8            out[1024], pl[128];
@@ -8171,14 +8171,21 @@ static void test_srvloop_ncid_latched(void) {
   ncid_frame    a  = {1, 0, 6, {1, 1, 1, 1, 1, 1}, {0}};
   ncid_frame    b  = {2, 1, 6, {2, 2, 2, 2, 2, 2}, {0}};
   usz           n  = ncid_encode(pl, sizeof pl, &a);
+  peercid       p;
   n += ncid_encode(pl + n, sizeof pl - n, &b);
   lp_confirm(&f, &ob);
+  peercid_init(&p, wired_span_of((const u8[]){7, 7, 7, 7, 7, 7}, 6));
+  f.l.pcid = &p;
   srvloop_np_step(&f, 5, pl, n);
-  CHECK(f.l.ncid_rx_n == 2);
-  CHECK(f.l.ncid_rx[0].seq == 1 && f.l.ncid_rx[0].cid[0] == 1);
-  CHECK(f.l.ncid_rx[1].seq == 2 && f.l.ncid_rx[1].retire_prior_to == 1);
-  srvloop_np_step(&f, 6, g_np_ping, 1);
-  CHECK(f.l.ncid_rx_n == 0);
+  CHECK(p.e[0].in_use && p.e[0].seq == 2 && p.e[0].cid[0] == 2);
+  CHECK(p.e[1].in_use && p.e[1].seq == 1 && p.e[1].cid[0] == 1);
+  CHECK(p.rpt == 1 && f.l.ncid_err == 0);
+  f.l.ncid_err   = 9; /* the last step's results do not outlive it */
+  f.l.retire_hi  = 9;
+  f.l.retire_hit = 1;
+  f.l.pcid       = 0;
+  srvloop_np_step(&f, 6, pl, n);
+  CHECK(f.l.ncid_err == 0 && f.l.retire_hi == 0 && f.l.retire_hit == 0);
   CHECK(f.l.ncid_malformed == 0);
 }
 
@@ -8190,12 +8197,15 @@ static void test_srvloop_ncid_malformed(void) {
   wired_obuf    ob    = {out, sizeof out, 0};
   u8            pl[9] = {0x18, 1, 2, 6, 1, 1, 1, 1, 1};
   u8            fr[32];
+  peercid       p;
   bytes_memcpy(fr, pl, sizeof pl);
   bytes_memset(fr + 9, 1, 1 + NCID_TOKEN);
   lp_confirm(&f, &ob);
+  peercid_init(&p, wired_span_of((const u8[]){7, 7, 7, 7, 7, 7}, 6));
+  f.l.pcid = &p;
   srvloop_np_step(&f, 5, fr, 10 + NCID_TOKEN);
   CHECK(f.l.ncid_malformed == 1);
-  CHECK(f.l.ncid_rx_n == 0);
+  CHECK(f.l.ncid_err == 0 && !p.e[1].in_use && p.rpt == 0);
 }
 
 /* RFC 9001 8.3 / RFC 9000 12.4 / 17.2: a 0-RTT packet carrying CRYPTO, one

@@ -68,15 +68,12 @@ void srvrun_path_note_err(srvrun_conn* c, int err) {
   c->cid_err = c->cid_err ? c->cid_err : (u8)err;
 }
 
-/* RFC 9000 5.1/19.15: store this step's NEW_CONNECTION_ID frames (a
- * violation closes at the step's end, srvrun_close_on_cid); the send path
- * then takes a fresh ID if its own was retired. */
+/* RFC 9000 5.1/19.15: the step has added its NEW_CONNECTION_ID frames to the
+ * pool (a violation closes at the step's end, srvrun_close_on_cid); the send
+ * path takes a fresh ID if its own was retired. */
 void srvrun_path_take_cids(const srvrun_cfg* cfg, srvrun_conn* c) {
   pathsel_key s = srvrun_send_key(cfg, c);
-  for (usz i = 0; i < c->l.ncid_rx_n; i++) {
-    srvrun_path_note_err(c, peercid_add(&c->pcid, &c->l.ncid_rx[i]));
-  }
-  c->l.ncid_rx_n = 0;
+  srvrun_path_note_err(c, c->l.ncid_err);
   srvrun_path_move(cfg, c, &s);
 }
 

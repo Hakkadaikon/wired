@@ -78,7 +78,8 @@ static void srvrun_note_rx_limit(const srvrun_step_ctx* ctx, srvrun_conn* c) {
 }
 
 /* Ready c's loop for this step: the shared clock, this step's own queues,
- * the deferred ACK, the stream limits and the path-revert decision. */
+ * the deferred ACK, the stream limits, the path-revert decision and the
+ * connection IDs. */
 static void srvrun_live_prepare(const srvrun_step_ctx* ctx, srvrun_conn* c) {
   c->l.now_ms = ctx->now_ms; /* share srvrun's own PTO/RTT clock with
                               * ackpolicy's delayed-ACK timer, not a
@@ -93,6 +94,10 @@ static void srvrun_live_prepare(const srvrun_step_ctx* ctx, srvrun_conn* c) {
   srvrun_note_local_streams(c);
   srvrun_note_rx_limit(ctx, c);
   c->l.drop_newer = srvrun_path_reverts(ctx, c);
+  if (ctx->peer) { /* else no path work at all (srvrun_path_step) */
+    srvrun_path_seed(ctx->cfg, c); /* empties the pool the step adds IDs to */
+    srvrun_note_cids(c);
+  }
 }
 
 /* Right after the step: path, raw/QPACK streams, key update, receive

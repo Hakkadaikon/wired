@@ -18,17 +18,17 @@
 #include "common/profile/moqt_room.h"
 #include "tls/ext/stp/server_tp.h"
 #include "tls/handshake/roles/server/server.h"
+#include "transport/conn/cid/peercid/peercid.h"
 #include "transport/packet/frame/frame/connctl.h"
-#include "transport/packet/frame/frame/ncid.h"
 
 /** RFC 9000 13.2.1: how long this server holds back an ACK for a single
  * ack-eliciting 1-RTT packet. The advertised max_ack_delay
  * (STP_DEFAULT_MAX_ACK_DELAY_MS) adds the poll tick that checks it. */
 #define WIRED_SRVLOOP_MAX_ACK_DELAY_MS 25
 
-/** NEW_CONNECTION_ID frames kept per step (wired_srvloop.ncid_rx); more are
- * dropped -- the peer may issue at most active_connection_id_limit. */
-#define WIRED_SRVLOOP_NCID_RX 4
+/** Connection IDs the server has issued and not seen retired
+ * (wired_srvloop.own_seq): the handshake's and the spare. */
+#define WIRED_SRVLOOP_OWN_CIDS 2
 
 /** PATH_CHALLENGE frames latched per received datagram until answered
  * (wired_srvloop.path_challenge_rx_data); more close the connection. This
@@ -774,21 +774,27 @@ typedef struct {
                                 * step; not reset across steps by this loop
                                 * itself, same convention as max_data_seen_
                                 * flag and streams_blocked_seen_flag. */
-  /** RFC 9000 19.15: the well-formed NEW_CONNECTION_ID frames processed
-   * this step, in arrival order; the owner stores them. */
-  ncid_frame ncid_rx[WIRED_SRVLOOP_NCID_RX];
-  /** Entries used in ncid_rx; reset at the start of every step. */
-  usz ncid_rx_n;
+  /** The pool every NEW_CONNECTION_ID frame is added to as it is read (RFC
+   * 9000 19.15), set by the owner before each step; 0 = frames are checked
+   * and dropped. */
+  peercid* pcid;
   /** RFC 9000 19.15: 1 once a malformed NEW_CONNECTION_ID arrived (Retire
    * Prior To above its Sequence Number, or a bad length): the owner closes
    * with FRAME_ENCODING_ERROR. Never cleared by this loop. */
   int ncid_malformed;
-  /** RFC 9000 19.16: the sequence numbers of the RETIRE_CONNECTION_ID
-   * frames processed this step (one past WIRED_SRVLOOP_NCID_RX is
-   * skipped); the owner retires and replaces them. */
-  u64 retire_rx[WIRED_SRVLOOP_NCID_RX];
-  /** Entries used in retire_rx; reset at the start of every step. */
-  usz retire_rx_n;
+  /** The first error pcid gave this step (peercid_add), 0 = none; reset at
+   * the start of every step. */
+  int ncid_err;
+  /** Sequence numbers of the server's live connection IDs, set by the owner
+   * before each step. */
+  u64 own_seq[WIRED_SRVLOOP_OWN_CIDS];
+  /** RFC 9000 19.16: the largest sequence number a RETIRE_CONNECTION_ID
+   * frame named this step, 0 = none; the owner checks it was issued. */
+  u64 retire_hi;
+  /** Entries used in own_seq. */
+  u8 own_n;
+  /** Bit i: own_seq[i] was retired this step; the owner replaces it. */
+  u8 retire_hit;
   /** The ECN codepoint the UDP layer read off the datagram being stepped
    * (mmsg_buf.ecn in udp.h), set by the caller before each step; counted
    * only for the packets in it that are processed. 0 = Not-ECT. */

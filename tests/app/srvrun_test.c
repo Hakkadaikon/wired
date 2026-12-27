@@ -5917,8 +5917,103 @@ static void test_srvrun_path_ncid_over_limit_closes(void) {
   CHECK(sr_close_code(&c, &is_app) == ERR_CONNECTION_ID_LIMIT_ERROR);
 }
 
-/* RFC 9000 19.15: Retire Prior To above the Sequence Number closes the
- * connection with FRAME_ENCODING_ERROR. */
+/* One packet of n NEW_CONNECTION_ID frames, {sequence, Retire Prior To} each
+ * and a 4-byte ID and a token made of the sequence number, as the first live
+ * step of a fresh c. */
+static void sr_ncid_burst(srvrun_conn* c, const u8 (*fr)[2], usz n) {
+  struct lp_fix f;
+  conntable     table[WIRED_CONNTABLE_CAP];
+  sockaddr      old_peer, new_peer;
+  srvrun_state  st = {table, c};
+  sr_arrival    a  = {&old_peer, -1, 0, 0, 0};
+  u8            pl[220];
+  usz           at = 0;
+  sr_path_setup(c, &f, table, &old_peer, &new_peer);
+  for (usz i = 0; i < n; i++) {
+    ncid_frame nf = {fr[i][0], fr[i][1], 4, {0}, {0}};
+    bytes_memset(nf.cid, fr[i][0], 4);
+    bytes_memset(nf.token, fr[i][0], NCID_TOKEN);
+    at += ncid_encode(pl + at, sizeof pl - at, &nf);
+  }
+  sr_serve_at(&f, &st, &a, 4, wired_span_of(pl, at));
+}
+
+/* The sequence numbers the peer ID pool holds, as bits. */
+static u32 sr_pool_seqs(const srvrun_conn* c) {
+  u32 m = 0;
+  for (usz i = 0; i < PEERCID_CAP; i++) {
+    m |= (u32)(c->pcid.e[i].in_use) << c->pcid.e[i].seq;
+  }
+  return m;
+}
+
+/* RFC 9000 19.15: every NEW_CONNECTION_ID frame of a packet is applied: seven
+ * of them, replacing the four active IDs of the limit. The four retired ones
+ * each go out in a RETIRE_CONNECTION_ID. */
+static void test_srvrun_ncid_burst(void) {
+  static const u8 fr[][2] = {{1, 0}, {2, 0}, {3, 0}, {4, 4},
+                             {5, 4}, {6, 4}, {7, 4}};
+  srvrun_conn     c;
+  int             is_app;
+  u32             retired = 0;
+  sr_ncid_burst(&c, fr, 7);
+  for (usz i = 0; i < SRVRUN_RST_RETX; i++) {
+    if (c.rst[i].pln && c.rst[i].pl[0] == 0x19) {
+      retired |= 1u << c.rst[i].pl[1];
+    }
+  }
+  CHECK(sr_pool_seqs(&c) == 0xf0);
+  CHECK(retired == 0x0f && c.pcid.retire_n == 0);
+  CHECK(!c.closing && sr_close_code(&c, &is_app) == ~0ULL);
+}
+
+/* RFC 9000 19.15: repeats of one frame do not displace a later one. */
+static void test_srvrun_ncid_burst_dup(void) {
+  static const u8 fr[][2] = {{1, 0}, {1, 0}, {1, 0}, {1, 0},
+                             {1, 0}, {1, 0}, {2, 0}};
+  srvrun_conn     c;
+  sr_ncid_burst(&c, fr, 7);
+  CHECK(sr_pool_seqs(&c) == 0x07);
+  CHECK(!c.closing);
+}
+
+/* RFC 9000 5.1: an ID that arrives in the first live step joins the
+ * handshake's one. */
+static void test_srvrun_ncid_first_step(void) {
+  static const u8 fr[][2] = {{1, 0}};
+  srvrun_conn     c;
+  sr_ncid_burst(&c, fr, 1);
+  CHECK(sr_pool_seqs(&c) == 0x03);
+  CHECK(!c.closing);
+}
+
+/* RFC 9000 5.1.1: the frame that exceeds the limit closes the connection,
+ * wherever it stands in the packet. The first error of a packet is the one
+ * reported: here another ID for sequence 0 (19.15), before the limit. */
+static void test_srvrun_ncid_burst_over(void) {
+  static const u8 over[][2] = {{1, 0}, {1, 0}, {1, 0}, {2, 0}, {3, 0}, {4, 0}};
+  static const u8 both[][2] = {{0, 0}, {1, 0}, {2, 0}, {3, 0}, {4, 0}};
+  srvrun_conn     c;
+  int             is_app;
+  sr_ncid_burst(&c, over, 6);
+  CHECK(sr_close_code(&c, &is_app) == ERR_CONNECTION_ID_LIMIT_ERROR);
+  sr_ncid_burst(&c, both, 5);
+  CHECK(sr_close_code(&c, &is_app) == ERR_PROTOCOL_VIOLATION);
+}
+
+/* RFC 9000 5.1.2: each frame retires the ID before it. Eight owed
+ * retirements, twice the limit, are accepted; a ninth closes. */
+static void test_srvrun_ncid_burst_retire_limit(void) {
+  static const u8 fr[][2] = {{1, 1}, {2, 2}, {3, 3}, {4, 4}, {5, 5},
+                             {6, 6}, {7, 7}, {8, 8}, {9, 9}};
+  srvrun_conn     c;
+  int             is_app;
+  sr_ncid_burst(&c, fr, PEERCID_RETIRE);
+  CHECK(!c.closing && sr_pool_seqs(&c) == 1u << 8);
+  sr_ncid_burst(&c, fr, PEERCID_RETIRE + 1);
+  CHECK(sr_close_code(&c, &is_app) == ERR_CONNECTION_ID_LIMIT_ERROR);
+}
+
 /* RFC 9000 19.15: a CID length over 20 closes with FRAME_ENCODING_ERROR;
  * the decoder stops at the length byte, so no CID byte is copied past
  * ncid_frame.cid (V-0051). */
@@ -5941,6 +6036,8 @@ static void test_srvrun_path_ncid_cid_len_over_20_closes(void) {
   CHECK(sr_close_code(&c, &is_app) == ERR_FRAME_ENCODING_ERROR);
 }
 
+/* RFC 9000 19.15: Retire Prior To above the Sequence Number closes the
+ * connection with FRAME_ENCODING_ERROR. */
 static void test_srvrun_path_ncid_malformed_closes(void) {
   struct lp_fix f;
   srvrun_conn   c;
@@ -6509,6 +6606,55 @@ static void test_srvrun_retired_cid_replenished(void) {
   /* RFC 9000 10.3.2: the replacement keeps the one SCID length */
   CHECK(c.l.spare_cid_len == id.scid_len);
   sr_net_close(&n);
+}
+
+/* Two packets of RETIRE_CONNECTION_ID frames to a fresh c: sequence 0, so that
+ * the server's live IDs are 1 and 2, then the n sequence numbers of seq. */
+static void sr_retire_burst(srvrun_conn* c, const u8* seq, usz n) {
+  struct lp_fix    f;
+  conntable        table[WIRED_CONNTABLE_CAP];
+  srvrun_state     st = {table, c};
+  wired_srvboot_id id;
+  u8               seed[32], rnd[32], pl[16];
+  sockaddr         peer = {0};
+  sr_arrival       a    = {&peer, -1, 0, 0, 0};
+  sr_make_id(&id, seed, rnd);
+  {
+    srvrun_cfg cfg = {
+        -1, &id, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, &g_srvrun_env, 0, 0, 0,
+        0,  0,   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    sr_spare_setup(c, &f, table, &cfg);
+  }
+  peer          = c->peer;
+  g_sr_serve_id = &id; /* the reissued IDs' tokens derive from id */
+  sr_serve_at(&f, &st, &a, 5, wired_span_of((const u8[]){0x19, 0}, 2));
+  CHECK(c->mig.scid == 2 && c->mig.spare == 1 && c->mig.next == 3);
+  for (usz i = 0; i < n; i++) {
+    pl[2 * i]     = 0x19;
+    pl[2 * i + 1] = seq[i];
+  }
+  sr_serve_at(&f, &st, &a, 6, wired_span_of(pl, 2 * n));
+  g_sr_serve_id = 0;
+}
+
+/* RFC 9000 5.1.1: every RETIRE_CONNECTION_ID frame of a packet is applied, and
+ * each retired ID is replaced once. */
+static void test_srvrun_retire_burst(void) {
+  srvrun_conn c;
+  sr_retire_burst(&c, (const u8[]){1, 1, 1, 1, 1, 2}, 6);
+  CHECK(c.mig.scid > 2 && c.mig.spare > 2 && c.mig.next == 5);
+  CHECK(!c.closing);
+}
+
+/* RFC 9000 19.16: a sequence number never issued closes the connection,
+ * wherever its frame stands in the packet. */
+static void test_srvrun_retire_burst_unissued(void) {
+  srvrun_conn c;
+  int         is_app;
+  sr_retire_burst(&c, (const u8[]){1, 1, 1, 1, 0x3f}, 5);
+  CHECK(sr_close_code(&c, &is_app) == ERR_PROTOCOL_VIOLATION);
+  sr_retire_burst(&c, (const u8[]){0x3f, 1}, 2);
+  CHECK(sr_close_code(&c, &is_app) == ERR_PROTOCOL_VIOLATION);
 }
 
 /* RFC 9000 19.16: retiring a sequence number never issued is a
@@ -32632,13 +32778,13 @@ static void test_srvrun_retire_primary_cid_reissued(void) {
   usz              n = c->s.sdrv.iscid_len;
   bytes_memcpy(old, c->scid, n);
   sr_make_id(&id, seed, rnd);
-  g_sl_cfg.id       = &id; /* the reissued NCID's token derives from id */
-  c->mig.scid       = 0;
-  c->mig.spare      = 1;
-  c->mig.next       = 2;
-  g_sl_st.table     = g_srvrun_env.table;
-  c->l.retire_rx[0] = 0; /* gathered RETIRE_CONNECTION_ID seq 0 */
-  c->l.retire_rx_n  = 1;
+  g_sl_cfg.id   = &id; /* the reissued NCID's token derives from id */
+  c->mig.scid   = 0;
+  c->mig.spare  = 1;
+  c->mig.next   = 2;
+  g_sl_st.table = g_srvrun_env.table;
+  srvrun_note_cids(c);
+  c->l.retire_hit = 1; /* RETIRE_CONNECTION_ID seq 0 */
   srvrun_path_take_retires(&g_sl_ctx, c);
   CHECK(c->mig.scid == 2 && c->mig.next == 3);
   CHECK(n != 0 && ct_diffn(old, c->scid, n) != 0);
@@ -33753,6 +33899,11 @@ void test_srvrun(void) {
   test_srvrun_path_empty_cid_not_retired();
   test_srvrun_path_empty_cid_first_send_challenges();
   test_srvrun_path_ncid_over_limit_closes();
+  test_srvrun_ncid_burst();
+  test_srvrun_ncid_burst_dup();
+  test_srvrun_ncid_first_step();
+  test_srvrun_ncid_burst_over();
+  test_srvrun_ncid_burst_retire_limit();
   test_srvrun_path_ncid_malformed_closes();
   test_srvrun_path_ncid_cid_len_over_20_closes();
   test_srvrun_path_wire_both_challenged();
@@ -33769,6 +33920,8 @@ void test_srvrun(void) {
   test_srvrun_path_retire_kept();
   test_srvrun_retired_cid_replenished();
   test_srvrun_retire_unissued_closes();
+  test_srvrun_retire_burst();
+  test_srvrun_retire_burst_unissued();
   test_srvrun_retire_bound();
   test_srvrun_path_amp_unpadded_probe();
   test_srvrun_path_amp_limits_send_path();

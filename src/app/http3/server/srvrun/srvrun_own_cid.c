@@ -1,4 +1,5 @@
 #include "app/http3/server/srvrun/srvrun_impl.h"
+#include "common/bytes/util/bits.h"
 
 /* One connection ID this server issued: its bytes, its sequence number,
  * and whether it is the routing table's primary entry (else alt2). */
@@ -83,10 +84,6 @@ static void srvrun_own_reissue(
 static void srvrun_take_retire(
     const srvrun_step_ctx* ctx, srvrun_conn* c, u64 seq) {
   srvrun_own_id o;
-  if (srvrun_retire_unissued(c, seq)) {
-    srvrun_path_note_err(c, ERR_PROTOCOL_VIOLATION);
-    return;
-  }
   if (srvrun_own_of(c, seq, &o)) {
     srvrun_own_reissue(ctx, c, &o);
   }
@@ -95,8 +92,19 @@ static void srvrun_take_retire(
 /* This step's RETIRE_CONNECTION_ID frames (a violation closes at the
  * step's end, srvrun_close_on_cid; a repeat of a retired one is ignored). */
 void srvrun_path_take_retires(const srvrun_step_ctx* ctx, srvrun_conn* c) {
-  for (usz i = 0; i < c->l.retire_rx_n; i++) {
-    srvrun_take_retire(ctx, c, c->l.retire_rx[i]);
+  if (srvrun_retire_unissued(c, c->l.retire_hi)) {
+    srvrun_path_note_err(c, ERR_PROTOCOL_VIOLATION);
   }
-  c->l.retire_rx_n = 0;
+  for (u64 b = c->l.retire_hit; b; b &= b - 1) {
+    srvrun_take_retire(ctx, c, c->l.own_seq[bits_ctz64(b)]);
+  }
+}
+
+/* What the step needs to apply connection ID frames as it reads them: the
+ * pool of the peer's IDs and the numbers of the server's own live ones. */
+void srvrun_note_cids(srvrun_conn* c) {
+  c->l.pcid       = &c->pcid;
+  c->l.own_seq[0] = c->mig.scid;
+  c->l.own_seq[1] = c->mig.spare;
+  c->l.own_n      = c->l.spare_cid_len ? 2 : 1;
 }
