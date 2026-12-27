@@ -1154,7 +1154,123 @@ static void test_srvrun_conn_credit_keeps_reset_resp(void) {
   CHECK(c->acct_consumed == 240);
 }
 
+/* ===== the turns streams take when the window admits one slice a time =====
+ * Test list (RFC 9218 10, 10.1):
+ * - a worse class that waits gets one slice in SRVRUN_WT_SHARE, not more
+ * - several waiting classes split that one slice, in turn
+ * - equal classes send evenly, whatever their slots; an open and a one-shot
+ *   stream too
+ * - no turn is spent on a waiting stream that cannot send
+ * - the share follows the flow order: a flow's later group still waits
+ * - with little connection credit left the better class gets all of it */
+
+static u8 wtf_long[600 * SRVRUN_CHUNK];
+
+/* Three streams with a body each larger than the runs below (15, 19, 23 on
+ * slots 0..2). */
+static srvrun_conn* wtf_turn_fixture(struct lp_fix* f, wired_obuf* ob) {
+  srvrun_conn* c = sr_wtsend_fixture(f, ob);
+  wired_span   b = wired_span_of(wtf_long, sizeof wtf_long);
+  c->s.sdrv.peer_initial_max_streams_uni = 1000;
+  c->conn_credit                         = 1u << 24;
+  CHECK(wired_server_wt_open_uni_stream(&c->wt, b) == 15);
+  CHECK(wired_server_wt_open_uni(&c->wt, b) == 19);
+  CHECK(wired_server_wt_open_uni_stream(&c->wt, b) == 23);
+  return c;
+}
+
+/* n turns, each with a window of one packet: got[i] counts the slices of
+ * slot i, each acknowledged before the next turn. */
+static void wtf_turns(srvrun_conn* c, int n, int got[3]) {
+  for (int i = 0; i < 3; i++) {
+    got[i] = 0;
+  }
+  for (int t = 0; t < n; t++) {
+    c->cc.cwnd = SR_WIN(1);
+    sr_prio_pump();
+    for (usz i = 0; i < 3; i++) {
+      got[i] += (int)sr_inflight(c, i);
+      sr_wtsend_ack_all_inflight(c, &c->wtsend[i].sess, 0);
+    }
+  }
+  CHECK(got[0] + got[1] + got[2] == n);
+}
+
+static void test_srvrun_wt_waiting_class_gets_share(void) {
+  struct lp_fix f;
+  u8            obuf[1024];
+  wired_obuf    ob = obuf_of(obuf, sizeof obuf);
+  srvrun_conn*  c  = wtf_turn_fixture(&f, &ob);
+  int           got[3];
+  sr_sched(c, 15, 4, 0x8080, 1, 0, 0);
+  sr_sched(c, 19, 4, 0x80ff, 2, 0, 0);
+  c->wtsend[2].stream_credit = 0;
+  wtf_turns(c, 10 * SRVRUN_WT_SHARE, got);
+  CHECK(got[1] >= 9 && got[1] <= 10);
+  CHECK(got[2] == 0);
+}
+
+static void test_srvrun_wt_waiting_classes_split_share(void) {
+  struct lp_fix f;
+  u8            obuf[1024];
+  wired_obuf    ob = obuf_of(obuf, sizeof obuf);
+  srvrun_conn*  c  = wtf_turn_fixture(&f, &ob);
+  int           got[3];
+  sr_sched(c, 15, 6, 0, 0, 0, 0);
+  sr_sched(c, 19, 5, 0, 0, 0, 0);
+  sr_sched(c, 23, 4, 0, 0, 0, 0);
+  wtf_turns(c, 20 * SRVRUN_WT_SHARE, got);
+  CHECK(got[0] >= 9 && got[0] <= 10);
+  CHECK(got[1] >= 9 && got[1] <= 10);
+}
+
+static void test_srvrun_wt_equal_class_takes_turns(void) {
+  struct lp_fix f;
+  u8            obuf[1024];
+  wired_obuf    ob = obuf_of(obuf, sizeof obuf);
+  srvrun_conn*  c  = wtf_turn_fixture(&f, &ob);
+  int           got[3];
+  wtf_turns(c, 90, got);
+  CHECK(got[0] == 30 && got[1] == 30 && got[2] == 30);
+}
+
+static void test_srvrun_wt_share_keeps_flow_order(void) {
+  struct lp_fix f;
+  u8            obuf[1024];
+  wired_obuf    ob = obuf_of(obuf, sizeof obuf);
+  srvrun_conn*  c  = wtf_turn_fixture(&f, &ob);
+  int           got[3];
+  sr_sched(c, 15, 5, 0, 7, 2, 0);
+  sr_sched(c, 19, 5, 0, 7, 1, 0);
+  sr_sched(c, 23, 4, 0, 8, 0, 0);
+  wtf_turns(c, 10 * SRVRUN_WT_SHARE, got);
+  CHECK(got[0] == 0);
+  CHECK(got[1] >= 9 && got[1] <= 10);
+}
+
+/* draft-ietf-moq-transport-22 3.1.3.1: scarce connection credit goes to the
+ * control streams, the better class here. */
+static void test_srvrun_wt_no_share_of_scarce_credit(void) {
+  struct lp_fix f;
+  u8            obuf[1024];
+  wired_obuf    ob = obuf_of(obuf, sizeof obuf);
+  srvrun_conn*  c  = wtf_turn_fixture(&f, &ob);
+  int           got[3];
+  sr_sched(c, 15, 5, 0, 0, 0, 0);
+  sr_sched(c, 19, 5, 0, 0, 0, 0);
+  wtf_turns(c, SRVRUN_WT_SHARE - 1, got);
+  c->conn_credit =
+      srvrun_conn_consumed_bytes(c) + (SRVRUN_WT_SHARE - 1) * srvrun_mps(c);
+  wtf_turns(c, SRVRUN_WT_SHARE - 1, got);
+  CHECK(got[2] == SRVRUN_WT_SHARE - 1);
+}
+
 void test_srvrun_wtflow(void) {
+  test_srvrun_wt_waiting_class_gets_share();
+  test_srvrun_wt_waiting_classes_split_share();
+  test_srvrun_wt_equal_class_takes_turns();
+  test_srvrun_wt_share_keeps_flow_order();
+  test_srvrun_wt_no_share_of_scarce_credit();
   test_srvrun_rst_none_tracks_kept();
   test_srvrun_resp_idle_tracks_claims();
   test_srvrun_wtsend_live_matches_in_use();

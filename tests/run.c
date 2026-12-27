@@ -773,6 +773,7 @@
 #include "app/http3/server/srvrun/srvrun_wt_watch.c"
 #include "app/http3/server/srvrun/srvrun_wt_fair.c"
 #include "app/http3/server/srvrun/srvrun_wt_share.c"
+#include "app/http3/server/srvrun/srvrun_wt_turn.c"
 #include "app/http3/server/srvrun/srvrun_sess.c"
 #include "app/http3/server/srvrun/srvrun_slice.c"
 #include "app/http3/server/srvrun/srvrun_stage.c"

@@ -104,6 +104,13 @@ typedef struct {
   u8  used; /**< 0 marks a free entry */
 } srvrun_wtfc_pend;
 
+/* RFC 9218 10.1: "allocate small amounts of bandwidth for all", so that a
+ * waiting stream of a worse class still makes progress. One WT send slice in
+ * this many goes to the stream that waited longest, whatever its class
+ * (srvrun_pump_wt_share): 1/16 of 400 kbit/s carries 1 MB in 5 min 20 s and
+ * costs the better classes 6 %. */
+#define SRVRUN_WT_SHARE 16
+
 typedef struct {
   /** draft-ietf-webtrans-http3-15 SS4.4/8.2: wired_server_wt_stream_reset
    * calls pending -- latched (not sent inline) for the same
@@ -145,6 +152,10 @@ typedef struct {
    * is always right. Set by srvrun_wtsend_live as it finds free slots,
    * cleared by srvrun_wtsend_claim, the one place a slot becomes in use. */
   u64 send_free;
+  /** WT send slices sent, and its value when the share last had its turn
+   * (srvrun_pump_wt_share). */
+  u32 slices;
+  u32 shared;
   /** 1 while no resp[] slot is in use: set by srvrun_prio_refresh at the
    * start of a pump pass, cleared by srvrun_resp_claim. 0 means "look". */
   u8 resp_idle;

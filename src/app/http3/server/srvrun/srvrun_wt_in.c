@@ -5,10 +5,6 @@ static int srvrun_wt_in_class(
     const srvrun_conn* c, const srvrun_wtsend* w, u32 key, u64 live);
 static u64 srvrun_wt_pass_mask(srvrun_conn* c, u64 live);
 static u64 srvrun_wt_work_mask(const srvrun_conn* c, u64 mask);
-static int srvrun_wt_in_pass(
-    const srvrun_wtsend* w, int keep_open, u64 mask, usz i);
-static int srvrun_pump_wt_round_matching(
-    const srvrun_step_ctx* ctx, srvrun_conn* c, int keep_open, u64 mask);
 static int srvrun_pump_wt_round(const srvrun_step_ctx* ctx, srvrun_conn* c);
 
 /* w takes part in this pass's class: no worse than the pass key (a slot
@@ -74,59 +70,26 @@ static u64 srvrun_wt_work_mask(const srvrun_conn* c, u64 mask) {
   return work;
 }
 
-/* w takes part in this half of the pass: it is in the pass's mask and its
- * append_open matches keep_open. A closing slot whose last bytes carry the
- * FIN has append_open 0 already, so it goes in the second half with the
- * one-shot streams; one with only a bare FIN left stays in the first. */
-static int srvrun_wt_in_pass(
-    const srvrun_wtsend* w, int keep_open, u64 mask, usz i) {
-  return (w->append_open != 0) == keep_open && (mask >> i & 1);
-}
-
-/* One arrival-order pass over every wtsend slot in this pass's mask. */
-static int srvrun_pump_wt_round_matching(
-    const srvrun_step_ctx* ctx, srvrun_conn* c, int keep_open, u64 mask) {
-  int sent = 0;
-  for (u64 b = mask; b; b &= b - 1) {
-    usz i = bits_ctz64(b);
-    if (srvrun_wt_in_pass(&c->wtsend[i], keep_open, mask, i)) {
-      sent |= srvrun_pump_one_wt(ctx, c, &c->wtsend[i]);
-    }
-  }
-  return sent;
-}
-
 /* The WT-send half of one round-robin pass. RFC 9218 2.1 urgency (plus the
  * fine key and flow order of wired_server_wt_stream_schedule) set by the
  * app (wired_server_wt_stream_priority -- Extended CONNECT carries no
  * per-stream Priority of its own) picks the class: only the best streams
- * that can send take part (srvrun_wt_pass_mask), so a worse class waits
- * until the better one has nothing it can send. Within a class, moqtrun's own
- * two stream shapes (moqtrun.h) give a further proxy: a long-lived
- * append_open relay stream carries one MOQT Object per round (audio, paced
- * ~50/s and loss-tolerant-but-latency-sensitive), while a one-shot stream
- * carries a whole chat message. Draining every append_open slot's one slice
- * before any one-shot slot's at least keeps audio's OWN pass-order
- * position ahead of a chat burst's tail-half slots within a single pass; it
- * does not, by itself, bound how often a pass runs at all -- a live 4-way
- * call with chat every 150ms still showed audio inter-arrival p99 climbing
- * past 500ms with zero relay drops (frames queued, not lost), and this
- * reordering alone did not measurably change that on a CPU-starved test
- * host, so the pass-frequency side of the problem (pacing/poll cadence
- * under contention) remains open. */
+ * that can send take part (srvrun_wt_pass_mask), and a worse class gets
+ * the small share of srvrun_pump_wt_share until the better one has nothing
+ * it can send. */
 static int srvrun_pump_wt_round(const srvrun_step_ctx* ctx, srvrun_conn* c) {
   u64 live = srvrun_wtsend_live(c);
   u64 mask;
-  int sent;
   /* nothing to send, resend or FIN on any slot: the pass would pick a
    * class and share it out only to visit no one */
   if (!srvrun_wt_work_mask(c, live)) {
     return 0;
   }
+  if (srvrun_pump_wt_share(ctx, c, live)) {
+    return 1;
+  }
   mask = srvrun_wt_pass_mask(c, live);
-  mask &= srvrun_wt_work_mask(c, mask);
-  sent = srvrun_pump_wt_round_matching(ctx, c, 1, mask);
-  return sent | srvrun_pump_wt_round_matching(ctx, c, 0, mask);
+  return srvrun_pump_wt_class(ctx, c, mask & srvrun_wt_work_mask(c, mask));
 }
 
 /* One round-robin pass: one slice from each resp[] and wtsend slot that

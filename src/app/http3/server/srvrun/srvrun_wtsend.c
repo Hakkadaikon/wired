@@ -10,6 +10,7 @@ srvrun_wtsend* srvrun_wtsend_claim(srvrun_conn* c, u64 credit) {
   for (usz i = 0; i < SRVRUN_WT_SEND_SLOTS; i++) {
     if (!c->wtsend[i].in_use) {
       c->wtx.send_free &= ~((u64)1 << i); /* no longer known free */
+      c->wtsend[i].served = c->wtx.slices;
       return srvrun_wtsend_take(&c->wtsend[i], credit);
     }
   }

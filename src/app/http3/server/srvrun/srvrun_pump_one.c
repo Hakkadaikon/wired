@@ -3,7 +3,6 @@
 
 static int srvrun_pump_one_wt_slice(
     const srvrun_step_ctx* ctx, srvrun_conn* c, srvrun_wtsend* w);
-static int srvrun_wtsend_ready(const srvrun_conn* c, const srvrun_wtsend* w);
 static u32 srvrun_wtsend_ready_key(
     const srvrun_conn* c, const srvrun_wtsend* w);
 static int srvrun_wt_same_flow_class(
@@ -49,6 +48,7 @@ int srvrun_pump_one_wt(
   c->acct_inflight += inf1 - inf0;
   c->acct_consumed += srvrun_sess_consumed(&w->sess) - con0;
   if (sent) {
+    w->served = ++c->wtx.slices;
     srvrun_pace_charge(c, inf1 - inf0);
   }
   return sent;
@@ -61,8 +61,7 @@ u8 srvrun_wtsend_urgency(const srvrun_wtsend* w) {
 }
 
 /* w could send a slice right now. */
-
-static int srvrun_wtsend_ready(const srvrun_conn* c, const srvrun_wtsend* w) {
+int srvrun_wtsend_ready(const srvrun_conn* c, const srvrun_wtsend* w) {
   return w->in_use && srvrun_wtsend_has_work(w) && srvrun_wtsend_gate_ok(c, w);
 }
 

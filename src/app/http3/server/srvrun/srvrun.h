@@ -884,10 +884,13 @@ typedef struct {
 
 /** Set a server-sent stream's full send class (see wired_wt_sched).
  * Each pump pass sends from the best (urgency, fine) class among streams
- * that can send right now, one slice per stream; inside a nonzero flow
- * only the streams with the lowest (order, tie) among that flow's ready
- * streams of the class take part. A stream that cannot send never holds
- * back another. The setting lasts until the send slot is released.
+ * that can send right now, one slice per stream, the longest-waiting one
+ * first; inside a nonzero flow only the streams with the lowest (order,
+ * tie) among that flow's ready streams of the class take part. A stream
+ * that cannot send never holds back another. While better streams never
+ * stop, one slice in 16 goes to the ready stream of any class that waited
+ * longest (RFC 9218 10.1), as long as the connection's credit has room for
+ * 16. The setting lasts until the send slot is released.
  * @param s the session whose connection carries the stream
  * @param stream_id a stream holding an open send slot
  * @param k the class; k->urgency must be 0..7

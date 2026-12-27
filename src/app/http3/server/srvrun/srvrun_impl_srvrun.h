@@ -164,7 +164,9 @@ typedef struct {
  * next to a multiple of 4096 (5 x 141720 = 173 x 4096 - 8) puts them all in a
  * few L1 cache sets: count the misses again when the size changes. */
 typedef struct {
-  int            in_use;
+  int in_use;
+  /** wtx.slices when this stream was opened or last sent a slice. */
+  u32            served;
   u64            stream_id;
   wired_sendsess sess;
   u64            stream_credit;

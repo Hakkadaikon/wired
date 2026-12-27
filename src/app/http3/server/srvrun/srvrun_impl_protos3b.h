@@ -70,6 +70,7 @@ int srvrun_pump_one_wt(
     const srvrun_step_ctx* ctx, srvrun_conn* c, srvrun_wtsend* w);
 u8  srvrun_wtsend_urgency(const srvrun_wtsend* w);
 u32 srvrun_wtsend_key(const srvrun_wtsend* w);
+int srvrun_wtsend_ready(const srvrun_conn* c, const srvrun_wtsend* w);
 u32 srvrun_wt_pass_key(const srvrun_conn* c, u64 live);
 u64 srvrun_wtsend_live_scan(const srvrun_conn* c);
 u64 srvrun_wtsend_live(srvrun_conn* c);
@@ -92,6 +93,8 @@ static inline int srvrun_wtsend_has_work(const srvrun_wtsend* w) {
 u64  srvrun_wt_fair_mask(srvrun_conn* c, u64 mask);
 int  srvrun_wt_open_share_ok(const srvrun_conn* c, int sidx);
 int  srvrun_wt_flow_ok(const srvrun_conn* c, const srvrun_wtsend* w, u64 live);
+int  srvrun_pump_wt_class(const srvrun_step_ctx* ctx, srvrun_conn* c, u64 mask);
+int  srvrun_pump_wt_share(const srvrun_step_ctx* ctx, srvrun_conn* c, u64 live);
 void srvrun_prio_refresh(srvrun_conn* c);
 /* RFC 9218 10: one pass over resp[] in prio_order; 1 if any slot sent. */
 int  srvrun_pump_resp_round(const srvrun_step_ctx* ctx, srvrun_conn* c);
