@@ -7,16 +7,6 @@
 #include "app/http3/server/srvrun/srvrun.h"
 #include "common/profile/path_slots.h"
 
-/* Multipath (RFC 10069) is not finished: only a test build
- * (`TEST_MAX_PATHS=1 just ninja ...`) serves it, to every client that offers
- * it, with this many paths. */
-#ifndef WIRED_TEST_MAX_PATHS
-#define WIRED_TEST_MAX_PATHS 0
-#endif
-
-/* The largest wired_srvboot_id.max_paths a run accepts. */
-#define SRVRUN_PATHS_READY WIRED_TEST_MAX_PATHS
-
 /* The server's fixed run context: the bound socket and the application's
  * identity + request handler. `id` points at the caller's identity struct
  * (examples/word_list's wired_main owns it) and is NOT const: a SIGHUP

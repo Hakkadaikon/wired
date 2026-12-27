@@ -43,6 +43,8 @@ QUIC + TLS 1.3 handshake against this server and received `HTTP/3 200`.
 | `--qlog-file PATH` / `--keylog-file PATH` | off | qlog / TLS key log output |
 | `--cc-algo N` | `0` | congestion controller: 1 Cubic, 2 BBR, 3 NewReno; 0 or any other value is the default (Cubic) |
 | `--max-data BYTES` | built-in | advertised `initial_max_data` (0 = built-in default) |
+| `--max-paths N` | off | paths a client may use at a time (Multipath QUIC, RFC 10069), at most 4; 0 and 1 leave it off |
+| `--path-policy N` | `0` | with `--max-paths`: 0 sends on the path with the lowest RTT and spills over, 1 stays on one path until it fails |
 | `--max-streams N` | built-in | advertised `initial_max_streams_bidi` (0 = built-in default) |
 | `--prefer-v2` | off | move a client that lists QUIC v2 in its Available Versions to v2 (RFC 9368 2.3); off keeps every connection in the client's own version |
 | `--busy-poll 1` | off | spin the receive loop instead of blocking in `poll(2)` |

@@ -159,6 +159,52 @@ static void test_srvrun_mp_issue(void) {
   mpcid_close(t);
 }
 
+/* RFC 10069 4.3: what the client says about its paths, in the order of its
+ * numbers, also for a path ID that is not in use; our own status is another
+ * one (3.3). */
+static void test_srvrun_mp_status_rx(void) {
+  mpcid*      t = mpcid_new();
+  mpath_slot* s = t->c->mp.slot;
+  MPCID_RX(t, 0x7e, 0x76, 0, 0);
+  CHECK(s[0].peer_backup == 1 && s[1].peer_backup == 0);
+  MPCID_RX(t, 0x7e, 0x77, 0, 0); /* not newer */
+  CHECK(s[0].peer_backup == 1);
+  MPCID_RX(t, 0x7e, 0x77, 0, 5);
+  MPCID_RX(t, 0x7e, 0x76, 0, 4);
+  CHECK(s[0].peer_backup == 0);
+  MPCID_RX(t, 0x7e, 0x76, 1, 0);
+  MPCID_RX(t, 0x7e, 0x76, 3, 9); /* our limit is 3 */
+  CHECK(s[1].st == MPATH_IDLE && s[1].peer_backup == 1);
+  CHECK(s[3].peer_backup == 1 && s[0].peer_backup == 0);
+  CHECK(s[1].local_backup == 0 && s[1].local_status_seq == 0);
+  CHECK(mpcid_closed(t) == ~0ULL);
+  MPCID_RX(t, 0x7e, 0x76, 4, 0);
+  CHECK(mpcid_closed(t) == ERR_PROTOCOL_VIOLATION);
+  mpcid_close(t);
+}
+
+/* The client may open a path as soon as HANDSHAKE_DONE confirms the handshake,
+ * which takes an ID: the IDs are there first. */
+static void test_srvrun_mp_issue_first(void) {
+  mpcid*         t = mpcid_new();
+  u8             pkt[PMTU_MAX], copy[1500];
+  framewalk      it;
+  framewalk_item fr;
+  usz            n;
+  int            ids = 0, before = -1;
+  while ((n = rfcpin_recv(t->cfd, pkt)) != 0) {
+    wired_span pl = srvmp_client_open(&t->c->s, 0, wired_span_of(pkt, n), copy);
+    framewalk_init(&it, pl.p, pl.n);
+    while (framewalk_next(&it, &fr)) {
+      ids += fr.type == MPFR_PATH_NEW_CONNECTION_ID && fr.start[2] == 1;
+    }
+    /* the reply starts with the ACK of the client's Finished */
+    before = pkt[0] & 0x80 ? ids : before;
+  }
+  CHECK(ids == 2 && before == 2);
+  mpcid_close(t);
+}
+
 /* The announced reset token is the one a reset for that ID carries (RFC 9000
  * 10.3.2). */
 static void test_srvrun_mp_issue_token(void) {
@@ -185,6 +231,17 @@ static void test_srvrun_mp_issue_raise(void) {
   MPCID_RX(t, 0x7e, 0x7a, 0x40, 0x64); /* 100: our own limit is 3 */
   CHECK(MPCID_KEPT(t, 0, 0x7e, 0x78) == 6);
   CHECK(MPCID_KEPT(t, 0, 0x7e, 0x78, 3) == 2 && mpcid_closed(t) == ~0ULL);
+  mpcid_close(t);
+}
+
+/* RFC 10069 2.1: a limit of 0 turns the extension on for path ID 0 alone. */
+static void test_srvrun_mp_issue_none(void) {
+  static const u8 tp0[] = {0x3e, 1, 0};
+  mpcid*          t     = mpcid_open(4, SRVMP_SPAN(tp0), 0);
+  CHECK(t->c->l.mp_on == 1 && MPCID_KEPT(t, 0, 0x7e, 0x78) == 0);
+  MPCID_RX(t, 0x7e, 0x7a, 1);
+  CHECK(MPCID_KEPT(t, 0, 0x7e, 0x78) == 2);
+  CHECK(MPCID_KEPT(t, 0, 0x7e, 0x78, 1) == 2);
   mpcid_close(t);
 }
 
@@ -728,8 +785,11 @@ static void test_srvrun_mp_ack_flush_all(void) {
 void test_srvrun_mp_cid(void) {
 #if WIRED_PATH_SLOTS > 1
   test_srvrun_mp_issue();
+  test_srvrun_mp_status_rx();
+  test_srvrun_mp_issue_first();
   test_srvrun_mp_issue_token();
   test_srvrun_mp_issue_raise();
+  test_srvrun_mp_issue_none();
   test_srvrun_mp_issue_order();
   test_srvrun_mp_issue_room();
   test_srvrun_mp_issue_pref();

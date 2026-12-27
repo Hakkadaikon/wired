@@ -43,14 +43,20 @@ static int srvrun_dgring_send_one(
   u8           out[1500];
   wired_obuf   ob = obuf_of(out, sizeof out);
   srvrun_conn* c  = &st->conns[e->conn_slot];
+  u8           txp;
+  int          slot;
   if (!srvrun_dgring_live(c, e)) {
     return 1;
   }
-  if (srvrun_dg_refill_held(c, e->len, now_ms)) {
+  slot = srvrun_mp_dg_slot(c, e->len, now_ms);
+  if (slot < 0) {
     return 0;
   }
+  txp      = c->l.txp;
+  c->l.txp = (u8)slot;
   srvrun_send_datagram_now(cfg, c, wired_span_of(e->buf, e->len), &ob);
   srvrun_pace_charge_dg(c, u64_min(ob.len, e->len + SRVRUN_DG_PKT_OVERHEAD));
+  c->l.txp = txp;
   return 1;
 }
 
@@ -62,8 +68,7 @@ srvrun_dgring_entry* srvrun_dgring_at(wired_srvrun_env* env, usz i) {
 u64 srvrun_dgring_at_ms(wired_srvrun_env* env, const srvrun_state* st, usz i) {
   const srvrun_dgring_entry* e = srvrun_dgring_at(env, i);
   const srvrun_conn*         c = &st->conns[e->conn_slot];
-  return srvrun_dgring_live(c, e) ? srvrun_pace_dg_at_ms(c, c->l.txp, e->len)
-                                  : 0;
+  return srvrun_dgring_live(c, e) ? srvrun_mp_dg_at_ms(c, e->len) : 0;
 }
 
 /* 1 when e can leave now: its connection is gone
@@ -72,7 +77,7 @@ u64 srvrun_dgring_at_ms(wired_srvrun_env* env, const srvrun_state* st, usz i) {
 static int srvrun_dgring_ready(
     srvrun_state* st, const srvrun_dgring_entry* e, u64 now_ms) {
   srvrun_conn* c = &st->conns[e->conn_slot];
-  return !srvrun_dgring_live(c, e) || !srvrun_dg_refill_held(c, e->len, now_ms);
+  return !srvrun_dgring_live(c, e) || srvrun_mp_dg_slot(c, e->len, now_ms) >= 0;
 }
 
 /* RFC 9221 5.1: entry i, sendable now, outranks the best so far

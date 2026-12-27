@@ -27,7 +27,7 @@ void srvrun_dgring_drain(const srvrun_cfg* cfg, srvrun_state* st, u64 now_ms) {
  * its own loop stays at the CCN gate. */
 static void srvrun_goaway_one(
     const srvrun_cfg* cfg, srvrun_conn* c, wired_obuf* ob) {
-  if (!srvrun_send_goaway(cfg, c, ob)) {
+  if (srvrun_mp_held(c) || !srvrun_send_goaway(cfg, c, ob)) {
     return;
   }
   srvrun_send_wt_drain_all(c);

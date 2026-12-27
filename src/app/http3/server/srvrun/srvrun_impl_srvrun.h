@@ -298,6 +298,10 @@ typedef struct {
   /** Which slot holds which path (RFC 10069 3): one path, in slot 0,
    * without multipath. */
   mpath mp;
+  /** wired_srvrun_opt.path_policy is WIRED_PATH_POLICY_FAILOVER. */
+  u8 mp_failover;
+  /** The slot of the path that carries the data then. */
+  u8 mp_data;
   /** RFC 9000 18.2/19.9: this connection's send credit -- the peer's
    * initial_max_data (seeded once at handshake confirm, srvrun_boot_finish)
    * raised by any MAX_DATA the peer sends (never lowered, RFC 9000 4.1).
@@ -974,7 +978,7 @@ struct wired_srvrun_env {
    * id->cert_seed a SIGHUP reload rewrites. */
   u8 reset_seed[SRESET_KEY];
   /* RFC 9000 10.3 / 21.11: stateless-reset token bucket -- sreset_used
-   * tokens of the per-second budget are spent, srvrun_sreset_take earns
+   * tokens of the per-second budget are spent, srvrun_sreset_left earns
    * them back from the ms clock. All-zero (BSS/env_init) = a full bucket. */
   u64 sreset_used;
   u64 sreset_ms;
@@ -1054,6 +1058,9 @@ struct wired_srvrun_env {
   /* wired_srvrun_opt.no_df, read at each PMTU search start
    * (srvrun_pmtu_start). */
   int no_df;
+  /* wired_srvrun_opt.path_policy, applied to each connection with several
+   * paths (srvrun_mp_prepare). */
+  u8 path_policy;
   /* wired_srvrun_opt.aux_conns: the aux listener's share of the slots. */
   u16 aux_cap;
 };

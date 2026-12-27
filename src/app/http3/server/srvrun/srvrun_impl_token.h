@@ -40,6 +40,6 @@ int srvrun_send_initial_close(
 void srvrun_retry_scid_distinct(u8 scid[8], wired_span dcid);
 int  srvrun_can_serve(const wired_srvboot_id* id);
 u32  srvrun_max_paths(const wired_srvboot_id* id);
-int  srvrun_paths_ok(u32 max_paths, u32 ready, int xdp);
+int  srvrun_paths_ok(u32 max_paths, int xdp);
 
 #endif

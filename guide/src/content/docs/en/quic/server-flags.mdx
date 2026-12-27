@@ -44,3 +44,26 @@ CPU) and takes three TLS handshakes.
   Every driver enters the same server loop and serves requests until the
   process receives SIGTERM.
 - The identity and handler are the same as in the HTTP/3 hello page.
+
+## Several paths
+
+A client with two networks, such as Wi-Fi and mobile, can use both on one
+connection (Multipath QUIC, RFC 10069). This is off by default, and no flag
+of `wired_srvdriver_parse` turns it on. Set it in the program:
+
+```c
+id.max_paths = 2; /* 0 and 1: off */
+opt.run.path_policy = WIRED_PATH_POLICY_RTT;
+```
+
+- `max_paths` is the number of paths a connection may have at a time, at most
+  4. A larger value, or more than 1 with AF_XDP, makes the server refuse to
+  start. A build with `-DWIRED_PROFILE_MOQT_ROOM` allows 1 only.
+- The client opens the paths. A client without multipath is served on one
+  path, as before.
+- `WIRED_PATH_POLICY_RTT`, the default, sends data on the path with the lowest
+  round-trip time and moves on to the next one when that path's congestion
+  window is full. `WIRED_PATH_POLICY_FAILOVER` stays on one path and changes
+  only when it stops answering.
+- `examples/word_list/wired_server` has both as `--max-paths N` and
+  `--path-policy N` (0 or 1).

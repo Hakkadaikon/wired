@@ -118,11 +118,13 @@ void srvrun_send_now(
 }
 
 /* Neither closing (RFC 9000 10.2.1 lets it send nothing but its
- * CONNECTION_CLOSE again, srvrun_close_resend) nor on a path that cannot
+ * CONNECTION_CLOSE again, srvrun_close_resend) nor held (srvrun_mp_held, what
+ * the holds before a seal let through) nor on a path that cannot
  * carry 1200-byte datagrams (RFC 9000 14: nothing but PMTU probes and
  * CONNECTION_CLOSE, both of which go through srvrun_send_now directly). */
 static int srvrun_may_send(const srvrun_conn* c) {
-  return !c->closing && !pmtu_halted(&c->pth[c->l.txp].pmtu);
+  return !c->closing && !srvrun_mp_held(c) &&
+         !pmtu_halted(&c->pth[c->l.txp].pmtu);
 }
 
 /* srvrun_send_now, unless srvrun_may_send forbids it. */

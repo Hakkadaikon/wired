@@ -148,7 +148,13 @@ typedef struct {
    * client_auth is not off (the connection's init fails without it). Not
    * copied: keep it alive while connections are served. */
   const castore* client_ca;
-  /** Reserved, leave 0: a run refuses anything else. */
+  /** RFC 10069 (Multipath QUIC): how many paths a connection may have at a
+   * time, path IDs 0 to max_paths - 1 at first. 0 (the default) and 1 leave
+   * the extension off, and nothing on the wire changes. Above that it is
+   * offered to every client; one that does not ask for it is served as before.
+   * At most WIRED_PATH_SLOTS (4; 1 in a build that has only one), and 1 with
+   * AF_XDP: a run refuses more. The client opens the paths; which one carries
+   * data is wired_srvrun_opt.path_policy. */
   u32 max_paths;
 } wired_srvboot_id;
 

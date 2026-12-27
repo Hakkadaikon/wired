@@ -86,26 +86,24 @@ static int srvrun_qx_ok(const wired_srvrun_opt* opt) {
   return 0;
 }
 
-/* The paths a run serves per connection: id's own number, or the test
- * build's. */
+/* The paths a run offers per connection. One is what every connection has:
+ * the extension stays off, since a client may refuse a server that offers it
+ * for path ID 0 only. */
 u32 srvrun_max_paths(const wired_srvboot_id* id) {
-  return id->max_paths ? id->max_paths : WIRED_TEST_MAX_PATHS;
+  return id->max_paths > 1 ? id->max_paths : 0;
 }
 
-/* max_paths fits what this build serves (ready) and a connection's path
- * table. An AF_XDP socket has one path only. */
-int srvrun_paths_ok(u32 max_paths, u32 ready, int xdp) {
-  u32 most = xdp ? 1 : WIRED_PATH_SLOTS;
-  return max_paths <= ready && max_paths <= most;
+/* max_paths fits a connection's path table. An AF_XDP socket has one path
+ * only. */
+int srvrun_paths_ok(u32 max_paths, int xdp) {
+  return max_paths <= (xdp ? 1 : WIRED_PATH_SLOTS);
 }
 
 /* The id is servable (srvrun_can_serve, which also refuses the zero-length
  * connection ID multipath forbids, RFC 10069 2.1) with its max_paths. */
 static int srvrun_id_ok(
     const wired_srvboot_id* id, const wired_srvrun_opt* opt) {
-  return srvrun_can_serve(id) &&
-         srvrun_paths_ok(
-             srvrun_max_paths(id), SRVRUN_PATHS_READY, opt->xdp != 0);
+  return srvrun_can_serve(id) && srvrun_paths_ok(id->max_paths, opt->xdp != 0);
 }
 
 /* The id is servable (srvrun_id_ok), the qmux_port settings are usable
@@ -147,6 +145,7 @@ static void srvrun_env_take(
   env->datagram_first          = opt->datagram_first;
   env->spin_off                = opt->spin_off;
   env->no_df                   = opt->no_df;
+  env->path_policy             = opt->path_policy;
 }
 
 /* Close *fd if open and mark it closed. */
@@ -272,7 +271,6 @@ int wired_server_run(
     wired_srvrun_handler h,
     wired_srvrun_obs     obs) {
   static const wired_srvrun_opt default_opt = {
-      0, 0, 0, 0, 0, 0, 0, 0, -1, 0, 0, -1,  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-      0, 0, 0, 0, 0, 0, 0, 0, 0,  0, 0, {0}, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+      .incoming_cpu = -1, .core_id = -1};
   return wired_server_run_opt(port, id, h, obs, &default_opt);
 }

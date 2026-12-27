@@ -80,7 +80,7 @@ static void srvrun_reconfirm(const srvrun_step_ctx* ctx, srvrun_conn* c) {
   u8         out[sizeof c->l.confirm_frames + 64]; /* + short header and tag */
   wired_obuf ob           = obuf_of(out, sizeof out);
   wired_srvloop_conn conn = {&c->l, &c->s};
-  if (!wired_srvloop_reconfirm(&conn, &ob)) {
+  if (srvrun_mp_held(c) || !wired_srvloop_reconfirm(&conn, &ob)) {
     return;
   }
   srvrun_send(

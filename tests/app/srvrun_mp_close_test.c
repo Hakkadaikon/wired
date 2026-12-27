@@ -179,6 +179,307 @@ static void test_srvrun_mp_abandon_last(void) {
   mpop_done(o);
 }
 
+/* The kinds of all frames that wait on socket s for path_id; *bytes their
+ * datagrams. */
+static u32 mpcl_kinds(mpop* o, int s, u32 path_id, usz* bytes) {
+  u32 k = 0;
+  while (mpop_take(o, s, path_id)) {
+    k |= framewalk_kinds(o->pl);
+    *bytes += o->n;
+  }
+  return k;
+}
+
+/* The answer to the PATH_CHALLENGE that is out on slot. */
+static void mpcl_answer(mpop* o, int s, int slot) {
+  u8 f[9] = {0x1b};
+  bytes_memcpy(f + 1, o->t->c->pth[slot].path.slot[0].data, 8);
+  mpop_send(o, s, o->t->c->mp.slot[slot].id, SRVMP_SPAN(f));
+}
+
+/* The client's PATH_CHALLENGE and its PATH_ABANDON of path 0 in the packet that
+ * opens path 1: it leaves the network of path 0. The answer is the last packet
+ * there (RFC 10069 3.4). */
+static mpop* mpcl_leave(void) {
+  mpop* o = mpop_new();
+  u8    pl[13];
+  mpop_data(o, 100 * SRVRUN_CHUNK);
+  bytes_memcpy(pl, g_mpop_chal, 9);
+  bytes_memcpy(pl + 9, (const u8[]){0x7e, 0x75, 0, 0}, 4);
+  mpop_send(o, 1, 1, SRVMP_SPAN(pl));
+  CHECK(mpop_st(o, 0) == MPATH_RETAINED && mpop_st(o, 1) == MPATH_VALIDATING);
+  CHECK(!o->t->c->closing);
+  CHECK(mpop_take(o, 0, 0) == 1 && o->pl.n >= 4);
+  CHECK(ct_diffn(o->pl.p, (const u8[]){0x7e, 0x75, 0, 0}, 4) == 0);
+  CHECK(!mpop_take(o, 0, 0));
+  return o;
+}
+
+/* RFC 10069 3.4: the connection waits for the path that validates. Nothing but
+ * the validation leaves before; all that was held leaves there after it. */
+static void test_srvrun_mp_handover(void) {
+  mpop* o = mpcl_leave();
+  usz   n = 0;
+  u64   tx;
+  CHECK(!(mpcl_kinds(o, 1, 1, &n) & 1u << FK_STREAM) && n == 1200);
+  tx = o->t->c->l.path[1].tx_pn;
+  mpop_ping(o, 1, 1);
+  mpop_tick(o, 50);
+  CHECK(!mpop_take(o, 1, 1) && o->t->c->l.path[1].tx_pn == tx);
+  /* path 0's slot becomes path 4's meanwhile */
+  o->t->c->mp.local_max          = 3;
+  o->t->c->mp.peer_max           = 9;
+  o->t->c->mp.slot[0].free_at_ms = o->now;
+  mpop_tick(o, 25);
+  CHECK(mpop_st(o, 0) == MPATH_IDLE && !mpop_take(o, 1, 1));
+  mpcl_answer(o, 1, 1);
+  CHECK(mpop_st(o, 1) == MPATH_OPEN && o->t->c->l.txp == 1);
+  CHECK(mpcl_kinds(o, 1, 1, &n) & 1u << FK_STREAM);
+  mpop_tick(o, 25);
+  CHECK(MPCID_KEPT(o->t, 0, 0x7e, 0x75, 0, 0) == 1);
+  CHECK(MPCL_COUNT(o, 1, 1, 0x7e, 0x75, 0, 0) == 1);
+  CHECK(!mpop_take(o, 0, 0));
+  CHECK(o->t->c->up && mpcid_closed(o->t) == ~0ULL);
+  mpop_done(o);
+}
+
+/* The new path ID and its IDs were held, too. */
+static void test_srvrun_mp_handover_ids(void) {
+  mpop* o   = mpcl_leave();
+  int   max = 0, ids = 0;
+  o->t->c->mp.peer_max           = 9;
+  o->t->c->mp.slot[0].free_at_ms = o->now;
+  mpop_tick(o, 25);
+  CHECK(o->t->c->mp.slot[0].id == 4);
+  mpcl_answer(o, 1, 1);
+  mpop_tick(o, 25);
+  while (mpop_take(o, 1, 1)) {
+    max += o->pl.n > 2 && ct_diffn(o->pl.p, (const u8[]){0x7e, 0x7a}, 2) == 0;
+    ids +=
+        o->pl.n > 3 && ct_diffn(o->pl.p, (const u8[]){0x7e, 0x78, 4}, 3) == 0;
+  }
+  CHECK(max == 1);
+  CHECK(ids == 2);
+  mpop_done(o);
+}
+
+/* An ACK of the packet that a held frame did not leave in does not take it for
+ * delivered. */
+static void test_srvrun_mp_handover_kept(void) {
+  mpop* o = mpcl_leave();
+  mpcl_answer(o, 1, 1);
+  mpop_ack(o, 1, 1);
+  mpop_tick(o, 25);
+  CHECK(MPCL_COUNT(o, 1, 1, 0x7e, 0x75, 0, 0) == 1);
+  mpop_done(o);
+}
+
+/* How many frames are kept for resending. */
+static int mpcl_kept_n(const srvrun_conn* c) {
+  int n = 0;
+  for (usz i = 0; i < sizeof c->rst / sizeof c->rst[0]; i++) {
+    n += c->rst[i].pln != 0;
+  }
+  return n;
+}
+
+/* What is sent once and noted as sent waits, too: STREAMS_BLOCKED (RFC 9000
+ * 19.14) and GOAWAY (RFC 9114 5.2). No packet number is spent and nothing
+ * leaves past the other gates. */
+static void test_srvrun_mp_handover_once(void) {
+  mpop*           o   = mpcl_leave();
+  srvrun_conn*    c   = o->t->c;
+  srvrun_step_ctx ctx = mpcid_ctx(o->t);
+  u8              out[256];
+  wired_obuf      ob = obuf_of(out, sizeof out);
+  u64             cnt, tx;
+  int             kept;
+  ctx.now_ms = o->now;
+  (void)mpop_drain(o);
+  cnt                    = g_srvrun_send_count;
+  c->uni_blocked_seen    = 1;
+  c->uni_blocked_sent_at = ~0ULL;
+  c->l.hs_done_sent      = 1;
+  kept                   = mpcl_kept_n(c);
+  srvrun_pump_sess(&ctx, 0);
+  srvrun_goaway_all(&o->t->cfg, &o->t->st);
+  CHECK(c->uni_blocked_seen == 1 && !c->goaway_sent);
+  CHECK(mpcl_kept_n(c) == kept);
+  srvrun_send(&o->t->cfg, c, SRVMP_SPAN(g_mpop_ping), "");
+  CHECK(g_srvrun_send_count == cnt);
+  c->l.confirm_frames_len = 1;
+  tx                      = c->l.path[1].tx_pn;
+  srvrun_reconfirm(&ctx, c);
+  CHECK(!srvrun_seal_ctl(c, g_mpop_ping, sizeof g_mpop_ping, &ob));
+  CHECK(c->l.path[1].tx_pn == tx && c->l.txp == 1);
+  mpcl_answer(o, 1, 1);
+  srvrun_pump_sess(&ctx, 0);
+  srvrun_goaway_all(&o->t->cfg, &o->t->st);
+  CHECK(!c->uni_blocked_seen && c->goaway_sent);
+  mpop_done(o);
+}
+
+/* A DATAGRAM waits for the path as well. */
+static void test_srvrun_mp_handover_datagram(void) {
+  mpop* o                                      = mpcl_leave();
+  usz   n                                      = 0;
+  o->t->c->resp[0].in_use                      = 0;
+  o->t->c->s.sdrv.peer_max_datagram_frame_size = 1200;
+  (void)mpop_drain(o);
+  CHECK(
+      srvrun_dgring_push(
+          &g_srvrun_env, 0, 0, wired_span_of((const u8*)"hi", 2), 0) == 1);
+  srvrun_dgring_at(&g_srvrun_env, 0)->conn_gen = o->t->c->gen;
+  mpop_tick(o, 25);
+  srvrun_dgring_drain(&o->t->cfg, &o->t->st, o->now);
+  CHECK(g_srvrun_env.dgring_n == 1 && !mpop_take(o, 1, 1));
+  mpcl_answer(o, 1, 1);
+  srvrun_dgring_drain(&o->t->cfg, &o->t->st, o->now);
+  CHECK(g_srvrun_env.dgring_n == 0);
+  CHECK(mpcl_kinds(o, 1, 1, &n) & 1u << FK_DATAGRAM);
+  mpop_done(o);
+}
+
+/* The other path's validation fails: the connection ends there. */
+static void test_srvrun_mp_handover_fails(void) {
+  static const u8 end[] = {0x7e, 0x75, 1, 0x7e, 0x76, 0x1c, 0};
+  mpop*           o     = mpcl_leave();
+  u64             start = o->now;
+  int             last = 0, data = 0;
+  while (!o->t->c->closing && o->now < start + 10000) {
+    mpop_ping(o, 1, 1);
+    mpop_tick(o, 25);
+    while (mpop_take(o, 1, 1)) {
+      data += (framewalk_kinds(o->pl) & 1u << FK_STREAM) != 0;
+      last = o->pl.n >= 7 && ct_diffn(o->pl.p, end, 7) == 0;
+    }
+  }
+  CHECK(o->t->c->closing && o->now >= start + 500 && o->now < start + 5000);
+  CHECK(last && data == 0 && mpop_st(o, 1) == MPATH_RETAINED);
+  mpop_ping(o, 1, 1);
+  CHECK(!mpop_take(o, 0, 0) && !mpop_take(o, 1, 1));
+  mpop_done(o);
+}
+
+/* RFC 9000 8.1: the client says no more after a small first packet, so there is
+ * no room for a CONNECTION_CLOSE: a silent end, not one on path 0. */
+static void test_srvrun_mp_handover_silent(void) {
+  mpop* o     = mpop_new();
+  usz   bytes = 0;
+  mpop_send_as(o, 1, 1, 0, SRVMP_SPAN(g_mpop_chal), 25, 0);
+  (void)srvrun_mp_spent(&o->t->cfg, o->t->c, 0);
+  CHECK(mpop_abandons(o, 0, 0, 0x76) == 1);
+  for (int i = 0; i < 400 && !o->t->c->closing; i++) {
+    mpop_tick(o, 25);
+    (void)mpcl_kinds(o, 1, 1, &bytes);
+  }
+  (void)mpcl_kinds(o, 1, 1, &bytes);
+  CHECK(bytes > 0 && bytes <= 3 * (25 + 5 + 16 + 20) && !mpop_take(o, 0, 0));
+  CHECK(o->t->c->closing);
+  mpop_done(o);
+}
+
+/* The path that still validates decides, whatever other path is abandoned
+ * meanwhile; without one the connection ends at once. */
+static void test_srvrun_mp_handover_others(void) {
+  mpop* o = mpcl_leave();
+  mpcl_rx(o, 1, 1, 3); /* never used */
+  CHECK(mpop_st(o, 3) == MPATH_RETAINED && !o->t->c->closing);
+  mpop_send(o, 2, 2, SRVMP_SPAN(g_mpop_chal));
+  mpcl_rx(o, 2, 2, 1);
+  CHECK(mpop_st(o, 1) == MPATH_RETAINED && !o->t->c->closing);
+  CHECK(mpop_st(o, 2) == MPATH_VALIDATING && MPCL_COUNT(o, 1, 1, 0x7e) == 0);
+  mpcl_answer(o, 2, 2);
+  mpop_tick(o, 25);
+  CHECK(mpop_st(o, 2) == MPATH_OPEN && mpcid_closed(o->t) == ~0ULL);
+  mpcl_rx(o, 2, 2, 2);
+  CHECK(o->t->c->closing && mpop_st(o, 2) == MPATH_RETAINED);
+  mpop_done(o);
+  o = mpcl_leave();
+  mpcl_rx(o, 1, 1, 1);
+  CHECK(o->t->c->closing && mpop_st(o, 1) == MPATH_RETAINED);
+  mpop_done(o);
+}
+
+/* Any other error that ends the connection meanwhile is told on the path that
+ * validates. */
+static void test_srvrun_mp_handover_error(void) {
+  mpop* o = mpcl_leave();
+  (void)mpop_drain(o);
+  srvrun_mp_tx_default(o->t->c, 0);
+  srvrun_send_transport_close(&o->t->cfg, o->t->c, 1, wired_span_of(0, 0));
+  CHECK(MPCL_COUNT(o, 1, 1, 0x1c, 1) == 1 && !mpop_take(o, 0, 0));
+  mpop_done(o);
+}
+
+/* The probes of the only open path are used up while another validates. */
+static void test_srvrun_mp_handover_spent(void) {
+  mpop* o = mpop_new();
+  mpop_send(o, 1, 1, SRVMP_SPAN(g_mpop_chal));
+  CHECK(srvrun_mp_spent(&o->t->cfg, o->t->c, 0) == 1);
+  CHECK(!o->t->c->closing && mpop_st(o, 0) == MPATH_RETAINED);
+  CHECK(mpop_abandons(o, 0, 0, 0x76) == 1 && mpop_take(o, 1, 1) == 1);
+  mpop_answer(o, 1, 1);
+  CHECK(mpop_st(o, 1) == MPATH_OPEN && o->t->c->up);
+  mpop_done(o);
+}
+
+/* An idle server does not wake for a connection that is gone. */
+static void test_srvrun_mp_waiting_down(void) {
+  mpop* o = mpcl_new();
+  mpop_open(o, 1, 1);
+  mpcl_rx(o, 1, 1, 0);
+  srvrun_mp_abandon(&o->t->cfg, o->t->c, 2, 0x3e76);
+  mpcl_until(o, 2, 0);
+  mpcl_rx(o, 1, 1, 2);
+  mpop_ping(o, 1, 1);
+  CHECK(srvrun_mp_waiting(o->t->c) && mpath_dead_timed(&o->t->c->mp));
+  mpop_send(o, 1, 1, wired_span_of((const u8[]){0x1c, 0, 0, 0}, 4));
+  o->t->c->l.path[1].app_ack_policy.pending = 1;
+  CHECK(!o->t->c->up && !srvrun_mp_waiting(o->t->c));
+  CHECK(!srvrun_slot_waiting(o->t->c));
+  mpop_done(o);
+}
+
+/* The memory of freed paths is walked only if a reset could be sent, and does
+ * not cost one. */
+static void test_srvrun_mp_dead_ids_budget(void) {
+  mpop*    o = mpcl_new();
+  mpcl_ids k = mpcl_keep(o, 1);
+  srvrun_mp_abandon(&o->t->cfg, o->t->c, 1, 0x3e76);
+  mpcl_until(o, 1, 0);
+  g_srvrun_env.sreset_used = 0;
+  CHECK(mpcl_strays(o, &k) == 0 && g_srvrun_env.sreset_used == 0);
+  g_srvrun_env.sreset_used = SRVRUN_SRESET_PER_SEC;
+  g_srvrun_env.sreset_ms   = o->now;
+  CHECK(mpcl_stray(o, (const u8[8]){9, 9, 9, 9, 9, 9, 9, 9}, 8, 1200) == 0);
+  g_srvrun_env.sreset_used = 0;
+  mpop_done(o);
+}
+
+/* RFC 9000 10.2.2: nothing answers a packet that closes the connection. */
+static void test_srvrun_mp_abandon_closing(void) {
+  mpop* o = mpop_new();
+  mpop_open(o, 1, 1);
+  mpop_send(
+      o, 0, 0, wired_span_of((const u8[]){0x7e, 0x75, 1, 0, 0x1c, 0, 0, 0}, 8));
+  CHECK(!o->t->c->up && mpop_drain(o) == 0);
+  mpop_done(o);
+}
+
+/* A packet for a closing connection on a path without an address yet. */
+static void test_srvrun_mp_closing_unused(void) {
+  mpop* o = mpop_new();
+  usz   sent;
+  srvrun_send_transport_close(&o->t->cfg, o->t->c, 1, wired_span_of(0, 0));
+  (void)mpop_drain(o);
+  sent           = g_srvrun_send_count;
+  o->t->c->l.txp = 1;
+  mpop_ping(o, 1, 1);
+  CHECK(g_srvrun_send_count == sent && mpop_drain(o) == 0);
+  mpop_done(o);
+}
+
 /* Both paths in one packet. */
 static void test_srvrun_mp_abandon_both(void) {
   mpop* o = mpop_new();
@@ -584,7 +885,8 @@ static void test_srvrun_mp_abandon_over(void) {
 }
 
 /* A client may open and drop paths without end. Each costs it three PTOs, and
- * what the server holds and sends does not grow with their number. */
+ * what the server holds does not grow with their number. The 16 datagrams a
+ * turn are what was measured here, not a limit the server keeps. */
 static void test_srvrun_mp_churn(void) {
   mpop*        o     = mpcl_new();
   srvrun_conn* c     = o->t->c;
@@ -619,6 +921,20 @@ void test_srvrun_mp_closing(void) {
   test_srvrun_mp_abandon_codes();
   test_srvrun_mp_abandon_unused();
   test_srvrun_mp_abandon_last();
+  test_srvrun_mp_handover();
+  test_srvrun_mp_handover_ids();
+  test_srvrun_mp_handover_kept();
+  test_srvrun_mp_handover_once();
+  test_srvrun_mp_handover_datagram();
+  test_srvrun_mp_handover_error();
+  test_srvrun_mp_waiting_down();
+  test_srvrun_mp_dead_ids_budget();
+  test_srvrun_mp_abandon_closing();
+  test_srvrun_mp_closing_unused();
+  test_srvrun_mp_handover_fails();
+  test_srvrun_mp_handover_silent();
+  test_srvrun_mp_handover_others();
+  test_srvrun_mp_handover_spent();
   test_srvrun_mp_abandon_both();
   test_srvrun_mp_abandon_silent();
   test_srvrun_mp_retain();

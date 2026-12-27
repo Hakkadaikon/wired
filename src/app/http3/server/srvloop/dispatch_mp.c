@@ -81,6 +81,15 @@ static void mp_abandon(wired_srvloop* l, u64 path_id) {
   }
 }
 
+/* RFC 10069 4.3: the client's status of a path. */
+static void mp_status(wired_srvloop* l, int slot, const mpfr_pair* f) {
+  if (f->type == MPFR_PATH_STATUS_BACKUP ||
+      f->type == MPFR_PATH_STATUS_AVAILABLE) {
+    (void)mpath_peer_status(
+        l->mp, slot, f->v[1], f->type == MPFR_PATH_STATUS_BACKUP);
+  }
+}
+
 /* A frame that names a path in f->v[0]. */
 static void mp_path(wired_srvloop* l, const mpfr_pair* f) {
   int slot;
@@ -91,6 +100,7 @@ static void mp_path(wired_srvloop* l, const mpfr_pair* f) {
   slot = mp_slot(l, f->v[0]);
   if (slot >= 0) {
     mp_own_ids(l, slot, f);
+    mp_status(l, slot, f);
   }
 }
 

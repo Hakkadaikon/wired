@@ -162,6 +162,9 @@ static void load_config(app_config* cfg, int argc, char** argv) {
   cfg->driver.run.busy_poll =
       (int)wired_cliargs_int(argc, argv, "--busy-poll", 0);
   cfg->driver.run.incoming_cpu = -1;
+  /* WIRED_PATH_POLICY_*: 0 lowest RTT, 1 failover */
+  cfg->driver.run.path_policy =
+      (u8)wired_cliargs_int(argc, argv, "--path-policy", 0);
 }
 
 /* RFC 9000 9.6 (quic-interop-runner connectionmigration): the sim
@@ -198,6 +201,8 @@ static void app_pref_addr(wired_srvboot_id* id, int argc, char** argv) {
 static void app_transport_tuning(wired_srvboot_id* id, int argc, char** argv) {
   id->max_data         = (u64)wired_cliargs_int(argc, argv, "--max-data", 0);
   id->max_streams_bidi = (u64)wired_cliargs_int(argc, argv, "--max-streams", 0);
+  /* RFC 10069: paths per connection; 0 and 1 leave multipath off */
+  id->max_paths = (u32)wired_cliargs_int(argc, argv, "--max-paths", 0);
   /* RFC 7301 3.2: the interop image keeps the client's ALPN order (msquic
    * offers [hq-interop, h3] and then speaks hq-interop regardless). */
   id->alpn_client_order = wired_cliargs_flag(argc, argv, "--alpn-client-order");

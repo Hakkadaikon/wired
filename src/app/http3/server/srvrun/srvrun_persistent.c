@@ -111,11 +111,14 @@ void srvrun_loss_pass(
  * the same shape srvrun_send_pending_datagram expects. */
 void srvrun_pump_datagram(const srvrun_step_ctx* ctx, srvrun_conn* c) {
   u8         out[1500];
-  wired_obuf ob = obuf_of(out, sizeof out);
-  if (!c->dg_pending) {
+  wired_obuf ob  = obuf_of(out, sizeof out);
+  u8         txp = c->l.txp;
+  if (!c->dg_pending || srvrun_mp_held(c)) {
     return;
   }
+  c->l.txp = (u8)srvrun_mp_data_slot(c);
   srvrun_send_pending_datagram(ctx->cfg, c, &ob);
+  c->l.txp = txp;
 }
 
 /* Mirror one completed request into l->req/req_stream_id and start its

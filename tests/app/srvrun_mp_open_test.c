@@ -521,6 +521,32 @@ static void test_srvrun_mp_open_nat(void) {
   mpop_done(o);
 }
 
+/* RFC 9000 9.3: the newest non-probing packet came from socket 2, so a late
+ * answer from socket 1 does not bring path 1 back there; but it is a validated
+ * address to return to (9.3.2). */
+static void test_srvrun_mp_open_nat_late(void) {
+  mpop* o    = mpop_new();
+  u8    f[9] = {0x1b};
+  mpop_send(o, 1, 1, SRVMP_SPAN(g_mpop_chal));
+  mpop_ping(o, 2, 1);
+  CHECK(mpop_at(o, 1, 2));
+  while (mpop_take(o, 1, 1)) {
+    const u8* d = mpop_path_frame(o, 0x1a); /* 9.3.3: asked again */
+    if (d) {
+      bytes_memcpy(f + 1, d, 8);
+    }
+  }
+  mpop_send(o, 1, 1, SRVMP_SPAN(f));
+  CHECK(mpop_at(o, 1, 2) && mpop_st(o, 1) == MPATH_OPEN);
+  for (int i = 0; i < 400 && !mpop_at(o, 1, 1); i++) {
+    mpop_tick(o, 25);
+    mpop_ack(o, 0, 0);
+  }
+  CHECK(mpop_at(o, 1, 1) && mpop_st(o, 1) == MPATH_OPEN);
+  CHECK(mpcid_closed(o->t) == ~0ULL);
+  mpop_done(o);
+}
+
 /* The ID may be in the packet that opens the path. */
 static void test_srvrun_mp_open_cid_inside(void) {
   mpop*      o = mpop_new();
@@ -955,6 +981,7 @@ void test_srvrun_mp_opening(void) {
   test_srvrun_mp_open_cid_late();
   test_srvrun_mp_open_cid_never();
   test_srvrun_mp_open_nat();
+  test_srvrun_mp_open_nat_late();
   test_srvrun_mp_refuse_silent();
   test_srvrun_mp_limit_known();
   test_srvrun_mp_open_closing();

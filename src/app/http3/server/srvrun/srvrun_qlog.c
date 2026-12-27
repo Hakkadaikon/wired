@@ -18,6 +18,27 @@ static int srvrun_confirm_edge(const srvrun_conn* c, int was_booting);
 static int srvrun_boot_rtt_unseeded(const srvrun_conn* c);
 static u64 srvrun_boot_last_sent_ms(const srvrun_conn* c);
 
+/* A pass that uses the send path only. */
+static void srvrun_pump_path(const srvrun_step_ctx* ctx, int slot) {
+  srvrun_conn* c = &ctx->st->conns[slot];
+  srvrun_pace_refill(ctx, c);
+  while (srvrun_pump_opportunity(ctx, c)) {
+  }
+  srvrun_note_stream_wait(ctx, c);
+  srvrun_note_app_limited(ctx, slot);
+}
+
+/* With several paths there is a choice, but a PTO probe leaves on the path
+ * whose timer fired (RFC 10069 5.7). */
+static void srvrun_pump_paths(const srvrun_step_ctx* ctx, int slot) {
+  srvrun_conn* c = &ctx->st->conns[slot];
+  if (c->mp.n > 1 && !c->l.path[c->l.txp].probe_n) {
+    srvrun_mp_pump(ctx, c);
+  } else {
+    srvrun_pump_path(ctx, slot);
+  }
+}
+
 void srvrun_pump_sess(const srvrun_step_ctx* ctx, int slot) {
   srvrun_conn* c = &ctx->st->conns[slot];
   /* RFC 9001 4.1.2 / RFC 9000 12.3: 1-RTT packet-protection keys (the SDK's
@@ -31,18 +52,14 @@ void srvrun_pump_sess(const srvrun_step_ctx* ctx, int slot) {
    * nothing: the next post-confirm step (the client's own Finished, which
    * confirms) drains every slot's already-armed sendq exactly as if it had
    * started then. */
-  if (!wired_server_is_confirmed(&c->s)) {
+  if (!wired_server_is_confirmed(&c->s) || srvrun_mp_held(c)) {
     return;
   }
   srvrun_mp_requeue_skipped(c);
   srvrun_acct_resync(c); /* pick up ACK/requeue/reap/re-arm effects wholesale
                           * before any gate reads the cached totals */
   srvrun_prio_refresh(c);
-  srvrun_pace_refill(ctx, c);
-  while (srvrun_pump_opportunity(ctx, c)) {
-  }
-  srvrun_note_stream_wait(ctx, c);
-  srvrun_note_app_limited(ctx, slot);
+  srvrun_pump_paths(ctx, slot);
   srvrun_notify_uni_blocked(ctx->cfg, c);
   srvrun_stage_flush(ctx->cfg); /* the pass's staged slices leave as one
                                  * GSO batch (srvrun_send_staged) */

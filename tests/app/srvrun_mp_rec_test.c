@@ -62,11 +62,15 @@ static void mprec_done(mprec* t) {
   wired_udp_close(t->fd[1]);
 }
 
-/* A pump pass at now_ms whose packets leave on slot. */
+/* A pump pass at now_ms that uses the path of slot only. */
 static void mprec_pump(mprec* t, int slot, u64 now_ms) {
   t->ctx.now_ms = t->c->l.now_ms = now_ms;
   t->c->l.txp                    = (u8)slot;
-  srvrun_pump_sess(&t->ctx, 0);
+  srvrun_mp_requeue_skipped(t->c);
+  srvrun_acct_resync(t->c);
+  srvrun_prio_refresh(t->c);
+  srvrun_pump_path(&t->ctx, 0);
+  srvrun_stage_flush(&t->cfg);
 }
 
 static void mprec_tick(mprec* t, u64 now_ms) {

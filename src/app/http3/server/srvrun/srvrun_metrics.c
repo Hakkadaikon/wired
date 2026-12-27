@@ -93,6 +93,10 @@ void srvrun_qlog_metrics(const srvrun_step_ctx* ctx, srvrun_conn* c) {
   }
 }
 
+static int srvrun_ack_may_go(const srvrun_conn* c) {
+  return !srvrun_mp_held(c) && wired_srvloop_ack_due(&c->l);
+}
+
 /* 1 iff this step deferred a bare ACK that is due right now; closes the
  * defer window either way (it spans exactly one step). Down connections
  * flush nothing. */
@@ -101,7 +105,7 @@ static int srvrun_deferred_ack_due(srvrun_conn* c) {
     return 0;
   }
   c->l.ackst.ack_defer = 0;
-  return wired_srvloop_ack_due(&c->l);
+  return srvrun_ack_may_go(c);
 }
 
 /* RFC 9000 13.2.1: a delayed ACK waits at most the delay window. */

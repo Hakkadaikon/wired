@@ -129,15 +129,16 @@ static int srvrun_mp_slot_waiting(const srvrun_conn* c, int slot) {
          c->l.path[slot].app_ack_policy.pending;
 }
 
-int srvrun_mp_waiting(const srvrun_conn* c) {
-  int hit = 0;
-  if (c->mp.n < 2) {
-    return 0;
-  }
+static int srvrun_mp_any_waiting(const srvrun_conn* c) {
+  int hit = mpath_dead_timed(&c->mp);
   for (int i = 0; i < c->mp.n; i++) {
     hit |= srvrun_mp_slot_waiting(c, i);
   }
-  return hit | mpath_dead_timed(&c->mp);
+  return hit;
+}
+
+int srvrun_mp_waiting(const srvrun_conn* c) {
+  return c->up && c->mp.n > 1 && srvrun_mp_any_waiting(c);
 }
 
 int srvrun_mp_dead_hit(const srvrun_step_ctx* ctx, wired_span dcid) {

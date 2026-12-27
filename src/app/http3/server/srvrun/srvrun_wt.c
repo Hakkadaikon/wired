@@ -241,11 +241,12 @@ usz srvrun_wt_busy_reset_payload(
 }
 
 /* Seal the pln control-frame bytes at pl (0: nothing built) into out as
- * their own 1-RTT packet. Returns 1 with out->len set, 0 on failure. */
+ * their own 1-RTT packet. Returns 1 with out->len set, 0 on failure or while
+ * no path may carry it (srvrun_mp_held). */
 int srvrun_seal_ctl(srvrun_conn* c, const u8* pl, usz pln, wired_obuf* out) {
   wired_srvloop_send_in sin = {
       srvloop_tx_dcid(&c->l), 0, -1, wired_span_of(pl, pln), 0, 0, 0, 0};
-  if (!pln) {
+  if (!pln || srvrun_mp_held(c)) {
     return 0;
   }
   sin.pn = srvloop_take_pn(&c->l);

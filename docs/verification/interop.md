@@ -411,6 +411,41 @@ s40 は切り替えの瞬間の取りこぼしを見張る回帰テストとし�
 - gap: WebTransport over HTTP/3 over QMux(ALPN `h3qx-02` の Extended CONNECT)は、自分の実装どうしのループバックのテスト(`tests/app/h3qx_wt_test.c`)だけで確かめている。h3qx-02 で WebTransport を話す第二の実装がない。
 - QMux 上の SUBSCRIBE_OK と Object の配送は、ライブの実行(上の 24/24)でだけ確かめた。2 つの接続の時間に依存するため、バイト列は固定していない。
 
+### 2.12 複数のパスを使う picoquic クライアント
+
+ランナーには複数のパス(Multipath QUIC、RFC 10069)のテストケースがない。2026-12-28 に、`examples/word_list` のサーバー(sha256 `4bb2c3af3c3e64cee00bc5383c58df37573932c9d2ffc4dab57570b1276abc49`)を、picoquic のイメージ(`privateoctopus/picoquic@sha256:4d1da8e8557cbe526fda8ea7741ff9278aafb7f7c37d3f96a3e38441cfd9ccce`、v1.1.54.0)から取り出した `picoquicdemo` で確かめた。
+
+サーバーとクライアントを別々のネットワーク名前空間に置き、3 組の仮想リンク(10.0.1.0/24 から 10.0.3.0/24)でつないだ。1 リンクの片道の遅延は 10 ms、サーバーからの帯域は 10〜40 Mbps である。どの実行でも 20 MB のファイルを hq-interop で 1 つ取得した。
+
+```sh
+wired_server --port 4433 --max-paths 4 ...
+picoquicdemo -M -A 10.0.2.20/<ifindex>/10.0.2.10 -a hq-interop -n localhost 10.0.1.10 4433 /f20m
+```
+
+| 実行 | 違い | picoquic のログ | STREAM が途切れた最長の時間 |
+|---|---|---|---|
+| 2 パスの転送 | なし | パス 0 で 10.1 MB、パス 1 で 9.9 MB | 33 ms |
+| 3 パス | `-A` に 2 つのアドレス | パス 0 で 8.2 MB、パス 1 で 4.9 MB、パス 2 で 6.9 MB | 19 ms |
+| 損失と鍵の更新 | パス 1 で 1% の損失、`-u 200` | パス 0 で 13.1 MB、パス 1 で 6.9 MB。鍵の更新のあとも両方のパスで読めた | 33 ms |
+| パス 0 の無応答 | 1.5 秒後にパス 0 のパケットを両方向とも捨てる | パス 0 で 2.5 MB、パス 1 で 17.5 MB。放棄はしなかった | 470 ms |
+| パス 0 の切断 | 1.5 秒後にクライアントのパス 0 のリンクを落とす | パス 0 で 1.6 MB、パス 1 で 18.4 MB。パス 0 を放棄した | 39 ms |
+| パス 1 の切断 | 1.5 秒後にクライアントのパス 1 のリンクを落とす | パス 0 で 18.4 MB、パス 1 で 1.6 MB。パス 1 を放棄した | 373 ms |
+| パス 0 の放棄 | 1.5 秒後に `picoquic_abandon_path` を呼ぶ | パス 0 で 2.9 MB、パス 1 で 17.1 MB。サーバーの PATH_ABANDON をパス 1 で受信した | 168 ms |
+| 3 つめのパス ID | `--max-paths 2`。パス 1 のリンクを落とし、放棄のあとに `picoquic_probe_new_path_ex` を呼ぶ | パス 0 で 14.3 MB、パス 1 で 1.6 MB、パス 2 で 4.1 MB。3 つめのパスはパス ID 2 になった | 174 ms |
+| NAT の再割り当て | 2 秒後に NAT がパス 1 の送信元ポートを変える、`-u 200` | パス 0 で 10.7 MB、パス 1 で 9.3 MB。パス ID は変わらなかった | 21 ms |
+| backup の指定 | `picoquic_set_path_status` でパス 0 を 1.5 秒後に backup、その約 1.8 秒後に available にする | パス 0 で 9.1 MB、パス 1 で 10.9 MB。backup の間、パス 0 の STREAM は止まった | 152 ms |
+| failover | `--path-policy 1`。1.5 秒後にパス 0 のパケットを両方向とも捨てる | パス 0 で 3.3 MB、パス 1 で 16.7 MB。PATH_STATUS_BACKUP と PATH_STATUS_AVAILABLE を受信した | 245 ms |
+| 提示しないサーバー | `--max-paths` なし | パス 0 で 20.0 MB。サーバーのパラメーターに initial_max_path_id はなかった | 19 ms |
+| 1 パスのサーバー | `--max-paths 1`、`-A` なし | パス 0 で 20.0 MB。サーバーのパラメーターに initial_max_path_id はなかった | 19 ms |
+
+13 の実行すべてで、クライアントの終了コードは 0、ファイルの内容は元と一致し、どちらの側もエラーコードのある CONNECTION_CLOSE を送らなかった。パスの放棄、3 つめのパス、状態の指定は `picoquicdemo` のオプションにないので、実行中のプロセスから gdb で picoquic の公開関数を呼んだ。ログは `logs_2026-12-28_picoquic_mp` にある。
+
+確かめていないこと:
+
+- `picoquicdemo` は PATHS_BLOCKED と PATH_CIDS_BLOCKED を送らない。受信は単体テストだけで確かめている。
+- `picoquicdemo` は、ハンドシェイクの確認のすぐあとに 2 つめのパスを開く。サーバーの接続 ID がそれまでに届いていないと、エラーで終了する。
+- 複数のパスを使う 2 つめのクライアントの実装では、まだ確かめていない。
+
 ## 3. QUIC のテストケース(サーバー: wired、クライアント: quic-go)
 
 ほかのクライアントで結果が違う場合は備考に書く。

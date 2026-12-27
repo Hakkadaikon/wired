@@ -365,6 +365,13 @@ int wired_server_run(
  * @return the run's identity; never 0 */
 const wired_srvboot_id* wired_server_run_id(void);
 
+/** wired_srvrun_opt.path_policy: the path with the lowest RTT whose window has
+ * room, so a large transfer spills over to the others. */
+#define WIRED_PATH_POLICY_RTT 0
+/** wired_srvrun_opt.path_policy: one path at a time, another only when it
+ * fails. */
+#define WIRED_PATH_POLICY_FAILOVER 1
+
 /** Opt-in polling-driver knobs, both off (0) by default so
  * wired_server_run's behavior is unchanged.
  * views: wt_protocols=caller, qmux_alpns=caller, qmux_ws_path=caller */
@@ -584,6 +591,11 @@ typedef struct {
    * this run's wired_srvrun_handler.http; without that handler every
    * request is answered 501. Only meaningful with qmux_port. */
   int qmux_h3;
+  /** WIRED_PATH_POLICY_*: which path carries stream data and DATAGRAMs on a
+   * connection with several (wired_srvboot_id.max_paths). 0, the default, is
+   * WIRED_PATH_POLICY_RTT. A path the client declares a backup is used only
+   * while no other one answers. */
+  u8 path_policy;
 } wired_srvrun_opt;
 
 /** Same as wired_server_run, plus opt-in polling-driver behavior. `opt` must

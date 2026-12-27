@@ -23,18 +23,31 @@ static int srvrun_path_in_use(
   return pathsel_key_eq(k, &t) || pathsel_key_eq(k, &s);
 }
 
-/* k is in use, or becomes the address of a path that has no validated one yet:
- * a NAT moved the client before it answered (RFC 9000 9.3). */
+/* The path has no validated address yet, and k answered instead of the one it
+ * sends to. After a non-probing packet from there (srvrun_path_switch) the path
+ * stays, and k is the address to return to (RFC 9000 9.3, 9.3.2); before one, a
+ * NAT moved the client to k. */
+static int srvrun_path_first(
+    const srvrun_cfg* cfg, srvrun_conn* c, const pathsel_key* k) {
+  pathsel*    p = &c->pth[c->l.txp].path;
+  pathsel_key s = srvrun_send_key(cfg, c);
+  if (pathsel_key_eq(&p->target, &s)) {
+    p->last_valid = *k;
+    srvrun_mp_validated(c);
+    return 0;
+  }
+  srvrun_path_move(cfg, c, k);
+  return 1;
+}
+
+/* k is in use, or becomes the address of a path that has none yet. */
 static int srvrun_path_adopts(
     const srvrun_cfg* cfg, srvrun_conn* c, const pathsel_key* k) {
   if (srvrun_path_in_use(cfg, c, k)) {
     return 1;
   }
-  if (c->mp.slot[c->l.txp].st != MPATH_VALIDATING) {
-    return 0;
-  }
-  srvrun_path_move(cfg, c, k);
-  return 1;
+  return c->mp.slot[c->l.txp].st == MPATH_VALIDATING &&
+         srvrun_path_first(cfg, c, k);
 }
 
 static void srvrun_path_valid(

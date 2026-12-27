@@ -884,8 +884,8 @@ How long an abandoned path is kept, in units of that path's PTO at the moment it
 ```
 
   - in `wired_srvrun_opt`: `u8 path_policy;`
-  - `int srvrun_mp_pick(const srvrun_conn* c, usz len, u64 now_ms);` the slot for the next packet with new data, or -1 when none may send
-  - `SRVRUN_PATHS_READY` becomes `WIRED_PATH_SLOTS`, `WIRED_TEST_MAX_PATHS` is removed, and `max_paths` becomes a public option
+  - `int srvrun_mp_pick(const srvrun_conn* c, u32 tried);` the next slot for new data that is not in the bit set `tried`, or -1. The window and the pacer are asked by the caller, which goes on to the next slot when they refuse (`srvrun_mp_pump`, `srvrun_mp_dg_slot` in `srvrun_mp_spread.c`)
+  - `SRVRUN_PATHS_READY` and `WIRED_TEST_MAX_PATHS` are removed, and `max_paths` becomes a public option: 0 and 1 leave the parameter out, `WIRED_PATH_SLOTS` is the most
 
 **RFC:** §3.3, §4.3, §5.5. **Requirements:** 10069-051, 10069-053, 10069-085
 
@@ -899,7 +899,7 @@ How long an abandoned path is kept, in units of that path's PTO at the moment it
   - `test_srvrun_mp_stream_two_paths`: a 1 MB response over two paths with 5% loss on each arrives complete and in order.
 - [ ] **Step 2: Run `just test-fast`.** Expected: undeclared names.
 - [ ] **Step 3: Implement.** With one open path `srvrun_mp_pick` returns it at once, so the single-path cost is one comparison. The datagram ring calls the same function.
-- [ ] **Step 4: Set `SRVRUN_PATHS_READY`** to `WIRED_PATH_SLOTS` and update `test_srvrun_mp_gate`. Do this only when Tasks 1 to 13 are committed. The example flags and the guide pages change in the same commit.
+- [ ] **Step 4: Remove `SRVRUN_PATHS_READY`** and update `test_srvrun_mp_gate`. Do this only when Tasks 1 to 13 are committed. The example flags and the guide pages change in the same commit.
 - [ ] **Step 5: Gate, commit** `feat(srvrun): use several paths at once (RFC 10069 3.3)`
 
 **Independent proof:** picoquic runs B, C and D below. The requirements left at `[~]` in Tasks 2 to 13 become `[x]` when they pass.
@@ -1015,7 +1015,7 @@ docker network connect --ip 172.31.2.20 mpb mpcli
 docker start -a mpcli; echo "client exit $?" | tee "$W/client.exit"
 ```
 
-The program's options were read from its help text; this script has not been run yet, so expect to adjust it in Task 10. `--max-paths` exists from Task 14 on. Run A comes earlier and leaves it out: it uses a server built with `TEST_MAX_PATHS=1` (Task 4).
+This is the setup of run A, which used a server built with `TEST_MAX_PATHS=1` (Task 4). Runs B to D did not use containers: `picoquicdemo` was copied out of the image and run with the server in two network namespaces under `unshare -Urn`, joined by veth pairs with `tc netem`. That needs neither root nor a second Docker network, and it allows loss, a link that goes down and NAT on one path. What the program has no option for (abandoning a path, a third path later, a path status) was called in the running process with gdb. The commands and results are in `docs/verification/interop.md`, section 2.12.
 
 `IFINDEX` is the index of the client's interface on network `mpb`; read it from `ip -o addr` in a throwaway container attached the same way. Record traffic with `tcpdump -i any -w` in the server's network namespace. That needs root, and Task 15 needs it once. Remove both containers and both networks at the end.
 
@@ -1049,7 +1049,7 @@ Every numbered requirement in `docs/features/rfc10069.md` belongs to one task ab
 | Not opening a path to the handshake address after disable_active_migration, and not using both server addresses (§2.2) | Client behaviour |
 | Delaying a PATH_RESPONSE when short of resources (§3.1) | Optional; the server abandons the path instead |
 | Closing the connection as soon as PATH_ABANDON is not answered (§3.4) | Optional; the server frees the path and keeps the connection, unless its record of such paths is full |
-| Waiting about 1 PTO for a new path when the last one is abandoned (§3.4) | Optional; the server closes at once |
+| Waiting about 1 PTO for a new path when the last one is abandoned (§3.4) | Optional. The server waits only when the client's next path is being validated already, until the validation ends; otherwise it closes at once |
 | Coupled congestion control (§5.3) | Guidance; separate controllers meet the requirement. Two paths over one bottleneck may take more than one connection's share |
 | Sending PATHS_BLOCKED and PATH_CIDS_BLOCKED (§4.7) | The first is for the side that opens paths, the second is optional |
 | Paths over AF_XDP to several server interfaces, or to several server IPs on one interface | One driver serves one interface, and its address cache keeps one own IP for each peer IP. Several client addresses are supported (Task 16) |

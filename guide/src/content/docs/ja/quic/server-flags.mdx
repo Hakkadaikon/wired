@@ -33,3 +33,21 @@ import Example from '../../../../components/Example.astro';
   AF_XDP は `--ifindex N` で選び、root 権限と AF_XDP に対応した NIC（ネットワークカード）が必要です。IPv4 と IPv6 の両方を受け、返信は相手が送ってきた宛先のアドレスから送ります。
   どのドライバーも同じサーバーループに入り、プロセスが SIGTERM を受けるまでリクエストを処理し続けます。
 - 識別情報とハンドラーは、「はじめての HTTP/3」のページと同じものです。
+
+## 複数の経路
+
+Wi-Fi とモバイル回線のように 2 つのネットワークにつながったクライアントは、1 本のコネクションで両方を同時に使えます(Multipath QUIC、RFC 10069)。
+既定では無効で、`wired_srvdriver_parse` のフラグでは有効になりません。プログラムの中で設定します。
+
+```c
+id.max_paths = 2; /* 0 と 1 は無効 */
+opt.run.path_policy = WIRED_PATH_POLICY_RTT;
+```
+
+- `max_paths` は、1 本のコネクションが同時に使えるパス(経路)の数で、最大 4 です。
+  それより大きい値や、AF_XDP で 2 以上の値を設定すると、サーバーは起動しません。
+  `-DWIRED_PROFILE_MOQT_ROOM` を付けたビルドでは 1 までです。
+- パスを開くのはクライアントです。Multipath に対応しないクライアントには、これまでどおり 1 本のパスで応答します。
+- 既定の `WIRED_PATH_POLICY_RTT` は、往復時間が最も短いパスでデータを送り、そのパスの輻輳ウィンドウが埋まると次のパスを使います。
+  `WIRED_PATH_POLICY_FAILOVER` は 1 本のパスだけを使い、応答がなくなったときに別のパスへ移ります。
+- `examples/word_list/wired_server` では、`--max-paths N` と `--path-policy N`(0 か 1)で指定できます。

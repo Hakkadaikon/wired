@@ -30,7 +30,7 @@ void srvrun_mp_abandon(
   srvrun_send_kept(cfg, c, pl, n, "PATH_ABANDON sent\n");
 }
 
-/* RFC 10069 3.4: slot's path is the only open one. PATH_ABANDON and
+/* RFC 10069 3.4: slot's path is the only one left. PATH_ABANDON and
  * CONNECTION_CLOSE leave on it in one packet, the last there: the closing state
  * repeats nothing (srvrun_closing_rx). */
 static void srvrun_mp_last(
@@ -47,18 +47,47 @@ static void srvrun_mp_last(
   srvrun_mp_retire_path(c, slot);
 }
 
+int srvrun_mp_held(const srvrun_conn* c) {
+  return c->mp.n > 1 && c->mp.slot[c->l.txp].st != MPATH_OPEN;
+}
+
+/* RFC 10069 3.4: the only open path goes while the client opens another one, as
+ * when it leaves a network. PATH_ABANDON is the last packet on it; everything
+ * else waits for the validation (srvrun_mp_held), which ends the connection if
+ * it fails (srvrun_mp_check_validation). */
+static void srvrun_mp_hand_over(
+    const srvrun_cfg* cfg, srvrun_conn* c, int slot, u64 err) {
+  u8  pl[24];
+  usz n    = srvrun_mp_abandon_put(c, slot, err, wired_mspan_of(pl, sizeof pl));
+  c->l.txp = (u8)slot;
+  srvrun_send_kept(cfg, c, pl, n, "PATH_ABANDON sent, path pending\n");
+  srvrun_mp_retire_path(c, slot);
+  srvrun_mp_tx_default(c, 0);
+}
+
+static void srvrun_mp_give_up_only(
+    const srvrun_cfg* cfg, srvrun_conn* c, int slot, u64 err) {
+  if (srvrun_mp_other(c, slot, MPATH_VALIDATING) < 0) {
+    srvrun_mp_last(cfg, c, slot, err);
+    return;
+  }
+  srvrun_mp_hand_over(cfg, c, slot, err);
+}
+
 static void srvrun_mp_give_up(
     const srvrun_cfg* cfg, srvrun_conn* c, int slot, u64 err) {
   if (srvrun_mp_other_open(c, slot) < 0) {
-    srvrun_mp_last(cfg, c, slot, err);
+    srvrun_mp_give_up_only(cfg, c, slot, err);
     return;
   }
   srvrun_mp_abandon(cfg, c, slot, err);
 }
 
-/* The client's PATH_ABANDON for slot's path waits for its answer. */
+/* The client's PATH_ABANDON for slot's path waits for its answer, which a
+ * client that closed the connection does not get (RFC 9000 10.2.2). */
 static int srvrun_mp_asked(const srvrun_conn* c, int slot) {
-  return c->mp.slot[slot].abandon_rx && c->mp.slot[slot].st != MPATH_RETAINED;
+  return c->mp.slot[slot].abandon_rx && c->mp.slot[slot].st != MPATH_RETAINED &&
+         !c->l.peer_closed;
 }
 
 void srvrun_mp_take_abandons(const srvrun_cfg* cfg, srvrun_conn* c) {
@@ -102,6 +131,6 @@ static int srvrun_mp_unanswered(const srvrun_conn* c) {
 
 void srvrun_mp_check_validation(const srvrun_cfg* cfg, srvrun_conn* c) {
   if (srvrun_mp_unanswered(c)) {
-    (void)srvrun_mp_poor(cfg, c, c->l.txp);
+    srvrun_mp_give_up(cfg, c, c->l.txp, SRVRUN_MP_POOR);
   }
 }

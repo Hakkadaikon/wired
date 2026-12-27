@@ -740,31 +740,34 @@ static void test_srvrun_mp_boot_later_closes(void) {
   }
 }
 
-/* A run takes max_paths up to what this build serves and its path table
- * holds; over AF_XDP only one path. */
+/* A run takes max_paths up to what its path table holds; over AF_XDP only one
+ * path. One path is the same as none. */
 static void test_srvrun_mp_gate(void) {
   static const struct {
-    u32 n, ready;
+    u32 n;
     int xdp, ok;
   } t[] = {
-      {0, 0, 0, 1},
-      {0, 0, 1, 1},
-      {1, 0, 0, 0},
-      {1, 1, 0, 1},
-      {1, 1, 1, 1},
-      {2, 9, 1, 0},
-      {WIRED_PATH_SLOTS, 9, 0, 1},
-      {WIRED_PATH_SLOTS + 1, 9, 0, 0}};
+      {0, 0, 1},
+      {0, 1, 1},
+      {1, 0, 1},
+      {1, 1, 1},
+      {2, 1, 0},
+      {WIRED_PATH_SLOTS, 0, 1},
+      {WIRED_PATH_SLOTS + 1, 0, 0},
+      {~0u, 0, 0}};
   wired_srvboot_id id  = {0};
   wired_srvrun_opt opt = {0};
   for (usz i = 0; i < sizeof t / sizeof *t; i++) {
-    CHECK(srvrun_paths_ok(t[i].n, t[i].ready, t[i].xdp) == t[i].ok);
+    CHECK(srvrun_paths_ok(t[i].n, t[i].xdp) == t[i].ok);
   }
   id.scid_len = 8;
-  CHECK(srvrun_max_paths(&id) == WIRED_TEST_MAX_PATHS);
+  for (u32 n = 0; n < 4; n++) {
+    id.max_paths = n;
+    CHECK(srvrun_max_paths(&id) == (n > 1 ? n : 0));
+  }
+  id.max_paths = WIRED_PATH_SLOTS;
   CHECK(srvrun_start_ok(&id, &opt) == srvkeys_ready());
-  id.max_paths = SRVRUN_PATHS_READY + 1;
-  CHECK(srvrun_max_paths(&id) == SRVRUN_PATHS_READY + 1);
+  id.max_paths = WIRED_PATH_SLOTS + 1;
   CHECK(srvrun_start_ok(&id, &opt) == 0);
   id.max_paths = 1; /* RFC 10069 2.1: no zero-length connection ID */
   id.scid_len  = 0;
@@ -2163,7 +2166,9 @@ static void test_srvrun_mp_send_own_path(void) {
     c->pth[i].pace_tokens = 5000;
     c->pth[i].pace_refill_ms = 1000;
   }
-  c->l.txp = 1;
+  c->pth[0].rtt.smoothed_rtt = 60000;
+  c->pth[1].rtt.smoothed_rtt = 50000;
+  c->l.txp                   = 1;
   rfcpin_pump(c, sfd, 1000);
   CHECK(c->pth[1].pmtu_probe_pn == pnkey_of(1, 0));
   CHECK(rfcpin_recv(fd[1], pkt) == c->pth[1].pmtu_probe_size);

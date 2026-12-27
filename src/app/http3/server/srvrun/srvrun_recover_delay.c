@@ -56,9 +56,9 @@ static void srvrun_wake_note(srvrun_wake* w, u64 at_ms) {
 /* Data held by cwnd or credit needs no wake: the ACK or credit frame that
  * lets it go is one. The slots are walked only if the pacer's time would
  * win. */
-static void srvrun_wake_stream(srvrun_wake* w, const srvrun_conn* c, int slot) {
+static void srvrun_wake_stream(srvrun_wake* w, srvrun_conn* c, int slot) {
   u64 at = srvrun_pace_stream_at_ms(c, slot);
-  if (srvrun_wake_sooner(w, at) && srvrun_stream_ready(c)) {
+  if (srvrun_wake_sooner(w, at) && srvrun_mp_stream_ready(c, slot)) {
     w->at_ms = at;
   }
 }
@@ -71,7 +71,7 @@ static void srvrun_wake_pto(srvrun_wake* w, const srvrun_conn* c, int slot) {
   }
 }
 
-static void srvrun_wake_path(srvrun_wake* w, const srvrun_conn* c, int slot) {
+static void srvrun_wake_path(srvrun_wake* w, srvrun_conn* c, int slot) {
   srvrun_wake_note(w, srvrun_loss_at_ms(c, slot));
   srvrun_wake_pto(w, c, slot);
   srvrun_wake_stream(w, c, slot);
@@ -84,7 +84,7 @@ static void srvrun_wake_acks(srvrun_wake* w, const srvrun_conn* c) {
   }
 }
 
-static void srvrun_wake_up_conn(srvrun_wake* w, const srvrun_conn* c) {
+static void srvrun_wake_up_conn(srvrun_wake* w, srvrun_conn* c) {
   if (!c->up) {
     return;
   }
@@ -98,7 +98,7 @@ static void srvrun_wake_up_conn(srvrun_wake* w, const srvrun_conn* c) {
 
 /* A closing connection sends nothing on a tick (srvrun_closing_tick). The
  * boot timer also runs before the slot is up (srvrun_hrr_pending). */
-static void srvrun_wake_conn(srvrun_wake* w, const srvrun_conn* c) {
+static void srvrun_wake_conn(srvrun_wake* w, srvrun_conn* c) {
   if (c->closing) {
     return;
   }

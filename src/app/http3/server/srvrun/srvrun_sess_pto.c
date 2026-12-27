@@ -34,10 +34,12 @@ static void srvrun_send_pass(const srvrun_step_ctx* ctx, int slot) {
   srvrun_pump_datagram(ctx, c);
 }
 
-/* What the send slot's congestion controller derives from the clock. */
+/* What the paths' congestion controllers derive from the clock. */
 static void srvrun_cc_tick(srvrun_conn* c, u64 now_ms) {
-  int slot = c->l.txp;
-  cc_bbr_tick(&c->pth[slot].cc, srvrun_bytes_in_flight(c, slot), now_ms);
+  for (int i = srvrun_pth_next(c, 0); i < c->mp.n;
+       i     = srvrun_pth_next(c, i + 1)) {
+    cc_bbr_tick(&c->pth[i].cc, srvrun_bytes_in_flight(c, i), now_ms);
+  }
 }
 
 void srvrun_sess_on_step(const srvrun_step_ctx* ctx, int slot) {

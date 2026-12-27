@@ -76,6 +76,18 @@ static int srvrun_rst_fits(usz pln) {
   return pln && pln <= sizeof(((srvrun_rst*)0)->pl);
 }
 
+/* e leaves in the next packet, or, held (srvrun_mp_held), in none yet: as soon
+ * as a path is open. */
+static void srvrun_rst_stamp(const srvrun_conn* c, srvrun_rst* e) {
+  e->tries  = SRVRUN_PTO_MAX;
+  e->pn     = srvloop_next_key(&c->l, c->l.txp);
+  e->due_ms = c->l.now_ms + srvrun_pto_deadline_ms(c, c->l.txp, 0);
+  if (srvrun_mp_held(c)) {
+    e->pn     = PNKEY_LOST;
+    e->due_ms = c->l.now_ms;
+  }
+}
+
 void srvrun_rst_keep(srvrun_conn* c, const u8* pl, usz pln) {
   srvrun_rst* e = srvrun_rst_free(c);
   /* ponytail: the table holds every trackable stream's abort at once
@@ -88,9 +100,7 @@ void srvrun_rst_keep(srvrun_conn* c, const u8* pl, usz pln) {
   bytes_memcpy(e->pl, pl, pln);
   c->wtx.rst_none = 0;
   e->pln          = (u8)pln;
-  e->tries        = SRVRUN_PTO_MAX;
-  e->pn           = srvloop_next_key(&c->l, c->l.txp);
-  e->due_ms       = c->l.now_ms + srvrun_pto_deadline_ms(c, c->l.txp, 0);
+  srvrun_rst_stamp(c, e);
 }
 
 /* draft-ietf-webtrans-http3-17 6: a session's teardown aborts reading on

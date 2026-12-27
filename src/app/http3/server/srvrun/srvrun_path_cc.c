@@ -29,11 +29,17 @@ void srvrun_path_cc_restart(
   p->mig.cc_from_pn = srvloop_next_key(&c->l, c->l.txp);
 }
 
-/* The best open path's slot (srvrun_mp_other_open); 0, the handshake's, while
- * none is open. */
+/* None is open: the path that validates is the one that may carry the end of
+ * the connection (srvrun_mp_held). 0, the handshake's, without one. */
+static int srvrun_mp_pending_slot(const srvrun_conn* c) {
+  int best = srvrun_mp_other(c, -1, MPATH_VALIDATING);
+  return best < 0 ? 0 : best;
+}
+
+/* The best open path's slot (srvrun_mp_other_open). */
 int srvrun_mp_open_slot(const srvrun_conn* c) {
   int best = srvrun_mp_other_open(c, -1);
-  return best < 0 ? 0 : best;
+  return best < 0 ? srvrun_mp_pending_slot(c) : best;
 }
 
 /* Slot i is open and answers. */
@@ -68,13 +74,19 @@ static usz srvrun_inflight_bytes_slot(const srvrun_conn* c, int slot) {
   return total;
 }
 
+static void srvrun_mp_acct_take(srvrun_conn* c, int slot) {
+  usz n                      = srvrun_inflight_bytes_slot(c, slot);
+  c->pth[slot].acct_inflight = n;
+  c->pth[0].acct_inflight -= n;
+}
+
 /* pth[0].acct_inflight holds the STREAM bytes in flight on all paths: give the
- * other paths theirs. */
+ * other paths theirs. One that was not opened has none. */
 void srvrun_mp_acct_split(srvrun_conn* c) {
   for (int i = 1; i < c->mp.n; i++) {
-    usz n                   = srvrun_inflight_bytes_slot(c, i);
-    c->pth[i].acct_inflight = n;
-    c->pth[0].acct_inflight -= n;
+    if (c->mp.slot[i].st > MPATH_IDLE) {
+      srvrun_mp_acct_take(c, i);
+    }
   }
 }
 

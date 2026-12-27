@@ -11,7 +11,6 @@ static int srvrun_evict_applies(
     const srvrun_step_ctx* ctx, wired_span dcid, int is_initial);
 static int  srvrun_sreset_applies(wired_span dcid, wired_mspan dg);
 static void srvrun_sreset_refill(wired_srvrun_env* env, u64 now_ms);
-static int  srvrun_sreset_take(wired_srvrun_env* env, u64 now_ms);
 static int  srvrun_sreset_permitted(
     const srvrun_step_ctx* ctx, wired_span dcid, wired_mspan dg);
 static int srvrun_seal_stateless_reset(
@@ -136,29 +135,31 @@ static void srvrun_sreset_refill(wired_srvrun_env* env, u64 now_ms) {
   env->sreset_ms += earned * 1000 / SRVRUN_SRESET_PER_SEC;
 }
 
-/* Spend one unit of the per-second reset budget (RFC 9000 10.3 / 21.11:
- * limit stateless resets so an unknown-DCID flood cannot use this server
- * as a reflector or oracle); 0 when the bucket is empty. */
-static int srvrun_sreset_take(wired_srvrun_env* env, u64 now_ms) {
+/* 1 while the per-second reset budget lasts (RFC 9000 10.3 / 21.11: limit
+ * stateless resets so an unknown-DCID flood cannot use this server as a
+ * reflector or oracle). */
+static int srvrun_sreset_left(wired_srvrun_env* env, u64 now_ms) {
   srvrun_sreset_refill(env, now_ms);
-  if (env->sreset_used >= SRVRUN_SRESET_PER_SEC) {
-    return 0;
-  }
-  env->sreset_used++;
-  return 1;
+  return env->sreset_used < SRVRUN_SRESET_PER_SEC;
 }
 
-/* The reset applies to this datagram and would not end a live connection. */
+/* The reset applies to this datagram and fits the budget. */
 static int srvrun_sreset_wanted(
     const srvrun_step_ctx* ctx, wired_span dcid, wired_mspan dg) {
-  return srvrun_sreset_applies(dcid, dg) && !srvrun_mp_dead_hit(ctx, dcid);
+  return srvrun_sreset_applies(dcid, dg) &&
+         srvrun_sreset_left(ctx->cfg->env, ctx->now_ms);
 }
 
-/* The reset is wanted and fits the per-second budget, which it spends. */
+/* The reset is wanted and would not end a live connection; it is taken off the
+ * budget. The walk over the freed paths comes last: a flood stops at the empty
+ * budget. */
 static int srvrun_sreset_permitted(
     const srvrun_step_ctx* ctx, wired_span dcid, wired_mspan dg) {
-  return srvrun_sreset_wanted(ctx, dcid, dg) &&
-         srvrun_sreset_take(ctx->cfg->env, ctx->now_ms);
+  if (!srvrun_sreset_wanted(ctx, dcid, dg) || srvrun_mp_dead_hit(ctx, dcid)) {
+    return 0;
+  }
+  ctx->cfg->env->sreset_used++;
+  return 1;
 }
 
 /* Build the reset for dcid: random-looking bytes ending in the token the

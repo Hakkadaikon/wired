@@ -67,9 +67,11 @@ u64 srvrun_pto_at_ms(const srvrun_conn* c, int slot) {
 }
 
 /* The time is compared first: it is almost never up, and the armed test
- * walks the sent-packet record. */
+ * walks the sent-packet record. A path that validates repeats its
+ * PATH_CHALLENGE instead (srvrun_path_resend). */
 int srvrun_pto_fire_due(const srvrun_conn* c, int slot, u64 now_ms) {
-  return now_ms >= srvrun_pto_at_ms(c, slot) && srvrun_pto_armed(c, slot);
+  return now_ms >= srvrun_pto_at_ms(c, slot) &&
+         c->mp.slot[slot].st != MPATH_VALIDATING && srvrun_pto_armed(c, slot);
 }
 
 /* 1 when sess can carry new data in a probe (srvrun_can_send_new without

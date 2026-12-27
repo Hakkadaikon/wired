@@ -141,7 +141,24 @@ static void test_pathsel_claim_carries_tx(void) {
   CHECK(pathsel_budget(&p, &k1) == 50);
 }
 
+/* RFC 9000 8: nor does the end of the slot change the budget. */
+static void test_pathsel_expire_budget(void) {
+  pathsel     p  = {0};
+  pathsel_key k1 = ps_key(1), k2 = ps_key(2), out;
+  pathsel_note_rx(&p, &k1, 100);
+  CHECK(pathsel_claim_free(&p, &k1) != 0);
+  pathsel_note_rx(&p, &k1, 100);
+  pathsel_note_tx(&p, &k1, 250);
+  CHECK(pathsel_expire(&p, 1000, 1000, &out) == 1);
+  CHECK(pathsel_budget(&p, &k1) == 350);
+  CHECK(pathsel_claim_free(&p, &k1) != 0);
+  pathsel_note_rx(&p, &k2, 10);
+  CHECK(pathsel_expire(&p, 1000, 1000, &out) == 1);
+  CHECK(pathsel_budget(&p, &k1) == 0 && pathsel_budget(&p, &k2) == 30);
+}
+
 void test_pathsel(void) {
+  test_pathsel_expire_budget();
   test_pathsel_claim_carries_tx();
   test_pathsel_budget_slotless();
   test_pathsel_match_earlier();

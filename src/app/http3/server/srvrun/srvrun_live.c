@@ -79,9 +79,10 @@ static void srvrun_note_rx_limit(const srvrun_step_ctx* ctx, srvrun_conn* c) {
 
 /* RFC 10069 2.1: the path table gets both limits before the handshake is
  * complete, for the frames of a datagram that completes it and goes on. */
-static void srvrun_mp_prepare(srvrun_conn* c) {
+static void srvrun_mp_prepare(const srvrun_cfg* cfg, srvrun_conn* c) {
   if (c->s.sdrv.mp_on && !c->l.mp_on) {
     mpath_init(&c->mp, c->s.sdrv.limits.max_paths, c->s.sdrv.peer_max_path_id);
+    c->mp_failover = cfg->env->path_policy == WIRED_PATH_POLICY_FAILOVER;
   }
 }
 
@@ -105,7 +106,7 @@ static void srvrun_live_prepare(const srvrun_step_ctx* ctx, srvrun_conn* c) {
   srvrun_note_stream_limits(ctx, c);
   srvrun_note_local_streams(c);
   srvrun_note_rx_limit(ctx, c);
-  srvrun_mp_prepare(c);
+  srvrun_mp_prepare(ctx->cfg, c);
   c->l.drop_newer = srvrun_path_reverts(ctx, c);
   if (ctx->peer) { /* else no path work at all (srvrun_path_step) */
     srvrun_path_seed(ctx->cfg, c); /* empties the pool the step adds IDs to */
@@ -174,17 +175,18 @@ void srvrun_on_step_live(
   if (srvrun_close_on_step_violation(ctx->cfg, c)) {
     return;
   }
-  srvrun_send_step_reply(ctx->cfg, c, produced, wired_span_of(out, ob.len));
-  if (c->l.mp_on) {
+  if (c->l.mp_on) { /* before the reply: HANDSHAKE_DONE in it lets the client
+                     * open paths, and picoquic does at once */
     srvrun_mp_issue(ctx, c);
   }
+  srvrun_send_step_reply(ctx->cfg, c, produced, wired_span_of(out, ob.len));
   srvrun_send_new_token(ctx, c, &tok); /* RFC 9000 8.1.3 / 9.3 */
 }
 
-/* The nth packet is answered. RFC 10069 3.4: not once the path is
- * abandoned. */
+/* The nth packet is answered, on an open path only (RFC 10069 3.4): another one
+ * is abandoned or has no address yet. */
 static int srvrun_closing_answers(const srvrun_conn* c, u64 n) {
-  return (n & (n - 1)) == 0 && c->mp.slot[c->l.txp].st != MPATH_RETAINED;
+  return (n & (n - 1)) == 0 && !srvrun_mp_held(c);
 }
 
 /* RFC 9000 10.2.1: a packet for a closing connection is not processed (no

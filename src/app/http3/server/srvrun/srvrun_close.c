@@ -92,7 +92,8 @@ static int srvrun_rst_retry_all(
  * 0 when one has exhausted SRVRUN_PTO_MAX resends. Runs on every poll
  * tick, so a table known empty is not walked. */
 int srvrun_rst_retry(const srvrun_cfg* cfg, srvrun_conn* c, u64 now) {
-  return c->wtx.rst_none || srvrun_rst_retry_all(cfg, c, now);
+  return c->wtx.rst_none || srvrun_mp_held(c) ||
+         srvrun_rst_retry_all(cfg, c, now);
 }
 
 /* RFC 9000 10.2.3: an application-level CONNECTION_CLOSE (type 0x1d,

@@ -7,9 +7,11 @@
 /* The PTOs in a row that make a path skipped. One alone may be a delay. */
 #define SRVRUN_MP_SKIP_PTOS 2
 
-/* Lower is better: a path that answers, then the one with fewer PTOs. */
+/* Lower is better: a path that answers, best one that is not the client's
+ * backup (RFC 10069 4.3), then the one with fewer PTOs. */
 static u64 srvrun_mp_rank(const srvrun_conn* c, int i) {
-  return c->pth[i].skipped ? 1 + (u64)c->l.path[i].pto_count : 0;
+  return c->pth[i].skipped ? 2 + (u64)c->l.path[i].pto_count
+                           : c->mp.slot[i].peer_backup;
 }
 
 /* The better one of slot i and slot best (-1 = none yet). */
@@ -17,19 +19,22 @@ static int srvrun_mp_better(const srvrun_conn* c, int i, int best) {
   return best < 0 || srvrun_mp_rank(c, i) < srvrun_mp_rank(c, best) ? i : best;
 }
 
-/* Slot i is open and not slot except. */
-static int srvrun_mp_open_not(const srvrun_conn* c, int i, int except) {
-  return i != except && c->mp.slot[i].st == MPATH_OPEN;
+static int srvrun_mp_is_other(const srvrun_conn* c, int i, int slot, u8 st) {
+  return i != slot && c->mp.slot[i].st == st;
 }
 
-int srvrun_mp_other_open(const srvrun_conn* c, int slot) {
+int srvrun_mp_other(const srvrun_conn* c, int slot, u8 st) {
   int best = -1;
   for (int i = 0; i < c->mp.n; i++) {
-    if (srvrun_mp_open_not(c, i, slot)) {
+    if (srvrun_mp_is_other(c, i, slot, st)) {
       best = srvrun_mp_better(c, i, best);
     }
   }
   return best;
+}
+
+int srvrun_mp_other_open(const srvrun_conn* c, int slot) {
+  return srvrun_mp_other(c, slot, MPATH_OPEN);
 }
 
 /* e is kept and was last sent on slot. */

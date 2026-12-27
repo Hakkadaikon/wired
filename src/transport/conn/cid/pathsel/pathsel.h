@@ -113,7 +113,8 @@ static inline int pathsel_probing(const pathsel* p) {
 }
 
 /* RFC 9000 8.2.4: free one slot outstanding for at least timeout_ms,
- * copying its path to out. 1 if one expired, 0 otherwise. */
+ * copying its path to out. 1 if one expired, 0 otherwise. Its budget goes on
+ * if the latest datagram came from there. */
 int pathsel_expire(pathsel* p, u64 now_ms, u64 timeout_ms, pathsel_key* out);
 
 /* RFC 9000 9.4: a slot whose latest challenge is unanswered for
