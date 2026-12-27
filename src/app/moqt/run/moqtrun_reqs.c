@@ -145,6 +145,7 @@ static void moqtrun_reqs_tick_word(wired_moqt_hub* hub, usz w) {
     usz                b = bits_ctz64(m);
     wired_moqtrun_req* q = &hub->reqs[w * 64 + b];
     done |= ((u64)2 << b) - 1;
+    moqtrun_done_retry(hub, q);
     if (moqtrun_req_due(hub, q)) {
       moqtrun_reqs_tick_one(&hub->io, q);
     }

@@ -11,16 +11,9 @@ static int moqtrun_rp_matches(const wired_moqtrun_rdv* r, moqtrun_key k);
 /* A fill's stream was granted: the PUBLISH_DONE deferred while it was
  * held goes out once no held fill of its subscription remains. */
 void moqtrun_fill_opened(wired_moqt_hub* hub, const wired_moqtrun_fetch* f) {
-  if (!f->is_fill) {
-    return;
+  if (f->is_fill) {
+    moqtrun_done_retry(hub, moqtrun_fill_owner_req(hub, f));
   }
-  wired_moqtrun_req* q = moqtrun_fill_owner_req(hub, f);
-  if (!moqtrun_done_due(hub, f, q)) {
-    return;
-  }
-  moqtrun_done_emit(
-      moqtrun_find_by_wt(hub, f->wt), q, q->done_status, q->done_count);
-  q->done_pending = 0;
 }
 
 /* The request stream carrying sub slot si of t, else 0. */

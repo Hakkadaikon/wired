@@ -75,6 +75,29 @@ static void test_moqtrun_pubdone_one_sub(void) {
   CHECK(mtrq_fin_on(MTDN_PUB) == 1);
 }
 
+/* B's reply queue is full (its transport takes nothing) when the track
+ * ends: the PUBLISH_DONE waits for room, and the FIN for it (draft-23 9.9
+ * "the final message before closing the subscription's bidi stream"). */
+static void test_moqtrun_pubdone_full_queue(void) {
+  u64                count = 0;
+  wired_moqtrun_req* q;
+  mtdn_setup();
+  mtdn_group(2002, 1);
+  q = moqtrun_req_find(&mtst_hub, SESS_B, MTRQ_S1);
+  bytes_memset(q->send_bufs[q->armed_idx ^ 1], 0, sizeof q->send_bufs[0]);
+  q->send_lens[q->armed_idx ^ 1] = sizeof q->send_bufs[0];
+  g_stream_send_reject_sess      = SESS_B;
+  mtdn_done(MOQCTL_DONE_TRACK_ENDED, 1);
+  wired_moqt_tick(&mtst_hub, 1);
+  CHECK(mtdn_published() == 0 && mtrq_fin_on(MTRQ_S1) == 0);
+  g_stream_send_reject_sess = 0;
+  wired_moqt_tick(&mtst_hub, 2);
+  wired_moqt_tick(&mtst_hub, 3);
+  wired_moqt_tick(&mtst_hub, 4);
+  CHECK(mtdr_done_on(MTRQ_S1, &count) == MOQCTL_DONE_TRACK_ENDED);
+  CHECK(count == 1 && mtrq_fin_on(MTRQ_S1) == 1);
+}
+
 /* Two subscribers each get their own PUBLISH_DONE and count. */
 static void test_moqtrun_pubdone_two_subs(void) {
   moqctl_ftn f  = mtdn_setup();
@@ -756,6 +779,7 @@ static void test_moqtrun_pubdone_ctl_ignored(void) {
 
 static void mtall_pubdone(void) {
   test_moqtrun_pubdone_one_sub();
+  test_moqtrun_pubdone_full_queue();
   test_moqtrun_pubdone_two_subs();
   test_moqtrun_pubdone_count_after_supersede();
   test_moqtrun_pubdone_n_groups();

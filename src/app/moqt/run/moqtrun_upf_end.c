@@ -92,13 +92,14 @@ static int moqtrun_upf_complete(
          hub->upf_owner != f;
 }
 
-/* The request is complete: the cache side takes the rest. */
+/* The request is complete: the cache side takes the rest, or on a later
+ * tick when the marker due did not go out (the leg's budget bounds the
+ * tries). */
 void moqtrun_upf_done_if(wired_moqt_hub* hub, wired_moqtrun_fetch* f) {
-  if (!moqtrun_upf_complete(hub, f)) {
+  if (!moqtrun_upf_complete(hub, f) || !moqtrun_upf_eot_mark(hub, f)) {
     return;
   }
   moqtrun_upf_drop(hub, f, MOQTRUN_UPF_IO_FIN);
-  moqtrun_upf_eot_mark(hub, f);
   moqtrun_upf_resume(hub, f, 1, 1);
 }
 

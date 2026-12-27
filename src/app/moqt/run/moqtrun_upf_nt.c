@@ -54,9 +54,11 @@ void moqtrun_upf_detach(wired_moqt_hub* hub, const wired_wt_session* s) {
 }
 
 /* What f keeps is fed again: a payload the transport refused goes out
- * once it takes it (a torn head just waits on). */
+ * once it takes it (a torn head just waits on). With nothing kept, a
+ * complete leg still owes the marker the transport refused. */
 void moqtrun_upf_retry(wired_moqt_hub* hub, wired_moqtrun_fetch* f) {
   if (hub->upf_owner != f) {
+    moqtrun_upf_done_if(hub, f);
     return;
   }
   moqtrun_upf_feed(

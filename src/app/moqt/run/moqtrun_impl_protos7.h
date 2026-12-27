@@ -144,10 +144,7 @@ void moqtrun_sub_done(
     wired_moqtrun_track* t,
     wired_moqtrun_sub*   s,
     u64                  status);
-int moqtrun_done_due(
-    const wired_moqt_hub*      hub,
-    const wired_moqtrun_fetch* f,
-    const wired_moqtrun_req*   q);
+void moqtrun_done_retry(wired_moqt_hub* hub, wired_moqtrun_req* q);
 wired_moqtrun_req* moqtrun_fill_owner_req(
     wired_moqt_hub* hub, const wired_moqtrun_fetch* f);
 void moqtrun_fill_opened(wired_moqt_hub* hub, const wired_moqtrun_fetch* f);

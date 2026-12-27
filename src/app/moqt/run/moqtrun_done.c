@@ -46,7 +46,8 @@ void moqtrun_sub_stop(
 }
 
 /* Queues PUBLISH_DONE(status, count) as q's last message and FINs it
- * (3.3.2). */
+ * (3.3.2). With no room for it q stays open and keeps the message for a
+ * later tick (moqtrun_done_retry). */
 void moqtrun_done_emit(
     wired_moqtrun_peer* p, wired_moqtrun_req* q, u64 status, u64 count) {
   u8                  msg[WIRED_MOQTRUN_CTL_REPLY_MAX];
@@ -56,8 +57,10 @@ void moqtrun_done_emit(
   usz n                 = moqtrun_envelope_put(
       p->ver, wired_mspan_of(msg, sizeof msg), MOQCTL_T_PUBLISH_DONE,
       moqtrun_encode_publish_done, &d);
-  moqtrun_req_queue(q, wired_span_of(msg, n));
-  q->live = 0;
+  q->done_pending = !moqtrun_req_queue(q, wired_span_of(msg, n));
+  q->done_status  = status;
+  q->done_count   = count;
+  q->live         = q->done_pending;
 }
 
 /* Ends subscription s of peer p, carried by request stream q: PUBLISH_DONE
@@ -98,14 +101,19 @@ void moqtrun_sub_done(
   moqtrun_done_send(hub, p, q, rid, status, count);
 }
 
-/* 1 iff q owes a deferred PUBLISH_DONE and f was its subscription's
- * last fill still waiting for a stream. */
-int moqtrun_done_due(
-    const wired_moqt_hub*      hub,
-    const wired_moqtrun_fetch* f,
-    const wired_moqtrun_req*   q) {
-  return q && q->done_pending &&
-         !moqtrun_fill_held_for(hub, f->wt, f->owner_rid);
+/* Request stream q (0: none) owes a deferred PUBLISH_DONE. */
+static int moqtrun_done_owed(const wired_moqtrun_req* q) {
+  return q && q->in_use && q->done_pending;
+}
+
+/* The PUBLISH_DONE q owes, once no fill of its subscription waits for a
+ * stream any more. */
+void moqtrun_done_retry(wired_moqt_hub* hub, wired_moqtrun_req* q) {
+  if (moqtrun_done_owed(q) &&
+      !moqtrun_fill_held_for(hub, q->wt, q->request_id)) {
+    moqtrun_done_emit(
+        moqtrun_find_by_wt(hub, q->wt), q, q->done_status, q->done_count);
+  }
 }
 
 /* The request stream carrying f's owning subscription, else 0. */

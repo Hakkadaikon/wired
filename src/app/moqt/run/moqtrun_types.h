@@ -792,8 +792,8 @@ typedef struct {
    * both sides have ended. */
   int fin_out;
   /** 1 while this subscription's PUBLISH_DONE waits for a held fill (no
-   * stream may open after it); done_status / done_count are the message
-   * to send once the fill's stream is granted. */
+   * stream may open after it) or for room in send_bufs; done_status /
+   * done_count are the message to send then. */
   int done_pending;
   /** The held PUBLISH_DONE's Status Code. */
   u64 done_status;

@@ -145,6 +145,44 @@ static void test_moqtrun_upfetch_d23_eot(void) {
   mupf23_eot(MOQVER_D22);
 }
 
+/* The same exchange toward a moqt-23 B; the transport refuses the hub's next
+ * refuse writes once both Objects are out. C's request stream. */
+static i64 mupf23_eot_cut(int refuse) {
+  moqfetch_req m = {0};
+  i64          sid;
+  mupf_init_v(MOQVER_D23);
+  mupf_vers(MOQVER_D22);
+  mupf_fetch_on(SESS_B, mupf_bob(), mupf_rl(0, 0, 5, 0), 0);
+  sid = mupf_up(SESS_C, 0, &m);
+  mupf_hdr(m.request_id, 0);
+  mupf_obj(0, 0, 1);
+  mupf_obj(0, 1, 1);
+  mupf_send_on(SESS_C, MUPF_DATA_SID, 1);
+  g_stream_send_reject_n = refuse;
+  mupf_up_ok_p(SESS_C, sid, mf_loc(0, 1), 1, wired_span_of(0, 0));
+  return sid;
+}
+
+/* An End of Track the transport refuses goes out, once, when it takes it:
+ * with the FIN alone B would not learn that nothing follows {0,1} and might
+ * wait for more of the Track. Until then the leg is held, and one refused
+ * until its budget is over is given up with it. */
+static void test_moqtrun_upfetch_d23_eot_refused(void) {
+  i64 sid = mupf23_eot_cut(1);
+  CHECK(g_stream_send_reject_n == 0 && mupf_log_is(SESS_C, (u64)sid, ""));
+  wired_moqt_tick(&mtst_hub, 1);
+  wired_moqt_tick(&mtst_hub, 2);
+  CHECK(mupf_read(0) && mf_n == 3 && mf_fin && mf_is_obj(1, 0, 1, 1));
+  CHECK(mf_items[2].flags == MOQFETCH_END_OF_TRACK && mupf_used() == 0);
+  mupf23_eot_cut(1000);
+  wired_moqt_tick(&mtst_hub, 1);
+  CHECK(mupf_used() == 1);
+  wired_moqt_tick(&mtst_hub, WIRED_MOQTRUN_UPFETCH_BUDGET_MS + 1);
+  g_stream_send_reject_n = 0;
+  wired_moqt_tick(&mtst_hub, WIRED_MOQTRUN_UPFETCH_BUDGET_MS + 2);
+  CHECK(mupf_used() == 0);
+}
+
 /* draft-23 3.2.3: an upstream FETCH that fails once the response went
  * out leaves the rest of the range Unknown -- End of Unknown Range, then
  * FIN; the stream is not reset (12.5 drops UNKNOWN_OBJECT_STATUS). */
@@ -745,6 +783,7 @@ void test_moqtrun_upfetch_d23(void) {
   test_moqtrun_upfetch_d23_relay();
   test_moqtrun_upfetch_d23_markers();
   test_moqtrun_upfetch_d23_eot();
+  test_moqtrun_upfetch_d23_eot_refused();
   test_moqtrun_upfetch_d23_leg_fails();
   test_moqtrun_upfetch_d23_gone_cached();
   test_moqtrun_upfetch_d23_gone_expires();

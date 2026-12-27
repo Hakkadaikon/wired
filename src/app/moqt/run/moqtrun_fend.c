@@ -202,11 +202,10 @@ static int moqtrun_upf_eot_due(const wired_moqtrun_fetch* f) {
 
 /* A completed leg whose last relayed Object ends the Track, per a
  * moqt-22 FETCH_OK, is followed by End of Track on a draft-23 stream
- * (3.2.2: "MUST follow an Object known to end the Track"). */
-void moqtrun_upf_eot_mark(wired_moqt_hub* hub, wired_moqtrun_fetch* f) {
+ * (3.2.2: "MUST follow an Object known to end the Track"). 0 when the
+ * transport refused it. */
+int moqtrun_upf_eot_mark(wired_moqt_hub* hub, wired_moqtrun_fetch* f) {
   moqfetch_obj o = {0};
   o.flags        = MOQFETCH_END_OF_TRACK;
-  if (moqtrun_upf_eot_due(f)) {
-    moqtrun_upf_end_mark(hub, f, &o);
-  }
+  return !moqtrun_upf_eot_due(f) || moqtrun_upf_end_mark(hub, f, &o);
 }
