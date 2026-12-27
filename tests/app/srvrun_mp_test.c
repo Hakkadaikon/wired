@@ -1368,6 +1368,216 @@ static void test_srvrun_mp_loss_own_path(void) {
   CHECK(c->pth[1].acct_inflight == 0);
 }
 
+/* Feed s the client's PING pn on slot, sealed under k with the Key Phase bit
+ * phase; 1 if it opened. */
+static int srvmp_ku_recv(
+    wired_server* s, const initial_keys* k, int phase, int slot, u64 pn) {
+  static const u8        ping[24] = {FRAME_PING};
+  u8                     pkt[128];
+  aes128                 hp;
+  wired_obuf             o = obuf_of(pkt, sizeof pkt);
+  wired_srvloop_recv_out ro;
+  hspkt_onertt_desc      d = {
+      wired_span_of(s->sdrv.iscid, s->sdrv.iscid_len),
+      pn,
+      wired_span_of(ping, sizeof ping),
+      phase,
+      0,
+      0,
+      slot ? SRVMP_ID : 0};
+  aes128_init(&hp, k->hp);
+  CHECK(hspkt_onertt_build(&(protect_keys){k, &hp, 0}, &d, &o));
+  s->rx_slot    = (u8)slot;
+  s->rx_path_id = d.path_id;
+  return wired_srvloop_recv(
+      s, &(wired_srvloop_recv_in){wired_mspan_of(pkt, o.len), 9, 0}, &ro);
+}
+
+/* The client's keys of generations 0 to 2. */
+static void srvmp_ku_keys(const wired_server* s, initial_keys k[3]) {
+  u8 s1[HKDF_PRK], s2[HKDF_PRK];
+  k[0] = s->ku.cur;
+  kuswitch_next_keys(s->ku_secret, &k[1], s1);
+  kuswitch_next_keys(s1, &k[2], s2);
+  bytes_memcpy(k[1].hp, k[0].hp, INITIAL_HP);
+  bytes_memcpy(k[2].hp, k[0].hp, INITIAL_HP);
+}
+
+/* RFC 10069 2.5: the key is chosen from the numbers of the packet's own path.
+ * Number 3 follows 1 and 2 there; path 0 is at 1000. */
+static void test_srvloop_mp_ku_other_path(void) {
+  struct lp_fix f;
+  u8            out[1024];
+  wired_obuf    ob = {out, sizeof out, 0};
+  initial_keys  k[3];
+  lp_confirm(&f, &ob);
+  srvmp_ku_keys(&f.s, k);
+  CHECK(srvmp_ku_recv(&f.s, &k[1], 1, 0, 1000) == 1);
+  CHECK(srvmp_ku_recv(&f.s, &k[1], 1, 1, 2) == 1);
+  CHECK(f.s.ku.generation == 1 && f.s.ku.have_old == 1);
+  CHECK(srvmp_ku_recv(&f.s, &k[2], 0, 1, 3) == 1);
+  CHECK(f.s.ku.generation == 2 && f.s.ku_auth_fail == 0);
+}
+
+/* The client updated on path 0; path 1 has sent nothing under the new keys, so
+ * whatever its number, a packet with the old Key Phase bit is a late one. */
+static void test_srvloop_mp_ku_silent_path(void) {
+  struct lp_fix f;
+  u8            out[1024];
+  wired_obuf    ob = {out, sizeof out, 0};
+  initial_keys  k[3];
+  lp_confirm(&f, &ob);
+  srvmp_ku_keys(&f.s, k);
+  CHECK(srvmp_ku_recv(&f.s, &k[0], 0, 1, 40) == 1);
+  CHECK(srvmp_ku_recv(&f.s, &k[1], 1, 0, 10) == 1);
+  CHECK(srvmp_ku_recv(&f.s, &k[0], 0, 1, 50) == 1);
+  CHECK(f.s.ku_auth_fail == 0 && f.s.ku_error == 0);
+  CHECK(f.s.ku.generation == 1 && f.s.ku_send.generation == 1);
+}
+
+/* RFC 9001 6.4: old keys above a number that had the new ones are an error,
+ * but numbers of two paths have no order. */
+static void test_srvloop_mp_ku_error_same_path(void) {
+  struct lp_fix f;
+  u8            out[1024];
+  wired_obuf    ob = {out, sizeof out, 0};
+  initial_keys  k[3];
+  lp_confirm(&f, &ob);
+  srvmp_ku_keys(&f.s, k);
+  CHECK(srvmp_ku_recv(&f.s, &k[1], 1, 1, 7) == 1);
+  CHECK(srvmp_ku_recv(&f.s, &k[1], 1, 1, 9) == 1);
+  CHECK(srvmp_ku_recv(&f.s, &k[0], 0, 0, 8) == 1);
+  CHECK(f.s.ku_error == 0);
+  CHECK(srvmp_ku_recv(&f.s, &k[0], 0, 1, 8) == 0);
+  CHECK(f.s.ku_error == ERR_KEY_UPDATE_ERROR);
+}
+
+/* Seal a PING as number pn on slot. */
+static void srvmp_ku_send(srvrun_conn* c, int slot, u64 pn) {
+  u8                    out[256];
+  wired_obuf            ob = obuf_of(out, sizeof out);
+  const srvloop_path*   p  = &c->l.path[slot];
+  wired_srvloop_send_in in = {
+      wired_span_of(p->cli_scid, p->cli_scid_len),
+      pn,
+      -1,
+      wired_span_of((const u8*)"\x01", 1),
+      0,
+      0,
+      0,
+      0};
+  c->s.tx_slot    = (u8)slot;
+  c->s.tx_path_id = p->path_id;
+  CHECK(wired_srvloop_send_onertt(&c->s, &in, &ob));
+}
+
+/* A connection with a second path whose server started a key update. */
+static srvrun_conn* srvmp_ku_conn(struct lp_fix* f) {
+  static u8    obuf[1024];
+  wired_obuf   ob = {obuf, sizeof obuf, 0};
+  srvrun_conn* c  = sr_test_conns();
+  srvrec_bare(c, f, &ob);
+  srvmp_open_second(c);
+  c->pth[0].largest_acked = 0;
+  srvloop_ku_rotate_send(&c->s);
+  return c;
+}
+
+/* One step at now_ms with key the largest acknowledged of its path. */
+static void srvmp_ku_acked(srvrun_conn* c, u64 key, u64 now_ms) {
+  srvrun_cfg      cfg                   = srvrec_cfg();
+  srvrun_state    st                    = {0, c};
+  srvrun_step_ctx ctx                   = {&cfg, 0, &st, now_ms, 0};
+  c->pth[pnkey_slot(key)].largest_acked = key;
+  srvrun_sess_on_step(&ctx, 0);
+}
+
+/* An ACK on any path confirms the server's update, even of the first packet
+ * of a path (number 0), which nothing acknowledged before. */
+static void test_srvrun_mp_ku_ack_any(void) {
+  struct lp_fix f;
+  srvrun_conn*  c = srvmp_ku_conn(&f);
+  srvmp_ku_send(c, 0, 20);
+  srvmp_ku_send(c, 1, 0);
+  srvmp_ku_acked(c, pnkey_of(0, 19), 1000);
+  CHECK(c->s.ku_acked_gen == 0);
+  srvmp_ku_acked(c, pnkey_of(1, 0), 1100);
+  CHECK(c->s.ku_acked_gen == 1 && c->s.ku_acked_at_ms == 1100);
+}
+
+/* The client's answer to the server's update, on another path, does not
+ * forget which numbers went out under the new keys. */
+static void test_srvrun_mp_ku_own_update(void) {
+  struct lp_fix f;
+  initial_keys  k[3];
+  srvrun_conn*  c = srvmp_ku_conn(&f);
+  srvmp_ku_keys(&c->s, k);
+  srvmp_ku_send(c, 1, 40);
+  CHECK(c->s.ku_send_lo_pn[0] == ~(u64)0 && c->s.ku_send_lo_pn[1] == 40);
+  CHECK(srvmp_ku_recv(&c->s, &k[1], 1, 0, 30) == 1);
+  CHECK(c->s.ku.generation == 1 && c->s.ku_send.generation == 1);
+  CHECK(c->s.ku_send_lo_pn[1] == 40);
+  srvmp_ku_acked(c, pnkey_of(1, 39), 1000);
+  CHECK(c->s.ku_acked_gen == 0);
+  srvmp_ku_acked(c, pnkey_of(1, 40), 1100);
+  CHECK(c->s.ku_acked_gen == 1);
+}
+
+/* PTOs of 50 and 400 ms (srtt + 4 * rttvar + 25 ms max_ack_delay). */
+static void srvmp_ku_ptos(srvrun_conn* c) {
+  static const u64 srtt[2] = {20000, 370000};
+  for (int i = 0; i < 2; i++) {
+    c->pth[i].rtt.smoothed_rtt = srtt[i];
+    c->pth[i].rtt.rttvar       = 1250;
+  }
+  CHECK(srvrun_pto_deadline_ms(c, 0, 0) == 50);
+  CHECK(srvrun_pto_deadline_ms(c, 1, 0) == 400);
+}
+
+/* RFC 10069 2.5: three times the largest PTO before the old keys go and the
+ * next update may start. */
+static void test_srvrun_mp_ku_wait(void) {
+  struct lp_fix f;
+  initial_keys  k[3];
+  srvrun_conn*  c = srvmp_ku_conn(&f);
+  srvmp_ku_keys(&c->s, k);
+  srvmp_ku_ptos(c);
+  srvmp_ku_send(c, 1, 40);
+  CHECK(srvmp_ku_recv(&c->s, &k[1], 1, 0, 30) == 1);
+  srvrun_ku_note_rotation(c, 1000);
+  srvmp_ku_acked(c, pnkey_of(1, 40), 1000);
+  CHECK(c->ku_rotated_at_ms == 1000 && c->s.ku_acked_at_ms == 1000);
+  srvmp_ku_acked(c, pnkey_of(1, 40), 2199);
+  CHECK(c->s.ku.have_old == 1 && c->s.ku_wait == 1);
+  srvmp_ku_acked(c, pnkey_of(1, 40), 2200);
+  CHECK(c->s.ku.have_old == 0 && c->s.ku_wait == 0);
+}
+
+/* RFC 10069 2.6: the closing state lasts three times the largest PTO. */
+static void test_srvrun_mp_closing_time(void) {
+  struct lp_fix f;
+  srvrun_cfg    cfg = srvrec_cfg();
+  srvrun_conn*  c   = srvmp_ku_conn(&f);
+  srvmp_ku_ptos(c);
+  c->l.now_ms = 1000;
+  CHECK(srvrun_close_send(&cfg, c, wired_span_of((const u8*)"\x1c", 1)) == 1);
+  CHECK(c->closing_until_ms == 2200);
+}
+
+/* RFC 10069 7.3: the AEAD limits count the packets of all paths together. */
+static void test_srvloop_mp_aead_limits(void) {
+  struct lp_fix f;
+  initial_keys  k[3];
+  srvrun_conn*  c = srvmp_ku_conn(&f);
+  srvmp_ku_keys(&c->s, k);
+  srvmp_ku_send(c, 0, 20);
+  srvmp_ku_send(c, 1, 0);
+  CHECK(c->s.ku_send_count == 2);
+  CHECK(srvmp_ku_recv(&c->s, &k[2], 0, 0, 30) == 0);
+  CHECK(srvmp_ku_recv(&c->s, &k[2], 0, 1, 1) == 0);
+  CHECK(c->s.ku_auth_fail == 2);
+}
+
 /* A client socket on loopback port, its address in *at. */
 static i64 srvmp_client_sock(u16 port, sockaddr* at) {
   i64 fd = wired_udp_socket();
@@ -1489,6 +1699,14 @@ void test_srvrun_mp(void) {
   test_srvrun_mp_path_tick();
   test_srvrun_mp_loss_own_path();
   test_srvrun_mp_send_own_path();
+  test_srvloop_mp_ku_other_path();
+  test_srvloop_mp_ku_silent_path();
+  test_srvloop_mp_ku_error_same_path();
+  test_srvrun_mp_ku_ack_any();
+  test_srvrun_mp_ku_own_update();
+  test_srvrun_mp_ku_wait();
+  test_srvrun_mp_closing_time();
+  test_srvloop_mp_aead_limits();
   test_srvloop_mp_nonce_used();
   test_srvloop_mp_spin();
   test_srvloop_mp_numbers();

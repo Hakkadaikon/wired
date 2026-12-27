@@ -100,21 +100,24 @@ typedef struct {
   xkeys kx_send;
   /** See kx_send. */
   xkeys kx_recv[3];
-  /** RFC 9001 6.5: lowest and highest packet number opened under ku.cur --
-   * an old-phase packet below ku_cur_lo is a delayed one (old keys), above
-   * ku_cur_hi a Key Update (ku_next). */
-  u64 ku_cur_lo;
+  /** RFC 9001 6.5: lowest and highest packet number opened under ku.cur on
+   * each path slot (all ones and 0 while there is none) -- an old-phase packet
+   * below ku_cur_lo is a delayed one (old keys), above ku_cur_hi a Key Update
+   * (ku_next). RFC 10069 2.5: numbers of two paths are never compared. */
+  u64 ku_cur_lo[WIRED_PATH_SLOTS];
   /** See ku_cur_lo. */
-  u64 ku_cur_hi;
+  u64 ku_cur_hi[WIRED_PATH_SLOTS];
   /** RFC 9001 6.4 / 6.6: KEY_UPDATE_ERROR or AEAD_LIMIT_REACHED latched by
    * the 1-RTT receive/seal path for the caller to close with; 0 = none. */
   u64 ku_error;
-  /** RFC 9001 6.6: 1-RTT packets sealed under ku_send's current generation;
-   * reset on every rotation, drives the confidentiality-limit Key Update. */
+  /** RFC 9001 6.6: 1-RTT packets sealed under ku_send's current generation,
+   * on all paths together (RFC 10069 7.3); reset on every rotation, drives
+   * the confidentiality-limit Key Update. */
   u64 ku_send_count;
   /** RFC 9001 6.1: lowest packet number sealed under ku_send's current
-   * generation; all ones from a rotation until the first such packet. */
-  u64 ku_send_lo_pn;
+   * generation on each path slot; all ones from a rotation until the first
+   * such packet. */
+  u64 ku_send_lo_pn[WIRED_PATH_SLOTS];
   /** RFC 9001 6.5: 1 from a send-side rotation until the run loop has seen
    * an ACK of a packet sealed under the new keys and three PTOs after it;
    * no self-initiated Key Update while set. */

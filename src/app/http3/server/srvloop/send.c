@@ -232,6 +232,7 @@ int wired_srvloop_send_onertt(
     return 0;
   }
   s->ku_send_count++; /* RFC 9001 6.6: one more packet under these keys */
-  s->ku_send_lo_pn = u64_min(s->ku_send_lo_pn, in->pn); /* RFC 9001 6.1 */
+  /* RFC 9001 6.1 */
+  s->ku_send_lo_pn[s->tx_slot] = u64_min(s->ku_send_lo_pn[s->tx_slot], in->pn);
   return 1;
 }

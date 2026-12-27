@@ -6931,7 +6931,7 @@ static void test_srvloop_no_second_update_before_peer_follows(void) {
   CHECK(lp_seal_ping(&f, 24, pkt, sizeof pkt) > 0);
   CHECK(f.s.ku_send.generation == 2);
   CHECK(f.s.ku_wait == 1); /* re-armed by the rotation */
-  CHECK(f.s.ku_send_lo_pn == 24);
+  CHECK(f.s.ku_send_lo_pn[0] == 24);
 }
 
 /* RFC 9001 6.6: every 1-RTT packet that fails authentication under the

@@ -60,20 +60,20 @@ static void srv_draw_wire_seeds(wired_server* s) {
 static void srv_reset_counters(wired_server* s) {
   s->ku_seeded      = 0;
   s->ku_send_count  = 0;
-  s->ku_send_lo_pn  = 0;
   s->ku_wait        = 0;
   s->ku_acked_gen   = 0;
   s->ku_acked_at_ms = 0;
   s->ku_auth_fail   = 0;
   s->ku_error       = 0;
   s->hs_error       = 0;
-  s->hs_rx_used     = 0;
-  s->ini_rx_end     = 0;
-  s->peer_cert_off  = 0;
-  s->peer_cert_len  = 0;
-  s->hs_wait        = SRV_WAIT_FIN;
-  s->hs_aborted     = 0;
-  s->cauth_clock    = clock_ymdhms;
+  bytes_memset(s->ku_send_lo_pn, 0, sizeof s->ku_send_lo_pn);
+  s->hs_rx_used    = 0;
+  s->ini_rx_end    = 0;
+  s->peer_cert_off = 0;
+  s->peer_cert_len = 0;
+  s->hs_wait       = SRV_WAIT_FIN;
+  s->hs_aborted    = 0;
+  s->cauth_clock   = clock_ymdhms;
   bytes_wipe(s->res_secret, sizeof s->res_secret);
   server_reset_xkeys(s);
 }
@@ -109,8 +109,8 @@ void server_ku_derive_next(wired_server* s) {
       s->sdrv.cipher_suite, sdrv_wire_version(&s->sdrv), s->ku_secret,
       &s->ku_next, s->ku_next_secret);
   bytes_memcpy(s->ku_next.hp, s->ku.cur.hp, AEAD_KEY_MAX); /* RFC 9001 6.1 */
-  s->ku_cur_lo = ~0ull;
-  s->ku_cur_hi = 0;
+  bytes_memset(s->ku_cur_lo, 0xff, sizeof s->ku_cur_lo);
+  bytes_memset(s->ku_cur_hi, 0, sizeof s->ku_cur_hi);
 }
 
 u64 wired_server_idle_timeout_ms(const wired_server* s) {

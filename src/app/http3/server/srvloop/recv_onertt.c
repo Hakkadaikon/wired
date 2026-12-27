@@ -57,11 +57,21 @@ static int kurx_peek(
   return 1;
 }
 
+/* pn is above every number opened under the current keys on its path, and
+ * there is one. */
+static int kurx_above_cur(const wired_server* s, u64 pn) {
+  int p = s->rx_slot;
+  return s->ku_cur_lo[p] <= s->ku_cur_hi[p] && pn > s->ku_cur_hi[p];
+}
+
 /* RFC 9001 6.5: an old-phase packet numbered above everything opened under
  * the current keys is a Key Update (next keys); one below or among them is
- * a delayed packet (old keys) -- or, without old keys retained, an update. */
+ * a delayed packet (old keys) -- or, without old keys retained, an update.
+ * RFC 10069 2.5: numbers count on the packet's own path only. On a path with
+ * none under the current keys the packet is a delayed one: the client may not
+ * update again while old keys are still kept. */
 static int kurx_pick_other(const wired_server* s, u64 pn) {
-  if (!s->ku.have_old || pn > s->ku_cur_hi) {
+  if (!s->ku.have_old || kurx_above_cur(s, pn)) {
     return KURX_NEXT;
   }
   return KURX_OLD;
@@ -119,22 +129,26 @@ void srvloop_ku_rotate_send(wired_server* s) {
   /* the expanded copy of the replaced send key goes now, not at the next
    * send */
   xkeys_sync(&s->kx_send, s->sdrv.cipher_suite, &s->ku_send.cur);
-  s->ku_send_count = 0;     /* RFC 9001 6.6: the limit is per key */
-  s->ku_send_lo_pn = ~0ull; /* RFC 9001 6.1: no packet of the phase yet */
-  s->ku_wait       = 1;     /* RFC 9001 6.5: until ACK + 3 PTO */
+  s->ku_send_count = 0; /* RFC 9001 6.6: the limit is per key */
+  s->ku_wait       = 1; /* RFC 9001 6.5: until ACK + 3 PTO */
+  /* RFC 9001 6.1: no packet of the phase yet, on any path */
+  bytes_memset(s->ku_send_lo_pn, 0xff, sizeof s->ku_send_lo_pn);
 }
 
-/* A packet opened under the current keys widens their pn range. */
+/* A packet opened under the current keys widens the pn range of its
+ * path. */
 static int kurx_took_cur(wired_server* s, u64 pn) {
-  s->ku_cur_lo = u64_min(s->ku_cur_lo, pn);
-  s->ku_cur_hi = u64_max(s->ku_cur_hi, pn);
+  int p           = s->rx_slot;
+  s->ku_cur_lo[p] = u64_min(s->ku_cur_lo[p], pn);
+  s->ku_cur_hi[p] = u64_max(s->ku_cur_hi[p], pn);
   return 1;
 }
 
 /* RFC 9001 6.4: old keys opening a packet numbered above one the newer
- * keys already protected is a KEY_UPDATE_ERROR; the packet is dropped. */
+ * keys already protected on the same path is a KEY_UPDATE_ERROR; the packet
+ * is dropped. */
 static int kurx_took_old(wired_server* s, u64 pn) {
-  if (!keyupdate_pn_violates(s->ku_cur_lo, pn)) {
+  if (!keyupdate_pn_violates(s->ku_cur_lo[s->rx_slot], pn)) {
     return 1;
   }
   s->ku_error = ERR_KEY_UPDATE_ERROR;

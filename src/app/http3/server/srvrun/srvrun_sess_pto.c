@@ -159,11 +159,21 @@ void srvrun_ku_discard_stale(srvrun_conn* c, u64 now_ms) {
 
 /* RFC 9001 6.1: "the lowest packet number sent with each key phase and the
  * highest acknowledged packet number in the 1-RTT space: once the latter is
- * higher than or equal to the former" -- the first such ACK of this send
- * generation (ku_send_lo_pn stays all ones until a packet of it is sent). */
+ * higher than or equal to the former" -- on any path (ku_send_lo_pn stays all
+ * ones until a packet of this send generation is sent). Compared as keys, so
+ * that on a path other than 0 "nothing acknowledged" is below number 0. */
+static int srvrun_ku_acked(const srvrun_conn* c) {
+  int i = srvrun_pth_next(c, 0);
+  while (i < c->mp.n &&
+         c->pth[i].largest_acked < pnkey_of(i, c->s.ku_send_lo_pn[i])) {
+    i = srvrun_pth_next(c, i + 1);
+  }
+  return i < c->mp.n;
+}
+
+/* The first such ACK of this send generation. */
 static int srvrun_ku_first_ack(const srvrun_conn* c) {
-  return c->s.ku_acked_gen != c->s.ku_send.generation &&
-         c->pth[SRVLOOP_ACK_SLOT].largest_acked >= c->s.ku_send_lo_pn;
+  return c->s.ku_acked_gen != c->s.ku_send.generation && srvrun_ku_acked(c);
 }
 
 /* RFC 9001 6.5: three PTOs have passed since that ACK. */

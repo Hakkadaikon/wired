@@ -16512,7 +16512,7 @@ static void test_srvrun_ku_initiate_waits_3pto_after_ack(void) {
       &pob));
   CHECK(c->s.ku_send.generation == 1);
   CHECK(c->s.ku_wait == 1);
-  CHECK(c->s.ku_send_lo_pn == pn);
+  CHECK(c->s.ku_send_lo_pn[0] == pn);
   pto3 = 3u * srvrun_pto_deadline_ms(c, 0, 0);
   sr_ku_ack_tick(&st, pn - 1, 1000); /* acks only the old phase */
   sr_ku_ack_tick(&st, pn - 1, 1000 + 10 * pto3);
