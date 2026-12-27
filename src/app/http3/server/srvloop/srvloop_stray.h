@@ -6,11 +6,17 @@
 /* The stray stash of wired_srvloop (srvloop_wt.h), split out for the
  * Halstead file cap. */
 
-/** Entries in the stray stash (wired_srvloop.strays): eight covers a short
- * message's data and FIN on a few streams at once. A frame that finds every
- * entry in use is not kept and its packet is not acknowledged, so the peer
- * sends it again (by then the stream's first bytes have usually arrived). */
-#define WIRED_SRVLOOP_STRAY_MAX 8
+/** Entries in the stray stash (wired_srvloop.strays): what a peer sends
+ * behind a lost first packet whose resend is lost as well, two round trips.
+ * In slow start those are 10 + 20 packets (RFC 9002 7.2 and 7.3.1); a
+ * browser with a 555 kbit/s uplink sent 13. A frame that finds every entry
+ * in use is not kept and its packet is not acknowledged, so the peer sends
+ * it again.
+ * shortcut: a peer with more packets than this in flight can still fill the
+ * stash and then waits, all its streams with it, until a probe brings the
+ * missing first bytes; to lift that, keep such frames in the stream's own
+ * receive window. */
+#define WIRED_SRVLOOP_STRAY_MAX 32
 
 /** Bytes one stray entry holds: one STREAM frame of a full-size packet. A
  * larger frame is refused the same way as one that finds no entry. */

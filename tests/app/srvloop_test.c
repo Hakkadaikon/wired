@@ -3496,31 +3496,36 @@ static void test_srvloop_wt_stray_full_leaves_packet_unacked(void) {
   u8            sig[16], data[16], out[1024];
   wired_obuf    ob   = {out, sizeof out, 0};
   u64           pn   = 3;
-  u64           over = 2 + 4 * WIRED_SRVLOOP_STRAY_MAX; /* one too many */
+  u64           last = WIRED_SRVLOOP_STRAY_MAX - 1;
+  u64           over = 6; /* its fragment is one too many */
   usz           n;
   int           i;
   lp_confirm(&f, &ob);
-  for (u64 k = 0; k <= WIRED_SRVLOOP_STRAY_MAX; k++) {
+  for (u64 k = 0; k <= last; k++) {
     n = lp_stream_frame_at(
-        data, sizeof data, 2 + 4 * k, 3, (const u8*)"AB", 2, 1);
+        data, sizeof data, 2, 3 + 2 * k, (const u8*)"AB", 2, k == last);
     lp_stray_step(&f, pn++, data, n);
   }
+  n = lp_stream_frame_at(data, sizeof data, over, 3, (const u8*)"AB", 2, 1);
+  lp_stray_step(&f, pn++, data, n);
   CHECK(f.l.strays.n == WIRED_SRVLOOP_STRAY_MAX);
   CHECK(lp_stray_acked(&f, 3));       /* kept: acknowledged */
   CHECK(!lp_stray_acked(&f, pn - 1)); /* refused: the peer will resend */
   /* the same fragment again while it is kept takes no second entry */
-  n = lp_stream_frame_at(data, sizeof data, 2, 3, (const u8*)"AB", 2, 1);
+  n = lp_stream_frame_at(data, sizeof data, 2, 3, (const u8*)"AB", 2, 0);
   lp_stray_step(&f, pn++, data, n);
   CHECK(f.l.strays.n == WIRED_SRVLOOP_STRAY_MAX);
   CHECK(lp_stray_acked(&f, pn - 1));
-  for (u64 k = 0; k <= WIRED_SRVLOOP_STRAY_MAX; k++) {
+  for (u64 id = 2; id <= over; id += 4) {
     n = lp_stream_frame_at(
-        sig, sizeof sig, 2 + 4 * k, 0, (const u8*)"\x40\x54\x02", 3, 0);
+        sig, sizeof sig, id, 0, (const u8*)"\x40\x54\x02", 3, 0);
     lp_stray_step(&f, pn++, sig, n);
   }
   CHECK(f.l.strays.n == 0);
   i = wired_srvloop_wt_uni_slot_find(&f.l, 2);
-  CHECK(i >= 0 && f.l.wt_uni_streams[i].win.frontier == 2);
+  CHECK(
+      i >= 0 &&
+      f.l.wt_uni_streams[i].win.frontier == 2 * WIRED_SRVLOOP_STRAY_MAX);
   CHECK(i >= 0 && f.l.wt_uni_streams[i].fin == 1);
   i = wired_srvloop_wt_uni_slot_find(&f.l, over);
   CHECK(i >= 0 && f.l.wt_uni_streams[i].win.frontier == 0);
@@ -3572,7 +3577,8 @@ typedef struct {
   u8  done; /* the packet that carried it was acknowledged */
 } lp_stray_fr;
 
-#define LP_STRAY_STREAMS 4
+/* enough frames before the headers to fill the stash */
+#define LP_STRAY_STREAMS 8
 #define LP_STRAY_FRAMES 160
 
 static u32 g_lp_stray_seed;
@@ -3707,18 +3713,54 @@ static void test_srvloop_wt_header_any_cut_any_order(void) {
   }
 }
 
+/* RFC 9000 13.2: a browser's first packet of WT uni stream 258 was lost, and
+ * so was its resend. The frames sent meanwhile (ranges from the server log
+ * of that run, cut into packets) are all kept and acknowledged, and so are
+ * four probes that repeat one of them: a peer that hears nothing backs off
+ * for seconds, with everything else it has to send. */
+static void test_srvloop_wt_uni_header_lost_twice(void) {
+  static const u16 at[] = {1223,  2444,  4615,  5836,  7057,  8278,  9499,
+                           10720, 11236, 12401, 13616, 14837, 16051, 17272};
+  struct lp_fix    f;
+  u8               out[1024];
+  wired_obuf       ob = {out, sizeof out, 0};
+  u64              pn = 3;
+  lp_confirm(&f, &ob);
+  for (usz k = 0; k < 13; k++) {
+    usz n = k == 1 ? 950 : (usz)(at[k + 1] - at[k]); /* 3394 is lost too */
+    lp_cut_step(&f, pn, 258, 0x54, at[k], n, 0);
+    CHECK(lp_stray_acked(&f, pn++));
+  }
+  for (usz k = 0; k < 4; k++) {
+    lp_cut_step(&f, pn, 258, 0x54, 11236, 1165, 0);
+    CHECK(lp_stray_acked(&f, pn++));
+  }
+  CHECK(f.l.strays.n == 13);
+  lp_cut_step(&f, pn++, 258, 0x54, 0, 1223, 0);
+  CHECK(f.l.strays.n == 0);
+  lp_cut_step(&f, pn++, 258, 0x54, 3394, 1221, 0);
+  lp_cut_step(&f, pn++, 258, 0x54, 17272, 0, 1);
+  lp_cut_uni_whole(&f, 258, 17269);
+  /* the stash costs a connection no more than one stream's window */
+  CHECK(sizeof f.l.strays <= WIRED_SRVLOOP_WT_BUF_CAP);
+}
+
 /* The rest of a cut header may also come as a longer resend from offset 0,
- * and a header is taken however full the stash is. */
+ * and a header is taken however full the stash is: a frame of the stream
+ * that found no room lands once it is resent behind the header. */
 static void test_srvloop_wt_cut_header_with_full_stash(void) {
   struct lp_fix f;
   u8            out[1024];
-  wired_obuf    ob = {out, sizeof out, 0};
-  u64           pn = 3;
+  wired_obuf    ob  = {out, sizeof out, 0};
+  u64           pn  = 3;
+  u64           end = 300 + 100 * WIRED_SRVLOOP_STRAY_MAX;
   lp_confirm(&f, &ob);
   for (u64 k = 0; k < WIRED_SRVLOOP_STRAY_MAX; k++) {
     lp_cut_step(&f, pn++, 6, 0x54, 300 + 100 * k, 100, 0);
   }
   CHECK(f.l.strays.n == WIRED_SRVLOOP_STRAY_MAX);
+  lp_cut_step(&f, pn++, 6, 0x54, end, 100, 1);
+  CHECK(!lp_stray_acked(&f, pn - 1));
   lp_cut_step(&f, pn++, 2, 0x54, 0, 1, 0);
   CHECK(lp_stray_acked(&f, pn - 1));
   lp_cut_step(&f, pn++, 2, 0x54, 1, 299, 1);
@@ -3727,8 +3769,9 @@ static void test_srvloop_wt_cut_header_with_full_stash(void) {
   lp_cut_step(&f, pn++, 6, 0x54, 0, 1, 0);
   lp_cut_step(&f, pn++, 6, 0x54, 0, 300, 0);
   CHECK(f.l.strays.n == 0);
-  lp_cut_step(&f, pn++, 6, 0x54, 1100, 0, 1);
-  lp_cut_uni_whole(&f, 6, 1097);
+  lp_cut_step(&f, pn++, 6, 0x54, end, 100, 1);
+  CHECK(lp_stray_acked(&f, pn - 1));
+  lp_cut_uni_whole(&f, 6, (usz)end + 97);
 }
 
 /* A cut type varint that is not WebTransport's: a control stream whose
@@ -3952,7 +3995,7 @@ static void test_srvloop_wt_stray_reset_lets_go(void) {
   wired_obuf    ob = {out, sizeof out, 0};
   for (u64 id = 2; id <= 4; id += 2) {
     u8                 sig = id == 2 ? 0x54 : 0x41;
-    reset_stream_frame r   = {id, 0, 900};
+    reset_stream_frame r   = {id, 0, 100 + 100 * WIRED_SRVLOOP_STRAY_MAX};
     ob.len                 = 0;
     lp_confirm(&f, &ob);
     lp_cut_step(&f, 3, id, sig, 0, 1, 0);
@@ -3960,7 +4003,9 @@ static void test_srvloop_wt_stray_reset_lets_go(void) {
       lp_cut_step(&f, 4 + k, id, sig, 100 + 100 * k, 100, 0);
     }
     CHECK(f.l.strays.n == WIRED_SRVLOOP_STRAY_MAX);
-    lp_stray_step(&f, 20, fr, reset_stream_encode(fr, sizeof fr, &r));
+    lp_stray_step(
+        &f, 4 + WIRED_SRVLOOP_STRAY_MAX, fr,
+        reset_stream_encode(fr, sizeof fr, &r));
     CHECK(f.l.strays.n == 0);
     CHECK(f.l.heads.n == 0);
   }
@@ -9634,6 +9679,7 @@ void test_srvloop(void) {
   test_srvloop_wt_stray_random_arrival_loses_nothing();
   test_srvloop_wt_uni_type_cut_after_one_byte();
   test_srvloop_wt_header_any_cut_any_order();
+  test_srvloop_wt_uni_header_lost_twice();
   test_srvloop_wt_cut_header_with_full_stash();
   test_srvloop_cut_type_other_streams();
   test_srvloop_ctrl_any_order_loses_nothing();
