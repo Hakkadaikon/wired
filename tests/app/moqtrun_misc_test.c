@@ -95,6 +95,139 @@ static usz mtmi_dg_to_b(void) {
   return n;
 }
 
+/* B holds A's alice through a SUBSCRIBE_TRACKS of Request ID rid; the
+ * stream of the hub's PUBLISH, a server-initiated bidi one (1 mod 4). */
+static u64 mtmi_tracks_sub(u64 rid) {
+  moqctl_ftn f = mtst_ftn("chat", "room1", "alice");
+  mtst_init();
+  mtst_join(SESS_A);
+  mtst_join(SESS_B);
+  g_next_stream_id = 201;
+  mtst_publish(SESS_A, MTDN_PUB, &f, 1);
+  mtst_rid = rid - 4; /* the next request takes rid */
+  mtst_subtracks(SESS_B, MTRQ_S1, "chat");
+  wired_moqt_tick(&mtst_hub, 0);
+  return mtmi_accepted();
+}
+
+/* A subscription B holds through SUBSCRIBE_TRACKS ends like any other when
+ * the track does: "The publisher terminates a subscription ... by sending
+ * PUBLISH_DONE and closing the stream" (d18/d19 5.1, d22/d23 3.1). Its slot
+ * is free at the hub's FIN: B owes nothing more. The same for every Request
+ * ID rid of the SUBSCRIBE_TRACKS. */
+static void mtmi_subtracks_publish_done(u64 rid) {
+  u64 count = 0;
+  u64 sid   = mtmi_tracks_sub(rid);
+  mtdn_group(2002, 1);
+  mtdn_done(MOQCTL_DONE_TRACK_ENDED, 1);
+  wired_moqt_tick(&mtst_hub, 1);
+  CHECK(mtdr_done_on(sid, &count) == MOQCTL_DONE_TRACK_ENDED && count == 1);
+  CHECK(mtrq_fin_on(sid) == 1 && mtrq_reset_code(sid) == -1);
+  CHECK(moqtrun_req_find(&mtst_hub, SESS_B, sid) == 0);
+}
+
+/* 0 is a client's first Request ID (d18/d19 10.1, d22/d23 6.4.2.1). */
+static void test_moqtrun_misc_subtracks_publish_done(void) {
+  mtmi_subtracks_publish_done(0);
+  mtmi_subtracks_publish_done(MTST_RID_BASE);
+}
+
+/* What B sent before it read the PUBLISH_DONE, a REQUEST_UPDATE and its FIN,
+ * arrives once the slot is free: it takes no slot and is not answered. */
+static void test_moqtrun_misc_subtracks_late_bytes(void) {
+  moqctl_params p    = mtst_params_u8(MOQCTL_PARAM_FORWARD, 0);
+  u64           sid  = mtmi_tracks_sub(MTST_RID_BASE);
+  usz           used = 0, calls = 0;
+  mtdn_done(MOQCTL_DONE_TRACK_ENDED, 0);
+  wired_moqt_tick(&mtst_hub, 1);
+  CHECK(sid == 201 && moqtrun_req_find(&mtst_hub, SESS_B, sid) == 0);
+  used  = moqtrun_req_count(&mtst_hub, SESS_B);
+  calls = g_n_calls;
+  mtup_update(SESS_B, sid, &p);
+  mt_feed(&mtst_hub, SESS_B, sid, wired_span_of(0, 0), 1);
+  wired_moqt_tick(&mtst_hub, 2);
+  CHECK(g_n_calls == calls);
+  CHECK(moqtrun_req_count(&mtst_hub, SESS_B) == used);
+}
+
+/* Without a PUBLISH_DONE of A's, the stream is reset with its track: A
+ * resets its own PUBLISH, or a newer session C publishes the name. */
+static void test_moqtrun_misc_subtracks_track_cut(void) {
+  moqctl_ftn f   = mtst_ftn("chat", "room1", "alice");
+  u64        sid = mtmi_tracks_sub(MTST_RID_BASE);
+  wired_moqt_on_stream_reset(&mtst_hub, SESS_A, MTDN_PUB, 1, 0);
+  CHECK(mtrq_reset_code(sid) == MOQTRUN_RESET_INTERNAL_ERROR);
+  CHECK(moqtrun_req_find(&mtst_hub, SESS_B, sid) == 0);
+  sid = mtmi_tracks_sub(MTST_RID_BASE);
+  mtst_join(SESS_C);
+  mtst_publish(SESS_C, MTDN_PUB, &f, 1);
+  CHECK(mtrq_reset_code(sid) == MOQTRUN_RESET_INTERNAL_ERROR);
+  CHECK(moqtrun_req_find(&mtst_hub, SESS_B, sid) == 0);
+}
+
+/* A publishes alice on a new request stream, B accepts the hub's PUBLISH if
+ * one came, and A ends the track and its stream again. B's transport takes
+ * no further write. */
+static void mtmi_track_cycle(usz i, u64 now_ms) {
+  moqctl_ftn          f = mtst_ftn("chat", "room1", "alice");
+  moqctl_publish_done d = {0};
+  i64                 sid;
+  g_n_calls = 0; /* one round's calls at a time fit the recorder */
+  mtst_publish(SESS_A, MTRQ_ID(i), &f, 1);
+  wired_moqt_tick(&mtst_hub, now_ms);
+  sid = mtst_pub_stream_id(0);
+  if (sid >= 0) {
+    mtst_pub_ok(SESS_B, (u64)sid);
+  }
+  d.status_code = MOQCTL_DONE_TRACK_ENDED;
+  mtst_send(SESS_A, MTRQ_ID(i), MOQCTL_T_PUBLISH_DONE, mtdn_enc_done, &d);
+  mt_feed(&mtst_hub, SESS_A, MTRQ_ID(i), wired_span_of(0, 0), 1);
+}
+
+/* rounds track cycles, step_ms apart, with B's writes refused; the most
+ * request slots B held after one. */
+static usz mtmi_track_cycles(usz rounds, u64 step_ms) {
+  usz most = 0;
+  mtst_init();
+  mtst_join(SESS_A);
+  mtst_join(SESS_B);
+  mtst_subtracks(SESS_B, MTRQ_S1, "chat");
+  wired_moqt_tick(&mtst_hub, 0);
+  g_stream_send_reject_sess = SESS_B;
+  for (usz i = 0; i < rounds; i++) {
+    mtmi_track_cycle(i, (i + 1) * step_ms);
+    most = u64_max(most, moqtrun_req_count(&mtst_hub, SESS_B));
+  }
+  return most;
+}
+
+/* While a publisher keeps starting and ending tracks, a B that takes no
+ * writes holds the slots of the last WIRED_MOQTREL_STALL_MS and its
+ * SUBSCRIBE_TRACKS, no more. */
+static void test_moqtrun_misc_subtracks_ended_slots_expire(void) {
+  usz most = mtmi_track_cycles(40, 1000);
+  CHECK(most > 2 && most <= WIRED_MOQTREL_STALL_MS / 1000 + 2);
+  wired_moqt_tick(&mtst_hub, 40000 + WIRED_MOQTREL_STALL_MS);
+  CHECK(moqtrun_req_count(&mtst_hub, SESS_B) == 1);
+}
+
+/* Tracks that come faster stop at the session's share of the slots: B gets
+ * no PUBLISH for the rest. Its own requests have their own share: as many
+ * more are taken, less its SUBSCRIBE_TRACKS. */
+static void test_moqtrun_misc_subtracks_slot_share(void) {
+  const usz  per = WIRED_MOQTRUN_MAX_REQS_PER_SESSION;
+  moqctl_ftn f   = mtst_ftn("chat", "room1", "carol");
+  CHECK(mtmi_track_cycles(per + 8, 10) == per + 1);
+  for (usz i = 0; i < per; i++) {
+    g_n_calls = 0; /* one request's calls at a time fit the recorder */
+    mtst_subscribe(SESS_B, MTRQ_ID(500 + i), &f);
+  }
+  CHECK(moqtrun_req_count(&mtst_hub, SESS_B) == 2 * per);
+  CHECK(
+      mtrq_reset_code(MTRQ_ID(500 + per - 1)) == MOQTRUN_RESET_EXCESSIVE_LOAD);
+  CHECK(moqtrun_find_by_wt(&mtst_hub, SESS_B)->closing == 0);
+}
+
 /* d22 3.6.1 "Objects published in the resulting Subscriptions can
  * be filtered by any Range Filter" and 3.6.2 "These parameters are used by
  * the publisher as the initial Subscription parameters" (d19 10.19.1
@@ -376,8 +509,8 @@ static void test_moqtrun_misc_pub_update_before_ok(void) {
  * and, once the responder is done, "the requester SHOULD then send a FIN
  * on its direction" (d18 3.3.2: a rejection is "a REQUEST_ERROR and FIN
  * the stream") -- a REQUEST_ERROR to the hub's PUBLISH completes the
- * request, so the hub FINs its side, and the slot frees once the peer's
- * side has ended too. */
+ * request, so the hub FINs its side and the slot frees; the peer's own FIN
+ * after that changes nothing. */
 static void test_moqtrun_misc_pub_error_fins(void) {
   moqctl_publish pub;
   u64            sid = mtmi_setup(0, &pub);
@@ -385,12 +518,17 @@ static void test_moqtrun_misc_pub_error_fins(void) {
   mtst_pub_err(SESS_B, sid, MOQCTL_ERR_UNINTERESTED);
   CHECK(mtrq_fin_on(sid) == 1);
   CHECK(mtrq_closes() == 0);
-  CHECK(mtst_pub_is_open(sid) == 1);
-  mt_feed(&mtst_hub, SESS_B, sid, wired_span_of(0, 0), 1);
   CHECK(mtst_pub_is_open(sid) == 0);
+  mt_feed(&mtst_hub, SESS_B, sid, wired_span_of(0, 0), 1);
+  CHECK(mtst_pub_is_open(sid) == 0 && mtrq_closes() == 0);
 }
 
 static void mtall_misc(void) {
+  test_moqtrun_misc_subtracks_publish_done();
+  test_moqtrun_misc_subtracks_late_bytes();
+  test_moqtrun_misc_subtracks_track_cut();
+  test_moqtrun_misc_subtracks_ended_slots_expire();
+  test_moqtrun_misc_subtracks_slot_share();
   test_moqtrun_misc_pub_error_fins();
   test_moqtrun_misc_pub_ok_relays();
   test_moqtrun_misc_pub_forward0_then_update();

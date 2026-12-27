@@ -67,6 +67,7 @@ static void moqtrun_req_body_reset(wired_moqtrun_req* q) {
   q->done_pending = 0;
   q->done_status  = 0;
   q->done_count   = 0;
+  q->done_due_ms  = 0;
   q->ns_len       = 0;
   bytes_memset(q->ns_seen, 0, sizeof q->ns_seen);
   q->pending_updates = 0;
@@ -113,15 +114,33 @@ usz moqtrun_req_count(const wired_moqt_hub* hub, wired_wt_session* s) {
   return n;
 }
 
-/* A fresh slot for a new request stream of s, or -- s at its share of the
- * pool, or the pool full -- the stream is reset with EXCESSIVE_LOAD and 0
+/* The slots s holds for PUBLISHes the hub opened (by_hub), or for requests
+ * of its own. */
+static usz moqtrun_req_share(
+    const wired_moqt_hub* hub, wired_wt_session* s, int by_hub) {
+  usz n = 0;
+  for (usz i = 0; i < WIRED_MOQTRUN_MAX_REQS; i++) {
+    n += (usz)(moqtrun_req_owned(&hub->reqs[i], s) &
+               ((hub->reqs[i].pub_origin_rid != 0) == by_hub));
+  }
+  return n;
+}
+
+/* A free slot for one more of s's requests, by_hub as in moqtrun_req_share,
+ * or 0: s holds its share of the pool, or the pool is full. */
+wired_moqtrun_req* moqtrun_req_share_slot(
+    wired_moqt_hub* hub, wired_wt_session* s, int by_hub) {
+  return moqtrun_req_share(hub, s, by_hub) < WIRED_MOQTRUN_MAX_REQS_PER_SESSION
+             ? moqtrun_req_free_slot(hub)
+             : 0;
+}
+
+/* A fresh slot for a new request stream of s, or -- none to be had
+ * (moqtrun_req_share_slot) -- the stream is reset with EXCESSIVE_LOAD and 0
  * returned. */
 wired_moqtrun_req* moqtrun_req_admit(
     wired_moqt_hub* hub, wired_wt_session* s, u64 stream_id) {
-  wired_moqtrun_req* q =
-      moqtrun_req_count(hub, s) < WIRED_MOQTRUN_MAX_REQS_PER_SESSION
-          ? moqtrun_req_free_slot(hub)
-          : 0;
+  wired_moqtrun_req* q = moqtrun_req_share_slot(hub, s, 0);
   if (q) {
     return moqtrun_req_open(q, s, stream_id);
   }

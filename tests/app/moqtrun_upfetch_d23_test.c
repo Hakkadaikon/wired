@@ -193,6 +193,22 @@ static void test_moqtrun_upfetch_d23_eot_refused(void) {
   CHECK(mtrq_reset_code(mupf_fetch_sid()) == MOQTRUN_RESET_INTERNAL_ERROR);
 }
 
+/* B waits for an End of Track and for the PUBLISH_DONE of a subscription at
+ * once: each keeps its own limit, whatever the other does. */
+static void test_moqtrun_upfetch_d23_eot_and_done_limits(void) {
+  moqctl_ftn f = mf_track();
+  mupf23_eot_cut(1000);
+  mtst_subscribe_p(SESS_B, MTRQ_S1, &f, mtst_rid += 4, 0);
+  wired_moqt_on_session_close(&mtst_hub, SESS_A);
+  for (u64 t = 1; t < WIRED_MOQTREL_STALL_MS; t += 100) {
+    wired_moqt_tick(&mtst_hub, t);
+    CHECK((mupf_used() == 1) == (t < WIRED_MOQTRUN_UPFETCH_BUDGET_MS));
+    CHECK(moqtrun_req_find(&mtst_hub, SESS_B, MTRQ_S1) != 0);
+  }
+  wired_moqt_tick(&mtst_hub, WIRED_MOQTREL_STALL_MS);
+  CHECK(moqtrun_req_find(&mtst_hub, SESS_B, MTRQ_S1) == 0);
+}
+
 /* The complete response needs nothing more of C: B still gets its End of
  * Track when C resets the request stream, or the data stream after its FIN,
  * or closes its session meanwhile. A session that comes back under the same
@@ -813,6 +829,7 @@ void test_moqtrun_upfetch_d23(void) {
   test_moqtrun_upfetch_d23_eot();
   test_moqtrun_upfetch_d23_eot_refused();
   test_moqtrun_upfetch_d23_eot_outlives_upstream();
+  test_moqtrun_upfetch_d23_eot_and_done_limits();
   test_moqtrun_upfetch_d23_leg_fails();
   test_moqtrun_upfetch_d23_gone_cached();
   test_moqtrun_upfetch_d23_gone_expires();

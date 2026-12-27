@@ -25,7 +25,7 @@
 #include "moqt_chat/server/cli/chatcfg.h"
 #include "moqt_chat/server/srv/chatsrv.h"
 
-/* The one server context (srv/chatsrv.h): hundreds of KiB plus the 1 MiB
+/* The one server context (srv/chatsrv.h): hundreds of KiB plus the 2 MiB
  * cache arena, so static storage, never the stack. */
 static chatsrv g_chatsrv;
 

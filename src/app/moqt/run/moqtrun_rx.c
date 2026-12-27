@@ -101,6 +101,21 @@ static int moqtrun_dispatch_pubst(
   return 1;
 }
 
+/* A client bidi stream whose first delivery is held (pre-SETUP), or that
+ * the hub gave up (moqtrun_sink_req): 1 when consumed there. */
+static int moqtrun_bidi_parked(
+    wired_moqt_hub*     hub,
+    wired_moqtrun_peer* p,
+    u64                 stream_id,
+    wired_span          data,
+    int                 fin) {
+  if (moqtrun_hold_has(p, stream_id)) {
+    moqtrun_hold_push(hub, p, stream_id, data, fin);
+    return 1;
+  }
+  return moqtrun_sink_more(p, stream_id, fin);
+}
+
 /* With request streams on, a peer-opened bidi stream is never Object data
  * (draft 3.3: Objects travel on unidirectional streams only). */
 static void moqtrun_dispatch_client_bidi(
@@ -113,11 +128,9 @@ static void moqtrun_dispatch_client_bidi(
     moqtrun_dispatch_data_stream(hub, p, stream_id, data, fin);
     return;
   }
-  if (moqtrun_hold_has(p, stream_id)) {
-    moqtrun_hold_push(hub, p, stream_id, data, fin);
-    return;
+  if (!moqtrun_bidi_parked(hub, p, stream_id, data, fin)) {
+    moqtrun_dispatch_bidi_fresh(hub, p, stream_id, data, fin);
   }
-  moqtrun_dispatch_bidi_fresh(hub, p, stream_id, data, fin);
 }
 
 /* 1 iff stream_id is a live hub-opened request stream (PUBLISH,

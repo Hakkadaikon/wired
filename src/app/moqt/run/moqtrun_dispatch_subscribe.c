@@ -104,17 +104,16 @@ moqctl_params moqtrun_subtracks_publish_params(const wired_moqtrun_req* st) {
 
 /* Claims a free hub-wide request slot for a hub-opened PUBLISH, addressed
  * to st_peer's session (the SUBSCRIBE_TRACKS's own receiver per 10.9/1751)
- * and owned by st's request_id (moqtrun.h's pub_origin_rid doc). Never the
- * per-session WIRED_MOQTRUN_MAX_REQS_PER_SESSION cap, which bounds
- * CLIENT-opened request streams only. */
+ * and owned by st's request_id (moqtrun.h's pub_origin_rid doc). 0 when
+ * the session holds its share of such slots. */
 wired_moqtrun_req* moqtrun_subtracks_claim_slot(
     wired_moqt_hub* hub, wired_moqtrun_peer* st_peer, u64 st_rid) {
-  wired_moqtrun_req* q = moqtrun_req_free_slot(hub);
+  wired_moqtrun_req* q = moqtrun_req_share_slot(hub, st_peer->wt, 1);
   if (!q) {
     return 0;
   }
   moqtrun_req_open(q, st_peer->wt, 0);
-  q->pub_origin_rid = st_rid;
+  q->pub_origin_rid = st_rid + 1;
   q->request_id     = st_peer->request_id_next;
   st_peer->request_id_next += 2;
   return q;

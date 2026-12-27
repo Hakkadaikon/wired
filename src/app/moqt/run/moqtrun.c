@@ -101,8 +101,9 @@ static int moqtrun_sink_skip(const wired_moqtrun_peer* p, u64 sid, int fin) {
  * and, unless code is MOQTRUN_SINK_NO_STOP, asked to stop with code (RFC
  * 9000 3.5), so the record lives until the peer's RESET_STREAM. A full set
  * (unreachable, WIRED_MOQTRUN_SINKS) records nothing but still stops. A
- * client request stream (bidi) is never recorded: the hub's side is reset
- * EXCESSIVE_LOAD instead (draft-19 3.3.4). */
+ * client request stream (bidi) is not recorded here but reset
+ * EXCESSIVE_LOAD (draft-19 3.3.4); moqtrun_sink_req is for one the hub
+ * gives up later. */
 void moqtrun_sink_add(
     wired_moqt_hub* hub, wired_moqtrun_peer* p, u64 sid, int fin, u32 code) {
   if ((sid & 3) == 0) {
@@ -114,6 +115,16 @@ void moqtrun_sink_add(
   }
   moqtrun_sink_set(p, moqtrun_sink_slot(p, 0), sid | MOQTRUN_SINK_LIVE);
   moqtrun_sink_stop(hub, p, sid, code);
+}
+
+/* Records q's stream, which the hub gives up: what p sent on it before it
+ * learns of that is discarded. Not one p already ended, nor one the hub
+ * opened, whose bytes are dropped anyway (moqtrun_rx_hub_bidi). */
+void moqtrun_sink_req(wired_moqtrun_peer* p, const wired_moqtrun_req* q) {
+  if (!moqtrun_sink_skip(p, q->stream_id, q->fin_in || q->pub_origin_rid)) {
+    moqtrun_sink_set(
+        p, moqtrun_sink_slot(p, 0), q->stream_id | MOQTRUN_SINK_LIVE);
+  }
 }
 
 static void moqtrun_sink_stop(

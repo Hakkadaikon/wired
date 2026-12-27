@@ -1,6 +1,5 @@
 #include "app/moqt/cache/moqcache_impl.h"
 
-static void moqcache_set_at(moqcache* c, usz off, u32 at);
 static void moqcache_number(moqcache* c);
 static usz  moqcache_slide(moqcache* c, moqcache_rec r, usz w, usz off);
 
@@ -23,7 +22,7 @@ void moqcache_init(moqcache* c, u8* arena, usz cap) {
 
 /* ----- removing records ----- */
 
-static void moqcache_set_at(moqcache* c, usz off, u32 at) {
+void moqcache_set_at(moqcache* c, usz off, u32 at) {
   bytes_memcpy(
       c->arena + off + __builtin_offsetof(moqcache_rec, at), &at, sizeof at);
 }

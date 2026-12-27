@@ -109,6 +109,68 @@ static void test_moqtrun_pubdone_full_queue(void) {
   mtdn_full_queue_drains();
 }
 
+/* A PUBLISH_DONE without room is kept for WIRED_MOQTREL_STALL_MS; then its
+ * stream is reset and stopped, and the slot is free. */
+static void test_moqtrun_pubdone_wait_ends(void) {
+  mtdn_full_queue();
+  wired_moqt_tick(&mtst_hub, WIRED_MOQTREL_STALL_MS - 1);
+  CHECK(moqtrun_req_find(&mtst_hub, SESS_B, MTRQ_S1) != 0);
+  CHECK(mtrq_reset_code(MTRQ_S1) == -1);
+  wired_moqt_tick(&mtst_hub, WIRED_MOQTREL_STALL_MS);
+  CHECK(moqtrun_req_find(&mtst_hub, SESS_B, MTRQ_S1) == 0);
+  CHECK(mtrq_reset_code(MTRQ_S1) == MOQTRUN_RESET_CANCELLED);
+  CHECK(moqtrun_test_count_kind(13) == 1 && moqtrun_test_count_kind(11) == 0);
+}
+
+/* B's link stalls past the limit, then all B sent meanwhile arrives on the
+ * stream the hub gave up: a REQUEST_UPDATE in two parts, then B's FIN or
+ * its RESET_STREAM. Nothing is answered, B's session stays open and its
+ * next request is served. */
+static void mtdn_given_up_late_bytes(int reset) {
+  static const u8     late[] = {0x02, 0x00}; /* no whole message */
+  wired_moqtrun_peer* p;
+  moqctl_params       none = {0};
+  moqctl_ftn          f    = mtst_ftn("chat", "room1", "alice");
+  usz                 calls;
+  mtdn_full_queue();
+  wired_moqt_tick(&mtst_hub, WIRED_MOQTREL_STALL_MS);
+  g_stream_send_reject_sess = 0;
+  p                         = moqtrun_find_by_wt(&mtst_hub, SESS_B);
+  calls                     = g_n_calls;
+  mt_feed(&mtst_hub, SESS_B, MTRQ_S1, wired_span_of(late, sizeof late), 0);
+  mtup_update(SESS_B, MTRQ_S1, &none);
+  CHECK(moqtrun_req_find(&mtst_hub, SESS_B, MTRQ_S1) == 0);
+  if (reset) {
+    wired_moqt_on_stream_reset(&mtst_hub, SESS_B, MTRQ_S1, 1, 0);
+  } else {
+    mt_feed(&mtst_hub, SESS_B, MTRQ_S1, wired_span_of(0, 0), 1);
+  }
+  CHECK(g_n_calls == calls && !p->closing);
+  CHECK(!moqtrun_sink_has(p, MTRQ_S1));
+  mtst_subscribe(SESS_B, MTRQ_S2, &f);
+  CHECK(!p->closing && moqtrun_req_find(&mtst_hub, SESS_B, MTRQ_S2) != 0);
+}
+
+static void test_moqtrun_pubdone_given_up_late_bytes(void) {
+  mtdn_given_up_late_bytes(0);
+  mtdn_given_up_late_bytes(1);
+}
+
+/* Room that comes late, but within the limit, still brings the
+ * PUBLISH_DONE and its FIN, and no reset after them. */
+static void test_moqtrun_pubdone_wait_late_room(void) {
+  u64 count = 0;
+  mtdn_full_queue();
+  wired_moqt_tick(&mtst_hub, WIRED_MOQTREL_STALL_MS - 3);
+  g_stream_send_reject_sess = 0;
+  wired_moqt_tick(&mtst_hub, WIRED_MOQTREL_STALL_MS - 2);
+  wired_moqt_tick(&mtst_hub, WIRED_MOQTREL_STALL_MS - 1);
+  wired_moqt_tick(&mtst_hub, 2 * WIRED_MOQTREL_STALL_MS);
+  CHECK(mtdr_done_on(MTRQ_S1, &count) == MOQCTL_DONE_TRACK_ENDED);
+  CHECK(count == 1 && mtrq_fin_on(MTRQ_S1) == 1);
+  CHECK(mtrq_reset_code(MTRQ_S1) == -1);
+}
+
 /* A failing REQUEST_UPDATE (the same Range Filter twice) reaches a
  * subscription whose PUBLISH_DONE waits: B is told the end that came
  * first, not UPDATE_FAILED with no streams. */
@@ -807,6 +869,9 @@ static void test_moqtrun_pubdone_ctl_ignored(void) {
 static void mtall_pubdone(void) {
   test_moqtrun_pubdone_one_sub();
   test_moqtrun_pubdone_full_queue();
+  test_moqtrun_pubdone_wait_ends();
+  test_moqtrun_pubdone_given_up_late_bytes();
+  test_moqtrun_pubdone_wait_late_room();
   test_moqtrun_pubdone_two_subs();
   test_moqtrun_pubdone_count_after_supersede();
   test_moqtrun_pubdone_n_groups();

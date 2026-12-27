@@ -81,6 +81,7 @@ void moqtrun_done_send(
   if (q->done_pending) {
     return;
   }
+  q->done_due_ms = hub->live.last_now_ms + WIRED_MOQTREL_STALL_MS;
   if (!moqtrun_fill_held_for(hub, p->wt, rid)) {
     moqtrun_done_emit(p, q, status, count);
     return;
@@ -117,6 +118,32 @@ void moqtrun_done_retry(wired_moqt_hub* hub, wired_moqtrun_req* q) {
       !moqtrun_fill_held_for(hub, q->wt, q->request_id)) {
     moqtrun_done_emit(
         moqtrun_find_by_wt(hub, q->wt), q, q->done_status, q->done_count);
+  }
+}
+
+/* q's subscription ended and its stream has not (done_due_ms). */
+static int moqtrun_done_timed(const wired_moqtrun_req* q) {
+  return q->in_use && q->done_due_ms && !q->fin_out;
+}
+
+static int moqtrun_done_late(
+    const wired_moqt_hub* hub, const wired_moqtrun_req* q) {
+  return moqtrun_done_timed(q) && hub->live.last_now_ms >= q->done_due_ms;
+}
+
+/* Tries the PUBLISH_DONE q owes again, or cancels q in both directions once
+ * its peer took too long to read it; nothing goes to a closing session. */
+void moqtrun_done_step(wired_moqt_hub* hub, wired_moqtrun_req* q) {
+  wired_moqtrun_peer* p;
+  if (!moqtrun_done_late(hub, q)) {
+    moqtrun_done_retry(hub, q);
+    return;
+  }
+  p = moqtrun_find_by_wt(hub, q->wt);
+  if (!p->closing) {
+    moqtrun_sink_req(p, q);
+    moqtrun_stream_stop(hub, p, q->stream_id, MOQTRUN_RESET_CANCELLED);
+    moqtrun_req_cancel(hub, p, q);
   }
 }
 

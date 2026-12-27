@@ -18,16 +18,19 @@
  * Rules: a group is cached whole or not at all. An Object that finds no
  * room (bytes in the arena, or one of the MOQCACHE_MAX_RECS records) evicts
  * whole OLDEST other groups until it fits and one part in MOQCACHE_SPARE of
- * the bytes and of the records is free. A group whose
- * own bytes or records would exceed those (or an Object past
- * MOQCACHE_OBJ_MAX) is dropped whole and leaves a header-only tombstone,
- * so its later Objects are not cached either and FETCH reports it as an
- * unknown range. Evicting another track's still-open (newest) group
- * likewise leaves its tombstone, kept until that track moves on to a newer
- * group, so no group is ever cached partially. An arena smaller than
- * (open tracks + 1) * MOQCACHE_HDR, or MOQCACHE_MAX_RECS open tracks, may
- * leave no room even for a tombstone; the arriving group is then dropped
- * without one.
+ * the bytes and of the records is free. The newest groups of every track
+ * within its share (MOQCACHE_KEEP_ONE) and other tracks' still-open
+ * (newest) groups go after all others, oldest first among them, so a track
+ * of small, rare groups such as chat text outlasts the video beside it. An
+ * open group counts by its first Object's arrival. A group whose own bytes
+ * or records would exceed the budget (or an Object past MOQCACHE_OBJ_MAX)
+ * is dropped whole and leaves a header-only tombstone, so its later Objects
+ * are not cached either and FETCH reports it as an unknown range. Evicting
+ * another track's still-open group likewise leaves its tombstone, kept
+ * until that track moves on to a newer group, so no group is ever cached
+ * partially. An arena smaller than (open tracks + 1) * MOQCACHE_HDR, or
+ * MOQCACHE_MAX_RECS open tracks, may leave no room even for a tombstone;
+ * the arriving group is then dropped without one.
  *
  * Lookups go through an index of the record offsets, sorted by {tag,
  * group, object} and kept in order by every change: a binary search for
@@ -45,6 +48,17 @@
  * of the oldest history is given up early: most of the arena when that last
  * group is large. */
 #define MOQCACHE_SPARE 16
+
+/** An eviction takes each track's newest groups, as many as fit one part in
+ * this many of the arena and of the records, only when all other closed
+ * groups are gone; a group too large for what is left of that share is
+ * passed over in the count and gets no such delay. Of 1 MiB that is 16 KiB
+ * or 128 Objects: 64 chat messages of 216 bytes. */
+#define MOQCACHE_KEEP_ONE 64
+
+/** All tracks together keep one part in this many, the newest tracks first:
+ * 16 full shares. */
+#define MOQCACHE_KEEP_ALL 4
 
 /** Bytes of one record header (tag, group, object, exp as u64, len and an
  * index position as u32). */

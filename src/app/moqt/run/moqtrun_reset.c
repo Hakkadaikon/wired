@@ -179,8 +179,14 @@ int moqtrun_encode_publish_done(wired_mspan buf, usz* off, const void* m) {
   return moqctl_publish_done_encode(buf, off, m);
 }
 
+/* q carries a subscription: a SUBSCRIBE, or a PUBLISH the hub sent for a
+ * SUBSCRIBE_TRACKS. */
+static int moqtrun_req_is_sub(const wired_moqtrun_req* q) {
+  return q->kind == MOQCTL_T_SUBSCRIBE || q->pub_origin_rid;
+}
+
 static int moqtrun_req_holds(const wired_moqtrun_req* q, u64 rid) {
-  return q->kind == MOQCTL_T_SUBSCRIBE && q->live && q->request_id == rid;
+  return moqtrun_req_is_sub(q) && q->live && q->request_id == rid;
 }
 
 int moqtrun_req_sub_of(

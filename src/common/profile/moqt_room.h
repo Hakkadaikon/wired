@@ -26,7 +26,8 @@
  * - Rendezvous holds: 81, the same 3 x 27 at once; one session may own 27
  *   (one joiner's SUBSCRIBEs). It also sizes the upstream SUBSCRIBE table.
  * - The Object cache arena (wired_moqt_cache_attach) is one, shared by
- *   every room: a busy room can evict another room's history.
+ *   every room: a busy room can evict another room's history past each
+ *   track's share (moqcache.h MOQCACHE_KEEP_ONE).
  * - WebTransport: 47 client bidi streams per session (40 + 7 spare; 17 +
  *   47 = 64 send slots, the pass mask's limit), 9 uni streams (one open
  *   Subgroup per track) in a 12-slot table (3 more for HTTP/3 plumbing),

@@ -416,6 +416,11 @@ static u8 mc_recs_arena[(MOQCACHE_MAX_RECS + 1) * MOQCACHE_HDR];
 /* Records one eviction frees at least, when older groups hold that many. */
 #define MC_BATCH (MOQCACHE_MAX_RECS / 16)
 
+/* Records of the share a track keeps in an eviction, and Objects of 100
+ * bytes in its bytes when the arena has 1 MiB. */
+#define MC_KEEP (MOQCACHE_MAX_RECS / MOQCACHE_KEEP_ONE)
+#define MC_KEEP100 ((1 << 20) / MOQCACHE_KEEP_ONE / (MOQCACHE_HDR + 100))
+
 /* With bytes to spare, MOQCACHE_MAX_RECS records are all kept; one more
  * evicts the oldest groups whole, as running out of bytes does: a sixteenth
  * of the records at once, so the next Objects cost no eviction. */
@@ -491,16 +496,150 @@ static void test_moqcache_burst_squeezes(void) {
   CHECK(mc_has(&c, MC_TAG + 1, 0, 0));
 }
 
+static u8 mc_mib_arena[1 << 20];
+
+/* Live records of tag's group, ~0 when it is a tombstone. */
+static usz mc_group_recs(const moqcache* c, u64 tag, u64 group) {
+  usz n = 0;
+  for (usz off = 0; off < c->used;
+       off += moqcache_rec_size(moqcache_rec_at(c, off))) {
+    moqcache_rec r = moqcache_rec_at(c, off);
+    if (r.at != MOQCACHE_CONDEMNED && r.tag == tag && r.group == group) {
+      n = moqcache_dead(r) ? ~(usz)0 : n + 1;
+    }
+  }
+  return n;
+}
+
+/* Groups from..from + n of tag, each 100 Objects of 491 bytes: video. */
+static void mc_video(moqcache* c, u64 tag, u64 from, u64 n) {
+  for (u64 i = 0; i < 100 * n; i++) {
+    mc_put(c, tag, from + i / 100, i % 100, 491);
+  }
+}
+
+/* Chat text of one track outlasts any amount of video beside it, also when
+ * a large attachment came between two messages: the attachment goes as the
+ * oldest large group. The video keeps being cached. */
+static void test_moqcache_small_track_outlasts_video(void) {
+  moqcache c;
+  moqcache_init(&c, mc_mib_arena, sizeof mc_mib_arena);
+  for (u64 g = 0; g < 64; g++) {
+    mc_put(&c, MC_TAG, g, 0, 100);
+  }
+  for (u64 o = 0; o < 14; o++) {
+    mc_put(&c, MC_TAG, 64, o, 15 * 1024);
+  }
+  CHECK(mc_has(&c, MC_TAG, 64, 0));
+  mc_put(&c, MC_TAG, 65, 0, 100);
+  mc_video(&c, MC_TAG + 1, 0, 200);
+  for (u64 g = 0; g < 66; g++) {
+    CHECK(mc_has(&c, MC_TAG, g, 0) == (g != 64));
+  }
+  CHECK(mc_has(&c, MC_TAG + 1, 199, 0) && mc_has(&c, MC_TAG + 1, 190, 99));
+}
+
+/* 16 tracks of 64 groups of 256 bytes: every share there is. */
+static void mc_full_shares(moqcache* c) {
+  moqcache_init(c, mc_mib_arena, sizeof mc_mib_arena);
+  for (u64 t = 0; t < 16; t++) {
+    for (u64 g = 0; g < 64; g++) {
+      mc_put(c, MC_TAG + 10 + t, g, 0, 256 - MOQCACHE_HDR);
+    }
+  }
+}
+
+/* What the tracks keep gives way before a live track's newest group does:
+ * one group of 1000 KiB, and three tracks' open groups of 294 KiB. */
+static void test_moqcache_newest_groups_before_shares(void) {
+  moqcache c;
+  mc_full_shares(&c);
+  for (u64 i = 0; i < 300; i++) {
+    mc_put(&c, MC_TAG, i / 100, i % 100, 10 * 1024 - MOQCACHE_HDR);
+  }
+  CHECK(mc_group_recs(&c, MC_TAG, 2) == 100);
+  mc_full_shares(&c);
+  for (u64 i = 0; i < 5 * 30 * 3; i++) {
+    mc_put(&c, MC_TAG + i % 3, i / 90, i / 3 % 30, 10000);
+  }
+  for (u64 t = 0; t < 3; t++) {
+    CHECK(mc_group_recs(&c, MC_TAG + t, 4) == 30);
+  }
+}
+
+/* The texts cached of tracks tracks that send 64 in turn, one Group of 256
+ * bytes each. */
+static usz mc_texts_after(moqcache* c, u64 tracks) {
+  usz n = 0;
+  for (u64 i = 0; i < 64 * tracks; i++) {
+    mc_put(c, MC_TAG + 50 + i % tracks, i / tracks, 0, 256 - MOQCACHE_HDR);
+  }
+  for (u64 i = 0; i < 64 * tracks; i++) {
+    n += (usz)mc_has(c, MC_TAG + 50 + i % tracks, i / tracks, 0);
+  }
+  return n;
+}
+
+/* A track's newest group that gets no Object any more is no better than an
+ * old one, though nothing closes it: texts sent after it all stay. 9 tracks
+ * of one group each, 960 KiB, then one group of 1 MB. */
+static void test_moqcache_idle_open_groups_go(void) {
+  moqcache c;
+  moqcache_init(&c, mc_mib_arena, sizeof mc_mib_arena);
+  for (u64 i = 0; i < 9 * 11; i++) {
+    mc_put(&c, MC_TAG + i / 11, 0, i % 11, 9900);
+  }
+  CHECK(mc_texts_after(&c, 12) == 64 * 12);
+  moqcache_init(&c, mc_mib_arena, sizeof mc_mib_arena);
+  for (u64 i = 0; i < 16; i++) {
+    mc_put(&c, MC_TAG, 0, i, 62500);
+  }
+  CHECK(mc_texts_after(&c, 4) == 64 * 4);
+}
+
+/* Boundary of a track's share: its newest groups that fit it stay, the one
+ * before them goes. */
+static void test_moqcache_keeps_one_share(void) {
+  moqcache c;
+  moqcache_init(&c, mc_mib_arena, sizeof mc_mib_arena);
+  for (u64 g = 0; g < 2 * MC_KEEP100; g++) {
+    mc_put(&c, MC_TAG, g, 0, 100);
+  }
+  mc_video(&c, MC_TAG + 1, 0, 40);
+  CHECK(!mc_has(&c, MC_TAG, MC_KEEP100 - 1, 0));
+  CHECK(mc_has(&c, MC_TAG, MC_KEEP100, 0));
+  moqcache_init(&c, mc_mib_arena, sizeof mc_mib_arena);
+  mc_put_groups(&c, MC_TAG, 0, 2 * MC_KEEP);
+  mc_video(&c, MC_TAG + 1, 0, 40);
+  CHECK(!mc_has(&c, MC_TAG, MC_KEEP - 1, 0) && mc_has(&c, MC_TAG, MC_KEEP, 0));
+}
+
+/* All tracks together keep a quarter, so many small tracks cannot keep the
+ * others out: of 40 full shares the 16 newest tracks' stay. */
+static void test_moqcache_keeps_a_quarter(void) {
+  moqcache c;
+  usz      n = MOQCACHE_KEEP_ONE / MOQCACHE_KEEP_ALL, held = 0;
+  moqcache_init(&c, mc_mib_arena, sizeof mc_mib_arena);
+  for (u64 t = 0; t < 40; t++) {
+    mc_put_groups(&c, MC_TAG + t, 0, MC_KEEP);
+  }
+  mc_video(&c, MC_TAG - 1, 0, 40);
+  for (u64 t = 0; t < 40; t++) {
+    held += (usz)mc_has(&c, MC_TAG + t, 0, 0);
+  }
+  CHECK(held == n && mc_has(&c, MC_TAG + 40 - n, 0, 0));
+  CHECK(mc_has(&c, MC_TAG - 1, 39, 99) && mc_has(&c, MC_TAG - 1, 30, 0));
+}
+
 /* The costliest refill: a group that holds all but 128 records gets one more
  * Object each time another track's groups have filled the rest. A pass then
  * frees less than MC_BATCH, but each leaves the group one record larger, so
  * after 128 of them it no longer fits and is dropped. */
 static void test_moqcache_refill_squeezes(void) {
-  static u8 arena[1 << 20];
-  moqcache  c;
-  usz       passes = 0;
-  u64       o = 0, g = 0;
-  moqcache_init(&c, arena, sizeof arena);
+  moqcache c;
+  usz      passes = 0;
+  u64      o = 0, g = 0;
+  moqcache_init(&c, mc_mib_arena, sizeof mc_mib_arena);
   while (o < MOQCACHE_MAX_RECS - 128) {
     mc_put(&c, MC_TAG, 1, o++, 88);
   }
@@ -578,36 +717,31 @@ static void test_moqcache_max_recs_one_group(void) {
   CHECK(mc_has(&c, MC_TAG, 1, 0));
 }
 
-/* Another track's open group, the oldest here, gives way to its tombstone,
- * which stays; the next oldest groups then make the room. */
+/* Another track's open group of two Objects, the oldest here, stays while
+ * closed groups make the room. Once a group needs the room of all others it
+ * gives way to its tombstone, which stays. */
 static void test_moqcache_max_recs_open_group(void) {
   moqcache c;
+  u64      last = MOQCACHE_MAX_RECS - 1;
   moqcache_init(&c, mc_recs_arena, sizeof mc_recs_arena);
   mc_put(&c, MC_TAG + 1, 5, 0, 0);
-  mc_put_groups(&c, MC_TAG, 0, MOQCACHE_MAX_RECS - 1);
-  CHECK(c.recs == MOQCACHE_MAX_RECS && mc_has(&c, MC_TAG + 1, 5, 0));
-  mc_put(&c, MC_TAG, MOQCACHE_MAX_RECS - 1, 0, 0);
-  CHECK(!mc_has(&c, MC_TAG + 1, 5, 0) && !mc_has(&c, MC_TAG, 0, 0));
+  mc_put(&c, MC_TAG + 1, 5, 1, 0);
+  mc_put_groups(&c, MC_TAG, 0, last - 1);
+  CHECK(c.recs == MOQCACHE_MAX_RECS);
+  mc_put(&c, MC_TAG, last - 1, 0, 0);
+  CHECK(mc_has(&c, MC_TAG + 1, 5, 0));
   CHECK(
       !mc_has(&c, MC_TAG, MC_BATCH - 1, 0) && mc_has(&c, MC_TAG, MC_BATCH, 0));
   CHECK(c.recs == MOQCACHE_MAX_RECS - MC_BATCH + 1);
-  mc_put(&c, MC_TAG + 1, 5, 1, 0);
-  CHECK(!mc_has(&c, MC_TAG + 1, 5, 1) && mc_count(&c) == c.recs);
+  for (u64 o = 0; o < MOQCACHE_MAX_RECS - 1; o++) {
+    mc_put(&c, MC_TAG, last, o, 0);
+  }
+  CHECK(mc_has(&c, MC_TAG, last, 0) && !mc_has(&c, MC_TAG + 1, 5, 0));
+  CHECK(c.recs == MOQCACHE_MAX_RECS);
+  mc_put(&c, MC_TAG + 1, 5, 2, 0);
+  CHECK(!mc_has(&c, MC_TAG + 1, 5, 2) && mc_count(&c) == c.recs);
   moqcache_release(&c, MC_TAG);
   CHECK(c.recs == 1 && mc_count(&c) == 1);
-}
-
-/* Live records of tag's group, ~0 when it is a tombstone. */
-static usz mc_group_recs(const moqcache* c, u64 tag, u64 group) {
-  usz n = 0;
-  for (usz off = 0; off < c->used;
-       off += moqcache_rec_size(moqcache_rec_at(c, off))) {
-    moqcache_rec r = moqcache_rec_at(c, off);
-    if (r.at != MOQCACHE_CONDEMNED && r.tag == tag && r.group == group) {
-      n = moqcache_dead(r) ? ~(usz)0 : n + 1;
-    }
-  }
-  return n;
 }
 
 /* A group is held whole or not at all: over a random run of Objects of
@@ -1079,6 +1213,11 @@ void test_moqcache(void) {
   test_moqcache_bytes_evict_in_batches();
   test_moqcache_evicts_last_group_whole();
   test_moqcache_burst_squeezes();
+  test_moqcache_small_track_outlasts_video();
+  test_moqcache_keeps_one_share();
+  test_moqcache_keeps_a_quarter();
+  test_moqcache_newest_groups_before_shares();
+  test_moqcache_idle_open_groups_go();
   test_moqcache_refill_squeezes();
   test_moqcache_all_records_pinned();
   test_moqcache_kill_keeps_place();

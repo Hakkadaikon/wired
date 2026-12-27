@@ -644,6 +644,27 @@ static void test_moqtrun_fill_done_waits_for_held(void) {
   CHECK(mtrq_fin_on(MTRQ_S1) == 1);
 }
 
+/* The wait for a held fill ends too: the subscription's stream is reset, and
+ * the fill goes with it -- a stream granted later opens nothing. */
+static void test_moqtrun_fill_done_wait_ends(void) {
+  moqfetch_fill fill = {0};
+  mf_init(sizeof mf_arena);
+  mf_obj(0, 0, 1);
+  g_open_uni_fail_n = 100;
+  moqctl_params sub = mfill_params(&fill, 0);
+  mfill_subscribe_req(&sub);
+  wired_moqt_on_session_close(&mtst_hub, SESS_A);
+  wired_moqt_tick(&mtst_hub, WIRED_MOQTREL_STALL_MS - 1);
+  CHECK(moqtrun_req_find(&mtst_hub, SESS_B, MTRQ_S1) != 0);
+  wired_moqt_tick(&mtst_hub, WIRED_MOQTREL_STALL_MS);
+  CHECK(moqtrun_req_find(&mtst_hub, SESS_B, MTRQ_S1) == 0);
+  CHECK(mfill_reset_code(MTRQ_S1) == MOQTRUN_RESET_CANCELLED);
+  g_open_uni_fail_n = 0;
+  usz calls         = g_n_calls;
+  wired_moqt_tick(&mtst_hub, WIRED_MOQTREL_STALL_MS + 1);
+  CHECK(g_n_calls == calls);
+}
+
 /* Fills every fetch-serving slot with a parked plain FETCH (opened, its
  * one round refused); their stream ids come back through mfill_sid. */
 static void mfill_occupy_slots(void) {
@@ -999,6 +1020,7 @@ static void mtall_fill(void) {
   test_moqtrun_fill_blocked_upstream_gone();
   test_moqtrun_fill_counts_in_done();
   test_moqtrun_fill_done_waits_for_held();
+  test_moqtrun_fill_done_wait_ends();
   test_moqtrun_fill_ascending_sends_first();
   test_moqtrun_fill_descending_sends_last();
   test_moqtrun_fill_blocked_never_starves_live();

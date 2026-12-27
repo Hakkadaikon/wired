@@ -94,12 +94,17 @@ void moqtrun_rp_keep_count(wired_moqt_hub* hub, const wired_moqtrun_sub* s) {
  * (moqtsw_orphan then releases the new side's start bound: at the next
  * sweep, or -- the new side itself waiting -- at its re-attach,
  * moqtsw_reattached), so a later re-attach can never feed both sides the
- * same Group. */
+ * same Group. Nor a subscription of a PUBLISH the hub sent: that stream
+ * ends with this track (moqtrun_subtracks_track_gone). */
+static int moqtrun_rp_may_wait(
+    const wired_moqtrun_sub* s, const wired_moqtrun_req* q) {
+  return q && !q->pub_origin_rid && s->sw_role != MOQTSW_ROLE_OLD;
+}
+
 static wired_moqtrun_req* moqtrun_rp_waiter(
     wired_moqt_hub* hub, const wired_moqtrun_track* t, usz si) {
-  return t->subs[si].sw_role == MOQTSW_ROLE_OLD
-             ? 0
-             : moqtrun_sub_slot_req(hub, t, si);
+  wired_moqtrun_req* q = moqtrun_sub_slot_req(hub, t, si);
+  return moqtrun_rp_may_wait(&t->subs[si], q) ? q : 0;
 }
 
 /* Sub slot si of t, fed by u, waits for a new path: its streams stop, its

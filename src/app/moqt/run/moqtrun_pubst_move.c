@@ -15,7 +15,7 @@
 static int moqtrun_pubst_origin_of(
     const wired_moqtrun_req* st, const wired_moqtrun_req* q) {
   return moqtrun_disc_is(st, MOQCTL_T_SUBSCRIBE_TRACKS) && st->wt == q->wt &&
-         st->request_id == q->pub_origin_rid;
+         st->request_id + 1 == q->pub_origin_rid;
 }
 
 /* The SUBSCRIBE_TRACKS q's PUBLISH answers, else 0. */

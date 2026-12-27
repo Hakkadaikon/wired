@@ -266,15 +266,19 @@ typedef struct {
  * ponytail: one stream per peer; raise if publishers open several. */
 #define WIRED_MOQTRUN_EARLY_BUF 2048
 
-/** Per-peer records of uni streams the hub turned away mid-life (a full
+/** Per-peer records of streams the hub turned away mid-life (uni: a full
  * relay table, a busy early or pre slot, a full hold, a retired track's
- * relays, an unroutable fetch stream) so their later bytes are discarded,
- * not read as a fresh head; a record lives until the stream's FIN or
- * RESET_STREAM. Each one is a live peer uni stream, and the transport
- * reassembles at most WIRED_SRVLOOP_MAX_WT_UNI_STREAMS of those per
- * connection, WT and raw QUIC alike (srvloop_wt.h; a session is at most
- * its connection), so this size never fills for an honest peer. */
-#define WIRED_MOQTRUN_SINKS WIRED_SRVLOOP_MAX_WT_UNI_STREAMS
+ * relays, an unroutable fetch stream; bidi: a request stream given up,
+ * moqtrun_done_step) so their later bytes are discarded, not read as a
+ * fresh head; a record lives until the stream's FIN or RESET_STREAM. Each
+ * one is a live peer stream, and the transport reassembles at most
+ * WIRED_SRVLOOP_MAX_WT_UNI_STREAMS and WIRED_SRVLOOP_MAX_WT_STREAMS of those
+ * per connection, WT and raw QUIC alike (srvloop_wt.h; a session is at most
+ * its connection), so this size never fills for an honest peer. HTTP/3 over
+ * QMux allows 92 streams per direction (H3QX_WT_STREAMS), more than fit
+ * here: a full set harms only a client that ignores the stop. */
+#define WIRED_MOQTRUN_SINKS \
+  (WIRED_SRVLOOP_MAX_WT_UNI_STREAMS + WIRED_SRVLOOP_MAX_WT_STREAMS)
 
 /** Longest New Session URI wired_moqt_goaway sends: the spec maximum
  * (draft-22 9.2, draft-18/19 10.4). */
@@ -705,7 +709,10 @@ typedef struct {
 /** Request streams one session may hold at once, so one session cannot
  * take the whole pool: a fair quarter of it. Past it a new request stream
  * is reset with EXCESSIVE_LOAD (draft-ietf-moq-transport-19 3.3.4). The
- * moqt_chat room profile fixes it instead (common/profile/moqt_room.h). */
+ * PUBLISHes the hub opens to it for a SUBSCRIBE_TRACKS are counted apart,
+ * up to the same number, so they leave its own requests alone; past it the
+ * session is sent a PUBLISH_SKIPPED instead (10.20). The moqt_chat room
+ * profile fixes it instead (common/profile/moqt_room.h). */
 #ifndef WIRED_MOQTRUN_MAX_REQS_PER_SESSION
 #define WIRED_MOQTRUN_MAX_REQS_PER_SESSION (WIRED_MOQTRUN_MAX_REQS / 4)
 #endif
@@ -799,6 +806,10 @@ typedef struct {
   u64 done_status;
   /** The held PUBLISH_DONE's Stream Count. */
   u64 done_count;
+  /** Hub clock (ms) at which a subscription that ended is given up if its
+   * PUBLISH_DONE and FIN are not out: WIRED_MOQTREL_STALL_MS after its end,
+   * set once, so no retry extends it. 0 while it has not ended. */
+  u64 done_due_ms;
   /** PUBLISH_NAMESPACE: the Track Namespace; SUBSCRIBE_NAMESPACE: the
    * Track Namespace Prefix (draft-ietf-moq-transport-19 10.15/10.18),
    * encoded as on the wire (count + Length-prefixed fields). */
@@ -820,7 +831,8 @@ typedef struct {
   u64 attempted_tag
       [WIRED_MOQTRUN_MAX_SESSIONS * WIRED_MOQTRUN_MAX_TRACKS_PER_PEER];
   /** A hub-opened PUBLISH request slot only (10.9, sent as a result of
-   * SUBSCRIBE_TRACKS): the request_id of the SUBSCRIBE_TRACKS that caused
+   * SUBSCRIBE_TRACKS): 1 + the request_id (0 is a valid one; a client's
+   * are even, so this never wraps) of the SUBSCRIBE_TRACKS that caused
    * this PUBLISH -- fill-design's owner_rid pattern (a request_id, never a
    * pointer/index into that slot), so this PUBLISH stream stays valid and
    * self-contained even if the SUBSCRIBE_TRACKS slot is cancelled or

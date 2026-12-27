@@ -157,6 +157,7 @@ int  moqtrun_sink_has(const wired_moqtrun_peer* p, u64 sid);
 void moqtrun_sink_drop(wired_moqtrun_peer* p, u64 sid);
 void moqtrun_sink_add(
     wired_moqt_hub* hub, wired_moqtrun_peer* p, u64 sid, int fin, u32 code);
+void moqtrun_sink_req(wired_moqtrun_peer* p, const wired_moqtrun_req* q);
 int  moqtrun_sink_more(wired_moqtrun_peer* p, u64 sid, int fin);
 void moqtrun_pre_drop(wired_moqtrun_peer* p, u64 sid);
 int  moqtrun_relay_fin_draining(
@@ -169,7 +170,9 @@ u64  moqtrun_upd_limit(const wired_moqtrun_peer* p);
 int  moqtrun_upd_room(wired_moqt_hub* hub, wired_wt_session* wt, u8 upd_out);
 void moqtrun_resume_tick(wired_moqt_hub* hub);
 int  moqtrun_up_room(wired_moqt_hub* hub, const wired_moqtrun_up* u);
-int  moqtrun_upf_complete(
+wired_moqtrun_req* moqtrun_req_share_slot(
+    wired_moqt_hub* hub, wired_wt_session* s, int by_hub);
+int moqtrun_upf_complete(
     const wired_moqt_hub* hub, const wired_moqtrun_fetch* f);
 
 #endif

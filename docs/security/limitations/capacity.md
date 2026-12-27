@@ -34,7 +34,7 @@
 | `WIRED_MOQTRUN_MAX_NAME` | 64 | Track Name のバイト数 | 拒否(PUBLISH。ハブが所有する publish は 0 を返す) |
 | `WIRED_MOQTRUN_MAX_NS` | 128 | 符号化した名前空間のバイト数 | PUBLISH で名前空間を拒否 |
 | `WIRED_MOQTRUN_MAX_TRACKS_PER_PEER` | 5(moqt_chat のプロファイル では 9) | 1 つのセッションが公開する Track 数 | PUBLISH を拒否 |
-| `WIRED_MOQTRUN_MAX_REQS` / `_PER_SESSION` | 128 / 32(moqt_chat のプロファイル では 192 / 48) | リクエストストリーム | リクエストストリームを EXCESSIVE_LOAD でリセット |
+| `WIRED_MOQTRUN_MAX_REQS` / `_PER_SESSION` | 128 / 32(moqt_chat のプロファイル では 576 / 67) | リクエストストリーム。SUBSCRIBE_TRACKS に応じてハブが開く PUBLISH は、同じ数まで別に数える | リクエストストリームを EXCESSIVE_LOAD でリセット。ハブの PUBLISH は送らず、PUBLISH_SKIPPED を送る |
 | `WIRED_MOQTRUN_MAX_RDV` / `_RDV_PER_SESSION` | 16 / 4(moqt_chat のプロファイル では 24 / 6) | ランデブーの保留 | SUBSCRIBE を EXCESSIVE_LOAD で拒否 |
 | `WIRED_MOQTRUN_RDV_MAX_MS` | 1500 | ランデブーの保留時間 | 保留がタイムアウト(逸脱) |
 | `WIRED_MOQTRUN_MAX_UP` | 16(moqt_chat のプロファイル では 24) | 上流を待つもの | 待機を EXCESSIVE_LOAD で拒否 |
@@ -52,7 +52,7 @@
 | `WIRED_MOQTSW_SOFT_WAIT_MS` | 4000 | Soft の切り替えの待ち時間 | 古い Track を諦める |
 | `WIRED_MOQTREL_POOL` | 4 | 信頼リング。順番を待つ購読者がいるリングは、送信を受け付けないまま `WIRED_MOQTREL_WAIT_MAX_MS` たつまで戻らない | 以降の信頼 Track は lossy な経路を使う |
 | `WIRED_MOQTREL_CAP` | 3 x `WIRED_SRVLOOP_WT_BUF_CAP` | リングの大きさ | リングが一周する |
-| `WIRED_MOQTREL_STALL_MS` | 10000 | 接続全体で何も受け取らない購読者を待つ時間 | その購読者を外す(リセット) |
+| `WIRED_MOQTREL_STALL_MS` | 10000 | 接続全体で何も受け取らない購読者を待つ時間。購読が終わってから PUBLISH_DONE と FIN を送れるまで待つ時間 | その購読者を外す(リセット)。後者はリクエストストリームをリセットし、スロットを空ける |
 | `WIRED_MOQTREL_WAIT_MAX_MS` | 60000 | 接続のほかのストリームは進むが、このストリームが順番を待つ時間(信頼 Track、FETCH、fill) | その購読者を外す(リセット) |
 | `WIRED_MOQTREL_MAX_SUBS` / `_MARKS` | 31 / 8 | リングのカーソル / 到着マーク | 購読者にカーソルがない / 配送のタイムアウトが早く発火することがある |
 | `MOQCACHE_OBJ_MAX` | 65472 | キャッシュする Object のペイロード | それより大きい Object はキャッシュしない |

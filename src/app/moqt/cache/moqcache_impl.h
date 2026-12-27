@@ -18,12 +18,22 @@ typedef struct {
   u64 object;
   u64 exp; /* clock at which the record expires, ~0 for never */
   u32 len;
-  u32 at; /* MOQCACHE_CONDEMNED for a removed record; else scratch of
-           * moqcache_squeeze, the record's index entry */
+  u32 at; /* MOQCACHE_CONDEMNED for a removed record; else scratch of one
+           * eviction: MOQCACHE_KEPT or MOQCACHE_OPEN (moqcache_keep), then
+           * the record's index entry */
 } moqcache_rec;
 
 #define MOQCACHE_DEAD (~(u32)0)
 #define MOQCACHE_CONDEMNED (~(u32)0)
+#define MOQCACHE_OPEN (MOQCACHE_CONDEMNED - 1)
+#define MOQCACHE_KEPT (MOQCACHE_CONDEMNED - 2)
+
+/* The turn of an eviction in which a group with this mark goes: 0 for one
+ * with none, 1 for a kept or an open one, once turn 0 did not free enough;
+ * past the last turn for a removed record. */
+#define MOQCACHE_TURNS 2
+#define MOQCACHE_TURN(at) \
+  ((u32)((at) >= MOQCACHE_KEPT) + ((at) == MOQCACHE_CONDEMNED))
 
 /* The walks read every record they pass through these: inline, or a walk
  * costs several times as much. */
@@ -121,17 +131,18 @@ static inline int moqcache_group_dead(const moqcache* c, u64 tag, u64 group) {
   return r.group == group && moqcache_dead(r);
 }
 
-/* v stays open once the arriving r is stored: it is its track's newest
- * group and r does not start a newer group of that track. */
-static inline int moqcache_stays_open(
-    const moqcache* c, moqcache_rec v, moqcache_rec r) {
-  return !(v.tag == r.tag && r.group > v.group) &&
-         !moqcache_closed(c, v.tag, v.group);
+/* v, its track's newest cached group, stays open once the arriving r is
+ * stored: r does not start a newer group of that track. */
+static inline int moqcache_stays_open(moqcache_rec v, moqcache_rec r) {
+  return v.tag != r.tag || r.group <= v.group;
 }
 
-/* v is gone already, or of r's own group. */
-static inline int moqcache_no_victim(moqcache_rec v, moqcache_rec r) {
-  return v.at == MOQCACHE_CONDEMNED || (v.tag == r.tag && v.group == r.group);
+/* An eviction for r leaves v alone: it is of r's own group, or an open
+ * group's tombstone, which keeps that group's later Objects out until the
+ * group closes. */
+static inline int moqcache_spared(moqcache_rec v, moqcache_rec r) {
+  return (v.tag == r.tag && v.group == r.group) ||
+         (moqcache_dead(v) & (v.at == MOQCACHE_OPEN));
 }
 
 /* r is a tombstone of low or a later group. */
@@ -156,6 +167,7 @@ static inline int moqcache_has_room(const moqcache* c, usz need) {
 }
 
 int  moqcache_whole_fits(const moqcache* c, moqcache_rec r, usz need);
+void moqcache_set_at(moqcache* c, usz off, u32 at);
 void moqcache_condemn(moqcache* c, usz i, usz end);
 void moqcache_entomb(moqcache* c, usz i, usz end);
 void moqcache_unlist(moqcache* c, usz i, usz end);

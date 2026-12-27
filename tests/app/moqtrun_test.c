@@ -5019,8 +5019,8 @@ static void test_moqtrun_republish_sinks_open_streams(void) {
   CHECK(!moqtrun_sink_has(p, 999));
 }
 
-/* WIRED_MOQTRUN_SINKS covers every uni stream the transport lets a peer
- * hold open, so a full set is not reachable from an honest peer; if it
+/* WIRED_MOQTRUN_SINKS covers every stream the transport lets a peer hold
+ * open, so a full set is not reachable from an honest peer; if it
  * fills anyway, a new stream is still asked to stop but not recorded, and
  * no earlier record is overwritten. */
 static void test_moqtrun_sink_full_keeps_records(void) {
@@ -5037,7 +5037,9 @@ static void test_moqtrun_sink_full_keeps_records(void) {
   }
   CHECK(!moqtrun_sink_has(p, 2002 + 4 * (u64)WIRED_MOQTRUN_SINKS));
   CHECK(moqtrun_test_count_kind(13) == WIRED_MOQTRUN_SINKS + 1);
-  CHECK(WIRED_MOQTRUN_SINKS == WIRED_SRVLOOP_MAX_WT_UNI_STREAMS);
+  CHECK(
+      WIRED_MOQTRUN_SINKS ==
+      WIRED_SRVLOOP_MAX_WT_UNI_STREAMS + WIRED_SRVLOOP_MAX_WT_STREAMS);
 }
 
 /* Order independence: the rejoined session C (newer) PUBLISHes first and

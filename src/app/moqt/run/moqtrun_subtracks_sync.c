@@ -187,7 +187,8 @@ void moqtrun_subtracks_sync(wired_moqt_hub* hub) {
  * Already-answered (q->live, REQUEST_OK) slots are reset too -- the
  * SUBSCRIBE_TRACKS-established subscription cannot outlive the track that
  * no longer exists, unlike a SUBSCRIBE_TRACKS cancel, which leaves
- * them alone. */
+ * them alone. One that already ended with a PUBLISH_DONE is not
+ * (moqtrun_subtracks_pub_ended). */
 int moqtrun_subtracks_pub_of_tag(const wired_moqtrun_req* q, u64 tag) {
   return q->in_use && q->pub_origin_rid && q->pub_track_tag == tag;
 }

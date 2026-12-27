@@ -23,9 +23,20 @@ void moqtrun_subtracks_pub_reset(wired_moqt_hub* hub, wired_moqtrun_req* q) {
   q->in_use = 0;
 }
 
+/* q's subscription ended with its PUBLISH_DONE, which may still wait for
+ * room: q's stream ends in a FIN after it (moqtrun_req_settle). */
+static int moqtrun_subtracks_pub_ended(const wired_moqtrun_req* q) {
+  return q->pub_answered && (q->done_pending || !q->live);
+}
+
+static int moqtrun_subtracks_pub_cut(const wired_moqtrun_req* q, u64 tag) {
+  return moqtrun_subtracks_pub_of_tag(q, tag) &&
+         !moqtrun_subtracks_pub_ended(q);
+}
+
 void moqtrun_subtracks_track_gone(wired_moqt_hub* hub, u64 tag) {
   for (usz i = 0; i < WIRED_MOQTRUN_MAX_REQS; i++) {
-    if (moqtrun_subtracks_pub_of_tag(&hub->reqs[i], tag)) {
+    if (moqtrun_subtracks_pub_cut(&hub->reqs[i], tag)) {
       moqtrun_subtracks_pub_reset(hub, &hub->reqs[i]);
     }
   }

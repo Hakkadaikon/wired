@@ -65,8 +65,11 @@ static int moqtrun_req_end_out(wired_moqt_io* io, wired_moqtrun_req* q) {
          0;
 }
 
+/* q's stream is over for the hub. On a PUBLISH it opened itself the peer
+ * owes nothing after the hub's FIN, and no per-session limit bounds those
+ * slots, so none waits for the peer's. */
 static int moqtrun_req_both_ended(const wired_moqtrun_req* q) {
-  return q->fin_in && q->fin_out;
+  return q->fin_out && (q->fin_in || q->pub_origin_rid);
 }
 
 /* Sends what is queued, ends the hub's side once the request is complete,
@@ -145,7 +148,7 @@ static void moqtrun_reqs_tick_word(wired_moqt_hub* hub, usz w) {
     usz                b = bits_ctz64(m);
     wired_moqtrun_req* q = &hub->reqs[w * 64 + b];
     done |= ((u64)2 << b) - 1;
-    moqtrun_done_retry(hub, q);
+    moqtrun_done_step(hub, q);
     if (moqtrun_req_due(hub, q)) {
       moqtrun_reqs_tick_one(&hub->io, q);
     }

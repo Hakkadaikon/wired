@@ -1,7 +1,11 @@
 #include "app/moqt/cache/moqcache_impl.h"
+#include "app/moqt/cache/moqcache_keep.h"
 
-static int  moqcache_spares(const moqcache* c, moqcache_rec v, moqcache_rec r);
-static usz  moqcache_evict_at(moqcache* c, moqcache_rec v, moqcache_rec r);
+static int moqcache_goes(moqcache_rec v, moqcache_rec r, u32 turn);
+static usz moqcache_evict_at(
+    moqcache* c, moqcache_rec v, moqcache_rec r, u32 turn);
+static usz moqcache_evict_turn(
+    moqcache* c, moqcache_rec r, usz need, usz recs, u32 turn);
 static int  moqcache_freed(const moqcache* c, usz need, usz recs);
 static void moqcache_make_room(moqcache* c, moqcache_rec r, usz need);
 static int  moqcache_put(moqcache* c, moqcache_rec r, const u8* p, usz len);
@@ -10,25 +14,23 @@ static int  moqcache_store(moqcache* c, moqcache_rec r, wired_span payload);
 
 /* ----- which group goes ----- */
 
-/* v does not go for r: moqcache_no_victim, or an open group's tombstone,
- * which keeps that group's later Objects out until the group closes. */
-static int moqcache_spares(const moqcache* c, moqcache_rec v, moqcache_rec r) {
-  return moqcache_no_victim(v, r) ||
-         (moqcache_dead(v) && moqcache_stays_open(c, v, r));
+/* It is v's turn, and v is not spared for r. */
+static int moqcache_goes(moqcache_rec v, moqcache_rec r, u32 turn) {
+  return MOQCACHE_TURN(v.at) == turn && !moqcache_spared(v, r);
 }
 
-/* Evicts v's group for r unless v is spared; the records that go with the
- * next moqcache_squeeze. A closed group goes whole; an open one (another
- * track's group still arriving) becomes a tombstone, so it is never left
- * partial. */
-static usz moqcache_evict_at(moqcache* c, moqcache_rec v, moqcache_rec r) {
+/* Evicts v's group for r in its turn; the records that go with the next
+ * moqcache_squeeze. A closed group goes whole; an open one (another track's
+ * group still arriving) becomes a tombstone, so it is never left partial. */
+static usz moqcache_evict_at(
+    moqcache* c, moqcache_rec v, moqcache_rec r, u32 turn) {
   usz i, end;
-  if (moqcache_spares(c, v, r)) {
+  if (!moqcache_goes(v, r, turn)) {
     return 0;
   }
   i   = moqcache_group_at(c, v.tag, v.group);
   end = moqcache_group_end(c, v.tag, v.group);
-  if (moqcache_stays_open(c, v, r)) {
+  if (v.at == MOQCACHE_OPEN) {
     moqcache_entomb(c, i, end);
     return end - i - 1;
   }
@@ -47,20 +49,34 @@ static int moqcache_freed(const moqcache* c, usz need, usz recs) {
              MOQCACHE_MAX_RECS - MOQCACHE_MAX_RECS / MOQCACHE_SPARE;
 }
 
-/* Evicts the oldest groups other than r's until moqcache_freed, as far as
- * there are any. */
-static void moqcache_make_room(moqcache* c, moqcache_rec r, usz need) {
-  usz recs = 0;
+/* Evicts the oldest groups of one turn until moqcache_freed; the records
+ * gone so far, recs of them before. */
+static usz moqcache_evict_turn(
+    moqcache* c, moqcache_rec r, usz need, usz recs, u32 turn) {
   for (usz off = 0; off < c->used && !moqcache_freed(c, need, recs);) {
     moqcache_rec v = moqcache_rec_at(c, off);
-    recs += moqcache_evict_at(c, v, r);
+    recs += moqcache_evict_at(c, v, r, turn);
     off += moqcache_rec_size(v);
+  }
+  return recs;
+}
+
+/* Evicts groups other than r's until moqcache_freed, as far as there are
+ * any: closed ones past their track's share, then the rest. Among those age
+ * alone decides: an open group no Object comes for any more is older than
+ * what the tracks still send. */
+static void moqcache_make_room(moqcache* c, moqcache_rec r, usz need) {
+  usz recs = 0;
+  moqcache_keep(c, r);
+  for (u32 turn = 0; turn < MOQCACHE_TURNS; turn++) {
+    recs = moqcache_evict_turn(c, r, need, recs, turn);
   }
   moqcache_squeeze(c);
 }
 
 /* Writes r (+ len bytes at p), after an eviction when the cache is full;
- * 0 when it cannot fit (open groups' tombstones hold the rest). */
+ * 0 when it cannot fit (its own group and open groups' tombstones hold the
+ * rest). */
 static int moqcache_put(moqcache* c, moqcache_rec r, const u8* p, usz len) {
   usz need = MOQCACHE_HDR + len;
   if (!moqcache_has_room(c, need)) {

@@ -124,17 +124,19 @@ cert sha-256 fingerprint: b4:6d:57:7b:de:f6:70:d6:f1:f9:e9:91:c3:a3:6a:db:15:e8:
 
 | 項目 | 値 | 上限を超えたとき |
 |---|---|---|
-| Object のキャッシュ | 1 MiB(`CHATSRV_CACHE_BYTES`)。全 Track で 1 つの領域を使い、古い Group から丸ごと捨てる | 1 MiB を超える Group(1 MiB を超える添付ファイル)はキャッシュしない。途中参加の履歴にも入らない |
+| Object のキャッシュ | 2 MiB(`CHATSRV_CACHE_BYTES`)。全 Track で 1 つの領域を使い、古い Group から丸ごと捨てる | 2 MiB を超える Group(2 MiB を超える添付ファイル)はキャッシュしない。途中参加の履歴にも入らない |
 | ルーム | 3(`WIRED_MOQT_CHAT_MAX_ROOMS`)、1 つのルームに 4 人 | 4 つ目の作成を `no-room-slots`、5 人目を `room-full` で断る |
 | 接続 | 20(`scripts/just/flags.sh` のプロファイルのフラグ)。ロビーのポートがあると、ルームの接続が 16(3 ルーム × 4 人と予備 4)、ロビーが 4(`CHATLOBBY_CONNS`)を使う。ロビーのポートがないと、ルームの接続が 20 をすべて使う | 新しい接続を断る。ブラウザーには理由が届かず、再接続を続ける |
 | ロビーのセッション | 1 つの接続に 1 つ。開いてから 10 秒で閉じる([MoQT の使い方 2.4](wire.md#24-ロビー)) | 2 つ目の WebTransport のセッションを断る |
 | 名前空間 | セッションのルームの下だけ([MoQT の使い方 2.3](wire.md#23-ルームへの閉じ込め)) | 告知と購読を UNAUTHORIZED で拒否する |
 | リクエストストリーム | ハブ全体で 576(`WIRED_MOQTRUN_MAX_REQS`)、セッションあたり 67(`WIRED_MOQTRUN_MAX_REQS_PER_SESSION`。40 と途中参加の fill 27) | 新しいリクエストストリームを EXCESSIVE_LOAD でリセットする |
+| ハブが開く PUBLISH(SUBSCRIBE_TRACKS への応答。フロントエンドは使わない) | 上の 576 のうち、セッションあたり 67。クライアントが開くリクエストとは別に数える | その Track の PUBLISH を送らず、PUBLISH_SKIPPED を送る |
+| 終わった購読のリクエストストリーム | PUBLISH_DONE と FIN を送れるまで 10 秒(`WIRED_MOQTREL_STALL_MS`) | ストリームを両方向とも止め、枠を空ける。そのあとに届いたデータは捨て、セッションは続く |
 | fill | 41 スロットと待ちの 41 スロット(`WIRED_MOQTRUN_MAX_FETCHES`) | [MoQT の使い方 4.1](wire.md#41-fill-の枠が足りないとき) |
 | 参加者あたりの Track | 9(`WIRED_MOQTRUN_MAX_TRACKS_PER_PEER`) | PUBLISH を拒否する |
 | WebTransport のストリーム | 1 セッションでクライアントの双方向 47 本、単方向 9 本(`H3SETTINGS_WT_INIT_STREAMS_BIDI_VALUE`、`_UNI_VALUE`) | 超えたセッションを WT_FLOW_CONTROL_ERROR で閉じる |
 
-キャッシュは全ルームの全 Track で共有する。画面共有の Group が多いと、チャットの履歴は先に押し出される。あるルームの画面共有が、別のルームの履歴を押し出すこともある。リクエストストリームと fill の枠もハブ全体で 1 つなので、混んだルームはほかのルームの途中参加を遅らせることがある。
+キャッシュは全ルームの全 Track で共有する。各 Track の小さい Group は、新しいものから 32 KiB まで(全 Track の合計で 512 KiB まで)、映像があっても残る。チャットの文はこれに入る。ただし、各 Track の最新の Group(映像では送信中の 2 秒分)も同じ扱いなので、その合計が 2 MiB に収まらないと、この分も消える。1 Mbit/s のカメラ 4 本と 2.5 Mbit/s の画面共有 1 つなら残り、画面共有が 2 つになると約 3 秒で消える([計算の条件](../../docs/performance/tuning/moqt-hub.md#33-track-ごとに残す分))。添付ファイルと、枠を超えた古い履歴は映像に押し出される。あるルームの映像が、別のルームの分を押し出すこともある。リクエストストリームと fill の枠もハブ全体で 1 つなので、混んだルームはほかのルームの途中参加を遅らせることがある。
 
 ### 3.1 リクエストストリームの数
 

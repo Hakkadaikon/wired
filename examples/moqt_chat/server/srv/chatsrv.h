@@ -26,9 +26,11 @@
 /* Object cache for history (draft-ietf-moq-transport-22 3.4 fill fetch
  * streams; draft-19 10.12.3 Joining FETCH on the legacy session): chat
  * history and a video late-joiner's keyframe group are served from it. One
- * arena for every track, oldest whole group evicted first (moqcache.h), so
- * a busy screen share pushes chat history out first. */
-#define CHATSRV_CACHE_BYTES (1u << 20)
+ * arena for every track, oldest whole group evicted first; each track's
+ * newest 32 KiB of small groups go after the rest (moqcache.h
+ * MOQCACHE_KEEP_ONE): chat text stays beside video whose current groups all
+ * fit with it, a large attachment does not. */
+#define CHATSRV_CACHE_BYTES (2u << 20)
 
 /* The whole server state: hundreds of KiB (the cache arena, the NIP-05
  * client), so static storage only -- main.c defines the one instance,
