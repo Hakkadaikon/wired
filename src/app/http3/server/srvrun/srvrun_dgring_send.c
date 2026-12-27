@@ -33,7 +33,8 @@ static int srvrun_dgring_live(
  * queued) while the congestion window has no room for it (RFC 9221 5.4):
  * a burst would otherwise lose every entry past the window -- or while
  * the connection's pacer is empty (RFC 9002 7.7); the sent packet is
- * charged to that pacer. */
+ * charged to that pacer, without the ACK it may carry: an ACK is not paced,
+ * and srvrun_dg_need did not wait for its bytes. */
 static int srvrun_dgring_send_one(
     const srvrun_cfg*          cfg,
     srvrun_state*              st,
@@ -49,13 +50,19 @@ static int srvrun_dgring_send_one(
     return 0;
   }
   srvrun_send_datagram_now(cfg, c, wired_span_of(e->buf, e->len), &ob);
-  srvrun_pace_charge(c, ob.len);
+  srvrun_pace_charge_dg(c, u64_min(ob.len, e->len + SRVRUN_DG_PKT_OVERHEAD));
   return 1;
 }
 
 /* Queued entry i (0 = the ring head). */
 srvrun_dgring_entry* srvrun_dgring_at(wired_srvrun_env* env, usz i) {
   return &env->dgring[(env->dgring_head + i) % SRVRUN_DGRING_CAP];
+}
+
+u64 srvrun_dgring_at_ms(wired_srvrun_env* env, const srvrun_state* st, usz i) {
+  const srvrun_dgring_entry* e = srvrun_dgring_at(env, i);
+  const srvrun_conn*         c = &st->conns[e->conn_slot];
+  return srvrun_dgring_live(c, e) ? srvrun_pace_dg_at_ms(c, e->len) : 0;
 }
 
 /* 1 when e can leave now: its connection is gone

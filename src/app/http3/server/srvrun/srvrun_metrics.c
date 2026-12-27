@@ -102,6 +102,12 @@ static int srvrun_deferred_ack_due(srvrun_conn* c) {
       WIRED_SRVLOOP_MAX_ACK_DELAY_MS);
 }
 
+/* RFC 9000 13.2.1: a delayed ACK waits at most the delay window. */
+u64 srvrun_ack_at_ms(const srvrun_conn* c) {
+  const ackpolicy* p = &c->l.path[c->l.rxp].app_ack_policy;
+  return p->pending ? p->since_tick + WIRED_SRVLOOP_MAX_ACK_DELAY_MS : 0;
+}
+
 /* RFC 9000 13.2.1: an ACK still owed when no packet arrives (a lone
  * ack-eliciting packet waiting out the delay window) goes out from the
  * poll tick once due, through the same bare-ACK flush. */

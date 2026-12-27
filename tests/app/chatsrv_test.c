@@ -234,6 +234,7 @@ static void test_chatsrv_raw_wiring(void) {
   CHECK(run.raw_on_session == chatsrv_on_session_raw);
   CHECK(run.raw_session_ctx == v);
   CHECK(chatsrv_raw_alpns(v) == v->wt_protocols);
+  CHECK(run.datagram_first == 1); /* voice DATAGRAMs before video */
   CHECK(chr_has(v->wt_protocols, "moqt-22"));
   CHECK(v->hub.admit == chatadmit_session);
 }

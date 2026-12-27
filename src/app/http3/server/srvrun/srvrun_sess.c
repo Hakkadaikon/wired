@@ -47,12 +47,22 @@ static int srvrun_cwnd_fits(const srvrun_conn* c) {
   return srvrun_bytes_in_flight(c) + srvrun_pkt_max(c) <= c->cc.cwnd;
 }
 
+/* The pacer alone keeps stream data of c waiting. */
+static int srvrun_pace_holds(const srvrun_step_ctx* ctx, const srvrun_conn* c) {
+  return !srvrun_pace_ok(ctx, c) && srvrun_stream_ready(c);
+}
+
 /* RFC 9002 7.8: after a send pass the window is underutilized when it
  * still has room and pacing did not end the pass -- a sender held back
- * only by pacing is not application limited (9002-071). */
-void srvrun_note_app_limited(const srvrun_step_ctx* ctx, srvrun_conn* c) {
+ * only by pacing, stream or DATAGRAM, is not application limited
+ * (9002-071). A pacer in debt with nothing left to send holds nobody back. */
+void srvrun_note_app_limited(const srvrun_step_ctx* ctx, int slot) {
+  srvrun_conn* c = &ctx->st->conns[slot];
   cc_note_limited(
-      &c->cc, srvrun_pace_ok(ctx, c) && srvrun_cwnd_fits(c), ctx->now_ms);
+      &c->cc,
+      srvrun_cwnd_fits(c) && !srvrun_pace_holds(ctx, c) &&
+          !srvrun_dgring_holds(ctx, slot),
+      ctx->now_ms);
 }
 
 /* Sum of consumed (taken-from-sendq) stream bytes across every WT send

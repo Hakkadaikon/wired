@@ -50,7 +50,7 @@ sequenceDiagram
     Note over Work: srvrun_now_ms returns the latest read
 ```
 
-- 2 回目を読むのは、入力待ちの間に時間が進むためである。上限付きの待ちは最大 `SRVRUN_PTO_MS`(25 ms)続く。
+- 2 回目を読むのは、入力待ちの間に時間が進むためである。上限付きの待ちは、各コネクションの期限のうち最も早いものまで、最大 `SRVRUN_PTO_MS`(25 ms)続く。
 - `srvrun_step` の外では共有が切れていて、`srvrun_now_ms` は呼ばれるたびに時計を読む。
 
 | 項目 | 前 | 後 |

@@ -8,10 +8,9 @@ static int srvrun_ack_waiting(const srvrun_conn* c);
 static int srvrun_recovery_waiting(const srvrun_conn* c);
 static int srvrun_polling(const srvrun_cfg* cfg);
 static int srvrun_bounded_wait_forced(const srvrun_cfg* cfg);
-static int srvrun_poll_sockets(const srvrun_cfg* cfg);
+static int srvrun_poll_sockets(const srvrun_cfg* cfg, srvrun_state* st);
 static i64 srvrun_poll_fds(const srvrun_cfg* cfg, u64 timeout_ms);
 static int srvrun_wait_unbounded(const srvrun_cfg* cfg);
-static i64 srvrun_recv_xdp(const srvrun_cfg* cfg, mmsg_buf* bufs, usz nbufs);
 
 /* Serve a recvmmsg batch message by message, in arrival order. One idle
  * sweep and one clock read cover the whole batch; each message's own source
@@ -189,8 +188,9 @@ static i64 srvrun_poll_fds(const srvrun_cfg* cfg, u64 timeout_ms) {
 }
 
 /* The bounded readable-wait (one poll syscall). */
-static int srvrun_poll_sockets(const srvrun_cfg* cfg) {
-  return srvrun_poll_fds(cfg, SRVRUN_PTO_MS) > 0;
+static int srvrun_poll_sockets(const srvrun_cfg* cfg, srvrun_state* st) {
+  return srvrun_poll_fds(
+             cfg, srvrun_poll_timeout_ms(cfg->env, st, srvrun_now_ms(cfg))) > 0;
 }
 
 /* Nothing in flight: the single socket's own blocking recvmmsg is the wait.
@@ -211,28 +211,5 @@ int srvrun_wait_input(const srvrun_cfg* cfg, srvrun_state* st) {
   if (srvrun_may_block_unbounded(cfg, st)) {
     return srvrun_wait_unbounded(cfg);
   }
-  return srvrun_poll_sockets(cfg);
-}
-
-/* AF_XDP rx_burst step: pause once on an empty burst, same spin-step shape
- * as wired_srvpoll_spin_step (srvrun_recv below). */
-static i64 srvrun_recv_xdp(const srvrun_cfg* cfg, mmsg_buf* bufs, usz nbufs) {
-  i64 n = wired_srvxdp_rx_burst(cfg->xdp, bufs, nbufs);
-  if (!n) {
-    wired_arch_pause();
-  }
-  return n;
-}
-
-/* The batch receive call itself: AF_XDP when cfg->xdp is set, MSG_DONTWAIT
- * spin-step in busy_poll mode, the existing blocking recvmmsg otherwise
- * (byte-identical default path). */
-i64 srvrun_recv(const srvrun_cfg* cfg, mmsg_buf* bufs, usz nbufs) {
-  if (cfg->xdp) {
-    return srvrun_recv_xdp(cfg, bufs, nbufs);
-  }
-  if (cfg->busy_poll) {
-    return wired_srvpoll_spin_step(cfg->fd, bufs, nbufs);
-  }
-  return wired_udp_recvmmsg(cfg->fd, bufs, nbufs);
+  return srvrun_poll_sockets(cfg, st);
 }

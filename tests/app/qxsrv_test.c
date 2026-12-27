@@ -139,6 +139,34 @@ static void test_qxsrv_wait_cut_to_deadline(void) {
   qxsrvt_stop();
 }
 
+/* The wait ends at the earlier of the QUIC side's deadline (the timeout it
+ * passes) and the TCP slot's, whichever that is. */
+static void test_qxsrv_wait_earlier_of_quic_and_tcp(void) {
+  static const struct {
+    u64 quic_ms, tcp_ms;
+  } t[] = {{20, 5000}, {5000, 20}};
+  for (usz i = 0; i < 2; i++) {
+    qxsrv* q = qxsrvt_start_hs(0, t[i].tcp_ms);
+    i64    u = qxsrvt_udp(QXSRVT_UDP_PORT);
+    i64    c;
+    u64    t0;
+    if (!q || u < 0) {
+      CHECK(0);
+      return;
+    }
+    c  = qxsrvt_connect();
+    t0 = clock_mono_ms();
+    qxsrv_step(q, &qxsrvt_cfg, t0);
+    CHECK(qxsrv_next_deadline_ms(q) == t0 + t[i].tcp_ms);
+    CHECK(qxsrv_poll_wait(q, &u, 1, t[i].quic_ms, t0) == 0);
+    CHECK(clock_mono_ms() - t0 >= 19); /* ms truncation */
+    CHECK(clock_mono_ms() - t0 < 20 + QXSRVT_SLACK_MS);
+    tcpc_close(c);
+    wired_udp_close(u);
+    qxsrvt_stop();
+  }
+}
+
 /* RFC 9000 6: a long header with an unknown version is answered with
  * Version Negotiation, here while QXSRV_MAX_CONNS TCP clients sit idle. */
 static void test_qxsrv_udp_served_with_idle_tcp(void) {
@@ -391,6 +419,7 @@ void test_qxsrv(void) {
   test_qxsrv_handshake_timeout_closes();
   test_qxsrv_tcp_served_while_udp_idle();
   test_qxsrv_wait_cut_to_deadline();
+  test_qxsrv_wait_earlier_of_quic_and_tcp();
   test_qxsrv_udp_served_with_idle_tcp();
   test_qxsrv_refused_second_env();
   test_qxsrv_restart_after_run_returns();

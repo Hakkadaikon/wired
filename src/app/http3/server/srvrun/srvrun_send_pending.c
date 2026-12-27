@@ -31,24 +31,28 @@ static usz srvrun_dg_room(const srvrun_conn* c, usz cap) {
 
 /* Build the DATAGRAM frame into plb when the congestion window has room
  * for its packet -- frame, short header and AEAD tag (RFC 9221 5.4:
- * DATAGRAM frames are congestion controlled; a refused one is delayed by
- * the pending queue, dropped by the ring). A piggybacked ACK's bytes are
- * bounded before this, by srvrun_dg_ack_peek / srvrun_dg_ack_fits. */
+ * DATAGRAM frames are congestion controlled; a refused one stays in the
+ * pending queue, and the ring checks srvrun_dg_cwnd_blocked first) and that
+ * room is not kept for a late stream. A piggybacked ACK's bytes are bounded
+ * before this, by srvrun_dg_ack_peek / srvrun_dg_ack_fits. */
 static int srvrun_dg_build(
     const srvrun_conn*    c,
     wired_span            data,
     const dgdeliver_opts* o,
     wired_obuf*           plb) {
-  return dgdeliver_frame(data, o, plb) &&
+  return !c->stream_late && dgdeliver_frame(data, o, plb) &&
          srvrun_bytes_in_flight(c) + plb->len + PMTU_OVERHEAD <= c->cc.cwnd;
 }
 
 /* RFC 9221 5.4: 1 iff a DATAGRAM of len payload bytes cannot fit the
  * congestion window now (frame type + an 8-byte Length bound included).
  * Frame bytes plus PMTU_OVERHEAD: it mirrors srvrun_dg_build's window
- * check, so an entry admitted here is not refused there. */
+ * check, so an entry admitted here is not refused there. A late stream has
+ * the window to itself: a DATAGRAM fits into the room one ACK frees, a full
+ * STREAM packet does not, so DATAGRAMs alone would take all of it. */
 int srvrun_dg_cwnd_blocked(const srvrun_conn* c, usz len) {
-  return srvrun_bytes_in_flight(c) + len + 9 + PMTU_OVERHEAD > c->cc.cwnd;
+  return c->stream_late ||
+         srvrun_bytes_in_flight(c) + len + 9 + PMTU_OVERHEAD > c->cc.cwnd;
 }
 
 /* Seal one QUIC DATAGRAM (RFC 9221 5) carrying data into a 1-RTT packet and

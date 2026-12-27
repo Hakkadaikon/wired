@@ -7966,13 +7966,8 @@ static void test_srvrun_rtt_sample_uses_newest_hit_only(void) {
 }
 
 /* PACING GATE: before the first RTT sample sends are unpaced; with an srtt,
- * a send scheduled in the future blocks the pump. Chosen cwnd/srtt so the
- * theoretical interval (24ms) lands just under SRVRUN_PTO_MS(25) -- still
- * exercises srvrun_pace_ok's future/due-now branches without tripping the
- * poll-tick fast path (see the BOUNDARY tests below for that
- * boundary). 5*1200*400/(4*10000) = 60... too big; use cwnd=48000,
- * srtt=400: 5*1200*400/(4*48000) = 12.5 -> 12ms (still < 25, so this now
- * exercises the poll-tick fast path too -- next_send_ms stays due-now). */
+ * an interval under one poll tick is gated by the token bucket, a longer
+ * one by next_send_ms (see the BOUNDARY tests below for that boundary). */
 static void test_srvrun_pacing_gate(void) {
   srvrun_conn c  = {0};
   srvrun_cfg cfg = {-1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, &g_srvrun_env,
@@ -7982,12 +7977,12 @@ static void test_srvrun_pacing_gate(void) {
   srvrun_step_ctx ctx = {&cfg, 0, &st, 1000, 0};
   cc_init(&c.cc);                       /* cwnd 12000 */
   CHECK(srvrun_pace_ok(&ctx, &c) == 1); /* srtt 0: unpaced */
-  c.srtt_ms     = 100; /* interval 12.5ms < poll tick: the token bucket gates */
+  c.srtt_ms     = 100; /* interval 8ms < poll tick: the token bucket gates */
   c.pace_tokens = 0;
   CHECK(srvrun_pace_ok(&ctx, &c) == 0);
   c.pace_tokens = 1; /* any positive balance allows (one-slice overdraft) */
   CHECK(srvrun_pace_ok(&ctx, &c) == 1);
-  c.cc.cwnd      = 4000; /* interval 37.5ms > poll tick: next_send_ms gates */
+  c.cc.cwnd      = 3000; /* interval 32ms > poll tick: next_send_ms gates */
   c.next_send_ms = 1010; /* future */
   CHECK(srvrun_pace_ok(&ctx, &c) == 0);
   c.next_send_ms = 1000; /* due now */
@@ -8002,7 +7997,7 @@ static void test_srvrun_pacing_gate(void) {
  * regardless of how much window is open, and pinning the connection to the
  * SRVRUN_PTO_MS poll cadence instead of its real pacing rate (the interop
  * goodput stall). Chosen cwnd (5,000,000) with srtt=30ms:
- * 5*1200*30/(4*5000000) = 0.009ms, well under SRVRUN_PTO_MS(25). */
+ * 4*1200*30/(5*5000000) = 0.006ms, well under SRVRUN_PTO_MS(25). */
 static void test_srvrun_pacing_no_stall_within_poll_tick(void) {
   srvrun_conn c  = {0};
   srvrun_cfg cfg = {-1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, &g_srvrun_env,
@@ -8024,10 +8019,7 @@ static void test_srvrun_pacing_no_stall_within_poll_tick(void) {
 
 /* BOUNDARY: a pacing interval exactly equal to SRVRUN_PTO_MS(25) is
  * a real defer -- one round-robin pass this step, next one waits for the
- * next send opportunity. 5*1200*10000/(4*24000) = 625... too big; use
- * cwnd=6000000, srtt=4000: 5*1200*4000/(4*6000000) = 1.0 -- too small now
- * that the fast path covers < SRVRUN_PTO_MS. Recompute for interval==25:
- * 5*1200*srtt/(4*cwnd)=25 => cwnd = 240*srtt (cwnd=240000, srtt=4000). */
+ * next send opportunity. 4*1200*5000/(5*192000) = 25. */
 static void test_srvrun_pace_interval_equals_poll_no_extra_round(void) {
   srvrun_conn c  = {0};
   srvrun_cfg cfg = {-1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, &g_srvrun_env,
@@ -8036,8 +8028,8 @@ static void test_srvrun_pace_interval_equals_poll_no_extra_round(void) {
   srvrun_state    st  = {0, 0};
   srvrun_step_ctx ctx = {&cfg, 0, &st, 1000, 0};
   cc_init(&c.cc);
-  c.cc.cwnd = 240000;
-  c.srtt_ms = 4000;
+  c.cc.cwnd = 192000;
+  c.srtt_ms = 5000;
   CHECK(pacing_interval(c.srtt_ms, c.cc.cwnd, MAX_DATAGRAM) == SRVRUN_PTO_MS);
   srvrun_pace_next(&ctx, &c);
   CHECK(c.next_send_ms == 1000 + SRVRUN_PTO_MS);
@@ -8045,7 +8037,7 @@ static void test_srvrun_pace_interval_equals_poll_no_extra_round(void) {
 
 /* BOUNDARY: an interval one ms past SRVRUN_PTO_MS still defers the
  * normal way -- the fast path is strictly < SRVRUN_PTO_MS, never >=.
- * 5*1200*4000/(4*230000) = 26. */
+ * 4*1200*5000/(5*180000) = 26. */
 static void test_srvrun_pace_interval_over_poll_waits(void) {
   srvrun_conn c  = {0};
   srvrun_cfg cfg = {-1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, &g_srvrun_env,
@@ -8054,8 +8046,8 @@ static void test_srvrun_pace_interval_over_poll_waits(void) {
   srvrun_state    st  = {0, 0};
   srvrun_step_ctx ctx = {&cfg, 0, &st, 1000, 0};
   cc_init(&c.cc);
-  c.cc.cwnd = 230000;
-  c.srtt_ms = 4000;
+  c.cc.cwnd = 180000;
+  c.srtt_ms = 5000;
   CHECK(
       pacing_interval(c.srtt_ms, c.cc.cwnd, MAX_DATAGRAM) == SRVRUN_PTO_MS + 1);
   srvrun_pace_next(&ctx, &c);
@@ -8516,9 +8508,9 @@ static void test_srvrun_pace_probe_round_still_schedules_next(void) {
     CHECK(srvrun_pump_round_gated(&ctx, &c) == 1);
   }
   /* pacing was rescheduled from now (1000) by the real interval
-   * (5*1200*4000/(4*12000) = 500ms), not left at the stale far-future value
+   * (4*1200*4000/(5*12000) = 320ms), not left at the stale far-future value
    * the probe bypassed */
-  CHECK(c.next_send_ms == 1500);
+  CHECK(c.next_send_ms == 1320);
 }
 
 /* srvrun_pace_within_poll_tick's own fast path (no probe
@@ -18138,7 +18130,7 @@ static void test_srvrun_pacing_floor_does_not_starve_round(void) {
   u8            obuf[1024];
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&c, &f, &ob);
-  /* real values observed mid-transfer: interval = 5*1200*40/(4*71055)
+  /* real values observed mid-transfer: interval = 4*1200*40/(5*71055)
    * truncates to 0, floored to 1ms by cc_pacing_ms. */
   c.srtt_ms           = 40;
   c.cc.cwnd           = 71055;
@@ -24669,13 +24661,11 @@ static void test_srvrun_dgring_stream_starved_datagram_leaves(void) {
   CHECK(c->resp[0].sess.q.cur < sizeof body); /* still saturating */
 }
 
-/* RFC 9221 5.1 / RFC 9002 7.7 at a low pacing rate: cwnd 14000, srtt 100ms
- * refill 1.25 * 14000 / 100 = 175 B/ms, under one ring packet (len +
- * SRVRUN_DG_PKT_OVERHEAD) per step, and the stream pump spends every token.
- * Once the entry is overdue (max(2 * 100, 25) = 200ms) BOTH stream pumps of
- * a step -- the send pass and the tick pass -- yield, so the bucket refills
- * and the datagram leaves while the stream still has data. */
-static void test_srvrun_dgring_overdue_yields_at_low_rate(void) {
+/* RFC 9221 5.1 / RFC 9002 7.7 at a low pacing rate: srtt 100ms refills 1.25
+ * * cwnd / 100 B/ms, under one ring packet (len + SRVRUN_DG_PKT_OVERHEAD)
+ * per step. The datagram leaves while the stream still has data; the ms it
+ * did (plus one). */
+static u64 sr_dgring_low_rate(u64 cwnd) {
   static u8     body[800 * SRVRUN_CHUNK];
   struct lp_fix f;
   wired_obuf    ob = {0};
@@ -24700,12 +24690,28 @@ static void test_srvrun_dgring_overdue_yields_at_low_rate(void) {
   for (t = 2; t <= 2 + 200 + 20 && g_srvrun_env.dgring_n; t++) {
     sr_wtsend_ack_all_inflight(c, &c->resp[0].sess, t);
     c->srtt_ms = 100;
-    c->cc.cwnd = 14000;
+    c->cc.cwnd = cwnd;
     sr_mixed_step(&cfg, c, t);
   }
   CHECK(g_srvrun_env.dgring_n == 0);
-  CHECK(t > 2 + 200); /* streams kept priority before the bound */
   CHECK(c->resp[0].sess.q.cur < sizeof body); /* still saturating */
+  return t;
+}
+
+/* 175 B/ms: the bucket holds the packet while the stream waits out its
+ * overdraft (pace_debt), so it leaves between two slices, before it is
+ * overdue (max(2 * 100, 25) = 200ms). */
+static void test_srvrun_dgring_leaves_between_slices_at_low_rate(void) {
+  u64 t = sr_dgring_low_rate(14000);
+  CHECK(t > 3 && t <= 2 + 200);
+}
+
+/* 200 B/ms: the stream is out of debt just before the bucket holds the
+ * packet, every time. Once the entry is overdue BOTH stream pumps of a step
+ * -- the send pass and the tick pass -- yield, so the bucket refills and it
+ * leaves. */
+static void test_srvrun_dgring_overdue_yields_at_low_rate(void) {
+  CHECK(sr_dgring_low_rate(16000) > 2 + 200);
 }
 
 /* RFC 9221 5.1: removing a sent entry from the middle of the ring keeps
@@ -34283,6 +34289,7 @@ void test_srvrun(void) {
   test_srvrun_dg_refill_held_counts_packet_overhead();
   test_srvrun_wt_datagram_ring_small_payload_rate();
   test_srvrun_dgring_stream_starved_datagram_leaves();
+  test_srvrun_dgring_leaves_between_slices_at_low_rate();
   test_srvrun_dgring_overdue_yields_at_low_rate();
   test_srvrun_dgring_middle_removal_keeps_call_order();
   test_srvrun_dg_held_not_app_limited();

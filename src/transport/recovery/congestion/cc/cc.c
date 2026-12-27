@@ -171,7 +171,7 @@ static u64 bbr_pacing_ms(const cc* c, u64 mtu) {
 /* NewReno/CUBIC pacing: RFC 9002 7.7 interval, floored at 1ms once an RTT
  * sample exists -- integer ms truncates any interval under 1ms to 0, which
  * left srvrun_pump_sess's per-step drain loop unpaced once cwnd grew large
- * enough (interval = 5*mtu*srtt/(4*cwnd) < 1), bursting a whole log's worth
+ * enough (interval = 4*mtu*srtt/(5*cwnd) < 1), bursting a whole log's worth
  * of packets in one step and overflowing the network simulator's queue. */
 static u64 newreno_pacing_ms(const cc* c, u64 srtt_ms, u64 mtu) {
   u64 ms = pacing_interval(srtt_ms, c->cwnd, mtu);

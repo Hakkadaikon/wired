@@ -26,9 +26,10 @@
 #endif
 /** Built-in max_ack_delay, milliseconds (RFC 9000 18.2, 0x0b). 18.2: it
  * SHOULD include the receiver's timer-firing delay: srvloop's delayed-ACK
- * window (WIRED_SRVLOOP_MAX_ACK_DELAY_MS, 25) is only checked on srvrun's
- * poll tick (SRVRUN_PTO_MS, 25), so an ACK can leave up to 50ms after the
- * packet it answers. Pinned against both by server_tp_test.c. */
+ * window (WIRED_SRVLOOP_MAX_ACK_DELAY_MS, 25) ends srvrun's wait when it is
+ * over, but a loop that misses that wake looks again only one poll tick
+ * (SRVRUN_PTO_MS, 25) later, so allow for 50ms after the packet it
+ * answers. Pinned against both by server_tp_test.c. */
 #ifndef STP_DEFAULT_MAX_ACK_DELAY_MS
 #define STP_DEFAULT_MAX_ACK_DELAY_MS 50
 #endif

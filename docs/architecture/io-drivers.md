@@ -126,7 +126,7 @@ graph TB
     start(["srvrun_step"]) --> polling{"polling driver?<br/>(busy_poll or AF_XDP)"}
     polling -- "no (default driver)" --> wait["srvrun_wait_input:<br/>sleep until readable<br/>(see the next diagram)"]
     wait -- "readable, or<br/>nothing pending" --> recv1["recvmmsg:<br/>read a batch of datagrams"]
-    wait -- "25 ms timeout" --> timers
+    wait -- "25 ms, or the earliest<br/>connection deadline" --> timers
     polling -- "yes" --> recv2["srvrun_recv: read a batch<br/>without waiting (recvmmsg,<br/>or an AF_XDP ring burst)"]
     recv2 --> empty{"got anything?"}
     empty -- "no" --> pauseinsn["one pause instruction<br/>(CPU hint: back off briefly)"]
@@ -147,19 +147,19 @@ graph TB
 
 ### 3.1 デフォルトのドライバーの眠り方
 
-`srvrun_wait_input` が時間制限なしで眠るのは、保留中のものが何もないときだけである。それ以外はタイマーを動かすため最大 25 ms(`SRVRUN_PTO_MS`)だけ待つ。次の図は前の図の `srvrun_wait_input` の箱を展開したものである。
+`srvrun_wait_input` が時間制限なしで眠るのは、保留中のものが何もないときだけである。それ以外は、各コネクションの期限(損失検出タイマー、PTO、遅延 ACK、ペーサー)のうち最も早いものまで待つ。待ち時間は 1 ms 以上、25 ms(`SRVRUN_PTO_MS`)以下である。次の図は前の図の `srvrun_wait_input` の箱を展開したものである。
 
 ```mermaid
 flowchart TD
     start(["srvrun_wait_input<br/>(default driver)"]) --> forced{"bounded wait forced?<br/>(no signal handlers,<br/>or an on_step hook)"}
-    forced -- "yes" --> bounded["poll() the socket<br/>for up to 25 ms"]
+    forced -- "yes" --> bounded["poll() the socket for<br/>up to 25 ms, or until the earliest<br/>connection deadline"]
     forced -- "no" --> ring{"session datagrams<br/>still queued?"}
     ring -- "yes" --> bounded
     ring -- "no" --> waiting{"any connection<br/>waiting on a timer<br/>or unsent data?"}
     waiting -- "yes" --> bounded
     waiting -- "no" --> unbounded["blocking recvmmsg:<br/>sleep until a<br/>datagram arrives"]
     bounded -- "readable" --> recv["recvmmsg:<br/>read the batch"]
-    bounded -- "25 ms passed" --> skip["skip receive;<br/>timers run this step"]
+    bounded -- "timed out" --> skip["skip receive;<br/>timers run this step"]
 ```
 
 優先アドレスのソケット(RFC 9000 §9.6)があるときは、両方のソケットの受信がノンブロッキングになり、時間制限なしの眠りは使わない。

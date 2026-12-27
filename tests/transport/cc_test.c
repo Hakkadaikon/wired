@@ -408,12 +408,12 @@ static void test_cc_bbr_mode(void) {
   {
     cc n;
     cc_init(&n);
-    CHECK(cc_pacing_ms(&n, 100, 1200) == 12);
+    CHECK(cc_pacing_ms(&n, 100, 1200) == 8);
   }
 }
 
 /* A large cwnd (post-slow-start) with a real RTT sample makes
- * 5*mtu*srtt/(4*cwnd) truncate below 1ms -- srvrun_pump_sess's per-step
+ * 4*mtu*srtt/(5*cwnd) truncate below 1ms -- srvrun_pump_sess's per-step
  * drain loop then never re-checks pacing within the step, bursting an
  * entire log's worth of packets at once (observed: 17 packets in ~2.7ms
  * against a real quic-go client, overflowing the network simulator's queue
@@ -422,7 +422,7 @@ static void test_cc_bbr_mode(void) {
 static void test_cc_pacing_floors_at_1ms_once_rtt_known(void) {
   cc c;
   cc_init(&c);
-  c.cwnd = 71055; /* real value observed mid-transfer: 5*1200*40/(4*71055)
+  c.cwnd = 71055; /* real value observed mid-transfer: 4*1200*40/(5*71055)
                      truncates to 0 unfloored */
   CHECK(pacing_interval(40, c.cwnd, 1200) == 0);
   CHECK(cc_pacing_ms(&c, 40, 1200) == 1);

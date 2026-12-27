@@ -1,8 +1,9 @@
 #include "app/http3/server/srvrun/srvrun_impl.h"
 #include "transport/recovery/detect/lossdrive/lossdelay.h"
 
-/* The delays and totals loss recovery (srvrun_recover.c) reads; split off
- * for the Halstead file cap. */
+/* The delays and totals loss recovery (srvrun_recover.c) reads, and the time
+ * to the next timer the poll (srvrun_polling.c) sleeps until; split off for
+ * the Halstead file cap. */
 
 /* RFC 9002 6.1.2 / A.10: loss_delay = max(kTimeThreshold *
  * max(smoothed_rtt, latest_rtt), kGranularity), in us. An estimator that
@@ -29,4 +30,79 @@ u64 srvrun_peer_max_ack_delay_us(const srvrun_conn* c) {
 usz srvrun_bytes_in_flight(const srvrun_conn* c) {
   return c->acct_inflight + c->l.path[c->l.txp].sent.total_in_flight +
          srvrun_boot_inflight(c);
+}
+
+/* The earliest deadline found so far, among those after the last tick. */
+typedef struct {
+  u64 tick_ms;
+  u64 at_ms;
+} srvrun_wake;
+
+/* A deadline at or before the last tick is still there because that tick
+ * could not clear it (a blocked probe, a packet that would not seal), so
+ * waking for it again would spin. 0, "not armed", falls out the same way. */
+static int srvrun_wake_sooner(const srvrun_wake* w, u64 at_ms) {
+  return at_ms > w->tick_ms && at_ms < w->at_ms;
+}
+
+static void srvrun_wake_note(srvrun_wake* w, u64 at_ms) {
+  if (srvrun_wake_sooner(w, at_ms)) {
+    w->at_ms = at_ms;
+  }
+}
+
+/* Data held by cwnd or credit needs no wake: the ACK or credit frame that
+ * lets it go is one. The slots are walked only if the pacer's time would
+ * win. */
+static void srvrun_wake_stream(srvrun_wake* w, const srvrun_conn* c) {
+  u64 at = srvrun_pace_stream_at_ms(c);
+  if (srvrun_wake_sooner(w, at) && srvrun_stream_ready(c)) {
+    w->at_ms = at;
+  }
+}
+
+/* The time is compared first: srvrun_pto_armed walks the sent record. */
+static void srvrun_wake_pto(srvrun_wake* w, const srvrun_conn* c) {
+  u64 at = srvrun_pto_at_ms(c);
+  if (srvrun_wake_sooner(w, at) && srvrun_pto_armed(c)) {
+    w->at_ms = at;
+  }
+}
+
+static void srvrun_wake_up_conn(srvrun_wake* w, const srvrun_conn* c) {
+  if (!c->up) {
+    return;
+  }
+  srvrun_wake_note(w, srvrun_loss_at_ms(c));
+  srvrun_wake_pto(w, c);
+  srvrun_wake_note(w, srvrun_ack_at_ms(c));
+  srvrun_wake_stream(w, c);
+}
+
+/* A closing connection sends nothing on a tick (srvrun_closing_tick). The
+ * boot timer also runs before the slot is up (srvrun_hrr_pending). */
+static void srvrun_wake_conn(srvrun_wake* w, const srvrun_conn* c) {
+  if (c->closing) {
+    return;
+  }
+  srvrun_wake_note(w, srvrun_boot_pto_at_ms(c));
+  srvrun_wake_up_conn(w, c);
+}
+
+/* Stops once the wait is down to its 1 ms floor. */
+static void srvrun_wake_dgring(
+    srvrun_wake* w, wired_srvrun_env* env, const srvrun_state* st, u64 now_ms) {
+  for (usz i = 0; i < env->dgring_n && w->at_ms > now_ms + 1; i++) {
+    srvrun_wake_note(w, srvrun_dgring_at_ms(env, st, i));
+  }
+}
+
+u64 srvrun_poll_timeout_ms(
+    wired_srvrun_env* env, const srvrun_state* st, u64 now_ms) {
+  srvrun_wake w = {env->tick_ms, now_ms + SRVRUN_PTO_MS};
+  for (usz i = 0; i < WIRED_CONNTABLE_CAP; i++) {
+    srvrun_wake_conn(&w, &st->conns[i]);
+  }
+  srvrun_wake_dgring(&w, env, st, now_ms);
+  return w.at_ms > now_ms ? w.at_ms - now_ms : 1;
 }

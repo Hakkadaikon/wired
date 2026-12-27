@@ -1,9 +1,9 @@
 #include "test.h"
 
-/* RFC 9002 7.7: interval = 5/4 * packet_size * srtt / cwnd. */
+/* RFC 9002 7.7: interval = (srtt * packet_size / cwnd) / N, N = 5/4. */
 static void test_pacing_interval(void) {
-  /* 5*1200*8000 / (4*24000) = 48000000/96000 = 500 */
-  CHECK(pacing_interval(8000, 24000, 1200) == 500);
+  /* 4*1200*8000 / (5*24000) = 38400000/120000 = 320 */
+  CHECK(pacing_interval(8000, 24000, 1200) == 320);
 }
 
 /* cwnd 0 returns 0 (avoid divide-by-zero, send now). */

@@ -12,6 +12,29 @@ static i64  srvrun_recv_fresh(
     const srvrun_cfg* cfg, srvrun_state* st, mmsg_buf* bufs, usz nbufs);
 static void srvrun_rx_init(wired_srvrun_env* env, mmsg_buf* bufs);
 
+/* AF_XDP rx_burst step: pause once on an empty burst, same spin-step shape
+ * as wired_srvpoll_spin_step (srvrun_recv below). */
+static i64 srvrun_recv_xdp(const srvrun_cfg* cfg, mmsg_buf* bufs, usz nbufs) {
+  i64 n = wired_srvxdp_rx_burst(cfg->xdp, bufs, nbufs);
+  if (!n) {
+    wired_arch_pause();
+  }
+  return n;
+}
+
+/* The batch receive call itself: AF_XDP when cfg->xdp is set, MSG_DONTWAIT
+ * spin-step in busy_poll mode, the existing blocking recvmmsg otherwise
+ * (byte-identical default path). */
+i64 srvrun_recv(const srvrun_cfg* cfg, mmsg_buf* bufs, usz nbufs) {
+  if (cfg->xdp) {
+    return srvrun_recv_xdp(cfg, bufs, nbufs);
+  }
+  if (cfg->busy_poll) {
+    return wired_srvpoll_spin_step(cfg->fd, bufs, nbufs);
+  }
+  return wired_udp_recvmmsg(cfg->fd, bufs, nbufs);
+}
+
 /* RFC 9000 9.6.2 two-socket receive: with a preferred-address (or aux)
  * socket bound, the wait covers every fd, so neither may block the other --
  * drain each with a non-blocking batch, marking env->rx_fd so slot claims,
@@ -96,6 +119,27 @@ static void srvrun_step_clock(const srvrun_cfg* cfg) {
   cfg->env->step_now_on = 1;
 }
 
+static void srvrun_pump_open_slots(const srvrun_cfg* cfg, srvrun_state* st) {
+  srvrun_step_ctx ctx = {cfg, 0, st, srvrun_now_ms(cfg), 0};
+  for (usz i = 0; i < WIRED_CONNTABLE_CAP; i++) {
+    if (!st->conns[i].closing) {
+      srvrun_send_tick_slot(&ctx, (int)i);
+    }
+  }
+}
+
+/* Session-addressed datagrams queued by this step's callbacks (or left from
+ * an interrupted prior step) go out before the loop waits again. Once one
+ * has, the streams that yielded this tick to it are pumped: they have no
+ * deadline of their own to wake the loop (srvrun_poll_timeout_ms). */
+static void srvrun_drain_then_pump(const srvrun_cfg* cfg, srvrun_state* st) {
+  usz n = cfg->env->dgring_n;
+  srvrun_dgring_drain(cfg, st, srvrun_now_ms(cfg));
+  if (cfg->env->dgring_n < n) {
+    srvrun_pump_open_slots(cfg, st);
+  }
+}
+
 void srvrun_step(
     const srvrun_cfg* cfg, srvrun_state* st, mmsg_buf* bufs, usz nbufs) {
   int ready;
@@ -119,10 +163,9 @@ void srvrun_step(
    * the client idled out after 30s. The due checks are cheap integer
    * compares per slot; deadlines re-arm on any real send, so firing here
    * cannot double-probe a round. */
+  cfg->env->tick_ms = cfg->env->step_now_ms;
   srvrun_fire_ptos(cfg, st);
-  /* Session-addressed datagrams queued by this step's callbacks (or left
-   * from an interrupted prior step) go out before the loop waits again. */
-  srvrun_dgring_drain(cfg, st, srvrun_now_ms(cfg));
+  srvrun_drain_then_pump(cfg, st);
   cfg->env->step_now_on = 0;
 }
 

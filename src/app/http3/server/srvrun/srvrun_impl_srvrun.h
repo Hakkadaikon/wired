@@ -611,7 +611,15 @@ typedef struct {
    * until the first RTT sample (srtt_ms == 0: unpaced, like next_send_ms).
    */
   u64 pace_tokens;
+  /** Bytes sent beyond the bucket (a slice is admitted while any token is
+   * left, RFC 9002 7.7): stream data waits until pace_tokens is above it,
+   * so an overdraft is repaid instead of forgotten at the next wake. Kept
+   * apart from the tokens because a DATAGRAM does not wait for all of it. */
+  u64 pace_debt;
   u64 pace_refill_ms; /**< monotonic ms of the last token refill */
+  /** Since when the congestion window has kept stream data waiting with no
+   * slice sent (srvrun_note_stream_wait); 0 = it does not. */
+  u64 stream_wait_ms;
   /** RFC 9114 10.5 / RFC 9000 21.9: the window l.peer_reset_count and the
    * no-progress count share (srvrun_impl_load.h). */
   srvrun_load load;
@@ -798,6 +806,13 @@ typedef struct {
   u8 newtok_owed;
   /** Bidi MAX_STREAMS re-announces left (see grant_retry_ms). */
   u8 grant_retries;
+  /** 1 if the pacer's last charge was a DATAGRAM: the next one waits for
+   * tokens toward pace_debt too (srvrun_dg_need), so a backlog of them
+   * cannot starve the streams (RFC 9221 5.1). */
+  u8 pace_dg_last;
+  /** 1 once stream_wait_ms is too long ago (srvrun_note_stream_wait):
+   * DATAGRAMs wait until a slice has gone (srvrun_dg_cwnd_blocked). */
+  u8 stream_late;
   /** RFC 9000 9.5: the server connection ID the client's last opened 1-RTT
    * packet carried; a migration that keeps it may keep the peer's ID. */
   u8 rx_dcid[WIRED_MAX_CID_LEN];
@@ -890,6 +905,12 @@ _Static_assert(
  * ~BDP (39.6kB observed) instead of BDP+queue and costing ~18% goodput. */
 #define SRVRUN_PACE_BURST (10 * MAX_DATAGRAM)
 
+/* The most a pass may owe the pacer: one slice of every send slot, so a pass
+ * over many ready streams is repaid in full. A cap at all, because
+ * retransmits skip the pacer (RFC 9002 7.5) and still run up debt. */
+#define SRVRUN_PACE_DEBT_MAX \
+  ((u64)(SRVRUN_RESP_SLOTS + SRVRUN_WT_SEND_SLOTS) * SRVRUN_CHUNK)
+
 /* RFC 9000 19.8: the largest STREAM frame header a slice can carry -- type
  * byte + 8-byte stream id + 8-byte offset + 2-byte length (a slice never
  * reaches 16384 bytes, the 4-byte varint threshold). */
@@ -899,15 +920,12 @@ _Static_assert(
  * reaches this value (RFC 9000 12.3 packet numbers are monotonic from 0 in
  * this SDK, nowhere near 2^64-1 in any run's lifetime). */
 #define SRVRUN_PMTU_NO_PROBE ((u64) - 1)
-/* srvrun_wait_input's poll(2) timeout: how often srvrun_step wakes up to
- * check whether any in-flight resp[] has crossed its own RTT-derived PTO
- * deadline (srvrun_pto_deadline_ms) -- this is a poll cadence, NOT the PTO
- * duration itself (that used to be conflated: firing a probe on every
- * SRVRUN_PTO_MS tick regardless of actual RTT resent real, merely-slow
- * packets on any link faster than ~300ms RTT, stalling large transfers --
- * see interop http3 500KB case). Short enough that the deadline check below
- * still fires close to on time even on a fast link (RFC 9002 6.2's own PTO
- * floor is far below this). */
+/* The longest srvrun_wait_input's bounded poll(2) sleeps; a connection's
+ * earlier deadline shortens it (srvrun_poll_timeout_ms). This is a poll
+ * cadence, NOT the PTO duration itself (srvrun_pto_deadline_ms; that used to
+ * be conflated: firing a probe on every SRVRUN_PTO_MS tick regardless of
+ * actual RTT resent real, merely-slow packets on any link faster than ~300ms
+ * RTT, stalling large transfers -- see interop http3 500KB case). */
 #define SRVRUN_PTO_MS 25
 /* Receive buffer asked for on a server socket: one socket queues every
  * client's datagrams while the loop is busy or not scheduled. The kernel
@@ -987,6 +1005,11 @@ struct wired_srvrun_env {
   u64 step_now_ms;
   /* See step_now_ms. */
   u8 step_now_on;
+  /* The clock reading srvrun_step's last timer and datagram pass ran at: a
+   * deadline up to here had its chance (srvrun_poll_timeout_ms). The timer
+   * pass before the wait (srvrun_polling_ptos) leaves it alone: no ring drain
+   * follows that one, so a DATAGRAM due by then has not had its chance. */
+  u64 tick_ms;
   /* Test-only: how many times srvrun_send has fired since the last
    * srvrun_test_reset_send_count (see its doc below). */
   usz send_count;

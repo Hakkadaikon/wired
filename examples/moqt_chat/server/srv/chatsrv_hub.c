@@ -116,6 +116,10 @@ void chatsrv_callbacks(chatsrv* v, wired_srvrun_opt* run) {
   }
   run->wt_protocols = v->wt_protocols;
   run->incoming_cpu = -1;
+  /* Voice before video: the pacer's wake-ups let video fill a small
+   * congestion window (long RTT, loss), and behind it voice waited for
+   * hundreds of ms and then left in one burst. */
+  run->datagram_first = 1;
   chatsrv_hub_callbacks(v, run);
   chatsrv_lobby_setup(run, v->lobby_port);
   chatsrv_origin_setup(run, v->allowed_origins);

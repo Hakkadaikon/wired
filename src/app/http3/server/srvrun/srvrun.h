@@ -472,7 +472,9 @@ typedef struct {
    * registered the loop never blocks without a timeout: it keeps the
    * bounded SRVRUN_PTO_MS poll cadence, so the hook fires at least every
    * SRVRUN_PTO_MS (25 ms) whether or not any connection is live or any
-   * traffic flows. */
+   * traffic flows. There is no upper bound on the rate: traffic wakes the
+   * loop, and so does a connection's own timer or pacer, up to about 1000
+   * times a second -- pace by now_ms, never by counting calls. */
   wired_srvrun_on_step on_step;
   void*                on_step_ctx; /**< opaque ctx passed to on_step */
   /** draft-ietf-webtrans-http3-15 SS3.1 / RFC 6454: app-facing Origin
@@ -497,8 +499,14 @@ typedef struct {
   /** RFC 9221 5.1: DATAGRAM priority relative to streams. 0 (the default)
    * = each send pass sends stream data first and queued DATAGRAMs after it;
    * 1 = queued DATAGRAMs first. When the congestion window cannot hold
-   * both, the one sent second waits for a later pass (a ring DATAGRAM that
-   * does not fit is dropped, RFC 9221 5.4). */
+   * both, the one sent second waits, queued, for a later pass (RFC 9221
+   * 5.4). Neither starves the other: the oldest DATAGRAM that has waited
+   * max(2 * smoothed RTT, 25 ms), or stream data that has waited max(2 *
+   * smoothed RTT, 800 ms), goes next, as soon as the window has room for its
+   * packet and the pacer allows it. For a stream that is one packet, of the
+   * most urgent stream that can send. So with 1 and DATAGRAMs that fill the
+   * window, the streams get about one packet every 800 ms, and the DATAGRAMs
+   * stop for as long as its room takes to open. */
   int datagram_first;
   /** RFC 9000 17.4: 1 disables the latency spin bit on every connection
    * (an administrator's global switch; each packet then carries a random
