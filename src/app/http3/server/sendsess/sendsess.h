@@ -172,14 +172,6 @@ static inline usz wired_sendsess_inflight_bytes(const wired_sendsess* s) {
  * @return the bytes */
 usz wired_sendsess_inflight_slot(const wired_sendsess* s, int slot);
 
-/** Queue every slice in flight on a path for a resend, for a path that stops
- * being used. The keys are kept, so a late ACK still drops the resend. What
- * does not fit the requeue stays in flight: call again.
- * @param s the session
- * @param slot the path slot
- * @return slices queued */
-usz wired_sendsess_requeue_slot(wired_sendsess* s, int slot);
-
 /** Forget the packet numbers of a path whose slot the next path will use, so
  * that no ACK of the new path's numbers can drop the old path's slices. Its
  * slices in flight are queued for a resend; one that does not fit stays in
@@ -224,6 +216,19 @@ typedef struct {
    * cc_on_loss needs this, not the detection time. */
   u64 sent_ms;
 } wired_sendsess_lost_slice;
+
+/** Queue every slice in flight on a path for a resend, for a path that stops
+ * being used. The keys are kept, so a late ACK still drops the resend. What
+ * does not fit the requeue stays in flight: call again. A slice that is queued
+ * or in flight elsewhere already, by a probe (wired_sendsess_pto_probe), only
+ * leaves the log.
+ * @param s the session
+ * @param slot the path slot
+ * @param moved receives the slices that left the log (0 to skip reporting)
+ * @param cap slots at moved
+ * @return slices that left the log */
+usz wired_sendsess_requeue_slot(
+    wired_sendsess* s, int slot, wired_sendsess_lost_slice* moved, usz cap);
 
 /** Declare every in-flight packet lost by RFC 9002 6.1's two independent
  * criteria (packet threshold, 6.1.1, OR time threshold, 6.1.2 -- either one

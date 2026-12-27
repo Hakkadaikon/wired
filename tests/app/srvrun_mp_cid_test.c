@@ -272,6 +272,72 @@ static void test_srvrun_mp_retire(void) {
   mpcid_close(t);
 }
 
+/* The client's payload that retires both IDs of all four paths. */
+static usz mpcid_retire_all(u8 pl[32]) {
+  usz n = 0;
+  for (u8 i = 0; i < 8; i++) {
+    bytes_memcpy(pl + n, (const u8[]){0x7e, 0x79, i / 2, i % 2}, 4);
+    n += 4;
+  }
+  return n;
+}
+
+/* Every ID in e still routes to its path (on 1) or no longer does (0). */
+static int mpcid_routes(const mpcid* t, const conntable* e, int on) {
+  int ok = 1;
+  for (int k = 1; k < CONNTABLE_IDS; k++) {
+    conntable_hit h = mpcid_find(t, e->cid[k], e->cid_len[k]);
+    ok &= on ? h.slot == 0 && h.path == (k - 1) / 2 : h.slot == -1;
+  }
+  return ok;
+}
+
+/* All IDs retired in one datagram: each path gets two new ones, and only
+ * those route. */
+static void test_srvrun_mp_retire_all(void) {
+  mpcid*    t = mpcid_open(4, wired_span_of((const u8[]){0x3e, 1, 3}, 3), 0);
+  conntable e = *mpcid_ids(t);
+  u8        pl[32];
+  usz       n = mpcid_retire_all(pl);
+  CHECK(mpcid_routes(t, &e, 1));
+  mpcid_rx(t, pl, n);
+  CHECK(mpcid_closed(t) == ~0ULL);
+  CHECK(mpcid_routes(t, &e, 0));
+  e = *mpcid_ids(t);
+  CHECK(mpcid_routes(t, &e, 1));
+  for (int i = 0; i < 4; i++) {
+    CHECK(t->c->pth[i].mig.next == 4);
+  }
+  mpcid_close(t);
+}
+
+/* Without a free resend entry nothing is issued, however often the client
+ * asks; the retired IDs are replaced once there is room. */
+static void test_srvrun_mp_retire_room(void) {
+  mpcid* t = mpcid_open(4, wired_span_of((const u8[]){0x3e, 1, 3}, 3), 0);
+  srvrun_step_ctx ctx     = mpcid_ctx(t);
+  conntable       e       = *mpcid_ids(t);
+  static const u8 junk[2] = {1, 1};
+  u8              pl[32];
+  usz             n = mpcid_retire_all(pl);
+  while (srvrun_rst_room(t->c)) {
+    srvrun_rst_keep(t->c, junk, sizeof junk);
+  }
+  mpcid_rx(t, pl, n);
+  mpcid_rx(t, pl, n);
+  CHECK(mpcid_closed(t) == ~0ULL && mpcid_routes(t, &e, 1));
+  CHECK(t->c->pth[0].mig.next == 2 && t->c->pth[3].mig.next == 2);
+  srvrun_rst_forget(t->c, junk, sizeof junk);
+  srvrun_path_tick(&ctx, t->c);
+  CHECK(mpcid_routes(t, &e, 0));
+  for (int i = 0; i < 4; i++) {
+    CHECK(t->c->pth[i].mig.next == 4);
+  }
+  srvrun_path_tick(&ctx, t->c);
+  CHECK(t->c->pth[0].mig.next == 4);
+  mpcid_close(t);
+}
+
 /* A path without IDs cannot have one retired. */
 static void test_srvrun_mp_retire_none(void) {
   mpcid* t = mpcid_new();
@@ -653,6 +719,8 @@ void test_srvrun_mp_cid(void) {
   test_srvrun_mp_issue_pref();
   test_srvrun_mp_retire();
   test_srvrun_mp_retire_none();
+  test_srvrun_mp_retire_all();
+  test_srvrun_mp_retire_room();
   test_srvrun_mp_rpt_wait();
   test_srvrun_mp_ncid();
   test_srvrun_mp_ncid_shape();

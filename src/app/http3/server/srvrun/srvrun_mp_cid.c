@@ -40,7 +40,7 @@ static int srvrun_mp_issue_slot(const srvrun_conn* c) {
 
 static int srvrun_mp_issue_one(const srvrun_step_ctx* ctx, srvrun_conn* c) {
   int i = srvrun_mp_issue_slot(c);
-  return i && srvrun_own_issue(ctx, c, i, (int)c->pth[i].mig.next);
+  return i ? srvrun_own_issue(ctx, c, i, (int)c->pth[i].mig.next) : 0;
 }
 
 /* The frame can be kept until ACKed; the rest waits for a later step. */
@@ -49,7 +49,10 @@ static int srvrun_mp_issue_ok(srvrun_conn* c) {
 }
 
 void srvrun_mp_issue(const srvrun_step_ctx* ctx, srvrun_conn* c) {
-  while (srvrun_mp_issue_ok(c) && srvrun_mp_issue_one(ctx, c)) {
+  int r = 1;
+  while (r && srvrun_mp_issue_ok(c)) {
+    r = srvrun_mp_issue_one(ctx, c);
+    srvrun_own_reindex(ctx, r);
   }
 }
 

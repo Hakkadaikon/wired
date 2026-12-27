@@ -48,7 +48,8 @@ static void srvrun_metrics_fill(
   m->cwnd            = cc.cwnd;
   m->bytes_in_flight = srvrun_inflight_bytes_all(c);
   for (int i = 0; i < WIRED_PATH_SLOTS; i++) {
-    m->bytes_in_flight += c->l.path[i].sent.total_in_flight;
+    m->bytes_in_flight +=
+        c->l.path[i].sent.total_in_flight + c->pth[i].away_bytes;
   }
   m->wtsend_ok       = c->stat_wtsend_ok;
   m->wtsend_busy     = c->stat_wtsend_busy;

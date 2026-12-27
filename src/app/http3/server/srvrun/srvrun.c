@@ -29,21 +29,9 @@ int srvrun_conn_is_raw(const srvrun_conn* c) {
  * every non-production `srvrun_conn c = {0}` test fixture in this file)
  * falls back to SRVRUN_CHUNK rather than underflowing pmtu_mps's
  * unsigned subtraction. */
-static usz srvrun_path_mps(const srvrun_pth* h) {
+usz srvrun_path_mps(const srvrun_pth* h) {
   const pmtu* p = &h->pmtu;
   return p->validated ? pmtu_mps(p) - SRVRUN_STREAM_HDR_MAX : SRVRUN_CHUNK;
-}
-
-/* RFC 10069 5.6: a slice first sent on one path may be sent again on another,
- * so with several paths it has to fit every open one. */
-static usz srvrun_mp_chunk(const srvrun_conn* c) {
-  usz m = srvrun_path_mps(&c->pth[c->l.txp]);
-  for (int i = 0; i < c->mp.n; i++) {
-    if (c->mp.slot[i].st == MPATH_OPEN) {
-      m = u64_min(m, srvrun_path_mps(&c->pth[i]));
-    }
-  }
-  return m;
 }
 
 usz srvrun_mps(const srvrun_conn* c) {

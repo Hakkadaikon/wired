@@ -45,7 +45,8 @@ typedef struct {
   u64 claimed;
   /** Entries used in own_seq. */
   u8 own_n;
-  /** Bit i: own_seq[i] was retired this step; the owner replaces it. */
+  /** Bit i: own_seq[i] was retired; the owner replaces it and clears the
+   * bit. */
   u8 retire_hit;
 } srvloop_ids;
 

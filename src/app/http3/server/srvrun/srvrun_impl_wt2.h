@@ -184,17 +184,6 @@ typedef struct {
 /* Above every real key (urgency <= 7): a slot that cannot send. */
 #define SRVRUN_WT_KEY_IDLE 0xffffffffu
 
-/* One loss batch's extent: the newest lost send time (cc_on_loss's
- * recovery-period key, RFC 9002 7.3.1) and the oldest/newest lost packet
- * (RFC 9002 7.6.2's persistent congestion period). pn order is send order,
- * so lo_pn is the oldest_ms packet and hi_pn the newest_ms one. */
-typedef struct {
-  u64 newest_ms, oldest_ms, lo_pn, hi_pn;
-  usz big; /* RFC 8899 4.3 black hole evidence (srvrun_pmtu_big_lost) */
-} srvrun_loss_span;
-
-#define SRVRUN_LOSS_SPAN0 ((srvrun_loss_span){0, ~(u64)0, ~(u64)0, 0, 0})
-
 /* The congestion controller a fresh connection starts with (RFC 9002 7):
  * cfg->cc_algo == 0 (or a value naming no CC_ALGO_*) means the build's
  * default; a CC_ALGO_* runtime choice (--cc-algo) wins. Cubic by default,

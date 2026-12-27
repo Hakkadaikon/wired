@@ -14,6 +14,17 @@ int sendsess_oldest(const wired_sendsess* s, int slot, int but);
 /* Clear log entry i's inflight flag and take it out of the running
  * inflight_n / inflight_len totals (i must be in flight). */
 void sendsess_clear_inflight(wired_sendsess* s, usz i);
+/* Move log entry i's slice to the requeue under pn1 (sendsess_push). Returns
+ * 0 if that is full: the entry stays in flight and the next pass picks it up
+ * again. */
+int sendsess_requeue(wired_sendsess* s, usz i, u64 pn1);
+/* Report one lost slice to the caller's array (skipped without one). */
+void sendsess_report_lost(
+    const wired_sendsess*      s,
+    const wired_sent_slice*    e,
+    wired_sendsess_lost_slice* lost,
+    usz                        cap,
+    usz                        i);
 
 /* Count len stream bytes in flight on slot; _out takes them away again. */
 static inline void sendsess_bytes_in(wired_sendsess* s, int slot, usz len) {

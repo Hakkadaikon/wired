@@ -44,9 +44,15 @@ static int srvrun_mp_answers(const srvrun_conn* c, int i) {
 /* Where packets go that no rule sends elsewhere: back on the path of the
  * datagram being processed if that one is open and not skipped, else on the
  * best open one. A tick has no datagram (in_step 0). */
-void srvrun_mp_tx_default(srvrun_conn* c, int in_step) {
+static void srvrun_mp_tx_choose(srvrun_conn* c, int in_step) {
   int back = in_step && srvrun_mp_answers(c, c->l.rxp);
   c->l.txp = back ? c->l.rxp : (u8)srvrun_mp_open_slot(c);
+}
+
+void srvrun_mp_tx_default(srvrun_conn* c, int in_step) {
+  if (c->mp.n > 1) {
+    srvrun_mp_tx_choose(c, in_step);
+  }
 }
 
 static usz srvrun_inflight_bytes_slot(const srvrun_conn* c, int slot) {

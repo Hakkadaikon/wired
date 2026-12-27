@@ -24,11 +24,13 @@ u64 srvrun_peer_max_ack_delay_us(const srvrun_conn* c) {
   return (p1 ? p1 - 1 : 25) * 1000;
 }
 
-/* RFC 9002 2 / 7: bytes in flight -- the send sessions' STREAM slices, the
+/* RFC 9002 2 / 7: bytes in flight -- the send sessions' STREAM slices and
+ * those that left the path without an answer (srvrun_pth.away), the
  * rest of every in-flight 1-RTT packet the record counts, and, on slot 0
  * where the handshake runs, the boot flight until its keys are discarded. */
 usz srvrun_bytes_in_flight(const srvrun_conn* c, int slot) {
-  return c->pth[slot].acct_inflight + c->l.path[slot].sent.total_in_flight +
+  return c->pth[slot].acct_inflight + c->pth[slot].away_bytes +
+         c->l.path[slot].sent.total_in_flight +
          (slot ? 0 : srvrun_boot_inflight(c));
 }
 

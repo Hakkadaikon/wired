@@ -749,7 +749,7 @@ static void test_sendsess_mp_requeue(void) {
   ssmp_send(&s, 0, 5);
   ssmp_send(&s, 1, 5);
   ssmp_send(&s, 1, 6);
-  CHECK(wired_sendsess_requeue_slot(&s, 1) == 2);
+  CHECK(wired_sendsess_requeue_slot(&s, 1, 0, 0) == 2);
   CHECK(wired_sendsess_inflight_slot(&s, 1) == 0);
   CHECK(wired_sendsess_inflight(&s) == 1);
   wired_sendsess_ack_requeued(&s, 5, 5); /* slot 0's packet 5 */
@@ -765,13 +765,47 @@ static void test_sendsess_mp_requeue_full(void) {
   wired_sendsess_arm(&s, bytes, 20, 10);
   ssmp_send(&s, 1, 0);
   ssmp_send(&s, 1, 1);
-  s.requeue_n = SENDSESS_REQUEUE_CAP - 1;
-  CHECK(wired_sendsess_requeue_slot(&s, 1) == 1);
+  while (s.requeue_n < SENDSESS_REQUEUE_CAP - 1) {
+    CHECK(sendsess_push(&s, &(wired_sendq_slice){500, 1, 0}, 0) == 1);
+  }
+  CHECK(wired_sendsess_requeue_slot(&s, 1, 0, 0) == 1);
   CHECK(wired_sendsess_inflight_slot(&s, 1) == 10);
-  CHECK(wired_sendsess_requeue_slot(&s, 1) == 0);
+  CHECK(wired_sendsess_requeue_slot(&s, 1, 0, 0) == 0);
   s.requeue_n = 0;
-  CHECK(wired_sendsess_requeue_slot(&s, 1) == 1);
+  CHECK(wired_sendsess_requeue_slot(&s, 1, 0, 0) == 1);
   CHECK(wired_sendsess_inflight_slot(&s, 1) == 0);
+}
+
+/* A copy queued for a probe (RFC 9002 6.2.4) is the resend of its slice. */
+static void test_sendsess_mp_requeue_once(void) {
+  u8                        bytes[30];
+  wired_sendsess            s;
+  wired_sendsess_lost_slice moved[4];
+  wired_sendsess_arm(&s, bytes, 30, 10);
+  ssmp_send(&s, 1, 0);
+  ssmp_send(&s, 1, 1);
+  ssmp_send(&s, 1, 2);
+  CHECK(wired_sendsess_pto_probe(&s, 1) == 1);
+  ssmp_send(&s, 1, 3); /* one copy sent, one still queued */
+  CHECK(s.requeue_n == 1 && wired_sendsess_inflight(&s) == 4);
+  CHECK(wired_sendsess_requeue_slot(&s, 1, moved, 4) == 4);
+  CHECK(s.requeue_n == 3 && wired_sendsess_inflight(&s) == 0);
+  for (usz i = 0; i < 4; i++) {
+    CHECK(moved[i].pn == pnkey_of(1, i) && moved[i].length == 10);
+  }
+}
+
+/* The same with the copy in flight on the other path. */
+static void test_sendsess_mp_requeue_other(void) {
+  u8             bytes[10];
+  wired_sendsess s;
+  wired_sendsess_arm(&s, bytes, 10, 10);
+  ssmp_send(&s, 1, 0);
+  CHECK(wired_sendsess_pto_probe(&s, 1) == 1);
+  ssmp_send(&s, 0, 0);
+  CHECK(wired_sendsess_requeue_slot(&s, 1, 0, 0) == 1);
+  CHECK(s.requeue_n == 0 && wired_sendsess_inflight(&s) == 1);
+  CHECK(wired_sendsess_inflight_slot(&s, 0) == 10);
 }
 
 static int ssmp_bytes_are(const wired_sendsess* s, usz a, usz b) {
@@ -871,6 +905,8 @@ void test_sendsess(void) {
   test_sendsess_mp_forget_untake();
   test_sendsess_mp_requeue();
   test_sendsess_mp_requeue_full();
+  test_sendsess_mp_requeue_once();
+  test_sendsess_mp_requeue_other();
   test_sendsess_mp_inflight();
   test_sendsess_mp_probe();
 #endif

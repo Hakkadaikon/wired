@@ -24,10 +24,15 @@ int srvrun_open_slot(
 /* The peer retiring our IDs, and announcing new ones (srvrun_own_cid.c). */
 void srvrun_path_take_retires(const srvrun_step_ctx* ctx, srvrun_conn* c);
 void srvrun_note_cids(srvrun_conn* c);
+/* Replace the IDs the client retired, as far as resend entries are free; the
+ * rest waits for a later call. */
+void srvrun_own_replace_all(const srvrun_step_ctx* ctx, srvrun_conn* c);
 /* Give slot's path a fresh server ID as its which-th (0 or 1), and announce
- * it. 0 when the RNG failed: nothing changed. */
+ * it. 0 when the RNG failed: nothing changed. Else srvrun_own_reindex has to
+ * follow with the largest result of the batch. */
 int srvrun_own_issue(
     const srvrun_step_ctx* ctx, srvrun_conn* c, int slot, int which);
+void srvrun_own_reindex(const srvrun_step_ctx* ctx, int r);
 /* Issue what the paths the client may open lack (srvrun_mp_cid.c). */
 void srvrun_mp_issue(const srvrun_step_ctx* ctx, srvrun_conn* c);
 /* Tell the client the largest path ID it may use (RFC 10069 4.6). */

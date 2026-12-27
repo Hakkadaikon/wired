@@ -8186,9 +8186,8 @@ static void test_srvloop_ncid_latched(void) {
   f.l.ids[0].retire_hit = 1;
   f.l.ids[0].pool       = 0;
   srvloop_np_step(&f, 6, pl, n);
-  CHECK(
-      f.l.ncid_err == 0 && f.l.ids[0].claimed == 0 &&
-      f.l.ids[0].retire_hit == 0);
+  CHECK(f.l.ncid_err == 0 && f.l.ids[0].claimed == 0);
+  CHECK(f.l.ids[0].retire_hit == 1); /* until the owner replaced the ID */
   CHECK(f.l.ncid_malformed == 0);
 }
 

@@ -9,8 +9,6 @@ static void srvrun_sess_ack_note(
     srvrun_conn* c, wired_sendsess* sess, u64 lo, u64 hi);
 static void srvrun_cc_range(
     srvrun_conn* c, wired_sendsess* sess, u64 lo, u64 hi);
-static void srvrun_loss_span_add(
-    srvrun_loss_span* s, const wired_sendsess_lost_slice* l);
 static int srvrun_sess_ackable(int in_use, const wired_sendsess* sess);
 static int srvrun_sess_losable(const srvrun_wtsend* w);
 
@@ -73,12 +71,15 @@ static void srvrun_cc_range(
   wired_sendsess_ack(sess, lo, hi);
 }
 
-static void srvrun_loss_span_add(
-    srvrun_loss_span* s, const wired_sendsess_lost_slice* l) {
+void srvrun_loss_span_add(
+    const srvrun_pth*                p,
+    srvrun_loss_span*                s,
+    const wired_sendsess_lost_slice* l) {
   s->newest_ms = u64_max(s->newest_ms, l->sent_ms);
   s->oldest_ms = u64_min(s->oldest_ms, l->sent_ms);
   s->lo_pn     = u64_min(s->lo_pn, l->pn);
   s->hi_pn     = u64_max(s->hi_pn, l->pn);
+  s->big += (usz)srvrun_pmtu_big_lost(p, l);
 }
 
 /* Threshold pass over sess's log: requeue losses, log each lost packet. The
@@ -108,8 +109,7 @@ usz srvrun_reap_losses(
       WIRED_SENDSESS_LOG);
   srvrun_qlog_lost(cfg, c, now_ms, stream_id, lost, n);
   for (usz i = 0; i < n; i++) {
-    srvrun_loss_span_add(span, &lost[i]);
-    span->big += (usz)srvrun_pmtu_big_lost(p, &lost[i]);
+    srvrun_loss_span_add(p, span, &lost[i]);
   }
   return n;
 }

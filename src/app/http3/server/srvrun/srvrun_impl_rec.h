@@ -80,6 +80,10 @@ void srvrun_reconfirm_slot(const srvrun_step_ctx* ctx, int slot);
 /* Paths (srvrun_impl_mp.h). */
 void srvrun_pth_init(
     const srvrun_cfg* cfg, srvrun_pth* p, const sockaddr* peer, i64 fd);
+/* The stream bytes per packet of path h (srvrun_mps), and the smallest of all
+ * open paths (srvrun_mp_skip.c). */
+usz  srvrun_path_mps(const srvrun_pth* h);
+usz  srvrun_mp_chunk(const srvrun_conn* c);
 int  srvrun_mp_open_slot(const srvrun_conn* c);
 void srvrun_mp_tx_default(srvrun_conn* c, int in_step);
 void srvrun_mp_acct_split(srvrun_conn* c);
@@ -96,5 +100,17 @@ void srvrun_mp_note_ack(srvrun_conn* c, int slot);
 /* Queue what is in flight on the skipped paths for a resend on the current
  * one. What a full requeue leaves behind follows in a later pass. */
 void srvrun_mp_requeue_skipped(srvrun_conn* c);
+
+/* Take s's slices off path slot, for another path to send (srvrun_mp_away.c).
+ */
+void srvrun_mp_away(srvrun_conn* c, int slot, wired_sendsess* s);
+/* What the step's ACKs of path slot say about the slices that left it: when the
+ * rest is lost, it is added to span. Returns how many were. */
+usz srvrun_mp_away_reap(srvrun_conn* c, int slot, srvrun_loss_span* span);
+/* Add the lost slice l of path p to s. */
+void srvrun_loss_span_add(
+    const srvrun_pth*                p,
+    srvrun_loss_span*                s,
+    const wired_sendsess_lost_slice* l);
 
 #endif

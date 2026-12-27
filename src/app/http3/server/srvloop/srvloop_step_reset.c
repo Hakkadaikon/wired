@@ -13,7 +13,6 @@ static void srvloop_step_reset(wired_srvloop* l) {
     l->path[i].ack_n        = 0;
     l->path[i].ecn_ack_seen = 0;
     l->ids[i].claimed       = 0;
-    l->ids[i].retire_hit    = 0;
   }
   l->step_np_new        = 0;
   l->ncid_err           = 0;

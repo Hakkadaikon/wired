@@ -30,8 +30,11 @@ static void srvrun_own_note(
 }
 
 /* Packets to f, slot's which-th ID, are routed to c, those to the one it
- * replaces no longer. */
-static void srvrun_own_route(
+ * replaces no longer. Returns 2 if that takes a srvrun_own_reindex, else 1.
+ * shortcut: until then srvrun_issue_cid does not see f, so with connection IDs
+ * of one or two bytes a batch may hold the same one twice; rebuild after each
+ * for such lengths if they are ever used. */
+static int srvrun_own_route(
     const srvrun_step_ctx* ctx,
     srvrun_conn*           c,
     int                    slot,
@@ -40,9 +43,15 @@ static void srvrun_own_route(
   if (slot == 0) {
     bytes_memcpy(which ? c->l.spare_cid : c->scid, f->cid, f->cid_len);
   }
-  (void)conntable_set_path_cid(
+  return conntable_put_path_cid(
       ctx->st->table, WIRED_CONNTABLE_CAP, (int)(c - ctx->st->conns), slot,
       which, wired_span_of(f->cid, f->cid_len));
+}
+
+void srvrun_own_reindex(const srvrun_step_ctx* ctx, int r) {
+  if (r == 2) {
+    conntable_reindex(ctx->st->table, WIRED_CONNTABLE_CAP);
+  }
 }
 
 /* RFC 9000 19.15: the frame announcing f for slot's path; with multipath
@@ -60,31 +69,55 @@ int srvrun_own_issue(
     const srvrun_step_ctx* ctx, srvrun_conn* c, int slot, int which) {
   ncid_frame f = {srvrun_own_next(c, slot), 0, c->s.sdrv.iscid_len, {0}, {0}};
   u8         pl[SRVRUN_RST_PL];
+  int        r;
   if (!srvrun_issue_cid(ctx->cfg, ctx->st->table, f.cid, f.cid_len)) {
     return 0;
   }
   srvrun_own_note(c, slot, which, &f);
-  srvrun_own_route(ctx, c, slot, which, &f);
+  r = srvrun_own_route(ctx, c, slot, which, &f);
   srvboot_reset_token(ctx->cfg->id, f.cid, f.cid_len, f.token);
   srvrun_send_kept(
       ctx->cfg, c, pl,
       srvrun_own_encode(c, slot, &f, wired_mspan_of(pl, sizeof pl)),
       "NEW_CONNECTION_ID sent\n");
-  return 1;
+  return r;
 }
 
 /* RFC 9000 19.16, RFC 10069 4.7: naming an ID never issued is a
  * PROTOCOL_VIOLATION. */
-static void srvrun_take_retires_of(
-    const srvrun_step_ctx* ctx, srvrun_conn* c, int slot) {
-  const srvloop_ids* o = &c->l.ids[slot];
-  if (o->claimed > srvrun_own_next(c, slot)) {
+static void srvrun_check_claimed(srvrun_conn* c, int slot) {
+  if (c->l.ids[slot].claimed > srvrun_own_next(c, slot)) {
     srvrun_path_note_err(c, ERR_PROTOCOL_VIOLATION);
   }
-  for (u64 b = o->retire_hit; b; b &= b - 1) {
+}
+
+/* A retired ID of slot is still to be replaced, and the frame for the new one
+ * can be kept until ACKed (13.3). */
+static int srvrun_own_owed(srvrun_conn* c, int slot) {
+  return c->l.ids[slot].retire_hit && srvrun_rst_room(c);
+}
+
+/* Replace what is retired of slot's IDs. Returns 2 if the routing index has to
+ * be rebuilt. */
+static int srvrun_own_replace(
+    const srvrun_step_ctx* ctx, srvrun_conn* c, int slot) {
+  srvloop_ids* o = &c->l.ids[slot];
+  int          r = 0;
+  while (srvrun_own_owed(c, slot)) {
+    int which = (int)bits_ctz64(o->retire_hit);
+    o->retire_hit &= (u8)(o->retire_hit - 1);
     /* on an RNG failure the peer keeps the IDs it has */
-    (void)srvrun_own_issue(ctx, c, slot, bits_ctz64(b));
+    r = (int)u64_max((u64)r, (u64)srvrun_own_issue(ctx, c, slot, which));
   }
+  return r;
+}
+
+void srvrun_own_replace_all(const srvrun_step_ctx* ctx, srvrun_conn* c) {
+  int r = 0;
+  for (int i = 0; i < c->mp.n; i++) {
+    r = (int)u64_max((u64)r, (u64)srvrun_own_replace(ctx, c, i));
+  }
+  srvrun_own_reindex(ctx, r);
 }
 
 /* What this step's frames say about the server's IDs (a violation closes at
@@ -92,8 +125,9 @@ static void srvrun_take_retires_of(
  * ignored). */
 void srvrun_path_take_retires(const srvrun_step_ctx* ctx, srvrun_conn* c) {
   for (int i = 0; i < c->mp.n; i++) {
-    srvrun_take_retires_of(ctx, c, i);
+    srvrun_check_claimed(c, i);
   }
+  srvrun_own_replace_all(ctx, c);
 }
 
 /* How many IDs of slot's path are live. */

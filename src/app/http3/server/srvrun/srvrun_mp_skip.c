@@ -65,7 +65,7 @@ void srvrun_mp_note_ack(srvrun_conn* c, int slot) {
 static void srvrun_mp_requeue_resps(srvrun_conn* c, int slot) {
   for (usz i = 0; i < SRVRUN_RESP_SLOTS; i++) {
     if (c->resp[i].in_use) {
-      (void)wired_sendsess_requeue_slot(&c->resp[i].sess, slot);
+      srvrun_mp_away(c, slot, &c->resp[i].sess);
     }
   }
 }
@@ -73,7 +73,7 @@ static void srvrun_mp_requeue_resps(srvrun_conn* c, int slot) {
 static void srvrun_mp_requeue_wtsends(srvrun_conn* c, int slot) {
   for (usz i = 0; i < SRVRUN_WT_SEND_SLOTS; i++) {
     if (c->wtsend[i].in_use) {
-      (void)wired_sendsess_requeue_slot(&c->wtsend[i].sess, slot);
+      srvrun_mp_away(c, slot, &c->wtsend[i].sess);
     }
   }
 }
@@ -83,11 +83,31 @@ static int srvrun_mp_moves(const srvrun_conn* c, int slot) {
   return c->pth[slot].skipped && slot != c->l.txp;
 }
 
-void srvrun_mp_requeue_skipped(srvrun_conn* c) {
+static void srvrun_mp_requeue_all(srvrun_conn* c) {
   for (int i = 0; i < c->mp.n; i++) {
     if (srvrun_mp_moves(c, i)) {
       srvrun_mp_requeue_resps(c, i);
       srvrun_mp_requeue_wtsends(c, i);
     }
   }
+}
+
+/* Without a second path there is nowhere to go: the usual case, asked in
+ * every pump pass. */
+void srvrun_mp_requeue_skipped(srvrun_conn* c) {
+  if (c->mp.n > 1) {
+    srvrun_mp_requeue_all(c);
+  }
+}
+
+/* RFC 10069 5.6: a slice first sent on one path may be sent again on another,
+ * so with several paths it has to fit every open one. */
+usz srvrun_mp_chunk(const srvrun_conn* c) {
+  usz m = srvrun_path_mps(&c->pth[c->l.txp]);
+  for (int i = 0; i < c->mp.n; i++) {
+    if (c->mp.slot[i].st == MPATH_OPEN) {
+      m = u64_min(m, srvrun_path_mps(&c->pth[i]));
+    }
+  }
+  return m;
 }

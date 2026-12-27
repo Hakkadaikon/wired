@@ -55,7 +55,7 @@ static int conntable_set_ok(const conntable* t, usz cap, int i, usz n) {
   return conntable_slot_ok(cap, i) && t[i].live && n <= WIRED_MAX_CID_LEN;
 }
 
-int conntable_set_path_cid(
+int conntable_put_path_cid(
     conntable* t, usz cap, int i, int path, int which, wired_span cid) {
   int k = 1 + 2 * path + which;
   u8  had;
@@ -65,9 +65,17 @@ int conntable_set_path_cid(
   had = t[i].cid_len[k];
   conntable_put(&t[i], k, cid);
   if (had) {
-    conntable_reindex(t, cap);
-  } else {
-    conntable_index_add(t, cap, (usz)i, k);
+    return 2;
   }
+  conntable_index_add(t, cap, (usz)i, k);
   return 1;
+}
+
+int conntable_set_path_cid(
+    conntable* t, usz cap, int i, int path, int which, wired_span cid) {
+  int r = conntable_put_path_cid(t, cap, i, path, which, cid);
+  if (r == 2) {
+    conntable_reindex(t, cap);
+  }
+  return r != 0;
 }

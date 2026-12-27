@@ -8,6 +8,17 @@
 #include "app/http3/server/srvrun/srvrun_impl_protos1.h"
 #include "transport/recovery/detect/recovery/rtt.h"
 
+/* One loss batch's extent: the newest lost send time (cc_on_loss's
+ * recovery-period key, RFC 9002 7.3.1) and the oldest/newest lost packet
+ * (RFC 9002 7.6.2's persistent congestion period). pn order is send order,
+ * so lo_pn is the oldest_ms packet and hi_pn the newest_ms one. */
+typedef struct {
+  u64 newest_ms, oldest_ms, lo_pn, hi_pn;
+  usz big; /* RFC 8899 4.3 black hole evidence (srvrun_pmtu_big_lost) */
+} srvrun_loss_span;
+
+#define SRVRUN_LOSS_SPAN0 ((srvrun_loss_span){0, ~(u64)0, ~(u64)0, 0, 0})
+
 /** One path of a connection (RFC 10069 5): congestion control, RTT, loss
  * timer, pacer, path MTU and address. Its packet numbers are in the
  * srvloop_path with the same index. All zero is not a valid start
@@ -83,6 +94,14 @@ typedef struct {
    * (srvrun_mp_note_pto): no data is sent on it, only the PINGs of its probe
    * timer. The first ACK for one of its packets ends it. */
   u8 skipped;
+  /** RFC 9002 7: slices that left the path for another one while it was
+   * skipped. They stay in flight here until an ACK of the path names them or
+   * shows them lost (srvrun_mp_away_reap): how many there are, */
+  usz away_n;
+  /** their STREAM bytes, */
+  usz away_bytes;
+  /** and their packets; without meaning while away_n is 0. */
+  srvrun_loss_span away;
   /** RFC 8899 DPLPMTUD: the search state, giving pmtu_mps the Maximum
    * Packet Size to fill instead of a fixed guess. */
   pmtu pmtu;

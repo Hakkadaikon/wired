@@ -95,6 +95,7 @@ void srvrun_path_tick(const srvrun_step_ctx* ctx, srvrun_conn* c) {
     srvrun_path_tick_one(ctx, c);
   }
   srvrun_mp_tx_default(c, 0);
+  srvrun_own_replace_all(ctx, c);
 }
 
 /* Keep the first connection ID error of the step (srvrun_close_on_cid). */

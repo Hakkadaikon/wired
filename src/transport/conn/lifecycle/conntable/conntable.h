@@ -91,4 +91,14 @@ void conntable_remove(conntable* t, usz cap, int i);
 int conntable_set_path_cid(
     conntable* t, usz cap, int i, int path, int which, wired_span cid);
 
+/** conntable_set_path_cid for several in a row: the rebuild is left to the
+ * caller (conntable_reindex), and until then a replaced CID's successor does
+ * not route.
+ * @return 0 as above, 1 when done, 2 when the index has to be rebuilt. */
+int conntable_put_path_cid(
+    conntable* t, usz cap, int i, int path, int which, wired_span cid);
+
+/** Rebuild the CID hash index from every live slot's CIDs. */
+void conntable_reindex(conntable* t, usz cap);
+
 #endif

@@ -161,7 +161,8 @@ static void test_srvrun_mp_rec_skip(void) {
   tx1 = c->l.path[1].tx_pn;
   mprec_pto(t, 1);
   CHECK(c->l.path[1].pto_count == 2 && c->pth[1].skipped == 1);
-  CHECK(mprec_on(t->s, 1) == 0 && mprec_on(t->s, 0) == 6);
+  /* each slice once, although two of them were in flight twice */
+  CHECK(mprec_on(t->s, 1) == 0 && mprec_on(t->s, 0) == 4);
   CHECK(c->l.path[1].tx_pn == tx1 + 1); /* the PING */
   CHECK(c->l.path[0].pto_count == 0);
   CHECK(c->rst[0].pln != 0 && pnkey_slot(c->rst[0].pn) == 0);
@@ -327,6 +328,253 @@ static void test_srvrun_mp_rec_skip_confirm(void) {
   mprec_done(t);
 }
 
+/* n slices fill path 1's window, which then stays silent for two PTOs: they
+ * leave on path 0. Returns what path 1 had in flight before. */
+static usz mprec_silent(mprec* t, usz n) {
+  srvrun_conn* c = t->c;
+  usz          held;
+  c->pth[1].cc.cwnd = n * srvrun_pkt_max(c);
+  mprec_pump(t, 1, 1000);
+  held = srvrun_bytes_in_flight(c, 1);
+  mprec_pto(t, 1);
+  mprec_pto(t, 1);
+  CHECK(c->pth[1].skipped == 1 && mprec_on(t->s, 1) == 0);
+  return held;
+}
+
+/* RFC 9002 7: what moved to another path stays in flight on the one it was
+ * sent on until that path's ACK shows it was lost (7.3.1). */
+static void test_srvrun_mp_rec_away_lost(void) {
+  mprec*       t    = mprec_new(8);
+  usz          held = mprec_silent(t, 8);
+  srvrun_conn* c    = t->c;
+  u64          cwnd = c->pth[1].cc.cwnd, cwnd0 = c->pth[0].cc.cwnd;
+  u64          ping = c->l.path[1].tx_pn - 1;
+  wired_qlogevent_metrics_in m;
+  CHECK(srvrun_bytes_in_flight(c, 1) >= held);
+  srvrun_metrics_fill(c, &m);
+  CHECK(
+      m.bytes_in_flight ==
+      srvrun_bytes_in_flight(c, 0) + srvrun_bytes_in_flight(c, 1));
+  mprec_ack(t, 1, ping, ping, t->ctx.now_ms + 30);
+  CHECK(c->pth[1].skipped == 0 && c->pth[1].cc.cwnd < cwnd);
+  CHECK(srvrun_bytes_in_flight(c, 1) == 0);
+  CHECK(c->pth[0].cc.cwnd == cwnd0);
+  mprec_done(t);
+}
+
+/* An RTT of 10 ms on path 1. */
+static void mprec_rtt(srvrun_conn* c) {
+  srvrun_pth* p       = &c->pth[1];
+  p->rtt.smoothed_rtt = 10000;
+  p->rtt.rttvar       = 5000;
+  p->rtt.have_sample  = 1;
+  p->latest_rtt_ms    = 10;
+  p->rtt_from_pn      = pnkey_of(1, 0);
+}
+
+/* RFC 9002 7.6: the same for persistent congestion, but not (0) if the path
+ * did carry some of the packets in time. */
+static void mprec_away_persistent(int persistent) {
+  mprec*       t = mprec_new(8);
+  srvrun_conn* c = t->c;
+  u64          ping;
+  mprec_rtt(c);
+  for (u64 i = 1; i <= 8; i++) {
+    c->pth[1].cc.cwnd = i * srvrun_pkt_max(c);
+    mprec_pump(t, 1, 1000 + 100 * i);
+  }
+  CHECK(mprec_on(t->s, 1) == 8);
+  c->pth[1].cc.cwnd = 1u << 20;
+  mprec_pto(t, 1);
+  mprec_pto(t, 1);
+  ping = c->l.path[1].tx_pn - 1;
+  if (!persistent) {
+    mprec_ack(t, 1, 0, 0, t->ctx.now_ms + 5);
+    mprec_rtt(c); /* not the time packet 0 was on its way */
+  }
+  mprec_ack(t, 1, ping, ping, t->ctx.now_ms + 10);
+  CHECK((c->pth[1].cc.cwnd <= CC_MIN_WINDOW + SRVRUN_CHUNK) == persistent);
+  mprec_done(t);
+}
+
+static void test_srvrun_mp_rec_away_persistent(void) {
+  mprec_away_persistent(1);
+  mprec_away_persistent(0);
+}
+
+/* The path was only slow: what its late ACKs name was not lost. */
+static void test_srvrun_mp_rec_away_acked(void) {
+  mprec*       t    = mprec_new(8);
+  usz          held = mprec_silent(t, 8);
+  srvrun_conn* c    = t->c;
+  u64          cwnd = c->pth[1].cc.cwnd;
+  u64          ms   = t->ctx.now_ms;
+  mprec_ack(t, 1, 0, 3, ms + 30);
+  CHECK(c->pth[1].skipped == 0 && c->pth[1].cc.cwnd >= cwnd);
+  CHECK(srvrun_bytes_in_flight(c, 1) >= held / 2);
+  CHECK(srvrun_bytes_in_flight(c, 1) < held);
+  held = c->pth[1].away_bytes;
+  mprec_ack(t, 1, 6, 6, ms + 35); /* later ones are still on their way */
+  CHECK(c->pth[1].away_bytes == held && c->pth[1].cc.cwnd >= cwnd);
+  mprec_ack(t, 1, 4, c->l.path[1].tx_pn - 1, ms + 40);
+  CHECK(c->pth[1].cc.cwnd >= cwnd);
+  CHECK(srvrun_bytes_in_flight(c, 1) == 0);
+  mprec_done(t);
+}
+
+/* The next ACK of path p, slot 1, names all numbers sent on it: one range
+ * between each two of the skipped ones, largest first. */
+static void mprec_ranges(srvloop_path* p) {
+  u64 hi = p->tx_pn - 1;
+  for (usz i = WIRED_SRVLOOP_PN_SKIPS; i-- > 0;) {
+    if (p->pn_skipped1[i]) {
+      p->ack_lo[p->ack_n]   = pnkey_of(1, p->pn_skipped1[i]);
+      p->ack_hi[p->ack_n++] = pnkey_of(1, hi);
+      hi                    = p->pn_skipped1[i] - 2;
+    }
+  }
+  p->ack_lo[p->ack_n]   = pnkey_of(1, 0);
+  p->ack_hi[p->ack_n++] = pnkey_of(1, hi);
+  p->largest            = p->tx_pn - 1;
+}
+
+/* Packet numbers never sent (RFC 9000 21.4) are no holes. */
+static void test_srvrun_mp_rec_away_gap(void) {
+  mprec*        t = mprec_new(8);
+  srvloop_path* p = &t->c->l.path[1];
+  u64           cwnd, a, b;
+  p->pn_skip_at = 2;
+  srvloop_test_pin_pn_skip_rng(1, 1, 0); /* the next one two later */
+  (void)mprec_silent(t, 8);
+  srvloop_test_pin_pn_skip_rng(0, 0, 0);
+  cwnd = t->c->pth[1].cc.cwnd;
+  a    = p->pn_skipped1[0] - 1;
+  b    = p->pn_skipped1[1] - 1;
+  CHECK(a > 0 && b > a + 1 && b < 8);
+  mprec_ranges(p);
+  CHECK(p->ack_n >= 3 && p->ack_n <= WIRED_SRVLOOP_PN_SKIPS);
+  t->ctx.now_ms += 30;
+  srvrun_feed_acks(&t->ctx, &t->cfg, t->c);
+  p->ack_n = 0;
+  CHECK(t->c->pth[1].cc.cwnd >= cwnd);
+  CHECK(srvrun_bytes_in_flight(t->c, 1) == 0);
+  mprec_done(t);
+}
+
+/* A hole in what the late ACKs name is a loss. The period does not reach back
+ * to the acknowledged packets (RFC 9002 7.6.2). */
+static void test_srvrun_mp_rec_away_part(void) {
+  mprec* t = mprec_new(8);
+  u64    cwnd, last;
+  (void)mprec_silent(t, 8);
+  last = t->c->l.path[1].tx_pn - 1;
+  mprec_ack(t, 1, 0, 3, t->ctx.now_ms + 30);
+  cwnd = t->c->pth[1].cc.cwnd;
+  mprec_ack(t, 1, last, last, t->ctx.now_ms + 1);
+  CHECK(t->c->pth[1].cc.cwnd < cwnd && t->c->pth[1].cc.cwnd >= cwnd / 2);
+  CHECK(srvrun_bytes_in_flight(t->c, 1) < SRVRUN_CHUNK); /* control only */
+  mprec_done(t);
+}
+
+static u64 mprec_at(const mprec* t, int slot) {
+  return srvrun_pto_armed(t->c, slot) ? srvrun_pto_at_ms(t->c, slot) : ~0ULL;
+}
+
+/* The next deadline of either path's probe timer. */
+static u64 mprec_next(const mprec* t) {
+  return u64_min(mprec_at(t, 0), mprec_at(t, 1));
+}
+
+static u64 mprec_sent(const mprec* t) {
+  return t->c->l.path[0].tx_pn + t->c->l.path[1].tx_pn;
+}
+
+/* What slot has in flight beyond its window; a timeout's probes and PINGs may
+ * be (RFC 9002 7.5). */
+static int mprec_over(const mprec* t, int slot) {
+  usz room = 2 * SRVRUN_PTO_MAX * srvrun_pkt_max(t->c);
+  return srvrun_bytes_in_flight(t->c, slot) > t->c->pth[slot].cc.cwnd + room;
+}
+
+/* The client is gone: neither path answers. Whatever path the data moves to,
+ * each window is filled once, and each timeout adds at most two packets. */
+static void test_srvrun_mp_rec_both_silent(void) {
+  mprec*           t = mprec_new(100);
+  srvrun_conn*     c = t->c;
+  static conntable table[WIRED_CONNTABLE_CAP];
+  u64              sent = 0, ms = 1000;
+  usz              ptos = 0;
+  t->st.table           = table;
+  c->pth[0].cc.cwnd = c->pth[1].cc.cwnd = 8 * srvrun_pkt_max(c);
+  mprec_pump(t, 0, ms);
+  CHECK(mprec_on(t->s, 0) == 8);
+  while (c->up && ptos < 100) {
+    ms = u64_max(ms + 1, mprec_next(t));
+    mprec_tick(t, ms);
+    if (c->up) {
+      ptos++;
+      sent = mprec_sent(t);
+      CHECK(!mprec_over(t, 0) && !mprec_over(t, 1));
+    }
+  }
+  CHECK(c->up == 0 && c->pth[0].skipped && c->pth[1].skipped);
+  CHECK(ptos >= SRVRUN_PTO_MAX && ptos <= 2 * SRVRUN_PTO_MAX);
+  CHECK(sent <= 2 * 8 + 2 * (u64)ptos);
+  mprec_done(t);
+}
+
+/* A path that carries PINGs but no large packet: the loss of what was moved
+ * away lowers its packet size (RFC 8899 4.3), so that it can be used again. */
+static void test_srvrun_mp_rec_away_big(void) {
+  mprec*       t = mprec_new(8);
+  srvrun_conn* c = t->c;
+  u64          ping;
+  c->pth[0].pmtu.validated = c->pth[1].pmtu.validated = PMTU_MAX;
+  srvrun_pmtu_rechunk(c, 1);
+  CHECK(t->s->q.chunk > SRVRUN_PMTU_BASE_SLICE);
+  (void)mprec_silent(t, 6);
+  ping = c->l.path[1].tx_pn - 1;
+  mprec_ack(t, 1, ping, ping, t->ctx.now_ms + 30);
+  CHECK(c->pth[1].skipped == 0);
+  CHECK(c->pth[1].pmtu.validated == PMTU_BASE);
+  CHECK(c->pth[0].pmtu.validated == PMTU_MAX);
+  CHECK(t->s->q.chunk <= SRVRUN_PMTU_BASE_SLICE);
+  mprec_done(t);
+}
+
+/* A session ticket is in a CRYPTO frame of the confirmation: with its path
+ * silent it leaves on the other one. */
+static void test_srvrun_mp_rec_skip_ticket(void) {
+  static const u8 confirm[] = {0x06, 0, 4, 't', 'i', 'c', 'k', 0x1e};
+  mprec*          t         = mprec_new(1);
+  srvrun_conn*    c         = t->c;
+  u8              pkt[PMTU_MAX], copy[1500];
+  wired_span      pl;
+  usz             n;
+  int             found = 0;
+  c->resp[0].in_use     = 0;
+  srvmp_ctrl(c, 1, 1, 1000);
+  bytes_memcpy(c->l.confirm_frames, confirm, sizeof confirm);
+  c->l.confirm_frames_len    = sizeof confirm;
+  c->l.ackst.hs_done_pn1     = pnkey_of(1, 0) + 1;
+  c->l.hs_done_sent          = 1;
+  c->l.ackst.reconfirm_at_ms = 0;
+  mprec_pto(t, 1);
+  while (rfcpin_recv(t->fd[0], pkt)) {
+    found = 100; /* one PTO moves nothing */
+  }
+  mprec_pto(t, 1);
+  mprec_tick(t, t->ctx.now_ms + 5000);
+  while ((n = rfcpin_recv(t->fd[0], pkt)) != 0) {
+    pl = srvmp_client_open(&c->s, 0, wired_span_of(pkt, n), copy);
+    found +=
+        pl.n >= sizeof confirm && ct_diffn(pl.p, confirm, sizeof confirm) == 0;
+  }
+  CHECK(found == 1);
+  mprec_done(t);
+}
+
 /* RFC 10069 5.6, 5.8: a slice cut for a path of 1452 bytes is cut again for one
  * of 1200, and a lost probe on one path says nothing about the other. */
 static void test_srvrun_mp_rec_pmtu(void) {
@@ -437,6 +685,14 @@ void test_srvrun_mp_rec(void) {
   test_srvrun_mp_rec_skip_late_ack();
   test_srvrun_mp_rec_skip_all();
   test_srvrun_mp_rec_skip_confirm();
+  test_srvrun_mp_rec_skip_ticket();
+  test_srvrun_mp_rec_away_lost();
+  test_srvrun_mp_rec_away_persistent();
+  test_srvrun_mp_rec_away_acked();
+  test_srvrun_mp_rec_away_gap();
+  test_srvrun_mp_rec_away_part();
+  test_srvrun_mp_rec_away_big();
+  test_srvrun_mp_rec_both_silent();
   test_srvrun_mp_rec_pmtu();
   test_srvrun_mp_rec_persistent();
   test_srvrun_mp_rec_delay();

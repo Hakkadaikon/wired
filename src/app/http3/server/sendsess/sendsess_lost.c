@@ -8,15 +8,6 @@ static int sendsess_lost(
     u64                     largest_acked,
     u64                     now_ms,
     u64                     loss_delay_us);
-static int  sendsess_requeue(wired_sendsess* s, usz i, u64 pn1);
-static int  sendsess_forget_queued(wired_sendsess* s, usz i, int slot);
-static int  sendsess_forget_logged(wired_sendsess* s, usz i, int slot);
-static void sendsess_report_lost(
-    const wired_sendsess*      s,
-    const wired_sent_slice*    e,
-    wired_sendsess_lost_slice* lost,
-    usz                        cap,
-    usz                        i);
 static void sendsess_copy(wired_sendsess* s, int i);
 
 /* RFC 9002 6.1.2 / A.10: 1 if in-flight entry e was sent at or before
@@ -60,10 +51,7 @@ static int sendsess_lost(
          sendsess_lost_by_time(e, now_ms, loss_delay_us);
 }
 
-/* Move log entry i's slice to the requeue under pn1 (sendsess_push). Returns
- * 0 if that is full: the entry stays in flight and the next pass picks it up
- * again. */
-static int sendsess_requeue(wired_sendsess* s, usz i, u64 pn1) {
+int sendsess_requeue(wired_sendsess* s, usz i, u64 pn1) {
   if (!sendsess_push(s, &s->log[i].sl, pn1)) {
     return 0;
   }
@@ -71,8 +59,7 @@ static int sendsess_requeue(wired_sendsess* s, usz i, u64 pn1) {
   return 1;
 }
 
-/* Report one lost slice to the caller's array (skipped without one). */
-static void sendsess_report_lost(
+void sendsess_report_lost(
     const wired_sendsess*      s,
     const wired_sent_slice*    e,
     wired_sendsess_lost_slice* lost,
@@ -100,52 +87,6 @@ usz wired_sendsess_detect_lost(
       (void)sendsess_requeue(s, i, s->log[i].pn + 1);
       n++;
     }
-  }
-  return n;
-}
-
-usz wired_sendsess_requeue_slot(wired_sendsess* s, int slot) {
-  usz n = 0;
-  for (usz i = 0; i < s->log_hi; i++) {
-    if (sendsess_live_on(&s->log[i], slot)) {
-      n += (usz)sendsess_requeue(s, i, s->log[i].pn + 1);
-    }
-  }
-  return n;
-}
-
-/* Requeue entry i no longer names its lost packet if that was on slot (an
- * unknown one, 0, reads as PNKEY_LOST: on no slot). */
-static int sendsess_forget_queued(wired_sendsess* s, usz i, int slot) {
-  if (!pnkey_on(s->requeue_pn[i] - 1, slot)) {
-    return 0;
-  }
-  s->requeue_pn[i] = 0;
-  return 1;
-}
-
-/* Log entry i, if in flight on slot, waits for a resend without a packet
- * number: in the requeue, or in its place if that is full. */
-static int sendsess_forget_logged(wired_sendsess* s, usz i, int slot) {
-  wired_sent_slice* e = &s->log[i];
-  if (!sendsess_live_on(e, slot)) {
-    return 0;
-  }
-  if (!sendsess_requeue(s, i, 0)) {
-    sendsess_bytes_out(s, slot, e->sl.len);
-    e->pn = PNKEY_LOST;
-    s->lost_n++;
-  }
-  return 1;
-}
-
-usz wired_sendsess_forget(wired_sendsess* s, int slot) {
-  usz n = 0;
-  for (usz i = 0; i < s->requeue_n; i++) {
-    n += (usz)sendsess_forget_queued(s, i, slot);
-  }
-  for (usz i = 0; i < s->log_hi; i++) {
-    n += (usz)sendsess_forget_logged(s, i, slot);
   }
   return n;
 }

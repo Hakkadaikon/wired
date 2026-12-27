@@ -93,6 +93,7 @@ void srvrun_loss_pass(
     u64               largest_before) {
   srvrun_loss_span span = SRVRUN_LOSS_SPAN0;
   usz              lost = srvrun_reap_losses_all(cfg, c, slot, now_ms, &span);
+  lost += srvrun_mp_away_reap(c, slot, &span);
   srvrun_pmtu_feed_losses(c, slot, span.big);
   srvrun_rec_detect(c, slot, now_ms);
   /* RFC 9002 7.3.1/7.3.2: cwnd shrinks once per recovery period, gated on

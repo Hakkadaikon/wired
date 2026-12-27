@@ -370,6 +370,27 @@ static void test_conntable_mp_batch(void) {
   CHECK(conntable_set_path_cid(t, 4, 1, 0, 0, conntable_t_id(c, 9, 9)) == 1);
   CHECK(conntable_t_used(t, 4) == CONNTABLE_IDS);
 }
+
+/* Replacing several IDs takes one rebuild after the last: until then none of
+ * the old ones routes, and the others still do. */
+static void test_conntable_mp_replace(void) {
+  conntable t[4];
+  u8        c[8];
+  conntable_init(t, 4);
+  conntable_t_all_ids(t, 4, 0);
+  for (int k = 1; k < 4; k++) {
+    CHECK(
+        conntable_put_path_cid(
+            t, 4, 0, (k - 1) / 2, (k - 1) % 2, conntable_t_id(c, 9, k)) == 2);
+    CHECK(conntable_t_find(t, 4, conntable_t_id(c, 0, k)).slot == -1);
+  }
+  CHECK(conntable_t_find(t, 4, conntable_t_id(c, 0, 4)).slot == 0);
+  conntable_reindex(t, 4);
+  for (int k = 1; k < 4; k++) {
+    CHECK(conntable_t_find(t, 4, conntable_t_id(c, 9, k)).slot == 0);
+    CHECK(conntable_t_find(t, 4, conntable_t_id(c, 0, k)).slot == -1);
+  }
+}
 #endif
 
 static void conntable_t_edges(void) {
@@ -377,6 +398,7 @@ static void conntable_t_edges(void) {
   test_conntable_mp_find();
   test_conntable_mp_full();
   test_conntable_mp_batch();
+  test_conntable_mp_replace();
 #endif
   conntable_t_bounds();
   conntable_t_collide();
