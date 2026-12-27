@@ -4,6 +4,7 @@
 /* Internal to srvrun: RFC 9002 loss recovery over the sent-packet record
  * (srvrun_recover.c) and the RTT / ACK tick pieces around it. */
 
+#include "app/http3/server/srvrun/srvrun_impl_open.h"
 #include "app/http3/server/srvrun/srvrun_impl_protos4.h"
 #include "app/http3/server/srvrun/srvrun_impl_tables.h"
 

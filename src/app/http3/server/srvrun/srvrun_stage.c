@@ -6,10 +6,10 @@ static void srvrun_stage_batch(
     i64 fd, const wired_srvrun_env* e, wired_span all);
 static void srvrun_stage_tx_multi(const srvrun_cfg* cfg);
 static int  srvrun_stage_room(const wired_srvrun_env* e, usz n);
-static int  srvrun_stage_same_peer(
-    const wired_srvrun_env* e, const sockaddr* sa);
+static int  srvrun_stage_same_path(
+    const wired_srvrun_env* e, const srvrun_pth* p);
 static int srvrun_stage_extends(
-    const wired_srvrun_env* e, const sockaddr* sa, usz n, int unmarked);
+    const wired_srvrun_env* e, const srvrun_pth* p, usz n, int unmarked);
 static int srvrun_stage_bypass(
     const srvrun_cfg* cfg, const srvrun_conn* c, wired_span pkt);
 
@@ -82,24 +82,24 @@ static int srvrun_stage_room(const wired_srvrun_env* e, usz n) {
          n <= e->gso_seg_size;
 }
 
-/* 1 if sa is the same address:port the open batch is headed to. */
-static int srvrun_stage_same_peer(
-    const wired_srvrun_env* e, const sockaddr* sa) {
-  return sa->port_be == e->gso_peer.port_be &&
-         ct_diffn(sa->addr, e->gso_peer.addr, 16) == 0;
+/* 1 if p sends from the open batch's socket to its address:port. */
+static int srvrun_stage_same_path(
+    const wired_srvrun_env* e, const srvrun_pth* p) {
+  return p->tx_fd == e->gso_fd && p->peer.port_be == e->gso_peer.port_be &&
+         ct_diffn(p->peer.addr, e->gso_peer.addr, 16) == 0;
 }
 
-/* 1 if the open batch takes an n-byte datagram for sa with this ECN mark
+/* 1 if the open batch takes an n-byte datagram of path p with this ECN mark
  * (one sendmsg carries one TOS, so a mark change splits the stage). */
 static int srvrun_stage_extends(
-    const wired_srvrun_env* e, const sockaddr* sa, usz n, int unmarked) {
-  return srvrun_stage_room(e, n) && srvrun_stage_same_peer(e, sa) &&
+    const wired_srvrun_env* e, const srvrun_pth* p, usz n, int unmarked) {
+  return srvrun_stage_room(e, n) && srvrun_stage_same_path(e, p) &&
          e->gso_unmarked == unmarked;
 }
 
 /* Stage one sealed datagram for c's peer. A datagram that cannot extend the
- * open batch (different peer or ECN mark, larger than the segment size, or
- * the batch is full) flushes it first and opens a new one; a
+ * open batch (different peer, socket or ECN mark, larger than the segment size,
+ * or the batch is full) flushes it first and opens a new one; a
  * shorter-than-segment datagram joins as the batch's legal short tail and
  * closes it. */
 void srvrun_stage_put(
@@ -107,7 +107,7 @@ void srvrun_stage_put(
   const srvrun_pth* p        = &c->pth[c->l.txp];
   wired_srvrun_env* e        = cfg->env;
   int               unmarked = srvrun_ecn_unmarked(cfg, c);
-  if (!srvrun_stage_extends(e, &p->peer, pkt.n, unmarked)) {
+  if (!srvrun_stage_extends(e, p, pkt.n, unmarked)) {
     srvrun_stage_flush(cfg);
     e->gso_seg_size = pkt.n;
     e->gso_peer     = p->peer;

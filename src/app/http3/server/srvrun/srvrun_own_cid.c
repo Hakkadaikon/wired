@@ -91,23 +91,33 @@ static void srvrun_check_claimed(srvrun_conn* c, int slot) {
   }
 }
 
-/* A retired ID of slot is still to be replaced, and the frame for the new one
- * can be kept until ACKed (13.3). */
+/* A retired ID of slot, whose path was not given up, is still to be replaced,
+ * and the frame for the new one can be kept until ACKed (13.3). */
 static int srvrun_own_owed(srvrun_conn* c, int slot) {
-  return c->l.ids[slot].retire_hit && srvrun_rst_room(c);
+  return c->l.ids[slot].retire_hit && c->mp.slot[slot].st != MPATH_RETAINED &&
+         srvrun_rst_room(c);
+}
+
+/* Replace the first of them. Without random data it stays to be replaced and
+ * the result is 0. */
+static int srvrun_own_replace_one(
+    const srvrun_step_ctx* ctx, srvrun_conn* c, int slot) {
+  srvloop_ids* o = &c->l.ids[slot];
+  int r = srvrun_own_issue(ctx, c, slot, (int)bits_ctz64(o->retire_hit));
+  if (r) {
+    o->retire_hit &= (u8)(o->retire_hit - 1);
+  }
+  return r;
 }
 
 /* Replace what is retired of slot's IDs. Returns 2 if the routing index has to
  * be rebuilt. */
 static int srvrun_own_replace(
     const srvrun_step_ctx* ctx, srvrun_conn* c, int slot) {
-  srvloop_ids* o = &c->l.ids[slot];
-  int          r = 0;
-  while (srvrun_own_owed(c, slot)) {
-    int which = (int)bits_ctz64(o->retire_hit);
-    o->retire_hit &= (u8)(o->retire_hit - 1);
-    /* on an RNG failure the peer keeps the IDs it has */
-    r = (int)u64_max((u64)r, (u64)srvrun_own_issue(ctx, c, slot, which));
+  int r = 0, one = 1;
+  while (one && srvrun_own_owed(c, slot)) {
+    one = srvrun_own_replace_one(ctx, c, slot);
+    r   = (int)u64_max((u64)r, (u64)one);
   }
   return r;
 }

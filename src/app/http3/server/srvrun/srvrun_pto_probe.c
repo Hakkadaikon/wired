@@ -40,10 +40,23 @@ static int srvrun_pto_space_ok(const srvrun_conn* c, int slot) {
          !c->pth[slot].loss_time_us;
 }
 
+/* RFC 9000 8.2: a path being validated carries nothing but its PATH_CHALLENGE,
+ * which has a timer of its own. */
+static int srvrun_pto_path_ok(const srvrun_conn* c, int slot) {
+  return c->mp.slot[slot].st != MPATH_VALIDATING &&
+         srvrun_pto_space_ok(c, slot);
+}
+
+/* Something sent on slot waits for an ACK: in the record, or only in the count
+ * of what left the path, which holds more packets than the record. */
+static int srvrun_pto_unacked(const srvrun_conn* c, int slot) {
+  return c->pth[slot].away_n || srvrun_rec_eliciting(c, slot);
+}
+
 /* RFC 9002 A.8: the 1-RTT PTO is armed while an ack-eliciting packet --
  * STREAM, control frame or DATAGRAM (RFC 9221 5.2) -- is unacknowledged. */
 int srvrun_pto_armed(const srvrun_conn* c, int slot) {
-  return srvrun_pto_space_ok(c, slot) && srvrun_rec_eliciting(c, slot);
+  return srvrun_pto_path_ok(c, slot) && srvrun_pto_unacked(c, slot);
 }
 
 /* A.8 GetPtoTimeAndSpace: due at time_of_last_ack_eliciting_packet + PTO
@@ -133,18 +146,24 @@ static void srvrun_pto_send(const srvrun_step_ctx* ctx, int slot, int p) {
   srvrun_pto_probe(ctx, slot);
 }
 
+/* The budget is the path's: a silent peer stopped acknowledging all of it, not
+ * one stream. Without another open path that ends the connection. */
+static void srvrun_pto_spent(const srvrun_step_ctx* ctx, int slot, int p) {
+  if (srvrun_mp_poor(ctx->cfg, &ctx->st->conns[slot], p)) {
+    return;
+  }
+  srvrun_log_close("conn dropped: probe budget exhausted", wired_span_of(0, 0));
+  srvrun_free_slot(ctx->cfg, ctx->st, slot);
+}
+
 /* The PTO of path p. */
 static void srvrun_pto_path(const srvrun_step_ctx* ctx, int slot, int p) {
   srvrun_conn* c = &ctx->st->conns[slot];
   if (!srvrun_pto_fire_due(c, p, ctx->now_ms)) {
     return;
   }
-  /* The budget is the path's: a silent peer stopped acknowledging all of it,
-   * not one stream. */
   if (c->l.path[p].pto_count >= SRVRUN_PTO_MAX) {
-    srvrun_log_close(
-        "conn dropped: probe budget exhausted", wired_span_of(0, 0));
-    srvrun_free_slot(ctx->cfg, ctx->st, slot);
+    srvrun_pto_spent(ctx, slot, p);
     return;
   }
   c->l.path[p].pto_count++;

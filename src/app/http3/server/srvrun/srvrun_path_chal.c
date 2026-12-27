@@ -98,6 +98,17 @@ static int srvrun_path_np(
   return t == FRAME_PATH_RESPONSE && pathsel_key_eq(k, &s);
 }
 
+/* What a short-header packet adds to its payload: byte 0, the packet number
+ * and the tag (srvrun_challenge_plaintext_len). */
+#define SRVRUN_PATH_PKT_EXTRA (5 + GCM_TAG)
+
+usz srvrun_path_room(
+    srvrun_conn* c, const pathsel_key* k, u8 cid_len, usz pln) {
+  u64 cap  = u64_min(srvrun_path_budget(c, k), MIN_INITIAL_DATAGRAM);
+  u64 used = SRVRUN_PATH_PKT_EXTRA + cid_len + pln;
+  return cap - u64_min(cap, used);
+}
+
 /* n PATH_CHALLENGE or PATH_RESPONSE frames (data[0..n)) to k under its
  * peer ID e. RFC 9000 8.2.1/8.2.2: expanded to 1200 bytes when k's
  * anti-amplification budget allows, else sent unexpanded, else not at all
@@ -112,12 +123,23 @@ int srvrun_path_send(
     u8                   type,
     const u8*            data,
     usz                  n) {
-  u8         pl[MIN_INITIAL_DATAGRAM], out[MIN_INITIAL_DATAGRAM];
+  u8  pl[MIN_INITIAL_DATAGRAM];
+  usz pln =
+      srvrun_path_payload(pl, type, data, n, srvrun_path_np(cfg, c, k, type));
+  return srvrun_path_send_pl(cfg, c, k, e, pl, pln);
+}
+
+int srvrun_path_send_pl(
+    const srvrun_cfg*    cfg,
+    srvrun_conn*         c,
+    const pathsel_key*   k,
+    const peercid_entry* e,
+    u8*                  pl,
+    usz                  pln) {
+  u8         out[MIN_INITIAL_DATAGRAM];
   wired_obuf ob   = obuf_of(out, sizeof out);
   wired_span dcid = wired_span_of(e->cid, e->len);
   int        full = srvrun_path_budget(c, k) >= MIN_INITIAL_DATAGRAM;
-  usz        pln =
-      srvrun_path_payload(pl, type, data, n, srvrun_path_np(cfg, c, k, type));
   if (!srvrun_seal_path_payload(c, dcid, pl, pln, full, &ob)) {
     return 0;
   }

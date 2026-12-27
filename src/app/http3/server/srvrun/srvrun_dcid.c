@@ -51,16 +51,21 @@ static void srvrun_retire_owed(
   }
 }
 
-/* RFC 9000 5.1.2: retire the peer IDs of the send path no tracked address
- * uses, and those of any path the peer asked to retire: also of one not in
- * use yet. Each RETIRE_CONNECTION_ID is resent until ACKed; one
- * is taken off the queue (at most PEERCID_RETIRE, twice the advertised
- * active_connection_id_limit) only while a resend entry is free, which
- * bounds the retirements awaiting acknowledgment. */
-void srvrun_path_retire(const srvrun_cfg* cfg, srvrun_conn* c) {
+/* RFC 9000 5.1.2: the peer IDs of the send path no tracked address uses are
+ * to be retired. */
+void srvrun_path_sweep(const srvrun_cfg* cfg, srvrun_conn* c) {
   pathsel_key t[3 + PATHSEL_SLOTS];
   srvrun_path_keys(cfg, c, t);
   peercid_sweep(&c->pth[c->l.txp].pcid, t, 3 + PATHSEL_SLOTS);
+}
+
+/* RFC 9000 5.1.2: retire the peer IDs nothing uses (srvrun_path_sweep), and
+ * those of any path the peer asked to retire: also of one not in use yet. Each
+ * RETIRE_CONNECTION_ID is resent until ACKed; one is taken off the queue (at
+ * most PEERCID_RETIRE, twice the advertised active_connection_id_limit) only
+ * while a resend entry is free, which bounds the retirements awaiting
+ * acknowledgment. */
+void srvrun_path_retire(const srvrun_cfg* cfg, srvrun_conn* c) {
   for (int i = 0; i < c->mp.n; i++) {
     srvrun_retire_owed(cfg, c, i);
   }
@@ -70,7 +75,8 @@ static int srvrun_path_live(const srvrun_conn* c) {
   return c->up && !c->closing;
 }
 
-/* The timers of the path in l.txp: abandon (8.2.4), resend (9.4), retire. */
+/* The timers of the path in l.txp: abandon (8.2.4), resend (9.4), and the peer
+ * IDs it needs no more. */
 static void srvrun_path_tick_one(const srvrun_step_ctx* ctx, srvrun_conn* c) {
   const pathsel* p = &c->pth[c->l.txp].path;
   if (!p->seeded) {
@@ -82,7 +88,8 @@ static void srvrun_path_tick_one(const srvrun_step_ctx* ctx, srvrun_conn* c) {
     srvrun_path_expire(ctx->cfg, c, ctx->now_ms);
     srvrun_path_resend(ctx->cfg, c, ctx->now_ms);
   }
-  srvrun_path_retire(ctx->cfg, c);
+  srvrun_path_sweep(ctx->cfg, c);
+  srvrun_mp_check_validation(ctx->cfg, c);
 }
 
 void srvrun_path_tick(const srvrun_step_ctx* ctx, srvrun_conn* c) {
@@ -95,6 +102,7 @@ void srvrun_path_tick(const srvrun_step_ctx* ctx, srvrun_conn* c) {
     srvrun_path_tick_one(ctx, c);
   }
   srvrun_mp_tx_default(c, 0);
+  srvrun_path_retire(ctx->cfg, c);
   srvrun_own_replace_all(ctx, c);
 }
 

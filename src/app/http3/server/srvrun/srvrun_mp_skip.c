@@ -37,9 +37,7 @@ static int srvrun_mp_rst_on(const srvrun_rst* e, int slot) {
   return e->pln && pnkey_on(e->pn, slot);
 }
 
-/* What was kept for a resend on slot is due now, with its full number of
- * tries: the silence was the path's. */
-static void srvrun_mp_rst_move(srvrun_conn* c, int slot, u64 now_ms) {
+void srvrun_mp_rst_move(srvrun_conn* c, int slot, u64 now_ms) {
   for (usz i = 0; i < SRVRUN_RST_RETX; i++) {
     if (srvrun_mp_rst_on(&c->rst[i], slot)) {
       c->rst[i].tries  = SRVRUN_PTO_MAX;
@@ -59,7 +57,8 @@ void srvrun_mp_note_pto(srvrun_conn* c, int slot, u64 now_ms) {
 
 void srvrun_mp_note_ack(srvrun_conn* c, int slot) {
   c->l.path[slot].pto_count = 0;
-  c->pth[slot].skipped      = 0;
+  /* one that was given up is not used again */
+  c->pth[slot].skipped = c->mp.slot[slot].st == MPATH_RETAINED;
 }
 
 static void srvrun_mp_requeue_resps(srvrun_conn* c, int slot) {

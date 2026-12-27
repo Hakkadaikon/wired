@@ -15,6 +15,26 @@ static void srvrun_note_dcid(
   bytes_memcpy(c->pth[c->l.rxp].rx_dcid, dg.p + 1, c->s.sdrv.iscid_len);
 }
 
+/* The arrival path's own part of srvrun_path_step, with that path as the send
+ * path: a PATH_RESPONSE counts only on the path it was asked on (RFC 10069
+ * 3.1). */
+static void srvrun_path_arrival(
+    const srvrun_step_ctx* ctx,
+    srvrun_conn*           c,
+    wired_mspan            dg,
+    const srvrun_rxmark*   mark) {
+  int kept;
+  c->l.txp = c->l.rxp;
+  srvrun_apply_path_response(ctx->cfg, c);
+  kept = srvrun_dcid_kept(c, dg);
+  if (srvrun_rebind_due(ctx, c)) {
+    srvrun_path_switch(ctx, c, kept);
+  }
+  srvrun_path_probe(ctx, c, kept);
+  srvrun_note_dcid(c, dg, mark);
+  srvrun_path_sweep(ctx->cfg, c);
+}
+
 /* RFC 9000 9: this step's path work, after decrypt and dedup and before
  * any other send of the step, so its ACK and data already use the new
  * path: peer IDs, path validation, the send-path decision, then answers to
@@ -25,20 +45,18 @@ void srvrun_path_step(
     srvrun_conn*           c,
     wired_mspan            dg,
     const srvrun_rxmark*   mark) {
-  int kept;
+  int live;
   if (!ctx->peer) {
     return;
   }
-  srvrun_path_note_rx(ctx, c, dg.n);
+  live = srvrun_mp_on_packet(ctx, c, dg.n, mark);
+  srvrun_mp_tx_default(c, 1);
   srvrun_path_take_cids(ctx->cfg, c);
   srvrun_path_take_retires(ctx, c);
-  srvrun_apply_path_response(ctx->cfg, c);
-  kept = srvrun_dcid_kept(c, dg);
-  if (srvrun_rebind_due(ctx, c)) {
-    srvrun_path_switch(ctx, c, kept);
+  if (live) {
+    srvrun_path_arrival(ctx, c, dg, mark);
   }
-  srvrun_path_probe(ctx, c, kept);
-  srvrun_note_dcid(c, dg, mark);
+  srvrun_mp_tx_default(c, 1);
   srvrun_path_retire(ctx->cfg, c);
 }
 

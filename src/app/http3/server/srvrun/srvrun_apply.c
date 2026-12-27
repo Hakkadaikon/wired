@@ -14,7 +14,6 @@ static void srvrun_path_failed(
 static void srvrun_path_revalidate(
     const srvrun_cfg* cfg, srvrun_conn* c, const pathsel_key* k);
 static u64 srvrun_path_pto_ms(const srvrun_conn* c);
-static u64 srvrun_path_abandon_ms(const srvrun_conn* c);
 
 /* RFC 9000 8.2.3/9.3: k validated. The target or the send path becomes the
  * path to revert to, and a gated target becomes the send path (9.6.2). */
@@ -33,6 +32,7 @@ static void srvrun_path_valid(
 
   srvrun_path_cc_restart(cfg, c, k);
   p->last_valid = *k;
+  srvrun_mp_validated(c);
   if (!srvrun_path_is_gated_target(c, k)) {
     return;
   }
@@ -79,10 +79,18 @@ static int srvrun_path_strands(
   return target || pathsel_key_eq(k, &s);
 }
 
+/* RFC 10069 3.1: the address the path has come to rest on, which was validated
+ * once, does not answer, or carries no 1200 bytes. */
+static int srvrun_path_dead(
+    const srvrun_cfg* cfg, const srvrun_conn* c, const pathsel_key* k) {
+  pathsel_key s = srvrun_send_key(cfg, c);
+  return pathsel_key_eq(k, &s) && srvrun_path_is_valid(c, k);
+}
+
 /* RFC 9000 9.3.2: k's validation failed. A gated target reverts, and the
  * send path returns to the last validated path with its peer ID; any other
  * path just lost its slot. */
-static void srvrun_path_failed(
+static void srvrun_path_revert(
     const srvrun_cfg* cfg, srvrun_conn* c, const pathsel_key* k) {
   pathsel* p      = &c->pth[c->l.txp].path;
   int      target = srvrun_path_is_gated_target(c, k);
@@ -91,6 +99,24 @@ static void srvrun_path_failed(
   }
   if (srvrun_path_strands(cfg, c, k, target)) {
     srvrun_path_move(cfg, c, &p->last_valid);
+  }
+}
+
+/* 1 if k was the path's last hope and another path is open. */
+static int srvrun_path_drop_dead(
+    const srvrun_cfg* cfg, srvrun_conn* c, const pathsel_key* k) {
+  return srvrun_path_dead(cfg, c, k) && srvrun_mp_poor(cfg, c, c->l.txp);
+}
+
+/* A path that was never validated has nothing to return to: it is given up
+ * once no challenge is left (srvrun_mp_check_validation). */
+static void srvrun_path_failed(
+    const srvrun_cfg* cfg, srvrun_conn* c, const pathsel_key* k) {
+  if (c->mp.slot[c->l.txp].st == MPATH_VALIDATING) {
+    return;
+  }
+  if (!srvrun_path_drop_dead(cfg, c, k)) {
+    srvrun_path_revert(cfg, c, k);
   }
 }
 
@@ -107,7 +133,7 @@ static u64 srvrun_path_pto_ms(const srvrun_conn* c) {
 }
 
 /* RFC 9000 8.2.4: three times srvrun_path_pto_ms. */
-static u64 srvrun_path_abandon_ms(const srvrun_conn* c) {
+u64 srvrun_path_abandon_ms(const srvrun_conn* c) {
   return 3 * srvrun_path_pto_ms(c);
 }
 

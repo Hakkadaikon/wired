@@ -338,6 +338,21 @@ static void test_srvrun_mp_retire_room(void) {
   mpcid_close(t);
 }
 
+/* The random generator fails: the ID is replaced later. */
+static void test_srvrun_mp_retire_no_random(void) {
+  mpcid*          t   = mpcid_open(4, SRVMP_SPAN(g_mpcid_tp1), 0);
+  srvrun_step_ctx ctx = mpcid_ctx(t);
+  rng_test_fail_after(0);
+  MPCID_RX(t, 0x7e, 0x79, 1, 1);
+  rng_test_fail_after(-1);
+  CHECK(t->c->pth[1].mig.next == 2 && mpcid_closed(t) == ~0ULL);
+  srvrun_path_tick(&ctx, t->c);
+  CHECK(t->c->pth[1].mig.next == 3);
+  srvrun_path_tick(&ctx, t->c);
+  CHECK(t->c->pth[1].mig.next == 3);
+  mpcid_close(t);
+}
+
 /* A path without IDs cannot have one retired. */
 static void test_srvrun_mp_retire_none(void) {
   mpcid* t = mpcid_new();
@@ -505,6 +520,7 @@ static void test_srvrun_mp_retire_unused(void) {
   pathsel_key old = {77, t->peer};
   mpcid_ncid(t, 0, 1, 0, 0xe1);
   CHECK(peercid_bind(&t->c->pth[0].pcid, &old)->seq == 1);
+  srvrun_path_sweep(&t->cfg, t->c);
   srvrun_path_retire(&t->cfg, t->c);
   CHECK(MPCID_KEPT(t, 0, 0x7e, 0x79, 0, 1) == 1);
   CHECK(MPCID_KEPT(t, 0, 0x7e, 0x79) == 1);
@@ -721,6 +737,7 @@ void test_srvrun_mp_cid(void) {
   test_srvrun_mp_retire_none();
   test_srvrun_mp_retire_all();
   test_srvrun_mp_retire_room();
+  test_srvrun_mp_retire_no_random();
   test_srvrun_mp_rpt_wait();
   test_srvrun_mp_ncid();
   test_srvrun_mp_ncid_shape();

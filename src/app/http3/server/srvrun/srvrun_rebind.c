@@ -2,7 +2,6 @@
 
 static int srvrun_rebind_allowed(
     const srvrun_step_ctx* ctx, const srvrun_conn* c);
-static usz srvrun_path_challenge_take(srvrun_conn* c);
 static int srvrun_path_answer(
     const srvrun_step_ctx* ctx,
     srvrun_conn*           c,
@@ -37,13 +36,13 @@ void srvrun_path_switch(const srvrun_step_ctx* ctx, srvrun_conn* c, int kept) {
   }
 }
 
-/* RFC 9000 9.6.2: this connection sends from the preferred-address socket
+/* RFC 9000 9.6.2: the arrival path sends from the preferred-address socket
  * and the datagram arrived on another one. The server SHOULD drop newer
  * packets received on the old address (srvloop's drop_newer) and MAY
  * process delayed ones -- which then never move the path back. */
 int srvrun_path_reverts(const srvrun_step_ctx* ctx, const srvrun_conn* c) {
   i64 pref = ctx->cfg->env->pref_fd;
-  return pref && c->pth[c->l.txp].tx_fd == pref &&
+  return pref && c->pth[c->l.rxp].tx_fd == pref &&
          srvrun_rx_fd(ctx->cfg) != pref;
 }
 
@@ -70,7 +69,7 @@ int srvrun_rebind_due(const srvrun_step_ctx* ctx, const srvrun_conn* c) {
 
 /* The latched PATH_CHALLENGEs to answer, consumed: none on a closing or
  * peer-closed connection (RFC 9000 10.2). */
-static usz srvrun_path_challenge_take(srvrun_conn* c) {
+usz srvrun_path_challenge_take(srvrun_conn* c) {
   usz n                    = c->l.path_challenge_rx_n;
   c->l.path_challenge_rx_n = 0;
   return c->closing || c->l.peer_closed ? 0 : n;

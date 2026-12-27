@@ -478,7 +478,55 @@ static void test_srvrun_mp_rec_away_part(void) {
 }
 
 static u64 mprec_at(const mprec* t, int slot) {
-  return srvrun_pto_armed(t->c, slot) ? srvrun_pto_at_ms(t->c, slot) : ~0ULL;
+  int open = t->c->mp.slot[slot].st == MPATH_OPEN;
+  return open && srvrun_pto_armed(t->c, slot) ? srvrun_pto_at_ms(t->c, slot)
+                                              : ~0ULL;
+}
+
+/* More packets than the record of a path holds (SENTMETA_CAP). A late ACK
+ * leaves only slices that moved away: the probe timer has to find out about
+ * them, or the window stays full. */
+static void test_srvrun_mp_rec_away_unrecorded(void) {
+  mprec*       t = mprec_new(100);
+  srvrun_conn* c = t->c;
+  u64          ping;
+  for (int i = 1; i < 3; i++) {
+    c->resp[i].in_use        = 1;
+    c->resp[i].stream_credit = 1u << 30;
+    wired_sendsess_arm(
+        &c->resp[i].sess, t->body, 100 * SRVRUN_CHUNK, SRVRUN_CHUNK);
+  }
+  c->pth[1].cc.cwnd = 1u << 22;
+  mprec_pump(t, 1, 1000);
+  CHECK(c->l.path[1].tx_pn >= 300);
+  mprec_pto(t, 1);
+  mprec_pto(t, 1);
+  CHECK(c->pth[1].skipped == 1 && c->pth[1].away_n >= 300);
+  mprec_ack(t, 1, 2, 255, t->ctx.now_ms + 30);
+  CHECK(c->pth[1].away_n != 0);
+  CHECK(srvrun_rec_eliciting(c, 1) == 0);
+  CHECK(srvrun_pto_armed(c, 1) == 1 && srvrun_slot_waiting(c));
+  ping = c->l.path[1].tx_pn;
+  mprec_pto(t, 1);
+  CHECK(c->l.path[1].tx_pn > ping);
+  ping = c->l.path[1].tx_pn - 1;
+  mprec_ack(t, 1, ping, ping, t->ctx.now_ms + 30);
+  CHECK(c->pth[1].away_n == 0);
+  mprec_done(t);
+}
+
+/* What is in flight on a path that is given up is sent on the other one. */
+static void test_srvrun_mp_rec_abandoned(void) {
+  mprec* t = mprec_new(MPREC_SLICES);
+  usz    n;
+  mprec_pump(t, 1, 1000);
+  n = mprec_on(t->s, 1);
+  CHECK(n != 0 && mprec_on(t->s, 0) == 0);
+  srvrun_mp_abandon(&t->cfg, t->c, 1, SRVRUN_MP_POOR);
+  mprec_pump(t, 0, 1001);
+  CHECK(mprec_on(t->s, 1) == 0 && mprec_on(t->s, 0) != 0);
+  CHECK(mprec_on(t->s, 0) + t->s->requeue_n >= n);
+  mprec_done(t);
 }
 
 /* The next deadline of either path's probe timer. */
@@ -497,15 +545,16 @@ static int mprec_over(const mprec* t, int slot) {
   return srvrun_bytes_in_flight(t->c, slot) > t->c->pth[slot].cc.cwnd + room;
 }
 
-/* The client is gone: neither path answers. Whatever path the data moves to,
+/* The client is gone: neither path answers. The first to use up its probes is
+ * given up, the other one ends the connection. Whatever path the data moves to,
  * each window is filled once, and each timeout adds at most two packets. */
 static void test_srvrun_mp_rec_both_silent(void) {
   mprec*           t = mprec_new(100);
   srvrun_conn*     c = t->c;
   static conntable table[WIRED_CONNTABLE_CAP];
   u64              sent = 0, ms = 1000;
-  usz              ptos = 0;
-  t->st.table           = table;
+  usz              ptos = 0, gone = 0;
+  t->st.table       = table;
   c->pth[0].cc.cwnd = c->pth[1].cc.cwnd = 8 * srvrun_pkt_max(c);
   mprec_pump(t, 0, ms);
   CHECK(mprec_on(t->s, 0) == 8);
@@ -515,11 +564,12 @@ static void test_srvrun_mp_rec_both_silent(void) {
     if (c->up) {
       ptos++;
       sent = mprec_sent(t);
+      gone = (usz)mpath_count(&c->mp, MPATH_RETAINED);
       CHECK(!mprec_over(t, 0) && !mprec_over(t, 1));
     }
   }
-  CHECK(c->up == 0 && c->pth[0].skipped && c->pth[1].skipped);
-  CHECK(ptos >= SRVRUN_PTO_MAX && ptos <= 2 * SRVRUN_PTO_MAX);
+  CHECK(c->up == 0 && gone == 1);
+  CHECK(ptos >= SRVRUN_PTO_MAX && ptos <= 2 * SRVRUN_PTO_MAX + 1);
   CHECK(sent <= 2 * 8 + 2 * (u64)ptos);
   mprec_done(t);
 }
@@ -691,6 +741,8 @@ void test_srvrun_mp_rec(void) {
   test_srvrun_mp_rec_away_acked();
   test_srvrun_mp_rec_away_gap();
   test_srvrun_mp_rec_away_part();
+  test_srvrun_mp_rec_away_unrecorded();
+  test_srvrun_mp_rec_abandoned();
   test_srvrun_mp_rec_away_big();
   test_srvrun_mp_rec_both_silent();
   test_srvrun_mp_rec_pmtu();
