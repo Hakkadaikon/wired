@@ -321,6 +321,17 @@ not counted. Worth another look if rooms grow beyond four people.
 - A lost handshake confirmation was not sent again in time, and the setup
   hung: 5 of 120 at 5 % loss and 3 of 56 at 10 %, now 0 and 0. Commit
   8f044778c.
+- Video pushed the chat texts out of the shared Object cache. Simulated with
+  4 cameras and one screen, a text stayed about 2 s in the 1 MiB cache; with
+  a share kept per Track and 2 MiB it stays over 600 s, and a 1 MB attachment
+  1.1 s instead of 0.1 s. With 4 cameras and 2 screens a text still goes
+  after 3.1 s. Commit 63bb0678f.
+- A request stream whose PUBLISH_DONE could not be sent kept its slot. It is
+  now reset after 10 s. Commit 63bb0678f.
+- Screen sharing with four people on one 4-core runner shows a gap of 1.8 to
+  2.5 s at the start. 1.5 to 2.1 s of it pass before the sender opens the
+  high-quality stream, 0.01 to 0.04 s on the network; with two people the gap
+  is 0.12 s. A limit of the runner, no change made. Run 52156957309.
 
 ### SDK micro-measurements (points 19, 21 and 26)
 
