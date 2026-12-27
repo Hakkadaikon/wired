@@ -144,12 +144,18 @@ typedef struct {
  * 49152 -- one delivery can fill the whole window) plus the held relay
  * fragment (under WIRED_MOQTRUN_RELAY_FRAG_MAX, 16384), so a full-window
  * relayed payload (e.g. a screen-share frame) still copies instead of
- * falling back to a view_round (checked below, once both terms are in
- * scope). An app's open path adds its own overhead (moqt_chat: signal
- * prefix 9 + SUBGROUP_HEADER 40), so such an app refuses a payload past
- * this size rather than handing it over as a view (examples/moqt_chat
- * MOQT_OPEN_BUF). */
+ * falling back to a view_round (checked in tests/app/srvrun_wtflow_test.c,
+ * where both terms are in scope). An app's open path adds its own overhead
+ * (moqt_chat: signal prefix 9 + SUBGROUP_HEADER 40), so such an app refuses a
+ * payload past this size rather than handing it over as a view
+ * (examples/moqt_chat MOQT_OPEN_BUF).
+ * It is also the send window of one stream: nothing past it leaves before
+ * an ACK, so a stream carries at most this per RTT (10.5 Mbit/s at 100 ms).
+ * -DSRVRUN_WTSEND_BUF=262144 -DWIRED_SENDSESS_LOG=256 doubles that for
+ * +6.2 MB per connection. */
+#ifndef SRVRUN_WTSEND_BUF
 #define SRVRUN_WTSEND_BUF 131072
+#endif
 
 /* One in-flight server-initiated WebTransport stream send (wired_server_wt_
  * open_uni/open_bidi/stream_reply): the same wired_sendsess bookkeeping a

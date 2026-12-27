@@ -24,7 +24,9 @@
  * later gains room and starts recording again, those pns are by then far
  * behind largest_acked and trip RFC 9002 6.1.1's packet-threshold loss
  * check the instant they're recorded, stalling cwnd growth. */
+#ifndef WIRED_SENDSESS_LOG
 #define WIRED_SENDSESS_LOG 128
+#endif
 
 /** Slices the requeue holds. With several paths, wired_sendsess_forget can
  * leave lost slices in the log beside a full requeue. New data stops at a

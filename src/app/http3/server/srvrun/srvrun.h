@@ -766,7 +766,8 @@ int wired_server_broadcast_datagram_ring(wired_span data);
  * signal prefix (draft-ietf-webtrans-http3-15 4.2: varint 0x54 + the CONNECT
  * stream id, wired_wtwire_signal_put) -- this SDK sends the bytes verbatim.
  * A payload up to the send slot's own staging capacity (SRVRUN_WTSEND_BUF,
- * 131072 bytes) is COPIED: the caller's storage is free the moment the call
+ * 131072 bytes unless the build raises it; 131072 on a QMux session) is
+ * COPIED: the caller's storage is free the moment the call
  * returns. Only a larger payload is held as a VIEW, and then the caller must
  * keep it alive and unmoved until every byte has been acknowledged (the send
  * slot frees itself then). Delivery is congestion/flow-control gated and paced

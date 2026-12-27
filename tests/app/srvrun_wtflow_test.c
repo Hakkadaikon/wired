@@ -406,6 +406,12 @@ static void test_srvrun_wt_reset_before_header_defers(void) {
   CHECK(srvrun_wtsend_find(c, 15) == 0);
 }
 
+/* A full receive window relayed with a held fragment is copied, not held as
+ * a view (SRVRUN_WTSEND_BUF's comment): 65536 is 16 bytes too small. */
+_Static_assert(
+    SRVRUN_WTSEND_BUF >= WIRED_MOQTREL_HEADROOM,
+    "one relayed round fits the send slot's staging");
+
 /* A payload above SRVRUN_WTSEND_BUF is the app's view, free again once the
  * reset returns: the deferred header is the slot's own copy. A one-shot
  * stream (FIN planned) with its reset deferred is not reaped as finished. */

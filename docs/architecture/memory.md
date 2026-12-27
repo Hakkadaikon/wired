@@ -83,7 +83,7 @@ HTTP/3 のリクエスト用バッファー(`req_scratch`、`req_buf`)はリク�
 
 | 定数 | デフォルト | 接続あたりのコスト | 許される範囲 |
 |---|---|---|---|
-| `SRVRUN_WTSEND_BUF`(スロットごとの WT 送信のステージング) | 131,072 B | 1 バイトあたり +41 B(送信スロットごとに 1 回) | `ceil(SRVRUN_WTSEND_BUF / 1100) ≤ WIRED_SENDSESS_LOG` |
+| `SRVRUN_WTSEND_BUF`(スロットごとの WT 送信のステージング) | 131,072 B | 1 バイトあたり +41 B(送信スロットごとに 1 回) | `ceil(SRVRUN_WTSEND_BUF / 1100) ≤ WIRED_SENDSESS_LOG`。MoQT のハブを使うなら ≥ 65,552(中継 1 回分) |
 | `WIRED_SENDSESS_LOG`(送信セッションごとの送信中のスライス) | 128 | 1 エントリあたり +6,480 B | 上の下限以上 |
 | `SRVRUN_WT_SEND_SLOTS`(同時に使える WT 送信スロット) | 41(17 + `WIRED_SRVLOOP_MAX_WT_STREAMS`) | 1 スロットあたり +141,800 B | ≤ 64(送信パスのマスクが 64 ビットのため) |
 | `WIRED_SRVLOOP_MAX_STREAMS`(リクエストストリーム) | 40 | 1 ストリームあたり +50,100 B(受信のスロット 25,336 B とレスポンスのスロット 24,312 B を含む) | ≤ 64(`wt_held_mask` が 64 ビットのマスク 1 つのため) |
@@ -95,7 +95,17 @@ HTTP/3 のリクエスト用バッファー(`req_scratch`、`req_buf`)はリク�
 
 `SRVRUN_WTSEND_BUF` と `WIRED_SENDSESS_LOG` は連動する。ステージングした WT 送信の 1 ラウンドは 1,100 バイトのスライスに切り分け、スライスごとに送信ログのエントリを 1 つ使う。
 
-`SRVRUN_WTSEND_BUF` を 262,144 にすると、`WIRED_SENDSESS_LOG` も 239 以上に上げないとビルドが通らない(`srvrun_impl_srvrun.h` の静的アサーション)。
+`SRVRUN_WTSEND_BUF` を 262,144 にすると、`WIRED_SENDSESS_LOG` も 239 以上に上げないとビルドが通らない(`srvrun_impl_srvrun.h` の静的アサーション)。どちらも `-D` で変えられる。
+
+`SRVRUN_WTSEND_BUF` は WebTransport のストリーム 1 本の送信ウィンドウでもある。1 往復で送れるのはこの大きさまでなので、速度の上限は「この値 ÷ RTT」になる。次の表は、損失のない経路で 5 MiB を 1 本のストリームに流した実測(後半の速度、Mbit/s)と、1 接続のスロットの大きさである。
+
+| `SRVRUN_WTSEND_BUF` / `WIRED_SENDSESS_LOG` | RTT 20 ms | RTT 100 ms | RTT 200 ms | デフォルト | moqt_chat のプロファイル |
+|---|---|---|---|---|---|
+| 65,536 / 128 | 23.1 | 5.1 | 2.5 | 7.6 MB | 11.2 MB |
+| 131,072 / 128(デフォルト) | 45.6 | 10.2 | 5.1 | 10.3 MB | 15.4 MB |
+| 262,144 / 256 | 86.3 | 20.2 | 10.3 | 16.5 MB | 24.9 MB |
+
+HTTP のレスポンスは `SRVRUN_WTSEND_BUF` を使わない。1 本の上限は `WIRED_SENDSESS_LOG` × スライスの大きさ(最大 1,411 B)÷ RTT である。
 
 ### 3.1 定数ごとの 1 接続の増え方
 

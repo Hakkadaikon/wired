@@ -28,8 +28,9 @@
 
 /* The largest payload copied at call time, srvrun's contract
  * (wired_server_wt_open_uni): a larger one is held as a view until it has
- * been written out. */
-#define QXSRV_OP_MAX SRVRUN_WTSEND_BUF
+ * been written out. Not SRVRUN_WTSEND_BUF itself: TCP has its own window, so
+ * raising that one gains nothing here. */
+#define QXSRV_OP_MAX 131072
 /* One shared plaintext staging buffer per process (ops are serialized):
  * QXSRV_OP_MAX is 9 records of 2 B Size + at most 22 B STREAM header,
  * plus headroom. */

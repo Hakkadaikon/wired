@@ -17,8 +17,8 @@
 
 /** Staging capacity for one prefixed stream-opening payload (signal +
  * payload, copied once before the open call), well under srvrun's own
- * per-stream send staging (SRVRUN_WTSEND_BUF, 131072) so that staged copy
- * always lands inside srvrun's copy threshold rather than its
+ * per-stream send staging (SRVRUN_WTSEND_BUF, 131072 or more) so that staged
+ * copy always lands inside srvrun's copy threshold rather than its
  * view-until-acknowledged one, and equal to the moqt_interop example's
  * former private buffer it replaces. A larger payload is refused (-1) on
  * both transports, counting the WT signal prefix on a WT session (signal +
