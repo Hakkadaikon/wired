@@ -32971,6 +32971,41 @@ static void test_srvrun_ghost_remembers_spare_cid(void) {
   *c = (srvrun_conn){0};
 }
 
+/* RFC 9000 10.2: the draining period lasts three PTOs, 2 s at least; the ring
+ * holds a fixed number of IDs, however long each lasts. */
+static void test_srvrun_ghost_lasts_three_pto(void) {
+  static const struct {
+    u64 srtt_us, ms;
+  } rows[] = {{20000, 2000}, {770000, 2400}}; /* PTOs of 50 and 800 ms */
+  wired_srvboot_id id;
+  u8               seed[32], rnd[32];
+  srvrun_conn*     c   = &g_srvrun_state.conns[0];
+  srvrun_cfg       cfg = {.fd = -1, .id = &id, .env = &g_srvrun_env};
+  srvrun_state     st  = {0, g_srvrun_state.conns};
+  sr_make_id(&id, seed, rnd);
+  for (usz i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+    srvrun_step_ctx ctx = {&cfg, 0, &st, 1000, 0};
+    wired_span      cid = wired_span_of(c->scid, id.scid_len);
+    *c                  = (srvrun_conn){0};
+    bytes_memset(c->scid, (u8)(0x30 + i), id.scid_len);
+    c->pth[0].rtt.smoothed_rtt = rows[i].srtt_us;
+    c->pth[0].rtt.rttvar       = 1250;
+    srvrun_note_ghost(&ctx, c);
+    ctx.now_ms = 1000 + rows[i].ms - 1;
+    CHECK(srvrun_ghost_match(&ctx, cid) == 1);
+    ctx.now_ms++;
+    CHECK(srvrun_ghost_match(&ctx, cid) == 0);
+    ctx.now_ms = 1000;
+    for (usz k = 0; k < SRVRUN_GHOST_SLOTS; k++) {
+      c->scid[0] = (u8)(0x80 + k);
+      srvrun_note_ghost(&ctx, c);
+    }
+    c->scid[0] = (u8)(0x30 + i);
+    CHECK(srvrun_ghost_match(&ctx, cid) == 0); /* its entry was reused */
+  }
+  *c = (srvrun_conn){0};
+}
+
 /* ===== RFC 9000 12.4 / 17.2 / 19: frame validation on the server receive
  * path -- a client packet srvloop refuses (transport_error) closes the
  * connection with the matching transport error code. */
@@ -34754,6 +34789,7 @@ void test_srvrun(void) {
   test_srvrun_bcast_concurrent_register();
   test_srvrun_free_slot_wipes_keys();
   test_srvrun_ghost_remembers_spare_cid();
+  test_srvrun_ghost_lasts_three_pto();
   test_srvrun_retire_primary_cid_reissued();
   test_srvrun_push_promise_on_request_closes();
   test_srvrun_continue_without_slot_sent();

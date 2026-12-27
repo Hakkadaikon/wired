@@ -1,7 +1,8 @@
 #include "app/http3/server/srvrun/srvrun_impl.h"
 #include "app/http3/server/srvsteer/srvsteer.h"
 
-static void srvrun_ghost_add(const srvrun_step_ctx* ctx, const u8* cid, u8 len);
+static void srvrun_ghost_add(
+    wired_srvrun_env* env, const u8* cid, u8 len, u64 until_ms);
 static void srvrun_refuse_unroutable(
     const srvrun_step_ctx* ctx, wired_span dcid, wired_mspan dg);
 static void srvrun_route_and_serve(
@@ -19,28 +20,32 @@ static void srvrun_maybe_busy_poll_budget(i64 fd, const wired_srvrun_opt* opt);
 static void srvrun_maybe_incoming_cpu(i64 fd, const wired_srvrun_opt* opt);
 static void srvrun_listen_opts(i64 fd, const wired_srvrun_opt* opt);
 
-/* Remember one cid of len bytes as freshly closed in the next ring entry. */
+/* Remember one cid of len bytes as freshly closed in the next ring entry; the
+ * oldest entry goes, however long it had left. */
 static void srvrun_ghost_add(
-    const srvrun_step_ctx* ctx, const u8* cid, u8 len) {
-  wired_srvrun_env* env = ctx->cfg->env;
-  srvrun_ghost*     g   = &env->ghosts[env->ghost_at++ % SRVRUN_GHOST_SLOTS];
+    wired_srvrun_env* env, const u8* cid, u8 len, u64 until_ms) {
+  srvrun_ghost* g = &env->ghosts[env->ghost_at++ % SRVRUN_GHOST_SLOTS];
   bytes_memcpy(g->scid, cid, len);
   g->len      = len;
-  g->until_ms = ctx->now_ms + SRVRUN_GHOST_MS;
+  g->until_ms = until_ms;
 }
 
 /* Remember every connection ID c answers to -- its scid and, once issued,
  * its spare CID (the one a migrated peer addresses, RFC 9000 5.1.1) -- as
  * freshly closed (srvrun_ghost) before its slot is reclaimed, so the
  * peer's closing-period stragglers go unanswered instead of drawing a
- * stateless reset. */
+ * stateless reset. RFC 9000 10.2: draining SHOULD last three PTOs, RFC 10069
+ * 2.6: of the slowest path. */
 void srvrun_note_ghost(const srvrun_step_ctx* ctx, srvrun_conn* c) {
+  u64 until_ms =
+      ctx->now_ms + u64_max(SRVRUN_GHOST_MS, 3 * srvrun_mp_max_pto_ms(c));
   if (!ctx->cfg->id) {
     return; /* no identity, no scid to remember */
   }
-  srvrun_ghost_add(ctx, c->scid, ctx->cfg->id->scid_len);
+  srvrun_ghost_add(ctx->cfg->env, c->scid, ctx->cfg->id->scid_len, until_ms);
   if (c->l.spare_cid_len) {
-    srvrun_ghost_add(ctx, c->l.spare_cid, c->l.spare_cid_len);
+    srvrun_ghost_add(
+        ctx->cfg->env, c->l.spare_cid, c->l.spare_cid_len, until_ms);
   }
 }
 

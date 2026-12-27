@@ -35,9 +35,9 @@ typedef struct {
   u64 until_ms;
 } srvrun_ghost;
 
-/* How many freshly closed connections to remember, and for how long --
- * covers the peer's own closing period (a few RTTs to a few seconds)
- * without holding real slots. */
+/* How many freshly closed connections to remember, and for how long at
+ * least (srvrun_note_ghost) -- covers the peer's own closing period (a few RTTs
+ * to a few seconds) without holding real slots. */
 #define SRVRUN_GHOST_SLOTS 8
 #define SRVRUN_GHOST_MS 2000
 
