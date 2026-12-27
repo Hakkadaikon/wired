@@ -17,6 +17,12 @@ typedef struct {
   /** The slots whose acknowledgement the last wired_srvloop_ack_peek wrote,
    * one bit each; wired_srvloop_ack_mark_sent clears what those owe. */
   u8 ack_slots;
+  /** The slot whose acknowledgement comes first in the next packet: the one
+   * after the last that went out, so that one which found no room is not put
+   * off again and again. */
+  u8 ack_first;
+  /** ack_first once the last wired_srvloop_ack_peek is sent. */
+  u8 ack_next;
   /** RFC 9000 10.1: now_ms of the first ack-eliciting 1-RTT send since the
    * last receive (0 = none yet); the idle timer restarts here. srvloop only
    * sets it: srvrun owns clearing it on receipt (srvrun_serve_slot), so a

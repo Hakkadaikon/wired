@@ -1563,11 +1563,11 @@ static void test_srvrun_accept_rekeys_to_slot_scid(void) {
   /* the Initial's DCID keeps routing here (RFC 9000 7.2/17.2.2: a client
    * Initial retransmitted before it has seen the new SCID must still reach
    * this same slot, not spawn a duplicate connection) ... */
-  CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, g_sr_odcid, 8) == 0);
+  CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, g_sr_odcid, 8).slot == 0);
   /* ...and so does the slot's generated SCID */
   CHECK(
-      conntable_find(
-          table, WIRED_CONNTABLE_CAP, st.conns[0].scid, id.scid_len) == 0);
+      conntable_find(table, WIRED_CONNTABLE_CAP, st.conns[0].scid, id.scid_len)
+          .slot == 0);
 }
 
 /* RFC 9000 14/14.1: a datagram carrying an Initial packet below the
@@ -1592,7 +1592,7 @@ static void test_srvrun_size_violation_discards_no_slot(void) {
     srvrun_serve(&ctx, wired_mspan_of(dg, 1199)); /* below the 1200 floor */
   }
   CHECK(st.conns[0].up == 0); /* no slot claimed */
-  CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, g_sr_odcid, 8) == -1);
+  CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, g_sr_odcid, 8).slot == -1);
 }
 
 /* A zero- or one-byte datagram (s2n-quic GHSA-hxq4-mx37-fqvg class)
@@ -1729,7 +1729,7 @@ static void test_srvrun_full_conntable_sends_refusal(void) {
   close(pipefd[0]);
   CHECK(n > 0);
   /* no slot was claimed for the refused client */
-  CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, g_sr_odcid, 8) == -1);
+  CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, g_sr_odcid, 8).slot == -1);
 }
 
 static int sr_log_has(const char* log, const char* want) {
@@ -1823,8 +1823,8 @@ static void test_srvrun_full_table_evicts_oldest_idle_slot(void) {
     wired_span      dcid = wired_span_of(g_sr_odcid, 8);
     CHECK(srvrun_route_or_evict(&ctx, dcid, wired_mspan_of(dg, total)) == last);
   }
-  CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, lastcid, 8) == -1);
-  CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, g_sr_odcid, 8) == last);
+  CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, lastcid, 8).slot == -1);
+  CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, g_sr_odcid, 8).slot == last);
 }
 
 /* Grace floor: when every slot has been active within the last second, a
@@ -1846,10 +1846,10 @@ static void test_srvrun_full_table_all_active_still_refuses(void) {
     srvrun_step_ctx ctx = {&cfg, &peer, &st, 5000, 0};
     srvrun_serve(&ctx, wired_mspan_of(dg, total));
   }
-  CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, g_sr_odcid, 8) == -1);
+  CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, g_sr_odcid, 8).slot == -1);
   for (usz i = 0; i < WIRED_CONNTABLE_CAP; i++) {
     u8 cid[8] = {(u8)i, 1, 2, 3, 4, 5, 6, 7};
-    CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, cid, 8) == (int)i);
+    CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, cid, 8).slot == (int)i);
   }
 }
 
@@ -1874,8 +1874,8 @@ static void test_srvrun_full_table_grace_boundary_admits(void) {
     wired_span      dcid = wired_span_of(g_sr_odcid, 8);
     CHECK(srvrun_route_or_evict(&ctx, dcid, wired_mspan_of(dg, total)) == 0);
   }
-  CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, cid0, 8) == -1);
-  CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, g_sr_odcid, 8) == 0);
+  CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, cid0, 8).slot == -1);
+  CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, g_sr_odcid, 8).slot == 0);
 }
 
 /* An Initial whose DCID routes to an EXISTING slot (a retransmit) never
@@ -1901,7 +1901,7 @@ static void test_srvrun_full_table_retransmit_routes_no_evict(void) {
   }
   for (usz i = 0; i < WIRED_CONNTABLE_CAP; i++) {
     u8 cid[8] = {(u8)i, 1, 2, 3, 4, 5, 6, 7};
-    CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, cid, 8) == (int)i);
+    CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, cid, 8).slot == (int)i);
   }
 }
 
@@ -1929,7 +1929,7 @@ static void test_srvrun_full_table_short_header_no_evict(void) {
   }
   for (usz i = 0; i < WIRED_CONNTABLE_CAP; i++) {
     u8 cid[8] = {(u8)i, 1, 2, 3, 4, 5, 6, 7};
-    CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, cid, 8) == (int)i);
+    CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, cid, 8).slot == (int)i);
   }
 }
 
@@ -2500,8 +2500,9 @@ static void test_srvrun_issue_cid_redraws_on_spare_collision(void) {
   srvrun_cfg cfg      = {.core_id = -1, 0, 0, 0, 0};
   CHECK(conntable_insert(table, WIRED_CONNTABLE_CAP, prim, sizeof prim) == 0);
   CHECK(
-      conntable_set_alt2(table, WIRED_CONNTABLE_CAP, 0, spare, sizeof spare) ==
-      1);
+      conntable_set_path_cid(
+          table, WIRED_CONNTABLE_CAP, 0, 0, 1,
+          wired_span_of(spare, sizeof spare)) == 1);
   sr_cid_script[0] = 0xAA; /* == the spare: must be redrawn */
   sr_cid_script[1] = 0xBB;
   sr_cid_draws     = 0;
@@ -2603,8 +2604,8 @@ static void test_srvrun_initial_retransmit_resends_cached_flight(void) {
   /* still the same slot, same identity -- a fresh boot would have
    * regenerated scid and reset the boot cache */
   CHECK(
-      conntable_find(
-          table, WIRED_CONNTABLE_CAP, st.conns[0].scid, id.scid_len) == 0);
+      conntable_find(table, WIRED_CONNTABLE_CAP, st.conns[0].scid, id.scid_len)
+          .slot == 0);
   for (usz i = 0; i < id.scid_len; i++) {
     CHECK(st.conns[0].scid[i] == first_scid[i]);
   }
@@ -3841,13 +3842,13 @@ static void test_srvrun_split_ch_boots_across_datagrams(void) {
     st.conns[0].boot.any = 0;
     srvrun_serve(&ctx, wired_mspan_of(dg1, n1));
     CHECK(st.conns[0].up == 0); /* half a ClientHello: no boot yet */
-    CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, g_sr_odcid, 8) == 0);
+    CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, g_sr_odcid, 8).slot == 0);
     srvrun_serve(&ctx, wired_mspan_of(dg2, n2));
   }
   CHECK(st.conns[0].up == 1);
   CHECK(
-      conntable_find(
-          table, WIRED_CONNTABLE_CAP, st.conns[0].scid, id.scid_len) == 0);
+      conntable_find(table, WIRED_CONNTABLE_CAP, st.conns[0].scid, id.scid_len)
+          .slot == 0);
 }
 
 /* A boot that never completes is reclaimed by the idle sweep, and the freed
@@ -3883,7 +3884,7 @@ static void test_srvrun_stalled_boot_swept(void) {
     CHECK(st.conns[0].boot.any == 1);
     srvrun_sweep_idle(srvrun_test_envcfg(), &st, 1000 + WIRED_SRVRUN_IDLE_MS);
     /* reclaimed: table entry gone, accumulator emptied */
-    CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, g_sr_odcid, 8) == -1);
+    CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, g_sr_odcid, 8).slot == -1);
     CHECK(st.conns[0].boot.any == 0);
     /* the same slot claims and boots a fresh attempt */
     srvrun_serve(&ctx, wired_mspan_of(d1, n1));
@@ -3919,7 +3920,7 @@ static void test_srvrun_alien_version_claims_no_slot(void) {
     srvrun_serve(&ctx, wired_mspan_of(dg, sizeof dg));
   }
   CHECK(st.conns[0].up == 0);
-  CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, dg + 6, 6) == -1);
+  CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, dg + 6, 6).slot == -1);
 }
 
 /* UNCLAIM ON FAILURE: an Initial-shaped datagram whose cold start fails must
@@ -3942,7 +3943,7 @@ static void test_srvrun_failed_accept_unclaims(void) {
   }
   CHECK(st.conns[0].up == 0);
   /* no live entry remains for the junk DCID... */
-  CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, junk + 6, 8) == -1);
+  CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, junk + 6, 8).slot == -1);
   /* ...and the slot itself is still claimable */
   CHECK(conntable_insert(table, WIRED_CONNTABLE_CAP, junk + 6, 8) == 0);
 }
@@ -4011,14 +4012,14 @@ static void test_srvrun_peer_close_frees_slot(void) {
     srvrun_serve(&ctx, wired_mspan_of(spkt, slen));
     /* slot freed: up cleared, DCID no longer routes */
     CHECK(st.conns[0].up == 0);
-    CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, g_cli_scid, 6) == -1);
+    CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, g_cli_scid, 6).slot == -1);
     /* no reply was sent for the close (draining sends nothing) — the close
      * datagram itself is still logged as received */
     CHECK(sr_qlog_count("packet_sent") == 0);
     /* a later datagram on the dead DCID is dropped without new state */
     srvrun_serve(&ctx, wired_mspan_of(spkt, slen));
     CHECK(st.conns[0].up == 0);
-    CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, g_cli_scid, 6) == -1);
+    CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, g_cli_scid, 6).slot == -1);
   }
   srvrunt_qlog_unlink();
 }
@@ -4043,9 +4044,9 @@ static void test_srvrun_idle_sweep_evicts_expired(void) {
   srvrun_sweep_idle(srvrun_test_envcfg(), &st, 1000 + WIRED_SRVRUN_IDLE_MS);
   /* the expired slot is gone, the active one survives */
   CHECK(st.conns[0].up == 0);
-  CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, k1, 4) == -1);
+  CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, k1, 4).slot == -1);
   CHECK(st.conns[1].up == 1);
-  CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, k2, 4) == 1);
+  CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, k2, 4).slot == 1);
   /* the freed slot is claimable again */
   CHECK(conntable_insert(table, WIRED_CONNTABLE_CAP, k1, 4) == 0);
 }
@@ -6566,9 +6567,9 @@ static void sr_spare_setup(
           table, WIRED_CONNTABLE_CAP, f->s.sdrv.iscid, f->s.sdrv.iscid_len) ==
       0);
   CHECK(
-      conntable_set_alt2(
-          table, WIRED_CONNTABLE_CAP, 0, c->l.spare_cid, c->l.spare_cid_len) ==
-      1);
+      conntable_set_path_cid(
+          table, WIRED_CONNTABLE_CAP, 0, 0, 1,
+          wired_span_of(c->l.spare_cid, c->l.spare_cid_len)) == 1);
 }
 
 /* RFC 9000 5.1.1/19.16: the peer retiring the spare ID gets a fresh one
@@ -6616,9 +6617,9 @@ static void test_srvrun_retired_cid_replenished(void) {
     }
     CHECK(found == 1);
   }
-  CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, old, 6) == -1);
+  CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, old, 6).slot == -1);
   CHECK(ct_diffn(c.l.spare_cid, old, 6) != 0);
-  CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, c.l.spare_cid, 6) == 0);
+  CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, c.l.spare_cid, 6).slot == 0);
   /* RFC 9000 10.3.2: the replacement keeps the one SCID length */
   CHECK(c.l.spare_cid_len == id.scid_len);
   sr_net_close(&n);
@@ -11183,7 +11184,7 @@ static void test_srvrun_idle_sweep_without_wt_unaffected(void) {
   srvrun_sweep_idle(srvrun_test_envcfg(), &st, 1000 + WIRED_SRVRUN_IDLE_MS);
   CHECK(conns[0].up == 0);
   CHECK(conns[0].wt_active == 0);
-  CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, k, 4) == -1);
+  CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, k, 4).slot == -1);
 }
 
 /* QUIC DATAGRAM SEND (RFC 9221 5): srvrun_queue_datagram queues a payload,
@@ -18730,9 +18731,9 @@ static void test_srvrun_spare_cid_routes_from_accept(void) {
     srvrun_step_ctx ctx = {&cfg, 0, &st, 1000, 0};
     srvrun_open_done(&ctx, 0, 1);
   }
-  CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, spare, 6) == 0);
-  CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, c.scid, 6) == 0);
-  CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, odcid, 6) == 0);
+  CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, spare, 6).slot == 0);
+  CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, c.scid, 6).slot == 0);
+  CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, odcid, 6).slot == 0);
 }
 
 /* RFC 9000 8.2.2: the peer's own PATH_CHALLENGE draws a PATH_RESPONSE
@@ -19003,7 +19004,7 @@ static void test_srvrun_partial_ch_acked_and_rekeyed(void) {
     CHECK(st.conns[0].boot.opened == 1); /* the half was absorbed */
     CHECK(srvrun_test_send_count() > 0); /* ...and acked */
     /* pre-switch retransmits still route: the entry keeps the ODCID */
-    CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, g_sr_odcid, 8) == 0);
+    CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, g_sr_odcid, 8).slot == 0);
     /* the client's post-switch DCID (our scid) reaches the SAME pending
      * slot via the boot-scid fallback, never a competing fresh claim */
     CHECK(
@@ -27519,13 +27520,13 @@ static void test_srvrun_slow_trickle_preauth_evicted(void) {
     srvrun_serve(&ctx, wired_mspan_of(again, n1));
     srvrun_sweep_idle(&cfg, &st, ctx.now_ms);
     CHECK(st.conns[0].boot.any == 1);
-    CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, g_sr_odcid, 8) == 0);
+    CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, g_sr_odcid, 8).slot == 0);
     /* the per-arrival sweep (srvrun_serve_batch) at the deadline reclaims
      * the boot, one ms after its freshest fragment */
     srvrun_sweep_idle(&cfg, &st, 1000 + SRVRUN_BOOT_DEADLINE_MS);
   }
   CHECK(st.conns[0].boot.any == 0);
-  CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, g_sr_odcid, 8) == -1);
+  CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, g_sr_odcid, 8).slot == -1);
 }
 
 /* RFC 9000 21.6 / 10.1: a boot that has opened a client Handshake packet
@@ -31336,7 +31337,7 @@ static void test_srvrun_confirmed_slot_ignores_initial(void) {
   CHECK(st.conns[0].up == 1);
   CHECK(wired_server_is_confirmed(&st.conns[0].s));
   CHECK(st.conns[0].wt_active == 1);
-  CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, g_cli_scid, 6) == 0);
+  CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, g_cli_scid, 6).slot == 0);
   st.conns[0] = (srvrun_conn){0};
 }
 
@@ -31540,7 +31541,7 @@ static void test_srvrun_aux_evict_stays_in_pool(void) {
   st.conns[last].aux     = 1;
   st.conns[last].last_ms = 4500;
   CHECK(sr_aux_route(&st, 77) == -1);
-  CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, cid0, 8) == 0);
+  CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, cid0, 8).slot == 0);
   st.conns[last].last_ms = 100;
   CHECK(sr_aux_route(&st, 77) == last);
   sr_fill_table_busy(table, st.conns, 4500);
@@ -31577,7 +31578,7 @@ static void test_srvrun_aux_evict_pool_full_table_room(void) {
   st.conns[0].up      = 1;
   st.conns[0].last_ms = 100;
   CHECK(sr_aux_route(&st, 77) >= 0);
-  CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, cid0, 8) == -1);
+  CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, cid0, 8).slot == -1);
   sr_aux_pool_reset();
   st.conns[0] = (srvrun_conn){0};
 }
@@ -33036,7 +33037,7 @@ static void test_srvrun_retire_primary_cid_reissued(void) {
   c->pth[0].mig.next  = 2;
   g_sl_st.table       = g_srvrun_env.table;
   srvrun_note_cids(c);
-  c->l.retire_hit = 1; /* RETIRE_CONNECTION_ID seq 0 */
+  c->l.ids[0].retire_hit = 1; /* RETIRE_CONNECTION_ID seq 0 */
   srvrun_path_take_retires(&g_sl_ctx, c);
   CHECK(c->pth[0].mig.scid == 2 && c->pth[0].mig.next == 3);
   CHECK(n != 0 && ct_diffn(old, c->scid, n) != 0);
@@ -33478,7 +33479,7 @@ static void test_srvrun_bad_initial_closes_and_reverts(void) {
   }
   CHECK(srvrun_test_send_count() == 1); /* the Initial CONNECTION_CLOSE */
   CHECK(st.conns[0].up == 0);
-  CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, g_sr_odcid, 8) == -1);
+  CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, g_sr_odcid, 8).slot == -1);
 }
 
 /* RFC 9000 13.2.1: one ack-eliciting packet draws at most one ACK-only

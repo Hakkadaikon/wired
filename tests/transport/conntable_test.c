@@ -11,24 +11,24 @@ void test_conntable(void) {
   const u8 cid_b[] = {0xBB, 0xBB, 0xBB};
 
   /* empty table: nothing found */
-  CHECK(conntable_find(t, 4, cid_a, 2) == -1);
+  CHECK(conntable_find(t, 4, cid_a, 2).slot == -1);
 
   int ia = conntable_insert(t, 4, cid_a, 2);
   CHECK(ia >= 0);
-  CHECK(conntable_find(t, 4, cid_a, 2) == ia);
+  CHECK(conntable_find(t, 4, cid_a, 2).slot == ia);
   /* different CID, same length prefix: no match */
-  CHECK(conntable_find(t, 4, cid_b, 3) == -1);
+  CHECK(conntable_find(t, 4, cid_b, 3).slot == -1);
 
   int ib = conntable_insert(t, 4, cid_b, 3);
   CHECK(ib >= 0);
   CHECK(ib != ia);
-  CHECK(conntable_find(t, 4, cid_b, 3) == ib);
+  CHECK(conntable_find(t, 4, cid_b, 3).slot == ib);
 
   /* remove frees the slot; find no longer matches */
   conntable_remove(t, 4, ia);
-  CHECK(conntable_find(t, 4, cid_a, 2) == -1);
+  CHECK(conntable_find(t, 4, cid_a, 2).slot == -1);
   /* the other connection is unaffected */
-  CHECK(conntable_find(t, 4, cid_b, 3) == ib);
+  CHECK(conntable_find(t, 4, cid_b, 3).slot == ib);
 
   /* the freed slot can be reused */
   int ia2 = conntable_insert(t, 4, cid_a, 2);
@@ -54,23 +54,25 @@ void test_conntable(void) {
    * because the first flight was lost -- still reaches this same slot
    * instead of spawning a duplicate connection, RFC 9000 7.2/17.2.2). */
   const u8 cid_f[] = {0xF0, 0xF1, 0xF2, 0xF3};
-  CHECK(conntable_rekey(t, 4, ib, cid_f, 4) == 1);
-  CHECK(conntable_find(t, 4, cid_b, 3) == ib); /* old key still routes */
-  CHECK(conntable_find(t, 4, cid_f, 4) == ib); /* new key routes too */
+  CHECK(conntable_set_path_cid(t, 4, ib, 0, 0, wired_span_of(cid_f, 4)) == 1);
+  CHECK(conntable_find(t, 4, cid_b, 3).slot == ib); /* old key still routes */
+  CHECK(conntable_find(t, 4, cid_f, 4).slot == ib); /* new key routes too */
 
   /* rekey rejects an oversized CID and leaves both keys untouched */
-  CHECK(conntable_rekey(t, 4, ib, too_long, WIRED_MAX_CID_LEN + 1) == 0);
-  CHECK(conntable_find(t, 4, cid_b, 3) == ib);
-  CHECK(conntable_find(t, 4, cid_f, 4) == ib);
+  CHECK(
+      conntable_set_path_cid(
+          t, 4, ib, 0, 0, wired_span_of(too_long, WIRED_MAX_CID_LEN + 1)) == 0);
+  CHECK(conntable_find(t, 4, cid_b, 3).slot == ib);
+  CHECK(conntable_find(t, 4, cid_f, 4).slot == ib);
 
   /* removing the slot un-routes both its CIDs */
   conntable_remove(t, 4, ib);
-  CHECK(conntable_find(t, 4, cid_b, 3) == -1);
-  CHECK(conntable_find(t, 4, cid_f, 4) == -1);
+  CHECK(conntable_find(t, 4, cid_b, 3).slot == -1);
+  CHECK(conntable_find(t, 4, cid_f, 4).slot == -1);
 
   /* rekey rejects an out-of-range index */
-  CHECK(conntable_rekey(t, 4, -1, cid_f, 4) == 0);
-  CHECK(conntable_rekey(t, 4, 4, cid_f, 4) == 0);
+  CHECK(conntable_set_path_cid(t, 4, -1, 0, 0, wired_span_of(cid_f, 4)) == 0);
+  CHECK(conntable_set_path_cid(t, 4, 4, 0, 0, wired_span_of(cid_f, 4)) == 0);
 }
 
 #define CONNTABLE_T_CAP 64
@@ -91,9 +93,13 @@ static void conntable_t_fill(conntable* t) {
     conntable_t_cid(c, s, 0);
     CHECK(conntable_insert(t, CONNTABLE_T_CAP, c, 8) == s);
     conntable_t_cid(c, s, 1);
-    CHECK(conntable_rekey(t, CONNTABLE_T_CAP, s, c, 8) == 1);
+    CHECK(
+        conntable_set_path_cid(
+            t, CONNTABLE_T_CAP, s, 0, 0, wired_span_of(c, 8)) == 1);
     conntable_t_cid(c, s, 2);
-    CHECK(conntable_set_alt2(t, CONNTABLE_T_CAP, s, c, 8) == 1);
+    CHECK(
+        conntable_set_path_cid(
+            t, CONNTABLE_T_CAP, s, 0, 1, wired_span_of(c, 8)) == 1);
   }
 }
 
@@ -103,7 +109,7 @@ static int conntable_t_routes(const conntable* t, int s, int want) {
   int ok = 1;
   for (int k = 0; k < 3; k++) {
     conntable_t_cid(c, s, k);
-    ok = ok && conntable_find(t, CONNTABLE_T_CAP, c, 8) == want;
+    ok = ok && conntable_find(t, CONNTABLE_T_CAP, c, 8).slot == want;
   }
   return ok;
 }
@@ -124,7 +130,7 @@ void test_conntable_hash(void) {
   CHECK(all);
   u8 c[8];
   conntable_t_cid(c, CONNTABLE_T_CAP, 0); /* never inserted */
-  CHECK(conntable_find(t, CONNTABLE_T_CAP, c, 8) == -1);
+  CHECK(conntable_find(t, CONNTABLE_T_CAP, c, 8).slot == -1);
   CHECK(conntable_insert(t, CONNTABLE_T_CAP, c, 8) == -1); /* full */
 
   for (int s = 0; s < CONNTABLE_T_CAP; s += 2) {
@@ -140,21 +146,25 @@ void test_conntable_hash(void) {
   u8 old[8];
   u8 nu[8] = {0xFE, 0xED, 0, 0, 0, 0, 0, 1};
   conntable_t_cid(old, 1, 1); /* primary after rekey */
-  CHECK(conntable_set_cid(t, CONNTABLE_T_CAP, 1, nu, 8) == 1);
-  CHECK(conntable_find(t, CONNTABLE_T_CAP, old, 8) == -1);
-  CHECK(conntable_find(t, CONNTABLE_T_CAP, nu, 8) == 1);
+  CHECK(
+      conntable_set_path_cid(
+          t, CONNTABLE_T_CAP, 1, 0, 0, wired_span_of(nu, 8)) == 1);
+  CHECK(conntable_find(t, CONNTABLE_T_CAP, old, 8).slot == -1);
+  CHECK(conntable_find(t, CONNTABLE_T_CAP, nu, 8).slot == 1);
 
   /* a replaced alt2 stops routing */
   conntable_t_cid(old, 3, 2);
   nu[7] = 3;
-  CHECK(conntable_set_alt2(t, CONNTABLE_T_CAP, 3, nu, 8) == 1);
-  CHECK(conntable_find(t, CONNTABLE_T_CAP, old, 8) == -1);
-  CHECK(conntable_find(t, CONNTABLE_T_CAP, nu, 8) == 3);
+  CHECK(
+      conntable_set_path_cid(
+          t, CONNTABLE_T_CAP, 3, 0, 1, wired_span_of(nu, 8)) == 1);
+  CHECK(conntable_find(t, CONNTABLE_T_CAP, old, 8).slot == -1);
+  CHECK(conntable_find(t, CONNTABLE_T_CAP, nu, 8).slot == 3);
 
   /* a freed slot is reused and its new CID routes */
   conntable_t_cid(c, CONNTABLE_T_CAP + 1, 0);
   CHECK(conntable_insert(t, CONNTABLE_T_CAP, c, 8) == 0);
-  CHECK(conntable_find(t, CONNTABLE_T_CAP, c, 8) == 0);
+  CHECK(conntable_find(t, CONNTABLE_T_CAP, c, 8).slot == 0);
   conntable_t_edges();
 }
 
@@ -179,11 +189,11 @@ static void conntable_t_collide(void) {
   for (int i = 0; i < 3; i++) {
     CHECK(conntable_insert(t, 4, c[i], 8) == i);
   }
-  CHECK(conntable_find(t, 4, c[2], 8) == 2);
+  CHECK(conntable_find(t, 4, c[2], 8).slot == 2);
   conntable_remove(t, 4, 0);
-  CHECK(conntable_find(t, 4, c[0], 8) == -1);
-  CHECK(conntable_find(t, 4, c[1], 8) == 1);
-  CHECK(conntable_find(t, 4, c[2], 8) == 2);
+  CHECK(conntable_find(t, 4, c[0], 8).slot == -1);
+  CHECK(conntable_find(t, 4, c[1], 8).slot == 1);
+  CHECK(conntable_find(t, 4, c[2], 8).slot == 2);
 }
 
 /* A chain starting at the last bucket wraps to bucket 0. */
@@ -197,7 +207,7 @@ static void conntable_t_wrap(void) {
   CHECK(conntable_insert(t, 4, c[1], 8) == 1);
   CHECK(*conntable_bucket(t, last) == 1);
   CHECK(*conntable_bucket(t, 0) == 2);
-  CHECK(conntable_find(t, 4, c[1], 8) == 1);
+  CHECK(conntable_find(t, 4, c[1], 8).slot == 1);
 }
 
 /* Reusing slot 0 drops all 3 CIDs of its previous connection. */
@@ -209,7 +219,7 @@ static void conntable_t_reuse(void) {
   conntable_t_cid(c, CONNTABLE_T_CAP + 2, 0);
   CHECK(conntable_insert(t, CONNTABLE_T_CAP, c, 8) == 0);
   CHECK(conntable_t_routes(t, 0, -1));
-  CHECK(conntable_find(t, CONNTABLE_T_CAP, c, 8) == 0);
+  CHECK(conntable_find(t, CONNTABLE_T_CAP, c, 8).slot == 0);
 }
 
 /* 1 if any of 16 CIDs gets a different home under seeds a and b. */
@@ -219,9 +229,11 @@ static int conntable_t_seed_moves(conntable* t, u32 a, u32 b) {
   for (int j = 0; j < 16; j++) {
     conntable_t_cid(c, j, 0);
     conntable_seed(t, CONNTABLE_T_CAP, a);
-    usz ha = conntable_home(t, wired_span_of(c, 8), CONNTABLE_T_CAP * 4);
+    usz ha =
+        conntable_home(t, wired_span_of(c, 8), CONNTABLE_T_CAP * CONNTABLE_HB);
     conntable_seed(t, CONNTABLE_T_CAP, b);
-    moved |= ha != conntable_home(t, wired_span_of(c, 8), CONNTABLE_T_CAP * 4);
+    moved |= ha != conntable_home(
+                       t, wired_span_of(c, 8), CONNTABLE_T_CAP * CONNTABLE_HB);
   }
   return moved;
 }
@@ -253,14 +265,119 @@ static void conntable_t_bounds(void) {
   conntable_remove(t, 4, -1);
   conntable_remove(t, 4, 4);
   CHECK(slab[0].live == 1 && slab[5].live == 1);
-  CHECK(t[0].live == 1 && conntable_find(t, 4, c, 8) == 0);
-  CHECK(conntable_set_cid(t, 4, 4, c, 8) == 0);
-  CHECK(conntable_set_alt2(t, 4, -1, c, 8) == 0);
-  CHECK(conntable_set_alt2(t, 4, 0, c, WIRED_MAX_CID_LEN + 1) == 0);
-  CHECK(conntable_find(t, 0, c, 8) == -1);
+  CHECK(t[0].live == 1 && conntable_find(t, 4, c, 8).slot == 0);
+  CHECK(conntable_set_path_cid(t, 4, 4, 0, 0, wired_span_of(c, 8)) == 0);
+  CHECK(conntable_set_path_cid(t, 4, -1, 0, 1, wired_span_of(c, 8)) == 0);
+  CHECK(
+      conntable_set_path_cid(
+          t, 4, 0, 0, 1, wired_span_of(c, WIRED_MAX_CID_LEN + 1)) == 0);
+  CHECK(conntable_find(t, 0, c, 8).slot == -1);
 }
 
+#if WIRED_PATH_SLOTS > 1
+/* CID number k of slot s: CONNTABLE_IDS per slot, all distinct. */
+static wired_span conntable_t_id(u8 out[8], int s, int k) {
+  conntable_t_cid(out, 0, 0);
+  out[0] = (u8)s;
+  out[1] = (u8)k;
+  return wired_span_of(out, 8);
+}
+
+static conntable_hit conntable_t_find(
+    const conntable* t, usz cap, wired_span c) {
+  return conntable_find(t, cap, c.p, (u8)c.n);
+}
+
+/* Slot s with every CID it can have. */
+static void conntable_t_all_ids(conntable* t, usz cap, int s) {
+  u8 c[8];
+  CHECK(conntable_insert(t, cap, conntable_t_id(c, s, 0).p, 8) == s);
+  for (int k = 1; k < CONNTABLE_IDS; k++) {
+    CHECK(
+        conntable_set_path_cid(
+            t, cap, s, (k - 1) / 2, (k - 1) % 2, conntable_t_id(c, s, k)) == 1);
+  }
+}
+
+/* RFC 10069 3.2: the ID names the path it was issued for. */
+static void test_conntable_mp_find(void) {
+  conntable     t[4];
+  u8            c[8];
+  conntable_hit h;
+  conntable_init(t, 4);
+  conntable_t_all_ids(t, 4, 0);
+  h = conntable_t_find(t, 4, conntable_t_id(c, 0, 0));
+  CHECK(h.slot == 0 && h.path == 0);
+  h = conntable_t_find(t, 4, conntable_t_id(c, 0, 2));
+  CHECK(h.slot == 0 && h.path == 0);
+  h = conntable_t_find(t, 4, conntable_t_id(c, 0, CONNTABLE_IDS - 1));
+  CHECK(h.slot == 0 && h.path == WIRED_PATH_SLOTS - 1);
+  CHECK(
+      conntable_set_path_cid(
+          t, 4, 0, WIRED_PATH_SLOTS - 1, 1, conntable_t_id(c, 9, 9)) == 1);
+  h = conntable_t_find(t, 4, conntable_t_id(c, 9, 9));
+  CHECK(h.slot == 0 && h.path == WIRED_PATH_SLOTS - 1);
+  h = conntable_t_find(t, 4, conntable_t_id(c, 0, CONNTABLE_IDS - 1));
+  CHECK(h.slot == -1);
+}
+
+/* Every connection with every ID: each is found, and the search for one that
+ * is not there ends. */
+static void test_conntable_mp_full(void) {
+  static conntable t[CONNTABLE_T_CAP];
+  u8               c[8];
+  int              ok = 1;
+  conntable_init(t, CONNTABLE_T_CAP);
+  for (int s = 0; s < CONNTABLE_T_CAP; s++) {
+    conntable_t_all_ids(t, CONNTABLE_T_CAP, s);
+  }
+  for (int i = 0; i < CONNTABLE_T_CAP * CONNTABLE_IDS; i++) {
+    int           s = i / CONNTABLE_IDS, k = i % CONNTABLE_IDS;
+    conntable_hit h =
+        conntable_t_find(t, CONNTABLE_T_CAP, conntable_t_id(c, s, k));
+    ok &= h.slot == s && h.path == (k ? (k - 1) / 2 : 0);
+    h = conntable_t_find(t, CONNTABLE_T_CAP, conntable_t_id(c, s, 100 + k));
+    ok &= h.slot == -1;
+  }
+  CHECK(ok);
+}
+
+/* Buckets of t in use. */
+static int conntable_t_used(const conntable* t, usz cap) {
+  int n = 0;
+  for (usz b = 0; b < cap * CONNTABLE_HB; b++) {
+    n += *conntable_bucket_at(t, b) != 0;
+  }
+  return n;
+}
+
+/* A connection's first IDs rebuild nothing: the bucket of a connection that
+ * ended, which only a rebuild clears, is still there. */
+static void test_conntable_mp_batch(void) {
+  conntable t[4];
+  u8        c[8];
+  conntable_init(t, 4);
+  CHECK(conntable_insert(t, 4, conntable_t_id(c, 0, 0).p, 8) == 0);
+  CHECK(conntable_insert(t, 4, conntable_t_id(c, 1, 0).p, 8) == 1);
+  conntable_remove(t, 4, 0);
+  for (int k = 1; k < CONNTABLE_IDS; k++) {
+    CHECK(
+        conntable_set_path_cid(
+            t, 4, 1, (k - 1) / 2, (k - 1) % 2, conntable_t_id(c, 1, k)) == 1);
+    CHECK(conntable_t_find(t, 4, wired_span_of(c, 8)).slot == 1);
+  }
+  CHECK(conntable_t_used(t, 4) == 1 + CONNTABLE_IDS);
+  CHECK(conntable_set_path_cid(t, 4, 1, 0, 0, conntable_t_id(c, 9, 9)) == 1);
+  CHECK(conntable_t_used(t, 4) == CONNTABLE_IDS);
+}
+#endif
+
 static void conntable_t_edges(void) {
+#if WIRED_PATH_SLOTS > 1
+  test_conntable_mp_find();
+  test_conntable_mp_full();
+  test_conntable_mp_batch();
+#endif
   conntable_t_bounds();
   conntable_t_collide();
   conntable_t_wrap();

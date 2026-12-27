@@ -1,19 +1,31 @@
 #include "app/http3/server/srvrun/srvrun_impl.h"
+#include "transport/packet/frame/frame/mpfr.h"
 
-static void srvrun_send_retire(const srvrun_cfg* cfg, srvrun_conn* c, u64 seq);
+static void srvrun_send_retire(
+    const srvrun_cfg* cfg, srvrun_conn* c, int slot, u64 seq);
 static void srvrun_path_keys(
     const srvrun_cfg*  cfg,
     const srvrun_conn* c,
     pathsel_key        t[3 + PATHSEL_SLOTS]);
 static int srvrun_path_live(const srvrun_conn* c);
 
-/* Seal one RETIRE_CONNECTION_ID frame (RFC 9000 19.16) as its own 1-RTT
- * packet, kept for resending until ACKed (13.3), and send it on the send
- * path. */
-static void srvrun_send_retire(const srvrun_cfg* cfg, srvrun_conn* c, u64 seq) {
-  u8 pl[16];
+/* RFC 9000 19.16; with multipath RFC 10069 4.5's frame, for path ID 0 too. */
+static usz srvrun_retire_encode(
+    const srvrun_conn* c, int slot, u64 seq, wired_mspan out) {
+  mpfr_pair f = {MPFR_PATH_RETIRE_CONNECTION_ID, {c->mp.slot[slot].id, seq}};
+  return c->l.mp_on ? mpfr_pair_encode(out.p, out.n, &f)
+                    : retire_cid_encode(out.p, out.n, seq);
+}
+
+/* Seal the retirement of the peer's ID seq of slot's path as its own 1-RTT
+ * packet, kept for resending until ACKed (RFC 9000 13.3), and send it on the
+ * send path. */
+static void srvrun_send_retire(
+    const srvrun_cfg* cfg, srvrun_conn* c, int slot, u64 seq) {
+  u8 pl[24];
   srvrun_send_kept(
-      cfg, c, pl, retire_cid_encode(pl, sizeof pl, seq),
+      cfg, c, pl,
+      srvrun_retire_encode(c, slot, seq, wired_mspan_of(pl, sizeof pl)),
       "RETIRE_CONNECTION_ID sent\n");
 }
 
@@ -31,19 +43,26 @@ static void srvrun_path_keys(
   }
 }
 
-/* RFC 9000 5.1.2: retire the peer IDs no tracked path uses and those the
- * peer asked to retire. Each RETIRE_CONNECTION_ID is resent until ACKed; one
+static void srvrun_retire_owed(
+    const srvrun_cfg* cfg, srvrun_conn* c, int slot) {
+  u64 seq;
+  while (srvrun_rst_room(c) && peercid_take_retire(&c->pth[slot].pcid, &seq)) {
+    srvrun_send_retire(cfg, c, slot, seq);
+  }
+}
+
+/* RFC 9000 5.1.2: retire the peer IDs of the send path no tracked address
+ * uses, and those of any path the peer asked to retire: also of one not in
+ * use yet. Each RETIRE_CONNECTION_ID is resent until ACKed; one
  * is taken off the queue (at most PEERCID_RETIRE, twice the advertised
  * active_connection_id_limit) only while a resend entry is free, which
  * bounds the retirements awaiting acknowledgment. */
 void srvrun_path_retire(const srvrun_cfg* cfg, srvrun_conn* c) {
   pathsel_key t[3 + PATHSEL_SLOTS];
-  u64         seq;
-  peercid*    p = &c->pth[c->l.txp].pcid;
   srvrun_path_keys(cfg, c, t);
-  peercid_sweep(p, t, 3 + PATHSEL_SLOTS);
-  while (srvrun_rst_room(c) && peercid_take_retire(p, &seq)) {
-    srvrun_send_retire(cfg, c, seq);
+  peercid_sweep(&c->pth[c->l.txp].pcid, t, 3 + PATHSEL_SLOTS);
+  for (int i = 0; i < c->mp.n; i++) {
+    srvrun_retire_owed(cfg, c, i);
   }
 }
 
@@ -83,13 +102,26 @@ void srvrun_path_note_err(srvrun_conn* c, int err) {
   c->cid_err = c->cid_err ? c->cid_err : (u8)err;
 }
 
-/* RFC 9000 5.1/19.15: the step has added its NEW_CONNECTION_ID frames to the
- * pool (a violation closes at the step's end, srvrun_close_on_cid); the send
- * path takes a fresh ID if its own was retired. */
-void srvrun_path_take_cids(const srvrun_cfg* cfg, srvrun_conn* c) {
+/* The path in l.txp takes a fresh ID if its own was retired. */
+static void srvrun_path_renew(const srvrun_cfg* cfg, srvrun_conn* c) {
   pathsel_key s = srvrun_send_key(cfg, c);
+  if (c->pth[c->l.txp].path.seeded) {
+    srvrun_path_move(cfg, c, &s);
+  }
+}
+
+/* RFC 9000 5.1/19.15: the step has added its NEW_CONNECTION_ID frames to the
+ * pools (a violation closes at the step's end, srvrun_close_on_cid); each
+ * path in use takes one if it has to. */
+void srvrun_path_take_cids(const srvrun_cfg* cfg, srvrun_conn* c) {
+  u8 txp = c->l.txp;
   srvrun_path_note_err(c, c->l.ncid_err);
-  srvrun_path_move(cfg, c, &s);
+  for (int i = srvrun_pth_next(c, 0); i < c->mp.n;
+       i     = srvrun_pth_next(c, i + 1)) {
+    c->l.txp = (u8)i;
+    srvrun_path_renew(cfg, c);
+  }
+  c->l.txp = txp;
 }
 
 /* dg leads with a short header long enough to hold a server ID. */

@@ -116,15 +116,20 @@ wired_span srvrun_dcid(wired_mspan dg, u8 short_hdr_len) {
   return dcidresolve_dcid(dg, dcid_len);
 }
 
-/* Find the live slot this datagram's DCID matches. -1 if none does (the
- * datagram is malformed, or its DCID belongs to no connection this process
+/* Find the live slot this datagram's DCID matches, and note there which path
+ * the DCID was issued for (RFC 10069 3.2: it names the path). -1 if none does
+ * (the datagram is malformed, or its DCID belongs to no connection this process
  * has open). */
 int srvrun_find_slot(const srvrun_step_ctx* ctx, wired_span dcid) {
+  conntable_hit h;
   if (dcid.p == 0) {
     return -1;
   }
-  return conntable_find(
-      ctx->st->table, WIRED_CONNTABLE_CAP, dcid.p, (u8)dcid.n);
+  h = conntable_find(ctx->st->table, WIRED_CONNTABLE_CAP, dcid.p, (u8)dcid.n);
+  if (h.slot >= 0) {
+    ctx->st->conns[h.slot].l.rxp = h.path;
+  }
+  return h.slot;
 }
 
 /* Claim a free slot for a DCID no live connection matches. Only a fresh
@@ -211,7 +216,7 @@ static int srvrun_cid_fresh(
     return 0;
   }
   srvrun_route_cid(cfg, cid, cid_len);
-  return conntable_find(t, WIRED_CONNTABLE_CAP, cid, cid_len) < 0;
+  return conntable_find(t, WIRED_CONNTABLE_CAP, cid, cid_len).slot < 0;
 }
 
 /* Collision-redraw attempts: with <= 64 live connections' CIDs in a

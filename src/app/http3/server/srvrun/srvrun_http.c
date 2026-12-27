@@ -25,8 +25,8 @@ static void srvrun_spin_admin(const srvrun_cfg* cfg, wired_server* s) {
   }
 }
 
-/* Cold-start outcome for a slot: on success, rekey its table entry to the
- * slot's own SCID — the DCID the client addresses from its second flight on
+/* Cold-start outcome for a slot: on success, route the slot's
+ * own SCID to it too — the DCID the client addresses from its second flight on
  * (RFC 9000 7.2) — on failure, roll the whole claim back so the slot is not
  * leaked. */
 void srvrun_open_done(const srvrun_step_ctx* ctx, int slot, int ok) {
@@ -36,9 +36,9 @@ void srvrun_open_done(const srvrun_step_ctx* ctx, int slot, int ok) {
     srvrun_free_slot(ctx->cfg, ctx->st, slot);
     return;
   }
-  conntable_rekey(
-      ctx->st->table, WIRED_CONNTABLE_CAP, slot, c->scid,
-      ctx->cfg->id->scid_len);
+  conntable_set_path_cid(
+      ctx->st->table, WIRED_CONNTABLE_CAP, slot, 0, 0,
+      wired_span_of(c->scid, ctx->cfg->id->scid_len));
   srvrun_spin_admin(ctx->cfg, &c->s);
   /* RFC 9000 5.1.1: the spare CID this accept advertises (the
    * preferred_address parameter or the NEW_CONNECTION_ID frame) is usable
@@ -46,9 +46,9 @@ void srvrun_open_done(const srvrun_step_ctx* ctx, int slot, int ok) {
    * to it right after the handshake flight, long before any migration --
    * so it must route here from the same moment. */
   if (c->l.spare_cid_len) {
-    conntable_set_alt2(
-        ctx->st->table, WIRED_CONNTABLE_CAP, slot, c->l.spare_cid,
-        c->l.spare_cid_len);
+    conntable_set_path_cid(
+        ctx->st->table, WIRED_CONNTABLE_CAP, slot, 0, 1,
+        wired_span_of(c->l.spare_cid, c->l.spare_cid_len));
   }
 }
 

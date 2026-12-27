@@ -118,17 +118,11 @@ void srvrun_ack_tick_slot(const srvrun_step_ctx* ctx, int slot) {
   srvrun_flush_deferred_ack(ctx, c);
 }
 
-/* RFC 9000 13.2.1/13.2.2: a step whose deferred ACK found no slice to ride
- * flushes it as the traditional bare-ACK datagram, so deferral never delays
- * an ACK past the pre-existing upper bound (the delay window still gates
- * this packet, exactly like respond.c's emit_ack_only did). */
-void srvrun_flush_deferred_ack(const srvrun_step_ctx* ctx, srvrun_conn* c) {
+/* One packet with nothing but the ACKs that are owed. */
+static void srvrun_send_bare_ack(const srvrun_step_ctx* ctx, srvrun_conn* c) {
   /* RFC 9000 13.2.4 / 13.2.7: a PING ahead of the ACK */
   u8  pl[1 + SRVRUN_ACK_ROOM];
   usz al, pg;
-  if (!srvrun_deferred_ack_due(c)) {
-    return;
-  }
   /* shortcut: the PING rides the bare ACK past cwnd/pacing (RFC 9002 7),
    * one small packet per 20; gate on cwnd if it ever matters. */
   pg = srvloop_ack_ping(&c->l, pl);
@@ -137,6 +131,25 @@ void srvrun_flush_deferred_ack(const srvrun_step_ctx* ctx, srvrun_conn* c) {
     srvrun_seal_send_slice(
         ctx, c, wired_span_of(pl, pg + al), srvloop_take_pn(&c->l), al);
   }
+}
+
+/* RFC 10069 4.1: PATH_ACKs without room in one packet get another now, not
+ * with the next arrival or at the end of the delay window. */
+static void srvrun_send_due_acks(const srvrun_step_ctx* ctx, srvrun_conn* c) {
+  for (int i = 0; i < c->mp.n && wired_srvloop_ack_due(&c->l); i++) {
+    srvrun_send_bare_ack(ctx, c);
+  }
+}
+
+/* RFC 9000 13.2.1/13.2.2: a step whose deferred ACK found no slice to ride
+ * flushes it as the traditional bare-ACK datagram, so deferral never delays
+ * an ACK past the pre-existing upper bound (the delay window still gates
+ * this packet, exactly like respond.c's emit_ack_only did). */
+void srvrun_flush_deferred_ack(const srvrun_step_ctx* ctx, srvrun_conn* c) {
+  if (!srvrun_deferred_ack_due(c)) {
+    return;
+  }
+  srvrun_send_due_acks(ctx, c);
   srvrun_stage_flush(ctx->cfg); /* the bare ACK stages like a slice; nothing
                                  * later this step would flush it */
 }

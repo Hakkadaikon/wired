@@ -609,6 +609,7 @@
 #include "app/http3/server/srvloop/dispatch_max_reset.c"
 #include "app/http3/server/srvloop/dispatch_mp.c"
 #include "app/http3/server/srvloop/dispatch_ncid.c"
+#include "app/http3/server/srvloop/dispatch_credit.c"
 #include "app/http3/server/srvloop/dispatch_qdec.c"
 #include "app/http3/server/srvloop/dispatch_qenc.c"
 #include "app/http3/server/srvloop/dispatch_wt_bidi.c"
@@ -627,6 +628,7 @@
 #include "app/http3/server/srvloop/send.c"
 #include "app/http3/server/srvloop/srvloop_sent.c"
 #include "app/http3/server/srvloop/respond.c"
+#include "app/http3/server/srvloop/respond_ack.c"
 #include "app/http3/server/srvloop/respond_app.c"
 #include "app/http3/server/srvloop/respond_body.c"
 #include "app/http3/server/srvloop/respond_confirm.c"
@@ -678,6 +680,7 @@
 #include "app/http3/server/srvrun/srvrun_aead.c"
 #include "app/http3/server/srvrun/srvrun_amp.c"
 #include "app/http3/server/srvrun/srvrun_own_cid.c"
+#include "app/http3/server/srvrun/srvrun_mp_cid.c"
 #include "app/http3/server/srvrun/srvrun_path_cc.c"
 #include "app/http3/server/srvrun/srvrun_peer_reset.c"
 #include "app/http3/server/srvrun/srvrun_answer.c"
@@ -1461,6 +1464,7 @@
 #include "app/srvrun_rfc9204_test.c"
 #include "app/srvrun_rfc9218_test.c"
 #include "app/srvrun_mp_test.c"
+#include "app/srvrun_mp_cid_test.c"
 #include "app/sigmask_test.c"
 #include "app/certreload_test.c"
 #include "app/srvkeys_test.c"
@@ -2048,6 +2052,7 @@ int main(void) {
   test_srvrun_rfc9204();
   test_srvrun_rfc9218();
   test_srvrun_mp();
+  test_srvrun_mp_cid();
   test_sigmask();
   test_certreload();
   test_srvkeys();

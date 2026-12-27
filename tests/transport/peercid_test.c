@@ -337,7 +337,31 @@ static void test_peercid_slide_edge(void) {
   CHECK(peercid_take_retire(&p, &seq) == 1 && seq == 0);
 }
 
+/* 1 if a datagram ending in f's token, whose ID p sends with, is a reset. */
+static int pc_resets(peercid* p, const ncid_frame* f) {
+  pathsel_key k      = pc_key(3, 1);
+  u8          dg[40] = {0x40};
+  bytes_memcpy(dg + sizeof dg - NCID_TOKEN, f->token, NCID_TOKEN);
+  CHECK(peercid_bind(p, &k) != 0);
+  return peercid_reset_match(p, dg, sizeof dg);
+}
+
+/* RFC 9000 10.3.1, RFC 10069 4.4: sequence 0 has a reset token when it came
+ * in a frame, not when it is the handshake's ID. */
+static void test_peercid_mp_token(void) {
+  peercid    p = {0};
+  ncid_frame f = pc_ncid(0, 0, 0xc0), none = {0};
+  bytes_memset(f.token, 0x5a, NCID_TOKEN);
+  CHECK(peercid_add(&p, &f) == 0);
+  CHECK(pc_resets(&p, &f) == 1);
+  CHECK(peercid_has(&p, &f) == 1);
+  peercid_init(&p, wired_span_of(f.cid, f.cid_len));
+  CHECK(pc_resets(&p, &none) == 0);
+  CHECK(peercid_has(&p, &f) == 1 && peercid_has(&p, &none) == 0);
+}
+
 void test_peercid(void) {
+  test_peercid_mp_token();
   test_peercid_slide_far();
   test_peercid_slide_edge();
   test_peercid_retired_repeat_ignored();

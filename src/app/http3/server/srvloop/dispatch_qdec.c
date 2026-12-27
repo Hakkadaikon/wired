@@ -117,13 +117,23 @@ int dispatch_gather_closes(
   return srvloop_gather_stream_closes(ctx->l, payload.p, payload.n);
 }
 
+/* The frames about paths and connection IDs (RFC 9000 19.15 to 19.18, RFC
+ * 10069 4). */
+static int dispatch_gather_paths(wired_srvloop* l, wired_span payload) {
+  int got_path_resp = srvloop_gather_path_response(l, payload.p, payload.n);
+  int got_path_chal = srvloop_gather_path_challenge(l, payload.p, payload.n);
+  int got_ncid      = srvloop_gather_ncid(l, payload.p, payload.n);
+  int got_retire    = srvloop_gather_retire(l, payload.p, payload.n);
+  int got_mp        = srvloop_gather_mp(l, payload.p, payload.n);
+  return got_path_resp | got_path_chal | got_ncid | got_retire | got_mp;
+}
+
 /* RFC 9000 19.9/19.10: 1 if ctx has a loop to latch a flow-control update
  * into and this payload carried a MAX_DATA or MAX_STREAM_DATA frame,
  * mirroring dispatch_gather_closes for the flow-control frame kinds. */
 int dispatch_gather_flowctl(
     const wired_srvloop_dispatch_ctx* ctx, wired_span payload) {
-  int got_max_data, got_max_stream_data, got_max_streams, got_streams_blocked,
-      got_path_resp, got_path_chal, got_ncid, got_retire;
+  int got_max_data, got_max_stream_data, got_max_streams, got_streams_blocked;
   if (!ctx->l) {
     return 0;
   }
@@ -134,13 +144,8 @@ int dispatch_gather_flowctl(
       srvloop_gather_max_streams_uni(ctx->l, payload.p, payload.n);
   got_streams_blocked =
       srvloop_gather_streams_blocked(ctx->l, payload.p, payload.n);
-  got_path_resp = srvloop_gather_path_response(ctx->l, payload.p, payload.n);
-  got_path_chal = srvloop_gather_path_challenge(ctx->l, payload.p, payload.n);
-  got_ncid      = srvloop_gather_ncid(ctx->l, payload.p, payload.n);
-  got_retire    = srvloop_gather_retire(ctx->l, payload.p, payload.n);
   return got_max_data | got_max_stream_data | got_max_streams |
-         got_streams_blocked | got_path_resp | got_path_chal | got_ncid |
-         got_retire;
+         got_streams_blocked | dispatch_gather_paths(ctx->l, payload);
 }
 
 /* RFC 9218 7.1 / 10: 1 if ctx has a loop to reassemble the peer's control
@@ -189,12 +194,18 @@ static int dispatch_gather_req_priupdate(
   (DISPATCH_K(FK_STREAM) | DISPATCH_K(FK_RESET_STREAM) | \
    DISPATCH_K(FK_STOP_SENDING) | DISPATCH_K(FK_RESET_STREAM_AT))
 #define DISPATCH_KINDS_DATAGRAM DISPATCH_K(FK_DATAGRAM)
-/* What dispatch_gather_flowctl's eight walks look for. */
-#define DISPATCH_KINDS_FLOWCTL                                    \
-  (DISPATCH_K(FK_MAX_DATA) | DISPATCH_K(FK_MAX_STREAM_DATA) |     \
-   DISPATCH_K(FK_MAX_STREAMS) | DISPATCH_K(FK_STREAMS_BLOCKED) |  \
-   DISPATCH_K(FK_PATH_RESPONSE) | DISPATCH_K(FK_PATH_CHALLENGE) | \
-   DISPATCH_K(FK_NEW_CONNECTION_ID) | DISPATCH_K(FK_RETIRE_CONNECTION_ID))
+/* What srvloop_gather_mp looks for: FK_PATH_ABANDON to FK_PATH_CIDS_BLOCKED.
+ */
+#define DISPATCH_KINDS_MP               \
+  (~(DISPATCH_K(FK_PATH_ABANDON) - 1) & \
+   (DISPATCH_K(FK_PATH_CIDS_BLOCKED) * 2 - 1))
+/* What dispatch_gather_flowctl's nine walks look for. */
+#define DISPATCH_KINDS_FLOWCTL                                              \
+  (DISPATCH_K(FK_MAX_DATA) | DISPATCH_K(FK_MAX_STREAM_DATA) |               \
+   DISPATCH_K(FK_MAX_STREAMS) | DISPATCH_K(FK_STREAMS_BLOCKED) |            \
+   DISPATCH_K(FK_PATH_RESPONSE) | DISPATCH_K(FK_PATH_CHALLENGE) |           \
+   DISPATCH_K(FK_NEW_CONNECTION_ID) | DISPATCH_K(FK_RETIRE_CONNECTION_ID) | \
+   DISPATCH_KINDS_MP)
 
 typedef int (*dispatch_gather_fn)(
     const wired_srvloop_dispatch_ctx* ctx, wired_span payload);

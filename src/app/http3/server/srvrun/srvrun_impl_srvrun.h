@@ -825,6 +825,10 @@ _Static_assert(
  * length after the first range in one byte, so a PATH_ACK takes at most 113
  * bytes and two paths always fit; what does not fit stays owed. */
 #define SRVRUN_ACK_ROOM 288
+/* What of it is left in a packet with room bytes of which used are taken. */
+static inline usz srvrun_ack_cap(u64 room, u64 used) {
+  return used < room ? (usz)u64_min(room - used, SRVRUN_ACK_ROOM) : 0;
+}
 /* Sealed datagrams one GSO staging batch can hold: 16 x 1500 = 24KB per env
  * lands in the 14-48 packets/syscall ballpark quiche/quic-go batch at;
  * raise if profiling shows flush-bound pumps. */

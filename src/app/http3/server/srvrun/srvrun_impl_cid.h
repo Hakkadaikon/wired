@@ -6,6 +6,7 @@
  * IDs this server issued (5.1.1, srvrun_own_cid.c). Not public API. */
 
 #include "common/platform/sys/syscall.h"
+#include "common/profile/path_slots.h"
 #include "transport/packet/header/packet/header.h"
 
 /** One connection's migration bookkeeping (RFC 9000 5.1.1, 9.4). */
@@ -35,10 +36,10 @@ typedef struct {
   u64 until_ms;
 } srvrun_ghost;
 
-/* How many freshly closed connections to remember, and for how long at
+/* How many IDs of freshly closed connections to remember, and for how long at
  * least (srvrun_note_ghost) -- covers the peer's own closing period (a few RTTs
  * to a few seconds) without holding real slots. */
-#define SRVRUN_GHOST_SLOTS 8
+#define SRVRUN_GHOST_SLOTS (8 * WIRED_PATH_SLOTS)
 #define SRVRUN_GHOST_MS 2000
 
 /* RFC 9000 10.3 / 21.11: stateless resets sent per second, at most --

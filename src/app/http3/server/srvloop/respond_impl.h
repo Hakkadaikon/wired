@@ -52,6 +52,10 @@
   1024 /* ponytail: app response body cap; raise here if a handler needs more \
         */
 
+/* The 1-RTT ACK of the path in slot, at most cap bytes; 0 when there is
+ * nothing to acknowledge or it does not fit. */
+usz srvloop_ack_encode_ranges(
+    const wired_srvloop* l, int slot, u8* buf, usz cap);
 int srvloop_emit_handshake_ack(const wired_srvloop_conn* c, wired_obuf* out);
 int srvloop_build_settings_frame(
     const wired_server* s, wired_srvloop* l, wired_obuf* out);

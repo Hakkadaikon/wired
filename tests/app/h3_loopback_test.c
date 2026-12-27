@@ -1767,7 +1767,7 @@ static void test_srvrun_hrr_lost_ch1_retransmit_resends_hrr(void) {
     CHECK(srvrun_test_send_count() == 1); /* the HRR again, verbatim */
     /* ...from the SAME slot: the ODCID still routes to slot 0 and no
      * second connection was opened for the duplicate */
-    CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, g_scid, 6) == 0);
+    CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, g_scid, 6).slot == 0);
     CHECK(st.conns[1].boot.any == 0);
   }
 }

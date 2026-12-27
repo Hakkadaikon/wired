@@ -58,6 +58,19 @@ static srvrun_rst* srvrun_rst_free(srvrun_conn* c) {
 
 int srvrun_rst_room(srvrun_conn* c) { return srvrun_rst_free(c) != 0; }
 
+/* 1 iff e is kept and starts with the n bytes at p. */
+static int srvrun_rst_starts(const srvrun_rst* e, const u8* p, usz n) {
+  return e->pln >= n && ct_diffn(e->pl, p, n) == 0;
+}
+
+void srvrun_rst_forget(srvrun_conn* c, const u8* p, usz n) {
+  for (usz i = 0; i < SRVRUN_RST_RETX; i++) {
+    if (srvrun_rst_starts(&c->rst[i], p, n)) {
+      c->rst[i].pln = 0;
+    }
+  }
+}
+
 /* 1 iff a payload of pln bytes can be kept (nonempty, fits pl[]). */
 static int srvrun_rst_fits(usz pln) {
   return pln && pln <= sizeof(((srvrun_rst*)0)->pl);

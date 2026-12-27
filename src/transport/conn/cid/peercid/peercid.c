@@ -21,7 +21,7 @@ static int peercid_hold(peercid* p, const ncid_frame* f) {
     *e = (peercid_entry){.seq = f->seq, .len = f->cid_len, .in_use = 1};
     bytes_memcpy(e->cid, f->cid, f->cid_len);
     bytes_memcpy(e->token, f->token, NCID_TOKEN);
-    e->has_token = f->seq != 0; /* the handshake's ID carries none */
+    e->has_token = 1;
     return 0;
   }
   return ERR_CONNECTION_ID_LIMIT_ERROR;
@@ -34,6 +34,7 @@ void peercid_init(peercid* p, wired_span cid0) {
   f.cid_len    = (u8)cid0.n;
   bytes_memcpy(f.cid, cid0.p, cid0.n);
   (void)peercid_hold(p, &f);
+  p->e[0].has_token = 0;
 }
 
 static int peercid_is(const peercid_entry* e, u64 seq) {
@@ -52,6 +53,14 @@ static const peercid_entry* peercid_held(const peercid* p, u64 seq) {
 
 static int peercid_same(const peercid_entry* e, const ncid_frame* f) {
   return e->len == f->cid_len && ct_diffn(e->cid, f->cid, e->len) == 0;
+}
+
+int peercid_has(const peercid* p, const ncid_frame* f) {
+  int has = 0;
+  for (usz i = 0; i < PEERCID_CAP; i++) {
+    has |= p->e[i].in_use && peercid_same(&p->e[i], f);
+  }
+  return has;
 }
 
 /* RFC 9000 19.15: a repeat of a held sequence number is ignored when it

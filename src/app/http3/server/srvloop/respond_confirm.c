@@ -1,4 +1,5 @@
 #include "app/http3/server/srvloop/respond_impl.h"
+#include "transport/packet/frame/frame/mpfr.h"
 
 static int ncid_frame_owed(const wired_srvloop* l);
 static int append_ncid_frame(const wired_srvloop* l, wired_obuf* out);
@@ -49,6 +50,13 @@ static int ncid_frame_owed(const wired_srvloop* l) {
   return l->spare_cid_len && !l->spare_cid_in_tp;
 }
 
+/* RFC 10069 4.4: with multipath in its form for path ID 0. */
+static usz ncid_frame_encode(
+    const wired_srvloop* l, const ncid_frame* f, wired_mspan out) {
+  return l->mp_on ? mpfr_ncid_encode(out.p, out.n, 0, f)
+                  : ncid_encode(out.p, out.n, f);
+}
+
 static int append_ncid_frame(const wired_srvloop* l, wired_obuf* out) {
   ncid_frame f;
   usz        written;
@@ -60,7 +68,8 @@ static int append_ncid_frame(const wired_srvloop* l, wired_obuf* out) {
   f.cid_len         = l->spare_cid_len;
   bytes_memcpy(f.cid, l->spare_cid, l->spare_cid_len);
   bytes_memcpy(f.token, l->spare_cid_token, NCID_TOKEN);
-  written = ncid_encode(out->p + out->len, out->cap - out->len, &f);
+  written = ncid_frame_encode(
+      l, &f, wired_mspan_of(out->p + out->len, out->cap - out->len));
   if (written == 0) {
     return 0;
   }

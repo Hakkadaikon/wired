@@ -5707,7 +5707,7 @@ static void test_srvloop_ack_ranges_within_window_all_included(void) {
 
 /* One more single-packet range than ACK_MAX_RANGES (33, all within the
  * 64-pn recvpn window): RFC 9000 13.2.4 lets an ACK carry fewer ranges, so
- * app_ack_encode_ranges sends the 32 newest rather than no ACK at all (no
+ * srvloop_ack_encode_ranges sends the 32 newest rather than no ACK at all (no
  * overflowing or garbage frame either). */
 static void test_srvloop_ack_encode_overflow_falls_back_safely(void) {
   struct lp_fix f;
@@ -5731,7 +5731,7 @@ static void test_srvloop_ack_encode_overflow_falls_back_safely(void) {
   {
     u8        buf[512];
     ack_frame a;
-    usz       n = app_ack_encode_ranges(&f.l, 0, buf, sizeof buf);
+    usz       n = srvloop_ack_encode_ranges(&f.l, 0, buf, sizeof buf);
     CHECK(n != 0 && ack_decode(buf, n, &a) == n);
     CHECK(a.n_ranges == ACK_MAX_RANGES);
     CHECK(a.ranges[0].hi == 65 && a.ranges[ACK_MAX_RANGES - 1].lo == 3);
@@ -5778,7 +5778,7 @@ static void test_srvloop_ack_nothing_pending_no_ack_frame_emitted(void) {
           WIRED_SRVLOOP_MAX_ACK_DELAY_MS) == 0);
   {
     u8  buf[288];
-    usz n = app_ack_encode_ranges(&f.l, 0, buf, sizeof buf);
+    usz n = srvloop_ack_encode_ranges(&f.l, 0, buf, sizeof buf);
     CHECK(n == 0);
   }
 }
@@ -5802,7 +5802,7 @@ static void test_srvloop_ack_delay_field_encodes_actual_delay(void) {
   f.l.now_ms += WIRED_SRVLOOP_MAX_ACK_DELAY_MS;
   {
     u8  buf[288];
-    usz n = app_ack_encode_ranges(&f.l, 0, buf, sizeof buf);
+    usz n = srvloop_ack_encode_ranges(&f.l, 0, buf, sizeof buf);
     CHECK(n > 0);
     CHECK(ack_decode(buf, n, &a) > 0);
     CHECK(a.ack_delay > 0);
@@ -5812,7 +5812,7 @@ static void test_srvloop_ack_delay_field_encodes_actual_delay(void) {
   f.l.now_ms += 4 * WIRED_SRVLOOP_MAX_ACK_DELAY_MS;
   {
     u8  buf[288];
-    usz n  = app_ack_encode_ranges(&f.l, 0, buf, sizeof buf);
+    usz n  = srvloop_ack_encode_ranges(&f.l, 0, buf, sizeof buf);
     u64 us = (f.l.now_ms - f.l.path[0].app_ack_policy.since_tick) * 1000;
     CHECK(ack_decode(buf, n, &a) > 0);
     CHECK(a.ack_delay == ack_delay_encode(us, ACK_DELAY_EXPONENT_DEFAULT));
@@ -8176,17 +8176,19 @@ static void test_srvloop_ncid_latched(void) {
   n += ncid_encode(pl + n, sizeof pl - n, &b);
   lp_confirm(&f, &ob);
   peercid_init(&p, wired_span_of((const u8[]){7, 7, 7, 7, 7, 7}, 6));
-  f.l.pcid = &p;
+  f.l.ids[0].pool = &p;
   srvloop_np_step(&f, 5, pl, n);
   CHECK(p.e[0].in_use && p.e[0].seq == 2 && p.e[0].cid[0] == 2);
   CHECK(p.e[1].in_use && p.e[1].seq == 1 && p.e[1].cid[0] == 1);
   CHECK(p.rpt == 1 && f.l.ncid_err == 0);
-  f.l.ncid_err   = 9; /* the last step's results do not outlive it */
-  f.l.retire_hi  = 9;
-  f.l.retire_hit = 1;
-  f.l.pcid       = 0;
+  f.l.ncid_err          = 9; /* the last step's results do not outlive it */
+  f.l.ids[0].claimed    = 9;
+  f.l.ids[0].retire_hit = 1;
+  f.l.ids[0].pool       = 0;
   srvloop_np_step(&f, 6, pl, n);
-  CHECK(f.l.ncid_err == 0 && f.l.retire_hi == 0 && f.l.retire_hit == 0);
+  CHECK(
+      f.l.ncid_err == 0 && f.l.ids[0].claimed == 0 &&
+      f.l.ids[0].retire_hit == 0);
   CHECK(f.l.ncid_malformed == 0);
 }
 
@@ -8203,7 +8205,7 @@ static void test_srvloop_ncid_malformed(void) {
   bytes_memset(fr + 9, 1, 1 + NCID_TOKEN);
   lp_confirm(&f, &ob);
   peercid_init(&p, wired_span_of((const u8[]){7, 7, 7, 7, 7, 7}, 6));
-  f.l.pcid = &p;
+  f.l.ids[0].pool = &p;
   srvloop_np_step(&f, 5, fr, 10 + NCID_TOKEN);
   CHECK(f.l.ncid_malformed == 1);
   CHECK(f.l.ncid_err == 0 && !p.e[1].in_use && p.rpt == 0);

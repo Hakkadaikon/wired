@@ -142,8 +142,8 @@ typedef struct {
   /** RFC 9000 13.4 / 19.3.2: this path's cumulative count of
    * received datagrams marked ECT(0)/ECT(1)/CE (RFC 3168), monotonically
    * increasing across the path's whole lifetime -- an ACK frame reports
-   * this running total, not one step's delta (see app_ack_encode_ranges in
-   * respond_app.c). Advanced by wired_srvloop_ecn_note with rx_ecn, once per
+   * this running total, not one step's delta (see srvloop_ack_encode_ranges in
+   * respond_ack.c). Advanced by wired_srvloop_ecn_note with rx_ecn, once per
    * successfully processed (opened, non-duplicate) application-space packet
    * (RFC 9000 13.4.1 / 21.10). 0 for all three until any ECN-marked
    * packet is processed. */

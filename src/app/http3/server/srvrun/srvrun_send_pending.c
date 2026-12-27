@@ -2,7 +2,6 @@
 
 static usz srvrun_dg_room(const srvrun_conn* c, usz cap);
 static usz srvrun_dg_ack_peek(srvrun_conn* c, usz data_n, u8* pl, usz room);
-static int srvrun_dg_ack_fits(const srvrun_conn* c, usz n, usz room);
 static int srvrun_dg_emit(
     const srvrun_cfg* cfg, srvrun_conn* c, const wired_obuf* out, usz al);
 static int srvrun_dg_build(
@@ -40,7 +39,7 @@ static int srvrun_dg_window(const srvrun_conn* c, int slot, usz n) {
  * DATAGRAM frames are congestion controlled; a refused one stays in the
  * pending queue, and the ring checks srvrun_dg_cwnd_blocked first) and that
  * room is not kept for a late stream. A piggybacked ACK's bytes are bounded
- * before this, by srvrun_dg_ack_peek / srvrun_dg_ack_fits. */
+ * before this, by srvrun_dg_ack_peek. */
 static int srvrun_dg_build(
     const srvrun_conn*    c,
     wired_span            data,
@@ -83,13 +82,12 @@ int srvrun_dg_cwnd_blocked(const srvrun_conn* c, int slot, usz len) {
  * (the DATAGRAM then goes bare and the ACK stays pending; RFC 9002 7: the
  * ACK's bytes count in flight too). */
 static usz srvrun_dg_ack_peek(srvrun_conn* c, usz data_n, u8* pl, usz room) {
-  usz al = wired_srvloop_ack_peek(&c->l, pl, SRVRUN_ACK_ROOM);
-  return srvrun_dg_ack_fits(c, al + data_n + 9, room) ? al : 0;
-}
-
-/* 1 when n plaintext bytes fit both the packet's room and the window. */
-static int srvrun_dg_ack_fits(const srvrun_conn* c, usz n, usz room) {
-  return n <= room && srvrun_dg_window(c, c->l.txp, n);
+  usz n   = data_n + 9;
+  usz win = srvrun_ack_cap(
+      c->pth[c->l.txp].cc.cwnd,
+      srvrun_bytes_in_flight(c, c->l.txp) + PMTU_OVERHEAD + n);
+  return wired_srvloop_ack_peek(
+      &c->l, pl, u64_min(win, srvrun_ack_cap(room, n)));
 }
 
 /* The sealed DATAGRAM packet goes out; a piggybacked ACK (al != 0) is

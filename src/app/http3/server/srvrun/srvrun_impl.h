@@ -23,8 +23,6 @@ int srvrun_path_send(
 void srvrun_path_note_rx(const srvrun_step_ctx* ctx, srvrun_conn* c, usz n);
 int  srvrun_rst_room(srvrun_conn* c);
 void srvrun_path_note_err(srvrun_conn* c, int err);
-void srvrun_path_take_retires(const srvrun_step_ctx* ctx, srvrun_conn* c);
-void srvrun_note_cids(srvrun_conn* c);
 int  srvrun_peer_reset_hit(const srvrun_conn* c, wired_mspan dg);
 void srvrun_peer_reset_drain(const srvrun_step_ctx* ctx, int slot);
 int  srvrun_peer_reset_any(const srvrun_step_ctx* ctx, wired_mspan dg);

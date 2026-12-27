@@ -10,16 +10,16 @@ static usz srvrun_slice_ack_room(srvrun_conn* c, const wired_sendsess* s);
  * slice when the combined plaintext still fits this connection's validated
  * packet size. The ACK length is fixed by encoding it BEFORE committing
  * (wired_srvloop_ack_peek leaves the pending state untouched), so an ACK
- * that does not fit simply stays pending and the slice goes out bare -- no
- * take-then-fail hole: the policy is only cleared (mark_sent) after the
- * carrying packet went out. Returns the ACK bytes written at pl[0]. */
+ * that does not fit simply stays pending (with multipath each path's PATH_ACK
+ * for itself) and the slice goes out bare -- no take-then-fail hole: the policy
+ * is only cleared (mark_sent) after the carrying packet went out. Returns the
+ * ACK bytes written at pl[0]. */
 usz srvrun_slice_ack_peek(srvrun_conn* c, const wired_sendq_slice* sl, u8* pl) {
-  usz al;
   if (!c->l.ackst.ack_defer) {
     return 0;
   }
-  al = wired_srvloop_ack_peek(&c->l, pl, SRVRUN_ACK_ROOM);
-  return sl->len + al <= srvrun_mps(c) ? al : 0;
+  return wired_srvloop_ack_peek(
+      &c->l, pl, srvrun_ack_cap(srvrun_mps(c), sl->len));
 }
 
 /* Bytes to leave free in the next slice so the pending ACK can ride it. 0

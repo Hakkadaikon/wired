@@ -31,6 +31,8 @@ static void srvloop_init_admitted(wired_srvloop* l) {
   for (usz i = 0; i < 3; i++) {
     l->rx_admitted[i] = 0;
   }
+  l->ackst.ack_first       = 0;
+  l->ackst.ack_next        = 0;
   l->ackst.reconfirm_at_ms = 0;
   l->ackst.hs_done_pn1     = 0;
   l->ackst.reconfirm_n     = 0;
@@ -43,13 +45,10 @@ void srvloop_init_pn(wired_srvloop* l) {
   l->hs_tx_pn = 0;
   l->hs_acked = 0;
   srvloop_init_admitted(l);
-  l->step_np_new    = 0;
-  l->drop_newer     = 0;
-  l->pcid           = 0;
+  l->step_np_new = 0;
+  l->drop_newer  = 0;
+  bytes_memset(l->ids, 0, sizeof l->ids);
   l->ncid_err       = 0;
-  l->own_n          = 0;
-  l->retire_hi      = 0;
-  l->retire_hit     = 0;
   l->ncid_malformed = 0;
   l->hs_rx_pn       = 0;
   l->hs_rx_hi       = 0;

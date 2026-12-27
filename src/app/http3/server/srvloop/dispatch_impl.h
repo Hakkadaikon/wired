@@ -145,6 +145,14 @@ int srvloop_gather_path_challenge(wired_srvloop* l, const u8* payload, usz len);
 int srvloop_gather_path_response(wired_srvloop* l, const u8* payload, usz len);
 int srvloop_gather_ncid(wired_srvloop* l, const u8* payload, usz len);
 int srvloop_gather_retire(wired_srvloop* l, const u8* payload, usz len);
+/* Add f, issued for the path in slot, to its pool, up to the step's first
+ * error: the connection closes on that one. */
+void srvloop_ncid_add(wired_srvloop* l, int slot, const ncid_frame* f);
+/* The peer retired the server's ID seq of the path in slot: note which live
+ * one that is, for the owner to replace. */
+void srvloop_own_retired(wired_srvloop* l, int slot, u64 seq);
+/* RFC 10069 4.2 to 4.7: the frames about paths and their connection IDs. */
+int srvloop_gather_mp(wired_srvloop* l, const u8* payload, usz len);
 int srvloop_gather_max_data(wired_srvloop* l, const u8* payload, usz len);
 int srvloop_gather_max_stream_data(
     wired_srvloop* l, const u8* payload, usz len);

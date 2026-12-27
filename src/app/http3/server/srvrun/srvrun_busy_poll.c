@@ -30,8 +30,21 @@ static void srvrun_ghost_add(
   g->until_ms = until_ms;
 }
 
-/* Remember every connection ID c answers to -- its scid and, once issued,
- * its spare CID (the one a migrated peer addresses, RFC 9000 5.1.1) -- as
+/* The IDs of c's paths after the first (RFC 10069 3.2), at the routing table's
+ * places for them. */
+static void srvrun_ghost_paths(
+    const srvrun_step_ctx* ctx, const srvrun_conn* c, u64 until_ms) {
+  const conntable* t = &ctx->st->table[c - ctx->st->conns];
+  for (int k = 3; k < 1 + 2 * c->mp.n; k++) {
+    if (t->cid_len[k]) {
+      srvrun_ghost_add(ctx->cfg->env, t->cid[k], t->cid_len[k], until_ms);
+    }
+  }
+}
+
+/* Remember every connection ID c answers to -- its scid, once issued its
+ * spare CID (the one a migrated peer addresses, RFC 9000 5.1.1), and those of
+ * its other paths -- as
  * freshly closed (srvrun_ghost) before its slot is reclaimed, so the
  * peer's closing-period stragglers go unanswered instead of drawing a
  * stateless reset. RFC 9000 10.2: draining SHOULD last three PTOs, RFC 10069
@@ -47,6 +60,7 @@ void srvrun_note_ghost(const srvrun_step_ctx* ctx, srvrun_conn* c) {
     srvrun_ghost_add(
         ctx->cfg->env, c->l.spare_cid, c->l.spare_cid_len, until_ms);
   }
+  srvrun_ghost_paths(ctx, c, until_ms);
 }
 
 /* RFC 9000 10.3 for a datagram no slot claims: refuse and reset -- unless

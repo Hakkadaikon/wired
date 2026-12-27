@@ -1,49 +1,36 @@
 #include "transport/conn/lifecycle/conn/demux.h"
 #include "transport/conn/lifecycle/conntable/conntable_impl.h"
 
-static int conntable_cid_matches(wired_span want, const u8* cid, u8 cid_len) {
-  return demux_match(want, wired_span_of(cid, cid_len));
+/* 1 if slot has a CID k. The first Initial's may be empty (RFC 9000 7.2 does
+ * not allow that); it then counts only until the slot has one of ours. */
+static int conntable_has(const conntable* slot, int k) {
+  return slot->cid_len[k] || (k == 0 && !slot->cid_len[1]);
 }
 
-/* The alt CID (rekey's stashed prior primary) also routes here, if set. */
-static int conntable_alt_matches(const conntable* slot, wired_span want) {
-  if (!slot->alt_cid_len) {
-    return 0;
-  }
-  return conntable_cid_matches(want, slot->alt_cid, slot->alt_cid_len);
+static int conntable_is(const conntable* slot, int k, wired_span want) {
+  return conntable_has(slot, k) &&
+         demux_match(want, wired_span_of(slot->cid[k], slot->cid_len[k]));
 }
 
-/* The second alternate (the spare advertised at accept) also routes here,
- * if set. */
-static int conntable_alt2_matches(const conntable* slot, wired_span want) {
-  if (!slot->alt2_cid_len) {
-    return 0;
+/* Which of slot's CIDs want is, CONNTABLE_IDS when none. */
+static int conntable_id_of(const conntable* slot, wired_span want) {
+  int k = 0;
+  while (k < CONNTABLE_IDS && !conntable_is(slot, k, want)) {
+    k++;
   }
-  return conntable_cid_matches(want, slot->alt2_cid, slot->alt2_cid_len);
+  return k;
 }
 
-/* Either alternate CID routes here. Split out so the caller's own branch
- * count stays at the gate. */
-static int conntable_any_alt_matches(const conntable* slot, wired_span want) {
-  return conntable_alt_matches(slot, want) ||
-         conntable_alt2_matches(slot, want);
-}
-
-static int conntable_slot_matches(const conntable* slot, wired_span want) {
-  if (!slot->live) {
-    return 0;
-  }
-  if (conntable_cid_matches(want, slot->cid, slot->cid_len)) {
-    return 1;
-  }
-  return conntable_any_alt_matches(slot, want);
+/* The same; a free slot has none. */
+static int conntable_match(const conntable* slot, wired_span want) {
+  return slot->live ? conntable_id_of(slot, want) : CONNTABLE_IDS;
 }
 
 /* FNV-1a over the CID, keyed by the table's random seed (conntable_seed) and
  * finished with the murmur3 fmix32 avalanche, so a client cannot precompute
  * Initial DCIDs that share a bucket. Not a PRF: an attacker who learns the
  * buckets (e.g. by timing) can still cluster them, bounded by the probe
- * chain (<= 3 * cap buckets, see conntable.h). */
+ * chain (see conntable.h). */
 static u32 conntable_hash(wired_span c, u32 seed) {
   u32 h = (2166136261u ^ seed) ^ (u32)c.n;
   for (usz i = 0; i < c.n; i++) {
@@ -70,7 +57,9 @@ static u16* conntable_bucket(conntable* t, usz b) {
   return (u16*)conntable_bucket_at(t, b);
 }
 
-/* Linear probing; terminates because the load is <= 3/4 (CONNTABLE_HB). */
+/* Linear probing; terminates because the load is <= 3/4 (CONNTABLE_HB): a
+ * slot's buckets, those of its last connection included, are at most one per
+ * CID, since replacing one and reusing the slot rebuild the index. */
 static void conntable_index_put(conntable* t, usz cap, wired_span c, usz i) {
   usz nb = cap * CONNTABLE_HB;
   usz b  = conntable_home(t, c, nb);
@@ -80,11 +69,9 @@ static void conntable_index_put(conntable* t, usz cap, wired_span c, usz i) {
   *conntable_bucket(t, b) = (u16)(i + 1);
 }
 
-/* Index an alternate CID of slot i, if it is set. */
-static void conntable_index_alt(
-    conntable* t, usz cap, const u8* cid, u8 cid_len, usz i) {
-  if (cid_len) {
-    conntable_index_put(t, cap, wired_span_of(cid, cid_len), i);
+void conntable_index_add(conntable* t, usz cap, usz i, int k) {
+  if (conntable_has(&t[i], k)) {
+    conntable_index_put(t, cap, wired_span_of(t[i].cid[k], t[i].cid_len[k]), i);
   }
 }
 
@@ -92,9 +79,9 @@ static void conntable_index_slot(conntable* t, usz cap, usz i) {
   if (!t[i].live) {
     return;
   }
-  conntable_index_put(t, cap, wired_span_of(t[i].cid, t[i].cid_len), i);
-  conntable_index_alt(t, cap, t[i].alt_cid, t[i].alt_cid_len, i);
-  conntable_index_alt(t, cap, t[i].alt2_cid, t[i].alt2_cid_len, i);
+  for (int k = 0; k < CONNTABLE_IDS; k++) {
+    conntable_index_add(t, cap, i, k);
+  }
 }
 
 /* Rebuild the whole index from the live slots (see conntable.h shortcut). */
@@ -114,25 +101,35 @@ void conntable_seed(conntable* t, usz cap, u32 seed) {
   conntable_reindex(t, cap);
 }
 
-/* One probe step: the matching slot, -1 at an empty bucket (end of chain),
- * -2 to keep probing. */
-static int conntable_probe(const conntable* t, usz b, wired_span want) {
+/* The path of CID k (conntable.cid's order). */
+static u8 conntable_path(int k) { return (u8)(k ? (k - 1) / 2 : 0); }
+
+/* One probe step: 1 at a match, now in *h, and at an empty bucket (end of
+ * chain); 0 to keep probing. */
+static int conntable_probe(
+    const conntable* t, usz b, wired_span want, conntable_hit* h) {
   u16 e = *conntable_bucket_at(t, b);
+  int k;
   if (!e) {
-    return -1;
+    return 1;
   }
-  return conntable_slot_matches(&t[e - 1], want) ? e - 1 : -2;
+  k = conntable_match(&t[e - 1], want);
+  if (k == CONNTABLE_IDS) {
+    return 0;
+  }
+  *h = (conntable_hit){e - 1, conntable_path(k)};
+  return 1;
 }
 
-int conntable_find(const conntable* t, usz cap, const u8* dcid, u8 dcid_len) {
-  wired_span want = wired_span_of(dcid, dcid_len);
-  usz        nb   = cap * CONNTABLE_HB;
-  usz        home = conntable_home(t, want, nb);
-  for (usz k = 0; k < nb; k++) {
-    int r = conntable_probe(t, (home + k) % nb, want);
-    if (r != -2) {
-      return r;
-    }
+conntable_hit conntable_find(
+    const conntable* t, usz cap, const u8* dcid, u8 dcid_len) {
+  wired_span    want = wired_span_of(dcid, dcid_len);
+  usz           nb   = cap * CONNTABLE_HB;
+  usz           home = conntable_home(t, want, nb);
+  conntable_hit h    = {-1, 0};
+  usz           k    = 0;
+  while (k < nb && !conntable_probe(t, (home + k) % nb, want, &h)) {
+    k++;
   }
-  return -1;
+  return h;
 }

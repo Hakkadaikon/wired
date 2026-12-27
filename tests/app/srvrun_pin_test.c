@@ -220,7 +220,7 @@ static void test_srvrun_connect_slot_freed_after_close(void) {
   CHECK(conns[slot].boot_ini_len == 0);
   /* the freed slot's CID no longer routes -- and the table can immediately
    * claim a brand-new client into the very same physical slot. */
-  CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, dcid, 4) == -1);
+  CHECK(conntable_find(table, WIRED_CONNTABLE_CAP, dcid, 4).slot == -1);
   u8  new_dcid[4] = {0xCD, 0xCD, 0xCD, 0xCD};
   int slot2       = conntable_insert(table, WIRED_CONNTABLE_CAP, new_dcid, 4);
   CHECK(slot2 == slot);

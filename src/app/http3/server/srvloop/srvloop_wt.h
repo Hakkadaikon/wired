@@ -31,6 +31,24 @@
  * (wired_srvloop.own_seq): the handshake's and the spare. */
 #define WIRED_SRVLOOP_OWN_CIDS 2
 
+/** The connection IDs of one path (RFC 9000 5.1.1, RFC 10069 3.2). The owner
+ * sets pool, own_seq and own_n before each step. */
+typedef struct {
+  /** The peer's: every NEW_CONNECTION_ID frame is added as it is read (RFC
+   * 9000 19.15); 0 = frames are checked and dropped. */
+  peercid* pool;
+  /** Sequence numbers of the server's live ones. */
+  u64 own_seq[WIRED_SRVLOOP_OWN_CIDS];
+  /** How many the peer's frames of this step say the server has issued: the
+   * largest retired number + 1 (RFC 9000 19.16), or the next one it expects
+   * (RFC 10069 4.7). The owner checks that it has. */
+  u64 claimed;
+  /** Entries used in own_seq. */
+  u8 own_n;
+  /** Bit i: own_seq[i] was retired this step; the owner replaces it. */
+  u8 retire_hit;
+} srvloop_ids;
+
 /** PATH_CHALLENGE frames latched per received datagram until answered
  * (wired_srvloop.path_challenge_rx_data); more close the connection. This
  * implementation's capacity, not an RFC number. Sizing: all of them are
@@ -554,7 +572,8 @@ typedef struct {
    * confirmation: SETTINGS (<= 96 + 4-byte STREAM header), one CRYPTO frame
    * of SRVLOOP_TICKET_COUNT (2) NewSessionTickets (<= 4 + 2 * 236: the
    * sealed ticket carries the version and remembered limits),
-   * NEW_CONNECTION_ID (<= 54) and HANDSHAKE_DONE (1): <= 631. */
+   * NEW_CONNECTION_ID (<= 54, with multipath 2 more) and HANDSHAKE_DONE (1):
+   * <= 633. */
   u8 confirm_frames[640];
   /** Bytes cached in confirm_frames; 0 until the confirmation was emitted
    * (or when it did not fit, leaving no replay available). */
@@ -775,27 +794,15 @@ typedef struct {
                                 * step; not reset across steps by this loop
                                 * itself, same convention as max_data_seen_
                                 * flag and streams_blocked_seen_flag. */
-  /** The pool every NEW_CONNECTION_ID frame is added to as it is read (RFC
-   * 9000 19.15), set by the owner before each step; 0 = frames are checked
-   * and dropped. */
-  peercid* pcid;
+  /** The connection IDs of each path slot (srvloop_ids). */
+  srvloop_ids ids[WIRED_PATH_SLOTS];
   /** RFC 9000 19.15: 1 once a malformed NEW_CONNECTION_ID arrived (Retire
    * Prior To above its Sequence Number, or a bad length): the owner closes
    * with FRAME_ENCODING_ERROR. Never cleared by this loop. */
   int ncid_malformed;
-  /** The first error pcid gave this step (peercid_add), 0 = none; reset at
-   * the start of every step. */
+  /** The first error a connection ID or path ID frame gave this step, 0 =
+   * none; reset at the start of every step. */
   int ncid_err;
-  /** Sequence numbers of the server's live connection IDs, set by the owner
-   * before each step. */
-  u64 own_seq[WIRED_SRVLOOP_OWN_CIDS];
-  /** RFC 9000 19.16: the largest sequence number a RETIRE_CONNECTION_ID
-   * frame named this step, 0 = none; the owner checks it was issued. */
-  u64 retire_hi;
-  /** Entries used in own_seq. */
-  u8 own_n;
-  /** Bit i: own_seq[i] was retired this step; the owner replaces it. */
-  u8 retire_hit;
   /** The ECN codepoint the UDP layer read off the datagram being stepped
    * (mmsg_buf.ecn in udp.h), set by the caller before each step; counted
    * only for the packets in it that are processed. 0 = Not-ECT. */
@@ -885,9 +892,9 @@ typedef struct {
    * initial_max_path_id; while 0 the frames of the multipath extension are
    * unknown types. */
   u8 mp_on;
-  /** Which path IDs exist (RFC 10069 3): the slot of a PATH_ACK. Set by the
+  /** Which path IDs exist (RFC 10069 3): the slot a frame is for. Set by the
    * owner before mp_on can become 1; wired_srvloop_init leaves it alone. */
-  const mpath* mp;
+  mpath* mp;
   /** RFC 9000 12.4 / 17.2 / 19: the transport error code (PROTOCOL_
    * VIOLATION, FRAME_ENCODING_ERROR, STREAM_STATE_ERROR, ...) of the first
    * opened packet this loop refused (srvloop_payload_error), 0 when none.

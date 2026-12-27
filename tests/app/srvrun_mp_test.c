@@ -295,6 +295,8 @@ static const u8 g_srvmp_tp_bad[]  = {0x3e, 2, 0, 0};
 static const u8 g_srvmp_tp_none[] = {0x3e, 0};
 #define SRVMP_SPAN(a) wired_span_of(a, sizeof(a))
 
+static mpath g_srvmp_mp;
+
 /* The handshake up to the server's flight with max_paths on this side and
  * tp in the ClientHello. */
 static void srvmp_flight(struct lp_fix* f, u32 max_paths, wired_span tp) {
@@ -303,16 +305,17 @@ static void srvmp_flight(struct lp_fix* f, u32 max_paths, wired_span tp) {
   g_lp_client_mp = tp;
   lp_make_client_hello(f);
   lp_drive_to_flight(f);
+  mpath_init(&g_srvmp_mp, 1, 0);
+  f->l.mp        = &g_srvmp_mp;
   g_lp_max_paths = 0;
   g_lp_client_mp = wired_span_of(0, 0);
 }
 
 /* A client Handshake packet: frame i when i is not negative, then the
- * Finished. The server's answer goes to out; returns its length. */
-static usz srvmp_finish(struct lp_fix* f, int i, u8 out[1500]) {
-  u8           pl[256], pkt[PMTU_MAX];
-  usz          n  = 0, len;
-  wired_obuf   ob = {out, 1500, 0};
+ * Finished. Returns its length. */
+static usz srvmp_finish_pkt(struct lp_fix* f, int i, u8 pkt[PMTU_MAX]) {
+  u8           pl[256];
+  usz          n = 0, len;
   aes128       hp;
   protect_keys pk = {lp_hs_key(f, KS_CLIENT_HS), &hp, 0};
   aes128_init(&hp, pk.keys->hp);
@@ -334,8 +337,16 @@ static usz srvmp_finish(struct lp_fix* f, int i, u8 out[1500]) {
       0};
   t.dcid = wired_span_of(f->s.sdrv.iscid, f->s.sdrv.iscid_len);
   t.scid = wired_span_of(g_cli_scid, 6);
-  len    = tx_packet(&pk, &t, wired_mspan_of(pkt, sizeof pkt));
+  len    = tx_packet(&pk, &t, wired_mspan_of(pkt, PMTU_MAX));
   CHECK(len != 0);
+  return len;
+}
+
+/* The same, stepped. The server's answer goes to out; returns its length. */
+static usz srvmp_finish(struct lp_fix* f, int i, u8 out[1500]) {
+  u8         pkt[PMTU_MAX];
+  usz        len = srvmp_finish_pkt(f, i, pkt);
+  wired_obuf ob  = {out, 1500, 0};
   wired_srvloop_step(
       &(wired_srvloop_conn){&f->l, &f->s}, wired_mspan_of(pkt, len), &ob);
   return ob.len;
@@ -764,8 +775,6 @@ static void test_srvrun_mp_gate(void) {
 /* Path ID 5 on slot 1 beside path ID 0 on slot 0, both usable, each with its
  * own client connection ID. */
 #define SRVMP_ID 5
-
-static mpath g_srvmp_mp;
 
 static void srvmp_two_paths(wired_srvloop* l) {
   srvloop_path* p = &l->path[1];
@@ -1469,6 +1478,7 @@ static void srvmp_open_second(srvrun_conn* c) {
   c->mp   = g_srvmp_mp;
   c->l.mp = &c->mp;
   srvrun_pth_init(&cfg, &c->pth[1], &peer, -1);
+  c->pth[1].mig = (srvrun_mig){.spare = 1, .next = 2}; /* IDs issued */
 }
 
 /* What concerns the whole connection waits for its slowest path; one that is

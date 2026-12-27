@@ -39,8 +39,8 @@ typedef struct {
   u8 bound;
   /** 1 when bound to every path on key.fd (the NAT-rebinding exception). */
   u8 shared;
-  /** 1 when token holds the ID's stateless reset token (every ID but the
-   * handshake's, RFC 9000 10.3). */
+  /** 1 when token holds the ID's stateless reset token: every ID but the
+   * handshake's came in a frame with one (RFC 9000 10.3). */
   u8 has_token;
   /** Its stateless reset token (RFC 9000 19.15). */
   u8 token[NCID_TOKEN];
@@ -80,6 +80,9 @@ void peercid_init(peercid* p, wired_span cid0);
  * is full (5.1.1) or a retirement it forces finds the retire queue full
  * (5.1.2). */
 int peercid_add(peercid* p, const ncid_frame* f);
+
+/* 1 while an ID with the bytes of f's is held. */
+int peercid_has(const peercid* p, const ncid_frame* f);
 
 /* The ID bound to k, else one shared on k's socket, else 0. */
 const peercid_entry* peercid_of(const peercid* p, const pathsel_key* k);

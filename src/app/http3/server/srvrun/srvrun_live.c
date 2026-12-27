@@ -77,6 +77,14 @@ static void srvrun_note_rx_limit(const srvrun_step_ctx* ctx, srvrun_conn* c) {
       initial ? initial : STP_DEFAULT_MAX_DATA, c->rx_max_data_advertised);
 }
 
+/* RFC 10069 2.1: the path table gets both limits before the handshake is
+ * complete, for the frames of a datagram that completes it and goes on. */
+static void srvrun_mp_prepare(srvrun_conn* c) {
+  if (c->s.sdrv.mp_on && !c->l.mp_on) {
+    mpath_init(&c->mp, c->s.sdrv.limits.max_paths, c->s.sdrv.peer_max_path_id);
+  }
+}
+
 /* Ready c's loop for this step: the shared clock, this step's own queues,
  * the deferred ACK, the stream limits, the path-revert decision and the
  * connection IDs. */
@@ -97,6 +105,7 @@ static void srvrun_live_prepare(const srvrun_step_ctx* ctx, srvrun_conn* c) {
   srvrun_note_stream_limits(ctx, c);
   srvrun_note_local_streams(c);
   srvrun_note_rx_limit(ctx, c);
+  srvrun_mp_prepare(c);
   c->l.drop_newer = srvrun_path_reverts(ctx, c);
   if (ctx->peer) { /* else no path work at all (srvrun_path_step) */
     srvrun_path_seed(ctx->cfg, c); /* empties the pool the step adds IDs to */
@@ -166,6 +175,9 @@ void srvrun_on_step_live(
     return;
   }
   srvrun_send_step_reply(ctx->cfg, c, produced, wired_span_of(out, ob.len));
+  if (c->l.mp_on) {
+    srvrun_mp_issue(ctx, c);
+  }
   srvrun_send_new_token(ctx, c, &tok); /* RFC 9000 8.1.3 / 9.3 */
 }
 

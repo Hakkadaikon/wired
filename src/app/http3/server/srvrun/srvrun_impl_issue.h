@@ -21,4 +21,19 @@ void srvrun_issue_spare_cid(
 int srvrun_open_slot(
     const srvrun_step_ctx* ctx, wired_span dcid, int is_initial);
 
+/* The peer retiring our IDs, and announcing new ones (srvrun_own_cid.c). */
+void srvrun_path_take_retires(const srvrun_step_ctx* ctx, srvrun_conn* c);
+void srvrun_note_cids(srvrun_conn* c);
+/* Give slot's path a fresh server ID as its which-th (0 or 1), and announce
+ * it. 0 when the RNG failed: nothing changed. */
+int srvrun_own_issue(
+    const srvrun_step_ctx* ctx, srvrun_conn* c, int slot, int which);
+/* Issue what the paths the client may open lack (srvrun_mp_cid.c). */
+void srvrun_mp_issue(const srvrun_step_ctx* ctx, srvrun_conn* c);
+/* Tell the client the largest path ID it may use (RFC 10069 4.6). */
+void srvrun_mp_send_max(const srvrun_cfg* cfg, srvrun_conn* c);
+/* Resend no kept packet whose frames start with the n bytes at p: a newer one
+ * takes its place. */
+void srvrun_rst_forget(srvrun_conn* c, const u8* p, usz n);
+
 #endif

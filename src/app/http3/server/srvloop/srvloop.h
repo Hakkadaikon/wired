@@ -114,7 +114,7 @@ int wired_srvloop_step(
 
 /** RFC 9000 13.4 / RFC 9002 19.3.2: add one received datagram's ECN codepoint
  * (RFC 3168: 0 Not-ECT, 1 ECT(1), 2 ECT(0), 3 CE, matching mmsg_buf.ecn
- * in udp.h) to l's cumulative counts, which app_ack_encode_ranges (respond.c)
+ * in udp.h) to l's cumulative counts, which srvloop_ack_encode_ranges
  * later reports in the connection's 1-RTT ACK frames. The caller driving the
  * UDP receive loop (e.g. srvrun.c) calls this once per received datagram,
  * ahead of or alongside wired_srvloop_step -- the two are independent calls

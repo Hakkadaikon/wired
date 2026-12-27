@@ -9,8 +9,9 @@
 
 /** Kept resend entries the ID bookkeeping can hold at once: the owed
  * RETIRE_CONNECTION_IDs and the two NEW_CONNECTION_IDs replacing retired
- * IDs (RFC 9000 13.3). */
-#define SRVRUN_CID_RETX (PEERCID_RETIRE + 2)
+ * IDs (RFC 9000 13.3); for every further path its two IDs and two more
+ * frames (RFC 10069 4.2 to 4.6). */
+#define SRVRUN_CID_RETX (PEERCID_RETIRE + 2 + 4 * (WIRED_PATH_SLOTS - 1))
 
 /* RFC 9000 13.3: one-shot control packets (stream aborts, GOAWAY) one
  * connection keeps until ACKed. Sized so every stream this connection can

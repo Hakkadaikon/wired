@@ -44,9 +44,9 @@ flowchart LR
 
 ## 2. デフォルト設定での 1 接続
 
-1 つの接続のスロット(`sizeof(srvrun_conn)`)は、デフォルトで **10,300,992 バイト(9.82 MiB)** である。このうち 45,576 バイトは、ストリームの先頭を追い越した断片の領域(`l.strays`、[HTTP/3 の制限](../security/limitations/http3.md) 1.8)である。7,296 バイトは、受信を数えるストリームのエントリごとの穴の記録(`srvloop_rxgap`、RFC 9000 21.9)である。
+1 つの接続のスロット(`sizeof(srvrun_conn)`)は、デフォルトで **10,302,176 バイト(9.82 MiB)** である。このうち 45,576 バイトは、ストリームの先頭を追い越した断片の領域(`l.strays`、[HTTP/3 の制限](../security/limitations/http3.md) 1.8)である。7,296 バイトは、受信を数えるストリームのエントリごとの穴の記録(`srvloop_rxgap`、RFC 9000 21.9)である。
 
-マルチパス(RFC 10069)のパスごとの状態は、1 パスあたり 14,952 バイトで、デフォルトの 4 パス(`WIRED_PATH_SLOTS`)で 59,808 バイトである。内訳は、パケット番号と ACK の状態(`l.path[]`、`srvloop_path`)が 13,368 バイト、輻輳制御、RTT、ペーシング、パスの MTU、アドレスの状態(`pth[]`、`srvrun_pth`)が 1,560 バイト、鍵の更新の判定に使うパケット番号(`s.ku_cur_lo`、`s.ku_cur_hi`、`s.ku_send_lo_pn`)が 24 バイトである。13,368 バイトのうち 12,336 バイトは送信済みパケットの記録(`sentmeta`)である。どのパス ID がどのスロットを使うかの表(`mp`)は 192 バイトである。
+マルチパス(RFC 10069)のパスごとの状態は、1 パスあたり 14,992 バイトで、デフォルトの 4 パス(`WIRED_PATH_SLOTS`)で 59,968 バイトである。内訳は、パケット番号と ACK の状態(`l.path[]`、`srvloop_path`)が 13,368 バイト、輻輳制御、RTT、ペーシング、パスの MTU、アドレスの状態(`pth[]`、`srvrun_pth`)が 1,560 バイト、鍵の更新の判定に使うパケット番号(`s.ku_cur_lo`、`s.ku_cur_hi`、`s.ku_send_lo_pn`)が 24 バイト、接続 ID の発行とリタイアの状態(`l.ids[]`、`srvloop_ids`)が 40 バイトである。13,368 バイトのうち 12,336 バイトは送信済みパケットの記録(`sentmeta`)である。どのパス ID がどのスロットを使うかの表(`mp`)は 192 バイトである。
 
 | 部分 | 接続あたりのサイズ | 割合 |
 |---|---|---|
@@ -56,8 +56,8 @@ flowchart LR
 | レスポンス、`resp[40]` | 972,480 B | 9.4% |
 | WT 単方向ストリーム、`l.wt_uni_streams[9]` | 498,888 B | 4.8% |
 | 受信した DATAGRAM、`l.rx_datagrams[256]` | 309,248 B | 3.0% |
-| その他(先頭を追い越した断片、TLS の状態、起動時のフライト、鍵、パスごとの状態、カウンター) | 366,376 B | 3.6% |
-| 合計 | 10,300,992 B | 100% |
+| その他(先頭を追い越した断片、TLS の状態、起動時のフライト、鍵、パスごとの状態、カウンター) | 367,560 B | 3.6% |
+| 合計 | 10,302,176 B | 100% |
 
 ```mermaid
 pie showData
@@ -68,10 +68,10 @@ pie showData
     "Responses" : 950
     "WT uni streams" : 487
     "Received DATAGRAMs" : 302
-    "Everything else" : 358
+    "Everything else" : 359
 ```
 
-moqt_chat のプロファイル(`-DWIRED_PROFILE_MOQT_ROOM`、`src/common/profile/moqt_room.h`)では、1 接続は 15,396,608 バイト(14.68 MiB)である。WT 双方向 47、送信スロット 64、リクエストストリーム 49、WT 単方向 12、パス 1 で、既定より 5,095,616 バイト(4.86 MiB)大きい。
+moqt_chat のプロファイル(`-DWIRED_PROFILE_MOQT_ROOM`、`src/common/profile/moqt_room.h`)では、1 接続は 15,396,624 バイト(14.68 MiB)である。WT 双方向 47、送信スロット 64、リクエストストリーム 49、WT 単方向 12、パス 1 で、既定より 5,094,448 バイト(4.86 MiB)大きい。
 
 WT 双方向ストリームのスロット(`wired_srvloop_wt_stream_slot`、55,432 B)は、48 KiB の受信ウィンドウ(`WIRED_SRVLOOP_WT_BUF_CAP`)、そのウィンドウの 6 KiB の受信済みバイトのビットマップ、管理情報からなる。
 
@@ -164,11 +164,11 @@ xychart-beta
 | 定数 | 値 | 1 接続 |
 |---|---|---|
 | `WIRED_H3_MAX_FIELD_SECTION` | 2 KiB / 10 KiB(デフォルト)/ 16 KiB | 9.03 / 9.82 / 10.42 MiB |
-| `WIRED_SENDSESS_LOG` | 256 | 10.61 MiB |
+| `WIRED_SENDSESS_LOG` | 256 | 10.62 MiB |
 
 ## 4. サーバー全体
 
-ここまでの値に接続数(`WIRED_CONNTABLE_CAP`)が掛かる。接続 1 つあたり **10,956,432 B(10.45 MiB)** で、9.82 MiB の接続のスロットに、レスポンスの保存領域とテーブルのエントリを加えた値である。ワーカーごとの固定分は 1,741,120 B(1.66 MiB)である。
+ここまでの値に接続数(`WIRED_CONNTABLE_CAP`)が掛かる。接続 1 つあたり **10,957,760 B(10.45 MiB)** で、9.82 MiB の接続のスロットに、レスポンスの保存領域とテーブルのエントリを加えた値である。ワーカーごとの固定分は 1,741,888 B(1.66 MiB)である。
 
 ```text
 bss per worker ≈ 1.66 MiB + WIRED_CONNTABLE_CAP × 10.45 MiB
@@ -177,16 +177,16 @@ bss per worker ≈ 1.66 MiB + WIRED_CONNTABLE_CAP × 10.45 MiB
 | `WIRED_CONNTABLE_CAP` | ワーカーあたりの予約サイズ |
 |---|---|
 | 4 | 43.5 MiB |
-| 16 | 168.8 MiB |
-| 64(ライブラリのデフォルト) | 670.4 MiB |
-| 128 | 1,339.1 MiB |
+| 16 | 168.9 MiB |
+| 64(ライブラリのデフォルト) | 670.5 MiB |
+| 128 | 1,339.3 MiB |
 
 ```mermaid
 xychart-beta
     title "WIRED_CONNTABLE_CAP vs. reserved memory per worker (MiB)"
     x-axis ["4", "16", "64 (default)", "128"]
     y-axis "MiB" 0 --> 1400
-    line [43.5, 168.8, 670.4, 1339.1]
+    line [43.5, 168.9, 670.5, 1339.3]
 ```
 
 threads ドライバーでは、これにワーカー数が掛かる。デフォルトの ninja ビルドは `-DWIRED_CONNTABLE_CAP=4` を設定し、moqt_chat のサーバー(ルームのプロファイル)は 20(参加者 16 とロビー 4。BSS は約 421 MiB で、うち 2 MiB は Object のキャッシュのアリーナ)、interop イメージは 64 でビルドする。
