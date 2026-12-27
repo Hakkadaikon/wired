@@ -77,6 +77,12 @@ const PROFILES = [
 		extra: true,
 		net: { shape: [{}, { down: { rateBps: kbps * 1000, queueMs: 300 } }] },
 	})),
+	// A short link queue: what waits, waits in the hub.
+	{
+		name: "down400-q50",
+		extra: true,
+		net: { shape: [{}, { down: { rateBps: 400000, queueMs: 50 } }] },
+	},
 	// RTT per leg x random loss per leg.
 	...[50, 150].flatMap((rtt) =>
 		[0, 2, 5, 10].map((pct) => ({
@@ -338,6 +344,9 @@ export async function run({ pageUrl, server, arg, log }) {
 	const results = {};
 	const failures = [];
 	const chosen = PROFILES.filter((x) => names.split(",").includes(x.name));
+	if (chosen.length !== names.split(",").length) {
+		throw new Error(`unknown profile in ${names}`);
+	}
 	for (const p of chosen) {
 		const r = await measure(ctx, p, netOf(p, capBps), p === chosen.at(-1));
 		results[p.name] = r;
