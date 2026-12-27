@@ -390,6 +390,7 @@
 #include "transport/conn/cid/peercid/peercid_reset.c"
 #include "transport/conn/cid/peercid/peercid_retire.c"
 #include "transport/conn/path/mpath/mpath.c"
+#include "transport/conn/path/mpath/mpath_dead.c"
 #include "transport/conn/cid/pmtu/pmtu.c"
 #include "transport/packet/protect/protect/protect.c"
 #include "app/qpack/qpack/huffman.c"
@@ -686,6 +687,7 @@
 #include "app/http3/server/srvrun/srvrun_mp_skip.c"
 #include "app/http3/server/srvrun/srvrun_mp_open.c"
 #include "app/http3/server/srvrun/srvrun_mp_abandon.c"
+#include "app/http3/server/srvrun/srvrun_mp_free.c"
 #include "app/http3/server/srvrun/srvrun_path_cc.c"
 #include "app/http3/server/srvrun/srvrun_peer_reset.c"
 #include "app/http3/server/srvrun/srvrun_answer.c"
@@ -1473,6 +1475,7 @@
 #include "app/srvrun_mp_cid_test.c"
 #include "app/srvrun_mp_rec_test.c"
 #include "app/srvrun_mp_open_test.c"
+#include "app/srvrun_mp_close_test.c"
 #include "app/sigmask_test.c"
 #include "app/certreload_test.c"
 #include "app/srvkeys_test.c"
@@ -2063,6 +2066,7 @@ int main(void) {
   test_srvrun_mp_cid();
   test_srvrun_mp_rec();
   test_srvrun_mp_opening();
+  test_srvrun_mp_closing();
   test_sigmask();
   test_certreload();
   test_srvkeys();

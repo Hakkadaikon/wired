@@ -2201,7 +2201,9 @@ static void test_srvrun_stateless_reset_rate_limited(void) {
   u8               seed[32], rnd[32];
   sockaddr         peer = {0};
   u8               short_hdr[64];
-  u8               dcid[8] = {0xd4, 1, 2, 3, 4, 5, 6, 7};
+  u8               dcid[8]                    = {0xd4, 1, 2, 3, 4, 5, 6, 7};
+  conntable        table[WIRED_CONNTABLE_CAP] = {0};
+  srvrun_state     st                         = {table, sr_test_conns()};
   usz              tx_before;
   short_hdr[0] = 0x40;
   for (usz i = 1; i < sizeof short_hdr; i++) {
@@ -2215,7 +2217,7 @@ static void test_srvrun_stateless_reset_rate_limited(void) {
     srvrun_cfg cfg = {
         -1, &id, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, &g_srvrun_env, 0, 0, 0,
         0,  0,   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
-    srvrun_step_ctx ctx = {&cfg, &peer, 0, 1, 0};
+    srvrun_step_ctx ctx = {&cfg, &peer, &st, 1, 0};
     for (usz i = 0; i < SRVRUN_SRESET_PER_SEC + 3; i++) {
       srvrun_send_stateless_reset(
           &ctx, wired_span_of(dcid, 8),
@@ -2240,7 +2242,9 @@ static void test_srvrun_stateless_reset_refill_boundaries(void) {
   u8               seed[32], rnd[32];
   sockaddr         peer = {0};
   u8               short_hdr[64];
-  u8               dcid[8] = {0xd5, 1, 2, 3, 4, 5, 6, 7};
+  u8               dcid[8]                    = {0xd5, 1, 2, 3, 4, 5, 6, 7};
+  conntable        table[WIRED_CONNTABLE_CAP] = {0};
+  srvrun_state     st                         = {table, sr_test_conns()};
   usz              tx_before;
   /* ms per token, rounded up so earned = elapsed*rate/1000 reaches 1 */
   u64 one_tok  = (1000 + SRVRUN_SRESET_PER_SEC - 1) / SRVRUN_SRESET_PER_SEC;
@@ -2256,7 +2260,7 @@ static void test_srvrun_stateless_reset_refill_boundaries(void) {
     srvrun_cfg cfg = {
         -1, &id, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, &g_srvrun_env, 0, 0, 0,
         0,  0,   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
-    srvrun_step_ctx ctx = {&cfg, &peer, 0, 5000 + one_tok - 1, 0};
+    srvrun_step_ctx ctx = {&cfg, &peer, &st, 5000 + one_tok - 1, 0};
     srvrun_send_stateless_reset(
         &ctx, wired_span_of(dcid, 8),
         wired_mspan_of(short_hdr, sizeof short_hdr));

@@ -1541,7 +1541,13 @@ static void test_srvrun_mp_wake_earliest_path(void) {
   ackpolicy_on_eliciting(&c->l.path[1].app_ack_policy, 990);
   CHECK(srvrun_slot_waiting(c) == 1);
   CHECK(srvwake_wait(&st, 1000) == 15);
-  c->mp.slot[1].st = MPATH_RETAINED;
+  for (u8 st1 = MPATH_IDLE; st1 <= MPATH_RETAINED; st1++) {
+    c->mp.slot[1].st = st1; /* whatever became of the path */
+    CHECK(srvrun_slot_waiting(c) == 1 && srvwake_wait(&st, 1000) == 15);
+  }
+  ackpolicy_on_ack_sent(&c->l.path[1].app_ack_policy);
+  CHECK(srvrun_slot_waiting(c) == 1); /* its slot is to be freed */
+  c->mp.slot[1].st = MPATH_IDLE;
   CHECK(srvrun_slot_waiting(c) == 0);
 }
 

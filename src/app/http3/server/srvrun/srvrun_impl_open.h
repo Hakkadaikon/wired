@@ -19,7 +19,6 @@ int srvrun_path_send_pl(
  * ID of cid_len bytes. */
 usz srvrun_path_room(srvrun_conn* c, const pathsel_key* k, u8 cid_len, usz pln);
 usz srvrun_path_challenge_take(srvrun_conn* c);
-u64 srvrun_path_abandon_ms(const srvrun_conn* c);
 /* RFC 9000 8.2.4: how long an unanswered PATH_CHALLENGE on the send path is
  * waited for. */
 u64 srvrun_path_abandon_ms(const srvrun_conn* c);
@@ -41,18 +40,35 @@ void srvrun_mp_validated(srvrun_conn* c);
 #define SRVRUN_MP_RESOURCES 0x3e75
 /** RFC 10069 4.2.1: PATH_UNSTABLE_OR_POOR. */
 #define SRVRUN_MP_POOR 0x3e76
-/** RFC 10069 4.2.1: NO_CID_AVAILABLE_FOR_PATH. */
-#define SRVRUN_MP_NO_CID 0x3e77
 /* Give up the path of slot, with another one open, and tell the client why.
  * The best open path is the send path afterwards (srvrun_mp_abandon.c). */
 void srvrun_mp_abandon(
     const srvrun_cfg* cfg, srvrun_conn* c, int slot, u64 err);
 /* Give up the path of slot, which does not work; 0 if no other one is open. */
 int srvrun_mp_poor(const srvrun_cfg* cfg, srvrun_conn* c, int slot);
+/* Give up the path of slot, whose probes are used up, and with the only open
+ * one the connection (RFC 10069 3.4). 0 without the extension. */
+int srvrun_mp_spent(const srvrun_cfg* cfg, srvrun_conn* c, int slot);
+/* 1 if slot is silent for too long, with another path to use instead. */
+int srvrun_mp_silent(const srvrun_conn* c, int slot);
+/* Answer the PATH_ABANDON frames of the step. */
+void srvrun_mp_take_abandons(const srvrun_cfg* cfg, srvrun_conn* c);
 /* Give up the send path if its validation came to nothing. */
 void srvrun_mp_check_validation(const srvrun_cfg* cfg, srvrun_conn* c);
 /* What was kept for a resend on slot is due now, with its full number of
  * tries: the silence was the path's. */
 void srvrun_mp_rst_move(srvrun_conn* c, int slot, u64 now_ms);
+/* f(c, slot, s) for every send session s in use (srvrun_mp_skip.c). */
+void srvrun_mp_each_sess(
+    srvrun_conn* c, int slot, void (*f)(srvrun_conn*, int, wired_sendsess*));
+
+/* Free the slots of abandoned paths whose time is over, and give free ones the
+ * next path IDs (srvrun_mp_free.c). */
+void srvrun_mp_tick(const srvrun_step_ctx* ctx, srvrun_conn* c);
+/* 1 if a path that is not in use needs the poll tick. */
+int srvrun_mp_waiting(const srvrun_conn* c);
+/* 1 if a live connection issued dcid for a path that is gone, whose reset
+ * tokens the client may still hold (RFC 10069 3.4.2). */
+int srvrun_mp_dead_hit(const srvrun_step_ctx* ctx, wired_span dcid);
 
 #endif

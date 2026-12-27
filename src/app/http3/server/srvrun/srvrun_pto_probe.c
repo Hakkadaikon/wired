@@ -147,13 +147,17 @@ static void srvrun_pto_send(const srvrun_step_ctx* ctx, int slot, int p) {
 }
 
 /* The budget is the path's: a silent peer stopped acknowledging all of it, not
- * one stream. Without another open path that ends the connection. */
+ * one stream. With the only open path the connection ends. */
 static void srvrun_pto_spent(const srvrun_step_ctx* ctx, int slot, int p) {
-  if (srvrun_mp_poor(ctx->cfg, &ctx->st->conns[slot], p)) {
+  if (srvrun_mp_spent(ctx->cfg, &ctx->st->conns[slot], p)) {
     return;
   }
   srvrun_log_close("conn dropped: probe budget exhausted", wired_span_of(0, 0));
   srvrun_free_slot(ctx->cfg, ctx->st, slot);
+}
+
+static int srvrun_pto_over(const srvrun_conn* c, int p) {
+  return c->l.path[p].pto_count >= SRVRUN_PTO_MAX || srvrun_mp_silent(c, p);
 }
 
 /* The PTO of path p. */
@@ -162,7 +166,7 @@ static void srvrun_pto_path(const srvrun_step_ctx* ctx, int slot, int p) {
   if (!srvrun_pto_fire_due(c, p, ctx->now_ms)) {
     return;
   }
-  if (c->l.path[p].pto_count >= SRVRUN_PTO_MAX) {
+  if (srvrun_pto_over(c, p)) {
     srvrun_pto_spent(ctx, slot, p);
     return;
   }

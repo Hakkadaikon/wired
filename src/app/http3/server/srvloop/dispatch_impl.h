@@ -151,6 +151,9 @@ void srvloop_ncid_add(wired_srvloop* l, int slot, const ncid_frame* f);
 /* The peer retired the server's ID seq of the path in slot: note which live
  * one that is, for the owner to replace. */
 void srvloop_own_retired(wired_srvloop* l, int slot, u64 seq);
+/* The slot of path ID 0, which the connection ID frames of RFC 9000 are about
+ * (RFC 10069 4.4, 4.5), or below 0 once that path is abandoned. */
+int srvloop_mp_slot0(wired_srvloop* l);
 /* RFC 10069 4.2 to 4.7: the frames about paths and their connection IDs. */
 int srvloop_gather_mp(wired_srvloop* l, const u8* payload, usz len);
 int srvloop_gather_max_data(wired_srvloop* l, const u8* payload, usz len);

@@ -57,7 +57,7 @@ static int srvrun_rst_due(const srvrun_rst* e, u64 now_ms) {
 }
 
 /* Resend e if its deadline passed. 0 once its resend budget is spent with
- * the packet still unACKed and no other path is open (the caller tears the
+ * the packet still unACKed (the caller tears the
  * connection down). */
 static int srvrun_rst_retry_one(
     const srvrun_cfg* cfg, srvrun_conn* c, srvrun_rst* e, u64 now) {
@@ -66,7 +66,7 @@ static int srvrun_rst_retry_one(
   }
   if (!e->tries) {
     /* the fault of its path: e leaves on another one (srvrun_mp_rst_move) */
-    return srvrun_mp_poor(cfg, c, pnkey_slot(e->pn));
+    return srvrun_mp_spent(cfg, c, pnkey_slot(e->pn));
   }
   e->tries--;
   srvrun_rst_send(cfg, c, e, now);

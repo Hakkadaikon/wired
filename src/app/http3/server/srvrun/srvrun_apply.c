@@ -23,13 +23,26 @@ static int srvrun_path_in_use(
   return pathsel_key_eq(k, &t) || pathsel_key_eq(k, &s);
 }
 
+/* k is in use, or becomes the address of a path that has no validated one yet:
+ * a NAT moved the client before it answered (RFC 9000 9.3). */
+static int srvrun_path_adopts(
+    const srvrun_cfg* cfg, srvrun_conn* c, const pathsel_key* k) {
+  if (srvrun_path_in_use(cfg, c, k)) {
+    return 1;
+  }
+  if (c->mp.slot[c->l.txp].st != MPATH_VALIDATING) {
+    return 0;
+  }
+  srvrun_path_move(cfg, c, k);
+  return 1;
+}
+
 static void srvrun_path_valid(
     const srvrun_cfg* cfg, srvrun_conn* c, const pathsel_key* k) {
   pathsel* p = &c->pth[c->l.txp].path;
-  if (!srvrun_path_in_use(cfg, c, k)) {
+  if (!srvrun_path_adopts(cfg, c, k)) {
     return;
   }
-
   srvrun_path_cc_restart(cfg, c, k);
   p->last_valid = *k;
   srvrun_mp_validated(c);

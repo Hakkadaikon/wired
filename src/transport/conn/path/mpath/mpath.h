@@ -1,8 +1,10 @@
 #ifndef MPATH_MPATH_H
 #define MPATH_MPATH_H
 
+#include "common/bytes/span/span.h"
 #include "common/platform/sys/syscall.h"
 #include "common/profile/path_slots.h"
+#include "transport/packet/header/packet/header.h"
 
 /** RFC 10069 3: which path IDs of a connection exist and what each is worth.
  * Every ID the server permits has a slot from the moment it is permitted;
@@ -49,7 +51,27 @@ typedef struct {
   u64 local_status_seq;
   /** When to free the slot; MPATH_RETAINED only. */
   u64 free_at_ms;
+  /** How long it is kept from the client's PATH_ABANDON on; likewise. */
+  u64 keep_ms;
 } mpath_slot;
+
+/** A path freed although the client did not abandon it: until it does, it may
+ * end the connection on a stateless reset for one of the IDs it holds (RFC
+ * 10069 3.4.2). */
+typedef struct {
+  /** The path ID. */
+  u32 id;
+  /** 1 while the entry is in use. */
+  u8 used;
+  /** The two connection IDs we issued for it. */
+  u8 cid[2][WIRED_MAX_CID_LEN];
+  /** Their lengths, 0 = none. */
+  u8 cid_len[2];
+  /** mpath_slot.keep_ms. */
+  u64 keep_ms;
+  /** When to forget it; 0 until the client's PATH_ABANDON arrives. */
+  u64 until_ms;
+} mpath_dead;
 
 /** The paths of one connection. */
 typedef struct {
@@ -63,6 +85,8 @@ typedef struct {
   u64 peer_max;
   /** How many slots may hold a path. */
   u8 n;
+  /** Freed paths the client did not abandon. */
+  mpath_dead dead[WIRED_PATH_SLOTS];
 } mpath;
 
 /* Path 0 open, 1 to max_paths-1 idle. max_paths is 1 to WIRED_PATH_SLOTS,
@@ -87,8 +111,33 @@ int mpath_peer_status(mpath* m, int slot, u64 seq, int backup);
  * for the frame that says so. */
 u64 mpath_local_status(mpath* m, int slot, int backup);
 
-/* The path is abandoned: remember it until free_at_ms. */
-void mpath_retain(mpath* m, int slot, u64 free_at_ms);
+/* We abandon the path at now_ms: remember it for keep_ms, or keep_ms from the
+ * client's PATH_ABANDON on if that is still to come. */
+void mpath_retain(mpath* m, int slot, u64 now_ms, u64 keep_ms);
+
+/* The client's PATH_ABANDON for path_id arrived at now_ms; a repeat changes
+ * nothing. Returns mpath_find's result. */
+int mpath_peer_abandon(mpath* m, u64 path_id, u64 now_ms);
+
+/* An entry for slot's path in dead, whose IDs the caller fills in, or 0 if all
+ * are in use. */
+mpath_dead* mpath_bury(mpath* m, int slot);
+
+/* The client's PATH_ABANDON for a path in dead arrived: the entry goes keep_ms
+ * later. */
+void mpath_dead_answered(mpath* m, u64 path_id, u64 now_ms);
+
+/* 1 if another path can be buried. */
+int mpath_dead_room(const mpath* m);
+
+/* 1 if an entry of dead waits for its time to pass. */
+int mpath_dead_timed(const mpath* m);
+
+/* Drop the entries of dead whose time is over. */
+void mpath_dead_expire(mpath* m, u64 now_ms);
+
+/* 1 if cid is one of a path in dead. */
+int mpath_dead_has(const mpath* m, wired_span cid);
 
 /* The path is finished: its ID is gone for good. */
 void mpath_free(mpath* m, int slot);

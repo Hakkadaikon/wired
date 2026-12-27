@@ -16,6 +16,36 @@ static void srvloop_path_init(srvloop_path* p, u32 slot) {
   sentmeta_init(&p->sent);
 }
 
+/* p's ACK frames that slot's packets carried are not waited for any more. */
+static void srvloop_path_ackd_drop(srvloop_path* p, int slot) {
+  for (usz i = 0; i < WIRED_SRVLOOP_ACKD; i++) {
+    if (pnkey_on(p->ackd_pn1[i] - 1, slot)) {
+      p->ackd_pn1[i] = 0;
+    }
+  }
+}
+
+/* RFC 9000 13.3: a lost HANDSHAKE_DONE is still owed. Named by a number no
+ * packet gets, its packet counts as lost, and the confirmation is sent
+ * again. */
+static void srvloop_hs_done_drop(wired_srvloop* l, int slot) {
+  if (pnkey_on(l->ackst.hs_done_pn1 - 1, slot)) {
+    l->ackst.hs_done_pn1 = pnkey_of(slot, VARINT_MAX - 1) + 1;
+  }
+}
+
+void srvloop_path_reset(wired_srvloop* l, wired_server* s, int slot) {
+  for (int i = 0; i < srvloop_path_n(l); i++) {
+    srvloop_path_ackd_drop(&l->path[i], slot);
+  }
+  srvloop_hs_done_drop(l, slot);
+  srvloop_path_init(&l->path[slot], 0);
+  l->ids[slot]       = (srvloop_ids){0};
+  s->ku_cur_lo[slot] = ~(u64)0;
+  s->ku_cur_hi[slot] = 0;
+  s->spin_rx[slot]   = 0;
+}
+
 void srvloop_paths_init(wired_srvloop* l) {
   l->rxp   = 0;
   l->txp   = 0;

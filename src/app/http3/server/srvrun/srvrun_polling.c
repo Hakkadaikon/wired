@@ -56,14 +56,6 @@ static int srvrun_timer_waiting(const srvrun_conn* c) {
   return srvrun_wt_waiting(c) || c->closing || srvrun_reconfirm_lost(c);
 }
 
-/* srvrun_rst_pending, srvrun_timer_waiting or a timer of one of the paths
- * (srvrun_pth_waiting): the latch-style waits, grouped so srvrun_slot_waiting's
- * own || count stays flat. */
-static int srvrun_latch_waiting(const srvrun_conn* c) {
-  return srvrun_rst_pending(c) || srvrun_timer_waiting(c) ||
-         srvrun_any_pth_waiting(c);
-}
-
 /* An ACK still owed (RFC 9000 13.2.1). */
 static int srvrun_ack_waiting(const srvrun_conn* c, int slot) {
   return c->up && c->l.path[slot].app_ack_policy.pending;
@@ -88,6 +80,19 @@ static int srvrun_any_pth_waiting(const srvrun_conn* c) {
     i = srvrun_pth_next(c, i + 1);
   }
   return i < c->mp.n;
+}
+
+/* A timer of one of the paths, in use or not. */
+static int srvrun_paths_waiting(const srvrun_conn* c) {
+  return srvrun_any_pth_waiting(c) || srvrun_mp_waiting(c);
+}
+
+/* srvrun_rst_pending, srvrun_timer_waiting or srvrun_paths_waiting: the
+ * latch-style waits, grouped so srvrun_slot_waiting's own || count stays
+ * flat. */
+static int srvrun_latch_waiting(const srvrun_conn* c) {
+  return srvrun_rst_pending(c) || srvrun_timer_waiting(c) ||
+         srvrun_paths_waiting(c);
 }
 
 int srvrun_slot_waiting(const srvrun_conn* c) {

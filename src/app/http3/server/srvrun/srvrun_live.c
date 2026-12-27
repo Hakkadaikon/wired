@@ -181,13 +181,18 @@ void srvrun_on_step_live(
   srvrun_send_new_token(ctx, c, &tok); /* RFC 9000 8.1.3 / 9.3 */
 }
 
+/* The nth packet is answered. RFC 10069 3.4: not once the path is
+ * abandoned. */
+static int srvrun_closing_answers(const srvrun_conn* c, u64 n) {
+  return (n & (n - 1)) == 0 && c->mp.slot[c->l.txp].st != MPATH_RETAINED;
+}
+
 /* RFC 9000 10.2.1: a packet for a closing connection is not processed (no
  * frame reaches srvloop or the app); the close frame answers it again on
  * the 1st, 2nd, 4th, 8th, ... such packet -- the rate limit the RFC asks
  * for, so a peer that keeps sending cannot make the server amplify. */
 void srvrun_closing_rx(const srvrun_cfg* cfg, srvrun_conn* c) {
-  u64 n = ++c->closing_rx;
-  if ((n & (n - 1)) == 0) {
+  if (srvrun_closing_answers(c, ++c->closing_rx)) {
     srvrun_close_resend(cfg, c);
   }
 }

@@ -74,8 +74,14 @@ static void srvrun_wake_pto(srvrun_wake* w, const srvrun_conn* c, int slot) {
 static void srvrun_wake_path(srvrun_wake* w, const srvrun_conn* c, int slot) {
   srvrun_wake_note(w, srvrun_loss_at_ms(c, slot));
   srvrun_wake_pto(w, c, slot);
-  srvrun_wake_note(w, srvrun_ack_at_ms(c, slot));
   srvrun_wake_stream(w, c, slot);
+}
+
+/* An ACK is owed on a path that is not in use, too (srvrun_mp_waiting). */
+static void srvrun_wake_acks(srvrun_wake* w, const srvrun_conn* c) {
+  for (int i = 0; i < c->mp.n; i++) {
+    srvrun_wake_note(w, srvrun_ack_at_ms(c, i));
+  }
 }
 
 static void srvrun_wake_up_conn(srvrun_wake* w, const srvrun_conn* c) {
@@ -87,6 +93,7 @@ static void srvrun_wake_up_conn(srvrun_wake* w, const srvrun_conn* c) {
        i     = srvrun_pth_next(c, i + 1)) {
     srvrun_wake_path(w, c, i);
   }
+  srvrun_wake_acks(w, c);
 }
 
 /* A closing connection sends nothing on a tick (srvrun_closing_tick). The

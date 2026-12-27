@@ -76,7 +76,9 @@ static void gather_one_ncid(wired_srvloop* l, wired_span frame) {
     l->ncid_malformed = 1;
     return;
   }
-  srvloop_ncid_add(l, 0, &f);
+  if (srvloop_mp_slot0(l) >= 0) {
+    srvloop_ncid_add(l, 0, &f);
+  }
 }
 
 int srvloop_gather_ncid(wired_srvloop* l, const u8* payload, usz len) {
@@ -102,10 +104,11 @@ void srvloop_own_retired(wired_srvloop* l, int slot, u64 seq) {
   }
 }
 
-/* RFC 9000 19.16; a truncated frame is ignored. */
+/* RFC 9000 19.16; a truncated frame is ignored, and so is one that comes when
+ * path ID 0 is gone (RFC 10069 4). */
 static void gather_one_retire(wired_srvloop* l, wired_span frame) {
   u64 seq;
-  if (retire_cid_decode(frame.p, frame.n, &seq)) {
+  if (retire_cid_decode(frame.p, frame.n, &seq) && srvloop_mp_slot0(l) >= 0) {
     srvloop_own_retired(l, 0, seq);
   }
 }

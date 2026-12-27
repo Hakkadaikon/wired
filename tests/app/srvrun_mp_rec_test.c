@@ -19,6 +19,7 @@ typedef struct {
   wired_sendsess* s;
   i64             sfd, fd[2];
   srvrun_cfg      cfg;
+  conntable       table[WIRED_CONNTABLE_CAP];
   srvrun_state    st;
   srvrun_step_ctx ctx;
 } mprec;
@@ -48,7 +49,7 @@ static mprec* mprec_new(usz slices) {
   t->c->wtx.send_free         = 0; /* in_use set by hand */
   t->sfd                      = wired_udp_socket();
   t->cfg                      = rfcpin_cfg(t->sfd);
-  t->st                       = (srvrun_state){0, t->c};
+  t->st                       = (srvrun_state){t->table, t->c};
   t->ctx                      = (srvrun_step_ctx){&t->cfg, 0, &t->st, 1000, 0};
   mprec_path(t, 0);
   mprec_path(t, 1);
@@ -549,26 +550,22 @@ static int mprec_over(const mprec* t, int slot) {
  * given up, the other one ends the connection. Whatever path the data moves to,
  * each window is filled once, and each timeout adds at most two packets. */
 static void test_srvrun_mp_rec_both_silent(void) {
-  mprec*           t = mprec_new(100);
-  srvrun_conn*     c = t->c;
-  static conntable table[WIRED_CONNTABLE_CAP];
-  u64              sent = 0, ms = 1000;
-  usz              ptos = 0, gone = 0;
-  t->st.table       = table;
+  mprec*       t    = mprec_new(100);
+  srvrun_conn* c    = t->c;
+  u64          sent = 0, ms = 1000;
+  usz          ptos = 0, gone = 0;
   c->pth[0].cc.cwnd = c->pth[1].cc.cwnd = 8 * srvrun_pkt_max(c);
   mprec_pump(t, 0, ms);
   CHECK(mprec_on(t->s, 0) == 8);
-  while (c->up && ptos < 100) {
+  while (!c->closing && ptos < 100) {
     ms = u64_max(ms + 1, mprec_next(t));
     mprec_tick(t, ms);
-    if (c->up) {
-      ptos++;
-      sent = mprec_sent(t);
-      gone = (usz)mpath_count(&c->mp, MPATH_RETAINED);
-      CHECK(!mprec_over(t, 0) && !mprec_over(t, 1));
-    }
+    ptos++;
+    sent = mprec_sent(t);
+    gone = (usz)mpath_count(&c->mp, MPATH_RETAINED);
+    CHECK(!mprec_over(t, 0) && !mprec_over(t, 1));
   }
-  CHECK(c->up == 0 && gone == 1);
+  CHECK(c->closing && gone >= 1);
   CHECK(ptos >= SRVRUN_PTO_MAX && ptos <= 2 * SRVRUN_PTO_MAX + 1);
   CHECK(sent <= 2 * 8 + 2 * (u64)ptos);
   mprec_done(t);

@@ -962,6 +962,13 @@ static inline int srvloop_path_n(const wired_srvloop* l) {
   return l->mp_on ? WIRED_PATH_SLOTS : 1;
 }
 
+/** The path in slot is finished (RFC 10069 3.4.3): nothing names one of its
+ * packets any more, and the slot is as before its first use.
+ * @param l    the loop.
+ * @param s    its server, which holds the packet numbers of a key update.
+ * @param slot the path's slot. */
+void srvloop_path_reset(wired_srvloop* l, wired_server* s, int slot);
+
 /** Register the app response-body builder; pass 0 to clear (body-less 200).
  * @param l the loop to register on
  * @param cb the response-body builder, 0 to clear

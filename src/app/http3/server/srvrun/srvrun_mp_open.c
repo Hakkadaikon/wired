@@ -7,10 +7,16 @@
  * (RFC 10069 7.2). */
 #define SRVRUN_MP_VALIDATING_MAX 2
 
+/* The arrival path is not in use, and this packet does not end it. */
+static int srvrun_mp_unused(const srvrun_conn* c) {
+  const mpath_slot* s = &c->mp.slot[c->l.rxp];
+  return s->st == MPATH_IDLE && !s->abandon_rx;
+}
+
 /* A packet the client numbered opened on a path that was not in use. */
 static int srvrun_mp_opens(const srvrun_conn* c, const srvrun_rxmark* mark) {
-  return c->mp.slot[c->l.rxp].st == MPATH_IDLE &&
-         srvrun_rx_app_adv(mark, &c->l) && !c->l.peer_closed;
+  return srvrun_mp_unused(c) && srvrun_rx_app_adv(mark, &c->l) &&
+         !c->l.peer_closed;
 }
 
 static int srvrun_mp_valid_on(
@@ -32,15 +38,6 @@ static int srvrun_mp_known(const srvrun_conn* c, const pathsel_key* k) {
 static int srvrun_mp_crowded(const srvrun_conn* c, int known) {
   return !known &&
          mpath_count(&c->mp, MPATH_VALIDATING) >= SRVRUN_MP_VALIDATING_MAX;
-}
-
-/* RFC 10069 4.2.1: why the path of the send path's slot is refused, or 0. */
-static u64 srvrun_mp_refusal(
-    const srvrun_cfg* cfg, srvrun_conn* c, const pathsel_key* k, int known) {
-  if (srvrun_mp_crowded(c, known)) {
-    return SRVRUN_MP_RESOURCES;
-  }
-  return srvrun_path_cid(cfg, c, k, 0) ? 0 : SRVRUN_MP_NO_CID;
 }
 
 /* The path of the send path's slot starts with nothing but the connection IDs
@@ -67,17 +64,16 @@ void srvrun_mp_validated(srvrun_conn* c) {
   }
 }
 
-/* The send path's slot is in use from now on; 0 if it is refused instead. */
+/* The send path's slot is in use from now on; 0 if it is refused instead (RFC
+ * 10069 4.2.1). */
 static int srvrun_mp_admit(
     const srvrun_step_ctx* ctx, srvrun_conn* c, const pathsel_key* k) {
   int known = srvrun_mp_known(c, k);
-  u64 err;
-  srvrun_mp_start(ctx->cfg, c, k);
-  err = srvrun_mp_refusal(ctx->cfg, c, k, known);
-  if (err) {
-    srvrun_mp_abandon(ctx->cfg, c, c->l.txp, err);
+  if (srvrun_mp_crowded(c, known)) {
+    srvrun_mp_abandon(ctx->cfg, c, c->l.txp, SRVRUN_MP_RESOURCES);
     return 0;
   }
+  srvrun_mp_start(ctx->cfg, c, k);
   srvrun_path_move(ctx->cfg, c, k); /* takes the connection ID */
   c->mp.slot[c->l.txp].st = MPATH_VALIDATING;
   if (known) {
@@ -131,11 +127,14 @@ static void srvrun_mp_first(
   srvrun_mp_first_send(cfg, c, s);
 }
 
-/* The packet is the first of a path, which is in use from now on. */
+/* The packet opens the path, which is in use from now on. Without a connection
+ * ID from the client it stays unused: the ID may only be late, and the client
+ * sends its PATH_CHALLENGE again (RFC 10069 3.1). */
 static int srvrun_mp_open(
     const srvrun_step_ctx* ctx, srvrun_conn* c, const srvrun_rxmark* mark) {
   pathsel_key k = srvrun_arrival_key(ctx);
-  return srvrun_mp_opens(c, mark) && srvrun_mp_admit(ctx, c, &k);
+  return srvrun_mp_opens(c, mark) && srvrun_path_cid(ctx->cfg, c, &k, 0) &&
+         srvrun_mp_admit(ctx, c, &k);
 }
 
 /* Start the validation of a path that was just opened, if it needs one. */
@@ -151,7 +150,8 @@ static int srvrun_mp_live(const srvrun_conn* c) {
   return c->mp.n < 2 || srvrun_pth_next(c, c->l.rxp) == c->l.rxp;
 }
 
-int srvrun_mp_on_packet(
+/* The path of the datagram is opened if it is new. */
+static void srvrun_mp_arrive(
     const srvrun_step_ctx* ctx,
     srvrun_conn*           c,
     usz                    dgn,
@@ -159,13 +159,24 @@ int srvrun_mp_on_packet(
   c->l.txp = c->l.rxp;
   if (srvrun_mp_live(c)) {
     srvrun_path_note_rx(ctx, c, dgn);
-    return 1;
+    return;
   }
   if (srvrun_mp_open(ctx, c, mark)) {
     srvrun_path_note_rx(ctx, c, dgn);
     srvrun_mp_welcome(ctx, c);
-    return 1;
+    return;
   }
   srvrun_mp_ignore(c);
-  return 0;
+}
+
+int srvrun_mp_on_packet(
+    const srvrun_step_ctx* ctx,
+    srvrun_conn*           c,
+    usz                    dgn,
+    const srvrun_rxmark*   mark) {
+  srvrun_mp_arrive(ctx, c, dgn, mark);
+  if (c->l.mp_on) {
+    srvrun_mp_take_abandons(ctx->cfg, c);
+  }
+  return srvrun_mp_live(c);
 }

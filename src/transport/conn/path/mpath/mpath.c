@@ -56,9 +56,27 @@ u64 mpath_local_status(mpath* m, int slot, int backup) {
   return m->slot[slot].local_status_seq++;
 }
 
-void mpath_retain(mpath* m, int slot, u64 free_at_ms) {
+void mpath_retain(mpath* m, int slot, u64 now_ms, u64 keep_ms) {
   m->slot[slot].st         = MPATH_RETAINED;
-  m->slot[slot].free_at_ms = free_at_ms;
+  m->slot[slot].free_at_ms = now_ms + keep_ms;
+  m->slot[slot].keep_ms    = keep_ms;
+}
+
+static void mpath_slot_answered(mpath_slot* s, u64 now_ms) {
+  if (!s->abandon_rx) {
+    s->abandon_rx = 1;
+    s->free_at_ms = now_ms + s->keep_ms;
+  }
+}
+
+int mpath_peer_abandon(mpath* m, u64 path_id, u64 now_ms) {
+  int slot = mpath_find(m, path_id);
+  if (slot >= 0) {
+    mpath_slot_answered(&m->slot[slot], now_ms);
+  } else {
+    mpath_dead_answered(m, path_id, now_ms);
+  }
+  return slot;
 }
 
 void mpath_free(mpath* m, int slot) { m->slot[slot] = (mpath_slot){0}; }

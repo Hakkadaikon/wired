@@ -27,6 +27,11 @@ static void mp_refuse(wired_srvloop* l) {
   l->ncid_err = l->ncid_err ? l->ncid_err : ERR_PROTOCOL_VIOLATION;
 }
 
+/* There is a path in slot, and it is not abandoned. */
+static int mp_open(const wired_srvloop* l, int slot) {
+  return slot >= 0 && l->mp->slot[slot].st != MPATH_RETAINED;
+}
+
 /* The slot of the path a frame names, below 0 when the frame has no further
  * effect: the path is finished, or its ID is above the limit (RFC 10069 4,
  * 4.7: PROTOCOL_VIOLATION). */
@@ -35,8 +40,10 @@ static int mp_slot(wired_srvloop* l, u64 path_id) {
   if (slot == MPATH_OVER) {
     mp_refuse(l);
   }
-  return slot;
+  return mp_open(l, slot) ? slot : MPATH_GONE;
 }
+
+int srvloop_mp_slot0(wired_srvloop* l) { return l->mp_on ? mp_slot(l, 0) : 0; }
 
 /* RFC 10069 4.4. A malformed frame never gets here (srvloop_validate.c). */
 static void mp_ncid(wired_srvloop* l, const framewalk_item* fr) {
@@ -67,18 +74,34 @@ static void mp_max(wired_srvloop* l, u64 v) {
   }
 }
 
+/* RFC 10069 4.2: any error code is good; the owner answers after the step. */
+static void mp_abandon(wired_srvloop* l, u64 path_id) {
+  if (mpath_peer_abandon(l->mp, path_id, l->now_ms) == MPATH_OVER) {
+    mp_refuse(l);
+  }
+}
+
+/* A frame that names a path in f->v[0]. */
+static void mp_path(wired_srvloop* l, const mpfr_pair* f) {
+  int slot;
+  if (f->type == MPFR_PATH_ABANDON) {
+    mp_abandon(l, f->v[0]);
+    return;
+  }
+  slot = mp_slot(l, f->v[0]);
+  if (slot >= 0) {
+    mp_own_ids(l, slot, f);
+  }
+}
+
 static void mp_pair(wired_srvloop* l, const framewalk_item* fr) {
   mpfr_pair f = {0};
-  int       slot;
   (void)mpfr_pair_decode(fr->start, fr->remaining, &f);
   if (f.type == MPFR_MAX_PATH_ID) {
     mp_max(l, f.v[0]);
     return;
   }
-  slot = mp_slot(l, f.v[0]);
-  if (slot >= 0) {
-    mp_own_ids(l, slot, &f);
-  }
+  mp_path(l, &f);
 }
 
 static void mp_one(wired_srvloop* l, const framewalk_item* fr) {

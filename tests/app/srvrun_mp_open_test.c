@@ -12,7 +12,7 @@ typedef struct {
   mpcid*     t;
   i64        fd[MPOP_SOCKS]; /* fd[0] is path 0's */
   sockaddr   at[MPOP_SOCKS];
-  u64        pn[4]; /* the client's next packet number, by path ID */
+  u64        pn[256]; /* the client's next packet number, by path ID */
   u64        now;
   u8         pkt[PMTU_MAX], copy[1500]; /* the last mpop_take */
   usz        n;
@@ -74,25 +74,24 @@ static srvrun_step_ctx mpop_ctx(mpop* o, int s) {
   return (srvrun_step_ctx){&o->t->cfg, &o->at[s], &o->t->st, o->now, 0};
 }
 
-/* The client's packet with pl on path_id to the server's which-th ID for it,
- * padded to n bytes of payload, its last byte changed by flip. */
-static void mpop_send_as(
-    mpop* o, int s, u32 path_id, int which, wired_span pl, usz n, u8 flip) {
-  const conntable*    e = mpcid_ids(o->t);
+/* The client's packet with pl on path_id to the server's ID cid, padded to n
+ * bytes of payload, its last byte changed by flip. */
+static void mpop_send_cid(
+    mpop*      o,
+    int        s,
+    u32        path_id,
+    wired_span cid,
+    wired_span pl,
+    usz        n,
+    u8         flip) {
   const initial_keys* k;
   aes128              hp;
   u8                  body[1300] = {0}, pkt[1500];
   wired_obuf          ob         = obuf_of(pkt, sizeof pkt);
-  int                 i          = 1 + 2 * (int)path_id + which;
   srvrun_step_ctx     ctx        = mpop_ctx(o, s);
   hspkt_onertt_desc   d          = {
-      wired_span_of(e->cid[i], e->cid_len[i]),
-      o->pn[path_id]++,
-      wired_span_of(body, u64_max(n, pl.n)),
-      0,
-      0,
-      0,
-      path_id};
+      cid, o->pn[path_id]++, wired_span_of(body, u64_max(n, pl.n)), 0, 0,
+      0,   path_id};
   bytes_memcpy(body, pl.p, pl.n);
   CHECK(keysched_get(&o->t->c->s.sched, KS_CLIENT_AP, &k) == 1);
   aes128_init(&hp, k->hp);
@@ -100,6 +99,22 @@ static void mpop_send_as(
   pkt[ob.len - 1] ^= flip;
   g_srvrun_env.step_now_ms = o->now;
   srvrun_serve(&ctx, wired_mspan_of(pkt, ob.len));
+}
+
+/* The slot of path_id, which the server knows. */
+static int mpop_slot(const mpop* o, u32 path_id) {
+  int slot = mpath_find(&o->t->c->mp, path_id);
+  CHECK(slot >= 0);
+  return slot < 0 ? 0 : slot;
+}
+
+/* mpop_send_cid to the server's which-th ID for path_id. */
+static void mpop_send_as(
+    mpop* o, int s, u32 path_id, int which, wired_span pl, usz n, u8 flip) {
+  const conntable* e = mpcid_ids(o->t);
+  int              i = 1 + 2 * mpop_slot(o, path_id) + which;
+  mpop_send_cid(
+      o, s, path_id, wired_span_of(e->cid[i], e->cid_len[i]), pl, n, flip);
 }
 
 static void mpop_send(mpop* o, int s, u32 path_id, wired_span pl) {
@@ -163,7 +178,7 @@ static void mpop_open(mpop* o, int s, u32 path_id) {
   mpop_send(o, s, path_id, SRVMP_SPAN(g_mpop_chal));
   CHECK(mpop_take(o, s, path_id) == 1);
   mpop_answer(o, s, path_id);
-  CHECK(mpop_st(o, (int)path_id) == MPATH_OPEN);
+  CHECK(mpop_st(o, mpop_slot(o, path_id)) == MPATH_OPEN);
   (void)mpop_drain(o);
 }
 
@@ -171,9 +186,9 @@ static void mpop_open(mpop* o, int s, u32 path_id) {
 static void mpop_ack(mpop* o, int s, int slot) {
   u8  f[32];
   u64 hi = o->t->c->l.path[slot].tx_pn;
+  u32 id = o->t->c->mp.slot[slot].id;
   if (hi) {
-    mpop_send(
-        o, s, (u32)slot, wired_span_of(f, srvmp_put_ack(f, slot, 0, hi - 1)));
+    mpop_send(o, s, id, wired_span_of(f, srvmp_put_ack(f, id, 0, hi - 1)));
   }
 }
 
@@ -433,12 +448,76 @@ static void test_srvrun_mp_open_rechunk(void) {
   mpop_done(o);
 }
 
-/* RFC 10069 4.2.1: the client gave no ID for path 3. */
-static void test_srvrun_mp_refuse_no_cid(void) {
+/* RFC 10069 3.1: the client's ID for path 3 arrives after its first packet
+ * there: the path stays unused, and the repeated PATH_CHALLENGE opens it. */
+static void test_srvrun_mp_open_cid_late(void) {
   mpop* o = mpop_new();
+  mpop_tick(o, 30);
+  mpop_ack(o, 0, 0);
+  CHECK(!srvrun_latch_waiting(o->t->c));
   mpop_send(o, 1, 3, SRVMP_SPAN(g_mpop_chal));
-  CHECK(mpop_st(o, 3) == MPATH_RETAINED && !mpop_take(o, 1, 3));
-  CHECK(mpop_abandons(o, 0, 3, 0x77) == 1);
+  CHECK(mpop_st(o, 3) == MPATH_IDLE && !mpop_take(o, 1, 3));
+  CHECK(mpcid_closed(o->t) == ~0ULL && !o->t->c->pth[3].path.seeded);
+  mpop_ncid(o, 3, 0, 0xd3);
+  CHECK(mpop_st(o, 3) == MPATH_IDLE);
+  mpop_send(o, 1, 3, SRVMP_SPAN(g_mpop_chal));
+  CHECK(mpop_st(o, 3) == MPATH_VALIDATING);
+  CHECK(mpop_take(o, 1, 3) == 1 && mpop_path_frame(o, 0x1b) != 0);
+  mpop_answer(o, 1, 3);
+  CHECK(mpop_st(o, 3) == MPATH_OPEN);
+  mpop_done(o);
+}
+
+/* A client that never gives one gets its packets acknowledged on path 0, by a
+ * poll that wakes for it, and no more. */
+static void test_srvrun_mp_open_cid_never(void) {
+  mpop*     o = mpop_new();
+  ack_frame a = {0};
+  int       n = 0;
+  mpop_ack(o, 0, 0);
+  (void)mpop_drain(o);
+  for (int i = 0; i < 9; i++) {
+    mpop_ping(o, 1, 3);
+    CHECK(srvrun_latch_waiting(o->t->c));
+    mpop_tick(o, 30);
+    while (mpop_take(o, 0, 0)) {
+      n += srvmp_path_ack(o->pl, 3, &a);
+    }
+  }
+  CHECK(n >= 5 && n <= 10 && a.ranges[0].hi == 8 && a.ranges[0].lo == 0);
+  CHECK(mpop_st(o, 3) == MPATH_IDLE && !mpop_take(o, 1, 3));
+  mpop_done(o);
+}
+
+/* RFC 9000 9.3: a NAT moves the client from socket 1 to socket 2 before it
+ * validated path 1, and only probing frames come from there: the address that
+ * answers is the path's. */
+static void test_srvrun_mp_open_nat(void) {
+  mpop* o = mpop_new();
+  mpop_send(o, 1, 1, SRVMP_SPAN(g_mpop_chal));
+  CHECK(mpop_take(o, 1, 1) == 1);
+  mpop_send_as(o, 2, 1, 0, SRVMP_SPAN(g_mpop_chal), 25, 0);
+  CHECK(mpop_st(o, 1) == MPATH_VALIDATING);
+  for (int i = 0; i < 3; i++) {
+    u64 got = 0;
+    while (mpop_take(o, 2, 1)) {
+      got += o->n;
+    }
+    CHECK(got <= 3 * (25 + 5 + 16 + 20));
+  }
+  mpop_send(o, 2, 1, SRVMP_SPAN(g_mpop_chal));
+  mpop_tick(o, 2000);
+  while (mpop_take(o, 2, 1) && !mpop_path_frame(o, 0x1a)) {
+  }
+  mpop_answer(o, 2, 1);
+  CHECK(mpop_st(o, 1) == MPATH_OPEN && mpop_at(o, 1, 2));
+  for (int i = 0; i < 100; i++) {
+    mpop_tick(o, 100);
+    mpop_ack(o, 0, 0);
+    mpop_ack(o, 2, 1);
+  }
+  CHECK(mpop_st(o, 1) == MPATH_OPEN && mpop_at(o, 1, 2));
+  CHECK(mpcid_closed(o->t) == ~0ULL);
   mpop_done(o);
 }
 
@@ -453,23 +532,43 @@ static void test_srvrun_mp_open_cid_inside(void) {
   mpop_done(o);
 }
 
+/* A response of n bytes waits for its window on the connection. */
+static void mpop_data(mpop* o, usz n) {
+  static u8    body[256 * SRVRUN_CHUNK];
+  srvrun_conn* c = o->t->c;
+  wired_sendsess_arm(&c->resp[0].sess, body, n, SRVRUN_CHUNK);
+  c->resp[0].in_use        = 1;
+  c->resp[0].stream_id     = 0;
+  c->resp[0].stream_credit = 1u << 30;
+  c->conn_credit           = 1u << 30;
+  c->pth[0].cc.cwnd        = 1u << 20;
+}
+
 /* RFC 10069 3.1, 3.4: no PATH_RESPONSE. No data leaves on the path before. */
 static void test_srvrun_mp_validate_fails(void) {
   mpop* o     = mpop_new();
   u64   start = o->now;
-  int   chal  = 0;
+  int   chal = 0, gone = 0;
   mpop_send(o, 1, 1, SRVMP_SPAN(g_mpop_chal));
+  mpop_data(o, 200 * SRVRUN_CHUNK);
   while (mpop_st(o, 1) == MPATH_VALIDATING && o->now < start + 10000) {
+    mpop_ping(o, 1, 1);
     mpop_tick(o, 25);
     mpop_ack(o, 0, 0);
+    if (wired_sendq_all_sent(&o->t->c->resp[0].sess.q)) {
+      mpop_data(o, 200 * SRVRUN_CHUNK);
+    }
+    gone += mpop_abandons(o, 0, 1, 0x76);
   }
+
   CHECK(mpop_st(o, 1) == MPATH_RETAINED && o->now > start + 500);
   while (mpop_take(o, 1, 1)) {
     CHECK(mpop_path_frame(o, 0x1a) != 0);
+    CHECK(!(framewalk_kinds(o->pl) & 1u << FK_STREAM));
     chal++;
   }
   CHECK(chal >= 2); /* sent again before the server gave up */
-  CHECK(mpop_abandons(o, 0, 1, 0x76) == 1);
+  CHECK(gone + mpop_abandons(o, 0, 1, 0x76) == 1);
   CHECK(o->t->c->up && mpcid_closed(o->t) == ~0ULL);
   CHECK(mpop_at(o, 1, 1));
   mpop_done(o);
@@ -718,14 +817,39 @@ static void test_srvrun_mp_budget(void) {
   CHECK(mpop_st(o, 1) == MPATH_RETAINED && o->t->c->up);
   CHECK(mpop_abandons(o, 0, 1, 0x76) == 1);
   CHECK(o->t->c->pth[1].skipped && mpcid_closed(o->t) == ~0ULL);
-  /* path 0 is the only one now: its silence ends the connection */
+  /* path 0 is the only one now: its silence ends the connection (RFC 10069
+   * 3.4), in the packet that gives up the path */
   mpop_ack(o, 0, 0);
   o->t->c->l.txp = 0;
   srvrun_pto_ping(
       &(srvrun_step_ctx){&o->t->cfg, 0, &o->t->st, o->now, 0}, o->t->c);
   o->t->c->l.path[0].pto_count = SRVRUN_PTO_MAX;
+  (void)mpop_drain(o);
   mpop_tick(o, 10000000);
-  CHECK(o->t->c->up == 0);
+  CHECK(o->t->c->closing && mpop_st(o, 0) == MPATH_RETAINED);
+  CHECK(mpop_take(o, 0, 0) == 1 && o->pl.n > 6);
+  CHECK(
+      ct_diffn(o->pl.p, (const u8[]){0x7e, 0x75, 0, 0x7e, 0x76, 0x1c, 0}, 7) ==
+      0);
+  CHECK(!mpop_take(o, 0, 0));
+  mpop_done(o);
+}
+
+/* RFC 10069 3.4, 5.9: a path that never gave an RTT sample has a long PTO, so
+ * the idle time bounds its silence too. */
+static void test_srvrun_mp_silent_unsampled(void) {
+  mpop* o = mpop_new();
+  u64   start, idle;
+  mpop_open(o, 1, 1);
+  o->t->c->l.txp = 1;
+  srvrun_pto_ping(
+      &(srvrun_step_ctx){&o->t->cfg, 0, &o->t->st, o->now, 0}, o->t->c);
+  start = o->now;
+  idle  = srvrun_idle_ms(o->t->c);
+  mpop_silence(o);
+  CHECK(mpop_st(o, 1) == MPATH_RETAINED);
+  CHECK(o->now - start >= idle / 2 && o->now - start <= 2 * idle + 1000);
+  CHECK(o->t->c->up && mpcid_closed(o->t) == ~0ULL);
   mpop_done(o);
 }
 
@@ -828,7 +952,9 @@ void test_srvrun_mp_opening(void) {
   test_srvrun_mp_open_garbage();
   test_srvrun_mp_never_opens();
   test_srvrun_mp_refuse_limit();
-  test_srvrun_mp_refuse_no_cid();
+  test_srvrun_mp_open_cid_late();
+  test_srvrun_mp_open_cid_never();
+  test_srvrun_mp_open_nat();
   test_srvrun_mp_refuse_silent();
   test_srvrun_mp_limit_known();
   test_srvrun_mp_open_closing();
@@ -848,6 +974,7 @@ void test_srvrun_mp_opening(void) {
   test_srvrun_mp_stage_splits_fd();
   test_srvrun_mp_budget();
   test_srvrun_mp_budget_first();
+  test_srvrun_mp_silent_unsampled();
   test_srvrun_mp_abandoned_ack();
   test_srvrun_mp_budget_kept();
   test_srvrun_mp_open_token();

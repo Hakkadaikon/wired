@@ -148,11 +148,16 @@ static int srvrun_sreset_take(wired_srvrun_env* env, u64 now_ms) {
   return 1;
 }
 
-/* The reset both applies to this datagram and fits the per-second budget,
- * which it spends. */
+/* The reset applies to this datagram and would not end a live connection. */
+static int srvrun_sreset_wanted(
+    const srvrun_step_ctx* ctx, wired_span dcid, wired_mspan dg) {
+  return srvrun_sreset_applies(dcid, dg) && !srvrun_mp_dead_hit(ctx, dcid);
+}
+
+/* The reset is wanted and fits the per-second budget, which it spends. */
 static int srvrun_sreset_permitted(
     const srvrun_step_ctx* ctx, wired_span dcid, wired_mspan dg) {
-  return srvrun_sreset_applies(dcid, dg) &&
+  return srvrun_sreset_wanted(ctx, dcid, dg) &&
          srvrun_sreset_take(ctx->cfg->env, ctx->now_ms);
 }
 

@@ -29,7 +29,7 @@ static void test_mpath_find(void) {
   CHECK(mpath_find(&m, MPT_LAST) == MPT_LAST);
   CHECK(mpath_find(&m, WIRED_PATH_SLOTS) == MPATH_OVER);
   CHECK(mpath_find(&m, VARINT_MAX) == MPATH_OVER);
-  mpath_retain(&m, MPT_LAST, 7);
+  mpath_retain(&m, MPT_LAST, 3, 4);
   CHECK(m.slot[MPT_LAST].free_at_ms == 7);
   CHECK(mpath_find(&m, MPT_LAST) == MPT_LAST);
   mpath_free(&m, MPT_LAST);
@@ -85,7 +85,7 @@ static void test_mpath_churn(void) {
     m.slot[s].st         = MPATH_OPEN;
     m.slot[s].abandon_rx = 1;
     mpath_peer_status(&m, s, 9, 1);
-    mpath_retain(&m, s, (u64)i);
+    mpath_retain(&m, s, (u64)i, 0);
     CHECK(
         mpath_count(&m, MPATH_OPEN) + mpath_count(&m, MPATH_RETAINED) <=
         WIRED_PATH_SLOTS);
@@ -127,6 +127,61 @@ static void test_mpath_fewer_paths(void) {
 #endif
 }
 
+/* RFC 10069 3.4: the time to keep a path runs from the client's PATH_ABANDON,
+ * else from ours; a repeat does not prolong it. */
+static void test_mpath_abandon(void) {
+  mpath m;
+  mpath_init(&m, WIRED_PATH_SLOTS, 9);
+  mpath_retain(&m, 0, 100, 30);
+  CHECK(m.slot[0].free_at_ms == 130 && !m.slot[0].abandon_rx);
+  CHECK(mpath_peer_abandon(&m, 0, 110) == 0);
+  CHECK(m.slot[0].free_at_ms == 140 && m.slot[0].abandon_rx);
+  CHECK(mpath_peer_abandon(&m, 0, 120) == 0 && m.slot[0].free_at_ms == 140);
+  CHECK(mpath_peer_abandon(&m, WIRED_PATH_SLOTS, 1) == MPATH_OVER);
+  mpath_init(&m, WIRED_PATH_SLOTS, 9);
+  CHECK(mpath_peer_abandon(&m, 0, 110) == 0 && m.slot[0].st == MPATH_OPEN);
+  mpath_retain(&m, 0, 200, 30);
+  CHECK(m.slot[0].abandon_rx && m.slot[0].free_at_ms == 230);
+}
+
+/* Slot 0's path goes unanswered and gets IDs of 8 bytes, all of b. */
+static mpath_dead* mpath_test_bury(mpath* m, u8 b) {
+  mpath_dead* d;
+  mpath_retain(m, 0, 100, 30);
+  d = mpath_bury(m, 0);
+  if (d) {
+    bytes_memset(d->cid, b, sizeof d->cid);
+    d->cid_len[0] = d->cid_len[1] = 8;
+    d->cid[1][0]                  = (u8)~b;
+  }
+  mpath_free(m, 0);
+  CHECK(mpath_raise(m) == 1);
+  return d;
+}
+
+static void test_mpath_dead(void) {
+  mpath    m;
+  const u8 a[8] = {1, 1, 1, 1, 1, 1, 1, 1}, b[8] = {0xfe, 1, 1, 1, 1, 1, 1, 1};
+  const u8 z[8] = {0};
+  mpath_init(&m, WIRED_PATH_SLOTS, 9);
+  CHECK(!mpath_dead_has(&m, wired_span_of(z, 0)));
+  for (int i = 0; i < WIRED_PATH_SLOTS; i++) {
+    CHECK(mpath_dead_room(&m) && mpath_test_bury(&m, (u8)(i + 1)) != 0);
+  }
+  CHECK(!mpath_dead_room(&m) && mpath_test_bury(&m, 9) == 0);
+  CHECK(mpath_dead_has(&m, wired_span_of(a, 8)));
+  CHECK(mpath_dead_has(&m, wired_span_of(b, 8)));
+  CHECK(!mpath_dead_has(&m, wired_span_of(a, 7)));
+  CHECK(!mpath_dead_has(&m, wired_span_of(z, 8)) && !mpath_dead_timed(&m));
+  CHECK(mpath_peer_abandon(&m, 0, 500) == MPATH_GONE && mpath_dead_timed(&m));
+  CHECK(mpath_peer_abandon(&m, 0, 510) == MPATH_GONE);
+  mpath_dead_expire(&m, 529);
+  CHECK(mpath_dead_has(&m, wired_span_of(a, 8)) && !mpath_dead_room(&m));
+  mpath_dead_expire(&m, 530);
+  CHECK(!mpath_dead_has(&m, wired_span_of(a, 8)) && mpath_dead_room(&m));
+  CHECK(!mpath_dead_timed(&m));
+}
+
 /* RFC 10069 2.4: a key holds a 62-bit packet number and a slot. */
 static void test_pnkey(void) {
   u64 max = ((u64)1 << 62) - 1;
@@ -151,4 +206,6 @@ void test_mpath(void) {
   test_mpath_churn();
   test_mpath_last_id();
   test_mpath_fewer_paths();
+  test_mpath_abandon();
+  test_mpath_dead();
 }

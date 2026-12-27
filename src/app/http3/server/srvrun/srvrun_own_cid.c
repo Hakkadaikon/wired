@@ -12,9 +12,15 @@
  * frame kept until ACKed (13.3), so the peer always has an ID to migrate to.
  * No ID is ever asked back: Retire Prior To stays 0. */
 
+/* Slot holds the handshake's path. */
+static int srvrun_own_first(const srvrun_conn* c, int slot) {
+  return slot == 0 && c->mp.slot[0].id == 0;
+}
+
 /* The sequence number slot's next ID gets. */
 static u64 srvrun_own_next(const srvrun_conn* c, int slot) {
-  return u64_max(c->pth[slot].mig.next, slot == 0); /* scid is path 0's 0 */
+  /* scid is path 0's 0 */
+  return u64_max(c->pth[slot].mig.next, (u64)srvrun_own_first(c, slot));
 }
 
 /* f is slot's which-th ID from now on. */
@@ -142,7 +148,7 @@ void srvrun_path_take_retires(const srvrun_step_ctx* ctx, srvrun_conn* c) {
 
 /* How many IDs of slot's path are live. */
 static u8 srvrun_own_n(const srvrun_conn* c, int slot) {
-  if (slot == 0) {
+  if (srvrun_own_first(c, slot)) {
     return c->l.spare_cid_len ? 2 : 1;
   }
   return (u8)u64_min(c->pth[slot].mig.next, 2);

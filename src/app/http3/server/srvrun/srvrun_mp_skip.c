@@ -61,18 +61,21 @@ void srvrun_mp_note_ack(srvrun_conn* c, int slot) {
   c->pth[slot].skipped = c->mp.slot[slot].st == MPATH_RETAINED;
 }
 
-static void srvrun_mp_requeue_resps(srvrun_conn* c, int slot) {
+static void srvrun_mp_each_resp(
+    srvrun_conn* c, int slot, void (*f)(srvrun_conn*, int, wired_sendsess*)) {
   for (usz i = 0; i < SRVRUN_RESP_SLOTS; i++) {
     if (c->resp[i].in_use) {
-      srvrun_mp_away(c, slot, &c->resp[i].sess);
+      f(c, slot, &c->resp[i].sess);
     }
   }
 }
 
-static void srvrun_mp_requeue_wtsends(srvrun_conn* c, int slot) {
+void srvrun_mp_each_sess(
+    srvrun_conn* c, int slot, void (*f)(srvrun_conn*, int, wired_sendsess*)) {
+  srvrun_mp_each_resp(c, slot, f);
   for (usz i = 0; i < SRVRUN_WT_SEND_SLOTS; i++) {
     if (c->wtsend[i].in_use) {
-      srvrun_mp_away(c, slot, &c->wtsend[i].sess);
+      f(c, slot, &c->wtsend[i].sess);
     }
   }
 }
@@ -85,8 +88,7 @@ static int srvrun_mp_moves(const srvrun_conn* c, int slot) {
 static void srvrun_mp_requeue_all(srvrun_conn* c) {
   for (int i = 0; i < c->mp.n; i++) {
     if (srvrun_mp_moves(c, i)) {
-      srvrun_mp_requeue_resps(c, i);
-      srvrun_mp_requeue_wtsends(c, i);
+      srvrun_mp_each_sess(c, i, srvrun_mp_away);
     }
   }
 }
