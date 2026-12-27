@@ -83,8 +83,8 @@ static int moqtrun_dg_stream_group(const wired_moqtrun_track* t, moqctl_loc l) {
   return t && t->sg_set && t->sg_group == l.group;
 }
 
-/* Cost: one moqcache_item_at (linear scan from the cache's resume point,
- * which it moves) per datagram only of the Group a stream is open in. */
+/* Cost: one moqcache_item_at (a search of its index) per datagram only of
+ * the Group a stream is open in. */
 static int moqtrun_dg_mode_differs(
     wired_moqt_hub* hub, const wired_moqtrun_track* t, moqctl_loc l) {
   return moqtrun_dg_stream_group(t, l) && moqtrun_dg_on_stream(hub, t, l);

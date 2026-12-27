@@ -602,7 +602,141 @@ static void test_moqtrun_upfetch_d23_mark_refused(void) {
   CHECK(mupf_refused(MOQCTL_ERR_INTERNAL_ERROR) && mupf_used() == 0);
 }
 
+/* draft-23 11.4.2.1: a second marker at the prior Location would need an
+ * Object ID Delta of -1. A leg that relayed the marker ending Group g and
+ * then failed is over with that Group: the cache side goes on past it. */
+static void mupf23_marker_then_reset(wired_wt_session* s, u64 g, int desc) {
+  moqfetch_req m   = {0};
+  i64          sid = mupf_up(s, 0, &m);
+  CHECK(sid >= 0);
+  mupf_hdr(m.request_id, desc);
+  mupf_seq.d23 = 1;
+  mupf_eor(MOQFETCH_EOR_UNKNOWN, g, MOQCACHE_OBJ_ID_MAX);
+  mupf_send_on(s, MUPF_DATA_SID, 0);
+  mupf23_up_ok(s, sid, 0, 0, 0, wired_span_of(0, 0));
+  g_open_bidi_fail_n = 8;
+  wired_moqt_on_stream_reset(&mtst_hub, s, MUPF_DATA_SID, 1, 0);
+  wired_moqt_tick(&mtst_hub, 1);
+}
+
+/* A GOAWAY after the marker that ends Group 2, the leg's last: no Location
+ * of the span is left to ask for (9.2), so the leg ends with no new FETCH
+ * and the cache side serves Group 3. */
+static void test_moqtrun_upfetch_d23_goaway_at_end(void) {
+  moqfetch_req m = {0};
+  i64          sid;
+  mupf_init_v(MOQVER_D23);
+  mupf_vers(MOQVER_D23);
+  mupf_cache_group(3, 1);
+  mupf_fetch(mupf_rl(2, 0, 3, 0), 0);
+  sid = mupf_up(SESS_A, 0, &m);
+  CHECK(sid >= 0 && m.range.end_group == 2);
+  mupf_hdr(m.request_id, 0);
+  mupf_seq.d23 = 1;
+  mupf_eor(MOQFETCH_EOR_UNKNOWN, 2, MOQCACHE_OBJ_ID_MAX);
+  mupf_send(0);
+  mupf23_goaway_feed(sid, MUPF23_GOAWAY, sizeof MUPF23_GOAWAY);
+  wired_moqt_tick(&mtst_hub, 1);
+  CHECK(mupf_n_up(SESS_A) == 1);
+  CHECK(mupf_log_is(SESS_A, (u64)sid, "RST1|STOP1|"));
+  CHECK(mupf_read(0) && mf_fin && mf_n == 2);
+  CHECK(mf_is_unknown(0, 2, MOQCACHE_OBJ_ID_MAX) && mf_is_obj(1, 3, 0, 1));
+}
+
+/* A's End of Track status said the Track ends at {2,1}, but the cache lost
+ * Group 2: B's FETCH of {2,0} goes upstream. The leg relays one item --
+ * the Object {2,0}, or with eor a range ending there -- then mark (0:
+ * none), and is cut off by a GOAWAY before the FIN. The transport refuses
+ * the hub's next refuse writes. */
+static void mupf23_goaway_cut(int eor, u64 mark, int refuse) {
+  moqfetch_req m = {0};
+  moqfetch_obj e = {0};
+  i64          sid;
+  mupf_init_v(MOQVER_D23);
+  mupf_vers(MOQVER_D23);
+  mupf_cache_group(2, 1);
+  mfd23_status(2, 1, MOQDATA_STATUS_END_OF_TRACK);
+  moqcache_kill(
+      &mtst_hub.cache,
+      moqtrun_find_by_wt(&mtst_hub, SESS_A)->tracks[0].cache_tag, 2);
+  mupf_fetch(mupf_rl(2, 0, 2, 0), 0);
+  sid = mupf_up(SESS_A, 0, &m);
+  CHECK(sid >= 0);
+  mupf_hdr(m.request_id, 0);
+  mupf_seq.d23 = 1;
+  if (eor) {
+    mupf_eor(MOQFETCH_EOR_UNKNOWN, 2, 0);
+  } else {
+    mupf_obj(2, 0, 1);
+  }
+  e.flags = mark;
+  if (mark) {
+    mupf_put(&e);
+  }
+  mupf_send(0);
+  g_stream_send_reject_n = refuse;
+  mupf23_goaway_feed(sid, MUPF23_GOAWAY, sizeof MUPF23_GOAWAY);
+}
+
+static void mupf23_goaway_last(int eor, u64 mark) {
+  mupf23_goaway_cut(eor, mark, 0);
+  wired_moqt_tick(&mtst_hub, 1);
+  CHECK(mupf_n_up(SESS_A) == 1 && mupf_read(0) && mf_fin);
+}
+
+/* The End of Track the hub owes goes out once the transport takes it; one
+ * refused until the leg's budget is over is given up with the leg. */
+static void test_moqtrun_upfetch_d23_goaway_mark_refused(void) {
+  mupf23_goaway_cut(0, 0, 1);
+  CHECK(g_stream_send_reject_n == 0);
+  wired_moqt_tick(&mtst_hub, 1);
+  wired_moqt_tick(&mtst_hub, 2);
+  CHECK(mupf_n_up(SESS_A) == 1 && mupf_read(0) && mf_fin && mf_n == 2);
+  CHECK(mf_items[1].flags == MOQFETCH_END_OF_TRACK);
+  mupf23_goaway_cut(0, 0, 1000);
+  wired_moqt_tick(&mtst_hub, 1);
+  CHECK(mupf_used() == 1);
+  wired_moqt_tick(&mtst_hub, WIRED_MOQTRUN_UPFETCH_BUDGET_MS + 1);
+  g_stream_send_reject_n = 0;
+  wired_moqt_tick(&mtst_hub, WIRED_MOQTRUN_UPFETCH_BUDGET_MS + 2);
+  CHECK(mupf_used() == 0);
+}
+
+/* draft-23 3.2.2: "The publisher MUST follow an Object known to end the
+ * Track with End of Track": once, also when the publisher asked could not
+ * send it any more, and only after an Object. */
+static void test_moqtrun_upfetch_d23_goaway_end_of_track(void) {
+  mupf23_goaway_last(0, 0);
+  CHECK(mf_n == 2 && mf_is_obj(0, 2, 0, 1));
+  CHECK(mf_items[1].flags == MOQFETCH_END_OF_TRACK);
+  mupf23_goaway_last(0, MOQFETCH_END_OF_TRACK);
+  CHECK(mf_n == 2 && mf_items[1].flags == MOQFETCH_END_OF_TRACK);
+  mupf23_goaway_last(1, 0);
+  CHECK(mf_n == 1 && mf_is_unknown(0, 2, 0));
+}
+
+static void test_moqtrun_upfetch_d23_marker_not_repeated(void) {
+  moqctl_params desc = mtst_params_u8(MOQCTL_PARAM_GROUP_ORDER, 2);
+  mupf_init_v(MOQVER_D23);
+  mupf_vers(MOQVER_D23);
+  mupf_fetch_on(SESS_B, mupf_bob(), mupf_rl(0, 0, 5, 0), &desc);
+  mupf23_marker_then_reset(SESS_C, 0, 1); /* Start.Group: nothing is left */
+  CHECK(mupf_read(1) && mf_fin && mf_n == 1);
+  CHECK(mf_is_unknown(0, 0, MOQCACHE_OBJ_ID_MAX) && mupf_used() == 0);
+  mupf_init_v(MOQVER_D23);
+  mupf_vers(MOQVER_D23);
+  mupf_cache_group(3, 1);
+  mupf_fetch(mupf_rl(2, 0, 3, 0), 0);
+  mupf23_marker_then_reset(SESS_A, 2, 0); /* Group 3 is cached */
+  CHECK(mupf_read(0) && mf_fin && mf_n == 2);
+  CHECK(mf_is_unknown(0, 2, MOQCACHE_OBJ_ID_MAX) && mf_is_obj(1, 3, 0, 1));
+}
+
 void test_moqtrun_upfetch_d23(void) {
+  test_moqtrun_upfetch_d23_marker_not_repeated();
+  test_moqtrun_upfetch_d23_goaway_at_end();
+  test_moqtrun_upfetch_d23_goaway_end_of_track();
+  test_moqtrun_upfetch_d23_goaway_mark_refused();
   test_moqtrun_upfetch_d23_mark_refused();
   test_moqtrun_upfetch_d23_goaway();
   test_moqtrun_upfetch_d23_reissue();

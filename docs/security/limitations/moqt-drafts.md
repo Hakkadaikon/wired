@@ -50,7 +50,7 @@ imquic はミリ秒を期待する所に 500000(マイクロ秒)を送り、2 �
 
 影響: Descending FETCH で End of Unknown Range の印を読むクライアント。
 
-これは d22 3.2.2 を文字どおりに読んだ動作で、逸脱ではない。ハブは存在しない Group と Object には印を付けず、存在を保証できない Group ごとに、その Group の終わりまでの End of Unknown Range の印を付ける。そのため、この印は 1 つ前の項目の Group の末尾を、存在しなくても不明として扱う。
+これは d22 3.2.2 を文字どおりに読んだ動作で、逸脱ではない。ハブは存在しない Group と Object には印を付けず、存在を保証できない Group が続く範囲ごとに、その中で最も小さい Group の終わりを指す End of Unknown Range の印を 1 つ付ける。そのため、この印は 1 つ前の項目の Group の末尾を、存在しなくても不明として扱う。
 
 参照: `moqtrun_fetch_descend`
 

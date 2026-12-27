@@ -736,7 +736,7 @@ static void test_moqtrun_upfetch_no_track_refusals(void) {
 /* draft-23 3.2 / 3.2.3: once C's FETCH_OK (End {2,3}) went to B, a
  * Descending FETCH whose upstream FETCH then fails -- before any Object,
  * or after {2,0} -- cannot be answered REQUEST_ERROR any more; the hub
- * marks the rest Unknown, one End of Unknown Range per group down to
+ * marks the rest Unknown, one End of Unknown Range down to the end of
  * Start.Group (3.2.2), and ends the stream with a FIN (on the last
  * write), not a reset. */
 static void mupf_nt_desc_fails(int relayed) {
@@ -756,10 +756,9 @@ static void mupf_nt_desc_fails(int relayed) {
   mupf_send_on(SESS_C, MUPF_DATA_SID, 0);
   wired_moqt_on_stream_reset(&mtst_hub, SESS_C, MUPF_DATA_SID, 0, 0);
   CHECK(mupf_reply(&ok, &e) == MOQFETCH_T_FETCH_OK);
-  CHECK(mupf_read(1) && mf_fin && mf_n == 3 + i);
+  CHECK(mupf_read(1) && mf_fin && mf_n == 1 + i);
   CHECK(!relayed || mf_is_obj(0, 2, 0, 1));
-  CHECK(mf_is_unknown(i, 2, 3) && mf_is_unknown(i + 1, 1, MOQCACHE_OBJ_ID_MAX));
-  CHECK(mf_is_unknown(i + 2, 0, MOQCACHE_OBJ_ID_MAX));
+  CHECK(mf_is_unknown(i, 0, MOQCACHE_OBJ_ID_MAX));
   CHECK(mupf_log_is(SESS_B, mupf_fetch_sid(), "") && mupf_used() == 0);
 }
 

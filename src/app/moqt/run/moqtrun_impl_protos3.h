@@ -118,15 +118,12 @@ void moqtrun_fetch_obj_of(
 int  moqtrun_fwin_drained(const moqtrun_fwin* w);
 u64  moqtrun_fwin_group(const moqtrun_fwin* w);
 void moqtrun_fetch_after(
-    wired_moqt_hub*            hub,
-    const wired_moqtrun_fetch* f,
-    moqctl_loc                 from,
-    moqtrun_fwin*              w);
+    wired_moqt_hub* hub, const wired_moqtrun_fetch* f, moqtrun_fwin* w);
 usz moqtrun_fetch_encode_one(
     wired_moqt_hub*      hub,
     wired_moqtrun_fetch* f,
     moqfetch_seq*        seq,
-    moqctl_loc*          next);
+    moqtrun_fwin*        w);
 void moqtrun_fetch_advance(
     wired_moqt_hub*      hub,
     wired_moqtrun_fetch* f,

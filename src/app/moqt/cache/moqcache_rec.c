@@ -1,109 +1,117 @@
 #include "app/moqt/cache/moqcache_impl.h"
 
-static moqctl_loc moqcache_rec_first(moqcache_rec r);
-static moqctl_loc moqcache_rec_last(moqcache_rec r);
-static int        moqcache_at_or_after(moqcache_rec r, u64 tag, moqctl_loc cur);
-static usz moqcache_scan(const moqcache* c, usz off, u64 tag, moqctl_loc cur);
-static int moqcache_resumes(const moqcache* c, u64 tag, moqctl_loc cur);
-static int moqcache_live_in(moqcache_rec r, moqctl_loc cur);
-static int moqcache_covered(const moqcache* c, u64 tag, moqctl_loc cur);
-static int moqcache_holds(const moqcache* c, usz off, moqctl_loc cur);
-static moqctl_loc moqcache_gap_end(const moqcache* c, usz off, moqctl_loc end);
+/* A walk over one tag's records: at is the first one reaching the cursor
+ * (index entry i), prev the one before it. */
+typedef struct {
+  usz          i;
+  moqcache_rec prev;
+  moqcache_rec at;
+} moqcache_walk;
 
-/* ===== FETCH items ===== */
+static moqctl_loc moqcache_stop_at(moqcache_rec r, moqctl_loc cur);
+static int        moqcache_skips(const moqcache_walk* w, moqctl_loc cur);
+static moqctl_loc moqcache_walk_skip(
+    const moqcache_walk* w, moqctl_loc cur, moqctl_loc end);
+static moqctl_loc moqcache_walk_next(
+    const moqcache* c, moqcache_walk* w, u64 tag, moqctl_loc cur);
+static int moqcache_picks(const moqcache_pick* k, u64 object);
+static int moqcache_passes_by(
+    const moqcache_walk* w,
+    moqctl_loc           cur,
+    moqctl_loc           end,
+    const moqcache_pick* k);
 
-/* First / last Location r stands for (a tombstone: its whole group). */
-static moqctl_loc moqcache_rec_first(moqcache_rec r) {
-  return moqctl_loc_of(r.group, moqcache_dead(r) ? 0 : r.object);
+/* ===== Walking a FETCH's range ===== */
+
+/* Nothing is at cur, and nothing exists there: its group is cached, and
+ * every Location of a cached group is either cached or nonexistent (groups
+ * are cached whole). A group never received is Unknown (draft-23 2.1.2: a
+ * gap "does not by itself convey any information"), so a skip never
+ * crosses into another group. */
+static int moqcache_skips(const moqcache_walk* w, moqctl_loc cur) {
+  return moqctl_loc_less(cur, moqcache_rec_first(w->at)) &&
+         (moqcache_live_in(w->prev, cur) || moqcache_live_in(w->at, cur));
 }
 
-static moqctl_loc moqcache_rec_last(moqcache_rec r) {
-  return moqctl_loc_of(
-      r.group, moqcache_dead(r) ? MOQCACHE_OBJ_ID_MAX : r.object);
-}
-
-static int moqcache_at_or_after(moqcache_rec r, u64 tag, moqctl_loc cur) {
-  return r.tag == tag && !moqctl_loc_less(moqcache_rec_last(r), cur);
-}
-
-/* Offset of tag's first record from off reaching cur, else c->used. */
-static usz moqcache_scan(const moqcache* c, usz off, u64 tag, moqctl_loc cur) {
-  while (off < c->used &&
-         !moqcache_at_or_after(moqcache_rec_at(c, off), tag, cur)) {
-    off += moqcache_rec_size(moqcache_rec_at(c, off));
+static moqctl_loc moqcache_walk_skip(
+    const moqcache_walk* w, moqctl_loc cur, moqctl_loc end) {
+  if (!moqcache_skips(w, cur)) {
+    return cur;
   }
-  return off;
+  return moqctl_loc_min(
+      moqcache_rec_first(w->at),
+      moqctl_loc_min(end, moqctl_loc_of(cur.group + 1, 0)));
 }
 
-/* Every record of tag before the resume point ends before hint_cur, so
- * it ends before any cur not below hint_cur either. */
-static int moqcache_resumes(const moqcache* c, u64 tag, moqctl_loc cur) {
-  return c->hint_tag == tag && !moqctl_loc_less(cur, c->hint_cur);
-}
-
-/* Offset of tag's first record reaching cur, else c->used: scanned from
- * the resume point when it applies, which then moves here. */
-usz moqcache_find(moqcache* c, u64 tag, moqctl_loc cur) {
-  usz from;
-  moqcache_expire(c);
-  from        = moqcache_resumes(c, tag, cur) ? c->hint_off : 0;
-  c->hint_off = moqcache_scan(c, from, tag, cur);
-  c->hint_tag = tag;
-  c->hint_cur = cur;
-  return c->hint_off;
-}
-
-static int moqcache_live_in(moqcache_rec r, moqctl_loc cur) {
-  return r.group == cur.group && !moqcache_dead(r);
-}
-
-/* cur's group is cached: every Location there is either cached or
- * nonexistent (groups are cached whole). A group never received is
- * Unknown (draft-23 2.1.2: a gap "does not by itself convey any
- * information"), so a skip never crosses into another group. */
-static int moqcache_covered(const moqcache* c, u64 tag, moqctl_loc cur) {
-  usz off = moqcache_scan(c, 0, tag, moqctl_loc_of(cur.group, 0));
-  return off < c->used && moqcache_live_in(moqcache_rec_at(c, off), cur);
-}
-
-static int moqcache_holds(const moqcache* c, usz off, moqctl_loc cur) {
-  return off < c->used &&
-         !moqctl_loc_less(cur, moqcache_rec_first(moqcache_rec_at(c, off)));
-}
-
-/* Where a skipped (nonexistent) stretch ends. */
-static moqctl_loc moqcache_gap_end(const moqcache* c, usz off, moqctl_loc end) {
-  if (off == c->used) {
-    return end;
+/* w past the Object at cur (and any copy of it); returns the new cursor. */
+static moqctl_loc moqcache_walk_next(
+    const moqcache* c, moqcache_walk* w, u64 tag, moqctl_loc cur) {
+  moqctl_loc next = moqcache_after(cur);
+  while (moqctl_loc_less(moqcache_rec_last(w->at), next)) {
+    w->prev = w->at;
+    w->at   = moqcache_entry(c, ++w->i, tag);
   }
-  return moqctl_loc_min(moqcache_rec_first(moqcache_rec_at(c, off)), end);
+  return next;
+}
+
+static int moqcache_picks(const moqcache_pick* k, u64 object) {
+  int hit = 0;
+  for (usz i = 0; i < k->n; i++) {
+    hit |= (object >= k->lo[i]) & (object <= k->hi[i]);
+  }
+  return hit;
+}
+
+/* cur (below end) holds a cached Object k does not pick. */
+static int moqcache_passes_by(
+    const moqcache_walk* w,
+    moqctl_loc           cur,
+    moqctl_loc           end,
+    const moqcache_pick* k) {
+  return moqctl_loc_less(cur, end) && moqcache_is_obj(w->at, cur) &&
+         !moqcache_picks(k, cur.object);
+}
+
+moqctl_loc moqcache_skip_to(
+    moqcache*            c,
+    u64                  tag,
+    moqctl_loc           cur,
+    moqctl_loc           end,
+    const moqcache_pick* k) {
+  moqcache_walk w;
+  w.i    = moqcache_find(c, tag, cur);
+  w.prev = moqcache_entry(c, w.i - 1, tag);
+  w.at   = moqcache_entry(c, w.i, tag);
+  cur    = moqcache_walk_skip(&w, cur, end);
+  while (moqcache_passes_by(&w, cur, end, k)) {
+    cur = moqcache_walk_next(c, &w, tag, cur);
+    cur = moqcache_walk_skip(&w, cur, end);
+  }
+  c->hint_off = w.i;
+  return cur;
 }
 
 moqctl_loc moqcache_skip(moqcache* c, u64 tag, moqctl_loc cur, moqctl_loc end) {
-  usz off = moqcache_find(c, tag, cur);
-  if (moqcache_holds(c, off, cur) || !moqcache_covered(c, tag, cur)) {
-    return cur;
-  }
-  return moqcache_gap_end(
-      c, off, moqctl_loc_min(end, moqctl_loc_of(cur.group + 1, 0)));
+  static const moqcache_pick all = {1, {0}, {~(u64)0}};
+  return moqcache_skip_to(c, tag, cur, end, &all);
 }
 
-int moqcache_is_obj(moqcache_rec r, moqctl_loc cur) {
-  return !moqcache_dead(r) && r.group == cur.group && r.object == cur.object;
+/* Where r, the first record reaching cur, ends the unknown range there: a
+ * hole in cur's cached group at r's Object, a tombstone at the next group,
+ * anything else at r's group. */
+static moqctl_loc moqcache_stop_at(moqcache_rec r, moqctl_loc cur) {
+  return moqcache_live_in(r, cur)
+             ? moqctl_loc_of(r.group, r.object)
+             : moqctl_loc_of(r.group + moqcache_dead(r), 0);
 }
 
-/* End (exclusive) of the unknown range at cur: a tombstone's group ends
- * at the next group, anything else at the next record's group. Never at
- * or before cur, so a cursor only moves forward (a cached group is never
- * partial, so this only guards that invariant). */
+/* End (exclusive) of the unknown range at cur (moqcache_stop_at), r the
+ * first record reaching it. Never at or before cur, so a cursor only moves
+ * forward (a cached group is never partial, so this only guards that
+ * invariant). */
 moqctl_loc moqcache_unknown_stop(
-    const moqcache* c, usz off, moqctl_loc cur, moqctl_loc end) {
-  moqctl_loc stop = end;
-  if (off < c->used) {
-    stop = moqctl_loc_of(
-        moqcache_rec_at(c, off).group + moqcache_dead(moqcache_rec_at(c, off)),
-        0);
-  }
+    moqcache_rec r, moqctl_loc cur, moqctl_loc end) {
+  moqctl_loc stop = moqcache_no_entry(r) ? end : moqcache_stop_at(r, cur);
   if (!moqctl_loc_less(cur, stop)) {
     stop = moqctl_loc_of(cur.group, cur.object + 1);
   }

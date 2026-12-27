@@ -6,8 +6,7 @@ static moqctl_loc moqtrun_fetch_ok_end(
     wired_moqt_hub* hub, const wired_moqtrun_peer* p, const moqtrun_frange* r);
 
 /* The Location of the last item r serves (its End Location when it serves
- * none). ponytail: walks the cache once per FETCH_OK -- O(arena) per walk
- * (moqcache resumes each lookup where the last one stopped). */
+ * none). ponytail: walks the range's records once per FETCH_OK. */
 moqctl_loc moqtrun_fetch_last(moqcache* c, const moqtrun_frange* r) {
   moqctl_loc    last = r->ok_end;
   moqcache_item it;

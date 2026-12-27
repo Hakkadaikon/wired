@@ -1,130 +1,117 @@
 #include "app/moqt/cache/moqcache_impl.h"
 
-static int  moqcache_evict_one(moqcache* c, u64 tag, u64 group);
+static int  moqcache_spares(const moqcache* c, moqcache_rec v, moqcache_rec r);
+static usz  moqcache_evict_at(moqcache* c, moqcache_rec v, moqcache_rec r);
+static int  moqcache_freed(const moqcache* c, usz need, usz recs);
 static void moqcache_make_room(moqcache* c, moqcache_rec r, usz need);
 static int  moqcache_put(moqcache* c, moqcache_rec r, const u8* p, usz len);
-static usz  moqcache_group_bytes(
-    const moqcache* c, u64 tag, u64 group, int* dead);
-static int moqcache_too_big(usz group_bytes, usz n, usz cap);
-static int moqcache_store(
-    moqcache* c, moqcache_rec r, wired_span payload, usz held);
-static int  moqcache_memo_hit(const moqcache* c, u64 tag, u64 group);
-static void moqcache_memo_set(moqcache* c, moqcache_rec r, usz held);
-static usz  moqcache_group_held(
-    const moqcache* c, u64 tag, u64 group, int* dead);
+static int  moqcache_may_store(const moqcache* c, moqcache_rec r, usz n);
+static int  moqcache_store(moqcache* c, moqcache_rec r, wired_span payload);
 
-/* Evicts the oldest whole group other than tag's group; 0 if none can
- * go. A closed group goes whole; an open one (another track's group
- * still arriving) becomes a tombstone, so it is never left partial. */
-static int moqcache_evict_one(moqcache* c, u64 tag, u64 group) {
-  usz off = moqcache_first_victim(c, tag, group);
-  if (off == c->used) {
+/* ----- which group goes ----- */
+
+/* v does not go for r: moqcache_no_victim, or an open group's tombstone,
+ * which keeps that group's later Objects out until the group closes. */
+static int moqcache_spares(const moqcache* c, moqcache_rec v, moqcache_rec r) {
+  return moqcache_no_victim(v, r) ||
+         (moqcache_dead(v) && moqcache_stays_open(c, v, r));
+}
+
+/* Evicts v's group for r unless v is spared; the records that go with the
+ * next moqcache_squeeze. A closed group goes whole; an open one (another
+ * track's group still arriving) becomes a tombstone, so it is never left
+ * partial. */
+static usz moqcache_evict_at(moqcache* c, moqcache_rec v, moqcache_rec r) {
+  usz i, end;
+  if (moqcache_spares(c, v, r)) {
     return 0;
   }
-  moqcache_rec r = moqcache_rec_at(c, off);
-  if (moqcache_stays_open(c, r, tag, group)) {
-    moqcache_entomb(c, r.tag, r.group);
-    return 1;
+  i   = moqcache_group_at(c, v.tag, v.group);
+  end = moqcache_group_end(c, v.tag, v.group);
+  if (moqcache_stays_open(c, v, r)) {
+    moqcache_entomb(c, i, end);
+    return end - i - 1;
   }
-  moqcache_drop(c, r.tag, r.group, 0);
-  return 1;
+  moqcache_condemn(c, i, end);
+  return end - i;
 }
 
-/* Evicts the fewest oldest groups other than r's for need more bytes. */
+/* ----- room for one more record ----- */
+
+/* Without the waste and recs of its records, c has room for need bytes and
+ * its spare part (MOQCACHE_SPARE). */
+static int moqcache_freed(const moqcache* c, usz need, usz recs) {
+  need = u64_max(need, c->cap / MOQCACHE_SPARE);
+  return c->used - c->waste + need <= c->cap &&
+         c->recs - recs <=
+             MOQCACHE_MAX_RECS - MOQCACHE_MAX_RECS / MOQCACHE_SPARE;
+}
+
+/* Evicts the oldest groups other than r's until moqcache_freed, as far as
+ * there are any. */
 static void moqcache_make_room(moqcache* c, moqcache_rec r, usz need) {
-  while (c->used + need > c->cap && moqcache_evict_one(c, r.tag, r.group)) {
+  usz recs = 0;
+  for (usz off = 0; off < c->used && !moqcache_freed(c, need, recs);) {
+    moqcache_rec v = moqcache_rec_at(c, off);
+    recs += moqcache_evict_at(c, v, r);
+    off += moqcache_rec_size(v);
   }
+  moqcache_squeeze(c);
 }
 
-/* Writes r (+ len bytes at p) after evicting just enough older groups;
+/* Writes r (+ len bytes at p), after an eviction when the cache is full;
  * 0 when it cannot fit (open groups' tombstones hold the rest). */
 static int moqcache_put(moqcache* c, moqcache_rec r, const u8* p, usz len) {
   usz need = MOQCACHE_HDR + len;
-  if (need > c->cap) {
-    return 0;
+  if (!moqcache_has_room(c, need)) {
+    moqcache_make_room(c, r, need);
   }
-  moqcache_make_room(c, r, need);
-  if (c->used + need > c->cap) {
+  if (!moqcache_has_room(c, need)) {
     return 0;
   }
   moqcache_write(c, r, p, len);
   return 1;
 }
 
-/* Bytes tag's group holds; *dead set when it is a tombstone. */
-static usz moqcache_group_bytes(
-    const moqcache* c, u64 tag, u64 group, int* dead) {
-  usz n = 0;
-  for (usz off = 0; off < c->used;
-       off += moqcache_rec_size(moqcache_rec_at(c, off))) {
-    moqcache_rec r = moqcache_rec_at(c, off);
-    if (!moqcache_hit(r, tag, group, 0)) {
-      continue;
-    }
-    *dead |= moqcache_dead(r);
-    n += moqcache_rec_size(r);
-  }
-  return n;
-}
+/* ----- storing an Object ----- */
 
-/* The group cannot be held whole: drop it and leave a tombstone (none
- * when not even that fits -- the arena is below the ceiling in
- * moqcache.h). */
-void moqcache_kill(moqcache* c, u64 tag, u64 group) {
-  moqcache_rec t = {tag, group, 0, MOQCACHE_DEAD, ~(u64)0};
-  moqcache_drop(c, tag, group, 0);
-  moqcache_put(c, t, 0, 0);
-}
-
-static int moqcache_too_big(usz group_bytes, usz n, usz cap) {
-  return n > MOQCACHE_OBJ_MAX || group_bytes + MOQCACHE_HDR + n > cap;
+/* An Object of n bytes that expired on arrival (draft-18 12.3) is not
+ * stored either: the next lookup would pass over all records to remove
+ * it. */
+static int moqcache_may_store(const moqcache* c, moqcache_rec r, usz n) {
+  return n <= MOQCACHE_OBJ_MAX && c->now < r.exp;
 }
 
 /* Caches r unless its group could then no longer be held whole. */
-static int moqcache_store(
-    moqcache* c, moqcache_rec r, wired_span payload, usz held) {
-  return !moqcache_too_big(held, payload.n, c->cap) &&
+static int moqcache_store(moqcache* c, moqcache_rec r, wired_span payload) {
+  return moqcache_may_store(c, r, payload.n) &&
+         moqcache_whole_fits(c, r, MOQCACHE_HDR + payload.n) &&
          moqcache_put(c, r, payload.p, payload.n);
 }
 
-/* The memo names tag's group: its size is known without a walk. */
-static int moqcache_memo_hit(const moqcache* c, u64 tag, u64 group) {
-  return c->memo_on && c->memo_tag == tag && c->memo_group == group;
-}
-
-/* moqcache_group_bytes, from the memo when it names this group (a group
- * the memo names holds stored Objects only, so it is not dead). */
-static usz moqcache_group_held(
-    const moqcache* c, u64 tag, u64 group, int* dead) {
-  if (moqcache_memo_hit(c, tag, group)) {
-    return c->memo_bytes;
+/* The group cannot be held whole: a tombstone takes its place (none when
+ * not even that fits -- the arena is below the ceiling in moqcache.h). */
+void moqcache_kill(moqcache* c, u64 tag, u64 group) {
+  usz i   = moqcache_group_at(c, tag, group);
+  usz end = moqcache_group_end(c, tag, group);
+  if (i == end) {
+    moqcache_put(c, moqcache_tomb(tag, group), 0, 0);
+  } else if (!moqcache_dead(moqcache_rec_at(c, c->idx[i]))) {
+    moqcache_entomb(c, i, end);
+    moqcache_unlist(c, i + 1, end);
   }
-  return moqcache_group_bytes(c, tag, group, dead);
-}
-
-/* r was just stored on top of held bytes of its group: evictions on the
- * way only ever removed other groups, so the group now holds exactly
- * this. */
-static void moqcache_memo_set(moqcache* c, moqcache_rec r, usz held) {
-  c->memo_tag   = r.tag;
-  c->memo_group = r.group;
-  c->memo_bytes = held + MOQCACHE_HDR + (usz)r.len;
-  c->memo_on    = 1;
 }
 
 void moqcache_append_exp(
     moqcache* c, u64 tag, u64 group, u64 object, wired_span payload, u64 exp) {
-  int          dead = 0;
-  usz          held = moqcache_group_held(c, tag, group, &dead);
-  moqcache_rec r    = {tag, group, object, payload.n, exp};
-  if (dead) {
+  moqcache_rec r = {tag, group, object, exp, (u32)payload.n, 0};
+  if (moqcache_group_dead(c, tag, group)) {
     return;
   }
-  if (!moqcache_store(c, r, payload, held)) {
+  if (!moqcache_store(c, r, payload)) {
     moqcache_kill(c, tag, group);
     return;
   }
-  moqcache_memo_set(c, r, held);
   c->next_exp = u64_min(c->next_exp, exp);
 }
 

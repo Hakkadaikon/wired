@@ -58,40 +58,32 @@ flowchart TD
 
 FETCH 用のキャッシュ(`moqcache`)は、ストリームで届いた Object を 1 つのアリーナに到着順のレコードとして並べる。`moqt_chat` のサーバーではアリーナは 1 MiB である。
 
-`moqcache_append_exp` は Group を丸ごと持てるかを判定するために、Object を入れる前にその Group がすでに持つバイト数を求める。
+検索は、レコードのオフセットを Track、Group、Object の順に並べた索引(`idx`)を使う。索引は追加と削除のたびに順序を保って更新する。最初の検索は 2 分探索、続く検索は隣の要素を見るだけである。
 
-### 3.1 Group の大きさの求め方
+### 3.1 追記 1 回の処理
 
-| 項目 | 前 | 後 |
+| 場面 | 前 | 後 |
 |---|---|---|
-| 求め方 | 挿入のたびに `moqcache_group_bytes` がアリーナの全レコードをたどる | `moqcache_group_held` がメモを見て、当たれば `memo_bytes` を返す。外れたときだけ全レコードをたどる |
-| 覚えるもの | なし | 最後に Object を格納した Track と Group(`memo_tag`、`memo_group`)、そのバイト数(`memo_bytes`)、有効かどうか(`memo_on`) |
-| 同じ Group への続きの追記 | 全レコードをたどる | たどらない |
-| 別の Group への追記 | 全レコードをたどる | 全レコードをたどる。格納できればメモがその Group に移る |
+| 空きがある | `moqcache_group_bytes` が全レコードをたどり、Group を丸ごと持てるかを判定する | 判定のためのレコードをたどらない。空きがあれば Group は丸ごと収まる |
+| 空きがない | 全レコードをたどる判定のあと、足りるまで古い Group を 1 つずつ追い出す | その Group のレコードをたどって判定し(`moqcache_whole_fits`)、古い Group をまとめて追い出す(3.2) |
 | 挿入 1 回あたりにたどるレコード | 平均 1,742(40 秒の実行、挿入 6,516 回) | 未計測 |
 
-### 3.2 メモが立つ・消える流れ
+### 3.2 追い出しと詰め直し
 
-```mermaid
-stateDiagram-v2
-    state "Off, the next append walks the arena" as Off
-    state "On, memo_bytes is the size of the memo group" as On
-    [*] --> Off: moqcache_init
-    Off --> On: Object stored, moqcache_memo_set
-    On --> On: Object stored, moqcache_memo_set
-    On --> Off: moqcache_drop moves records
-    On --> Off: moqcache_write appends a tombstone
-```
+アリーナの詰め直し(`moqcache_squeeze`)は全レコードを 1 回たどる。この 1 回を多くの追記で分け合うために、次のようにする。
 
-- レコードを動かす `moqcache_drop` と、レコードを書く `moqcache_write` は、必ず `memo_on` を 0 にする。追い出し、Track の解放、Group の破棄はどれも `moqcache_drop` を通る。
-- `moqcache_append_exp` は格納に成功したときだけ `moqcache_memo_set` でメモを立て直す。値は「格納前のバイト数 + ヘッダー + ペイロード」である。
-- 格納の途中の追い出しが消すのはほかの Group だけなので、先に求めたバイト数は格納後も正しい。
+| 場面 | 動作 |
+|---|---|
+| 空きがない追記 | 入れるレコードの分に加えて、アリーナとレコード数の 1/16(`MOQCACHE_SPARE`)が空くまで古い Group に印を付け、最後に 1 回だけ詰め直す |
+| Group の破棄、Track の解放 | 索引から外すだけで詰め直さない。残ったバイトは `waste` に数え、次の詰め直しで回収する |
+| 期限切れ | 時刻が進むごとに多くても 1 回、期限の切れた Group をまとめて外して詰め直す |
+| 届いた時点で期限が切れている Object | 格納せず、Group を Unknown にする |
 
-メモが指す Group は、格納された Object だけを持つ。tombstone(持ちきれずに捨てた Group の印)になっている Group をメモが指すことはない。
+1 回の追い出しで空くのは、1/16 と、最後に消した Group の残りである。Group は丸ごと消すので、最後の Group が大きいと 1/16 を大きく超える。1 MiB のアリーナで、40 バイトのレコード 1 つのために 520,360 バイトが空いた例がある。
 
 ### 3.3 変えていない規則
 
-Group は丸ごと残るか、丸ごと消えるかのどちらかである。この規則と、追い出しの順(最も古い Group から)は変えていない。変えたのは Group の大きさを求める手段だけである。
+Group は丸ごと残るか、丸ごと消えるかのどちらかである。この規則と、追い出しの順(最も古い Group から)は変えていない。
 
 ## 4. ストリームの振り分け
 
@@ -134,7 +126,6 @@ Group は丸ごと残るか、丸ごと消えるかのどちらかである。�
 
 | 候補 | 計測値 | 入れなかった理由 | 見直す条件 |
 |---|---|---|---|
-| キャッシュの追い出しの詰め直しを 1 回にまとめる | `moqcache_drop` は毎秒 4〜5 回(40 秒で 210 回)、1 回あたり約 1 MB を動かす。1 MiB の詰め直しは実測 35 µs で、CPU の 0.02% に満たない | Group を丸ごと残すか消すかの規則に触る変更に見合わない | キャッシュを数 MiB 以上に広げたとき |
 | 持ち越しがないとき、届いたデータを作業用バッファーへ写さずに読む | 写すのは 1 回の配送につき 1 パケット分。`moqtrun_relay_normalize` 全体でも画面共有の 2% 弱 | `moqtrun_gone_round` が作業用バッファーの中で Object を詰め直すので、写さない経路を別に持つ必要がある | 1 回の配送が数十 KB になる用途で、プロファイルにコピーが出たとき |
 | 購読者のループを使用中のビットだけ回す | `moqtrun_relay_append_all` と `moqtrun_cut_settle` は画面共有で合計 0.2% 未満。音声では一覧に出ない | `active` を書く箇所が 7 か所あり、ビットマスクとずれる危険に見合わない | 購読者の上限(31)を増やしたとき |
 
@@ -142,13 +133,8 @@ Group は丸ごと残るか、丸ごと消えるかのどちらかである。�
 
 | 対象 | テスト | 確かめること |
 |---|---|---|
-| キャッシュのメモ | `tests/app/moqcache_test.c` の `test_moqcache_memo_matches_walk` | メモを毎回消した参照のキャッシュと、アリーナの中身が一致する |
+| Group を丸ごと持つ規則 | `tests/app/moqcache_test.c` の `test_moqcache_groups_stay_whole` | 乱数の追記の後、Group は入れた Object をすべて持つか、1 つも持たない |
+| まとめた追い出し | 同じファイルの `test_moqcache_max_recs_evicts_oldest`、`test_moqcache_bytes_evict_in_batches`、`test_moqcache_evicts_last_group_whole` | 1 回の追い出しでレコードまたはバイトの 1/16 と、最後の Group の残りが空く |
+| 詰め直しの回数 | 同じファイルの `test_moqcache_burst_squeezes`、`test_moqcache_refill_squeezes` | 続けて届く Object に対する詰め直しの回数に上限がある |
+| キャッシュの索引 | 同じファイルの `test_moqcache_index_matches_scan` | 索引による検索の結果が、アリーナを先頭からたどる検索と一致する。Group の順は昇順、降順、順不同で、レコード数の上限に達した状態を含む |
 | 振り分け、PUBLISH_DONE の走査 | 既存の moqtrun のテスト | 変更なしで通る。照合のテストは足していない |
-
-`test_moqcache_memo_matches_walk` の内容は次のとおりである。
-
-- 6,000 バイトのアリーナ 2 つに、3 つの Track の Object を乱数で 4,000 回入れる。追い出しと、大きすぎる Group の破棄が起きる。
-- 片方は挿入のたびに `memo_on` を 0 にし、常に全レコードをたどらせる。
-- 挿入のたびに 2 つの `used` が等しいことを確かめ、最後にアリーナを 1 バイトずつ比べる。
-- メモが立っている間は、`memo_bytes` が `moqcache_group_bytes` の値と等しいことを確かめる。
-- メモに当たった回数が 1,000 回を超えることを確かめる。

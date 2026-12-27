@@ -68,8 +68,8 @@ static void test_moqtrun_fetch_late_nonexistent_not_cached(void) {
   mf_obj(2, 0, 1);
   used = mtst_hub.cache.used;
   mf_obj(1, 1, 1);
-  CHECK(mtst_hub.cache.used == used - fwd * (MOQCACHE_HDR + 2));
-  used = mtst_hub.cache.used;
+  CHECK(mtst_hub.cache.used == used);
+  CHECK(mtst_hub.cache.waste == fwd * (MOQCACHE_HDR + 2));
   mf_obj(2, 1, 1);
   CHECK(mtst_hub.cache.used == used + MOQCACHE_HDR + 1);
 }
@@ -356,11 +356,10 @@ static int mf_read_desc(void) {
 }
 
 /* Descending gaps (d22 3.2.2): evicted Groups 1 and 0 below the cached
- * 3 and 2 are one End of Unknown Range per Group, each ending at {g, max}
- * -- the range runs from the previous item, so it covers that Group
- * whole -- and the last one reaches the last expected Location
- * {Start.Group, max}. (No request stream opens toward the publisher, so
- * nothing is fetched upstream.) */
+ * 3 and 2 are one End of Unknown Range, ending at the last expected
+ * Location {Start.Group, max} -- the range runs from the previous item
+ * through "all skipped groups". (No request stream opens toward the
+ * publisher, so nothing is fetched upstream.) */
 static void test_moqtrun_fetch_descending_unknown_groups(void) {
   mf_init(2 * (MOQCACHE_HDR + 1));
   for (u64 g = 0; g < 4; g++) {
@@ -369,10 +368,9 @@ static void test_moqtrun_fetch_descending_unknown_groups(void) {
   g_open_bidi_fail_n = 1;
   mf_standalone_order(mf_loc(0, 0), mf_loc(3, 0), 0x2);
   CHECK(mf_read_desc());
-  CHECK(mf_n == 4);
+  CHECK(mf_n == 3);
   CHECK(mf_is_obj(0, 3, 0, 1) && mf_is_obj(1, 2, 0, 1));
-  CHECK(mf_is_unknown(2, 1, MOQCACHE_OBJ_ID_MAX));
-  CHECK(mf_is_unknown(3, 0, MOQCACHE_OBJ_ID_MAX));
+  CHECK(mf_is_unknown(2, 0, MOQCACHE_OBJ_ID_MAX));
   CHECK(mf_fin);
 }
 
@@ -893,8 +891,9 @@ static int mf_enc_fetch22(wired_mspan buf, usz* off, const void* m) {
 
 /* B (draft-22) FETCHes alice on a fresh request stream with LOCATION_FILTER
  * rl, or with no Parameters at all when rl is 0. */
-/* B, now on draft ver, sends a draft-22-layout FETCH of rl (0: none). */
-static void mf_fetch_v(int ver, const moqctl_rangeloc* rl) {
+/* B, now on draft ver, sends a draft-22-layout FETCH of rl with a
+ * GROUP_ORDER parameter (0: none), or with no Parameters when rl is 0. */
+static void mf_fetch_order_v(int ver, const moqctl_rangeloc* rl, u8 order) {
   static moqfetch_req m;
   u8                  buf[MTST_MSG_MAX];
   usz                 n;
@@ -902,7 +901,10 @@ static void mf_fetch_v(int ver, const moqctl_rangeloc* rl) {
   mf_req_sid   = mf_req_sid < MF_REQ ? MF_REQ : mf_req_sid + 4;
   m.request_id = mf_req_rid = mtst_rid += 4;
   m.track                   = mf_track();
-  m.params.n                = 0;
+  m.params.n                = order != 0;
+  m.params.items[0].type    = MOQCTL_PARAM_GROUP_ORDER;
+  m.params.items[0].enc     = MOQCTL_PENC_UINT8;
+  m.params.items[0].u8v     = order;
   if (rl) {
     m.range = *rl;
   }
@@ -911,6 +913,10 @@ static void mf_fetch_v(int ver, const moqctl_rangeloc* rl) {
       rl ? mf_enc_fetch22 : mf_enc_fetch22_bare, &m);
   CHECK(n != 0);
   mt_feed(&mtst_hub, SESS_B, mf_req_sid, wired_span_of(buf, n), 0);
+}
+
+static void mf_fetch_v(int ver, const moqctl_rangeloc* rl) {
+  mf_fetch_order_v(ver, rl, 0);
 }
 
 static void mf_fetch22(const moqctl_rangeloc* rl) {
@@ -1065,8 +1071,227 @@ static void test_moqtrun_fetch_no_replay_before_start(void) {
   CHECK(moqtrun_test_last_kind(5)->s == SESS_C);
 }
 
+/* ===== descending over a range far wider than the cache ===== */
+
+#define MF_FAR 1700000000000ULL /* 0x18BCFE56800 */
+
+/* B FETCHes start..{MF_FAR, 0}, newest Group first, in its draft's layout;
+ * no request stream opens toward the publisher. */
+static void mf_fetch_far(moqctl_loc start) {
+  moqctl_rangeloc rl = mf_rl(
+      MOQCTL_RSK_ABS, start.group, start.object, MOQCTL_REK_UNBOUNDED, 0, 0);
+  g_open_bidi_fail_n = 1;
+  if (moqver_caps(g_moqtrun_test_ver) & MOQVER_CAP_FETCH_BODY_V22) {
+    mf_fetch_order_v(g_moqtrun_test_ver, &rl, 0x2);
+    return;
+  }
+  mf_standalone_order(start, mf_loc(MF_FAR, 1), 0x2);
+}
+
+/* The bytes after FETCH_HEADER on B's last fetch stream start with want. */
+static int mf_wire_is(const u8* want, usz n) {
+  static u8 buf[4096];
+  usz       len = mf_gather(buf), off = 0, same = 0;
+  u64       rid;
+  CHECK(moqfetch_hdr_take(wired_span_of(buf, len), &off, &rid) == MOQCTL_OK);
+  while (same < n && off + same < len && buf[off + same] == want[same]) {
+    same++;
+  }
+  return same == n;
+}
+
+/* Groups 5, 1000 and MF_FAR cached: each uncached stretch is one End of
+ * Unknown Range naming its lowest Group ("all skipped groups", d22/d23
+ * 3.2.2), so the FETCH is six items. The first marker is refused once
+ * and goes out whole on the retry. Bytes by hand: Objects are flags 0x1C
+ * (Group, Object, Priority), 0x10C is 81 0C, 1001 is 83 E9; draft-23
+ * 11.4.2.1 sends the Group as MF_FAR - 1001 = 0x18BCFE56417. */
+static void test_moqtrun_fetch_far_descending(void) {
+  static const u8 abs[] = {0x1C, 0xF9, 0x8B, 0xCF, 0xE5, 0x68, 0x00, 0x00,
+                           0x80, 0x01, 0x00, 0x81, 0x0C, 0x83, 0xE9, 0xFF,
+                           0x3F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+                           0x1C, 0x00, 0x00, 0x80, 0x01, 0x80};
+  static const u8 rel[] = {0x1C, 0xF9, 0x8B, 0xCF, 0xE5, 0x68, 0x00, 0x00, 0x80,
+                           0x01, 0x00, 0x81, 0x0C, 0xF9, 0x8B, 0xCF, 0xE5, 0x64,
+                           0x17, 0xFF, 0x3F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+                           0xFF, 0x1C, 0x00, 0x00, 0x80, 0x01, 0x80};
+  int d23 = (moqver_caps(g_moqtrun_test_ver) & MOQVER_CAP_FETCH_STREAM23) != 0;
+  mf_init(sizeof mf_arena);
+  mf_obj(5, 0, 1);
+  mf_obj(1000, 0, 1);
+  mf_obj(MF_FAR, 0, 1);
+  g_stream_send_ok_n = 1;
+  mf_fetch_far(mf_loc(0, 0));
+  g_stream_send_ok_n = 40; /* ends a serve that steps Group by Group */
+  wired_moqt_tick(&mtst_hub, 1);
+  CHECK(mf_read_desc() && mf_n == 6 && mf_fin);
+  CHECK(mf_is_obj(0, MF_FAR, 0, 1));
+  CHECK(mf_is_unknown(1, 1001, MOQCACHE_OBJ_ID_MAX));
+  CHECK(mf_is_obj(2, 1000, 0, 1));
+  CHECK(mf_is_unknown(3, 6, MOQCACHE_OBJ_ID_MAX));
+  CHECK(mf_is_obj(4, 5, 0, 1));
+  CHECK(mf_is_unknown(5, 0, MOQCACHE_OBJ_ID_MAX));
+  CHECK(d23 ? mf_wire_is(rel, sizeof rel) : mf_wire_is(abs, sizeof abs));
+}
+
+/* Nothing cached: one marker ending at {Start.Group, 2^62-1}, the first
+ * entry and so absolute in every draft. */
+static void test_moqtrun_fetch_far_descending_uncached(void) {
+  static const u8 want[] = {0x81, 0x0C, 0x02, 0xFF, 0x3F, 0xFF,
+                            0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+  mf_init(0);
+  mf_obj(MF_FAR, 0, 1);
+  g_stream_send_ok_n = 40;
+  mf_fetch_far(mf_loc(2, 3));
+  CHECK(mf_read_desc() && mf_n == 1 && mf_fin);
+  CHECK(mf_is_unknown(0, 2, MOQCACHE_OBJ_ID_MAX));
+  CHECK(mf_wire_is(want, sizeof want));
+}
+
+/* Item i is the End of Gone Range at {g, o}; End of Unknown Range in a
+ * draft without it (draft-23 11.4.1). */
+static int mf_is_gone(usz i, u64 g, u64 o) {
+  int d23 = (moqver_caps(g_moqtrun_test_ver) & MOQVER_CAP_FETCH_STREAM23) != 0;
+  return i < mf_n && mf_items[i].group == g && mf_items[i].object == o &&
+         mf_items[i].flags == (d23 ? MOQFETCH_EOR_GONE : MOQFETCH_EOR_UNKNOWN);
+}
+
+/* A Gone range {100, 3}..{10^12, 4} is never folded into the Unknown
+ * around it: its whole Groups are one marker, its two partial Groups
+ * split in Object order. */
+static void test_moqtrun_fetch_far_descending_gone(void) {
+  u64 hi = 1000000000000ULL;
+  mf_init(sizeof mf_arena);
+  mf_obj(MF_FAR, 0, 1);
+  moqcache_gone_add(
+      &mtst_hub.cache,
+      moqtrun_find_by_wt(&mtst_hub, SESS_A)->tracks[0].cache_tag,
+      mf_loc(100, 3), mf_loc(hi, 4), ~(u64)0);
+  g_stream_send_ok_n = 40;
+  mf_fetch_far(mf_loc(0, 0));
+  CHECK(mf_read_desc() && mf_n == 8 && mf_fin);
+  CHECK(mf_is_obj(0, MF_FAR, 0, 1));
+  CHECK(mf_is_unknown(1, hi + 1, MOQCACHE_OBJ_ID_MAX));
+  CHECK(mf_is_gone(2, hi, 4));
+  CHECK(mf_is_unknown(3, hi, MOQCACHE_OBJ_ID_MAX));
+  CHECK(mf_is_gone(4, 101, MOQCACHE_OBJ_ID_MAX));
+  CHECK(mf_is_unknown(5, 100, 2));
+  CHECK(mf_is_gone(6, 100, MOQCACHE_OBJ_ID_MAX));
+  CHECK(mf_is_unknown(7, 0, MOQCACHE_OBJ_ID_MAX));
+}
+
+static void mf_kill(u64 g) {
+  moqcache_kill(
+      &mtst_hub.cache,
+      moqtrun_find_by_wt(&mtst_hub, SESS_A)->tracks[0].cache_tag, g);
+}
+
+/* Dropped Groups read Unknown like uncached ones: one marker covers both,
+ * also when its first send is refused. */
+static void test_moqtrun_fetch_far_descending_dead(void) {
+  mf_init(sizeof mf_arena);
+  for (u64 g = 10; g < 50; g++) {
+    mf_obj(g, 0, 1);
+  }
+  mf_obj(MF_FAR, 0, 1);
+  for (u64 g = 10; g < 50; g++) {
+    mf_kill(g);
+  }
+  g_stream_send_ok_n = 1;
+  mf_fetch_far(mf_loc(0, 0));
+  wired_moqt_tick(&mtst_hub, 1);
+  g_stream_send_ok_n = 40;
+  wired_moqt_tick(&mtst_hub, 2);
+  CHECK(mf_read_desc() && mf_n == 2 && mf_fin);
+  CHECK(mf_is_obj(0, MF_FAR, 0, 1));
+  CHECK(mf_is_unknown(1, 0, MOQCACHE_OBJ_ID_MAX));
+}
+
+/* Group 1000 is dropped between a refused marker and its retry: the retry
+ * covers it too. */
+static void test_moqtrun_fetch_far_descending_changed(void) {
+  mf_init(sizeof mf_arena);
+  mf_obj(5, 0, 1);
+  mf_obj(1000, 0, 1);
+  mf_obj(MF_FAR, 0, 1);
+  g_stream_send_ok_n = 1;
+  mf_fetch_far(mf_loc(0, 0));
+  mf_kill(1000);
+  g_stream_send_ok_n = 40;
+  wired_moqt_tick(&mtst_hub, 1);
+  CHECK(mf_read_desc() && mf_n == 4 && mf_fin);
+  CHECK(mf_is_obj(0, MF_FAR, 0, 1));
+  CHECK(mf_is_unknown(1, 6, MOQCACHE_OBJ_ID_MAX));
+  CHECK(mf_is_obj(2, 5, 0, 1));
+  CHECK(mf_is_unknown(3, 0, MOQCACHE_OBJ_ID_MAX));
+}
+
+/* An OBJECTID_FILTER of Object 1 (draft-19 3.3.3): Object 0 of each cached
+ * Group is left out, the uncached stretches stay one marker each. */
+static void test_moqtrun_fetch_far_descending_filtered(void) {
+  static moqfetch_fetch m;
+  moqctl_rangefilter    one = mtst_rngf1(0, 1, 1, 1);
+  mf_init(sizeof mf_arena);
+  mf_obj(5, 0, 1);
+  mf_obj(5, 1, 1);
+  mf_obj(MF_FAR, 0, 1);
+  mf_obj(MF_FAR, 1, 1);
+  m                      = (moqfetch_fetch){0};
+  m.fetch_type           = MOQFETCH_STANDALONE;
+  m.track                = mf_track();
+  m.end                  = mf_loc(MF_FAR, 2);
+  m.params.n             = 1;
+  m.params.items[0].type = MOQCTL_PARAM_GROUP_ORDER;
+  m.params.items[0].enc  = MOQCTL_PENC_UINT8;
+  m.params.items[0].u8v  = 0x2;
+  mtst_rngf_param(&m.params, MOQCTL_PARAM_OBJECTID_FILTER, &one);
+  g_open_bidi_fail_n = 1;
+  g_stream_send_ok_n = 40;
+  mf_send_fetch(&m);
+  CHECK(mf_read_desc() && mf_n == 4 && mf_fin);
+  CHECK(mf_is_obj(0, MF_FAR, 1, 1));
+  CHECK(mf_is_unknown(1, 6, MOQCACHE_OBJ_ID_MAX));
+  CHECK(mf_is_obj(2, 5, 1, 1));
+  CHECK(mf_is_unknown(3, 0, MOQCACHE_OBJ_ID_MAX));
+}
+
+/* The Object IDs the cache walk stops at are those moqtrun_fsel_pass passes
+ * for an Object known by its ID alone, over random rows of two SetIDs. */
+static void test_moqtrun_fetch_pick_matches_pass(void) {
+  static const u64 types[] = {
+      MOQCTL_PARAM_OBJECTID_FILTER, MOQCTL_PARAM_OBJECTID_FILTER,
+      MOQCTL_PARAM_OBJECTID_FILTER, MOQCTL_PARAM_PRIORITY_FILTER};
+  u32 rng = 0x7069636b;
+  int bad = 0;
+  for (usz i = 0; i < 4000; i++) {
+    wired_moqtrun_rngrow rows[WIRED_MOQTRUN_MAX_FILTER_RANGES] = {0};
+    moqcache_pick        k;
+    usz                  n = 1 + i % WIRED_MOQTRUN_MAX_FILTER_RANGES;
+    for (usz r = 0; r < n; r++) {
+      rng             = rng * 1664525u + 1013904223u;
+      rows[r].ptype   = types[(rng >> 28) % 4];
+      rows[r].set_id  = (rng >> 24) % 2;
+      rows[r].start   = (rng >> 20) % 8;
+      rows[r].end     = rows[r].start + (rng >> 16) % 3;
+      rows[r].has_end = (rng >> 12) % 4 != 0;
+    }
+    moqtrun_fsel_pick(&k, rows, n);
+    for (u64 id = 0; id < 12; id++) {
+      moqtrun_fsel_obj o = {{0, id, 0}, {0, 0}, 2, 0};
+      bad += moqcache_picks(&k, id) != moqtrun_fsel_pass(rows, n, &o);
+    }
+  }
+  CHECK(bad == 0);
+}
+
 /* Version-invariant scenarios: every supported draft. */
 static void mtall_fetch(void) {
+  test_moqtrun_fetch_pick_matches_pass();
+  test_moqtrun_fetch_far_descending();
+  test_moqtrun_fetch_far_descending_uncached();
+  test_moqtrun_fetch_far_descending_gone();
+  test_moqtrun_fetch_far_descending_dead();
+  test_moqtrun_fetch_far_descending_changed();
   test_moqtrun_fetch_cache_attach();
   test_moqtrun_fetch_late_nonexistent_not_cached();
   test_moqtrun_fetch_cache_default_off();
@@ -1114,7 +1339,10 @@ static void mtall_fetch19(void) {
 }
 
 /* Range Filters on a draft-18/19-layout FETCH: draft-19 only. */
-static void mtall_fetch_rngf(void) { test_moqtrun_fetch_rngf_limit(); }
+static void mtall_fetch_rngf(void) {
+  test_moqtrun_fetch_rngf_limit();
+  test_moqtrun_fetch_far_descending_filtered();
+}
 
 void test_moqtrun_fetch(void) {
   test_moqtrun_fetch_d22_served();

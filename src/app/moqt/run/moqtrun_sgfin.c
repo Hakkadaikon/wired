@@ -39,10 +39,7 @@ static int moqtrun_obj_rewound(const wired_moqtrun_track* t, moqctl_loc l) {
 }
 
 /* The cache holds an Object exactly at l whose Payload differs from
- * o's. shortcut: moqcache_item_at scans from the cache's resume point
- * and moves it, so a burst of out-of-order Objects costs one partial
- * cache walk each; bound it with a per-track cursor if a publisher is
- * seen replaying long ranges. */
+ * o's: one search of its index. */
 static int moqtrun_obj_dup_lookup(
     wired_moqt_hub*            hub,
     const wired_moqtrun_track* t,

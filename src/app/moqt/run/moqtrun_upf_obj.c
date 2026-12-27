@@ -87,6 +87,7 @@ static int moqtrun_upf_write(
   }
   f->seq         = seq;
   f->up_skip     = 0;
+  f->up_obj      = o->flags < 0x80;
   f->up_last     = moqtrun_upf_loc(o);
   f->has_up_last = 1;
   f->up_pl_at    = pre.n;
@@ -103,6 +104,7 @@ static int moqtrun_upf_skip(
     const moqfetch_obj*  o,
     wired_span           pre) {
   f->up_skip     = 1;
+  f->up_obj      = 0;
   f->up_last     = moqtrun_upf_loc(o);
   f->has_up_last = 1;
   f->up_pl_at    = pre.n;

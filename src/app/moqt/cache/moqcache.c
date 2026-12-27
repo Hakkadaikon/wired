@@ -1,113 +1,136 @@
 #include "app/moqt/cache/moqcache_impl.h"
 
-static int moqcache_later(moqcache_rec r, moqcache_rec v);
-static int moqcache_open(const moqcache* c, moqcache_rec v);
-static int moqcache_victim(
-    const moqcache* c, moqcache_rec r, u64 tag, u64 group);
+static void moqcache_set_at(moqcache* c, usz off, u32 at);
+static void moqcache_number(moqcache* c);
+static usz  moqcache_slide(moqcache* c, moqcache_rec r, usz w, usz off);
+
+_Static_assert(
+    sizeof(moqcache_rec) == MOQCACHE_HDR,
+    "MOQCACHE_HDR is a record header's size");
 
 void moqcache_init(moqcache* c, u8* arena, usz cap) {
   c->arena    = arena;
-  c->cap      = cap;
+  c->cap      = u64_min(cap, ~(u32)0);
   c->used     = 0;
-  c->memo_on  = 0;
+  c->recs     = 0;
+  c->waste    = 0;
   c->hint_off = 0;
-  c->hint_tag = 0;
-  c->hint_cur = moqctl_loc_of(0, 0);
   c->now      = 0;
   c->next_exp = ~(u64)0;
   c->gone_at  = 0;
   bytes_memset(c->gone, 0, sizeof c->gone);
 }
 
-moqcache_rec moqcache_rec_at(const moqcache* c, usz off) {
-  moqcache_rec r;
-  bytes_memcpy(&r, c->arena + off, sizeof r);
-  return r;
+/* ----- removing records ----- */
+
+static void moqcache_set_at(moqcache* c, usz off, u32 at) {
+  bytes_memcpy(
+      c->arena + off + __builtin_offsetof(moqcache_rec, at), &at, sizeof at);
 }
 
-int moqcache_dead(moqcache_rec r) { return r.len == MOQCACHE_DEAD; }
-
-usz moqcache_rec_size(moqcache_rec r) {
-  return MOQCACHE_HDR + (moqcache_dead(r) ? 0 : (usz)r.len);
-}
-
-/* r belongs to tag's group (any group when any). */
-int moqcache_hit(moqcache_rec r, u64 tag, u64 group, int any) {
-  return r.tag == tag && (any || r.group == group);
-}
-
-/* Removes the matching records, sliding the rest down. */
-void moqcache_drop(moqcache* c, u64 tag, u64 group, int any) {
-  usz w = 0, off = 0;
-  while (off < c->used) {
-    moqcache_rec r  = moqcache_rec_at(c, off);
-    usz          sz = moqcache_rec_size(r);
-    if (!moqcache_hit(r, tag, group, any)) {
-      bytes_move_down(c->arena + w, c->arena + off, sz);
-      w += sz;
-    }
-    off += sz;
+/* Marks the records of the index entries [i, end) removed. The caller takes
+ * the entries out: moqcache_unlist, or one moqcache_squeeze for many
+ * groups. */
+void moqcache_condemn(moqcache* c, usz i, usz end) {
+  for (; i < end; i++) {
+    moqcache_set_at(c, c->idx[i], MOQCACHE_CONDEMNED);
+    c->waste += moqcache_rec_need(moqcache_rec_at(c, c->idx[i]));
   }
-  c->used     = w;
-  c->hint_off = 0; /* records moved */
-  c->memo_on  = 0; /* and maybe the memo's group with them */
 }
 
-void moqcache_release(moqcache* c, u64 tag) { moqcache_drop(c, tag, 0, 1); }
+/* Replaces the group of Objects at [i, end) by its tombstone, written over
+ * the record at i so it keeps the group's place in the eviction order; the
+ * others are condemned. */
+void moqcache_entomb(moqcache* c, usz i, usz end) {
+  moqcache_rec r = moqcache_rec_at(c, c->idx[i]);
+  moqcache_rec t = moqcache_tomb(r.tag, r.group);
+  t.object       = r.len;
+  c->waste += r.len;
+  bytes_memcpy(c->arena + c->idx[i], &t, sizeof t);
+  moqcache_condemn(c, i + 1, end);
+}
+
+/* Takes the condemned entries [i, end) out of the index; the bytes of their
+ * records wait for the next moqcache_squeeze, unless no record is left. */
+void moqcache_unlist(moqcache* c, usz i, usz end) {
+  for (; end < c->recs; end++) {
+    c->idx[i++] = c->idx[end];
+  }
+  c->recs = i;
+  if (i == 0) {
+    c->used  = 0;
+    c->waste = 0;
+  }
+}
+
+/* Every record that stays learns the index entry it will have. */
+static void moqcache_number(moqcache* c) {
+  u32 n = 0;
+  for (usz i = 0; i < c->recs; i++) {
+    if (moqcache_rec_at(c, c->idx[i]).at != MOQCACHE_CONDEMNED) {
+      moqcache_set_at(c, c->idx[i], n++);
+    }
+  }
+  c->recs = n;
+}
+
+/* Moves the record r at off down to w, a tombstone without the bytes behind
+ * it; its size there. */
+static usz moqcache_slide(moqcache* c, moqcache_rec r, usz w, usz off) {
+  usz sz       = moqcache_rec_need(r);
+  r.object     = moqcache_dead(r) ? 0 : r.object;
+  c->idx[r.at] = (u32)w;
+  bytes_memcpy(c->arena + w, &r, MOQCACHE_HDR);
+  bytes_move_down(
+      c->arena + w + MOQCACHE_HDR, c->arena + off + MOQCACHE_HDR,
+      sz - MOQCACHE_HDR);
+  return sz;
+}
+
+/* Reclaims the waste, sliding the records held down; the index keeps its
+ * order, loses the condemned entries still in it and gets the new
+ * offsets. */
+void moqcache_squeeze(moqcache* c) {
+  usz w = 0, off = 0;
+  moqcache_number(c);
+  while (off < c->used) {
+    moqcache_rec r = moqcache_rec_at(c, off);
+    if (r.at != MOQCACHE_CONDEMNED) {
+      w += moqcache_slide(c, r, w, off);
+    }
+    off += moqcache_rec_size(r);
+  }
+  c->used  = w;
+  c->waste = 0;
+}
+
+void moqcache_release(moqcache* c, u64 tag) {
+  usz i   = moqcache_group_at(c, tag, 0);
+  usz end = moqcache_group_end(c, tag, ~(u64)0);
+  moqcache_condemn(c, i, end);
+  moqcache_unlist(c, i, end);
+}
+
+/* ----- adding one ----- */
+
+/* The arena can hold r's group with need bytes more. While there is room it
+ * can; the group's records are only passed when the cache is full. */
+int moqcache_whole_fits(const moqcache* c, moqcache_rec r, usz need) {
+  usz end;
+  if (moqcache_has_room(c, need)) {
+    return 1;
+  }
+  end = moqcache_group_end(c, r.tag, r.group);
+  for (usz i = moqcache_group_at(c, r.tag, r.group); i < end; i++) {
+    need += moqcache_rec_size(moqcache_rec_at(c, c->idx[i]));
+  }
+  return need <= c->cap;
+}
 
 /* Appends r (+ len bytes at p); the caller made room. */
 void moqcache_write(moqcache* c, moqcache_rec r, const u8* p, usz len) {
+  moqcache_index_add(c, r, c->used);
   bytes_memcpy(c->arena + c->used, &r, sizeof r);
   bytes_memcpy(c->arena + c->used + MOQCACHE_HDR, p, len);
   c->used += MOQCACHE_HDR + len;
-  c->memo_on = 0; /* moqcache_append_exp sets it again for a stored Object */
-}
-
-static int moqcache_later(moqcache_rec r, moqcache_rec v) {
-  return r.tag == v.tag && r.group > v.group;
-}
-
-/* v's group is its track's newest, i.e. still open: more of its Objects
- * may arrive. */
-static int moqcache_open(const moqcache* c, moqcache_rec v) {
-  for (usz off = 0; off < c->used;
-       off += moqcache_rec_size(moqcache_rec_at(c, off))) {
-    if (moqcache_later(moqcache_rec_at(c, off), v)) {
-      return 0;
-    }
-  }
-  return 1;
-}
-
-/* v stays open once an Object of tag's group is stored: it is its
- * track's newest group and the arriving Object does not start a newer
- * group of that track. */
-int moqcache_stays_open(const moqcache* c, moqcache_rec v, u64 tag, u64 group) {
-  return !(v.tag == tag && group > v.group) && moqcache_open(c, v);
-}
-
-/* r may be evicted for an Object of tag's group: another group, and not
- * an open group's tombstone (which keeps that group's later Objects out
- * until the group closes). */
-static int moqcache_victim(
-    const moqcache* c, moqcache_rec r, u64 tag, u64 group) {
-  return !moqcache_hit(r, tag, group, 0) &&
-         !(moqcache_dead(r) && moqcache_stays_open(c, r, tag, group));
-}
-
-usz moqcache_first_victim(const moqcache* c, u64 tag, u64 group) {
-  usz off = 0;
-  while (off < c->used &&
-         !moqcache_victim(c, moqcache_rec_at(c, off), tag, group)) {
-    off += moqcache_rec_size(moqcache_rec_at(c, off));
-  }
-  return off;
-}
-
-/* Replaces a cached group by its tombstone, in place of its bytes (a
- * group holds at least one record, so the tombstone always fits). */
-void moqcache_entomb(moqcache* c, u64 tag, u64 group) {
-  moqcache_rec t = {tag, group, 0, MOQCACHE_DEAD, ~(u64)0};
-  moqcache_drop(c, tag, group, 0);
-  moqcache_write(c, t, 0, 0);
 }

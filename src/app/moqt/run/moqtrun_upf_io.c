@@ -18,14 +18,15 @@ static void moqtrun_upf_stop_data(
 
 /* The last item of r the cache cannot vouch for, in *last; 0 when it
  * vouches for all of r. ponytail: one cache walk per fetch, like
- * moqtrun_fetch_last. */
+ * moqtrun_fetch_last; it stops at the ranges only, not at each Object. */
 static int moqtrun_upf_gap(
     moqcache* c, const moqtrun_frange* r, moqcache_item* last) {
-  moqcache_item it;
-  int           found = 0;
-  for (moqctl_loc cur = moqcache_skip(c, r->tag, r->start, r->end);
+  static const moqcache_pick none = {0};
+  moqcache_item              it;
+  int                        found = 0;
+  for (moqctl_loc cur = moqcache_skip_to(c, r->tag, r->start, r->end, &none);
        moqctl_loc_less(cur, r->end);
-       cur = moqcache_skip(c, r->tag, it.next, r->end)) {
+       cur = moqcache_skip_to(c, r->tag, it.next, r->end, &none)) {
     moqcache_item_at(c, r->tag, cur, r->end, &it);
     if (it.unknown & !it.gone) { /* not cached as Gone (3.2.3) */
       *last = it;

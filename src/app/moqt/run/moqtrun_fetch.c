@@ -9,9 +9,11 @@ static void moqtrun_fetch_opened(
 
 /* ===================== FETCH (draft 10.12, 10.13, 11.4.4) =============== */
 
-/* The Location right after l. */
+/* The Location right after l; past a Group's last possible Object (where a
+ * marker over the whole Group ends) the next Group. */
 moqctl_loc moqtrun_after(moqctl_loc l) {
-  return moqctl_loc_of(l.group, l.object + 1);
+  return l.object >= MOQCACHE_OBJ_ID_MAX ? moqctl_loc_of(l.group + 1, 0)
+                                         : moqctl_loc_of(l.group, l.object + 1);
 }
 
 /* An inclusive end (moqfetch_req_end; Object MOQFETCH_OBJ_GROUP_END = the

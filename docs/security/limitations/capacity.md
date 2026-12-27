@@ -56,6 +56,7 @@
 | `WIRED_MOQTREL_WAIT_MAX_MS` | 60000 | 接続のほかのストリームは進むが、このストリームが順番を待つ時間(信頼 Track、FETCH、fill) | その購読者を外す(リセット) |
 | `WIRED_MOQTREL_MAX_SUBS` / `_MARKS` | 31 / 8 | リングのカーソル / 到着マーク | 購読者にカーソルがない / 配送のタイムアウトが早く発火することがある |
 | `MOQCACHE_OBJ_MAX` | 65472 | キャッシュする Object のペイロード | それより大きい Object はキャッシュしない |
+| `MOQCACHE_MAX_RECS` | 8192 | キャッシュ 1 つが持つレコード(全 Track の合計) | 最も古い Group から丸ごと追い出す。1 つの Group だけで超えるときは、その Group をキャッシュしない |
 
 用語は [既知の制限: MoQT](moqt.md#1-用語) にある。
 

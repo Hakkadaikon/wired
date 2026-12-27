@@ -16,8 +16,6 @@ static int moqtrun_fend_track_ends(
     wired_moqt_hub* hub, const wired_moqtrun_track* t, moqctl_loc l);
 static int moqtrun_fend_group_ends(
     wired_moqt_hub* hub, const wired_moqtrun_track* t, moqctl_loc l);
-static u64 moqtrun_fend_flags(
-    wired_moqt_hub* hub, const wired_moqtrun_track* t, moqctl_loc l);
 static int moqtrun_fend_is_obj(wired_moqt_hub* hub, u64 tag, moqctl_loc l);
 static int moqtrun_fend_held(
     wired_moqt_hub* hub, const wired_moqtrun_track* t, moqctl_loc l);
@@ -64,8 +62,9 @@ static int moqtrun_fend_group_ends(
          moqtrun_fend_none(hub, t->cache_tag, moqtrun_after(l), end);
 }
 
-/* End of Track also indicates End of Group (11.4.2.2); 0 for none. */
-static u64 moqtrun_fend_flags(
+/* The marker for l of t, as the last Object of a response: End of Track
+ * also indicates End of Group (11.4.2.2); 0 for none. */
+u64 moqtrun_fend_flags(
     wired_moqt_hub* hub, const wired_moqtrun_track* t, moqctl_loc l) {
   if (moqtrun_fend_track_ends(hub, t, l)) {
     return MOQFETCH_END_OF_TRACK;
@@ -153,11 +152,12 @@ moqctl_loc moqtrun_fend_skip(
     const wired_moqtrun_fetch* f,
     moqctl_loc                 from,
     moqctl_loc                 cur) {
-  const wired_moqtrun_track* t = moqtrun_upf_track(hub, f);
-  if (!moqtrun_fend_gaps_unknown(f) || !t) {
+  const wired_moqtrun_track* t;
+  if (!moqtrun_fend_gaps_unknown(f)) {
     return cur;
   }
-  return moqctl_loc_min(cur, moqtrun_fend_known(t, from));
+  t = moqtrun_upf_track(hub, f);
+  return t ? moqctl_loc_min(cur, moqtrun_fend_known(t, from)) : cur;
 }
 
 /* ----- relaying an upstream End of Group / Track ----- */

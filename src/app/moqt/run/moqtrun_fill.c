@@ -15,10 +15,9 @@ static void moqtrun_fetch_tick_cache(
 
 static int moqtrun_fetch_send_one(wired_moqt_hub* hub, wired_moqtrun_fetch* f) {
   moqtrun_fwin w;
-  moqctl_loc   next;
   moqfetch_seq seq = f->seq;
-  usz          n   = moqtrun_fetch_encode_one(hub, f, &seq, &next);
-  moqtrun_fetch_after(hub, f, next, &w);
+  usz          n   = moqtrun_fetch_encode_one(hub, f, &seq, &w);
+  moqtrun_fetch_after(hub, f, &w);
   int fin = moqtrun_fwin_drained(&w);
   n       = moqtrun_fend_mark(hub, f, &seq, n, fin);
   if (hub->io.stream_send(

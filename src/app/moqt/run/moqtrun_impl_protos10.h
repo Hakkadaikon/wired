@@ -99,7 +99,9 @@ int moqtrun_resume_wait_upd(
 void moqtrun_pubst_moves(wired_moqt_hub* hub);
 int  moqtrun_upf_owner_free(const wired_moqtrun_peer* op);
 void moqtrun_upf_moves(wired_moqt_hub* hub);
-int  moqtrun_upf_old_data(
+u64  moqtrun_fend_flags(
+    wired_moqt_hub* hub, const wired_moqtrun_track* t, moqctl_loc l);
+int moqtrun_upf_old_data(
     wired_moqt_hub* hub, const wired_wt_session* s, u64 sid, int fin);
 
 int moqtrun_disc_live_mask(wired_moqt_hub* hub, u64 kind, u64* mask);

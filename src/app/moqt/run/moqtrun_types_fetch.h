@@ -97,6 +97,8 @@ typedef struct {
   int up_data_end;
   /** 1 once an upstream item was relayed. */
   int has_up_last;
+  /** 1 when that item is an Object, 0 for an End of Range. */
+  int up_obj;
   /** The upstream FETCH_OK End Of Track. */
   int up_eot;
   /** 1 when the cache side reports what it lacks as timed out: the
@@ -115,6 +117,8 @@ typedef struct {
   wired_moqtrun_rngrow rngf[WIRED_MOQTRUN_MAX_FILTER_RANGES];
   /** Rows of rngf in use; 0 = unfiltered. */
   u8 rngf_n;
+  /** What rngf passes of the cached Objects (moqtrun_fsel_keep). */
+  moqcache_pick pick;
 } wired_moqtrun_fetch;
 
 #endif

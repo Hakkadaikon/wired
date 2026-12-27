@@ -125,11 +125,12 @@ void moqtrun_fetch_standalone(
  * different groups the gap is the tail of the first one's group, every
  * skipped group, and the next group from Object 0 up to the item. An
  * unmarked gap means nonexistent, which is what a skipped Object of a
- * cached group is here (moqcache_skip). A group the cache cannot vouch for is
- * one End of Unknown Range per group ending at {g, max} (the window end):
- * running from the previous item (11.4.1.2), it also covers that item's
- * group tail, nonexistent but reported unknown. Start.Group's Objects
- * below Start.Object fall in a gap too, outside the requested range. */
+ * cached group is here (moqcache_skip). Adjacent groups the cache cannot
+ * vouch for are one End of Unknown Range ending at {g, max} of the lowest
+ * (moqtrun_fwin_merge): running from the previous item (11.4.1.2), it also
+ * covers that item's group tail, nonexistent but reported unknown.
+ * Start.Group's Objects below Start.Object fall in a gap too, outside the
+ * requested range. */
 void moqtrun_fetch_descend(
     wired_moqt_hub* hub, wired_moqtrun_fetch* f, const moqtrun_frange* r) {
   moqtrun_fwin w    = {r->start, r->end};
@@ -137,8 +138,8 @@ void moqtrun_fetch_descend(
   f->descending     = 1;
   f->seq.descending = 1;
   f->lo             = r->start;
-  moqtrun_fetch_after(
-      hub, f, g == r->start.group ? r->start : moqctl_loc_of(g, 0), &w);
+  w.cursor          = g == r->start.group ? r->start : moqctl_loc_of(g, 0);
+  moqtrun_fetch_after(hub, f, &w);
   f->cursor = w.cursor;
   f->end    = w.end;
 }

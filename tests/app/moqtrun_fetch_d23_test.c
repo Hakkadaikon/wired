@@ -36,6 +36,94 @@ static void test_moqtrun_fetch_d23_hole(void) {
   CHECK(last == 1 || mf_is_unknown(1, 0, 1));
 }
 
+/* Item *i is, on draft-23 only, an End of Unknown Range at {g, o}: *i
+ * moves past it. */
+static int mfd23_unknown_next(usz* i, u64 g, u64 o) {
+  if (!mfd23_is23()) {
+    return 1;
+  }
+  return mf_is_unknown((*i)++, g, o);
+}
+
+#define MFD23_FAR (1ULL << 40)
+
+/* B FETCHes the whole track in GROUP_ORDER order; no upstream to ask, and
+ * the sends end a serve that steps Object by Object. */
+static void mfd23_fetch_all(u8 order) {
+  moqctl_rangeloc rl = mf_rl(MOQCTL_RSK_ABS, 0, 0, MOQCTL_REK_UNBOUNDED, 0, 0);
+  g_open_bidi_fail_n = 1;
+  g_stream_send_ok_n = 40;
+  mf_fetch_order_v(g_moqtrun_test_ver, &rl, order);
+}
+
+/* Objects 0 and 2^40 of Group 0: the hole between them is one marker on
+ * draft-23 and an unmarked gap on draft-22 (3.2.2), in both orders. */
+static void mfd23_hole_far(int desc) {
+  usz i = 1;
+  mf_init(sizeof mf_arena);
+  mf_obj(0, 0, 1);
+  mf_obj(0, MFD23_FAR, 1);
+  mfd23_fetch_all((u8)(desc + 1));
+  CHECK((desc ? mf_read_desc() : mf_read()) && mf_fin);
+  CHECK(mf_is_obj(0, 0, 0, 1));
+  CHECK(mfd23_unknown_next(&i, 0, MFD23_FAR - 1));
+  CHECK(mf_is_obj(i, 0, MFD23_FAR, 1) && mf_n == i + 1);
+}
+
+/* Group 1 starts at Object 2^40: entering it in ascending order, what lies
+ * before that Object is one marker; so is the rest of Group 0 on draft-23. */
+static void mfd23_first_far_asc(void) {
+  usz i = 1;
+  mf_init(sizeof mf_arena);
+  mf_obj(0, 0, 1);
+  mf_obj(1, MFD23_FAR, 1);
+  mfd23_fetch_all(1);
+  CHECK(mf_read() && mf_fin && mf_is_obj(0, 0, 0, 1));
+  CHECK(mfd23_unknown_next(&i, 0, MOQCACHE_OBJ_ID_MAX));
+  CHECK(mf_is_unknown(i++, 1, MFD23_FAR - 1));
+  CHECK(mf_n == i + 1 && mf_items[i].flags < 0x80);
+  CHECK(mf_items[i].group == 1 && mf_items[i].object == MFD23_FAR);
+}
+
+static void mfd23_first_far_desc(void) {
+  usz i = 0;
+  mf_init(sizeof mf_arena);
+  mf_obj(0, 0, 1);
+  mf_obj(1, MFD23_FAR, 1);
+  mfd23_fetch_all(2);
+  CHECK(mf_read_desc() && mf_fin);
+  CHECK(mfd23_unknown_next(&i, 1, MFD23_FAR - 1));
+  CHECK(mf_items[i].group == 1 && mf_items[i].object == MFD23_FAR);
+  CHECK(mf_is_obj(i + 1, 0, 0, 1));
+  i += 2;
+  CHECK(mfd23_unknown_next(&i, 0, MOQCACHE_OBJ_ID_MAX) && mf_n == i);
+}
+
+/* Group 1 holds only the last Object a Group can have: nothing follows it
+ * there, so no marker comes between it and Group 2. */
+static void mfd23_last_id(void) {
+  usz i = 1;
+  mf_init(sizeof mf_arena);
+  mf_obj(0, 0, 1);
+  mf_obj(1, MOQCACHE_OBJ_ID_MAX, 1);
+  mf_obj(2, 0, 1);
+  mfd23_fetch_all(1);
+  CHECK(mf_read() && mf_fin && mf_is_obj(0, 0, 0, 1));
+  CHECK(mfd23_unknown_next(&i, 0, MOQCACHE_OBJ_ID_MAX));
+  CHECK(mf_is_unknown(i++, 1, MOQCACHE_OBJ_ID_MAX - 1));
+  CHECK(mf_items[i].flags < 0x80 && mf_items[i].group == 1);
+  CHECK(mf_items[i].object == MOQCACHE_OBJ_ID_MAX);
+  CHECK(mf_is_obj(i + 1, 2, 0, 1) && mf_n == i + 2);
+}
+
+static void test_moqtrun_fetch_d23_far_objects(void) {
+  mfd23_hole_far(0);
+  mfd23_hole_far(1);
+  mfd23_first_far_asc();
+  mfd23_first_far_desc();
+  mfd23_last_id();
+}
+
 /* The FETCH response on B's last request stream, decoded independently
  * of moqfetch: its Type; for a draft-23 REQUEST_OK *largest is 1 and *end
  * the LARGEST_OBJECT when one came, for a FETCH_OK *end its End
@@ -224,16 +312,15 @@ static int mfd23_a_malformed(void) {
  * forward"). Neither caches it behind a later Group. */
 static void test_moqtrun_fetch_d23_late_unknown(void) {
   int fwd = (moqver_caps(g_moqtrun_test_ver) & MOQVER_CAP_LATE_FORWARD) != 0;
-  usz used;
   mf_init(sizeof mf_arena);
   mf_obj(1, 0, 1);
   mf_subscribe(0);
   mf_obj(2, 0, 1);
-  used = mtst_hub.cache.used;
+  CHECK(mtst_hub.cache.waste == 0);
   mf_obj(1, 1, 1);
   CHECK(mf_relayed(1, 1) == fwd);
   /* draft-23: Group 1's 1-byte Object gave way to its tombstone. */
-  CHECK(!mfd23_a_malformed() && mtst_hub.cache.used == used - (usz)fwd);
+  CHECK(!mfd23_a_malformed() && mtst_hub.cache.waste == (usz)fwd);
 }
 
 /* draft-23 2.1.2: a late {1,1} like the one above is Unknown, not in the
@@ -293,6 +380,7 @@ static void test_moqtrun_fetch_d23_dne_expires(void) {
 static void mtall_fetch_d23(void) {
   test_moqtrun_fetch_d23_stream();
   test_moqtrun_fetch_d23_hole();
+  test_moqtrun_fetch_d23_far_objects();
   test_moqtrun_fetch_d23_ok();
   test_moqtrun_fetch_d23_relative();
   test_moqtrun_fetch_d23_end_marks();

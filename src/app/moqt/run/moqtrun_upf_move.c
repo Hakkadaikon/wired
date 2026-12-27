@@ -38,11 +38,18 @@ static int moqtrun_upf_one_range(const wired_moqtrun_fetch* f) {
   return !f->descending || !f->has_up_last;
 }
 
+/* Something of f's span lies past its last relayed item. */
+static int moqtrun_upf_has_rest(const wired_moqtrun_fetch* f) {
+  return !f->has_up_last ||
+         moqctl_loc_less(moqtrun_after(f->up_last), f->up_span_end);
+}
+
 /* pp may be sent the re-issue (9.2: not after its control-stream
  * GOAWAY), and it can name the rest of f's leg. */
 static int moqtrun_upf_movable(
     const wired_moqtrun_peer* pp, const wired_moqtrun_fetch* f) {
-  return moqtrun_upf_owner_free(pp) && moqtrun_upf_one_range(f);
+  return moqtrun_upf_owner_free(pp) && moqtrun_upf_one_range(f) &&
+         moqtrun_upf_has_rest(f);
 }
 
 /* l's range from just past f's last relayed item. */
@@ -93,12 +100,46 @@ static void moqtrun_upf_reissue(
   }
 }
 
-/* An unusable publisher, or a rest that is no one range, ends the leg as
- * before; inside an Object (its head went out) the re-issue waits. */
+/* The last item relayed on f is a whole Object with no End of Group / Track
+ * after it (which leaves the prior Object ID 2^64-1, 11.4.2.2). */
+static int moqtrun_upf_unmarked(const wired_moqtrun_fetch* f) {
+  return f->up_obj && !f->up_pl_left && f->seq.object != ~0ULL;
+}
+
+/* The marker after f's last relayed item that its publisher had yet to send
+ * when the leg was cut off, as far as the status Objects the hub received
+ * tell it (3.2.2); 0 for none. */
+static u64 moqtrun_upf_owed_mark(
+    wired_moqt_hub* hub, const wired_moqtrun_fetch* f) {
+  const wired_moqtrun_track* t = moqtrun_upf_track(hub, f);
+  return t && moqtrun_upf_unmarked(f) ? moqtrun_fend_flags(hub, t, f->up_last)
+                                      : 0;
+}
+
+/* f's last Object, when it ends the span, got the marker it is owed; 0
+ * when the transport refused that one. */
+static int moqtrun_upf_marked(wired_moqt_hub* hub, wired_moqtrun_fetch* f) {
+  moqfetch_obj o = {0};
+  if (!moqtrun_upf_has_rest(f)) {
+    o.flags = moqtrun_upf_owed_mark(hub, f);
+  }
+  return !o.flags || moqtrun_upf_end_mark(hub, f, &o);
+}
+
+/* f's leg ends here, or on a later sweep when the marker did not go out
+ * (the leg's budget bounds the tries). */
+static void moqtrun_upf_move_none(wired_moqt_hub* hub, wired_moqtrun_fetch* f) {
+  if (moqtrun_upf_marked(hub, f)) {
+    moqtrun_upf_fail(hub, f, MOQTRUN_UPF_IO_CANCEL, MOQCTL_ERR_INTERNAL_ERROR);
+  }
+}
+
+/* An unusable publisher, or a rest that is empty or no one range, ends the
+ * leg as before; inside an Object (its head went out) the re-issue waits. */
 static void moqtrun_upf_move(wired_moqt_hub* hub, wired_moqtrun_fetch* f) {
   wired_moqtrun_peer* pp = moqtrun_find_by_wt(hub, f->up_wt);
   if (!moqtrun_upf_movable(pp, f)) {
-    moqtrun_upf_fail(hub, f, MOQTRUN_UPF_IO_CANCEL, MOQCTL_ERR_INTERNAL_ERROR);
+    moqtrun_upf_move_none(hub, f);
     return;
   }
   if (!moqtrun_upf_no_window(f)) {

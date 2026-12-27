@@ -70,9 +70,9 @@ static void moqtrun_upf_from_asc(
 /* Descending: the window of the last relayed item's group, past it. */
 static void moqtrun_upf_window(wired_moqt_hub* hub, wired_moqtrun_fetch* f) {
   moqctl_loc   top = moqctl_loc_of(f->up_last.group + 1, 0);
-  moqtrun_fwin w;
-  f->end = moqctl_loc_min(top, f->up_span_end);
-  moqtrun_fetch_after(hub, f, moqtrun_after(f->up_last), &w);
+  moqtrun_fwin w   = {
+      moqtrun_after(f->up_last), moqctl_loc_min(top, f->up_span_end)};
+  moqtrun_fetch_after(hub, f, &w);
   f->cursor = w.cursor;
   f->end    = w.end;
 }

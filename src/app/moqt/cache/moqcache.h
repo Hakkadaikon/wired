@@ -12,34 +12,55 @@
  *
  * A record may carry an expiry clock (moqcache_append_exp, draft-18 12.3
  * MAX_CACHE_DURATION): once moqcache.now reaches it, the record's whole
- * group becomes a tombstone (its state unknown) at the next lookup.
+ * group is dropped (its state unknown) at the next lookup -- the track's
+ * newest group to a tombstone, since more of its Objects may arrive.
  *
- * Rules: a group is cached whole or not at all. An arriving Object evicts
- * the minimum number of whole OLDEST other groups it needs room for. A
- * group whose own bytes would exceed the arena (or an Object past
+ * Rules: a group is cached whole or not at all. An Object that finds no
+ * room (bytes in the arena, or one of the MOQCACHE_MAX_RECS records) evicts
+ * whole OLDEST other groups until it fits and one part in MOQCACHE_SPARE of
+ * the bytes and of the records is free. A group whose
+ * own bytes or records would exceed those (or an Object past
  * MOQCACHE_OBJ_MAX) is dropped whole and leaves a header-only tombstone,
  * so its later Objects are not cached either and FETCH reports it as an
  * unknown range. Evicting another track's still-open (newest) group
  * likewise leaves its tombstone, kept until that track moves on to a newer
  * group, so no group is ever cached partially. An arena smaller than
- * (open tracks + 1) * MOQCACHE_HDR may find no room even for a tombstone;
- * the arriving group is then dropped without one.
+ * (open tracks + 1) * MOQCACHE_HDR, or MOQCACHE_MAX_RECS open tracks, may
+ * leave no room even for a tombstone; the arriving group is then dropped
+ * without one.
  *
- * ponytail: eviction compacts the arena (one memmove pass) and lookups
- * scan it linearly; a one-entry resume point lets a forward walk over one
- * tag continue where the last lookup stopped, so a FETCH costs O(arena)
- * per walk plus O(arena) per gap it crosses (the gap check rescans), not
- * per item. A ring with an index when arenas grow past a
- * few MB. Groups are assumed to arrive in ascending order per
- * track (an Object of an older group is cached as if it were new).
+ * Lookups go through an index of the record offsets, sorted by {tag,
+ * group, object} and kept in order by every change: a binary search for
+ * the first step of a walk, the neighbouring entry for each later one.
+ * ponytail: an eviction compacts the arena and renumbers the index in one
+ * pass over the records; a dropped group's bytes wait for the next one. A
+ * ring when arenas grow past a few MB. An Object of an older group is
+ * cached as if it were new (it is evicted later), so the caller keeps
+ * groups ascending per track.
  */
 
-/** Bytes of one record header (tag, group, object, len, exp as 5 u64). */
+/** An eviction frees one part in this many of the arena and of the records,
+ * plus the rest of the last group it takes (groups go whole), so its pass
+ * over all records is shared by the Objects that fill them again. That much
+ * of the oldest history is given up early: most of the arena when that last
+ * group is large. */
+#define MOQCACHE_SPARE 16
+
+/** Bytes of one record header (tag, group, object, exp as u64, len and an
+ * index position as u32). */
 #define MOQCACHE_HDR 40
 
 /** Largest cached payload: one fetch Object (payload + framing of at most
  * 64 bytes) must fit a single 64 KiB stream round. */
 #define MOQCACHE_OBJ_MAX (65536 - 64)
+
+/** Fixed capacity: records one cache holds, all tracks, tombstones too,
+ * whatever their payload sizes. It sizes the index: 4 bytes per record, 32
+ * KiB per cache. 8192 records are 41 s of four audio tracks at 50 Objects/s
+ * each (38 s just after an eviction). A walk is linear in the records it
+ * passes, and a FETCH that finds nothing to send passes all of its track's;
+ * this bounds one walk, not all the walks of one tick. */
+#define MOQCACHE_MAX_RECS 8192
 
 /** Largest Object ID a Location can carry (a 62-bit varint, draft 1.4.1):
  * an unknown range ending at a whole group names this Object. */
@@ -76,14 +97,17 @@ typedef struct {
   /** Caller-provided storage; must outlive the cache. Not owned. */
   u8* arena;
   usz cap;  /**< arena bytes: the budget */
-  usz used; /**< bytes of records held, from arena[0] */
-  /** Resume point: the last lookup of hint_tag at hint_cur found
-   * hint_off; 0 (scan from the start) after any record moved. */
+  usz used; /**< bytes in use, from arena[0], waste included */
+  usz recs; /**< records held, at most MOQCACHE_MAX_RECS */
+  /** Bytes of used that dropped records left behind, reclaimed when the
+   * arena runs short. */
+  usz waste;
+  /** The index entry the last lookup ended at. The next one tries it and
+   * its neighbours before searching; any value is safe. */
   usz hint_off;
-  /** The tag that lookup was for. */
-  u64 hint_tag;
-  /** The Location that lookup was for. */
-  moqctl_loc hint_cur;
+  /** Offsets of the recs records in arena, in the order of {tag, group,
+   * object}; of two copies of one Object the first to arrive comes first. */
+  u32 idx[MOQCACHE_MAX_RECS];
   /** The caller's clock (ms), set before appends and lookups. */
   u64 now;
   /** Earliest expiry of a held record, ~0 when none expires. */
@@ -92,23 +116,11 @@ typedef struct {
   moqcache_gone gone[MOQCACHE_GONE_MAX];
   /** Ranges added so far: the next one goes to gone[gone_at % max]. */
   usz gone_at;
-  /** The group the last Object was stored in (memo_tag, memo_group) and
-   * the bytes it now holds, so the next Object of that group -- the usual
-   * arrival -- needs no walk of the arena to size it. memo_on is 0 after
-   * any other change to the records. */
-  u64 memo_tag;
-  /** The memo's group. */
-  u64 memo_group;
-  /** Bytes memo_tag's memo_group holds. */
-  usz memo_bytes;
-  /** 1 while the memo describes the arena. */
-  u8 memo_on;
 } moqcache;
 
 /** One FETCH response item at a cursor: an Object (unknown 0, payload a
- * view into the arena, valid until the next append/release) or an End of
- * Unknown Range whose last Location is loc. next is the Location after
- * the item. */
+ * view into the arena) or an End of Unknown Range whose last Location is
+ * loc. next is the Location after the item. */
 typedef struct {
   /** 1 for an End of Range (Unknown, or Gone when gone), 0 for a cached
    * Object. */
@@ -117,14 +129,31 @@ typedef struct {
   int gone;
   /** The Object's Location, or the unknown range's last Location. */
   moqctl_loc loc;
-  /** Object payload (view into the arena, valid until the next
-   * append/release); empty for an unknown range. */
+  /** Object payload, empty for an unknown range. A view into the arena:
+   * the next append, moqcache_kill or release may move or overwrite its
+   * bytes, and so may the next lookup once now has advanced (it removes
+   * what expired). */
   wired_span payload;
   /** Location right after this item: where the next lookup starts. */
   moqctl_loc next;
 } moqcache_item;
 
-/** An empty cache over arena[0..cap); cap 0 caches nothing. */
+/** Ranges one moqcache_pick holds. */
+#define MOQCACHE_PICK_MAX 4
+
+/** The Object IDs a filtered walk stops at: those in some [lo[i], hi[i]]
+ * with i < n (n 0: none). */
+typedef struct {
+  /** Ranges in use. */
+  usz n;
+  /** First Object ID of each range. */
+  u64 lo[MOQCACHE_PICK_MAX];
+  /** Last Object ID of each range. */
+  u64 hi[MOQCACHE_PICK_MAX];
+} moqcache_pick;
+
+/** An empty cache over arena[0..cap); cap 0 caches nothing. The index
+ * holds 32-bit offsets: of a larger arena the first 4 GiB are used. */
 void moqcache_init(moqcache* c, u8* arena, usz cap);
 
 /** Caches Object {group, object} of tag (rules above). */
@@ -148,6 +177,14 @@ void moqcache_release(moqcache* c, u64 tag);
  * or end. */
 moqctl_loc moqcache_skip(moqcache* c, u64 tag, moqctl_loc cur, moqctl_loc end);
 
+/** moqcache_skip, also past the cached Objects k does not pick. */
+moqctl_loc moqcache_skip_to(
+    moqcache*            c,
+    u64                  tag,
+    moqctl_loc           cur,
+    moqctl_loc           end,
+    const moqcache_pick* k);
+
 /** Keeps {lo}..{last} (inclusive) of tag as Gone until the clock reaches
  * exp (~0: never): an upstream End of Gone Range (draft-23 7.1, 10.3).
  * A cache with no arena keeps none. */
@@ -155,10 +192,17 @@ void moqcache_gone_add(
     moqcache* c, u64 tag, moqctl_loc lo, moqctl_loc last, u64 exp);
 
 /** The item at cur (a moqcache_skip result below end). An unknown range
- * runs to the next cached group (or the end of a tombstoned group),
- * capped at end; a live Gone range at cur makes it Gone to that range's
- * end, one ahead stops it there (a cached Object stays an Object). */
+ * runs to the next cached Object of cur's group, the next cached group or
+ * the end of a tombstoned group, capped at end; a live Gone range at cur makes
+ * it Gone to that range's end, one ahead stops it there (a cached Object stays
+ * an Object). */
 void moqcache_item_at(
     moqcache* c, u64 tag, moqctl_loc cur, moqctl_loc end, moqcache_item* it);
+
+/** The lowest Group low such that every Group of tag from low up to group
+ * reads the same: all Unknown (never cached, or dropped) or all Gone. group
+ * itself when that Group is cached or a Gone range begins or ends inside it.
+ * It passes the dropped Groups of the stretch only. */
+u64 moqcache_run_low(const moqcache* c, u64 tag, u64 group);
 
 #endif
