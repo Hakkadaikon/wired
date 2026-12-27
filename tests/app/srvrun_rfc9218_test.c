@@ -67,7 +67,7 @@ static srvrun_conn* p9218_fixture(sr_net* n) {
   g_sl_cfg.handler    = sr_stream_body_handler;
   sr_stream_total_len = 64 * SRVRUN_CHUNK;
   sr_stream_round_cap = 8 * SRVRUN_CHUNK;
-  c->cc.cwnd          = SR_WIN(6);
+  c->pth[0].cc.cwnd   = SR_WIN(6);
   return c;
 }
 

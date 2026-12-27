@@ -39,6 +39,7 @@ static void srvrun_tick_slot(const srvrun_step_ctx* ctx, int slot) {
     return;
   }
   ctx->st->conns[slot].l.now_ms = ctx->now_ms; /* sends below record it */
+  srvrun_mp_tx_default(&ctx->st->conns[slot], 0);
   srvrun_tick_tasks(ctx, slot);
 }
 

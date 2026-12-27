@@ -28,6 +28,15 @@ int srvrun_has_requeued(const wired_sendsess* sess) {
   return (sess->requeue_n | sess->lost_n) != 0;
 }
 
+/* 1 while STREAM bytes are in flight on any path. */
+static int srvrun_acct_any(const srvrun_conn* c) {
+  usz n = 0;
+  for (int i = 0; i < WIRED_PATH_SLOTS; i++) {
+    n |= c->pth[i].acct_inflight;
+  }
+  return n != 0;
+}
+
 /* RFC 9000 4.1: "SHOULD send a STREAM_DATA_BLOCKED or DATA_BLOCKED frame
  * ... periodically" while blocked with no ack-eliciting packets in flight:
  * due for a ceiling not yet signaled, and again once a PTO passed since the
@@ -38,8 +47,8 @@ static int srvrun_blocked_due(
   if (m->sent_at != ceiling) {
     return 1;
   }
-  return c->acct_inflight == 0 &&
-         now - m->sent_ms >= srvrun_pto_deadline_ms(c, 0);
+  return !srvrun_acct_any(c) &&
+         now - m->sent_ms >= srvrun_pto_deadline_ms(c, c->l.txp, 0);
 }
 
 /* RFC 9000 4.1/19.12: tell the peer THIS connection ran out of send credit,
@@ -159,7 +168,7 @@ int srvrun_pump_one(
   usz con0 = srvrun_sess_consumed(&r->sess);
   int sent = srvrun_pump_one_slice(ctx, c, r);
   usz inf1 = wired_sendsess_inflight_bytes(&r->sess);
-  c->acct_inflight += inf1 - inf0;
+  c->pth[c->l.txp].acct_inflight += inf1 - inf0;
   c->acct_consumed += srvrun_sess_consumed(&r->sess) - con0;
   if (sent) {
     srvrun_pace_charge(c, inf1 - inf0);

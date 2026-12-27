@@ -127,7 +127,7 @@ static srvrun_conn* srr_fixture(salpn_choice alpn) {
   c->l.we_advertised_max_datagram                    = 100;
   c->s.sdrv.peer_initial_max_stream_data_uni         = 1u << 24;
   c->s.sdrv.peer_initial_max_stream_data_bidi_remote = 1u << 24;
-  c->cc.cwnd                                         = 1u << 20;
+  c->pth[0].cc.cwnd                                  = 1u << 20;
   return c;
 }
 
@@ -629,8 +629,8 @@ static void test_srvrun_raw_coalesced_finished_setup(void) {
   c->s.sdrv.peer_max_datagram_frame_size = 1500;
   sr_rebind_server(&c->s);
   c->up = 1;
-  cc_init(&c->cc);
-  rtt_init(&c->rtt);
+  cc_init(&c->pth[0].cc);
+  rtt_init(&c->pth[0].rtt);
   c->conn_credit = c->s.sdrv.peer_initial_max_data;
   CHECK(wired_server_is_confirmed(&c->s) == 0);
   srvrun_on_step(&g_sl_ctx, c, wired_mspan_of(dg, n));

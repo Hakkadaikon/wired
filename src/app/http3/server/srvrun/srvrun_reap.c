@@ -38,7 +38,7 @@ static void srvrun_ackstep_unrecorded(
   for (usz i = 0; i < sess->log_hi; i++) {
     const wired_sent_slice* e = &sess->log[i];
     if (srvrun_unrecorded(c, e, lo, hi)) {
-      srvrun_ackstep_note(c, e->sent_ms, e->sl.len);
+      srvrun_ackstep_note(&c->pth[SRVLOOP_ACK_SLOT], e->sent_ms, e->sl.len);
     }
   }
 }
@@ -53,7 +53,8 @@ static void srvrun_sess_ack_note(
     return;
   }
   bytes = wired_sendsess_peek_ack(sess, lo, hi, &newest);
-  srvrun_pmtu_note_ack(c, bytes, srvrun_range_hits(sess, lo, hi), hi);
+  srvrun_pmtu_note_ack(
+      &c->pth[SRVLOOP_ACK_SLOT], bytes, srvrun_range_hits(sess, lo, hi), hi);
   srvrun_ackstep_unrecorded(c, sess, lo, hi);
 }
 
@@ -68,7 +69,8 @@ static void srvrun_cc_range(
   if (!srvrun_range_hits(sess, lo, hi)) {
     return;
   }
-  srvrun_sess_ack_note(c, sess, u64_max(lo, c->mig.cc_from_pn), hi);
+  srvrun_sess_ack_note(
+      c, sess, u64_max(lo, c->pth[SRVLOOP_ACK_SLOT].mig.cc_from_pn), hi);
   wired_sendsess_ack(sess, lo, hi);
 }
 
@@ -89,11 +91,13 @@ static void srvrun_loss_span_add(
 usz srvrun_reap_losses(
     const srvrun_cfg*  cfg,
     const srvrun_conn* c,
+    int                slot,
     wired_sendsess*    sess,
     u64                stream_id,
     u64                now_ms,
     srvrun_loss_span*  span) {
   wired_sendsess_lost_slice lost[WIRED_SENDSESS_LOG];
+  const srvrun_pth*         p = &c->pth[slot];
   usz                       n;
   /* nothing in flight, nothing to lose: this runs for every in-use session
    * on every received packet, most of them idle */
@@ -101,12 +105,12 @@ usz srvrun_reap_losses(
     return 0;
   }
   n = wired_sendsess_detect_lost(
-      sess, c->largest_acked, now_ms, srvrun_loss_delay_us(c), lost,
+      sess, p->largest_acked, now_ms, srvrun_loss_delay_us(p), lost,
       WIRED_SENDSESS_LOG);
   srvrun_qlog_lost(cfg, c, now_ms, stream_id, lost, n);
   for (usz i = 0; i < n; i++) {
     srvrun_loss_span_add(span, &lost[i]);
-    span->big += (usz)srvrun_pmtu_big_lost(c, &lost[i]);
+    span->big += (usz)srvrun_pmtu_big_lost(p, &lost[i]);
   }
   return n;
 }
@@ -149,12 +153,17 @@ static int srvrun_sess_losable(const srvrun_wtsend* w) {
  * in flight has nothing to lose (srvrun_reap_losses), so it is not called.
  */
 usz srvrun_reap_losses_wt(
-    const srvrun_cfg* cfg, srvrun_conn* c, u64 now_ms, srvrun_loss_span* span) {
+    const srvrun_cfg* cfg,
+    srvrun_conn*      c,
+    int               slot,
+    u64               now_ms,
+    srvrun_loss_span* span) {
   usz lost = 0;
   for (u64 b = srvrun_wtsend_maybe(c); b; b &= b - 1) {
     srvrun_wtsend* w = &c->wtsend[bits_ctz64(b)];
     if (srvrun_sess_losable(w)) {
-      lost += srvrun_reap_losses(cfg, c, &w->sess, w->stream_id, now_ms, span);
+      lost += srvrun_reap_losses(
+          cfg, c, slot, &w->sess, w->stream_id, now_ms, span);
     }
   }
   return lost;

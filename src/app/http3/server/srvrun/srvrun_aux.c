@@ -1,7 +1,7 @@
 #include "app/http3/server/srvrun/srvrun_impl.h"
 
 /* The aux listener (wired_srvrun_opt.aux_port): a second UDP socket whose
- * connections reply through it (srvrun_conn.tx_fd, as for the
+ * connections reply through it (srvrun_pth.tx_fd, as for the
  * preferred-address socket) and are marked srvrun_conn.aux. */
 
 /* Both listeners keep at least one slot, and the run is not AF_XDP (its

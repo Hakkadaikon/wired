@@ -28,21 +28,24 @@ static void srvrun_take_retire(
  * peer retires one, it is replaced by a fresh ID with the next sequence
  * number -- routed from now on in its place, the retired one no longer --
  * and announced in a NEW_CONNECTION_ID kept until ACKed (13.3), so the
- * peer always has an ID to migrate to. */
+ * peer always has an ID to migrate to. NEW_CONNECTION_ID and
+ * RETIRE_CONNECTION_ID are about path 0 (RFC 10069 3.2.1), so all of this is
+ * on slot 0. */
 
 /* RFC 9000 19.16: seq was never issued (MUST be a PROTOCOL_VIOLATION). */
 static int srvrun_retire_unissued(const srvrun_conn* c, u64 seq) {
-  return seq >= u64_max(c->mig.next, 1);
+  return seq >= u64_max(c->pth[0].mig.next, 1);
 }
 
 /* The live issued ID numbered seq into o; 0 if it was already retired. */
 static int srvrun_own_of(srvrun_conn* c, u64 seq, srvrun_own_id* o) {
-  if (seq == c->mig.scid) {
-    *o = (srvrun_own_id){c->scid, c->s.sdrv.iscid_len, &c->mig.scid, 1};
+  if (seq == c->pth[0].mig.scid) {
+    *o = (srvrun_own_id){c->scid, c->s.sdrv.iscid_len, &c->pth[0].mig.scid, 1};
     return 1;
   }
-  *o = (srvrun_own_id){c->l.spare_cid, c->l.spare_cid_len, &c->mig.spare, 0};
-  return seq == c->mig.spare && o->len;
+  *o = (srvrun_own_id){
+      c->l.spare_cid, c->l.spare_cid_len, &c->pth[0].mig.spare, 0};
+  return seq == c->pth[0].mig.spare && o->len;
 }
 
 /* Route o's (new) bytes to c's slot in place of the retired ones. */
@@ -76,7 +79,7 @@ static void srvrun_own_reissue(
   if (!srvrun_issue_cid(ctx->cfg, ctx->st->table, o->cid, o->len)) {
     return; /* RNG failure: the peer keeps the IDs it has */
   }
-  *o->seq = c->mig.next++;
+  *o->seq = c->pth[0].mig.next++;
   srvrun_own_route(ctx, c, o);
   srvrun_own_announce(ctx->cfg, c, o);
 }
@@ -103,8 +106,8 @@ void srvrun_path_take_retires(const srvrun_step_ctx* ctx, srvrun_conn* c) {
 /* What the step needs to apply connection ID frames as it reads them: the
  * pool of the peer's IDs and the numbers of the server's own live ones. */
 void srvrun_note_cids(srvrun_conn* c) {
-  c->l.pcid       = &c->pcid;
-  c->l.own_seq[0] = c->mig.scid;
-  c->l.own_seq[1] = c->mig.spare;
+  c->l.pcid       = &c->pth[0].pcid;
+  c->l.own_seq[0] = c->pth[0].mig.scid;
+  c->l.own_seq[1] = c->pth[0].mig.spare;
   c->l.own_n      = c->l.spare_cid_len ? 2 : 1;
 }

@@ -47,9 +47,10 @@ i64 srvrun_rx_fd(const srvrun_cfg* cfg) {
   return cfg->env->rx_fd ? cfg->env->rx_fd : cfg->fd;
 }
 
-/* The socket c's replies leave through (see srvrun_conn.tx_fd). */
+/* The socket c's replies leave through (see srvrun_pth.tx_fd). */
 i64 srvrun_conn_fd(const srvrun_cfg* cfg, const srvrun_conn* c) {
-  return c->tx_fd ? c->tx_fd : cfg->fd;
+  i64 fd = c->pth[c->l.txp].tx_fd;
+  return fd ? fd : cfg->fd;
 }
 
 /* The fd a staged GSO batch flushes through (see wired_srvrun_env.gso_fd). */
@@ -78,7 +79,7 @@ void srvrun_tx(
  * it), so c stops marking -- on the UDP socket path, whose ECT(0) is
  * socket-wide (AF_XDP never marks). */
 int srvrun_ecn_unmarked(const srvrun_cfg* cfg, const srvrun_conn* c) {
-  return !cfg->xdp && c->ecn.fail_count != 0;
+  return !cfg->xdp && c->pth[c->l.txp].ecn.fail_count != 0;
 }
 
 /* srvrun_tx, except an unmarked (srvrun_ecn_unmarked) datagram carries a
@@ -100,7 +101,8 @@ void srvrun_tx_ecn(
 static void srvrun_tx_conn(
     const srvrun_cfg* cfg, const srvrun_conn* c, wired_span pkt) {
   srvrun_tx_ecn(
-      cfg, srvrun_conn_fd(cfg, c), &c->peer, pkt, srvrun_ecn_unmarked(cfg, c));
+      cfg, srvrun_conn_fd(cfg, c), &c->pth[c->l.txp].peer, pkt,
+      srvrun_ecn_unmarked(cfg, c));
 }
 
 void srvrun_send_now(
@@ -120,7 +122,7 @@ void srvrun_send_now(
  * carry 1200-byte datagrams (RFC 9000 14: nothing but PMTU probes and
  * CONNECTION_CLOSE, both of which go through srvrun_send_now directly). */
 static int srvrun_may_send(const srvrun_conn* c) {
-  return !c->closing && !pmtu_halted(&c->pmtu);
+  return !c->closing && !pmtu_halted(&c->pth[c->l.txp].pmtu);
 }
 
 /* srvrun_send_now, unless srvrun_may_send forbids it. */

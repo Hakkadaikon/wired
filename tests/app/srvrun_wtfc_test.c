@@ -443,8 +443,8 @@ static void test_srvrun_wtfc_raise_retransmitted_after_loss(void) {
     return; /* sandbox: skip */
   }
   poll_set_nonblock(sfd);
-  c       = fc_fixture(&f, &ob);
-  c->peer = srv;
+  c              = fc_fixture(&f, &ob);
+  c->pth[0].peer = srv;
   {
     srvrun_cfg cfg = {
         cfd, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, &g_srvrun_env, 0, 0, 0,
@@ -458,8 +458,8 @@ static void test_srvrun_wtfc_raise_retransmitted_after_loss(void) {
     srvrun_pump_sess(&ctx, 0);
     CHECK(sr_recv_stream(&f, sfd, 4, &sf)); /* sent once -- and lost */
     srvrun_pto_requeue_all(c);
-    c->srtt_ms      = 0;
-    c->next_send_ms = 0;
+    c->pth[0].srtt_ms      = 0;
+    c->pth[0].next_send_ms = 0;
     srvrun_pump_sess(&ctx, 0);
   }
   CHECK(sr_recv_stream(&f, sfd, 4, &sf)); /* retransmitted */

@@ -10,7 +10,7 @@ static void rfc9221_serve(
     struct lp_fix* f, srvrun_conn* c, u64 pn, wired_span pl, u64 now) {
   conntable    table[WIRED_CONNTABLE_CAP];
   srvrun_state st   = {table, c};
-  sockaddr     peer = c->peer;
+  sockaddr     peer = c->pth[0].peer;
   sr_arrival   a    = {&peer, -1, 0, 0, now};
   conntable_init(table, WIRED_CONNTABLE_CAP);
   c->l.now_ms = now;
@@ -90,7 +90,7 @@ static void test_srvrun_rfc9221_lost_dg_not_resent(void) {
   for (u64 pn = d0; pn < d0 + 3; pn++) {
     CHECK(sentmeta_find(&c.l.path[0].sent, pn) == SENTMETA_CAP);
   }
-  CHECK(srvrun_bytes_in_flight(&c) == 0);
+  CHECK(srvrun_bytes_in_flight(&c, 0) == 0);
   tx = c.l.path[0].tx_pn;
   srvrun_test_reset_send_count();
   srvrec_pump(&c, 1);

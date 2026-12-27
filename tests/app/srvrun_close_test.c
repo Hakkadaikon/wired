@@ -326,7 +326,7 @@ static void test_srvrun_close_reaped_after_three_pto(void) {
   u64          until;
   srvrun_close_on_bad_qsid(&g_sl_cfg, c);
   until = c->closing_until_ms;
-  CHECK(until == c->l.now_ms + 3 * srvrun_pto_deadline_ms(c, 0));
+  CHECK(until == c->l.now_ms + 3 * srvrun_pto_deadline_ms(c, 0, 0));
   CHECK(until < WIRED_SRVRUN_IDLE_MS);
   g_sl_ctx.now_ms = until - 1;
   srvrun_tick_slot(&g_sl_ctx, 0);

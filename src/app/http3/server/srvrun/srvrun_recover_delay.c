@@ -10,12 +10,12 @@
  * was never initialized (rtt_init seeds kInitialRtt, so only a bare
  * zeroed connection has smoothed_rtt 0 without a sample) skips the time
  * threshold instead: 0. */
-u64 srvrun_loss_delay_us(const srvrun_conn* c) {
-  if (!c->rtt.have_sample && !c->rtt.smoothed_rtt) {
+u64 srvrun_loss_delay_us(const srvrun_pth* p) {
+  if (!p->rtt.have_sample && !p->rtt.smoothed_rtt) {
     return 0;
   }
   return lossdrive_loss_delay(
-      c->rtt.smoothed_rtt, c->latest_rtt_ms * 1000, RTT_GRANULARITY);
+      p->rtt.smoothed_rtt, p->latest_rtt_ms * 1000, RTT_GRANULARITY);
 }
 
 /* RFC 9000 18.2: the peer's max_ack_delay (default 25ms), in us. */
@@ -25,11 +25,11 @@ u64 srvrun_peer_max_ack_delay_us(const srvrun_conn* c) {
 }
 
 /* RFC 9002 2 / 7: bytes in flight -- the send sessions' STREAM slices, the
- * rest of every in-flight 1-RTT packet the record counts, and the boot
- * flight until its keys are discarded. */
-usz srvrun_bytes_in_flight(const srvrun_conn* c) {
-  return c->acct_inflight + c->l.path[c->l.txp].sent.total_in_flight +
-         srvrun_boot_inflight(c);
+ * rest of every in-flight 1-RTT packet the record counts, and, on slot 0
+ * where the handshake runs, the boot flight until its keys are discarded. */
+usz srvrun_bytes_in_flight(const srvrun_conn* c, int slot) {
+  return c->pth[slot].acct_inflight + c->l.path[slot].sent.total_in_flight +
+         (slot ? 0 : srvrun_boot_inflight(c));
 }
 
 /* The earliest deadline found so far, among those after the last tick. */
@@ -54,30 +54,37 @@ static void srvrun_wake_note(srvrun_wake* w, u64 at_ms) {
 /* Data held by cwnd or credit needs no wake: the ACK or credit frame that
  * lets it go is one. The slots are walked only if the pacer's time would
  * win. */
-static void srvrun_wake_stream(srvrun_wake* w, const srvrun_conn* c) {
-  u64 at = srvrun_pace_stream_at_ms(c);
+static void srvrun_wake_stream(srvrun_wake* w, const srvrun_conn* c, int slot) {
+  u64 at = srvrun_pace_stream_at_ms(c, slot);
   if (srvrun_wake_sooner(w, at) && srvrun_stream_ready(c)) {
     w->at_ms = at;
   }
 }
 
 /* The time is compared first: srvrun_pto_armed walks the sent record. */
-static void srvrun_wake_pto(srvrun_wake* w, const srvrun_conn* c) {
-  u64 at = srvrun_pto_at_ms(c);
-  if (srvrun_wake_sooner(w, at) && srvrun_pto_armed(c)) {
+static void srvrun_wake_pto(srvrun_wake* w, const srvrun_conn* c, int slot) {
+  u64 at = srvrun_pto_at_ms(c, slot);
+  if (srvrun_wake_sooner(w, at) && srvrun_pto_armed(c, slot)) {
     w->at_ms = at;
   }
+}
+
+static void srvrun_wake_path(srvrun_wake* w, const srvrun_conn* c, int slot) {
+  srvrun_wake_note(w, srvrun_loss_at_ms(c, slot));
+  srvrun_wake_pto(w, c, slot);
+  srvrun_wake_note(w, srvrun_ack_at_ms(c, slot));
+  srvrun_wake_stream(w, c, slot);
 }
 
 static void srvrun_wake_up_conn(srvrun_wake* w, const srvrun_conn* c) {
   if (!c->up) {
     return;
   }
-  srvrun_wake_note(w, srvrun_loss_at_ms(c));
-  srvrun_wake_pto(w, c);
-  srvrun_wake_note(w, srvrun_ack_at_ms(c));
   srvrun_wake_note(w, c->l.ackst.reconfirm_at_ms);
-  srvrun_wake_stream(w, c);
+  for (int i = srvrun_pth_next(c, 0); i < c->mp.n;
+       i     = srvrun_pth_next(c, i + 1)) {
+    srvrun_wake_path(w, c, i);
+  }
 }
 
 /* A closing connection sends nothing on a tick (srvrun_closing_tick). The

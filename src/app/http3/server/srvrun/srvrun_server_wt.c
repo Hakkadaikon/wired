@@ -142,7 +142,7 @@ u64 wired_server_wt_stream_unsent(wired_wt_session* s, u64 stream_id) {
 
 u64 wired_server_wt_min_rtt_ms(wired_wt_session* s) {
   const srvrun_conn* c = srvrun_session_conn(s);
-  return c ? c->rtt.min_rtt / 1000 : 0;
+  return c ? c->pth[srvrun_mp_open_slot(c)].rtt.min_rtt / 1000 : 0;
 }
 
 static u64 srvrun_wt_bytes_sent_quic(wired_wt_session* s) {

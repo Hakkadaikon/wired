@@ -24,8 +24,9 @@ static u64 srvrun_rec_largest(const srvloop_path* p);
 static int srvrun_rec_eligible(const sentmeta_pkt* p, u64 largest_acked);
 static int srvrun_rec_lost(
     const sentmeta_pkt* p, u64 largest_acked, u64 now_us, u64 delay_us);
-static void srvrun_rec_arm(srvrun_conn* c, u64 at_us);
-static void srvrun_rec_check(srvrun_conn* c, usz i, u64 now_us, u64 delay_us);
+static void srvrun_rec_arm(srvrun_pth* p, u64 at_us);
+static void srvrun_rec_check(
+    sentmeta* m, srvrun_pth* h, usz i, u64 now_us, u64 delay_us);
 
 /* RFC 9000 19.3: the sample frame's ACK Delay field scaled by the peer's
  * ack_delay_exponent (default 3), in us. */
@@ -64,7 +65,8 @@ static void srvrun_rec_ack_range(
  * RFC 9000 9.4: never from a packet sent before the estimator was reset
  * for a new path (below mig.cc_from_pn). */
 static int srvrun_rec_samples(const srvrun_conn* c, const srvrun_rec_acked* a) {
-  return a->largest_hit && a->eliciting && a->largest >= c->mig.cc_from_pn;
+  return a->largest_hit && a->eliciting &&
+         a->largest >= c->pth[SRVLOOP_ACK_SLOT].mig.cc_from_pn;
 }
 
 /* The largest Largest Acknowledged among the step's ACK frames -- the
@@ -117,20 +119,20 @@ static int srvrun_rec_lost(
 }
 
 /* A.10: loss_time = min over the not-yet-lost of time_sent + loss_delay. */
-static void srvrun_rec_arm(srvrun_conn* c, u64 at_us) {
-  if (!c->loss_time_us || at_us < c->loss_time_us) {
-    c->loss_time_us = at_us;
+static void srvrun_rec_arm(srvrun_pth* p, u64 at_us) {
+  if (!p->loss_time_us || at_us < p->loss_time_us) {
+    p->loss_time_us = at_us;
   }
 }
 
-static void srvrun_rec_check(srvrun_conn* c, usz i, u64 now_us, u64 delay_us) {
-  sentmeta*           m = &c->l.path[SRVLOOP_ACK_SLOT].sent;
+static void srvrun_rec_check(
+    sentmeta* m, srvrun_pth* h, usz i, u64 now_us, u64 delay_us) {
   const sentmeta_pkt* p = &m->pkts[i];
-  if (srvrun_rec_lost(p, c->largest_acked, now_us, delay_us)) {
+  if (srvrun_rec_lost(p, h->largest_acked, now_us, delay_us)) {
     sentmeta_reclaim(m, i);
     return;
   }
-  srvrun_rec_arm(c, p->time_sent * 1000 + delay_us);
+  srvrun_rec_arm(h, p->time_sent * 1000 + delay_us);
 }
 
 /* RFC 9002 A.10 DetectAndRemoveLostPackets over the sent-packet record:
@@ -138,21 +140,21 @@ static void srvrun_rec_check(srvrun_conn* c, usz i, u64 now_us, u64 delay_us) {
  * candidate could be declared lost arms the loss timer (6.1.2: "a timer
  * SHOULD be set for the remaining time"); 0 disarms it. The send sessions'
  * own pass (srvrun_reap_losses_all) requeues the STREAM data. */
-static void srvrun_rec_detect_scan(srvrun_conn* c, u64 now_ms) {
-  u64             delay_us = srvrun_loss_delay_us(c);
-  const sentmeta* m        = &c->l.path[SRVLOOP_ACK_SLOT].sent;
+static void srvrun_rec_detect_scan(sentmeta* m, srvrun_pth* h, u64 now_ms) {
+  u64 delay_us = srvrun_loss_delay_us(h);
   for (usz i = sentmeta_next(m, 0); i < SENTMETA_CAP;
        i     = sentmeta_next(m, i + 1)) {
-    if (srvrun_rec_eligible(&m->pkts[i], c->largest_acked)) {
-      srvrun_rec_check(c, i, now_ms * 1000, delay_us);
+    if (srvrun_rec_eligible(&m->pkts[i], h->largest_acked)) {
+      srvrun_rec_check(m, h, i, now_ms * 1000, delay_us);
     }
   }
 }
 
-void srvrun_rec_detect(srvrun_conn* c, u64 now_ms) {
-  c->loss_time_us = 0;
+void srvrun_rec_detect(srvrun_conn* c, int slot, u64 now_ms) {
+  sentmeta* m               = &c->l.path[slot].sent;
+  c->pth[slot].loss_time_us = 0;
   /* an empty record has no candidate and arms nothing */
-  if (c->l.path[SRVLOOP_ACK_SLOT].sent.count) {
-    srvrun_rec_detect_scan(c, now_ms);
+  if (m->count) {
+    srvrun_rec_detect_scan(m, &c->pth[slot], now_ms);
   }
 }

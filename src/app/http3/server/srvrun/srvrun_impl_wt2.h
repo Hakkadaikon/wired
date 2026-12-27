@@ -242,7 +242,7 @@ u64  srvrun_wtsend_final_size(srvrun_conn* c, u64 stream_id);
 int  srvrun_wt_send_ended(srvrun_conn* c, u64 stream_id);
 void srvrun_wtsend_release(srvrun_conn* c, u64 stream_id);
 void srvrun_rst_keep(srvrun_conn* c, const u8* pl, usz pln);
-u64  srvrun_pto_deadline_ms(const srvrun_conn* c, int pto_count);
+u64  srvrun_pto_deadline_ms(const srvrun_conn* c, int slot, int pto_count);
 u64  srvrun_idle_ms(const srvrun_conn* c);
 int  srvrun_initial_live(const srvrun_conn* c);
 void srvrun_close_all_wt(const srvrun_cfg* cfg, srvrun_conn* c);
@@ -275,7 +275,7 @@ void srvrun_pace_next(const srvrun_step_ctx* ctx, srvrun_conn* c);
 void srvrun_pace_refill(const srvrun_step_ctx* ctx, srvrun_conn* c);
 void srvrun_pace_charge(srvrun_conn* c, usz bytes);
 void srvrun_ku_discard_stale(srvrun_conn* c, u64 now_ms);
-int  srvrun_pace_within_poll_tick(const srvrun_conn* c);
+int  srvrun_pace_within_poll_tick(const srvrun_pth* p);
 usz  srvrun_resp_stop(
     const srvrun_step_ctx* ctx, srvrun_conn* c, srvrun_resp* r, u64 code);
 void srvrun_note_ghost(const srvrun_step_ctx* ctx, srvrun_conn* c);

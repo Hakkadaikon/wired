@@ -39,14 +39,14 @@ static void test_srvrun_rfc9002_min_rtt_tracks_smallest(void) {
   srvrec_bare(&c, &f, &ob);
   pn = srvrec_ctrl(&c, 0);
   srvrec_ack(&c, pn, pn, 50);
-  CHECK(c.rtt.min_rtt == 50000);
+  CHECK(c.pth[0].rtt.min_rtt == 50000);
   pn = srvrec_ctrl(&c, 100);
   srvrec_ack(&c, pn, pn, 130);
-  CHECK(c.rtt.min_rtt == 30000);
+  CHECK(c.pth[0].rtt.min_rtt == 30000);
   pn = srvrec_ctrl(&c, 200);
   srvrec_ack(&c, pn, pn, 280);
-  CHECK(c.latest_rtt_ms == 80);
-  CHECK(c.rtt.min_rtt == 30000);
+  CHECK(c.pth[0].latest_rtt_ms == 80);
+  CHECK(c.pth[0].rtt.min_rtt == 30000);
 }
 
 /* RFC 9002 5.3 / 6.2.2 (9002-012, 9002-035): a connection the server just
@@ -61,10 +61,10 @@ static void test_srvrun_rfc9002_initial_rtt_sets_first_pto(void) {
   u8             obuf[1024];
   wired_obuf     ob = {obuf, sizeof obuf, 0};
   srvrec_boot(&bf, 3 * 1220, 0, 0);
-  CHECK(bf.c->rtt.have_sample == 0);
-  CHECK(bf.c->rtt.smoothed_rtt == 333000);
-  CHECK(bf.c->rtt.rttvar == 166500);
-  CHECK(srvrun_pto_deadline_ms(bf.c, 0) == 1024);
+  CHECK(bf.c->pth[0].rtt.have_sample == 0);
+  CHECK(bf.c->pth[0].rtt.smoothed_rtt == 333000);
+  CHECK(bf.c->pth[0].rtt.rttvar == 166500);
+  CHECK(srvrun_pto_deadline_ms(bf.c, 0, 0) == 1024);
   srvrec_bare(&c, &f, &ob); /* rtt_init: the same seed, no sample */
   (void)srvrec_ctrl(&c, 0);
   srvrec_pto_tick(&c, 1023);
@@ -93,7 +93,7 @@ static void test_srvrun_rfc9002_preconfirm_ack_delay_uncapped(void) {
     const u64 r[1][2] = {{pn, pn}};
     srvrec_ack_n(&c, r, 1, 5000, 200);
   }
-  CHECK(c.rtt.smoothed_rtt == 51250);
+  CHECK(c.pth[0].rtt.smoothed_rtt == 51250);
 }
 
 /* RFC 9002 6.2.4 (9002-041): every 1-RTT PTO probe the server sends is
@@ -110,10 +110,10 @@ static void test_srvrun_rfc9002_pto_probes_ack_eliciting(void) {
   srvrec_conn(&c, &f, body, sizeof body, &ob);
   sr_net_open(&n, &c);
   c.resp[0].stream_credit = sizeof body;
-  c.cc.cwnd               = srvrun_pkt_max(&c); /* room for one packet */
+  c.pth[0].cc.cwnd        = srvrun_pkt_max(&c); /* room for one packet */
   rfcpin_pump(&c, n.sfd, 0);
   CHECK(rfcpin_drain_eliciting(&f, n.afd) == 1);
-  rfcpin_pto_tick(&c, n.sfd, srvrun_pto_deadline_ms(&c, 0));
+  rfcpin_pto_tick(&c, n.sfd, srvrun_pto_deadline_ms(&c, 0, 0));
   CHECK(c.resp[0].sess.q.cur == 3 * SRVRUN_CHUNK); /* new data */
   CHECK(rfcpin_drain_eliciting(&f, n.afd) == 2);
   sr_net_close(&n);
@@ -121,15 +121,15 @@ static void test_srvrun_rfc9002_pto_probes_ack_eliciting(void) {
   sr_net_open(&n, &c);
   rfcpin_pump(&c, n.sfd, 0);
   CHECK(rfcpin_drain_eliciting(&f, n.afd) == 2);
-  c.cc.cwnd = 1;
-  rfcpin_pto_tick(&c, n.sfd, srvrun_pto_deadline_ms(&c, 0));
+  c.pth[0].cc.cwnd = 1;
+  rfcpin_pto_tick(&c, n.sfd, srvrun_pto_deadline_ms(&c, 0, 0));
   CHECK(wired_sendsess_inflight(&c.resp[0].sess) == 4); /* copies */
   CHECK(rfcpin_drain_eliciting(&f, n.afd) == 2);
   sr_net_close(&n);
   srvrec_bare(&c, &f, &ob);
   sr_net_open(&n, &c);
   (void)srvrec_ctrl(&c, 0); /* sealed, not sent */
-  rfcpin_pto_tick(&c, n.sfd, srvrun_pto_deadline_ms(&c, 0));
+  rfcpin_pto_tick(&c, n.sfd, srvrun_pto_deadline_ms(&c, 0, 0));
   CHECK(c.l.path[0].pto_count == 1);
   CHECK(rfcpin_kinds(&f, n.afd) & (1u << FK_PING));
   CHECK(rfcpin_recv(n.afd, obuf) == 0); /* one packet */
@@ -229,11 +229,11 @@ static void test_srvrun_rfc9002_ack_only_not_in_flight(void) {
     pnspaces_on_recv(&c.l.path[0].ack_recv, PNS_APP, 40);
     ackpolicy_on_eliciting(&c.l.path[0].app_ack_policy, 0);
     tx         = c.l.path[0].tx_pn;
-    bif        = srvrun_bytes_in_flight(&c);
+    bif        = srvrun_bytes_in_flight(&c, 0);
     c.l.now_ms = ctx.now_ms = WIRED_SRVLOOP_MAX_ACK_DELAY_MS;
     srvrun_ack_tick_slot(&ctx, 0);
     CHECK(c.l.path[0].tx_pn == tx + 1); /* the ACK went out */
-    CHECK(srvrun_bytes_in_flight(&c) == bif);
+    CHECK(srvrun_bytes_in_flight(&c, 0) == bif);
     CHECK((bif != 0) == with_ctrl);
   }
 }
@@ -274,10 +274,10 @@ static void test_srvrun_rfc9002_ack_run_elicits(void) {
     el |= rfcpin_ack_tick(&c, &ctx, pn++);
   }
   CHECK(el == 0);
-  CHECK(srvrun_bytes_in_flight(&c) != 0);
+  CHECK(srvrun_bytes_in_flight(&c, 0) != 0);
   CHECK(rfcpin_ack_tick(&c, &ctx, pn++) == 1);
   srvrec_ack(&c, first, c.l.path[0].tx_pn - 1, ctx.now_ms);
-  CHECK(srvrun_bytes_in_flight(&c) == 0);
+  CHECK(srvrun_bytes_in_flight(&c, 0) == 0);
   for (int i = 0; i < WIRED_SRVLOOP_ELICIT_EVERY - 1; i++) {
     el |= rfcpin_ack_tick(&c, &ctx, pn++);
   }
@@ -300,8 +300,8 @@ static usz rfcpin_wire_bytes(
   srvrec_conn(c, f, body, n, &ob);
   sr_net_open(&net, c);
   c->resp[0].stream_credit = n;
-  c->cc.algo               = CC_ALGO_NEWRENO;
-  c->cc.cwnd               = cwnd;
+  c->pth[0].cc.algo        = CC_ALGO_NEWRENO;
+  c->pth[0].cc.cwnd        = cwnd;
   rfcpin_pump(c, net.sfd, 0);
   *pkts = 0;
   while ((k = rfcpin_recv(net.afd, pkt)) != 0) {
@@ -342,11 +342,11 @@ static void test_srvrun_rfc9002_ca_one_datagram_per_window(void) {
   u64 w = rfcpin_wire_bytes(&c, &f, body, sizeof body, 1u << 20, &pkts);
   CHECK(pkts == 4);
   CHECK(w > sizeof body);
-  c.cc.cwnd        = w;
-  c.cc.ssthresh    = w;
-  c.cc.app_limited = 0;
+  c.pth[0].cc.cwnd        = w;
+  c.pth[0].cc.ssthresh    = w;
+  c.pth[0].cc.app_limited = 0;
   srvrec_ack(&c, 0, c.l.path[0].tx_pn - 1, 10);
-  CHECK(c.cc.cwnd == w + MAX_DATAGRAM);
+  CHECK(c.pth[0].cc.cwnd == w + MAX_DATAGRAM);
 }
 
 /* RFC 9002 7.4 (9002-059): once a packet of the space was acknowledged,
@@ -388,10 +388,10 @@ static void test_srvrun_rfc9002_largest_acked_never_regresses(void) {
     srvrec_log(&c, pn, 1);
   }
   srvrec_ack(&c, 105, 105, 1);
-  CHECK(c.largest_acked == 105);
+  CHECK(c.pth[0].largest_acked == 105);
   CHECK(c.resp[0].sess.requeue_n == 3); /* 100..102 */
   srvrec_ack(&c, 103, 104, 1);
-  CHECK(c.largest_acked == 105);
+  CHECK(c.pth[0].largest_acked == 105);
   CHECK(c.resp[0].sess.requeue_n == 3);
   CHECK(c.resp[1].sess.requeue_n == 0);
   CHECK(c.resp[1].sess.q.cur == 0);
@@ -412,20 +412,20 @@ static void test_srvrun_rfc9002_no_pto_without_eliciting(void) {
   srvrun_step_ctx ctx = {&cfg, 0, &st, WIRED_SRVLOOP_MAX_ACK_DELAY_MS, 0};
   u64             tx, pn;
   srvrec_bare(&c, &f, &ob);
-  CHECK(srvrun_pto_armed(&c) == 0);
+  CHECK(srvrun_pto_armed(&c, 0) == 0);
   pnspaces_on_recv(&c.l.path[0].ack_recv, PNS_APP, 40);
   ackpolicy_on_eliciting(&c.l.path[0].app_ack_policy, 0);
   c.l.now_ms = ctx.now_ms;
   srvrun_ack_tick_slot(&ctx, 0);
   CHECK(c.l.path[0].app_ack_policy.pending == 0); /* the ACK-only packet went */
-  CHECK(srvrun_pto_armed(&c) == 0);
+  CHECK(srvrun_pto_armed(&c, 0) == 0);
   tx = c.l.path[0].tx_pn;
   srvrec_pto_tick(&c, 1000000);
   CHECK(c.l.path[0].pto_count == 0 && c.l.path[0].tx_pn == tx);
   pn = srvrec_ctrl(&c, 1000000);
-  CHECK(srvrun_pto_armed(&c) == 1);
+  CHECK(srvrun_pto_armed(&c, 0) == 1);
   srvrec_ack(&c, pn, pn, 1000010);
-  CHECK(srvrun_pto_armed(&c) == 0);
+  CHECK(srvrun_pto_armed(&c, 0) == 0);
 }
 
 void test_srvrun_rfc9002(void) {

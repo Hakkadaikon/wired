@@ -104,13 +104,14 @@ static int srvrun_stage_extends(
  * closes it. */
 void srvrun_stage_put(
     const srvrun_cfg* cfg, const srvrun_conn* c, wired_span pkt) {
+  const srvrun_pth* p        = &c->pth[c->l.txp];
   wired_srvrun_env* e        = cfg->env;
   int               unmarked = srvrun_ecn_unmarked(cfg, c);
-  if (!srvrun_stage_extends(e, &c->peer, pkt.n, unmarked)) {
+  if (!srvrun_stage_extends(e, &p->peer, pkt.n, unmarked)) {
     srvrun_stage_flush(cfg);
     e->gso_seg_size = pkt.n;
-    e->gso_peer     = c->peer;
-    e->gso_fd       = c->tx_fd;
+    e->gso_peer     = p->peer;
+    e->gso_fd       = p->tx_fd;
     e->gso_unmarked = unmarked;
   }
   bytes_memcpy(e->gso_stage + e->gso_len, pkt.p, pkt.n);

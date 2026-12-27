@@ -29,6 +29,12 @@ static usz srvrun_dg_room(const srvrun_conn* c, usz cap) {
   return (usz)u64_min(cap, srvrun_mps(c) + SRVRUN_STREAM_HDR_MAX);
 }
 
+/* 1 when the window of path slot has room for a packet of n frame bytes. */
+static int srvrun_dg_window(const srvrun_conn* c, int slot, usz n) {
+  return srvrun_bytes_in_flight(c, slot) + n + PMTU_OVERHEAD <=
+         c->pth[slot].cc.cwnd;
+}
+
 /* Build the DATAGRAM frame into plb when the congestion window has room
  * for its packet -- frame, short header and AEAD tag (RFC 9221 5.4:
  * DATAGRAM frames are congestion controlled; a refused one stays in the
@@ -41,7 +47,7 @@ static int srvrun_dg_build(
     const dgdeliver_opts* o,
     wired_obuf*           plb) {
   return !c->stream_late && dgdeliver_frame(data, o, plb) &&
-         srvrun_bytes_in_flight(c) + plb->len + PMTU_OVERHEAD <= c->cc.cwnd;
+         srvrun_dg_window(c, c->l.txp, plb->len);
 }
 
 /* RFC 9221 5.4: 1 iff a DATAGRAM of len payload bytes cannot fit the
@@ -50,9 +56,8 @@ static int srvrun_dg_build(
  * check, so an entry admitted here is not refused there. A late stream has
  * the window to itself: a DATAGRAM fits into the room one ACK frees, a full
  * STREAM packet does not, so DATAGRAMs alone would take all of it. */
-int srvrun_dg_cwnd_blocked(const srvrun_conn* c, usz len) {
-  return c->stream_late ||
-         srvrun_bytes_in_flight(c) + len + 9 + PMTU_OVERHEAD > c->cc.cwnd;
+int srvrun_dg_cwnd_blocked(const srvrun_conn* c, int slot, usz len) {
+  return c->stream_late || !srvrun_dg_window(c, slot, len + 9);
 }
 
 /* Seal one QUIC DATAGRAM (RFC 9221 5) carrying data into a 1-RTT packet and
@@ -84,8 +89,7 @@ static usz srvrun_dg_ack_peek(srvrun_conn* c, usz data_n, u8* pl, usz room) {
 
 /* 1 when n plaintext bytes fit both the packet's room and the window. */
 static int srvrun_dg_ack_fits(const srvrun_conn* c, usz n, usz room) {
-  return n <= room &&
-         srvrun_bytes_in_flight(c) + n + PMTU_OVERHEAD <= c->cc.cwnd;
+  return n <= room && srvrun_dg_window(c, c->l.txp, n);
 }
 
 /* The sealed DATAGRAM packet goes out; a piggybacked ACK (al != 0) is

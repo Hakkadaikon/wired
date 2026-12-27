@@ -41,12 +41,15 @@ static void srvrun_metrics_fill(
     const srvrun_conn* c, wired_qlogevent_metrics_in* m) {
   stats_rtt rtt;
   stats_cc  cc;
-  stats_rtt_get(&c->rtt, &rtt);
-  stats_cc_get(&c->cc, &cc);
-  m->smoothed_rtt = rtt.smoothed_rtt;
-  m->cwnd         = cc.cwnd;
-  m->bytes_in_flight =
-      srvrun_inflight_bytes_all(c) + c->l.path[c->l.txp].sent.total_in_flight;
+  int       slot = srvrun_mp_open_slot(c);
+  stats_rtt_get(&c->pth[slot].rtt, &rtt);
+  stats_cc_get(&c->pth[slot].cc, &cc);
+  m->smoothed_rtt    = rtt.smoothed_rtt;
+  m->cwnd            = cc.cwnd;
+  m->bytes_in_flight = srvrun_inflight_bytes_all(c);
+  for (int i = 0; i < WIRED_PATH_SLOTS; i++) {
+    m->bytes_in_flight += c->l.path[i].sent.total_in_flight;
+  }
   m->wtsend_ok       = c->stat_wtsend_ok;
   m->wtsend_busy     = c->stat_wtsend_busy;
   m->wtsend_flow     = c->stat_wtsend_flow;
@@ -103,8 +106,8 @@ static int srvrun_deferred_ack_due(srvrun_conn* c) {
 }
 
 /* RFC 9000 13.2.1: a delayed ACK waits at most the delay window. */
-u64 srvrun_ack_at_ms(const srvrun_conn* c) {
-  const ackpolicy* p = &c->l.path[c->l.rxp].app_ack_policy;
+u64 srvrun_ack_at_ms(const srvrun_conn* c, int slot) {
+  const ackpolicy* p = &c->l.path[slot].app_ack_policy;
   return p->pending ? p->since_tick + WIRED_SRVLOOP_MAX_ACK_DELAY_MS : 0;
 }
 

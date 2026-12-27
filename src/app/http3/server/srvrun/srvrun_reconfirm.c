@@ -12,7 +12,7 @@ static void srvrun_note_dcid(
   if (!srvrun_rx_app_adv(mark, &c->l) || !srvrun_dcid_room(c, dg)) {
     return;
   }
-  bytes_memcpy(c->rx_dcid, dg.p + 1, c->s.sdrv.iscid_len);
+  bytes_memcpy(c->pth[c->l.rxp].rx_dcid, dg.p + 1, c->s.sdrv.iscid_len);
 }
 
 /* RFC 9000 9: this step's path work, after decrypt and dedup and before
@@ -91,9 +91,10 @@ static int srvrun_reconfirm_due(
  * before the PTO timer, so a peer streaming header-only datagrams would
  * draw every re-send before pto_count ever rose. */
 static void srvrun_reconfirm_paced(const srvrun_step_ctx* ctx, srvrun_conn* c) {
-  srvloop_ackst* a   = &c->l.ackst;
-  a->reconfirm_at_ms = ctx->now_ms + srvrun_pto_deadline_ms(c, a->reconfirm_n);
-  a->reconfirm_n     = (int)u64_min((u64)a->reconfirm_n + 1, SRVRUN_PTO_MAX);
+  srvloop_ackst* a = &c->l.ackst;
+  a->reconfirm_at_ms =
+      ctx->now_ms + srvrun_pto_deadline_ms(c, c->l.txp, a->reconfirm_n);
+  a->reconfirm_n = (int)u64_min((u64)a->reconfirm_n + 1, SRVRUN_PTO_MAX);
   srvrun_reconfirm(ctx, c);
 }
 
@@ -124,7 +125,10 @@ int srvrun_reconfirm_lost(const srvrun_conn* c) {
 
 /* RFC 9002 7.5 exempts only probes from the congestion window, and the
  * resend after a declared loss is not one. A stream reset since the last
- * resync still counts in the cached bytes in flight. */
+ * resync still counts in the cached bytes in flight.
+ * shortcut: the gate asks for room for a full-size packet, so a backlog of
+ * small DATAGRAMs alone can delay the resend; ask for the confirmation's own
+ * size if that shows. */
 static void srvrun_reconfirm_if_room(
     const srvrun_step_ctx* ctx, srvrun_conn* c) {
   srvrun_acct_resync(c);

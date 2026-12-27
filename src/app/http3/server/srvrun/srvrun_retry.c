@@ -2,7 +2,6 @@
 #include "app/http3/server/srvrun/srvrun_impl.h"
 
 static void srvrun_resp_rows_clear(srvrun_conn* c);
-static void srvrun_conn_cc_init(const srvrun_cfg* cfg, srvrun_conn* c);
 static void srvrun_conn_fresh(
     const srvrun_step_ctx* ctx, srvrun_conn* c, int slot);
 static void srvrun_conn_wipe(srvrun_conn* c);
@@ -15,13 +14,19 @@ static void srvrun_resp_rows_clear(srvrun_conn* c) {
   }
 }
 
-/* Start c's congestion control, ECN, HyStart, RTT and PMTU state fresh. */
-static void srvrun_conn_cc_init(const srvrun_cfg* cfg, srvrun_conn* c) {
-  cc_init_algo(&c->cc, srvrun_cc_algo(cfg));
-  ecn_track_init(&c->ecn);
-  hystart_init(&c->hs);
-  rtt_init(&c->rtt);
-  srvrun_pmtu_start(c, cfg->env->no_df);
+/* Start path p, toward peer through socket fd, with nothing kept from an
+ * earlier use of its slot (RFC 10069 5: every path has congestion control,
+ * RTT and path MTU of its own). */
+void srvrun_pth_init(
+    const srvrun_cfg* cfg, srvrun_pth* p, const sockaddr* peer, i64 fd) {
+  bytes_memset(p, 0, sizeof *p);
+  p->peer  = *peer;
+  p->tx_fd = fd;
+  cc_init_algo(&p->cc, srvrun_cc_algo(cfg));
+  ecn_track_init(&p->ecn);
+  hystart_init(&p->hs);
+  rtt_init(&p->rtt);
+  srvrun_pmtu_start(p, cfg->env->no_df);
 }
 
 /* The tables srvrun_release_tables zeroes, in member order. */
@@ -84,21 +89,19 @@ static void srvrun_conn_fresh(
   srvrun_conn_wipe(c);
   c->tables_dirty  = 1;
   c->gen           = gen;
-  c->peer          = *ctx->peer;
   c->boot_claim_ms = ctx->now_ms;
   c->qlog_slot     = (u64)slot;
   c->l.qlog_path   = ctx->cfg->qlog_path;
   c->l.qlog_group  = (u64)slot;
-  srvrun_conn_cc_init(ctx->cfg, c);
+  mpath_init(&c->mp, 1, 0);
+  srvrun_pth_init(ctx->cfg, &c->pth[0], ctx->peer, srvrun_rx_fd(ctx->cfg));
   /* the {0} slot wipe above left every resp[].bigbuf_row at 0 -- a VALID
    * pool row index. The teardown sweep (srvrun_free_bigbuf_rows) would then
    * release row 0 on behalf of responses that never claimed anything,
    * freeing it out from under another connection mid-delivery. -1 = "holds
    * no row", matching srvrun_resp_claim's own reset. */
   srvrun_resp_rows_clear(c);
-  c->pmtu_probe_pn = SRVRUN_PMTU_NO_PROBE;
-  c->tx_fd         = srvrun_rx_fd(ctx->cfg);
-  c->aux           = (u8)srvrun_rx_aux(ctx->cfg);
+  c->aux = (u8)srvrun_rx_aux(ctx->cfg);
 }
 
 /* Claim and initialize a fresh slot for dcid: record the peer, and generate

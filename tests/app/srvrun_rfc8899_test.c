@@ -14,9 +14,9 @@ static void rfc8899_probe_conn_dcid(
   bytes_memset(c->l.path[0].cli_scid, 0xc1, dcid_len);
   c->l.path[0].cli_scid_len = dcid_len;
   sr_net_open(n, c);
-  srvrun_pmtu_start(c, 0);
+  srvrun_pmtu_start(&c->pth[0], 0);
   rfcpin_pump(c, n->sfd, 0);
-  CHECK(srvrun_pmtu_probe_outstanding(c));
+  CHECK(srvrun_pmtu_probe_outstanding(&c->pth[0]));
 }
 
 /* rfc8899_probe_conn_dcid with the fixture's 6-byte client CID. */
@@ -41,7 +41,7 @@ static void test_srvrun_rfc8899_probe_is_ping_padding(void) {
   len = rfcpin_recv(n.afd, pkt);
   CHECK(client_open_onertt(&f, pkt, len, &pl, &pll) == 1);
   /* header protection is removed in place: byte 0 holds the pn length */
-  CHECK(len == c.pmtu_probe_size);
+  CHECK(len == c.pth[0].pmtu_probe_size);
   CHECK(len > PMTU_BASE);
   CHECK(
       framewalk_kinds(wired_span_of(pl, pll)) ==
@@ -66,18 +66,18 @@ static void test_srvrun_rfc8899_lost_probe_keeps_cwnd(void) {
   sr_net        n;
   u64           cwnd, ssthresh, p0, r[1][2];
   rfc8899_probe_conn(&c, &f, &ob, &n);
-  cwnd     = c.cc.cwnd;
-  ssthresh = c.cc.ssthresh;
+  cwnd     = c.pth[0].cc.cwnd;
+  ssthresh = c.pth[0].cc.ssthresh;
   p0       = srvrec_ctrl(&c, 1);
   (void)srvrec_ctrl(&c, 1);
   r[0][1] = srvrec_ctrl(&c, 1);
   r[0][0] = p0;
   srvrec_ack_n(&c, r, 1, 0, 2);
   rfcpin_pump(&c, n.sfd, 2);
-  CHECK(c.pmtu.probe_count == 1);
-  CHECK(c.cc.cwnd == cwnd);
-  CHECK(c.cc.ssthresh == ssthresh);
-  CHECK(c.cc.in_recovery == 0);
+  CHECK(c.pth[0].pmtu.probe_count == 1);
+  CHECK(c.pth[0].cc.cwnd == cwnd);
+  CHECK(c.pth[0].cc.ssthresh == ssthresh);
+  CHECK(c.pth[0].cc.in_recovery == 0);
   sr_net_close(&n);
 }
 
@@ -92,10 +92,10 @@ static void test_srvrun_rfc8899_probe_takes_no_credit(void) {
   sr_net        n;
   srvrec_bare(&c, &f, &ob);
   sr_net_open(&n, &c);
-  srvrun_pmtu_start(&c, 0);
+  srvrun_pmtu_start(&c.pth[0], 0);
   c.conn_credit = 0;
   rfcpin_pump(&c, n.sfd, 0);
-  CHECK(srvrun_pmtu_probe_outstanding(&c));
+  CHECK(srvrun_pmtu_probe_outstanding(&c.pth[0]));
   CHECK(c.conn_credit == 0);
   CHECK(srvrun_conn_consumed_bytes(&c) == 0);
   CHECK(rfcpin_kinds(&f, n.afd) & (1u << FK_PING));
@@ -111,7 +111,7 @@ static void test_srvrun_rfc8899_probe_exact_dcid20(void) {
   wired_obuf    ob = {obuf, sizeof obuf, 0};
   sr_net        n;
   rfc8899_probe_conn_dcid(&c, &f, &ob, &n, 20);
-  CHECK(rfcpin_recv(n.afd, pkt) == c.pmtu_probe_size);
+  CHECK(rfcpin_recv(n.afd, pkt) == c.pth[0].pmtu_probe_size);
   sr_net_close(&n);
 }
 
@@ -123,7 +123,7 @@ static void test_srvrun_rfc8899_probe_exact_dcid0(void) {
   wired_obuf    ob = {obuf, sizeof obuf, 0};
   sr_net        n;
   rfc8899_probe_conn_dcid(&c, &f, &ob, &n, 0);
-  CHECK(rfcpin_recv(n.afd, pkt) == c.pmtu_probe_size);
+  CHECK(rfcpin_recv(n.afd, pkt) == c.pth[0].pmtu_probe_size);
   sr_net_close(&n);
 }
 
@@ -138,10 +138,10 @@ static void test_srvrun_rfc8899_no_df_never_probes(void) {
   sr_net        n;
   srvrec_bare(&c, &f, &ob);
   sr_net_open(&n, &c);
-  srvrun_pmtu_start(&c, 1);
+  srvrun_pmtu_start(&c.pth[0], 1);
   rfcpin_pump(&c, n.sfd, 0);
-  CHECK(!srvrun_pmtu_probe_outstanding(&c));
-  CHECK(c.pmtu.validated == PMTU_BASE);
+  CHECK(!srvrun_pmtu_probe_outstanding(&c.pth[0]));
+  CHECK(c.pth[0].pmtu.validated == PMTU_BASE);
   sr_net_close(&n);
 }
 

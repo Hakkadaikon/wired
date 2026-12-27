@@ -14,9 +14,10 @@ static const peercid_entry* srvrun_path_cid_for(
 
 /* --- RFC 9000 8.2/9: path validation and the send path ------------------
  *
- * A path is (local socket, peer address) (9.6.2). c->peer/c->tx_fd is the
- * send path; c->path holds the last validated path, two challenge slots
- * and a gated preferred-address target; c->pcid binds one peer-issued
+ * A path is (local socket, peer address) (9.6.2). All of this works on the
+ * srvrun_pth packets are being sent on (l.txp): peer/tx_fd is the
+ * send path; path holds the last validated path, two challenge slots
+ * and a gated preferred-address target; pcid binds one peer-issued
  * connection ID to each path at its first send (9.5).
  *
  * Known hole, by design: receive routing is DCID-based (srvrun_find_slot),
@@ -27,7 +28,7 @@ static const peercid_entry* srvrun_path_cid_for(
 
 /* The path c sends on. */
 pathsel_key srvrun_send_key(const srvrun_cfg* cfg, const srvrun_conn* c) {
-  return (pathsel_key){srvrun_conn_fd(cfg, c), c->peer};
+  return (pathsel_key){srvrun_conn_fd(cfg, c), c->pth[c->l.txp].peer};
 }
 
 /* The path this step's datagram arrived on. */
@@ -38,29 +39,32 @@ pathsel_key srvrun_arrival_key(const srvrun_step_ctx* ctx) {
 /* The path a switch aims at: a gated preferred target, else the send
  * path. */
 pathsel_key srvrun_target_key(const srvrun_cfg* cfg, const srvrun_conn* c) {
-  return c->path.gated ? c->path.target : srvrun_send_key(cfg, c);
+  const pathsel* p = &c->pth[c->l.txp].path;
+  return p->gated ? p->target : srvrun_send_key(cfg, c);
 }
 
 int srvrun_path_is_valid(const srvrun_conn* c, const pathsel_key* k) {
-  return pathsel_key_eq(&c->path.last_valid, k);
+  return pathsel_key_eq(&c->pth[c->l.txp].path.last_valid, k);
 }
 
 int srvrun_path_is_gated_target(const srvrun_conn* c, const pathsel_key* k) {
-  return c->path.gated && pathsel_key_eq(&c->path.target, k);
+  const pathsel* p = &c->pth[c->l.txp].path;
+  return p->gated && pathsel_key_eq(&p->target, k);
 }
 
 /* RFC 9000 8.1: the handshake path is validated and the peer's handshake
  * ID is bound to it -- once, at the first live step. */
 void srvrun_path_seed(const srvrun_cfg* cfg, srvrun_conn* c) {
+  srvrun_pth* p = &c->pth[c->l.txp];
   pathsel_key k = srvrun_send_key(cfg, c);
-  if (c->path.seeded) {
+  if (p->path.seeded) {
     return;
   }
-  c->path.last_valid = k;
-  c->path.seeded     = 1;
-  peercid_init(&c->pcid, srvloop_tx_dcid(&c->l));
-  (void)peercid_bind(&c->pcid, &k);
-  bytes_memcpy(c->rx_dcid, c->s.sdrv.iscid, c->s.sdrv.iscid_len);
+  p->path.last_valid = k;
+  p->path.seeded     = 1;
+  peercid_init(&p->pcid, srvloop_tx_dcid(&c->l));
+  (void)peercid_bind(&p->pcid, &k);
+  bytes_memcpy(p->rx_dcid, c->s.sdrv.iscid, c->s.sdrv.iscid_len);
 }
 
 /* k is the send path, the last validated one, or the gated target. */
@@ -74,7 +78,8 @@ static int srvrun_path_current(
 /* k is tracked: current (above) or under validation. */
 int srvrun_path_tracked(
     const srvrun_cfg* cfg, srvrun_conn* c, const pathsel_key* k) {
-  return srvrun_path_current(cfg, c, k) || pathsel_find(&c->path, k) != 0;
+  return srvrun_path_current(cfg, c, k) ||
+         pathsel_find(&c->pth[c->l.txp].path, k) != 0;
 }
 
 /* RFC 9000 9.5 exception: the client kept its DCID and k is on the send
@@ -93,7 +98,7 @@ static const peercid_entry* srvrun_path_known_cid(
   if (!srvrun_path_tracked(cfg, c, k)) {
     return 0;
   }
-  return peercid_of(&c->pcid, k);
+  return peercid_of(&c->pth[c->l.txp].pcid, k);
 }
 
 static const peercid_entry* srvrun_path_cid_for(
@@ -104,9 +109,9 @@ static const peercid_entry* srvrun_path_cid_for(
     return e;
   }
   if (srvrun_path_may_share(cfg, c, k, kept)) {
-    return peercid_share(&c->pcid, &s);
+    return peercid_share(&c->pth[c->l.txp].pcid, &s);
   }
-  return peercid_bind(&c->pcid, k);
+  return peercid_bind(&c->pth[c->l.txp].pcid, k);
 }
 
 /* RFC 9000 9.5: the peer ID to send to k with -- the one k already uses;
@@ -115,8 +120,9 @@ static const peercid_entry* srvrun_path_cid_for(
  * the one empty ID for every path. */
 const peercid_entry* srvrun_path_cid(
     const srvrun_cfg* cfg, srvrun_conn* c, const pathsel_key* k, int kept) {
-  if (c->pcid.empty) {
-    return &c->pcid.e[0];
+  const peercid* p = &c->pth[c->l.txp].pcid;
+  if (p->empty) {
+    return &p->e[0];
   }
   return srvrun_path_cid_for(cfg, c, k, kept);
 }

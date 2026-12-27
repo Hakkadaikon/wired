@@ -1207,10 +1207,285 @@ static void test_sendsess_mp_forget_split(void) {
   CHECK(t->s.requeue_n == SENDSESS_REQUEUE_CAP - 1);
   srvmp_full_drain(t, 259);
 }
+
+/* c's slot 1 as a second open path (srvmp_two_paths), RTT not measured. */
+static void srvmp_open_second(srvrun_conn* c) {
+  static const sockaddr peer = {0};
+  srvrun_cfg            cfg  = srvrec_cfg();
+  srvmp_two_paths(&c->l);
+  mpath_init(&c->mp, 2, 1);
+  c->mp.slot[1].st = MPATH_OPEN;
+  srvrun_pth_init(&cfg, &c->pth[1], &peer, -1);
+}
+
+/* What concerns the whole connection waits for its slowest path; one that is
+ * abandoned does not count. */
+static void test_srvrun_mp_max_pto(void) {
+  static srvrun_conn c;
+  mpath_init(&c.mp, 2, 1);
+  c.pth[0].rtt.smoothed_rtt = 50000;
+  c.pth[0].rtt.rttvar       = 5000;
+  c.pth[1].rtt.smoothed_rtt = 400000;
+  c.pth[1].rtt.rttvar       = 5000;
+  CHECK(srvrun_mp_max_pto_ms(&c) == 95); /* slot 1 is idle */
+  c.mp.slot[1].st = MPATH_VALIDATING;
+  CHECK(srvrun_mp_max_pto_ms(&c) == 445);
+  c.mp.slot[1].st = MPATH_OPEN;
+  CHECK(srvrun_mp_max_pto_ms(&c) == 445);
+  c.mp.slot[1].st = MPATH_RETAINED;
+  CHECK(srvrun_mp_max_pto_ms(&c) == 95);
+}
+
+/* Back on the arrival path when it is open, else the lowest open one. */
+static void test_srvrun_mp_tx_default(void) {
+  static const struct {
+    u8  st0, st1, rxp;
+    int in_step, want;
+  } rows[] = {
+      {MPATH_OPEN, MPATH_OPEN, 0, 1, 0},
+      {MPATH_OPEN, MPATH_OPEN, 1, 1, 1},
+      {MPATH_OPEN, MPATH_OPEN, 1, 0, 0},
+      {MPATH_OPEN, MPATH_VALIDATING, 1, 1, 0},
+      {MPATH_RETAINED, MPATH_OPEN, 0, 1, 1},
+      {MPATH_RETAINED, MPATH_OPEN, 0, 0, 1},
+      {MPATH_RETAINED, MPATH_RETAINED, 1, 1, 0}};
+  for (usz i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+    static srvrun_conn c;
+    mpath_init(&c.mp, 2, 1);
+    c.mp.slot[0].st = rows[i].st0;
+    c.mp.slot[1].st = rows[i].st1;
+    c.l.rxp         = rows[i].rxp;
+    c.l.txp         = 3;
+    srvrun_mp_tx_default(&c, rows[i].in_step);
+    CHECK(c.l.txp == rows[i].want);
+  }
+}
+
+/* The poll wakes for the earliest timer of any usable path. */
+static void test_srvrun_mp_wake_earliest_path(void) {
+  srvrun_state st = srvwake_state();
+  srvrun_conn* c  = &st.conns[0];
+  c->up           = 1;
+  mpath_init(&c->mp, 2, 1);
+  c->pth[0].loss_time_us = 1011000;
+  c->pth[1].loss_time_us = 1004000;
+  CHECK(srvwake_wait(&st, 1000) == 11); /* slot 1 is idle */
+  c->mp.slot[1].st = MPATH_OPEN;
+  CHECK(srvwake_wait(&st, 1000) == 4);
+  c->pth[0].loss_time_us = 0;
+  c->pth[1].loss_time_us = 0;
+  CHECK(srvrun_slot_waiting(c) == 0);
+  ackpolicy_on_eliciting(&c->l.path[1].app_ack_policy, 990);
+  CHECK(srvrun_slot_waiting(c) == 1);
+  CHECK(srvwake_wait(&st, 1000) == 15);
+  c->mp.slot[1].st = MPATH_RETAINED;
+  CHECK(srvrun_slot_waiting(c) == 0);
+}
+
+/* A PTO of the second path probes on it and backs off only its own timer. */
+static void test_srvrun_mp_pto_own_path(void) {
+  struct lp_fix f;
+  srvrun_conn*  c = sr_test_conns();
+  u8            obuf[1024];
+  wired_obuf    ob = {obuf, sizeof obuf, 0};
+  u64           tx0, tx1;
+  srvrec_bare(c, &f, &ob);
+  srvmp_open_second(c);
+  c->l.txp    = 1;
+  c->l.now_ms = 1000;
+  CHECK(srvrun_seal_max_data(c, 5000, &ob) == 1);
+  tx0 = c->l.path[0].tx_pn;
+  tx1 = c->l.path[1].tx_pn;
+  srvrec_pto_tick(c, srvrun_pto_at_ms(c, 1) - 1);
+  CHECK(c->l.path[1].pto_count == 0);
+  srvrec_pto_tick(c, srvrun_pto_at_ms(c, 1));
+  CHECK(c->l.path[1].pto_count == 1 && c->l.path[0].pto_count == 0);
+  CHECK(c->l.path[1].tx_pn == tx1 + 1 && c->l.path[0].tx_pn == tx0);
+  CHECK(c->l.txp == 0);
+}
+
+/* A path's challenge timer resends on that path and leaves the default. */
+static void test_srvrun_mp_path_tick(void) {
+  struct lp_fix   f;
+  srvrun_conn*    c = sr_test_conns();
+  u8              obuf[1024];
+  wired_obuf      ob  = {obuf, sizeof obuf, 0};
+  srvrun_cfg      cfg = srvrec_cfg();
+  srvrun_state    st  = {0, c};
+  srvrun_step_ctx ctx = {&cfg, 0, &st, 1000, 0};
+  pathsel*        p   = &c->pth[1].path;
+  u64             tx0;
+  pathsel_key     k;
+  srvrec_bare(c, &f, &ob);
+  srvmp_open_second(c);
+  c->l.txp = 1;
+  srvrun_path_seed(&cfg, c);
+  k = p->last_valid;
+  srvrun_path_arm(&cfg, c, pathsel_claim(p, &k, &k), 1000);
+  c->l.txp = 0;
+  CHECK(srvrun_slot_waiting(c) == 1);
+  tx0 = c->l.path[0].tx_pn;
+  CHECK(c->l.path[1].tx_pn == 1 && p->slot[0].tries == 0);
+  ctx.now_ms = 3000; /* one initial PTO (1024 ms) later, not yet three */
+  srvrun_path_tick(&ctx, c);
+  CHECK(p->slot[0].tries == 1 && c->l.path[1].tx_pn == 2);
+  CHECK(c->l.path[0].tx_pn == tx0 && c->l.txp == 0);
+}
+
+/* A loss on the second path closes its window only, and only its own bytes
+ * are in flight on it. */
+static void test_srvrun_mp_loss_own_path(void) {
+  static u8       body[4 * SRVRUN_CHUNK];
+  struct lp_fix   f;
+  srvrun_conn*    c = sr_test_conns();
+  u8              obuf[1024];
+  wired_obuf      ob  = {obuf, sizeof obuf, 0};
+  srvrun_cfg      cfg = srvrec_cfg();
+  srvrun_state    st  = {0, c};
+  srvrun_step_ctx ctx = {&cfg, 0, &st, 1000, 0};
+  u64             cwnd0, cwnd1;
+  srvrec_conn(c, &f, body, sizeof body, &ob);
+  srvmp_open_second(c);
+  srvrec_log(c, pnkey_of(0, 7), 900);
+  srvrec_log(c, pnkey_of(1, 3), 900);
+  srvrec_log(c, pnkey_of(1, 4), 900);
+  srvrun_acct_resync(c);
+  CHECK(c->pth[0].acct_inflight == SRVRUN_CHUNK);
+  CHECK(c->pth[1].acct_inflight == 2 * SRVRUN_CHUNK);
+  c->pth[1].largest_acked  = pnkey_of(1, 7); /* 3 past the newer one */
+  c->pth[1].loss_time_us   = 1000000;
+  cwnd0                    = c->pth[0].cc.cwnd;
+  cwnd1                    = c->pth[1].cc.cwnd;
+  c->pth[0].next_send_ms   = 5000; /* nothing is resent in this tick */
+  c->pth[0].srtt_ms        = 100;
+  c->pth[0].pace_refill_ms = 1000;
+  srvrun_loss_timer_slot(&ctx, 0);
+  CHECK(c->pth[1].cc.cwnd < cwnd1 && c->pth[0].cc.cwnd == cwnd0);
+  srvrun_acct_resync(c);
+  CHECK(c->pth[1].acct_inflight == 0);
+}
+
+/* A client socket on loopback port, its address in *at. */
+static i64 srvmp_client_sock(u16 port, sockaddr* at) {
+  i64 fd = wired_udp_socket();
+  wired_udp_addr(at, port, (const u8[4]){127, 0, 0, 1});
+  CHECK(wired_udp_bind(fd, at) >= 0);
+  return fd;
+}
+
+/* What leaves on the second path goes to its peer, through the batch and past
+ * it, and counts in its window and pacer only. */
+static void test_srvrun_mp_send_own_path(void) {
+  static const u8 body[800] = {0};
+  struct lp_fix   f;
+  srvrun_conn*    c = sr_test_conns();
+  u8              obuf[1024], pkt[PMTU_MAX];
+  wired_obuf      ob = {obuf, sizeof obuf, 0};
+  i64             sfd, fd[2];
+  srvrun_cfg      cfg;
+  sfd = wired_udp_socket();
+  cfg = rfcpin_cfg(sfd);
+  srvrec_conn(c, &f, (u8*)body, sizeof body, &ob);
+  srvmp_open_second(c);
+  c->wtx.send_free           = 0; /* in_use set by hand */
+  c->wtsend[0].in_use        = 1;
+  c->wtsend[0].stream_id     = 19;
+  c->wtsend[0].stream_credit = 5000;
+  wired_sendsess_arm(&c->wtsend[0].sess, body, sizeof body, SRVRUN_CHUNK);
+  for (int i = 0; i < 2; i++) {
+    fd[i]                 = srvmp_client_sock((u16)(4466 + i), &c->pth[i].peer);
+    c->pth[i].tx_fd       = sfd;
+    c->pth[i].srtt_ms     = 50;
+    c->pth[i].pace_tokens = 5000;
+    c->pth[i].pace_refill_ms = 1000;
+  }
+  c->l.txp = 1;
+  rfcpin_pump(c, sfd, 1000);
+  CHECK(c->pth[1].pmtu_probe_pn == pnkey_of(1, 0));
+  CHECK(rfcpin_recv(fd[1], pkt) == c->pth[1].pmtu_probe_size);
+  CHECK(rfcpin_recv(fd[1], pkt) > sizeof body); /* the response */
+  CHECK(rfcpin_recv(fd[1], pkt) > sizeof body); /* the WT stream */
+  CHECK(c->pth[1].acct_inflight == 2 * sizeof body);
+  CHECK(c->pth[1].pace_tokens == 5000 - 2 * sizeof body);
+  CHECK(c->pth[0].acct_inflight == 0 && c->pth[0].pace_tokens == 5000);
+  ob.len = 0;
+  CHECK(srvrun_seal_max_data(c, 5000, &ob) == 1);
+  srvrun_send_now(&cfg, c, wired_span_of(ob.p, ob.len), "");
+  CHECK(rfcpin_recv(fd[1], pkt) == ob.len);
+  CHECK(rfcpin_recv(fd[0], pkt) == 0);
+  wired_udp_close(sfd);
+  wired_udp_close(fd[0]);
+  wired_udp_close(fd[1]);
+}
 #endif
+
+/* RFC 10069 5: one more path costs a connection less than 16 KB. */
+static void test_srvrun_mp_size(void) {
+  CHECK(sizeof(srvloop_path) + sizeof(srvrun_pth) < 16384);
+}
+
+/* A slot used before starts like the first path of a new connection, byte for
+ * byte but for the pmtu member, which has padding. */
+static void test_srvrun_mp_pth_init(void) {
+  static srvrun_pth used;
+  const usz         pmtu  = __builtin_offsetof(srvrun_pth, pmtu);
+  const usz         rest  = __builtin_offsetof(srvrun_pth, pmtu_probe_pn);
+  const sockaddr    peer  = {.port_be = 7};
+  srvrun_cfg        cfg   = srvrec_cfg();
+  srvrun_state      st    = {0, sr_test_conns()};
+  srvrun_step_ctx   ctx   = {&cfg, &peer, &st, 5, 0};
+  const u8*         fresh = (const u8*)&st.conns[0].pth[0];
+  srvrun_conn_fresh(&ctx, &st.conns[0], 0);
+  bytes_memset(&used, 0xa5, sizeof used);
+  srvrun_pth_init(&cfg, &used, &peer, srvrun_rx_fd(&cfg));
+  CHECK(ct_diffn((const u8*)&used, fresh, pmtu) == 0);
+  CHECK(
+      ct_diffn((const u8*)&used + rest, fresh + rest, sizeof used - rest) == 0);
+  CHECK(used.pmtu.validated == PMTU_BASE && used.pmtu.big_acked_pn == 0);
+  CHECK(used.peer.port_be == 7 && used.tx_fd == -1);
+  CHECK(used.pmtu_probe_pn == SRVRUN_PMTU_NO_PROBE);
+  CHECK(st.conns[0].mp.n == 1 && st.conns[0].mp.slot[0].st == MPATH_OPEN);
+}
+
+/* The timers of a connection with one path, in numbers: PTO = 50 + 4 * 5 + 25
+ * ms (RFC 9002 6.2.1), loss_time rounded up, the ACK one delay window after
+ * its packet, and 1.25 * 12000 / 50 = 300 bytes per ms from the pacer. */
+static void test_srvrun_mp_one_path_timers(void) {
+  srvrun_state st     = srvwake_state();
+  srvrun_conn* c      = &st.conns[0];
+  srvrun_pth*  p      = &c->pth[0];
+  c->up               = 1;
+  p->rtt.smoothed_rtt = 50000;
+  p->rtt.rttvar       = 5000;
+  CHECK(srvrun_pto_deadline_ms(c, 0, 0) == 95);
+  CHECK(srvrun_pto_deadline_ms(c, 0, 2) == 380);
+  CHECK(srvrun_mp_max_pto_ms(c) == 95);
+  c->l.path[0].last_elicit_ms = 1000;
+  c->l.path[0].pto_count      = 1;
+  CHECK(srvrun_pto_at_ms(c, 0) == 1190);
+  p->loss_time_us = 1019001;
+  CHECK(srvrun_loss_at_ms(c, 0) == 1020);
+  CHECK(srvwake_wait(&st, 1000) == 20);
+  ackpolicy_on_eliciting(&c->l.path[0].app_ack_policy, 992);
+  CHECK(srvrun_ack_at_ms(c, 0) == 1017);
+  CHECK(srvwake_wait(&st, 1000) == 17);
+  p->srtt_ms        = 50;
+  p->cc.cwnd        = 12000;
+  p->pace_refill_ms = 1000;
+  p->pace_debt      = 3000;
+  CHECK(srvrun_pace_stream_at_ms(c, 0) == 1011);
+  CHECK(srvrun_pace_dg_at_ms(c, 0, 1000) != 0);
+}
 
 void test_srvrun_mp(void) {
 #if WIRED_PATH_SLOTS > 1
+  test_srvrun_mp_max_pto();
+  test_srvrun_mp_tx_default();
+  test_srvrun_mp_wake_earliest_path();
+  test_srvrun_mp_pto_own_path();
+  test_srvrun_mp_path_tick();
+  test_srvrun_mp_loss_own_path();
+  test_srvrun_mp_send_own_path();
   test_srvloop_mp_nonce_used();
   test_srvloop_mp_spin();
   test_srvloop_mp_numbers();
@@ -1224,6 +1499,9 @@ void test_srvrun_mp(void) {
   test_sendsess_mp_forget_split();
   test_srvrun_mp_lost_is_work();
 #endif
+  test_srvrun_mp_size();
+  test_srvrun_mp_pth_init();
+  test_srvrun_mp_one_path_timers();
   test_sdrv_mp_param();
   test_sdrv_mp_empty_cid();
   test_sdrv_mp_off_ignored();

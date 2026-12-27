@@ -22,11 +22,12 @@ static void srvrun_path_keys(
     const srvrun_cfg*  cfg,
     const srvrun_conn* c,
     pathsel_key        t[3 + PATHSEL_SLOTS]) {
-  t[0] = srvrun_send_key(cfg, c);
-  t[1] = c->path.last_valid;
-  t[2] = srvrun_target_key(cfg, c);
+  const pathsel* p = &c->pth[c->l.txp].path;
+  t[0]             = srvrun_send_key(cfg, c);
+  t[1]             = p->last_valid;
+  t[2]             = srvrun_target_key(cfg, c);
   for (usz i = 0; i < PATHSEL_SLOTS; i++) {
-    t[3 + i] = c->path.slot[i].in_use ? c->path.slot[i].key : t[0];
+    t[3 + i] = p->slot[i].in_use ? p->slot[i].key : t[0];
   }
 }
 
@@ -38,29 +39,43 @@ static void srvrun_path_keys(
 void srvrun_path_retire(const srvrun_cfg* cfg, srvrun_conn* c) {
   pathsel_key t[3 + PATHSEL_SLOTS];
   u64         seq;
+  peercid*    p = &c->pth[c->l.txp].pcid;
   srvrun_path_keys(cfg, c, t);
-  peercid_sweep(&c->pcid, t, 3 + PATHSEL_SLOTS);
-  while (srvrun_rst_room(c) && peercid_take_retire(&c->pcid, &seq)) {
+  peercid_sweep(p, t, 3 + PATHSEL_SLOTS);
+  while (srvrun_rst_room(c) && peercid_take_retire(p, &seq)) {
     srvrun_send_retire(cfg, c, seq);
   }
 }
 
 static int srvrun_path_live(const srvrun_conn* c) {
-  return c->up && c->path.seeded && !c->closing;
+  return c->up && !c->closing;
 }
 
-/* The path timers on a tick: abandon (8.2.4), resend (9.4), retire. */
-void srvrun_path_tick(const srvrun_step_ctx* ctx, srvrun_conn* c) {
-  if (!srvrun_path_live(c)) {
+/* The timers of the path in l.txp: abandon (8.2.4), resend (9.4), retire. */
+static void srvrun_path_tick_one(const srvrun_step_ctx* ctx, srvrun_conn* c) {
+  const pathsel* p = &c->pth[c->l.txp].path;
+  if (!p->seeded) {
     return;
   }
   /* no challenge outstanding: nothing to abandon or resend, so the PTO
    * both timers are measured against is not even computed */
-  if (pathsel_probing(&c->path)) {
+  if (pathsel_probing(p)) {
     srvrun_path_expire(ctx->cfg, c, ctx->now_ms);
     srvrun_path_resend(ctx->cfg, c, ctx->now_ms);
   }
   srvrun_path_retire(ctx->cfg, c);
+}
+
+void srvrun_path_tick(const srvrun_step_ctx* ctx, srvrun_conn* c) {
+  if (!srvrun_path_live(c)) {
+    return;
+  }
+  for (int i = srvrun_pth_next(c, 0); i < c->mp.n;
+       i     = srvrun_pth_next(c, i + 1)) {
+    c->l.txp = (u8)i;
+    srvrun_path_tick_one(ctx, c);
+  }
+  srvrun_mp_tx_default(c, 0);
 }
 
 /* Keep the first connection ID error of the step (srvrun_close_on_cid). */
@@ -87,5 +102,5 @@ int srvrun_dcid_kept(const srvrun_conn* c, wired_mspan dg) {
   if (!srvrun_dcid_room(c, dg)) {
     return 0;
   }
-  return ct_diffn(dg.p + 1, c->rx_dcid, c->s.sdrv.iscid_len) == 0;
+  return ct_diffn(dg.p + 1, c->pth[c->l.rxp].rx_dcid, c->s.sdrv.iscid_len) == 0;
 }

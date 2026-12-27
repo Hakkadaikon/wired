@@ -132,8 +132,9 @@ static void sr_make_confirmed_conn(
   sentmeta_init(&c->l.path[0].sent);
   c->l.ackst.hs_done_pn1 = 0;
   c->up                  = 1;
-  cc_init(&c->cc);
-  rtt_init(&c->rtt);
+  mpath_init(&c->mp, 1, 0);
+  cc_init(&c->pth[0].cc);
+  rtt_init(&c->pth[0].rtt);
   /* RFC 9000 18.2/19.9: this test drives srvrun_conn directly (not through
    * srvrun_boot_finish, the real seeding point), so the connection-level
    * send credit must be seeded here from the same ClientHello TP the
@@ -1095,7 +1096,7 @@ static void test_srvrun_feed_ack_range_writes_stream_frame_lost(void) {
   }
   /* ack only pn0+4: pns pn0,pn0+1 are 3+ behind, past the packet threshold */
   srvrun_feed_ack_range(&c, pn0 + 4, pn0 + 4);
-  srvrun_reap_losses_all(&cfg, &c, ctx.now_ms, &SRVRUN_LOSS_SPAN0);
+  srvrun_reap_losses_all(&cfg, &c, 0, ctx.now_ms, &SRVRUN_LOSS_SPAN0);
   CHECK(
       sr_qlog_count(
           "\"name\":\"stream_frame_lost\",\"stream_id\":15,\"offset\":0,"
@@ -1170,7 +1171,7 @@ static void test_srvrun_wt_unacked_round_loss_detected(void) {
    * packet threshold, pn0 must be declared lost despite this session never
    * having been acked itself */
   srvrun_feed_ack_range(&c, pn0 + 4, pn0 + 4);
-  srvrun_reap_losses_all(&cfg, &c, ctx.now_ms, &SRVRUN_LOSS_SPAN0);
+  srvrun_reap_losses_all(&cfg, &c, 0, ctx.now_ms, &SRVRUN_LOSS_SPAN0);
   CHECK(sr_qlog_count("\"name\":\"stream_frame_lost\",\"stream_id\":19,") == 1);
   srvrunt_qlog_unlink();
 }
@@ -1247,7 +1248,7 @@ static void test_srvrun_wt_lost_bare_fin_redetected_and_resent(void) {
           "\"length\":0,\"fin\":1,") == 1);
   /* later connection ACKs (voice traffic) must declare the FIN lost... */
   srvrun_feed_ack_range(&c, pn_fin + 4, pn_fin + 4);
-  srvrun_reap_losses_all(&cfg, &c, ctx.now_ms, &SRVRUN_LOSS_SPAN0);
+  srvrun_reap_losses_all(&cfg, &c, 0, ctx.now_ms, &SRVRUN_LOSS_SPAN0);
   CHECK(
       sr_qlog_count(
           "\"name\":\"stream_frame_lost\",\"stream_id\":23,\"offset\":19,"
@@ -4058,7 +4059,7 @@ static srvrun_conn* sr_idle_slot(srvrun_state* st, conntable* table) {
   c->up      = 1;
   c->last_ms = 1000;
   c->s.phase = WIRED_SERVER_HS_CONFIRMED;
-  rtt_init(&c->rtt);
+  rtt_init(&c->pth[0].rtt);
   CHECK(conntable_insert(table, WIRED_CONNTABLE_CAP, k, 4) == 0);
   return c;
 }
@@ -4102,7 +4103,7 @@ static void test_srvrun_idle_uses_negotiated_timeout(void) {
   /* 3*PTO above a tiny negotiated value wins */
   c                               = sr_idle_slot(&st, table);
   c->s.sdrv.peer_max_idle_timeout = 1;
-  floor                           = 3 * srvrun_pto_deadline_ms(c, 0);
+  floor                           = 3 * srvrun_pto_deadline_ms(c, 0, 0);
   CHECK(floor > 1);
   CHECK(srvrun_idle_ms(c) == floor);
   CHECK(sr_idle_survives(&st, 1000 + floor - 1) == 1);
@@ -4182,7 +4183,7 @@ static wired_mspan sr_ping_dg(struct lp_fix* f) {
 static void sr_ecn_serve(srvrun_conn* c, const u8* dg, usz n) {
   u8           buf[256];
   conntable    table[WIRED_CONNTABLE_CAP];
-  sockaddr     peer = c->peer;
+  sockaddr     peer = c->pth[0].peer;
   srvrun_state st   = {table, c};
   srvrun_cfg cfg = {-1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, &g_srvrun_env,
                     0,  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
@@ -4197,7 +4198,7 @@ static void sr_ecn_serve(srvrun_conn* c, const u8* dg, usz n) {
 static void sr_idle_serve(srvrun_conn* c, const u8* dg, usz n, u64 now_ms) {
   u8              buf[512];
   conntable       table[WIRED_CONNTABLE_CAP];
-  sockaddr        peer = c->peer;
+  sockaddr        peer = c->pth[0].peer;
   srvrun_state    st   = {table, c};
   srvrun_cfg      cfg  = {.fd = -1, .env = &g_srvrun_env, 0};
   srvrun_step_ctx ctx  = {&cfg, &peer, &st, now_ms, 0};
@@ -4250,8 +4251,8 @@ static void test_srvrun_idle_first_send_mark_survives_garbage(void) {
   u8            obuf[1024], sh[8] = {0x40, 1, 2, 3, 4, 5, 6, 7};
   wired_obuf    ob = {obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(c, &f, &ob);
-  c->cc.cwnd               = 5000000;
-  c->srtt_ms               = 30;
+  c->pth[0].cc.cwnd        = 5000000;
+  c->pth[0].srtt_ms        = 30;
   c->resp[0].in_use        = 1;
   c->resp[0].stream_id     = 0;
   c->resp[0].stream_credit = sizeof body;
@@ -4321,7 +4322,7 @@ static void test_srvrun_rebind_updates_peer_port(void) {
   sr_make_confirmed_conn(&c, &f, &ob);
   wired_udp_addr(&old_peer, 4433, (const u8[4]){127, 0, 0, 1});
   wired_udp_addr(&new_peer, 9999, (const u8[4]){127, 0, 0, 1});
-  c.peer = old_peer;
+  c.pth[0].peer = old_peer;
   conntable_init(table, WIRED_CONNTABLE_CAP);
   {
     srvrun_cfg cfg = {
@@ -4330,8 +4331,8 @@ static void test_srvrun_rebind_updates_peer_port(void) {
     srvrun_step_ctx ctx = {&cfg, &new_peer, &st, 0, 0};
     srvrun_serve_slot(&ctx, 0, sr_ping_dg(&f));
   }
-  CHECK(c.peer.port_be == new_peer.port_be);
-  CHECK(ct_diffn(c.peer.addr, new_peer.addr, 16) == 0);
+  CHECK(c.pth[0].peer.port_be == new_peer.port_be);
+  CHECK(ct_diffn(c.pth[0].peer.addr, new_peer.addr, 16) == 0);
 }
 
 /* NAT REBIND -- ADDRESS (RFC 9000 9, naive subset): a confirmed connection
@@ -4350,7 +4351,7 @@ static void test_srvrun_rebind_updates_peer_addr(void) {
   sr_make_confirmed_conn(&c, &f, &ob);
   wired_udp_addr(&old_peer, 4433, (const u8[4]){127, 0, 0, 1});
   wired_udp_addr(&new_peer, 4433, (const u8[4]){10, 0, 0, 2});
-  c.peer = old_peer;
+  c.pth[0].peer = old_peer;
   conntable_init(table, WIRED_CONNTABLE_CAP);
   {
     srvrun_cfg cfg = {
@@ -4359,8 +4360,8 @@ static void test_srvrun_rebind_updates_peer_addr(void) {
     srvrun_step_ctx ctx = {&cfg, &new_peer, &st, 0, 0};
     srvrun_serve_slot(&ctx, 0, sr_ping_dg(&f));
   }
-  CHECK(c.peer.port_be == new_peer.port_be);
-  CHECK(ct_diffn(c.peer.addr, new_peer.addr, 16) == 0);
+  CHECK(c.pth[0].peer.port_be == new_peer.port_be);
+  CHECK(ct_diffn(c.pth[0].peer.addr, new_peer.addr, 16) == 0);
 }
 
 /* BOUNDARY: the ordinary case, no source-address change, leaves
@@ -4376,7 +4377,7 @@ static void test_srvrun_rebind_noop_when_address_unchanged(void) {
   ob                 = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&c, &f, &ob);
   wired_udp_addr(&peer, 4433, (const u8[4]){127, 0, 0, 1});
-  c.peer = peer;
+  c.pth[0].peer = peer;
   conntable_init(table, WIRED_CONNTABLE_CAP);
   {
     srvrun_cfg cfg = {
@@ -4385,8 +4386,8 @@ static void test_srvrun_rebind_noop_when_address_unchanged(void) {
     srvrun_step_ctx ctx = {&cfg, &peer, &st, 0, 0};
     srvrun_serve_slot(&ctx, 0, wired_mspan_of(sh, sizeof sh));
   }
-  CHECK(c.peer.port_be == peer.port_be);
-  CHECK(ct_diffn(c.peer.addr, peer.addr, 16) == 0);
+  CHECK(c.pth[0].peer.port_be == peer.port_be);
+  CHECK(ct_diffn(c.pth[0].peer.addr, peer.addr, 16) == 0);
 }
 
 /* PARTITION: rebind-port and rebind-addr are independent projections
@@ -4404,7 +4405,7 @@ static void test_srvrun_rebind_port_and_addr_independent(void) {
   sr_make_confirmed_conn(&c, &f, &ob);
   wired_udp_addr(&base, 4433, (const u8[4]){127, 0, 0, 1});
   wired_udp_addr(&port_only, 5555, (const u8[4]){127, 0, 0, 1});
-  c.peer = base;
+  c.pth[0].peer = base;
   conntable_init(table, WIRED_CONNTABLE_CAP);
   {
     srvrun_cfg cfg = {
@@ -4413,8 +4414,8 @@ static void test_srvrun_rebind_port_and_addr_independent(void) {
     srvrun_step_ctx ctx = {&cfg, &port_only, &st, 0, 0};
     srvrun_serve_slot(&ctx, 0, sr_ping_dg(&f));
   }
-  CHECK(c.peer.port_be == port_only.port_be);       /* moved */
-  CHECK(ct_diffn(c.peer.addr, base.addr, 16) == 0); /* untouched */
+  CHECK(c.pth[0].peer.port_be == port_only.port_be);       /* moved */
+  CHECK(ct_diffn(c.pth[0].peer.addr, base.addr, 16) == 0); /* untouched */
 }
 
 /* UNWANTED: boot-stage connections (srvrun_awaiting_confirm true)
@@ -4433,15 +4434,15 @@ static void test_srvrun_rebind_noop_during_boot(void) {
   conntable_init(table, WIRED_CONNTABLE_CAP);
   wired_udp_addr(&boot_peer, 4433, (const u8[4]){127, 0, 0, 1});
   wired_udp_addr(&other_peer, 9999, (const u8[4]){127, 0, 0, 2});
-  st.conns[0]      = (srvrun_conn){0};
-  st.conns[0].up   = 1; /* up, not yet confirmed: srvrun_awaiting_confirm */
-  st.conns[0].peer = boot_peer;
+  st.conns[0]    = (srvrun_conn){0};
+  st.conns[0].up = 1; /* up, not yet confirmed: srvrun_awaiting_confirm */
+  st.conns[0].pth[0].peer = boot_peer;
   {
     srvrun_step_ctx ctx = {&cfg, &other_peer, &st, 0, 0};
     srvrun_serve_slot(&ctx, 0, wired_mspan_of(sh, sizeof sh));
   }
-  CHECK(st.conns[0].peer.port_be == boot_peer.port_be);
-  CHECK(ct_diffn(st.conns[0].peer.addr, boot_peer.addr, 16) == 0);
+  CHECK(st.conns[0].pth[0].peer.port_be == boot_peer.port_be);
+  CHECK(ct_diffn(st.conns[0].pth[0].peer.addr, boot_peer.addr, 16) == 0);
 }
 
 /* UNWANTED: a slot that is not up (unused/freed) is left alone --
@@ -4464,8 +4465,8 @@ static void test_srvrun_rebind_noop_on_unused_slot(void) {
     srvrun_serve_slot(&ctx, 3, wired_mspan_of(sh, sizeof sh));
   }
   CHECK(st.conns[3].up == 0);
-  CHECK(st.conns[3].peer.port_be == 0);
-  CHECK(wired_udp_addr4_be(&st.conns[3].peer) == 0);
+  CHECK(st.conns[3].pth[0].peer.port_be == 0);
+  CHECK(wired_udp_addr4_be(&st.conns[3].pth[0].peer) == 0);
 }
 
 /* INTEGRATION: the address-follow in srvrun_serve_slot actually
@@ -4490,7 +4491,7 @@ static void test_srvrun_rebind_subsequent_send_targets_new_peer(void) {
   conntable_init(table, WIRED_CONNTABLE_CAP);
   sr_make_confirmed_conn(&st.conns[0], &f, &ob);
   wired_udp_addr(&from, 4433, (const u8[4]){127, 0, 0, 1});
-  st.conns[0].peer = from;
+  st.conns[0].pth[0].peer = from;
   wired_udp_addr(&rebound, 4433, (const u8[4]){127, 0, 0, 2});
   CHECK(conntable_insert(table, WIRED_CONNTABLE_CAP, g_cli_scid, 6) == 0);
   slen = client_seal_onertt(&f, ping, sizeof ping, spkt, sizeof spkt);
@@ -4501,8 +4502,8 @@ static void test_srvrun_rebind_subsequent_send_targets_new_peer(void) {
     srvrun_step_ctx ctx = {&cfg, &rebound, &st, 0, 0};
     srvrun_serve(&ctx, wired_mspan_of(spkt, slen));
   }
-  CHECK(st.conns[0].peer.port_be == rebound.port_be);
-  CHECK(ct_diffn(st.conns[0].peer.addr, rebound.addr, 16) == 0);
+  CHECK(st.conns[0].pth[0].peer.port_be == rebound.port_be);
+  CHECK(ct_diffn(st.conns[0].pth[0].peer.addr, rebound.addr, 16) == 0);
 }
 
 /* The path (fd, peer) as srvrun tracks it. */
@@ -4513,13 +4514,14 @@ static pathsel_key sr_pk(i64 fd, const sockaddr* peer) {
 /* The outstanding challenge slot for the path (fd, peer), or 0. */
 static pathsel_slot* sr_chal(srvrun_conn* c, i64 fd, const sockaddr* peer) {
   pathsel_key k = sr_pk(fd, peer);
-  return pathsel_find(&c->path, &k);
+  return pathsel_find(&c->pth[0].path, &k);
 }
 
 /* 1 if (fd, peer) is c's last validated path. */
 static int sr_valid(const srvrun_conn* c, i64 fd, const sockaddr* peer) {
   pathsel_key k = sr_pk(fd, peer);
-  return c->path.seeded && pathsel_key_eq(&c->path.last_valid, &k);
+  return c->pth[0].path.seeded &&
+         pathsel_key_eq(&c->pth[0].path.last_valid, &k);
 }
 
 /* A rebind challenges the new path with a nonzero 8-byte challenge. */
@@ -4536,7 +4538,7 @@ static void test_srvrun_path_challenge_generated_on_rebind(void) {
   sr_make_confirmed_conn(&c, &f, &ob);
   wired_udp_addr(&old_peer, 4433, (const u8[4]){127, 0, 0, 1});
   wired_udp_addr(&new_peer, 9999, (const u8[4]){127, 0, 0, 1});
-  c.peer = old_peer;
+  c.pth[0].peer = old_peer;
   conntable_init(table, WIRED_CONNTABLE_CAP);
   {
     srvrun_cfg cfg = {
@@ -4575,7 +4577,7 @@ static void test_srvrun_path_challenge_sent_to_new_peer(void) {
   sr_make_confirmed_conn(&c, &f, &ob);
   wired_udp_addr(&old_peer, 4433, (const u8[4]){127, 0, 0, 1});
   wired_udp_addr(&new_peer, 9999, (const u8[4]){127, 0, 0, 1});
-  c.peer = old_peer;
+  c.pth[0].peer = old_peer;
   conntable_init(table, WIRED_CONNTABLE_CAP);
   {
     srvrun_cfg cfg = {
@@ -4584,7 +4586,9 @@ static void test_srvrun_path_challenge_sent_to_new_peer(void) {
     srvrun_step_ctx ctx = {&cfg, &new_peer, &st, 0, 0};
     srvrun_serve_slot(&ctx, 0, sr_ping_dg(&f));
   }
-  CHECK(c.peer.port_be == new_peer.port_be); /* challenge targets new path */
+  CHECK(
+      c.pth[0].peer.port_be ==
+      new_peer.port_be); /* challenge targets new path */
   {
     /* Re-seal a PATH_CHALLENGE with the connection's own recorded challenge
      * data (a distinct 1-RTT packet, since c.l.path[0].tx_pn already advanced
@@ -4645,7 +4649,7 @@ static void test_srvrun_new_token_bound_to_switched_version(void) {
   new_token_frame nt;
   u64             now = wired_clock_epoch_secs();
   sr_make_confirmed_conn(&c, &f, &ob);
-  wired_udp_addr(&c.peer, 4433, (const u8[4]){127, 0, 0, 1});
+  wired_udp_addr(&c.pth[0].peer, 4433, (const u8[4]){127, 0, 0, 1});
   c.s.sdrv.client_version     = VERSION_1;
   c.s.sdrv.negotiated_version = VERSION_2;
   n                           = srvrun_newtok_seal(&c, now, out, sizeof out);
@@ -4654,9 +4658,9 @@ static void test_srvrun_new_token_bound_to_switched_version(void) {
   CHECK(new_token_decode(pl, pll, &nt) != 0);
   /* v1 first: a use is recorded only once a token opens (single use) */
   CHECK(!srvrun_newtok_ok(
-      &c.peer, VERSION_1, wired_span_of(nt.token, nt.length), now));
+      &c.pth[0].peer, VERSION_1, wired_span_of(nt.token, nt.length), now));
   CHECK(srvrun_newtok_ok(
-      &c.peer, VERSION_2, wired_span_of(nt.token, nt.length), now));
+      &c.pth[0].peer, VERSION_2, wired_span_of(nt.token, nt.length), now));
 }
 
 static void test_srvrun_new_token_after_confirm_and_migration(void) {
@@ -4672,14 +4676,14 @@ static void test_srvrun_new_token_after_confirm_and_migration(void) {
   sr_make_confirmed_conn(&c, &f, &ob);
   wired_udp_addr(&a, 4433, (const u8[4]){127, 0, 0, 1});
   wired_udp_addr(&b, 9999, (const u8[4]){127, 0, 0, 2});
-  cfg.fd            = -1;
-  cfg.env           = &g_srvrun_env;
-  ctx.cfg           = &cfg;
-  c.peer            = a;
-  c.path.seeded     = 1;
-  c.path.last_valid = srvrun_send_key(&cfg, &c);
-  sent              = g_srvrun_send_count;
-  m                 = srvrun_newtok_mark_of(&c);
+  cfg.fd                   = -1;
+  cfg.env                  = &g_srvrun_env;
+  ctx.cfg                  = &cfg;
+  c.pth[0].peer            = a;
+  c.pth[0].path.seeded     = 1;
+  c.pth[0].path.last_valid = srvrun_send_key(&cfg, &c);
+  sent                     = g_srvrun_send_count;
+  m                        = srvrun_newtok_mark_of(&c);
   srvrun_send_new_token(&ctx, &c, &m); /* a step with no event: none */
   CHECK(g_srvrun_send_count == sent);
   m.confirmed = 0; /* the step that sent HANDSHAKE_DONE */
@@ -4689,11 +4693,12 @@ static void test_srvrun_new_token_after_confirm_and_migration(void) {
   srvrun_send_new_token(&ctx, &c, &m); /* once */
   CHECK(g_srvrun_send_count == sent + 1);
   CHECK(sr_newtok_accepted(&c, &f, &a) == 1);
-  c.peer = b; /* migrated, not yet validated: nothing owed */
-  m      = srvrun_newtok_mark_of(&c);
+  c.pth[0].peer = b; /* migrated, not yet validated: nothing owed */
+  m             = srvrun_newtok_mark_of(&c);
   srvrun_send_new_token(&ctx, &c, &m);
   CHECK(g_srvrun_send_count == sent + 1);
-  c.path.last_valid = srvrun_send_key(&cfg, &c); /* this step validated b */
+  c.pth[0].path.last_valid =
+      srvrun_send_key(&cfg, &c); /* this step validated b */
   srvrun_send_new_token(&ctx, &c, &m);
   CHECK(g_srvrun_send_count == sent + 2);
   CHECK(sr_newtok_accepted(&c, &f, &b) == 1);
@@ -4751,14 +4756,14 @@ static void test_srvrun_new_token_resent_until_acked(void) {
   srvrun_rst*        e;
   usz                sent;
   sr_make_confirmed_conn(&c, &f, &ob);
-  wired_udp_addr(&c.peer, 4433, (const u8[4]){127, 0, 0, 1});
-  cfg.fd            = -1;
-  cfg.env           = &g_srvrun_env;
-  ctx.cfg           = &cfg;
-  c.path.seeded     = 1;
-  c.path.last_valid = srvrun_send_key(&cfg, &c);
-  m                 = srvrun_newtok_mark_of(&c);
-  m.confirmed       = 0; /* the step that sent HANDSHAKE_DONE */
+  wired_udp_addr(&c.pth[0].peer, 4433, (const u8[4]){127, 0, 0, 1});
+  cfg.fd                   = -1;
+  cfg.env                  = &g_srvrun_env;
+  ctx.cfg                  = &cfg;
+  c.pth[0].path.seeded     = 1;
+  c.pth[0].path.last_valid = srvrun_send_key(&cfg, &c);
+  m                        = srvrun_newtok_mark_of(&c);
+  m.confirmed              = 0; /* the step that sent HANDSHAKE_DONE */
   srvrun_send_new_token(&ctx, &c, &m);
   e = sr_kept_new_token(&c);
   CHECK(e != 0);
@@ -4796,7 +4801,7 @@ static void sr_confirm_and_rebind(
   ob                  = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(c, f, &ob);
   sr_path_test_peers(&old_peer, new_peer);
-  c->peer = old_peer;
+  c->pth[0].peer = old_peer;
   conntable_init(table, WIRED_CONNTABLE_CAP);
   {
     srvrun_cfg cfg = {
@@ -4885,10 +4890,10 @@ static void test_srvrun_path_response_without_challenge_is_noop(void) {
   ob                                 = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&c, &f, &ob);
   wired_udp_addr(&peer, 4433, (const u8[4]){127, 0, 0, 1});
-  c.peer = peer;
+  c.pth[0].peer = peer;
   conntable_init(table, WIRED_CONNTABLE_CAP);
   sr_send_path_response(&f, &st, &peer, resp_data);
-  CHECK(!c.path.slot[0].in_use && !c.path.slot[1].in_use);
+  CHECK(!c.pth[0].path.slot[0].in_use && !c.pth[0].path.slot[1].in_use);
   CHECK(sr_valid(&c, -1, &peer));
 }
 
@@ -4912,7 +4917,7 @@ static void test_srvrun_path_challenge_rearmed_on_second_rebind(void) {
   wired_udp_addr(&old_peer, 4433, (const u8[4]){127, 0, 0, 1});
   wired_udp_addr(&mid_peer, 5555, (const u8[4]){127, 0, 0, 1});
   wired_udp_addr(&final_peer, 9999, (const u8[4]){127, 0, 0, 1});
-  c.peer = old_peer;
+  c.pth[0].peer = old_peer;
   conntable_init(table, WIRED_CONNTABLE_CAP);
   {
     srvrun_step_ctx ctx = {&cfg, &mid_peer, &st, 0, 0};
@@ -4949,15 +4954,15 @@ static void test_srvrun_path_challenge_noop_during_boot(void) {
   conntable_init(table, WIRED_CONNTABLE_CAP);
   wired_udp_addr(&boot_peer, 4433, (const u8[4]){127, 0, 0, 1});
   wired_udp_addr(&other_peer, 9999, (const u8[4]){127, 0, 0, 2});
-  st.conns[0]      = (srvrun_conn){0};
-  st.conns[0].up   = 1; /* up, not yet confirmed: srvrun_awaiting_confirm */
-  st.conns[0].peer = boot_peer;
+  st.conns[0]    = (srvrun_conn){0};
+  st.conns[0].up = 1; /* up, not yet confirmed: srvrun_awaiting_confirm */
+  st.conns[0].pth[0].peer = boot_peer;
   {
     srvrun_step_ctx ctx = {&cfg, &other_peer, &st, 0, 0};
     srvrun_serve_slot(&ctx, 0, wired_mspan_of(sh, sizeof sh));
   }
-  CHECK(!st.conns[0].path.slot[0].in_use);
-  CHECK(!st.conns[0].path.slot[1].in_use);
+  CHECK(!st.conns[0].pth[0].path.slot[0].in_use);
+  CHECK(!st.conns[0].pth[0].path.slot[1].in_use);
 }
 
 /* An RNG failure during challenge generation sends no PATH_CHALLENGE
@@ -4975,7 +4980,7 @@ static void test_srvrun_path_challenge_rng_failure_sends_nothing(void) {
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&c, &f, &ob);
   sr_path_test_peers(&old_peer, &new_peer);
-  c.peer = old_peer;
+  c.pth[0].peer = old_peer;
   conntable_init(table, WIRED_CONNTABLE_CAP);
   send_before = srvrun_test_send_count();
   srvrun_test_force_challenge_rng_fail(1);
@@ -4991,7 +4996,7 @@ static void test_srvrun_path_challenge_rng_failure_sends_nothing(void) {
   CHECK(sr_chal(&c, -1, &old_peer) == 0);
   CHECK(srvrun_test_send_count() == send_before); /* c->peer still rebinds --
     only the challenge send itself is skipped */
-  CHECK(c.peer.port_be == new_peer.port_be);
+  CHECK(c.pth[0].peer.port_be == new_peer.port_be);
 }
 
 static const u8 g_sr_ping[1]  = {0x01};
@@ -5008,7 +5013,7 @@ static void sr_path_setup(
   wired_obuf ob = {obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(c, f, &ob);
   sr_path_test_peers(old_peer, new_peer);
-  c->peer = *old_peer;
+  c->pth[0].peer = *old_peer;
   conntable_init(table, WIRED_CONNTABLE_CAP);
 }
 
@@ -5040,8 +5045,8 @@ static void sr_path_serve(
 }
 
 static int sr_peer_is(const srvrun_conn* c, const sockaddr* p) {
-  return c->peer.port_be == p->port_be &&
-         ct_diffn(c->peer.addr, p->addr, 16) == 0;
+  return c->pth[0].peer.port_be == p->port_be &&
+         ct_diffn(c->pth[0].peer.addr, p->addr, 16) == 0;
 }
 
 /* RFC 9000 9.3: a non-probing packet with a new largest number from a new
@@ -5165,17 +5170,17 @@ static void test_srvrun_path_pref_drops_newer_on_old_socket(void) {
   sockaddr      old_peer, new_peer;
   srvrun_state  st = {table, &c};
   sr_path_setup(&c, &f, table, &old_peer, &new_peer);
-  c.tx_fd              = 9;
+  c.pth[0].tx_fd       = 9;
   g_srvrun_env.pref_fd = 9;
   g_srvrun_env.rx_fd   = 9;
   sr_path_serve(&f, &st, &old_peer, 5, wired_span_of(g_sr_ping, 1));
   g_srvrun_env.rx_fd = 0;
   sr_path_serve(&f, &st, &old_peer, 6, wired_span_of(g_sr_ping, 1));
   CHECK(recvpn_seen(&c.l.path[0].ack_recv.r[PNS_APP], 6) == 0);
-  CHECK(c.tx_fd == 9);
+  CHECK(c.pth[0].tx_fd == 9);
   sr_path_serve(&f, &st, &old_peer, 4, wired_span_of(g_sr_ping, 1));
   CHECK(recvpn_seen(&c.l.path[0].ack_recv.r[PNS_APP], 4) == 1);
-  CHECK(c.tx_fd == 9);
+  CHECK(c.pth[0].tx_fd == 9);
   g_srvrun_env.pref_fd = 0;
 }
 
@@ -5247,7 +5252,7 @@ static void test_srvrun_zerortt_wait_in_ack_delay(void) {
   wired_udp_addr(&peer, 4472, (const u8[4]){127, 0, 0, 1});
   CHECK(wired_udp_bind(sfd, &srv) >= 0);
   CHECK(wired_udp_bind(cfd, &peer) >= 0);
-  c.peer = peer;
+  c.pth[0].peer = peer;
   srvloop_app_ack_append(&c.l, buf, sizeof buf); /* nothing owed before */
   n            = sr_seal_zerortt_ping(&c, 9, pkt, sizeof pkt);
   c.boot.rx_ms = 100; /* the clock srvrun_serve_slot stamps on arrival */
@@ -5302,7 +5307,7 @@ static void test_srvrun_path_ack_goes_to_new_path(void) {
   CHECK(wired_udp_bind(sfd, &srv) >= 0);
   CHECK(wired_udp_bind(ofd, &old_peer) >= 0);
   CHECK(wired_udp_bind(nfd, &new_peer) >= 0);
-  c.peer                             = old_peer;
+  c.pth[0].peer                      = old_peer;
   c.l.path[0].app_ack_policy.pending = 1; /* one ack-eliciting packet unacked */
   sr_path_serve_fd(&f, &st, &new_peer, sfd, 5, wired_span_of(g_sr_ping, 1));
   while (poll_wait_readable(nfd, 0) > 0) {
@@ -5475,7 +5480,9 @@ static void sr_tick(srvrun_state* st, u64 now) {
   srvrun_path_tick(&ctx, &st->conns[0]);
 }
 
-static int sr_on_pref(const srvrun_conn* c) { return c->tx_fd == SR_PREF_FD; }
+static int sr_on_pref(const srvrun_conn* c) {
+  return c->pth[0].tx_fd == SR_PREF_FD;
+}
 
 /* RFC 9000 9.3: a straggler on the old path, delivered last, does not
  * strand the server there. */
@@ -5558,10 +5565,10 @@ static void test_srvrun_path_revert_to_last_validated(void) {
   sr_resp(&f, &st, &new_peer, 6, sr_chal(&c, -1, &new_peer)->data);
   CHECK(sr_valid(&c, -1, &new_peer));
   sr_np_pref(&f, &st, &old_peer, 7);
-  CHECK(c.path.gated && sr_peer_is(&c, &new_peer));
+  CHECK(c.pth[0].path.gated && sr_peer_is(&c, &new_peer));
   sr_tick(&st, 1000000);
   CHECK(sr_peer_is(&c, &new_peer) && !sr_on_pref(&c));
-  CHECK(!c.path.gated);
+  CHECK(!c.pth[0].path.gated);
   g_srvrun_env.pref_fd = 0;
 }
 
@@ -5639,14 +5646,14 @@ static void test_srvrun_path_leave_gated_challenges_send_path(void) {
   sr_ncid(&f, &st, &old_peer, 4, sr_cid(1, 0, 0xc1));
   sr_np(&f, &st, &new_peer, 5);
   sr_np_pref(&f, &st, &old_peer, 6);
-  CHECK(sr_peer_is(&c, &new_peer) && c.path.gated);
+  CHECK(sr_peer_is(&c, &new_peer) && c.pth[0].path.gated);
   CHECK(sr_chal(&c, -1, &new_peer) && sr_chal(&c, SR_PREF_FD, &old_peer));
   CHECK(sr_chal(&c, -1, &old_peer) == 0); /* evicted, not the send path */
   CHECK(sr_valid(&c, -1, &old_peer));
   bytes_memcpy(dn, sr_chal(&c, -1, &new_peer)->data, PATH_DATA);
   bytes_memcpy(dp, sr_chal(&c, SR_PREF_FD, &old_peer)->data, PATH_DATA);
   sr_np(&f, &st, &old_peer, 7);
-  CHECK(sr_peer_is(&c, &old_peer) && !c.path.gated);
+  CHECK(sr_peer_is(&c, &old_peer) && !c.pth[0].path.gated);
   CHECK(ct_diff8(dn, sr_chal(&c, -1, &new_peer)->data) != 0);
   CHECK(ct_diff8(dp, sr_chal(&c, SR_PREF_FD, &old_peer)->data) == 0);
   g_srvrun_env.pref_fd = 0;
@@ -5668,7 +5675,7 @@ static void test_srvrun_path_send_path_failure_keeps_target(void) {
   sr_chal(&c, SR_PREF_FD, &old_peer)->first_ms = 1000000;
   sr_tick(&st, srvrun_path_abandon_ms(&c));
   CHECK(sr_peer_is(&c, &old_peer) && !sr_on_pref(&c));
-  CHECK(c.path.gated);
+  CHECK(c.pth[0].path.gated);
   CHECK(sr_chal(&c, SR_PREF_FD, &old_peer) != 0);
   g_srvrun_env.pref_fd = 0;
 }
@@ -5689,7 +5696,7 @@ static void test_srvrun_path_valid_send_path_is_revert_path(void) {
   CHECK(sr_valid(&c, -1, &new_peer));
   sr_tick(&st, 1000000);
   CHECK(sr_peer_is(&c, &new_peer) && !sr_on_pref(&c));
-  CHECK(!c.path.gated);
+  CHECK(!c.pth[0].path.gated);
   g_srvrun_env.pref_fd = 0;
 }
 
@@ -5728,7 +5735,7 @@ static void test_srvrun_path_rebind_keeps_cid(void) {
   CHECK(sr_peer_is(&c, &new_peer));
   CHECK(c.l.path[0].cli_scid[0] == 'C');
   k = sr_pk(-1, &new_peer);
-  CHECK(peercid_of(&c.pcid, &k)->seq == 0);
+  CHECK(peercid_of(&c.pth[0].pcid, &k)->seq == 0);
 }
 
 /* RFC 9000 8.2.3: an acknowledgment of the packet carrying a
@@ -5757,14 +5764,14 @@ static void test_srvrun_path_abandon_timer(void) {
   srvrun_conn c = {0};
   srvrun_conn init;
   u64         base;
-  rtt_init(&c.rtt);
-  init               = c;
-  base               = 3 * srvrun_pto_deadline_ms(&init, 0);
-  c.rtt.smoothed_rtt = 1000; /* 1 ms: smaller than the initial RTT */
-  c.rtt.rttvar       = 500;
+  rtt_init(&c.pth[0].rtt);
+  init                      = c;
+  base                      = 3 * srvrun_pto_deadline_ms(&init, 0, 0);
+  c.pth[0].rtt.smoothed_rtt = 1000; /* 1 ms: smaller than the initial RTT */
+  c.pth[0].rtt.rttvar       = 500;
   CHECK(srvrun_path_abandon_ms(&c) == base);
-  c.rtt.smoothed_rtt = 5000000; /* 5 s */
-  CHECK(srvrun_path_abandon_ms(&c) == 3 * srvrun_pto_deadline_ms(&c, 0));
+  c.pth[0].rtt.smoothed_rtt = 5000000; /* 5 s */
+  CHECK(srvrun_path_abandon_ms(&c) == 3 * srvrun_pto_deadline_ms(&c, 0, 0));
   CHECK(srvrun_path_abandon_ms(&c) > base);
 }
 
@@ -5782,9 +5789,9 @@ static void test_srvrun_path_challenge_retransmit(void) {
   sr_np(&f, &st, &new_peer, 5);
   s = sr_chal(&c, -1, &new_peer);
   bytes_memcpy(d, s->data, PATH_DATA);
-  sr_tick(&st, srvrun_pto_deadline_ms(&c, 0) - 1);
+  sr_tick(&st, srvrun_pto_deadline_ms(&c, 0, 0) - 1);
   CHECK(ct_diff8(d, s->data) == 0 && s->tries == 0);
-  sr_tick(&st, srvrun_pto_deadline_ms(&c, 0));
+  sr_tick(&st, srvrun_pto_deadline_ms(&c, 0, 0));
   CHECK(sr_chal(&c, -1, &new_peer) == s);
   CHECK(ct_diff8(d, s->data) != 0 && s->tries == 1);
 }
@@ -5817,9 +5824,9 @@ static void test_srvrun_path_resend_floor(void) {
   srvrun_state  st = {table, &c};
   sr_path_setup(&c, &f, table, &old_peer, &new_peer);
   sr_np(&f, &st, &new_peer, 5);
-  c.rtt.smoothed_rtt = 1000; /* 1 ms: below the initial RTT */
-  c.rtt.rttvar       = 500;
-  sr_tick(&st, srvrun_pto_deadline_ms(&c, 0));
+  c.pth[0].rtt.smoothed_rtt = 1000; /* 1 ms: below the initial RTT */
+  c.pth[0].rtt.rttvar       = 500;
+  sr_tick(&st, srvrun_pto_deadline_ms(&c, 0, 0));
   CHECK(sr_chal(&c, -1, &new_peer)->tries == 0);
   sr_tick(&st, srvrun_path_abandon_ms(&c) / 3);
   CHECK(sr_chal(&c, -1, &new_peer)->tries == 1);
@@ -5854,7 +5861,7 @@ static void test_srvrun_path_empty_cid_not_retired(void) {
   sr_resp(&f, &st, &new_peer, 6, sr_chal(&c, -1, &new_peer)->data);
   sr_tick(&st, 1000000);
   CHECK(sr_chal(&c, -1, &old_peer) == 0);
-  CHECK(c.pcid.e[0].in_use && c.pcid.retire_n == 0);
+  CHECK(c.pth[0].pcid.e[0].in_use && c.pth[0].pcid.retire_n == 0);
 }
 
 /* RFC 9000 9.3 / 5.1: a client using a zero-length ID migrates without a
@@ -5951,7 +5958,7 @@ static void sr_ncid_burst(srvrun_conn* c, const u8 (*fr)[2], usz n) {
 static u32 sr_pool_seqs(const srvrun_conn* c) {
   u32 m = 0;
   for (usz i = 0; i < PEERCID_CAP; i++) {
-    m |= (u32)(c->pcid.e[i].in_use) << c->pcid.e[i].seq;
+    m |= (u32)(c->pth[0].pcid.e[i].in_use) << c->pth[0].pcid.e[i].seq;
   }
   return m;
 }
@@ -5972,7 +5979,7 @@ static void test_srvrun_ncid_burst(void) {
     }
   }
   CHECK(sr_pool_seqs(&c) == 0xf0);
-  CHECK(retired == 0x0f && c.pcid.retire_n == 0);
+  CHECK(retired == 0x0f && c.pth[0].pcid.retire_n == 0);
   CHECK(!c.closing && sr_close_code(&c, &is_app) == ~0ULL);
 }
 
@@ -6087,8 +6094,8 @@ static void sr_net_open(sr_net* n, srvrun_conn* c) {
   CHECK(wired_udp_bind(n->pfd, &n->pref) >= 0);
   CHECK(wired_udp_bind(n->afd, &n->a) >= 0);
   CHECK(wired_udp_bind(n->bfd, &n->b) >= 0);
-  c->peer              = n->a;
-  c->tx_fd             = n->sfd;
+  c->pth[0].peer       = n->a;
+  c->pth[0].tx_fd      = n->sfd;
   g_srvrun_env.pref_fd = n->pfd;
 }
 
@@ -6311,7 +6318,7 @@ static void test_srvrun_path_wire_busy_probe_answered(void) {
   CHECK(r.n == 1 && r.resp == 1 && r.chal == 0);
   CHECK(r.len <= 3 * probe_len);
   CHECK(r.dcid0 == 0xc1); /* answered under the spare, sequence 1 */
-  CHECK(c.pcid.e[1].in_use == 0);
+  CHECK(c.pth[0].pcid.e[1].in_use == 0);
   {
     int retire = 0; /* kept RETIRE_CONNECTION_ID (0x19) frames for seq 1 */
     for (usz i = 0; i < SRVRUN_RST_RETX; i++) {
@@ -6497,7 +6504,7 @@ static void test_srvrun_path_wire_ngtcp2_trace(void) {
   CHECK(r.retire == 1 && r.retire_seq == 1);
   CHECK(r.retire_dcid0 == 0x75);
   for (usz i = 0; i < PEERCID_CAP; i++) {
-    CHECK(!c.pcid.e[i].in_use || c.pcid.e[i].seq != 1);
+    CHECK(!c.pth[0].pcid.e[i].in_use || c.pth[0].pcid.e[i].seq != 1);
   }
   sr_net_close(&n);
 }
@@ -6634,10 +6641,12 @@ static void sr_retire_burst(srvrun_conn* c, const u8* seq, usz n) {
         0,  0,   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
     sr_spare_setup(c, &f, table, &cfg);
   }
-  peer          = c->peer;
+  peer          = c->pth[0].peer;
   g_sr_serve_id = &id; /* the reissued IDs' tokens derive from id */
   sr_serve_at(&f, &st, &a, 5, wired_span_of((const u8[]){0x19, 0}, 2));
-  CHECK(c->mig.scid == 2 && c->mig.spare == 1 && c->mig.next == 3);
+  CHECK(
+      c->pth[0].mig.scid == 2 && c->pth[0].mig.spare == 1 &&
+      c->pth[0].mig.next == 3);
   for (usz i = 0; i < n; i++) {
     pl[2 * i]     = 0x19;
     pl[2 * i + 1] = seq[i];
@@ -6651,7 +6660,9 @@ static void sr_retire_burst(srvrun_conn* c, const u8* seq, usz n) {
 static void test_srvrun_retire_burst(void) {
   srvrun_conn c;
   sr_retire_burst(&c, (const u8[]){1, 1, 1, 1, 1, 2}, 6);
-  CHECK(c.mig.scid > 2 && c.mig.spare > 2 && c.mig.next == 5);
+  CHECK(
+      c.pth[0].mig.scid > 2 && c.pth[0].mig.spare > 2 &&
+      c.pth[0].mig.next == 5);
   CHECK(!c.closing);
 }
 
@@ -6709,11 +6720,11 @@ static void test_srvrun_retire_bound(void) {
   }
   c.wtx.rst_none = 0; /* entries set by hand */
   sr_ncid(&f, &st, &old_peer, 4, sr_cid(1, 1, 0xc1));
-  CHECK(c.pcid.retire_n == 1);
+  CHECK(c.pth[0].pcid.retire_n == 1);
   CHECK(sr_kept(&c, 0x19) == 0);
   c.rst[0].pln = 0;
   sr_tick(&st, 1);
-  CHECK(c.pcid.retire_n == 0);
+  CHECK(c.pth[0].pcid.retire_n == 0);
   CHECK(sr_kept(&c, 0x19) == 1);
 }
 
@@ -6833,12 +6844,14 @@ static void test_srvrun_path_migration_resets_cc(void) {
   srvrun_state  st = {table, &c};
   sr_path_setup(&c, &f, table, &old_peer, &new_peer);
   wired_udp_addr(&other, 4433, (const u8[4]){127, 0, 0, 2});
-  c.cc.cwnd = 999999;
-  c.srtt_ms = 77;
+  c.pth[0].cc.cwnd = 999999;
+  c.pth[0].srtt_ms = 77;
   sr_migrate_validated(&f, &st, &c, &other);
-  CHECK(c.cc.cwnd == CC_INIT_WINDOW);
-  CHECK(c.srtt_ms == 0 && c.rtt.have_sample == 0);
-  CHECK(c.mig.cc_from_pn != 0 && c.mig.cc_from_pn <= c.l.path[0].tx_pn);
+  CHECK(c.pth[0].cc.cwnd == CC_INIT_WINDOW);
+  CHECK(c.pth[0].srtt_ms == 0 && c.pth[0].rtt.have_sample == 0);
+  CHECK(
+      c.pth[0].mig.cc_from_pn != 0 &&
+      c.pth[0].mig.cc_from_pn <= c.l.path[0].tx_pn);
 }
 
 /* RFC 9000 9.4: a change of the peer's port alone keeps them. */
@@ -6849,11 +6862,11 @@ static void test_srvrun_path_port_only_keeps_cc(void) {
   sockaddr      old_peer, new_peer;
   srvrun_state  st = {table, &c};
   sr_path_setup(&c, &f, table, &old_peer, &new_peer);
-  c.cc.cwnd = 999999;
-  c.srtt_ms = 77;
+  c.pth[0].cc.cwnd = 999999;
+  c.pth[0].srtt_ms = 77;
   sr_migrate_validated(&f, &st, &c, &new_peer);
-  CHECK(c.cc.cwnd == 999999 && c.srtt_ms == 77);
-  CHECK(c.mig.cc_from_pn == 0);
+  CHECK(c.pth[0].cc.cwnd == 999999 && c.pth[0].srtt_ms == 77);
+  CHECK(c.pth[0].mig.cc_from_pn == 0);
 }
 
 /* RFC 9000 9.4: an ACK of packets sent before the reset (on the old path)
@@ -6866,7 +6879,7 @@ static void test_srvrun_path_old_path_ack_ignored(void) {
   wired_obuf    ob = {obuf, sizeof obuf, 0};
   u64           pn0;
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.cc.cwnd           = 1u << 20;
+  c.pth[0].cc.cwnd    = 1u << 20;
   c.resp[0].in_use    = 1;
   c.resp[0].stream_id = 0;
   pn0                 = c.l.path[0].tx_pn;
@@ -6880,18 +6893,18 @@ static void test_srvrun_path_old_path_ack_ignored(void) {
     u64             cwnd;
     srvrun_pump_sess(&ctx, 0);
     CHECK(wired_sendsess_inflight(&c.resp[0].sess) == 4);
-    rtt_init(&c.rtt);
-    c.mig.cc_from_pn =
+    rtt_init(&c.pth[0].rtt);
+    c.pth[0].mig.cc_from_pn =
         c.l.path[0].tx_pn; /* the reset came after these went out */
-    cwnd                  = c.cc.cwnd;
+    cwnd                  = c.pth[0].cc.cwnd;
     c.l.path[0].ack_lo[0] = pn0;
     c.l.path[0].ack_hi[0] = pn0 + 3;
     c.l.path[0].ack_n     = 1;
     ctx.now_ms            = 50;
     srvrun_feed_acks(&ctx, &cfg, &c);
     CHECK(wired_sendsess_inflight(&c.resp[0].sess) == 0);
-    CHECK(c.rtt.have_sample == 0);
-    CHECK(c.cc.cwnd == cwnd);
+    CHECK(c.pth[0].rtt.have_sample == 0);
+    CHECK(c.pth[0].cc.cwnd == cwnd);
   }
 }
 
@@ -7263,8 +7276,8 @@ static void test_srvrun_batch_serves_each(void) {
   CHECK(st.conns[0].up == 1);
   CHECK(st.conns[1].up == 1);
   /* each slot keeps its own message's source as the reply target */
-  CHECK(st.conns[0].peer.port_be == 0x1111);
-  CHECK(st.conns[1].peer.port_be == 0x2222);
+  CHECK(st.conns[0].pth[0].peer.port_be == 0x1111);
+  CHECK(st.conns[1].pth[0].peer.port_be == 0x2222);
 }
 
 /* Body handler for the takeover test: 2.5 chunks of a counting pattern. */
@@ -7511,7 +7524,7 @@ static void test_srvrun_parallel_responses_three_streams(void) {
   conntable_init(table, WIRED_CONNTABLE_CAP);
   sr_make_confirmed_conn(&st.conns[0], &f, &ob);
   st.conns[0].l.resp_external = 1;
-  st.conns[0].peer            = srv;
+  st.conns[0].pth[0].peer     = srv;
   CHECK(conntable_insert(table, WIRED_CONNTABLE_CAP, g_cli_scid, 6) == 0);
   for (usz i = 0; i < 3; i++) {
     buckets[i].buf = asm_bufs[i];
@@ -7639,7 +7652,7 @@ static void test_srvrun_takeover_streams_large_body(void) {
   conntable_init(table, WIRED_CONNTABLE_CAP);
   sr_make_confirmed_conn(&st.conns[0], &f, &ob);
   st.conns[0].l.resp_external = 1;
-  st.conns[0].peer            = srv;
+  st.conns[0].pth[0].peer     = srv;
   CHECK(conntable_insert(table, WIRED_CONNTABLE_CAP, g_cli_scid, 6) == 0);
   {
     wired_obuf gob = {get, sizeof get, 0};
@@ -7739,8 +7752,8 @@ static void sr_cc_algo_reaches_conn(int algo) {
     srvrun_serve(&ctx, wired_mspan_of(dg, total));
   }
   CHECK(st.conns[0].up == 1);
-  CHECK(st.conns[0].cc.algo == algo);
-  CHECK(st.conns[0].cc.cwnd == CC_INIT_WINDOW);
+  CHECK(st.conns[0].pth[0].cc.algo == algo);
+  CHECK(st.conns[0].pth[0].cc.cwnd == CC_INIT_WINDOW);
 }
 
 static void test_srvrun_cc_algo_selected(void) {
@@ -7754,8 +7767,8 @@ static void test_srvrun_cc_algo_selected(void) {
 static void test_srvrun_hystart_ends_slow_start(void) {
   srvrun_conn* c = &g_srvrun_state.conns[3];
   *c             = (srvrun_conn){0};
-  cc_init(&c->cc);
-  hystart_init(&c->hs);
+  cc_init(&c->pth[0].cc);
+  hystart_init(&c->pth[0].hs);
   c->up = 1;
   wired_sendsess_arm(&c->resp[0].sess, g_srvrun_respstore[3][0], 16000, 100);
   {
@@ -7769,7 +7782,7 @@ static void test_srvrun_hystart_ends_slow_start(void) {
     for (u64 pn = 0; pn < 8; pn++) {
       srvrun_hystart_ack(c, pn, pn, 40);
     }
-    CHECK(c->cc.ssthresh == ~(u64)0); /* still slow start */
+    CHECK(c->pth[0].cc.ssthresh == ~(u64)0); /* still slow start */
     /* round 2: RTT jumped to 60 >= 40 + eta(5): Conservative Slow Start
      * (RFC 9406 4.2) on the 8th sample -- growth drops to a quarter */
     for (u64 pn = 8; pn < 16; pn++) {
@@ -7780,8 +7793,8 @@ static void test_srvrun_hystart_ends_slow_start(void) {
     for (u64 pn = 8; pn < 16; pn++) {
       srvrun_hystart_ack(c, pn, pn, 160);
     }
-    CHECK(c->cc.ssthresh == ~(u64)0);
-    CHECK(srvrun_css_acked(c, 1200) == 300);
+    CHECK(c->pth[0].cc.ssthresh == ~(u64)0);
+    CHECK(srvrun_css_acked(&c->pth[0], 1200) == 300);
     /* rounds 3..6 stay at 160 (above the ~145 baseline: no spurious
      * resume); the ACK opening round 7 is the 5th CSS
      * round boundary (round 2's end was the 1st) and ends slow start */
@@ -7795,12 +7808,12 @@ static void test_srvrun_hystart_ends_slow_start(void) {
         srvrun_hystart_ack(c, k, 200, 360);
       }
     }
-    CHECK(c->cc.ssthresh == ~(u64)0); /* 4 CSS round ends so far */
+    CHECK(c->pth[0].cc.ssthresh == ~(u64)0); /* 4 CSS round ends so far */
     c->l.path[0].tx_pn = 49;
     srvrun_hystart_ack(c, 48, 200, 360);
   }
-  CHECK(c->cc.ssthresh == c->cc.cwnd); /* slow start ended */
-  CHECK(srvrun_css_acked(c, 1200) == 1200);
+  CHECK(c->pth[0].cc.ssthresh == c->pth[0].cc.cwnd); /* slow start ended */
+  CHECK(srvrun_css_acked(&c->pth[0], 1200) == 1200);
   c->up = 0;
 }
 
@@ -7810,14 +7823,14 @@ static void test_srvrun_hystart_ends_slow_start(void) {
 static void test_srvrun_css_quarter_growth_on_ack(void) {
   srvrun_conn* c = &g_srvrun_state.conns[3];
   *c             = (srvrun_conn){0};
-  cc_init(&c->cc);
-  hystart_init(&c->hs);
-  c->hs.css = 1;
-  c->up     = 1;
+  cc_init(&c->pth[0].cc);
+  hystart_init(&c->pth[0].hs);
+  c->pth[0].hs.css = 1;
+  c->up            = 1;
   wired_sendsess_arm(&c->resp[0].sess, g_srvrun_respstore[3][0], 16000, 100);
   {
     wired_sendq_slice sl;
-    u64               w0 = c->cc.cwnd;
+    u64               w0 = c->pth[0].cc.cwnd;
     CHECK(wired_sendsess_take(&c->resp[0].sess, &sl) == 1);
     CHECK(wired_sendsess_sent(&c->resp[0].sess, &sl, 0, 0) == 1);
     sentmeta_on_sent(&c->l.path[0].sent, &(sentmeta_out){0, 0, 1, 1, 100, 1});
@@ -7826,7 +7839,7 @@ static void test_srvrun_css_quarter_growth_on_ack(void) {
     srvrun_cc_range(c, &c->resp[0].sess, 0, 0);
     srvrun_ackstep_scan(c, 40);
     srvrun_ackstep_grow(c, 40);
-    CHECK(c->cc.cwnd == w0 + 25);
+    CHECK(c->pth[0].cc.cwnd == w0 + 25);
   }
   c->up = 0;
 }
@@ -7838,30 +7851,30 @@ static void test_srvrun_css_quarter_growth_on_ack(void) {
 static void test_srvrun_hystart_after_loss(void) {
   srvrun_conn* c = &g_srvrun_state.conns[3];
   *c             = (srvrun_conn){0};
-  cc_init(&c->cc);
-  hystart_init(&c->hs);
-  cc_on_loss(&c->cc, 0, 10);
-  cc_on_persistent(&c->cc);
-  c->hs.css          = 1;
-  c->hs.css_rounds   = 5;
-  c->l.path[0].tx_pn = 9;
-  CHECK(srvrun_css_acked(c, 1200) == 1200);
+  cc_init(&c->pth[0].cc);
+  hystart_init(&c->pth[0].hs);
+  cc_on_loss(&c->pth[0].cc, 0, 10);
+  cc_on_persistent(&c->pth[0].cc);
+  c->pth[0].hs.css        = 1;
+  c->pth[0].hs.css_rounds = 5;
+  c->l.path[0].tx_pn      = 9;
+  CHECK(srvrun_css_acked(&c->pth[0], 1200) == 1200);
   srvrun_hystart_ack(c, 8, 20, 60);
-  CHECK(c->cc.ssthresh == CC_INIT_WINDOW / 2);
+  CHECK(c->pth[0].cc.ssthresh == CC_INIT_WINDOW / 2);
 }
 
 /* BBR never runs HyStart++: no 1/4 growth divisor, no ssthresh verdict. */
 static void test_srvrun_hystart_skips_bbr(void) {
   srvrun_conn* c = &g_srvrun_state.conns[3];
   *c             = (srvrun_conn){0};
-  cc_init_algo(&c->cc, CC_ALGO_BBR);
-  hystart_init(&c->hs);
-  c->hs.css          = 1;
-  c->hs.css_rounds   = 5;
-  c->l.path[0].tx_pn = 9;
-  CHECK(srvrun_css_acked(c, 1200) == 1200);
+  cc_init_algo(&c->pth[0].cc, CC_ALGO_BBR);
+  hystart_init(&c->pth[0].hs);
+  c->pth[0].hs.css        = 1;
+  c->pth[0].hs.css_rounds = 5;
+  c->l.path[0].tx_pn      = 9;
+  CHECK(srvrun_css_acked(&c->pth[0], 1200) == 1200);
   srvrun_hystart_ack(c, 8, 20, 60);
-  CHECK(c->cc.ssthresh == ~(u64)0);
+  CHECK(c->pth[0].cc.ssthresh == ~(u64)0);
 }
 
 /* REGRESSION: HyStart's round boundary is "the next pn to be sent"
@@ -7880,8 +7893,8 @@ static void test_srvrun_hystart_skips_bbr(void) {
 static void test_srvrun_hystart_round_boundary_survives_interleaving(void) {
   srvrun_conn* c = &g_srvrun_state.conns[3];
   *c             = (srvrun_conn){0};
-  cc_init(&c->cc);
-  hystart_init(&c->hs);
+  cc_init(&c->pth[0].cc);
+  hystart_init(&c->pth[0].hs);
   c->up = 1;
   wired_sendsess_arm(&c->resp[0].sess, g_srvrun_respstore[3][0], 16000, 100);
   wired_sendsess_arm(&c->resp[1].sess, g_srvrun_respstore[3][1], 16000, 100);
@@ -7910,7 +7923,8 @@ static void test_srvrun_hystart_round_boundary_survives_interleaving(void) {
       srvrun_hystart_ack(c, pn1 + 1, 0, 40);
     }
   }
-  CHECK(c->cc.ssthresh == ~(u64)0); /* slow start must still be running */
+  CHECK(
+      c->pth[0].cc.ssthresh == ~(u64)0); /* slow start must still be running */
   c->up = 0;
 }
 
@@ -7919,9 +7933,9 @@ static void test_srvrun_hystart_round_boundary_survives_interleaving(void) {
 static void test_srvrun_rtt_ewma(void) {
   srvrun_conn c = {0};
   srvrun_rtt_note(&c, 100);
-  CHECK(c.srtt_ms == 100);
+  CHECK(c.pth[0].srtt_ms == 100);
   srvrun_rtt_note(&c, 200);
-  CHECK(c.srtt_ms == 112); /* (7*100 + 200) / 8 */
+  CHECK(c.pth[0].srtt_ms == 112); /* (7*100 + 200) / 8 */
 }
 
 /* RFC 9002 5.1: "an endpoint... SHOULD generate an RTT sample using only
@@ -7970,7 +7984,7 @@ static void test_srvrun_rtt_sample_uses_newest_hit_only(void) {
     c.l.path[0].ack_hi[0] = pn0 + 2;
     c.l.path[0].ack_n     = 1;
     srvrun_feed_acks(&ctx, &cfg, &c);
-    CHECK(c.srtt_ms == 15);
+    CHECK(c.pth[0].srtt_ms == 15);
   }
 }
 
@@ -7984,17 +7998,18 @@ static void test_srvrun_pacing_gate(void) {
                     0,  0};
   srvrun_state    st  = {0, 0};
   srvrun_step_ctx ctx = {&cfg, 0, &st, 1000, 0};
-  cc_init(&c.cc);                       /* cwnd 12000 */
+  cc_init(&c.pth[0].cc);                /* cwnd 12000 */
   CHECK(srvrun_pace_ok(&ctx, &c) == 1); /* srtt 0: unpaced */
-  c.srtt_ms     = 100; /* interval 8ms < poll tick: the token bucket gates */
-  c.pace_tokens = 0;
+  c.pth[0].srtt_ms = 100; /* interval 8ms < poll tick: the token bucket gates */
+  c.pth[0].pace_tokens = 0;
   CHECK(srvrun_pace_ok(&ctx, &c) == 0);
-  c.pace_tokens = 1; /* any positive balance allows (one-slice overdraft) */
+  c.pth[0].pace_tokens =
+      1; /* any positive balance allows (one-slice overdraft) */
   CHECK(srvrun_pace_ok(&ctx, &c) == 1);
-  c.cc.cwnd      = 3000; /* interval 32ms > poll tick: next_send_ms gates */
-  c.next_send_ms = 1010; /* future */
+  c.pth[0].cc.cwnd = 3000; /* interval 32ms > poll tick: next_send_ms gates */
+  c.pth[0].next_send_ms = 1010; /* future */
   CHECK(srvrun_pace_ok(&ctx, &c) == 0);
-  c.next_send_ms = 1000; /* due now */
+  c.pth[0].next_send_ms = 1000; /* due now */
   CHECK(srvrun_pace_ok(&ctx, &c) == 1);
 }
 
@@ -8014,16 +8029,19 @@ static void test_srvrun_pacing_no_stall_within_poll_tick(void) {
                     0,  0};
   srvrun_state    st  = {0, 0};
   srvrun_step_ctx ctx = {&cfg, 0, &st, 1000, 0};
-  cc_init(&c.cc);
-  c.cc.cwnd      = 5000000;
-  c.srtt_ms      = 30;
-  c.next_send_ms = 1000000;     /* stale far-future: must NOT pin the send */
-  srvrun_pace_refill(&ctx, &c); /* the pump pass's own preamble */
-  CHECK(c.pace_tokens == SRVRUN_PACE_BURST); /* fresh conn: bucket caps out */
+  cc_init(&c.pth[0].cc);
+  c.pth[0].cc.cwnd      = 5000000;
+  c.pth[0].srtt_ms      = 30;
+  c.pth[0].next_send_ms = 1000000; /* stale far-future: must NOT pin the send */
+  srvrun_pace_refill(&ctx, &c);    /* the pump pass's own preamble */
+  CHECK(
+      c.pth[0].pace_tokens ==
+      SRVRUN_PACE_BURST);               /* fresh conn: bucket caps out */
   CHECK(srvrun_pace_ok(&ctx, &c) == 1); /* tokens, not next_send_ms, decide */
   srvrun_pace_next(&ctx, &c);
-  CHECK(c.next_send_ms == 1000000);     /* sub-tick: pace_next stays a no-op */
-  CHECK(srvrun_pace_ok(&ctx, &c) == 1); /* a 2nd round in this step may fire */
+  CHECK(
+      c.pth[0].next_send_ms == 1000000); /* sub-tick: pace_next stays a no-op */
+  CHECK(srvrun_pace_ok(&ctx, &c) == 1);  /* a 2nd round in this step may fire */
 }
 
 /* BOUNDARY: a pacing interval exactly equal to SRVRUN_PTO_MS(25) is
@@ -8036,12 +8054,14 @@ static void test_srvrun_pace_interval_equals_poll_no_extra_round(void) {
                     0,  0};
   srvrun_state    st  = {0, 0};
   srvrun_step_ctx ctx = {&cfg, 0, &st, 1000, 0};
-  cc_init(&c.cc);
-  c.cc.cwnd = 192000;
-  c.srtt_ms = 5000;
-  CHECK(pacing_interval(c.srtt_ms, c.cc.cwnd, MAX_DATAGRAM) == SRVRUN_PTO_MS);
+  cc_init(&c.pth[0].cc);
+  c.pth[0].cc.cwnd = 192000;
+  c.pth[0].srtt_ms = 5000;
+  CHECK(
+      pacing_interval(c.pth[0].srtt_ms, c.pth[0].cc.cwnd, MAX_DATAGRAM) ==
+      SRVRUN_PTO_MS);
   srvrun_pace_next(&ctx, &c);
-  CHECK(c.next_send_ms == 1000 + SRVRUN_PTO_MS);
+  CHECK(c.pth[0].next_send_ms == 1000 + SRVRUN_PTO_MS);
 }
 
 /* BOUNDARY: an interval one ms past SRVRUN_PTO_MS still defers the
@@ -8054,13 +8074,14 @@ static void test_srvrun_pace_interval_over_poll_waits(void) {
                     0,  0};
   srvrun_state    st  = {0, 0};
   srvrun_step_ctx ctx = {&cfg, 0, &st, 1000, 0};
-  cc_init(&c.cc);
-  c.cc.cwnd = 180000;
-  c.srtt_ms = 5000;
+  cc_init(&c.pth[0].cc);
+  c.pth[0].cc.cwnd = 180000;
+  c.pth[0].srtt_ms = 5000;
   CHECK(
-      pacing_interval(c.srtt_ms, c.cc.cwnd, MAX_DATAGRAM) == SRVRUN_PTO_MS + 1);
+      pacing_interval(c.pth[0].srtt_ms, c.pth[0].cc.cwnd, MAX_DATAGRAM) ==
+      SRVRUN_PTO_MS + 1);
   srvrun_pace_next(&ctx, &c);
-  CHECK(c.next_send_ms == 1000 + SRVRUN_PTO_MS + 1);
+  CHECK(c.pth[0].next_send_ms == 1000 + SRVRUN_PTO_MS + 1);
 }
 
 /* With an interval well under SRVRUN_PTO_MS, a single
@@ -8077,8 +8098,8 @@ static void test_srvrun_pace_bursts_within_poll_interval(void) {
   u8            obuf[1024];
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.cc.cwnd               = 5000000; /* interval well under SRVRUN_PTO_MS */
-  c.srtt_ms               = 30;
+  c.pth[0].cc.cwnd        = 5000000; /* interval well under SRVRUN_PTO_MS */
+  c.pth[0].srtt_ms        = 30;
   c.resp[0].in_use        = 1;
   c.resp[0].stream_id     = 0;
   c.resp[0].stream_credit = sizeof body;
@@ -8108,8 +8129,8 @@ static void test_srvrun_pace_burst_capped_per_pass(void) {
   u8            obuf[1024];
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(c, &f, &ob);
-  c->cc.cwnd               = 5000000;
-  c->srtt_ms               = 30;
+  c->pth[0].cc.cwnd        = 5000000;
+  c->pth[0].srtt_ms        = 30;
   c->resp[0].in_use        = 1;
   c->resp[0].stream_id     = 0;
   c->resp[0].stream_credit = sizeof body;
@@ -8155,7 +8176,7 @@ static void test_srvrun_pump_slices_batch_into_gso(void) {
   CHECK(c->resp[0].sess.q.cur == sizeof body);
   /* drift detector: after a send-heavy pass the cached gate totals still
    * equal their full-scan sources of truth */
-  CHECK(c->acct_inflight == srvrun_inflight_bytes_all(c));
+  CHECK(c->pth[0].acct_inflight == srvrun_inflight_bytes_all(c));
   CHECK(c->acct_consumed == srvrun_conn_consumed_bytes(c));
 }
 
@@ -8226,13 +8247,13 @@ static void test_srvrun_pace_rate_bbr_uses_btl_bw(void) {
                     0,  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
                     0,  0};
   srvrun_step_ctx ctx = {&cfg, 0, 0, 1000, 0};
-  cc_init_algo(&c.cc, CC_ALGO_BBR);
-  c.srtt_ms        = 30;
-  c.cc.bbr.btl_bw  = 100;          /* B/ms */
-  c.cc.bbr.phase   = BBR_PROBE_BW; /* cycle 0: pacing gain 125% */
-  c.pace_refill_ms = 990;          /* 10ms elapsed at now = 1000 */
+  cc_init_algo(&c.pth[0].cc, CC_ALGO_BBR);
+  c.pth[0].srtt_ms        = 30;
+  c.pth[0].cc.bbr.btl_bw  = 100;          /* B/ms */
+  c.pth[0].cc.bbr.phase   = BBR_PROBE_BW; /* cycle 0: pacing gain 125% */
+  c.pth[0].pace_refill_ms = 990;          /* 10ms elapsed at now = 1000 */
   srvrun_pace_refill(&ctx, &c);
-  CHECK(c.pace_tokens == 10 * 125); /* 10ms x (125% x 100 B/ms) */
+  CHECK(c.pth[0].pace_tokens == 10 * 125); /* 10ms x (125% x 100 B/ms) */
 }
 
 /* srvrun_pace_within_poll_tick's fast path still applies at the old
@@ -8240,19 +8261,19 @@ static void test_srvrun_pace_rate_bbr_uses_btl_bw(void) {
  * wider SRVRUN_PTO_MS threshold subsumes the old one, nothing regresses. */
 static void test_srvrun_pace_subms_still_unlimited(void) {
   srvrun_conn c = {0};
-  cc_init(&c.cc);
-  c.cc.cwnd = 5000000000ULL;
-  c.srtt_ms = 30;
-  CHECK(pacing_interval(c.srtt_ms, c.cc.cwnd, MAX_DATAGRAM) == 0);
+  cc_init(&c.pth[0].cc);
+  c.pth[0].cc.cwnd = 5000000000ULL;
+  c.pth[0].srtt_ms = 30;
+  CHECK(pacing_interval(c.pth[0].srtt_ms, c.pth[0].cc.cwnd, MAX_DATAGRAM) == 0);
   {
     srvrun_cfg cfg = {
         -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, &g_srvrun_env, 0, 0, 0,
         0,  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
-    srvrun_step_ctx ctx = {&cfg, 0, 0, 1000, 0};
-    c.next_send_ms      = 1000;
+    srvrun_step_ctx ctx   = {&cfg, 0, 0, 1000, 0};
+    c.pth[0].next_send_ms = 1000;
     srvrun_pace_next(&ctx, &c);
   }
-  CHECK(c.next_send_ms == 1000);
+  CHECK(c.pth[0].next_send_ms == 1000);
 }
 
 /* A response small enough to send in one round already
@@ -8266,8 +8287,8 @@ static void test_srvrun_pace_small_response_unaffected(void) {
   u8            obuf[1024];
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.cc.cwnd               = 5000000;
-  c.srtt_ms               = 30;
+  c.pth[0].cc.cwnd        = 5000000;
+  c.pth[0].srtt_ms        = 30;
   c.resp[0].in_use        = 1;
   c.resp[0].stream_id     = 0;
   c.resp[0].stream_credit = sizeof body;
@@ -8283,16 +8304,16 @@ static void test_srvrun_pace_small_response_unaffected(void) {
   CHECK(c.resp[0].sess.q.cur == sizeof body);
   /* sub-poll-tick: srvrun_pace_next never touches next_send_ms, so it
    * stays at sr_make_confirmed_conn's zero-init, not "now". */
-  CHECK(c.next_send_ms == 0);
+  CHECK(c.pth[0].next_send_ms == 0);
 }
 
 /* No in-flight-able data at all -- the burst-capable pump loop
  * still terminates immediately instead of spinning. */
 static void test_srvrun_pace_burst_no_data_terminates(void) {
   srvrun_conn* c = sr_test_conns();
-  cc_init(&c->cc);
-  c->cc.cwnd = 5000000;
-  c->srtt_ms = 30;
+  cc_init(&c->pth[0].cc);
+  c->pth[0].cc.cwnd = 5000000;
+  c->pth[0].srtt_ms = 30;
   {
     srvrun_cfg cfg = {
         -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, &g_srvrun_env, 0, 0, 0,
@@ -8333,8 +8354,8 @@ static void test_srvrun_pace_probe_bypasses_pacing_gate(void) {
   u8            obuf[1024];
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.srtt_ms               = 30;
-  c.next_send_ms          = 1000000; /* far future: pacing alone would block */
+  c.pth[0].srtt_ms        = 30;
+  c.pth[0].next_send_ms   = 1000000; /* far future: pacing alone would block */
   c.resp[0].in_use        = 1;
   c.resp[0].stream_id     = 0;
   c.resp[0].stream_credit = sizeof body;
@@ -8363,8 +8384,8 @@ static void test_srvrun_pace_no_probe_still_gated(void) {
   u8            obuf[1024];
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.srtt_ms               = 30;
-  c.next_send_ms          = 1000000;
+  c.pth[0].srtt_ms        = 30;
+  c.pth[0].next_send_ms   = 1000000;
   c.resp[0].in_use        = 1;
   c.resp[0].stream_id     = 0;
   c.resp[0].stream_credit = sizeof body;
@@ -8396,8 +8417,8 @@ static void test_srvrun_pace_mixed_probe_and_new_data_round(void) {
   u8            obuf[1024];
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.srtt_ms               = 30;
-  c.next_send_ms          = 1000000;
+  c.pth[0].srtt_ms        = 30;
+  c.pth[0].next_send_ms   = 1000000;
   c.resp[0].in_use        = 1;
   c.resp[0].stream_id     = 0;
   c.resp[0].stream_credit = sizeof probe_body;
@@ -8431,8 +8452,8 @@ static void test_srvrun_pace_probe_bypass_still_respects_log_gate(void) {
   u8            obuf[1024];
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.srtt_ms               = 30;
-  c.next_send_ms          = 1000000;
+  c.pth[0].srtt_ms        = 30;
+  c.pth[0].next_send_ms   = 1000000;
   c.resp[0].in_use        = 1;
   c.resp[0].stream_id     = 0;
   c.resp[0].stream_credit = sizeof body;
@@ -8472,8 +8493,8 @@ static void test_srvrun_pace_probe_bypass_activates_on_requeue(void) {
   u8            obuf[1024];
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.srtt_ms      = 30;
-  c.next_send_ms = 1000000;
+  c.pth[0].srtt_ms      = 30;
+  c.pth[0].next_send_ms = 1000000;
   {
     srvrun_cfg cfg = {
         -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, &g_srvrun_env, 0, 0, 0,
@@ -8500,9 +8521,9 @@ static void test_srvrun_pace_probe_round_still_schedules_next(void) {
   u8            obuf[1024];
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.cc.cwnd               = 12000; /* interval well past SRVRUN_PTO_MS */
-  c.srtt_ms               = 4000;
-  c.next_send_ms          = 1000000;
+  c.pth[0].cc.cwnd        = 12000; /* interval well past SRVRUN_PTO_MS */
+  c.pth[0].srtt_ms        = 4000;
+  c.pth[0].next_send_ms   = 1000000;
   c.resp[0].in_use        = 1;
   c.resp[0].stream_id     = 0;
   c.resp[0].stream_credit = sizeof body;
@@ -8519,7 +8540,7 @@ static void test_srvrun_pace_probe_round_still_schedules_next(void) {
   /* pacing was rescheduled from now (1000) by the real interval
    * (4*1200*4000/(5*12000) = 320ms), not left at the stale far-future value
    * the probe bypassed */
-  CHECK(c.next_send_ms == 1320);
+  CHECK(c.pth[0].next_send_ms == 1320);
 }
 
 /* srvrun_pace_within_poll_tick's own fast path (no probe
@@ -8527,9 +8548,9 @@ static void test_srvrun_pace_probe_round_still_schedules_next(void) {
  * interval still lets a plain new-data round through without any probe. */
 static void test_srvrun_pace_within_poll_tick_unaffected_by_probe_change(void) {
   srvrun_conn c = {0};
-  cc_init(&c.cc);
-  c.cc.cwnd = 5000000;
-  c.srtt_ms = 30;
+  cc_init(&c.pth[0].cc);
+  c.pth[0].cc.cwnd = 5000000;
+  c.pth[0].srtt_ms = 30;
   {
     srvrun_cfg cfg = {
         -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, &g_srvrun_env, 0, 0, 0,
@@ -8537,9 +8558,9 @@ static void test_srvrun_pace_within_poll_tick_unaffected_by_probe_change(void) {
     srvrun_step_ctx ctx = {&cfg, 0, 0, 1000, 0};
     srvrun_pace_refill(&ctx, &c); /* srvrun_pump_sess's own pass preamble */
     CHECK(srvrun_pace_or_probe_ok(&ctx, &c) == 1); /* tokens, no probe */
-    c.next_send_ms = 1000;
+    c.pth[0].next_send_ms = 1000;
     srvrun_pace_next(&ctx, &c);
-    CHECK(c.next_send_ms == 1000); /* still sub-poll-tick, unchanged */
+    CHECK(c.pth[0].next_send_ms == 1000); /* still sub-poll-tick, unchanged */
   }
 }
 
@@ -14172,8 +14193,8 @@ static void test_srvrun_streaming_refills_before_full_ack(void) {
   sr_stream_total_len = 300;
   sr_stream_round_cap = 100;
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.s.sdrv.alpn = SALPN_HQ;
-  c.cc.cwnd     = 1u << 20;
+  c.s.sdrv.alpn    = SALPN_HQ;
+  c.pth[0].cc.cwnd = 1u << 20;
   sr_set_req(&c, 0, 0, 0);
   {
     srvrun_cfg cfg = {
@@ -14242,8 +14263,8 @@ static void test_srvrun_streaming_bigbuf_exhausted_falls_back_to_fixed_row(
       fixed_cap + 10; /* needs 2 rounds even on the fixed row */
   sr_stream_round_cap = fixed_cap;
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.s.sdrv.alpn = SALPN_HQ;
-  c.cc.cwnd     = 1u << 20;
+  c.s.sdrv.alpn    = SALPN_HQ;
+  c.pth[0].cc.cwnd = 1u << 20;
   sr_set_req(&c, 0, 0, 0);
   wired_srvbigbuf_init(
       &g_srvrun_env.bigbuf, &g_srvrun_env.bigbuf_rows[0][0],
@@ -14320,8 +14341,8 @@ static void test_srvrun_streaming_mid_round_read_error_truncates(void) {
   sr_stream_round_cap      = 100;
   sr_stream_fail_at_offset = 100; /* round 1 (offset 100) fails */
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.s.sdrv.alpn = SALPN_HQ;
-  c.cc.cwnd     = 1u << 20;
+  c.s.sdrv.alpn    = SALPN_HQ;
+  c.pth[0].cc.cwnd = 1u << 20;
   sr_set_req(&c, 0, 0, 0);
   {
     srvrun_cfg cfg = {
@@ -14392,8 +14413,8 @@ static void test_srvrun_streaming_file_shrinks_completes_with_actual_bytes(
   sr_stream_shrinks_to =
       150; /* the source actually only has 150 bytes past round 0 */
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.s.sdrv.alpn = SALPN_HQ;
-  c.cc.cwnd     = 1u << 20;
+  c.s.sdrv.alpn    = SALPN_HQ;
+  c.pth[0].cc.cwnd = 1u << 20;
   sr_set_req(&c, 0, 0, 0);
   {
     srvrun_cfg cfg = {
@@ -14464,8 +14485,8 @@ static void test_srvrun_streaming_round_fin_suppressed_until_final(void) {
   sr_stream_total_len = 200;
   sr_stream_round_cap = 100;
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.s.sdrv.alpn = SALPN_HQ;
-  c.cc.cwnd     = 1u << 20;
+  c.s.sdrv.alpn    = SALPN_HQ;
+  c.pth[0].cc.cwnd = 1u << 20;
   sr_set_req(&c, 0, 0, 0);
   {
     srvrun_cfg cfg = {
@@ -14541,8 +14562,8 @@ static void test_srvrun_streaming_next_round_armed_after_done(void) {
   sr_stream_total_len = 300;
   sr_stream_round_cap = 100;
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.s.sdrv.alpn = SALPN_HQ;
-  c.cc.cwnd     = 1u << 20; /* isolate streaming from cwnd gating */
+  c.s.sdrv.alpn    = SALPN_HQ;
+  c.pth[0].cc.cwnd = 1u << 20; /* isolate streaming from cwnd gating */
   sr_set_req(&c, 0, 0, 0);
   {
     srvrun_cfg cfg = {
@@ -14605,8 +14626,8 @@ static void test_srvrun_streaming_final_round_releases_slot(void) {
   sr_stream_total_len = 150;
   sr_stream_round_cap = 100;
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.s.sdrv.alpn = SALPN_HQ;
-  c.cc.cwnd     = 1u << 20;
+  c.s.sdrv.alpn    = SALPN_HQ;
+  c.pth[0].cc.cwnd = 1u << 20;
   sr_set_req(&c, 0, 0, 0);
   {
     srvrun_cfg cfg = {
@@ -14672,8 +14693,8 @@ static void test_srvrun_streaming_empty_round_keeps_slot(void) {
   sr_stream_total_len = 300;
   sr_stream_round_cap = 100;
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.s.sdrv.alpn = SALPN_HQ;
-  c.cc.cwnd     = 1u << 20;
+  c.s.sdrv.alpn    = SALPN_HQ;
+  c.pth[0].cc.cwnd = 1u << 20;
   sr_set_req(&c, 0, 0, 0);
   cfg.handler = sr_stream_body_handler;
   srvrun_start_resp(&ctx, 0);
@@ -14702,8 +14723,8 @@ static void test_srvrun_streaming_stream_offset_accumulates_across_rounds(
   sr_stream_total_len        = 300;
   sr_stream_round_cap        = 100;
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.s.sdrv.alpn = SALPN_HQ;
-  c.cc.cwnd     = 1u << 20;
+  c.s.sdrv.alpn    = SALPN_HQ;
+  c.pth[0].cc.cwnd = 1u << 20;
   sr_set_req(&c, 0, 0, 0);
   {
     srvrun_cfg cfg = {
@@ -14786,9 +14807,9 @@ static void test_srvrun_streaming_concurrent_requests_do_not_corrupt_each_other(
   sr_stream_round_cap = 100;
   sr_make_confirmed_conn(&ca, &fa, &oba);
   sr_make_confirmed_conn(&cb, &fb, &obb);
-  ca.s.sdrv.alpn = SALPN_HQ;
-  cb.s.sdrv.alpn = SALPN_HQ;
-  ca.cc.cwnd = cb.cc.cwnd = 1u << 20;
+  ca.s.sdrv.alpn    = SALPN_HQ;
+  cb.s.sdrv.alpn    = SALPN_HQ;
+  ca.pth[0].cc.cwnd = cb.pth[0].cc.cwnd = 1u << 20;
   sr_set_req(&ca, 0, 0, 0);
   sr_set_req(&cb, 0, 0, 0);
   {
@@ -14873,8 +14894,8 @@ static void test_srvrun_streaming_later_round_uses_own_stream_not_sibling(
   sr_stream_total_len      = 200;
   sr_stream_round_cap      = 100;
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.s.sdrv.alpn = SALPN_HQ;
-  c.cc.cwnd     = 1u << 20;
+  c.s.sdrv.alpn    = SALPN_HQ;
+  c.pth[0].cc.cwnd = 1u << 20;
   {
     srvrun_cfg cfg = {
         -1,
@@ -15133,8 +15154,8 @@ static void test_srvrun_streaming_rounds_see_full_request(void) {
   wired_obuf    ob = obuf_of(obuf, sizeof obuf);
   srvrun_cfg    cfg;
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.s.sdrv.alpn = SALPN_HQ;
-  c.cc.cwnd     = 1u << 20;
+  c.s.sdrv.alpn    = SALPN_HQ;
+  c.pth[0].cc.cwnd = 1u << 20;
   sr_set_req(&c, 0, 0, 0);
   sr_full_request(scratch, &c.l.req);
   g_sr_full_rounds = 0;
@@ -15184,7 +15205,7 @@ static void test_srvrun_streaming_h3_prefix_receives_total_size_not_round_len(
   sr_stream_total_len = 300;
   sr_stream_round_cap = 100;
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.cc.cwnd = 1u << 20;
+  c.pth[0].cc.cwnd = 1u << 20;
   sr_set_req(&c, 0, 0, 0);
   {
     srvrun_cfg cfg = {
@@ -15246,8 +15267,8 @@ static void test_srvrun_streaming_body_exactly_row_cap_single_round(void) {
   sr_stream_total_len = cap;
   sr_stream_round_cap = cap + 1000; /* bigger than the buffer, never binds */
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.s.sdrv.alpn = SALPN_HQ;
-  c.cc.cwnd     = 1u << 20;
+  c.s.sdrv.alpn    = SALPN_HQ;
+  c.pth[0].cc.cwnd = 1u << 20;
   sr_set_req(&c, 0, 0, 0);
   {
     srvrun_cfg cfg = {
@@ -15309,8 +15330,8 @@ static void test_srvrun_streaming_body_row_cap_plus_one_streams(void) {
   sr_stream_total_len = pool_cap + 1;
   sr_stream_round_cap = pool_cap + 1000; /* never the limiting factor */
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.s.sdrv.alpn = SALPN_HQ;
-  c.cc.cwnd     = 1u << 20;
+  c.s.sdrv.alpn    = SALPN_HQ;
+  c.pth[0].cc.cwnd = 1u << 20;
   sr_set_req(&c, 0, 0, 0);
   wired_srvbigbuf_init(
       &g_srvrun_env.bigbuf, &g_srvrun_env.bigbuf_rows[0][0],
@@ -15387,8 +15408,8 @@ static void test_srvrun_streaming_last_round_not_shrunk_to_fixed(void) {
   sr_stream_total_len = pool_cap + 10; /* small final round (10 bytes) */
   sr_stream_round_cap = pool_cap;      /* round 0 fills the pool row exactly */
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.s.sdrv.alpn = SALPN_HQ;
-  c.cc.cwnd     = 1u << 20;
+  c.s.sdrv.alpn    = SALPN_HQ;
+  c.pth[0].cc.cwnd = 1u << 20;
   sr_set_req(&c, 0, 0, 0);
   wired_srvbigbuf_init(
       &g_srvrun_env.bigbuf, &g_srvrun_env.bigbuf_rows[0][0],
@@ -15464,8 +15485,8 @@ static void test_srvrun_streaming_rearm_respects_existing_send_gates(void) {
   sr_stream_total_len = 300;
   sr_stream_round_cap = 100;
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.s.sdrv.alpn = SALPN_HQ;
-  c.cc.cwnd     = 1u << 20;
+  c.s.sdrv.alpn    = SALPN_HQ;
+  c.pth[0].cc.cwnd = 1u << 20;
   sr_set_req(&c, 0, 0, 0);
   {
     srvrun_cfg cfg = {
@@ -15507,7 +15528,7 @@ static void test_srvrun_streaming_rearm_respects_existing_send_gates(void) {
     srvrun_step_ctx ctx = {&cfg, 0, &st, 0, 0};
     srvrun_start_resp(&ctx, 0);
     sr_drive_round_to_done(&ctx, &c);
-    c.cc.cwnd = 0;                  /* pin cwnd to 0 before round 1 arms */
+    c.pth[0].cc.cwnd = 0;           /* pin cwnd to 0 before round 1 arms */
     srvrun_reap_resps(&ctx, &c, 0); /* refilled despite cwnd == 0 */
     CHECK(c.resp[0].in_use == 1);
     CHECK(c.resp[0].sess.q.len == 200); /* ring: bytes are queued... */
@@ -15680,7 +15701,7 @@ static void test_srvrun_onertt_get_is_acked_via_srvrun_on_step(void) {
   }
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.peer = srv;
+  c.pth[0].peer = srv;
   {
     wired_obuf gob = {get, sizeof get, 0};
     CHECK(wired_h3reqdrive_send_get(
@@ -15735,7 +15756,7 @@ static void test_srvrun_closes_with_aead_limit_reached_on_step(void) {
   }
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.peer = srv;
+  c.pth[0].peer = srv;
   {
     wired_obuf gob = {get, sizeof get, 0};
     CHECK(wired_h3reqdrive_send_get(
@@ -15812,7 +15833,7 @@ static srvrun_step_ctx sr_ku_ctx(
   cfg->fd  = -1;
   cfg->env = &g_srvrun_env;
   *st      = (srvrun_state){0, c};
-  return (srvrun_step_ctx){cfg, &c->peer, st, 0, 0};
+  return (srvrun_step_ctx){cfg, &c->pth[0].peer, st, 0, 0};
 }
 
 /* 1 if c sent (and keeps) a transport CONNECTION_CLOSE carrying code. */
@@ -15896,7 +15917,7 @@ static void test_srvrun_multi_range_ack_via_srvrun_on_step(void) {
   }
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.peer = srv;
+  c.pth[0].peer = srv;
   /* Both datagrams are fed before any recvfrom: pn 7 is not yet due (its own
    * step's now_ms == since_tick == 0) so it sends nothing, and pn 9's step
    * (now_ms advanced past the delay window) is the one whose reply this test
@@ -15979,7 +16000,7 @@ static void test_srvrun_fifth_sequential_get_reuses_freed_slot(void) {
   u8            obuf[1024];
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.cc.cwnd = 1u << 20; /* isolate slot reuse from cwnd/log gating */
+  c.pth[0].cc.cwnd = 1u << 20; /* isolate slot reuse from cwnd/log gating */
   {
     srvrun_cfg cfg = {
         -1,
@@ -16067,7 +16088,7 @@ static void test_srvrun_pto_budget_exhausted_tears_down_connection(void) {
   ob                = (wired_obuf){obuf, sizeof obuf, 0};
   conntable_init(table, WIRED_CONNTABLE_CAP);
   sr_make_confirmed_conn(&st.conns[0], &f, &ob);
-  st.conns[0].cc.cwnd = 1u << 20;
+  st.conns[0].pth[0].cc.cwnd = 1u << 20;
   CHECK(conntable_insert(table, WIRED_CONNTABLE_CAP, g_cli_scid, 6) == 0);
   {
     srvrun_cfg cfg = {
@@ -16156,7 +16177,7 @@ static void test_srvrun_pto_not_due_within_rtt_window(void) {
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   conntable_init(table, WIRED_CONNTABLE_CAP);
   sr_make_confirmed_conn(&st.conns[0], &f, &ob);
-  st.conns[0].cc.cwnd = 1u << 20;
+  st.conns[0].pth[0].cc.cwnd = 1u << 20;
   CHECK(conntable_insert(table, WIRED_CONNTABLE_CAP, g_cli_scid, 6) == 0);
   {
     srvrun_cfg cfg = {
@@ -16203,7 +16224,7 @@ static void test_srvrun_pto_not_due_within_rtt_window(void) {
     srvrun_pump_sess(&ctx, 0); /* slice sent at now_ms == 0 */
     CHECK(st.conns[0].resp[0].in_use == 1);
     sent_at     = 0;
-    deadline_ms = srvrun_pto_deadline_ms(&st.conns[0], 0);
+    deadline_ms = srvrun_pto_deadline_ms(&st.conns[0], 0, 0);
     CHECK(deadline_ms > 0);
     /* well within the window: no probe, budget untouched */
     {
@@ -16238,7 +16259,7 @@ static void test_srvrun_pto_probes_lost_hq09_response(void) {
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   conntable_init(table, WIRED_CONNTABLE_CAP);
   sr_make_confirmed_conn(&st.conns[0], &f, &ob);
-  st.conns[0].cc.cwnd = 1u << 20;
+  st.conns[0].pth[0].cc.cwnd = 1u << 20;
   CHECK(conntable_insert(table, WIRED_CONNTABLE_CAP, g_cli_scid, 6) == 0);
   {
     srvrun_cfg cfg = {
@@ -16283,7 +16304,7 @@ static void test_srvrun_pto_probes_lost_hq09_response(void) {
     srvrun_start_resp(&ctx, 0);
     srvrun_pump_sess(&ctx, 0); /* the whole response sent at now_ms == 0 */
     CHECK(st.conns[0].resp[0].in_use == 1);
-    deadline_ms = srvrun_pto_deadline_ms(&st.conns[0], 0);
+    deadline_ms = srvrun_pto_deadline_ms(&st.conns[0], 0, 0);
     /* the response is in flight and unacked: past the deadline the probe
      * fires and the slice is resent */
     {
@@ -16333,7 +16354,7 @@ static void test_srvrun_ku_old_keys_retained_within_3pto_window(void) {
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   conntable_init(table, WIRED_CONNTABLE_CAP);
   sr_make_confirmed_conn(&st.conns[0], &f, &ob);
-  st.conns[0].cc.cwnd = 1u << 20;
+  st.conns[0].pth[0].cc.cwnd = 1u << 20;
   CHECK(conntable_insert(table, WIRED_CONNTABLE_CAP, g_cli_scid, 6) == 0);
   {
     srvrun_cfg cfg = {
@@ -16376,7 +16397,7 @@ static void test_srvrun_ku_old_keys_retained_within_3pto_window(void) {
     rotated_at = sr_rotate_ku(&ctx, &st.conns[0], 0);
     CHECK(st.conns[0].s.ku.generation == 1);
     CHECK(st.conns[0].s.ku.have_old == 1);
-    floor_ms = 3u * srvrun_pto_deadline_ms(&st.conns[0], 0);
+    floor_ms = 3u * srvrun_pto_deadline_ms(&st.conns[0], 0, 0);
     {
       srvrun_step_ctx tick = {&cfg, 0, &st, rotated_at + floor_ms - 1, 0};
       srvrun_sess_on_step(&tick, 0);
@@ -16398,7 +16419,7 @@ static void test_srvrun_ku_old_keys_discarded_after_3pto_window(void) {
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   conntable_init(table, WIRED_CONNTABLE_CAP);
   sr_make_confirmed_conn(&st.conns[0], &f, &ob);
-  st.conns[0].cc.cwnd = 1u << 20;
+  st.conns[0].pth[0].cc.cwnd = 1u << 20;
   CHECK(conntable_insert(table, WIRED_CONNTABLE_CAP, g_cli_scid, 6) == 0);
   {
     srvrun_cfg cfg = {
@@ -16439,7 +16460,7 @@ static void test_srvrun_ku_old_keys_discarded_after_3pto_window(void) {
     srvrun_step_ctx ctx = {&cfg, 0, &st, 0, 0};
     srvrun_rtt_note(&st.conns[0], 15);
     rotated_at = sr_rotate_ku(&ctx, &st.conns[0], 0);
-    floor_ms   = 3u * srvrun_pto_deadline_ms(&st.conns[0], 0);
+    floor_ms   = 3u * srvrun_pto_deadline_ms(&st.conns[0], 0, 0);
     {
       srvrun_step_ctx tick = {&cfg, 0, &st, rotated_at + floor_ms, 0};
       srvrun_sess_on_step(&tick, 0);
@@ -16453,11 +16474,11 @@ static void test_srvrun_ku_old_keys_discarded_after_3pto_window(void) {
 static void sr_ku_ack_tick(srvrun_state* st, u64 acked, u64 now_ms) {
   srvrun_cfg      cfg = {0};
   srvrun_step_ctx tick;
-  cfg.fd                     = -1;
-  cfg.handler                = sr_tiny_body_handler;
-  cfg.env                    = &g_srvrun_env;
-  tick                       = (srvrun_step_ctx){&cfg, 0, st, now_ms, 0};
-  st->conns[0].largest_acked = acked;
+  cfg.fd                            = -1;
+  cfg.handler                       = sr_tiny_body_handler;
+  cfg.env                           = &g_srvrun_env;
+  tick                              = (srvrun_step_ctx){&cfg, 0, st, now_ms, 0};
+  st->conns[0].pth[0].largest_acked = acked;
   srvrun_sess_on_step(&tick, 0);
 }
 
@@ -16492,7 +16513,7 @@ static void test_srvrun_ku_initiate_waits_3pto_after_ack(void) {
   CHECK(c->s.ku_send.generation == 1);
   CHECK(c->s.ku_wait == 1);
   CHECK(c->s.ku_send_lo_pn == pn);
-  pto3 = 3u * srvrun_pto_deadline_ms(c, 0);
+  pto3 = 3u * srvrun_pto_deadline_ms(c, 0, 0);
   sr_ku_ack_tick(&st, pn - 1, 1000); /* acks only the old phase */
   sr_ku_ack_tick(&st, pn - 1, 1000 + 10 * pto3);
   CHECK(c->s.ku_wait == 1);      /* no timer from the rotation */
@@ -16520,7 +16541,7 @@ static void test_srvrun_recv_max_data_then_send_unblocks(void) {
   data_frame    md = {SRVRUN_CHUNK * 10};
   ob               = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.cc.cwnd               = 1u << 20;
+  c.pth[0].cc.cwnd        = 1u << 20;
   c.conn_credit           = SRVRUN_CHUNK / 2; /* blocks any send */
   c.resp[0].in_use        = 1;
   c.resp[0].stream_id     = 0;
@@ -16643,7 +16664,7 @@ static void test_srvrun_pto_resend_does_not_double_count_credit(void) {
   u8            obuf[1024];
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.cc.cwnd               = 1u << 20;
+  c.pth[0].cc.cwnd        = 1u << 20;
   c.conn_credit           = SRVRUN_CHUNK; /* exactly one chunk, no more */
   c.resp[0].in_use        = 1;
   c.resp[0].stream_id     = 0;
@@ -16678,7 +16699,7 @@ static void test_srvrun_conn_credit_exhausted_blocks_send(void) {
   u8            obuf[1024];
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.cc.cwnd               = 1u << 20; /* wide open: isolate the credit gate */
+  c.pth[0].cc.cwnd        = 1u << 20; /* wide open: isolate the credit gate */
   c.conn_credit           = SRVRUN_CHUNK / 2; /* less than one chunk */
   c.resp[0].in_use        = 1;
   c.resp[0].stream_id     = 0;
@@ -16712,7 +16733,7 @@ static void test_srvrun_conn_credit_exhausted_sends_data_blocked(void) {
   u8            obuf[1024];
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.cc.cwnd               = 1u << 20;
+  c.pth[0].cc.cwnd        = 1u << 20;
   c.conn_credit           = SRVRUN_CHUNK / 2;
   c.resp[0].in_use        = 1;
   c.resp[0].stream_id     = 0;
@@ -16743,7 +16764,7 @@ static void test_srvrun_conn_credit_exhausted_data_blocked_sent_once(void) {
   u8            obuf[1024];
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.cc.cwnd               = 1u << 20;
+  c.pth[0].cc.cwnd        = 1u << 20;
   c.conn_credit           = SRVRUN_CHUNK / 2;
   c.resp[0].in_use        = 1;
   c.resp[0].stream_id     = 0;
@@ -16773,7 +16794,7 @@ static void test_srvrun_conn_credit_raised_then_blocked_resends(void) {
   u8            obuf[1024];
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.cc.cwnd               = 1u << 20;
+  c.pth[0].cc.cwnd        = 1u << 20;
   c.conn_credit           = SRVRUN_CHUNK / 2;
   c.resp[0].in_use        = 1;
   c.resp[0].stream_id     = 0;
@@ -16810,7 +16831,7 @@ static void test_srvrun_stream_credit_exhausted_blocks_only_that_slot(void) {
   u8            obuf[1024];
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.cc.cwnd               = 1u << 20;
+  c.pth[0].cc.cwnd        = 1u << 20;
   c.conn_credit           = 1u << 24; /* wide open: isolate stream credit */
   c.resp[0].in_use        = 1;
   c.resp[0].stream_id     = 0;
@@ -16846,7 +16867,7 @@ static void test_srvrun_conn_credit_sums_across_slots(void) {
   u8            obuf[1024];
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.cc.cwnd = 1u << 20;
+  c.pth[0].cc.cwnd = 1u << 20;
   /* room for exactly one chunk total once slot 0 has already consumed one */
   c.conn_credit           = SRVRUN_CHUNK + SRVRUN_CHUNK / 2;
   c.resp[0].in_use        = 1;
@@ -16882,7 +16903,7 @@ static void test_srvrun_send_credit_boundary_exact_fit_allowed(void) {
   u8            obuf[1024];
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.cc.cwnd               = 1u << 20;
+  c.pth[0].cc.cwnd        = 1u << 20;
   c.conn_credit           = SRVRUN_CHUNK; /* exactly one chunk */
   c.resp[0].in_use        = 1;
   c.resp[0].stream_id     = 0;
@@ -16914,7 +16935,7 @@ static void test_srvrun_pump_stops_at_log_capacity(void) {
   u64           pn0;
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.cc.cwnd        = 1u << 20; /* wide open: isolate the log gate from cwnd */
+  c.pth[0].cc.cwnd = 1u << 20; /* wide open: isolate the log gate from cwnd */
   pn0              = c.l.path[0].tx_pn;
   c.resp[0].in_use = 1;
   c.resp[0].stream_id = 0;
@@ -16967,7 +16988,7 @@ static void test_srvrun_sibling_ack_does_not_lose_other_slot(void) {
   u64           pn0_b;
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.cc.cwnd           = 1u << 20; /* isolate the ACK-broadcast gate from cwnd */
+  c.pth[0].cc.cwnd    = 1u << 20; /* isolate the ACK-broadcast gate from cwnd */
   c.resp[0].in_use    = 1;
   c.resp[0].stream_id = 0;
   c.resp[1].in_use    = 1;
@@ -17015,7 +17036,7 @@ static void test_srvrun_ack_ranges_batched_before_loss_pass(void) {
   u64           pn0_a, pn0_b;
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.cc.cwnd           = 1u << 20;
+  c.pth[0].cc.cwnd    = 1u << 20;
   c.resp[0].in_use    = 1;
   c.resp[0].stream_id = 0;
   c.resp[1].in_use    = 1;
@@ -17075,7 +17096,7 @@ static void test_srvrun_pre_recovery_loss_keeps_cwnd(void) {
   u8            obuf[1024];
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.cc.cwnd           = 1u << 20;
+  c.pth[0].cc.cwnd    = 1u << 20;
   c.resp[0].in_use    = 1;
   c.resp[0].stream_id = 0;
   wired_sendsess_arm(&c.resp[0].sess, body, sizeof body, SRVRUN_CHUNK);
@@ -17098,9 +17119,9 @@ static void test_srvrun_pre_recovery_loss_keeps_cwnd(void) {
     c.l.path[0].ack_hi[0] = 7;
     c.l.path[0].ack_n     = 1;
     srvrun_feed_acks(&ctx, &cfg, &c);
-    CHECK(c.cc.in_recovery == 1);
-    CHECK(c.cc.recovery_start == 2000);
-    w1 = c.cc.cwnd;
+    CHECK(c.pth[0].cc.in_recovery == 1);
+    CHECK(c.pth[0].cc.recovery_start == 2000);
+    w1 = c.pth[0].cc.cwnd;
     CHECK(w1 < (1u << 20));
     /* pn 20 sent at t=3000 (after t1); its ACK at t=4000 exits recovery.
      * The SAME step's loss pass then declares pns 5,6 lost -- but they were
@@ -17112,10 +17133,10 @@ static void test_srvrun_pre_recovery_loss_keeps_cwnd(void) {
     c.l.path[0].ack_hi[0] = 20;
     c.l.path[0].ack_n     = 1;
     srvrun_feed_acks(&ctx, &cfg, &c);
-    CHECK(c.cc.in_recovery == 0);
-    CHECK(c.cc.recovery_start == 2000); /* no new period was started */
-    CHECK(c.cc.cwnd >= w1);             /* ack growth only, no re-shrink */
-    w2 = c.cc.cwnd;
+    CHECK(c.pth[0].cc.in_recovery == 0);
+    CHECK(c.pth[0].cc.recovery_start == 2000); /* no new period was started */
+    CHECK(c.pth[0].cc.cwnd >= w1); /* ack growth only, no re-shrink */
+    w2 = c.pth[0].cc.cwnd;
     /* positive control: pns 30..33 sent at t=5000 (after t1); losing pn 30
      * at t=6000 is a fresh congestion signal -- cwnd halves again and a new
      * recovery period starts at t=6000. */
@@ -17127,9 +17148,9 @@ static void test_srvrun_pre_recovery_loss_keeps_cwnd(void) {
     c.l.path[0].ack_hi[0] = 33;
     c.l.path[0].ack_n     = 1;
     srvrun_feed_acks(&ctx, &cfg, &c);
-    CHECK(c.cc.in_recovery == 1);
-    CHECK(c.cc.recovery_start == 6000);
-    CHECK(c.cc.cwnd < w2);
+    CHECK(c.pth[0].cc.in_recovery == 1);
+    CHECK(c.pth[0].cc.recovery_start == 6000);
+    CHECK(c.pth[0].cc.cwnd < w2);
   }
 }
 
@@ -17152,11 +17173,11 @@ static u64 sr_pc_setup(
   wired_obuf ob = {obuf, sizeof obuf, 0};
   u64        base;
   sr_make_confirmed_conn(c, f, &ob);
-  c->cc.cwnd           = 1u << 20;
+  c->pth[0].cc.cwnd    = 1u << 20;
   c->resp[0].in_use    = 1;
   c->resp[0].stream_id = 0;
   wired_sendsess_arm(&c->resp[0].sess, body, len, SRVRUN_CHUNK);
-  base               = c->largest_acked + 10;
+  base               = c->pth[0].largest_acked + 10;
   c->l.path[0].tx_pn = base;
   if (sampled) {
     srvrun_rtt_note(c, 10);
@@ -17188,7 +17209,7 @@ static u64 sr_pc_run(srvrun_conn* c, u64 base, u64 n, u64 mid) {
   c->l.path[0].ack_hi[1] = base + mid;
   c->l.path[0].ack_n     = 2;
   srvrun_feed_acks(&ctx, &cfg, c);
-  return c->cc.cwnd;
+  return c->pth[0].cc.cwnd;
 }
 
 /* RFC 9002 7.6.2: two ack-eliciting packets lost, nothing sent between
@@ -17201,7 +17222,7 @@ static void test_srvrun_persistent_congestion_declared(void) {
   srvrun_conn   c;
   u64           base = sr_pc_setup(&c, &f, body, sizeof body, 1);
   CHECK(sr_pc_run(&c, base, 5, 10) == CC_MIN_WINDOW);
-  CHECK(c.rtt.min_rtt == 100000);
+  CHECK(c.pth[0].rtt.min_rtt == 100000);
 }
 
 /* A packet sent between the two lost ones was acknowledged: the loss is
@@ -17248,8 +17269,8 @@ static u64 sr_pc_check(u64 span_ms, u64 before, usz ack_n) {
     c.l.path[0].ack_lo[i] = c.l.path[0].ack_hi[i] = base + 10;
   }
   c.l.path[0].ack_n = ack_n;
-  srvrun_persistent_check(&c, &s, base - 1 + before);
-  return c.cc.cwnd;
+  srvrun_persistent_check(&c, 0, &s, base - 1 + before);
+  return c.pth[0].cc.cwnd;
 }
 
 /* RFC 9002 7.6.2: the span must EXCEED 3*PTO (165ms here). */
@@ -17278,10 +17299,10 @@ static void test_srvrun_persistent_congestion_full_ack(void) {
  * packets in flight) with ECN validation enabled, and return the first pn. */
 static u64 sr_ecn_pump8(srvrun_step_ctx* ctx, srvrun_conn* c, u8* body) {
   u64 pn0              = c->l.path[0].tx_pn;
-  c->cc.cwnd           = 1u << 20;
+  c->pth[0].cc.cwnd    = 1u << 20;
   c->resp[0].in_use    = 1;
   c->resp[0].stream_id = 0;
-  ecn_track_init(&c->ecn);
+  ecn_track_init(&c->pth[0].ecn);
   wired_sendsess_arm(&c->resp[0].sess, body, 8 * SRVRUN_CHUNK, SRVRUN_CHUNK);
   srvrun_pump_sess(ctx, 0);
   CHECK(wired_sendsess_inflight(&c->resp[0].sess) == 8);
@@ -17321,10 +17342,10 @@ static void test_srvrun_feed_acks_ecn_ce_shrinks_cwnd(void) {
     u64             pn0 = sr_ecn_pump8(&ctx, &c, body);
     sr_ecn_ack8(&c, pn0, 1, 7, 1);
     srvrun_feed_acks(&ctx, &cfg, &c);
-    CHECK(c.cc.in_recovery == 1);
-    CHECK(c.cc.cwnd < (1u << 20));
-    CHECK(c.ecn.enabled == 1);
-    CHECK(c.ecn.prev.ce == 1 && c.ecn.prev.ect0 == 7);
+    CHECK(c.pth[0].cc.in_recovery == 1);
+    CHECK(c.pth[0].cc.cwnd < (1u << 20));
+    CHECK(c.pth[0].ecn.enabled == 1);
+    CHECK(c.pth[0].ecn.prev.ce == 1 && c.pth[0].ecn.prev.ect0 == 7);
   }
 }
 
@@ -17350,12 +17371,12 @@ static void test_srvrun_feed_acks_stale_ack_never_fails_ecn(void) {
     u64             pn0 = sr_ecn_pump8(&ctx, &c, body);
     sr_ecn_ack8(&c, pn0, 1, 7, 1);
     srvrun_feed_acks(&ctx, &cfg, &c);
-    CHECK(c.ecn.enabled == 1);
+    CHECK(c.pth[0].ecn.enabled == 1);
     sr_ecn_ack8(&c, pn0, 1, 3, 0); /* stale: regressed, nothing new acked */
     srvrun_feed_acks(&ctx, &cfg, &c);
-    CHECK(c.ecn.enabled == 1);
-    CHECK(c.ecn.fail_count == 0);
-    CHECK(c.ecn.prev.ce == 1 && c.ecn.prev.ect0 == 7);
+    CHECK(c.pth[0].ecn.enabled == 1);
+    CHECK(c.pth[0].ecn.fail_count == 0);
+    CHECK(c.pth[0].ecn.prev.ce == 1 && c.pth[0].ecn.prev.ect0 == 7);
   }
 }
 
@@ -17380,9 +17401,9 @@ static void test_srvrun_feed_acks_suppressed_ecn_disables(void) {
     u64             pn0 = sr_ecn_pump8(&ctx, &c, body);
     sr_ecn_ack8(&c, pn0, 1, 3, 0);
     srvrun_feed_acks(&ctx, &cfg, &c);
-    CHECK(c.ecn.enabled == 0);
-    CHECK(c.ecn.fail_count == 1);
-    CHECK(c.cc.in_recovery == 0);
+    CHECK(c.pth[0].ecn.enabled == 0);
+    CHECK(c.pth[0].ecn.fail_count == 1);
+    CHECK(c.pth[0].cc.in_recovery == 0);
   }
 }
 
@@ -17406,9 +17427,9 @@ static void test_srvrun_feed_acks_missing_ecn_disables(void) {
     u64             pn0 = sr_ecn_pump8(&ctx, &c, body);
     sr_ecn_ack8(&c, pn0, 0, 0, 0);
     srvrun_feed_acks(&ctx, &cfg, &c);
-    CHECK(c.ecn.enabled == 0);
-    CHECK(c.ecn.fail_count == 1);
-    CHECK(c.cc.in_recovery == 0);
+    CHECK(c.pth[0].ecn.enabled == 0);
+    CHECK(c.pth[0].ecn.fail_count == 1);
+    CHECK(c.pth[0].cc.in_recovery == 0);
   }
 }
 
@@ -17422,7 +17443,7 @@ static void test_srvrun_loss_and_retransmit_across_two_responses(void) {
   u64           pn0_a, pn0_b;
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.cc.cwnd           = 1u << 20; /* isolate the log gate from cwnd */
+  c.pth[0].cc.cwnd    = 1u << 20; /* isolate the log gate from cwnd */
   c.resp[0].in_use    = 1;
   c.resp[0].stream_id = 0;
   c.resp[1].in_use    = 1;
@@ -17452,8 +17473,8 @@ static void test_srvrun_loss_and_retransmit_across_two_responses(void) {
     /* hystart_ack's srtt sample would otherwise arm pacing and block the
      * very next pump at this fixed now_ms; reset it so only the log/cwnd
      * gates (this test's actual subject) govern srvrun_can_send. */
-    c.srtt_ms      = 0;
-    c.next_send_ms = 0;
+    c.pth[0].srtt_ms      = 0;
+    c.pth[0].next_send_ms = 0;
     srvrun_pump_sess(&ctx, 0);
     CHECK(c.resp[0].sess.q.cur == sizeof body0);
 
@@ -17464,10 +17485,10 @@ static void test_srvrun_loss_and_retransmit_across_two_responses(void) {
      * rather than silently drop them. */
     srvrun_feed_ack_range(
         &c, pn0_b + WIRED_SENDSESS_LOG - 1, pn0_b + WIRED_SENDSESS_LOG - 1);
-    srvrun_reap_losses_all(&cfg, &c, ctx.now_ms, &SRVRUN_LOSS_SPAN0);
+    srvrun_reap_losses_all(&cfg, &c, 0, ctx.now_ms, &SRVRUN_LOSS_SPAN0);
     CHECK(c.resp[1].sess.requeue_n > 0);
-    c.srtt_ms      = 0;
-    c.next_send_ms = 0;
+    c.pth[0].srtt_ms      = 0;
+    c.pth[0].next_send_ms = 0;
     /* the pump retransmits the requeued slices (fresh pns) then resumes the
      * unsent tail; eventually every byte is either in flight or sent. Fresh
      * pns keep climbing past what a single ACK range names, so each round
@@ -17493,8 +17514,8 @@ static void test_srvrun_loss_and_retransmit_across_two_responses(void) {
       }
       if (found) {
         srvrun_feed_ack_range(&c, lo, hi);
-        c.srtt_ms      = 0;
-        c.next_send_ms = 0;
+        c.pth[0].srtt_ms      = 0;
+        c.pth[0].next_send_ms = 0;
       }
     }
     CHECK(c.resp[1].sess.q.cur == sizeof body1);
@@ -17516,19 +17537,19 @@ static void test_srvrun_pmtu_ack_raises_validated(void) {
   u64           probe_pn;
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&c, &f, &ob);
-  pmtu_init(&c.pmtu);
+  pmtu_init(&c.pth[0].pmtu);
   {
     /* stand in for a probe already sent by srvrun_pmtu_send_probe: claim a
      * fresh pn and record it the same way that function does. */
-    probe_pn             = c.l.path[0].tx_pn++;
-    c.pmtu_probe_pn      = probe_pn;
-    c.pmtu_probe_size    = PMTU_BASE + PMTU_STEP;
-    c.pmtu_probe_sent_ms = 0;
+    probe_pn                    = c.l.path[0].tx_pn++;
+    c.pth[0].pmtu_probe_pn      = probe_pn;
+    c.pth[0].pmtu_probe_size    = PMTU_BASE + PMTU_STEP;
+    c.pth[0].pmtu_probe_sent_ms = 0;
 
     srvrun_feed_ack_range(&c, probe_pn, probe_pn);
 
-    CHECK(c.pmtu.validated == PMTU_BASE + PMTU_STEP);
-    CHECK(c.pmtu_probe_pn == SRVRUN_PMTU_NO_PROBE);
+    CHECK(c.pth[0].pmtu.validated == PMTU_BASE + PMTU_STEP);
+    CHECK(c.pth[0].pmtu_probe_pn == SRVRUN_PMTU_NO_PROBE);
   }
 }
 
@@ -17546,13 +17567,13 @@ static void test_srvrun_pmtu_ack_raises_armed_sessions(void) {
   usz           base;
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&c, &f, &ob);
-  pmtu_init(&c.pmtu);
+  pmtu_init(&c.pth[0].pmtu);
   base = srvrun_mps(&c);
   wired_sendsess_arm(&c.resp[0].sess, body, sizeof body, base);
-  c.pmtu_probe_pn      = c.l.path[0].tx_pn++;
-  c.pmtu_probe_size    = PMTU_BASE + PMTU_STEP;
-  c.pmtu_probe_sent_ms = 0;
-  srvrun_feed_ack_range(&c, c.pmtu_probe_pn, c.pmtu_probe_pn);
+  c.pth[0].pmtu_probe_pn      = c.l.path[0].tx_pn++;
+  c.pth[0].pmtu_probe_size    = PMTU_BASE + PMTU_STEP;
+  c.pth[0].pmtu_probe_sent_ms = 0;
+  srvrun_feed_ack_range(&c, c.pth[0].pmtu_probe_pn, c.pth[0].pmtu_probe_pn);
   CHECK(srvrun_mps(&c) == base + PMTU_STEP);
   CHECK(c.resp[0].sess.q.chunk == base + PMTU_STEP);
   CHECK(c.resp[1].sess.q.chunk == 0);
@@ -17574,17 +17595,17 @@ static void test_srvrun_pmtu_ack_outside_range_no_effect(void) {
   u64           probe_pn;
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&c, &f, &ob);
-  pmtu_init(&c.pmtu);
+  pmtu_init(&c.pth[0].pmtu);
   {
-    probe_pn             = c.l.path[0].tx_pn++;
-    c.pmtu_probe_pn      = probe_pn;
-    c.pmtu_probe_size    = PMTU_BASE + PMTU_STEP;
-    c.pmtu_probe_sent_ms = 0;
+    probe_pn                    = c.l.path[0].tx_pn++;
+    c.pth[0].pmtu_probe_pn      = probe_pn;
+    c.pth[0].pmtu_probe_size    = PMTU_BASE + PMTU_STEP;
+    c.pth[0].pmtu_probe_sent_ms = 0;
 
     srvrun_feed_ack_range(&c, probe_pn + 1, probe_pn + 5);
 
-    CHECK(c.pmtu.validated == PMTU_BASE);
-    CHECK(c.pmtu_probe_pn == probe_pn);
+    CHECK(c.pth[0].pmtu.validated == PMTU_BASE);
+    CHECK(c.pth[0].pmtu_probe_pn == probe_pn);
   }
 }
 
@@ -17602,30 +17623,30 @@ static void test_srvrun_pmtu_timeout_reaped_as_loss(void) {
                     0,  0};
   srvrun_state    st  = {0, 0};
   srvrun_step_ctx ctx = {&cfg, 0, &st, 0, 0};
-  pmtu_init(&c.pmtu);
-  c.pmtu_probe_pn      = 7;
-  c.pmtu_probe_size    = PMTU_BASE + PMTU_STEP;
-  c.pmtu_probe_sent_ms = 0;
-  c.pmtu.probe         = c.pmtu_probe_size;
-  c.pmtu.probe_sent_at = 0;
+  pmtu_init(&c.pth[0].pmtu);
+  c.pth[0].pmtu_probe_pn      = 7;
+  c.pth[0].pmtu_probe_size    = PMTU_BASE + PMTU_STEP;
+  c.pth[0].pmtu_probe_sent_ms = 0;
+  c.pth[0].pmtu.probe         = c.pth[0].pmtu_probe_size;
+  c.pth[0].pmtu.probe_sent_at = 0;
 
   /* now_ms far enough past probe_sent_at (us) to clear PROBE_TIMER. */
   ctx.now_ms = PMTU_PROBE_TIMER_US / 1000 + 1000;
 
-  srvrun_pmtu_probe_candidate(&c, ctx.now_ms * 1000);
+  srvrun_pmtu_probe_candidate(&c.pth[0], ctx.now_ms * 1000);
 
-  CHECK(c.pmtu.probe_count == 1);
-  CHECK(c.pmtu_probe_pn == SRVRUN_PMTU_NO_PROBE);
+  CHECK(c.pth[0].pmtu.probe_count == 1);
+  CHECK(c.pth[0].pmtu_probe_pn == SRVRUN_PMTU_NO_PROBE);
 }
 
 /* A connection with one DPLPMTUD probe of `size` outstanding under pn 7,
  * sent at time 0 (the state srvrun_pmtu_send_probe leaves behind). */
 static void sr_pmtu_outstanding(srvrun_conn* c, usz size) {
   *c = (srvrun_conn){0};
-  pmtu_init(&c->pmtu);
-  c->pmtu_probe_pn   = 7;
-  c->pmtu_probe_size = size;
-  c->pmtu.probe      = size;
+  pmtu_init(&c->pth[0].pmtu);
+  c->pth[0].pmtu_probe_pn   = 7;
+  c->pth[0].pmtu_probe_size = size;
+  c->pth[0].pmtu.probe      = size;
 }
 
 /* RFC 8899 5.2/5.3.3 on the server loop: a probe the packet threshold
@@ -17637,25 +17658,27 @@ static void test_srvrun_pmtu_lost_probe_retried(void) {
   srvrun_conn c;
   usz         size = PMTU_MAX; /* RFC 8899 5.3.2: the first probe */
   sr_pmtu_outstanding(&c, size);
-  c.largest_acked = 9;
-  CHECK(srvrun_pmtu_probe_candidate(&c, 1000) == 0); /* still outstanding */
-  CHECK(c.pmtu.probe_count == 0);
+  c.pth[0].largest_acked = 9;
+  CHECK(
+      srvrun_pmtu_probe_candidate(&c.pth[0], 1000) ==
+      0); /* still outstanding */
+  CHECK(c.pth[0].pmtu.probe_count == 0);
   for (int i = 1; i < PMTU_MAX_PROBES; i++) {
-    c.largest_acked = c.pmtu_probe_pn + 3;
-    CHECK(srvrun_pmtu_probe_candidate(&c, 1000) == size); /* retried */
-    CHECK(c.pmtu.probe_count == i);
-    CHECK(c.pmtu.ceiling == PMTU_MAX);
+    c.pth[0].largest_acked = c.pth[0].pmtu_probe_pn + 3;
+    CHECK(srvrun_pmtu_probe_candidate(&c.pth[0], 1000) == size); /* retried */
+    CHECK(c.pth[0].pmtu.probe_count == i);
+    CHECK(c.pth[0].pmtu.ceiling == PMTU_MAX);
     /* the retry goes out under a later pn (srvrun_pmtu_send_probe) */
-    c.pmtu_probe_pn   = 7 + 10 * (u64)i;
-    c.pmtu_probe_size = size;
+    c.pth[0].pmtu_probe_pn   = 7 + 10 * (u64)i;
+    c.pth[0].pmtu_probe_size = size;
   }
-  c.largest_acked = c.pmtu_probe_pn + 3;
+  c.pth[0].largest_acked = c.pth[0].pmtu_probe_pn + 3;
   /* MAX_PROBES: size caps the search, which bisects below it */
   CHECK(
-      srvrun_pmtu_probe_candidate(&c, 1000) ==
+      srvrun_pmtu_probe_candidate(&c.pth[0], 1000) ==
       PMTU_BASE + (size - PMTU_BASE) / 2);
-  CHECK(c.pmtu.ceiling == size);
-  CHECK(c.pmtu.phase == PMTU_PHASE_SEARCHING);
+  CHECK(c.pth[0].pmtu.ceiling == size);
+  CHECK(c.pth[0].pmtu.phase == PMTU_PHASE_SEARCHING);
 }
 
 /* RFC 8899 5.2: in SEARCH_COMPLETE the server loop resumes the search once
@@ -17664,16 +17687,19 @@ static void test_srvrun_pmtu_lost_probe_retried(void) {
 static void test_srvrun_pmtu_raise_timer_resumes_search(void) {
   srvrun_conn c  = {0};
   usz         v2 = PMTU_BASE + 2 * PMTU_STEP - 1; /* under a step away */
-  pmtu_init(&c.pmtu);
-  c.pmtu_probe_pn  = SRVRUN_PMTU_NO_PROBE;
-  c.pmtu.validated = PMTU_BASE + PMTU_STEP;
-  c.pmtu.ceiling   = v2; /* v2 was lost MAX_PROBES times */
-  c.pmtu.lost      = v2;
-  CHECK(srvrun_pmtu_probe_candidate(&c, 5) == 0);
-  CHECK(c.pmtu.phase == PMTU_PHASE_COMPLETE);
-  CHECK(srvrun_pmtu_probe_candidate(&c, 5 + PMTU_RAISE_TIMER_US - 1) == 0);
-  CHECK(srvrun_pmtu_probe_candidate(&c, 5 + PMTU_RAISE_TIMER_US) == PMTU_MAX);
-  CHECK(c.pmtu.phase == PMTU_PHASE_SEARCHING);
+  pmtu_init(&c.pth[0].pmtu);
+  c.pth[0].pmtu_probe_pn  = SRVRUN_PMTU_NO_PROBE;
+  c.pth[0].pmtu.validated = PMTU_BASE + PMTU_STEP;
+  c.pth[0].pmtu.ceiling   = v2; /* v2 was lost MAX_PROBES times */
+  c.pth[0].pmtu.lost      = v2;
+  CHECK(srvrun_pmtu_probe_candidate(&c.pth[0], 5) == 0);
+  CHECK(c.pth[0].pmtu.phase == PMTU_PHASE_COMPLETE);
+  CHECK(
+      srvrun_pmtu_probe_candidate(&c.pth[0], 5 + PMTU_RAISE_TIMER_US - 1) == 0);
+  CHECK(
+      srvrun_pmtu_probe_candidate(&c.pth[0], 5 + PMTU_RAISE_TIMER_US) ==
+      PMTU_MAX);
+  CHECK(c.pth[0].pmtu.phase == PMTU_PHASE_SEARCHING);
 }
 
 /* resp[0] carries six full-size slices (pn 0..5, MPS at PMTU_MAX) and
@@ -17683,16 +17709,16 @@ static void sr_pmtu_big_flight(srvrun_conn* c, u64 ack_lo) {
   static u8         small[10];
   wired_sendq_slice sl;
   *c = (srvrun_conn){0};
-  cc_init(&c->cc);
-  hystart_init(&c->hs);
-  rtt_init(&c->rtt);
-  ecn_track_init(&c->ecn);
-  pmtu_init(&c->pmtu);
-  c->pmtu.validated = PMTU_MAX;
-  c->pmtu.phase     = PMTU_PHASE_COMPLETE;
-  c->pmtu_probe_pn  = SRVRUN_PMTU_NO_PROBE;
-  c->resp[0].in_use = 1;
-  c->resp[1].in_use = 1;
+  cc_init(&c->pth[0].cc);
+  hystart_init(&c->pth[0].hs);
+  rtt_init(&c->pth[0].rtt);
+  ecn_track_init(&c->pth[0].ecn);
+  pmtu_init(&c->pth[0].pmtu);
+  c->pth[0].pmtu.validated = PMTU_MAX;
+  c->pth[0].pmtu.phase     = PMTU_PHASE_COMPLETE;
+  c->pth[0].pmtu_probe_pn  = SRVRUN_PMTU_NO_PROBE;
+  c->resp[0].in_use        = 1;
+  c->resp[1].in_use        = 1;
   wired_sendsess_arm(&c->resp[0].sess, big, 6 * srvrun_mps(c), srvrun_mps(c));
   wired_sendsess_arm(&c->resp[1].sess, small, sizeof small, 1000);
   for (u64 pn = 0; pn < 6; pn++) {
@@ -17722,8 +17748,8 @@ static void test_srvrun_pmtu_full_size_losses_black_hole(void) {
   wired_sendq_slice sl;
   sr_pmtu_big_flight(&c, 6);
   srvrun_feed_acks(&ctx, &cfg, &c);
-  CHECK(c.pmtu.validated == PMTU_BASE);
-  CHECK(c.pmtu.phase == PMTU_PHASE_BASE);
+  CHECK(c.pth[0].pmtu.validated == PMTU_BASE);
+  CHECK(c.pth[0].pmtu.phase == PMTU_PHASE_BASE);
   CHECK(c.resp[0].sess.q.chunk == srvrun_mps(&c));
   CHECK(wired_sendsess_take(&c.resp[0].sess, &sl));
   CHECK(sl.len == srvrun_mps(&c)); /* a requeued full-size slice, cut */
@@ -17740,8 +17766,8 @@ static void test_srvrun_pmtu_full_size_ack_not_black_hole(void) {
   srvrun_step_ctx ctx = {&cfg, 0, &st, 1, 0};
   sr_pmtu_big_flight(&c, 5);
   srvrun_feed_acks(&ctx, &cfg, &c);
-  CHECK(c.pmtu.validated == PMTU_MAX);
-  CHECK(c.pmtu.phase == PMTU_PHASE_COMPLETE);
+  CHECK(c.pth[0].pmtu.validated == PMTU_MAX);
+  CHECK(c.pth[0].pmtu.phase == PMTU_PHASE_COMPLETE);
 }
 
 /* RFC 9000 14 / RFC 8899 5.2 ERROR: once BASE_PLPMTU failed MAX_PROBES
@@ -17763,17 +17789,17 @@ static void test_srvrun_pmtu_error_halts_sends(void) {
   usz             before;
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&c, &f, &ob);
-  pmtu_init(&c.pmtu);
-  c.pmtu.phase    = PMTU_PHASE_ERROR;
-  c.pmtu_probe_pn = SRVRUN_PMTU_NO_PROBE;
-  before          = g_srvrun_send_count;
+  pmtu_init(&c.pth[0].pmtu);
+  c.pth[0].pmtu.phase    = PMTU_PHASE_ERROR;
+  c.pth[0].pmtu_probe_pn = SRVRUN_PMTU_NO_PROBE;
+  before                 = g_srvrun_send_count;
   srvrun_send(&cfg, &c, wired_span_of(pkt, sizeof pkt), "x\n");
   CHECK(g_srvrun_send_count == before);          /* refused */
   CHECK(srvrun_pump_opportunity(&ctx, &c) == 1); /* the probe */
   CHECK(g_srvrun_send_count == before + 1);
-  CHECK(c.pmtu_probe_size == PMTU_BASE);
+  CHECK(c.pth[0].pmtu_probe_size == PMTU_BASE);
   CHECK(srvrun_pump_opportunity(&ctx, &c) == 0); /* nothing else */
-  c.pmtu.phase = PMTU_PHASE_SEARCHING;
+  c.pth[0].pmtu.phase = PMTU_PHASE_SEARCHING;
   srvrun_send(&cfg, &c, wired_span_of(pkt, sizeof pkt), "x\n");
   CHECK(g_srvrun_send_count == before + 2);
 }
@@ -17794,19 +17820,19 @@ static void test_srvrun_path_move_resets_pmtu(void) {
   pathsel_key to;
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&c, &f, &ob);
-  pmtu_init(&c.pmtu);
-  c.pmtu.validated = PMTU_MAX;
-  c.pmtu.phase     = PMTU_PHASE_COMPLETE;
-  c.resp[0].in_use = 1;
+  pmtu_init(&c.pth[0].pmtu);
+  c.pth[0].pmtu.validated = PMTU_MAX;
+  c.pth[0].pmtu.phase     = PMTU_PHASE_COMPLETE;
+  c.resp[0].in_use        = 1;
   wired_sendsess_arm(&c.resp[0].sess, body, sizeof body, srvrun_mps(&c));
   to = srvrun_send_key(&cfg, &c);
   to.peer.port_be ^= 1;
   srvrun_path_move(&cfg, &c, &to);
-  CHECK(c.pmtu.validated == PMTU_MAX); /* port only: same pair */
+  CHECK(c.pth[0].pmtu.validated == PMTU_MAX); /* port only: same pair */
   to.peer.addr[15] ^= 1;
   srvrun_path_move(&cfg, &c, &to);
-  CHECK(c.pmtu.validated == PMTU_BASE);
-  CHECK(c.pmtu.phase == PMTU_PHASE_SEARCHING);
+  CHECK(c.pth[0].pmtu.validated == PMTU_BASE);
+  CHECK(c.pth[0].pmtu.phase == PMTU_PHASE_SEARCHING);
   CHECK(c.resp[0].sess.q.chunk == srvrun_mps(&c));
 }
 
@@ -17841,34 +17867,35 @@ static void test_srvrun_pmtu_probe_at_ceiling_does_not_spin(void) {
   usz          i;
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&c, &f, &ob);
-  pmtu_init(&c.pmtu);
+  pmtu_init(&c.pth[0].pmtu);
   /* candidate() offers the ceiling (PMTU_MAX) while no size was lost;
    * with validated at PMTU_MAX - 1 it is the only viable probe -- the
    * exact size that used to overflow buf[]. */
-  c.pmtu.validated = PMTU_MAX - 1;
+  c.pth[0].pmtu.validated = PMTU_MAX - 1;
   /* sr_make_confirmed_conn zeroes srvrun_conn, leaving pmtu_probe_pn at 0 --
    * a real pn, not "no probe outstanding". Without this,
    * srvrun_pmtu_probe_outstanding reads the zeroed field as an already-
    * outstanding probe and srvrun_pmtu_try_probe never even reaches the seal
    * this test means to exercise. */
-  c.pmtu_probe_pn = SRVRUN_PMTU_NO_PROBE;
+  c.pth[0].pmtu_probe_pn = SRVRUN_PMTU_NO_PROBE;
 
   for (i = 0; i < 8; i++) {
     srvrun_step_ctx ctx = {&cfg, 0, &st, 0, 0};
     if (!srvrun_pmtu_try_probe(&ctx, &c)) {
       break;
     }
-    if (srvrun_pmtu_probe_outstanding(&c)) {
+    if (srvrun_pmtu_probe_outstanding(&c.pth[0])) {
       break;
     }
     /* seal failed silently (the bug): clear the candidate so the loop can't
      * spin forever even pre-fix, and prove it took >1 attempt. */
-    c.pmtu.probe = 0;
+    c.pth[0].pmtu.probe = 0;
   }
 
   CHECK(i < 8); /* did not exhaust the bounded retry budget */
-  CHECK(srvrun_pmtu_probe_outstanding(&c)); /* a probe actually got sealed */
-  CHECK(c.pmtu_probe_size == PMTU_MAX);
+  CHECK(srvrun_pmtu_probe_outstanding(
+      &c.pth[0])); /* a probe actually got sealed */
+  CHECK(c.pth[0].pmtu_probe_size == PMTU_MAX);
 }
 
 /* cfg->cc_algo == 0 selects the build's default congestion controller
@@ -17909,11 +17936,11 @@ static void test_srvrun_pump_full_mps_slice_reaches_log(void) {
   u8            obuf[4096];
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.cc.cwnd     = 1u << 20;
-  c.conn_credit = 1u << 24;
-  pmtu_init(&c.pmtu);
-  c.pmtu.validated        = PMTU_MAX; /* search complete: mps = 1411 */
-  c.pmtu_probe_pn         = SRVRUN_PMTU_NO_PROBE;
+  c.pth[0].cc.cwnd = 1u << 20;
+  c.conn_credit    = 1u << 24;
+  pmtu_init(&c.pth[0].pmtu);
+  c.pth[0].pmtu.validated = PMTU_MAX; /* search complete: mps = 1411 */
+  c.pth[0].pmtu_probe_pn  = SRVRUN_PMTU_NO_PROBE;
   c.resp[0].in_use        = 1;
   c.resp[0].stream_id     = 0;
   c.resp[0].stream_credit = 1u << 24;
@@ -17944,15 +17971,15 @@ static usz sr_pmtu_bound_conn(
   u64        pn;
   sr_make_confirmed_conn(c, f, ob);
   c->l.path[0].cli_scid_len = dcid_len;
-  c->cc.cwnd                = 1u << 20;
+  c->pth[0].cc.cwnd         = 1u << 20;
   c->conn_credit            = 1u << 24;
-  pmtu_init(&c->pmtu);
-  c->pmtu.validated        = PMTU_MAX;
-  c->pmtu_probe_pn         = SRVRUN_PMTU_NO_PROBE;
+  pmtu_init(&c->pth[0].pmtu);
+  c->pth[0].pmtu.validated = PMTU_MAX;
+  c->pth[0].pmtu_probe_pn  = SRVRUN_PMTU_NO_PROBE;
   c->resp[0].in_use        = 1;
   c->resp[0].stream_id     = 0;
   c->resp[0].stream_credit = 1u << 24;
-  CHECK(srvrun_seal_pmtu_probe(c, c->pmtu.validated, &probe, &pn));
+  CHECK(srvrun_seal_pmtu_probe(c, c->pth[0].pmtu.validated, &probe, &pn));
   return probe.len;
 }
 
@@ -18000,7 +18027,7 @@ static void test_srvrun_retransmit_fits_validated_probe(void) {
   wired_sendsess_arm(&c->resp[0].sess, body, sizeof body, srvrun_mps(c));
   sr_pmtu_bound_pump(c);
   CHECK(wired_sendsess_pto_fire(&c->resp[0].sess, 0, SRVRUN_PTO_MAX) == 1);
-  c->acct_inflight = srvrun_inflight_bytes_all(c);
+  c->pth[0].acct_inflight = srvrun_inflight_bytes_all(c);
   sr_pmtu_bound_pump(c);
   CHECK(c->resp[0].sess.requeue_n == 0); /* the requeued slices went out */
   CHECK(g_srvrun_tx_max_len <= bound);
@@ -18022,8 +18049,8 @@ static void test_srvrun_datagram_fits_validated_probe(void) {
                     0,  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
                     0,  0};
   sr_pmtu_bound_conn(c, &f, &ob, 8);
-  pmtu_init(&c->pmtu); /* nothing validated past the base yet */
-  CHECK(srvrun_seal_pmtu_probe(c, c->pmtu.validated, &probe, &pn));
+  pmtu_init(&c->pth[0].pmtu); /* nothing validated past the base yet */
+  CHECK(srvrun_seal_pmtu_probe(c, c->pth[0].pmtu.validated, &probe, &pn));
   g_srvrun_tx_max_len = 0;
   srvrun_send_datagram_now(
       &cfg, c, wired_span_of(payload, sizeof payload), &dgo);
@@ -18053,7 +18080,7 @@ static void test_srvrun_pump_round_robins_across_slots(void) {
   sr_make_confirmed_conn(&c, &f, &ob);
   /* room for exactly 3 chunks per pump pass -- one per slot, not enough for
    * any slot to take a second turn within the same round. */
-  c.cc.cwnd           = SR_WIN(3);
+  c.pth[0].cc.cwnd    = SR_WIN(3);
   c.resp[0].in_use    = 1;
   c.resp[0].stream_id = 0;
   c.resp[1].in_use    = 1;
@@ -18093,7 +18120,7 @@ static void test_srvrun_pump_urgency_goes_first(void) {
   u8            obuf[1024];
   wired_obuf    ob = {obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.cc.cwnd = SR_WIN(2);
+  c.pth[0].cc.cwnd = SR_WIN(2);
   CHECK(wired_srvloop_slot_for(&c.l, 0) >= 0);
   CHECK(wired_srvloop_slot_for(&c.l, 4) >= 0);
   wired_srvloop_priority_apply(&c.l, 0, &(h3_priority){7, 0});
@@ -18141,8 +18168,8 @@ static void test_srvrun_pacing_floor_does_not_starve_round(void) {
   sr_make_confirmed_conn(&c, &f, &ob);
   /* real values observed mid-transfer: interval = 4*1200*40/(5*71055)
    * truncates to 0, floored to 1ms by cc_pacing_ms. */
-  c.srtt_ms           = 40;
-  c.cc.cwnd           = 71055;
+  c.pth[0].srtt_ms    = 40;
+  c.pth[0].cc.cwnd    = 71055;
   c.resp[0].in_use    = 1;
   c.resp[0].stream_id = 0;
   c.resp[1].in_use    = 1;
@@ -18182,7 +18209,7 @@ static void test_srvrun_pto_probe_bypasses_cwnd(void) {
   u8            obuf[1024];
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.cc.cwnd           = 1u << 20; /* wide open for the initial sends */
+  c.pth[0].cc.cwnd    = 1u << 20; /* wide open for the initial sends */
   c.resp[0].in_use    = 1;
   c.resp[0].stream_id = 0;
   c.resp[1].in_use    = 1;
@@ -18198,13 +18225,13 @@ static void test_srvrun_pto_probe_bypasses_cwnd(void) {
     /* drive each slot to exactly one in-flight slice, one round at a time,
      * before cwnd gets tightened below (a wide-open cwnd here would drain
      * each slot's whole log via srvrun_pump_sess's inner loop instead). */
-    c.cc.cwnd = SR_WIN(2);
+    c.pth[0].cc.cwnd = SR_WIN(2);
     srvrun_pump_sess(&ctx, 0);
     CHECK(wired_sendsess_inflight(&c.resp[0].sess) == 1);
     CHECK(wired_sendsess_inflight(&c.resp[1].sess) == 1);
     /* now shrink cwnd to exactly slot 1's one chunk -- no room for even a
      * sliver more, so a cwnd-gated resend of slot 0's probe would fail. */
-    c.cc.cwnd = SR_WIN(1);
+    c.pth[0].cc.cwnd = SR_WIN(1);
     /* PTO fires on slot 0 only: its slice moves to requeue. Slot 1's slice
      * is still in flight and alone accounts for cwnd's one chunk of room,
      * so a cwnd-gated pump would find no room for slot 0's probe. */
@@ -18234,7 +18261,7 @@ static void test_srvrun_new_send_still_blocked_by_cwnd(void) {
   u8            obuf[1024];
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.cc.cwnd           = SRVRUN_CHUNK - 1; /* not even room for one chunk */
+  c.pth[0].cc.cwnd    = SRVRUN_CHUNK - 1; /* not even room for one chunk */
   c.resp[0].in_use    = 1;
   c.resp[0].stream_id = 0;
   wired_sendsess_arm(&c.resp[0].sess, body, sizeof body, SRVRUN_CHUNK);
@@ -18265,7 +18292,7 @@ static void test_srvrun_pto_probe_drains_multiple_requeued_slices(void) {
   u64           pn0;
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.cc.cwnd           = 1u << 20; /* isolate: fill the log, not cwnd, first */
+  c.pth[0].cc.cwnd    = 1u << 20; /* isolate: fill the log, not cwnd, first */
   c.resp[0].in_use    = 1;
   c.resp[0].stream_id = 0;
   c.resp[1].in_use    = 1;
@@ -18284,17 +18311,17 @@ static void test_srvrun_pto_probe_drains_multiple_requeued_slices(void) {
     /* ACK only the tail: every earlier slice trips the packet-loss
      * threshold at once and moves to requeue (same shape as
      * test_srvrun_loss_and_retransmit_across_two_responses). */
-    c.largest_acked = pn0 + WIRED_SENDSESS_LOG - 1;
+    c.pth[0].largest_acked = pn0 + WIRED_SENDSESS_LOG - 1;
     {
       wired_sendsess_lost_slice lost[WIRED_SENDSESS_LOG];
       usz                       n = wired_sendsess_detect_lost(
-          &c.resp[0].sess, c.largest_acked, ctx.now_ms, 0, lost,
+          &c.resp[0].sess, c.pth[0].largest_acked, ctx.now_ms, 0, lost,
           WIRED_SENDSESS_LOG);
       CHECK(n > 1); /* more than one probe queued at once */
     }
     /* now pin cwnd down to nothing: a cwnd-gated pump could send none of
      * the requeued probes, let alone drain all of them. */
-    c.cc.cwnd = 0;
+    c.pth[0].cc.cwnd = 0;
     srvrun_pump_sess(&ctx, 0);
     CHECK(c.resp[0].sess.requeue_n == 0); /* every queued probe went out */
   }
@@ -18316,7 +18343,7 @@ static void test_srvrun_pto_probe_still_respects_log_capacity(void) {
   u8            obuf[1024];
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.cc.cwnd           = 1u << 20; /* wide open: isolate the log gate */
+  c.pth[0].cc.cwnd    = 1u << 20; /* wide open: isolate the log gate */
   c.resp[0].in_use    = 1;
   c.resp[0].stream_id = 0;
   wired_sendsess_arm(&c.resp[0].sess, body, sizeof body, SRVRUN_CHUNK);
@@ -18359,7 +18386,7 @@ static void test_srvrun_pto_bypass_does_not_leak_to_sibling_new_sends(void) {
         0,  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
     srvrun_state    st  = {0, &c};
     srvrun_step_ctx ctx = {&cfg, 0, &st, 0, 0};
-    c.cc.cwnd           = 1u << 20;
+    c.pth[0].cc.cwnd    = 1u << 20;
     srvrun_pump_sess(&ctx, 0); /* slot 0 sends its one slice */
     CHECK(c.resp[0].sess.q.cur == SRVRUN_CHUNK);
     CHECK(wired_sendsess_pto_fire(&c.resp[0].sess, 0, SRVRUN_PTO_MAX));
@@ -18370,7 +18397,7 @@ static void test_srvrun_pto_bypass_does_not_leak_to_sibling_new_sends(void) {
     c.resp[1].in_use    = 1;
     c.resp[1].stream_id = 4;
     wired_sendsess_arm(&c.resp[1].sess, body1, sizeof body1, SRVRUN_CHUNK);
-    c.cc.cwnd = 0;
+    c.pth[0].cc.cwnd = 0;
     srvrun_pump_sess(&ctx, 0);
     CHECK(c.resp[0].sess.requeue_n == 0); /* slot 0's probe bypassed cwnd */
     CHECK(wired_sendsess_inflight(&c.resp[0].sess) == 2); /* orig + probe */
@@ -18391,7 +18418,7 @@ static void test_srvrun_pto_keeps_probed_inflight(void) {
   u8            obuf[1024];
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.cc.cwnd           = 1u << 20;
+  c.pth[0].cc.cwnd    = 1u << 20;
   c.resp[0].in_use    = 1;
   c.resp[0].stream_id = 0;
   wired_sendsess_arm(&c.resp[0].sess, body, sizeof body, SRVRUN_CHUNK);
@@ -18420,7 +18447,7 @@ static void test_srvrun_pto_noop_when_nothing_inflight(void) {
   u8            obuf[1024];
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.cc.cwnd           = 1u << 20;
+  c.pth[0].cc.cwnd    = 1u << 20;
   c.resp[0].in_use    = 1;
   c.resp[0].stream_id = 0;
   wired_sendsess_arm(&c.resp[0].sess, body, sizeof body, SRVRUN_CHUNK);
@@ -18464,7 +18491,7 @@ static void sr_make_boot_conn(srvrun_conn* c, u64 sent_ms) {
    * rtt (no kInitialRtt seed) and floors the deadline near 0, firing
    * immediately regardless of now_ms -- same seeding sr_make_confirmed_conn
    * does for the post-confirm PTO tests. */
-  rtt_init(&c->rtt);
+  rtt_init(&c->pth[0].rtt);
 }
 
 static srvrun_cfg sr_boot_pto_cfg(void) {
@@ -18751,8 +18778,8 @@ static void test_srvrun_rebind_on_arrival_fd_change(void) {
   ob                 = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&c, &f, &ob);
   wired_udp_addr(&peer, 4433, (const u8[4]){127, 0, 0, 1});
-  c.peer  = peer;
-  c.tx_fd = 7; /* the primary socket this connection lived on */
+  c.pth[0].peer  = peer;
+  c.pth[0].tx_fd = 7; /* the primary socket this connection lived on */
   conntable_init(table, WIRED_CONNTABLE_CAP);
   /* RFC 9000 9.5: another local socket needs a peer ID of its own */
   sr_ncid(&f, &st, &peer, 900, sr_cid(1, 0, 0xc1));
@@ -18766,7 +18793,7 @@ static void test_srvrun_rebind_on_arrival_fd_change(void) {
     srvrun_serve_slot(&ctx, 0, sr_ping_dg(&f));
     g_srvrun_env.rx_fd = 0;
   }
-  CHECK(c.tx_fd == 9); /* replies follow the arrival socket */
+  CHECK(c.pth[0].tx_fd == 9); /* replies follow the arrival socket */
   CHECK(sr_chal(&c, 9, &peer) != 0);
 }
 
@@ -19025,8 +19052,10 @@ static void test_srvrun_boot_rtt_seeded_at_confirm(void) {
   sr_make_boot_conn(&c, 1000);
   c.s.phase = WIRED_SERVER_HS_CONFIRMED; /* confirm landed this datagram */
   srvrun_seed_boot_rtt(&c, 1, 1030);
-  CHECK(c.srtt_ms == 30);
-  CHECK(c.rtt.smoothed_rtt == 30000); /* first sample seeds directly (us) */
+  CHECK(c.pth[0].srtt_ms == 30);
+  CHECK(
+      c.pth[0].rtt.smoothed_rtt ==
+      30000); /* first sample seeds directly (us) */
 }
 
 /* Off the confirm edge nothing is seeded: neither a datagram that arrives
@@ -19036,20 +19065,20 @@ static void test_srvrun_boot_rtt_no_seed_off_edge(void) {
   srvrun_conn c;
   sr_make_boot_conn(&c, 1000);
   srvrun_seed_boot_rtt(&c, 1, 1030); /* still unconfirmed */
-  CHECK(c.srtt_ms == 0);
+  CHECK(c.pth[0].srtt_ms == 0);
   c.s.phase = WIRED_SERVER_HS_CONFIRMED;
   srvrun_seed_boot_rtt(&c, 0, 1030); /* confirmed before this datagram */
-  CHECK(c.srtt_ms == 0);
+  CHECK(c.pth[0].srtt_ms == 0);
 }
 
 /* An estimator that already has a sample is not overwritten by the seed. */
 static void test_srvrun_boot_rtt_no_overwrite(void) {
   srvrun_conn c;
   sr_make_boot_conn(&c, 1000);
-  c.s.phase = WIRED_SERVER_HS_CONFIRMED;
-  c.srtt_ms = 50;
+  c.s.phase        = WIRED_SERVER_HS_CONFIRMED;
+  c.pth[0].srtt_ms = 50;
   srvrun_seed_boot_rtt(&c, 1, 1030);
-  CHECK(c.srtt_ms == 50);
+  CHECK(c.pth[0].srtt_ms == 50);
 }
 
 /* No boot flight was ever sent (boot_sent_ms all 0): nothing to measure
@@ -19059,7 +19088,7 @@ static void test_srvrun_boot_rtt_no_seed_without_sent(void) {
   sr_make_boot_conn(&c, 0);
   c.s.phase = WIRED_SERVER_HS_CONFIRMED;
   srvrun_seed_boot_rtt(&c, 1, 1030);
-  CHECK(c.srtt_ms == 0);
+  CHECK(c.pth[0].srtt_ms == 0);
 }
 
 /* The point of the seed: the first post-confirm PTO deadline shrinks from
@@ -19067,12 +19096,12 @@ static void test_srvrun_boot_rtt_no_seed_without_sent(void) {
 static void test_srvrun_boot_rtt_seed_shrinks_pto_deadline(void) {
   srvrun_conn c;
   sr_make_boot_conn(&c, 1000);
-  u64 before = srvrun_pto_deadline_ms(&c, 0);
+  u64 before = srvrun_pto_deadline_ms(&c, 0, 0);
   c.s.phase  = WIRED_SERVER_HS_CONFIRMED;
   srvrun_seed_boot_rtt(&c, 1, 1030);
   CHECK(before >= 1000); /* the kInitialRtt fallback really was ~1s */
-  CHECK(srvrun_pto_deadline_ms(&c, 0) < before);
-  CHECK(srvrun_pto_deadline_ms(&c, 0) < 200);
+  CHECK(srvrun_pto_deadline_ms(&c, 0, 0) < before);
+  CHECK(srvrun_pto_deadline_ms(&c, 0, 0) < 200);
 }
 
 /* 1 if the opened 1-RTT payload carries a HANDSHAKE_DONE frame. */
@@ -19287,7 +19316,7 @@ static void test_srvrun_pto_probe_bypasses_pacing_too(void) {
   u8            obuf[1024];
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.cc.cwnd           = 1u << 20;
+  c.pth[0].cc.cwnd    = 1u << 20;
   c.resp[0].in_use    = 1;
   c.resp[0].stream_id = 0;
   wired_sendsess_arm(&c.resp[0].sess, body, sizeof body, SRVRUN_CHUNK);
@@ -19302,8 +19331,8 @@ static void test_srvrun_pto_probe_bypasses_pacing_too(void) {
     CHECK(c.resp[0].sess.requeue_n == 1);
     /* an RTT sample exists and the pacing deadline is far in the future --
      * the queued probe still goes out despite it. */
-    c.srtt_ms      = 40;
-    c.next_send_ms = ctx.now_ms + 1000;
+    c.pth[0].srtt_ms      = 40;
+    c.pth[0].next_send_ms = ctx.now_ms + 1000;
     srvrun_pump_sess(&ctx, 0);
     CHECK(c.resp[0].sess.requeue_n == 0); /* pacing did not block it */
   }
@@ -19328,7 +19357,7 @@ static void test_srvrun_slot_release_grants_one_more_stream(void) {
   u8            obuf[1024];
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.cc.cwnd           = 1u << 20;
+  c.pth[0].cc.cwnd    = 1u << 20;
   c.resp[0].in_use    = 1;
   c.resp[0].stream_id = 0;
   wired_sendsess_arm(&c.resp[0].sess, body, sizeof body, SRVRUN_CHUNK);
@@ -19359,7 +19388,7 @@ static void test_srvrun_stream_limit_never_decreases(void) {
   u8            obuf[1024];
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.cc.cwnd           = 1u << 20;
+  c.pth[0].cc.cwnd    = 1u << 20;
   c.resp[0].in_use    = 1;
   c.resp[0].stream_id = 0;
   c.resp[1].in_use    = 1;
@@ -19447,7 +19476,7 @@ static void test_srvrun_stream_limit_small_case_single_grant(void) {
   u8            obuf[1024];
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.cc.cwnd           = 1u << 20;
+  c.pth[0].cc.cwnd    = 1u << 20;
   c.resp[0].in_use    = 1;
   c.resp[0].stream_id = 0;
   wired_sendsess_arm(&c.resp[0].sess, body, sizeof body, SRVRUN_CHUNK);
@@ -19685,13 +19714,13 @@ static void test_srvrun_pto_resend_breaks_cwnd_deadlock(void) {
         0,  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
     srvrun_state    st  = {0, &c};
     srvrun_step_ctx ctx = {&cfg, 0, &st, 0, 0};
-    c.cc.cwnd           = SR_WIN(2); /* exactly enough for one each */
+    c.pth[0].cc.cwnd    = SR_WIN(2); /* exactly enough for one each */
     srvrun_pump_sess(&ctx, 0);
     CHECK(wired_sendsess_inflight(&c.resp[0].sess) == 1);
     CHECK(wired_sendsess_inflight(&c.resp[1].sess) == 1);
     /* pin cwnd to exactly slot 1's chunk -- slot 0's probe has no cwnd
      * room, matching the real stall's inf==cwnd-ish stuck state. */
-    c.cc.cwnd = SR_WIN(1);
+    c.pth[0].cc.cwnd = SR_WIN(1);
     CHECK(wired_sendsess_pto_fire(&c.resp[0].sess, 0, SRVRUN_PTO_MAX));
     CHECK(c.resp[0].sess.requeue_n == 1);
     srvrun_pump_sess(&ctx, 0);
@@ -19701,8 +19730,8 @@ static void test_srvrun_pto_resend_breaks_cwnd_deadlock(void) {
      * range covering everything sent so far and confirm cwnd actually
      * grows again, proving the deadlock is broken end to end, not just
      * that one packet moved. */
-    cc_on_ack(&c.cc, SRVRUN_CHUNK, ctx.now_ms, ctx.now_ms);
-    CHECK(c.cc.cwnd > SRVRUN_CHUNK);
+    cc_on_ack(&c.pth[0].cc, SRVRUN_CHUNK, ctx.now_ms, ctx.now_ms);
+    CHECK(c.pth[0].cc.cwnd > SRVRUN_CHUNK);
   }
 }
 
@@ -20176,10 +20205,10 @@ static void test_srvrun_wt_connect_200_precedes_uni_stream_on_wire(void) {
   conntable_init(table, WIRED_CONNTABLE_CAP);
   sr_make_confirmed_conn(&conns[0], &f, &ob);
   sr_set_req(&conns[0], 1, 1, 4);
-  conns[0].peer                                    = srv;
+  conns[0].pth[0].peer                             = srv;
   conns[0].s.sdrv.peer_initial_max_stream_data_uni = 1u << 20;
   conns[0].s.sdrv.peer_initial_max_streams_uni     = 16;
-  conns[0].cc.cwnd                                 = 1u << 20;
+  conns[0].pth[0].cc.cwnd                          = 1u << 20;
   srn_wt_start(table, conns, 0, srn_wt_open_uni_on_session);
   CHECK(conns[0].wt_active == 1);
   CHECK(conns[0].resp[0].sess.active == 1);
@@ -20387,7 +20416,7 @@ static srvrun_conn* sr_wtsend_fixture(struct lp_fix* f, wired_obuf* ob) {
   c->wt_active                                       = 1;
   c->s.sdrv.peer_initial_max_stream_data_uni         = 1u << 24;
   c->s.sdrv.peer_initial_max_stream_data_bidi_remote = 1u << 24;
-  c->cc.cwnd                                         = 1u << 20;
+  c->pth[0].cc.cwnd                                  = 1u << 20;
   return c;
 }
 
@@ -20430,13 +20459,13 @@ static void sr_wtsend_ack_all_inflight(
   c->l.path[0].ack_lo[0] = lo;
   c->l.path[0].ack_hi[0] = hi;
   c->l.path[0].ack_n     = 1;
-  c->ackstep             = (srvrun_ackstep){0};
+  c->pth[0].ackstep      = (srvrun_ackstep){0};
   srvrun_feed_ack_range(c, lo, hi);
   srvrun_ackstep_scan(c, now); /* production order: srvrun_feed_acks */
   srvrun_rec_on_acks(c, now);
   srvrun_ackstep_grow(c, now);
-  c->srtt_ms      = 0;
-  c->next_send_ms = 0;
+  c->pth[0].srtt_ms      = 0;
+  c->pth[0].next_send_ms = 0;
 }
 
 /* WIRE: wired_server_wt_open_uni allocates the first free server uni id
@@ -20459,10 +20488,10 @@ static void test_srvrun_wt_open_uni_streams_payload_on_wire(void) {
   if (!sr_open_sockets(&sfd, &cfd, &srv)) {
     return; /* sandbox: skip */
   }
-  ob      = (wired_obuf){obuf, sizeof obuf, 0};
-  c       = sr_wtsend_fixture(&f, &ob);
-  c->peer = srv;
-  id      = wired_server_wt_open_uni(
+  ob             = (wired_obuf){obuf, sizeof obuf, 0};
+  c              = sr_wtsend_fixture(&f, &ob);
+  c->pth[0].peer = srv;
+  id             = wired_server_wt_open_uni(
       &c->wt, wired_span_of(sr_wtsend_hello, sizeof sr_wtsend_hello));
   CHECK(id == 15);
   {
@@ -20517,7 +20546,7 @@ static void test_srvrun_uni_open_refused_sends_streams_blocked(void) {
   }
   ob                                     = (wired_obuf){obuf, sizeof obuf, 0};
   c                                      = sr_wtsend_fixture(&f, &ob);
-  c->peer                                = srv;
+  c->pth[0].peer                         = srv;
   c->s.sdrv.peer_initial_max_streams_uni = 1; /* control+qenc(2) already
                                                   spent, so this is refused
                                                   even before either counts
@@ -20568,7 +20597,7 @@ static void test_srvrun_uni_open_refused_streams_blocked_sent_once(void) {
   }
   ob                                     = (wired_obuf){obuf, sizeof obuf, 0};
   c                                      = sr_wtsend_fixture(&f, &ob);
-  c->peer                                = srv;
+  c->pth[0].peer                         = srv;
   c->s.sdrv.peer_initial_max_streams_uni = 1;
   id                                     = wired_server_wt_open_uni_stream(
       &c->wt, wired_span_of(sr_wtsend_hello, sizeof sr_wtsend_hello));
@@ -20639,7 +20668,7 @@ static srvrun_conn* sr_prio_fixture(struct lp_fix* f, wired_obuf* ob) {
   wired_span   b = wired_span_of(sr_prio_body, sizeof sr_prio_body);
   CHECK(wired_server_wt_open_uni_stream(&c->wt, b) == 15);
   CHECK(wired_server_wt_open_uni_stream(&c->wt, b) == 19);
-  c->cc.cwnd = SR_WIN(2);
+  c->pth[0].cc.cwnd = SR_WIN(2);
   return c;
 }
 
@@ -20911,7 +20940,7 @@ static void test_srvrun_wt_sched_one_slice_per_pass(void) {
   CHECK(
       wired_server_wt_open_uni_stream(
           &c->wt, wired_span_of(sr_prio_body, sizeof sr_prio_body)) == 23);
-  c->cc.cwnd = 1u << 20;
+  c->pth[0].cc.cwnd = 1u << 20;
   sr_sched(c, 15, 4, 0x8080, 7, 2, SR_LIVE);
   sr_sched(c, 19, 4, 0x8080, 7, 1, SR_LIVE);
   sr_sched(c, 23, 4, 0x8080, 8, 9, SR_LIVE);
@@ -20965,23 +20994,23 @@ static void test_srvrun_wt_est_kbps(void) {
   wired_wt_session stray = {0};
   ob                     = (wired_obuf){obuf, sizeof obuf, 0};
   c                      = sr_wtsend_fixture(&f, &ob);
-  c->srtt_ms             = 0;
+  c->pth[0].srtt_ms      = 0;
   CHECK(wired_server_wt_est_kbps(&c->wt) == 0);
   CHECK(wired_server_wt_min_rtt_ms(&c->wt) == 0);
-  c->srtt_ms = 40;
+  c->pth[0].srtt_ms = 40;
   CHECK(wired_server_wt_min_rtt_ms(&c->wt) == 0); /* no sample */
-  c->rtt.min_rtt = 50000;
-  c->srtt_ms     = 2500; /* a deep queue on a 50 ms path */
+  c->pth[0].rtt.min_rtt = 50000;
+  c->pth[0].srtt_ms     = 2500; /* a deep queue on a 50 ms path */
   CHECK(wired_server_wt_min_rtt_ms(&c->wt) == 50);
-  c->srtt_ms = 40;
+  c->pth[0].srtt_ms = 40;
   CHECK(wired_server_wt_min_rtt_ms(&stray) == 0);
-  c->cc.algo = CC_ALGO_CUBIC;
-  c->cc.cwnd = 50000; /* 1250 B/ms */
+  c->pth[0].cc.algo = CC_ALGO_CUBIC;
+  c->pth[0].cc.cwnd = 50000; /* 1250 B/ms */
   CHECK(wired_server_wt_est_kbps(&c->wt) == 10000);
-  c->cc.algo       = CC_ALGO_BBR;
-  c->cc.bbr.btl_bw = 0;
+  c->pth[0].cc.algo       = CC_ALGO_BBR;
+  c->pth[0].cc.bbr.btl_bw = 0;
   CHECK(wired_server_wt_est_kbps(&c->wt) == 10000);
-  c->cc.bbr.btl_bw = 250;
+  c->pth[0].cc.bbr.btl_bw = 250;
   CHECK(wired_server_wt_est_kbps(&c->wt) == 2000);
   CHECK(wired_server_wt_est_kbps(&stray) == 0);
 }
@@ -21098,9 +21127,9 @@ static void test_srvrun_wt_open_uni_stream_appends_then_finishes(void) {
   if (!sr_open_sockets(&sfd, &cfd, &srv)) {
     return; /* sandbox: skip */
   }
-  ob      = (wired_obuf){obuf, sizeof obuf, 0};
-  c       = sr_wtsend_fixture(&f, &ob);
-  c->peer = srv;
+  ob             = (wired_obuf){obuf, sizeof obuf, 0};
+  c              = sr_wtsend_fixture(&f, &ob);
+  c->pth[0].peer = srv;
   CHECK(
       wired_server_wt_open_uni_stream(
           &c->wt, wired_span_of(sr_wtsend_hello, sizeof sr_wtsend_hello)) ==
@@ -21206,9 +21235,9 @@ static void test_srvrun_wt_stream_send_queue_bound(void) {
    * and the blocking recv then waits forever. */
   wired_arch_setsockopt(
       sfd, SR_SOL_SOCKET, SR_SO_RCVBUF, &rcvbuf, sizeof rcvbuf);
-  ob      = (wired_obuf){obuf, sizeof obuf, 0};
-  c       = sr_wtsend_fixture(&f, &ob);
-  c->peer = srv;
+  ob             = (wired_obuf){obuf, sizeof obuf, 0};
+  c              = sr_wtsend_fixture(&f, &ob);
+  c->pth[0].peer = srv;
   CHECK(
       wired_server_wt_open_uni_stream(
           &c->wt, wired_span_of(sr_wtsend_hello, sizeof sr_wtsend_hello)) ==
@@ -21262,7 +21291,7 @@ static void test_srvrun_qlog_metrics_writes_record(void) {
   cfg.env             = &g_srvrun_env;
   ctx.cfg             = &cfg;
   ctx.now_ms          = SRVRUN_METRICS_INTERVAL_MS;
-  cc_init(&c->cc);
+  cc_init(&c->pth[0].cc);
   c->l.wt_full.uni_refused_n = 3;
   srvrunt_qlog_unlink();
   srvrun_qlog_metrics(&ctx, c);
@@ -21408,12 +21437,13 @@ static void test_srvrun_send_staged_gates(void) {
   c->closing             = 1;
   srvrun_send_staged(&cfg, c, p, "t");
   CHECK(g_srvrun_env.gso_count == 0);
-  c->closing      = 0;
-  c->path.seeded  = 1; /* past the handshake: 8's per-path budget applies */
-  c->peer.port_be = 1; /* not the last validated path */
+  c->closing = 0;
+  c->pth[0].path.seeded =
+      1; /* past the handshake: 8's per-path budget applies */
+  c->pth[0].peer.port_be = 1; /* not the last validated path */
   srvrun_send_staged(&cfg, c, p, "t");
   CHECK(g_srvrun_env.gso_count == 0);
-  c->path.seeded = 0;
+  c->pth[0].path.seeded = 0;
   srvrun_send_staged(&cfg, c, p, "t");
   CHECK(g_srvrun_env.gso_count == 1);
   g_srvrun_env.gso_count = 0;
@@ -21448,11 +21478,11 @@ static void test_srvrun_path_chal_old_same_path(void) {
   pathsel_key     k;
   u64             before;
   sr_make_confirmed_conn(&c, &f, &ob);
-  c.pcid.empty = 1; /* zero-length peer IDs: any path has an ID to use */
-  k            = srvrun_send_key(&cfg, &c);
-  before       = g_srvrun_send_count;
+  c.pth[0].pcid.empty = 1; /* zero-length peer IDs: any path has an ID to use */
+  k                   = srvrun_send_key(&cfg, &c);
+  before              = g_srvrun_send_count;
   srvrun_path_chal_old(&ctx, &c, &k, &k);
-  CHECK(pathsel_find(&c.path, &k) == 0);
+  CHECK(pathsel_find(&c.pth[0].path, &k) == 0);
   CHECK(g_srvrun_send_count == before);
 }
 
@@ -21720,11 +21750,11 @@ static void test_srvrun_wt_stream_fin_leaves_behind_unacked_data(void) {
   if (!sr_open_sockets(&sfd, &cfd, &srv)) {
     return; /* sandbox: skip */
   }
-  ob      = (wired_obuf){obuf, sizeof obuf, 0};
-  c       = sr_wtsend_fixture(&f, &ob);
-  c->peer = srv;
-  w       = &c->wtsend[0];
-  pn      = c->l.path[0].tx_pn;
+  ob             = (wired_obuf){obuf, sizeof obuf, 0};
+  c              = sr_wtsend_fixture(&f, &ob);
+  c->pth[0].peer = srv;
+  w              = &c->wtsend[0];
+  pn             = c->l.path[0].tx_pn;
   CHECK(
       wired_server_wt_open_uni_stream(
           &c->wt, wired_span_of(sr_wtsend_hello, sizeof sr_wtsend_hello)) ==
@@ -21781,8 +21811,8 @@ static void sr_fin_open(sr_finfix* x) {
 }
 
 static void sr_fin_pump(sr_finfix* x) {
-  x->c->srtt_ms      = 0; /* unpaced */
-  x->c->next_send_ms = 0;
+  x->c->pth[0].srtt_ms      = 0; /* unpaced */
+  x->c->pth[0].next_send_ms = 0;
   srvrun_pump_sess(&x->ctx, 0);
 }
 
@@ -21807,7 +21837,7 @@ static void sr_fin_lose(sr_finfix* x) {
     srvrun_pto_ping(&x->ctx, x->c);
   }
   sr_fin_ack_from(x, x->c->l.path[0].tx_pn - 1);
-  srvrun_reap_losses_all(&x->cfg, x->c, x->ctx.now_ms, &SRVRUN_LOSS_SPAN0);
+  srvrun_reap_losses_all(&x->cfg, x->c, 0, x->ctx.now_ms, &SRVRUN_LOSS_SPAN0);
   srvrun_reap_wtsends(x->c);
   x->pn = x->c->l.path[0].tx_pn;
 }
@@ -21952,7 +21982,7 @@ static void test_srvrun_wt_connect_slot_waits_for_fin(void) {
 static void sr_fin_cwnd_full(sr_finfix* x) {
   sr_fin_open(x);
   sr_fin_pump(x);
-  x->c->cc.cwnd = srvrun_pkt_max(x->c);
+  x->c->pth[0].cc.cwnd = srvrun_pkt_max(x->c);
   CHECK(wired_server_wt_stream_fin(&x->c->wt, 15) == 1);
   sr_fin_pump(x);
   CHECK(x->w->fin_only_pending == 1);
@@ -21965,7 +21995,7 @@ static void test_srvrun_wt_stream_fin_waits_for_cwnd(void) {
   static sr_finfix x;
   sr_fin_cwnd_full(&x);
   sr_wtsend_ack_all_inflight(x.c, &x.w->sess, x.ctx.now_ms);
-  x.c->cc.cwnd = srvrun_pkt_max(x.c); /* the ACK alone opened it */
+  x.c->pth[0].cc.cwnd = srvrun_pkt_max(x.c); /* the ACK alone opened it */
   sr_fin_pump(&x);
   CHECK(SR_FIN_SENT("4", "0", "1") == 1);
   sr_fin_ack_resent(&x);
@@ -21990,7 +22020,7 @@ static void test_srvrun_wt_stream_fin_pending_data_lost(void) {
   sr_fin_lose_rest(&x);
   CHECK(SR_FIN_SENT("0", "4", "0") == 2);
   CHECK(sr_qlog_count("stream_frame_sent") == 2);
-  x.c->cc.cwnd = 1u << 20;
+  x.c->pth[0].cc.cwnd = 1u << 20;
   sr_fin_pump(&x);
   CHECK(SR_FIN_SENT("4", "0", "1") == 1);
   CHECK(sr_qlog_count("stream_frame_sent") == 3);
@@ -22189,9 +22219,9 @@ static void test_srvrun_wt_stream_fin_immediate_when_round_already_done(void) {
   if (!sr_open_sockets(&sfd, &cfd, &srv)) {
     return; /* sandbox: skip */
   }
-  ob      = (wired_obuf){obuf, sizeof obuf, 0};
-  c       = sr_wtsend_fixture(&f, &ob);
-  c->peer = srv;
+  ob             = (wired_obuf){obuf, sizeof obuf, 0};
+  c              = sr_wtsend_fixture(&f, &ob);
+  c->pth[0].peer = srv;
   CHECK(
       wired_server_wt_open_uni_stream(
           &c->wt, wired_span_of(sr_wtsend_hello, sizeof sr_wtsend_hello)) ==
@@ -22302,9 +22332,9 @@ static void test_srvrun_wt_stream_reset_sends_reset_and_frees_slot(void) {
   if (!sr_open_sockets(&sfd, &cfd, &srv)) {
     return; /* sandbox: skip */
   }
-  ob      = (wired_obuf){obuf, sizeof obuf, 0};
-  c       = sr_wtsend_fixture(&f, &ob);
-  c->peer = srv;
+  ob             = (wired_obuf){obuf, sizeof obuf, 0};
+  c              = sr_wtsend_fixture(&f, &ob);
+  c->pth[0].peer = srv;
   CHECK(
       wired_server_wt_open_uni_stream(
           &c->wt, wired_span_of(sr_wtsend_hello, sizeof sr_wtsend_hello)) ==
@@ -22351,9 +22381,9 @@ static void test_srvrun_wt_stream_reset_two_latched_both_drain(void) {
   if (!sr_open_sockets(&sfd, &cfd, &srv)) {
     return; /* sandbox: skip */
   }
-  ob      = (wired_obuf){obuf, sizeof obuf, 0};
-  c       = sr_wtsend_fixture(&f, &ob);
-  c->peer = srv;
+  ob             = (wired_obuf){obuf, sizeof obuf, 0};
+  c              = sr_wtsend_fixture(&f, &ob);
+  c->pth[0].peer = srv;
   CHECK(
       wired_server_wt_open_uni_stream(
           &c->wt, wired_span_of(sr_wtsend_hello, sizeof sr_wtsend_hello)) ==
@@ -22403,9 +22433,9 @@ static void test_srvrun_wt_stream_stop_sends_stop_sending(void) {
   if (!sr_open_sockets(&sfd, &cfd, &srv)) {
     return; /* sandbox: skip */
   }
-  ob      = (wired_obuf){obuf, sizeof obuf, 0};
-  c       = sr_wtsend_fixture(&f, &ob);
-  c->peer = srv;
+  ob             = (wired_obuf){obuf, sizeof obuf, 0};
+  c              = sr_wtsend_fixture(&f, &ob);
+  c->pth[0].peer = srv;
   CHECK(wired_server_wt_stream_stop(&c->wt, 2, 0x44) == 1);
   CHECK(c->wt_stream_reset_n == 1);
   {
@@ -22447,9 +22477,9 @@ static void test_srvrun_wt_stream_reset_latch_full_keeps_slot(void) {
   if (!sr_open_sockets(&sfd, &cfd, &srv)) {
     return; /* sandbox: skip */
   }
-  ob      = (wired_obuf){obuf, sizeof obuf, 0};
-  c       = sr_wtsend_fixture(&f, &ob);
-  c->peer = srv;
+  ob             = (wired_obuf){obuf, sizeof obuf, 0};
+  c              = sr_wtsend_fixture(&f, &ob);
+  c->pth[0].peer = srv;
   CHECK(
       wired_server_wt_open_uni_stream(
           &c->wt, wired_span_of(sr_wtsend_hello, sizeof sr_wtsend_hello)) ==
@@ -23450,7 +23480,7 @@ static void test_srvrun_wt_send_flushes_on_poll_tick_alone(void) {
   ob = (wired_obuf){obuf, sizeof obuf, 0};
   c  = sr_wtsend_fixture(&f, &ob);
   CHECK(wired_server_wt_open_uni(&c->wt, wired_span_of(body, sizeof body)) > 0);
-  CHECK(srvrun_rec_eliciting(c) == 0); /* nothing sent: no PTO armed */
+  CHECK(srvrun_rec_eliciting(c, 0) == 0); /* nothing sent: no PTO armed */
   {
     srvrun_cfg   cfg = sr_wt_send_cfg();
     srvrun_state st  = {g_srvrun_table, g_srvrun_state.conns};
@@ -23547,7 +23577,7 @@ static void test_srvrun_wt_close_capsule_retransmitted_after_loss(void) {
   }
   poll_set_nonblock(sfd);
   c                         = sr_wtsend_fixture(&f, &ob);
-  c->peer                   = srv;
+  c->pth[0].peer            = srv;
   c->wt_connect_sent_len[0] = 20;
   c->wt_close_code[0]       = 7;
   bytes_memcpy(c->wt_close_msg[0], msg, sizeof msg - 1);
@@ -23562,8 +23592,8 @@ static void test_srvrun_wt_close_capsule_retransmitted_after_loss(void) {
     srvrun_pump_sess(&ctx, 0);
     CHECK(sr_recv_stream(&f, sfd, 4, &sf)); /* sent once -- and lost */
     srvrun_pto_requeue_all(c);              /* the PTO probe pass */
-    c->srtt_ms      = 0;
-    c->next_send_ms = 0;
+    c->pth[0].srtt_ms      = 0;
+    c->pth[0].next_send_ms = 0;
     srvrun_pump_sess(&ctx, 0);
   }
   CHECK(sr_recv_stream(&f, sfd, 4, &sf)); /* retransmitted */
@@ -23917,9 +23947,9 @@ static void test_srvrun_wt_open_uni_pto_retransmit_keeps_single_fin_slice(
   if (!sr_open_sockets(&sfd, &cfd, &srv)) {
     return; /* sandbox: skip */
   }
-  ob      = (wired_obuf){obuf, sizeof obuf, 0};
-  c       = sr_wtsend_fixture(&f, &ob);
-  c->peer = srv;
+  ob             = (wired_obuf){obuf, sizeof obuf, 0};
+  c              = sr_wtsend_fixture(&f, &ob);
+  c->pth[0].peer = srv;
   CHECK(
       wired_server_wt_open_uni(
           &c->wt, wired_span_of(sr_wtsend_chat19, sizeof sr_wtsend_chat19)) ==
@@ -24059,9 +24089,9 @@ static void test_srvrun_wt_open_five_parallel_streams_unmixed(void) {
   if (!sr_open_sockets(&sfd, &cfd, &srv)) {
     return; /* sandbox: skip */
   }
-  ob      = (wired_obuf){obuf, sizeof obuf, 0};
-  c       = sr_wtsend_fixture(&f, &ob);
-  c->peer = srv;
+  ob             = (wired_obuf){obuf, sizeof obuf, 0};
+  c              = sr_wtsend_fixture(&f, &ob);
+  c->pth[0].peer = srv;
   for (usz i = 0; i < 5; i++) {
     for (usz j = 0; j < sizeof sr_wtsend_bodies[i]; j++) {
       sr_wtsend_bodies[i][j] = (u8)(i * 31 + j);
@@ -24234,8 +24264,8 @@ static void test_srvrun_wt_datagram_ring_drains_at_pacing_rate(void) {
   ob                                     = (wired_obuf){obuf, sizeof obuf, 0};
   c                                      = sr_wtsend_fixture(&f, &ob);
   c->s.sdrv.peer_max_datagram_frame_size = 65535;
-  c->srtt_ms                             = 1;
-  c->pace_refill_ms                      = 0; /* fresh: a full bucket */
+  c->pth[0].srtt_ms                      = 1;
+  c->pth[0].pace_refill_ms               = 0; /* fresh: a full bucket */
   for (int i = 0; i < 20; i++) {
     CHECK(
         wired_server_wt_send_datagram_to(
@@ -24275,9 +24305,9 @@ static void test_srvrun_wt_datagram_ring_waits_for_pacer(void) {
         0,  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
     srvrun_state st = {g_srvrun_table, g_srvrun_state.conns};
     srvrun_test_reset_send_count();
-    c->srtt_ms        = 100;
-    c->pace_tokens    = 0;
-    c->pace_refill_ms = 10;
+    c->pth[0].srtt_ms        = 100;
+    c->pth[0].pace_tokens    = 0;
+    c->pth[0].pace_refill_ms = 10;
     srvrun_dgring_drain(&cfg, &st, 10);
     CHECK(srvrun_test_send_count() == 0);
     CHECK(g_srvrun_env.dgring_n == 1);
@@ -24310,10 +24340,10 @@ static void test_srvrun_wt_datagram_ring_paces_below_one_packet_per_ms(void) {
     srvrun_cfg   cfg = sr_wt_send_cfg();
     srvrun_state st  = {g_srvrun_table, g_srvrun_state.conns};
     srvrun_test_reset_send_count();
-    c->cc.cwnd        = 120000;
-    c->srtt_ms        = 1000;
-    c->pace_tokens    = 0;
-    c->pace_refill_ms = 1;
+    c->pth[0].cc.cwnd        = 120000;
+    c->pth[0].srtt_ms        = 1000;
+    c->pth[0].pace_tokens    = 0;
+    c->pth[0].pace_refill_ms = 1;
     for (u64 t = 2; t <= 101; t++) {
       srvrun_dgring_drain(&cfg, &st, t);
     }
@@ -24343,7 +24373,8 @@ static void test_srvrun_dgring_held_conn_does_not_block_others(void) {
   ob2                 = (wired_obuf){obuf2, sizeof obuf2, 0};
   sr_three_wt_conns(&f0, &f1, &f2, &ob0, &ob1, &ob2);
   CHECK(wired_server_broadcast_datagram_ring(wired_span_of(msg, 1)) == 1);
-  g_srvrun_state.conns[0].cc.cwnd = 1; /* the head entry's conn is held */
+  g_srvrun_state.conns[0].pth[0].cc.cwnd =
+      1; /* the head entry's conn is held */
   {
     srvrun_cfg   cfg = sr_wt_send_cfg();
     srvrun_state st  = {g_srvrun_table, g_srvrun_state.conns};
@@ -24351,7 +24382,7 @@ static void test_srvrun_dgring_held_conn_does_not_block_others(void) {
     srvrun_dgring_drain(&cfg, &st, 0);
     CHECK(srvrun_test_send_count() == 2); /* conns 1 and 2 */
     CHECK(g_srvrun_env.dgring_n == 1);    /* only the held head remains */
-    g_srvrun_state.conns[0].cc.cwnd = 1u << 20;
+    g_srvrun_state.conns[0].pth[0].cc.cwnd = 1u << 20;
     srvrun_dgring_drain(&cfg, &st, 1);
     CHECK(srvrun_test_send_count() == 3);
   }
@@ -24395,9 +24426,9 @@ static void sr_mixed_streams_progress(int datagram_first) {
         wired_server_wt_send_datagram_to(
             &c->wt, wired_span_of(pay, sizeof pay)) == 1);
   }
-  c->srtt_ms                  = 100;
-  c->pace_tokens              = 0;
-  c->pace_refill_ms           = 1;
+  c->pth[0].srtt_ms           = 100;
+  c->pth[0].pace_tokens       = 0;
+  c->pth[0].pace_refill_ms    = 1;
   g_srvrun_env.datagram_first = datagram_first;
   first                       = sr_mixed_step(&cfg, c, 2);
   for (u64 t = 3; t <= 6; t++) {
@@ -24444,9 +24475,9 @@ static void test_srvrun_wt_datagram_ring_by_urgency(void) {
     srvrun_state               st = {g_srvrun_table, g_srvrun_state.conns};
     const srvrun_dgring_entry* e;
     srvrun_test_reset_send_count();
-    c->srtt_ms        = 100;
-    c->pace_tokens    = 2500;
-    c->pace_refill_ms = 1;
+    c->pth[0].srtt_ms        = 100;
+    c->pth[0].pace_tokens    = 2500;
+    c->pth[0].pace_refill_ms = 1;
     srvrun_dgring_drain(&cfg, &st, 1);
     CHECK(srvrun_test_send_count() == 2);
     CHECK(g_srvrun_env.dgring_n == 1); /* x2 only: sent slots free at once */
@@ -24474,8 +24505,8 @@ static void test_srvrun_dgring_held_head_does_not_pin_ring(void) {
   ob1                 = (wired_obuf){obuf1, sizeof obuf1, 0};
   ob2                 = (wired_obuf){obuf2, sizeof obuf2, 0};
   sr_three_wt_conns(&f0, &f1, &f2, &ob0, &ob1, &ob2);
-  g_srvrun_state.conns[0].cc.cwnd = 1;
-  c1->srtt_ms                     = 0; /* unpaced */
+  g_srvrun_state.conns[0].pth[0].cc.cwnd = 1;
+  c1->pth[0].srtt_ms                     = 0; /* unpaced */
   CHECK(wired_server_wt_send_datagram_to(
       &g_srvrun_state.conns[0].wt, wired_span_of(msg, 1)));
   for (u64 t = 1; t <= 2 * SRVRUN_DGRING_CAP; t++) {
@@ -24484,7 +24515,7 @@ static void test_srvrun_dgring_held_head_does_not_pin_ring(void) {
   }
   CHECK(ok);
   CHECK(g_srvrun_env.dgring_n == 1);
-  g_srvrun_state.conns[0].cc.cwnd = 1u << 20;
+  g_srvrun_state.conns[0].pth[0].cc.cwnd = 1u << 20;
   srvrun_dgring_drain(&cfg, &st, 1000);
   CHECK(g_srvrun_env.dgring_n == 0);
 }
@@ -24516,9 +24547,9 @@ static void sr_dgring_dead_conn0(
   ob1 = (wired_obuf){obuf1, sizeof obuf1, 0};
   ob2 = (wired_obuf){obuf2, sizeof obuf2, 0};
   sr_three_wt_conns(f0, f1, f2, &ob0, &ob1, &ob2);
-  g_srvrun_state.conns[0].cc.cwnd = 1;
-  g_srvrun_env.dgring_n           = 0;
-  g_srvrun_env.dgring_head        = SRVRUN_DGRING_CAP - 3;
+  g_srvrun_state.conns[0].pth[0].cc.cwnd = 1;
+  g_srvrun_env.dgring_n                  = 0;
+  g_srvrun_env.dgring_head               = SRVRUN_DGRING_CAP - 3;
 }
 
 /* Pushes n one-byte datagrams (payload: their index from 0) to conn
@@ -24551,7 +24582,7 @@ static void test_srvrun_dgring_full_evicts_other_conns_oldest(void) {
   CHECK(!sr_dgring_push_n(0, 1)); /* conn 1 holds less: not evicted */
   CHECK(sr_dgring_nth(SRVRUN_DGRING_CAP - 1)->conn_slot == 1);
   CHECK(sr_dg_evicted() == ev0 + 1);
-  g_srvrun_state.conns[0].cc.cwnd = 1u << 20;
+  g_srvrun_state.conns[0].pth[0].cc.cwnd = 1u << 20;
 }
 
 /* The oldest entry is the pusher's own: the oldest of the heavier
@@ -24565,7 +24596,7 @@ static void test_srvrun_dgring_full_skips_own_oldest(void) {
   CHECK(g_srvrun_env.dgring_n == SRVRUN_DGRING_CAP);
   CHECK(sr_dgring_nth(0)->conn_slot == 1);
   CHECK(sr_dgring_nth(1)->conn_slot == 0 && sr_dgring_nth(1)->buf[1] == 1);
-  g_srvrun_state.conns[0].cc.cwnd = 1u << 20;
+  g_srvrun_state.conns[0].pth[0].cc.cwnd = 1u << 20;
 }
 
 /* A payload too big for a ring slot is refused BEFORE anything is evicted:
@@ -24583,20 +24614,20 @@ static void test_srvrun_dgring_oversize_evicts_nothing(void) {
   CHECK(g_srvrun_env.dgring_n == SRVRUN_DGRING_CAP);
   CHECK(sr_dgring_nth(0)->buf[1] == 0);
   CHECK(sr_dg_evicted() == ev0);
-  g_srvrun_state.conns[0].cc.cwnd = 1u << 20;
+  g_srvrun_state.conns[0].pth[0].cc.cwnd = 1u << 20;
 }
 
 /* RFC 9002 7.7: the ring gates on the whole packet (payload plus
  * SRVRUN_DG_PKT_OVERHEAD), not the payload alone -- one byte short of it
  * holds, exactly it releases. */
 static void test_srvrun_dg_refill_held_counts_packet_overhead(void) {
-  srvrun_conn c    = {0};
-  c.cc.cwnd        = 1u << 20;
-  c.srtt_ms        = 100;
-  c.pace_refill_ms = 5;
-  c.pace_tokens    = 10 + SRVRUN_DG_PKT_OVERHEAD - 1;
+  srvrun_conn c           = {0};
+  c.pth[0].cc.cwnd        = 1u << 20;
+  c.pth[0].srtt_ms        = 100;
+  c.pth[0].pace_refill_ms = 5;
+  c.pth[0].pace_tokens    = 10 + SRVRUN_DG_PKT_OVERHEAD - 1;
   CHECK(srvrun_dg_refill_held(&c, 10, 5));
-  c.pace_tokens = 10 + SRVRUN_DG_PKT_OVERHEAD;
+  c.pth[0].pace_tokens = 10 + SRVRUN_DG_PKT_OVERHEAD;
   CHECK(!srvrun_dg_refill_held(&c, 10, 5));
 }
 
@@ -24616,19 +24647,19 @@ static void test_srvrun_wt_datagram_ring_small_payload_rate(void) {
   ob                                     = (wired_obuf){obuf, sizeof obuf, 0};
   c                                      = sr_wtsend_fixture(&f, &ob);
   c->s.sdrv.peer_max_datagram_frame_size = 65535;
-  c->cc.cwnd                             = 16000;
-  c->srtt_ms                             = 1000;
-  c->pace_tokens                         = 1000;
-  c->pace_refill_ms                      = 1;
+  c->pth[0].cc.cwnd                      = 16000;
+  c->pth[0].srtt_ms                      = 1000;
+  c->pth[0].pace_tokens                  = 1000;
+  c->pth[0].pace_refill_ms               = 1;
   CHECK(wired_server_wt_send_datagram_to(&c->wt, wired_span_of(pay, 2)));
   srvrun_dgring_drain(&cfg, &st, 1);
-  p = 1000 - c->pace_tokens;
+  p = 1000 - c->pth[0].pace_tokens;
   CHECK(g_srvrun_env.dgring_n == 0 && p > SRVRUN_DG_PKT_OVERHEAD / 2);
   for (int i = 0; i < SRVRUN_DGRING_CAP; i++) {
     CHECK(wired_server_wt_send_datagram_to(&c->wt, wired_span_of(pay, 2)));
   }
   srvrun_test_reset_send_count();
-  c->pace_tokens = 0;
+  c->pth[0].pace_tokens = 0;
   for (u64 t = 2; t <= 101; t++) {
     srvrun_dgring_drain(&cfg, &st, t);
   }
@@ -24660,12 +24691,12 @@ static void test_srvrun_dgring_stream_starved_datagram_leaves(void) {
   CHECK(
       wired_server_wt_send_datagram_to(&c->wt, wired_span_of(pay, sizeof pay)));
   c->conn_credit              = sizeof body;
-  c->pace_tokens              = 0;
-  c->pace_refill_ms           = 1;
+  c->pth[0].pace_tokens       = 0;
+  c->pth[0].pace_refill_ms    = 1;
   g_srvrun_env.datagram_first = 0;
   for (t = 2; t <= 2 + 25 + 5 && g_srvrun_env.dgring_n; t++) {
     sr_wtsend_ack_all_inflight(c, &c->resp[0].sess, t);
-    c->srtt_ms = 10; /* bound: max(2 * 10, 25) = 25ms */
+    c->pth[0].srtt_ms = 10; /* bound: max(2 * 10, 25) = 25ms */
     sr_mixed_step(&cfg, c, t);
   }
   CHECK(g_srvrun_env.dgring_n == 0);
@@ -24696,13 +24727,13 @@ static u64 sr_dgring_low_rate(u64 cwnd) {
   CHECK(
       wired_server_wt_send_datagram_to(&c->wt, wired_span_of(pay, sizeof pay)));
   c->conn_credit              = sizeof body;
-  c->pace_tokens              = 0;
-  c->pace_refill_ms           = 1;
+  c->pth[0].pace_tokens       = 0;
+  c->pth[0].pace_refill_ms    = 1;
   g_srvrun_env.datagram_first = 0;
   for (t = 2; t <= 2 + 200 + 20 && g_srvrun_env.dgring_n; t++) {
     sr_wtsend_ack_all_inflight(c, &c->resp[0].sess, t);
-    c->srtt_ms = 100;
-    c->cc.cwnd = cwnd;
+    c->pth[0].srtt_ms = 100;
+    c->pth[0].cc.cwnd = cwnd;
     sr_mixed_step(&cfg, c, t);
   }
   CHECK(g_srvrun_env.dgring_n == 0);
@@ -24750,13 +24781,13 @@ static void test_srvrun_dgring_middle_removal_keeps_call_order(void) {
   CHECK(wired_server_wt_send_datagram_to(&a->wt, wired_span_of(msg, 1)));
   msg[0] = 3;
   CHECK(wired_server_wt_send_datagram_to(&a->wt, wired_span_of(msg, 1)));
-  a->cc.cwnd = 1; /* A held */
+  a->pth[0].cc.cwnd = 1; /* A held */
   srvrun_dgring_drain(&cfg, &st, 1);
   CHECK(g_srvrun_env.dgring_n == 3); /* B left from the middle */
-  a->cc.cwnd        = 1u << 20;
-  a->srtt_ms        = 100;
-  a->pace_tokens    = 2 + SRVRUN_DG_PKT_OVERHEAD + 10; /* one packet */
-  a->pace_refill_ms = 2;
+  a->pth[0].cc.cwnd        = 1u << 20;
+  a->pth[0].srtt_ms        = 100;
+  a->pth[0].pace_tokens    = 2 + SRVRUN_DG_PKT_OVERHEAD + 10; /* one packet */
+  a->pth[0].pace_refill_ms = 2;
   srvrun_dgring_drain(&cfg, &st, 2);
   CHECK(g_srvrun_env.dgring_n == 2);
   e = &g_srvrun_env.dgring[g_srvrun_env.dgring_head];
@@ -24782,28 +24813,28 @@ static void test_srvrun_dg_held_not_app_limited(void) {
     CHECK(wired_server_wt_send_datagram_to(
         &c->wt, wired_span_of(pay, sizeof pay)));
   }
-  c->cc.cwnd = srvrun_bytes_in_flight(c) + 2500; /* room for two */
+  c->pth[0].cc.cwnd = srvrun_bytes_in_flight(c, 0) + 2500; /* room for two */
   (void)sr_mixed_step(&cfg, c, 2);
   CHECK(g_srvrun_env.dgring_n == 2);
-  CHECK(!c->cc.app_limited);
-  c->cc.cwnd        = 1u << 20;
-  c->srtt_ms        = 100;
-  c->pace_tokens    = 1;
-  c->pace_refill_ms = 3;
+  CHECK(!c->pth[0].cc.app_limited);
+  c->pth[0].cc.cwnd        = 1u << 20;
+  c->pth[0].srtt_ms        = 100;
+  c->pth[0].pace_tokens    = 1;
+  c->pth[0].pace_refill_ms = 3;
   (void)sr_mixed_step(&cfg, c, 3);
   CHECK(g_srvrun_env.dgring_n == 2);
-  CHECK(!c->cc.app_limited);
-  c->cc.app_limited = 1;
-  c->pace_tokens    = 1;
-  c->pace_refill_ms = 500; /* overdue by now */
+  CHECK(!c->pth[0].cc.app_limited);
+  c->pth[0].cc.app_limited = 1;
+  c->pth[0].pace_tokens    = 1;
+  c->pth[0].pace_refill_ms = 500; /* overdue by now */
   (void)sr_mixed_step(&cfg, c, 500);
   CHECK(g_srvrun_env.dgring_n == 2);
-  CHECK(!c->cc.app_limited);
-  c->srtt_ms = 0; /* unpaced */
+  CHECK(!c->pth[0].cc.app_limited);
+  c->pth[0].srtt_ms = 0; /* unpaced */
   (void)sr_mixed_step(&cfg, c, 501);
   CHECK(g_srvrun_env.dgring_n == 0);
   (void)sr_mixed_step(&cfg, c, 502);
-  CHECK(c->cc.app_limited);
+  CHECK(c->pth[0].cc.app_limited);
 }
 
 /* srvrun_dgring_overdue at now_ms on slot (stamps first-seen times). */
@@ -24828,8 +24859,8 @@ static void test_srvrun_dgring_overdue_bound(void) {
   ob1                 = (wired_obuf){obuf1, sizeof obuf1, 0};
   ob2                 = (wired_obuf){obuf2, sizeof obuf2, 0};
   sr_three_wt_conns(&f0, &f1, &f2, &ob0, &ob1, &ob2);
-  a->srtt_ms = 10;
-  b->srtt_ms = 10;
+  a->pth[0].srtt_ms = 10;
+  b->pth[0].srtt_ms = 10;
   CHECK(wired_server_wt_send_datagram_to(&a->wt, wired_span_of(msg, 1)));
   CHECK(!sr_dgring_overdue_at(0, 100)); /* A seen at 100 */
   CHECK(wired_server_wt_send_datagram_to(&b->wt, wired_span_of(msg, 1)));
@@ -24838,7 +24869,7 @@ static void test_srvrun_dgring_overdue_bound(void) {
   CHECK(sr_dgring_overdue_at(0, 100 + SRVRUN_PTO_MS));
   CHECK(!sr_dgring_overdue_at(1, 100 + SRVRUN_PTO_MS)); /* A's, not B's */
   CHECK(sr_dgring_overdue_at(1, 120 + SRVRUN_PTO_MS));
-  a->srtt_ms = 50;
+  a->pth[0].srtt_ms = 50;
   CHECK(!sr_dgring_overdue_at(0, 100 + 2 * 50 - 1));
   CHECK(sr_dgring_overdue_at(0, 100 + 2 * 50));
   {
@@ -24881,7 +24912,7 @@ static void test_srvrun_wt_datagram_ring_drains_200_queued(void) {
         0,  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
     srvrun_state st = {g_srvrun_table, g_srvrun_state.conns};
     srvrun_test_reset_send_count();
-    c->srtt_ms = 100;
+    c->pth[0].srtt_ms = 100;
     for (u64 t = 1; t < 64 && g_srvrun_env.dgring_n; t++) {
       srvrun_dgring_drain(&cfg, &st, t);
     }
@@ -24910,11 +24941,11 @@ static void test_srvrun_wt_datagram_ring_waits_for_cwnd(void) {
         0,  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
     srvrun_state st = {g_srvrun_table, g_srvrun_state.conns};
     srvrun_test_reset_send_count();
-    c->cc.cwnd = 1; /* no room for any frame */
+    c->pth[0].cc.cwnd = 1; /* no room for any frame */
     srvrun_dgring_drain(&cfg, &st, 0);
     CHECK(srvrun_test_send_count() == 0);
     CHECK(g_srvrun_env.dgring_n == 1); /* kept, not dropped */
-    c->cc.cwnd = 1u << 20;
+    c->pth[0].cc.cwnd = 1u << 20;
     srvrun_dgring_drain(&cfg, &st, 1);
     CHECK(srvrun_test_send_count() == 1);
   }
@@ -26202,7 +26233,7 @@ static void test_srvrun_stopped_response_sends_nothing(void) {
   srvrun_conn*      c = sr_wt_credit_fixture(&f, &cfg, &st, &ctx);
   srvrun_resp*      r = srvrun_resp_claim(c, 0);
   wired_sendq_slice sl;
-  c->cc.cwnd = 1u << 20;
+  c->pth[0].cc.cwnd = 1u << 20;
   wired_sendsess_arm(&r->sess, body, sizeof body, SRVRUN_CHUNK);
   CHECK(wired_sendsess_take(&r->sess, &sl)); /* one slice already out */
   CHECK(wired_sendsess_sent(&r->sess, &sl, 1, 0));
@@ -26543,13 +26574,13 @@ static void test_srvrun_ecn_failed_conn_sends_not_ect(void) {
   }
   wired_udp_recvtos_enable(sfd);
   wired_udp_ect0_enable(cfd);
-  c      = (srvrun_conn){0};
-  cfg.fd = cfd;
-  c.peer = srv;
+  c             = (srvrun_conn){0};
+  cfg.fd        = cfd;
+  c.pth[0].peer = srv;
   srvrun_send(&cfg, &c, wired_span_of(pkt, sizeof pkt), "t\n");
   CHECK(wired_udp_recvmmsg(sfd, bufs, 1) == 1);
-  CHECK(bufs[0].ecn == 2); /* ECT(0) */
-  c.ecn.fail_count = 1;    /* validation failed (ecn_track_fail) */
+  CHECK(bufs[0].ecn == 2);     /* ECT(0) */
+  c.pth[0].ecn.fail_count = 1; /* validation failed (ecn_track_fail) */
   srvrun_send(&cfg, &c, wired_span_of(pkt, sizeof pkt), "t\n");
   CHECK(wired_udp_recvmmsg(sfd, bufs, 1) == 1);
   CHECK(bufs[0].ecn == 0); /* Not-ECT */
@@ -26578,15 +26609,15 @@ static void test_srvrun_ecn_failed_conn_stages_gso_not_ect(void) {
   }
   wired_udp_recvtos_enable(sfd);
   wired_udp_ect0_enable(cfd);
-  c                      = (srvrun_conn){0};
-  m                      = (srvrun_conn){0};
-  cfg.fd                 = cfd;
-  c.peer                 = srv;
-  m.peer                 = srv;
-  c.ecn.fail_count       = 1; /* validation failed (ecn_track_fail) */
-  g_srvrun_env.gso_count = 0; /* drop any stage an earlier test left */
-  g_srvrun_env.gso_len   = 0;
-  tx0                    = g_srvrun_env.tx_flush_count;
+  c                       = (srvrun_conn){0};
+  m                       = (srvrun_conn){0};
+  cfg.fd                  = cfd;
+  c.pth[0].peer           = srv;
+  m.pth[0].peer           = srv;
+  c.pth[0].ecn.fail_count = 1; /* validation failed (ecn_track_fail) */
+  g_srvrun_env.gso_count  = 0; /* drop any stage an earlier test left */
+  g_srvrun_env.gso_len    = 0;
+  tx0                     = g_srvrun_env.tx_flush_count;
   for (int i = 0; i < 3; i++) {
     srvrun_send_staged(&cfg, &c, wired_span_of(pkt, sizeof pkt), "t\n");
   }
@@ -26680,9 +26711,9 @@ static void test_srvrun_qenc_stream_opens_with_type_prefix_only(void) {
   if (!sr_open_sockets(&sfd, &cfd, &srv)) {
     return; /* sandbox: skip */
   }
-  ob      = (wired_obuf){obuf, sizeof obuf, 0};
-  c       = sr_wtsend_fixture(&f, &ob);
-  c->peer = srv;
+  ob             = (wired_obuf){obuf, sizeof obuf, 0};
+  c              = sr_wtsend_fixture(&f, &ob);
+  c->pth[0].peer = srv;
   CHECK(c->qenc_stream_opened == 0); /* fixture predates the real step */
   srvrun_open_qenc_stream(c);
   CHECK(c->qenc_stream_opened == 1);
@@ -27177,12 +27208,12 @@ static void test_srvrun_wt_stream_unsent(void) {
   }
   srvrun_acct_resync(c);
   CHECK(wired_server_wt_bytes_sent(&c->wt) == before); /* no ACK yet */
-  srvrun_feed_ack_range(c, 1, c->largest_acked + 1);
+  srvrun_feed_ack_range(c, 1, c->pth[0].largest_acked + 1);
   CHECK(wired_server_wt_bytes_sent(&c->wt) == before + hello.n);
   CHECK(wired_server_wt_stream_send(&c->wt, id, hello, 0) == 1);
   CHECK(wired_server_wt_stream_unsent(&c->wt, id) == hello.n);
   srvrun_acct_resync(c); /* accepted is not sent */
-  srvrun_feed_ack_range(c, 1, c->largest_acked + 1);
+  srvrun_feed_ack_range(c, 1, c->pth[0].largest_acked + 1);
   CHECK(wired_server_wt_bytes_sent(&c->wt) == before + hello.n);
   CHECK(wired_server_wt_bytes_sent(0) == 0);
   CHECK(wired_server_wt_stream_unsent(&c->wt, id + 4) == 0);
@@ -27204,7 +27235,7 @@ static void test_srvrun_wt_silent_peer_is_stalled(void) {
   for (u64 t = 0; t <= WIRED_MOQTREL_STALL_MS; t += 1000) {
     c->acct_consumed += 1200;
     if (t == 0) {
-      srvrun_feed_ack_range(c, 1, c->largest_acked + 1);
+      srvrun_feed_ack_range(c, 1, c->pth[0].largest_acked + 1);
     }
     moqtrel_note_conn(&rb, 0, wired_server_wt_bytes_sent(&c->wt), t);
     CHECK(moqtrel_stalled(&rb, 0, t) == 0);
@@ -27391,8 +27422,8 @@ static void test_srvrun_default_config_gates_response_volume_pre_validation(
   c->l.hs_rx_seen          = 0;                           /* unvalidated */
   c->boot_rx_bytes         = 1200;
   c->boot_tx_bytes         = 1200; /* 2400 B of antiamp budget to spare */
-  c->cc.cwnd               = 5000000;
-  c->srtt_ms               = 30;
+  c->pth[0].cc.cwnd        = 5000000;
+  c->pth[0].srtt_ms        = 30;
   c->resp[0].in_use        = 1;
   c->resp[0].stream_id     = 0;
   c->resp[0].stream_credit = sizeof body;
@@ -27433,8 +27464,8 @@ static void test_srvrun_0rtt_accept_requires_or_limits_unvalidated_address(
   c->l.hs_rx_seen          = 1;
   c->boot_rx_bytes         = 1200;
   c->boot_tx_bytes         = 1200;
-  c->cc.cwnd               = 5000000;
-  c->srtt_ms               = 30;
+  c->pth[0].cc.cwnd        = 5000000;
+  c->pth[0].srtt_ms        = 30;
   c->resp[0].in_use        = 1;
   c->resp[0].stream_id     = 0;
   c->resp[0].stream_credit = sizeof body;
@@ -28856,13 +28887,14 @@ static void test_srvrun_reconfirm_on_loss(void) {
   bytes_memset(c->l.path[0].pn_skipped1, 0, sizeof c->l.path[0].pn_skipped1);
   srvrun_reconfirm_slot(&g_sl_ctx, 0);
   CHECK(c->l.ackst.hs_done_pn1 == first); /* in flight, not lost */
-  cwnd              = c->cc.cwnd;
-  c->cc.cwnd        = 0;
-  c->mig.cc_from_pn = ~(u64)0; /* this step's ACKs leave the window alone */
+  cwnd              = c->pth[0].cc.cwnd;
+  c->pth[0].cc.cwnd = 0;
+  c->pth[0].mig.cc_from_pn =
+      ~(u64)0; /* this step's ACKs leave the window alone */
   sr_sl_step(c, pl, sr_np_ack(pl, sizeof pl, first, c->l.path[0].tx_pn - 1));
   CHECK(srvrun_reconfirm_lost(c));
   CHECK(c->l.ackst.hs_done_pn1 == first); /* no probe: the window holds it */
-  c->cc.cwnd = cwnd;
+  c->pth[0].cc.cwnd = cwnd;
   srvrun_reconfirm_slot(&g_sl_ctx, 0);
   copy = c->l.ackst.hs_done_pn1;
   CHECK(copy > first);
@@ -28927,7 +28959,7 @@ static void test_srvrun_reconfirm_before_backlog(void) {
   c->resp[0].stream_credit = sizeof body;
   c->wtx.resp_idle         = 0;
   c->conn_credit           = 1u << 24;
-  c->cc.cwnd               = 10 * srvrun_pkt_max(c);
+  c->pth[0].cc.cwnd        = 10 * srvrun_pkt_max(c);
   c->l.path[0].pn_skip_at  = ~(u64)0;
   bytes_memset(c->l.path[0].pn_skipped1, 0, sizeof c->l.path[0].pn_skipped1);
   wired_sendsess_arm(&c->resp[0].sess, body, sizeof body, SRVRUN_CHUNK);
@@ -28949,7 +28981,7 @@ static void test_srvrun_reconfirm_on_tick(void) {
   srvrun_conn* c     = sr_sl_fixture_owed();
   u64          first = c->l.ackst.hs_done_pn1;
   sentmeta_init(&c->l.path[0].sent);
-  c->acct_inflight = c->cc.cwnd;
+  c->pth[0].acct_inflight = c->pth[0].cc.cwnd;
   (void)sr_sl_silence(0, 0);
   CHECK(c->l.ackst.hs_done_pn1 > first);
 }
@@ -28963,7 +28995,7 @@ static void test_srvrun_reconfirm_on_pto(void) {
   conntable    table[WIRED_CONNTABLE_CAP] = {0};
   srvrun_conn* c                          = sr_sl_fixture_owed();
   u64          first                      = c->l.ackst.hs_done_pn1;
-  u64          pto                        = srvrun_pto_deadline_ms(c, 0);
+  u64          pto                        = srvrun_pto_deadline_ms(c, 0, 0);
   usz          sent;
   g_sl_st.table = table;
   CHECK(sr_sl_silence(0, pto - SRVRUN_PTO_MS) == 0);
@@ -29008,7 +29040,7 @@ static usz sr_np_churn(srvrun_conn* c, u64 lo, u64 seq, u8* pl, usz cap) {
   f.token[0] = (u8)seq;
   f.token[1] = (u8)(seq >> 8);
   n += ncid_encode(pl + n, cap - n, &f);
-  return n + retire_cid_encode(pl + n, cap - n, c->mig.spare);
+  return n + retire_cid_encode(pl + n, cap - n, c->pth[0].mig.spare);
 }
 
 static void test_srvrun_noprog_cid_churn_closes(void) {
@@ -29017,18 +29049,20 @@ static void test_srvrun_noprog_cid_churn_closes(void) {
   u8               seed[32], rnd[32], pl[128];
   u64              lo = c->l.path[0].tx_pn - 1;
   sr_make_id(&id, seed, rnd);
-  g_sl_cfg.id        = &id; /* the reissued NCID's token derives from id */
-  g_sl_st.table      = g_srvrun_env.table;
-  g_sl_ctx.peer      = &c->peer; /* srvrun_path_step takes the CID frames */
-  c->mig.spare       = 1;
-  c->mig.next        = 2;
-  c->l.spare_cid_len = 8;
+  g_sl_cfg.id   = &id; /* the reissued NCID's token derives from id */
+  g_sl_st.table = g_srvrun_env.table;
+  g_sl_ctx.peer = &c->pth[0].peer; /* srvrun_path_step takes the CID frames */
+  c->pth[0].mig.spare = 1;
+  c->pth[0].mig.next  = 2;
+  c->l.spare_cid_len  = 8;
   CHECK(c->l.path[0].tx_pn > 0);
   for (u64 seq = 1; seq <= SRVRUN_MAX_NOPROG_PER_WINDOW; seq++) {
     sr_sl_step(c, pl, sr_np_churn(c, lo, seq, pl, sizeof pl));
   }
   CHECK(c->closing == 0);
-  CHECK(c->mig.spare > SRVRUN_MAX_NOPROG_PER_WINDOW); /* reissued each time */
+  CHECK(
+      c->pth[0].mig.spare >
+      SRVRUN_MAX_NOPROG_PER_WINDOW); /* reissued each time */
   sr_sl_step(
       c, pl,
       sr_np_churn(c, lo, SRVRUN_MAX_NOPROG_PER_WINDOW + 1, pl, sizeof pl));
@@ -29071,7 +29105,7 @@ static void test_srvrun_noprog_stale_ack_closes(void) {
   u64          pn = sr_np_send_data(c);
   usz          n  = sr_np_ack(pl, sizeof pl, pn, pn);
   sr_sl_step(c, pl, n);
-  CHECK(c->largest_acked == pn);
+  CHECK(c->pth[0].largest_acked == pn);
   sr_np_flood(c, pl, n);
 }
 
@@ -29089,7 +29123,8 @@ static void test_srvrun_noprog_ping_ack_flood_closes(void) {
         1 + sr_np_ack(pl + 1, sizeof pl - 1, lo, c->l.path[0].tx_pn - 1));
   }
   CHECK(c->closing == 0);
-  CHECK(c->largest_acked > lo); /* the ACKs did acknowledge new packets */
+  CHECK(
+      c->pth[0].largest_acked > lo); /* the ACKs did acknowledge new packets */
   pl[0] = 0x01;
   sr_sl_step(
       c, pl, 1 + sr_np_ack(pl + 1, sizeof pl - 1, lo, c->l.path[0].tx_pn - 1));
@@ -29104,21 +29139,21 @@ static void test_srvrun_noprog_retire_ack_split_closes(void) {
   u8               seed[32], rnd[32], pl[64];
   u64              lo = c->l.path[0].tx_pn - 1;
   sr_make_id(&id, seed, rnd);
-  g_sl_cfg.id        = &id;
-  g_sl_st.table      = g_srvrun_env.table;
-  g_sl_ctx.peer      = &c->peer;
-  c->mig.spare       = 1;
-  c->mig.next        = 2;
-  c->l.spare_cid_len = 8;
+  g_sl_cfg.id         = &id;
+  g_sl_st.table       = g_srvrun_env.table;
+  g_sl_ctx.peer       = &c->pth[0].peer;
+  c->pth[0].mig.spare = 1;
+  c->pth[0].mig.next  = 2;
+  c->l.spare_cid_len  = 8;
   for (usz i = 0; i <= SRVRUN_MAX_NOPROG_PER_WINDOW; i++) {
     CHECK(c->closing == 0);
     if (i % 2) {
       sr_sl_step(c, pl, sr_np_ack(pl, sizeof pl, lo, c->l.path[0].tx_pn - 1));
     } else {
-      sr_sl_step(c, pl, retire_cid_encode(pl, sizeof pl, c->mig.spare));
+      sr_sl_step(c, pl, retire_cid_encode(pl, sizeof pl, c->pth[0].mig.spare));
     }
   }
-  CHECK(c->mig.spare > SRVRUN_MAX_NOPROG_PER_WINDOW / 2); /* reissued */
+  CHECK(c->pth[0].mig.spare > SRVRUN_MAX_NOPROG_PER_WINDOW / 2); /* reissued */
   CHECK(sr_np_excessive(c));
   g_sl_st.table = 0;
   g_sl_cfg.id   = 0;
@@ -29174,7 +29209,7 @@ static void test_srvrun_noprog_bulk_download_acks_stay_open(void) {
     sr_sl_step(c, pl, sr_np_ack(pl, sizeof pl, pn, pn));
   }
   CHECK(c->closing == 0);
-  CHECK(c->largest_acked == c->l.path[0].tx_pn - 1);
+  CHECK(c->pth[0].largest_acked == c->l.path[0].tx_pn - 1);
 }
 
 /* Fill the sent record (SENTMETA_CAP) with packets that are never
@@ -29590,8 +29625,8 @@ static void test_srvrun_early_413_also_stops_sending(void) {
   CHECK(sr_big_req_fit(req, sizeof req, SR_REQ_BUF_CAP + 1, 1) != 0);
   /* all but the window's last 48 bytes, then those in one packet */
   sr_sl_send_stream(c, req, SR_REQ_BUF_CAP - 48, 0);
-  g_sl_cfg.fd = cfd;
-  c->peer     = srv;
+  g_sl_cfg.fd    = cfd;
+  c->pth[0].peer = srv;
   {
     u8           pl[200];
     wired_obuf   sob = obuf_of(pl, sizeof pl);
@@ -31406,7 +31441,9 @@ static void test_srvrun_aux_open_slot_marks_conn(void) {
   g_srvrun_env.aux_cap = 1;
   g_srvrun_env.rx_fd   = 77;
   slot = srvrun_open_slot(&ctx, wired_span_of(dcid, sizeof dcid), 1);
-  CHECK(slot >= 0 && st.conns[slot].aux == 1 && st.conns[slot].tx_fd == 77);
+  CHECK(
+      slot >= 0 && st.conns[slot].aux == 1 &&
+      st.conns[slot].pth[0].tx_fd == 77);
   st.conns[slot]     = (srvrun_conn){0};
   g_srvrun_env.rx_fd = 0;
   conntable_init(table, WIRED_CONNTABLE_CAP);
@@ -32958,15 +32995,15 @@ static void test_srvrun_retire_primary_cid_reissued(void) {
   usz              n = c->s.sdrv.iscid_len;
   bytes_memcpy(old, c->scid, n);
   sr_make_id(&id, seed, rnd);
-  g_sl_cfg.id   = &id; /* the reissued NCID's token derives from id */
-  c->mig.scid   = 0;
-  c->mig.spare  = 1;
-  c->mig.next   = 2;
-  g_sl_st.table = g_srvrun_env.table;
+  g_sl_cfg.id         = &id; /* the reissued NCID's token derives from id */
+  c->pth[0].mig.scid  = 0;
+  c->pth[0].mig.spare = 1;
+  c->pth[0].mig.next  = 2;
+  g_sl_st.table       = g_srvrun_env.table;
   srvrun_note_cids(c);
   c->l.retire_hit = 1; /* RETIRE_CONNECTION_ID seq 0 */
   srvrun_path_take_retires(&g_sl_ctx, c);
-  CHECK(c->mig.scid == 2 && c->mig.next == 3);
+  CHECK(c->pth[0].mig.scid == 2 && c->pth[0].mig.next == 3);
   CHECK(n != 0 && ct_diffn(old, c->scid, n) != 0);
   /* RFC 9000 10.3.2: the announced token is derived for the new primary */
   {
@@ -33299,7 +33336,7 @@ static void test_srvrun_data_blocked_repeats_after_pto(void) {
   sr_make_confirmed_conn(&c, &f, &ob);
   cfg.fd                  = -1;
   cfg.env                 = &g_srvrun_env;
-  c.cc.cwnd               = 1u << 20;
+  c.pth[0].cc.cwnd        = 1u << 20;
   c.conn_credit           = SRVRUN_CHUNK / 2;
   c.resp[0].in_use        = 1;
   c.resp[0].stream_id     = 0;
@@ -33309,7 +33346,7 @@ static void test_srvrun_data_blocked_repeats_after_pto(void) {
   srvrun_pump_sess(&ctx, 0);
   srvrun_pump_sess(&ctx, 0);
   CHECK(srvrun_test_send_count() == 1);
-  ctx.now_ms = 1 + srvrun_pto_deadline_ms(&c, 0);
+  ctx.now_ms = 1 + srvrun_pto_deadline_ms(&c, 0, 0);
   srvrun_pump_sess(&ctx, 0);
   CHECK(srvrun_test_send_count() == 2);
 }
@@ -33329,7 +33366,7 @@ static void test_srvrun_stream_credit_blocked_sends_sdb(void) {
   sr_make_confirmed_conn(&c, &f, &ob);
   cfg.fd                  = -1;
   cfg.env                 = &g_srvrun_env;
-  c.cc.cwnd               = 1u << 20;
+  c.pth[0].cc.cwnd        = 1u << 20;
   c.conn_credit           = 1u << 24;
   c.resp[0].in_use        = 1;
   c.resp[0].stream_id     = 0;
@@ -33358,7 +33395,7 @@ static void test_srvrun_stopped_lost_data_not_retransmitted(void) {
   srvrun_resp*      live = srvrun_resp_claim(c, 4);
   srvrun_loss_span  span = {0, ~0ULL, ~0ULL, 0, 0};
   wired_sendq_slice sl;
-  c->cc.cwnd = 1u << 20;
+  c->pth[0].cc.cwnd = 1u << 20;
   wired_sendsess_arm(&r->sess, body, sizeof body, SRVRUN_CHUNK);
   CHECK(wired_sendsess_take(&r->sess, &sl));
   CHECK(wired_sendsess_sent(&r->sess, &sl, 1, 0));
@@ -33369,8 +33406,8 @@ static void test_srvrun_stopped_lost_data_not_retransmitted(void) {
   c->l.peer_reset_n   = 1;
   srvrun_answer_peer_stops(&ctx, c);
   CHECK(sr_kept_reset_code(c, 0) == H3_REQUEST_CANCELLED);
-  c->largest_acked = 10; /* both pn 1 and 2 are now past the threshold */
-  CHECK(srvrun_reap_losses_all(&cfg, c, 100000, &span) == 1); /* live only */
+  c->pth[0].largest_acked = 10; /* both pn 1 and 2 are now past the threshold */
+  CHECK(srvrun_reap_losses_all(&cfg, c, 0, 100000, &span) == 1); /* live only */
   CHECK(srvrun_resp_find(c, 0) == 0);
   *c = (srvrun_conn){0};
 }
@@ -33523,12 +33560,13 @@ static void test_srvrun_pmtu_lost_probe_no_cc_reaction(void) {
   usz         size = PMTU_MAX; /* RFC 8899 5.3.2: the first probe */
   u64         cwnd;
   sr_pmtu_outstanding(&c, size);
-  c.cc.cwnd       = 50000;
-  cwnd            = c.cc.cwnd;
-  c.largest_acked = c.pmtu_probe_pn + 3; /* the probe is now lost */
-  CHECK(srvrun_pmtu_probe_candidate(&c, 1000) == size);
-  CHECK(c.cc.cwnd == cwnd);
-  CHECK(c.cc.in_recovery == 0);
+  c.pth[0].cc.cwnd = 50000;
+  cwnd             = c.pth[0].cc.cwnd;
+  c.pth[0].largest_acked =
+      c.pth[0].pmtu_probe_pn + 3; /* the probe is now lost */
+  CHECK(srvrun_pmtu_probe_candidate(&c.pth[0], 1000) == size);
+  CHECK(c.pth[0].cc.cwnd == cwnd);
+  CHECK(c.pth[0].cc.in_recovery == 0);
 }
 
 /* RFC 9000 17.4: when the send path moves to a new peer connection ID the
@@ -33666,7 +33704,7 @@ static int sr_start_once(wired_srvboot_id* id, const wired_srvrun_opt* opt) {
 
 /* END-TO-END WIRING (--no-df): opt.no_df reaches the env through a real
  * serve_env start, and from there every accepted connection's PMTU search
- * (MAX_PLPMTU = BASE_PLPMTU, srvrun_conn_cc_init) and every restart after
+ * (MAX_PLPMTU = BASE_PLPMTU, srvrun_pth_init) and every restart after
  * a path move (srvrun_path_move). */
 static void test_srvrun_no_df_caps_pmtu_on_accept_and_move(void) {
   wired_srvboot_id id;
@@ -33686,12 +33724,12 @@ static void test_srvrun_no_df_caps_pmtu_on_accept_and_move(void) {
   st.conns[0] = (srvrun_conn){0};
   srvrun_serve(&ctx, wired_mspan_of(dg, total));
   CHECK(st.conns[0].up == 1);
-  CHECK(st.conns[0].pmtu.max == PMTU_BASE);
-  st.conns[0].pmtu.max = PMTU_MAX;
-  to                   = srvrun_send_key(&cfg, &st.conns[0]);
+  CHECK(st.conns[0].pth[0].pmtu.max == PMTU_BASE);
+  st.conns[0].pth[0].pmtu.max = PMTU_MAX;
+  to                          = srvrun_send_key(&cfg, &st.conns[0]);
   to.peer.addr[15] ^= 1;
   srvrun_path_move(&cfg, &st.conns[0], &to);
-  CHECK(st.conns[0].pmtu.max == PMTU_BASE);
+  CHECK(st.conns[0].pth[0].pmtu.max == PMTU_BASE);
   g_srvrun_env.no_df = 0;
   st.conns[0]        = (srvrun_conn){0};
 }

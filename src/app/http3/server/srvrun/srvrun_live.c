@@ -81,6 +81,7 @@ static void srvrun_note_rx_limit(const srvrun_step_ctx* ctx, srvrun_conn* c) {
  * the deferred ACK, the stream limits, the path-revert decision and the
  * connection IDs. */
 static void srvrun_live_prepare(const srvrun_step_ctx* ctx, srvrun_conn* c) {
+  srvrun_mp_tx_default(c, 1);
   c->l.now_ms = ctx->now_ms; /* share srvrun's own PTO/RTT clock with
                               * ackpolicy's delayed-ACK timer, not a
                               * second one. */

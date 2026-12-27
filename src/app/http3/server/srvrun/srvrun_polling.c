@@ -1,11 +1,13 @@
 #include "app/http3/server/srvrun/srvrun_impl.h"
 
 static int srvrun_wt_waiting(const srvrun_conn* c);
-static int srvrun_path_waiting(const srvrun_conn* c);
+static int srvrun_path_waiting(const srvrun_pth* p);
+static int srvrun_pth_waiting(const srvrun_conn* c, int slot);
+static int srvrun_any_pth_waiting(const srvrun_conn* c);
 static int srvrun_timer_waiting(const srvrun_conn* c);
 static int srvrun_latch_waiting(const srvrun_conn* c);
-static int srvrun_ack_waiting(const srvrun_conn* c);
-static int srvrun_recovery_waiting(const srvrun_conn* c);
+static int srvrun_ack_waiting(const srvrun_conn* c, int slot);
+static int srvrun_recovery_waiting(const srvrun_conn* c, int slot);
 static int srvrun_polling(const srvrun_cfg* cfg);
 static int srvrun_bounded_wait_forced(const srvrun_cfg* cfg);
 static int srvrun_poll_sockets(const srvrun_cfg* cfg, srvrun_state* st);
@@ -43,33 +45,49 @@ static int srvrun_wt_waiting(const srvrun_conn* c) {
 
 /* RFC 9000 8.2.4/9.4: an outstanding PATH_CHALLENGE needs the tick for its
  * resend and abandon timers. */
-static int srvrun_path_waiting(const srvrun_conn* c) {
-  return c->path.slot[0].in_use || c->path.slot[1].in_use;
+static int srvrun_path_waiting(const srvrun_pth* p) {
+  return p->path.slot[0].in_use || p->path.slot[1].in_use;
 }
 
 /* A WT latch, a closing connection waiting for its reap
- * (srvrun_closing_tick), or an outstanding path challenge. */
+ * (srvrun_closing_tick), or a lost confirmation, whose resend waits for its
+ * time with nothing in flight (srvrun_reconfirm_slot). */
 static int srvrun_timer_waiting(const srvrun_conn* c) {
-  return srvrun_wt_waiting(c) || c->closing || srvrun_path_waiting(c);
+  return srvrun_wt_waiting(c) || c->closing || srvrun_reconfirm_lost(c);
 }
 
-/* srvrun_rst_pending, srvrun_timer_waiting or an armed loss timer (RFC
- * 9002 6.1.2, srvrun_loss_timer_slot): the latch-style waits,
- * grouped so srvrun_slot_waiting's own || count stays flat. */
+/* srvrun_rst_pending, srvrun_timer_waiting or a timer of one of the paths
+ * (srvrun_pth_waiting): the latch-style waits, grouped so srvrun_slot_waiting's
+ * own || count stays flat. */
 static int srvrun_latch_waiting(const srvrun_conn* c) {
   return srvrun_rst_pending(c) || srvrun_timer_waiting(c) ||
-         srvrun_recovery_waiting(c);
+         srvrun_any_pth_waiting(c);
 }
 
 /* An ACK still owed (RFC 9000 13.2.1). */
-static int srvrun_ack_waiting(const srvrun_conn* c) {
-  return c->up && c->l.path[c->l.rxp].app_ack_policy.pending;
+static int srvrun_ack_waiting(const srvrun_conn* c, int slot) {
+  return c->up && c->l.path[slot].app_ack_policy.pending;
 }
 
-/* An armed loss timer (RFC 9002 6.1.2), an ACK still owed, or a probe or
- * resend to come: all fire from the poll tick. */
-static int srvrun_recovery_waiting(const srvrun_conn* c) {
-  return c->loss_time_us || srvrun_ack_waiting(c) || srvrun_probe_waiting(c);
+/* An armed loss timer (RFC 9002 6.1.2), an ACK still owed, or an armed
+ * 1-RTT PTO (A.8 -- a DATAGRAM-only flight included, RFC 9221 5.2): all
+ * fire from the poll tick. */
+static int srvrun_recovery_waiting(const srvrun_conn* c, int slot) {
+  return c->pth[slot].loss_time_us || srvrun_ack_waiting(c, slot) ||
+         srvrun_pto_armed(c, slot);
+}
+
+/* One path's timers: an outstanding challenge, or loss recovery and ACKs. */
+static int srvrun_pth_waiting(const srvrun_conn* c, int slot) {
+  return srvrun_path_waiting(&c->pth[slot]) || srvrun_recovery_waiting(c, slot);
+}
+
+static int srvrun_any_pth_waiting(const srvrun_conn* c) {
+  int i = srvrun_pth_next(c, 0);
+  while (i < c->mp.n && !srvrun_pth_waiting(c, i)) {
+    i = srvrun_pth_next(c, i + 1);
+  }
+  return i < c->mp.n;
 }
 
 int srvrun_slot_waiting(const srvrun_conn* c) {

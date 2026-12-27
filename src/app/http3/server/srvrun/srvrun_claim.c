@@ -258,7 +258,7 @@ void srvrun_issue_spare_cid(
   }
   srvboot_reset_token(
       cfg->id, c->l.spare_cid, cfg->id->scid_len, c->l.spare_cid_token);
-  c->l.spare_cid_len = cfg->id->scid_len;
-  c->mig.spare       = 1;
-  c->mig.next        = 2;
+  c->l.spare_cid_len  = cfg->id->scid_len;
+  c->pth[0].mig.spare = 1;
+  c->pth[0].mig.next  = 2;
 }

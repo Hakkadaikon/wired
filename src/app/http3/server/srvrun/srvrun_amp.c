@@ -12,13 +12,13 @@
 /* !seeded keeps the pre-existing behavior before the first live step: the
  * handshake's own budget applies there. */
 static int srvrun_path_exempt(const srvrun_conn* c, const pathsel_key* k) {
-  return !c->path.seeded || srvrun_path_is_valid(c, k);
+  return !c->pth[c->l.txp].path.seeded || srvrun_path_is_valid(c, k);
 }
 
 /* The arrival path of this step's n-byte datagram. */
 void srvrun_path_note_rx(const srvrun_step_ctx* ctx, srvrun_conn* c, usz n) {
   pathsel_key a = srvrun_arrival_key(ctx);
-  pathsel_note_rx(&c->path, &a, n);
+  pathsel_note_rx(&c->pth[c->l.txp].path, &a, n);
 }
 
 /* Bytes k may still be sent. */
@@ -26,7 +26,7 @@ u64 srvrun_path_budget(srvrun_conn* c, const pathsel_key* k) {
   if (srvrun_path_exempt(c, k)) {
     return PATHSEL_NO_LIMIT;
   }
-  return pathsel_budget(&c->path, k);
+  return pathsel_budget(&c->pth[c->l.txp].path, k);
 }
 
 /* 1 if an n-byte datagram to k fits its budget, which it then spends. */
@@ -34,7 +34,7 @@ int srvrun_path_spend(srvrun_conn* c, const pathsel_key* k, usz n) {
   if (srvrun_path_budget(c, k) < n) {
     return 0;
   }
-  pathsel_note_tx(&c->path, k, n);
+  pathsel_note_tx(&c->pth[c->l.txp].path, k, n);
   return 1;
 }
 

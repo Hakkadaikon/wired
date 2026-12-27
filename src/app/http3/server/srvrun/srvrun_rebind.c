@@ -24,14 +24,15 @@ static void srvrun_path_probe_fresh(
  * happens at all (9.5). */
 void srvrun_path_switch(const srvrun_step_ctx* ctx, srvrun_conn* c, int kept) {
   pathsel_key to = srvrun_arrival_key(ctx), from = srvrun_send_key(ctx->cfg, c);
+  pathsel*    p = &c->pth[c->l.txp].path;
   if (!srvrun_path_cid(ctx->cfg, c, &to, kept)) {
     return;
   }
   srvrun_path_chal_new(ctx, c, &to, &from);
   srvrun_path_chal_old(ctx, c, &from, &to);
-  c->path.target = to;
-  c->path.gated  = (u8)srvrun_path_gates(ctx->cfg, c, &to);
-  if (!c->path.gated) {
+  p->target = to;
+  p->gated  = (u8)srvrun_path_gates(ctx->cfg, c, &to);
+  if (!p->gated) {
     srvrun_path_move(ctx->cfg, c, &to);
   }
 }
@@ -42,7 +43,8 @@ void srvrun_path_switch(const srvrun_step_ctx* ctx, srvrun_conn* c, int kept) {
  * process delayed ones -- which then never move the path back. */
 int srvrun_path_reverts(const srvrun_step_ctx* ctx, const srvrun_conn* c) {
   i64 pref = ctx->cfg->env->pref_fd;
-  return pref && c->tx_fd == pref && srvrun_rx_fd(ctx->cfg) != pref;
+  return pref && c->pth[c->l.txp].tx_fd == pref &&
+         srvrun_rx_fd(ctx->cfg) != pref;
 }
 
 /* A switch is allowed: confirmed, not a suppressed old-path straggler, and
@@ -102,7 +104,7 @@ static void srvrun_path_start(
     srvrun_conn*           c,
     const pathsel_key*     a,
     int                    kept) {
-  pathsel_slot* s = pathsel_claim_free(&c->path, a);
+  pathsel_slot* s = pathsel_claim_free(&c->pth[c->l.txp].path, a);
   if (!s) {
     return;
   }

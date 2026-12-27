@@ -45,7 +45,7 @@ int srvrun_pump_one_wt(
   usz con0 = srvrun_sess_consumed(&w->sess);
   int sent = srvrun_pump_one_wt_slice(ctx, c, w);
   usz inf1 = wired_sendsess_inflight_bytes(&w->sess);
-  c->acct_inflight += inf1 - inf0;
+  c->pth[c->l.txp].acct_inflight += inf1 - inf0;
   c->acct_consumed += srvrun_sess_consumed(&w->sess) - con0;
   if (sent) {
     w->served = ++c->wtx.slices;

@@ -184,7 +184,7 @@ int srvrun_slot_busy(const srvrun_conn* c) { return c->up || c->boot.any; }
  * max_idle_timeout values, raised to at least three PTOs. */
 u64 srvrun_idle_ms(const srvrun_conn* c) {
   return idle_floor(
-      wired_server_idle_timeout_ms(&c->s), srvrun_pto_deadline_ms(c, 0));
+      wired_server_idle_timeout_ms(&c->s), srvrun_mp_max_pto_ms(c));
 }
 
 /* RFC 9000 10.1: the idle timer restarts on every receive and on the first

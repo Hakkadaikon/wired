@@ -38,8 +38,8 @@ void srvrun_rst_send(
   u8         out[128];
   wired_obuf ob = obuf_of(out, sizeof out);
   e->pn         = srvloop_next_key(&c->l, c->l.txp);
-  e->due_ms =
-      now_ms + srvrun_pto_deadline_ms(c, SRVRUN_PTO_MAX - (int)e->tries);
+  e->due_ms     = now_ms + srvrun_pto_deadline_ms(
+                               c, c->l.txp, SRVRUN_PTO_MAX - (int)e->tries);
   if (!srvrun_seal_ctl(c, e->pl, e->pln, &ob)) {
     return;
   }
@@ -77,7 +77,7 @@ void srvrun_rst_keep(srvrun_conn* c, const u8* pl, usz pln) {
   e->pln          = (u8)pln;
   e->tries        = SRVRUN_PTO_MAX;
   e->pn           = srvloop_next_key(&c->l, c->l.txp);
-  e->due_ms       = c->l.now_ms + srvrun_pto_deadline_ms(c, 0);
+  e->due_ms       = c->l.now_ms + srvrun_pto_deadline_ms(c, c->l.txp, 0);
 }
 
 /* draft-ietf-webtrans-http3-17 6: a session's teardown aborts reading on

@@ -1,6 +1,6 @@
 #include "app/http3/server/srvrun/srvrun_impl.h"
 
-static int srvrun_bbr_has_bw(const srvrun_conn* c);
+static int srvrun_bbr_has_bw(const srvrun_pth* p);
 static u64 srvrun_est_bpms(const srvrun_conn* c);
 
 static int srvrun_wt_stream_send_quic(
@@ -94,17 +94,18 @@ srvrun_wtsend* srvrun_wtsend_of(wired_wt_session* s, u64 stream_id) {
            : 0;
 }
 
-static int srvrun_bbr_has_bw(const srvrun_conn* c) {
-  return c->cc.algo == CC_ALGO_BBR && c->cc.bbr.btl_bw;
+static int srvrun_bbr_has_bw(const srvrun_pth* p) {
+  return p->cc.algo == CC_ALGO_BBR && p->cc.bbr.btl_bw;
 }
 
 /* Delivery rate in B/ms: BBR's btl_bw once sampled, else cwnd / srtt (0
  * before the first RTT sample). */
 static u64 srvrun_est_bpms(const srvrun_conn* c) {
-  if (srvrun_bbr_has_bw(c)) {
-    return c->cc.bbr.btl_bw;
+  const srvrun_pth* p = &c->pth[srvrun_mp_open_slot(c)];
+  if (srvrun_bbr_has_bw(p)) {
+    return p->cc.bbr.btl_bw;
   }
-  return c->srtt_ms ? c->cc.cwnd / c->srtt_ms : 0;
+  return p->srtt_ms ? p->cc.cwnd / p->srtt_ms : 0;
 }
 
 u64 wired_server_wt_est_kbps(wired_wt_session* s) {

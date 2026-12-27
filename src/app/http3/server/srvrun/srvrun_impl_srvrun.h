@@ -1,17 +1,16 @@
 #ifndef APP_HTTP3_SERVER_SRVRUN_SRVRUN_IMPL_SRVRUN_H
 #define APP_HTTP3_SERVER_SRVRUN_SRVRUN_IMPL_SRVRUN_H
 
-#include "app/http3/server/srvrun/srvrun_impl_ackstep.h"
 #include "app/http3/server/srvrun/srvrun_impl_boot.h"
 #include "app/http3/server/srvrun/srvrun_impl_cfg.h"
-#include "app/http3/server/srvrun/srvrun_impl_cid.h"
 #include "app/http3/server/srvrun/srvrun_impl_dgent.h"
 #include "app/http3/server/srvrun/srvrun_impl_load.h"
+#include "app/http3/server/srvrun/srvrun_impl_mp.h"
 #include "app/http3/server/srvrun/srvrun_impl_own.h"
 #include "app/http3/server/srvrun/srvrun_impl_protos1.h"
 #include "app/http3/server/srvrun/srvrun_impl_rst.h"
+#include "transport/conn/path/mpath/mpath.h"
 #include "transport/io/xdp/xsksetup/xsksetup.h"
-#include "transport/recovery/detect/recovery/rtt.h"
 #include "transport/recovery/stats/stats.h"
 #include "transport/stream/data/appdata/stream_send.h"
 #include "transport/stream/data/maxstreams/maxstreams.h"
@@ -27,7 +26,7 @@
  * DCID, collapsing conntable's routing to a single slot. Indexed in
  * parallel with the conntable slot of the same index. */
 /* One in-flight response answering one request stream. The connection's PN
- * space (l.tx_pn) and congestion controller (cc, below) stay per-connection
+ * space (l.tx_pn) and congestion controller (pth[].cc) stay per-connection
  * -- only the send session (unsent/in-flight/requeue bookkeeping) is
  * per-stream, so up to SRVRUN_RESP_SLOTS requests can be in flight
  * concurrently on one connection (RFC 9000 2.2). */
@@ -294,28 +293,11 @@ typedef struct {
   usz         close_pln;
   srvrun_resp resp[SRVRUN_RESP_SLOTS]; /**< in-flight responses, one per
                                            answered request stream */
-  cc cc; /**< congestion window gating every resp[]'s pump */
-  /** RFC 9000 13.4.2 ECN validation for this connection's ACK feedback:
-   * every packet leaves ECT(0)-marked (wired_udp_ect0_enable on the listen
-   * socket), so a valid ACK-ECN report's CE increase feeds the congestion
-   * controller (RFC 9002 8.1) and an inconsistent or absent report
-   * disables ECN consumption (srvrun_feed_ecn). {0} fixtures leave it
-   * disabled; srvrun_open_slot enables it. */
-  ecn_track ecn;
-  /** This step's newly acked packets, reset by srvrun_feed_acks. */
-  srvrun_ackstep ackstep;
-  hystart        hs; /**< slow-start exit detector (RFC 9406) */
-  u64 srtt_ms;       /**< smoothed RTT of this connection's acks (pacing) */
-  u64 next_send_ms;  /**< pacing: earliest time to send again */
-  /** RFC 9002 6.1.1: highest pn ACKed anywhere on this connection's ONE
-   * packet number space (monotone) -- every resp[]'s packet-loss threshold
-   * check must compare against this, not a per-stream value. Packet numbers
-   * are shared across every resp[] slot (tx_pn), so with several
-   * responses in flight at once a stream's own next ACK can lag well behind
-   * pns its siblings have already burned through; a per-stream
-   * largest_acked reads that lag as reordering and mass-requeues slices
-   * that were never actually lost. A packet key (pnkey.h). */
-  u64 largest_acked;
+  /** What belongs to one path, by path slot (as l.path). */
+  srvrun_pth pth[WIRED_PATH_SLOTS];
+  /** Which slot holds which path (RFC 10069 3): one path, in slot 0,
+   * without multipath. */
+  mpath mp;
   /** RFC 9000 18.2/19.9: this connection's send credit -- the peer's
    * initial_max_data (seeded once at handshake confirm, srvrun_boot_finish)
    * raised by any MAX_DATA the peer sends (never lowered, RFC 9000 4.1).
@@ -333,23 +315,6 @@ typedef struct {
    * makes sent_at stale, so the next block at the new ceiling sends
    * again. */
   srvrun_blocked_mark data_blocked;
-  /** RFC 9002 5/6.2: RTT estimator (smoothed_rtt/rttvar in us) feeding this
-   * connection's PTO deadline (srvrun_pto_deadline_ms) -- separate from
-   * srtt_ms above (ms, EWMA-only, pacing's simpler input) because PTO needs
-   * rttvar too. */
-  rtt rtt;
-  /** RFC 9002 5.2/7.6.2: the newest RTT sample (ms), which min_rtt is reset
-   * to on persistent congestion, and the next pn to be sent when the first
-   * sample was taken -- a packet below it was sent before any sample, so
-   * cannot start a persistent congestion period. */
-  u64 latest_rtt_ms;
-  u64 rtt_from_pn;
-  /** RFC 9002 A.10 loss_time, us: when the earliest packet below the
-   * largest acknowledged that is not yet lost would pass the time
-   * threshold (srvrun_rec_detect); 0 = the loss timer is not armed. */
-  u64 loss_time_us;
-  /** RFC 9000 5.1.1/9.4: migration bookkeeping. */
-  srvrun_mig mig;
   /** RFC 9001 6.5: monotonic ms this connection's Key Update generation last
    * advanced (s->ku.generation), used to floor how long the retained old
    * 1-RTT keys survive (srvrun_ku_discard_stale, 3x the PTO). Meaningless
@@ -487,11 +452,9 @@ typedef struct {
    * Slot indices recycle after eviction, so the pairing is unambiguous
    * within one connection's lifetime, not across the whole file. */
   u64 qlog_slot;
-  /** Bumped on every claim of this slot (srvrun_open_slot), surviving the
-   * claim's wipe: state that outlives the connection and names it only by
-   * slot index (srvrun_dgring_entry) records it, so the next client on the
-   * same slot is told apart. */
-  u32 gen;
+  /** RFC 9000 12.3: the next unused server Initial packet number, carried
+   * over from the boot accumulator (its ack_pn) when the slot came up. */
+  u64 ini_next_pn;
   /** RFC 9000 2.1: how many server-initiated uni streams this connection
    * has opened past the three fixed plumbing streams (H3 control id 3,
    * QPACK encoder id 7 and decoder id 11), so the next uni id is 15 + 4 *
@@ -558,47 +521,19 @@ typedef struct {
    * transport parameter) leaves this server's relay opens failing forever
    * with no hint that the SERVER, not the network, is the reason. */
   u64 uni_blocked_sent_at;
-  /** RFC 9000 8.2/9: path validation -- the last validated path, two
-   * outstanding challenges and a gated preferred target (srvrun_path_*). */
-  pathsel path;
-  /** RFC 9000 5.1/9.5: the client's connection IDs, one bound per path. */
-  peercid pcid;
-  /** RFC 9000 9.6.2: the local socket this connection's replies leave
-   * through -- the primary listen fd normally, the preferred-address fd
-   * once that path validated (srvrun_path_move). 0 only on test-fabricated
-   * slots, read as "primary". */
-  i64 tx_fd;
+  /** Bumped on every claim of this slot (srvrun_open_slot), surviving the
+   * claim's wipe: state that outlives the connection and names it only by
+   * slot index (srvrun_dgring_entry) records it, so the next client on the
+   * same slot is told apart. */
+  u32 gen;
   /** 1 while held early datagrams are being replayed
    * (srvrun_boot_flush_zerortt): they are stepped with the triggering
    * datagram's address, so they never move the send path. */
   int replay;
-  /** RFC 8899 DPLPMTUD: this connection's Packetization Layer PMTU
-   * Discovery search state (pmtu), giving pmtu_mps the Maximum
-   * Packet Size to fill instead of a fixed guess. Initialized alongside
-   * every other slot-scoped state machine on slot claim (srvrun_open_slot);
-   * probing/ACK-LOSS integration is a later step -- today only the search's
-   * static initial MPS (PMTU_BASE-derived) feeds send sizing. */
-  pmtu pmtu;
-  /** RFC 8899 DPLPMTUD probe tracking: srvrun has no pn-scoped ACK/LOSS log
-   * (resp[]/wtsend[] each track their own range-based log instead, see
-   * srvrun_feed_acks), so a sent probe's pn/size/send-time are held here,
-   * outside any slot, until the ACK/LOSS reconciliation step (a later
-   * addition) consumes them. pmtu_probe_pn == SRVRUN_PMTU_NO_PROBE means no
-   * probe is outstanding -- at most one probe is ever outstanding at a time
-   * (RFC 8899 5.1.3 PROBED_SIZE is a single value). */
-  u64 pmtu_probe_pn;
-  usz pmtu_probe_size;
-  u64 pmtu_probe_sent_ms;
-  /** Cached cross-slot totals the per-slice send gates read instead of
-   * re-walking every resp[]/wtsend slot per slice (O(slots^2) per pass):
-   * acct_inflight mirrors srvrun_inflight_bytes_all, acct_consumed mirrors
-   * srvrun_conn_consumed_bytes. Resynced from the full scans once per step
-   * (srvrun_acct_resync -- so ACK/requeue/reap effects are picked up
-   * wholesale, never tracked per event) and delta-adjusted around each
-   * slice attempt (srvrun_pump_one/_wt), so drift cannot outlive a step by
-   * construction. The full scans stay as the source of truth and the test
-   * oracle. */
-  usz acct_inflight;
+  /** Cached total the per-slice send gates read instead of re-walking every
+   * resp[]/wtsend slot per slice: mirrors srvrun_conn_consumed_bytes, kept
+   * like srvrun_pth.acct_inflight. The full scans stay as the source of
+   * truth and the test oracle. */
   usz acct_consumed;
   /** acct_consumed when largest_acked last advanced
    * (wired_server_wt_bytes_sent). */
@@ -612,20 +547,6 @@ typedef struct {
    * claims/releases/PRIORITY_UPDATEs only happen between passes, so the
    * order is stable within one. */
   usz prio_order[SRVRUN_RESP_SLOTS];
-  /** RFC 9002 7.7 pacer token bucket for the sub-poll-tick regime
-   * (srvrun_pace_within_poll_tick): bytes sendable right now, refilled at
-   * 1.25 * cwnd / srtt per elapsed ms (srvrun_pace_refill per pump pass,
-   * srvrun_dg_refill_held per ring datagram) and capped at
-   * SRVRUN_PACE_BURST, charged per sent slice and ring datagram. Idle
-   * until the first RTT sample (srtt_ms == 0: unpaced, like next_send_ms).
-   */
-  u64 pace_tokens;
-  /** Bytes sent beyond the bucket (a slice is admitted while any token is
-   * left, RFC 9002 7.7): stream data waits until pace_tokens is above it,
-   * so an overdraft is repaid instead of forgotten at the next wake. Kept
-   * apart from the tokens because a DATAGRAM does not wait for all of it. */
-  u64 pace_debt;
-  u64 pace_refill_ms; /**< monotonic ms of the last token refill */
   /** Since when the congestion window has kept stream data waiting with no
    * slice sent (srvrun_note_stream_wait); 0 = it does not. */
   u64 stream_wait_ms;
@@ -659,7 +580,6 @@ typedef struct {
    * probe deadline (srvrun_rst_retry_slot) until acknowledged. */
   srvrun_rst rst[SRVRUN_RST_RETX];
   int        up;
-  sockaddr   peer;
   int        goaway_sent; /**< 1 once graceful-shutdown GOAWAY sent */
   /** RFC 9000 10.2.1: 1 once this server sent a CONNECTION_CLOSE -- the
    * closing state (srvrun_close_send). No app delivery and no send but the
@@ -738,9 +658,6 @@ typedef struct {
   u8  scid[WIRED_MAX_CID_LEN];
   /** The CONNECTION_CLOSE frame sent, kept to resend it unchanged. */
   u8 close_pl[SRVRUN_CLOSE_PL_MAX];
-  /** RFC 9000 12.3: the next unused server Initial packet number, carried
-   * over from the boot accumulator (its ack_pn) when the slot came up. */
-  u64 ini_next_pn;
   /** Each active slot's own Extended CONNECT :path value, copied rather than
    * viewed since the decoded request's own storage does not outlive the step
    * that established the session. Meaningless while the corresponding slot is
@@ -815,16 +732,9 @@ typedef struct {
   u8 newtok_owed;
   /** Bidi MAX_STREAMS re-announces left (see grant_retry_ms). */
   u8 grant_retries;
-  /** 1 if the pacer's last charge was a DATAGRAM: the next one waits for
-   * tokens toward pace_debt too (srvrun_dg_need), so a backlog of them
-   * cannot starve the streams (RFC 9221 5.1). */
-  u8 pace_dg_last;
   /** 1 once stream_wait_ms is too long ago (srvrun_note_stream_wait):
    * DATAGRAMs wait until a slice has gone (srvrun_dg_cwnd_blocked). */
   u8 stream_late;
-  /** RFC 9000 9.5: the server connection ID the client's last opened 1-RTT
-   * packet carried; a migration that keeps it may keep the peer's ID. */
-  u8 rx_dcid[WIRED_MAX_CID_LEN];
   /** RFC 9000 5.1.1/19.15: the transport error a NEW_CONNECTION_ID caused,
    * closed on at the step's end (srvrun_close_on_cid); 0 = none. */
   u8 cid_err;
@@ -837,6 +747,17 @@ typedef struct {
    * the aux listener (wired_server_wt_aux). */
   u8 aux;
 } srvrun_conn;
+
+/** The first path slot from i on whose timers run (validating or open), or
+ * c->mp.n and more when there is none. */
+static inline int srvrun_pth_next(const srvrun_conn* c, int i) {
+  /* mpath_init keeps n within the table, which the analyzer cannot see */
+  // NOLINTNEXTLINE(clang-analyzer-security.ArrayBound)
+  while (i < c->mp.n && c->mp.slot[i].st - MPATH_VALIDATING > 1u) {
+    i++;
+  }
+  return i;
+}
 
 _Static_assert(
     WIRED_SRVLOOP_MAX_STREAMS <= 64, "wt_held_mask holds one bit per slot");
@@ -863,7 +784,7 @@ _Static_assert(
 #define WIRED_SRVRUN_RESP_MAX 16384
 #define SRVRUN_RESP_HDR_ROOM H3RESP_FIELD_SECTION_MAX
 /* Fallback stream bytes per packet (fits a 1500 MTU) -- no longer used to
- * size an actual send (srvrun_mps below drives that from c->pmtu instead);
+ * size an actual send (srvrun_mps below drives that from pth[].pmtu instead);
  * kept only as the value srvrun_mps itself falls back to for a not-yet-
  * initialized pmtu (validated == 0, e.g. a test fixture's `{0}`
  * srvrun_conn that never routes through srvrun_open_slot). */
@@ -925,7 +846,7 @@ _Static_assert(
  * reaches 16384 bytes, the 4-byte varint threshold). */
 #define SRVRUN_STREAM_HDR_MAX 19
 
-/* srvrun_conn.pmtu_probe_pn sentinel: no probe outstanding. A real pn never
+/* srvrun_pth.pmtu_probe_pn sentinel: no probe outstanding. A real pn never
  * reaches this value (RFC 9000 12.3 packet numbers are monotonic from 0 in
  * this SDK, nowhere near 2^64-1 in any run's lifetime). */
 #define SRVRUN_PMTU_NO_PROBE ((u64) - 1)

@@ -10,40 +10,45 @@
 /** RFC 9002 6.2.4: ack-eliciting packets one PTO may send (up to two). */
 #define SRVRUN_PTO_PROBES 2
 
-u64  srvrun_loss_delay_us(const srvrun_conn* c);
+u64  srvrun_loss_delay_us(const srvrun_pth* p);
 u64  srvrun_peer_max_ack_delay_us(const srvrun_conn* c);
 void srvrun_rtt_update(srvrun_conn* c, u64 sample_ms, u64 ack_delay_us);
 int  srvrun_pn_acked(const srvrun_conn* c, u64 pn);
-int  srvrun_cc_recovering(const srvrun_conn* c, u64 sent_ms);
-void srvrun_ackstep_note(srvrun_conn* c, u64 sent_ms, u64 bytes);
+int  srvrun_cc_recovering(const srvrun_pth* p, u64 sent_ms);
+void srvrun_ackstep_note(srvrun_pth* p, u64 sent_ms, u64 bytes);
 void srvrun_ackstep_scan(srvrun_conn* c, u64 now_ms);
 void srvrun_ackstep_grow(srvrun_conn* c, u64 now_ms);
 void srvrun_rec_on_acks(srvrun_conn* c, u64 now_ms);
-void srvrun_rec_detect(srvrun_conn* c, u64 now_ms);
-usz  srvrun_bytes_in_flight(const srvrun_conn* c);
+void srvrun_rec_detect(srvrun_conn* c, int slot, u64 now_ms);
+usz  srvrun_bytes_in_flight(const srvrun_conn* c, int slot);
 usz  srvrun_boot_inflight(const srvrun_conn* c);
-int  srvrun_rec_eliciting(const srvrun_conn* c);
-int  srvrun_loss_timer_due(const srvrun_conn* c, u64 now_ms);
+int  srvrun_rec_eliciting(const srvrun_conn* c, int slot);
+int  srvrun_loss_timer_due(const srvrun_conn* c, int slot, u64 now_ms);
 void srvrun_loss_timer_slot(const srvrun_step_ctx* ctx, int slot);
 void srvrun_ack_tick_slot(const srvrun_step_ctx* ctx, int slot);
-/* When a timer of c is due, monotonic ms; 0 = not armed. */
-u64 srvrun_loss_at_ms(const srvrun_conn* c);
+/* When a timer of c, or of one of its paths, is due, monotonic ms; 0 = not
+ * armed. */
+u64 srvrun_loss_at_ms(const srvrun_conn* c, int slot);
 u64 srvrun_boot_pto_at_ms(const srvrun_conn* c);
-u64 srvrun_ack_at_ms(const srvrun_conn* c);
+u64 srvrun_ack_at_ms(const srvrun_conn* c, int slot);
 /* 1 when some send slot of c passes every gate but the pacer's. */
 int srvrun_stream_ready(const srvrun_conn* c);
 /* The same but for the congestion window's gate, too. */
 int srvrun_stream_waits(srvrun_conn* c);
-/* When c's PTO is due if srvrun_pto_armed, which it does not check. */
-u64 srvrun_pto_at_ms(const srvrun_conn* c);
-/* When the pacer lets c's next STREAM packet go / its bucket holds a
- * DATAGRAM packet with len payload bytes; 0 = c is not paced, or cwnd holds
- * the DATAGRAM. */
-u64  srvrun_pace_stream_at_ms(const srvrun_conn* c);
-u64  srvrun_pace_dg_at_ms(const srvrun_conn* c, usz len);
+/* When the path's PTO is due if srvrun_pto_armed, which it does not check. */
+u64 srvrun_pto_at_ms(const srvrun_conn* c, int slot);
+/* When the path's pacer lets the next STREAM packet go / its bucket holds a
+ * DATAGRAM packet with len payload bytes; 0 = the path is not paced, or cwnd
+ * holds the DATAGRAM. */
+u64  srvrun_pace_stream_at_ms(const srvrun_conn* c, int slot);
+u64  srvrun_pace_dg_at_ms(const srvrun_conn* c, int slot, usz len);
 void srvrun_pace_charge_dg(srvrun_conn* c, usz bytes);
 void srvrun_loss_pass(
-    const srvrun_cfg* cfg, srvrun_conn* c, u64 now_ms, u64 largest_before);
+    const srvrun_cfg* cfg,
+    srvrun_conn*      c,
+    int               slot,
+    u64               now_ms,
+    u64               largest_before);
 
 /* RFC 9002 6.2 for the boot flight's Initial and Handshake spaces
  * (srvrun_boot.c, srvrun_resend.c, srvrun_boot_pto.c). */
@@ -71,9 +76,13 @@ int srvrun_reconfirm_lost(const srvrun_conn* c);
  * (RFC 9001 4.1.2) has dropped its Handshake keys, sends no such probe, and
  * waits in silence for the SETTINGS in the same packet. */
 void srvrun_reconfirm_slot(const srvrun_step_ctx* ctx, int slot);
-/* An armed 1-RTT PTO (RFC 9002 A.8 -- a DATAGRAM-only flight included, RFC
- * 9221 5.2), or a lost confirmation, whose resend waits for its time with
- * nothing in flight. */
-int srvrun_probe_waiting(const srvrun_conn* c);
+/* Paths (srvrun_impl_mp.h). */
+void srvrun_pth_init(
+    const srvrun_cfg* cfg, srvrun_pth* p, const sockaddr* peer, i64 fd);
+int  srvrun_mp_open_slot(const srvrun_conn* c);
+void srvrun_mp_tx_default(srvrun_conn* c, int in_step);
+void srvrun_mp_acct_split(srvrun_conn* c);
+/* The largest PTO, without backoff, of the validating and open paths. */
+u64 srvrun_mp_max_pto_ms(const srvrun_conn* c);
 
 #endif

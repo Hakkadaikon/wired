@@ -34,7 +34,7 @@ int srvrun_sess_log_room(const wired_sendsess* sess) {
  * more chunk across every slot combined. Pacing (RFC 9002 7.7) is NOT
  * checked here -- it gates whole round-robin passes
  * (srvrun_pump_round_gated), not individual slots. Reads the cached total
- * (srvrun_conn.acct_inflight) rather than re-walking every slot per slice,
+ * (srvrun_pth.acct_inflight) rather than re-walking every slot per slice,
  * plus the non-STREAM packets in flight (srvrun_bytes_in_flight). RFC 9002
  * 7.5: a PTO probe (probe_n) is not blocked by it. */
 int srvrun_cwnd_has_room(const srvrun_conn* c) {
@@ -44,7 +44,9 @@ int srvrun_cwnd_has_room(const srvrun_conn* c) {
 /* 1 when the window itself has room for one more packet (RFC 9002 7:
  * bytes in flight -- whole packets -- MUST NOT exceed cwnd). */
 static int srvrun_cwnd_fits(const srvrun_conn* c) {
-  return srvrun_bytes_in_flight(c) + srvrun_pkt_max(c) <= c->cc.cwnd;
+  int slot = c->l.txp;
+  return srvrun_bytes_in_flight(c, slot) + srvrun_pkt_max(c) <=
+         c->pth[slot].cc.cwnd;
 }
 
 /* The pacer alone keeps stream data of c waiting. */
@@ -59,7 +61,7 @@ static int srvrun_pace_holds(const srvrun_step_ctx* ctx, const srvrun_conn* c) {
 void srvrun_note_app_limited(const srvrun_step_ctx* ctx, int slot) {
   srvrun_conn* c = &ctx->st->conns[slot];
   cc_note_limited(
-      &c->cc,
+      &c->pth[c->l.txp].cc,
       srvrun_cwnd_fits(c) && !srvrun_pace_holds(ctx, c) &&
           !srvrun_dgring_holds(ctx, slot),
       ctx->now_ms);
@@ -148,14 +150,17 @@ static void srvrun_acct_resps(const srvrun_conn* c, srvrun_acct* a) {
 
 /* Resync the cached totals from the full scans -- once per step (and per
  * pump pass), so ACK/requeue/reap/re-arm effects are picked up wholesale
- * instead of being tracked per event; see srvrun_conn.acct_inflight's doc.
+ * instead of being tracked per event; see srvrun_pth.acct_inflight's doc.
  */
 void srvrun_acct_resync(srvrun_conn* c) {
   srvrun_acct a = {0, 0};
   srvrun_acct_wtsends(c, &a);
   srvrun_acct_resps(c, &a);
-  c->acct_inflight = a.inflight;
-  c->acct_consumed = a.consumed + c->acct_retired;
+  c->pth[0].acct_inflight = a.inflight;
+  c->acct_consumed        = a.consumed + c->acct_retired;
+  if (c->mp.n > 1) {
+    srvrun_mp_acct_split(c);
+  }
 }
 
 /* 1 when the connection's send credit (RFC 9000 18.2/19.9) has room for one

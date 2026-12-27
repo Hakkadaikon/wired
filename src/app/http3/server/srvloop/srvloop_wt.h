@@ -766,7 +766,7 @@ typedef struct {
   /** RFC 9000 8.2.2/19.18: the 8-byte data of a PATH_RESPONSE frame seen in
    * any 1-RTT payload opened this step (gather_path_response in dispatch.c),
    * valid only when path_response_seen_flag is set. This loop has no notion
-   * of path validation (that lives in srvrun_conn.path, srvrun.c) -- it
+   * of path validation (that lives in srvrun_pth.path, srvrun.c) -- it
    * only latches the raw bytes, mirroring max_data_seen's split of
    * responsibility (gather here, interpret in the caller). */
   u8  path_response_data[PATH_DATA];

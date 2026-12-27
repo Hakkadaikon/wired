@@ -4,7 +4,7 @@
 /* Session-addressed DATAGRAM ring: send side (srvrun_dgring_send.c). */
 #include "app/http3/server/srvrun/srvrun_impl_protos2.h"
 
-int srvrun_dg_cwnd_blocked(const srvrun_conn* c, usz len);
+int srvrun_dg_cwnd_blocked(const srvrun_conn* c, int slot, usz len);
 int srvrun_dg_refill_held(srvrun_conn* c, usz len, u64 now_ms);
 /* RFC 9221 5.1: send the most urgent queued ring entry whose connection's
  * window and pacer allow it at now_ms; 0 when none can be sent. */

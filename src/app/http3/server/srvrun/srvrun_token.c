@@ -73,7 +73,8 @@ usz srvrun_newtok_seal(srvrun_conn* c, u64 now, u8* out, usz cap) {
   u8              tok[SRVRUN_NEWTOK_LEN], pl[SRVRUN_NEWTOK_LEN + 4];
   new_token_frame f  = {SRVRUN_NEWTOK_LEN, tok};
   wired_obuf      ob = obuf_of(out, cap);
-  if (!srvrun_newtok_make(&c->peer, sdrv_wire_version(&c->s.sdrv), now, tok)) {
+  if (!srvrun_newtok_make(
+          &c->pth[c->l.txp].peer, sdrv_wire_version(&c->s.sdrv), now, tok)) {
     return 0;
   }
   return srvrun_seal_kept(c, pl, new_token_encode(pl, sizeof pl, &f), &ob)
@@ -83,7 +84,8 @@ usz srvrun_newtok_seal(srvrun_conn* c, u64 now, u8* out, usz cap) {
 
 srvrun_newtok_mark srvrun_newtok_mark_of(const srvrun_conn* c) {
   return (srvrun_newtok_mark){
-      c->path.last_valid, (u8)c->l.hs_done_sent, c->path.seeded};
+      c->pth[c->l.rxp].path.last_valid, (u8)c->l.hs_done_sent,
+      c->pth[c->l.rxp].path.seeded};
 }
 
 /* RFC 9000 8.1.3: this step confirmed the handshake (HANDSHAKE_DONE went
@@ -97,7 +99,8 @@ static int srvrun_newtok_confirmed_now(
  * new client address). */
 static int srvrun_newtok_moved(
     const srvrun_conn* c, const srvrun_newtok_mark* m) {
-  return m->seeded && !pathsel_key_eq(&m->valid, &c->path.last_valid);
+  return m->seeded &&
+         !pathsel_key_eq(&m->valid, &c->pth[c->l.rxp].path.last_valid);
 }
 
 /* Owed, and the path it would go out on is the validated one (the token is

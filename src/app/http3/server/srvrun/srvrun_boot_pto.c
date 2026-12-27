@@ -56,7 +56,7 @@ static int srvrun_boot_earliest(const srvrun_conn* c) {
  * probes go every 300 ms; revisit if the boot flight ever gets an RTT
  * sample before confirmation, or the cap is removed. */
 static u64 srvrun_boot_pto_wait(const srvrun_conn* c) {
-  pto_rtt rtt = {c->rtt.smoothed_rtt, c->rtt.rttvar};
+  pto_rtt rtt = {c->pth[0].rtt.smoothed_rtt, c->pth[0].rtt.rttvar};
   return u64_min(
       pto_duration(rtt, 0, (u32)c->boot_pto_count) / 1000,
       SRVRUN_BOOT_RESEND_CAP_MS);

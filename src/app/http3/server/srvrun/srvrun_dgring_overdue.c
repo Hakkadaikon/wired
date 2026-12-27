@@ -26,7 +26,7 @@ static srvrun_dgring_entry* srvrun_dgring_front(
  * precedence, floored at SRVRUN_PTO_MS, the poll tick -- the longest gap
  * between two send passes, so a shorter bound could not be honored. */
 u64 srvrun_dgring_wait_ms(const srvrun_conn* c) {
-  return u64_max(2 * c->srtt_ms, SRVRUN_PTO_MS);
+  return u64_max(2 * c->pth[c->l.txp].srtt_ms, SRVRUN_PTO_MS);
 }
 
 /* Stamp e the first time a send pass finds it at its connection's front. */

@@ -19,7 +19,7 @@ static void srvrun_spin_redraw(
 
 /* 1 if e is the peer ID the send path already uses. */
 static int srvrun_cid_is(const srvrun_conn* c, const peercid_entry* e) {
-  const srvloop_path* p = &c->l.path[c->l.rxp];
+  const srvloop_path* p = &c->l.path[c->l.txp];
   return e->len == p->cli_scid_len &&
          ct_diffn(e->cid, p->cli_scid, e->len) == 0;
 }
@@ -44,8 +44,17 @@ static void srvrun_spin_redraw(
     return;
   }
   rng_bytes(&r, 1);
-  c->s.spin_off[c->l.rxp]  = spin_disabled(r) | cfg->env->spin_off;
-  c->s.spin_rand[c->l.rxp] = spin_random(r);
+  c->s.spin_off[c->l.txp]  = spin_disabled(r) | cfg->env->spin_off;
+  c->s.spin_rand[c->l.txp] = spin_random(r);
+}
+
+/* Packets on the send path carry the peer ID e from now on. */
+static void srvrun_path_take_cid(srvrun_conn* c, const peercid_entry* e) {
+  srvloop_path* p = &c->l.path[c->l.txp];
+  /* RFC 9000 17.4: the spin value restarts at 0 with a new peer ID */
+  c->s.spin_rx[c->l.txp] &= srvrun_cid_is(c, e);
+  bytes_memcpy(p->cli_scid, e->cid, e->len);
+  p->cli_scid_len = e->len;
 }
 
 /* The send path becomes k; every later packet carries k's peer ID (RFC
@@ -55,20 +64,16 @@ void srvrun_path_move(
   pathsel_key          to   = *k;
   pathsel_key          from = srvrun_send_key(cfg, c);
   const peercid_entry* e;
-  srvloop_path*        p = &c->l.path[c->l.rxp];
-  c->peer                = to.peer;
-  c->tx_fd               = to.fd;
+  srvrun_pth*          h = &c->pth[c->l.txp];
+  h->peer                = to.peer;
+  h->tx_fd               = to.fd;
   srvrun_pmtu_path_reset(c, &from, &to, cfg->env->no_df);
   e = srvrun_path_cid(cfg, c, &to, 0);
   srvrun_spin_redraw(cfg, c, srvrun_spin_moved(&from, &to, c, e));
   /* ponytail: with no ID left the old one stays; the peer must issue more */
-  if (!e) {
-    return;
+  if (e) {
+    srvrun_path_take_cid(c, e);
   }
-  /* RFC 9000 17.4: the spin value restarts at 0 with a new peer ID */
-  c->s.spin_rx[c->l.rxp] &= srvrun_cid_is(c, e);
-  bytes_memcpy(p->cli_scid, e->cid, e->len);
-  p->cli_scid_len = e->len;
 }
 
 /* One sealed path packet to k, outside the send path's GSO stage. */
@@ -161,10 +166,12 @@ void srvrun_path_chal_new(
     srvrun_conn*           c,
     const pathsel_key*     to,
     const pathsel_key*     from) {
-  if (srvrun_path_is_valid(c, to) || pathsel_find(&c->path, to)) {
+  if (srvrun_path_is_valid(c, to) || pathsel_find(&c->pth[c->l.txp].path, to)) {
     return;
   }
-  srvrun_path_arm(ctx->cfg, c, pathsel_claim(&c->path, to, from), ctx->now_ms);
+  srvrun_path_arm(
+      ctx->cfg, c, pathsel_claim(&c->pth[c->l.txp].path, to, from),
+      ctx->now_ms);
 }
 
 /* RFC 9000 9.3.3: challenge the path non-probing packets were being sent
@@ -177,7 +184,9 @@ void srvrun_path_chal_old(
   if (pathsel_key_eq(from, to)) {
     return;
   }
-  srvrun_path_arm(ctx->cfg, c, pathsel_claim(&c->path, from, to), ctx->now_ms);
+  srvrun_path_arm(
+      ctx->cfg, c, pathsel_claim(&c->pth[c->l.txp].path, from, to),
+      ctx->now_ms);
 }
 
 /* RFC 9000 9.6.2: the preferred-address socket carries non-probing packets

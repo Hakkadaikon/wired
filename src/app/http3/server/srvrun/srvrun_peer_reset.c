@@ -11,10 +11,18 @@ static int srvrun_slot_reset(const srvrun_step_ctx* ctx, usz i, wired_mspan dg);
  * like a peer CONNECTION_CLOSE (srvrun_step_and_reap), its slot is freed,
  * its IDs kept as ghosts so the stragglers draw no reset of our own. */
 
+static int srvrun_reset_of_any(const srvrun_conn* c, wired_mspan dg) {
+  int hit = 0;
+  for (int i = srvrun_pth_next(c, 0); i < c->mp.n;
+       i     = srvrun_pth_next(c, i + 1)) {
+    hit |= peercid_reset_match(&c->pth[i].pcid, dg.p, dg.n);
+  }
+  return hit;
+}
+
 /* 1 if dg is a Stateless Reset for c. */
 int srvrun_peer_reset_hit(const srvrun_conn* c, wired_mspan dg) {
-  return c->up && srvrun_short_header(dg) &&
-         peercid_reset_match(&c->pcid, dg.p, dg.n);
+  return c->up && srvrun_short_header(dg) && srvrun_reset_of_any(c, dg);
 }
 
 void srvrun_peer_reset_drain(const srvrun_step_ctx* ctx, int slot) {

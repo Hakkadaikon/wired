@@ -5,9 +5,9 @@ static int srvrun_pace_or_probe_ok(
 static usz srvrun_pmtu_probe_payload(u8* buf, usz cap, usz len);
 static int srvrun_seal_pmtu_probe(
     srvrun_conn* c, usz size, wired_obuf* out, u64* pn);
-static int  srvrun_pmtu_probe_lost(const srvrun_conn* c, u64 now_us);
-static void srvrun_pmtu_reap_lost(srvrun_conn* c, u64 now_us);
-static usz  srvrun_pmtu_probe_candidate(srvrun_conn* c, u64 now_us);
+static int  srvrun_pmtu_probe_lost(const srvrun_pth* p, u64 now_us);
+static void srvrun_pmtu_reap_lost(srvrun_pth* p, u64 now_us);
+static usz  srvrun_pmtu_probe_candidate(srvrun_pth* p, u64 now_us);
 static int  srvrun_pmtu_send_probe(
     const srvrun_step_ctx* ctx, srvrun_conn* c, usz size);
 static int  srvrun_pmtu_try_probe(const srvrun_step_ctx* ctx, srvrun_conn* c);
@@ -30,10 +30,10 @@ static int srvrun_probe_owed(const srvrun_conn* c) {
  * controller, and that includes pacing (RFC 9002 7.7) -- not just cwnd. A
  * probe was already exempted from cwnd (srvrun_pump_gate_ok), but the
  * pacing check ahead of it in srvrun_pump_round_gated still gated on
- * c->srtt_ms/next_send_ms, so an RTT spike (a real blackhole off-period's
- * delayed ACK) could push next_send_ms far into the future and silently
- * swallow the one send that would recover the connection -- observed live:
- * a real interop blackhole run stalls mid-transfer and never resumes once
+ * srvrun_pth.srtt_ms/next_send_ms, so an RTT spike (a real blackhole
+ * off-period's delayed ACK) could push next_send_ms far into the future and
+ * silently swallow the one send that would recover the connection -- observed
+ * live: a real interop blackhole run stalls mid-transfer and never resumes once
  * the link comes back. */
 static int srvrun_pace_or_probe_ok(
     const srvrun_step_ctx* ctx, const srvrun_conn* c) {
@@ -57,12 +57,12 @@ int srvrun_pump_round_gated(const srvrun_step_ctx* ctx, srvrun_conn* c) {
   return sent;
 }
 
-/* 1 if c already has a DPLPMTUD probe outstanding (srvrun_pmtu_try_probe
+/* 1 if p already has a DPLPMTUD probe outstanding (srvrun_pmtu_try_probe
  * below has not yet been reconciled by an ACK/LOSS/timer for it) -- RFC 8899
  * 5.1.3 PROBED_SIZE is a single value, so at most one probe is ever
  * outstanding at a time. */
-int srvrun_pmtu_probe_outstanding(const srvrun_conn* c) {
-  return c->pmtu_probe_pn != SRVRUN_PMTU_NO_PROBE;
+int srvrun_pmtu_probe_outstanding(const srvrun_pth* p) {
+  return p->pmtu_probe_pn != SRVRUN_PMTU_NO_PROBE;
 }
 
 /* RFC 8899 3.2/5: a PING frame (1 byte, ack-eliciting) followed by PADDING
@@ -115,27 +115,27 @@ static int srvrun_seal_pmtu_probe(
   return srvloop_send_onertt_rec(&c->l, &c->s, &sin, out);
 }
 
-/* Clear c's outstanding-probe tracking, letting the next opportunity
+/* Clear p's outstanding-probe tracking, letting the next opportunity
  * (srvrun_pmtu_probe_candidate) start a fresh probe -- shared by the ACK
  * (srvrun_pmtu_reap_ack) and loss (srvrun_pmtu_reap_lost)
  * resolution paths, both of which must leave at most one probe outstanding
  * (RFC 8899 5.1.3 PROBED_SIZE is a single value). */
-void srvrun_pmtu_probe_clear(srvrun_conn* c) {
-  c->pmtu_probe_pn      = SRVRUN_PMTU_NO_PROBE;
-  c->pmtu_probe_size    = 0;
-  c->pmtu_probe_sent_ms = 0;
+void srvrun_pmtu_probe_clear(srvrun_pth* p) {
+  p->pmtu_probe_pn      = SRVRUN_PMTU_NO_PROBE;
+  p->pmtu_probe_size    = 0;
+  p->pmtu_probe_sent_ms = 0;
 }
 
 /* The outstanding probe is lost: RFC 9000 14.4 detects a probe's loss like
  * any other packet's, so three later packets acknowledged (RFC 9002 6.1.1
  * kPacketThreshold) declare it, and the RFC 8899 5.1.1 PROBE_TIMER covers a
  * probe nothing after it was acknowledged for. */
-static int srvrun_pmtu_probe_lost(const srvrun_conn* c, u64 now_us) {
-  if (!srvrun_pmtu_probe_outstanding(c)) {
+static int srvrun_pmtu_probe_lost(const srvrun_pth* p, u64 now_us) {
+  if (!srvrun_pmtu_probe_outstanding(p)) {
     return 0;
   }
-  return pmtu_probe_timer_due(&c->pmtu, now_us) ||
-         loss_by_packet(c->largest_acked, c->pmtu_probe_pn);
+  return pmtu_probe_timer_due(&p->pmtu, now_us) ||
+         loss_by_packet(p->largest_acked, p->pmtu_probe_pn);
 }
 
 /* Resolve a lost probe (srvrun_pmtu_probe_lost) into pmtu_on_loss, which
@@ -145,30 +145,30 @@ static int srvrun_pmtu_probe_lost(const srvrun_conn* c, u64 now_us) {
  * per send opportunity (srvrun_pmtu_try_probe): this connection has no
  * dedicated timer thread, only per-step polling (see srvrun_pto_deadline_ms's
  * own doc on the same style of poll-driven deadline). */
-static void srvrun_pmtu_reap_lost(srvrun_conn* c, u64 now_us) {
-  if (!srvrun_pmtu_probe_lost(c, now_us)) {
+static void srvrun_pmtu_reap_lost(srvrun_pth* p, u64 now_us) {
+  if (!srvrun_pmtu_probe_lost(p, now_us)) {
     return;
   }
-  pmtu_on_loss(&c->pmtu, c->pmtu_probe_size);
-  srvrun_pmtu_probe_clear(c);
+  pmtu_on_loss(&p->pmtu, p->pmtu_probe_size);
+  srvrun_pmtu_probe_clear(p);
 }
 
-/* The next candidate size to probe on c, or 0 if none: a probe already
+/* The next candidate size to probe on p, or 0 if none: a probe already
  * outstanding or a concluded search (pmtu_next_probe's own gate) both
  * read as "nothing to do this opportunity". RFC 8899 5.2: once the
  * PMTU_RAISE_TIMER fires in SEARCH_COMPLETE the search resumes first.
  * now_us converts srvrun's ms clock into pmtu.c's us unit (matching
  * RTT_INITIAL_US and the other RFC 9002 RTT state already on this us
  * clock). */
-static usz srvrun_pmtu_probe_candidate(srvrun_conn* c, u64 now_us) {
-  srvrun_pmtu_reap_lost(c, now_us);
-  if (srvrun_pmtu_probe_outstanding(c)) {
+static usz srvrun_pmtu_probe_candidate(srvrun_pth* p, u64 now_us) {
+  srvrun_pmtu_reap_lost(p, now_us);
+  if (srvrun_pmtu_probe_outstanding(p)) {
     return 0;
   }
-  if (pmtu_raise_timer_due(&c->pmtu, now_us)) {
-    pmtu_resume_search(&c->pmtu);
+  if (pmtu_raise_timer_due(&p->pmtu, now_us)) {
+    pmtu_resume_search(&p->pmtu);
   }
-  return pmtu_next_probe(&c->pmtu, now_us);
+  return pmtu_next_probe(&p->pmtu, now_us);
 }
 
 /* Seal and send a `size`-byte probe, then record its pn/size/send-time for
@@ -187,15 +187,16 @@ static usz srvrun_pmtu_probe_candidate(srvrun_conn* c, u64 now_us) {
  * not itself become a hang if it ever is). */
 static int srvrun_pmtu_send_probe(
     const srvrun_step_ctx* ctx, srvrun_conn* c, usz size) {
-  u8         buf[PMTU_MAX];
-  wired_obuf out = obuf_of(buf, sizeof buf);
-  u64        pn;
+  u8          buf[PMTU_MAX];
+  wired_obuf  out = obuf_of(buf, sizeof buf);
+  u64         pn;
+  srvrun_pth* p = &c->pth[c->l.txp];
   if (!srvrun_seal_pmtu_probe(c, size, &out, &pn)) {
     return 0;
   }
-  c->pmtu_probe_pn      = srvloop_tx_key(&c->l, pn);
-  c->pmtu_probe_size    = size;
-  c->pmtu_probe_sent_ms = ctx->now_ms;
+  p->pmtu_probe_pn      = srvloop_tx_key(&c->l, pn);
+  p->pmtu_probe_size    = size;
+  p->pmtu_probe_sent_ms = ctx->now_ms;
   /* RFC 9000 14: a probe still goes out on a halted path (pmtu_halted). */
   srvrun_send_now(
       ctx->cfg, c, wired_span_of(buf, out.len), "PMTU probe sent\n");
@@ -208,7 +209,8 @@ static int srvrun_pmtu_send_probe(
  * 0 if there was nothing to send. */
 static int srvrun_pmtu_try_probe(const srvrun_step_ctx* ctx, srvrun_conn* c) {
   u64 now_us = ctx->now_ms * 1000;
-  usz size   = c->closing ? 0 : srvrun_pmtu_probe_candidate(c, now_us);
+  usz size =
+      c->closing ? 0 : srvrun_pmtu_probe_candidate(&c->pth[c->l.txp], now_us);
   if (!size) {
     return 0;
   }
@@ -240,7 +242,7 @@ int srvrun_pump_opportunity(const srvrun_step_ctx* ctx, srvrun_conn* c) {
   if (srvrun_pmtu_try_probe(ctx, c)) {
     return 1;
   }
-  if (pmtu_halted(&c->pmtu)) {
+  if (pmtu_halted(&c->pth[c->l.txp].pmtu)) {
     return 0; /* RFC 9000 14: the path carries no 1200-byte datagram */
   }
   return srvrun_pump_round_gated(ctx, c);
@@ -249,18 +251,18 @@ int srvrun_pump_opportunity(const srvrun_step_ctx* ctx, srvrun_conn* c) {
 /* RFC 8899 4.3 black hole input: the range [.., hi] the peer acked carried
  * more stream bytes than `hits` BASE_PLPMTU packets could, so an above-base
  * packet at or below hi was delivered. */
-void srvrun_pmtu_note_ack(srvrun_conn* c, usz bytes, u64 hits, u64 hi) {
+void srvrun_pmtu_note_ack(srvrun_pth* p, usz bytes, u64 hits, u64 hi) {
   if (bytes > hits * SRVRUN_PMTU_BASE_SLICE) {
-    pmtu_on_big_ack(&c->pmtu, hi);
+    pmtu_on_big_ack(&p->pmtu, hi);
   }
 }
 
 /* 1 if lost packet l was above the base and sent after the newest such
  * packet acked -- evidence the path stopped carrying the PLPMTU. */
 int srvrun_pmtu_big_lost(
-    const srvrun_conn* c, const wired_sendsess_lost_slice* l) {
+    const srvrun_pth* p, const wired_sendsess_lost_slice* l) {
   return l->length > SRVRUN_PMTU_BASE_SLICE &&
-         pmtu_big_suspect(&c->pmtu, l->pn);
+         pmtu_big_suspect(&p->pmtu, l->pn);
 }
 
 /* An armed session (chunk != 0: every arm passes srvrun_mps) slices at mps
@@ -276,8 +278,8 @@ static void srvrun_pmtu_chunk_set(wired_sendsess* s, usz mps) {
  * fit (wired_sendsess_take). Up (RFC 8899 5.1.3, a probe acknowledged), a
  * response already being sent stops cutting base-size slices -- armed once
  * at the size of that moment, a long transfer kept it to its last byte. */
-void srvrun_pmtu_rechunk(srvrun_conn* c) {
-  cc_set_mss(&c->cc, c->pmtu.validated); /* RFC 9002 7.2 */
+void srvrun_pmtu_rechunk(srvrun_conn* c, int slot) {
+  cc_set_mss(&c->pth[slot].cc, c->pth[slot].pmtu.validated); /* RFC 9002 7.2 */
   for (usz i = 0; i < SRVRUN_RESP_SLOTS; i++) {
     srvrun_pmtu_chunk_set(&c->resp[i].sess, srvrun_mps(c));
   }
@@ -290,45 +292,13 @@ void srvrun_pmtu_rechunk(srvrun_conn* c) {
  * hole (RFC 8899 4.3: PLPMTU back to BASE) the slices shrink and any search
  * probe still tracked is dropped, so its loss cannot count against the
  * BASE_PLPMTU probe that BASE sends next (RFC 8899 5.2). */
-void srvrun_pmtu_feed_losses(srvrun_conn* c, usz big) {
-  usz before = c->pmtu.validated;
-  pmtu_on_big_losses(&c->pmtu, big);
-  if (c->pmtu.validated == before) {
+void srvrun_pmtu_feed_losses(srvrun_conn* c, int slot, usz big) {
+  srvrun_pth* p      = &c->pth[slot];
+  usz         before = p->pmtu.validated;
+  pmtu_on_big_losses(&p->pmtu, big);
+  if (p->pmtu.validated == before) {
     return;
   }
-  srvrun_pmtu_rechunk(c);
-  srvrun_pmtu_probe_clear(c);
-}
-
-/* RFC 8899 5.1.2 MAX_PLPMTU toward c's peer: what the local link carries
- * (PMTU_MAX when the kernel cannot tell). With DF clear (no_df) a probe
- * above the path MTU may arrive fragmented and be acked, validating a size
- * the path cannot carry whole (RFC 9000 14), so the search stays at
- * BASE_PLPMTU. */
-static usz srvrun_pmtu_link(const srvrun_conn* c, int no_df) {
-  usz link = no_df ? PMTU_BASE : wired_udp_path_mtu(&c->peer);
-  return link ? link : PMTU_MAX;
-}
-
-/* RFC 8899 3.5/5.1.2: c's search starts over for its current peer -- the
- * handshake (or the new path's validation) confirmed BASE_PLPMTU, up to
- * srvrun_pmtu_link. */
-void srvrun_pmtu_start(srvrun_conn* c, int no_df) {
-  pmtu_init(&c->pmtu);
-  pmtu_set_max(&c->pmtu, srvrun_pmtu_link(c, no_df));
-  srvrun_pmtu_probe_clear(c);
-}
-
-/* RFC 8899 3 / RFC 9000 14.2: the PLPMTU belongs to one local/remote
- * address pair. The send path moving from `from` to another pair (a peer
- * port change alone keeps it, as for the congestion controller, RFC 9000
- * 9.4) restarts the search at BASE_PLPMTU and re-slices at the base MPS
- * until the new path validates a larger size. */
-void srvrun_pmtu_path_reset(
-    srvrun_conn* c, const pathsel_key* from, const pathsel_key* to, int no_df) {
-  if (srvrun_path_port_only(from, to)) {
-    return;
-  }
-  srvrun_pmtu_start(c, no_df);
-  srvrun_pmtu_rechunk(c);
+  srvrun_pmtu_rechunk(c, slot);
+  srvrun_pmtu_probe_clear(p);
 }

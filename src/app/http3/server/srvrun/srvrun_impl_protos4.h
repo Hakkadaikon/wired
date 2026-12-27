@@ -31,17 +31,13 @@ int         srvrun_req_is_head(const wired_h3reqdrive_req* r);
 const char* srvrun_status_text(u16 status);
 wired_span  srvrun_status_body(const wired_h3reqdrive_req* r, u16 status);
 
-void srvrun_pace_refill(const srvrun_step_ctx* ctx, srvrun_conn* c);
-void srvrun_pace_charge(srvrun_conn* c, usz bytes);
-int  srvrun_pace_ok(const srvrun_step_ctx* ctx, const srvrun_conn* c);
-int  srvrun_pace_within_poll_tick(const srvrun_conn* c);
-void srvrun_pace_next(const srvrun_step_ctx* ctx, srvrun_conn* c);
-u64  srvrun_css_acked(const srvrun_conn* c, u64 bytes);
+u64  srvrun_css_acked(const srvrun_pth* p, u64 bytes);
 void srvrun_hystart_ack(srvrun_conn* c, u64 pn, u64 sent_ms, u64 now);
 u64  srvrun_range_hits(const wired_sendsess* sess, u64 lo, u64 hi);
 usz  srvrun_reap_losses(
     const srvrun_cfg*  cfg,
     const srvrun_conn* c,
+    int                slot,
     wired_sendsess*    sess,
     u64                stream_id,
     u64                now_ms,
@@ -49,15 +45,23 @@ usz  srvrun_reap_losses(
 void srvrun_ack_range_wt(srvrun_conn* c, u64 lo, u64 hi);
 void srvrun_ack_range_resps(srvrun_conn* c, u64 lo, u64 hi);
 usz  srvrun_reap_losses_wt(
-    const srvrun_cfg* cfg, srvrun_conn* c, u64 now_ms, srvrun_loss_span* span);
+    const srvrun_cfg* cfg,
+    srvrun_conn*      c,
+    int               slot,
+    u64               now_ms,
+    srvrun_loss_span* span);
 usz srvrun_reap_losses_all(
-    const srvrun_cfg* cfg, srvrun_conn* c, u64 now_ms, srvrun_loss_span* span);
+    const srvrun_cfg* cfg,
+    srvrun_conn*      c,
+    int               slot,
+    u64               now_ms,
+    srvrun_loss_span* span);
 void srvrun_pmtu_reap_ack(srvrun_conn* c, u64 lo, u64 hi);
 void srvrun_feed_ack_range(srvrun_conn* c, u64 lo, u64 hi);
 void srvrun_feed_ecn(srvrun_conn* c, u64 largest_before, u64 now_ms);
 int  srvrun_loss_unbroken(
-    const srvrun_conn* c, const srvrun_loss_span* s, u64 largest_before);
-int  srvrun_loss_long(const srvrun_conn* c, const srvrun_loss_span* s);
+    const srvloop_path* p, const srvrun_loss_span* s, u64 largest_before);
+int srvrun_loss_long(const srvrun_conn* c, int slot, const srvrun_loss_span* s);
 void srvrun_feed_acks(
     const srvrun_step_ctx* ctx, const srvrun_cfg* cfg, srvrun_conn* c);
 void srvrun_pump_datagram(const srvrun_step_ctx* ctx, srvrun_conn* c);
@@ -104,10 +108,8 @@ void srvrun_flush_deferred_ack(const srvrun_step_ctx* ctx, srvrun_conn* c);
 void srvrun_sess_on_step(const srvrun_step_ctx* ctx, int slot);
 int  srvrun_has_outbound(const srvrun_conn* c);
 int  srvrun_has_boot_outbound(const srvrun_conn* c);
-u64  srvrun_pto_deadline_ms(const srvrun_conn* c, int pto_count);
-void srvrun_ku_discard_stale(srvrun_conn* c, u64 now_ms);
-int  srvrun_pto_armed(const srvrun_conn* c);
-int  srvrun_pto_fire_due(const srvrun_conn* c, u64 now_ms);
+int  srvrun_pto_armed(const srvrun_conn* c, int slot);
+int  srvrun_pto_fire_due(const srvrun_conn* c, int slot, u64 now_ms);
 void srvrun_pto_slot(const srvrun_step_ctx* ctx, int slot);
 void srvrun_send_tick_slot(const srvrun_step_ctx* ctx, int slot);
 void srvrun_rst_retry_slot(const srvrun_step_ctx* ctx, int slot);

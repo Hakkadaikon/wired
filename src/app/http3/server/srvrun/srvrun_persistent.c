@@ -1,9 +1,9 @@
 #include "app/http3/server/srvrun/srvrun_impl.h"
 
 static void srvrun_persistent_check(
-    srvrun_conn* c, const srvrun_loss_span* s, u64 largest_before);
+    srvrun_conn* c, int slot, const srvrun_loss_span* s, u64 largest_before);
 static int srvrun_loss_counts(
-    const srvrun_conn* c, usz lost, const srvrun_loss_span* s);
+    const srvrun_pth* p, usz lost, const srvrun_loss_span* s);
 static void srvrun_start_done_resp(
     const srvrun_step_ctx* ctx, int slot, u8 done_i);
 static void srvrun_start_held_resp(const srvrun_step_ctx* ctx, int slot, u8 i);
@@ -12,29 +12,47 @@ static int  srvrun_held_due(const srvrun_conn* c);
 /* RFC 9002 7.6.2/5.2: on persistent congestion collapse cwnd to the
  * minimum window and reset min_rtt to the newest sample. */
 static void srvrun_persistent_check(
-    srvrun_conn* c, const srvrun_loss_span* s, u64 largest_before) {
-  if (!srvrun_loss_unbroken(c, s, largest_before)) {
+    srvrun_conn* c, int slot, const srvrun_loss_span* s, u64 largest_before) {
+  srvrun_pth* p = &c->pth[slot];
+  if (!srvrun_loss_unbroken(&c->l.path[slot], s, largest_before)) {
     return;
   }
-  if (!srvrun_loss_long(c, s)) {
+  if (!srvrun_loss_long(c, slot, s)) {
     return;
   }
-  cc_on_persistent(&c->cc);
-  rtt_on_persistent(&c->rtt, c->latest_rtt_ms * 1000);
+  cc_on_persistent(&p->cc);
+  rtt_on_persistent(&p->rtt, p->latest_rtt_ms * 1000);
+}
+
+/* How many of sess's own in-flight log entries [lo, hi] covers, regardless
+ * of byte length -- wired_sendsess_peek_ack's own bytes==0 return (a
+ * bare-FIN round's synthetic 0-byte slice, srvrun_pump_wt_fin_ only) must
+ * not be mistaken for "nothing of ours was hit" the way it legitimately is
+ * for a resp[]/wtsend slot with no in-flight data at all: a 0-byte slice
+ * still needs its own wired_sendsess_ack, or its log entry never clears
+ * and the slot never reaps (wired_sendsess_done keeps seeing it as pending
+ * forever). The count also feeds the PMTU big-ACK check
+ * (srvrun_pmtu_note_ack). */
+u64 srvrun_range_hits(const wired_sendsess* sess, u64 lo, u64 hi) {
+  u64 n = 0;
+  for (usz i = 0; i < sess->log_hi; i++) {
+    n += (u64)wired_sendsess_covered(&sess->log[i], lo, hi);
+  }
+  return n;
 }
 
 /* RFC 9000 9.4: losses only among packets sent before the congestion
  * controller was reset for a new path do not shrink it. */
 static int srvrun_loss_counts(
-    const srvrun_conn* c, usz lost, const srvrun_loss_span* s) {
-  return lost && s->hi_pn >= c->mig.cc_from_pn;
+    const srvrun_pth* p, usz lost, const srvrun_loss_span* s) {
+  return lost && s->hi_pn >= p->mig.cc_from_pn;
 }
 
 void srvrun_feed_acks(
     const srvrun_step_ctx* ctx, const srvrun_cfg* cfg, srvrun_conn* c) {
   const srvloop_path* p              = &c->l.path[SRVLOOP_ACK_SLOT];
-  u64                 largest_before = c->largest_acked;
-  c->ackstep                         = (srvrun_ackstep){0};
+  u64                 largest_before = c->pth[SRVLOOP_ACK_SLOT].largest_acked;
+  c->pth[SRVLOOP_ACK_SLOT].ackstep   = (srvrun_ackstep){0};
   srvrun_reconfirm_on_acks(c);
   for (usz i = 0; i < p->ack_n; i++) {
     srvrun_feed_ack_range(c, p->ack_lo[i], p->ack_hi[i]);
@@ -43,28 +61,32 @@ void srvrun_feed_acks(
   srvrun_rec_on_acks(c, ctx->now_ms);
   srvrun_feed_ecn(c, largest_before, ctx->now_ms);
   /* RFC 9002 A.7: lost packets are removed before OnPacketsAcked */
-  srvrun_loss_pass(cfg, c, ctx->now_ms, largest_before);
+  srvrun_loss_pass(cfg, c, SRVLOOP_ACK_SLOT, ctx->now_ms, largest_before);
   srvrun_ackstep_grow(c, ctx->now_ms);
 }
 
-/* RFC 9002 A.10 + OnPacketsLost: the loss pass after an ACK step or a loss
- * timer expiry (largest_before = the largest acknowledged before the step,
- * or the current one when no ACK arrived). */
+/* RFC 9002 A.10 + OnPacketsLost for the packets of path slot: the pass after an
+ * ACK step or a loss timer expiry (largest_before = the largest acknowledged
+ * before the step, or the current one when no ACK arrived). */
 void srvrun_loss_pass(
-    const srvrun_cfg* cfg, srvrun_conn* c, u64 now_ms, u64 largest_before) {
+    const srvrun_cfg* cfg,
+    srvrun_conn*      c,
+    int               slot,
+    u64               now_ms,
+    u64               largest_before) {
   srvrun_loss_span span = SRVRUN_LOSS_SPAN0;
-  usz              lost = srvrun_reap_losses_all(cfg, c, now_ms, &span);
-  srvrun_pmtu_feed_losses(c, span.big);
-  srvrun_rec_detect(c, now_ms);
+  usz              lost = srvrun_reap_losses_all(cfg, c, slot, now_ms, &span);
+  srvrun_pmtu_feed_losses(c, slot, span.big);
+  srvrun_rec_detect(c, slot, now_ms);
   /* RFC 9002 7.3.1/7.3.2: cwnd shrinks once per recovery period, gated on
    * the lost packet's SEND time -- passing now here instead re-shrank the
    * window on every loss of a packet sent before the current period began,
    * pinning cwnd at CC_MIN_WINDOW under sustained light loss. */
-  if (!srvrun_loss_counts(c, lost, &span)) {
+  if (!srvrun_loss_counts(&c->pth[slot], lost, &span)) {
     return;
   }
-  cc_on_loss(&c->cc, span.newest_ms, now_ms);
-  srvrun_persistent_check(c, &span, largest_before);
+  cc_on_loss(&c->pth[slot].cc, span.newest_ms, now_ms);
+  srvrun_persistent_check(c, slot, &span, largest_before);
 }
 
 /* Send c's pending DATAGRAM (if any) using a scratch wired_obuf on the stack,

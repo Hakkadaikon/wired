@@ -44,7 +44,7 @@ void srvrun_grant_streams(
   /* RFC 9000 4.6: the frame is fire-and-forget -- arm the bounded
    * re-announce (see srvrun_conn.grant_retry_ms's doc). */
   c->grant_retries  = 2;
-  c->grant_retry_ms = ctx->now_ms + srvrun_pto_deadline_ms(c, 0);
+  c->grant_retry_ms = ctx->now_ms + srvrun_pto_deadline_ms(c, c->l.txp, 0);
 }
 
 /* Re-announce the bidi limit in force at each armed deadline until the
@@ -63,7 +63,7 @@ void srvrun_grant_retry_slot(const srvrun_step_ctx* ctx, int slot) {
     return;
   }
   c->grant_retries--;
-  c->grant_retry_ms = ctx->now_ms + srvrun_pto_deadline_ms(c, 0);
+  c->grant_retry_ms = ctx->now_ms + srvrun_pto_deadline_ms(c, c->l.txp, 0);
   srvrun_send_max_streams(ctx->cfg, c, 0, c->stream_limit_advertised);
 }
 

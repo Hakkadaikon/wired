@@ -658,7 +658,7 @@ static void test_srvrun_wt_deferred_resets_fill_send_slots(void) {
   }
   for (usz i = 0; i < 4 * SRVRUN_WT_SEND_SLOTS && id < 0; i++) {
     sr_prio_pump();
-    c->next_send_ms = 0;
+    c->pth[0].next_send_ms = 0;
     srvrun_drain_wt_stream_reset(&g_wtf_cfg, c);
     id = wired_server_wt_open_uni_stream(&c->wt, p);
   }
@@ -877,12 +877,13 @@ static void test_srvrun_ack_walk_reaches_live_sessions(void) {
   srvrun_ack_range_wt(c, 6, 7); /* covers the requeued one only */
   CHECK(rq->requeue_n == 0 && wired_sendsess_inflight(fl) == 1);
   CHECK(wired_sendsess_sent(fl, &sl, 9, 100));
-  c->largest_acked = 9;
+  c->pth[0].largest_acked = 9;
   bytes_memset(&span, 0, sizeof span);
   srvrun_ack_range_wt(c, 9, 9);
   CHECK(wired_sendsess_inflight(fl) == 1); /* pn 5 is still out */
-  c->largest_acked = 5 + 3; /* RFC 9002 6.1.1: pn 5 is past the threshold */
-  CHECK(srvrun_reap_losses_wt(&cfg, c, 200, &span) == 1);
+  c->pth[0].largest_acked =
+      5 + 3; /* RFC 9002 6.1.1: pn 5 is past the threshold */
+  CHECK(srvrun_reap_losses_wt(&cfg, c, 0, 200, &span) == 1);
   CHECK(wired_sendsess_inflight(fl) == 0);
 }
 
@@ -1001,7 +1002,7 @@ static void test_srvrun_resp_idle_tracks_claims(void) {
   c->prio_order[0] = 0;
   srvrun_acct_resync(c); /* and the freed response is no longer counted */
   CHECK(c->acct_consumed == srvrun_conn_consumed_bytes(c));
-  CHECK(c->acct_inflight == srvrun_inflight_bytes_all(c));
+  CHECK(c->pth[0].acct_inflight == srvrun_inflight_bytes_all(c));
 }
 
 /* wtx.rst_none is set by a retry walk that finds no kept packet and
@@ -1116,7 +1117,7 @@ static void test_srvrun_connect_reset_final_size_is_sent_bytes(void) {
   c0             = c->acct_consumed;
   c->conn_credit = c0; /* no room for another chunk */
   CHECK(srvrun_send_wt_capsule(c, 0, wired_span_of(cap, sizeof cap), 0) == 1);
-  c->next_send_ms = 0;
+  c->pth[0].next_send_ms = 0;
   sr_prio_pump();
   CHECK(srvrun_wtsend_final_size(c, 4) == 100);
   srvrun_reset_connect_stream_code(&g_wtf_cfg, c, 0, 7);
@@ -1194,7 +1195,7 @@ static void wtf_turns(srvrun_conn* c, int n, int got[3]) {
     got[i] = 0;
   }
   for (int t = 0; t < n; t++) {
-    c->cc.cwnd = SR_WIN(1);
+    c->pth[0].cc.cwnd = SR_WIN(1);
     sr_prio_pump();
     for (usz i = 0; i < 3; i++) {
       got[i] += (int)sr_inflight(c, i);

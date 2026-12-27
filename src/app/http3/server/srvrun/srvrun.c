@@ -30,8 +30,8 @@ int srvrun_conn_is_raw(const srvrun_conn* c) {
  * falls back to SRVRUN_CHUNK rather than underflowing pmtu_mps's
  * unsigned subtraction. */
 usz srvrun_mps(const srvrun_conn* c) {
-  return c->pmtu.validated ? pmtu_mps(&c->pmtu) - SRVRUN_STREAM_HDR_MAX
-                           : SRVRUN_CHUNK;
+  const pmtu* p = &c->pth[c->l.txp].pmtu;
+  return p->validated ? pmtu_mps(p) - SRVRUN_STREAM_HDR_MAX : SRVRUN_CHUNK;
 }
 
 /* The largest 1-RTT packet a slice can make: a full chunk, its STREAM

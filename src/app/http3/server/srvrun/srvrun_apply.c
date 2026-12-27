@@ -26,16 +26,17 @@ static int srvrun_path_in_use(
 
 static void srvrun_path_valid(
     const srvrun_cfg* cfg, srvrun_conn* c, const pathsel_key* k) {
+  pathsel* p = &c->pth[c->l.txp].path;
   if (!srvrun_path_in_use(cfg, c, k)) {
     return;
   }
 
   srvrun_path_cc_restart(cfg, c, k);
-  c->path.last_valid = *k;
+  p->last_valid = *k;
   if (!srvrun_path_is_gated_target(c, k)) {
     return;
   }
-  c->path.gated = 0;
+  p->gated = 0;
   srvrun_path_move(cfg, c, k);
 }
 
@@ -48,7 +49,7 @@ void srvrun_apply_path_response(const srvrun_cfg* cfg, srvrun_conn* c) {
     return;
   }
   c->l.path_response_seen_flag = 0;
-  if (!pathsel_match(&c->path, c->l.path_response_data, &k)) {
+  if (!pathsel_match(&c->pth[c->l.txp].path, c->l.path_response_data, &k)) {
     return;
   }
   srvrun_path_valid(cfg, c, &k);
@@ -60,10 +61,11 @@ void srvrun_apply_path_response(const srvrun_cfg* cfg, srvrun_conn* c) {
  * now validated and so expanded to full size, before its MTU is trusted. */
 static void srvrun_path_revalidate(
     const srvrun_cfg* cfg, srvrun_conn* c, const pathsel_key* k) {
-  if (!c->path.matched_small || !srvrun_path_is_valid(c, k)) {
+  pathsel* p = &c->pth[c->l.txp].path;
+  if (!p->matched_small || !srvrun_path_is_valid(c, k)) {
     return;
   }
-  srvrun_path_arm(cfg, c, pathsel_claim(&c->path, k, k), c->l.now_ms);
+  srvrun_path_arm(cfg, c, pathsel_claim(p, k, k), c->l.now_ms);
 }
 
 /* A failure of k moves the send path back: k is the gated target or the
@@ -82,12 +84,13 @@ static int srvrun_path_strands(
  * path just lost its slot. */
 static void srvrun_path_failed(
     const srvrun_cfg* cfg, srvrun_conn* c, const pathsel_key* k) {
-  int target = srvrun_path_is_gated_target(c, k);
+  pathsel* p      = &c->pth[c->l.txp].path;
+  int      target = srvrun_path_is_gated_target(c, k);
   if (target) {
-    c->path.gated = 0;
+    p->gated = 0;
   }
   if (srvrun_path_strands(cfg, c, k, target)) {
-    srvrun_path_move(cfg, c, &c->path.last_valid);
+    srvrun_path_move(cfg, c, &p->last_valid);
   }
 }
 
@@ -99,7 +102,7 @@ static u64 srvrun_path_pto_ms(const srvrun_conn* c) {
   rtt_init(&r);
   init = (pto_rtt){r.smoothed_rtt, r.rttvar};
   return u64_max(
-      srvrun_pto_deadline_ms(c, 0),
+      srvrun_pto_deadline_ms(c, c->l.txp, 0),
       pto_duration(init, srvrun_peer_max_ack_delay_us(c), 0) / 1000);
 }
 
@@ -110,7 +113,8 @@ static u64 srvrun_path_abandon_ms(const srvrun_conn* c) {
 
 void srvrun_path_expire(const srvrun_cfg* cfg, srvrun_conn* c, u64 now) {
   pathsel_key k;
-  while (pathsel_expire(&c->path, now, srvrun_path_abandon_ms(c), &k)) {
+  while (pathsel_expire(
+      &c->pth[c->l.txp].path, now, srvrun_path_abandon_ms(c), &k)) {
     srvrun_path_failed(cfg, c, &k);
   }
 }
@@ -119,7 +123,8 @@ void srvrun_path_expire(const srvrun_cfg* cfg, srvrun_conn* c, u64 now) {
  * abandon timer) after it went out, doubling per try (RFC 9002 6.2.1), in
  * the same slot with fresh data; the previous data still matches. */
 void srvrun_path_resend(const srvrun_cfg* cfg, srvrun_conn* c, u64 now) {
-  pathsel_slot* s = pathsel_resend_due(&c->path, now, srvrun_path_pto_ms(c));
+  pathsel_slot* s =
+      pathsel_resend_due(&c->pth[c->l.txp].path, now, srvrun_path_pto_ms(c));
   if (!s) {
     return;
   }

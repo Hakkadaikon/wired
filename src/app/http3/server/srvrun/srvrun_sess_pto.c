@@ -34,6 +34,12 @@ static void srvrun_send_pass(const srvrun_step_ctx* ctx, int slot) {
   srvrun_pump_datagram(ctx, c);
 }
 
+/* What the send slot's congestion controller derives from the clock. */
+static void srvrun_cc_tick(srvrun_conn* c, u64 now_ms) {
+  int slot = c->l.txp;
+  cc_bbr_tick(&c->pth[slot].cc, srvrun_bytes_in_flight(c, slot), now_ms);
+}
+
 void srvrun_sess_on_step(const srvrun_step_ctx* ctx, int slot) {
   srvrun_conn* c = &ctx->st->conns[slot];
   if (c->closing) {
@@ -42,7 +48,7 @@ void srvrun_sess_on_step(const srvrun_step_ctx* ctx, int slot) {
   srvrun_feed_acks(ctx, ctx->cfg, c);
   srvrun_ku_space(c, ctx->now_ms); /* before this step's sends */
   srvrun_acct_resync(c);
-  cc_bbr_tick(&c->cc, srvrun_bytes_in_flight(c), ctx->now_ms);
+  srvrun_cc_tick(c, ctx->now_ms);
   srvrun_apply_conn_credit_update(c);
   srvrun_apply_stream_credit_update(c);
   srvrun_apply_uni_limit_update(c);
@@ -112,15 +118,27 @@ int srvrun_has_boot_outbound(const srvrun_conn* c) {
   return srvrun_boot_probe_armed(c) && c->boot_ini_len != 0;
 }
 
-/* RFC 9002 6.2: this connection's current PTO duration in ms, scaled by
+/* RFC 9002 6.2: the current PTO duration of path slot in ms, scaled by
  * 2^pto_count backoff. Before any RTT sample exists, fall back to the RFC
  * 9002 6.2.2 kInitialRtt-based default (rtt_init seeds exactly that),
  * so an idle-but-just-opened connection still gets a sane (not zero)
  * deadline. */
-u64 srvrun_pto_deadline_ms(const srvrun_conn* c, int pto_count) {
-  pto_rtt rtt = {c->rtt.smoothed_rtt, c->rtt.rttvar};
+u64 srvrun_pto_deadline_ms(const srvrun_conn* c, int slot, int pto_count) {
+  const rtt* r   = &c->pth[slot].rtt;
+  pto_rtt    rtt = {r->smoothed_rtt, r->rttvar};
   u64 us = pto_duration(rtt, srvrun_peer_max_ack_delay_us(c), (u32)pto_count);
   return us / 1000;
+}
+
+/* RFC 10069 2.5: what concerns the connection as a whole (key updates, the
+ * closing and idle times) waits for its slowest path. */
+u64 srvrun_mp_max_pto_ms(const srvrun_conn* c) {
+  u64 m = 0;
+  for (int i = srvrun_pth_next(c, 0); i < c->mp.n;
+       i     = srvrun_pth_next(c, i + 1)) {
+    m = u64_max(m, srvrun_pto_deadline_ms(c, i, 0));
+  }
+  return m ? m : srvrun_pto_deadline_ms(c, 0, 0);
 }
 
 /* RFC 9001 6.5: "SHOULD retain old read keys for no more than three times
@@ -133,7 +151,7 @@ void srvrun_ku_discard_stale(srvrun_conn* c, u64 now_ms) {
   if (!c->s.ku.have_old) {
     return;
   }
-  floor_ms = 3u * srvrun_pto_deadline_ms(c, 0);
+  floor_ms = 3u * srvrun_mp_max_pto_ms(c);
   if (now_ms >= c->ku_rotated_at_ms + floor_ms) {
     srvloop_ku_discard_old(&c->s);
   }
@@ -145,13 +163,13 @@ void srvrun_ku_discard_stale(srvrun_conn* c, u64 now_ms) {
  * generation (ku_send_lo_pn stays all ones until a packet of it is sent). */
 static int srvrun_ku_first_ack(const srvrun_conn* c) {
   return c->s.ku_acked_gen != c->s.ku_send.generation &&
-         c->largest_acked >= c->s.ku_send_lo_pn;
+         c->pth[SRVLOOP_ACK_SLOT].largest_acked >= c->s.ku_send_lo_pn;
 }
 
 /* RFC 9001 6.5: three PTOs have passed since that ACK. */
 static int srvrun_ku_waited(const srvrun_conn* c, u64 now_ms) {
   return c->s.ku_acked_gen == c->s.ku_send.generation &&
-         now_ms >= c->s.ku_acked_at_ms + 3u * srvrun_pto_deadline_ms(c, 0);
+         now_ms >= c->s.ku_acked_at_ms + 3u * srvrun_mp_max_pto_ms(c);
 }
 
 /* RFC 9001 6.5: "SHOULD wait three times the PTO before initiating a key

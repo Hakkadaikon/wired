@@ -120,13 +120,14 @@ void srvrun_qlog_lost(
  * max_ack_delay (5.3) -- srtt_ms above stays the simpler ms-only EWMA
  * pacing already relies on, unchanged. */
 void srvrun_rtt_update(srvrun_conn* c, u64 sample_ms, u64 ack_delay_us) {
-  if (!c->rtt.have_sample) {
-    c->rtt_from_pn = srvloop_next_key(&c->l, SRVLOOP_ACK_SLOT);
+  srvrun_pth* p = &c->pth[SRVLOOP_ACK_SLOT];
+  if (!p->rtt.have_sample) {
+    p->rtt_from_pn = srvloop_next_key(&c->l, SRVLOOP_ACK_SLOT);
   }
-  c->latest_rtt_ms = sample_ms;
-  c->srtt_ms       = c->srtt_ms ? (7 * c->srtt_ms + sample_ms) / 8 : sample_ms;
+  p->latest_rtt_ms = sample_ms;
+  p->srtt_ms       = p->srtt_ms ? (7 * p->srtt_ms + sample_ms) / 8 : sample_ms;
   rtt_sample(
-      &c->rtt, sample_ms * 1000, ack_delay_us, srvrun_peer_max_ack_delay_us(c),
+      &p->rtt, sample_ms * 1000, ack_delay_us, srvrun_peer_max_ack_delay_us(c),
       wired_server_is_confirmed(&c->s));
 }
 
@@ -151,7 +152,7 @@ static int srvrun_confirm_edge(const srvrun_conn* c, int was_booting) {
 /* 1 while no RTT sample exists yet and a boot send timestamp is there to
  * measure against. */
 static int srvrun_boot_rtt_unseeded(const srvrun_conn* c) {
-  return !c->srtt_ms && srvrun_boot_last_sent_ms(c) != 0;
+  return !c->pth[0].srtt_ms && srvrun_boot_last_sent_ms(c) != 0;
 }
 
 /* RFC 9002 6.2.2: before the first 1-RTT ACK the PTO deadline falls back to

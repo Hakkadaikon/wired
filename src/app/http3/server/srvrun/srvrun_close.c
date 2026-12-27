@@ -149,7 +149,7 @@ int srvrun_close_send(const srvrun_cfg* cfg, srvrun_conn* c, wired_span pl) {
   c->close_pln = pl.n;
   srvrun_close_resend(cfg, c);
   c->closing          = 1;
-  c->closing_until_ms = c->l.now_ms + 3 * srvrun_pto_deadline_ms(c, 0);
+  c->closing_until_ms = c->l.now_ms + 3 * srvrun_mp_max_pto_ms(c);
   srvrun_close_all_wt(cfg, c);
   return 1;
 }
