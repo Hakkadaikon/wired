@@ -542,6 +542,7 @@ static void test_srvrun_rfc9114_quicgo_stop_sending_frees_slot(void) {
   srvrun_conn*       c = rqs_fixture(&n, &w);
   rfcpin_stream*     s;
   rqs_stop_calls   = 0;
+  c->conn_credit   = 1u << 30; /* any WIRED_SENDSESS_LOG fits 48 windows */
   g_sl_cfg.handler = rqs_stop_handler;
   rqs_replay(&rqs_stop, c, &n, &w, 0, rqs_stop.pkts);
   CHECK(!c->closing && rqs_stop_calls == 49);
@@ -554,7 +555,7 @@ static void test_srvrun_rfc9114_quicgo_stop_sending_frees_slot(void) {
   }
   s = rfcpin_wire_stream(&w, 4 * 48);
   CHECK(s && s->fin == 1 && rfcpin_wire_reset_code(&w, 4 * 48) == ~0ULL);
-  CHECK(s->end >= 5 && s->b[s->end - 1] == 's');
+  CHECK(s && s->end >= 5 && s->b[s->end - 1] == 's');
   sr_net_close(&n);
 }
 

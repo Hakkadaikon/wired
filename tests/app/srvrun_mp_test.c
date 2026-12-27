@@ -1062,6 +1062,8 @@ static void test_srvrun_mp_pn_limit(void) {
  * against the pieces handed out. */
 #define SRVMP_FULL (WIRED_SENDSESS_LOG + SENDSESS_REQUEUE_CAP)
 #define SRVMP_LEN (SRVMP_FULL * 20)
+/* Slices that can exist with a full log (SENDSESS_REQUEUE_CAP). */
+#define SRVMP_SLICES (WIRED_SENDSESS_LOG + 2)
 typedef struct {
   srvrun_conn       c;
   wired_sendsess    s;
@@ -1145,8 +1147,8 @@ static int srvmp_full_step(srvmp_full* t) {
 static void srvmp_full_drain(srvmp_full* t, usz pieces) {
   int once = 1;
   CHECK(wired_sendsess_forget(&t->s, 1) == pieces);
-  wired_sendsess_ack_requeued(&t->s, pnkey_of(1, 0), pnkey_of(1, 300));
-  wired_sendsess_ack(&t->s, pnkey_of(1, 0), pnkey_of(1, 300));
+  wired_sendsess_ack_requeued(&t->s, pnkey_of(1, 0), pnkey_of(1, SRVMP_FULL));
+  wired_sendsess_ack(&t->s, pnkey_of(1, 0), pnkey_of(1, SRVMP_FULL));
   CHECK(wired_sendsess_inflight(&t->s) == pieces - SENDSESS_REQUEUE_CAP);
   CHECK(wired_sendsess_done(&t->s) == 0);
   srvmp_full_check(t);
@@ -1194,18 +1196,19 @@ static void test_srvrun_mp_lost_is_work(void) {
   CHECK(srvrun_wtsend_has_work(&w) == 1);
 }
 
-/* The most pieces a session can hold while one still has to be split: 130
- * slices, all but the first split in two for a smaller packet size. */
+/* The most pieces a session can hold while one still has to be split:
+ * SRVMP_SLICES slices, all but the first split in two for a smaller packet
+ * size. */
 static void test_sendsess_mp_forget_split(void) {
-  srvmp_full* t  = srvmp_full_new(130 * 20, 12);
+  srvmp_full* t  = srvmp_full_new(SRVMP_SLICES * 20, 12);
   u64         pn = 0;
   srvmp_full_put(t, 0, 20, pn++);
-  for (usz i = 1; i < 130; i++) {
+  for (usz i = 1; i < SRVMP_SLICES; i++) {
     srvmp_full_put(t, i * 20, 12, pn++);
     srvmp_full_put(t, i * 20 + 12, 8, pn++);
   }
   CHECK(t->s.requeue_n == SENDSESS_REQUEUE_CAP - 1);
-  srvmp_full_drain(t, 259);
+  srvmp_full_drain(t, 2 * SRVMP_SLICES - 1);
 }
 
 /* c's slot 1 as a second open path (srvmp_two_paths), RTT not measured. */

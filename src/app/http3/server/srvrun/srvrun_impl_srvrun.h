@@ -152,7 +152,7 @@ typedef struct {
  * It is also the send window of one stream: nothing past it leaves before
  * an ACK, so a stream carries at most this per RTT (10.5 Mbit/s at 100 ms).
  * -DSRVRUN_WTSEND_BUF=262144 -DWIRED_SENDSESS_LOG=256 doubles that for
- * +6.2 MB per connection. */
+ * +6.2 MB per connection; the unit tests pass with that pair too. */
 #ifndef SRVRUN_WTSEND_BUF
 #define SRVRUN_WTSEND_BUF 131072
 #endif

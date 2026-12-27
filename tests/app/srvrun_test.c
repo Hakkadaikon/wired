@@ -21210,10 +21210,6 @@ static void test_srvrun_wt_stopped_stream_sends_nothing(void) {
   sr_reset_global_table();
 }
 
-/* SOL_SOCKET / SO_RCVBUF (Linux socket(7)). */
-#define SR_SOL_SOCKET 1
-#define SR_SO_RCVBUF 8
-
 /* Staging is BOUNDED: rounds queue while unacknowledged until the slot's
  * epoch buffer is exhausted; the round that no longer fits is refused and
  * counted as a busy drop, and room returns once the backlog ACKs. */
@@ -21225,16 +21221,9 @@ static void test_srvrun_wt_stream_send_queue_bound(void) {
   i64           sfd, cfd;
   srvrun_conn*  c;
   static u8     big[SRVRUN_WTSEND_BUF];
-  int           rcvbuf = 1 << 20;
   if (!sr_open_sockets(&sfd, &cfd, &srv)) {
     return; /* sandbox: skip */
   }
-  /* One pump sends many slices but the drain below reads one at a time, so
-   * a whole SRVRUN_WTSEND_BUF of datagrams waits in sfd at once; the default
-   * receive buffer (~200 KB including per-datagram overhead) drops the tail
-   * and the blocking recv then waits forever. */
-  wired_arch_setsockopt(
-      sfd, SR_SOL_SOCKET, SR_SO_RCVBUF, &rcvbuf, sizeof rcvbuf);
   ob             = (wired_obuf){obuf, sizeof obuf, 0};
   c              = sr_wtsend_fixture(&f, &ob);
   c->pth[0].peer = srv;
@@ -21255,15 +21244,18 @@ static void test_srvrun_wt_stream_send_queue_bound(void) {
   /* drain + ack the backlog: the buffer recycles and accepts again. The
    * staged total is exactly SRVRUN_WTSEND_BUF bytes = a KNOWN slice count;
    * the test sockets are BLOCKING, so recv only ever follows a guaranteed
-   * send -- never "loop until empty", whose last recv would hang forever. */
+   * send -- never "loop until empty", whose last recv would hang forever. A
+   * window of one packet: a whole backlog waiting in sfd at once would
+   * overflow its receive buffer, and the lost tail would hang recv too. */
   {
     stream_frame sf;
     usz          slices = (SRVRUN_WTSEND_BUF + SRVRUN_CHUNK - 1) / SRVRUN_CHUNK;
     for (usz i = 0; i < slices; i++) {
+      c->pth[0].cc.cwnd = SR_WIN(1);
       CHECK(sr_wtsend_pump_recv_stream(&f, cfd, sfd, &srv, &sf));
+      sr_wtsend_ack_all_inflight(c, &c->wtsend[0].sess, 0);
     }
   }
-  sr_wtsend_ack_all_inflight(c, &c->wtsend[0].sess, 0);
   CHECK(wired_server_wt_stream_send(&c->wt, 15, wired_span_of(big, 1), 0) == 1);
   wired_udp_close(cfd);
   wired_udp_close(sfd);
@@ -22154,11 +22146,12 @@ static int sr_fin_ends_at(const srvrun_wtsend* w, usz end) {
  * carries it, not the one cut short at the wrap. */
 static void test_srvrun_wt_stream_fin_over_ring_wrap(void) {
   static sr_finfix x;
-  static u8        big[100000];
+  static u8        big[SRVRUN_WTSEND_BUF];
+  const usz        first = SRVRUN_WTSEND_BUF - 31072, end = first + 60004;
   sr_fin_open(&x);
   CHECK(
-      wired_server_wt_stream_send(
-          &x.c->wt, 15, wired_span_of(big, sizeof big), 0) == 1);
+      wired_server_wt_stream_send(&x.c->wt, 15, wired_span_of(big, first), 0) ==
+      1);
   sr_fin_pump(&x);
   CHECK(wired_sendq_all_sent(&x.w->sess.q));
   /* the last slice stays in flight, or the ring would restart at 0 */
@@ -22169,7 +22162,7 @@ static void test_srvrun_wt_stream_fin_over_ring_wrap(void) {
   CHECK(wired_server_wt_stream_fin(&x.c->wt, 15) == 1);
   sr_fin_pump(&x);
   CHECK(sr_fin_ends_at(x.w, SRVRUN_WTSEND_BUF) == 1);
-  CHECK(sr_fin_ends_at(x.w, 160004) == 1 && x.w->stream_off == 160004);
+  CHECK(sr_fin_ends_at(x.w, end) == 1 && x.w->stream_off == end);
   CHECK(wired_sendsess_inflight(&x.w->sess) > 50);
   CHECK(sr_qlog_count("\"fin\":1,") == 1);
   sr_fin_ack_resent(&x);
@@ -22180,6 +22173,12 @@ static void test_srvrun_wt_stream_fin_over_ring_wrap(void) {
 static void test_srvrun_wt_stream_fin_view_stays_pinned(void) {
   static sr_finfix x;
   static u8        big[SRVRUN_WTSEND_BUF + 1];
+  char             fin_rec[96];
+  wired_snprintf(
+      fin_rec, sizeof fin_rec,
+      "\"name\":\"stream_frame_sent\",\"stream_id\":19,\"offset\":%d,"
+      "\"length\":0,\"fin\":1,",
+      (int)sizeof big);
   for (int fin_first = 0; fin_first < 2; fin_first++) {
     u64 pn, fin_pn;
     sr_fin_open(&x);
@@ -22193,7 +22192,7 @@ static void test_srvrun_wt_stream_fin_view_stays_pinned(void) {
     fin_pn = x.c->l.path[0].tx_pn;
     CHECK(wired_server_wt_stream_fin(&x.c->wt, 19) == 1);
     sr_fin_pump(&x);
-    CHECK(SR_STREAM_SENT("19", "131073", "0", "1") == 1);
+    CHECK(sr_qlog_count(fin_rec) == 1);
     CHECK(x.c->l.path[0].tx_pn == fin_pn + 1);
     srvrun_feed_ack_range(
         x.c, fin_first ? fin_pn : pn, fin_first ? fin_pn : fin_pn - 1);
