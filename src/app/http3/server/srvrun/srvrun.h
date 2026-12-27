@@ -836,8 +836,9 @@ int wired_server_wt_stream_reply_open(
  * accepted round is COPIED into the slot's own staging (the caller's
  * storage is free the moment the call returns) and pipelines onto the wire
  * behind any earlier rounds still awaiting their ACKs -- rounds queue up to
- * the slot's staging capacity (SRVRUN_WTSEND_BUF, 131072 bytes of not-yet-
- * ACKed rounds), and only a round that no longer fits is refused. A stream
+ * the slot's staging capacity (SRVRUN_WTSEND_BUF bytes of not-yet-ACKed
+ * rounds, 131072 unless the build raises it; 131072 on a QMux session), and
+ * only a round that no longer fits is refused. A stream
  * whose OPENING payload was oversized (held as a view) refuses appends until
  * that view fully ACKs.
  * @param s the session whose connection carries the stream
@@ -889,9 +890,12 @@ typedef struct {
  * first; inside a nonzero flow only the streams with the lowest (order,
  * tie) among that flow's ready streams of the class take part. A stream
  * that cannot send never holds back another. While better streams never
- * stop, one slice in 16 goes to the ready stream of any class that waited
- * longest (RFC 9218 10.1), as long as the connection's credit has room for
- * 16. The setting lasts until the send slot is released.
+ * stop, one slice in 16 (of any size) goes to the ready stream of any class
+ * that waited longest (RFC 9218 10.1), but only while the connection's
+ * credit has room for 16: with a peer that keeps it below that, the worse
+ * classes can still wait for ever. Long-lived streams do not go before
+ * one-shot ones of their class, so give voice a better class than bulk. The
+ * setting lasts until the send slot is released.
  * @param s the session whose connection carries the stream
  * @param stream_id a stream holding an open send slot
  * @param k the class; k->urgency must be 0..7

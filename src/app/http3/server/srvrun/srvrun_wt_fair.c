@@ -19,7 +19,8 @@ _Static_assert(SRVRUN_WT_SEND_SLOTS <= 64, "send slots fit the pass mask");
  * has ready streams sends the same number of slices -- the smallest ready
  * count among them -- so a session cannot buy a bigger share of the link
  * by opening more streams. Each session's cursor rotates which of its
- * streams take the pass, keeping them round-robin among themselves.
+ * streams take the pass, keeping them round-robin among themselves -- but
+ * not in even turns: the cursor also moves on a pass that sends nothing.
  * Connection plumbing (wt_session_slot < 0) is never capped. */
 
 /* One session's keep scan over the pass mask. */

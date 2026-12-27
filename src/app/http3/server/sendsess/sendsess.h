@@ -30,10 +30,10 @@
 
 /** Slices the requeue holds. With several paths, wired_sendsess_forget can
  * leave lost slices in the log beside a full requeue. New data stops at a
- * full log, so at most 130 slices exist, and each splits at most once
- * (srvrun_impl_srvrun.h asserts it): while one is still whole there are at
- * most 259 pieces, one less than log and requeue hold together, so a slice
- * can always be split. */
+ * full log, so at most WIRED_SENDSESS_LOG + 2 slices exist, and each splits
+ * at most once (srvrun_impl_srvrun.h asserts it): while one is still whole
+ * there are at most 2 * WIRED_SENDSESS_LOG + 3 pieces, one less than log and
+ * requeue hold together, so a slice can always be split. */
 #define SENDSESS_REQUEUE_CAP \
   (WIRED_PATH_SLOTS > 1 ? WIRED_SENDSESS_LOG + 4 : WIRED_SENDSESS_LOG)
 

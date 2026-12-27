@@ -107,8 +107,10 @@ typedef struct {
 /* RFC 9218 10.1: "allocate small amounts of bandwidth for all", so that a
  * waiting stream of a worse class still makes progress. One WT send slice in
  * this many goes to the stream that waited longest, whatever its class
- * (srvrun_pump_wt_share): 1/16 of 400 kbit/s carries 1 MB in 5 min 20 s and
- * costs the better classes 6 %. */
+ * (srvrun_pump_wt_share). The unit is slices, not bytes: it costs the better
+ * classes 6 % when their slices are full, but near 30 % when they send
+ * slices of about 200 bytes. While DATAGRAMs hold the streams to a slice per
+ * SRVRUN_STREAM_WAIT_MS, it comes once in about 13 s. */
 #define SRVRUN_WT_SHARE 16
 
 typedef struct {

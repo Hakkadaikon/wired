@@ -144,8 +144,9 @@ typedef struct {
  * 49152 -- one delivery can fill the whole window) plus the held relay
  * fragment (under WIRED_MOQTRUN_RELAY_FRAG_MAX, 16384), so a full-window
  * relayed payload (e.g. a screen-share frame) still copies instead of
- * falling back to a view_round (checked in tests/app/srvrun_wtflow_test.c,
- * where both terms are in scope). An app's open path adds its own overhead
+ * falling back to a view_round. No SDK source sees both terms, so only the
+ * test build checks this (tests/app/srvrun_wtflow_test.c): run it after
+ * lowering the value. An app's open path adds its own overhead
  * (moqt_chat: signal prefix 9 + SUBGROUP_HEADER 40), so such an app refuses a
  * payload past this size rather than handing it over as a view
  * (examples/moqt_chat MOQT_OPEN_BUF).

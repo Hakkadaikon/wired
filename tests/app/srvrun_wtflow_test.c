@@ -1168,7 +1168,9 @@ static void test_srvrun_conn_credit_keeps_reset_resp(void) {
  *   stream too
  * - no turn is spent on a waiting stream that cannot send
  * - the share follows the flow order: a flow's later group still waits
- * - with little connection credit left the better class gets all of it */
+ * - with little connection credit left the better class gets all of it
+ * - a new stream in a used slot does not inherit the old stream's wait
+ * - turns and share stay even while the u32 slice counter wraps */
 
 static u8 wtf_long[600 * SRVRUN_CHUNK];
 
@@ -1271,7 +1273,42 @@ static void test_srvrun_wt_no_share_of_scarce_credit(void) {
   CHECK(got[2] == SRVRUN_WT_SHARE - 1);
 }
 
+static void test_srvrun_wt_reused_slot_waits_its_turn(void) {
+  struct lp_fix f;
+  u8            obuf[1024];
+  wired_obuf    ob = obuf_of(obuf, sizeof obuf);
+  srvrun_conn*  c  = wtf_turn_fixture(&f, &ob);
+  int           got[3];
+  wtf_turns(c, 30, got);
+  c->wtsend[0].in_use = 0;
+  CHECK(
+      wired_server_wt_open_uni(
+          &c->wt, wired_span_of(wtf_long, sizeof wtf_long)) == 27);
+  CHECK(c->wtsend[0].in_use && c->wtsend[0].stream_id == 27);
+  wtf_turns(c, 1, got);
+  CHECK(got[1] == 1);
+}
+
+static void test_srvrun_wt_turns_survive_counter_wrap(void) {
+  struct lp_fix f;
+  u8            obuf[1024];
+  wired_obuf    ob = obuf_of(obuf, sizeof obuf);
+  srvrun_conn*  c  = wtf_turn_fixture(&f, &ob);
+  int           got[3];
+  c->wtx.slices = c->wtx.shared = 0u - 5 * SRVRUN_WT_SHARE;
+  for (int i = 0; i < 3; i++) {
+    c->wtsend[i].served = c->wtx.slices;
+  }
+  sr_sched(c, 15, 5, 0, 0, 0, 0);
+  wtf_turns(c, 10 * SRVRUN_WT_SHARE, got);
+  CHECK(c->wtx.slices == 5 * SRVRUN_WT_SHARE);
+  CHECK(got[0] >= 9 && got[0] <= 10);
+  CHECK(got[1] - got[2] <= 1 && got[2] - got[1] <= 1);
+}
+
 void test_srvrun_wtflow(void) {
+  test_srvrun_wt_reused_slot_waits_its_turn();
+  test_srvrun_wt_turns_survive_counter_wrap();
   test_srvrun_wt_waiting_class_gets_share();
   test_srvrun_wt_waiting_classes_split_share();
   test_srvrun_wt_equal_class_takes_turns();

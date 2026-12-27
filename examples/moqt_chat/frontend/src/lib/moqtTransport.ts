@@ -41,8 +41,8 @@ export interface MoqtTransport
  * SUBGROUP_HEADER we write (draft-ietf-moq-transport-23 11.3.1), lower first
  * (5.1.2). Our SUBSCRIBEs name no Subscriber Priority, so this number alone
  * orders what the hub sends. Equal numbers share the link; a kind that fills
- * the link leaves the ones after it 1/16 of it (SRVRUN_WT_SHARE). The rows
- * are in the order of the way up (sendOrderOf). */
+ * the link leaves the ones after it one slice in 16 (SRVRUN_WT_SHARE). The
+ * rows are in the order of the way up (sendOrderOf). */
 export const TRACK_PRIORITY = {
 	chat: 16,
 	voice: 32,
