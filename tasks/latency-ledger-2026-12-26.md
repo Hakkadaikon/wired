@@ -303,8 +303,8 @@ earlier run lost 0.2 to 0.8 points more voice.
 
 Written, tested and measured: voice that waited over 160 ms in the server is
 dropped when newer voice waits behind it. In calls of 60 s the limit never
-acted, in 13 runs at 400 and 600 kbps downlink and at RTT 150 ms with 5 %
-loss, and in 8 more with a link queue of only 50 ms (runs 52134054990 and
+acted, in 12 runs at 400 and 600 kbps downlink and at RTT 150 ms with 5 %
+loss, one on a clean link, and 8 more with a link queue of only 50 ms (runs 52134054990 and
 52136178650). Voice goes first already (see "Send times").
 
 It does act in the lab, with three people talking without a pause at
