@@ -93,17 +93,26 @@ u32 srvrun_max_paths(const wired_srvboot_id* id) {
   return id->max_paths > 1 ? id->max_paths : 0;
 }
 
-/* max_paths fits a connection's path table. An AF_XDP socket has one path
- * only. */
-int srvrun_paths_ok(u32 max_paths, int xdp) {
-  return max_paths <= (xdp ? 1 : WIRED_PATH_SLOTS);
+/* Over AF_XDP the packets of a second path may arrive on another queue than
+ * the connection's, and only a connection ID with the routing byte names its
+ * worker (srvxdp_fwd.c). */
+static int srvrun_paths_route(
+    const wired_srvboot_id* id, const wired_srvrun_opt* opt) {
+  return id->max_paths < 2 || !opt->xdp || id->scid_len >= NCID_ROUTE_MIN_LEN;
+}
+
+/* max_paths fits a connection's path table, and the paths' packets reach the
+ * connection. */
+static int srvrun_paths_ok(
+    const wired_srvboot_id* id, const wired_srvrun_opt* opt) {
+  return id->max_paths <= WIRED_PATH_SLOTS && srvrun_paths_route(id, opt);
 }
 
 /* The id is servable (srvrun_can_serve, which also refuses the zero-length
  * connection ID multipath forbids, RFC 10069 2.1) with its max_paths. */
 static int srvrun_id_ok(
     const wired_srvboot_id* id, const wired_srvrun_opt* opt) {
-  return srvrun_can_serve(id) && srvrun_paths_ok(id->max_paths, opt->xdp != 0);
+  return srvrun_can_serve(id) && srvrun_paths_ok(id, opt);
 }
 
 /* The id is servable (srvrun_id_ok), the qmux_port settings are usable

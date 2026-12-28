@@ -393,6 +393,29 @@ static void sxt_kernel_rx_quic(sxt_world* w, int is_long, u8 core, u16 sport) {
   sxt_kernel_rx_quic_n(w, is_long, core, sport, 20);
 }
 
+/* One frame 10.7.0.host:sport -> 10.7.0.1:4433, from the MAC ending in host,
+ * with a short-header packet to the 8-byte cid (0 = zeroes). */
+static void sxt_kernel_rx_from(
+    sxt_world* w, u8 host, const u8* cid, u16 sport) {
+  const xdpframe_tx m = {
+      {0x02, 0x07, 0x00, 0x00, 0x00, 0x01},
+      {0x02, 0x07, 0x00, 0x00, 0x00, host},
+      {sport, 4433},
+      {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 10, 7, 0, host},
+      {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 10, 7, 0, 1},
+      0};
+  u8  q[20] = {0x40};
+  u32 idx;
+  if (cid) {
+    bytes_memcpy(q + 1, cid, 8);
+  }
+  CHECK(xskring_prod_reserve(&w->krx, 1, &idx) == 1);
+  xskring_desc_at(&w->krx, idx)->addr = 0;
+  xskring_desc_at(&w->krx, idx)->len  = (u32)xdpframe_build(
+      wired_mspan_of(w->umem, XSKUMEM_FRAME_SIZE), &m, wired_span_of(q, 20));
+  xskring_prod_submit(&w->krx, 1);
+}
+
 /* rx_burst into n (<= 4) slots of one AF_XDP frame each: no payload an
  * XSK frame carries (nor a srvfwd slot) is larger. */
 static i64 sxt_burst_n(wired_srvxdp* x, mmsg_buf* b, usz n) {
@@ -444,6 +467,57 @@ static void test_srvxdp_fwd_to_owner(void) {
   CHECK(b.have_mac == 1);
   CHECK(wired_srvxdp_send(&b, &got.src, wired_span_of(got.buf.p, 1)) == 1);
   CHECK(sxt_burst(&b, &got) == 0); /* consumed once */
+}
+
+/* RFC 10069 3.1: one client reaches the server from two addresses with a MAC of
+ * their own. Each is answered at its own MAC, from the address of the server
+ * it sent to. */
+static void test_srvxdp_mp_two_addrs(void) {
+  static sxt_world w;
+  wired_srvxdp     x;
+  mmsg_buf         got[2];
+  const u8         pl[1] = {0x40};
+  sxt_init(&w, &x);
+  for (u8 host = 2; host < 4; host++) {
+    /* 10.7.0.host at 02:07:00:00:00:host */
+    sxt_kernel_rx_from(&w, host, 0, 6000);
+    CHECK(sxt_burst(&x, &got[host - 2]) == 1);
+  }
+  for (u8 host = 2; host < 4; host++) {
+    u32       idx;
+    const u8* f;
+    CHECK(wired_srvxdp_send(&x, &got[host - 2].src, wired_span_of(pl, 1)));
+    CHECK(xskring_cons_peek(&w.ktx, 1, &idx) == 1);
+    f = w.umem + xskring_desc_at(&w.ktx, idx)->addr;
+    xskring_cons_release(&w.ktx, 1);
+    CHECK(f[0] == 0x02 && f[5] == host);
+    CHECK(f[ETH_HDR + 12] == 10 && f[ETH_HDR + 15] == 1);
+    CHECK(f[ETH_HDR + 16] == 10 && f[ETH_HDR + 19] == host);
+  }
+}
+
+/* RFC 10069 3.1: the ID a run issues for a second path names its worker, so the
+ * path's first packet, on another queue and from an address not seen before,
+ * reaches the connection's worker, which can answer there. */
+static void test_srvxdp_mp_fwd(void) {
+  static sxt_world   wa, wb;
+  static srvfwd_ring mesh[4];
+  static conntable   table[WIRED_CONNTABLE_CAP];
+  wired_srvxdp       own, other;
+  srvrun_cfg         cfg = {.xdp = &own, .core_id = -1};
+  mmsg_buf           got;
+  u8                 cid[8];
+  sxt_init(&wa, &own);
+  sxt_init(&wb, &other);
+  sxt_join(&own, 0, mesh);
+  sxt_join(&other, 1, mesh);
+  CHECK(srvrun_issue_cid(&cfg, table, cid, sizeof cid) == 1);
+  sxt_kernel_rx_from(&wb, 3, cid, 6000);
+  CHECK(sxt_burst(&other, &got) == 0);
+  CHECK(sxt_burst(&own, &got) == 1);
+  CHECK(got.src.addr[15] == 3 && ct_diffn(got.buf.p + 1, cid, 8) == 0);
+  CHECK(wired_srvxdp_send(&own, &got.src, wired_span_of(got.buf.p, 1)) == 1);
+  CHECK(wired_srvxdp_send(&other, &got.src, wired_span_of(got.buf.p, 1)) == 0);
 }
 
 /* Served where it arrived: a CID naming this worker, a long header (the
@@ -552,6 +626,8 @@ void test_srvxdp(void) {
   test_srvxdp_mac_miss();
   test_srvxdp_print_stats_bad_fd();
   test_srvxdp_fwd_to_owner();
+  test_srvxdp_mp_two_addrs();
+  test_srvxdp_mp_fwd();
   test_srvxdp_fwd_keeps_local();
   test_srvxdp_fwd_full_ring_drops();
   test_srvxdp_fwd_mixes_with_local();

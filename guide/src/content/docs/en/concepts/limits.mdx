@@ -18,7 +18,7 @@ as the moqt_chat server is.
 | Limit | Value | Constant |
 |---|---|---|
 | QUIC connections per server | 4 by default, 20 in the moqt_chat room server (16 participants + 4 lobby), 64 in the interop image (`-D` overridable) | `WIRED_CONNTABLE_CAP` |
-| Paths per connection with [Multipath QUIC](../../quic/server-flags/#several-paths) (`wired_srvboot_id.max_paths`, off by default) | 4, room 1 (`-D` overridable, 1 to 4); 1 over AF_XDP | `WIRED_PATH_SLOTS` |
+| Paths per connection with [Multipath QUIC](../../quic/server-flags/#several-paths) (`wired_srvboot_id.max_paths`, off by default) | 4, room 1 (`-D` overridable, 1 to 4); over AF_XDP the server needs one interface with [one IP address of each family](../../quic/server-flags/#several-paths) | `WIRED_PATH_SLOTS` |
 | WebTransport sessions per connection | 2 (`-D` overridable, at least 2) | `WIRED_SRVRUN_MAX_WT_SESSIONS` |
 | WebTransport sessions, all connections | equal to `WIRED_CONNTABLE_CAP` (4 by default, 20 in the moqt_chat room server, 64 in the interop image), split between the listeners when `aux_port` is set | `WIRED_CONNTABLE_CAP` |
 | New WebTransport sessions per connection per second | 10 | `SRVRUN_MAX_WT_SESSIONS_PER_WINDOW` |

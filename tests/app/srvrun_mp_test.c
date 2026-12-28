@@ -740,26 +740,36 @@ static void test_srvrun_mp_boot_later_closes(void) {
   }
 }
 
-/* A run takes max_paths up to what its path table holds; over AF_XDP only one
- * path. One path is the same as none. */
+/* A run takes max_paths up to what its path table holds; over AF_XDP several
+ * paths need server IDs with room for the routing byte. One path is the same as
+ * none. */
 static void test_srvrun_mp_gate(void) {
   static const struct {
     u32 n;
+    u8  cid;
     int xdp, ok;
   } t[] = {
-      {0, 0, 1},
-      {0, 1, 1},
-      {1, 0, 1},
-      {1, 1, 1},
-      {2, 1, 0},
-      {WIRED_PATH_SLOTS, 0, 1},
-      {WIRED_PATH_SLOTS + 1, 0, 0},
-      {~0u, 0, 0}};
-  wired_srvboot_id id  = {0};
-  wired_srvrun_opt opt = {0};
+      {0, 8, 0, 1},
+      {0, 8, 1, 1},
+      {1, 1, 0, 1},
+      {1, NCID_ROUTE_MIN_LEN - 1, 1, 1},
+      {2, NCID_ROUTE_MIN_LEN - 1, 1, 0},
+      {WIRED_PATH_SLOTS, 1, 0, 1},
+      {WIRED_PATH_SLOTS, NCID_ROUTE_MIN_LEN, 1, 1},
+      {WIRED_PATH_SLOTS, NCID_ROUTE_MIN_LEN - 1, 1, WIRED_PATH_SLOTS == 1},
+      {WIRED_PATH_SLOTS + 1, 8, 0, 0},
+      {WIRED_PATH_SLOTS + 1, 8, 1, 0},
+      {~0u, 8, 0, 0}};
+  static wired_srvxdp xdp;
+  wired_srvboot_id    id  = {0};
+  wired_srvrun_opt    opt = {0};
   for (usz i = 0; i < sizeof t / sizeof *t; i++) {
-    CHECK(srvrun_paths_ok(t[i].n, t[i].xdp) == t[i].ok);
+    id.max_paths = t[i].n;
+    id.scid_len  = t[i].cid;
+    opt.xdp      = t[i].xdp ? &xdp : 0;
+    CHECK(srvrun_start_ok(&id, &opt) == (t[i].ok && srvkeys_ready()));
   }
+  opt.xdp     = 0;
   id.scid_len = 8;
   for (u32 n = 0; n < 4; n++) {
     id.max_paths = n;

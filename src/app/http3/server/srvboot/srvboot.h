@@ -152,9 +152,10 @@ typedef struct {
    * time, path IDs 0 to max_paths - 1 at first. 0 (the default) and 1 leave
    * the extension off, and nothing on the wire changes. Above that it is
    * offered to every client; one that does not ask for it is served as before.
-   * At most WIRED_PATH_SLOTS (4; 1 in a build that has only one), and 1 with
-   * AF_XDP: a run refuses more. The client opens the paths; which one carries
-   * data is wired_srvrun_opt.path_policy. */
+   * At most WIRED_PATH_SLOTS (4; 1 in a build that has only one): a run refuses
+   * more. More than 1 with AF_XDP needs a scid_len of 5 or more, and an
+   * interface with one IP address of each family. The client opens the paths;
+   * which one carries data is wired_srvrun_opt.path_policy. */
   u32 max_paths;
 } wired_srvboot_id;
 

@@ -57,8 +57,13 @@ opt.run.path_policy = WIRED_PATH_POLICY_RTT;
 ```
 
 - `max_paths` is the number of paths a connection may have at a time, at most
-  4. A larger value, or more than 1 with AF_XDP, makes the server refuse to
-  start. A build with `-DWIRED_PROFILE_MOQT_ROOM` allows 1 only.
+  4. With a larger value the server refuses to start. A build with
+  `-DWIRED_PROFILE_MOQT_ROOM` allows 1 only.
+- Over AF_XDP the server needs one interface with one IP address of each
+  family; the client may have several addresses. A second server address on
+  the interface is not supported, and the server cannot detect it at the
+  start: replies may leave from the wrong address. The server's connection IDs
+  need 5 bytes or more (`wired_srvboot_id.scid_len`), or it refuses to start.
 - The client opens the paths. A client without multipath is served on one
   path, as before.
 - `WIRED_PATH_POLICY_RTT`, the default, sends data on the path with the lowest

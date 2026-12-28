@@ -3,7 +3,8 @@ name: AF_XDP
 # The AF_XDP driver needs a NIC and root, so no other job runs it. This
 # one emulates both: a veth pair, the server's end driven by AF_XDP in
 # generic (SKB/copy) mode, and the guide's quic-go probe sending HTTP/3
-# from a network namespace on the other end (scripts/xdp_smoke.sh).
+# from a network namespace on the other end, then picoquic a download over
+# two paths (scripts/xdp_smoke.sh).
 # Zero-copy driver mode (XDP_DRV) needs real hardware and stays untested.
 on:
   push:
@@ -42,8 +43,16 @@ jobs:
       - name: build probe
         run: (cd guide && go build -o ../build/probe ./probe)
 
-      - name: HTTP/3 over AF_XDP on a veth pair
-        run: sudo sh scripts/xdp_smoke.sh ./examples/word_list/wired_server ./build/probe
+      - name: HTTP/3 over AF_XDP on a veth pair, with one path and with two
+        run: sudo sh scripts/xdp_smoke.sh ./examples/word_list/wired_server ./build/probe ./build/xdp-logs
+
+      # picoquic's qlog and output and the server's output; no key log is
+      # written.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: veth-smoke-two-paths
+          path: build/xdp-logs
 
   # The interop runner with the wired server on AF_XDP instead of a UDP
   # socket (SERVER_PARAMS=af_xdp, interop/run_endpoint.sh): the frames the

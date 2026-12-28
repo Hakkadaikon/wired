@@ -22,6 +22,7 @@
  * in-place delete if connection churn shows up in a profile. */
 
 #ifndef WIRED_CONNTABLE_CAP
+/** Connections a server holds at a time. */
 #define WIRED_CONNTABLE_CAP 64
 #endif
 /* hix stores a slot index + 1 in a u16. */
@@ -34,6 +35,7 @@ _Static_assert(WIRED_CONNTABLE_CAP < 65535, "conntable hix is u16");
  * empty bucket. */
 #define CONNTABLE_HB ((4 * CONNTABLE_IDS + 2) / 3)
 
+/** One connection slot and its share of the CID index. */
 typedef struct {
   /** The CIDs routing to this slot (RFC 9000 5.1 allows several per
    * connection). [0] is the Destination CID of the client's first Initial,

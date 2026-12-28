@@ -15,7 +15,7 @@ wired が内部に持つ表（コネクションやストリームの管理表�
 | 上限 | 値 | 定数 |
 |---|---|---|
 | サーバーあたりの QUIC コネクション | 既定 4、moqt_chat のルームのサーバーは 20（参加者 16 + ロビー 4）、interop イメージは 64（`-D` で上書き可） | `WIRED_CONNTABLE_CAP` |
-| [Multipath QUIC](../../quic/server-flags/#複数の経路) を使うコネクションあたりのパス(`wired_srvboot_id.max_paths`、既定では無効) | 4、ルーム 1(`-D` で 1〜4 に上書き可)。AF_XDP では 1 | `WIRED_PATH_SLOTS` |
+| [Multipath QUIC](../../quic/server-flags/#複数の経路) を使うコネクションあたりのパス(`wired_srvboot_id.max_paths`、既定では無効) | 4、ルーム 1(`-D` で 1〜4 に上書き可)。AF_XDP では、サーバーのインターフェースが 1 つで、[IP アドレスが IPv4 と IPv6 で 1 つずつ](../../quic/server-flags/#複数の経路)であること | `WIRED_PATH_SLOTS` |
 | コネクションあたりの WebTransport セッション | 2（`-D` で上書き可、最小 2） | `WIRED_SRVRUN_MAX_WT_SESSIONS` |
 | 全コネクション合計の WebTransport セッション | `WIRED_CONNTABLE_CAP` と同じ（既定 4、moqt_chat のルームのサーバーは 20、interop イメージは 64）。`aux_port` を設定したときは 2 つのリスナーで分け合います | `WIRED_CONNTABLE_CAP` |
 | コネクションあたり 1 秒間に開ける WebTransport セッション | 10 | `SRVRUN_MAX_WT_SESSIONS_PER_WINDOW` |

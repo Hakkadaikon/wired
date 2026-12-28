@@ -64,25 +64,63 @@ static void test_xdpmac_relearn_updates(void) {
   }
 }
 
-/* 64 entries fill the cache; the 65th evicts round-robin: the oldest (first
- * learned) is gone, the newest and every other entry are still present. */
-static void test_xdpmac_full_evicts_round_robin(void) {
-  xdpmac c;
-  u8     mac[6];
-  u8     got[6];
+static u32 xm_held(const xdpmac* c, u32 from, u32 to) {
+  u8  got[6];
+  u32 held = 0;
+  for (u32 n = from; n < to; n++) {
+    held += (u32)xdpmac_lookup(c, xm_ip(n), got, xm_got_our);
+  }
+  return held;
+}
+
+/* XDPMAC_CAP peers fit. Each one more evicts exactly one and is found with its
+ * own MAC. */
+static void test_xdpmac_full_evicts_one(void) {
+  static xdpmac c;
+  u8            mac[6];
+  u8            got[6];
   xdpmac_init(&c);
-  for (u32 n = 0; n < XDPMAC_CAP + 1; n++) {
+  for (u32 n = 0; n < 2 * XDPMAC_CAP; n++) {
+    CHECK(xm_held(&c, 0, n) == (n < XDPMAC_CAP ? n : XDPMAC_CAP));
+    xm_mac(n, mac);
+    xdpmac_learn(&c, xm_ip(n), mac, xm_our);
+    CHECK(xdpmac_lookup(&c, xm_ip(n), got, xm_got_our) == 1);
+    CHECK(got[0] == (u8)n);
+  }
+}
+
+/* Two peers that start at the same slot do not keep evicting each other from
+ * a full cache. */
+static void test_xdpmac_full_keeps_neighbours(void) {
+  static xdpmac c;
+  u8            mac[6] = {0};
+  u32           a = 2 * XDPMAC_CAP, b = a + 1;
+  xdpmac_init(&c);
+  for (u32 n = 0; n < XDPMAC_CAP; n++) {
+    xdpmac_learn(&c, xm_ip(n), mac, xm_our);
+  }
+  while (xdpmac_home(xm_ip(b)) != xdpmac_home(xm_ip(a))) {
+    b++;
+  }
+  xdpmac_learn(&c, xm_ip(a), mac, xm_our);
+  xdpmac_learn(&c, xm_ip(b), mac, xm_our);
+  CHECK(xm_held(&c, a, a + 1) == 1 && xm_held(&c, b, b + 1) == 1);
+}
+
+/* RFC 10069: every connection may have WIRED_PATH_SLOTS client addresses, all
+ * of them in use. */
+static void test_xdpmac_mp_cap(void) {
+  static xdpmac c;
+  u8            mac[6];
+  u8            got[6];
+  xdpmac_init(&c);
+  for (u32 n = 0; n < WIRED_CONNTABLE_CAP * WIRED_PATH_SLOTS; n++) {
     xm_mac(n, mac);
     xdpmac_learn(&c, xm_ip(n), mac, xm_our);
   }
-  CHECK(xdpmac_lookup(&c, xm_ip(0), got, xm_got_our) == 0); /* oldest evicted */
-  CHECK(
-      xdpmac_lookup(&c, xm_ip(XDPMAC_CAP), got, xm_got_our) == 1); /* newest */
-  CHECK(got[0] == (u8)XDPMAC_CAP);
-  for (u32 n = 1; n < XDPMAC_CAP; n++) {
-    CHECK(
-        xdpmac_lookup(&c, xm_ip(n), got, xm_got_our) ==
-        1); /* survivors intact */
+  for (u32 n = 0; n < WIRED_CONNTABLE_CAP * WIRED_PATH_SLOTS; n++) {
+    CHECK(xdpmac_lookup(&c, xm_ip(n), got, xm_got_our) == 1);
+    CHECK(got[0] == (u8)n);
   }
 }
 
@@ -108,5 +146,7 @@ void test_xdpmac(void) {
   test_xdpmac_our_address_and_family();
   test_xdpmac_miss();
   test_xdpmac_relearn_updates();
-  test_xdpmac_full_evicts_round_robin();
+  test_xdpmac_full_evicts_one();
+  test_xdpmac_full_keeps_neighbours();
+  test_xdpmac_mp_cap();
 }
