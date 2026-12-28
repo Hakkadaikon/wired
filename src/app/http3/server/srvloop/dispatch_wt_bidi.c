@@ -7,6 +7,7 @@ static void gather_wt_land(wired_srvloop* l, const stream_frame* sf);
 static int  gather_wt_bidi(wired_srvloop* l, const stream_frame* sf);
 static int  wt_bidi_claimed(const wired_srvloop* l, u64 id);
 static int  req_type_in(const wired_srvloop_stream_slot* s);
+static int  req_known(const wired_srvloop* l, u64 id);
 static int  req_resent(const wired_srvloop* l, const stream_frame* sf);
 static int  wt_bidi_settled(const wired_srvloop* l, const stream_frame* sf);
 static int  wt_head_join(
@@ -23,7 +24,8 @@ static void gather_wt_land(wired_srvloop* l, const stream_frame* sf) {
 
 static int gather_wt_bidi(wired_srvloop* l, const stream_frame* sf) {
   if (!srvloop_wt_frame_relevant(l, sf)) {
-    srvloop_stray_keep_bidi(l, sf); /* may still prove to be WT */
+    /* may still prove to be WT, unless its type is in */
+    srvloop_stray_keep_bidi(l, sf, l->strays.n && req_known(l, sf->stream_id));
     return 0;
   }
   gather_wt_land(l, sf);
@@ -43,10 +45,15 @@ static int req_type_in(const wired_srvloop_stream_slot* s) {
                              H3_STREAM_WEBTRANSPORT_BIDI);
 }
 
-/* sf resends the first bytes of a stream known to be a request. */
-static int req_resent(const wired_srvloop* l, const stream_frame* sf) {
-  int i = sf->offset ? -1 : srvloop_stream_slot_find(l, sf->stream_id);
+/* Stream id is known to be a request. */
+static int req_known(const wired_srvloop* l, u64 id) {
+  int i = srvloop_stream_slot_find(l, id);
   return i >= 0 && req_type_in(&l->streams[i]);
+}
+
+/* sf resends the first bytes of one. */
+static int req_resent(const wired_srvloop* l, const stream_frame* sf) {
+  return !sf->offset && req_known(l, sf->stream_id);
 }
 
 static int wt_bidi_settled(const wired_srvloop* l, const stream_frame* sf) {

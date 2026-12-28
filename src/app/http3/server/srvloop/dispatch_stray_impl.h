@@ -8,7 +8,8 @@
  * and the pieces of a cut header (dispatch_head.c). */
 
 void srvloop_stray_keep_uni(wired_srvloop* l, const stream_frame* sf);
-void srvloop_stray_keep_bidi(wired_srvloop* l, const stream_frame* sf);
+void srvloop_stray_keep_bidi(
+    wired_srvloop* l, const stream_frame* sf, int request);
 void srvloop_stray_adopt_uni(wired_srvloop* l, u64 stream_id);
 void srvloop_stray_adopt_bidi(wired_srvloop* l, u64 stream_id);
 int  srvloop_stray_is(const wired_srvloop_stray* e, u64 stream_id);

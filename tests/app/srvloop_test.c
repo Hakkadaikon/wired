@@ -3543,6 +3543,30 @@ static void test_srvloop_wt_stray_full_leaves_packet_unacked(void) {
   CHECK(i >= 0 && f.l.wt_uni_streams[i].fin == 1);
 }
 
+/* A request whose first packet has the HEADERS frame and the start of the body
+ * in two STREAM frames: the second comes before the request has a slot, and is
+ * kept. The rest of the body is not, or it fills the stash and leaves its own
+ * packets unacknowledged for good. */
+static void test_srvloop_stray_request_body(void) {
+  static u8     s[BODYWIN_CAP];
+  struct lp_fix f;
+  u8            pl[400], out[1024];
+  wired_obuf    ob = {out, sizeof out, 0};
+  usz           off, n;
+  (void)lp_window_edge_post(s, &off);
+  lp_confirm(&f, &ob);
+  n = lp_stream_frame_at(pl, 300, 4, 0, s, off, 0);
+  n += lp_stream_frame_at(pl + n, 32, 4, off, s + off, 2, 0);
+  lp_stray_step(&f, 3, pl, n);
+  for (u64 pn = 4; pn < 6 + WIRED_SRVLOOP_STRAY_MAX; pn++) {
+    off += 2;
+    n = lp_stream_frame_at(pl, sizeof pl, 4, off, s + off, 2, 0);
+    lp_stray_step(&f, pn, pl, n);
+    CHECK(lp_stray_acked(&f, pn));
+  }
+  CHECK(f.l.strays.n == 0);
+}
+
 /* A fragment larger than an entry is refused the same way. A stream whose
  * type is already known keeps none, and a stream that proves not to be
  * WebTransport gives its entries back. */
@@ -9710,6 +9734,7 @@ void test_srvloop(void) {
   test_srvloop_wt_uni_stream_data_overtakes_split_type();
   test_srvloop_wt_stray_full_leaves_packet_unacked();
   test_srvloop_wt_stray_bounds();
+  test_srvloop_stray_request_body();
   test_srvloop_wt_stray_random_arrival_loses_nothing();
   test_srvloop_wt_uni_type_cut_after_one_byte();
   test_srvloop_wt_header_any_cut_any_order();

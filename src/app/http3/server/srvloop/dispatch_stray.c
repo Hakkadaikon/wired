@@ -113,10 +113,14 @@ static int stray_bidi_open(const wired_srvloop* l, const stream_frame* sf) {
 /* A later frame of a client bidi stream not (yet) known as WebTransport:
  * kept while the stream may still be one. The request path takes the frame
  * as well; once the leading bytes arrive and show a request (this is only
- * called for a frame that is not WebTransport), the copies here are let go.
+ * called for a frame that is not WebTransport), the copies here are let go. So
+ * are those of a stream known to be a request: a frame behind the leading bytes
+ * in the same packet comes before the request has a slot, and is kept.
  */
-void srvloop_stray_keep_bidi(wired_srvloop* l, const stream_frame* sf) {
-  if (sf->offset == 0) {
+void srvloop_stray_keep_bidi(
+    wired_srvloop* l, const stream_frame* sf, int request) {
+  request |= sf->offset == 0;
+  if (request) {
     stray_forget_some(l, sf->stream_id);
     return;
   }
