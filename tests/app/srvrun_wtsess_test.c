@@ -333,6 +333,26 @@ static void test_srvrun_wt_fin_after_close_no_reset(void) {
   CHECK(c->closing == 0);
 }
 
+/* RFC 9297 3.2: a WT_CLOSE_SESSION that starts in the CONNECT's own packet
+ * reaches the session once, wherever that packet cuts it. */
+static void test_srvrun_wt_capsule_begun_in_connect_packet(void) {
+  h3req_pseudo_in pin = lp_pin(1);
+  u8              raw[256];
+  usz             hlen, n;
+  pin.authority = wts_s("localhost");
+  hlen          = lp_raw_request(&pin, raw, sizeof raw) - 4;
+  n             = wts_close_then(raw + hlen, sizeof raw - hlen, 0);
+  for (usz cut = 0; cut < n; cut++) {
+    srvrun_conn* c = sr_sl_fixture();
+    src_connect_send(c, 0, raw, hlen + cut, 0);
+    CHECK(c->wt_active == 1 && g_sl_closes == 0);
+    CHECK(wts_reset_code(c, 0) == WTS_NONE);
+    src_connect_send(c, hlen + cut, raw + hlen + cut, n - cut, 0);
+    CHECK(c->wt_active == 0 && g_sl_closes == 1);
+    CHECK(c->closing == 0);
+  }
+}
+
 /* RFC 9114 7.2.8 / 9: a reserved (GREASE) frame ahead of the CONNECT's
  * HEADERS is skipped, and capsules start after the HEADERS, not after the
  * first frame. The 3 bytes are moxygen's (proxygen) actual stream-0 prefix
@@ -958,6 +978,7 @@ static void test_srvrun_wt_reset_stream_at_unmapped_delivers_no_app_error_code(
 }
 
 void test_srvrun_wtsess(void) {
+  test_srvrun_wt_capsule_begun_in_connect_packet();
   test_srvrun_wt_reset_stream_at_delivers_reset();
   test_srvrun_wt_reset_stream_at_before_header_delivers_reset();
   test_srvrun_wt_reset_stream_at_with_header_delivers_once();

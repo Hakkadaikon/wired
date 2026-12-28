@@ -155,6 +155,49 @@ static void test_bits_fill_exact(void) {
   }
 }
 
+static usz bw_frontier_bitwise(const bodywin* w) {
+  usz n = 0;
+  while (n < BODYWIN_CAP && bits_get(w->have, n)) {
+    n++;
+  }
+  return n;
+}
+
+/* The frontier is the first gap: with nothing behind it, and with every
+ * other byte of the window there. BODYWIN_CAP when there is none. */
+static void test_bodywin_frontier_every_gap(void) {
+  static bodywin w;
+  int            ok = 1;
+  w                 = (bodywin){0};
+  for (usz gap = 0; gap < BODYWIN_CAP; gap++) {
+    ok &= bodywin_frontier(&w) == gap;
+    bits_set(w.have, gap, 1);
+  }
+  CHECK(ok && bodywin_frontier(&w) == BODYWIN_CAP);
+  for (usz gap = 0; gap < BODYWIN_CAP; gap++) {
+    bits_set(w.have, gap, 0);
+    ok &= bodywin_frontier(&w) == gap;
+    bits_set(w.have, gap, 1);
+  }
+  CHECK(ok);
+}
+
+/* Random bits behind a run of random length: as counted bit by bit. */
+static void test_bodywin_frontier_matches_bitwise(void) {
+  static bodywin w;
+  u32            s  = 1;
+  int            ok = 1;
+  for (usz round = 0; round < 500; round++) {
+    for (usz i = 0; i < sizeof w.have; i++) {
+      s         = s * 1664525u + 1013904223u;
+      w.have[i] = (u8)(s >> 16);
+    }
+    bits_fill(w.have, 0, (s >> 9) % (BODYWIN_CAP + 1));
+    ok &= bodywin_frontier(&w) == bw_frontier_bitwise(&w);
+  }
+  CHECK(ok);
+}
+
 /* S2: a header split one byte per packet is consumed only once whole. */
 static void test_bodywin_split_header(void) {
   static u8 buf[BODYWIN_CAP];
@@ -606,6 +649,8 @@ void test_body_window(void) {
   test_bodywin_set_fin_keeps_first();
   test_bits_shift_down_matches_bitwise();
   test_bits_fill_exact();
+  test_bodywin_frontier_every_gap();
+  test_bodywin_frontier_matches_bitwise();
   test_bodywin_split_header();
   test_bodywin_slides_to_partial_header();
   test_bodywin_fin_inside_frame_is_error();

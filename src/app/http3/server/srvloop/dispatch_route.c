@@ -1,12 +1,21 @@
 #include "app/http3/server/srvloop/dispatch_impl.h"
 
-static void route_land_bytes(
+static wired_span route_request_bytes(const wired_srvloop_reqacc* acc);
+static void       route_land_bytes(
     wired_srvloop_stream_slot* slot, const stream_frame* sf);
 static void route_watch(wired_srvloop* l, const stream_frame* sf);
 static void route_settle(wired_srvloop* l, u64 id);
 static void route_land(wired_srvloop* l, const stream_frame* sf, u64* touched);
 static int  qdec_table_used(const wired_srvloop* l);
 static int  qdec_settle(wired_srvloop* l, int i);
+
+/* A request complete without FIN is a CONNECT, complete at its HEADERS (see
+ * srvloop_connect_headers_complete): what follows may stop inside a frame and
+ * is read as capsules later (RFC 9297 3.2). */
+static wired_span route_request_bytes(const wired_srvloop_reqacc* acc) {
+  return wired_span_of(
+      acc->buf, *acc->fin ? *acc->len : srvloop_acc_headers_frame_len(acc));
+}
 
 /* RFC 9114 4.1: drive the HTTP/3 request decoder once over the reassembled
  * stream bytes in place. req's body view points into acc->buf, which the
@@ -17,7 +26,7 @@ void srvloop_drive_complete(
     wired_srvloop_reqacc*            acc,
     const wired_srvloop_dispatch_in* in) {
   *acc->done = 1;
-  if (dispatch_stream(h3, wired_span_of(acc->buf, *acc->len), *acc->fin, in) &&
+  if (dispatch_stream(h3, route_request_bytes(acc), *acc->fin, in) &&
       srvloop_req_method_is_connect(in->req)) {
     /* RFC 9110 9.3.6: a CONNECT has no content; its DATA is tunnel payload
      * whose window slides as capsules are read, so no view may stay. */

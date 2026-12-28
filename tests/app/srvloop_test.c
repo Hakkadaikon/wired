@@ -2484,6 +2484,137 @@ static void test_srvloop_connect_drops_body_view(void) {
   CHECK(lp_done_body_is_aa(&f));
 }
 
+/* Frames that may follow a CONNECT's HEADERS: DATA, a reserved type with a
+ * 2-byte type varint (RFC 9114 7.2.8), and one after the other. */
+static const u8 lp_behind_data[]   = {0x00, 0x04, 'a', 'b', 'c', 'd'};
+static const u8 lp_behind_grease[] = {0x41, 0x76, 0x03, 'x', 'y', 'z'};
+static const u8 lp_behind_both[]   = {0x41, 0x76, 0x01, 'x', 0x00,
+                                      0x40, 0x03, 'a',  'b', 'c'};
+static const struct {
+  const u8* p;
+  usz       n;
+} lp_behind[] = {
+    {lp_behind_data, sizeof lp_behind_data},
+    {lp_behind_grease, sizeof lp_behind_grease},
+    {lp_behind_both, sizeof lp_behind_both}};
+
+/* A CONNECT's HEADERS with lp_behind[k] after them; *hlen is where the
+ * HEADERS end. */
+static usz lp_connect_and(usz k, u8* raw, usz cap, usz* hlen) {
+  h3req_pseudo_in pin = lp_pin(1);
+  *hlen               = lp_raw_request(&pin, raw, cap) - 4; /* its DATA "AA" */
+  bytes_memcpy(raw + *hlen, lp_behind[k].p, lp_behind[k].n);
+  return *hlen + lp_behind[k].n;
+}
+
+/* Nothing on stream 0 was refused, and its window holds all n bytes. */
+static void lp_check_connect_kept(
+    const struct lp_fix* f, const u8* raw, usz n) {
+  int q  = srvloop_stream_slot_find(&f->l, 0);
+  int ok = 1;
+  CHECK(f->l.incomplete_n == 0 && f->l.frame_unexpected_n == 0);
+  CHECK(q >= 0 && f->l.streams[q].req.method_len == 7);
+  CHECK(q >= 0 && f->l.streams[q].req.body == 0);
+  CHECK(q >= 0 && bodywin_frontier(&f->l.streams[q].body) == n);
+  for (usz i = 0; q >= 0 && i < n; i++) {
+    ok &= f->l.streams[q].req_buf[i] == raw[i];
+  }
+  CHECK(ok);
+}
+
+/* RFC 9220 3 / RFC 9114 4.4: a CONNECT without FIN is complete at its
+ * HEADERS, wherever the packet cuts the frame behind them, and the bytes
+ * behind them stay in the window. */
+static void test_srvloop_connect_behind_headers_any_cut(void) {
+  for (usz k = 0; k < sizeof lp_behind / sizeof lp_behind[0]; k++) {
+    for (usz cut = 0; cut <= lp_behind[k].n; cut++) {
+      struct lp_fix f;
+      u8            out[1024], raw[256];
+      wired_obuf    ob = {out, sizeof out, 0};
+      usz           h, n = lp_connect_and(k, raw, sizeof raw, &h);
+      lp_confirm(&f, &ob);
+      lp_route_at(&f, 0, raw, h + cut, 0);
+      CHECK(f.l.done_n == 1);
+      lp_check_connect_kept(&f, raw, h + cut);
+      lp_route_at(&f, h + cut, raw + h + cut, n - h - cut, 0);
+      CHECK(f.l.done_n == 0); /* handed up once */
+      lp_check_connect_kept(&f, raw, n);
+    }
+  }
+}
+
+static u32 lp_behind_rnd(u32* s, u32 mod) {
+  *s = *s * 1664525u + 1013904223u;
+  return (*s >> 9) % mod;
+}
+
+/* The same bytes in random pieces and a random order: handed up once, with
+ * the piece that makes the HEADERS whole. */
+static void lp_connect_random_round(u32 seed) {
+  struct lp_fix f;
+  u8            out[1024], raw[256], piece[256], have[256] = {0};
+  wired_obuf    ob = {out, sizeof out, 0};
+  usz           h, done = 0, at[258], pieces = 0;
+  usz           n = lp_connect_and(seed % 3, raw, sizeof raw, &h);
+  lp_confirm(&f, &ob);
+  for (usz p = 0; p < n; p += 1 + lp_behind_rnd(&seed, 20)) {
+    piece[pieces] = (u8)pieces;
+    at[pieces++]  = p;
+  }
+  at[pieces] = n;
+  for (usz left = pieces; left > 0; left--) {
+    usz j = lp_behind_rnd(&seed, (u32)left), q = piece[j], whole = 1;
+    piece[j] = piece[left - 1];
+    lp_route_at(&f, at[q], raw + at[q], at[q + 1] - at[q], 0);
+    bytes_memset(have + at[q], 1, at[q + 1] - at[q]);
+    for (usz i = 0; i < h; i++) {
+      whole &= have[i];
+    }
+    done += f.l.done_n;
+    CHECK(done == whole);
+  }
+  lp_check_connect_kept(&f, raw, n);
+}
+
+static void test_srvloop_connect_behind_headers_any_order(void) {
+  for (u32 seed = 1; seed <= 60; seed++) {
+    lp_connect_random_round(seed);
+  }
+}
+
+/* RFC 9114 7.1: with FIN the stream has ended, so a frame cut short behind
+ * the CONNECT's HEADERS is refused, and a whole one is not. */
+static void test_srvloop_connect_fin_inside_frame_refused(void) {
+  usz whole = sizeof lp_behind_data;
+  for (usz cut = 0; cut <= whole; cut++) {
+    struct lp_fix f;
+    u8            out[1024], raw[256];
+    wired_obuf    ob = {out, sizeof out, 0};
+    usz           h, ok = cut == 0 || cut == whole;
+    lp_connect_and(0, raw, sizeof raw, &h);
+    lp_confirm(&f, &ob);
+    lp_route_at(&f, 0, raw, h + cut, 1);
+    CHECK(f.l.done_n == ok && f.l.incomplete_n == !ok);
+  }
+}
+
+/* RFC 9114 4.1: an ordinary request waits for its FIN, wherever the packet
+ * cuts its DATA, and then has its whole body. */
+static void test_srvloop_post_any_cut_waits_for_fin(void) {
+  for (usz cut = 0; cut <= 4; cut++) {
+    struct lp_fix   f;
+    u8              out[1024], raw[256];
+    wired_obuf      ob  = {out, sizeof out, 0};
+    h3req_pseudo_in pin = lp_pin(0);
+    usz             at  = lp_raw_request(&pin, raw, sizeof raw) - 4 + cut;
+    lp_confirm(&f, &ob);
+    lp_route_at(&f, 0, raw, at, 0);
+    CHECK(f.l.done_n == 0 && f.l.incomplete_n == 0);
+    lp_route_at(&f, at, raw + at, 4 - cut, 1);
+    CHECK(lp_done_body_is_aa(&f));
+  }
+}
+
 /* WINDOW UNIT TESTS (draft-ietf-webtrans-http3-15 4.3 / RFC 9000 2.2): direct
  * calls into wired_srvloop_wt_window_accept/_slide, the smallest unit that
  * proves the receive-window's out-of-order/frontier/slide invariants without
@@ -10020,6 +10151,10 @@ void test_srvloop(void) {
   test_srvloop_body_stream_second_fin_keeps_final_size();
   test_srvloop_body_stream_fin_inside_headers();
   test_srvloop_connect_drops_body_view();
+  test_srvloop_connect_behind_headers_any_cut();
+  test_srvloop_connect_behind_headers_any_order();
+  test_srvloop_connect_fin_inside_frame_refused();
+  test_srvloop_post_any_cut_waits_for_fin();
   test_srvloop_wt_bidi_stream_reassembled();
   test_srvloop_wt_bidi_continuation_not_absorbed_into_request();
   test_srvloop_wt_stream_concurrent_with_request();

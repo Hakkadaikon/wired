@@ -5,6 +5,7 @@ static int  bodywin_in(const bodywin* w, u64 off);
 static int  bodywin_fresh(const bodywin* w, u64 off);
 static void bodywin_put(bodywin* w, u8* buf, u64 off, u8 v);
 static void bodywin_set_fin(bodywin* w, u64 end);
+static usz  bodywin_full_run(const bodywin* w);
 
 /* RFC 9000 2.2: the received byte at stream offset off is kept only inside
  * [base, base + BODYWIN_CAP) -- the credit never reaches past it. */
@@ -57,8 +58,18 @@ usz bodywin_clip(const bodywin* w, usz n) {
   return w->fin ? (usz)u64_min(n, bodywin_fin_room(w)) : n;
 }
 
+/* Received bytes at the front of the window, in whole bytes of have. */
+static usz bodywin_full_run(const bodywin* w) {
+  usz i = 0;
+  while (i < sizeof w->have && w->have[i] == 0xff) {
+    i++;
+  }
+  return i * 8;
+}
+
+/* Finds the first gap a byte of have at a time, then bit by bit. */
 usz bodywin_frontier(const bodywin* w) {
-  usz n = 0;
+  usz n = bodywin_full_run(w);
   while (n < BODYWIN_CAP && bits_get(w->have, n)) {
     n++;
   }
