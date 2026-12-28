@@ -12,9 +12,7 @@
  * room is not dropped behind an ACK: its packet goes unacknowledged
  * (strays.refused), so the peer sends the frame again. */
 
-static int  stray_bidi_unseen(const wired_srvloop* l, u64 stream_id);
-static int  stray_bidi_open(const wired_srvloop* l, const stream_frame* sf);
-static int  stray_holds(const wired_srvloop* l, u64 stream_id);
+static int  stray_bidi_settled(const wired_srvloop* l, const stream_frame* sf);
 static void stray_forget(wired_srvloop* l, u64 stream_id);
 static void stray_forget_some(wired_srvloop* l, u64 stream_id);
 static u64  stray_uni_end(const wired_srvloop* l, u64 stream_id);
@@ -24,15 +22,6 @@ static void stray_settle_uni(wired_srvloop* l, const stream_frame* sf);
 /* Entry e holds a frame of stream_id. */
 int srvloop_stray_is(const wired_srvloop_stray* e, u64 stream_id) {
   return e->used && e->stream_id == stream_id;
-}
-
-/* 1 if some entry holds a frame of stream_id. */
-static int stray_holds(const wired_srvloop* l, u64 stream_id) {
-  int held = 0;
-  for (usz k = 0; k < WIRED_SRVLOOP_STRAY_MAX; k++) {
-    held |= srvloop_stray_is(&l->strays.e[k], stream_id);
-  }
-  return held;
 }
 
 /* stream_id proved not to be WebTransport: its kept frames are dead copies
@@ -95,34 +84,25 @@ void srvloop_stray_keep_uni(wired_srvloop* l, const stream_frame* sf) {
   }
 }
 
-/* stream_id has no state at all yet: not a request being reassembled, not
- * closed. */
-static int stray_bidi_unseen(const wired_srvloop* l, u64 stream_id) {
-  return srvloop_stream_slot_find(l, stream_id) < 0 &&
-         !wired_srvloop_closed_has(&l->req_closed, stream_id);
-}
-
-/* sf's stream may still turn out to be WebTransport: this is its first
- * frame seen, or an earlier one is already waiting here or as part of its
- * header. */
-static int stray_bidi_open(const wired_srvloop* l, const stream_frame* sf) {
-  return stray_bidi_unseen(l, sf->stream_id) || stray_holds(l, sf->stream_id) ||
-         srvloop_head_held(l, sf->stream_id);
+/* What sf's stream is, is known: its leading bytes were read (this is only
+ * called for a frame that is not WebTransport), or it is over. A request slot
+ * alone says nothing: a frame that was refused here has claimed one, too. */
+static int stray_bidi_settled(const wired_srvloop* l, const stream_frame* sf) {
+  return sf->offset == 0 || srvloop_req_closed_has(l, sf->stream_id) ||
+         srvloop_req_known(l, sf->stream_id);
 }
 
 /* A later frame of a client bidi stream not (yet) known as WebTransport:
  * kept while the stream may still be one. The request path takes the frame
- * as well; once the leading bytes arrive and show a request (this is only
- * called for a frame that is not WebTransport), the copies here are let go.
+ * as well; once the leading bytes arrive and show a request, the copies here
+ * are let go (route_land does it for those kept earlier in the same packet).
  */
 void srvloop_stray_keep_bidi(wired_srvloop* l, const stream_frame* sf) {
-  if (sf->offset == 0) {
+  if (stray_bidi_settled(l, sf)) {
     stray_forget_some(l, sf->stream_id);
     return;
   }
-  if (stray_bidi_open(l, sf)) {
-    srvloop_stray_keep(l, sf);
-  }
+  srvloop_stray_keep(l, sf);
 }
 
 /* stray_forget, skipped while nothing is kept (the usual case: this

@@ -36,17 +36,23 @@ static int wt_bidi_claimed(const wired_srvloop* l, u64 id) {
          srvloop_req_closed_has(l, id);
 }
 
-/* The request in s has shown its first frame type. */
+/* The stream in s has shown its first frame type, and it is a request's: a
+ * WebTransport stream has a slot, too, while its signal is not whole. */
 static int req_type_in(const wired_srvloop_stream_slot* s) {
-  return s->body.base || srvloop_head_whole(
-                             s->req_buf, bodywin_frontier(&s->body),
-                             H3_STREAM_WEBTRANSPORT_BIDI);
+  wired_span got = wired_span_of(s->req_buf, bodywin_frontier(&s->body));
+  return s->body.base ||
+         (srvloop_head_whole(got.p, got.n, H3_STREAM_WEBTRANSPORT_BIDI) &&
+          !srvloop_is_wt_stream_signal(got));
 }
 
-/* sf resends the first bytes of a stream known to be a request. */
-static int req_resent(const wired_srvloop* l, const stream_frame* sf) {
-  int i = sf->offset ? -1 : srvloop_stream_slot_find(l, sf->stream_id);
+int srvloop_req_known(const wired_srvloop* l, u64 id) {
+  int i = srvloop_stream_slot_find(l, id);
   return i >= 0 && req_type_in(&l->streams[i]);
+}
+
+/* sf resends the first bytes of one. */
+static int req_resent(const wired_srvloop* l, const stream_frame* sf) {
+  return !sf->offset && srvloop_req_known(l, sf->stream_id);
 }
 
 static int wt_bidi_settled(const wired_srvloop* l, const stream_frame* sf) {

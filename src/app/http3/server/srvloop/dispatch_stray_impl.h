@@ -40,4 +40,8 @@ wired_srvloop_head* srvloop_head_find(wired_srvloop* l, u64 stream_id);
 wired_srvloop_head* srvloop_head_claim(wired_srvloop* l, u64 stream_id);
 void                srvloop_head_drop(wired_srvloop* l, wired_srvloop_head* h);
 
+/* dispatch_wt_bidi.c: client bidi stream id has a slot and has proved to be a
+ * request. */
+int srvloop_req_known(const wired_srvloop* l, u64 id);
+
 #endif

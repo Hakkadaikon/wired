@@ -3,6 +3,7 @@
 static void route_land_bytes(
     wired_srvloop_stream_slot* slot, const stream_frame* sf);
 static void route_watch(wired_srvloop* l, const stream_frame* sf);
+static void route_settle(wired_srvloop* l, u64 id);
 static void route_land(wired_srvloop* l, const stream_frame* sf, u64* touched);
 static int  qdec_table_used(const wired_srvloop* l);
 static int  qdec_settle(wired_srvloop* l, int i);
@@ -89,6 +90,14 @@ static void route_watch(wired_srvloop* l, const stream_frame* sf) {
   w->fin = (u8)(w->fin | sf->fin);
 }
 
+/* A frame behind the leading bytes in the same packet was kept before they
+ * landed here (dispatch_stray.c). No later frame need come to let it go. */
+static void route_settle(wired_srvloop* l, u64 id) {
+  if (l->strays.n && srvloop_req_known(l, id)) {
+    srvloop_stray_reset(l, id);
+  }
+}
+
 static void route_land(wired_srvloop* l, const stream_frame* sf, u64* touched) {
   int i = wired_srvloop_slot_for(l, sf->stream_id);
   /* RFC 9000 3.2: a late duplicate of an answered-and-released stream is
@@ -101,6 +110,7 @@ static void route_land(wired_srvloop* l, const stream_frame* sf, u64* touched) {
     return;
   }
   route_land_bytes(&l->streams[i], sf);
+  route_settle(l, sf->stream_id);
   l->flow_control_violation |= l->streams[i].req_over; /* RFC 9000 4.1 */
   /* u64: the table holds up to WIRED_SRVLOOP_MAX_STREAMS (40) slots, so a
    * 32-bit mask loses (as undefined-behavior shifts) slots 32..39. */

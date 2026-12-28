@@ -3543,6 +3543,30 @@ static void test_srvloop_wt_stray_full_leaves_packet_unacked(void) {
   CHECK(i >= 0 && f.l.wt_uni_streams[i].fin == 1);
 }
 
+/* A request whose first packet has the HEADERS frame and the start of the body
+ * in two STREAM frames: the second comes before the request has a slot, and is
+ * kept. The rest of the body is not, or it fills the stash and leaves its own
+ * packets unacknowledged for good. */
+static void test_srvloop_stray_request_body(void) {
+  static u8     s[BODYWIN_CAP];
+  struct lp_fix f;
+  u8            pl[400], out[1024];
+  wired_obuf    ob = {out, sizeof out, 0};
+  usz           off, n;
+  (void)lp_window_edge_post(s, &off);
+  lp_confirm(&f, &ob);
+  n = lp_stream_frame_at(pl, 300, 4, 0, s, off, 0);
+  n += lp_stream_frame_at(pl + n, 32, 4, off, s + off, 2, 0);
+  lp_stray_step(&f, 3, pl, n);
+  for (u64 pn = 4; pn < 6 + WIRED_SRVLOOP_STRAY_MAX; pn++) {
+    off += 2;
+    n = lp_stream_frame_at(pl, sizeof pl, 4, off, s + off, 2, 0);
+    lp_stray_step(&f, pn, pl, n);
+    CHECK(lp_stray_acked(&f, pn));
+  }
+  CHECK(f.l.strays.n == 0);
+}
+
 /* A fragment larger than an entry is refused the same way. A stream whose
  * type is already known keeps none, and a stream that proves not to be
  * WebTransport gives its entries back. */
@@ -3972,6 +3996,154 @@ static void test_srvloop_wt_cut_random_arrives_whole(void) {
   for (usz it = 0; it < 40; it++) {
     lp_cut_random(2, 0x54, &seed);
     lp_cut_random(4, 0x41, &seed);
+  }
+}
+
+/* Hold n frames of uni stream 2, whose type has not come. */
+static void lp_early_fill(struct lp_fix* f, u64* pn, usz n) {
+  for (usz k = 0; k < n; k++) {
+    lp_cut_step(f, (*pn)++, 2, 0x54, 100 + 10 * k, 10, 0);
+  }
+  CHECK(lp_stray_acked(f, *pn - 1));
+}
+
+/* Bidi stream 4 arrived whole: the signal and total - 3 bytes. */
+static void lp_early_whole(struct lp_fix* f, usz total) {
+  int i = wired_srvloop_wt_slot_find(&f->l, 4);
+  CHECK(i >= 0 && f->l.wt_streams[i].win.frontier == total - 3);
+  CHECK(i >= 0 && f->l.wt_streams[i].fin == 1);
+  CHECK(i >= 0 && lp_cut_bytes(f->l.wt_streams[i].buf, 4, total - 3));
+  CHECK(srvloop_stream_slot_find(&f->l, 4) < 0);
+  CHECK(f->l.got_request == 0 && f->l.h3peer.error == 0);
+}
+
+/* The request path also stores a frame that the full stash refused. When byte 0
+ * then completes the signal there, the stream is still WebTransport, not a
+ * request: what is kept of it stays. */
+static void test_srvloop_stray_signal_is_no_request(void) {
+  struct lp_fix f;
+  u8            out[1024];
+  wired_obuf    ob = {out, sizeof out, 0};
+  u64           pn = 4;
+  lp_confirm(&f, &ob);
+  lp_cut_step(&f, 3, 4, 0x41, 5, 2, 0);
+  lp_early_fill(&f, &pn, WIRED_SRVLOOP_STRAY_MAX - 1);
+  lp_cut_step(&f, pn, 4, 0x41, 1, 4, 0);
+  CHECK(!lp_stray_acked(&f, pn++));
+  lp_cut_step(&f, pn++, 4, 0x41, 0, 1, 0);
+  lp_cut_step(&f, pn, 4, 0x41, 7, 2, 1);
+  CHECK(!lp_stray_acked(&f, pn++));
+  CHECK(f.l.strays.n == WIRED_SRVLOOP_STRAY_MAX);
+  lp_cut_step(&f, pn++, 4, 0x41, 1, 4, 0);
+  lp_cut_step(&f, pn, 4, 0x41, 7, 2, 1);
+  CHECK(lp_stray_acked(&f, pn));
+  lp_early_whole(&f, 9);
+}
+
+/* A whole upload in one packet, HEADERS and body as two frames, keeps nothing:
+ * no later frame of the stream would let it go. */
+static void test_srvloop_stray_one_packet_uploads(void) {
+  static u8     s[BODYWIN_CAP];
+  struct lp_fix f;
+  u8            pl[400], out[1024];
+  wired_obuf    ob = {out, sizeof out, 0};
+  usz           at, n;
+  (void)lp_window_edge_post(s, &at);
+  s[at]     = 0x00; /* DATA, two bytes */
+  s[at + 1] = 0x02;
+  lp_confirm(&f, &ob);
+  for (u64 k = 0; k < WIRED_SRVLOOP_STRAY_MAX + 8; k++) {
+    n = lp_stream_frame_at(pl, 300, 4 * k, 0, s, at, 0);
+    n += lp_stream_frame_at(pl + n, 32, 4 * k, at, s + at, 4, 1);
+    lp_stray_step(&f, 3 + k, pl, n);
+    CHECK(lp_stray_acked(&f, 3 + k));
+    CHECK(f.l.strays.n == 0);
+    wired_srvloop_slot_release(&f.l, 4 * k);
+  }
+}
+
+/* With the stash full, every early frame of a stream is refused, not only the
+ * first one: the request slot that one claims says nothing about its kind. */
+static void test_srvloop_stray_full_refuses_each(void) {
+  struct lp_fix f;
+  u8            out[1024];
+  wired_obuf    ob = {out, sizeof out, 0};
+  u64           pn = 3;
+  lp_confirm(&f, &ob);
+  lp_early_fill(&f, &pn, WIRED_SRVLOOP_STRAY_MAX);
+  lp_cut_step(&f, pn, 4, 0x41, 5, 2, 0);
+  CHECK(!lp_stray_acked(&f, pn++));
+  lp_cut_step(&f, pn, 4, 0x41, 7, 2, 1);
+  CHECK(!lp_stray_acked(&f, pn));
+}
+
+/* A full stash holds up no request: its first frame, the body behind it (also
+ * once the window has moved past the HEADERS), and a frame that comes late, for
+ * a stream that is over, are acknowledged and never kept. */
+static void test_srvloop_stray_full_spares_requests(void) {
+  static u8     s[BODYWIN_CAP];
+  struct lp_fix f;
+  u8            out[1024], fr[400];
+  wired_obuf    ob = {out, sizeof out, 0};
+  u64           pn = 3;
+  usz           at;
+  (void)lp_window_edge_post(s, &at);
+  lp_confirm_streaming(&f, &ob);
+  lp_early_fill(&f, &pn, WIRED_SRVLOOP_STRAY_MAX);
+  lp_stray_step(&f, pn, fr, lp_stream_frame_at(fr, sizeof fr, 4, 0, s, at, 0));
+  CHECK(lp_stray_acked(&f, pn++));
+  for (usz k = 0; k < 6; k += 2) {
+    lp_uni_piece(&f, pn, 4, s, at + k, at + k + 2, 0);
+    CHECK(lp_stray_acked(&f, pn++));
+  }
+  CHECK(g_lp_body.bytes == 6);
+  wired_srvloop_slot_release(&f.l, 4);
+  lp_uni_piece(&f, pn, 4, s, at + 6, at + 8, 0);
+  CHECK(lp_stray_acked(&f, pn));
+  CHECK(f.l.strays.n == WIRED_SRVLOOP_STRAY_MAX);
+}
+
+/* Which piece goes next: any, but the first one only once late steps are over,
+ * and one that was acknowledged only now and then. */
+static usz lp_early_pick(const u8* done, usz n, int late, u32* seed) {
+  usz k = lp_cut_rand(seed, (u32)n);
+  while ((k == 0 && !late) || (done[k] && lp_cut_rand(seed, 4))) {
+    k = lp_cut_rand(seed, (u32)n);
+  }
+  return k;
+}
+
+/* RFC 9000 13.2: a WebTransport bidi stream cut anywhere and sent in any order
+ * against a stash with held frames in it. Pieces are sent until each was
+ * acknowledged; no byte of them may be missing then. */
+static void lp_early_random(usz held, u32* seed) {
+  enum { TOTAL = 16 };
+  struct lp_fix f;
+  u8            out[1024], done[TOTAL] = {0};
+  usz           cut[TOTAL + 1], n = 0, left, step = 0;
+  wired_obuf    ob = {out, sizeof out, 0};
+  u64           pn = 3;
+  for (usz p = 0; p < TOTAL; p += 1 + lp_cut_rand(seed, 3)) {
+    cut[n++] = p;
+  }
+  cut[n] = TOTAL;
+  lp_confirm(&f, &ob);
+  lp_early_fill(&f, &pn, held);
+  for (left = n; left && step < 400; step++) {
+    usz k = lp_early_pick(done, n, step >= 2 * n, seed);
+    lp_cut_step(&f, pn, 4, 0x41, cut[k], cut[k + 1] - cut[k], k == n - 1);
+    left -= !done[k] && lp_stray_acked(&f, pn);
+    done[k] |= (u8)lp_stray_acked(&f, pn++);
+  }
+  CHECK(left == 0);
+  CHECK(f.l.strays.n == held);
+  lp_early_whole(&f, TOTAL);
+}
+
+static void test_srvloop_wt_bidi_early_random(void) {
+  u32 seed = 1;
+  for (usz it = 0; it < 130; it++) {
+    lp_early_random(20 + it % (WIRED_SRVLOOP_STRAY_MAX - 19), &seed);
   }
 }
 
@@ -9710,6 +9882,12 @@ void test_srvloop(void) {
   test_srvloop_wt_uni_stream_data_overtakes_split_type();
   test_srvloop_wt_stray_full_leaves_packet_unacked();
   test_srvloop_wt_stray_bounds();
+  test_srvloop_stray_request_body();
+  test_srvloop_stray_signal_is_no_request();
+  test_srvloop_stray_one_packet_uploads();
+  test_srvloop_stray_full_refuses_each();
+  test_srvloop_stray_full_spares_requests();
+  test_srvloop_wt_bidi_early_random();
   test_srvloop_wt_stray_random_arrival_loses_nothing();
   test_srvloop_wt_uni_type_cut_after_one_byte();
   test_srvloop_wt_header_any_cut_any_order();

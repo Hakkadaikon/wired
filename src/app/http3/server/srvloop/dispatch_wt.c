@@ -33,7 +33,9 @@ int srvloop_connect_headers_complete(
 
 /* A request is complete at FIN (RFC 9114 4.1) or, for a CONNECT, at its
  * complete HEADERS frame (see srvloop_connect_headers_complete -- waiting for a
- * FIN that never comes starved every browser WebTransport session). */
+ * FIN that never comes starved every browser WebTransport session). A whole
+ * WebTransport stream can get here too: the stray stash refused its frames, and
+ * the request path stored them. It waits for the peer to send them again. */
 int srvloop_request_complete(
     const wired_h3srv_state*         h3,
     const wired_srvloop_reqacc*      acc,
@@ -42,7 +44,7 @@ int srvloop_request_complete(
     return 0;
   }
   if (*acc->fin) {
-    return 1;
+    return !srvloop_is_wt_stream_signal(wired_span_of(acc->buf, *acc->len));
   }
   return srvloop_connect_headers_complete(h3, acc, in);
 }
