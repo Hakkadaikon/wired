@@ -103,6 +103,36 @@ static int mppk_kept(const srvrun_conn* c, const u8* p, usz n) {
   return hits;
 }
 
+/* RFC 9002 6.2.4, RFC 10069 5.7: the probe timeout of a path sends two packets
+ * there, however much other data waits for the path it belongs on. */
+static void test_srvrun_mp_pick_probe(void) {
+  mprec*       t = mppk_new(1, 20, 80);
+  srvrun_conn* c = t->c;
+  u64          tx0;
+  c->mp.slot[1].peer_backup = 1;
+  c->pth[0].cc.cwnd         = 1;
+  mprec_pump(t, 1, 1000);
+  CHECK(mprec_on(t->s, 1) == 1);
+  for (int i = 1; i < 4; i++) {
+    c->resp[i].in_use        = 1;
+    c->resp[i].stream_id     = 4 * (u64)i;
+    c->resp[i].stream_credit = 1u << 30;
+    wired_sendsess_arm(
+        &c->resp[i].sess, t->body, 40 * SRVRUN_CHUNK, SRVRUN_CHUNK);
+  }
+  c->wtx.resp_idle = 0;
+  tx0              = c->l.path[0].tx_pn;
+  t->ctx.now_ms    = srvrun_pto_at_ms(c, 1);
+  srvrun_pto_slot(&t->ctx, 0);
+  CHECK(c->l.path[1].pto_count == 1);
+  CHECK(c->l.path[1].tx_pn == 3 && c->l.path[0].tx_pn == tx0);
+  /* the next pass is an ordinary one again */
+  c->pth[0].cc.cwnd = 1u << 20;
+  mppk_pass(t, t->ctx.now_ms + 1);
+  CHECK(c->l.path[0].tx_pn > tx0 + 2 && c->l.path[1].tx_pn == 3);
+  mprec_done(t);
+}
+
 /* WIRED_PATH_POLICY_FAILOVER, and the PATH_STATUS frames that go with a move
  * (RFC 10069 3.3, 4.3): only the newest one of a path is kept. */
 static void test_srvrun_mp_pick_failover(void) {
@@ -456,6 +486,7 @@ void test_srvrun_mp_picking(void) {
   test_srvrun_mp_pick_spill();
   test_srvrun_mp_pick_limited();
   test_srvrun_mp_pick_backup();
+  test_srvrun_mp_pick_probe();
   test_srvrun_mp_pick_failover();
   test_srvrun_mp_policy();
   test_srvrun_mp_control_any();

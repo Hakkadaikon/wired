@@ -138,19 +138,28 @@ static void srvrun_continue_slot(
 }
 
 /* Send every 100 (Continue) this step's HEADERS frames asked for, ahead of
- * the final responses srvrun_start_done_resps starts next. */
+ * the final responses srvrun_start_done_resps starts next -- or, held
+ * (srvrun_mp_held), in the step that opens the path. */
 void srvrun_send_continues(const srvrun_step_ctx* ctx, int slot) {
   srvrun_conn* c = &ctx->st->conns[slot];
+  if (srvrun_mp_held(c)) {
+    return;
+  }
   for (usz i = 0; i < WIRED_SRVLOOP_MAX_STREAMS; i++) {
     srvrun_continue_slot(ctx->cfg, c, &c->l.streams[i]);
   }
 }
 
 /* The stream bytes stream_id's 100 (Continue) already took: the base
- * offset its final response starts at (0 if none was sent). */
-u64 srvrun_continue_shift(const srvrun_conn* c, u64 stream_id) {
-  const wired_srvloop_stream_slot* s = srvrun_req_slot_of(c, stream_id);
-  return s ? s->continue_len & ~SRVLOOP_CONTINUE_TRIED : 0;
+ * offset its final response starts at (0 if none was sent). The response is
+ * about to start, so a 100 that has not gone yet is not sent any more. */
+u64 srvrun_continue_shift(srvrun_conn* c, u64 stream_id) {
+  wired_srvloop_stream_slot* s = srvrun_req_slot_mut(c, stream_id);
+  if (!s) {
+    return 0;
+  }
+  s->continue_len |= SRVLOOP_CONTINUE_TRIED;
+  return s->continue_len & ~SRVLOOP_CONTINUE_TRIED;
 }
 
 /* RFC 9110 10.1.1: the base offset shift srvrun_arm_round0 must apply so
@@ -159,10 +168,8 @@ u64 srvrun_continue_shift(const srvrun_conn* c, u64 stream_id) {
  * that never went through it (no request slot) -- sent now. 0 when the
  * request did not ask, or no confirmed 1-RTT key could seal one. */
 u64 srvrun_maybe_send_continue(const srvrun_cfg* cfg, srvrun_conn* c) {
-  const wired_srvloop_stream_slot* s =
-      srvrun_req_slot_of(c, c->l.req_stream_id);
-  if (s) {
-    return s->continue_len & ~SRVLOOP_CONTINUE_TRIED;
+  if (srvrun_req_slot_of(c, c->l.req_stream_id)) {
+    return srvrun_continue_shift(c, c->l.req_stream_id);
   }
   if (!c->l.req.expect_continue) {
     return 0;

@@ -205,6 +205,29 @@ static void test_srvrun_mp_issue_first(void) {
   mpcid_close(t);
 }
 
+/* The IDs of three paths leave ahead of HANDSHAKE_DONE, with a higher packet
+ * number. An ACK of them alone does not declare HANDSHAKE_DONE lost (RFC 9002
+ * 6.1.1). */
+static void test_srvrun_mp_issue_gap(void) {
+  mpcid* t = mpcid_open(4, wired_span_of((const u8[]){0x3e, 1, 3}, 3), 0);
+  u8     pkt[PMTU_MAX], copy[1500], f[32];
+  usz    n, first = 0, done = 0;
+  while ((n = rfcpin_recv(t->cfd, pkt)) != 0 && !(pkt[0] & 0x80)) {
+    first++;
+  }
+  CHECK(first >= 1 && MPCID_KEPT(t, 0, 0x7e, 0x78) == 6);
+  while (rfcpin_recv(t->cfd, pkt)) {
+  }
+  mpcid_rx(t, f, srvmp_put_ack(f, 0, 1, first));
+  CHECK(MPCID_KEPT(t, 0, 0x7e, 0x78) == 0);
+  while ((n = rfcpin_recv(t->cfd, pkt)) != 0) {
+    wired_span pl = srvmp_client_open(&t->c->s, 0, wired_span_of(pkt, n), copy);
+    done += framewalk_kinds(pl) >> FK_HANDSHAKE_DONE & 1;
+  }
+  CHECK(done == 0);
+  mpcid_close(t);
+}
+
 /* The announced reset token is the one a reset for that ID carries (RFC 9000
  * 10.3.2). */
 static void test_srvrun_mp_issue_token(void) {
@@ -249,11 +272,13 @@ static void test_srvrun_mp_issue_none(void) {
 static void test_srvrun_mp_issue_order(void) {
   mpcid*          t   = mpcid_new();
   srvrun_step_ctx ctx = mpcid_ctx(t);
+  u8              pl[SRVRUN_RST_PL];
+  wired_obuf      ob  = obuf_of(pl, sizeof pl);
   t->c->mp.peer_max   = 6;
   t->c->mp.local_max  = 6;
   t->c->mp.slot[2].id = 6;
   t->c->mp.slot[3].id = 5;
-  CHECK(srvrun_mp_issue_one(&ctx, t->c) == 1);
+  CHECK(srvrun_mp_issue_one(&ctx, t->c, &ob) == 1);
   CHECK(MPCID_KEPT(t, 0, 0x7e, 0x78, 5) == 1);
   CHECK(MPCID_KEPT(t, 0, 0x7e, 0x78, 6) == 0);
   t->c->mp.slot[3].st = MPATH_RETAINED; /* abandoned */
@@ -268,14 +293,25 @@ static void test_srvrun_mp_issue_room(void) {
   mpcid*          t       = mpcid_new();
   srvrun_step_ctx ctx     = mpcid_ctx(t);
   static const u8 junk[2] = {1, 1};
+  u64             tx      = t->c->l.path[0].tx_pn;
   while (srvrun_rst_room(t->c)) {
     srvrun_rst_keep(t->c, junk, sizeof junk);
   }
   t->c->mp.peer_max = 2;
   srvrun_mp_issue(&ctx, t->c);
   CHECK(t->c->pth[2].mig.next == 0);
+  CHECK(t->c->l.path[0].tx_pn == tx);
   srvrun_rst_forget(t->c, junk, sizeof junk);
+  /* nor anything once the client has closed (RFC 9000 10.2.2) */
+  t->c->l.peer_closed = 1;
   srvrun_mp_issue(&ctx, t->c);
+  t->c->l.peer_closed = 0;
+  t->c->closing       = 1;
+  srvrun_mp_issue(&ctx, t->c);
+  t->c->closing = 0;
+  CHECK(t->c->pth[2].mig.next == 0 && t->c->l.path[0].tx_pn == tx);
+  srvrun_mp_issue(&ctx, t->c);
+  CHECK(t->c->l.path[0].tx_pn == tx + 1);
   CHECK(t->c->pth[2].mig.next == 2);
   CHECK(MPCID_KEPT(t, 0, 0x7e, 0x78, 2) == 2);
   mpcid_close(t);
@@ -787,6 +823,7 @@ void test_srvrun_mp_cid(void) {
   test_srvrun_mp_issue();
   test_srvrun_mp_status_rx();
   test_srvrun_mp_issue_first();
+  test_srvrun_mp_issue_gap();
   test_srvrun_mp_issue_token();
   test_srvrun_mp_issue_raise();
   test_srvrun_mp_issue_none();

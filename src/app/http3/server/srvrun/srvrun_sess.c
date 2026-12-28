@@ -36,9 +36,13 @@ int srvrun_sess_log_room(const wired_sendsess* sess) {
  * (srvrun_pump_round_gated), not individual slots. Reads the cached total
  * (srvrun_pth.acct_inflight) rather than re-walking every slot per slice,
  * plus the non-STREAM packets in flight (srvrun_bytes_in_flight). RFC 9002
- * 7.5: a PTO probe (probe_n) is not blocked by it. */
+ * 7.5: a PTO probe (probe_n) is not blocked by it, all else waits while one of
+ * several paths is probed (mp_probing). */
 int srvrun_cwnd_has_room(const srvrun_conn* c) {
-  return c->l.path[c->l.txp].probe_n || srvrun_cwnd_fits(c);
+  if (c->l.path[c->l.txp].probe_n) {
+    return 1;
+  }
+  return !c->mp_probing && srvrun_cwnd_fits(c);
 }
 
 /* 1 when the window itself has room for one more packet (RFC 9002 7:

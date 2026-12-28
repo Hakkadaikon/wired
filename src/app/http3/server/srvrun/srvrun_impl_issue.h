@@ -27,11 +27,15 @@ void srvrun_note_cids(srvrun_conn* c);
 /* Replace the IDs the client retired, as far as resend entries are free; the
  * rest waits for a later call. */
 void srvrun_own_replace_all(const srvrun_step_ctx* ctx, srvrun_conn* c);
-/* Give slot's path a fresh server ID as its which-th (0 or 1), and announce
- * it. 0 when the RNG failed: nothing changed. Else srvrun_own_reindex has to
- * follow with the largest result of the batch. */
-int srvrun_own_issue(
-    const srvrun_step_ctx* ctx, srvrun_conn* c, int slot, int which);
+/* Give slot's path a fresh server ID as its which-th (0 or 1); pl gets the
+ * frame that announces it. 0 when the RNG failed: nothing changed. Else
+ * srvrun_own_reindex has to follow with the largest result of the batch. */
+int srvrun_own_make(
+    const srvrun_step_ctx* ctx,
+    srvrun_conn*           c,
+    int                    slot,
+    int                    which,
+    wired_obuf*            pl);
 void srvrun_own_reindex(const srvrun_step_ctx* ctx, int r);
 /* Issue what the paths the client may open lack (srvrun_mp_cid.c). */
 void srvrun_mp_issue(const srvrun_step_ctx* ctx, srvrun_conn* c);

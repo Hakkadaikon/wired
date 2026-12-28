@@ -29,10 +29,11 @@ static void srvrun_pump_path(const srvrun_step_ctx* ctx, int slot) {
 }
 
 /* With several paths there is a choice, but a PTO probe leaves on the path
- * whose timer fired (RFC 10069 5.7). */
+ * whose timer fired (RFC 10069 5.7), and nothing else with it: the rest is for
+ * the path of choice. */
 static void srvrun_pump_paths(const srvrun_step_ctx* ctx, int slot) {
   srvrun_conn* c = &ctx->st->conns[slot];
-  if (c->mp.n > 1 && !c->l.path[c->l.txp].probe_n) {
+  if (c->mp.n > 1 && !c->mp_probing) {
     srvrun_mp_pump(ctx, c);
   } else {
     srvrun_pump_path(ctx, slot);

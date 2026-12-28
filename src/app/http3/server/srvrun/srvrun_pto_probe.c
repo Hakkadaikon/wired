@@ -129,12 +129,14 @@ static void srvrun_pto_probe(const srvrun_step_ctx* ctx, int slot) {
   srvrun_conn*  c = &ctx->st->conns[slot];
   srvloop_path* p = &c->l.path[c->l.txp];
   p->probe_n      = SRVRUN_PTO_PROBES;
+  c->mp_probing   = c->mp.n > 1;
   srvrun_pto_requeue_all(c);
   srvrun_pump_sess(ctx, slot);
   if (p->probe_n == SRVRUN_PTO_PROBES) {
     srvrun_pto_no_data(ctx, c);
   }
-  p->probe_n = 0;
+  p->probe_n    = 0;
+  c->mp_probing = 0;
 }
 
 /* The probe of path p leaves on p itself; a skipped path gets no data. */

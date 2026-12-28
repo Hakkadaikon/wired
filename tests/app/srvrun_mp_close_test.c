@@ -319,6 +319,146 @@ static void test_srvrun_mp_handover_once(void) {
   mpop_done(o);
 }
 
+/* What the client may still send: the limits rise while nothing may leave, and
+ * are told on the new path. No limit is noted as told before (RFC 9000 4.1,
+ * 4.6). */
+static void test_srvrun_mp_handover_credit(void) {
+  mpop*                      o  = mpcl_leave();
+  srvrun_conn*               c  = o->t->c;
+  wired_srvloop_stream_slot* rq = &c->l.streams[1];
+  usz                        n  = 0;
+  u64                        tx;
+  u32                        k;
+  (void)mpop_drain(o);
+  tx                           = c->l.path[1].tx_pn;
+  c->resp[0].in_use            = 0;
+  c->l.wt_streams[0].in_use    = 1;
+  c->l.wt_streams[0].stream_id = 4;
+  c->wt_rx_reaped_total        = 1u << 30;
+  rq->in_use                   = 1;
+  rq->stream_id                = 8;
+  rq->body.on                  = 1;
+  rq->body.base                = 4096;
+  mpop_ping(o, 1, 1);
+  CHECK(c->l.path[1].tx_pn == tx && c->rx_max_data_advertised == 0);
+  CHECK(c->l.wt_streams[0].credit_advertised == 0);
+  CHECK(rq->body.granted == 0);
+  mpcl_answer(o, 1, 1);
+  k = mpcl_kinds(o, 1, 1, &n);
+  CHECK(k & 1u << FK_MAX_STREAM_DATA && k & 1u << FK_MAX_DATA);
+  CHECK(c->rx_max_data_advertised > 1u << 30);
+  CHECK(c->l.wt_streams[0].credit_advertised == WIRED_SRVLOOP_WT_BUF_CAP);
+  CHECK(rq->body.granted == 4096);
+  mpop_done(o);
+}
+
+/* The MAX_STREAMS frames of type type that wait on socket 1 for path 1, by the
+ * last one's value; the others go. */
+static u64 mpcl_max_streams(mpop* o, u8 type) {
+  u64 v = 0;
+  while (mpop_take(o, 1, 1)) {
+    if (o->pl.n > 1 && o->pl.p[0] == type) {
+      (void)varint_decode(o->pl.p + 1, o->pl.n - 1, &v);
+    }
+  }
+  return v;
+}
+
+/* RFC 9000 4.6: streams that end meanwhile raise the limit, and the client may
+ * ask for it (STREAMS_BLOCKED, 0x16 and 0x17). */
+static void test_srvrun_mp_handover_streams(void) {
+  for (u8 uni = 0; uni < 2; uni++) {
+    mpop*           o   = mpcl_leave();
+    srvrun_conn*    c   = o->t->c;
+    srvrun_step_ctx ctx = mpcid_ctx(o->t);
+    u64             tx, want;
+    usz             n = 0;
+    ctx.now_ms        = o->now;
+    (void)mpop_drain(o);
+    c->resp[0].in_use = 0;
+    tx                = c->l.path[1].tx_pn;
+    if (uni) {
+      want = wired_srvloop_uni_stream_limit() + 2;
+      srvrun_grant_uni_streams(&o->t->cfg, c, 2);
+    } else {
+      want = srvrun_stream_limit_base(&ctx) + 2;
+      srvrun_grant_streams(&ctx, c, srvrun_stream_limit_base(&ctx), 2);
+    }
+    mpop_send(o, 1, 1, wired_span_of((const u8[]){0x16 + uni, 5}, 2));
+    CHECK(c->l.path[1].tx_pn == tx);
+    mpop_tick(o, 2000); /* past the times of the repeats */
+    CHECK(!(mpcl_kinds(o, 1, 1, &n) & 1u << FK_MAX_STREAMS));
+    CHECK(uni || c->grant_retries == 2);
+    mpcl_answer(o, 1, 1);
+    CHECK(mpcl_max_streams(o, 0x12 + uni) == want);
+    mpop_done(o);
+  }
+}
+
+/* How many of the frames that wait on socket 1 for path 1 are the start of
+ * stream 0. */
+static int mpcl_starts(mpop* o) {
+  framewalk      it;
+  framewalk_item fr;
+  int            n = 0;
+  while (mpop_take(o, 1, 1)) {
+    framewalk_init(&it, o->pl.p, o->pl.n);
+    while (framewalk_next(&it, &fr)) {
+      /* STREAM without the OFF bit (RFC 9000 19.8) */
+      n += (fr.type & ~3ULL) == 0x08 && fr.start[1] == 0;
+    }
+  }
+  return n;
+}
+
+/* RFC 9110 10.1.1: the 100 (Continue) a request asked for starts its stream,
+ * and the final response follows it. */
+static void test_srvrun_mp_handover_continue(void) {
+  static const u8 dat[] = {0, 0x02, 'h', 'i'};
+  mpop*           o     = mpcl_leave();
+  srvrun_conn*    c     = o->t->c;
+  u8              f[512], body[32];
+  usz             h = 0, n = sr_sl_expect_headers(f, sizeof f, &h);
+  stream_frame    sf = {0, h, sizeof dat, dat, 1};
+  wired_obuf      ob = obuf_of(body, sizeof body);
+  u64             tx;
+  int             at0;
+  c->resp[0].in_use = 0;
+  (void)mpop_drain(o);
+  tx = c->l.path[1].tx_pn;
+  mpop_send(o, 1, 1, wired_span_of(f, n));
+  CHECK(srvrun_send_continue(&o->t->cfg, c, 0) == 0);
+  CHECK(srvrun_req_slot_of(c, 0) && c->l.path[1].tx_pn == tx);
+  mpcl_answer(o, 1, 1);
+  at0 = mpcl_starts(o);
+  CHECK(at0 == 1 && !srvrun_resp_find(c, 0));
+  CHECK(srvrun_continue_shift(c, 0) != 0);
+  tx = srvrun_continue_shift(c, 0);
+  CHECK(appdata_stream_frame(&sf, &ob) == 1);
+  mpop_send(o, 1, 1, wired_span_of(body, ob.len));
+  CHECK(srvrun_resp_find(c, 0) != 0);
+  CHECK(srvrun_resp_find(c, 0)->sess.stream_base_offset == tx);
+  mpop_done(o);
+}
+
+/* A response that starts meanwhile, before the body as a 413 does, takes the
+ * place of the 100 (Continue): no second frame at offset 0 follows. */
+static void test_srvrun_mp_handover_answered(void) {
+  mpop*        o = mpcl_leave();
+  srvrun_conn* c = o->t->c;
+  u8           f[512];
+  usz          h = 0, n = sr_sl_expect_headers(f, sizeof f, &h);
+  c->resp[0].in_use = 0;
+  (void)mpop_drain(o);
+  mpop_send(o, 1, 1, wired_span_of(f, n));
+  CHECK(srvrun_req_slot_of(c, 0) != 0);
+  c->resp[0].in_use = 1; /* on stream 0 */
+  srvrun_start_wt_status(&g_srvrun_env, 0, c, &c->resp[0], 413, 0);
+  mpcl_answer(o, 1, 1);
+  CHECK(mpcl_starts(o) == 1);
+  mpop_done(o);
+}
+
 /* A DATAGRAM waits for the path as well. */
 static void test_srvrun_mp_handover_datagram(void) {
   mpop* o                                      = mpcl_leave();
@@ -925,6 +1065,10 @@ void test_srvrun_mp_closing(void) {
   test_srvrun_mp_handover_ids();
   test_srvrun_mp_handover_kept();
   test_srvrun_mp_handover_once();
+  test_srvrun_mp_handover_credit();
+  test_srvrun_mp_handover_streams();
+  test_srvrun_mp_handover_continue();
+  test_srvrun_mp_handover_answered();
   test_srvrun_mp_handover_datagram();
   test_srvrun_mp_handover_error();
   test_srvrun_mp_waiting_down();

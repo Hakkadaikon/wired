@@ -4,7 +4,6 @@
 
 static int srvrun_req_slot_matches(const wired_srvloop_stream_slot* s, u64 id);
 static int srvrun_req_slot_idx(const srvrun_conn* c, u64 id);
-static wired_srvloop_stream_slot* srvrun_req_slot_mut(srvrun_conn* c, u64 id);
 static int srvrun_wt_capsule_raise(wired_wt_session* s, u64 type, u64 v);
 static int srvrun_wt_close_body_ok(wired_span value);
 
@@ -77,7 +76,7 @@ const wired_srvloop_stream_slot* srvrun_req_slot_of(
 }
 
 /* srvrun_req_slot_of for a slot the caller writes. */
-static wired_srvloop_stream_slot* srvrun_req_slot_mut(srvrun_conn* c, u64 id) {
+wired_srvloop_stream_slot* srvrun_req_slot_mut(srvrun_conn* c, u64 id) {
   int i = srvrun_req_slot_idx(c, id);
   return i < 0 ? 0 : &c->l.streams[i];
 }

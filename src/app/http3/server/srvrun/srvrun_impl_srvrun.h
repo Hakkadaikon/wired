@@ -302,6 +302,9 @@ typedef struct {
   u8 mp_failover;
   /** The slot of the path that carries the data then. */
   u8 mp_data;
+  /** A probe timeout is sending on one of several paths: nothing but its
+   * probes leaves (RFC 9002 6.2.4). */
+  u8 mp_probing;
   /** RFC 9000 18.2/19.9: this connection's send credit -- the peer's
    * initial_max_data (seeded once at handshake confirm, srvrun_boot_finish)
    * raised by any MAX_DATA the peer sends (never lowered, RFC 9000 4.1).

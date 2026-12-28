@@ -6,14 +6,38 @@ static int srvrun_grant_retry_due(const srvrun_conn* c, u64 now_ms);
 static int wt_any_bidi_slot_in_use(const srvrun_conn* c);
 static int wt_any_uni_slot_in_use(const srvrun_conn* c);
 
-static void srvrun_send_max_streams(
+/* The limit in force is owed to the client: srvrun_reannounce_stream_limit or
+ * _uni_ sends it. */
+static void srvrun_owe_max_streams(srvrun_conn* c, int uni) {
+  if (uni) {
+    c->l.streams_blocked_uni_seen_flag = 1;
+  } else {
+    c->l.streams_blocked_seen_flag = 1;
+  }
+}
+
+/* Seal and send the frame; 0 if that failed. Held (srvrun_mp_held), it is owed:
+ * the streams it is for have ended and do not raise the limit again. */
+static int srvrun_max_streams_out(
     const srvrun_cfg* cfg, srvrun_conn* c, int uni, u64 value) {
   u8         out[128];
   wired_obuf ob = obuf_of(out, sizeof out);
+  if (srvrun_mp_held(c)) {
+    srvrun_owe_max_streams(c, uni);
+    return 1;
+  }
   if (!srvrun_seal_max_streams(c, uni, value, &ob)) {
-    return;
+    return 0;
   }
   srvrun_send(cfg, c, wired_span_of(out, ob.len), "MAX_STREAMS sent\n");
+  return 1;
+}
+
+static void srvrun_send_max_streams(
+    const srvrun_cfg* cfg, srvrun_conn* c, int uni, u64 value) {
+  if (!srvrun_max_streams_out(cfg, c, uni, value)) {
+    return;
+  }
   if (uni) {
     c->uni_stream_limit_advertised = value;
   } else {
@@ -59,7 +83,7 @@ static int srvrun_grant_retry_due(const srvrun_conn* c, u64 now_ms) {
 
 void srvrun_grant_retry_slot(const srvrun_step_ctx* ctx, int slot) {
   srvrun_conn* c = &ctx->st->conns[slot];
-  if (!srvrun_grant_retry_due(c, ctx->now_ms)) {
+  if (srvrun_mp_held(c) || !srvrun_grant_retry_due(c, ctx->now_ms)) {
     return;
   }
   c->grant_retries--;

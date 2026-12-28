@@ -70,12 +70,13 @@ static int srvrun_seal_continue(
  * one caller (srvrun_start_app_resp) uses the returned byte length as the
  * final response's wired_sendsess_set_base_offset so it continues the same
  * QUIC stream right after this frame rather than overlapping it. Returns 0
- * (no base offset shift) if sealing failed or cfg has no socket to send on. */
+ * (no base offset shift) if sealing failed, cfg has no socket to send on or no
+ * path may carry it (srvrun_mp_held). */
 usz srvrun_send_continue(const srvrun_cfg* cfg, srvrun_conn* c, u64 stream_id) {
   u8         out[128];
   wired_obuf ob     = obuf_of(out, sizeof out);
   usz        h3_len = 0;
-  if (!srvrun_seal_continue(c, stream_id, &ob, &h3_len)) {
+  if (srvrun_mp_held(c) || !srvrun_seal_continue(c, stream_id, &ob, &h3_len)) {
     return 0;
   }
   srvrun_send(cfg, c, wired_span_of(out, ob.len), "100 Continue sent\n");

@@ -71,10 +71,13 @@ static usz srvrun_own_encode(
 /* The reset token is derived from the worker's static reset key (RFC 9000
  * 10.3.2: it must be reproducible from the CID when the reset is later built
  * for it). */
-int srvrun_own_issue(
-    const srvrun_step_ctx* ctx, srvrun_conn* c, int slot, int which) {
+int srvrun_own_make(
+    const srvrun_step_ctx* ctx,
+    srvrun_conn*           c,
+    int                    slot,
+    int                    which,
+    wired_obuf*            pl) {
   ncid_frame f = {srvrun_own_next(c, slot), 0, c->s.sdrv.iscid_len, {0}, {0}};
-  u8         pl[SRVRUN_RST_PL];
   int        r;
   if (!srvrun_issue_cid(ctx->cfg, ctx->st->table, f.cid, f.cid_len)) {
     return 0;
@@ -82,10 +85,17 @@ int srvrun_own_issue(
   srvrun_own_note(c, slot, which, &f);
   r = srvrun_own_route(ctx, c, slot, which, &f);
   srvboot_reset_token(ctx->cfg->id, f.cid, f.cid_len, f.token);
-  srvrun_send_kept(
-      ctx->cfg, c, pl,
-      srvrun_own_encode(c, slot, &f, wired_mspan_of(pl, sizeof pl)),
-      "NEW_CONNECTION_ID sent\n");
+  pl->len = srvrun_own_encode(c, slot, &f, wired_mspan_of(pl->p, pl->cap));
+  return r;
+}
+
+/* The same, sent. */
+static int srvrun_own_issue(
+    const srvrun_step_ctx* ctx, srvrun_conn* c, int slot, int which) {
+  u8         pl[SRVRUN_RST_PL];
+  wired_obuf ob = obuf_of(pl, sizeof pl);
+  int        r  = srvrun_own_make(ctx, c, slot, which, &ob);
+  srvrun_send_kept(ctx->cfg, c, pl, ob.len, "NEW_CONNECTION_ID sent\n");
   return r;
 }
 

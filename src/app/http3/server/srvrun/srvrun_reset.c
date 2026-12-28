@@ -44,16 +44,20 @@ static void srvrun_grant_wt_slots_credit(
 }
 
 void srvrun_grant_wt_credit(const srvrun_cfg* cfg, srvrun_conn* c) {
+  if (srvrun_mp_held(c)) { /* before a limit is noted as told */
+    return;
+  }
   srvrun_grant_wt_slots_credit(cfg, c);
   srvrun_grant_qenc_credit(cfg, c);
   srvrun_grant_conn_credit(cfg, c);
 }
 
 /* RFC 9000 4.1/19.10: raise slot's stream credit to its window's new end
- * once the window slid (bodywin_credit_due: never past it, only growing). */
+ * once the window slid (bodywin_credit_due: never past it, only growing), or,
+ * held (srvrun_mp_held), in a later step. */
 void srvrun_grant_body_credit(
     const srvrun_cfg* cfg, srvrun_conn* c, wired_srvloop_stream_slot* slot) {
-  u64 v = bodywin_credit_due(&slot->body);
+  u64 v = srvrun_mp_held(c) ? 0 : bodywin_credit_due(&slot->body);
   if (v) {
     srvrun_send_max_stream_data(cfg, c, slot->stream_id, v);
   }
