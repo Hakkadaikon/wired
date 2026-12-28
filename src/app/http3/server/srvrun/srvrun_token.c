@@ -154,7 +154,7 @@ static int srvrun_newtok_due(const srvrun_cfg* cfg, const srvrun_conn* c) {
  * address; srvrun_newtok_seal keeps it for resending until acknowledged. */
 void srvrun_send_new_token(
     const srvrun_step_ctx* ctx, srvrun_conn* c, const srvrun_newtok_mark* m) {
-  u8  out[SRVRUN_RST_PL + 64]; /* + short header and tag */
+  u8  out[SRVRUN_RST_PKT];
   int moved = srvrun_newtok_moved(c, m);
   usz n;
   c->newtok_owed |= (u8)(srvrun_newtok_confirmed_now(c, m) | moved);

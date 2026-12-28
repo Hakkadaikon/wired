@@ -842,20 +842,29 @@ static void srvmp_step_pl(
   wired_srvloop_step(k, wired_mspan_of(pkt, n), &ob);
 }
 
-/* The payload of the server's packet pkt, opened in copy as one of path_id;
- * empty when it does not open. */
-static wired_span srvmp_client_open(
-    const wired_server* s, u32 path_id, wired_span pkt, u8 copy[1500]) {
+/* The payload of the server's packet pkt, opened in copy as one of path_id, to
+ * a client ID of cid_len bytes; empty when it does not open. */
+static wired_span srvmp_client_open_cid(
+    const wired_server* s,
+    u32                 path_id,
+    u8                  cid_len,
+    wired_span          pkt,
+    u8                  copy[1500]) {
   const initial_keys*    k;
   aes128                 hp;
   wired_span             pl = {0, 0};
-  hspkt_onertt_open_desc d  = {wired_mspan_of(copy, pkt.n), 6, 0, path_id};
+  hspkt_onertt_open_desc d = {wired_mspan_of(copy, pkt.n), cid_len, 0, path_id};
   bytes_memcpy(copy, pkt.p, pkt.n);
   CHECK(keysched_get(&s->sched, KS_SERVER_AP, &k) == 1);
   aes128_init(&hp, k->hp);
   return hspkt_onertt_open(&(protect_keys){k, &hp, 0}, &d, &pl)
              ? pl
              : wired_span_of(0, 0);
+}
+
+static wired_span srvmp_client_open(
+    const wired_server* s, u32 path_id, wired_span pkt, u8 copy[1500]) {
+  return srvmp_client_open_cid(s, path_id, 6, pkt, copy);
 }
 
 static int srvmp_client_opens(struct lp_fix* f, u32 path_id, wired_span pkt) {

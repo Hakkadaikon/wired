@@ -11,7 +11,7 @@ void srvrun_send_kept(
     const u8*         pl,
     usz               pln,
     const char*       msg) {
-  u8         out[128];
+  u8         out[SRVRUN_RST_PKT];
   wired_obuf ob = obuf_of(out, sizeof out);
   if (!srvrun_seal_kept(c, pl, pln, &ob)) {
     return;
@@ -35,7 +35,7 @@ void srvrun_send_stop_sending(
  * (backing off like a PTO, RFC 9002 6.2.1). */
 void srvrun_rst_send(
     const srvrun_cfg* cfg, srvrun_conn* c, srvrun_rst* e, u64 now_ms) {
-  u8         out[128];
+  u8         out[SRVRUN_RST_PKT];
   wired_obuf ob = obuf_of(out, sizeof out);
   e->pn         = srvloop_next_key(&c->l, c->l.txp);
   e->due_ms     = now_ms + srvrun_pto_deadline_ms(

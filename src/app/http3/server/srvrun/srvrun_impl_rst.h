@@ -7,6 +7,7 @@
 #include "common/platform/sys/syscall.h"
 #include "transport/conn/cid/peercid/peercid.h"
 #include "transport/conn/cid/retrytoken/newtoken.h"
+#include "transport/packet/header/packet/header.h"
 
 /** Kept resend entries the ID bookkeeping can hold at once: the owed
  * RETIRE_CONNECTION_IDs and the two NEW_CONNECTION_IDs replacing retired
@@ -21,9 +22,10 @@
  * RETIRE_CONNECTION_IDs (PEERCID_RETIRE), the two NEW_CONNECTION_IDs
  * replacing retired IDs and a NEW_TOKEN (RFC 9000 13.3). One NEW_TOKEN goes
  * out per confirmation or validated migration, so more than one may be kept
- * after a migration; with no entry free a token is skipped (it is only an
- * optimisation). An entry lives about one RTT (until ACKed); one that exhausts
- * SRVRUN_PTO_MAX resends tears the connection down. */
+ * after a migration; with no entry free a token is skipped, as a client can do
+ * without one. An entry lives about one RTT (until ACKed). Once kept, every
+ * frame counts alike, a token too: when SRVRUN_PTO_MAX resends are spent its
+ * path is given up, and with the last path the connection. */
 #define SRVRUN_RST_RETX                                       \
   (WIRED_SRVLOOP_MAX_STREAMS + WIRED_SRVLOOP_MAX_WT_STREAMS + \
    WIRED_SRVLOOP_MAX_WT_UNI_STREAMS + SRVRUN_WT_SEND_SLOTS +  \
@@ -37,6 +39,16 @@
  * frame for one address (1 + 1 + SRVRUN_NEWTOK_LEN 57 = 59) fits too. For
  * several (RFC 10069 3.1.3) it is 1 + 2 + the token: 156 for four. */
 #define SRVRUN_RST_PL (WIRED_PATH_SLOTS > 1 ? 4 + NEWTOKEN_WIRE_MAX : 64)
+
+/* Room for a packet with kept frames: they, the short header (1 byte, the
+ * connection ID and at most 4 of packet number, RFC 9000 17.3.1) and the AEAD
+ * tag (RFC 9001 5.3). Sealing into less fails, and an entry that cannot be sent
+ * spends its resends all the same. */
+#define SRVRUN_RST_PKT (SRVRUN_RST_PL + 64)
+_Static_assert(
+    SRVRUN_RST_PKT >= SRVRUN_RST_PL + 1 + WIRED_MAX_CID_LEN + 4 + 16,
+    "a kept control packet fits its buffer");
+_Static_assert(SRVRUN_RST_PL <= 255, "srvrun_rst.pln is one byte");
 
 /* One control packet awaiting its ACK: the exact frames sent, resent
  * verbatim so a final size or stream offset never changes (RFC 9000

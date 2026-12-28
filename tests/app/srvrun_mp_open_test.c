@@ -13,6 +13,7 @@ typedef struct {
   i64        fd[MPOP_SOCKS]; /* fd[0] is path 0's */
   sockaddr   at[MPOP_SOCKS];
   u64        pn[256]; /* the client's next packet number, by path ID */
+  u8         cid20;   /* 1: the client's IDs of path 1 have 20 bytes */
   u64        now;
   u8         pkt[PMTU_MAX], copy[1500]; /* the last mpop_take */
   usz        n;
@@ -29,8 +30,9 @@ static const u8 g_mpop_ping[4] = {0x01};
 static int mpop_take(mpop* o, int s, u32 path_id) {
   srvrun_stage_flush(&o->t->cfg);
   o->n  = rfcpin_recv(o->fd[s], o->pkt);
-  o->pl = o->n ? srvmp_client_open(
-                     &o->t->c->s, path_id, wired_span_of(o->pkt, o->n), o->copy)
+  o->pl = o->n ? srvmp_client_open_cid(
+                     &o->t->c->s, path_id, o->cid20 && path_id == 1 ? 20 : 6,
+                     wired_span_of(o->pkt, o->n), o->copy)
                : wired_span_of(0, 0);
   return o->n != 0;
 }
@@ -1032,6 +1034,39 @@ static void test_srvrun_mp_token(void) {
   mpop_done(o);
 }
 
+/* RFC 9000 13.3, 19.7: the packet with the longest token there is, to the
+ * longest connection ID, is lost, and the frame is sent again as it was. */
+static void test_srvrun_mp_token_lost(void) {
+  mpop*      o = mpop_new();
+  u64        t = wired_clock_epoch_secs();
+  ncid_frame f = {1, 1, 20, {0}, {7}};
+  sockaddr   a;
+  u8  pl[SRVRUN_RST_PL], tok[SRVRUN_NEWTOK_MAX], again[SRVRUN_NEWTOK_MAX];
+  usz n, m = 0;
+  mpop_send(o, 0, 0, wired_span_of(pl, mpfr_ncid_encode(pl, sizeof pl, 1, &f)));
+  (void)mpop_drain(o);
+  for (u8 h = 3; h < 1 + WIRED_PATH_SLOTS; h++) {
+    wired_udp_addr(&a, 9, (const u8[4]){127, 0, 0, h});
+    srvrun_newtok_note(o->t->c, &a);
+  }
+  mpop_host(o, 1, 2);
+  o->cid20 = 1;
+  n        = mpop_open_token(o, 1, 1, tok);
+  CHECK(n == SRVRUN_NEWTOK_MAX);
+  /* the resend leaves on path 1, too: path 0 answers even less */
+  o->t->c->pth[0].skipped      = 1;
+  o->t->c->l.path[0].pto_count = 9;
+  for (int k = 0; k < 30 && !m; k++) {
+    mpop_tick(o, 100);
+    m = mpop_token(o, 1, 1, again);
+  }
+  CHECK(m == n && ct_diffn(tok, again, n) == 0);
+  CHECK(srvrun_newtok_ok(
+      &o->at[1], sdrv_wire_version(&o->t->c->s.sdrv), wired_span_of(again, m),
+      t));
+  mpop_done(o);
+}
+
 /* The token names an IP address without its port (RFC 9000 8.1.4), so a second
  * path from the same host adds nothing. */
 static void test_srvrun_mp_token_same_host(void) {
@@ -1092,6 +1127,7 @@ static void test_srvrun_mp_token_other_path(void) {
 void test_srvrun_mp_opening(void) {
 #if WIRED_PATH_SLOTS > 1
   test_srvrun_mp_token();
+  test_srvrun_mp_token_lost();
   test_srvrun_mp_token_same_host();
   test_srvrun_mp_token_newest();
   test_srvrun_mp_token_other_path();

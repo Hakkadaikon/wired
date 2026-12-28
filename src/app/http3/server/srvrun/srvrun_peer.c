@@ -15,7 +15,7 @@ static void srvrun_deliver_one_wt_reset(
 /* Seal and send latch entry i's RESET_STREAM as its own 1-RTT packet. */
 static void srvrun_send_wt_stream_reset(
     const srvrun_cfg* cfg, srvrun_conn* c, usz i) {
-  u8         out[128];
+  u8         out[SRVRUN_RST_PKT];
   wired_obuf ob = obuf_of(out, sizeof out);
   if (!srvrun_seal_wt_stream_reset(c, i, &ob)) {
     return;
