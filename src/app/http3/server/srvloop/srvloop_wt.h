@@ -192,10 +192,12 @@ typedef struct {
    * packets; each frame's data is written at its offset here and the request
    * is decoded only once FIN arrives. A byte past the window
    * is past the stream's credit (req_over, flow_control_violation). */
-  u8  req_buf[BODYWIN_CAP]; /**< offset-indexed request stream bytes */
-  usz req_len;              /**< highest offset+len written into req_buf */
-  u8  req_fin;              /**< 1 once a request-stream FIN was seen */
-  int req_done;             /**< 1 once this request was decoded/answered */
+  u8 req_buf[BODYWIN_CAP]; /**< offset-indexed request stream bytes */
+  /** Bytes of req_buf that may be read: up to the first gap once a step has
+   * looked at the stream (within one, the highest offset + length landed). */
+  usz req_len;
+  u8  req_fin;  /**< 1 once a request-stream FIN was seen */
+  int req_done; /**< 1 once this request was decoded/answered */
   /** RFC 9114 4.1: 1 once this stream's FIN arrived without enough of the
    * request to decode (e.g. a truncated HEADERS frame) -- req_done is also
    * set in this case (decode is attempted at most once), but no request was

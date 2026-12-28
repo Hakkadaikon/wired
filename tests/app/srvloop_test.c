@@ -4103,6 +4103,168 @@ static void test_srvloop_stray_full_spares_requests(void) {
   CHECK(f.l.strays.n == WIRED_SRVLOOP_STRAY_MAX);
 }
 
+/* No request was seen on f and nothing about its streams was found wrong. */
+static void lp_no_request(const struct lp_fix* f) {
+  CHECK(f->l.h3peer.error == 0 && f->l.qpack_stream_violation == 0);
+  CHECK(f->l.req_frame_error == 0 && f->l.incomplete_n == 0);
+  CHECK(f->l.frame_unexpected_n == 0 && f->l.done_n == 0);
+  CHECK(g_lp_body.bytes == 0 && g_lp_body.fins == 0);
+}
+
+/* draft-ietf-webtrans-http3-15 4.3: a stream that starts with the signal is
+ * WebTransport, whatever follows. With the stash full its bytes are kept by the
+ * request path alone, and must not be read as HTTP/3 frames there: neither at
+ * its FIN nor before, nor by a request body's reader. */
+static void test_srvloop_stray_full_signal_is_no_request(void) {
+  static u8 s[BODYWIN_CAP];
+  static u8 w[3][400] = {
+      {0x40, 0x41, 0, 0x01, 0x04, 0, 0, 0, 0}, /* HEADERS, no valid section */
+      {0x40, 0x41, 0, 0x00, 0x02, 'h', 'i'},   /* DATA */
+      {0x40, 0x41, 0}};                        /* HEADERS, DATA */
+  usz           len[3] = {9, 7, 0}, at;
+  struct lp_fix f;
+  u8            out[1024], fr[400];
+  wired_obuf    ob = {out, sizeof out, 0};
+  (void)lp_window_edge_post(s, &at);
+  s[at - 2] = 0x40; /* a DATA frame of two bytes */
+  s[at - 1] = 0x02;
+  bytes_memcpy(w[2] + 3, s, at + 2);
+  len[2] = 3 + at + 2;
+  for (usz k = 0; k < 12; k++) {
+    const u8* b   = w[k / 4];
+    usz       n   = len[k / 4];
+    u64       pn  = 3;
+    u8        fin = (u8)(k & 1);
+    lp_confirm_streaming(&f, &ob);
+    f.l.on_body = k & 2 ? lp_body_sink : 0;
+    lp_early_fill(&f, &pn, WIRED_SRVLOOP_STRAY_MAX);
+    lp_stray_step(
+        &f, pn, fr, lp_stream_frame_at(fr, sizeof fr, 4, 1, b + 1, n - 1, fin));
+    CHECK(!lp_stray_acked(&f, pn++));
+    lp_uni_piece(&f, pn, 4, b, 0, 1, 0);
+    lp_no_request(&f);
+  }
+}
+
+/* RFC 9000 2.2: bytes that have not arrived are not read. The start of a
+ * request ahead of a gap is not a HEADERS frame yet, although bytes behind the
+ * gap are here. */
+static void test_srvloop_request_gap_not_read(void) {
+  static u8     s[BODYWIN_CAP];
+  struct lp_fix f;
+  u8            out[1024];
+  wired_obuf    ob = {out, sizeof out, 0};
+  usz           at;
+  (void)lp_window_edge_post(s, &at);
+  lp_confirm_streaming(&f, &ob);
+  f.l.on_body = 0;
+  lp_uni_piece(&f, 3, 4, s, 8, 12, 0);
+  lp_uni_piece(&f, 4, 4, s, 0, 2, 0);
+  lp_no_request(&f);
+}
+
+/* Only the first bytes of a stream are the signal: body bytes that look like it
+ * reach the application. */
+static void test_srvloop_body_like_signal(void) {
+  static u8     s[BODYWIN_CAP];
+  struct lp_fix f;
+  u8            out[1024], fr[400];
+  wired_obuf    ob = {out, sizeof out, 0};
+  usz           at;
+  (void)lp_window_edge_post(s, &at);
+  s[at]     = 0x40;
+  s[at + 1] = 0x41;
+  lp_confirm_streaming(&f, &ob);
+  lp_stray_step(&f, 3, fr, lp_stream_frame_at(fr, sizeof fr, 4, 0, s, at, 0));
+  lp_uni_piece(&f, 4, 4, s, at, at + 4, 0);
+  CHECK(g_lp_body.bytes == 4);
+}
+
+/* What on_body got in lp_cutreq_random: byte i of a body is (u8)(i * 7). */
+static struct {
+  usz n;
+  usz bad;
+  int fins;
+} g_lp_cutreq;
+
+static void lp_cutreq_take(wired_span body, int fin) {
+  for (usz i = 0; i < body.n; i++) {
+    g_lp_cutreq.bad += body.p[i] != (u8)(g_lp_cutreq.n++ * 7);
+  }
+  g_lp_cutreq.fins += fin;
+}
+
+static int lp_cutreq_sink(
+    void*                       ctx,
+    const wired_h3reqdrive_req* req,
+    u64                         stream_id,
+    wired_span                  chunk,
+    int                         fin) {
+  (void)ctx;
+  (void)req;
+  CHECK(stream_id == 4);
+  lp_cutreq_take(chunk, fin != 0);
+  return 1;
+}
+
+/* After a step: the request is served as the server does it, its slot given
+ * back. */
+static void lp_cutreq_serve(struct lp_fix* f) {
+  int i    = srvloop_stream_slot_find(&f->l, 4);
+  int done = f->l.on_body ? g_lp_cutreq.fins == 1 : f->l.done_n == 1;
+  CHECK(f->l.h3peer.error == 0 && f->l.qpack_stream_violation == 0);
+  CHECK(f->l.req_frame_error == 0 && f->l.incomplete_n == 0);
+  CHECK(f->l.frame_unexpected_n == 0 && f->l.transport_error == 0);
+  if (i < 0 || !done) {
+    return;
+  }
+  if (!f->l.on_body) {
+    lp_cutreq_take(
+        wired_span_of(f->l.streams[i].req.body, f->l.streams[i].req.body_len),
+        1);
+  }
+  CHECK(f->l.streams[i].req.method_len == 4);
+  wired_srvloop_slot_release(&f->l, 4);
+}
+
+/* A valid request of body bytes, cut anywhere, sent in any order with pieces
+ * repeated: no part of it is an error on the way, and it is served once, with
+ * its content. */
+static void lp_cutreq_random(usz body, int streaming, u32* seed) {
+  static u8     s[BODYWIN_CAP];
+  struct lp_fix f;
+  u8            out[1024], done[64] = {0};
+  usz           cut[65], n = 0, left, at, total, step = 0;
+  wired_obuf    ob = {out, sizeof out, 0};
+  (void)lp_window_edge_post(s, &at);
+  s[at - 2] = 0x40;
+  s[at - 1] = (u8)body;
+  total     = body ? at + body : at - 3;
+  for (usz p = 0; p < total; p += 1 + lp_cut_rand(seed, 14)) {
+    cut[n++] = p;
+  }
+  cut[n] = total;
+  lp_confirm(&f, &ob);
+  f.l.on_body = streaming ? lp_cutreq_sink : 0;
+  bytes_memset(&g_lp_cutreq, 0, sizeof g_lp_cutreq);
+  for (left = n; left || step < n + 4; step++) {
+    usz k = lp_cut_rand(seed, (u32)n);
+    lp_uni_piece(&f, 3 + step, 4, s, cut[k], cut[k + 1], k == n - 1);
+    lp_cutreq_serve(&f);
+    left -= !done[k];
+    done[k] = 1;
+  }
+  CHECK(g_lp_cutreq.fins == 1 && g_lp_cutreq.bad == 0);
+  CHECK(g_lp_cutreq.n == body && f.l.strays.n == 0);
+}
+
+static void test_srvloop_request_random_arrival(void) {
+  u32 seed = 7;
+  for (usz it = 0; it < 400; it++) {
+    lp_cutreq_random(it & 1 ? 20 : 0, it & 2, &seed);
+  }
+}
+
 /* Which piece goes next: any, but the first one only once late steps are over,
  * and one that was acknowledged only now and then. */
 static usz lp_early_pick(const u8* done, usz n, int late, u32* seed) {
@@ -9887,6 +10049,10 @@ void test_srvloop(void) {
   test_srvloop_stray_one_packet_uploads();
   test_srvloop_stray_full_refuses_each();
   test_srvloop_stray_full_spares_requests();
+  test_srvloop_stray_full_signal_is_no_request();
+  test_srvloop_request_gap_not_read();
+  test_srvloop_body_like_signal();
+  test_srvloop_request_random_arrival();
   test_srvloop_wt_bidi_early_random();
   test_srvloop_wt_stray_random_arrival_loses_nothing();
   test_srvloop_wt_uni_type_cut_after_one_byte();

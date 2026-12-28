@@ -1,7 +1,5 @@
 #include "app/http3/server/srvloop/dispatch_impl.h"
 
-static int route_body_start(
-    const wired_srvloop_dispatch_ctx* ctx, wired_srvloop_stream_slot* slot);
 static int  route_body_length_ok(wired_h3reqdrive_req* r, usz n, int fin);
 static int  route_body_cl_ok(wired_h3reqdrive_req* r, usz n, int fin);
 static int  route_body_sink(void* ctx, wired_span chunk, int fin);
@@ -23,20 +21,6 @@ static int reassemble_routed(
     const wired_srvloop_dispatch_ctx* ctx, const wired_srvloop_dispatch_in* in);
 static int reassemble_single(
     const wired_srvloop_dispatch_ctx* ctx, const wired_srvloop_dispatch_in* in);
-
-/* Start streaming slot's body once its HEADERS frame is whole: decode it
- * and slide it out of the window. 0 leaves the slot on the buffered path
- * (no whole HEADERS yet, undecodable, or a CONNECT). */
-static int route_body_start(
-    const wired_srvloop_dispatch_ctx* ctx, wired_srvloop_stream_slot* slot) {
-  usz n = srvloop_route_body_head_len(slot);
-  if (!n || !srvloop_route_body_decode(ctx, slot, n)) {
-    return 0;
-  }
-  bodywin_consume(&slot->body, slot->req_buf, n);
-  slot->body.on = 1;
-  return 1;
-}
 
 /* RFC 9114 4.1.2 / RFC 9110 8.6 (9110-011): the streamed DATA never runs
  * past a declared Content-Length and meets it exactly at the end. */
@@ -116,7 +100,7 @@ static void route_body_pump(wired_srvloop* l, int i) {
 /* slot streams its body: already started, or starts now. */
 static int route_body_ready(
     const wired_srvloop_dispatch_ctx* ctx, wired_srvloop_stream_slot* slot) {
-  return slot->body.on || route_body_start(ctx, slot);
+  return slot->body.on || srvloop_route_body_start(ctx, slot);
 }
 
 /* Stream slot i's body to on_body once its HEADERS are whole. */
@@ -145,6 +129,12 @@ static int route_answered_early(const wired_srvloop_dispatch_ctx* ctx, int i) {
          bodywin_fin_gap(&ctx->l->streams[i].body);
 }
 
+/* Slot i holds no request to decode now. */
+static int route_no_request(const wired_srvloop_dispatch_ctx* ctx, int i) {
+  return srvloop_slot_is_wt(&ctx->l->streams[i]) ||
+         route_answered_early(ctx, i);
+}
+
 /* Decode slot i's request if it just completed, using the slot's OWN
  * scratch/req storage (each stream's decoded views must stay alive
  * independently of the others'). */
@@ -158,10 +148,12 @@ void srvloop_route_complete_slot(
   wired_srvloop_dispatch_in  sin  = {
       in->payload, wired_mspan_of(slot->req_scratch, sizeof slot->req_scratch),
       &got, &slot->req};
-  if (route_answered_early(ctx, i)) {
+  if (route_no_request(ctx, i)) {
     return;
   }
-  slot->req_len = bodywin_clip(&slot->body, slot->req_len); /* RFC 9000 4.5 */
+  /* Up to the first gap (RFC 9000 2.2) or the final size (4.5): what the
+   * buffer holds behind that is not the request's. */
+  slot->req_len = bodywin_clip(&slot->body, bodywin_frontier(&slot->body));
   if (!srvloop_request_complete(ctx->h3, &acc, &sin)) {
     srvloop_route_note_qpack(
         ctx->l, i); /* RFC 9204 2.2.3: no FIN may ever come */

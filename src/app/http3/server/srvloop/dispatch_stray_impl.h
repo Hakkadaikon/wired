@@ -43,5 +43,6 @@ void                srvloop_head_drop(wired_srvloop* l, wired_srvloop_head* h);
 /* dispatch_wt_bidi.c: client bidi stream id has a slot and has proved to be a
  * request. */
 int srvloop_req_known(const wired_srvloop* l, u64 id);
+int srvloop_slot_is_wt(const wired_srvloop_stream_slot* s);
 
 #endif

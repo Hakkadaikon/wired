@@ -45,6 +45,14 @@ static int req_type_in(const wired_srvloop_stream_slot* s) {
           !srvloop_is_wt_stream_signal(got));
 }
 
+/* The stream in s starts with the WebTransport signal: the stray stash refused
+ * its frames, and the request path stored them. They are no request; the peer
+ * sends them again. */
+int srvloop_slot_is_wt(const wired_srvloop_stream_slot* s) {
+  return !s->body.base && srvloop_is_wt_stream_signal(wired_span_of(
+                              s->req_buf, bodywin_frontier(&s->body)));
+}
+
 int srvloop_req_known(const wired_srvloop* l, u64 id) {
   int i = srvloop_stream_slot_find(l, id);
   return i >= 0 && req_type_in(&l->streams[i]);

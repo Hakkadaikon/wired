@@ -4,6 +4,10 @@
 static int route_body_overflowed(const wired_srvloop_stream_slot* slot);
 static u16 route_too_large_status(const wired_srvloop_stream_slot* slot);
 static int route_window_stuck(const wired_srvloop_stream_slot* slot);
+static int route_body_decode(
+    const wired_srvloop_dispatch_ctx* ctx,
+    wired_srvloop_stream_slot*        slot,
+    usz                               n);
 static int route_body_unsendable(
     const wired_srvloop* l, const wired_srvloop_stream_slot* s);
 static int route_is_over(const wired_srvloop_dispatch_ctx* ctx, int i);
@@ -85,7 +89,7 @@ usz srvloop_route_body_head_len(const wired_srvloop_stream_slot* slot) {
  * touches: the n bytes end at the HEADERS frame, so no body view points
  * into req_buf when the body later slides through it. 1 for a decoded
  * non-CONNECT request. */
-int srvloop_route_body_decode(
+static int route_body_decode(
     const wired_srvloop_dispatch_ctx* ctx,
     wired_srvloop_stream_slot*        slot,
     usz                               n) {
@@ -94,6 +98,20 @@ int srvloop_route_body_decode(
       wired_mspan_of(slot->req_scratch, sizeof slot->req_scratch), 0};
   return wired_h3srv_on_request_raw(ctx->h3, &rin, &slot->req) &&
          !srvloop_req_method_is_connect(&slot->req);
+}
+
+/* Start streaming slot's body once its HEADERS frame is whole: decode it
+ * and slide it out of the window. 0 leaves the slot on the buffered path
+ * (no whole HEADERS yet, undecodable, or a CONNECT). */
+int srvloop_route_body_start(
+    const wired_srvloop_dispatch_ctx* ctx, wired_srvloop_stream_slot* slot) {
+  usz n = srvloop_route_body_head_len(slot);
+  if (!n || !route_body_decode(ctx, slot, n)) {
+    return 0;
+  }
+  bodywin_consume(&slot->body, slot->req_buf, n);
+  slot->body.on = 1;
+  return 1;
 }
 
 /* s's send side already ended (an early STOP_SENDING was answered with
