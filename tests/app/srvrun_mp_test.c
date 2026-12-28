@@ -2186,6 +2186,143 @@ static void test_srvrun_mp_send_own_path(void) {
   wired_udp_close(fd[0]);
   wired_udp_close(fd[1]);
 }
+/* --- picoquic's packets (picoquic_mp_golden.h) --- */
+
+#include "picoquic_mp_golden.h"
+
+/* The PATH_NEW_CONNECTION_ID frames in picoquic's log. */
+static const struct {
+  u8 path_id, seq, cid[8], token[16];
+} g_picomp_log[11] = {
+    {0,
+     1,
+     {0x2c, 0x57, 0xe8, 0x35, 0xfc, 0x47, 0x44, 0xbd},
+     {0xef, 0x70, 0xf9, 0xee, 0x99, 0x7e, 0x43, 0xa2, 0x9e, 0x78, 0x98, 0x3a,
+      0xe1, 0xd8, 0xc1, 0x51}},
+    {0,
+     2,
+     {0x33, 0xea, 0x5c, 0x29, 0x0e, 0x33, 0x17, 0x81},
+     {0x07, 0x83, 0x29, 0x92, 0xc3, 0x31, 0x00, 0xab, 0x3a, 0x3e, 0xeb, 0x72,
+      0x70, 0x59, 0x08, 0xf4}},
+    {0,
+     3,
+     {0xdb, 0xb7, 0x30, 0x2b, 0x55, 0x88, 0xb6, 0xfc},
+     {0xb3, 0x11, 0xfb, 0x46, 0xb0, 0x5b, 0x1e, 0x86, 0x85, 0xac, 0xa2, 0xcf,
+      0xb1, 0xe8, 0x40, 0x24}},
+    {1,
+     0,
+     {0xda, 0x43, 0x82, 0x0d, 0x1f, 0xa1, 0x1e, 0x60},
+     {0x0a, 0x5f, 0x79, 0x7f, 0x19, 0x3e, 0xa8, 0x1f, 0xf7, 0x45, 0x66, 0x4b,
+      0x60, 0xd1, 0xa2, 0x05}},
+    {1,
+     1,
+     {0xfc, 0x9d, 0x14, 0x41, 0x17, 0x6a, 0xe8, 0xd2},
+     {0xd8, 0x51, 0x13, 0x5d, 0x2b, 0xed, 0x2b, 0xaf, 0x7a, 0x19, 0x4f, 0x60,
+      0x3e, 0xeb, 0xcf, 0x51}},
+    {1,
+     2,
+     {0x62, 0x80, 0x87, 0xab, 0x13, 0x5f, 0x46, 0xf8},
+     {0x73, 0xc6, 0xea, 0xb4, 0xd7, 0xcc, 0x72, 0xaa, 0xfa, 0x81, 0x6a, 0xb7,
+      0xab, 0x9e, 0x78, 0x87}},
+    {1,
+     3,
+     {0x6a, 0x54, 0x97, 0x1c, 0xef, 0xc5, 0x05, 0x8e},
+     {0xf9, 0x55, 0xd4, 0xf1, 0x4a, 0xf1, 0x99, 0x1b, 0xe3, 0x77, 0xfa, 0x24,
+      0xf9, 0x16, 0x00, 0xf6}},
+    {2,
+     0,
+     {0xb9, 0xe5, 0xa2, 0x6a, 0xf9, 0x18, 0xf5, 0x95},
+     {0xd0, 0xde, 0x74, 0x9f, 0xab, 0xf2, 0x36, 0x0a, 0x80, 0x54, 0x1e, 0xeb,
+      0xe4, 0x65, 0xd5, 0xca}},
+    {2,
+     1,
+     {0xe4, 0x75, 0xc0, 0x6d, 0x86, 0xd0, 0xdf, 0x48},
+     {0x35, 0x6a, 0x2e, 0xc5, 0x38, 0xab, 0x4a, 0x8a, 0x8a, 0x8c, 0xab, 0x20,
+      0x7a, 0x04, 0x03, 0x32}},
+    {2,
+     2,
+     {0x15, 0xd0, 0xb1, 0x77, 0x3b, 0x8b, 0x43, 0x07},
+     {0x3a, 0x5d, 0x76, 0xdb, 0xb0, 0x23, 0xd7, 0x4d, 0xf0, 0x8d, 0x39, 0xaa,
+      0x95, 0x72, 0x07, 0x93}},
+    {2,
+     3,
+     {0x12, 0xdf, 0xe2, 0xd9, 0x78, 0x4b, 0xcd, 0x37},
+     {0x97, 0xc4, 0x45, 0xdd, 0x3c, 0x98, 0x7f, 0x3e, 0xa3, 0x6a, 0x87, 0xed,
+      0x4e, 0xd3, 0x38, 0x54}}};
+
+static void srvmp_pico_ncid(void) {
+  framewalk      it;
+  framewalk_item fr;
+  framewalk_init(&it, g_picomp_ncid, sizeof g_picomp_ncid);
+  for (usz i = 0; i < 11; i++) {
+    ncid_frame f  = {0};
+    u64        id = 99;
+    CHECK(framewalk_next(&it, &fr) == 1);
+    CHECK(mpfr_ncid_decode(fr.start, fr.remaining, &id, &f) != 0);
+    CHECK(id == g_picomp_log[i].path_id && f.seq == g_picomp_log[i].seq);
+    CHECK(f.retire_prior_to == 0 && f.cid_len == 8);
+    CHECK(ct_diffn(f.cid, g_picomp_log[i].cid, 8) == 0);
+    CHECK(ct_diffn(f.token, g_picomp_log[i].token, 16) == 0);
+  }
+  CHECK(framewalk_next(&it, &fr) == 1 && frame_classify(fr.type) == FK_STREAM);
+}
+
+/* The PATH_ACK frame at p: its ranges, the largest first, and ECT(0). */
+static usz srvmp_pico_ack(
+    const u8* p, usz n, u64 path_id, usz ranges, const ack_range* r, u64 ect0) {
+  ack_frame f   = {0};
+  u64       id  = 99;
+  usz       len = mpfr_ack_decode(p, n, &id, &f);
+  CHECK(len != 0 && id == path_id && f.ack_delay == 0);
+  CHECK(f.has_ecn && f.ect0 == ect0 && f.ect1 == 0 && f.ce == 0);
+  CHECK(f.n_ranges == ranges);
+  for (usz i = 0; i < ranges; i++) {
+    CHECK(f.ranges[i].hi == r[i].hi && f.ranges[i].lo == r[i].lo);
+  }
+  return len;
+}
+
+/* RFC 10069 4: what picoquic wrote, read with our decoders, is what its own log
+ * says it sent. */
+static void test_mp_picoquic_packets(void) {
+  static const u8 chal[8] = {0x36, 0x70, 0x98, 0xa0, 0x89, 0xab, 0xc0, 0x0f};
+  static wired_srvloop l;
+  mpath                mp;
+  mpfr_pair            ab = {0};
+  u8                   d[8];
+  usz                  n;
+  CHECK(
+      path_decode(
+          g_picomp_challenge, sizeof g_picomp_challenge, FRAME_PATH_CHALLENGE,
+          d) != 0);
+  CHECK(ct_diff8(d, chal) == 0);
+  CHECK(
+      framewalk_kinds(SRVMP_SPAN(g_picomp_challenge)) ==
+      (1u << FK_PATH_CHALLENGE | 1u << FK_PADDING));
+  n = srvmp_pico_ack(
+      g_picomp_ack, sizeof g_picomp_ack, 0, 2,
+      (const ack_range[]){{43, 42}, {40, 0}}, 43);
+  srvmp_pico_ack(
+      g_picomp_ack + n, sizeof g_picomp_ack - n, 1, 1,
+      (const ack_range[]){{0, 0}}, 1);
+  srvmp_pico_ncid();
+  n = srvmp_pico_ack(
+      g_picomp_abandon, sizeof g_picomp_abandon, 1, 1,
+      (const ack_range[]){{1012, 913}}, 1011);
+  n += srvmp_pico_ack(
+      g_picomp_abandon + n, sizeof g_picomp_abandon - n, 0, 1,
+      (const ack_range[]){{1263, 1242}}, 1257);
+  CHECK(
+      mpfr_pair_decode(
+          g_picomp_abandon + n, sizeof g_picomp_abandon - n, &ab) != 0);
+  CHECK(ab.type == MPFR_PATH_ABANDON && ab.v[0] == 0 && ab.v[1] == 0x3e);
+  mpath_init(&mp, 2, 3);
+  l.mp    = &mp;
+  l.mp_on = 1;
+  CHECK(srvloop_gather_mp(&l, g_picomp_abandon, sizeof g_picomp_abandon) == 1);
+  CHECK(mp.slot[0].abandon_rx == 1 && mp.slot[1].abandon_rx == 0);
+}
+
 #endif
 
 /* RFC 10069 5: one more path costs a connection less than 16 KB. */
@@ -2249,6 +2386,7 @@ static void test_srvrun_mp_one_path_timers(void) {
 
 void test_srvrun_mp(void) {
 #if WIRED_PATH_SLOTS > 1
+  test_mp_picoquic_packets();
   test_srvrun_mp_max_pto();
   test_srvrun_mp_tx_default();
   test_srvrun_mp_wake_earliest_path();

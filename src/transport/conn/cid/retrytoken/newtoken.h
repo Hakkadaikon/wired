@@ -3,6 +3,7 @@
 
 #include "common/bytes/span/span.h"
 #include "common/platform/sys/syscall.h"
+#include "common/profile/path_slots.h"
 
 /* RFC 9000 8.1.3: a server may send a NEW_TOKEN frame after the handshake so
  * a future connection can skip address validation. Unlike a Retry token
@@ -28,6 +29,12 @@
 #define NEWTOKEN_NONCE 16 /* CSPRNG bytes making each token unique */
 #define NEWTOKEN_MAC 32   /* HMAC-SHA256 output */
 #define NEWTOKEN_WIRE_LEN (8 + NEWTOKEN_NONCE + NEWTOKEN_MAC)
+/* A token for as many addresses as a connection has paths (RFC 10069 3.1.3):
+ * every further one adds its own HMAC over the same issue time and nonce, so a
+ * use from any of them uses up the token for all. Leaving one out only makes
+ * the token good for fewer addresses. */
+#define NEWTOKEN_WIRE_MAX \
+  (NEWTOKEN_WIRE_LEN + (WIRED_PATH_SLOTS - 1) * NEWTOKEN_MAC)
 
 /* RFC 9000 8.1.3 leaves the exact lifetime to the implementation ("SHOULD
  * ensure that tokens expire ... limiting their usefulness to an attacker").
@@ -47,9 +54,15 @@ int newtoken_wire_make(
     u64        now_secs,
     u8         token[NEWTOKEN_WIRE_LEN]);
 
+/* Make the token of n bytes, below NEWTOKEN_WIRE_MAX, good for addr, too.
+ * Returns its new length. */
+usz newtoken_wire_add(
+    const u8 key[NEWTOKEN_KEY], wired_span addr, u8* token, usz n);
+
 /* Verify a presented wire token against the presenting address and current
- * time. Accepts only if: the token is exactly NEWTOKEN_WIRE_LEN bytes,
- * its HMAC matches (constant-time), and now_secs is within
+ * time. Accepts only if: the token has the length of one for 1 to
+ * WIRED_PATH_SLOTS addresses, one of its HMACs matches (constant-time), and
+ * now_secs is within
  * NEWTOKEN_MAX_AGE_SECS of the token's issued_at (RFC 9000 8.1.3
  * expiry; a token from the future, e.g. a manipulated timestamp, is also
  * rejected). On success returns 1 and sets *issued_at and *nonce (a view

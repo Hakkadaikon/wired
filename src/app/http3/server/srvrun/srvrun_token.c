@@ -10,8 +10,7 @@ static void srvrun_newtok_bind(
 static int srvrun_newtok_tagged(wired_span token);
 static int srvrun_newtok_confirmed_now(
     const srvrun_conn* c, const srvrun_newtok_mark* m);
-static int srvrun_newtok_moved(
-    const srvrun_conn* c, const srvrun_newtok_mark* m);
+static int srvrun_newtok_moved(srvrun_conn* c, const srvrun_newtok_mark* m);
 static int srvrun_newtok_due(const srvrun_cfg* cfg, const srvrun_conn* c);
 
 /* RFC 9000 8.1.4: bound to the client's IP address only (a later
@@ -33,6 +32,42 @@ usz srvrun_newtok_make(
     return 0;
   }
   return SRVRUN_NEWTOK_LEN;
+}
+
+/* The entry of tok_addr that a takes: the one with its IP address, a free one
+ * or the oldest. */
+static int srvrun_newtok_entry(const srvrun_conn* c, const sockaddr* a) {
+  int i = 0;
+  while (i < c->tok_addrs &&
+         ct_diffn(c->tok_addr[i].addr, a->addr, sizeof a->addr) != 0) {
+    i++;
+  }
+  return (int)u64_min((u64)i, WIRED_PATH_SLOTS - 1);
+}
+
+void srvrun_newtok_note(srvrun_conn* c, const sockaddr* a) {
+  int i        = srvrun_newtok_entry(c, a);
+  c->tok_addrs = (u8)u64_max(c->tok_addrs, (u64)i + 1);
+  for (; i > 0; i--) {
+    c->tok_addr[i] = c->tok_addr[i - 1];
+  }
+  c->tok_addr[0] = *a;
+  if (!c->l.mp_on) {
+    c->tok_addrs = 1;
+  }
+}
+
+usz srvrun_newtok_make_all(
+    const srvrun_conn* c, u64 now, u8 out[SRVRUN_NEWTOK_MAX]) {
+  u8  b[SRVRUN_NEWTOK_BIND];
+  u32 version = sdrv_wire_version(&c->s.sdrv);
+  usz n       = srvrun_newtok_make(&c->tok_addr[0], version, now, out);
+  for (int i = 1; n && i < c->tok_addrs; i++) {
+    srvrun_newtok_bind(&c->tok_addr[i], version, b);
+    n = 1 + newtoken_wire_add(
+                srvkeys_newtoken(), wired_span_of(b, sizeof b), out + 1, n - 1);
+  }
+  return n;
 }
 
 static int srvrun_newtok_tagged(wired_span token) {
@@ -66,15 +101,17 @@ int srvrun_newtok_ok(
       srvkeys_newtoken_seen(), nonce, now, NEWTOKEN_MAX_AGE_SECS + 1);
 }
 
-/* One 1-RTT packet carrying a NEW_TOKEN frame (RFC 9000 19.7) bound to c's
- * send-path peer, or 0. RFC 9000 13.3: kept and resent until its packet is
- * acknowledged (srvrun_seal_kept), like the other control frames. */
+/* One 1-RTT packet carrying a NEW_TOKEN frame (RFC 9000 19.7) for c's send-path
+ * peer and the addresses before it, or 0. RFC 9000 13.3: kept and resent until
+ * its packet is acknowledged (srvrun_seal_kept), like the other control frames.
+ */
 usz srvrun_newtok_seal(srvrun_conn* c, u64 now, u8* out, usz cap) {
-  u8              tok[SRVRUN_NEWTOK_LEN], pl[SRVRUN_NEWTOK_LEN + 4];
-  new_token_frame f  = {SRVRUN_NEWTOK_LEN, tok};
+  u8              tok[SRVRUN_NEWTOK_MAX], pl[SRVRUN_NEWTOK_MAX + 4];
+  new_token_frame f  = {0, tok};
   wired_obuf      ob = obuf_of(out, cap);
-  if (!srvrun_newtok_make(
-          &c->pth[c->l.txp].peer, sdrv_wire_version(&c->s.sdrv), now, tok)) {
+  srvrun_newtok_note(c, &c->pth[c->l.txp].peer);
+  f.length = srvrun_newtok_make_all(c, now, tok);
+  if (!f.length) {
     return 0;
   }
   return srvrun_seal_kept(c, pl, new_token_encode(pl, sizeof pl, &f), &ob)
@@ -96,11 +133,14 @@ static int srvrun_newtok_confirmed_now(
 }
 
 /* RFC 9000 9.3: this step validated another path than the one before (a
- * new client address). */
-static int srvrun_newtok_moved(
-    const srvrun_conn* c, const srvrun_newtok_mark* m) {
-  return m->seeded &&
-         !pathsel_key_eq(&m->valid, &c->pth[c->l.rxp].path.last_valid);
+ * new client address). It is noted here: the token may leave to another one. */
+static int srvrun_newtok_moved(srvrun_conn* c, const srvrun_newtok_mark* m) {
+  const pathsel_key* k = &c->pth[c->l.rxp].path.last_valid;
+  if (!m->seeded || pathsel_key_eq(&m->valid, k)) {
+    return 0;
+  }
+  srvrun_newtok_note(c, &k->peer);
+  return 1;
 }
 
 /* Owed, and the path it would go out on is the validated one (the token is
@@ -114,10 +154,10 @@ static int srvrun_newtok_due(const srvrun_cfg* cfg, const srvrun_conn* c) {
  * address; srvrun_newtok_seal keeps it for resending until acknowledged. */
 void srvrun_send_new_token(
     const srvrun_step_ctx* ctx, srvrun_conn* c, const srvrun_newtok_mark* m) {
-  u8  out[128];
+  u8  out[SRVRUN_RST_PL + 64]; /* + short header and tag */
+  int moved = srvrun_newtok_moved(c, m);
   usz n;
-  c->newtok_owed |=
-      (u8)(srvrun_newtok_confirmed_now(c, m) | srvrun_newtok_moved(c, m));
+  c->newtok_owed |= (u8)(srvrun_newtok_confirmed_now(c, m) | moved);
   if (!srvrun_newtok_due(ctx->cfg, c)) {
     return;
   }

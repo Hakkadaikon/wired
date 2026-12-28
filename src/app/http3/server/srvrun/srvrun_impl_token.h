@@ -20,10 +20,17 @@ int srvrun_token_verdict(
  * IP address || the be32 QUIC version. */
 #define SRVRUN_NEWTOK_BIND 20
 #define SRVRUN_NEWTOK_LEN (1 + NEWTOKEN_WIRE_LEN)
+/** A token for WIRED_PATH_SLOTS addresses. */
+#define SRVRUN_NEWTOK_MAX (1 + NEWTOKEN_WIRE_MAX)
 usz srvrun_newtok_make(
     const sockaddr* peer, u32 version, u64 now, u8 out[SRVRUN_NEWTOK_LEN]);
 int srvrun_newtok_ok(
     const sockaddr* peer, u32 version, wired_span token, u64 now);
+/* a is the newest validated address of c's client (RFC 10069 3.1.3). */
+void srvrun_newtok_note(srvrun_conn* c, const sockaddr* a);
+/* A token for all that are noted. Returns its length, 0 on failure. */
+usz srvrun_newtok_make_all(
+    const srvrun_conn* c, u64 now, u8 out[SRVRUN_NEWTOK_MAX]);
 usz srvrun_newtok_seal(srvrun_conn* c, u64 now, u8* out, usz cap);
 /** What srvrun_send_new_token compares a step's outcome against: the
  * validated path and the confirmation before it. */

@@ -6,7 +6,11 @@
  * through header protection, the Key Phase bit and key-generation choice
  * (RFC 9001 5.4 / 6.3-6.5), with the version checks of RFC 9369 4.1 in
  * front. The 1-RTT keys are all-zero, as if the handshake had just
- * finished, so the open runs without paying for a real handshake. Hosted
+ * finished, so the open runs without paying for a real handshake.
+ *
+ * A second pass has several paths open (RFC 10069): every packet arrives on
+ * one of four, whose ID goes into the nonce, and the input is also read as the
+ * opened payload of one, since no fuzzed packet passes the AEAD. Hosted
  * build only -- mirrors tests/run.c's unity-include style, but this file
  * itself may use the standard library since it lives outside src/. */
 #include <stddef.h>
@@ -21,6 +25,8 @@
 #include "app/http3/core/h3settings/control_open.c"
 #include "app/http3/core/h3settings/control_settings.c"
 #include "app/http3/core/h3settings/settings_build.c"
+#include "app/http3/server/srvloop/dispatch_mp.c"
+#include "app/http3/server/srvloop/dispatch_ncid.c"
 #include "app/http3/server/srvloop/keys.c"
 #include "app/http3/server/srvloop/recv.c"
 #include "app/http3/server/srvloop/recv_onertt.c"
@@ -162,12 +168,21 @@
 #include "tls/keys/schedule_drive/keyschedule.c"
 #include "tls/keys/ticket/ticket.c"
 #include "tls/keys/xkeys/xkeys.c"
+#include "transport/conn/cid/path/antiamp.c"
+#include "transport/conn/cid/pathsel/pathsel.c"
+#include "transport/conn/cid/peercid/peercid.c"
+#include "transport/conn/cid/peercid/peercid_live.c"
+#include "transport/conn/cid/peercid/peercid_reset.c"
+#include "transport/conn/cid/peercid/peercid_retire.c"
 #include "transport/conn/cid/spin/spin.c"
+#include "transport/conn/cid/sresetdrive/detect.c"
 #include "transport/conn/lifecycle/idledrive/idlenego.c"
 #include "transport/conn/loop/connrunner/level.c"
 #include "transport/conn/loop/crecv/collect.c"
 #include "transport/conn/loop/manage/zerortt_policy.c"
 #include "transport/conn/loop/manage/zerortt_seen.c"
+#include "transport/conn/path/mpath/mpath.c"
+#include "transport/conn/path/mpath/mpath_dead.c"
 #include "transport/packet/build/hspkt/hspkt_open.c"
 #include "transport/packet/build/hspkt/onertt.c"
 #include "transport/packet/build/hspkt/unprotect.c"
@@ -242,9 +257,67 @@ static void feed_one(wired_server* s, const u8* data, usz len) {
   wired_srvloop_recv(s, &in, &out);
 }
 
+static wired_srvloop g_loop;
+static mpath         g_paths;
+static peercid       g_pool[WIRED_PATH_SLOTS];
+
+/* A connection with path 0 open, path 1 abandoned and paths 2 and 3 not opened
+ * yet, each with two IDs of the server. The client has raised its limit from 2
+ * to 3. */
+static void arm_paths(void) {
+  memset(&g_paths, 0, sizeof g_paths);
+  memset(g_pool, 0, sizeof g_pool);
+  memset(g_loop.ids, 0, sizeof g_loop.ids);
+  mpath_init(&g_paths, WIRED_PATH_SLOTS, 2);
+  mpath_peer_max(&g_paths, 3);
+  mpath_retain(&g_paths, 1, 1000, 1000);
+  for (int i = 0; i < WIRED_PATH_SLOTS; i++) {
+    g_loop.ids[i].pool       = &g_pool[i];
+    g_loop.ids[i].own_seq[1] = 1;
+    g_loop.ids[i].own_n      = WIRED_SRVLOOP_OWN_CIDS;
+  }
+  g_loop.mp       = &g_paths;
+  g_loop.mp_on    = 1;
+  g_loop.now_ms   = 1000;
+  g_loop.ncid_err = 0;
+}
+
+/* What the frames of the extension may never bring about: a limit that is
+ * lowered or above 2^32 - 1 (RFC 10069 4.6), and a path that opens or goes away
+ * without the owner. */
+static void check_paths(void) {
+  static const u8 st[] = {MPATH_OPEN, MPATH_RETAINED, MPATH_IDLE, MPATH_IDLE};
+  if (g_paths.peer_max < 3 || g_paths.peer_max > MPATH_ID_MAX) {
+    __builtin_trap();
+  }
+  for (int i = 0; i < WIRED_PATH_SLOTS; i++) {
+    if (g_paths.slot[i].id != (u32)i || g_paths.slot[i].st != st[i]) {
+      __builtin_trap();
+    }
+  }
+}
+
+static void feed_paths(const u8* data, usz size) {
+  coalesce_iter it;
+  coalesced     pkt;
+  arm(&g_srv);
+  coalesce_begin(&it, data, size);
+  while (coalesce_next(&it, &pkt)) {
+    g_srv.rx_slot    = pkt.data[pkt.len - 1] % WIRED_PATH_SLOTS;
+    g_srv.rx_path_id = g_srv.rx_slot;
+    feed_one(&g_srv, pkt.data, pkt.len);
+  }
+  arm_paths();
+  srvloop_gather_ncid(&g_loop, data, size);
+  srvloop_gather_retire(&g_loop, data, size);
+  srvloop_gather_mp(&g_loop, data, size);
+  check_paths();
+}
+
 int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
   coalesce_iter it;
   coalesced     pkt;
+  feed_paths((const u8*)data, (usz)size);
   arm(&g_srv);
   /* RFC 9000 12.2: coalesce_next consumes the cursor on every yield (or
    * stops), so this loop is bounded by the input length. */

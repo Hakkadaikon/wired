@@ -964,10 +964,137 @@ static void test_srvrun_mp_abandoned_retire(void) {
   mpop_done(o);
 }
 
+/* The client's socket s moves to the host 127.0.0.host. */
+static void mpop_host(mpop* o, int s, u8 host) {
+  wired_udp_close(o->fd[s]);
+  o->fd[s] = wired_udp_socket();
+  wired_udp_addr(&o->at[s], (u16)(34582 + s), (const u8[4]){127, 0, 0, host});
+  CHECK(wired_udp_bind(o->fd[s], &o->at[s]) >= 0);
+}
+
+/* The length of the NEW_TOKEN token among what waits on socket s; it is copied
+ * to tok. 0 = none. */
+static usz mpop_token(mpop* o, int s, u32 path_id, u8* tok) {
+  usz n = 0;
+  while (mpop_take(o, s, path_id)) {
+    const u8*       f = mpop_path_frame(o, FRAME_NEW_TOKEN);
+    new_token_frame t;
+    if (f && new_token_decode(f - 1, (usz)(o->pl.p + o->pl.n + 1 - f), &t)) {
+      n = (usz)t.length;
+      bytes_memcpy(tok, t.token, n);
+    }
+  }
+  return n;
+}
+
+/* A fresh token of the connection is accepted from 127.0.0.host. */
+static int mpop_token_ok(mpop* o, u8 host) {
+  sockaddr a;
+  u8       tok[SRVRUN_NEWTOK_MAX];
+  u64      now = wired_clock_epoch_secs();
+  usz      n   = srvrun_newtok_make_all(o->t->c, now, tok);
+  wired_udp_addr(&a, 9, (const u8[4]){127, 0, 0, host});
+  return srvrun_newtok_ok(
+      &a, sdrv_wire_version(&o->t->c->s.sdrv), wired_span_of(tok, n), now);
+}
+
+/* Path path_id is opened from socket s; the token that follows goes to tok. */
+static usz mpop_open_token(mpop* o, int s, u32 path_id, u8* tok) {
+  mpop_send(o, s, path_id, SRVMP_SPAN(g_mpop_chal));
+  CHECK(mpop_take(o, s, path_id) == 1);
+  mpop_answer(o, s, path_id);
+  CHECK(mpop_st(o, mpop_slot(o, path_id)) == MPATH_OPEN);
+  return mpop_token(o, s, path_id, tok);
+}
+
+/* RFC 10069 3.1.3: the token sent after a new address is validated is good for
+ * every address validated so far, once in all (RFC 9000 8.1.4). */
+static void test_srvrun_mp_token(void) {
+  mpop* o   = mpop_new();
+  u64   now = wired_clock_epoch_secs();
+  u32   v   = sdrv_wire_version(&o->t->c->s.sdrv);
+  u8    tok[SRVRUN_NEWTOK_MAX];
+  usz   n;
+  mpop_host(o, 1, 2);
+  mpop_host(o, 2, 3);
+  n = mpop_open_token(o, 1, 1, tok);
+  CHECK(n == 1 + 56 + 32);
+  CHECK(!srvrun_newtok_ok(&o->at[2], v, wired_span_of(tok, n), now));
+  CHECK(srvrun_newtok_ok(&o->at[0], v, wired_span_of(tok, n), now));
+  CHECK(!srvrun_newtok_ok(&o->at[1], v, wired_span_of(tok, n), now));
+  CHECK(mpop_token_ok(o, 1) && mpop_token_ok(o, 2) && !mpop_token_ok(o, 3));
+#if WIRED_PATH_SLOTS > 2
+  n = mpop_open_token(o, 2, 2, tok);
+  CHECK(n == 1 + 56 + 2 * 32);
+  CHECK(srvrun_newtok_ok(&o->at[2], v, wired_span_of(tok, n), now));
+  CHECK(mpop_token_ok(o, 1) && mpop_token_ok(o, 2) && mpop_token_ok(o, 3));
+#endif
+  mpop_done(o);
+}
+
+/* The token names an IP address without its port (RFC 9000 8.1.4), so a second
+ * path from the same host adds nothing. */
+static void test_srvrun_mp_token_same_host(void) {
+  mpop* o = mpop_new();
+  u8    tok[SRVRUN_NEWTOK_MAX];
+  CHECK(mpop_open_token(o, 1, 1, tok) == SRVRUN_NEWTOK_LEN);
+  mpop_done(o);
+}
+
+/* The newest WIRED_PATH_SLOTS addresses; one that comes back is the newest.
+ * With one path only the newest. */
+static void test_srvrun_mp_token_newest(void) {
+  mpop*    o = mpop_new();
+  sockaddr a;
+  for (u8 h = 2; h < 2 + WIRED_PATH_SLOTS; h++) {
+    wired_udp_addr(&a, 9, (const u8[4]){127, 0, 0, h});
+    srvrun_newtok_note(o->t->c, &a);
+  }
+  CHECK(!mpop_token_ok(o, 1) && mpop_token_ok(o, 2));
+  wired_udp_addr(&a, 9, (const u8[4]){127, 0, 0, 2});
+  srvrun_newtok_note(o->t->c, &a);
+  wired_udp_addr(&a, 9, (const u8[4]){127, 0, 0, 99});
+  srvrun_newtok_note(o->t->c, &a);
+  CHECK(mpop_token_ok(o, 99) && mpop_token_ok(o, 2) && !mpop_token_ok(o, 3));
+  o->t->c->l.mp_on = 0;
+  wired_udp_addr(&a, 9, (const u8[4]){127, 0, 0, 98});
+  srvrun_newtok_note(o->t->c, &a);
+  CHECK(mpop_token_ok(o, 98) && !mpop_token_ok(o, 99));
+  mpop_done(o);
+}
+
+/* A new address counts from the step that validates it, also when the token
+ * leaves on another path. */
+static void test_srvrun_mp_token_other_path(void) {
+  mpop*              o = mpop_new();
+  srvrun_conn*       c = o->t->c;
+  srvrun_step_ctx    ctx;
+  srvrun_newtok_mark m;
+  u8                 tok[SRVRUN_NEWTOK_MAX];
+  mpop_host(o, 1, 2);
+  (void)mpop_open_token(o, 1, 1, tok);
+  srvrun_newtok_note(c, &c->pth[0].peer);
+  c->tok_addrs = 1;
+  CHECK(mpop_token_ok(o, 1) && !mpop_token_ok(o, 2));
+  c->l.rxp = (u8)mpop_slot(o, 1);
+  c->l.txp = 0;
+  m        = srvrun_newtok_mark_of(c);
+  m.valid  = c->pth[0].path.last_valid;
+  m.seeded = 1;
+  ctx      = mpop_ctx(o, 1);
+  srvrun_send_new_token(&ctx, c, &m);
+  CHECK(mpop_token_ok(o, 1) && mpop_token_ok(o, 2));
+  mpop_done(o);
+}
+
 #endif
 
 void test_srvrun_mp_opening(void) {
 #if WIRED_PATH_SLOTS > 1
+  test_srvrun_mp_token();
+  test_srvrun_mp_token_same_host();
+  test_srvrun_mp_token_newest();
+  test_srvrun_mp_token_other_path();
   test_srvrun_mp_open();
   test_srvrun_mp_open_plain();
   test_srvrun_mp_open_same_addr();

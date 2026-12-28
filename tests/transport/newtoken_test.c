@@ -179,7 +179,44 @@ static void test_newtoken_wire_verify_rejects_long_token(void) {
           &nonce) == 0);
 }
 
+#if WIRED_PATH_SLOTS > 1
+static int newtoken_opens(const u8* key, u8 last, const u8* token, usz n) {
+  const u8   addr[4] = {192, 0, 2, last};
+  u64        at;
+  wired_span nonce;
+  return newtoken_wire_verify(
+      key, wired_span_of(addr, 4), wired_span_of(token, n), 1000, &at, &nonce);
+}
+
+/* RFC 10069 3.1.3: one token for several addresses, WIRED_PATH_SLOTS at most.
+ * Any other length is refused, as is a changed issue time. */
+static void test_newtoken_wire_add(void) {
+  u8  key[NEWTOKEN_KEY], token[NEWTOKEN_WIRE_MAX + NEWTOKEN_MAC] = {0};
+  u8  addr[4] = {192, 0, 2, 1};
+  usz n       = NEWTOKEN_WIRE_LEN;
+  set_key(key);
+  CHECK(newtoken_wire_make(key, wired_span_of(addr, 4), 1000, token) == 1);
+  while (n < NEWTOKEN_WIRE_MAX) {
+    addr[3]++;
+    n = newtoken_wire_add(key, wired_span_of(addr, 4), token, n);
+  }
+  CHECK(n == 56 + 32 * (WIRED_PATH_SLOTS - 1) && addr[3] == WIRED_PATH_SLOTS);
+  for (u8 i = 1; i <= WIRED_PATH_SLOTS; i++) {
+    CHECK(newtoken_opens(key, i, token, n) == 1);
+  }
+  CHECK(newtoken_opens(key, WIRED_PATH_SLOTS + 1, token, n) == 0);
+  CHECK(newtoken_opens(key, 1, token, n - 1) == 0);
+  CHECK(newtoken_opens(key, 1, token, NEWTOKEN_WIRE_LEN + 1) == 0);
+  CHECK(newtoken_opens(key, 1, token, n + NEWTOKEN_MAC) == 0);
+  token[7] ^= 1;
+  CHECK(newtoken_opens(key, 2, token, n) == 0);
+}
+#endif
+
 void test_newtoken(void) {
+#if WIRED_PATH_SLOTS > 1
+  test_newtoken_wire_add();
+#endif
   test_newtoken_wire_roundtrip();
   test_newtoken_distinct_per_call();
   test_newtoken_expiry_boundary();

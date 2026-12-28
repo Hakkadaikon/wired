@@ -6,6 +6,7 @@
 
 #include "common/platform/sys/syscall.h"
 #include "transport/conn/cid/peercid/peercid.h"
+#include "transport/conn/cid/retrytoken/newtoken.h"
 
 /** Kept resend entries the ID bookkeeping can hold at once: the owed
  * RETIRE_CONNECTION_IDs and the two NEW_CONNECTION_IDs replacing retired
@@ -33,8 +34,9 @@
  * offset 1, length 1, header 2 + 8 = 21), RESET_STREAM_AT (1 + four
  * varints, the last one byte: 26) and STOP_SENDING (1 + 8 + 8 = 17): 64
  * (srvrun_wt_reset_frames); a GOAWAY STREAM frame is smaller, a NEW_TOKEN
- * frame (1 + 1 + SRVRUN_NEWTOK_LEN 57 = 59) fits too. */
-#define SRVRUN_RST_PL 64
+ * frame for one address (1 + 1 + SRVRUN_NEWTOK_LEN 57 = 59) fits too. For
+ * several (RFC 10069 3.1.3) it is 1 + 2 + the token: 156 for four. */
+#define SRVRUN_RST_PL (WIRED_PATH_SLOTS > 1 ? 4 + NEWTOKEN_WIRE_MAX : 64)
 
 /* One control packet awaiting its ACK: the exact frames sent, resent
  * verbatim so a final size or stream offset never changes (RFC 9000

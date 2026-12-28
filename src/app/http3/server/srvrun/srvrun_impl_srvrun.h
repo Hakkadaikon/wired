@@ -737,6 +737,10 @@ typedef struct {
    * or a newly validated address) but not sent yet (srvrun_send_new_token).
    */
   u8 newtok_owed;
+  /** The client's validated addresses, the newest first (srvrun_newtok_note).
+   */
+  sockaddr tok_addr[WIRED_PATH_SLOTS];
+  u8       tok_addrs;
   /** Bidi MAX_STREAMS re-announces left (see grant_retry_ms). */
   u8 grant_retries;
   /** 1 once stream_wait_ms is too long ago (srvrun_note_stream_wait):

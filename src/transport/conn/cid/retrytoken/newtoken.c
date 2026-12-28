@@ -62,6 +62,12 @@ int newtoken_wire_make(
   return 1;
 }
 
+usz newtoken_wire_add(
+    const u8 key[NEWTOKEN_KEY], wired_span addr, u8* token, usz n) {
+  newtoken_mac(key, addr, be_get_be64(token), token + 8, token + n);
+  return n + NEWTOKEN_MAC;
+}
+
 /* RFC 9000 8.1.3: now_secs must be within the token's validity window --
  * neither older than issued_at (a token from a manipulated future timestamp)
  * nor expired past NEWTOKEN_MAX_AGE_SECS. */
@@ -77,9 +83,18 @@ static int mac_ok(
     wired_span addr,
     u64        issued_at,
     wired_span token) {
-  u8 want[NEWTOKEN_MAC];
+  u8  want[NEWTOKEN_MAC];
+  int ok = 0;
   newtoken_mac(key, addr, issued_at, token.p + 8, want);
-  return ct_diff32(want, token.p + 8 + NEWTOKEN_NONCE) == 0;
+  for (usz i = 8 + NEWTOKEN_NONCE; i < token.n; i += NEWTOKEN_MAC) {
+    ok |= ct_diff32(want, token.p + i) == 0;
+  }
+  return ok;
+}
+
+static int newtoken_len_ok(usz n) {
+  return n >= NEWTOKEN_WIRE_LEN && n <= NEWTOKEN_WIRE_MAX &&
+         (n - NEWTOKEN_WIRE_LEN) % NEWTOKEN_MAC == 0;
 }
 
 /* Framing + lifetime + MAC, all three guards a valid token must clear. */
@@ -89,7 +104,7 @@ static int newtoken_valid(
     wired_span token,
     u64        now_secs,
     u64*       issued_at) {
-  if (token.n != NEWTOKEN_WIRE_LEN) {
+  if (!newtoken_len_ok(token.n)) {
     return 0;
   }
   *issued_at = be_get_be64(token.p);
