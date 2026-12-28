@@ -371,6 +371,18 @@ const wired_srvboot_id* wired_server_run_id(void);
 /** wired_srvrun_opt.path_policy: one path at a time, another only when it
  * fails. */
 #define WIRED_PATH_POLICY_FAILOVER 1
+/** Under measurement: the path the next packet arrives on first. */
+#define WIRED_PATH_POLICY_RATE 2
+/** Under measurement: every path in proportion to its rate. */
+#define WIRED_PATH_POLICY_EVEN 3
+/** Under measurement: WIRED_PATH_POLICY_RTT, and the end of a stream goes out
+ * on two paths. */
+#define WIRED_PATH_POLICY_REDUNDANT 4
+/** Under measurement: a stream stays on one path. */
+#define WIRED_PATH_POLICY_AFFINITY 5
+/** Under measurement: WIRED_PATH_POLICY_RTT, and the acknowledgements of a path
+ * leave on that path only. */
+#define WIRED_PATH_POLICY_OWN_ACK 6
 
 /** Opt-in polling-driver knobs, both off (0) by default so
  * wired_server_run's behavior is unchanged.

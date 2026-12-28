@@ -72,6 +72,21 @@ void srvrun_mp_each_sess(
  * tried, by wired_srvrun_opt.path_policy; -1 when none is left
  * (srvrun_mp_pick.c). */
 int srvrun_mp_pick(const srvrun_conn* c, u32 tried);
+/* Slot i may carry data as well as slot open. */
+int srvrun_mp_fits(const srvrun_conn* c, int i, int open);
+/* srvrun_mp_sched.c: the lower, the better is slot for the next packet. */
+u64 srvrun_mps_cost(const srvrun_conn* c, int slot);
+/* slot is the best path with room, but one of the full ones gets the data there
+ * sooner. */
+int srvrun_mps_waits(const srvrun_conn* c, int slot, u32 full);
+/* A slice of s in flight on another path, to send here as well. */
+int srvrun_mps_copy(
+    const srvrun_conn* c, wired_sendsess* s, wired_sendq_slice* out);
+int srvrun_mps_copy_waits(const srvrun_conn* c, const wired_sendsess* s);
+/* s may send on the send path. */
+int srvrun_mps_here(const srvrun_conn* c, const wired_sendsess* s);
+/* srvloop_ackst.ack_own */
+u8 srvrun_mps_own_acks(const srvrun_conn* c);
 /* The first of them; without a path table the send path. */
 int srvrun_mp_data_slot(const srvrun_conn* c);
 /* A send pass over the paths, the best first. */

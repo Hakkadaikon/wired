@@ -141,9 +141,12 @@ static void srvrun_send_bare_ack(const srvrun_step_ctx* ctx, srvrun_conn* c) {
 /* RFC 10069 4.1: PATH_ACKs without room in one packet get another now, not
  * with the next arrival or at the end of the delay window. */
 static void srvrun_send_due_acks(const srvrun_step_ctx* ctx, srvrun_conn* c) {
+  u8 txp = c->l.txp;
   for (int i = 0; i < c->mp.n && wired_srvloop_ack_due(&c->l); i++) {
+    c->l.txp = c->l.ackst.ack_own >> i & 1 ? (u8)i : txp;
     srvrun_send_bare_ack(ctx, c);
   }
+  c->l.txp = txp;
 }
 
 /* RFC 9000 13.2.1/13.2.2: a step whose deferred ACK found no slice to ride

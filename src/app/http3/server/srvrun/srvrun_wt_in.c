@@ -65,7 +65,9 @@ static u64 srvrun_wt_work_mask(const srvrun_conn* c, u64 mask) {
   }
   for (u64 b = mask; b; b &= b - 1) {
     usz i = bits_ctz64(b);
-    work |= (u64)srvrun_wtsend_has_work(&c->wtsend[i]) << i;
+    work |= (u64)(srvrun_wtsend_has_work(&c->wtsend[i]) |
+                  srvrun_mps_copy_waits(c, &c->wtsend[i].sess))
+            << i;
   }
   return work;
 }

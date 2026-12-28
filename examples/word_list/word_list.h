@@ -14,6 +14,7 @@ typedef struct {
   const char*         index;      /**< index file name for dir requests */
   const char*         access_log; /**< access log path, or 0 to disable */
   const char*         cert_path;  /**< cert.pem path (--cert) */
+  const char*         live_log;   /**< live source's object log, or 0 */
   const char*         key_path;   /**< key.pem path (--key) */
   wired_srvdriver_opt driver;     /**< resolved driver selection + knobs */
 } app_config;
@@ -36,5 +37,14 @@ u64 wl_serve_static(
     const char**      content_type,
     int*              more,
     u64*              total_size);
+
+/* The live source (live.c): path asks for it; one round of path's stream. */
+int wl_is_live(const app_config* cfg, wired_span path);
+u64 wl_serve_live(
+    const app_config* cfg,
+    wired_span        path,
+    u64               offset,
+    wired_obuf*       body,
+    int*              more);
 
 #endif

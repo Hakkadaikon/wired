@@ -22,6 +22,8 @@ void wired_sendsess_arm(
   s->inflight_sum       = 0;
   s->lost_n             = 0;
   s->log_hi             = 0;
+  s->copy_at            = 0;
+  s->path1              = 0;
   for (usz i = 0; i < WIRED_PATH_SLOTS; i++) {
     s->inflight_len[i] = 0;
   }

@@ -1,0 +1,87 @@
+name: Measure path policies
+
+# Compares the path policies of the server (wired_srvrun_opt.path_policy) with
+# picoquic on six shaped networks (bench/sched/run.sh). Only for branches made
+# for it, because it takes many runners for most of an hour.
+on:
+  push:
+    branches: ["measure/sched-*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+
+      - run: nix develop -c just ninja examples/word_list/wired_server
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: server
+          path: examples/word_list/wired_server
+
+  # Every policy of one network and one repetition runs on the same machine,
+  # and each repetition starts with another one, so that differences between
+  # machines and over time hit all of them alike.
+  measure:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 18
+      matrix:
+        rep: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+        net: [equal, delay, rate, loss, removed, silent]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: server
+          path: build/server
+
+      - name: measure
+        env:
+          NET: ${{ matrix.net }}
+          REP: ${{ matrix.rep }}
+        run: |
+          chmod +x build/server/wired_server
+          sudo sh bench/sched/run.sh "$PWD/build/server/wired_server" \
+            "$NET" "$REP" "$PWD/build/sched"
+
+      # Outputs and numbers; a qlog only of a run that failed. No keys.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: sched-${{ matrix.net }}-${{ matrix.rep }}
+          path: build/sched
+
+  table:
+    needs: measure
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: sched-*
+          path: runs
+
+      - run: |
+          python3 bench/sched/analyse.py table runs/*/results.jsonl >table.md
+          cat table.md >>"$GITHUB_STEP_SUMMARY"
+          cat runs/*/results.jsonl >all.jsonl
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sched-table
+          path: |
+            table.md
+            all.jsonl

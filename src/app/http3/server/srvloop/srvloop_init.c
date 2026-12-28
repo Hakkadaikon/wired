@@ -62,6 +62,7 @@ static void srvloop_init_admitted(wired_srvloop* l) {
     l->rx_admitted[i] = 0;
   }
   l->ackst.ack_first       = 0;
+  l->ackst.ack_own         = 0;
   l->ackst.ack_next        = 0;
   l->ackst.reconfirm_at_ms = 0;
   l->ackst.hs_done_pn1     = 0;

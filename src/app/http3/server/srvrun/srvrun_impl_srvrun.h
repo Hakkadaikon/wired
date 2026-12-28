@@ -300,6 +300,8 @@ typedef struct {
   mpath mp;
   /** wired_srvrun_opt.path_policy is WIRED_PATH_POLICY_FAILOVER. */
   u8 mp_failover;
+  /** wired_srvrun_opt.path_policy (srvrun_mp_sched.c). */
+  u8 mp_policy;
   /** The slot of the path that carries the data then. */
   u8 mp_data;
   /** A probe timeout is sending on one of several paths: nothing but its

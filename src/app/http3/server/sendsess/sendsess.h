@@ -87,6 +87,11 @@ typedef struct {
   /** Per path slot, the running sum of sl.len over the log entries in
    * flight on it. */
   usz inflight_len[WIRED_PATH_SLOTS];
+  /** Offset below which every slice went out on a second path, too
+   * (srvrun_mps_copy). */
+  usz copy_at;
+  /** 1 + the slot of the path the last slice went out on; 0 = none. */
+  u8 path1;
 } wired_sendsess;
 
 /** Arm the session over a full response byte stream (borrowed; must stay

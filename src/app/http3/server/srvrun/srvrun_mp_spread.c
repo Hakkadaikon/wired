@@ -48,14 +48,17 @@ static void srvrun_mp_follow(const srvrun_cfg* cfg, srvrun_conn* c) {
   }
 }
 
-/* The path takes what its window and pacer allow. */
-static void srvrun_mp_pump_one(
+/* One round of the streams on slot; 0 if its window and pacer allow none. */
+static int srvrun_mp_pump_one(
     const srvrun_step_ctx* ctx, srvrun_conn* c, int slot) {
+  int sent;
   c->l.txp = (u8)slot;
   srvrun_pace_refill(ctx, c);
-  while (srvrun_pump_opportunity(ctx, c)) {
+  sent = srvrun_pump_opportunity(ctx, c);
+  if (!sent) {
+    srvrun_note_app_limited(ctx, (int)(c - ctx->st->conns));
   }
-  srvrun_note_app_limited(ctx, (int)(c - ctx->st->conns));
+  return sent;
 }
 
 void srvrun_mp_pump(const srvrun_step_ctx* ctx, srvrun_conn* c) {
@@ -63,8 +66,7 @@ void srvrun_mp_pump(const srvrun_step_ctx* ctx, srvrun_conn* c) {
   u32 tried = 0;
   srvrun_mp_follow(ctx->cfg, c);
   for (int i = srvrun_mp_pick(c, 0); i >= 0; i = srvrun_mp_pick(c, tried)) {
-    srvrun_mp_pump_one(ctx, c, i);
-    tried |= 1u << i;
+    tried |= (u32)!srvrun_mp_pump_one(ctx, c, i) << i;
   }
   srvrun_note_stream_wait(ctx, c); /* on the last one, with the others full */
   c->l.txp = txp;

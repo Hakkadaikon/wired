@@ -76,7 +76,8 @@ usz srvloop_app_ack_append_if_due(wired_srvloop* l, u8* buf, usz cap) {
 }
 
 usz wired_srvloop_ack_peek(wired_srvloop* l, u8* buf, usz cap) {
-  return app_ack_put_all(l, app_ack_owing(l), buf, cap);
+  u32 others = l->ackst.ack_own & ~(1u << l->txp);
+  return app_ack_put_all(l, app_ack_owing(l) & ~others, buf, cap);
 }
 
 void wired_srvloop_ack_mark_sent(wired_srvloop* l) {

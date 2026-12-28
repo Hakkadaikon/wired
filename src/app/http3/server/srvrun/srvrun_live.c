@@ -82,7 +82,8 @@ static void srvrun_note_rx_limit(const srvrun_step_ctx* ctx, srvrun_conn* c) {
 static void srvrun_mp_prepare(const srvrun_cfg* cfg, srvrun_conn* c) {
   if (c->s.sdrv.mp_on && !c->l.mp_on) {
     mpath_init(&c->mp, c->s.sdrv.limits.max_paths, c->s.sdrv.peer_max_path_id);
-    c->mp_failover = cfg->env->path_policy == WIRED_PATH_POLICY_FAILOVER;
+    c->mp_policy   = cfg->env->path_policy;
+    c->mp_failover = c->mp_policy == WIRED_PATH_POLICY_FAILOVER;
   }
 }
 

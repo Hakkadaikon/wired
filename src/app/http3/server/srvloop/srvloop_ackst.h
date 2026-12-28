@@ -21,6 +21,8 @@ typedef struct {
    * after the last that went out, so that one which found no room is not put
    * off again and again. */
   u8 ack_first;
+  /** One bit per path whose acknowledgement leaves on that path only. */
+  u8 ack_own;
   /** ack_first once the last wired_srvloop_ack_peek is sent. */
   u8 ack_next;
   /** RFC 9000 10.1: now_ms of the first ack-eliciting 1-RTT send since the

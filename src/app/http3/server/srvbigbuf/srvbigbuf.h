@@ -14,7 +14,7 @@
  * is a view over them. */
 
 /** Number of rows in the pool. */
-#define WIRED_SRVBIGBUF_ROWS 2
+#define WIRED_SRVBIGBUF_ROWS 32
 
 /** Bytes per row. */
 #define WIRED_SRVBIGBUF_ROW_CAP ((usz)640 * 1024)

@@ -62,7 +62,9 @@ u8 srvrun_wtsend_urgency(const srvrun_wtsend* w) {
 
 /* w could send a slice right now. */
 int srvrun_wtsend_ready(const srvrun_conn* c, const srvrun_wtsend* w) {
-  return w->in_use && srvrun_wtsend_has_work(w) && srvrun_wtsend_gate_ok(c, w);
+  return w->in_use &&
+         (srvrun_wtsend_has_work(w) | srvrun_mps_copy_waits(c, &w->sess)) &&
+         srvrun_wtsend_gate_ok(c, w);
 }
 
 /* w's class key: (urgency, fine) packed so lexicographic order is plain
@@ -95,9 +97,15 @@ u32 srvrun_wt_pass_key(const srvrun_conn* c, u64 live) {
   return m;
 }
 
+static int srvrun_resp_has_new(const srvrun_conn* c, const srvrun_resp* r) {
+  return (!wired_sendq_all_sent(&r->sess.q) |
+          srvrun_mps_copy_waits(c, &r->sess)) &&
+         srvrun_mps_here(c, &r->sess);
+}
+
 /* r has new bytes to send, and window, credit and log let them go. */
 static int srvrun_resp_new_ready(const srvrun_conn* c, const srvrun_resp* r) {
-  return !wired_sendq_all_sent(&r->sess.q) &&
+  return srvrun_resp_has_new(c, r) &&
          srvrun_can_send_new(c, &r->sess, r->stream_credit);
 }
 

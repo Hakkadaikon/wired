@@ -688,6 +688,7 @@
 #include "app/http3/server/srvrun/srvrun_mp_skip.c"
 #include "app/http3/server/srvrun/srvrun_mp_open.c"
 #include "app/http3/server/srvrun/srvrun_mp_pick.c"
+#include "app/http3/server/srvrun/srvrun_mp_sched.c"
 #include "app/http3/server/srvrun/srvrun_mp_spread.c"
 #include "app/http3/server/srvrun/srvrun_mp_abandon.c"
 #include "app/http3/server/srvrun/srvrun_mp_free.c"
@@ -1480,6 +1481,7 @@
 #include "app/srvrun_mp_open_test.c"
 #include "app/srvrun_mp_close_test.c"
 #include "app/srvrun_mp_pick_test.c"
+#include "app/srvrun_mp_sched_test.c"
 #include "app/sigmask_test.c"
 #include "app/certreload_test.c"
 #include "app/srvkeys_test.c"
@@ -2072,6 +2074,7 @@ int main(void) {
   test_srvrun_mp_opening();
   test_srvrun_mp_closing();
   test_srvrun_mp_picking();
+  test_srvrun_mp_sched();
   test_sigmask();
   test_certreload();
   test_srvkeys();

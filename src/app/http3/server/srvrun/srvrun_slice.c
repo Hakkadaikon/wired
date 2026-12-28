@@ -44,8 +44,9 @@ int srvrun_take_slice(
   usz room  = srvrun_slice_ack_room(c, s);
   int ok;
   s->q.chunk = room < chunk ? chunk - room : chunk;
-  ok         = wired_sendsess_take(s, out);
+  ok         = wired_sendsess_take(s, out) || srvrun_mps_copy(c, s, out);
   s->q.chunk = chunk;
+  s->path1   = ok ? (u8)(c->l.txp + 1) : s->path1;
   return ok;
 }
 

@@ -133,12 +133,17 @@ static int srvrun_resend_fits(const srvrun_conn* c) {
  * fail for a probe. It stays as an explicit invariant, not dead code: it
  * documents that a probe's cwnd exemption is deliberately narrower than a
  * blanket "requeue bypasses everything". */
-int srvrun_pump_gate_ok(
+static int srvrun_pump_gate_any(
     const srvrun_conn* c, const wired_sendsess* sess, u64 credit) {
   if (srvrun_has_requeued(sess)) {
     return srvrun_sess_log_room(sess) && srvrun_resend_fits(c);
   }
   return srvrun_can_send_new(c, sess, credit);
+}
+
+int srvrun_pump_gate_ok(
+    const srvrun_conn* c, const wired_sendsess* sess, u64 credit) {
+  return srvrun_mps_here(c, sess) && srvrun_pump_gate_any(c, sess, credit);
 }
 
 /* Send one slice from r if the gates allow and one is ready. Pacing's

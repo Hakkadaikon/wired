@@ -58,6 +58,7 @@ static void srvrun_mp_tx_choose(srvrun_conn* c, int in_step) {
 void srvrun_mp_tx_default(srvrun_conn* c, int in_step) {
   if (c->mp.n > 1) {
     srvrun_mp_tx_choose(c, in_step);
+    c->l.ackst.ack_own = srvrun_mps_own_acks(c);
   }
 }
 
