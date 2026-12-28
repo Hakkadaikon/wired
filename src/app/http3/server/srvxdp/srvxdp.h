@@ -93,7 +93,8 @@ i64 wired_srvxdp_open_shared(
     wired_srvxdp* x, const wired_srvxdp_cfg* cfg, wired_srvxdpbpf* bpf);
 
 /** Drain up to nbufs received datagrams into bufs. First reaps the
- * completion ring (returning any finished TX frames to txpool), then
+ * completion ring (returning any finished TX frames to txpool) and kicks the
+ * kernel if frames wait for the room that made, then
  * consumes up to nbufs entries from the RX ring: each frame is parsed
  * (xdpframe_parse), its payload copied into bufs[i].buf, its source
  * into bufs[i].src, and the peer's MAC learned into the reflect cache (the
@@ -106,8 +107,8 @@ i64 wired_srvxdp_open_shared(
 i64 wired_srvxdp_rx_burst(wired_srvxdp* x, mmsg_buf* bufs, usz nbufs);
 
 /** Send one datagram to dst. Drops (returns 0, letting QUIC retransmit)
- * when dst's MAC is not yet learned, or when the TX frame pool is
- * exhausted even after one completion-ring reap. On success, builds a
+ * when dst's MAC is not yet learned, or when the TX frame pool or the TX
+ * ring has no room even after one completion-ring reap. On success, builds a
  * complete eth+IPv4+UDP frame around pkt into a TX-pool frame, submits it
  * to the TX ring, and kicks the kernel to service it (a kick failure is
  * ignored: tests exercising this without a real fd expect it to fail).

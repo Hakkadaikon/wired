@@ -49,6 +49,11 @@ void xskring_prod_submit(xskring* r, u32 n) {
   __atomic_store_n(r->producer, r->cached_prod, __ATOMIC_RELEASE);
 }
 
+u32 xskring_prod_pending(xskring* r) {
+  xskring_reload_cons(r);
+  return r->cached_prod - r->cached_cons;
+}
+
 u32 xskring_cons_peek(xskring* r, u32 n, u32* idx) {
   if (xskring_avail(r) < n) {
     xskring_reload_prod(r);

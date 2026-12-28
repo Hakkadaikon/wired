@@ -430,6 +430,77 @@ static i64 sxt_burst(wired_srvxdp* x, mmsg_buf* b) {
   return sxt_burst_n(x, b, 1);
 }
 
+/* The kernel in copy mode, as a kick runs it: a frame leaves the tx ring only
+ * while the completion ring has room for it. */
+static void sxt_kernel_tx(sxt_world* w) {
+  u32 tx, comp;
+  while (xskring_prod_reserve(&w->kcomp, 1, &comp) &&
+         xskring_cons_peek(&w->ktx, 1, &tx)) {
+    *xskring_addr_at(&w->kcomp, comp) = xskring_desc_at(&w->ktx, tx)->addr;
+    xskring_prod_submit(&w->kcomp, 1);
+    xskring_cons_release(&w->ktx, 1);
+  }
+}
+
+/* x's kicks (empty datagrams) since the last call, read at the other end. */
+static int sxt_kicks(i64 fd) {
+  u8  b;
+  int n = 0;
+  while (wired_arch_read(fd, &b, 1) == 0) {
+    n++;
+  }
+  return n;
+}
+
+int socketpair(int domain, int type, int protocol, int sv[2]);
+
+/* sends one-byte datagrams, each kick served: how many were accepted. */
+static int sxt_sends(
+    sxt_world* w, wired_srvxdp* x, const sockaddr* dst, int n) {
+  const u8 pl[1] = {7};
+  int      ok    = 0;
+  for (int i = 0; i < n; i++) {
+    ok += (int)wired_srvxdp_send(x, dst, wired_span_of(pl, 1));
+    sxt_kernel_tx(w);
+  }
+  return ok;
+}
+
+/* A burst longer than the completion ring leaves frames in the tx ring that no
+ * kick can move until completions are reaped. The next burst after that kicks
+ * again, and so does a send that finds the tx ring full: nothing else would, as
+ * no frame gets into a full ring. */
+static void test_srvxdp_tx_ring_restarts(void) {
+  static sxt_world w;
+  wired_srvxdp     x;
+  sockaddr         dst;
+  mmsg_buf         got;
+  int              sv[2];
+  sxt_init(&w, &x);
+  sxt_learn_peer(&w, &x, &dst);
+  sxt_ring(&x.xsk.tx, &w.tx_prod, &w.tx_cons, w.tx_desc, SXT_RING);
+  sxt_ring(&w.ktx, &w.tx_prod, &w.tx_cons, w.tx_desc, SXT_RING);
+  sxt_ring(&x.xsk.comp, &w.comp_prod, &w.comp_cons, w.comp_desc, SXT_RING);
+  sxt_ring(&w.kcomp, &w.comp_prod, &w.comp_cons, w.comp_desc, SXT_RING);
+  CHECK(socketpair(1, 2 | 0x800, 0, sv) == 0); /* AF_UNIX, datagrams */
+  x.xsk.fd = sv[0];
+  CHECK(sxt_sends(&w, &x, &dst, 8) == 8 && sxt_kicks(sv[1]) == 8);
+  CHECK(sxt_sends(&w, &x, &dst, 8) == 8 && sxt_kicks(sv[1]) == 8);
+  CHECK(w.tx_prod - w.tx_cons == 8 && w.comp_prod - w.comp_cons == 8);
+  /* both rings are full: this one is dropped, but it gets things going */
+  CHECK(sxt_sends(&w, &x, &dst, 1) == 0 && sxt_kicks(sv[1]) == 1);
+  CHECK(w.tx_prod == w.tx_cons);
+  CHECK(sxt_sends(&w, &x, &dst, 3) == 3 && sxt_kicks(sv[1]) == 3);
+  CHECK(w.tx_prod - w.tx_cons == 3);
+  CHECK(sxt_burst(&x, &got) == 0 && sxt_kicks(sv[1]) == 1);
+  CHECK(sxt_burst(&x, &got) == 0 && sxt_kicks(sv[1]) == 0); /* none done */
+  sxt_kernel_tx(&w);
+  CHECK(sxt_burst(&x, &got) == 0 && sxt_kicks(sv[1]) == 0); /* none left */
+  CHECK(x.txpool.nfree == SRVXDP_TXPOOL_FRAMES);
+  wired_arch_close(sv[0]);
+  wired_arch_close(sv[1]);
+}
+
 static u16 sxt_port(const mmsg_buf* b) {
   return be_get_be16((const u8*)&b->src.port_be);
 }
@@ -623,6 +694,7 @@ void test_srvxdp(void) {
   test_srvxdp_send_sets_df_unique_id();
   test_srvxdp_completion_reap();
   test_srvxdp_txpool_exhaustion();
+  test_srvxdp_tx_ring_restarts();
   test_srvxdp_mac_miss();
   test_srvxdp_print_stats_bad_fd();
   test_srvxdp_fwd_to_owner();

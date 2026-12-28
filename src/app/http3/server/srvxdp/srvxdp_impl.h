@@ -15,6 +15,8 @@
 #define SRVXDP_TXPOOL_BASE ((u64)XSKSETUP_RX_POOL_FRAMES * XSKSETUP_FRAME_SIZE)
 
 i64 srvxdp_txpool_get(wired_srvxdp* x);
+/* Take the finished TX frames back into txpool (srvxdp_rx.c): how many. */
+u32 srvxdp_reap_comp(wired_srvxdp* x);
 int srvxdp_rx_deliver(wired_srvxdp* x, const xdpframe_rx* rx, mmsg_buf* out);
 /* RFC 9000 9 forwarding (srvxdp_fwd.c): 1 when rx belongs to another
  * worker and was queued for it (or dropped on a full ring), 0 to serve it

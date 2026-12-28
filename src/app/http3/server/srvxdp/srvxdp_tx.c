@@ -16,13 +16,26 @@ static void srvxdp_tx_meta(
   m->ip_id       = x->ip_id++;
 }
 
+/* One slot of the tx ring. A full one gets a kick, after making room for the
+ * completions: with no frame submitted, no other kick would come, and it would
+ * stay full for good. */
+static u32 srvxdp_tx_reserve(wired_srvxdp* x, u32* idx) {
+  u32 got = xskring_prod_reserve(&x->xsk.tx, 1, idx);
+  if (got) {
+    return got;
+  }
+  srvxdp_reap_comp(x);
+  xsksetup_kick_tx(x->xsk.fd);
+  return xskring_prod_reserve(&x->xsk.tx, 1, idx);
+}
+
 /* Submit one TX-pool frame (addr, n bytes already built) to the tx ring and
- * kick the kernel. Returns 1 sent, or 0 if the tx ring is full (the frame
+ * kick the kernel. Returns 1 sent, or 0 if the tx ring stays full (the frame
  * is returned to txpool). */
 static i64 srvxdp_tx_submit(wired_srvxdp* x, i64 addr, usz n) {
   u32       tx_idx;
   xdp_desc* d;
-  if (xskring_prod_reserve(&x->xsk.tx, 1, &tx_idx) != 1) {
+  if (!srvxdp_tx_reserve(x, &tx_idx)) {
     xskumem_alloc_put(&x->txpool, (u64)addr);
     return 0;
   }

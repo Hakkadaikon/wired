@@ -71,6 +71,10 @@ u32 xskring_prod_reserve(xskring* r, u32 n, u32* idx);
  * RELEASE-stores it to *producer. */
 void xskring_prod_submit(xskring* r, u32 n);
 
+/** Producer side: slots published that the consumer has not taken yet, from
+ * its index re-read with ACQUIRE. */
+u32 xskring_prod_pending(xskring* r);
+
 /** Consumer side (draining the rx ring, reaping the comp ring).
  * Returns the number of slots actually available (<= n): if the cached
  * available count is short, the producer index is re-read with ACQUIRE and

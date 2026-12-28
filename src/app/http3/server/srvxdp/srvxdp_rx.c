@@ -1,6 +1,5 @@
 #include "app/http3/server/srvxdp/srvxdp_impl.h"
 
-static u32  srvxdp_reap_comp(wired_srvxdp* x);
 static void srvxdp_learn(wired_srvxdp* x, const xdpframe_rx* rx);
 static int  srvxdp_rx_one(wired_srvxdp* x, u64 addr, u32 len, mmsg_buf* out);
 static void srvxdp_refill(wired_srvxdp* x, u32 rx_idx, u32 nframes);
@@ -8,7 +7,7 @@ static u32  srvxdp_rx_drain(wired_srvxdp* x, u32 rx_idx, u32 n, mmsg_buf* bufs);
 
 /* Reap the completion ring: every finished TX frame address goes back to
  * txpool. Returns the number of frames reaped. */
-static u32 srvxdp_reap_comp(wired_srvxdp* x) {
+u32 srvxdp_reap_comp(wired_srvxdp* x) {
   u32 idx;
   u32 n = xskring_cons_peek(&x->xsk.comp, x->xsk.comp.size, &idx);
   for (u32 i = 0; i < n; i++) {
@@ -18,6 +17,15 @@ static u32 srvxdp_reap_comp(wired_srvxdp* x) {
     xskring_cons_release(&x->xsk.comp, n);
   }
   return n;
+}
+
+/* The kernel sends a frame only while the completion ring has room for it, so a
+ * burst longer than that ring leaves frames in the tx ring, and a kick moves
+ * them only once completions were reaped. */
+static void srvxdp_tx_resume(wired_srvxdp* x) {
+  if (srvxdp_reap_comp(x) && xskring_prod_pending(&x->xsk.tx)) {
+    xsksetup_kick_tx(x->xsk.fd);
+  }
 }
 
 /* Learn the peer's MAC and the address it sent to (and, the first time,
@@ -98,7 +106,7 @@ i64 wired_srvxdp_rx_burst(wired_srvxdp* x, mmsg_buf* bufs, usz nbufs) {
   u32 fwd = srvxdp_fwd_drain(x, bufs, (u32)(nbufs + 1) / 2);
   u32 filled;
   u32 n;
-  srvxdp_reap_comp(x);
+  srvxdp_tx_resume(x);
   n      = xskring_cons_peek(&x->xsk.rx, (u32)nbufs - fwd, &rx_idx);
   filled = fwd + srvxdp_rx_drain(x, rx_idx, n, bufs + fwd);
   if (!n) {

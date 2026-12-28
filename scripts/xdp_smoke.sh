@@ -90,15 +90,24 @@ start_server() { # [more options]
   fi
 }
 
-# SIGTERM makes the server print its XDP_STATISTICS before exiting.
+# SIGTERM makes the server print its XDP_STATISTICS before exiting. One that is
+# gone already, crashed on the way or does not stop fails the test.
 stop_server() {
-  kill -TERM "$SRV_PID"
+  kill -TERM "$SRV_PID" 2>/dev/null || true
   i=0
   while kill -0 "$SRV_PID" 2>/dev/null && [ "$i" -lt 150 ]; do
     sleep 0.1
     i=$((i + 1))
   done
+  kill -KILL "$SRV_PID" 2>/dev/null || true
+  srv_rc=0
+  wait "$SRV_PID" || srv_rc=$?
+  SRV_PID=""
   show_log
+  if [ "$srv_rc" -ne 0 ]; then
+    echo "::error::the server crashed or did not stop (exit status $srv_rc)"
+    exit 1
+  fi
 }
 
 start_server
@@ -141,19 +150,27 @@ stop_server
 ip -n "$NS" addr add "$CLI_IP_B/24" dev "$CLI_IF"
 CLI_IFINDEX="$(ip -n "$NS" -o link show "$CLI_IF" | cut -d: -f1)"
 head -c 20000000 /dev/urandom >"$WORK/www/f20m"
+LOG="$OUT/server.log"
 start_server --max-paths 2 --root "$WORK/www"
 rc=0
 # -L: log every packet, not only the first ones.
 docker exec "$NS" timeout 60 /picoquic/picoquicdemo \
   -M -A "$CLI_IP_B/$CLI_IFINDEX/$SRV_IP" -a hq-interop -n localhost \
   -o /w/dl -q /w -L "$SRV_IP" "$PORT" /f20m >"$OUT/picoquic.log" 2>&1 || rc=$?
-stop_server
-cp "$LOG" "$OUT/server.log"
 cp "$WORK"/pico/*.client.qlog "$OUT/" || true
 chmod -R a+rX "$OUT"
 tail -n 20 "$OUT/picoquic.log"
-if [ "$rc" -ne 0 ] || ! cmp "$WORK/www/f20m" "$WORK/pico/dl/f20m"; then
-  echo "::error::download over two paths failed (picoquic's exit code: $rc)"
+stop_server
+# picoquicdemo may print a failure and exit with 0.
+if [ "$rc" -ne 0 ] ||
+  ! grep -q '^Client exit with code = 0$' "$OUT/picoquic.log" ||
+  ! cmp "$WORK/www/f20m" "$WORK/pico/dl/f20m"; then
+  echo "::error::download over two paths failed (picoquic's exit status: $rc)"
+  exit 1
+fi
+set -- "$OUT"/*.client.qlog
+if [ "$#" -ne 1 ] || [ ! -s "$1" ]; then
+  echo "::error::expected one qlog of the client, found: $*"
   exit 1
 fi
 # picoquic's own log decides: what the server offered, the bytes received on
@@ -167,12 +184,12 @@ SUMMARY="$(jq -c '[.traces[].events[]] | {
   dropped: (map(select(.[3] == "packet_dropped") | .[4]) | unique),
   close: (map(.[4].frames? // [] | .[]
     | select(.frame_type | test("connection_close|application_close"))) | unique)
-}' "$OUT"/*.client.qlog)"
+}' "$1")"
 echo "two paths: $SUMMARY"
 if ! printf '%s' "$SUMMARY" | jq -e '
   .max_path_id == 1 and all(.dropped[]; tostring | test("decrypt") | not)
   and all(.close[]; .error_code == 0)
-  and (.bytes | min * 10 >= add)' >/dev/null; then
+  and (.bytes | add > 0 and min * 10 >= add)' >/dev/null; then
   echo "::error::picoquic's log does not show two working paths"
   exit 1
 fi
