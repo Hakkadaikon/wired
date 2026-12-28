@@ -1,0 +1,60 @@
+name: Measure multipath with noq
+
+# Downloads over several paths with a second independent client: noq v1.7.0,
+# which uses the code points of RFC 10069. Not a gate; it runs only for a
+# branch made for it. Logs hold no key: neither side writes a key log.
+on:
+  push:
+    branches:
+      - "measure/noq-*"
+
+permissions:
+  contents: read
+
+jobs:
+  noq:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: n0-computer/noq
+          ref: 192aa482b8f4cdbf39f97b757cebb6b4a787f023 # noq-v1.7.0
+          path: build/noq
+          persist-credentials: false
+
+      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+
+      - name: build server
+        run: nix develop -c just ninja examples/word_list/wired_server
+
+      # noq needs Rust 1.89 or later.
+      - name: build client
+        run: |
+          rustup toolchain install 1.89.0 --profile minimal
+          cp interop/noq/mp.rs build/noq/noq/examples/
+          cd build/noq
+          cargo +1.89.0 build --locked --release -p noq --example mp --features qlog
+
+      - name: install tcpdump
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y tcpdump
+
+      - name: runs
+        run: |
+          sudo modprobe sch_netem || {
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y "linux-modules-extra-$(uname -r)"
+            sudo modprobe sch_netem
+          }
+          sha256sum examples/word_list/wired_server
+          sudo sh interop/noq/run.sh examples/word_list/wired_server \
+            build/noq/target/release/examples/mp logs-noq
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: multipath-noq
+          path: logs-noq
