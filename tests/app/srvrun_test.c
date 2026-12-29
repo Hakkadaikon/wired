@@ -28237,7 +28237,7 @@ static void test_srvrun_wt_close_on_established_connect_stream(void) {
   wired_srvrun_env_wt_usage(&g_srvrun_env, &before);
   hlen = sr_sl_send_headers(c, 0, "CONNECT", 0);
   CHECK(c->wt_active == 1);
-  CHECK(c->wt_capsule_rx_at[0] == hlen); /* cursor right after HEADERS */
+  CHECK(c->l.streams[0].body.base == hlen); /* read up to the HEADERS */
   sr_sl_ack_from(c, lo);
   CHECK(c->resp[0].in_use == 0); /* the 200 was reaped ... */
   CHECK(sr_sl_has_slot(c, 0));   /* ... but the session keeps its slot */

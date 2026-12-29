@@ -143,7 +143,7 @@ int srvrun_wt_rx_walk(
   out->s                    = srvrun_wt_slot(c, sidx);
   out->drain_rcvd           = &c->wt_drain_rcvd[sidx];
   slot->body.deny           = BODYWIN_DENY_CONNECT;
-  /* A clean FIN (BODYWIN_DONE) is left to srvrun_close_wt_on_stream_close. */
+  /* A clean FIN (BODYWIN_DONE) is left to srvrun_wt_rx_end. */
   return srvrun_wt_rx_ok(srvrun_wt_rx_state(
       c, bodywin_capsules(
              &slot->body, slot->req_buf, &c->wt_capq[sidx],

@@ -1,0 +1,250 @@
+/* @file
+ * The client's end of a WebTransport session on srvrun's shipping path
+ * (draft-ietf-webtrans-http3-16 6, RFC 9000 2.2: the CONNECT stream's bytes
+ * and its FIN come in any order and any number of frames). Uses the helpers of
+ * srvrun_test.c, srvrun_close_test.c and srvrun_wtsess_test.c, included earlier
+ * in the same unity TU.
+ *
+ * Test list:
+ * - HEADERS, WT_CLOSE_SESSION, FIN: every cut in two and, behind the HEADERS,
+ *   in three pieces, in every order, as one packet and as one packet each:
+ *   one open, one close, and the capsule was read -- a bad message in it is
+ *   H3_MESSAGE_ERROR, a good one is not.
+ * - the same with no capsule: the FIN alone is the end.
+ * - a CONNECT held for SETTINGS that has all of this already.
+ * - a FIN ahead of missing bytes ends nothing yet, RESET_STREAM does at once,
+ *   also with another stream's FIN behind it.
+ * - a second HEADERS in the CONNECT's packet closes the connection (RFC 9114
+ *   4.4), with and without FIN.
+ * - a refused CONNECT with FIN gives its request slot back. */
+
+static int g_wte_opens;
+
+static void wte_on_session(
+    void* ctx, wired_wt_session* s, wired_span path, wired_span protocol) {
+  (void)ctx;
+  (void)s;
+  (void)path;
+  (void)protocol;
+  g_wte_opens++;
+}
+
+static srvrun_conn* wte_watch(srvrun_conn* c) {
+  g_sl_cfg.wt_on_session = wte_on_session;
+  g_wte_opens            = 0;
+  return c;
+}
+
+/* The fixture as wte_every_order made it: a handshake per case is too slow. */
+static srvrun_conn g_wte_new;
+
+static srvrun_conn* wte_again(void) {
+  g_test_conns[0] = g_wte_new;
+  g_sl_pn         = 10;
+  g_sl_closes     = 0;
+  return wte_watch(&g_test_conns[0]);
+}
+
+/* The CONNECT's HEADERS frame; returns its length. */
+static usz wte_headers(u8* out, usz cap) {
+  h3req_pseudo_in pin = lp_pin(1);
+  pin.authority       = wts_s("localhost");
+  return lp_raw_request(&pin, out, cap) - 4;
+}
+
+/* A WT_CLOSE_SESSION whose message is not UTF-8, in one DATA frame. */
+static usz wte_bad_close(u8* out, usz cap) {
+  static const u8 bad[] = {0, 0, 0, 7, 0xC3};
+  wired_obuf      b     = obuf_of(out, cap);
+  CHECK(
+      capsule_encode(
+          &b, WTCAPSULE_TYPE_CLOSE, wired_span_of(bad, sizeof bad)) == 1);
+  sr_h3data(&b, 0);
+  return b.len;
+}
+
+/* The CONNECT stream's bytes d[0..n), its FIN on the piece that ends it. */
+typedef struct {
+  u8  d[256];
+  usz hlen;
+  usz n;
+  int one_packet;
+} wte_stream;
+
+/* One STREAM frame behind what pl holds (appdata_stream_frame writes from its
+ * buffer's start). */
+static void wte_frame(wired_obuf* pl, const stream_frame* sf) {
+  wired_obuf b = obuf_of(pl->p + pl->len, pl->cap - pl->len);
+  CHECK(appdata_stream_frame(sf, &b) == 1);
+  pl->len += b.len;
+}
+
+/* Pieces [at[i], at[i + 1]) in the order ord. */
+static void wte_send(
+    srvrun_conn*      c,
+    const wte_stream* s,
+    const usz*        at,
+    const u8*         ord,
+    usz               pieces) {
+  u8         pl[512];
+  wired_obuf sob = obuf_of(pl, sizeof pl);
+  for (usz i = 0; i < pieces; i++) {
+    usz          from = at[ord[i]], to = at[ord[i] + 1];
+    stream_frame sf = {
+        0, from, to - from, s->d + from, (u8)(ord[i] + 1u == pieces)};
+    wte_frame(&sob, &sf);
+    if (!s->one_packet || i + 1 == pieces) {
+      sr_sl_step(c, pl, sob.len);
+      sob.len = 0;
+    }
+  }
+}
+
+static void wte_check(srvrun_conn* c, u64 reset) {
+  CHECK(g_wte_opens == 1 && g_sl_closes == 1);
+  CHECK(c->wt_active == 0 && c->closing == 0);
+  CHECK(wts_reset_code(c, 0) == reset);
+  CHECK(src_connect_fin_sent(c) == (reset == WTS_NONE));
+  CHECK(!sr_sl_has_slot(c, 0));
+}
+
+static void wte_two(const wte_stream* s, u64 reset) {
+  static const u8 ord[2][2] = {{0, 1}, {1, 0}};
+  for (usz cut = 1; cut <= s->n; cut++) {
+    for (usz o = 0; o < 2; o++) {
+      const usz    at[] = {0, cut, s->n};
+      srvrun_conn* c    = wte_again();
+      wte_send(c, s, at, ord[o], 2);
+      wte_check(c, reset);
+    }
+  }
+}
+
+static void wte_three(const wte_stream* s, u64 reset) {
+  static const u8 ord[6][3] = {{0, 1, 2}, {0, 2, 1}, {1, 0, 2},
+                               {1, 2, 0}, {2, 0, 1}, {2, 1, 0}};
+  for (usz cut = s->hlen; cut <= s->n; cut++) {
+    for (usz o = 0; o < 6; o++) {
+      const usz    at[] = {0, s->hlen, cut, s->n};
+      srvrun_conn* c    = wte_again();
+      wte_send(c, s, at, ord[o], 3);
+      wte_check(c, reset);
+    }
+  }
+}
+
+static void wte_every_order(wte_stream* s, u64 reset) {
+  static const u8 whole[] = {0};
+  const usz       at[]    = {0, s->n};
+  srvrun_conn*    c;
+  g_wte_new = *sr_sl_fixture();
+  c         = wte_again();
+  wte_send(c, s, at, whole, 1);
+  wte_check(c, reset);
+  for (s->one_packet = 0; s->one_packet < 2; s->one_packet++) {
+    wte_two(s, reset);
+    wte_three(s, reset);
+  }
+}
+
+static void test_srvrun_wt_end_close_capsule_every_order(void) {
+  wte_stream s = {.n = 0};
+  s.hlen       = wte_headers(s.d, sizeof s.d);
+  s.n          = s.hlen + src_close_capsule(s.d + s.hlen, sizeof s.d - s.hlen);
+  wte_every_order(&s, WTS_NONE);
+  s.n = s.hlen + wte_bad_close(s.d + s.hlen, sizeof s.d - s.hlen);
+  wte_every_order(&s, H3_MESSAGE_ERROR);
+}
+
+static void test_srvrun_wt_end_fin_alone_every_order(void) {
+  wte_stream s = {.n = 0};
+  s.hlen = s.n = wte_headers(s.d, sizeof s.d);
+  wte_every_order(&s, WTS_NONE);
+}
+
+static void test_srvrun_wt_end_held_connect(void) {
+  static const u8 whole[] = {0};
+  wte_stream      s       = {.n = 0};
+  srvrun_conn*    c       = wte_watch(sr_sl_fixture_no_settings());
+  usz             at[]    = {0, 0};
+  s.hlen                  = wte_headers(s.d, sizeof s.d);
+  s.n   = s.hlen + wte_bad_close(s.d + s.hlen, sizeof s.d - s.hlen);
+  at[1] = s.n;
+  wte_send(c, &s, at, whole, 1);
+  CHECK(c->wt_held_mask != 0 && g_wte_opens == 0);
+  wts_send_settings(c, 1);
+  wte_check(c, H3_MESSAGE_ERROR);
+}
+
+/* RESET_STREAM on the CONNECT stream, then stream 4's FIN if with_fin. */
+static void wte_reset(srvrun_conn* c, u64 final, int with_fin) {
+  static const u8    hdr[] = {0x40, 0x41, 0x00};
+  u8                 pl[64];
+  reset_stream_frame rs  = {0, 0x100, final};
+  wired_obuf         sob = obuf_of(pl, sizeof pl);
+  stream_frame       sf  = {4, 0, sizeof hdr, hdr, 1};
+  sob.len                = reset_stream_encode(pl, sizeof pl, &rs);
+  if (with_fin) {
+    wte_frame(&sob, &sf);
+  }
+  sr_sl_step(c, pl, sob.len);
+}
+
+static void test_srvrun_wt_end_reset_does_not_wait(void) {
+  u8  cap[64];
+  usz n = src_close_capsule(cap, sizeof cap);
+  for (int with_fin = 0; with_fin < 2; with_fin++) {
+    srvrun_conn* c    = wte_watch(sr_sl_fixture());
+    usz          hlen = wts_connect(c, 0, "https", "webtransport", 0, 0);
+    src_connect_send(c, hlen + 1, cap + 1, n - 1, 1);
+    CHECK(c->wt_active == 1 && g_sl_closes == 0);
+    wte_reset(c, hlen + n, with_fin);
+    CHECK(c->wt_active == 0 && g_sl_closes == 1);
+    CHECK(c->closing == 0 && !sr_sl_has_slot(c, 0));
+  }
+}
+
+/* A trailer section, or a second CONNECT, behind the HEADERS. */
+static void wte_second_headers(int trailer, int fin) {
+  static const u8 field[] = {0x00, 0x00, 0x21, 'a', 0x01, 'b'};
+  u8              d[256];
+  usz             n = wte_headers(d, sizeof d);
+  wired_obuf      b = obuf_of(d + n, sizeof d - n);
+  srvrun_conn*    c = wte_watch(sr_sl_fixture());
+  if (trailer) {
+    CHECK(
+        h3_frame_put(&b, H3_FRAME_HEADERS, wired_span_of(field, sizeof field)));
+  } else {
+    b.len = wte_headers(d + n, sizeof d - n);
+  }
+  src_connect_send(c, 0, d, n + b.len, fin);
+  CHECK(c->closing == 1 && c->wt_active == 0);
+  CHECK(src_kept_close(c).error_code == H3_FRAME_UNEXPECTED);
+  CHECK(g_wte_opens == g_sl_closes);
+}
+
+static void test_srvrun_wt_end_second_headers_closes_connection(void) {
+  for (int i = 0; i < 4; i++) {
+    wte_second_headers(i & 1, i >> 1);
+  }
+}
+
+static void test_srvrun_wt_end_refused_connect_frees_slot(void) {
+  srvrun_conn* c             = wte_watch(sr_sl_fixture());
+  u64          lo            = c->l.path[0].tx_pn;
+  g_sl_cfg.wt_resource_check = sr_wt_resource_check_405;
+  sr_sl_send_headers(c, 0, "CONNECT", 1);
+  CHECK(g_wte_opens == 0 && c->wt_active == 0);
+  CHECK(sr_sl_has_slot(c, 0));
+  sr_sl_ack_from(c, lo);
+  CHECK(!sr_sl_has_slot(c, 0) && c->closing == 0);
+}
+
+void test_srvrun_wtend(void) {
+  test_srvrun_wt_end_close_capsule_every_order();
+  test_srvrun_wt_end_fin_alone_every_order();
+  test_srvrun_wt_end_held_connect();
+  test_srvrun_wt_end_reset_does_not_wait();
+  test_srvrun_wt_end_second_headers_closes_connection();
+  test_srvrun_wt_end_refused_connect_frees_slot();
+}

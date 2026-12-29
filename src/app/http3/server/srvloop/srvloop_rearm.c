@@ -1,3 +1,4 @@
+#include "app/http3/server/srvloop/dispatch_impl.h"
 #include "app/http3/server/srvloop/srvloop_impl.h"
 
 /* pkt wears a long header of the Initial type (read before header
@@ -31,17 +32,21 @@ void srvloop_step_one(const wired_srvloop_conn* conn, wired_mspan pkt) {
   }
 }
 
+/* The request in slot is over with its FIN. A CONNECT is not: it completes at
+ * its HEADERS (RFC 9220 3) and what follows them, FIN included, may be a
+ * session's. Its slot goes with the session, or with the refusal. */
+static int srvloop_rearm_due(const wired_srvloop_stream_slot* slot) {
+  return slot->req_fin && !srvloop_req_method_is_connect(&slot->req);
+}
+
 /* RFC 9000 2.2: re-arm every slot that answered a request this step, so the
  * next request on that stream (curl reuses stream 0 across requests)
  * reassembles from a clean buffer rather than re-triggering the finished
- * one. Only a slot that saw FIN: an Extended CONNECT completes at its
- * HEADERS (RFC 9220 3) and its stream keeps carrying capsules -- re-arming
- * it would leave the old HEADERS in req_buf to complete (and dispatch) the
- * same request again, and restart the capsule bytes from zero. */
+ * one. */
 void srvloop_rearm_reqacc(wired_srvloop* l) {
   for (usz i = 0; i < l->done_n; i++) {
     wired_srvloop_stream_slot* slot = &l->streams[l->done_slots[i]];
-    if (!slot->req_fin) {
+    if (!srvloop_rearm_due(slot)) {
       continue;
     }
     slot->req_len  = 0;

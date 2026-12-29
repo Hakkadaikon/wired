@@ -342,10 +342,11 @@ static void test_srvrun_wt_capsule_begun_in_connect_packet(void) {
   pin.authority = wts_s("localhost");
   hlen          = lp_raw_request(&pin, raw, sizeof raw) - 4;
   n             = wts_close_then(raw + hlen, sizeof raw - hlen, 0);
-  for (usz cut = 0; cut < n; cut++) {
-    srvrun_conn* c = sr_sl_fixture();
+  for (usz cut = 0; cut <= n; cut++) {
+    srvrun_conn* c     = sr_sl_fixture();
+    int          whole = cut == n;
     src_connect_send(c, 0, raw, hlen + cut, 0);
-    CHECK(c->wt_active == 1 && g_sl_closes == 0);
+    CHECK(c->wt_active == !whole && g_sl_closes == whole);
     CHECK(wts_reset_code(c, 0) == WTS_NONE);
     src_connect_send(c, hlen + cut, raw + hlen + cut, n - cut, 0);
     CHECK(c->wt_active == 0 && g_sl_closes == 1);

@@ -42,6 +42,11 @@ static int closed_frame_id(u64 type, wired_span frame, u64* stream_id_out) {
   return stream_fin_id(type, frame, stream_id_out);
 }
 
+/* A RESET_STREAM is latched already, and a FIN does not replace it. */
+static int closed_latch_kept(const wired_srvloop* l, int fin) {
+  return fin && l->closed_stream_seen && !l->closed_stream_fin;
+}
+
 /* RFC 9000 19.4/19.8: if the walked frame at `frame` closes a stream
  * (closed_frame_id), latch its id into l->closed_stream_id — a peer ending
  * its side of a bidi stream (e.g. the CONNECT stream of a WebTransport
@@ -49,15 +54,17 @@ static int closed_frame_id(u64 type, wired_span frame, u64* stream_id_out) {
  * connection. l has no notion of what stream_id belongs to; the caller
  * driving the loop (srvrun.c) decides what a closed id means. Only the last
  * one seen this step survives if more than one arrives (mirrors got_request's
- * own "last one wins" mirroring), which is enough for the single-CONNECT-
- * stream-per-connection shape this SDK serves. */
+ * own "last one wins" mirroring), a RESET_STREAM before any FIN: srvrun finds
+ * a session's FIN in its stream's window, its reset only here. */
 void srvloop_gather_one_stream_close(
     wired_srvloop* l, u64 type, wired_span frame) {
   u64 stream_id;
-  if (!closed_frame_id(type, frame, &stream_id)) {
+  int fin = srvloop_is_stream(type);
+  if (!closed_frame_id(type, frame, &stream_id) || closed_latch_kept(l, fin)) {
     return;
   }
   l->closed_stream_id   = stream_id;
+  l->closed_stream_fin  = fin;
   l->closed_stream_seen = 1;
 }
 

@@ -1464,6 +1464,7 @@
 #include "app/srvrun_wtfc_wire_test.c"
 #include "app/srvrun_wtfc_pend_test.c"
 #include "app/srvrun_wtsess_test.c"
+#include "app/srvrun_wtend_test.c"
 #include "app/srvrun_rec_test.c"
 #include "app/srvrun_rfc9002_test.c"
 #include "app/srvrun_rfc8899_test.c"
@@ -2056,6 +2057,7 @@ int main(void) {
   test_srvrun_wtfc_wire();
   test_srvrun_wtfc_pend();
   test_srvrun_wtsess();
+  test_srvrun_wtend();
   test_srvrun_rec();
   test_srvrun_rfc9002();
   test_srvrun_rfc8899();

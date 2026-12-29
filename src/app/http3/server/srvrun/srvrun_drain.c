@@ -4,6 +4,30 @@
 static void srvrun_drain_wt_close_one(
     const srvrun_cfg* cfg, srvrun_conn* c, int i);
 
+/* draft-ietf-webtrans-http3-16 6: the peer closed session sidx's CONNECT
+ * stream without a WT_CLOSE_SESSION. */
+static void srvrun_wt_peer_end(
+    const srvrun_cfg* cfg, srvrun_conn* c, int sidx) {
+  srvrun_log_close(
+      "wt session closed by peer (CONNECT stream)", wired_span_of(0, 0));
+  srvrun_wt_connect_fin(cfg, c, sidx);
+  srvrun_close_wt_session_slot(cfg, c, sidx, WTERR_SESSION_GONE);
+}
+
+/* A healthy pass: everything up to the final size read ends the session, else
+ * the client gets credit for what was. */
+static void srvrun_wt_rx_end(
+    const srvrun_cfg*          cfg,
+    srvrun_conn*               c,
+    int                        sidx,
+    wired_srvloop_stream_slot* slot) {
+  if (slot->body.state == BODYWIN_DONE) {
+    srvrun_wt_peer_end(cfg, c, sidx);
+  } else {
+    srvrun_grant_body_credit(cfg, c, slot);
+  }
+}
+
 /* draft-ietf-webtrans-http3-16 SS5.1/SS5.6/SS9.5: apply the peer's session
  * flow-control capsules (WT_MAX_DATA / WT_MAX_STREAMS / WT_STREAMS_BLOCKED)
  * arriving on session slot sidx's CONNECT stream; a malformed capsule or a
@@ -16,7 +40,7 @@ void srvrun_wt_rx_capsules_one(
     return;
   }
   if (srvrun_wt_rx_walk(cfg, c, sidx, slot, &x)) {
-    srvrun_grant_body_credit(cfg, c, slot);
+    srvrun_wt_rx_end(cfg, c, sidx, slot);
   } else {
     srvrun_wt_rx_fail(cfg, c, sidx, srvrun_wt_rx_fail_code(c, sidx, slot, &x));
   }
@@ -34,10 +58,7 @@ void srvrun_close_wt_on_stream_close(const srvrun_cfg* cfg, srvrun_conn* c) {
   int sidx = srvrun_wt_connect_stream_slot(c);
   srvrun_wt_close_wait_note(c);
   if (sidx >= 0) {
-    srvrun_log_close(
-        "wt session closed by peer (CONNECT stream)", wired_span_of(0, 0));
-    srvrun_wt_connect_fin(cfg, c, sidx); /* draft-ietf-webtrans-http3-16 SS6 */
-    srvrun_close_wt_session_slot(cfg, c, sidx, WTERR_SESSION_GONE);
+    srvrun_wt_peer_end(cfg, c, sidx);
   }
   c->l.closed_stream_seen = 0;
 }

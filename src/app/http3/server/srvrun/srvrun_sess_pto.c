@@ -42,6 +42,13 @@ static void srvrun_cc_tick(srvrun_conn* c, u64 now_ms) {
   }
 }
 
+/* The send credit the step's frames raised (RFC 9000 19.9-19.11). */
+static void srvrun_apply_credits(srvrun_conn* c) {
+  srvrun_apply_conn_credit_update(c);
+  srvrun_apply_stream_credit_update(c);
+  srvrun_apply_uni_limit_update(c);
+}
+
 void srvrun_sess_on_step(const srvrun_step_ctx* ctx, int slot) {
   srvrun_conn* c = &ctx->st->conns[slot];
   if (c->closing) {
@@ -51,9 +58,7 @@ void srvrun_sess_on_step(const srvrun_step_ctx* ctx, int slot) {
   srvrun_ku_space(c, ctx->now_ms); /* before this step's sends */
   srvrun_acct_resync(c);
   srvrun_cc_tick(c, ctx->now_ms);
-  srvrun_apply_conn_credit_update(c);
-  srvrun_apply_stream_credit_update(c);
-  srvrun_apply_uni_limit_update(c);
+  srvrun_apply_credits(c);
   srvrun_reap_resps(ctx, c, slot);
   srvrun_reap_wtsends(c);
   srvrun_reannounce_stream_limit(ctx->cfg, c, srvrun_stream_limit_base(ctx));
@@ -62,6 +67,9 @@ void srvrun_sess_on_step(const srvrun_step_ctx* ctx, int slot) {
   srvrun_send_continues(ctx, slot);
   srvrun_start_held_resps(ctx, slot);
   srvrun_start_done_resps(ctx, slot);
+  if (srvrun_close_on_step_violation(ctx->cfg, c)) {
+    return; /* found behind a CONNECT just answered (srvrun_wt_rx_opened) */
+  }
   srvrun_wt_credit_poll(ctx->cfg->env, c);
   srvrun_reconfirm_slot(ctx, slot); /* or new data refills the window first */
   srvrun_send_pass(ctx, slot);

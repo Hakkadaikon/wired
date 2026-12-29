@@ -713,6 +713,9 @@ typedef struct {
    * this loop has no notion of a WT session and does not interpret the id. */
   u64 closed_stream_id;
   int closed_stream_seen; /**< 1 once closed_stream_id was set this step */
+  /** 1 if a FIN closed it: bytes before the final size may still be missing. A
+   * RESET_STREAM (0) leaves nothing to wait for (RFC 9000 3.2). */
+  int closed_stream_fin;
   /** RFC 9000 19.9: highest MAX_DATA value seen across every 1-RTT payload
    * opened this step (gather_max_data in dispatch.c) -- the connection-level
    * send credit ceiling this endpoint may now use. 0 = none seen this step
