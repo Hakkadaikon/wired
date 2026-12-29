@@ -622,9 +622,9 @@ int wired_server_run_opt(
     wired_srvrun_obs        obs,
     const wired_srvrun_opt* opt);
 
-/** Whether a run accepts this configuration; the reason is logged when it does
- * not. Every run checks it itself. A fan-out calls it before it starts workers
- * that would all refuse.
+/** Whether a run accepts this configuration; a WIRED_DEBUG build logs the
+ * reason when it does not. Every run checks it itself. A fan-out calls it
+ * before it starts workers that would all refuse.
  * @param id the server identity
  * @param opt the run options (opt->xdp is not read)
  * @param xdp non-0 when the run is to use AF_XDP

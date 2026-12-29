@@ -73,19 +73,18 @@ static void srvthreads_sigterm_handler(int sig) {
   __atomic_store_n(wired_srvrun_shutdown_word(), 1, __ATOMIC_RELEASE);
 }
 
-/* Block SIGTERM/SIGHUP, spawn every worker (inheriting the mask), then
- * unblock and install the handler: block -> spawn -> unblock+install, so a
- * signal arriving during spawn is pending and delivered right after
- * unblock. Already-started threads on a spawn
- * failure are the caller's problem to join/cleanup (n stays the loop bound
- * either way, since a fixed-size table was pre-zeroed). */
+/* Install the SIGTERM/SIGHUP handler, block both, spawn every worker
+ * (inheriting the mask), then unblock: a signal arriving during spawn is
+ * pending, and the handler takes it right after unblock. Already-started
+ * threads on a spawn failure are the caller's problem to join/cleanup (n stays
+ * the loop bound either way, since a fixed-size table was pre-zeroed). */
 static void srvthreads_start_workers(
     wired_thread* threads, srvthreads_worker_arg* args, int n, int* live) {
+  wired_sigterm_install(srvthreads_sigterm_handler);
+  wired_sighup_install(srvthreads_sigterm_handler);
   wired_sigmask_block_shutdown();
   srvthreads_spawn_all(threads, args, n, live);
   wired_sigmask_unblock_shutdown();
-  wired_sigterm_install(srvthreads_sigterm_handler);
-  wired_sighup_install(srvthreads_sigterm_handler);
 }
 
 /* mmap the per-worker env table and the broadcast inbox mesh; on either

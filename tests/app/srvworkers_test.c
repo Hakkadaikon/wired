@@ -418,7 +418,7 @@ static void test_srvworkers_child_start_resets_sigterm(void) {
  * handler is in place. */
 static i64 sw_run_supervisor(int term) {
   wired_srvworkers_opt opt = {2, 0, {0}};
-  wired_srvboot_id     id  = {0};
+  wired_srvboot_id     id  = {.scid_len = 8};
   wired_srvrun_handler h   = {0};
   wired_srvrun_obs     obs = {0};
   i64                  pid;
@@ -441,6 +441,24 @@ static void test_srvworkers_run_returns_when_all_exit(void) {
   srvworkers_test_set_child_fn(sw_child_noop);
   CHECK(sw_run_supervisor(0) == 0);
   srvworkers_test_set_child_fn(0);
+}
+
+/* TEST: a configuration every worker would refuse is a failed run, not one that
+ * ended; an AF_XDP driver in the options is not looked at, since no worker gets
+ * it. */
+static void test_srvworkers_run_refuses_config(void) {
+  static wired_srvxdp  xdp;
+  wired_srvworkers_opt opt = {2, 0, {.xdp = &xdp}};
+  wired_srvboot_id     id  = {.scid_len = 8, .max_paths = WIRED_PATH_SLOTS + 1};
+  wired_srvrun_handler h   = {0};
+  wired_srvrun_obs     obs = {0};
+  srvworkers_test_set_child_fn(sw_child_noop);
+  CHECK(wired_srvworkers_run(0, &id, h, obs, &opt) < 0);
+  id.max_paths = WIRED_PATH_SLOTS;
+  id.scid_len  = NCID_ROUTE_MIN_LEN - 1;
+  CHECK(wired_srvworkers_run(0, &id, h, obs, &opt) == 0);
+  srvworkers_test_set_child_fn(0);
+  wired_sigterm_install(0); /* SIG_DFL */
 }
 
 /* Child body that drains on SIGTERM: installs its own handler, then serves
@@ -597,6 +615,7 @@ void test_srvworkers(void) {
   test_srvworkers_child_start_exits_when_parent_gone();
   test_srvworkers_child_start_resets_sigterm();
   test_srvworkers_run_returns_when_all_exit();
+  test_srvworkers_run_refuses_config();
   test_srvworkers_run_sigterm_drains_and_exits();
   test_srvworkers_supervisor_sigkill_stops_workers();
 }

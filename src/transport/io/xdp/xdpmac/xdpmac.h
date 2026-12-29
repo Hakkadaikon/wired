@@ -18,7 +18,8 @@ enum {
                      ? WIRED_CONNTABLE_CAP* WIRED_PATH_SLOTS
                      : 64,
   /** Number of cache slots. Half of them spare, a window rarely fills with
-   * XDPMAC_PEERS peers: once in 400 tables of 4096. */
+   * XDPMAC_PEERS peers: in about 1 of 72 tables with 4096 peers, 1 of 160 with
+   * 2048. */
   XDPMAC_CAP = 2 * XDPMAC_PEERS,
   /** Slots a peer may be in: these, from the one its hash names. */
   XDPMAC_WINDOW = 32

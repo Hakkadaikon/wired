@@ -323,6 +323,35 @@ static void test_srvthreads_run_ends_with_last_worker(void) {
   __atomic_store_n(wired_srvrun_shutdown_word(), 0, __ATOMIC_RELEASE);
 }
 
+/* The wait status of a process that starts a run with sig pending and exits
+ * with what the run returned. */
+static i64 sth_run_with_pending(int sig) {
+  wired_srvthreads_opt opt    = {.n_cores = 2, .control_core = -1};
+  wired_srvboot_id     id     = {.scid_len = 8};
+  i64                  status = -1;
+  i64                  pid    = wired_arch_fork();
+  if (pid == 0) {
+    wired_sigterm_install(0); /* SIG_DFL, whatever ran before this test */
+    wired_sighup_install(0);
+    wired_sigmask_block_shutdown();
+    wired_arch_kill(wired_arch_getpid(), sig);
+    wired_arch_exit_group(wired_srvthreads_run(
+        4433, &id, (wired_srvrun_handler){0}, (wired_srvrun_obs){0}, &opt));
+  }
+  wired_arch_wait4(pid, &status, 0, 0);
+  return status & 0xffff;
+}
+
+/* A SIGTERM or SIGHUP that arrives while the workers start is a shutdown
+ * request like a later one: the run ends with 1. */
+static void test_srvthreads_signal_during_start(void) {
+  __atomic_store_n(wired_srvrun_shutdown_word(), 0, __ATOMIC_RELEASE);
+  srvthreads_test_set_worker_fn(srvthreads_test_worker);
+  CHECK(sth_run_with_pending(SIGTERM) == 1 << 8);
+  CHECK(sth_run_with_pending(1 /* SIGHUP */) == 1 << 8);
+  srvthreads_test_set_worker_fn(0);
+}
+
 /* A worker whose AF_XDP queue does not open (there is no interface 0) reports
  * it and does not touch its env. */
 static void test_srvthreads_xdp_worker_reports_failed_open(void) {
@@ -336,6 +365,7 @@ void test_srvthreads(void) {
   test_srvthreads_run_joins_all_workers_on_shutdown();
   test_srvthreads_refuses_before_setup();
   test_srvthreads_run_ends_with_last_worker();
+  test_srvthreads_signal_during_start();
   test_srvthreads_xdp_worker_reports_failed_open();
   test_srvthreads_fill_arg_maps_cores_to_pin_target();
   test_srvthreads_env_at_strides_by_env_size();

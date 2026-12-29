@@ -14,8 +14,8 @@
  * worker to end, then joins every worker before releasing shared resources (the
  * BPF objects, the mmap'd env storage).
  *
- * Lifecycle: the control thread blocks SIGTERM/SIGHUP, spawns all N workers
- * (which inherit the mask), unblocks and installs the handlers, waits for
+ * Lifecycle: the control thread installs its SIGTERM/SIGHUP handler, blocks
+ * both, spawns all N workers (which inherit the mask), unblocks, waits for
  * shutdown, then joins every worker and cleans up. A signal arriving during
  * the blocked window is delivered, pending, once unblocked. */
 
@@ -56,10 +56,12 @@ typedef struct {
  *   optional AF_XDP config
  * @return 1 once a shutdown was requested, every worker has exited and cleanup
  *   is complete; 0 if no worker starts, because wired_server_run_opt would
- *   refuse the configuration (logged), or because opening the shared BPF
- *   filter or allocating per-worker env storage fails; 0 also (logged) when
- *   every worker ended without a shutdown request, e.g. because none could
- *   open its socket. One that ends while others serve is only logged. */
+ *   refuse the configuration, or because opening the shared BPF filter or
+ *   allocating per-worker env storage fails; 0 also when every worker ended
+ *   without a shutdown request, e.g. because none could open its socket. One
+ *   that ends while others serve does not end the run. Only a WIRED_DEBUG
+ *   build logs a refused configuration, a worker that could not serve and a
+ *   run whose workers all ended. */
 int wired_srvthreads_run(
     u16                         port,
     wired_srvboot_id*           id,

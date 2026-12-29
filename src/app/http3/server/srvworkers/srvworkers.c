@@ -311,21 +311,17 @@ static int srvworkers_live(const srvworkers_table* t) {
  * srvpin's CPU count, and anything beyond the fixed table size is clamped to
  * it (the array behind srvworkers_table cannot hold more). */
 static int srvworkers_resolve_count(int workers) {
-  if (workers == 0) {
-    workers = wired_srvpin_cpu_count();
-  }
-  if (workers > WIRED_SRVWORKERS_MAX) {
-    workers = WIRED_SRVWORKERS_MAX;
-  }
-  return workers;
+  int n = workers ? workers : wired_srvpin_cpu_count();
+  return n < WIRED_SRVWORKERS_MAX ? n : WIRED_SRVWORKERS_MAX;
 }
 
 /* Draw the process-wide ticket/Retry seeds (srvkeys) and share the 0-RTT
  * replay tracker BEFORE forking, so every worker inherits one draw (a
  * ticket or Retry token minted by one worker opens on another) and one
  * tracker (a ticket is first-use once across all workers); then install the
- * parent's SIGTERM handler and fork. -1 when the seed draw failed (nothing
- * forked). */
+ * parent's SIGTERM handler and fork. The configuration check draws the seeds;
+ * -1 when it fails, since every worker would refuse (nothing forked). A worker
+ * never serves over AF_XDP (srvworkers_child_opt). */
 static int srvworkers_start(
     srvworkers_table*           t,
     u16                         port,
@@ -333,7 +329,7 @@ static int srvworkers_start(
     wired_srvrun_handler        h,
     wired_srvrun_obs            obs,
     const wired_srvworkers_opt* opt) {
-  if (!srvkeys_ready()) {
+  if (!wired_srvrun_config_ok(id, &opt->run, 0)) {
     return -1;
   }
   sdrv_zerortt_share();     /* on failure 0-RTT replay stays per worker */
