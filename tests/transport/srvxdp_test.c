@@ -157,6 +157,13 @@ static void test_srvxdp_rx_basic(void) {
   CHECK(*xskring_addr_at(&w.kfill, idx) == 0);
 }
 
+/* The kernel takes n frames from the fill ring to receive into. */
+static void sxt_kernel_fill(sxt_world* w, u32 n) {
+  u32 idx;
+  CHECK(xskring_cons_peek(&w->kfill, n, &idx) == n);
+  xskring_cons_release(&w->kfill, n);
+}
+
 /* 2: frame conservation over many rx cycles: fill+rx occupancy never
  * exceeds the ring capacity, and every cycle's frame is fully accounted
  * for (either still in rx, or returned to fill). */
@@ -175,6 +182,7 @@ static void test_srvxdp_rx_conservation(void) {
     n = wired_srvxdp_rx_burst(&x, bufs, 4);
     CHECK(n == 1);
     CHECK(w.fill_prod - w.fill_cons <= SXT_RING);
+    sxt_kernel_fill(&w, 1);
     CHECK(w.rx_prod - w.rx_cons <= SXT_RING);
   }
 }
@@ -501,6 +509,31 @@ static void test_srvxdp_tx_ring_restarts(void) {
   wired_arch_close(sv[1]);
 }
 
+/* The fill ring has no room for a while: the frames wait in the rx ring, and
+ * each one is delivered once and goes back to the fill ring. */
+static void test_srvxdp_rx_waits_for_fill(void) {
+  static sxt_world w;
+  wired_srvxdp     x;
+  mmsg_buf         got[4];
+  u32              idx, seen = 0;
+  sxt_init(&w, &x);
+  CHECK(xskring_prod_reserve(&x.xsk.fill, SXT_RING, &idx) == SXT_RING);
+  xskring_prod_submit(&x.xsk.fill, SXT_RING);
+  for (u64 i = 0; i < 3; i++) {
+    sxt_kernel_rx_push(&w, i * XSKUMEM_FRAME_SIZE);
+  }
+  CHECK(sxt_burst_n(&x, got, 4) == 0 && w.rx_prod - w.rx_cons == 3);
+  sxt_kernel_fill(&w, 1);
+  CHECK(sxt_burst_n(&x, got, 4) == 1 && w.rx_prod - w.rx_cons == 2);
+  sxt_kernel_fill(&w, 7);
+  CHECK(sxt_burst_n(&x, got, 4) == 2 && w.rx_prod == w.rx_cons);
+  CHECK(xskring_cons_peek(&w.kfill, SXT_RING, &idx) == 3);
+  for (u32 i = 0; i < 3; i++) {
+    seen |= 1u << *xskring_addr_at(&w.kfill, idx + i) / XSKUMEM_FRAME_SIZE;
+  }
+  CHECK(seen == 7);
+}
+
 static u16 sxt_port(const mmsg_buf* b) {
   return be_get_be16((const u8*)&b->src.port_be);
 }
@@ -698,6 +731,7 @@ void test_srvxdp(void) {
   test_srvxdp_ipv6_rx_then_send();
   test_srvxdp_rx_basic();
   test_srvxdp_rx_conservation();
+  test_srvxdp_rx_waits_for_fill();
   test_srvxdp_rx_drops_bad_headers();
   test_srvxdp_rx_drops_ttl_zero();
   test_srvxdp_send_basic();

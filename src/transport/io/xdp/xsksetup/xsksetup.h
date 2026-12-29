@@ -45,7 +45,7 @@ typedef struct {
   u32 ifindex;
   /** RX queue index to bind */
   u32 queue_id;
-  /** XDP bind flags (0 = kernel default) */
+  /** XDP bind flags (0 = kernel default); XDP_USE_NEED_WAKEUP is refused */
   u16 bind_flags;
 } xsk_cfg;
 

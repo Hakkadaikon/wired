@@ -90,8 +90,9 @@ start_server() { # [more options]
   fi
 }
 
-# SIGTERM makes the server print its XDP_STATISTICS before exiting. One that is
-# gone already, crashed on the way or does not stop fails the test.
+# SIGTERM makes the server print its XDP_STATISTICS before exiting. The test
+# fails if the exit status is not 0: it crashed, also before this, or had to be
+# killed after 15 s.
 stop_server() {
   kill -TERM "$SRV_PID" 2>/dev/null || true
   i=0

@@ -33,6 +33,15 @@ static void test_xsksetup_open_rejects_bad_ifindex(void) {
   xsksetup_close(&x);
 }
 
+/* Need-wakeup mode is refused by itself, with -EINVAL: the bad interface next
+ * to it would give another error. */
+static void test_xsksetup_open_refuses_need_wakeup(void) {
+  xsk     x;
+  xsk_cfg cfg = {0, 0, 2 | 8};
+  CHECK(xsksetup_open(&x, &cfg) == -22 && x.fd < 0);
+  xsksetup_close(&x);
+}
+
 /* xsksetup_kick_tx must never crash regardless of fd validity; an
  * invalid fd yields a negative errno rather than a signal. */
 static void test_xsksetup_kick_tx_survives_bad_fd(void) {
@@ -50,6 +59,7 @@ static void test_xsksetup_stats_survives_bad_fd(void) {
 void test_xsksetup(void) {
   test_xsksetup_open_close();
   test_xsksetup_open_rejects_bad_ifindex();
+  test_xsksetup_open_refuses_need_wakeup();
   test_xsksetup_kick_tx_survives_bad_fd();
   test_xsksetup_stats_survives_bad_fd();
 }

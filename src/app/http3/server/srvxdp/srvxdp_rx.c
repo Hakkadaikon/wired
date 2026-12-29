@@ -21,7 +21,8 @@ u32 srvxdp_reap_comp(wired_srvxdp* x) {
 
 /* The kernel sends a frame only while the completion ring has room for it, so a
  * burst longer than that ring leaves frames in the tx ring, and a kick moves
- * them only once completions were reaped. */
+ * them only once completions were reaped. Frames that a kick leaves behind for
+ * another reason, such as a device error, wait for the next send. */
 static void srvxdp_tx_resume(wired_srvxdp* x) {
   if (srvxdp_reap_comp(x) && xskring_prod_pending(&x->xsk.tx)) {
     xsksetup_kick_tx(x->xsk.fd);
@@ -72,16 +73,15 @@ static int srvxdp_rx_one(wired_srvxdp* x, u64 addr, u32 len, mmsg_buf* out) {
 }
 
 /* Return nframes RX frame addresses (read via addr_at at rx_idx..) to the
- * fill ring, unconditionally (a full fill ring cannot happen: the RX pool
- * never has more frames in flight than the ring capacity). */
+ * fill ring, which has room for them (srvxdp_rx_peek). */
 static void srvxdp_refill(wired_srvxdp* x, u32 rx_idx, u32 nframes) {
   u32 fill_idx;
-  u32 got = xskring_prod_reserve(&x->xsk.fill, nframes, &fill_idx);
-  for (u32 i = 0; i < got; i++) {
+  xskring_prod_reserve(&x->xsk.fill, nframes, &fill_idx);
+  for (u32 i = 0; i < nframes; i++) {
     xdp_desc* d = xskring_desc_at(&x->xsk.rx, rx_idx + i);
     *xskring_addr_at(&x->xsk.fill, fill_idx + i) = d->addr;
   }
-  xskring_prod_submit(&x->xsk.fill, got);
+  xskring_prod_submit(&x->xsk.fill, nframes);
 }
 
 /* Process every peeked RX frame [rx_idx, rx_idx+n) into bufs, returning the
@@ -97,6 +97,14 @@ static u32 srvxdp_rx_drain(wired_srvxdp* x, u32 rx_idx, u32 n, mmsg_buf* bufs) {
   return filled;
 }
 
+/* Up to max received frames, but no more than can go back to the fill ring: a
+ * frame that is in neither ring is lost to the kernel for good. */
+static u32 srvxdp_rx_peek(wired_srvxdp* x, u32 max, u32* rx_idx) {
+  u32 fill_idx;
+  u32 room = xskring_prod_reserve(&x->xsk.fill, max, &fill_idx);
+  return xskring_cons_peek(&x->xsk.rx, room, rx_idx);
+}
+
 /* Datagrams other workers forwarded here take at most half the batch
  * (rounded up). With nbufs >= 2 neither they nor this queue's own traffic
  * can starve the other; with nbufs == 1 a steady forwarded stream takes
@@ -107,7 +115,7 @@ i64 wired_srvxdp_rx_burst(wired_srvxdp* x, mmsg_buf* bufs, usz nbufs) {
   u32 filled;
   u32 n;
   srvxdp_tx_resume(x);
-  n      = xskring_cons_peek(&x->xsk.rx, (u32)nbufs - fwd, &rx_idx);
+  n      = srvxdp_rx_peek(x, (u32)nbufs - fwd, &rx_idx);
   filled = fwd + srvxdp_rx_drain(x, rx_idx, n, bufs + fwd);
   if (!n) {
     return filled;

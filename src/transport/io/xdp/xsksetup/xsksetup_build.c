@@ -66,10 +66,18 @@ static i64 xsksetup_build(xsk* x, const xsk_cfg* cfg) {
   return xsksetup_build_body(x, cfg);
 }
 
+/* Need-wakeup mode asks for a call to the kernel to receive, too, when it says
+ * so in the ring flags, which nothing here reads: -EINVAL. */
+static i64 xsksetup_socket(const xsk_cfg* cfg) {
+  return cfg->bind_flags & XDP_USE_NEED_WAKEUP
+             ? -22
+             : wired_arch_socket(AF_XDP, SOCK_RAW, 0);
+}
+
 i64 xsksetup_open(xsk* x, const xsk_cfg* cfg) {
   i64 r;
   *x    = (xsk){0};
-  x->fd = wired_arch_socket(AF_XDP, SOCK_RAW, 0);
+  x->fd = xsksetup_socket(cfg);
   if (x->fd < 0) {
     return x->fd;
   }

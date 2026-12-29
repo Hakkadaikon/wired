@@ -25,7 +25,7 @@ typedef struct {
   u32 ifindex;      /**< network interface index */
   u32 queue_id;     /**< RX queue index to bind */
   u16 port;         /**< our UDP port, host order */
-  u16 bind_flags;   /**< passed through to xsk_cfg */
+  u16 bind_flags;   /**< xsk_cfg.bind_flags; no XDP_USE_NEED_WAKEUP */
   u32 attach_flags; /**< 0 = native XDP, XDP_FLAGS_SKB_MODE(2) = generic/veth */
   /** 1 = do not verify received UDP checksums (veth CHECKSUM_PARTIAL frames,
    * see XDPFRAME_SKIP_UDP_CSUM); 0 (the default) verifies them */
@@ -99,7 +99,8 @@ i64 wired_srvxdp_open_shared(
  * (xdpframe_parse), its payload copied into bufs[i].buf, its source
  * into bufs[i].src, and the peer's MAC learned into the reflect cache (the
  * first RX frame also seeds x->our_mac). Every consumed RX frame is
- * returned to the fill ring before this call returns.
+ * returned to the fill ring before this call returns; frames the fill ring
+ * has no room for stay in the RX ring until a later call.
  * @param x     open driver instance
  * @param bufs  array of nbufs receive slots
  * @param nbufs number of slots in bufs
