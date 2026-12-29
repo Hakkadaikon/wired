@@ -1,3 +1,5 @@
+closed (2026-12-29), successor: docs/features/rfc10069.md (requirements and their tests), docs/verification/interop.md 2.12 to 2.16 (runs), tasks/latency-ledger-2026-12-26.md (what was adopted). All tasks landed; the step boxes below were not ticked one by one.
+
 # Multipath QUIC (RFC 10069) Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. Each task goes to a quic-coder agent, which edits files and never commits. The coordinator wires `tests/run.c`, runs the gate, updates the requirement ledger and commits.

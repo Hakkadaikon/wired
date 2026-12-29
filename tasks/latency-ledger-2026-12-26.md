@@ -11,7 +11,11 @@ is provisional: it comes from reading code only.
 
 Rules: one change at a time; before and after under the same scenario, seed and
 machine (4 cores, headless Chrome on loopback, UDP impairment proxy). Not
-covered by any number here: Safari, macOS, phones, real access networks.
+covered by any number here: Safari, Firefox, macOS, phones, real access
+networks, a client that uses two real access networks at once, multipath
+clients in the field.
+
+Ten more points were checked afterwards, see "Second list".
 
 ## Work order
 
@@ -60,7 +64,7 @@ covered by any number here: Safari, macOS, phones, real access networks.
 - [x] 22 Interactive video without A/V sync — already done: a frame is decoded and drawn as it arrives, there is no A/V sync.
 - [x] 23 Generated speech sent as a burst — out of scope: the app has only live microphones.
 - [x] 24 Smooth drawing — out of scope: no playout clock; 5-30 fps on a 60 Hz display, drawn at once.
-- [ ] 25 Multipath QUIC — (adopt, T15). RFC 10069, implemented in the SDK from the RFC text with its own requirement ledger. Browsers do not offer it, so the chat app gains nothing by itself.
+- [x] 25 Multipath QUIC — adopted (SDK, off by default): RFC 10069, see `tasks/rfc10069-plan.md`. No new path policy adopted. A large response may now have 512 packets in flight: adopted, commit 12d763397. The pacer refills by the microsecond: adopted, commit 2f5bf0b2a. Browsers offer no multipath, so chat calls gain nothing from it. See "Multipath".
 - [x] 26 QPACK Huffman and table lookup — adopted (SDK): a Huffman code's length is found in one look. No whole-buffer copies per capsule were found. See "SDK micro-measurements".
 - [x] 27 Embedded hardware encoders — out of scope: no embedded client.
 - [x] 28 Cut-through relay and transport limits — relay already done; limits checked, defaults kept, see "Window sizes". Found on the way and adopted: a stream of a lower priority could wait for ever, see "Stream turns".
@@ -383,3 +387,133 @@ Not adopted: dropping frames by the number held inside the encoder. Beside
 the change above it gave no measurable gain (685, 687, 709, 722, 733 frames,
 no gaps), and an encoder that stops answering could hold back the low
 variant too.
+
+### Multipath (point 25)
+
+The server can use several paths of one connection when the application turns
+it on and the client offers it. It was checked against two independent clients
+(`docs/verification/interop.md`, 2.12 and 2.13). Browsers offer no multipath,
+so chat calls gain nothing from it.
+
+The numbers below come from GitHub runners with emulated links and a native
+client, medians of 10 runs unless noted.
+
+**Path policies, none added.** Five other ways to choose the path against the
+default, which takes the path with the lowest RTT that has room. Six networks,
+three loads, 62 jobs; 1437 of 1440 runs count (run 52406108293). In the other
+three some small files got no answer; fixed since, in 287785445. Change against
+the default:
+
+| Policy | 50 MB, two equal paths | 50 MB, a path goes silent | 50 MB, other networks | Live, a path goes silent, latest Object |
+|---|---|---|---|---|
+| Lowest share of the window in use | -20 % | -31 % | -8 to +7 % | 391 to 579 ms |
+| Earliest arrival | -20 % | -34 % | -8 to +1 % | 391 to 573 ms |
+| Send again on the other path | 0 % | +1 % | 0 to +1 % | 391 to 101 ms |
+| One path per stream | +18 % | +31 % | 0 to +11 % | 391 to 668 ms |
+| ACKs only on their own path | 0 % | 0 % | 0 % | 391 to 392 ms |
+
+- The first two make live data wait longer when a path goes silent. Most of
+  their gain came from a limit of the default: one stream could have only 128
+  packets in flight over all paths. With 256 the gap on two equal paths was 7 %
+  (one local run each).
+- Sending again helps live data most, but it sends about 6 MB again for a load
+  of about 6 MB, and 200 small files on two equal paths take 763 instead of
+  464 ms.
+
+**512 packets in flight for a large response, adopted.** Commit 12d763397, run
+52436461160, 1920 of 1920 runs complete. A 20 MB file, no loss:
+
+| Link | File, 128 | File, 512 | Live Objects beside it, p95 |
+|---|---|---|---|
+| 200 Mbit/s, RTT 100 ms | 12.7 s | 4.3 s | 53 to 52 ms |
+| 200 Mbit/s, RTT 20 ms | 2.6 s | 1.8 s | 12 to 12 ms |
+| 50 Mbit/s, RTT 20 ms | 3.5 s | 3.5 s | 21 to 37 ms |
+| two paths of 50 Mbit/s, RTT 20 ms | 2.9 s | 1.8 s | 21 to 32 ms |
+| 50 Mbit/s twice, RTT 20 and 100 ms | 3.5 s | 2.5 s | 22 to 37 ms |
+
+- The price: where the file fills the link, live data beside it waits in the
+  link's queue; at 50 Mbit/s and RTT 20 ms 185 kB are sent again. Memory: about
+  95 KB for 4 connections. `-DWIRED_SENDSESS_WIDE=128` gives the old limit back.
+- With 1 % loss the runs scatter too much to show a difference. Small files and
+  live data without a file beside them do not change without loss.
+- WebTransport streams keep their 128 KiB send buffer, so a call does not
+  change.
+- Two fixes belong to it, both after this comparison and each tested with
+  single local runs. The probe timer also covers packets that are only in the
+  send log (same commit): with a late packet lost, 3 of 8 file sizes never
+  finished before, all 8 do now. A path that was silent is used again after any
+  new acknowledgment from it (2ddfb1bdb): two files of 40 MB with one path
+  silent for 3 s take 10.5 instead of 14.3 s.
+
+**Pacer.** With the longer log the pacer became the limit on fast links: 10
+packets per 1 ms clock step. Two changes were compared on 16 networks with one
+path: 200 and 500 Mbit/s, RTT 5 and 20 ms, a link queue of 16 to 256 packets
+(run 52462384972). All 1752 finished runs are complete. 14 jobs at 500 Mbit/s
+stopped early at a check of the link queue, so with a queue of 256 packets
+these links have only 4 (RTT 5 ms) and 2 runs (RTT 20 ms). A 20 MB file:
+
+| Link, RTT, queue | Today | Burst of 2 ms | Refill per microsecond |
+|---|---|---|---|
+| 200 Mbit/s, 20 ms, 16 packets | 1812 ms | 3514 ms | 1341 ms |
+| 200 Mbit/s, 20 ms, 256 packets | 1812 ms | 995 ms | 994 ms |
+| 500 Mbit/s, 5 ms, 16 packets | 1651 ms | 3098 ms | 549 ms |
+| 500 Mbit/s, 5 ms, 64 packets | 1654 ms | 517 ms | 414 ms |
+
+- A burst of 2 ms: not adopted. With a queue of 16 packets the file takes 83 to
+  94 % longer on all four links.
+- Refill per microsecond, same burst of 10 packets, finer wake-up: adopted,
+  commit 2f5bf0b2a. The file is 26 to 78 % faster on all 16 networks.
+- The price, as measured: server CPU per 20 MB file 86 to 108 ms on average
+  (+26 %), beside live data 170 to 198 ms. With short queues more packets are
+  dropped (6 to 149 per file in the first row). 200 small files take 34 and
+  18 % longer at RTT 5 ms with a queue of 16 packets. At 200 Mbit/s, RTT 5 ms
+  and a queue of 256 packets the p95 of live Objects beside the file rises from
+  1 to 8 ms.
+- The version that landed computes the time of the next wake instead of waking
+  every 100 us. Measured again on the 16 networks, 10 runs each, 1300 of 1300
+  runs complete (run 52494981940): the file is 21 to 78 % faster, server CPU per
+  file 94 to 117 ms (+24 %), beside live data 183 to 211 ms, live data alone 74
+  and 75 ms. 200 small files take 12 and 35 % longer at RTT 5 ms with a queue of
+  16 packets, with overlapping ranges, and 1 to 27 % less on the other 14. Beside
+  63 idle connections the file takes 0.48 instead of 1.69 s.
+
+### All changes together
+
+Scenario `s32-video-latency`, the state before the first change (a95537c61)
+against the state with all of them (the measured commit has the code that
+landed except for the lower limit of the loss delay). Medians, base and head on
+one runner. Runs 52491037150 (6 seeds) and 52493759945 (clean, 20 seeds).
+
+| Profile | Value | Before | After | Seeds that agree |
+|---|---|---|---|---|
+| down400 | longest screen freeze | 2.79 s | 0.74 s | 6 of 6 |
+| down400 | longest camera freeze | 0.90 s | 0.52 s | 6 of 6 |
+| down400 | camera p95 | 1.57 s | 1.28 s | 6 of 6 |
+| down400 | camera p50 | 0.74 s | 0.97 s | 6 of 6, worse |
+| down600 | longest screen freeze | 1.07 s | 0.54 s | 6 of 6 |
+| down600 | camera p50 | 0.32 s | 0.21 s | 6 of 6 |
+| rtt50-loss5 | voice loss | 10.0 % | 0.9 % | 6 of 6 |
+| rtt50-loss5 | longest screen freeze | 0.81 s | 0.58 s | 6 of 6 |
+| clean | camera p95 | 5.5 ms | 5.0 ms | no difference |
+
+The multipath work and what followed it (63bb0678f against the same head, 20
+seeds, run 52491001994) moves no median by more than 11 %. The longest camera
+freeze is about 10 % longer on down400 and down600, in 26 of 40 seeds: too
+little to be sure, and not explained.
+
+## Second list
+
+Ten less common techniques, checked after the list above. "Measured" means that
+a run decided it, "argued" that the code, a missing precondition or a
+calculation did. None of them is adopted.
+
+1. Send filler data to find out whether the bitrate can go up: not adopted (argued), the browser gives no delivery rate to read (0 of 4,229 samples). Raising the camera target faster after congestion instead: not adopted (measured), after a limit is lifted to 800 kbps the target is back at 80 % after 10.2 instead of 28.6 s, but the longest freeze grows from 0.49 to 1.36 s (4 of 4, run 52086142763); a gentler step grows it, too (0.49 to 0.58 s, run 52086155072).
+2. Video in DATAGRAMs, with only the important parts sent again: not adopted (argued), the video has no layers, so every frame needs the one before it, and QUIC already sends lost stream data again; at RTT 50 ms and 5 % loss 2.4 % of camera frames are not drawn (14 earlier runs).
+3. Skip frames while old ones wait, fill spare capacity with filler data: not adopted (argued from earlier runs), the page cannot see the queue, since at a 250 kbps uplink the camera still sends 1158 frames a minute against 1152 on a clean link; filler would add about 1.7 Mbit/s on a fast link, where the camera delay is 2 ms (p50).
+4. More redundancy the closer a deadline is: not adopted for video (argued), it needs point 2 first and an RTT far below the deadline. Voice already carries a second copy (measured), 1.00 % concealed frames are left at 5 % loss, see "Voice loss".
+5. Choose the path of a video frame by its kind: not adopted (measured, seven networks, 10 runs per case, run 52470769168). Changes are in the p95 time until a frame can be decoded, against the default policy. Keeping dependent frames on the path of the frame they need: -41 and -63 % when one or the other path has regular outages, but +17 % on two equal paths, +18 % when a path is removed, +32 % when one goes silent, and audio p95 +69 % in the first outage case. Delta frames ahead of the other track's keyframe: -2 to +12 %. Keyframes off a path around its known outage: +5 %. One preferred path first: +15 to +203 % on five networks, 0 % on one, -65 % on one. Moving every stream off the path around the known outage, without looking at the frames, gave -63 %, and -67 % in the longest freeze. Open and not measured: remember which path failed recently and avoid it for a while.
+6. Bandwidth from the arrival times of a frame's packets: not adopted (argued), it needs the receive time of every packet, which a standard ACK does not carry; no number.
+7. Longer bursts from the pacer at the start: not adopted (measured), 24 instead of 12 kB until the first loss makes the first picture and files at most 2.7 % faster and the keyframe p95 at most 4.4 % (270 local runs); later keyframes get slower without a rate limit, median 12 to 23 ms at RTT 50 ms.
+8. Start window and rate from the client's last connection: not adopted (the precondition was measured, the gain only calculated), Chrome 146 received the server's token and returned none on any of 11 reconnects; a client that returns it could save up to 3 round trips on a first 100 kB. Worth another look when browsers return the token.
+9. Faster slow start: not adopted (argued), by calculation it saves about one round trip per connection, 0.11 of 4.5 s for a 5 MiB stream at RTT 100 ms.
+10. SIMD ciphers for a QUIC stack in WebAssembly: out of scope (argued), no QUIC stack of this repo runs in WebAssembly; the browser does the encryption, and the server uses the CPU's AES instructions.
