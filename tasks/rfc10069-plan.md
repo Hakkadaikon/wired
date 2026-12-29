@@ -971,9 +971,9 @@ What stays as it is: the cache keeps one own IP for each peer IP, and the last p
 
 A separate stage. It closes no requirement, the feature is complete without it, and it starts only after Task 16. It ends in a decision, not necessarily in code.
 
-- [ ] **Step 1: Fix the measurement before the candidates.** Client: picoquic with two paths. Networks, set with `tc netem` in the containers: equal (50 Mbit/s, 20 ms each); unequal delay (20 ms and 100 ms); unequal rate (50 and 5 Mbit/s); loss (0% and 2%); one path removed after 2 seconds. Load: one 50 MB file, and 200 responses of 20 KB. Ten runs each. Report the median and the spread of the completion time, and the longest gap without progress.
-- [ ] **Step 2: Measure the references:** the better single path alone, and failover.
-- [ ] **Step 3: Measure the four candidates**, one at a time, in `srvrun_mp_pick.c`:
+- [x] **Step 1: Fix the measurement before the candidates.** Client: picoquic with two paths. Networks, set with `tc netem` in the containers: equal (50 Mbit/s, 20 ms each); unequal delay (20 ms and 100 ms); unequal rate (50 and 5 Mbit/s); loss (0% and 2%); one path removed after 2 seconds. Load: one 50 MB file, and 200 responses of 20 KB. Ten runs each. Report the median and the spread of the completion time, and the longest gap without progress.
+- [x] **Step 2: Measure the references:** the better single path alone, and failover.
+- [x] **Step 3: Measure the four candidates**, one at a time, in `srvrun_mp_pick.c`:
 
 | Candidate | Rule | Expected weak point |
 |---|---|---|
@@ -982,7 +982,9 @@ A separate stage. It closes no requirement, the feature is complete without it, 
 | Redundant | The last window of a response goes out on both paths | Spends bandwidth twice |
 | Stream affinity | A stream stays on one path until that path is skipped; new streams go to the path with the most free window | One large stream cannot use both paths |
 
-- [ ] **Step 4: Decide.** Change the default only if a candidate is better than the spread on at least one network and not worse on any other. Record the table either way. Remove candidates that lose.
+- [x] **Step 4: Decide.** Change the default only if a candidate is better than the spread on at least one network and not worse on any other. Record the table either way. Remove candidates that lose.
+
+**Result:** no candidate is adopted; the default stays the lowest RTT and failover stays an option. Six networks, three loads, ten runs each, against picoquic; the table and the reasons are in `docs/verification/interop.md`, section 2.14. Rate-aware and even spreading finish one large file 20-34 % sooner on two networks, but only because one stream may have 128 packets in flight over all paths together: with 256, the lowest RTT gains the same. They delay live media on the silent network by about half. Redundancy cuts the worst delay of live media to a quarter when a path is lost and sends everything twice. Raising `WIRED_SENDSESS_LOG` is a separate change and is not measured with small files, live media or one path.
 
 ---
 
