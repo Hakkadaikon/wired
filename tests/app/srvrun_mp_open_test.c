@@ -1012,21 +1012,23 @@ static usz mpop_open_token(mpop* o, int s, u32 path_id, u8* tok) {
 /* RFC 10069 3.1.3: the token sent after a new address is validated is good for
  * every address validated so far, once in all (RFC 9000 8.1.4). */
 static void test_srvrun_mp_token(void) {
-  mpop* o   = mpop_new();
-  u64   now = wired_clock_epoch_secs();
-  u32   v   = sdrv_wire_version(&o->t->c->s.sdrv);
+  mpop* o = mpop_new();
+  u32   v = sdrv_wire_version(&o->t->c->s.sdrv);
   u8    tok[SRVRUN_NEWTOK_MAX];
+  u64   now; /* read after the server stamped the token: never before it */
   usz   n;
   mpop_host(o, 1, 2);
   mpop_host(o, 2, 3);
-  n = mpop_open_token(o, 1, 1, tok);
+  n   = mpop_open_token(o, 1, 1, tok);
+  now = wired_clock_epoch_secs();
   CHECK(n == 1 + 56 + 32);
   CHECK(!srvrun_newtok_ok(&o->at[2], v, wired_span_of(tok, n), now));
   CHECK(srvrun_newtok_ok(&o->at[0], v, wired_span_of(tok, n), now));
   CHECK(!srvrun_newtok_ok(&o->at[1], v, wired_span_of(tok, n), now));
   CHECK(mpop_token_ok(o, 1) && mpop_token_ok(o, 2) && !mpop_token_ok(o, 3));
 #if WIRED_PATH_SLOTS > 2
-  n = mpop_open_token(o, 2, 2, tok);
+  n   = mpop_open_token(o, 2, 2, tok);
+  now = wired_clock_epoch_secs();
   CHECK(n == 1 + 56 + 2 * 32);
   CHECK(srvrun_newtok_ok(&o->at[2], v, wired_span_of(tok, n), now));
   CHECK(mpop_token_ok(o, 1) && mpop_token_ok(o, 2) && mpop_token_ok(o, 3));
@@ -1038,7 +1040,6 @@ static void test_srvrun_mp_token(void) {
  * longest connection ID, is lost, and the frame is sent again as it was. */
 static void test_srvrun_mp_token_lost(void) {
   mpop*      o = mpop_new();
-  u64        t = wired_clock_epoch_secs();
   ncid_frame f = {1, 1, 20, {0}, {7}};
   sockaddr   a;
   u8  pl[SRVRUN_RST_PL], tok[SRVRUN_NEWTOK_MAX], again[SRVRUN_NEWTOK_MAX];
@@ -1063,7 +1064,7 @@ static void test_srvrun_mp_token_lost(void) {
   CHECK(m == n && ct_diffn(tok, again, n) == 0);
   CHECK(srvrun_newtok_ok(
       &o->at[1], sdrv_wire_version(&o->t->c->s.sdrv), wired_span_of(again, m),
-      t));
+      wired_clock_epoch_secs()));
   mpop_done(o);
 }
 
