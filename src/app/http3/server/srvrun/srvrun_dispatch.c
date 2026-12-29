@@ -145,12 +145,14 @@ int srvrun_wt_peer_ok(const srvrun_conn* c) {
 
 /* RFC 9114 4.1.2: a malformed request is a stream error of type
  * H3_MESSAGE_ERROR -- RESET_STREAM + STOP_SENDING, no response (r is handed
- * back unused) and no session, its request slot freed. */
+ * back unused) and no session, its request slot freed and its stream credit
+ * returned. */
 void srvrun_reject_wt_malformed(
     const srvrun_cfg* cfg, srvrun_conn* c, srvrun_resp* r) {
   r->in_use = 0;
   srvrun_send_wt_busy_reset(cfg, c, c->l.req_stream_id, H3_MESSAGE_ERROR);
   wired_srvloop_slot_release(&c->l, c->l.req_stream_id);
+  c->wt_bidi_credit_owed++;
 }
 
 /* WTH3-009/042: hold this CONNECT until the client's SETTINGS arrive --

@@ -112,7 +112,7 @@ static int srvrun_any_send_active(const srvrun_conn* c) {
  * reaches only when THIS connection itself next receives something). Used
  * only to decide whether the loop must keep ticking (srvrun_any_waiting);
  * NOT for the PTO probe/teardown decision (srvrun_pto_armed), which reads
- * the sent-packet record, not what is still queued. */
+ * what was sent and is not acknowledged, not what is still queued. */
 int srvrun_has_outbound(const srvrun_conn* c) {
   return c->up && (srvrun_any_send_active(c) || c->dg_pending);
 }

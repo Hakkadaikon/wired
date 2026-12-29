@@ -14,12 +14,13 @@ static int srvrun_sess_losable(const srvrun_wtsend* w);
 
 /* A slice of sess [lo, hi] acks whose packet the full sent-packet record
  * refused (sentmeta_on_sent), so srvrun_ackstep_scan cannot see it.
- * shortcut: a lost slice the full requeue (requeue_n >= SENDSESS_REQUEUE_CAP)
+ * shortcut: a lost slice the full requeue (requeue_n >= requeue_cap)
  * could not take stays in flight while its record is reclaimed, so a late
  * ACK of it is noted here as one slice; rare and bounded, so left as is.
  * shortcut: newly counts slices, so a packet carrying several (only while
- * the record is full) over-counts the ECN lower bound -- stricter, could
- * fail a valid report; count per pn if the record ever fills in practice. */
+ * the record is full, which one large response is enough for) over-counts
+ * the ECN lower bound -- stricter, could fail a valid report; count per pn if
+ * reports turn out to fail. */
 static int srvrun_unrecorded(
     const srvrun_conn* c, const wired_sent_slice* e, u64 lo, u64 hi) {
   return wired_sendsess_covered(e, lo, hi) &&
@@ -28,7 +29,7 @@ static int srvrun_unrecorded(
 
 /* srvrun_ackstep_note for those packets by their slices, the rest of the
  * packet being unknown. More packets can be in flight than SENTMETA_CAP
- * (every send session logs WIRED_SENDSESS_LOG), and without this slow
+ * (every send session logs log_cap), and without this slow
  * start would stop growing there. */
 static void srvrun_ackstep_unrecorded(
     srvrun_conn* c, const wired_sendsess* sess, u64 lo, u64 hi) {
@@ -96,7 +97,7 @@ usz srvrun_reap_losses(
     u64                stream_id,
     u64                now_ms,
     srvrun_loss_span*  span) {
-  wired_sendsess_lost_slice lost[WIRED_SENDSESS_LOG];
+  wired_sendsess_lost_slice lost[SENDSESS_LOG_MAX];
   const srvrun_pth*         p = &c->pth[slot];
   usz                       n;
   /* nothing in flight, nothing to lose: this runs for every in-use session
@@ -106,7 +107,7 @@ usz srvrun_reap_losses(
   }
   n = wired_sendsess_detect_lost(
       sess, p->largest_acked, now_ms, srvrun_loss_delay_us(p), lost,
-      WIRED_SENDSESS_LOG);
+      SENDSESS_LOG_MAX);
   srvrun_qlog_lost(cfg, c, now_ms, stream_id, lost, n);
   for (usz i = 0; i < n; i++) {
     srvrun_loss_span_add(p, span, &lost[i]);

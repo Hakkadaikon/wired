@@ -609,7 +609,8 @@ typedef struct {
  * @param obs optional qlog/keylog file paths and cert reload paths, each 0
  *   to disable
  * @param opt busy_poll / so_busy_poll_us knobs, see wired_srvrun_opt
- * @return same as wired_server_run, and also 0 (logged) when opt sets a
+ * @return same as wired_server_run, and also 0 (only a WIRED_DEBUG build logs
+ *   the reason) when opt sets a
  *   WebTransport or raw-QUIC session callback (wt_on_session,
  *   wt_on_stream_data, wt_on_datagram, raw_on_session) while
  *   id->max_datagram_frame_size is 0: draft-ietf-moq-transport-22 6.2 and

@@ -44,7 +44,7 @@ static void srvrun_arm_h3_resp_framed(
   st = srvrun_resp_shrink_to_fixed(
       ctx, slot, c, r, st + SRVRUN_RESP_HDR_ROOM - pob.len,
       pob.len + body->len);
-  wired_sendsess_arm(&r->sess, st, pob.len + body->len, srvrun_mps(c));
+  srvrun_resp_arm(ctx, c, r, st, pob.len + body->len);
 }
 
 /* RFC 9114 4.1: frame+arm round 0 (the only arm a response ever gets now

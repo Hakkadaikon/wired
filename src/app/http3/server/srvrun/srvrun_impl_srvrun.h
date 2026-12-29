@@ -574,10 +574,11 @@ typedef struct {
    * was sent); meaningful only once goaway_sent. */
   u64 goaway_id;
   /** RFC 9000 4.6: client WT bidi streams ended (FIN reaped, refused, reset,
-   * torn down with their session) and CONNECT streams of ended sessions whose
-   * response is reaped, since the last bidi MAX_STREAMS raise --
-   * each gives its stream credit back (srvrun_grant_wt_streams), the WT twin of
-   * srvrun_reap_resps' own request-slot grant. */
+   * torn down with their session), CONNECT streams of ended sessions whose
+   * response is reaped and malformed CONNECTs, since the last bidi
+   * MAX_STREAMS raise -- each gives its stream credit back
+   * (srvrun_grant_wt_streams), the WT twin of srvrun_reap_resps' own
+   * request-slot grant. */
   usz wt_bidi_credit_owed;
   /** wt_bidi_credit_owed's uni twin: client WT uni streams ended (FIN
    * reaped, refused at offer, reset by the peer, torn down with their
@@ -935,6 +936,8 @@ struct wired_srvrun_env {
    * WIRED_SRVRUN_RESP_MAX (16KB) borrows a row here instead. */
   u8              bigbuf_rows[WIRED_SRVBIGBUF_ROWS][WIRED_SRVBIGBUF_ROW_CAP];
   wired_srvbigbuf bigbuf;
+  /* The send log of the response that holds the row (srvrun_resp_arm). */
+  wired_sendsess_wide biglog[WIRED_SRVBIGBUF_ROWS];
   /* Storage a SIGHUP reload decodes into — must outlive the identity built
    * from it. */
   wired_certreload_store certstore;

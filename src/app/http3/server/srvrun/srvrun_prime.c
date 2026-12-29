@@ -94,7 +94,7 @@ void srvrun_arm_round0(
   const wired_obuf* body = x->body;
   u64 total_len = srvrun_round0_total_len(x->more, x->total_size, body->len);
   if (c->s.sdrv.alpn == SALPN_HQ) {
-    srvrun_arm_hq09_resp(c, r, st, body);
+    srvrun_arm_hq09_resp(ctx, c, r, st, body);
   } else {
     srvrun_arm_h3_resp(ctx, c, slot, r, st, x, total_len);
   }

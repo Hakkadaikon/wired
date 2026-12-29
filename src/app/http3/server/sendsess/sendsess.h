@@ -23,10 +23,28 @@
  * later packets vanish from in-flight accounting entirely. When the log
  * later gains room and starts recording again, those pns are by then far
  * behind largest_acked and trip RFC 9002 6.1.1's packet-threshold loss
- * check the instant they're recorded, stalling cwnd growth. */
+ * check the instant they're recorded, stalling cwnd growth. A stream has at
+ * most this many packets on the way, over all its paths together, so it bounds
+ * the rate at log * packet / RTT; wired_sendsess_widen raises that. */
 #ifndef WIRED_SENDSESS_LOG
 #define WIRED_SENDSESS_LOG 128
 #endif
+
+/** Slices tracked in a borrowed log (wired_sendsess_widen): a whole
+ * WIRED_SRVBIGBUF_ROW_CAP row in slices of at least 1280 bytes, and never less
+ * than the log it replaces. */
+#ifndef WIRED_SENDSESS_WIDE
+#if WIRED_SENDSESS_LOG > 512
+#define WIRED_SENDSESS_WIDE WIRED_SENDSESS_LOG
+#else
+#define WIRED_SENDSESS_WIDE 512
+#endif
+#endif
+
+/** The most slices any session has in its log. */
+#define SENDSESS_LOG_MAX                                          \
+  (WIRED_SENDSESS_WIDE > WIRED_SENDSESS_LOG ? WIRED_SENDSESS_WIDE \
+                                            : WIRED_SENDSESS_LOG)
 
 /** Slices the requeue holds. With several paths, wired_sendsess_forget can
  * leave lost slices in the log beside a full requeue. New data stops at a
@@ -45,7 +63,16 @@ typedef struct {
   u64               sent_ms;  /**< monotonic send time (congestion input) */
 } wired_sent_slice;
 
-/** One in-flight multi-packet response session (see @file above). */
+/** A longer log and its requeue, for a session that has much in flight
+ * (wired_sendsess_widen). */
+typedef struct {
+  wired_sent_slice  log[WIRED_SENDSESS_WIDE];         /**< wired_sendsess.log */
+  wired_sendq_slice requeue[WIRED_SENDSESS_WIDE + 4]; /**< its requeue */
+  u64               requeue_pn[WIRED_SENDSESS_WIDE + 4]; /**< its requeue_pn */
+} wired_sendsess_wide;
+
+/** One in-flight multi-packet response session (see @file above). Not to be
+ * copied while active: log and requeue point into it. */
 typedef struct {
   wired_sendq q;         /**< unsent tail of the response stream */
   int         active;    /**< 1 while a response is being delivered */
@@ -68,16 +95,18 @@ typedef struct {
    * pn is PNKEY_LOST and inflight stays 1, so neither their place in the
    * log nor their bytes are reused. Counted in inflight_n, not in
    * inflight_len. */
-  usz               lost_n;
-  usz               requeue_n;               /**< entries pending in requeue */
-  wired_sent_slice  log[WIRED_SENDSESS_LOG]; /**< sent, not yet acked */
-  wired_sendq_slice requeue[SENDSESS_REQUEUE_CAP]; /**< to retransmit */
+  usz                lost_n;
+  usz                requeue_n;   /**< entries pending in requeue */
+  wired_sent_slice*  log;         /**< sent, not yet acked: log_cap entries */
+  usz                log_cap;     /**< entries at log */
+  wired_sendq_slice* requeue;     /**< to retransmit: requeue_cap entries */
+  usz                requeue_cap; /**< entries at requeue */
   /** RFC 9000 13.3: 1 + the packet key each requeue entry was declared
    * lost (or probed) on, 0 when unknown -- a late ACK of that packet
    * drops the entry instead of resending acknowledged data
    * (wired_sendsess_ack_requeued). */
-  u64 requeue_pn[SENDSESS_REQUEUE_CAP];
-  u64 taken_pn; /**< requeue_pn of the slice the last take returned */
+  u64* requeue_pn;
+  u64  taken_pn; /**< requeue_pn of the slice the last take returned */
   /** RFC 9000 19.8: bytes already sent on this QUIC stream before the
    * current arm's round-local offsets. 0 for a single-round response;
    * a streaming response advances this via wired_sendsess_set_base_offset
@@ -87,6 +116,11 @@ typedef struct {
   /** Per path slot, the running sum of sl.len over the log entries in
    * flight on it. */
   usz inflight_len[WIRED_PATH_SLOTS];
+  /** What log, requeue and requeue_pn point to from wired_sendsess_arm on,
+   * unless wired_sendsess_widen lent a longer one. */
+  wired_sent_slice  own_log[WIRED_SENDSESS_LOG];
+  wired_sendq_slice own_requeue[SENDSESS_REQUEUE_CAP];    /**< see own_log */
+  u64               own_requeue_pn[SENDSESS_REQUEUE_CAP]; /**< see own_log */
 } wired_sendsess;
 
 /** Arm the session over a full response byte stream (borrowed; must stay
@@ -97,6 +131,12 @@ typedef struct {
  * @param chunk max stream bytes per packet */
 void wired_sendsess_arm(
     wired_sendsess* s, const u8* stream, usz len, usz chunk);
+
+/** Let a session just armed track WIRED_SENDSESS_WIDE slices, in w. Call before
+ * the first take.
+ * @param s the session
+ * @param w its longer log (borrowed; must stay alive as long as the stream) */
+void wired_sendsess_widen(wired_sendsess* s, wired_sendsess_wide* w);
 
 /** Grow a session's armed stream by `added` bytes staged directly behind
  * the bytes it was armed over (same buffer -- the caller has already
@@ -171,6 +211,13 @@ static inline usz wired_sendsess_inflight_bytes(const wired_sendsess* s) {
  * @param slot the path slot
  * @return the bytes */
 usz wired_sendsess_inflight_slot(const wired_sendsess* s, int slot);
+
+/** Whether a slice is in flight on one path. A bare FIN is one, too, although
+ * it has no bytes.
+ * @param s the session
+ * @param slot the path slot
+ * @return 1 if so, else 0 */
+int wired_sendsess_on_slot(const wired_sendsess* s, int slot);
 
 /** Forget the packet numbers of a path whose slot the next path will use, so
  * that no ACK of the new path's numbers can drop the old path's slices. Its

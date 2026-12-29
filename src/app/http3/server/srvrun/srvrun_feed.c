@@ -69,13 +69,16 @@ void srvrun_pmtu_reap_ack(srvrun_conn* c, u64 lo, u64 hi) {
 /* Broadcast one ACK range's accounting to every in-flight send session
  * (resp[] and wtsend alike), after raising the largest_acked of the path the
  * keys lo and hi are of (RFC 9002 6.1.1: one packet number space, one
- * largest_acked -- never regresses). Accounting only -- no loss pass. */
+ * largest_acked -- never regresses). A new largest is a packet newly
+ * acknowledged (A.7) even if the full record never held it, and maybe the only
+ * sign that the path answers again. Accounting only -- no loss pass. */
 void srvrun_feed_ack_range(srvrun_conn* c, u64 lo, u64 hi) {
   srvrun_pth* p = &c->pth[pnkey_slot(hi)];
   p->any_acked  = 1;
   if (hi > p->largest_acked) {
     p->largest_acked = hi;
     c->acct_acked    = c->acct_consumed;
+    srvrun_mp_note_ack(c, pnkey_slot(hi));
   }
   srvrun_ack_range_wt(c, lo, hi);
   srvrun_ack_range_resps(c, lo, hi);

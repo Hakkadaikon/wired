@@ -11,6 +11,30 @@ static void sendsess_take_lost(
 static void sendsess_log_put(
     wired_sendsess* s, usz i, const wired_sendq_slice* sl, u64 pn, u64 now_ms);
 
+/* Use n slices of log, none in flight, and the requeue of rn. */
+static void sendsess_use(
+    wired_sendsess*    s,
+    wired_sent_slice*  log,
+    usz                n,
+    wired_sendq_slice* requeue,
+    u64*               requeue_pn,
+    usz                rn) {
+  s->log         = log;
+  s->log_cap     = n;
+  s->requeue     = requeue;
+  s->requeue_pn  = requeue_pn;
+  s->requeue_cap = rn;
+  for (usz i = 0; i < n; i++) {
+    log[i].inflight = 0;
+  }
+}
+
+void wired_sendsess_widen(wired_sendsess* s, wired_sendsess_wide* w) {
+  sendsess_use(
+      s, w->log, WIRED_SENDSESS_WIDE, w->requeue, w->requeue_pn,
+      WIRED_SENDSESS_WIDE + 4);
+}
+
 void wired_sendsess_arm(
     wired_sendsess* s, const u8* stream, usz len, usz chunk) {
   wired_sendq_init(&s->q, stream, len, chunk);
@@ -25,26 +49,10 @@ void wired_sendsess_arm(
   for (usz i = 0; i < WIRED_PATH_SLOTS; i++) {
     s->inflight_len[i] = 0;
   }
-  for (usz i = 0; i < WIRED_SENDSESS_LOG; i++) {
-    s->log[i].inflight = 0;
-  }
+  sendsess_use(
+      s, s->own_log, WIRED_SENDSESS_LOG, s->own_requeue, s->own_requeue_pn,
+      SENDSESS_REQUEUE_CAP);
 }
-
-void wired_sendsess_extend(wired_sendsess* s, usz added) {
-  s->q.len += added;
-  s->active = 1;
-}
-
-void wired_sendsess_set_base_offset(wired_sendsess* s, u64 base_offset) {
-  s->stream_base_offset = base_offset;
-}
-
-u64 wired_sendsess_stream_offset(
-    const wired_sendsess* s, const wired_sendq_slice* sl) {
-  return s->stream_base_offset + sl->offset;
-}
-
-usz wired_sendsess_inflight(const wired_sendsess* s) { return s->inflight_n; }
 
 /* 1 if len is more than one packet may carry now. */
 static int sendsess_too_long(const wired_sendsess* s, usz len) {
@@ -72,8 +80,7 @@ static void sendsess_split(wired_sendsess* s, wired_sendq_slice* sl) {
 static int sendsess_lost_takeable(
     const wired_sendsess* s, const wired_sent_slice* e) {
   return e->inflight && e->pn == PNKEY_LOST &&
-         !(sendsess_too_long(s, e->sl.len) &
-           (s->requeue_n >= SENDSESS_REQUEUE_CAP));
+         !(sendsess_too_long(s, e->sl.len) & (s->requeue_n >= s->requeue_cap));
 }
 
 static int sendsess_lost_find(const wired_sendsess* s) {
@@ -117,7 +124,7 @@ int wired_sendsess_take(wired_sendsess* s, wired_sendq_slice* out) {
 
 /* First free log slot, or -1 when every slot is in flight. */
 static int sendsess_free_slot(const wired_sendsess* s) {
-  for (usz i = 0; i < WIRED_SENDSESS_LOG; i++) {
+  for (usz i = 0; i < s->log_cap; i++) {
     if (!s->log[i].inflight) {
       return (int)i;
     }

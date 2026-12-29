@@ -13972,6 +13972,16 @@ static void test_srvrun_bigbuf_pool_serves_large_body(void) {
       c.resp[0].sess.q.len ==
       preb.len + (WIRED_SRVBIGBUF_ROW_CAP - SRVRUN_RESP_HDR_ROOM));
   CHECK(c.resp[0].sess.q.len > WIRED_SRVRUN_RESP_MAX);
+  { /* a wide window has more on the way than the session's own log holds */
+    srvrun_cfg      cfg     = {.fd = -1, .env = &g_srvrun_env};
+    srvrun_state    st      = {0, &c};
+    srvrun_step_ctx ctx     = {&cfg, 0, &st, 1, 0};
+    c.pth[0].cc.cwnd        = 1u << 21;
+    c.conn_credit           = 1u << 21;
+    c.resp[0].stream_credit = 1u << 21;
+    srvrun_pump_sess(&ctx, 0);
+    CHECK(wired_sendsess_inflight(&c.resp[0].sess) > WIRED_SENDSESS_LOG);
+  }
   /* g_srvrun_env.bigbuf is process-wide, shared with every other test in
    * this file -- release the claimed row so a later test (e.g. the
    * exhaustion test below) sees a clean pool, matching what
@@ -14048,6 +14058,7 @@ static void test_srvrun_bigbuf_pool_exhausted_falls_back_to_fixed_row(void) {
   }
   CHECK(c.resp[0].in_use == 1);
   CHECK(c.resp[0].bigbuf_row == -1); /* fell back, not a pool row */
+  CHECK(c.resp[0].sess.log_cap == WIRED_SENDSESS_LOG);
   CHECK(c.resp[0].sess.q.len <= WIRED_SRVRUN_RESP_MAX);
   for (usz i = 0; i < WIRED_SRVBIGBUF_ROWS; i++) {
     wired_srvbigbuf_release(&g_srvrun_env.bigbuf, held[i]);

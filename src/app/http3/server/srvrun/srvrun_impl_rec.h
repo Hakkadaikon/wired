@@ -25,6 +25,7 @@ void srvrun_rec_detect(srvrun_conn* c, int slot, u64 now_ms);
 usz  srvrun_bytes_in_flight(const srvrun_conn* c, int slot);
 usz  srvrun_boot_inflight(const srvrun_conn* c);
 int  srvrun_rec_eliciting(const srvrun_conn* c, int slot);
+int  srvrun_slices_on(const srvrun_conn* c, int slot);
 int  srvrun_loss_timer_due(const srvrun_conn* c, int slot, u64 now_ms);
 void srvrun_loss_timer_slot(const srvrun_step_ctx* ctx, int slot);
 void srvrun_ack_tick_slot(const srvrun_step_ctx* ctx, int slot);

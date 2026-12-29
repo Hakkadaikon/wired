@@ -17,8 +17,8 @@ static void srvrun_mp_away_add(
 }
 
 void srvrun_mp_away(srvrun_conn* c, int slot, wired_sendsess* s) {
-  wired_sendsess_lost_slice l[WIRED_SENDSESS_LOG];
-  usz n = wired_sendsess_requeue_slot(s, slot, l, WIRED_SENDSESS_LOG);
+  wired_sendsess_lost_slice l[SENDSESS_LOG_MAX];
+  usz n = wired_sendsess_requeue_slot(s, slot, l, SENDSESS_LOG_MAX);
   for (usz i = 0; i < n; i++) {
     srvrun_mp_away_add(&c->pth[slot], &l[i]);
   }

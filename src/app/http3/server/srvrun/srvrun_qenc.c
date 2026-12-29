@@ -87,6 +87,20 @@ u8* srvrun_resp_shrink_to_fixed(
   return fixed;
 }
 
+/* Arm r over the len bytes at st, its final storage. A pool row holds more
+ * than the session's own log can have in flight, so it brings a log along. */
+void srvrun_resp_arm(
+    const srvrun_step_ctx* ctx,
+    const srvrun_conn*     c,
+    srvrun_resp*           r,
+    const u8*              st,
+    usz                    len) {
+  wired_sendsess_arm(&r->sess, st, len, srvrun_mps(c));
+  if (r->bigbuf_row >= 0) {
+    wired_sendsess_widen(&r->sess, &ctx->cfg->env->biglog[r->bigbuf_row]);
+  }
+}
+
 /* quic-interop-runner's hq-interop (HTTP/0.9 over QUIC, see hq09.h): the
  * response is the handler's body bytes verbatim, no HEADERS/DATA framing
  * (RFC 9114 4.1 doesn't apply -- there is no HTTP/3 on this connection).
@@ -96,9 +110,12 @@ u8* srvrun_resp_shrink_to_fixed(
  * never frames, so there is no first-round-only prefix to skip on later
  * rounds. */
 void srvrun_arm_hq09_resp(
-    const srvrun_conn* c, srvrun_resp* r, u8* st, const wired_obuf* body) {
-  wired_sendsess_arm(
-      &r->sess, st + SRVRUN_RESP_HDR_ROOM, body->len, srvrun_mps(c));
+    const srvrun_step_ctx* ctx,
+    const srvrun_conn*     c,
+    srvrun_resp*           r,
+    u8*                    st,
+    const wired_obuf*      body) {
+  srvrun_resp_arm(ctx, c, r, st + SRVRUN_RESP_HDR_ROOM, body->len);
 }
 
 /* RFC 9114 4.1: frame the handler's body as HEADERS+DATA (h3resp_prefix)

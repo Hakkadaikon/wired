@@ -20,6 +20,12 @@ process, and every connection cold-started afterward uses the new identity
   same PEM pair and updates `chain`/`chain_count`/`cert_seed` of the
   identity the run is serving. The run copied `id` at start, so that is its
   own copy: the caller's `id` is neither read nor written after the call.
+- With one thread per core (`--cores`, `wired_srvthreads_run`) there is no
+  reload: `SIGHUP` stops the server gracefully, as `SIGTERM` does. Restart it
+  to use a new certificate.
+- With worker processes (`--workers`, `wired_srvworkers_run`), do not send
+  `SIGHUP` to the supervisor: it has no handler for it, so the signal ends it,
+  and the workers stop with it.
 - This page's `on_step` hook reads the served identity through
   `wired_server_run_id()` on every tick and logs the leaf certificate's
   SHA-256 whenever it changes: once at startup, and again right after the

@@ -48,9 +48,10 @@ static int srvrun_pto_path_ok(const srvrun_conn* c, int slot) {
 }
 
 /* Something sent on slot waits for an ACK: in the record, or only in the count
- * of what left the path, which holds more packets than the record. */
+ * of what left the path or in a send log, which hold more packets. */
 static int srvrun_pto_unacked(const srvrun_conn* c, int slot) {
-  return c->pth[slot].away_n || srvrun_rec_eliciting(c, slot);
+  return c->pth[slot].away_n || srvrun_rec_eliciting(c, slot) ||
+         srvrun_slices_on(c, slot);
 }
 
 /* RFC 9002 A.8: the 1-RTT PTO is armed while an ack-eliciting packet --
@@ -67,8 +68,8 @@ u64 srvrun_pto_at_ms(const srvrun_conn* c, int slot) {
 }
 
 /* The time is compared first: it is almost never up, and the armed test
- * walks the sent-packet record. A path that validates repeats its
- * PATH_CHALLENGE instead (srvrun_path_resend). */
+ * walks the sent-packet record and the send sessions. A path that validates
+ * repeats its PATH_CHALLENGE instead (srvrun_path_resend). */
 int srvrun_pto_fire_due(const srvrun_conn* c, int slot, u64 now_ms) {
   return now_ms >= srvrun_pto_at_ms(c, slot) &&
          c->mp.slot[slot].st != MPATH_VALIDATING && srvrun_pto_armed(c, slot);

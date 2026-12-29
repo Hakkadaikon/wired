@@ -24,8 +24,18 @@ u8* srvrun_resp_shrink_to_fixed(
     srvrun_resp*           r,
     u8*                    st,
     usz                    total);
+void srvrun_resp_arm(
+    const srvrun_step_ctx* ctx,
+    const srvrun_conn*     c,
+    srvrun_resp*           r,
+    const u8*              st,
+    usz                    len);
 void srvrun_arm_hq09_resp(
-    const srvrun_conn* c, srvrun_resp* r, u8* st, const wired_obuf* body);
+    const srvrun_step_ctx* ctx,
+    const srvrun_conn*     c,
+    srvrun_resp*           r,
+    u8*                    st,
+    const wired_obuf*      body);
 int srvrun_h3_resp_prefix(
     srvrun_conn*               c,
     const wired_http_exchange* x,

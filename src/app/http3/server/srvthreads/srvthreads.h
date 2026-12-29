@@ -17,7 +17,10 @@
  * Lifecycle: the control thread installs its SIGTERM/SIGHUP handler, blocks
  * both, spawns all N workers (which inherit the mask), unblocks, waits for
  * shutdown, then joins every worker and cleans up. A signal arriving during
- * the blocked window is delivered, pending, once unblocked. */
+ * the blocked window is delivered, pending, once unblocked.
+ *
+ * SIGHUP is a shutdown request here: there is no certificate reload, with or
+ * without obs.cert_path/key_path. A new certificate needs a restart. */
 
 /** Max worker threads this domain supports (fixed-size cores[] table). */
 #define WIRED_SRVTHREADS_MAX 16u
@@ -42,16 +45,14 @@ typedef struct {
 } wired_srvthreads_opt;
 
 /** Run N worker threads serving `port`/`h` until a graceful shutdown is
- * requested (SIGTERM, or SIGHUP-driven cert reload paths configured via
- * `id`), matching wired_srvworkers_run's contract but over threads instead
- * of processes: shared address space, one shared AF_XDP BPF filter in XDP
- * mode instead of N independent ones.
+ * requested (SIGTERM or SIGHUP), like wired_srvworkers_run but over threads
+ * instead of processes: shared address space, one shared AF_XDP BPF filter in
+ * XDP mode instead of N independent ones.
  * @param port UDP port every worker serves
- * @param id the fixed server identity; each worker gets its own copy so a
- *   SIGHUP reload (handled by wired_srvrun_serve_env internally) never
- *   races across workers
+ * @param id the fixed server identity; each worker gets its own copy
  * @param h the application's request responder, passed through unchanged
- * @param obs optional qlog/keylog/cert-reload settings, passed through
+ * @param obs optional qlog/keylog settings, passed through; the cert-reload
+ *   paths have no effect
  * @param opt worker CPU pinning, control pinning, srvrun knobs, and
  *   optional AF_XDP config
  * @return 1 once a shutdown was requested, every worker has exited and cleanup

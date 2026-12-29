@@ -26,7 +26,7 @@ usz srvrun_inflight_bytes_all(const srvrun_conn* c) {
  * be recorded in neither log nor requeue -- if that packet then drops, the
  * stream has a permanent hole the peer waits on forever. */
 int srvrun_sess_log_room(const wired_sendsess* sess) {
-  return wired_sendsess_inflight(sess) < WIRED_SENDSESS_LOG ||
+  return wired_sendsess_inflight(sess) < sess->log_cap ||
          wired_sendsess_lost_next(sess) >= 0;
 }
 

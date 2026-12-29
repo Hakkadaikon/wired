@@ -65,8 +65,9 @@ Without `--cert`/`--key` the server runs with a runtime self-signed ECDSA P-256
 certificate. To drop in a real one, pass `--cert cert.pem --key key.pem`:
 `cert.pem` is a fullchain PEM, leaf first, at most 2 certificates; the key is a
 P-256 private key (SEC1 or unencrypted PKCS#8) — RSA and Ed25519 are not
-supported. `SIGHUP` hot-reloads the pair from the same paths. A failing load
-makes the server die at startup instead of silently falling back to self-signed.
+supported. `SIGHUP` hot-reloads the pair from the same paths, except with
+`--cores`, where it stops the server. A failing load makes the server die at
+startup instead of silently falling back to self-signed.
 
 ## Limitations
 
