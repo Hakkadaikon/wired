@@ -32,7 +32,7 @@ static u16 poll_revents_any(const pollfd* p, usz n) {
   return rev;
 }
 
-i64 poll_wait_readable_n(const i64* fds, usz n, u64 timeout_ms) {
+i64 poll_wait_readable_n(const i64* fds, usz n, u64 timeout_us) {
   pollfd p[POLL_WAIT_MAX];
   if (n > POLL_WAIT_MAX) {
     return -22;
@@ -40,6 +40,6 @@ i64 poll_wait_readable_n(const i64* fds, usz n, u64 timeout_ms) {
   for (usz i = 0; i < n; i++) {
     poll_fill_readable(&p[i], poll_fd_or_skip(fds[i]));
   }
-  i64 r = wired_arch_poll(p, (i64)n, (i32)timeout_ms);
+  i64 r = wired_arch_poll_us(p, (i64)n, (i64)timeout_us);
   return poll_result(r, poll_revents_any(p, n));
 }

@@ -134,7 +134,7 @@ static void test_srvrun_mp_rec_paced(void) {
   t->c->pth[1].skipped = 1;
   p->srtt_ms           = 50;
   p->cc.cwnd           = 120000; /* 3000 bytes per ms */
-  p->pace_refill_ms    = 1000;
+  p->pace_refill_us    = 1000000;
   p->pace_debt         = 9000;
   mprec_pump(t, 0, 1000);
   CHECK(mprec_on(t->s, 0) == 0 && t->s->requeue_n == 6);

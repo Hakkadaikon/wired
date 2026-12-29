@@ -158,7 +158,7 @@ static void test_qxsrv_wait_earlier_of_quic_and_tcp(void) {
     t0 = clock_mono_ms();
     qxsrv_step(q, &qxsrvt_cfg, t0);
     CHECK(qxsrv_next_deadline_ms(q) == t0 + t[i].tcp_ms);
-    CHECK(qxsrv_poll_wait(q, &u, 1, t[i].quic_ms, t0) == 0);
+    CHECK(qxsrv_poll_wait(q, &u, 1, t[i].quic_ms * 1000, t0 * 1000) == 0);
     CHECK(clock_mono_ms() - t0 >= 19); /* ms truncation */
     CHECK(clock_mono_ms() - t0 < 20 + QXSRVT_SLACK_MS);
     tcpc_close(c);
@@ -300,7 +300,7 @@ static void test_qxsrv_accept_waits_for_pollin(void) {
   q->lrev = 0;
   qxsrv_step(q, &qxsrvt_cfg, 1000);
   CHECK(qxsrvt_count(q, QXSRV_TLS) == 0); /* not flagged: still queued */
-  CHECK(qxsrv_poll_wait(q, 0, 0, 1000, 1000) > 0);
+  CHECK(qxsrv_poll_wait(q, 0, 0, 1000000, 1000000) > 0);
   CHECK(q->rdy && (q->lrev & POLLIN));
   qxsrv_step(q, &qxsrvt_cfg, 1000);
   CHECK(qxsrvt_count(q, QXSRV_TLS) == 1);
@@ -339,7 +339,7 @@ static void test_qxsrv_read_waits_for_pollin(void) {
   q->conns[0].rev = 0;
   qxsrv_step(q, &qxsrvt_cfg, 1000);
   CHECK(q->conns[0].tls.rx_len == 0);
-  CHECK(qxsrv_poll_wait(q, 0, 0, 1000, 1000) > 0);
+  CHECK(qxsrv_poll_wait(q, 0, 0, 1000000, 1000000) > 0);
   CHECK(q->conns[0].rev & POLLIN);
   qxsrv_step(q, &qxsrvt_cfg, 1000);
   CHECK(q->conns[0].tls.rx_len == sizeof part);
@@ -380,7 +380,7 @@ static void test_qxsrv_poll_maps_past_free_slot(void) {
   qxsrv_step(q, &qxsrvt_cfg, 1000);
   qxsrv_drop(q, &q->conns[0]);
   CHECK(tcpc_send(b, wired_span_of(part, sizeof part)) == sizeof part);
-  CHECK(qxsrv_poll_wait(q, 0, 0, 1000, 1000) > 0);
+  CHECK(qxsrv_poll_wait(q, 0, 0, 1000000, 1000000) > 0);
   CHECK(q->conns[0].phase == QXSRV_FREE && q->conns[0].rev == 0);
   CHECK(q->conns[1].rev & POLLIN);
   tcpc_close(a);

@@ -8256,7 +8256,7 @@ static void test_srvrun_pace_rate_bbr_uses_btl_bw(void) {
   c.pth[0].srtt_ms        = 30;
   c.pth[0].cc.bbr.btl_bw  = 100;          /* B/ms */
   c.pth[0].cc.bbr.phase   = BBR_PROBE_BW; /* cycle 0: pacing gain 125% */
-  c.pth[0].pace_refill_ms = 990;          /* 10ms elapsed at now = 1000 */
+  c.pth[0].pace_refill_us = 990000;       /* 10ms elapsed at now = 1000 */
   srvrun_pace_refill(&ctx, &c);
   CHECK(c.pth[0].pace_tokens == 10 * 125); /* 10ms x (125% x 100 B/ms) */
 }
@@ -24271,7 +24271,7 @@ static void test_srvrun_wt_datagram_ring_drains_at_pacing_rate(void) {
   c                                      = sr_wtsend_fixture(&f, &ob);
   c->s.sdrv.peer_max_datagram_frame_size = 65535;
   c->pth[0].srtt_ms                      = 1;
-  c->pth[0].pace_refill_ms               = 0; /* fresh: a full bucket */
+  c->pth[0].pace_refill_us               = 0; /* fresh: a full bucket */
   for (int i = 0; i < 20; i++) {
     CHECK(
         wired_server_wt_send_datagram_to(
@@ -24283,10 +24283,10 @@ static void test_srvrun_wt_datagram_ring_drains_at_pacing_rate(void) {
         0,  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
     srvrun_state st = {g_srvrun_table, g_srvrun_state.conns};
     srvrun_test_reset_send_count();
-    srvrun_dgring_drain(&cfg, &st, 5);
+    srvrun_dgring_drain(&cfg, &st, 5000);
     CHECK(srvrun_test_send_count() * sizeof pay > 3000);
     for (u64 t = 6; t < 64 && g_srvrun_env.dgring_n; t++) {
-      srvrun_dgring_drain(&cfg, &st, t);
+      srvrun_dgring_drain(&cfg, &st, t * 1000);
     }
     CHECK(srvrun_test_send_count() == 20); /* nothing lost, only paced */
   }
@@ -24313,11 +24313,11 @@ static void test_srvrun_wt_datagram_ring_waits_for_pacer(void) {
     srvrun_test_reset_send_count();
     c->pth[0].srtt_ms        = 100;
     c->pth[0].pace_tokens    = 0;
-    c->pth[0].pace_refill_ms = 10;
-    srvrun_dgring_drain(&cfg, &st, 10);
+    c->pth[0].pace_refill_us = 10000;
+    srvrun_dgring_drain(&cfg, &st, 10000);
     CHECK(srvrun_test_send_count() == 0);
     CHECK(g_srvrun_env.dgring_n == 1);
-    srvrun_dgring_drain(&cfg, &st, 11);
+    srvrun_dgring_drain(&cfg, &st, 11000);
     CHECK(srvrun_test_send_count() == 1);
   }
   CHECK(g_srvrun_env.dgring_n == 0);
@@ -24349,9 +24349,9 @@ static void test_srvrun_wt_datagram_ring_paces_below_one_packet_per_ms(void) {
     c->pth[0].cc.cwnd        = 120000;
     c->pth[0].srtt_ms        = 1000;
     c->pth[0].pace_tokens    = 0;
-    c->pth[0].pace_refill_ms = 1;
+    c->pth[0].pace_refill_us = 1000;
     for (u64 t = 2; t <= 101; t++) {
-      srvrun_dgring_drain(&cfg, &st, t);
+      srvrun_dgring_drain(&cfg, &st, t * 1000);
     }
     CHECK(srvrun_test_send_count() >= 12);
     CHECK(srvrun_test_send_count() <= 16);
@@ -24389,7 +24389,7 @@ static void test_srvrun_dgring_held_conn_does_not_block_others(void) {
     CHECK(srvrun_test_send_count() == 2); /* conns 1 and 2 */
     CHECK(g_srvrun_env.dgring_n == 1);    /* only the held head remains */
     g_srvrun_state.conns[0].pth[0].cc.cwnd = 1u << 20;
-    srvrun_dgring_drain(&cfg, &st, 1);
+    srvrun_dgring_drain(&cfg, &st, 1000);
     CHECK(srvrun_test_send_count() == 3);
   }
   CHECK(g_srvrun_env.dgring_n == 0);
@@ -24404,7 +24404,7 @@ static usz sr_mixed_step(srvrun_cfg* cfg, srvrun_conn* c, u64 t) {
   c->l.now_ms         = t;
   srvrun_sess_on_step(&ctx, 0);
   srvrun_send_tick_slot(&ctx, 0);
-  srvrun_dgring_drain(cfg, &st, t);
+  srvrun_dgring_drain(cfg, &st, t * 1000);
   return c->resp[0].sess.q.cur;
 }
 
@@ -24434,7 +24434,7 @@ static void sr_mixed_streams_progress(int datagram_first) {
   }
   c->pth[0].srtt_ms           = 100;
   c->pth[0].pace_tokens       = 0;
-  c->pth[0].pace_refill_ms    = 1;
+  c->pth[0].pace_refill_us    = 1000;
   g_srvrun_env.datagram_first = datagram_first;
   first                       = sr_mixed_step(&cfg, c, 2);
   for (u64 t = 3; t <= 6; t++) {
@@ -24483,13 +24483,13 @@ static void test_srvrun_wt_datagram_ring_by_urgency(void) {
     srvrun_test_reset_send_count();
     c->pth[0].srtt_ms        = 100;
     c->pth[0].pace_tokens    = 2500;
-    c->pth[0].pace_refill_ms = 1;
-    srvrun_dgring_drain(&cfg, &st, 1);
+    c->pth[0].pace_refill_us = 1000;
+    srvrun_dgring_drain(&cfg, &st, 1000);
     CHECK(srvrun_test_send_count() == 2);
     CHECK(g_srvrun_env.dgring_n == 1); /* x2 only: sent slots free at once */
     e = &g_srvrun_env.dgring[g_srvrun_env.dgring_head];
     CHECK(e->buf[1] == 2);
-    srvrun_dgring_drain(&cfg, &st, 2);
+    srvrun_dgring_drain(&cfg, &st, 2000);
     CHECK(srvrun_test_send_count() == 3);
     CHECK(g_srvrun_env.dgring_n == 0);
   }
@@ -24517,12 +24517,12 @@ static void test_srvrun_dgring_held_head_does_not_pin_ring(void) {
       &g_srvrun_state.conns[0].wt, wired_span_of(msg, 1)));
   for (u64 t = 1; t <= 2 * SRVRUN_DGRING_CAP; t++) {
     ok &= wired_server_wt_send_datagram_to(&c1->wt, wired_span_of(msg, 1));
-    srvrun_dgring_drain(&cfg, &st, t);
+    srvrun_dgring_drain(&cfg, &st, t * 1000);
   }
   CHECK(ok);
   CHECK(g_srvrun_env.dgring_n == 1);
   g_srvrun_state.conns[0].pth[0].cc.cwnd = 1u << 20;
-  srvrun_dgring_drain(&cfg, &st, 1000);
+  srvrun_dgring_drain(&cfg, &st, 1000000);
   CHECK(g_srvrun_env.dgring_n == 0);
 }
 
@@ -24630,11 +24630,11 @@ static void test_srvrun_dg_refill_held_counts_packet_overhead(void) {
   srvrun_conn c           = {0};
   c.pth[0].cc.cwnd        = 1u << 20;
   c.pth[0].srtt_ms        = 100;
-  c.pth[0].pace_refill_ms = 5;
+  c.pth[0].pace_refill_us = 5000;
   c.pth[0].pace_tokens    = 10 + SRVRUN_DG_PKT_OVERHEAD - 1;
-  CHECK(srvrun_dg_refill_held(&c, 10, 5));
+  CHECK(srvrun_dg_refill_held(&c, 10, 5000));
   c.pth[0].pace_tokens = 10 + SRVRUN_DG_PKT_OVERHEAD;
-  CHECK(!srvrun_dg_refill_held(&c, 10, 5));
+  CHECK(!srvrun_dg_refill_held(&c, 10, 5000));
 }
 
 /* RFC 9002 7.7: small voice-sized datagrams stay at the pacing rate. cwnd
@@ -24656,9 +24656,9 @@ static void test_srvrun_wt_datagram_ring_small_payload_rate(void) {
   c->pth[0].cc.cwnd                      = 16000;
   c->pth[0].srtt_ms                      = 1000;
   c->pth[0].pace_tokens                  = 1000;
-  c->pth[0].pace_refill_ms               = 1;
+  c->pth[0].pace_refill_us               = 1000;
   CHECK(wired_server_wt_send_datagram_to(&c->wt, wired_span_of(pay, 2)));
-  srvrun_dgring_drain(&cfg, &st, 1);
+  srvrun_dgring_drain(&cfg, &st, 1000);
   p = 1000 - c->pth[0].pace_tokens;
   CHECK(g_srvrun_env.dgring_n == 0 && p > SRVRUN_DG_PKT_OVERHEAD / 2);
   for (int i = 0; i < SRVRUN_DGRING_CAP; i++) {
@@ -24667,7 +24667,7 @@ static void test_srvrun_wt_datagram_ring_small_payload_rate(void) {
   srvrun_test_reset_send_count();
   c->pth[0].pace_tokens = 0;
   for (u64 t = 2; t <= 101; t++) {
-    srvrun_dgring_drain(&cfg, &st, t);
+    srvrun_dgring_drain(&cfg, &st, t * 1000);
   }
   CHECK(srvrun_test_send_count() <= 2000 / p + 1);
   CHECK(srvrun_test_send_count() + 2 >= 2000 / p);
@@ -24698,7 +24698,7 @@ static void test_srvrun_dgring_stream_starved_datagram_leaves(void) {
       wired_server_wt_send_datagram_to(&c->wt, wired_span_of(pay, sizeof pay)));
   c->conn_credit              = sizeof body;
   c->pth[0].pace_tokens       = 0;
-  c->pth[0].pace_refill_ms    = 1;
+  c->pth[0].pace_refill_us    = 1000;
   g_srvrun_env.datagram_first = 0;
   for (t = 2; t <= 2 + 25 + 5 && g_srvrun_env.dgring_n; t++) {
     sr_wtsend_ack_all_inflight(c, &c->resp[0].sess, t);
@@ -24734,7 +24734,7 @@ static u64 sr_dgring_low_rate(u64 cwnd) {
       wired_server_wt_send_datagram_to(&c->wt, wired_span_of(pay, sizeof pay)));
   c->conn_credit              = sizeof body;
   c->pth[0].pace_tokens       = 0;
-  c->pth[0].pace_refill_ms    = 1;
+  c->pth[0].pace_refill_us    = 1000;
   g_srvrun_env.datagram_first = 0;
   for (t = 2; t <= 2 + 200 + 20 && g_srvrun_env.dgring_n; t++) {
     sr_wtsend_ack_all_inflight(c, &c->resp[0].sess, t);
@@ -24788,13 +24788,13 @@ static void test_srvrun_dgring_middle_removal_keeps_call_order(void) {
   msg[0] = 3;
   CHECK(wired_server_wt_send_datagram_to(&a->wt, wired_span_of(msg, 1)));
   a->pth[0].cc.cwnd = 1; /* A held */
-  srvrun_dgring_drain(&cfg, &st, 1);
+  srvrun_dgring_drain(&cfg, &st, 1000);
   CHECK(g_srvrun_env.dgring_n == 3); /* B left from the middle */
   a->pth[0].cc.cwnd        = 1u << 20;
   a->pth[0].srtt_ms        = 100;
   a->pth[0].pace_tokens    = 2 + SRVRUN_DG_PKT_OVERHEAD + 10; /* one packet */
-  a->pth[0].pace_refill_ms = 2;
-  srvrun_dgring_drain(&cfg, &st, 2);
+  a->pth[0].pace_refill_us = 2000;
+  srvrun_dgring_drain(&cfg, &st, 2000);
   CHECK(g_srvrun_env.dgring_n == 2);
   e = &g_srvrun_env.dgring[g_srvrun_env.dgring_head];
   CHECK(e->buf[e->len - 1] == 2); /* A1 went first, A2 is next */
@@ -24826,13 +24826,13 @@ static void test_srvrun_dg_held_not_app_limited(void) {
   c->pth[0].cc.cwnd        = 1u << 20;
   c->pth[0].srtt_ms        = 100;
   c->pth[0].pace_tokens    = 1;
-  c->pth[0].pace_refill_ms = 3;
+  c->pth[0].pace_refill_us = 3000;
   (void)sr_mixed_step(&cfg, c, 3);
   CHECK(g_srvrun_env.dgring_n == 2);
   CHECK(!c->pth[0].cc.app_limited);
   c->pth[0].cc.app_limited = 1;
   c->pth[0].pace_tokens    = 1;
-  c->pth[0].pace_refill_ms = 500; /* overdue by now */
+  c->pth[0].pace_refill_us = 500000; /* overdue by now */
   (void)sr_mixed_step(&cfg, c, 500);
   CHECK(g_srvrun_env.dgring_n == 2);
   CHECK(!c->pth[0].cc.app_limited);
@@ -24920,7 +24920,7 @@ static void test_srvrun_wt_datagram_ring_drains_200_queued(void) {
     srvrun_test_reset_send_count();
     c->pth[0].srtt_ms = 100;
     for (u64 t = 1; t < 64 && g_srvrun_env.dgring_n; t++) {
-      srvrun_dgring_drain(&cfg, &st, t);
+      srvrun_dgring_drain(&cfg, &st, t * 1000);
     }
     CHECK(srvrun_test_send_count() == 200);
   }
@@ -24952,7 +24952,7 @@ static void test_srvrun_wt_datagram_ring_waits_for_cwnd(void) {
     CHECK(srvrun_test_send_count() == 0);
     CHECK(g_srvrun_env.dgring_n == 1); /* kept, not dropped */
     c->pth[0].cc.cwnd = 1u << 20;
-    srvrun_dgring_drain(&cfg, &st, 1);
+    srvrun_dgring_drain(&cfg, &st, 1000);
     CHECK(srvrun_test_send_count() == 1);
   }
   CHECK(g_srvrun_env.dgring_n == 0);
@@ -24983,7 +24983,7 @@ static void test_srvrun_wt_datagram_ring_full_rejects_then_recovers(void) {
         0,  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
     srvrun_state st = {g_srvrun_table, g_srvrun_state.conns};
     for (int i = 0; i < 32 && g_srvrun_env.dgring_n; i++) {
-      srvrun_dgring_drain(&cfg, &st, (u64)(i + 1));
+      srvrun_dgring_drain(&cfg, &st, ((u64)(i + 1)) * 1000);
     }
   }
   CHECK(g_srvrun_env.dgring_n == 0);

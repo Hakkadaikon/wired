@@ -853,6 +853,12 @@ static inline usz srvrun_ack_cap(u64 room, u64 used) {
  * overflow that queue every time cwnd approached BDP, capping cwnd at
  * ~BDP (39.6kB observed) instead of BDP+queue and costing ~18% goodput. */
 #define SRVRUN_PACE_BURST (10 * MAX_DATAGRAM)
+/* The finest step the pacer's clock takes, us (srvrun_pace_grain_us). The
+ * burst every 125 us are 768 Mbit/s; a shorter step gains nothing, because
+ * the kernel wakes a sleeper 50 us late by default (PR_SET_TIMERSLACK). */
+#define SRVRUN_PACE_GRAIN_MIN_US 125
+/* The wait for a deadline that passed since the last tick, us. */
+#define SRVRUN_WAKE_MIN_US 100
 
 /* The most a pass may owe the pacer: one slice of every send slot, so a pass
  * over many ready streams is repaid in full. A cap at all, because
@@ -870,7 +876,7 @@ static inline usz srvrun_ack_cap(u64 room, u64 used) {
  * this SDK, nowhere near 2^64-1 in any run's lifetime). */
 #define SRVRUN_PMTU_NO_PROBE ((u64) - 1)
 /* The longest srvrun_wait_input's bounded poll(2) sleeps; a connection's
- * earlier deadline shortens it (srvrun_poll_timeout_ms). This is a poll
+ * earlier deadline shortens it (srvrun_poll_timeout_us). This is a poll
  * cadence, NOT the PTO duration itself (srvrun_pto_deadline_ms; that used to
  * be conflated: firing a probe on every SRVRUN_PTO_MS tick regardless of
  * actual RTT resent real, merely-slow packets on any link faster than ~300ms
@@ -954,13 +960,15 @@ struct wired_srvrun_env {
    * step_now_on is 0 outside srvrun_step, where srvrun_now_ms reads the
    * clock itself. */
   u64 step_now_ms;
+  /* The us of that reading past step_now_ms, for the pacer and the wait. */
+  u16 step_sub_us;
   /* See step_now_ms. */
   u8 step_now_on;
   /* The clock reading srvrun_step's last timer and datagram pass ran at: a
-   * deadline up to here had its chance (srvrun_poll_timeout_ms). The timer
+   * deadline up to here had its chance (srvrun_poll_timeout_us). The timer
    * pass before the wait (srvrun_polling_ptos) leaves it alone: no ring drain
    * follows that one, so a DATAGRAM due by then has not had its chance. */
-  u64 tick_ms;
+  u64 tick_us;
   /* Test-only: how many times srvrun_send has fired since the last
    * srvrun_test_reset_send_count (see its doc below). */
   usz send_count;

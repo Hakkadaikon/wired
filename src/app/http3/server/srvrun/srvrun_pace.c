@@ -1,59 +1,6 @@
 #include "app/http3/server/srvrun/srvrun_impl.h"
 
-static u64  srvrun_pace_rate_raw(const srvrun_pth* p);
-static u64  srvrun_pace_rate(const srvrun_pth* p);
-static u64  srvrun_pace_new_tokens(const srvrun_pth* p, u64 now_ms);
-static void srvrun_pace_refill_at(srvrun_pth* p, u64 now_ms);
-static int  srvrun_dg_must_wait(const srvrun_conn* c, usz len);
-
-/* Bytes per ms the pacer refills at: BBR paces at its own model's
- * pacing_gain% x btl_bw (falling back to the generic formula until the
- * first bandwidth sample); Reno/Cubic at RFC 9002 7.7's 1.25 * cwnd /
- * srtt. Callers guarantee srtt_ms != 0. */
-static u64 srvrun_pace_rate_raw(const srvrun_pth* p) {
-  if (p->cc.algo == CC_ALGO_BBR && p->cc.bbr.btl_bw) {
-    return bbr_pacing_gain_pct(&p->cc.bbr) * p->cc.bbr.btl_bw / 100;
-  }
-  return 5 * p->cc.cwnd / (4 * p->srtt_ms);
-}
-
-/* Floored at 1 B/ms so a degenerate estimate can never stall the refill
- * entirely (the tokens would otherwise never accumulate again). */
-static u64 srvrun_pace_rate(const srvrun_pth* p) {
-  return u64_max(srvrun_pace_rate_raw(p), 1);
-}
-
-/* The uncapped balance after refilling for the wall time since the last
- * refill. pace_refill_ms == 0 means "never refilled": a full bucket, so the
- * very first paced pass is not stalled (real monotonic now_ms is never 0 --
- * only a fresh connection carries the 0 stamp). */
-static u64 srvrun_pace_new_tokens(const srvrun_pth* p, u64 now_ms) {
-  if (!p->pace_refill_ms) {
-    return SRVRUN_PACE_BURST;
-  }
-  return p->pace_tokens + (now_ms - p->pace_refill_ms) * srvrun_pace_rate(p);
-}
-
-/* Advance the token bucket by the wall time since the last refill, capped
- * at the burst ceiling; what does not fit pays off the debt. Run by every pump
- * pass (srvrun_pump_sess) and every ring-datagram check (srvrun_dg_refill_held)
- * -- repeated calls at one now_ms add nothing, so a frozen-time pass never
- * sends past one bucket. */
-static void srvrun_pace_refill_at(srvrun_pth* p, u64 now_ms) {
-  u64 t, over;
-  if (!p->srtt_ms) {
-    return; /* unpaced until the first RTT sample */
-  }
-  t    = srvrun_pace_new_tokens(p, now_ms);
-  over = u64_max(t, SRVRUN_PACE_BURST) - SRVRUN_PACE_BURST;
-  p->pace_debt -= u64_min(p->pace_debt, over);
-  p->pace_tokens    = t - over;
-  p->pace_refill_ms = now_ms;
-}
-
-void srvrun_pace_refill(const srvrun_step_ctx* ctx, srvrun_conn* c) {
-  srvrun_pace_refill_at(&c->pth[c->l.txp], ctx->now_ms);
-}
+static int srvrun_dg_must_wait(const srvrun_conn* c, usz len);
 
 /* The tokens a DATAGRAM of len payload bytes waits for: its whole packet and,
  * when a DATAGRAM was also the last thing c sent, as much again toward the
@@ -73,7 +20,7 @@ static int srvrun_dg_must_wait(const srvrun_conn* c, usz len) {
          (p->srtt_ms && p->pace_tokens < srvrun_dg_need(p, len));
 }
 
-/* RFC 9221 5.4 / RFC 9002 7.7: refills c's pacer to now_ms (side effect),
+/* RFC 9221 5.4 / RFC 9002 7.7: refills c's pacer to now_us (side effect),
  * then 1 while a ring DATAGRAM of len payload bytes must wait -- c's window
  * has no room, or the bucket holds less than srvrun_dg_need (the packet
  * with SRVRUN_DG_PKT_OVERHEAD, since that is the charge: a payload-only gate
@@ -83,13 +30,13 @@ static int srvrun_dg_must_wait(const srvrun_conn* c, usz len) {
  * behind up to a full pass of stream data. Unpaced until the first RTT
  * sample. A held datagram means c is not application limited (RFC 9002
  * 7.8). */
-int srvrun_dg_refill_held(srvrun_conn* c, usz len, u64 now_ms) {
+int srvrun_dg_refill_held(srvrun_conn* c, usz len, u64 now_us) {
   srvrun_pth* p = &c->pth[c->l.txp];
-  srvrun_pace_refill_at(p, now_ms);
+  srvrun_pace_refill_at(p, now_us);
   if (!srvrun_dg_must_wait(c, len)) {
     return 0;
   }
-  cc_note_limited(&p->cc, 0, now_ms);
+  cc_note_limited(&p->cc, 0, now_us / 1000);
   return 1;
 }
 
@@ -144,33 +91,23 @@ int srvrun_pace_ok(const srvrun_step_ctx* ctx, const srvrun_conn* c) {
   return ctx->now_ms >= p->next_send_ms;
 }
 
-/* The ms at which p's bucket, refilled at the pacing rate, holds need
- * bytes. Callers guarantee srtt_ms != 0. */
-static u64 srvrun_pace_tokens_at_ms(const srvrun_pth* p, u64 need) {
-  u64 rate = srvrun_pace_rate(p);
-  if (p->pace_tokens >= need) {
-    return p->pace_refill_ms;
-  }
-  return p->pace_refill_ms + (need - p->pace_tokens + rate - 1) / rate;
-}
-
-/* The first ms srvrun_pace_ok holds. */
-u64 srvrun_pace_stream_at_ms(const srvrun_conn* c, int slot) {
+/* The first us srvrun_pace_ok holds. */
+u64 srvrun_pace_stream_at_us(const srvrun_conn* c, int slot) {
   const srvrun_pth* p = &c->pth[slot];
   if (!p->srtt_ms) {
     return 0;
   }
   return srvrun_pace_within_poll_tick(p)
-             ? srvrun_pace_tokens_at_ms(p, p->pace_debt + 1)
-             : p->next_send_ms;
+             ? srvrun_pace_tokens_at_us(p, p->pace_debt + 1)
+             : p->next_send_ms * 1000;
 }
 
-u64 srvrun_pace_dg_at_ms(const srvrun_conn* c, int slot, usz len) {
+u64 srvrun_pace_dg_at_us(const srvrun_conn* c, int slot, usz len) {
   const srvrun_pth* p = &c->pth[slot];
   if (!p->srtt_ms || srvrun_dg_cwnd_blocked(c, slot, len)) {
     return 0;
   }
-  return srvrun_pace_tokens_at_ms(p, srvrun_dg_need(p, len));
+  return srvrun_pace_tokens_at_us(p, srvrun_dg_need(p, len));
 }
 
 /* 1 if the token bucket paces p rather than next_send_ms: BBR always

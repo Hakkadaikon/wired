@@ -112,7 +112,8 @@ static void test_srvrun_rec_time_threshold_latest_rtt(void) {
 
 /* RFC 9002 6.1.2: the time threshold is at least kGranularity (1ms). A 0ms
  * RTT sample (loopback at ms resolution) gives 9/8 * 0 = 0; without the
- * floor pn0 would be lost the instant pn0+1 is acked. */
+ * floor pn0 would be lost the instant pn0+1 is acked. A packet stamped 5 may
+ * have left at 5.9, so at 6 the ms is not over yet. */
 static void test_srvrun_rec_granularity_floor(void) {
   static u8     body[2 * SRVRUN_CHUNK];
   struct lp_fix f;
@@ -121,13 +122,15 @@ static void test_srvrun_rec_granularity_floor(void) {
   wired_obuf    ob = {obuf, sizeof obuf, 0};
   srvrec_conn(&c, &f, body, sizeof body, &ob);
   srvrun_rtt_note(&c, 0);
-  CHECK(srvrun_loss_delay_us(&c.pth[0]) == RTT_GRANULARITY);
+  CHECK(srvrun_loss_delay_us(&c.pth[0]) == 2 * RTT_GRANULARITY);
   srvrec_log(&c, 100, 5);
   srvrec_log(&c, 101, 5);
   srvrec_preacked(&c, 101);
   srvrec_ack(&c, 101, 101, 5);
   CHECK(c.resp[0].sess.requeue_n == 0);
   srvrec_ack(&c, 101, 101, 6);
+  CHECK(c.resp[0].sess.requeue_n == 0);
+  srvrec_ack(&c, 101, 101, 7);
   CHECK(c.resp[0].sess.requeue_n == 1);
 }
 
@@ -1890,7 +1893,7 @@ static void test_srvrun_cc_paced_not_app_limited(void) {
   c.pth[0].cc.app_limited = 1;
   c.pth[0].srtt_ms        = 30;
   c.pth[0].pace_tokens    = 0;
-  c.pth[0].pace_refill_ms = 5; /* refilled at now: no tokens accrue */
+  c.pth[0].pace_refill_us = 5000; /* refilled at now: no tokens accrue */
   srvrec_pump(&c, 5);
   CHECK(wired_sendsess_inflight(&c.resp[0].sess) == 0); /* paced */
   CHECK(c.pth[0].cc.app_limited == 0);
@@ -1909,7 +1912,7 @@ static void test_srvrun_cc_debt_app_limited(void) {
   c.pth[0].cc.app_limited = 0;
   c.pth[0].srtt_ms        = 30;
   c.pth[0].pace_tokens    = 1;
-  c.pth[0].pace_refill_ms = 5; /* refilled at now: no tokens accrue */
+  c.pth[0].pace_refill_us = 5000; /* refilled at now: no tokens accrue */
   srvrec_pump(&c, 5);
   CHECK(wired_sendq_all_sent(&c.resp[0].sess.q));
   CHECK(c.pth[0].pace_debt > 0);
@@ -2071,21 +2074,26 @@ static void test_srvrun_rec_skip_long_transfer_completes(void) {
 static srvrun_state srvwake_state(void) {
   srvrun_state st       = {0, sr_test_conns()};
   g_srvrun_env.dgring_n = 0;
-  g_srvrun_env.tick_ms  = 1000;
+  g_srvrun_env.tick_us  = 1000000;
   for (usz i = 0; i < WIRED_CONNTABLE_CAP; i++) {
     mpath_init(&st.conns[i].mp, 1, 0);
   }
   return st;
 }
 
-/* The bounded poll's timeout asked for at now_ms. */
+/* The bounded poll's timeout asked for at now_us. */
+static u64 srvwake_wait_us(srvrun_state* st, u64 now_us) {
+  return srvrun_poll_timeout_us(&g_srvrun_env, st, now_us);
+}
+
+/* The same at now_ms, in ms rounded up. */
 static u64 srvwake_wait(srvrun_state* st, u64 now_ms) {
-  return srvrun_poll_timeout_ms(&g_srvrun_env, st, now_ms);
+  return (srvwake_wait_us(st, now_ms * 1000) + 999) / 1000;
 }
 
 /* No deadline waits the full tick; one waits for it, in ms rounded up; one
- * passed since the last tick gets the 1 ms floor; one that tick already saw
- * and could not clear does not shorten anything (no spin). */
+ * passed since the last tick gets the floor (SRVRUN_WAKE_MIN_US); one that tick
+ * already saw and could not clear does not shorten anything (no spin). */
 static void test_srvrun_wake_loss_timer(void) {
   srvrun_state st = srvwake_state();
   CHECK(srvwake_wait(&st, 1000) == SRVRUN_PTO_MS);
@@ -2095,10 +2103,10 @@ static void test_srvrun_wake_loss_timer(void) {
   CHECK(srvwake_wait(&st, 1000) == 6);
   CHECK(srvwake_wait(&st, 1006) == 1);
   CHECK(srvwake_wait(&st, 1030) == 1);
-  g_srvrun_env.tick_ms = 1030;
+  g_srvrun_env.tick_us = 1030000;
   CHECK(srvwake_wait(&st, 1030) == SRVRUN_PTO_MS);
   CHECK(srvwake_wait(&st, 1031) == SRVRUN_PTO_MS);
-  g_srvrun_env.tick_ms            = 1000;
+  g_srvrun_env.tick_us            = 1000000;
   st.conns[3].pth[0].loss_time_us = 1026000; /* later than the tick */
   CHECK(srvwake_wait(&st, 1000) == SRVRUN_PTO_MS);
   st.conns[3].pth[0].loss_time_us = 1024000;
@@ -2113,7 +2121,7 @@ static void test_srvrun_wake_reconfirm(void) {
   st.conns[3].up                      = 1;
   st.conns[3].l.ackst.reconfirm_at_ms = 1007;
   CHECK(srvwake_wait(&st, 1000) == 7);
-  g_srvrun_env.tick_ms = 1007;
+  g_srvrun_env.tick_us = 1007000;
   CHECK(srvwake_wait(&st, 1007) == SRVRUN_PTO_MS);
 }
 
@@ -2191,7 +2199,7 @@ static void srvwake_paced(srvrun_conn* c, struct lp_fix* f, u8* body, usz n) {
   c->conn_credit           = 1u << 24;
   c->resp[0].stream_credit = 1u << 24;
   c->pth[0].pace_tokens    = 0;
-  c->pth[0].pace_refill_ms = 1000;
+  c->pth[0].pace_refill_us = 1000000;
 }
 
 /* RFC 9002 7.7: data the pacer holds asks for the time until the bucket is
@@ -2300,18 +2308,31 @@ static void test_srvrun_wake_datagram_held(void) {
   g_srvrun_env.dgring_n = 0;
 }
 
-/* One loop step's send passes at t: every live slot's, then the ring's. */
-static void srvpace_step(srvrun_state* st, u64 t) {
-  srvrun_cfg      cfg  = srvrec_cfg();
-  srvrun_step_ctx ctx  = {&cfg, 0, st, t, 0};
-  g_srvrun_env.tick_ms = t;
+/* The reading a step's contexts take their us from (srvrun_step_us). */
+static void srvpace_clock(u64 us) {
+  g_srvrun_env.step_now_ms = us / 1000;
+  g_srvrun_env.step_sub_us = (u16)(us % 1000);
+}
+
+/* One loop step's send passes at us: every live slot's, then the ring's. */
+static void srvpace_step_us(srvrun_state* st, u64 us) {
+  srvrun_cfg      cfg = srvrec_cfg();
+  u64             t   = us / 1000;
+  srvrun_step_ctx ctx = {&cfg, 0, st, t, 0};
+  srvpace_clock(us);
+  g_srvrun_env.tick_us = us;
   for (int i = 0; i < WIRED_CONNTABLE_CAP; i++) {
     st->conns[i].l.now_ms = t;
     if (st->conns[i].up) {
       srvrun_send_tick_slot(&ctx, i);
     }
   }
-  srvrun_dgring_drain(&cfg, st, t);
+  srvrun_dgring_drain(&cfg, st, us);
+  srvpace_clock(0);
+}
+
+static void srvpace_step(srvrun_state* st, u64 t) {
+  srvpace_step_us(st, t * 1000);
 }
 
 /* n bytes sent in the 100 ms after an empty bucket keep to c's rate: at
@@ -2728,10 +2749,10 @@ static void test_srvrun_pace_dg_ack_not_charged(void) {
   c->pth[0].pace_debt       = 5000;
   c->pth[0].pace_dg_last    = 1;
   c->pth[0].pace_tokens     = 2 * (120 + SRVRUN_DG_PKT_OVERHEAD);
-  c->pth[0].pace_refill_ms  = 1000;
+  c->pth[0].pace_refill_us  = 1000000;
   srvrec_ack_pending_ranges(c);
   srvpace_voice(&st);
-  srvrun_dgring_drain(&cfg, &st, 1000);
+  srvrun_dgring_drain(&cfg, &st, 1000000);
   CHECK(g_srvrun_env.dgring_n == 0);
   CHECK(c->l.path[0].app_ack_policy.pending == 0); /* it carried the ACK */
   CHECK(c->pth[0].pace_debt == 5000 - 120 - SRVRUN_DG_PKT_OVERHEAD);
@@ -2770,6 +2791,199 @@ static void test_srvrun_pace_rate_many_streams(void) {
   CHECK(gap <= pass / 300 + 2);
 }
 
+/* 4 ms at rate B/ms with a full bucket at the start, by the loop's own wakes,
+ * each lag us late; the most one step sent in *burst. */
+static u64 srvpace_fast(u64 rate, u64 lag, u64* burst) {
+  static u8     body[120 * SRVRUN_CHUNK];
+  struct lp_fix f;
+  srvrun_state  st = srvwake_state();
+  srvrun_conn*  c  = &st.conns[0];
+  srvwake_paced(c, &f, body, sizeof body);
+  srvpace_const(c, rate);
+  c->pth[0].pace_tokens = SRVRUN_PACE_BURST;
+  *burst                = 0;
+  for (u64 t = 1000000; t <= 1004000; t += srvwake_wait_us(&st, t) + lag) {
+    usz cur = c->resp[0].sess.q.cur;
+    srvpace_step_us(&st, t);
+    *burst = u64_max(*burst, c->resp[0].sess.q.cur - cur);
+  }
+  return c->resp[0].sess.q.cur;
+}
+
+/* RFC 9002 7.7: a rate of more than one bucket per ms is reached, although
+ * the kernel wakes the loop late, and no step sends more than the bucket and
+ * the slice that overdraws it. */
+static void test_srvrun_pace_rate_fast(void) {
+  static const u64 rates[] = {9000, 13000, 20000, 28000};
+  for (usz k = 0; k < sizeof rates / sizeof rates[0]; k++) {
+    u64 burst;
+    u64 n = srvpace_fast(rates[k], 60, &burst);
+    CHECK(n + 2 * SRVRUN_PACE_BURST / 5 >= 4 * rates[k]);
+    CHECK(n <= 4 * rates[k] + SRVRUN_PACE_BURST + SRVRUN_CHUNK);
+    CHECK(burst <= SRVRUN_PACE_BURST + SRVRUN_CHUNK);
+  }
+}
+
+/* When the pacer lets the next slice go after a refill at 1000 ms: on the
+ * ms, as long as half a bucket takes one or more, and on a finer step above
+ * that. */
+static void test_srvrun_pace_wake_step(void) {
+  static const struct {
+    u64 rate, debt, us;
+  } t[] = {
+      {50, 1100, 23000},     /* 400 kbit/s: 22.02 ms */
+      {6000, 5000, 1000},    /* 834 us */
+      {6001, 5000, 1000},    /* a step of 500 us */
+      {6001, 2000, 500},     /* 334 us */
+      {20000, 0, 250},       /* half a bucket in 300 us */
+      {31250, 0, 125},       /* 250 Mbit/s */
+      {31250, 5000, 250},    /* 161 us */
+      {(u64)1 << 40, 0, 125} /* no shorter step however fast */
+  };
+  for (usz k = 0; k < sizeof t / sizeof t[0]; k++) {
+    srvrun_conn c = {0};
+    cc_init(&c.pth[0].cc);
+    srvpace_const(&c, t[k].rate);
+    c.pth[0].pace_refill_us = 1000000;
+    c.pth[0].pace_debt      = t[k].debt;
+    CHECK(srvrun_pace_stream_at_us(&c, 0) == 1000000 + t[k].us);
+  }
+}
+
+/* The wake asked for is the first step at which the pacer lets a slice go,
+ * and 1 us before it still holds. */
+static void test_srvrun_pace_wake_is_first_ok(void) {
+  static const u64 rates[] = {1, 50, 6001, 14300, 31250, 1000000};
+  srvrun_cfg       cfg     = srvrec_cfg();
+  for (usz k = 0; k < sizeof rates / sizeof rates[0]; k++) {
+    srvrun_conn     c   = {0};
+    srvrun_step_ctx ctx = {&cfg, 0, 0, 0, 0};
+    u64             at;
+    cc_init(&c.pth[0].cc);
+    srvpace_const(&c, rates[k]);
+    c.pth[0].pace_refill_us = 1000000;
+    c.pth[0].pace_debt      = 1100;
+    at                      = srvrun_pace_stream_at_us(&c, 0);
+    srvpace_clock(at - 1);
+    ctx.now_ms = (at - 1) / 1000;
+    srvrun_pace_refill(&ctx, &c);
+    CHECK(!srvrun_pace_ok(&ctx, &c));
+    srvpace_clock(at);
+    ctx.now_ms = at / 1000;
+    srvrun_pace_refill(&ctx, &c);
+    CHECK(srvrun_pace_ok(&ctx, &c));
+  }
+  srvpace_clock(0);
+}
+
+/* 2^24 ms without a send fill the bucket and pay the debt, no more, at a rate
+ * whose product with that time is 0 in 64 bits, too; a clock reading before the
+ * last refill adds nothing and does not move it back. */
+static void test_srvrun_pace_idle_and_backward(void) {
+  static const u64 rates[] = {1, 31250, (u64)1 << 40};
+  srvrun_cfg       cfg     = srvrec_cfg();
+  for (usz k = 0; k < sizeof rates / sizeof rates[0]; k++) {
+    srvrun_conn     c   = {0};
+    srvrun_step_ctx ctx = {&cfg, 0, 0, 1000 + ((u64)1 << 24), 0};
+    cc_init(&c.pth[0].cc);
+    srvpace_const(&c, rates[k]);
+    c.pth[0].pace_refill_us = 1000000;
+    c.pth[0].pace_debt      = SRVRUN_PACE_DEBT_MAX;
+    srvrun_pace_refill(&ctx, &c);
+    CHECK(c.pth[0].pace_tokens == SRVRUN_PACE_BURST);
+    CHECK(c.pth[0].pace_debt == 0);
+    c.pth[0].pace_tokens = 7;
+    ctx.now_ms           = 500;
+    srvrun_pace_refill(&ctx, &c);
+    CHECK(c.pth[0].pace_tokens == 7);
+    CHECK(c.pth[0].pace_refill_us == (1000 + ((u64)1 << 24)) * 1000);
+  }
+}
+
+/* The wakes of connections at different rates fall on the steps of the
+ * fastest: 10 ms take no more than its 80 of 125 us, and slow ones alone no
+ * more than one per ms. */
+static usz srvpace_wakes(const u64* rates) {
+  static u8     body[120 * SRVRUN_CHUNK];
+  struct lp_fix f[3];
+  srvrun_state  st = srvwake_state();
+  usz           n  = 0;
+  for (usz i = 0; i < 3; i++) {
+    srvwake_paced(&st.conns[i], &f[i], body, sizeof body);
+    srvpace_const(&st.conns[i], rates[i]);
+    st.conns[i].pth[0].pace_debt = 300 * i;
+  }
+  for (u64 t = 1000000; t < 1010000; t += srvwake_wait_us(&st, t)) {
+    srvpace_step_us(&st, t);
+    n++;
+  }
+  return n;
+}
+
+static void test_srvrun_pace_wakes_shared(void) {
+  CHECK(srvpace_wakes((const u64[]){13000, 7000, 50}) <= 41);
+  CHECK(srvpace_wakes((const u64[]){5999, 4000, 50}) <= 11);
+  CHECK(srvpace_wakes((const u64[]){50, 75, 60}) <= 3);
+}
+
+/* The loop's timer pass hands the step's us on to the pacer, and the clock
+ * the rest of the step sees is the same reading. */
+static void test_srvrun_pace_step_clock(void) {
+  static u8     body[4 * SRVRUN_CHUNK];
+  struct lp_fix f;
+  srvrun_cfg    cfg = srvrec_cfg();
+  srvrun_state  st  = srvwake_state();
+  srvwake_paced(&st.conns[0], &f, body, sizeof body);
+  srvpace_const(&st.conns[0], 31250);
+  g_srvrun_env.step_now_on = 1;
+  g_srvrun_env.step_now_ms = 1000;
+  g_srvrun_env.step_sub_us = 380;
+  CHECK(srvrun_now_us(&cfg) == 1000380 && srvrun_now_ms(&cfg) == 1000);
+  /* a context of another ms does not borrow this reading's us */
+  CHECK(srvrun_step_us(&(srvrun_step_ctx){&cfg, 0, &st, 999, 0}) == 999000);
+  srvrun_fire_ptos(&cfg, &st);
+  CHECK(st.conns[0].pth[0].pace_refill_us == 1000375);
+  g_srvrun_env.step_sub_us = 625;
+  srvrun_pump_open_slots(&cfg, &st);
+  CHECK(st.conns[0].pth[0].pace_refill_us == 1000625);
+  g_srvrun_env.step_now_on = 0;
+  srvpace_clock(0);
+}
+
+/* A DATAGRAM leaves on the pacer's step, not on the next ms, in the drain at
+ * the end of a step and in a slot's own pass. */
+static void test_srvrun_pace_datagram_step(void) {
+  static u8     body[SRVRUN_CHUNK];
+  struct lp_fix f;
+  srvrun_cfg    cfg = srvrec_cfg();
+  srvrun_state  st  = srvwake_state();
+  for (int own_pass = 0; own_pass < 2; own_pass++) {
+    srvrun_step_ctx ctx = {&cfg, 0, &st, 1000, 0};
+    srvwake_paced(&st.conns[0], &f, body, sizeof body);
+    srvpace_const(&st.conns[0], 31250);
+    st.conns[0].resp[0].in_use = 0;
+    srvpace_voice(&st);
+    CHECK(srvwake_wait_us(&st, 1000000) == 125);
+    srvpace_clock(1000124);
+    CHECK(srvrun_dgring_holds(&ctx, 0) == 1);
+    srvpace_clock(1000125);
+    g_srvrun_env.step_now_on = 1;
+    CHECK(srvrun_dgring_holds(&ctx, 0) == 0);
+    st.conns[0].pth[0].pace_tokens    = 0;
+    st.conns[0].pth[0].pace_refill_us = 1000000;
+    if (own_pass) {
+      g_srvrun_env.datagram_first = 1;
+      srvrun_send_pass(&ctx, 0);
+      g_srvrun_env.datagram_first = 0;
+    } else {
+      srvrun_drain_then_pump(&cfg, &st);
+    }
+    CHECK(g_srvrun_env.dgring_n == 0);
+  }
+  g_srvrun_env.step_now_on = 0;
+  srvpace_clock(0);
+}
+
 /* The debt of an overdraft: paid by the refill before the next slice, gone
  * after an idle spell, never more than one full pass, not carried over to a
  * new path or out of next_send_ms pacing, and none is run up before the
@@ -2784,7 +2998,7 @@ static void test_srvrun_pace_debt(void) {
   CHECK(c.pth[0].pace_debt == 0);
   c.pth[0].cc.cwnd        = 240000;
   c.pth[0].srtt_ms        = 1000; /* 300 B/ms */
-  c.pth[0].pace_refill_ms = 1000;
+  c.pth[0].pace_refill_us = 1000000;
   c.pth[0].pace_tokens    = 100;
   srvrun_pace_charge(&c, 1000);
   CHECK(c.pth[0].pace_tokens == 0 && c.pth[0].pace_debt == 900);
@@ -2822,12 +3036,13 @@ static void test_srvrun_pace_debt_rate_change(void) {
     cc_init_algo(&c.pth[0].cc, CC_ALGO_CUBIC);
     c.pth[0].srtt_ms        = 100;
     c.pth[0].cc.cwnd        = 24000; /* 300 B/ms */
-    c.pth[0].pace_refill_ms = 1000;
+    c.pth[0].pace_refill_us = 1000000;
     c.pth[0].pace_debt      = 2100;
     srvrun_pace_refill(&ctx, &c);
     CHECK(c.pth[0].pace_tokens == 300);
     c.pth[0].cc.cwnd = 80 * rates[k];
-    CHECK(srvrun_pace_stream_at_ms(&c, 0) == 1001 + 1800 / rates[k] + 1);
+    CHECK(
+        srvrun_pace_stream_at_us(&c, 0) == (1001 + 1800 / rates[k] + 1) * 1000);
     ctx.now_ms = 1001 + 1800 / rates[k];
     srvrun_pace_refill(&ctx, &c);
     CHECK(!srvrun_pace_ok(&ctx, &c));
@@ -2858,7 +3073,8 @@ static void test_srvrun_wake_step_paces_stream(void) {
   srvrun_conn*  c   = &st.conns[0];
   sockaddr      sa;
   usz           cur;
-  cfg.fd = wired_udp_socket();
+  u64           least = ~(u64)0;
+  cfg.fd              = wired_udp_socket();
   wired_udp_addr(&sa, 0, (const u8[4]){127, 0, 0, 1});
   CHECK(cfg.fd >= 0 && wired_udp_bind(cfg.fd, &sa) >= 0);
   srvwake_paced(c, &f, body, sizeof body);
@@ -2866,11 +3082,27 @@ static void test_srvrun_wake_step_paces_stream(void) {
   for (int i = 0; i < 5; i++) {
     cur = c->resp[0].sess.q.cur;
     CHECK(srvwake_step(&cfg, &st) <= 4);
+    CHECK(
+        g_srvrun_env.tick_us ==
+        g_srvrun_env.step_now_ms * 1000 + g_srvrun_env.step_sub_us);
     CHECK(c->resp[0].sess.q.cur > cur);
   }
   c->pth[0].cc.cwnd = srvrun_bytes_in_flight(c, 0);
   CHECK(srvwake_step(&cfg, &st) == SRVRUN_PTO_MS);
   CHECK(srvwake_step(&cfg, &st) == SRVRUN_PTO_MS);
+  /* due in 100 us of the loop's clock, not at its next whole ms */
+  g_srvrun_env.step_now_on = 1;
+  g_srvrun_env.step_now_ms = g_srvrun_env.tick_us / 1000 + 1;
+  g_srvrun_env.step_sub_us = 900;
+  c->pth[0].loss_time_us   = (g_srvrun_env.step_now_ms + 1) * 1000;
+  for (int i = 0; i < 50; i++) {
+    u64 t0 = clock_mono_us();
+    CHECK(srvrun_poll_sockets(&cfg, &st) == 0);
+    least = u64_min(least, clock_mono_us() - t0);
+  }
+  CHECK(least >= 100 && least < 1000);
+  g_srvrun_env.step_now_on = 0;
+  srvpace_clock(0);
   wired_udp_close(cfg.fd);
 }
 
@@ -2931,7 +3163,7 @@ static void test_srvrun_wake_step_held_datagram_not_limited(void) {
   c->pth[0].srtt_ms        = 2u << 20; /* 1 B/ms */
   c->pth[0].pace_debt      = 0;
   c->pth[0].pace_tokens    = 1000 + SRVRUN_DG_PKT_OVERHEAD;
-  c->pth[0].pace_refill_ms = g_srvrun_env.step_now_ms;
+  c->pth[0].pace_refill_us = g_srvrun_env.step_now_ms * 1000;
   srvpace_queue(&st, 1000);
   srvpace_queue(&st, 1000);
   srvwake_step(&cfg, &st);
@@ -2972,6 +3204,13 @@ static void test_srvrun_wake(void) {
   test_srvrun_pace_rate_stream_and_datagram();
   test_srvrun_pace_rate_many_streams();
   test_srvrun_pace_debt();
+  test_srvrun_pace_rate_fast();
+  test_srvrun_pace_wake_step();
+  test_srvrun_pace_wake_is_first_ok();
+  test_srvrun_pace_idle_and_backward();
+  test_srvrun_pace_wakes_shared();
+  test_srvrun_pace_step_clock();
+  test_srvrun_pace_datagram_step();
 }
 
 void test_srvrun_rec(void) {

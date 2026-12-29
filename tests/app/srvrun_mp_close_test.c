@@ -471,10 +471,10 @@ static void test_srvrun_mp_handover_datagram(void) {
           &g_srvrun_env, 0, 0, wired_span_of((const u8*)"hi", 2), 0) == 1);
   srvrun_dgring_at(&g_srvrun_env, 0)->conn_gen = o->t->c->gen;
   mpop_tick(o, 25);
-  srvrun_dgring_drain(&o->t->cfg, &o->t->st, o->now);
+  srvrun_dgring_drain(&o->t->cfg, &o->t->st, o->now * 1000);
   CHECK(g_srvrun_env.dgring_n == 1 && !mpop_take(o, 1, 1));
   mpcl_answer(o, 1, 1);
-  srvrun_dgring_drain(&o->t->cfg, &o->t->st, o->now);
+  srvrun_dgring_drain(&o->t->cfg, &o->t->st, o->now * 1000);
   CHECK(g_srvrun_env.dgring_n == 0);
   CHECK(mpcl_kinds(o, 1, 1, &n) & 1u << FK_DATAGRAM);
   mpop_done(o);

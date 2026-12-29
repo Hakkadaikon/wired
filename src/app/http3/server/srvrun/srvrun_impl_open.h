@@ -78,9 +78,9 @@ int srvrun_mp_data_slot(const srvrun_conn* c);
 void srvrun_mp_pump(const srvrun_step_ctx* ctx, srvrun_conn* c);
 /* The path a DATAGRAM of len payload bytes may leave on now; -1 if window or
  * pacer hold it on all (srvrun_dg_refill_held). */
-int srvrun_mp_dg_slot(srvrun_conn* c, usz len, u64 now_ms);
-/* When the first of the pacers lets it go; 0 = no timer. */
-u64 srvrun_mp_dg_at_ms(const srvrun_conn* c, usz len);
+int srvrun_mp_dg_slot(srvrun_conn* c, usz len, u64 now_us);
+/* When the first of the pacers lets it go, us; 0 = no timer. */
+u64 srvrun_mp_dg_at_us(const srvrun_conn* c, usz len);
 /* srvrun_stream_ready for slot; 0 if the policy sends no data there. */
 int srvrun_mp_stream_ready(srvrun_conn* c, int slot);
 

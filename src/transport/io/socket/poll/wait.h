@@ -26,10 +26,10 @@ i64 poll_wait_readable(i64 fd, u64 timeout_ms);
  * preferred-address and aux listeners). */
 #define POLL_WAIT_MAX 3
 
-/* Wait until any of fds[0..n) is readable or timeout_ms elapses (one poll
+/* Wait until any of fds[0..n) is readable or timeout_us elapses (one poll
  * syscall over all of them; an fd <= 0 is skipped). Returns 1 if at least
  * one is readable, 0 on timeout, negative errno on error, -22 (EINVAL)
  * when n > POLL_WAIT_MAX. */
-i64 poll_wait_readable_n(const i64* fds, usz n, u64 timeout_ms);
+i64 poll_wait_readable_n(const i64* fds, usz n, u64 timeout_us);
 
 #endif

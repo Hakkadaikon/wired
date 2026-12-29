@@ -259,6 +259,9 @@ int            srvrun_wtsend_matches(const srvrun_wtsend* w, u64 stream_id);
 srvrun_wtsend* srvrun_wtsend_find(srvrun_conn* c, u64 stream_id);
 void           srvrun_wt_send_done_mark(srvrun_conn* c, u64 stream_id);
 void srvrun_resp_release_bigbuf(wired_srvrun_env* env, srvrun_resp* r);
+u64  srvrun_now_us(const srvrun_cfg* cfg);
+/* ctx->now_ms in us, with the us of the step's reading it was taken from. */
+u64  srvrun_step_us(const srvrun_step_ctx* ctx);
 int  srvrun_pace_ok(const srvrun_step_ctx* ctx, const srvrun_conn* c);
 void srvrun_pace_next(const srvrun_step_ctx* ctx, srvrun_conn* c);
 void srvrun_pace_refill(const srvrun_step_ctx* ctx, srvrun_conn* c);

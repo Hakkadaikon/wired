@@ -14,8 +14,8 @@ static int srvrun_reinit_ok(const srvrun_conn* c);
  * 9221 5.4, RFC 9002 7.7) -- run once per loop step (srvrun_step); what is
  * held stays queued for a later step, never dropped. Each pass removes one
  * entry from the ring, so the loop is bounded by dgring_n. */
-void srvrun_dgring_drain(const srvrun_cfg* cfg, srvrun_state* st, u64 now_ms) {
-  while (srvrun_dgring_send_best(cfg, st, now_ms)) {
+void srvrun_dgring_drain(const srvrun_cfg* cfg, srvrun_state* st, u64 now_us) {
+  while (srvrun_dgring_send_best(cfg, st, now_us)) {
   }
 }
 

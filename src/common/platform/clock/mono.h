@@ -12,4 +12,8 @@
  * @return elapsed ms since an arbitrary fixed origin, or 0 on failure. */
 u64 clock_mono_ms(void);
 
+/** The same clock in microseconds.
+ * @return elapsed us since the origin of clock_mono_ms, or 0 on failure. */
+u64 clock_mono_us(void);
+
 #endif

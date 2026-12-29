@@ -198,11 +198,11 @@ void qxsrv_close_all(qxsrv* q);
  * the count. */
 usz qxsrv_poll_set(const qxsrv* q, i64* fds, u16* events, usz cap);
 
-/* One poll(2) over the UDP fds udp[0..n) and q's fds; timeout_ms is cut
+/* One poll(2) over the UDP fds udp[0..n) and q's fds; timeout_us is cut
  * to q's next deadline. Keeps q's revents for the next qxsrv_step.
  * Returns poll's result. */
 i64 qxsrv_poll_wait(
-    qxsrv* q, const i64* udp, usz n, u64 timeout_ms, u64 now_ms);
+    qxsrv* q, const i64* udp, usz n, u64 timeout_us, u64 now_us);
 
 /* Accept what is waiting and run the timers at now_ms. After a
  * qxsrv_poll_wait only the fds it flagged are accepted on or read. */

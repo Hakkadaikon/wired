@@ -40,11 +40,17 @@ int srvrun_stream_ready(const srvrun_conn* c);
 int srvrun_stream_waits(srvrun_conn* c);
 /* When the path's PTO is due if srvrun_pto_armed, which it does not check. */
 u64 srvrun_pto_at_ms(const srvrun_conn* c, int slot);
+/* Advance p's token bucket to now_us. */
+void srvrun_pace_refill_at(srvrun_pth* p, u64 now_us);
+/* The us at which p's bucket, refilled at the pacing rate, holds need
+ * bytes: the first step of its clock with that many. Callers guarantee
+ * srtt_ms != 0. */
+u64 srvrun_pace_tokens_at_us(const srvrun_pth* p, u64 need);
 /* When the path's pacer lets the next STREAM packet go / its bucket holds a
- * DATAGRAM packet with len payload bytes; 0 = the path is not paced, or cwnd
- * holds the DATAGRAM. */
-u64  srvrun_pace_stream_at_ms(const srvrun_conn* c, int slot);
-u64  srvrun_pace_dg_at_ms(const srvrun_conn* c, int slot, usz len);
+ * DATAGRAM packet with len payload bytes, monotonic us; 0 = the path is not
+ * paced, or cwnd holds the DATAGRAM. */
+u64  srvrun_pace_stream_at_us(const srvrun_conn* c, int slot);
+u64  srvrun_pace_dg_at_us(const srvrun_conn* c, int slot, usz len);
 void srvrun_pace_charge_dg(srvrun_conn* c, usz bytes);
 void srvrun_loss_pass(
     const srvrun_cfg* cfg,

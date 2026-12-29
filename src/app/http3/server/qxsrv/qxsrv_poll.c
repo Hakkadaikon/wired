@@ -50,13 +50,13 @@ u64 qxsrv_next_deadline_ms(const qxsrv* q) {
   return best;
 }
 
-/* timeout_ms cut to the next slot deadline (0 once it has passed). */
-static u64 qxsrv_timeout(const qxsrv* q, u64 timeout_ms, u64 now_ms) {
-  u64 d = qxsrv_next_deadline_ms(q);
+/* timeout_us cut to the next slot deadline (0 once it has passed). */
+static u64 qxsrv_timeout(const qxsrv* q, u64 timeout_us, u64 now_us) {
+  u64 d = qxsrv_next_deadline_ms(q) * 1000;
   if (!d) {
-    return timeout_ms;
+    return timeout_us;
   }
-  return u64_min(timeout_ms, d > now_ms ? d - now_ms : 0);
+  return u64_min(timeout_us, d > now_us ? d - now_us : 0);
 }
 
 /* q's part of the pollfds, in qxsrv_poll_set's order. */
@@ -96,7 +96,7 @@ static void qxsrv_poll_keep(qxsrv* q, const pollfd* p, usz m) {
 }
 
 i64 qxsrv_poll_wait(
-    qxsrv* q, const i64* udp, usz n, u64 timeout_ms, u64 now_ms) {
+    qxsrv* q, const i64* udp, usz n, u64 timeout_us, u64 now_us) {
   pollfd p[QXSRV_POLL_MAX];
   usz    m;
   i64    r;
@@ -105,8 +105,8 @@ i64 qxsrv_poll_wait(
   }
   m = qxsrv_poll_fill(q, p + n);
   /* (u64)-1, srvrun's "no bound", becomes poll's -1 */
-  r = wired_arch_poll(
-      p, (i64)(n + m), (i64)qxsrv_timeout(q, timeout_ms, now_ms));
+  r = wired_arch_poll_us(
+      p, (i64)(n + m), (i64)qxsrv_timeout(q, timeout_us, now_us));
   if (r >= 0) {
     qxsrv_poll_keep(q, p + n, m);
   }

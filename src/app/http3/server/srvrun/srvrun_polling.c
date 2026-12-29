@@ -11,7 +11,7 @@ static int srvrun_recovery_waiting(const srvrun_conn* c, int slot);
 static int srvrun_polling(const srvrun_cfg* cfg);
 static int srvrun_bounded_wait_forced(const srvrun_cfg* cfg);
 static int srvrun_poll_sockets(const srvrun_cfg* cfg, srvrun_state* st);
-static i64 srvrun_poll_fds(const srvrun_cfg* cfg, u64 timeout_ms);
+static i64 srvrun_poll_fds(const srvrun_cfg* cfg, u64 timeout_us);
 static int srvrun_wait_unbounded(const srvrun_cfg* cfg);
 
 /* Serve a recvmmsg batch message by message, in arrival order. One idle
@@ -199,20 +199,20 @@ int srvrun_recv_blocks_unbounded(const srvrun_cfg* cfg, srvrun_state* st) {
 
 /* One poll over every listening socket, plus the TCP side's fds (and its
  * next deadline) when one runs. */
-static i64 srvrun_poll_fds(const srvrun_cfg* cfg, u64 timeout_ms) {
+static i64 srvrun_poll_fds(const srvrun_cfg* cfg, u64 timeout_us) {
   i64 fds[POLL_WAIT_MAX];
   usz n = srvrun_listen_fds(cfg, fds);
   if (cfg->env->qx) {
     return qxsrv_poll_wait(
-        cfg->env->qx, fds, n, timeout_ms, srvrun_now_ms(cfg));
+        cfg->env->qx, fds, n, timeout_us, srvrun_now_us(cfg));
   }
-  return poll_wait_readable_n(fds, n, timeout_ms);
+  return poll_wait_readable_n(fds, n, timeout_us);
 }
 
 /* The bounded readable-wait (one poll syscall). */
 static int srvrun_poll_sockets(const srvrun_cfg* cfg, srvrun_state* st) {
   return srvrun_poll_fds(
-             cfg, srvrun_poll_timeout_ms(cfg->env, st, srvrun_now_ms(cfg))) > 0;
+             cfg, srvrun_poll_timeout_us(cfg->env, st, srvrun_now_us(cfg))) > 0;
 }
 
 /* Nothing in flight: the single socket's own blocking recvmmsg is the wait.

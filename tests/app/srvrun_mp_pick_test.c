@@ -215,26 +215,32 @@ static void test_srvrun_mp_pick_datagram(void) {
   mprec*       t    = mppk_new(1, 20, 80);
   srvrun_conn* c    = t->c;
   c->resp[0].in_use = 0;
-  CHECK(srvrun_mp_dg_slot(c, 100, 1000) == 0);
+  CHECK(srvrun_mp_dg_slot(c, 100, 1000000) == 0);
   c->pth[0].cc.cwnd = 0;
-  CHECK(srvrun_mp_dg_slot(c, 100, 1000) == 1 && c->l.txp == 0);
-  CHECK(srvrun_mp_dg_at_ms(c, 100) == 0);
+  CHECK(srvrun_mp_dg_slot(c, 100, 1000000) == 1 && c->l.txp == 0);
+  CHECK(srvrun_mp_dg_at_us(c, 100) == 0);
   c->pth[1].srtt_ms        = 80; /* 1250 bytes per ms */
   c->pth[1].cc.cwnd        = 80000;
-  c->pth[1].pace_refill_ms = 1000;
-  CHECK(srvrun_mp_dg_slot(c, 1100, 1000) == -1);
-  CHECK(srvrun_mp_dg_at_ms(c, 1100) == 1001);
+  c->pth[1].pace_refill_us = 1000000;
+  CHECK(srvrun_mp_dg_slot(c, 1100, 1000000) == -1);
+  CHECK(srvrun_mp_dg_at_us(c, 1100) == 1001000);
   c->pth[0].srtt_ms        = 20;
   c->pth[0].cc.cwnd        = 20000 * 3;
-  c->pth[0].pace_refill_ms = 1005;
+  c->pth[0].pace_refill_us = 1005000;
   c->pth[0].pace_tokens    = 5000;
-  CHECK(srvrun_mp_dg_at_ms(c, 1100) == 1001);
-  c->pth[1].pace_refill_ms = 1009;
-  CHECK(srvrun_mp_dg_at_ms(c, 1100) == 1005);
+  CHECK(srvrun_mp_dg_at_us(c, 1100) == 1001000);
+  c->pth[1].pace_refill_us = 1009000;
+  CHECK(srvrun_mp_dg_at_us(c, 1100) == 1005000);
+  c->pth[0].cc.cwnd        = 0;
+  c->pth[1].cc.cwnd        = 2000000; /* 31250 bytes per ms */
+  c->pth[1].pace_refill_us = 1000000;
+  CHECK(srvrun_mp_dg_at_us(c, 1100) == 1000125);
+  CHECK(srvrun_mp_dg_slot(c, 1100, 1000124) == -1);
+  CHECK(srvrun_mp_dg_slot(c, 1100, 1000125) == 1);
   c->pth[1].skipped = c->pth[0].skipped = 0;
   c->mp_failover                        = 1;
   c->pth[0].cc.cwnd                     = 0;
-  CHECK(srvrun_mp_dg_slot(c, 100, 1000) == -1);
+  CHECK(srvrun_mp_dg_slot(c, 100, 1000000) == -1);
   mprec_done(t);
 }
 
@@ -249,7 +255,7 @@ static void test_srvrun_mp_dg_path(void) {
       srvrun_dgring_push(
           &g_srvrun_env, 0, 0, wired_span_of((const u8*)"hi", 2), 0) == 1);
   srvrun_dgring_at(&g_srvrun_env, 0)->conn_gen = c->gen;
-  srvrun_dgring_drain(&t->cfg, &t->st, 1000);
+  srvrun_dgring_drain(&t->cfg, &t->st, 1000000);
   CHECK(c->l.path[0].tx_pn == 1 && c->l.path[1].tx_pn == 1 && c->l.txp == 0);
   c->wt_active = c->wt_slot_active[0] = 1;
   srvrun_wt_slot(c, 0)->state         = WIRED_WT_ESTABLISHED;

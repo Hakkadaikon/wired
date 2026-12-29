@@ -110,12 +110,19 @@ void srvrun_qx_step(const srvrun_cfg* cfg) {
 
 /* The loop's monotonic clock in ms: the step's shared reading inside
  * srvrun_step, a fresh one anywhere else. */
-u64 srvrun_now_ms(const srvrun_cfg* cfg) {
-  return cfg->env->step_now_on ? cfg->env->step_now_ms : clock_mono_ms();
+u64 srvrun_now_ms(const srvrun_cfg* cfg) { return srvrun_now_us(cfg) / 1000; }
+
+/* The same reading in us. */
+u64 srvrun_now_us(const srvrun_cfg* cfg) {
+  const wired_srvrun_env* env = cfg->env;
+  return env->step_now_on ? env->step_now_ms * 1000 + env->step_sub_us
+                          : clock_mono_us();
 }
 
 static void srvrun_step_clock(const srvrun_cfg* cfg) {
-  cfg->env->step_now_ms = clock_mono_ms();
+  u64 us                = clock_mono_us();
+  cfg->env->step_now_ms = us / 1000;
+  cfg->env->step_sub_us = (u16)(us % 1000);
   cfg->env->step_now_on = 1;
 }
 
@@ -131,10 +138,10 @@ static void srvrun_pump_open_slots(const srvrun_cfg* cfg, srvrun_state* st) {
 /* Session-addressed datagrams queued by this step's callbacks (or left from
  * an interrupted prior step) go out before the loop waits again. Once one
  * has, the streams that yielded this tick to it are pumped: they have no
- * deadline of their own to wake the loop (srvrun_poll_timeout_ms). */
+ * deadline of their own to wake the loop (srvrun_poll_timeout_us). */
 static void srvrun_drain_then_pump(const srvrun_cfg* cfg, srvrun_state* st) {
   usz n = cfg->env->dgring_n;
-  srvrun_dgring_drain(cfg, st, srvrun_now_ms(cfg));
+  srvrun_dgring_drain(cfg, st, srvrun_now_us(cfg));
   if (cfg->env->dgring_n < n) {
     srvrun_pump_open_slots(cfg, st);
   }
@@ -163,7 +170,7 @@ void srvrun_step(
    * the client idled out after 30s. The due checks are cheap integer
    * compares per slot; deadlines re-arm on any real send, so firing here
    * cannot double-probe a round. */
-  cfg->env->tick_ms = cfg->env->step_now_ms;
+  cfg->env->tick_us = srvrun_now_us(cfg);
   srvrun_fire_ptos(cfg, st);
   srvrun_drain_then_pump(cfg, st);
   cfg->env->step_now_on = 0;

@@ -82,7 +82,8 @@ int srvrun_dgring_overdue(const srvrun_step_ctx* ctx, int slot) {
 
 int srvrun_dgring_holds(const srvrun_step_ctx* ctx, int slot) {
   const srvrun_dgring_entry* e = srvrun_dgring_front(ctx, slot);
-  return e && srvrun_dg_refill_held(&ctx->st->conns[slot], e->len, ctx->now_ms);
+  return e && srvrun_dg_refill_held(
+                  &ctx->st->conns[slot], e->len, srvrun_step_us(ctx));
 }
 
 /* The window is closed to a slice, or has been and now the pacer is. With

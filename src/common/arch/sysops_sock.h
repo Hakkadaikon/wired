@@ -79,12 +79,17 @@ static inline i64 wired_arch_recvmmsg(
   return syscall5(SYS_recvmmsg, fd, vec, (i64)n, flags, timeout);
 }
 
-/** poll(2) semantics over ppoll(2), the call every Linux ISA has (aarch64
- * has no poll): @p fds is a kernel struct pollfd array, a negative
- * @p timeout_ms waits forever. */
+/** ppoll(2), the call every Linux ISA has (aarch64 has no poll), without a
+ * signal mask: @p fds is a kernel struct pollfd array, a negative
+ * @p timeout_us waits forever. */
+static inline i64 wired_arch_poll_us(void* fds, i64 nfds, i64 timeout_us) {
+  i64 ts[2] = {timeout_us / 1000000, timeout_us % 1000000 * 1000};
+  return syscall5(SYS_ppoll, fds, nfds, timeout_us < 0 ? 0 : ts, 0, 0);
+}
+
+/** poll(2) semantics: wired_arch_poll_us with a timeout in ms. */
 static inline i64 wired_arch_poll(void* fds, i64 nfds, i64 timeout_ms) {
-  i64 ts[2] = {timeout_ms / 1000, timeout_ms % 1000 * 1000000};
-  return syscall5(SYS_ppoll, fds, nfds, timeout_ms < 0 ? 0 : ts, 0, 0);
+  return wired_arch_poll_us(fds, nfds, timeout_ms * 1000);
 }
 
 /** fcntl(2). */

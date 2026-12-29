@@ -71,19 +71,19 @@ void srvrun_mp_pump(const srvrun_step_ctx* ctx, srvrun_conn* c) {
 }
 
 /* srvrun_dg_refill_held for slot. */
-static int srvrun_mp_dg_held(srvrun_conn* c, int slot, usz len, u64 now_ms) {
+static int srvrun_mp_dg_held(srvrun_conn* c, int slot, usz len, u64 now_us) {
   u8  txp  = c->l.txp;
   int held = 0;
   c->l.txp = (u8)slot;
-  held     = srvrun_dg_refill_held(c, len, now_ms);
+  held     = srvrun_dg_refill_held(c, len, now_us);
   c->l.txp = txp;
   return held;
 }
 
-int srvrun_mp_dg_slot(srvrun_conn* c, usz len, u64 now_ms) {
+int srvrun_mp_dg_slot(srvrun_conn* c, usz len, u64 now_us) {
   int i     = srvrun_mp_data_slot(c);
   u32 tried = 0;
-  while (i >= 0 && srvrun_mp_dg_held(c, i, len, now_ms)) {
+  while (i >= 0 && srvrun_mp_dg_held(c, i, len, now_us)) {
     tried |= 1u << i;
     i = srvrun_mp_pick(c, tried);
   }
@@ -93,11 +93,11 @@ int srvrun_mp_dg_slot(srvrun_conn* c, usz len, u64 now_ms) {
 /* The earlier of two times; 0 = none, which wraps to the latest. */
 static u64 srvrun_mp_sooner(u64 a, u64 b) { return a - 1 < b - 1 ? a : b; }
 
-u64 srvrun_mp_dg_at_ms(const srvrun_conn* c, usz len) {
+u64 srvrun_mp_dg_at_us(const srvrun_conn* c, usz len) {
   u64 at    = 0;
   u32 tried = 0;
   for (int i = srvrun_mp_data_slot(c); i >= 0; i = srvrun_mp_pick(c, tried)) {
-    at = srvrun_mp_sooner(srvrun_pace_dg_at_ms(c, i, len), at);
+    at = srvrun_mp_sooner(srvrun_pace_dg_at_us(c, i, len), at);
     tried |= 1u << i;
   }
   return at;

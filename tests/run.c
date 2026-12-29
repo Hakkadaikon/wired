@@ -740,6 +740,7 @@
 #include "app/http3/server/srvrun/srvrun_notify.c"
 #include "app/http3/server/srvrun/srvrun_open.c"
 #include "app/http3/server/srvrun/srvrun_pace.c"
+#include "app/http3/server/srvrun/srvrun_pace_refill.c"
 #include "app/http3/server/srvrun/srvrun_path.c"
 #include "app/http3/server/srvrun/srvrun_path_chal.c"
 #include "app/http3/server/srvrun/srvrun_peer.c"

@@ -9,13 +9,14 @@
  * max(smoothed_rtt, latest_rtt), kGranularity), in us. An estimator that
  * was never initialized (rtt_init seeds kInitialRtt, so only a bare
  * zeroed connection has smoothed_rtt 0 without a sample) skips the time
- * threshold instead: 0. */
+ * threshold instead: 0. The floor is twice kGranularity: send times are cut to
+ * whole ms, so a packet is up to 1 ms younger than its stamp says. */
 u64 srvrun_loss_delay_us(const srvrun_pth* p) {
   if (!p->rtt.have_sample && !p->rtt.smoothed_rtt) {
     return 0;
   }
   return lossdrive_loss_delay(
-      p->rtt.smoothed_rtt, p->latest_rtt_ms * 1000, RTT_GRANULARITY);
+      p->rtt.smoothed_rtt, p->latest_rtt_ms * 1000, 2 * (u64)RTT_GRANULARITY);
 }
 
 /* RFC 9000 18.2: the peer's max_ack_delay (default 25ms), in us. */
@@ -36,20 +37,20 @@ usz srvrun_bytes_in_flight(const srvrun_conn* c, int slot) {
 
 /* The earliest deadline found so far, among those after the last tick. */
 typedef struct {
-  u64 tick_ms;
-  u64 at_ms;
+  u64 tick_us;
+  u64 at_us;
 } srvrun_wake;
 
 /* A deadline at or before the last tick is still there because that tick
  * could not clear it (a blocked probe, a packet that would not seal), so
  * waking for it again would spin. 0, "not armed", falls out the same way. */
-static int srvrun_wake_sooner(const srvrun_wake* w, u64 at_ms) {
-  return at_ms > w->tick_ms && at_ms < w->at_ms;
+static int srvrun_wake_sooner(const srvrun_wake* w, u64 at_us) {
+  return at_us > w->tick_us && at_us < w->at_us;
 }
 
-static void srvrun_wake_note(srvrun_wake* w, u64 at_ms) {
-  if (srvrun_wake_sooner(w, at_ms)) {
-    w->at_ms = at_ms;
+static void srvrun_wake_note(srvrun_wake* w, u64 at_us) {
+  if (srvrun_wake_sooner(w, at_us)) {
+    w->at_us = at_us;
   }
 }
 
@@ -57,23 +58,23 @@ static void srvrun_wake_note(srvrun_wake* w, u64 at_ms) {
  * lets it go is one. The slots are walked only if the pacer's time would
  * win. */
 static void srvrun_wake_stream(srvrun_wake* w, srvrun_conn* c, int slot) {
-  u64 at = srvrun_pace_stream_at_ms(c, slot);
+  u64 at = srvrun_pace_stream_at_us(c, slot);
   if (srvrun_wake_sooner(w, at) && srvrun_mp_stream_ready(c, slot)) {
-    w->at_ms = at;
+    w->at_us = at;
   }
 }
 
 /* The time is compared first: srvrun_pto_armed walks the sent record and the
  * send sessions. */
 static void srvrun_wake_pto(srvrun_wake* w, const srvrun_conn* c, int slot) {
-  u64 at = srvrun_pto_at_ms(c, slot);
+  u64 at = srvrun_pto_at_ms(c, slot) * 1000;
   if (srvrun_wake_sooner(w, at) && srvrun_pto_armed(c, slot)) {
-    w->at_ms = at;
+    w->at_us = at;
   }
 }
 
 static void srvrun_wake_path(srvrun_wake* w, srvrun_conn* c, int slot) {
-  srvrun_wake_note(w, srvrun_loss_at_ms(c, slot));
+  srvrun_wake_note(w, srvrun_loss_at_ms(c, slot) * 1000);
   srvrun_wake_pto(w, c, slot);
   srvrun_wake_stream(w, c, slot);
 }
@@ -81,7 +82,7 @@ static void srvrun_wake_path(srvrun_wake* w, srvrun_conn* c, int slot) {
 /* An ACK is owed on a path that is not in use, too (srvrun_mp_waiting). */
 static void srvrun_wake_acks(srvrun_wake* w, const srvrun_conn* c) {
   for (int i = 0; i < c->mp.n; i++) {
-    srvrun_wake_note(w, srvrun_ack_at_ms(c, i));
+    srvrun_wake_note(w, srvrun_ack_at_ms(c, i) * 1000);
   }
 }
 
@@ -89,7 +90,7 @@ static void srvrun_wake_up_conn(srvrun_wake* w, srvrun_conn* c) {
   if (!c->up) {
     return;
   }
-  srvrun_wake_note(w, c->l.ackst.reconfirm_at_ms);
+  srvrun_wake_note(w, c->l.ackst.reconfirm_at_ms * 1000);
   for (int i = srvrun_pth_next(c, 0); i < c->mp.n;
        i     = srvrun_pth_next(c, i + 1)) {
     srvrun_wake_path(w, c, i);
@@ -103,24 +104,25 @@ static void srvrun_wake_conn(srvrun_wake* w, srvrun_conn* c) {
   if (c->closing) {
     return;
   }
-  srvrun_wake_note(w, srvrun_boot_pto_at_ms(c));
+  srvrun_wake_note(w, srvrun_boot_pto_at_ms(c) * 1000);
   srvrun_wake_up_conn(w, c);
 }
 
-/* Stops once the wait is down to its 1 ms floor. */
+/* Stops once the wait is down to its floor. */
 static void srvrun_wake_dgring(
-    srvrun_wake* w, wired_srvrun_env* env, const srvrun_state* st, u64 now_ms) {
-  for (usz i = 0; i < env->dgring_n && w->at_ms > now_ms + 1; i++) {
-    srvrun_wake_note(w, srvrun_dgring_at_ms(env, st, i));
+    srvrun_wake* w, wired_srvrun_env* env, const srvrun_state* st, u64 now_us) {
+  for (usz i = 0; i < env->dgring_n && w->at_us > now_us + SRVRUN_WAKE_MIN_US;
+       i++) {
+    srvrun_wake_note(w, srvrun_dgring_at_us(env, st, i));
   }
 }
 
-u64 srvrun_poll_timeout_ms(
-    wired_srvrun_env* env, const srvrun_state* st, u64 now_ms) {
-  srvrun_wake w = {env->tick_ms, now_ms + SRVRUN_PTO_MS};
+u64 srvrun_poll_timeout_us(
+    wired_srvrun_env* env, const srvrun_state* st, u64 now_us) {
+  srvrun_wake w = {env->tick_us, now_us + (u64)SRVRUN_PTO_MS * 1000};
   for (usz i = 0; i < WIRED_CONNTABLE_CAP; i++) {
     srvrun_wake_conn(&w, &st->conns[i]);
   }
-  srvrun_wake_dgring(&w, env, st, now_ms);
-  return w.at_ms > now_ms ? w.at_ms - now_ms : 1;
+  srvrun_wake_dgring(&w, env, st, now_us);
+  return w.at_us > now_us ? w.at_us - now_us : SRVRUN_WAKE_MIN_US;
 }

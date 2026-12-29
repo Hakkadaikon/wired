@@ -25,7 +25,7 @@ static void srvrun_send_pass(const srvrun_step_ctx* ctx, int slot) {
   srvrun_conn* c    = &ctx->st->conns[slot];
   int          late = srvrun_dgring_overdue(ctx, slot);
   if (srvrun_dg_goes_first(ctx, late)) {
-    srvrun_dgring_drain(ctx->cfg, ctx->st, ctx->now_ms);
+    srvrun_dgring_drain(ctx->cfg, ctx->st, srvrun_step_us(ctx));
     srvrun_pump_datagram(ctx, c);
   }
   if (!late) {

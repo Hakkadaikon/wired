@@ -26,6 +26,7 @@ static void test_poll_wait_readable_n_any_of_three(void) {
   u8              b[1]  = {1};
   i64             fds[4], tx = wired_udp_socket();
   sockaddr        a;
+  u64             t0;
   for (usz i = 0; i < 3; i++) {
     fds[i] = wired_udp_socket();
     wired_udp_addr(&a, (u16)(4931 + i), lo);
@@ -40,8 +41,12 @@ static void test_poll_wait_readable_n_any_of_three(void) {
   fds[3] = fds[0];
   CHECK(poll_wait_readable_n(fds, 3, 0) == 0);
   wired_udp_send(tx, &a, wired_span_of(b, 1));
-  CHECK(poll_wait_readable_n(fds, 3, 100) == 1);
+  CHECK(poll_wait_readable_n(fds, 3, 100000) == 1);
   CHECK(poll_wait_readable_n(fds, 4, 0) == -22);
+  t0 = clock_mono_us();
+  CHECK(poll_wait_readable_n(fds, 1, 300) == 0); /* us, not ms */
+  t0 = clock_mono_us() - t0;
+  CHECK(t0 >= 300 && t0 < 200000);
   for (usz i = 0; i < 3; i++) {
     wired_udp_close(fds[i]);
   }

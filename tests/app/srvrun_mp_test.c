@@ -1662,7 +1662,7 @@ static void test_srvrun_mp_loss_own_path(void) {
   cwnd1                    = c->pth[1].cc.cwnd;
   c->pth[0].next_send_ms   = 5000; /* nothing is resent in this tick */
   c->pth[0].srtt_ms        = 100;
-  c->pth[0].pace_refill_ms = 1000;
+  c->pth[0].pace_refill_us = 1000000;
   srvrun_loss_timer_slot(&ctx, 0);
   CHECK(c->pth[1].cc.cwnd < cwnd1 && c->pth[0].cc.cwnd == cwnd0);
   srvrun_acct_resync(c);
@@ -2196,7 +2196,7 @@ static void test_srvrun_mp_send_own_path(void) {
     c->pth[i].tx_fd       = sfd;
     c->pth[i].srtt_ms     = 50;
     c->pth[i].pace_tokens = 5000;
-    c->pth[i].pace_refill_ms = 1000;
+    c->pth[i].pace_refill_us = 1000000;
   }
   c->pth[0].rtt.smoothed_rtt = 60000;
   c->pth[1].rtt.smoothed_rtt = 50000;
@@ -2410,10 +2410,10 @@ static void test_srvrun_mp_one_path_timers(void) {
   CHECK(srvwake_wait(&st, 1000) == 17);
   p->srtt_ms        = 50;
   p->cc.cwnd        = 12000;
-  p->pace_refill_ms = 1000;
+  p->pace_refill_us = 1000000;
   p->pace_debt      = 3000;
-  CHECK(srvrun_pace_stream_at_ms(c, 0) == 1011);
-  CHECK(srvrun_pace_dg_at_ms(c, 0, 1000) != 0);
+  CHECK(srvrun_pace_stream_at_us(c, 0) == 1011000);
+  CHECK(srvrun_pace_dg_at_us(c, 0, 1000) != 0);
 }
 
 void test_srvrun_mp(void) {

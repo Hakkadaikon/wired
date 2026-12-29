@@ -10,11 +10,10 @@ i64 wired_srvpoll_spin_step(i64 fd, mmsg_buf* bufs, usz count) {
   return r;
 }
 
-/* ponytail: spin-count-based backoff, not time-based -- this repo's only
- * clock (clock_mono_ms) is millisecond-granular, far coarser than one
- * empty spin, so it cannot threshold a single iteration. Counting spins
- * reuses the arch adapter's PAUSE hint already established above (no new
- * syscall, freestanding-safe). */
+/* ponytail: spin-count-based backoff, not time-based: a clock reading per spin
+ * would cost more than the empty spin it is to pace. Counting spins reuses the
+ * arch adapter's PAUSE hint already established above (no new syscall,
+ * freestanding-safe). */
 static void srvpoll_backoff_pause_n(u64 n) {
   for (u64 i = 0; i < n; i++) {
     wired_arch_pause();
