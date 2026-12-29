@@ -16,7 +16,10 @@
  *   also with another stream's FIN behind it.
  * - a second HEADERS in the CONNECT's packet closes the connection (RFC 9114
  *   4.4), with and without FIN.
- * - a refused CONNECT with FIN gives its request slot back. */
+ * - a refused CONNECT with FIN gives its request slot back.
+ * - RESET_STREAM beside another stream's, or beside the CONNECT's HEADERS.
+ * - the CONNECT stream's credit comes back once, for every end and refusal.
+ * - STOP_SENDING on the CONNECT stream with every send slot taken. */
 
 static int g_wte_opens;
 
@@ -482,7 +485,113 @@ static void test_srvrun_wt_end_limit_has_room(void) {
   }
 }
 
+/* The ways the request on stream 0 is refused. */
+static void wte_refuse_malformed(srvrun_conn* c) {
+  wts_connect(c, 0, "http", "webtransport", 0, 0);
+}
+
+static void wte_refuse_past_goaway(srvrun_conn* c) {
+  c->goaway_sent = 1;
+  c->goaway_id   = 0;
+  sr_sl_send_headers(c, 0, "GET", 1);
+}
+
+static void wte_refuse_protocol(srvrun_conn* c) {
+  wts_connect(c, 0, "https", "other", 0, 0);
+}
+
+static void wte_refuse_resource(srvrun_conn* c) {
+  g_sl_cfg.wt_resource_check = sr_wt_resource_check_405;
+  wts_connect(c, 0, "https", "webtransport", 0, 0);
+}
+
+static void wte_refuse_stopped(srvrun_conn* c) {
+  sr_sl_stop(c, 0, 0x100);
+  wts_connect(c, 0, "https", "webtransport", 0, 0);
+}
+
+/* A malformed CONNECT with its RESET_STREAM in the same packet. */
+static void wte_refuse_and_reset(srvrun_conn* c) {
+  u8              d[256], pl[512];
+  h3req_pseudo_in pin = lp_pin(1);
+  wired_obuf      b   = obuf_of(pl, sizeof pl);
+  stream_frame    sf  = {0, 0, 0, d, 0};
+  pin.authority       = wts_s("localhost");
+  pin.scheme          = wts_s("http");
+  sf.length           = lp_raw_request(&pin, d, sizeof d) - 4;
+  wte_frame(&b, &sf);
+  wte_put_reset(&b, 0, sf.length);
+  sr_sl_step(c, pl, b.len);
+}
+
+/* RFC 9000 4.6: stream id was refused; its credit comes back once. */
+static void wte_refused(srvrun_conn* c, u64 id, u64 lo, u64 lim) {
+  for (int i = 0; i < 3; i++) {
+    sr_sl_ack_from(c, lo);
+    CHECK(sr_sl_limit(c) == lim + 1);
+  }
+  CHECK(c->closing == 0 && !sr_sl_has_slot(c, id));
+}
+
+static void test_srvrun_wt_end_refusal_returns_credit_once(void) {
+  static void (*const refuse[])(srvrun_conn*) = {
+      wte_refuse_malformed, wte_refuse_past_goaway, wte_refuse_protocol,
+      wte_refuse_resource,  wte_refuse_stopped,     wte_refuse_and_reset};
+  for (usz i = 0; i < sizeof refuse / sizeof refuse[0]; i++) {
+    srvrun_conn* c   = wte_watch(sr_sl_fixture());
+    u64          lo  = c->l.path[0].tx_pn;
+    u64          lim = sr_sl_limit(c);
+    refuse[i](c);
+    CHECK(g_wte_opens == 0);
+    wte_refused(c, 0, lo, lim);
+  }
+}
+
+/* Refused after it was held for SETTINGS. */
+static void test_srvrun_wt_end_refusal_of_held_returns_credit_once(void) {
+  srvrun_conn* c   = wte_watch(sr_sl_fixture_no_settings());
+  u64          lo  = c->l.path[0].tx_pn;
+  u64          lim = sr_sl_limit(c);
+  wte_refuse_malformed(c);
+  CHECK(sr_sl_has_slot(c, 0));
+  wts_send_settings(c, 1);
+  wte_refused(c, 0, lo, lim);
+}
+
+/* A second session without flow control is refused; the first stays. */
+static void test_srvrun_wt_end_refusal_of_second_returns_credit_once(void) {
+  srvrun_conn* c   = wte_watch(sr_sl_fixture());
+  u64          lo  = c->l.path[0].tx_pn;
+  u64          lim = sr_sl_limit(c);
+  wts_connect(c, 0, "https", "webtransport", 0, 0);
+  wts_connect(c, 4, "https", "webtransport", 0, 0);
+  wte_refused(c, 4, lo, lim);
+  CHECK(g_wte_opens == 1 && c->wt_active == 1);
+}
+
+/* RFC 9000 3.5: STOP_SENDING on the CONNECT stream is answered with its own
+ * code also when no send slot is free. */
+static void test_srvrun_wt_end_stop_without_send_slot(void) {
+  srvrun_conn*   c  = wte_watch(sr_sl_fixture());
+  u64            lo = c->l.path[0].tx_pn;
+  srvrun_wtsend* w;
+  wts_connect(c, 0, "https", "webtransport", 0, 0);
+  sr_sl_ack_from(c, lo);
+  while ((w = srvrun_wtsend_claim(c, 0)) != 0) {
+    w->append_open     = 1; /* idle, and never reaped */
+    w->stream_id       = 15;
+    w->wt_session_slot = -1;
+  }
+  sr_sl_stop(c, 0, 0x100);
+  CHECK(wts_reset_code(c, 0) == 0x100);
+  CHECK(c->wt_active == 0 && g_sl_closes == 1 && c->closing == 0);
+}
+
 void test_srvrun_wtend(void) {
+  test_srvrun_wt_end_refusal_returns_credit_once();
+  test_srvrun_wt_end_refusal_of_held_returns_credit_once();
+  test_srvrun_wt_end_refusal_of_second_returns_credit_once();
+  test_srvrun_wt_end_stop_without_send_slot();
   test_srvrun_wt_end_reset_beside_another();
   test_srvrun_wt_end_reset_of_two_sessions();
   test_srvrun_wt_end_headers_and_reset();

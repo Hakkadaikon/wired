@@ -23,6 +23,9 @@ A session starts with an Extended CONNECT request. The server can reject the
   the client closed it, the server closed it with
   `wired_server_wt_close_session`, or the connection went away. Free any
   state you keyed on the session pointer here, because the slot is reused.
+- An open session uses one of the client's request streams
+  (`wired_srvboot_id.max_streams_bidi`, 0 for the default) for as long as it
+  lives. A limit of 1 leaves no room for a request or a bidirectional stream.
 - The first `conn closed by peer` line is the rejected `/forbidden`
   connection going away.
 - The client ends the `/chat` session by closing its QUIC connection, so the

@@ -68,7 +68,10 @@ static void srvrun_wt_close_wait_resets(srvrun_conn* c) {
 }
 
 /* The peer closed streams this step, one with a FIN (closed_stream_id) or any
- * with RESET_STREAM: stop waiting on them. */
+ * with RESET_STREAM: stop waiting on them.
+ * shortcut: of several FINs in one step only the last is seen, and the wait on
+ * the other streams then lasts the whole SRVRUN_WT_CLOSE_MS (2 s); queue every
+ * FIN like peer_resets if that delay ever matters. */
 void srvrun_wt_close_wait_note(srvrun_conn* c) {
   if (c->l.closed_stream_seen) {
     srvrun_wt_close_wait_end(c, c->l.closed_stream_id);
