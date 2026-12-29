@@ -172,10 +172,14 @@ void srvrun_start_held_resps(const srvrun_step_ctx* ctx, int slot) {
 }
 
 /* Start a response for every request that completed this step (RFC 9000
- * 2.2: a datagram may complete several request streams at once). */
+ * 2.2: a datagram may complete several request streams at once). A resent
+ * request completes again (RFC 9000 13.3); its slot is free, and names no
+ * stream, if the same packet acknowledged the last of the response. */
 void srvrun_start_done_resps(const srvrun_step_ctx* ctx, int slot) {
   srvrun_conn* c = &ctx->st->conns[slot];
   for (usz i = 0; i < c->l.done_n; i++) {
-    srvrun_start_done_resp(ctx, slot, c->l.done_slots[i]);
+    if (c->l.streams[c->l.done_slots[i]].in_use) {
+      srvrun_start_done_resp(ctx, slot, c->l.done_slots[i]);
+    }
   }
 }

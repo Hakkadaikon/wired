@@ -30191,6 +30191,32 @@ static void test_srvrun_retransmitted_request_not_redispatched(void) {
   CHECK(!sr_sl_has_slot(c, 0));
 }
 
+/* RFC 9000 13.3 / 4.6: the client resends a request in the packet that
+ * acknowledges the last of its response. The slot is released on the ACK, and
+ * the copy is nobody's request any more: stream 0, already answered, is not
+ * refused for it, and no credit beyond the finished stream's is given. */
+static void test_srvrun_retransmitted_request_with_last_ack(void) {
+  srvrun_conn* c  = sr_sl_fixture();
+  u64          lo = c->l.path[0].tx_pn, limit;
+  u8           pl[512];
+  usz          hlen, n;
+  ack_frame    a = {0};
+  sr_sl_send_headers(c, 0, "GET", 1);
+  sr_sl_ack_from(c, lo);
+  sr_sl_send_headers(c, 4, "GET", 1);
+  limit       = c->stream_limit_advertised;
+  a.n_ranges  = 1;
+  a.ranges[0] = (ack_range){c->l.path[0].tx_pn - 1, lo};
+  n           = ack_encode(pl, sizeof pl, &a);
+  n += sr_sl_headers(4, "GET", 1, pl + n, sizeof pl - n, &hlen);
+  sr_sl_step(c, pl, n);
+  CHECK(g_sr_wt_handler_calls == 2 && !sr_sl_has_slot(c, 4));
+  CHECK(c->stream_limit_advertised == limit + 1);
+  for (usz i = 0; i < SRVRUN_RST_RETX; i++) {
+    CHECK(!c->rst[i].pln || c->rst[i].pl[0] != 0x05); /* no STOP_SENDING */
+  }
+}
+
 /* One response per request: a stream that already carries an established
  * WT session is never dispatched again, even once its 200 has been reaped
  * (no second session, no second response). */
@@ -34706,6 +34732,7 @@ void test_srvrun(void) {
   test_srvrun_stop_sending_wire_shape();
   test_srvrun_early_413_also_stops_sending();
   test_srvrun_retransmitted_request_not_redispatched();
+  test_srvrun_retransmitted_request_with_last_ack();
   test_srvrun_wt_connect_stream_with_session_not_redispatched();
   test_srvrun_wt_connect_before_client_settings_held();
   test_srvrun_wt_held_connect_outlives_table();
