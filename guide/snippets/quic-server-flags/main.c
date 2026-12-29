@@ -34,5 +34,5 @@ int wired_main(int argc, char** argv) {
   }
   wired_srvrun_handler h   = {.cb = on_request};
   wired_srvrun_obs     obs = {0};
-  return wired_srvdriver_run(&id, h, obs, &opt) < 0 ? 1 : 0;
+  return wired_srvdriver_run(&id, h, obs, &opt) ? 0 : 1;
 }

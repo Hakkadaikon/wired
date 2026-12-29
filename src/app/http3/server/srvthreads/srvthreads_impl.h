@@ -34,7 +34,7 @@ typedef struct {
   int* live; /**< workers still running, shared by all of them */
   wired_srvrun_handler h;
   wired_srvrun_obs     obs;
-  wired_srvboot_id     id;    /**< per-worker copy (SIGHUP reload safety) */
+  wired_srvboot_id     id;    /**< per-worker copy */
   wired_srvrun_opt     run;   /**< no_signal_handlers forced to 1 */
   int                  index; /**< worker index: mesh row/column and
                                * XDP queue id (0..n_total-1) */

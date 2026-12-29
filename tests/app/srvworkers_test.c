@@ -461,6 +461,19 @@ static void test_srvworkers_run_refuses_config(void) {
   wired_sigterm_install(0); /* SIG_DFL */
 }
 
+/* TEST: a count below 1 starts no worker, so it is a failed run, too. The same
+ * happens with 0 when the CPU count is not available. */
+static void test_srvworkers_run_refuses_no_workers(void) {
+  wired_srvworkers_opt opt = {.workers = -1};
+  wired_srvboot_id     id  = {.scid_len = 8};
+  wired_srvrun_handler h   = {0};
+  wired_srvrun_obs     obs = {0};
+  srvworkers_test_set_child_fn(sw_child_noop);
+  CHECK(wired_srvworkers_run(0, &id, h, obs, &opt) < 0);
+  srvworkers_test_set_child_fn(0);
+  wired_sigterm_install(0); /* SIG_DFL */
+}
+
 /* Child body that drains on SIGTERM: installs its own handler, then serves
  * until told to stop (bounded at ~10 s, past the
  * supervisor wait bound so a missing forward fails the test) and returns (exit
@@ -616,6 +629,7 @@ void test_srvworkers(void) {
   test_srvworkers_child_start_resets_sigterm();
   test_srvworkers_run_returns_when_all_exit();
   test_srvworkers_run_refuses_config();
+  test_srvworkers_run_refuses_no_workers();
   test_srvworkers_run_sigterm_drains_and_exits();
   test_srvworkers_supervisor_sigkill_stops_workers();
 }

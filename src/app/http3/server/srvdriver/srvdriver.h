@@ -102,8 +102,8 @@ int wired_srvdriver_parse(int argc, char** argv, wired_srvdriver_opt* opt);
  *   hand); opt->port is the port bound/served, see wired_srvdriver_opt's doc
  * @return the selected driver's own return value (see each driver's own
  *   wired_*_run doc for its exact convention); every driver's run is
- *   wired_server_run_opt's, so it refuses (logged) the same
- *   configurations */
+ *   wired_server_run_opt's, so it refuses the same configurations (only a
+ *   WIRED_DEBUG build logs the reason) */
 int wired_srvdriver_run(
     wired_srvboot_id*          id,
     wired_srvrun_handler       h,

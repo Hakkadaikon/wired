@@ -154,7 +154,7 @@ static int srvworkers_fork_one(
   }
   wired_sigmask_unblock_shutdown();
   if (pid < 0) {
-    return (int)pid;
+    return -1;
   }
   t->pid[worker_index] = pid;
   return 0;
@@ -173,9 +173,8 @@ static int srvworkers_fork_all(
   g_srvworkers_run_base = opt->run; /* pre-fork: children inherit it */
   t->n                  = opt->workers;
   for (int i = 0; i < t->n; i++) {
-    int r = srvworkers_fork_one(t, i, port, id, h, obs, opt->pin_cores);
-    if (r < 0) {
-      return r;
+    if (srvworkers_fork_one(t, i, port, id, h, obs, opt->pin_cores) < 0) {
+      return -1;
     }
   }
   return 0;
@@ -207,11 +206,10 @@ static void srvworkers_kill_all(const srvworkers_table* t) {
 
 /* Once SIGTERM has arrived, send it to every still-live worker, once. */
 static void srvworkers_forward(srvworkers_table* t) {
-  if (!srvworkers_should_forward(t)) {
-    return;
+  if (srvworkers_should_forward(t)) {
+    t->forwarded = 1;
+    srvworkers_kill_all(t);
   }
-  t->forwarded = 1;
-  srvworkers_kill_all(t);
 }
 
 /* Block until SIGCHLD or SIGTERM is pending (both blocked by the caller, so
@@ -320,8 +318,9 @@ static int srvworkers_resolve_count(int workers) {
  * ticket or Retry token minted by one worker opens on another) and one
  * tracker (a ticket is first-use once across all workers); then install the
  * parent's SIGTERM handler and fork. The configuration check draws the seeds;
- * -1 when it fails, since every worker would refuse (nothing forked). A worker
- * never serves over AF_XDP (srvworkers_child_opt). */
+ * -1 when it fails, since every worker would refuse, and when there is no
+ * worker to start (nothing forked). A worker never serves over AF_XDP
+ * (srvworkers_child_opt). */
 static int srvworkers_start(
     srvworkers_table*           t,
     u16                         port,
@@ -329,7 +328,7 @@ static int srvworkers_start(
     wired_srvrun_handler        h,
     wired_srvrun_obs            obs,
     const wired_srvworkers_opt* opt) {
-  if (!wired_srvrun_config_ok(id, &opt->run, 0)) {
+  if (opt->workers < 1 || !wired_srvrun_config_ok(id, &opt->run, 0)) {
     return -1;
   }
   sdrv_zerortt_share();     /* on failure 0-RTT replay stays per worker */
@@ -352,12 +351,10 @@ int wired_srvworkers_run(
     const wired_srvworkers_opt* opt) {
   srvworkers_table     t     = {0};
   wired_srvworkers_opt local = *opt;
-  int                  r;
-  local.workers = srvworkers_resolve_count(local.workers);
-  r             = srvworkers_start(&t, port, id, h, obs, &local);
-  if (r < 0) {
+  local.workers              = srvworkers_resolve_count(local.workers);
+  if (srvworkers_start(&t, port, id, h, obs, &local) < 0) {
     srvsteer_close();
-    return r;
+    return -1;
   }
   while (srvworkers_live(&t)) {
     srvworkers_supervise_once(&t, port, id, h, obs, &local);

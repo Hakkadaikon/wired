@@ -177,10 +177,8 @@ static wired_srvinbox_ring* srvthreads_row_at(
 }
 
 /* Fill the fields every worker's argument block shares, including a
- * deep-enough copy of id -- SIGHUP reload writes id->chain/chain_count/
- * cert_seed in place, and every worker must see only its own copy. run's
- * no_signal_handlers is forced to 1: only the control thread installs
- * SIGTERM/SIGHUP. */
+ * copy of id. run's no_signal_handlers is forced to 1: only the control thread
+ * installs SIGTERM/SIGHUP, and both ask for shutdown. */
 void srvthreads_fill_common(
     srvthreads_worker_arg*      a,
     u16                         port,

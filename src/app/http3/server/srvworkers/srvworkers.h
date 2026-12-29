@@ -68,9 +68,10 @@ typedef struct {
  * @param obs optional qlog/keylog/cert-reload settings, passed through
  * @param opt worker count / pinning policy; 0 workers means auto-detect
  * @return negative if wired_server_run_opt would refuse the configuration
- *   (the reason is logged in WIRED_DEBUG builds) or the initial fork() fails;
- *   0 once every worker has been reaped (after SIGTERM, or when all exited
- *   0). */
+ *   (the reason is logged in WIRED_DEBUG builds), the worker count is below 1
+ *   (a negative opt->workers, or no CPU count for 0) or the initial fork()
+ *   fails; 0 once every worker has been reaped (after SIGTERM, or when all
+ *   exited 0). */
 int wired_srvworkers_run(
     u16                         port,
     wired_srvboot_id*           id,
