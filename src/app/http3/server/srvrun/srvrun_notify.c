@@ -26,6 +26,7 @@ void srvrun_notify_wt_close(const srvrun_cfg* cfg, wired_wt_session* s) {
 
 void srvrun_close_wt_session_slot(
     const srvrun_cfg* cfg, srvrun_conn* c, int sidx, u64 err_code) {
+  u64 id = srvrun_wt_slot(c, sidx)->connect_stream_id;
   srvrun_notify_wt_close(cfg, srvrun_wt_slot(c, sidx));
   wired_wt_session_close(srvrun_wt_slot(c, sidx));
   srvrun_reset_wt_streams_for_session(cfg, c, sidx, err_code);
@@ -35,7 +36,10 @@ void srvrun_close_wt_session_slot(
    * capsules kept landing there (srvrun_wt_rx_capsules) -- with the session
    * gone, nothing reads it anymore; release it (idempotent when the reap
    * already did). */
-  wired_srvloop_slot_release(&c->l, srvrun_wt_slot(c, sidx)->connect_stream_id);
+  wired_srvloop_slot_release(&c->l, id);
+  /* RFC 9000 4.6: a response not reaped yet returns the stream's credit
+   * (srvrun_resp_release_stream). */
+  c->wt_bidi_credit_owed += srvrun_resp_find(c, id) == 0;
   /* Closing frees the slot -- a later Extended CONNECT may reuse it
    * (srvrun_wt_free_slot's own check is the active flag, not session state,
    * since WIRED_WT_UNESTABLISHED's enum value 0 is indistinguishable from

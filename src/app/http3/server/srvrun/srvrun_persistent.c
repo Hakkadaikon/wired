@@ -122,11 +122,17 @@ void srvrun_pump_datagram(const srvrun_step_ctx* ctx, srvrun_conn* c) {
 }
 
 /* The packet of a CONNECT that opened a session may hold what follows its
- * HEADERS, up to the session's end, and no other need come. */
+ * HEADERS, up to the session's end, and no other need come. The end is a reset
+ * too if one came while the CONNECT was not answered yet. */
 static void srvrun_wt_rx_opened(
     const srvrun_cfg* cfg, srvrun_conn* c, u64 stream_id) {
   int sidx = srvrun_wt_slot_by_connect_id(c, stream_id);
-  if (sidx >= 0) {
+  if (sidx < 0) {
+    return;
+  }
+  if (srvrun_peer_reset_seen(c, stream_id)) {
+    srvrun_wt_peer_end(cfg, c, sidx);
+  } else {
     srvrun_wt_rx_capsules_one(cfg, c, sidx);
   }
 }
@@ -142,7 +148,8 @@ static void srvrun_start_done_resp(
   c->l.req                            = sl->req;
   c->l.req_stream_id                  = sl->stream_id;
   srvrun_start_resp(ctx, slot);
-  srvrun_wt_rx_opened(ctx->cfg, c, sl->stream_id);
+  /* the response may have freed sl */
+  srvrun_wt_rx_opened(ctx->cfg, c, c->l.req_stream_id);
 }
 
 /* 1 iff request slot i still holds the stream its held bit was set for. */

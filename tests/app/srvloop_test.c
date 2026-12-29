@@ -5128,7 +5128,7 @@ static void test_srvloop_uni_unrecognized_type_no_crash(void) {
  * RESET_STREAM) must be tolerated -- no crash, no request surfaced, no slot
  * claimed in wt_uni_streams[] (there was never a type byte to claim one
  * with). The generic RESET_STREAM handling (srvloop_gather_stream_closes) is
- * the mechanism that already absorbs this: it only latches closed_stream_id,
+ * the mechanism that already absorbs this: it only queues the reset,
  * independent of whether the stream's purpose was ever classified. */
 static void test_srvloop_uni_reset_before_type_no_crash(void) {
   struct lp_fix      f;
@@ -5145,8 +5145,7 @@ static void test_srvloop_uni_reset_before_type_no_crash(void) {
   CHECK(f.l.got_request == 0);
   CHECK(f.l.peer_closed == 0);
   CHECK(wired_srvloop_wt_uni_slot_find(&f.l, 2) < 0);
-  CHECK(f.l.closed_stream_seen == 1);
-  CHECK(f.l.closed_stream_id == 2);
+  CHECK(f.l.peer_reset_n == 1 && f.l.peer_resets[0].stream_id == 2);
 }
 
 /* Two RESET_STREAMs for different streams in one step: both are queued in
@@ -8363,8 +8362,7 @@ static void test_srvloop_note_ecn_keeps_largest_ack(void) {
 
 /* RFC 9000 19.4/19.5 (V-0438, CVE-2023-44487-class rapid reset): every
  * RESET_STREAM/STOP_SENDING the peer sends is COUNTED in l.peer_reset_count
- * -- three in one step give 3, not the 1 that closed_stream_id's last-one-
- * wins latch collapses them to -- and the count accumulates across steps
+ * -- three in one step give 3 -- and the count accumulates across steps
  * (only the caller, srvrun.c, clears it at its window edge). */
 static void test_srvloop_reset_stream_count_exposed_per_window(void) {
   struct lp_fix      f;
@@ -8384,11 +8382,7 @@ static void test_srvloop_reset_stream_count_exposed_per_window(void) {
   wired_srvloop_step(
       &(wired_srvloop_conn){&f.l, &f.s}, wired_mspan_of(spkt, slen), &ob);
   CHECK(f.l.peer_reset_count == 3);
-  CHECK(f.l.closed_stream_seen == 1); /* the old latch still works... */
-  /* ...keeps only the last close, and a STOP_SENDING is not one: it asks
-   * this server to stop sending (answered from peer_resets), it does not
-   * end the peer's half the way a RESET_STREAM or FIN does. */
-  CHECK(f.l.closed_stream_id == 12);
+  CHECK(f.l.closed_stream_seen == 0); /* latches a FIN only */
   slen = client_seal_onertt_pn(&f, 4, payload, off, spkt, sizeof spkt);
   ob   = (wired_obuf){out, sizeof out, 0};
   wired_srvloop_step(
@@ -8399,10 +8393,10 @@ static void test_srvloop_reset_stream_count_exposed_per_window(void) {
 /* CVE-2024-34362 class (V-0436, the srvloop half): a RESET_STREAM on a
  * client bidi stream with a live request reassembly slot, and no
  * STOP_SENDING before it, is absorbed by the per-step close gather alone --
- * the id is latched (closed_stream_seen/closed_stream_id) for srvrun to act
+ * the reset is queued (peer_resets) for srvrun to act
  * on, the connection stays open, and the fixed-slot request table is
  * neither freed nor dereferenced here (no object lifetime to get wrong). */
-static void test_srvloop_reset_stream_without_stop_sending_latches_close(void) {
+static void test_srvloop_reset_stream_without_stop_sending_queues_it(void) {
   struct lp_fix      f;
   u8                 payload[64], out[1024], spkt[1024];
   usz                off = 0, slen;
@@ -8417,8 +8411,8 @@ static void test_srvloop_reset_stream_without_stop_sending_latches_close(void) {
       &(wired_srvloop_conn){&f.l, &f.s}, wired_mspan_of(spkt, slen), &ob);
   CHECK(f.l.peer_closed == 0);
   CHECK(f.l.got_request == 0);
-  CHECK(f.l.closed_stream_seen == 1);
-  CHECK(f.l.closed_stream_id == 4);
+  CHECK(f.l.closed_stream_seen == 0);
+  CHECK(f.l.peer_reset_n == 1 && f.l.peer_resets[0].stream_id == 4);
   CHECK(f.l.peer_reset_count == 1);
 }
 
@@ -10315,7 +10309,7 @@ void test_srvloop(void) {
   test_srvloop_closed_set_tracks_out_of_order_releases();
   test_srvloop_closed_set_jumps_far_marks();
   test_srvloop_reset_stream_count_exposed_per_window();
-  test_srvloop_reset_stream_without_stop_sending_latches_close();
+  test_srvloop_reset_stream_without_stop_sending_queues_it();
   test_srvloop_np_new_only_above_largest();
   test_srvloop_np_probe_does_not_raise();
   test_srvloop_np_repeat_not_flagged();

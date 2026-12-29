@@ -55,7 +55,6 @@ void srvrun_grant_wt_credit(const srvrun_cfg* cfg, srvrun_conn* c);
 void srvrun_grant_body_credit(
     const srvrun_cfg* cfg, srvrun_conn* c, wired_srvloop_stream_slot* slot);
 void srvrun_grant_req_credit(const srvrun_cfg* cfg, srvrun_conn* c);
-int  srvrun_wt_connect_stream_slot(const srvrun_conn* c);
 void srvrun_reset_wt_sends_for_session(
     const srvrun_cfg* cfg, srvrun_conn* c, int session_slot, u64 err_code);
 void srvrun_reset_wt_streams_for_session(
@@ -84,6 +83,7 @@ void srvrun_reset_connect_stream_code(
     const srvrun_cfg* cfg, srvrun_conn* c, int sidx, u64 code);
 void srvrun_wt_rx_fail(
     const srvrun_cfg* cfg, srvrun_conn* c, int sidx, u64 code);
+void srvrun_wt_peer_end(const srvrun_cfg* cfg, srvrun_conn* c, int sidx);
 void srvrun_wt_rx_capsules_one(const srvrun_cfg* cfg, srvrun_conn* c, int sidx);
 void srvrun_wt_rx_capsules(const srvrun_cfg* cfg, srvrun_conn* c);
 void srvrun_close_wt_on_stream_close(const srvrun_cfg* cfg, srvrun_conn* c);

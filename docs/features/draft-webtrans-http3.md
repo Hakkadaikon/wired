@@ -524,6 +524,8 @@
     `test_srvrun_connect_stream_reset_closes_wt_session`
   - test: `tests/app/srvrun_wtend_test.c` —
     `test_srvrun_wt_end_close_capsule_every_order`(HEADERS、カプセル、FIN がどの位置で分かれ、どの順序で届いても、セッションは 1 回だけ開いて 1 回だけ閉じる)
+  - test: `tests/app/srvrun_wtend_test.c` —
+    `test_srvrun_wt_end_reset_beside_another`, `test_srvrun_wt_end_reset_of_two_sessions`, `test_srvrun_wt_end_headers_and_reset`(RESET_STREAM が別のストリームのリセットや CONNECT の HEADERS と同じパケットで届いても、各セッションは 1 回だけ開いて 1 回だけ閉じる)
   - evidence: FIN はその手前のバイトがすべて届いてからセッションを終了させ、RESET_STREAM は直ちに終了させます。
 - [x] WTH3-065 (§6) セッションが終了したと知ったとき、エンドポイントはそのセッションに結びついたすべてのストリームについて、WT_SESSION_GONE エラーコードで送信側をリセットし、受信側の読み取りを中止しなければならない。WT_SESSION_GONE はプロトコルレベルの HTTP/3 エラーコードであり、そのままの値で送り、WebTransport のアプリケーションエラーコードの範囲にはマッピングしない。また、エンドポイントは新しいデータグラムを送ったり、新しいストリームを開いたりしてはならない。
   - test: `tests/app/srvrun_test.c` —

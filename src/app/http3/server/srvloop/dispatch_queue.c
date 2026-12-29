@@ -208,18 +208,6 @@ int srvloop_gather_rx_datagrams(wired_srvloop* l, const u8* payload, usz len) {
   return seen;
 }
 
-/* RFC 9000 19.4: extract the stream id a RESET_STREAM (or RESET_STREAM_AT,
- * srvloop_wt_reset_frame) closed, 0 if frame is neither or fails to
- * decode. */
-int srvloop_reset_stream_id(u64 type, wired_span frame, u64* stream_id_out) {
-  reset_stream_frame f;
-  if (!srvloop_wt_reset_frame(type, frame, &f)) {
-    return 0;
-  }
-  *stream_id_out = f.stream_id;
-  return 1;
-}
-
 /* draft-ietf-quic-reliable-stream-reset-11 4: RESET_STREAM_AT's leading
  * fields as a reset_stream_frame. A reset ahead of the WT stream header it
  * covers (draft-ietf-webtrans-http3-17 4.4) is replayed once that header is

@@ -81,9 +81,9 @@ void srvrun_resp_refill_write(
     usz                    take);
 void srvrun_resp_refill(
     const srvrun_step_ctx* ctx, srvrun_conn* c, int slot, srvrun_resp* r);
-u64  srvrun_stream_limit_base(const srvrun_step_ctx* ctx);
-void srvrun_resp_release_stream(srvrun_conn* c, u64 stream_id);
-usz  srvrun_resp_reap(
+u64 srvrun_stream_limit_base(const srvrun_step_ctx* ctx);
+usz srvrun_resp_release_stream(srvrun_conn* c, u64 stream_id);
+usz srvrun_resp_reap(
     const srvrun_step_ctx* ctx, srvrun_conn* c, int slot, srvrun_resp* r);
 usz srvrun_reap_one(
     const srvrun_step_ctx* ctx, srvrun_conn* c, int slot, srvrun_resp* r);

@@ -703,19 +703,14 @@ typedef struct {
    * driving the loop (srvrun.c's srvrun_on_step) checks it after the step and
    * closes the connection. */
   int datagram_violation;
-  /** RFC 9000 19.4/19.8 (draft-ietf-webtrans-http3-15 SS4.4): the client bidi
-   * stream id a FIN or RESET_STREAM closed THIS step (a STOP_SENDING is
-   * queued in peer_resets instead -- it ends OUR half, not the peer's), valid
-   * only when closed_stream_seen is set. Mirrors peer_closed's shape:
-   * dispatch.c only records it, the caller (srvrun.c) decides what a closed
-   * id means for whatever session it may belong to (e.g. a WebTransport
-   * CONNECT stream closing independently of the rest of the connection) —
-   * this loop has no notion of a WT session and does not interpret the id. */
+  /** RFC 9000 19.8 (draft-ietf-webtrans-http3-16 6): the client bidi stream id
+   * a FIN closed THIS step, the last one if there were several, valid only when
+   * closed_stream_seen is set. Bytes before the final size may still be
+   * missing. A RESET_STREAM is queued in peer_resets instead. dispatch.c only
+   * records it, the caller (srvrun.c) decides what a closed id means -- this
+   * loop has no notion of a WT session and does not interpret the id. */
   u64 closed_stream_id;
   int closed_stream_seen; /**< 1 once closed_stream_id was set this step */
-  /** 1 if a FIN closed it: bytes before the final size may still be missing. A
-   * RESET_STREAM (0) leaves nothing to wait for (RFC 9000 3.2). */
-  int closed_stream_fin;
   /** RFC 9000 19.9: highest MAX_DATA value seen across every 1-RTT payload
    * opened this step (gather_max_data in dispatch.c) -- the connection-level
    * send credit ceiling this endpoint may now use. 0 = none seen this step
@@ -857,10 +852,10 @@ typedef struct {
   usz                 peer_reset_n; /**< frames queued this step */
   /** RFC 9000 19.4/19.5, RFC 9114 10.5 (CVE-2023-44487-class rapid reset):
    * how many RESET_STREAM/STOP_SENDING frames the peer has sent since the
-   * caller last cleared this -- every one counts, unlike closed_stream_id's
-   * last-one-wins latch, so the caller (srvrun.c) can rate-limit resets per
-   * time window and close with H3_EXCESSIVE_LOAD. Never reset by this loop
-   * itself; srvrun.c clears it at its own window edge. */
+   * caller last cleared this -- every one counts, so the caller
+   * (srvrun.c) can rate-limit resets per time window and close with
+   * H3_EXCESSIVE_LOAD. Never reset by this loop itself; srvrun.c clears it at
+   * its own window edge. */
   u32 peer_reset_count;
   /** qlog attribution for received-side stream frame events (mirrors
    * srvrun_conn.qlog_slot/srvrun_cfg.qlog_path, set once at connection setup

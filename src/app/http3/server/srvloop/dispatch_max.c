@@ -3,7 +3,6 @@
 #include "common/diag/error/error.h"
 
 static int stream_fin_id(u64 type, wired_span frame, u64* stream_id_out);
-static int closed_frame_id(u64 type, wired_span frame, u64* stream_id_out);
 static int max_data_is_new_high(const wired_srvloop* l, u64 candidate);
 static int max_streams_uni_is_new_high(
     const wired_srvloop* l, int uni, u64 max);
@@ -29,42 +28,18 @@ static int stream_fin_id(u64 type, wired_span frame, u64* stream_id_out) {
   return 1;
 }
 
-/* RFC 9000 19.4/19.8: the stream id `frame` (of `type`) closes -- the peer
- * ending its own half with RESET_STREAM or FIN; 0 otherwise. STOP_SENDING
- * is not one: it asks this server to reset its half
- * (srvloop_gather_one_wt_reset queues it, srvrun answers RFC 9000 3.5). Split
- * from srvloop_gather_one_stream_close to keep its own branch count at the CCN
- * gate. */
-static int closed_frame_id(u64 type, wired_span frame, u64* stream_id_out) {
-  if (srvloop_reset_stream_id(type, frame, stream_id_out)) {
-    return 1;
-  }
-  return stream_fin_id(type, frame, stream_id_out);
-}
-
-/* A RESET_STREAM is latched already, and a FIN does not replace it. */
-static int closed_latch_kept(const wired_srvloop* l, int fin) {
-  return fin && l->closed_stream_seen && !l->closed_stream_fin;
-}
-
-/* RFC 9000 19.4/19.8: if the walked frame at `frame` closes a stream
- * (closed_frame_id), latch its id into l->closed_stream_id — a peer ending
- * its side of a bidi stream (e.g. the CONNECT stream of a WebTransport
- * session, draft-ietf-webtrans-http3-15 SS4.4) independent of the rest of the
- * connection. l has no notion of what stream_id belongs to; the caller
- * driving the loop (srvrun.c) decides what a closed id means. Only the last
- * one seen this step survives if more than one arrives (mirrors got_request's
- * own "last one wins" mirroring), a RESET_STREAM before any FIN: srvrun finds
- * a session's FIN in its stream's window, its reset only here. */
+/* RFC 9000 19.8: if the walked frame at `frame` ends a client bidi stream with
+ * its FIN, latch the id into l->closed_stream_id. l has no notion of what
+ * stream_id belongs to; the caller driving the loop (srvrun.c) decides what a
+ * closed id means. Only the last FIN of this step is kept; a RESET_STREAM is
+ * queued instead (srvloop_gather_one_wt_reset). */
 void srvloop_gather_one_stream_close(
     wired_srvloop* l, u64 type, wired_span frame) {
   u64 stream_id;
-  int fin = srvloop_is_stream(type);
-  if (!closed_frame_id(type, frame, &stream_id) || closed_latch_kept(l, fin)) {
+  if (!stream_fin_id(type, frame, &stream_id)) {
     return;
   }
   l->closed_stream_id   = stream_id;
-  l->closed_stream_fin  = fin;
   l->closed_stream_seen = 1;
 }
 

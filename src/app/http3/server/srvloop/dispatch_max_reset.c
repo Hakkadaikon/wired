@@ -96,7 +96,7 @@ static void stray_reset_unless_owed(
 
 /* RFC 9000 19.4/19.5: if the walked frame at `frame` is a RESET_STREAM or
  * STOP_SENDING, queue its (stream_id, error_code, kind) -- every one this
- * step, unlike srvloop_gather_one_stream_close's last-one-wins latch. l has no
+ * step, unlike srvloop_gather_one_stream_close's FIN latch. l has no
  * notion of which stream id it names; the caller (srvrun.c) resolves it. */
 void srvloop_gather_one_wt_reset(wired_srvloop* l, u64 type, wired_span frame) {
   reset_stream_frame rs;

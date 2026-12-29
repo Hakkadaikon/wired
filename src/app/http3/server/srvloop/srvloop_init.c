@@ -128,7 +128,6 @@ void srvloop_init_seen(wired_srvloop* l) {
   l->we_advertised_max_datagram    = 0;
   l->closed_stream_id              = 0;
   l->closed_stream_seen            = 0;
-  l->closed_stream_fin             = 0;
   l->max_data_seen                 = 0;
   l->max_data_seen_flag            = 0;
   l->max_stream_data_n             = 0;

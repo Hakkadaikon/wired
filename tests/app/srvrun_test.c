@@ -10657,8 +10657,14 @@ static void test_srvrun_idle_sweep_closes_wt_session(void) {
   CHECK(conns[0].up == 0);
 }
 
-/* draft-ietf-webtrans-http3-15 SS4.4: the CONNECT stream closing (dispatch.c's
- * srvloop_gather_stream_closes latching closed_stream_id) ends the WT session
+/* This step's packet held one RESET_STREAM, on stream id. */
+static void sr_peer_reset(srvrun_conn* c, u64 id) {
+  c->l.peer_resets[0] = (wired_srvloop_reset){id, 0, 0};
+  c->l.peer_reset_n   = 1;
+}
+
+/* draft-ietf-webtrans-http3-15 SS4.4: a RESET_STREAM on the CONNECT stream
+ * (dispatch_max_reset.c queues it in peer_resets) ends the WT session
  * immediately, independent of whole-connection teardown -- the fourth
  * trigger, missing from the existing three (peer CONNECTION_CLOSE / idle
  * timeout / accept failure, all srvrun_free_slot). The connection itself
@@ -10684,8 +10690,7 @@ static void test_srvrun_connect_stream_reset_closes_wt_session(void) {
   }
   CHECK(conns[0].wt_active == 1);
   CHECK(conns[0].wt.connect_stream_id == 4);
-  conns[0].l.closed_stream_id   = 4; /* the CONNECT stream's own id */
-  conns[0].l.closed_stream_seen = 1;
+  sr_peer_reset(&conns[0], 4); /* the CONNECT stream's own id */
   {
     srvrun_cfg cfg = {
         -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, &g_srvrun_env, 0, 0, 0,
@@ -10733,8 +10738,7 @@ static void test_srvrun_connect_stream_reset_resets_owned_wt_bidi_stream(void) {
   conns[0].l.wt_streams[0].stream_id       = 8;
   conns[0].l.wt_streams[0].offered         = 1;
   conns[0].l.wt_streams[0].wt_session_slot = 0;
-  conns[0].l.closed_stream_id              = 4; /* the CONNECT stream's id */
-  conns[0].l.closed_stream_seen            = 1;
+  sr_peer_reset(&conns[0], 4); /* the CONNECT stream's id */
   srvrun_close_wt_on_stream_close(&cfg, &conns[0]);
   CHECK(conns[0].wt.state == WIRED_WT_CLOSED);
   CHECK(conns[0].l.wt_streams[0].in_use == 0); /* the stream slot is freed */
@@ -10777,8 +10781,7 @@ static void test_srvrun_connect_stream_reset_resets_owned_wt_uni_stream(void) {
   conns[0].l.wt_uni_streams[0].stream_id       = 10;
   conns[0].l.wt_uni_streams[0].offered         = 1;
   conns[0].l.wt_uni_streams[0].wt_session_slot = 0;
-  conns[0].l.closed_stream_id                  = 4;
-  conns[0].l.closed_stream_seen                = 1;
+  sr_peer_reset(&conns[0], 4);
   srvrun_close_wt_on_stream_close(&cfg, &conns[0]);
   CHECK(conns[0].wt.state == WIRED_WT_CLOSED);
   CHECK(conns[0].l.wt_uni_streams[0].in_use == 0);
@@ -10821,8 +10824,7 @@ static void test_srvrun_connect_stream_reset_leaves_other_sessions_streams(
   conns[0].l.wt_streams[0].offered         = 1;
   conns[0].l.wt_streams[0].wt_session_slot = 1;
   /* close session 0 (CONNECT stream id 4) only */
-  conns[0].l.closed_stream_id   = 4;
-  conns[0].l.closed_stream_seen = 1;
+  sr_peer_reset(&conns[0], 4);
   srvrun_close_wt_on_stream_close(&cfg, &conns[0]);
   CHECK(conns[0].wt.state == WIRED_WT_CLOSED);
   CHECK(conns[0].wt1.state == WIRED_WT_ESTABLISHED); /* untouched */
@@ -10855,8 +10857,7 @@ static void test_srvrun_connect_stream_reset_leaves_unoffered_stream_untouched(
   conns[0].l.wt_streams[0].stream_id       = 30;
   conns[0].l.wt_streams[0].offered         = 0; /* never offered yet */
   conns[0].l.wt_streams[0].wt_session_slot = -1;
-  conns[0].l.closed_stream_id              = 4;
-  conns[0].l.closed_stream_seen            = 1;
+  sr_peer_reset(&conns[0], 4);
   srvrun_close_wt_on_stream_close(&cfg, &conns[0]);
   CHECK(conns[0].wt.state == WIRED_WT_CLOSED);
   CHECK(conns[0].l.wt_streams[0].in_use == 1); /* left alone */
@@ -10884,8 +10885,7 @@ static void test_srvrun_other_stream_reset_does_not_close_wt_session(void) {
     srvrun_start_resp(&ctx, 0);
   }
   CHECK(conns[0].wt_active == 1);
-  conns[0].l.closed_stream_id   = 8; /* a different (WT bidi) stream id */
-  conns[0].l.closed_stream_seen = 1;
+  sr_peer_reset(&conns[0], 8); /* a different (WT bidi) stream id */
   {
     srvrun_cfg cfg = {
         -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, &g_srvrun_env, 0, 0, 0,
@@ -13320,8 +13320,7 @@ static void test_srvrun_wt_close_one_session_leaves_others_untouched(void) {
   CHECK(conns[0].wt.state == WIRED_WT_ESTABLISHED);
   CHECK(conns[0].wt1.state == WIRED_WT_ESTABLISHED);
   /* close only session 0's own CONNECT stream (id 4) */
-  conns[0].l.closed_stream_id   = 4;
-  conns[0].l.closed_stream_seen = 1;
+  sr_peer_reset(&conns[0], 4);
   {
     srvrun_cfg cfg = {
         -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, &g_srvrun_env, 0, 0, 0,
@@ -13381,8 +13380,7 @@ static void test_srvrun_wt_close_frees_slot_for_new_accept(void) {
   sr_wt_open_all(table, conns);
   CHECK(srvrun_wt_free_slot(&conns[0]) == -1); /* every slot occupied */
   /* close session 0 (CONNECT stream id 4) */
-  conns[0].l.closed_stream_id   = 4;
-  conns[0].l.closed_stream_seen = 1;
+  sr_peer_reset(&conns[0], 4);
   {
     srvrun_cfg cfg = {
         -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, &g_srvrun_env, 0, 0, 0,
@@ -13485,8 +13483,7 @@ static void test_srvrun_wt_connect_stream_close_closes_only_that_session(void) {
     srvrun_start_resp(&ctx, 0);
   }
   /* close session 1's own CONNECT stream (id 8), not session 0's */
-  conns[0].l.closed_stream_id   = 8;
-  conns[0].l.closed_stream_seen = 1;
+  sr_peer_reset(&conns[0], 8);
   {
     srvrun_cfg cfg = {
         -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, &g_srvrun_env, 0, 0, 0,
@@ -13515,8 +13512,7 @@ static void test_srvrun_wt_all_slots_cycle_through_open_and_close(void) {
   sr_wt_open_all(table, conns);
   CHECK(srvrun_wt_free_slot(&conns[0]) == -1); /* at the limit */
   /* close slot 1's session (id 8) FIRST, out of open order */
-  conns[0].l.closed_stream_id   = 8;
-  conns[0].l.closed_stream_seen = 1;
+  sr_peer_reset(&conns[0], 8);
   {
     srvrun_cfg cfg = {
         -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, &g_srvrun_env, 0, 0, 0,
@@ -13525,8 +13521,7 @@ static void test_srvrun_wt_all_slots_cycle_through_open_and_close(void) {
   }
   CHECK(srvrun_wt_free_slot(&conns[0]) == 1); /* exactly slot 1 freed */
   /* now close slot 0's session (id 4) too */
-  conns[0].l.closed_stream_id   = 4;
-  conns[0].l.closed_stream_seen = 1;
+  sr_peer_reset(&conns[0], 4);
   {
     srvrun_cfg cfg = {
         -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, &g_srvrun_env, 0, 0, 0,
@@ -13592,8 +13587,7 @@ static void test_srvrun_wt_reused_slot_has_no_stale_data(void) {
   wired_wt_session_init(&c.wt, 4);                      /* left UNESTABLISHED */
   CHECK(wired_wt_session_offer_stream(&c.wt, 42) == 1); /* buffered */
   CHECK(c.wt.streams[0].in_use == 1);
-  c.l.closed_stream_id   = 4;
-  c.l.closed_stream_seen = 1;
+  sr_peer_reset(&c, 4);
   {
     srvrun_cfg cfg = {
         -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, &g_srvrun_env, 0, 0, 0,

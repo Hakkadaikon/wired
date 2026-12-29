@@ -574,7 +574,8 @@ typedef struct {
    * was sent); meaningful only once goaway_sent. */
   u64 goaway_id;
   /** RFC 9000 4.6: client WT bidi streams ended (FIN reaped, refused, reset,
-   * torn down with their session) since the last bidi MAX_STREAMS raise --
+   * torn down with their session) and CONNECT streams of ended sessions whose
+   * response is reaped, since the last bidi MAX_STREAMS raise --
    * each gives its stream credit back (srvrun_grant_wt_streams), the WT twin of
    * srvrun_reap_resps' own request-slot grant. */
   usz wt_bidi_credit_owed;

@@ -6,8 +6,7 @@ static void srvrun_drain_wt_close_one(
 
 /* draft-ietf-webtrans-http3-16 6: the peer closed session sidx's CONNECT
  * stream without a WT_CLOSE_SESSION. */
-static void srvrun_wt_peer_end(
-    const srvrun_cfg* cfg, srvrun_conn* c, int sidx) {
+void srvrun_wt_peer_end(const srvrun_cfg* cfg, srvrun_conn* c, int sidx) {
   srvrun_log_close(
       "wt session closed by peer (CONNECT stream)", wired_span_of(0, 0));
   srvrun_wt_connect_fin(cfg, c, sidx);
@@ -54,11 +53,26 @@ void srvrun_wt_rx_capsules(const srvrun_cfg* cfg, srvrun_conn* c) {
   }
 }
 
-void srvrun_close_wt_on_stream_close(const srvrun_cfg* cfg, srvrun_conn* c) {
-  int sidx = srvrun_wt_connect_stream_slot(c);
-  srvrun_wt_close_wait_note(c);
+/* draft-ietf-webtrans-http3-16 6: a RESET_STREAM on a session's CONNECT stream
+ * ends that session at once, whatever is missing before it (RFC 9000 3.2). */
+static void srvrun_wt_end_on_reset(
+    const srvrun_cfg* cfg, srvrun_conn* c, const wired_srvloop_reset* e) {
+  int sidx = e->is_stop ? -1 : srvrun_wt_slot_by_connect_id(c, e->stream_id);
   if (sidx >= 0) {
     srvrun_wt_peer_end(cfg, c, sidx);
+  }
+}
+
+/* Act on the client's ends of CONNECT streams this step: every queued
+ * RESET_STREAM ends its session. A FIN does so in the capsule pass, once every
+ * byte before it is in (srvrun_wt_rx_end). A step with more resets than the
+ * queue holds closes the connection, and so every session
+ * (srvrun_reset_flooded). */
+void srvrun_close_wt_on_stream_close(const srvrun_cfg* cfg, srvrun_conn* c) {
+  usz n = srvrun_peer_resets_stored(c);
+  srvrun_wt_close_wait_note(c);
+  for (usz i = 0; i < n; i++) {
+    srvrun_wt_end_on_reset(cfg, c, &c->l.peer_resets[i]);
   }
   c->l.closed_stream_seen = 0;
 }

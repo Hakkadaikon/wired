@@ -52,15 +52,28 @@ static void srvrun_wt_close_wait_drop(srvrun_conn* c, int i, u64 id) {
   }
 }
 
-/* The peer closed (FIN or RESET_STREAM) the stream this step reported
- * (closed_stream_id): stop waiting on it. */
-void srvrun_wt_close_wait_note(srvrun_conn* c) {
-  if (!c->l.closed_stream_seen) {
-    return;
-  }
+static void srvrun_wt_close_wait_end(srvrun_conn* c, u64 id) {
   for (int i = 0; i < SRVRUN_MAX_WT_SESSIONS; i++) {
-    srvrun_wt_close_wait_drop(c, i, c->l.closed_stream_id);
+    srvrun_wt_close_wait_drop(c, i, id);
   }
+}
+
+static void srvrun_wt_close_wait_resets(srvrun_conn* c) {
+  usz n = srvrun_peer_resets_stored(c);
+  for (usz i = 0; i < n; i++) {
+    if (!c->l.peer_resets[i].is_stop) {
+      srvrun_wt_close_wait_end(c, c->l.peer_resets[i].stream_id);
+    }
+  }
+}
+
+/* The peer closed streams this step, one with a FIN (closed_stream_id) or any
+ * with RESET_STREAM: stop waiting on them. */
+void srvrun_wt_close_wait_note(srvrun_conn* c) {
+  if (c->l.closed_stream_seen) {
+    srvrun_wt_close_wait_end(c, c->l.closed_stream_id);
+  }
+  srvrun_wt_close_wait_resets(c);
 }
 
 static int srvrun_wt_waits_any(const srvrun_conn* c) {

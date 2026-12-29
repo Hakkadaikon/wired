@@ -49,23 +49,27 @@ u64 srvrun_stream_limit_base(const srvrun_step_ctx* ctx) {
   return wired_srvloop_stream_limit(configured);
 }
 
-/* Returns 1 when the slot was released (its stream-limit grant is owed),
- * 0 otherwise. A streaming slot is refilled (never released) until the
- * handler's last bytes are queued AND fully acknowledged; a momentarily
- * drained streaming sess just re-activates on the next refill's extend. */
 /* Release a fully-answered request stream's reassembly slot -- UNLESS it is
  * an active WT session's CONNECT stream, which must stay claimed for the
  * session's lifetime so the peer's flow-control capsules keep landing in it
- * (srvrun_wt_rx_capsules); srvrun_close_wt_session_slot releases it then. */
-void srvrun_resp_release_stream(srvrun_conn* c, u64 stream_id) {
-  if (srvrun_wt_slot_by_connect_id(c, stream_id) < 0) {
-    srvrun_wt_send_done_mark(c, stream_id); /* the response's FIN is ACKed */
-    wired_srvloop_slot_release(&c->l, stream_id);
+ * (srvrun_wt_rx_capsules); srvrun_close_wt_session_slot releases it then, and
+ * returns the stream's credit. 1 when the credit is owed now. */
+usz srvrun_resp_release_stream(srvrun_conn* c, u64 stream_id) {
+  if (srvrun_wt_slot_by_connect_id(c, stream_id) >= 0) {
+    return 0;
   }
+  srvrun_wt_send_done_mark(c, stream_id); /* the response's FIN is ACKed */
+  wired_srvloop_slot_release(&c->l, stream_id);
+  return 1;
 }
 
+/* Returns 1 when the slot was released and its stream-limit grant is owed, 0
+ * otherwise. A streaming slot is refilled (never released) until the
+ * handler's last bytes are queued AND fully acknowledged; a momentarily
+ * drained streaming sess just re-activates on the next refill's extend. */
 usz srvrun_resp_reap(
     const srvrun_step_ctx* ctx, srvrun_conn* c, int slot, srvrun_resp* r) {
+  usz owed;
   srvrun_resp_refill(ctx, c, slot, r);
   if (srvrun_resp_not_yet_idle(r)) {
     return 0;
@@ -73,17 +77,17 @@ usz srvrun_resp_reap(
   if (r->streaming) {
     return 0;
   }
-  srvrun_resp_release_stream(c, r->stream_id);
+  owed = srvrun_resp_release_stream(c, r->stream_id);
   srvrun_resp_release_bigbuf(ctx->cfg->env, r);
   c->acct_retired += srvrun_sess_consumed(&r->sess);
   r->in_use = 0;
-  return 1;
+  return owed;
 }
 
 /* RFC 9114 4.1.1: a response that was never armed (arm_failed) can send
  * nothing: reset its stream with H3_INTERNAL_ERROR and free it, instead of
  * leaving the slot claimed and the client waiting forever. Any other slot
- * is reaped as usual. 1 when the slot was freed. */
+ * is reaped as usual. 1 when the stream's credit is owed. */
 usz srvrun_reap_one(
     const srvrun_step_ctx* ctx, srvrun_conn* c, int slot, srvrun_resp* r) {
   return r->in_use && r->arm_failed
@@ -105,20 +109,21 @@ void srvrun_reap_resps(const srvrun_step_ctx* ctx, srvrun_conn* c, int slot) {
 /* RFC 9000 3.5: answer a peer STOP_SENDING on response r with RESET_STREAM
  * carrying the peer's own error code, Final Size the bytes already sent
  * (RFC 9000 4.5), and free r -- no STREAM frame follows a RESET_STREAM
- * (3.1). Returns 1: r's stream credit is owed back like a reaped one. */
+ * (3.1). Returns 1 when r's stream credit is owed back, like a reaped one. */
 usz srvrun_resp_stop(
     const srvrun_step_ctx* ctx, srvrun_conn* c, srvrun_resp* r, u64 code) {
   u8                 pl[32];
   reset_stream_frame rs = {
       r->stream_id, code, r->sess.stream_base_offset + r->sess.q.cur};
+  usz owed;
   srvrun_send_kept(
       ctx->cfg, c, pl, reset_stream_encode(pl, sizeof pl, &rs),
       "response RESET sent\n");
-  srvrun_resp_release_stream(c, r->stream_id);
+  owed = srvrun_resp_release_stream(c, r->stream_id);
   srvrun_resp_release_bigbuf(ctx->cfg->env, r);
   c->acct_retired += rs.final_size; /* RFC 9000 4.5 */
   r->in_use = 0;
-  return 1;
+  return owed;
 }
 
 /* 1 iff stream_id still has a live WT bidi receive slot. */

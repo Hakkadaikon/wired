@@ -80,36 +80,6 @@ void srvrun_grant_req_credit(const srvrun_cfg* cfg, srvrun_conn* c) {
   }
 }
 
-/* draft-ietf-webtrans-http3-15 SS4.4: this step's stream-close gathering
- * (dispatch.c's gather_stream_closes) latched a RESET_STREAM/STOP_SENDING/FIN
- * on the exact stream id that is one of this connection's active WT
- * sessions' own CONNECT stream -- close that one session now, independent of
- * whether the rest of the connection is still alive. This is a precise
- * per-session trigger distinct from srvrun_free_slot's own whole-connection
- * teardown: without it, a CONNECT stream closing while the connection stays
- * open would leave that session established indefinitely. c->l.closed_
- * stream_seen is consumed (cleared) here every step regardless of whether it
- * matched, mirroring datagram_violation's own per-step latch-and-clear
- * shape. */
-/* The session's stream was reset this step. A FIN is seen by the capsule pass
- * once every byte before it is in (srvrun_wt_rx_end). */
-static int srvrun_closed_by_reset(const srvrun_conn* c) {
-  return c->l.closed_stream_seen && !c->l.closed_stream_fin;
-}
-
-/* The active session slot whose OWN CONNECT stream is the one this step's
- * gather_stream_closes latched as reset, or -1 if none matches (or nothing was
- * latched) — split out of srvrun_close_wt_on_stream_close to keep its own
- * branch count at the CCN gate. Only the ONE matching slot ever closes:
- * srvrun_wt_slot_by_connect_id's own exact-match lookup is what keeps every
- * other open session on this connection untouched. */
-int srvrun_wt_connect_stream_slot(const srvrun_conn* c) {
-  if (!srvrun_closed_by_reset(c)) {
-    return -1;
-  }
-  return srvrun_wt_slot_by_connect_id(c, c->l.closed_stream_id);
-}
-
 /* draft-ietf-webtrans-http3-15 SS4.4: abort one still-`in_use` WT bidi
  * stream that session_slot owned with err_code (RESET_STREAM +
  * STOP_SENDING via srvrun_send_wt_busy_reset, which picks the frames the

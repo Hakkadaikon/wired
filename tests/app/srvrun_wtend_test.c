@@ -240,7 +240,256 @@ static void test_srvrun_wt_end_refused_connect_frees_slot(void) {
   CHECK(!sr_sl_has_slot(c, 0) && c->closing == 0);
 }
 
+/* One RESET_STREAM behind what pl holds. */
+static void wte_put_reset(wired_obuf* pl, u64 id, u64 final) {
+  reset_stream_frame rs = {id, 0x100, final};
+  pl->len += reset_stream_encode(pl->p + pl->len, pl->cap - pl->len, &rs);
+}
+
+/* A fixture whose client negotiated flow control, so that it may open more than
+ * one session (draft-ietf-webtrans-http3-15 5.1). */
+static srvrun_conn* wte_sessions_fixture(void) {
+  srvrun_conn* c          = wte_watch(sr_sl_fixture());
+  c->l.peer_wt_initial[0] = 1;
+  return c;
+}
+
+/* One packet: RESET_STREAM on a[0] and a[1], in that order. */
+static void wte_two_resets(srvrun_conn* c, const u64 a[2], const u64 final[2]) {
+  u8         pl[64];
+  wired_obuf b = obuf_of(pl, sizeof pl);
+  wte_put_reset(&b, a[0], final[0]);
+  wte_put_reset(&b, a[1], final[1]);
+  sr_sl_step(c, pl, b.len);
+}
+
+/* Another request stream (4) or a client uni stream (14) reset in the packet
+ * that resets the CONNECT stream, in either order. */
+static void test_srvrun_wt_end_reset_beside_another(void) {
+  static const u64 other[] = {4, 14};
+  for (usz i = 0; i < 4; i++) {
+    srvrun_conn* c      = wte_watch(sr_sl_fixture());
+    usz          hlen   = wts_connect(c, 0, "https", "webtransport", 0, 0);
+    usz          at     = i >> 1; /* the CONNECT's place in the packet */
+    u64          ids[2] = {0, 0}, final[2] = {0, 0};
+    ids[!at]  = other[i & 1];
+    final[at] = hlen;
+    wte_two_resets(c, ids, final);
+    CHECK(g_wte_opens == 1 && g_sl_closes == 1);
+    CHECK(c->wt_active == 0 && c->closing == 0 && !sr_sl_has_slot(c, 0));
+  }
+}
+
+static void test_srvrun_wt_end_reset_of_two_sessions(void) {
+  srvrun_conn* c      = wte_sessions_fixture();
+  u64          ids[2] = {0, 4}, final[2];
+  final[0]            = wts_connect(c, 0, "https", "webtransport", 0, 0);
+  final[1]            = wts_connect(c, 4, "https", "webtransport", 0, 0);
+  CHECK(g_wte_opens == 2);
+  wte_two_resets(c, ids, final);
+  CHECK(g_wte_opens == 2 && g_sl_closes == 2);
+  CHECK(srvrun_wt_slot_by_connect_id(c, 0) < 0);
+  CHECK(srvrun_wt_slot_by_connect_id(c, 4) < 0);
+  CHECK(c->closing == 0 && !sr_sl_has_slot(c, 0) && !sr_sl_has_slot(c, 4));
+}
+
+/* The CONNECT's HEADERS and its RESET_STREAM in one packet, in either order;
+ * with held, SETTINGS come after it. */
+static void wte_headers_and_reset(int reset_first, int held) {
+  u8           d[256], pl[512];
+  usz          n   = wte_headers(d, sizeof d);
+  wired_obuf   b   = obuf_of(pl, sizeof pl);
+  stream_frame sf  = {0, 0, n, d, 0};
+  srvrun_conn* c   = held ? sr_sl_fixture_no_settings() : sr_sl_fixture();
+  u64          lo  = c->l.path[0].tx_pn;
+  u64          lim = sr_sl_limit(wte_watch(c));
+  if (reset_first) {
+    wte_put_reset(&b, 0, n);
+  }
+  wte_frame(&b, &sf);
+  if (!reset_first) {
+    wte_put_reset(&b, 0, n);
+  }
+  sr_sl_step(c, pl, b.len);
+  if (held) {
+    CHECK(g_wte_opens == 0);
+    wts_send_settings(c, 1);
+  }
+  CHECK(g_wte_opens == 1 && g_sl_closes == 1);
+  CHECK(c->wt_active == 0 && c->closing == 0 && !sr_sl_has_slot(c, 0));
+  sr_sl_ack_from(c, lo);
+  CHECK(sr_sl_limit(c) == lim + 1);
+}
+
+static void test_srvrun_wt_end_headers_and_reset(void) {
+  for (int i = 0; i < 4; i++) {
+    wte_headers_and_reset(i & 1, i >> 1);
+  }
+}
+
+/* After this server closed a session, the client's end of its CONNECT stream is
+ * seen beside another stream's RESET_STREAM: a FIN and a RESET_STREAM. */
+static void test_srvrun_wt_end_wait_sees_end_beside_reset(void) {
+  for (int i = 0; i < 4; i++) {
+    srvrun_conn* c    = wte_watch(sr_sl_fixture());
+    usz          hlen = wts_connect(c, 0, "https", "webtransport", 0, 0);
+    u8           pl[64];
+    wired_obuf   b  = obuf_of(pl, sizeof pl);
+    stream_frame sf = {0, hlen, 0, pl, 1};
+    srvrun_wt_close_all_live(&g_sl_cfg, &g_sl_st);
+    CHECK(srvrun_wt_close_waiting(&g_sl_st) == 1);
+    if (i & 1) {
+      wte_put_reset(&b, 4, 0);
+    }
+    if (i >> 1) {
+      wte_put_reset(&b, 0, hlen);
+    } else {
+      wte_frame(&b, &sf);
+    }
+    if (!(i & 1)) {
+      wte_put_reset(&b, 4, 0);
+    }
+    sr_sl_step(c, pl, b.len);
+    CHECK(srvrun_wt_close_waiting(&g_sl_st) == 0);
+  }
+}
+
+/* The ways the session on stream 0 ends. */
+enum {
+  WTE_FIN,
+  WTE_RESET,
+  WTE_CAPSULE,
+  WTE_BAD_CAPSULE,
+  WTE_STOP,
+  WTE_APP,
+  WTE_SHUTDOWN,
+  WTE_WAYS
+};
+
+static void wte_step_ping(srvrun_conn* c) {
+  static const u8 ping[] = {0x01};
+  sr_sl_step(c, ping, sizeof ping);
+}
+
+static void wte_send_capsule(srvrun_conn* c, usz hlen, int bad) {
+  u8  d[64];
+  usz n = bad ? wte_bad_close(d, sizeof d) : src_close_capsule(d, sizeof d);
+  src_connect_send(c, hlen, d, n, 0);
+}
+
+static void wte_end_by_server(srvrun_conn* c, int way) {
+  if (way == WTE_APP) {
+    c->wt_close_pending[0] = 1;
+  } else {
+    srvrun_wt_close_all_live(&g_sl_cfg, &g_sl_st);
+  }
+  wte_step_ping(c);
+}
+
+static void wte_end(srvrun_conn* c, usz hlen, int way) {
+  switch (way) {
+    case WTE_FIN:
+      src_connect_send(c, hlen, 0, 0, 1);
+      break;
+    case WTE_RESET:
+      wte_reset(c, hlen, 0);
+      break;
+    case WTE_CAPSULE:
+    case WTE_BAD_CAPSULE:
+      wte_send_capsule(c, hlen, way == WTE_BAD_CAPSULE);
+      break;
+    case WTE_STOP:
+      sr_sl_stop(c, 0, 0x100);
+      CHECK(wts_reset_code(c, 0) == 0x100); /* RFC 9000 3.5 */
+      break;
+    default:
+      wte_end_by_server(c, way);
+  }
+}
+
+/* RFC 9000 4.6: a session holds its CONNECT stream's credit while it lives and
+ * returns it once, whichever way it ends and whether its 200 was acknowledged
+ * by then (early) or not. */
+static void wte_credit(int way, int early) {
+  srvrun_conn* c    = wte_watch(sr_sl_fixture());
+  u64          lo   = c->l.path[0].tx_pn;
+  u64          lim  = sr_sl_limit(c);
+  usz          hlen = wts_connect(c, 0, "https", "webtransport", 0, 0);
+  if (early) {
+    sr_sl_ack_from(c, lo);
+    CHECK(!srvrun_resp_find(c, 0));
+  }
+  CHECK(sr_sl_limit(c) == lim && c->wt_active == 1);
+  wte_end(c, hlen, way);
+  CHECK(c->wt_active == 0 && g_sl_closes == 1);
+  for (int i = 0; i < 3; i++) {
+    sr_sl_ack_from(c, lo);
+    CHECK(sr_sl_limit(c) == lim + 1);
+  }
+  CHECK(c->closing == 0);
+}
+
+static void test_srvrun_wt_end_returns_credit_once(void) {
+  for (int way = 0; way < WTE_WAYS; way++) {
+    wte_credit(way, 0);
+    wte_credit(way, 1);
+  }
+}
+
+/* A 200 that could not be sent is reset; its session still holds the credit. */
+static void test_srvrun_wt_end_credit_of_failed_answer(void) {
+  srvrun_conn* c        = wte_watch(sr_sl_fixture());
+  u64          lim      = sr_sl_limit(c);
+  usz          hlen     = wts_connect(c, 0, "https", "webtransport", 0, 0);
+  c->resp[0].arm_failed = 1;
+  wte_step_ping(c);
+  CHECK(!srvrun_resp_find(c, 0) && c->wt_active == 1);
+  CHECK(sr_sl_limit(c) == lim);
+  wte_reset(c, hlen, 0);
+  wte_step_ping(c);
+  CHECK(c->wt_active == 0 && sr_sl_limit(c) == lim + 1);
+}
+
+/* With n sessions open and their 200s acknowledged, every request stream the
+ * client may still open has room; the ended sessions give theirs back. */
+static void wte_limit_has_room(u64 n) {
+  srvrun_conn* c  = wte_sessions_fixture();
+  u64          lo = c->l.path[0].tx_pn, base = sr_sl_limit(c), lim;
+  usz          hlen[SRVRUN_MAX_WT_SESSIONS];
+  for (u64 i = 0; i < n; i++) {
+    hlen[i] = wts_connect(c, 4 * i, "https", "webtransport", 0, 0);
+  }
+  sr_sl_ack_from(c, lo);
+  lim = sr_sl_limit(c);
+  for (u64 i = n; i < lim; i++) {
+    static const u8 part[] = {0x01, 0x10, 0x00}; /* HEADERS, cut short */
+    wts_stream(c, 4 * i, part, sizeof part);
+    CHECK(sr_sl_has_slot(c, 4 * i));
+  }
+  CHECK(c->closing == 0);
+  for (u64 i = 0; i < n; i++) {
+    u8         pl[64];
+    wired_obuf b = obuf_of(pl, sizeof pl);
+    wte_put_reset(&b, 4 * i, hlen[i]);
+    sr_sl_step(c, pl, b.len);
+  }
+  CHECK((u64)g_sl_closes == n && sr_sl_limit(c) == base + n);
+}
+
+static void test_srvrun_wt_end_limit_has_room(void) {
+  for (u64 n = 1; n <= SRVRUN_MAX_WT_SESSIONS; n++) {
+    wte_limit_has_room(n);
+  }
+}
+
 void test_srvrun_wtend(void) {
+  test_srvrun_wt_end_reset_beside_another();
+  test_srvrun_wt_end_reset_of_two_sessions();
+  test_srvrun_wt_end_headers_and_reset();
+  test_srvrun_wt_end_wait_sees_end_beside_reset();
+  test_srvrun_wt_end_returns_credit_once();
+  test_srvrun_wt_end_credit_of_failed_answer();
+  test_srvrun_wt_end_limit_has_room();
   test_srvrun_wt_end_close_capsule_every_order();
   test_srvrun_wt_end_fin_alone_every_order();
   test_srvrun_wt_end_held_connect();
