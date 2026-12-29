@@ -63,7 +63,7 @@ static void sxt_init(sxt_world* w, wired_srvxdp* x) {
   /* our port, as wired_srvxdp_open sets it; our address is learned per
    * peer from each received frame's destination */
   x->port = 4433;
-  xdpmac_init(&x->macs);
+  xdpmac_init(&x->macs, srvkeys_peermac());
   xskumem_alloc_init(&x->txpool, SRVXDP_TXPOOL_BASE, SRVXDP_TXPOOL_FRAMES);
 }
 
@@ -567,6 +567,15 @@ static void test_srvxdp_mp_two_addrs(void) {
   }
 }
 
+/* Opening a driver hands its address cache the process's random hash key. */
+static void test_srvxdp_init_keys_macs(void) {
+  static wired_srvxdp x;
+  wired_srvxdp_cfg    cfg = {0};
+  srvxdp_init_state(&x, &cfg);
+  CHECK(x.macs.key[0] == be_get_be64(srvkeys_peermac()));
+  CHECK(x.macs.key[1] == be_get_be64(srvkeys_peermac() + 8));
+}
+
 /* RFC 10069 3.1: the ID a run issues for a second path names its worker, so the
  * path's first packet, on another queue and from an address not seen before,
  * reaches the connection's worker, which can answer there. */
@@ -685,6 +694,7 @@ static void test_srvxdp_fwd_min_len_boundary(void) {
 }
 
 void test_srvxdp(void) {
+  test_srvxdp_init_keys_macs();
   test_srvxdp_ipv6_rx_then_send();
   test_srvxdp_rx_basic();
   test_srvxdp_rx_conservation();

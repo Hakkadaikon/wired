@@ -760,28 +760,41 @@ static void test_srvrun_mp_gate(void) {
       {WIRED_PATH_SLOTS + 1, 8, 0, 0},
       {WIRED_PATH_SLOTS + 1, 8, 1, 0},
       {~0u, 8, 0, 0}};
-  static wired_srvxdp xdp;
-  wired_srvboot_id    id  = {0};
-  wired_srvrun_opt    opt = {0};
+  wired_srvboot_id id  = {0};
+  wired_srvrun_opt opt = {0};
   for (usz i = 0; i < sizeof t / sizeof *t; i++) {
     id.max_paths = t[i].n;
     id.scid_len  = t[i].cid;
-    opt.xdp      = t[i].xdp ? &xdp : 0;
-    CHECK(srvrun_start_ok(&id, &opt) == (t[i].ok && srvkeys_ready()));
+    CHECK(
+        wired_srvrun_config_ok(&id, &opt, t[i].xdp) ==
+        (t[i].ok && srvkeys_ready()));
   }
-  opt.xdp     = 0;
   id.scid_len = 8;
   for (u32 n = 0; n < 4; n++) {
     id.max_paths = n;
     CHECK(srvrun_max_paths(&id) == (n > 1 ? n : 0));
   }
   id.max_paths = WIRED_PATH_SLOTS;
-  CHECK(srvrun_start_ok(&id, &opt) == srvkeys_ready());
+  CHECK(wired_srvrun_config_ok(&id, &opt, 0) == srvkeys_ready());
   id.max_paths = WIRED_PATH_SLOTS + 1;
-  CHECK(srvrun_start_ok(&id, &opt) == 0);
+  CHECK(wired_srvrun_config_ok(&id, &opt, 0) == 0);
   id.max_paths = 1; /* RFC 10069 2.1: no zero-length connection ID */
   id.scid_len  = 0;
-  CHECK(srvrun_start_ok(&id, &opt) == 0);
+  CHECK(wired_srvrun_config_ok(&id, &opt, 0) == 0);
+}
+
+/* A run given an AF_XDP driver checks its configuration as one over AF_XDP. */
+static void test_srvrun_mp_gate_reads_driver(void) {
+  static wired_srvxdp xdp;
+  wired_srvboot_id    id  = {0};
+  wired_srvrun_opt    opt = {.xdp = &xdp};
+  wired_srvrun_obs    obs = {0};
+  wired_srvboot_id*   pid = &id;
+  const char*         wt  = 0;
+  id.max_paths            = 1;
+  id.scid_len             = 8;
+  opt.qmux_port           = 1; /* needs the poll(2) driver */
+  CHECK(srvrun_start_config(&g_srvrun_env, &pid, &obs, &wt, &opt) == 0);
 }
 
 #if WIRED_PATH_SLOTS > 1
@@ -2457,6 +2470,7 @@ void test_srvrun_mp(void) {
   test_sdrv_mp_off_ignored();
   test_sdrv_mp_not_offered();
   test_srvrun_mp_gate();
+  test_srvrun_mp_gate_reads_driver();
   test_srvrun_mp_boot_same_initial();
   test_srvrun_mp_boot_fresh();
   test_srvrun_mp_boot_later_closes();

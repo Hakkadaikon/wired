@@ -38,6 +38,11 @@ const u8* srvkeys_retry(void);
  * @return SRVKEYS_LEN bytes, all zero only if srvkeys_ready failed */
 const u8* srvkeys_newtoken(void);
 
+/** The hash key of the AF_XDP address cache (xdpmac_init), drawn with the
+ * other seeds.
+ * @return SRVKEYS_LEN bytes, all zero only if srvkeys_ready failed */
+const u8* srvkeys_peermac(void);
+
 /** RFC 9000 8.1.4: the record of NEW_TOKEN tokens already used, so each
  * opens one connection only. Process-local until srvkeys_newtoken_share.
  * @return the tracker every server thread checks tokens against */

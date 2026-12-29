@@ -3,6 +3,7 @@
 
 #include "common/bytes/span/span.h"
 #include "common/platform/sys/syscall.h"
+#include "common/profile/conntable_cap.h"
 #include "common/profile/path_slots.h"
 #include "transport/packet/header/packet/header.h"
 
@@ -21,10 +22,6 @@
  * connection event, not per packet), so there are no tombstones; switch to
  * in-place delete if connection churn shows up in a profile. */
 
-#ifndef WIRED_CONNTABLE_CAP
-/** Connections a server holds at a time. */
-#define WIRED_CONNTABLE_CAP 64
-#endif
 /* hix stores a slot index + 1 in a u16. */
 _Static_assert(WIRED_CONNTABLE_CAP < 65535, "conntable hix is u16");
 

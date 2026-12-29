@@ -10,6 +10,7 @@
  * product must be computed at that width, not implicitly widened from a
  * u32*u32 result after the fact. */
 
+#include "app/http3/server/srvkeys/srvkeys.h"
 #include "app/http3/server/srvxdp/srvxdp_impl.h"
 
 static void srvxdp_init_state(wired_srvxdp* x, const wired_srvxdp_cfg* cfg);
@@ -23,7 +24,7 @@ static void srvxdp_init_state(wired_srvxdp* x, const wired_srvxdp_cfg* cfg) {
   x->port                                         = cfg->port;
   x->queue_id                                     = cfg->queue_id;
   x->skip_udp_csum                                = cfg->skip_udp_csum;
-  xdpmac_init(&x->macs);
+  xdpmac_init(&x->macs, srvkeys_peermac());
   xskumem_alloc_init(&x->txpool, SRVXDP_TXPOOL_BASE, SRVXDP_TXPOOL_FRAMES);
 }
 

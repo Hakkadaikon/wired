@@ -94,9 +94,10 @@ static int srvdriver_run_xdp(
     wired_srvrun_handler       h,
     wired_srvrun_obs           obs,
     const wired_srvdriver_opt* opt) {
-  wired_srvxdp     xdp = {0};
-  wired_srvrun_opt run;
-  int              ok;
+  /* static: its size grows with WIRED_CONNTABLE_CAP, past any stack */
+  static wired_srvxdp xdp;
+  wired_srvrun_opt    run;
+  int                 ok;
   if (wired_srvxdp_open(&xdp, &opt->xdp) < 0) {
     wired_die("AF_XDP open failed\n");
   }

@@ -1,29 +1,6 @@
 #include "app/http3/server/srvrun/srvrun_impl.h"
 #include "app/http3/server/srvsteer/srvsteer.h"
 
-/* Pin id's stateless-reset secret to a per-worker copy, held in env, of the
- * start-time seed (the caller's reset_seed when set, else cert_seed): tokens
- * advertised before a certificate reload stay valid after it (RFC 9000
- * 10.3), and salting with the worker index keeps the key per worker, so
- * only the worker that issued a CID can build its reset (RFC 9000 10.3.2);
- * the salt is deterministic, so a restarted worker keeps its tokens. In
- * the fork/threads UDP modes the reuseport steering (srvsteer) routes a
- * server-issued CID to the worker with the issuing index, which is the
- * worker whose salted key can reproduce the token; without steering
- * (single worker, or srvsteer_open failed) a reset is only valid when the
- * datagram happens to reach the same-index worker -- defense in depth. */
-void srvrun_pin_reset_seed(
-    wired_srvrun_env* env, wired_srvboot_id* id, int worker) {
-  bytes_memcpy(env->reset_seed, srvboot_reset_seed(id), sizeof env->reset_seed);
-  /* mix the whole value: fork/threads indexes stay below 64, but with
-   * core_id -1 a lone AF_XDP socket's identity is its full u32 queue_id */
-  env->reset_seed[0] ^= (u8)worker;
-  env->reset_seed[1] ^= (u8)((u32)worker >> 8);
-  env->reset_seed[2] ^= (u8)((u32)worker >> 16);
-  env->reset_seed[3] ^= (u8)((u32)worker >> 24);
-  id->reset_seed = env->reset_seed;
-}
-
 /* The worker identity salted into the reset key: the fork/threads worker
  * index (cfg->core_id), the AF_XDP socket's own queue when no index was
  * set, or 0 for a single-process run. */
@@ -72,12 +49,12 @@ static int srvrun_datagram_ok(
 
 /* qmux_port with a TCP side already running in this process (one per
  * process: a concurrent run), or with a driver that never calls poll(2). */
-static int srvrun_qx_conflict(const wired_srvrun_opt* opt) {
-  return qxsrv_active() != 0 || opt->busy_poll || opt->xdp != 0;
+static int srvrun_qx_conflict(const wired_srvrun_opt* opt, int xdp) {
+  return qxsrv_active() != 0 || opt->busy_poll || xdp;
 }
 
-static int srvrun_qx_ok(const wired_srvrun_opt* opt) {
-  if (!opt->qmux_port || !srvrun_qx_conflict(opt)) {
+static int srvrun_qx_ok(const wired_srvrun_opt* opt, int xdp) {
+  if (!opt->qmux_port || !srvrun_qx_conflict(opt, xdp)) {
     return 1;
   }
   WIRED_LOG(
@@ -96,32 +73,59 @@ u32 srvrun_max_paths(const wired_srvboot_id* id) {
 /* Over AF_XDP the packets of a second path may arrive on another queue than
  * the connection's, and only a connection ID with the routing byte names its
  * worker (srvxdp_fwd.c). */
-static int srvrun_paths_route(
-    const wired_srvboot_id* id, const wired_srvrun_opt* opt) {
-  return id->max_paths < 2 || !opt->xdp || id->scid_len >= NCID_ROUTE_MIN_LEN;
+static int srvrun_paths_route(const wired_srvboot_id* id, int xdp) {
+  return id->max_paths < 2 || !xdp || id->scid_len >= NCID_ROUTE_MIN_LEN;
 }
 
 /* max_paths fits a connection's path table, and the paths' packets reach the
  * connection. */
-static int srvrun_paths_ok(
-    const wired_srvboot_id* id, const wired_srvrun_opt* opt) {
-  return id->max_paths <= WIRED_PATH_SLOTS && srvrun_paths_route(id, opt);
+static int srvrun_paths_ok(const wired_srvboot_id* id, int xdp) {
+  if (id->max_paths > WIRED_PATH_SLOTS) {
+    WIRED_LOG("refusing to run: max_paths is above WIRED_PATH_SLOTS\n");
+    return 0;
+  }
+  if (!srvrun_paths_route(id, xdp)) {
+    WIRED_LOG(
+        "refusing to run: max_paths above 1 over AF_XDP needs scid_len 5 or "
+        "more\n");
+    return 0;
+  }
+  return 1;
 }
+_Static_assert(NCID_ROUTE_MIN_LEN == 5, "srvrun_paths_ok's log names it");
 
 /* The id is servable (srvrun_can_serve, which also refuses the zero-length
- * connection ID multipath forbids, RFC 10069 2.1) with its max_paths. */
-static int srvrun_id_ok(
-    const wired_srvboot_id* id, const wired_srvrun_opt* opt) {
-  return srvrun_can_serve(id) && srvrun_paths_ok(id, opt);
+ * connection ID multipath forbids, RFC 10069 2.1). */
+static int srvrun_id_ok(const wired_srvboot_id* id) {
+  if (!srvrun_can_serve(id)) {
+    WIRED_LOG("refusing to run: scid_len is not 1 to 20, or no random bytes\n");
+    return 0;
+  }
+  return 1;
 }
 
-/* The id is servable (srvrun_id_ok), the qmux_port settings are usable
- * (srvrun_qx_ok) and the id is datagram-capable for opt's session
- * callbacks (srvrun_datagram_ok); opt is read only past the first check. */
+/* The qmux_port settings are usable, and the id is datagram-capable for opt's
+ * session callbacks. */
+static int srvrun_opt_ok(
+    const wired_srvboot_id* id, const wired_srvrun_opt* opt, int xdp) {
+  return srvrun_qx_ok(opt, xdp) && srvrun_datagram_ok(id, opt);
+}
+
+/* The id is servable (srvrun_id_ok) with its max_paths (srvrun_paths_ok), and
+ * the options fit (srvrun_opt_ok). */
+int wired_srvrun_config_ok(
+    const wired_srvboot_id* id, const wired_srvrun_opt* opt, int xdp) {
+  if (!srvrun_id_ok(id) || !srvrun_paths_ok(id, xdp)) {
+    return 0;
+  }
+  return srvrun_opt_ok(id, opt, xdp);
+}
+
+/* wired_srvrun_config_ok for a run about to start; opt is read only when the id
+ * is servable. */
 static int srvrun_start_ok(
     const wired_srvboot_id* id, const wired_srvrun_opt* opt) {
-  return srvrun_id_ok(id, opt) && srvrun_qx_ok(opt) &&
-         srvrun_datagram_ok(id, opt);
+  return srvrun_id_ok(id) && wired_srvrun_config_ok(id, opt, opt->xdp != 0);
 }
 
 /* srvrun_start_ok, and the run's own copy of the id, of obs's paths and of

@@ -1,58 +1,20 @@
 #include "app/http3/server/srvsteer/srvsteer.h"
 #include "app/http3/server/srvthreads/srvthreads_impl.h"
 
-static i64 srvthreads_spawn_all(
-    wired_thread* threads, srvthreads_worker_arg* args, int n);
-static void srvthreads_join_all(wired_thread* threads, int n);
-static void srvthreads_wait_shutdown(int* word);
-static i64  srvthreads_open_bpf(
-    wired_srvxdpbpf* bpf, const wired_srvxdp_cfg* xdp);
-static void srvthreads_close_bpf(
-    wired_srvxdpbpf* bpf, const wired_srvxdp_cfg* xdp);
-static void srvthreads_sigterm_handler(int sig);
-static void srvthreads_start_workers(
-    wired_thread* threads, srvthreads_worker_arg* args, int n);
-static int srvthreads_alloc_state(u8** envs, wired_srvinbox_ring** mesh, int n);
-static int srvthreads_setup_io(
-    wired_srvxdpbpf*        bpf,
-    u8**                    envs,
-    wired_srvinbox_ring**   mesh,
-    int                     n,
-    const wired_srvxdp_cfg* xdp);
-static int srvthreads_setup(
-    wired_srvxdpbpf*            bpf,
-    u8**                        envs,
-    wired_srvinbox_ring**       mesh,
-    srvfwd_ring**               fwd,
-    const wired_srvthreads_opt* opt,
-    const wired_srvboot_id*     id);
-static void srvthreads_fill_args(
-    srvthreads_worker_arg*       args,
-    const srvthreads_worker_arg* common,
-    u8*                          envs,
-    wired_srvinbox_ring*         mesh,
-    int                          n,
-    const int*                   cores);
-static void srvthreads_pin_control(int control_core);
-static void srvthreads_serve(srvthreads_worker_arg* args, int n);
-static void srvthreads_steer(
-    u16 port, const wired_srvboot_id* id, const wired_srvthreads_opt* opt);
-static void srvthreads_teardown(
-    const srvthreads_worker_arg* common,
-    u8*                          envs,
-    wired_srvinbox_ring*         mesh,
-    int                          n);
-
 /* Spawn every worker thread. On the first wired_thread_start failure, stops
  * and returns that negative error; every already-started thread is left
  * running (the caller's cleanup path still joins threads[0..i) via
- * srvthreads_join_all -- see wired_srvthreads_run). */
+ * srvthreads_join_all -- see wired_srvthreads_run). *live counts those not
+ * ended yet: a worker is in it before it starts. */
 static i64 srvthreads_spawn_all(
-    wired_thread* threads, srvthreads_worker_arg* args, int n) {
+    wired_thread* threads, srvthreads_worker_arg* args, int n, int* live) {
   for (int i = 0; i < n; i++) {
-    i64 r =
-        wired_thread_start(&threads[i], srvthreads_worker_trampoline, &args[i]);
+    i64 r;
+    args[i].live = live;
+    __atomic_add_fetch(live, 1, __ATOMIC_RELAXED);
+    r = wired_thread_start(&threads[i], srvthreads_worker_trampoline, &args[i]);
     if (r < 0) {
+      __atomic_sub_fetch(live, 1, __ATOMIC_RELAXED);
       return r;
     }
   }
@@ -65,15 +27,22 @@ static void srvthreads_join_all(wired_thread* threads, int n) {
   }
 }
 
+/* No shutdown requested, and a worker left. */
+static int srvthreads_serving(const int* word, const int* live) {
+  return __atomic_load_n(word, __ATOMIC_ACQUIRE) == 0 &&
+         __atomic_load_n(live, __ATOMIC_ACQUIRE) > 0;
+}
+
 /* Control's timed wait for the shared shutdown word: loop a FUTEX_WAIT with
  * a fixed relative timeout until the word reads non-zero. A spurious wake
  * (EAGAIN because the word changed between the load and the syscall, EINTR,
  * or the timeout itself) all fall through to re-check the word -- the
- * timeout is the liveness floor, not the trigger. */
-static void srvthreads_wait_shutdown(int* word) {
+ * timeout is the liveness floor, not the trigger. It also ends the wait, within
+ * that timeout, when no worker is left. */
+static void srvthreads_wait_shutdown(int* word, const int* live) {
   timespec ts = {
       SRVTHREADS_WAIT_MS / 1000, (i64)(SRVTHREADS_WAIT_MS % 1000) * 1000000};
-  while (__atomic_load_n(word, __ATOMIC_ACQUIRE) == 0) {
+  while (srvthreads_serving(word, live)) {
     wired_arch_futex(word, WIRED_ARCH_FUTEX_WAIT, 0, &ts, 0, 0);
   }
 }
@@ -111,9 +80,9 @@ static void srvthreads_sigterm_handler(int sig) {
  * failure are the caller's problem to join/cleanup (n stays the loop bound
  * either way, since a fixed-size table was pre-zeroed). */
 static void srvthreads_start_workers(
-    wired_thread* threads, srvthreads_worker_arg* args, int n) {
+    wired_thread* threads, srvthreads_worker_arg* args, int n, int* live) {
   wired_sigmask_block_shutdown();
-  srvthreads_spawn_all(threads, args, n);
+  srvthreads_spawn_all(threads, args, n, live);
   wired_sigmask_unblock_shutdown();
   wired_sigterm_install(srvthreads_sigterm_handler);
   wired_sighup_install(srvthreads_sigterm_handler);
@@ -189,8 +158,20 @@ static void srvthreads_steer(
   }
 }
 
-/* The forwarding mesh first (XDP mode), then the BPF filter and the
- * per-worker state; any failure releases what already succeeded. */
+/* The configuration is one a worker accepts, and the forwarding mesh (XDP mode)
+ * is there. The check also draws the srvkeys seeds before any worker thread can
+ * race the draw. */
+static int srvthreads_ready(
+    srvfwd_ring**               fwd,
+    const wired_srvthreads_opt* opt,
+    const wired_srvboot_id*     id) {
+  return wired_srvrun_config_ok(id, &opt->run, opt->xdp != 0) &&
+         srvthreads_fwd_ready(fwd, opt, id->scid_len);
+}
+
+/* The configuration and the forwarding mesh first (srvthreads_ready), then the
+ * BPF filter and the per-worker state; any failure releases what already
+ * succeeded. */
 static int srvthreads_setup(
     wired_srvxdpbpf*            bpf,
     u8**                        envs,
@@ -198,7 +179,7 @@ static int srvthreads_setup(
     srvfwd_ring**               fwd,
     const wired_srvthreads_opt* opt,
     const wired_srvboot_id*     id) {
-  if (!srvthreads_fwd_ready(fwd, opt, id->scid_len)) {
+  if (!srvthreads_ready(fwd, opt, id)) {
     return 0;
   }
   if (srvthreads_setup_io(bpf, envs, mesh, opt->n_cores, opt->xdp)) {
@@ -223,12 +204,20 @@ static void srvthreads_teardown(
   srvthreads_free_envs(envs, n);
 }
 
-/* Spawn every worker, wait for the shutdown word, then join them all. */
-static void srvthreads_serve(srvthreads_worker_arg* args, int n) {
+/* Spawn every worker, wait for the shutdown word, then join them all. 0 when
+ * they all ended without it. */
+static int srvthreads_serve(srvthreads_worker_arg* args, int n) {
   wired_thread threads[WIRED_SRVTHREADS_MAX] = {0};
-  srvthreads_start_workers(threads, args, n);
-  srvthreads_wait_shutdown(wired_srvrun_shutdown_word());
+  int*         word                          = wired_srvrun_shutdown_word();
+  int          live                          = 0;
+  srvthreads_start_workers(threads, args, n, &live);
+  srvthreads_wait_shutdown(word, &live);
   srvthreads_join_all(threads, n);
+  if (__atomic_load_n(word, __ATOMIC_ACQUIRE) == 0) {
+    WIRED_LOG("stopping: every worker ended\n");
+    return 0;
+  }
+  return 1;
 }
 
 int wired_srvthreads_run(
@@ -244,12 +233,9 @@ int wired_srvthreads_run(
   wired_srvinbox_ring*  mesh;
   srvfwd_ring*          fwd;
   int                   n = opt->n_cores;
+  int                   ok;
 
   srvthreads_pin_control(opt->control_core);
-  /* draw the ticket/Retry seeds before any worker thread can race the draw */
-  if (!srvkeys_ready()) {
-    return 0;
-  }
   if (!srvthreads_setup(&bpf, &envs, &mesh, &fwd, opt, id)) {
     return 0;
   }
@@ -257,8 +243,8 @@ int wired_srvthreads_run(
   srvthreads_fill_common(&common, port, id, h, obs, opt, &bpf);
   common.fwd = fwd;
   srvthreads_fill_args(args, &common, envs, mesh, n, opt->cores);
-  srvthreads_serve(args, n);
+  ok = srvthreads_serve(args, n);
 
   srvthreads_teardown(&common, envs, mesh, n);
-  return 1;
+  return ok;
 }

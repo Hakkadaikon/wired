@@ -11,9 +11,10 @@
 
 #include "app/http3/server/srvthreads/srvthreads_impl.h"
 
-static void srvthreads_worker_serve_udp(srvthreads_worker_arg* a);
+static int  srvthreads_worker_serve(srvthreads_worker_arg* a);
 static void srvthreads_arm_xdp_run(srvthreads_worker_arg* a, wired_srvxdp* x);
-static void srvthreads_worker_serve_xdp(srvthreads_worker_arg* a);
+static int  srvthreads_serve_queue(srvthreads_worker_arg* a, wired_srvxdp* x);
+static int  srvthreads_worker_serve_xdp(srvthreads_worker_arg* a);
 static void srvthreads_worker_main(void* argp);
 __attribute__((unused)) static void srvthreads_test_set_worker_fn(
     srvthreads_worker_fn fn);
@@ -27,11 +28,13 @@ static wired_srvinbox_ring* srvthreads_row_at(
  * worker (n_total == 1) must register, since it is this registration that
  * lets wired_server_broadcast_datagram find THIS worker's own env instead of
  * silently fanning out into the unused single-process g_srvrun_env. */
-static void srvthreads_worker_serve_udp(srvthreads_worker_arg* a) {
+static int srvthreads_worker_serve(srvthreads_worker_arg* a) {
+  int ok;
   wired_srvrun_env_init(a->env);
   wired_srvrun_broadcast_register(a->index, a->n_total, a->inbox_row, a->env);
-  wired_srvrun_serve_env(a->env, a->port, &a->id, a->h, a->obs, &a->run);
+  ok = wired_srvrun_serve_env(a->env, a->port, &a->id, a->h, a->obs, &a->run);
   wired_srvrun_broadcast_unregister();
+  return ok;
 }
 
 /* Point a->run at the just-opened queue and this worker's own core/queue
@@ -39,7 +42,7 @@ static void srvthreads_worker_serve_udp(srvthreads_worker_arg* a) {
  * wired_srvxdpbpf_register relies on), and join x to the forwarding mesh
  * that carries a migrated connection's datagrams from whichever queue they
  * land on to this worker (RFC 9000 9, srvxdp_fwd.c) -- split out from
- * srvthreads_worker_serve_xdp so the index-passing itself is directly
+ * srvthreads_serve_queue so the index-passing itself is directly
  * testable without a real AF_XDP queue open succeeding. */
 static void srvthreads_arm_xdp_run(srvthreads_worker_arg* a, wired_srvxdp* x) {
   a->run.xdp     = x;
@@ -49,23 +52,34 @@ static void srvthreads_arm_xdp_run(srvthreads_worker_arg* a, wired_srvxdp* x) {
 }
 
 /* XDP mode: open this worker's queue (queue_id == worker index) against the
- * shared per-interface BPF object, serve through it, then close it -- x is
- * a stack local (not heap, not the caller's frame) because it must not
- * outlive this one worker thread. A failed open leaves the worker idle --
- * nothing this thread can retry once setup fails. */
-static void srvthreads_worker_serve_xdp(srvthreads_worker_arg* a) {
-  wired_srvxdp     x;
+ * shared per-interface BPF object, serve through it, then close it. A failed
+ * open ends the worker (0) -- nothing this thread can retry. */
+static int srvthreads_serve_queue(srvthreads_worker_arg* a, wired_srvxdp* x) {
   wired_srvxdp_cfg cfg = *a->xdp_cfg;
-  cfg.queue_id         = (u32)a->index;
-  if (wired_srvxdp_open_shared(&x, &cfg, a->bpf) < 0) {
-    return;
+  int              ok;
+  cfg.queue_id = (u32)a->index;
+  if (wired_srvxdp_open_shared(x, &cfg, a->bpf) < 0) {
+    return 0;
   }
-  srvthreads_arm_xdp_run(a, &x);
-  wired_srvrun_env_init(a->env);
-  wired_srvrun_broadcast_register(a->index, a->n_total, a->inbox_row, a->env);
-  wired_srvrun_serve_env(a->env, a->port, &a->id, a->h, a->obs, &a->run);
-  wired_srvrun_broadcast_unregister();
-  wired_srvxdp_close(&x);
+  srvthreads_arm_xdp_run(a, x);
+  ok = srvthreads_worker_serve(a);
+  wired_srvxdp_close(x);
+  return ok;
+}
+
+/* srvthreads_serve_queue on a driver state of its own mapping: its size grows
+ * with WIRED_CONNTABLE_CAP, past a thread's stack. */
+static int srvthreads_worker_serve_xdp(srvthreads_worker_arg* a) {
+  i64 x = wired_arch_mmap(
+      0, sizeof(wired_srvxdp), SRVTHREADS_PROT_RW, SRVTHREADS_MAP_PRIVATE_ANON,
+      -1, 0);
+  int ok;
+  if (x < 0) {
+    return 0;
+  }
+  ok = srvthreads_serve_queue(a, (wired_srvxdp*)x);
+  wired_arch_munmap(x, sizeof(wired_srvxdp));
+  return ok;
 }
 
 /* Real worker body: pin to this worker's --cores entry (a->core, NOT the
@@ -77,10 +91,9 @@ static void srvthreads_worker_serve_xdp(srvthreads_worker_arg* a) {
 static void srvthreads_worker_main(void* argp) {
   srvthreads_worker_arg* a = (srvthreads_worker_arg*)argp;
   wired_srvpin_bind_self(a->core);
-  if (a->xdp_cfg) {
-    srvthreads_worker_serve_xdp(a);
-  } else {
-    srvthreads_worker_serve_udp(a);
+  if (!(a->xdp_cfg ? srvthreads_worker_serve_xdp(a)
+                   : srvthreads_worker_serve(a))) {
+    WIRED_LOG("a worker could not serve: its socket or queue did not open\n");
   }
 }
 
@@ -96,7 +109,10 @@ __attribute__((unused)) static void srvthreads_test_set_worker_fn(
 
 /* Trampoline so wired_thread_start's fn(void*) always dispatches through the
  * (possibly test-substituted) hook. */
-void srvthreads_worker_trampoline(void* argp) { g_srvthreads_worker_fn(argp); }
+void srvthreads_worker_trampoline(void* argp) {
+  g_srvthreads_worker_fn(argp);
+  __atomic_sub_fetch(((srvthreads_worker_arg*)argp)->live, 1, __ATOMIC_RELEASE);
+}
 
 /* mmap n_cores * wired_srvrun_env_size() bytes for the per-worker env table
  * in one shot. Returns 0 on failure (mmap's -errno return in -4095..-1,

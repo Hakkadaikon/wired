@@ -45,7 +45,7 @@ static void srvthreads_test_request_shutdown(void* argp) {
 static void test_srvthreads_run_joins_all_workers_on_shutdown(void) {
   wired_thread         requester;
   wired_srvthreads_opt opt = {0};
-  wired_srvboot_id     id  = {0};
+  wired_srvboot_id     id  = {.scid_len = 8};
   wired_srvrun_handler h   = {0};
   wired_srvrun_obs     obs = {0};
 
@@ -252,8 +252,91 @@ static void test_srvthreads_fwd_ready(void) {
       1);
 }
 
+/* A configuration every worker would refuse starts none: the run returns 0
+ * before it allocates anything. The last one is refused for AF_XDP alone
+ * (qmux_port needs the poll(2) driver). */
+static void test_srvthreads_refuses_before_setup(void) {
+  static const struct {
+    u32 paths;
+    u8  cid;
+    int xdp;
+    u16 qmux;
+  } t[] = {
+      {WIRED_PATH_SLOTS + 1, 8, 0, 0},
+      {WIRED_PATH_SLOTS + 1, 8, 1, 0},
+      {2, NCID_ROUTE_MIN_LEN - 1, 1, 0},
+      {0, 0, 0, 0},
+      {1, 8, 1, 4434}};
+  wired_srvxdp_cfg xdp = {0};
+  g_seen_count = g_sth_fwd_allocs = 0;
+  srvthreads_test_set_worker_fn(srvthreads_test_worker);
+  srvthreads_test_set_fwd_alloc(sth_fwd_alloc_fails);
+  __atomic_store_n(wired_srvrun_shutdown_word(), 1, __ATOMIC_RELEASE);
+  for (usz i = 0; i < sizeof t / sizeof *t; i++) {
+    wired_srvthreads_opt opt = {.n_cores = 2, .control_core = -1};
+    wired_srvboot_id     id  = {.max_paths = t[i].paths, .scid_len = t[i].cid};
+    opt.xdp                  = t[i].xdp ? &xdp : 0;
+    opt.run.qmux_port        = t[i].qmux;
+    CHECK(
+        wired_srvthreads_run(
+            4433, &id, (wired_srvrun_handler){0}, (wired_srvrun_obs){0},
+            &opt) == 0);
+  }
+  CHECK(g_seen_count == 0 && g_sth_fwd_allocs == 0);
+  srvthreads_test_set_worker_fn(0);
+  srvthreads_test_set_fwd_alloc(0);
+  __atomic_store_n(wired_srvrun_shutdown_word(), 0, __ATOMIC_RELEASE);
+}
+
+static void sth_worker_ends(void* argp) {
+  (void)argp;
+  __atomic_fetch_add(&g_seen_count, 1, __ATOMIC_RELAXED);
+}
+
+/* Worker 0 ends at once, the others serve until shutdown. */
+static void sth_worker_first_ends(void* argp) {
+  if (((srvthreads_worker_arg*)argp)->index) {
+    srvthreads_test_worker(argp);
+  }
+}
+
+/* When every worker has ended without a shutdown request, the run returns 0.
+ * While one is left, it waits for the request and returns 1. */
+static void test_srvthreads_run_ends_with_last_worker(void) {
+  wired_thread         requester;
+  wired_srvthreads_opt opt = {.n_cores = 3, .control_core = -1};
+  wired_srvboot_id     id  = {.scid_len = 8};
+  wired_srvrun_handler h   = {0};
+  wired_srvrun_obs     obs = {0};
+  __atomic_store_n(wired_srvrun_shutdown_word(), 0, __ATOMIC_RELEASE);
+  g_seen_count = 0;
+  srvthreads_test_set_worker_fn(sth_worker_ends);
+  CHECK(wired_srvthreads_run(4433, &id, h, obs, &opt) == 0);
+  CHECK(g_seen_count == 3);
+  g_seen_count = 0;
+  srvthreads_test_set_worker_fn(sth_worker_first_ends);
+  wired_thread_start(&requester, srvthreads_test_request_shutdown, 0);
+  CHECK(wired_srvthreads_run(4433, &id, h, obs, &opt) == 1);
+  wired_thread_join(&requester);
+  CHECK(g_seen_count == 2);
+  srvthreads_test_set_worker_fn(0);
+  __atomic_store_n(wired_srvrun_shutdown_word(), 0, __ATOMIC_RELEASE);
+}
+
+/* A worker whose AF_XDP queue does not open (there is no interface 0) reports
+ * it and does not touch its env. */
+static void test_srvthreads_xdp_worker_reports_failed_open(void) {
+  wired_srvxdp_cfg      xdp = {0};
+  wired_srvxdpbpf       bpf = {-1, -1, -1, {{0, 0, 0}}};
+  srvthreads_worker_arg a   = {.xdp_cfg = &xdp, .bpf = &bpf, .n_total = 1};
+  CHECK(srvthreads_worker_serve_xdp(&a) == 0);
+}
+
 void test_srvthreads(void) {
   test_srvthreads_run_joins_all_workers_on_shutdown();
+  test_srvthreads_refuses_before_setup();
+  test_srvthreads_run_ends_with_last_worker();
+  test_srvthreads_xdp_worker_reports_failed_open();
   test_srvthreads_fill_arg_maps_cores_to_pin_target();
   test_srvthreads_env_at_strides_by_env_size();
   test_srvthreads_parse_cores_single();

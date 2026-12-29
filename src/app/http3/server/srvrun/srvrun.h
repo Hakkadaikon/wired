@@ -622,6 +622,16 @@ int wired_server_run_opt(
     wired_srvrun_obs        obs,
     const wired_srvrun_opt* opt);
 
+/** Whether a run accepts this configuration; the reason is logged when it does
+ * not. Every run checks it itself. A fan-out calls it before it starts workers
+ * that would all refuse.
+ * @param id the server identity
+ * @param opt the run options (opt->xdp is not read)
+ * @param xdp non-0 when the run is to use AF_XDP
+ * @return 1 when it is accepted, 0 when not */
+int wired_srvrun_config_ok(
+    const wired_srvboot_id* id, const wired_srvrun_opt* opt, int xdp);
+
 /** Byte size of one wired_srvrun_env instance, for a caller allocating one
  * (statically, or via an SDK-external allocator) to pass to
  * wired_srvrun_env_init / wired_srvrun_serve_env. The memory must be

@@ -12,6 +12,7 @@
 #include "app/http3/server/srvthreads/srvthreads.h"
 #include "app/http3/server/srvxdpbpf/srvxdpbpf.h"
 #include "common/platform/clock/clock.h"
+#include "common/platform/debug/debug.h"
 #include "common/platform/sys/syscall.h"
 #include "common/platform/thread/thread.h"
 
@@ -30,15 +31,16 @@ typedef struct {
   const wired_srvxdp_cfg* xdp_cfg; /**< 0 in UDP mode */
   wired_srvxdpbpf*        bpf;     /**< shared BPF, XDP mode only */
   srvfwd_ring*            fwd; /**< XDP mode: n_total^2 forwarding mesh, or 0 */
-  wired_srvrun_handler    h;
-  wired_srvrun_obs        obs;
-  wired_srvboot_id        id;    /**< per-worker copy (SIGHUP reload safety) */
-  wired_srvrun_opt        run;   /**< no_signal_handlers forced to 1 */
-  int                     index; /**< worker index: mesh row/column and
-                                  * XDP queue id (0..n_total-1) */
-  int core;                      /**< CPU to pin this worker to
-                                  * (opt->cores[index]) */
-  int n_total;                   /**< worker count (broadcast registry) */
+  int* live; /**< workers still running, shared by all of them */
+  wired_srvrun_handler h;
+  wired_srvrun_obs     obs;
+  wired_srvboot_id     id;    /**< per-worker copy (SIGHUP reload safety) */
+  wired_srvrun_opt     run;   /**< no_signal_handlers forced to 1 */
+  int                  index; /**< worker index: mesh row/column and
+                               * XDP queue id (0..n_total-1) */
+  int core;                   /**< CPU to pin this worker to
+                               * (opt->cores[index]) */
+  int n_total;                /**< worker count (broadcast registry) */
   u16 port;
 } srvthreads_worker_arg;
 

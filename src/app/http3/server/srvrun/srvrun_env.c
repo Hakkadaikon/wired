@@ -128,3 +128,26 @@ void srvrun_pref_listen(
   }
   cfg->env->pref_fd = fd;
 }
+
+/* Pin id's stateless-reset secret to a per-worker copy, held in env, of the
+ * start-time seed (the caller's reset_seed when set, else cert_seed): tokens
+ * advertised before a certificate reload stay valid after it (RFC 9000
+ * 10.3), and salting with the worker index keeps the key per worker, so
+ * only the worker that issued a CID can build its reset (RFC 9000 10.3.2);
+ * the salt is deterministic, so a restarted worker keeps its tokens. In
+ * the fork/threads UDP modes the reuseport steering (srvsteer) routes a
+ * server-issued CID to the worker with the issuing index, which is the
+ * worker whose salted key can reproduce the token; without steering
+ * (single worker, or srvsteer_open failed) a reset is only valid when the
+ * datagram happens to reach the same-index worker -- defense in depth. */
+void srvrun_pin_reset_seed(
+    wired_srvrun_env* env, wired_srvboot_id* id, int worker) {
+  bytes_memcpy(env->reset_seed, srvboot_reset_seed(id), sizeof env->reset_seed);
+  /* mix the whole value: fork/threads indexes stay below 64, but with
+   * core_id -1 a lone AF_XDP socket's identity is its full u32 queue_id */
+  env->reset_seed[0] ^= (u8)worker;
+  env->reset_seed[1] ^= (u8)((u32)worker >> 8);
+  env->reset_seed[2] ^= (u8)((u32)worker >> 16);
+  env->reset_seed[3] ^= (u8)((u32)worker >> 24);
+  id->reset_seed = env->reset_seed;
+}

@@ -3,8 +3,9 @@
 #include "common/platform/rng/rng.h"
 #include "crypto/symmetric/hash/hash/hmac.h"
 
-/* [0] ticket seed, [1] Retry-token seed, [2] NEW_TOKEN key. */
-static u8  g_srvkeys[3][SRVKEYS_LEN];
+/* [0] ticket seed, [1] Retry-token seed, [2] NEW_TOKEN key, [3] address cache
+ * hash key. */
+static u8  g_srvkeys[4][SRVKEYS_LEN];
 static int g_srvkeys_drawn;
 
 /* The draw happens once, on the starting thread, before any worker exists
@@ -36,6 +37,11 @@ const u8* srvkeys_newtoken(void) {
   return g_srvkeys[2];
 }
 
+const u8* srvkeys_peermac(void) {
+  srvkeys_ready();
+  return g_srvkeys[3];
+}
+
 /* Zero static storage is an empty tracker (zerortt_seen_init's state). */
 static zerortt_seen  g_srvkeys_newtok_seen;
 static zerortt_seen* g_srvkeys_newtok_tab = &g_srvkeys_newtok_seen;
@@ -54,8 +60,8 @@ int wired_srvkeys_set_token_key(const u8 seed[SRVKEYS_LEN]) {
   static const u8 retry[]    = "wired retry key";
   static const u8 newtoken[] = "wired newtoken key";
   wired_span      key        = wired_span_of(seed, SRVKEYS_LEN);
-  /* the three keys are drawn together: draw first, or a later ready()
-   * would overwrite the keys set here */
+  /* all keys are drawn together: draw first, or a later ready() would
+   * overwrite the keys set here */
   if (!srvkeys_ready()) {
     return 0;
   }

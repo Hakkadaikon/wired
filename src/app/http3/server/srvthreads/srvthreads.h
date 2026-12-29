@@ -10,9 +10,9 @@
  * one control thread spawns N worker threads sharing the process's address
  * space (unlike srvworkers' fork fan-out), each running its own
  * wired_srvrun_env instance. The control thread blocks on a timed futex wait
- * for the shared shutdown word (wired_srvrun_shutdown_word), then joins
- * every worker before releasing shared resources (the BPF objects, the
- * mmap'd env storage).
+ * for the shared shutdown word (wired_srvrun_shutdown_word) or for the last
+ * worker to end, then joins every worker before releasing shared resources (the
+ * BPF objects, the mmap'd env storage).
  *
  * Lifecycle: the control thread blocks SIGTERM/SIGHUP, spawns all N workers
  * (which inherit the mask), unblocks and installs the handlers, waits for
@@ -54,11 +54,12 @@ typedef struct {
  * @param obs optional qlog/keylog/cert-reload settings, passed through
  * @param opt worker CPU pinning, control pinning, srvrun knobs, and
  *   optional AF_XDP config
- * @return 1 once every worker has exited and cleanup is complete; 0 if
- *   the ticket/Retry seed draw (srvkeys), opening the shared BPF filter or
- * allocating per-worker env storage fails before any worker starts. Each
- * worker's run is wired_server_run_opt's, so a configuration it refuses
- * (logged) ends every worker at start. */
+ * @return 1 once a shutdown was requested, every worker has exited and cleanup
+ *   is complete; 0 if no worker starts, because wired_server_run_opt would
+ *   refuse the configuration (logged), or because opening the shared BPF
+ *   filter or allocating per-worker env storage fails; 0 also (logged) when
+ *   every worker ended without a shutdown request, e.g. because none could
+ *   open its socket. One that ends while others serve is only logged. */
 int wired_srvthreads_run(
     u16                         port,
     wired_srvboot_id*           id,

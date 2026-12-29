@@ -274,9 +274,10 @@ static void sd_request_shutdown(void* argp) {
 }
 
 static void test_srvdriver_threads_propagates_run_opts(void) {
-  char* argv[]             = {"prog", "--cores", "0", "--port", "14461", 0, 0};
-  wired_srvdriver_opt  opt = {0};
-  wired_srvboot_id     id  = {0};
+  char* argv[]            = {"prog", "--cores", "0", "--port", "14461", 0, 0};
+  wired_srvdriver_opt opt = {0};
+  /* a run with a datagram callback needs both */
+  wired_srvboot_id     id  = {.scid_len = 8, .max_datagram_frame_size = 1200};
   wired_srvrun_handler h   = {0};
   wired_srvrun_obs     obs = {0};
   wired_thread         requester;

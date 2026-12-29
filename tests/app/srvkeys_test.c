@@ -31,6 +31,10 @@ static void test_srvkeys_random_and_distinct(void) {
   CHECK(ct_diffn(srvkeys_ticket(), srvkeys_retry(), SRVKEYS_LEN) != 0);
   CHECK(ct_diffn(srvkeys_newtoken(), srvkeys_retry(), SRVKEYS_LEN) != 0);
   CHECK(ct_diffn(srvkeys_newtoken(), srvkeys_ticket(), SRVKEYS_LEN) != 0);
+  CHECK(!srvkeys_test_all_zero(srvkeys_peermac()));
+  CHECK(ct_diffn(srvkeys_peermac(), srvkeys_ticket(), SRVKEYS_LEN) != 0);
+  CHECK(ct_diffn(srvkeys_peermac(), srvkeys_retry(), SRVKEYS_LEN) != 0);
+  CHECK(ct_diffn(srvkeys_peermac(), srvkeys_newtoken(), SRVKEYS_LEN) != 0);
 }
 
 /* Drawn once: later reads see the same bytes (a ticket sealed early opens
