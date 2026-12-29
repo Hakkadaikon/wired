@@ -1,7 +1,38 @@
 #include "app/http3/server/srvrun/srvrun_impl.h"
+#include "common/bytes/util/bits.h"
 
 /* RFC 9002 A.9 on a poll tick: the time-threshold mode of the loss-detection
  * timer (srvrun_pto_probe.c has the PTO). */
+
+static int srvrun_sess_on(int in_use, const wired_sendsess* s, int slot) {
+  return in_use && s->inflight_n && wired_sendsess_on_slot(s, slot);
+}
+
+static int srvrun_resps_on(const srvrun_conn* c, int slot) {
+  usz i = 0;
+  while (i < SRVRUN_RESP_SLOTS &&
+         !srvrun_sess_on(c->resp[i].in_use, &c->resp[i].sess, slot)) {
+    i++;
+  }
+  return i < SRVRUN_RESP_SLOTS;
+}
+
+static int srvrun_wtsends_on(const srvrun_conn* c, int slot) {
+  u64 b = srvrun_wtsend_maybe(c);
+  while (b && !srvrun_sess_on(
+                  c->wtsend[bits_ctz64(b)].in_use,
+                  &c->wtsend[bits_ctz64(b)].sess, slot)) {
+    b &= b - 1;
+  }
+  return b != 0;
+}
+
+/* 1 while stream data or a FIN sent on path slot is not acknowledged. The send
+ * logs know every slice; the sent-packet record only its first SENTMETA_CAP
+ * packets. */
+int srvrun_slices_on(const srvrun_conn* c, int slot) {
+  return srvrun_resps_on(c, slot) || srvrun_wtsends_on(c, slot);
+}
 
 /* 1 while the loss timer is armed and has come due at now_ms. */
 int srvrun_loss_timer_due(const srvrun_conn* c, int slot, u64 now_ms) {

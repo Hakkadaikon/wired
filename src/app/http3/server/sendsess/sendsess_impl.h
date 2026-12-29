@@ -41,7 +41,7 @@ static inline void sendsess_bytes_out(wired_sendsess* s, int slot, usz len) {
  * when unknown. Returns 0, doing nothing, if the requeue is full. */
 static inline int sendsess_push(
     wired_sendsess* s, const wired_sendq_slice* sl, u64 pn1) {
-  if (s->requeue_n >= SENDSESS_REQUEUE_CAP) {
+  if (s->requeue_n >= s->requeue_cap) {
     return 0;
   }
   s->requeue_pn[s->requeue_n] = pn1;

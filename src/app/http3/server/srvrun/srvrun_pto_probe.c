@@ -48,9 +48,10 @@ static int srvrun_pto_path_ok(const srvrun_conn* c, int slot) {
 }
 
 /* Something sent on slot waits for an ACK: in the record, or only in the count
- * of what left the path, which holds more packets than the record. */
+ * of what left the path or in a send log, which hold more packets. */
 static int srvrun_pto_unacked(const srvrun_conn* c, int slot) {
-  return c->pth[slot].away_n || srvrun_rec_eliciting(c, slot);
+  return c->pth[slot].away_n || srvrun_rec_eliciting(c, slot) ||
+         srvrun_slices_on(c, slot);
 }
 
 /* RFC 9002 A.8: the 1-RTT PTO is armed while an ack-eliciting packet --

@@ -31,6 +31,9 @@ static int sendsess_logged_off(
   return i < s->log_hi;
 }
 
+/* shortcut: every slice that leaves a path walks the requeue and the log, so a
+ * path given up with all of a large response on it takes WIRED_SENDSESS_WIDE^2
+ * steps; index the slices by offset if a path change ever shows as a pause. */
 static int sendsess_twin(
     const wired_sendsess* s, const wired_sendq_slice* sl, int slot) {
   return sendsess_queued(s, sl) || sendsess_logged_off(s, sl, slot);

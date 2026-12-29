@@ -854,6 +854,7 @@ static void test_srvrun_wtsend_live_matches_in_use(void) {
  * copy the range covers -- wherever it sits, and the loss walk reaches the
  * in-flight one. */
 static void test_srvrun_ack_walk_reaches_live_sessions(void) {
+  static const u8   body[10];
   srvrun_conn*      c   = sr_sl_fixture();
   wired_sendq_slice sl  = {0, 10, 0};
   srvrun_cfg        cfg = sr_wt_send_cfg();
@@ -869,8 +870,9 @@ static void test_srvrun_ack_walk_reaches_live_sessions(void) {
   rq = &c->wtsend[SRVRUN_WT_SEND_SLOTS - 1].sess;
   c->wtsend[SRVRUN_WT_SEND_SLOTS - 1].in_use = 1; /* by hand: last slot */
   c->wtx.send_free                           = 0;
+  wired_sendsess_arm(fl, body, sizeof body, 10);
+  wired_sendsess_arm(rq, body, sizeof body, 10);
   CHECK(wired_sendsess_sent(fl, &sl, 5, 100));
-  bytes_memset(rq, 0, sizeof *rq);
   rq->requeue[0]    = sl;
   rq->requeue_pn[0] = 7 + 1; /* lost on pn 7 */
   rq->requeue_n     = 1;

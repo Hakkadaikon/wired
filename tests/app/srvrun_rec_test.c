@@ -1653,6 +1653,86 @@ static void test_srvrun_cc_unrecorded_skips_recovery(void) {
   CHECK(c.pth[0].cc.in_recovery == 1);
 }
 
+/* resp[0]'s slices, sent as packets 300 up while the record is full, are the
+ * last ones; everything in the record is acknowledged since. */
+static void srvrec_unrecorded_tail(srvrun_conn* c, struct lp_fix* f, usz n) {
+  static u8  body[2 * SRVRUN_CHUNK];
+  u8         obuf[1024];
+  wired_obuf ob = {obuf, sizeof obuf, 0};
+  u64        pn = 10;
+  srvrec_conn(c, f, body, n * SRVRUN_CHUNK, &ob);
+  while (sentmeta_on_sent(
+      &c->l.path[0].sent, &(sentmeta_out){pn, 0, 1, 1, 0, 1})) {
+    pn++;
+  }
+  CHECK(pn < 300);
+  c->l.path[0].tx_pn = 300;
+  srvrec_pump(c, 0);
+  CHECK(wired_sendsess_inflight(&c->resp[0].sess) == n);
+  CHECK(srvrun_pto_armed(c, 0) == 1);
+  srvrec_ack(c, 0, pn - 1, 10);
+  CHECK(srvrun_rec_eliciting(c, 0) == 0);
+}
+
+/* RFC 9002 6.2.1: the lost tail of a response is probed although the full
+ * record knows none of its packets. Nothing else would: no ACK comes, so the
+ * response would wait for the idle timeout. */
+static void test_srvrun_pto_unrecorded_tail(void) {
+  struct lp_fix f;
+  srvrun_conn   c;
+  u64           pn;
+  srvrec_unrecorded_tail(&c, &f, 2);
+  pn = c.l.path[0].tx_pn;
+  CHECK(srvrun_pto_armed(&c, 0) == 1);
+  CHECK(srvrun_slices_on(&c, 0) == 1 && srvrun_slices_on(&c, 1) == 0);
+  srvrec_pto_tick(&c, 100000);
+  CHECK(c.l.path[0].pto_count == 1 && c.l.path[0].tx_pn == pn + 2);
+  srvrec_ack(&c, pn, pn + 1, 100010);
+  CHECK(wired_sendsess_inflight(&c.resp[0].sess) == 0);
+  CHECK(srvrun_pto_armed(&c, 0) == 0);
+}
+
+/* The packet before the last is lost: one later packet is acknowledged, below
+ * the packet threshold (6.1.1), and the loss timer reads the record only. */
+static void test_srvrun_pto_unrecorded_before_last(void) {
+  struct lp_fix f;
+  srvrun_conn   c;
+  u64           pn;
+  srvrec_unrecorded_tail(&c, &f, 2);
+  pn = c.l.path[0].tx_pn;
+  srvrec_ack(&c, pn - 1, pn - 1, 11); /* 1 ms before pn - 2 is late */
+  CHECK(wired_sendsess_inflight(&c.resp[0].sess) == 1);
+  CHECK(c.pth[0].loss_time_us == 0 && srvrun_pto_armed(&c, 0) == 1);
+  srvrec_pto_tick(&c, 100000);
+  CHECK(c.l.path[0].tx_pn == pn + 1);
+  srvrec_ack(&c, pn, pn, 100010);
+  CHECK(wired_sendsess_inflight(&c.resp[0].sess) == 0);
+}
+
+/* A bare FIN has no bytes, yet it is in flight. One of a send slot counts like
+ * one of a response, and neither does once its slot is free. */
+static void test_srvrun_pto_unrecorded_fin(void) {
+  static const wired_sendq_slice fin = {0, 0, 1};
+  struct lp_fix                  f;
+  srvrun_conn                    c;
+  u8                             obuf[1024];
+  wired_obuf                     ob = {obuf, sizeof obuf, 0};
+  srvrun_wtsend*                 w;
+  srvrec_conn(&c, &f, obuf, 0, &ob);
+  CHECK(srvrun_pto_armed(&c, 0) == 0);
+  CHECK(wired_sendsess_sent(&c.resp[0].sess, &fin, 300, 0) == 1);
+  CHECK(srvrun_pto_armed(&c, 0) == 1);
+  c.resp[0].in_use = 0;
+  CHECK(srvrun_pto_armed(&c, 0) == 0);
+  w = srvrun_wtsend_claim(&c, 0);
+  wired_sendsess_arm(&w->sess, obuf, 0, SRVRUN_CHUNK);
+  CHECK(srvrun_pto_armed(&c, 0) == 0);
+  CHECK(wired_sendsess_sent(&w->sess, &fin, 301, 0) == 1);
+  CHECK(srvrun_pto_armed(&c, 0) == 1);
+  w->in_use = 0;
+  CHECK(srvrun_pto_armed(&c, 0) == 0);
+}
+
 /* RFC 9002 A.7: OnAckReceived removes lost packets (OnPacketsLost) before
  * OnPacketsAcked, so one step that loses resp[0]'s slice and acks three
  * DATAGRAM packets ends at the reduced window: the acked packets were sent
@@ -2903,6 +2983,9 @@ void test_srvrun_rec(void) {
   test_srvrun_cc_skips_pre_recovery();
   test_srvrun_cc_grows_unrecorded_stream();
   test_srvrun_cc_unrecorded_skips_recovery();
+  test_srvrun_pto_unrecorded_tail();
+  test_srvrun_pto_unrecorded_before_last();
+  test_srvrun_pto_unrecorded_fin();
   test_srvrun_cc_loss_before_growth();
   test_srvrun_cc_loss_in_recovery_new_period();
   test_srvrun_cc_pre_recovery_after_exit();

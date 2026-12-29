@@ -479,6 +479,60 @@ static void test_sendsess_log_capacity_matches_constant(void) {
   CHECK(wired_sendsess_inflight(&s) == WIRED_SENDSESS_LOG);
 }
 
+/* Send the next n slices of s as packets from pn on. */
+static void sendsess_wide_send(wired_sendsess* s, u64 pn, usz n) {
+  wired_sendq_slice sl;
+  for (usz i = 0; i < n; i++) {
+    CHECK(wired_sendsess_take(s, &sl) == 1);
+    CHECK(wired_sendsess_sent(s, &sl, pn + i, 0) == 1);
+  }
+}
+
+/* A borrowed log holds WIRED_SENDSESS_WIDE slices, not one more. All of them
+ * can be lost at once, are reported and fit its requeue, and go out again. */
+static void test_sendsess_widen(void) {
+  static u8                        bytes[(WIRED_SENDSESS_WIDE + 1) * 10];
+  static wired_sendsess_wide       w;
+  static wired_sendsess_lost_slice lost[SENDSESS_LOG_MAX];
+  wired_sendsess                   s;
+  wired_sendq_slice                sl;
+  const u64                        n = WIRED_SENDSESS_WIDE;
+  bytes_memset(&w, 0xff, sizeof w); /* what the last borrower left */
+  wired_sendsess_arm(&s, bytes, sizeof bytes, 10);
+  wired_sendsess_widen(&s, &w);
+  sendsess_wide_send(&s, 0, n);
+  CHECK(wired_sendsess_take(&s, &sl) == 1);
+  CHECK(wired_sendsess_sent(&s, &sl, n, 0) == 0);
+  CHECK(wired_sendsess_inflight(&s) == n);
+  wired_sendsess_untake(&s, &sl);
+  CHECK(
+      wired_sendsess_detect_lost(&s, n + 9, 0, 0, lost, SENDSESS_LOG_MAX) == n);
+  CHECK(s.requeue_n == n + 1 && wired_sendsess_inflight(&s) == 0);
+  CHECK(lost[n - 1].pn == n - 1 && lost[n - 1].offset == (n - 1) * 10);
+  sendsess_wide_send(&s, n + 10, n);
+  wired_sendsess_ack(&s, 0, 3 * n);
+  sendsess_wide_send(&s, 3 * n, 1);
+  CHECK(wired_sendsess_done(&s) == 0);
+  wired_sendsess_ack(&s, 3 * n, 3 * n);
+  CHECK(wired_sendsess_done(&s) == 1);
+}
+
+/* Armed again, a session has its own log back: the borrowed one may belong to
+ * another stream by then. */
+static void test_sendsess_widen_ends_with_arm(void) {
+  static u8                  bytes[(WIRED_SENDSESS_LOG + 1) * 10];
+  static wired_sendsess_wide w;
+  wired_sendsess             s;
+  wired_sendq_slice          sl;
+  wired_sendsess_arm(&s, bytes, sizeof bytes, 10);
+  wired_sendsess_widen(&s, &w);
+  wired_sendsess_arm(&s, bytes, sizeof bytes, 10);
+  sendsess_wide_send(&s, 7, WIRED_SENDSESS_LOG);
+  CHECK(wired_sendsess_take(&s, &sl) == 1);
+  CHECK(wired_sendsess_sent(&s, &sl, 1000, 0) == 0);
+  CHECK(w.log[0].inflight == 0);
+}
+
 /* Past the log's old 32-slice cap, in-flight bytes must keep accumulating
  * instead of silently losing track of newly sent slices. 35 slices * 10
  * bytes = 350, comfortably past the old 32-entry ceiling. */
@@ -697,6 +751,8 @@ static void test_sendsess_mp_ack(void) {
   CHECK(wired_sendsess_inflight(&s) == 1);
   CHECK(s.log[0].inflight == 1 && s.log[0].pn == 5);
   CHECK(wired_sendsess_inflight_slot(&s, 1) == 0);
+  CHECK(wired_sendsess_on_slot(&s, 0) == 1);
+  CHECK(wired_sendsess_on_slot(&s, 1) == 0); /* its entry keeps the key */
 }
 
 /* An ACK on one path says nothing about packets sent on another, by the
@@ -938,6 +994,8 @@ void test_sendsess(void) {
   test_sendsess_log_full_rejects_one_more();
   test_sendsess_log_capacity_matches_constant();
   test_sendsess_inflight_bytes_survive_past_old_cap();
+  test_sendsess_widen();
+  test_sendsess_widen_ends_with_arm();
   test_sendsess_untake_reoffers_sendq_slice();
   test_sendsess_untake_reoffers_requeued_slice();
   test_sendsess_reclaim_base_and_ring_room();

@@ -936,6 +936,8 @@ struct wired_srvrun_env {
    * WIRED_SRVRUN_RESP_MAX (16KB) borrows a row here instead. */
   u8              bigbuf_rows[WIRED_SRVBIGBUF_ROWS][WIRED_SRVBIGBUF_ROW_CAP];
   wired_srvbigbuf bigbuf;
+  /* The send log of the response that holds the row (srvrun_resp_arm). */
+  wired_sendsess_wide biglog[WIRED_SRVBIGBUF_ROWS];
   /* Storage a SIGHUP reload decodes into — must outlive the identity built
    * from it. */
   wired_certreload_store certstore;
