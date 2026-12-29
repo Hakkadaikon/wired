@@ -14,10 +14,14 @@
  * is a view over them. */
 
 /** Number of rows in the pool. */
+#ifndef WIRED_SRVBIGBUF_ROWS
 #define WIRED_SRVBIGBUF_ROWS 2
+#endif
 
 /** Bytes per row. */
+#ifndef WIRED_SRVBIGBUF_ROW_CAP
 #define WIRED_SRVBIGBUF_ROW_CAP ((usz)640 * 1024)
+#endif
 
 /** Pool over caller-owned storage: rows points at
  * WIRED_SRVBIGBUF_ROWS * row_cap contiguous bytes.

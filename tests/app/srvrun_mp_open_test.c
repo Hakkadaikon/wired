@@ -560,7 +560,8 @@ static void test_srvrun_mp_open_cid_inside(void) {
   mpop_done(o);
 }
 
-/* A response of n bytes waits for its window on the connection. */
+/* A response of n bytes waits for its window on the connection, which is small
+ * enough that socket 0's buffer holds a burst. */
 static void mpop_data(mpop* o, usz n) {
   static u8    body[256 * SRVRUN_CHUNK];
   srvrun_conn* c = o->t->c;
@@ -569,7 +570,7 @@ static void mpop_data(mpop* o, usz n) {
   c->resp[0].stream_id     = 0;
   c->resp[0].stream_credit = 1u << 30;
   c->conn_credit           = 1u << 30;
-  c->pth[0].cc.cwnd        = 1u << 20;
+  c->pth[0].cc.cwnd        = 1u << 14;
 }
 
 /* RFC 10069 3.1, 3.4: no PATH_RESPONSE. No data leaves on the path before. */

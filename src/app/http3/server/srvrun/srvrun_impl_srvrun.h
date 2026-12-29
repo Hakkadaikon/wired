@@ -847,12 +847,21 @@ static inline usz srvrun_ack_cap(u64 room, u64 used) {
  * raise if profiling shows flush-bound pumps. */
 #define SRVRUN_GSO_SEGS 16
 /* RFC 9002 7.7: byte ceiling of one uninterrupted send burst (the pacer
- * token bucket's capacity) -- 10 full packets, the initial-window-sized
- * burst allowance the RFC recommends. Sized UNDER the interop goodput
- * link's 25-packet bottleneck queue: bursting a whole cwnd used to
- * overflow that queue every time cwnd approached BDP, capping cwnd at
- * ~BDP (39.6kB observed) instead of BDP+queue and costing ~18% goodput. */
+ * token bucket's capacity) up to a pacing rate of 48 Mbit/s -- 10 full packets,
+ * the initial-window-sized burst allowance the RFC recommends. Sized UNDER the
+ * interop goodput link's 25-packet bottleneck queue: bursting a whole cwnd used
+ * to overflow that queue every time cwnd approached BDP, capping cwnd at ~BDP
+ * (39.6kB observed) instead of BDP+queue and costing ~18% goodput. */
 #define SRVRUN_PACE_BURST (10 * MAX_DATAGRAM)
+/* Above that rate the ceiling is this many ms of it: now_ms steps by whole ms,
+ * so a bucket that holds less than one step caps the rate (10 packets per ms
+ * are 96 Mbit/s), and with only one, a pass that comes a ms late loses it. RFC
+ * 9002 7.7 asks for the initial window unless the path is known to take more:
+ * here it has just acknowledged a window at that rate. At 100 Mbit/s and 1.25 *
+ * cwnd / srtt it is 26 packets, or 2.5 / srtt_ms of the congestion window. */
+#ifndef SRVRUN_PACE_TICKS
+#define SRVRUN_PACE_TICKS 2
+#endif
 
 /* The most a pass may owe the pacer: one slice of every send slot, so a pass
  * over many ready streams is repaid in full. A cap at all, because

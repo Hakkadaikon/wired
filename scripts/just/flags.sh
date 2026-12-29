@@ -29,6 +29,8 @@ CONNFLAGS="-DWIRED_CONNTABLE_CAP=${CONNTABLE_CAP:-4}"
 if [ -n "${WT_SESSIONS:-}" ]; then
   CONNFLAGS="$CONNFLAGS -DWIRED_SRVRUN_MAX_WT_SESSIONS=$WT_SESSIONS"
 fi
+# Extra -D flags for bench/pace's builds.
+CONNFLAGS="$CONNFLAGS ${BENCH_FLAGS:-}"
 # freestanding: every src file must compile with no libc at all (the product
 # constraint). Also the base of the example binaries (plus -DWIRED_DEBUG).
 # One section per function and object, so the example link (--gc-sections in

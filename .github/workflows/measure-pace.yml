@@ -1,0 +1,112 @@
+name: Measure the pacer
+
+# Compares how long a burst the pacer lets out (SRVRUN_PACE_TICKS) with picoquic
+# on fast links with a shallow queue (bench/pace/run.sh). Only for branches made
+# for it, because it takes many runners for half an hour.
+on:
+  push:
+    branches: ["measure/pace-*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+
+      # now: at most ten packets at once. pace: two ms of the pacing rate.
+      # fine: ten packets, but the bucket fills by the us and the loop wakes
+      # every 100 us while the pacer holds data back.
+      # 32 large buffers instead of 2, so that each live stream has one.
+      - run: |
+          mkdir -p build/servers
+          one() {
+            name="$1"
+            shift
+            BENCH_FLAGS="-DWIRED_SRVBIGBUF_ROWS=32 $*" \
+              nix develop -c just ninja examples/word_list/wired_server
+            cp examples/word_list/wired_server "build/servers/$name"
+          }
+          one now -DSRVRUN_PACE_TICKS=0
+          one pace
+          one fine -DSRVRUN_PACE_TICKS=0 -DSRVRUN_PACE_FINE
+          sha256sum build/servers/*
+          [ "$(sha256sum build/servers/* | cut -d ' ' -f 1 | sort -u | wc -l)" = 3 ]
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: servers
+          path: build/servers
+
+  # Every variant of one network and one repetition runs on the same machine,
+  # and each repetition starts with another one, so that differences between
+  # machines and over time hit all of them alike.
+  measure:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        rep: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+        nets:
+          - 200-5-16 200-5-32 200-5-64 200-5-256
+          - 200-20-16 200-20-32 200-20-64 200-20-256
+          - 500-5-16 500-5-32 500-5-64 500-5-256
+          - 500-20-16 500-20-32 500-20-64 500-20-256
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: servers
+          path: build/servers
+
+      - name: measure
+        env:
+          NETS: ${{ matrix.nets }}
+          REP: ${{ matrix.rep }}
+        run: |
+          chmod +x build/servers/*
+          for net in $NETS; do
+            sudo sh bench/pace/run.sh "$PWD/build/servers" "$net" "$REP" \
+              "$PWD/build/pace/$net"
+          done
+
+      # Outputs and numbers; a qlog only of a run that failed. No keys.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: pace-${{ strategy.job-index }}
+          path: build/pace
+
+  table:
+    needs: measure
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: pace-*
+          path: runs
+
+      - run: |
+          python3 bench/pace/analyse.py table runs/*/*/results.jsonl >table.md
+          cat table.md >>"$GITHUB_STEP_SUMMARY"
+          cat runs/*/*/results.jsonl >all.jsonl
+          head -qn 1 runs/*/*/queue.txt | sort | uniq -c >queues.txt
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pace-table
+          path: |
+            table.md
+            all.jsonl
+            queues.txt

@@ -23,6 +23,14 @@ static u64 srvrun_pace_rate(const srvrun_pth* p) {
   return u64_max(srvrun_pace_rate_raw(p), 1);
 }
 
+#ifdef SRVRUN_PACE_FINE
+static u64 srvrun_pace_now_us(void) {
+  i64 ts[2] = {0, 0};
+  (void)wired_arch_clock_gettime(1, ts); /* CLOCK_MONOTONIC */
+  return (u64)ts[0] * 1000000 + (u64)ts[1] / 1000;
+}
+#endif
+
 /* The uncapped balance after refilling for the wall time since the last
  * refill. pace_refill_ms == 0 means "never refilled": a full bucket, so the
  * very first paced pass is not stalled (real monotonic now_ms is never 0 --
@@ -31,7 +39,19 @@ static u64 srvrun_pace_new_tokens(const srvrun_pth* p, u64 now_ms) {
   if (!p->pace_refill_ms) {
     return SRVRUN_PACE_BURST;
   }
+#ifdef SRVRUN_PACE_FINE
+  if (p->pace_refill_us) {
+    return p->pace_tokens + (srvrun_pace_now_us() - p->pace_refill_us) *
+                                srvrun_pace_rate(p) / 1000;
+  }
+#endif
   return p->pace_tokens + (now_ms - p->pace_refill_ms) * srvrun_pace_rate(p);
+}
+
+/* What the bucket of p holds at most, and so the longest burst: at a high rate
+ * more than ten packets go out in one ms of the clock. */
+static u64 srvrun_pace_cap(const srvrun_pth* p) {
+  return u64_max(SRVRUN_PACE_BURST, SRVRUN_PACE_TICKS * srvrun_pace_rate(p));
 }
 
 /* Advance the token bucket by the wall time since the last refill, capped
@@ -40,15 +60,19 @@ static u64 srvrun_pace_new_tokens(const srvrun_pth* p, u64 now_ms) {
  * -- repeated calls at one now_ms add nothing, so a frozen-time pass never
  * sends past one bucket. */
 static void srvrun_pace_refill_at(srvrun_pth* p, u64 now_ms) {
-  u64 t, over;
+  u64 t, over, cap;
   if (!p->srtt_ms) {
     return; /* unpaced until the first RTT sample */
   }
   t    = srvrun_pace_new_tokens(p, now_ms);
-  over = u64_max(t, SRVRUN_PACE_BURST) - SRVRUN_PACE_BURST;
+  cap  = srvrun_pace_cap(p);
+  over = u64_max(t, cap) - cap;
   p->pace_debt -= u64_min(p->pace_debt, over);
   p->pace_tokens    = t - over;
   p->pace_refill_ms = now_ms;
+#ifdef SRVRUN_PACE_FINE
+  p->pace_refill_us = srvrun_pace_now_us();
+#endif
 }
 
 void srvrun_pace_refill(const srvrun_step_ctx* ctx, srvrun_conn* c) {

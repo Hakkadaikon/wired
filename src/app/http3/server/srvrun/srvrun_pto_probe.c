@@ -200,6 +200,10 @@ void srvrun_pto_slot(const srvrun_step_ctx* ctx, int slot) {
  * app reset since the last packet no longer holds the DATAGRAMs back. */
 void srvrun_send_tick_slot(const srvrun_step_ctx* ctx, int slot) {
   srvrun_conn* c = &ctx->st->conns[slot];
+  if (c->up) {
+    srvrun_reap_resps(ctx, c, slot); /* the live source has no traffic to wake
+                                      * it */
+  }
   if (!srvrun_has_outbound(c)) {
     srvrun_stream_served(c);
     return;

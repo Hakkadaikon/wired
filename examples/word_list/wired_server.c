@@ -74,10 +74,14 @@ static int app_on_request(
   const app_config* cfg    = (const app_config*)ctx;
   wired_span        method = wired_span_of(req->method, req->method_len);
   wired_span        path   = wired_span_of(req->path, req->path_len);
-  u64               status = cfg->root ? wl_serve_static(
-                                             cfg, path, offset, body_out, content_type, more,
-                                             total_size)
-                                       : serve_history(req, body_out);
+  if (wl_is_live(cfg, path)) {
+    wl_serve_live(cfg, path, offset, body_out, more);
+    return 1;
+  }
+  u64 status = cfg->root ? wl_serve_static(
+                               cfg, path, offset, body_out, content_type, more,
+                               total_size)
+                         : serve_history(req, body_out);
   if (offset == 0) {
     wl_access_log(cfg, method, path, status, body_out->len);
   }
@@ -138,6 +142,12 @@ static void server_identity(wired_srvboot_id* id, wired_srvboot_demo_keys* k) {
  * whole run, and a later SIGHUP reload (srvrun.c) reuses the same paths. */
 static wired_certreload_store cert_store;
 
+/* Only its presence matters: the run then ticks without any traffic. */
+static void app_on_step(void* ctx, u64 now_ms) {
+  (void)ctx;
+  (void)now_ms;
+}
+
 /* Resolve CLI configuration: --port (default 4433), --root (static file
  * mode, absent = history demo), --index (default index.html), --access-log
  * (absent = no logging), --cert/--key (cert.pem/key.pem in the cwd by
@@ -162,6 +172,8 @@ static void load_config(app_config* cfg, int argc, char** argv) {
   cfg->driver.run.busy_poll =
       (int)wired_cliargs_int(argc, argv, "--busy-poll", 0);
   cfg->driver.run.incoming_cpu = -1;
+  cfg->driver.run.on_step      = app_on_step;
+  cfg->live_log                = wired_cliargs_str(argc, argv, "--live-log", 0);
   /* WIRED_PATH_POLICY_*: 0 lowest RTT, 1 failover */
   cfg->driver.run.path_policy =
       (u8)wired_cliargs_int(argc, argv, "--path-policy", 0);

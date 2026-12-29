@@ -8153,6 +8153,49 @@ static void test_srvrun_pace_burst_capped_per_pass(void) {
   CHECK(c->resp[0].sess.q.cur <= SRVRUN_PACE_BURST + SRVRUN_CHUNK);
 }
 
+/* c's bucket when a pump pass starts at now_ms, all of it then spent. */
+static u64 sr_pace_drain(srvrun_conn* c, u64 now_ms) {
+  srvrun_step_ctx ctx = {.now_ms = now_ms};
+  u64             t;
+  srvrun_pace_refill(&ctx, c);
+  t = c->pth[0].pace_tokens;
+  srvrun_pace_charge(c, t);
+  return t;
+}
+
+/* RFC 9002 7.7: a pass per ms reaches the pacing rate, 1.25 * 2 MB / 20 ms =
+ * 125000 bytes per ms, although one ms of it is far more than ten packets; a
+ * pass that comes a ms late makes up for it. */
+static void test_srvrun_pace_reaches_high_rate(void) {
+  srvrun_conn c   = {0};
+  u64         sum = 0;
+  cc_init(&c.pth[0].cc);
+  c.pth[0].cc.cwnd        = 2000000;
+  c.pth[0].srtt_ms        = 20;
+  c.pth[0].pace_refill_ms = 1000;
+  for (u64 t = 1001; t <= 1010; t++) {
+    sum += sr_pace_drain(&c, t);
+  }
+  CHECK(sum == 10 * 125000);
+  CHECK(sr_pace_drain(&c, 1012) == 2 * 125000);
+}
+
+/* RFC 9002 7.7: after a pause the bucket holds ten packets, the initial
+ * window, up to a rate of 6000 bytes per ms (48 Mbit/s), and two ms of the
+ * rate above it, never what the whole pause would add up to. */
+static void test_srvrun_pace_burst_after_pause(void) {
+  static const u64 k[][2] = {
+      {24000, 12000}, {96000, 12000}, {96016, 12002}, {2000000, 250000}};
+  for (usz i = 0; i < sizeof k / sizeof k[0]; i++) {
+    srvrun_conn c = {0};
+    cc_init(&c.pth[0].cc);
+    c.pth[0].cc.cwnd        = k[i][0];
+    c.pth[0].srtt_ms        = 20;
+    c.pth[0].pace_refill_ms = 1000;
+    CHECK(sr_pace_drain(&c, 2000) == k[i][1]);
+  }
+}
+
 /* One pump pass's equal-size sealed slices leave as one GSO syscall batch
  * (wired_udp_send_gso staging), not one sendto per slice -- at most two
  * flushes for a 5-slice response (an odd-size head may close the first
@@ -24702,7 +24745,8 @@ static void test_srvrun_dgring_stream_starved_datagram_leaves(void) {
   g_srvrun_env.datagram_first = 0;
   for (t = 2; t <= 2 + 25 + 5 && g_srvrun_env.dgring_n; t++) {
     sr_wtsend_ack_all_inflight(c, &c->resp[0].sess, t);
-    c->pth[0].srtt_ms = 10; /* bound: max(2 * 10, 25) = 25ms */
+    c->pth[0].srtt_ms = 10;       /* bound: max(2 * 10, 25) = 25ms */
+    c->pth[0].cc.cwnd = 1u << 17; /* a rate the stream alone can use up */
     sr_mixed_step(&cfg, c, t);
   }
   CHECK(g_srvrun_env.dgring_n == 0);
@@ -34250,6 +34294,8 @@ void test_srvrun(void) {
   test_srvrun_pace_interval_over_poll_waits();
   test_srvrun_pace_bursts_within_poll_interval();
   test_srvrun_pace_burst_capped_per_pass();
+  test_srvrun_pace_reaches_high_rate();
+  test_srvrun_pace_burst_after_pause();
   test_srvrun_pump_slices_batch_into_gso();
   test_srvrun_slice_piggybacks_deferred_ack();
   test_srvrun_deferred_ack_flushed_without_slice();

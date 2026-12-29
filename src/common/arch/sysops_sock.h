@@ -84,6 +84,11 @@ static inline i64 wired_arch_recvmmsg(
  * @p timeout_ms waits forever. */
 static inline i64 wired_arch_poll(void* fds, i64 nfds, i64 timeout_ms) {
   i64 ts[2] = {timeout_ms / 1000, timeout_ms % 1000 * 1000000};
+#ifdef SRVRUN_PACE_FINE
+  if (timeout_ms == 1) { /* the shortest wait of the pacer */
+    ts[1] = 100000;
+  }
+#endif
   return syscall5(SYS_ppoll, fds, nfds, timeout_ms < 0 ? 0 : ts, 0, 0);
 }
 
