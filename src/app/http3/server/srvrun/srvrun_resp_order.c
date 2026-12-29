@@ -2,7 +2,6 @@
 
 static h3prio_candidate srvrun_resp_candidate(const srvrun_conn* c, usz i);
 static void             srvrun_prio_build(srvrun_conn* c);
-static int              srvrun_any_resp_in_use(const srvrun_conn* c);
 static void             srvrun_prio_identity(srvrun_conn* c);
 static int srvrun_resp_in_pass(const srvrun_conn* c, usz k, u8 best);
 static int srvrun_resp_visit(
@@ -48,7 +47,8 @@ static void srvrun_prio_build(srvrun_conn* c) {
   }
 }
 
-static int srvrun_any_resp_in_use(const srvrun_conn* c) {
+/* A walk of the whole table: wtx.resp_idle is set from it. */
+int srvrun_any_resp_in_use(const srvrun_conn* c) {
   for (usz i = 0; i < SRVRUN_RESP_SLOTS; i++) {
     if (c->resp[i].in_use) {
       return 1;

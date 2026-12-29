@@ -8,8 +8,7 @@ static int srvrun_rst_retry_one(
     const srvrun_cfg* cfg, srvrun_conn* c, srvrun_rst* e, u64 now);
 static int srvrun_close_allowed(const srvrun_conn* c, usz pln);
 
-/* 1 iff any packet on c still awaits its ACK -- keeps the poll tick armed
- * (srvrun_slot_waiting) so the resend deadline is honored. */
+/* 1 iff any packet on c still awaits its ACK. */
 static int srvrun_rst_any(const srvrun_conn* c) {
   for (usz i = 0; i < SRVRUN_RST_RETX; i++) {
     if (c->rst[i].pln) {
@@ -19,8 +18,10 @@ static int srvrun_rst_any(const srvrun_conn* c) {
   return 0;
 }
 
+/* Keeps the poll tick armed (srvrun_slot_waiting) so the resend deadline is
+ * honored; a table known empty (wtx.rst_none) is not walked. */
 int srvrun_rst_pending(const srvrun_conn* c) {
-  return c->up && srvrun_rst_any(c);
+  return c->up && !c->wtx.rst_none && srvrun_rst_any(c);
 }
 
 /* 1 iff slot i's close or drain is latched from an app callback. */

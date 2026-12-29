@@ -40,7 +40,12 @@
  *   each): {3, 1} -> each session sends 1 per pass, session 0 rotating its
  *   three streams; {2, 2} -> 2 each; {3, 0} (one session) -> all 3.
  *   Opening: with two sessions each may hold at most half the send table;
- *   with one session the whole table. */
+ *   with one session the whole table.
+ * - idle answer (may the loop sleep?): comes from the "known empty" flags;
+ *   each function that takes a resp[], wtsend[] or rst[] entry clears its
+ *   flag; agrees with a walk of the tables after each of 3000 operations;
+ *   nothing known on a fresh or reused slot; a stream queued by another
+ *   connection's callback wakes the loop and is sent. */
 
 #include "wt_reset_peer_golden.h"
 
@@ -1309,7 +1314,344 @@ static void test_srvrun_wt_turns_survive_counter_wrap(void) {
   CHECK(got[1] - got[2] <= 1 && got[2] - got[1] <= 1);
 }
 
+/* The loop asks wtx.resp_idle, wtx.send_free and wtx.rst_none whether it may
+ * sleep, so a flag still set over a taken entry would strand its data. */
+
+/* 1 if a walk of every resp[] and wtsend[] entry finds one in use. */
+static int idf_scan_send(const srvrun_conn* c) {
+  int found = srvrun_wtsend_live_scan(c) != 0;
+  for (usz i = 0; i < SRVRUN_RESP_SLOTS; i++) {
+    found |= c->resp[i].in_use != 0;
+  }
+  return found;
+}
+
+/* The same over rst[]. */
+static int idf_scan_rst(const srvrun_conn* c) {
+  int found = 0;
+  for (usz i = 0; i < SRVRUN_RST_RETX; i++) {
+    found |= c->rst[i].pln != 0;
+  }
+  return found;
+}
+
+/* The flags' answers are the full walks', and no flag stands over an entry in
+ * use (which another entry's answer could hide). */
+static void idf_agree(const srvrun_conn* c) {
+  int resp = 0;
+  for (usz i = 0; i < SRVRUN_RESP_SLOTS; i++) {
+    resp |= c->resp[i].in_use != 0;
+  }
+  CHECK(srvrun_has_outbound(c) == idf_scan_send(c));
+  CHECK(srvrun_rst_pending(c) == idf_scan_rst(c));
+  CHECK(!(c->wtx.resp_idle && resp));
+  CHECK((c->wtx.send_free & srvrun_wtsend_live_scan(c)) == 0);
+  CHECK(!(c->wtx.rst_none && idf_scan_rst(c)));
+}
+
+/* The walks of one step, which set the flags of the tables they find empty. */
+static void idf_walk(srvrun_conn* c) {
+  srvrun_prio_refresh(c);
+  srvrun_wtsend_live(c);
+  CHECK(srvrun_rst_retry(&g_wtf_cfg, c, c->l.now_ms) == 1);
+}
+
+/* 1 if every flag stands. */
+static int idf_all_set(const srvrun_conn* c) {
+  return c->wtx.resp_idle && c->wtx.rst_none && srvrun_wtsend_maybe(c) == 0;
+}
+
+/* Release every entry by hand and let the walks set every flag. */
+static void idf_empty(srvrun_conn* c) {
+  for (usz i = 0; i < SRVRUN_RESP_SLOTS; i++) {
+    c->resp[i].in_use = 0;
+  }
+  for (usz i = 0; i < SRVRUN_WT_SEND_SLOTS; i++) {
+    c->wtsend[i].in_use = 0;
+  }
+  for (usz i = 0; i < SRVRUN_RST_RETX; i++) {
+    c->rst[i].pln = 0;
+  }
+  idf_walk(c);
+  CHECK(idf_all_set(c));
+  CHECK(srvrun_has_outbound(c) == 0 && srvrun_rst_pending(c) == 0);
+}
+
+static srvrun_conn* idf_fixture(struct lp_fix* f, wired_obuf* ob) {
+  srvrun_conn* c                                    = sr_wtsend_fixture(f, ob);
+  g_wtf_cfg                                         = sr_wt_send_cfg();
+  c->s.sdrv.peer_initial_max_streams_uni            = 1u << 20;
+  c->s.sdrv.peer_initial_max_stream_data_bidi_local = 1u << 24;
+  c->conn_credit                                    = 1u << 24;
+  idf_empty(c);
+  return c;
+}
+
+/* The idle answer comes from the flags, not from a walk of the tables. */
+static void test_srvrun_idle_answer_reads_flags(void) {
+  struct lp_fix f;
+  u8            obuf[1024];
+  wired_obuf    ob    = obuf_of(obuf, sizeof obuf);
+  srvrun_conn*  c     = idf_fixture(&f, &ob);
+  c->resp[3].in_use   = 1; /* by hand: no walk may see them */
+  c->wtsend[3].in_use = 1;
+  c->rst[3].pln       = 1;
+  CHECK(srvrun_has_outbound(c) == 0 && srvrun_rst_pending(c) == 0);
+  c->wtx.resp_idle = 0;
+  CHECK(srvrun_has_outbound(c) == 1);
+  c->wtx.resp_idle = 1;
+  c->wtx.send_free = 0;
+  CHECK(srvrun_has_outbound(c) == 1);
+  c->wtx.rst_none = 0;
+  CHECK(srvrun_rst_pending(c) == 1);
+}
+
+static void idf_take_resp(srvrun_conn* c) {
+  CHECK(srvrun_resp_claim(c, 400) != 0);
+}
+
+static void idf_take_uni(srvrun_conn* c) {
+  CHECK(wired_server_wt_open_uni(&c->wt, wired_span_of(wtf_body, 8)) > 0);
+}
+
+static void idf_take_bidi(srvrun_conn* c) {
+  CHECK(
+      wired_server_wt_open_bidi_stream(&c->wt, wired_span_of(wtf_body, 8)) > 0);
+}
+
+static void idf_take_reply(srvrun_conn* c) {
+  CHECK(
+      wired_server_wt_stream_reply_open(
+          &c->wt, 8, wired_span_of(wtf_body, 8)) == 1);
+}
+
+static void idf_take_rst(srvrun_conn* c) {
+  static const u8 pl[] = {0x01};
+  srvrun_rst_keep(c, pl, sizeof pl);
+}
+
+static void (*const g_idf_take[])(srvrun_conn* c) = {
+    idf_take_resp, idf_take_uni, idf_take_bidi, idf_take_reply, idf_take_rst};
+
+/* Whatever takes an entry right after the walks of the step set every flag,
+ * the loop keeps waking; with the entry released it may sleep again. */
+static void test_srvrun_idle_flag_cleared_by_each_taker(void) {
+  struct lp_fix f;
+  u8            obuf[1024];
+  wired_obuf    ob = obuf_of(obuf, sizeof obuf);
+  srvrun_conn*  c  = idf_fixture(&f, &ob);
+  for (usz i = 0; i < sizeof g_idf_take / sizeof g_idf_take[0]; i++) {
+    g_idf_take[i](c);
+    CHECK(srvrun_has_outbound(c) || srvrun_rst_pending(c));
+    CHECK(srvrun_slot_waiting(c) == 1);
+    idf_agree(c);
+    idf_empty(c);
+  }
+  /* every wtsend[] entry has a bit of its own */
+  for (usz i = 0; i < SRVRUN_WT_SEND_SLOTS; i++) {
+    CHECK(srvrun_wtsend_claim(c, 0) == &c->wtsend[i]);
+    idf_agree(c);
+    CHECK(srvrun_wtsend_maybe(c) == ~(u64)0 >> (63 - i));
+  }
+}
+
+/* Acknowledge all that c sent and reap what that ends. */
+static void idf_ack(srvrun_conn* c) {
+  for (usz i = 0; i < SRVRUN_WT_SEND_SLOTS; i++) {
+    if (c->wtsend[i].in_use) {
+      sr_wtsend_ack_all_inflight(c, &c->wtsend[i].sess, c->l.now_ms);
+    }
+  }
+  for (usz i = 0; i < SRVRUN_RST_RETX; i++) {
+    if (c->rst[i].pln) {
+      srvrun_rst_ack(c, c->rst[i].pn, c->rst[i].pn);
+    }
+  }
+  srvrun_reap_wtsends(c);
+}
+
+/* The stream resets the application latched go out, and answer its responses:
+ * every claimed one is stopped. */
+static void idf_release(const srvrun_step_ctx* ctx, srvrun_conn* c) {
+  srvrun_wt_app_pending_slot(ctx, 0);
+  for (usz i = 0; i < SRVRUN_RESP_SLOTS; i++) {
+    if (c->resp[i].in_use) {
+      srvrun_resp_stop(ctx, c, &c->resp[i], 0);
+    }
+  }
+}
+
+/* One pseudo-random operation of a connection's life. */
+static void idf_op(const srvrun_step_ctx* ctx, srvrun_conn* c, u32 r) {
+  wired_span b = wired_span_of(wtf_body, 8);
+  switch (r % 10) {
+    case 0:
+      srvrun_resp_claim(c, 4 * (u64)(r >> 8));
+      break;
+    case 1:
+      wired_server_wt_open_uni(&c->wt, b);
+      break;
+    case 2:
+      wired_server_wt_open_uni_stream(&c->wt, b);
+      break;
+    case 3:
+      wired_server_wt_stream_reply(&c->wt, 4 * (u64)(r >> 8), b);
+      break;
+    case 4: /* a stream of the table, in use or not */
+      wired_server_wt_stream_reset(
+          &c->wt, c->wtsend[(r >> 8) % SRVRUN_WT_SEND_SLOTS].stream_id, 1);
+      break;
+    case 5:
+      idf_take_rst(c);
+      break;
+    case 6:
+      srvrun_pump_sess(ctx, 0);
+      break;
+    case 7:
+      idf_walk(c);
+      break;
+    case 8:
+      idf_ack(c);
+      break;
+    default:
+      idf_release(ctx, c);
+  }
+}
+
+/* Over 3000 operations in a fixed pseudo-random order the flags answer what a
+ * full walk does after each one; once the session closes and everything is
+ * released the answer is "nothing" again. */
+static void test_srvrun_idle_flags_match_scan(void) {
+  struct lp_fix   f;
+  u8              obuf[1024];
+  wired_obuf      ob    = obuf_of(obuf, sizeof obuf);
+  srvrun_conn*    c     = idf_fixture(&f, &ob);
+  srvrun_state    st    = {g_srvrun_table, g_srvrun_state.conns};
+  srvrun_step_ctx ctx   = {&g_wtf_cfg, 0, &st, 10, 0};
+  u32             rng   = 0x69646c65;
+  int             taken = 0;
+  for (int k = 0; k < 3000; k++) {
+    int idle   = idf_all_set(c);
+    ctx.now_ms = c->l.now_ms = 10 + (u64)k;
+    rng                      = rng * 1664525u + 1013904223u;
+    idf_op(&ctx, c, rng >> 8);
+    idf_agree(c);
+    taken += idle && !idf_all_set(c);
+    if (k % 50 == 49) { /* often enough back to an idle connection */
+      idf_release(&ctx, c);
+      idf_ack(c);
+      idf_agree(c);
+      idf_empty(c);
+    }
+  }
+  CHECK(taken >= 30);
+  CHECK(c->closing == 0 && c->up);
+  idf_take_uni(c);
+  idf_take_resp(c);
+  srvrun_close_wt_session_slot(&g_wtf_cfg, c, 0, WTERR_SESSION_GONE);
+  idf_agree(c);
+  for (int k = 0; k < 4; k++) {
+    srvrun_pump_sess(&ctx, 0);
+    idf_release(&ctx, c);
+    idf_ack(c);
+    idf_agree(c);
+  }
+  idf_walk(c);
+  CHECK(srvrun_has_outbound(c) == 0 && srvrun_rst_pending(c) == 0);
+  CHECK(idf_all_set(c));
+}
+
+/* A slot claimed for a new connection starts with nothing known empty,
+ * whatever its last connection left, with its tables released or not. */
+static void test_srvrun_idle_flags_clear_on_slot_reuse(void) {
+  wired_srvboot_id id;
+  u8               seed[32], rnd[32], dcid[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+  sockaddr         peer = {0};
+  srvrun_state     st   = {g_srvrun_table, g_srvrun_state.conns};
+  srvrun_cfg       cfg  = sr_wt_send_cfg();
+  srvrun_step_ctx  ctx  = {&cfg, &peer, &st, 0, 0};
+  srvrun_conn*     c    = &st.conns[0];
+  sr_make_id(&id, seed, rnd);
+  cfg.id = &id;
+  sr_reset_global_table();
+  for (int k = 0; k < 3; k++) { /* fresh, released, not released */
+    CHECK(srvrun_open_slot(&ctx, wired_span_of(dcid, sizeof dcid), 1) == 0);
+    CHECK(!c->wtx.resp_idle && !c->wtx.send_free && !c->wtx.rst_none);
+    c->up = 1;
+    idf_agree(c);
+    CHECK(srvrun_has_outbound(c) == 0 && srvrun_rst_pending(c) == 0);
+    idf_empty(c);
+    idf_take_resp(c);
+    CHECK(srvrun_wtsend_claim(c, 0) != 0);
+    idf_take_rst(c);
+    idf_agree(c);
+    idf_empty(c); /* leave every flag set */
+    if (k == 0) {
+      srvrun_free_slot(&cfg, &st, 0);
+    } else {
+      conntable_remove(st.table, WIRED_CONNTABLE_CAP, 0);
+    }
+  }
+  sr_reset_global_table();
+}
+
+static wired_wt_session* g_idf_to;
+
+/* A relay's callback: what came in goes out on another session. */
+static void idf_relay(void* app_ctx, wired_wt_session* s, wired_span data) {
+  (void)app_ctx;
+  (void)s;
+  (void)data;
+  CHECK(wired_server_wt_open_uni(g_idf_to, wired_span_of(wtf_body, 8)) > 0);
+}
+
+static void idf_session(srvrun_conn* c) {
+  wired_wt_session_init(&c->wt, 4);
+  wired_wt_session_establish(&c->wt);
+  c->wt_active                           = 1;
+  c->s.sdrv.peer_initial_max_streams_uni = 100;
+  ackpolicy_on_ack_sent(&c->l.path[0].app_ack_policy);
+  idf_empty(c);
+}
+
+/* A callback in the step of one connection queues a stream on another whose
+ * walks have just found nothing: that one waits, so the loop does not sleep,
+ * and its next tick sends the stream. */
+static void test_srvrun_idle_callback_queues_on_other_conn(void) {
+  static struct lp_fix f;
+  static const u8      dg[] = {0x30, 0x01, 'x'}; /* RFC 9221 4, session 4 */
+  u8                   obuf[1024];
+  wired_obuf           ob    = obuf_of(obuf, sizeof obuf);
+  srvrun_conn*         conns = g_srvrun_state.conns;
+  srvrun_conn*         to    = &conns[1];
+  u64                  pn;
+  sr_reset_global_table();
+  g_wtf_cfg = sr_wt_send_cfg();
+  sr_make_confirmed_conn(to, &f, &ob);
+  to->s.sdrv.peer_initial_max_stream_data_uni = 1u << 24;
+  sr_sl_fixture_on(conns);
+  idf_session(&conns[0]);
+  idf_session(to);
+  conns[0].l.we_advertised_max_datagram = 65535;
+  g_idf_to                              = &to->wt;
+  g_sl_cfg.wt_on_datagram               = idf_relay;
+  CHECK(srvrun_slot_waiting(to) == 0);
+  sr_sl_step(&conns[0], dg, sizeof dg);
+  CHECK(srvrun_slot_waiting(to) == 1);
+  CHECK(srvrun_may_block_unbounded(&g_sl_cfg, &g_sl_st) == 0);
+  idf_agree(to);
+  pn = to->l.path[0].tx_pn;
+  srvrun_send_tick_slot(&g_sl_ctx, 1);
+  CHECK(to->l.path[0].tx_pn > pn);
+  sr_reset_global_table();
+}
+
 void test_srvrun_wtflow(void) {
+  test_srvrun_idle_answer_reads_flags();
+  test_srvrun_idle_flag_cleared_by_each_taker();
+  test_srvrun_idle_flags_match_scan();
+  test_srvrun_idle_flags_clear_on_slot_reuse();
+  test_srvrun_idle_callback_queues_on_other_conn();
   test_srvrun_wt_reused_slot_waits_its_turn();
   test_srvrun_wt_turns_survive_counter_wrap();
   test_srvrun_wt_waiting_class_gets_share();

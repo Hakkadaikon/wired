@@ -143,6 +143,17 @@ stateDiagram-v2
 - 初期化やリセットでフラグが 0 に戻ると、次の走査がすべてのスロットを読む。命令数は増えるが、結果は変わらない。
 - `in_use` を直接書き換えるテストは、フラグを 0 に戻してから走査を呼ぶ。
 
+`wtx` の 3 つのフラグは、ループが毎周すべての接続に聞く 2 つの判定も使う。
+
+| 判定 | 使う箇所 | 読むもの |
+|---|---|---|
+| 送信中か送信待ちのデータがあるか(`srvrun_has_outbound`) | 送信ポンプを呼ぶか、期限なしで眠ってよいか | `wtx.resp_idle`、`wtx.send_free` と、空きと分かっていないスロット |
+| ACK を待つ制御パケットがあるか(`srvrun_rst_pending`) | 期限なしで眠ってよいか | `wtx.rst_none` と、0 のときだけ `rst[]` |
+
+- 3 つの表は 1 接続あたり 221 個のエントリを持ち、約 88 ページに散らばる。3 つのフラグがすべて立っている接続では、表を読まない。
+- HTTP/3 の接続は、QPACK の 2 本のストリームが `wtsend[]` のスロットを使い続ける。通信がなくても使用中のスロットが 1 つ見つかり、送信ポンプが毎周走る。
+- フラグが立ったままスロットを取ると、送る物を残してループが眠る。3 つの表のスロットを取るのは、`srvrun_resp_claim`、`srvrun_wtsend_claim`、`srvrun_rst_keep` だけである。
+
 ## 5. タイマー
 
 | タイマー | 前 | 後 |
@@ -166,5 +177,9 @@ stateDiagram-v2
 | `test_srvrun_wtsend_live_matches_in_use` | `tests/app/srvrun_wtflow_test.c` | `srvrun_wtsend_live` と、全走査の `srvrun_wtsend_live_scan`。スロットを取ったあとと解放したあとを含む |
 | `test_srvrun_resp_idle_tracks_claims` | `tests/app/srvrun_wtflow_test.c` | `wtx.resp_idle` の上げ下げ。集計と、全走査の `srvrun_conn_consumed_bytes`、`srvrun_inflight_bytes_all`。並びが保たれること |
 | `test_srvrun_rst_none_tracks_kept` | `tests/app/srvrun_wtflow_test.c` | `wtx.rst_none` が、表が空の走査で立ち、`srvrun_rst_keep` で落ちること |
+| `test_srvrun_idle_flags_match_scan` | `tests/app/srvrun_wtflow_test.c` | 開く、送る、リセット、ACK、解放を 3,000 回混ぜ、1 回ごとに、2 つの判定と 3 つの表の全走査 |
+| `test_srvrun_idle_flag_cleared_by_each_taker` | `tests/app/srvrun_wtflow_test.c` | フラグが立った直後にスロットを取ると接続が待ちになり、解放すると待ちでなくなること。`wtsend[]` は 41 個のビットすべて |
+| `test_srvrun_idle_flags_clear_on_slot_reuse` | `tests/app/srvrun_wtflow_test.c` | 接続スロットを使い直すと 3 つのフラグが 0 に戻ること |
+| `test_srvrun_idle_callback_queues_on_other_conn` | `tests/app/srvrun_wtflow_test.c` | ある接続のコールバックが別の接続に積んだストリームが、ループを起こして送られること |
 
 `srvrun_wtsend_live_scan` は照合のために残してある全走査である。送信の順序は、公平性、優先度、フローの順序の既存のテストが確かめる。

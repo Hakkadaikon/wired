@@ -1,5 +1,6 @@
 #include "app/http3/server/srvloop/recv.h"
 #include "app/http3/server/srvrun/srvrun_impl.h"
+#include "common/bytes/util/bits.h"
 
 static int  srvrun_any_resp_active(const srvrun_conn* c);
 static int  srvrun_any_wtsend_active(const srvrun_conn* c);
@@ -79,20 +80,17 @@ void srvrun_sess_on_step(const srvrun_step_ctx* ctx, int slot) {
 }
 
 /* 1 if any resp[] slot is in use -- a connection with at least one response
- * still being built or in flight. */
+ * still being built or in flight. Asked of every connection in every step,
+ * so a table known empty (wtx.resp_idle) is not walked. */
 static int srvrun_any_resp_active(const srvrun_conn* c) {
-  for (usz i = 0; i < SRVRUN_RESP_SLOTS; i++) {
-    if (c->resp[i].in_use) {
-      return 1;
-    }
-  }
-  return 0;
+  return !c->wtx.resp_idle && srvrun_any_resp_in_use(c);
 }
 
-/* 1 if any WT send slot is in use -- the wtsend side of the same check. */
+/* 1 if any WT send slot is in use -- the wtsend side of the same check,
+ * over the slots not known free (wtx.send_free). */
 static int srvrun_any_wtsend_active(const srvrun_conn* c) {
-  for (usz i = 0; i < SRVRUN_WT_SEND_SLOTS; i++) {
-    if (c->wtsend[i].in_use) {
+  for (u64 b = srvrun_wtsend_maybe(c); b; b &= b - 1) {
+    if (c->wtsend[bits_ctz64(b)].in_use) {
       return 1;
     }
   }
