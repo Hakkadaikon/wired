@@ -63,7 +63,8 @@ static void srvrun_wake_stream(srvrun_wake* w, srvrun_conn* c, int slot) {
   }
 }
 
-/* The time is compared first: srvrun_pto_armed walks the sent record. */
+/* The time is compared first: srvrun_pto_armed walks the sent record and the
+ * send sessions. */
 static void srvrun_wake_pto(srvrun_wake* w, const srvrun_conn* c, int slot) {
   u64 at = srvrun_pto_at_ms(c, slot);
   if (srvrun_wake_sooner(w, at) && srvrun_pto_armed(c, slot)) {

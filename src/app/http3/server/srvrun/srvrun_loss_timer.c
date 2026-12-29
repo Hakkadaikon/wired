@@ -9,7 +9,7 @@ static int srvrun_sess_on(int in_use, const wired_sendsess* s, int slot) {
 }
 
 static int srvrun_resps_on(const srvrun_conn* c, int slot) {
-  usz i = 0;
+  usz i = (usz)c->wtx.resp_idle * SRVRUN_RESP_SLOTS; /* idle: none to look at */
   while (i < SRVRUN_RESP_SLOTS &&
          !srvrun_sess_on(c->resp[i].in_use, &c->resp[i].sess, slot)) {
     i++;

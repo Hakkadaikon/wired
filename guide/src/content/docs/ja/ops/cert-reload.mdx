@@ -25,6 +25,8 @@ import Example from '../../../../components/Example.astro';
 - コアごとにスレッドを動かすモード（`--cores`、`wired_srvthreads_run`）には、リロードがありません。
   `SIGHUP` を受け取ると、`SIGTERM` と同じように安全に停止します。
   新しい証明書を使うには、サーバーを起動し直してください。
+- ワーカープロセスを使うモード（`--workers`、`wired_srvworkers_run`）では、親プロセスに `SIGHUP` を送らないでください。
+  親プロセスは `SIGHUP` のハンドラを持たないので終了し、ワーカーも一緒に停止します。
 - このページの `on_step` フックは毎ティック `wired_server_run_id()` で実行中の識別情報を読み、
   leaf 証明書（チェーンの末端にあるサーバー自身の証明書）の
   SHA-256 が変わったタイミングでログに出します。

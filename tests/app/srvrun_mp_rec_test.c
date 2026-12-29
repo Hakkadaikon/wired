@@ -520,6 +520,54 @@ static void test_srvrun_mp_rec_away_unrecorded(void) {
   mprec_done(t);
 }
 
+/* The path comes back and the client acknowledges only a PING of it, which had
+ * no place in the full record. That is an answer (RFC 9002 A.7), and the only
+ * one there will be: nothing is in flight on the path then, so no timer sends
+ * another PING. An ACK that names nothing new is none. */
+static void test_srvrun_mp_rec_back_unrecorded(void) {
+  mprec*       t  = mprec_new(8);
+  srvrun_conn* c  = t->c;
+  u64          pn = 100, ping;
+  while (sentmeta_on_sent(
+      &c->l.path[1].sent, &(sentmeta_out){pnkey_of(1, pn), 1000, 1, 1, 0, 1})) {
+    pn++;
+  }
+  c->l.path[1].last_elicit_ms = 1000;
+  c->l.path[1].tx_pn          = pn;
+  mprec_pto(t, 1);
+  mprec_pto(t, 1);
+  ping = c->l.path[1].tx_pn - 1;
+  CHECK(c->pth[1].skipped == 1 && ping >= pn);
+  mprec_ack(t, 1, ping, ping, t->ctx.now_ms + 30);
+  CHECK(c->pth[1].skipped == 0 && c->l.path[1].pto_count == 0);
+  CHECK(srvrun_pto_armed(c, 1) == 0);
+  c->pth[1].skipped      = 1;
+  c->l.path[1].pto_count = 2;
+  mprec_ack(t, 1, ping, ping, t->ctx.now_ms + 1);
+  mprec_ack(t, 1, 100, ping - 1, t->ctx.now_ms + 1);
+  CHECK(c->pth[1].skipped == 1 && c->l.path[1].pto_count == 2);
+  mprec_done(t);
+}
+
+/* RFC 9002 A.7: the ACK of an older packet, below the largest acknowledged
+ * one, is an answer of the path too. */
+static void test_srvrun_mp_rec_back_older(void) {
+  mprec*       t   = mprec_new(8);
+  srvrun_conn* c   = t->c;
+  u64          now = t->ctx.now_ms;
+  for (u64 pn = 100; pn < 102; pn++) {
+    CHECK(sentmeta_on_sent(
+        &c->l.path[1].sent, &(sentmeta_out){pnkey_of(1, pn), now, 1, 1, 0, 1}));
+  }
+  c->l.path[1].tx_pn = 102;
+  mprec_ack(t, 1, 101, 101, now + 10);
+  c->pth[1].skipped      = 1;
+  c->l.path[1].pto_count = 2;
+  mprec_ack(t, 1, 100, 100, now + 10);
+  CHECK(c->pth[1].skipped == 0 && c->l.path[1].pto_count == 0);
+  mprec_done(t);
+}
+
 /* What is in flight on a path that is given up is sent on the other one. */
 static void test_srvrun_mp_rec_abandoned(void) {
   mprec* t = mprec_new(MPREC_SLICES);
@@ -743,6 +791,8 @@ void test_srvrun_mp_rec(void) {
   test_srvrun_mp_rec_away_gap();
   test_srvrun_mp_rec_away_part();
   test_srvrun_mp_rec_away_unrecorded();
+  test_srvrun_mp_rec_back_unrecorded();
+  test_srvrun_mp_rec_back_older();
   test_srvrun_mp_rec_abandoned();
   test_srvrun_mp_rec_away_big();
   test_srvrun_mp_rec_both_silent();
