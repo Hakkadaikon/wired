@@ -501,6 +501,19 @@ seeds, run 52491001994) moves no median by more than 11 %. The longest camera
 freeze is about 10 % longer on down400 and down600, in 26 of 40 seeds: too
 little to be sure, and not explained.
 
+## Found on the way: idle connections
+
+The pacer runs showed that connections that send nothing slow a file down: every
+step walked the response, WebTransport send and reset tables of each of them.
+Adopted (4289b6edb): the step reads the flags that already say a table is empty.
+A 20 MB file at 500 Mbit/s and 5 ms beside 63 idle hq-interop connections takes
+371 instead of 969 ms, with 224 instead of 840 ms of server CPU; beside 16 it
+takes 365 instead of 430 ms (medians of 3 local runs). Alone it is unchanged
+(365 ms). Idle HTTP/3 connections gain nothing, since their two QPACK streams
+keep a send slot in use (20 sessions: 375 and 374 ms), so calls do not get
+cheaper. One run alone took 828 ms, not repeated in 12 more and not explained.
+Checks: CI, interop 12 of 12, fuzz and 8 call runs (52505055992) pass.
+
 ## Second list
 
 Ten less common techniques, checked after the list above. "Measured" means that
