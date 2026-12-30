@@ -19,8 +19,8 @@ env:
   HOST: ${{ vars.MOQT_CHAT_HOST }}
   FLY_APP: wired-moqt-chat
   # renovate: datasource=github-tags depName=acmesh-official/acme.sh
-  ACME_VERSION: 3.1.6
-  ACME_DIGEST: 807da6498377ee5e0cf43a78091f46f12dc59a89
+  ACME_VERSION: v3.1.8
+  ACME_DIGEST: b97f768379c96213161ff2f8d2ae8a67dbf0411b
 
 jobs:
   renew:
