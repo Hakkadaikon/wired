@@ -43,6 +43,11 @@ CPU) and takes three TLS handshakes.
   IPv4 and IPv6, and replies from the address each peer sent to.
   Every driver enters the same server loop and serves requests until the
   process receives SIGTERM.
+- Every driver refuses settings it cannot serve. To check them yourself before
+  you start workers of your own, call
+  `wired_srvrun_config_ok(&id, &opt.run, xdp)`, with `xdp` 1 for AF_XDP and 0
+  otherwise. It returns 1 when a run accepts the settings and 0 when not; a
+  build with `WIRED_DEBUG` logs the reason.
 - The identity and handler are the same as in the HTTP/3 hello page.
 
 ## Several paths

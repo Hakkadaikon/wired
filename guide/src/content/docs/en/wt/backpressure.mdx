@@ -34,6 +34,28 @@ is still in flight.
   example therefore holds only the first upload, and collects each round
   until `fin` before comparing it with `"abort"`.
 
+## Measuring how fast the peer takes data
+
+Three functions tell an app that sends live data, such as video, whether the
+link keeps up, so that it can switch to a lower bitrate:
+
+- `wired_server_wt_stream_unsent(s, stream_id)` returns the bytes accepted on
+  a stream that have not been sent even once. Bytes that wait for an ACK or
+  for a resend do not count. If the number stays above 0, the app writes
+  faster than the connection can send. It is also above 0 for a few round
+  trips while the congestion window still grows.
+- `wired_server_wt_min_rtt_ms(s)` returns the connection's minimum round-trip
+  time in milliseconds, which leaves out the queue a slow link builds up. 0
+  means unknown.
+- `wired_server_wt_bytes_sent(s)` returns the stream bytes the connection has
+  sent, all streams together, as of the newest ACK that acknowledged a later
+  packet than before. If two calls return the same number, the peer has
+  acknowledged nothing new, or no new stream data was sent in between.
+
+On a QMux session (HTTP/3 over TCP) they mean something else: `unsent` covers
+everything the socket has not taken yet, on any stream, `min_rtt_ms` is always
+0, and `bytes_sent` counts every byte the socket took.
+
 ## When a server-initiated open is refused
 
 `wired_server_wt_open_uni`/`_bidi` (and their `_stream` forms) return -1
