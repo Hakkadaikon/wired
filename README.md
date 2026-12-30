@@ -16,7 +16,7 @@ C で書いた QUIC・HTTP/3・WebTransport・Media over QUIC Transport(MoQT)の
 
 | 項目 | 内容 |
 |---|---|
-| 対応プロトコル | TLS 1.3 とその暗号、QUIC、HTTP/3 と QPACK、WebTransport、MoQT(draft-18/19/22/23) |
+| 対応プロトコル | TLS 1.3 とその暗号、QUIC([Multipath QUIC](docs/features/rfc10069.md) を含む。既定では無効)、HTTP/3 と QPACK、WebTransport、MoQT(draft-18/19/22/23) |
 | 実装範囲 | 上記すべてをユーザー空間で自前実装 |
 | 外部依存 | なし([2.1 依存関係](#21-依存関係)) |
 | 成果物 | 静的なサーバーバイナリ 1 つ。ほかにインストールするものはない |
