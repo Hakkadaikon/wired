@@ -1,3 +1,5 @@
+closed (2026-11-20), successor: tasks/fix-plan-2026-11-20.md(残りの作業は全部この台帳へ移した)
+
 # Raw (native) QUIC transport for the wired MoQT hub: plan
 
 Status: plan (2026-10-05). Ledger: `tasks/moqt-multidraft-ledger.md` §13 (13-0).

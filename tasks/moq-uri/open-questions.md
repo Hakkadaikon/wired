@@ -43,6 +43,8 @@ mt22 §9.1.1 は「the authority portion of the URI」で、正規化を求め�
 
 ## Q6 AUTHORITY / PATH の重複を受けたとき(S-031)
 
+**決定 (2026-12-11, `40ff9d6df`):** PATH / AUTHORITY の重複は PROTOCOL_VIOLATION で切断する。下の「後勝ち」の推奨は取り下げ(1 個目が未検査で通るため)。記録: `.superpowers/sdd/moq-uri-rawquic-plan/progress.md`。
+
 mt22 §9.1 L3912 は送信側に重複を禁じるだけで、受信側の扱いを書いていない。今は後勝ちで、検出しない。
 
 推奨: 今のまま(後勝ち)。判定は最後の値に対して必ず走るので、重複で判定を抜けることは無い。その性質をテスト 1 本で固定する。
