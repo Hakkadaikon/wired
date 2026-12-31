@@ -152,7 +152,7 @@ void bbr3_on_send(bbr3* b, const drate* d, const bbr3_now* n);  /* 5.4.1, before
 void bbr3_note_cwnd_limited(bbr3* b);
 ```
 
-- [ ] Tests: every transition and the condition that prevents it; `inflight_longterm` grows by 1, 2, 4, 8 packets per round in PROBE_UP; precautionary probing in both directions; the plateau exit fires while the pacer, not the window, holds data; PROBE_RTT needs both 200 ms and a round, and is skipped after idling.
+- [ ] Tests: every transition and the condition that prevents it; a path opened early and first used after more than 10 s does not start in PROBE_RTT; `inflight_longterm` grows by 1, 2, 4, 8 packets per round in PROBE_UP; precautionary probing in both directions; the plateau exit fires while the pacer, not the window, holds data; PROBE_RTT needs both 200 ms and a round, and is skipped after idling.
 - [ ] Implement.
 
 ### Task 5: Undo, persistent congestion, CE

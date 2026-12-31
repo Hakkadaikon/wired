@@ -182,6 +182,8 @@
 #include "transport/recovery/congestion/cc/pacing.c"
 #include "transport/recovery/congestion/cc/persistent.c"
 #include "transport/recovery/congestion/drate/drate.c"
+#include "transport/recovery/congestion/bbr3/bbr3_model.c"
+#include "transport/recovery/congestion/bbr3/bbr3_ctl.c"
 #include "crypto/symmetric/aead/chacha/aead.c"
 #include "crypto/symmetric/aead/chacha/chacha20.c"
 #include "crypto/symmetric/aead/chacha/poly1305.c"
@@ -1145,6 +1147,7 @@
 #include "transport/conntable_test.c"
 #include "transport/bbr_test.c"
 #include "transport/drate_test.c"
+#include "transport/bbr3_ctl_test.c"
 #include "transport/cubic_test.c"
 #include "transport/hystart_test.c"
 #include "app/dgcheck_test.c"
@@ -1690,6 +1693,7 @@ int main(void) {
   test_conntable_hash();
   test_bbr();
   test_drate();
+  test_bbr3_ctl();
   test_cubic();
   test_hystart();
   test_dgcheck();
