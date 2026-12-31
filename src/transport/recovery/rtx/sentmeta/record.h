@@ -2,6 +2,7 @@
 #define SENTMETA_RECORD_H
 
 #include "common/platform/sys/syscall.h"
+#include "transport/recovery/congestion/drate/drate.h"
 
 /* RFC 9002 A.1: real sent-packet metadata. Fixed-length ring, no dynamic
  * allocation. Tracks per-PN time_sent / ack_eliciting / in_flight / sent_bytes
@@ -11,15 +12,20 @@
 
 /** One tracked sent packet (RFC 9002 A.1.1). */
 typedef struct {
-  u64 pn;            /**< packet number */
-  u64 time_sent;     /**< send time, in the caller's clock unit */
-  usz sent_bytes;    /**< packet size */
-  usz held;          /**< bytes of it counted elsewhere (sentmeta_uncount) */
-  int ack_eliciting; /**< 1 if it carried an ack-eliciting frame */
-  int in_flight;     /**< 1 if its bytes count in total_in_flight */
-  int used;          /**< 1 while the slot holds a packet */
-  int app;           /**< 1 if it carried application data (STREAM/DATAGRAM) */
+  u64        pn;         /**< packet number */
+  u64        time_sent;  /**< send time, in the caller's clock unit */
+  drate_snap snap;       /**< delivery-rate state at the send */
+  u16        sent_bytes; /**< packet size */
+  u16        held; /**< bytes of it counted elsewhere (sentmeta_uncount) */
+  /* One bit each: five whole bytes would grow the record to 56 bytes. */
+  u8 ack_eliciting : 1; /**< 1 if it carried an ack-eliciting frame */
+  u8 in_flight : 1;     /**< 1 if its bytes count in total_in_flight */
+  u8 used : 1;          /**< 1 while the slot holds a packet */
+  u8 app : 1;   /**< 1 if it carried application data (STREAM/DATAGRAM) */
+  u8 probe : 1; /**< 1 if it is a PMTU probe (RFC 9000 14.4) */
 } sentmeta_pkt;
+
+_Static_assert(sizeof(sentmeta_pkt) == 48, "sentmeta_pkt must stay 48 bytes");
 
 /** The sent-packet ring and its running bytes-in-flight total. */
 typedef struct {
@@ -35,12 +41,14 @@ void sentmeta_init(sentmeta* m);
 
 /** A packet to record as sent. */
 typedef struct {
-  u64 pn;            /**< packet number */
-  u64 time_sent;     /**< send time */
-  int ack_eliciting; /**< 1 if it carries an ack-eliciting frame */
-  int in_flight;     /**< 1 if its bytes count in total_in_flight */
-  usz sent_bytes;    /**< packet size */
-  int app;           /**< 1 if it carries application data (STREAM/DATAGRAM) */
+  u64        pn;            /**< packet number */
+  u64        time_sent;     /**< send time */
+  int        ack_eliciting; /**< 1 if it carries an ack-eliciting frame */
+  int        in_flight;     /**< 1 if its bytes count in total_in_flight */
+  u16        sent_bytes;    /**< packet size */
+  int        app;   /**< 1 if it carries application data (STREAM/DATAGRAM) */
+  drate_snap snap;  /**< delivery-rate state at the send */
+  int        probe; /**< 1 if it is a PMTU probe (RFC 9000 14.4) */
 } sentmeta_out;
 
 /* RFC 9002 A.1 OnPacketSent: record one sent packet. Adds sent_bytes to

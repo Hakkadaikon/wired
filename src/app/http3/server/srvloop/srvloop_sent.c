@@ -192,8 +192,14 @@ int srvloop_send_onertt_rec(
   k = srvloop_sent_classify(l, in, out->len);
   sentmeta_on_sent(
       &p->sent, &(sentmeta_out){
-                    srvloop_tx_key(l, in->pn), l->now_ms, k.eliciting,
-                    pkt_in_flight(k.eliciting, k.padded), out->len, k.app});
+                    srvloop_tx_key(l, in->pn),
+                    l->now_ms,
+                    k.eliciting,
+                    pkt_in_flight(k.eliciting, k.padded),
+                    (u16)out->len,
+                    k.app,
+                    {0},
+                    0});
   srvloop_sent_elicit(l, k.eliciting);
   p->nonelicit_n = k.eliciting ? 0 : p->nonelicit_n + 1;
   srvloop_pn_skip_maybe(p);

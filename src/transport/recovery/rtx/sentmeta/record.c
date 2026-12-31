@@ -50,6 +50,8 @@ static void sentmeta_store(sentmeta_pkt* p, const sentmeta_out* pkt) {
   p->held          = 0;
   p->used          = 1;
   p->app           = pkt->app != 0;
+  p->probe         = pkt->probe != 0;
+  p->snap          = pkt->snap;
 }
 
 /* shortcut: a packet sent while all SENTMETA_CAP slots are live is not
@@ -92,7 +94,7 @@ void sentmeta_uncount(sentmeta* m, u64 pn, usz n) {
   if (i >= SENTMETA_CAP || !m->pkts[i].in_flight) {
     return;
   }
-  n = (usz)u64_min(n, m->pkts[i].sent_bytes - m->pkts[i].held);
-  m->pkts[i].held += n;
+  n               = (usz)u64_min(n, m->pkts[i].sent_bytes - m->pkts[i].held);
+  m->pkts[i].held = (u16)(m->pkts[i].held + n);
   m->total_in_flight -= n;
 }

@@ -4,7 +4,9 @@ static void test_sentmeta_on_sent_adds_inflight(void) {
   sentmeta m;
   sentmeta_init(&m);
 
-  CHECK(sentmeta_on_sent(&m, &(sentmeta_out){0, 100, 1, 1, 1200, 0}) == 1);
+  CHECK(
+      sentmeta_on_sent(&m, &(sentmeta_out){0, 100, 1, 1, 1200, 0, {0}, 0}) ==
+      1);
   CHECK(m.count == 1);
   CHECK(m.total_in_flight == 1200);
 }
@@ -14,7 +16,8 @@ static void test_sentmeta_on_sent_non_inflight_no_bytes(void) {
   sentmeta_init(&m);
 
   /* ACK-only packet: ack_eliciting=0, in_flight=0 -> no bytes counted. */
-  CHECK(sentmeta_on_sent(&m, &(sentmeta_out){5, 100, 0, 0, 40, 0}) == 1);
+  CHECK(
+      sentmeta_on_sent(&m, &(sentmeta_out){5, 100, 0, 0, 40, 0, {0}, 0}) == 1);
   CHECK(m.count == 1);
   CHECK(m.total_in_flight == 0);
 }
@@ -24,10 +27,10 @@ static void test_sentmeta_ring_full(void) {
   sentmeta_init(&m);
 
   for (usz i = 0; i < SENTMETA_CAP; i++) {
-    CHECK(sentmeta_on_sent(&m, &(sentmeta_out){i, 0, 1, 1, 1, 0}) == 1);
+    CHECK(sentmeta_on_sent(&m, &(sentmeta_out){i, 0, 1, 1, 1, 0, {0}, 0}) == 1);
   }
   CHECK(
-      sentmeta_on_sent(&m, &(sentmeta_out){9999, 0, 1, 1, 1, 0}) ==
+      sentmeta_on_sent(&m, &(sentmeta_out){9999, 0, 1, 1, 1, 0, {0}, 0}) ==
       0); /* full */
   CHECK(m.count == SENTMETA_CAP);
 }
@@ -37,8 +40,8 @@ static void test_sentmeta_ring_full(void) {
 static void test_sentmeta_uncount(void) {
   sentmeta m;
   sentmeta_init(&m);
-  sentmeta_on_sent(&m, &(sentmeta_out){1, 10, 1, 1, 1200, 0});
-  sentmeta_on_sent(&m, &(sentmeta_out){2, 20, 1, 1, 300, 0});
+  sentmeta_on_sent(&m, &(sentmeta_out){1, 10, 1, 1, 1200, 0, {0}, 0});
+  sentmeta_on_sent(&m, &(sentmeta_out){2, 20, 1, 1, 300, 0, {0}, 0});
   sentmeta_uncount(&m, 1, 1100);
   CHECK(m.total_in_flight == 400); /* 100 + 300 */
   sentmeta_uncount(&m, 1, 5000);   /* clamped at the 100 still counted */
@@ -57,7 +60,7 @@ static void test_sentmeta_next_matches_used(void) {
   sentmeta_init(&m);
   CHECK(sentmeta_next(&m, 0) == SENTMETA_CAP);
   for (usz i = 0; i < SENTMETA_CAP; i++) {
-    sentmeta_out o = {i, 1, 1, 1, 10, 0};
+    sentmeta_out o = {i, 1, 1, 1, 10, 0, {0}, 0};
     CHECK(sentmeta_on_sent(&m, &o));
   }
   CHECK(sentmeta_next(&m, SENTMETA_CAP - 1) == SENTMETA_CAP - 1);
@@ -70,7 +73,7 @@ static void test_sentmeta_next_matches_used(void) {
   }
   for (usz i = 0; i < SENTMETA_CAP && n == 0; i++) { /* the first free slot */
     if (!m.pkts[i].used) {
-      CHECK(sentmeta_on_sent(&m, &(sentmeta_out){900, 1, 1, 1, 10, 0}));
+      CHECK(sentmeta_on_sent(&m, &(sentmeta_out){900, 1, 1, 1, 10, 0, {0}, 0}));
       CHECK(sentmeta_find(&m, 900) == i); /* is the next one handed out */
       n = 1;
     }
@@ -93,7 +96,27 @@ static void test_sentmeta_next_matches_used(void) {
   CHECK(n == 0 && m.count == 0 && sentmeta_find(&m, 900) == SENTMETA_CAP);
 }
 
+/* The record stays 48 bytes with the delivery-rate snapshot in it, and what
+ * was sent reads back: the snapshot, the probe flag, the largest size. */
+static void test_sentmeta_snapshot(void) {
+  sentmeta   m;
+  drate_snap s = {1, 2, 3, 4, 5, 6};
+  CHECK(sizeof(sentmeta_pkt) == 48);
+  sentmeta_init(&m);
+  CHECK(sentmeta_on_sent(&m, &(sentmeta_out){7, 100, 1, 1, 1452, 1, s, 1}));
+  CHECK(sentmeta_on_sent(&m, &(sentmeta_out){8, 100, 1, 1, 65535, 0, s, 0}));
+  CHECK(m.pkts[0].snap.delivered == 1 && m.pkts[0].snap.lost == 2);
+  CHECK(m.pkts[0].snap.delivered_us == 3 && m.pkts[0].snap.first_sent_us == 4);
+  CHECK(m.pkts[0].snap.sent_us == 5 && m.pkts[0].snap.tx_inflight == 6);
+  CHECK(m.pkts[0].probe == 1 && m.pkts[1].probe == 0);
+  CHECK(m.pkts[0].ack_eliciting && m.pkts[0].in_flight && m.pkts[0].app);
+  CHECK(m.pkts[0].sent_bytes == 1452 && m.pkts[0].held == 0);
+  sentmeta_uncount(&m, 8, 65535);
+  CHECK(m.pkts[1].held == 65535 && m.total_in_flight == 1452);
+}
+
 void test_sentmeta(void) {
+  test_sentmeta_snapshot();
   test_sentmeta_next_matches_used();
   test_sentmeta_uncount();
   test_sentmeta_on_sent_adds_inflight();

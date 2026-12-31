@@ -156,7 +156,8 @@ static void sr_make_confirmed_conn(
 
 /* The confirmation packet, the last one sent, is in flight unacknowledged. */
 static void sr_owe_confirm(srvrun_conn* c) {
-  sentmeta_out pkt = {c->l.path[0].tx_pn - 1, c->l.now_ms, 1, 1, 600, 0};
+  sentmeta_out pkt = {
+      c->l.path[0].tx_pn - 1, c->l.now_ms, 1, 1, 600, 0, {0}, 0};
   CHECK(sentmeta_on_sent(&c->l.path[0].sent, &pkt) == 1);
   c->l.ackst.hs_done_pn1 = c->l.path[0].tx_pn;
 }
@@ -165,7 +166,7 @@ static void sr_owe_confirm(srvrun_conn* c) {
  * sent at sent_ms -- what srvrun_send_stream_slice leaves there (its bytes
  * counted by the send session, not the record). */
 static void sr_rec_sent(srvrun_conn* c, u64 pn, u64 sent_ms) {
-  sentmeta_out o = {pn, sent_ms, 1, 0, SRVRUN_CHUNK, 1};
+  sentmeta_out o = {pn, sent_ms, 1, 0, SRVRUN_CHUNK, 1, {0}, 0};
   CHECK(sentmeta_on_sent(&c->l.path[0].sent, &o) == 1);
 }
 
@@ -7838,7 +7839,8 @@ static void test_srvrun_css_quarter_growth_on_ack(void) {
     u64               w0 = c->pth[0].cc.cwnd;
     CHECK(wired_sendsess_take(&c->resp[0].sess, &sl) == 1);
     CHECK(wired_sendsess_sent(&c->resp[0].sess, &sl, 0, 0) == 1);
-    sentmeta_on_sent(&c->l.path[0].sent, &(sentmeta_out){0, 0, 1, 1, 100, 1});
+    sentmeta_on_sent(
+        &c->l.path[0].sent, &(sentmeta_out){0, 0, 1, 1, 100, 1, {0}, 0});
     c->l.path[0].tx_pn = 1;
     c->l.path[0].ack_n = 1; /* ack_lo/hi[0] = 0 */
     srvrun_cc_range(c, &c->resp[0].sess, 0, 0);
@@ -17082,7 +17084,8 @@ static void sr_take_sent_rec(srvrun_conn* c, u64 pn, u64 t) {
   CHECK(wired_sendsess_take(&c->resp[0].sess, &sl) == 1);
   CHECK(wired_sendsess_sent(&c->resp[0].sess, &sl, pn, t) == 1);
   sentmeta_on_sent(
-      &c->l.path[0].sent, &(sentmeta_out){pn, t, 1, 1, SRVRUN_CHUNK, 1});
+      &c->l.path[0].sent,
+      &(sentmeta_out){pn, t, 1, 1, SRVRUN_CHUNK, 1, {0}, 0});
 }
 
 /* RFC 9002 7.3.1/7.3.2: a loss event starts a new recovery period ONLY when
@@ -28928,7 +28931,7 @@ static void test_srvrun_reconfirm_on_loss(void) {
 static void test_srvrun_reconfirm_lost_per_path(void) {
   srvrun_conn* c    = sr_sl_fixture_owed();
   int          slot = WIRED_PATH_SLOTS - 1;
-  sentmeta_out pkt  = {pnkey_of(slot, 5), 0, 1, 1, 600, 0};
+  sentmeta_out pkt  = {pnkey_of(slot, 5), 0, 1, 1, 600, 0, {0}, 0};
   sentmeta_init(&c->l.path[0].sent);
   CHECK(sentmeta_on_sent(&c->l.path[slot].sent, &pkt) == 1);
   c->l.ackst.hs_done_pn1 = pnkey_of(slot, 5) + 1;
@@ -29222,7 +29225,7 @@ static void test_srvrun_noprog_bulk_download_acks_stay_open(void) {
  * acknowledged and never lost, so every later send goes unrecorded. */
 static void sr_np_fill_sent(srvrun_conn* c) {
   for (u64 i = 0; c->l.path[0].sent.count < SENTMETA_CAP; i++) {
-    sentmeta_out o = {(1ull << 40) + i, 0, 0, 0, 0, 0};
+    sentmeta_out o = {(1ull << 40) + i, 0, 0, 0, 0, 0, {0}, 0};
     CHECK(sentmeta_on_sent(&c->l.path[0].sent, &o) == 1);
   }
 }

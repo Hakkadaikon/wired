@@ -181,6 +181,7 @@
 #include "transport/recovery/congestion/cc/ecn.c"
 #include "transport/recovery/congestion/cc/pacing.c"
 #include "transport/recovery/congestion/cc/persistent.c"
+#include "transport/recovery/congestion/drate/drate.c"
 #include "crypto/symmetric/aead/chacha/aead.c"
 #include "crypto/symmetric/aead/chacha/chacha20.c"
 #include "crypto/symmetric/aead/chacha/poly1305.c"
@@ -1143,6 +1144,7 @@
 #include "transport/demux_test.c"
 #include "transport/conntable_test.c"
 #include "transport/bbr_test.c"
+#include "transport/drate_test.c"
 #include "transport/cubic_test.c"
 #include "transport/hystart_test.c"
 #include "app/dgcheck_test.c"
@@ -1687,6 +1689,7 @@ int main(void) {
   test_conntable();
   test_conntable_hash();
   test_bbr();
+  test_drate();
   test_cubic();
   test_hystart();
   test_dgcheck();

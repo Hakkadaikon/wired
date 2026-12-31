@@ -1607,7 +1607,8 @@ static void test_srvrun_cc_path_restart_while_limited(void) {
 static void srvrec_record_full(srvrun_conn* c) {
   for (u64 i = 0; i < SENTMETA_CAP; i++) {
     CHECK(sentmeta_on_sent(
-        &c->l.path[0].sent, &(sentmeta_out){1000000 + i, 0, 0, 0, 0, 0}));
+        &c->l.path[0].sent,
+        &(sentmeta_out){1000000 + i, 0, 0, 0, 0, 0, {0}, 0}));
   }
 }
 
@@ -1665,7 +1666,7 @@ static void srvrec_unrecorded_tail(srvrun_conn* c, struct lp_fix* f, usz n) {
   u64        pn = 10;
   srvrec_conn(c, f, body, n * SRVRUN_CHUNK, &ob);
   while (sentmeta_on_sent(
-      &c->l.path[0].sent, &(sentmeta_out){pn, 0, 1, 1, 0, 1})) {
+      &c->l.path[0].sent, &(sentmeta_out){pn, 0, 1, 1, 0, 1, {0}, 0})) {
     pn++;
   }
   CHECK(pn < 300);

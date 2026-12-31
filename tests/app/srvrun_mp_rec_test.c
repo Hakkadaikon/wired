@@ -529,7 +529,8 @@ static void test_srvrun_mp_rec_back_unrecorded(void) {
   srvrun_conn* c  = t->c;
   u64          pn = 100, ping;
   while (sentmeta_on_sent(
-      &c->l.path[1].sent, &(sentmeta_out){pnkey_of(1, pn), 1000, 1, 1, 0, 1})) {
+      &c->l.path[1].sent,
+      &(sentmeta_out){pnkey_of(1, pn), 1000, 1, 1, 0, 1, {0}, 0})) {
     pn++;
   }
   c->l.path[1].last_elicit_ms = 1000;
@@ -557,7 +558,8 @@ static void test_srvrun_mp_rec_back_older(void) {
   u64          now = t->ctx.now_ms;
   for (u64 pn = 100; pn < 102; pn++) {
     CHECK(sentmeta_on_sent(
-        &c->l.path[1].sent, &(sentmeta_out){pnkey_of(1, pn), now, 1, 1, 0, 1}));
+        &c->l.path[1].sent,
+        &(sentmeta_out){pnkey_of(1, pn), now, 1, 1, 0, 1, {0}, 0}));
   }
   c->l.path[1].tx_pn = 102;
   mprec_ack(t, 1, 101, 101, now + 10);
