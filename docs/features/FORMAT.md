@@ -73,6 +73,7 @@
 | draft-ietf-quic-qmux | `QMUX` |
 | draft-nandakumar-moq-qmux-moqt | `MQQX` |
 | draft-lcurley-qmux-websocket | `QXWS` |
+| draft-ietf-ccwg-bbr | `BBR` |
 | draft-kazuho-httpbis-http3-over-qmux | `H3QX` |
 | rfc6455 | `6455` |
 
