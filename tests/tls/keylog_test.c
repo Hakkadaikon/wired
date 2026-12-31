@@ -10,7 +10,7 @@
 #include "tls/keys/schedule_drive/keyschedule.h"
 #include "transport/conn/pnspace/crypto_stream/crypto_tx.h"
 
-/* NSS Key Log Format (draft-ietf-tls-keylogfile 3/4; RFC 9846 7.1 names the
+/* NSS Key Log Format (RFC 9850 2; RFC 9846 7.1 names the
  * secrets): a server whose client Finished verified appends one line per
  * TLS 1.3 secret -- "<LABEL> <client_random hex> <secret hex>\n" -- with
  * CLIENT_EARLY_TRAFFIC_SECRET first only when 0-RTT was accepted. The

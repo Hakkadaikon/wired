@@ -17,7 +17,7 @@ static int srv_dispatch(wired_server* s, const u8* msg, usz len);
 static int srv_take_one(wired_server* s);
 static int srv_take_all(wired_server* s);
 
-/* NSS Key Log Format (SSLKEYLOGFILE, draft-ietf-tls-keylogfile 3/4): one
+/* NSS Key Log Format (SSLKEYLOGFILE, RFC 9850 2): one
  * "<LABEL> <client_random> <secret>" line per secret. */
 static void srv_keylog_line(
     const wired_server* s, const char* label, const u8* secret) {
