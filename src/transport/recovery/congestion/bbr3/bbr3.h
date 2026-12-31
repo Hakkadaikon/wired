@@ -2,6 +2,7 @@
 #define BBR3_BBR3_H
 
 #include "common/platform/sys/syscall.h"
+#include "transport/recovery/congestion/drate/drate.h"
 
 /** @file
  * BBRv3 congestion control (draft-ietf-ccwg-bbr-07). A pure state machine
@@ -112,6 +113,14 @@ void bbr3_init(bbr3* b, u64 now_us, u64 init_cwnd, u64 mss, u32 seed);
 
 /** C.SMSS changed. */
 void bbr3_set_mss(bbr3* b, u64 mss);
+
+/** HandleLostPacket (5.5.10.2), once per packet declared lost: after the
+ * step's drate_on_acked calls, before drate_finish and bbr3_on_ack. d->lost
+ * already includes its bytes, the size given to drate_on_sent. p = 0: a
+ * packet without a snapshot; pass 0 also for a zero snapshot or one from
+ * before drate_init. */
+void bbr3_on_lost(
+    bbr3* b, const drate* d, u64 bytes, const drate_snap* p, const bbr3_now* n);
 
 /** C.cwnd, in bytes. */
 u64 bbr3_cwnd(const bbr3* b);

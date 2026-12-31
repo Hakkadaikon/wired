@@ -23,20 +23,25 @@ static inline int bbr3_sent_since(const drate_sample* rs, u64 delivered) {
 }
 
 /* Order on every ACK (UpdateOnACK, 5.2.3):
- *  1. UpdateLatestDeliverySignals: sets loss_round_start for step 3.
+ *  1. bbr3_update_latest: sets loss_round_start for steps 3, 5 and 8.
  *  2. bbr3_update_max_bw: sets round_start for all that follows.
- *  3. The rest of UpdateCongestionSignals: the short-term bounds, at the
- *     end of a loss round; they start from the new max_bw.
+ *  3. bbr3_adapt_bounds, the rest of UpdateCongestionSignals: the
+ *     short-term bounds, at the end of a loss round; they start from the
+ *     new max_bw.
  *  4. bbr3_update_extra_acked: uses the bw of the step before. Not to be
  *     skipped: a round start it misses leaves an old slot in the window.
- *  5. The state checks: full pipe, STARTUP, DRAIN, PROBE_BW.
+ *  5. The state checks: full pipe, STARTUP (first
+ *     bbr3_check_startup_loss), DRAIN, PROBE_BW.
  *  6. bbr3_update_min_rtt: probe_rtt_cwnd needs the old bw and the old
  *     min_rtt. The first sample also sets the initial pacing rate.
  *  7. CheckProbeRTT: uses min_rtt_expired from step 6.
- *  8. AdvanceLatestDeliverySignals: after every reader of the round's
+ *  8. bbr3_advance_latest: after every reader of the round's
  *     bw_latest, inflight_latest and loss_events_in_round.
  *  9. bbr3_bound_bw: the new bw, from max_bw and the bounds of step 3.
- * 10. bbr3_update_control: the new state's gains and caps on the new bw. */
+ * 10. bbr3_end_recovery: restores cwnd. After step 5, because the ACK that
+ *     ends the first loss round usually ends the recovery too, and STARTUP
+ *     is left on loss only in recovery; before step 11, which caps cwnd.
+ * 11. bbr3_update_control: the new state's gains and caps on the new bw. */
 
 /* ---- bbr3_model.c ---- */
 
@@ -92,5 +97,44 @@ void bbr3_restore_cwnd(bbr3* b);
 
 /** UpdateControlParameters (5.2.3): pacing rate, then cwnd. */
 void bbr3_update_control(bbr3* b, const drate* d, const drate_sample* rs);
+
+/* ---- bbr3_loss.c ---- */
+
+/** NoteLoss (5.5.10.2). The first loss outside a recovery begins one and
+ * saves cwnd and the undo state (5.5.11.1). */
+void bbr3_note_loss(bbr3* b, const drate* d, u64 now_us);
+
+/** IsInflightTooHigh (5.5.10.2): more than 2% of tx_inflight was lost. */
+int bbr3_too_high(const drate_sample* rs);
+
+/** TargetInflight (5.3.3.8). */
+u64 bbr3_target_inflight(const bbr3* b);
+
+/** HandleInflightTooHigh (5.5.10.2) except its transition: 1 if the state is
+ * PROBE_UP, and the caller has to start PROBE_DOWN at once. */
+int bbr3_handle_too_high(bbr3* b, const drate_sample* rs);
+
+/** UpdateLatestDeliverySignals (5.5.10.3). */
+void bbr3_update_latest(bbr3* b, const drate* d, const drate_sample* rs);
+
+/** AdvanceLatestDeliverySignals (5.5.10.3). */
+void bbr3_advance_latest(bbr3* b, const drate_sample* rs);
+
+/** ResetCongestionSignals (5.5.10.3). */
+void bbr3_reset_signals(bbr3* b);
+
+/** UpdateCongestionSignals (5.5.10.3) after its UpdateMaxBw. */
+void bbr3_adapt_bounds(bbr3* b);
+
+/** ResetShortTermModel (5.5.10.3). */
+void bbr3_reset_shortterm(bbr3* b);
+
+/** CheckStartupHighLoss (5.3.1.3). It only marks the pipe as full:
+ * CheckStartupDone leaves STARTUP. */
+void bbr3_check_startup_loss(bbr3* b, const drate_sample* rs);
+
+/** Loss recovery ends with the ACK of a packet sent after it began (RFC 9002
+ * 7.3.2), and cwnd returns to the last known good one (5.6.4.4). */
+void bbr3_end_recovery(bbr3* b, const drate_sample* rs);
 
 #endif

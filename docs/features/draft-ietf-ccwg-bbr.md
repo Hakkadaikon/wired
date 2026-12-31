@@ -162,7 +162,7 @@
   - note: 疑似コードは、損失と宣言したパケット 1 個を 1 回と数えます。
 - [ ] BBR-074 (§5.3.1.3) 1 ラウンドトリップの損失率が 2% を超えない場合、サーバーは損失を理由に Startup を終えてはならない。
 - [ ] BBR-075 (§5.3.1.3, 付録 A.2) 損失で Startup を終える 3 つの条件がそろったとき、サーバーは BBR.full_bw_reached を真に設定しなければならない。
-  - note: 付録 A.2 は BBR.full_bw_now も真になるとしますが、疑似コードと本文は BBR.full_bw_reached だけを設定します。この項目は疑似コードと本文に従います。
+  - note: 付録 A.2 は BBR.full_bw_now も真になるとしますが、疑似コードと本文は BBR.full_bw_reached だけを設定します。実装は付録 A.2 に合わせて両方を設定します。
 - [ ] BBR-076 (§5.3.1.3) 損失で Startup を終えるとき、サーバーは BBR.undo_state を Startup に設定しなければならない。
 - [ ] BBR-077 (§5.3.1.3) 損失で Startup を終えるとき、サーバーは BBR.inflight_longterm を BBR.bdp と BBR.inflight_latest の大きいほうに設定しなければならない。
 
@@ -318,8 +318,9 @@
 - [ ] BBR-162 (§5.5.10.2) C.inflight が多すぎたと判定したサンプルがアプリケーション律速の場合、サーバーは BBR.inflight_longterm を変更してはならない。
   - note: 付録 A.6 は、アプリケーション律速かどうかにかかわらず更新するとしていて、疑似コードと食い違います。この項目は疑似コードと本文に従います。
 - [ ] BBR-163 (§5.5.10.2) 損失で ProbeBW_UP を終えるとき、サーバーは BBR.undo_state を ProbeBW_UP に設定しなければならない。
-  - note: 疑似コードのとおりに実行すると、同じ ACK で続けて損失と宣言したパケットが、この値を None に戻します。
-- [ ] BBR-164 (§5.5.10.2) ラウンドで最初の損失を検出したとき、サーバーは BBR.loss_round_delivered を C.delivered に設定し、取り消し用の状態を保存しなければならない。
+  - note: 疑似コードのとおりに実行すると、同じ ACK で続けて損失と宣言したパケットが、この値を None に戻します。BBR-178 の読み方では戻りません。
+- [ ] BBR-164 (§5.5.10.2) ラウンドで最初の損失を検出したとき、サーバーは BBR.loss_round_delivered を C.delivered に設定しなければならない。
+  - note: 疑似コードはここで取り消し用の状態も保存しますが、BBR-178 のとおり、保存は損失回復の始まりに 1 回だけとします。
 - [ ] BBR-165 (§5.5.10.2) パケットを損失と宣言したとき、サーバーは BBR.is_loss_in_round を真にし、BBR.loss_events_in_round を 1 増やさなければならない。
 - [ ] BBR-166 (§5.5.10.2) BBR.check_probe_loss が偽の場合、サーバーは損失と宣言したパケットを BBR.inflight_longterm の引き下げに使ってはならない。
 - [ ] BBR-167 (§5.5.10.2) 帯域の探査中のパケットを損失と宣言したとき、サーバーはそのパケットの P.tx_in_flight、C.lost - P.lost、P.is_app_limited で損失率を判定しなければならない。
@@ -341,7 +342,7 @@
 ## §5.5.11 不要だった損失回復を検出したときのモデルの更新
 
 - [ ] BBR-178 (§5.5.11.1, 付録 A.18, 付録 A.19) 損失回復が始まったとき、サーバーは C.cwnd、BBR.bw_shortterm、BBR.inflight_shortterm、BBR.inflight_longterm を保存し、BBR.undo_state を None にしなければならない。
-  - note: 付録 A.18 と A.19 は BBR.state も保存するとしますが、疑似コードは BBR.undo_state を None にします。疑似コードの NoteLoss() は、同じ損失回復の中でもラウンドごとに保存し直します。
+  - note: 付録 A.18 と A.19 は BBR.state も保存するとしますが、疑似コードは BBR.undo_state を None にします。疑似コードの NoteLoss() は、同じ損失回復の中でもラウンドごとに保存し直しますが、この項目は本文に従い、損失回復ごとに 1 回だけ保存すると読みます。
 - [ ] BBR-179 (§5.5.11.2, 付録 A.18, 付録 A.19) 損失回復が不要だったと判明したとき、サーバーは保存した値まで C.cwnd を戻さなければならない。
 - [ ] BBR-180 (§5.5.11.2) 損失回復が不要だったと判明したとき、サーバーは BBR.is_loss_in_round を偽、BBR.loss_events_in_round を 0 に戻し、帯域到達の推定をやり直さなければならない。
 - [ ] BBR-181 (§5.5.11.2, 付録 A.18, 付録 A.19) 損失回復が不要だったと判明したとき、サーバーは BBR.bw_shortterm、BBR.inflight_shortterm、BBR.inflight_longterm を、それぞれ現在の値と保存した値の大きいほうに設定しなければならない。
