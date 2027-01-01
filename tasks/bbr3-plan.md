@@ -27,7 +27,7 @@
 - **One sample per server step.** All ACK frames of a step count as one ACK (as `srvrun_ackstep` does).
 - **Clock:** `srvrun_step_us`, frozen for the step. `P.send_time` is that value. `wired_srvloop` gets `now_us`, set wherever `now_ms` is set.
 - **Where the sampler lives:** a `drate` in each `srvloop_path`, beside its sent-packet record, so the one place that records a packet can take the snapshot. Only packets that count as in flight touch it; an ACK-only packet does not.
-- **Order within a step, per path:** recorded and unrecorded ACKs; ECN; losses; the in-flight resync; `drate_finish`; `bbr3_on_ack` at the place of `srvrun_cc_tick`, and only if the step acknowledged bytes. `RS.lost` is computed in `drate_finish`, after the loss pass, from the snapshot's `lost`.
+- **Order within a step, per path:** recorded and unrecorded ACKs; `bbr3_on_spurious`; ECN; losses; the in-flight resync; `drate_finish`; `bbr3_on_ack` at the place of `srvrun_cc_tick`, and only if the step acknowledged bytes or undid a loss response; `bbr3_on_persistent`. `RS.lost` is computed in `drate_finish`, after the loss pass, from the snapshot's `lost`.
 - **Loss source:** `srvrun_rec_check`, before `sentmeta_reclaim`, because that pass sees every packet (STREAM, DATAGRAM, control) and still has the snapshot. Left out: packets not in flight; packets below `mig.cc_from_pn`; PMTU probes (RFC 9000 14.4), flagged in the record when sent.
 - **Packets the full record refused** (over `SENTMETA_CAP` in flight): STREAM slices count in `delivered` and `lost` by their payload (found in the session pass, before `srvrun_rec_detect`), with their send time, so the send clock advances and recovery can end. Refused DATAGRAM and control packets are counted nowhere, today as after this change: recorded in `docs/security/feature-gaps.md` or the limitations page.
 - **Initial rate (5.6.2):** no RTT sample means srtt 0, never the estimator's seed value. The rate is computed again once, at the first sample. Without that, STARTUP would be paced from 1 ms and never slow down.
@@ -47,8 +47,8 @@
 - **The full-pipe estimator is also reset when `inflight_longterm` grows.** In the order of the pseudocode the bound has already passed `cwnd` when IsTimeToGoDown() looks, and with large ACKs the probe would end as a plateau.
 - **At least one round between probes** (5.3.3.8.3), also for a BDP below one packet: a PROBE_DOWN that ends before its round never starts a new cycle for `max_bw`, which then cannot fall. The count starts at 0 or 1, so the floor is 2.
 - **InLossRecovery():** from the first loss until a packet sent after it is acknowledged (RFC 9002 7.3.2), kept inside `bbr3`.
-- **RTO:** QUIC has none. On persistent congestion `cwnd` becomes BBR's minimum window, MinPipeCwnd (RFC 9002 7.6.2; its 2 packets are a recommendation). The state was already saved when the losses were noted and is not saved again. A PTO alone changes nothing (RFC 9002 6.2).
-- **ECN (3.7: CE MUST be treated as congestion):** `ecn_track_on_counts` returns whether the CE count rose, and `srvrun` calls `bbr3_on_ce`: the loss note of 5.5.10.2, and while a bandwidth probe is checked for loss it ends the probe as too much loss does.
+- **RTO:** QUIC has none. On persistent congestion `cwnd` becomes BBR's minimum window, MinPipeCwnd (RFC 9002 7.6.2; its 2 packets are a recommendation). The state was already saved when the losses were noted and is not saved again. The recovery ends there (RFC 9002 B.8), so a later loss begins a new episode, which can be undone on its own; `prior_cwnd` falls too, so neither an ACK nor the end of PROBE_RTT brings the old window back, but an undo does. The full-pipe estimate and the round's loss count start over, so the outage does not end STARTUP. A PTO alone changes nothing (RFC 9002 6.2).
+- **ECN (3.7: CE MUST be treated as congestion):** `ecn_track_on_counts` returns whether the CE count rose, and `srvrun` calls `bbr3_on_ce`: the loss note of 5.5.10.2, and while a bandwidth probe is checked for loss it ends the probe as too much loss does; `inflight_longterm` is not raised again while that episode's recovery lasts. Known limit: marks alone never end STARTUP, whose exit also needs more than 2% of bytes lost.
 - **Randomness:** `rng_bytes` seeds one word, drawn only when BBR is chosen; `bbr3` steps it with xorshift. It spreads probe times and is not a secret.
 - **TargetInflight() in rounds** is compared in packets: bytes divided by `mss`.
 - **Send quantum:** the pacer's bucket stays as it is; `send_quantum` is computed for the offload budget only.
@@ -166,7 +166,7 @@ void bbr3_note_cwnd_limited(bbr3* b);
 **Produces:**
 
 ```c
-void bbr3_on_spurious(bbr3* b, const drate* d, const bbr3_now* n);
+void bbr3_on_spurious(bbr3* b, const drate* d);
 void bbr3_on_persistent(bbr3* b);
 void bbr3_on_ce(bbr3* b, const drate* d, const drate_sample* rs, const bbr3_now* n);
 u32  bbr3_loss_episode(const bbr3* b); /* changes when a new one starts */
@@ -211,8 +211,8 @@ u32  bbr3_loss_episode(const bbr3* b); /* changes when a new one starts */
 
 **Files:** Create `src/transport/recovery/rtx/lostring/lostring.h`, `.c`; modify `srvrun_recover.c`. Test: `tests/transport/lostring_test.c`, `tests/app/srvrun_rec_test.c`.
 
-- [ ] A ring of the last 16 packets declared lost (key, bytes, episode), for BBR paths, cleared on migration. An ACK of one counts its bytes as delivered (2.2 SHOULD) but never in `ackstep.cc_bytes`. When every packet of the current episode was delivered after all, call `bbr3_on_spurious`; never for an episode of more than 16 losses or with a CE mark.
-- [ ] Tests: reordering beyond the threshold with a later ACK undoes the response; one real loss in the episode prevents it.
+- [ ] A ring of the last 16 packets declared lost (key, bytes, episode), for BBR paths, cleared on migration. An ACK of one counts its bytes as delivered (2.2 SHOULD) but never in `ackstep.cc_bytes`. When every packet of the current episode was delivered after all, call `bbr3_on_spurious`, and run `bbr3_on_ack` in that step even if the late ACK is all it holds, because that is what caps the restored window; never for an episode of more than 16 losses or with a CE mark.
+- [ ] Tests: reordering beyond the threshold with a later ACK undoes the response; one real loss in the episode prevents it. Measure how long STARTUP takes when an episode of more than 16 losses proves spurious (the reviewer saw up to 7 s) and find the cause.
 
 ### Task 11: Documents
 

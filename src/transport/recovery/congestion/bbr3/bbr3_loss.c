@@ -11,6 +11,7 @@ static u64 bbr3_beta(u64 v) { return v * 70 / 100; }
 /* SaveStateUponLoss (5.5.11.1). bbr3_save_cwnd reads in_recovery. */
 static void bbr3_begin_recovery(bbr3* b, u64 now_us) {
   bbr3_save_cwnd(b);
+  b->undo_cwnd               = b->prior_cwnd;
   b->undo_state              = BBR3_NO_STATE;
   b->undo_bw_shortterm       = b->bw_shortterm;
   b->undo_inflight_shortterm = b->inflight_shortterm;
@@ -18,6 +19,7 @@ static void bbr3_begin_recovery(bbr3* b, u64 now_us) {
   b->recovery_us             = now_us;
   b->in_recovery             = 1;
   b->episode_ce              = 0;
+  b->undo_saved              = 1;
   b->loss_episode++;
 }
 

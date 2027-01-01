@@ -58,7 +58,7 @@ static void test_bbr3_init(void) {
   CHECK(b.probe_rtt_done_us == 0 && b.probe_rtt_round_done == 0);
   CHECK(b.probe_rtt_cwnd == BBR3_INF && b.inflight_longterm == BBR3_INF);
   CHECK(b.undo_bw_shortterm == 0 && b.undo_inflight_shortterm == 0);
-  CHECK(b.undo_inflight_longterm == 0);
+  CHECK(b.undo_inflight_longterm == 0 && b.undo_cwnd == 0);
   CHECK(b.extra_acked_start_us == BBR3_T0 && b.extra_acked_delivered == 0);
   CHECK(b.extra_acked == 0 && b.extra_acked_filter[9] == 0);
   CHECK(b.probe_up_acked_per_inc == BBR3_INF && b.bw_probe_up_acked == 0);

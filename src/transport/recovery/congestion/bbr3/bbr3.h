@@ -71,6 +71,7 @@ typedef struct {
   u64 probe_rtt_done_us; /**< BBR.probe_rtt_done_stamp; 0 = not set */
   u64 probe_rtt_cwnd;
   /* Undo (2.15). */
+  u64 undo_cwnd; /**< cwnd to return to; prior_cwnd also serves PROBE_RTT */
   u64 undo_bw_shortterm;
   u64 undo_inflight_shortterm;
   u64 undo_inflight_longterm;
@@ -98,6 +99,7 @@ typedef struct {
   u8 in_recovery; /**< InLossRecovery() */
   u8 is_loss_in_round;
   u8 episode_ce; /**< the loss episode holds a CE mark: no undo */
+  u8 undo_saved; /**< the last loss episode was not undone yet */
   /** The window was full: bit 0 in this round, bit 1 in the last whole
    * one. */
   u8 is_cwnd_limited;
@@ -124,9 +126,33 @@ void bbr3_set_mss(bbr3* b, u64 mss);
 void bbr3_on_lost(
     bbr3* b, const drate* d, u64 bytes, const drate_snap* p, const bbr3_now* n);
 
-/** UpdateOnACK (5.2.3), once per step that acknowledged bytes: after
- * drate_finish, with the bytes in flight after the step's ACKs and losses.
- * PROBE_RTT marks d as application-limited. */
+/** The number of the last loss episode; changes when a new one starts. Read
+ * it after bbr3_on_lost to learn which one the packet belongs to. */
+u32 bbr3_loss_episode(const bbr3* b);
+
+/** HandleSpuriousLossDetection (5.5.11.2): every packet of the episode
+ * bbr3_loss_episode() was delivered after all. After the step's
+ * drate_on_acked calls, and before bbr3_on_ce and bbr3_on_lost, which can
+ * begin another episode. Does nothing for an episode with a CE mark or one
+ * undone already. bbr3_on_ack must follow in the same step, even if the late
+ * ACK is all the step holds: it caps the restored cwnd. */
+void bbr3_on_spurious(bbr3* b, const drate* d);
+
+/** Persistent congestion (RFC 9002 7.6.2): cwnd falls to the minimum window.
+ * After the step's bbr3_on_lost calls and its bbr3_on_ack, which would add
+ * the acknowledged bytes on top of that window. bbr3_on_spurious can still
+ * undo it. */
+void bbr3_on_persistent(bbr3* b);
+
+/** The peer's CE count rose (3.7), once per step: after the step's
+ * drate_on_acked calls, before bbr3_on_lost. rs is the step's sample; what
+ * drate_finish adds is not used. */
+void bbr3_on_ce(
+    bbr3* b, const drate* d, const drate_sample* rs, const bbr3_now* n);
+
+/** UpdateOnACK (5.2.3), once per step that acknowledged bytes or undid a
+ * loss response: after drate_finish, with the bytes in flight after the
+ * step's ACKs and losses. PROBE_RTT marks d as application-limited. */
 void bbr3_on_ack(bbr3* b, drate* d, const drate_sample* rs, const bbr3_now* n);
 
 /** OnTransmit (5.2.2, 5.4.1), before drate_on_sent; n->inflight does not

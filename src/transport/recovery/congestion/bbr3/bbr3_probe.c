@@ -12,8 +12,7 @@ void bbr3_start_down(bbr3* b, const drate* d, u64 now_us) {
   b->state = BBR3_PROBE_DOWN;
 }
 
-/* StartProbeBW_REFILL. */
-static void bbr3_start_refill(bbr3* b, const drate* d) {
+void bbr3_start_refill(bbr3* b, const drate* d) {
   bbr3_reset_shortterm(b);
   b->bw_probe_up_rounds       = 0;
   b->bw_probe_up_acked        = 0;
@@ -60,8 +59,15 @@ static void bbr3_grow_longterm(bbr3* b, const drate_sample* rs) {
   }
 }
 
+/* 1 during a recovery with a CE mark. Its ACKs are for packets sent before the
+ * response: RS.lost is 0, although their volume was too high. */
+static int bbr3_ce_recovery(const bbr3* b) {
+  return b->in_recovery && b->episode_ce;
+}
+
 static int bbr3_longterm_safe(const bbr3* b, const drate_sample* rs) {
-  return b->inflight_longterm != BBR3_INF && !bbr3_too_high(rs);
+  return b->inflight_longterm != BBR3_INF && !bbr3_too_high(rs) &&
+         !bbr3_ce_recovery(b);
 }
 
 /* The second half of AdaptLongTermModel: what was sent without much loss

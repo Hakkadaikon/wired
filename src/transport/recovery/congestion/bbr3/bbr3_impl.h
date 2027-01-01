@@ -131,6 +131,9 @@ void bbr3_reset_full_bw(bbr3* b, u64 rate);
 /** StartProbeBW_DOWN (5.3.3.9). */
 void bbr3_start_down(bbr3* b, const drate* d, u64 now_us);
 
+/** StartProbeBW_REFILL (5.3.3.9). */
+void bbr3_start_refill(bbr3* b, const drate* d);
+
 /** UpdateProbeBWCyclePhase (5.3.3.9), with AdaptLongTermModel. */
 void bbr3_update_cycle(
     bbr3* b, const drate* d, const drate_sample* rs, const bbr3_now* n);
