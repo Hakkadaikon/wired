@@ -32,7 +32,7 @@
 - **Packets the full record refused** (over `SENTMETA_CAP` in flight): STREAM slices count in `delivered` and `lost` by their payload (found in the session pass, before `srvrun_rec_detect`), with their send time, so the send clock advances and recovery can end. Refused DATAGRAM and control packets are counted nowhere, today as after this change: recorded in `docs/security/feature-gaps.md` or the limitations page.
 - **Initial rate (5.6.2):** no RTT sample means srtt 0, never the estimator's seed value. The rate is computed again once, at the first sample. Without that, STARTUP would be paced from 1 ms and never slow down.
 - **min_rtt for the interval check** is the sampler's own microsecond minimum, not the millisecond-based RTT estimator.
-- **C.is_cwnd_limited:** the send pass reports "the window stopped a send"; a wait for the pacer is not that. `bbr3` latches it per round.
+- **C.is_cwnd_limited:** the send pass reports it when data is ready and the next packet does not fit in the window, also while the pacer is closed (2.2 asks whether `cwnd` was fully used). `bbr3` latches it per round.
 - **Application-limited (4.1.2.4)** for BBR: nothing left to send, no resend queued, room in the window, and nothing blocked by the peer's credit (4.1.1.3.1 treats receiver limits as network limits). This is a separate condition from `cc.app_limited`.
 - **Gains** follow from the state by the table in 5.6.1, in one function; they are not stored. The pseudocode never sets them for the PROBE_BW states.
 - **Where text and pseudocode disagree the pseudocode wins:** DRAIN is not capped by `inflight_longterm`; an app-limited loss in PROBE_UP ends the phase without changing `inflight_longterm`. `CheckStartupHighLoss` also sets `full_bw_now`, as A.2 expects. `IsTimeToCruise` uses `max_bw`.
@@ -42,6 +42,10 @@
 - **UpdateRound()** compares `RS.prior_delivered`. A sample without a reliable rate does not count as a round without growth.
 - **Idle restart** paces at `bw` less the 1% margin (pseudocode), and DRAIN ends when `round_count > drain_start_round + 3`.
 - **64 KBytes** (5.6.3) is 65536.
+- **min_rtt expires only once there is a sample,** so a path opened early does not start in PROBE_RTT.
+- **Precautionary exit from PROBE_UP** compares the bytes in flight before the ACK, with one packet of slack. After the ACK they are always below `inflight_longterm`, which caps `cwnd`, and the rule would never fire.
+- **The full-pipe estimator is also reset when `inflight_longterm` grows.** In the order of the pseudocode the bound has already passed `cwnd` when IsTimeToGoDown() looks, and with large ACKs the probe would end as a plateau.
+- **At least one round between probes** (5.3.3.8.3), also for a BDP below one packet: a PROBE_DOWN that ends before its round never starts a new cycle for `max_bw`, which then cannot fall. The count starts at 0 or 1, so the floor is 2.
 - **InLossRecovery():** from the first loss until a packet sent after it is acknowledged (RFC 9002 7.3.2), kept inside `bbr3`.
 - **RTO:** QUIC has none. On persistent congestion `cwnd` becomes BBR's minimum window, MinPipeCwnd (RFC 9002 7.6.2; its 2 packets are a recommendation). The state was already saved when the losses were noted and is not saved again. A PTO alone changes nothing (RFC 9002 6.2).
 - **ECN (3.7: CE MUST be treated as congestion):** `ecn_track_on_counts` returns whether the CE count rose, and `srvrun` calls `bbr3_on_ce`: the loss note of 5.5.10.2, and while a bandwidth probe is checked for loss it ends the probe as too much loss does.
@@ -177,6 +181,8 @@ u32  bbr3_loss_episode(const bbr3* b); /* changes when a new one starts */
 
 - [ ] One test per case A.1 to A.22, named `test_bbr3_a01_...` to `test_bbr3_a22_...`, asserting the numbers the case gives (A.1: `max_bw` within 2% of the simulated rate; A.16: down to the new rate after two cycles).
 - [ ] A sweep from 64 kbit/s to 10 Gbit/s and 1 ms to 1 s: utilisation after STARTUP above 90% without loss and with a buffer of one BDP, except where the BDP is under 4 packets.
+- [ ] An application-limited flow close to the path's rate: how long PROBE_UP lasts (the estimator skips limited samples; the reviewer's simulation showed phases of 8 s) and what it does to the queue. Run it also with idle gaps that keep refreshing `min_rtt`, so that not even PROBE_RTT ends the phase. Both must fail on a bound: with a buffer of one BDP no loss, and a standing queue (median over a second) never above half a BDP; if the draft's rules cannot meet it, record the measured value and why.
+- [ ] The simulator calls `bbr3_note_cwnd_limited` when data waits and the window is full, also while the pacer is closed.
 - [ ] The whole file runs in under 5 s. Bugs found go back to the task that owns the code.
 
 ### Task 7: Feed the sampler in the server, v1 still in control
@@ -191,7 +197,7 @@ u32  bbr3_loss_episode(const bbr3* b); /* changes when a new one starts */
 
 **Files:** Modify `cc/cc.h`, `cc.c`, `ccloss.c`, `ecn.c`, `ecn.h`, `srvrun_bbr.c`, `srvrun_qlog.c`, `srvrun_impl_mp.h`, `srvrun.h` (comment at the bandwidth estimate), the tests that set v1 fields. Delete `cc/bbr.c`, `cc/bbr.h`, `tests/transport/bbr_test.c`.
 
-- [ ] Tests: every Review Focus line through `srvrun`; `wired_server_wt_est_kbps` returns the model's bandwidth; migration and a second path start a clean model.
+- [ ] Tests: every Review Focus line through `srvrun`; `wired_server_wt_est_kbps` returns the model's bandwidth; migration and a second path start a clean model; with data waiting, the window full and the pacer closed, the note still arrives and `inflight_longterm` grows (the condition is `srvrun_cwnd_fits`, not `srvrun_cwnd_has_room`, which is 1 during a PTO probe).
 - [ ] Implement.
 
 ### Task 9: Pace by the model's rate

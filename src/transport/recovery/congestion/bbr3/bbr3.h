@@ -97,8 +97,10 @@ typedef struct {
   u8 idle_restart;
   u8 in_recovery; /**< InLossRecovery() */
   u8 is_loss_in_round;
-  u8 episode_ce;      /**< the loss episode holds a CE mark: no undo */
-  u8 is_cwnd_limited; /**< the window stopped a send in this round */
+  u8 episode_ce; /**< the loss episode holds a CE mark: no undo */
+  /** The window was full: bit 0 in this round, bit 1 in the last whole
+   * one. */
+  u8 is_cwnd_limited;
   u8 min_rtt_expired;
   u8 probe_rtt_round_done;
   u8 is_bw_probe_stopping;
@@ -121,6 +123,21 @@ void bbr3_set_mss(bbr3* b, u64 mss);
  * before drate_init. */
 void bbr3_on_lost(
     bbr3* b, const drate* d, u64 bytes, const drate_snap* p, const bbr3_now* n);
+
+/** UpdateOnACK (5.2.3), once per step that acknowledged bytes: after
+ * drate_finish, with the bytes in flight after the step's ACKs and losses.
+ * PROBE_RTT marks d as application-limited. */
+void bbr3_on_ack(bbr3* b, drate* d, const drate_sample* rs, const bbr3_now* n);
+
+/** OnTransmit (5.2.2, 5.4.1), before drate_on_sent; n->inflight does not
+ * hold the packet yet. */
+void bbr3_on_send(bbr3* b, const drate* d, const bbr3_now* n);
+
+/** The window is full: data is ready and the next packet does not fit in
+ * cwnd. Call it also if the pacer would hold that packet too, or the bounds
+ * never grow; not if only the pacer holds it. Counts for this packet-timed
+ * round and the next (C.is_cwnd_limited, 2.2). */
+void bbr3_note_cwnd_limited(bbr3* b);
 
 /** C.cwnd, in bytes. */
 u64 bbr3_cwnd(const bbr3* b);

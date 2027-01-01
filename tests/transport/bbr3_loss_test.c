@@ -175,7 +175,8 @@ static void test_bbr3_probe_once(void) {
   drate_snap p = {.lost = 10000, .tx_inflight = 100000};
   bbr3_now   n = {.now_us = BBR3_T0, .inflight = 60000};
   bbr3_on_lost(&b, &d, 1400, &p, &n);
-  CHECK(b.inflight_longterm == 139285 && b.loss_events_in_round == 2);
+  /* PROBE_DOWN began at the first loss and counts from there. */
+  CHECK(b.inflight_longterm == 139285 && b.loss_events_in_round == 1);
   b = bbr3_t_lossy(BBR3_PROBE_UP);
   bbr3_on_lost(&b, &d, 1400, &p, &n);
   CHECK(b.inflight_longterm == 170000 && b.prev_probe_too_high == 0);
@@ -442,25 +443,12 @@ static void test_bbr3_recovery_ends(void) {
   CHECK(bbr3_cwnd(&b) == 50000);
 }
 
-/* The steps of an ACK in the order of bbr3_impl.h, the loss part only. */
-static void bbr3_t_ack(bbr3* b, drate* d, drate_sample* rs) {
-  drate_finish(d, rs);
-  bbr3_update_latest(b, d, rs);
-  bbr3_update_max_bw(b, d, rs);
-  bbr3_adapt_bounds(b);
-  bbr3_check_startup_loss(b, rs);
-  bbr3_update_min_rtt(b, rs, d->delivered_us);
-  bbr3_advance_latest(b, rs);
-  bbr3_bound_bw(b);
-  bbr3_end_recovery(b, rs);
-}
-
 /* 20 packets of 1400 bytes sent at now_us; acks them but the first lost
  * ones 10 ms later, in one step. */
 static void bbr3_t_flight(bbr3* b, drate* d, u64 now_us, u64 lost) {
   drate_snap   p[20];
   drate_sample rs;
-  bbr3_now     n = {.now_us = now_us + 10000};
+  bbr3_now     n = {.now_us = now_us + 10000, .inflight = 28000};
   for (u64 i = 0; i < 20; i++) {
     drate_on_sent(d, now_us, i * 1400, 1400, &p[i]);
   }
@@ -472,7 +460,8 @@ static void bbr3_t_flight(bbr3* b, drate* d, u64 now_us, u64 lost) {
     drate_on_lost(d, 1400);
     bbr3_on_lost(b, d, 1400, &p[i], &n);
   }
-  bbr3_t_ack(b, d, &rs);
+  drate_finish(d, &rs);
+  bbr3_on_ack(b, d, &rs, &n);
 }
 
 /* 5.3.1.3 with the real sampler. The first lossy flight, 6 of 20 packets,
@@ -486,8 +475,10 @@ static void test_bbr3_startup_loss_rounds(void) {
   CHECK(b.in_recovery == 1 && b.full_bw_reached == 0);
   CHECK(b.loss_events_in_round == 6 && b.loss_round_start == 0);
   bbr3_t_flight(&b, &d, BBR3_T0 + 20000, 6);
-  CHECK(b.full_bw_reached == 1 && b.undo_state == BBR3_STARTUP);
+  CHECK(b.state == BBR3_DRAIN && b.undo_state == BBR3_STARTUP);
   CHECK(b.in_recovery == 0 && b.loss_events_in_round == 0);
+  /* The round was one of STARTUP: it sets no short-term bounds. */
+  CHECK(b.bw_shortterm == BBR3_INF && b.inflight_shortterm == BBR3_INF);
   /* 14 * 1400 delivered in 10 ms: BBR.bdp and inflight_latest agree. */
   CHECK(b.inflight_longterm == 19600);
 }

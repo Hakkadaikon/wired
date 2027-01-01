@@ -13,6 +13,7 @@ static void bbr3_update_round(bbr3* b, const drate* d, const drate_sample* rs) {
     bbr3_start_round(b, d);
     b->round_count++;
     b->rounds_since_probe_up++;
+    b->is_cwnd_limited = (b->is_cwnd_limited & 1) << 1;
   }
 }
 
@@ -56,8 +57,15 @@ static void bbr3_take_rtt(bbr3* b, u64 rtt_us, u64 now_us) {
   b->min_rtt_stamp_us = now_us;
 }
 
+/* Without a sample there is nothing to expire: a path can be older than the
+ * window when its first ACK arrives, and must not start in PROBE_RTT. */
+static int bbr3_min_rtt_old(const bbr3* b, u64 now_us) {
+  return b->min_rtt_us != BBR3_INF &&
+         now_us > b->min_rtt_stamp_us + BBR3_MIN_RTT_WIN_US;
+}
+
 void bbr3_update_min_rtt(bbr3* b, const drate_sample* rs, u64 now_us) {
-  b->min_rtt_expired = now_us > b->min_rtt_stamp_us + BBR3_MIN_RTT_WIN_US;
+  b->min_rtt_expired = (u8)bbr3_min_rtt_old(b, now_us);
   if (b->min_rtt_expired) {
     b->probe_rtt_cwnd = bbr3_bdp_multiple(b, b->bw, BBR3_PROBE_RTT_GAIN);
   }

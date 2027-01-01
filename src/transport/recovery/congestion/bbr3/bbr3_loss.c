@@ -64,8 +64,7 @@ static u64 bbr3_inflight_at_loss(const drate_sample* rs, u64 size) {
   return prev + (allowed - before) / (100 - BBR3_LOSS_THRESH);
 }
 
-/* HandleLostPacket after NoteLoss: the packet's own sample. 1 if PROBE_UP
- * has to end. */
+/* The packet's own sample. 1 if PROBE_UP has to end. */
 static int bbr3_probe_lost(
     bbr3* b, const drate* d, u64 bytes, const drate_snap* p) {
   drate_sample rs = {
@@ -79,6 +78,14 @@ static int bbr3_probe_lost(
   return bbr3_handle_too_high(b, &rs);
 }
 
+/* HandleLostPacket after NoteLoss; p may be 0. */
+static int bbr3_probe_ends(
+    bbr3* b, const drate* d, u64 bytes, const drate_snap* p) {
+  return p && b->check_probe_loss && bbr3_probe_lost(b, d, bytes, p);
+}
+
+/* PROBE_UP ends here and not at the next ACK, so that the step's next lost
+ * packet meets PROBE_DOWN. */
 void bbr3_on_lost(
     bbr3*             b,
     const drate*      d,
@@ -86,10 +93,8 @@ void bbr3_on_lost(
     const drate_snap* p,
     const bbr3_now*   n) {
   bbr3_note_loss(b, d, n->now_us);
-  if (p && b->check_probe_loss) {
-    /* The result, "PROBE_UP has to end", has no taker before the state
-     * machine exists. */
-    bbr3_probe_lost(b, d, bytes, p);
+  if (bbr3_probe_ends(b, d, bytes, p)) {
+    bbr3_start_down(b, d, n->now_us);
   }
 }
 

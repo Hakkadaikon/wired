@@ -82,17 +82,21 @@ static void test_bbr3_init(void) {
 static void test_bbr3_rounds(void) {
   bbr3         b  = bbr3_t_new();
   drate        d  = {.delivered = 5000};
-  drate_sample rs = bbr3_t_rs(0, 0, 0);
+  drate_sample rs = bbr3_t_rs(1000, 0, 0);
   bbr3_update_max_bw(&b, &d, &rs);
   CHECK(b.round_start == 1 && b.round_count == 1);
   CHECK(b.next_round_delivered == 5000 && b.rounds_since_probe_up == 1);
   /* Sent one byte before the end of the round. */
   d.delivered = 9000;
-  rs          = bbr3_t_rs(0, 0, 4999);
+  rs          = bbr3_t_rs(1000, 0, 4999);
   bbr3_update_max_bw(&b, &d, &rs);
   CHECK(b.round_start == 0 && b.round_count == 1);
   CHECK(b.next_round_delivered == 5000 && b.rounds_since_probe_up == 1);
+  /* Without a reliable rate it is not a round either. */
   rs = bbr3_t_rs(0, 0, 5000);
+  bbr3_update_max_bw(&b, &d, &rs);
+  CHECK(b.round_start == 0 && b.round_count == 1);
+  rs = bbr3_t_rs(1000, 0, 5000);
   bbr3_update_max_bw(&b, &d, &rs);
   CHECK(b.round_start == 1 && b.round_count == 2);
   CHECK(b.next_round_delivered == 9000 && b.rounds_since_probe_up == 2);

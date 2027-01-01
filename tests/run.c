@@ -185,6 +185,9 @@
 #include "transport/recovery/congestion/bbr3/bbr3_model.c"
 #include "transport/recovery/congestion/bbr3/bbr3_ctl.c"
 #include "transport/recovery/congestion/bbr3/bbr3_loss.c"
+#include "transport/recovery/congestion/bbr3/bbr3_state.c"
+#include "transport/recovery/congestion/bbr3/bbr3_probe.c"
+#include "transport/recovery/congestion/bbr3/bbr3_wait.c"
 #include "crypto/symmetric/aead/chacha/aead.c"
 #include "crypto/symmetric/aead/chacha/chacha20.c"
 #include "crypto/symmetric/aead/chacha/poly1305.c"
@@ -1150,6 +1153,8 @@
 #include "transport/drate_test.c"
 #include "transport/bbr3_ctl_test.c"
 #include "transport/bbr3_loss_test.c"
+#include "transport/bbr3_test.c"
+#include "transport/bbr3_probe_test.c"
 #include "transport/cubic_test.c"
 #include "transport/hystart_test.c"
 #include "app/dgcheck_test.c"
@@ -1697,6 +1702,8 @@ int main(void) {
   test_drate();
   test_bbr3_ctl();
   test_bbr3_loss();
+  test_bbr3();
+  test_bbr3_probe();
   test_cubic();
   test_hystart();
   test_dgcheck();

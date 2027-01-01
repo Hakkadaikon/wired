@@ -16,32 +16,16 @@ static inline u64 bbr3_min_pipe(const bbr3* b) { return 4 * (u64)b->mss; }
 
 /* 1 if the step acknowledged a packet sent once C.delivered had reached
  * delivered: the test that ends a round (5.5.1) and a loss round
- * (5.5.10.3). A step without has_data has no prior_delivered (it reads 0),
- * so it ends neither. */
+ * (5.5.10.3). A step without a reliable rate, which includes one without
+ * has_data, ends neither: the next step with one does. */
 static inline int bbr3_sent_since(const drate_sample* rs, u64 delivered) {
-  return rs->has_data && rs->prior_delivered >= delivered;
+  return rs->rate != 0 && rs->prior_delivered >= delivered;
 }
 
-/* Order on every ACK (UpdateOnACK, 5.2.3):
- *  1. bbr3_update_latest: sets loss_round_start for steps 3, 5 and 8.
- *  2. bbr3_update_max_bw: sets round_start for all that follows.
- *  3. bbr3_adapt_bounds, the rest of UpdateCongestionSignals: the
- *     short-term bounds, at the end of a loss round; they start from the
- *     new max_bw.
- *  4. bbr3_update_extra_acked: uses the bw of the step before. Not to be
- *     skipped: a round start it misses leaves an old slot in the window.
- *  5. The state checks: full pipe, STARTUP (first
- *     bbr3_check_startup_loss), DRAIN, PROBE_BW.
- *  6. bbr3_update_min_rtt: probe_rtt_cwnd needs the old bw and the old
- *     min_rtt. The first sample also sets the initial pacing rate.
- *  7. CheckProbeRTT: uses min_rtt_expired from step 6.
- *  8. bbr3_advance_latest: after every reader of the round's
- *     bw_latest, inflight_latest and loss_events_in_round.
- *  9. bbr3_bound_bw: the new bw, from max_bw and the bounds of step 3.
- * 10. bbr3_end_recovery: restores cwnd. After step 5, because the ACK that
- *     ends the first loss round usually ends the recovery too, and STARTUP
- *     is left on loss only in recovery; before step 11, which caps cwnd.
- * 11. bbr3_update_control: the new state's gains and caps on the new bw. */
+/* IsInAProbeBWState (5.3.3.9). */
+static inline int bbr3_in_probe_bw(const bbr3* b) {
+  return b->state >= BBR3_PROBE_DOWN && b->state <= BBR3_PROBE_UP;
+}
 
 /* ---- bbr3_model.c ---- */
 
@@ -136,5 +120,28 @@ void bbr3_check_startup_loss(bbr3* b, const drate_sample* rs);
 /** Loss recovery ends with the ACK of a packet sent after it began (RFC 9002
  * 7.3.2), and cwnd returns to the last known good one (5.6.4.4). */
 void bbr3_end_recovery(bbr3* b, const drate_sample* rs);
+
+/* ---- bbr3_state.c ---- */
+
+/** ResetFullBW (5.3.1.2) with rate as the new baseline. */
+void bbr3_reset_full_bw(bbr3* b, u64 rate);
+
+/* ---- bbr3_probe.c ---- */
+
+/** StartProbeBW_DOWN (5.3.3.9). */
+void bbr3_start_down(bbr3* b, const drate* d, u64 now_us);
+
+/** UpdateProbeBWCyclePhase (5.3.3.9), with AdaptLongTermModel. */
+void bbr3_update_cycle(
+    bbr3* b, const drate* d, const drate_sample* rs, const bbr3_now* n);
+
+/* ---- bbr3_wait.c ---- */
+
+/** PickProbeWait (5.3.3.8.3): 0 or 1 round counts as waited already; 2 to
+ * 3 s. */
+void bbr3_pick_wait(bbr3* b);
+
+/** The conditions of IsTimeToProbeBW (5.3.3.8.3). */
+int bbr3_time_to_probe(const bbr3* b, u64 now_us);
 
 #endif
