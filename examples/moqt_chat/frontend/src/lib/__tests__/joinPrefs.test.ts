@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	clearJoinPrefs,
+	directDefault,
 	loadJoinPrefs,
 	noiseSuppressionDefault,
 	saveJoinPrefs,
@@ -119,6 +120,17 @@ describe("joinPrefs", () => {
 		expect(loadJoinPrefs()).toBeNull();
 	});
 
+	it("round-trips the direct connections setting, absent in old prefs", () => {
+		const prefs = { url: "https://x/", certHash: "", name: "user1" };
+		saveJoinPrefs({ ...prefs, direct: false });
+		expect(loadJoinPrefs()?.direct).toBe(false);
+		saveJoinPrefs(prefs);
+		expect(loadJoinPrefs()).toMatchObject(prefs);
+		expect(loadJoinPrefs()?.direct).toBeUndefined();
+		saveJoinPrefs({ ...prefs, direct: "no" as never });
+		expect(loadJoinPrefs()).toBeNull();
+	});
+
 	it("clears saved fields", () => {
 		saveJoinPrefs({ url: "u", certHash: "c", name: "user2" });
 		clearJoinPrefs();
@@ -137,5 +149,15 @@ describe("noiseSuppressionDefault", () => {
 
 	it("is false when ns=0 is mixed with other query params", () => {
 		expect(noiseSuppressionDefault("?foo=bar&ns=0")).toBe(false);
+	});
+});
+
+describe("directDefault", () => {
+	it.each([
+		["", true],
+		["?direct=1", true],
+		["?ns=0&direct=0", false],
+	])("%s -> %s", (search, on) => {
+		expect(directDefault(search)).toBe(on);
 	});
 });

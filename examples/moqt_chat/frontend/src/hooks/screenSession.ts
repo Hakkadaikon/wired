@@ -16,6 +16,7 @@ import {
 	type StallDetector,
 } from "@/lib/stallDetector";
 import { type MoqtChatState, useMoqtChatStore } from "@/stores/moqtChatStore";
+import { direct, type VideoSink } from "./directSession";
 
 // A remote tile's HI/LO badge: a keyframe is where a switch lands, so the
 // label follows keyframes -- only with track switching on (sessions
@@ -111,6 +112,30 @@ export function screenClientCallbacks(
 	};
 }
 
+// The hub's decoded frames, unless the direct link's are shown.
+function hubFrameSink(...sink: Parameters<typeof screenFrameSink>) {
+	const show = screenFrameSink(...sink);
+	return (id: string, frame: unknown) => {
+		if (direct.takeHubVideo(id, "screen")) show(id, frame);
+		else (frame as { close?: () => void }).close?.();
+	};
+}
+
+/** Where a peer's screen frames from a direct link go. */
+export function directScreenSink(
+	screen: ScreenReceiveRefs["screen"],
+	...sink: Parameters<typeof screenFrameSink>
+): VideoSink {
+	const show = screenFrameSink(...sink);
+	return {
+		show: (id, frame) => {
+			useMoqtChatStore.getState().addScreenTile(id);
+			show(id, frame);
+		},
+		requestNewGroup: (id) => screen.current?.requestNewGroup(id),
+	};
+}
+
 /** The screen receive pipeline's callbacks: a decoded frame to its tile, a
  * decode error to the store, a broken picture to its sender. */
 export function screenReceiveCallbacks(
@@ -118,7 +143,7 @@ export function screenReceiveCallbacks(
 	...sink: Parameters<typeof screenFrameSink>
 ) {
 	return {
-		onFrame: screenFrameSink(...sink),
+		onFrame: hubFrameSink(...sink),
 		onDecodeError: () =>
 			useMoqtChatStore
 				.getState()

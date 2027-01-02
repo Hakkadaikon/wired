@@ -20,6 +20,7 @@ import { CAMERA_LOST_TEXT } from "@/lib/videoHandover";
 import { playLoopedVideo } from "@/lib/videoSourceController";
 import { useMoqtChatStore } from "@/stores/moqtChatStore";
 import { useNotificationsStore } from "@/stores/notificationsStore";
+import { direct } from "../directSession";
 import { useCameraVideo } from "../useCameraVideo";
 
 // Every lib the hook wires is replaced by a recorder, so each test checks
@@ -47,7 +48,13 @@ vi.mock("@/lib/videoSourceController", () => ({
 }));
 vi.mock("@/lib/cameraReceiver", () => ({
 	createCameraReceiver: vi.fn((deps) => {
-		rec.receiver = { deps, onFrame: vi.fn(), tick: vi.fn(), forget: vi.fn() };
+		rec.receiver = {
+			deps,
+			onFrame: vi.fn(),
+			show: vi.fn(),
+			tick: vi.fn(),
+			forget: vi.fn(),
+		};
 		return rec.receiver;
 	}),
 }));
@@ -369,10 +376,36 @@ describe("useCameraVideo", () => {
 		const opts = vi.mocked(startScreenSharePipeline).mock.calls[0][0];
 		expect(opts.contentHint).toBe("motion");
 		expect(opts.onEncodeError).toBe(onError);
+		vi.spyOn(direct, "hubActive").mockReturnValue(false);
+		expect(opts.hubActive?.()).toBe(false);
+		expect(direct.hubActive).toHaveBeenCalledWith("camera");
 		expect((await opts.getDisplayMedia({} as never)).getVideoTracks()).toEqual(
 			[],
 		);
 		opts.sendVideoFrame("chunk" as never);
 		expect(client().sendVideoFrame).toHaveBeenCalledWith("chunk");
+	});
+
+	it("direct links get the controller's outgoing frames, until the source is off", () => {
+		started();
+		const push = vi.spyOn(direct, "pushVideo").mockReturnValue();
+		const end = vi.spyOn(direct, "endVideo").mockReturnValue();
+		const frame = { close: vi.fn() };
+		sourceDeps().onFrame(frame);
+		expect(push.mock.calls).toEqual([["camera", frame]]);
+		expect(end).not.toHaveBeenCalled();
+		sourceDeps().unpublish();
+		expect(end.mock.calls).toEqual([["camera"]]);
+	});
+
+	it("the sink shows a link's frames and asks the hub for a keyframe", () => {
+		const { session } = started();
+		session.sink.show("peer", "frame" as never);
+		expect(rec.receiver.show).toHaveBeenCalledWith("peer", "frame");
+		session.sink.requestNewGroup("peer");
+		expect(client().requestNewGroup).toHaveBeenCalledWith("peer");
+		vi.spyOn(direct, "takeHubVideo").mockReturnValue(false);
+		expect(receiverDeps().isShown("peer")).toBe(false);
+		expect(direct.takeHubVideo).toHaveBeenCalledWith("peer", "camera");
 	});
 });

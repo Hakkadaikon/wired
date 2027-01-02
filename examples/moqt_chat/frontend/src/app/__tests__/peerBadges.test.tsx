@@ -4,7 +4,7 @@ import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { presenceTemplate } from "@/lib/nostrRoom";
 import { activeRoom } from "@/lib/roomLink";
 import { EMPTY_NOSTR_ROOM, useMoqtChatStore } from "@/stores/moqtChatStore";
-import { PeerBadges } from "../peerBadges";
+import { PathBadge, PeerBadges, pathLabel } from "../peerBadges";
 
 beforeAll(() => {
 	(
@@ -95,5 +95,34 @@ describe("PeerBadges remote mute (D-15 / D-21)", () => {
 		useMoqtChatStore.setState({ muted: true });
 		const el = render(<PeerBadges id="own" handTestId="h" />);
 		expect(labels(el)).toEqual(["Muted"]);
+	});
+});
+
+describe("PathBadge", () => {
+	it.each([
+		[{}, undefined, "Through the server"],
+		[{}, "webtransport", "Through the server (WebTransport)"],
+		[{ audio: "hub" }, "qmux-ws", "Through the server (QMux over WebSocket)"],
+		[
+			{ screen: "direct", audio: "direct" },
+			"webtransport",
+			"Direct connection: voice, screen",
+		],
+	] as const)("%o over %s: %s", (path, transport, label) => {
+		expect(pathLabel(path, transport)).toBe(label);
+	});
+
+	it("follows the peer's path, the hub until told otherwise", () => {
+		useMoqtChatStore.setState({ peerPath: {}, activeTransport: undefined });
+		const el = render(<PathBadge id="user2" />);
+		const badge = el.querySelector<HTMLElement>('[data-testid="path-user2"]');
+		expect(badge?.dataset.path).toBe("hub");
+		act(() =>
+			useMoqtChatStore.getState().setPeerPath("user2", "camera", "direct"),
+		);
+		expect(badge?.dataset.path).toBe("direct");
+		expect(labels(el)).toEqual(["Direct connection: camera"]);
+		act(() => useMoqtChatStore.getState().removePeer("user2"));
+		expect(badge?.dataset.path).toBe("hub");
 	});
 });

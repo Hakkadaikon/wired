@@ -24,10 +24,15 @@ export type JoinPrefs = {
 	relays?: string[];
 	// Older saved prefs lack it; loadJoinPrefs backfills "auto".
 	transport?: TransportMode;
+	// Direct connections to the peers. Absent = on.
+	direct?: boolean;
 };
 
 const TRANSPORTS: unknown[] = [undefined, "auto", "quic", "qmux"];
 const isTransport = (v: unknown) => TRANSPORTS.includes(v);
+
+const isOptional = (v: unknown, type: "string" | "boolean") =>
+	v === undefined || typeof v === type;
 
 function isStringArray(v: unknown): v is string[] {
 	return Array.isArray(v) && v.every((x) => typeof x === "string");
@@ -40,8 +45,9 @@ function isJoinPrefs(v: unknown): v is JoinPrefs {
 		typeof p.url === "string" &&
 		typeof p.certHash === "string" &&
 		typeof p.name === "string" &&
-		(p.nickname === undefined || typeof p.nickname === "string") &&
+		isOptional(p.nickname, "string") &&
 		(p.relays === undefined || isStringArray(p.relays)) &&
+		isOptional(p.direct, "boolean") &&
 		isTransport(p.transport)
 	);
 }
@@ -84,4 +90,10 @@ export function clearJoinPrefs(): void {
 // (see noiseSuppressor.ts) rather than measuring the network path.
 export function noiseSuppressionDefault(search: string): boolean {
 	return new URLSearchParams(search).get("ns") !== "0";
+}
+
+// Direct connections default on; `?direct=0` keeps the media on the hub
+// whatever was saved, for the e2e scenarios that measure the hub's path.
+export function directDefault(search: string): boolean {
+	return new URLSearchParams(search).get("direct") !== "0";
 }

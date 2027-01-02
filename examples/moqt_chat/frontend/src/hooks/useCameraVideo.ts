@@ -38,6 +38,7 @@ import {
 	type WorkerLike,
 } from "@/lib/workerBackgroundProcessor";
 import { useMoqtChatStore } from "@/stores/moqtChatStore";
+import { direct, type VideoSink } from "./directSession";
 
 const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 
@@ -65,6 +66,8 @@ export type CameraSession = {
 		reader: ReadableStreamDefaultReader<Uint8Array>,
 	): void;
 	subscribe(id: string): Promise<void>;
+	/** Where a peer's camera frames from a direct link go. */
+	sink: VideoSink;
 	/** A peer's camera went away: its tile and its subscription state. */
 	forget(id: string): void;
 	tick(now: number): void;
@@ -95,6 +98,7 @@ function startPipeline(
 		sendVideoFrame: (chunks) => client().sendVideoFrame(chunks),
 		contentHint: "motion",
 		track: "camera",
+		hubActive: () => direct.hubActive("camera"),
 		onEncodeError,
 	});
 }
@@ -124,9 +128,11 @@ function createSource(
 		unpublish: () => {
 			published(false);
 			client().close();
+			direct.endVideo("camera");
 		},
 		drawPreview: (frame) =>
 			drawFrameInto(canvases, "own", frame as DrawableFrame),
+		onFrame: (frame) => direct.pushVideo("camera", frame),
 		onChange: (view) => useMoqtChatStore.getState().setVideo(view),
 	});
 }
@@ -147,6 +153,7 @@ function createCameraSession(
 			addTile: (id) => store().addCameraTile(id),
 			removeTile: (id) => store().removeCameraTile(id),
 			onError: (msg) => console.warn(msg),
+			isShown: (id) => direct.takeHubVideo(id, "camera"),
 			onNeedKeyframe: (id) => client.requestNewGroup(id),
 			now: () => performance.now(),
 		});
@@ -182,6 +189,10 @@ function createCameraSession(
 		handleIncomingStream: (header, firstChunk, reader) =>
 			link.client.handleIncomingStream(header, firstChunk, reader),
 		subscribe: (id) => link.client.subscribeToScreenTrack(id),
+		sink: {
+			show: (id, frame) => link.receive.show(id, frame),
+			requestNewGroup: (id) => link.client.requestNewGroup(id),
+		},
 		forget: (id) => {
 			link.receive.forget(id);
 			link.client.forgetParticipant(id);

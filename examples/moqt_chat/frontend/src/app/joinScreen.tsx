@@ -251,6 +251,32 @@ function TransportField(
 	);
 }
 
+/** Whether media may go straight between the participants. Read and applied
+ * at once, in a call too. */
+export function DirectField() {
+	const enabled = useMoqtChatStore((s) => s.directEnabled);
+	const setEnabled = useMoqtChatStore((s) => s.setDirectEnabled);
+	return (
+		<div className="field">
+			<span className="field__label">
+				<label className="check">
+					<input
+						type="checkbox"
+						checked={enabled}
+						data-testid="direct-toggle"
+						onChange={(e) => setEnabled(e.target.checked)}
+					/>
+					Direct connections
+				</label>
+				<InfoTip
+					label="About direct connections"
+					tip="Voice, camera and screen go straight to each participant where the network allows it, and through the server otherwise. Participants then see each other's IP address. Off: everything goes through the server."
+				/>
+			</span>
+		</div>
+	);
+}
+
 /** The transport selector during a call (the room's Settings): a choice
  * is kept for the next join and switched to now (useMoqtChat's
  * switchTransport; Auto keeps the transport in use). */
@@ -331,6 +357,7 @@ function Advanced(c: Connection & { errors: number }) {
 				error={certHashError(c.certHash)}
 			/>
 			<TransportField {...c} />
+			<DirectField />
 			<NostrRelays relaysText={c.relaysText} setRelaysText={c.setRelaysText} />
 		</details>
 	);
@@ -373,7 +400,7 @@ function SlotPicker({
 }
 
 const SAVED_ITEMS =
-	"server URL, certificate hash, transport, participant slot, display name and profile relays";
+	"server URL, certificate hash, transport, direct connections setting, participant slot, display name and profile relays";
 
 /** An in-page confirm (window.confirm's buttons are in the browser's
  * language): modal where showModal exists, Esc cancels. */

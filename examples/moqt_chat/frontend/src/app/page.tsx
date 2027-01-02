@@ -17,7 +17,12 @@ import {
 	validateAttachmentCandidate,
 } from "@/lib/attachmentValidation";
 import { initialUrl } from "@/lib/joinForm";
-import { clearJoinPrefs, loadJoinPrefs, saveJoinPrefs } from "@/lib/joinPrefs";
+import {
+	clearJoinPrefs,
+	directDefault,
+	loadJoinPrefs,
+	saveJoinPrefs,
+} from "@/lib/joinPrefs";
 import {
 	CANDIDATE_PARTICIPANT_IDS,
 	type ChatAttachment as WireChatAttachment,
@@ -63,6 +68,7 @@ import {
 	CallTransport,
 	DEFAULT_RELAYS_TEXT,
 	DEFAULT_URL,
+	DirectField,
 	JoinScreen,
 	NostrAccount,
 } from "./joinScreen";
@@ -73,7 +79,7 @@ import {
 } from "./noticeFeed";
 import { NoticesBell, NoticesPanel } from "./noticeList";
 import { RoomNotices } from "./notices";
-import { Badge, PeerBadges } from "./peerBadges";
+import { Badge, PathBadge, PeerBadges } from "./peerBadges";
 import {
 	authorLabels,
 	NostrAuthor,
@@ -299,6 +305,10 @@ function ScreenTiles({
 	const switching = useMoqtChatStore((s) => s.screenSwitching);
 	const variants = useMoqtChatStore((s) => s.screenTileVariants);
 	const qualities = useMoqtChatStore((s) => s.screenTileQuality);
+	const paths = useMoqtChatStore((s) => s.peerPath);
+	// The variants are the hub's: a direct picture has none to choose.
+	const hasVariants = (id: string) =>
+		switching && paths[id]?.screen !== "direct";
 	// Esc (or the browser's own exit) leaves fullscreen without going
 	// through the button, so follow the document's state, not the click.
 	useEffect(() => {
@@ -363,7 +373,7 @@ function ScreenTiles({
 					<div className="vtile__tools">
 						{/* The variant being decoded (follows each keyframe), so a
                   switch is observable: "HI" / "LO". */}
-						{switching && variants[id] && (
+						{hasVariants(id) && variants[id] && (
 							<span
 								className="caption screen-tile__variant"
 								data-testid={`screen-variant-${id}`}
@@ -371,7 +381,7 @@ function ScreenTiles({
 								{variants[id] === "lo" ? "LO" : "HI"}
 							</span>
 						)}
-						{switching && (
+						{hasVariants(id) && (
 							<select
 								className="screen-tile__quality"
 								data-testid={`screen-quality-${id}`}
@@ -625,6 +635,7 @@ function Peers() {
 								{resolveDisplayName(p, nicknames)}
 							</>
 						)}
+						<PathBadge id={p} />
 						<PeerBadges id={p} handTestId={`hand-${p}`} />
 					</li>
 				))}
@@ -1401,6 +1412,8 @@ export default function Home() {
 			if (saved.relays) setRelaysText(saved.relays.join("\n"));
 			if (saved.transport)
 				useMoqtChatStore.getState().setTransportMode(saved.transport);
+			if (saved.direct === false)
+				useMoqtChatStore.getState().setDirectEnabled(false);
 		}, 0);
 		return () => window.clearTimeout(t);
 	}, []);
@@ -1435,6 +1448,9 @@ export default function Home() {
 		setParticipantId(DEFAULT_PARTICIPANT_ID);
 		setRelaysText(DEFAULT_RELAYS_TEXT);
 		setTransport("auto");
+		useMoqtChatStore
+			.getState()
+			.setDirectEnabled(directDefault(window.location.search));
 	};
 
 	// Stable, or every message row would render with the page.
@@ -1571,6 +1587,7 @@ export default function Home() {
 							/>
 							<OutputDevice onSelect={setOutputDevice} />
 							<CallTransport certHash={certHash} onSwitch={switchTransport} />
+							<DirectField />
 						</details>
 					</aside>
 					<RoomMain
@@ -1618,6 +1635,7 @@ export default function Home() {
 							nickname,
 							relays: parseRelayList(relaysText),
 							transport,
+							direct: useMoqtChatStore.getState().directEnabled,
 						});
 						void connect(url, participantId, pins, nickname);
 					}}

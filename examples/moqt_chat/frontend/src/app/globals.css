@@ -404,6 +404,14 @@ textarea {
 	font-weight: 500;
 }
 
+/* A checkbox and its words, at the touch size of the other controls. */
+.check {
+	display: flex;
+	align-items: center;
+	gap: var(--s-1);
+	min-height: 44px;
+}
+
 /* An input and its copy button on one line. */
 .field__row {
 	display: flex;
