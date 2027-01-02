@@ -1,5 +1,5 @@
 // sendMessage's progress reporting and stream-failure handling, and messages
-// arriving on a slow link, apart from moqtClient.test.ts only because that file sits at the Halstead file cap.
+// arriving on a slow link, and when announce() is done, apart from moqtClient.test.ts only because that file sits at the Halstead file cap.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -29,6 +29,7 @@ import {
 import {
 	FakeControlReplies,
 	FakeWebTransport,
+	MSG_PUBLISH_NAMESPACE,
 	MSG_SUBSCRIBE_NAMESPACE,
 	stubWebTransport,
 } from "./fakeWebTransport";
@@ -624,4 +625,20 @@ describe("MoqtChatClient messages arriving on a slow link", () => {
 		await wait(0);
 		expect(stream.cancelled).toBe(true);
 	});
+});
+
+it("announce waits until the hub has taken the namespace", async () => {
+	const { fake, client } = await connectedFake();
+	const { autoAnswer } = fake;
+	fake.autoAnswer = (type) =>
+		type === MSG_PUBLISH_NAMESPACE ? undefined : autoAnswer(type);
+	const done = vi.fn();
+	void client.announce().then(done);
+	await vi.advanceTimersByTimeAsync(0);
+	expect(done).not.toHaveBeenCalled();
+	const answer = autoAnswer(MSG_PUBLISH_NAMESPACE);
+	if (!answer) throw new Error("the fake hub has no answer");
+	fake.requestsOf(MSG_PUBLISH_NAMESPACE)[0].replies.push(answer);
+	await vi.advanceTimersByTimeAsync(0);
+	expect(done).toHaveBeenCalledOnce();
 });

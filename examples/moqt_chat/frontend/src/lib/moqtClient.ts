@@ -149,6 +149,7 @@ const MSG_TYPE_NAMESPACE_DONE = 0xen;
 const MSG_TYPE_GOAWAY = 0x10n;
 // The Track Property that lets subscribers ask for a new Group (10.6).
 const PROPERTY_DYNAMIC_GROUPS = 0x30n;
+const PROPERTY_MAX_CACHE_DURATION = 0x04n;
 // SETUP (9.1): its Type doubles as the control stream's type (6.4.1).
 const MSG_TYPE_SETUP = 0x2f00n;
 
@@ -498,6 +499,16 @@ export interface MoqtChatCallbacks {
 export type RoomSessionOf = (
 	url: string,
 ) => Promise<{ url: string; token?: string }>;
+
+// In ascending type order, as encodeKvpList needs them.
+function trackProperties(dynamicGroups: boolean, maxCacheMs?: bigint) {
+	return [
+		...(maxCacheMs === undefined
+			? []
+			: [{ type: PROPERTY_MAX_CACHE_DURATION, num: maxCacheMs }]),
+		...(dynamicGroups ? [{ type: PROPERTY_DYNAMIC_GROUPS, num: 1n }] : []),
+	];
+}
 
 /** subscribeTrack's extra options. `params`: experimental extension
  * parameters (SWITCH_FROM, SWITCHING_SET_ASSIGNMENT) -- sent only when the
@@ -1482,11 +1493,14 @@ export class MoqtChatClient {
 	 * Resolves true once the hub answers REQUEST_OK, so a namespace announced
 	 * after it only ever names tracks a subscriber can already find.
 	 * `onNewGroupRequest`: the track has dynamic Groups (10.6), and a
-	 * subscriber asks for one newer than Group `group` - 1 (0: any). */
+	 * subscriber asks for one newer than Group `group` - 1 (0: any).
+	 * `maxCacheMs`: how long the hub may keep an Object for later readers
+	 * (MAX_CACHE_DURATION); absent, as long as it likes. */
 	async publishTrack(
 		trackName: Uint8Array,
 		trackAlias: bigint,
 		onNewGroupRequest?: (group: bigint) => void,
+		maxCacheMs?: bigint,
 	): Promise<boolean> {
 		const req = await this.#request(
 			MSG_TYPE_PUBLISH,
@@ -1497,9 +1511,10 @@ export class MoqtChatClient {
 					trackName,
 					trackAlias,
 					parameters: [],
-					trackProperties: onNewGroupRequest
-						? [{ type: PROPERTY_DYNAMIC_GROUPS, num: 1n }]
-						: [],
+					trackProperties: trackProperties(
+						onNewGroupRequest !== undefined,
+						maxCacheMs,
+					),
 				}),
 			onPublishUpdate(onNewGroupRequest),
 		);
@@ -1658,7 +1673,7 @@ export class MoqtChatClient {
 	 * cancel() withdraws it (6.4.2.3: a reset, not a FIN). */
 	async publishNamespace(
 		suffix: string[],
-	): Promise<{ cancel(): void } | undefined> {
+	): Promise<{ cancel(): void; first: Promise<unknown> } | undefined> {
 		return this.#request(MSG_TYPE_PUBLISH_NAMESPACE, (requestId) =>
 			encodeNamespaceRequest({
 				requestId,
@@ -1670,9 +1685,11 @@ export class MoqtChatClient {
 
 	/** Joins the room's discovery: announces wired/moqt_chat/<room>/<own id>
 	 * and watches the wired/moqt_chat/<room> prefix (4.1-4.2). Call once every
-	 * track a peer should find is PUBLISHed. */
+	 * track a peer should find is PUBLISHed. Resolves once the hub has taken
+	 * the announcement: a switch closes its old session then, and with no
+	 * successor known the peers would see us leave. */
 	async announce(): Promise<void> {
-		await this.publishNamespace([this.#localId]);
+		const own = await this.publishNamespace([this.#localId]);
 		await this.#request(
 			MSG_TYPE_SUBSCRIBE_NAMESPACE,
 			(requestId) =>
@@ -1683,6 +1700,7 @@ export class MoqtChatClient {
 				}),
 			(r) => this.#onNamespacePush(r),
 		);
+		await own?.first;
 	}
 
 	#onNamespacePush({ type, body }: Reply): void {

@@ -116,6 +116,20 @@ describe("a publisher with dynamic Groups", () => {
 		expect(await props()).toEqual([]);
 	});
 
+	it("tells the hub how long it may keep the Objects (MAX_CACHE_DURATION)", async () => {
+		const props = async (cb?: () => void) => {
+			const { fake, client } = await connect(false);
+			await client.publishTrack(utf8ToBytes("user1/x"), 7n, cb, 10_000n);
+			const [{ request }] = fake.requestsOf(MSG_PUBLISH);
+			return decodePublish(request.body).trackProperties;
+		};
+		expect(await props()).toMatchObject([{ type: 0x04n, num: 10_000n }]);
+		expect(await props(() => {})).toMatchObject([
+			{ type: 0x04n, num: 10_000n },
+			{ type: 0x30n, num: 1n },
+		]);
+	});
+
 	it("hands NEW_GROUP_REQUEST on and answers each update once", async () => {
 		const asked = vi.fn();
 		const { req } = await published(asked);
