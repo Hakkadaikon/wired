@@ -11,7 +11,8 @@
 //
 // A page session has a random `sid`. "hello" introduces it; everything else
 // counts only between two sids that know each other, so nothing meant for an
-// earlier session of either page is ever acted on.
+// earlier session of either page is ever acted on. A new hello that names
+// no sid comes from an end that (again) knows nothing of us: both start over.
 //
 // A peer that answers nothing (or whose track the hub refuses: direct
 // connections switched off, or a hub without them) is left alone for
@@ -44,6 +45,9 @@ import {
 export const SIGNAL_RESEND_MS = 1000;
 export const SIGNAL_TRIES = 5;
 export const SIGNAL_QUIET_MS = 30_000;
+/** The hub forgets a signal after this long. Participant ids are used again,
+ * and the next holder of one may read the tracks addressed to it. */
+export const SIGNAL_CACHE_MS = 10_000n;
 
 // An Object's own fields before its payload: two varints, properties aside.
 const MAX_STREAM_BYTES = MAX_SIGNAL_BYTES + 64;
@@ -85,9 +89,15 @@ function acknowledge(p: Peer, ack: number): void {
 // Anything written since `m` came in has carried the ack along.
 const owesAck = (p: Peer, m: Signal) => m.body.t !== "ack" && m.n > p.acked;
 
+// From a new page session; or a new hello from an end that does not know us
+// (any more): it saw us leave and come back, or gave up before it heard
+// anything.
+const isFresh = (p: Peer, m: Signal, knowsUs: boolean) =>
+	m.sid !== p.sid || (!knowsUs && m.body.t === "hello" && m.n > p.received);
+
 export type MoqtSignalCallbacks = {
-	/** `fresh`: the peer's page session is a new one (body is its hello):
-	 * whatever was set up with the one before is void. */
+	/** `fresh`: the peer's page session is a new one or starts over (body is
+	 * its hello): whatever was set up before is void. */
 	onSignal(peer: string, body: SignalBody, fresh: boolean): void;
 };
 
@@ -114,6 +124,8 @@ export class MoqtSignalClient {
 				this.#chat.publishTrack(
 					trackName(localId, to),
 					signalAlias(localId, to),
+					undefined,
+					SIGNAL_CACHE_MS,
 				),
 			),
 		);
@@ -293,8 +305,8 @@ export class MoqtSignalClient {
 		const known = this.#peers.get(peer);
 		const m = decodeSignal(payload);
 		if (!known || !m) return;
-		const fresh = m.sid !== known.sid;
 		const knowsUs = m.to === this.#sid;
+		const fresh = isFresh(known, m, knowsUs);
 		// Only a hello may come from a page session that is new to either end.
 		if (m.body.t !== "hello" && (fresh || !knowsUs)) return;
 		const p = fresh ? { ...newPeer(), sid: m.sid } : known;

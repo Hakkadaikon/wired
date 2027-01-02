@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MoqtChatClient } from "../moqtClient";
 import {
 	MoqtSignalClient,
+	SIGNAL_CACHE_MS,
 	SIGNAL_QUIET_MS,
 	SIGNAL_RESEND_MS,
 	SIGNAL_TRIES,
@@ -180,6 +181,16 @@ describe("MoqtSignalClient tracks", () => {
 		);
 	});
 
+	it("lets the hub keep a signal for seconds only: ids are used again", async () => {
+		const a = end("user1");
+		await a.client.publish();
+		const cached = a.mock.publishTrack.mock.calls.map(
+			(c) => (c as unknown[])[3],
+		);
+		expect(cached).toEqual([10_000n, 10_000n, 10_000n]);
+		expect(SIGNAL_CACHE_MS).toBe(10_000n);
+	});
+
 	it("a refused PUBLISH does not fail the join", async () => {
 		const a = end("user1");
 		a.mock.publishTrack.mockRejectedValue(new Error("gone"));
@@ -343,6 +354,55 @@ describe("MoqtSignalClient delivery", () => {
 		a.client.send("user2", offer(1));
 		await relay(a, b2);
 		expect(b2.onSignal).toHaveBeenLastCalledWith("user1", offer(1), false);
+	});
+
+	it("an end that dropped the other starts over with the same page session", async () => {
+		// A handover that the hub let one end see as leaving and coming back:
+		// its link is gone, so the other's is void too.
+		const { a, b } = await joined();
+		b.client.forget("user1");
+		await b.client.subscribe("user1");
+		await relay(a, b);
+		for (const [e, peer] of [
+			[a, "user2"],
+			[b, "user1"],
+		] as const)
+			expect(e.onSignal.mock.calls).toEqual([[peer, { t: "hello" }, true]]);
+		a.client.send("user2", offer(1));
+		await relay(a, b);
+		expect(b.onSignal).toHaveBeenLastCalledWith("user1", offer(1), false);
+	});
+
+	it("a repeat of a first hello starts nothing over", async () => {
+		const [a, b] = [end("user1"), end("user2")];
+		await Promise.all([
+			a.client.subscribe("user2"),
+			b.client.subscribe("user1"),
+		]);
+		await flush();
+		const first = a.sent[0];
+		expect(first.m.to).toBe("");
+		await relay(a, b);
+		b.onSignal.mockClear();
+		deliver(b.client, first.bytes);
+		await relay(a, b);
+		expect(b.onSignal).not.toHaveBeenCalled();
+	});
+
+	it("what was sent before our own join is ignored, were the hub to replay it", async () => {
+		const { a } = await joined();
+		a.client.send("user2", offer(1));
+		await flush();
+		const old = a.sent.map((s) => s.bytes);
+		expect(a.sent.some((s) => s.m.body.t === "offer")).toBe(true);
+		// The next page to hold the id, already on terms with user1.
+		const b2 = end("user2");
+		await b2.client.subscribe("user1");
+		await relay(a, b2);
+		b2.onSignal.mockClear();
+		for (const wire of old) deliver(b2.client, wire);
+		await flush();
+		expect(b2.onSignal).not.toHaveBeenCalled();
 	});
 
 	it("bye goes out at once, in place of everything waiting", async () => {

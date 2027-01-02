@@ -58,6 +58,7 @@ async function session(control: Uint8Array[] = []) {
 	const to: Parameters<typeof routeUniStream>[3] = {
 		camera: null,
 		screen: null,
+		signal: null,
 		voice: null,
 	};
 	const client = new MoqtChatClient("user1", "room1", {
