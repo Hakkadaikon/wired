@@ -69,6 +69,9 @@ OVERRIDES = {
     "chatgate": "app/nostr/nip98",
     "chatnip05": "app/nostr/nip98",
     "chatsrv": "app/nostr/nip98",
+    "chatrtc_ctl": "app/nostr/nip98",
+    "chatrtc_up": "app/nostr/nip98",
+    "chatrtc_dn": "app/nostr/nip98",
 }
 
 # Tests that share static helpers (or a production-static counter) across

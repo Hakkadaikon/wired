@@ -1769,6 +1769,9 @@
 #include "app/sctp_pair_test.c"
 #include "app/sctp_capture_test.c"
 #include "app/rtcdc_test.c"
+#include "app/webrtc/chatrtc_ctl_test.c"
+#include "app/webrtc/chatrtc_up_test.c"
+#include "app/webrtc/chatrtc_dn_test.c"
 // clang-format on
 
 int main(void) {
@@ -2402,5 +2405,8 @@ int main(void) {
   test_sctp_pair();
   test_sctp_capture();
   test_rtcdc();
+  test_chatrtc_ctl();
+  test_chatrtc_up();
+  test_chatrtc_dn();
   return TEST_REPORT();
 }
