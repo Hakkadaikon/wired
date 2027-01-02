@@ -1689,6 +1689,7 @@
 #include "app/qxsrv_post_test.c"
 #include "app/srvrun_udp_test.c"
 #include "app/rtcsdp_test.c"
+#include "app/rtcdemux_test.c"
 // clang-format on
 
 int main(void) {
@@ -2303,5 +2304,6 @@ int main(void) {
   test_qxsrv_post();
   test_srvrun_udp();
   test_rtcsdp();
+  test_rtcdemux();
   return TEST_REPORT();
 }
