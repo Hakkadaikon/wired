@@ -72,6 +72,19 @@ enum {
 #define SCTP_HB_INTERVAL 30000
 #define SCTP_SACK_DELAY 200
 
+/* A FORWARD TSN goes at most this far past the cumulative TSN: more than
+ * the window has bytes, and each skipped TSN had at least one. As many of
+ * them as the largest DTLS record holds stay within SCTP_RX_AGE. */
+#define SCTP_FWD_MAX (1u << 18)
+/* How far behind the cumulative TSN a held message may fall. */
+#define SCTP_RX_AGE (1u << 30)
+
+/* Reset requests carried out in each span of time; what comes on top is
+ * answered "in progress", so the peer repeats it. One costs up to a walk
+ * of the receive store per stream. */
+#define SCTP_RST_BURST 16
+#define SCTP_RST_SPAN 100
+
 #define SCTP_STREAM_MAX 65535 /* OS and MIS: RFC 8831 6.2 */
 
 enum { SCTP_SACK_NONE, SCTP_SACK_LATER, SCTP_SACK_NOW };

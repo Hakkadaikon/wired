@@ -92,6 +92,7 @@ void sctp_on_packet(sctp* s, u64 now_ms, wired_span pkt, const sctp_io* io) {
   sctp_call c;
   sctp_begin(&c, s, now_ms, io);
   sctp_receive(&c, pkt);
+  sctp_rxq_check_age(&c);
   sctp_end(&c);
 }
 

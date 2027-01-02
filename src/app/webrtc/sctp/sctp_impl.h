@@ -114,6 +114,8 @@ void sctp_rxq_drain_to(sctp_call* c, u16 sid, u16 ssn);
 void sctp_rxq_purge(sctp* s, u32 tsn);
 void sctp_rxq_purge_stream(sctp* s, u16 sid, u32 tsn);
 void sctp_rxq_reset(sctp* s);
+/* After each packet: end an association that holds a message too long. */
+void sctp_rxq_check_age(sctp_call* c);
 
 /* sctp_rst.c (requests and answers in) and sctp_rstout.c: RFC 6525. */
 void sctp_rst_done(sctp_call* c, u32 result);

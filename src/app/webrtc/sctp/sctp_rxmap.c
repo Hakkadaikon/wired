@@ -46,12 +46,20 @@ void sctp_rx_mark(sctp* s, u32 tsn) {
   sctp_rx_slide(s);
 }
 
+/* No TSN past rx_cum is marked up to tsn any more. */
+static void sctp_rx_clear_to(sctp* s, u32 tsn) {
+  if (!sctp_tsn_lt(tsn, s->rx_hi)) {
+    bytes_memset(s->rx_map, 0, sizeof s->rx_map);
+    return;
+  }
+  for (u32 t = s->rx_cum; t != tsn; t++) {
+    sctp_rx_unmark(s, t + 1);
+  }
+}
+
 /* FORWARD TSN: everything up to tsn counts as received. */
 void sctp_rx_skip_to(sctp* s, u32 tsn) {
-  u64 n = u64_min(tsn - s->rx_cum, SCTP_RX_TSNS);
-  for (u32 i = 1; i <= n; i++) {
-    sctp_rx_unmark(s, s->rx_cum + i);
-  }
+  sctp_rx_clear_to(s, tsn);
   s->rx_cum = tsn;
   if (sctp_tsn_lt(s->rx_hi, tsn)) {
     s->rx_hi = tsn;

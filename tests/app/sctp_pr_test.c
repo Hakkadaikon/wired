@@ -264,14 +264,48 @@ static void test_sctppr_purges_partial(void) {
   CHECK(sctpb_a.nmsg == 1 && sctpb_a.msg[0].sid == 2);
 }
 
-/* GHSA-rq7g-r9qr-rwpq, CVE-2026-143082/143084: a leap of 2^31 - 1, a list
- * that ends mid-entry, streams that do not exist. */
-static void test_sctppr_hostile_forward_tsn(void) {
+/* GHSA-rq7g-r9qr-rwpq: no sender skips more TSNs than the window has
+ * bytes; a leap further ends the association. */
+static void test_sctppr_forward_tsn_leap(void) {
   sctpb_up(0);
   sctppr_put(1001, 1, 1, 3);
-  sctppr_fwd(999u + 0x7fffffff, 1, 0);
-  CHECK(sctpb_a.s.rx_cum == 999u + 0x7fffffff && sctpb_a.nmsg == 1);
+  sctppr_fwd(999 + (1u << 18), 1, 0);
+  CHECK(sctpb_a.s.rx_cum == 999 + (1u << 18) && sctpb_a.nmsg == 1);
   CHECK(sctpb_a.s.rx_n == 0 && sctpb_a.downs == 0);
+  sctpb_clear(&sctpb_a);
+  sctppr_fwd(1000 + (2u << 18), 1, 1);
+  CHECK(sctpb_a.nmsg == 0 && sctpb_count(6) == 1);
+  CHECK(sctpb_a.downs == 1 && sctpb_a.why == SCTP_DOWN_ERROR);
+  sctpb_up(0);
+  sctppr_fwd(999u + 0x7fffffff, 1, 0);
+  CHECK(sctpb_a.downs == 1);
+}
+
+/* L-webrtc-0012: a message whose turn never comes is held while FORWARD
+ * TSNs carry the cumulative TSN on. Before serial numbers can take it for
+ * a new one the association ends: a queue out of order joins fragments
+ * into a message past SCTP_MSG_MAX. */
+static void test_sctppr_held_message_ages(void) {
+  u32 tsn = 1001;
+  sctpb_up(0);
+  sctppr_put(tsn, 1, 5, 3);
+  sctppr_fwd(tsn, 0xffff, 0);
+  while (!sctpb_a.downs && tsn - 1001 < 0x7fffffff - (200u << 18)) {
+    sctpb_clear(&sctpb_a);
+    sctpb_pkt(sctpb_a.my_tag);
+    for (usz i = 0; i < 200; i++) {
+      sctpb_chunk(192, 0);
+      sctpb_u32(tsn += 1u << 18);
+    }
+    sctpb_feed();
+  }
+  CHECK(sctpb_a.downs == 1 && sctpb_a.why == SCTP_DOWN_ERROR);
+  CHECK(tsn - 1001 >= 1u << 30 && sctpb_a.nmsg == 0);
+}
+
+/* CVE-2026-143082/143084: a list that ends mid-entry, streams that do not
+ * exist. */
+static void test_sctppr_hostile_forward_tsn(void) {
   sctpb_up(0);
   sctpb_pkt(sctpb_a.my_tag);
   sctpb_chunk(192, 0);
@@ -300,5 +334,7 @@ void test_sctp_pr(void) {
   test_sctppr_receive_holes();
   test_sctppr_old_forward_tsn();
   test_sctppr_purges_partial();
+  test_sctppr_forward_tsn_leap();
+  test_sctppr_held_message_ages();
   test_sctppr_hostile_forward_tsn();
 }

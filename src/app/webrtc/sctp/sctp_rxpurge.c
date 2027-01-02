@@ -30,6 +30,19 @@ void sctp_rxq_purge(sctp* s, u32 tsn) {
   }
 }
 
+/* A whole message whose turn never came, held since half the TSN space the
+ * comparisons can tell apart (1.6). Past that the queue would no longer be
+ * in order, and the order is what bounds a message. */
+static int sctp_rxq_stale(const sctp* s) {
+  return s->rx_n && sctp_tsn_le(s->rxq[0].tsn, s->rx_cum - SCTP_RX_AGE);
+}
+
+void sctp_rxq_check_age(sctp_call* c) {
+  if (c->data && sctp_rxq_stale(c->s)) {
+    sctp_fail(c, SCTP_E_PROTOCOL, wired_span_of(0, 0), SCTP_DOWN_ERROR);
+  }
+}
+
 /* Leftovers of a stream being reset: SSNs the peer skipped. */
 void sctp_rxq_purge_stream(sctp* s, u16 sid, u32 tsn) {
   usz i = 0;

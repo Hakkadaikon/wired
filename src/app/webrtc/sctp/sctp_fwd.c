@@ -120,6 +120,16 @@ static void sctp_take_fwd(sctp_call* c, const sctp_chunk* k, u32 tsn) {
   }
 }
 
+/* A TSN past the cumulative one. */
+static int sctp_new_fwd(sctp_call* c, const sctp_chunk* k, u32 tsn) {
+  if (tsn - c->s->rx_cum > SCTP_FWD_MAX) {
+    sctp_fail(c, SCTP_E_PROTOCOL, wired_span_of(0, 0), SCTP_DOWN_ERROR);
+    return 0;
+  }
+  sctp_take_fwd(c, k, tsn);
+  return 1;
+}
+
 int sctp_on_fwd(sctp_call* c, const sctp_chunk* k) {
   u32 tsn = be_get_be32(k->body.p);
   if (!c->s->peer_fwd) {
@@ -129,8 +139,7 @@ int sctp_on_fwd(sctp_call* c, const sctp_chunk* k) {
   c->data = 1;
   if (sctp_tsn_le(tsn, c->s->rx_cum)) {
     c->s->sack = SCTP_SACK_NOW;
-  } else {
-    sctp_take_fwd(c, k, tsn);
+    return 1;
   }
-  return 1;
+  return sctp_new_fwd(c, k, tsn);
 }
