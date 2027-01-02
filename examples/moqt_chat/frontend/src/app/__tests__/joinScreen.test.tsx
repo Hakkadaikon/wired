@@ -1,6 +1,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { clearJoinPrefs, loadJoinPrefs, saveJoinPrefs } from "@/lib/joinPrefs";
 import { shortNpub } from "@/lib/nostr";
 import { useMoqtChatStore } from "@/stores/moqtChatStore";
 import {
@@ -466,5 +467,13 @@ describe("DirectField", () => {
 		act(() => box.click());
 		expect(useMoqtChatStore.getState().directEnabled).toBe(false);
 		expect(box.checked).toBe(false);
+	});
+
+	it("keeps the choice for a reload in the middle of a call", () => {
+		saveJoinPrefs({ url: "https://x/", certHash: "", name: "user1" });
+		const el = mount(<DirectField />);
+		act(() => (q(el, "direct-toggle") as HTMLInputElement).click());
+		expect(loadJoinPrefs()?.direct).toBe(false);
+		clearJoinPrefs();
 	});
 });

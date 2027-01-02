@@ -347,6 +347,24 @@ describe("directLink media", () => {
 		expect(active()).toEqual([false, false, false]);
 	});
 
+	it("what is asked for while a sender is being set follows, the newest last", async () => {
+		const s = await connected();
+		const camera = { id: "cam" } as unknown as MediaStreamTrack;
+		s.link.setMaxBitrate("camera", 1);
+		s.link.setMaxBitrate("camera", 500_000);
+		s.link.setTrack("camera", null);
+		s.link.setTrack("camera", camera);
+		s.link.setMaxBitrate("screen", 700_000);
+		await settle();
+		const [, cam, scr] = s.pc.transceivers.map((t) => t.sender.parameters);
+		expect(cam.encodings[0]).toEqual({ active: true, maxBitrate: 500_000 });
+		expect(scr.encodings[0]).toEqual({ active: false, maxBitrate: 700_000 });
+		s.link.setTrack("camera", null);
+		await settle();
+		const after = s.pc.transceivers[1].sender.parameters;
+		expect(after.encodings[0].active).toBe(false);
+	});
+
 	it("short of bandwidth the camera keeps its frame rate, the screen gives way", async () => {
 		const s = await connected();
 		await settle();

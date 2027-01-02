@@ -106,22 +106,34 @@ const KEEPS: Partial<Record<Kind, RTCDegradationPreference>> = {
 	camera: "maintain-framerate",
 };
 
-// A sender without a track is switched off too: Firefox (152) goes on
-// sending pictures after replaceTrack(null).
-function tuneSender(
-	sender: RTCRtpSender,
-	kind: Kind,
-	active: boolean,
-	maxBitrate?: number,
-): void {
-	const p = sender.getParameters();
+type Wanted = { active: boolean; maxBitrate?: number };
+
+async function applyTo(s: RTCRtpSender, kind: Kind, want: Wanted) {
+	const p = s.getParameters();
 	const [encoding] = p.encodings;
 	if (!encoding) return;
 	if (KEEPS[kind]) p.degradationPreference = KEEPS[kind];
-	encoding.active = active;
-	if (maxBitrate) encoding.maxBitrate = maxBitrate;
-	// Superseded by a later call, or the connection closed.
-	sender.setParameters(p).catch(() => {});
+	encoding.active = want.active;
+	if (want.maxBitrate) encoding.maxBitrate = want.maxBitrate;
+	await s.setParameters(p);
+}
+
+// Brings a sender to what `wanted` says at each call. One change at a time:
+// Chrome refuses a second setParameters while the first is on its way, so
+// what was asked for meanwhile follows once it has settled.
+function createTuner(s: RTCRtpSender, kind: Kind, wanted: () => Wanted) {
+	let isBusy = false;
+	let isStale = false;
+	return async () => {
+		isStale = true;
+		if (isBusy) return;
+		isBusy = true;
+		while (isStale) {
+			isStale = false;
+			await applyTo(s, kind, wanted()).catch(() => {}); // closed meanwhile
+		}
+		isBusy = false;
+	};
 }
 
 // Counts the packets whose audio has been played by the RTP timestamp of
@@ -145,6 +157,7 @@ function createPacketCounter() {
 type Conn = {
 	pc: RTCPeerConnection;
 	transceivers?: Record<Kind, RTCRtpTransceiver>;
+	tune?: Record<Kind, () => void>;
 	up: boolean;
 	countPackets: ReturnType<typeof createPacketCounter>;
 };
@@ -165,10 +178,15 @@ export function createDirectLink(deps: DirectLinkDeps): DirectLink {
 
 	// Only on a link that is up: before, there may be no encoding to tune.
 	const tune = (kind: Kind) => {
-		if (!conn?.up || !conn.transceivers) return;
-		const { sender } = conn.transceivers[kind];
-		tuneSender(sender, kind, tracks[kind] !== null, bitrates[kind]);
+		if (conn?.up) conn.tune?.[kind]();
 	};
+
+	// A sender without a track is switched off too: Firefox (152) goes on
+	// sending pictures after replaceTrack(null).
+	const wantedOf = (kind: Kind) => () => ({
+		active: tracks[kind] !== null,
+		maxBitrate: bitrates[kind],
+	});
 
 	const drop = () => {
 		clearTimeout(timer);
@@ -215,6 +233,7 @@ export function createDirectLink(deps: DirectLinkDeps): DirectLink {
 		const all = c.pc.getTransceivers();
 		const transceivers = byKind((_, i) => all[i]);
 		c.transceivers = transceivers;
+		c.tune = byKind((k) => createTuner(transceivers[k].sender, k, wantedOf(k)));
 		deps.onOpen(byKind((k) => transceivers[k].receiver.track));
 		for (const k of KINDS) {
 			const t = transceivers[k];
@@ -246,8 +265,7 @@ export function createDirectLink(deps: DirectLinkDeps): DirectLink {
 			if (conn !== c) return;
 			const { sdp } = c.pc.localDescription as RTCSessionDescription;
 			deps.send({ t, gen: mine, sdp: withoutStrayFeedback(sdp) });
-			// The answering end's link may be up by now.
-			if (!c.up) after(CONNECT_TIMEOUT_MS, () => fail());
+			after(CONNECT_TIMEOUT_MS, () => fail());
 		} catch {
 			if (conn === c) fail();
 		}

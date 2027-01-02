@@ -8,6 +8,7 @@ import {
 	shortHash,
 	urlError,
 } from "@/lib/joinForm";
+import { saveDirect } from "@/lib/joinPrefs";
 import { TRANSPORT_NAME, type TransportMode } from "@/lib/moqtTransport";
 import {
 	nicknameHint,
@@ -264,7 +265,10 @@ export function DirectField() {
 						type="checkbox"
 						checked={enabled}
 						data-testid="direct-toggle"
-						onChange={(e) => setEnabled(e.target.checked)}
+						onChange={(e) => {
+							setEnabled(e.target.checked);
+							saveDirect(window.location.search, e.target.checked);
+						}}
 					/>
 					Direct connections
 				</label>

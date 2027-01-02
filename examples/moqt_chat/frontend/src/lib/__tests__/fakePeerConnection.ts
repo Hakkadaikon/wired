@@ -8,6 +8,7 @@ export const SDP = "v=0\r\nm=audio 9 X 1\r\nm=video 9 X 1\r\nm=video 9 X 1\r\n";
 type Source = { rtpTimestamp: number };
 
 function fakeTransceiver(kind: string, mid: string, direction = "sendrecv") {
+	let isBusy = false;
 	const sender = {
 		track: null as unknown,
 		parameters: {
@@ -21,7 +22,12 @@ function fakeTransceiver(kind: string, mid: string, direction = "sendrecv") {
 			sender.track = t;
 		}),
 		getParameters: () => structuredClone(sender.parameters),
+		// As in Chrome: refused while the one before is on its way.
 		setParameters: vi.fn(async (p: typeof sender.parameters) => {
+			if (isBusy) throw new DOMException("busy", "InvalidStateError");
+			isBusy = true;
+			await null;
+			isBusy = false;
 			sender.parameters = p;
 		}),
 	};

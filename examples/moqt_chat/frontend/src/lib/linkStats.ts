@@ -27,6 +27,8 @@ export type LinkRow = {
 	freezeMs?: number;
 	/** In: the share of voice samples made up, silence aside; 0 for video. */
 	concealed?: number;
+	/** In: how many voice samples that is a share of. */
+	samples?: number;
 };
 
 type Entry = Partial<Record<string, string | number>>;
@@ -48,6 +50,7 @@ function rowIn(kind: Kind, s: Entry): LinkRow {
 		freezes: num(s, "freezeCount"),
 		freezeMs: 1000 * num(s, "totalFreezesDuration"),
 		concealed: mean(madeUp, num(s, "totalSamplesReceived")),
+		samples: num(s, "totalSamplesReceived"),
 	};
 }
 

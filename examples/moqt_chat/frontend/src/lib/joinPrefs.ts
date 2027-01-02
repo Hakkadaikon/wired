@@ -97,3 +97,17 @@ export function noiseSuppressionDefault(search: string): boolean {
 export function directDefault(search: string): boolean {
 	return new URLSearchParams(search).get("direct") !== "0";
 }
+
+/** What to save of the setting: with the parameter in the page's URL it is
+ * not the user's choice, and what was saved stays. */
+export function directToSave(search: string, on: boolean): boolean | undefined {
+	const isForced = new URLSearchParams(search).has("direct");
+	return isForced ? loadJoinPrefs()?.direct : on;
+}
+
+/** The user switched direct connections: kept at once, so that a reload in
+ * the middle of a call does not bring them back. */
+export function saveDirect(search: string, on: boolean): void {
+	const saved = loadJoinPrefs();
+	if (saved) saveJoinPrefs({ ...saved, direct: directToSave(search, on) });
+}

@@ -20,6 +20,7 @@ import { initialUrl } from "@/lib/joinForm";
 import {
 	clearJoinPrefs,
 	directDefault,
+	directToSave,
 	loadJoinPrefs,
 	saveJoinPrefs,
 } from "@/lib/joinPrefs";
@@ -1633,7 +1634,10 @@ export default function Home() {
 							nickname,
 							relays: parseRelayList(relaysText),
 							transport,
-							direct: useMoqtChatStore.getState().directEnabled,
+							direct: directToSave(
+								window.location.search,
+								useMoqtChatStore.getState().directEnabled,
+							),
 						});
 						void connect(url, participantId, pins, nickname);
 					}}

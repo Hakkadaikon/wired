@@ -3,7 +3,11 @@ import type { DirectRoomDeps } from "@/lib/directRoom";
 import type { MoqtChatClient } from "@/lib/moqtClient";
 import type { MoqtSignalCallbacks } from "@/lib/moqtSignalClient";
 import { useMoqtChatStore } from "@/stores/moqtChatStore";
-import { createDirectSession, type DirectSession } from "../directSession";
+import {
+	createDirectSession,
+	type DirectSession,
+	MUTE_TAIL_MS,
+} from "../directSession";
 
 // The room and the signal client are recorders with a shared log, so a test
 // sees what was told to whom and in which order.
@@ -31,6 +35,7 @@ vi.mock("@/lib/directRoom", () => ({
 			takeHubVoice: vi.fn(() => rec.path === "hub"),
 			pathOf: vi.fn(() => rec.path),
 			hubActive: vi.fn(() => false),
+			voiceOf: vi.fn(() => "good"),
 			onDirectFrame: vi.fn(),
 			tick: vi.fn(),
 		};
@@ -67,7 +72,10 @@ const signal = () => rec.signals.at(-1) as Signal;
 const chat = (name = "chat") =>
 	({ name, localId: "user1" }) as unknown as MoqtChatClient;
 const frame = () => ({ close: vi.fn() }) as unknown as VideoFrame;
-const MIC = { id: "mic" } as unknown as MediaStreamTrack;
+const MIC = {
+	id: "mic",
+	clone: () => ({ id: "silence", enabled: true, stop: vi.fn() }),
+} as unknown as MediaStreamTrack;
 
 const videoSink = () => ({ show: vi.fn(), requestNewGroup: vi.fn() });
 const makeSinks = () => ({
@@ -107,6 +115,7 @@ async function started() {
 }
 
 beforeEach(() => {
+	vi.useFakeTimers();
 	rec.rooms.length = 0;
 	rec.signals.length = 0;
 	rec.log.length = 0;
@@ -115,6 +124,7 @@ beforeEach(() => {
 	useMoqtChatStore.setState({ muted: false, directEnabled: true });
 });
 afterEach(() => {
+	vi.useRealTimers();
 	for (const s of sessions.splice(0)) s.stop();
 	useMoqtChatStore.setState({ peerPath: {} });
 });
@@ -229,9 +239,46 @@ describe("direct session: what goes out", () => {
 		session.setMic(MIC);
 		expect(room().setTrack).toHaveBeenLastCalledWith("audio", MIC);
 		useMoqtChatStore.getState().setMuted(true);
+		await vi.advanceTimersByTimeAsync(MUTE_TAIL_MS);
 		expect(room().setTrack).toHaveBeenLastCalledWith("audio", null);
 		useMoqtChatStore.getState().setMuted(false);
 		expect(room().setTrack).toHaveBeenLastCalledWith("audio", MIC);
+	});
+
+	describe("muted: silence until the hub's last words are in", () => {
+		const sentTrack = () => room().setTrack.mock.lastCall?.[1];
+		async function muted() {
+			const t = await started();
+			t.session.setMic(MIC);
+			useMoqtChatStore.getState().setMuted(true);
+			return { ...t, silence: sentTrack() };
+		}
+
+		it("sends a silent copy, then nothing, and stops the copy", async () => {
+			const { silence } = await muted();
+			expect(silence).toMatchObject({ id: "silence", enabled: false });
+			await vi.advanceTimersByTimeAsync(MUTE_TAIL_MS - 1);
+			expect(sentTrack()).toBe(silence);
+			expect(silence.stop).not.toHaveBeenCalled();
+			await vi.advanceTimersByTimeAsync(1);
+			expect(sentTrack()).toBeNull();
+			expect(silence.stop).toHaveBeenCalledOnce();
+		});
+
+		it("unmuted meanwhile, the voice goes on", async () => {
+			const { silence } = await muted();
+			useMoqtChatStore.getState().setMuted(false);
+			expect(sentTrack()).toBe(MIC);
+			expect(silence.stop).toHaveBeenCalledOnce();
+			await vi.advanceTimersByTimeAsync(MUTE_TAIL_MS);
+			expect(sentTrack()).toBe(MIC);
+		});
+
+		it("Leave stops the copy at once: the microphone's light goes out", async () => {
+			const { session, silence } = await muted();
+			session.stop();
+			expect(silence.stop).toHaveBeenCalledOnce();
+		});
 	});
 
 	it("a microphone that was there first", async () => {
@@ -337,6 +384,7 @@ describe("direct session: what comes in", () => {
 		expect(session.takeHubVoice("user2")).toBe(false);
 		expect(session.takeHubVideo("user2", "camera")).toBe(false);
 		expect(session.level("user2")).toBe(0);
+		expect(session.voiceOf("user2")).toBe("good");
 	});
 
 	it("signals reach the room of the same page session only", async () => {

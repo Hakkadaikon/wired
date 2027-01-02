@@ -22,6 +22,11 @@ import type { Kind, Path } from "@/lib/rtcSignal";
 import { createVideoTrackOut, type VideoTrackOut } from "@/lib/videoTrackOut";
 import { useMoqtChatStore } from "@/stores/moqtChatStore";
 
+/** The hub's copy of the last words before a mute reaches a peer later than
+ * ours. To the peer a direct link that ends first looks lost, and it would
+ * play them again from the hub: silence covers the difference. */
+export const MUTE_TAIL_MS = 1000;
+
 /** Where a peer's video is shown, whichever way it came. */
 export type VideoSink = {
 	/** Draws the frame, then closes it. */
@@ -61,6 +66,8 @@ const BROWSER: DirectEnv = {
 };
 /* v8 ignore stop */
 
+type Timer = ReturnType<typeof setTimeout>;
+
 type Joined = { chat: MoqtChatClient; sinks: DirectSinks };
 
 type Call = {
@@ -82,8 +89,25 @@ export function createDirectSession(env: DirectEnv = BROWSER) {
 	// back the tile of one that was turned off.
 	const live = { camera: new Set<string>(), screen: new Set<string>() };
 
-	const sendMic = () =>
+	let hush: { track: MediaStreamTrack; end: Timer } | undefined;
+	const endHush = () => {
+		clearTimeout(hush?.end);
+		hush?.track.stop();
+		hush = undefined;
+	};
+
+	const sendMic = () => {
 		call?.room.setTrack("audio", store.getState().muted ? null : mic);
+		endHush();
+	};
+
+	const fallSilent = () => {
+		if (!call || !mic) return;
+		const track = mic.clone();
+		track.enabled = false; // sends silence
+		hush = { track, end: setTimeout(sendMic, MUTE_TAIL_MS) };
+		call.room.setTrack("audio", track);
+	};
 
 	const greet = (c: Call, peer: string) => {
 		c.room.addPeer(peer);
@@ -154,6 +178,7 @@ export function createDirectSession(env: DirectEnv = BROWSER) {
 	const close = () => {
 		const was = call;
 		call = undefined;
+		endHush();
 		was?.room.close(); // says bye through the signal client
 		was?.signal.close();
 	};
@@ -178,7 +203,7 @@ export function createDirectSession(env: DirectEnv = BROWSER) {
 	};
 
 	store.subscribe((s, prev) => {
-		if (s.muted !== prev.muted) sendMic();
+		if (s.muted !== prev.muted) (s.muted ? fallSilent : sendMic)();
 		if (s.directEnabled === prev.directEnabled) return;
 		if (s.directEnabled) void open();
 		else close();
@@ -262,6 +287,11 @@ export function createDirectSession(env: DirectEnv = BROWSER) {
 		level: (peer: string) =>
 			call?.room.pathOf(peer, "audio") === "direct"
 				? call.playback.level(peer)
+				: undefined,
+		/** How good the peer's direct voice is; undefined as in level. */
+		voiceOf: (peer: string) =>
+			call?.room.pathOf(peer, "audio") === "direct"
+				? call.room.voiceOf(peer)
 				: undefined,
 	};
 }

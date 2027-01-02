@@ -90,7 +90,6 @@ import {
 	createQualityWindow,
 	isSpeaking,
 	type QualityWindow,
-	qualityLevel,
 	rmsLevel,
 } from "@/lib/voiceQuality";
 import {
@@ -124,6 +123,7 @@ import {
 	screenReceiveCallbacks,
 } from "./screenSession";
 import { type CameraSession, useCameraVideo } from "./useCameraVideo";
+import { pollQuality, pollSpeaking } from "./voicePoll";
 
 const JITTER_BUFFER_CAPACITY = 8;
 const DRAIN_INTERVAL_MS = 20;
@@ -179,8 +179,18 @@ type ProcessorLike = {
 	};
 };
 
-const VOICE_DIRECT_ONLY_TEXT =
-	"This browser can send voice over direct connections only";
+// Without the links such a browser's voice goes nowhere at all.
+const hubVoiceMissingText = (directOn: boolean) =>
+	directOn
+		? "This browser can send voice over direct connections only"
+		: "Nobody can hear you: this browser can send voice over direct connections only, and they are turned off";
+
+let hubVoiceMissing = false;
+useMoqtChatStore.subscribe((s, prev) => {
+	if (s.directEnabled === prev.directEnabled || !hubVoiceMissing) return;
+	if (s.connectionState === "connected")
+		notify("warning", hubVoiceMissingText(s.directEnabled));
+});
 
 // Without MediaStreamTrackProcessor (Firefox) a video track is read off a
 // <video> element. Its microphone cannot be read here, so the hub gets no
@@ -188,7 +198,9 @@ const VOICE_DIRECT_ONLY_TEXT =
 function makeProcessor(track: unknown): ProcessorLike {
 	const media = track as MediaStreamTrack;
 	if (media.kind === "audio" && !("MediaStreamTrackProcessor" in globalThis)) {
-		notify("warning", VOICE_DIRECT_ONLY_TEXT);
+		hubVoiceMissing = true;
+		const { directEnabled } = useMoqtChatStore.getState();
+		notify("warning", hubVoiceMissingText(directEnabled));
 		return {
 			readable: { getReader: () => ({ read: () => new Promise(() => {}) }) },
 		};
@@ -1286,7 +1298,9 @@ function adoptSteps(
 			store.setActiveTransport(c.transportKind);
 			voice?.rebind(c);
 			await voice?.publishAudioTrack().catch(() => {});
-			await direct.rebind(c);
+			// Not awaited: the links are up, and only new signals need the new
+			// session. Its PUBLISHes still go out before announce()'s.
+			void direct.rebind(c);
 		},
 		() => {
 			screen?.rebind(c);
@@ -1610,10 +1624,7 @@ export function useMoqtChat() {
 				previousVoiceTapRef.current,
 			);
 			qualityTimerRef.current = setInterval(() => {
-				for (const key of knownSendersRef.current) {
-					const level = qualityLevel(qualityWindowRef.current.snapshot(key));
-					useMoqtChatStore.getState().setVoiceQuality(key, level);
-				}
+				pollQuality(qualityWindowRef.current, knownSendersRef.current);
 			}, QUALITY_SNAPSHOT_INTERVAL_MS);
 
 			// Speaking indicator, both directions, on one 100ms timer: local reads
@@ -1626,13 +1637,7 @@ export function useMoqtChat() {
 					const level = sampleLocalLevel(analyser, localScratchRef.current);
 					useMoqtChatStore.getState().setLocalSpeaking(isSpeaking(level));
 				}
-				for (const key of knownSendersRef.current) {
-					const level = direct.level(key);
-					if (level !== undefined) qualityWindowRef.current.onLevel(key, level);
-					useMoqtChatStore
-						.getState()
-						.setSpeaking(key, qualityWindowRef.current.snapshotSpeaking(key));
-				}
+				pollSpeaking(qualityWindowRef.current, knownSendersRef.current);
 			}, SPEAKING_SNAPSHOT_INTERVAL_MS);
 
 			const voice = new MoqtVoiceClient(chat, {

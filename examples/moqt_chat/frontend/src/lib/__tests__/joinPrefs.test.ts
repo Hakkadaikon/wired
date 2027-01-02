@@ -1,9 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	clearJoinPrefs,
 	directDefault,
+	directToSave,
 	loadJoinPrefs,
 	noiseSuppressionDefault,
+	saveDirect,
 	saveJoinPrefs,
 } from "../joinPrefs";
 import { shortNpub } from "../nostr";
@@ -149,6 +151,36 @@ describe("noiseSuppressionDefault", () => {
 
 	it("is false when ns=0 is mixed with other query params", () => {
 		expect(noiseSuppressionDefault("?foo=bar&ns=0")).toBe(false);
+	});
+});
+
+describe("saving the direct connections setting", () => {
+	const prefs = { url: "https://x/", certHash: "", name: "user1" };
+	afterEach(() => clearJoinPrefs());
+
+	it("a switch is saved at once, next to what was saved", () => {
+		saveJoinPrefs({ ...prefs, transport: "qmux", direct: true });
+		saveDirect("", false);
+		expect(loadJoinPrefs()).toEqual({
+			...prefs,
+			transport: "qmux",
+			direct: false,
+		});
+	});
+
+	it("without a saved form there is nothing to add it to", () => {
+		saveDirect("", false);
+		expect(loadJoinPrefs()).toBeNull();
+	});
+
+	it("?direct= in the URL is no choice: what was saved stays", () => {
+		saveJoinPrefs({ ...prefs, direct: true });
+		saveDirect("?direct=0", false);
+		expect(loadJoinPrefs()?.direct).toBe(true);
+		expect(directToSave("?direct=0", false)).toBe(true);
+		clearJoinPrefs();
+		expect(directToSave("?direct=0", false)).toBeUndefined();
+		expect(directToSave("?ns=0", false)).toBe(false);
 	});
 });
 

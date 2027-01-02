@@ -61,6 +61,7 @@ describe("linkRows", () => {
 				freezes: 0,
 				freezeMs: 0,
 				concealed: 0.02,
+				samples: 1000,
 			},
 		]);
 	});
@@ -78,6 +79,7 @@ describe("linkRows", () => {
 				freezes: 3,
 				freezeMs: 1500,
 				concealed: 0,
+				samples: 0,
 			},
 		]);
 	});

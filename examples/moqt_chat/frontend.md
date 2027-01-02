@@ -271,9 +271,11 @@ Biome の設定は `frontend/biome.json` にある。recommended のルールに
 - `connected` でなくなると、どの中身もすぐにハブへ戻す。
 - ハブへ戻したあと 3 秒(`PATH_HOLD_MS`)は、直接に切り替えない。
 - 映像をハブへ戻すときは、ハブの Track に新しい Group を頼む([MoQT の使い方 4](wire.md#4-履歴と途中参加3435))。
+- 接続を作り直したときは、どの中身もハブから始める。直接の音声と映像は、新しい接続で届いてから使う。
+- ミュートしたとき、送る側は直接の接続に 1 秒間(`MUTE_TAIL_MS`)無音を送ってから止める。ハブ経由の最後の声は直接より遅れて届く。直接が先に途切れると、受け取る側は接続が切れたと判断し、最後の声をハブからもう一度再生するためである。
 - 止まった画面はフレームを出さない。送る側は最後のフレームを 500 ms ごとに送り直す。
 
-参加者の一覧に、いまの経路を出す。ツールチップは "Direct connection: voice, camera" か "Through the server (WebTransport)" の形である。
+参加者の一覧に、いまの経路を出す。ツールチップは "Direct connection: voice, camera" か "Through the server (WebTransport)" の形である。発話中の表示と音声の品質は、直接で再生している間は直接の接続の音量と、補間した音声の割合から出す(`hooks/voicePoll.ts`、`lib/linkVoice.ts`)。ハブから声が届かない相手にも出る。
 
 ### 6.2 ハブに送るもの
 
@@ -323,13 +325,13 @@ Biome の設定は `frontend/biome.json` にある。recommended のルールに
 
 知らせたくないときは、"Direct connections" のチェックを外す。参加の画面の "Advanced" とルームの "Settings" にある。外すと、SDP を送らず、音声と映像をすべてハブに通す。通話中に外したときは直接の接続を閉じる。それまでに送った SDP は取り消せない。
 
-設定は参加の設定と一緒に localStorage に保存する。既定はオンである。ページの URL に `?direct=0` を付けると、保存した設定によらずオフで始まる。
+設定は参加の設定と一緒に localStorage に保存する。通話中に切り替えたときも、すぐに保存する。既定はオンである。ページの URL に `?direct=0` を付けると、保存した設定によらずオフで始まる。URL に `direct` がある間は、設定を保存しない。
 
 ### 6.5 Firefox の制限
 
 | 項目 | 動作 |
 |---|---|
-| 音声の送信 | 直接の接続だけで送る。`MediaStreamTrackProcessor` がなく、ハブに送る音声のフレームを取り出せないためである。"This browser can send voice over direct connections only" の通知を出す。ハブを通す相手には音声が届かない |
+| 音声の送信 | 直接の接続だけで送る。`MediaStreamTrackProcessor` がなく、ハブに送る音声のフレームを取り出せないためである。"This browser can send voice over direct connections only" の通知を出す。ハブを通す相手には音声が届かない。"Direct connections" がオフのときは、声が誰にも届かないと通知する |
 | カメラと画面共有の送信 | `<video>` 要素からフレームを読む。タブが隠れている間はフレームが取れず、映像が止まる |
 
 ### 6.6 モジュール
@@ -342,6 +344,7 @@ Biome の設定は `frontend/biome.json` にある。recommended のルールに
 | `lib/mediaPath.ts` | 経路の判定(6.1 節) |
 | `lib/linkStats.ts` | 接続ごと、種類と向きごとの統計(損失、NACK、PLI、再送、映像の停止、ジッターバッファーの待ち時間)を `getStats()` から読む |
 | `lib/lossRelief.ts` | 損失に応じたカメラの上限(6.2 節) |
+| `lib/linkVoice.ts`、`hooks/voicePoll.ts` | 直接の音声の品質と、参加者の一覧に出す発話と品質の更新(6.1 節) |
 | `lib/videoTrial.ts` | 表示されない直接の映像を休む時期と、再び送る時期(6.2 節) |
 | `lib/directPlayback.ts` | 届いた音声を Web Audio に、映像を `VideoFrame` にする |
 | `lib/videoTrackOut.ts` | 送る映像のフレームから `MediaStreamTrack` を作る。カメラは背景の処理(5 章)を終えたフレームだけを受け取る |

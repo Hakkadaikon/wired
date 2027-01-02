@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { GATHER_CAP_MS, RETRY_MS } from "../directLink";
+import { GATHER_CAP_MS, RETRY_LOST_MS, RETRY_MS } from "../directLink";
 import { createDirectRoom, LINK_BURST, LINK_EVERY_MS } from "../directRoom";
 import type { SignalBody } from "../rtcSignal";
 import type { LinkTapEvent } from "../screenTap";
@@ -396,6 +396,103 @@ describe("directRoom receiving", () => {
 		});
 	});
 
+	it("caps a new link's video from the start", async () => {
+		const s = setup();
+		const pc = await link(s, "user2");
+		await settle();
+		const caps = pc.transceivers.map(
+			(t) => t.sender.parameters.encodings[0].maxBitrate,
+		);
+		expect(caps).toEqual([undefined, 1_500_000, 2_500_000]);
+	});
+
+	it("a connection replaced within one tick starts on the hub again", async () => {
+		// The answering end: the peer offers anew, and is connected at once.
+		const s = setup("user3");
+		s.room.addPeer("user2");
+		s.room.onSignal("user2", HELLO, true);
+		const offer = async (gen: number) => {
+			s.room.onSignal("user2", { t: "offer", gen, sdp: SDP }, false);
+			await settle();
+			const pc = s.pcs[s.pcs.length - 1];
+			pc.become("connected");
+			return pc;
+		};
+		const first = await offer(1);
+		await s.ticks(1000, talker(first));
+		expect(s.room.pathOf("user2", "audio")).toBe("direct");
+		s.sent.length = 0;
+		const second = await offer(2);
+		expect(s.room.pathOf("user2", "audio")).toBe("hub");
+		expect(s.room.takeHubVoice("user2")).toBe(true);
+		expect(s.onPath).toHaveBeenLastCalledWith("user2", "audio", "hub");
+		expect(s.paths()).toEqual([["user2", reports("hub")]]);
+		// And its gate opens once it has proven itself.
+		s.playback.setAudioOpen.mockClear();
+		await s.ticks(1000, talker(second));
+		expect(s.playback.setAudioOpen.mock.calls).toEqual([["user2", true]]);
+	});
+
+	it("says how the peer's voice was over the last reading", async () => {
+		const s = setup();
+		const pc = await link(s, "user2");
+		const voice = (packetsReceived: number, concealedSamples: number) => {
+			pc.stats = [
+				{
+					type: "inbound-rtp",
+					mid: "0",
+					packetsReceived,
+					concealedSamples,
+					totalSamplesReceived: packetsReceived * 960,
+				},
+			];
+		};
+		expect(s.room.voiceOf("user2")).toBe("none");
+		voice(100, 0);
+		await s.ticks(100);
+		expect(s.room.voiceOf("user2")).toBe("good");
+		voice(200, 9600);
+		await s.ticks(2000);
+		expect(s.room.voiceOf("user2")).toBe("degraded");
+		expect(s.room.voiceOf("user9")).toBe("none");
+	});
+
+	it("counts that arrive after a reconnect are not the new link's", async () => {
+		const s = setup();
+		const pc = await link(s, "user2");
+		let answer = (_: Map<number, object>) => {};
+		pc.getStats = () =>
+			new Promise((r) => {
+				answer = r;
+			});
+		await s.ticks(20);
+		const old = answer;
+		s.room.onSignal("user2", HELLO, false);
+		pc.become("failed");
+		await vi.advanceTimersByTimeAsync(RETRY_LOST_MS + GATHER_CAP_MS);
+		const m = s.sent.findLast(([, b]) => b.t === "offer")?.[1];
+		if (m?.t !== "offer") throw new Error("no offer");
+		s.room.onSignal("user2", { t: "answer", gen: m.gen, sdp: SDP }, false);
+		await settle();
+		s.pcs[1].become("connected");
+		old(
+			new Map([
+				[
+					0,
+					{
+						type: "inbound-rtp",
+						mid: "0",
+						packetsReceived: 9,
+						totalSamplesReceived: 9,
+					},
+				],
+			]),
+		);
+		await settle();
+		expect(s.pcs).toHaveLength(2);
+		expect(s.room.voiceOf("user2")).toBe("none");
+	});
+
 	describe("a screen that gets nowhere", () => {
 		const screen = { id: "scr" } as unknown as MediaStreamTrack;
 		const mic = { id: "mic" } as unknown as MediaStreamTrack;
@@ -427,7 +524,8 @@ describe("directRoom receiving", () => {
 			await s.ticks(7000, storm);
 			expect(on(pc)).toEqual([mic, null, null]);
 			// A last picture's word, on its way while the video stopped.
-			s.room.onSignal("user2", reports("direct"), false);
+			const late = { t: "path", audio: "hub", camera: "hub" } as const;
+			s.room.onSignal("user2", { ...late, screen: "direct" }, false);
 			expect(s.room.hubActive("screen")).toBe(true);
 			// The stopped stream's old counts change nothing.
 			await s.ticks(10_000);

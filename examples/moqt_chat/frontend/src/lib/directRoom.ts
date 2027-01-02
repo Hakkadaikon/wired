@@ -15,6 +15,7 @@ import {
 } from "./directLink";
 import type { DirectPlayback, VideoKind } from "./directPlayback";
 import type { LinkRow } from "./linkStats";
+import { linkVoice } from "./linkVoice";
 import { newRelief, type Relief, relieve, relievedBps } from "./lossRelief";
 import {
 	hubNeeded,
@@ -26,6 +27,7 @@ import {
 import { KINDS, type Kind, type Path, type SignalBody } from "./rtcSignal";
 import { linkTap } from "./screenTap";
 import { newTrial, resumeTrial, type Trial, tryOn } from "./videoTrial";
+import type { QualityLevel } from "./voiceQuality";
 
 /** The uplink for each kind of video, shared by the links that carry it:
  * each link encodes on its own. */
@@ -70,6 +72,8 @@ export type DirectRoom = {
 	/** DirectPlaybackDeps' onFrame. */
 	onDirectFrame(peer: string, kind: VideoKind, frame: VideoFrame): void;
 	pathOf(peer: string, kind: Kind): Path;
+	/** How the peer's direct voice was over the last reading of the counts. */
+	voiceOf(peer: string): QualityLevel;
 	/** Whether the hub needs our copy of `kind`. */
 	hubActive(kind: VideoKind): boolean;
 	/** Once per tick of the drain loop; `now` is performance.now(). */
@@ -92,6 +96,9 @@ type Link = {
 	 * were last read. */
 	serial: number;
 	countedAt: number;
+	/** The last reading of the peer's voice, and what it came to. */
+	heard?: LinkRow;
+	voice: QualityLevel;
 	/** What the camera may use of its share. */
 	relief: Relief;
 	/** Whether our video goes out on this link, or has stopped for a while. */
@@ -106,6 +113,7 @@ const newLink = (link: DirectLink): Link => ({
 	reported: onHub(),
 	serial: 0,
 	countedAt: Number.NEGATIVE_INFINITY,
+	voice: "none",
 	relief: newRelief(),
 	trial: { camera: newTrial(), screen: newTrial() },
 });
@@ -136,6 +144,12 @@ function resumeDue(l: Link, tracks: Tracks, now: number): void {
 		l.trial[kind] = resumeTrial(l.trial[kind]);
 		l.link.setTrack(kind, tracks[kind]);
 	}
+}
+
+function heedVoice(l: Link, rows: LinkRow[]): void {
+	const row = rows.find((r) => r.kind === "audio" && r.dir === "in");
+	l.voice = row ? linkVoice(l.heard, row) : "none";
+	l.heard = row;
 }
 
 // Keyed by member and never cleared: leaving and joining again gives no new
@@ -190,16 +204,34 @@ export function createDirectRoom(deps: DirectRoomDeps): DirectRoom {
 			.then((rows) => {
 				linkTap({ peer, link: serial, t: Date.now(), rows });
 				if (!l.connected || l.serial !== serial) return;
+				heedVoice(l, rows);
 				heedLoss(l, rows);
 				judge(l, tracks, rows);
 			})
 			.catch(() => {}); // the connection closed meanwhile
 	};
 
-	const announcePath = (peer: string, l: Link, kind: Kind) => {
-		const { src } = l.state[kind];
-		if (kind === "audio") playback.setAudioOpen(peer, src === "direct");
-		deps.onPath(peer, kind, src);
+	// Tells both ends' pages where the kinds that moved are played from now.
+	const announce = (peer: string, l: Link, moved: Kind[]) => {
+		if (moved.length === 0) return;
+		for (const kind of moved) {
+			const { src } = l.state[kind];
+			if (kind === "audio") playback.setAudioOpen(peer, src === "direct");
+			deps.onPath(peer, kind, src);
+		}
+		const { audio: a, camera: c, screen: s } = l.state;
+		deps.send(peer, { t: "path", audio: a.src, camera: c.src, screen: s.src });
+	};
+
+	// A new connection has proven nothing yet, even when it replaces the one
+	// before within a tick.
+	const startOver = (peer: string, l: Link) => {
+		const moved = KINDS.filter((k) => l.state[k].src === "direct");
+		l.state = each(newPathState);
+		l.reported = onHub();
+		l.heard = undefined;
+		l.serial = ++opened;
+		announce(peer, l, moved);
 	};
 
 	const open = (peer: string) => {
@@ -213,8 +245,7 @@ export function createDirectRoom(deps: DirectRoomDeps): DirectRoom {
 			codecs: deps.codecs,
 			send: (m) => deps.send(peer, m),
 			onOpen: (remote) => {
-				l.reported = onHub();
-				l.serial = ++opened;
+				startOver(peer, l);
 				playback.attach(peer, remote);
 			},
 			onState: (connected) => {
@@ -256,10 +287,7 @@ export function createDirectRoom(deps: DirectRoomDeps): DirectRoom {
 			l.state[kind] = pathStep(l.state[kind], kind, input, now);
 			return l.state[kind].src !== src;
 		});
-		if (moved.length === 0) return;
-		for (const kind of moved) announcePath(peer, l, kind);
-		const { audio: a, camera: c, screen: s } = l.state;
-		deps.send(peer, { t: "path", audio: a.src, camera: c.src, screen: s.src });
+		announce(peer, l, moved);
 	};
 
 	const pathOf = (peer: string, kind: Kind): Path =>
@@ -303,6 +331,7 @@ export function createDirectRoom(deps: DirectRoomDeps): DirectRoom {
 			else frame.close();
 		},
 		pathOf,
+		voiceOf: (peer) => peers.get(peer)?.voice ?? "none",
 		hubActive: (kind) =>
 			hubNeeded([...peers.keys()], (peer) => {
 				const l = peers.get(peer);
