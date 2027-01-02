@@ -1082,6 +1082,13 @@ struct wired_srvrun_env {
   u8 path_policy;
   /* wired_srvrun_opt.aux_conns: the aux listener's share of the slots. */
   u16 aux_cap;
+  /* wired_srvrun_opt.on_udp and its ctx, held here for the same reason as
+   * max_resets_per_window above, and what wired_server_udp_send sends
+   * through: the main socket (0 while no run serves) or the AF_XDP driver. */
+  wired_srvrun_on_udp on_udp;
+  void*               on_udp_ctx;
+  i64                 udp_fd;
+  wired_srvxdp*       udp_xdp;
 };
 
 #endif

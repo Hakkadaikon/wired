@@ -1118,6 +1118,7 @@
 #include "app/webrtc/stun/stun_srv.c"
 #include "app/http1/h1/h1post.c"
 #include "app/http3/server/qxsrv/qxsrv_post.c"
+#include "app/http3/server/srvrun/srvrun_udp.c"
 #include "common/varint_test.c"
 #include "transport/header_test.c"
 #include "transport/dcidresolve_test.c"
@@ -1675,6 +1676,7 @@
 #include "app/webrtc/stun_srv_test.c"
 #include "app/h1post_test.c"
 #include "app/qxsrv_post_test.c"
+#include "app/srvrun_udp_test.c"
 // clang-format on
 
 int main(void) {
@@ -2287,5 +2289,6 @@ int main(void) {
   test_stun_srv();
   test_h1post();
   test_qxsrv_post();
+  test_srvrun_udp();
   return TEST_REPORT();
 }

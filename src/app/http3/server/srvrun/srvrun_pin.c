@@ -185,6 +185,7 @@ static void srvrun_qx_close(wired_srvrun_env* env) {
  * remaining workers' indices, and leave srvsteer_close to close a reused
  * fd number). */
 void srvrun_close_listen(srvrun_cfg* cfg) {
+  cfg->env->udp_fd = 0;
   if (!srvsteer_owned(cfg->fd)) {
     wired_udp_close(cfg->fd);
   }
@@ -255,6 +256,7 @@ int wired_srvrun_serve_env(
   }
   srvrun_pin_reset_seed(env, id, srvrun_reset_worker(&cfg));
   srvrun_env_take(env, h, opt);
+  srvrun_udp_take(&cfg, opt);
   srvrun_prime_cert(env, id);
   srvrun_install_signals(&cfg, opt);
   WIRED_LOG("listening\n");

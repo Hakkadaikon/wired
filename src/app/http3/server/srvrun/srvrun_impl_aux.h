@@ -2,7 +2,8 @@
 #define APP_HTTP3_SERVER_SRVRUN_SRVRUN_IMPL_AUX_H
 
 /* Internal to srvrun: the aux listener (wired_srvrun_opt.aux_port) and its
- * share of the connection slots (srvrun_aux.c). */
+ * share of the connection slots (srvrun_aux.c), and the datagrams that are
+ * not QUIC's. */
 
 #include "app/http3/server/srvrun/srvrun_impl_protos4.h"
 #include "transport/io/socket/poll/wait.h"
@@ -23,5 +24,11 @@ usz srvrun_wt_active_pool(const wired_srvrun_env* env, int aux);
 
 /* c's WT session ended: an aux connection closes with it. */
 void srvrun_aux_session_ended(const srvrun_cfg* cfg, srvrun_conn* c);
+
+/* Datagrams that are not QUIC's (srvrun_udp.c): take the hook and the send
+ * side into the env at start, and hand dg to the hook; 1 when it went there
+ * and QUIC must not see it. */
+void srvrun_udp_take(const srvrun_cfg* cfg, const wired_srvrun_opt* opt);
+int  srvrun_udp_taken(const srvrun_step_ctx* ctx, wired_mspan dg);
 
 #endif

@@ -184,6 +184,18 @@ typedef void (*wired_wt_resource_check)(
  * @param now_ms the loop's monotonic clock at this step */
 typedef void (*wired_srvrun_on_step)(void* ctx, u64 now_ms);
 
+/** A received datagram that is not QUIC's (wired_srvrun_opt.on_udp).
+ * @param ctx opaque context registered alongside this callback
+ * @param now_ms the loop's monotonic clock, the one on_step gets
+ * @param from the sender: an IPv6 address, or an IPv4 one as v4-mapped
+ *   \::ffff:a.b.c.d (wired_udp_addr4_be reads it); port_be is in network
+ *   byte order. Not authenticated: anyone can write any source address.
+ *   Valid for the call, copy it to answer later.
+ * @param dg the datagram, at least one byte; the hook may write into it
+ *   (e.g. decrypt in place). Valid for the call. */
+typedef void (*wired_srvrun_on_udp)(
+    void* ctx, u64 now_ms, const sockaddr* from, wired_mspan dg);
+
 /** Most response header fields one wired_http_handler round may set. */
 #define WIRED_HTTP_MAX_FIELDS 8
 
@@ -610,6 +622,33 @@ typedef struct {
    * WIRED_PATH_POLICY_RTT. A path the client declares a backup is used only
    * while no other one answers. */
   u8 path_policy;
+  /** Datagrams on `port` that are not QUIC's (RFC 9443 2, RFC 7983 7), 0 to
+   * disable (the default, which leaves every received byte to QUIC). Called
+   * with each datagram whose first byte has the QUIC Bit (0x40) clear,
+   * before any QUIC processing: the STUN (0-3), DTLS (20-63) and RTP/RTCP
+   * (128-191) classes, and the unassigned rest of 0-63, which the hook has
+   * to drop. First bytes 64-127 and 192-255 stay QUIC's.
+   *
+   * Answer with wired_server_udp_send. All a received datagram proves is
+   * that someone sent it: a protocol served here needs its own address
+   * validation, and until then must not answer with more than it received.
+   *
+   * A set hook withdraws the grease_quic_bit transport parameter (RFC 9287
+   * 3, wired_srvboot_id.no_grease_quic_bit), since a client that saw it may
+   * clear the bit and its packets would go to the hook. A client that got
+   * the parameter in an earlier run without the hook may do so for up to 7
+   * days on a connection it starts with that run's token (RFC 9287 3.1); it
+   * then gets no answer.
+   *
+   * Only `port` is covered, not aux_port nor a preferred-address socket.
+   * The hook runs inside the loop, so every wired_server_* send API may be
+   * called from it. With several workers (srvworkers, srvthreads, AF_XDP
+   * queues) it runs on the worker that received the datagram, and nothing
+   * keeps one peer on one worker: the workers' steering reads the bytes
+   * where a QUIC packet has its connection ID. Serve such peers from a
+   * single-worker run. */
+  wired_srvrun_on_udp on_udp;
+  void*               on_udp_ctx; /**< opaque ctx passed to on_udp */
 } wired_srvrun_opt;
 
 /** Same as wired_server_run, plus opt-in polling-driver behavior. `opt` must
@@ -646,6 +685,21 @@ int wired_server_run_opt(
  * @return 1 when it is accepted, 0 when not */
 int wired_srvrun_config_ok(
     const wired_srvboot_id* id, const wired_srvrun_opt* opt, int xdp);
+
+/** Send one datagram that is not QUIC's from the run's own `port` (the
+ * other half of wired_srvrun_opt.on_udp). Callable only from inside the
+ * server's own loop: from on_udp, on_step, or any other hook. It leaves
+ * through the run's UDP socket, without the ECN mark QUIC's packets carry
+ * (RTP may use ECN only once negotiated, RFC 6679), or through the AF_XDP
+ * driver when the run uses one; that driver only reaches an address it has
+ * received from. Nothing is queued, paced or resent. The Don't Fragment bit is
+ * set unless wired_srvrun_opt.no_df is, so keep dg at or below 1200 bytes.
+ * @param to the destination, usually a copy of the address on_udp got
+ * @param dg the datagram
+ * @return 1 when it was handed to the kernel or the driver; 0 when that
+ *   failed (it is dropped), when dg is empty, or when the calling thread's
+ *   run is not serving */
+int wired_server_udp_send(const sockaddr* to, wired_span dg);
 
 /** Byte size of one wired_srvrun_env instance, for a caller allocating one
  * (statically, or via an SDK-external allocator) to pass to
