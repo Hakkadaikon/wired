@@ -422,7 +422,128 @@ static void test_rtcpeer_reoffer_ssrc_history(void) {
   CHECK(rtcpert_same_connection());
 }
 
+/* ---- what belongs to a section ---- */
+
+/* A video packet of section m comes. */
+static void rtcpert_films(usz m) {
+  rtp_hdr h = rtcpet_audio(&rtcpet_b1, m, "\x10v");
+  h.pt      = 96;
+  rtcpet_feed(&rtcpet_b1.at, rtcpet_rtp_dg(&rtcpet_b1, m, h, 1));
+}
+
+static u64 rtcpert_remb_of(const rtcpet_br* b) {
+  usz      off = 0;
+  u64      bps = 0;
+  rtcp_pkt k;
+  while (rtcp_next(wired_span_of(b->rtcp_b, b->rtcp_len), &off, &k)) {
+    (void)rtcp_get_remb(&k, &bps);
+  }
+  return bps;
+}
+
+/* What a REMB makes of 50 Mbit/s, which is no limit: 18 bits of it. */
+#define RTCPERT_OPEN 49999
+
+/* The last REMB of the next 2 s in kbit/s, 0 = none. */
+static u64 rtcpert_told(void) {
+  u64 bps = 0, now;
+  for (int i = 0; i < 20; i++) {
+    rtcpet_b1.rtcp_len = 0;
+    rtcpet_wait(&rtcpet_b1, 100);
+    now = rtcpert_remb_of(&rtcpet_b1);
+    bps = now ? now : bps;
+  }
+  return bps / 1000;
+}
+
+/* Two cameras, the first at most 500 kbit/s; what has no limit has 2500 then,
+ * and the voice 64. */
+static void rtcpert_limited(void) {
+  rtcpet_up("AVVd");
+  rtcpet_o.remb = 1;
+  rtcpet_turn(&rtcpet_b1, "AVVd");
+  rtcpert_films(1);
+  rtcpert_films(2);
+  CHECK(wired_rtc_limit(&rtcpet_r, (usz)rtcpet_b1.peer, 1, 500));
+  CHECK(rtcpert_told() == 3064);
+}
+
+/* wired_rtc_limit is for the stream it was asked for: it ends when the
+ * browser stops to send there, or stops to take REMB, or sends another one in
+ * its place (RFC 3264 8.2). */
+static void test_rtcpeer_reoffer_ends_limit(void) {
+  static const char* const t[] = {"AvVd", "AjVd", "AxVd", "AVVd"};
+  for (usz i = 0; i < sizeof t / sizeof *t; i++) {
+    rtcpert_limited();
+    rtcpet_turn(&rtcpet_b1, t[i]);
+    CHECK(rtcpert_told() == (i < 3 ? RTCPERT_OPEN : 3064));
+  }
+  rtcpert_limited(); /* rejected, and another camera there */
+  rtcpet_turn(&rtcpet_b1, "AxVd");
+  rtcpet_o.mid_up[1] = 9;
+  rtcpet_turn(&rtcpet_b1, "AVVd");
+  rtcpert_films(1);
+  CHECK(rtcpert_told() == RTCPERT_OPEN);
+  rtcpert_limited();
+  rtcpet_o.remb = 0;
+  rtcpet_turn(&rtcpet_b1, "AVVd");
+  CHECK(rtcpert_told() == 0);
+  rtcpet_o.remb = 1;
+  rtcpet_turn(&rtcpet_b1, "AVVd");
+  CHECK(rtcpert_told() == RTCPERT_OPEN);
+}
+
+/* No limit is always possible; a limit only where something is sent. */
+static void test_rtcpeer_limit_zero(void) {
+  rtcpert_limited();
+  rtcpet_turn(&rtcpet_b1, "AvVd");
+  for (usz m = 0; m < 5; m++) {
+    CHECK(wired_rtc_limit(&rtcpet_r, (usz)rtcpet_b1.peer, m, 0));
+    CHECK(wired_rtc_limit(&rtcpet_r, (usz)rtcpet_b1.peer, m, 9) == (m == 2));
+  }
+  CHECK(wired_rtc_limit(&rtcpet_r, (usz)rtcpet_b1.peer, ~(usz)0, 0));
+  CHECK(!wired_rtc_limit(&rtcpet_r, 9999, 0, 0));
+}
+
+/* A key frame is asked for only where one can be sent: not on a section that
+ * was cut or asked, and is then held; but when it goes on. */
+static void test_rtcpeer_reoffer_held_asks_no_key(void) {
+  for (int cut = 0; cut < 2; cut++) {
+    int was;
+    rtcpet_up("AVd");
+    if (cut) {
+      rtcpeer_cc_take(rtcpet_slot(&rtcpet_b1));
+      (void)rtcpeer_cc_do_cut(rtcpet_slot(&rtcpet_b1), 1);
+    } else {
+      rtcpeer_key_want(rtcpet_slot(&rtcpet_b1), 1);
+    }
+    was = rtcpet_a.keyreqs;
+    rtcpet_turn(&rtcpet_b1, "Ajd");
+    rtcpet_wait(&rtcpet_b1, 10000);
+    CHECK(rtcpet_a.keyreqs == was);
+    rtcpet_turn(&rtcpet_b1, "AVd");
+    rtcpet_wait(&rtcpet_b1, 400);
+    CHECK(rtcpet_a.keyreqs == was + cut);
+  }
+}
+
+/* Nobody was in a slot yet, whatever its memory held. */
+static void test_rtcpeer_tally_before_first(void) {
+  wired_rtc_cfg   cfg;
+  wired_rtc_tally t;
+  rtcpet_reset();
+  cfg = rtcpet_r.cfg;
+  bytes_memset(&rtcpet_slots[0].last, 0xff, sizeof rtcpet_slots[0].last);
+  rtcpet_slots[0].last.id = 0;
+  CHECK(wired_rtc_init(&rtcpet_r, &cfg, rtcpet_slots, RTCPET_PEERS));
+  CHECK(!wired_rtc_tally_of(&rtcpet_r, 0, 0, &t));
+}
+
 void test_rtcpeer_reoffer(void) {
+  test_rtcpeer_reoffer_ends_limit();
+  test_rtcpeer_limit_zero();
+  test_rtcpeer_reoffer_held_asks_no_key();
+  test_rtcpeer_tally_before_first();
   test_rtcpeer_reoffer_adds_media();
   test_rtcpeer_reoffer_media_after_data();
   test_rtcpeer_reoffer_media_without_keys();

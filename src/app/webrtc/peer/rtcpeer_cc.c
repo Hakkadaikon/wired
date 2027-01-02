@@ -70,9 +70,10 @@ void rtcpeer_cc_moved(rtcpeer* p) { rtcpeer_cc_path(p); }
 
 /* ---- timers ---- */
 
-/* Its rest is over: it goes on with a key frame. */
+/* Its rest is over: it goes on with a key frame, unless it is held. */
 static int rtcpeer_cc_ready(const rtcpeer* p, usz m) {
-  return rtcpeer_cc_cut(p, m) && rtcpeer_cc_takes_key(p, m);
+  return rtcpeer_cc_cut(p, m) && rtcpeer_sends(&p->g.line[m]) &&
+         rtcpeer_cc_takes_key(p, m);
 }
 
 static void rtcpeer_cc_revive(rtcpeer* p) {

@@ -46,13 +46,15 @@ int rtptx_sr(rtptx* tx, u64 now_ms, u64 ntp, rtcp_sr* sr) {
   return 1;
 }
 
-void rtptx_on_rb(rtptx* tx, u64 ntp, const rtcp_rb* rb) {
+int rtptx_on_rb(rtptx* tx, u64 ntp, const rtcp_rb* rb) {
   i32 rtt      = (i32)((u32)(ntp >> 16) - rb->lsr - rb->dlsr);
   tx->fraction = rb->fraction;
   tx->lost     = rb->lost;
-  if (rb->lsr && rtt >= 0) {
-    tx->rtt_ms = (u32)((u64)(u32)rtt * 1000 >> 16);
+  if (!rb->lsr || rtt < 0) {
+    return 0;
   }
+  tx->rtt_ms = (u32)((u64)(u32)rtt * 1000 >> 16);
+  return 1;
 }
 
 u64 rtcp_ntp(u64 unix_ms) {
@@ -88,7 +90,7 @@ static int rtptx_slot_has(const rtptx_slot* s, u16 seq) {
   return s->len != 0 && s->seq == seq;
 }
 
-const rtptx_slot* rtptx_hist_first(rtptx_hist* h, u64 now_ms, u16 seq) {
+rtptx_slot* rtptx_hist_first(rtptx_hist* h, u64 now_ms, u16 seq) {
   rtptx_slot* s = &h->slots[seq % h->n];
   if (!rtptx_slot_has(s, seq) || !s->held) {
     return 0;

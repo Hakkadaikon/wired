@@ -34,7 +34,10 @@ u32 rcrate_bps(const rcrate* c) {
 
 /* ---- round trip ---- */
 
-/* The first one sets the start rate, if nothing was lost so far. */
+/* The first one raises the start rate, if nothing was lost so far. It does not
+ * lower it: over 120 to 720 ms a start at RCRATE_FIRST octets in the first
+ * round trip takes so long to grow that a viewer got 33% of the frames in the
+ * simulation instead of 58%. The first feedback corrects a rate too high. */
 static void rcrate_rtt_first(rcrate* c, u32 ms) {
   c->rtt_known = 1;
   c->rtt_ms    = ms;

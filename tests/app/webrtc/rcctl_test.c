@@ -262,6 +262,21 @@ static void test_rcrate_start(void) {
   CHECK(rcct_r.rtt_ms == (3 * 40 + 3000 + 3) / 4);
 }
 
+/* A longer round trip than the one assumed does not lower it, and after a
+ * loss none raises it. */
+static void test_rcrate_start_far(void) {
+  rctfrc_in in = {{100, 20, 0}, 1000, 0, 1100, 1000000, 1};
+  u32       bps;
+  rcrate_init(&rcct_r);
+  rcrate_rtt(&rcct_r, 300);
+  CHECK(rcrate_bps(&rcct_r) == 1168000 && rcct_r.rtt_ms == 300);
+  rcrate_init(&rcct_r);
+  rcrate_interval(&rcct_r, &in);
+  bps = rcrate_bps(&rcct_r);
+  rcrate_rtt(&rcct_r, 20);
+  CHECK(bps < 1168000 && rcrate_bps(&rcct_r) == bps);
+}
+
 /* RFC 8888 5: one missing feedback packet changes nothing, several in a row
  * halve the rate, and again. */
 static void test_rcrate_feedback_lost(void) {
@@ -460,6 +475,7 @@ void test_rcctl(void) {
   test_rcnada_interval();
   test_rcnada_bounds();
   test_rcrate_start();
+  test_rcrate_start_far();
   test_rcrate_feedback_lost();
   test_rcrate_feedback_pauses();
   test_rcrate_remb();

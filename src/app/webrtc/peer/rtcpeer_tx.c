@@ -37,7 +37,7 @@ static void rtcpeer_put_ext(rtcpeer* p, usz m, rtp_hdr* h, u8* b) {
   }
 }
 
-static int rtcpeer_seal(rtcpeer* p, wired_obuf* o) {
+int rtcpeer_seal(rtcpeer* p, wired_obuf* o) {
   p->g.said = 1;
   return srtp_protect(&p->g.out, o->p, &o->len, o->cap);
 }
@@ -55,20 +55,19 @@ static void rtcpeer_note_key(rtcpeer* p, usz m, wired_span payload) {
   }
 }
 
-/* A number that was given to a packet is never given to another one, also
- * when this one goes nowhere. */
+/* The packet is protected where it leaves: the number of one that waits can
+ * still go to another. A packet that could not be written keeps its own. */
 static int rtcpeer_send(rtcpeer* p, usz m, u32 ts, rtp_hdr* h) {
   u8         b[WIRED_RTC_MTU], ext[RTCPEER_EXT_MAX];
   wired_obuf o = obuf_of(b, sizeof b);
   rtcpeer_put_ext(p, m, h, ext);
   rtptx_next(&p->g.tx[m].rtp, p->r->now_ms, ts, h);
   p->g.tx[m].skips = 0;
-  if (!rtp_write(h, &o) || !rtcpeer_seal(p, &o)) {
+  if (!rtp_write(h, &o)) {
     return 0;
   }
   rtcpeer_note_key(p, m, h->payload);
-  rtcpeer_cc_out(p, m, h->seq, wired_span_of(b, o.len), h->payload.n);
-  return 1;
+  return rtcpeer_cc_out(p, m, h->seq, &o, h->payload.n);
 }
 
 static int rtcpeer_can_send(const rtcpeer* p, usz m) {

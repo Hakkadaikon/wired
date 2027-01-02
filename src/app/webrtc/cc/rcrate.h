@@ -15,7 +15,8 @@
 #define RCRATE_MAX 20000000
 /** Round trip assumed until one is known. */
 #define RCRATE_RTT_MS 100
-/** Octets the first round trip may hold (RFC 6928 2: ten segments). */
+/** Octets the first round trip may hold (RFC 6928 2: ten segments), up to one
+ * of RCRATE_RTT_MS. Over a longer one it starts at the same rate. */
 #define RCRATE_FIRST 14600
 
 /** The controllers of one transport. */

@@ -4,14 +4,16 @@
  * the answer says is decided first and can be undone; streams and the
  * association follow when no callback runs. */
 
+static int rtcpeer_sends_on(const rtcpeer_line* was, const rtcpeer_line* l) {
+  return (rtcpeer_sends(was) & rtcpeer_sends(l)) && rtcpeer_same_mid(was, l);
+}
+
 /* A section that sends under a new name, or again after a pause, tells the
- * browser which one it is (RFC 9143 15.2). */
+ * browser which one it is (RFC 9143 15.2). One that pauses needs no key
+ * frame. */
 static void rtcpeer_name_again(rtcpeer* p, const rtcpeer_gen* was) {
   for (usz i = 0; i < p->g.line_n; i++) {
-    const rtcpeer_line *a = &was->line[i], *b = &p->g.line[i];
-    int on = rtcpeer_sends(a) && bytes_span_eq(
-                                     wired_span_of(a->mid, a->mid_n),
-                                     wired_span_of(b->mid, b->mid_n));
+    int on = rtcpeer_sends_on(&was->line[i], &p->g.line[i]);
     p->g.tx[i].named &= (u8)on;
     p->g.tx[i].key_due &= (u8)on;
   }
@@ -26,6 +28,7 @@ static int rtcpeer_turn_to(rtcpeer* p, const rtcsdp_offer* o) {
 
 static void rtcpeer_follow(rtcpeer* p, const rtcpeer_gen* was) {
   rtcpeer_name_again(p, was);
+  rtcpeer_cc_limit_follow(p, was->line);
   p->g.chan_ok &= rtcpeer_data_stays(p);
   p->g.due = 1;
 }

@@ -63,6 +63,7 @@
 #include "app/webrtc/peer/rtcpeer_cc_est.c"
 #include "app/webrtc/peer/rtcpeer_cc_fb.c"
 #include "app/webrtc/peer/rtcpeer_cc_gen.c"
+#include "app/webrtc/peer/rtcpeer_cc_leave.c"
 #include "app/webrtc/peer/rtcpeer_cc_limit.c"
 #include "app/webrtc/peer/rtcpeer_cc_q.c"
 #include "app/webrtc/peer/rtcpeer_cc_rr.c"

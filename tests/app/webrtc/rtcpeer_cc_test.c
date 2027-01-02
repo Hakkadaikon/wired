@@ -254,6 +254,77 @@ static void test_rtcpeer_cc_max_frames(void) {
 
 /* ---- the circuit breaker ---- */
 
+/* Video waits: 120 packets, far more than go out in a tick. */
+static void ccpt_fill_up(void) {
+  CHECK(ccpt_start(4, 1, 1144));
+  for (int i = 0; i < 119; i++) {
+    CHECK(ccpt_more(4));
+  }
+  CHECK(ccpt_p()->cc.tx[4].q_n > 100);
+}
+
+/* The next packet takes the number after the last one that left, and the SR
+ * counts only what did. */
+static void ccpt_no_gap(u32 left) {
+  rtcp_sr sr = {0};
+  CHECK(ccpt_start(4, 1, 500));
+  ccpt_ticks(2);
+  rtcpet_pump(&rtcpet_b1);
+  CHECK((u32)rtcpet_b1.rtp_n == left + 1);
+  CHECK(rtcpet_b1.rtp.seq == ccpt_last(4));
+  CHECK(rtptx_sr(&ccpt_p()->g.tx[4].rtp, rtcpet_now, 0, &sr));
+  CHECK(sr.packets == left + 1 && sr.octets == left * 1144 + 500);
+}
+
+/* RFC 8083 4.5: "the sender MUST cease transmission", also of video that was
+ * taken before. */
+static void test_rtcpeer_cc_stop_holds_queue(void) {
+  u32 left;
+  u16 first;
+  ccpt_up();
+  first = (u16)(ccpt_last(4) + 1);
+  ccpt_fill_up();
+  left                       = ccpt_p()->cc.tx[4].sent;
+  ccpt_p()->cc.tx[4].stop_ms = rtcpet_now + 400;
+  ccpt_ticks(19);
+  CHECK(ccpt_p()->cc.tx[4].sent == left && !ccpt_p()->cc.tx[4].q_n);
+  CHECK(ccpt_last(4) == (u16)(first + left - 1));
+  ccpt_ticks(50);
+  ccpt_no_gap(left);
+}
+
+/* The rate falls to a tenth: what waits would leave 10 s late. It is dropped,
+ * and a key frame is taken a second later. */
+static void test_rtcpeer_cc_rate_falls(void) {
+  u32 left;
+  ccpt_up();
+  ccpt_fill_up();
+  left = ccpt_p()->cc.tx[4].sent;
+  ccpt_tick(20);
+  CHECK(ccpt_p()->cc.tx[4].sent > left && ccpt_p()->cc.tx[4].q_n);
+  left               = ccpt_p()->cc.tx[4].sent;
+  ccpt_p()->g.ct_bps = 116800;
+  ccpt_tick(20);
+  CHECK(ccpt_p()->cc.tx[4].sent <= left + 1 && !ccpt_p()->cc.tx[4].q_n);
+  left = ccpt_p()->cc.tx[4].sent;
+  CHECK(!ccpt_start(4, 0, 500));
+  rtcpet_a.keyreqs = 0;
+  ccpt_ticks(52);
+  CHECK(rtcpet_a.keyreqs == 1 && ccpt_p()->cc.tx[4].sent == left);
+  ccpt_no_gap(left);
+}
+
+/* A number that was left out among them goes, too. */
+static void test_rtcpeer_cc_falls_over_skips(void) {
+  ccpt_up();
+  ccpt_fill_up();
+  wired_rtc_skip_seq(&rtcpet_r, 0, 4);
+  CHECK(ccpt_more(4) && ccpt_p()->cc.tx[4].skipped == 1);
+  ccpt_p()->g.ct_bps = 116800;
+  ccpt_tick(20);
+  CHECK(!ccpt_p()->cc.tx[4].q_n && ccpt_p()->cc.tx[4].skipped == 0);
+}
+
 /* RFC 8083 4.1: nothing heard for 15 s stops RTP, and only that. */
 static void test_rtcpeer_cc_rtcp_timeout(void) {
   ccpt_up();
@@ -599,23 +670,37 @@ static void test_rtcpeer_cc_tally(void) {
   "http://www.ietf.org/id/"      \
   "draft-holmer-rmcat-transport-wide-cc-extensions-01\r\n"
 
-/* The browser offers its sections again, each media section with more. */
-static void ccpt_offer(const char* more) {
-  static const char mux[] = "a=rtcp-mux\r\n";
-  static char       b[sizeof rtcpet_sdp];
-  usz               n = 0;
-  const char*       p = rtcpet_sdp;
-  wired_obuf        o = obuf_of(rtcpet_ans, RTCSDP_ANSWER_MAX);
-  rtcpet_o.ver++;
-  (void)rtcpet_offer(&rtcpet_b1, rtcpet_all, dtlsfx_cli_fp);
-  for (const char* at; (at = strstr(p, mux)) != 0; p = at + sizeof mux - 1) {
-    usz k = (usz)(at - p) + sizeof mux - 1;
+/* The offer gets more after each line key. */
+static void ccpt_splice(const char* key, const char* more) {
+  static char b[sizeof rtcpet_sdp];
+  usz         n = 0;
+  const char* p = rtcpet_sdp;
+  for (const char* at; (at = strstr(p, key)) != 0; p = at + strlen(key)) {
+    usz k = (usz)(at - p) + strlen(key);
     n += (usz)snprintf(b + n, sizeof b - n, "%.*s%s", (int)k, p, more);
   }
   n += (usz)snprintf(b + n, sizeof b - n, "%s", p);
+  bytes_memcpy(rtcpet_sdp, b, n + 1);
+}
+
+static void ccpt_offer_new(void) {
+  rtcpet_o.ver++;
+  (void)rtcpet_offer(&rtcpet_b1, rtcpet_all, dtlsfx_cli_fp);
+}
+
+static void ccpt_offer_send(void) {
+  wired_obuf o = obuf_of(rtcpet_ans, RTCSDP_ANSWER_MAX);
   CHECK(wired_rtc_reoffer(
-      &rtcpet_r, rtcpet_now, 0, wired_span_of((const u8*)b, n), &o));
+      &rtcpet_r, rtcpet_now, 0,
+      wired_span_of((const u8*)rtcpet_sdp, strlen(rtcpet_sdp)), &o));
   rtcpet_ans[o.len] = 0;
+}
+
+/* The browser offers its sections again, each media section with more. */
+static void ccpt_offer(const char* more) {
+  ccpt_offer_new();
+  ccpt_splice("a=rtcp-mux\r\n", more);
+  ccpt_offer_send();
 }
 
 /* The five media sections of the answer have this feedback, or none does. */
@@ -640,6 +725,121 @@ static void ccpt_hear(void) {
 static int ccpt_told_ccfb(rtcp_pkt* k) {
   rtcpet_b1.rtcp_len = 0;
   return ccpt_told(RTCP_PT_RTPFB, RTCP_FMT_CCFB, k);
+}
+
+/* RFC 8888 3: a stream whose block did not fit is gone before the next
+ * report. The others are reported on all the same. */
+static void test_rtcpeer_cc_report_rest_gone(void) {
+  rtcp_pkt k = {0};
+  ccpt_up();
+  ccpt_offer(CCPT_CCFB);
+  ccpt_hear();
+  ccpt_p()->cc.rx_at = RTCPEER_CC_RX - 1;
+  CHECK(!ccpt_p()->g.rx[RTCPEER_CC_RX - 1].live);
+  for (int i = 0; i < 3; i++) {
+    ccpt_tick(100);
+    ccpt_hear();
+  }
+  CHECK(ccpt_told_ccfb(&k) && ccpt_p()->cc.rx_at == 0);
+}
+
+/* 20 ms of voice and of a video with 50 frames a second. */
+static void ccpt_call(int key) {
+  static const u8 b[100];
+  ccpt_tick(20);
+  CHECK(wired_rtc_send_rtp(&rtcpet_r, 0, 3, 0, 0, wired_span_of(b, 100)));
+  CHECK(ccpt_start(4, key, 500));
+  rtcpet_drop();
+}
+
+/* b=TIAS, maxaveragebitrate and max-fr (RFC 3890 6.2, RFC 7587 6.1, RFC 7741
+ * 6.1) bind from the offer that brings them: what was sent before without a
+ * limit, or under another one, does not count. */
+static void test_rtcpeer_cc_limit_appears(void) {
+  const rtcpeer_line* l;
+  ccpt_up();
+  for (int i = 0; i < 5000; i++) { /* 100 s */
+    if (i % 250 == 0) {
+      rtcpet_nominate(&rtcpet_b1, &rtcpet_b1.at);
+      rtcpeer_cc_heard(ccpt_p());
+    }
+    ccpt_call(!i);
+  }
+  ccpt_offer_new();
+  ccpt_splice("c=IN IP4 0.0.0.0\r\n", "b=TIAS:250000\r\n");
+  ccpt_splice("opus/48000/2\r\n", "a=fmtp:111 maxaveragebitrate=64000\r\n");
+  ccpt_splice("VP8/90000\r\n", "a=fmtp:96 max-fr=60;max-fs=3600\r\n");
+  ccpt_offer_send();
+  l = ccpt_p()->g.line;
+  CHECK(l[3].opus_bps == 64000 && l[3].max_bps == 250000);
+  CHECK(l[4].max_fr == 60 && l[4].max_bps == 250000);
+  for (int i = 0; i < 100; i++) {
+    ccpt_p()->g.line[3].opus_bps = i < 50 ? 64000 : 48000;
+    ccpt_call(0);
+  }
+}
+
+/* A report block that names an SR of ours. */
+static void ccpt_rr_sr(const rtcp_sr* sr, u32 dlsr) {
+  u8         buf[100];
+  wired_obuf o  = obuf_of(buf, sizeof buf);
+  rtcp_rb    rb = {
+      .ssrc    = sr->ssrc,
+      .max_seq = ccpt_last(4),
+      .lsr     = (u32)(sr->ntp >> 16),
+      .dlsr    = dlsr};
+  CHECK(rtcp_put_rr(&o, 1000, &rb, 1));
+  ccpt_rtcp(&o);
+}
+
+/* RFC 3550 6.4.1: 80 ms after the SR, of which the browser says it held it
+ * 30: the round trip is 50 ms, for resends and for the rate. LSR is zero until
+ * an SR came; such a block says nothing about it. */
+static void test_rtcpeer_cc_rtt(void) {
+  rtcp_pkt k  = {0};
+  rtcp_sr  sr = {0};
+  u64      at = 0;
+  ccpt_up();
+  CHECK(ccpt_start(4, 1, 100));
+  rtcpet_b1.rtcp_len = 0;
+  for (int i = 0; i < 500 && !rtcp_get_sr(&k, &sr); i++) {
+    usz off = 0;
+    ccpt_tick(20);
+    at = rtcpet_now;
+    rtcpet_pump(&rtcpet_b1);
+    (void)rtcp_next(
+        wired_span_of(rtcpet_b1.rtcp_b, rtcpet_b1.rtcp_len), &off, &k);
+  }
+  CHECK(sr.ssrc == ccpt_p()->g.tx[4].rtp.ssrc);
+  CHECK(sr.ntp == rtcp_ntp(rtcpet_r.cfg.epoch_ms + at));
+  rtcpet_now += 80;
+  ccpt_rr_sr(&sr, 30 * 65536 / 1000);
+  for (int i = 0; i < 2; i++) {
+    u32 rtt = ccpt_p()->g.rtt_ms;
+    CHECK(rtt >= 49 && rtt <= 51 && ccpt_p()->cc.rate.rtt_ms == rtt);
+    ccpt_rr(4, 0, ccpt_last(4));
+    ccpt_rr(3, 0, 1);
+  }
+}
+
+/* RFC 8083 4.3: a video of small packets that loses half of them for ten
+ * seconds, over a round trip of 300 ms, takes more than ten times what TCP
+ * would. */
+static void test_rtcpeer_cc_congested(void) {
+  u32 sent = 0;
+  ccpt_up();
+  ccpt_p()->cc.rate.rtt_ms = 300;
+  for (int i = 1; i <= 1500 && !rtcpet_r.counts.breakers; i++) { /* 15 s */
+    ccpt_tick(10);
+    sent += (u32)ccpt_start(4, i == 1, 100);
+    rtcpet_drop();
+    if (i % 100 == 0) {
+      ccpt_rr(4, (i32)sent / 2, ccpt_last(4));
+      CHECK(i >= 900 || !rtcpet_r.counts.breakers);
+    }
+  }
+  CHECK(rtcpet_r.counts.breakers == 1 && rtcpeer_cc_stopped(ccpt_p(), 4));
+  CHECK(!ccpt_start(4, 1, 100) && !rtcpeer_cc_stopped(ccpt_p(), 3));
 }
 
 /* RFC 8888 6: the same mechanisms offered again, in another order, get the
@@ -745,6 +945,13 @@ void test_rtcpeer_cc(void) {
   test_rtcpeer_cc_other_limits();
   test_rtcpeer_cc_opus_least();
   test_rtcpeer_cc_max_frames();
+  test_rtcpeer_cc_limit_appears();
+  test_rtcpeer_cc_stop_holds_queue();
+  test_rtcpeer_cc_rate_falls();
+  test_rtcpeer_cc_falls_over_skips();
+  test_rtcpeer_cc_report_rest_gone();
+  test_rtcpeer_cc_rtt();
+  test_rtcpeer_cc_congested();
   test_rtcpeer_cc_rtcp_timeout();
   test_rtcpeer_cc_media_timeout();
   test_rtcpeer_cc_media_timeout_span();

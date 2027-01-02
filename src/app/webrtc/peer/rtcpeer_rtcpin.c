@@ -26,9 +26,10 @@ static void rtcpeer_on_rb(rtcpeer* p, const rtcp_rb* rb) {
   if (i == p->g.line_n) {
     return;
   }
-  rtptx_on_rb(&p->g.tx[i].rtp, rtcpeer_ntp(p), rb);
+  if (rtptx_on_rb(&p->g.tx[i].rtp, rtcpeer_ntp(p), rb)) {
+    p->g.rtt_ms = p->g.tx[i].rtp.rtt_ms;
+  }
   p->g.tx[i].named = 1;
-  p->g.rtt_ms      = p->g.tx[i].rtp.rtt_ms;
   rtcpeer_cc_on_rb(p, i, rb);
 }
 

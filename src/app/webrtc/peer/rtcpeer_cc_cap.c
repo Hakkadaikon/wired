@@ -5,10 +5,13 @@
 
 /* A bucket that gets rate per ms and holds a second of it. 1 = there is
  * something left. A frame that is begun is finished: it may leave a debt,
- * and the next one waits until that is paid. */
+ * and the next one waits until that is paid. Under another limit it starts
+ * full: what was sent before does not count. */
 static int rtcpeer_cc_left(rtcpeer_cc_cap* c, u64 now_ms, u64 rate) {
   i64 full = (i64)rate * 1000;
-  i64 sum  = c->left + (i64)(rate * u64_min(now_ms - c->ms, 60000));
+  i64 was  = c->rate == rate ? c->left : full;
+  i64 sum  = was + (i64)(rate * u64_min(now_ms - c->ms, 60000));
+  c->rate  = rate;
   c->left  = sum > full ? full : sum;
   c->ms    = now_ms;
   return c->left > 0;
@@ -19,9 +22,13 @@ u32 rtcpeer_cc_max(const rtcpeer_line* l) {
 }
 
 int rtcpeer_cc_below(rtcpeer* p, usz m) {
-  u32 max = rtcpeer_cc_max(&p->g.line[m]);
-  return max == RTCSDP_BW_NONE ||
-         rtcpeer_cc_left(&p->cc.tx[m].cap, p->r->now_ms, max);
+  rtcpeer_cc_cap* c   = &p->cc.tx[m].cap;
+  u32             max = rtcpeer_cc_max(&p->g.line[m]);
+  if (max == RTCSDP_BW_NONE) {
+    c->rate = 0;
+    return 1;
+  }
+  return rtcpeer_cc_left(c, p->r->now_ms, max);
 }
 
 /* Octets of header, MID and tag around a payload. */
@@ -34,18 +41,18 @@ static u32 rtcpeer_cc_around(const rtcpeer_line* l) {
 }
 
 int rtcpeer_cc_charge(rtcpeer* p, usz m, wired_span payload) {
-  u32 around = rtcpeer_cc_around(&p->g.line[m]);
-  p->cc.tx[m].cap.left -= (i64)(payload.n + around) * 8000;
+  rtcpeer_cc_cap* c      = &p->cc.tx[m].cap;
+  u32             around = rtcpeer_cc_around(&p->g.line[m]);
+  c->left -= c->rate ? (i64)(payload.n + around) * 8000 : 0;
   return 1;
 }
 
 /* A tenth more than max-fr (RFC 7741 6.1): frame times are not exact. */
 int rtcpeer_cc_frames(rtcpeer* p, usz m) {
-  rtcpeer_cc_cap* c  = &p->cc.tx[m].frames;
-  u32             fr = p->g.line[m].max_fr;
-  int             ok = !fr || rtcpeer_cc_left(c, p->r->now_ms, 11 * (u64)fr);
-  c->left -= 10000;
-  return ok;
+  rtcpeer_cc_cap* c = &p->cc.tx[m].frames;
+  int ok = rtcpeer_cc_left(c, p->r->now_ms, 11 * (u64)p->g.line[m].max_fr);
+  c->left -= ok ? 10000 : 0;
+  return ok | !c->rate;
 }
 
 /* ---- key frames ---- */

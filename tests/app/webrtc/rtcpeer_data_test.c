@@ -216,6 +216,32 @@ static void test_rtcpeer_data_path_size(void) {
   rtcpet_path = 1 << 16;
 }
 
+/* RFC 8899 3: a probe has to go unfragmented. Where the network may fragment
+ * it, none is sent, not after a move to another address either, and no
+ * datagram is longer than WIRED_RTC_MTU. */
+static void test_rtcpeer_data_no_df(void) {
+  static const u8 msg[20000];
+  for (int no_df = 0; no_df < 2; no_df++) {
+    rtcpet_reset();
+    rtcpet_r.cfg.no_df = (u8)no_df;
+    rtcpet_connect(&rtcpet_b1, rtcpet_all);
+    rtcpet_channel(&rtcpet_b1);
+    for (int k = 0; k < 20; k++) {
+      if (k == 10) {
+        rtcpeer_data_moved(rtcpet_slot(&rtcpet_b1));
+      }
+      rtcpet_check(&rtcpet_b1, &rtcpet_a1, (rtcpet_chk){0});
+      rtcpet_wait(&rtcpet_b1, 2000);
+    }
+    rtcpet_b1.msg_n = 0;
+    CHECK(wired_rtc_send_msg(
+        &rtcpet_r, (usz)rtcpet_b1.peer, 0, wired_span_of(msg, sizeof msg)));
+    rtcpet_wait(&rtcpet_b1, 200);
+    CHECK(rtcpet_b1.msg_n == sizeof msg);
+    CHECK((rtcpet_longest <= WIRED_RTC_MTU) == no_df);
+  }
+}
+
 /* Nothing goes out before the browser has opened its channel. */
 static void test_rtcpeer_data_messages(void) {
   rtcpet_br* b = &rtcpet_b1;
@@ -333,6 +359,7 @@ void test_rtcpeer_data(void) {
   test_rtcpeer_too_many_senders();
   test_rtcpeer_history_shares();
   test_rtcpeer_data_path_size();
+  test_rtcpeer_data_no_df();
   test_rtcpeer_data_messages();
   test_rtcpeer_data_large();
   test_rtcpeer_data_full();

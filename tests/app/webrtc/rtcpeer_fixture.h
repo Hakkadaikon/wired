@@ -74,10 +74,11 @@ static u64            rtcpet_bytes;
 static u64            rtcpet_now;
 static rtcpet_app     rtcpet_a;
 static rtcpet_br      rtcpet_b1, rtcpet_b2;
-static rtcpet_br*     rtcpet_cur;    /* whose DTLS client is in dtlst_c */
-static u32            rtcpet_txid;   /* of the browsers' checks */
-static int            rtcpet_rsize;  /* a=rtcp-rsize for audio, too */
-static const char*    rtcpet_tls_id; /* a=tls-id of the offers, 0 = none */
+static rtcpet_br*     rtcpet_cur;     /* whose DTLS client is in dtlst_c */
+static u32            rtcpet_txid;    /* of the browsers' checks */
+static usz            rtcpet_longest; /* datagram sent */
+static int            rtcpet_rsize;   /* a=rtcp-rsize for audio, too */
+static const char*    rtcpet_tls_id;  /* a=tls-id of the offers, 0 = none */
 static char           rtcpet_sdp[20000];
 static u8             rtcpet_ans[RTCSDP_ANSWER_MAX + 1];
 static usz            rtcpet_ans_n;
@@ -163,8 +164,9 @@ static void rtcpet_send(void* ctx, const rtcaddr* to, u8 dscp, wired_span dg) {
   /* records of messages only, and no larger than IPv6 takes */
   CHECK(dg.n <= (dg.p[0] - 20u < 44 ? 1500 - 48 : WIRED_RTC_MTU));
   rtcpet_bytes += dg.n;
-  d->to = *to;
-  d->n  = dg.n;
+  rtcpet_longest = u64_max(rtcpet_longest, dg.n);
+  d->to          = *to;
+  d->n           = dg.n;
   bytes_memcpy(d->b, dg.p, dg.n);
   rtcpet_out_n += rtcpet_out_n < RTCPET_SENT - 1;
 }
@@ -198,20 +200,21 @@ typedef struct {
   unsigned    sctp;                     /* a=sctp-port */
   unsigned    max_msg;                  /* a=max-message-size */
   unsigned    pacing;                   /* a=ice-pacing, 0 = none */
+  unsigned    remb;                     /* goog-remb for video */
   const char* ice_opt;                  /* a=ice-options, 0 = none */
   unsigned    mid_up[RTCSDP_MEDIA_MAX]; /* mid of section i is i + this */
 } rtcpet_sdp_opt;
 
 static rtcpet_sdp_opt rtcpet_o;
 
-static int rtcpet_is_video(char k) { return k == 'V' || k == 'v'; }
+static int rtcpet_is_video(char k) { return k == 'V' || k == 'v' || k == 'j'; }
 static int rtcpet_br_sends(char k) { return k == 'A' || k == 'V' || k == 's'; }
 static int rtcpet_srv_sends(char k) {
   return k == 'A' || k == 'V' || k == 'a' || k == 'v';
 }
 
 static const char* rtcpet_dir(char k) {
-  return k == 'i'              ? "inactive"
+  return k == 'i' || k == 'j'  ? "inactive"
          : !rtcpet_br_sends(k) ? "recvonly"
          : rtcpet_srv_sends(k) ? "sendrecv"
                                : "sendonly";
@@ -234,6 +237,9 @@ static usz rtcpet_put_media(char* o, usz cap, char k, usz i) {
         "a=rtpmap:%u VP8/90000\r\na=rtcp-fb:%u nack\r\n"
         "a=rtcp-fb:%u nack pli\r\na=rtcp-fb:%u ccm fir\r\n",
         t, t, t, t);
+    n += rtcpet_o.remb
+             ? (usz)snprintf(o + n, cap - n, "a=rtcp-fb:%u goog-remb\r\n", t)
+             : 0;
   } else {
     n += (usz)snprintf(
         o + n, cap - n, "a=rtpmap:%u opus/48000/2\r\n", rtcpet_o.opus);
@@ -292,8 +298,8 @@ static usz rtcpet_put_section(
 }
 
 /* Each letter a section: A, V both ways, a, v only to the browser, s audio
- * only from it, i audio neither way, d data, x rejected (port 0). fp of the
- * fingerprint: which certificate. */
+ * only from it, i audio and j video neither way, d data, x rejected (port 0).
+ * fp of the fingerprint: which certificate. */
 static usz rtcpet_offer(const rtcpet_br* b, const char* kinds, const u8* fp) {
   char  fps[100];
   char* o   = rtcpet_sdp;
@@ -685,13 +691,14 @@ static void rtcpet_browser(rtcpet_br* b, const rtcaddr* at, const char* ufrag) {
 static void rtcpet_reset(void) {
   const wired_rtc_cfg cfg = rtcpet_cfg();
   bytes_memset(&rtcpet_a, 0, sizeof rtcpet_a);
-  rtcpet_out_n  = 0;
-  rtcpet_bytes  = 0;
-  rtcpet_now    = 100000;
-  rtcpet_cur    = 0;
-  rtcpet_rsize  = 1;
-  rtcpet_tls_id = 0;
-  rtcpet_o      = (rtcpet_sdp_opt){
+  rtcpet_out_n   = 0;
+  rtcpet_bytes   = 0;
+  rtcpet_longest = 0;
+  rtcpet_now     = 100000;
+  rtcpet_cur     = 0;
+  rtcpet_rsize   = 1;
+  rtcpet_tls_id  = 0;
+  rtcpet_o       = (rtcpet_sdp_opt){
       .ver     = 2,
       .sess    = 77,
       .opus    = 111,

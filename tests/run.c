@@ -1276,6 +1276,7 @@
 #include "app/webrtc/peer/rtcpeer_change.c"
 #include "app/webrtc/peer/rtcpeer_qos.c"
 #include "app/webrtc/peer/rtcpeer_rxset.c"
+#include "app/webrtc/peer/rtcpeer_cc_leave.c"
 #include "common/varint_test.c"
 #include "transport/header_test.c"
 #include "transport/dcidresolve_test.c"

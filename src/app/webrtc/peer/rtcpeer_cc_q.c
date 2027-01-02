@@ -5,41 +5,6 @@
  * for NACKs until the rate has room for it: a key frame is many times the
  * size of the others and would fill the queue of the path (RFC 5104 5). */
 
-/* ---- one packet ---- */
-
-/* An interval begins with the first packet in it: a pause is not a time in
- * which little was sent. */
-static void rtcpeer_cc_iv_open(rtcpeer* p) {
-  if (!(p->cc.sum[RTCPEER_CC_AUDIO].packets |
-        p->cc.sum[RTCPEER_CC_VIDEO].packets)) {
-    p->cc.iv_ms = p->r->now_ms;
-  }
-}
-
-/* RFC 8888 3: the time is taken where the packet leaves. */
-static void rtcpeer_cc_leave(rtcpeer* p, usz m, u16 seq, wired_span pkt) {
-  rtcpeer_cc_sum* s = &p->cc.sum[rtcpeer_cc_kind(p, m)];
-  usz             n = pkt.n + RTCPTM_IP_UDP; /* what the path carries */
-  rtcpeer_cc_iv_open(p);
-  s->packets++;
-  s->octets += (u32)n;
-  p->cc.tx[m].sent++;
-  rtcpeer_cc_pay(p, n);
-  rtcpeer_cc_expect(p, m, (u32)n);
-  rcbreak_sent(&p->cc.brk[rtcpeer_cc_kind(p, m)], p->r->now_ms);
-  rcsent_put(&p->cc.tx[m].log, p->r->now_ms, seq, n);
-  rtcpeer_cc_tcc_sent(p, m, pkt);
-  rtcpeer_emit(p, rtcpeer_q_of(p, m), pkt);
-}
-
-void rtcpeer_cc_again(rtcpeer* p, usz m, u16 seq, wired_span pkt) {
-  p->cc.tx[m].resent++;
-  rtcpeer_cc_tally(p, m)->resent++;
-  rtcpeer_cc_leave(p, m, seq, pkt);
-}
-
-void rtcpeer_cc_skipped(rtcpeer* p, usz m) { p->cc.tx[m].skipped++; }
-
 /* ---- waiting ---- */
 
 static void rtcpeer_cc_hold(
@@ -56,35 +21,49 @@ static void rtcpeer_cc_hold(
 
 /* The first one of section m. Numbers that were left out, or lost with the
  * memory in a re-offer, are passed over. */
-static const rtptx_slot* rtcpeer_cc_find(rtcpeer* p, usz m) {
-  rtcpeer_cc_tx*    t = &p->cc.tx[m];
-  rtptx_hist*       h = &p->g.tx[m].hist;
-  const rtptx_slot* s = 0;
+static rtptx_slot* rtcpeer_cc_find(rtcpeer* p, usz m) {
+  rtcpeer_cc_tx* t = &p->cc.tx[m];
+  rtptx_hist*    h = &p->g.tx[m].hist;
+  rtptx_slot*    s = 0;
   while (!s && t->next != p->g.tx[m].rtp.seq) {
     s = rtptx_hist_first(h, p->r->now_ms, t->next++);
   }
   return s;
 }
 
+static void rtcpeer_cc_pop(rtcpeer* p, usz m, rtptx_slot* s) {
+  rtcpeer_cc_tx* t = &p->cc.tx[m];
+  wired_obuf     o = obuf_of(s->data, sizeof s->data);
+  o.len            = s->len;
+  t->q_n--;
+  t->q_oct -= s->len;
+  t->q_pay -= s->pay;
+  (void)rtcpeer_cc_seal(p, m, s->seq, &o);
+  p->g.tx[m].hist.credit += o.len - s->len; /* it grew by the tag */
+  s->len = (u16)o.len;
+}
+
 static void rtcpeer_cc_first(rtcpeer* p, usz m) {
-  rtcpeer_cc_tx*    t = &p->cc.tx[m];
-  const rtptx_slot* s = p->g.tx[m].hist.n ? rtcpeer_cc_find(p, m) : 0;
+  rtcpeer_cc_tx* t = &p->cc.tx[m];
+  rtptx_slot*    s = p->g.tx[m].hist.n ? rtcpeer_cc_find(p, m) : 0;
   if (s) {
-    t->q_n--;
-    t->q_oct -= s->len;
-    t->q_pay -= s->pay;
-    rtcpeer_cc_leave(p, m, s->seq, wired_span_of(s->data, s->len));
+    rtcpeer_cc_pop(p, m, s);
   } else {
     t->q_n   = 0;
     t->q_oct = t->q_pay = 0;
   }
 }
 
+/* "the sender MUST cease transmission" (RFC 8083 4.5), also of what waits. */
+static int rtcpeer_cc_waits(const rtcpeer* p, usz m) {
+  return p->cc.tx[m].q_n && !rtcpeer_cc_stopped(p, m);
+}
+
 /* The next section with a packet, line_n = none. Each gets its turn. */
 static usz rtcpeer_cc_turn(rtcpeer* p) {
   for (usz i = 0; i < p->g.line_n; i++) {
     usz m = (p->cc.turn + i) % p->g.line_n;
-    if (p->cc.tx[m].q_n) {
+    if (rtcpeer_cc_waits(p, m)) {
       p->cc.turn = (u8)(m + 1);
       return m;
     }
@@ -92,13 +71,18 @@ static usz rtcpeer_cc_turn(rtcpeer* p) {
   return p->g.line_n;
 }
 
-void rtcpeer_cc_drain(rtcpeer* p) {
+static void rtcpeer_cc_pour(rtcpeer* p) {
   usz m;
-  rtcpeer_cc_take(p);
-  rtcpeer_cc_fill(p);
   while (p->cc.tokens > 0 && (m = rtcpeer_cc_turn(p)) < p->g.line_n) {
     rtcpeer_cc_first(p, m);
   }
+}
+
+void rtcpeer_cc_drain(rtcpeer* p) {
+  rtcpeer_cc_take(p);
+  rtcpeer_cc_shed(p);
+  rtcpeer_cc_fill(p);
+  rtcpeer_cc_pour(p);
 }
 
 u32 rtcpeer_cc_wait(const rtcpeer* p) {
@@ -111,14 +95,15 @@ u32 rtcpeer_cc_wait(const rtcpeer* p) {
 
 /* Without memory for it there is no queue: rtcpeer_cc_admit looks at the
  * debt. */
-void rtcpeer_cc_out(rtcpeer* p, usz m, u16 seq, wired_span pkt, usz pay) {
+int rtcpeer_cc_out(rtcpeer* p, usz m, u16 seq, wired_obuf* o, usz pay) {
   rtcpeer_cc_fill(p);
-  if (p->g.tx[m].hist.n) {
-    rtcpeer_cc_hold(p, m, seq, pkt, pay);
-    rtcpeer_cc_drain(p);
-  } else {
-    rtcpeer_cc_leave(p, m, seq, pkt);
+  if (!p->g.tx[m].hist.n) {
+    return rtcpeer_cc_seal(p, m, seq, o);
   }
+  rtcpeer_cc_hold(p, m, seq, wired_span_of(o->p, o->len), pay);
+  p->cc.due_ms = p->r->now_ms + rtcpeer_cc_wait(p);
+  rtcpeer_cc_pour(p);
+  return 1;
 }
 
 void rtcpeer_cc_unsent(const rtcpeer* p, usz m, rtcp_sr* sr) {

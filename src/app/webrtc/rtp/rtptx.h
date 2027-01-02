@@ -53,8 +53,9 @@ int rtptx_sr(rtptx* tx, u64 now_ms, u64 ntp, rtcp_sr* sr);
 
 /** Use the peer's report block about this stream: loss, and the round trip
  * when it names an SR of ours (RFC 3550 6.4.1). A time that would be
- * negative is dropped. */
-void rtptx_on_rb(rtptx* tx, u64 ntp, const rtcp_rb* rb);
+ * negative is dropped.
+ * @return 1 when it told the round trip */
+int rtptx_on_rb(rtptx* tx, u64 ntp, const rtcp_rb* rb);
 
 /** NTP time (32.32 seconds since 1900) of a Unix time in ms. */
 u64 rtcp_ntp(u64 unix_ms);
@@ -69,7 +70,7 @@ u64 rtcp_ntp(u64 unix_ms);
  * that allowance is kept: a 400 ms burst at 2.5 Mbit/s. */
 #define RTPTX_CREDIT_MAX 131072
 
-/** One packet kept for resending. */
+/** One packet that waits, or is kept for resending. */
 typedef struct {
   u64 sent_ms;           /**< last time it was sent */
   u16 seq;               /**< its sequence number */
@@ -77,10 +78,11 @@ typedef struct {
   u16 pay;               /**< payload octets, for rtptx_hist_hold() */
   u8  held;              /**< it has not been sent yet */
   u8  resends;           /**< times it was given again */
-  u8  data[RTP_PKT_MAX]; /**< the protected packet */
+  u8  data[RTP_PKT_MAX]; /**< the packet, protected once it is sent */
 } rtptx_slot;
 
-/** The last packets of a stream, as they went out. The slots are the
+/** The last packets of a stream: what waits, and the others as they went
+ * out. The slots are the
  * caller's and must outlive it. */
 typedef struct {
   rtptx_slot* slots;  /**< n slots, packet seq in slot seq % n */
@@ -91,10 +93,8 @@ typedef struct {
 /** Use n slots (a power of two), which must outlive h. */
 void rtptx_hist_init(rtptx_hist* h, rtptx_slot* slots, usz n);
 
-/** Keep a protected packet that is sent later: rtptx_hist_first() gives it,
- * and until then rtptx_hist_get() does not. It is sent again octet for
- * octet: protecting a second packet under the same number would repeat its
- * IV.
+/** Keep a packet that is sent later: rtptx_hist_first() gives it, and until
+ * then rtptx_hist_get() does not.
  * @param h the memory
  * @param seq number of the packet
  * @param pkt the packet
@@ -102,9 +102,11 @@ void rtptx_hist_init(rtptx_hist* h, rtptx_slot* slots, usz n);
  * @return 1, or 0 when pkt is too long */
 int rtptx_hist_hold(rtptx_hist* h, u16 seq, wired_span pkt, usz pay);
 
-/** Packet seq goes out for the first time.
+/** Packet seq goes out for the first time. The caller protects it in its slot:
+ * it is sent again octet for octet, since protecting a second packet under the
+ * same number would repeat its IV (RFC 3711 9.1).
  * @return the slot, or 0 when it is not held */
-const rtptx_slot* rtptx_hist_first(rtptx_hist* h, u64 now_ms, u16 seq);
+rtptx_slot* rtptx_hist_first(rtptx_hist* h, u64 now_ms, u16 seq);
 
 /** The packet a NACK asks for. Call once per number asked for; the packet
  * counts as sent.

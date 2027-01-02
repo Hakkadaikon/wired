@@ -11,6 +11,7 @@ static void rtcpeer_slot_init(wired_rtc* r, usz i) {
   p->age     = 0;
   p->used    = 0;
   p->busy    = 0;
+  p->last    = (rtcpeer_cc_last){0};
 }
 
 int wired_rtc_init(

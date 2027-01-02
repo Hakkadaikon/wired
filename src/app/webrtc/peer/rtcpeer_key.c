@@ -29,8 +29,9 @@ void rtcpeer_key_tick(rtcpeer* p) {
 }
 
 void rtcpeer_key_want(rtcpeer* p, usz m) {
+  const rtcpeer_line* l = &p->g.line[m];
   if (m < p->g.line_n) {
-    p->g.tx[m].key_due = p->g.line[m].kind == RTCSDP_VIDEO;
+    p->g.tx[m].key_due = (l->kind == RTCSDP_VIDEO) & rtcpeer_sends(l);
   }
 }
 

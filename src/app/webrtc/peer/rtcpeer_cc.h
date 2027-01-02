@@ -56,6 +56,7 @@ typedef struct {
 
 /** A limit of the offer, as a bucket of a second. */
 typedef struct {
+  u64 rate; /**< 1/1000 bit per ms, or what is counted; 0 = no limit */
   i64 left; /**< 1/1000 bit */
   u64 ms;   /**< when left was brought up to date */
 } rtcpeer_cc_cap;
@@ -97,6 +98,7 @@ typedef struct {
   u64            tick_ms;               /**< last tick */
   u32            gran_ms; /**< time between ticks, longest of late */
   u8             turn;    /**< section that sends next */
+  u64            due_ms;  /**< what waits was to be gone by then */
   u64            iv_ms;   /**< start of the interval */
   rtcpeer_cc_sum sum[RTCPEER_CC_KINDS]; /**< in it */
   u8             tight;                 /**< a frame was left out in it */

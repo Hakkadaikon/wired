@@ -84,9 +84,18 @@ void rtcpeer_cc_pay(rtcpeer* p, usz octets);
 
 /* ---- rtcpeer_cc_q.c ---- */
 
-/* Protected packet seq with pay octets of payload goes out on m, when its
- * turn comes. */
-void rtcpeer_cc_out(rtcpeer* p, usz m, u16 seq, wired_span pkt, usz pay);
+/* Packet seq with pay octets of payload goes out on m, when its turn comes;
+ * o has room for SRTP. Returns 0 when it could not be protected. */
+int rtcpeer_cc_out(rtcpeer* p, usz m, u16 seq, wired_obuf* o, usz pay);
+
+/* Protect a packet under its number. In rtcpeer_tx.c. */
+int rtcpeer_seal(rtcpeer* p, wired_obuf* o);
+
+/* ---- rtcpeer_cc_leave.c ---- */
+
+/* Packet seq leaves for the first time, protected now; o has room for SRTP.
+ * Returns 0 when it could not be. */
+int rtcpeer_cc_seal(rtcpeer* p, usz m, u16 seq, wired_obuf* o);
 
 /* It goes out again, at once. */
 void rtcpeer_cc_again(rtcpeer* p, usz m, u16 seq, wired_span pkt);
@@ -94,7 +103,10 @@ void rtcpeer_cc_again(rtcpeer* p, usz m, u16 seq, wired_span pkt);
 /* A number was left out. */
 void rtcpeer_cc_skipped(rtcpeer* p, usz m);
 
-/* Send as much of what waits as the rate allows. */
+/* ---- rtcpeer_cc_q.c ---- */
+
+/* Time went on: drop what waits for nothing, and send as much of the rest as
+ * the rate allows. */
 void rtcpeer_cc_drain(rtcpeer* p);
 
 /* ms until all that waits now is sent. */
@@ -203,6 +215,10 @@ void rtcpeer_cc_fb_put(rtcpeer* p, wired_obuf* out);
 int  rtcpeer_cc_limit_due(const rtcpeer* p);
 void rtcpeer_cc_limit_put(rtcpeer* p, wired_obuf* out);
 
+/* Another offer was taken, was = the sections before: limits end with what
+ * they were for. */
+void rtcpeer_cc_limit_follow(rtcpeer* p, const rtcpeer_line* was);
+
 /* A packet of section m leaves: a report on it is to be expected, or never
  * comes. In rtcpeer_cc_est.c. */
 void rtcpeer_cc_expect(rtcpeer* p, usz m, u32 octets);
@@ -230,6 +246,9 @@ int rtcpeer_cc_stopped(const rtcpeer* p, usz m);
 
 /* Leave out all up to the next key frame. Returns 0. */
 int rtcpeer_cc_do_cut(rtcpeer* p, usz m);
+
+/* Drop video that waits and may not go out, or only much too late. */
+void rtcpeer_cc_shed(rtcpeer* p);
 
 /* A key frame of section m is accepted. */
 void rtcpeer_cc_uncut(rtcpeer* p, usz m);

@@ -39,7 +39,8 @@
 #define WIRED_RTC_SILENT_MS 120000
 /** Largest datagram of media, checks and handshake: what WebRTC endpoints
  * assume every path carries (RFC 8831 5, RFC 9147 4.4). Messages use it too,
- * until probes have shown that the path takes more (RFC 8261 5). */
+ * until probes have shown that the path takes more (RFC 8261 5), and always
+ * with wired_rtc_cfg.no_df. */
 #define WIRED_RTC_MTU 1200
 /** Largest datagram wired_rtc_cfg.send is given: a probe or a message. With
  * the headers of IPv4 it fills 1500 octets, and those to an IPv6 address are
@@ -106,7 +107,7 @@ typedef struct {
   void* send_ctx;     /**< passed to send */
   /** Send one datagram of at most WIRED_RTC_SEND_MAX octets. It may be
    * lost; nothing waits for it. One that the path is too small for has to be
-   * dropped, not fragmented: that is what probes find out. dscp is the
+   * dropped, not fragmented (or see no_df): probes find that out. dscp is the
    * code point to mark it with, 0 to 63, where the platform can. */
   void (*send)(void* ctx, const rtcaddr* to, u8 dscp, wired_span dg);
   wired_rtc_cb cb; /**< what peers do */
@@ -125,6 +126,11 @@ typedef struct {
                            * that hold credentials, UTF-8 of at most
                            * ICELITE_SOFTWARE_MAX octets; empty = none, since it
                            * tells them what runs here (RFC 8489 16.1.2) */
+  /** 1 = send may leave datagrams without the DF bit: then the path is not
+   * probed, since a probe that arrives in fragments says nothing about it
+   * (RFC 8899 3), and no datagram is longer than WIRED_RTC_MTU. 0 = none is
+   * ever fragmented. */
+  u8 no_df;
 } wired_rtc_cfg;
 
 /** Events without a peer to report them to, for the caller to log at its
@@ -136,7 +142,8 @@ typedef struct {
   u64 handshakes; /**< DTLS handshakes that failed */
   u64 timeouts;   /**< peers that never came up */
   u64 lapsed;     /**< peers whose consent ended, or silent */
-  u64 srtp_bad;   /**< SRTP and SRTCP that did not open: forged */
+  u64 srtp_bad;   /**< SRTP and SRTCP that did not open: forged, or of a stream
+                   * after SRTP_SSRC_MAX others, which is not looked at */
   /** SRTP and SRTCP whose number had come before or is too old: sent again
    * twice, late or a replay. Refused before the tag is checked. */
   u64 replayed;
@@ -238,7 +245,8 @@ int wired_rtc_send_rtp(
     wired_rtc* r, usz peer, usz m, u32 ts, int marker, wired_span payload);
 
 /** What the path to the browser takes now, over all sections, in kbit/s; the
- * offer's b= limits are applied. 0 = not up. Poll it. */
+ * offer's b= limits are applied. 0 = not up, or the browser receives on no
+ * section, or takes less than 1 kbit/s (b=). Poll it. */
 u32 wired_rtc_send_kbps(wired_rtc* r, usz peer);
 
 /** 1 = a key frame sent on video section m now would be taken, 0 = not: over
@@ -253,12 +261,16 @@ int wired_rtc_tally_of(
     const wired_rtc* r, usz peer, int kind, wired_rtc_tally* out);
 
 /** Ask the browser to send at most kbps on the video section m, 0 = no limit
- * any more. Repeated until changed. @return 1, or 0 when the browser cannot
- * be asked (no goog-remb in its offer) or sends no video on m */
+ * any more. Repeated until changed, or until an offer ends what the browser
+ * sends on m. @return 1, or 0 when the browser cannot be asked (no goog-remb
+ * in its offer) or sends no video on m; for kbps 0 always 1, but for a peer
+ * that is gone 0 */
 int wired_rtc_limit(wired_rtc* r, usz peer, usz m, u32 kbps);
 
 /** Leave out one RTP sequence number: the browser then knows that something
- * is missing. At most 1000 in a row. */
+ * is missing. At most 1000 in a row. Nothing happens on a video section that
+ * waits for a key frame after wired_rtc_send_rtp() refused a packet: it goes
+ * on with that one, and nothing is missing before it. */
 void wired_rtc_skip_seq(wired_rtc* r, usz peer, usz m);
 
 /** Ask the browser for a key frame of the video it sends on m. */

@@ -106,6 +106,9 @@ int rtcpeer_cfg_ok(const wired_rtc_cfg* c, usz n);
 
 /* ---- rtcpeer_change.c ---- */
 
+/* Both are the same section: a=mid is the same. */
+int rtcpeer_same_mid(const rtcpeer_line* a, const rtcpeer_line* b);
+
 /* o may follow the offers taken so far: what it changes can be changed. */
 int rtcpeer_follows(
     const rtcpeer* p, const rtcsdp_offer* o, const rtcpeer_line* line);

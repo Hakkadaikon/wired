@@ -126,6 +126,12 @@ static void rtcpeer_data_drop(rtcpeer* p) {
   p->g.chan_ok  = 0;
 }
 
+/* 0 = SCTP_MTU, without probes: one that may arrive in fragments says nothing
+ * about the path (RFC 8899 3). */
+static u16 rtcpeer_data_pkt(const rtcpeer* p) {
+  return p->r->cfg.no_df ? 0 : RTCPEER_SCTP_PKT;
+}
+
 /* Without random numbers for its keys the peer cannot go on. */
 static void rtcpeer_data_start(rtcpeer* p) {
   const sctp_cfg cfg = {
@@ -133,7 +139,7 @@ static void rtcpeer_data_start(rtcpeer* p) {
       .remote_port = p->g.want_port,
       .max_msg     = p->g.max_msg,
       .zero_csum   = 1,
-      .max_pkt     = RTCPEER_SCTP_PKT,
+      .max_pkt     = rtcpeer_data_pkt(p),
       .interleave  = 1};
   p->g.sctp_port = p->g.want_port;
   p->g.has_data  = 1;

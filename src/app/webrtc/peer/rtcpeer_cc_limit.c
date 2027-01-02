@@ -13,11 +13,10 @@
 
 /* ---- the value ---- */
 
-/* The browser can be asked about section m: it sends video there. */
-static int rtcpeer_cc_askable(rtcpeer* p, usz m) {
-  const rtcpeer_rx* x = rtcpeer_rx_of(p, m);
-  return x && rtcpeer_is_video(p, x) &&
-         rtcpeer_cc_has(p, (usz)(x - p->g.rx), RTCSDP_FB_REMB);
+/* The browser can be asked about the section: it sends video there. */
+static int rtcpeer_cc_askable(const rtcpeer_line* l) {
+  return l->kind == RTCSDP_VIDEO && rtcpeer_receives(l) &&
+         (l->fb & RTCSDP_FB_REMB);
 }
 
 static int rtcpeer_cc_limit_video(const rtcpeer* p, usz i) {
@@ -92,18 +91,36 @@ void rtcpeer_cc_limit_put(rtcpeer* p, wired_obuf* out) {
   }
 }
 
-static int rtcpeer_cc_limit(rtcpeer* p, usz m, u32 kbps) {
-  if (!rtcpeer_cc_askable(p, m)) {
-    return 0;
-  }
+static void rtcpeer_cc_limit_set(rtcpeer* p, usz m, u32 kbps) {
   if (p->cc.limit_kbps[m] != kbps) {
     p->cc.limit_kbps[m] = kbps;
     p->cc.remb_ms       = p->r->now_ms;
   }
+}
+
+/* Where nothing is sent there is no limit: none is always possible. */
+static int rtcpeer_cc_limit(rtcpeer* p, usz m, u32 kbps) {
+  if (m >= p->g.line_n || !rtcpeer_cc_askable(&p->g.line[m])) {
+    return !kbps;
+  }
+  rtcpeer_cc_limit_set(p, m, kbps);
   return 1;
 }
 
 int wired_rtc_limit(wired_rtc* r, usz peer, usz m, u32 kbps) {
   rtcpeer* p = rtcpeer_of(r, peer);
   return p ? rtcpeer_cc_limit(p, m, kbps) : 0;
+}
+
+static int rtcpeer_cc_limit_stays(
+    const rtcpeer_line* was, const rtcpeer_line* l) {
+  return rtcpeer_cc_askable(l) && rtcpeer_same_mid(was, l);
+}
+
+void rtcpeer_cc_limit_follow(rtcpeer* p, const rtcpeer_line* was) {
+  for (usz i = 0; i < p->g.line_n; i++) {
+    if (!rtcpeer_cc_limit_stays(&was[i], &p->g.line[i])) {
+      rtcpeer_cc_limit_set(p, i, 0);
+    }
+  }
 }

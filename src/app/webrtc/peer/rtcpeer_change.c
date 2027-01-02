@@ -65,7 +65,7 @@ static int rtcpeer_ice_ok(const rtcpeer* p, const rtcsdp_offer* o) {
 
 /* ---- sections ---- */
 
-static int rtcpeer_same_mid(const rtcpeer_line* a, const rtcpeer_line* b) {
+int rtcpeer_same_mid(const rtcpeer_line* a, const rtcpeer_line* b) {
   return bytes_span_eq(
       wired_span_of(a->mid, a->mid_n), wired_span_of(b->mid, b->mid_n));
 }
