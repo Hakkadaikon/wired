@@ -348,6 +348,17 @@ static void test_rtpjb_overflow(void) {
   CHECK(rtpft_n == 6 && rtpft_gaps[5] == 0);
 }
 
+/* A datagram may be longer than a slot: it is not kept. */
+static void test_rtpjb_packet_past_a_slot(void) {
+  static u8 pkt[RTP_PKT_MAX + 1] = {0x80, 96, 0, 5};
+  rtpft_jb_reset();
+  rtpft_push(0, 0);
+  rtpjb_push(&rtpft_jb, 0, wired_span_of(pkt, sizeof pkt), &rtpft_sink);
+  CHECK(rtpft_n == 1 && rtpft_jb.held == 0);
+  rtpjb_push(&rtpft_jb, 0, wired_span_of(pkt, RTP_PKT_MAX), &rtpft_sink);
+  CHECK(rtpft_n == 1 && rtpft_jb.held == 1);
+}
+
 void test_rtpflow(void) {
   test_rtprx_matches_rfc3550_code();
   test_rtprx_jumps();
@@ -365,4 +376,5 @@ void test_rtpflow(void) {
   test_rtpjb_reorders();
   test_rtpjb_gives_up();
   test_rtpjb_overflow();
+  test_rtpjb_packet_past_a_slot();
 }

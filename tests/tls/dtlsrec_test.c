@@ -234,6 +234,25 @@ static void test_dtlsrec_short_ciphertext_is_skipped(void) {
   }
 }
 
+/* CVE-2021-42144: a length that passes the datagram ends it before any
+ * cryptography; the buffer ends where the datagram does. */
+static void test_dtlsrec_length_past_the_datagram(void) {
+  dtlsrec     r;
+  dtlsrec_rec o;
+  usz         at = 0;
+  u8 f[27], c[13 + 24] = {23, 0xfe, 0xfd, 0, 1, 0, 0, 0, 0, 0, 1, 0, 25};
+  dtlsrect_pair(&r, DTLSREC_MODE_13);
+  bytes_memcpy(f, dtlsrect_r13, 27);
+  f[4]++;
+  CHECK(dtlsrec_read(&r, wired_mspan_of(f, 27), &at, &o) == DTLSREC_STOP);
+  CHECK(at == 0 && r.rx[1].bad == 0);
+  f[3] = 0xff;
+  CHECK(dtlsrec_read(&r, wired_mspan_of(f, 27), &at, &o) == DTLSREC_STOP);
+  dtlsrect_pair(&r, DTLSREC_MODE_12);
+  CHECK(dtlsrec_read(&r, wired_mspan_of(c, sizeof c), &at, &o) == DTLSREC_STOP);
+  CHECK(at == 0 && r.rx[1].bad == 0);
+}
+
 /* 9147-035, -037, 6347-020, -022: the window's two ends */
 static void test_dtlsrec_window_edges(void) {
   dtlsrec_win w = {0, 0};
@@ -368,6 +387,7 @@ void test_dtlsrec(void) {
   test_dtlsrec_12_foreign_explicit_nonce();
   test_dtlsrec_12_replay_and_forgery();
   test_dtlsrec_short_ciphertext_is_skipped();
+  test_dtlsrec_length_past_the_datagram();
   test_dtlsrec_window_edges();
   test_dtlsrec_seq_near();
   test_dtlsrec_plaintext_types();

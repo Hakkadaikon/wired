@@ -128,6 +128,20 @@ static void test_dtls_hello_bad_values(void) {
   CHECK(dtlsht_refused(1, dtlsht_swap("\0\x0d\0\4\0\2\4\1", 8), 40));
 }
 
+/* A session_id of 33 octets and an odd cipher_suites length: RFC 9147 5.3,
+ * RFC 9846 4.2.2 (CVE-2026-102712, CVE-2021-42143) */
+static void test_dtls_hello_vector_limits(void) {
+  for (int v13 = 0; v13 < 2; v13++) {
+    dtlst_hello_opt o = dtlst_opt();
+    o.sid_n           = 33;
+    CHECK(dtlsht_refused(v13, o, 50));
+    o          = dtlst_opt();
+    o.suites   = "\x13\x01\xc0\x2b\x00";
+    o.suites_n = 5;
+    CHECK(dtlsht_refused(v13, o, 50));
+  }
+}
+
 /* An all-zero X25519 share, a short one, one for a group that is not in
  * supported_groups, and none we can use: RFC 9846 4.3.8, 7.4.2 */
 static void test_dtls_hello_bad_shares(void) {
@@ -469,6 +483,7 @@ void test_dtls_hello(void) {
   test_dtls_hello_truncated_datagrams();
   test_dtls_hello_missing_parts();
   test_dtls_hello_bad_values();
+  test_dtls_hello_vector_limits();
   test_dtls_hello_bad_shares();
   test_dtls_hello_duplicate_extension();
   test_dtls_hello_truncated_body();

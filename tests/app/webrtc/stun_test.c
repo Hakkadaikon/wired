@@ -186,6 +186,22 @@ static void test_stun_first_duplicate_counts(void) {
   CHECK(!stun_find(dg, STUN_PRIORITY, &a));
 }
 
+/* CVE-2026-49475: an attribute of another size than its type has is not
+ * there. */
+static void test_stun_has_exact_size_only(void) {
+  static const u8 v[12];
+  for (usz n = 0; n <= sizeof v; n++) {
+    stunt_msg  m;
+    wired_span dg;
+    stunt_open(&m, STUN_BINDING_REQUEST);
+    stun_w_attr(&m.w, STUN_ICE_CONTROLLED, wired_span_of(v, n));
+    stun_w_attr(&m.w, STUN_USE_CANDIDATE, wired_span_of(v, n));
+    dg = stunt_close(&m);
+    CHECK(stun_has(dg, STUN_ICE_CONTROLLED, 8) == (n == 8));
+    CHECK(stun_has(dg, STUN_USE_CANDIDATE, 0) == (n == 0));
+  }
+}
+
 /* 8489-022, 023: what follows the integrity attribute, of either kind, is
  * not there, FINGERPRINT aside. */
 static void test_stun_ignores_after_integrity(void) {
@@ -439,6 +455,7 @@ void test_stun(void) {
   test_stun_attribute_bounds();
   test_stun_type_reads_header();
   test_stun_first_duplicate_counts();
+  test_stun_has_exact_size_only();
   test_stun_ignores_after_integrity();
   test_stun_two_macs_protect_their_overlap();
   test_stun_no_fallback_to_sha1();

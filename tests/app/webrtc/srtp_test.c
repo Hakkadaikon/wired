@@ -390,6 +390,19 @@ static void srtpt_forged(void) {
   CHECK(srtpt_rx_rtp(11, 0, 30000) == 1);
 }
 
+/* CVE-2013-2139, CVE-2016-1970: a header that passes the end of the packet
+ * is refused before the tag is looked at. */
+static void srtpt_header_past_end(void) {
+  static const u8 first[3] = {0x8f, 0x90, 0x40}; /* CC 15, X, version 1 */
+  for (usz i = 0; i < 3; i++) {
+    srtpt_sealed(11, 0, 50);
+    srtpt_buf[0]  = first[i];
+    srtpt_buf[14] = srtpt_buf[15] = 0xff;
+    CHECK(srtp_unprotect(&srtpt_rx, srtpt_buf, &srtpt_n) == 0);
+  }
+  CHECK(srtpt_rx.auth_fail == 0 && srtpt_rx.n == 0);
+}
+
 static void srtpt_forged_rtcp(void) {
   srtpt_sealed_rtcp(11, 5);
   usz n = srtpt_n;
@@ -535,7 +548,7 @@ static void test_srtp_state(void) {
       srtpt_half_range,    srtpt_forged,      srtpt_forged_rtcp,
       srtpt_table_full,    srtpt_tx_forward,  srtpt_rtp_lifetime,
       srtpt_rtcp_lifetime, srtpt_rtcp_replay, srtpt_malformed,
-      srtpt_tx_limits,     srtpt_wiped};
+      srtpt_tx_limits,     srtpt_wiped,       srtpt_header_past_end};
   for (usz i = 0; i < 2 * (sizeof cases / sizeof cases[0]); i++) {
     srtpt_start(srtpt_profiles[i % 2]);
     cases[i / 2]();
