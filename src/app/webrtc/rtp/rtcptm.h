@@ -45,10 +45,12 @@ typedef struct {
 
 /** Join the session.
  *
- * @param bw    RTCP octets per second: 5% of the session bandwidth, or the
- *              b=RS and b=RR values (RFC 3550 6.2, RFC 3556)
- * @param rr_ms T_rr_interval, 0 = none
- * @param size  expected octets of the first packet, protected */
+ * @param t      timer state, overwritten
+ * @param now_ms clock
+ * @param bw     RTCP octets per second: 5% of the session bandwidth, or the
+ *               b=RS and b=RR values (RFC 3550 6.2, RFC 3556)
+ * @param rr_ms  T_rr_interval, 0 = none
+ * @param size   expected octets of the first packet, protected */
 void rtcptm_init(rtcptm* t, u64 now_ms, u32 bw, u32 rr_ms, usz size);
 
 /** Note the session's size after a member came, left (BYE), timed out, or
@@ -62,12 +64,16 @@ void rtcptm_count(rtcptm* t, usz size);
 
 /** Call when tn has come (or at any time).
  *
+ * @param t       timer state
+ * @param now_ms  clock
  * @param waiting 1 when feedback is waiting to be sent
  * @return RTCPTM_NONE, RTCPTM_REGULAR or RTCPTM_FEEDBACK */
 int rtcptm_tick(rtcptm* t, u64 now_ms, int waiting);
 
 /** Ask to send feedback outside the regular interval (RFC 4585 3.5.2).
  *
+ * @param t            timer state
+ * @param now_ms       clock
  * @param max_delay_ms T_max_fb_delay: how late the feedback is still useful
  * @return RTCPTM_SEND, RTCPTM_WAIT or RTCPTM_DROP */
 int rtcptm_early(rtcptm* t, u64 now_ms, u32 max_delay_ms);

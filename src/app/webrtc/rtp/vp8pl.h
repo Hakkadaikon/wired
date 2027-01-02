@@ -51,7 +51,10 @@ void vp8pl_rx_init(vp8pl_rx* rx, wired_mspan buf);
 
 /** Add the stream's next packet, in sequence order.
  *
- * @param gap 1 when a packet before this one is lost (rtpjb_out) */
+ * @param rx  frame assembly
+ * @param h   the parsed packet
+ * @param gap 1 when a packet before this one is lost (rtpjb_out)
+ * @param s   receives the frame when this packet completes one */
 void vp8pl_rx_push(
     vp8pl_rx* rx, const rtp_hdr* h, int gap, const vp8pl_sink* s);
 
@@ -62,6 +65,7 @@ void vp8pl_rx_push(
  * @param off   start with 0
  * @param max   most payload octets, above VP8PL_DESC_LEN
  * @param pid   PictureID, one more for each frame (15 bits are used)
+ * @param out   where the payload is appended
  * @return octets appended to out, or 0 at the end or without room */
 usz vp8pl_split(wired_span frame, usz* off, usz max, u16 pid, wired_obuf* out);
 

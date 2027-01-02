@@ -12,22 +12,22 @@
 
 /** Packet types. */
 #define RTCP_PT_SR 200
-#define RTCP_PT_RR 201
-#define RTCP_PT_SDES 202
-#define RTCP_PT_BYE 203
-#define RTCP_PT_RTPFB 205
-#define RTCP_PT_PSFB 206
+#define RTCP_PT_RR 201    /**< receiver report */
+#define RTCP_PT_SDES 202  /**< source description: CNAME, MID */
+#define RTCP_PT_BYE 203   /**< sources leave the session */
+#define RTCP_PT_RTPFB 205 /**< feedback on the transport (RFC 4585 6.2) */
+#define RTCP_PT_PSFB 206  /**< feedback on the media (RFC 4585 6.3) */
 
 /** FMT values of RTCP_PT_RTPFB. */
 #define RTCP_FMT_NACK 1
-#define RTCP_FMT_CCFB 11
+#define RTCP_FMT_CCFB 11 /**< congestion control feedback (RFC 8888 3.1) */
 /** FMT values of RTCP_PT_PSFB. */
 #define RTCP_FMT_PLI 1
-#define RTCP_FMT_FIR 4
+#define RTCP_FMT_FIR 4 /**< full intra request: send a key frame */
 
 /** SDES item types (RFC 3550 6.5.1, RFC 9143 15.1). */
 #define RTCP_SDES_CNAME 1
-#define RTCP_SDES_MID 15
+#define RTCP_SDES_MID 15 /**< the a=mid of the media section */
 
 /** Report blocks one SR or RR holds (5-bit RC). */
 #define RTCP_RB_MAX 31
@@ -44,6 +44,7 @@ typedef struct {
  * packet, lengths that add up to dg, padding only on the last packet, and
  * SR or RR first.
  *
+ * @param dg    the decrypted datagram
  * @param rsize 1 when a=rtcp-rsize was negotiated: any packet may come
  *              first (RFC 5506)
  * @return 1 when rtcp_next may walk it */
@@ -91,8 +92,10 @@ int rtcp_get_rb(const rtcp_pkt* p, usz i, rtcp_rb* rb);
 /** The text of an SDES item (RFC 3550 6.5). Reading stops at the first
  * item that passes the end.
  *
+ * @param p    an SDES packet; any other has no such item
  * @param ssrc the chunk to look in
  * @param type RTCP_SDES_*
+ * @param text receives a view of the text, into the datagram
  * @return 1 when found */
 int rtcp_get_sdes(const rtcp_pkt* p, u32 ssrc, u8 type, wired_span* text);
 
@@ -125,7 +128,9 @@ int rtcp_get_fb(const rtcp_pkt* p, u8 pt, u8 fmt, rtcp_fb* fb);
 
 /** Walk the sequence numbers of a generic NACK (RFC 4585 6.2.1).
  *
+ * @param fb  the NACK, from rtcp_get_fb
  * @param pos start with 0
+ * @param seq receives the lost number
  * @return 1 and the next lost number, or 0 at the end */
 int rtcp_nack_next(const rtcp_fb* fb, u32* pos, u16* seq);
 

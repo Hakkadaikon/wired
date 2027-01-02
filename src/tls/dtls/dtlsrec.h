@@ -28,40 +28,41 @@ enum { DTLSREC_MODE_NONE, DTLSREC_MODE_12, DTLSREC_MODE_13 };
 /* Failed opens under one key before it must go (RFC 9147 4.5.3). */
 #define DTLSREC_BAD_MAX ((u64)1 << 36)
 
-/* RFC 9147 4.5.1 / RFC 6347 4.1.2.6: 64 sequence numbers ending at top-1;
- * bit i is top-1-i. top is 1 + the highest one seen, 0 for none. */
+/** Replay window (RFC 9147 4.5.1, RFC 6347 4.1.2.6): the 64 sequence
+ * numbers that end at top-1. */
 typedef struct {
-  u64 top;
-  u64 bits;
+  u64 top;  /**< 1 + the highest number seen, 0: none */
+  u64 bits; /**< bit i: number top-1-i was seen */
 } dtlsrec_win;
 
-/* One direction's keys of one epoch. */
+/** One direction's keys of one epoch. */
 typedef struct {
-  gcm_key     aead;
-  aes128      sn; /* 1.3: record number encryption (RFC 9147 4.2.3) */
-  u8          iv[GCM_NONCE]; /* 1.2: the 4-byte salt, then zeros */
-  u64         epoch;
-  u64         seq; /* next to send */
-  dtlsrec_win win; /* received */
-  u64         bad; /* received and not authentic */
-  int         live;
+  gcm_key     aead; /**< content encryption key */
+  aes128      sn;   /**< 1.3: record number encryption (RFC 9147 4.2.3) */
+  u8          iv[GCM_NONCE]; /**< 1.2: the 4-byte salt, then zeros */
+  u64         epoch;         /**< epoch the keys are for */
+  u64         seq;           /**< next to send */
+  dtlsrec_win win;           /**< received */
+  u64         bad;           /**< received and not authentic */
+  int         live;          /**< 0: no keys here */
 } dtlsrec_key;
 
-/* All keys of a connection. An epoch lives in slot epoch & 1, so the
+/** All keys of a connection. An epoch lives in slot epoch & 1, so the
  * current epoch and the one before it (or after, during a key update) are
  * both held and a third replaces the oldest. */
 typedef struct {
-  dtlsrec_key rx[2], tx[2];
-  u64         seq0; /* next plaintext (epoch 0) record to send */
-  int         mode;
+  dtlsrec_key rx[2], /**< to open what we receive, by epoch & 1 */
+      tx[2];         /**< to seal what we send, by epoch & 1 */
+  u64 seq0;          /**< next plaintext (epoch 0) record to send */
+  int mode;          /**< DTLSREC_MODE_* */
 } dtlsrec;
 
-/* One received record; body is its content, decrypted in place. */
+/** One received record; body is its content, decrypted in place. */
 typedef struct {
-  u8         type;
-  u64        epoch;
-  u64        seq;
-  wired_span body;
+  u8         type;  /**< content type */
+  u64        epoch; /**< 0: it was not protected */
+  u64        seq;   /**< its number within the epoch */
+  wired_span body;  /**< the content, without padding */
 } dtlsrec_rec;
 
 int  dtlsrec_win_fresh(const dtlsrec_win* w, u64 seq);

@@ -18,7 +18,7 @@
 
 /** The caller's side; every member must be set. */
 typedef struct {
-  void* ctx;
+  void* ctx; /**< passed to every callback */
   /** One SCTP packet for one DTLS record. */
   void (*send)(void* ctx, wired_span pkt);
   void (*on_up)(void* ctx);            /**< channels may be opened */
@@ -33,26 +33,26 @@ typedef struct {
 
 /** What a channel does with its messages. */
 typedef struct {
-  int unordered;
-  u16 pr_kind;  /**< SCTP_PR_* */
-  u32 pr_value; /**< retransmissions, or milliseconds */
+  int unordered; /**< 1: messages may overtake each other */
+  u16 pr_kind;   /**< SCTP_PR_* */
+  u32 pr_value;  /**< retransmissions, or milliseconds */
 } rtcdc_opt;
 
 /** Internal: one channel. */
 typedef struct {
-  u16       sid;
-  u8        st;      /* RTCDC_* */
-  u8        heard;   /* any message came: unordered sending is allowed */
-  u8        ack_due; /* DATA_CHANNEL_ACK did not fit yet */
-  u8        in_done; /* the peer reset its stream */
-  rtcdc_opt opt;
+  u16       sid;     /**< stream id */
+  u8        st;      /**< RTCDC_* */
+  u8        heard;   /**< any message came: unordered sending is allowed */
+  u8        ack_due; /**< DATA_CHANNEL_ACK did not fit yet */
+  u8        in_done; /**< the peer reset its stream */
+  rtcdc_opt opt;     /**< ordering and reliability */
 } rtcdc_chan;
 
 /** All channels of one peer. */
 typedef struct {
-  sctp       s;
-  int        odd; /* we open odd streams: the DTLS server */
-  rtcdc_chan ch[RTCDC_MAX];
+  sctp       s;             /**< the association */
+  int        odd;           /**< we open odd streams: the DTLS server */
+  rtcdc_chan ch[RTCDC_MAX]; /**< free ones have st 0 */
 } rtcdc;
 
 /** Prepare; dtls_client tells our DTLS role (RFC 8832 6). 0 = no random

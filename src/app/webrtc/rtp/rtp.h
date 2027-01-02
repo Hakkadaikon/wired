@@ -63,6 +63,8 @@ usz rtp_write(const rtp_hdr* h, wired_obuf* out);
 /** Find the RFC 8285 extension element with local identifier id (1-14 in
  * the one-byte form, 1-255 in the two-byte form).
  *
+ * @param h   a packet read by rtp_parse
+ * @param id  from the a=extmap line of the SDP
  * @param val receives a view of the element's data
  * @return 1 when found */
 int rtp_ext_find(const rtp_hdr* h, u8 id, wired_span* val);

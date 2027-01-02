@@ -14,7 +14,7 @@
 
 /** RFC 5764 4.1.2, RFC 7714 14.2: DTLS-SRTP protection profile numbers. */
 #define SRTP_PROFILE_CM80 0x0001
-#define SRTP_PROFILE_GCM128 0x0007
+#define SRTP_PROFILE_GCM128 0x0007 /**< AEAD_AES_128_GCM */
 
 #define SRTP_KEY_LEN 16  /**< master key octets, both profiles */
 #define SRTP_SALT_LEN 14 /**< CM80 master salt octets; GCM uses 12 */
@@ -82,6 +82,7 @@ void srtp_wipe(srtp* s);
  * refused, since it would repeat an IV. To resend, keep the protected
  * packet.
  *
+ * @param s   the sending direction
  * @param pkt the packet, with room for cap octets
  * @param len its length, updated on success
  * @param cap octets at pkt

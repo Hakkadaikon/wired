@@ -44,9 +44,12 @@ int rtpnack_on_rtp(rtpnack* k, u64 now_ms, u16 seq);
 /** Take the sequence numbers to ask for now, oldest first. Packets asked
  * for RTPNACK_TRIES times are dropped.
  *
+ * @param k      the missing packets
+ * @param now_ms clock
  * @param rtt_ms round trip, 0 when unknown: a packet is not asked for again
  *               before the last request can have been answered
  * @param seq    receives at most cap numbers, for rtcp_put_nack
+ * @param cap    room at seq; what does not fit stays due
  * @return how many */
 usz rtpnack_due(rtpnack* k, u64 now_ms, u32 rtt_ms, u16* seq, usz cap);
 

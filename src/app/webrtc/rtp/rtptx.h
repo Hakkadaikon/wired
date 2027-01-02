@@ -35,12 +35,18 @@ int rtptx_init(rtptx* tx, u32 ssrc, u32 clock);
 
 /** Number the next packet: fills seq, ts and ssrc of h, whose payload must
  * be set, and counts it.
- * @param media_ts the payload's time in clock units, from any origin */
+ * @param tx       the stream
+ * @param now_ms   clock
+ * @param media_ts the payload's time in clock units, from any origin
+ * @param h        the packet to number */
 void rtptx_next(rtptx* tx, u64 now_ms, u32 media_ts, rtp_hdr* h);
 
 /** The sender information for a report going out now. Call once per report.
  *
- * @param ntp now, from rtcp_ntp
+ * @param tx     the stream
+ * @param now_ms the clock rtptx_next is given
+ * @param ntp    the same instant, from rtcp_ntp
+ * @param sr     receives the sender information
  * @return 1, or 0 when nothing was sent since the last but one report: send
  *         an RR instead (RFC 3550 6.4) */
 int rtptx_sr(rtptx* tx, u64 now_ms, u64 ntp, rtcp_sr* sr);
@@ -90,8 +96,11 @@ void rtptx_hist_put(rtptx_hist* h, u64 now_ms, u16 seq, wired_span pkt);
 /** The packet a NACK asks for. Call once per number asked for; the packet
  * counts as sent.
  *
+ * @param h      the kept packets
+ * @param now_ms clock
  * @param rtt_ms a packet sent less than this long ago is not given again:
  *               the NACK cannot have seen it
+ * @param seq    the sequence number asked for
  * @return a view into the slot, empty when unknown, overwritten, sent too
  *         recently or too often, or the stream's allowance is used up */
 wired_span rtptx_hist_get(rtptx_hist* h, u64 now_ms, u32 rtt_ms, u16 seq);

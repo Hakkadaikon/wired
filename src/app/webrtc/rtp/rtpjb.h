@@ -40,6 +40,9 @@ typedef struct {
 
 /** Use n slots (a power of two), which must outlive jb.
  *
+ * @param jb      the buffer, emptied
+ * @param slots   storage for the waiting packets
+ * @param n       slots, at most 16384
  * @param hold_ms longest wait for a missing packet; a few round trips when
  *                it is asked for with NACK */
 void rtpjb_init(rtpjb* jb, rtpjb_slot* slots, usz n, u32 hold_ms);
@@ -47,7 +50,10 @@ void rtpjb_init(rtpjb* jb, rtpjb_slot* slots, usz n, u32 hold_ms);
 /** Take a received packet and hand on what is now in order. A repeated
  * packet, one already given up and one that does not parse are dropped.
  *
- * @param pkt a decrypted RTP packet of this stream */
+ * @param jb     the buffer
+ * @param now_ms clock
+ * @param pkt    a decrypted RTP packet of this stream
+ * @param s      receives the packets now in order */
 void rtpjb_push(rtpjb* jb, u64 now_ms, wired_span pkt, const rtpjb_sink* s);
 
 /** Give up packets waited for longer than hold_ms. */

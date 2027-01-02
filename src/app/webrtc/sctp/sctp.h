@@ -34,8 +34,9 @@
  * the peer sees 160000 bytes: one message of the largest size in
  * reassembly and 94 KB in flight on top, 12 Mbit/s at 100 ms. */
 #define SCTP_RX_BLOCKS 800
-#define SCTP_RX_BLOCK 256
-#define SCTP_RX_CREDIT 200
+#define SCTP_RX_BLOCK 256  /**< bytes of one block */
+#define SCTP_RX_CREDIT 200 /**< window bytes one free block counts for */
+/** Window advertised with every block free. */
 #define SCTP_RWND (SCTP_RX_BLOCKS * SCTP_RX_CREDIT)
 
 /** TSNs past the cumulative one that are tracked (a power of two). */
@@ -45,7 +46,7 @@
  * (powers of two). Two of the largest messages; 16 peers then cost
  * about 7.5 MB of associations in all. */
 #define SCTP_TX_BYTES 131072
-#define SCTP_TX_CHUNKS 1024
+#define SCTP_TX_CHUNKS 1024 /**< chunks the send store holds */
 
 /** Streams with state (a next SSN other than 0, queued data, a reset). All
  * 65535 may be used, this many at once. */
@@ -86,6 +87,7 @@ typedef struct {
   void (*on_down)(void* ctx, int why); /**< SCTP_DOWN_* */
 } sctp_io;
 
+/** Ports and limits, from the two session descriptions. */
 typedef struct {
   u16 local_port;  /**< our sctp-port, never 0 */
   u16 remote_port; /**< the peer's sctp-port */
@@ -100,50 +102,51 @@ enum {
   SCTP_PR_TTL,  /**< at most pr_value ms (RFC 3758 4.1) */
 };
 
+/** How sctp_send sends one message. */
 typedef struct {
-  u16 sid;
-  u32 ppid;
-  int unordered;
-  u16 pr_kind; /**< SCTP_PR_* */
-  u32 pr_value;
+  u16 sid;       /**< stream, below the count agreed with the peer */
+  u32 ppid;      /**< payload protocol, handed to the receiver as it is */
+  int unordered; /**< 1: may be delivered out of order */
+  u16 pr_kind;   /**< SCTP_PR_* */
+  u32 pr_value;  /**< retransmissions or ms, as pr_kind says */
 } sctp_sendopt;
 
 /** Internal: a chunk held for reassembly or ordering. */
 typedef struct {
-  u32 tsn;
-  u32 ppid;
-  u16 sid;
-  u16 ssn;
-  u16 len;
-  u16 blk; /* first block */
-  u8  fl;  /* DATA flags */
+  u32 tsn;  /**< its place in the receive queue */
+  u32 ppid; /**< of the message, for on_msg */
+  u16 sid;  /**< stream it came on */
+  u16 ssn;  /**< the message's number in its stream */
+  u16 len;  /**< bytes of data */
+  u16 blk;  /**< first block */
+  u8  fl;   /**< DATA flags */
 } sctp_rxent;
 
 /** Internal: a chunk to send or awaiting acknowledgment. */
 typedef struct {
-  u64 expire; /* SCTP_PR_TTL */
-  u32 limit;  /* SCTP_PR_RTX */
-  u32 tsn;
-  u32 off; /* into tx_data, free running */
-  u32 ppid;
-  u16 sid;
-  u16 ssn;
-  u16 len;
-  u16 nsent;
-  u8  fl;   /* DATA flags */
-  u8  st;   /* SCTP_TX_* */
-  u8  pr;   /* SCTP_PR_* */
-  u8  miss; /* miss indications, 7.2.4 */
-  u8  fast; /* was fast retransmitted once */
+  u64 expire; /**< when it is given up, for SCTP_PR_TTL */
+  u32 limit;  /**< most retransmissions, for SCTP_PR_RTX */
+  u32 tsn;    /**< valid once sent */
+  u32 off;    /**< into tx_data, free running */
+  u32 ppid;   /**< of its message */
+  u16 sid;    /**< stream it goes out on */
+  u16 ssn;    /**< the message's number in its stream, once sent */
+  u16 len;    /**< bytes of data */
+  u16 nsent;  /**< transmissions so far */
+  u8  fl;     /**< DATA flags */
+  u8  st;     /**< SCTP_TX_* */
+  u8  pr;     /**< SCTP_PR_* */
+  u8  miss;   /**< miss indications, 7.2.4 */
+  u8  fast;   /**< was fast retransmitted once */
 } sctp_txent;
 
 /** Internal: a stream with state. */
 typedef struct {
-  u16 sid;
-  u16 in;   /* next SSN to deliver */
-  u16 out;  /* next SSN to assign */
-  u16 pend; /* messages queued whose last chunk was never sent */
-  u8  fl;   /* SCTP_ST_* */
+  u16 sid;  /**< stream identifier, of both directions */
+  u16 in;   /**< next SSN to deliver */
+  u16 out;  /**< next SSN to assign */
+  u16 pend; /**< messages queued whose last chunk was never sent */
+  u8  fl;   /**< SCTP_ST_* */
 } sctp_stream;
 
 /** Internal: the timers, one deadline each. */
@@ -160,91 +163,93 @@ enum {
 
 /** One association. Opaque; about 470 KB. */
 typedef struct {
-  sctp_cfg cfg;
-  u8       key[32]; /* State Cookie MAC */
-  u64      key_at;
-  int      state;
-  int      busy;     /* inside an API call: callbacks only queue */
-  int      aborting; /* sctp_abort from a callback */
-  int      accept0;  /* we declared zero checksums acceptable */
-  int      peer0;    /* the peer did */
-  int      peer_fwd; /* FORWARD TSN */
-  int      peer_rst; /* RE-CONFIG */
-  u32      my_tag;
-  u32      peer_tag;
-  u32      tie[2];
-  u32      my_itsn; /* our Initial TSN */
-  u16      out_streams;
-  u16      in_streams;
-  u64      tm[SCTP_TIMERS]; /* deadline, 0 = off */
-  u32      errors;          /* 8.1, and T1 retransmissions */
-  u8       cookie[SCTP_MTU - 16];
-  u16      cookie_len;
-  /* RTT, 6.3.1: srtt scaled by 8, rttvar by 4. */
-  u64 srtt8;
-  u64 rttvar4;
-  u64 rto;
-  u64 rtt_at; /* 0 = no measurement running */
-  u32 rtt_tsn;
-  u8  hb[16]; /* nonce and time of the HEARTBEAT in flight */
+  sctp_cfg cfg;             /**< as given to sctp_init */
+  u8       key[32];         /**< State Cookie MAC */
+  u64      key_at;          /**< when key was last replaced */
+  int      state;           /**< SCTP_CLOSED .. SCTP_SHUT_ACK_SENT */
+  int      busy;            /**< inside an API call: callbacks only queue */
+  int      aborting;        /**< sctp_abort was called: done at its end */
+  int      accept0;         /**< we declared zero checksums acceptable */
+  int      peer0;           /**< the peer did, and we may send them */
+  int      peer_fwd;        /**< the peer takes FORWARD TSN */
+  int      peer_rst;        /**< the peer takes RE-CONFIG */
+  u32      my_tag;          /**< Verification Tag of packets to us */
+  u32      peer_tag;        /**< the one we send with, 0 = not known yet */
+  u32      tie[2];          /**< random Tie-Tags (5.2.2), put in our cookies */
+  u32      my_itsn;         /**< our Initial TSN */
+  u16      out_streams;     /**< streams we may send on */
+  u16      in_streams;      /**< streams the peer may send on */
+  u64      tm[SCTP_TIMERS]; /**< deadline, 0 = off */
+  u32      errors;          /**< transmissions unanswered in a row (8.1, T1) */
+  u8       cookie[SCTP_MTU - 16]; /**< the peer's State Cookie, to echo */
+  u16      cookie_len;            /**< bytes of cookie */
+  /* round trip, 6.3.1: srtt scaled by 8, rttvar by 4. */
+  u64 srtt8;   /**< smoothed RTT in ms, 0 = no sample yet */
+  u64 rttvar4; /**< RTT variation in ms */
+  u64 rto;     /**< retransmission timeout in ms */
+  u64 rtt_at;  /**< when rtt_tsn was sent, 0 = no measurement running */
+  u32 rtt_tsn; /**< chunk whose acknowledgment is timed */
+  u8  hb[16];  /**< nonce and time of the HEARTBEAT in flight */
   /* receive */
-  u32        rx_cum; /* highest TSN received in sequence */
-  u32        rx_hi;  /* highest received */
-  u64        rx_map[SCTP_RX_TSNS / 64];
-  u32        dup[16];
-  u16        ndup;
-  u16        rx_pkts; /* with DATA, not yet acknowledged */
-  int        sack;    /* SCTP_SACK_* */
-  int        rx_any;  /* the first DATA was acknowledged */
-  u32        rx_adv;  /* window last advertised */
-  u16        rx_n;
-  u16        rx_nfree;
-  u16        rx_free;
+  u32 rx_cum;                    /**< highest TSN received in sequence */
+  u32 rx_hi;                     /**< highest received */
+  u64 rx_map[SCTP_RX_TSNS / 64]; /**< bit per TSN past rx_cum: received */
+  u32 dup[16];                   /**< TSNs that came again, for the SACK */
+  u16 ndup;                      /**< entries of dup */
+  u16 rx_pkts;                   /**< with DATA, not yet acknowledged */
+  int sack;                      /**< SCTP_SACK_* */
+  int rx_any;                    /**< the first DATA was acknowledged */
+  u32 rx_adv;                    /**< window last advertised */
+  u16 rx_n;                      /**< entries of rxq */
+  u16 rx_nfree;                  /**< free blocks */
+  u16 rx_free;                   /**< first free block */
+  /** Block after this one, in its chunk or the free list. */
   u16        rx_next[SCTP_RX_BLOCKS];
-  sctp_rxent rxq[SCTP_RX_BLOCKS]; /* by TSN */
-  u8         rx_blk[SCTP_RX_BLOCKS][SCTP_RX_BLOCK];
-  u8         rx_msg[SCTP_MSG_MAX]; /* the message being delivered */
+  sctp_rxent rxq[SCTP_RX_BLOCKS];                   /**< by TSN */
+  u8         rx_blk[SCTP_RX_BLOCKS][SCTP_RX_BLOCK]; /**< the blocks */
+  u8         rx_msg[SCTP_MSG_MAX]; /**< the message being delivered */
   /* send; una, nxt and end count chunks since the start */
-  u32        tx_una; /* oldest chunk not cumulatively acknowledged */
-  u32        tx_nxt; /* first never sent */
-  u32        tx_end;
-  u32        tx_head; /* bytes in */
-  u32        tx_tail; /* bytes out */
-  u32        tx_tsn;  /* next to assign */
-  u32        tx_cum;  /* Cumulative TSN Ack Point */
-  u32        tx_adv;  /* Advanced.Peer.Ack.Point */
-  u64        fwd_at;  /* last FORWARD TSN */
-  int        fwd_due;
-  u32        flight; /* chunk bytes outstanding */
-  u32        nrtx;   /* chunks marked for retransmission */
-  u32        rwnd;
-  u32        cwnd;
-  u32        ssthresh;
-  u32        pba; /* partial_bytes_acked */
-  int        recovery;
-  u32        recovery_exit;
-  int        fast_now; /* one packet regardless of cwnd */
-  int        after_to; /* one packet until an ack: 7.2.3 */
-  int        probe;    /* one chunk regardless of rwnd */
-  int        t3_again; /* restart T3 */
-  u64        last_tx;
+  u32 tx_una;        /**< oldest chunk not cumulatively acknowledged */
+  u32 tx_nxt;        /**< first never sent */
+  u32 tx_end;        /**< one past the last queued */
+  u32 tx_head;       /**< bytes ever queued: where the next go */
+  u32 tx_tail;       /**< bytes ever freed */
+  u32 tx_tsn;        /**< next to assign */
+  u32 tx_cum;        /**< Cumulative TSN Ack Point */
+  u32 tx_adv;        /**< Advanced.Peer.Ack.Point */
+  u64 fwd_at;        /**< last FORWARD TSN */
+  int fwd_due;       /**< send a FORWARD TSN */
+  u32 flight;        /**< chunk bytes outstanding */
+  u32 nrtx;          /**< chunks marked for retransmission */
+  u32 rwnd;          /**< what the peer's window still takes */
+  u32 cwnd;          /**< congestion window in bytes */
+  u32 ssthresh;      /**< slow start up to this cwnd */
+  u32 pba;           /**< partial_bytes_acked */
+  int recovery;      /**< in Fast Recovery, 7.2.4 */
+  u32 recovery_exit; /**< it ends when this TSN is acknowledged */
+  int fast_now;      /**< one packet regardless of cwnd */
+  int after_to;      /**< one packet until an ack: 7.2.3 */
+  int probe;         /**< one chunk regardless of rwnd */
+  int t3_again;      /**< restart T3 */
+  u64 last_tx;       /**< when DATA was last sent, 0 = never */
+  /** The chunks, number i at i % SCTP_TX_CHUNKS. */
   sctp_txent txq[SCTP_TX_CHUNKS];
-  u8         tx_data[SCTP_TX_BYTES];
+  u8         tx_data[SCTP_TX_BYTES]; /**< their bytes, a ring */
   /* streams */
-  sctp_stream strm[SCTP_STREAMS];
-  u16         nstrm;
-  u32         rst_seq;     /* our next request */
-  int         rst_sent;    /* our request (rst_seq - 1) is in flight */
-  int         rst_waiting; /* answered "in progress" */
-  int         rst_due;     /* (re)send it */
-  u32         rst_last;    /* its Last Assigned TSN */
-  u32         rst_ack;     /* its Response Sequence Number */
-  u32         rst_peer;    /* the peer's next request */
-  u32         rst_res[2];  /* our answers to its last two, by parity */
-  u64         rst_from;    /* start of the span rst_n counts in */
-  u32         rst_n;       /* requests of the peer in it */
-  int         defer;       /* its reset waits for TSN defer_tsn */
-  u32         defer_tsn;
+  sctp_stream strm[SCTP_STREAMS]; /**< entries, idle ones are reused */
+  u16         nstrm;              /**< entries of strm ever used */
+  u32         rst_seq;            /**< our next request */
+  int         rst_sent;           /**< request rst_seq - 1 is in flight */
+  int         rst_waiting;        /**< answered "in progress" */
+  int         rst_due;            /**< (re)send it */
+  u32         rst_last;           /**< its Last Assigned TSN */
+  u32         rst_ack;            /**< its Response Sequence Number */
+  u32         rst_peer;           /**< the peer's next request */
+  u32         rst_res[2]; /**< our answers to its last two, by seq % 2 */
+  u64         rst_from;   /**< start of the span rst_n counts in */
+  u32         rst_n;      /**< requests of the peer in it */
+  int         defer;      /**< its reset waits for TSN defer_tsn */
+  u32         defer_tsn;  /**< last TSN before that reset */
 } sctp;
 
 /**

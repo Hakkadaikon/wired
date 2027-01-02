@@ -26,37 +26,41 @@
  * makes as many before it gives up, after about 160 s. */
 #define DTLSFL_ROUNDS 9
 
+/** One message of the flight, or its ChangeCipherSpec. */
 typedef struct {
-  u32 at, len; /* in buf; a handshake message has its 12-byte header */
-  u64 epoch;
-  u8  type; /* content type */
+  u32 at,    /**< where it starts in buf */
+      len;   /**< its bytes; a handshake message has its 12-byte header */
+  u64 epoch; /**< epoch to send it under */
+  u8  type;  /**< content type */
 } dtlsfl_item;
 
+/** A record sent, so that an ACK of it finds its chunk. */
 typedef struct {
-  dtlsack_rn rn;
-  u32        chunk; /* 1 + index, 0: unused */
+  dtlsack_rn rn;    /**< record number it went out with */
+  u32        chunk; /**< 1 + index, 0: unused */
 } dtlsfl_sent;
 
-/* One record to send: its bytes at the builder's buffer. */
+/** One record to send: its bytes at the builder's buffer. */
 typedef struct {
-  u8  type;
-  u64 epoch;
-  usz n;
+  u8  type;  /**< content type */
+  u64 epoch; /**< epoch to send it under */
+  usz n;     /**< bytes in the buffer */
 } dtlsfl_chunk;
 
+/** The flight. */
 typedef struct {
-  dtlsfl_item item[DTLSFL_MSGS];
-  usz         n;
-  u32         used;
-  u32         seq;    /* next message_seq */
-  u32         acked;  /* bit per chunk */
-  int         live;   /* may still be sent again */
-  int         rounds; /* transmissions so far */
-  u64         at;     /* retransmission time; 0: no timer */
-  u64         rto;
-  dtlsfl_sent sent[DTLSFL_SENT];
-  usz         sent_n;
-  u8          buf[DTLSFL_CAP];
+  dtlsfl_item item[DTLSFL_MSGS]; /**< the messages, in the order sent */
+  usz         n;                 /**< items in use */
+  u32         used;              /**< bytes of buf taken */
+  u32         seq;               /**< next message_seq */
+  u32         acked;             /**< bit per chunk */
+  int         live;              /**< may still be sent again */
+  int         rounds;            /**< transmissions so far */
+  u64         at;                /**< retransmission time; 0: no timer */
+  u64         rto;               /**< present length of that timer in ms */
+  dtlsfl_sent sent[DTLSFL_SENT]; /**< ring: which chunk a record carried */
+  usz sent_n; /**< records noted; the next goes at sent_n % DTLSFL_SENT */
+  u8  buf[DTLSFL_CAP]; /**< the items back to back */
 } dtlsfl;
 
 /* Forget the last flight and begin the next; message_seq runs on. */

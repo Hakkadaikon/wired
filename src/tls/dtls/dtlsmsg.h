@@ -16,40 +16,42 @@
  * key shares and certificates. */
 #define DTLSMSG_ARENA 8192 /* a multiple of 8 */
 
-/* One fragment; p views flen bytes of the record. */
+/** One fragment; p views flen bytes of the record. */
 typedef struct {
-  u8        type;
-  u32       len; /* of the whole message */
-  u32       seq;
-  u32       off;
-  u32       flen;
-  const u8* p;
-  u64       epoch; /* of the record; set by the caller */
+  u8        type;  /**< handshake message type */
+  u32       len;   /**< of the whole message */
+  u32       seq;   /**< message_seq */
+  u32       off;   /**< where it starts in the body */
+  u32       flen;  /**< bytes of body it carries */
+  const u8* p;     /**< those bytes */
+  u64       epoch; /**< of the record; set by the caller */
 } dtlsmsg_frag;
 
+/** A message being put together. */
 typedef struct {
-  u32 at; /* in buf: header, then body */
-  u32 len;
-  u32 got; /* distinct body bytes held */
-  u64 epoch;
-  u8  type;
-  u8  live;
+  u32 at;    /**< in buf: header, then body */
+  u32 len;   /**< bytes of body */
+  u32 got;   /**< distinct body bytes held */
+  u64 epoch; /**< of the records its fragments came in */
+  u8  type;  /**< handshake message type */
+  u8  live;  /**< 0: free */
 } dtlsmsg_slot;
 
+/** Reassembly of the peer's messages. */
 typedef struct {
-  dtlsmsg_slot slot[DTLSMSG_SLOTS]; /* by message_seq % DTLSMSG_SLOTS */
-  u32          next;                /* message_seq to deliver */
-  u32          used;                /* of buf, a multiple of 8 */
-  u8           buf[DTLSMSG_ARENA];
-  u8           map[DTLSMSG_ARENA / 8]; /* which bytes of buf are held */
+  dtlsmsg_slot slot[DTLSMSG_SLOTS];    /**< by message_seq % DTLSMSG_SLOTS */
+  u32          next;                   /**< message_seq to deliver */
+  u32          used;                   /**< of buf, a multiple of 8 */
+  u8           buf[DTLSMSG_ARENA];     /**< the held messages */
+  u8           map[DTLSMSG_ARENA / 8]; /**< which bytes of buf are held */
 } dtlsmsg;
 
-/* A complete message. raw is the message as if sent in one fragment: the
+/** A complete message. raw is the message as if sent in one fragment: the
  * 12-byte header, then the body. */
 typedef struct {
-  u8         type;
-  u64        epoch;
-  wired_span raw;
+  u8         type;  /**< handshake message type */
+  u64        epoch; /**< of the records it came in */
+  wired_span raw;   /**< valid until the next dtlsmsg_add */
 } dtlsmsg_whole;
 
 /* Take the fragment at rec.p[*at] and step past it; 0 when truncated,
