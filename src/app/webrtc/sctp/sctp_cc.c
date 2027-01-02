@@ -73,9 +73,11 @@ static int sctp_cc_decays(const sctp_call* c) {
 }
 
 /* Data was sent since the window was last reduced: a new rest begins, and
- * ssthresh becomes what the window was before it. */
+ * ssthresh becomes what the window was before it. A window that is not above
+ * the floor is not reduced, and then ssthresh stays too: slow start would be
+ * over after one small message otherwise. */
 static void sctp_cc_rest(sctp* s) {
-  if (s->idle_at < s->last_tx) {
+  if (s->idle_at < s->last_tx && s->cwnd > sctp_cwnd_floor(s)) {
     s->idle_at  = s->last_tx;
     s->ssthresh = s->cwnd;
   }

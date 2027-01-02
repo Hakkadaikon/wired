@@ -197,6 +197,12 @@ typedef struct {
   u8  fl;        /**< SCTP_ST_* */
 } sctp_stream;
 
+/** Internal: work done for the peer in the present span of time. */
+typedef struct {
+  u64 from; /**< start of the span */
+  u32 n;    /**< units of it so far */
+} sctp_quota;
+
 /** Internal: the timers, one deadline each. */
 enum {
   SCTP_T1,     /* INIT, COOKIE ECHO */
@@ -318,8 +324,8 @@ typedef struct {
   u32         ask_seq;               /**< that request's number */
   u32         rst_peer;              /**< the peer's next request */
   u32         rst_res[2]; /**< our answers to its last two, by seq % 2 */
-  u64         rst_from;   /**< start of the span rst_n counts in */
-  u32         rst_n;      /**< requests of the peer in it */
+  sctp_quota  rst_used;   /**< requests of the peer carried out */
+  sctp_quota  fwd_used;   /**< steps of work for its FORWARD TSNs */
   int         defer;      /**< its reset waits for TSN defer_tsn */
   u32         defer_tsn;  /**< last TSN before that reset */
 } sctp;

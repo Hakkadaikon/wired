@@ -88,12 +88,7 @@ static int sctp_rlen_ok(wired_span p) {
 }
 
 static int sctp_req_budget(sctp_call* c) {
-  sctp* s = c->s;
-  if (c->now - s->rst_from >= SCTP_RST_SPAN) {
-    s->rst_from = c->now;
-    s->rst_n    = 0;
-  }
-  return s->rst_n++ < SCTP_RST_BURST;
+  return sctp_quota_take(&c->s->rst_used, c->now, 1, SCTP_RST_BURST);
 }
 
 /* An earlier request still waits: for its TSN, or for our data to go. */

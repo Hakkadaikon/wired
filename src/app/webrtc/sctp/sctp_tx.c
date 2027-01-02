@@ -18,10 +18,10 @@ static sctp_txent* sctp_rtx_first(sctp* s) {
 
 /* The stream whose first chunk goes next; expired messages are passed. */
 static sctp_stream* sctp_new_first(sctp_call* c) {
-  sctp_stream* t = sctp_sched_pick(c->s);
+  sctp_stream* t = sctp_sched_pick(c);
   while (t && sctp_tx_expired(c, &c->s->txq[t->head])) {
     sctp_tx_abandon_new(c->s, t);
-    t = sctp_sched_pick(c->s);
+    t = sctp_sched_pick(c);
   }
   return t;
 }

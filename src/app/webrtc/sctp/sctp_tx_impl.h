@@ -31,7 +31,7 @@ void sctp_tx_sweep(sctp_call* c);
 /* t gets its first chunk to send. */
 void sctp_sched_join(sctp* s, sctp_stream* t);
 /* The stream whose turn it is, 0 = nothing queued. */
-sctp_stream* sctp_sched_pick(sctp* s);
+sctp_stream* sctp_sched_pick(const sctp_call* c);
 /* A chunk of t with these flags and wire length went out. */
 void sctp_sched_sent(sctp* s, sctp_stream* t, u8 fl, u32 wire);
 /* sctp_pmtu.c: RFC 8899. */

@@ -32,6 +32,18 @@ typedef struct {
   wired_span body;
 } sctp_chunk;
 
+/* n more in this span of time, unless most is reached already. */
+static inline int sctp_quota_take(sctp_quota* q, u64 now, u32 n, u32 most) {
+  if (now - q->from >= SCTP_QUOTA_SPAN) {
+    *q = (sctp_quota){now, 0};
+  }
+  if (q->n >= most) {
+    return 0;
+  }
+  q->n += n;
+  return 1;
+}
+
 /* Serial number arithmetic (1.6): a before b. */
 static inline int sctp_tsn_lt(u32 a, u32 b) { return (i32)(a - b) < 0; }
 static inline int sctp_tsn_le(u32 a, u32 b) { return (i32)(a - b) <= 0; }

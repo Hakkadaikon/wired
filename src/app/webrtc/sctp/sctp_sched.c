@@ -32,10 +32,17 @@ static int sctp_sched_opens(const sctp* s, const sctp_stream* t) {
   return sctp_sched_timed(s, t) && sctp_sched_begins(s, t);
 }
 
+/* One whose lifetime is over holds up no other: the rest of it goes when its
+ * stream has its turn, which with a small weight may take long. */
+static int sctp_sched_bars(const sctp_call* c, const sctp_stream* t) {
+  return sctp_sched_midway(c->s, t) && !sctp_tx_expired(c, &c->s->txq[t->head]);
+}
+
 /* Some message with a lifetime is half sent. */
-static int sctp_sched_busy(const sctp* s) {
+static int sctp_sched_busy(const sctp_call* c) {
+  const sctp* s = c->s;
   for (usz i = 0; i < s->nstrm; i++) {
-    if (sctp_sched_midway(s, &s->strm[i])) {
+    if (sctp_sched_bars(c, &s->strm[i])) {
       return 1;
     }
   }
@@ -53,9 +60,10 @@ static int sctp_sched_free(const sctp* s, const sctp_stream* t, int busy) {
 /* Large messages with a lifetime go one at a time, also with I-DATA. Side by
  * side they would share the rate, and all expire where one after the other
  * some arrive. Reliable ones, and those of one chunk, take their turns. */
-static sctp_stream* sctp_sched_least(sctp* s) {
+static sctp_stream* sctp_sched_least(const sctp_call* c) {
+  sctp*        s    = c->s;
   sctp_stream* best = 0;
-  int          busy = sctp_sched_busy(s);
+  int          busy = sctp_sched_busy(c);
   for (usz i = 0; i < s->nstrm; i++) {
     sctp_stream* t = &s->strm[i];
     if (sctp_sched_free(s, t, busy) & sctp_sched_first(t, best)) {
@@ -65,11 +73,12 @@ static sctp_stream* sctp_sched_least(sctp* s) {
   return best;
 }
 
-sctp_stream* sctp_sched_pick(sctp* s) {
+sctp_stream* sctp_sched_pick(const sctp_call* c) {
+  sctp* s = c->s;
   if (s->tx_nxt == s->tx_end) {
     return 0;
   }
-  return s->tx_on ? &s->strm[s->tx_on - 1] : sctp_sched_least(s);
+  return s->tx_on ? &s->strm[s->tx_on - 1] : sctp_sched_least(c);
 }
 
 static int sctp_sched_holds(const sctp* s, u8 fl) {

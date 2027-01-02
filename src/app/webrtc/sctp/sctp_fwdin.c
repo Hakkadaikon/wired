@@ -81,12 +81,26 @@ static void sctp_take_fwd(sctp_call* c, const sctp_chunk* k, u32 tsn) {
   sctp_skip_list(c, bytes_sub(k->body, 4, k->body.n));
 }
 
-/* A TSN past the cumulative one. */
+/* Each entry walks the streams and what is held. */
+static int sctp_fwd_budget(sctp_call* c, const sctp_chunk* k) {
+  sctp* s = c->s;
+  return sctp_quota_take(
+      &s->fwd_used, c->now, (u32)(k->body.n / 4 * (s->rx_n + s->nstrm)),
+      SCTP_FWD_BURST);
+}
+
+/* A TSN past the cumulative one. Over the budget it is left alone: the SACK
+ * then shows the old one, and RFC 3758 3.5 C3 has the peer send the chunk
+ * again, as when it was lost. */
 static int sctp_new_fwd(sctp_call* c, const sctp_chunk* k, u32 tsn) {
   if (tsn - c->s->rx_cum > SCTP_FWD_MAX) {
     return sctp_violation(c);
   }
-  sctp_take_fwd(c, k, tsn);
+  if (sctp_fwd_budget(c, k)) {
+    sctp_take_fwd(c, k, tsn);
+  } else {
+    c->s->sack = SCTP_SACK_NOW;
+  }
   return 1;
 }
 

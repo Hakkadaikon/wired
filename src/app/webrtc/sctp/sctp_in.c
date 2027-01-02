@@ -70,16 +70,15 @@ static int sctp_open(const sctp* s) {
   return s->state != SCTP_CLOSED && !s->aborting;
 }
 
-static int sctp_chunk_done(sctp_call* c, const sctp_chunk* k) {
-  return sctp_dispatch(c, k) && sctp_open(c->s);
+/* A callback of the chunk before, or of the cookie, may have ended it. */
+static int sctp_chunk_next(
+    const sctp_call* c, wired_span pkt, usz* off, sctp_chunk* k) {
+  return sctp_open(c->s) && sctp_next_chunk(pkt, off, k);
 }
 
 static void sctp_chunks(sctp_call* c, wired_span pkt, usz off) {
   sctp_chunk k;
-  while (sctp_next_chunk(pkt, &off, &k)) {
-    if (!sctp_chunk_done(c, &k)) {
-      return;
-    }
+  while (sctp_chunk_next(c, pkt, &off, &k) && sctp_dispatch(c, &k)) {
   }
 }
 

@@ -80,11 +80,17 @@ enum {
 /* How far behind the cumulative TSN a held message may fall. */
 #define SCTP_RX_AGE (1u << 30)
 
-/* Reset requests carried out in each span of time; what comes on top is
- * answered "in progress", so the peer repeats it. One costs up to a walk
- * of the receive store per stream. */
+/* What the peer may have us do costs more than its bytes show. So there is a
+ * limit in each span of this many ms. */
+#define SCTP_QUOTA_SPAN 100
+/* Reset requests carried out; what comes on top is answered "in progress",
+ * so the peer repeats it. One costs up to a walk of the receive store per
+ * stream. */
 #define SCTP_RST_BURST 16
-#define SCTP_RST_SPAN 100
+/* Entries of FORWARD TSN chunks, times the chunks held and streams in use
+ * that each walks over: with both tables full, 2000 entries. A chunk on top
+ * is as good as lost. */
+#define SCTP_FWD_BURST (1u << 21)
 
 #define SCTP_STREAM_MAX 65535 /* OS and MIS: RFC 8831 6.2 */
 
