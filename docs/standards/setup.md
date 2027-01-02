@@ -71,6 +71,7 @@ docker run --rm ymuski/curl-http3 \
 |---|---|
 | [word_list](../../examples/word_list/) | HTTP/3 のメッセージログと静的ファイルのサーバー |
 | [webtransport_interop](../../examples/webtransport_interop/) | [quic-interop-runner](https://github.com/quic-interop/quic-interop-runner) 用の WebTransport サーバーのエンドポイント |
+| [webrtc_interop](../../examples/webrtc_interop/) | ブラウザーの WebRTC を相手にした検証の端点 |
 | [moqt_chat](../../examples/moqt_chat/) | MoQT で作ったブラウザーのチャットと音声通話のルーム |
 | [moqt_interop](../../examples/moqt_interop/) | moq-interop-runner 用の MoQT リレー |
 

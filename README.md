@@ -252,6 +252,7 @@ int wired_main(int argc, char** argv) {
 | [word_list](examples/word_list/) | HTTP/3 のメッセージログ(POST/GET)または静的ファイルサーバー。4 つの I/O ドライバーすべてに対応。CA 証明書を置くだけで使える |
 | [moqt_chat](examples/moqt_chat/)([ライブデモ](https://hakkadaikon.github.io/wired/moqt_chat)) | ブラウザーのチャット、音声、カメラ、画面共有のルーム。参加者どうしを WebRTC で直接つなぎ、つながらない相手へは MoQT のハブが中継する |
 | [webtransport_interop](examples/webtransport_interop/) | [quic-interop-runner](https://github.com/Hakkadaikon/quic-interop-runner) の WebTransport サーバーエンドポイント。実際のクライアント実装を相手に、ストリームと DATAGRAM でファイルを転送する |
+| [webrtc_interop](examples/webrtc_interop/) | ブラウザーの WebRTC を相手にした検証の端点。受けた音声、映像、メッセージをそのまま返す |
 | [moqt_interop](examples/moqt_interop/) | [moq-interop-runner](https://github.com/englishm/moq-interop-runner) のリレー。WebTransport 上の MoQT リレー(セッションごとに draft-18/19/22/23 をネゴシエーション)を、実際のクライアント実装を相手にテストする |
 
 

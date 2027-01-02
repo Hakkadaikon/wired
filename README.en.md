@@ -36,6 +36,7 @@ The details are in [docs/standards/setup.md](docs/standards/setup.md) (Japanese)
 | [word_list](examples/word_list/) | HTTP/3 message log (POST/GET) or static file server. Runs on all four I/O drivers (poll, fork, threads, AF_XDP) |
 | [moqt_chat](examples/moqt_chat/) ([live demo](https://hakkadaikon.github.io/wired/moqt_chat)) | Browser rooms with chat, voice, camera and screen sharing. Participants connect to each other over WebRTC; the MoQT hub relays where that is not possible |
 | [webtransport_interop](examples/webtransport_interop/) | WebTransport server endpoint for [quic-interop-runner](https://github.com/quic-interop/quic-interop-runner) |
+| [webrtc_interop](examples/webrtc_interop/) | Endpoint the browsers' WebRTC is tested against: echoes voice, video and messages |
 | [moqt_interop](examples/moqt_interop/) | MoQT relay for [moq-interop-runner](https://github.com/englishm/moq-interop-runner) |
 
 An application writes one callback; the SDK owns the event loop, the handshake, packet protection, loss recovery and HTTP/3. See the excerpt in [README.md section 6](README.md#6-コードの例).
