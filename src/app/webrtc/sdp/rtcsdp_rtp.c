@@ -21,11 +21,15 @@ static int rtcsdp_is_codec(const rtcsdp_media* m, wired_span e) {
   return ascii_dns_eq(e, wired_span_cstr(rtcsdp_codecs[m->kind]));
 }
 
+/* With the marker bit, 64 to 95 read as RTCP packet types on a shared port
+ * (RFC 5761 4, RFC 3550 12). */
+static int rtcsdp_pt_usable(u64 pt) { return pt / 32 != 2; }
+
 /* Of several formats with the codec, the browser's first wins (RFC 8866
  * 5.14). */
 static void rtcsdp_pick_pt(rtcsdp_parse* p, u64 pt, int at) {
   rtcsdp_lvl* l = rtcsdp_cur_lvl(p);
-  if (at < l->pt_at) {
+  if (at < l->pt_at && rtcsdp_pt_usable(pt)) {
     l->pt_at                = (u8)at;
     rtcsdp_cur_media(p)->pt = (u8)pt;
   }
@@ -50,17 +54,33 @@ int rtcsdp_take_rtpmap(rtcsdp_parse* p, wired_span v) {
   return at >= 0;
 }
 
-/* RTX: the format it repairs must be one of the section's (RFC 4588 8.1). */
-static int rtcsdp_apt_ok(wired_span fmts, wired_span params) {
-  static const char apt[] = "apt=";
-  u64               pt;
-  wired_span        head = bytes_sub(params, 0, (usz)u64_min(params.n, 4));
-  if (!wired_span_eq_cstr(head, apt)) {
-    return 1;
+static int rtcsdp_lists(wired_span fmts, wired_span num) {
+  u64 pt;
+  return rtcsdp_num(num, 127, &pt) && rtcsdp_fmt_at(fmts, pt) >= 0;
+}
+
+/* The next of params, which ";" separates, without the spaces before it. */
+static wired_span rtcsdp_next_param(wired_span* params) {
+  wired_span one = rtcsdp_before(*params, ';');
+  *params        = rtcsdp_after(*params, ';');
+  while (one.n && one.p[0] == ' ') {
+    one = bytes_sub(one, 1, one.n);
   }
-  return rtcsdp_num(
-             rtcsdp_before(bytes_sub(params, 4, params.n), ';'), 127, &pt) &&
-         rtcsdp_fmt_at(fmts, pt) >= 0;
+  return one;
+}
+
+/* RTX: the format it repairs must be one of the section's (RFC 4588 8.1). */
+static int rtcsdp_param_ok(wired_span fmts, wired_span one) {
+  return !wired_span_eq_cstr(rtcsdp_before(one, '='), "apt") ||
+         rtcsdp_lists(fmts, rtcsdp_after(one, '='));
+}
+
+static int rtcsdp_apt_ok(wired_span fmts, wired_span params) {
+  int ok = 1;
+  while (params.n) {
+    ok &= rtcsdp_param_ok(fmts, rtcsdp_next_param(&params));
+  }
+  return ok;
 }
 
 static int rtcsdp_fmtp_ok(wired_span fmts, wired_span v) {

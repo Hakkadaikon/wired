@@ -12,6 +12,8 @@ static void rtcsdp_put_cred(rtcsdp_w* w) {
   rtcsdp_put_attr(w, "a=ice-pwd:", w->l->pwd);
 }
 
+/* RFC 9143 9.3.1.2 wants a=rtcp-mux-only repeated in the tagged section;
+ * the older RFC 8858 4.3 has none in an answer. */
 static void rtcsdp_put_transport(rtcsdp_w* w) {
   rtcsdp_put_fp(w, w->l->fp);
   rtcsdp_puts(w, "a=setup:passive\r\n");
@@ -19,6 +21,7 @@ static void rtcsdp_put_transport(rtcsdp_w* w) {
     rtcsdp_put_attr(w, "a=tls-id:", w->l->tls_id);
   }
   rtcsdp_put_cands(w);
+  rtcsdp_puts(w, w->o->mux_only ? "a=rtcp-mux-only\r\n" : "");
 }
 
 /* A payload type, or the one format of anything else. */

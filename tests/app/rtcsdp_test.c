@@ -448,6 +448,60 @@ static void test_rtcsdp_picks_the_preferred_payload_type(void) {
   CHECK(rtcsdpt_o.m[0].pt == 112 && rtcsdpt_o.m[0].fmtp.n == 0);
 }
 
+/* RFC 5761 4: 64 to 95 look like RTCP on a shared port. The format is passed
+ * over, and the section is lost only when it has no other. */
+static void test_rtcsdp_passes_over_rtcp_payload_types(void) {
+  static const struct {
+    const char *fmts, *map;
+    u8          pt; /* 0 = the section is not taken */
+  } t[] = {
+      {"SAVPF 63 97", "a=rtpmap:63 VP8/90000\r\n", 63},
+      {"SAVPF 64 97", "a=rtpmap:64 VP8/90000\r\n", 0},
+      {"SAVPF 95 97", "a=rtpmap:95 VP8/90000\r\n", 0},
+      {"SAVPF 72 96 97", "a=rtpmap:72 VP8/90000\r\na=rtpmap:96 VP8/90000\r\n",
+       96},
+  };
+  rtcsdp_local l = rtcsdpt_local();
+  for (usz i = 0; i < sizeof t / sizeof *t; i++) {
+    rtcsdpt_load(rtcsdpt_base);
+    rtcsdpt_edit("SAVPF 96 97", t[i].fmts);
+    rtcsdpt_edit("a=rtpmap:96 VP8/90000\r\n", t[i].map);
+    rtcsdpt_edit("apt=96", "x=y");
+    CHECK(rtcsdpt_parse() && rtcsdpt_answer(&l));
+    CHECK(rtcsdpt_o.m[0].ok && rtcsdpt_o.m[1].ok == (t[i].pt != 0));
+    CHECK(rtcsdpt_o.m[1].pt == t[i].pt);
+    CHECK(rtcsdpt_count("VP8/90000") == (t[i].pt != 0));
+    CHECK(!rtcsdpt_has("a=rtpmap:72"));
+  }
+}
+
+/* RFC 9143 9.3.1.2: in the tagged section of the answer when the offer's
+ * tagged section has it, and nowhere else. */
+static void test_rtcsdp_repeats_mux_only(void) {
+  rtcsdp_local l = rtcsdpt_local();
+  CHECK(rtcsdpt_with("a=rtcp-mux\r\n", "a=rtcp-mux\r\na=rtcp-mux-only\r\n"));
+  CHECK(rtcsdpt_answer(&l));
+  CHECK(rtcsdpt_has("a=rtcp-mux-only\r\na=rtcp-mux\r\n"));
+  CHECK(rtcsdpt_count("rtcp-mux-only") == 1);
+  CHECK(rtcsdpt_with(
+      "a=rtcp-mux\r\na=recvonly\r\n",
+      "a=rtcp-mux\r\na=rtcp-mux-only\r\na=recvonly\r\n"));
+  CHECK(rtcsdpt_answer(&l) && !rtcsdpt_has("rtcp-mux-only"));
+}
+
+/* RFC 8866 5.11, 5.12: z= and k= are read past, and never written. */
+static void test_rtcsdp_drops_zone_and_key_lines(void) {
+  rtcsdp_local l = rtcsdpt_local();
+  CHECK(rtcsdpt_with(
+      "t=0 0\r\n", "t=0 0\r\nz=2882844526 -1h 2898848070 0\r\nk=clear:x\r\n"));
+  CHECK(rtcsdpt_answer(&l));
+  CHECK(!rtcsdpt_has("\r\nz=") && !rtcsdpt_has("\r\nk="));
+  CHECK(rtcsdpt_with(
+      "c=IN IP4 0.0.0.0\r\na=mid:a",
+      "c=IN IP4 0.0.0.0\r\nk=prompt\r\na=mid:a"));
+  CHECK(rtcsdpt_answer(&l) && !rtcsdpt_has("\r\nk="));
+}
+
 /* RFC 4585 4.2: "*" counts, unknown types and other payload types do not; the
  * answer only takes away. */
 static void test_rtcsdp_feedback_is_an_intersection(void) {
@@ -531,6 +585,14 @@ static const char* const rtcsdpt_fine[][2] = {
     {"a=mid:a\r\n",
      "a=mid:a\r\na=candidate:1 1 UDP 2122 f-a.local 9 typ host gen 0\r\n"},
     {"a=mid:a\r\n", "a=mid:a\r\na=rtcp:9 IN IP4 0.0.0.0\r\n"},
+    {"a=mid:a\r\n",
+     "a=mid:a\r\na=candidate:1 1 UDP 2122 192.0.2.9 9 typ host\r\n"
+     "a=end-of-candidates\r\n"},
+    {"a=mid:a\r\n",
+     "a=mid:a\r\na=remote-candidates:1 192.0.2.1 9 2 192.0.2.1 10\r\n"},
+    /* apt may stand anywhere among the parameters (RFC 4588 8.1) */
+    {"apt=96", "rtx-time=3000;apt=96"},
+    {"apt=96", "rtx-time=3000; apt=96"},
     /* two groups: only the first counts (RFC 9143 5) */
     {"a=group:BUNDLE a v d\r\n",
      "a=group:LS a v\r\na=group:BUNDLE a v d\r\na=group:BUNDLE x\r\n"},
@@ -630,6 +692,18 @@ static const char* const rtcsdpt_bad[][2] = {
     {"fmtp:111 stereo=1", "fmtp:5 stereo=1"},
     {"apt=96", "apt=95"}, /* RFC 9429 5.10 */
     {"apt=96", "apt=x"},
+    {"apt=96", "rtx-time=3000;apt=95"},
+    {"apt=96", "rtx-time=3000; apt=95"},
+    {"a=mid:a\r\n", "a=mid:a\r\na=rtcp:\r\n"},
+    {"a=mid:a\r\n", "a=mid:a\r\na=rtcp:65536\r\n"},
+    {"a=mid:a\r\n", "a=mid:a\r\na=rtcp:x IN IP4 0.0.0.0\r\n"},
+    {"a=mid:a\r\n", "a=mid:a\r\na=rtcp:9  IN IP4 0.0.0.0\r\n"},
+    /* RFC 8839 5.2 */
+    {"a=mid:a\r\n", "a=mid:a\r\na=remote-candidates:\r\n"},
+    {"a=mid:a\r\n", "a=mid:a\r\na=remote-candidates:1 h\r\n"},
+    {"a=mid:a\r\n", "a=mid:a\r\na=remote-candidates:1 h 9 2\r\n"},
+    {"a=mid:a\r\n", "a=mid:a\r\na=remote-candidates:x h 9\r\n"},
+    {"a=mid:a\r\n", "a=mid:a\r\na=remote-candidates:1 h 65536\r\n"},
     {"rtcp-fb:96 nack", "rtcp-fb:128 nack"},
     {"rtcp-fb:96 nack", "rtcp-fb:96"},
     {"extmap:4 ", "extmap:0 "},
@@ -654,6 +728,9 @@ static const char* const rtcsdpt_bad[][2] = {
     {"t=0 0\r\n", ""},
     {"t=0 0", "t=0"},
     {"t=0 0", "t=0 x"},
+    {"t=0 0\r\n", "t=0 0\r\nz=\r\n"},
+    {"t=0 0\r\n", "t=0 0\r\nk=\r\n"},
+    {"t=0 0\r\n", "t=0 0\r\nk=x\r\nz=1 2\r\n"}, /* z= comes first */
     {"o=- 42 7 IN IP4 127.0.0.1\r\ns=-\r\n",
      "s=-\r\no=- 42 7 IN IP4 127.0.0.1\r\n"},
     {"o=- 42 7 IN", "o=- 42 IN"},
@@ -886,6 +963,9 @@ void test_rtcsdp(void) {
   test_rtcsdp_mid_length();
   test_rtcsdp_second_data_section_is_rejected();
   test_rtcsdp_picks_the_preferred_payload_type();
+  test_rtcsdp_passes_over_rtcp_payload_types();
+  test_rtcsdp_repeats_mux_only();
+  test_rtcsdp_drops_zone_and_key_lines();
   test_rtcsdp_feedback_is_an_intersection();
   test_rtcsdp_mid_extension_id();
   test_rtcsdp_ssrcs_are_distinct_and_bounded();

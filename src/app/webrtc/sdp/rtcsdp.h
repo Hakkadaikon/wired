@@ -78,6 +78,7 @@ typedef struct {
   u64        sess_ver;  /**< session version of o= */
   u8         fp[32];    /**< SHA-256 of the browser's certificate */
   u8         mux;       /**< the browser offered a=rtcp-mux */
+  u8         mux_only;  /**< the tagged section has a=rtcp-mux-only */
   u8         tag;       /**< index of the answerer-tagged section */
   u8         n;         /**< sections used in m */
   u16        sctp_port; /**< the browser's SCTP port, 0 = no data section */

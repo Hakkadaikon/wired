@@ -109,6 +109,25 @@ static int rtcsdp_take_rtcp(rtcsdp_parse* p, wired_span v) {
          rtcsdp_num(rtcsdp_before(v, ' '), 65535, &port);
 }
 
+static int rtcsdp_remote_cand(wired_span v, usz* off) {
+  u64        n;
+  int        ok   = rtcsdp_num(rtcsdp_word(v, off), 256, &n);
+  wired_span addr = rtcsdp_word(v, off);
+  return ok && addr.n && rtcsdp_num(rtcsdp_word(v, off), 65535, &n);
+}
+
+/* Component, address and port of each (RFC 8839 5.2). Checked and dropped:
+ * ours is the one pair the browser nominates (RFC 9429 5.8.2). */
+static int rtcsdp_take_remote_cands(rtcsdp_parse* p, wired_span v) {
+  usz off = 0;
+  int ok  = v.n != 0;
+  (void)p;
+  while (ok && off < v.n) {
+    ok = rtcsdp_remote_cand(v, &off);
+  }
+  return ok;
+}
+
 #define RTCSDP_AT_S 1 /* read at the session level */
 #define RTCSDP_AT_M 2 /* read in a section */
 #define RTCSDP_AT_ALL 3
@@ -143,6 +162,7 @@ static const struct {
     {"rtcp-rsize", rtcsdp_take_rsize, RTCSDP_AT_M},
     {"bundle-only", rtcsdp_take_bundle_only, RTCSDP_AT_M},
     {"candidate", rtcsdp_take_cand, RTCSDP_AT_M},
+    {"remote-candidates", rtcsdp_take_remote_cands, RTCSDP_AT_M},
     {"sctp-port", rtcsdp_take_sctp_port, RTCSDP_AT_M},
     {"max-message-size", rtcsdp_take_max_msg, RTCSDP_AT_M},
 };
