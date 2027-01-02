@@ -4,15 +4,13 @@ import {
 	bitrateCongested,
 	bitrateInit,
 } from "../bitrateControl";
-import { CANDIDATE_PARTICIPANT_IDS, type MoqtChatClient } from "../moqtClient";
+import type { MoqtChatClient } from "../moqtClient";
 import {
-	CAMERA_ALIAS_OFFSET,
 	CAMERA_TRACK,
 	isCameraTrackAlias,
 	MoqtScreenClient,
 	ownCameraTrackAlias,
 	ownScreenTrackAlias,
-	SCREEN_ALIAS_OFFSET,
 	SCREEN_CREATE_BACKOFF_MS,
 	SCREEN_WRITE_TIMEOUT_MS,
 	type ScreenQuality,
@@ -31,6 +29,11 @@ import {
 	hexToBytes,
 	MoqtMalformedTrackError,
 } from "../moqtWire";
+import {
+	CAMERA_ALIAS_OFFSET,
+	CANDIDATE_PARTICIPANT_IDS,
+	SCREEN_ALIAS_OFFSET,
+} from "../trackAlias";
 import { sendVideoOnce } from "./fakeWebTransport";
 
 describe("ownScreenTrackAlias", () => {

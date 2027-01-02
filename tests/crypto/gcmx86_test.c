@@ -112,7 +112,6 @@ static void gcmx86_diff_one(usz n, usz an) {
   gcmx86_cached = 0;
 
   gcmx86_init(&x, key);
-  gcmx86_powers8(&x); /* the 8-block folds (gcm_key / xkeys AEAD) */
   CHECK(
       gcmx86_seal(
           &x, nonce, wired_span_of(aad, an), wired_span_of(pt, n), got) ==
@@ -147,9 +146,9 @@ static void gcmx86_diff_one(usz n, usz an) {
 }
 
 /* Lengths cover empty, sub-block, exact block, block+1, the 4-block
- * (64-byte) CTR and GHASH groups on both sides (48/63/64/65, 127/128/129),
+ * and 8-block (128-byte) groups on both sides (48/63/64/65, 127/128/129),
  * the QUIC packet sizes, and the largest test buffer. The AAD lengths move
- * where the ciphertext's first block lands inside a four-block GHASH fold
+ * where the ciphertext's first block lands inside a GHASH fold
  * (0, 1 and 2 AAD blocks, whole and padded). */
 static void test_gcmx86_diff(void) {
   static const usz lens[] = {0,  1,   15,  16,  17,  47,   48,   49,   63,  64,
@@ -163,61 +162,86 @@ static void test_gcmx86_diff(void) {
   }
 }
 
-/* Every length up to three 4-block groups, against the scalar path: each
+/* Every length up to three runs of eight blocks, against the scalar path: each
  * way the AAD, the ciphertext and the length block can share a fold. */
 static void test_gcmx86_diff_sweep(void) {
   static const usz aads[] = {0, 1, 15, 17, 31};
   gcmx86_rng              = 0x73776570;
-  for (usz n = 0; n <= 200; n++) {
+  for (usz n = 0; n <= 400; n++) {
     gcmx86_diff_one(n, aads[n % 5]);
   }
 }
 
 /* SP 800-38D 6.5: the counter's low 32 bits wrap modulo 2^32 and never
  * carry into the IV part. A 96-bit nonce starts them at 1, so the wrap is
- * reached here by handing gcmx86_ctr a J0 two blocks short of it; the
+ * reached here by handing gcmx86_ctr a first block one short of it; the
  * keystream is checked block by block against scalar AES. */
 static void test_gcmx86_ctr_wraps(void) {
-  u8     key[16], j[16], in[150], out[150], blk[16], ks[16];
+  u8     key[16], j[16], in[300], out[300], blk[16], ks[16];
   aes128 a;
   gcmx86 x;
   gcmx86_rng = 0x77726170;
   gcmx86_fill(key, 16);
   gcmx86_fill(j, 12);
   gcmx86_fill(in, sizeof in);
-  be_put_be32(j + 12, 0xfffffffeu);
+  be_put_be32(j + 12, 0xffffffffu);
   aes128_init(&a, key);
   gcmx86_init(&x, key);
   gcmx86_ctr(&x, j, wired_span_of(in, sizeof in), out);
   for (usz i = 0; i < sizeof in; i++) {
     if (i % 16 == 0) {
       bytes_memcpy(blk, j, 12);
-      be_put_be32(blk + 12, 0xfffffffeu + 1u + (u32)(i / 16));
+      be_put_be32(blk + 12, 0xffffffffu + (u32)(i / 16));
       aes128_encrypt(&a, blk, ks);
     }
     CHECK(out[i] == (u8)(in[i] ^ ks[i % 16]));
   }
-  CHECK(be_get_be32(j + 12) == 0xfffffffeu); /* J0 itself is left alone */
+  CHECK(be_get_be32(j + 12) == 0xffffffffu); /* it is left alone */
 }
 
-/* hp[] holds H .. H^8 (as GHASH operands): each is the one before times
- * H. gcmx86_init builds the first four, gcmx86_powers8 the rest. */
+/* hp[i] is H^(i+1) times x, which a product's reduction takes off again
+ * (SP 800-38D 6.3): a block folded with it must equal i + 1 single
+ * multiplications by H in the bit-serial code. */
 static void test_gcmx86_h_powers(void) {
-  u8       key[16] = {1, 2, 3}, got[16];
-  gcmx86   x;
-  gcmx86_v h, p;
+  u8     key[16]  = {1, 2, 3}, blk[16], want[16], got[16], h[16];
+  u8     zero[16] = {0};
+  aes128 a;
+  gcmx86 x;
+  gcmx86_rng = 0x706f7773;
+  gcmx86_fill(blk, 16);
+  aes128_init(&a, key);
+  aes128_encrypt(&a, zero, h);
   gcmx86_init(&x, key);
-  CHECK(x.np == 4);
-  gcmx86_powers8(&x);
-  h = gcmx86_load_rev(x.h, 16);
-  p = h;
-  CHECK(x.np == 8);
+  bytes_memcpy(want, blk, 16);
   for (usz i = 0; i < 8; i++) {
-    gcmx86_store(got, p);
-    for (usz k = 0; k < 16; k++) {
-      CHECK(got[k] == x.hp[i][k]);
-    }
-    p = gcmx86_gfmul(p, h);
+    gcmx86_acc acc = {{0}, {0}, {0}};
+    gcmx86_acc_mul(&acc, gcmx86_load_rev(blk, 16), &x, i);
+    gcmx86_store(got, gcmx86_rev(gcmx86_acc_reduce(&acc)));
+    gcm_ghash_block(h, want, zero);
+    CHECK(bytes_span_eq(wired_span_of(got, 16), wired_span_of(want, 16)));
+  }
+}
+
+/* A packet is protected where it lies (srtp_protect, tlsrec): the same
+ * octets as from another buffer, for each way the runs can end. */
+static void test_gcmx86_in_place(void) {
+  u8     key[16], nonce[12], aad[12], pt[700], far[716], near[716];
+  gcmx86 x;
+  gcmx86_rng = 0x696e706c;
+  gcmx86_fill(key, 16);
+  gcmx86_fill(nonce, 12);
+  gcmx86_fill(aad, 12);
+  gcmx86_fill(pt, sizeof pt);
+  gcmx86_init(&x, key);
+  for (usz n = 1; n <= sizeof pt; n += 13) {
+    wired_span ad = wired_span_of(aad, 12);
+    bytes_memcpy(near, pt, n);
+    gcmx86_seal(&x, nonce, ad, wired_span_of(pt, n), far);
+    gcmx86_seal(&x, nonce, ad, wired_span_of(near, n), near);
+    CHECK(
+        bytes_span_eq(wired_span_of(near, n + 16), wired_span_of(far, n + 16)));
+    CHECK(gcmx86_open(&x, nonce, ad, wired_span_of(near, n + 16), near) == n);
+    CHECK(bytes_span_eq(wired_span_of(near, n), wired_span_of(pt, n)));
   }
 }
 
@@ -241,5 +265,6 @@ void test_gcmx86(void) {
   test_gcmx86_diff_sweep();
   test_gcmx86_ctr_wraps();
   test_gcmx86_h_powers();
+  test_gcmx86_in_place();
   test_gcmx86_short();
 }

@@ -112,11 +112,23 @@ static int qxsrv_takes(const qxsrv_conn* c) {
   return qxsrv_feeds(c) || qxsrv_ws_drains(c);
 }
 
-/* TLS application data: the WebSocket request head, or QMux input once
- * TLS is open; while draining it is discarded unprocessed (7.2). */
-static void qxsrv_app(qxsrv* q, qxsrv_conn* c, wired_span app) {
+/* An http/1.1 request: 1 when the phase took app. */
+static int qxsrv_app_h11(qxsrv* q, qxsrv_conn* c, wired_span app) {
   if (c->phase == QXSRV_WS_HEAD) {
     qxsrv_ws_head(q, c, app);
+    return 1;
+  }
+  if (c->phase == QXSRV_POST) {
+    qxsrv_post_app(q, c, app);
+    return 1;
+  }
+  return 0;
+}
+
+/* TLS application data: the HTTP/1.1 request head, a POST's body, or QMux
+ * input once TLS is open; while draining it is discarded unprocessed (7.2). */
+static void qxsrv_app(qxsrv* q, qxsrv_conn* c, wired_span app) {
+  if (qxsrv_app_h11(q, c, app)) {
     return;
   }
   if (qxsrv_takes(c)) {
@@ -147,7 +159,7 @@ static int qxsrv_can_read(const qxsrv_conn* c, wired_mspan r) {
 }
 
 /* EOF, a reset or any error but EAGAIN ends the connection. */
-static int qxsrv_read_one(qxsrv* q, qxsrv_conn* c) {
+static int qxsrv_read_tls(qxsrv* q, qxsrv_conn* c) {
   wired_mspan r = tlss_room(&c->tls);
   i64         n;
   if (!qxsrv_can_read(c, r)) {
@@ -159,6 +171,10 @@ static int qxsrv_read_one(qxsrv* q, qxsrv_conn* c) {
     return 0;
   }
   return qxsrv_take(q, c, (usz)n);
+}
+
+static int qxsrv_read_one(qxsrv* q, qxsrv_conn* c) {
+  return c->phase == QXSRV_PROXY ? qxsrv_proxy_read(c) : qxsrv_read_tls(q, c);
 }
 
 /* Reads per step (a record takes two: header, body), so a fast peer

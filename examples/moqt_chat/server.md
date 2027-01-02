@@ -62,11 +62,29 @@ NAT の内側では、既定の経路のアドレスはプライベートアド�
 | 項目 | 内容 |
 |---|---|
 | イメージ | `server/Dockerfile.fly`。`Dockerfile` と同じ `scratch` に、`wired_server` と CA のバンドルだけを入れる。シェルはない。引数なしで `wired_server` を起動する |
-| 設定 | すべて環境変数で渡す。`fly.toml` の `[env]` に `WIRED_BIND=fly-global-services`、`WIRED_NO_DF=1`、`WIRED_CERT`、`WIRED_KEY`、`WIRED_ALLOWED_ORIGINS` を置く。`WIRED_PORT`、`WIRED_LOBBY_PORT`、`WIRED_PUBLIC_URL` はワークフローが `flyctl deploy --env` で渡す |
-| リポジトリの変数 | `MOQT_CHAT_HOST`(公開するホスト名)、`MOQT_CHAT_PORT`(UDP のポート)、`MOQT_CHAT_LOBBY_PORT`(ロビーの UDP のポート)。ワークフローは 2 つのポートが 1〜65535 で互いに違うことを確かめ、`fly.toml` の 1 つ目の `[[services]]` の `internal_port` と `port` を `MOQT_CHAT_PORT` に、2 つ目を `MOQT_CHAT_LOBBY_PORT` に書き換える。Fly.io は UDP のポートを変換しないので、1 つのサービスの 2 つの値は同じにする。どちらのサービスも `auto_stop_machines = "off"` で、止めない。Fly.io の自動停止は UDP だけのサービスには働かない。2026-12-05 に `"stop"` と `min_machines_running = 0` で試したところ、接続が 1 つもない状態が 35 分続いてもマシンは止まらなかった。Pages のフロントエンドの既定の接続先とロビーの URL(`docs.yml`)も同じ変数から作る |
+| 設定 | すべて環境変数で渡す。`fly.toml` の `[env]` に `WIRED_BIND=fly-global-services`、`WIRED_NO_DF=1`、`WIRED_CERT`、`WIRED_KEY`、`WIRED_ALLOWED_ORIGINS`、`WIRED_WEBRTC_STUN=1` を置く。`WIRED_PORT`、`WIRED_LOBBY_PORT`、`WIRED_PUBLIC_URL` はワークフローが `flyctl deploy --env` で渡す |
+| リポジトリの変数 | `MOQT_CHAT_HOST`(公開するホスト名)、`MOQT_CHAT_PORT`(UDP のポート)、`MOQT_CHAT_LOBBY_PORT`(ロビーの UDP のポート)、任意の `MOQT_CHAT_STUN_URL`(`docs.yml` だけが使う、別の STUN サーバーの URL。なければこのサーバー自身を使う。[フロントエンド 3](frontend.md#3-開発とデプロイ))。ワークフローは 2 つのポートが 1〜65535 で互いに違うことを確かめ、`fly.toml` の 1 つ目の `[[services]]` の `internal_port` と `port` を `MOQT_CHAT_PORT` に、2 つ目を `MOQT_CHAT_LOBBY_PORT` に書き換える。Fly.io は UDP のポートを変換しないので、1 つのサービスの 2 つの値は同じにする。どちらのサービスも `auto_stop_machines = "off"` で、止めない。Fly.io の自動停止は UDP だけのサービスには働かない。2026-12-05 に `"stop"` と `min_machines_running = 0` で試したところ、接続が 1 つもない状態が 35 分続いてもマシンは止まらなかった。Pages のフロントエンドの既定の接続先とロビーの URL(`docs.yml`)も同じ変数から作る |
 | シークレット | `FLY_API_TOKEN`(このアプリのデプロイ用トークン)。証明書は `moqt-chat-cert.yml` が `DUCKDNS_TOKEN` で発行し、Fly のシークレット `TLS_CERT_B64` / `TLS_KEY_B64` に入れる。`fly.toml` の `[[files]]` が `/certs` に書き出す |
 | デプロイのきっかけ | `main` への push で、`src/**`、`examples/moqt_chat/server/**`、`justfile`、`scripts/just/**`、`scripts/gen_ninja.sh`、`flake.nix`、`flake.lock`、ワークフロー自身のどれかが変わったとき。手動の実行(`workflow_dispatch`)と、証明書の更新のあとにも走る。デプロイと証明書の更新は並べて走らせず、順に実行する |
 | 証明書の更新 | `moqt-chat-cert.yml` は新しい証明書をシークレットに入れるだけで、マシンを再起動しない(`--stage`)。続けて `moqt-chat-deploy.yml` を呼び出してデプロイする。そのため再起動はいつも、変数を渡したデプロイになる |
+| 公開のあとの確認 | `moqt-chat-smoke.yml` が、`docs.yml` か `moqt-chat-deploy.yml` の成功のあとに、公開中のページでハブに入って確かめる([e2e 4](e2e.md#4-そのほかの確認))。何もデプロイしない。ルームを作って音声と映像まで確かめるには、ほかに使わない Nostr の鍵をシークレット `MOQT_CHAT_SMOKE_KEY` に、その鍵を名乗る NIP-05 のアドレスを変数 `MOQT_CHAT_SMOKE_NIP05` に置く。なければ、接続とサインインの確認までになる |
+
+Fly.io のネットワークは、UDP と TCP で扱いが違う([UDP と TCP](https://fly.io/docs/networking/udp-and-tcp/)、[サービスのハンドラー](https://fly.io/docs/networking/services/))。
+
+| 項目 | UDP(QUIC、WebRTC) | TCP(QMux、`POST /rtc`) |
+|---|---|---|
+| 経路 | パケットをそのまま転送する。ポートは変換しない | Fly Proxy が接続を受け、マシンへ別の接続を開く |
+| クライアントのアドレス | 送信元のアドレスとして見える | 見えない。ハンドラーなしの TCP では、どの接続もプロキシーのアドレスになる |
+| 待ち受けるアドレス | `fly-global-services` に bind し、応答もそこから出す。専用の IPv4 が必要である | `fly-global-services` には bind できない。サーバーは `::` で待つ |
+| IPv6 | 公開の IPv6 では UDP が届かない。`--webrtc-ip6` を渡しても候補は使われない | 届く |
+| パケットの大きさ | 転送の途中で WireGuard などのヘッダーが付くので、イーサネットの 1500 バイトより小さい。大きさは保証されない。DF を付けた大きいデータグラムは消えるので、`WIRED_NO_DF=1` を渡す | TCP が合わせる |
+
+クライアントのアドレスは、`POST /rtc` のオファーの数の上限と接続を待つ枠の上限([5.6](#56-webrtc-の参加))に使う。Fly.io で `--webrtc` を使うときは、次の 2 つを同じデプロイで行う。今の `fly.toml` はどちらもしていない。
+
+1. TCP のサービスの `[[services.ports]]` に `handlers = ["proxy_proto"]` を足す。プロキシーが接続の先頭にクライアントのアドレスを書く。既定はバージョン 1 で、`proxy_proto_options = { version = "v2" }` を足すとバージョン 2 になる。サーバーはどちらも読む
+2. `WIRED_QMUX_PROXY` に、プロキシーが接続してくるアドレスの範囲を渡す。Fly.io の文書はこの範囲を明記していないので、動いているマシンで確かめてから決める。`::/0` のような広い範囲は、プロキシーを通らない接続がアドレスを自由に名乗れるので渡さない
+
+片方だけでは、TCP 側のすべての接続が失敗する。
 
 リポジトリの変数を変えても、どちらのワークフローも走らない。変数(`MOQT_CHAT_LOBBY_PORT` を含む)を変えたあとは、`moqt-chat-deploy.yml` と `docs.yml` の両方を手動で実行する。Pages の接続先は `docs.yml` が作るので、`main` への push でも更新される。
 
@@ -76,7 +94,7 @@ NAT の内側では、既定の経路のアドレスはプライベートアド�
 |---|---|---|
 | `--port N` / `WIRED_PORT` | 4433 | UDP のポート。1 から 65535 の 10 進数でないと使い方のエラーで終了する |
 | `--bind ADDR` / `WIRED_BIND` | なし(`::` で IPv4 と IPv6 の両方を受ける) | 待ち受けるソケットを、この IPv4 アドレスだけに bind する。応答もこのアドレスから出る。`a.b.c.d` の形でない値はホスト名として `/etc/hosts` で引き、名前が完全に一致する最初の IPv4 の行のアドレスを使う。Fly.io では `fly-global-services` を渡す。形式が正しくないときと、`/etc/hosts` に名前がないときは使い方のエラーで終了する |
-| `--no-df` / `WIRED_NO_DF` | なし(DF を立てる) | 送る UDP の IPv4 の DF ビット(途中で分割するなという印)を下ろし、UDP のペイロードを 1200 バイト(IPv4 のパケットで 1228 バイト)より大きくしない。MTU がそれより小さいパスでは途中で分割されて届く。RFC 9000 14 から外れる、明示して選ぶ設定。ICMP を返さずに大きな DF 付きのデータグラムを捨てるパスのために置く。Fly.io の UDP の出口がそうで、`fly.toml` が `WIRED_NO_DF=1` を渡す。`WIRED_NO_DF` は `1` で有効、`0` で無効、ほかの値は使い方のエラーになる。`--ifindex` と一緒に渡すと使い方のエラーで終了する |
+| `--no-df` / `WIRED_NO_DF` | なし(DF を立てる) | 送る UDP の IPv4 の DF ビット(途中で分割するなという印)を下ろし、UDP のペイロードを 1200 バイト(IPv4 のパケットで 1228 バイト)より大きくしない。WebRTC のデータチャネルも同じで、経路 MTU を探索しない。MTU がそれより小さいパスでは途中で分割されて届く。RFC 9000 14 から外れる、明示して選ぶ設定。ICMP を返さずに大きな DF 付きのデータグラムを捨てるパスのために置く。Fly.io の UDP の出口がそうで、`fly.toml` が `WIRED_NO_DF=1` を渡す。`WIRED_NO_DF` は `1` で有効、`0` で無効、ほかの値は使い方のエラーになる。`--ifindex` と一緒に渡すと使い方のエラーで終了する |
 | `--san-ipv4 a.b.c.d` / `WIRED_SAN_IPV4`(`just up` だけが読む) | 127.0.0.1(`just up` ではこのホストのアドレス) | 自己署名の証明書の IP SAN。ほかの IP アドレスへの WebTransport の CONNECT には 421 を返す |
 | `--cc cubic\|bbr\|newreno` | `cubic` | 新しい接続の輻輳制御。ほかの値は使い方のエラーで終了する |
 | `--cert PATH` / `WIRED_CERT` | なし(メモリの自己署名の証明書) | 送る証明書チェーンの PEM。リーフを先頭に置く |
@@ -86,6 +104,7 @@ NAT の内側では、既定の経路のアドレスはプライベートアド�
 | `--goaway-uri URI` / `WIRED_GOAWAY_URI` | なし(同じ URI に再接続する) | 終了時の GOAWAY に入れる New Session URI。8192 バイトまで。ルームにいないセッションには値をそのまま送り、ルームの参加者には `?room=&host=` を付けて送る。`moqt://` の URI も書け、フロントエンドが https の URL に直して再接続する。`wss://` の URI はブラウザーを QMux over WebSocket へ移し、`https://` の URI は WebTransport へ戻す |
 | `--qmux-port N` / `WIRED_QMUX_PORT` | 0(TCP を開かない) | QMux(draft-ietf-quic-qmux-02)を待ち受ける TCP のポート。両方あるときはフラグを使う。TLS の ALPN で `moqt-NNqx` を選び、受けるドラフトは raw QUIC と同じである。0 から 65535 の 10 進数でないと、使い方のエラーで終了する。UDP と別のプロトコルなので `--port` と同じ値でもよい。起動時に `moqt qmux: tcp port N, ws path P` と出力する。同梱のフロントエンドは、公開 URL(`--public-url`)と同じ host と port の `wss://` に接続する。ブラウザーから QMux で参加させるときは、このポートを公開 URL のポートと同じにする |
 | `--qmux-ws-path P` / `WIRED_QMUX_WS_PATH` | `/` | QMux over WebSocket(draft-lcurley-qmux-websocket-01)の Upgrade を受けるパス。`--qmux-port` なしで渡すと、使い方のエラーで終了する。ブラウザーは `wss://<host>:<qmux-port><P>` に接続する。同梱のフロントエンドはパス `/` に接続するので、ブラウザーから QMux で参加させるときは既定の `/` のままにする。`/` で始まらないときと、`?`、`#`、空白を含むときは使い方のエラーで終了する |
+| `--qmux-proxy LIST` / `WIRED_QMUX_PROXY` | なし(プロキシーを使わない) | TCP のポートの手前に置いたプロキシーの、アドレスかプレフィックスのカンマ区切りの一覧(8 個まで。`10.0.0.1,fdaa::/16` など)。渡すと、TCP の接続をこの一覧のアドレスからだけ受け、TLS の前に PROXY protocol のヘッダー(バージョン 1 か 2、[仕様](https://www.haproxy.org/download/3.2/doc/proxy-protocol.txt))を必ず求める。ヘッダーにあるクライアントのアドレスを、WebRTC のオファーの上限に使う。ヘッダーは認証されないので、一覧のアドレスからはプロキシーだけが接続できるようにする。形の違う値では起動しない |
 | `--qmux-h3` | オフ | HTTP/3 over QMux(draft-kazuho-httpbis-http3-over-qmux-00)の ALPN `h3qx-02` を TCP 側に足す。この接続の HTTP リクエストは SDK の `wired_srvrun_handler.http` に届き、ハンドラーがない chat サーバーでは 501 を返す。`--qmux-port` なしで渡すと、使い方のエラーで終了する |
 | `--public-url URL` / `WIRED_PUBLIC_URL` | なし(必須) | ブラウザーが接続する URL の scheme と authority。`https://host[:port]`(例 `https://chat.example:4433`)か `moqt://host[:port]`(例 `moqt://chat.example:4433`)で渡し、パス、クエリー、フラグメントは付けない。`moqt://` の URI は正規形(`moqt://host:port`)をログに出し、https の形(`:443` は書かない)に直して使う。NIP-98 の `u` と比べる([MoQT の使い方 2.1](wire.md#21-setup-の-authorization-token))。raw QUIC のクライアントが SETUP の AUTHORITY で名乗る `host:port` も、この値の host と port で決まる([5.5](#55-raw-quic-の参加))。ないと起動しない |
 | `--nip05-ca PATH` | `/etc/ssl/certs/ca-certificates.crt` | NIP-05 の確認で信頼する CA のバンドルの PEM。読めないときと、使えるルート証明書が 1 つもないときは起動しない |
@@ -95,6 +114,11 @@ NAT の内側では、既定の経路のアドレスはプライベートアド�
 | `--room-alone-timeout S` | 1800(30 分) | 1 人だけの状態がこの秒数続くとルームを終える |
 | `--room-empty-grace S` | 60 | だれもいない状態がこの秒数続くとルームを終える |
 | `--room-allow LIST` | なし(だれでも作れる) | ルームを作れる NIP-05 のドメインか公開鍵(64 桁の hex)のカンマ区切りの一覧 |
+| `--webrtc` / `WIRED_WEBRTC` | オフ | WebRTC のブリッジ([5.6](#56-webrtc-の参加))を動かす。`--qmux-port` が必要で、ないと起動しない。環境変数は `1` で有効、`0` で無効、ほかの値では起動しない(ほかの 2 つのスイッチも同じ) |
+| `--webrtc-ip a.b.c.d` / `WIRED_WEBRTC_IP` | `--san-ipv4`、なければ `--bind` | ブラウザーが UDP のポートに届く IPv4 アドレス。アンサーの ICE 候補になる。IPv4 と IPv6 のどちらのアドレスも決まらないと起動しない |
+| `--webrtc-ip6 ADDR` / `WIRED_WEBRTC_IP6` | なし | ブラウザーが UDP のポートに届く IPv6 アドレス。アンサーの ICE 候補になり、IPv4 の候補より優先される。`[ ]` は付けない。IPv4 だけで待ち受ける `--bind` と一緒に渡すと起動しない |
+| `--webrtc-loopback` / `WIRED_WEBRTC_LOOPBACK` | オフ | 上の 2 つのアドレスに 127.x と `::1` を許す。届くのは同じホストのブラウザーだけなので、手元の試験にだけ使う |
+| `--webrtc-stun` / `WIRED_WEBRTC_STUN` | オフ | UDP のポートで STUN の Binding リクエストに答える(全体で毎秒 200 回まで)。`--webrtc` がなくても使える |
 | `--qlog PATH` | なし | qlog の出力先 |
 | `--keylog PATH` | なし | NSS の鍵ログの出力先 |
 
@@ -129,28 +153,29 @@ cert sha-256 fingerprint: b4:6d:57:7b:de:f6:70:d6:f1:f9:e9:91:c3:a3:6a:db:15:e8:
 | 接続 | 20(`scripts/just/flags.sh` のプロファイルのフラグ)。ロビーのポートがあると、ルームの接続が 16(3 ルーム × 4 人と予備 4)、ロビーが 4(`CHATLOBBY_CONNS`)を使う。ロビーのポートがないと、ルームの接続が 20 をすべて使う | 新しい接続を断る。ブラウザーには理由が届かず、再接続を続ける |
 | ロビーのセッション | 1 つの接続に 1 つ。開いてから 10 秒で閉じる([MoQT の使い方 2.4](wire.md#24-ロビー)) | 2 つ目の WebTransport のセッションを断る |
 | 名前空間 | セッションのルームの下だけ([MoQT の使い方 2.3](wire.md#23-ルームへの閉じ込め)) | 告知と購読を UNAUTHORIZED で拒否する |
-| リクエストストリーム | ハブ全体で 576(`WIRED_MOQTRUN_MAX_REQS`)、セッションあたり 67(`WIRED_MOQTRUN_MAX_REQS_PER_SESSION`。40 と途中参加の fill 27) | 新しいリクエストストリームを EXCESSIVE_LOAD でリセットする |
-| ハブが開く PUBLISH(SUBSCRIBE_TRACKS への応答。フロントエンドは使わない) | 上の 576 のうち、セッションあたり 67。クライアントが開くリクエストとは別に数える | その Track の PUBLISH を送らず、PUBLISH_SKIPPED を送る |
+| リクエストストリーム | ハブ全体で 640(`WIRED_MOQTRUN_MAX_REQS`)、セッションあたり 73(`WIRED_MOQTRUN_MAX_REQS_PER_SESSION`。46 と途中参加の fill 27) | 新しいリクエストストリームを EXCESSIVE_LOAD でリセットする |
+| ハブが開く PUBLISH(SUBSCRIBE_TRACKS への応答。フロントエンドは使わない) | 上の 640 のうち、セッションあたり 73。クライアントが開くリクエストとは別に数える | その Track の PUBLISH を送らず、PUBLISH_SKIPPED を送る |
 | 終わった購読のリクエストストリーム | PUBLISH_DONE と FIN を送れるまで 10 秒(`WIRED_MOQTREL_STALL_MS`) | ストリームを両方向とも止め、枠を空ける。そのあとに届いたデータは捨て、セッションは続く |
 | fill | 41 スロットと待ちの 41 スロット(`WIRED_MOQTRUN_MAX_FETCHES`) | [MoQT の使い方 4.1](wire.md#41-fill-の枠が足りないとき) |
-| 参加者あたりの Track | 9(`WIRED_MOQTRUN_MAX_TRACKS_PER_PEER`) | PUBLISH を拒否する |
+| 発行者を待つ SUBSCRIBE | ハブ全体で 90(`WIRED_MOQTRUN_MAX_RDV`)、セッションあたり 30(`WIRED_MOQTRUN_RDV_PER_SESSION`) | SUBSCRIBE を EXCESSIVE_LOAD で拒否する |
+| 参加者あたりの Track | 12(`WIRED_MOQTRUN_MAX_TRACKS_PER_PEER`) | PUBLISH を拒否する |
 | WebTransport のストリーム | 1 セッションでクライアントの双方向 47 本、単方向 9 本(`H3SETTINGS_WT_INIT_STREAMS_BIDI_VALUE`、`_UNI_VALUE`) | 超えたセッションを WT_FLOW_CONTROL_ERROR で閉じる |
 
 キャッシュは全ルームの全 Track で共有する。各 Track の小さい Group は、新しいものから 32 KiB まで(全 Track の合計で 512 KiB まで)、映像があっても残る。チャットの文はこれに入る。ただし、各 Track の最新の Group(映像では送信中の 2 秒分)も同じ扱いなので、その合計が 2 MiB に収まらないと、この分も消える。1 Mbit/s のカメラ 4 本と 2.5 Mbit/s の画面共有 1 つなら残り、画面共有が 2 つになると約 3 秒で消える([計算の条件](../../docs/performance/tuning/moqt-hub.md#33-track-ごとに残す分))。添付ファイルと、枠を超えた古い履歴は映像に押し出される。あるルームの映像が、別のルームの分を押し出すこともある。リクエストストリームと fill の枠もハブ全体で 1 つなので、混んだルームはほかのルームの途中参加を遅らせることがある。
 
 ### 3.1 リクエストストリームの数
 
-4 人のルームで、1 つのセッションが同時に開くリクエストストリームの最大は 40 である。fill は SUBSCRIBE のリクエストに乗るので、別の枠を使わない。
+4 人のルームで、1 つのセッションが同時に開くリクエストストリームの最大は 46 である。fill は SUBSCRIBE のリクエストに乗るので、別の枠を使わない。
 
 | リクエスト | 数 | 内訳 |
 |---|---|---|
-| PUBLISH | 9 | チャット、音声、`screen`、`screen-lo`、`camera`、`nostr-presence`、`nostr-30312`、`nostr-30313`、`nostr-react` |
+| PUBLISH | 12 | チャット、音声、`screen`、`screen-lo`、`camera`、`nostr-presence`、`nostr-30312`、`nostr-30313`、`nostr-react` と、ほかの 3 人それぞれに宛てた `signal/<to>` |
 | PUBLISH_NAMESPACE | 3 | `<id>`、`<id>/screen`、`<id>/camera` |
 | SUBSCRIBE_NAMESPACE | 1 | `wired/moqt_chat/<room>` |
-| SUBSCRIBE | 27 | ほかの 3 人 × 9 Track(Auto で `screen` と `screen-lo` の両方を購読するとき) |
-| 合計 | 40 | 1 つのルームで 160 |
+| SUBSCRIBE | 30 | ほかの 3 人 × 10 Track(自分に宛てた `signal/<to>` を含む。Auto で `screen` と `screen-lo` の両方を購読するとき) |
+| 合計 | 46 | 1 つのルームで 184 |
 
-セッションあたりの上限 67 とハブ全体の上限 576(3 ルームで 480 と途中参加の fill)に収まる。参加者 ID を 4 つにしているのはこの上限のためである。
+セッションあたりの上限 73 とハブ全体の上限 640(3 ルームで 552 と途中参加の fill 81)に収まる。参加者 ID を 4 つにしているのはこの上限のためである。
 
 ## 4. GOAWAY による再起動
 
@@ -284,6 +309,65 @@ raw QUIC authority: chat.example:4433
 
 moqt の URI の扱いの全体は [draft-jennings-moq-uri の台帳](../../docs/features/draft-jennings-moq-uri.md) にある。
 
+### 5.6 WebRTC の参加
+
+`--webrtc` を付けると、MoQT も WebTransport も話さないブラウザーが、標準の WebRTC(RFC 8825)だけで参加できる。オファーを HTTPS の POST で送ると、ブリッジがハブの中に MoQT draft-23 のセッションを 1 つ作る。ルームの確認、席、参加者 ID、ルームの終わりの規則は、ほかの参加者と同じである。送る形は [MoQT の使い方 2.6](wire.md#26-webrtc-の参加) にある。
+
+```mermaid
+sequenceDiagram
+    participant B as browser
+    participant R as bridge
+    participant H as hub
+    B->>R: POST /rtc (TCP, offer)
+    R->>H: SETUP, PUBLISH
+    H->>R: admitted
+    R->>B: 200 (answer)
+    B->>R: ICE, DTLS (UDP)
+    R->>H: PUBLISH_NAMESPACE, SUBSCRIBE
+    B->>R: RTP, data channel
+```
+
+| 項目 | 内容 |
+|---|---|
+| 開けるポート | TCP は `--qmux-port`、UDP は `--port`。UDP は QUIC と同じポートを使い、最初のバイトで見分ける(RFC 9443)。アンサーが示す候補は `--webrtc-ip` と `--webrtc-ip6` のアドレスと `--port` なので、途中でポートを変換してはならない |
+| プロセス | 1 つだけ。1 つのブラウザーのデータグラムを同じプロセスが受ける必要があるので、`--workers` と `--cores` を一緒に渡すと起動しない |
+| `WIRED_ALLOWED_ORIGINS` | POST の Origin にも同じ一覧を使う。一覧がないと、別の Origin のページはアンサーを読めない。フロントエンドを別の Origin から配るときは必ず渡す |
+| 証明書 | DTLS は、起動のたびに作る P-256 の鍵と自己署名の証明書を使う。`--cert` は使わない。SDP が証明書をハッシュで示すので、発行者は要らない |
+| ログ | 起動時に `moqt rtc: POST /rtc, udp port <port>, IPv4 <アドレス>, IPv6 <アドレス>`。渡していないほうのアドレスは出ない。`--webrtc-stun` も渡すと `POST /rtc, STUN` になり、`--webrtc-stun` だけなら `moqt rtc: STUN only, udp port <port>` になる。断った数や途切れた数は、変わったときだけ 10 秒ごとに `moqt rtc(10s):` の行に出る。この行は `--webrtc-stun` だけでも出る。値は起動からの累計で、`stun_answered` と `stun_dropped` は答えた STUN と上限を超えて捨てた STUN、`opus_bad` は 20 ms の Opus でないパケット、`msg_bad` は受け取れなかったデータチャネルのメッセージ、`breakers` は回線が詰まって止めた送信(RFC 8083)の数である。ブラウザーが抜けたときは、音声と映像ごとに `moqt rtc peer=N audio:` の行を出す。再送の要求(`nack_in`、`nack_out`)、キーフレームの要求(`pli_in`、`pli_out`)、再送したパケット(`rtx`)、届かなかったパケット(`lost`)の合計で、すべて 0 なら出さない |
+
+上限は次のとおりである。
+
+| 項目 | 値 | 上限を超えたとき |
+|---|---|---|
+| WebRTC の参加者 | 全ルームで 4(`CHATRTC_PEERS`)。ルームの席も 1 つずつ使う | 503 `no-slot` |
+| オファー(全体) | 毎秒 4 回、続けて 8 回まで | 429 `rate-limited` |
+| オファー(1 つのアドレス) | 毎秒 2 回、続けて 4 回まで。IPv6 は /64 を 1 つと数える。超えた分は全体の数に入れない | 429 `rate-limited` |
+| アンサーを返したあとの接続 | 10 秒 | 席と枠を空ける |
+| 接続を待つ枠(1 つのアドレス) | 2。3 つ目は、アンサーを返せるときだけ、2 秒以上待っている自分の最も古い枠を置き換える | 503 `no-slot` |
+| 枠がすべて埋まったとき | 2 秒以上接続を待っている最も古い枠を、アンサーを返せる新しいオファーに渡す。ルームの確認では、外す枠の席と参加者 ID を空きとして数える。403 や 503 で断ったオファーは、だれの枠も空けない。接続済みの参加者は外さない | 503 `no-slot` |
+| ブラウザーが黙って消えたとき | 30 秒(RFC 7675)で席を空ける。ページを閉じたときは通知が届き、すぐに空ける | なし |
+| POST の body | 65536 バイト(`H1POST_BODY_MAX`) | 413 |
+| HTTP/3 で送る POST | ヘッダーと合わせて 10240 バイト(`BODYWIN_CAP`)。ブラウザーのオファーは入らないことがあるので、TCP 側に送る | 413 |
+| 2 回目以降のオファー | 上の 2 つの毎秒の上限を、最初のオファーと一緒に使う | 429 `rate-limited`。参加は続く |
+| メモリー | 4 人分と、確認中のオファー 1 つ分で約 20 MB の BSS。`--webrtc` がなくても確保するが、使うまで物理メモリーは増えない。`--webrtc` も `--webrtc-stun` もなければ、UDP のポートのデータグラムはすべて QUIC が受け、`POST /rtc` の口も開かない(`test_chatsrv_rtc_off_changes_nothing`) | なし |
+
+1 つのアドレスの上限は全体の半分である。TCP のプロキシーの後ろ(Fly.io の TCP の入口など)では、全員が同じアドレスに見える。そのままでは全員で毎秒 2 回を分け合い、1 人の送りすぎでほかの人が 429 になる。プロキシーが PROXY protocol を話すなら、`--qmux-proxy` でクライアントのアドレスを受け取る([1.4](#14-flyio))。
+
+映像の量は回線に合わせる。
+
+| 場面 | 動作 |
+|---|---|
+| 見ているブラウザーの回線が遅い | 音声を先に送り、映像は次のキーフレームまで止める。回線に余裕が戻るまで、キーフレームも頼まない |
+| 送っているブラウザー | 見ている人のうち最も速い回線に収まる量まで、映像を減らすよう頼む(REMB)。遅い人に合わせて全員の画質を下げることはしない。0.5 秒ごとに見直し、1 割を超えて変わったときだけ送る。300 kbit/s より下げるようには頼まない。キーフレームは、使える人が 1 人でもいるときだけ 2 秒ごとに頼む |
+| ルームに MoQT で参加した人がいる | 頼まない。その人の回線はブリッジから見えない |
+
+できないことは次のとおりである。
+
+- 署名した Nostr のチャット。チャットは参加者 ID だけの文として届く
+- 添付ファイルの送受信。相手が送った添付ファイルは、本文だけが届く
+- ブラウザーどうしの直接の接続。音声と映像はすべてハブを通る
+- ブリッジからのオファー。あとから必要になった変更は、ブラウザーが新しいオファーを送る
+
 ## 6. アーキテクチャ
 
 コードは `server/` の下で層に分かれる。層の規則は `just chat-layers`(`scripts/chat_layers.sh`)が機械検査する。検査するのは、下の表の「include してよい層」(`../` を含む include パスはそれ自体違反)、各層の `_impl.h` をその層の外から include しないこと、argv と環境変数(`argc`・`argv`・`wired_cliargs_*`・`wired_envp_*`)を読むのが `main.c` と `cli/` だけであること、`wired_moqt_hub` と `wired_srvrun_opt` を名乗るのが `srv/` と `main.c` だけであること、`room/` のコード行(コメント行は除く)が上の層の名前(`wired_moqt_*`、`moqctl_*`、`nip98*`、`nostrev*`、`wired_https*`、`wired_log_*`)を含まないこと、`server/` 直下に置ける .c と .h が `main.c` だけであることである。
@@ -293,6 +377,7 @@ moqt の URI の扱いの全体は [draft-jennings-moq-uri の台帳](../../docs
 | `main.c` | なし | 構成ルート。`chatcfg_parse` と `chatsrv_init` を呼び、`chatsrv` の実体(`g_chatsrv`)と証明書の用意を持つ | `cli/`、`srv/` |
 | `cli/` | `chatcfg_` | argv と環境変数を 1 つの `chatcfg` に解析する唯一の層。誤った入力では終了する | なし(SDK だけ) |
 | `srv/` | `chatsrv_` | SDK への接続。`wired_moqt_hub` と `wired_srvrun_opt` を名乗る唯一の層 | すべて |
+| `rtc/` | `chatrtc_` | WebRTC のブリッジ。ハブにもピアの層にも、`srv/` が渡す関数(`chatrtc_hub`、`chatrtc_media`)だけで触る | なし(SDK だけ) |
 | `live/` | `chatlive_` | `send_uni2` の後ろの staging ring | なし(SDK だけ) |
 | `nip05/` | `chatnip05_` | NIP-05 の HTTPS 照会。room の `ask` ポートの実装 | `room/` |
 | `gate/` | `chatgate_`、`chatpend_`、`chatadmit_`、`chatauth_`、`chattap_`、`chatlobby_` | 入室と認可。SETUP 前のセッション、NIP-98、認可の 3 フック、30313 の tap、ロビー | `room/` |
@@ -305,6 +390,7 @@ main.c ─→ cli/
     └──→ srv/ ─→ gate/  ─→ room/
               ─→ nip05/ ─→ room/
               ─→ live/
+              ─→ rtc/
 ```
 
 `room/` が外を呼ぶ口は `chatroom_ports`(`room/chatroom.h`)だけである。
@@ -333,6 +419,6 @@ SETUP 前のセッションの扱いは、`gate/chatpend.c` の表 `chatpend_rul
 変更の置き場所は次のとおりである。
 
 - 新しいフラグ: `cli/` の `chatcfg_parse` に解析を足し、`srv/` が値を適用する
-- 新しい入室の規則: `room/chatroom_rules.c`。トークンのない参加の規則は `room/chatroom_guest.c`、同じ鍵の 2 つめのセッション(参加者 ID の引き継ぎ)は `room/chatroom_pair.c`
+- 新しい入室の規則: `room/chatroom_rules.c`。トークンのない参加の規則は `room/chatroom_guest.c`、同じ鍵の 2 つめのセッション(参加者 ID の引き継ぎ)は `room/chatroom_pair.c`、確認の間だけ席を空けておく処理は `room/chatroom_aside.c`
 - 新しい hub のフック: `gate/` に実装し、`srv/chatsrv_hub.c` で登録する
 - 新しい周期の処理: `srv/chatsrv_step.c`

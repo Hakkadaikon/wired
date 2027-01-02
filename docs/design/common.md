@@ -35,6 +35,8 @@ RFC 9000 Appendix A.1 の例を手で計算すると次のようになる。
 
 バイトカーソルはバイト列と読み書きの位置の組である。各層のパーサーとビルダーは、これでパケットをたどる。
 
+CRC-32 と CRC-32C(`common/bytes/crc/`)、応答の数を時間で抑える `tokbucket`(`common/bytes/util/tokbucket.h`)は WebRTC が使う。
+
 バイトのコピー、ビッグエンディアンの load/store、定数時間の比較は `common/bytes/util/` に `inline` 関数として 1 度だけ置く。理由と一覧は [コーディング規約](../standards/coding.md) にある。
 
 ## 3. カーネルとの境界

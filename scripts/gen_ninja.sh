@@ -178,6 +178,9 @@ dbgsrcs=$(printf '%s\n' "$srcs" | grep -v '^src/common/platform/sys/sys\.c$' \
     echo "build examples/webtransport_interop/wired_server: cc_freestanding_bin \$"
     echo "    $(ex_srcs webtransport_interop) build/libwired.a"
     echo
+    echo "build examples/webrtc_interop/wired_server: cc_freestanding_bin \$"
+    echo "    $(ex_srcs webrtc_interop) build/libwired.a"
+    echo
     echo "# moqt_chat: the SDK rebuilt at the room profile"
     echo "# (src/common/profile/moqt_room.h) under build/profile/moqt_room/;"
     echo "# the example itself is compiled with the same flag so its view of"
@@ -213,7 +216,7 @@ dbgsrcs=$(printf '%s\n' "$srcs" | grep -v '^src/common/platform/sys/sys\.c$' \
     done
     sanlib=$(printf '%s\n' "$libobjs" | tr ' ' '\n' | sed '/^$/d; s|^build/|build/san/|' | tr '\n' ' ')
     echo "build build/san/libwired.a: ar $sanlib"
-    for ex in word_list webtransport_interop moqt_chat/server moqt_interop; do
+    for ex in word_list webtransport_interop webrtc_interop moqt_chat/server moqt_interop; do
         echo "build build/san/examples/$ex/wired_server: cc_san_bin $(ex_srcs "$ex") build/san/libwired.a"
         san_bins="$san_bins build/san/examples/$ex/wired_server"
     done
@@ -233,6 +236,9 @@ dbgsrcs=$(printf '%s\n' "$srcs" | grep -v '^src/common/platform/sys/sys\.c$' \
     echo "  deps = gcc"
     echo "  description = CC \$out"
     echo "build build/ct_taint: cc_ct_bin tests/ct/ct_taint.c build/libwired.a"
+    echo
+    echo "# srtp-bench: time per packet of SRTP and AES-GCM, same linking."
+    echo "build build/srtp_bench: cc_ct_bin bench/srtp/srtp_bench.c build/libwired.a"
     echo
     echo "# lint: one stamp per src/**.c and examples/**/*.c (just lint runs it"
     echo "# in the devShell)."

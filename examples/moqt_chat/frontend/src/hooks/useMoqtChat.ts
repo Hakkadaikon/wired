@@ -17,6 +17,7 @@ import {
 	type AudioContextGate,
 	createAudioContextGate,
 } from "@/lib/audioContextGate";
+import { videoFrameSource } from "@/lib/directPlayback";
 import { createDrainClock } from "@/lib/drainClock";
 import { JitterBufferManager } from "@/lib/jitterBuffer";
 import { urlError } from "@/lib/joinForm";
@@ -89,7 +90,6 @@ import {
 	createQualityWindow,
 	isSpeaking,
 	type QualityWindow,
-	qualityLevel,
 	rmsLevel,
 } from "@/lib/voiceQuality";
 import {
@@ -104,6 +104,7 @@ import {
 	useMoqtChatStore,
 } from "@/stores/moqtChatStore";
 import { notify } from "@/stores/notificationsStore";
+import { direct } from "./directSession";
 import {
 	clearGuestSent,
 	type GuestSender,
@@ -116,8 +117,13 @@ import {
 	nostrRoom,
 	toggleMute,
 } from "./nostrRoomSession";
-import { screenClientCallbacks, screenReceiveCallbacks } from "./screenSession";
+import {
+	directScreenSink,
+	screenClientCallbacks,
+	screenReceiveCallbacks,
+} from "./screenSession";
 import { type CameraSession, useCameraVideo } from "./useCameraVideo";
+import { pollQuality, pollSpeaking } from "./voicePoll";
 
 const JITTER_BUFFER_CAPACITY = 8;
 const DRAIN_INTERVAL_MS = 20;
@@ -173,15 +179,33 @@ type ProcessorLike = {
 	};
 };
 
+// Without the links such a browser's voice goes nowhere at all.
+const hubVoiceMissingText = (directOn: boolean) =>
+	directOn
+		? "This browser can send voice over direct connections only"
+		: "Nobody can hear you: this browser can send voice over direct connections only, and they are turned off";
+
+let hubVoiceMissing = false;
+useMoqtChatStore.subscribe((s, prev) => {
+	if (s.directEnabled === prev.directEnabled || !hubVoiceMissing) return;
+	if (s.connectionState === "connected")
+		notify("warning", hubVoiceMissingText(s.directEnabled));
+});
+
+// Without MediaStreamTrackProcessor (Firefox) a video track is read off a
+// <video> element. Its microphone cannot be read here, so the hub gets no
+// voice: only the direct links carry it, and the user is told.
 function makeProcessor(track: unknown): ProcessorLike {
-	const Ctor = (
-		window as unknown as {
-			MediaStreamTrackProcessor: new (init: {
-				track: unknown;
-			}) => ProcessorLike;
-		}
-	).MediaStreamTrackProcessor;
-	return new Ctor({ track });
+	const media = track as MediaStreamTrack;
+	if (media.kind === "audio" && !("MediaStreamTrackProcessor" in globalThis)) {
+		hubVoiceMissing = true;
+		const { directEnabled } = useMoqtChatStore.getState();
+		notify("warning", hubVoiceMissingText(directEnabled));
+		return {
+			readable: { getReader: () => ({ read: () => new Promise(() => {}) }) },
+		};
+	}
+	return videoFrameSource(media);
 }
 
 // Pure translation from MoqtChatClient's callbacks to store actions --
@@ -814,6 +838,7 @@ export function teardownSession(
 	keepCapture = false,
 ): void {
 	if (!keepCapture) stopCapture(refs, store);
+	direct.stop(keepCapture);
 	closeMoqNostr();
 	if (refs.drainTimer.current !== null) {
 		clearTimeout(refs.drainTimer.current);
@@ -1273,6 +1298,9 @@ function adoptSteps(
 			store.setActiveTransport(c.transportKind);
 			voice?.rebind(c);
 			await voice?.publishAudioTrack().catch(() => {});
+			// Not awaited: the links are up, and only new signals need the new
+			// session. Its PUBLISHes still go out before announce()'s.
+			void direct.rebind(c);
 		},
 		() => {
 			screen?.rebind(c);
@@ -1476,6 +1504,7 @@ export function useMoqtChat() {
 				clock.ticksDue(now),
 			);
 			cameraRef.current?.tick(now);
+			direct.tick(now);
 			for (const [key, d] of screenStallRef.current) {
 				const stalled = d.isStalled(now);
 				useMoqtChatStore.getState().setScreenTileStalled(key, stalled);
@@ -1595,10 +1624,7 @@ export function useMoqtChat() {
 				previousVoiceTapRef.current,
 			);
 			qualityTimerRef.current = setInterval(() => {
-				for (const key of knownSendersRef.current) {
-					const level = qualityLevel(qualityWindowRef.current.snapshot(key));
-					useMoqtChatStore.getState().setVoiceQuality(key, level);
-				}
+				pollQuality(qualityWindowRef.current, knownSendersRef.current);
 			}, QUALITY_SNAPSHOT_INTERVAL_MS);
 
 			// Speaking indicator, both directions, on one 100ms timer: local reads
@@ -1611,16 +1637,13 @@ export function useMoqtChat() {
 					const level = sampleLocalLevel(analyser, localScratchRef.current);
 					useMoqtChatStore.getState().setLocalSpeaking(isSpeaking(level));
 				}
-				for (const key of knownSendersRef.current) {
-					useMoqtChatStore
-						.getState()
-						.setSpeaking(key, qualityWindowRef.current.snapshotSpeaking(key));
-				}
+				pollSpeaking(qualityWindowRef.current, knownSendersRef.current);
 			}, SPEAKING_SNAPSHOT_INTERVAL_MS);
 
 			const voice = new MoqtVoiceClient(chat, {
 				onOpusFrame: (participantId, payload) => {
 					knownSendersRef.current.add(participantId);
+					if (!direct.takeHubVoice(participantId)) return;
 					receivePipelineRef.current?.handleObjectPayload(
 						payload,
 						participantId,
@@ -1671,6 +1694,7 @@ export function useMoqtChat() {
 				// track when NS succeeded, the raw mic track otherwise --
 				// micPipeline.ts's own doc).
 				onStream: (track) => {
+					direct.setMic(track as unknown as MediaStreamTrack);
 					const analyser = audioCtx.createAnalyser();
 					analyser.fftSize = ANALYSER_FFT_SIZE;
 					const source = audioCtx.createMediaStreamSource(
@@ -1772,6 +1796,7 @@ export function useMoqtChat() {
 					routeUniStream(header, firstChunkTail, reader, {
 						camera: cameraRef.current,
 						screen: screenRef.current,
+						signal: direct,
 						voice: voiceRef.current,
 					}),
 				// Only voice sends OBJECT_DATAGRAMs (moqtVoiceClient.ts's
@@ -1800,14 +1825,16 @@ export function useMoqtChat() {
 							},
 						),
 					),
-				onNamespace: (suffix, active) =>
+				onNamespace: (suffix, active) => {
+					direct.onNamespace(suffix, active);
 					handleRoomNamespace(suffix, active, {
 						store,
 						voice: voiceRef.current,
 						jitterBuffer: jitterBufferRef.current,
 						screen: screenRef.current,
 						camera: cameraRef.current,
-					}),
+					});
+				},
 			};
 			const make = (mode?: TransportMode) => {
 				const c: MoqtChatClient = roomClient(
@@ -1900,7 +1927,24 @@ export function useMoqtChat() {
 					setMicError(
 						err instanceof Error ? err.message : "Voice setup failed",
 					),
-				() => announceRoom(client),
+				async () => {
+					const sink = sinkRef.current;
+					const camera = cameraRef.current;
+					if (sink && camera && clientRef.current === client)
+						await direct.start(client, {
+							audio: {
+								attachTrack: sink.attachTrack,
+								forget: (id) => jitterBufferRef.current?.forget(id),
+							},
+							camera: camera.sink,
+							screen: directScreenSink(
+								screenRef,
+								screenStallRef.current,
+								drawScreenFrame,
+							),
+						});
+					await announceRoom(client);
+				},
 			);
 		},
 		[
@@ -1944,6 +1988,7 @@ export function useMoqtChat() {
 							() => screenRef.current,
 							screen.variantsEnabled,
 						),
+						hubActive: () => direct.hubActive("screen"),
 						onError: () =>
 							store.setScreenShareError("Screen share permission was denied"),
 						onEncodeError: () =>
@@ -1997,6 +2042,7 @@ export function useMoqtChat() {
 								screenStallRef.current.set(OWN_SCREEN_KEY, ownStall);
 							}
 							ownStall.frame(performance.now());
+							direct.pushVideo("screen", value);
 							pipeline.pushFrame(value as { close?: () => void });
 						}
 					}
@@ -2021,6 +2067,7 @@ export function useMoqtChat() {
 			// regardless, so surfacing an error here would only be noise.
 		}
 		screenShareRef.current = null;
+		direct.endVideo("screen");
 		// Drop the own-tile stall detector and clear its flag -- without this a
 		// stall raised right before "Stop sharing" would linger stale (and a
 		// fresh createStallDetector on the next startScreenShare would otherwise

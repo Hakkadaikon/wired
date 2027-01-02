@@ -30710,6 +30710,8 @@ static const char* g_sr_arm_method;
  * none while g_sr_arm_peer_len is 0. */
 static const u8* g_sr_arm_peer;
 static usz       g_sr_arm_peer_len;
+/* The armed connection's client address (16 octets), 0: as it comes. */
+static const u8* g_sr_arm_addr;
 
 /* Place g_sr_arm_peer past c's transcript as wired_server_peer_cert's
  * leaf (the confirmed connection then reports it). */
@@ -30735,6 +30737,9 @@ static wired_span sr_arm_with_cfg(srvrun_conn* c, srvrun_cfg* cfg) {
     sr_origin_auth(c, g_sr_arm_authority);
   }
   sr_arm_peer(c);
+  if (g_sr_arm_addr) {
+    bytes_memcpy(c->pth[c->l.txp].peer.addr, g_sr_arm_addr, 16);
+  }
   cfg->fd  = -1;
   cfg->env = &g_srvrun_env;
   {
@@ -30785,14 +30790,16 @@ typedef struct {
 } sr_hx_case;
 static sr_hx_case g_sr_hx;
 static int        g_sr_hx_calls;
-static u64        g_sr_hx_off;  /* x->offset of the latest call */
-static wired_span g_sr_hx_peer; /* x->peer_cert of the latest call */
+static u64        g_sr_hx_off;      /* x->offset of the latest call */
+static wired_span g_sr_hx_peer;     /* x->peer_cert of the latest call */
+static u8         g_sr_hx_addr[16]; /* x->peer of the latest call */
 
 static int sr_hx_handler(void* hctx, wired_http_exchange* x) {
   (void)hctx;
   g_sr_hx_calls++;
-  g_sr_hx_off     = x->offset;
-  g_sr_hx_peer    = x->peer_cert;
+  g_sr_hx_off  = x->offset;
+  g_sr_hx_peer = x->peer_cert;
+  bytes_memcpy(g_sr_hx_addr, x->peer.addr, sizeof g_sr_hx_addr);
   x->status       = g_sr_hx.status;
   x->content_type = g_sr_hx.ct;
   x->field_count  = g_sr_hx.n;
@@ -30905,6 +30912,17 @@ static void test_srvrun_exchange_peer_cert(void) {
   CHECK(
       g_sr_hx_peer.n == sizeof leaf &&
       ct_diffn(g_sr_hx_peer.p, leaf, sizeof leaf) == 0);
+}
+
+/* The handler learns the address of the path the server sends on. */
+static void test_srvrun_exchange_peer_addr(void) {
+  static const u8 a[16] = {0x20, 0x01, 0x0d, 0xb8, [15] = 7};
+  sr_hx_dec       d;
+  g_sr_hx       = (sr_hx_case){200, 0, 0, 0, "ok", 0, 0};
+  g_sr_arm_addr = a;
+  sr_hx_run(&d);
+  g_sr_arm_addr = 0;
+  CHECK(ct_diffn(g_sr_hx_addr, a, sizeof a) == 0);
 }
 
 /* sr_hx_run with the request's :method set to m. */
@@ -33886,6 +33904,7 @@ void test_srvrun(void) {
   test_srvrun_http_streaming_round0();
   test_srvrun_legacy_handler_headers_golden();
   test_srvrun_exchange_peer_cert();
+  test_srvrun_exchange_peer_addr();
   test_srvrun_broadcast_datagram_queues_active_wt_sessions();
   test_srvrun_broadcast_datagram_skips_inactive_wt();
   test_srvrun_broadcast_datagram_skips_unused_slot();

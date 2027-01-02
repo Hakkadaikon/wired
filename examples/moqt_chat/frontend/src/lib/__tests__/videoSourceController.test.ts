@@ -1104,3 +1104,43 @@ describe("isStale", () => {
 		expect(isStale(effects, "camera", 2)).toBe(want);
 	});
 });
+
+describe("videoSourceController onFrame", () => {
+	it("onFrame sees what goes out and nothing else: never a raw frame under a background", async () => {
+		const seg =
+			deferred<Awaited<ReturnType<VideoSourceDeps["loadBackground"]>>>();
+		const seen: string[] = [];
+		const t = setup({
+			loadBackground: vi.fn(() => seg.promise),
+			onFrame: (f) => {
+				expect(f.close).not.toHaveBeenCalled();
+				seen.push((f as { name: string }).name);
+			},
+		});
+		const push = async (name: string) => {
+			t.camera.push(frame(name));
+			await flush();
+		};
+		t.ctl.toggle("camera");
+		await flush();
+		await push("plain");
+		t.ctl.setBackground("blur");
+		await push("loading");
+		seg.resolve({
+			process: async (f) =>
+				(f as { name: string }).name === "failed"
+					? null
+					: {
+							name: `comp(${(f as { name: string }).name})`,
+							timestamp: 0,
+							close: vi.fn(),
+						},
+			stop: vi.fn(),
+		});
+		await flush();
+		await push("behind");
+		await push("failed");
+		expect(seen).toEqual(["plain", "comp(behind)"]);
+		expect(seen).toEqual(t.pushed());
+	});
+});

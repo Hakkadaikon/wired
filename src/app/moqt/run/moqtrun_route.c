@@ -125,6 +125,22 @@ int moqtrun_ns_reserved(const moqctl_ns* ns) {
          moqtrun_ns_field_eq(ns->fields[0], ".session", 8);
 }
 
+/* 1 when s may read the track name with the presented token t (0: none):
+ * the one question every way to read a track asks -- SUBSCRIBE,
+ * TRACK_STATUS, FETCH and each track a SUBSCRIBE_TRACKS is offered (draft
+ * SS13.3, draft-22 7.4). No authorizer grants all. */
+int moqtrun_read_allowed(
+    const wired_moqt_hub* hub,
+    wired_wt_session*     s,
+    const moqctl_ftn*     name,
+    const moqctl_token*   t) {
+  if (!hub->authorize_subscribe) {
+    return 1;
+  }
+  return moqtrun_auth_grant(
+      hub, s, hub->authorize_subscribe(hub->authorize_ctx, s, name, t));
+}
+
 /* draft SS13.3: "Relays will verify the token to ensure that the request
  * is authorized." Every SUBSCRIBE passes here before any track matching
  * (own blob/live tracks and peer tracks alike); a Token Alias already
@@ -135,13 +151,9 @@ int moqtrun_subscribe_refused(
     wired_wt_session*       s,
     const moqctl_subscribe* m,
     u64*                    code) {
-  const moqctl_token* t = moqtrun_auth_token_of(&m->params);
-  *code                 = MOQCTL_ERR_UNAUTHORIZED;
-  if (!hub->authorize_subscribe) {
-    return 0;
-  }
-  return !moqtrun_auth_grant(
-      hub, s, hub->authorize_subscribe(hub->authorize_ctx, s, &m->name, t));
+  *code = MOQCTL_ERR_UNAUTHORIZED;
+  return !moqtrun_read_allowed(
+      hub, s, &m->name, moqtrun_auth_token_of(&m->params));
 }
 
 /* draft-22 16.3 "Preventing Impersonation" (the same MUST in every

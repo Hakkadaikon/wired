@@ -36,12 +36,7 @@
 // as a hi-only kind, aliases right above lo: CAMERA_ALIAS_OFFSET =
 // SCREEN_LO_ALIAS_OFFSET + N.
 
-import {
-	CANDIDATE_PARTICIPANT_IDS,
-	type MoqtChatClient,
-	ownTrackAlias,
-	participantForTrackAlias,
-} from "./moqtClient";
+import type { MoqtChatClient } from "./moqtClient";
 import {
 	buildScreenSubgroupHeader,
 	decodeScreenObjectMessage,
@@ -64,6 +59,14 @@ import {
 } from "./moqtWire";
 import { resetCode, videoCount } from "./screenTap";
 import { SCREEN_STALL_MS } from "./stallDetector";
+import {
+	CAMERA_ALIAS_OFFSET,
+	CANDIDATE_PARTICIPANT_IDS,
+	ownTrackAlias,
+	participantForTrackAlias,
+	SCREEN_ALIAS_OFFSET,
+	SCREEN_LO_ALIAS_OFFSET,
+} from "./trackAlias";
 import { ObjectDeduper } from "./transportSwitch";
 
 /** hi: the share as captured; lo: the low-quality copy (track switching). */
@@ -72,9 +75,6 @@ export type ScreenVariant = "hi" | "lo";
 export type ScreenQuality = "auto" | "high" | "low";
 
 const POOL = BigInt(CANDIDATE_PARTICIPANT_IDS.length);
-export const SCREEN_ALIAS_OFFSET = POOL * 2n + 2n;
-export const SCREEN_LO_ALIAS_OFFSET = SCREEN_ALIAS_OFFSET + POOL;
-export const CAMERA_ALIAS_OFFSET = SCREEN_LO_ALIAS_OFFSET + POOL;
 
 /** One kind of video track this transport carries: its track-name suffix
  * and alias range per variant. A kind without lo never publishes variants.

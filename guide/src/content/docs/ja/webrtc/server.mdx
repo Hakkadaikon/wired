@@ -1,0 +1,190 @@
+---
+title: QUIC と同じポートで WebRTC を受ける
+description: QUIC ではないデータグラムを on_udp で受け取り、wired_rtc でブラウザーの音声・映像・メッセージを扱う。
+sidebar:
+  order: 1
+---
+import Example from '../../../../components/Example.astro';
+
+WebRTC は、音声・映像・メッセージを UDP で送るためのブラウザーの API（`RTCPeerConnection`）です。
+wired は、QUIC が使っている UDP ポートで WebRTC にも応答できます。
+ファイアウォールで開けるポートは 1 つで済みます。
+
+このページには 2 つの部分があります。
+QUIC ではないデータグラムを受け取るフックと、その上に作る WebRTC のピア（接続の相手）です。
+そもそも WebRTC を使うべきかどうかは、[トランスポートの選び方](../../concepts/choosing-transport/) で説明します。
+
+## UDP ポートを共有する
+
+次のサーバーは HTTP/3 に応答し、同じポートに届いたそれ以外のデータグラムをそのまま送り返します。
+
+<Example id="webrtc-shared-port" />
+
+### 仕組み
+
+- QUIC のパケットは、どれも先頭バイトの `0x40` のビットが立っています。
+  `opt.on_udp` を設定すると、wired はこのビットが立っていないデータグラムをフックに渡し、ほかの処理をしません。
+  フックがなければ、そのデータグラムは QUIC にとって不正な入力なので、無視されます。
+- QUIC には、双方が合意したときにこのビットをでたらめな値にして送る機能があります。
+  `on_udp` を設定したサーバーは、この機能を相手に提示しません。
+  このビットでプロトコルを見分けるからです。
+- 残りの先頭バイトは、WebRTC が使うプロトコルに割り当てられています。
+
+  | 先頭バイト | プロトコル | 役割 |
+  |---|---|---|
+  | 0〜3 | STUN | 通信できる経路を探して確かめる |
+  | 20〜63 | DTLS | ハンドシェイク（データグラム用の TLS）とメッセージ |
+  | 128〜191 | RTP と RTCP | 音声と映像、およびその受信状況の報告 |
+
+- `wired_server_udp_send` は同じポートから、渡された DSCP を付けて送ります(0 は印なしです。優先度は `wired_rtc_cfg` で選びます)。
+  動いているサーバーのフックの中からだけ呼べます。
+- UDP の送信元アドレスは偽装できます。
+  相手を確かめるまでは、受け取ったバイト数より多く送り返さないでください。
+  下の `wired_rtc` は、これを自分で守ります。
+- ワーカーは 1 つにします。
+  QUIC ではないデータグラムには、相手を知っているワーカーへ届けるための接続 ID がありません。
+
+## WebRTC のピア
+
+`wired_rtc` は WebRTC の処理を受け持ちます。
+ブラウザーの **オファー**（何を送受信したいかを SDP という形式で書いたテキスト）を受け取り、**アンサー**（その返事）を書きます。
+そのあとは、音声のパケット、映像のフレーム、メッセージをコールバックで知らせます。
+ソケットも時計も持たないので、データグラムと時刻はサーバーのフックから渡します。
+
+次のサーバーは、届いた音声とメッセージをそのまま送り返します。
+
+```c
+#include "wired.h"
+#include "common/bytes/util/be.h"
+#include "common/platform/clock/mono.h"
+#include "crypto/asymmetric/ecc/p256/p256_ecdhe.h"
+#include "crypto/pki/cert/p256cert/p256cert.h"
+
+static wired_rtc      g_rtc;
+static wired_rtc_slot g_slots[2]; /* 1 つ約 3.5 MB */
+static u8             g_priv[32], g_cert[P256CERT_DER_MAX];
+
+/* ブラウザーのデータグラムを渡す。答えは rtc_send が同じポートから送る。 */
+static void on_udp(
+    void* ctx, u64 now_ms, const sockaddr* from, wired_mspan dg) {
+  rtcaddr a =
+      wired_rtc_addr_in(from->addr, be_get_be16((const u8*)&from->port_be));
+  (void)ctx;
+  wired_rtc_on_udp(&g_rtc, now_ms, &a, dg);
+}
+
+static void rtc_send(void* ctx, const rtcaddr* to, u8 dscp, wired_span dg) {
+  sockaddr sa = {
+      .family = WIRED_AF_INET6, .port_be = be_get_be16((const u8*)&to->port)};
+  (void)ctx;
+  wired_rtc_addr_out(to, sa.addr);
+  wired_server_udp_send(&sa, dscp, dg);
+}
+
+/* POST /rtc: body がオファー、レスポンスの body がアンサー。
+ * だれを受け入れるかは、wired_rtc_accept を呼ぶ前に決める。 */
+static u16 on_post(
+    void* ctx, const wired_post_req* rq, wired_obuf* out, const char** ctype) {
+  (void)ctx;
+  *ctype = "application/sdp";
+  return wired_rtc_accept(&g_rtc, clock_mono_ms(), rq->body, out) < 0 ? 503
+                                                                      : 200;
+}
+
+static void on_step(void* ctx, u64 now_ms) {
+  (void)ctx;
+  wired_rtc_tick(&g_rtc, now_ms);
+}
+
+/* 音声とメッセージをそのまま返す。コールバックはすべて設定する。 */
+static void on_rtp(void* ctx, usz peer, usz m, const rtp_hdr* h) {
+  (void)ctx;
+  wired_rtc_send_rtp(&g_rtc, peer, m, h->ts, h->marker, h->payload);
+}
+static void on_msg(void* ctx, usz peer, int text, wired_span msg) {
+  (void)ctx;
+  wired_rtc_send_msg(&g_rtc, peer, text, msg);
+}
+static void on_frame(void* ctx, usz peer, usz m, wired_span vp8, int key) {
+  (void)ctx, (void)peer, (void)m, (void)vp8, (void)key;
+}
+static void on_keyreq(void* ctx, usz peer, usz m) {
+  (void)ctx, (void)peer, (void)m;
+}
+static void on_change(void* ctx, usz peer) { (void)ctx, (void)peer; }
+
+/* 起動ごとに新しい鍵と証明書を作る。ブラウザーは証明書のハッシュで照合する。 */
+static int rtc_start(const u8 ipv4[4], u16 port) {
+  u8            pub[65];
+  wired_obuf    der = {g_cert, sizeof g_cert, 0};
+  wired_rtc_cfg cfg = {
+      .priv = g_priv, .addr_n = 1, .send = rtc_send,
+      .cb   = {.on_up = on_change, .on_gone = on_change, .on_rtp = on_rtp,
+               .on_frame = on_frame, .on_keyreq = on_keyreq, .on_msg = on_msg}};
+  if (!p256_keygen(g_priv) || !p256_pubkey_encode(pub, g_priv)) {
+    return 0;
+  }
+  p256cert_key key = {g_priv, pub + 1, pub + 33, 0, wired_clock_epoch_secs()};
+  if (!p256cert_build(&key, &der)) {
+    return 0;
+  }
+  cfg.cert     = wired_span_of(der.p, der.len);
+  cfg.addr[0]  = (rtcaddr){.port = port};
+  cfg.epoch_ms = wired_clock_epoch_secs() * 1000 - clock_mono_ms();
+  for (int i = 0; i < 4; i++) {
+    cfg.addr[0].addr[i] = ipv4[i];
+  }
+  return wired_rtc_init(&g_rtc, &cfg, g_slots, 2);
+}
+
+static void hook_up(wired_srvrun_opt* opt) {
+  opt->on_udp         = on_udp;
+  opt->on_step        = on_step;
+  opt->qmux_port      = 4433; /* UDP のポートとは別の、TCP の HTTPS */
+  opt->qmux_post_path = "/rtc";
+  opt->on_post        = on_post;
+}
+```
+
+サーバーを動かす前に、サーバーの公開 IPv4 アドレスを渡して `rtc_start` を呼び、オプションに対して `hook_up` を呼びます。
+自分のマシンで `127.0.0.1` を使って試すときは、`cfg.loopback = 1` も設定してください。設定しないと、`wired_rtc_init` はループバックのアドレスを拒否します。
+ページ側では、オファーを送り、アンサーを受け取って設定します。
+
+```js
+const pc = new RTCPeerConnection();
+pc.createDataChannel("chat").onmessage = (e) => console.log(e.data);
+await pc.setLocalDescription(await pc.createOffer());
+const r = await fetch("https://example.com:4433/rtc", {
+  method: "POST",
+  body: pc.localDescription.sdp,
+});
+await pc.setRemoteDescription({ type: "answer", sdp: await r.text() });
+```
+
+### 仕組み
+
+- `qmux_port` は、UDP のポートとは別に、TCP で HTTPS のポートを開きます。
+  `qmux_post_path` への `POST` は `on_post` に届き、その戻り値が HTTP のステータスになります。
+  body は 65536 バイトまでで、`Content-Length` が必要です。
+- `fetch` を使うには、このポートの証明書をブラウザーが信頼している必要があります（[証明書](../../tls/certificates/)）。
+  `rtc_start` で作る証明書はこれとは別で、WebRTC だけに使います。
+  アンサーにそのハッシュが入り、ブラウザーが照合するので、認証局の署名は要りません。
+- `wt_origin_check` は `POST` でも呼ばれます。
+  別のオリジンのページがアンサーを読めるのは、この検査がそのオリジンを許したときだけです（[Origin ヘッダーの検査](../../wt/origin/)）。
+- `wired_rtc_accept` は、形の正しいオファーならすべて受け入れます。
+  だれからの要求かを、たとえば `rq->target` に入れたトークンで、呼ぶ前に確かめてください。
+- 20 秒以内につながらないピアは終わり、スロットが空きます。
+  `on_gone` は、受け入れたオファー 1 つにつき 1 回だけ呼ばれます。
+- `on_step` がタイマーを進めます。
+  失われた映像のパケットを求め直し、30 秒の間応答がないブラウザーとの接続を終えます。
+
+### 使う前に知っておくこと
+
+- コーデックは、音声が Opus、映像が VP8 です。
+  サーバーは届いたデータをそのまま送受信し、エンコードもデコードもしません。
+- wired は、経路が運べる速さまでしか映像を送りません。
+  それを超えると `wired_rtc_send_rtp` は 0 を返し、次のキーフレームまで映像を受け付けません。
+  映像を小さくすることはできないので、ビットレートは `wired_rtc_send_kbps` の値を見て決めてください。
+- 中継（TURN）のサーバーはありません。
+  ブラウザーから UDP ポートに届く必要があります。
+- ほかに何がないかは、[既知の制限の一覧](https://github.com/Hakkadaikon/wired/blob/main/docs/security/limitations/webrtc.md) にあります。

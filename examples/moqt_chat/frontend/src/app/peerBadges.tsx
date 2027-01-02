@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { TRANSPORT_NAME } from "@/lib/moqtTransport";
 import { acceptPresence, handRaised, micMuted } from "@/lib/nostrRoom";
 import { activeRoom } from "@/lib/roomLink";
+import type { Kind, Path } from "@/lib/rtcSignal";
 import { useMoqtChatStore } from "@/stores/moqtChatStore";
 import { Icon, type IconName } from "./icons";
 import { Tooltip } from "./tooltip";
@@ -79,6 +81,44 @@ export function PeerBadges({
 			{speaking && !muted && <Badge icon="mic" label="Speaking" />}
 			{sharing && <Badge icon="screen" label="Sharing screen" />}
 			<Hand pubkey={pubkey} testId={handTestId} />
+		</span>
+	);
+}
+
+const KIND_NAME: Record<Kind, string> = {
+	audio: "voice",
+	camera: "camera",
+	screen: "screen",
+};
+
+/** How a peer's media reaches us, in words: what comes straight from the
+ * peer, else the server and the transport to it. */
+export function pathLabel(
+	path: Partial<Record<Kind, Path>>,
+	transport?: keyof typeof TRANSPORT_NAME,
+): string {
+	const names = (Object.keys(KIND_NAME) as Kind[])
+		.filter((kind) => path[kind] === "direct")
+		.map((kind) => KIND_NAME[kind]);
+	if (names.length > 0) return `Direct connection: ${names.join(", ")}`;
+	return transport
+		? `Through the server (${TRANSPORT_NAME[transport]})`
+		: "Through the server";
+}
+
+const NO_PATH = {};
+
+/** A peer's path in the participants list: an icon, its words in the tip. */
+export function PathBadge({ id }: { id: string }) {
+	const path = useMoqtChatStore((s) => s.peerPath[id] ?? NO_PATH);
+	const transport = useMoqtChatStore((s) => s.activeTransport);
+	const direct = Object.values(path).includes("direct");
+	return (
+		<span data-testid={`path-${id}`} data-path={direct ? "direct" : "hub"}>
+			<Badge
+				icon={direct ? "link" : "server"}
+				label={pathLabel(path, transport)}
+			/>
 		</span>
 	);
 }

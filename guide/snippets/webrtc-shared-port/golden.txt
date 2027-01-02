@@ -1,0 +1,12 @@
+$ ./webrtc-shared-port --port 4433
+dropped one of no class
+STUN-class datagram, 5 bytes
+DTLS-class datagram, 5 bytes
+RTP-class datagram, 4 bytes
+conn closed by peer (CONNECTION_CLOSE)
+$ go run . https://127.0.0.1:4433
+answer "\x01stun"
+answer "\x16dtls"
+answer "\x80rtp"
+$ probe h3get 127.0.0.1:4433 /
+GET / status=200 content-type=text/plain body="HTTP/3 on the same port"

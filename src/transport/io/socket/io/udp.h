@@ -335,6 +335,13 @@ i64 wired_udp_busy_poll_budget_set(i64 fd, int budget);
  * @return 0 on success, or a negative errno. */
 i64 wired_udp_rcvbuf_raise(i64 fd, int bytes);
 
+/** How many datagrams the kernel has dropped at fd since it was opened: for
+ * want of room in its receive buffer, and with a bad checksum (SO_MEMINFO).
+ * @param fd the socket fd
+ * @param n receives the count, modulo 2^32
+ * @return 0 on success, or a negative errno (Linux before 4.12). */
+i64 wired_udp_drops(i64 fd, u32* n);
+
 /** Set SO_INCOMING_CPU on fd: hints the kernel to steer this socket's
  * incoming packets toward the given CPU (RPS/RSS steering, Linux). SET
  * direction only: there is no corresponding getter.

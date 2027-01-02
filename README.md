@@ -4,7 +4,7 @@
 
 [English](README.en.md)
 
-C で書いた QUIC・HTTP/3・WebTransport・Media over QUIC Transport(MoQT)のサーバー SDK。外部依存はない(OpenSSL、libevent、libc も使わない)。
+C で書いた QUIC・HTTP/3・WebTransport・Media over QUIC Transport(MoQT)・WebRTC のサーバー SDK。外部依存はない(OpenSSL、libevent、libc も使わない)。
 
 [![CI](https://github.com/Hakkadaikon/wired/actions/workflows/ci.yml/badge.svg)](https://github.com/Hakkadaikon/wired/actions/workflows/ci.yml)
 [![Fuzz](https://github.com/Hakkadaikon/wired/actions/workflows/fuzz.yml/badge.svg)](https://github.com/Hakkadaikon/wired/actions/workflows/fuzz.yml)
@@ -16,7 +16,7 @@ C で書いた QUIC・HTTP/3・WebTransport・Media over QUIC Transport(MoQT)の
 
 | 項目 | 内容 |
 |---|---|
-| 対応プロトコル | TLS 1.3 とその暗号、QUIC([Multipath QUIC](docs/features/rfc10069.md) を含む。既定では無効)、HTTP/3 と QPACK、WebTransport、MoQT(draft-18/19/22/23) |
+| 対応プロトコル | TLS 1.3 とその暗号、QUIC([Multipath QUIC](docs/features/rfc10069.md) を含む。既定では無効)、HTTP/3 と QPACK、WebTransport、MoQT(draft-18/19/22/23)、[WebRTC](docs/design/webrtc.md)(ICE-lite、DTLS 1.3 / 1.2、Opus、VP8、データチャネル) |
 | 実装範囲 | 上記すべてをユーザー空間で自前実装 |
 | 外部依存 | なし([2.1 依存関係](#21-依存関係)) |
 | 成果物 | 静的なサーバーバイナリ 1 つ。ほかにインストールするものはない |
@@ -125,7 +125,7 @@ push のたびに次の検査を実行する。
 | メモリ | ASan + UBSan でのテスト実行と、trap サニタイザー付きの本番ビルド | 範囲外アクセス、スコープを抜けた後や関数から戻った後のスタックバッファーの使用、未定義動作 |
 | コード | CERT C セキュアコーディング規則を有効にした clang-tidy(警告はエラー) | 危険なイディオム、整数変換、null ポインターの参照外し |
 | コード | すべての関数で循環的複雑度 3 以下 | レビューできないほど込み入った関数 |
-| 入力 | ファジング: 10 個のハーネス(QUIC のフレームとヘッダー、1-RTT パケット、TLS メッセージ、X.509、QPACK、カプセル、MoQT のメッセージとハブの実行ループ、MP4 フラグメント)。push のたびにスモークテスト、毎晩フル実行 | 悪意のある入力でのクラッシュとハング |
+| 入力 | ファジング: 信頼できない入力を読むパーサーごとのハーネスと、MoQT のハブと WebRTC のピアに操作の列を与えるハーネス([一覧](docs/verification/coverage.md#23-ファジング))。push のたびにスモークテスト、毎晩フル実行 | 悪意のある入力でのクラッシュとハング |
 | 暗号 | すべての暗号プリミティブに RFC / FIPS のテストベクター、BoringSSL と Wycheproof のテストスイート | 誤った暗号 |
 | 仕様 | [要件台帳](docs/features/README.md): 40 以上の仕様の規範的な記述をすべて挙げ、それぞれを出荷するサーバーの経路上のテストで裏付ける | 実装されていない仕様の規則 |
 | 既知の脆弱性 | [脆弱性台帳](docs/security/vuln-ledger.md): ほかの QUIC/TLS/HTTP スタックの CVE とアドバイザリ 859 件を、このコードに対して確かめ直したもの。CI の到達性チェックで、挙げた防御が本番の経路上にあり続けることを確かめる | 他の実装の CVE の繰り返し |
@@ -162,6 +162,7 @@ push のたびに次の検査を実行する。
 ```mermaid
 flowchart TD
   app["Your application<br/>(the callbacks you write)"]
+  rtc["WebRTC peers<br/>src/app/webrtc, src/tls/dtls"]
   moqt["MoQT<br/>src/app/moqt"]
   wt["WebTransport<br/>src/app/webtransport"]
   h3["HTTP/3 + QPACK + drivers<br/>src/app/http3, src/app/qpack"]
@@ -174,6 +175,9 @@ flowchart TD
   app --> moqt
   app --> wt
   app --> h3
+  app --> rtc
+  rtc -->|"same UDP port as QUIC"| io
+  rtc -->|"keys + ciphers"| tls
   moqt -->|"over WebTransport"| wt
   moqt -->|"or native QUIC"| quic
   wt -->|"Extended CONNECT"| h3
@@ -185,13 +189,14 @@ flowchart TD
   sys -->|"UMEM ring + BPF attach"| xdp
 ```
 
-アプリケーションは次の 3 つの層のどれにでもつなげる。
+アプリケーションは次のどの層にもつなげる。
 
 | つなぎ口 | 内容 |
 |---|---|
 | HTTP/3 | 素の HTTP/3 |
 | WebTransport | HTTP/3 の *Extended CONNECT* リクエストで開く、ブラウザーから扱えるストリーム |
 | MoQT | WebTransport 上、または QUIC 上で直接 |
+| WebRTC | ブラウザーの音声、映像、データチャネル。QUIC と同じ UDP ポートで受ける |
 
 各ボックスの元になる仕様は [実装している仕様](docs/design/specs.md)、各層の説明は [基本設計](docs/architecture/README.md) にある。
 
@@ -245,8 +250,9 @@ int wired_main(int argc, char** argv) {
 | サンプル | 内容 |
 |---|---|
 | [word_list](examples/word_list/) | HTTP/3 のメッセージログ(POST/GET)または静的ファイルサーバー。4 つの I/O ドライバーすべてに対応。CA 証明書を置くだけで使える |
-| [moqt_chat](examples/moqt_chat/)([ライブデモ](https://hakkadaikon.github.io/wired/moqt_chat)) | MoQT 上のブラウザーチャットと音声通話のルーム。PUBLISH/SUBSCRIBE による Track の中継、Opus の音声フレーム、固定のルーム 1 つ |
+| [moqt_chat](examples/moqt_chat/)([ライブデモ](https://hakkadaikon.github.io/wired/moqt_chat)) | ブラウザーのチャット、音声、カメラ、画面共有のルーム。参加者どうしを WebRTC で直接つなぎ、つながらない相手へは MoQT のハブが中継する |
 | [webtransport_interop](examples/webtransport_interop/) | [quic-interop-runner](https://github.com/Hakkadaikon/quic-interop-runner) の WebTransport サーバーエンドポイント。実際のクライアント実装を相手に、ストリームと DATAGRAM でファイルを転送する |
+| [webrtc_interop](examples/webrtc_interop/) | ブラウザーの WebRTC を相手にした検証の端点。受けた音声、映像、メッセージをそのまま返す |
 | [moqt_interop](examples/moqt_interop/) | [moq-interop-runner](https://github.com/englishm/moq-interop-runner) のリレー。WebTransport 上の MoQT リレー(セッションごとに draft-18/19/22/23 をネゴシエーション)を、実際のクライアント実装を相手にテストする |
 
 

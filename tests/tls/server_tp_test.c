@@ -212,8 +212,12 @@ static void test_server_tp_tunable_limits(void) {
   u8         od[4] = {1, 2, 3, 4}, sc[4] = {5, 6, 7, 8};
   u8         tp[256];
   wired_obuf ob  = {tp, sizeof tp, 0};
-  stp_limits lim = {2000000, 5, 9, 0, 7000, 0};
-  u64        v   = 0;
+  stp_limits lim = {
+      .max_data         = 2000000,
+      .max_streams_bidi = 5,
+      .max_streams_uni  = 9,
+      .max_idle_timeout = 7000};
+  u64 v = 0;
   CHECK(stpt_build(wired_span_of(od, 4), wired_span_of(sc, 4), &lim, &ob));
   CHECK(tp_int_value(tp, ob.len, 0x01, &v) && v == 7000); /* RFC 9308 10 */
   CHECK(tp_int_value(tp, ob.len, 0x04, &v) && v == 2000000);

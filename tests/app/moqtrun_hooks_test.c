@@ -576,6 +576,147 @@ static void test_mthk_admit_closes_legacy(void) {
   CHECK(g_n_calls == 0);
 }
 
+/* ===================== reads are authorized alike ===================== */
+
+static const char*       mthk_refused; /* Track Name refused, 0: none */
+static wired_wt_session* mthk_read_sess;
+static u64               mthk_read_type; /* token type, ~0: no token */
+
+/* Authorizer refusing the Track Name mthk_refused. */
+static int mthk_read_authorize(
+    void*               ctx,
+    wired_wt_session*   s,
+    const moqctl_ftn*   name,
+    const moqctl_token* token) {
+  (void)ctx;
+  mthk_auth_calls++;
+  mthk_read_sess = s;
+  mthk_read_type = token ? token->token_type : ~(u64)0;
+  return !mthk_refused || !wired_span_eq_cstr(name->name, mthk_refused);
+}
+
+static void mthk_read_hook(const char* refused) {
+  mtst_hub.authorize_subscribe = mthk_read_authorize;
+  mthk_refused                 = refused;
+  mthk_auth_calls              = 0;
+  mthk_read_sess               = 0;
+}
+
+/* B's Standalone FETCH of {0,0}..{0,1} of alice, in the draft under test. */
+static void mthk_fetch_alice(void) {
+  moqctl_rangeloc rl = mf_rl(MOQCTL_RSK_ABS, 0, 0, MOQCTL_REK_OBJ, 0, 1);
+  if (moqver_caps(g_moqtrun_test_ver) & MOQVER_CAP_FETCH_BODY_V22) {
+    mf_fetch_v(g_moqtrun_test_ver, &rl);
+    return;
+  }
+  mf_standalone(mf_loc(0, 0), mf_loc(0, 2));
+}
+
+/* A FETCH is authorized like a SUBSCRIBE (draft-22 7.4): refused, it is
+ * answered UNAUTHORIZED with no fetch stream, whether or not the track
+ * exists; granted, or with no authorizer, it is served. */
+static void test_mthk_fetch_authorized(void) {
+  for (int hook = 0; hook < 2; hook++) {
+    mf_init(sizeof mf_arena);
+    mf_obj(0, 0, 1);
+    mf_obj(0, 1, 1);
+    if (hook) {
+      mthk_read_hook(0);
+    }
+    mthk_fetch_alice();
+    wired_moqt_tick(&mtst_hub, 0);
+    CHECK(mf_read() && mf_n != 0);
+  }
+  CHECK(mthk_auth_calls == 1 && mthk_read_sess == SESS_B);
+  for (int exists = 0; exists < 2; exists++) {
+    mf_init(sizeof mf_arena);
+    mf_obj(0, 0, 1);
+    mthk_read_hook("alice");
+    if (!exists) {
+      wired_moqt_on_session_close(&mtst_hub, SESS_A);
+    }
+    mthk_fetch_alice();
+    wired_moqt_tick(&mtst_hub, 0);
+    CHECK(mf_error() == MOQCTL_ERR_UNAUTHORIZED);
+    CHECK(mf_no_fetch());
+    CHECK(mthk_auth_calls == 1);
+  }
+}
+
+/* So is a TRACK_STATUS (draft-22 7.4): a refusal reads the same whether
+ * or not the track exists. */
+static void test_mthk_tstat_authorized(void) {
+  moqctl_ftn a = mtst_ftn("chat", "room1", "alice");
+  for (int exists = 0; exists < 2; exists++) {
+    mtst_init();
+    u64 ca = mtst_join(SESS_A);
+    mtst_join(SESS_B);
+    if (exists) {
+      mtst_publish(SESS_A, ca, &a, 1);
+    }
+    mthk_read_hook("alice");
+    mtup_tstat(SESS_B, MTRQ_S1, &a);
+    CHECK(mtst_stlog_is(SESS_B, MTRQ_S1, "ERR:01|"));
+    CHECK(mthk_auth_calls == 1 && mthk_read_sess == SESS_B);
+  }
+}
+
+/* A SUBSCRIBE_TRACKS grants a prefix, not every track under it: each one
+ * is authorized for the subscriber like a SUBSCRIBE before its PUBLISH
+ * (draft-22 7.4), once. A refused one is not named: no PUBLISH, no
+ * PUBLISH_SKIPPED. */
+static void test_mthk_subtracks_authorizes_each(void) {
+  moqctl_ftn     a = mtst_ftn("chat", "room1", "alice");
+  moqctl_ftn     b = mtst_ftn("chat", "room1", "bob");
+  moqctl_publish got[3];
+  mtst_subtracks_init();
+  u64 ca = mtst_join(SESS_A);
+  mtst_join(SESS_B);
+  mtst_publish(SESS_A, ca, &b, 1);
+  mtst_publish(SESS_A, ca, &a, 2);
+  mthk_read_hook("bob");
+  mtst_subtracks(SESS_B, MTRQ_S1, "chat");
+  wired_moqt_tick(&mtst_hub, 0);
+  wired_moqt_tick(&mtst_hub, 50);
+  CHECK(mtst_pub_opens(SESS_B, got, 3) == 1);
+  CHECK(wired_span_eq_cstr(got[0].name.name, "alice"));
+  CHECK(mtst_stlog_is(SESS_B, MTRQ_S1, "OK|"));
+  CHECK(mthk_auth_calls == 2 && mthk_read_sess == SESS_B);
+  CHECK(mthk_read_type == ~(u64)0);
+  CHECK(mtst_sub(SESS_A, SESS_B) == 0);
+}
+
+/* An authorizer that closes the subscriber while its SUBSCRIBE_TRACKS is
+ * served, granting or not: no PUBLISH, nothing queued after the close, and
+ * no further track is asked about. */
+static void test_mthk_subtracks_close_inside_authorize(void) {
+  moqctl_ftn     a = mtst_ftn("chat", "room1", "alice");
+  moqctl_ftn     b = mtst_ftn("chat", "room1", "bob");
+  moqctl_publish got[1];
+  for (int closes = 1; closes <= 2; closes++) {
+    mthk_init();
+    u64 ca = mtst_join(SESS_A);
+    mtst_join(SESS_B);
+    mtst_publish(SESS_A, ca, &a, 2);
+    mtst_publish(SESS_A, ca, &b, 3);
+    mthk_auth_closes = closes;
+    mthk_auth_calls  = 0;
+    mtst_subtracks(SESS_B, MTRQ_S1, "chat");
+    wired_moqt_tick(&mtst_hub, 0);
+    CHECK(mthk_auth_calls == 1);
+    CHECK(moqtrun_test_count_kind(11) == 1);
+    CHECK(mtst_pub_opens(SESS_B, got, 1) == 0);
+    CHECK(mtst_stlog_is(SESS_B, MTRQ_S1, "OK|"));
+  }
+}
+
+static void mtall_hooks_read(void) {
+  test_mthk_fetch_authorized();
+  test_mthk_tstat_authorized();
+  test_mthk_subtracks_authorizes_each();
+  test_mthk_subtracks_close_inside_authorize();
+}
+
 static void test_moqtrun_hooks(void) {
   test_mthk_setup_keeps_first_token();
   test_mthk_admit_refuses_with_reason();
@@ -597,4 +738,5 @@ static void test_moqtrun_hooks(void) {
   test_mthk_close_then_grant_refuses();
   test_mthk_full_hub_closes_wt();
   test_mthk_admit_closes_legacy();
+  moqtrun_test_allver(mtall_hooks_read);
 }

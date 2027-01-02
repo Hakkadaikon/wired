@@ -1,7 +1,6 @@
 #include "app/http3/server/srvrun/srvrun_impl.h"
 
 static void srvrun_stage_reset(wired_srvrun_env* e);
-static i64  srvrun_stage_gso(i64 fd, const wired_srvrun_env* e, wired_span all);
 static void srvrun_stage_batch(
     i64 fd, const wired_srvrun_env* e, wired_span all);
 static void srvrun_stage_tx_multi(const srvrun_cfg* cfg);
@@ -21,14 +20,35 @@ static void srvrun_stage_reset(wired_srvrun_env* e) {
   e->gso_seg_size = 0;
 }
 
-/* The batch's GSO sendmsg; an unmarked batch carries a Not-ECT TOS cmsg
- * (RFC 9000 13.4.2.2). */
-static i64 srvrun_stage_gso(i64 fd, const wired_srvrun_env* e, wired_span all) {
-  u16 seg = (u16)e->gso_seg_size;
-  if (e->gso_unmarked) {
-    return wired_udp_send_gso_tos(fd, &e->gso_peer, all, seg, 0);
+/* negative errno: no UDP_SEGMENT on this route or socket (udp(7)): EIO where
+ * the kernel cannot leave the checksums to the device, EOPNOTSUPP. EINVAL is
+ * not one: kernels give it also for a segment larger than the MTU. */
+#define SRVRUN_GSO_EIO (-5)
+#define SRVRUN_GSO_EOPNOTSUPP (-95)
+
+void srvrun_gso_note(wired_srvrun_env* e, i64 r) {
+  e->gso_off |= (r == SRVRUN_GSO_EIO) | (r == SRVRUN_GSO_EOPNOTSUPP);
+}
+
+static i64 srvrun_gso_sendmsg(
+    i64 fd, const sockaddr* to, wired_span all, u16 seg, int tos) {
+  return tos < 0 ? wired_udp_send_gso(fd, to, all, seg)
+                 : wired_udp_send_gso_tos(fd, to, all, seg, (u8)tos);
+}
+
+i64 srvrun_gso_send(
+    wired_srvrun_env* e,
+    i64               fd,
+    const sockaddr*   to,
+    wired_span        all,
+    u16               seg,
+    int               tos) {
+  i64 r = SRVRUN_GSO_EOPNOTSUPP;
+  if (!e->gso_off) {
+    r = srvrun_gso_sendmsg(fd, to, all, seg, tos);
+    srvrun_gso_note(e, r);
   }
-  return wired_udp_send_gso(fd, &e->gso_peer, all, seg);
+  return r;
 }
 
 static void srvrun_stage_batch(
@@ -42,14 +62,17 @@ static void srvrun_stage_batch(
 }
 
 /* Multi-segment wire-out: one UDP GSO sendmsg for the whole batch, or --
- * when the kernel lacks UDP_SEGMENT (negative return) -- a sendto per
- * segment. Either way it is one flush. */
+ * when the kernel refuses it (negative return) -- a sendto per segment. An
+ * unmarked batch carries a Not-ECT TOS cmsg (RFC 9000 13.4.2.2). Either way it
+ * is one flush. */
 static void srvrun_stage_tx_multi(const srvrun_cfg* cfg) {
   wired_srvrun_env* e   = cfg->env;
   wired_span        all = wired_span_of(e->gso_stage, e->gso_len);
   i64               fd  = srvrun_stage_fd(cfg, e);
+  int               tos = e->gso_unmarked ? 0 : -1;
   e->tx_flush_count++;
-  if (srvrun_stage_gso(fd, e, all) >= 0) {
+  if (srvrun_gso_send(e, fd, &e->gso_peer, all, (u16)e->gso_seg_size, tos) >=
+      0) {
     return;
   }
   srvrun_stage_batch(fd, e, all);

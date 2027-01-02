@@ -326,23 +326,24 @@ export async function guestBack(client, link, since, timeoutMs) {
 	return ok === "connected" ? "manual" : `manual rejoin: ${ok}`;
 }
 
-/** A counter of the hub's "moqt rooms:" stats line (every 10 s) once it
- * reaches n, e.g. "replaced" (crashed sessions closed by their key's
- * rejoin) or "id-taken". The count. */
-export async function waitCounter(name, n, timeoutMs = 15000) {
-	const deadline = Date.now() + timeoutMs;
-	let got = 0;
-	while (Date.now() < deadline) {
-		const all = [
+/** A counter of the hub's newest stats lines, e.g. "replaced" or "id-taken"
+ * of "moqt rooms:", "sessions" or "closed" of "moqt relay". 0 before the
+ * first line (every 10 s). */
+export const hubCounter = (name) =>
+	Number(
+		[
 			...readFileSync(hubLog.path, "utf8").matchAll(
 				new RegExp(` ${name}=(\\d+)`, "g"),
 			),
-		];
-		got = Number(all.at(-1)?.[1] ?? 0);
-		if (got >= n) return got;
+		].at(-1)?.[1] ?? 0,
+	);
+
+/** hubCounter once it reaches n, or what it is at the deadline. */
+export async function waitCounter(name, n, timeoutMs = 15000) {
+	const deadline = Date.now() + timeoutMs;
+	while (Date.now() < deadline && hubCounter(name) < n)
 		await new Promise((r) => setTimeout(r, 500));
-	}
-	return got;
+	return hubCounter(name);
 }
 
 /** The final screen's reason token once it shows, or null. */

@@ -335,6 +335,47 @@ static void test_chatroom_end_pair_no_wrap(void) {
   CHECK(chr_end_dup == 0 && chr_state(0) == CHATROOM_FREE);
 }
 
+/* A key's two sessions, CHR_S(3) with the id, CHR_S(2) retired. */
+static chatroom* chr_pair(void) {
+  chr_live_a();
+  chr_enter(CHR_S(2), chr_join(CHR_RA, chrfx_pk1, chrfx_pk2));
+  CHECK(chatauth_claim(&chr_t.rooms, CHR_S(2), wired_span_cstr("user2")));
+  chr_enter(CHR_S(3), chr_join(CHR_RA, chrfx_pk1, chrfx_pk2));
+  CHECK(chatauth_claim(&chr_t.rooms, CHR_S(3), wired_span_cstr("user2")));
+  return &chr_t.rooms.room[0];
+}
+
+/* One set aside comes back as it was, or leaves as a detach would. */
+static void test_chatroom_aside(void) {
+  chatroom* r = chr_pair();
+  for (usz i = 2; i < 4; i++) { /* either of the pair */
+    chatroom_aside(&chr_t.rooms, CHR_S(i));
+    CHECK(r->n == 2 && r->dup == 0 && chatroom_people(r) == 2);
+    CHECK(!chatroom_member_of(&chr_t.rooms, CHR_S(i), 0));
+    chatroom_settle(&chr_t.rooms, 0);
+    CHECK(r->n == 3 && r->dup == 1 && chr_closes == 0);
+  }
+  CHECK(chatroom_member_of(&chr_t.rooms, CHR_S(3), 0)->claim == 2);
+  chatroom_aside(&chr_t.rooms, CHR_S(3)); /* the retired one goes too */
+  chatroom_settle(&chr_t.rooms, 1);
+  CHECK(r->n == 1 && r->dup == 0 && chr_closes == 1);
+  CHECK(wired_cstr_eq(chr_close_why, "replaced"));
+  chatroom_aside(&chr_t.rooms, CHR_S(7)); /* no member */
+  chatroom_settle(&chr_t.rooms, 0);
+  CHECK(r->n == 1 && r->dup == 0);
+}
+
+/* Its key has a pair again: the newcomer's, which stays one. */
+static void test_chatroom_aside_same_key(void) {
+  chatroom* r = chr_pair();
+  chatroom_aside(&chr_t.rooms, CHR_S(2));
+  chr_enter(CHR_S(4), chr_join(CHR_RA, chrfx_pk1, chrfx_pk2));
+  CHECK(chatauth_claim(&chr_t.rooms, CHR_S(4), wired_span_cstr("user2")));
+  chatroom_settle(&chr_t.rooms, 1);
+  CHECK(r->n == 3 && r->dup == 1 && chr_closes == 0);
+  CHECK(chatroom_member_of(&chr_t.rooms, CHR_S(4), 0)->claim == 2);
+}
+
 static void test_chatroom_slot_freed_once(void) {
   chr_live_a();
   chatroom_end(&chr_t.rooms, &chr_t.rooms.room[0], CHATROOM_END_HOST);
@@ -672,6 +713,8 @@ void test_chatroom(void) {
   test_chatroom_end_closes_members();
   test_chatroom_end_pair_no_wrap();
   test_chatroom_slot_freed_once();
+  test_chatroom_aside();
+  test_chatroom_aside_same_key();
   test_chatroom_no_join_while_ending();
   test_chatroom_squat_key_domain();
   test_chatroom_clocks_from_creation();

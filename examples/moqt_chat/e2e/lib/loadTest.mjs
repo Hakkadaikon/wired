@@ -6,7 +6,7 @@
 // for loss-rate/latency numbers.
 //
 // Participant ids are drawn from the frontend's fixed candidate list
-// (frontend/src/lib/moqtClient.ts CANDIDATE_PARTICIPANT_IDS = user1..user4,
+// (frontend/src/lib/trackAlias.ts CANDIDATE_PARTICIPANT_IDS = user1..user4,
 // ponytail: SUBSCRIBE-by-guessing since MOQT namespace discovery is out of
 // scope for this subset) -- so clientCount must be <= 4. A 5th client would
 // PUBLISH successfully but no other client's guess list would ever include
@@ -18,7 +18,7 @@ import { summarizeDelivery } from "./metrics.mjs";
 
 const JOIN_TIMEOUT_MS = 20000;
 
-import { setServerUrl } from "./args.mjs";
+import { hubOnly, setServerUrl } from "./args.mjs";
 import { defaultRoomJoin } from "./roomsE2e.mjs";
 
 export const CANDIDATE_PARTICIPANT_IDS = ["user1", "user2", "user3", "user4"];
@@ -38,9 +38,9 @@ async function joinClient(browser, pageUrl, certHash, participantId) {
 	// test's own delivery/latency numbers must measure the transport, not
 	// worklet CPU.
 	const room = await defaultRoomJoin(page, pageUrl);
-	const nsOffUrl = new URL(room.url);
-	nsOffUrl.searchParams.set("ns", "0");
-	await page.goto(nsOffUrl.href);
+	const url = new URL(hubOnly(room.url));
+	url.searchParams.set("ns", "0");
+	await page.goto(url.href);
 	await setServerUrl(page);
 	await page.type('input[data-testid="certHash"]', certHash);
 	await page.click(`[data-testid="participant-${participantId}"]`);

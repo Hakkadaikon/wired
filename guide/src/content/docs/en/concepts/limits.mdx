@@ -51,13 +51,13 @@ round is streamed ([Streaming a large body](../../h3/streaming/)).
 | Limit | Value | Constant |
 |---|---|---|
 | Sessions one hub tracks | 32 | `WIRED_MOQTRUN_MAX_SESSIONS` |
-| Tracks one session can PUBLISH | 5, room 9 (`-D` overridable) | `WIRED_MOQTRUN_MAX_TRACKS_PER_PEER` |
+| Tracks one session can PUBLISH | 5, room 12 (`-D` overridable) | `WIRED_MOQTRUN_MAX_TRACKS_PER_PEER` |
 | Publisher streams relayed at once, per track | 4 | `WIRED_MOQTRUN_MAX_RELAYS` |
 | Object tail held across deliveries | 16384 bytes | `WIRED_MOQTRUN_RELAY_FRAG_MAX` |
 | Buffers for held tails, hub-wide | 8 | `WIRED_MOQTRUN_FRAG_POOL` |
-| Request streams, hub-wide | 128, room 192 (`-D` overridable) | `WIRED_MOQTRUN_MAX_REQS` |
-| Request streams per session | 32, room 48 | `WIRED_MOQTRUN_MAX_REQS_PER_SESSION` |
-| FETCH responses served at once, hub-wide | 8, room 16 (`-D` overridable) | `WIRED_MOQTRUN_MAX_FETCHES` |
+| Request streams, hub-wide | 128, room 640 (`-D` overridable) | `WIRED_MOQTRUN_MAX_REQS` |
+| Request streams per session | 32, room 73 | `WIRED_MOQTRUN_MAX_REQS_PER_SESSION` |
+| FETCH responses served at once, hub-wide | 8, room 41 (`-D` overridable) | `WIRED_MOQTRUN_MAX_FETCHES` |
 | Received control message body | 1024 bytes | `WIRED_MOQTRUN_CTL_MSG_MAX` |
 | Track Name | 64 bytes | `WIRED_MOQTRUN_MAX_NAME` |
 | Encoded Track Namespace | 128 bytes | `WIRED_MOQTRUN_MAX_NS` |

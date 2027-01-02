@@ -11,14 +11,14 @@
 
 ## 1. 目的
 
-wired は C で書いた QUIC・HTTP/3・WebTransport・MoQT のサーバー SDK である。TLS 1.3 と暗号から MoQT までを、外部依存なしでユーザー空間に実装する。対応範囲と成果物は [README の 1 章](../../README.md#1-概要) にある。
+wired は C で書いた QUIC・HTTP/3・WebTransport・MoQT・WebRTC のサーバー SDK である。TLS 1.3 と暗号から MoQT までを、外部依存なしでユーザー空間に実装する。対応範囲と成果物は [README の 1 章](../../README.md#1-概要) にある。
 
 ## 2. 適用範囲
 
 | 項目 | 範囲 |
 |---|---|
 | 役割 | サーバーの SDK |
-| プロトコル | TLS 1.3、QUIC、HTTP/3 と QPACK、WebTransport、MoQT(draft-18/19/22/23) |
+| プロトコル | TLS 1.3、QUIC、HTTP/3 と QPACK、WebTransport、MoQT(draft-18/19/22/23)、WebRTC(ICE-lite、DTLS 1.3 / 1.2、SRTP、SCTP) |
 | 動作環境 | x86_64 と aarch64 の Linux |
 | カーネルに任せること | UDP データグラムの送受信、ソケットの準備、`poll`、`getrandom`([システムコール](../syscalls.md)) |
 | SDK が持つこと | パケット、暗号、TLS ハンドシェイク、損失回復、輻輳制御、ストリーム、HTTP/3、X.509 の検証、イベントループ |

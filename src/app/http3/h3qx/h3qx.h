@@ -99,11 +99,13 @@ typedef struct {
   /** the application responder; 0 answers every request 501 */
   wired_http_handler http;
   void*              http_ctx;
-  u64                ctrl_sid;  /**< peer control stream, once ctrl_known */
-  u64                dec_sid;   /**< our QPACK decoder stream (acks) */
-  u64                enc_off;   /**< peer encoder stream bytes fed */
-  u64                pdec_off;  /**< peer decoder stream bytes fed */
-  u64                ctrl_skip; /**< ignorable control frame bytes left */
+  /** wired_http_exchange.peer of every request; set after h3qx_init */
+  sockaddr peer;
+  u64      ctrl_sid;  /**< peer control stream, once ctrl_known */
+  u64      dec_sid;   /**< our QPACK decoder stream (acks) */
+  u64      enc_off;   /**< peer encoder stream bytes fed */
+  u64      pdec_off;  /**< peer decoder stream bytes fed */
+  u64      ctrl_skip; /**< ignorable control frame bytes left */
   /** peer uni streams, classified by each sid's first data (any order) */
   h3qx_uni_slot unis[H3QX_UNIS + H3QX_UNIS_EXTRA];
   int           ctrl_known;

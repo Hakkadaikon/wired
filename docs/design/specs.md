@@ -22,10 +22,11 @@
 | MoQT | 3(ドラフト) |
 | IP と UDP の基盤 | 3 |
 | Nostr | 2 |
+| WebRTC | [要件台帳 5.11](../features/README.md#511-webrtc) の表 |
 
 ## 1. グループの依存
 
-図は下から上へ読む。破線は唯一の近道で、MoQT は HTTP/3 と WebTransport を通らずに QUIC の接続の上で直接動く。
+図は下から上へ読む。WebRTC は QUIC と UDP ポートを共有するが、QUIC の接続を使わない。破線は唯一の近道で、MoQT は HTTP/3 と WebTransport を通らずに QUIC の接続の上で直接動く。
 
 ```mermaid
 flowchart BT
@@ -44,6 +45,9 @@ flowchart BT
     h3 -->|Extended CONNECT for| wt
     wt -->|session for| moqt
     quic -.->|raw QUIC, ALPN moqt-NN| moqt
+    rtc["WebRTC<br/>ICE, DTLS, SRTP, SCTP"]
+    ip -->|carries datagrams of| rtc
+    crypto -->|algorithms for| rtc
 ```
 
 ## 2. QUIC のコア
@@ -64,7 +68,7 @@ flowchart BT
 | 仕様 | タイトル | リンク | 理由 |
 |------|------------|--------|-----------|
 | RFC 9221 | QUIC の信頼性のないデータグラム拡張 | <https://www.rfc-editor.org/rfc/rfc9221> | 信頼性と引き換えに低遅延を得る DATAGRAM フレームを加える。 |
-| RFC 9287 | QUIC ビットのグリース | <https://www.rfc-editor.org/rfc/rfc9287> | fixed bit(RFC 9000 が常に 1 にするビット)のグリース。エンコードと受理のヘルパーはありテストもあるが、サーバーはまだ grease_quic_bit を通知しないため、常にこのビットを立てて送る。 |
+| RFC 9287 | QUIC ビットのグリース | <https://www.rfc-editor.org/rfc/rfc9287> | fixed bit(RFC 9000 が常に 1 にするビット)のグリース。サーバーは grease_quic_bit を広告し、相手も広告していればこのビットを乱数にして送る。`on_udp` を設定した実行では広告しない([WebRTC](webrtc.md#2-udp-ポートの共有))。 |
 | RFC 9368 | QUIC の互換バージョンネゴシエーション | <https://www.rfc-editor.org/rfc/rfc9368> | 余分なラウンドトリップなしに互換バージョンへ移る手順を定義する。 |
 | RFC 9369 | QUIC バージョン 2 | <https://www.rfc-editor.org/rfc/rfc9369> | バージョンの硬直化を避けるための 2 つ目のバージョン。鍵導出に混ぜる salt と label がバージョンごとに異なり、バージョン 1 と 2 のパケットは異なる鍵を得る。 |
 | RFC 9308 | QUIC トランスポートプロトコルの適用性 | <https://www.rfc-editor.org/rfc/rfc9308> | 運用上の指針。5.6 節は高負荷時に Retry を使うことを提案している。サーバーはこれを運用者向けのスイッチ(`force_retry`、既定はオフ)として提供し、オンにするとすべての新しいクライアントに Retry を送る。 |
@@ -245,3 +249,21 @@ MoQT は配信の告知、購読、メディアの区切り方を定める。制
 |------|------------|--------|-----------|
 | NIP-01 | Basic protocol flow description | <https://github.com/nostr-protocol/nips/blob/master/01.md> | イベントの解析、id を計算する直列化、id と署名の検証。ヘルパーのみ。サーバーはまだ呼ばない。 |
 | NIP-98 | HTTP Auth | <https://github.com/nostr-protocol/nips/blob/master/98.md> | kind 27235 のイベントによる認証の検査とリプレイキャッシュ。ヘルパーのみ。サーバーはまだ呼ばない。 |
+
+## 11. WebRTC
+
+ブラウザーの WebRTC を受けるための仕様である。設計は [WebRTC](webrtc.md)、要件ごとのテストは [要件台帳 5.11](../features/README.md#511-webrtc) にある。
+
+| 分野 | 仕様 | 理由 |
+|---|---|---|
+| UDP ポートの共有 | [RFC 7983](https://www.rfc-editor.org/rfc/rfc7983)、[RFC 9443](https://www.rfc-editor.org/rfc/rfc9443) | 先頭バイトで STUN、DTLS、RTP、QUIC を見分ける |
+| 接続の確認 | [RFC 8489](https://www.rfc-editor.org/rfc/rfc8489)、[RFC 8445](https://www.rfc-editor.org/rfc/rfc8445)、[RFC 7675](https://www.rfc-editor.org/rfc/rfc7675)、[RFC 8838](https://www.rfc-editor.org/rfc/rfc8838) | STUN のメッセージ、ICE の lite エージェント、送信を続けてよいという同意 |
+| 鍵と暗号化 | [RFC 9147](https://www.rfc-editor.org/rfc/rfc9147)、[RFC 6347](https://www.rfc-editor.org/rfc/rfc6347)、[RFC 5246](https://www.rfc-editor.org/rfc/rfc5246)、[RFC 7627](https://www.rfc-editor.org/rfc/rfc7627)、[RFC 5705](https://www.rfc-editor.org/rfc/rfc5705) | DTLS 1.3 と、提示しない相手のための 1.2。SRTP の鍵を取り出すエクスポーター |
+| メディアの保護 | [RFC 3711](https://www.rfc-editor.org/rfc/rfc3711)、[RFC 7714](https://www.rfc-editor.org/rfc/rfc7714)、[RFC 5764](https://www.rfc-editor.org/rfc/rfc5764) | SRTP と SRTCP、その AES-GCM、DTLS からの鍵の受け渡し |
+| メディアの運び方 | [RFC 3550](https://www.rfc-editor.org/rfc/rfc3550)、[RFC 4585](https://www.rfc-editor.org/rfc/rfc4585)、[RFC 5104](https://www.rfc-editor.org/rfc/rfc5104)、[RFC 5761](https://www.rfc-editor.org/rfc/rfc5761)、[RFC 8285](https://www.rfc-editor.org/rfc/rfc8285)、[RFC 8834](https://www.rfc-editor.org/rfc/rfc8834) | RTP と RTCP、NACK と PLI、FIR、ヘッダー拡張 |
+| コーデックの詰め方 | [RFC 7587](https://www.rfc-editor.org/rfc/rfc7587)、[RFC 7741](https://www.rfc-editor.org/rfc/rfc7741) | Opus と VP8 のペイロード |
+| 輻輳制御 | [RFC 8888](https://www.rfc-editor.org/rfc/rfc8888)、[RFC 8698](https://www.rfc-editor.org/rfc/rfc8698)、[RFC 5348](https://www.rfc-editor.org/rfc/rfc5348)、[RFC 8083](https://www.rfc-editor.org/rfc/rfc8083) | フィードバックから NADA で送信レートを決める。フィードバックがないときは、受信者レポートと TCP のスループットの式で決める。それでも混雑が続くときは、サーキットブレーカーが送信を止める |
+| QoS | [RFC 8837](https://www.rfc-editor.org/rfc/rfc8837) | 音声、映像、データのパケットに付ける DSCP |
+| データチャネル | [RFC 9260](https://www.rfc-editor.org/rfc/rfc9260)、[RFC 8261](https://www.rfc-editor.org/rfc/rfc8261)、[RFC 3758](https://www.rfc-editor.org/rfc/rfc3758)、[RFC 6525](https://www.rfc-editor.org/rfc/rfc6525)、[RFC 9653](https://www.rfc-editor.org/rfc/rfc9653)、[RFC 8260](https://www.rfc-editor.org/rfc/rfc8260)、[RFC 4820](https://www.rfc-editor.org/rfc/rfc4820)、[RFC 8899](https://www.rfc-editor.org/rfc/rfc8899)、[RFC 8831](https://www.rfc-editor.org/rfc/rfc8831)、[RFC 8832](https://www.rfc-editor.org/rfc/rfc8832) | DTLS の上の SCTP と、チャネルの開閉。複数のメッセージを交互に送る順番と、経路の MTU の探索 |
+| SDP | [RFC 8866](https://www.rfc-editor.org/rfc/rfc8866)、[RFC 3264](https://www.rfc-editor.org/rfc/rfc3264)、[RFC 9429](https://www.rfc-editor.org/rfc/rfc9429)、[RFC 9143](https://www.rfc-editor.org/rfc/rfc9143)、[RFC 8122](https://www.rfc-editor.org/rfc/rfc8122)、[RFC 8839](https://www.rfc-editor.org/rfc/rfc8839)、[RFC 8841](https://www.rfc-editor.org/rfc/rfc8841)、[RFC 8842](https://www.rfc-editor.org/rfc/rfc8842) | オファーの解析とアンサーの組み立て |
+| 全体の規則 | [RFC 8826](https://www.rfc-editor.org/rfc/rfc8826)、[RFC 8827](https://www.rfc-editor.org/rfc/rfc8827)、[RFC 8835](https://www.rfc-editor.org/rfc/rfc8835) | WebRTC のセキュリティとトランスポートの要件 |

@@ -462,6 +462,37 @@ describe("screenSharePipeline", () => {
 		expect(encoder.encodeCalls[3].opts).toEqual({ keyFrame: false });
 	});
 
+	it("encodes nothing while the hub serves nobody, and goes on with a keyframe", async () => {
+		const encoder = fakeEncoder(10);
+		let active = true;
+		const pipeline = await startScreenSharePipeline({
+			getDisplayMedia: fakeGetDisplayMedia(fakeTrack()),
+			VideoEncoderCtor: encoder.ctor as never,
+			sendVideoFrame: vi.fn(),
+			hubActive: () => active,
+		});
+		const push = async () => {
+			const frame = fakeFrame();
+			const dropped = pipeline.pushFrame(frame);
+			await nextFrameTick();
+			expect(frame.close).toHaveBeenCalledOnce();
+			return dropped;
+		};
+		await push();
+		active = false;
+		expect(await push()).toBe(false); // not a sign of a busy uplink
+		expect(await push()).toBe(false);
+		expect(encoder.encodeCalls).toHaveLength(1);
+		active = true;
+		await push();
+		await push();
+		expect(encoder.encodeCalls.map((c) => c.opts)).toEqual([
+			{ keyFrame: true },
+			{ keyFrame: true },
+			{ keyFrame: false },
+		]);
+	});
+
 	it("drops (and closes) a frame while more than 2 are queued in the encoder", async () => {
 		const track = fakeTrack();
 		const encoder = fakeEncoder(10);

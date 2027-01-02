@@ -40,10 +40,10 @@ void qxsrv_ws_reap(qxsrv* q, qxsrv_conn* c) {
 }
 
 /* The resource name is the path; a query does not select another. */
-static int qxsrv_ws_path_ok(const qxsrv* q, wired_span target) {
-  wired_span path = bytes_sub(target, 0, bytes_find(target, 0, '?'));
-  return bytes_span_eq(
-      path, wired_span_of((const u8*)q->ws_path, wired_cstr_len(q->ws_path)));
+int qxsrv_path_is(const char* path, wired_span target) {
+  wired_span p = bytes_sub(target, 0, bytes_find(target, 0, '?'));
+  return path &&
+         bytes_span_eq(p, wired_span_of((const u8*)path, wired_cstr_len(path)));
 }
 
 /* RFC 6454 6.2 form; an absent Origin (a native client) stays empty. */
@@ -54,24 +54,24 @@ static int qxsrv_ws_norm(wired_span origin, wired_obuf* o) {
 /* RFC 6455 4.2.2 / 10.2: the app's verdict on the normalized Origin (an
  * Origin that does not normalize, e.g. "null", is refused); no check
  * registered accepts all. */
-static int qxsrv_ws_origin_ok(const qxsrv* q, const wshs_req* r) {
+int qxsrv_origin_ok(const qxsrv* q, wired_span origin, wired_span host) {
   const srvrun_cfg* cfg = q->cfg;
   u8                b[QXSRV_WS_ORIGIN_MAX];
   wired_obuf        o = obuf_of(b, sizeof b);
   if (!cfg->wt_origin_check) {
     return 1;
   }
-  if (!qxsrv_ws_norm(r->origin, &o)) {
+  if (!qxsrv_ws_norm(origin, &o)) {
     return 0;
   }
   return cfg->wt_origin_check(
-             cfg->wt_origin_ctx, wired_span_of(b, o.len), r->host) != 0;
+             cfg->wt_origin_ctx, wired_span_of(b, o.len), host) != 0;
 }
 
 /* draft-lcurley-qmux-websocket-01 3.1: a supported token or no upgrade. */
 static wshs_verdict qxsrv_ws_app_ok(
     const qxsrv* q, qxsrv_conn* c, const wshs_req* r, wired_span* tok) {
-  if (!qxsrv_ws_origin_ok(q, r)) {
+  if (!qxsrv_origin_ok(q, r->origin, r->host)) {
     return WSHS_403;
   }
   return wshs_pick(r, q->ws_alpns, q->ws_n, tok, &c->ws_alpn) ? WSHS_OK
@@ -80,8 +80,8 @@ static wshs_verdict qxsrv_ws_app_ok(
 
 static wshs_verdict qxsrv_ws_check(
     const qxsrv* q, qxsrv_conn* c, const wshs_req* r, wired_span* tok) {
-  return qxsrv_ws_path_ok(q, r->target) ? qxsrv_ws_app_ok(q, c, r, tok)
-                                        : WSHS_404;
+  return qxsrv_path_is(q->ws_path, r->target) ? qxsrv_ws_app_ok(q, c, r, tok)
+                                              : WSHS_404;
 }
 
 /* RFC 6455 4.2.2: the 101, then QMux (our transport parameters as the
@@ -121,6 +121,10 @@ void qxsrv_ws_head(qxsrv* q, qxsrv_conn* c, wired_span app) {
   wshs_verdict v;
   bytes_memcpy(c->head + c->head_n, app.p, k);
   c->head_n += k;
+  if (qxsrv_post_is(q, c)) {
+    qxsrv_post_head(q, c, bytes_sub(app, k, app.n));
+    return;
+  }
   v = wshs_parse(wired_span_of(c->head, c->head_n), &c->head_scan, &r);
   if (v != WSHS_NEED_MORE) {
     qxsrv_ws_decide(q, c, v, &r);

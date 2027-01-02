@@ -51,8 +51,8 @@ because any page on any site can try to open a session to it.
 - The browser must implement the WebTransport API over HTTP/3. Check the
   browsers you target before relying on it.
 - The network must let UDP through to the server's port. QUIC runs over UDP
-  only, and wired has no TCP fallback, so a network that blocks UDP blocks
-  the session.
+  only, so a network that blocks UDP blocks the session.
+  [Choosing a transport](../choosing-transport/) shows what to use then.
 - The page itself must run in a secure context (served over HTTPS, or from
   `localhost` during development); the WebTransport API is not available to
   other plain-HTTP pages.

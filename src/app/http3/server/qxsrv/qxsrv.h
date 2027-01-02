@@ -6,11 +6,13 @@
  * and the per-slot timers. srvrun polls its fds in the same wait and calls
  * qxsrv_step every step. */
 
+#include "app/http1/h1/h1post.h"
 #include "app/http1/ws/wsconn.h"
 #include "app/http1/ws/wshs.h"
 #include "app/http3/server/srvrun/srvrun_impl_cfg.h"
 #include "app/http3/server/srvrun/srvrun_impl_srvrun.h"
 #include "app/webtransport/session/session/session.h"
+#include "common/bytes/iptext/ipnet.h"
 #include "tls/handshake/roles/tcpserver/tlss.h"
 #include "transport/qmux/conn/qxconn.h"
 #include "transport/qmux/rec/qxrec.h"
@@ -57,9 +59,11 @@
 
 typedef enum {
   QXSRV_FREE = 0,
+  QXSRV_PROXY, /* the PROXY protocol header (qxsrv_proxy.c) */
   QXSRV_TLS,
   QXSRV_QMUX,
   QXSRV_WS_HEAD,
+  QXSRV_POST, /* a POST's body (qxsrv_post.c) */
   QXSRV_DRAIN
 } qxsrv_phase;
 
@@ -81,8 +85,10 @@ typedef struct {
 typedef struct qxsrv_conn {
   i64         fd;
   qxsrv_phase phase;
-  u64         accepted_ms;
-  /** TLS and DRAIN: the slot is closed once the clock reaches it; QMUX:
+  /** The client, as accept(2) named it, or as the proxy's header did. */
+  sockaddr peer;
+  u64      accepted_ms;
+  /** PROXY, TLS and DRAIN: the slot is closed once the clock reaches it; QMUX:
    * the next qxconn timer (a wakeup only). */
   u64 deadline_ms;
   /** 1 while counted in qxsrv.pending (until the peer's transport
@@ -108,7 +114,8 @@ typedef struct qxsrv_conn {
   /** Staging for one copied payload above its stream's credit, drained
    * as a view: a peer whose stream window is under QXSRV_OP_MAX never
    * raises it for data it never got, so an all-or-nothing copy would be
-   * refused forever. One per slot; busy refuses (the caller retries). */
+   * refused forever. One per slot; busy refuses (the caller retries).
+   * A POST, which never gets to QMux, keeps its body and answer here. */
   u8               stage[QXSRV_OP_MAX];
   wired_wt_session sess;
   tlss             tls;
@@ -131,22 +138,31 @@ typedef struct qxsrv_conn {
    * WSHS_HEAD_MAX (a longer head is refused 431). */
   wired_span ws_target;
   wsconn     wsc;
-  u8         head[WSHS_HEAD_MAX];
-  u8         rx[QXSRV_RX_BUF];
-  u8         ctl[QXSRV_CTL_BUF];
-  u8         tx[QXSRV_TX_BUF];
+  /** POST: the request (views into head), its body bytes so far in
+   * stage, and whether wt_origin_check accepted its Origin. */
+  h1post post;
+  usz    post_n;
+  int    post_cors;
+  u8     head[WSHS_HEAD_MAX];
+  u8     rx[QXSRV_RX_BUF];
+  u8     ctl[QXSRV_CTL_BUF];
+  u8     tx[QXSRV_TX_BUF];
 } qxsrv_conn;
 
 /* Native ALPNs a WebSocket subprotocol can pick (wired_moqt_qx_alpns
  * lists 4); more moqt-NNqx ids than this are not offered over it. */
 #define QXSRV_WS_ALPNS 8
+/* Prefixes opt->qmux_proxy can list. */
+#define QXSRV_PROXY_NETS 8
+/* Cap on one POST answer's body: see RTCSDP_ANSWER_MAX. */
+#define QXSRV_POST_OUT 16384
 /* The TLS ALPN list with " http/1.1" appended: the 4 moqt-NNqx ids of
  * wired_moqt_qx_alpns take 39 bytes. A longer qmux_alpns fails the start
  * when WebSocket is on. */
 #define QXSRV_ALPN_LIST 128
 
 /** The TCP side: listener, slots and the bounds taken from the opt.
- * views: ws_path=caller, ws_alpns=caller */
+ * views: ws_path=caller, ws_alpns=caller, post_path=caller */
 typedef struct qxsrv {
   i64        lfd;  /**< listener fd, -1 when stopped or shutting down */
   int        live; /**< 1 between qxsrv_start and qxsrv_stop */
@@ -169,10 +185,17 @@ typedef struct qxsrv {
   qxtp local;
   /** opt->qmux_ws_path, 0 when WebSocket is off. */
   const char* ws_path;
+  /** The proxies of opt->qmux_proxy; proxy_n is 0 when it is off. */
+  ipnet proxies[QXSRV_PROXY_NETS];
+  usz   proxy_n;
   /** The native ALPNs of opt->qmux_alpns (moqt-NNqx minus "qx"). */
   wired_span ws_alpns[QXSRV_WS_ALPNS];
   usz        ws_n;
-  /** tls.alpns when WebSocket is on. */
+  /** opt->qmux_post_path, 0 when no POST is served; the handler. */
+  const char*   post_path;
+  wired_post_fn on_post;
+  void*         on_post_ctx;
+  /** tls.alpns when WebSocket or POST is on. */
   char alpn_list[QXSRV_ALPN_LIST];
   /** Events new QMux slots get; ctx is the slot. */
   const qxconn_ev* ev;

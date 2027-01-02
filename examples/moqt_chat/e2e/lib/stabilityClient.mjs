@@ -11,7 +11,12 @@
 // measured here, not from the UI badge).
 
 import puppeteer from "puppeteer-core";
-import { defaultRoom, E2E_SERVER_URL, withDefaultRoom } from "./args.mjs";
+import {
+	defaultRoom,
+	E2E_SERVER_URL,
+	hubOnly,
+	withDefaultRoom,
+} from "./args.mjs";
 import { resolveChromeLaunch } from "./chromeLaunch.mjs";
 import { keyOf, nostrLogin } from "./nostrE2e.mjs";
 import {
@@ -190,8 +195,12 @@ export const WT_INSTRUMENTATION_SCRIPT = `
  * @param {string[]} [opts.chromeArgs]  extra Chrome switches (e.g.
  *   --ignore-certificate-errors-spki-list=<spki> for a wss:// QMux dial,
  *   which cannot pin the certificate by hash)
+ * @param {object} [opts.launch] more options of puppeteer.launch(), e.g.
+ *   natLab.mjs's for a browser in another network namespace
  * @param {string} [opts.transport]    join-form transport mode seeded into
  *   the saved prefs: "auto" (the default), "quic" or "qmux"
+ * @param {boolean} [opts.direct] direct (WebRTC) links between the browsers:
+ *   off by default, the gates of the hub scenarios measure the hub's path
  * @param {(page) => Promise<void>} [opts.beforeConnect] runs on the loaded join screen, before Join
  * @param {boolean} [opts.expectClosed] a final screen instead of connected
  *   is the expected outcome (client.closedReason)
@@ -234,11 +243,11 @@ function withGuestLogin(opts) {
  * is live; later default-room joins go there. */
 export async function recreateDefaultRoom(client, opts) {
 	const c = creator(opts.pageUrl, DEFAULT_HOST_KEY);
-	defaultRoom.id = ""; // else the page would open the old room's link
 	await client.page?.close().catch(() => {});
 	await connectClient(client, {
 		...opts,
 		pageUrl: c.pageUrl,
+		newRoom: true,
 		initScripts: c.initScripts,
 		beforeConnect: c.beforeConnect,
 	});
@@ -260,6 +269,7 @@ export async function createRoomClient(opts, n, mode = "open") {
 	const client = await joinOnce({
 		...opts,
 		pageUrl: c.pageUrl,
+		newRoom: true,
 		initScripts: [...c.initScripts, ...(opts.initScripts ?? [])],
 		beforeConnect: async (page) => {
 			await c.beforeConnect(page);
@@ -280,9 +290,12 @@ async function joinOnce({
 	serverUrl,
 	certHash,
 	participantId,
+	newRoom,
 	initScripts,
 	chromeArgs,
+	launch,
 	transport,
+	direct,
 	beforeConnect,
 	expectClosed,
 }) {
@@ -302,6 +315,7 @@ async function joinOnce({
 			"--use-fake-ui-for-media-stream",
 			...(chromeArgs ?? []),
 		],
+		...launch,
 	});
 	const client = {
 		tag: participantId,
@@ -316,8 +330,10 @@ async function joinOnce({
 		serverUrl,
 		certHash,
 		participantId,
+		newRoom,
 		initScripts,
 		transport,
+		direct,
 		beforeConnect,
 		expectClosed,
 	}).catch(async (err) => {
@@ -339,7 +355,8 @@ export function launchChrome(opts) {
 }
 
 /** (Re)connect an existing client object's browser to the room. Usable both
- * for the initial join and for a rejoin after the server came back. */
+ * for the initial join and for a rejoin after the server came back. newRoom:
+ * the page is to create a room, so it does not open the default one's link. */
 export async function connectClient(
 	client,
 	{
@@ -347,8 +364,10 @@ export async function connectClient(
 		serverUrl,
 		certHash,
 		participantId,
+		newRoom,
 		initScripts = [],
 		transport,
+		direct,
 		beforeConnect,
 		expectClosed,
 	},
@@ -373,9 +392,10 @@ export async function connectClient(
 	// and the transport gates (loss/jitter/plc) must measure the network
 	// path, not worklet CPU (see noiseSuppressionDefault in joinPrefs.ts).
 	// E2E_RNNOISE=1 keeps the production default (RNNoise on) instead.
-	const nsOffUrl = new URL(withDefaultRoom(pageUrl));
-	if (process.env.E2E_RNNOISE !== "1") nsOffUrl.searchParams.set("ns", "0");
-	await page.goto(nsOffUrl.href);
+	const roomUrl = newRoom ? pageUrl : withDefaultRoom(pageUrl);
+	const url = new URL(direct ? roomUrl : hubOnly(roomUrl));
+	if (process.env.E2E_RNNOISE !== "1") url.searchParams.set("ns", "0");
+	await page.goto(url.href);
 	await page.waitForFunction(
 		(h) => document.querySelector('input[data-testid="certHash"]')?.value === h,
 		{ timeout: JOIN_TIMEOUT_MS },

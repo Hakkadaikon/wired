@@ -56,12 +56,14 @@ static void h3qxt_hook(u64 sid, wired_span d, int fin) {
 }
 
 static int h3qxt_handler_hits;
+static u8  h3qxt_peer[16]; /* x->peer of the latest call */
 static int h3qxt_dynhdr_seen;
 
 static int h3qxt_hello(void* ctx, wired_http_exchange* x) {
   static const u8 hi[] = "hi";
   (void)ctx;
   h3qxt_handler_hits++;
+  bytes_memcpy(h3qxt_peer, x->peer.addr, 16);
   bytes_memcpy(x->body->p + x->body->len, hi, 2);
   x->body->len += 2;
   return 1;
@@ -163,6 +165,7 @@ static void test_h3qx_get_handler(void) {
   CHECK(r.headers.n == 3 && r.headers.p[2] == 0xd9);
   CHECK(r.body.n == 2 && r.body.p[0] == 'h' && r.body.p[1] == 'i');
   CHECK(h3qxt_handler_hits == 1);
+  CHECK(h3qxt_peer[10] == 0xff && h3qxt_peer[12] == 127 && h3qxt_peer[15] == 1);
   h3qxt_end();
 }
 

@@ -4,7 +4,8 @@ name: AF_XDP
 # one emulates both: a veth pair, the server's end driven by AF_XDP in
 # generic (SKB/copy) mode, and the guide's quic-go probe sending HTTP/3
 # from a network namespace on the other end, then picoquic a download over
-# two paths (scripts/xdp_smoke.sh).
+# two paths (scripts/xdp_smoke.sh), then a browser voice, pictures and
+# messages over WebRTC, on IPv4 and IPv6 (scripts/xdp_webrtc.sh).
 # Zero-copy driver mode (XDP_DRV) needs real hardware and stays untested.
 on:
   push:
@@ -12,7 +13,10 @@ on:
       - "src/**"
       - "examples/word_list/**"
       - "guide/probe/**"
+      - "examples/webrtc_interop/**"
+      - "examples/moqt_chat/e2e/**"
       - "scripts/xdp_smoke.sh"
+      - "scripts/xdp_webrtc.sh"
       - "interop/**"
       - ".github/workflows/xdp.yml"
   pull_request:
@@ -20,7 +24,10 @@ on:
       - "src/**"
       - "examples/word_list/**"
       - "guide/probe/**"
+      - "examples/webrtc_interop/**"
+      - "examples/moqt_chat/e2e/**"
       - "scripts/xdp_smoke.sh"
+      - "scripts/xdp_webrtc.sh"
       - "interop/**"
       - ".github/workflows/xdp.yml"
   workflow_dispatch:
@@ -53,6 +60,47 @@ jobs:
         with:
           name: veth-smoke-two-paths
           path: build/xdp-logs
+
+  # The runner image ships Chrome and Firefox.
+  webrtc:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+
+      - name: build the endpoint
+        run: nix develop -c just ninja examples/webrtc_interop/wired_server
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: guide/go.mod
+
+      - name: build probe
+        run: (cd guide && go build -o ../build/probe ./probe)
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: install the e2e dependencies
+        run: (cd examples/moqt_chat/e2e && npm ci)
+
+      - name: WebRTC over AF_XDP on a veth pair, IPv4 and IPv6
+        # As root, Firefox refuses the runner user's home and runtime folder.
+        run: |
+          sudo env -u XDG_RUNTIME_DIR HOME=/root PATH="$PATH" \
+            CHROME_PATH="$(command -v google-chrome)" \
+            FIREFOX_PATH="$(command -v firefox)" \
+            sh scripts/xdp_webrtc.sh ./examples/webrtc_interop/wired_server \
+            ./build/probe ./build/webrtc-runs chrome firefox
+
+      # One small record per run: counters only, no captures and no keys.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: webrtc-xdp-runs
+          path: build/webrtc-runs
 
   # The interop runner with the wired server on AF_XDP instead of a UDP
   # socket (SERVER_PARAMS=af_xdp, interop/run_endpoint.sh): the frames the

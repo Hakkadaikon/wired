@@ -20,6 +20,7 @@ import {
 	FakeWebTransport,
 	MSG_PUBLISH,
 	MSG_SUBSCRIBE,
+	OWN_ALIAS,
 	requestOk,
 	stubWebTransport,
 } from "./fakeWebTransport";
@@ -46,7 +47,7 @@ const subscribeOk = (dynamicGroups?: bigint) =>
 	encodeControlFrame(
 		0x4n,
 		encodeSubscribeOk({
-			trackAlias: 9n,
+			trackAlias: OWN_ALIAS,
 			parameters: [],
 			trackProperties:
 				dynamicGroups === undefined
@@ -94,6 +95,142 @@ describe("MoqtChatClient for a transport switch", () => {
 	});
 });
 
+describe("a hub with room for two tracks", () => {
+	async function crowded(spares: number) {
+		const { fake, client } = await connect(false);
+		let room = 2;
+		fake.autoAnswer = () => {
+			if (room === 0) return refusal();
+			room--;
+			return requestOk();
+		};
+		const names = () =>
+			fake
+				.requestsOf(MSG_PUBLISH)
+				.map((r) => bytesToUtf8(decodePublish(r.request.body).trackName));
+		const onGiveWay = vi.fn(async () => {});
+		const taken: Promise<boolean>[] = [];
+		for (let i = 0; i < spares; i++)
+			taken.push(
+				client.publishSpareTrack(utf8ToBytes(`s${i}`), 8n, 1n, onGiveWay),
+			);
+		await flush();
+		/** The hub sees the resets and ends its side. */
+		const letGo = async () => {
+			for (const r of fake.requestsOf(MSG_PUBLISH))
+				if (r.aborted) {
+					room++;
+					r.replies.end();
+				}
+			await flush();
+		};
+		const publish = (name: string) =>
+			client.publishTrack(utf8ToBytes(name), 7n);
+		return { fake, client, names, onGiveWay, taken, letGo, publish };
+	}
+	const refusal = () =>
+		encodeControlFrame(
+			0x5n,
+			encodeRequestError({
+				errorCode: 0n,
+				retryInterval: 0n,
+				errorReason: new Uint8Array(0),
+			}),
+		);
+
+	it("the spare ones give way to another, once the hub let go of them", async () => {
+		const t = await crowded(2);
+		expect(await Promise.all(t.taken)).toEqual([true, true]);
+		const camera = t.publish("camera");
+		await flush();
+		expect(t.onGiveWay).toHaveBeenCalledOnce();
+		expect(t.names()).toEqual(["s0", "s1", "camera"]); // not yet again
+		await t.letGo();
+		expect(t.names()).toEqual(["s0", "s1", "camera", "camera"]);
+		expect(await camera).toBe(true);
+	});
+
+	it("they still stand while their last word goes out", async () => {
+		const t = await crowded(2);
+		let said = () => {};
+		t.onGiveWay.mockReturnValue(new Promise((r) => (said = () => r())));
+		void t.publish("camera");
+		await flush();
+		const aborted = () => t.fake.requestsOf(MSG_PUBLISH).map((r) => r.aborted);
+		expect(aborted()).toEqual([false, false, false]);
+		said();
+		await flush();
+		expect(aborted()).toEqual([true, true, false]);
+	});
+
+	it("two refused at once: the spare ones end once, each is tried again", async () => {
+		const t = await crowded(2);
+		const both = Promise.all([t.publish("camera"), t.publish("screen")]);
+		await flush();
+		await t.letGo();
+		expect(await both).toEqual([true, true]);
+		expect(t.onGiveWay).toHaveBeenCalledOnce();
+		expect(t.names().slice(4)).toEqual(["camera", "screen"]);
+	});
+
+	it("still refused after that: no third try, and none for a later one", async () => {
+		const t = await crowded(2);
+		t.fake.autoAnswer = () => refusal();
+		const camera = t.publish("camera");
+		await flush();
+		await t.letGo();
+		expect(await camera).toBe(false);
+		expect(await t.publish("screen")).toBe(false);
+		expect(t.names()).toEqual(["s0", "s1", "camera", "camera", "screen"]);
+	});
+
+	it("a refusal that comes in when they are gone still counts", async () => {
+		const t = await crowded(2);
+		const answer = t.fake.autoAnswer;
+		t.fake.autoAnswer = () => undefined;
+		const late = t.publish("screen");
+		await flush();
+		t.fake.autoAnswer = answer;
+		const camera = t.publish("camera");
+		await flush();
+		await t.letGo();
+		expect(await camera).toBe(true);
+		t.fake.requestsOf(MSG_PUBLISH)[2].replies.push(refusal());
+		expect(await late).toBe(true);
+		expect(t.onGiveWay).toHaveBeenCalledOnce();
+	});
+
+	it("those of an earlier session do not count", async () => {
+		const t = await crowded(2);
+		const fake = new FakeWebTransport();
+		stubWebTransport(() => fake);
+		const ready = t.client.connect("https://hub.example/", [], false);
+		fake.startControl();
+		fake.resolveReady();
+		await ready;
+		fake.autoAnswer = () => refusal();
+		expect(await t.publish("camera")).toBe(false);
+		expect(t.onGiveWay).not.toHaveBeenCalled();
+	});
+
+	it("without spare ones a refusal is final", async () => {
+		const t = await crowded(0);
+		t.fake.autoAnswer = () => refusal();
+		expect(await t.publish("camera")).toBe(false);
+		expect(t.names()).toEqual(["camera"]);
+	});
+
+	it("a PUBLISH that ends unanswered leaves them alone", async () => {
+		const t = await crowded(1);
+		t.fake.autoAnswer = () => undefined;
+		const camera = t.publish("camera");
+		await flush();
+		t.fake.requestsOf(MSG_PUBLISH)[1].replies.end();
+		expect(await camera).toBe(false);
+		expect(t.onGiveWay).not.toHaveBeenCalled();
+	});
+});
+
 describe("a publisher with dynamic Groups", () => {
 	// REQUEST_UPDATE (0x02), Length (vi64, 9), the hub's odd Request ID 1, then either
 	// NEW_GROUP_REQUEST (0x32) = 6 or SUBSCRIBER_PRIORITY (0x20) = 5.
@@ -114,6 +251,20 @@ describe("a publisher with dynamic Groups", () => {
 			decodePublish((await published(cb)).req.request.body).trackProperties;
 		expect(await props(() => {})).toMatchObject([{ type: 0x30n, num: 1n }]);
 		expect(await props()).toEqual([]);
+	});
+
+	it("tells the hub how long it may keep the Objects (MAX_CACHE_DURATION)", async () => {
+		const props = async (cb?: () => void) => {
+			const { fake, client } = await connect(false);
+			await client.publishTrack(utf8ToBytes("user1/x"), 7n, cb, 10_000n);
+			const [{ request }] = fake.requestsOf(MSG_PUBLISH);
+			return decodePublish(request.body).trackProperties;
+		};
+		expect(await props()).toMatchObject([{ type: 0x04n, num: 10_000n }]);
+		expect(await props(() => {})).toMatchObject([
+			{ type: 0x04n, num: 10_000n },
+			{ type: 0x30n, num: 1n },
+		]);
 	});
 
 	it("hands NEW_GROUP_REQUEST on and answers each update once", async () => {
@@ -143,7 +294,7 @@ describe("a publisher with dynamic Groups", () => {
 describe("requestNewGroup", () => {
 	async function subscribed(dynamicGroups?: bigint) {
 		const { fake, client } = await connect(false);
-		const done = client.subscribeTrack(utf8ToBytes("user2/x"), "x");
+		const done = client.subscribeTrack(utf8ToBytes("user2/camera"), "x");
 		await flush();
 		const req = fake.requestsOf(MSG_SUBSCRIBE)[0];
 		req.replies.push(subscribeOk(dynamicGroups));

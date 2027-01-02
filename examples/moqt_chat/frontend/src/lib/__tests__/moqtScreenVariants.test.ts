@@ -5,19 +5,14 @@
 // participant behind a Group gate, the per-tile quality selection through
 // SWITCH_FROM, and the unchanged single-subscription path everywhere the
 // extension is off.
+
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-	CANDIDATE_PARTICIPANT_IDS,
-	decodeRequestUpdate,
-	MoqtChatClient,
-} from "../moqtClient";
+import { decodeRequestUpdate, MoqtChatClient } from "../moqtClient";
 import {
 	CAMERA_TRACK,
 	isScreenTrackAlias,
 	MoqtScreenClient,
 	ownScreenTrackAlias,
-	SCREEN_ALIAS_OFFSET,
-	SCREEN_LO_ALIAS_OFFSET,
 	SCREEN_SSTS_THRESHOLD_KBPS,
 	type ScreenGroupGate,
 	type ScreenVariant,
@@ -50,12 +45,18 @@ import {
 	startScreenSharePipeline,
 } from "../screenSharePipeline";
 import {
+	CANDIDATE_PARTICIPANT_IDS,
+	SCREEN_ALIAS_OFFSET,
+	SCREEN_LO_ALIAS_OFFSET,
+} from "../trackAlias";
+import {
 	FakeWebTransport,
 	hubSetupBody,
 	MSG_PUBLISH,
 	MSG_PUBLISH_NAMESPACE,
 	MSG_SUBSCRIBE,
 	must,
+	OWN_ALIAS,
 	requestOk,
 	sendVideoOnce,
 	stubWebTransport,
@@ -93,7 +94,11 @@ async function session(opts: { hubAlgs?: bigint[] } = {}) {
 const subscribeOk = () =>
 	encodeControlFrame(
 		0x4n,
-		encodeSubscribeOk({ trackAlias: 9n, parameters: [], trackProperties: [] }),
+		encodeSubscribeOk({
+			trackAlias: OWN_ALIAS,
+			parameters: [],
+			trackProperties: [],
+		}),
 	);
 
 function paramsHex(body: Uint8Array): string {
@@ -577,7 +582,7 @@ describe("MoqtScreenClient variants: subscribing", () => {
 		const largest = encodeControlFrame(
 			0x4n,
 			encodeSubscribeOk({
-				trackAlias: 9n,
+				trackAlias: OWN_ALIAS,
 				parameters: [{ type: 0x09n, value: { group: 4n, object: 1n } }],
 				trackProperties: [],
 			}),
@@ -1027,7 +1032,7 @@ describe("review round 1: receive side", () => {
 			encodeControlFrame(
 				0x4n,
 				encodeSubscribeOk({
-					trackAlias: 9n,
+					trackAlias: OWN_ALIAS,
 					parameters: [{ type: 0x09n, value: { group, object: 0n } }],
 					trackProperties: [],
 				}),
@@ -1156,7 +1161,7 @@ describe("asking for a new Group (draft-ietf-moq-transport-23 9.19.19)", () => {
 		encodeControlFrame(
 			0x4n,
 			encodeSubscribeOk({
-				trackAlias: 9n,
+				trackAlias: OWN_ALIAS,
 				parameters:
 					largest === undefined
 						? []

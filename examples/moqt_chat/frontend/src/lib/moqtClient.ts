@@ -110,6 +110,13 @@ import {
 	requireConnected,
 	SendFailedError,
 } from "./sendErrors";
+import {
+	CANDIDATE_PARTICIPANT_IDS,
+	chatRouteOf,
+	nostrTrackAlias,
+	ownTrackAlias,
+} from "./trackAlias";
+import { TrackGate } from "./trackGate";
 import { readUniStreamHeader } from "./uniStreamHeader";
 
 // Incoming datagrams queued before the read loop takes them. Chrome's
@@ -149,6 +156,7 @@ const MSG_TYPE_NAMESPACE_DONE = 0xen;
 const MSG_TYPE_GOAWAY = 0x10n;
 // The Track Property that lets subscribers ask for a new Group (10.6).
 const PROPERTY_DYNAMIC_GROUPS = 0x30n;
+const PROPERTY_MAX_CACHE_DURATION = 0x04n;
 // SETUP (9.1): its Type doubles as the control stream's type (6.4.1).
 const MSG_TYPE_SETUP = 0x2f00n;
 
@@ -214,70 +222,9 @@ export const ATTACHMENT_WRITE_BATCH_CHUNKS = 4;
 // same shape of header.
 export const SUBGROUP_HEADER_TYPE = 0x50n;
 
-// Fixed id pool: membership itself comes from namespace discovery, but each
-// id's index is its Track Alias (ownTrackAlias below), so ids stay a small
-// fixed list.
-// ponytail: raise/replace with alias negotiation if the room needs more.
 /** How long a connect waits for the hub's SETUP: the room hub's own
  * deadline for ours (CHATPEND_SETUP_MS, examples/moqt_chat/server/gate/chatpend.c). */
 export const HUB_SETUP_TIMEOUT_MS = 5000;
-
-export const CANDIDATE_PARTICIPANT_IDS = ["user1", "user2", "user3", "user4"];
-
-export function candidateParticipantIds(localId: string): string[] {
-	return CANDIDATE_PARTICIPANT_IDS.filter((id) => id !== localId);
-}
-
-// Track Alias is scoped per session (draft-23 3.1.3): the hub tells each
-// subscriber, in SUBSCRIBE_OK, the alias its relayed Objects will carry.
-// It keeps the publisher's own alias whenever that number is free in the
-// subscriber's session and rewrites it only on a clash. Every client in
-// this fixed room PUBLISHes under a deterministic alias derived from its
-// own candidate-list index, so the numbers never clash, the hub passes
-// them through unchanged, and an incoming Object's sender resolves from
-// that same fixed table.
-export function ownTrackAlias(localId: string): bigint {
-	const idx = CANDIDATE_PARTICIPANT_IDS.indexOf(localId);
-	return BigInt(Math.max(idx, 0));
-}
-
-export function participantForTrackAlias(
-	trackAlias: bigint,
-): string | undefined {
-	return CANDIDATE_PARTICIPANT_IDS[Number(trackAlias)];
-}
-
-// The Nostr tracks' aliases sit above the camera range (moqtScreenClient.ts:
-// screen at POOL * 2 + 2, then screen-lo and camera, POOL each), one POOL
-// per NOSTR_TRACKS entry, in table order.
-const POOL = BigInt(CANDIDATE_PARTICIPANT_IDS.length);
-const NOSTR_ALIAS_OFFSET = POOL * 5n + 2n;
-
-export function nostrTrackAlias(localId: string, track: NostrTrack): bigint {
-	const i = NOSTR_TRACKS.findIndex((t) => t.track === track);
-	return NOSTR_ALIAS_OFFSET + BigInt(i) * POOL + ownTrackAlias(localId);
-}
-
-/** The participant and Nostr track a Track Alias names, if it is one. */
-export function nostrTrackOfAlias(
-	alias: bigint,
-): { participant: string; track: NostrTrack } | undefined {
-	const n = alias - NOSTR_ALIAS_OFFSET;
-	const t = n >= 0n ? NOSTR_TRACKS[Number(n / POOL)] : undefined;
-	const participant = participantForTrackAlias(n % POOL);
-	return t && participant ? { participant, track: t.track } : undefined;
-}
-
-/** A chat or Nostr Track Alias's sender and track; undefined otherwise. */
-function chatRouteOf(
-	alias: bigint,
-): { participant: string; track: NostrTrack } | undefined {
-	const participant =
-		alias < POOL ? participantForTrackAlias(alias) : undefined;
-	return participant
-		? { participant, track: "chat" }
-		: nostrTrackOfAlias(alias);
-}
 
 // --- certificate fingerprint pinning --------------------------------------
 
@@ -499,6 +446,16 @@ export type RoomSessionOf = (
 	url: string,
 ) => Promise<{ url: string; token?: string }>;
 
+// In ascending type order, as encodeKvpList needs them.
+function trackProperties(dynamicGroups: boolean, maxCacheMs?: bigint) {
+	return [
+		...(maxCacheMs === undefined
+			? []
+			: [{ type: PROPERTY_MAX_CACHE_DURATION, num: maxCacheMs }]),
+		...(dynamicGroups ? [{ type: PROPERTY_DYNAMIC_GROUPS, num: 1n }] : []),
+	];
+}
+
 /** subscribeTrack's extra options. `params`: experimental extension
  * parameters (SWITCH_FROM, SWITCHING_SET_ASSIGNMENT) -- sent only when the
  * hub advertised SSTS_ALGORITHMS (trackSwitching), silently left out
@@ -533,10 +490,32 @@ interface Request {
 	/** Sends a REQUEST_UPDATE (9.5), or nothing while the last one is not
 	 * answered: any MAX_REQUEST_UPDATES (9.1.7) allows one outstanding. */
 	update(parameters: MessageParam[]): void;
+	/** Resolves when the hub's side of the stream is over. */
+	ended: Promise<void>;
 	/** FIN our side: the request stays alive (6.4.2.2). */
 	close(): void;
 	/** Reset our side and stop reading: cancels the request (6.4.2.3). */
 	cancel(): void;
+	/** Cancels the request too; resolves once the hub ended its side, so it
+	 * has let go of what the request held. */
+	withdraw(): Promise<void>;
+}
+
+/** What became of a PUBLISH. */
+type Published = { req?: Request; accepted: boolean; refused: boolean };
+
+/** The tracks of publishSpareTrack. */
+interface SpareTracks {
+	sent: Promise<Published>[];
+	onGiveWay: () => Promise<void>;
+	/** Set once they have to go; resolves when the hub let go of them. */
+	gone?: Promise<void>;
+}
+
+async function endSpares({ sent, onGiveWay }: SpareTracks): Promise<void> {
+	await onGiveWay();
+	const tracks = await Promise.all(sent);
+	await Promise.all(tracks.map((t) => t.req?.withdraw()));
 }
 
 /** WebTransport.close() throws on a session the browser already ended
@@ -637,12 +616,17 @@ function isInternalError(body: Uint8Array): boolean {
 }
 
 /** SUBSCRIBE_OK's Largest Object (undefined: nothing published yet), or
- * null when the track must not be processed: the body does not decode, or
- * it carries a Mandatory Track Property this client does not know (3.7). */
-function subscribeOkLargest(body: Uint8Array): Location | undefined | null {
+ * null when the track must not be processed: the body does not decode,
+ * it carries a Mandatory Track Property this client does not know (3.7), or
+ * its Track Alias is not `confirm`ed (another subscription has it). */
+function subscribeOkLargest(
+	body: Uint8Array,
+	confirm: (alias: bigint) => boolean,
+): Location | undefined | null {
 	try {
 		const ok = decodeSubscribeOk(body);
 		if (hasUnknownMandatoryProperty(ok.trackProperties)) return null;
+		if (!confirm(ok.trackAlias)) return null;
 		return largestObjectOf(ok.parameters);
 	} catch {
 		return null;
@@ -781,9 +765,12 @@ export class MoqtChatClient {
 	// Every SUBSCRIBE by its caller's label ("user2", "user2/audio", ...):
 	// in flight or established. A label is never subscribed twice at once.
 	#subs = new Map<string, Promise<Request | undefined>>();
+	#spares: SpareTracks | undefined;
 	#subscribed = new Set<string>();
 	// Each label's track name: what a transport switch subscribes again.
 	#trackNames = new Map<string, Uint8Array>();
+	// The Track Aliases those subscriptions' Objects may come under.
+	#gate = new TrackGate();
 	#kind?: "webtransport" | "qmux-ws";
 	// Histories by the Request ID their fill stream's FETCH_HEADER carries
 	// (the SUBSCRIBE's), until it ends.
@@ -929,6 +916,8 @@ export class MoqtChatClient {
 			this.#nextRequestId = 0n;
 			this.#subs.clear();
 			this.#subscribed.clear();
+			this.#spares = undefined;
+			this.#gate = new TrackGate();
 			this.#fetches.clear();
 			this.#hubSsts = undefined;
 			const hubSetup = new Promise<void>((resolve) => {
@@ -1442,7 +1431,7 @@ export class MoqtChatClient {
 		const send: Send = (t, body) =>
 			void writer.write(encodeControlFrame(t, body)).catch(() => {});
 		let updating = false;
-		void readControlFrames(
+		const ended = readControlFrames(
 			reader,
 			(r) => {
 				if (!resolveFirst) {
@@ -1459,6 +1448,7 @@ export class MoqtChatClient {
 		return {
 			requestId,
 			first,
+			ended,
 			update: (parameters) => {
 				if (updating) return;
 				updating = true;
@@ -1474,6 +1464,10 @@ export class MoqtChatClient {
 				void writer.abort().catch(() => {});
 				void reader.cancel().catch(() => {});
 			},
+			withdraw: () => {
+				void writer.abort().catch(() => {});
+				return ended;
+			},
 		};
 	}
 
@@ -1482,12 +1476,50 @@ export class MoqtChatClient {
 	 * Resolves true once the hub answers REQUEST_OK, so a namespace announced
 	 * after it only ever names tracks a subscriber can already find.
 	 * `onNewGroupRequest`: the track has dynamic Groups (10.6), and a
-	 * subscriber asks for one newer than Group `group` - 1 (0: any). */
+	 * subscriber asks for one newer than Group `group` - 1 (0: any).
+	 * `maxCacheMs`: how long the hub may keep an Object for later readers
+	 * (MAX_CACHE_DURATION); absent, as long as it likes.
+	 * A hub takes only so many tracks per session: when it refuses this one,
+	 * the spare ones (publishSpareTrack) end, and it is tried once more. */
 	async publishTrack(
 		trackName: Uint8Array,
 		trackAlias: bigint,
 		onNewGroupRequest?: (group: bigint) => void,
+		maxCacheMs?: bigint,
 	): Promise<boolean> {
+		const send = () =>
+			this.#publish(trackName, trackAlias, onNewGroupRequest, maxCacheMs);
+		const before = this.#spares;
+		const first = await send();
+		const spares = before ?? this.#spares;
+		if (!first.refused || !spares) return first.accepted;
+		spares.gone ??= endSpares(spares);
+		await spares.gone;
+		this.#spares = undefined;
+		return (await send()).accepted;
+	}
+
+	/** publishTrack for a track the session can do without. Before these end
+	 * to make room for another track, `onGiveWay` may send a last word on
+	 * them. */
+	async publishSpareTrack(
+		trackName: Uint8Array,
+		trackAlias: bigint,
+		maxCacheMs: bigint,
+		onGiveWay: () => Promise<void>,
+	): Promise<boolean> {
+		const sent = this.#publish(trackName, trackAlias, undefined, maxCacheMs);
+		this.#spares ??= { sent: [], onGiveWay };
+		this.#spares.sent.push(sent);
+		return (await sent).accepted;
+	}
+
+	async #publish(
+		trackName: Uint8Array,
+		trackAlias: bigint,
+		onNewGroupRequest?: (group: bigint) => void,
+		maxCacheMs?: bigint,
+	): Promise<Published> {
 		const req = await this.#request(
 			MSG_TYPE_PUBLISH,
 			(requestId) =>
@@ -1497,16 +1529,17 @@ export class MoqtChatClient {
 					trackName,
 					trackAlias,
 					parameters: [],
-					trackProperties: onNewGroupRequest
-						? [{ type: PROPERTY_DYNAMIC_GROUPS, num: 1n }]
-						: [],
+					trackProperties: trackProperties(
+						onNewGroupRequest !== undefined,
+						maxCacheMs,
+					),
 				}),
 			onPublishUpdate(onNewGroupRequest),
 		);
 		const reply = await req?.first;
-		if (reply?.type === MSG_TYPE_REQUEST_OK) return true;
-		req?.close();
-		return false;
+		const accepted = reply?.type === MSG_TYPE_REQUEST_OK;
+		if (!accepted) req?.close();
+		return { req, accepted, refused: reply?.type === MSG_TYPE_REQUEST_ERROR };
 	}
 
 	/** Whether the SUBSCRIBE sent under this label (a participant id for
@@ -1532,6 +1565,7 @@ export class MoqtChatClient {
 	): Promise<boolean> {
 		if (this.#subs.has(label)) return false;
 		this.#trackNames.set(label, trackName);
+		this.#gate.ask(label, bytesToUtf8(trackName));
 		const fill = history !== undefined;
 		const extra = this.trackSwitching ? (opts.params ?? []) : [];
 		// The fill's Request ID, registered before the SUBSCRIBE goes out (its
@@ -1585,10 +1619,16 @@ export class MoqtChatClient {
 			reply = await req?.first;
 		}
 		const ok = reply?.type === MSG_TYPE_SUBSCRIBE_OK;
-		const largest = req && reply && ok ? subscribeOkLargest(reply.body) : null;
+		// An answer to a subscription already given up (below) opens nothing.
+		const mine = this.#subs.get(label) === pending;
+		const confirm = (alias: bigint) =>
+			!mine || this.#gate.confirm(label, alias);
+		const largest =
+			req && reply && ok ? subscribeOkLargest(reply.body, confirm) : null;
 		if (!req || largest === null) {
-			if (this.#subs.get(label) === pending) this.#subs.delete(label);
-			// A SUBSCRIBE_OK we cannot process is cancelled (3.7); a refusal FINed.
+			if (mine) this.#endSub(label);
+			// A SUBSCRIBE_OK we cannot process is cancelled (3.7), as is one under
+			// another live subscription's alias; a refusal FINed.
 			if (ok) req?.cancel();
 			else req?.close();
 			noHistory();
@@ -1597,7 +1637,7 @@ export class MoqtChatClient {
 		// The label was given up (unsubscribe / forgetSubscription) or taken by
 		// a newer SUBSCRIBE while this answer was in flight: it is not ours to
 		// mark, and nobody wants the subscription any more.
-		if (this.#subs.get(label) !== pending) {
+		if (!mine) {
 			req?.cancel();
 			noHistory();
 			return true;
@@ -1634,6 +1674,10 @@ export class MoqtChatClient {
 		if (!pending) return;
 		this.#subs.delete(label);
 		this.#subscribed.delete(label);
+		this.#gate.retire(
+			label,
+			pending.then((req) => req?.ended),
+		);
 		void pending.then((req) => req?.close());
 	}
 
@@ -1642,9 +1686,14 @@ export class MoqtChatClient {
 	unsubscribe(label: string): void {
 		const pending = this.#subs.get(label);
 		if (!pending) return;
+		this.#endSub(label);
+		this.#cancelSub(pending);
+	}
+
+	#endSub(label: string): void {
 		this.#subs.delete(label);
 		this.#subscribed.delete(label);
-		this.#cancelSub(pending);
+		this.#gate.close(label);
 	}
 
 	#cancelSub(pending: Promise<Request | undefined>): void {
@@ -1658,7 +1707,7 @@ export class MoqtChatClient {
 	 * cancel() withdraws it (6.4.2.3: a reset, not a FIN). */
 	async publishNamespace(
 		suffix: string[],
-	): Promise<{ cancel(): void } | undefined> {
+	): Promise<{ cancel(): void; first: Promise<unknown> } | undefined> {
 		return this.#request(MSG_TYPE_PUBLISH_NAMESPACE, (requestId) =>
 			encodeNamespaceRequest({
 				requestId,
@@ -1670,9 +1719,11 @@ export class MoqtChatClient {
 
 	/** Joins the room's discovery: announces wired/moqt_chat/<room>/<own id>
 	 * and watches the wired/moqt_chat/<room> prefix (4.1-4.2). Call once every
-	 * track a peer should find is PUBLISHed. */
+	 * track a peer should find is PUBLISHed. Resolves once the hub has taken
+	 * the announcement: a switch closes its old session then, and with no
+	 * successor known the peers would see us leave. */
 	async announce(): Promise<void> {
-		await this.publishNamespace([this.#localId]);
+		const own = await this.publishNamespace([this.#localId]);
 		await this.#request(
 			MSG_TYPE_SUBSCRIBE_NAMESPACE,
 			(requestId) =>
@@ -1683,6 +1734,7 @@ export class MoqtChatClient {
 				}),
 			(r) => this.#onNamespacePush(r),
 		);
+		await own?.first;
 	}
 
 	#onNamespacePush({ type, body }: Reply): void {
@@ -1725,10 +1777,10 @@ export class MoqtChatClient {
 		this.#attachmentReassemblers.delete(peer);
 		for (const [label, pending] of this.#subs) {
 			if (label !== peer && !label.startsWith(`${peer}/`)) continue;
-			this.#subs.delete(label);
-			this.#subscribed.delete(label);
+			this.#endSub(label);
 			this.#cancelSub(pending);
 		}
+		this.#gate.closeMember(peer);
 	}
 
 	// Ends the history waiting under rid, if any is still waiting: a
@@ -1815,7 +1867,7 @@ export class MoqtChatClient {
 		}
 	}
 
-	// Same alias routing as #readOneUniStream, over the session's datagram
+	// Same routing as #readOneUniStream, over the session's datagram
 	// path: only the audio track sends OBJECT_DATAGRAMs (chat and every other
 	// track are stream-borne), so a chat-range alias here has no consumer and
 	// is dropped, and anything else goes to onUnknownDatagram. A datagram
@@ -1831,28 +1883,30 @@ export class MoqtChatClient {
 		for (;;) {
 			const { value, done } = await reader.read();
 			if (done || !value) break;
-			this.#routeDatagram(value);
+			void this.#routeDatagram(value);
 		}
 	}
 
-	#routeDatagram(bytes: Uint8Array): void {
+	async #routeDatagram(bytes: Uint8Array): Promise<void> {
 		let datagram: ReturnType<typeof decodeObjectDatagram>;
 		try {
 			datagram = decodeObjectDatagram(bytes);
 		} catch {
 			return;
 		}
-		if (datagram.trackAlias >= BigInt(CANDIDATE_PARTICIPANT_IDS.length)) {
-			this.#callbacks.onUnknownDatagram?.(datagram);
-		}
+		const trackAlias = await this.#gate.trackOf(datagram.trackAlias);
+		if (trackAlias !== undefined && !chatRouteOf(trackAlias))
+			this.#callbacks.onUnknownDatagram?.({ ...datagram, trackAlias });
 	}
 
 	// Reads only enough of the stream to decode its header, then routes by
-	// kind and Track Alias: a chat alias (0..N-1, this room's candidate-list
+	// kind and by the track's number in the room's table, which replaces the
+	// session's Track Alias in the header (trackGate.ts): a chat alias (0..N-1, this room's candidate-list
 	// range) has its chat Objects parsed here; anything else (the audio
 	// track's separate alias range, moqtVoiceClient.ts's ownAudioTrackAlias,
 	// or the screen track's alias range, moqtScreenClient.ts) is handed to
-	// onUnknownUniStream instead.
+	// onUnknownUniStream instead. A stream of no track we subscribed to is
+	// cancelled unread.
 	async #readOneUniStream(stream: ReadableStream<Uint8Array>): Promise<void> {
 		const reader = stream.getReader();
 		const head = await readUniStreamHeader(reader);
@@ -1861,9 +1915,10 @@ export class MoqtChatClient {
 		if (head.kind === "fetch")
 			return this.#readFetchStream(head.requestId, rest, reader);
 		if (head.kind === "control") return this.#readServerControl(rest, reader);
-		const { header } = head;
-		// The publisher's own alias, unmodified by the relay (ownTrackAlias).
-		const route = chatRouteOf(header.trackAlias);
+		const trackAlias = await this.#gate.trackOf(head.header.trackAlias);
+		if (trackAlias === undefined) return void reader.cancel().catch(() => {});
+		const header = { ...head.header, trackAlias };
+		const route = chatRouteOf(trackAlias);
 		if (!route) {
 			this.#callbacks.onUnknownUniStream?.(header, rest, reader);
 			return;

@@ -23,7 +23,9 @@
 | moqt_chat の raw QUIC の参加 | raw QUIC で `examples/moqt_chat` に入るクライアント | raw QUIC のセッションはトークンを示せないので、Login required のルームに入れず、ルームも作れない。入れるのは開いている Open のルームだけである | [moqt_chat のサーバー 5.5](../../../examples/moqt_chat/server.md#55-raw-quic-の参加) |
 | Object のエンドツーエンド暗号化(SFRAME / Secure Objects) | エンドツーエンドの暗号化が必要なアプリケーション | 外部の仕組みである | [draft-moq-transport-22.md](../../features/draft-moq-transport-22.md) |
 | 失効と PKI の運用 | 証明書を管理する運用者 | CRL、OCSP、CA の発行規則、ピン留め、参照識別子の組み立ては呼び出し側の方針である | [rfc5280.md](../../features/rfc5280.md)、[rfc9525.md](../../features/rfc9525.md) |
-| 古い TLS と QUIC が置き換える部分 | TLS 1.3 を使えないクライアント | TLS 1.2 以前は実装していない。QUIC の経路ではレコード層、KeyUpdate メッセージ、EndOfEarlyData、ミドルボックス互換モードを使わない。QUIC がこれらを置き換える。TCP 上の `wired_https_*` が使うレコード層(`tlsrec`)はこの項目に含めず、台帳の対象とする。TCP のクライアントは KeyUpdate を受け取ると受信の鍵を進め、update_requested に応答する([HTTPS クライアント 3.4](https-client.md#34-ハンドシェイク後のメッセージは-newsessionticket-と-keyupdate-を受け付ける)) | [rfc9846.md](../../features/rfc9846.md) |
+| 古い TLS と QUIC が置き換える部分 | TLS 1.3 を使えないクライアント | TLS 1.2 以前は実装していない。例外は WebRTC が使う DTLS 1.2 のサーバー([WebRTC](webrtc.md))である。QUIC の経路ではレコード層、KeyUpdate メッセージ、EndOfEarlyData、ミドルボックス互換モードを使わない。QUIC がこれらを置き換える。TCP 上の `wired_https_*` が使うレコード層(`tlsrec`)はこの項目に含めず、台帳の対象とする。TCP のクライアントは KeyUpdate を受け取ると受信の鍵を進め、update_requested に応答する([HTTPS クライアント 3.4](https-client.md#34-ハンドシェイク後のメッセージは-newsessionticket-と-keyupdate-を受け付ける)) | [rfc9846.md](../../features/rfc9846.md) |
+| TURN サーバー | サーバーの UDP ポートに届かない WebRTC のブラウザー | 中継のサーバー(RFC 8656)は実装しない。moqt_chat では、直接の接続が作れないペアを MoQT のハブが中継する | [WebRTC の詳細設計](../../design/webrtc.md) |
+| WebRTC のオファーを出す役割 | ブラウザー以外の WebRTC のサーバーへつなぐアプリケーション | スタックはアンサーだけを返す。フルの ICE エージェントと DTLS クライアントの役割は実装しない | [rfc8445.md](../../features/rfc8445.md) の対象外 |
 
 MoQT について記録した、対象に戻す条件は次のとおりである。どれかが生じると、対応する対象外の項目が対象に戻る。
 

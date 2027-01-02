@@ -20,7 +20,7 @@
 | [脅威モデル](threat-model.md) | SDK が検査する性質とアプリケーションに任せる性質、監査台帳の概要、freestanding による攻撃面 | wired を実際のトラフィックの前に置くかを決めるとき |
 | [暗号](crypto.md) | AEAD、Key Update、署名、X25519 の検査と、プリミティブごとの検査の種類 | 暗号のコードを変更・レビューするとき |
 | [証明書チェーンと X.509](pki.md) | チェーンの検証の順序、X.509 と DER の検査、有効期間とホスト名の検査の分担 | PKI のコードを変更・レビューするとき |
-| [プロトコルごとの防御](protocols.md) | QUIC、HTTP/3、WebTransport、MoQT の検査 | プロトコルのコードを変更・レビューするとき |
+| [プロトコルごとの防御](protocols.md) | QUIC、HTTP/3、WebTransport、MoQT、WebRTC の検査 | プロトコルのコードを変更・レビューするとき |
 | [既知の制限](limitations/README.md) | 既知の制約と、意図して仕様から外れている点(層ごと) | 制約を確かめるとき |
 
 ### 1.2 監査の記録
@@ -28,7 +28,7 @@
 | 文書 | 開くとき | 現状 |
 |---|---|---|
 | [脆弱性台帳](vuln-ledger.md) | ある攻撃の種類やアドバイザリについて、判定とテストを知りたいとき | 859 行、すべて `done`: `fixed` 68、`already-safe` 291、`n/a` 500(2026-11-11) |
-| [機能がないために該当しない脆弱性](feature-gaps.md) | wired にない機能を追加するとき | 25 の機能グループに台帳の 51 行 |
+| [機能がないために該当しない脆弱性](feature-gaps.md) | wired にない機能を追加するとき | 24 の機能グループに台帳の 51 行 |
 | [BoringSSL のテストベクター](boringssl-vectors.md) | あるプリミティブについて BoringSSL の判定を知りたいとき | 1634 件: pass 1523、fail 0、skip 111 |
 | [Wycheproof のテストベクター](wycheproof-vectors.md) | どの攻撃入力を拒否するかを知りたいとき | 6296 件: 正答 6141(うち 54 件は構造上の正答)、fail 0、skip 155 |
 

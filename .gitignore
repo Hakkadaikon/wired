@@ -24,6 +24,15 @@
 /fuzz/fuzz_qxrec
 /fuzz/fuzz_wshead
 /fuzz/fuzz_wsframe
+/fuzz/fuzz_stun
+/fuzz/fuzz_rtp
+/fuzz/fuzz_h1post
+/fuzz/fuzz_rtcsdp
+/fuzz/fuzz_dtls
+/fuzz/fuzz_sctp
+/fuzz/fuzz_rtcpeer
+/fuzz/fuzz_pxyhdr
+/fuzz/fuzz_rtcpcc
 /fuzz/crash-*
 /fuzz/leak-*
 /fuzz/oom-*

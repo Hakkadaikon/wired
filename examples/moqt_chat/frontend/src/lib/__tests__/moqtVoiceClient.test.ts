@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { JitterBufferManager } from "../jitterBuffer";
-import { CANDIDATE_PARTICIPANT_IDS, ownTrackAlias } from "../moqtClient";
 import { sendOrderOf } from "../moqtTransport";
 import { MoqtVoiceClient, ownAudioTrackAlias } from "../moqtVoiceClient";
 import {
@@ -16,6 +15,7 @@ import {
 	hexToBytes,
 	MoqtMalformedTrackError,
 } from "../moqtWire";
+import { CANDIDATE_PARTICIPANT_IDS, ownTrackAlias } from "../trackAlias";
 import { fakeChatClient, fakeWebTransport } from "./fakeVoiceTransport";
 
 describe("ownAudioTrackAlias", () => {

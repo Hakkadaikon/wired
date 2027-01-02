@@ -1,0 +1,7 @@
+POST /rtc?room=1 HTTP/1.1
+Host: a.example
+Origin: https://b.example
+Expect: 100-continue
+Content-Length: 5
+
+hello

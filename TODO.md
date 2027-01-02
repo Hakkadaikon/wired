@@ -1,198 +1,230 @@
-# WebRTC: a third transport, P2P first
+# WebRTC: what is left
 
-**Goal:** add WebRTC as a transport for the moqt_chat voice/video/data path,
-selected in this order per participant pair: (1) WebRTC peer-to-peer via ICE,
-(2) the existing MoQT over WebTransport/QUIC path, (3) the existing QMux/TCP
-fallback path. CUBIC stays the default congestion control for the QUIC/QMux
-paths; this work does not touch BBRv3 (tracked separately).
+The WebRTC stack (`src/app/webrtc/`, `src/tls/dtls/`), direct connections
+between moqt_chat participants and their fallback to the hub over
+WebTransport/QUIC and then QMux over WebSocket are in the tree. Design:
+`docs/design/webrtc.md`. Limits: `docs/security/limitations/webrtc.md`.
+Requirements with no test yet: the `[ ]` items of the WebRTC ledgers
+(`docs/features/README.md` 5.11).
 
-**Why this order:** WebRTC P2P gives the lowest latency and no relay load on
-our server when both peers can reach each other directly. When ICE cannot
-find a working candidate pair (symmetric NAT on both sides, UDP fully
-blocked, etc.), the existing server-relayed paths already work and become
-the fallback — in that order, because WebTransport/QUIC is the faster of the
-two existing paths and QMux/TCP is the universal fallback already used today
-when UDP itself is blocked.
+CUBIC stays the default congestion control for the QUIC/QMux paths; this
+work does not touch BBRv3 (tracked separately).
 
 **Out of scope (decided, do not implement without asking first):**
 - **TURN.** No relay server of our own. When ICE has no direct path, the
   client falls through to WebTransport/QUIC or QMux instead of relaying
   WebRTC media through a TURN server. This removes RFC 8656 and most of the
   STUN/TURN credential and permission machinery from scope.
-- Browser-to-browser MoQT/QUIC or QMux (those two paths stay server-relayed,
-  as today). WebRTC is the only peer-to-peer leg.
-- Anything not named in the phases below (no speculative codecs, no
-  simulcast/SVC, no mobile-native clients) unless a later phase's extraction
-  finds it load-bearing for Chrome/Firefox interop.
-
-## Phases (run in parallel once Phase 0 is done; each is independently usable)
-
-All three media/data phases depend only on Phase 0 (ICE/DTLS/SRTP transport
-setup) and the SDK's existing TLS 1.3 / crypto primitives noted there. They
-do not depend on each other — voice, video and the data channel can be
-built, tested, and landed in any order once Phase 0's connection exists.
-
-### Phase 0: P2P connection setup (ICE + DTLS + SRTP keying) — do this first
-
-This is the shared foundation every other phase needs: without a working
-ICE-negotiated, DTLS-secured transport, there is no path to carry RTP, RTCP
-or SCTP over.
-
-1. **Extract requirements to EARS**, from primary sources only (IETF
-   datatracker / rfc-editor, not summaries), per the repo's
-   `hymme:loopeng-extract` skill:
-   - RFC 8445 (ICE), RFC 8489 (STUN), RFC 8838 (Trickle ICE), RFC 8839 (SDP
-     for ICE), RFC 7675 (STUN consent freshness).
-   - RFC 9147 (DTLS 1.3) — check first whether it fully supersedes RFC 6347
-     (DTLS 1.2) for our purpose, or whether a real-browser interop test
-     forces 1.2 support too; record the finding before implementing.
-   - RFC 5764 (DTLS-SRTP keying, the `use_srtp` extension) and RFC 8122 /
-     RFC 8842 (SDP fingerprint / setup attributes).
-   - RFC 8866 (SDP) and RFC 3264 (offer/answer) — only the subset JSEP
-     (RFC 8829, superseded by RFC 9429 — check which is current) actually
-     requires for audio/video/data m-lines.
-   - RFC 8825 through RFC 8827 (WebRTC overview, security considerations,
-     security architecture) for the invariants that constrain every choice
-     below (e.g. mandatory encryption, consent freshness).
-   - State explicitly in the extraction ledger: no TURN (RFC 8656 excluded
-     by this plan), no browser-to-browser MoQT/QMux.
-2. State machine and concurrency here (ICE candidate gathering and
-   connectivity checks racing against a timeout, DTLS handshake racing ICE
-   completion) are exactly the shape `hymme:loop-engineering` (TLA+) is for —
-   use it, per the repo's existing rule for state machines with real
-   concurrency.
-3. **Crypto gaps to fill in `src/crypto/` before this can work** (confirm
-   against the spec text, this is a first pass, not exhaustive):
-   - DTLS 1.2 and/or 1.3 handshake state machine — the SDK's `src/tls/` is
-     TLS-1.3-only today and is NOT a drop-in, because DTLS adds its own
-     record layer, retransmission, and (1.2) cookie exchange. Decide reuse
-     vs. new state machine during extraction, not during coding.
-   - HMAC-SHA1 (`src/crypto/symmetric/hash/` has SHA-1 already; HMAC-SHA1 is
-     new) — needed for the STUN message-integrity attribute.
-   - AES in counter mode for SRTP (RFC 3711 default cipher; RFC 7714 is the
-     AES-GCM alternative and may let us reuse the existing AES-GCM code
-     instead — check which one(s) Chrome/Firefox actually offer before
-     picking).
-   - SRTP/SRTCP packet transform (RFC 3711 framing, replay window, MKI) is
-     new regardless of which cipher is chosen.
-   - STUN message framing, the fingerprint/integrity attributes, and the
-     ICE-specific STUN usage (priority, USE-CANDIDATE, ICE-CONTROLLING/
-     CONTROLLED) are new.
-   - `src/crypto/pki/cert/selfcert` (self-signed cert generation) and P-256
-     look reusable for the DTLS certificate fingerprint; confirm during
-     extraction rather than assuming.
-4. TDD implementation in `src/app/webrtc/` (new domain; follow
-   `.claude/rules/naming-and-unity-build.md` for the module prefix, MECE
-   layout, and the three-point build gate in `build-and-verify.md`).
-5. **Verification reality check, do this before claiming interop:** this
-   SDK's own loopback test proves nothing about compliance
-   (`.claude/rules/rfc-and-verification-layers.md`). ICE/DTLS/SRTP must be
-   checked against at least one independent real implementation — a real
-   browser (Chrome and Firefox, both engines differ on ICE/DTLS details) is
-   the natural target here, not just another wired-to-wired test.
-
-### Phase 1: Voice (RTP/RTCP audio over the Phase-0 transport)
-
-Depends only on Phase 0.
-
-1. Extract requirements to EARS from: RFC 3550 (RTP/RTCP), RFC 8834 (media
-   transport/RTP usage in WebRTC), RFC 7587 (Opus RTP payload — the chat
-   frontend already uses Opus via `micPipeline.ts`/`voiceReceivePipeline.ts`,
-   so no new audio codec), RFC 4585 (RTCP feedback profile, AVPF), RFC 8888
-   (RTCP congestion-control feedback — note Chrome's actual bandwidth
-   estimator, REMB/transport-cc, has no RFC and the relevant drafts are
-   expired; record this as a known gap rather than silently skipping).
-2. TDD implementation: RTP/RTCP packetization of the existing Opus frames,
-   jitter buffer (note `examples/moqt_chat/frontend/src/lib/jitterBuffer.ts`
-   already exists for the MoQT path — decide reuse vs. a server-side
-   RTP-specific one), loss/feedback handling.
-3. Real-peer verification: Chrome and Firefox `getUserMedia`/`RTCPeerConnection`
-   audio, not just a wired-to-wired loopback.
-
-### Phase 2: Video (RTP video over the Phase-0 transport)
-
-Depends only on Phase 0 (not on Phase 1 — can be built in parallel with it).
-
-1. Extract requirements to EARS from: RFC 7741 (VP8 RTP payload — the chat
-   frontend's `screenSharePipeline.ts` already uses VP8, so likely no new
-   video codec for parity with the existing path) and RFC 6184 (H.264, only
-   if real-browser interop testing shows VP8-only is insufficient —
-   determine this with a spike before committing to H.264's much larger
-   RFC). RFC 9628 (VP9) only if needed for the same reason.
-2. TDD implementation: RTP video packetization (VP8's payload format has its
-   own fragmentation/picture-ID rules, distinct from audio), keyframe
-   request handling (PLI/FIR via RTCP feedback, RFC 4585).
-3. Real-peer verification against Chrome and Firefox video.
-
-### Phase 3: Data channel (SCTP over DTLS)
-
-Depends only on Phase 0 (not on Phase 1 or 2 — can be built in parallel).
-
-1. Extract requirements to EARS from: RFC 8831 (WebRTC data channels),
-   RFC 8832 (data channel establishment protocol, DCEP), RFC 8261 (DTLS
-   encapsulation of SCTP), RFC 9260 (SCTP — this alone is 133 pages; scope
-   the extraction to the subset DCEP actually needs, e.g. do we need
-   multi-homing, do we need RFC 9653's zero-checksum extension — check
-   whether Chrome/Firefox send zero-checksum SCTP by default, since getting
-   this wrong silently drops data channels).
-2. TDD implementation of the SCTP association needed under DTLS, then DCEP
-   channel open/close, then the ordered/unordered and reliable/partial-
-   reliability delivery modes the API exposes.
-3. Real-peer verification against Chrome and Firefox `RTCDataChannel`.
+- Browser-to-browser MoQT/QUIC or QMux (those two paths stay server-relayed).
+  WebRTC is the only peer-to-peer leg.
+- H.264 and VP9, SVC, mobile-native clients: Opus and VP8 match the MoQT
+  path and are enough for Chrome and Firefox.
 
 ## Bridging WebRTC participants into a moqt_chat room (server side)
 
-Once Phase 0 + at least Phase 1 land, the server must let a WebRTC
-participant and a MoQT participant share one room:
+The bridge (`examples/moqt_chat/server/rtc/`, `POST /rtc`) is in the tree and
+described in `examples/moqt_chat/server.md` 5.6. It stays off on Fly.io.
 
-- The server terminates each WebRTC participant's audio/video (it is the
-  other ICE candidate) and re-publishes it as MoQT objects into the room's
-  existing tracks, and the reverse direction too. Since the frontend already
-  standardizes on Opus and VP8, this should be a reframing/retiming step
-  (RTP timestamp → MoQT object grouping, keyframe alignment), not a
-  transcode — confirm this holds once real RTP streams are in hand.
-- `examples/moqt_chat/frontend/src/lib/transportSwitch.ts` already chooses
-  among transports for the existing paths; the fallback order in this
-  document (WebRTC P2P → WebTransport/QUIC → QMux) extends that same
-  selection logic with a new first candidate, not a separate code path.
-- Fly.io: the existing UDP ports (`examples/moqt_chat/fly.toml`) are for
-  MoQT/QUIC. WebRTC ICE needs its own UDP port range (or reuse via ICE's own
-  multiplexing — check whether this is practical), and the existing
-  `shared-cpu-1x` / 512 MB machine size may not hold once per-participant
-  DTLS/SRTP crypto and RTP jitter buffers are added — measure before
-  assuming.
-- **Security surface:** unauthenticated UDP (STUN binding requests) now
-  reaches the server before any TLS/DTLS handshake completes. Amplification-
-  attack mitigation (STUN's own anti-amplification guidance, rate limiting)
-  and fuzzing of the pre-auth parse path are required, not optional, before
-  this ships to the public Fly deployment.
+- [x] CPU and memory under the limits of a `shared-cpu-1x` / 512 MB machine,
+      emulated on a local host: 2.7% of a core and 29 MiB for four bridged
+      participants (`docs/performance/webrtc-bridge.md`).
+- [ ] Before the bridge is turned on at Fly.io: check on the real machine the
+      memory with the guest kernel included, and that STUN, DTLS and SRTP pass
+      Fly's UDP path with `WIRED_NO_DF`. Turn on the PROXY protocol in the
+      same deploy (`server.md` 1.4).
 
-## Ledgers and documentation (keep in step, per `no-compat.md`)
+## Media
 
-- New `docs/features/<spec>.md` ledgers per the repo's `FORMAT.md`, one
-  per RFC actually implemented against (not one giant "WebRTC" ledger).
-- `examples/moqt_chat/server.md` and the frontend's relevant docs need the
-  new transport and its fallback behavior documented in the same change
-  that ships it.
-- Update `guide/` pages that describe transport selection.
+- [x] Congestion control for the RTP we send: NADA and the circuit breaker
+      (RFC 8083), fed by transport-cc, RFC 8888 or receiver reports.
 
-## Open questions for the next session (do not guess past these)
+## Speed and stability
 
-- DTLS 1.2 vs. 1.3 for the handshake — confirm which browsers actually
-  offer before building only one.
-- AES-CM vs. AES-GCM for SRTP — confirm from real browser SDP/DTLS
-  negotiation, not from the RFCs' existence alone.
-- Whether H.264/VP9 are needed at all, or VP8/Opus parity with the existing
-  MoQT path is sufficient — decide with a spike against real Chrome/Firefox,
-  not in the abstract.
-- SCTP scope inside RFC 9260 — likely far less than the full 133-page RFC;
-  scope it during extraction, not by reading the whole RFC into every task.
-- Fly.io port/capacity plan for WebRTC ICE once Phase 0's real traffic
-  shape is known.
+Each item is evaluated first: measure before and after under the same
+conditions, keep the change only when it helps and fits the design rules (no
+libc, one worker per peer, no transcoding), and record the numbers, also when
+the answer is "no". Close an item with either the change or the reason.
 
-This file intentionally stops at scoping and phase breakdown. Detailed
-requirement extraction (EARS), the TLA+ modeling Phase 0's state machine
-needs, and the task-by-task implementation plan are work for the next
-session, via `hymme:loopeng-extract` → `hymme:loop-engineering` →
-`superpowers:writing-plans` → `superpowers:subagent-driven-development`,
-the same pipeline already used for BBRv3 (`tasks/bbr3-plan.md`) in this repo.
+Crypto:
+
+- [x] CR-1. When the same key protects many packets, SRTP reuses the expanded
+      AES key and the GHASH table and changes only the IV. (Keys are already
+      kept per direction; confirm nothing is recomputed per packet.)
+      Already so: the key and the GHASH table are set up once (230 ns);
+      protecting a 100-byte packet takes 68 ns in all.
+- [x] CR-2. Where both profiles are offered, DTLS-SRTP picks AES-GCM before
+      AES-CTR with HMAC; check it also holds against real browsers' offers.
+      Already so: GCM is picked whatever the order; Chrome and Firefox both
+      end on it. Safari not seen.
+- [x] CR-3. Crypto is measured at packet sizes (100 to 1440 bytes), not only
+      on large blocks, for SRTP GCM and CM, on x86-64 and aarch64; the
+      benchmark can be repeated after every crypto change.
+      Done: `bench/srtp/srtp_bench.c`. aarch64 has not been measured.
+- [x] CR-4. Where AES-GCM runs on packet-sized input, the AES and GHASH
+      instructions are interleaved in one pass.
+      Done: sealing 1200 bytes went from 375 to 213 ns, opening from 357 to
+      237 ns.
+
+Packet I/O:
+
+- [x] IO-1. When one step produces several datagrams for WebRTC peers, they
+      leave in one `sendmmsg` call, as QUIC's do.
+      Not taken: `sendmmsg` saves 3 to 6 % per datagram and is slower for
+      one. IO-2 replaces it, and QUIC uses it too.
+- [x] IO-2. While a video frame of equal-sized packets is sent, they leave
+      through UDP GSO, if it pays at our packet sizes and rates.
+      Done: forwarding a 6000-byte frame to two viewers went from 46.4 to
+      29.0 µs of CPU time.
+- [x] IO-3. When a verified packet is forwarded, it passes no queue or copy
+      that is not needed; measure the cycles per forwarded packet by stage.
+      Done: measured by stage; `sendmsg` (650 ns) was the largest, and IO-2
+      cuts it. The copy for resending stays.
+- [x] IO-4. The UDP socket buffers fit the media load, and the host settings
+      for it are documented.
+      Done: already 512 KiB; `docs/performance/tuning/send.md` 8 has the
+      host setting.
+- [x] IO-5. If the kernel drops datagrams at our socket, the server's log
+      shows the count.
+      Done: `udp receive drops` in the log, on the UDP socket only (not
+      AF_XDP).
+- [x] IO-6. Where several workers share the UDP port, decide whether WebRTC
+      can run there too (steering one peer's packets to one worker).
+      Not taken: workers are chosen by QUIC connection ID, a WebRTC peer has
+      none, and rooms belong to one worker.
+
+Forwarding and rate control:
+
+- [x] RC-1. The send rate is the lower of a delay-based and a loss-based
+      estimate; audio and video are both counted, headers included.
+      Done: NADA for delay, TFRC loss as the upper bound, overhead counted.
+- [x] RC-2. If one receiver's path degrades, only that receiver's video
+      degrades; the publisher is never slowed to the slowest receiver.
+      Done: the publisher is asked to fit the fastest viewer; slower ones
+      get frames left out.
+- [x] RC-3. If the oldest queued packet waits longer than one frame time
+      (33 ms), whole frames are skipped until the queue is empty.
+      Done with 1000 ms instead: 33 ms cut the frames shown at 1 Mbit/s from
+      89 to 4 in the simulation.
+- [x] RC-4. While the media is below the estimate, decide whether padding
+      should probe for more; bounded, and never for an idle stream.
+      Not taken: a relay cannot send more than the publisher does, so the
+      room found would not be used.
+- [x] RC-5. If retransmissions pile up, new and resent packets together stay
+      below the rate the receiver acknowledges, and a lost retransmission is
+      noticed without waiting for a full round-trip timeout.
+      Done: resends come out of the same rate, and the browser's next NACK
+      tells of a lost one; nothing waits for a timeout.
+- [x] RC-6. When frames are left out, the sequence numbers and picture IDs
+      are rewritten without a gap or a duplicate, and video resumes only at a
+      key frame.
+      Done: tested for sequence numbers and picture IDs.
+- [x] RC-7. If loss cannot be repaired in time, a key frame is asked for with
+      PLI, not FIR; while nobody can use a key frame, none is asked for.
+      Done.
+- [x] RC-8. Evaluate L4S (ECT(1) marking and its feedback).
+      Not taken: neither Chrome 159 nor Firefox 152 offers ECN feedback by
+      default.
+
+Browser side (moqt_chat frontend):
+
+- [x] FE-1. If loss or retransmission grows on a direct connection, the video
+      bitrate falls before the resolution or the frame rate.
+      Done for the camera at 5 % loss and 150 ms round trip or more, where
+      freezes fell from 10.4 to 6.9 s in 25 s. Below that a lower bitrate
+      gained nothing.
+- [x] FE-2. If bandwidth or CPU runs short, the screen keeps its resolution
+      and the camera its frame rate (`degradationPreference`).
+      Done: Firefox used to shrink a 1280-wide screen to 320 and now keeps
+      it.
+- [x] FE-3. When an audio packet is lost, in-band FEC (or RED) covers it
+      instead of a retransmission.
+      Done: RED between Chromes cut concealed voice at 5 % loss from 1.0 to
+      0.1 %, for 33 kbit/s. Firefox keeps Opus FEC.
+- [x] FE-4. The receive buffer target fits the use: conversation low, screen
+      without audio lowest.
+      Not taken: a target of 0 changed nothing, and 150 ms added 35 to 120
+      ms of delay.
+- [x] FE-5. If the connection state becomes `failed`, or stays
+      `disconnected` for too long, the pair returns to the hub at once.
+      Already so, on the next 20 ms tick.
+- [x] FE-6. While raw video passes through the page, colour conversions and
+      copies are as few as the browser allows.
+      Not taken: the browsers already pass frames without a copy or a colour
+      conversion.
+- [x] FE-7. Bridged and direct connections count NACK, PLI, freezes and
+      jitter-buffer delay on both sides, and a long run can be summarised.
+      Done: `window.__wiredLinkTap` in the page, one log line per peer on
+      the server.
+
+Connection set-up:
+
+- [x] CN-1. Evaluate carrying DTLS inside ICE checks and the SCTP start
+      parameters in SDP (fewer round trips to the first media); still drafts,
+      so only if a shipping browser speaks them.
+      Not taken: Chrome 159 and Firefox 152 send neither by default.
+- [x] CN-2. If UDP is blocked, evaluate ICE over TCP (RFC 6544) on the TCP
+      port for members that only speak WebRTC.
+      Not taken: both browsers could, but whoever can send `POST /rtc` has a
+      TLS connection and already falls back to QMux over WebSocket, while ICE
+      over TCP is not TLS and stops at the same strict networks.
+
+Capacity:
+
+- [x] CP-1. Measure how many forwarded streams one core carries with real
+      encrypted traffic, and doubt any result that looks too good.
+      The hub takes four bridged participants, and that is the limit it
+      reaches first: their 12 video and 12 voice streams (7.1 Mbit/s out)
+      passed whole at 1 ms of CPU per 80 ms. So no figure for a full core is
+      given: it would be extrapolated, on a loopback path without a network
+      card.
+
+## Next: several qualities, a common media format, WHIP and WHEP
+
+Starts after the WebRTC work above has been merged and runs in production. In
+this order, each with its own EARS ledger from the then current revision, its
+own security audit, and off by default on the server:
+
+End-to-end encryption is not part of these items: it is decided as a layer of
+its own. So the hub reads only the headers and the catalog of MS-1, never the
+media payload.
+
+- [ ] MS-1. Media format and catalog for MoQT (LOC and MSF, both drafts): a
+      publisher lists its tracks, with codec, size, frame rate and bitrate,
+      and which of them are the same picture in another quality. moqt_chat
+      publishes and reads that catalog in place of its own track names.
+- [ ] MS-2. The moqt_chat frontend publishes two qualities of the camera
+      when the room has use for the smaller one, and each viewer subscribes
+      to the one its path carries (track switching).
+- [ ] MS-3. Simulcast for bridged participants (RFC 8853 with RFC 8851 and
+      8852): each quality of a browser becomes one track of MS-1, and a slow
+      viewer gets the small one instead of a thinned-out large one. Measure
+      the publisher's CPU and upstream before and after.
+- [ ] MS-4. WHIP (RFC 9725) and WHEP (draft) on the server's HTTP side, so
+      that other software can publish into a room and play one. Needs the
+      room's authorisation as a bearer token, DELETE and Location, and a limit
+      per address; `POST /rtc` is then the same code.
+
+## Verification
+
+- [x] DTLS 1.2 with Chrome (version 146 with a field-trial flag; later ones
+      have no switch for it), besides OpenSSL and Firefox.
+- [x] WebRTC over IPv6 (in gVisor's network stack), and through the AF_XDP
+      driver over IPv4 on a veth pair.
+- [x] WebRTC over IPv6 through the AF_XDP driver: the job `webrtc` of
+      `.github/workflows/xdp.yml`.
+- [ ] Local security e2e for moqt_chat (`just e2e-sec`, apart from
+      `e2e-load`): a hostile client for MoQT and for WebRTC beside healthy
+      ones of both kinds, one scenario at a time with `--scenario=A-01`. A:
+      tokens, NIP-05 and who may subscribe. B: malformed MoQT, SDP, STUN,
+      DTLS, SRTP, SCTP and RTCP, and datagrams of no protocol on the shared
+      port. C: floods of connections, rooms, direct links, media, tracks and
+      STUN. D: id takeover, mixed paths, consent, a host that leaves, a room
+      that ended. E: bad events, tags and media. F: addresses shown by
+      direct links, direct links off, `--webrtc` guests beside MoQT ones,
+      forced fallback, video over the rate of the path. G: NIP-05 answers
+      that loop or never end, and secrets in the log. Every scenario checks
+      that the server lives, the bad session ends in time, the healthy
+      clients notice nothing and a new client can still join. First A-01 to
+      A-06, B-01 to B-05, C-01 to C-03, F-01 to F-03.
+- [x] The records of the browser runs are in
+      `docs/verification/webrtc-runs/`.

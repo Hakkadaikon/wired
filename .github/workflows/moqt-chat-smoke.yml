@@ -1,0 +1,92 @@
+# Opens the deployed moqt_chat as two people would, after either half of it
+# was published: the page (docs.yml) or the hub (moqt-chat-deploy.yml).
+# examples/moqt_chat/e2e/run-prod-smoke.mjs has the steps. It reads the
+# deployment and never changes it: no deploy, no Fly token, no write scope.
+#
+# The steps that need a room run only when the secret MOQT_CHAT_SMOKE_KEY (a
+# Nostr key used for nothing else, hex or nsec) and the variable
+# MOQT_CHAT_SMOKE_NIP05 (name@domain, an address naming that key) are set:
+# the hub opens rooms for verified creators only. Without them the run
+# carries a warning.
+name: moqt_chat smoke
+
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: ["Docs", "moqt_chat deploy"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+  actions: read
+
+# A run holds a room and seats of the hub, so the next one waits.
+concurrency:
+  group: moqt-chat-smoke
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    if: >-
+      github.repository == 'Hakkadaikon/wired' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      HOST: ${{ vars.MOQT_CHAT_HOST }}
+      PORT: ${{ vars.MOQT_CHAT_PORT }}
+    steps:
+      # A push can publish both halves, and either may finish first.
+      - name: Wait for the page and the hub
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          active() {
+            for w in docs.yml moqt-chat-deploy.yml; do
+              gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$w/runs?branch=main&per_page=20" \
+                --jq '.workflow_runs[] | select(.status != "completed") | .html_url'
+            done
+          }
+          for _ in $(seq 75); do
+            left=$(active)
+            if [ -z "$left" ]; then exit 0; fi
+            echo "still running: $left"
+            sleep 20
+          done
+          echo "::error::a publishing workflow is still running after 25 minutes"
+          exit 1
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: install the e2e dependencies
+        working-directory: examples/moqt_chat/e2e
+        run: npm ci
+
+      # The runner image ships Chrome.
+      - name: Two people in the deployed chat
+        working-directory: examples/moqt_chat/e2e
+        env:
+          MOQT_CHAT_SMOKE_KEY: ${{ secrets.MOQT_CHAT_SMOKE_KEY }}
+          NIP05: ${{ vars.MOQT_CHAT_SMOKE_NIP05 }}
+        run: |
+          CHROME_PATH=$(command -v google-chrome)
+          export CHROME_PATH
+          if [ -z "$MOQT_CHAT_SMOKE_KEY" ]; then
+            echo "::warning::MOQT_CHAT_SMOKE_KEY is not set: no room was opened, media was not checked"
+          fi
+          timeout 600 node run-prod-smoke.mjs --stun="$HOST:$PORT" \
+            --nip05="$NIP05" --report="$RUNNER_TEMP/smoke.json"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: moqt-chat-smoke
+          path: ${{ runner.temp }}/smoke.json
+          if-no-files-found: ignore

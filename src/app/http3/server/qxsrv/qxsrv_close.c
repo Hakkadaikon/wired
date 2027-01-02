@@ -88,8 +88,9 @@ static void qxsrv_settle_qmux(qxsrv* q, qxsrv_conn* c) {
 static void qxsrv_phase_none(qxsrv* q, qxsrv_conn* c) { (void)q, (void)c; }
 
 static void (*const qxsrv_settle_by[])(qxsrv*, qxsrv_conn*) = {
-    [QXSRV_FREE] = qxsrv_phase_none,    [QXSRV_TLS] = qxsrv_phase_none,
-    [QXSRV_QMUX] = qxsrv_settle_qmux,   [QXSRV_WS_HEAD] = qxsrv_phase_none,
+    [QXSRV_FREE] = qxsrv_phase_none,    [QXSRV_PROXY] = qxsrv_phase_none,
+    [QXSRV_TLS] = qxsrv_phase_none,     [QXSRV_QMUX] = qxsrv_settle_qmux,
+    [QXSRV_WS_HEAD] = qxsrv_phase_none, [QXSRV_POST] = qxsrv_phase_none,
     [QXSRV_DRAIN] = qxsrv_settle_drain,
 };
 
@@ -140,8 +141,9 @@ static void qxsrv_reap_drain(qxsrv* q, qxsrv_conn* c) {
 }
 
 static void (*const qxsrv_reap_by[])(qxsrv*, qxsrv_conn*) = {
-    [QXSRV_FREE] = qxsrv_phase_none,  [QXSRV_TLS] = qxsrv_phase_none,
-    [QXSRV_QMUX] = qxsrv_reap_qmux,   [QXSRV_WS_HEAD] = qxsrv_ws_reap,
+    [QXSRV_FREE] = qxsrv_phase_none,  [QXSRV_PROXY] = qxsrv_phase_none,
+    [QXSRV_TLS] = qxsrv_phase_none,   [QXSRV_QMUX] = qxsrv_reap_qmux,
+    [QXSRV_WS_HEAD] = qxsrv_ws_reap,  [QXSRV_POST] = qxsrv_post_reap,
     [QXSRV_DRAIN] = qxsrv_reap_drain,
 };
 

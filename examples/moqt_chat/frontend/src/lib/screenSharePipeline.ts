@@ -178,6 +178,9 @@ export type ScreenSharePipelineDeps = {
 	 * PUBLISH costs no second encode. Turning on forces a keyframe, so lo's
 	 * first Group starts aligned with hi's. */
 	loActive?: () => boolean;
+	/** Whether anyone is served by the hub (default always): while false
+	 * nothing is encoded, and the first frame after it is a keyframe. */
+	hubActive?: () => boolean;
 	/** The captured track's contentHint (default "detail", text/UI; the
 	 * camera passes "motion"). When given it also goes to the encoder's
 	 * config, since pushed frames (the camera) have no captured track. */
@@ -345,6 +348,13 @@ export async function startScreenSharePipeline(
 			age >= VIEWER_KEYFRAME_MS &&
 			age < KEYFRAME_INTERVAL_MS - REQUEST_MS);
 	let loWasActive = false;
+	let wasActive = true;
+	const paused = () => {
+		const active = deps.hubActive?.() ?? true;
+		if (active && !wasActive) lastKeyframeAt = -Infinity;
+		wasActive = active;
+		return !active;
+	};
 	// The lanes fed this frame: hi always, lo while loActive() holds.
 	const activeLanes = (): Lane[] => {
 		const loOn = variants && (deps.loActive?.() ?? true);
@@ -419,6 +429,10 @@ export async function startScreenSharePipeline(
 		},
 		pushFrame: (frame) => {
 			if (pipeline.stopped) return false;
+			if (paused()) {
+				frame.close?.();
+				return false;
+			}
 			const now = performance.now();
 			for (const lane of lanes) adapt(lane, bitrateTick(lane.rate, now));
 			const fed = activeLanes();

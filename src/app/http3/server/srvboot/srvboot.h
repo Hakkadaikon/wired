@@ -159,6 +159,12 @@ typedef struct {
    * interface with one IP address of each family. The client opens the paths;
    * which one carries data is wired_srvrun_opt.path_policy. */
   u32 max_paths;
+  /** RFC 9287 3: 1 leaves the grease_quic_bit transport parameter out, so a
+   * client keeps the QUIC Bit of every packet set; 0 (the default)
+   * advertises it. A run with wired_srvrun_opt.on_udp sets it itself: the
+   * bit is what tells QUIC from the other protocols on the port (RFC 9443
+   * 3). */
+  int no_grease_quic_bit;
 } wired_srvboot_id;
 
 /** RFC 9000 17.2: 1 if dg is a long-header Initial datagram (a Handshake or

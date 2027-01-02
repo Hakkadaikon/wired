@@ -4,10 +4,11 @@
 import type { Event } from "nostr-tools";
 import type { ChatMessage, MoqtChatState } from "@/stores/moqtChatStore";
 import { urlError } from "./joinForm";
-import { CANDIDATE_PARTICIPANT_IDS, type ChatAttachment } from "./moqtClient";
+import type { ChatAttachment } from "./moqtClient";
 import { httpsToMoqt, relayHttps } from "./moqtUri";
 import { acceptPresence, handRaised } from "./nostrRoom";
 import { type RoomLink, withRoom } from "./roomLink";
+import { CANDIDATE_PARTICIPANT_IDS } from "./trackAlias";
 
 export type TimerLevel = "normal" | "warn" | "danger";
 

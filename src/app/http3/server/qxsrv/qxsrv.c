@@ -13,18 +13,20 @@ qxsrv* qxsrv_active(void) { return g_qxsrv.live ? &g_qxsrv : 0; }
 
 static u32 qxsrv_or(u32 v, u32 dflt) { return v ? v : dflt; }
 
-static int qxsrv_opt_ok(const wired_srvrun_opt* opt) {
-  return qxsrv_alpns_ok(opt->qmux_alpns) && qxsrv_ws_fits(opt);
+static int qxsrv_opt_ok(qxsrv* q, const wired_srvrun_opt* opt) {
+  return qxsrv_proxy_conf(q, opt) && qxsrv_alpns_ok(opt->qmux_alpns) &&
+         qxsrv_ws_fits(opt);
 }
 
 /* opt->qmux_port on the dual-stack ::, never bind_ipv4: that address
  * picks the UDP reply source (Fly.io's fly-global-services takes UDP
  * only), and TCP replies on the accepted socket. -1 when qmux_alpns lists
- * an id not served over QMux, or is too long to take http/1.1 as well. */
-static i64 qxsrv_listen(const wired_srvrun_opt* opt) {
+ * an id not served over QMux, or is too long to take http/1.1 as well, or
+ * qmux_proxy is no list of prefixes. */
+static i64 qxsrv_listen(qxsrv* q, const wired_srvrun_opt* opt) {
   static const u8 any[4] = {0};
   sockaddr        sa;
-  if (!qxsrv_opt_ok(opt)) {
+  if (!qxsrv_opt_ok(q, opt)) {
     return -1;
   }
   wired_udp_addr(&sa, opt->qmux_port, any);
@@ -53,7 +55,7 @@ qxsrv* qxsrv_start(const srvrun_cfg* cfg, const wired_srvrun_opt* opt) {
   if (qxsrv_active()) {
     return 0;
   }
-  fd = qxsrv_listen(opt);
+  fd = qxsrv_listen(&g_qxsrv, opt);
   if (fd < 0) {
     return 0;
   }
@@ -105,49 +107,6 @@ void qxsrv_stop(qxsrv* q) {
   q->pending = 0;
   q->rdy     = 0;
   q->lrev    = 0;
-}
-
-static qxsrv_conn* qxsrv_free_slot(qxsrv* q) {
-  for (usz i = 0; i < QXSRV_MAX_CONNS; i++) {
-    if (q->conns[i].phase == QXSRV_FREE) {
-      return &q->conns[i];
-    }
-  }
-  return 0;
-}
-
-/* A free slot while the pending bound has room, else 0. */
-static qxsrv_conn* qxsrv_room(qxsrv* q) {
-  return q->pending < q->pending_max ? qxsrv_free_slot(q) : 0;
-}
-
-/* One accept: 0 when none is waiting. With no room the connection is
- * closed at once, so half-open connects never take established slots.
- * A free slot is all zero (qxsrv_drop wipes it). */
-static int qxsrv_accept_one(qxsrv* q, u64 now_ms) {
-  sockaddr    peer;
-  i64         fd = tcpl_accept(q->lfd, &peer);
-  qxsrv_conn* c;
-  /* shortcut: any accept error (EMFILE, ENOBUFS) just ends this step's
-   * loop, so a listener stuck readable on EMFILE wakes every poll until
-   * fds free up; back off (drop the listener from the poll set for a
-   * while) once a deployment hits fd limits. */
-  if (fd < 0) {
-    return 0;
-  }
-  c = qxsrv_room(q);
-  if (!c) {
-    wired_arch_close(fd);
-    return 1;
-  }
-  c->fd          = fd;
-  c->phase       = QXSRV_TLS;
-  c->accepted_ms = now_ms;
-  c->deadline_ms = now_ms + q->hs_timeout_ms;
-  c->pending     = 1;
-  tlss_init(&c->tls, &q->tls);
-  q->pending++;
-  return 1;
 }
 
 /* QMUX deadlines only wake the wait: qxconn_tick closes those. */

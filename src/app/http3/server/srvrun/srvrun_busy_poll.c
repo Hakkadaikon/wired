@@ -125,7 +125,7 @@ static void srvrun_serve_sized(const srvrun_step_ctx* ctx, wired_mspan dg) {
 }
 
 void srvrun_serve(const srvrun_step_ctx* ctx, wired_mspan dg) {
-  if (srvrun_size_violation(dg)) {
+  if (srvrun_udp_taken(ctx, dg) || srvrun_size_violation(dg)) {
     return;
   }
   srvrun_serve_sized(ctx, dg);

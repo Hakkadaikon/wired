@@ -96,7 +96,7 @@ raw QUIC のセッションの参加を断るときのコードと理由は 2.5 
 | PUBLISH_NAMESPACE | 4 つ以上のフィールドで `wired/moqt_chat/<room>/<id>[/...]`。`<id>` はそのセッションの参加者 ID か、まだだれも使っていない ID(使うと決まる) |
 | SUBSCRIBE_NAMESPACE | 3 つ以上のフィールドで、3 つ目がそのセッションのルーム |
 | PUBLISH | 名前空間がちょうど `wired/moqt_chat/<room>`(3 フィールド)で、Track の名前が `<id>` か `<id>/<種類>`。`<id>` は PUBLISH_NAMESPACE と同じ |
-| SUBSCRIBE、FETCH、TRACK_STATUS | 名前空間が `wired/moqt_chat/<room>/` の下で、Track の名前が `status` でない |
+| SUBSCRIBE、FETCH、TRACK_STATUS | 名前空間が `wired/moqt_chat/<room>/` の下で、Track の名前が `status` でない。`<from>/signal/<to>` は、参加者 ID が `<to>` のメンバーにだけ許す(5.5 節) |
 
 メンバーは `status` という名前の Track を購読できない。ハブが自分で配信するロビーの Track(2.4 節)は名前だけで照らすので、ルームの名前空間の `status` でもロビーのイベントが返るからである。
 
@@ -117,7 +117,7 @@ raw QUIC のセッションの参加を断るときのコードと理由は 2.5 
 | 名前空間と Track | 名前空間 `wired/moqt_chat/lobby` の Track `status`。ルーム ID は 22 文字なので、5 文字の `lobby` と重ならない |
 | 許すリクエスト | `status` を指す SUBSCRIBE と TRACK_STATUS。ほかの名前と、PUBLISH、PUBLISH_NAMESPACE、SUBSCRIBE_NAMESPACE は UNAUTHORIZED で拒む。`status` の FETCH は許可の判定を通るが、ハブは自分の Track(`status` もその 1 つ)を FETCH で返さないので、REQUEST_ERROR の DOES_NOT_EXIST で断る(`src/app/moqt/run/moqtrun_upf_nt.c` の `moqtrun_upf_nt_refusal`) |
 | TRACK_STATUS | ハブは Track を探す前に許可を判定する。許さない名前には、Track があってもなくても UNAUTHORIZED を返す |
-| Track Alias | 1000(`CHATLOBBY_ALIAS`)。参加者の Track Alias(0〜37)と重ならない |
+| Track Alias | 1000(`CHATLOBBY_ALIAS`)。参加者の Track Alias(0〜53)と重ならない |
 | Object | 1 本の Subgroup のストリームに Object 1 つ。ペイロードは下のイベントの JSON |
 | 配信し直し | ルームの数か人数が変わると、ハブは次のステップで新しいイベントを配信する。すでに受け取ったセッションには送り直さず、同じセッションが SUBSCRIBE し直しても 2 度目は届かない |
 | 時間 | ハブはセッションを開いてから 10 秒(`CHATLOBBY_MS`)で閉じる。コードは NO_ERROR 0x0 で、理由は空 |
@@ -172,6 +172,80 @@ PATH とルームによる拒否は、どれも同じコードと同じ理由に
 ハブが raw QUIC のメンバーへ開く単方向ストリームは、WebTransport のストリームの合図を持たず、ハブのバイト列から始まる(`chatlive_prefix`)。データグラムにも Quarter Stream ID を付けない。
 
 要件とテストの対応は [draft-jennings-moq-uri の台帳](../../docs/features/draft-jennings-moq-uri.md) にある。
+
+### 2.6 WebRTC の参加
+
+MoQT を話さないブラウザーは、HTTPS の POST でオファーを送って参加する。ブリッジがハブの中に MoQT のセッションを作り、音声、映像、チャットをこの文書の Object と変換する。動かし方と上限は [サーバー 5.6](server.md#56-webrtc-の参加) にある。
+
+```
+POST /rtc?room=<22 characters>&host=<64 hex digits>&id=user1
+Content-Type: text/plain
+
+<token JSON, or nothing>\n<SDP offer>
+```
+
+| 項目 | 内容 |
+|---|---|
+| クエリー | `room` と `host` は CONNECT の `:path` と同じ値。`id` は `user1`〜`user4` のどれか。キーの順序は問わず、余分なキーは無視する |
+| body の 1 行目 | 2.1 節のイベントの JSON(改行を含まない)。身元を示さないときは空の行にする。`u` は `<--public-url>/?room=<room>&host=<host>`、`method` は `CONNECT` で、`/rtc` は入れない |
+| body の残り | オファーの SDP。候補を足す手段はない。ブラウザーの候補は入れなくてもよく、ブリッジは ICE のチェックから相手のアドレスを知る(RFC 8445 7.3.1.3) |
+| m= セクション | 種類ごとに、現れた順に数える。音声は `a0 a1 a2`、映像は `c0 c1 c2`(カメラ)、`s0 s1 s2`(画面共有)になる。止めたセクション(ポート 0)も数える。データチャネルはどこに置いてもよい。後ろのものは省ける。音声が 3 つ、映像が 6 つを超えるオファーは断る |
+| 向き | 自分の音声、カメラ、画面は `a0`、`c0`、`s0` で送る。ブリッジは、ブラウザーの向きが受信を含む(sendrecv か recvonly)セクションにだけ送る |
+| 受け取る相手 | j 番のセクションは、自分を除いた `user1`〜`user4` の j 番目(0 から数える)の参加者 |
+| コーデック | Opus(20 ms のフレーム)と VP8 |
+
+答えは次のとおりである。200 以外の body は下の語 1 つで、SDK が返すもの(404、408、411、413、431)は空である。どれも返したあとに接続を閉じる。
+
+| 状態 | body | 場合 |
+|---|---|---|
+| 200 | 1 行目がセッションの値(小文字の 16 進数 32 桁)、2 行目からアンサーの SDP(`text/plain`) | 参加を認めた、または 2 回目以降のオファーを受けた |
+| 400 | `bad-query` / `bad-offer` | クエリーの長さや形が違う / SDP を読めない、m= が多すぎる、1 行目がない。2 回目以降のオファーでは、今の接続を変えられない内容も含む |
+| 403 | 2.2 節の理由(`no-such-room`、`room-full`、`id-taken`、`unauthorized` など) | ルームの確認が断った。Origin が許可した一覧にないときは空 |
+| 404 | 空 / `no-session` | パスが `/rtc` でない / 2 回目以降のオファーの値に当たるセッションがない |
+| 408 | 空 | body が時間内に届かない |
+| 411、413、431 | 空 | Content-Length がない、body が大きい、ヘッダーが大きい |
+| 429 | `rate-limited` | オファーが多すぎる |
+| 503 | `no-slot` | WebRTC の枠が空いていない、オファーにアンサーを作れない、またはセッションの値に使う乱数を得られない |
+
+参加したブラウザーは、同じ接続についてオファーを何度でも送り直せる(RFC 9429 4.1.10)。ICE の再起動、セクションの追加と停止、向きの変更に使う。席、参加者 ID、チャットの履歴はそのままで、ルームの確認もやり直さない。
+
+```
+POST /rtc?again=1
+Content-Type: text/plain
+
+<session value>\n<SDP offer>
+```
+
+| 項目 | 内容 |
+|---|---|
+| セッションの値 | 最初の 200 の 1 行目。セッションの間は変わらない。これを知っている者だけが、その接続のオファーを送れる。ログに残りやすい URL には入れず、body に書く |
+| 変えられるもの | ICE のユーザー名とパスワード、映像と音声のセクションの追加と停止、止めたセクションの再利用、向き、データチャネルの追加と停止 |
+| 変えられないもの | 証明書、SDP のセッション(o= の行)、動いているセクションの種類と mid、セクションの数を減らすこと。`bad-offer` を返す |
+| 断ったとき | 400 と 429 では何も変わらず、前のオファーのまま続く。404 のときは、最初から参加し直す |
+| 相手と m= の対応 | 新しいオファーで数え直す。動いているセクションの順を保つので、後ろに足す限り対応は変わらない |
+| 向き | ブリッジからオファーは送らない。ブラウザーが必要になったとき(`negotiationneeded`、回線の切り替え)に送る |
+
+データチャネルのメッセージは次のとおりである。ラベルとチャネルの数はブラウザーが決める。
+
+| 向き | 形 | 中身 |
+|---|---|---|
+| ブラウザーから | テキスト、1〜4096 バイト | チャットのメッセージ。ブリッジが 5 節の本文の部分の Object にする。次のものは捨てる: バイナリ、長さの外れたもの、先頭(バイト順マークがあればその直後)が NUL のもの |
+| ブラウザーへ | バイナリ。`kind`(1 バイト)、`from`(1 バイト、1〜4)、ペイロード | `kind` 0 はチャットの Object のペイロードそのまま(5 節)、1 は `from` の入室、2 は退室(どちらもペイロードなし) |
+
+次のチャットの Object はブラウザーに渡さない。
+
+- 添付ファイルのチャンクと、8192 バイトを超えるもの
+- 本文の先頭が NUL のもの。フロントエンドが内部の連絡に使う印で、今あるのはニックネームの告知 `\0nick:<name>`(`NICKNAME_MARKER`、`moqtClient.ts`)だけである。ブラウザーから送れないのも同じ理由で、ほかの参加者のニックネームを騙る告知を作らせない
+
+ブリッジが PUBLISH する Track と変換は次のとおりである。Nostr の Track、`screen-lo`、`signal/<to>` は PUBLISH しない。
+
+| Track | ブラウザーから | ブラウザーへ |
+|---|---|---|
+| `<id>` | データチャネルのテキスト | 途中参加の履歴(fill)も渡す |
+| `<id>/audio` | RTP のパケット 1 つが 1 つの OBJECT_DATAGRAM。0x79 の写しも付ける | 欠けたフレームは、届いた写しから戻す |
+| `<id>/camera`、`<id>/screen` | VP8 のキーフレームで新しい Group。2 秒ごとと NEW_GROUP_REQUEST を受けたときに、PLI(RFC 4585)でキーフレームを頼む | チャンク 1 つが RTP のパケット 1 つ。欠けたら次のキーフレームまで送らず、NEW_GROUP_REQUEST で頼む |
+
+`<id>/camera` と `<id>/screen` は、最初のキーフレームで告知し、3 秒フレームが来なければ告知を取り消す。
 
 ## 3. 名前空間の発見(4.1〜4.2)
 
@@ -233,6 +307,7 @@ Group ごとにストリームが違うので、前の Group の残りが新し�
 | 添付ファイル | 1 つの Group に、15 KiB(`MAX_ATTACHMENT_CHUNK_BYTES`)ずつの Object | 確実に中継する |
 | 音声 | Opus の 1 フレームを 1 つの OBJECT_DATAGRAM。直前のフレームの写しを Object Property 0x79 に付ける。データグラムに入らないフレームはストリーム | 送れないときは捨てる |
 | 画面共有、カメラ | VP8 のフレーム。キーフレームで新しい Group | 送れないときは捨てる |
+| WebRTC のシグナリング | 1 つの Group に 1 つの Object(5.5 節) | 送れないときは捨てる |
 
 ハブは SUBGROUP のバイト列をそのまま購読者全員に送る(`moqtrun.c` の `moqtrun_relay_object`)。ハブが 1 つの Object に持つのは 16384 バイト(`WIRED_MOQTRUN_RELAY_FRAG_MAX`)までである。
 
@@ -334,7 +409,7 @@ presence と kind 1311 には、署名した人の参加者 ID を `["wired-part
 
 | 中身 | 番号(下り) | 上りの順 |
 |---|---|---|
-| チャットの本文、Nostr のイベント | 16 | 1 |
+| チャットの本文、Nostr のイベント、WebRTC のシグナリング | 16 | 1 |
 | 音声のストリーム | 32 | 2 |
 | カメラ | 128 | 3 |
 | 画面共有(hi、lo) | 128 | 4 |
@@ -357,6 +432,79 @@ presence と kind 1311 には、署名した人の参加者 ID を `["wired-part
 - カメラと画面共有の前の Group の残りは、新しい Group に送るものがある間。Group を閉じてから 5 秒(`SCREEN_TAIL_TIMEOUT_MS`、`moqtScreenClient.ts`)で送り終わらなければ、そのストリームをリセットする。
 
 カメラと画面共有のビットレートは、映像ごと(画面共有は hi と lo も別)に下げる。閉じた Group が 1 秒(`SCREEN_WRITE_TIMEOUT_MS`)で送信と到達確認が終わらないときか、送信が失敗したときである。新しい Group を先に送るので、上りが足りなくても書き込みは失敗しないことがあり、送り残しは前の Group にたまる。
+
+### 5.5 WebRTC のシグナリング
+
+直接の接続([フロントエンド 6](frontend.md#6-直接の接続))を作るための SDP と、経路の通知を運ぶ。参加者は、ほかの参加者 1 人につき 1 つの Track を PUBLISH する(`moqtSignalClient.ts`)。
+
+| 項目 | 値 |
+|---|---|
+| Track 名 | `<送り手の ID>/signal/<宛先の ID>`。名前空間は `wired/moqt_chat/<room>` |
+| Track Alias | 38 + 4 × 送り手の添字 + 宛先の添字(`signalAlias`)。自分宛てを除く 12 個を使う |
+| PUBLISH する時点 | 名前空間の告知の前。直接の接続がオフなら PUBLISH しない |
+| 購読 | 告知した参加者の、自分宛ての Track。FILL_PARAMETERS は付けない |
+| 読める人 | 宛先の ID を持つ参加者だけ。ハブはほかのメンバーの購読を拒む(2.3 節) |
+| MAX_CACHE_DURATION(Track Property 0x04) | 10 秒(`SIGNAL_CACHE_MS`)。空いた参加者 ID を次に使う人に、前の人宛ての SDP を渡さないためである |
+| Object | 1 つのメッセージを、1 つの Group の 1 つの Object にする。Group ごとに単方向ストリームを開く |
+| Group ID | 1970 年からのミリ秒。前の値以下なら、前の値 + 1 |
+
+ペイロードは UTF-8 の JSON で、16 KiB(`MAX_SIGNAL_BYTES`)までである。
+
+```json
+{"v":1,"sid":"0123456789abcdef","to":"fedcba9876543210","n":3,"ack":2,"t":"offer","gen":1,"sdp":"v=0\r\n..."}
+```
+
+| フィールド | 値 |
+|---|---|
+| `v` | 1 |
+| `sid` | 送り手のページのセッション。参加のたび、または直接の接続をオンにするたびに乱数から作る 16 桁の小文字の hex |
+| `to` | 宛先の `sid`。まだ知らなければ空 |
+| `n` | 送り手が送ったメッセージの番号。`ack` では 0 |
+| `ack` | 宛先から受け取った `n` の最大値 |
+| `t` | メッセージの種類(下の表) |
+
+| `t` | ほかのフィールド | 意味 |
+|---|---|---|
+| `hello` | — | `sid` を知らせる |
+| `offer`、`answer` | `gen`(1 以上の整数)、`sdp`(`v=0` で始まる文字列) | SDP。`gen` は接続の世代で、接続を作り直すと大きくなる |
+| `path` | `audio`、`camera`、`screen`。値は `direct` か `hub` | 送り手が、宛先の中身をどちらの経路から再生しているか |
+| `bye` | — | 接続を閉じる。1 回だけ送り、`ack` を待たない |
+| `ack` | — | `ack` の値だけを知らせる |
+
+受け取る側は、次の規則で読む。
+
+- 表の形でないメッセージは捨てる。
+- `to` が自分の `sid` でないメッセージと、知らない `sid` からのメッセージは、`hello` のほかは捨てる。前のセッションに宛てた SDP は使わない。
+- 新しい `sid` の `hello` を受けると、その相手との接続を最初からやり直す。知っている `sid` でも、`n` が新しく、`to` が自分の `sid` でない `hello` なら同じである。
+- 受け取り済みの `n` は無視し、`ack` だけを送り直す。
+
+ハブはこの Track の Object を捨てることがあるので、送る側は再送する。送信中のメッセージは相手ごとに 1 つで、`ack` が届くまで 1 秒ごとに送り直す。合わせて 5 回送っても `ack` がなければ、30 秒待ってから `hello` で始め直す。相手の Track の購読が拒まれたときも 30 秒待つ。
+
+### 5.6 Track Alias と送り手
+
+ルームの Track には、Track 名ごとに決まった Track Alias がある(`trackAlias.ts`)。添字は `user1`〜`user4` の順に 0〜3 である。
+
+| Track 名 | Track Alias |
+|---|---|
+| `<id>`(チャット) | 添字 |
+| `<id>/audio` | 4 + 添字 |
+| `<id>/screen` | 10 + 添字 |
+| `<id>/screen-lo` | 14 + 添字 |
+| `<id>/camera` | 18 + 添字 |
+| `<id>/nostr-*` | 22〜37(5.2 節) |
+| `<from>/signal/<to>` | 38〜53(5.5 節) |
+
+Track Alias を選ぶのは、Track を PUBLISH する側である(3.1.3)。ハブは、その番号が購読者のセッションで空いていればそのまま伝え、使用中なら別の番号に替える。そのため、受け取る側は番号だけで送り手を決めてはならない。
+
+受け取る側の規則は次のとおりである(`trackGate.ts`)。
+
+- Track Alias は、そのセッションで Track を指す番号にすぎない。SUBSCRIBE_OK が示した番号を、どの番号であっても、その SUBSCRIBE で求めた Track に結び付ける。Object の送り手は、結び付けた Track の Track 名で決める。
+- ほかの有効な購読が持っている番号を SUBSCRIBE_OK が示したら、後から答えが来たほうの購読を取り消す。先の購読は変えない。
+- SUBSCRIBE_OK を待つ購読がある間は、どの Track にも結び付いていない番号のストリームとデータグラムを待たせる。1 つの番号に合わせて 32 個(`HELD_MAX`)、番号は 64 個(`HELD_ALIASES_MAX`)までで、超えた分は捨てる。番号が Track に結び付けばその Track の Object として扱い、待つ購読がなくなれば捨てる。以前に別の Track が持っていた番号で待つものは、渡さずに捨てる。
+- どの購読の番号でもないストリームは取り消し、データグラムは捨てる。
+- fill のストリームは、番号ではなく SUBSCRIBE の Request ID で結び付ける(4 節)。
+
+Track を PUBLISH するクライアントは、表の番号を使う。違う番号の Track も再生できるが、チャットの Track は 0〜3 でないとハブが確実に中継しない。
 
 ## 6. Track 切り替え(実験的)
 

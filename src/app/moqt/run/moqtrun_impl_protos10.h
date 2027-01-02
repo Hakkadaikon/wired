@@ -135,6 +135,11 @@ int moqtrun_tap_obj(
     const moqdata_obj*         o);
 
 /* Authorization verdicts (moqtrun_route.c, moqtrun_params.c) */
+int moqtrun_read_allowed(
+    const wired_moqt_hub* hub,
+    wired_wt_session*     s,
+    const moqctl_ftn*     name,
+    const moqctl_token*   t);
 int moqtrun_subscribe_refused(
     const wired_moqt_hub*   hub,
     wired_wt_session*       s,

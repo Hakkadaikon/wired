@@ -8,6 +8,7 @@
 // and each sender's own playhead still keeps their own frames back-to-back
 // and gapless.
 
+import { type AudioHandle, attachRemoteAudio } from "./directPlayback";
 import { rmsLevel } from "./voiceQuality";
 import { voiceTap } from "./voiceTap";
 
@@ -35,6 +36,9 @@ export type PlaybackSink = {
 	play: (senderKey: string, frame: unknown) => void;
 	setPeerGain: (senderKey: string, value: number) => void;
 	setMasterGain: (value: number) => void;
+	/** A direct link's audio track under the same volume controls, silent
+	 * until opened. */
+	attachTrack: (senderKey: string, track: MediaStreamTrack) => AudioHandle;
 };
 
 export type PlaybackSinkDeps = {
@@ -143,5 +147,7 @@ export function createPlaybackSink(
 		setMasterGain: (value) => {
 			getMasterGain().gain.value = value;
 		},
+		attachTrack: (senderKey, track) =>
+			attachRemoteAudio(ctx, getPeerGain(senderKey), track),
 	};
 }

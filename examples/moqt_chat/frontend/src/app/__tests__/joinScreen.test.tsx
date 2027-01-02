@@ -1,9 +1,15 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { clearJoinPrefs, loadJoinPrefs, saveJoinPrefs } from "@/lib/joinPrefs";
 import { shortNpub } from "@/lib/nostr";
 import { useMoqtChatStore } from "@/stores/moqtChatStore";
-import { CallTransport, JoinScreen, NostrAccount } from "../joinScreen";
+import {
+	CallTransport,
+	DirectField,
+	JoinScreen,
+	NostrAccount,
+} from "../joinScreen";
 
 beforeAll(() => {
 	(
@@ -336,7 +342,7 @@ describe("JoinScreen", () => {
 		act(() => q(el, "clear-saved")?.click());
 		const dialog = q(el, "clear-saved-dialog");
 		expect(dialog?.textContent).toContain(
-			"server URL, certificate hash, transport, participant slot, display name and profile relays",
+			"server URL, certificate hash, transport, direct connections setting, participant slot, display name and profile relays",
 		);
 		act(() => q(el, "clear-saved-cancel")?.click());
 		expect(props.onClearSaved).not.toHaveBeenCalled();
@@ -447,5 +453,27 @@ describe("CallTransport (in-call selector)", () => {
 		expect(useMoqtChatStore.getState().transportMode).toBe("qmux");
 		expect(onSwitch).toHaveBeenCalledWith("qmux");
 		expect(select.value).toBe("qmux");
+	});
+});
+
+describe("DirectField", () => {
+	afterEach(() => useMoqtChatStore.setState({ directEnabled: true }));
+
+	it("is a labelled checkbox that follows and sets the setting", () => {
+		const el = mount(<DirectField />);
+		const box = q(el, "direct-toggle") as HTMLInputElement;
+		expect(box.closest("label")?.textContent).toBe("Direct connections");
+		expect(box.checked).toBe(true);
+		act(() => box.click());
+		expect(useMoqtChatStore.getState().directEnabled).toBe(false);
+		expect(box.checked).toBe(false);
+	});
+
+	it("keeps the choice for a reload in the middle of a call", () => {
+		saveJoinPrefs({ url: "https://x/", certHash: "", name: "user1" });
+		const el = mount(<DirectField />);
+		act(() => (q(el, "direct-toggle") as HTMLInputElement).click());
+		expect(loadJoinPrefs()?.direct).toBe(false);
+		clearJoinPrefs();
 	});
 });

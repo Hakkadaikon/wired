@@ -137,7 +137,7 @@ static void chatroom_remove(
 }
 
 /* "leave ... n=<members left>": the e2e waits on it (s28). */
-static void chatroom_log_leave(const chatroom_table* t, const chatroom* r) {
+void chatroom_log_leave(const chatroom_table* t, const chatroom* r) {
   char n[16];
   wired_snprintf(n, sizeof n, "n=%llu", (u64)chatroom_people(r));
   chatroom_event(t, (usz)(r - t->room), "leave", n);

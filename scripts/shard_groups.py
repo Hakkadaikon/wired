@@ -17,6 +17,9 @@ NO_HIT = 3  # Groups._tier index of a key the stem does not match
 
 # test stem -> production group dir (as it appears in run.c includes).
 OVERRIDES = {
+    "rtcsdp_limits": "app/webrtc/sdp",
+    "rcctl": "app/webrtc/cc",
+    "rcsim": "app/webrtc/cc",
     "gcm256": "crypto/symmetric/aead/gcm",
     "aesct": "crypto/symmetric/aead/aes",
     "srvcauth": "tls/handshake/roles/server",
@@ -57,12 +60,23 @@ OVERRIDES = {
     "bssl_ed25519": "crypto/asymmetric/ecc/ed25519",
     "bssl_x25519": "tls/handshake/core/tls",
     "nostrev": "app/nostr/event",
+    "rtpflow": "app/webrtc/rtp",
+    "rtppl": "app/webrtc/rtp",
+    "rtcdemux": "app/webrtc/sdp",
+    "rtcsdp": "app/webrtc/sdp",
+    "sctp_bench": "app/webrtc/sctp",
+    "rtcdc": "app/webrtc/dcep",
     # the four moqt_chat test files share chat_fixture.h's statics, so they
     # must resolve to the SAME group (one shard TU)
     "chatroom": "app/nostr/nip98",
     "chatgate": "app/nostr/nip98",
     "chatnip05": "app/nostr/nip98",
     "chatsrv": "app/nostr/nip98",
+    "chatrtc_ctl": "app/nostr/nip98",
+    "chatrtc_up": "app/nostr/nip98",
+    "chatrtc_dn": "app/nostr/nip98",
+    "chatrtc_offer": "app/nostr/nip98",
+    "chatsrv_rtc": "app/nostr/nip98",
 }
 
 # Tests that share static helpers (or a production-static counter) across

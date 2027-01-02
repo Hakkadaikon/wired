@@ -2,8 +2,9 @@
 // (a control message Length over 65535, a malformed fetch item) closes the
 // WebTransport session with the 16.12.1 code it names; running out of bytes
 // only waits for more. Also the 3.7 refusal of a hub PUBLISH.
+
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { MoqtChatClient, ownTrackAlias } from "../moqtClient";
+import { MoqtChatClient } from "../moqtClient";
 import {
 	concatBytes,
 	decodeRequestError,
@@ -16,12 +17,15 @@ import {
 	MoqtTruncatedError,
 	utf8ToBytes,
 } from "../moqtWire";
+import { ownTrackAlias } from "../trackAlias";
 import {
 	FakeControlReplies,
 	FakeWebTransport,
 	MSG_PUBLISH,
 	MSG_SUBSCRIBE,
+	OWN_ALIAS,
 	stubWebTransport,
+	subscribeTo,
 } from "./fakeWebTransport";
 
 const flush = () => vi.advanceTimersByTimeAsync(0);
@@ -47,7 +51,7 @@ const subscribeOk = (largest: { group: bigint; object: bigint }) =>
 	encodeControlFrame(
 		0x4n,
 		encodeSubscribeOk({
-			trackAlias: 9n,
+			trackAlias: OWN_ALIAS,
 			parameters: [{ type: 0x09n, value: largest }],
 			trackProperties: [],
 		}),
@@ -248,7 +252,8 @@ describe("MoqtChatClient protocol violations (draft-23 12.2)", () => {
 	});
 
 	it("a FIN inside a chat Object closes TRUNCATED_OBJECT", async () => {
-		const { fake } = await connected23();
+		const { fake, client } = await connected23();
+		await subscribeTo(client, fake, "user2");
 
 		// SUBGROUP_HEADER 0x70, user2's alias, Group 0; Object 0 says 5 bytes, has 2.
 		fake.incomingUnidirectionalStreams.push(

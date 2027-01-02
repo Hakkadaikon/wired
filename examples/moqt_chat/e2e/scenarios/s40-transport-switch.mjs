@@ -20,15 +20,28 @@
 //      id over, so a brief leave/rejoin is allowed; gates: the switch
 //      completes, chat round-trips afterwards, and user2 keeps its
 //      participant id (its tile is back on user1's page).
+//   D (--direct=1): the same with the browsers' direct (WebRTC) links up,
+//      which a transport switch must not touch: voice is then theirs, so
+//      gate V is directMedia.mjs's over the keyed window on the one
+//      connection each page has, both badges say "direct" after the
+//      switches, and the guest's rejoin gets direct links again.
 // Cert trust as s38 (lib/qmuxLeaf.mjs): the wss:// dial cannot pin by
 // hash, so both Chromes trust the leaf's SPKI. Camera/screen tiles are not
 // exercised (no fake video pipeline here): tile continuity is covered by
 // the participant tile only.
 //
-//   bash examples/moqt_chat/e2e/run-stability.sh s40-transport-switch
+//   bash examples/moqt_chat/e2e/run-stability.sh s40-transport-switch [--direct=1]
 
 import { readFileSync } from "node:fs";
 import { E2E_PORT } from "../lib/args.mjs";
+import {
+	directOptions,
+	directVoiceFailures,
+	peerPath,
+	rtcStats,
+	rtcVoiceBetween,
+	waitPath,
+} from "../lib/directMedia.mjs";
 import { sawChat, sendChat } from "../lib/nostrE2e.mjs";
 import { makeQmuxLeaf } from "../lib/qmuxLeaf.mjs";
 import { hubLog, hubLogMark } from "../lib/roomsE2e.mjs";
@@ -219,7 +232,10 @@ async function keyedVerdicts(clients, mark, report, failures) {
 		timelines[c.tag] = m?.decodeTimeline ?? [];
 	}
 	const trace = summarizeVoiceTrace(taps);
-	report.keyed.voiceGateFailures = evaluateVoiceGates(trace);
+	// With the direct links up the hub's voice is only the fallback.
+	report.keyed.voiceGateFailures = report.direct
+		? []
+		: evaluateVoiceGates(trace);
 	for (const f of report.keyed.voiceGateFailures) failures.push(`gate V: ${f}`);
 	report.keyed.maxSilentSeconds = Object.fromEntries(
 		Object.entries(timelines).map(([t, tl]) => [t, maxSilentSeconds(tl)]),
@@ -248,6 +264,42 @@ async function keyedVerdicts(clients, mark, report, failures) {
 		);
 	if (await user1.page.$('[data-testid="quality-user2"]')) return;
 	failures.push("gate L: user2's tile is gone from user1's page");
+}
+
+// Phase D: both pages on the direct path with all of their voice.
+async function bothDirect(clients, when, failures) {
+	const ms = {};
+	for (const [c, peer] of [
+		[clients[0], "user2"],
+		[clients[1], "user1"],
+	]) {
+		ms[c.tag] = await waitPath(c, peer, "direct", ["voice"], 20000);
+		if (ms[c.tag] === null)
+			failures.push(
+				`gate D: ${c.tag} not direct ${when}: ${JSON.stringify(await peerPath(c, peer))}`,
+			);
+	}
+	return ms;
+}
+
+// Starts phase D; the returned function judges it after the keyed switches.
+async function directWindow(clients, report, failures) {
+	report.direct = { before: await bothDirect(clients, "at first", failures) };
+	const t0 = Date.now();
+	const before = await Promise.all(clients.map(rtcStats));
+	return async () => {
+		const after = await Promise.all(clients.map(rtcStats));
+		const seconds = (Date.now() - t0) / 1000;
+		for (const [i, c] of clients.entries()) {
+			const rows = rtcVoiceBetween(before[i], after[i]);
+			report.direct[c.tag] = rows;
+			for (const f of directVoiceFailures(c.tag, rows, 1, seconds))
+				failures.push(`gate V: ${f}`);
+			const p = await peerPath(c, i === 0 ? "user2" : "user1");
+			if (p?.path !== "direct")
+				failures.push(`gate D: ${c.tag} after the switches: ${p?.label}`);
+		}
+	};
 }
 
 // Phase G: the guest's switch (leave/rejoin allowed; the id must survive).
@@ -294,20 +346,24 @@ async function safePair(clients, tag, failures) {
 		failures.push(`gate ${tag}: user1 never got user2's "${b}"`);
 }
 
-export async function run({ pageUrl, serverUrl, server, log }) {
+export async function run({ pageUrl, serverUrl, server, arg, log }) {
+	const withDirect = arg("direct", "0") === "1";
 	const failures = [];
 	// keyed: user1 = creator key 9 (NIP-98 token on every connect) — the
 	// same-key handover path; user2 = keyless guest — the leave/rejoin path.
 	const report = { keyed: {}, guest: {} };
 	const clients = [];
-	const opts = (tag) => ({
-		pageUrl,
-		serverUrl,
-		certHash: server.certHash,
-		participantId: tag,
-		transport: "quic",
-		chromeArgs: [leaf.spkiFlag],
-	});
+	const opts = (tag) => {
+		const o = {
+			pageUrl,
+			serverUrl,
+			certHash: server.certHash,
+			participantId: tag,
+			transport: "quic",
+			chromeArgs: [leaf.spkiFlag],
+		};
+		return withDirect ? directOptions(o) : o;
+	};
 	let pump;
 	try {
 		log("user1 (keyed creator) and user2 (guest) join over WebTransport");
@@ -319,6 +375,8 @@ export async function run({ pageUrl, serverUrl, server, log }) {
 			user1: await transportInUse(user1),
 			user2: await transportInUse(user2),
 		};
+		const judgeDirect =
+			withDirect && (await directWindow(clients, report, failures));
 		await watchTile(user2, "user1");
 		const mark = hubLogMark();
 
@@ -326,6 +384,7 @@ export async function run({ pageUrl, serverUrl, server, log }) {
 		pump = startChatPump(clients);
 		await sleep(1500);
 		await keyedSwitches(user1, report, failures);
+		if (judgeDirect) await judgeDirect();
 		await sleep(1000);
 		await pump.stop();
 		// The pump's last sends can still be in flight: a bounded wait for the
@@ -348,6 +407,12 @@ export async function run({ pageUrl, serverUrl, server, log }) {
 
 		log("guest: user2 switches WT -> QMux (leave/rejoin allowed)");
 		await guestSwitch(clients, report, failures);
+		if (withDirect)
+			report.direct.afterGuest = await bothDirect(
+				clients,
+				"after the guest's rejoin",
+				failures,
+			);
 
 		for (const c of clients)
 			for (const e of c.errors) failures.push(`${c.tag} page error: ${e}`);

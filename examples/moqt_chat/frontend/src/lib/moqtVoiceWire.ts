@@ -6,7 +6,7 @@
 // a long-lived appended-to stream cannot survive that relay unit intact).
 // Each Object's payload is `seq(u16 BE) + opus bytes` -- senderId is not
 // carried (the MOQT Track Alias already identifies the publisher; see
-// moqtClient.ts's ownTrackAlias/participantForTrackAlias).
+// trackAlias.ts's ownTrackAlias/participantForTrackAlias).
 
 import { SUBGROUP_HEADER_TYPE } from "./moqtClient";
 import { TRACK_PRIORITY } from "./moqtTransport";

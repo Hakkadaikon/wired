@@ -3,7 +3,7 @@
 // session itself lives in useMoqtChat/moqtClient, not here.
 //
 // This hub has no presence Object (moqt-plan.md decision 2) and the
-// participant id (moqtClient.ts's CANDIDATE_PARTICIPANT_IDS) never changes --
+// participant id (trackAlias.ts's CANDIDATE_PARTICIPANT_IDS) never changes --
 // it decides track alias, so it can't double as a free-text display name.
 // `nicknames` is a purely client-side id -> nickname map, populated by a
 // self-announce message riding the chat Object channel (moqtClient.ts's
@@ -12,10 +12,11 @@
 
 import type { Event as NostrEvent } from "nostr-tools/pure";
 import { create } from "zustand";
-import { noiseSuppressionDefault } from "@/lib/joinPrefs";
+import { directDefault, noiseSuppressionDefault } from "@/lib/joinPrefs";
 import type { ScreenQuality, ScreenVariant } from "@/lib/moqtScreenClient";
 import type { TransportMode } from "@/lib/moqtTransport";
 import { type NostrProfile, ProfileResolver } from "@/lib/nostr";
+import type { Kind, Path } from "@/lib/rtcSignal";
 import type { VideoSourceView } from "@/lib/videoSourceController";
 import type { QualityLevel } from "@/lib/voiceQuality";
 
@@ -86,6 +87,8 @@ export type MoqtChatState = {
 	speaking: Record<string, boolean>; // per-sender speaking indicator; absent key renders as false
 	localSpeaking: boolean; // this client's own speaking indicator
 	noiseSuppressionEnabled: boolean; // RNNoise on/off (masthead "NS" toggle)
+	directEnabled: boolean; // media goes straight to the peers where that works (the Settings switch)
+	peerPath: Record<string, Partial<Record<Kind, Path>>>; // where each peer's media is played from; absent = the hub
 	nostrPubkey: string | null; // own pubkey after NIP-07 login; null = chat in the extension-less format
 	nostrRelays: string[]; // read-only profile relays in effect; [] until the page sets them
 	transportMode: TransportMode; // the join form's transport, read by the next connect
@@ -126,6 +129,8 @@ export type MoqtChatState = {
 	setSpeaking: (id: string, speaking: boolean) => void;
 	setLocalSpeaking: (speaking: boolean) => void;
 	setNoiseSuppressionEnabled: (enabled: boolean) => void;
+	setDirectEnabled: (enabled: boolean) => void;
+	setPeerPath: (id: string, kind: Kind, path: Path) => void;
 	setNostrPubkey: (pubkey: string | null) => void;
 	setNostrRelays: (relays: string[]) => void;
 	setTransportMode: (mode: TransportMode) => void;
@@ -168,6 +173,11 @@ export const useMoqtChatStore = create<MoqtChatState>((set, get) => ({
 		typeof window === "undefined"
 			? true
 			: noiseSuppressionDefault(window.location.search),
+	directEnabled:
+		typeof window === "undefined"
+			? true
+			: directDefault(window.location.search),
+	peerPath: {},
 	nostrPubkey: null,
 	nostrRelays: [],
 	transportMode: "auto",
@@ -217,6 +227,7 @@ export const useMoqtChatStore = create<MoqtChatState>((set, get) => ({
 			const screenTileQuality = { ...s.screenTileQuality };
 			const screenTileVariants = { ...s.screenTileVariants };
 			const { [id]: _, ...peerPubkeys } = s.peerPubkeys;
+			const { [id]: _path, ...peerPath } = s.peerPath;
 			delete screenTileQuality[id];
 			delete screenTileVariants[id];
 			return {
@@ -224,10 +235,17 @@ export const useMoqtChatStore = create<MoqtChatState>((set, get) => ({
 				screenTileQuality,
 				screenTileVariants,
 				peerPubkeys,
+				peerPath,
 			};
 		}),
 	clearPeers: () =>
-		set({ peers: [], voiceQuality: {}, speaking: {}, peerPubkeys: {} }),
+		set({
+			peers: [],
+			voiceQuality: {},
+			speaking: {},
+			peerPubkeys: {},
+			peerPath: {},
+		}),
 	clearMessages: () => set({ messages: [], nostrRoom: EMPTY_NOSTR_ROOM }),
 	setScreenSharing: (screenSharing) => set({ screenSharing }),
 	addScreenTile: (id) =>
@@ -300,6 +318,11 @@ export const useMoqtChatStore = create<MoqtChatState>((set, get) => ({
 		set((s) => (s.localSpeaking === localSpeaking ? s : { localSpeaking })),
 	setNoiseSuppressionEnabled: (noiseSuppressionEnabled) =>
 		set({ noiseSuppressionEnabled }),
+	setDirectEnabled: (directEnabled) => set({ directEnabled }),
+	setPeerPath: (id, kind, path) =>
+		set((s) => ({
+			peerPath: { ...s.peerPath, [id]: { ...s.peerPath[id], [kind]: path } },
+		})),
 	setNostrPubkey: (nostrPubkey) => set({ nostrPubkey }),
 	setNostrRelays: (nostrRelays) => set({ nostrRelays }),
 	setTransportMode: (transportMode) => set({ transportMode }),

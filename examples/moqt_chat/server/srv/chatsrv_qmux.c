@@ -5,6 +5,20 @@
 
 #include "moqt_chat/server/srv/chatsrv_impl.h"
 
+/* Says so at startup: every client that is not behind one of them is turned
+ * away. */
+static void chatsrv_qmux_proxy(wired_srvrun_opt* run, const chatcfg* cfg) {
+  char line[480];
+  run->qmux_proxy = cfg->qmux_proxy;
+  if (cfg->qmux_proxy) {
+    wired_snprintf(
+        line, sizeof line,
+        "moqt qmux: only from proxies %s, with a PROXY protocol header\n",
+        cfg->qmux_proxy);
+    wired_log_str(line);
+  }
+}
+
 void chatsrv_qmux_setup(chatsrv* v, wired_srvrun_opt* run, const chatcfg* cfg) {
   char line[96];
   if (!cfg->qmux_port) {
@@ -21,4 +35,5 @@ void chatsrv_qmux_setup(chatsrv* v, wired_srvrun_opt* run, const chatcfg* cfg) {
       line, sizeof line, "moqt qmux: tcp port %u, ws path %s\n",
       (u32)cfg->qmux_port, cfg->qmux_ws_path);
   wired_log_str(line);
+  chatsrv_qmux_proxy(run, cfg);
 }

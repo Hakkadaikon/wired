@@ -18,8 +18,10 @@ import {
 } from "@/lib/moqtVoiceWire";
 import type { ObjectDatagram, SubgroupHeader } from "@/lib/moqtWire";
 import { couldNotConnectText } from "@/lib/noticeEdges";
+import { signalAlias } from "@/lib/trackAlias";
 import { useMoqtChatStore } from "@/stores/moqtChatStore";
 import { useNotificationsStore } from "@/stores/notificationsStore";
+import { direct } from "../directSession";
 import { handleGoaway, useMoqtChat } from "../useMoqtChat";
 
 // Each client.connect() hands its settle functions to the test.
@@ -74,6 +76,7 @@ vi.mock("@/lib/moqtClient", async (orig) => ({
 			}),
 			localId: "user1",
 			publishTrack: vi.fn(async () => true),
+			publishSpareTrack: vi.fn(async () => true),
 			subscribeTrack: vi.fn(async () => true),
 			publishNostrTracks: vi.fn(async () => false),
 			announce: vi.fn(async () => {}),
@@ -513,5 +516,45 @@ describe("useMoqtChat received voice", () => {
 		expect(started.length - before).toBeLessThanOrEqual(1);
 		await talk(200, 250);
 		expect(started.length - before).toBeGreaterThan(45);
+	});
+
+	it("drops the hub's voice while a direct link plays the peer's", async () => {
+		const take = vi.spyOn(direct, "takeHubVoice").mockReturnValue(false);
+		const { started, talk } = await inCall();
+		await talk(0, 20);
+		expect(take).toHaveBeenCalledWith("user2");
+		expect(started).toEqual([]);
+		take.mockReturnValue(true);
+		await talk(20, 60);
+		expect(started.length).toBeGreaterThan(30);
+		take.mockRestore();
+	});
+
+	it("hands the session to the direct links: start, peers, signals, ticks", async () => {
+		const start = vi.spyOn(direct, "start").mockResolvedValue();
+		const onNamespace = vi.spyOn(direct, "onNamespace").mockReturnValue();
+		const tick = vi.spyOn(direct, "tick").mockReturnValue();
+		await inCall();
+		expect(start).toHaveBeenCalledExactlyOnceWith(
+			rec.clients[0],
+			expect.objectContaining({
+				audio: expect.anything(),
+				camera: expect.anything(),
+				screen: expect.anything(),
+			}),
+		);
+		act(() => rec.callbacks[0].onNamespace?.(["user2", "camera"], true));
+		expect(onNamespace).toHaveBeenCalledWith(["user2", "camera"], true);
+		await act(async () => vi.advanceTimersByTimeAsync(20));
+		expect(tick).toHaveBeenCalledWith(expect.any(Number));
+		const reader = { cancel: vi.fn(async () => {}) };
+		rec.callbacks[0].onUnknownUniStream?.(
+			{ trackAlias: signalAlias("user2", "user1") } as SubgroupHeader,
+			new Uint8Array(),
+			reader as never,
+			0,
+		);
+		expect(reader.cancel).toHaveBeenCalled(); // no call: the session's answer
+		vi.restoreAllMocks();
 	});
 });

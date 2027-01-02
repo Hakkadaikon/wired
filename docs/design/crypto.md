@@ -34,7 +34,7 @@ crypto は transport にパケット保護の AEAD(認証付き暗号)を、tls 
 | 区分 | 中身 |
 |---|---|
 | AEAD | AES-GCM、ChaCha20-Poly1305 |
-| ハッシュ | SHA-256、SHA-384、SHA-512、HMAC |
+| ハッシュ | SHA-256、SHA-384、SHA-512、HMAC。HMAC-SHA1 は WebRTC の STUN と SRTP だけが使う |
 | 署名 | Ed25519、ECDSA P-256 / P-384 / P-521、RSA-PSS、RSA PKCS#1 v1.5、BIP-340 Schnorr(secp256k1、検証のみ) |
 | 鍵導出 | HKDF |
 | 証明書 | X.509 の解析と検証 |

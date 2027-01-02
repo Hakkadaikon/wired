@@ -9,20 +9,27 @@
 // Not a .test file, so vitest does not collect it.
 
 import { vi } from "vitest";
+import type { MoqtChatClient } from "../moqtClient";
 import type { MoqtScreenClient, ScreenSendOptions } from "../moqtScreenClient";
 import type { ScreenChunk } from "../moqtScreenWire";
 import {
 	bytesToHex,
+	bytesToUtf8,
 	concatBytes,
 	decodeControlFrame,
 	decodeNamespace,
+	decodeSubscribeOk,
 	decodeVarint,
 	encodeControlFrame,
 	encodeRequestOk,
 	encodeSetup,
 	encodeSstsAlgorithms,
+	encodeSubscribeOk,
 	SETUP_OPTION_SSTS_ALGORITHMS,
+	type SubscribeOkMessage,
+	utf8ToBytes,
 } from "../moqtWire";
+import { trackAliasOf } from "../trackAlias";
 
 /** Sends a frame of one piece. */
 export const sendVideoOnce = (
@@ -99,6 +106,51 @@ export const requestOk = () =>
 		encodeRequestOk({ parameters: [], trackProperties: [] }),
 	);
 
+const MSG_SUBSCRIBE_OK = 0x4n;
+/** In a SUBSCRIBE_OK a test answers with: the alias of the track asked for,
+ * which the FakeRequestStream fills in, as the hub does. */
+export const OWN_ALIAS = 0xffffn;
+
+const trackNameOf = (subscribe: Uint8Array): string => {
+	const rid = decodeVarint(subscribe, 0);
+	const at = rid.len + decodeNamespace(subscribe, rid.len).len;
+	const n = decodeVarint(subscribe, at);
+	const from = at + n.len;
+	return bytesToUtf8(subscribe.subarray(from, from + Number(n.value)));
+};
+
+// The one SUBSCRIBE_OK `bytes` holds with OWN_ALIAS filled in; anything else,
+// bad or partial frames included, as it is.
+function withOwnAlias(bytes: Uint8Array, name: () => string): Uint8Array {
+	if (bytes[0] !== Number(MSG_SUBSCRIBE_OK)) return bytes;
+	let ok: SubscribeOkMessage;
+	try {
+		ok = decodeSubscribeOk(decodeControlFrame(bytes).frame.body);
+	} catch {
+		return bytes;
+	}
+	const trackAlias = trackAliasOf(name());
+	if (ok.trackAlias !== OWN_ALIAS || trackAlias === undefined) return bytes;
+	return encodeControlFrame(
+		MSG_SUBSCRIBE_OK,
+		encodeSubscribeOk({ ...ok, trackAlias }),
+	);
+}
+
+// The hub's half of a request stream; `name` is the track a SUBSCRIBE names.
+class FakeAnswers extends FakeControlReplies {
+	#name: () => string;
+
+	constructor(name: () => string) {
+		super();
+		this.#name = name;
+	}
+
+	override push(bytes: Uint8Array): void {
+		super.push(withOwnAlias(bytes, this.#name));
+	}
+}
+
 /** A client-opened bidi request stream (draft-ietf-moq-transport-23 6.4.2):
  * records what the client wrote and whether it FINed or reset its side;
  * `replies` is the hub's half. */
@@ -106,7 +158,7 @@ export class FakeRequestStream {
 	written: Uint8Array[] = [];
 	closed = false;
 	aborted = false;
-	readonly replies = new FakeControlReplies();
+	readonly replies = new FakeAnswers(() => trackNameOf(this.request.body));
 	readonly readable = this.replies;
 	readonly writable = {
 		getWriter: () => ({
@@ -497,4 +549,23 @@ export function subscribeParamsHex(body: Uint8Array): string {
 	return bytesToHex(
 		body.slice(rid.len + ns.len + nameLen.len + Number(nameLen.value)),
 	);
+}
+
+/** Subscribes `client` to the named tracks, the hub accepting each. */
+export async function subscribeTo(
+	client: MoqtChatClient,
+	fake: FakeWebTransport,
+	...names: string[]
+): Promise<void> {
+	const all = names.map((n) => client.subscribeTrack(utf8ToBytes(n), n));
+	await vi.advanceTimersByTimeAsync(0);
+	const ok = encodeSubscribeOk({
+		trackAlias: OWN_ALIAS,
+		parameters: [],
+		trackProperties: [],
+	});
+	for (const req of fake.requestsOf(MSG_SUBSCRIBE))
+		if (names.includes(trackNameOf(req.request.body)))
+			req.replies.push(encodeControlFrame(MSG_SUBSCRIBE_OK, ok));
+	await Promise.all(all);
 }

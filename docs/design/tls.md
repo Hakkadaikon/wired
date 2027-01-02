@@ -44,3 +44,5 @@ QUIC の接続の設定は TLS の拡張に入れてハンドシェイクで運�
 ClientHello と ServerHello の組み立てと解析、鍵スケジュール、証明書と CertificateVerify の検証、鍵更新、トランスポートパラメーター拡張。
 
 TCP 上の TLS 1.3 のレコード層(`src/tls/record/`、`tlsrec`)とクライアント(`src/tls/handshake/roles/tcpclient/`、`tlsc`)もこの層にある。使うのは [HTTPS クライアント](https-client.md) だけで、QUIC の経路からは呼ばれない。
+
+`src/tls/dtls/` は DTLS 1.3 と 1.2 のサーバーである。レコード層、フラグメントの組み立て、フライトの再送を自前で持ち、鍵の導出と証明書の検証はこの層と crypto の関数を使う。使うのは WebRTC だけで、設計は [WebRTC 4 章](webrtc.md#4-dtls) にある。

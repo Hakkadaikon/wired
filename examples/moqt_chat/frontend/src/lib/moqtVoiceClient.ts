@@ -11,17 +11,12 @@
 // slots (WIRED_SRVLOOP_MAX_WT_UNI_STREAMS) under normal chat+voice load and
 // silently dropped both chat and voice traffic sharing those slots.
 //
-// Track Alias space: chat aliases are 0..N-1 (moqtClient.ts's
+// Track Alias space: chat aliases are 0..N-1 (trackAlias.ts's
 // ownTrackAlias, N = CANDIDATE_PARTICIPANT_IDS.length); audio aliases are
 // offset by N so the two never collide on the wire (moqtClient.ts's
 // onUnknownUniStream routes anything >= N here).
 
-import {
-	CANDIDATE_PARTICIPANT_IDS,
-	type MoqtChatClient,
-	ownTrackAlias,
-	participantForTrackAlias,
-} from "./moqtClient";
+import type { MoqtChatClient } from "./moqtClient";
 import { type MoqtTransport, sendOrderOf } from "./moqtTransport";
 import {
 	buildVoiceSubgroupHeader,
@@ -40,10 +35,13 @@ import {
 	type ObjectDatagram,
 	type SubgroupHeader,
 } from "./moqtWire";
+import {
+	AUDIO_ALIAS_OFFSET,
+	ownTrackAlias,
+	participantForTrackAlias,
+} from "./trackAlias";
 import { ObjectDeduper } from "./transportSwitch";
 import { voiceTap } from "./voiceTap";
-
-const AUDIO_ALIAS_OFFSET = BigInt(CANDIDATE_PARTICIPANT_IDS.length);
 
 // With outgoingMaxAge unset, ~99 % of voice datagrams queued behind a
 // video-filled congestion window never reached the hub (s34, 300 kbps

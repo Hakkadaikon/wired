@@ -83,8 +83,9 @@ static void srvboot_set_limits(
   wired_server_set_limits(
       conn->s, id->max_data, wired_srvloop_stream_limit(id->max_streams_bidi),
       wired_srvloop_uni_stream_limit(), id->max_datagram_frame_size);
-  conn->s->sdrv.limits.max_idle_timeout = id->idle_timeout_ms;
-  conn->s->sdrv.limits.max_paths        = id->max_paths;
+  conn->s->sdrv.limits.max_idle_timeout   = id->idle_timeout_ms;
+  conn->s->sdrv.limits.max_paths          = id->max_paths;
+  conn->s->sdrv.limits.no_grease_quic_bit = id->no_grease_quic_bit;
 }
 
 const u8* srvboot_reset_seed(const wired_srvboot_id* id) {

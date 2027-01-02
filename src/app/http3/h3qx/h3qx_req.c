@@ -83,6 +83,7 @@ static void h3qx_serve(
   }
   x.req  = req;
   x.body = &body;
+  x.peer = h->peer;
   sendb  = h->http(h->http_ctx, &x);
   h3qx_served(
       c, r, &x, sendb ? wired_span_of(body.p, body.len) : h3qx_none(), out);

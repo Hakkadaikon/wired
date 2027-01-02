@@ -154,11 +154,13 @@ void srvrun_step(
   srvrun_bcast_drain_self(st); /* other workers' broadcasts */
   srvrun_step_clock(cfg);
   srvrun_polling_ptos(cfg, st);
+  srvrun_udpq_flush(cfg->env); /* a timer's hook may have sent */
   ready = srvrun_wait_input(cfg, st);
   srvrun_step_clock(cfg); /* the wait may have slept up to SRVRUN_PTO_MS */
   if (ready) {
     srvrun_recv_serve(cfg, st, bufs, nbufs);
   }
+  srvrun_udpq_flush(cfg->env);
   srvrun_qx_step(cfg);
   srvrun_app_step(cfg);
   /* RFC 9002 6.2: evaluate every slot's PTO deadlines on EVERY iteration,
@@ -173,6 +175,8 @@ void srvrun_step(
   cfg->env->tick_us = srvrun_now_us(cfg);
   srvrun_fire_ptos(cfg, st);
   srvrun_drain_then_pump(cfg, st);
+  srvrun_udpq_flush(cfg->env);
+  srvrun_rxdrop_poll(cfg, srvrun_now_ms(cfg));
   cfg->env->step_now_on = 0;
 }
 

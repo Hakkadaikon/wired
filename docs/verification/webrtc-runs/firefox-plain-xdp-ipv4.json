@@ -1,0 +1,69 @@
+{
+	"scene": "plain",
+	"date": "2027-01-02",
+	"browser": "firefox 152.0.4",
+	"path": "xdp-ipv4",
+	"verdict": "pass",
+	"failures": [],
+	"facts": {
+		"firstEchoMs": 117,
+		"openMs": 77,
+		"media": {
+			"ms": 5000,
+			"voicePackets": 252,
+			"picturesDecoded": 151,
+			"serverVoicePackets": 251,
+			"serverPictures": 151
+		}
+	},
+	"page": {
+		"connection": "connected",
+		"channel": "open",
+		"openMs": 77,
+		"closeMs": null,
+		"audioIn": {
+			"packets": 261,
+			"lost": 0
+		},
+		"videoIn": {
+			"packets": 155,
+			"lost": 0,
+			"decoded": 155,
+			"keys": 1,
+			"nacks": 0,
+			"plis": 0
+		},
+		"audioOut": {
+			"packets": 262
+		},
+		"videoOut": {
+			"packets": 179,
+			"encoded": 155,
+			"nacks": 0,
+			"plis": 0
+		},
+		"family": 4
+	},
+	"endpoint": {
+		"up": 1,
+		"gone": 1,
+		"rtp": 264,
+		"frames": 157,
+		"keys": 1,
+		"msgs": 2,
+		"keyreqs": 0,
+		"unsent": 1,
+		"dg_in": 668,
+		"dg_out": 580,
+		"refused": 0,
+		"stray": 1,
+		"stun_muted": 0,
+		"handshakes": 0,
+		"timeouts": 0,
+		"lapsed": 0,
+		"srtp_bad": 0,
+		"replayed": 0,
+		"unrouted": 0,
+		"breakers": 0
+	}
+}

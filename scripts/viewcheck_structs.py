@@ -10,6 +10,8 @@ ROOTS = (
     "sdrv",
     "srvrun_cfg",
     "wired_srvrun_opt",
+    "wired_rtc",
+    "rtcpeer",
 )
 CLASSES = {"static", "env", "slot", "own", "caller"}
 OPEN = re.compile(r"^(?:typedef\s+)?(?:struct|union)(?:\s+(\w+))?\s*\{")

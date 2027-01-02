@@ -1,12 +1,8 @@
 // A stream's header may arrive in any number of reads: every reader of the
 // client gets the same bytes whichever byte the first read ends at.
+
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-	buildChatObjectMessage,
-	MoqtChatClient,
-	nostrTrackAlias,
-	ownTrackAlias,
-} from "../moqtClient";
+import { buildChatObjectMessage, MoqtChatClient } from "../moqtClient";
 import {
 	CAMERA_TRACK,
 	MoqtScreenClient,
@@ -32,14 +28,17 @@ import {
 	hexToBytes,
 	utf8ToBytes,
 } from "../moqtWire";
+import { nostrTrackAlias, ownTrackAlias } from "../trackAlias";
 import { readUniStreamHeader } from "../uniStreamHeader";
 import { routeUniStream } from "../uniStreamRoute";
 import {
 	FakeControlReplies,
+	type FakeRequestStream,
 	FakeWebTransport,
 	hubSetupBody,
 	MSG_SUBSCRIBE,
 	stubWebTransport,
+	subscribeTo,
 } from "./fakeWebTransport";
 
 const flush = () => vi.advanceTimersByTimeAsync(0);
@@ -48,6 +47,10 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 	vi.useRealTimers();
 });
+
+const TRACKS = ["", "/nostr-react", "/audio", "/screen", "/camera"].map(
+	(kind) => `user2${kind}`,
+);
 
 /** A connected user1 with every receiver attached; `log` is what they got. */
 async function session(control: Uint8Array[] = []) {
@@ -58,6 +61,7 @@ async function session(control: Uint8Array[] = []) {
 	const to: Parameters<typeof routeUniStream>[3] = {
 		camera: null,
 		screen: null,
+		signal: null,
 		voice: null,
 	};
 	const client = new MoqtChatClient("user1", "room1", {
@@ -89,7 +93,10 @@ async function session(control: Uint8Array[] = []) {
 	fake.resolveReady();
 	await ready;
 	await flush();
-	if (control.length === 0) log.length = 0;
+	if (control.length === 0) {
+		await subscribeTo(client, fake, ...TRACKS);
+		log.length = 0;
+	}
 	/** One incoming stream, one read per chunk; FINed unless `open`. */
 	const deliver = async (chunks: Uint8Array[], open = false) => {
 		const s = new FakeControlReplies();
@@ -187,21 +194,21 @@ describe("a stream cut at any byte", () => {
 				hexToBytes("1c050080026869"),
 			]);
 		const got: string[][] = [];
-		const cuts = cutsOf(fillOf(0n)).length;
+		const cuts = cutsOf(fillOf(2n)).length;
 		for (let i = 0; i < cuts; i++) {
 			const { fake, client, log, deliver } = await session();
-			void client.subscribeTrack(utf8ToBytes("user2"), "user2", {
+			void client.subscribeTrack(utf8ToBytes("user3"), "user3", {
 				joiningStart: 16n,
 				onObject: (o) => log.push(`fill ${o.group}/${o.object}`),
 				onDone: () => log.push("done"),
 			});
 			await flush();
-			const [s] = fake.requestsOf(MSG_SUBSCRIBE);
+			const s = fake.requestsOf(MSG_SUBSCRIBE).at(-1) as FakeRequestStream;
 			// The answer, cut at every byte as well.
 			const ok = encodeControlFrame(
 				0x4n,
 				encodeSubscribeOk({
-					trackAlias: 9n,
+					trackAlias: ownTrackAlias("user3"),
 					parameters: [{ type: 0x09n, value: { group: 5n, object: 0n } }],
 					trackProperties: [],
 				}),

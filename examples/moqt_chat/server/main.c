@@ -74,7 +74,7 @@ __attribute__((used)) int wired_main(int argc, char** argv) {
   wired_srvboot_id        id = {0};
   wired_srvboot_demo_keys keys;
   chatcfg                 cfg;
-  wired_srvrun_handler    h = {.cb = chatsrv_on_request};
+  wired_srvrun_handler    h = {.http = chatsrv_on_http, .ctx = &g_chatsrv};
 
   chatcfg_parse(argc, argv, &cfg);
   server_identity(&id, &keys, &cfg, day_start_secs());
@@ -82,6 +82,7 @@ __attribute__((used)) int wired_main(int argc, char** argv) {
   chatsrv_init(&g_chatsrv, &cfg);
   chatsrv_callbacks(&g_chatsrv, &cfg.opt.run);
   chatsrv_qmux_setup(&g_chatsrv, &cfg.opt.run, &cfg);
+  chatsrv_rtc_setup(&g_chatsrv, &cfg.opt.run, &cfg);
   id.raw_alpns = chatsrv_raw_alpns(&g_chatsrv);
 
   if (!wired_srvdriver_run(&id, h, cfg.obs, &cfg.opt)) {

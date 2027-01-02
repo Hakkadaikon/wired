@@ -28,6 +28,10 @@ runs.
   REQUEST_ERROR (9.4) UNAUTHORIZED even if no track by that name exists at all --
   this page's `secret` is never published anywhere, so the refusal is
   entirely the policy's, not a side effect of a missing track.
+- The hook also runs once for each track the hub is about to announce in
+  answer to a SUBSCRIBE_TRACKS, a request for every track under a prefix.
+  The token is 0 then; `authorize_namespace` saw it with the request itself.
+  A refused track is left out without a word, so its name does not leak.
 - A name the policy grants proceeds exactly as the previous pages: matched
   against the hub's own tracks (and peer tracks), then SUBSCRIBE_OK and the
   usual delivery.

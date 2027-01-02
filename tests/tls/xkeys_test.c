@@ -127,10 +127,10 @@ static void test_xkeys_resync_follows_the_keys(void) {
   xkeys_keys(&k2);
   xkeys_sync(&x, TLS_AES_128_GCM_SHA256, &k1);
   xkeys_hp_mask(&x, sample, m1);
-  x.aead.h[0] ^= 0xff; /* a marker: an unneeded rebuild would restore it */
+  x.aead.hp[0][0] ^= 0xff; /* a marker: an unneeded rebuild would restore it */
   xkeys_sync(&x, TLS_AES_128_GCM_SHA256, &k1);
   CHECK(xkeys_diff(x.key, k1.key, 16) == 0);
-  x.aead.h[0] ^= 0xff;
+  x.aead.hp[0][0] ^= 0xff;
   xkeys_sync(&x, TLS_AES_128_GCM_SHA256, &k2);
   CHECK(xkeys_diff(x.key, k2.key, 16) == 0);
   CHECK(xkeys_diff(x.hpkey, k2.hp, 16) == 0);

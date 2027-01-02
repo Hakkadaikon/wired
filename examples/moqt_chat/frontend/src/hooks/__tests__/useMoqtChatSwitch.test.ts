@@ -8,6 +8,7 @@ import { HUB_SETUP_TIMEOUT_MS, type MoqtChatClient } from "@/lib/moqtClient";
 import { activeRoom } from "@/lib/roomLink";
 import { useMoqtChatStore } from "@/stores/moqtChatStore";
 import { useNotificationsStore } from "@/stores/notificationsStore";
+import { direct } from "../directSession";
 import {
 	screenClientCallbacks,
 	screenFrameSink,
@@ -179,6 +180,18 @@ describe("switchSession", () => {
 		expect(next.announce).toHaveBeenCalledOnce();
 		expect(ctx.reconnect.attempt.current).toBe(0);
 		expect(texts()).toEqual(["Switched to QMux over WebSocket"]);
+	});
+
+	it("takes the direct links' signals along, without waiting for them", async () => {
+		const rebind = vi
+			.spyOn(direct, "rebind")
+			.mockReturnValue(new Promise(() => {}));
+		const next = fakeClient("qmux-ws");
+		const { ctx } = ctxWith(fakeClient("webtransport"), next);
+		expect(await switchSession(ctx, "qmux")).toBe(true);
+		expect(rebind).toHaveBeenCalledExactlyOnceWith(next);
+		expect(next.announce).toHaveBeenCalledOnce();
+		rebind.mockRestore();
 	});
 
 	it("a GOAWAY's URL becomes the session's", async () => {
@@ -881,6 +894,18 @@ describe("screen receive sinks", () => {
 		);
 		cb.onNeedKeyframe("user2");
 		expect(requestNewGroup.mock.calls).toEqual([["user2"]]);
+	});
+
+	it("drops the hub's frame while the direct link's are shown", () => {
+		const take = vi.spyOn(direct, "takeHubVideo").mockReturnValue(false);
+		const draw = vi.fn();
+		const cb = screenReceiveCallbacks({ current: null }, new Map(), draw);
+		const late = { close: vi.fn() };
+		cb.onFrame("user2", late);
+		expect(take).toHaveBeenCalledWith("user2", "screen");
+		expect(draw).not.toHaveBeenCalled();
+		expect(late.close).toHaveBeenCalledOnce();
+		take.mockRestore();
 	});
 
 	it("a frame that throws is reported, never thrown into the stream routing", () => {

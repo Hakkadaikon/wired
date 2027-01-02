@@ -204,6 +204,7 @@ void qxsrv_h3_begin(qxsrv* q, qxsrv_conn* c) {
     return;
   }
   h3qx_init(&e->h, q->cfg->http, q->cfg->ctx);
+  e->h.peer = c->peer;
   if (wt) {
     h3qx_wt_enable(&e->h, q->cfg, &c->sess);
   }

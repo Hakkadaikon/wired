@@ -2,7 +2,8 @@
  * (gate/chatgate.h).
  *
  * Confinement, from the frontend's wire (moqtClient.ts): PUBLISH and
- * SUBSCRIBE name tracks "<id>" / "<id>/<kind>" in wired/moqt_chat/<room>,
+ * SUBSCRIBE name tracks "<id>" / "<id>/<kind>" in wired/moqt_chat/<room>
+ * (the WebRTC signalling to <to> is "<id>/signal/<to>", read by <to> only),
  * PUBLISH_NAMESPACE announces wired/moqt_chat/<room>/<id>[/<suffix>]. Every
  * hook first takes the room from the session's current membership of a
  * verifying or live room: a detached session grants nothing. */
@@ -122,9 +123,9 @@ static int chatauth_chat_ns(const moqctl_ns* ns) {
          wired_span_eq_cstr(ns->fields[1], "moqt_chat");
 }
 
-static int chatauth_ns_in(const chatroom* r, const moqctl_ns* ns) {
-  return chatauth_chat_ns(ns) &&
-         bytes_span_eq(ns->fields[2], wired_span_of(r->id, CHATROOM_ID_LEN));
+/* ns is wired/moqt_chat/<room>[/...]. */
+static int chatauth_ns_in(wired_span room, const moqctl_ns* ns) {
+  return chatauth_chat_ns(ns) && bytes_span_eq(ns->fields[2], room);
 }
 
 /* s's room when s is a member and ns lies under wired/moqt_chat/<room>. */
@@ -132,7 +133,7 @@ static chatroom* chatauth_room_of(
     chatroom_table* t, const wired_wt_session* s, const moqctl_ns* ns) {
   chatroom* r = 0;
   chatroom_member_of(t, s, &r);
-  return r && chatauth_ns_in(r, ns) ? r : 0;
+  return r && chatauth_ns_in(wired_span_of(r->id, CHATROOM_ID_LEN), ns) ? r : 0;
 }
 
 /* PUBLISH_NAMESPACE wired/moqt_chat/<room>/<id>[/...] claims <id>. */
@@ -174,8 +175,7 @@ int chatauth_authorize_pub(
 }
 
 static int chatauth_lobby_ns(const moqctl_ns* ns) {
-  return ns->n == 3 && chatauth_chat_ns(ns) &&
-         wired_span_eq_cstr(ns->fields[2], CHATLOBBY_NS);
+  return ns->n == 3 && chatauth_ns_in(wired_span_cstr(CHATLOBBY_NS), ns);
 }
 
 /* name is wired/moqt_chat/lobby "status", the one track a lobby session
@@ -185,11 +185,30 @@ static int chatauth_lobby_track(const moqctl_ftn* name) {
          wired_span_eq_cstr(name->name, CHATLOBBY_TRACK);
 }
 
-/* A member subscribes within its room, never to a track named "status". */
+/* What follows a track name's first '/', empty when there is none. */
+static wired_span chatauth_past_owner(wired_span name) {
+  usz at = u64_min(chatauth_owner(name).n + 1, name.n);
+  return wired_span_of(name.p + at, name.n - at);
+}
+
+/* "<from>/signal/<to>" is addressed: only the member holding <to> may read
+ * it (a retired claim matches no id), and an unaddressed "<from>/signal" is
+ * nobody's. Any other name passes. */
+static int chatauth_addressed_to(const chatroom_member* m, wired_span name) {
+  wired_span kind = chatauth_past_owner(name);
+  if (!wired_span_eq_cstr(chatauth_owner(kind), "signal")) {
+    return 1;
+  }
+  return m->claim && m->claim == chatauth_id_index(chatauth_past_owner(kind));
+}
+
+/* A member subscribes within its room, never to a track named "status" nor
+ * to a signal addressed to another. */
 static int chatauth_member_sub(
     chatroom_table* t, const wired_wt_session* s, const moqctl_ftn* name) {
   return chatauth_room_of(t, s, &name->ns) &&
-         !wired_span_eq_cstr(name->name, CHATLOBBY_TRACK);
+         !wired_span_eq_cstr(name->name, CHATLOBBY_TRACK) &&
+         chatauth_addressed_to(chatroom_member_of(t, s, 0), name->name);
 }
 
 /* A lobby session may subscribe to the lobby track only. */

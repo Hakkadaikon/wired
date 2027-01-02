@@ -107,6 +107,11 @@ ct-check *args: gen-ninja
     # `neg` runs only the negative control, which must fail.
     sh scripts/just/ct_check.sh {{ args }}
 
+# Time per packet of SRTP and AES-GCM (`soft`: without the CPU's AES).
+srtp-bench *args: gen-ninja
+    ninja build/srtp_bench
+    ./build/srtp_bench {{ args }}
+
 # Verify tests/app/moqt_golden.h has no drift.
 golden-check:
     sh scripts/just/golden_check.sh

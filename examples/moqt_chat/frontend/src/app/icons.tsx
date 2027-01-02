@@ -37,6 +37,7 @@ const PATHS = {
 	play: "M7 4l13 8-13 8z",
 	x: "M6 6l12 12M18 6L6 18",
 	link: "M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1",
+	server: "M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01",
 	alert: "M12 3l10 18H2zM12 10v5M12 18v.5",
 	bell: "M18 9a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M10 21a2.5 2.5 0 0 0 4 0",
 	// An octagon (stop sign) with the exclamation: error, not a warning.

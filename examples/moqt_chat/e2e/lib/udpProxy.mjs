@@ -11,8 +11,12 @@
 // report-only), and a per-direction bottleneck (profile.shape[i].up /
 // .down: a drain rate and a bounded queue, createBottleneck), so a slow
 // link shows as delay first and loss once its queue is full.
+//
+// startPeerRelay is the other shape: datagrams between peers that address
+// each other, for WebRTC pairs (directMedia.mjs).
 
 import dgram from "node:dgram";
+import os from "node:os";
 
 /** Deterministic numbers in [0, 1) (mulberry32), so a loss pattern can be
  * reproduced exactly from --impair-seed. One stream per flow. The state is
@@ -235,6 +239,70 @@ export async function startUdpProxy({
 				f.down.close();
 				f.up.close();
 			}
+		},
+	};
+}
+
+/** This host's address outside loopback: a browser's host candidates name
+ * it, and reach nothing on 127.0.0.1. */
+export const ownIpv4 = () =>
+	Object.values(os.networkInterfaces())
+		.flat()
+		.find((a) => a.family === "IPv4" && !a.internal)?.address ?? "127.0.0.1";
+
+/** An IPv6 address of this host for the same use: {address, internal}, one
+ * outside loopback if there is any, null without IPv6. */
+export function ownIpv6() {
+	const all = Object.values(os.networkInterfaces())
+		.flat()
+		.filter((a) => a.family === "IPv6" && a.scopeid === 0);
+	return all.find((a) => !a.internal) ?? all[0] ?? null;
+}
+
+/**
+ * A stand-in port on `ip` for each peer address: a datagram sent to B's
+ * stand-in reaches B from the stand-in of whoever sent it, so each end sees
+ * only the addresses it was given. outage(ms) drops everything for a while
+ * (Infinity: for good).
+ */
+export async function startPeerRelay(ip = ownIpv4()) {
+	const standIns = new Map();
+	const stats = { forwarded: 0, dropped: 0 };
+	let outageUntil = 0;
+	let closed = false;
+	const forward = async (msg, from, to) => {
+		if (Date.now() < outageUntil) {
+			stats.dropped++;
+			return;
+		}
+		const via = await standIn(from.address, from.port);
+		if (closed) return;
+		stats.forwarded++;
+		via.send(msg, to.port, to.address);
+	};
+	const bindFor = (to) =>
+		new Promise((resolve, reject) => {
+			const sock = dgram.createSocket("udp4");
+			sock.once("error", reject);
+			sock.on("message", (msg, from) => forward(msg, from, to));
+			sock.bind(0, "0.0.0.0", () => resolve(sock));
+		});
+	const standIn = (address, port) => {
+		const key = `${address}:${port}`;
+		if (!standIns.has(key)) standIns.set(key, bindFor({ address, port }));
+		return standIns.get(key);
+	};
+	return {
+		ip,
+		stats,
+		portOf: async (address, port) =>
+			(await standIn(address, port)).address().port,
+		outage(ms) {
+			outageUntil = Date.now() + ms;
+		},
+		async close() {
+			closed = true;
+			for (const sock of standIns.values()) (await sock).close();
 		},
 	};
 }

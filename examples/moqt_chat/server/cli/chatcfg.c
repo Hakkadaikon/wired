@@ -200,5 +200,6 @@ void chatcfg_parse(int argc, char** argv, chatcfg* cfg) {
   chatcfg_driver(argc, argv, &cfg->opt);
   cfg->lobby_port = chatcfg_lobby_port(argc, argv, cfg->opt.port);
   chatcfg_qmux(argc, argv, cfg);
+  chatcfg_rtc(argc, argv, cfg);
   cfg->allowed_origins = wired_envp_get(argc, argv, "WIRED_ALLOWED_ORIGINS");
 }

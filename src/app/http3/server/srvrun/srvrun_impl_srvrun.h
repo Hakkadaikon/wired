@@ -914,6 +914,21 @@ static inline usz srvrun_ack_cap(u64 room, u64 used) {
  * size its rxstorage member. */
 #define SRVRUN_RX_BATCH 16
 
+/* Datagrams wired_server_udp_send takes in one sendmsg: a video frame for
+ * one peer is a run of equal ones. 32 x 500 octets, or 13 of 1200. */
+#define SRVRUN_UDPQ_SEGS 32
+#define SRVRUN_UDPQ_CAP 16000
+/* One run on its way out (srvrun_udp_stage.c): n datagrams of seg octets, of
+ * which the last may be shorter, back to back in buf. */
+typedef struct {
+  sockaddr to;
+  u8       dscp;
+  usz      n;
+  usz      seg;
+  usz      len;
+  u8       buf[SRVRUN_UDPQ_CAP];
+} srvrun_udpq;
+
 /* One server loop instance's whole mutable state, formerly a set of separate
  * file-scope globals (a single-threaded server needed exactly one instance of
  * each). Bundled into one struct, still with exactly one process-wide
@@ -988,6 +1003,9 @@ struct wired_srvrun_env {
   usz      gso_len;
   usz      gso_count;
   sockaddr gso_peer;
+  /** 1: the kernel said it cannot do UDP_SEGMENT here, so neither this stage
+   * nor udpq asks it again in this run (srvrun_gso_send). */
+  int gso_off;
   /* The reload generation this env has already applied (srvrun_reload_
    * if_requested); a single-threaded run sees at most one pending generation
    * at a time, so "gen != seen" behaves exactly like the old boolean flag. */
@@ -1082,6 +1100,18 @@ struct wired_srvrun_env {
   u8 path_policy;
   /* wired_srvrun_opt.aux_conns: the aux listener's share of the slots. */
   u16 aux_cap;
+  /* wired_srvrun_opt.on_udp and its ctx, held here for the same reason as
+   * max_resets_per_window above, and what wired_server_udp_send sends
+   * through: the main socket (0 while no run serves) or the AF_XDP driver. */
+  wired_srvrun_on_udp on_udp;
+  void*               on_udp_ctx;
+  i64                 udp_fd;
+  wired_srvxdp*       udp_xdp;
+  srvrun_udpq         udpq;
+  /* What the kernel had dropped at the main socket when that was last read
+   * (srvrun_rxdrop.c), and when. */
+  u32 rxdrop_n;
+  u64 rxdrop_ms;
 };
 
 #endif

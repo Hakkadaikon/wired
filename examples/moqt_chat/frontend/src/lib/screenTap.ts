@@ -2,7 +2,8 @@
 // drawn screen-share / camera frame on window.__wiredScreenTap /
 // __wiredCameraTap (run-screenshare-check.mjs, s13, s22, s32), one per
 // encoded frame on __wiredVideoSendTap, and event counts on
-// __wiredVideoCounters. Unset in normal use -- the optional push is the
+// __wiredVideoCounters, and the direct links' counts on
+// __wiredLinkTap. Unset in normal use -- the optional push is the
 // whole overhead.
 //
 // Latency without a wire change: the frame's wire seq (u16) and variant ride
@@ -10,6 +11,7 @@
 // decoded VideoFrame (WebCodecs copies it; VP8 has no reordering), and are
 // tapped with Date.now() at draw time; the e2e joins them with the send tap.
 
+import type { LinkRow } from "./linkStats";
 import type { ScreenVariant } from "./moqtScreenClient";
 
 export type ScreenTapEvent = {
@@ -42,7 +44,18 @@ type TappedFrame = {
 	timestamp?: number;
 };
 
+/** One reading of one direct link (linkStats.ts). */
+export type LinkTapEvent = {
+	peer: string;
+	/** Which connection: a peer can have several, one after the other. */
+	link: number;
+	/** Date.now(). */
+	t: number;
+	rows: LinkRow[];
+};
+
 type Taps = {
+	__wiredLinkTap?: LinkTapEvent[];
 	__wiredScreenTap?: ScreenTapEvent[];
 	__wiredCameraTap?: ScreenTapEvent[];
 	__wiredVideoSendTap?: VideoSendTapEvent[];
@@ -112,4 +125,8 @@ export function screenTap(
 /** The same per-frame trace for camera tiles (s22-camera.mjs). */
 export function cameraTap(senderId: string, vf: TappedFrame, t: number): void {
 	taps.__wiredCameraTap?.push(tapEvent(senderId, vf, t));
+}
+
+export function linkTap(e: LinkTapEvent): void {
+	taps.__wiredLinkTap?.push(e);
 }

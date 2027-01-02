@@ -2,6 +2,7 @@
 // (lib/videoHandover.ts): teardownSession's keepCapture and the auto-rejoin
 // giving up. Its own file: useMoqtChat.test.ts is at its Halstead cap.
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { direct } from "../directSession";
 import {
 	authSession,
 	captureThenPublishScreen,
@@ -75,6 +76,20 @@ describe("teardownSession keepCapture", () => {
 		expect([...refs.screenStall.current]).toEqual([[OWN_SCREEN_KEY, own]]);
 		expect(store.setScreenTileStalled.mock.calls).toEqual([["peerA", false]]);
 	});
+
+	it.each([false, true])(
+		"ends the direct links before the session (capture kept: %s)",
+		(keep) => {
+			const refs = fakeSessionRefs();
+			const close = refs.client.current?.close;
+			const stop = vi.spyOn(direct, "stop").mockImplementation(() => {
+				expect(close).not.toHaveBeenCalled(); // bye needs it
+			});
+			teardownSession(refs, fakeStore(), keep);
+			expect(stop.mock.calls).toEqual([[keep]]);
+			stop.mockRestore();
+		},
+	);
 
 	it("Leave (the default) still stops both", () => {
 		const refs = fakeSessionRefs();
