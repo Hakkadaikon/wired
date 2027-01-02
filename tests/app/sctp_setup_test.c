@@ -330,6 +330,23 @@ static void test_sctpst_largest_cookie(void) {
   CHECK(sctpb_a.outn[0] == SCTP_MTU && sctpb_count(9) == 0);
 }
 
+/* L-webrtc-0011: a chunk to report in front of the INIT ACK leaves the
+ * packet to the largest cookie. */
+static void test_sctpst_cookie_after_reported_chunk(void) {
+  sctpst_start(0);
+  sctpb_pkt(sctpb_a.my_tag);
+  sctpb_chunk(0xc1, 0);
+  sctpb_chunk(2, 0);
+  sctpb_init_body(99, 1500, 1, 1, 7);
+  sctpb_u16(7);
+  sctpb_u16(4 + 1116);
+  sctpb_fill(3, 1116);
+  sctpb_clear(&sctpb_a);
+  sctpb_feed();
+  CHECK(sctp_state(&sctpb_a.s) == SCTP_COOKIE_ECHOED);
+  CHECK(sctpb_a.nout == 1 && sctpb_sent(10).n == 1116);
+}
+
 /* 9260-097/098, CVE-2026-52924: a stale cookie starts over, but only while
  * the cookie is out. */
 static void test_sctpst_stale_cookie_error(void) {
@@ -424,6 +441,7 @@ void test_sctp_setup(void) {
   test_sctpst_active_open();
   test_sctpst_bad_init_ack();
   test_sctpst_largest_cookie();
+  test_sctpst_cookie_after_reported_chunk();
   test_sctpst_stale_cookie_error();
   test_sctpst_stray_cookie_ack();
   test_sctpst_cookie_gives_up();

@@ -20,15 +20,19 @@ void sctp_send_init(sctp_call* c) {
   sctp* s = c->s;
   u8    b[SCTP_INIT_LEN];
   usz   n = sctp_write_init(s, b, s->my_tag, s->my_itsn, SCTP_STREAM_MAX);
+  sctp_drop(c); /* alone in its packet (6.10) */
   bytes_memcpy(sctp_add(c, SCTP_C_INIT, 0, n), b, n);
   c->sum     = SCTP_SUM_CRC;
   s->accept0 = s->cfg.zero_csum;
   sctp_arm(c, SCTP_T1, s->rto);
 }
 
-/* Cookie first in its packet, always with a CRC (RFC 9653 5.2). */
+/* Cookie first in its packet, always with a CRC (RFC 9653 5.2). What was
+ * to be said about chunks in front of the INIT ACK, which comes alone
+ * (6.10), goes: the largest cookie needs the whole packet. */
 void sctp_send_cookie(sctp_call* c) {
   sctp* s = c->s;
+  sctp_drop(c);
   bytes_memcpy(
       sctp_add(c, SCTP_C_COOKIE, 0, s->cookie_len), s->cookie, s->cookie_len);
   c->sum = SCTP_SUM_CRC;
