@@ -13,14 +13,54 @@ void sctp_sched_join(sctp* s, sctp_stream* t) {
   }
 }
 
+/* The next chunk of t is one of several of a message with a lifetime. */
+static int sctp_sched_timed(const sctp* s, const sctp_stream* t) {
+  const sctp_txent* e = &s->txq[t->head];
+  return t->pend && e->pr == SCTP_PR_TTL &&
+         (e->fl & (SCTP_F_BEGIN | SCTP_F_END)) != (SCTP_F_BEGIN | SCTP_F_END);
+}
+
+static int sctp_sched_begins(const sctp* s, const sctp_stream* t) {
+  return (s->txq[t->head].fl & SCTP_F_BEGIN) != 0;
+}
+
+static int sctp_sched_midway(const sctp* s, const sctp_stream* t) {
+  return sctp_sched_timed(s, t) && !sctp_sched_begins(s, t);
+}
+
+static int sctp_sched_opens(const sctp* s, const sctp_stream* t) {
+  return sctp_sched_timed(s, t) && sctp_sched_begins(s, t);
+}
+
+/* Some message with a lifetime is half sent. */
+static int sctp_sched_busy(const sctp* s) {
+  for (usz i = 0; i < s->nstrm; i++) {
+    if (sctp_sched_midway(s, &s->strm[i])) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
 static int sctp_sched_first(const sctp_stream* t, const sctp_stream* best) {
   return t->pend && (!best || t->pass < best->pass);
 }
 
+static int sctp_sched_free(const sctp* s, const sctp_stream* t, int busy) {
+  return !busy || !sctp_sched_opens(s, t);
+}
+
+/* Large messages with a lifetime go one at a time, also with I-DATA. Side by
+ * side they would share the rate, and all expire where one after the other
+ * some arrive. Reliable ones, and those of one chunk, take their turns. */
 static sctp_stream* sctp_sched_least(sctp* s) {
   sctp_stream* best = 0;
+  int          busy = sctp_sched_busy(s);
   for (usz i = 0; i < s->nstrm; i++) {
-    best = sctp_sched_first(&s->strm[i], best) ? &s->strm[i] : best;
+    sctp_stream* t = &s->strm[i];
+    if (sctp_sched_free(s, t, busy) & sctp_sched_first(t, best)) {
+      best = t;
+    }
   }
   return best;
 }
@@ -37,6 +77,7 @@ static int sctp_sched_holds(const sctp* s, u8 fl) {
 }
 
 void sctp_sched_sent(sctp* s, sctp_stream* t, u8 fl, u32 wire) {
+  t->pass  = u64_max(t->pass, s->tx_vt); /* no credit for being held */
   s->tx_vt = s->tx_on ? s->tx_vt : t->pass;
   t->pass += (u64)wire * SCTP_VT_SCALE / t->weight;
   s->tx_on = sctp_sched_holds(s, fl) ? (u16)(t - s->strm + 1) : 0;

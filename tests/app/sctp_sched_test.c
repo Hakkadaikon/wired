@@ -127,10 +127,39 @@ static void test_sctpst_fifo(void) {
   CHECK(sctpb_a.s.tx_held == 0 && sctpb_a.s.tx_nfree == SCTP_TX_BLOCKS);
 }
 
+static int sctpst_send_ttl(u16 sid, usz n) {
+  const sctp_sendopt o = {
+      .sid = sid, .ppid = 51, .pr_kind = SCTP_PR_TTL, .pr_value = 1000};
+  return sctpb_send_opt(&o, n);
+}
+
+/* RFC 3758 4.1 with RFC 8260 3: large messages with a lifetime are finished
+ * one by one, or all would expire half sent. One of a single chunk and a
+ * reliable one are not held up by them. */
+static void test_sctpst_lifetime(void) {
+  sctpst_up(1);
+  CHECK(sctpst_send_ttl(1, 20000) && sctpst_send_ttl(2, 20000));
+  CHECK(sctpst_send_ttl(3, 10) && sctpst_send(4, 0, 20000));
+  sctpst_pump(6);
+  CHECK(sctpst_bytes[3] == 10 && sctpst_bytes[2] == 0);
+  CHECK(sctpst_ratio(1, 4, 1));
+  while (sctpst_bytes[1] < 20000) {
+    CHECK(sctpst_bytes[2] == 0);
+    sctpst_pump(1);
+  }
+  sctpst_bytes[2] = sctpst_bytes[4] = 0; /* having waited gains it nothing */
+  CHECK(sctpst_send(4, 0, 20000));
+  sctpst_pump(12);
+  CHECK(sctpst_ratio(2, 4, 1));
+  sctpst_pump(60);
+  CHECK(sctpb_a.s.tx_una == sctpb_a.s.tx_end && sctpst_bytes[2] > 17000);
+}
+
 void test_sctp_sched(void) {
   test_sctpst_shares();
   test_sctpst_sizes();
   test_sctpst_head_of_line();
   test_sctpst_late_comer();
   test_sctpst_fifo();
+  test_sctpst_lifetime();
 }
