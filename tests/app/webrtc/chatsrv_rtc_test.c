@@ -289,6 +289,16 @@ static void test_chatsrv_rtc_joins(void) {
   CHECK(rtx_v.sessions_live == 1 && rtx_v.sessions_closed == 1);
 }
 
+/* The run's --no-df reaches the peers. */
+static void test_chatsrv_rtc_no_df(void) {
+  for (int no_df = 0; no_df < 2; no_df++) {
+    csr_start(1, 0);
+    csr_cfg.opt.run.no_df = no_df;
+    chatsrv_rtc_setup(&rtx_v, &csr_run, &csr_cfg);
+    CHECK(chatsrv_rtc_one.rtc.cfg.no_df == no_df);
+  }
+}
+
 static usz csr_at(wired_span b, const char* what) {
   wired_span w = wired_span_cstr(what);
   usz        i = 0;
@@ -620,6 +630,7 @@ void test_chatsrv_rtc(void) {
   test_chatsrv_rtc_off_changes_nothing();
   test_chatsrv_rtc_joins();
   test_chatsrv_rtc_ip6();
+  test_chatsrv_rtc_no_df();
   test_chatsrv_rtc_again();
   test_chatsrv_rtc_again_refused();
   test_chatsrv_rtc_silent();

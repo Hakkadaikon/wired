@@ -118,6 +118,7 @@ static void chatsrv_rtc_peers(
     chatsrv_rtc* r, const chatcfg* cfg, u64 epoch_ms) {
   wired_rtc_cfg rc = {
       .loopback   = (u8)cfg->rtc_loopback,
+      .no_df      = (u8)cfg->opt.run.no_df,
       .epoch_ms   = epoch_ms,
       .send       = chatsrv_rtcport_send,
       .audio_prio = WIRED_RTC_PRIO_MEDIUM,
