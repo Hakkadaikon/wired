@@ -1137,6 +1137,8 @@
 #include "tls/dtls/dtlsrec_v13.c"
 #include "tls/dtls/dtlsmsg_store.c"
 #include "tls/dtls/dtlsmsg.c"
+#include "tls/dtls/dtlsack.c"
+#include "tls/dtls/dtlsfl.c"
 #include "common/varint_test.c"
 #include "transport/header_test.c"
 #include "transport/dcidresolve_test.c"
@@ -1700,6 +1702,7 @@
 #include "tls/dtlskdf_test.c"
 #include "tls/dtlsrec_test.c"
 #include "tls/dtlsmsg_test.c"
+#include "tls/dtlsfl_test.c"
 // clang-format on
 
 int main(void) {
@@ -2318,5 +2321,6 @@ int main(void) {
   test_dtlskdf();
   test_dtlsrec();
   test_dtlsmsg();
+  test_dtlsfl();
   return TEST_REPORT();
 }
