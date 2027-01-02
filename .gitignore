@@ -30,6 +30,7 @@
 /fuzz/fuzz_rtcsdp
 /fuzz/fuzz_dtls
 /fuzz/fuzz_sctp
+/fuzz/fuzz_rtcpeer
 /fuzz/crash-*
 /fuzz/leak-*
 /fuzz/oom-*
