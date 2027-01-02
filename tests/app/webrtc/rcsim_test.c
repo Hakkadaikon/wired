@@ -162,6 +162,7 @@ static void rcsim_rr_use(void) {
   rcrate_interval(&s->c, &s->rr);
   rcbreak_heard(&s->b);
   s->trips += rcbreak_report(&s->b, s->now / 1000, &v, 1000);
+  rcrate_most(&s->c, s->b.most_bps);
   s->iv_sent = 0;
   s->rr_at   = 0;
 }
@@ -319,6 +320,32 @@ static void test_rcsim_tcp(void) {
   }
 }
 
+/* RFC 8083 4.3: a control that gives way is not cut, next to a TCP flow for
+ * five minutes, over short and long paths with a queue of up to 400 ms. */
+static void test_rcsim_tcp_long(void) {
+  static const struct {
+    u32 bps, queue_ms, delay_ms;
+    int ccfb;
+  } path[] = {{1000000, 400, 25, 1},  {3000000, 400, 10, 1},
+              {5000000, 400, 25, 1},  {1000000, 200, 100, 1},
+              {3000000, 200, 100, 0}, {5000000, 400, 25, 0},
+              {5000000, 100, 100, 0}};
+  for (usz i = 0; i < sizeof path / sizeof *path; i++) {
+    u32 ours, tcp;
+    rcsim_start((rcsim_cfg){
+        .bps      = path[i].bps,
+        .queue_ms = path[i].queue_ms,
+        .delay_ms = path[i].delay_ms,
+        .ccfb     = path[i].ccfb});
+    (void)rcsim_run(20);
+    rcsim_s.cfg.tcp = 1;
+    (void)rcsim_run(270);
+    tcp = rcsim_tcp_run(30, &ours);
+    CHECK(rcsim_s.trips == 0);
+    CHECK(ours > 200 && tcp > 200);
+  }
+}
+
 /* Packets that overtake each other, 50 ms of jitter, and 1% of random loss
  * do not starve 2.5 Mbit/s on a path that has room. */
 static void test_rcsim_healthy(void) {
@@ -377,6 +404,7 @@ static void test_rcsim_breaker(void) {
 void test_rcsim(void) {
   test_rcsim_step();
   test_rcsim_tcp();
+  test_rcsim_tcp_long();
   test_rcsim_healthy();
   test_rcsim_lossy();
   test_rcsim_breaker();

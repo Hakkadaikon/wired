@@ -841,6 +841,30 @@ static void test_rtcpeer_cc_congested(void) {
   CHECK(!ccpt_start(4, 1, 100) && !rtcpeer_cc_stopped(ccpt_p(), 3));
 }
 
+/* RFC 8083 4.3: with 5% of a video lost for ten seconds over 300 ms, TCP
+ * would get some 160 kbit/s. The rate stays below five times that, so the
+ * video goes on. */
+static void test_rtcpeer_cc_below_breaker(void) {
+  rcrate* c    = &ccpt_p()->cc.rate;
+  u32     sent = 0;
+  ccpt_up();
+  for (int i = 1; i <= 1200; i++) {
+    c->rtt_ms   = 300;
+    c->fed      = 1;
+    c->fb_ms    = rtcpet_now;
+    c->wait_ms  = 0;
+    c->nada.bps = c->tfrc.bps = 3000000;
+    ccpt_tick(10);
+    sent += (u32)ccpt_start(4, i == 1, 1100);
+    rtcpet_drop();
+    if (i % 100 == 0) {
+      ccpt_rr(4, (i32)sent / 20, ccpt_last(4));
+    }
+  }
+  CHECK(rcrate_bps(c) > 700000 && rcrate_bps(c) < 900000);
+  CHECK(rtcpet_r.counts.breakers == 0);
+}
+
 /* RFC 8888 6: the same mechanisms offered again, in another order, get the
  * same answer, and what runs goes on. */
 static void test_rtcpeer_cc_same_again(void) {
@@ -1314,6 +1338,7 @@ void test_rtcpeer_cc(void) {
   test_rtcpeer_cc_report_rest_gone();
   test_rtcpeer_cc_rtt();
   test_rtcpeer_cc_congested();
+  test_rtcpeer_cc_below_breaker();
   test_rtcpeer_cc_nack_comes_and_goes();
   test_rtcpeer_cc_waits_over_skips();
   test_rtcpeer_cc_not_protected();

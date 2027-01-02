@@ -248,6 +248,21 @@ static void test_rcnada_bounds(void) {
   CHECK(rcnada_delay(&rcct_n) < 20000);
 }
 
+/* RFC 8698 4.3: a delay that jumps does not take the rate below 0.85 of what
+ * arrives, loss above PLRREF does. */
+static void test_rcnada_floor(void) { /* 1144 kbit/s arrive */
+  for (u32 lost = 0; lost <= 20; lost += 20) {
+    rcct_nada(2000000);
+    for (int i = 0; i < 20; i++) {
+      rcct_feed(20, 0, 0);
+    }
+    for (int i = 0; i < 5; i++) {
+      rcct_feed(lost ? 20 : 400, lost, 0);
+    }
+    CHECK((rcct_n.bps < 1144000 * 8 / 10) == (lost != 0));
+  }
+}
+
 /* ---- both ---- */
 
 static rcrate rcct_r;
@@ -275,6 +290,20 @@ static void test_rcrate_start_far(void) {
   bps = rcrate_bps(&rcct_r);
   rcrate_rtt(&rcct_r, 20);
   CHECK(bps < 1168000 && rcrate_bps(&rcct_r) == bps);
+}
+
+/* Both controllers stay below what the circuit breaker says; 0 says nothing,
+ * and RCRATE_MIN is always left. */
+static void test_rcrate_most(void) {
+  rcrate_init(&rcct_r);
+  rcrate_most(&rcct_r, 0);
+  CHECK(rcrate_bps(&rcct_r) == 1168000);
+  rcrate_most(&rcct_r, 2000000);
+  CHECK(rcrate_bps(&rcct_r) == 1168000);
+  rcrate_most(&rcct_r, 900000);
+  CHECK(rcct_r.nada.bps == 900000 && rcct_r.tfrc.bps == 900000);
+  rcrate_most(&rcct_r, 1000);
+  CHECK(rcct_r.nada.bps == RCRATE_MIN && rcct_r.tfrc.bps == RCRATE_MIN);
 }
 
 /* RFC 8888 5: one missing feedback packet changes nothing, several in a row
@@ -424,6 +453,8 @@ static void test_rcbreak_congestion(void) {
   }
   CHECK(rcct_report(9000, 65536 * 7 / 100) == 1);
   CHECK(rcct_b.stop_ms == 10000 && rcbreak_open(&rcct_b, 18999));
+  CHECK(rcct_b.most_bps > 0 && rcct_report(15000, 65536 * 7 / 100) == 0);
+  CHECK(rcct_b.most_bps == 0);   /* the past says nothing about now */
   for (u64 i = 0; i < 10; i++) { /* again at once: twice as long */
     CHECK(rcct_report(19000 + i * 1000, 65536 * 7 / 100) == (i == 9));
   }
@@ -450,6 +481,47 @@ static void test_rcbreak_size(void) {
   CHECK(rcbreak_report(&rcct_b, 10000, &v, 1000) == 1);
 }
 
+/* 4.3: CB_INTERVAL follows the usual time between reports. One that comes
+ * late does not make ten seconds six: 30% of loss in the last 1.8 s are 5%
+ * of them. */
+static void test_rcbreak_late_report(void) {
+  const rcbreak_iv v = {900, 450, 495000, 0, 100};
+  const rcbreak_iv l = {1800, 900, 990000, 65536 * 3 / 10, 100};
+  rcct_b             = (rcbreak){0};
+  for (u64 i = 1; i <= 15; i++) {
+    CHECK(rcbreak_report(&rcct_b, i * 900, &v, 1000) == 0);
+  }
+  CHECK(rcbreak_report(&rcct_b, 15 * 900 + 1800, &l, 1000) == 0);
+}
+
+/* 4.3, 4.5: it is for "long-term persistent congestion". A sender that is
+ * below the limit by now has given way, whatever it sent before; above it
+ * again it is stopped. */
+static void test_rcbreak_gave_way(void) {
+  const rcbreak_iv less = {1000, 50, 55000, 65536 * 7 / 100, 100};
+  rcct_b                = (rcbreak){0};
+  for (u64 i = 0; i < 9; i++) {
+    CHECK(rcct_report(i * 1000, 65536 * 8 / 100) == 0);
+  }
+  CHECK(rcbreak_report(&rcct_b, 9000, &less, 1000) == 0);
+  CHECK(rcct_report(10000, 65536 * 9 / 100) == 1);
+}
+
+/* 4.3: what the rate control should stay below is half of the limit; nothing
+ * is said before CB_INTERVAL reports, nor without loss. */
+static void test_rcbreak_most(void) {
+  rcct_b = (rcbreak){0};
+  for (u64 i = 0; i < 9; i++) {
+    CHECK(rcct_report(i * 1000, 65536 / 20) == 0 && rcct_b.most_bps == 0);
+  }
+  CHECK(rcct_report(9000, 65536 / 20) == 0);
+  CHECK(rcct_b.most_bps > 2400000 && rcct_b.most_bps < 2420000);
+  for (u64 i = 10; i < 20; i++) {
+    CHECK(rcct_report(i * 1000, 0) == 0);
+  }
+  CHECK(rcct_b.most_bps == 0);
+}
+
 /* 4.3: fewer packets than one per report say nothing. */
 static void test_rcbreak_few(void) {
   const rcbreak_iv v = {1000, 0, 0, 65536, 100};
@@ -474,8 +546,10 @@ void test_rcctl(void) {
   test_rcnada_loss_expires();
   test_rcnada_interval();
   test_rcnada_bounds();
+  test_rcnada_floor();
   test_rcrate_start();
   test_rcrate_start_far();
+  test_rcrate_most();
   test_rcrate_feedback_lost();
   test_rcrate_feedback_pauses();
   test_rcrate_remb();
@@ -484,5 +558,8 @@ void test_rcctl(void) {
   test_rcbreak_media();
   test_rcbreak_congestion();
   test_rcbreak_size();
+  test_rcbreak_late_report();
+  test_rcbreak_gave_way();
+  test_rcbreak_most();
   test_rcbreak_few();
 }
