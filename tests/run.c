@@ -1233,6 +1233,15 @@
 #include "app/webrtc/rtp/rtcp_remb.c"
 #include "app/webrtc/rtp/rtcp_tcc.c"
 #include "app/webrtc/rtp/rtcp_tcc_put.c"
+#include "app/webrtc/cc/rcbreak.c"
+#include "app/webrtc/cc/rcbreak_cong.c"
+#include "app/webrtc/cc/rcmath.c"
+#include "app/webrtc/cc/rcnada.c"
+#include "app/webrtc/cc/rcnada_loss.c"
+#include "app/webrtc/cc/rcnada_rate.c"
+#include "app/webrtc/cc/rcrate.c"
+#include "app/webrtc/cc/rcsent.c"
+#include "app/webrtc/cc/rctfrc.c"
 #include "common/varint_test.c"
 #include "transport/header_test.c"
 #include "transport/dcidresolve_test.c"
@@ -1825,6 +1834,8 @@
 #include "tls/dtls_cookie_test.c"
 #include "tls/dtls_path_test.c"
 #include "tls/dtlspair_test.c"
+#include "app/webrtc/rcctl_test.c"
+#include "app/webrtc/rcsim_test.c"
 // clang-format on
 
 int main(void) {
@@ -2472,5 +2483,7 @@ int main(void) {
   test_dtls_cookie();
   test_dtls_path();
   test_dtlspair();
+  test_rcctl();
+  test_rcsim();
   return TEST_REPORT();
 }
