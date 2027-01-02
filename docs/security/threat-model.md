@@ -36,8 +36,8 @@
 
 | 項目 | 値(2027-01-02) |
 |---|---|
-| 行数 | 1111(すべて `done`) |
-| `fixed` | 98 |
+| 行数 | 1113(すべて `done`) |
+| `fixed` | 100 |
 | `already-safe` | 588 |
 | `n/a` | 425 |
 | 節ごとの行数 | 台帳の「概要」の表と `python3 scripts/vulnaudit/ledger_check.py docs/security/vuln-ledger.md` の出力 |
