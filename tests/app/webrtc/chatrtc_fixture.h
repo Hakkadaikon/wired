@@ -26,6 +26,7 @@
 #include "../../../examples/moqt_chat/server/rtc/chatrtc_vdn.c"
 #include "../../../examples/moqt_chat/server/rtc/chatrtc_msg.c"
 #include "../../../examples/moqt_chat/server/rtc/chatrtc_offer.c"
+#include "../../../examples/moqt_chat/server/rtc/chatrtc_admit.c"
 #include "../../../examples/moqt_chat/server/rtc/chatrtc_again.c"
 #include "../../../examples/moqt_chat/server/rtc/chatrtc_line.c"
 #include "../../../examples/moqt_chat/server/rtc/chatrtc_bw.c"

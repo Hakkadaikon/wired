@@ -43,7 +43,7 @@ static int  rtj_answered(const char* sdp) {
 
 static usz rtj_used(void) {
   usz n = 0;
-  for (usz i = 0; i < CHATRTC_PEERS; i++) {
+  for (usz i = 0; i < CHATRTC_SESSIONS; i++) {
     n += rtx_c.s[i].used;
   }
   return n;
@@ -180,40 +180,84 @@ static void test_chatrtc_offer_slots(void) {
   CHECK(rtj_join(2, "") == 200);
 }
 
-/* Seats of browsers that never come do not keep others out for long: the
- * one that waits the longest goes, from 2 s on and for a good offer only.
- * One that is connected stays. */
-static void test_chatrtc_offer_evicts_silent(void) {
-  wired_span good;
+/* The one session of user<id> with a browser's peer, or 0. */
+static const chatrtc_sess* rtj_of(u8 id) {
+  const chatrtc_sess* s = 0;
+  for (usz i = 0; i < CHATRTC_SESSIONS; i++) {
+    const chatrtc_sess* t = &rtx_c.s[i];
+    if (t->used && t->me == id - 1 && t->peer >= 0) {
+      CHECK(!s);
+      s = t;
+    }
+  }
+  return s;
+}
+
+/* user1 connected, and every other slot waiting for a browser of nobody's
+ * room, each 1 ms longer than the next. */
+static void rtj_full(void) {
   rtx_init(0);
   rtx_peer = 7;
   CHECK(rtj_join(1, "") == 200);
   chatrtc_on_up(&rtx_c, 7);
   rtx_step(1);
-  /* the other slots: none of them up, each 1 ms later */
   for (u8 i = 1; i < CHATRTC_PEERS; i++) {
     rtx_c.s[i] =
         (chatrtc_sess){.used = 1, .peer = -1, .opened_ms = rtx_now + i};
   }
+}
+
+/* Seats of browsers that never come do not keep others out for long: the
+ * one that waits the longest goes, from 2 s on and for a good offer only.
+ * One that is connected stays. */
+static void test_chatrtc_offer_evicts_silent(void) {
+  wired_span good;
+  rtj_full();
   good = rtx_offer_body("", 3, 6, 1);
 #define RTJ_AT(ms, body) rtj_from(1, ms, rtx_target(2), body)
   CHECK(RTJ_AT(2000, good) == 503 && rtj_said("no-slot"));
-  CHECK(RTJ_AT(2001, wired_span_cstr("x")) == 400 && rtx_c.s[1].me == 0);
-  CHECK(rtx_c.s[1].room[0] == 0);
+  CHECK(RTJ_AT(2001, wired_span_cstr("x")) == 400 && rtx_c.s[1].used);
   CHECK(RTJ_AT(2001, good) == 200);
-  CHECK(rtx_c.s[0].up && rtx_c.s[1].me == 1 && rtx_c.s[1].peer >= 0);
+  CHECK(rtx_c.s[0].up && !rtx_c.s[1].used && rtj_of(2));
   CHECK(rtx_c.s[2].used && rtx_c.s[2].peer == -1);
-  for (u8 i = 1; i < CHATRTC_PEERS; i++) {
+  CHECK(rtj_used() == CHATRTC_PEERS);
+  for (usz i = 0; i < CHATRTC_SESSIONS; i++) {
     rtx_c.s[i].up = 1;
   }
   CHECK(RTJ_AT(9000, good) == 503);
 #undef RTJ_AT
 }
 
+/* What the gate refuses takes nobody's place: no such room, no good token,
+ * an id that is taken. */
+static void test_chatrtc_offer_refused_evicts_nobody(void) {
+  wired_span other =
+      wired_span_cstr("/rtc?room=" CHR_RB "&host=" CHR_K4 "&id=user2");
+  rtj_full();
+  rtx_br.n = 0;
+  CHECK(rtj_from(1, 5000, other, rtx_offer_body("", 3, 6, 1)) == 403);
+  CHECK(rtj_said("no-such-room"));
+  CHECK(
+      rtj_from(2, 5000, rtx_target(2), rtx_offer_body("{", 3, 6, 1)) == 403 &&
+      rtj_said("malformed-auth"));
+  CHECK(
+      rtj_from(3, 5000, rtx_target(1), rtx_offer_body("", 3, 6, 1)) == 403 &&
+      rtj_said("id-taken"));
+  CHECK(rtj_used() == CHATRTC_PEERS && rtx_br.n == 0);
+  for (u8 i = 0; i < CHATRTC_PEERS; i++) {
+    CHECK(rtx_c.s[i].used && !rtx_c.s[i].shut);
+  }
+  CHECK(
+      rtj_from(4, 5000, rtx_target(2), rtx_offer_body("", 3, 6, 1)) == 200 &&
+      rtj_used() == CHATRTC_PEERS);
+}
+
 /* One address has half the slots at most for browsers that are not there: an
- * offer beyond that replaces its own oldest, never another's. */
+ * offer beyond that replaces its own oldest, never another's, and only when
+ * the gate takes it. */
 static void test_chatrtc_offer_waiting_per_address(void) {
   wired_span b;
+  u64        was;
   rtx_init(0);
   rtx_step(10000);
   b = rtx_offer_body("", 3, 6, 1);
@@ -222,8 +266,16 @@ static void test_chatrtc_offer_waiting_per_address(void) {
   CHECK(rtj_from(1, 2, rtx_target(3), b) == 503 && rtj_said("no-slot"));
   CHECK(rtj_from(2, 2, rtx_target(3), b) == 200 && rtj_used() == 3);
   CHECK(rtj_from(1, 1999, rtx_target(4), b) == 503);
+  CHECK(rtj_from(1, 2000, rtx_target(4), rtx_offer_body("{", 3, 6, 1)) == 403);
+  CHECK(rtj_of(1) && rtj_used() == 3);
+  b = rtx_offer_body("", 3, 6, 1);
+  /* the room is full, but for the seat of the one that goes */
   CHECK(rtj_from(1, 2000, rtx_target(4), b) == 200 && rtj_used() == 3);
-  CHECK(rtx_c.s[0].me == 3 && rtx_c.s[1].me == 1 && rtx_c.s[2].me == 2);
+  CHECK(!rtj_of(1) && rtj_of(2) && rtj_of(3) && rtj_of(4));
+  was = rtj_of(2)->opened_ms;
+  /* and so with its id: the same browser, loaded again */
+  CHECK(rtj_from(1, 3000, rtx_target(2), b) == 200 && rtj_used() == 3);
+  CHECK(rtj_of(2) && rtj_of(2)->opened_ms > was && rtj_of(4));
 }
 
 /* 8 at once, 4 per second. */
@@ -409,6 +461,7 @@ void test_chatrtc_offer(void) {
   test_chatrtc_offer_leaves_nothing();
   test_chatrtc_offer_slots();
   test_chatrtc_offer_evicts_silent();
+  test_chatrtc_offer_refused_evicts_nobody();
   test_chatrtc_offer_waiting_per_address();
   test_chatrtc_offer_rate();
   test_chatrtc_offer_rate_per_address();

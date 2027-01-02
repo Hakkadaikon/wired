@@ -20,7 +20,7 @@ void chatrtc_init(
 }
 
 int chatrtc_owns(const chatrtc* c, const wired_wt_session* s) {
-  for (usz i = 0; i < CHATRTC_PEERS; i++) {
+  for (usz i = 0; i < CHATRTC_SESSIONS; i++) {
     if ((const void*)s == (const void*)&c->s[i]) {
       return 1;
     }
@@ -33,7 +33,7 @@ static int chatrtc_is_peer(const chatrtc_sess* s, usz peer) {
 }
 
 chatrtc_sess* chatrtc_by_peer(chatrtc* c, usz peer) {
-  for (usz i = 0; i < CHATRTC_PEERS; i++) {
+  for (usz i = 0; i < CHATRTC_SESSIONS; i++) {
     if (chatrtc_is_peer(&c->s[i], peer)) {
       return &c->s[i];
     }
@@ -166,7 +166,7 @@ static void chatrtc_slot_step(chatrtc* c, chatrtc_sess* s) {
  * reading of the clock. Time here never goes back. */
 void chatrtc_step(chatrtc* c, u64 now_ms) {
   c->now_ms = u64_max(c->now_ms, now_ms);
-  for (usz i = 0; i < CHATRTC_PEERS; i++) {
+  for (usz i = 0; i < CHATRTC_SESSIONS; i++) {
     chatrtc_slot_step(c, &c->s[i]);
   }
   chatrtc_bw_step(c);

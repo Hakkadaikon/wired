@@ -120,7 +120,7 @@ typedef struct {
   chatrtc_join  join;
   wired_span    sdp;
   chatrtc_lines line;
-  chatrtc_sess* sess; /* again: whose offer it is */
+  chatrtc_sess* sess; /* again: whose offer it is; else who goes for it */
   char          path[CHATRTC_PATH_MAX];
 } chatrtc_ask;
 
@@ -144,6 +144,10 @@ int chatrtc_ask_body(chatrtc_ask* a, wired_span* line);
 /* out = s's value as the line in front of the answer. */
 void chatrtc_key_line(const chatrtc_sess* s, wired_obuf* out);
 
+/* chatrtc_admit.c: the rest of a checked first offer; a->sess = who goes for
+ * it, or 0. */
+u16 chatrtc_admit(chatrtc* c, chatrtc_ask* a, wired_obuf* out);
+
 /* chatrtc_again.c: a later offer, whole. */
 u16 chatrtc_again(chatrtc* c, chatrtc_ask* a, wired_obuf* out);
 
@@ -154,11 +158,12 @@ void chatrtc_note_close(chatrtc_sess* s, u32 code, wired_span why);
 int chatrtc_join_ok(const chatrtc_join* j);
 /* An unused slot, or 0. */
 chatrtc_sess* chatrtc_free_slot(chatrtc* c);
-/* 1 with a free slot for an offer of from. When all are taken, the session
- * that waited for its browser the longest ends, if that is 2 s: POSTs nobody
- * stands behind do not keep others out. Half the slots at most wait for
+/* 1 when there is room for an offer of from; *out = the session to end for
+ * it once the gate took it, or 0. With CHATRTC_PEERS used, that is the one
+ * that waited for its browser the longest, if that is 2 s: POSTs nobody
+ * stands behind do not keep others out. Half of them at most wait for
  * browsers of one address: an offer beyond that only replaces its own. */
-int chatrtc_make_slot(chatrtc* c, u64 now_ms, u64 from);
+int chatrtc_room_for(chatrtc* c, u64 now_ms, u64 from, chatrtc_sess** out);
 
 /* --- rtc/chatrtc_rate.c --- */
 /* Names the client of addr (wired_post_req.addr): its IPv4 address, or the

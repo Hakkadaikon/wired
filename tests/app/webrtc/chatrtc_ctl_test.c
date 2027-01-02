@@ -181,6 +181,28 @@ static void test_chatrtc_refused_sub_retries(void) {
   CHECK(b->st == CHATRTC_SUB_SENT);
 }
 
+/* Only refusals in a row count: a track that was accepted in between is
+ * subscribed to again each time it ends. */
+static void test_chatrtc_accepted_sub_retries(void) {
+  static const u8 ok[]   = {0x04, 0x02, 4, 0};
+  static const u8 done[] = {0x0b, 0x03, 0, 0, 0};
+  chatrtc_sess*   s      = rtx_stub_join("");
+  chatrtc_sub*    b      = &s->mate[0].sub[CHATRTC_AUDIO];
+  chatrtc_bind(s, 7, rtx_lines(9));
+  chatrtc_on_up(&rtx_c, 7);
+  chatrtc_step(&rtx_c, rtx_now);
+  rtx_reply(s, 20, RTX_SPAN(rtx_ns_user1));
+  for (int i = 0; i < 5; i++) {
+    chatrtc_step(&rtx_c, rtx_now);
+    CHECK(b->st == CHATRTC_SUB_SENT);
+    rtx_reply(s, b->sid, RTX_SPAN(ok));
+    CHECK(b->st == CHATRTC_SUB_LIVE && !s->shut);
+    rtx_reply(s, b->sid, RTX_SPAN(done));
+    chatrtc_step(&rtx_c, rtx_now);
+    rtx_now += 3000;
+  }
+}
+
 /* INTERNAL_ERROR on the chat track: no room for the history. At once once
  * more, without it. */
 static void test_chatrtc_no_room_for_history(void) {
@@ -252,7 +274,7 @@ static void test_chatrtc_bad_join(void) {
   CHECK(chatrtc_open(&rtx_c, rtx_now, &j) == 0);
   CHECK(rtx_try(0, chrfx_path_a1, "") == 0);
   CHECK(rtx_try(5, chrfx_path_a1, "") == 0);
-  for (u8 i = 0; i < CHATRTC_PEERS; i++) {
+  for (u8 i = 0; i < CHATRTC_SESSIONS; i++) {
     CHECK(rtx_try(1, chrfx_path_a1, "") != 0);
   }
   CHECK(rtx_try(1, chrfx_path_a1, "") == 0); /* no slot */
@@ -380,6 +402,7 @@ void test_chatrtc_ctl(void) {
   test_chatrtc_bad_control_closes();
   test_chatrtc_strange_names_ignored();
   test_chatrtc_refused_sub_retries();
+  test_chatrtc_accepted_sub_retries();
   test_chatrtc_no_room_for_history();
   test_chatrtc_admitted();
   test_chatrtc_refusals();

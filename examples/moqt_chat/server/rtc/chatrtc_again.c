@@ -21,7 +21,7 @@ static int chatrtc_key_read(wired_span hex, u8 out[CHATRTC_KEY_LEN]) {
 /* The session with this value, or 0. Each is compared in full. */
 static chatrtc_sess* chatrtc_key_find(chatrtc* c, const u8* key) {
   chatrtc_sess* s = 0;
-  for (usz i = 0; i < CHATRTC_PEERS; i++) {
+  for (usz i = 0; i < CHATRTC_SESSIONS; i++) {
     u8 diff = ct_diff16(c->s[i].key, key);
     if (!diff & (c->s[i].peer >= 0) & chatrtc_live(&c->s[i])) {
       s = &c->s[i];

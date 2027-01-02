@@ -8,7 +8,8 @@
  * chatrtc_media, both filled in by srv/. The wire forms are wire.md's.
  *
  * rtc/chatrtc.c        the session table, the step
- * rtc/chatrtc_offer.c  POST /rtc: checks, admission, answer
+ * rtc/chatrtc_offer.c  POST /rtc: the checks before the room hears of it
+ * rtc/chatrtc_admit.c  the gate, who makes room, the answer
  * rtc/chatrtc_again.c  a later offer for the same browser
  * rtc/chatrtc_line.c   which m= section is whose
  * rtc/chatrtc_slot.c   room in the table, offers waiting for their browser
@@ -45,6 +46,9 @@
 #include "common/bytes/util/tokbucket.h"
 
 #define CHATRTC_PEERS 4
+/* One more session, for an offer the gate has not taken yet: with all peers
+ * used, nobody makes room before it has. */
+#define CHATRTC_SESSIONS (CHATRTC_PEERS + 1)
 /* user1..user4 (the frontend's CANDIDATE_PARTICIPANT_IDS), and the others
  * of a room. */
 #define CHATRTC_IDS 4
@@ -182,6 +186,10 @@ typedef struct {
   u8  prev[1280]; /* an Opus frame is at most 1275 bytes (RFC 6716 3.4) */
 } chatrtc_up;
 
+/* chatrtc_vup.limit after a later offer: the peer layer still repeats the
+ * one of before, so the next is said whatever it is, also 0. */
+#define CHATRTC_LIMIT_UNSAID 0xffffffffu
+
 /* One of the browser's video tracks. */
 typedef struct {
   u64 sid;    /* the open Group's stream, 0: none */
@@ -191,9 +199,10 @@ typedef struct {
   u64 ask_ms; /* no new PLI before this */
   u64 due_ms; /* the periodic key frame is due */
   u16 seq;
-  u32 limit; /* kbit/s the browser was asked to stay below, 0: none */
-  u8  got;   /* frames came since the last key frame was asked for */
-  u8  want;  /* a subscriber wants a Group */
+  /* kbit/s the browser was asked to stay below, 0: none */
+  u32 limit;
+  u8  got;  /* frames came since the last key frame was asked for */
+  u8  want; /* a subscriber wants a Group */
 } chatrtc_vup;
 
 /* A request of one's own PUBLISH. */
@@ -274,7 +283,7 @@ typedef struct {
   chatrtc_from  froms[CHATRTC_FROMS]; /* and of one address */
   u64           drop_opus;            /* packets that are not one 20 ms frame */
   u64           drop_msg;             /* data channel messages not taken */
-  chatrtc_sess  s[CHATRTC_PEERS];
+  chatrtc_sess  s[CHATRTC_SESSIONS];
   u8            tx[CHATRTC_TX_BUF];
   u8            msg[CHATRTC_OBJ_MAX + 2];
 } chatrtc;

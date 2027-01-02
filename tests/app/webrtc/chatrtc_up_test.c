@@ -482,6 +482,26 @@ static void test_chatrtc_bw_fastest_viewer(void) {
   CHECK(rtx_bw_next() == 0); /* as it likes */
 }
 
+/* Another section changes in a later offer: what was asked before it is
+ * asked again, or taken back when no viewer has a limit any more (the peer
+ * layer repeats the newest one until told otherwise). */
+static void test_chatrtc_bw_after_reoffer(void) {
+  chatrtc_sess* s = rtx_bw_room();
+  chatrtc_lines l = s->line;
+  CHECK(rtx_bw_next() == -1);
+  rtx_kbps[6] = rtx_kbps[7] = 628;
+  CHECK(rtx_bw_next() == 500);
+  l.takes ^= 1 << 8; /* the last screen section */
+  chatrtc_lines_set(s, &l);
+  CHECK(rtx_bw_next() == 500);
+  CHECK(rtx_bw_next() == -1);
+  l.takes ^= 1 << 8;
+  chatrtc_lines_set(s, &l);
+  rtx_kbps[6] = 0;
+  CHECK(rtx_bw_next() == 0);
+  CHECK(rtx_bw_next() == -1);
+}
+
 /* While no viewer's path takes video the camera is asked for no key frame;
  * once one does, it is. */
 static void test_chatrtc_bw_no_use_no_key(void) {
@@ -515,6 +535,7 @@ static void test_chatrtc_bw_other_transport(void) {
 
 void test_chatrtc_up(void) {
   test_chatrtc_bw_fastest_viewer();
+  test_chatrtc_bw_after_reoffer();
   test_chatrtc_bw_no_use_no_key();
   test_chatrtc_bw_other_transport();
   test_chatrtc_voice_bytes();

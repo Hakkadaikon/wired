@@ -60,7 +60,7 @@ static int chatrtc_line_moved(
 static void chatrtc_line_reset(chatrtc_sess* s, usz k) {
   chatrtc_mate* m = &s->mate[k % CHATRTC_MATES];
   chatrtc_sub*  b = &m->sub[CHATRTC_AUDIO + k / CHATRTC_MATES];
-  s->vup[0].limit = s->vup[1].limit = 0; /* to be said anew */
+  s->vup[0].limit = s->vup[1].limit = CHATRTC_LIMIT_UNSAID;
   b->stale                          = b->st != CHATRTC_SUB_FREE;
   b->tries                          = 0;
   b->due_ms                         = 0;

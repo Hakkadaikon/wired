@@ -2,7 +2,6 @@
  * body "<token JSON or empty>\n<offer SDP>"; and what it has in common with
  * a later offer (rtc/chatrtc_again.c). */
 #include "common/bytes/text/text.h"
-#include "common/platform/rng/rng.h"
 #include "moqt_chat/server/rtc/chatrtc_impl.h"
 
 u16 chatrtc_say(wired_obuf* out, u16 status, wired_span why) {
@@ -16,7 +15,7 @@ int chatrtc_ask_rate(chatrtc* c, chatrtc_ask* a) {
 }
 
 static int chatrtc_ask_slot(chatrtc* c, chatrtc_ask* a) {
-  return chatrtc_make_slot(c, a->now_ms, a->join.from);
+  return chatrtc_room_for(c, a->now_ms, a->join.from, &a->sess);
 }
 
 /* Whether "key=" starts at from, in the pair that ends at to. */
@@ -83,8 +82,8 @@ static int chatrtc_ask_sdp(chatrtc* c, chatrtc_ask* a) {
   return chatrtc_ask_body(a, &a->join.token);
 }
 
-/* What is checked before the room hears of the join. The slot is last: only
- * a good offer may take one from another. */
+/* What is checked before the room hears of the join. The slot is last,
+ * and only found here: who has to go for it stays until the gate decided. */
 static const chatrtc_check chatrtc_asks[] = {
     {chatrtc_ask_rate, 429, "rate-limited"},
     {chatrtc_ask_query, 400, "bad-query"},
@@ -97,37 +96,6 @@ void chatrtc_key_line(const chatrtc_sess* s, wired_obuf* out) {
   out->len = 0;
   wired_obuf_put(out, wired_span_of((const u8*)b, n));
   wired_obuf_put(out, wired_span_cstr("\n"));
-}
-
-/* The browser's peer, or -1; out = the whole answer. */
-static int chatrtc_accept(
-    chatrtc* c, chatrtc_sess* s, const chatrtc_ask* a, wired_obuf* out) {
-  if (!rng_bytes(s->key, sizeof s->key)) {
-    return -1;
-  }
-  chatrtc_key_line(s, out);
-  return c->media.accept(c->media.ctx, a->now_ms, a->sdp, out);
-}
-
-static u16 chatrtc_connect(
-    chatrtc* c, chatrtc_sess* s, const chatrtc_ask* a, wired_obuf* out) {
-  int peer = chatrtc_accept(c, s, a, out);
-  if (peer < 0) {
-    chatrtc_end(c, s);
-    return chatrtc_say(out, 503, wired_span_cstr("no-slot"));
-  }
-  chatrtc_bind(s, (usz)peer, &a->line);
-  return 200;
-}
-
-static u16 chatrtc_admit(chatrtc* c, const chatrtc_ask* a, wired_obuf* out) {
-  chatrtc_sess* s = chatrtc_open(c, a->now_ms, &a->join);
-  if (!chatrtc_joined(s)) {
-    chatrtc_say(out, 403, wired_span_of(s->reason, s->reason_n));
-    chatrtc_end(c, s);
-    return 403;
-  }
-  return chatrtc_connect(c, s, a, out);
 }
 
 u16 chatrtc_checked(

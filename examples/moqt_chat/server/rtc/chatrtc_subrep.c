@@ -37,6 +37,7 @@ void chatrtc_rep_sub_ok(chatrtc_tgt* t, wired_span body) {
   t->sub->alias = m.track_alias;
   t->sub->dyn   = (u8)chatrtc_dynamic(m.track_properties);
   t->sub->st    = CHATRTC_SUB_LIVE;
+  t->sub->tries = 0;
 }
 
 static void chatrtc_sub_dead(chatrtc_tgt* t, u64 wait_ms) {

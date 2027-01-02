@@ -24,7 +24,7 @@ static int chatrtc_bw_is(const chatrtc_sess* s, const u8* room, u8 me) {
 /* The session of s's participant j, 0 when it came another way. */
 static const chatrtc_sess* chatrtc_bw_mate(
     const chatrtc* c, const chatrtc_sess* s, usz j) {
-  for (usz i = 0; i < CHATRTC_PEERS; i++) {
+  for (usz i = 0; i < CHATRTC_SESSIONS; i++) {
     if (chatrtc_bw_is(&c->s[i], s->room, chatrtc_mate_id(s, j))) {
       return &c->s[i];
     }
@@ -137,7 +137,7 @@ void chatrtc_bw_step(chatrtc* c) {
     return;
   }
   c->bw_ms = c->now_ms + CHATRTC_BW_MS;
-  for (usz i = 0; i < CHATRTC_PEERS; i++) {
+  for (usz i = 0; i < CHATRTC_SESSIONS; i++) {
     chatrtc_bw_sess(c, &c->s[i]);
   }
 }
