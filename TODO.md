@@ -45,5 +45,3 @@ described in `examples/moqt_chat/server.md` 5.6. It stays off on Fly.io.
 - [ ] WebRTC over IPv6, and through the AF_XDP driver.
 - [ ] Keep the logs of a browser run next to the ledgers: the runs in
       `docs/verification/interop.md` 7.1 have none in the repository.
-- [ ] Triage V-0347, V-0360 and V-0366 of `docs/security/vuln-ledger.md`
-      again: their reason is that the SDK has no TLS 1.2 code.
