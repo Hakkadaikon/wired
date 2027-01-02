@@ -71,11 +71,16 @@ export async function run({ pageUrl, server, arg, log }) {
 		cycleResults.push({ cycle: k, rejoinMs });
 	}
 
-	// Each crashed user3 was closed "replaced" by its key's rejoin.
-	const replaced = await waitCounter("replaced", cycles);
-	if (replaced < cycles)
-		failures.push(`hub replaced ${replaced} of ${cycles} crashed sessions`);
-	const report = { cycleResults, replaced, metrics: {} };
+	// The hub drops every crashed user3 (server.md 5.1): a rejoin retires the
+	// session before it, and the next rejoin, sooner than the 30 s idle
+	// timeout, closes that one "replaced". The last one ends by the timeout.
+	const closed = await waitCounter("closed", cycles, 50000);
+	const replaced = await waitCounter("replaced", cycles - 1);
+	if (closed !== cycles)
+		failures.push(`hub dropped ${closed} of ${cycles} crashed sessions`);
+	if (replaced !== cycles - 1)
+		failures.push(`hub replaced ${replaced} sessions, not ${cycles - 1}`);
+	const report = { cycleResults, closed, replaced, metrics: {} };
 	for (const c of [...survivors, churner]) {
 		const m = await clientMetrics(c);
 		if (m) delete m.voiceTapEvents;
