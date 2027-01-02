@@ -59,6 +59,10 @@ OVERRIDES = {
     "nostrev": "app/nostr/event",
     "rtpflow": "app/webrtc/rtp",
     "rtppl": "app/webrtc/rtp",
+    "rtcdemux": "app/webrtc/sdp",
+    "rtcsdp": "app/webrtc/sdp",
+    "rtcdemux": "app/webrtc/sdp",
+    "rtcsdp": "app/webrtc/sdp",
     # the four moqt_chat test files share chat_fixture.h's statics, so they
     # must resolve to the SAME group (one shard TU)
     "chatroom": "app/nostr/nip98",
