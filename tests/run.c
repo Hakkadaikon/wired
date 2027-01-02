@@ -1090,6 +1090,10 @@
 #include "app/webrtc/stun/stun.c"
 #include "app/webrtc/stun/stun_mac.c"
 #include "app/webrtc/stun/stun_write.c"
+#include "app/webrtc/ice/icelite.c"
+#include "app/webrtc/ice/icelite_pair.c"
+#include "app/webrtc/ice/icelite_reply.c"
+#include "app/webrtc/ice/icelite_check.c"
 #include "common/varint_test.c"
 #include "transport/header_test.c"
 #include "transport/dcidresolve_test.c"
@@ -1637,6 +1641,7 @@
 #include "common/crc32_test.c"
 #include "crypto/hmac_sha1_test.c"
 #include "app/webrtc/stun_test.c"
+#include "app/webrtc/icelite_test.c"
 // clang-format on
 
 int main(void) {
@@ -2239,5 +2244,6 @@ int main(void) {
   test_crc32();
   test_hmac_sha1();
   test_stun();
+  test_icelite();
   return TEST_REPORT();
 }
