@@ -1109,6 +1109,10 @@
 #include "app/webrtc/rtp/rtcp_ccfb.c"
 #include "app/webrtc/rtp/rtcp_ccfb_get.c"
 #include "app/webrtc/rtp/rtcptm.c"
+#include "app/webrtc/rtp/rtprx.c"
+#include "app/webrtc/rtp/rtpnack.c"
+#include "app/webrtc/rtp/rtptx.c"
+#include "app/webrtc/rtp/rtpjb.c"
 #include "common/varint_test.c"
 #include "transport/header_test.c"
 #include "transport/dcidresolve_test.c"
@@ -1661,6 +1665,7 @@
 #include "app/webrtc/srtp_test.c"
 #include "app/webrtc/rtcp_test.c"
 #include "app/webrtc/rtcptm_test.c"
+#include "app/webrtc/rtpflow_test.c"
 // clang-format on
 
 int main(void) {
@@ -2268,5 +2273,6 @@ int main(void) {
   test_srtp();
   test_rtcp();
   test_rtcptm();
+  test_rtpflow();
   return TEST_REPORT();
 }

@@ -57,6 +57,7 @@ OVERRIDES = {
     "bssl_ed25519": "crypto/asymmetric/ecc/ed25519",
     "bssl_x25519": "tls/handshake/core/tls",
     "nostrev": "app/nostr/event",
+    "rtpflow": "app/webrtc/rtp",
     # the four moqt_chat test files share chat_fixture.h's statics, so they
     # must resolve to the SAME group (one shard TU)
     "chatroom": "app/nostr/nip98",
