@@ -65,6 +65,7 @@ function fakeChat(localId: string) {
 		localId,
 		webTransport: { createUnidirectionalStream },
 		publishSpareTrack: vi.fn(async () => true),
+		publishTrack: vi.fn(async () => true),
 		subscribeTrack: vi.fn(async (_name: Uint8Array, label: string) => {
 			if (!refused.has(label)) subs.add(label);
 			return true;
@@ -206,6 +207,16 @@ describe("MoqtSignalClient tracks", () => {
 		);
 		await giveWay();
 		expect(a.onGiveWay).toHaveBeenCalledExactlyOnceWith(a.chat);
+	});
+
+	it("does not offer their room where nobody could give it back", async () => {
+		const a = end("user1");
+		await new MoqtSignalClient(a.chat, { onSignal: vi.fn() }).publish();
+		expect(a.mock.publishSpareTrack).not.toHaveBeenCalled();
+		const cached = a.mock.publishTrack.mock.calls.map(
+			(c) => (c as unknown[])[3],
+		);
+		expect(cached).toEqual([SIGNAL_CACHE_MS, SIGNAL_CACHE_MS, SIGNAL_CACHE_MS]);
 	});
 
 	it("is closed once its last message is out", async () => {

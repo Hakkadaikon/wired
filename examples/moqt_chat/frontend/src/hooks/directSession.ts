@@ -44,6 +44,9 @@ export type DirectSinks = Record<VideoKind, VideoSink> & {
 
 export type DirectEnv = {
 	supported(): boolean;
+	/** Whether the hub gets this browser's voice. Firefox's does not: there
+	 * the direct links are all it has (useMoqtChat.ts makeProcessor). */
+	hubVoice(): boolean;
 	createPc(): RTCPeerConnection;
 	codecs: typeof directCodecs;
 	makeOut(kind: VideoKind): VideoTrackOut;
@@ -54,6 +57,7 @@ const BROWSER: DirectEnv = {
 	supported: () =>
 		typeof RTCPeerConnection !== "undefined" &&
 		"setCodecPreferences" in RTCRtpTransceiver.prototype,
+	hubVoice: () => "MediaStreamTrackProcessor" in globalThis,
 	// Unset: no STUN server, so only peers that reach each other's own
 	// addresses connect directly.
 	createPc: () => createDirectPc(process.env.NEXT_PUBLIC_STUN_URL ?? ""),
@@ -166,7 +170,7 @@ export function createDirectSession(env: DirectEnv = BROWSER) {
 			onSignal: (peer, m, fresh) => {
 				if (call?.signal === signal) call.room.onSignal(peer, m, fresh);
 			},
-			onGiveWay: giveWay,
+			onGiveWay: env.hubVoice() ? giveWay : undefined,
 		});
 		if (published !== at.chat) {
 			published = at.chat;

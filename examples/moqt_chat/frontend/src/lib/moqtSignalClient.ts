@@ -99,8 +99,9 @@ export type MoqtSignalCallbacks = {
 	 * its hello): whatever was set up before is void. */
 	onSignal(peer: string, body: SignalBody, fresh: boolean): void;
 	/** The hub has no room for another track of `chat` beside ours: the
-	 * signal tracks end as soon as this resolves. */
-	onGiveWay(chat: MoqtChatClient): Promise<void>;
+	 * signal tracks end as soon as this resolves. Absent: they stay, and the
+	 * other track is refused. */
+	onGiveWay?(chat: MoqtChatClient): Promise<void>;
 };
 
 export class MoqtSignalClient {
@@ -124,14 +125,16 @@ export class MoqtSignalClient {
 	async publish(): Promise<void> {
 		const chat = this.#chat;
 		const { localId } = chat;
+		const giveWay = this.#callbacks.onGiveWay;
+		const put = (name: Uint8Array, alias: bigint) =>
+			giveWay
+				? chat.publishSpareTrack(name, alias, SIGNAL_CACHE_MS, () =>
+						giveWay(chat),
+					)
+				: chat.publishTrack(name, alias, undefined, SIGNAL_CACHE_MS);
 		await Promise.allSettled(
 			candidateParticipantIds(localId).map((to) =>
-				chat.publishSpareTrack(
-					trackName(localId, to),
-					signalAlias(localId, to),
-					SIGNAL_CACHE_MS,
-					() => this.#callbacks.onGiveWay(chat),
-				),
+				put(trackName(localId, to), signalAlias(localId, to)),
 			),
 		);
 	}

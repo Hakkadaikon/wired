@@ -87,10 +87,11 @@ const makeSinks = () => ({
 // Ended after each test: a session follows the page's store for good.
 const sessions: DirectSession[] = [];
 
-function setup(supported = true) {
+function setup(supported = true, hubVoice = true) {
 	const outs: { track: { id: string }; push: Fn; close: Fn }[] = [];
 	const session = createDirectSession({
 		supported: () => supported,
+		hubVoice: () => hubVoice,
 		createPc: vi.fn(),
 		codecs: () => undefined,
 		makeOut: vi.fn((kind) => {
@@ -244,11 +245,17 @@ describe("direct session: a hub with too little room", () => {
 		const { session, sinks } = setup();
 		await session.start(at, sinks);
 		rec.log.length = 0;
-		await signal().cb.onGiveWay(at);
+		await signal().cb.onGiveWay?.(at);
 		expect(rec.log).toEqual(["room.close", "signal.close"]);
 		expect(session.hubActive("camera")).toBe(true);
 		expect(session.takeHubVoice("user2")).toBe(true);
 		expect(useMoqtChatStore.getState().directEnabled).toBe(true);
+	});
+
+	it("keeps the links where they alone carry our voice", async () => {
+		const { session, sinks } = setup(true, false);
+		await session.start(chat(), sinks);
+		expect(signal().cb.onGiveWay).toBeUndefined();
 	});
 
 	it("waits for the bye", async () => {
@@ -258,7 +265,7 @@ describe("direct session: a hub with too little room", () => {
 		let said = () => {};
 		signal().close.mockReturnValue(new Promise<void>((r) => (said = r)));
 		const gone = vi.fn();
-		void signal().cb.onGiveWay(at).then(gone);
+		void signal().cb.onGiveWay?.(at).then(gone);
 		await vi.advanceTimersByTimeAsync(0);
 		expect(gone).not.toHaveBeenCalled();
 		said();
@@ -270,7 +277,7 @@ describe("direct session: a hub with too little room", () => {
 		const at = chat();
 		const { session, sinks } = setup();
 		await session.start(at, sinks);
-		await signal().cb.onGiveWay(at);
+		await signal().cb.onGiveWay?.(at);
 		again();
 		await vi.advanceTimersByTimeAsync(0);
 		expect(rec.rooms).toHaveLength(1);
@@ -282,7 +289,7 @@ describe("direct session: a hub with too little room", () => {
 	it("no link opens when the room runs out during the PUBLISHes", async () => {
 		const at = chat();
 		const { session, sinks } = setup();
-		rec.publish = () => signal().cb.onGiveWay(at);
+		rec.publish = async () => signal().cb.onGiveWay?.(at);
 		await session.start(at, sinks);
 		expect(rec.rooms).toHaveLength(0);
 	});
@@ -295,7 +302,7 @@ describe("direct session: a hub with too little room", () => {
 		session.stop(true);
 		await session.start(chat("next"), sinks);
 		rec.log.length = 0;
-		await cb.onGiveWay(at);
+		await cb.onGiveWay?.(at);
 		expect(rec.log).toEqual([]);
 	});
 });
