@@ -93,7 +93,7 @@ int dtlsfl_get(const dtlsfl* f, usz k, u8 out[], dtlsfl_chunk* c) {
   return 0;
 }
 
-int dtlsfl_acked(const dtlsfl* f, usz k) { return f->acked >> k & 1; }
+int dtlsfl_acked(const dtlsfl* f, usz k) { return (int)(f->acked >> k & 1); }
 
 void dtlsfl_note(dtlsfl* f, usz k, dtlsack_rn rn) {
   f->sent[f->sent_n++ % DTLSFL_SENT] = (dtlsfl_sent){rn, (u32)k + 1};

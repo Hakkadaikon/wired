@@ -2,7 +2,7 @@
 
 /* Congestion control, RFC 9260 7.2, for the one path there is. */
 
-#define SCTP_CWND_FLOOR (4 * SCTP_PMDCS)
+#define SCTP_CWND_FLOOR ((usz)4 * SCTP_PMDCS)
 
 /* 7.2.1: min(4 * PMDCS, max(2 * PMDCS, 4344)). DTLS hides whether the
  * path is IPv4 (4404) or IPv6, so the smaller of the two. */

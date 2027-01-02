@@ -9,8 +9,8 @@
 
 static void sctp_cookie_mac(const sctp* s, const u8* body, u8 mac[32]) {
   hmac_sha256(
-      wired_span_of(s->key, sizeof s->key),
-      wired_span_of(body, SCTP_CK_WORDS * 4), mac);
+      wired_span_of(s->key, sizeof s->key), wired_span_of(body, SCTP_CK_BODY),
+      mac);
 }
 
 /* 5.1.3: a new key each hour. Cookies out under the old one die: the
@@ -35,7 +35,7 @@ int sctp_cookie_seal(sctp_call* c, u32* w, u8* out) {
   for (usz i = 0; i < SCTP_CK_WORDS; i++) {
     be_put_be32(out + 4 * i, w[i]);
   }
-  sctp_cookie_mac(c->s, out, out + SCTP_CK_WORDS * 4);
+  sctp_cookie_mac(c->s, out, out + SCTP_CK_BODY);
   return 1;
 }
 
@@ -46,7 +46,7 @@ static int sctp_cookie_true(const sctp* s, wired_span ck) {
     return 0;
   }
   sctp_cookie_mac(s, ck.p, mac);
-  return !ct_diff32(mac, ck.p + SCTP_CK_WORDS * 4);
+  return !ct_diff32(mac, ck.p + SCTP_CK_BODY);
 }
 
 static u32 sctp_cookie_ports(const sctp_cfg* cfg) {

@@ -126,7 +126,8 @@ enum {
 #define SCTP_X_FWD 1
 #define SCTP_X_RST 2
 #define SCTP_X_ZERO 4
-#define SCTP_COOKIE_LEN (SCTP_CK_WORDS * 4 + 32)
+#define SCTP_CK_BODY ((usz)4 * SCTP_CK_WORDS)
+#define SCTP_COOKIE_LEN (SCTP_CK_BODY + 32)
 
 /* Result codes, RFC 6525 4.4. */
 enum {
