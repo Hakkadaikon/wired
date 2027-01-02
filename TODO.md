@@ -210,7 +210,21 @@ media payload.
       have no switch for it), besides OpenSSL and Firefox.
 - [x] WebRTC over IPv6 (in gVisor's network stack), and through the AF_XDP
       driver over IPv4 on a veth pair.
-- [ ] WebRTC over IPv6 through the AF_XDP driver: the job `webrtc` of
+- [x] WebRTC over IPv6 through the AF_XDP driver: the job `webrtc` of
       `.github/workflows/xdp.yml`.
+- [ ] Local security e2e for moqt_chat (`just e2e-sec`, apart from
+      `e2e-load`): a hostile client for MoQT and for WebRTC beside healthy
+      ones of both kinds, one scenario at a time with `--scenario=A-01`. A:
+      tokens, NIP-05 and who may subscribe. B: malformed MoQT, SDP, STUN,
+      DTLS, SRTP, SCTP and RTCP, and datagrams of no protocol on the shared
+      port. C: floods of connections, rooms, direct links, media, tracks and
+      STUN. D: id takeover, mixed paths, consent, a host that leaves, a room
+      that ended. E: bad events, tags and media. F: addresses shown by
+      direct links, direct links off, `--webrtc` guests beside MoQT ones,
+      forced fallback, video over the rate of the path. G: NIP-05 answers
+      that loop or never end, and secrets in the log. Every scenario checks
+      that the server lives, the bad session ends in time, the healthy
+      clients notice nothing and a new client can still join. First A-01 to
+      A-06, B-01 to B-05, C-01 to C-03, F-01 to F-03.
 - [x] The records of the browser runs are in
       `docs/verification/webrtc-runs/`.
