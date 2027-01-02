@@ -26,7 +26,7 @@ static int chatrtc_sub_match(const chatrtc_sub* b, u64 key, int alias) {
 
 static void chatrtc_route(
     chatrtc* c, chatrtc_sess* s, u64 key, int alias, const chatrtc_obj* o) {
-  for (usz i = 0; i < CHATRTC_MATES * CHATRTC_KINDS; i++) {
+  for (usz i = 0; i < (usz)CHATRTC_MATES * CHATRTC_KINDS; i++) {
     usz j = i / CHATRTC_KINDS, k = i % CHATRTC_KINDS;
     if (chatrtc_sub_match(&s->mate[j].sub[k], key, alias)) {
       chatrtc_obj_to[k](c, s, j, k, o);

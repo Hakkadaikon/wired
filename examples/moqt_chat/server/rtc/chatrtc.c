@@ -41,15 +41,6 @@ chatrtc_sess* chatrtc_by_peer(chatrtc* c, usz peer) {
   return 0;
 }
 
-static chatrtc_sess* chatrtc_free_slot(chatrtc* c) {
-  for (usz i = 0; i < CHATRTC_PEERS; i++) {
-    if (!c->s[i].used) {
-      return &c->s[i];
-    }
-  }
-  return 0;
-}
-
 /* A session with nothing sent yet. Group IDs and message ids start from the
  * clock: they must grow over a rejoin, the hub's cache outlives a session. */
 static void chatrtc_fresh(chatrtc* c, chatrtc_sess* s, const chatrtc_join* j) {
@@ -67,7 +58,7 @@ static void chatrtc_fresh(chatrtc* c, chatrtc_sess* s, const chatrtc_join* j) {
   chatrtc_vup_open(c, s);
 }
 
-static int chatrtc_join_ok(const chatrtc_join* j) {
+int chatrtc_join_ok(const chatrtc_join* j) {
   return j->room.n == CHATRTC_ROOM_LEN && (u8)(j->id - 1) < CHATRTC_IDS;
 }
 
@@ -82,7 +73,7 @@ static void chatrtc_enter(chatrtc* c, chatrtc_sess* s, const chatrtc_join* j) {
 
 chatrtc_sess* chatrtc_open(chatrtc* c, u64 now_ms, const chatrtc_join* j) {
   chatrtc_sess* s = chatrtc_join_ok(j) ? chatrtc_free_slot(c) : 0;
-  c->now_ms       = now_ms;
+  c->now_ms       = u64_max(c->now_ms, now_ms);
   if (s) {
     chatrtc_fresh(c, s, j);
     chatrtc_enter(c, s, j);
@@ -170,8 +161,10 @@ static void chatrtc_slot_step(chatrtc* c, chatrtc_sess* s) {
   chatrtc_sess_step(c, s);
 }
 
+/* A step may be a little behind the offer before it: each has its own
+ * reading of the clock. Time here never goes back. */
 void chatrtc_step(chatrtc* c, u64 now_ms) {
-  c->now_ms = now_ms;
+  c->now_ms = u64_max(c->now_ms, now_ms);
   for (usz i = 0; i < CHATRTC_PEERS; i++) {
     chatrtc_slot_step(c, &c->s[i]);
   }

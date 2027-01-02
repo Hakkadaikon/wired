@@ -17,7 +17,7 @@ static int chatrtc_sub_is(const chatrtc_sub* b, u64 sid) {
 }
 
 static int chatrtc_tgt_sub(chatrtc_tgt* t, u64 sid) {
-  for (usz i = 0; i < CHATRTC_MATES * CHATRTC_KINDS; i++) {
+  for (usz i = 0; i < (usz)CHATRTC_MATES * CHATRTC_KINDS; i++) {
     usz          k = i % CHATRTC_KINDS;
     chatrtc_sub* b = &t->s->mate[i / CHATRTC_KINDS].sub[k];
     if (chatrtc_sub_is(b, sid)) {

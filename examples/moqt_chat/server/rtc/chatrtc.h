@@ -8,6 +8,7 @@
  * chatrtc_media, both filled in by srv/. The wire forms are wire.md's.
  *
  * rtc/chatrtc.c        the session table, the step
+ * rtc/chatrtc_offer.c  POST /rtc: checks, admission, answer
  * rtc/chatrtc_ctl.c    the way to the hub: bytes, SETUP
  * rtc/chatrtc_req.c    PUBLISH, SUBSCRIBE, NAMESPACE requests, updates
  * rtc/chatrtc_rep.c    the hub's control messages, read into flags
@@ -36,6 +37,7 @@
 #include "app/moqt/data/moqdata.h"
 #include "app/moqt/fetch/moqfetch.h"
 #include "app/webrtc/rtp/rtp.h"
+#include "common/bytes/util/tokbucket.h"
 
 #define CHATRTC_PEERS 4
 /* user1..user4 (the frontend's CANDIDATE_PARTICIPANT_IDS), and the others
@@ -86,8 +88,9 @@ typedef struct {
 /* To the browser: the wired_rtc_* calls of app/webrtc/peer/ with their
  * wired_rtc as ctx. m is the offer's m-line: a0 a1 a2 c0 c1 c2 s0 s1 s2, the
  * data channel. send_* return 1 when taken; 0 (no such m-line, not
- * connected, full) loses that one packet. None of them may call a
- * chatrtc_on_* callback but chatrtc_on_gone. */
+ * connected, full) loses that one packet. accept takes an offer's SDP and
+ * returns the new peer, its answer appended to answer, or -1. None of them
+ * may call a chatrtc_on_* callback but chatrtc_on_gone. */
 typedef struct {
   void* ctx;
   int (*send_rtp)(
@@ -96,6 +99,7 @@ typedef struct {
   void (*ask_key)(void* ctx, usz peer, usz m);
   int (*send_msg)(void* ctx, usz peer, int text, wired_span msg);
   void (*close)(void* ctx, usz peer);
+  int (*accept)(void* ctx, u64 now_ms, wired_span offer, wired_obuf* answer);
 } chatrtc_media;
 
 typedef struct {
@@ -224,6 +228,7 @@ typedef struct {
   chatrtc_hub   hub;
   chatrtc_media media;
   u64           now_ms;
+  tokbucket     offers;    /* chatrtc_offer's rate */
   u64           drop_opus; /* packets that are not one 20 ms frame */
   u64           drop_msg;  /* data channel messages not taken */
   chatrtc_sess  s[CHATRTC_PEERS];
@@ -246,8 +251,10 @@ void chatrtc_init(
     chatrtc* c, const chatrtc_cfg* cfg, chatrtc_hub hub, chatrtc_media media);
 /* 1 when s is a session of this bridge: io ops on it go to chatrtc_io.c. */
 int chatrtc_owns(const chatrtc* c, const wired_wt_session* s);
-/* One browser's offer. The HTTP status; out = the SDP answer, or the gate's
- * reason token. (rtc/chatrtc_offer.c) */
+/* One browser's offer, a POST's request-target and body. The HTTP status;
+ * out = with 200 the SDP answer, else why not: 400 bad-query, bad-offer; 403
+ * the gate's reason token; 429 rate-limited; 503 no-slot. A refused one
+ * leaves no session behind. (rtc/chatrtc_offer.c) */
 u16 chatrtc_offer(
     chatrtc*    c,
     u64         now_ms,

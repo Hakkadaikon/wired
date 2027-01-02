@@ -127,6 +127,14 @@ static int chatrtc_vup_idle(const chatrtc* c, const chatrtc_vup* v) {
   return v->sid && c->now_ms - v->seen_ms >= CHATRTC_IDLE_MS;
 }
 
+/* Forgotten first: the hub ends its side of the request inside the call,
+ * and the end of an announcement that stands ends the session. */
+static void chatrtc_vup_withdraw(chatrtc* c, chatrtc_sess* s, chatrtc_vup* v) {
+  u64 sid   = v->ns_sid;
+  v->ns_sid = 0;
+  chatrtc_hub_reset(c, s, sid);
+}
+
 static void chatrtc_vup_kind_step(chatrtc* c, chatrtc_sess* s, usz kind) {
   chatrtc_vup* v = &s->vup[kind - CHATRTC_CAMERA];
   if (chatrtc_vup_ask_due(c, v)) {
@@ -137,8 +145,7 @@ static void chatrtc_vup_kind_step(chatrtc* c, chatrtc_sess* s, usz kind) {
   }
   if (chatrtc_vup_idle(c, v)) {
     chatrtc_group_end(c, s, v);
-    chatrtc_hub_reset(c, s, v->ns_sid);
-    v->ns_sid = 0;
+    chatrtc_vup_withdraw(c, s, v);
   }
 }
 

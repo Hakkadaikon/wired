@@ -124,7 +124,7 @@ void chatrtc_vdn_obj(
 void chatrtc_on_keyreq(void* ctx, usz peer, usz m) {
   chatrtc_sess* s    = chatrtc_by_peer(ctx, peer);
   usz           slot = m - chatrtc_mline(CHATRTC_CAMERA);
-  if (s && slot < 2 * CHATRTC_MATES) {
+  if (s && slot < (usz)2 * CHATRTC_MATES) {
     usz kind = CHATRTC_CAMERA + slot / CHATRTC_MATES;
     s->mate[slot % CHATRTC_MATES].sub[kind].ask = 1;
   }

@@ -5,7 +5,7 @@
 #include "moqt_chat/server/rtc/chatrtc_impl.h"
 
 static chatrtc_sess* chatrtc_io_sess(chatrtc* c, wired_wt_session* wt) {
-  chatrtc_sess* s = (chatrtc_sess*)(void*)wt;
+  chatrtc_sess* s = (chatrtc_sess*)wt;
   return chatrtc_owns(c, wt) && chatrtc_live(s) ? s : 0;
 }
 
@@ -71,6 +71,6 @@ int chatrtc_shut(
 }
 
 u64 chatrtc_sent(const chatrtc* c, const wired_wt_session* wt) {
-  const chatrtc_sess* s = (const chatrtc_sess*)(const void*)wt;
+  const chatrtc_sess* s = (const chatrtc_sess*)wt;
   return chatrtc_owns(c, wt) ? s->sent : 0;
 }

@@ -86,7 +86,7 @@ static inline u8 chatrtc_mate_id(const chatrtc_sess* s, usz j) {
 }
 
 static inline wired_wt_session* chatrtc_wt(chatrtc_sess* s) {
-  return (wired_wt_session*)(void*)s;
+  return (wired_wt_session*)s;
 }
 
 static inline int chatrtc_live(const chatrtc_sess* s) {
@@ -96,6 +96,14 @@ static inline int chatrtc_live(const chatrtc_sess* s) {
 /* chatrtc.c */
 /* Marks s ended; the next step tears it down. */
 void chatrtc_note_close(chatrtc_sess* s, u32 code, wired_span why);
+/* 1 when j names an id and a room of the right size. */
+int chatrtc_join_ok(const chatrtc_join* j);
+/* An unused slot, or 0. */
+chatrtc_sess* chatrtc_free_slot(chatrtc* c);
+/* 1 with a free slot. When all are taken, the session that waited for its
+ * browser the longest ends, if that is 2 s: POSTs nobody stands behind do not
+ * keep others out. */
+int chatrtc_make_slot(chatrtc* c, u64 now_ms);
 /* The open, not shut session the browser peer belongs to, or 0. */
 chatrtc_sess* chatrtc_by_peer(chatrtc* c, usz peer);
 void          chatrtc_fail(chatrtc_sess* s, const char* why);
