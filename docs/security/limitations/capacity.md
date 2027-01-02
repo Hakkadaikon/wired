@@ -78,6 +78,7 @@
 | `WIRED_SRVLOOP_WT_BUF_CAP` | 49152 | スロットごとの受信の窓 | フロー制御で相手を止める |
 | `WIRED_SRVLOOP_MAX_RX_DATAGRAMS` / `_RX_DATAGRAM_CAP` | 256 / 1200 | 受信データグラムのキュー | データグラムを破棄 |
 | `WIRED_SRVLOOP_RXACCT_CAP` | `WIRED_SRVLOOP_MAX_STREAMS` + `WIRED_SRVLOOP_MAX_WT_UNI_STREAMS` + 8 | 接続あたりの受信ストリーム集計(最高到達オフセットと Final Size)のエントリ数 | 新しいストリームにエントリを割り当てられない。その接続のストリーム単位の検査を止める(MAX_DATA の検査は続く) |
+| `H1POST_BODY_MAX` | 65536 | TCP 側の POST(`qmux_post_path`)の body。スロットが持つ `QXSRV_OP_MAX`(131072)の領域に、答え(`QXSRV_POST_OUT`、16384)と一緒に置く | 413 |
 | `BODYWIN_CAP` | 10240 | リクエストの body の窓 | 413/431 か FLOW_CONTROL_ERROR |
 | `WIRED_SRVLOOP_CTRL_BUF_CAP` | 512 | 制御ストリームの滞留 | H3_EXCESSIVE_LOAD |
 | `SRVRUN_RST_RETX` | 104 | ACK を待つ中断 | 超えた分は 1 回だけ送る |

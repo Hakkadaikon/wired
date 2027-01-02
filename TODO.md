@@ -22,15 +22,15 @@ work does not touch BBRv3 (tracked separately).
 
 ## Bridging WebRTC participants into a moqt_chat room (server side)
 
-- [ ] Finish the bridge (`examples/moqt_chat/server/rtc/`, `POST /rtc`) and
-      check it with real Chrome and Firefox next to a MoQT participant in one
-      room: voice, camera, screen and chat in both directions.
-- [ ] Document it in `examples/moqt_chat/server.md` (flags, limits, which
-      port has to be reachable).
+The bridge (`examples/moqt_chat/server/rtc/`, `POST /rtc`) is in the tree and
+described in `examples/moqt_chat/server.md` 5.6. It stays off on Fly.io.
+
 - [ ] Fly.io: measure CPU and memory of the `shared-cpu-1x` / 512 MB machine
       with bridged participants (one peer slot is about 3.5 MB) before the
       bridge is turned on there. The bridge shares the MoQT UDP port; check
-      that STUN, DTLS and SRTP pass Fly's UDP path with `WIRED_NO_DF`.
+      that STUN, DTLS and SRTP pass Fly's UDP path with `WIRED_NO_DF`. Check
+      whether Fly's TCP edge hides the clients' addresses: if so, they all
+      share the offer rate of one address (2/s).
 
 ## Media
 
