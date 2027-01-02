@@ -71,8 +71,8 @@ flowchart TD
 
 ## 5. 仕様ごとのカバレッジ
 
-**合計: 3136/3414 件の要件を確認済み(91.9%)。内訳は直接テスト 2666 件、
-間接 470 件、未テスト 278 件。**
+**合計: 3136/3567 件の要件を確認済み(87.9%)。内訳は直接テスト 2666 件、
+間接 470 件、未テスト 431 件。**
 
 
 ### 5.1 QUIC のコア
@@ -195,5 +195,16 @@ flowchart TD
 | [draft-lcurley-qmux-websocket-01: QMux over WebSocket](draft-lcurley-qmux-websocket.md) | 13/17 | 5 | 8 | 4 |
 | [draft-kazuho-httpbis-http3-over-qmux-00: HTTP/3 over QMux](draft-kazuho-httpbis-http3-over-qmux.md) | 10/10 | 0 | 10 | 0 |
 | [RFC 6455: WebSocket プロトコル](rfc6455.md) | 51/54 | 7 | 44 | 3 |
+
+
+### 5.11 WebRTC
+
+| 仕様 | 確認済み | テスト済み | 間接 | 未テスト |
+|---|---|---|---|---|
+| [RFC 8489: STUN](rfc8489.md) | 0/49 | 0 | 0 | 49 |
+| [RFC 8445: ICE](rfc8445.md) | 0/43 | 0 | 0 | 43 |
+| [RFC 7675: 同意の確認](rfc7675.md) | 0/12 | 0 | 0 | 12 |
+| [RFC 8838: Trickle ICE](rfc8838.md) | 0/12 | 0 | 0 | 12 |
+| [RFC 8839: ICE の SDP](rfc8839.md) | 0/37 | 0 | 0 | 37 |
 
 意図的な制限、仕様からの逸脱、容量の制限は [既知の制限](../security/limitations/README.md) にまとめている。
