@@ -170,7 +170,7 @@ await pc.setRemoteDescription({ type: "answer", sdp: await r.text() });
 
 - `qmux_port` opens an HTTPS port on TCP beside the UDP port. A `POST` to
   `qmux_post_path` reaches `on_post`, whose return value is the HTTP status.
-  The body may have at most 32768 bytes and needs a `Content-Length`.
+  The body may have at most 65536 bytes and needs a `Content-Length`.
 - `fetch` needs a certificate the browser trusts on that port
   ([Certificates](../../tls/certificates/)). The certificate made in
   `rtc_start` is a different one. It is for WebRTC only: the answer carries
@@ -189,8 +189,10 @@ await pc.setRemoteDescription({ type: "answer", sdp: await r.text() });
 
 - The codecs are Opus for voice and VP8 for video. The server sends and
   receives them as they are; it does not encode or decode.
-- wired does not slow down the media it sends when the network is full. Pick
-  the bit rate in the application, and lower it when `on_keyreq` comes often.
+- wired sends video only as fast as the path takes. Over that,
+  `wired_rtc_send_rtp` returns 0 and refuses video up to the next key frame.
+  It cannot make the video smaller: choose the bit rate from
+  `wired_rtc_send_kbps`.
 - There is no relay (TURN) server: the browser has to reach the UDP port.
 - The [list of limits](https://github.com/Hakkadaikon/wired/blob/main/docs/security/limitations/webrtc.md)
   says what else is missing (in Japanese).

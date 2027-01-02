@@ -165,7 +165,7 @@ await pc.setRemoteDescription({ type: "answer", sdp: await r.text() });
 
 - `qmux_port` は、UDP のポートとは別に、TCP で HTTPS のポートを開きます。
   `qmux_post_path` への `POST` は `on_post` に届き、その戻り値が HTTP のステータスになります。
-  body は 32768 バイトまでで、`Content-Length` が必要です。
+  body は 65536 バイトまでで、`Content-Length` が必要です。
 - `fetch` を使うには、このポートの証明書をブラウザーが信頼している必要があります（[証明書](../../tls/certificates/)）。
   `rtc_start` で作る証明書はこれとは別で、WebRTC だけに使います。
   アンサーにそのハッシュが入り、ブラウザーが照合するので、認証局の署名は要りません。
@@ -182,8 +182,9 @@ await pc.setRemoteDescription({ type: "answer", sdp: await r.text() });
 
 - コーデックは、音声が Opus、映像が VP8 です。
   サーバーは届いたデータをそのまま送受信し、エンコードもデコードもしません。
-- ネットワークが混んでいても、wired は送るメディアの量を減らしません。
-  ビットレートはアプリケーションで決め、`on_keyreq` が続くときは下げてください。
+- wired は、経路が運べる速さまでしか映像を送りません。
+  それを超えると `wired_rtc_send_rtp` は 0 を返し、次のキーフレームまで映像を受け付けません。
+  映像を小さくすることはできないので、ビットレートは `wired_rtc_send_kbps` の値を見て決めてください。
 - 中継（TURN）のサーバーはありません。
   ブラウザーから UDP ポートに届く必要があります。
 - ほかに何がないかは、[既知の制限の一覧](https://github.com/Hakkadaikon/wired/blob/main/docs/security/limitations/webrtc.md) にあります。

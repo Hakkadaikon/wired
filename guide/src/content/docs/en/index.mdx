@@ -3,8 +3,8 @@ title: wired guide
 description: Try each wired feature with the smallest working code and its real output.
 ---
 
-wired is a libc-free TLS 1.3 / QUIC / HTTP/3 / WebTransport / MoQT server SDK
-in C. Every page here shows a complete program you can copy, and the output
+wired is a libc-free TLS 1.3 / QUIC / HTTP/3 / WebTransport / MoQT / WebRTC
+server SDK in C. Every page here shows a complete program you can copy, and the output
 it actually printed when CI last ran it against an independent client
 ([quic-go](https://github.com/quic-go/quic-go) /
 [webtransport-go](https://github.com/quic-go/webtransport-go)).
@@ -13,6 +13,7 @@ Start with [Hello, wired](./getting-started/hello/) for the build command.
 The Concepts pages explain the design choices the samples assume:
 [How MoQT maps media](./concepts/media-mapping/) ·
 [Streams vs. datagrams](./concepts/streams-vs-datagrams/) ·
+[Choosing a transport](./concepts/choosing-transport/) ·
 [Browser requirements](./concepts/browser-requirements/) ·
 [What the SDK does and what the app does](./concepts/responsibilities/) ·
 [Current limits](./concepts/limits/) ·
@@ -25,10 +26,12 @@ The Concepts pages explain the design choices the samples assume:
 | HTTP/3 | [Hello](./h3/hello/) · [Routing](./h3/routing/) · [Streaming](./h3/streaming/) · [Static files](./h3/static-files/) · [Status codes & headers](./h3/status-headers/) · [Streaming a POST body](./h3/post-body/) · [Stats endpoint](./h3/stats/) |
 | WebTransport | [Datagrams](./wt/datagram/) · [Streams](./wt/streams/) · [Sessions](./wt/session/) · [What a browser needs](./wt/browser/) · [Broadcasting](./wt/broadcast/) · [Open streams](./wt/open-streams/) · [Backpressure](./wt/backpressure/) · [Checking the Origin header](./wt/origin/) · [Session lifecycle](./wt/session-lifecycle/) |
 | MoQT | [Relay hub](./moqt/hub/) · [Publish](./moqt/publish/) · [Live track](./moqt/live/) · [Authorize subscribers](./moqt/authorize/) · [Datagram vs. stream delivery](./moqt/delivery/) · [Fetch past Objects](./moqt/fetch/) · [Namespace discovery](./moqt/discovery/) · [Priority and GOAWAY](./moqt/priority-goaway/) |
+| WebRTC | [WebRTC on the QUIC port](./webrtc/server/) |
 | Operations | [Handshake knobs](./ops/handshake-knobs/) · [App timers](./ops/timers/) · [Certificate hot reload](./ops/cert-reload/) · [Graceful stop on SIGTERM](./ops/shutdown/) · [Outbound HTTPS requests](./ops/https-client/) |
 
 Each layer builds on the one above it: HTTP/3 pages run QUIC and TLS
-underneath, WebTransport runs over HTTP/3, and MoQT over WebTransport.
+underneath, WebTransport runs over HTTP/3, and MoQT over WebTransport. WebRTC
+is the exception: it shares only the UDP port with QUIC.
 
 For every function and struct, see the
 [API reference](https://hakkadaikon.github.io/wired/). For a full
