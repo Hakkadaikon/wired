@@ -98,6 +98,9 @@ export type MoqtSignalCallbacks = {
 	/** `fresh`: the peer's page session is a new one or starts over (body is
 	 * its hello): whatever was set up before is void. */
 	onSignal(peer: string, body: SignalBody, fresh: boolean): void;
+	/** The hub has no room for another track of `chat` beside ours: the
+	 * signal tracks end as soon as this resolves. */
+	onGiveWay(chat: MoqtChatClient): Promise<void>;
 };
 
 export class MoqtSignalClient {
@@ -107,6 +110,8 @@ export class MoqtSignalClient {
 	#n = 0;
 	#group = 0;
 	#peers = new Map<string, Peer>();
+	// Settles when the messages so far are out.
+	#sending: Promise<void> = Promise.resolve();
 
 	constructor(chat: MoqtChatClient, callbacks: MoqtSignalCallbacks) {
 		this.#chat = chat;
@@ -117,14 +122,15 @@ export class MoqtSignalClient {
 	 * hears of us can subscribe. Never rejects: a pair without signals stays
 	 * on the hub. */
 	async publish(): Promise<void> {
-		const { localId } = this.#chat;
+		const chat = this.#chat;
+		const { localId } = chat;
 		await Promise.allSettled(
 			candidateParticipantIds(localId).map((to) =>
-				this.#chat.publishTrack(
+				chat.publishSpareTrack(
 					trackName(localId, to),
 					signalAlias(localId, to),
-					undefined,
 					SIGNAL_CACHE_MS,
+					() => this.#callbacks.onGiveWay(chat),
 				),
 			),
 		);
@@ -190,8 +196,10 @@ export class MoqtSignalClient {
 		this.#chat.unsubscribe(label(peer));
 	}
 
-	close(): void {
+	/** Resolves once every message is out. */
+	close(): Promise<void> {
 		this.#peers.clear();
+		return this.#sending;
 	}
 
 	/** Drives the resends; `now` is performance.now(). */
@@ -252,7 +260,8 @@ export class MoqtSignalClient {
 			payload,
 		]);
 		// A failed send is a lost message: the resend covers it.
-		void this.#sendStream(wire).catch(() => {});
+		const sent = this.#sendStream(wire).catch(() => {});
+		this.#sending = Promise.all([this.#sending, sent]).then(() => {});
 	}
 
 	async #sendStream(wire: Uint8Array): Promise<void> {

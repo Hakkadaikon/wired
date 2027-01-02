@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GATHER_CAP_MS, RETRY_LOST_MS, RETRY_MS } from "../directLink";
 import { createDirectRoom, LINK_BURST, LINK_EVERY_MS } from "../directRoom";
+import { PATH_HOLD_MS } from "../mediaPath";
 import type { SignalBody } from "../rtcSignal";
 import type { LinkTapEvent } from "../screenTap";
 import { FakePc, SDP, settle } from "./fakePeerConnection";
@@ -427,10 +428,35 @@ describe("directRoom receiving", () => {
 		expect(s.room.takeHubVoice("user2")).toBe(true);
 		expect(s.onPath).toHaveBeenLastCalledWith("user2", "audio", "hub");
 		expect(s.paths()).toEqual([["user2", reports("hub")]]);
-		// And its gate opens once it has proven itself.
+		// And its gate opens once it has proven itself and the hold is over.
 		s.playback.setAudioOpen.mockClear();
-		await s.ticks(1000, talker(second));
+		const talk = talker(second);
+		await s.ticks(PATH_HOLD_MS - 20, talk);
+		expect(s.playback.setAudioOpen).not.toHaveBeenCalled();
+		await s.ticks(40, talk);
 		expect(s.playback.setAudioOpen.mock.calls).toEqual([["user2", true]]);
+	});
+
+	it("a hold from the connection before goes on through the next one", async () => {
+		const s = setup("user3");
+		s.room.addPeer("user2");
+		s.room.onSignal("user2", HELLO, true);
+		const offer = async (gen: number) => {
+			s.room.onSignal("user2", { t: "offer", gen, sdp: SDP }, false);
+			await settle();
+			const pc = s.pcs[s.pcs.length - 1];
+			pc.become("connected");
+			return pc;
+		};
+		const first = await offer(1);
+		await s.ticks(1000, talker(first));
+		first.become("disconnected");
+		await s.ticks(1000); // on the hub since the first of these ticks
+		const talk = talker(await offer(2));
+		await s.ticks(PATH_HOLD_MS - 1000 - 20, talk);
+		expect(s.room.pathOf("user2", "audio")).toBe("hub");
+		await s.ticks(60, talk);
+		expect(s.room.pathOf("user2", "audio")).toBe("direct");
 	});
 
 	it("says how the peer's voice was over the last reading", async () => {

@@ -64,7 +64,7 @@ function fakeChat(localId: string) {
 	const chat = {
 		localId,
 		webTransport: { createUnidirectionalStream },
-		publishTrack: vi.fn(async () => true),
+		publishSpareTrack: vi.fn(async () => true),
 		subscribeTrack: vi.fn(async (_name: Uint8Array, label: string) => {
 			if (!refused.has(label)) subs.add(label);
 			return true;
@@ -110,8 +110,9 @@ function deliver(to: MoqtSignalClient, wire: Uint8Array, chunk = 1e9) {
 function end(localId: string) {
 	const hub = fakeChat(localId);
 	const onSignal = vi.fn();
-	const client = new MoqtSignalClient(hub.chat, { onSignal });
-	return { ...hub, onSignal, client, localId };
+	const onGiveWay = vi.fn(async () => {});
+	const client = new MoqtSignalClient(hub.chat, { onSignal, onGiveWay });
+	return { ...hub, onSignal, onGiveWay, client, localId };
 }
 type End = ReturnType<typeof end>;
 
@@ -169,7 +170,7 @@ describe("MoqtSignalClient tracks", () => {
 		const a = end("user2");
 		await a.client.publish();
 		expect(
-			a.mock.publishTrack.mock.calls.map((c) => {
+			a.mock.publishSpareTrack.mock.calls.map((c) => {
 				const [name, alias] = c as unknown as [Uint8Array, bigint];
 				return [bytesToUtf8(name), alias];
 			}),
@@ -184,8 +185,8 @@ describe("MoqtSignalClient tracks", () => {
 	it("lets the hub keep a signal for seconds only: ids are used again", async () => {
 		const a = end("user1");
 		await a.client.publish();
-		const cached = a.mock.publishTrack.mock.calls.map(
-			(c) => (c as unknown[])[3],
+		const cached = a.mock.publishSpareTrack.mock.calls.map(
+			(c) => (c as unknown[])[2],
 		);
 		expect(cached).toEqual([10_000n, 10_000n, 10_000n]);
 		expect(SIGNAL_CACHE_MS).toBe(10_000n);
@@ -193,8 +194,28 @@ describe("MoqtSignalClient tracks", () => {
 
 	it("a refused PUBLISH does not fail the join", async () => {
 		const a = end("user1");
-		a.mock.publishTrack.mockRejectedValue(new Error("gone"));
+		a.mock.publishSpareTrack.mockRejectedValue(new Error("gone"));
 		await expect(a.client.publish()).resolves.toBeUndefined();
+	});
+
+	it("passes on that the hub wants their room back", async () => {
+		const a = end("user1");
+		await a.client.publish();
+		const [giveWay] = a.mock.publishSpareTrack.mock.calls.map(
+			(c) => (c as unknown[])[3] as () => Promise<void>,
+		);
+		await giveWay();
+		expect(a.onGiveWay).toHaveBeenCalledExactlyOnceWith(a.chat);
+	});
+
+	it("is closed once its last message is out", async () => {
+		const { a } = await joined();
+		a.sent.splice(0);
+		a.client.send("user2", { t: "bye" });
+		const closed = a.client.close();
+		expect(a.sent).toEqual([]);
+		await closed;
+		expect(a.sent.map((w) => w.m.body.t)).toEqual(["bye"]);
 	});
 
 	it("subscribes live only: no history, so no stale signal from the cache", async () => {
@@ -422,7 +443,7 @@ describe("MoqtSignalClient delivery", () => {
 		a.sent.splice(0);
 		const next = fakeChat("user1");
 		await a.client.rebind(next.chat);
-		expect(next.mock.publishTrack).toHaveBeenCalledTimes(3);
+		expect(next.mock.publishSpareTrack).toHaveBeenCalledTimes(3);
 		expect(next.mock.subscribeTrack).toHaveBeenCalledTimes(1);
 		await relay({ ...a, ...next }, b);
 		expect(b.onSignal.mock.calls.map((c) => c[1])).toEqual([

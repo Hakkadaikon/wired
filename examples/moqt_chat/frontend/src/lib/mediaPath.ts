@@ -49,6 +49,13 @@ export const newPathState = (): PathState => ({
 	marks: [],
 });
 
+/** The state for a new connection, which has proven nothing yet: on the hub,
+ * and leaving the direct link for it counts as a fallback. */
+export const startOverPath = (s: PathState, now: number): PathState => ({
+	...newPathState(),
+	heldUntil: s.src === "direct" ? now + PATH_HOLD_MS : s.heldUntil,
+});
+
 /** The newest mark at least `ms` old, else the oldest one. */
 function markBefore(marks: Mark[], now: number, ms: number): Mark {
 	return marks.findLast((m) => m.at <= now - ms) ?? marks[0];

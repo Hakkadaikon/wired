@@ -52,6 +52,7 @@ vi.mock("@/lib/moqtClient", async (orig) => ({
 			connect: async () => {},
 			localId: "user1",
 			publishTrack: async () => true,
+			publishSpareTrack: async () => true,
 			subscribeTrack: async () => true,
 			publishNostrTracks: async () => false,
 			announce: async () => {},
@@ -176,6 +177,16 @@ it("shows a peer that only its direct link brings: speaking, and how well", asyn
 	const { speaking, voiceQuality } = useMoqtChatStore.getState();
 	expect(speaking).toEqual({ user2: true });
 	expect(voiceQuality).toEqual({ user2: "good" });
+});
+
+// Before the next one: from there on the page is such a browser's.
+it("direct turned off is no news where the hub has the voice", () => {
+	const before = useNotificationsStore.getState().notifications.length;
+	const store = useMoqtChatStore.getState();
+	act(() => store.setConnectionState("connected"));
+	act(() => store.setDirectEnabled(false));
+	act(() => store.setDirectEnabled(true));
+	expect(useNotificationsStore.getState().notifications).toHaveLength(before);
 });
 
 it("says who hears a browser that cannot send the hub its voice", () => {

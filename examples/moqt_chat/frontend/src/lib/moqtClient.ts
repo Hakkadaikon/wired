@@ -496,6 +496,26 @@ interface Request {
 	close(): void;
 	/** Reset our side and stop reading: cancels the request (6.4.2.3). */
 	cancel(): void;
+	/** Cancels the request too; resolves once the hub ended its side, so it
+	 * has let go of what the request held. */
+	withdraw(): Promise<void>;
+}
+
+/** What became of a PUBLISH. */
+type Published = { req?: Request; accepted: boolean; refused: boolean };
+
+/** The tracks of publishSpareTrack. */
+interface SpareTracks {
+	sent: Promise<Published>[];
+	onGiveWay: () => Promise<void>;
+	/** Set once they have to go; resolves when the hub let go of them. */
+	gone?: Promise<void>;
+}
+
+async function endSpares({ sent, onGiveWay }: SpareTracks): Promise<void> {
+	await onGiveWay();
+	const tracks = await Promise.all(sent);
+	await Promise.all(tracks.map((t) => t.req?.withdraw()));
 }
 
 /** WebTransport.close() throws on a session the browser already ended
@@ -745,6 +765,7 @@ export class MoqtChatClient {
 	// Every SUBSCRIBE by its caller's label ("user2", "user2/audio", ...):
 	// in flight or established. A label is never subscribed twice at once.
 	#subs = new Map<string, Promise<Request | undefined>>();
+	#spares: SpareTracks | undefined;
 	#subscribed = new Set<string>();
 	// Each label's track name: what a transport switch subscribes again.
 	#trackNames = new Map<string, Uint8Array>();
@@ -895,6 +916,7 @@ export class MoqtChatClient {
 			this.#nextRequestId = 0n;
 			this.#subs.clear();
 			this.#subscribed.clear();
+			this.#spares = undefined;
 			this.#gate = new TrackGate();
 			this.#fetches.clear();
 			this.#hubSsts = undefined;
@@ -1442,6 +1464,10 @@ export class MoqtChatClient {
 				void writer.abort().catch(() => {});
 				void reader.cancel().catch(() => {});
 			},
+			withdraw: () => {
+				void writer.abort().catch(() => {});
+				return ended;
+			},
 		};
 	}
 
@@ -1452,13 +1478,48 @@ export class MoqtChatClient {
 	 * `onNewGroupRequest`: the track has dynamic Groups (10.6), and a
 	 * subscriber asks for one newer than Group `group` - 1 (0: any).
 	 * `maxCacheMs`: how long the hub may keep an Object for later readers
-	 * (MAX_CACHE_DURATION); absent, as long as it likes. */
+	 * (MAX_CACHE_DURATION); absent, as long as it likes.
+	 * A hub takes only so many tracks per session: when it refuses this one,
+	 * the spare ones (publishSpareTrack) end, and it is tried once more. */
 	async publishTrack(
 		trackName: Uint8Array,
 		trackAlias: bigint,
 		onNewGroupRequest?: (group: bigint) => void,
 		maxCacheMs?: bigint,
 	): Promise<boolean> {
+		const send = () =>
+			this.#publish(trackName, trackAlias, onNewGroupRequest, maxCacheMs);
+		const before = this.#spares;
+		const first = await send();
+		const spares = before ?? this.#spares;
+		if (!first.refused || !spares) return first.accepted;
+		spares.gone ??= endSpares(spares);
+		await spares.gone;
+		this.#spares = undefined;
+		return (await send()).accepted;
+	}
+
+	/** publishTrack for a track the session can do without. Before these end
+	 * to make room for another track, `onGiveWay` may send a last word on
+	 * them. */
+	async publishSpareTrack(
+		trackName: Uint8Array,
+		trackAlias: bigint,
+		maxCacheMs: bigint,
+		onGiveWay: () => Promise<void>,
+	): Promise<boolean> {
+		const sent = this.#publish(trackName, trackAlias, undefined, maxCacheMs);
+		this.#spares ??= { sent: [], onGiveWay };
+		this.#spares.sent.push(sent);
+		return (await sent).accepted;
+	}
+
+	async #publish(
+		trackName: Uint8Array,
+		trackAlias: bigint,
+		onNewGroupRequest?: (group: bigint) => void,
+		maxCacheMs?: bigint,
+	): Promise<Published> {
 		const req = await this.#request(
 			MSG_TYPE_PUBLISH,
 			(requestId) =>
@@ -1476,9 +1537,9 @@ export class MoqtChatClient {
 			onPublishUpdate(onNewGroupRequest),
 		);
 		const reply = await req?.first;
-		if (reply?.type === MSG_TYPE_REQUEST_OK) return true;
-		req?.close();
-		return false;
+		const accepted = reply?.type === MSG_TYPE_REQUEST_OK;
+		if (!accepted) req?.close();
+		return { req, accepted, refused: reply?.type === MSG_TYPE_REQUEST_ERROR };
 	}
 
 	/** Whether the SUBSCRIBE sent under this label (a participant id for

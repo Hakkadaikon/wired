@@ -365,6 +365,18 @@ describe("directLink media", () => {
 		expect(after.encodings[0].active).toBe(false);
 	});
 
+	it("a change the browser refuses does not stop the next one", async () => {
+		const s = await connected();
+		await settle();
+		const { sender } = s.pc.transceivers[1];
+		vi.spyOn(sender, "setParameters").mockRejectedValueOnce(new Error("no"));
+		s.link.setMaxBitrate("camera", 1);
+		await settle();
+		s.link.setMaxBitrate("camera", 500_000);
+		await settle();
+		expect(sender.parameters.encodings[0].maxBitrate).toBe(500_000);
+	});
+
 	it("short of bandwidth the camera keeps its frame rate, the screen gives way", async () => {
 		const s = await connected();
 		await settle();

@@ -51,7 +51,9 @@ export type DirectEnv = {
 
 /* v8 ignore start -- browser-only */
 const BROWSER: DirectEnv = {
-	supported: () => typeof RTCPeerConnection !== "undefined",
+	supported: () =>
+		typeof RTCPeerConnection !== "undefined" &&
+		"setCodecPreferences" in RTCRtpTransceiver.prototype,
 	// Unset: no STUN server, so only peers that reach each other's own
 	// addresses connect directly.
 	createPc: () => createDirectPc(process.env.NEXT_PUBLIC_STUN_URL ?? ""),
@@ -82,6 +84,9 @@ export function createDirectSession(env: DirectEnv = BROWSER) {
 	let call: Call | undefined;
 	// The session our signal tracks were PUBLISHed on: once per session.
 	let published: MoqtChatClient | undefined;
+	// The session whose hub had no room for them (giveWay): it goes without
+	// direct links, whatever the setting says.
+	let crowded: MoqtChatClient | undefined;
 	let mic: MediaStreamTrack | null = null;
 	const outs: Partial<Record<VideoKind, VideoTrackOut>> = {};
 	const members = new Set<string>();
@@ -149,7 +154,10 @@ export function createDirectSession(env: DirectEnv = BROWSER) {
 	};
 
 	const startsAt = (at: Joined) =>
-		joined === at && !call && store.getState().directEnabled;
+		joined === at &&
+		at.chat !== crowded &&
+		!call &&
+		store.getState().directEnabled;
 
 	const open = async () => {
 		const at = joined;
@@ -158,6 +166,7 @@ export function createDirectSession(env: DirectEnv = BROWSER) {
 			onSignal: (peer, m, fresh) => {
 				if (call?.signal === signal) call.room.onSignal(peer, m, fresh);
 			},
+			onGiveWay: giveWay,
 		});
 		if (published !== at.chat) {
 			published = at.chat;
@@ -175,12 +184,20 @@ export function createDirectSession(env: DirectEnv = BROWSER) {
 		for (const peer of members) greet(c, peer);
 	};
 
-	const close = () => {
+	const close = async () => {
 		const was = call;
 		call = undefined;
 		endHush();
 		was?.room.close(); // says bye through the signal client
-		was?.signal.close();
+		await was?.signal.close();
+	};
+
+	// A hub that takes fewer tracks than we have: the signal tracks leave
+	// their room to the camera and the share.
+	const giveWay = async (chat: MoqtChatClient) => {
+		if (joined?.chat !== chat) return;
+		crowded = chat;
+		await close();
 	};
 
 	const endVideo = (kind: VideoKind) => {
@@ -206,7 +223,7 @@ export function createDirectSession(env: DirectEnv = BROWSER) {
 		if (s.muted !== prev.muted) (s.muted ? fallSilent : sendMic)();
 		if (s.directEnabled === prev.directEnabled) return;
 		if (s.directEnabled) void open();
-		else close();
+		else void close();
 	});
 
 	return {
@@ -219,7 +236,7 @@ export function createDirectSession(env: DirectEnv = BROWSER) {
 		/** The session ends. `keepCapture`: another one follows, the camera and
 		 * the share go on. */
 		stop: (keepCapture = false) => {
-			close();
+			void close();
 			joined = undefined;
 			mic = null;
 			members.clear();

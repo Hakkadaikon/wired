@@ -233,6 +233,73 @@ describe("direct session: the setting", () => {
 	});
 });
 
+describe("direct session: a hub with too little room", () => {
+	const again = () => {
+		useMoqtChatStore.getState().setDirectEnabled(false);
+		useMoqtChatStore.getState().setDirectEnabled(true);
+	};
+
+	it("gives the signal tracks back: bye, and the hub has it all", async () => {
+		const at = chat();
+		const { session, sinks } = setup();
+		await session.start(at, sinks);
+		rec.log.length = 0;
+		await signal().cb.onGiveWay(at);
+		expect(rec.log).toEqual(["room.close", "signal.close"]);
+		expect(session.hubActive("camera")).toBe(true);
+		expect(session.takeHubVoice("user2")).toBe(true);
+		expect(useMoqtChatStore.getState().directEnabled).toBe(true);
+	});
+
+	it("waits for the bye", async () => {
+		const at = chat();
+		const { session, sinks } = setup();
+		await session.start(at, sinks);
+		let said = () => {};
+		signal().close.mockReturnValue(new Promise<void>((r) => (said = r)));
+		const gone = vi.fn();
+		void signal().cb.onGiveWay(at).then(gone);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(gone).not.toHaveBeenCalled();
+		said();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(gone).toHaveBeenCalledOnce();
+	});
+
+	it("does without links on that session, not on the next one", async () => {
+		const at = chat();
+		const { session, sinks } = setup();
+		await session.start(at, sinks);
+		await signal().cb.onGiveWay(at);
+		again();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(rec.rooms).toHaveLength(1);
+		session.stop(true);
+		await session.start(chat("next"), sinks);
+		expect(rec.rooms).toHaveLength(2);
+	});
+
+	it("no link opens when the room runs out during the PUBLISHes", async () => {
+		const at = chat();
+		const { session, sinks } = setup();
+		rec.publish = () => signal().cb.onGiveWay(at);
+		await session.start(at, sinks);
+		expect(rec.rooms).toHaveLength(0);
+	});
+
+	it("an earlier session's hub has no say", async () => {
+		const at = chat();
+		const { session, sinks } = setup();
+		await session.start(at, sinks);
+		const { cb } = signal();
+		session.stop(true);
+		await session.start(chat("next"), sinks);
+		rec.log.length = 0;
+		await cb.onGiveWay(at);
+		expect(rec.log).toEqual([]);
+	});
+});
+
 describe("direct session: what goes out", () => {
 	it("the microphone, except while muted", async () => {
 		const { session } = await started();
@@ -272,6 +339,19 @@ describe("direct session: what goes out", () => {
 			expect(silence.stop).toHaveBeenCalledOnce();
 			await vi.advanceTimersByTimeAsync(MUTE_TAIL_MS);
 			expect(sentTrack()).toBe(MIC);
+		});
+
+		it("muted again at once, the second silence lasts as long", async () => {
+			await muted();
+			await vi.advanceTimersByTimeAsync(MUTE_TAIL_MS / 2);
+			useMoqtChatStore.getState().setMuted(false);
+			useMoqtChatStore.getState().setMuted(true);
+			const second = sentTrack();
+			await vi.advanceTimersByTimeAsync(MUTE_TAIL_MS - 1);
+			expect(sentTrack()).toBe(second);
+			expect(second.stop).not.toHaveBeenCalled();
+			await vi.advanceTimersByTimeAsync(1);
+			expect(sentTrack()).toBeNull();
 		});
 
 		it("Leave stops the copy at once: the microphone's light goes out", async () => {
@@ -380,6 +460,7 @@ describe("direct session: what comes in", () => {
 		expect(session.takeHubVoice("user2")).toBe(true);
 		expect(session.takeHubVideo("user2", "camera")).toBe(true);
 		expect(session.level("user2")).toBeUndefined();
+		expect(session.voiceOf("user2")).toBeUndefined();
 		rec.path = "direct";
 		expect(session.takeHubVoice("user2")).toBe(false);
 		expect(session.takeHubVideo("user2", "camera")).toBe(false);

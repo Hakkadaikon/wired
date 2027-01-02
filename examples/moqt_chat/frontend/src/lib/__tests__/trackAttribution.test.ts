@@ -68,6 +68,7 @@ async function page() {
 	);
 	const signal = new MoqtSignalClient(client, {
 		onSignal: (from) => got.push(`signal ${from}`),
+		onGiveWay: async () => {},
 	});
 	const ready = client.connect("https://hub.example/", []);
 	fake.resolveReady();

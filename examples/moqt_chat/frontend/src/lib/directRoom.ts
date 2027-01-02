@@ -23,6 +23,7 @@ import {
 	type PathInput,
 	type PathState,
 	pathStep,
+	startOverPath,
 } from "./mediaPath";
 import { KINDS, type Kind, type Path, type SignalBody } from "./rtcSignal";
 import { linkTap } from "./screenTap";
@@ -227,7 +228,8 @@ export function createDirectRoom(deps: DirectRoomDeps): DirectRoom {
 	// before within a tick.
 	const startOver = (peer: string, l: Link) => {
 		const moved = KINDS.filter((k) => l.state[k].src === "direct");
-		l.state = each(newPathState);
+		const now = performance.now();
+		for (const k of KINDS) l.state[k] = startOverPath(l.state[k], now);
 		l.reported = onHub();
 		l.heard = undefined;
 		l.serial = ++opened;

@@ -76,6 +76,7 @@ vi.mock("@/lib/moqtClient", async (orig) => ({
 			}),
 			localId: "user1",
 			publishTrack: vi.fn(async () => true),
+			publishSpareTrack: vi.fn(async () => true),
 			subscribeTrack: vi.fn(async () => true),
 			publishNostrTracks: vi.fn(async () => false),
 			announce: vi.fn(async () => {}),
