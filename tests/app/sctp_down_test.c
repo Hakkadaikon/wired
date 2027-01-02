@@ -125,6 +125,38 @@ static void test_sctpdn_abort_out(void) {
   CHECK(sctpb_a.nout == 1 && sctpb_a.downs == 1);
 }
 
+/* 9260-049: with a SACK owed and data waiting, by our wish and by an error
+ * found behind DATA: no packet with an ABORT has DATA, and nothing follows
+ * the ABORT in it. */
+static void test_sctpdn_abort_comes_last(void) {
+  for (int error = 0; error < 2; error++) {
+    int aborts = 0;
+    sctpb_up(0);
+    CHECK(sctpb_send(1, 60000)); /* more than cwnd lets out */
+    sctpb_clear(&sctpb_a);
+    sctpb_pkt(sctpb_a.my_tag);
+    sctpb_data(1000, 1, 0, 3, 4);
+    if (error) {
+      sctpb_chunk(7, 0); /* SHUTDOWN for a TSN never sent */
+      sctpb_u32(sctpb_a.my_tsn + 5000);
+    }
+    sctpb_feed();
+    sctp_abort(&sctpb_a.s, sctpb_a.now, &sctpb_ioa);
+    for (usz i = 0; i < sctpb_a.nout; i++) {
+      int data = 0, ended = 0;
+      u8  t;
+      for (usz k = 0; sctpb_at(i, k, &t).p; k++) {
+        CHECK(!ended);
+        data |= t == 0;
+        ended |= t == 6;
+      }
+      CHECK(!(data & ended));
+      aborts += ended;
+    }
+    CHECK(aborts == 1 && sctpb_a.downs == 1);
+  }
+}
+
 /* 9260-050/051/060/176, CVE-2021-3772: our tag without T, the peer's
  * with; no answer. */
 static void test_sctpdn_abort_in(void) {
@@ -361,6 +393,7 @@ void test_sctp_down(void) {
   test_sctpdn_shutdown_crossing();
   test_sctpdn_shutdown_forged();
   test_sctpdn_abort_out();
+  test_sctpdn_abort_comes_last();
   test_sctpdn_abort_in();
   test_sctpdn_after_the_end();
   test_sctpdn_out_of_the_blue();

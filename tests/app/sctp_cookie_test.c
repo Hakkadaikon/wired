@@ -236,6 +236,27 @@ static void test_sctpck_no_row(void) {
   CHECK(sctpb_same(&sctpb_a, &sctpck_was));
 }
 
+/* 9260-093: row C: our tag in the cookie is an old one, the peer's is right
+ * and there are no tie-tags. Silence, and the timers run on. */
+static void test_sctpck_row_c(void) {
+  sctpb_init(&sctpb_a, 0);
+  sctpck_ask(66);
+  sctp_connect(&sctpb_a.s, sctpb_a.now, &sctpb_ioa);
+  sctpb_a.my_tag = sctpb_word(sctpb_sent(1), 0);
+  sctpb_pkt(sctpb_a.my_tag);
+  sctpb_chunk(2, 0);
+  sctpb_init_body(66, 1500, 1, 1, 5);
+  sctpb_u32(0x00070008);
+  sctpb_u32(1);
+  sctpb_feed();
+  CHECK(sctp_state(&sctpb_a.s) == SCTP_COOKIE_ECHOED);
+  CHECK(sctpb_a.s.peer_tag == 66 && sctpck_tag != sctpb_a.my_tag);
+  sctpb_clear(&sctpb_a);
+  sctpck_was = sctpb_a;
+  sctpck_echo();
+  CHECK(sctpb_same(&sctpb_a, &sctpck_was) && sctpb_a.s.tm[SCTP_T1] != 0);
+}
+
 /* 9260-091/192: a restart while we shut down. */
 static void test_sctpck_restart_in_shutdown(void) {
   sctpb_up(0);
@@ -306,6 +327,7 @@ void test_sctp_cookie(void) {
   test_sctpck_restart();
   test_sctpck_restart_expired();
   test_sctpck_no_row();
+  test_sctpck_row_c();
   test_sctpck_restart_in_shutdown();
   test_sctpck_flood();
   test_sctpck_up_and_down_at_once();
