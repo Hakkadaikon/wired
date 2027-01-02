@@ -1228,6 +1228,7 @@
 #include "tls/dtls/dtls_cookie.c"
 #include "tls/dtls/dtls_cookie13.c"
 #include "tls/dtls/dtlsfl_timer.c"
+#include "tls/dtls/dtlspair.c"
 #include "common/varint_test.c"
 #include "transport/header_test.c"
 #include "transport/dcidresolve_test.c"
@@ -1819,6 +1820,7 @@
 #include "app/qxsrv_proxy_test.c"
 #include "tls/dtls_cookie_test.c"
 #include "tls/dtls_path_test.c"
+#include "tls/dtlspair_test.c"
 // clang-format on
 
 int main(void) {
@@ -2465,5 +2467,6 @@ int main(void) {
   test_qxsrv_proxy();
   test_dtls_cookie();
   test_dtls_path();
+  test_dtlspair();
   return TEST_REPORT();
 }
