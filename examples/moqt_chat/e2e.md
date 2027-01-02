@@ -163,4 +163,5 @@ e2e のページは既定で直接の接続(WebRTC)を切って(`?direct=0`)参�
 |---|---|
 | `./e2e/run-voice.sh --clients=4` | 4 人のチャットと音声の負荷テスト |
 | `node e2e/run-prod-screenshare-check.mjs --server-url=... --cert-hash=...` | 公開中のフロントエンドと、運用者が起動済みのサーバーで画面共有を測る。前提はファイルの先頭のコメントにある |
+| `node e2e/run-prod-smoke.mjs --stun=<ホスト>:<ポート>` | 公開中のページとハブが動くかを、1 台の Chrome の 2 つのコンテキストで確かめる。STUN の応答、ロビーの数、WebTransport と QMux over WebSocket のそれぞれでのルームの作成・参加・チャット・音声・カメラ・画面共有、直接の接続、ページのエラーを 1 行ずつ出し、失敗があれば 1 で終わる。ルームを使う項目には、環境変数 `MOQT_CHAT_SMOKE_KEY`(hex か nsec)と、その鍵を名乗る `--nip05=<名前>@<ドメイン>` が要る。なければそれらを SKIP とし、代わりに、その場で作った鍵での作成をハブが `nip05-unverified` で断ることを両方の伝送で確かめる。2 人は同じマシンにいるので、NAT 越えは確かめられない。`moqt-chat-smoke.yml` が、ページかハブの公開のあとに走らせる |
 | `cd e2e && npm test` | ハーネスの指標の計算の単体テスト(`node --test test/*.test.mjs`) |

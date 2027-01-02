@@ -67,6 +67,7 @@ NAT の内側では、既定の経路のアドレスはプライベートアド�
 | シークレット | `FLY_API_TOKEN`(このアプリのデプロイ用トークン)。証明書は `moqt-chat-cert.yml` が `DUCKDNS_TOKEN` で発行し、Fly のシークレット `TLS_CERT_B64` / `TLS_KEY_B64` に入れる。`fly.toml` の `[[files]]` が `/certs` に書き出す |
 | デプロイのきっかけ | `main` への push で、`src/**`、`examples/moqt_chat/server/**`、`justfile`、`scripts/just/**`、`scripts/gen_ninja.sh`、`flake.nix`、`flake.lock`、ワークフロー自身のどれかが変わったとき。手動の実行(`workflow_dispatch`)と、証明書の更新のあとにも走る。デプロイと証明書の更新は並べて走らせず、順に実行する |
 | 証明書の更新 | `moqt-chat-cert.yml` は新しい証明書をシークレットに入れるだけで、マシンを再起動しない(`--stage`)。続けて `moqt-chat-deploy.yml` を呼び出してデプロイする。そのため再起動はいつも、変数を渡したデプロイになる |
+| 公開のあとの確認 | `moqt-chat-smoke.yml` が、`docs.yml` か `moqt-chat-deploy.yml` の成功のあとに、公開中のページでハブに入って確かめる([e2e 4](e2e.md#4-そのほかの確認))。何もデプロイしない。ルームを作って音声と映像まで確かめるには、ほかに使わない Nostr の鍵をシークレット `MOQT_CHAT_SMOKE_KEY` に、その鍵を名乗る NIP-05 のアドレスを変数 `MOQT_CHAT_SMOKE_NIP05` に置く。なければ、接続とサインインの確認までになる |
 
 Fly.io のネットワークは、UDP と TCP で扱いが違う([UDP と TCP](https://fly.io/docs/networking/udp-and-tcp/)、[サービスのハンドラー](https://fly.io/docs/networking/services/))。
 
