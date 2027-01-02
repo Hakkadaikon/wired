@@ -22,6 +22,12 @@ static int chatsrv_origin_allowed(
   return wired_span_eq(list, origin);
 }
 
+int chatsrv_origin_ok(const chatsrv* v, wired_span origin) {
+  return !v->allowed_origins ||
+         chatsrv_origin_allowed(
+             (void*)v->allowed_origins, origin, wired_span_of(0, 0));
+}
+
 /* origins (cli's WIRED_ALLOWED_ORIGINS) set: CONNECTs are checked by
  * chatsrv_origin_allowed. */
 void chatsrv_origin_setup(wired_srvrun_opt* run, const char* origins) {

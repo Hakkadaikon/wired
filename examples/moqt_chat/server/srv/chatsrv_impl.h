@@ -4,6 +4,8 @@
 #ifndef MOQT_CHAT_SRV_IMPL_H
 #define MOQT_CHAT_SRV_IMPL_H
 
+#include "app/webrtc/peer/wired_rtc.h"
+#include "moqt_chat/server/rtc/chatrtc.h"
 #include "moqt_chat/server/srv/chatsrv.h"
 
 /* --- srv/chatsrv_session.c, srv/chatsrv_step.c (ctx = the chatsrv) --- */
@@ -39,5 +41,27 @@ void chatsrv_lobby_publish(chatsrv* v, u64 now_s);
 /* origins (cli's WIRED_ALLOWED_ORIGINS) set: CONNECTs whose Origin is
  * not listed get 403. */
 void chatsrv_origin_setup(wired_srvrun_opt* run, const char* origins);
+/* 1 when a request with this Origin may be served; empty: it had none. */
+int chatsrv_origin_ok(const chatsrv* v, wired_span origin);
+
+/* --- srv/chatsrv_rtc.c --- */
+#define CHATSRV_RTC_PATH "/rtc"
+/* wired_post_fn-shaped: one browser's offer (ctx unused). Only while
+ * chatsrv_rtc_on. */
+u16 chatsrv_rtc_post(
+    void* ctx, const wired_post_req* rq, wired_obuf* out, const char** ctype);
+/* 1 once chatsrv_rtc_setup turned --rtc on. */
+int chatsrv_rtc_on(void);
+
+/* --- srv/chatsrv_rtcport.c --- */
+/* The bridge's way into v's hub and gate, and to r's browsers. */
+chatrtc_hub   chatsrv_rtcport_hub(chatsrv* v);
+chatrtc_media chatsrv_rtcport_media(wired_rtc* r);
+/* wired_rtc_cfg.send-shaped (ctx unused): out of the run's UDP port. */
+void chatsrv_rtcport_send(void* ctx, const rtcaddr* to, wired_span dg);
+
+/* --- srv/chatsrv_rtcio.c --- */
+/* From now on io's ops on c's sessions go to c. One table per process. */
+void chatsrv_rtcio_wrap(wired_moqt_io* io, chatrtc* c);
 
 #endif
