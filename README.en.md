@@ -2,7 +2,7 @@
 
 [日本語](README.md)
 
-A server SDK for QUIC, HTTP/3, WebTransport and Media over QUIC Transport (MoQT), written in C. It has no external dependencies: no OpenSSL, no libevent, no libc.
+A server SDK for QUIC, HTTP/3, WebTransport, Media over QUIC Transport (MoQT) and WebRTC, written in C. It has no external dependencies: no OpenSSL, no libevent, no libc.
 
 This page is a short overview. The full README and everything under `docs/` are written in Japanese.
 
@@ -10,7 +10,7 @@ This page is a short overview. The full README and everything under `docs/` are 
 
 | Item | Content |
 |---|---|
-| Protocols | TLS 1.3 and its cryptography, QUIC, HTTP/3 and QPACK, WebTransport, MoQT (draft-18/19/22/23) |
+| Protocols | TLS 1.3 and its cryptography, QUIC, HTTP/3 and QPACK, WebTransport, MoQT (draft-18/19/22/23), WebRTC (ICE-lite, DTLS 1.3 / 1.2, Opus, VP8, data channels) |
 | Scope | All of the above implemented in user space in this repository |
 | Role | Server only. The client role is out of scope |
 | Dependencies | None. Every file compiles with `-ffreestanding -nostdlib` |
@@ -34,7 +34,7 @@ The details are in [docs/standards/setup.md](docs/standards/setup.md) (Japanese)
 | Example | Content |
 |---|---|
 | [word_list](examples/word_list/) | HTTP/3 message log (POST/GET) or static file server. Runs on all four I/O drivers (poll, fork, threads, AF_XDP) |
-| [moqt_chat](examples/moqt_chat/) ([live demo](https://hakkadaikon.github.io/wired/moqt_chat)) | Browser chat and voice room over MoQT |
+| [moqt_chat](examples/moqt_chat/) ([live demo](https://hakkadaikon.github.io/wired/moqt_chat)) | Browser rooms with chat, voice, camera and screen sharing. Participants connect to each other over WebRTC; the MoQT hub relays where that is not possible |
 | [webtransport_interop](examples/webtransport_interop/) | WebTransport server endpoint for [quic-interop-runner](https://github.com/quic-interop/quic-interop-runner) |
 | [moqt_interop](examples/moqt_interop/) | MoQT relay for [moq-interop-runner](https://github.com/englishm/moq-interop-runner) |
 
