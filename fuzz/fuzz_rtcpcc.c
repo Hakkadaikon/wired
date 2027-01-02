@@ -91,7 +91,7 @@ static void fz_blocks(fz_state* f, const rtcp_pkt* k) {
   rtcp_rb rb;
   for (usz i = 0; rtcp_get_rb(k, i, &rb); i++) {
     rctfrc_in in = {
-        .iv      = {rb.max_seq & 0xffff, rb.fraction},
+        .iv      = {rb.max_seq & 0xffff, rb.fraction, 0},
         .ms      = rb.jitter & 0xffff,
         .size    = rb.lsr & 2047,
         .bps     = rb.dlsr,
