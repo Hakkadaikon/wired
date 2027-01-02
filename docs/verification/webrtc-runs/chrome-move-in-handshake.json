@@ -6,13 +6,13 @@
 	"failures": [],
 	"facts": {
 		"moved": true,
-		"firstEchoMs": 51,
+		"firstEchoMs": 103,
 		"openMs": 138,
 		"media": {
 			"ms": 4000,
-			"voicePackets": 200,
-			"picturesDecoded": 81,
-			"serverVoicePackets": 200,
+			"voicePackets": 201,
+			"picturesDecoded": 79,
+			"serverVoicePackets": 201,
 			"serverPictures": 80
 		}
 	},
@@ -23,22 +23,22 @@
 		"closeMs": null,
 		"family": 4,
 		"audioIn": {
-			"packets": 205,
+			"packets": 207,
 			"lost": 0
 		},
 		"videoIn": {
-			"packets": 248,
+			"packets": 253,
 			"lost": 0,
-			"decoded": 82,
+			"decoded": 81,
 			"keys": 1,
 			"nacks": 0,
 			"plis": 0
 		},
 		"audioOut": {
-			"packets": 206
+			"packets": 208
 		},
 		"videoOut": {
-			"packets": 332,
+			"packets": 335,
 			"encoded": 82,
 			"nacks": 0,
 			"plis": 0
@@ -49,14 +49,14 @@
 	"endpoint": {
 		"up": 1,
 		"gone": 1,
-		"rtp": 207,
+		"rtp": 209,
 		"frames": 82,
 		"keys": 1,
 		"msgs": 2,
 		"keyreqs": 0,
 		"unsent": 1,
-		"dg_in": 729,
-		"dg_out": 601,
+		"dg_in": 733,
+		"dg_out": 608,
 		"refused": 0,
 		"stray": 3,
 		"stun_muted": 0,
@@ -69,8 +69,8 @@
 		"breakers": 0
 	},
 	"relay": {
-		"up": 729,
-		"down": 601,
+		"up": 733,
+		"down": 608,
 		"lost": 0
 	}
 }

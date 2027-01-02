@@ -6,8 +6,8 @@
 	"verdict": "pass",
 	"failures": [],
 	"facts": {
-		"firstEchoMs": 154,
-		"openMs": 59,
+		"firstEchoMs": 103,
+		"openMs": 47,
 		"sentIn20s": {
 			"stun 0101, 76 octets": 4
 		},
@@ -19,7 +19,7 @@
 	"page": {
 		"connection": "disconnected",
 		"channel": "open",
-		"openMs": 59,
+		"openMs": 47,
 		"closeMs": null,
 		"family": 6
 	},
@@ -32,8 +32,8 @@
 		"msgs": 2,
 		"keyreqs": 0,
 		"unsent": 0,
-		"dg_in": 113,
-		"dg_out": 106,
+		"dg_in": 111,
+		"dg_out": 102,
 		"refused": 0,
 		"stray": 1,
 		"stun_muted": 0,
@@ -46,8 +46,8 @@
 		"breakers": 0
 	},
 	"relay": {
-		"up": 119,
-		"down": 106,
+		"up": 117,
+		"down": 102,
 		"lost": 0
 	}
 }

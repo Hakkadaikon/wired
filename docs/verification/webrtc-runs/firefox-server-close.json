@@ -5,18 +5,18 @@
 	"verdict": "pass",
 	"failures": [],
 	"facts": {
-		"firstEchoMs": 51,
-		"openMs": 28,
-		"closedMs": 5,
+		"firstEchoMs": 74,
+		"openMs": 56,
+		"closedMs": 10,
 		"connection": "connected"
 	},
 	"page": {
 		"connection": "connected",
 		"channel": "closed",
-		"openMs": 28,
-		"closeMs": 91,
+		"openMs": 56,
+		"closeMs": 175,
 		"audioIn": {
-			"packets": 2,
+			"packets": 5,
 			"lost": 0
 		},
 		"videoIn": {
@@ -28,11 +28,11 @@
 			"plis": 0
 		},
 		"audioOut": {
-			"packets": 3
+			"packets": 7
 		},
 		"videoOut": {
-			"packets": 2,
-			"encoded": 1,
+			"packets": 18,
+			"encoded": 3,
 			"nacks": 0,
 			"plis": 0
 		},
@@ -41,16 +41,16 @@
 	"endpoint": {
 		"up": 1,
 		"gone": 1,
-		"rtp": 3,
+		"rtp": 6,
 		"frames": 1,
 		"keys": 1,
 		"msgs": 2,
 		"keyreqs": 0,
 		"unsent": 1,
-		"dg_in": 112,
-		"dg_out": 101,
+		"dg_in": 132,
+		"dg_out": 105,
 		"refused": 0,
-		"stray": 2,
+		"stray": 1,
 		"stun_muted": 0,
 		"handshakes": 0,
 		"timeouts": 0,

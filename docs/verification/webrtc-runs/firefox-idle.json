@@ -5,8 +5,8 @@
 	"verdict": "pass",
 	"failures": [],
 	"facts": {
-		"firstEchoMs": 52,
-		"openMs": 69,
+		"firstEchoMs": 53,
+		"openMs": 21,
 		"sentIn20s": {
 			"stun 0101, 64 octets": 4
 		},
@@ -18,7 +18,7 @@
 	"page": {
 		"connection": "disconnected",
 		"channel": "open",
-		"openMs": 69,
+		"openMs": 21,
 		"closeMs": null,
 		"family": 4
 	},
@@ -45,7 +45,7 @@
 		"breakers": 0
 	},
 	"relay": {
-		"up": 117,
+		"up": 118,
 		"down": 102,
 		"lost": 0
 	}

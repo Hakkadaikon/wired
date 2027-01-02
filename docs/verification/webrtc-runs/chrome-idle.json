@@ -5,8 +5,8 @@
 	"verdict": "pass",
 	"failures": [],
 	"facts": {
-		"firstEchoMs": 51,
-		"openMs": 72,
+		"firstEchoMs": 52,
+		"openMs": 71,
 		"sentIn20s": {
 			"stun 0101, 64 octets": 7
 		},
@@ -18,7 +18,7 @@
 	"page": {
 		"connection": "failed",
 		"channel": "open",
-		"openMs": 72,
+		"openMs": 71,
 		"closeMs": null,
 		"dtls": "1.3",
 		"srtp": "SRTP_AEAD_AES_128_GCM"

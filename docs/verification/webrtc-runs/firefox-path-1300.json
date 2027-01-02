@@ -5,45 +5,45 @@
 	"verdict": "pass",
 	"failures": [],
 	"facts": {
-		"firstEchoMs": 55,
-		"openMs": 394,
+		"firstEchoMs": 53,
+		"openMs": 400,
 		"twoChannels": {
 			"ok": true,
-			"ms": 51
+			"ms": 52
 		},
 		"longest": 1234,
-		"echoMs": 52,
+		"echoMs": 54,
 		"media": {
 			"ms": 3000,
 			"voicePackets": 150,
-			"picturesDecoded": 91,
+			"picturesDecoded": 90,
 			"serverVoicePackets": 150,
-			"serverPictures": 90
+			"serverPictures": 91
 		}
 	},
 	"page": {
 		"connection": "connected",
 		"channel": "open",
-		"openMs": 394,
+		"openMs": 400,
 		"closeMs": null,
 		"audioIn": {
-			"packets": 3262,
+			"packets": 3266,
 			"lost": 0
 		},
 		"videoIn": {
-			"packets": 2201,
+			"packets": 2205,
 			"lost": 0,
-			"decoded": 1956,
+			"decoded": 1958,
 			"keys": 3,
 			"nacks": 0,
 			"plis": 0
 		},
 		"audioOut": {
-			"packets": 3263
+			"packets": 3267
 		},
 		"videoOut": {
-			"packets": 2177,
-			"encoded": 1957,
+			"packets": 2156,
+			"encoded": 1959,
 			"nacks": 0,
 			"plis": 0
 		},
@@ -52,14 +52,14 @@
 	"endpoint": {
 		"up": 1,
 		"gone": 1,
-		"rtp": 3264,
-		"frames": 1957,
+		"rtp": 3268,
+		"frames": 1959,
 		"keys": 3,
 		"msgs": 6,
 		"keyreqs": 0,
 		"unsent": 1,
-		"dg_in": 7263,
-		"dg_out": 6554,
+		"dg_in": 7241,
+		"dg_out": 6565,
 		"refused": 0,
 		"stray": 3,
 		"stun_muted": 0,
@@ -72,8 +72,8 @@
 		"breakers": 0
 	},
 	"relay": {
-		"up": 7266,
-		"down": 6554,
+		"up": 7244,
+		"down": 6565,
 		"lost": 6
 	}
 }
