@@ -57,9 +57,22 @@ static int sctp_may_reset(const sctp* s, u16 sid) {
   return s->state == SCTP_ESTABLISHED && s->peer_rst && sid < s->out_streams;
 }
 
+void sctp_reset_anew(sctp* s, u16 sid) {
+  sctp_stream* t = sctp_stream_find(s, sid);
+  if (t && (t->fl & SCTP_ST_RST_SENT)) {
+    t->fl |= SCTP_ST_AGAIN;
+  }
+}
+
+/* One request in flight does for all who ask, unless it was for an earlier
+ * use of the stream. */
+static int sctp_reset_counts(const sctp_stream* t) {
+  return (t->fl & (SCTP_ST_RST_SENT | SCTP_ST_AGAIN)) != SCTP_ST_RST_SENT;
+}
+
 static int sctp_want_reset(sctp* s, u16 sid) {
   sctp_stream* t = sctp_stream_get(s, sid);
-  if (t && !(t->fl & SCTP_ST_RST_SENT)) {
+  if (t && sctp_reset_counts(t)) {
     t->fl |= SCTP_ST_RST_WANT;
   }
   return t != 0;

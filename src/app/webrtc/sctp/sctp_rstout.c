@@ -27,7 +27,7 @@ static void sctp_rst_end_one(sctp_stream* t, u32 result) {
   if (!(t->fl & SCTP_ST_RST_SENT)) {
     return;
   }
-  t->fl &= (u8)~SCTP_ST_RST_SENT;
+  t->fl &= (u8) ~(SCTP_ST_RST_SENT | SCTP_ST_AGAIN);
   if (result <= SCTP_R_DONE) { /* both counters, RFC 8260 2.3.2 */
     t->out  = 0;
     t->uout = 0;

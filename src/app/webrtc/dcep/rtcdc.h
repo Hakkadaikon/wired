@@ -16,7 +16,8 @@
 /** Messages put together at once out of the pieces that SCTP hands over when
  * its receive store runs full, which takes more than three of the largest
  * messages under way at once, on channels of their own and with I-DATA.
- * A channel whose message is one too many is closed. */
+ * A channel whose message is one too many is closed: to hold it back by the
+ * window instead would hold back all of them, for ever. */
 #define RTCDC_PARTS 2
 
 /** Longest label and longest protocol, in bytes. */
@@ -106,7 +107,8 @@ int rtcdc_open(
     const rtcdc_io*  io);
 
 /** Send one message, which may be empty. 0 = not sent: no such channel, no
- * room, or too long. */
+ * room, too long, or its stream was just used by another channel whose end
+ * the peer has yet to acknowledge. */
 int rtcdc_send(
     rtcdc*          d,
     u64             now_ms,

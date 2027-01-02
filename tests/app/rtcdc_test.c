@@ -552,6 +552,125 @@ static void test_rtcdct_peer_closes(void) {
   CHECK(rtcdct_dopen(&rtcdct_plain) == 1); /* free again */
 }
 
+/* The reset of D's side of channel 4 is answered, but that is lost. */
+static void rtcdct_answer_lost(void) {
+  rtcdct_join();
+  rtcdct_popen(4, 0, 0);
+  CHECK(sctp_reset_out(&rtcdct_p, rtcdct_now, 4, &rtcdct_pio));
+  for (usz i = 0; i < 10 && !rtcdct_presets; i++) {
+    rtcdct_deliver(0);
+    rtcdct_deliver(1);
+  }
+  rtcdct_qc[0] = 0;
+  CHECK(rtcdct_presets == 1 && sctp_resetting(&rtcdct_d.s, 4));
+  CHECK(!sctp_resetting(&rtcdct_p, 4) && rtcdct_closes == 0);
+  rtcdct_clear();
+}
+
+/* RFC 8831 6.7, RFC 8832 6: the peer is done with the old channel and opens
+ * the next on its stream, while our reset still looks unanswered: one ends,
+ * the other begins, and its ACK follows once the stream may be used. */
+static void test_rtcdct_reused_stream(void) {
+  rtcdct_answer_lost();
+  rtcdct_popen(4, 0, 0);
+  CHECK(rtcdct_closes == 1 && rtcdct_closed[0] == 4);
+  CHECK(rtcdct_opens == 1 && rtcdct_opened[0] == 4);
+  rtcdct_psay(4, 51, "new", 3);
+  rtcdct_run(30);
+  CHECK(rtcdct_dn == 1 && rtcdct_dm[0].n == 3 && rtcdct_pn == 0);
+  CHECK(!rtcdct_dsend(4, "x")); /* not yet */
+  rtcdct_run(2000);
+  CHECK(rtcdct_pn == 1 && rtcdct_pm[0].ppid == 50 && rtcdct_pm[0].b[0] == 2);
+  CHECK(rtcdct_dsend(4, "x"));
+  rtcdct_run(30);
+  CHECK(rtcdct_pn == 2 && rtcdct_closes == 1 && rtcdct_presets == 0);
+  CHECK(!(sctp_stream_find(&rtcdct_d.s, 4)->fl & SCTP_ST_AGAIN));
+}
+
+/* An OPEN on a stream that the peer has not reset, after we closed it. */
+static void test_rtcdct_open_while_closing(void) {
+  rtcdct_join();
+  rtcdct_popen(4, 0, 0);
+  rtcdct_clear();
+  rtcdct_dclose(4);
+  rtcdct_popen(4, 0, 0);
+  CHECK(rtcdct_opens == 0 && rtcdct_closes == 0 && rtcdct_pn == 0);
+  CHECK(rtcdct_presets >= 1);
+}
+
+/* A stream used again where the next OPEN is refused: both ends see it closed.
+ */
+static void test_rtcdct_reused_refused(void) {
+  rtcdct_answer_lost();
+  rtcdct_popen(4, 3, 0); /* no such channel type */
+  CHECK(rtcdct_closes == 1 && rtcdct_opens == 0);
+  rtcdct_run(3000);
+  CHECK(rtcdct_presets == 1 && rtcdct_preset[0] == 4 && rtcdct_pn == 0);
+}
+
+/* The first two packets to D as one: the chunks of both, and its sum. */
+static void rtcdct_join_packets(void) {
+  u8* p = rtcdct_q[0][0];
+  usz n = rtcdct_qn[0][0], more = rtcdct_qn[0][1] - 12;
+  CHECK(rtcdct_qc[0] == 2 && n + more <= SCTP_MTU);
+  bytes_memcpy(p + n, rtcdct_q[0][1] + 12, more);
+  bytes_memset(p + 8, 0, 4);
+  rtcdct_qn[0][0] = n + more;
+  rtcdct_qc[0]    = 1;
+  be_put_be32(
+      p + 8, __builtin_bswap32(crc32c_sum(0, wired_span_of(p, n + more))));
+}
+
+/* The answer and the next OPEN in one packet: the ACK leaves at once. */
+static void test_rtcdct_reused_at_once(void) {
+  u8 b[64];
+  rtcdct_join();
+  rtcdct_popen(4, 0, 0);
+  CHECK(sctp_reset_out(&rtcdct_p, rtcdct_now, 4, &rtcdct_pio));
+  for (usz i = 0; i < 10 && !rtcdct_presets; i++) {
+    rtcdct_deliver(0);
+    rtcdct_deliver(1);
+  }
+  rtcdct_clear();
+  rtcdct_psay(4, 50, b, rtcdct_ask(b, 0, 0, "chat", "v1"));
+  rtcdct_join_packets();
+  rtcdct_deliver(0);
+  CHECK(rtcdct_closes == 1 && rtcdct_opens == 1 && rtcdct_dsend(4, "x"));
+  rtcdct_run(30);
+  CHECK(rtcdct_pn == 2 && rtcdct_presets == 0);
+}
+
+/* The application closes the new channel before the old reset is answered:
+ * the peer gets to know. */
+static void test_rtcdct_reused_closed(void) {
+  rtcdct_answer_lost();
+  rtcdct_popen(4, 0, 0);
+  rtcdct_dclose(4);
+  rtcdct_run(3000);
+  CHECK(rtcdct_presets == 1 && rtcdct_closes == 1);
+  CHECK(sctp_reset_out(&rtcdct_p, rtcdct_now, 4, &rtcdct_pio));
+  rtcdct_run(30);
+  CHECK(rtcdct_closes == 2);
+}
+
+/* An OPEN that was refused while the peer closed the channel itself; the
+ * answer to our reset is lost, and the next OPEN uses the same stream. */
+static void test_rtcdct_reused_after_refusal(void) {
+  u8 b[64];
+  rtcdct_join();
+  rtcdct_psay(4, 50, b, rtcdct_ask(b, 3, 0, "chat", "v1"));
+  CHECK(sctp_reset_out(&rtcdct_p, rtcdct_now, 4, &rtcdct_pio));
+  rtcdct_deliver(0);
+  rtcdct_deliver(1);
+  rtcdct_qc[0] = 0;
+  CHECK(rtcdct_presets == 1 && rtcdct_opens == 0);
+  CHECK(sctp_resetting(&rtcdct_d.s, 4) && !sctp_resetting(&rtcdct_p, 4));
+  rtcdct_popen(4, 0, 0);
+  CHECK(rtcdct_opens == 1);
+  rtcdct_run(3000);
+  CHECK(rtcdct_pn == 1 && rtcdct_dsend(4, "x") && rtcdct_closes == 0);
+}
+
 static void rtcdct_close_now(u16 sid) { rtcdct_dclose(sid); }
 
 static void rtcdct_close_and_open(u16 sid) {
@@ -643,6 +762,12 @@ void test_rtcdc(void) {
   test_rtcdct_asked_to_close();
   test_rtcdct_we_close();
   test_rtcdct_peer_closes();
+  test_rtcdct_reused_stream();
+  test_rtcdct_reused_refused();
+  test_rtcdct_open_while_closing();
+  test_rtcdct_reused_at_once();
+  test_rtcdct_reused_closed();
+  test_rtcdct_reused_after_refusal();
   test_rtcdct_close_in_callback();
   test_rtcdct_association_ends();
   test_rtcdct_open_fails();

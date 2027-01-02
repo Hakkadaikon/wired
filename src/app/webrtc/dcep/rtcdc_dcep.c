@@ -77,10 +77,25 @@ static void rtcdc_read_open(wired_span m, rtcdc_ask* a) {
   a->protocol      = bytes_sub(m, at, m.n);
 }
 
-/* A stream free on both sides, of the parity that is the peer's. */
+/* A stream without a channel, of the parity that is the peer's. Our side may
+ * still be resetting: should the peer not have seen that reset yet, it ends
+ * the new channel. */
 static int rtcdc_sid_ok(rtcdc* d, u16 sid) {
-  return (sid & 1) != d->odd && !rtcdc_find(d, sid) &&
-         !sctp_resetting(&d->s, sid);
+  return (sid & 1) != d->odd && !rtcdc_find(d, sid);
+}
+
+static int rtcdc_is_over(const rtcdc_chan* ch) {
+  return ch && ch->st == RTCDC_CLOSING && ch->in_done;
+}
+
+/* RFC 8831 6.7: the peer uses a stream again once both sides are reset. So
+ * it has our reset, even if its answer is lost or still to come, and the old
+ * channel is over. */
+static void rtcdc_retire(rtcdc_call* c, u16 sid) {
+  rtcdc_chan* ch = rtcdc_find(c->d, sid);
+  if (rtcdc_is_over(ch)) {
+    rtcdc_free(c, ch);
+  }
 }
 
 static void rtcdc_opened(rtcdc_call* c, u16 sid, wired_span m) {
@@ -97,9 +112,19 @@ static void rtcdc_opened(rtcdc_call* c, u16 sid, wired_span m) {
   c->io->on_open(c->io->ctx, sid, a.label, a.protocol);
 }
 
-static void rtcdc_take_open(rtcdc_call* c, u16 sid, wired_span m) {
-  if (rtcdc_sid_ok(c->d, sid) && rtcdc_open_ok(m)) {
+static void rtcdc_ask_in(rtcdc_call* c, u16 sid, wired_span m) {
+  sctp_reset_anew(&c->d->s, sid);
+  if (rtcdc_open_ok(m)) {
     rtcdc_opened(c, sid, m);
+  } else {
+    rtcdc_shut(c, sid);
+  }
+}
+
+static void rtcdc_take_open(rtcdc_call* c, u16 sid, wired_span m) {
+  rtcdc_retire(c, sid);
+  if (rtcdc_sid_ok(c->d, sid)) {
+    rtcdc_ask_in(c, sid, m);
   } else {
     rtcdc_shut(c, sid);
   }
