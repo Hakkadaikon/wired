@@ -104,8 +104,14 @@ async function open(t, scene) {
 	const relays = await pathOf(scene, t.address, server);
 	t.relay = relays[0];
 	t.relays = relays;
-	t.localAnswer = (sdp) =>
-		relays.length > 0 ? withCandidates(sdp, relays) : sdp;
+	t.answer = first.sdp;
+	t.localAnswer = (sdp, to = relays) =>
+		to.length > 0 ? withCandidates(sdp, to) : sdp;
+	t.addRelay = async () => {
+		const r = await startRtcRelay({ address: t.address, server });
+		relays.push(r);
+		return r;
+	};
 	scene.before?.(t);
 	await t.page.answer(t.localAnswer(first.sdp));
 	t.facts.firstEchoMs = await echoes(t, "first");

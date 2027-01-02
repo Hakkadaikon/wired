@@ -6,6 +6,7 @@
 
 import { finalizeEvent } from "nostr-tools/pure";
 import { resolveChromeLaunch } from "./chromeLaunch.mjs";
+import { restartsIce } from "./rtcEndpoint.mjs";
 import { launchChrome } from "./stabilityClient.mjs";
 
 const IDS = ["user1", "user2", "user3", "user4"];
@@ -158,8 +159,9 @@ async function connectInPage({
 //   restart     new ICE credentials
 //   add         the camera and every receive section an audio-only join left
 //               out; they stand behind the data channel
-//   direction   video section `index` receives (recvonly) or not (inactive)
-async function changeInPage({ url, change, index, direction }) {
+//   direction   media sections take the direction `directions` gives them
+//               by number: a0 a1 a2 c0 c1 c2 s0 s1 s2
+async function changeInPage({ url, change, directions }) {
 	const r = window.__rtc;
 	const { pc } = r;
 	if (change === "restart") pc.restartIce();
@@ -169,10 +171,11 @@ async function changeInPage({ url, change, index, direction }) {
 		pc.addTransceiver(camera, { direction: "sendrecv" });
 		r.receive("video", 5);
 	}
-	if (change === "direction")
-		pc.getTransceivers().filter((t) => t.receiver.track.kind === "video")[
-			index
-		].direction = direction;
+	if (change === "direction") {
+		const all = pc.getTransceivers();
+		for (const [i, d] of Object.entries(directions)) all[i].direction = d;
+	}
+	const answer = pc.remoteDescription.sdp;
 	const before = r.session;
 	const res = await r.post(url, before);
 	if (res.status !== 200) {
@@ -180,7 +183,23 @@ async function changeInPage({ url, change, index, direction }) {
 		return { status: res.status, reason: res.body };
 	}
 	await r.take(res.body);
-	return { status: 200, sameSession: r.session === before };
+	return {
+		status: 200,
+		sameSession: r.session === before,
+		answers: [answer, pc.remoteDescription.sdp],
+	};
+}
+
+// Runs in the page: whether the pair in use belongs to the newest ICE
+// credentials of this side. A local candidate names those it was made for.
+async function onNewestPairInPage() {
+	const { pc } = window.__rtc;
+	const all = await pc.getStats();
+	const transport = [...all.values()].find((s) => s.type === "transport");
+	const pair = all.get(transport?.selectedCandidatePairId);
+	const used = all.get(pair?.localCandidateId)?.usernameFragment;
+	const now = /^a=ice-ufrag:(\S+)/m.exec(pc.localDescription.sdp)[1];
+	return used === now;
 }
 
 /**
@@ -228,14 +247,20 @@ export async function joinRtcOnly(
 }
 
 /** Sends a later offer on the same connection (see changeInPage): {status,
- * sameSession} or the hub's {status, reason}, after which the connection
- * goes on as it was. */
-export const rtcOnlyChange = (client, change, more = {}) =>
-	client.page.evaluate(changeInPage, {
+ * sameSession, restarted: whether the answer has new ICE credentials} or the
+ * hub's {status, reason}, after which the connection goes on as it was. */
+export async function rtcOnlyChange(client, change, more = {}) {
+	const { answers, ...r } = await client.page.evaluate(changeInPage, {
 		url: new URL("/rtc?again=1", client.hub).href,
 		change,
 		...more,
 	});
+	return answers ? { ...r, restarted: restartsIce(...answers) } : r;
+}
+
+/** Whether the connection uses a pair of its newest ICE credentials. */
+export const rtcOnlyOnNewestPair = (client) =>
+	client.page.evaluate(onNewestPairInPage);
 
 /** What came on the k-th section of a kind: {audio: [..3], video: [..6]},
  * voice packets and decoded pictures; 0 where there is no section. */
@@ -287,6 +312,16 @@ export const rtcOnlyTraffic = (client) =>
 			receivedBytes: path.bytesReceived ?? 0,
 		};
 	});
+
+/** Octets a second the connection gets, whatever they belong to: also those
+ * of a section the browser no longer takes and has no counts of. */
+export async function rtcOnlyByteRate(client, ms) {
+	const t0 = Date.now();
+	const from = (await rtcOnlyTraffic(client)).receivedBytes;
+	await new Promise((r) => setTimeout(r, ms));
+	const to = (await rtcOnlyTraffic(client)).receivedBytes;
+	return Math.round(((to - from) * 1000) / (Date.now() - t0));
+}
 
 /** The address family the connection uses, 4 or 6. */
 export const rtcOnlyFamily = (client) =>

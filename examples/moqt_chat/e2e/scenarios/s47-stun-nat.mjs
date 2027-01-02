@@ -165,6 +165,15 @@ async function questions(clients, failures) {
 		other[name] = r.answers;
 		bad.push([r.answers > 0, `${r.answers} answers to ${name}`]);
 	}
+	// Silence counts only while the responder is alive.
+	const after = await askStun({
+		...ask,
+		perSecond: 10,
+		ms: 1000,
+		make: bindingRequest,
+	});
+	bad.push([after.answers === 0, "no answer to a plain request at the end"]);
+	other.plainAfter = after.answers;
 	for (const [hit, text] of bad) if (hit) failures.push(`gate R: ${text}`);
 	return { many, other };
 }

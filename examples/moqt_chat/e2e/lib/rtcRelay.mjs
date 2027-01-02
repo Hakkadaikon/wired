@@ -53,6 +53,9 @@ export async function startRtcRelay({
 		 * went to the port the browser is at now; false drops it. */
 		onDown: () => true,
 		sent: { up: 0, down: 0, lost: 0 },
+		/** The browser's view, by kind (kindOf): what it sent, lost later or
+		 * not, and what reached it. */
+		browser: { sent: {}, got: {} },
 		/** Moves the browser to a new port. The server's view of it changes,
 		 * the browser's view of the server does not. */
 		async move() {
@@ -70,8 +73,13 @@ export async function startRtcRelay({
 		if (hit) relay.sent.lost++;
 		return hit;
 	};
+	const count = (n, dg) => {
+		n[kindOf(dg)] = (n[kindOf(dg)] ?? 0) + 1;
+	};
 	const down = (dg) => {
-		if (browser) front.send(dg, browser.port, browser.address);
+		if (!browser) return;
+		count(relay.browser.got, dg);
+		front.send(dg, browser.port, browser.address);
 	};
 	async function openUp() {
 		const s = await bind(host ?? address);
@@ -90,6 +98,7 @@ export async function startRtcRelay({
 	front.on("message", (dg, from) => {
 		browser = from;
 		relay.sent.up++;
+		count(relay.browser.sent, dg);
 		if (relay.cutUp || lost(dg)) return;
 		up.send(dg, server.port, server.address);
 	});

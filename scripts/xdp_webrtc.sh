@@ -90,7 +90,8 @@ start_server() { # <address option> <address>
 # with 0.
 stop_server() {
   rc=0
-  kill -TERM "$SRV_PID"
+  # One that is gone already has its status and its log still to show.
+  kill -TERM "$SRV_PID" 2>/dev/null || true
   wait "$SRV_PID" || rc=$?
   SRV_PID=""
   grep '^[rt]x_' "$LOG" || true

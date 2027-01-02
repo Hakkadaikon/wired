@@ -101,6 +101,19 @@ export const candidatesOf = (sdp) => [
 	).values(),
 ];
 
+/** The ICE credentials of a description (RFC 8839 5.4): {ufrag, pwd}. */
+export const credentialsOf = (sdp) => ({
+	ufrag: /^a=ice-ufrag:(\S+)/m.exec(sdp)?.[1],
+	pwd: /^a=ice-pwd:(\S+)/m.exec(sdp)?.[1],
+});
+
+/** Whether `after` restarts ICE: both credentials are there and new
+ * (RFC 8445 9). */
+export function restartsIce(before, after) {
+	const [a, b] = [credentialsOf(before), credentialsOf(after)];
+	return Boolean(b.ufrag && b.pwd && a.ufrag !== b.ufrag && a.pwd !== b.pwd);
+}
+
 /** The answer with only the candidates in `to` ({address, port}), the first
  * of which the browser prefers. */
 export function withCandidates(sdp, to) {

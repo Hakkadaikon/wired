@@ -8,12 +8,16 @@
 //        and screen and receives its voice, user1 plays user2's voice and
 //        draws its camera;
 //   C -- a chat text arrives each way;
-//   I -- user2 restarts ICE with a second offer: voice and chat go on, the
-//        session stays the same and nobody sees user2 leave or join;
+//   I -- user2 restarts ICE with a second offer: the answer has new
+//        credentials and the connection moves to a pair of the new ones;
+//        voice and chat go on, the session stays the same and nobody sees
+//        user2 leave or join;
 //   S -- user3 joins with voice and a data channel only, then adds a camera
 //        and the receive sections, which stand behind the data channel; it
 //        gets everyone's pictures and the others get its camera;
-//   D -- user2 stops receiving user1's screen (inactive) and takes it again;
+//   D -- user2 stops receiving user1's screen (inactive) and takes it again.
+//        Counted in octets of the whole connection, with voice and cameras
+//        off: the browser has no counts of a section that is inactive;
 //   6 -- on a host with IPv6, user4 is connected over IPv6;
 //   R -- a room that requires a login answers 403 "unauthorized" without a
 //        token and 200 with one; the open room with four members answers a
@@ -34,9 +38,11 @@ import {
 	joinRtcOnly,
 	joinToken,
 	launchRtcOnly,
+	rtcOnlyByteRate,
 	rtcOnlyChange,
 	rtcOnlyFamily,
 	rtcOnlyMessages,
+	rtcOnlyOnNewestPair,
 	rtcOnlyReceived,
 	rtcOnlySend,
 	waitFor,
@@ -65,6 +71,7 @@ export const serverEnv = {
 	WIRED_ALLOWED_ORIGINS: "http://localhost:8093", // run-stability.sh's frontend
 };
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const HUB = `https://localhost:${E2E_PORT}`;
 
 const roomOf = (client) => {
@@ -127,7 +134,12 @@ async function restartIce(user1, user2, watcher, t) {
 			(m) => m.from === "user2" && m.kind !== "chat",
 		).length;
 	const before = await seen();
-	await changed(user2, t, "gate I", "restart");
+	if (await changed(user2, t, "gate I", "restart")) {
+		if (!t.report["gate I"].restarted)
+			t.failures.push("gate I: the answer has the old ICE credentials");
+		if (!(await waitFor(() => rtcOnlyOnNewestPair(user2), Boolean)))
+			t.failures.push("gate I: still on a pair from before the restart");
+	}
 	const heard = () => rtcOnlyReceived(user2).then((r) => r.user1.audio);
 	if (!(await grows(heard)))
 		t.failures.push("gate I: user2 lost user1's voice");
@@ -157,30 +169,34 @@ async function addSections(user1, user3, t) {
 		t.failures.push("gate S: user1 never drew user3's camera");
 }
 
-// Gate D. user1 is user2's first mate: its screen is video section 3.
+// Gate D. user1 is user2's first mate and user3 the second: sections 0 and 1
+// bring their voices, 3 and 4 their cameras, 6 is user1's screen.
 async function stopAndTake(user2, t) {
 	const screen = () => rtcOnlyReceived(user2).then((r) => r.user1.screen);
-	const turn = (direction) =>
-		changed(user2, t, `gate D, ${direction}`, "direction", {
-			index: 3,
-			direction,
-		});
-	if (!(await turn("inactive"))) return;
-	const from = await waitStill(screen);
-	if (from === null) t.failures.push("gate D: the screen kept coming");
-	if (!(await turn("sendrecv"))) return;
-	if (!(await waitFor(screen, (n) => n > 5 + (from ?? 0))))
+	const turn = (what, directions) =>
+		changed(user2, t, `gate D, ${what}`, "direction", { directions });
+	const rate = async () => {
+		await sleep(2000); // what was on its way, and repairs of it
+		return rtcOnlyByteRate(user2, 5000);
+	};
+	const alone = { 0: "sendonly", 1: "inactive", 3: "sendonly", 4: "inactive" };
+	if (!(await turn("screen alone", alone))) return;
+	const withScreen = await rate();
+	if (!(await turn("screen off", { 6: "inactive" }))) return;
+	const without = await rate();
+	t.report.octetsPerSecond = { withScreen, without };
+	if (without > withScreen / 2)
+		t.failures.push(
+			`gate D: the screen kept coming: ${without} octets/s, ${withScreen} with it`,
+		);
+	const from = await screen();
+	const all = {
+		...{ 0: "sendrecv", 1: "recvonly" },
+		...{ 3: "sendrecv", 4: "recvonly", 6: "sendrecv" },
+	};
+	if (!(await turn("all on", all))) return;
+	if (!(await waitFor(screen, (n) => n > 5 + from)))
 		t.failures.push("gate D: the screen never came back");
-}
-
-// The value once it did not change for 2 s, or null after 10 s.
-async function waitStill(read) {
-	for (let i = 0; i < 5; i++) {
-		const a = await read();
-		await new Promise((r) => setTimeout(r, 2000));
-		if ((await read()) === a) return a;
-	}
-	return null;
 }
 
 const joiner = (pageUrl, browser) => (room, id, extra) =>

@@ -7,10 +7,17 @@ import { once } from "node:events";
 import test from "node:test";
 import {
 	candidatesOf,
+	credentialsOf,
 	parseCounters,
 	parseProbe,
+	restartsIce,
 	withCandidates,
 } from "../lib/rtcEndpoint.mjs";
+import {
+	idleFailures,
+	mediaFailures,
+	pairFailures,
+} from "../lib/rtcPeerVerdicts.mjs";
 import { kindOf, startRtcRelay } from "../lib/rtcRelay.mjs";
 
 const HOST = "127.0.0.1";
@@ -107,6 +114,10 @@ test("the relay carries both ways and moves the browser", async () => {
 	assert.notEqual(t.ports[0], port);
 	assert.equal(t.ports[1], port);
 	assert.deepEqual(t.relay.sent, { up: 2, down: 2, lost: 0 });
+	assert.deepEqual(t.relay.browser, {
+		sent: { other: 2 },
+		got: { other: 2 },
+	});
 	t.done();
 });
 
@@ -124,6 +135,10 @@ test("the relay loses what it is told to, and what onDown refuses", async () => 
 	t.say("tiny");
 	assert.equal(await t.heard(), "tiny");
 	assert.equal(t.relay.sent.lost, 3);
+	assert.deepEqual(t.relay.browser, {
+		sent: { other: 4 },
+		got: { other: 1 },
+	});
 	t.relay.maxLen = 65535;
 	t.relay.loss = 5;
 	roll = 0.05; // the first value that is not below 5%
@@ -132,4 +147,70 @@ test("the relay loses what it is told to, and what onDown refuses", async () => 
 	t.say("kept");
 	assert.equal(await t.heard(), "kept");
 	t.done();
+});
+
+const withIce = (ufrag, pwd) =>
+	`v=0\r\na=ice-ufrag:${ufrag}\r\na=ice-pwd:${pwd}\r\n`;
+
+test("restartsIce: both credentials have to be new (RFC 8445 9)", () => {
+	const old = withIce("aaaa", "p1");
+	assert.deepEqual(credentialsOf(old), { ufrag: "aaaa", pwd: "p1" });
+	assert.equal(restartsIce(old, withIce("bbbb", "p2")), true);
+	assert.equal(restartsIce(old, old), false);
+	assert.equal(restartsIce(old, withIce("bbbb", "p1")), false);
+	assert.equal(restartsIce(old, withIce("aaaa", "p2")), false);
+	assert.equal(restartsIce(old, "v=0\r\n"), false);
+});
+
+test("mediaFailures: what came back is held against what arrived", () => {
+	const got = {
+		ms: 15000,
+		voicePackets: 674,
+		picturesDecoded: 200,
+		serverVoicePackets: 722,
+		serverPictures: 292,
+	};
+	assert.deepEqual(mediaFailures(got, 0.25), []);
+	assert.deepEqual(mediaFailures({ ...got, picturesDecoded: 16 }, 0.25), [
+		"too few pictures came back",
+	]);
+	const few = { ...got, picturesDecoded: 16, serverPictures: 16 };
+	assert.deepEqual(mediaFailures(few, 0.25), ["too few pictures arrived"]);
+	assert.deepEqual(mediaFailures({ ...got, voicePackets: 500 }, 0.25), [
+		"too little voice came back",
+	]);
+	assert.equal(mediaFailures({ ...got, serverVoicePackets: 0 }, 0).length, 1);
+});
+
+test("idleFailures: answers to checks, some of them, and nothing else", () => {
+	assert.deepEqual(idleFailures({ "stun 0101, 64 octets": 7 }), []);
+	assert.deepEqual(idleFailures({}), ["an idle endpoint answered no check"]);
+	assert.equal(
+		idleFailures({ "stun 0101, 64 octets": 7, "rtp, 60 octets": 1 }).length,
+		1,
+	);
+});
+
+test("pairFailures: the pairs checked are answered, one is used", () => {
+	const ok = { sent: { "stun 0001": 3 }, got: { "stun 0101": 3 } };
+	const cut = { sent: { "stun 0001": 3 }, got: {} };
+	const unchecked = { sent: {}, got: {} };
+	const on = { up: 9, down: 9 };
+	const off = { up: 0, down: 0 };
+	assert.deepEqual(pairFailures([ok, ok, ok], [off, on, off]), []);
+	assert.deepEqual(pairFailures([ok, ok, unchecked], [on, off, off]), []);
+	assert.deepEqual(pairFailures([ok, cut, cut], [on, off, off]), [
+		"no answer on pair 2",
+		"no answer on pair 3",
+	]);
+	assert.deepEqual(pairFailures([ok, unchecked], [on, off]), [
+		"fewer than two pairs were checked",
+	]);
+	assert.equal(pairFailures([ok, ok, ok], [on, on, off]).length, 1);
+	assert.equal(pairFailures([ok, ok, ok], [off, off, off]).length, 2);
+	const split = [
+		{ up: 9, down: 0 },
+		{ up: 0, down: 9 },
+	];
+	assert.equal(pairFailures([ok, ok], split).length, 1);
 });
