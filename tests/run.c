@@ -1130,6 +1130,7 @@
 #include "app/webrtc/sdp/rtcsdp_put.c"
 #include "app/webrtc/sdp/rtcsdp_section.c"
 #include "app/webrtc/sdp/rtcsdp_answer.c"
+#include "tls/dtls/dtlskdf.c"
 #include "common/varint_test.c"
 #include "transport/header_test.c"
 #include "transport/dcidresolve_test.c"
@@ -1690,6 +1691,7 @@
 #include "app/srvrun_udp_test.c"
 #include "app/rtcsdp_test.c"
 #include "app/rtcdemux_test.c"
+#include "tls/dtlskdf_test.c"
 // clang-format on
 
 int main(void) {
@@ -2305,5 +2307,6 @@ int main(void) {
   test_srvrun_udp();
   test_rtcsdp();
   test_rtcdemux();
+  test_dtlskdf();
   return TEST_REPORT();
 }
