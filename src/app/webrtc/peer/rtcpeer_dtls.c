@@ -78,8 +78,13 @@ static dtls_io rtcpeer_io(rtcpeer* p) {
 }
 
 void rtcpeer_dtls_init(rtcpeer* p) {
-  const wired_rtc_cfg* c   = &p->r->cfg;
-  const dtls_cfg       cfg = {c->priv, c->cert, p->g.peer_fp};
+  const wired_rtc_cfg* c = &p->r->cfg;
+  /* ICE has proven the address before the first ClientHello is answered */
+  const dtls_cfg cfg = {
+      .priv        = c->priv,
+      .cert        = c->cert,
+      .peer_fp     = p->g.peer_fp,
+      .skip_cookie = 1};
   dtls_init(&p->g.dtls, &cfg);
 }
 

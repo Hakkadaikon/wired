@@ -5,6 +5,8 @@
 
 #include "tls/dtls/dtlsmsg.h"
 
+/* Free every slot. */
+void dtlsmsg_clear(dtlsmsg* m);
 /* Give slot s to f's message and write its unfragmented header; 0 without
  * room. */
 int dtlsmsg_open(dtlsmsg* m, dtlsmsg_slot* s, const dtlsmsg_frag* f);

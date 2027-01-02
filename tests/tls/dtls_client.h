@@ -23,7 +23,7 @@
 
 /* What the server sent, and the application data it delivered. */
 typedef struct {
-  u8  dg[40][DTLS_MTU];
+  u8  dg[40][DTLS_DGRAM_MAX];
   usz len[40];
   usz n;
   u64 bytes;
@@ -58,6 +58,9 @@ typedef struct {
   usz sh_n, ee_n;
   u8  app[DTLS_APP_MAX + 64];
   usz app_n;
+  u8  cookie[255]; /* of the last request for one, and how many came */
+  usz cookie_n;
+  int asked;
 } dtlst_cli;
 
 static dtlst_wire dtlst_w;
@@ -65,9 +68,13 @@ static dtlst_cli  dtlst_c;
 static dtls       dtlst_s;
 static u64        dtlst_now;
 
+/* Only application data may make a datagram longer than DTLS_MTU. */
+static int dtlst_up(void) { return dtls_state(&dtlst_s) == DTLS_UP; }
+
 static void dtlst_on_send(void* ctx, wired_span dg) {
   dtlst_wire* w = ctx;
-  CHECK(dg.n > 0 && dg.n <= DTLS_MTU);
+  CHECK(dg.n > 0 && dg.n <= DTLS_DGRAM_MAX);
+  CHECK(dg.n <= DTLS_MTU || dtlst_up());
   w->bytes += dg.n;
   if (w->n < 40) {
     bytes_memcpy(w->dg[w->n], dg.p, dg.n);
@@ -84,14 +91,17 @@ static void dtlst_on_data(void* ctx, wired_span app) {
 
 static const dtls_io dtlst_io = {&dtlst_w, dtlst_on_send, dtlst_on_data};
 
+/* Where the cookie exchange is not the subject: as after ICE. */
+static dtls_cfg dtlst_cfg = {
+    .priv        = dtlsfx_srv_priv,
+    .cert        = {dtlsfx_srv_cert, sizeof dtlsfx_srv_cert},
+    .peer_fp     = dtlsfx_cli_fp,
+    .skip_cookie = 1};
+
 static void dtlst_start(int v13) {
-  static const dtls_cfg cfg = {
-      dtlsfx_srv_priv,
-      {dtlsfx_srv_cert, sizeof dtlsfx_srv_cert},
-      dtlsfx_cli_fp};
   bytes_memset(&dtlst_w, 0, sizeof dtlst_w);
   bytes_memset(&dtlst_c, 0, sizeof dtlst_c);
-  dtls_init(&dtlst_s, &cfg);
+  dtls_init(&dtlst_s, &dtlst_cfg);
   dtlst_now     = 1000;
   dtlst_c.v13   = v13;
   dtlst_c.alert = -1;
@@ -102,7 +112,9 @@ static void dtlst_start(int v13) {
   }
 }
 
-/* Where the client's datagrams go instead of dtlst_s, 0: there. */
+/* Where the client's datagrams go instead of dtlst_s, 0: there. The tests of
+ * a peer share this client and may leave theirs set, so every test entry of
+ * the DTLS server sets it to 0 first. */
 static void (*dtlst_to)(const u8* p, usz n);
 
 /* One datagram into the server; the caller's bytes stay as they are. */
@@ -168,6 +180,7 @@ typedef struct {
   u8          cookie_n, sid_n;
   const char* comp;
   usz         comp_n;
+  wired_span  cookie; /* 1.2: the field, instead of cookie_n; 1.3: 44 */
 } dtlst_hello_opt;
 
 static dtlst_hello_opt dtlst_opt(void) {
@@ -205,6 +218,12 @@ static void dtlst_exts(wired_obuf* o, const dtlst_hello_opt* opt) {
   dtlst_ext(o, opt, 13, "\x00\x04\x04\x03\x08\x04", 6);
   dtlst_ext(o, opt, 14, "\x00\x04\x00\x07\x00\x01\x00", 7);
   dtlst_ext(o, opt, 23, "", 0);
+  if (dtlst_c.v13 && opt->cookie.n) {
+    dtls_put16(o, 44);
+    dtls_put16(o, (u16)(opt->cookie.n + 2));
+    dtls_put16(o, (u16)opt->cookie.n);
+    dtls_put(o, opt->cookie.p, opt->cookie.n);
+  }
   dtls_put(o, opt->add.p, opt->add.n);
 }
 
@@ -217,8 +236,13 @@ static wired_span dtlst_hello_body(const dtlst_hello_opt* opt) {
   dtls_put(&o, dtlst_c.random, 32);
   dtls_put8(&o, opt->sid_n);
   o.len += opt->sid_n;
-  dtls_put8(&o, opt->cookie_n);
-  o.len += opt->cookie_n;
+  if (!dtlst_c.v13 && opt->cookie.n) {
+    dtls_put8(&o, (u8)opt->cookie.n);
+    dtls_put(&o, opt->cookie.p, opt->cookie.n);
+  } else {
+    dtls_put8(&o, opt->cookie_n);
+    o.len += opt->cookie_n;
+  }
   dtls_put16(&o, (u16)opt->suites_n);
   dtls_put(&o, (const u8*)opt->suites, opt->suites_n);
   dtls_put8(&o, (u8)opt->comp_n);
@@ -381,11 +405,66 @@ static void dtlst_on_fin12(wired_span b) {
   dtlst_c.fin_ok = bytes_span_eq(b, wired_span_of(v, 12)) && dtlst_c.ccs > 0;
 }
 
+/* SHA-256("HelloRetryRequest"), the first bytes (RFC 9846 4.2.3). */
+static int dtlst_is_hrr(const dtlsmsg_whole* m) {
+  static const u8 mark[8] = {0xcf, 0x21, 0xad, 0x74, 0xe5, 0x9a, 0x61, 0x11};
+  return m->type == 2 &&
+         bytes_span_eq(bytes_sub(m->raw, 14, 22), wired_span_of(mark, 8));
+}
+
+static void dtlst_keep_cookie(wired_span c) {
+  CHECK(c.n > 0 && c.n <= sizeof dtlst_c.cookie);
+  bytes_memcpy(dtlst_c.cookie, c.p, c.n);
+  dtlst_c.cookie_n = c.n;
+  dtlst_c.asked++;
+}
+
+/* RFC 6347 4.2.1: neither message counts for the Finished. */
+static void dtlst_on_hvr(wired_span b) {
+  CHECK(be_get_be16(b.p) == 0xfeff && b.p[2] == b.n - 3);
+  dtlst_keep_cookie(bytes_sub(b, 3, b.n));
+  sha256_init(&dtlst_c.th);
+}
+
+/* RFC 9846 4.1, 4.2.4. */
+static void dtlst_on_hrr(const dtlsmsg_whole* m) {
+  static const u8 head[4] = {254, 0, 0, 32};
+  wired_span      b       = bytes_sub(m->raw, 12, m->raw.n);
+  wired_span      e;
+  u8              h[32];
+  CHECK(be_get_be16(b.p) == 0xfefd && be_get_be16(b.p + 35) == 0x1301);
+  CHECK(be_get_be16(b.p + 38) == b.n - 40);
+  CHECK(dtlst_find(b.p + 40, b.n - 40, 43, &e) && be_get_be16(e.p) == 0xfefc);
+  CHECK(dtlst_find(b.p + 40, b.n - 40, 44, &e) && be_get_be16(e.p) == e.n - 2);
+  dtlst_keep_cookie(bytes_sub(e, 2, e.n));
+  dtlst_th(h);
+  sha256_init(&dtlst_c.th);
+  sha256_update(&dtlst_c.th, head, 4);
+  sha256_update(&dtlst_c.th, h, 32);
+  sha256_update(&dtlst_c.th, m->raw.p, 4);
+  sha256_update(&dtlst_c.th, b.p, b.n);
+}
+
+/* 1 when m only asks for the ClientHello with a cookie. */
+static int dtlst_on_ask(const dtlsmsg_whole* m) {
+  if (m->type == 3) {
+    dtlst_on_hvr(bytes_sub(m->raw, 12, m->raw.n));
+  } else if (dtlst_is_hrr(m)) {
+    dtlst_on_hrr(m);
+  } else {
+    return 0;
+  }
+  return 1;
+}
+
 static void dtlst_on_msg(const dtlsmsg_whole* m) {
   dtlst_cli* c = &dtlst_c;
   wired_span b = bytes_sub(m->raw, 12, m->raw.n);
   if (c->types_n < sizeof c->types) {
     c->types[c->types_n++] = m->type;
+  }
+  if (dtlst_on_ask(m)) {
+    return;
   }
   if (m->type == 15) {
     dtlst_on_cv(b);

@@ -77,8 +77,7 @@ static void dtls_kept(dtls_run* r, const dtlsmsg_frag* f) {
   dtls* d = r->d;
   (void)f;
   if (dtls_is13(d) && d->state == DTLS_HANDSHAKE) {
-    d->out.live = 0;
-    d->out.at   = 0;
+    dtlsfl_answered(&d->out, r->now);
   }
 }
 
@@ -114,7 +113,16 @@ static const dtls_frag_fn_t dtls_frag_fn[] = {
     [DTLSMSG_REFUSED]  = dtls_refused,
     [DTLSMSG_CONFLICT] = dtls_conflict};
 
+/* A server that keeps no state knows a ClientHello's number only from the
+ * ClientHello. */
+static void dtls_follow(dtls* d, const dtlsmsg_frag* f) {
+  if (dtls_listening(d) && f->seq != d->in.next) {
+    dtlsmsg_seek(&d->in, f->seq);
+  }
+}
+
 static int dtls_store(dtls* d, const dtlsmsg_frag* f) {
+  dtls_follow(d, f);
   if (f->seq >= d->in.next && !dtls_wanted(d, f)) {
     return DTLSMSG_REFUSED;
   }
@@ -163,8 +171,18 @@ static int dtls_msg_next(const dtls* d, dtlsmsg_whole* m) {
   return dtls_alive(d) && dtlsmsg_ready(&d->in, m);
 }
 
+/* RFC 6347 4.2.1: the answer to a ClientHello has its record number, so that
+ * none is used twice however many cookies are sent without a memory of them.
+ * 1.3 clients check for replays alike. */
+static void dtls_renumber(dtls* d, const dtlsrec_rec* rec) {
+  if (dtls_listening(d)) {
+    d->rec.seq0 = rec->seq;
+  }
+}
+
 void dtls_on_handshake(dtls_run* r, const dtlsrec_rec* rec) {
   dtlsmsg_whole m;
+  dtls_renumber(r->d, rec);
   if (dtls_frags(r, rec)) {
     dtls_note_ack(r, rec);
   }

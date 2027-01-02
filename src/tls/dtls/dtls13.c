@@ -9,8 +9,9 @@
 #include "tls/handshake/core/tls/x25519.h"
 
 /* DTLS 1.3 server handshake (RFC 9147 5.7, messages of RFC 9846 4):
- * TLS_AES_128_GCM_SHA256, X25519, ecdsa_secp256r1_sha256. No
- * HelloRetryRequest: every browser sends an X25519 share. */
+ * TLS_AES_128_GCM_SHA256, X25519, ecdsa_secp256r1_sha256. A
+ * HelloRetryRequest only for the cookie: every browser sends an X25519
+ * share. */
 
 /* RFC 9846 7.1 from the ECDHE secret to the handshake keys: fills hs (the
  * Handshake Secret) and server (the server's traffic secret). */
@@ -74,12 +75,11 @@ static int dtls13_build(dtls* d, const dtls_ch* ch, const dtls13_eph* e) {
   return a;
 }
 
-int dtls13_accept(dtls_run* r, const dtls_ch* ch, const dtlsmsg_whole* m) {
+static int dtls13_go(
+    dtls_run* r, const dtls_ch* ch, const dtlsmsg_whole* m, const u8* share) {
   dtls*      d = r->d;
   dtls13_eph e;
-  u8         share[32];
-  int        a = dtls13_check(ch, share);
-  a            = a ? a : dtls13_ecdhe(&e, share);
+  int        a = dtls13_ecdhe(&e, share);
   if (a) {
     bytes_wipe(&e, sizeof e);
     return a;
@@ -92,6 +92,13 @@ int dtls13_accept(dtls_run* r, const dtls_ch* ch, const dtlsmsg_whole* m) {
   d->rx_epoch = d->tx_epoch = 2;
   dtls_flight(r);
   return a;
+}
+
+int dtls13_accept(dtls_run* r, const dtls_ch* ch, const dtlsmsg_whole* m) {
+  u8  share[32];
+  int a = dtls13_check(ch, share);
+  a     = a ? a : dtls_cookie13(r, ch, m);
+  return (a | r->refused) ? a : dtls13_go(r, ch, m, share);
 }
 
 /* RFC 9846 4.5.1: an empty context, as in our request. */

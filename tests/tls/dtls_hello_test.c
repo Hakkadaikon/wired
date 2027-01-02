@@ -513,6 +513,7 @@ static void test_dtls_certificate_too_long(void) {
 }
 
 void test_dtls_hello(void) {
+  dtlst_to = 0;
   test_dtls_hello_chrome();
   test_dtls_hello_firefox();
   test_dtls_hello_truncated_datagrams();

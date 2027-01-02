@@ -49,11 +49,15 @@ static int dtls_choose(dtls_run* r, dtls_ch* ch, const dtlsmsg_whole* m) {
   return a ? a : dtls_accept(r, ch, m);
 }
 
+static int dtls_cfg_ok(const dtls* d) {
+  return dtls_cert_fits(d) && dtls_cookie_ready(d);
+}
+
 static int dtls_first_ok(const dtls* d, const dtlsmsg_whole* m) {
   if (m->type != HS_CLIENT_HELLO) {
     return DTLS_A_UNEXPECTED;
   }
-  return dtls_need(dtls_cert_fits(d), DTLS_A_INTERNAL);
+  return dtls_need(dtls_cfg_ok(d), DTLS_A_INTERNAL);
 }
 
 static int dtls_hello(dtls_run* r, const dtlsmsg_whole* m) {

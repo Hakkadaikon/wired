@@ -39,6 +39,7 @@ enum {
   DTLS_EXT_ALPN     = 16,
   DTLS_EXT_EMS      = 23,
   DTLS_EXT_VERSIONS = 43,
+  DTLS_EXT_COOKIE   = 44,
   DTLS_EXT_SHARE    = 51,
   DTLS_EXT_RENEG    = 0xff01
 };
@@ -51,7 +52,8 @@ typedef struct {
   dtls*          d;
   u64            now;
   const dtls_io* io;
-  int            refused; /* a ClientHello was: the datagram ends there */
+  int            refused; /* a ClientHello was, or has to come back with a
+                           * cookie: the datagram ends there */
 } dtls_run;
 
 /* A parsed ClientHello; the spans view the message. */
@@ -76,6 +78,23 @@ u16 dtls_ch_version(const dtls_ch* ch);
 int dtls_ch_media(dtls_ch* ch);
 /* The client can verify a P-256 signature and do X25519. */
 int dtls_ch_algs(const dtls_ch* ch);
+
+/* dtls_cookie.c: the cookie exchange is on and no ClientHello accepted yet.
+ * Each one is then answered on its own. */
+int dtls_listening(const dtls* d);
+/* The configuration has what the cookies need. */
+int dtls_cookie_ready(const dtls* d);
+/* Start over with the numbers of this ClientHello, and what its cookie
+ * stands for. */
+dtlsck_of dtls_cookie_begin(
+    dtls* d, const dtls_ch* ch, const dtlsmsg_whole* m, u8 version);
+/* Send a message, as TLS has it, that asks for the ClientHello m again. */
+void dtls_cookie_ask(dtls_run* r, const dtlsmsg_whole* m, wired_span tls);
+/* 0 to go on or, with r->refused set, to wait for the ClientHello with the
+ * cookie; else an alert. */
+int dtls_cookie12(dtls_run* r, const dtls_ch* ch, const dtlsmsg_whole* m);
+/* dtls_cookie13.c: the same; a good cookie also begins the transcript. */
+int dtls_cookie13(dtls_run* r, const dtls_ch* ch, const dtlsmsg_whole* m);
 
 /* dtls_peer.c: the client's certificate (DER) against the fingerprint;
  * keeps its key. 0 or an alert. */

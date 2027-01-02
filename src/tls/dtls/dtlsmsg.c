@@ -41,6 +41,11 @@ int dtlsmsg_take(wired_span rec, usz* at, dtlsmsg_frag* f) {
 
 void dtlsmsg_init(dtlsmsg* m) { bytes_memset(m, 0, sizeof *m); }
 
+void dtlsmsg_seek(dtlsmsg* m, u32 seq) {
+  dtlsmsg_clear(m);
+  m->next = seq;
+}
+
 static dtlsmsg_slot* dtlsmsg_at(dtlsmsg* m, u32 seq) {
   return &m->slot[seq % DTLSMSG_SLOTS];
 }

@@ -72,6 +72,14 @@ static int dtlsrec_open13(
       ct.p);
 }
 
+/* A record that does not open stays as it came, for another association to
+ * try (RFC 9147 5.11, note). */
+static int dtlsrec_spoiled13(dtlsrec_key* k, wired_mspan hdr, wired_mspan ct) {
+  dtlsrec_mask13(k, ct.p, hdr.p + 1, 1 + dtlsrec_wide13(hdr.p[0]));
+  k->bad++;
+  return DTLSREC_SKIP;
+}
+
 /* A record not received before, which counts as received now. */
 static int dtlsrec_once13(
     dtlsrec_key* k, u64 seq, wired_span inner, dtlsrec_rec* out) {
@@ -90,8 +98,7 @@ static int dtlsrec_take13(
     return DTLSREC_SKIP;
   }
   if (!dtlsrec_open13(k, hdr, ct, out)) {
-    k->bad++;
-    return DTLSREC_SKIP;
+    return dtlsrec_spoiled13(k, hdr, ct);
   }
   return dtlsrec_once13(k, out->seq, wired_span_of(ct.p, ct.n - GCM_TAG), out);
 }

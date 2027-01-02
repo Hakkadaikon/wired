@@ -17,9 +17,8 @@ static void dtls_ratchet(u8 secret[32]) {
 
 /* RFC 9147 8: the new sending keys start once the KeyUpdate is known to
  * have arrived. */
-static void dtls_flight_done(dtls* d) {
-  d->out.live = 0;
-  d->out.at   = 0;
+static void dtls_flight_done(dtls* d, u64 now) {
+  dtlsfl_answered(&d->out, now);
   if (d->update) {
     d->update = 0;
     dtls_ratchet(d->tx_secret);
@@ -40,11 +39,11 @@ static int dtls_ack_all(dtlsfl* f, wired_span list) {
  * it says nothing once the client has used its keys. */
 static void dtls_ack_clear(dtls* d) { d->resend |= !d->validated; }
 
-static void dtls_ack_list(dtls* d, wired_span list) {
+static void dtls_ack_list(dtls* d, u64 now, wired_span list) {
   d->resend |= dtls_ack_all(&d->out, list);
   if (dtlsfl_all_acked(&d->out)) {
     d->resend = 0;
-    dtls_flight_done(d);
+    dtls_flight_done(d, now);
   }
 }
 
@@ -57,7 +56,7 @@ void dtls_on_ack(dtls_run* r, const dtlsrec_rec* rec) {
   if (rec->epoch == 0) {
     dtls_ack_clear(r->d);
   } else if (dtls_ack_ok(r->d, rec->body, &list)) {
-    dtls_ack_list(r->d, list);
+    dtls_ack_list(r->d, r->now, list);
   }
 }
 

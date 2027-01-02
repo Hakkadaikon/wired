@@ -144,6 +144,7 @@ int dtls12_finished(dtls_run* r, const dtlsmsg_whole* m) {
     return DTLS_A_DECRYPT;
   }
   dtls_th_add(d, m->raw);
+  dtlsfl_answered(&d->out, r->now);
   d->state    = DTLS_UP;
   d->tx_epoch = 1;
   dtls12_last_flight(r);

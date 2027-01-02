@@ -76,6 +76,9 @@ int dtlsmsg_add(dtlsmsg* m, const dtlsmsg_frag* f);
 /* Forget what is held of f's message and begin it again with f. */
 void dtlsmsg_replace(dtlsmsg* m, const dtlsmsg_frag* f);
 
+/* Drop everything held; seq is next. */
+void dtlsmsg_seek(dtlsmsg* m, u32 seq);
+
 /* View the next message if it is complete; valid until the next add. */
 int dtlsmsg_ready(const dtlsmsg* m, dtlsmsg_whole* out);
 

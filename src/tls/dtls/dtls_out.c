@@ -7,7 +7,7 @@
 /* RFC 9147 5.1: at most three times what came in, until the client has
  * shown that it receives. A datagram over the limit counts as lost. */
 static int dtls_may_send(dtls* d, usz n) {
-  if (d->validated) {
+  if (d->validated | d->reached) {
     return 1;
   }
   return u64_sub_ok(d->credit, n, &d->credit);
@@ -20,7 +20,7 @@ static void dtls_out_dg(dtls_run* r, const u8* p, usz n) {
 }
 
 void dtls_record(dtls_run* r, u8 type, u64 epoch, wired_span body) {
-  u8  dg[DTLS_MTU];
+  u8  dg[DTLS_DGRAM_MAX];
   u64 seq;
   dtls_out_dg(r, dg, dtlsrec_write(&r->d->rec, epoch, type, body, dg, &seq));
 }
@@ -63,17 +63,21 @@ typedef struct {
   usz n;
 } dtls_pack;
 
+static usz dtls_flight_mtu(const dtls* d) {
+  return d->out.small ? DTLSFL_SMALL_MTU : DTLS_MTU;
+}
+
 static void dtls_pack_add(
     dtls_run* r, dtls_pack* p, usz k, const dtlsfl_chunk* c, const u8* body) {
   dtlsack_rn rn = {c->epoch, 0};
-  if (p->n + c->n + DTLSREC_OVERHEAD > DTLS_MTU) {
+  if (p->n + c->n + DTLSREC_OVERHEAD > dtls_flight_mtu(r->d)) {
     dtls_out_dg(r, p->dg, p->n);
     p->n = 0;
   }
   p->n += dtlsrec_write(
       &r->d->rec, c->epoch, c->type, wired_span_of(body, c->n), p->dg + p->n,
       &rn.seq);
-  dtlsfl_note(&r->d->out, k, rn);
+  dtlsfl_note(&r->d->out, k, c->units, rn);
 }
 
 static void dtls_flight_send(dtls_run* r) {
@@ -81,7 +85,7 @@ static void dtls_flight_send(dtls_run* r) {
   dtlsfl_chunk c;
   u8           body[DTLSMSG_HDR + DTLSFL_FRAG];
   p.n = 0;
-  for (usz k = 0; dtlsfl_get(&r->d->out, k, body, &c); k++) {
+  for (usz k = 0; dtlsfl_get(&r->d->out, k, body, &c); k += c.units) {
     if (!dtlsfl_acked(&r->d->out, k)) {
       dtls_pack_add(r, &p, k, &c, body);
     }
@@ -104,7 +108,7 @@ void dtls_flight(dtls_run* r) {
   if (!dtls_may_repeat(f)) {
     return;
   }
-  f->rounds++;
+  dtlsfl_sending(f, r->now);
   f->at = dtls_timed(r->d) ? r->now + f->rto : 0;
   dtls_flight_send(r);
 }

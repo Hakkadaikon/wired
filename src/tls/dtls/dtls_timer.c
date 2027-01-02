@@ -13,9 +13,15 @@ static int dtls_due(u64 at, u64 now) { return at && now >= at; }
  * transmissions, never the time. */
 static void dtls_again(dtls_run* r) {
   dtlsfl* f = &r->d->out;
-  f->rto    = u64_min(f->rto * 2, DTLSFL_RTO_MAX);
-  f->at     = r->now + f->rto;
+  dtlsfl_backoff(f);
+  f->at = r->now + f->rto;
   dtls_flight(r);
+}
+
+/* A timer kept from a lossy flight may begin at its longest; the next flight
+ * is still sent twice. */
+static int dtls_spent(const dtlsfl* f) {
+  return f->rounds > 1 && !f->fresh && f->rto >= DTLSFL_RTO_MAX;
 }
 
 static void dtls_retransmit(dtls_run* r) {
@@ -23,7 +29,7 @@ static void dtls_retransmit(dtls_run* r) {
   if (!dtls_due(f->at, r->now)) {
     return;
   }
-  if (f->rto >= DTLSFL_RTO_MAX) {
+  if (dtls_spent(f)) {
     dtls_wipe(r->d, DTLS_FAILED);
   } else {
     dtls_again(r);

@@ -17,8 +17,8 @@ void dtlsfl_begin(dtlsfl* f) {
   f->acked  = 0;
   f->live   = 1;
   f->rounds = 0;
+  f->fresh  = 0;
   f->at     = 0;
-  f->rto    = DTLSFL_RTO;
   f->sent_n = 0;
   bytes_memset(f->sent, 0, sizeof f->sent);
 }
@@ -51,16 +51,16 @@ void dtlsfl_add_ccs(dtlsfl* f) {
   dtlsfl_push(f, DTLSREC_CCS, 0, 1);
 }
 
-/* Chunks of an item: an empty body still takes one. */
-static usz dtlsfl_chunks(const dtlsfl_item* it) {
+/* Units of an item: an empty body still takes one. */
+static usz dtlsfl_units(const dtlsfl_item* it) {
   usz body = it->type == DTLSREC_HS ? it->len - DTLSMSG_HDR : 1;
-  return body ? (body + DTLSFL_FRAG - 1) / DTLSFL_FRAG : 1;
+  return body ? (body + DTLSFL_UNIT - 1) / DTLSFL_UNIT : 1;
 }
 
-/* Fragment j of the message m (RFC 9147 5.5). */
-static usz dtlsfl_cut(const u8* m, usz body, usz j, u8* out) {
-  usz off = j * DTLSFL_FRAG;
-  usz n   = u64_min(body - off, DTLSFL_FRAG);
+/* The units from j on of the message m as one fragment (RFC 9147 5.5). */
+static usz dtlsfl_cut(const u8* m, usz body, usz j, usz units, u8* out) {
+  usz off = j * DTLSFL_UNIT;
+  usz n   = u64_min(body - off, units * DTLSFL_UNIT);
   bytes_memcpy(out, m, 6);
   dtls_set24(out + 6, (u32)off);
   dtls_set24(out + 9, (u32)n);
@@ -73,8 +73,9 @@ static void dtlsfl_fill(
   const u8* p = f->buf + it->at;
   c->type     = it->type;
   c->epoch    = it->epoch;
+  c->units    = u64_min(dtlsfl_units(it) - j, f->small ? 1 : 2);
   if (it->type == DTLSREC_HS) {
-    c->n = dtlsfl_cut(p, it->len - DTLSMSG_HDR, j, out);
+    c->n = dtlsfl_cut(p, it->len - DTLSMSG_HDR, j, c->units, out);
     return;
   }
   out[0] = p[0];
@@ -83,7 +84,7 @@ static void dtlsfl_fill(
 
 int dtlsfl_get(const dtlsfl* f, usz k, u8 out[], dtlsfl_chunk* c) {
   for (usz i = 0; i < f->n; i++) {
-    usz n = dtlsfl_chunks(&f->item[i]);
+    usz n = dtlsfl_units(&f->item[i]);
     if (k < n) {
       dtlsfl_fill(f, &f->item[i], k, out, c);
       return 1;
@@ -95,19 +96,20 @@ int dtlsfl_get(const dtlsfl* f, usz k, u8 out[], dtlsfl_chunk* c) {
 
 int dtlsfl_acked(const dtlsfl* f, usz k) { return (int)(f->acked >> k & 1); }
 
-void dtlsfl_note(dtlsfl* f, usz k, dtlsack_rn rn) {
-  f->sent[f->sent_n++ % DTLSFL_SENT] = (dtlsfl_sent){rn, (u32)k + 1};
+void dtlsfl_note(dtlsfl* f, usz k, usz units, dtlsack_rn rn) {
+  u32 bits                           = (((u32)1 << units) - 1) << k;
+  f->sent[f->sent_n++ % DTLSFL_SENT] = (dtlsfl_sent){rn, bits};
 }
 
 static int dtlsfl_is(const dtlsfl_sent* s, dtlsack_rn rn) {
-  return s->chunk && s->rn.epoch == rn.epoch && s->rn.seq == rn.seq;
+  return s->units && s->rn.epoch == rn.epoch && s->rn.seq == rn.seq;
 }
 
 int dtlsfl_ack(dtlsfl* f, dtlsack_rn rn) {
   u32 was = f->acked;
   for (usz i = 0; i < DTLSFL_SENT; i++) {
     if (dtlsfl_is(&f->sent[i], rn)) {
-      f->acked |= (u32)1 << (f->sent[i].chunk - 1);
+      f->acked |= f->sent[i].units;
     }
   }
   return f->acked != was;
@@ -116,7 +118,7 @@ int dtlsfl_ack(dtlsfl* f, dtlsack_rn rn) {
 int dtlsfl_all_acked(const dtlsfl* f) {
   usz k = 0;
   for (usz i = 0; i < f->n; i++) {
-    k += dtlsfl_chunks(&f->item[i]);
+    k += dtlsfl_units(&f->item[i]);
   }
   return f->acked == ((u32)1 << k) - 1;
 }

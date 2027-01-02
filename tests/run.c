@@ -1224,6 +1224,10 @@
 #include "transport/io/socket/pxyhdr/pxyhdr.c"
 #include "transport/io/socket/pxyhdr/pxyhdr_v1.c"
 #include "app/http3/server/qxsrv/qxsrv_proxy.c"
+#include "tls/dtls/dtlsck.c"
+#include "tls/dtls/dtls_cookie.c"
+#include "tls/dtls/dtls_cookie13.c"
+#include "tls/dtls/dtlsfl_timer.c"
 #include "common/varint_test.c"
 #include "transport/header_test.c"
 #include "transport/dcidresolve_test.c"
@@ -1813,6 +1817,8 @@
 #include "app/webrtc/chatsrv_rtc_test.c"
 #include "transport/pxyhdr_test.c"
 #include "app/qxsrv_proxy_test.c"
+#include "tls/dtls_cookie_test.c"
+#include "tls/dtls_path_test.c"
 // clang-format on
 
 int main(void) {
@@ -2457,5 +2463,7 @@ int main(void) {
   test_chatsrv_rtc();
   test_pxyhdr();
   test_qxsrv_proxy();
+  test_dtls_cookie();
+  test_dtls_path();
   return TEST_REPORT();
 }

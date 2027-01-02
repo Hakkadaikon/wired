@@ -75,8 +75,13 @@ static int dtls12_answer_all(
   return 0;
 }
 
+static int dtls12_go(dtls_run* r, const dtls_ch* ch, const dtlsmsg_whole* m) {
+  int a = dtls_need(dtls12_random(r->d, ch), DTLS_A_INTERNAL);
+  return a ? a : dtls12_answer_all(r, ch, m);
+}
+
 int dtls12_accept(dtls_run* r, const dtls_ch* ch, const dtlsmsg_whole* m) {
   int a = dtls12_check(ch);
-  a     = a ? a : dtls_need(dtls12_random(r->d, ch), DTLS_A_INTERNAL);
-  return a ? a : dtls12_answer_all(r, ch, m);
+  a     = a ? a : dtls_cookie12(r, ch, m);
+  return (a | r->refused) ? a : dtls12_go(r, ch, m);
 }

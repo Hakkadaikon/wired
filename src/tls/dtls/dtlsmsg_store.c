@@ -5,7 +5,7 @@
 
 /* The bytes of held messages, and the map of which have arrived. */
 
-static void dtlsmsg_clear(dtlsmsg* m) {
+void dtlsmsg_clear(dtlsmsg* m) {
   for (usz i = 0; i < DTLSMSG_SLOTS; i++) {
     m->slot[i].live = 0;
   }

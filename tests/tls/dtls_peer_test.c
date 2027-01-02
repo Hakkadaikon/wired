@@ -912,6 +912,7 @@ static void test_dtls_repeats_are_cheap(void) {
 }
 
 void test_dtls_peer(void) {
+  dtlst_to = 0;
   test_dtls_handshake_completes();
   test_dtls_srtp_cm80_keys();
   test_dtls_server_flight();

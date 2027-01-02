@@ -5,9 +5,29 @@
 
 void dtls_init(dtls* d, const dtls_cfg* cfg) {
   bytes_memset(d, 0, sizeof *d);
-  d->cfg   = *cfg;
-  d->state = DTLS_HANDSHAKE;
+  d->cfg     = *cfg;
+  d->state   = DTLS_HANDSHAKE;
+  d->out.rto = DTLSFL_RTO;
   sha256_init(&d->th);
+}
+
+/* A flight sent again keeps its timer: the loss says more about the path
+ * than one round trip does (RFC 9147 5.8.2). */
+static int dtls_rtt_news(const dtls* d, u32 rtt_ms) {
+  return rtt_ms && d->out.rounds <= 1;
+}
+
+void dtls_set_path(dtls* d, u32 rtt_ms, int valid) {
+  if (dtls_rtt_news(d, rtt_ms)) {
+    d->out.rto = dtlsfl_timer(rtt_ms);
+  }
+  d->reached |= valid != 0;
+}
+
+void dtls_new_path(dtls* d, u32 rtt_ms) {
+  if (d->out.at) {
+    dtlsfl_restart(&d->out, rtt_ms);
+  }
 }
 
 int dtls_state(const dtls* d) { return d->state; }

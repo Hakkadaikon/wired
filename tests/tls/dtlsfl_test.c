@@ -49,11 +49,11 @@ static void test_dtlsfl_fragments_rebuild_the_message(void) {
   dtlsfl_chunk   c;
   dtlsmsg_whole  w;
   wired_span     msg;
-  usz            k = 0;
+  usz            k = 0, n = 0;
   dtlsflt_new();
   msg = dtlsflt_add(11, 2 * DTLSFL_FRAG + 1, 2);
   dtlsmsg_init(&m);
-  for (; dtlsfl_get(&dtlsflt_f, k, b, &c); k++) {
+  for (; dtlsfl_get(&dtlsflt_f, k, b, &c); k += c.units, n++) {
     dtlsmsg_frag f  = {0};
     usz          at = 0;
     CHECK(c.type == DTLSREC_HS && c.epoch == 2);
@@ -61,7 +61,7 @@ static void test_dtlsfl_fragments_rebuild_the_message(void) {
     CHECK(dtlsmsg_take(wired_span_of(b, c.n), &at, &f) && at == c.n);
     CHECK(dtlsmsg_add(&m, &f) == DTLSMSG_KEPT);
   }
-  CHECK(k == 3);
+  CHECK(k == 5 && n == 3);
   CHECK(dtlsmsg_ready(&m, &w) && bytes_span_eq(w.raw, msg));
 }
 
@@ -83,10 +83,10 @@ static void test_dtlsfl_ack_by_record(void) {
   dtlsflt_new();
   dtlsflt_add(2, 5, 0);
   dtlsflt_add(8, 5, 2);
-  dtlsfl_note(&dtlsflt_f, 0, (dtlsack_rn){0, 0});
-  dtlsfl_note(&dtlsflt_f, 1, (dtlsack_rn){2, 0});
-  dtlsfl_note(&dtlsflt_f, 0, (dtlsack_rn){0, 1});
-  dtlsfl_note(&dtlsflt_f, 1, (dtlsack_rn){2, 1});
+  dtlsfl_note(&dtlsflt_f, 0, 1, (dtlsack_rn){0, 0});
+  dtlsfl_note(&dtlsflt_f, 1, 1, (dtlsack_rn){2, 0});
+  dtlsfl_note(&dtlsflt_f, 0, 1, (dtlsack_rn){0, 1});
+  dtlsfl_note(&dtlsflt_f, 1, 1, (dtlsack_rn){2, 1});
   CHECK(!dtlsfl_ack(&dtlsflt_f, (dtlsack_rn){2, 7}));
   CHECK(!dtlsfl_ack(&dtlsflt_f, (dtlsack_rn){3, 0}));
   CHECK(!dtlsfl_all_acked(&dtlsflt_f));
@@ -101,7 +101,7 @@ static void test_dtlsfl_ack_by_record(void) {
 static void test_dtlsfl_begin_forgets_records(void) {
   dtlsflt_new();
   dtlsflt_add(2, 5, 2);
-  dtlsfl_note(&dtlsflt_f, 0, (dtlsack_rn){2, 0});
+  dtlsfl_note(&dtlsflt_f, 0, 1, (dtlsack_rn){2, 0});
   dtlsfl_begin(&dtlsflt_f);
   dtlsflt_add(24, 1, 3);
   CHECK(!dtlsfl_ack(&dtlsflt_f, (dtlsack_rn){2, 0}));
