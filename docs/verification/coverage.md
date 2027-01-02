@@ -91,7 +91,7 @@ libFuzzer(clang に組み込まれたファザー)と ASan で、パーサーに
 | `fuzz_x509` | X.509 証明書 |
 | `fuzz_qpack` | QPACK で圧縮したヘッダーリスト |
 | `fuzz_capsule` | HTTP/3 のフレームとカプセル(RFC 9297。WebTransport が使う) |
-| `fuzz_moqt` | MoQT のメッセージ。3 つのドラフトすべて |
+| `fuzz_moqt` | MoQT のメッセージ。対応する 4 つのドラフトすべて |
 | `fuzz_moqtrun` | MoQT のハブの実行ループ(`moqtrun`)。スタブのトランスポートの上で、セッション、ストリーム、データグラム、時刻の操作列を与える |
 | `fuzz_mp4frag` | 断片化した MP4 動画のセグメントの中のボックス |
 | `fuzz_nostrev` | NIP-01 の Nostr イベントの JSON。解析できたものは直列化と id、BIP-340 の署名の検証まで進む |
@@ -105,9 +105,11 @@ libFuzzer(clang に組み込まれたファザー)と ASan で、パーサーに
 | `fuzz_wshead` | WebSocket の開始のリクエスト(RFC 6455) |
 | `fuzz_wsframe` | WebSocket のフレームとメッセージの組み立て |
 | `fuzz_h1post` | HTTP/1.1 の POST の先頭の行とヘッダー。全体と 1 バイトずつの結果が一致することも確かめる |
+| `fuzz_pxyhdr` | PROXY protocol のヘッダー(バージョン 1 と 2)と、送信元のアドレスの一覧。どこで切れても、上限を超えて読まないことも確かめる |
 | `fuzz_stun` | STUN のメッセージと ICE の lite エージェント。正しい MAC のない入力が状態を変えないことも確かめる |
 | `fuzz_dtls` | DTLS サーバーが認証の前に受け取るデータグラム。データを渡さないことと、送信が受信の 3 倍までであることも確かめる |
 | `fuzz_rtp` | RTP、RTCP、VP8 と Opus のペイロード、SRTP と SRTCP の解除 |
+| `fuzz_rtcpcc` | 送信レートを決める RTCP(transport-cc、REMB、CCFB、レポートブロック)と、その後ろのレートの計算。レートが範囲を出ないことも確かめる |
 | `fuzz_sctp` | SCTP のパケットとデータチャネル。確立したアソシエーションにも与える |
 | `fuzz_rtcsdp` | SDP のオファー。アンサーの形も確かめる |
 | `fuzz_rtcpeer` | オファーを受けた後の WebRTC のピアに届くデータグラムと時刻の操作列 |

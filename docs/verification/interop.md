@@ -938,7 +938,7 @@ mvfst は、クライアントのイメージを取得できず、2026-11-17 の
 
 ### 7.1 WebRTC
 
-2027-01-02 に、`examples/webrtc_interop`(受けた音声、映像、メッセージをそのまま返す `wired_rtc_*` のサーバー)とブラウザーの間で確かめた。実行ごとの数は [webrtc-runs/](webrtc-runs/README.md) にあり、`examples/moqt_chat/e2e/run-rtc-peer.mjs` で作り直せる。何もしない実行だけは、音声と映像のないオファーを使う。
+2027-01-02 に、`examples/webrtc_interop`(受けた音声、映像、メッセージをそのまま返す `wired_rtc_*` のサーバー)とブラウザーの間で確かめた。実行ごとの数は [webrtc-runs/](webrtc-runs/README.md) にあり、`examples/moqt_chat/e2e/run-rtc-peer.mjs` で作り直せる。`idle` と `reoffer-add` は、音声と映像のないオファーで始める。
 
 | 場面(記録の名前) | Chrome 159.0.8154.112 | Firefox 152.0.4 |
 |---|---|---|

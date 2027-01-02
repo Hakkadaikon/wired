@@ -29,10 +29,9 @@ described in `examples/moqt_chat/server.md` 5.6. It stays off on Fly.io.
       emulated on a local host: 2.7% of a core and 29 MiB for four bridged
       participants (`docs/performance/webrtc-bridge.md`).
 - [ ] Before the bridge is turned on at Fly.io: check on the real machine the
-      memory with the guest kernel included, that STUN, DTLS and SRTP pass
-      Fly's UDP path with `WIRED_NO_DF`, and whether Fly's TCP edge hides the
-      clients' addresses (if so, they share the offer rate of one address,
-      2/s).
+      memory with the guest kernel included, and that STUN, DTLS and SRTP pass
+      Fly's UDP path with `WIRED_NO_DF`. Turn on the PROXY protocol in the
+      same deploy (`server.md` 1.4).
 
 ## Media
 

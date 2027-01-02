@@ -38,7 +38,7 @@ guide の「現在の上限」は、アプリケーションが最初に突き�
 | `ticket_key` のシードを共有すると、0-RTT はサーバーごとに 1 回リプレイできる | 複数のサーバーで早期データを受け付ける運用 | [QUIC](quic.md)、[TLS と暗号](crypto.md) |
 | チケットと Retry トークンの鍵は、既定では 1 つのプロセスの間だけ有効 | 再起動をまたいで再開する運用 | [TLS と暗号](crypto.md) |
 | クライアント認証を使うと再開と 0-RTT が無効になる | 相互 TLS を使うアプリケーション | [TLS と暗号](crypto.md) |
-| AF_XDP の経路は IPv4 だけ | IPv6 の運用 | [プラットフォームと I/O](platform.md) |
+| AF_XDP の経路は拡張ヘッダーのない IPv4 と IPv6 だけ | IPv6 の拡張ヘッダーが付くネットワーク | [プラットフォームと I/O](platform.md) |
 | AF_XDP のマルチキューは long header をキューの間で転送しない。接続 ID が 5 バイト未満なら転送しない。キュー間の転送は単体テストだけで確認 | ハンドシェイク中に 4 タプルや RSS の表が変わる運用 | [プラットフォームと I/O](platform.md) |
 | MoQT は draft-18、19、22、23 だけ | ほかのドラフトしか話さない相手 | [MoQT のドラフトと raw QUIC](moqt-drafts.md) |
 | MoQT の Track ごとのパブリッシャーは既定で 1 つ(`multi_publisher` で変更) | 同じ Track を複数のパブリッシャーが告知する部屋 | [MoQT](moqt.md) |
@@ -48,7 +48,7 @@ guide の「現在の上限」は、アプリケーションが最初に突き�
 | MoQT の相互運用性はこのプロジェクト自身の実行による | 相互運用性の結果を読む人 | [テストと検証](testing.md) |
 | 外向きの HTTPS クライアントは GET だけで、TLS 1.3 の `TLS_AES_128_GCM_SHA256` と x25519 だけを話す | `wired_https_get` で外部のホストへ問い合わせるアプリケーション | [HTTPS クライアント](https-client.md) |
 | HTTP/3 のサーバープッシュとプロキシはない | プロキシやプッシュが必要なアプリケーション | [HTTP/3 と WebTransport](http3.md)、[対象外と予定なし](scope.md) |
-| WebRTC のメディアに輻輳制御とサーキットブレーカーがない | 帯域の狭い経路のブラウザー、同じ経路を使うほかの通信 | [WebRTC](webrtc.md) |
+| WebRTC は帯域が足りないと映像が止まる | 映像のビットレートより遅い経路のブラウザー | [WebRTC](webrtc.md) |
 | WebRTC は 1 つのワーカーの実行に限る | 複数のワーカーで動かすサーバー | [WebRTC](webrtc.md) |
 
 ## 4. 文書の一覧

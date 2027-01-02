@@ -37,9 +37,9 @@
 | 項目 | 値(2027-01-02) |
 |---|---|
 | 行数 | 1111(すべて `done`) |
-| `fixed` | 96 |
-| `already-safe` | 574 |
-| `n/a` | 421 |
+| `fixed` | 98 |
+| `already-safe` | 588 |
+| `n/a` | 425 |
 | 節ごとの行数 | 台帳の「概要」の表と `python3 scripts/vulnaudit/ledger_check.py docs/security/vuln-ledger.md` の出力 |
 
 判定の意味と行を閉じる条件は台帳の冒頭にある。機能がないことだけを理由に閉じている行(失効確認、ECH、DSA など)は [機能がないために該当しない脆弱性](feature-gaps.md) に挙げる。その機能を追加すると、該当する行は開き直す。
