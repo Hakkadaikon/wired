@@ -31,6 +31,8 @@
 /fuzz/fuzz_dtls
 /fuzz/fuzz_sctp
 /fuzz/fuzz_rtcpeer
+/fuzz/fuzz_pxyhdr
+/fuzz/fuzz_rtcpcc
 /fuzz/crash-*
 /fuzz/leak-*
 /fuzz/oom-*
