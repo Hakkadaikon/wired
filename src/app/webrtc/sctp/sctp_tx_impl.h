@@ -55,6 +55,7 @@ typedef struct {
   u32       rwnd;
   u32       bytes;    /* newly acknowledged */
   u32       htna;     /* highest TSN newly acknowledged */
+  int       fresh;    /* some of it for the first time */
   int       advanced; /* the cumulative point moved */
 } sctp_ack;
 u32 sctp_gap_lo(const sctp_ack* a, usz i);

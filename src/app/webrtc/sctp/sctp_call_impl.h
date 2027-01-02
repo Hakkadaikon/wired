@@ -17,6 +17,7 @@ typedef struct {
   u64            now;
   int            outer; /* not from a callback */
   int            data;  /* the packet carried DATA or FORWARD TSN */
+  int            acked; /* the packet carried a SACK */
   int            sum;   /* SCTP_SUM_* */
   u32            tag;   /* its Verification Tag, 0 = the peer's */
   usz            n;

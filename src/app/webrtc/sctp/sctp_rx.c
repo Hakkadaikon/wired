@@ -64,7 +64,7 @@ static void sctp_store(sctp_call* c, const sctp_rxent* e, wired_span data) {
   sctp* s = c->s;
   if (sctp_rx_clash(s, e)) {
     (void)sctp_violation(c);
-  } else if (!sctp_rxq_put(s, e, data)) {
+  } else if (!sctp_rxq_put(c, e, data)) {
     s->sack = SCTP_SACK_NOW; /* no room even without what came later */
   } else {
     sctp_rx_mark(s, e->tsn);

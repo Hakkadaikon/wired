@@ -46,6 +46,7 @@ void sctp_begin(sctp_call* c, sctp* s, u64 now, const sctp_io* io) {
   c->now   = now;
   c->outer = !s->busy;
   c->data  = 0;
+  c->acked = 0;
   s->busy  = 1;
   sctp_drop(c);
 }

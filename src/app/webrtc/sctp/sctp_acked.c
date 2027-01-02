@@ -7,7 +7,8 @@ void sctp_ack_progress(sctp* s, const sctp_ack* a, u32 before) {
     sctp_cc_acked(s, a->bytes, before);
     s->after_to = 0;
   }
-  s->errors = (a->bytes | (u32)a->advanced) ? 0 : s->errors; /* 8.1 */
+  /* 8.1; not for what was acknowledged before and taken back */
+  s->errors = (a->fresh | a->advanced) ? 0 : s->errors;
 }
 
 static u32 sctp_last_sent(const sctp* s) { return s->tx_tsn - 1; }

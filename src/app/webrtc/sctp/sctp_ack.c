@@ -46,7 +46,8 @@ static void sctp_ack_one(sctp_call* c, sctp_ack* a, sctp_txent* e) {
     return;
   }
   a->bytes += sctp_wire(c->s, e);
-  a->htna      = e->tsn;
+  a->htna = e->tsn;
+  a->fresh |= !e->back;
   c->s->pm_big = e->big ? 0 : c->s->pm_big; /* RFC 8899 4.3 */
   sctp_rtt_ack(c, e);
   sctp_tx_state(c->s, e, SCTP_TX_ACKED);
@@ -74,6 +75,7 @@ static void sctp_ack_gap(sctp_call* c, sctp_ack* a, sctp_txent* e) {
   } else if (e->st == SCTP_TX_ACKED) {
     sctp_tx_state(c->s, e, SCTP_TX_FLIGHT);
     e->miss = 1;
+    e->back = 1;
   }
 }
 
@@ -108,10 +110,19 @@ static int sctp_read_sack(sctp_call* c, const sctp_chunk* k, sctp_ack* a) {
          sctp_gaps_ok(a);
 }
 
-int sctp_on_sack(sctp_call* c, const sctp_chunk* k) {
+static void sctp_one_sack(sctp_call* c, const sctp_chunk* k) {
   sctp_ack a = {0};
   if (sctp_read_sack(c, k, &a) && !sctp_ack_forged(c, &a)) {
     sctp_take_sack(c, &a);
+  }
+}
+
+/* Each is a walk over all that is in flight, and says all there is to say
+ * (6.2): a second one in the same packet is passed over. */
+int sctp_on_sack(sctp_call* c, const sctp_chunk* k) {
+  if (!c->acked) {
+    c->acked = 1;
+    sctp_one_sack(c, k);
   }
   return 1;
 }

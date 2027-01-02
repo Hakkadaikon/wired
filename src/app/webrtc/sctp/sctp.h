@@ -176,6 +176,7 @@ typedef struct {
   u8  miss;   /**< miss indications, 7.2.4 */
   u8  fast;   /**< was fast retransmitted once */
   u8  big;    /**< last went out in a packet above SCTP_MTU */
+  u8  back;   /**< was acknowledged, and that was taken back */
 } sctp_txent;
 
 /** Internal: a stream with state. */
@@ -326,6 +327,7 @@ typedef struct {
   u32         rst_res[2]; /**< our answers to its last two, by seq % 2 */
   sctp_quota  rst_used;   /**< requests of the peer carried out */
   sctp_quota  fwd_used;   /**< steps of work for its FORWARD TSNs */
+  sctp_quota  evict_used; /**< chunks dropped for earlier ones */
   int         defer;      /**< its reset waits for TSN defer_tsn */
   u32         defer_tsn;  /**< last TSN before that reset */
 } sctp;

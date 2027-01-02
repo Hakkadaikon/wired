@@ -56,7 +56,7 @@ int sctp_rxq_too_big(sctp_call* c, usz had, usz a, usz b);
 usz sctp_rxq_take(sctp* s, usz a, usz b);
 /* Remove entries [a, b). */
 void sctp_rxq_cut(sctp* s, usz a, usz b);
-int  sctp_rxq_put(sctp* s, const sctp_rxent* e, wired_span data);
+int  sctp_rxq_put(sctp_call* c, const sctp_rxent* e, wired_span data);
 void sctp_rxq_deliver(sctp_call* c, const sctp_rxent* e);
 void sctp_rxq_drain(sctp_call* c, u16 sid);
 void sctp_rxq_drain_to(sctp_call* c, u16 sid, u32 mid);

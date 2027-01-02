@@ -91,6 +91,9 @@ enum {
  * that each walks over: with both tables full, 2000 entries. A chunk on top
  * is as good as lost. */
 #define SCTP_FWD_BURST (1u << 21)
+/* Chunks that take the place of a later one in the full receive store. Each
+ * walks over the store. Who keeps to our window hardly causes any. */
+#define SCTP_EVICT_BURST 512
 
 #define SCTP_STREAM_MAX 65535 /* OS and MIS: RFC 8831 6.2 */
 

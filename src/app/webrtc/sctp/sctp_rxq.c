@@ -58,18 +58,25 @@ static int sctp_rxq_evict(sctp* s, u32 tsn) {
   return 1;
 }
 
-static int sctp_rxq_room(sctp* s, u32 tsn, u16 need) {
-  while (s->rx_nfree < need) {
-    if (!sctp_rxq_evict(s, tsn)) {
+static int sctp_rxq_yields(sctp_call* c, u32 tsn) {
+  sctp* s = c->s;
+  return sctp_quota_take(&s->evict_used, c->now, 1, SCTP_EVICT_BURST) &&
+         sctp_rxq_evict(s, tsn);
+}
+
+static int sctp_rxq_room(sctp_call* c, u32 tsn, u16 need) {
+  while (c->s->rx_nfree < need) {
+    if (!sctp_rxq_yields(c, tsn)) {
       return 0;
     }
   }
   return 1;
 }
 
-int sctp_rxq_put(sctp* s, const sctp_rxent* e, wired_span data) {
-  usz at;
-  if (!sctp_rxq_room(s, e->tsn, sctp_blocks(data.n))) {
+int sctp_rxq_put(sctp_call* c, const sctp_rxent* e, wired_span data) {
+  sctp* s = c->s;
+  usz   at;
+  if (!sctp_rxq_room(c, e->tsn, sctp_blocks(data.n))) {
     return 0;
   }
   at = sctp_rxq_at(s, e);
