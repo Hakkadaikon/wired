@@ -56,6 +56,7 @@ static int icelite_probe_write(const icelite* a, wired_obuf* out) {
   be_put_be32(prio, ICELITE_PRFLX_PRIO);
   stun_w_open(&w, out, STUN_BINDING_REQUEST, a->path.txid);
   icelite_probe_user(&w, a);
+  icelite_say_software(&w, a);
   stun_w_attr(&w, STUN_PRIORITY, wired_span_of(prio, sizeof prio));
   stun_w_attr(&w, STUN_ICE_CONTROLLED, wired_span_of(a->tie, sizeof a->tie));
   stun_w_mac(&w, STUN_MESSAGE_INTEGRITY, icelite_their_pwd(a));
@@ -93,6 +94,7 @@ int icelite_probe(icelite* a, u64 now_ms, rtcaddr* to, wired_obuf* out) {
   if (!icelite_probe_go(a, now_ms, out)) {
     return 0;
   }
+  a->path.sent_ms = now_ms;
   a->path.next_ms = now_ms + ((u64)ICELITE_PROBE_MS << a->path.tries++);
   *to             = a->pend.addr;
   return 1;
@@ -120,9 +122,19 @@ static int icelite_answers(
          icelite_answer_ok(a, dg);
 }
 
-static int icelite_proven(icelite* a, u64 now_ms) {
+/* All requests are one transaction, so the answer to a repeated one has no
+ * known start. */
+static u32 icelite_trip(const icelite* a, u64 now_ms) {
+  u64 ms = now_ms - a->path.sent_ms;
+  return a->path.tries == 1 ? (u32)u64_max(ms, 1) : 0;
+}
+
+static int icelite_passed(icelite* a, u64 now_ms) {
   icelite_pair p = a->pend;
   p.heard_ms     = now_ms;
+  a->proven      = 1;
+  a->rtt_ms      = icelite_trip(a, now_ms);
+  a->pend.gen    = 0;
   icelite_select(a, &p);
   return 1;
 }
@@ -134,7 +146,7 @@ int icelite_on_answer(
     return 0;
   }
   if (stun_type(dg) == STUN_BINDING_SUCCESS) {
-    return icelite_proven(a, now_ms);
+    return icelite_passed(a, now_ms);
   }
   a->pend.gen = 0;
   return 0;

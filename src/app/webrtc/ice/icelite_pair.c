@@ -42,7 +42,6 @@ void icelite_select(icelite* a, const icelite_pair* p) {
   a->sel      = *p;
   a->alive_ms = p->heard_ms;
   a->used_ms  = p->heard_ms;
-  a->pend.gen = 0;
   if (a->sel.gen == a->cur.gen) {
     bytes_wipe(&a->old, sizeof a->old);
   }
@@ -69,14 +68,27 @@ static int icelite_waits(const icelite* a, const icelite_pair* p) {
   return !icelite_pair_is(&a->pend, &p->addr) && icelite_outranked(a, p);
 }
 
-/* The first nomination, and one of the selected address, need no proof. */
+/* The first nomination needs no proof; its address is asked all the same. */
+static unsigned icelite_first(icelite* a, const icelite_pair* p) {
+  icelite_select(a, p);
+  (void)icelite_propose(a, p);
+  return ICELITE_SELECTED;
+}
+
+/* The selected address again: a proposal of another one ends, the question
+ * to this one goes on. */
+static unsigned icelite_renewed(icelite* a, const icelite_pair* p) {
+  icelite_select(a, p);
+  a->pend.gen *= (u32)icelite_pair_is(&a->pend, &p->addr);
+  return 0;
+}
+
 static unsigned icelite_named(icelite* a, const icelite_pair* p) {
-  int first = !a->sel.gen;
-  if (first || icelite_pair_is(&a->sel, &p->addr)) {
-    icelite_select(a, p);
-    return first * ICELITE_SELECTED;
+  if (!a->sel.gen) {
+    return icelite_first(a, p);
   }
-  return icelite_propose(a, p);
+  return icelite_pair_is(&a->sel, &p->addr) ? icelite_renewed(a, p)
+                                            : icelite_propose(a, p);
 }
 
 /* RFC 8445 9: the old credentials only keep the old pair going. */
@@ -110,8 +122,13 @@ static int icelite_quiet(const icelite* a, u64 now_ms) {
   return a->sel.gen && now_ms >= a->alive_ms + ICELITE_QUIET_MS;
 }
 
+/* The question to the selected address gives way: that one is silent. */
+static int icelite_moving(const icelite* a) {
+  return a->pend.gen && !icelite_pair_is(&a->pend, &a->sel.addr);
+}
+
 unsigned icelite_roam(icelite* a, const icelite_pair* p) {
-  if (a->pend.gen || !icelite_quiet(a, p->heard_ms)) {
+  if (icelite_moving(a) || !icelite_quiet(a, p->heard_ms)) {
     return 0;
   }
   return icelite_nominate(a, p);

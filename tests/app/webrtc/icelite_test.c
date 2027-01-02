@@ -2,6 +2,7 @@
 
 #include "app/webrtc/stun/stun.h"
 #include "app/webrtc/stun_vectors.h"
+#include "common/bytes/text/text.h"
 #include "common/bytes/util/be.h"
 #include "common/platform/rng/rng.h"
 #include "test.h"
@@ -136,12 +137,18 @@ static int icet_none_selected(void) {
   return !icelite_selected(&icet_ag, &s) && icet_no_pending();
 }
 
-/* An agent that selected icet_a at time 0. */
-static void icet_start_selected(void) {
+static void icet_start_first(void) {
   icet_start();
   CHECK(
       icet_send(0, &icet_a, (icet_req){.nominate = 1}) ==
       (ICELITE_REPLY | ICELITE_SELECTED));
+}
+
+/* An agent that selected icet_a at time 0, and does not ask it. */
+static void icet_start_selected(void) {
+  icet_start_first();
+  CHECK(icet_pending_is(&icet_a));
+  icet_ag.pend.gen = 0;
 }
 
 static wired_span icet_cs(const char* s) {
@@ -206,6 +213,101 @@ static int icet_answered(u64 now, const rtcaddr* from, icet_ans r) {
 static int icet_prove(u64 now, const rtcaddr* to) {
   return icet_probe(now) && rtcaddr_eq(&icet_to, to) &&
          icet_answered(now, to, (icet_ans){0}) && icet_selected_is(to);
+}
+
+/* ---- the first address ---- */
+
+static void icet_start_asking(void) {
+  icet_start_first();
+  CHECK(icelite_set_remote(&icet_ag, icet_cs("rem1"), icet_cs(icet_pw1)) == 1);
+}
+
+/* It is used at once, and its answer tells the round trip. */
+static void test_icelite_asks_the_first_address(void) {
+  icet_start_asking();
+  CHECK(icet_selected_is(&icet_a) && !icet_ag.proven);
+  CHECK(icet_probe(10) && rtcaddr_eq(&icet_to, &icet_a));
+  CHECK(!icet_answered(40, &icet_a, (icet_ans){.flip = 1}) && !icet_ag.proven);
+  CHECK(icet_answered(45, &icet_a, (icet_ans){0}));
+  CHECK(icet_ag.proven && icet_ag.rtt_ms == 35);
+  CHECK(icet_selected_is(&icet_a) && icet_no_pending() && !icet_probe(99));
+  icet_start_asking();
+  CHECK(icet_probe(10) && icet_answered(10, &icet_a, (icet_ans){0}));
+  CHECK(icet_ag.rtt_ms == 1); /* 0 would mean unknown */
+}
+
+/* Which of two equal requests was answered cannot be told (RFC 6298 3). */
+static void test_icelite_no_trip_from_a_repeat(void) {
+  icet_start_asking();
+  CHECK(icet_probe(10) && icet_probe(60));
+  CHECK(icet_answered(65, &icet_a, (icet_ans){0}));
+  CHECK(icet_ag.proven && icet_ag.rtt_ms == 0);
+}
+
+/* Chrome nominates the address again with every check. */
+static void test_icelite_asks_on_when_named_again(void) {
+  icet_start_asking();
+  CHECK(icet_probe(10));
+  CHECK(icet_send(20, &icet_a, (icet_req){.nominate = 1}) == ICELITE_REPLY);
+  CHECK(icet_pending_is(&icet_a) && icet_probe(60));
+  CHECK(icet_answered(70, &icet_a, (icet_ans){0}) && icet_ag.proven);
+}
+
+/* No answer changes nothing, and a second address takes the place. */
+static void test_icelite_first_address_unanswered(void) {
+  icet_start_asking();
+  CHECK(icet_probe(10) && !icet_probe(4000) && icet_no_pending());
+  CHECK(icet_selected_is(&icet_a) && !icet_ag.proven);
+  icet_start_asking();
+  CHECK(
+      icet_send(20, &icet_b, (icet_req){.nominate = 1}) ==
+      (ICELITE_REPLY | ICELITE_SELECTED));
+  CHECK(icet_pending_is(&icet_b) && icet_selected_is(&icet_a));
+}
+
+/* The selected address neither answers nor speaks, and another one does: it
+ * is asked instead, though it did not nominate (a browser that moved right
+ * after its only nomination). */
+static void test_icelite_first_question_gives_way(void) {
+  icet_start_asking();
+  CHECK(icet_probe(10));
+  icet_send(1999, &icet_b, (icet_req){0});
+  CHECK(icet_pending_is(&icet_a));
+  icet_send(2000, &icet_b, (icet_req){0});
+  CHECK(icet_pending_is(&icet_b) && icet_selected_is(&icet_a));
+  CHECK(icet_probe(2000) && icet_answered(2001, &icet_b, (icet_ans){0}));
+  CHECK(icet_selected_is(&icet_b) && icet_ag.proven);
+}
+
+/* RFC 8489 6.1, 6.3.1.1, 14.14, and 16.1.2: an option, and nothing to a
+ * stranger. */
+static void test_icelite_software(void) {
+  stun_attr a;
+  icet_start_asking();
+  CHECK(!stun_find(icet_reply(), STUN_SOFTWARE, &a));
+  CHECK(icet_probe(10) && !stun_find(icet_probed(), STUN_SOFTWARE, &a));
+  icet_start_asking();
+  icet_ag.software = icet_cs("wired");
+  icet_send(1, &icet_a, (icet_req){.nominate = 1});
+  CHECK(stun_find(icet_reply(), STUN_SOFTWARE, &a));
+  CHECK(wired_span_eq_cstr(a.v, "wired"));
+  CHECK(stun_mac_ok(icet_reply(), icelite_pwd(&icet_ag)));
+  CHECK(icet_probe(10) && stun_find(icet_probed(), STUN_SOFTWARE, &a));
+  CHECK(wired_span_eq_cstr(a.v, "wired"));
+  icet_send(
+      2, &icet_a, (icet_req){.pwd = (const u8*)"0123456789abcdefghijklmo"});
+  CHECK(icet_code() == 401 && !stun_find(icet_reply(), STUN_SOFTWARE, &a));
+  icet_send(3, &icet_a, (icet_req){.no_mac = 1});
+  CHECK(icet_code() == 400 && !stun_find(icet_reply(), STUN_SOFTWARE, &a));
+}
+
+static void test_icelite_first(void) {
+  test_icelite_asks_the_first_address();
+  test_icelite_no_trip_from_a_repeat();
+  test_icelite_asks_on_when_named_again();
+  test_icelite_first_address_unanswered();
+  test_icelite_first_question_gives_way();
+  test_icelite_software();
 }
 
 /* ---- credentials ---- */
@@ -465,7 +567,7 @@ static void test_icelite_selects_on_nomination_only(void) {
   CHECK(icet_none_selected());
   CHECK(!icelite_consent(&icet_ag, 0));
   CHECK(icet_send(1, &icet_a, (icet_req){.nominate = 1}) == 3);
-  CHECK(icet_selected_is(&icet_a) && icet_no_pending());
+  CHECK(icet_selected_is(&icet_a) && icet_pending_is(&icet_a));
   CHECK(icelite_consent(&icet_ag, 1));
   CHECK(icet_send(2, &icet_a, (icet_req){.nominate = 1}) == ICELITE_REPLY);
 }
@@ -1027,6 +1129,7 @@ static void test_icelite_path(void) {
 
 void test_icelite(void) {
   test_icelite_path();
+  test_icelite_first();
   test_icelite_random_credentials();
   test_icelite_needs_randomness();
   test_icelite_remote_grammar();

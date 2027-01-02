@@ -36,15 +36,23 @@ static void icelite_reply_body(stun_w* w, const icelite_rq* rq, u16 code) {
   }
 }
 
+void icelite_say_software(stun_w* w, const icelite* a) {
+  if (a->software.n) {
+    stun_w_attr(w, STUN_SOFTWARE, a->software);
+  }
+}
+
 /* RFC 8489 9.1.3: the integrity attribute the request has, or none when
- * nothing authenticated it. No SOFTWARE anywhere: a longer reply that tells
- * strangers what runs here (RFC 8489 16.1.2). */
-int icelite_reply(const icelite_rq* rq, u16 code, wired_obuf* out) {
+ * nothing authenticated it. Without credentials no SOFTWARE either: it would
+ * tell strangers what runs here, in a longer reply (RFC 8489 16.1.2). */
+int icelite_reply(
+    const icelite* a, const icelite_rq* rq, u16 code, wired_obuf* out) {
   u16    type = code ? STUN_BINDING_ERROR : STUN_BINDING_SUCCESS;
   stun_w w;
   stun_w_open(&w, out, type, stun_txid(rq->dg));
   icelite_reply_body(&w, rq, code);
   if (rq->cred) {
+    icelite_say_software(&w, a);
     stun_w_mac(
         &w, stun_mac_type(rq->dg), wired_span_of(rq->cred->pwd, ICELITE_PWD));
   }

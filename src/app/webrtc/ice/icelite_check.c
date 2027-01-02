@@ -119,7 +119,7 @@ static unsigned icelite_accept(icelite* a, const icelite_rq* rq, usz sent) {
 static unsigned icelite_on_request(
     icelite* a, icelite_rq* rq, wired_obuf* out) {
   u16      code  = icelite_judge(a, rq);
-  unsigned reply = (unsigned)icelite_reply(rq, code, out) * ICELITE_REPLY;
+  unsigned reply = (unsigned)icelite_reply(a, rq, code, out) * ICELITE_REPLY;
   return code ? reply : reply | icelite_accept(a, rq, out->len);
 }
 

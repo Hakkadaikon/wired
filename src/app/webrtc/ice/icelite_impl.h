@@ -2,6 +2,7 @@
 #define WEBRTC_ICELITE_IMPL_H
 
 #include "app/webrtc/ice/icelite.h"
+#include "app/webrtc/stun/stun.h"
 
 /* Shared by the icelite*.c files only. */
 
@@ -30,7 +31,7 @@ int icelite_pair_live(const icelite_pair* p, u64 now_ms);
 /* A live pair at from was heard again; a lapsed one stays lapsed. */
 void icelite_hear(icelite_pair* p, u64 now_ms, const rtcaddr* from);
 
-/* Make p the selected pair; nothing is pending then. */
+/* Make p the selected pair. */
 void icelite_select(icelite* a, const icelite_pair* p);
 
 /* RFC 8445 7.3.2, 8.2: the peer nominated p. ICELITE_SELECTED or 0. */
@@ -54,8 +55,12 @@ void icelite_path_expire(icelite* a, u64 now_ms);
 /* An accepted check of got octets came from `from`, answered with sent. */
 void icelite_path_earn(icelite* a, const rtcaddr* from, usz got, usz sent);
 
+/* SOFTWARE, if it is set (RFC 8489 6.1, 6.3.1.1). */
+void icelite_say_software(stun_w* w, const icelite* a);
+
 /* icelite_reply.c: the reply, a success when code is 0. @return 1 written,
  * 0 = out is too small and empty */
-int icelite_reply(const icelite_rq* rq, u16 code, wired_obuf* out);
+int icelite_reply(
+    const icelite* a, const icelite_rq* rq, u16 code, wired_obuf* out);
 
 #endif
