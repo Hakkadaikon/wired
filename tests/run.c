@@ -1102,6 +1102,12 @@
 #include "app/webrtc/srtp/srtp_xf.c"
 #include "app/webrtc/srtp/srtp_cm.c"
 #include "app/webrtc/srtp/srtp_gcm.c"
+#include "app/webrtc/rtp/rtcp.c"
+#include "app/webrtc/rtp/rtcp_get.c"
+#include "app/webrtc/rtp/rtcp_put.c"
+#include "app/webrtc/rtp/rtcp_fb.c"
+#include "app/webrtc/rtp/rtcp_ccfb.c"
+#include "app/webrtc/rtp/rtcp_ccfb_get.c"
 #include "common/varint_test.c"
 #include "transport/header_test.c"
 #include "transport/dcidresolve_test.c"
@@ -1652,6 +1658,7 @@
 #include "app/webrtc/icelite_test.c"
 #include "app/webrtc/rtp_test.c"
 #include "app/webrtc/srtp_test.c"
+#include "app/webrtc/rtcp_test.c"
 // clang-format on
 
 int main(void) {
@@ -2257,5 +2264,6 @@ int main(void) {
   test_icelite();
   test_rtp();
   test_srtp();
+  test_rtcp();
   return TEST_REPORT();
 }
