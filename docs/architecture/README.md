@@ -27,8 +27,8 @@
 graph TB
     subgraph us["user space (wired)"]
         direction TB
-        app["app<br/>HTTP/3 · QPACK · WebTransport ·<br/>MoQT · raw QUIC"]
-        tls["tls<br/>TLS 1.3 handshake · keys"]
+        app["app<br/>HTTP/3 · QPACK · WebTransport ·<br/>MoQT · raw QUIC · WebRTC"]
+        tls["tls<br/>TLS 1.3 handshake · keys · DTLS"]
         transport["transport<br/>packets · loss recovery ·<br/>streams · UDP/XDP I/O"]
         crypto["crypto<br/>AEAD · signatures · X.509"]
         common["common<br/>varint · cursor ·<br/>arch: syscall wrappers"]
@@ -65,8 +65,8 @@ flowchart LR
 
 | 層 | ディレクトリ | 担当 |
 |---|---|---|
-| app | `src/app/` | HTTP/3、QPACK、WebTransport、MoQT、raw QUIC、データグラム |
-| tls | `src/tls/` | TLS 1.3 ハンドシェイク、鍵スケジュール、トランスポートパラメーター |
+| app | `src/app/` | HTTP/3、QPACK、WebTransport、MoQT、raw QUIC、データグラム、WebRTC |
+| tls | `src/tls/` | TLS 1.3 ハンドシェイク、鍵スケジュール、トランスポートパラメーター、DTLS 1.3 / 1.2 のサーバー(`dtls/`) |
 | transport | `src/transport/` | パケット、保護、損失回復、ストリーム、UDP/XDP I/O |
 | crypto | `src/crypto/` | AEAD、ハッシュ、署名、鍵導出、X.509 |
 | common | `src/common/` | varint、バイトカーソル、`arch/` のシステムコールラッパー、乱数 |
@@ -79,6 +79,7 @@ app 層のディレクトリは次のとおりである。
 | `webtransport/` | HTTP/3 の Extended CONNECT 上の WebTransport セッション |
 | `moqt/` | MoQT。`moqt/qraw/` は WebTransport を使わず、QUIC の接続上で直接 MoQT を動かす |
 | `rawquic/` | HTTP/3 を使わない raw QUIC の接続を WebTransport の接続と見分けるヘルパー |
+| `webrtc/` | QUIC と同じ UDP ポートで受ける WebRTC のピア([WebRTC の詳細設計](../design/webrtc.md)) |
 | `media/` | パブリッシャー向けの fragmented MP4 の分割 |
 | `datagram/` | QUIC の DATAGRAM フレーム(RFC 9221)とその配送 |
 

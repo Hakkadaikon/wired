@@ -25,6 +25,8 @@
 | short-term credential | 短期資格情報 | 3 |
 | lite agent | lite エージェント | 1。仕様の役割名 |
 | STUN message / attribute | STUN メッセージ / 属性 | 属性名(MESSAGE-INTEGRITY、USE-CANDIDATE)は英語のまま |
+| probe (of a new address) | 確認のプローブ | 3。選択ペアを変える前に新しいアドレスへ送る Binding request |
+| demultiplexing | 振り分け | 2。1 つのポートに届いたデータグラムの行き先を決めること |
 
 ## 2. DTLS と SRTP
 
@@ -48,6 +50,9 @@
 | key frame | キーフレーム | 3 |
 | feedback message | フィードバックメッセージ | 3。NACK、PLI、FIR は英語のまま |
 | offer / answer | オファー / アンサー | 3 |
+| re-offer | 再オファー | 3。接続中のピアの 2 回目以降のオファー |
+| jitter buffer | ジッターバッファー | 3 |
+| circuit breaker | サーキットブレーカー | 3。損失が続くときに送信を止める仕組み(RFC 8083) |
 | m= section | m= セクション | 1 |
 
 ## 4. SCTP とデータチャネル
@@ -58,4 +63,6 @@
 | chunk | チャンク | 3。チャンク名(DATA、SACK、INIT)は英語のまま |
 | data channel | データチャネル | 3 |
 | fast retransmit | 高速再送 | 3 |
+| interleaving | インターリーブ | 3。大きいメッセージの断片の間にほかのメッセージを送ること |
+| peer slot | ピアのスロット | 3。1 つのピアの状態を置く固定長の領域 |
 | delayed acknowledgment | 遅延確認応答 | 3 |

@@ -136,6 +136,8 @@ HTTP/3 のフレームと制御ストリーム、リクエストとレスポン�
 
 外向きの HTTPS GET(`src/app/https/`)と、それが使う stub resolver(`src/app/dns/`)、HTTP/1.1(`src/app/http1/`)もこの層にある。QUIC のストリームを使わず TCP の上で動く。設計は [HTTPS クライアント](https-client.md) にある。
 
+WebRTC(`src/app/webrtc/`)もこの層にある。QUIC と同じ UDP ポートを使うが、QUIC の接続を使わない。設計は [WebRTC](webrtc.md) にある。
+
 ## 11. ガイドの関連ページ
 
 | 内容 | ページ |
