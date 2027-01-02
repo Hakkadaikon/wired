@@ -200,9 +200,10 @@ static void test_sctppt_limit(void) {
 /* ---- data channels know whole messages only (RFC 8831 6.6) ---- */
 
 static rtcdc sctppt_d;
-static usz   sctppt_got[4];
-static u8    sctppt_last[4];
-static usz   sctppt_closed;
+#define SCTPPT_CH 7
+static usz sctppt_got[SCTPPT_CH];
+static u32 sctppt_sum[SCTPPT_CH];
+static usz sctppt_closed;
 
 static void sctppt_cb_send(void* ctx, wired_span p) {
   sctpb_end* e = ctx;
@@ -225,8 +226,8 @@ static void sctppt_cb_open(void* ctx, u16 sid, wired_span l, wired_span p) {
 static void sctppt_cb_msg(void* ctx, u16 sid, int text, wired_span m) {
   (void)ctx;
   CHECK(text == 0 && m.n == 60 * SCTPPT_N);
-  sctppt_got[sid / 2 % 4]++;
-  sctppt_last[sid / 2 % 4] = m.p[m.n - 1];
+  sctppt_got[sid / 2 % SCTPPT_CH]++;
+  sctppt_sum[sid / 2 % SCTPPT_CH] = sctpb_sum(m);
 }
 static void sctppt_cb_close(void* ctx, u16 sid) {
   (void)ctx;
@@ -253,30 +254,109 @@ static void sctppt_dc_feed(void) {
   rtcdc_on_packet(&sctppt_d, sctpb_a.now, sctpb_done(), &sctppt_io);
 }
 
-static void test_sctppt_channels(void) {
+/* DATA_CHANNEL_OPEN without a label on the streams 0, 2, .. */
+static void sctppt_dc_open(u16 n) {
   sctppt_dc_up();
-  for (u16 sid = 0; sid < 4; sid++) { /* DATA_CHANNEL_OPEN, no label */
+  for (u16 i = 0; i < n; i++) {
     sctpb_pkt(sctpb_a.my_tag);
-    sctpb_idata(sctppt_tsn++, (u16)(2 * sid), 0, 50, 3, 0);
+    sctpb_idata(sctppt_tsn++, (u16)(2 * i), 0, 50, 3, 0);
     sctpb_u32(0x03000100);
     sctpb_u32(0);
     sctpb_u32(0);
     sctppt_dc_feed();
   }
-  for (u32 i = 0; i < 60; i++) {
-    for (u16 sid = 0; sid < 4; sid++) {
+}
+
+/* One message of 60 chunks on each of the n, side by side, up to chunk to;
+ * what the bytes of each add up to. */
+static void sctppt_dc_side(u16 n, u32 to, u32* sum) {
+  for (u32 i = 0; i < to; i++) {
+    for (u16 c = 0; c < n; c++) {
+      for (u32 k = 0; k < SCTPPT_N; k++) {
+        sum[c] = sum[c] * 31 + (u8)(sctppt_tsn + k);
+      }
       sctpb_pkt(sctpb_a.my_tag);
       sctpb_idata(
-          sctppt_tsn++, (u16)(2 * sid), 1, i ? i : 53,
+          sctppt_tsn++, (u16)(2 * c), 1, i ? i : 53,
           (u8)((i == 0) * 2 + (i == 59)), SCTPPT_N);
       sctppt_dc_feed();
     }
   }
-  CHECK(sctppt_closed == 0 && !sctppt_d.part[0].used && !sctppt_d.part[1].used);
-  for (u32 sid = 0; sid < 4; sid++) {
-    CHECK(sctppt_got[sid] == 1);
-    CHECK(sctppt_last[sid] == (u8)(sctppt_tsn - 4 + sid + SCTPPT_N - 1));
+}
+
+static usz sctppt_dc_used(void) {
+  return (usz)sctppt_d.part[0].used + sctppt_d.part[1].used;
+}
+
+/* One message in pieces, and two at the same time: each gets its own
+ * bytes. */
+static void test_sctppt_channels(void) {
+  for (u16 n = 4; n <= 5; n++) {
+    u32 sum[SCTPPT_CH] = {0};
+    sctppt_dc_open(n);
+    sctppt_dc_side(n, 58, sum);
+    CHECK(sctppt_dc_used() == n - 3u);
+    sctppt_dc_open(n);
+    bytes_memset(sum, 0, sizeof sum);
+    sctppt_dc_side(n, 60, sum);
+    CHECK(sctppt_closed == 0 && sctppt_dc_used() == 0);
+    for (u16 c = 0; c < n; c++) {
+      CHECK(sctppt_got[c] == 1 && sctppt_sum[c] == sum[c]);
+      CHECK(!sctp_resetting(&sctppt_d.s, (u16)(2 * c)));
+    }
   }
+}
+
+/* A third at the same time finds no buffer: its channel is reset, and the
+ * others get theirs. */
+static void test_sctppt_channel_too_many(void) {
+  u32 sum[SCTPPT_CH] = {0};
+  usz reset = 0, got = 0;
+  sctppt_dc_open(7);
+  sctppt_dc_side(7, 60, sum);
+  for (u16 c = 0; c < 7; c++) {
+    int gone = sctp_resetting(&sctppt_d.s, (u16)(2 * c));
+    reset += gone != 0;
+    got += sctppt_got[c];
+    CHECK(sctppt_got[c] == !gone && (gone || sctppt_sum[c] == sum[c]));
+  }
+  CHECK(reset > 0 && got >= RTCDC_PARTS && sctppt_dc_used() == 0);
+  CHECK(sctp_state(&sctppt_d.s) == SCTP_ESTABLISHED);
+}
+
+/* A message given up half way (RFC 8260 2.3.1) gives its buffer back. */
+static void test_sctppt_channel_gone(void) {
+  u32 sum[SCTPPT_CH] = {0};
+  sctppt_dc_open(4);
+  sctppt_dc_side(4, 50, sum);
+  CHECK(sctppt_dc_used() == 1);
+  sctpb_pkt(sctpb_a.my_tag);
+  sctpb_chunk(194, 0);
+  sctpb_u32(sctppt_tsn - 1 + 1);
+  for (u32 c = 0; c < 4; c++) {
+    sctpb_u32(2 * c << 16);
+    sctpb_u32(1);
+  }
+  sctppt_dc_feed();
+  CHECK(sctppt_dc_used() == 0 && sctppt_closed == 0);
+  CHECK(sctppt_d.s.rx_nfree == SCTP_RX_BLOCKS);
+}
+
+/* The longest message begun has to wait for an earlier one of its stream:
+ * then the next longest opens the window. */
+static void test_sctppt_second_best(void) {
+  sctppt_up(1);
+  for (u32 i = 0; i < 65; i++) {
+    sctppt_put(1, 1, i, 99, 0); /* MID 0 is not there */
+  }
+  for (u32 i = 0; i < 60; i++) {
+    sctppt_put(2, 0, i, 99, 0);
+    sctppt_put(3, 0, i, 99, SCTP_F_UNORD);
+    sctppt_put(4, 0, i, 99, 0);
+  }
+  CHECK(sctpb_a.nparts > 0 && !sctpb_a.downs);
+  CHECK(sctpb_a.part[0].sid != 1 && sctp_rx_window(&sctpb_a.s) > 0);
+  CHECK(sctpb_a.s.rx_cum == sctppt_tsn - 1); /* none was refused */
 }
 
 static void sctppt_first_piece(void) {
@@ -306,4 +386,7 @@ void test_sctp_part(void) {
   test_sctppt_gone_idata();
   test_sctppt_limit();
   test_sctppt_channels();
+  test_sctppt_channel_too_many();
+  test_sctppt_channel_gone();
+  test_sctppt_second_best();
 }

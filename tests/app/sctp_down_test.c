@@ -366,6 +366,34 @@ static void sctpdn_hook_abort(void) {
   CHECK(sctpb_a.nout == 0); /* not before the call it came from is done */
 }
 
+static void sctpdn_hook_reset_abort(void) {
+  if (sctpb_a.nreset) {
+    sctpdn_hook_abort();
+  }
+}
+
+/* The same from on_reset when the call is about to end: the reset waited for
+ * data that came just now. */
+static void test_sctpdn_abort_in_reset(void) {
+  sctpb_up(0);
+  sctpb_pkt(sctpb_a.my_tag);
+  sctpb_chunk(130, 0); /* RFC 6525 4.1: up to TSN 1000, stream 5 */
+  sctpb_u32(0x000d0012);
+  sctpb_u32(SCTPB_PEER_TSN);
+  sctpb_u32(0);
+  sctpb_u32(1000);
+  sctpb_u16(5);
+  sctpb_feed();
+  sctpb_pkt(sctpb_a.my_tag);
+  sctpb_data(1000, 5, 0, 3, 4);
+  sctpb_clear(&sctpb_a);
+  sctpb_a.hook = sctpdn_hook_reset_abort;
+  sctpb_feed();
+  CHECK(sctpb_a.nmsg == 1 && sctpb_a.nreset == 1);
+  CHECK(sctpb_a.downs == 1 && sctpb_a.why == SCTP_DOWN_LOCAL);
+  CHECK(sctpb_a.nout == 1 && sctpb_count(6) == 1 && sctpb_count(130) == 0);
+}
+
 static void sctpdn_hook_send(void) { CHECK(sctpb_send(1, 5)); }
 
 static void test_sctpdn_callbacks(void) {
@@ -403,4 +431,5 @@ void test_sctp_down(void) {
   test_sctpdn_zero_checksum();
   test_sctpdn_zero_checksum_declared_wrong();
   test_sctpdn_callbacks();
+  test_sctpdn_abort_in_reset();
 }

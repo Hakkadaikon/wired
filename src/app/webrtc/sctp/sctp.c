@@ -70,13 +70,18 @@ static void sctp_finish_up(sctp_call* c) {
   sctp_output(c);
 }
 
-static void sctp_finish(sctp_call* c) {
+static void sctp_finish_abort(sctp_call* c) {
   if (c->s->aborting) {
     sctp_fail(c, SCTP_E_USER, wired_span_of(0, 0), SCTP_DOWN_LOCAL);
     c->s->aborting = 0;
   }
+}
+
+static void sctp_finish(sctp_call* c) {
+  sctp_finish_abort(c);
   if (sctp_in(c->s, SCTP_IN_ANY_UP)) {
     sctp_finish_up(c);
+    sctp_finish_abort(c); /* asked for in a callback of the line above */
   }
   sctp_flush(c);
 }
