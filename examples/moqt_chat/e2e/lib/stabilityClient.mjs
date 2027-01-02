@@ -241,11 +241,11 @@ function withGuestLogin(opts) {
  * is live; later default-room joins go there. */
 export async function recreateDefaultRoom(client, opts) {
 	const c = creator(opts.pageUrl, DEFAULT_HOST_KEY);
-	defaultRoom.id = ""; // else the page would open the old room's link
 	await client.page?.close().catch(() => {});
 	await connectClient(client, {
 		...opts,
 		pageUrl: c.pageUrl,
+		newRoom: true,
 		initScripts: c.initScripts,
 		beforeConnect: c.beforeConnect,
 	});
@@ -267,6 +267,7 @@ export async function createRoomClient(opts, n, mode = "open") {
 	const client = await joinOnce({
 		...opts,
 		pageUrl: c.pageUrl,
+		newRoom: true,
 		initScripts: [...c.initScripts, ...(opts.initScripts ?? [])],
 		beforeConnect: async (page) => {
 			await c.beforeConnect(page);
@@ -287,6 +288,7 @@ async function joinOnce({
 	serverUrl,
 	certHash,
 	participantId,
+	newRoom,
 	initScripts,
 	chromeArgs,
 	transport,
@@ -324,6 +326,7 @@ async function joinOnce({
 		serverUrl,
 		certHash,
 		participantId,
+		newRoom,
 		initScripts,
 		transport,
 		direct,
@@ -348,7 +351,8 @@ export function launchChrome(opts) {
 }
 
 /** (Re)connect an existing client object's browser to the room. Usable both
- * for the initial join and for a rejoin after the server came back. */
+ * for the initial join and for a rejoin after the server came back. newRoom:
+ * the page is to create a room, so it does not open the default one's link. */
 export async function connectClient(
 	client,
 	{
@@ -356,6 +360,7 @@ export async function connectClient(
 		serverUrl,
 		certHash,
 		participantId,
+		newRoom,
 		initScripts = [],
 		transport,
 		direct,
@@ -383,7 +388,7 @@ export async function connectClient(
 	// and the transport gates (loss/jitter/plc) must measure the network
 	// path, not worklet CPU (see noiseSuppressionDefault in joinPrefs.ts).
 	// E2E_RNNOISE=1 keeps the production default (RNNoise on) instead.
-	const roomUrl = withDefaultRoom(pageUrl);
+	const roomUrl = newRoom ? pageUrl : withDefaultRoom(pageUrl);
 	const url = new URL(direct ? roomUrl : hubOnly(roomUrl));
 	if (process.env.E2E_RNNOISE !== "1") url.searchParams.set("ns", "0");
 	await page.goto(url.href);

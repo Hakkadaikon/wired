@@ -1,4 +1,4 @@
-// A participant without MoQT or the product's page: a blank page that
+// A participant without MoQT or the product's page: an empty page that
 // speaks plain WebRTC to the hub's bridge (POST /rtc). It offers the fixed
 // m-line order a0 a1 a2 | c0 c1 c2 | s0 s1 s2 | data: the first of each
 // three carries its own media, slot j brings the j-th of user1..user4
@@ -131,12 +131,9 @@ export async function joinRtcOnly(
 	const page = await browser.newPage();
 	const errors = [];
 	page.on("pageerror", (e) => errors.push(e.message));
-	// A blank document on the frontend's origin: nothing of the product runs.
-	await page.setRequestInterception(true);
-	page.on("request", (r) => {
-		if (!r.isNavigationRequest()) return r.continue();
-		return r.respond({ contentType: "text/html", body: "<body></body>" });
-	});
+	// The frontend host's "not found" page: its origin, nothing of the product.
+	// A document served by the test itself would have no address, and Chrome
+	// then refuses it a fetch to this host (Local Network Access).
 	await page.goto(new URL("/rtc-only", origin).href);
 	const q = new URLSearchParams({ room: room.room, host: room.host, id });
 	const url = new URL(`/rtc?${q}`, hub).href;

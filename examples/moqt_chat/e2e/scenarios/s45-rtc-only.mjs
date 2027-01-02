@@ -47,6 +47,12 @@ export const serverArgs = [
 	...leaf.serverArgs,
 ];
 
+// The page reads the answers of another origin, so the hub has to name the
+// page's Origin in them: it does for those on its allow-list.
+export const serverEnv = {
+	WIRED_ALLOWED_ORIGINS: "http://localhost:8093", // run-stability.sh's frontend
+};
+
 const HUB = `https://localhost:${E2E_PORT}`;
 
 const roomOf = (client) => {
