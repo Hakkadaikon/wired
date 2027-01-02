@@ -13,6 +13,7 @@
 #include "../../examples/moqt_chat/server/room/chatroom_enter.c"
 #include "../../examples/moqt_chat/server/room/chatroom_life.c"
 #include "../../examples/moqt_chat/server/room/chatroom_pair.c"
+#include "../../examples/moqt_chat/server/room/chatroom_aside.c"
 #include "../../examples/moqt_chat/server/gate/chatgate.c"
 #include "../../examples/moqt_chat/server/gate/chatauth.c"
 #include "../../examples/moqt_chat/server/gate/chattap.c"

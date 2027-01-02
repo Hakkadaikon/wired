@@ -46,8 +46,8 @@
 #include "common/bytes/util/tokbucket.h"
 
 #define CHATRTC_PEERS 4
-/* One more session, for an offer the gate has not taken yet: with all peers
- * used, nobody makes room before it has. */
+/* One more session and peer, for an offer that is not answered yet: with
+ * CHATRTC_PEERS used, nobody makes room before it is. */
 #define CHATRTC_SESSIONS (CHATRTC_PEERS + 1)
 /* user1..user4 (the frontend's CANDIDATE_PARTICIPANT_IDS), and the others
  * of a room. */
@@ -90,7 +90,9 @@ enum {
 
 /* To the hub (srv/chatsrv_rtc.c). s is a session of this bridge.
  * open: the hub session ("moqt-23") and chatpend_opened. reset: the client's
- * RESET_STREAM, which cancels a request. closed: the session is gone. */
+ * RESET_STREAM, which cancels a request. closed: the session is gone.
+ * aside: until settle the gate judges others as if s had left its room;
+ * settle: it has (gone), or it is there as before. */
 typedef struct {
   void* ctx;
   void (*open)(void* ctx, wired_wt_session* s, wired_span path);
@@ -99,6 +101,8 @@ typedef struct {
   void (*dgram)(void* ctx, wired_wt_session* s, wired_span d);
   void (*reset)(void* ctx, wired_wt_session* s, u64 sid);
   void (*closed)(void* ctx, wired_wt_session* s);
+  void (*aside)(void* ctx, wired_wt_session* s);
+  void (*settle)(void* ctx, int gone);
 } chatrtc_hub;
 
 /* To the browser: the wired_rtc_* calls of app/webrtc/peer/ with their

@@ -207,8 +207,19 @@ static void rtx_closed(void* ctx, wired_wt_session* s) {
   chatpend_closed(&rtx_v.gate, s);
   wired_moqt_on_session_close(&rtx_v.hub, s);
 }
+static void rtx_aside(void* ctx, wired_wt_session* s) {
+  (void)ctx;
+  rtx_enter();
+  chatroom_aside(&rtx_v.gate.rooms, s);
+}
+static void rtx_settle(void* ctx, int gone) {
+  (void)ctx;
+  rtx_enter();
+  chatroom_settle(&rtx_v.gate.rooms, gone);
+}
 static const chatrtc_hub rtx_hub = {0,         rtx_open,  rtx_stream,
-                                    rtx_dgram, rtx_reset, rtx_closed};
+                                    rtx_dgram, rtx_reset, rtx_closed,
+                                    rtx_aside, rtx_settle};
 
 /* --- a hub that only records what it gets --- */
 static void rtx_stub_open(void* ctx, wired_wt_session* s, wired_span path) {
@@ -239,13 +250,23 @@ static void rtx_stub_closed(void* ctx, wired_wt_session* s) {
   (void)s;
   rtx_add(&rtx_up, 'c', 0, wired_span_of(0, 0));
 }
+static void rtx_stub_aside(void* ctx, wired_wt_session* s) {
+  (void)ctx;
+  (void)s;
+}
+static void rtx_stub_settle(void* ctx, int gone) {
+  (void)ctx;
+  (void)gone;
+}
 static const chatrtc_hub rtx_stub = {
     0,
     rtx_stub_open,
     rtx_stub_stream,
     rtx_stub_dgram,
     rtx_stub_reset,
-    rtx_stub_closed};
+    rtx_stub_closed,
+    rtx_stub_aside,
+    rtx_stub_settle};
 
 /* --- the hub's io: the bridge's sessions to the bridge, CHR_S(i) to the
  * native log --- */

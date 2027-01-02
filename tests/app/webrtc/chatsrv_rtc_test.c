@@ -1,7 +1,13 @@
 /* The WebRTC bridge in the server: --webrtc's flags (cli/chatcfg_rtc.c), the
  * hub's wrapped io (srv/chatsrv_rtcio.c), the run's hooks with the real peer
  * layer (srv/chatsrv_rtc.c) and the HTTP/3 answers (srv/chatsrv_http.c). */
+#include "app/http3/server/qxsrv/qxsrv.h"
 #include "chatrtc_fixture.h"
+
+/* The session's value, a newline and the answer. */
+_Static_assert(
+    2 * CHATRTC_KEY_LEN + 1 + RTCSDP_ANSWER_MAX <= QXSRV_POST_OUT,
+    "every answer fits the TCP side");
 
 /* 1 when the NUL-terminated hay contains needle. */
 static int csr_has(const char* hay, const char* needle) {

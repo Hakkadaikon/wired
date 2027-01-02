@@ -12,7 +12,7 @@
 #include "crypto/pki/cert/p256cert/p256cert.h"
 #include "moqt_chat/server/srv/chatsrv_impl.h"
 
-/* Static storage like the one chatsrv: 15 MB of zeroes that no page backs
+/* Static storage like the one chatsrv: 20 MB of zeroes that no page backs
  * until a browser uses them. */
 typedef struct {
   chatsrv*       v;
@@ -25,7 +25,7 @@ typedef struct {
   u8             cert[P256CERT_DER_MAX];
   wired_rtc      rtc;
   chatrtc        bridge;
-  wired_rtc_slot slots[CHATRTC_PEERS];
+  wired_rtc_slot slots[CHATRTC_SESSIONS];
 } chatsrv_rtc;
 static chatsrv_rtc chatsrv_rtc_one;
 
@@ -133,7 +133,7 @@ static void chatsrv_rtc_peers(
           .on_msg    = chatrtc_on_msg}};
   rc.addr_n = chatsrv_rtcaddr_list(cfg, rc.addr);
   if (!chatsrv_rtc_cert(r, &rc) ||
-      !wired_rtc_init(&r->rtc, &rc, r->slots, CHATRTC_PEERS)) {
+      !wired_rtc_init(&r->rtc, &rc, r->slots, CHATRTC_SESSIONS)) {
     wired_die("--webrtc: no key, certificate or peer table\n");
   }
 }

@@ -21,6 +21,8 @@ chatroom_reason chatroom_join_rule(const chatroom* r, const chatroom_who* w);
 /* --- room/chatroom_enter.c --- */
 /* m leaves r's seats, nothing else (the last member fills its seat). */
 void chatroom_drop(chatroom* r, chatroom_member* m);
+/* Reports "leave" with how many people r has left. */
+void chatroom_log_leave(const chatroom_table* t, const chatroom* r);
 /* Closes every member with why's reason, then frees the slot. */
 void chatroom_end(chatroom_table* t, chatroom* r, chatroom_end_why why);
 

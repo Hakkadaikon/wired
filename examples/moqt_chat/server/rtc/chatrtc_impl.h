@@ -146,7 +146,7 @@ void chatrtc_key_line(const chatrtc_sess* s, wired_obuf* out);
 
 /* chatrtc_admit.c: the rest of a checked first offer; a->sess = who goes for
  * it, or 0. */
-u16 chatrtc_admit(chatrtc* c, chatrtc_ask* a, wired_obuf* out);
+u16 chatrtc_admit(chatrtc* c, const chatrtc_ask* a, wired_obuf* out);
 
 /* chatrtc_again.c: a later offer, whole. */
 u16 chatrtc_again(chatrtc* c, chatrtc_ask* a, wired_obuf* out);
@@ -159,7 +159,7 @@ int chatrtc_join_ok(const chatrtc_join* j);
 /* An unused slot, or 0. */
 chatrtc_sess* chatrtc_free_slot(chatrtc* c);
 /* 1 when there is room for an offer of from; *out = the session to end for
- * it once the gate took it, or 0. With CHATRTC_PEERS used, that is the one
+ * it once it is answered, or 0. With CHATRTC_PEERS used, that is the one
  * that waited for its browser the longest, if that is 2 s: POSTs nobody
  * stands behind do not keep others out. Half of them at most wait for
  * browsers of one address: an offer beyond that only replaces its own. */

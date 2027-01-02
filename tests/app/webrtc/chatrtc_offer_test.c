@@ -278,6 +278,99 @@ static void test_chatrtc_offer_waiting_per_address(void) {
   CHECK(rtj_of(2) && rtj_of(2)->opened_ms > was && rtj_of(4));
 }
 
+static void rtj_seat(int id, int peer) {
+  rtx_peer = peer;
+  CHECK(rtj_join(id, "") == 200 && rtj_answered("answer"));
+  chatrtc_on_up(&rtx_c, (usz)peer);
+  rtx_step(1);
+}
+
+/* user1 waits in room A with a seat there, the other slots elsewhere. */
+static void rtj_full_waiting(void) {
+  rtx_init(0);
+  rtx_peer = 7;
+  CHECK(rtj_join(1, "") == 200);
+  for (u8 i = 1; i < CHATRTC_PEERS; i++) {
+    rtx_c.s[i] =
+        (chatrtc_sess){.used = 1, .peer = -1, .opened_ms = rtx_now + 9};
+  }
+}
+
+/* A signed offer for the id of the one that goes: taken at once, its token
+ * spent once. The same token again is refused and nobody goes for it. */
+static void test_chatrtc_offer_takes_id_with_token(void) {
+  wired_span b;
+  rtj_full_waiting();
+  b        = rtx_offer_body(chrfx_j3a, 3, 6, 1);
+  rtx_peer = 8;
+  CHECK(rtj_from(9, 2000, rtx_target(1), b) == 200);
+  CHECK(rtj_of(1) && rtj_of(1)->peer == 8 && rtj_used() == CHATRTC_PEERS);
+  CHECK(rtx_count(&rtx_br, 'c', 7, -1) == 1);
+  CHECK(rtx_v.gate.rooms.room[0].n == 2); /* the host's and this one's */
+  CHECK(rtx_v.gate.rooms.refused[CHATROOM_R_ID_TAKEN] == 0);
+  rtx_br.n = 0;
+  CHECK(rtj_from(10, 5000, rtx_target(2), b) == 403);
+  CHECK(rtj_said("unauthorized") && rtj_of(1) && rtx_br.n == 0);
+  CHECK(rtj_used() == CHATRTC_PEERS);
+}
+
+/* The id's tracks are the newcomer's from then on: the room hears it. */
+static void test_chatrtc_offer_taken_id_is_heard(void) {
+  rtx_init(0);
+  rtj_seat(3, 9);
+  rtj_seat(2, 6);
+  rtx_peer = 7;
+  CHECK(rtj_join(1, "") == 200);
+  rtx_c.s[3] = (chatrtc_sess){.used = 1, .peer = -1, .opened_ms = rtx_now + 9};
+  rtx_peer   = 8;
+  CHECK(
+      rtj_from(99, 2000, rtx_target(1), rtx_offer_body("", 3, 6, 1)) == 200 &&
+      rtj_of(1)->peer == 8);
+  chatrtc_on_up(&rtx_c, 8);
+  rtx_steps(3, 1000);
+  rtx_br.n = 0;
+  rtx_voice(8, 77, 1, 0, RTX_SPAN(rtx_opus));
+  CHECK(rtx_count(&rtx_br, 'r', 9, -1) == 1);
+  CHECK(rtx_count(&rtx_br, 'r', 6, -1) == 1);
+}
+
+/* The room is full but for the seat of the one that goes, and the id is
+ * another's: refused, and everybody keeps seat and id. */
+static void test_chatrtc_offer_id_of_another(void) {
+  wired_span      b = rtx_offer_body("", 3, 6, 1);
+  const chatroom* r = &rtx_v.gate.rooms.room[0];
+  u64             since;
+  rtx_init(0);
+  rtx_step(10000);
+  CHECK(rtj_from(1, 0, rtx_target(1), b) == 200);
+  CHECK(rtj_from(1, 1, rtx_target(2), b) == 200);
+  CHECK(rtj_from(2, 2, rtx_target(3), b) == 200);
+  rtx_step(1000);
+  since    = r->since_ms;
+  rtx_br.n = 0;
+  CHECK(rtj_from(1, 2000, rtx_target(3), b) == 403 && rtj_said("id-taken"));
+  CHECK(rtj_of(1) && rtj_of(2) && rtj_of(3) && rtj_used() == 3);
+  CHECK(rtx_br.n == 0 && r->n == 4 && r->dup == 0 && r->since_ms == since);
+  /* user1's claim came back with its seat */
+  CHECK(rtj_from(3, 2000, rtx_target(1), b) == 403 && rtj_said("room-full"));
+  CHECK(
+      chatroom_member_of(
+          &rtx_v.gate.rooms, chatrtc_wt((chatrtc_sess*)rtj_of(1)), 0)
+          ->claim == 1);
+}
+
+/* An offer the peers take nothing of costs nobody the place either. */
+static void test_chatrtc_offer_unanswered_evicts_nobody(void) {
+  wired_span b;
+  rtj_full_waiting();
+  b        = rtx_offer_body("", 3, 6, 1);
+  rtx_peer = -1;
+  CHECK(rtj_from(9, 2000, rtx_target(1), b) == 503 && rtj_said("no-slot"));
+  CHECK(rtj_of(1) && rtj_of(1)->peer == 7 && rtj_used() == CHATRTC_PEERS);
+  CHECK(rtx_count(&rtx_br, 'c', 7, -1) == 0);
+  CHECK(rtx_v.gate.rooms.room[0].n == 2);
+}
+
 /* 8 at once, 4 per second. */
 static void test_chatrtc_offer_rate(void) {
   wired_span none = wired_span_of(0, 0);
@@ -354,13 +447,6 @@ static void test_chatrtc_offer_then_older_step(void) {
 /* --- later offers (rtc/chatrtc_again.c) --- */
 
 /* user<id>'s join as peer, its value in rtj_key. */
-static void rtj_seat(int id, int peer) {
-  rtx_peer = peer;
-  CHECK(rtj_join(id, "") == 200 && rtj_answered("answer"));
-  chatrtc_on_up(&rtx_c, (usz)peer);
-  rtx_step(1);
-}
-
 static u16 rtj_again(const char* key, const char* kinds) {
   return rtj_post(wired_span_cstr("/rtc?again=1"), rtx_offer_of(key, kinds));
 }
@@ -463,6 +549,10 @@ void test_chatrtc_offer(void) {
   test_chatrtc_offer_evicts_silent();
   test_chatrtc_offer_refused_evicts_nobody();
   test_chatrtc_offer_waiting_per_address();
+  test_chatrtc_offer_takes_id_with_token();
+  test_chatrtc_offer_taken_id_is_heard();
+  test_chatrtc_offer_id_of_another();
+  test_chatrtc_offer_unanswered_evicts_nobody();
   test_chatrtc_offer_rate();
   test_chatrtc_offer_rate_per_address();
   test_chatrtc_from_key();

@@ -29,6 +29,14 @@ static void chatsrv_rtcport_reset(void* ctx, wired_wt_session* s, u64 sid) {
   wired_moqt_on_stream_reset(&((chatsrv*)ctx)->hub, s, sid, 1, 0);
 }
 
+static void chatsrv_rtcport_aside(void* ctx, wired_wt_session* s) {
+  chatroom_aside(&((chatsrv*)ctx)->gate.rooms, s);
+}
+
+static void chatsrv_rtcport_settle(void* ctx, int gone) {
+  chatroom_settle(&((chatsrv*)ctx)->gate.rooms, gone);
+}
+
 /* --- bridge -> browser (chatrtc_media, ctx = the wired_rtc) --- */
 
 static int chatsrv_rtcport_rtp(
@@ -92,7 +100,9 @@ chatrtc_hub chatsrv_rtcport_hub(chatsrv* v) {
       chatsrv_rtcport_stream,
       chatsrv_rtcport_dgram,
       chatsrv_rtcport_reset,
-      chatsrv_on_session_close};
+      chatsrv_on_session_close,
+      chatsrv_rtcport_aside,
+      chatsrv_rtcport_settle};
 }
 
 chatrtc_media chatsrv_rtcport_media(wired_rtc* r) {

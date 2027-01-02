@@ -9,6 +9,7 @@
  * room/chatroom_enter.c enter, membership, detach, end
  * room/chatroom_pair.c  a key's two sessions: overlap seat, retired
  *                       member, the "replaced" close
+ * room/chatroom_aside.c a member set aside while its place is judged
  * room/chatroom_life.c  tick (due ends first, then time), NIP-05
  *                       verdict, the host's end, tombstones
  *
@@ -132,6 +133,13 @@ typedef struct {
   chatroom_member m[CHATROOM_PEOPLE + 1]; /* + one overlap seat */
 } chatroom;
 
+/* The member chatroom_aside holds, its room's since_ms; r 0: none. */
+typedef struct {
+  chatroom*       r;
+  chatroom_member m;
+  u64             since_ms;
+} chatroom_held;
+
 /* A room id that ended at ended_ms. */
 typedef struct {
   u8  used;
@@ -173,6 +181,7 @@ typedef struct {
   chatroom       room[WIRED_MOQT_CHAT_MAX_ROOMS];
   chatroom_gone  gone[CHATROOM_GONE_N]; /* ring, gone_next */
   usz            gone_next;
+  chatroom_held  held;
   const char*    allow; /* comma list of creator domains/keys, or 0 */
   u64            now_ms, now_s, nonce_next;
   u64            clock_ms; /* the latest tick's now, set before its ends */
@@ -222,6 +231,15 @@ void chatroom_detach(chatroom_table* t, const wired_wt_session* s);
 /* Fires ports.event for room slot; silent when ports.event is 0. */
 void chatroom_event(
     const chatroom_table* t, usz slot, const char* what, const char* tail);
+
+/* --- room/chatroom_aside.c --- */
+/* Until chatroom_settle, in the same call of the server, the rules see s's
+ * room without s: its seat and its id are free. A no-op when s is no
+ * member. */
+void chatroom_aside(chatroom_table* t, const wired_wt_session* s);
+/* gone: s has left for good, as with chatroom_detach. Else it is a member as
+ * before; whoever was let in meanwhile must have been detached. */
+void chatroom_settle(chatroom_table* t, int gone);
 
 /* --- room/chatroom_life.c --- */
 /* Ends every room due at now (before time moves on to now), then advances
