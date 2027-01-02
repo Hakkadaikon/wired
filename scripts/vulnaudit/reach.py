@@ -158,7 +158,7 @@ class Tree:
         # (`moqt_chat`) are not dead pointers even though they define nothing
         self.words = set(self.prod).union(*self.prod.values(), _path_words(self.files))
         self.live = closure(self.prod, list(build(ex)[0]) + APP_ROOTS)
-        self.test, test_defined = build(src + _sources("tests/**/*.c", "tests/**/*.h"))
+        self.test, test_defined = build(self.files)
         self.defined |= test_defined  # a `tests/...:test_x` pointer resolves too
         self.wired = closure(self.test, build(_sources("tests/run.c"))[0])
         self._reach = {}
