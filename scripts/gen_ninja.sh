@@ -234,6 +234,9 @@ dbgsrcs=$(printf '%s\n' "$srcs" | grep -v '^src/common/platform/sys/sys\.c$' \
     echo "  description = CC \$out"
     echo "build build/ct_taint: cc_ct_bin tests/ct/ct_taint.c build/libwired.a"
     echo
+    echo "# srtp-bench: time per packet of SRTP and AES-GCM, same linking."
+    echo "build build/srtp_bench: cc_ct_bin bench/srtp/srtp_bench.c build/libwired.a"
+    echo
     echo "# lint: one stamp per src/**.c and examples/**/*.c (just lint runs it"
     echo "# in the devShell)."
     stamps=""
