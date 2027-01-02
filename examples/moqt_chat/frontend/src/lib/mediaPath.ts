@@ -35,9 +35,11 @@ const AUDIO_HUB_FRAMES = 5;
 /** Two thirds of the packets of AUDIO_PROOF_MS. */
 const AUDIO_PROOF_MS = 300;
 const AUDIO_PROOF_PACKETS = 10;
-/** Several frames at the slowest rates the senders use; a still screen
- * sends fewer than a camera. */
-const VIDEO_GAP_MS = { camera: 1500, screen: 3000 };
+/** Several frames at the slowest rates the senders use. A still screen is
+ * sent twice a second (directSession.ts), once from a hidden page whose
+ * timers the browser slows; with the hub's next Group on top, the picture
+ * is back within 3 s. */
+const VIDEO_GAP_MS = { camera: 1500, screen: 2000 };
 
 export const PATH_HOLD_MS = 3000;
 

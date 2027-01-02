@@ -78,6 +78,9 @@ export type VideoSourceDeps = {
 	publish: () => Promise<void>;
 	unpublish: () => void;
 	drawPreview: (frame: FrameLike) => void;
+	/** Each frame that goes out, just before the encoder takes it: with a
+	 * background on, only ever the composited one. Must not close it. */
+	onFrame?: (frame: FrameLike) => void;
 	onChange: (view: VideoSourceView) => void;
 };
 
@@ -310,6 +313,7 @@ export function createVideoSourceController(
 		} catch {
 			// the preview is cosmetic; the frame still goes out
 		}
+		deps.onFrame?.(out);
 		if ((pipeline as PipelineLike).pushFrame(out)) win.dropped++;
 	};
 

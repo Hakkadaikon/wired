@@ -86,27 +86,27 @@ function videoElementSource(track: MediaStreamTrack): FrameSource {
 				resolve();
 			});
 		});
+	// Polled: a track stopped on this side (the camera turned off) fires no
+	// "ended".
+	let watch: ReturnType<typeof setInterval> | undefined;
 	const unload = () => {
+		clearInterval(watch);
 		video.pause();
 		video.srcObject = null;
 	};
-	let onEnded = () => {};
 	return {
 		// Nothing is buffered: a slow reader gets the newest picture.
 		readable: new ReadableStream<VideoFrame>(
 			{
 				start: (c) => {
-					onEnded = () => {
+					watch = setInterval(() => {
+						if (track.readyState !== "ended") return;
 						unload();
 						c.close();
-					};
-					track.addEventListener("ended", onEnded, { once: true });
+					}, 500);
 				},
 				pull: nextFrame,
-				cancel: () => {
-					track.removeEventListener("ended", onEnded);
-					unload();
-				},
+				cancel: unload,
 			},
 			{ highWaterMark: 0 },
 		),

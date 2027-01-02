@@ -289,3 +289,25 @@ describe("createPlaybackSink trim", () => {
 		expect(trim).toHaveBeenCalledWith("peerA", 0, false);
 	});
 });
+
+describe("createPlaybackSink attachTrack", () => {
+	it("plays a direct track through the sender's own volume, silent at first", () => {
+		const { ctx, gains } = fakeCtx();
+		const source = { connect: vi.fn(), disconnect: vi.fn() };
+		Object.assign(ctx, {
+			createMediaStreamSource: () => source,
+			createAnalyser: () => ({ connect: vi.fn() }),
+		});
+		vi.stubGlobal("MediaStream", function stream() {});
+		vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+		const sink = createPlaybackSink(ctx as never);
+		sink.setPeerGain("peerA", 0.5);
+		const peerGain = gains.find((g) => g.gain.value === 0.5);
+		sink.attachTrack("peerA", {} as MediaStreamTrack);
+		const gate = source.connect.mock.calls.map((c) => c[0]).at(-1);
+		expect(gate.gain.value).toBe(0);
+		expect(gate.connect).toHaveBeenCalledWith(peerGain);
+		vi.restoreAllMocks();
+		vi.unstubAllGlobals();
+	});
+});

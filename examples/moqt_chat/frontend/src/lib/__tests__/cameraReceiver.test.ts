@@ -243,3 +243,38 @@ describe("cameraReceiver", () => {
 		expect(deps.removeTile).toHaveBeenCalledExactlyOnceWith("user1");
 	});
 });
+
+describe("cameraReceiver with a direct link", () => {
+	it("decodes the hub's frames but shows only the link's meanwhile", async () => {
+		const { deps } = setup();
+		let onHub = false;
+		const isShown = vi.fn(() => onHub);
+		const rx = createCameraReceiver({ ...deps, isShown });
+		rx.onFrame("user1", key(1));
+		await settle();
+		expect(isShown).toHaveBeenCalledWith("user1");
+		expect(deps.draw).not.toHaveBeenCalled();
+		expect(decoded[0].close).toHaveBeenCalledOnce();
+
+		const f = { close: vi.fn(), codedWidth: 1, codedHeight: 1 };
+		rx.show("user1", f);
+		expect(deps.addTile).toHaveBeenCalledWith("user1");
+		expect(deps.draw.mock.calls).toEqual([["user1", f]]);
+		expect(f.close).toHaveBeenCalledOnce();
+
+		onHub = true;
+		rx.onFrame("user1", { ...key(2), keyframe: false });
+		await settle();
+		expect(deps.draw).toHaveBeenCalledTimes(2);
+	});
+
+	it("the link's frames keep the tile from stalling", () => {
+		const { deps, rx } = setup();
+		deps.now.mockReturnValue(SCREEN_STALL_MS);
+		rx.show("user1", { close: vi.fn() });
+		rx.tick(SCREEN_STALL_MS + 1);
+		expect(deps.removeTile).not.toHaveBeenCalled();
+		rx.tick(3 * SCREEN_STALL_MS);
+		expect(deps.removeTile).toHaveBeenCalledWith("user1");
+	});
+});

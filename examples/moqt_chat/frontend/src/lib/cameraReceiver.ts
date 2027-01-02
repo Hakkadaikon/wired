@@ -34,11 +34,16 @@ export type CameraReceiverDeps = Pick<
 	addTile: (senderId: string) => void;
 	removeTile: (senderId: string) => void;
 	onError: (msg: string) => void;
+	/** False: a decoded frame is not shown, the sender's picture comes from
+	 * a direct link (show). Decoding goes on, so it can be back at once. */
+	isShown?: (senderId: string) => boolean;
 	now: () => number;
 };
 
 export type CameraReceiver = {
 	onFrame: (senderId: string, frame: ScreenFrameInput) => void;
+	/** Shows a frame that came over a direct link, then closes it. */
+	show: (senderId: string, frame: unknown) => void;
 	/** Forgets every sender whose frames stalled. */
 	tick: (now: number) => void;
 	/** Drops a sender's tile and decoder. */
@@ -72,7 +77,10 @@ export function createCameraReceiver(deps: CameraReceiverDeps): CameraReceiver {
 	const pipeline = createScreenReceivePipeline({
 		VideoDecoderCtor: deps.VideoDecoderCtor,
 		EncodedVideoChunkCtor: deps.EncodedVideoChunkCtor,
-		onFrame: show,
+		onFrame: (senderId, frame) => {
+			if (deps.isShown?.(senderId) ?? true) show(senderId, frame);
+			else (frame as DecodedFrame).close?.();
+		},
 		onDecodeError: () => deps.onError(DECODE_FAILED),
 		onNeedKeyframe: deps.onNeedKeyframe,
 	});
@@ -92,6 +100,7 @@ export function createCameraReceiver(deps: CameraReceiverDeps): CameraReceiver {
 				deps.onError(DECODE_FAILED);
 			}
 		},
+		show,
 		tick: (now) => {
 			for (const [id, d] of stalls) if (d.isStalled(now)) forget(id);
 		},

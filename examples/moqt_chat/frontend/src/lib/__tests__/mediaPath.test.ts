@@ -119,7 +119,7 @@ describe("pathStep: audio", () => {
 
 describe.each([
 	["camera", 1500],
-	["screen", 3000],
+	["screen", 2000],
 ] as const)("pathStep: %s", (kind, limit) => {
 	it("goes direct on the first decoded frame", () => {
 		const s = sim(kind, 100);
