@@ -1154,6 +1154,39 @@
 #include "tls/dtls/dtls12_hello.c"
 #include "tls/dtls/dtls12.c"
 #include "tls/dtls/dtls.c"
+#include "app/webrtc/sctp/sctp.c"
+#include "app/webrtc/sctp/sctp_api.c"
+#include "app/webrtc/sctp/sctp_in.c"
+#include "app/webrtc/sctp/sctp_pkt.c"
+#include "app/webrtc/sctp/sctp_param.c"
+#include "app/webrtc/sctp/sctp_cookie.c"
+#include "app/webrtc/sctp/sctp_tcb.c"
+#include "app/webrtc/sctp/sctp_stream.c"
+#include "app/webrtc/sctp/sctp_setup.c"
+#include "app/webrtc/sctp/sctp_initack.c"
+#include "app/webrtc/sctp/sctp_collide.c"
+#include "app/webrtc/sctp/sctp_rxmap.c"
+#include "app/webrtc/sctp/sctp_rxblk.c"
+#include "app/webrtc/sctp/sctp_rxq.c"
+#include "app/webrtc/sctp/sctp_rxmsg.c"
+#include "app/webrtc/sctp/sctp_rxpurge.c"
+#include "app/webrtc/sctp/sctp_rx.c"
+#include "app/webrtc/sctp/sctp_sackout.c"
+#include "app/webrtc/sctp/sctp_cc.c"
+#include "app/webrtc/sctp/sctp_rtt.c"
+#include "app/webrtc/sctp/sctp_txq.c"
+#include "app/webrtc/sctp/sctp_drop.c"
+#include "app/webrtc/sctp/sctp_tx.c"
+#include "app/webrtc/sctp/sctp_t3.c"
+#include "app/webrtc/sctp/sctp_ack.c"
+#include "app/webrtc/sctp/sctp_acked.c"
+#include "app/webrtc/sctp/sctp_lost.c"
+#include "app/webrtc/sctp/sctp_fwd.c"
+#include "app/webrtc/sctp/sctp_rst.c"
+#include "app/webrtc/sctp/sctp_rstreq.c"
+#include "app/webrtc/sctp/sctp_rstout.c"
+#include "app/webrtc/sctp/sctp_hb.c"
+#include "app/webrtc/sctp/sctp_down.c"
 #include "common/varint_test.c"
 #include "transport/header_test.c"
 #include "transport/dcidresolve_test.c"
@@ -1721,6 +1754,16 @@
 #include "tls/dtls_hello_test.c"
 #include "tls/dtls_capture_test.c"
 #include "tls/dtls_peer_test.c"
+#include "app/sctp_bench_test.c"
+#include "app/sctp_setup_test.c"
+#include "app/sctp_cookie_test.c"
+#include "app/sctp_rx_test.c"
+#include "app/sctp_tx_test.c"
+#include "app/sctp_pr_test.c"
+#include "app/sctp_reset_test.c"
+#include "app/sctp_down_test.c"
+#include "app/sctp_pair_test.c"
+#include "app/sctp_capture_test.c"
 // clang-format on
 
 int main(void) {
@@ -2343,5 +2386,15 @@ int main(void) {
   test_dtls_hello();
   test_dtls_capture();
   test_dtls_peer();
+  test_sctp_bench();
+  test_sctp_setup();
+  test_sctp_cookie();
+  test_sctp_rx();
+  test_sctp_tx();
+  test_sctp_pr();
+  test_sctp_reset();
+  test_sctp_down();
+  test_sctp_pair();
+  test_sctp_capture();
   return TEST_REPORT();
 }
