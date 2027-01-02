@@ -31,4 +31,16 @@ void srvrun_aux_session_ended(const srvrun_cfg* cfg, srvrun_conn* c);
 void srvrun_udp_take(const srvrun_cfg* cfg, const wired_srvrun_opt* opt);
 int  srvrun_udp_taken(const srvrun_step_ctx* ctx, wired_mspan dg);
 
+/* srvrun_udp_stage.c: dg waits for more of its kind, until the run ends or
+ * srvrun_udpq_flush; 1 when it was taken, 0 when it was sent at once and
+ * that failed. */
+int srvrun_udpq_put(
+    wired_srvrun_env* env, const sockaddr* to, u8 dscp, wired_span dg);
+void srvrun_udpq_flush(wired_srvrun_env* env);
+
+/* srvrun_rxdrop.c: one log line for what the kernel dropped at the main
+ * socket since the last one, at most every SRVRUN_RXDROP_MS. */
+#define SRVRUN_RXDROP_MS 10000
+void srvrun_rxdrop_poll(const srvrun_cfg* cfg, u64 now_ms);
+
 #endif

@@ -25,7 +25,7 @@ static void on_udp(
   wired_dprintf(2, "%s-class datagram, %llu bytes\n", name, (u64)dg.n);
   /* Anyone can write any source address: never answer with more than came
    * in until your protocol has proved who is there. */
-  wired_server_udp_send(from, wired_span_of(dg.p, dg.n));
+  wired_server_udp_send(from, 0, wired_span_of(dg.p, dg.n));
 }
 
 static int on_request(

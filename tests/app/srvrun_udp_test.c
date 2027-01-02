@@ -14,7 +14,13 @@
  *   on_udp sets that in the run's own id, never in the caller's.
  * - a real run: a STUN-shaped datagram over IPv4 and IPv6 reaches the hook
  *   and is answered from the run's port, from the hook and from on_step, with
- *   no ECN mark.
+ *   no ECN mark; DSCP 46 arrives as 0xb8 and does not stay for the next
+ *   one. A run carries the DSCP in each of its datagrams.
+ * - sending in a turn: nothing leaves before the flush; then every datagram
+ *   arrives whole, in order and with its own DSCP, whatever of size, peer
+ *   and DSCP changes in between, past the store's count and octets, and
+ *   larger than the store. Outside of a turn each leaves at once.
+ * - the kernel's drops at the socket are read, and logged once per interval.
  * - send refused: empty, no run serving, AF_XDP with an unknown neighbour. */
 
 #include "app/http3/server/srvrun/srvrun.h"
@@ -45,7 +51,7 @@ static void srvudpt_hook(
   g_srvudpt.p    = dg.p;
   g_srvudpt.n    = dg.n;
   if (g_srvudpt.answer) {
-    CHECK(wired_server_udp_send(from, wired_span_of(dg.p, dg.n)) == 1);
+    CHECK(wired_server_udp_send(from, 0, wired_span_of(dg.p, dg.n)) == 1);
   }
 }
 
@@ -174,7 +180,7 @@ static void test_srvudp_run_owns_the_grease_switch(void) {
   CHECK(sr_start_once(&id, &opt) == 1);
   CHECK(wired_server_run_id()->no_grease_quic_bit == 1);
   CHECK(id.no_grease_quic_bit == 0);
-  CHECK(wired_server_udp_send(&to, wired_span_of(dg, 1)) == 0);
+  CHECK(wired_server_udp_send(&to, 0, wired_span_of(dg, 1)) == 0);
   srvudpt_off();
 }
 
@@ -184,19 +190,38 @@ static struct {
   i64      cfd;
   sockaddr srv;
   int      step;
-  u8       got[2][32];
-  usz      got_n[2];
-  u8       ecn[2];
-  u16      from_be[2];
+  u8       got[3][32];
+  usz      got_n[3];
+  int      tos[3]; /* the whole octet: DSCP and ECN */
+  u16      from_be[3];
 } g_srvudpe;
 
+/* One datagram into buf: its TOS (IPv4) or traffic class (IPv6) octet, -1
+ * when the kernel names none. Both are an int after the cmsg header
+ * (ip(7) IP_RECVTOS, ipv6(7) IPV6_RECVTCLASS). */
+static int srvudpt_read_tos(i64 fd, wired_mspan buf, usz* n, sockaddr* from) {
+  u8      c[WIRED_RECV_CMSG_CAP] = {0};
+  iovec   v                      = {buf.p, buf.n};
+  mmsghdr m                      = {0};
+  m.msg_hdr.msg_name             = from;
+  m.msg_hdr.msg_namelen          = sizeof *from;
+  m.msg_hdr.msg_iov              = &v;
+  m.msg_hdr.msg_iovlen           = 1;
+  m.msg_hdr.msg_control          = c;
+  m.msg_hdr.msg_controllen       = sizeof c;
+  CHECK(wired_arch_recvmmsg(fd, &m, 1, WIRED_MSG_DONTWAIT, 0) == 1);
+  *n = m.msg_len;
+  return m.msg_hdr.msg_controllen > WIRED_CMSG_HDR_LEN ? c[WIRED_CMSG_HDR_LEN]
+                                                       : -1;
+}
+
 static void srvudpe_read(int i) {
-  mmsg_buf b = {.buf = wired_mspan_of(g_srvudpe.got[i], 32)};
+  sockaddr from;
   CHECK(poll_wait_readable(g_srvudpe.cfd, 1000) > 0);
-  CHECK(wired_udp_recvmmsg_nowait(g_srvudpe.cfd, &b, 1) == 1);
-  g_srvudpe.got_n[i]   = b.len;
-  g_srvudpe.ecn[i]     = b.ecn;
-  g_srvudpe.from_be[i] = b.src.port_be;
+  g_srvudpe.tos[i] = srvudpt_read_tos(
+      g_srvudpe.cfd, wired_mspan_of(g_srvudpe.got[i], 32), &g_srvudpe.got_n[i],
+      &from);
+  g_srvudpe.from_be[i] = from.port_be;
 }
 
 static void srvudpe_step(void* ctx, u64 now_ms) {
@@ -206,11 +231,16 @@ static void srvudpe_step(void* ctx, u64 now_ms) {
   if (g_srvudpe.step == 1) {
     CHECK(wired_udp_send(g_srvudpe.cfd, &g_srvudpe.srv, wired_span_of(dg, 4)));
   }
-  if (g_srvudpt.calls && !g_srvudpe.got_n[0]) {
-    srvudpe_read(0);
-    CHECK(wired_server_udp_send(&g_srvudpt.peer, wired_span_of(dg, 3)) == 1);
-    CHECK(wired_server_udp_send(&g_srvudpt.peer, wired_span_of(dg, 0)) == 0);
+  if (g_srvudpe.got_n[0] && !g_srvudpe.got_n[1]) {
     srvudpe_read(1);
+    srvudpe_read(2);
+  }
+  if (g_srvudpt.calls && !g_srvudpe.got_n[0]) { /* it leaves after this */
+    srvudpe_read(0);
+    CHECK(
+        wired_server_udp_send(&g_srvudpt.peer, 46, wired_span_of(dg, 3)) == 1);
+    CHECK(wired_server_udp_send(&g_srvudpt.peer, 0, wired_span_of(dg, 3)) == 1);
+    CHECK(wired_server_udp_send(&g_srvudpt.peer, 0, wired_span_of(dg, 0)) == 0);
   }
   if (g_srvudpe.got_n[1] || g_srvudpe.step > 400) {
     __atomic_store_n(wired_srvrun_shutdown_word(), 1, __ATOMIC_RELEASE);
@@ -241,7 +271,12 @@ static void srvudpe_run(const sockaddr* srv) {
   wired_udp_close(g_srvudpe.cfd);
   CHECK(g_srvudpt.calls == 1);
   CHECK(g_srvudpe.got_n[0] == 4 && g_srvudpe.got_n[1] == 3);
-  CHECK(g_srvudpe.ecn[0] == 0 && g_srvudpe.ecn[1] == 0);
+  CHECK(g_srvudpe.got_n[2] == 3);
+  /* RFC 8837 5: 46 is EF; RFC 3168 5: the DSCP is above the two ECN bits,
+   * which stay 0. The mark is the one datagram's, not the socket's. */
+  CHECK(g_srvudpe.tos[0] == 0);
+  CHECK(g_srvudpe.tos[1] == 0xb8);
+  CHECK(g_srvudpe.tos[2] == 0);
   CHECK(g_srvudpe.from_be[0] == srv->port_be);
   CHECK(g_srvudpe.from_be[1] == srv->port_be);
   srvudpt_off();
@@ -280,12 +315,224 @@ static void test_srvudp_xdp_refuses_an_unknown_neighbour(void) {
   wired_udp_addr(&to, 9, (const u8[4]){192, 0, 2, 1});
   g_srvrun_env.udp_fd  = 3;
   g_srvrun_env.udp_xdp = &x;
-  CHECK(wired_server_udp_send(&to, wired_span_of(dg, 1)) == 0);
+  CHECK(wired_server_udp_send(&to, 0, wired_span_of(dg, 1)) == 0);
   g_srvrun_env.udp_xdp = 0;
   srvudpt_off();
 }
 
+/* ---- runs of datagrams in one sendmsg ---- */
+
+static struct {
+  i64      fd[2]; /* two receivers */
+  sockaddr at[2];
+  u8       b[40][1500];
+  usz      n[40]; /* octets of each */
+} g_srvudpq;
+
+static void srvudpq_open(void) {
+  for (u16 i = 0; i < 2; i++) {
+    g_srvudpq.fd[i] = wired_udp_socket();
+    wired_udp_addr(
+        &g_srvudpq.at[i], SRVUDPT_PORT + 1 + i, (const u8[4]){127, 0, 0, 1});
+    CHECK(wired_udp_bind(g_srvudpq.fd[i], &g_srvudpq.at[i]) == 0);
+    wired_udp_recvtos_enable(g_srvudpq.fd[i]);
+  }
+  g_srvrun_env.udp_fd      = wired_udp_socket();
+  g_srvrun_env.step_now_on = 1;
+  g_srvrun_env.udpq.n = g_srvrun_env.udpq.len = 0;
+}
+
+static void srvudpq_close(void) {
+  wired_udp_close(g_srvudpq.fd[0]);
+  wired_udp_close(g_srvudpq.fd[1]);
+  wired_udp_close(g_srvrun_env.udp_fd);
+  g_srvrun_env.step_now_on = 0;
+  srvudpt_off();
+}
+
+/* n octets of value v to receiver i. */
+static void srvudpq_send(int i, u8 dscp, u8 v, usz n) {
+  u8 dg[1500];
+  bytes_memset(dg, v, n);
+  CHECK(
+      wired_server_udp_send(&g_srvudpq.at[i], dscp, wired_span_of(dg, n)) == 1);
+}
+
+/* What receiver i has: how many. */
+static usz srvudpq_read(int i) {
+  mmsg_buf m[40] = {0};
+  i64      r;
+  for (usz k = 0; k < 40; k++) {
+    m[k].buf = wired_mspan_of(g_srvudpq.b[k], sizeof g_srvudpq.b[k]);
+  }
+  r = wired_udp_recvmmsg_nowait(g_srvudpq.fd[i], m, 40);
+  for (i64 k = 0; k < r; k++) {
+    g_srvudpq.n[k] = m[k].len;
+    CHECK(m[k].ecn == 0);
+  }
+  return r < 0 ? 0 : (usz)r;
+}
+
+/* The k-th one is n octets of value v. */
+static int srvudpq_is(usz k, u8 v, usz n) {
+  int ok = g_srvudpq.n[k] == n;
+  for (usz i = 0; i < n; i++) {
+    ok &= g_srvudpq.b[k][i] == v;
+  }
+  return ok;
+}
+
+static void test_srvudpq_run(void) {
+  srvudpq_open();
+  for (u8 v = 0; v < 5; v++) {
+    srvudpq_send(0, 34, v, 500);
+  }
+  CHECK(srvudpq_read(0) == 0 && g_srvrun_env.udpq.n == 5);
+  srvudpq_send(0, 34, 5, 120); /* the frame's end closes the run */
+  CHECK(g_srvrun_env.udpq.n == 0);
+  CHECK(srvudpq_read(0) == 6 && srvudpq_is(5, 5, 120));
+  for (u8 v = 0; v < 5; v++) {
+    CHECK(srvudpq_is(v, v, 500));
+  }
+  srvudpq_send(0, 0, 9, 1);
+  CHECK(srvudpq_read(0) == 0);
+  srvrun_udpq_flush(&g_srvrun_env);
+  srvrun_udpq_flush(&g_srvrun_env); /* nothing twice */
+  CHECK(srvudpq_read(0) == 1 && srvudpq_is(0, 9, 1));
+  srvudpq_close();
+}
+
+static void test_srvudpq_run_dscp(void) {
+  u8       b[1500];
+  usz      n;
+  sockaddr from;
+  srvudpq_open();
+  srvudpq_send(0, 46, 1, 400);
+  srvudpq_send(0, 46, 2, 400);
+  srvudpq_send(0, 0, 3, 400);
+  srvrun_udpq_flush(&g_srvrun_env);
+  for (int i = 0; i < 3; i++) {
+    int tos = srvudpt_read_tos(
+        g_srvudpq.fd[0], wired_mspan_of(b, sizeof b), &n, &from);
+    CHECK(tos == (i < 2 ? 0xb8 : 0) && n == 400 && b[0] == i + 1);
+  }
+  srvudpq_close();
+}
+
+static void test_srvudpq_changes(void) {
+  srvudpq_open();
+  srvudpq_send(0, 34, 1, 100);
+  srvudpq_send(0, 34, 2, 101); /* larger than the run's */
+  CHECK(g_srvrun_env.udpq.n == 1);
+  srvudpq_send(0, 46, 3, 101); /* another DSCP */
+  CHECK(g_srvrun_env.udpq.n == 1);
+  srvudpq_send(1, 46, 4, 101); /* another peer */
+  CHECK(g_srvrun_env.udpq.n == 1);
+  CHECK(srvudpq_read(1) == 0);
+  srvrun_udpq_flush(&g_srvrun_env);
+  CHECK(srvudpq_read(1) == 1 && srvudpq_is(0, 4, 101));
+  CHECK(srvudpq_read(0) == 3);
+  CHECK(srvudpq_is(0, 1, 100) && srvudpq_is(1, 2, 101));
+  CHECK(srvudpq_is(2, 3, 101));
+  srvudpq_close();
+}
+
+/* One more than fits, by count and by octets. */
+static void test_srvudpq_full(void) {
+  srvudpq_open();
+  for (u8 v = 0; v <= SRVRUN_UDPQ_SEGS; v++) {
+    srvudpq_send(0, 0, v, 10);
+  }
+  CHECK(g_srvrun_env.udpq.n == 1);
+  CHECK(srvudpq_read(0) == SRVRUN_UDPQ_SEGS);
+  CHECK(srvudpq_is(SRVRUN_UDPQ_SEGS - 1, SRVRUN_UDPQ_SEGS - 1, 10));
+  srvrun_udpq_flush(&g_srvrun_env);
+  CHECK(srvudpq_read(0) == 1 && srvudpq_is(0, SRVRUN_UDPQ_SEGS, 10));
+  for (u8 v = 0; v <= SRVRUN_UDPQ_CAP / 1200; v++) {
+    srvudpq_send(0, 0, v, 1200);
+  }
+  CHECK(g_srvrun_env.udpq.n == 1);
+  CHECK(srvudpq_read(0) == SRVRUN_UDPQ_CAP / 1200);
+  srvudpq_close();
+}
+
+/* A kernel that refuses a run as a whole (udp(7): UDP_SEGMENT needs
+ * checksums, which SO_NO_CHECK turns off) gets the datagrams one by one. */
+static void test_srvudpq_refused(void) {
+  int on = 1;
+  srvudpq_open();
+  CHECK(
+      wired_arch_setsockopt(
+          g_srvrun_env.udp_fd, WIRED_SOL_SOCKET, 11 /* SO_NO_CHECK */, &on,
+          sizeof on) == 0);
+  srvudpq_send(0, 34, 1, 700);
+  srvudpq_send(0, 34, 2, 700);
+  CHECK(
+      wired_udp_send_gso_tos(
+          g_srvrun_env.udp_fd, &g_srvudpq.at[0],
+          wired_span_of(g_srvrun_env.udpq.buf, 1400), 700, 0) < 0);
+  srvudpq_send(0, 34, 3, 30);
+  CHECK(srvudpq_read(0) == 3 && srvudpq_is(0, 1, 700));
+  CHECK(srvudpq_is(1, 2, 700) && srvudpq_is(2, 3, 30));
+  srvudpq_close();
+}
+
+static void test_srvudpq_at_once(void) {
+  static u8 big[SRVRUN_UDPQ_CAP + 1];
+  srvudpq_open();
+  srvudpq_send(0, 0, 1, 10);
+  CHECK(
+      wired_server_udp_send(
+          &g_srvudpq.at[0], 0, wired_span_of(big, sizeof big)) == 1);
+  CHECK(srvudpq_read(0) == 2 && srvudpq_is(0, 1, 10)); /* still in order */
+  g_srvrun_env.step_now_on = 0;
+  srvudpq_send(0, 0, 2, 10);
+  CHECK(g_srvrun_env.udpq.n == 0);
+  CHECK(srvudpq_read(0) == 1 && srvudpq_is(0, 2, 10));
+  srvudpq_close();
+}
+
+/* ---- drops ---- */
+
+/* More than the smallest receive buffer holds: what does not arrive is what
+ * the kernel counts. */
+static void test_srvudp_rxdrop(void) {
+  srvrun_cfg cfg = {.env = &g_srvrun_env};
+  u32        lost;
+  usz        got = 0, n;
+  int        min = 1;
+  srvudpq_open();
+  cfg.fd = g_srvudpq.fd[0];
+  wired_arch_setsockopt(
+      cfg.fd, WIRED_SOL_SOCKET, WIRED_SO_RCVBUF, &min, sizeof min);
+  CHECK(wired_udp_drops(cfg.fd, &lost) == 0 && lost == 0);
+  for (u8 v = 0; v < 30; v++) {
+    srvudpq_send(0, 0, v, 1200);
+  }
+  srvrun_udpq_flush(&g_srvrun_env);
+  while ((n = srvudpq_read(0)) != 0) {
+    got += n;
+  }
+  CHECK(wired_udp_drops(cfg.fd, &lost) == 0 && lost > 0 && lost + got == 30);
+  g_srvrun_env.rxdrop_n  = 0;
+  g_srvrun_env.rxdrop_ms = 5000;
+  srvrun_rxdrop_poll(&cfg, 5000 + SRVRUN_RXDROP_MS - 1);
+  CHECK(g_srvrun_env.rxdrop_n == 0);
+  srvrun_rxdrop_poll(&cfg, 5000 + SRVRUN_RXDROP_MS);
+  CHECK(g_srvrun_env.rxdrop_n == lost);
+  CHECK(wired_udp_drops(-1, &lost) < 0);
+  g_srvrun_env.rxdrop_n = 0;
+  srvudpq_close();
+}
+
 void test_srvrun_udp(void) {
+  test_srvudpq_run();
+  test_srvudpq_run_dscp();
+  test_srvudpq_changes();
+  test_srvudpq_full();
+  test_srvudpq_refused();
+  test_srvudpq_at_once();
+  test_srvudp_rxdrop();
   test_srvudp_takes_every_first_byte_without_the_quic_bit();
   test_srvudp_without_a_hook_quic_keeps_every_byte();
   test_srvudp_leaves_empty_and_other_listeners_alone();

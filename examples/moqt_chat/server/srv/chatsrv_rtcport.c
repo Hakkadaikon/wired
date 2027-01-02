@@ -64,7 +64,7 @@ void chatsrv_rtcport_send(void* ctx, const rtcaddr* to, wired_span dg) {
       .family = WIRED_AF_INET6, .port_be = be_get_be16((const u8*)&to->port)};
   (void)ctx;
   wired_rtc_addr_out(to, sa.addr);
-  (void)wired_server_udp_send(&sa, dg);
+  (void)wired_server_udp_send(&sa, 0, dg);
 }
 
 chatrtc_hub chatsrv_rtcport_hub(chatsrv* v) {

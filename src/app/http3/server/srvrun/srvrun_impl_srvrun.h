@@ -914,6 +914,21 @@ static inline usz srvrun_ack_cap(u64 room, u64 used) {
  * size its rxstorage member. */
 #define SRVRUN_RX_BATCH 16
 
+/* Datagrams wired_server_udp_send takes in one sendmsg: a video frame for
+ * one peer is a run of equal ones. 32 x 500 octets, or 13 of 1200. */
+#define SRVRUN_UDPQ_SEGS 32
+#define SRVRUN_UDPQ_CAP 16000
+/* One run on its way out (srvrun_udp_stage.c): n datagrams of seg octets, of
+ * which the last may be shorter, back to back in buf. */
+typedef struct {
+  sockaddr to;
+  u8       dscp;
+  usz      n;
+  usz      seg;
+  usz      len;
+  u8       buf[SRVRUN_UDPQ_CAP];
+} srvrun_udpq;
+
 /* One server loop instance's whole mutable state, formerly a set of separate
  * file-scope globals (a single-threaded server needed exactly one instance of
  * each). Bundled into one struct, still with exactly one process-wide
@@ -1089,6 +1104,11 @@ struct wired_srvrun_env {
   void*               on_udp_ctx;
   i64                 udp_fd;
   wired_srvxdp*       udp_xdp;
+  srvrun_udpq         udpq;
+  /* What the kernel had dropped at the main socket when that was last read
+   * (srvrun_rxdrop.c), and when. */
+  u32 rxdrop_n;
+  u64 rxdrop_ms;
 };
 
 #endif

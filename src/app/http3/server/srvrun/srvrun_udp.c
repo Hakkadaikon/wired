@@ -11,6 +11,8 @@ void srvrun_udp_take(const srvrun_cfg* cfg, const wired_srvrun_opt* opt) {
   env->on_udp_ctx       = opt->on_udp_ctx;
   env->udp_fd           = cfg->fd;
   env->udp_xdp          = cfg->xdp;
+  env->udpq.n = env->udpq.len = 0;
+  env->rxdrop_n               = 0;
   if (opt->on_udp) {
     cfg->id->no_grease_quic_bit = 1; /* RFC 9443 3 */
   }
@@ -35,13 +37,13 @@ int srvrun_udp_taken(const srvrun_step_ctx* ctx, wired_mspan dg) {
   return 1;
 }
 
-static i64 srvrun_udp_out(
-    const wired_srvrun_env* env, const sockaddr* to, wired_span dg) {
-  return env->udp_xdp ? wired_srvxdp_send(env->udp_xdp, to, dg)
-                      : wired_udp_send_tos(env->udp_fd, to, dg, 0);
+static int srvrun_udp_out(
+    wired_srvrun_env* env, const sockaddr* to, u8 dscp, wired_span dg) {
+  return env->udp_xdp ? wired_srvxdp_send(env->udp_xdp, to, dg) > 0
+                      : srvrun_udpq_put(env, to, dscp, dg);
 }
 
-int wired_server_udp_send(const sockaddr* to, wired_span dg) {
-  const wired_srvrun_env* env = srvrun_caller_env();
-  return env->udp_fd && dg.n && srvrun_udp_out(env, to, dg) > 0;
+int wired_server_udp_send(const sockaddr* to, u8 dscp, wired_span dg) {
+  wired_srvrun_env* env = srvrun_caller_env();
+  return env->udp_fd && dg.n && srvrun_udp_out(env, to, dscp, dg);
 }
