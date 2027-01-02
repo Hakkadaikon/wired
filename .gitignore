@@ -29,6 +29,7 @@
 /fuzz/fuzz_h1post
 /fuzz/fuzz_rtcsdp
 /fuzz/fuzz_dtls
+/fuzz/fuzz_sctp
 /fuzz/crash-*
 /fuzz/leak-*
 /fuzz/oom-*
