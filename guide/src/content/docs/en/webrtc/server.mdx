@@ -38,7 +38,8 @@ datagram.
   | 20 to 63 | DTLS | the handshake (TLS for datagrams), and messages |
   | 128 to 191 | RTP and RTCP | voice, video and reports about them |
 
-- `wired_server_udp_send` sends from the same port. It may only be called
+- `wired_server_udp_send` sends from the same port, marked with the DSCP it is
+  given (0 = none; see the priorities in `wired_rtc_cfg`). It may only be called
   from a hook of the running server.
 - The sender address of a UDP datagram can be forged. Until your protocol
   has checked who is there, never send more bytes than you received.
@@ -76,12 +77,12 @@ static void on_udp(
   wired_rtc_on_udp(&g_rtc, now_ms, &a, dg);
 }
 
-static void rtc_send(void* ctx, const rtcaddr* to, wired_span dg) {
+static void rtc_send(void* ctx, const rtcaddr* to, u8 dscp, wired_span dg) {
   sockaddr sa = {
       .family = WIRED_AF_INET6, .port_be = be_get_be16((const u8*)&to->port)};
   (void)ctx;
   wired_rtc_addr_out(to, sa.addr);
-  wired_server_udp_send(&sa, dg);
+  wired_server_udp_send(&sa, dscp, dg);
 }
 
 /* POST /rtc: the body is the offer, the response body is the answer.

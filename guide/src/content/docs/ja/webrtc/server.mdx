@@ -36,7 +36,7 @@ QUIC ではないデータグラムを受け取るフックと、その上に作
   | 20〜63 | DTLS | ハンドシェイク（データグラム用の TLS）とメッセージ |
   | 128〜191 | RTP と RTCP | 音声と映像、およびその受信状況の報告 |
 
-- `wired_server_udp_send` は同じポートから送ります。
+- `wired_server_udp_send` は同じポートから、渡された DSCP を付けて送ります(0 は印なしです。優先度は `wired_rtc_cfg` で選びます)。
   動いているサーバーのフックの中からだけ呼べます。
 - UDP の送信元アドレスは偽装できます。
   相手を確かめるまでは、受け取ったバイト数より多く送り返さないでください。
@@ -73,12 +73,12 @@ static void on_udp(
   wired_rtc_on_udp(&g_rtc, now_ms, &a, dg);
 }
 
-static void rtc_send(void* ctx, const rtcaddr* to, wired_span dg) {
+static void rtc_send(void* ctx, const rtcaddr* to, u8 dscp, wired_span dg) {
   sockaddr sa = {
       .family = WIRED_AF_INET6, .port_be = be_get_be16((const u8*)&to->port)};
   (void)ctx;
   wired_rtc_addr_out(to, sa.addr);
-  wired_server_udp_send(&sa, dg);
+  wired_server_udp_send(&sa, dscp, dg);
 }
 
 /* POST /rtc: body がオファー、レスポンスの body がアンサー。
