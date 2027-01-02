@@ -38,7 +38,9 @@ static int chatrtc_vdn_old(
 }
 
 /* A new frame: 90 kHz from the clock, never the same twice. Frames of one
- * step count on from there, far less than a second's worth of them. */
+ * step count on from there, far less than a second's worth of them. The
+ * PictureID counts the frames the browser gets something of (RFC 7741 4.2),
+ * see chatrtc_vdn_refused. */
 static void chatrtc_vdn_stamp(const chatrtc* c, chatrtc_vdn* v) {
   u32 ts = (u32)(c->now_ms * 90);
   v->ts  = v->ts - ts < 90000 ? v->ts + 1 : ts;
@@ -59,6 +61,13 @@ static int chatrtc_vdn_rtp(
       wired_span_of(b, VP8PL_DESC_LEN + k->data.n));
 }
 
+/* Left out on purpose: no packet is missing for the receiver, and a frame
+ * none of which went out has no PictureID. */
+static void chatrtc_vdn_refused(chatrtc_vdn* v, const chatrtc_chunk* k) {
+  v->pid  = (v->pid - (k->idx == 0)) & 0x7FFF;
+  v->need = 1;
+}
+
 static void chatrtc_vdn_send(
     chatrtc* c, chatrtc_vdn* v, usz peer, usz m, const chatrtc_chunk* k) {
   if (k->idx == 0) {
@@ -69,7 +78,7 @@ static void chatrtc_vdn_send(
   v->count = k->count;
   v->ms    = c->now_ms;
   if (!chatrtc_vdn_rtp(c, v, peer, m, k)) {
-    chatrtc_vdn_broken(c, v, peer, m);
+    chatrtc_vdn_refused(v, k);
   }
 }
 
@@ -108,7 +117,7 @@ void chatrtc_vdn_obj(
     chatrtc* c, chatrtc_sess* s, usz j, usz kind, const chatrtc_obj* o) {
   chatrtc_chunk k = chatrtc_vdn_read(o->payload);
   chatrtc_vdn*  v = &s->mate[j].video[kind - CHATRTC_CAMERA];
-  usz           m = chatrtc_mline(kind) + j;
+  usz           m = chatrtc_line_of(s, kind, j);
   if (chatrtc_vdn_old(c, v, &k, o->group)) {
     return;
   }
@@ -119,13 +128,12 @@ void chatrtc_vdn_obj(
   }
 }
 
-/* The browser lost the picture (PLI): noted, the step asks. Below the first
- * video m-line the difference is a large number. */
+/* The browser lost the picture (PLI): noted, the step asks. */
 void chatrtc_on_keyreq(void* ctx, usz peer, usz m) {
-  chatrtc_sess* s    = chatrtc_by_peer(ctx, peer);
-  usz           slot = m - chatrtc_mline(CHATRTC_CAMERA);
-  if (s && slot < (usz)2 * CHATRTC_MATES) {
-    usz kind = CHATRTC_CAMERA + slot / CHATRTC_MATES;
-    s->mate[slot % CHATRTC_MATES].sub[kind].ask = 1;
+  chatrtc_sess* s = chatrtc_by_peer(ctx, peer);
+  usz           k = s ? chatrtc_line_use(&s->line, m) : CHATRTC_USES;
+  if (k < CHATRTC_USES) { /* a voice's ask is not looked at */
+    usz kind = CHATRTC_AUDIO + k / CHATRTC_MATES;
+    s->mate[k % CHATRTC_MATES].sub[kind].ask = 1;
   }
 }

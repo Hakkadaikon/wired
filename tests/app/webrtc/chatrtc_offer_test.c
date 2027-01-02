@@ -30,6 +30,17 @@ static int rtj_said(const char* why) {
   return wired_span_eq_cstr(wired_span_of(rtj_out.p, rtj_out.len), why);
 }
 
+/* 200's body: 32 hex digits, a line feed and sdp; rtj_key then has them. */
+static char rtj_key[33];
+static int  rtj_answered(const char* sdp) {
+  wired_span b = wired_span_of(rtj_out.p, rtj_out.len);
+  if (b.n < 33 || b.p[32] != '\n') {
+    return 0;
+  }
+  bytes_memcpy(rtj_key, b.p, 32);
+  return wired_span_eq_cstr(bytes_sub(b, 33, b.n), sdp);
+}
+
 static usz rtj_used(void) {
   usz n = 0;
   for (usz i = 0; i < CHATRTC_PEERS; i++) {
@@ -38,16 +49,25 @@ static usz rtj_used(void) {
   return n;
 }
 
+/* The sections of the nine uses, '-' for none, and the ones received. */
+static int rtj_lines_are(const char* m, u16 takes) {
+  int ok = rtx_c.s[0].line.takes == takes;
+  for (usz k = 0; k < CHATRTC_USES; k++) {
+    ok &= rtx_c.s[0].line.m[k] == (m[k] == '-' ? 0xff : m[k] - '0');
+  }
+  return ok;
+}
+
 static void test_chatrtc_offer_taken(void) {
   wired_span body = rtx_offer_body("", 3, 6, 1);
   rtx_init(0);
   rtx_peer = 7;
-  CHECK(rtj_post(rtx_target(2), body) == 200 && rtj_said("answer"));
+  CHECK(rtj_post(rtx_target(2), body) == 200 && rtj_answered("answer"));
   const rtx_ev* e = rtx_nth(&rtx_br, 'a', 7, -1, 0);
   CHECK(e && e->n == body.n - 1); /* without the empty token line */
   CHECK(e && e->b[0] == 'v');
   CHECK(rtj_used() == 1 && rtx_c.s[0].peer == 7 && rtx_c.s[0].me == 1);
-  CHECK(rtx_c.s[0].mlines == 9);
+  CHECK(rtj_lines_are("012345678", 0x1ff));
 }
 
 /* The token line is the SETUP's token, signed for the path a MoQT client
@@ -108,19 +128,28 @@ static void test_chatrtc_offer_bad_sdp(void) {
   CHECK(rtj_post(rtx_target(1), wired_span_cstr("{}")) == 400);
   CHECK(rtj_post(rtx_target(1), wired_span_of(ok.p + 1, ok.n - 1)) == 400);
   CHECK(rtj_post(rtx_target(1), wired_span_of(ok.p, 60)) == 400);
-  CHECK(rtj_lines(4, 5, 1) == 400); /* video comes fourth */
-  CHECK(rtj_lines(2, 6, 1) == 400);
+  CHECK(rtj_lines(4, 5, 1) == 400); /* nobody's fourth audio section */
   CHECK(rtj_lines(3, 7, 1) == 400);
   CHECK(rtj_used() == 0);
   CHECK(rtx_nth(&rtx_nat, 'c', 0, -1, 0) == 0);
 }
 
-/* Trailing sections may be missing. */
-static void test_chatrtc_offer_short(void) {
+/* Each section gets its use by its place among those of its kind, wherever
+ * the others are. */
+static void rtj_layout(const char* kinds, const char* m, u16 takes) {
   rtx_init(0);
-  CHECK(rtj_lines(1, 0, 0) == 200 && rtx_c.s[0].mlines == 1);
-  rtx_init(0);
-  CHECK(rtj_lines(3, 1, 1) == 200 && rtx_c.s[0].mlines == 4);
+  CHECK(rtj_post(rtx_target(1), rtx_offer_of("", kinds)) == 200);
+  CHECK(rtj_lines_are(m, takes));
+}
+
+static void test_chatrtc_offer_layouts(void) {
+  rtj_layout("A", "0--------", 1);
+  rtj_layout("AaaVD", "0123-----", 0xf);
+  rtj_layout("D", "---------", 0);
+  rtj_layout("DVvAa", "34-12----", 0x1b);
+  rtj_layout("AaVvvVvv", "01-234567", 0x1fb);
+  /* only what the browser receives on is sent */
+  rtj_layout("sxaVywv", "0123456--", 0x4c);
 }
 
 /* Refused or not answered: no slot, no seat and no id stays taken. */
@@ -270,13 +299,113 @@ static void test_chatrtc_offer_then_older_step(void) {
   CHECK(rtx_c.now_ms == rtx_now);
 }
 
+/* --- later offers (rtc/chatrtc_again.c) --- */
+
+/* user<id>'s join as peer, its value in rtj_key. */
+static void rtj_seat(int id, int peer) {
+  rtx_peer = peer;
+  CHECK(rtj_join(id, "") == 200 && rtj_answered("answer"));
+  chatrtc_on_up(&rtx_c, (usz)peer);
+  rtx_step(1);
+}
+
+static u16 rtj_again(const char* key, const char* kinds) {
+  return rtj_post(wired_span_cstr("/rtc?again=1"), rtx_offer_of(key, kinds));
+}
+
+/* The session's own browser gets a new answer and keeps its seat. */
+static void test_chatrtc_again_taken(void) {
+  char key[33];
+  rtx_init(0);
+  rtj_seat(1, 5);
+  bytes_memcpy(key, rtj_key, sizeof key);
+  CHECK(rtj_again(key, "AaaVvvVvvD") == 200);
+  CHECK(rtj_answered("again") && wired_cstr_eq(rtj_key, key));
+  const rtx_ev* e = rtx_nth(&rtx_br, 'b', 5, -1, 0);
+  CHECK(e && e->b[0] == 'v');
+  CHECK(rtj_used() == 1 && rtx_c.s[0].up && rtx_c.s[0].peer == 5);
+  CHECK(rtx_count(&rtx_br, 'a', 5, -1) == 1);
+  CHECK(rtx_count(&rtx_br, 'c', 5, -1) == 0);
+}
+
+/* Without the session's value nobody gets at a peer: each browser's value is
+ * its own, and one that is over has none. */
+static void test_chatrtc_again_only_ones_own(void) {
+  static const char* const bad[] = {
+      "", "0", "00000000000000000000000000000000",
+      "0123456789abcdef0123456789abcdeg"};
+  char a[34];
+  rtx_init(0);
+  rtj_seat(1, 5);
+  bytes_memcpy(a, rtj_key, 33);
+  rtj_seat(2, 6);
+  CHECK(!wired_cstr_eq(a, rtj_key));
+  for (usz i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+    CHECK(rtj_again(bad[i], "Aaa") == 404 && rtj_said("no-session"));
+  }
+  CHECK(
+      rtj_post(wired_span_cstr("/rtc?again=1"), wired_span_cstr("no line")) ==
+      404);
+  a[0] ^= 1; /* still a hex digit, or none */
+  CHECK(rtj_again(a, "Aaa") == 404);
+  a[0] ^= 1;
+  a[32] = '0';
+  a[33] = 0;
+  CHECK(rtj_again(a, "Aaa") == 404);
+  a[32] = 0;
+  CHECK(rtx_count(&rtx_br, 'b', 5, -1) + rtx_count(&rtx_br, 'b', 6, -1) == 0);
+  CHECK(rtj_again(a, "Aaa") == 200 && rtx_count(&rtx_br, 'b', 5, -1) == 1);
+  chatrtc_on_gone(&rtx_c, 5);
+  CHECK(rtj_again(a, "Aaa") == 404);
+  rtx_step(1);
+  CHECK(rtj_again(a, "Aaa") == 404);
+}
+
+/* A refused offer leaves everything as it was, the sections too. */
+static void test_chatrtc_again_refused(void) {
+  rtx_init(0);
+  rtj_seat(1, 5);
+  CHECK(rtj_again(rtj_key, "Aaaa") == 400 && rtj_said("bad-offer"));
+  CHECK(rtx_count(&rtx_br, 'b', 5, -1) == 0);
+  rtx_reoffer_ok = 0;
+  CHECK(rtj_again(rtj_key, "A") == 400 && rtj_said("bad-offer"));
+  CHECK(rtj_lines_are("012345678", 0x1ff));
+  CHECK(rtj_used() == 1 && rtx_count(&rtx_br, 'c', 5, -1) == 0);
+}
+
+/* A later offer counts like any other for its address. */
+static void test_chatrtc_again_rate(void) {
+  wired_span t = wired_span_cstr("/rtc?again=1");
+  rtx_init(0);
+  rtj_seat(1, 5);
+  rtx_step(10000);
+  for (int i = 0; i < 4; i++) {
+    CHECK(rtj_from(77, 0, t, rtx_offer_of(rtj_key, "A")) == 200);
+  }
+  CHECK(rtj_from(77, 0, t, rtx_offer_of(rtj_key, "A")) == 429);
+}
+
+/* No value, no session: the seat is given back. */
+static void test_chatrtc_offer_no_random(void) {
+  rtx_init(0);
+  rng_test_fail_after(0);
+  CHECK(rtj_join(1, "") == 503 && rtj_said("no-slot"));
+  rng_test_fail_after(-1);
+  CHECK(rtj_used() == 0);
+}
+
 void test_chatrtc_offer(void) {
+  test_chatrtc_again_taken();
+  test_chatrtc_again_only_ones_own();
+  test_chatrtc_again_refused();
+  test_chatrtc_again_rate();
+  test_chatrtc_offer_no_random();
   test_chatrtc_offer_then_older_step();
   test_chatrtc_offer_taken();
   test_chatrtc_offer_token();
   test_chatrtc_offer_bad_query();
   test_chatrtc_offer_bad_sdp();
-  test_chatrtc_offer_short();
+  test_chatrtc_offer_layouts();
   test_chatrtc_offer_leaves_nothing();
   test_chatrtc_offer_slots();
   test_chatrtc_offer_evicts_silent();

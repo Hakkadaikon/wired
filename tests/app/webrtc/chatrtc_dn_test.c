@@ -642,7 +642,117 @@ static void test_chatrtc_dn_noise(void) {
   CHECK(rtx_reentered == 0);
 }
 
+/* --- a later offer (rtc/chatrtc_line.c) --- */
+
+/* Voice and camera go to the sections of the newest offer; the camera from a
+ * key frame on, which its sender is asked for again. */
+static void test_chatrtc_dn_sections_move(void) {
+  chatrtc_sess* s = rtx_dn_camera();
+  chatrtc_lines l = *rtx_lines(9);
+  rtx_nat_ok();
+  rtx_dn_group(26, 100);
+  rtx_dn_chunk(0, 0, 1, 1);
+  rtx_dn_voice(1, 0, 0);
+  CHECK(rtx_count(&rtx_br, 'r', 5, 3) == 1);
+  CHECK(rtx_count(&rtx_br, 'r', 5, 0) == 1);
+  l.m[0] = 9;
+  l.m[3] = 10;
+  chatrtc_lines_set(s, &l);
+  rtx_steps(2, 1);
+  rtx_logs_clear();
+  rtx_dn_voice(2, 0, 0);
+  rtx_dn_group(30, 101);
+  rtx_dn_chunk(1, 0, 1, 1);
+  CHECK(rtx_count(&rtx_br, 'r', 5, 9) == 1);
+  CHECK(rtx_count(&rtx_br, 'r', 5, 10) == 1);
+  CHECK(rtx_br.n == 2 && !s->shut && !rtx_reentered);
+}
+
+/* A section the browser stops receiving on costs the room nothing more: the
+ * subscription ends, and a new one begins when it receives again. */
+static void test_chatrtc_dn_section_stops(void) {
+  chatrtc_sess* s = rtx_dn_join();
+  chatrtc_lines l = *rtx_lines(9);
+  l.takes &= (u16)~1u;
+  chatrtc_lines_set(s, &l);
+  rtx_step(1);
+  CHECK(s->mate[0].sub[CHATRTC_AUDIO].st == CHATRTC_SUB_FREE);
+  CHECK(s->mate[0].sub[CHATRTC_CHAT].st == CHATRTC_SUB_LIVE);
+  rtx_dn_voice(1, 0, 0);
+  CHECK(rtx_count(&rtx_br, 'r', 5, -1) == 0);
+  chatrtc_lines_set(s, rtx_lines(9));
+  rtx_steps(2, 1);
+  CHECK(s->mate[0].sub[CHATRTC_AUDIO].st == CHATRTC_SUB_LIVE);
+  rtx_dn_voice(2, 0, 0);
+  CHECK(rtx_count(&rtx_br, 'r', 5, 0) == 1);
+  /* an offer that changes nothing leaves every subscription alone */
+  u64 sid = s->mate[0].sub[CHATRTC_AUDIO].sid;
+  chatrtc_lines_set(s, rtx_lines(9));
+  rtx_steps(2, 1);
+  CHECK(s->mate[0].sub[CHATRTC_AUDIO].sid == sid);
+}
+
+/* --- rates --- */
+
+/* While the path has no room for video its sender is not asked for a key
+ * frame; once there is, it is. */
+static void test_chatrtc_dn_no_room_no_key(void) {
+  rtx_dn_camera();
+  rtx_nat_ok();
+  rtx_dn_group(26, 100);
+  rtx_taking = 0;
+  rtx_dn_chunk(0, 0, 1, 1); /* over the budget: the picture is broken */
+  rtx_taking = 1;
+  rtx_wants  = 0;
+  rtx_nat.n  = 0;
+  rtx_pli_storm(200);
+  CHECK(rtx_ngr() == 0);
+  rtx_wants = 1;
+  rtx_step(20);
+  CHECK(rtx_ngr() == 1);
+}
+
+static u16 rtx_pid(usz i) {
+  return be_get_be16(rtx_rtp_at(3, i)->b + 2) & 0x7FFF;
+}
+
+/* Frames the path has no room for are no loss: no sequence number is left
+ * out, and the next picture's PictureID follows the last one shown (RFC 7741
+ * 4.2), also when the cut came inside a frame. */
+static void test_chatrtc_dn_left_out_ids(void) {
+  u16 first;
+  rtx_dn_camera();
+  rtx_nat_ok();
+  rtx_dn_group(26, 100);
+  rtx_dn_chunk(0, 0, 1, 1);
+  first      = rtx_pid(0);
+  rtx_taking = 0;
+  rtx_dn_chunk(1, 0, 1, 0);
+  rtx_dn_group(30, 101); /* and a whole Group */
+  rtx_dn_chunk(0, 0, 1, 1);
+  rtx_taking = 1;
+  rtx_br.n   = 0;
+  rtx_dn_chunk(1, 0, 1, 0);
+  CHECK(rtx_br.n == 0); /* nothing before a key frame */
+  rtx_dn_group(34, 102);
+  rtx_dn_chunk(0, 0, 2, 1);
+  CHECK(rtx_count(&rtx_br, 'r', 5, 3) == 1);
+  CHECK(rtx_pid(0) == ((first + 1) & 0x7FFF));
+  rtx_taking = 0;
+  rtx_dn_chunk(0, 1, 2, 1); /* cut after its first packet */
+  rtx_taking = 1;
+  rtx_br.n   = 0;
+  rtx_dn_group(38, 103);
+  rtx_dn_chunk(0, 0, 1, 1);
+  CHECK(rtx_pid(0) == ((first + 2) & 0x7FFF));
+  CHECK(rtx_count(&rtx_br, 's', 5, 3) == 0);
+}
+
 void test_chatrtc_dn(void) {
+  test_chatrtc_dn_left_out_ids();
+  test_chatrtc_dn_sections_move();
+  test_chatrtc_dn_section_stops();
+  test_chatrtc_dn_no_room_no_key();
   test_chatrtc_dn_voice();
   test_chatrtc_dn_voice_loss();
   test_chatrtc_dn_voice_resumes();

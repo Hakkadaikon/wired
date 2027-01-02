@@ -104,6 +104,6 @@ void chatrtc_dn_obj(
     chatrtc* c, chatrtc_sess* s, usz j, usz kind, const chatrtc_obj* o) {
   if (o->payload.n > 2 && o->payload.n <= CHATRTC_DN_MAX) {
     chatrtc_dn_frame(
-        c, &s->mate[j].audio, (usz)s->peer, chatrtc_mline(kind) + j, o);
+        c, &s->mate[j].audio, (usz)s->peer, chatrtc_line_of(s, kind, j), o);
   }
 }

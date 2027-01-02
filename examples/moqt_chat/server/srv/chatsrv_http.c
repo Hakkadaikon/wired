@@ -1,4 +1,4 @@
-/* moqt_chat's plain HTTP/3 answers: POST /rtc with --rtc, as on the TCP side
+/* moqt_chat's plain HTTP/3 answers: POST /rtc with --webrtc, as on the TCP side
  * (srv/chatsrv_rtc.c), and a hint for everything else. */
 
 #include "moqt_chat/server/srv/chatsrv_impl.h"

@@ -90,9 +90,9 @@ int chatrtc_joined(const chatrtc_sess* s) {
   return ok;
 }
 
-void chatrtc_bind(chatrtc_sess* s, usz peer, usz mlines) {
-  s->peer   = (i32)peer;
-  s->mlines = (u8)mlines;
+void chatrtc_bind(chatrtc_sess* s, usz peer, const chatrtc_lines* l) {
+  s->peer = (i32)peer;
+  s->line = *l;
 }
 
 void chatrtc_end(chatrtc* c, chatrtc_sess* s) {
@@ -169,6 +169,7 @@ void chatrtc_step(chatrtc* c, u64 now_ms) {
   for (usz i = 0; i < CHATRTC_PEERS; i++) {
     chatrtc_slot_step(c, &c->s[i]);
   }
+  chatrtc_bw_step(c);
 }
 
 void chatrtc_on_up(void* ctx, usz peer) {

@@ -14,6 +14,8 @@
  * srv/chatsrv_lobby.c   the lobby listener and status publisher
  * srv/chatsrv_qmux.c    the QMux TCP listener (TLS and WebSocket)
  * srv/chatsrv_rtc.c     plain WebRTC browsers: POST /rtc, UDP, STUN answers
+ * srv/chatsrv_rtcaddr.c the addresses their answers name
+ * srv/chatsrv_rtclog.c  what their media went through, logged
  * srv/chatsrv_rtcport.c the calls between hub, bridge, peers and UDP port
  * srv/chatsrv_rtcio.c   the hub's io table with their sessions taken out
  * srv/chatsrv_http.c    the plain HTTP/3 answers
@@ -84,8 +86,8 @@ void chatsrv_callbacks(chatsrv* v, wired_srvrun_opt* run);
 /* --qmux-port (when set) as the run's TCP side: the moqt-NNqx ALPNs in
  * v's storage and the WebSocket path (srv/chatsrv_qmux.c). */
 void chatsrv_qmux_setup(chatsrv* v, wired_srvrun_opt* run, const chatcfg* cfg);
-/* --rtc and --rtc-stun (when set), after chatsrv_callbacks: wraps the hub's
- * io and the run's step, takes the run's UDP hook and POST path
+/* --webrtc and --webrtc-stun (when set), after chatsrv_callbacks: wraps the
+ * hub's io and the run's step, takes the run's UDP hook and POST path
  * (srv/chatsrv_rtc.c). */
 void chatsrv_rtc_setup(chatsrv* v, wired_srvrun_opt* run, const chatcfg* cfg);
 /* The raw-QUIC ALPN list: the hub's protocol list chatsrv_callbacks

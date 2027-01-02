@@ -88,10 +88,10 @@ static void chatrtc_vup_frame(
   chatrtc_vup_announce(c, s, kind, v);
 }
 
-/* The video kind m-line m sends, or 0. */
-static usz chatrtc_vup_kind(usz m) {
+/* The video kind section m sends, or 0. */
+static usz chatrtc_vup_kind(const chatrtc_sess* s, usz m) {
   for (usz k = CHATRTC_CAMERA; k < CHATRTC_KINDS; k++) {
-    if (m == chatrtc_mline(k)) {
+    if (m == chatrtc_line_of(s, k, 0)) {
       return k;
     }
   }
@@ -107,7 +107,7 @@ static u16 chatrtc_frame_count(usz n) {
 /* key is not trusted: the frame itself says. */
 void chatrtc_on_frame(void* ctx, usz peer, usz m, wired_span vp8, int key) {
   chatrtc_sess* s    = chatrtc_by_peer(ctx, peer);
-  usz           kind = s ? chatrtc_vup_kind(m) : 0;
+  usz           kind = s ? chatrtc_vup_kind(s, m) : 0;
   chatrtc_frame f    = {.data = vp8, .count = chatrtc_frame_count(vp8.n)};
   (void)key;
   f.key = (u8)chatrtc_key_ok(vp8);
@@ -118,9 +118,20 @@ void chatrtc_on_frame(void* ctx, usz peer, usz m, wired_span vp8, int key) {
 
 /* --- key frames --- */
 
-static int chatrtc_vup_ask_due(const chatrtc* c, const chatrtc_vup* v) {
-  return (v->got & (c->now_ms >= v->due_ms)) |
-         (v->want & (c->now_ms >= v->ask_ms));
+/* The periodic one. Until the track is announced nobody can have subscribed,
+ * and its first Group needs a key frame; from then on it is asked for only
+ * when somebody can use it. */
+static int chatrtc_vup_due(
+    const chatrtc* c, const chatrtc_sess* s, usz kind, const chatrtc_vup* v) {
+  return (v->got & (c->now_ms >= v->due_ms)) &&
+         (!v->ns_sid || chatrtc_bw_used(c, s, kind));
+}
+
+/* Or a subscriber asked: one of this bridge does so only when its path has
+ * room. */
+static int chatrtc_vup_asks(
+    const chatrtc* c, const chatrtc_sess* s, usz kind, const chatrtc_vup* v) {
+  return (v->want & (c->now_ms >= v->ask_ms)) || chatrtc_vup_due(c, s, kind, v);
 }
 
 static int chatrtc_vup_idle(const chatrtc* c, const chatrtc_vup* v) {
@@ -137,11 +148,11 @@ static void chatrtc_vup_withdraw(chatrtc* c, chatrtc_sess* s, chatrtc_vup* v) {
 
 static void chatrtc_vup_kind_step(chatrtc* c, chatrtc_sess* s, usz kind) {
   chatrtc_vup* v = &s->vup[kind - CHATRTC_CAMERA];
-  if (chatrtc_vup_ask_due(c, v)) {
+  if (chatrtc_vup_asks(c, s, kind, v)) {
     v->want = v->got = 0;
     v->ask_ms        = c->now_ms + CHATRTC_WANT_MS;
     v->due_ms        = c->now_ms + CHATRTC_GROUP_MS;
-    c->media.ask_key(c->media.ctx, (usz)s->peer, chatrtc_mline(kind));
+    c->media.ask_key(c->media.ctx, (usz)s->peer, chatrtc_line_of(s, kind, 0));
   }
   if (chatrtc_vup_idle(c, v)) {
     chatrtc_group_end(c, s, v);

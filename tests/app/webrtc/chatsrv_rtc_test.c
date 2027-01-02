@@ -1,4 +1,4 @@
-/* The WebRTC bridge in the server: --rtc's flags (cli/chatcfg_rtc.c), the
+/* The WebRTC bridge in the server: --webrtc's flags (cli/chatcfg_rtc.c), the
  * hub's wrapped io (srv/chatsrv_rtcio.c), the run's hooks with the real peer
  * layer (srv/chatsrv_rtc.c) and the HTTP/3 answers (srv/chatsrv_http.c). */
 #include "chatrtc_fixture.h"
@@ -33,11 +33,15 @@ static int csr_ip_is(u8 a, u8 b, u8 c, u8 d) {
 
 static void test_chatcfg_rtc_flags(void) {
   char* none[] = {"s", 0, 0};
-  char* flag[] = {"s", "--rtc", "--rtc-ip", "192.0.2.7", 0, 0};
-  char* env[]  = {
-      "s", 0, "WIRED_RTC=1", "WIRED_RTC_IP=192.0.2.8", "WIRED_RTC_STUN=1", 0};
-  char* lo[]  = {"s", "--rtc-loopback", 0, 0};
-  char* off[] = {"s", "--rtc-stun", 0, "WIRED_RTC=0", 0};
+  char* flag[] = {"s", "--webrtc", "--webrtc-ip", "192.0.2.7", 0, 0};
+  char* env[]  = {"s",
+                  0,
+                  "WIRED_WEBRTC=1",
+                  "WIRED_WEBRTC_IP=192.0.2.8",
+                  "WIRED_WEBRTC_STUN=1",
+                  0};
+  char* lo[]   = {"s", "--webrtc-loopback", 0, 0};
+  char* off[]  = {"s", "--webrtc-stun", 0, "WIRED_WEBRTC=0", 0};
   csr_parse(1, none);
   CHECK(!csr_cfg.rtc && !csr_cfg.rtc_stun);
   csr_parse(4, flag);
@@ -60,6 +64,21 @@ static void test_chatcfg_rtc_default_ip(void) {
   CHECK(chatcfg_rtc_ip(0, &c) && c.rtc_ip[3] == 2);
 }
 
+/* --webrtc-ip6, beside an IPv4 address or alone. */
+static void test_chatcfg_rtc_ip6(void) {
+  static const u8 want[16] = {0x20, 1, 0xd, 0xb8, [15] = 7};
+  char* flag[] = {"s", "--webrtc", "--webrtc-ip6", "2001:db8::7", 0, 0};
+  char* env[]  = {"s", 0, "WIRED_WEBRTC=1", "WIRED_WEBRTC_IP6=2001:db8::7", 0};
+  csr_parse(4, flag);
+  CHECK(bytes_span_eq(RTX_SPAN(csr_cfg.rtc_ip6), RTX_SPAN(want)));
+  CHECK(csr_ip_is(0, 0, 0, 0));
+  csr_parse(1, env);
+  CHECK(bytes_span_eq(RTX_SPAN(csr_cfg.rtc_ip6), RTX_SPAN(want)));
+  CHECK(!chatcfg_rtc_ip6("192.0.2.1", &csr_cfg));
+  CHECK(!chatcfg_rtc_ip6("[2001:db8::7]", &csr_cfg));
+  CHECK(!chatcfg_rtc_ip6("", &csr_cfg) && chatcfg_rtc_ip6(0, &csr_cfg));
+}
+
 static int csr_err_has(const chatcfg* c, const char* word) {
   const char* e = chatcfg_rtc_error(c);
   return e && csr_has(e, word);
@@ -80,10 +99,18 @@ static void test_chatcfg_rtc_errors(void) {
   c.opt.kind = WIRED_SRVDRIVER_XDP;
   CHECK(chatcfg_rtc_error(&c) == 0);
   c = (chatcfg){.rtc = 1, .qmux_port = 1};
-  CHECK(csr_err_has(&c, "--rtc-ip"));
+  CHECK(csr_err_has(&c, "--webrtc-ip"));
   c = (chatcfg){.rtc = 1, .qmux_port = 1, .rtc_ip = {127, 0, 0, 1}};
-  CHECK(csr_err_has(&c, "--rtc-loopback"));
+  CHECK(csr_err_has(&c, "--webrtc-loopback"));
   c.rtc_loopback = 1;
+  CHECK(chatcfg_rtc_error(&c) == 0);
+  c = (chatcfg){.rtc = 1, .qmux_port = 1, .rtc_ip6 = {[15] = 1}};
+  CHECK(csr_err_has(&c, "--webrtc-loopback"));
+  c.rtc_loopback = 1;
+  CHECK(chatcfg_rtc_error(&c) == 0);
+  c.opt.run.bind_ipv4[0] = 10; /* an IPv4 socket */
+  CHECK(csr_err_has(&c, "--bind"));
+  c = (chatcfg){.rtc = 1, .qmux_port = 1, .rtc_ip6 = {0x20, 1, [15] = 1}};
   CHECK(chatcfg_rtc_error(&c) == 0);
   c = (chatcfg){.opt.kind = WIRED_SRVDRIVER_WORKERS};
   CHECK(chatcfg_rtc_error(&c) == 0);
@@ -223,12 +250,36 @@ static void test_chatsrv_rtc_off(void) {
   CHECK(csr_run.on_step == chatsrv_on_step);
 }
 
+/* Without the flags the run's options and the hub stay octet for octet what
+ * they were without the bridge, so nothing of it runs for the others: no
+ * datagram is taken from QUIC (on_udp 0: srvrun_udp_test.c), no path
+ * answers, no step is wrapped. Peers and bridge stay untouched memory. */
+static void test_chatsrv_rtc_off_changes_nothing(void) {
+  static wired_srvrun_opt was;
+  static wired_moqt_io    io;
+  static const u8         zero[4096];
+  rtx_init(0);
+  rtx_v.hub.io = csr_base;
+  bytes_memset(&chatsrv_rtc_one, 0, sizeof chatsrv_rtc_one);
+  bytes_memset(&csr_cfg, 0, sizeof csr_cfg);
+  bytes_memset(&csr_run, 0, sizeof csr_run);
+  csr_run.on_step = chatsrv_on_step;
+  bytes_memcpy(&was, &csr_run, sizeof was);
+  bytes_memcpy(&io, &rtx_v.hub.io, sizeof io);
+  chatsrv_rtc_setup(&rtx_v, &csr_run, &csr_cfg);
+  CHECK(ct_diffn((u8*)&was, (u8*)&csr_run, sizeof was) == 0);
+  CHECK(ct_diffn((u8*)&io, (u8*)&rtx_v.hub.io, sizeof io) == 0);
+  for (usz i = 0; i < CHATRTC_PEERS; i++) {
+    CHECK(ct_diffn((u8*)&chatsrv_rtc_one.slots[i], zero, sizeof zero) == 0);
+  }
+}
+
 static void test_chatsrv_rtc_joins(void) {
   const char* ctype = 0;
   csr_start(1, 0);
   CHECK(csr_run.on_udp && wired_cstr_eq(csr_run.qmux_post_path, "/rtc"));
   CHECK(csr_post(1, rtx_offer_body("", 3, 6, 1), &ctype) == 200);
-  CHECK(wired_cstr_eq(ctype, "application/sdp"));
+  CHECK(wired_cstr_eq(ctype, "text/plain") && csr_b[32] == '\n');
   CHECK(csr_answer_has("192.0.2.9 4433 typ host"));
   CHECK(csr_answer_has("a=ice-lite") && csr_answer_has("m=video 4433"));
   CHECK(csr_answer_has("m=application 4433") && !csr_answer_has("m=video 0"));
@@ -236,6 +287,84 @@ static void test_chatsrv_rtc_joins(void) {
   CHECK(csr_post(1, rtx_offer_body("", 3, 6, 1), &ctype) == 403);
   CHECK(wired_cstr_eq(ctype, "text/plain") && csr_answer_has("id-taken"));
   CHECK(rtx_v.sessions_live == 1 && rtx_v.sessions_closed == 1);
+}
+
+static usz csr_at(wired_span b, const char* what) {
+  wired_span w = wired_span_cstr(what);
+  usz        i = 0;
+  while (i + w.n < b.n && !bytes_span_eq(bytes_sub(b, i, i + w.n), w)) {
+    i++;
+  }
+  return i;
+}
+
+/* Posts a later offer with these sections, version ver of its description
+ * and ICE user name ufrag, under the value of the last 200. */
+static u16 csr_again(const char* kinds, char ver, char ufrag) {
+  const char*    ctype;
+  char           key[33] = {0};
+  wired_post_req rq      = {.target = wired_span_cstr("/rtc?again=1")};
+  wired_span     b;
+  u8*            at; /* the fixture's own buffer */
+  bytes_memcpy(key, csr_b, 32);
+  b                                  = rtx_offer_of(key, kinds);
+  at                                 = (u8*)b.p;
+  rq.body                            = b;
+  at[csr_at(b, "o=- 1 ") + 6]        = (u8)ver;
+  at[csr_at(b, "a=ice-ufrag:") + 15] = (u8)ufrag;
+  csr_out.len                        = 0;
+  return csr_run.on_post(csr_run.on_post_ctx, &rq, &csr_out, &ctype);
+}
+
+/* Through the real peers: RFC 9429 5.2.2 and RFC 8839 4.4.1.1.1. The seat
+ * stays taken by the same session throughout. */
+static void test_chatsrv_rtc_again(void) {
+  const char* ctype;
+  csr_start(1, 0);
+  CHECK(csr_post(1, rtx_offer_body("", 1, 0, 1), &ctype) == 200);
+  CHECK(!csr_answer_has("m=video"));
+  CHECK(csr_again("ADVva", '3', 'd') == 200); /* behind the data channel */
+  CHECK(csr_b[32] == '\n' && csr_answer_has("m=video 4433"));
+  CHECK(csr_again("ADVva", '4', 'e') == 200); /* ICE restart */
+  CHECK(csr_again("ADVya", '5', 'e') == 200); /* one stopped */
+  CHECK(csr_answer_has("m=video 0"));
+  CHECK(rtx_v.sessions_live == 1 && rtx_v.sessions_closed == 0);
+}
+
+/* What the peers refuse changes nothing: the next good offer is taken. */
+static void test_chatsrv_rtc_again_refused(void) {
+  const char* ctype;
+  u8          key[33];
+  csr_start(1, 0);
+  CHECK(csr_post(1, rtx_offer_body("", 1, 1, 1), &ctype) == 200);
+  bytes_memcpy(key, csr_b, 33);
+  CHECK(csr_again("A", '3', 'd') == 400); /* fewer sections */
+  CHECK(csr_answer_has("bad-offer"));
+  bytes_memcpy(csr_b, key, 33);
+  CHECK(csr_again("AVD", '3', 'e') == 200);
+  csr_b[0] ^= 1;
+  CHECK(csr_again("AVD", '4', 'e') == 404);
+  CHECK(rtx_v.sessions_live == 1);
+}
+
+/* One candidate of each family that is configured, IPv6 first. */
+static void test_chatsrv_rtc_ip6(void) {
+  const char* ctype = 0;
+  csr_start(0, 0);
+  csr_cfg.rtc = 1;
+  bytes_memcpy(csr_cfg.rtc_ip6, (u8[16]){0x20, 1, 0xd, 0xb8, [15] = 7}, 16);
+  chatsrv_rtc_setup(&rtx_v, &csr_run, &csr_cfg);
+  CHECK(csr_post(1, rtx_offer_body("", 3, 6, 1), &ctype) == 200);
+  CHECK(csr_answer_has("192.0.2.9 4433 typ host"));
+  CHECK(csr_answer_has("2130706431 2001:DB8:0:0:0:0:0:7 4433 typ host"));
+  csr_start(0, 0);
+  csr_cfg.rtc = 1;
+  bytes_memset(csr_cfg.rtc_ip, 0, 4);
+  bytes_memcpy(csr_cfg.rtc_ip6, (u8[16]){0x20, 1, 0xd, 0xb8, [15] = 7}, 16);
+  chatsrv_rtc_setup(&rtx_v, &csr_run, &csr_cfg);
+  CHECK(csr_post(1, rtx_offer_body("", 3, 6, 1), &ctype) == 200);
+  CHECK(csr_answer_has("c=IN IP6 2001:DB8:0:0:0:0:0:7"));
+  CHECK(!csr_answer_has("IP4 192") && !csr_answer_has("0.0.0.0 4433"));
 }
 
 /* A browser that never comes: its seat is free 10 s later, its peer too. */
@@ -276,7 +405,7 @@ static void test_chatsrv_rtc_stun(void) {
   CHECK(chatsrv_rtc_one.rtc.counts.stray == 0);
   csr_udp(from, RTX_SPAN(dtls));
   CHECK(chatsrv_rtc_one.rtc.counts.stray == 1);
-  csr_start(1, 0); /* without --rtc-stun nothing is answered */
+  csr_start(1, 0); /* without --webrtc-stun nothing is answered */
   csr_udp(from, RTX_SPAN(ask));
   CHECK(chatsrv_rtc_one.stun_rate.milli == 0);
 }
@@ -330,10 +459,15 @@ static void test_chatsrv_http(void) {
 void test_chatsrv_rtc(void) {
   test_chatcfg_rtc_flags();
   test_chatcfg_rtc_default_ip();
+  test_chatcfg_rtc_ip6();
   test_chatcfg_rtc_errors();
   test_chatsrv_rtcio();
   test_chatsrv_rtc_off();
+  test_chatsrv_rtc_off_changes_nothing();
   test_chatsrv_rtc_joins();
+  test_chatsrv_rtc_ip6();
+  test_chatsrv_rtc_again();
+  test_chatsrv_rtc_again_refused();
   test_chatsrv_rtc_silent();
   test_chatsrv_rtc_stun();
   test_chatsrv_http();

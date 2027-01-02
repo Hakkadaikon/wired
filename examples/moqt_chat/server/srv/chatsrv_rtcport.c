@@ -57,14 +57,32 @@ static int chatsrv_rtcport_accept(
   return wired_rtc_accept(ctx, now_ms, offer, answer);
 }
 
+static int chatsrv_rtcport_reoffer(
+    void* ctx, u64 now_ms, usz peer, wired_span offer, wired_obuf* answer) {
+  return wired_rtc_reoffer(ctx, now_ms, peer, offer, answer);
+}
+
+static int chatsrv_rtcport_wants(void* ctx, usz peer, usz m) {
+  return wired_rtc_wants_video(ctx, peer, m);
+}
+
+static u32 chatsrv_rtcport_kbps(void* ctx, usz peer) {
+  return wired_rtc_send_kbps(ctx, peer);
+}
+
+static int chatsrv_rtcport_limit(void* ctx, usz peer, usz m, u32 kbps) {
+  return wired_rtc_limit(ctx, peer, m, kbps);
+}
+
 /* --- peer layer -> UDP port (wired_rtc_cfg.send) --- */
 
-void chatsrv_rtcport_send(void* ctx, const rtcaddr* to, wired_span dg) {
+void chatsrv_rtcport_send(
+    void* ctx, const rtcaddr* to, u8 dscp, wired_span dg) {
   sockaddr sa = {
       .family = WIRED_AF_INET6, .port_be = be_get_be16((const u8*)&to->port)};
   (void)ctx;
   wired_rtc_addr_out(to, sa.addr);
-  (void)wired_server_udp_send(&sa, 0, dg);
+  (void)wired_server_udp_send(&sa, dscp, dg);
 }
 
 chatrtc_hub chatsrv_rtcport_hub(chatsrv* v) {
@@ -85,5 +103,9 @@ chatrtc_media chatsrv_rtcport_media(wired_rtc* r) {
       chatsrv_rtcport_key,
       chatsrv_rtcport_msg,
       chatsrv_rtcport_bye,
-      chatsrv_rtcport_accept};
+      chatsrv_rtcport_accept,
+      chatsrv_rtcport_reoffer,
+      chatsrv_rtcport_wants,
+      chatsrv_rtcport_kbps,
+      chatsrv_rtcport_limit};
 }

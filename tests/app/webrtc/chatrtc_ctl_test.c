@@ -51,7 +51,7 @@ static const u8 rtx_subok_cam1[] = {0x04, 0x04, 18, 0, 0x30, 1};
 static void test_chatrtc_room_bytes(void) {
   chatrtc_sess* s = rtx_stub_join("");
   usz           n = rtx_up.n;
-  chatrtc_bind(s, 7, 9);
+  chatrtc_bind(s, 7, rtx_lines(9));
   chatrtc_step(&rtx_c, rtx_now);
   CHECK(rtx_up.n == n); /* not connected: not announced */
   chatrtc_on_up(&rtx_c, 7);
@@ -102,7 +102,7 @@ static void test_chatrtc_update_flood_closes(void) {
 
 static void rtx_bad_ctl(u64 sid, wired_span d) {
   chatrtc_sess* s = rtx_stub_join("");
-  chatrtc_bind(s, 7, 9);
+  chatrtc_bind(s, 7, rtx_lines(9));
   chatrtc_on_up(&rtx_c, 7);
   chatrtc_step(&rtx_c, rtx_now);
   rtx_reply(s, 20, RTX_SPAN(rtx_ns_user1));
@@ -141,7 +141,7 @@ static void test_chatrtc_strange_names_ignored(void) {
                              6,    's',  'i', 'g', 'n', 'a', 'l', 0};
   chatrtc_sess*   s       = rtx_stub_join("");
   usz             n;
-  chatrtc_bind(s, 7, 9);
+  chatrtc_bind(s, 7, rtx_lines(9));
   chatrtc_on_up(&rtx_c, 7);
   chatrtc_step(&rtx_c, rtx_now);
   n = rtx_up.n;
@@ -161,7 +161,7 @@ static void test_chatrtc_refused_sub_retries(void) {
   static const u8 no[] = {0x05, 0x03, 0x10, 0, 0};
   chatrtc_sess*   s    = rtx_stub_join("");
   chatrtc_sub*    b    = &s->mate[0].sub[CHATRTC_AUDIO];
-  chatrtc_bind(s, 7, 9);
+  chatrtc_bind(s, 7, rtx_lines(9));
   chatrtc_on_up(&rtx_c, 7);
   chatrtc_step(&rtx_c, rtx_now);
   rtx_reply(s, 20, RTX_SPAN(rtx_ns_user1));
@@ -187,7 +187,7 @@ static void test_chatrtc_no_room_for_history(void) {
   static const u8 no[] = {0x05, 0x03, 0x00, 0, 0};
   chatrtc_sess*   s    = rtx_stub_join("");
   chatrtc_sub*    b    = &s->mate[0].sub[CHATRTC_CHAT];
-  chatrtc_bind(s, 7, 9);
+  chatrtc_bind(s, 7, rtx_lines(9));
   chatrtc_on_up(&rtx_c, 7);
   chatrtc_step(&rtx_c, rtx_now);
   rtx_reply(s, 20, RTX_SPAN(rtx_ns_user1));
@@ -303,7 +303,7 @@ static void test_chatrtc_goaway(void) {
 static void test_chatrtc_silent_peer_freed(void) {
   rtx_init(0);
   chatrtc_sess* s = rtx_try(1, chrfx_path_a1, "");
-  chatrtc_bind(s, 5, 9);
+  chatrtc_bind(s, 5, rtx_lines(9));
   rtx_step(9999);
   CHECK(s->used);
   rtx_step(1);
@@ -364,7 +364,7 @@ static void test_chatrtc_requests_not_leaked(void) {
 static void test_chatrtc_missing_mlines(void) {
   rtx_init(0);
   chatrtc_sess* s = rtx_try(1, chrfx_path_a1, "");
-  chatrtc_bind(s, 5, 0);
+  chatrtc_bind(s, 5, rtx_lines(0));
   chatrtc_on_up(&rtx_c, 5);
   rtx_nat_join();
   rtx_steps(2, 1);

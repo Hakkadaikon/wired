@@ -1,8 +1,8 @@
-/* moqt_chat for browsers that speak plain WebRTC (--rtc): the peer layer
+/* moqt_chat for browsers that speak plain WebRTC (--webrtc): the peer layer
  * (app/webrtc/peer/wired_rtc.h) and the bridge (rtc/chatrtc.h) joined to each
  * other, to the hub and gate, and to the run: POST /rtc on the QMux port,
  * datagrams that are not QUIC's on the UDP port, the step. And, alone or
- * with it, answers to STUN Binding requests (--rtc-stun). */
+ * with it, answers to STUN Binding requests (--webrtc-stun). */
 
 #include "app/webrtc/peer/wired_rtc.h"
 #include "app/webrtc/stun/stun_srv.h"
@@ -16,8 +16,8 @@
  * until a browser uses them. */
 typedef struct {
   chatsrv*         v;
-  int              on;   /* --rtc */
-  int              stun; /* --rtc-stun */
+  int              on;   /* --webrtc */
+  int              stun; /* --webrtc-stun */
   tokbucket        stun_rate;
   u64              stats_next_ms;
   wired_rtc_counts told; /* at the last log line */
@@ -41,7 +41,7 @@ static int chatsrv_rtc_stunned(
     return 0;
   }
   if (tokbucket_take(&r->stun_rate, now_ms, STUN_SRV_PER_S, STUN_SRV_PER_S)) {
-    chatsrv_rtcport_send(0, from, wired_span_of(o.p, o.len));
+    chatsrv_rtcport_send(0, from, 0, wired_span_of(o.p, o.len));
   }
   return 1;
 }
@@ -72,7 +72,7 @@ static int chatsrv_rtc_moved(chatsrv_rtc* r) {
 
 /* At most every 10 s, and only when something was counted. */
 static void chatsrv_rtc_log(chatsrv_rtc* r, u64 now_ms) {
-  char                    line[320]; /* 8 numbers of 20 digits, 110 of text */
+  char                    line[320]; /* 9 numbers of 20 digits, 120 of text */
   const wired_rtc_counts* n = &r->rtc.counts;
   if (now_ms < r->stats_next_ms) {
     return;
@@ -83,11 +83,16 @@ static void chatsrv_rtc_log(chatsrv_rtc* r, u64 now_ms) {
         line, sizeof line,
         "moqt rtc(10s): refused=%llu stray=%llu stun_muted=%llu "
         "handshakes_bad=%llu timeouts=%llu lapsed=%llu srtp_bad=%llu "
-        "unrouted=%llu\n",
+        "replayed=%llu unrouted=%llu\n",
         n->refused, n->stray, n->stun_muted, n->handshakes, n->timeouts,
-        n->lapsed, n->srtp_bad, n->unrouted);
+        n->lapsed, n->srtp_bad, n->replayed, n->unrouted);
     wired_log_str(line);
   }
+}
+
+static void chatsrv_rtc_on_gone(void* ctx, usz peer) {
+  chatsrv_rtclog_gone(&chatsrv_rtc_one.rtc, peer);
+  chatrtc_on_gone(ctx, peer);
 }
 
 /* The hub's step first: the bridge acts on what it was told there. */
@@ -101,11 +106,9 @@ static void chatsrv_rtc_on_step(void* ctx, u64 now_ms) {
 
 u16 chatsrv_rtc_post(
     void* ctx, const wired_post_req* rq, wired_obuf* out, const char** ctype) {
-  u16 st;
   (void)ctx;
-  st     = chatrtc_offer(&chatsrv_rtc_one.bridge, clock_mono_ms(), rq, out);
-  *ctype = st == 200 ? "application/sdp" : "text/plain";
-  return st;
+  *ctype = "text/plain"; /* the answer has the session's value before it */
+  return chatrtc_offer(&chatsrv_rtc_one.bridge, clock_mono_ms(), rq, out);
 }
 
 /* --- setup --- */
@@ -127,23 +130,23 @@ static int chatsrv_rtc_cert(chatsrv_rtc* r, wired_rtc_cfg* rc) {
 static void chatsrv_rtc_peers(
     chatsrv_rtc* r, const chatcfg* cfg, u64 epoch_ms) {
   wired_rtc_cfg rc = {
-      .addr     = {{.port = cfg->opt.port}},
-      .addr_n   = 1,
-      .loopback = (u8)cfg->rtc_loopback,
-      .epoch_ms = epoch_ms,
-      .send     = chatsrv_rtcport_send,
-      .cb       = {
+      .loopback   = (u8)cfg->rtc_loopback,
+      .epoch_ms   = epoch_ms,
+      .send       = chatsrv_rtcport_send,
+      .audio_prio = WIRED_RTC_PRIO_MEDIUM,
+      .video_prio = WIRED_RTC_PRIO_MEDIUM,
+      .cb         = {
           .ctx       = &r->bridge,
           .on_up     = chatrtc_on_up,
-          .on_gone   = chatrtc_on_gone,
+          .on_gone   = chatsrv_rtc_on_gone,
           .on_rtp    = chatrtc_on_rtp,
           .on_frame  = chatrtc_on_frame,
           .on_keyreq = chatrtc_on_keyreq,
           .on_msg    = chatrtc_on_msg}};
-  bytes_memcpy(rc.addr[0].addr, cfg->rtc_ip, sizeof cfg->rtc_ip);
+  rc.addr_n = chatsrv_rtcaddr_list(cfg, rc.addr);
   if (!chatsrv_rtc_cert(r, &rc) ||
       !wired_rtc_init(&r->rtc, &rc, r->slots, CHATRTC_PEERS)) {
-    wired_die("--rtc: no key, certificate or peer table\n");
+    wired_die("--webrtc: no key, certificate or peer table\n");
   }
 }
 
@@ -156,20 +159,14 @@ static void chatsrv_rtc_bridge(chatsrv_rtc* r, chatsrv* v, u64 epoch_ms) {
 
 static void chatsrv_rtc_start(
     chatsrv_rtc* r, chatsrv* v, wired_srvrun_opt* run, const chatcfg* cfg) {
-  u64  epoch_ms = wired_clock_epoch_secs() * 1000 - clock_mono_ms();
-  char line[80];
+  u64 epoch_ms = wired_clock_epoch_secs() * 1000 - clock_mono_ms();
   chatsrv_rtc_peers(r, cfg, epoch_ms);
   chatsrv_rtc_bridge(r, v, epoch_ms);
   run->qmux_post_path = CHATSRV_RTC_PATH;
   run->on_post        = chatsrv_rtc_post;
   run->on_step        = chatsrv_rtc_on_step;
   run->on_step_ctx    = r;
-  wired_snprintf(
-      line, sizeof line,
-      "moqt rtc: POST " CHATSRV_RTC_PATH ", udp %u.%u.%u.%u:%u\n",
-      cfg->rtc_ip[0], cfg->rtc_ip[1], cfg->rtc_ip[2], cfg->rtc_ip[3],
-      (u32)cfg->opt.port);
-  wired_log_str(line);
+  chatsrv_rtcaddr_say(cfg);
 }
 
 void chatsrv_rtc_setup(chatsrv* v, wired_srvrun_opt* run, const chatcfg* cfg) {

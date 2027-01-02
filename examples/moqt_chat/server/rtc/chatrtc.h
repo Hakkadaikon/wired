@@ -9,6 +9,8 @@
  *
  * rtc/chatrtc.c        the session table, the step
  * rtc/chatrtc_offer.c  POST /rtc: checks, admission, answer
+ * rtc/chatrtc_again.c  a later offer for the same browser
+ * rtc/chatrtc_line.c   which m= section is whose
  * rtc/chatrtc_slot.c   room in the table, offers waiting for their browser
  * rtc/chatrtc_rate.c   how often offers are taken
  * rtc/chatrtc_ctl.c    the way to the hub: bytes, SETUP
@@ -27,6 +29,7 @@
  * rtc/chatrtc_dn.c     voice Objects -> RTP
  * rtc/chatrtc_vdn.c    video chunks -> RTP
  * rtc/chatrtc_msg.c    the data channel
+ * rtc/chatrtc_bw.c     how much a browser is asked to send
  *
  * Re-entrancy: the io entry points run inside hub code and never call the
  * hub; what they learn is kept in flags that chatrtc_step acts on. Only the
@@ -47,6 +50,13 @@
 #define CHATRTC_IDS 4
 #define CHATRTC_MATES (CHATRTC_IDS - 1)
 #define CHATRTC_ROOM_LEN 22
+/* The media sections an offer can have a use for: one audio, one camera and
+ * one screen per other participant. Use k is (kind - CHATRTC_AUDIO) *
+ * CHATRTC_MATES + slot. */
+#define CHATRTC_USES 9
+/* The value that names a session in a later offer: 16 random octets, sent as
+ * 32 lowercase hex digits. */
+#define CHATRTC_KEY_LEN 16
 /* A close reason is one of the gate's short tokens (wire.md 2.2). */
 #define CHATRTC_REASON_MAX 48
 /* The data channel's longest text, each way. */
@@ -88,10 +98,15 @@ typedef struct {
 } chatrtc_hub;
 
 /* To the browser: the wired_rtc_* calls of app/webrtc/peer/ with their
- * wired_rtc as ctx. m is the offer's m-line: a0 a1 a2 c0 c1 c2 s0 s1 s2, the
- * data channel. send_* return 1 when taken; 0 (no such m-line, not
+ * wired_rtc as ctx. m is the index of the section in the browser's newest
+ * offer. send_* return 1 when taken; 0 (no such m-line, not
  * connected, full) loses that one packet. accept takes an offer's SDP and
- * returns the new peer, its answer appended to answer, or -1. None of them
+ * returns the new peer, its answer appended to answer, or -1; reoffer does so
+ * for a later offer of the browser behind peer: 1, or 0 and everything stays
+ * as it was. wants_video: 1 when a key frame would go out on m now; 0 while
+ * the path has no room for video there. send_kbps: what the path takes, all
+ * sections together, 0 when not known. limit asks the browser to send at most
+ * this on m, 0: as it likes. None of them
  * may call a chatrtc_on_* callback but chatrtc_on_gone. */
 typedef struct {
   void* ctx;
@@ -102,6 +117,11 @@ typedef struct {
   int (*send_msg)(void* ctx, usz peer, int text, wired_span msg);
   void (*close)(void* ctx, usz peer);
   int (*accept)(void* ctx, u64 now_ms, wired_span offer, wired_obuf* answer);
+  int (*reoffer)(
+      void* ctx, u64 now_ms, usz peer, wired_span offer, wired_obuf* answer);
+  int (*wants_video)(void* ctx, usz peer, usz m);
+  u32 (*send_kbps)(void* ctx, usz peer);
+  int (*limit)(void* ctx, usz peer, usz m, u32 kbps);
 } chatrtc_media;
 
 typedef struct {
@@ -171,8 +191,9 @@ typedef struct {
   u64 ask_ms; /* no new PLI before this */
   u64 due_ms; /* the periodic key frame is due */
   u16 seq;
-  u8  got;  /* frames came since the last key frame was asked for */
-  u8  want; /* a subscriber wants a Group */
+  u32 limit; /* kbit/s the browser was asked to stay below, 0: none */
+  u8  got;   /* frames came since the last key frame was asked for */
+  u8  want;  /* a subscriber wants a Group */
 } chatrtc_vup;
 
 /* A request of one's own PUBLISH. */
@@ -204,33 +225,42 @@ typedef struct {
   tokbucket rate;
 } chatrtc_from;
 
+/* What an offer's sections are used for (rtc/chatrtc_line.c): the k-th audio
+ * section for slot k's voice, the k-th video section for slot k's camera,
+ * the three after those for the screens. */
+typedef struct {
+  u8  m[CHATRTC_USES]; /* the section of a use, 0xFF: none */
+  u16 takes;           /* bit per use: the browser receives there */
+} chatrtc_lines;
+
 /* A virtual session; its address is the wired_wt_session* the hub sees. */
 typedef struct {
-  u8           used;
-  u8           shut; /* ended, torn down by the next step */
-  u8           up;   /* the browser is connected */
-  u8           announced;
-  u8           me; /* 0..3 for user1..user4 */
-  u8           room[CHATRTC_ROOM_LEN];
-  u8           mlines;
-  i32          peer; /* chatrtc_media's, -1 before chatrtc_bind */
-  u32          code;
-  u8           reason_n;
-  u8           reason[CHATRTC_REASON_MAX];
-  u64          opened_ms;
-  u64          from;                    /* chatrtc_join.from */
-  u64          sent;                    /* bytes the hub handed over */
-  u64          bidi, uni, hub_uni, rid; /* the next ids */
-  u64          ctl_sid;                 /* the hub's control stream, 0: none */
-  u64          ns_sid, subns_sid;       /* own announcement, discovery */
-  u64          chat_group;
-  u32          message_id;
-  u64          rx_tick;
-  chatrtc_pub  pub[CHATRTC_KINDS];
-  chatrtc_up   up_audio;
-  chatrtc_vup  vup[2]; /* camera, screen */
-  chatrtc_mate mate[CHATRTC_MATES];
-  chatrtc_rx   rx[CHATRTC_RXS];
+  u8            used;
+  u8            shut; /* ended, torn down by the next step */
+  u8            up;   /* the browser is connected */
+  u8            announced;
+  u8            me; /* 0..3 for user1..user4 */
+  u8            room[CHATRTC_ROOM_LEN];
+  u8            key[CHATRTC_KEY_LEN]; /* names s in a later offer */
+  i32           peer; /* chatrtc_media's, -1 before chatrtc_bind */
+  u32           code;
+  u8            reason_n;
+  u8            reason[CHATRTC_REASON_MAX];
+  u64           opened_ms;
+  u64           from;                    /* chatrtc_join.from */
+  u64           sent;                    /* bytes the hub handed over */
+  u64           bidi, uni, hub_uni, rid; /* the next ids */
+  u64           ctl_sid;                 /* the hub's control stream, 0: none */
+  u64           ns_sid, subns_sid;       /* own announcement, discovery */
+  u64           chat_group;
+  u32           message_id;
+  u64           rx_tick;
+  chatrtc_lines line; /* of the newest offer */
+  chatrtc_pub   pub[CHATRTC_KINDS];
+  chatrtc_up    up_audio;
+  chatrtc_vup   vup[2]; /* camera, screen */
+  chatrtc_mate  mate[CHATRTC_MATES];
+  chatrtc_rx    rx[CHATRTC_RXS];
 } chatrtc_sess;
 
 /* The bridge: about 1 MiB, static storage only. */
@@ -239,6 +269,7 @@ typedef struct {
   chatrtc_hub   hub;
   chatrtc_media media;
   u64           now_ms;
+  u64           bw_ms;                /* chatrtc_bw_step is due */
   tokbucket     offers;               /* chatrtc_offer's rate, all clients */
   chatrtc_from  froms[CHATRTC_FROMS]; /* and of one address */
   u64           drop_opus;            /* packets that are not one 20 ms frame */
@@ -266,9 +297,12 @@ void chatrtc_init(
 /* 1 when s is a session of this bridge: io ops on it go to chatrtc_io.c. */
 int chatrtc_owns(const chatrtc* c, const wired_wt_session* s);
 /* One browser's offer, a POST: its target, body and addr count. The status;
- * out = with 200 the SDP answer, else why not: 400 bad-query, bad-offer; 403
- * the gate's reason token; 429 rate-limited; 503 no-slot. A refused one
- * leaves no session behind. (rtc/chatrtc_offer.c) */
+ * out = with 200 the session's value, a line feed and the SDP answer, else
+ * why not: 400 bad-query, bad-offer; 403 the gate's reason token; 429
+ * rate-limited; 503 no-slot. A refused one leaves no session behind. With
+ * "again" in the query it is a later offer of the session its body names: 404
+ * no-session when there is none, and a refused one changes nothing.
+ * (rtc/chatrtc_offer.c) */
 u16 chatrtc_offer(
     chatrtc* c, u64 now_ms, const wired_post_req* rq, wired_obuf* out);
 /* A session that went through SETUP, admission and its PUBLISHes (which
@@ -277,9 +311,9 @@ u16 chatrtc_offer(
  * chatrtc_end, or by a later step. */
 chatrtc_sess* chatrtc_open(chatrtc* c, u64 now_ms, const chatrtc_join* j);
 int           chatrtc_joined(const chatrtc_sess* s);
-/* The peer chatrtc_media knows s's browser by, and how many media m-lines
- * its offer has (0..9): what has none is not subscribed to. */
-void chatrtc_bind(chatrtc_sess* s, usz peer, usz mlines);
+/* The peer chatrtc_media knows s's browser by, and its offer's sections:
+ * what no section receives is not subscribed to. */
+void chatrtc_bind(chatrtc_sess* s, usz peer, const chatrtc_lines* l);
 /* Closes the browser and the hub session and frees s. */
 void chatrtc_end(chatrtc* c, chatrtc_sess* s);
 /* Once per server step, outside hub code: ends sessions, subscribes and

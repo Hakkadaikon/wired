@@ -26,6 +26,9 @@ enum {
 /* Every control message but SETUP: three namespace fields, a name,
  * parameters. */
 #define CHATRTC_CTL_MAX 192
+#define CHATRTC_HOST_LEN 64
+/* "/?room=" room "&host=" host NUL */
+#define CHATRTC_PATH_MAX (7 + CHATRTC_ROOM_LEN + 6 + CHATRTC_HOST_LEN + 1)
 /* A video frame is cut into this many bytes (the frontend's
  * MAX_CHUNK_BYTES); a chunk's Object has an ID delta, a length, at most 19
  * bytes of header and those. */
@@ -75,8 +78,8 @@ typedef struct {
 
 static inline int chatrtc_is_video(usz kind) { return kind >= CHATRTC_CAMERA; }
 
-/* The first m-line of a kind; its slot j is j further. */
-static inline usz chatrtc_mline(usz kind) {
+/* What slot 0's section of a kind is used for; slot j's is j further. */
+static inline usz chatrtc_use(usz kind) {
   return (kind - CHATRTC_AUDIO) * CHATRTC_MATES;
 }
 
@@ -92,6 +95,57 @@ static inline wired_wt_session* chatrtc_wt(chatrtc_sess* s) {
 static inline int chatrtc_live(const chatrtc_sess* s) {
   return s->used && !s->shut;
 }
+
+/* The section slot j's track of this kind goes to; 0xFF, which no offer has,
+ * without one. */
+static inline usz chatrtc_line_of(const chatrtc_sess* s, usz kind, usz j) {
+  return s->line.m[chatrtc_use(kind) + j];
+}
+
+/* chatrtc_line.c */
+/* The sections of an offer: 0 when it is no SDP offer, or has sections
+ * without a use. */
+int chatrtc_lines_read(wired_span sdp, chatrtc_lines* out);
+/* What section m is used for, CHATRTC_USES when for nothing. */
+usz chatrtc_line_use(const chatrtc_lines* l, usz m);
+/* s's browser made a new offer: tracks whose section changed are cancelled,
+ * and the next steps subscribe anew. */
+void chatrtc_lines_set(chatrtc_sess* s, const chatrtc_lines* l);
+
+/* A request as far as it is understood. Lives during chatrtc_offer.
+ * views: target=caller, body=caller, sdp=caller */
+typedef struct {
+  u64           now_ms;
+  wired_span    target, body;
+  chatrtc_join  join;
+  wired_span    sdp;
+  chatrtc_lines line;
+  chatrtc_sess* sess; /* again: whose offer it is */
+  char          path[CHATRTC_PATH_MAX];
+} chatrtc_ask;
+
+/* One thing to check, and what the refusal says. */
+typedef struct {
+  int (*ok)(chatrtc* c, chatrtc_ask* a);
+  u16         status;
+  const char* why;
+} chatrtc_check;
+
+/* chatrtc_offer.c */
+/* out = why; returns status. */
+u16 chatrtc_say(wired_obuf* out, u16 status, wired_span why);
+/* Checks in order: 200, or the first refusal with its reason in out. */
+u16 chatrtc_checked(
+    chatrtc* c, chatrtc_ask* a, const chatrtc_check* k, usz n, wired_obuf* out);
+int chatrtc_ask_rate(chatrtc* c, chatrtc_ask* a);
+/* Cuts the body into its first line, returned, and the offer: a->sdp and
+ * a->line; 0 when it is not one. */
+int chatrtc_ask_body(chatrtc_ask* a, wired_span* line);
+/* out = s's value as the line in front of the answer. */
+void chatrtc_key_line(const chatrtc_sess* s, wired_obuf* out);
+
+/* chatrtc_again.c: a later offer, whole. */
+u16 chatrtc_again(chatrtc* c, chatrtc_ask* a, wired_obuf* out);
 
 /* chatrtc.c */
 /* Marks s ended; the next step tears it down. */
@@ -171,6 +225,13 @@ void chatrtc_rx_end(chatrtc_sess* s, u64 sid);
 void chatrtc_rx_dgram(chatrtc* c, chatrtc_sess* s, wired_span d);
 int  chatrtc_rx_next(
     chatrtc* c, chatrtc_sess* s, chatrtc_rx* r, wired_span b, usz* off);
+
+/* chatrtc_bw.c: 1 when a participant could show a key frame of s's video track
+ * now: somebody of another transport, or a browser that watches it and whose
+ * path has room. */
+int chatrtc_bw_used(const chatrtc* c, const chatrtc_sess* s, usz kind);
+/* Once per step. */
+void chatrtc_bw_step(chatrtc* c);
 
 /* chatrtc_chunk.c: chunk idx of f appended to o as an Object; the chunk in
  * p, 0 when malformed; a VP8 key frame's size (RFC 6386 9.1, at least 10

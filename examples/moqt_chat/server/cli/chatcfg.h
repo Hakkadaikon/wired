@@ -13,7 +13,7 @@
  * the run; public_url points at cli's static buffer; goaway_uri points
  * at a static "" when neither the flag nor the env is set.
  * views: public_url=static, goaway_uri=caller, room_allow=caller,
- * allowed_origins=caller, qmux_ws_path=caller */
+ * allowed_origins=caller, qmux_ws_path=caller, qmux_proxy=caller */
 typedef struct {
   wired_srvdriver_opt opt;         /* --port/--bind/--no-df (single-process) */
   wired_srvrun_obs    obs;         /* --qlog/--keylog/--cc/--cert/--key */
@@ -28,10 +28,12 @@ typedef struct {
   u16 qmux_port;                       /* --qmux-port; 0 = no TCP side */
   const char* qmux_ws_path;            /* --qmux-ws-path; "/" when unset */
   int         qmux_h3;                 /* --qmux-h3; h3qx-02 on the TCP side */
-  int         rtc;                     /* --rtc */
-  int         rtc_stun;                /* --rtc-stun */
-  int         rtc_loopback;            /* --rtc-loopback */
-  u8          rtc_ip[4]; /* --rtc-ip, else --san-ipv4, else --bind; 0s: none */
+  const char* qmux_proxy;              /* --qmux-proxy; 0 when unset */
+  int         rtc;                     /* --webrtc */
+  int         rtc_stun;                /* --webrtc-stun */
+  int         rtc_loopback;            /* --webrtc-loopback */
+  u8 rtc_ip[4];   /* --webrtc-ip, else --san-ipv4, else --bind; 0s: none */
+  u8 rtc_ip6[16]; /* --webrtc-ip6; 0s: none */
   /* The canonical host:port raw-QUIC clients must name, from --public-url
    * in either spelling. Held by value. */
   wired_moquri_authority raw_authority;

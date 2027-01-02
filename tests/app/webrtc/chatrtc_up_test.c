@@ -14,7 +14,7 @@ static chatrtc_sess* rtx_up_join(void) {
   chatrtc_sess* s;
   rtx_init_with(rtx_stub);
   s = chatrtc_open(&rtx_c, rtx_now, &j);
-  chatrtc_bind(s, 7, 9);
+  chatrtc_bind(s, 7, rtx_lines(9));
   chatrtc_on_up(&rtx_c, 7);
   chatrtc_step(&rtx_c, rtx_now);
   rtx_logs_clear();
@@ -234,6 +234,12 @@ static void test_chatrtc_video_key_pacing(void) {
   chatrtc_sess* s = rtx_up_join();
   rtx_frame(7, 3, RTX_SPAN(chatrtcv_vp8_key));
   rtx_frame(7, 3, RTX_SPAN(chatrtcv_vp8_delta));
+  rtx_up_step(2500);
+  CHECK(rtx_br.n == 0); /* alone in the room */
+  s->mate[0].told = 1;
+  s->mate[0].here = 1 << CHATRTC_CHAT; /* somebody over WebTransport */
+  s->vup[0].due_ms += 2500;
+  rtx_frame(7, 3, RTX_SPAN(chatrtcv_vp8_delta));
   rtx_up_step(1999);
   CHECK(rtx_br.n == 0);
   rtx_up_step(1);
@@ -426,7 +432,91 @@ static void test_chatrtc_up_to_native(void) {
   }
 }
 
+/* --- rates (rtc/chatrtc_bw.c) --- */
+
+/* user1, user2, user3 (peers 5, 6, 7) in the real room; user1's camera is on
+ * and the others watch it. */
+static chatrtc_sess* rtx_bw_room(void) {
+  chatrtc_sess* s;
+  rtx_init(0);
+  s = rtx_join(1, 5);
+  rtx_join(2, 6);
+  rtx_join(3, 7);
+  rtx_steps(3, 1);
+  rtx_frame(5, 3, RTX_SPAN(chatrtcv_vp8_key));
+  rtx_steps(3, 1);
+  rtx_logs_clear();
+  return s;
+}
+
+/* 600 ms with the camera running; the newest limit of user1's camera, or -1
+ * when none was asked for meanwhile. */
+static i64 rtx_bw_next(void) {
+  usz n;
+  rtx_br.n = 0;
+  rtx_frame(5, 3, RTX_SPAN(chatrtcv_vp8_delta));
+  rtx_step(600);
+  n = rtx_count(&rtx_br, 'l', 5, 3);
+  CHECK(rtx_count(&rtx_br, 'l', 5, -1) == n && n <= 1);
+  CHECK(rtx_count(&rtx_br, 'l', 6, -1) + rtx_count(&rtx_br, 'l', 7, -1) == 0);
+  return n ? (i64)rtx_nth(&rtx_br, 'l', 5, 3, 0)->ts : -1;
+}
+
+/* The camera fits the fastest viewer, its voices aside: a slow one costs the
+ * others nothing. Small changes are not passed on. */
+static void test_chatrtc_bw_fastest_viewer(void) {
+  rtx_bw_room();
+  CHECK(rtx_bw_next() == -1); /* nothing known */
+  rtx_kbps[6] = 2128;
+  rtx_kbps[7] = 1128;
+  CHECK(rtx_bw_next() == 2000); /* two voices of 64 */
+  rtx_kbps[7] = 100;
+  CHECK(rtx_bw_next() == -1);
+  rtx_kbps[6] = 2178;
+  CHECK(rtx_bw_next() == -1);
+  rtx_kbps[6] = 1128;
+  CHECK(rtx_bw_next() == 1000);
+  rtx_kbps[6] = 90;
+  CHECK(rtx_bw_next() == 300);
+  rtx_kbps[6] = 0;
+  CHECK(rtx_bw_next() == 0); /* as it likes */
+}
+
+/* While no viewer's path takes video the camera is asked for no key frame;
+ * once one does, it is. */
+static void test_chatrtc_bw_no_use_no_key(void) {
+  rtx_bw_room();
+  rtx_wants = 0;
+  for (int i = 0; i < 5; i++) {
+    rtx_br.n = 0;
+    rtx_frame(5, 3, RTX_SPAN(chatrtcv_vp8_delta));
+    rtx_step(2000);
+    CHECK(rtx_count(&rtx_br, 'k', 5, 3) == 0);
+  }
+  rtx_wants = 1;
+  rtx_step(20);
+  CHECK(rtx_count(&rtx_br, 'k', 5, 3) == 1);
+}
+
+/* A participant whose path the bridge does not see has the full picture. */
+static void test_chatrtc_bw_other_transport(void) {
+  rtx_init(0);
+  rtx_join(1, 5);
+  rtx_join(3, 7);
+  rtx_kbps[7] = 1064;
+  rtx_steps(3, 1);
+  rtx_frame(5, 3, RTX_SPAN(chatrtcv_vp8_key));
+  rtx_steps(3, 1);
+  CHECK(rtx_bw_next() == 1000);
+  rtx_nat_join(); /* user2 over WebTransport */
+  rtx_steps(3, 1);
+  CHECK(rtx_bw_next() == 0);
+}
+
 void test_chatrtc_up(void) {
+  test_chatrtc_bw_fastest_viewer();
+  test_chatrtc_bw_no_use_no_key();
+  test_chatrtc_bw_other_transport();
   test_chatrtc_voice_bytes();
   test_chatrtc_voice_wraps();
   test_chatrtc_voice_silence_no_copy();

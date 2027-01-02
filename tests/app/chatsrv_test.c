@@ -425,6 +425,38 @@ static void test_chatcfg_qmux_ws_path_needs_port(void) {
   CHECK(!chatcfg_qmux_orphan(chatcfg_qmux_ws_arg(1, none), 0));
 }
 
+/* --qmux-proxy L (or WIRED_QMUX_PROXY): off when unset, handed to the run as
+ * it is. */
+static void test_chatcfg_qmux_proxy(void) {
+  static wired_srvrun_opt run;
+  char* none[] = {"wired_server", "--qmux-port", "4443", 0, 0};
+  char* flag[] = {
+      "wired_server",
+      "--qmux-port",
+      "4443",
+      "--qmux-proxy",
+      "fdaa::/16,10.0.0.1",
+      0,
+      0};
+  char*   env[] = {"wired_server",
+                   "--qmux-port",
+                   "4443",
+                   0,
+                   "WIRED_QMUX_PROXY=10.0.0.0/8",
+                   0};
+  chatcfg cfg   = {0};
+  chatcfg_qmux(3, none, &cfg);
+  chatsrv_qmux_setup(&chr_srv, &run, &cfg);
+  CHECK(run.qmux_proxy == 0);
+  chatcfg_qmux(5, flag, &cfg);
+  chatsrv_qmux_setup(&chr_srv, &run, &cfg);
+  CHECK(wired_cstr_eq(run.qmux_proxy, "fdaa::/16,10.0.0.1"));
+  chatcfg_qmux(3, env, &cfg);
+  CHECK(wired_cstr_eq(cfg.qmux_proxy, "10.0.0.0/8"));
+  CHECK(!chatcfg_qmux_proxy_bad(0) && !chatcfg_qmux_proxy_bad("::/0"));
+  CHECK(chatcfg_qmux_proxy_bad("") && chatcfg_qmux_proxy_bad("fly"));
+}
+
 /* With a port, the run gets it, the MoQT-over-QMux ALPN list (the
  * moqver string, in chatsrv storage that outlives the run) and the
  * WebSocket path. */
@@ -476,6 +508,7 @@ void test_chatsrv(void) {
   test_chatcfg_qmux_port_set();
   test_chatcfg_qmux_ws_path();
   test_chatcfg_qmux_ws_path_needs_port();
+  test_chatcfg_qmux_proxy();
   test_chatsrv_qmux_alpns();
   test_chatsrv_goaway_wss_uri_passthrough();
 }

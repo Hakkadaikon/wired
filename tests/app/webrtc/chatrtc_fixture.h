@@ -26,9 +26,14 @@
 #include "../../../examples/moqt_chat/server/rtc/chatrtc_vdn.c"
 #include "../../../examples/moqt_chat/server/rtc/chatrtc_msg.c"
 #include "../../../examples/moqt_chat/server/rtc/chatrtc_offer.c"
+#include "../../../examples/moqt_chat/server/rtc/chatrtc_again.c"
+#include "../../../examples/moqt_chat/server/rtc/chatrtc_line.c"
+#include "../../../examples/moqt_chat/server/rtc/chatrtc_bw.c"
 #include "../../../examples/moqt_chat/server/cli/chatcfg_rtc.c"
 #include "../../../examples/moqt_chat/server/srv/chatsrv_rtcio.c"
 #include "../../../examples/moqt_chat/server/srv/chatsrv_rtcport.c"
+#include "../../../examples/moqt_chat/server/srv/chatsrv_rtcaddr.c"
+#include "../../../examples/moqt_chat/server/srv/chatsrv_rtclog.c"
 #include "../../../examples/moqt_chat/server/srv/chatsrv_rtc.c"
 #include "../../../examples/moqt_chat/server/srv/chatsrv_http.c"
 // clang-format on
@@ -52,10 +57,10 @@ static int rtx_in_io, rtx_reentered;
 #define RTX_LOGS 1024
 #define RTX_LOG_MAX 1600
 typedef struct {
-  char op;     /* browser: r k s m c; native: u(ni) s(tream) d(gram) */
+  char op;     /* browser: r k s m c l; native: u(ni) s(tream) d(gram) */
   usz  who, m; /* browser: peer, m-line (m: text); native: session, - */
   u64  sid;
-  u32  ts;
+  u32  ts;   /* l: kbit/s */
   int  flag; /* marker, fin */
   usz  n;
   u8   b[RTX_LOG_MAX];
@@ -139,8 +144,37 @@ static int rtx_accept(
   wired_obuf_put(answer, wired_span_cstr(rtx_peer < 0 ? "junk" : "answer"));
   return rtx_peer;
 }
-static const chatrtc_media rtx_media = {0,       rtx_rtp, rtx_skip,  rtx_ask,
-                                        rtx_msg, rtx_bye, rtx_accept};
+static int rtx_reoffer_ok; /* what the next reoffer returns */
+static int rtx_reoffer(
+    void* ctx, u64 now_ms, usz peer, wired_span offer, wired_obuf* answer) {
+  (void)ctx;
+  (void)now_ms;
+  rtx_add(&rtx_br, 'b', peer, offer);
+  wired_obuf_put(answer, wired_span_cstr(rtx_reoffer_ok ? "again" : "junk"));
+  return rtx_reoffer_ok;
+}
+static int rtx_wants = 1; /* what wants_video returns */
+static u32 rtx_kbps[16];  /* send_kbps of each peer */
+static int rtx_wants_video(void* ctx, usz peer, usz m) {
+  (void)ctx;
+  (void)peer;
+  (void)m;
+  return rtx_wants;
+}
+static u32 rtx_send_kbps(void* ctx, usz peer) {
+  (void)ctx;
+  return rtx_kbps[peer];
+}
+static int rtx_limit(void* ctx, usz peer, usz m, u32 kbps) {
+  rtx_ev* e = rtx_add(&rtx_br, 'l', peer, wired_span_of(0, 0));
+  (void)ctx;
+  e->m  = m;
+  e->ts = kbps;
+  return 1;
+}
+static const chatrtc_media rtx_media = {
+    0,          rtx_rtp,     rtx_skip,        rtx_ask,       rtx_msg,  rtx_bye,
+    rtx_accept, rtx_reoffer, rtx_wants_video, rtx_send_kbps, rtx_limit};
 
 /* --- the bridge's way into the real hub --- */
 static void rtx_enter(void) { rtx_reentered += rtx_in_io != 0; }
@@ -324,6 +358,9 @@ static void rtx_init_with(chatrtc_hub hub) {
   rtx_now         = RTX_START;
   rtx_in_io = rtx_reentered = 0;
   rtx_taking                = 1;
+  rtx_reoffer_ok            = 1;
+  rtx_wants                 = 1;
+  bytes_memset(rtx_kbps, 0, sizeof rtx_kbps);
   bytes_memset(rtx_nat_uni, 0, sizeof rtx_nat_uni);
   rtx_logs_clear();
   chatrtc_init(&rtx_c, &cfg, hub, rtx_media);
@@ -373,11 +410,23 @@ static chatrtc_sess* rtx_try(u8 id, const char* path, const char* token) {
   return chatrtc_open(&rtx_c, rtx_now, &j);
 }
 
+/* An offer whose first n of a0 a1 a2 c0 c1 c2 s0 s1 s2 are there, all of them
+ * received. */
+static const chatrtc_lines* rtx_lines(usz n) {
+  static chatrtc_lines l;
+  bytes_memset(&l, 0xff, sizeof l);
+  for (usz i = 0; i < n; i++) {
+    l.m[i] = (u8)i;
+  }
+  l.takes = (u16)((1u << n) - 1);
+  return &l;
+}
+
 /* user<id> in room A through the bridge as peer `peer`, connected. */
 static chatrtc_sess* rtx_join(u8 id, usz peer) {
   chatrtc_sess* s = rtx_try(id, chrfx_path_a1, "");
   CHECK(s && chatrtc_joined(s));
-  chatrtc_bind(s, peer, 9);
+  chatrtc_bind(s, peer, rtx_lines(9));
   chatrtc_on_up(&rtx_c, peer);
   rtx_step(1);
   return s;
@@ -421,17 +470,45 @@ static void rtx_frame(usz peer, usz m, wired_span vp8) {
   chatrtc_on_frame(&rtx_c, peer, m, vp8, 0);
 }
 
-/* A browser's offer of na audio and nv video sections and, with data, a data
- * channel; the line before it is the token's. */
-static wired_span rtx_offer_body(const char* token, int na, int nv, int data) {
+/* One section of an offer. A audio, V video: sendrecv; a v: recvonly; s w:
+ * sendonly audio and video; x y: stopped audio and video; D: the data
+ * channel. */
+static usz rtx_offer_section(char* b, usz cap, char kind, int i) {
+  static const char audio[] = "Aasx", video[] = "Vvwy";
+  const char*       dirs[] = {"sendrecv", "recvonly", "sendonly", "inactive"};
+  int               v = 0, k = 0;
+  if (kind == 'D') {
+    return wired_snprintf(
+        b, cap,
+        "m=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n"
+        "c=IN IP4 0.0.0.0\r\na=mid:%d\r\na=sctp-port:5000\r\n",
+        i);
+  }
+  while (audio[k] != kind && video[k] != kind) {
+    k++;
+  }
+  v = video[k] == kind;
+  return wired_snprintf(
+      b, cap,
+      "m=%s %d UDP/TLS/RTP/SAVPF %d\r\nc=IN IP4 0.0.0.0\r\na=mid:%d\r\n"
+      "a=%s\r\na=rtcp-mux\r\na=rtpmap:%s\r\n%s",
+      v ? "video" : "audio", k == 3 ? 0 : 9, v ? 96 : 111, i, dirs[k],
+      v ? "96 VP8/90000" : "111 opus/48000/2",
+      v ? "a=rtcp-fb:96 nack\r\na=rtcp-fb:96 nack pli\r\n" : "");
+}
+
+/* A POST body: first, a line feed and an offer with these sections. */
+static wired_span rtx_offer_of(const char* first, const char* kinds) {
   static char b[8192];
   usz         n = wired_snprintf(
       b, sizeof b,
       "%s\nv=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\n"
       "a=group:BUNDLE",
-      token);
-  for (int i = 0; i < na + nv + data; i++) {
-    n += wired_snprintf(b + n, sizeof b - n, " %d", i);
+      first);
+  for (int i = 0; kinds[i]; i++) {
+    if (kinds[i] != 'x' && kinds[i] != 'y') {
+      n += wired_snprintf(b + n, sizeof b - n, " %d", i);
+    }
   }
   n += wired_snprintf(
       b + n, sizeof b - n,
@@ -440,23 +517,24 @@ static wired_span rtx_offer_body(const char* token, int na, int nv, int data) {
   for (int i = 0; i < 32; i++) {
     n += wired_snprintf(b + n, sizeof b - n, i ? ":%02X" : "%02X", i);
   }
-  for (int i = 0; i < na + nv; i++) {
-    n += wired_snprintf(
-        b + n, sizeof b - n,
-        "\r\nm=%s 9 UDP/TLS/RTP/SAVPF %d\r\nc=IN IP4 0.0.0.0\r\na=mid:%d\r\n"
-        "a=%s\r\na=rtcp-mux\r\na=rtpmap:%s%s",
-        i < na ? "audio" : "video", i < na ? 111 : 96, i,
-        i % 3 ? "recvonly" : "sendrecv",
-        i < na ? "111 opus/48000/2" : "96 VP8/90000",
-        i < na ? "" : "\r\na=rtcp-fb:96 nack\r\na=rtcp-fb:96 nack pli");
+  n += wired_snprintf(b + n, sizeof b - n, "\r\n");
+  for (int i = 0; kinds[i]; i++) {
+    n += rtx_offer_section(b + n, sizeof b - n, kinds[i], i);
   }
-  n += wired_snprintf(
-      b + n, sizeof b - n,
-      data ? "\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n"
-             "c=IN IP4 0.0.0.0\r\na=mid:%d\r\na=sctp-port:5000\r\n"
-           : "\r\n",
-      na + nv);
   return wired_span_of((const u8*)b, n);
+}
+
+/* A browser's offer of na audio and nv video sections and, with data, a data
+ * channel, every third one sending too; the line before it is the token's. */
+static wired_span rtx_offer_body(const char* token, int na, int nv, int data) {
+  char kinds[24];
+  int  n = 0;
+  for (; n < na + nv; n++) {
+    kinds[n] = (n < na ? "Aa" : "Vv")[n % 3 != 0];
+  }
+  kinds[n]        = data ? 'D' : 0;
+  kinds[n + data] = 0;
+  return rtx_offer_of(token, kinds);
 }
 
 /* POST target for user<id> in room A. */

@@ -50,15 +50,26 @@ int chatsrv_origin_ok(const chatsrv* v, wired_span origin);
  * chatsrv_rtc_on. */
 u16 chatsrv_rtc_post(
     void* ctx, const wired_post_req* rq, wired_obuf* out, const char** ctype);
-/* 1 once chatsrv_rtc_setup turned --rtc on. */
+/* 1 once chatsrv_rtc_setup turned --webrtc on. */
 int chatsrv_rtc_on(void);
+
+/* --- srv/chatsrv_rtcaddr.c --- */
+/* The candidates cfg's answers have, into out; returns how many. */
+usz chatsrv_rtcaddr_list(const chatcfg* cfg, rtcaddr out[2]);
+/* Logs them, as "moqt rtc: POST /rtc, udp ...". */
+void chatsrv_rtcaddr_say(const chatcfg* cfg);
+
+/* --- srv/chatsrv_rtclog.c --- */
+/* One line each for the audio and the video of a peer that ended, where
+ * anything was asked for again or lost. */
+void chatsrv_rtclog_gone(const wired_rtc* r, usz peer);
 
 /* --- srv/chatsrv_rtcport.c --- */
 /* The bridge's way into v's hub and gate, and to r's browsers. */
 chatrtc_hub   chatsrv_rtcport_hub(chatsrv* v);
 chatrtc_media chatsrv_rtcport_media(wired_rtc* r);
 /* wired_rtc_cfg.send-shaped (ctx unused): out of the run's UDP port. */
-void chatsrv_rtcport_send(void* ctx, const rtcaddr* to, wired_span dg);
+void chatsrv_rtcport_send(void* ctx, const rtcaddr* to, u8 dscp, wired_span dg);
 
 /* --- srv/chatsrv_rtcio.c --- */
 /* From now on io's ops on c's sessions go to c. One table per process. */

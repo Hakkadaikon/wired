@@ -118,7 +118,7 @@ static void chatrtc_up_take(chatrtc* c, chatrtc_sess* s, const rtp_hdr* h) {
 
 void chatrtc_on_rtp(void* ctx, usz peer, usz m, const rtp_hdr* h) {
   chatrtc_sess* s = chatrtc_by_peer(ctx, peer);
-  if (s && m == chatrtc_mline(CHATRTC_AUDIO)) {
+  if (s && m == chatrtc_line_of(s, CHATRTC_AUDIO, 0)) {
     chatrtc_up_take(ctx, s, h);
   }
 }

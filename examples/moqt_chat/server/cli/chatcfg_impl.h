@@ -17,15 +17,15 @@ u16 chatcfg_qmux_port(int argc, char** argv);
 /* --qmux-ws-path (or WIRED_QMUX_WS_PATH): "/" when unset; dies unless
  * it starts with '/' and has no '?', '#' or space. */
 const char* chatcfg_qmux_ws_path(int argc, char** argv);
-/* Both into cfg->qmux_port and cfg->qmux_ws_path; dies on a ws path
+/* Every --qmux-* flag into cfg; dies on a bad value and on an option
  * without a port. */
 void chatcfg_qmux(int argc, char** argv, chatcfg* cfg);
 
 /* --- cli/chatcfg_rtc.c --- */
-/* --rtc and the --rtc-* flags into cfg; dies on a bad value and on what
+/* --webrtc and the --webrtc-* flags into cfg; dies on a bad value and on what
  * chatcfg_rtc_error names. After chatcfg_qmux and the driver's flags. */
 void chatcfg_rtc(int argc, char** argv, chatcfg* cfg);
-/* Why cfg's --rtc / --rtc-stun cannot run as configured, or 0. */
+/* Why cfg's --webrtc / --webrtc-stun cannot run as configured, or 0. */
 const char* chatcfg_rtc_error(const chatcfg* cfg);
 
 /* --- cli/chatcfg_raw.c --- */
