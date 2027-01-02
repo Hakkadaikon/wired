@@ -69,6 +69,8 @@ void sctp_tcb_peer(sctp* s, const sctp_peer* p) {
   s->rst_peer    = p->tsn;
   s->rst_res[0]  = SCTP_R_BAD_SEQ;
   s->rst_res[1]  = SCTP_R_BAD_SEQ;
+  s->rst_from    = 0;
+  s->rst_n       = 0;
   s->defer       = 0;
   sctp_tcb_rx(s, p->tsn);
 }

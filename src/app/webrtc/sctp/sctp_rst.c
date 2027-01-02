@@ -87,9 +87,18 @@ static int sctp_rlen_ok(wired_span p) {
   return p.n >= sctp_reqs[i].min && p.n <= sctp_reqs[i].max && p.n % 2 == 0;
 }
 
+static int sctp_req_budget(sctp_call* c) {
+  sctp* s = c->s;
+  if (c->now - s->rst_from >= SCTP_RST_SPAN) {
+    s->rst_from = c->now;
+    s->rst_n    = 0;
+  }
+  return s->rst_n++ < SCTP_RST_BURST;
+}
+
 /* The next request, and no earlier one still waits for its TSN. */
-static int sctp_req_next(const sctp* s, u32 seq) {
-  return seq == s->rst_peer && !s->defer;
+static int sctp_req_next(sctp_call* c, u32 seq) {
+  return seq == c->s->rst_peer && !c->s->defer && sctp_req_budget(c);
 }
 
 static void sctp_take_request(sctp_call* c, sctp_rcfg* r, wired_span p) {
@@ -97,7 +106,7 @@ static void sctp_take_request(sctp_call* c, sctp_rcfg* r, wired_span p) {
   u32   seq = be_get_be32(p.p + 4);
   u32   res;
   c->s->sack = SCTP_SACK_NOW;
-  if (!sctp_req_next(s, seq)) {
+  if (!sctp_req_next(c, seq)) {
     sctp_respond(r, seq, sctp_req_other(s, seq));
     return;
   }

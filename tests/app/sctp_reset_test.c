@@ -218,6 +218,25 @@ static void test_sctprs_incoming_all(void) {
   CHECK(sctpb_a.nreset == 2);
 }
 
+/* L-webrtc-0013: a packet full of requests, each to be done for every
+ * stream: 16 are done within 100 ms, the next is "in progress" and done
+ * when it comes again. */
+static void test_sctprs_request_flood(void) {
+  sctpb_up(0);
+  sctprs_put(1000, 5, 0);
+  sctpb_clear(&sctpb_a);
+  for (u32 i = 0; i < 17; i++) {
+    CHECK(sctpb_a.nreset == i);
+    sctpb_a.nout = 0;
+    sctprs_ask(1000 + i, 1000, 5);
+  }
+  CHECK(sctprs_said(1016, 6) && sctpb_a.nreset == 16);
+  sctpb_clear(&sctpb_a);
+  sctpb_tick(100);
+  sctprs_ask(1016, 1000, 5);
+  CHECK(sctprs_said(1016, 1) && sctpb_a.nreset == 1);
+}
+
 /* 6525-029/030/032: data before the reset point is missing: in progress;
  * data past it waits, and the reset is reported when it happens. */
 static void test_sctprs_incoming_deferred(void) {
@@ -398,6 +417,7 @@ void test_sctp_reset(void) {
   test_sctprs_not_supported();
   test_sctprs_incoming();
   test_sctprs_incoming_all();
+  test_sctprs_request_flood();
   test_sctprs_incoming_deferred();
   test_sctprs_deferred_by_skip();
   test_sctprs_out_of_turn();

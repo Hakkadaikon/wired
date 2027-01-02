@@ -241,6 +241,8 @@ typedef struct {
   u32         rst_ack;     /* its Response Sequence Number */
   u32         rst_peer;    /* the peer's next request */
   u32         rst_res[2];  /* our answers to its last two, by parity */
+  u64         rst_from;    /* start of the span rst_n counts in */
+  u32         rst_n;       /* requests of the peer in it */
   int         defer;       /* its reset waits for TSN defer_tsn */
   u32         defer_tsn;
 } sctp;
