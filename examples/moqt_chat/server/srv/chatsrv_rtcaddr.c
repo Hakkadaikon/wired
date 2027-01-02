@@ -50,15 +50,27 @@ static void chatsrv_rtcaddr_say6(const chatcfg* cfg) {
   }
 }
 
+#define CHATSRV_RTCADDR_LINE 64
+
+/* What is on (one of the two at least) and where. */
+static void chatsrv_rtcaddr_head(char* line, usz cap, const chatcfg* cfg) {
+  static const char* const on[] = {
+      "", "STUN only", "POST " CHATSRV_RTC_PATH,
+      "POST " CHATSRV_RTC_PATH ", STUN"};
+  wired_snprintf(
+      line, cap, "moqt rtc: %s, udp port %u",
+      on[2 * !!cfg->rtc + !!cfg->rtc_stun], (u32)cfg->opt.port);
+}
+
 /* The addresses the answers name, for the operator to compare with what the
  * outside sees. */
 void chatsrv_rtcaddr_say(const chatcfg* cfg) {
-  char line[64];
-  wired_snprintf(
-      line, sizeof line, "moqt rtc: POST " CHATSRV_RTC_PATH ", udp port %u",
-      (u32)cfg->opt.port);
+  char line[CHATSRV_RTCADDR_LINE];
+  chatsrv_rtcaddr_head(line, sizeof line, cfg);
   wired_log_str(line);
-  chatsrv_rtcaddr_say4(cfg);
-  chatsrv_rtcaddr_say6(cfg);
+  if (cfg->rtc) {
+    chatsrv_rtcaddr_say4(cfg);
+    chatsrv_rtcaddr_say6(cfg);
+  }
   wired_log_str("\n");
 }

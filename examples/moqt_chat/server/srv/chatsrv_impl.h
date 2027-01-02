@@ -56,13 +56,37 @@ int chatsrv_rtc_on(void);
 /* --- srv/chatsrv_rtcaddr.c --- */
 /* The candidates cfg's answers have, into out; returns how many. */
 usz chatsrv_rtcaddr_list(const chatcfg* cfg, rtcaddr out[2]);
-/* Logs them, as "moqt rtc: POST /rtc, udp ...". */
+/* Logs one line: what is on, the UDP port, and with --webrtc the addresses:
+ * "moqt rtc: POST /rtc, STUN, udp port ...". */
 void chatsrv_rtcaddr_say(const chatcfg* cfg);
 
 /* --- srv/chatsrv_rtclog.c --- */
 /* One line each for the audio and the video of a peer that ended, where
  * anything was asked for again or lost. */
 void chatsrv_rtclog_gone(const wired_rtc* r, usz peer);
+
+/* Everything counted since the start; only u64, compared as octets. */
+typedef struct {
+  wired_rtc_counts rtc;
+  u64              opus_bad; /* packets that are not one 20 ms Opus frame */
+  u64              msg_bad;  /* data channel messages not taken */
+  u64              stun_answered;
+  u64              stun_dropped; /* questions over the rate */
+} chatsrv_rtclog_tally;
+typedef struct {
+  u64                  next_ms;
+  chatsrv_rtclog_tally told; /* at the last line */
+} chatsrv_rtclog;
+/* 14 numbers of 20 digits, 190 of text. */
+#define CHATSRV_RTCLOG_LINE 512
+/* At most every 10 s, and only when something was counted. */
+int chatsrv_rtclog_due(
+    chatsrv_rtclog* l, u64 now_ms, const chatsrv_rtclog_tally* t);
+/* "moqt rtc(10s): refused=.. ...\n" into line, CHATSRV_RTCLOG_LINE. */
+void chatsrv_rtclog_text(char* line, usz cap, const chatsrv_rtclog_tally* t);
+/* Logs that text when it is due. */
+void chatsrv_rtclog_step(
+    chatsrv_rtclog* l, u64 now_ms, const chatsrv_rtclog_tally* t);
 
 /* --- srv/chatsrv_rtcport.c --- */
 /* The bridge's way into v's hub and gate, and to r's browsers. */

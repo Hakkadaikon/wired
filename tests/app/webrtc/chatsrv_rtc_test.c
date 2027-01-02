@@ -247,7 +247,7 @@ static void test_chatsrv_rtc_off(void) {
   CHECK(csr_run.on_step == chatsrv_on_step && !chatsrv_rtc_on());
   csr_start(0, 1);
   CHECK(csr_run.on_udp && !csr_run.qmux_post_path);
-  CHECK(csr_run.on_step == chatsrv_on_step);
+  CHECK(csr_run.on_step == chatsrv_rtc_on_step); /* for its log line */
 }
 
 /* Without the flags the run's options and the hub stay octet for octet what
@@ -397,17 +397,171 @@ static void test_chatsrv_rtc_stun(void) {
   static const u8 ask[20]  = {0, 1, 0, 0, 0x21, 0x12, 0xa4, 0x42, 1};
   static const u8 dtls[20] = {22, 0xfe, 0xfd};
   csr_start(1, 1);
-  chatsrv_rtc_one.stun_rate = (tokbucket){0};
+  chatsrv_rtc_one.stun_rate     = (tokbucket){0};
+  chatsrv_rtc_one.stun_answered = chatsrv_rtc_one.stun_dropped = 0;
   for (int i = 0; i < 300; i++) {
     csr_udp(from, RTX_SPAN(ask));
   }
   CHECK(chatsrv_rtc_one.stun_rate.milli == 0);
+  CHECK(chatsrv_rtc_one.stun_answered == 200);
+  CHECK(chatsrv_rtc_one.stun_dropped == 100);
   CHECK(chatsrv_rtc_one.rtc.counts.stray == 0);
   csr_udp(from, RTX_SPAN(dtls));
   CHECK(chatsrv_rtc_one.rtc.counts.stray == 1);
   csr_start(1, 0); /* without --webrtc-stun nothing is answered */
   csr_udp(from, RTX_SPAN(ask));
   CHECK(chatsrv_rtc_one.stun_rate.milli == 0);
+}
+
+/* --- STUN alone, as its own process --- */
+
+#define CSR_PORT 47673
+#define CSR_CLIENT 47674 /* 0xba3a */
+
+static struct {
+  i64 fd;
+  int step;
+  int got;     /* answers read */
+  int bad;     /* of them: not for this client */
+  u64 flooded; /* when the 300 were asked, 0: not yet */
+} csr_net;
+
+/* RFC 8489 5, 14.2: success response, the magic cookie, the transaction id
+ * asked with, XOR-MAPPED-ADDRESS: IPv4, port 0xba3a ^ 0x2112, 127.0.0.1 ^
+ * 0x2112a442. */
+static const u8 csr_stun_is[32]  = {1, 1,  0,    12,   0x21, 0x12, 0xa4, 0x42,
+                                    1, 2,  3,    4,    5,    6,    7,    8,
+                                    9, 10, 11,   12,   0,    0x20, 0,    8,
+                                    0, 1,  0x9b, 0x28, 0x5e, 0x12, 0xa4, 0x43};
+static const u8 csr_stun_ask[20] = {0, 1, 0, 0, 0x21, 0x12, 0xa4, 0x42, 1,  2,
+                                    3, 4, 5, 6, 7,    8,    9,    10,   11, 12};
+
+static void csr_net_read(void) {
+  u8  b[64];
+  i64 n;
+  while (poll_wait_readable(csr_net.fd, 0) > 0) {
+    n = wired_udp_recv(csr_net.fd, wired_mspan_of(b, sizeof b));
+    csr_net.got++;
+    csr_net.bad += !bytes_span_eq(
+        wired_span_of(b, (usz)n), wired_span_of(csr_stun_is, 32));
+  }
+}
+
+/* One client: a DTLS and an RTP datagram and one question over loopback,
+ * then, with its answer, 300 questions within one and the same ms. */
+static void csr_net_step(void* ctx, u64 now_ms) {
+  static const u8 dtls[20] = {22, 0xfe, 0xfd}, rtp[20] = {0x80, 111};
+  sockaddr        srv, me;
+  csr_run.on_step(ctx, now_ms);
+  wired_udp_addr(&srv, CSR_PORT, (const u8[4]){127, 0, 0, 1});
+  wired_udp_addr(&me, CSR_CLIENT, (const u8[4]){127, 0, 0, 1});
+  csr_net_read();
+  if (++csr_net.step == 1) {
+    wired_udp_send(csr_net.fd, &srv, RTX_SPAN(dtls));
+    wired_udp_send(csr_net.fd, &srv, RTX_SPAN(rtp));
+    wired_udp_send(csr_net.fd, &srv, RTX_SPAN(csr_stun_ask));
+  }
+  if (csr_net.got == 1 && !csr_net.flooded) {
+    csr_net.flooded           = now_ms;
+    chatsrv_rtc_one.stun_rate = (tokbucket){0};
+    for (int i = 0; i < 300; i++) {
+      u8 b[20];
+      bytes_memcpy(b, csr_stun_ask, 20);
+      csr_run.on_udp(csr_run.on_udp_ctx, now_ms, &me, wired_mspan_of(b, 20));
+    }
+  }
+  if ((csr_net.flooded && now_ms > csr_net.flooded + 300) ||
+      csr_net.step > 2000) {
+    __atomic_store_n(wired_srvrun_shutdown_word(), 1, __ATOMIC_RELEASE);
+  }
+}
+
+static int csr_zero(const void* p, usz n) {
+  u8 any = 0;
+  for (usz i = 0; i < n; i++) {
+    any |= ((const u8*)p)[i];
+  }
+  return any == 0;
+}
+
+/* --webrtc-stun without --webrtc: the address as the client has it, no more
+ * than 200 answers a second, and no byte of the peers or the bridge, which
+ * nobody set up, is touched by what else arrives. */
+static void test_chatsrv_rtc_stun_only(void) {
+  static u8        seed[32] = {1}, rnd[32] = {2};
+  wired_srvboot_id id = {
+      .cert_seed = seed,
+      .random    = rnd,
+      .scid      = (const u8*)"CSRSTU",
+      .scid_len  = 6};
+  wired_srvrun_opt opt;
+  sockaddr         me;
+  bytes_memset(&chatsrv_rtc_one, 0, sizeof chatsrv_rtc_one);
+  bytes_memset(&csr_net, 0, sizeof csr_net);
+  csr_start(0, 1);
+  opt                    = csr_run;
+  opt.incoming_cpu       = -1;
+  opt.core_id            = -1;
+  opt.no_signal_handlers = 1;
+  opt.on_step            = csr_net_step;
+  csr_net.fd             = wired_udp_socket();
+  wired_udp_addr(&me, CSR_CLIENT, (const u8[4]){127, 0, 0, 1});
+  CHECK(wired_udp_bind(csr_net.fd, &me) >= 0);
+  CHECK(wired_server_run_opt(
+      CSR_PORT, &id, (wired_srvrun_handler){0}, (wired_srvrun_obs){0}, &opt));
+  __atomic_store_n(wired_srvrun_shutdown_word(), 0, __ATOMIC_RELEASE);
+  csr_net_read();
+  wired_udp_close(csr_net.fd);
+  CHECK(csr_net.got == 201 && csr_net.bad == 0);
+  CHECK(chatsrv_rtc_one.stun_answered == 201);
+  CHECK(chatsrv_rtc_one.stun_dropped == 100);
+  CHECK(csr_zero(&chatsrv_rtc_one.rtc, sizeof chatsrv_rtc_one.rtc));
+  CHECK(csr_zero(&chatsrv_rtc_one.bridge, sizeof chatsrv_rtc_one.bridge));
+  CHECK(csr_zero(chatsrv_rtc_one.slots, sizeof chatsrv_rtc_one.slots));
+}
+
+/* --- log lines --- */
+
+/* The start-up line: one whenever either is on. */
+static void test_chatsrv_rtcaddr_head(void) {
+  char    b[CHATSRV_RTCADDR_LINE];
+  chatcfg c = {.rtc_stun = 1, .opt.port = 65535};
+  chatsrv_rtcaddr_head(b, sizeof b, &c);
+  CHECK(wired_cstr_eq(b, "moqt rtc: STUN only, udp port 65535"));
+  c.rtc = 1;
+  chatsrv_rtcaddr_head(b, sizeof b, &c);
+  CHECK(wired_cstr_eq(b, "moqt rtc: POST /rtc, STUN, udp port 65535"));
+  c.rtc_stun = 0;
+  chatsrv_rtcaddr_head(b, sizeof b, &c);
+  CHECK(wired_cstr_eq(b, "moqt rtc: POST /rtc, udp port 65535"));
+}
+
+/* Every count moves the 10 s line, each is in it, and the longest fits. */
+static void test_chatsrv_rtclog(void) {
+  static const char* const names[] = {
+      " refused=",       " stray=",       " stun_muted=", " handshakes_bad=",
+      " timeouts=",      " lapsed=",      " srtp_bad=",   " replayed=",
+      " unrouted=",      " breakers=",    " opus_bad=",   " msg_bad=",
+      " stun_answered=", " stun_dropped="};
+  chatsrv_rtclog       l = {0};
+  chatsrv_rtclog_tally t = {0};
+  char                 b[CHATSRV_RTCLOG_LINE];
+  u64                  at = 1;
+  CHECK(sizeof t == sizeof names / sizeof names[0] * 8);
+  CHECK(!chatsrv_rtclog_due(&l, at, &t));
+  for (usz i = 0; i < sizeof t / 8; i++) {
+    ((u64*)&t)[i] = 7;
+    CHECK(!chatsrv_rtclog_due(&l, at + 9999, &t));
+    CHECK(chatsrv_rtclog_due(&l, at += 10000, &t));
+    CHECK(!chatsrv_rtclog_due(&l, at += 10000, &t));
+  }
+  bytes_memset(&t, 0xff, sizeof t);
+  chatsrv_rtclog_text(b, sizeof b, &t);
+  for (usz i = 0; i < sizeof names / sizeof names[0]; i++) {
+    CHECK(csr_has(b, names[i]));
+  }
+  CHECK(csr_has(b, "moqt rtc(10s): refused=18446744073709551615 stray="));
+  CHECK(csr_has(b, "stun_dropped=18446744073709551615\n"));
 }
 
 /* --- HTTP/3 --- */
@@ -470,5 +624,8 @@ void test_chatsrv_rtc(void) {
   test_chatsrv_rtc_again_refused();
   test_chatsrv_rtc_silent();
   test_chatsrv_rtc_stun();
+  test_chatsrv_rtc_stun_only();
+  test_chatsrv_rtcaddr_head();
+  test_chatsrv_rtclog();
   test_chatsrv_http();
 }
