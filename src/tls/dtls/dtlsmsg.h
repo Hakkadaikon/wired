@@ -14,7 +14,7 @@
 /* All held messages together, headers included. A browser's ClientHello is
  * 1.5 KB and its self-signed certificate 300 bytes; the rest is for larger
  * key shares and certificates. */
-#define DTLSMSG_ARENA 8192
+#define DTLSMSG_ARENA 8192 /* a multiple of 8 */
 
 /* One fragment; p views flen bytes of the record. */
 typedef struct {
@@ -39,7 +39,7 @@ typedef struct {
 typedef struct {
   dtlsmsg_slot slot[DTLSMSG_SLOTS]; /* by message_seq % DTLSMSG_SLOTS */
   u32          next;                /* message_seq to deliver */
-  u32          used;                /* of buf */
+  u32          used;                /* of buf, a multiple of 8 */
   u8           buf[DTLSMSG_ARENA];
   u8           map[DTLSMSG_ARENA / 8]; /* which bytes of buf are held */
 } dtlsmsg;

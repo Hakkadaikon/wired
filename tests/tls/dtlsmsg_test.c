@@ -124,6 +124,28 @@ static void test_dtlsmsg_replace_starts_over(void) {
   CHECK(dtlsmsgt_whole(0, 50));
 }
 
+/* A message begun again, or begun where another was, holds none of the old
+ * bytes, and its neighbour keeps its own. */
+static void test_dtlsmsg_new_message_holds_nothing(void) {
+  for (u32 len = 1; len <= 40; len++) {
+    dtlsmsg_frag f;
+    dtlsmsg_init(&dtlsmsgt_m);
+    dtlsmsgt_add(1, len, 0, len);
+    dtlsmsgt_add(0, 60, 0, 60);
+    f = dtlsmsgt_frag(0, 61, 60, 1);
+    dtlsmsg_replace(&dtlsmsgt_m, &f);
+    CHECK(!dtlsmsgt_whole(0, 61));
+    CHECK(dtlsmsgt_add(0, 61, 0, 60) == DTLSMSG_GAP);
+    CHECK(dtlsmsgt_whole(0, 61));
+    dtlsmsg_pop(&dtlsmsgt_m, 1);
+    CHECK(dtlsmsgt_whole(1, len));
+    dtlsmsg_pop(&dtlsmsgt_m, 1);
+    CHECK(dtlsmsgt_add(2, 200, 199, 1) == DTLSMSG_GAP);
+    CHECK(dtlsmsgt_add(2, 200, 0, 198) == DTLSMSG_GAP);
+    CHECK(!dtlsmsgt_whole(2, 200)); /* octet 198 is missing */
+  }
+}
+
 /* CVE-2026-95690: memory is fixed whatever length is declared, and no
  * queue can shut out the awaited message */
 static void test_dtlsmsg_memory_is_bounded(void) {
@@ -186,6 +208,7 @@ void test_dtlsmsg(void) {
   test_dtlsmsg_queues_by_message_seq();
   test_dtlsmsg_conflicts_change_nothing();
   test_dtlsmsg_replace_starts_over();
+  test_dtlsmsg_new_message_holds_nothing();
   test_dtlsmsg_memory_is_bounded();
   test_dtlsmsg_newer_epoch_wins();
   test_dtlsmsg_take_checks_every_length();

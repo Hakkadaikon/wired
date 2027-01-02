@@ -29,10 +29,11 @@ static int dtlsmsg_room(dtlsmsg* m, const dtlsmsg_frag* f) {
   return dtlsmsg_fits(m, f->len);
 }
 
-static void dtlsmsg_unmark(dtlsmsg* m, u32 at, u32 end) {
-  for (u32 i = at; i < end; i++) {
-    m->map[i / 8] &= (u8) ~(1u << (i % 8));
-  }
+/* The place after a message of len bytes at at: messages begin on whole
+ * octets of the map, so dtlsmsg_open clears it by octets. Anyone can make it
+ * do that once per 13-byte fragment (dtlsmsg_replace). */
+static u32 dtlsmsg_end(u32 at, u32 len) {
+  return (at + DTLSMSG_HDR + len + 7) & ~7u;
 }
 
 static void dtlsmsg_header(u8* h, const dtlsmsg_frag* f) {
@@ -53,8 +54,8 @@ int dtlsmsg_open(dtlsmsg* m, dtlsmsg_slot* s, const dtlsmsg_frag* f) {
       .epoch = f->epoch,
       .type  = f->type,
       .live  = 1};
-  m->used += DTLSMSG_HDR + f->len;
-  dtlsmsg_unmark(m, s->at, m->used);
+  m->used = dtlsmsg_end(s->at, f->len);
+  bytes_memset(m->map + s->at / 8, 0, (m->used - s->at) / 8);
   dtlsmsg_header(m->buf + s->at, f);
   return 1;
 }
