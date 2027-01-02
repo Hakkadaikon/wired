@@ -37,6 +37,7 @@ flowchart BT
 | `src/tls/dtls/` | `dtls_`、`dtlsrec_`、`dtlsmsg_`、`dtlsfl_`、`dtlsack_`、`dtlskdf_` | DTLS サーバー。`src/app/` を include しない |
 | `src/app/webrtc/srtp/` | `srtp_` | SRTP と SRTCP の保護と解除 |
 | `src/app/webrtc/rtp/` | `rtp_`、`rtcp_`、`rtpjb_`、`rtpnack_`、`vp8pl_`、`opuspl_` | RTP と RTCP、ジッターバッファー、ペイロード形式 |
+| `src/app/webrtc/cc/` | `rcrate_`、`rcnada_`、`rctfrc_`、`rcbreak_`、`rcsent_`、`rcmath_` | 送信レートの計算、サーキットブレーカー、送信の記録 |
 | `src/app/webrtc/sctp/` | `sctp_` | DTLS の上の SCTP アソシエーション |
 | `src/app/webrtc/dcep/` | `rtcdc_` | データチャネルの開閉とメッセージ |
 | `src/app/webrtc/sdp/` | `rtcsdp_` | オファーの解析とアンサーの組み立て |
@@ -192,7 +193,7 @@ DTLS のエクスポーターから、向きごとに 1 組の鍵を作る(RFC 5
 | レシーバーレポート | どちらもない間と、フィードバックが途絶えている間 | RFC 5348 の式。損失イベントの率と往復時間から、TCP と同じ程度のレートを求める |
 | `goog-remb` | ブラウザーの推定が到着量を下回って下がったとき | レシーバーレポートの側の上限にする |
 
-- 範囲は 150 kbit/s から 4 Mbit/s まで。開始値は、最初の往復で 14600 バイト(RFC 6928 2)。往復時間が 100 ms より長くても、100 ms のときの値(1168 kbit/s)より下げない。下げると、遠いブラウザーで、表示できるフレームが減る。
+- 範囲は 150 kbit/s から 20 Mbit/s まで。開始値は、最初の往復で 14600 バイト(RFC 6928 2)。往復時間が 100 ms より長くても、100 ms のときの値(1168 kbit/s)より下げない。下げると、遠いブラウザーで、表示できるフレームが減る。
 - 損失が続く間は、NADA の値が RFC 5348 の値より低ければ後者を使う。TCP と分け合う経路で、映像が止まらないようにするためである。
 - NADA の 1 回の変更では、直前に届いた量の 0.85 倍より下げない。RFC 8698 にはない下限である。プロセスの待ち時間をキューと誤っても、レートが底まで落ちない。
 - `transport-cc` の番号がない音声は、届いたものとして到着量に足す。足さないと、到着量の 1.2 倍までしか上がらないレートが、途中で止まる。
@@ -246,7 +247,7 @@ RFC 8083 の 3 つを、レートの制御とは別に常に動かす。
 |---|---|---|---|
 | RTCP の途絶(4.1) | 音声、映像ごと | 送っているのに 15 秒間 RTCP が届かない | 15 秒から 60 秒 |
 | メディアの途絶(4.2) | セクションごと | 5 回続けて、最大の番号が進まない | 検出にかかった時間(15 秒以上) |
-| 輻輳(4.3) | 音声、映像ごと | 約 10 秒の平均で、TCP の 10 倍を超えて送っている | 検出にかかった時間から 60 秒 |
+| 輻輳(4.3) | 音声、映像ごと | 映像は約 10 秒、音声は報告 3 回分ほどの平均で、TCP の 10 倍を超えて送っている | 検出にかかった時間から 60 秒 |
 
 `wired_rtc_counts.breakers` で回数が分かる。
 
@@ -361,7 +362,7 @@ stateDiagram-v2
 
 | 方法 | 対象 | 場所 |
 |---|---|---|
-| TLA+ | ピアの状態、アドレスの変更、同意、スロットの再利用、2 回目以降のオファーの順序 | 性質ごとのテストは `tests/app/webrtc/rtcpeer_test.c`、`rtcpeer_path_test.c`、`rtcpeer_reoffer_test.c` |
+| TLA+ | ピアの状態、アドレスの変更、同意(30 秒と 120 秒の両方)、スロットの再利用、2 回目以降のオファーの順序 | 性質ごとのテストは `tests/app/webrtc/rtcpeer_test.c`、`rtcpeer_path_test.c`、`rtcpeer_reoffer_test.c` |
 | 独立したベクター | STUN、HMAC-SHA1、SRTP、DTLS の記録 | [テストの範囲 2.2](../verification/coverage.md#22-独立したベクターと既知解テスト) |
 | ファジング | 認証の前に届く入力と、認証の後の SCTP、RTP | [テストの範囲 2.3](../verification/coverage.md#23-ファジング) |
 | 実際の相手 | Chrome、Firefox、OpenSSL | [相互運用性の検証結果 7.1](../verification/interop.md#71-webrtc) |
