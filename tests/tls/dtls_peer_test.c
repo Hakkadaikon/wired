@@ -287,6 +287,21 @@ static void test_dtls_data_before_up(void) {
   }
 }
 
+/* RFC 9147 5.8.1: a record under the client's application keys (epoch 3)
+ * that overtakes its Finished is dropped; the same number is good later. */
+static void test_dtls13_data_before_finished(void) {
+  dtlsrec was;
+  dtlst_to_finished(1);
+  was = dtlst_c.rec;
+  dtlsrec_key13(dtlst_c.rec.tx, dtlst_c.c_ap, 3);
+  dtlst_put_rec(23, 3, dtlspt_str("early"));
+  CHECK(dtlst_w.apps == 0 && dtls_state(&dtlst_s) != DTLS_UP);
+  dtlst_c.rec = was;
+  dtlst_fin(0);
+  CHECK(dtlst_w.apps == 0 && dtls_state(&dtlst_s) == DTLS_UP);
+  CHECK(dtlst_app_arrives("fine"));
+}
+
 /* Anything in the clear after the keys: no effect, no answer. 9147-101 */
 static void test_dtls_plaintext_after_up(void) {
   static const u8 types[5] = {20, 21, 22, 26, 23};
@@ -535,6 +550,65 @@ static void test_dtls_lost_first_flight(void) {
     dtlst_read();
     CHECK(dtls_state(&dtlst_s) == DTLS_UP);
     CHECK(v13 || dtlst_c.fin_ok);
+  }
+}
+
+/* The handshake messages of a flight, by message_seq and offset. */
+typedef struct {
+  u8  b[8][2048];
+  u8  has[8][2048];
+  usz n;
+} dtlspt_flight;
+
+static void dtlspt_collect(dtlst_wire* w, dtlspt_flight* f) {
+  dtlsrec     rec = dtlst_c.rec;
+  dtlsrec_rec r;
+  for (usz i = 0; i < 2; i++) {
+    rec.rx[i].win = (dtlsrec_win){0};
+  }
+  bytes_memset(f, 0, sizeof *f);
+  for (usz i = 0; i < w->n; i++) {
+    usz at = 0;
+    int rc;
+    while ((rc = dtlsrec_read(
+                &rec, wired_mspan_of(w->dg[i], w->len[i]), &at, &r)) !=
+           DTLSREC_STOP) {
+      dtlsmsg_frag g   = {0};
+      usz          pos = 0;
+      while (rc == DTLSREC_GOT && r.type == 22 &&
+             dtlsmsg_take(r.body, &pos, &g)) {
+        CHECK(g.seq < 8 && g.off + g.flen <= 2048);
+        bytes_memcpy(f->b[g.seq] + g.off, g.p, g.flen);
+        bytes_memset(f->has[g.seq] + g.off, 1, g.flen);
+        f->n += g.flen;
+      }
+    }
+  }
+}
+
+/* RFC 9147 5.5: a flight sent again has the same messages, octet for
+ * octet: the random, the key share and the signature are not made anew. */
+static void test_dtls_resent_flight_is_the_same(void) {
+  static dtlst_wire    one, two;
+  static dtlspt_flight a, b;
+  DTLSPT_BOTH(v13) {
+    dtlst_start(v13);
+    dtlst_s.credit = 100000;
+    dtlst_hello();
+    one       = dtlst_w;
+    dtlst_w.n = 0;
+    dtlst_now += 400;
+    dtls_tick(&dtlst_s, dtlst_now, &dtlst_io);
+    two = dtlst_w;
+    dtlst_read();
+    dtlspt_collect(&one, &a);
+    dtlspt_collect(&two, &b);
+    CHECK(a.n == b.n && a.n > 400);
+    CHECK(bytes_span_eq(
+        wired_span_of(a.b[0], sizeof a.b), wired_span_of(b.b[0], sizeof b.b)));
+    CHECK(bytes_span_eq(
+        wired_span_of(a.has[0], sizeof a.has),
+        wired_span_of(b.has[0], sizeof b.has)));
   }
 }
 
@@ -854,6 +928,7 @@ void test_dtls_peer(void) {
   test_dtls_failure_is_final();
   test_dtls_replayed_data();
   test_dtls_data_before_up();
+  test_dtls13_data_before_finished();
   test_dtls_plaintext_after_up();
   test_dtls_injected_client_hello();
   test_dtls_alerts();
@@ -868,6 +943,7 @@ void test_dtls_peer(void) {
   test_dtls12_last_flight_on_request();
   test_dtls_validation();
   test_dtls_lost_first_flight();
+  test_dtls_resent_flight_is_the_same();
   test_dtls13_partial_ack();
   test_dtls13_answer_stops_the_timer();
   test_dtls13_last_epoch();
