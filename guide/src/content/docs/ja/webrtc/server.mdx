@@ -55,7 +55,6 @@ QUIC ではないデータグラムを受け取るフックと、その上に作
 
 ```c
 #include "wired.h"
-#include "app/webrtc/peer/wired_rtc.h"
 #include "common/bytes/util/be.h"
 #include "common/platform/clock/mono.h"
 #include "crypto/asymmetric/ecc/p256/p256_ecdhe.h"
@@ -180,8 +179,6 @@ await pc.setRemoteDescription({ type: "answer", sdp: await r.text() });
 
 ### 使う前に知っておくこと
 
-- ヘッダーは `wired.h` に含まれていません。
-  上のように `-Isrc` を付けて `app/webrtc/peer/wired_rtc.h` をインクルードします。
 - コーデックは、音声が Opus、映像が VP8 です。
   サーバーは届いたデータをそのまま送受信し、エンコードもデコードもしません。
 - ネットワークが混んでいても、wired は送るメディアの量を減らしません。

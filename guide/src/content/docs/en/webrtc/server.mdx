@@ -58,7 +58,6 @@ This server sends back the voice and the messages it gets:
 
 ```c
 #include "wired.h"
-#include "app/webrtc/peer/wired_rtc.h"
 #include "common/bytes/util/be.h"
 #include "common/platform/clock/mono.h"
 #include "crypto/asymmetric/ecc/p256/p256_ecdhe.h"
@@ -185,8 +184,6 @@ await pc.setRemoteDescription({ type: "answer", sdp: await r.text() });
 
 ### What to know before you use it
 
-- The headers are not part of `wired.h`. Include
-  `app/webrtc/peer/wired_rtc.h` with `-Isrc`, as above.
 - The codecs are Opus for voice and VP8 for video. The server sends and
   receives them as they are; it does not encode or decode.
 - wired does not slow down the media it sends when the network is full. Pick
