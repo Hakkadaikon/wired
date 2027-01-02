@@ -28,18 +28,18 @@ int qxsrv_alpns_ok(const char* list);
 /* 1 when the slot's negotiated ALPN is served over QMux. */
 int qxsrv_routes_qmux(const qxsrv_conn* c);
 
-/* 1 when the slot's ALPN is http/1.1 and q serves WebSocket. */
+/* 1 when the slot's ALPN is http/1.1 and q serves WebSocket or POST. */
 int qxsrv_routes_ws(const qxsrv* q, const qxsrv_conn* c);
 
 /* The native ALPN the app is told (draft-ietf-quic-qmux-02 8.1): the TLS
  * one minus "qx", or the one the WebSocket subprotocol picked. */
 wired_span qxsrv_native(const qxsrv_conn* c);
 
-/* 1 unless WebSocket is on and qmux_alpns plus " http/1.1" overflows
+/* 1 unless WebSocket or POST is on and qmux_alpns plus " http/1.1" overflows
  * QXSRV_ALPN_LIST. */
 int qxsrv_ws_fits(const wired_srvrun_opt* opt);
 
-/* tls.alpns from opt; with WebSocket on, the list plus http/1.1 (also
+/* tls.alpns from opt; with WebSocket or POST on, the list plus http/1.1 (also
  * the id for a ClientHello without ALPN, RFC 7301 3.2), the path and the
  * native ALPNs a subprotocol picks from. */
 void qxsrv_ws_conf(qxsrv* q, const wired_srvrun_opt* opt);
@@ -97,6 +97,27 @@ void qxsrv_ws_begin(qxsrv_conn* c);
 /* Request head bytes: the 101 and QMux, or an error status and the
  * close. */
 void qxsrv_ws_head(qxsrv* q, qxsrv_conn* c, wired_span app);
+
+/* 1 when target's path (its query left out) is path; 0 for path 0. */
+int qxsrv_path_is(const char* path, wired_span target);
+
+/* The app's verdict on an Origin (wt_origin_check); 1 with no check. */
+int qxsrv_origin_ok(const qxsrv* q, wired_span origin, wired_span host);
+
+/* One HTTP/1.1 POST (qxsrv_post.c). */
+
+/* 1 when q serves POST and the slot's head starts as one. */
+int qxsrv_post_is(const qxsrv* q, const qxsrv_conn* c);
+
+/* The head grew; rest is what did not fit into it (body bytes). Once the
+ * head is complete: the body phase, or an error status and the close. */
+void qxsrv_post_head(qxsrv* q, qxsrv_conn* c, wired_span rest);
+
+/* Body bytes; the last one runs the handler, answers and closes. */
+void qxsrv_post_app(qxsrv* q, qxsrv_conn* c, wired_span app);
+
+/* POST after the write: 408 once the body deadline passed. */
+void qxsrv_post_reap(qxsrv* q, qxsrv_conn* c);
 
 /* Client frames: messages into qxconn, Pong and Close written back. */
 void qxsrv_ws_app(qxsrv_conn* c, wired_span app);

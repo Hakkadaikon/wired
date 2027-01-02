@@ -53,7 +53,7 @@ int qxsrv_routes_h3(const qxsrv_conn* c) {
 static const char qxsrv_h11[] = "http/1.1";
 
 int qxsrv_routes_ws(const qxsrv* q, const qxsrv_conn* c) {
-  return q->ws_path &&
+  return q->tls.alpn_absent &&
          bytes_span_eq(
              tlss_alpn(&c->tls),
              wired_span_of((const u8*)qxsrv_h11, sizeof qxsrv_h11 - 1));
@@ -70,11 +70,21 @@ wired_span qxsrv_native(const qxsrv_conn* c) {
 
 static const char* qxsrv_or_empty(const char* s) { return s ? s : ""; }
 
+/* A POST path without a handler serves nothing. */
+static const char* qxsrv_post_path(const wired_srvrun_opt* opt) {
+  return opt->on_post ? opt->qmux_post_path : 0;
+}
+
+/* 1 when http/1.1 is served: a WebSocket or a POST path. */
+static int qxsrv_h11_on(const wired_srvrun_opt* opt) {
+  return opt->qmux_ws_path || qxsrv_post_path(opt);
+}
+
 /* Bytes the composed list adds beyond opt->qmux_alpns: a separator and
  * NUL per appended id. */
 static usz qxsrv_alpn_extra(const wired_srvrun_opt* opt) {
   return (opt->qmux_h3 ? sizeof H3QX_ALPN : 0) +
-         (opt->qmux_ws_path ? sizeof qxsrv_h11 : 0);
+         (qxsrv_h11_on(opt) ? sizeof qxsrv_h11 : 0);
 }
 
 int qxsrv_ws_fits(const wired_srvrun_opt* opt) {
@@ -110,7 +120,7 @@ static usz qxsrv_alpn_append(char* dst, usz n, const char* tok, int on) {
   return n + k;
 }
 
-/* qmux_alpns plus h3qx-02 (qmux_h3) and http/1.1 (WebSocket), composed
+/* qmux_alpns plus h3qx-02 (qmux_h3) and http/1.1 (WebSocket, POST), composed
  * in q->alpn_list (qxsrv_ws_fits bounds it). */
 static void qxsrv_alpn_compose(qxsrv* q, const wired_srvrun_opt* opt) {
   const char* list = opt->qmux_alpns;
@@ -120,10 +130,10 @@ static void qxsrv_alpn_compose(qxsrv* q, const wired_srvrun_opt* opt) {
     bytes_memcpy(q->alpn_list, list, n);
   }
   n = qxsrv_alpn_append(q->alpn_list, n, H3QX_ALPN, opt->qmux_h3);
-  n = qxsrv_alpn_append(q->alpn_list, n, qxsrv_h11, q->ws_path != 0);
+  n = qxsrv_alpn_append(q->alpn_list, n, qxsrv_h11, qxsrv_h11_on(opt));
   q->alpn_list[n] = 0;
   q->tls.alpns    = q->alpn_list;
-  if (!q->ws_path) {
+  if (!qxsrv_h11_on(opt)) {
     return;
   }
   q->tls.alpn_absent = qxsrv_h11;
@@ -131,9 +141,12 @@ static void qxsrv_alpn_compose(qxsrv* q, const wired_srvrun_opt* opt) {
 }
 
 void qxsrv_ws_conf(qxsrv* q, const wired_srvrun_opt* opt) {
-  q->tls.alpns = opt->qmux_alpns;
-  q->ws_path   = opt->qmux_ws_path;
-  if (opt->qmux_h3 || q->ws_path) {
+  q->tls.alpns   = opt->qmux_alpns;
+  q->ws_path     = opt->qmux_ws_path;
+  q->post_path   = qxsrv_post_path(opt);
+  q->on_post     = opt->on_post;
+  q->on_post_ctx = opt->on_post_ctx;
+  if (opt->qmux_h3 || qxsrv_h11_on(opt)) {
     qxsrv_alpn_compose(q, opt);
   }
 }

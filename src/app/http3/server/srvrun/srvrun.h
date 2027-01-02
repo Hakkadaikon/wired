@@ -1,6 +1,7 @@
 #ifndef WIRED_SRVRUN_SRVRUN_H
 #define WIRED_SRVRUN_SRVRUN_H
 
+#include "app/http1/h1/h1post.h"
 #include "app/http3/server/srvboot/srvboot.h"
 #include "app/http3/server/srvinbox/srvinbox.h"
 #include "app/http3/server/srvloop/srvloop.h"
@@ -374,7 +375,8 @@ const wired_srvboot_id* wired_server_run_id(void);
 
 /** Opt-in polling-driver knobs, both off (0) by default so
  * wired_server_run's behavior is unchanged.
- * views: wt_protocols=caller, qmux_alpns=caller, qmux_ws_path=caller */
+ * views: wt_protocols=caller, qmux_alpns=caller, qmux_ws_path=caller,
+ * qmux_post_path=caller */
 typedef struct {
   int busy_poll; /**< 1: MSG_DONTWAIT spin loop instead of blocking poll(2) */
   int so_busy_poll_us; /**< >0: also enable SO_BUSY_POLL (microseconds).
@@ -585,6 +587,18 @@ typedef struct {
    * wt_on_session is 0, and wt_origin_check (when set) gets the
    * normalized Origin. */
   const char* qmux_ws_path;
+  /** The path an HTTP/1.1 POST on the TCP side must name (e.g. "/rtc"; a
+   * query is ignored), with on_post its handler; either 0 (the default)
+   * serves none. When set, http/1.1 joins the TCP ALPN set as for
+   * qmux_ws_path. The body needs a Content-Length of at most
+   * H1POST_BODY_MAX and arrives within H1POST_BODY_TIMEOUT_MS;
+   * qmux_pending_max bounds the POSTs in progress. wt_origin_check (when
+   * set) gets the normalized Origin first, 403 when it refuses; only an
+   * Origin it accepted is echoed as Access-Control-Allow-Origin. The
+   * connection closes after the answer. */
+  const char*   qmux_post_path;
+  wired_post_fn on_post;     /**< answers a POST to qmux_post_path */
+  void*         on_post_ctx; /**< opaque ctx passed to on_post */
   /** draft-kazuho-httpbis-http3-over-qmux-00: 1 adds h3qx-02 (HTTP/3
    * over QMux; the id is self-defined for draft-ietf-quic-qmux-02) to
    * the TCP ALPN set. Such a connection serves HTTP/3 requests through

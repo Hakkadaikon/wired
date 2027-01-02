@@ -5,12 +5,13 @@
  * closed with 0x1d -- H3_NO_ERROR for h3qx (RFC 9114 8.1), 0 for
  * moqt-NNqx -- (then close_notify and the drain,
  * draft-ietf-quic-qmux-02 7.2; over WebSocket a Close 1001 follows the
- * 0x1d, RFC 6455 7.4.1), handshakes (TLS or the WebSocket request head)
+ * 0x1d, RFC 6455 7.4.1), handshakes (TLS, or an HTTP/1.1 request)
  * dropped, and after min(QXSRV_DRAIN_MS, idle timeout) every slot
  * closed. */
 
 static int qxsrv_handshaking(const qxsrv_conn* c) {
-  return c->phase == QXSRV_TLS || c->phase == QXSRV_WS_HEAD;
+  return c->phase == QXSRV_TLS || c->phase == QXSRV_WS_HEAD ||
+         c->phase == QXSRV_POST;
 }
 
 static u64 qxsrv_shut_code(const qxsrv_conn* c) {
