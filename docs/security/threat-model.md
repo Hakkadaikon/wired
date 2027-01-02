@@ -13,8 +13,8 @@
 
 | 区分 | 項目 |
 |---|---|
-| SDK が検査する | 暗号プリミティブの正しさ、証明書チェーンと署名の検証、鍵共有の入力検証、QUIC・HTTP/3・WebTransport・MoQT のコアのリソースとパーサーの安全性 |
-| 呼び出し側が用意する | 証明書の有効期間とホスト名の検査(サーバーの役割)、HTTP/3 のリクエストのレート制限、Retry トークンの有効期間(TTL)、失効確認、MoQT の購読を認可するポリシー |
+| SDK が検査する | 暗号プリミティブの正しさ、証明書チェーンと署名の検証、鍵共有の入力検証、QUIC・HTTP/3・WebTransport・MoQT・WebRTC のコアのリソースとパーサーの安全性 |
+| 呼び出し側が用意する | 証明書の有効期間とホスト名の検査(サーバーの役割)、HTTP/3 のリクエストのレート制限、Retry トークンの有効期間(TTL)、失効確認、MoQT の購読を認可するポリシー、WebRTC のオファーを受け取る経路の認可と、送るメディアのビットレート |
 
 同じ線引きをアプリケーションの側から書いたものが、ガイドの [SDK とアプリの役割分担](https://hakkadaikon.github.io/wired/guide/ja/concepts/responsibilities/) である。対象外の項目ごとに、アプリケーションが作るものを載せている。
 
@@ -27,6 +27,7 @@
 | 証明書チェーンのトラストアンカーへの連結、CA ビット、名前制約を検査する。DER のパースは境界を検査する | [証明書チェーンと X.509](pki.md) |
 | QUIC の増幅攻撃対策、ECN の検証、AEAD の使用上限をイベントループで強制する | [プロトコルごとの防御](protocols.md)、[暗号](crypto.md) |
 | MoQT の購読者の認可はオプトイン | [プロトコルごとの防御](protocols.md) |
+| WebRTC の認証前の入力が使う送信量、計算、状態に上限がある | 5 章、[プロトコルごとの防御](protocols.md) |
 | `malloc`、`printf`、libc を使わない | 4 章 |
 
 ## 3. 監査台帳
@@ -74,3 +75,27 @@ V-0223 のプローブが狙う攻撃は、RFC 9000 13.4.2.1 の下限チェッ�
 | 状態の増加 | 最悪のピアに対する接続の状態の増加と、WebTransport のストリームの頻繁な開閉は、固定容量のテーブルで抑える | `test_srvrun_conn_state_growth_bounded_under_worst_case_peer`、`test_srvrun_wt_stream_churn_bounded_by_slot_table` |
 
 SDK が行うカーネル呼び出しは [システムコール](../syscalls.md) にある。
+
+## 5. WebRTC の認証前の入力
+
+`wired_srvrun_opt.on_udp` を設定すると、QUIC の処理を通らないデータグラムがアプリケーションに届く。設定しないサーバーには、この章の入力はない。
+
+UDP の送信元アドレスは偽装できる。そこで、相手を認証するまでに使う資源と、送り返す量を次のように抑える。
+
+| 入力 | 認証する前にすること | 上限 | テスト |
+|---|---|---|---|
+| どのプロトコルでもないデータグラム | 分類して捨てる | 状態を作らない。数だけを数える | `test_rtcpeer_every_length`、`test_rtcdemux_every_first_byte` |
+| STUN の Binding request(ICE) | 短期資格情報の HMAC を確かめる | 知らない ufrag には答えない。応答は 1 つの要求に 1 つで、エラーの応答は 1 秒あたりの数に上限がある | `test_rtcpeer_unauth_stun_inert`、`test_rtcpeer_stun_answer_size_bounded` |
+| STUN の Binding request(STUN サーバー) | 送信元のアドレスを答える | 応答は 44 バイト以下。1 秒あたりの数は、呼び出し側が全クライアントの合計で抑える | `test_stun_srv_silent`、`test_tokbucket_flood` |
+| DTLS の ClientHello | ICE が選んだアドレスからだけ読む | アドレスを確かめるまで、送信は受信の 3 倍まで。ハンドシェイクのやり直しと読む数は 1 秒あたりの上限がある | `test_rtcpeer_hello_from_other_address_dropped`、`test_rtcpeer_hello_flood_bounded`、`test_dtls_hello_amplification_limit` |
+| DTLS のほかのメッセージ | フラグメントを組み立てる | 固定長の領域 | `test_dtlsmsg_memory_is_bounded` |
+| SRTP と SRTCP | 認証できなければ捨てる | DTLS が確立するまで鍵がなく、何も渡さない | `test_rtcpeer_early_media_not_delivered` |
+| アドレスの変更 | 新しいアドレスとの往復を確かめる | 確かめるまでメディアは元のアドレスへ送る。確認の送信は受信の 3 倍まで | `test_rtcpeer_spoofing_client_cannot_aim_media`、`test_icelite_probe_amplification` |
+| `qmux_post_path` への POST | 先頭の行とヘッダーを読む | TLS の後だけ。body は `H1POST_BODY_MAX`、時間は `H1POST_BODY_TIMEOUT_MS` まで | `test_qxsrv_post_refusals`、`test_qxsrv_post_slow_body_408` |
+
+ピアのスロットを使うのは、シグナリングで受けたオファーだけである。オファーを誰から受けるかは、アプリケーションが決める。1 つのスロットは、接続しないまま `WIRED_RTC_SETUP_MS` を過ぎると空く(`test_rtcpeer_setup_timeout_frees`)。
+
+残るリスクは次の 2 つである。
+
+- DTLS 1.2 のハンドシェイク中の平文のアラートと、どちらの版でも ClientHello は認証できない。選択中のアドレスを名乗れる第三者は、接続の開始を遅らせるか失敗させられる([WebRTC の既知の制限 5.5](limitations/webrtc.md#55-接続前の平文は選択中のアドレスを名乗れる第三者に妨げられる))。
+- 認証したブラウザーに送るメディアには輻輳制御がない([同 2.1](limitations/webrtc.md#21-メディアの輻輳制御とサーキットブレーカーがない))。

@@ -9,7 +9,7 @@
 | 前提文書 | [セキュリティ設計](../README.md) |
 | 関連文書 | guide の「[現在の上限](https://hakkadaikon.github.io/wired/guide/ja/concepts/limits/)」、[要件台帳](../../features/README.md) |
 
-最終確認日: 2026-11-03
+最終確認日: 2026-11-03(WebRTC は 2027-01-02)
 
 ## 1. 位置付け
 
@@ -48,6 +48,8 @@ guide の「現在の上限」は、アプリケーションが最初に突き�
 | MoQT の相互運用性はこのプロジェクト自身の実行による | 相互運用性の結果を読む人 | [テストと検証](testing.md) |
 | 外向きの HTTPS クライアントは GET だけで、TLS 1.3 の `TLS_AES_128_GCM_SHA256` と x25519 だけを話す | `wired_https_get` で外部のホストへ問い合わせるアプリケーション | [HTTPS クライアント](https-client.md) |
 | HTTP/3 のサーバープッシュとプロキシはない | プロキシやプッシュが必要なアプリケーション | [HTTP/3 と WebTransport](http3.md)、[対象外と予定なし](scope.md) |
+| WebRTC のメディアに輻輳制御とサーキットブレーカーがない | 帯域の狭い経路のブラウザー、同じ経路を使うほかの通信 | [WebRTC](webrtc.md) |
+| WebRTC は 1 つのワーカーの実行に限る | 複数のワーカーで動かすサーバー | [WebRTC](webrtc.md) |
 
 ## 4. 文書の一覧
 
@@ -60,6 +62,7 @@ guide の「現在の上限」は、アプリケーションが最初に突き�
 | [QUIC](quic.md) | 損失回復、パスと接続 ID、ECN と IP、0-RTT とトークンの記録 |
 | [TLS と暗号](crypto.md) | TLS 1.3、証明書、暗号プリミティブ |
 | [HTTPS クライアント](https-client.md) | 外向きの HTTPS GET、stub resolver、TCP 上の TLS クライアント、HTTP/1.1 のレスポンス、CA バンドル |
+| [WebRTC](webrtc.md) | UDP の共有と経路、輻輳、メディア、データチャネル、シグナリングと DTLS |
 | [プラットフォームと I/O](platform.md) | 動作環境、ソケット、AF_XDP、`printf` 互換関数 |
 | [容量の上限](capacity.md) | 固定長のテーブルとバッファーの一覧 |
 | [テストと検証](testing.md) | テストと検証の抜け、出荷するサーバーから呼ばれないライブラリコード |

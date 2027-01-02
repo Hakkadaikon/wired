@@ -20,7 +20,7 @@
 | [脅威モデル](threat-model.md) | SDK が検査する性質とアプリケーションに任せる性質、監査台帳の概要、freestanding による攻撃面 | wired を実際のトラフィックの前に置くかを決めるとき |
 | [暗号](crypto.md) | AEAD、Key Update、署名、X25519 の検査と、プリミティブごとの検査の種類 | 暗号のコードを変更・レビューするとき |
 | [証明書チェーンと X.509](pki.md) | チェーンの検証の順序、X.509 と DER の検査、有効期間とホスト名の検査の分担 | PKI のコードを変更・レビューするとき |
-| [プロトコルごとの防御](protocols.md) | QUIC、HTTP/3、WebTransport、MoQT の検査 | プロトコルのコードを変更・レビューするとき |
+| [プロトコルごとの防御](protocols.md) | QUIC、HTTP/3、WebTransport、MoQT、WebRTC の検査 | プロトコルのコードを変更・レビューするとき |
 | [既知の制限](limitations/README.md) | 既知の制約と、意図して仕様から外れている点(層ごと) | 制約を確かめるとき |
 
 ### 1.2 監査の記録

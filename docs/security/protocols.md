@@ -4,7 +4,7 @@
 
 | 項目 | 内容 |
 |---|---|
-| 目的 | QUIC、HTTP/3、WebTransport、MoQT の各層で SDK が行う検査と、それを固定するテストを示す |
+| 目的 | QUIC、HTTP/3、WebTransport、MoQT、WebRTC の各層で SDK が行う検査と、それを固定するテストを示す |
 | 読む人 | プロトコルのコードを変更する人、リソースとパーサーの安全性をレビューする人 |
 | 前提文書 | [脅威モデル](threat-model.md) |
 | 関連文書 | [暗号](crypto.md)、[既知の制限](limitations/README.md) |
@@ -172,9 +172,11 @@ MoQT はそのセッションの TLS 1.3 による機密性、完全性、エン
 | リクエスト | フック |
 |---|---|
 | クライアントの SETUP(AUTHORIZATION TOKEN オプション。raw QUIC では PATH と AUTHORITY のオプションも渡す) | `admit`(0 以外の戻り値がクローズコード、理由文字列つき) |
-| SUBSCRIBE、TRACK_STATUS、FETCH | `authorize_subscribe` |
+| SUBSCRIBE、TRACK_STATUS、FETCH、SUBSCRIBE_TRACKS に応じて知らせる Track 1 つずつ | `authorize_subscribe` |
 | PUBLISH | `authorize_publish` |
 | PUBLISH_NAMESPACE、SUBSCRIBE_NAMESPACE、SUBSCRIBE_TRACKS | `authorize_namespace` |
+
+SUBSCRIBE_TRACKS は、要求を `authorize_namespace` で、知らせる Track を `authorize_subscribe` で判定する。Track の判定にはメッセージがないので、トークンは 0 になる。拒んだ Track については PUBLISH も PUBLISH_SKIPPED も送らず、名前を知らせない。
 
 どのフックも要求したセッション(`wired_wt_session*`)を受け取るので、セッションごとの許可(部屋のメンバーかどうか)を判定できる。アプリは `wired_moqt_close` でどのセッションでもコードと理由つきで閉じられる。テスト: `test_mthk_admit_refuses_with_reason`、`test_moqtrun_subscribe_requires_authorization`、`test_mthk_close_any_session`。
 
@@ -186,3 +188,33 @@ MoQT はそのセッションの TLS 1.3 による機密性、完全性、エン
 
 - サンプルのハブは `authorize_subscribe == 0` のまま出荷しているので、すべての購読を通す。
 - 1 つのメッセージの中で重複した `AUTHORIZATION_TOKEN` は仕様の "MAY be repeated" に従わず、一般的なパラメーター重複の違反として拒否する。
+
+## 5. WebRTC
+
+`src/app/webrtc/` と `src/tls/dtls/` の検査である。認証前の入力ごとの上限は [脅威モデル 5 章](threat-model.md#5-webrtc-の認証前の入力)、設計は [WebRTC の詳細設計](../design/webrtc.md) にある。
+
+| 検査 | 内容 | テスト |
+|---|---|---|
+| ポートの共有 | QUIC Bit の下りたデータグラムだけを `on_udp` に渡す。設定したときは grease_quic_bit を広告しない | `test_srvudp_takes_every_first_byte_without_the_quic_bit`、`test_srvudp_tp_drops_only_grease_quic_bit` |
+| ICE の認証 | 接続性チェックは MESSAGE-INTEGRITY が合うときだけ状態を変える。同じトランザクション ID の繰り返しは選択ペアを動かさない | `test_rtcpeer_unauth_stun_inert`、`test_rtcpeer_replayed_stun_inert` |
+| アドレスの変更 | 新しいアドレスから、乱数のトランザクション ID に対する正しい応答が届くまで切り替えない | `test_rtcpeer_path_follows_probe_answer`、`test_rtcpeer_victim_answers_wrong`、`test_rtcpeer_answer_source_must_match` |
+| 同意 | 30 秒の間、認証済みのチェックがなければ送信を止めてピアを終える | `test_rtcpeer_consent_expiry_closes_silently`、`test_rtcpeer_late_check_does_not_revive` |
+| ピアの認証 | クライアント証明書を必ず求め、オファーのフィンガープリントと署名を確かめてから接続を確立する | `test_rtcpeer_wrong_fingerprint_never_opens`、`test_dtls_capture_other_fingerprint` |
+| ダウングレード | 1.3 を提示したクライアントに 1.2 を返さない。1.2 では ServerHello の乱数に印を入れ、extended_master_secret を必須にする | `test_dtls_hello_downgrade_sentinel`、`test_dtls_hello_missing_parts` |
+| リプレイ | DTLS は 64 レコード、SRTP は SSRC ごとに 1024 パケットのウィンドウ | `test_dtlsrec_window_edges`、`test_dtls_replayed_data`、`test_srtp_state`、`test_rtcpeer_replayed_record_inert` |
+| 接続後の平文 | 確立した後の平文のレコードと ClientHello を無視する | `test_dtls_plaintext_after_up`、`test_rtcpeer_hello_while_up_ignored` |
+| SCTP | State Cookie を HMAC で確かめ、受信は広告したウィンドウを超えない | `test_sctpck_flood`、`test_sctprt_window_enforced` |
+| データチャネル | 上限を超えたチャネルを閉じる | `test_rtcdct_too_many` |
+| SDP | 長さに上限があり、切れた入力と壊れた入力を断る | `test_rtcsdp_length_cap`、`test_rtcsdp_survives_truncation_and_damage` |
+| スロットの再利用 | 終わったピアの鍵と状態を消す。古い番号は新しいピアに作用しない | `test_rtcpeer_reused_slot_is_clean`、`test_rtcpeer_old_generation_inert` |
+| POST の解析 | Content-Length の重複、Transfer-Encoding との併用、bare LF を 400 で断る | `test_h1post_smuggling_refused` |
+
+呼び出し側の責任は次のとおりである。
+
+- オファーを受け取る経路で、誰を受け入れるかを決める。`wired_rtc_accept` は、形の正しいオファーならだれのものでも受ける。
+- `on_msg` のテキストと、`on_frame` の映像の中身を信用しない。
+- 乱数で作った証明書と秘密鍵を使い、リポジトリにある鍵を使わない。
+
+ブラウザーどうしが直接つながると、お互いの IP アドレスが分かる。moqt_chat での扱いは [フロントエンド 6.4](../../examples/moqt_chat/frontend.md#64-設定と-ip-アドレス) にある。
+
+既知の制限は [WebRTC](limitations/webrtc.md) にある。

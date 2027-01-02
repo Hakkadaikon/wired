@@ -13,7 +13,7 @@
 
 上限はすべて固定長のテーブルとバッファーで、ほとんどは BSS に置く。上限を変えるには、定数を変えてビルドし直す。guide の「現在の上限」はアプリケーションから見える上限を扱う。この文書は残りの上限と、超えたときの動作を加える。
 
-値は 2026-11-24 に `#define` と照合した。guide の値と異なる場合(`WIRED_MOQTRUN_MAX_TRACKS_PER_PEER`、`WIRED_MOQTRUN_MAX_REQS` など)は、この文書の値が今の値である。
+値は 2026-11-24 に `#define` と照合した。moqt_chat のプロファイルの値と 4 章は 2027-01-02 に照合した。guide の値と異なる場合(`WIRED_MOQTRUN_MAX_TRACKS_PER_PEER`、`WIRED_MOQTRUN_MAX_REQS` など)は、この文書の値が今の値である。
 
 ## 2. MoQT ハブ
 
@@ -33,12 +33,12 @@
 | `WIRED_MOQTRUN_MAX_RELAYS` | 4 | Track あたりで同時に中継するパブリッシャーのストリーム数 | ストリームを中継せず、購読者は受け取れない |
 | `WIRED_MOQTRUN_MAX_NAME` | 64 | Track Name のバイト数 | 拒否(PUBLISH。ハブが所有する publish は 0 を返す) |
 | `WIRED_MOQTRUN_MAX_NS` | 128 | 符号化した名前空間のバイト数 | PUBLISH で名前空間を拒否 |
-| `WIRED_MOQTRUN_MAX_TRACKS_PER_PEER` | 5(moqt_chat のプロファイル では 9) | 1 つのセッションが公開する Track 数 | PUBLISH を拒否 |
-| `WIRED_MOQTRUN_MAX_REQS` / `_PER_SESSION` | 128 / 32(moqt_chat のプロファイル では 576 / 67) | リクエストストリーム。SUBSCRIBE_TRACKS に応じてハブが開く PUBLISH は、同じ数まで別に数える | リクエストストリームを EXCESSIVE_LOAD でリセット。ハブの PUBLISH は送らず、PUBLISH_SKIPPED を送る |
-| `WIRED_MOQTRUN_MAX_RDV` / `_RDV_PER_SESSION` | 16 / 4(moqt_chat のプロファイル では 24 / 6) | ランデブーの保留 | SUBSCRIBE を EXCESSIVE_LOAD で拒否 |
+| `WIRED_MOQTRUN_MAX_TRACKS_PER_PEER` | 5(moqt_chat のプロファイル では 12) | 1 つのセッションが公開する Track 数 | PUBLISH を拒否 |
+| `WIRED_MOQTRUN_MAX_REQS` / `_PER_SESSION` | 128 / 32(moqt_chat のプロファイル では 640 / 73) | リクエストストリーム。SUBSCRIBE_TRACKS に応じてハブが開く PUBLISH は、同じ数まで別に数える | リクエストストリームを EXCESSIVE_LOAD でリセット。ハブの PUBLISH は送らず、PUBLISH_SKIPPED を送る |
+| `WIRED_MOQTRUN_MAX_RDV` / `_RDV_PER_SESSION` | 16 / 4(moqt_chat のプロファイル では 90 / 30) | ランデブーの保留 | SUBSCRIBE を EXCESSIVE_LOAD で拒否 |
 | `WIRED_MOQTRUN_RDV_MAX_MS` | 1500 | ランデブーの保留時間 | 保留がタイムアウト(逸脱) |
-| `WIRED_MOQTRUN_MAX_UP` | 16(moqt_chat のプロファイル では 24) | 上流を待つもの | 待機を EXCESSIVE_LOAD で拒否 |
-| `WIRED_MOQTRUN_MAX_FETCHES`(+ fetch_waits) | 8 (+8)(moqt_chat のプロファイル では 16 (+16)) | 処理する FETCH とフィル。順番を待つものは、送信を受け付けないまま `WIRED_MOQTREL_WAIT_MAX_MS`(接続全体が進まなければ `WIRED_MOQTREL_STALL_MS`)たつまで枠を占める | REQUEST_ERROR INTERNAL_ERROR |
+| `WIRED_MOQTRUN_MAX_UP` | 16(moqt_chat のプロファイル では 90) | 上流を待つもの | 待機を EXCESSIVE_LOAD で拒否 |
+| `WIRED_MOQTRUN_MAX_FETCHES`(+ fetch_waits) | 8 (+8)(moqt_chat のプロファイル では 41 (+41)) | 処理する FETCH とフィル。順番を待つものは、送信を受け付けないまま `WIRED_MOQTREL_WAIT_MAX_MS`(接続全体が進まなければ `WIRED_MOQTREL_STALL_MS`)たつまで枠を占める | REQUEST_ERROR INTERNAL_ERROR |
 | `WIRED_MOQTRUN_UPFETCH_BUDGET_MS` | 2000 | 上流 FETCH のレッグの時間 | レッグが終わる |
 | `WIRED_MOQTRUN_RELAY_FRAG_MAX` | 16384 | 分断された Object を丸ごと保持する大きさ | それより大きいペイロードはそのまま流す |
 | `WIRED_MOQTRUN_TRACK_PROPS_MAX` | 96 | 転送する Track Properties | 空にして転送 |
@@ -93,3 +93,25 @@
 | `SRVRUN_WTSEND_BUF` | サーバーから送る WT の送信スロット(接続あたり `SRVRUN_WT_SEND_SLOTS` = 41 個)それぞれの一時置き場。この大きさまでのペイロードは中へ複製するので、呼び出しから戻った時点で呼び出し側のバッファーは空く。それより大きいペイロードは送り終わるまで呼び出し側のメモリ(ビュー)のままである。大きさは WT の受信の窓 1 つ分(49152)と、保持する中継の断片(16384)の和で、画面共有のフレームのような窓いっぱいの中継するペイロードも複製される |
 | `WIRED_SENDSESS_LOG` | 1 つの送信セッション(レスポンスか WT の送信スロット)が、確認応答を待つ間に追跡する送信済みスライスの数。interop runner のリンクの帯域遅延積 1 つ分(約 35 スライス)を超える大きさにしている。埋まると送信済みのパケットが送信中の計上から漏れ、あとで失われたように見えるので、輻輳ウィンドウの成長が止まる。複数のパスを使う接続では、すべてのパスの合計にかかる。128 個は約 170 KB で、50 Mbps、20 ms のパス 2 つを 1 つのストリームで埋めるには足りない([比較の結果](../../verification/interop.md)の 2.14)。大きなバッファーの行を使うレスポンスは、代わりに行ごとの `WIRED_SENDSESS_WIDE` 個のログを使う |
 | `WIRED_SENDSESS_WIDE` | 大きなファイル 1 つが 1 往復に送れる量を決める。512 個は、行 1 つ(640 KiB)を 1,280 バイト以上のスライスですべて送信中にできる数である。大きくすると、同じ接続で並べて送るライブの Object が遅れる。50 Mbps、20 ms の回線では、遅延の p95 が 128 個の 21 ms から 37 ms になる([比較の結果](../../verification/interop.md)の 2.15)。Object の遅れのほうが重い用途では、`-DWIRED_SENDSESS_WIDE=128` でビルドする |
+
+## 4. WebRTC
+
+| 定数 | 値 | 制限する対象 | 超えたときの動作 |
+|---|---|---|---|
+| `WIRED_RTC_PEERS_MAX` | 64 | 1 つの表のピアの数(実際の数は呼び出し側が渡すスロットの数) | `wired_rtc_init` が 0 を返す。スロットが空いていなければ `wired_rtc_accept` が -1 を返す |
+| `WIRED_RTC_SETUP_MS` | 20000 | オファーを受けてから接続が確立するまでの時間 | ピアを終える |
+| `WIRED_RTC_DGRAM_MAX` | 2048 | 受け取るデータグラムのバイト数 | 捨てる |
+| `WIRED_RTC_PAYLOAD_MAX` | 1144 | 送る RTP のペイロードのバイト数 | `wired_rtc_send_rtp` が 0 を返す |
+| `RTCSDP_OFFER_MAX` | 65536 | オファーのバイト数 | オファーを断る |
+| `RTCSDP_MEDIA_MAX` | 16 | オファーの m= セクションの数 | オファーを断る |
+| `RTCPEER_AUDIO_IN` / `RTCPEER_VIDEO_IN` | 2 / 2 | 受信する音声と映像の m= セクションの数 | 超えたセクションは受信しない |
+| `RTCPEER_AUDIO_SLOTS` / `RTCPEER_VIDEO_SLOTS` | 16 / 256 | 損失を待つパケットの数 | 待つのをやめて先へ進む |
+| `RTCPEER_FRAME_MAX` | 262144 | 受信する VP8 のフレームのバイト数 | フレームを捨て、キーフレームを求める |
+| `RTCPEER_HIST` | 1024 | 再送のために残す送信済みのパケットの数(映像の全セクションの合計) | 古いパケットから消え、再送できない |
+| `SRTP_SSRC_MAX` | 32 | 向きごとの SSRC の数 | 新しい SSRC のパケットを捨てる |
+| `DTLSMSG_ARENA` / `DTLSMSG_SLOTS` | 8192 / 5 | 組み立て中のハンドシェイクメッセージ | メッセージを拒否する |
+| `SCTP_MSG_MAX` | 65536 | データチャネルのメッセージのバイト数 | 送信は 0 を返す |
+| `SCTP_RWND` | 160000 | 受信側の SCTP のウィンドウ | フロー制御で相手を止める |
+| `SCTP_TX_BYTES` / `SCTP_TX_CHUNKS` | 131072 / 1024 | 確認応答を待つ送信データ | `wired_rtc_send_msg` が 0 を返す |
+| `RTCDC_MAX` | 32 | ピアあたりのデータチャネルの数 | 新しいチャネルを閉じる |
+| `STUN_SRV_PER_S` | 200 | STUN サーバーが 1 秒に答える数(呼び出し側が `tokbucket` に渡す) | 答えない |
