@@ -20,7 +20,7 @@ static int rtcpeer_muted(rtcpeer* p, wired_span reply) {
 
 static void rtcpeer_reply(rtcpeer* p, const rtcaddr* from, wired_span reply) {
   if (!rtcpeer_muted(p, reply)) {
-    p->r->cfg.send(p->r->cfg.send_ctx, from, reply);
+    rtcpeer_put(p, from, reply);
   }
 }
 
@@ -40,7 +40,7 @@ void rtcpeer_probe(rtcpeer* p) {
   wired_obuf o = obuf_of(b, sizeof b);
   rtcaddr    to;
   if (icelite_probe(&p->g.ice, p->r->now_ms, &to, &o)) {
-    p->r->cfg.send(p->r->cfg.send_ctx, &to, wired_span_of(b, o.len));
+    rtcpeer_put(p, &to, wired_span_of(b, o.len));
   }
 }
 
@@ -112,7 +112,7 @@ static int rtcpeer_pends(const rtcpeer* p, const rtcaddr* from) {
          rtcaddr_eq(&at, from);
 }
 
-static int rtcpeer_selects(const rtcpeer* p, const rtcaddr* from) {
+int rtcpeer_selects(const rtcpeer* p, const rtcaddr* from) {
   rtcaddr at;
   return icelite_selected(&p->g.ice, &at) && rtcaddr_eq(&at, from);
 }

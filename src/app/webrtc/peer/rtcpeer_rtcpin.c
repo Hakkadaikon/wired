@@ -1,4 +1,5 @@
 #include "app/webrtc/peer/rtcpeer_impl.h"
+#include "common/bytes/util/be.h"
 
 /* Reports and feedback from the browser. */
 
@@ -44,56 +45,6 @@ static void rtcpeer_on_sr(rtcpeer* p, const rtcp_pkt* k) {
     rtprx_on_sr(&x->rtp, p->r->now_ms, &sr);
   }
   rtcpeer_on_rr(p, k);
-}
-
-/* ---- key frames ---- */
-
-static void rtcpeer_key_tell(rtcpeer* p, usz m) {
-  const wired_rtc_cb* cb = &p->r->cfg.cb;
-  p->g.tx[m].key_due     = 0;
-  p->g.tx[m].key_ms      = p->r->now_ms + WIRED_RTC_KEYREQ_MS;
-  cb->on_keyreq(cb->ctx, rtcpeer_id(p), m);
-}
-
-/* Each request is one the application may have to pass on to the sender of
- * the video, so they come at most every WIRED_RTC_KEYREQ_MS. */
-static int rtcpeer_key_now(const rtcpeer* p, usz m) {
-  return p->g.tx[m].key_due && p->r->now_ms >= p->g.tx[m].key_ms &&
-         !p->g.ending;
-}
-
-void rtcpeer_key_tick(rtcpeer* p) {
-  for (usz i = 0; i < p->g.line_n; i++) {
-    if (rtcpeer_key_now(p, i)) {
-      rtcpeer_key_tell(p, i);
-    }
-  }
-}
-
-static void rtcpeer_key_want(rtcpeer* p, usz m) {
-  if (m < p->g.line_n) {
-    p->g.tx[m].key_due = p->g.line[m].kind == RTCSDP_VIDEO;
-  }
-}
-
-static void rtcpeer_on_pli(rtcpeer* p, const rtcp_fb* fb) {
-  rtcpeer_key_want(p, rtcpeer_tx_of(p, fb->media));
-}
-
-/* RFC 5104 4.3.1.2: the same command number is the same request. */
-static void rtcpeer_fir(rtcpeer* p, const rtcp_fir* f) {
-  usz m = rtcpeer_tx_of(p, f->ssrc);
-  if (m < p->g.line_n && p->g.tx[m].fir != (u8)(f->seq + 1)) {
-    p->g.tx[m].fir = (u8)(f->seq + 1);
-    rtcpeer_key_want(p, m);
-  }
-}
-
-static void rtcpeer_on_fir(rtcpeer* p, const rtcp_fb* fb) {
-  rtcp_fir f;
-  for (usz i = 0; rtcp_get_fir(fb, i, &f); i++) {
-    rtcpeer_fir(p, &f);
-  }
 }
 
 /* ---- NACK ---- */
@@ -153,6 +104,15 @@ static rtcpeer_rtcp_fn rtcpeer_rtcp_by_type(u8 pt) {
   return f ? f : rtcpeer_on_other;
 }
 
+/* Every type starts with the SSRC of who sent it (RFC 3550 6.4-6.7, RFC 4585
+ * 6.1). */
+static void rtcpeer_rtcp_from(rtcpeer* p, const rtcp_pkt* k) {
+  if (k->body.n >= 4) {
+    rtcpeer_clash(p, be_get_be32(k->body.p));
+    rtcpeer_heard_from(p, be_get_be32(k->body.p));
+  }
+}
+
 /* Firefox agrees on reduced-size packets for video only and then sends them
  * for it; the session is one, so they are taken whatever was agreed. */
 void rtcpeer_on_rtcp(rtcpeer* p, wired_span pkt) {
@@ -163,6 +123,7 @@ void rtcpeer_on_rtcp(rtcpeer* p, wired_span pkt) {
   }
   rtcptm_count(&p->g.tm, pkt.n + SRTP_OVERHEAD_MAX);
   while (rtcp_next(pkt, &off, &k)) {
+    rtcpeer_rtcp_from(p, &k);
     rtcpeer_rtcp_by_type(k.pt)(p, &k);
   }
   rtcpeer_key_tick(p);

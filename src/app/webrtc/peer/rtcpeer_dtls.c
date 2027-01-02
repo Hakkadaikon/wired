@@ -40,6 +40,7 @@ static int rtcpeer_keys(rtcpeer* p) {
 static void rtcpeer_up(rtcpeer* p) {
   const wired_rtc_cb* cb = &p->r->cfg.cb;
   p->g.up                = 1;
+  p->g.member_ms         = p->r->now_ms;
   rtcptm_init(
       &p->g.tm, p->r->now_ms, RTCPEER_RTCP_BW, RTCPEER_RR_MS, WIRED_RTC_MTU);
   icelite_alive(&p->g.ice, p->r->now_ms);

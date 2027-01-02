@@ -624,7 +624,58 @@ static void test_rtcpeer_path_silent(void) {
   test_rtcpeer_two_paths_do_not_flap();
 }
 
+/* ---- keepalives ---- */
+
+/* The one datagram sent is a Binding indication with FINGERPRINT only. */
+static int rtcpet_kept_alive(const rtcaddr* to) {
+  const rtcpet_dg* d  = &rtcpet_out[0];
+  wired_span       dg = wired_span_of(d->b, d->n);
+  return rtcpet_out_n == 1 && rtcaddr_eq(&d->to, to) && d->n == 28 &&
+         stun_ok(dg) && stun_type(dg) == STUN_BINDING_INDICATION;
+}
+
+static void rtcpet_tick_at(u64 ms) {
+  rtcpet_now = ms;
+  wired_rtc_tick(&rtcpet_r, ms);
+}
+
+/* RFC 8445 11, RFC 8839 6: 15 s after the last datagram to the selected
+ * address, whatever that was. Other data of an idle channel (a HEARTBEAT
+ * after 30 s) comes too late to do it. */
+static void test_rtcpeer_keepalive(void) {
+  for (u64 check = 0; check <= 10000; check += 10000) {
+    u64 t;
+    rtcpet_up("d");
+    rtcpet_channel(&rtcpet_b1);
+    rtcpet_wait(&rtcpet_b1, 500);
+    t = rtcpet_now;
+    rtcpet_tick_at(t + check);
+    rtcpet_nominate(&rtcpet_b1, &rtcpet_a1); /* its answer counts */
+    CHECK(rtcpet_to(&rtcpet_a1) == 1);
+    rtcpet_drop();
+    for (u64 ms = check; ms < check + 15000; ms += 10) {
+      rtcpet_tick_at(t + ms);
+    }
+    CHECK(rtcpet_out_n == 0);
+    rtcpet_tick_at(t + check + 15000);
+    CHECK(rtcpet_kept_alive(&rtcpet_a1));
+  }
+}
+
+/* Not before there is a selected address, and not without consent. */
+static void test_rtcpeer_keepalive_needs_a_pair(void) {
+  rtcpet_reset();
+  CHECK(rtcpet_accept(&rtcpet_b1, "d") >= 0);
+  rtcpet_tick_at(rtcpet_now + 15000);
+  CHECK(rtcpet_out_n == 0);
+  rtcpet_up("d");
+  rtcpet_tick_at(rtcpet_now + ICELITE_CONSENT_MS);
+  CHECK(rtcpet_out_n == 0 && rtcpet_a.gones == 1);
+}
+
 void test_rtcpeer_path(void) {
+  test_rtcpeer_keepalive();
+  test_rtcpeer_keepalive_needs_a_pair();
   test_rtcpeer_path_captured();
   test_rtcpeer_path_proven();
   test_rtcpeer_path_silent();

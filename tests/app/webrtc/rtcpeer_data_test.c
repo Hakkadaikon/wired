@@ -19,6 +19,49 @@ static void test_rtcpeer_config(void) {
   CHECK(!wired_rtc_init(&r, &c, rtcpet_slots, 1));
 }
 
+/* RFC 8445 5.1.1.1: addresses no browser may be sent to, and loopback only
+ * when asked for. The neighbours of each range are taken. */
+static void test_rtcpeer_config_addresses(void) {
+  static const struct {
+    rtcaddr a;
+    u8      ok; /* bit 0: taken, bit 1: with .loopback = 1 */
+  } t[] = {
+      {{{127, 0, 0, 1}, 1, 0}, 2},
+      {{{127, 255, 255, 254}, 1, 0}, 2},
+      {{{126, 255, 255, 255}, 1, 0}, 3},
+      {{{128, 0, 0, 1}, 1, 0}, 3},
+      {{{0, 0, 0, 0}, 1, 0}, 0},
+      {{{1, 0, 0, 1}, 1, 0}, 3},
+      {{{10, 0, 0, 1}, 1, 0}, 3},
+      {{{0}, 1, 1}, 0},                               /* :: */
+      {{{[15] = 1}, 1, 1}, 2},                        /* ::1 */
+      {{{[12] = 192, 0, 2, 1}, 1, 1}, 0},             /* ::192.0.2.1 */
+      {{{[11] = 1, 192, 0, 2, 1}, 1, 1}, 3},          /* ::1:c000:201 */
+      {{{[10] = 0xff, 0xff, 192, 0, 2, 1}, 1, 1}, 0}, /* ::ffff: */
+      {{{[10] = 0xff, 0xff, 127, 0, 0, 1}, 1, 1}, 0},
+      {{{[10] = 0xff, 0xfe, 192, 0, 2, 1}, 1, 1}, 3},
+      {{{0xfe, 0x80, [15] = 1}, 1, 1}, 0}, /* link-local */
+      {{{0xfe, 0xbf, [15] = 1}, 1, 1}, 0},
+      {{{0xfe, 0xc0, [15] = 1}, 1, 1}, 0}, /* site-local */
+      {{{0xfe, 0xff, [15] = 1}, 1, 1}, 0},
+      {{{0xfe, 0x7f, [15] = 1}, 1, 1}, 3},
+      {{{0xfd, 0, [15] = 1}, 1, 1}, 3}, /* unique local */
+      {{{0x20, 1, 0xd, 0xb8, [15] = 1}, 1, 1}, 3},
+  };
+  static wired_rtc r;
+  for (usz i = 0; i < sizeof t / sizeof *t; i++) {
+    wired_rtc_cfg c = rtcpet_cfg();
+    c.addr[1]       = t[i].a;
+    CHECK(wired_rtc_init(&r, &c, rtcpet_slots, 1) == (t[i].ok & 1));
+    c.loopback = 1;
+    CHECK(wired_rtc_init(&r, &c, rtcpet_slots, 1) == t[i].ok >> 1);
+    c         = rtcpet_cfg();
+    c.addr_n  = 1; /* the second one is not looked at */
+    c.addr[1] = (rtcaddr){0};
+    CHECK(wired_rtc_init(&r, &c, rtcpet_slots, 1));
+  }
+}
+
 /* A dual-stack socket's addresses. */
 static void test_rtcpeer_addresses(void) {
   static const u8 v4[16] = {0, 0, 0,    0,    0,   0, 0,   0,
@@ -255,6 +298,7 @@ static void test_rtcpeer_no_data_section(void) {
 
 void test_rtcpeer_data(void) {
   test_rtcpeer_config();
+  test_rtcpeer_config_addresses();
   test_rtcpeer_addresses();
   test_rtcpeer_browser_offers();
   test_rtcpeer_refused_offers();

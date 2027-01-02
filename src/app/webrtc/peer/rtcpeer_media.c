@@ -14,8 +14,18 @@ static int rtcpeer_line_has(const rtcpeer_line* l, u32 ssrc) {
   return u32_in(ssrc, l->ssrc, l->ssrc_n);
 }
 
-static int rtcpeer_ssrc_used(const rtcpeer* p, u32 ssrc) {
-  int used = ssrc == 0 || ssrc == p->g.rr_ssrc;
+/* By a stream of the browser. */
+static int rtcpeer_rx_has(const rtcpeer* p, u32 ssrc) {
+  int has = 0;
+  for (usz i = 0; i < RTCPEER_IN; i++) {
+    has |= p->g.rx[i].known && p->g.rx[i].rtp.ssrc == ssrc;
+  }
+  return has;
+}
+
+int rtcpeer_ssrc_used(const rtcpeer* p, u32 ssrc) {
+  int used = rtcpeer_rx_has(p, ssrc);
+  used |= (ssrc == 0) | (ssrc == p->g.rr_ssrc);
   for (usz i = 0; i < p->g.line_n; i++) {
     used |= p->g.tx[i].rtp.ssrc == ssrc;
     used |= rtcpeer_line_has(&p->g.line[i], ssrc);
@@ -26,7 +36,7 @@ static int rtcpeer_ssrc_used(const rtcpeer* p, u32 ssrc) {
 /* RFC 3550 8.1: random, and none the browser or we use already. The offer
  * names at most 128 of 2^32, so a second draw is a rare event and an eighth
  * means that the generator is stuck. */
-static int rtcpeer_draw_ssrc(const rtcpeer* p, u32* out) {
+int rtcpeer_draw_ssrc(const rtcpeer* p, u32* out) {
   *out = 0; /* counts as used, and stays when there are no random octets */
   for (int i = 0; i < 8; i++) {
     if (rtcpeer_ssrc_used(p, *out)) {
@@ -36,7 +46,7 @@ static int rtcpeer_draw_ssrc(const rtcpeer* p, u32* out) {
   return !rtcpeer_ssrc_used(p, *out);
 }
 
-static int rtcpeer_tx_init(rtcpeer* p, usz i) {
+int rtcpeer_tx_init(rtcpeer* p, usz i) {
   u32 ssrc;
   if (!rtcpeer_sends(&p->g.line[i])) {
     return 1;

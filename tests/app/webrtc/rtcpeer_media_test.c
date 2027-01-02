@@ -1,3 +1,4 @@
+#include "app/webrtc/peer/rtcpeer_impl.h"
 #include "app/webrtc/rtcpeer_fixture.h"
 #include "app/webrtc/rtp/rtcp.h"
 
@@ -168,17 +169,63 @@ static void test_rtcpeer_key_requests(void) {
   CHECK(rtcpet_a.keyreqs == 3);
 }
 
-/* RFC 5104 4.3.1.2: a repeated command is one request. */
+static int rtcpet_send_vp8(usz m, int key) {
+  /* S = 1, PID = 0; then the payload header of a key or a delta frame */
+  const u8 p[] = {0x10, key ? 0x10 : 0x11, 0, 0, 0x9d, 1, 0x2a, 0, 0, 0, 0};
+  return wired_rtc_send_rtp(&rtcpet_r, 0, m, 0, 1, wired_span_of(p, sizeof p));
+}
+
+/* RFC 5104 4.3.1.2, 3.5.1.1: a repeated command is one request, until two
+ * round trips (500 ms while that is unknown) after the key frame that
+ * answered it: then that one is lost. */
 static void test_rtcpeer_fir(void) {
   rtcpet_br* b = &rtcpet_b1;
   rtcpet_up(rtcpet_all);
   rtcpet_fir(b, b->ssrc[1], 0);
   CHECK(rtcpet_a.keyreqs == 1 && rtcpet_a.m == 1);
-  rtcpet_now += 1000;
+  rtcpet_now += 490;
+  rtcpet_fir(b, b->ssrc[1], 0);
+  CHECK(rtcpet_send_vp8(1, 1)); /* the answer */
+  rtcpet_now += 400;
+  CHECK(rtcpet_send_vp8(1, 0)); /* no key frame: counts for nothing */
+  rtcpet_now += 100;
   rtcpet_fir(b, b->ssrc[1], 0);
   CHECK(rtcpet_a.keyreqs == 1);
-  rtcpet_fir(b, b->ssrc[1], 1);
+  rtcpet_now += 1;
+  rtcpet_fir(b, b->ssrc[1], 0);
   CHECK(rtcpet_a.keyreqs == 2);
+  rtcpet_now += 500;
+  rtcpet_fir(b, b->ssrc[1], 1); /* a new command needs no waiting */
+  CHECK(rtcpet_a.keyreqs == 3);
+  rtcpet_slot(b)->g.rtt_ms = 600;
+  rtcpet_now += 1200;
+  rtcpet_fir(b, b->ssrc[1], 1);
+  CHECK(rtcpet_a.keyreqs == 3);
+  rtcpet_now += 1;
+  rtcpet_fir(b, b->ssrc[1], 1);
+  CHECK(rtcpet_a.keyreqs == 4);
+}
+
+/* Any number may be the first, and 255 is followed by 0. */
+static void test_rtcpeer_fir_numbers(void) {
+  rtcpet_br* b = &rtcpet_b1;
+  rtcpet_up(rtcpet_all);
+  rtcpet_fir(b, b->ssrc[1], 255);
+  CHECK(rtcpet_a.keyreqs == 1);
+  rtcpet_now += WIRED_RTC_KEYREQ_MS;
+  rtcpet_fir(b, b->ssrc[1], 0);
+  CHECK(rtcpet_a.keyreqs == 2);
+}
+
+/* RFC 5104 4.3.1.2: an entry for a source that is not ours is ignored. */
+static void test_rtcpeer_fir_of_nobody(void) {
+  rtcpet_br* b = &rtcpet_b1;
+  rtcpet_up(rtcpet_all);
+  rtcpet_fir(b, 424242, 0);
+  rtcpet_fir(b, 1001, 0);       /* the browser's own */
+  rtcpet_fir(b, b->ssrc[0], 0); /* audio */
+  wired_rtc_tick(&rtcpet_r, rtcpet_now += 1000);
+  CHECK(rtcpet_a.keyreqs == 0);
 }
 
 /* ---- from the browser ---- */
@@ -564,6 +611,160 @@ static void test_rtcpeer_rtcp_tolerated(void) {
   CHECK(rtcpet_a.rtps == 1);
 }
 
+/* ---- who is there ---- */
+
+/* ms pass with the browser's checks going on. */
+static void rtcpet_pass(rtcpet_br* b, u64 ms) {
+  for (u64 end = rtcpet_now + ms; rtcpet_now < end;) {
+    rtcpet_wait(b, u64_min(5000, end - rtcpet_now));
+    rtcpet_nominate(b, &b->at);
+    rtcpet_pump(b);
+  }
+}
+
+static const rtcptm* rtcpet_tm(void) { return &rtcpet_slot(&rtcpet_b1)->g.tm; }
+
+/* RFC 3550 6.3.5, 6.3.8: two report intervals (of 1 s at least) without RTP
+ * end a sender, the browser or us. */
+static void test_rtcpeer_senders_time_out(void) {
+  rtcpet_br* b = &rtcpet_b1;
+  rtcpet_up(rtcpet_all);
+  rtcpet_wait(b, 10);
+  CHECK(rtcpet_tm()->senders == 0 && !rtcpet_tm()->we_sent);
+  CHECK(rtcpet_sends(b, "voice"));
+  rtcpet_say(b, &b->at, "voice");
+  rtcpet_wait(b, 1990);
+  CHECK(rtcpet_tm()->senders == 2 && rtcpet_tm()->we_sent);
+  rtcpet_wait(b, 20);
+  CHECK(rtcpet_tm()->senders == 0 && !rtcpet_tm()->we_sent);
+  CHECK(rtcpet_sends(b, "voice"));
+  rtcpet_wait(b, 10);
+  CHECK(rtcpet_tm()->senders == 1 && rtcpet_tm()->we_sent);
+}
+
+/* RFC 3550 6.3.5, RFC 8834 4.1: after 25 s (five of the fixed 5 s) without
+ * RTP and RTCP a source and the browser are no members; RTCP alone keeps
+ * them. One that comes back starts over, by its SSRC alone. */
+static void test_rtcpeer_members_time_out(void) {
+  rtcpet_br* b = &rtcpet_b1;
+  rtp_hdr    h;
+  rtcpet_up("AAd");
+  h      = rtcpet_audio(b, 1, "one");
+  h.ssrc = 5000;
+  rtcpet_rtp_in(b, 1, &h, 1);
+  CHECK(rtcpet_a.rtps == 1 && rtcpet_a.m == 1);
+  for (int i = 0; i < 6; i++) {
+    u8         buf[100];
+    wired_obuf o = obuf_of(buf, sizeof buf);
+    rtcpet_pass(b, 5000);
+    CHECK(rtcp_put_rr(&o, 5000, 0, 0));
+    rtcpet_rtcp(b, &o);
+  }
+  CHECK(rtcpeer_rx_ssrc(rtcpet_slot(b), 5000) && rtcpet_tm()->members == 2);
+  rtcpet_pass(b, 24990);
+  CHECK(rtcpeer_rx_ssrc(rtcpet_slot(b), 5000) && rtcpet_tm()->members == 2);
+  rtcpet_pass(b, 20);
+  CHECK(!rtcpeer_rx_ssrc(rtcpet_slot(b), 5000) && rtcpet_tm()->members == 1);
+  h.seq += 9000;
+  rtcpet_rtp_in(b, 1, &h, 0);
+  CHECK(rtcpet_a.rtps == 2 && rtcpet_a.m == 1);
+  rtcpet_wait(b, 10);
+  CHECK(rtcpet_tm()->members == 2 && rtcpet_a.gones == 0);
+}
+
+/* ---- SSRCs ---- */
+
+/* The BYE in the last RTCP packet names ssrc. */
+static int rtcpet_byes(const rtcpet_br* b, u32 ssrc) {
+  wired_span dg  = wired_span_of(b->rtcp_b, b->rtcp_len);
+  usz        off = 0;
+  rtcp_pkt   k;
+  u32        s;
+  int        n = 0;
+  CHECK(rtcp_check(dg, 0));
+  while (rtcp_next(dg, &off, &k)) {
+    n += rtcp_get_bye(&k, 0, &s) && s == ssrc && k.count == 1;
+  }
+  return n;
+}
+
+/* RFC 3550 8.2: the browser turns out to use the SSRC of a section of ours.
+ * BYE for it, and the section goes on with another one that the browser is
+ * told by MID, from a key frame on. */
+static void test_rtcpeer_ssrc_collision(void) {
+  rtcpet_br* b = &rtcpet_b1;
+  rtp_hdr    h;
+  u16        seq;
+  u32        old;
+  rtcpet_up(rtcpet_all);
+  old = b->ssrc[4];
+  CHECK(rtcpet_send_vp8(4, 1));
+  rtcpet_pump(b);
+  seq = b->rtp.seq;
+  rtcpet_rr(b, 4); /* MID no longer needed */
+  h      = rtcpet_audio(b, 0, "mine");
+  h.ssrc = old;
+  rtcpet_rtp_in(b, 0, &h, 1);
+  CHECK(rtcpet_a.rtps == 1); /* the browser keeps it */
+  rtcpet_pump(b);
+  CHECK(b->rtcp_n == 1 && rtcpet_byes(b, old));
+  wired_rtc_tick(&rtcpet_r, rtcpet_now += 10);
+  CHECK(rtcpet_a.keyreqs == 1 && rtcpet_a.m == 4);
+  CHECK(rtcpet_send_vp8(4, 1));
+  rtcpet_pump(b);
+  CHECK(b->rtp.ssrc != old && b->rtp.ssrc != 1000 && b->rtp.ssrc != 0);
+  CHECK(b->rtp.ext_profile == 0xbede && b->bad == 0);
+  rtcpet_now += 30;
+  rtcpet_nack(b, b->rtp.ssrc, seq, 1); /* a number of the old one */
+  CHECK(rtcpet_out_n == 0 || b->rtp.seq == seq);
+  h.seq++;
+  rtcpet_rtp_in(b, 0, &h, 0); /* settled: nothing more happens */
+  CHECK(rtcpet_a.rtps == 2 && rtcpet_tm()->members == 2);
+  rtcpet_pump(b);
+  CHECK(!rtcpet_byes(b, rtcpet_slot(b)->g.tx[4].rtp.ssrc));
+}
+
+/* The same for the source of our feedback, found in an RTCP packet; who has
+ * sent nothing says no BYE. */
+static void test_rtcpeer_ssrc_collision_rtcp(void) {
+  rtcpet_br* b = &rtcpet_b1;
+  for (int said = 0; said < 2; said++) {
+    u8         buf[100];
+    wired_obuf o = obuf_of(buf, sizeof buf);
+    u32        old;
+    rtcpet_up(rtcpet_all);
+    CHECK(!said || rtcpet_sends(b, "x"));
+    rtcpet_pump(b);
+    old = rtcpet_slot(b)->g.rr_ssrc;
+    CHECK(rtcp_put_rr(&o, old, 0, 0));
+    rtcpet_rtcp(b, &o);
+    rtcpet_pump(b);
+    CHECK(b->rtcp_n == said && (!said || rtcpet_byes(b, old)));
+    CHECK(rtcpet_slot(b)->g.rr_ssrc != old && rtcpet_slot(b)->g.rr_ssrc);
+  }
+}
+
+/* RFC 3550 8.1, 8.2: what the offer, the browser's streams and we use is
+ * not drawn. */
+static void test_rtcpeer_ssrc_used(void) {
+  rtcpet_br*     b = &rtcpet_b1;
+  const rtcpeer* p = rtcpet_slot(b);
+  rtp_hdr        h;
+  rtcpet_up(rtcpet_all);
+  h      = rtcpet_audio(b, 0, "x");
+  h.ssrc = 5000;
+  CHECK(!rtcpeer_ssrc_used(p, 5000));
+  rtcpet_rtp_in(b, 0, &h, 1);
+  CHECK(rtcpeer_ssrc_used(p, 5000) && rtcpeer_ssrc_used(p, 1002));
+  CHECK(rtcpeer_ssrc_used(p, 0) && rtcpeer_ssrc_used(p, p->g.rr_ssrc));
+  for (usz i = 0; i < 5; i++) {
+    CHECK(b->ssrc[i] && rtcpeer_ssrc_used(p, b->ssrc[i]));
+    for (usz k = 0; k < i; k++) {
+      CHECK(b->ssrc[i] != b->ssrc[k]);
+    }
+  }
+}
+
 /* ---- the last words ---- */
 
 /* RFC 3550 6.3.7: RR, CNAME and BYE for every source, if any spoke. */
@@ -637,6 +838,8 @@ void test_rtcpeer_media(void) {
   test_rtcpeer_answers_nack();
   test_rtcpeer_key_requests();
   test_rtcpeer_fir();
+  test_rtcpeer_fir_numbers();
+  test_rtcpeer_fir_of_nobody();
   test_rtcpeer_routes();
   test_rtcpeer_route_refuses();
   test_rtcpeer_source_changes();
@@ -649,6 +852,11 @@ void test_rtcpeer_media(void) {
   test_rtcpeer_reports();
   test_rtcpeer_reports_take_turns();
   test_rtcpeer_rtcp_tolerated();
+  test_rtcpeer_senders_time_out();
+  test_rtcpeer_members_time_out();
+  test_rtcpeer_ssrc_collision();
+  test_rtcpeer_ssrc_collision_rtcp();
+  test_rtcpeer_ssrc_used();
   test_rtcpeer_bye();
   test_rtcpeer_profiles();
   dtlst_to = 0;

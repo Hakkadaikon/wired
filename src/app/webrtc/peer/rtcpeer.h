@@ -67,24 +67,27 @@ typedef struct {
 
 /** What a section sends. */
 typedef struct {
-  rtptx      rtp;     /**< SSRC, numbers and counters */
-  rtptx_hist hist;    /**< n = 0: nothing is sent again */
-  u16        skips;   /**< numbers left out since the last packet */
-  u8         named;   /**< the peer reported on it: it knows the SSRC */
-  u8         fir;     /**< last FIR command, plus 1 */
-  u8         key_due; /**< on_keyreq waits for its turn */
-  u64        key_ms;  /**< not before this */
+  rtptx      rtp;       /**< SSRC, numbers and counters */
+  rtptx_hist hist;      /**< n = 0: nothing is sent again */
+  u16        skips;     /**< numbers left out since the last packet */
+  u8         named;     /**< the peer reported on it: it knows the SSRC */
+  u16        fir;       /**< last FIR command, plus 1 */
+  u8         key_due;   /**< on_keyreq waits for its turn */
+  u64        key_ms;    /**< not before this */
+  u64        key_at_ms; /**< a key frame was last asked for, or sent */
 } rtcpeer_tx;
 
 /** A stream the peer sends. */
 typedef struct {
   u8       used;     /**< line is taken */
   u8       line;     /**< its m= section */
-  u8       live;     /**< rtp.ssrc is set */
+  u8       known;    /**< rtp.ssrc is set */
+  u8       live;     /**< and it has not timed out */
   u8       replaced; /**< gone is set */
   u8       ask;      /**< the application wants a key frame */
   u32      gone;     /**< the SSRC before this one */
-  u64      heard_ms; /**< last packet */
+  u64      heard_ms; /**< last RTP packet */
+  u64      alive_ms; /**< last RTP or RTCP packet */
   u64      pli_ms;   /**< no PLI before this */
   rtprx    rtp;      /**< SSRC and reception statistics */
   rtpjb    jb;       /**< puts packets in order */
@@ -104,8 +107,9 @@ typedef struct {
   u8  chan_ok;   /**< chan is open */
   u64 end_ms;    /**< setup is given up */
 
-  icelite   ice;  /**< STUN and the address */
-  tokbucket errs; /**< STUN error replies */
+  icelite   ice;     /**< STUN and the address */
+  tokbucket errs;    /**< STUN error replies */
+  u64       sent_ms; /**< last datagram to the selected address */
 
   dtls      dtls;        /**< the one association */
   u8        peer_fp[32]; /**< SHA-256 fingerprint of the offer */
@@ -126,6 +130,7 @@ typedef struct {
   rtcpeer_rx   rx[RTCPEER_IN];         /**< audio first */
 
   rtcptm tm;        /**< when RTCP goes out */
+  u64    member_ms; /**< last RTP or RTCP of the browser */
   u32    rr_ssrc;   /**< sends the RR and the feedback */
   u32    rtt_ms;    /**< 0 = unknown */
   u16    chan;      /**< stream of the channel messages go to */

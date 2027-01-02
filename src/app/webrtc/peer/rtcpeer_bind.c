@@ -10,9 +10,22 @@ static int rtcpeer_is_stream(const rtcpeer_rx* x, u32 ssrc) {
   return x->live && x->rtp.ssrc == ssrc;
 }
 
+static int rtcpeer_was_stream(const rtcpeer_rx* x, u32 ssrc) {
+  return x->known && x->rtp.ssrc == ssrc;
+}
+
 rtcpeer_rx* rtcpeer_rx_ssrc(rtcpeer* p, u32 ssrc) {
   for (usz i = 0; i < RTCPEER_IN; i++) {
     if (rtcpeer_is_stream(&p->g.rx[i], ssrc)) {
+      return &p->g.rx[i];
+    }
+  }
+  return 0;
+}
+
+rtcpeer_rx* rtcpeer_rx_known(rtcpeer* p, u32 ssrc) {
+  for (usz i = 0; i < RTCPEER_IN; i++) {
+    if (rtcpeer_was_stream(&p->g.rx[i], ssrc)) {
       return &p->g.rx[i];
     }
   }
@@ -50,7 +63,9 @@ static void rtcpeer_bind(rtcpeer* p, rtcpeer_rx* x, u32 ssrc) {
   usz i       = (usz)(x - p->g.rx);
   x->replaced = x->live;
   x->gone     = x->rtp.ssrc;
+  x->known    = 1;
   x->live     = 1;
+  x->alive_ms = p->r->now_ms;
   if (i < RTCPEER_AUDIO_IN) {
     rtprx_init(&x->rtp, ssrc, 48000);
     rtcpeer_bind_audio(p, x, i);

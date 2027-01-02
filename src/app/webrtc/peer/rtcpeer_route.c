@@ -63,7 +63,7 @@ static usz rtcpeer_by_pt(const rtcpeer* p, u8 pt) {
 }
 
 static usz rtcpeer_by_rest(rtcpeer* p, const rtp_hdr* h) {
-  const rtcpeer_rx* x = rtcpeer_rx_ssrc(p, h->ssrc);
+  const rtcpeer_rx* x = rtcpeer_rx_known(p, h->ssrc);
   usz               i = x ? x->line : rtcpeer_by_offer(p, h->ssrc);
   return i == RTCPEER_NO_LINE ? rtcpeer_by_pt(p, h->pt) : i;
 }

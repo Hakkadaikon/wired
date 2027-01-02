@@ -4,8 +4,16 @@
 
 /* The table, the handles and the frame every call runs in. */
 
+static int rtcpeer_addrs_ok(const wired_rtc_cfg* c) {
+  int ok = c->addr_n - 1 < 2;
+  for (usz i = 0; ok && i < c->addr_n; i++) {
+    ok = icelite_host_ok(&c->addr[i], c->loopback);
+  }
+  return ok;
+}
+
 static int rtcpeer_cfg_ok(const wired_rtc_cfg* c, usz n) {
-  return c->addr_n - 1 < 2 && c->cert.n - 1 < DTLS_CERT_MAX &&
+  return rtcpeer_addrs_ok(c) && c->cert.n - 1 < DTLS_CERT_MAX &&
          n - 1 < WIRED_RTC_PEERS_MAX;
 }
 
@@ -89,20 +97,26 @@ void rtcpeer_end(rtcpeer* p) {
   }
 }
 
+void rtcpeer_put(rtcpeer* p, const rtcaddr* to, wired_span dg) {
+  if (rtcpeer_selects(p, to)) {
+    p->g.sent_ms = p->r->now_ms;
+  }
+  p->r->cfg.send(p->r->cfg.send_ctx, to, dg);
+}
+
 void rtcpeer_emit(rtcpeer* p, wired_span dg) {
-  wired_rtc* r = p->r;
-  rtcaddr    to;
-  if (icelite_consent(&p->g.ice, r->now_ms) &&
+  rtcaddr to;
+  if (icelite_consent(&p->g.ice, p->r->now_ms) &&
       icelite_selected(&p->g.ice, &to)) {
-    r->cfg.send(r->cfg.send_ctx, &to, dg);
+    rtcpeer_put(p, &to, dg);
   }
 }
 
 /* ---- tick ---- */
 
 static void (*const rtcpeer_ticks[])(rtcpeer*) = {
-    rtcpeer_probe,   rtcpeer_dtls_tick, rtcpeer_data_tick,
-    rtcpeer_rx_tick, rtcpeer_key_tick,  rtcpeer_rtcp_tick};
+    rtcpeer_probe,    rtcpeer_dtls_tick, rtcpeer_data_tick, rtcpeer_rx_tick,
+    rtcpeer_key_tick, rtcpeer_rtcp_tick, rtcpeer_keepalive};
 
 static void rtcpeer_tick(rtcpeer* p) {
   (void)rtcpeer_begin(p);

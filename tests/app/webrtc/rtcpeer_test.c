@@ -501,6 +501,25 @@ static void test_rtcpeer_reoffer_refused(void) {
 /* ---- the end ---- */
 
 /* T-35, M69, M71, M77 */
+/* RFC 8842 5.4, RFC 9429 5.3.2, 5.8.3: the same a=tls-id gets ours again;
+ * another one asks for another association, which this peer is not. */
+static void test_rtcpeer_reoffer_tls_id(void) {
+  char ours[64], again[64];
+  rtcpet_reset();
+  rtcpet_tls_id = "ABCDEFGHIJKLMNOPQRST";
+  rtcpet_connect(&rtcpet_b1, rtcpet_all);
+  rtcpet_word(ours, sizeof ours, rtcpet_attr("a=tls-id:", 0));
+  CHECK(wired_cstr_len(ours) == RTCPEER_TLS_ID);
+  CHECK(rtcpet_reoffer(&rtcpet_b1, rtcpet_all, dtlsfx_cli_fp));
+  rtcpet_word(again, sizeof again, rtcpet_attr("a=tls-id:", 0));
+  CHECK(wired_cstr_eq(ours, again));
+  rtcpet_tls_id = "ABCDEFGHIJKLMNOPQRSU";
+  CHECK(!rtcpet_reoffer(&rtcpet_b1, rtcpet_all, dtlsfx_cli_fp));
+  rtcpet_tls_id = 0;
+  CHECK(!rtcpet_reoffer(&rtcpet_b1, rtcpet_all, dtlsfx_cli_fp));
+  CHECK(rtcpet_sends(&rtcpet_b1, "still up") && rtcpet_a.gones == 0);
+}
+
 static void test_rtcpeer_setup_timeout_frees(void) {
   for (int stage = 0; stage < 3; stage++) {
     rtcpet_stage(stage);
@@ -807,6 +826,7 @@ static void test_rtcpeer_consent(void) {
   test_rtcpeer_retired_credentials();
   test_rtcpeer_restart_keeps_setup_deadline();
   test_rtcpeer_reoffer_refused();
+  test_rtcpeer_reoffer_tls_id();
 }
 
 static void test_rtcpeer_ending(void) {

@@ -60,9 +60,15 @@ static void rtcpeer_take_rtp(
   rtpjb_push(&x->jb, p->r->now_ms, pkt, &sink);
 }
 
+static rtcpeer_rx* rtcpeer_rtp_of(rtcpeer* p, const rtp_hdr* h) {
+  rtcpeer_clash(p, h->ssrc);
+  rtcpeer_heard_from(p, h->ssrc);
+  return rtcpeer_route(p, h);
+}
+
 static void rtcpeer_on_rtp(rtcpeer* p, wired_span pkt) {
   rtp_hdr     h;
-  rtcpeer_rx* x = rtp_parse(pkt, &h) ? rtcpeer_route(p, &h) : 0;
+  rtcpeer_rx* x = rtp_parse(pkt, &h) ? rtcpeer_rtp_of(p, &h) : 0;
   if (x) {
     rtcpeer_take_rtp(p, x, &h, pkt);
   } else {

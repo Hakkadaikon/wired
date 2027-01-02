@@ -73,9 +73,10 @@ static u64            rtcpet_bytes;
 static u64            rtcpet_now;
 static rtcpet_app     rtcpet_a;
 static rtcpet_br      rtcpet_b1, rtcpet_b2;
-static rtcpet_br*     rtcpet_cur;   /* whose DTLS client is in dtlst_c */
-static u32            rtcpet_txid;  /* of the browsers' checks */
-static int            rtcpet_rsize; /* a=rtcp-rsize for audio, too */
+static rtcpet_br*     rtcpet_cur;    /* whose DTLS client is in dtlst_c */
+static u32            rtcpet_txid;   /* of the browsers' checks */
+static int            rtcpet_rsize;  /* a=rtcp-rsize for audio, too */
+static const char*    rtcpet_tls_id; /* a=tls-id of the offers, 0 = none */
 static char           rtcpet_sdp[20000];
 static u8             rtcpet_ans[RTCSDP_ANSWER_MAX + 1];
 static usz            rtcpet_ans_n;
@@ -211,6 +212,9 @@ static usz rtcpet_offer(const rtcpet_br* b, const char* kinds, const u8* fp) {
         "m=%s\r\nc=IN IP4 0.0.0.0\r\na=ice-ufrag:%s\r\na=ice-pwd:%s\r\n"
         "a=fingerprint:sha-256 %s\r\na=setup:actpass\r\na=mid:%u\r\n",
         m, b->ufrag, b->pwd, fps, (unsigned)i);
+    if (rtcpet_tls_id) {
+      n += (usz)snprintf(o + n, cap - n, "a=tls-id:%s\r\n", rtcpet_tls_id);
+    }
     if (k == 'd') {
       n += (usz)snprintf(
           o + n, cap - n, "a=sctp-port:5000\r\na=max-message-size:262144\r\n");
@@ -568,11 +572,12 @@ static void rtcpet_browser(rtcpet_br* b, const rtcaddr* at, const char* ufrag) {
 static void rtcpet_reset(void) {
   const wired_rtc_cfg cfg = rtcpet_cfg();
   bytes_memset(&rtcpet_a, 0, sizeof rtcpet_a);
-  rtcpet_out_n = 0;
-  rtcpet_bytes = 0;
-  rtcpet_now   = 100000;
-  rtcpet_cur   = 0;
-  rtcpet_rsize = 1;
+  rtcpet_out_n  = 0;
+  rtcpet_bytes  = 0;
+  rtcpet_now    = 100000;
+  rtcpet_cur    = 0;
+  rtcpet_rsize  = 1;
+  rtcpet_tls_id = 0;
   rtcpet_in_up = rtcpet_in_gone = rtcpet_in_msg = rtcpet_in_rtp = 0;
   rtcpet_browser(&rtcpet_b1, &rtcpet_a1, "Br1u");
   rtcpet_browser(&rtcpet_b2, &rtcpet_a2, "Br2u");

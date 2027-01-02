@@ -75,7 +75,9 @@ typedef struct {
                        * each family: pairs that differ in our address only
                        * have one priority, and then it is unclear which one
                        * of several nominated pairs Firefox uses */
-  usz   addr_n;       /**< 1 or 2 */
+  usz addr_n;         /**< 1 or 2 */
+  u8  loopback;       /**< 1 = addr may be a loopback address: browsers on
+                       * this host only, for tests (RFC 8445 5.1.1.1) */
   u64   epoch_ms;     /**< UNIX time in ms when the now_ms clock read 0 */
   void* send_ctx;     /**< passed to send */
   /** Send one datagram. It may be lost; nothing waits for it. */
@@ -114,7 +116,9 @@ struct wired_rtc {
  * @param cfg   copied
  * @param slots memory for n peers, about 3.5 MB each
  * @param n     1 to WIRED_RTC_PEERS_MAX
- * @return 1, or 0 when cfg or n cannot be used
+ * @return 1, or 0 when cfg or n cannot be used: also when an address is
+ *         loopback without cfg.loopback, or unspecified, link-local,
+ *         site-local, or IPv4 written as IPv6
  */
 int wired_rtc_init(
     wired_rtc* r, const wired_rtc_cfg* cfg, wired_rtc_slot* slots, usz n);

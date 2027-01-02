@@ -16,9 +16,10 @@
 #define STUN_TXID 12      /**< transaction ID length */
 #define STUN_MSG_MAX 1500 /**< longest message read or written: one MTU */
 
-#define STUN_BINDING_REQUEST 0x0001 /**< request class (RFC 8489 5) */
-#define STUN_BINDING_SUCCESS 0x0101 /**< success response class */
-#define STUN_BINDING_ERROR 0x0111   /**< error response class */
+#define STUN_BINDING_REQUEST 0x0001    /**< request class (RFC 8489 5) */
+#define STUN_BINDING_INDICATION 0x0011 /**< indication class */
+#define STUN_BINDING_SUCCESS 0x0101    /**< success response class */
+#define STUN_BINDING_ERROR 0x0111      /**< error response class */
 
 #define STUN_MAPPED_ADDRESS 0x0001     /**< RFC 8489 14.1 */
 #define STUN_USERNAME 0x0006           /**< RFC 8489 14.3 */

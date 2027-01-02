@@ -10,12 +10,16 @@
 
 typedef void (*rtcpeer_rep_fn)(rtcpeer_rep* c);
 
-static void rtcpeer_rep_run(rtcpeer* p, rtcpeer_rep_fn fn) {
+static void rtcpeer_rep_for(rtcpeer* p, u32 left, rtcpeer_rep_fn fn) {
   u8          b[WIRED_RTC_MTU];
-  rtcpeer_rep c = {.p = p, .o = obuf_of(b, RTCPEER_RTCP_MAX)};
+  rtcpeer_rep c = {.p = p, .o = obuf_of(b, RTCPEER_RTCP_MAX), .left = left};
   fn(&c);
   c.o.cap = sizeof b;
   rtcpeer_send_rtcp(p, &c.o);
+}
+
+static void rtcpeer_rep_run(rtcpeer* p, rtcpeer_rep_fn fn) {
+  rtcpeer_rep_for(p, 0, fn);
 }
 
 static int rtcpeer_early(rtcpeer* p) {
@@ -29,32 +33,25 @@ static int rtcpeer_rtcp_due(rtcpeer* p, int waits) {
   return waits && due == RTCPTM_NONE ? rtcpeer_early(p) : due;
 }
 
-static int rtcpeer_we_sent(const rtcpeer* p) {
-  int we = 0;
+/* A session of RTP needs keys, and a section, be it inactive (RFC 3264 5.1).
+ * Browsers agree on SRTP keys also when they only open a data channel. */
+static int rtcpeer_has_rtp(const rtcpeer* p) {
+  int has = 0;
   for (usz i = 0; i < p->g.line_n; i++) {
-    we |= p->g.tx[i].rtp.packets != 0;
+    has |= rtcpeer_is_media(&p->g.line[i]);
   }
-  return we;
+  return has && p->g.out.profile;
 }
 
-static u32 rtcpeer_they_sent(const rtcpeer* p) {
-  u32 n = 0;
-  for (usz i = 0; i < RTCPEER_IN; i++) {
-    n += p->g.rx[i].live;
-  }
-  return n;
-}
-
-/* Without SRTP there are no keys and no sections. */
 void rtcpeer_rtcp_tick(rtcpeer* p) {
   static const rtcpeer_rep_fn fn[3] = {
       [RTCPTM_REGULAR]  = rtcpeer_rep_regular,
       [RTCPTM_FEEDBACK] = rtcpeer_rep_feedback};
-  int we = rtcpeer_we_sent(p), due;
-  if (!p->g.out.profile) {
+  int due;
+  if (!rtcpeer_has_rtp(p)) {
     return;
   }
-  rtcptm_members(&p->g.tm, p->r->now_ms, 2, rtcpeer_they_sent(p) + (u32)we, we);
+  rtcpeer_members(p);
   due = rtcpeer_rtcp_due(p, rtcpeer_fb_due(p));
   if (fn[due]) {
     rtcpeer_rep_run(p, fn[due]);
@@ -65,5 +62,12 @@ void rtcpeer_rtcp_tick(rtcpeer* p) {
 void rtcpeer_rtcp_bye(rtcpeer* p) {
   if (p->g.said) {
     rtcpeer_rep_run(p, rtcpeer_rep_bye);
+  }
+}
+
+/* RFC 3550 8.2 */
+void rtcpeer_rtcp_left(rtcpeer* p, u32 ssrc) {
+  if (p->g.said) {
+    rtcpeer_rep_for(p, ssrc, rtcpeer_rep_left);
   }
 }

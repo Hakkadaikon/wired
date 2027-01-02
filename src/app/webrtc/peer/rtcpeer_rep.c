@@ -108,10 +108,15 @@ static usz rtcpeer_bye_list(const rtcpeer* p, u32* ssrc) {
   return n;
 }
 
-void rtcpeer_rep_bye(rtcpeer_rep* c) {
-  u32 ssrc[1 + RTCSDP_MEDIA_MAX];
-  usz n = rtcpeer_bye_list(c->p, ssrc);
+static void rtcpeer_rep_leave(rtcpeer_rep* c, const u32* ssrc, usz n) {
   (void)rtcp_put_rr(&c->o, c->p->g.rr_ssrc, 0, 0);
   rtcpeer_rep_names(c);
   (void)rtcp_put_bye(&c->o, ssrc, n);
 }
+
+void rtcpeer_rep_bye(rtcpeer_rep* c) {
+  u32 ssrc[1 + RTCSDP_MEDIA_MAX];
+  rtcpeer_rep_leave(c, ssrc, rtcpeer_bye_list(c->p, ssrc));
+}
+
+void rtcpeer_rep_left(rtcpeer_rep* c) { rtcpeer_rep_leave(c, &c->left, 1); }

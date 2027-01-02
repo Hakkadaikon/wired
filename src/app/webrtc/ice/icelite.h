@@ -213,4 +213,16 @@ void icelite_alive(icelite* a, u64 now_ms);
  */
 int icelite_consent(const icelite* a, u64 now_ms);
 
+/**
+ * Whether a may be offered as a host candidate (RFC 8445 5.1.1.1): not an
+ * unspecified, IPv4-compatible, IPv4-mapped, link-local or site-local
+ * address.
+ *
+ * @param a        an address of this host
+ * @param loopback 1 = a loopback address may be: both agents are on one
+ *                 host, as in tests
+ * @return 1 or 0
+ */
+int icelite_host_ok(const rtcaddr* a, int loopback);
+
 #endif

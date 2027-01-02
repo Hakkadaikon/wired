@@ -35,6 +35,19 @@ static void rtcpeer_keep(rtcpeer* p, usz m, u16 seq, wired_span pkt) {
   }
 }
 
+/* payload starts a VP8 key frame (RFC 7741 4.2, 4.3). */
+static int rtcpeer_starts_key(wired_span payload) {
+  vp8pl_desc d;
+  return vp8pl_desc_read(payload, &d) && d.start &&
+         vp8pl_is_key(bytes_sub(payload, d.len, payload.n));
+}
+
+static void rtcpeer_note_key(rtcpeer* p, usz m, wired_span payload) {
+  if (p->g.line[m].kind == RTCSDP_VIDEO && rtcpeer_starts_key(payload)) {
+    p->g.tx[m].key_at_ms = p->r->now_ms;
+  }
+}
+
 /* A number that was given to a packet is never given to another one, also
  * when this one goes nowhere. */
 static int rtcpeer_send(rtcpeer* p, usz m, u32 ts, rtp_hdr* h) {
@@ -46,6 +59,7 @@ static int rtcpeer_send(rtcpeer* p, usz m, u32 ts, rtp_hdr* h) {
   if (!rtp_write(h, &o) || !rtcpeer_seal(p, &o)) {
     return 0;
   }
+  rtcpeer_note_key(p, m, h->payload);
   rtcpeer_keep(p, m, h->seq, wired_span_of(b, o.len));
   rtcpeer_emit(p, wired_span_of(b, o.len));
   return 1;
