@@ -1087,6 +1087,9 @@
 #include "app/moqt/ssts/moqssts_spent.c"
 #include "common/bytes/crc/crc32.c"
 #include "crypto/symmetric/hash/hash/hmac_sha1.c"
+#include "app/webrtc/stun/stun.c"
+#include "app/webrtc/stun/stun_mac.c"
+#include "app/webrtc/stun/stun_write.c"
 #include "common/varint_test.c"
 #include "transport/header_test.c"
 #include "transport/dcidresolve_test.c"
@@ -1633,6 +1636,7 @@
 #include "app/chatsrv_test.c"
 #include "common/crc32_test.c"
 #include "crypto/hmac_sha1_test.c"
+#include "app/webrtc/stun_test.c"
 // clang-format on
 
 int main(void) {
@@ -2234,5 +2238,6 @@ int main(void) {
   test_chatsrv();
   test_crc32();
   test_hmac_sha1();
+  test_stun();
   return TEST_REPORT();
 }
