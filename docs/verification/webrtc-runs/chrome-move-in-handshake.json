@@ -1,0 +1,76 @@
+{
+	"scene": "move-in-handshake",
+	"date": "2027-01-02",
+	"browser": "Chrome 159.0.8154.112",
+	"verdict": "pass",
+	"failures": [],
+	"facts": {
+		"moved": true,
+		"firstEchoMs": 51,
+		"openMs": 138,
+		"media": {
+			"ms": 4000,
+			"voicePackets": 200,
+			"picturesDecoded": 81,
+			"serverVoicePackets": 200,
+			"serverPictures": 80
+		}
+	},
+	"page": {
+		"connection": "connected",
+		"channel": "open",
+		"openMs": 138,
+		"closeMs": null,
+		"family": 4,
+		"audioIn": {
+			"packets": 205,
+			"lost": 0
+		},
+		"videoIn": {
+			"packets": 248,
+			"lost": 0,
+			"decoded": 82,
+			"keys": 1,
+			"nacks": 0,
+			"plis": 0
+		},
+		"audioOut": {
+			"packets": 206
+		},
+		"videoOut": {
+			"packets": 332,
+			"encoded": 82,
+			"nacks": 0,
+			"plis": 0
+		},
+		"dtls": "1.3",
+		"srtp": "SRTP_AEAD_AES_128_GCM"
+	},
+	"endpoint": {
+		"up": 1,
+		"gone": 1,
+		"rtp": 207,
+		"frames": 82,
+		"keys": 1,
+		"msgs": 2,
+		"keyreqs": 0,
+		"unsent": 1,
+		"dg_in": 729,
+		"dg_out": 601,
+		"refused": 0,
+		"stray": 3,
+		"stun_muted": 0,
+		"handshakes": 0,
+		"timeouts": 0,
+		"lapsed": 0,
+		"srtp_bad": 0,
+		"replayed": 0,
+		"unrouted": 0,
+		"breakers": 0
+	},
+	"relay": {
+		"up": 729,
+		"down": 601,
+		"lost": 0
+	}
+}

@@ -1,0 +1,88 @@
+{
+	"scene": "move",
+	"date": "2027-01-02",
+	"browser": "firefox 152.0.4",
+	"verdict": "pass",
+	"failures": [],
+	"facts": {
+		"firstEchoMs": 51,
+		"openMs": 25,
+		"moves": [
+			{
+				"followedMs": 4273,
+				"media": {
+					"ms": 4000,
+					"voicePackets": 200,
+					"picturesDecoded": 108,
+					"serverVoicePackets": 200,
+					"serverPictures": 109
+				}
+			},
+			{
+				"followedMs": 5758,
+				"media": {
+					"ms": 4000,
+					"voicePackets": 201,
+					"picturesDecoded": 121,
+					"serverVoicePackets": 201,
+					"serverPictures": 121
+				}
+			}
+		]
+	},
+	"page": {
+		"connection": "connected",
+		"channel": "open",
+		"openMs": 25,
+		"closeMs": null,
+		"audioIn": {
+			"packets": 417,
+			"lost": 0
+		},
+		"videoIn": {
+			"packets": 244,
+			"lost": 0,
+			"decoded": 233,
+			"keys": 5,
+			"nacks": 0,
+			"plis": 2
+		},
+		"audioOut": {
+			"packets": 919
+		},
+		"videoOut": {
+			"packets": 2074,
+			"encoded": 550,
+			"nacks": 19,
+			"plis": 2
+		},
+		"family": 4
+	},
+	"endpoint": {
+		"up": 1,
+		"gone": 1,
+		"rtp": 418,
+		"frames": 234,
+		"keys": 5,
+		"msgs": 6,
+		"keyreqs": 0,
+		"unsent": 1,
+		"dg_in": 3507,
+		"dg_out": 1060,
+		"refused": 0,
+		"stray": 838,
+		"stun_muted": 0,
+		"handshakes": 0,
+		"timeouts": 0,
+		"lapsed": 0,
+		"srtp_bad": 0,
+		"replayed": 0,
+		"unrouted": 0,
+		"breakers": 0
+	},
+	"relay": {
+		"up": 3507,
+		"down": 1060,
+		"lost": 0
+	}
+}

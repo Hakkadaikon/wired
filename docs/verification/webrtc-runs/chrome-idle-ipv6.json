@@ -1,0 +1,54 @@
+{
+	"scene": "idle",
+	"date": "2027-01-02",
+	"browser": "Chrome 159.0.8154.112",
+	"path": "ipv6",
+	"verdict": "pass",
+	"failures": [],
+	"facts": {
+		"firstEchoMs": 110,
+		"openMs": 105,
+		"sentIn20s": {
+			"stun 0101, 76 octets": 7
+		},
+		"sentIn21sWithoutChecks": {
+			"dtls, 58 octets": 1
+		},
+		"connectionWhileCut": "failed"
+	},
+	"page": {
+		"connection": "failed",
+		"channel": "open",
+		"openMs": 105,
+		"closeMs": null,
+		"dtls": "1.3",
+		"srtp": "SRTP_AEAD_AES_128_GCM"
+	},
+	"endpoint": {
+		"up": 1,
+		"gone": 1,
+		"rtp": 0,
+		"frames": 0,
+		"keys": 0,
+		"msgs": 2,
+		"keyreqs": 0,
+		"unsent": 0,
+		"dg_in": 118,
+		"dg_out": 111,
+		"refused": 0,
+		"stray": 2,
+		"stun_muted": 0,
+		"handshakes": 0,
+		"timeouts": 0,
+		"lapsed": 1,
+		"srtp_bad": 0,
+		"replayed": 0,
+		"unrouted": 0,
+		"breakers": 0
+	},
+	"relay": {
+		"up": 356,
+		"down": 111,
+		"lost": 0
+	}
+}

@@ -1,0 +1,64 @@
+{
+	"scene": "server-close",
+	"date": "2027-01-02",
+	"browser": "Chrome 159.0.8154.112",
+	"path": "ipv6",
+	"verdict": "pass",
+	"failures": [],
+	"facts": {
+		"firstEchoMs": 104,
+		"openMs": 106,
+		"closedMs": 59,
+		"connection": "connected"
+	},
+	"page": {
+		"connection": "connected",
+		"channel": "closed",
+		"openMs": 106,
+		"closeMs": 259,
+		"family": 6,
+		"audioIn": {
+			"packets": 7,
+			"lost": 0
+		},
+		"videoIn": {
+			"packets": 6,
+			"lost": 0,
+			"decoded": 3,
+			"keys": 1,
+			"nacks": 0,
+			"plis": 0
+		},
+		"audioOut": {
+			"packets": 11
+		},
+		"videoOut": {
+			"packets": 78,
+			"encoded": 5,
+			"nacks": 0,
+			"plis": 0
+		}
+	},
+	"endpoint": {
+		"up": 1,
+		"gone": 1,
+		"rtp": 8,
+		"frames": 3,
+		"keys": 1,
+		"msgs": 2,
+		"keyreqs": 0,
+		"unsent": 1,
+		"dg_in": 157,
+		"dg_out": 115,
+		"refused": 0,
+		"stray": 3,
+		"stun_muted": 0,
+		"handshakes": 0,
+		"timeouts": 0,
+		"lapsed": 0,
+		"srtp_bad": 0,
+		"replayed": 0,
+		"unrouted": 0,
+		"breakers": 0
+	}
+}

@@ -25,12 +25,14 @@ work does not touch BBRv3 (tracked separately).
 The bridge (`examples/moqt_chat/server/rtc/`, `POST /rtc`) is in the tree and
 described in `examples/moqt_chat/server.md` 5.6. It stays off on Fly.io.
 
-- [ ] Fly.io: measure CPU and memory of the `shared-cpu-1x` / 512 MB machine
-      with bridged participants (one peer slot is about 3.5 MB) before the
-      bridge is turned on there. The bridge shares the MoQT UDP port; check
-      that STUN, DTLS and SRTP pass Fly's UDP path with `WIRED_NO_DF`. Check
-      whether Fly's TCP edge hides the clients' addresses: if so, they all
-      share the offer rate of one address (2/s).
+- [x] CPU and memory under the limits of a `shared-cpu-1x` / 512 MB machine,
+      emulated on a local host: 2.7% of a core and 29 MiB for four bridged
+      participants (`docs/performance/webrtc-bridge.md`).
+- [ ] Before the bridge is turned on at Fly.io: check on the real machine the
+      memory with the guest kernel included, that STUN, DTLS and SRTP pass
+      Fly's UDP path with `WIRED_NO_DF`, and whether Fly's TCP edge hides the
+      clients' addresses (if so, they share the offer rate of one address,
+      2/s).
 
 ## Media
 
@@ -169,8 +171,13 @@ Connection set-up:
 
 Capacity:
 
-- [ ] CP-1. Measure how many forwarded streams one core carries with real
+- [x] CP-1. Measure how many forwarded streams one core carries with real
       encrypted traffic, and doubt any result that looks too good.
+      The hub takes four bridged participants, and that is the limit it
+      reaches first: their 12 video and 12 voice streams (7.1 Mbit/s out)
+      passed whole at 1 ms of CPU per 80 ms. So no figure for a full core is
+      given: it would be extrapolated, on a loopback path without a network
+      card.
 
 ## Next: several qualities, a common media format, WHIP and WHEP
 
@@ -200,8 +207,11 @@ media payload.
 
 ## Verification
 
-- [ ] DTLS 1.2 with Chrome (done with OpenSSL, and with Firefox limited to
-      1.2).
-- [ ] WebRTC over IPv6, and through the AF_XDP driver.
-- [ ] Keep the logs of a browser run next to the ledgers: the runs in
-      `docs/verification/interop.md` 7.1 have none in the repository.
+- [x] DTLS 1.2 with Chrome (version 146 with a field-trial flag; later ones
+      have no switch for it), besides OpenSSL and Firefox.
+- [x] WebRTC over IPv6 (in gVisor's network stack), and through the AF_XDP
+      driver over IPv4 on a veth pair.
+- [ ] WebRTC over IPv6 through the AF_XDP driver: the job `webrtc` of
+      `.github/workflows/xdp.yml`.
+- [x] The records of the browser runs are in
+      `docs/verification/webrtc-runs/`.

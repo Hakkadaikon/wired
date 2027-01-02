@@ -19,11 +19,11 @@
 
 参照: `wired_srvrun_opt.on_udp`
 
-### 1.2 IPv6 と AF_XDP は実際の経路で確かめていない
+### 1.2 IPv6 と AF_XDP は実際のネットワークで確かめていない
 
 影響: IPv6 か AF_XDP で WebRTC を受けるサーバー。
 
-IPv6 の送受信のテストは、IPv6 のループバックがないホストでは省かれる。AF_XDP のドライバーは、データグラムを受け取ったことのあるアドレスにだけ送れる。実際の AF_XDP のソケットで WebRTC を動かしたテストはない。
+IPv6 は gVisor のネットワークスタックの上で、AF_XDP は veth の IPv4 で、どちらも Chrome と Firefox を相手に確かめた。実際の NIC では確かめていない。IPv6 の送受信のテストは、IPv6 のループバックがないホストでは省かれる。AF_XDP のドライバーは、データグラムを受け取ったことのあるアドレスにだけ送れる。
 
 参照: `test_srvudp_answers_over_ipv6`、`test_srvudp_xdp_refuses_an_unknown_neighbour`
 
@@ -72,6 +72,14 @@ IPv6 の送受信のテストは、IPv6 のループバックがないホスト�
 普通は、チェックが 30 秒届かなければピアを終える。ICE の lite エージェントは古いチェックを新しいものと区別しきれないので、チェックだけが届き続けるときは、SRTP、SRTCP、DTLS の新しいレコードが 120 秒届かないことで判断する。静かなブラウザーは、これらを 31 秒以内の間隔で送る。DTLS にも SRTCP にも何も送らないクライアントは、チェックを続けていても 120 秒で切れる。
 
 参照: `WIRED_RTC_SILENT_MS`、`test_rtcpeer_checks_alone_do_not_last`
+
+### 1.9 STUN の答えは全体で毎秒 200 回まで
+
+影響: STUN のサーバーとしても使うハブ(`--webrtc-stun`)。
+
+この上限は、全員で分け合う。使い切られている間に入った 2 人は、自分の外側のアドレスを知れないので、直接つながらず、ハブを使い続ける。
+
+参照: `stun_srv`、[相互運用性の検証結果](../../verification/interop.md)
 
 ## 2. 帯域と輻輳
 
@@ -193,11 +201,11 @@ Trickle ICE の候補を渡す API はない。
 
 参照: `test_dtls_hello_bad_shares`、`test_dtls_client_key_of_another_curve`
 
-### 5.4 DTLS 1.2 は Chrome と確かめていない
+### 5.4 DTLS 1.2 は古い Chrome でだけ確かめた
 
 影響: DTLS 1.3 を使わない Chrome 系のブラウザー。
 
-DTLS 1.2 は OpenSSL の `s_client` と、版を 1.2 に制限した Firefox の記録で確かめた。Chrome で確かめたのは 1.3 だけである。
+DTLS 1.2 は OpenSSL の `s_client`、版を 1.2 に制限した Firefox、試験用のフラグで 1.2 にした Chrome 146 で確かめた。Chrome 159 には 1.2 に制限する手段がなく、確かめたのは 1.3 だけである。
 
 参照: `test_dtls_capture_completes`
 
@@ -234,6 +242,6 @@ DTLS の層には cookie の交換があるが、ピアは使わない。代わ�
 ## 7. 検証の範囲
 
 - ブラウザーでの確認は、このプロジェクトが動かした Chrome と Firefox の 1 つの版ずつである。結果は [相互運用性の検証結果 7.1](../../verification/interop.md#71-webrtc) にある。
-- ブラウザーでの確認は CI で動かない。CI が動かすのは、記録したバイト列と、台本どおりに動くテスト用のピアである。
+- CI でブラウザーを動かすのは、AF_XDP の場面(`scripts/xdp_webrtc.sh`)だけである。ほかに CI が動かすのは、記録したバイト列と、台本どおりに動くテスト用のピアである。
 - valgrind では動かしていない。ASan と UBSan では動かした。
 - Safari とモバイルのブラウザーは動かしていない。
