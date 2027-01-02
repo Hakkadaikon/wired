@@ -15,7 +15,8 @@ static void test_rtcpeer_open_selects_on_nomination(void) {
   rtcpet_check(&rtcpet_b1, &rtcpet_a1, (rtcpet_chk){0});
   CHECK(rtcpet_to(&rtcpet_a1) == 1 && !rtcpet_look(&rtcpet_b1).has_sel);
   rtcpet_nominate(&rtcpet_b1, &rtcpet_a1);
-  CHECK(rtcpet_to(&rtcpet_a1) == 2 && rtcpet_out_n == 2);
+  /* and a question to the address */
+  CHECK(rtcpet_to(&rtcpet_a1) == 3 && rtcpet_out_n == 3);
   CHECK(rtcpet_selected_is(&rtcpet_b1, &rtcpet_a1));
   CHECK(rtcpet_calls() == 0);
 }
@@ -136,9 +137,10 @@ static void test_rtcpeer_hello_flood_bounded(void) {
   CHECK(answered == 11); /* the first, and the burst */
 }
 
-/* What DTLS earned by the datagrams it read: three times their octets. */
+/* What DTLS earned by the datagrams it read: three times their octets. It
+ * spends none of it, since the address is proven. */
 static u64 rtcpet_earned(void) {
-  return rtcpet_slot(&rtcpet_b1)->g.dtls.credit + rtcpet_bytes;
+  return rtcpet_slot(&rtcpet_b1)->g.dtls.credit;
 }
 
 /* A ClientHello counts when it is refused or repeated, too: DTLS reads 20 at
@@ -258,6 +260,28 @@ static void test_rtcpeer_send_before_open_refused(void) {
   rtcpet_refused(&rtcpet_b1);
   rtcpet_to_flight(&rtcpet_b1, 1);
   rtcpet_refused(&rtcpet_b1);
+}
+
+/* ---- the address ---- */
+
+/* RFC 9147 5.1, 5.8.2: the answer to our check ends the limit of three times
+ * and gives DTLS the round trip, a handshake started over included. */
+static void test_rtcpeer_first_address_is_asked(void) {
+  const dtls* d;
+  rtcpet_reset();
+  CHECK(rtcpet_accept(&rtcpet_b1, rtcpet_all) >= 0);
+  d = &rtcpet_slot(&rtcpet_b1)->g.dtls;
+  rtcpet_choose(&rtcpet_b1);
+  CHECK(!d->reached && rtcpet_slot(&rtcpet_b1)->g.rtt_ms == 0);
+  rtcpet_now += 80;
+  rtcpet_answer(&rtcpet_b1, &rtcpet_a1);
+  CHECK(d->reached && rtcpet_slot(&rtcpet_b1)->g.rtt_ms == 80);
+  rtcpet_to_flight(&rtcpet_b1, 1);
+  rtcpet_hello_keep(&rtcpet_b1);
+  rtcpet_kept[28] ^= 1; /* another ClientHello */
+  rtcpet_hello_again();
+  CHECK(d->reached);
+  CHECK(rtcpet_a.gones == 0);
 }
 
 /* ---- strangers ---- */
@@ -480,7 +504,6 @@ static void test_rtcpeer_reoffer_refused(void) {
   rtcpet_b1.ufrag[3]++;
   CHECK(!rtcpet_reoffer(&rtcpet_b1, rtcpet_all, dtlsfx_srv_priv));
   CHECK(!rtcpet_reoffer(&rtcpet_b1, "AVVav", dtlsfx_cli_fp));
-  CHECK(!rtcpet_reoffer(&rtcpet_b1, "AVvavd", dtlsfx_cli_fp));
   CHECK(!rtcpet_reoffer(&rtcpet_b1, "AVVvad", dtlsfx_cli_fp));
   CHECK(!wired_rtc_reoffer(
       &rtcpet_r, rtcpet_now, (usz)rtcpet_b1.peer, rtcpet_cs("v=0"), &o));
@@ -498,9 +521,6 @@ static void test_rtcpeer_reoffer_refused(void) {
   CHECK(rtcpet_a.gones == 0);
 }
 
-/* ---- the end ---- */
-
-/* T-35, M69, M71, M77 */
 /* RFC 8842 5.4, RFC 9429 5.3.2, 5.8.3: the same a=tls-id gets ours again;
  * another one asks for another association, which this peer is not. */
 static void test_rtcpeer_reoffer_tls_id(void) {
@@ -520,6 +540,9 @@ static void test_rtcpeer_reoffer_tls_id(void) {
   CHECK(rtcpet_sends(&rtcpet_b1, "still up") && rtcpet_a.gones == 0);
 }
 
+/* ---- the end ---- */
+
+/* T-35, M69, M71, M77 */
 static void test_rtcpeer_setup_timeout_frees(void) {
   for (int stage = 0; stage < 3; stage++) {
     rtcpet_stage(stage);
@@ -811,6 +834,7 @@ static void test_rtcpeer_opening(void) {
 }
 
 static void test_rtcpeer_paths(void) {
+  test_rtcpeer_first_address_is_asked();
   test_rtcpeer_unauth_stun_inert();
   test_rtcpeer_garbage_inert();
   test_rtcpeer_every_length();

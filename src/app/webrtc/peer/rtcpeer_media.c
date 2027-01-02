@@ -2,7 +2,7 @@
 #include "common/bytes/util/num.h"
 #include "common/platform/rng/rng.h"
 
-/* The streams of a new peer. */
+/* The streams the peer sends. */
 
 static u32 rtcpeer_clock_of(u8 kind) {
   return kind == RTCSDP_AUDIO ? 48000 : 90000;
@@ -23,36 +23,74 @@ static int rtcpeer_rx_has(const rtcpeer* p, u32 ssrc) {
   return has;
 }
 
-int rtcpeer_ssrc_used(const rtcpeer* p, u32 ssrc) {
-  int used = rtcpeer_rx_has(p, ssrc);
-  used |= (ssrc == 0) | (ssrc == p->g.rr_ssrc);
+static int rtcpeer_offered(const rtcpeer* p, u32 ssrc) {
+  int has = 0;
   for (usz i = 0; i < p->g.line_n; i++) {
-    used |= p->g.tx[i].rtp.ssrc == ssrc;
-    used |= rtcpeer_line_has(&p->g.line[i], ssrc);
+    has |= rtcpeer_line_has(&p->g.line[i], ssrc);
   }
-  return used;
+  return has;
+}
+
+/* By the browser. */
+static int rtcpeer_theirs(const rtcpeer* p, u32 ssrc) {
+  return rtcpeer_rx_has(p, ssrc) || rtcpeer_offered(p, ssrc);
+}
+
+int rtcpeer_ssrc_used(const rtcpeer* p, u32 ssrc) {
+  return !ssrc || u32_in(ssrc, p->g.issued, p->g.issued_n) ||
+         rtcpeer_theirs(p, ssrc);
+}
+
+static int rtcpeer_issue(rtcpeer* p, u32 ssrc) {
+  if (rtcpeer_ssrc_used(p, ssrc) || p->g.issued_n == SRTP_SSRC_MAX) {
+    return 0;
+  }
+  p->g.issued[p->g.issued_n++] = ssrc;
+  return 1;
 }
 
 /* RFC 3550 8.1: random, and none the browser or we use already. The offer
  * names at most 128 of 2^32, so a second draw is a rare event and an eighth
  * means that the generator is stuck. */
-int rtcpeer_draw_ssrc(const rtcpeer* p, u32* out) {
+int rtcpeer_draw_ssrc(rtcpeer* p, u32* out) {
   *out = 0; /* counts as used, and stays when there are no random octets */
   for (int i = 0; i < 8; i++) {
     if (rtcpeer_ssrc_used(p, *out)) {
       (void)rng_bytes((u8*)out, sizeof *out);
     }
   }
-  return !rtcpeer_ssrc_used(p, *out);
+  return rtcpeer_issue(p, *out);
 }
 
 int rtcpeer_tx_init(rtcpeer* p, usz i) {
   u32 ssrc;
-  if (!rtcpeer_sends(&p->g.line[i])) {
-    return 1;
-  }
   return rtcpeer_draw_ssrc(p, &ssrc) &&
          rtptx_init(&p->g.tx[i].rtp, ssrc, rtcpeer_clock_of(p->g.line[i].kind));
+}
+
+/* "the same SSRC SHOULD be used" after a re-offer (RFC 9429 5.11), also by a
+ * section that paused, unless the browser took it meanwhile. */
+static int rtcpeer_tx_goes_on(const rtcpeer* p, usz i) {
+  const rtptx* t = &p->g.tx[i].rtp;
+  return t->clock == rtcpeer_clock_of(p->g.line[i].kind) &&
+         !rtcpeer_theirs(p, t->ssrc);
+}
+
+static int rtcpeer_tx_ready(rtcpeer* p, usz i) {
+  rtptx_hist hist = p->g.tx[i].hist;
+  if (!rtcpeer_sends(&p->g.line[i]) || rtcpeer_tx_goes_on(p, i)) {
+    return 1;
+  }
+  p->g.tx[i] = (rtcpeer_tx){.hist = hist};
+  return rtcpeer_tx_init(p, i);
+}
+
+int rtcpeer_tx_all(rtcpeer* p) {
+  int ok = 1;
+  for (usz i = 0; i < p->g.line_n; i++) {
+    ok &= rtcpeer_tx_ready(p, i);
+  }
+  return ok;
 }
 
 /* ---- packets kept for NACKs ---- */
@@ -79,46 +117,18 @@ static usz rtcpeer_keepers(const rtcpeer* p) {
   return n;
 }
 
-static void rtcpeer_hist_split(rtcpeer* p) {
+/* Where nothing changes the packets stay. */
+static void rtcpeer_hist_place(rtptx_hist* h, rtptx_slot* slots, usz n) {
+  if (h->slots != slots || h->n != n) {
+    rtptx_hist_init(h, slots, n);
+  }
+}
+
+void rtcpeer_hist_split(rtcpeer* p) {
   usz share = rtcpeer_hist_share(rtcpeer_keepers(p)), at = 0;
   for (usz i = 0; i < p->g.line_n; i++) {
-    if (rtcpeer_keeps(&p->g.line[i])) {
-      rtptx_hist_init(&p->g.tx[i].hist, &p->st.hist[at], share);
-      at += share;
-    }
+    usz n = rtcpeer_keeps(&p->g.line[i]) ? share : 0;
+    rtcpeer_hist_place(&p->g.tx[i].hist, &p->st.hist[at], n);
+    at += n;
   }
-}
-
-/* ---- receiving ---- */
-
-/* Audio has the first ones. */
-static rtcpeer_rx* rtcpeer_rx_free(rtcpeer* p, u8 kind) {
-  usz i = (usz)(kind != RTCSDP_AUDIO) * RTCPEER_AUDIO_IN;
-  while (i < RTCPEER_IN - 1 && p->g.rx[i].used) {
-    i++; /* rtcpeer_lines left no more sections than there are */
-  }
-  return &p->g.rx[i];
-}
-
-static void rtcpeer_rx_take(rtcpeer* p, usz i) {
-  rtcpeer_rx* x;
-  if (rtcpeer_receives(&p->g.line[i])) {
-    x       = rtcpeer_rx_free(p, p->g.line[i].kind);
-    x->used = 1;
-    x->line = (u8)i;
-  }
-}
-
-/* Streams a browser with this offer may hold in one direction of SRTP stay
- * within SRTP_SSRC_MAX: one per section, and its replacements. */
-int rtcpeer_media_init(rtcpeer* p) {
-  u32 ssrc;
-  int ok       = rtcpeer_draw_ssrc(p, &ssrc);
-  p->g.rr_ssrc = ssrc;
-  for (usz i = 0; i < p->g.line_n; i++) {
-    ok &= rtcpeer_tx_init(p, i);
-    rtcpeer_rx_take(p, i);
-  }
-  rtcpeer_hist_split(p);
-  return ok;
 }

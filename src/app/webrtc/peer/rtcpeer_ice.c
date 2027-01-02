@@ -20,27 +20,40 @@ static int rtcpeer_muted(rtcpeer* p, wired_span reply) {
 
 static void rtcpeer_reply(rtcpeer* p, const rtcaddr* from, wired_span reply) {
   if (!rtcpeer_muted(p, reply)) {
-    rtcpeer_put(p, from, reply);
+    rtcpeer_put(p, from, RTCPEER_Q_CTL, reply);
   }
 }
 
-/* What was measured on the old path does not count. */
+/* What was measured on the old path does not count, and a flight that waits
+ * for an answer goes out again. */
 static void rtcpeer_moved(rtcpeer* p) {
   p->g.rtt_ms = 0;
+  dtls_new_path(&p->g.dtls, p->g.ice.rtt_ms);
   rtcpeer_data_moved(p);
+  rtcpeer_cc_moved(p);
+}
+
+/* The address receives: DTLS may send what it has (RFC 9147 5.1), with the
+ * round trip for its timer (5.8.2). */
+static void rtcpeer_proven(rtcpeer* p, const rtcaddr* was) {
+  if (!rtcpeer_selects(p, was)) {
+    rtcpeer_moved(p);
+  }
+  p->g.rtt_ms = p->g.ice.rtt_ms ? p->g.ice.rtt_ms : p->g.rtt_ms;
+  rtcpeer_dtls_path(p);
 }
 
 /* The first nomination selects at once: DTLS sends at most three times what
- * it got before the browser has answered its flight (RFC 9147 5.1). Every
- * later address has to answer a path check first (icelite.h), or a browser
- * could take the flight at its own address, nominate another's and come up
- * on that one. */
+ * it got before the browser has answered the check or its flight (RFC 9147
+ * 5.1). Every later address has to answer a path check first (icelite.h), or a
+ * browser could take the flight at its own address, nominate another's and come
+ * up on that one. */
 void rtcpeer_probe(rtcpeer* p) {
   u8         b[ICELITE_OUT_MAX];
   wired_obuf o = obuf_of(b, sizeof b);
   rtcaddr    to;
   if (icelite_probe(&p->g.ice, p->r->now_ms, &to, &o)) {
-    rtcpeer_put(p, &to, wired_span_of(b, o.len));
+    rtcpeer_put(p, &to, RTCPEER_Q_CTL, wired_span_of(b, o.len));
   }
 }
 
@@ -78,9 +91,11 @@ static void rtcpeer_on_request(
 }
 
 static void rtcpeer_answered(rtcpeer* p, const rtcaddr* from, wired_span dg) {
+  rtcaddr was = {0};
+  (void)icelite_selected(&p->g.ice, &was);
   if (rtcpeer_begin(p) &&
       icelite_on_answer(&p->g.ice, p->r->now_ms, from, dg)) {
-    rtcpeer_moved(p);
+    rtcpeer_proven(p, &was);
   }
   rtcpeer_end(p);
 }

@@ -6,8 +6,9 @@
 /* A new peer from a browser's offer. */
 
 static int rtcpeer_take_ice(rtcpeer* p, const rtcsdp_offer* o) {
-  return icelite_init(&p->g.ice) &&
-         icelite_set_remote(&p->g.ice, o->ufrag, o->pwd);
+  int ok            = icelite_init(&p->g.ice);
+  p->g.ice.software = p->r->cfg.software;
+  return ok && icelite_set_remote(&p->g.ice, o->ufrag, o->pwd);
 }
 
 static int rtcpeer_take_names(rtcpeer* p) {
@@ -21,18 +22,6 @@ static int rtcpeer_take_names(rtcpeer* p) {
   return ok;
 }
 
-static void rtcpeer_take_offer(rtcpeer* p, const rtcsdp_offer* o) {
-  rtcpeer_gen* g = &p->g;
-  g->end_ms      = p->r->now_ms + WIRED_RTC_SETUP_MS;
-  g->line_n      = o->n;
-  g->sctp_port   = o->sctp_port;
-  g->max_msg     = o->max_msg;
-  g->has_data    = o->sctp_port != 0;
-  bytes_memcpy(g->peer_fp, o->fp, sizeof g->peer_fp);
-  wired_sha256(o->tls_id.p, o->tls_id.n, g->tls_id);
-  rtcpeer_lines(o, g->line);
-}
-
 /* RFC 5506 4.2: reduced-size packets only when every section agrees. */
 static void rtcpeer_take_rsize(rtcpeer* p, const rtcsdp_offer* o) {
   p->g.rsize = 1;
@@ -41,19 +30,50 @@ static void rtcpeer_take_rsize(rtcpeer* p, const rtcsdp_offer* o) {
   }
 }
 
+static void rtcpeer_take_lines(rtcpeer* p, const rtcsdp_offer* o) {
+  rtcpeer_line line[RTCSDP_MEDIA_MAX];
+  rtcpeer_lines(p, o, line);
+  p->g.line_n = o->n;
+  bytes_memcpy(p->g.line, line, sizeof line);
+  rtcpeer_take_rsize(p, o);
+  rtcpeer_pt_note(p);
+}
+
+void rtcpeer_take_offer(rtcpeer* p, const rtcsdp_offer* o) {
+  rtcpeer_gen* g = &p->g;
+  g->offer_id    = o->sess_id;
+  g->offer_ver   = o->sess_ver;
+  g->ice_pacing  = o->ice_pacing;
+  g->max_msg     = o->max_msg;
+  g->ct_bps      = o->ct_bps;
+  wired_sha256(o->ice_options.p, o->ice_options.n, g->ice_opt);
+  rtcpeer_take_lines(p, o);
+  rtcpeer_data_want(p, o->sctp_port);
+}
+
+/* What no later offer changes. */
+static void rtcpeer_take_tls(rtcpeer* p, const rtcsdp_offer* o) {
+  p->g.end_ms = p->r->now_ms + WIRED_RTC_SETUP_MS;
+  bytes_memcpy(p->g.peer_fp, o->fp, sizeof p->g.peer_fp);
+  wired_sha256(o->tls_id.p, o->tls_id.n, p->g.tls_id);
+  rtcpeer_dtls_init(p);
+}
+
 static int rtcpeer_take_parts(rtcpeer* p, const rtcsdp_offer* o) {
   rtcpeer_take_offer(p, o);
-  rtcpeer_take_rsize(p, o);
-  rtcpeer_dtls_init(p);
+  rtcpeer_take_tls(p, o);
   return rtcpeer_take_ice(p, o) && rtcpeer_take_names(p);
 }
 
 static int rtcpeer_take_streams(rtcpeer* p) {
-  return rtcpeer_media_init(p) && rtcpeer_data_init(p);
+  int ok = rtcpeer_draw_ssrc(p, &p->g.rr_ssrc) && rtcpeer_tx_all(p);
+  rtcpeer_settle(p);
+  return ok && !p->g.ending;
 }
 
 static int rtcpeer_take(rtcpeer* p, const rtcsdp_offer* o) {
   bytes_memset(&p->g, 0, sizeof p->g);
+  rtcpeer_cc_init(p);
   return rtcpeer_take_parts(p, o) && rtcpeer_take_streams(p);
 }
 

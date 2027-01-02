@@ -1256,6 +1256,26 @@
 #include "app/webrtc/sctp/sctp_sched.c"
 #include "app/webrtc/sctp/sctp_txadd.c"
 #include "app/webrtc/sctp/sctp_txsent.c"
+#include "app/webrtc/peer/rtcpeer_cc.c"
+#include "app/webrtc/peer/rtcpeer_cc_admit.c"
+#include "app/webrtc/peer/rtcpeer_cc_api.c"
+#include "app/webrtc/peer/rtcpeer_cc_brk.c"
+#include "app/webrtc/peer/rtcpeer_cc_budget.c"
+#include "app/webrtc/peer/rtcpeer_cc_bw.c"
+#include "app/webrtc/peer/rtcpeer_cc_cap.c"
+#include "app/webrtc/peer/rtcpeer_cc_cut.c"
+#include "app/webrtc/peer/rtcpeer_cc_est.c"
+#include "app/webrtc/peer/rtcpeer_cc_fb.c"
+#include "app/webrtc/peer/rtcpeer_cc_gen.c"
+#include "app/webrtc/peer/rtcpeer_cc_limit.c"
+#include "app/webrtc/peer/rtcpeer_cc_q.c"
+#include "app/webrtc/peer/rtcpeer_cc_rr.c"
+#include "app/webrtc/peer/rtcpeer_cc_sdes.c"
+#include "app/webrtc/peer/rtcpeer_cc_tcc.c"
+#include "app/webrtc/peer/rtcpeer_cfg.c"
+#include "app/webrtc/peer/rtcpeer_change.c"
+#include "app/webrtc/peer/rtcpeer_qos.c"
+#include "app/webrtc/peer/rtcpeer_rxset.c"
 #include "common/varint_test.c"
 #include "transport/header_test.c"
 #include "transport/dcidresolve_test.c"
@@ -1857,6 +1877,10 @@
 #include "app/sctp_part_test.c"
 #include "app/sctp_ask_test.c"
 #include "app/sctp_usr_test.c"
+#include "app/webrtc/rtcpeer_opt_test.c"
+#include "app/webrtc/rtcpeer_reoffer_test.c"
+#include "app/webrtc/rtcpeer_cc_test.c"
+#include "app/webrtc/rtcpeer_ccsim_test.c"
 // clang-format on
 
 int main(void) {
@@ -2513,5 +2537,9 @@ int main(void) {
   test_sctp_part();
   test_sctp_ask();
   test_sctp_usr();
+  test_rtcpeer_opt();
+  test_rtcpeer_reoffer();
+  test_rtcpeer_cc();
+  test_rtcpeer_ccsim();
   return TEST_REPORT();
 }

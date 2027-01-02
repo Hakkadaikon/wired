@@ -29,6 +29,6 @@ void rtcpeer_keepalive(rtcpeer* p) {
   u8         b[ICELITE_OUT_MAX];
   wired_obuf o = obuf_of(b, sizeof b);
   if (rtcpeer_quiet(p) && rtcpeer_indication(&o)) {
-    rtcpeer_emit(p, wired_span_of(b, o.len));
+    rtcpeer_emit(p, RTCPEER_Q_CTL, wired_span_of(b, o.len));
   }
 }

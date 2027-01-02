@@ -28,7 +28,8 @@ static int rtcpeer_pli_due(const rtcpeer* p, const rtcpeer_rx* x) {
 
 static void rtcpeer_put_pli(rtcpeer* p, rtcpeer_rx* x, wired_obuf* out) {
   if (rtcpeer_pli_due(p, x) && rtcp_put_pli(out, p->g.rr_ssrc, x->rtp.ssrc)) {
-    x->ask    = 0;
+    x->ask = 0;
+    rtcpeer_cc_tally(p, x->line)->pli_out++;
     x->pli_ms = p->r->now_ms + RTCPEER_PLI_MS;
   }
 }
@@ -49,6 +50,7 @@ static void rtcpeer_put_nack(rtcpeer* p, rtcpeer_rx* x, wired_obuf* out) {
   usz n;
   if (rtcpeer_nack_due(p, x)) {
     n = rtpnack_due(&x->nack, p->r->now_ms, p->g.rtt_ms, seq, RTCPEER_NACKS);
+    rtcpeer_cc_tally(p, x->line)->nack_out += (u32)n;
     (void)rtcp_put_nack(out, p->g.rr_ssrc, x->rtp.ssrc, seq, n);
   }
 }

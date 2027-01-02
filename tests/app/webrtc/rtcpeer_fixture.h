@@ -20,7 +20,8 @@
 typedef struct {
   rtcaddr to;
   usz     n;
-  u8      b[1300];
+  u8      dscp;
+  u8      b[WIRED_RTC_SEND_MAX];
 } rtcpet_dg;
 
 typedef struct {
@@ -154,10 +155,13 @@ static void rtcpet_on_msg(void* ctx, usz peer, int text, wired_span msg) {
   rtcpet_call(rtcpet_in_msg, peer);
 }
 
-static void rtcpet_send(void* ctx, const rtcaddr* to, wired_span dg) {
+static void rtcpet_send(void* ctx, const rtcaddr* to, u8 dscp, wired_span dg) {
   rtcpet_dg* d = &rtcpet_out[rtcpet_out_n];
   (void)ctx;
-  CHECK(dg.n > 0 && dg.n <= WIRED_RTC_MTU && rtcpet_out_n < RTCPET_SENT - 1);
+  d->dscp = dscp;
+  CHECK(dg.n > 0 && rtcpet_out_n < RTCPET_SENT - 1);
+  /* records of messages only, and no larger than IPv6 takes */
+  CHECK(dg.n <= (dg.p[0] - 20u < 44 ? 1500 - 48 : WIRED_RTC_MTU));
   rtcpet_bytes += dg.n;
   d->to = *to;
   d->n  = dg.n;
@@ -184,8 +188,112 @@ static wired_rtc_cfg rtcpet_cfg(void) {
  * both ways (2), audio and video it only receives (3, 4), data (5). */
 static const char rtcpet_all[] = "AVVavd";
 
-/* Each letter a section: A, V both ways, a, v only to the browser, d data.
- * s of the fingerprint: which certificate. */
+/* What of an offer's sections a test can change. */
+typedef struct {
+  unsigned    ver;                      /* of o= */
+  unsigned    sess;                     /* its session id */
+  unsigned    opus;                     /* payload type of Opus */
+  unsigned    vp8;                      /* and of VP8 */
+  unsigned    ext;                      /* ID of the MID header extension */
+  unsigned    sctp;                     /* a=sctp-port */
+  unsigned    max_msg;                  /* a=max-message-size */
+  unsigned    pacing;                   /* a=ice-pacing, 0 = none */
+  const char* ice_opt;                  /* a=ice-options, 0 = none */
+  unsigned    mid_up[RTCSDP_MEDIA_MAX]; /* mid of section i is i + this */
+} rtcpet_sdp_opt;
+
+static rtcpet_sdp_opt rtcpet_o;
+
+static int rtcpet_is_video(char k) { return k == 'V' || k == 'v'; }
+static int rtcpet_br_sends(char k) { return k == 'A' || k == 'V' || k == 's'; }
+static int rtcpet_srv_sends(char k) {
+  return k == 'A' || k == 'V' || k == 'a' || k == 'v';
+}
+
+static const char* rtcpet_dir(char k) {
+  return k == 'i'              ? "inactive"
+         : !rtcpet_br_sends(k) ? "recvonly"
+         : rtcpet_srv_sends(k) ? "sendrecv"
+                               : "sendonly";
+}
+
+static unsigned rtcpet_mid(usz i) { return (unsigned)i + rtcpet_o.mid_up[i]; }
+
+static usz rtcpet_put_media(char* o, usz cap, char k, usz i) {
+  usz n = 0;
+  n += (usz)snprintf(
+      o + n, cap - n,
+      "a=extmap:%u urn:ietf:params:rtp-hdrext:sdes:mid\r\na=%s\r\n"
+      "a=rtcp-mux\r\n%s",
+      rtcpet_o.ext, rtcpet_dir(k),
+      rtcpet_is_video(k) || rtcpet_rsize ? "a=rtcp-rsize\r\n" : "");
+  if (rtcpet_is_video(k)) {
+    unsigned t = rtcpet_o.vp8;
+    n += (usz)snprintf(
+        o + n, cap - n,
+        "a=rtpmap:%u VP8/90000\r\na=rtcp-fb:%u nack\r\n"
+        "a=rtcp-fb:%u nack pli\r\na=rtcp-fb:%u ccm fir\r\n",
+        t, t, t, t);
+  } else {
+    n += (usz)snprintf(
+        o + n, cap - n, "a=rtpmap:%u opus/48000/2\r\n", rtcpet_o.opus);
+  }
+  if (rtcpet_br_sends(k)) {
+    n += (usz)snprintf(
+        o + n, cap - n, "a=ssrc:%u cname:br\r\n", 1000 + (unsigned)i);
+  }
+  return n;
+}
+
+static usz rtcpet_put_ice(char* o, usz cap) {
+  usz n = 0;
+  if (rtcpet_o.ice_opt) {
+    n +=
+        (usz)snprintf(o + n, cap - n, "a=ice-options:%s\r\n", rtcpet_o.ice_opt);
+  }
+  if (rtcpet_o.pacing) {
+    n += (usz)snprintf(o + n, cap - n, "a=ice-pacing:%u\r\n", rtcpet_o.pacing);
+  }
+  return n;
+}
+
+static usz rtcpet_put_section(
+    char* o, usz cap, const rtcpet_br* b, char k, usz i, const char* fps) {
+  usz n = 0;
+  if (k == 'x') {
+    return (usz)snprintf(
+        o, cap,
+        "m=audio 0 UDP/TLS/RTP/SAVPF 0\r\nc=IN IP4 0.0.0.0\r\na=mid:%u\r\n",
+        rtcpet_mid(i));
+  }
+  if (k == 'd') {
+    n += (usz)snprintf(
+        o, cap, "m=application 9 UDP/DTLS/SCTP webrtc-datachannel");
+  } else {
+    n += (usz)snprintf(
+        o, cap, "m=%s 9 UDP/TLS/RTP/SAVPF %u",
+        rtcpet_is_video(k) ? "video" : "audio",
+        rtcpet_is_video(k) ? rtcpet_o.vp8 : rtcpet_o.opus);
+  }
+  n += (usz)snprintf(
+      o + n, cap - n,
+      "\r\nc=IN IP4 0.0.0.0\r\na=ice-ufrag:%s\r\na=ice-pwd:%s\r\n"
+      "a=fingerprint:sha-256 %s\r\na=setup:actpass\r\na=mid:%u\r\n",
+      b->ufrag, b->pwd, fps, rtcpet_mid(i));
+  if (rtcpet_tls_id) {
+    n += (usz)snprintf(o + n, cap - n, "a=tls-id:%s\r\n", rtcpet_tls_id);
+  }
+  if (k != 'd') {
+    return n + rtcpet_put_media(o + n, cap - n, k, i);
+  }
+  return n + (usz)snprintf(
+                 o + n, cap - n, "a=sctp-port:%u\r\na=max-message-size:%u\r\n",
+                 rtcpet_o.sctp, rtcpet_o.max_msg);
+}
+
+/* Each letter a section: A, V both ways, a, v only to the browser, s audio
+ * only from it, i audio neither way, d data, x rejected (port 0). fp of the
+ * fingerprint: which certificate. */
 static usz rtcpet_offer(const rtcpet_br* b, const char* kinds, const u8* fp) {
   char  fps[100];
   char* o   = rtcpet_sdp;
@@ -196,43 +304,17 @@ static usz rtcpet_offer(const rtcpet_br* b, const char* kinds, const u8* fp) {
   fps[95] = 0;
   n += (usz)snprintf(
       o + n, cap - n,
-      "v=0\r\no=- 77 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=group:BUNDLE");
+      "v=0\r\no=- %u %u IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=group:BUNDLE",
+      rtcpet_o.sess, rtcpet_o.ver);
   for (usz i = 0; kinds[i]; i++) {
-    n += (usz)snprintf(o + n, cap - n, " %u", (unsigned)i);
+    if (kinds[i] != 'x') {
+      n += (usz)snprintf(o + n, cap - n, " %u", rtcpet_mid(i));
+    }
   }
   n += (usz)snprintf(o + n, cap - n, "\r\n");
+  n += rtcpet_put_ice(o + n, cap - n);
   for (usz i = 0; kinds[i]; i++) {
-    char        k = kinds[i];
-    int         v = k == 'V' || k == 'v';
-    const char* m = k == 'd' ? "application 9 UDP/DTLS/SCTP webrtc-datachannel"
-                    : v      ? "video 9 UDP/TLS/RTP/SAVPF 96"
-                             : "audio 9 UDP/TLS/RTP/SAVPF 111";
-    n += (usz)snprintf(
-        o + n, cap - n,
-        "m=%s\r\nc=IN IP4 0.0.0.0\r\na=ice-ufrag:%s\r\na=ice-pwd:%s\r\n"
-        "a=fingerprint:sha-256 %s\r\na=setup:actpass\r\na=mid:%u\r\n",
-        m, b->ufrag, b->pwd, fps, (unsigned)i);
-    if (rtcpet_tls_id) {
-      n += (usz)snprintf(o + n, cap - n, "a=tls-id:%s\r\n", rtcpet_tls_id);
-    }
-    if (k == 'd') {
-      n += (usz)snprintf(
-          o + n, cap - n, "a=sctp-port:5000\r\na=max-message-size:262144\r\n");
-      continue;
-    }
-    n += (usz)snprintf(
-        o + n, cap - n,
-        "a=extmap:4 urn:ietf:params:rtp-hdrext:sdes:mid\r\na=%s\r\n"
-        "a=rtcp-mux\r\n%s%s",
-        k == 'A' || k == 'V' ? "sendrecv" : "recvonly",
-        v || rtcpet_rsize ? "a=rtcp-rsize\r\n" : "",
-        v ? "a=rtpmap:96 VP8/90000\r\na=rtcp-fb:96 nack\r\n"
-            "a=rtcp-fb:96 nack pli\r\na=rtcp-fb:96 ccm fir\r\n"
-          : "a=rtpmap:111 opus/48000/2\r\n");
-    if (k == 'A' || k == 'V') {
-      n += (usz)snprintf(
-          o + n, cap - n, "a=ssrc:%u cname:br\r\n", 1000 + (unsigned)i);
-    }
+    n += rtcpet_put_section(o + n, cap - n, b, kinds[i], i, fps);
   }
   return n;
 }
@@ -268,12 +350,13 @@ static void rtcpet_learn(rtcpet_br* b, const char* kinds) {
       b->srv_ufrag, sizeof b->srv_ufrag, rtcpet_attr("a=ice-ufrag:", 0));
   rtcpet_word(b->srv_pwd, sizeof b->srv_pwd, rtcpet_attr("a=ice-pwd:", 0));
   for (usz i = 0; kinds[i]; i++) {
-    const char* p = kinds[i] == 'd' ? 0 : rtcpet_attr("a=ssrc:", k);
-    b->ssrc[i]    = 0;
+    int         has = rtcpet_srv_sends(kinds[i]);
+    const char* p   = has ? rtcpet_attr("a=ssrc:", k) : 0;
+    b->ssrc[i]      = 0;
     for (; p && *p >= '0' && *p <= '9'; p++) {
       b->ssrc[i] = b->ssrc[i] * 10 + (u32)(*p - '0');
     }
-    k += kinds[i] != 'd';
+    k += has;
   }
 }
 
@@ -380,9 +463,11 @@ static const rtcdc_io* rtcpet_dio(rtcpet_br* b);
 
 static void rtcpet_read_dtls(rtcpet_br* b, wired_span dg) {
   rtcpet_use(b);
-  dtlst_c.app_n = 0;
-  dtlst_w.n     = 0;
-  dtlst_on_send(&dtlst_w, dg);
+  dtlst_c.app_n  = 0;
+  dtlst_w.n      = 1;
+  dtlst_w.len[0] = dg.n;
+  dtlst_w.bytes += dg.n;
+  bytes_memcpy(dtlst_w.dg[0], dg.p, dg.n);
   dtlst_read();
   if (dtlst_c.app_n) {
     rtcdc_on_packet(
@@ -421,13 +506,16 @@ static void rtcpet_read(rtcpet_br* b, wired_span dg) {
   }
 }
 
+/* Longest datagram the path to the browser carries. */
+static usz rtcpet_path = 1 << 16;
+
 /* Deliver what was sent to b->at, and what it makes b send, until all is
  * quiet. What went elsewhere is forgotten. */
 static void rtcpet_pump(rtcpet_br* b) {
   static rtcpet_dg d;
   for (usz i = 0; i < rtcpet_out_n; i++) {
     d = rtcpet_out[i];
-    if (rtcaddr_eq(&d.to, &b->at)) {
+    if (rtcaddr_eq(&d.to, &b->at) && d.n <= rtcpet_path) {
       rtcpet_read(b, wired_span_of(d.b, d.n));
     }
   }
@@ -556,113 +644,6 @@ static void rtcpet_dtls(rtcpet_br* b, int v13) {
   rtcpet_finish(b);
 }
 
-/* ---- starting ---- */
-
-static void rtcpet_browser(rtcpet_br* b, const rtcaddr* at, const char* ufrag) {
-  bytes_memset(b, 0, sizeof *b);
-  b->at   = *at;
-  b->chan = -2;
-  snprintf(b->ufrag, sizeof b->ufrag, "%s", ufrag);
-  snprintf(b->pwd, sizeof b->pwd, "%s-remote-password-2345", ufrag);
-  for (usz i = 0; b->pwd[i]; i++) {
-    b->pwd[i] = b->pwd[i] == '-' ? '+' : b->pwd[i];
-  }
-}
-
-static void rtcpet_reset(void) {
-  const wired_rtc_cfg cfg = rtcpet_cfg();
-  bytes_memset(&rtcpet_a, 0, sizeof rtcpet_a);
-  rtcpet_out_n  = 0;
-  rtcpet_bytes  = 0;
-  rtcpet_now    = 100000;
-  rtcpet_cur    = 0;
-  rtcpet_rsize  = 1;
-  rtcpet_tls_id = 0;
-  rtcpet_in_up = rtcpet_in_gone = rtcpet_in_msg = rtcpet_in_rtp = 0;
-  rtcpet_browser(&rtcpet_b1, &rtcpet_a1, "Br1u");
-  rtcpet_browser(&rtcpet_b2, &rtcpet_a2, "Br2u");
-  CHECK(wired_rtc_init(&rtcpet_r, &cfg, rtcpet_slots, RTCPET_PEERS));
-}
-
-/* Accepted and nominated. */
-static void rtcpet_selected(rtcpet_br* b, const char* kinds) {
-  CHECK(rtcpet_accept(b, kinds) >= 0);
-  rtcpet_nominate(b, &b->at);
-  rtcpet_pump(b);
-}
-
-static void rtcpet_connect_v(rtcpet_br* b, const char* kinds, int v13) {
-  int ups = rtcpet_a.ups;
-  rtcpet_selected(b, kinds);
-  rtcpet_dtls(b, v13);
-  CHECK(rtcpet_a.ups == ups + 1 && rtcpet_a.peer == (usz)b->peer);
-}
-
-static void rtcpet_connect(rtcpet_br* b, const char* kinds) {
-  rtcpet_connect_v(b, kinds, 1);
-}
-
-/* Up, with the data channel open. */
-static void rtcpet_channel(rtcpet_br* b) {
-  const sctp_cfg  cfg = {5000, 5000, 262144, 1};
-  const rtcdc_opt opt = {0, 0, 0};
-  b->chan             = -1;
-  CHECK(rtcdc_init(&b->dc, &cfg, 1));
-  rtcdc_connect(&b->dc, rtcpet_now, rtcpet_dio(b));
-  rtcpet_wait(b, 50);
-  CHECK(
-      rtcdc_open(
-          &b->dc, rtcpet_now, &opt, rtcpet_cs("chat"), rtcpet_cs(""),
-          rtcpet_dio(b)) >= 0);
-  rtcpet_wait(b, 50);
-  CHECK(b->chan >= 0);
-}
-
-/* A new peer for each test. */
-static void rtcpet_up(const char* kinds) {
-  rtcpet_reset();
-  rtcpet_connect(&rtcpet_b1, kinds);
-  rtcpet_drop();
-}
-
-/* ---- the browser's media ---- */
-
-static u8  rtcpet_pkt[1400]; /* the last one, protected */
-static usz rtcpet_pkt_n;
-
-/* An RTP packet on section m; mid = 0 leaves the MID out. */
-static wired_span rtcpet_rtp_dg(rtcpet_br* b, usz m, rtp_hdr h, int mid) {
-  wired_obuf o    = obuf_of(rtcpet_pkt, sizeof rtcpet_pkt);
-  u8         e[2] = {0x40, (u8)('0' + m)};
-  if (mid) {
-    h.ext_profile = 0xbede;
-    h.ext         = wired_span_of(e, 2);
-  }
-  CHECK(rtp_write(&h, &o));
-  CHECK(srtp_protect(&b->tx, o.p, &o.len, o.cap));
-  rtcpet_pkt_n = o.len;
-  return wired_span_of(o.p, o.len);
-}
-
-static rtp_hdr rtcpet_audio(rtcpet_br* b, usz m, const char* s) {
-  return (rtp_hdr){
-      .pt      = 111,
-      .seq     = b->seq[m]++,
-      .ts      = b->seq[m] * 960u,
-      .ssrc    = 1000 + (u32)m,
-      .payload = rtcpet_cs(s)};
-}
-
-static void rtcpet_say(rtcpet_br* b, const rtcaddr* from, const char* s) {
-  rtcpet_feed(from, rtcpet_rtp_dg(b, 0, rtcpet_audio(b, 0, s), 0));
-}
-
-/* An RTCP compound or feedback. */
-static void rtcpet_rtcp(rtcpet_br* b, wired_obuf* o) {
-  CHECK(srtcp_protect(&b->tx, o->p, &o->len, o->cap));
-  rtcpet_feed(&b->at, wired_span_of(o->p, o->len));
-}
-
 /* ---- the path check ---- */
 
 /* The browser answers the last Binding request of the server. */
@@ -686,6 +667,137 @@ static void rtcpet_answer_with(
 
 static void rtcpet_answer(const rtcpet_br* b, const rtcaddr* from) {
   rtcpet_answer_with(b, from, b->pwd);
+}
+
+/* ---- starting ---- */
+
+static void rtcpet_browser(rtcpet_br* b, const rtcaddr* at, const char* ufrag) {
+  bytes_memset(b, 0, sizeof *b);
+  b->at   = *at;
+  b->chan = -2;
+  snprintf(b->ufrag, sizeof b->ufrag, "%s", ufrag);
+  snprintf(b->pwd, sizeof b->pwd, "%s-remote-password-2345", ufrag);
+  for (usz i = 0; b->pwd[i]; i++) {
+    b->pwd[i] = b->pwd[i] == '-' ? '+' : b->pwd[i];
+  }
+}
+
+static void rtcpet_reset(void) {
+  const wired_rtc_cfg cfg = rtcpet_cfg();
+  bytes_memset(&rtcpet_a, 0, sizeof rtcpet_a);
+  rtcpet_out_n  = 0;
+  rtcpet_bytes  = 0;
+  rtcpet_now    = 100000;
+  rtcpet_cur    = 0;
+  rtcpet_rsize  = 1;
+  rtcpet_tls_id = 0;
+  rtcpet_o      = (rtcpet_sdp_opt){
+      .ver     = 2,
+      .sess    = 77,
+      .opus    = 111,
+      .vp8     = 96,
+      .ext     = 4,
+      .sctp    = 5000,
+      .max_msg = 262144};
+  rtcpet_in_up = rtcpet_in_gone = rtcpet_in_msg = rtcpet_in_rtp = 0;
+  rtcpet_browser(&rtcpet_b1, &rtcpet_a1, "Br1u");
+  rtcpet_browser(&rtcpet_b2, &rtcpet_a2, "Br2u");
+  CHECK(wired_rtc_init(&rtcpet_r, &cfg, rtcpet_slots, RTCPET_PEERS));
+}
+
+/* Nominate the first address, which the server then asks. */
+static void rtcpet_choose(rtcpet_br* b) {
+  rtcpet_nominate(b, &b->at);
+  rtcpet_pump(b);
+  CHECK(b->asked == 1);
+}
+
+static void rtcpet_choose_proven(rtcpet_br* b) {
+  rtcpet_choose(b);
+  rtcpet_answer(b, &b->at);
+  b->asked = 0;
+}
+
+/* Accepted and nominated. */
+static void rtcpet_selected(rtcpet_br* b, const char* kinds) {
+  CHECK(rtcpet_accept(b, kinds) >= 0);
+  rtcpet_choose_proven(b);
+}
+
+static void rtcpet_connect_v(rtcpet_br* b, const char* kinds, int v13) {
+  int ups = rtcpet_a.ups;
+  rtcpet_selected(b, kinds);
+  rtcpet_dtls(b, v13);
+  CHECK(rtcpet_a.ups == ups + 1 && rtcpet_a.peer == (usz)b->peer);
+}
+
+static void rtcpet_connect(rtcpet_br* b, const char* kinds) {
+  rtcpet_connect_v(b, kinds, 1);
+}
+
+/* Open the data channel from the browser's SCTP port to the server's. */
+static void rtcpet_channel_at(rtcpet_br* b, u16 from, u16 to) {
+  const sctp_cfg cfg = {
+      .local_port = from, .remote_port = to, .max_msg = 262144, .zero_csum = 1};
+  const rtcdc_opt opt = {0, 0, 0, 0};
+  b->chan             = -1;
+  CHECK(rtcdc_init(&b->dc, &cfg, 1));
+  rtcdc_connect(&b->dc, rtcpet_now, rtcpet_dio(b));
+  rtcpet_wait(b, 50);
+  CHECK(
+      rtcdc_open(
+          &b->dc, rtcpet_now, &opt, rtcpet_cs("chat"), rtcpet_cs(""),
+          rtcpet_dio(b)) >= 0);
+  rtcpet_wait(b, 50);
+  CHECK(b->chan >= 0);
+}
+
+/* Up, with the data channel open. */
+static void rtcpet_channel(rtcpet_br* b) { rtcpet_channel_at(b, 5000, 5000); }
+
+/* A new peer for each test. */
+static void rtcpet_up(const char* kinds) {
+  rtcpet_reset();
+  rtcpet_connect(&rtcpet_b1, kinds);
+  rtcpet_drop();
+}
+
+/* ---- the browser's media ---- */
+
+static u8  rtcpet_pkt[1400]; /* the last one, protected */
+static usz rtcpet_pkt_n;
+
+/* An RTP packet on section m; mid = 0 leaves the MID out. */
+static wired_span rtcpet_rtp_dg(rtcpet_br* b, usz m, rtp_hdr h, int mid) {
+  wired_obuf o    = obuf_of(rtcpet_pkt, sizeof rtcpet_pkt);
+  u8         e[2] = {0x40, (u8)('0' + rtcpet_mid(m))};
+  if (mid) {
+    h.ext_profile = 0xbede;
+    h.ext         = wired_span_of(e, 2);
+  }
+  CHECK(rtp_write(&h, &o));
+  CHECK(srtp_protect(&b->tx, o.p, &o.len, o.cap));
+  rtcpet_pkt_n = o.len;
+  return wired_span_of(o.p, o.len);
+}
+
+static rtp_hdr rtcpet_audio(rtcpet_br* b, usz m, const char* s) {
+  return (rtp_hdr){
+      .pt      = (u8)rtcpet_o.opus,
+      .seq     = b->seq[m]++,
+      .ts      = b->seq[m] * 960u,
+      .ssrc    = 1000 + (u32)m,
+      .payload = rtcpet_cs(s)};
+}
+
+static void rtcpet_say(rtcpet_br* b, const rtcaddr* from, const char* s) {
+  rtcpet_feed(from, rtcpet_rtp_dg(b, 0, rtcpet_audio(b, 0, s), 0));
+}
+
+/* An RTCP compound or feedback. */
+static void rtcpet_rtcp(rtcpet_br* b, wired_obuf* o) {
+  CHECK(srtcp_protect(&b->tx, o->p, &o->len, o->cap));
+  rtcpet_feed(&b->at, wired_span_of(o->p, o->len));
 }
 
 /* The browser moves: it nominates from the new address and answers there. */
@@ -794,8 +906,7 @@ static void rtcpet_stage(int stage) {
   rtcpet_reset();
   CHECK(rtcpet_accept(&rtcpet_b1, rtcpet_all) >= 0);
   if (stage > 0) {
-    rtcpet_nominate(&rtcpet_b1, &rtcpet_a1);
-    rtcpet_pump(&rtcpet_b1);
+    rtcpet_choose_proven(&rtcpet_b1);
   }
   if (stage > 1) {
     rtcpet_to_flight(&rtcpet_b1, 1);
@@ -811,9 +922,12 @@ static const rtcaddr* const rtcpet_from[3] = {
     &rtcpet_a1, &rtcpet_a2, &rtcpet_x};
 
 static int rtcpet_reoffer(rtcpet_br* b, const char* kinds, const u8* fp) {
-  wired_obuf o  = obuf_of(rtcpet_ans, RTCSDP_ANSWER_MAX);
-  usz        n  = rtcpet_offer(b, kinds, fp);
-  int        ok = wired_rtc_reoffer(
+  wired_obuf o = obuf_of(rtcpet_ans, RTCSDP_ANSWER_MAX);
+  usz        n;
+  int        ok;
+  rtcpet_o.ver++;
+  n  = rtcpet_offer(b, kinds, fp);
+  ok = wired_rtc_reoffer(
       &rtcpet_r, rtcpet_now, (usz)b->peer,
       wired_span_of((const u8*)rtcpet_sdp, n), &o);
   rtcpet_ans[o.len] = 0;
@@ -826,6 +940,12 @@ static void rtcpet_restart(rtcpet_br* b) {
   b->pwd[0]++;
   CHECK(rtcpet_reoffer(b, rtcpet_all, dtlsfx_cli_fp));
   rtcpet_learn(b, rtcpet_all);
+}
+
+/* The same browser with other sections, taken. */
+static void rtcpet_turn(rtcpet_br* b, const char* kinds) {
+  CHECK(rtcpet_reoffer(b, kinds, dtlsfx_cli_fp));
+  rtcpet_learn(b, kinds);
 }
 
 #endif

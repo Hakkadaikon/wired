@@ -29,6 +29,7 @@ static void rtcpeer_on_rb(rtcpeer* p, const rtcp_rb* rb) {
   rtptx_on_rb(&p->g.tx[i].rtp, rtcpeer_ntp(p), rb);
   p->g.tx[i].named = 1;
   p->g.rtt_ms      = p->g.tx[i].rtp.rtt_ms;
+  rtcpeer_cc_on_rb(p, i, rb);
 }
 
 static void rtcpeer_on_rr(rtcpeer* p, const rtcp_pkt* k) {
@@ -36,6 +37,7 @@ static void rtcpeer_on_rr(rtcpeer* p, const rtcp_pkt* k) {
   for (usz i = 0; rtcp_get_rb(k, i, &rb); i++) {
     rtcpeer_on_rb(p, &rb);
   }
+  rtcpeer_cc_on_report(p);
 }
 
 static void rtcpeer_on_sr(rtcpeer* p, const rtcp_pkt* k) {
@@ -54,6 +56,7 @@ static void rtcpeer_on_nack(rtcpeer* p, const rtcp_fb* fb) {
   u32 pos = 0;
   u16 seq;
   while (m < p->g.line_n && rtcp_nack_next(fb, &pos, &seq)) {
+    rtcpeer_cc_tally(p, m)->nack_in++;
     rtcpeer_again(p, m, seq);
   }
 }
@@ -78,14 +81,31 @@ static void rtcpeer_on_fb(rtcpeer* p, const rtcp_pkt* k) {
       f->on(p, &fb);
     }
   }
+  rtcpeer_cc_on_rtcp(p, k);
 }
 
 /* ---- compounds ---- */
 
-/* SDES says nothing that the SDP did not. A BYE ends nothing: Chrome goes on
- * with the same SSRC after one, and it does not end the consent (RFC 7675
- * 5.2). Transport-wide and other congestion feedback is not agreed on and
- * passed over like every unknown type (RFC 3550 6.1). */
+/* A BYE ends streams, not the peer: it does not end the consent (RFC 7675
+ * 5.2). */
+static void rtcpeer_on_bye(rtcpeer* p, const rtcp_pkt* k) {
+  u32 ssrc;
+  for (usz i = 0; rtcp_get_bye(k, i, &ssrc); i++) {
+    rtcpeer_said_bye(p, ssrc);
+  }
+}
+
+/* RFC 9143 9.2: of SDES only the MID says something that is not known. */
+static void rtcpeer_on_sdes(rtcpeer* p, const rtcp_pkt* k) {
+  wired_span mid;
+  usz        off = 0;
+  u32        ssrc;
+  while (rtcp_sdes_next(k, &off, RTCP_SDES_MID, &ssrc, &mid)) {
+    rtcpeer_named(p, ssrc, mid);
+  }
+}
+
+/* Passed over, like every unknown type (RFC 3550 6.1). */
 static void rtcpeer_on_other(rtcpeer* p, const rtcp_pkt* k) {
   (void)p;
   (void)k;
@@ -94,13 +114,14 @@ static void rtcpeer_on_other(rtcpeer* p, const rtcp_pkt* k) {
 typedef void (*rtcpeer_rtcp_fn)(rtcpeer* p, const rtcp_pkt* k);
 
 static rtcpeer_rtcp_fn rtcpeer_rtcp_by_type(u8 pt) {
-  static const rtcpeer_rtcp_fn fn[8] = {
-      [RTCP_PT_SR - 200]    = rtcpeer_on_sr,
-      [RTCP_PT_RR - 200]    = rtcpeer_on_rr,
-      [RTCP_PT_RTPFB - 200] = rtcpeer_on_fb,
-      [RTCP_PT_PSFB - 200]  = rtcpeer_on_fb};
-  u8              i = (u8)(pt - 200);
-  rtcpeer_rtcp_fn f = i < 8 ? fn[i] : 0;
+  static const rtcpeer_rtcp_fn fn[8] = {[RTCP_PT_SR - 200]    = rtcpeer_on_sr,
+                                        [RTCP_PT_RR - 200]    = rtcpeer_on_rr,
+                                        [RTCP_PT_SDES - 200]  = rtcpeer_on_sdes,
+                                        [RTCP_PT_BYE - 200]   = rtcpeer_on_bye,
+                                        [RTCP_PT_RTPFB - 200] = rtcpeer_on_fb,
+                                        [RTCP_PT_PSFB - 200]  = rtcpeer_on_fb};
+  u8                           i     = (u8)(pt - 200);
+  rtcpeer_rtcp_fn              f     = i < 8 ? fn[i] : 0;
   return f ? f : rtcpeer_on_other;
 }
 
@@ -122,6 +143,7 @@ void rtcpeer_on_rtcp(rtcpeer* p, wired_span pkt) {
     return;
   }
   rtcptm_count(&p->g.tm, pkt.n + SRTP_OVERHEAD_MAX);
+  rtcpeer_cc_heard(p);
   while (rtcp_next(pkt, &off, &k)) {
     rtcpeer_rtcp_from(p, &k);
     rtcpeer_rtcp_by_type(k.pt)(p, &k);

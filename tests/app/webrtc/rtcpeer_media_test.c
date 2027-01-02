@@ -181,6 +181,7 @@ static int rtcpet_send_vp8(usz m, int key) {
 static void test_rtcpeer_fir(void) {
   rtcpet_br* b = &rtcpet_b1;
   rtcpet_up(rtcpet_all);
+  rtcpet_slot(b)->g.rtt_ms = 0;
   rtcpet_fir(b, b->ssrc[1], 0);
   CHECK(rtcpet_a.keyreqs == 1 && rtcpet_a.m == 1);
   rtcpet_now += 490;

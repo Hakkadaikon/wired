@@ -3,6 +3,7 @@
 
 #include "app/webrtc/dcep/rtcdc.h"
 #include "app/webrtc/ice/icelite.h"
+#include "app/webrtc/peer/rtcpeer_cc.h"
 #include "app/webrtc/rtp/rtcptm.h"
 #include "app/webrtc/rtp/rtpjb.h"
 #include "app/webrtc/rtp/rtpnack.h"
@@ -54,15 +55,27 @@
 
 /** One m= section, copied from the offer. */
 typedef struct {
-  u8  kind;    /**< RTCSDP_AUDIO .. RTCSDP_DATA, RTCSDP_OTHER: refused */
-  u8  pt;      /**< payload type */
-  u8  dir;     /**< ours: RTCSDP_SEND | RTCSDP_RECV */
-  u8  fb;      /**< RTCSDP_FB_* agreed */
-  u8  mid_ext; /**< ID of the MID header extension, 0 = none */
-  u8  mid_n;   /**< octets of mid */
-  u8  ssrc_n;  /**< entries of ssrc */
+  u8 kind;    /**< RTCSDP_AUDIO .. RTCSDP_DATA, RTCSDP_OTHER: refused */
+  u8 pt;      /**< payload type */
+  u8 dir;     /**< ours: RTCSDP_SEND | RTCSDP_RECV */
+  u8 fb;      /**< RTCSDP_FB_* agreed */
+  u8 mid_ext; /**< ID of the MID header extension, 0 = none */
+  u8 tcc_ext; /**< ID of the transport-wide sequence number, not 0 exactly
+               * when fb has RTCSDP_FB_TCC */
+  u8  mid_n;  /**< octets of mid */
+  u8  ssrc_n; /**< entries of ssrc */
   u8  mid[RTCSDP_MID_MAX];   /**< a=mid */
   u32 ssrc[RTCSDP_SSRC_MAX]; /**< a=ssrc of the offer */
+  u32 max_bps;     /**< as rtcsdp_media has it, like all that follow */
+  u32 rs_bps;      /**< b=RS */
+  u32 rr_bps;      /**< b=RR */
+  u32 trr_ms;      /**< trr-int */
+  u32 opus_bps;    /**< maxaveragebitrate */
+  u32 opus_hz;     /**< maxplaybackrate */
+  u32 max_fs;      /**< max-fs */
+  u16 max_fr;      /**< max-fr */
+  u16 ptime;       /**< a=ptime */
+  u8  opus_stereo; /**< stereo */
 } rtcpeer_line;
 
 /** What a section sends. */
@@ -89,6 +102,7 @@ typedef struct {
   u64      heard_ms; /**< last RTP packet */
   u64      alive_ms; /**< last RTP or RTCP packet */
   u64      pli_ms;   /**< no PLI before this */
+  u64      bye_ms;   /**< it said BYE then, 0 = it did not */
   rtprx    rtp;      /**< SSRC and reception statistics */
   rtpjb    jb;       /**< puts packets in order */
   rtpnack  nack;     /**< video */
@@ -103,7 +117,7 @@ typedef struct {
   u8  rsize;     /**< all sections agree on reduced-size RTCP */
   u8  sr_at;     /**< section the next SR starts with */
   u8  said;      /**< any RTP or RTCP was sent */
-  u8  has_data;  /**< the offer has a data section */
+  u8  has_data;  /**< dc holds an association, or will once up */
   u8  chan_ok;   /**< chan is open */
   u64 end_ms;    /**< setup is given up */
 
@@ -118,8 +132,12 @@ typedef struct {
   u8        hello[32];   /**< random of the ClientHello being answered */
   tokbucket arms;        /**< handshakes started over */
 
-  u64 sess_id;  /**< o= of our answers */
-  u64 sess_ver; /**< its version, one more each time */
+  u64 sess_id;     /**< o= of our answers */
+  u64 sess_ver;    /**< its version, one more for each new offer */
+  u64 offer_id;    /**< o= of the browser's offers */
+  u64 offer_ver;   /**< and its version in the last one taken */
+  u8  ice_opt[32]; /**< SHA-256 of its a=ice-options */
+  u32 ice_pacing;  /**< its a=ice-pacing */
   u8  names[RTCPEER_CNAME + RTCPEER_TLS_ID]; /**< both, in this order */
 
   srtp         in;                     /**< SRTP keys of the peer */
@@ -128,14 +146,24 @@ typedef struct {
   rtcpeer_line line[RTCSDP_MEDIA_MAX]; /**< as agreed */
   rtcpeer_tx   tx[RTCSDP_MEDIA_MAX];   /**< by section */
   rtcpeer_rx   rx[RTCPEER_IN];         /**< audio first */
+  u8           pt_kind[128]; /**< RTCSDP_* each payload type ever stood for,
+                              * 0 = none (RFC 3264 8.3.2) */
+  u32 issued[SRTP_SSRC_MAX]; /**< every SSRC we ever took: none is taken
+                              * twice under one key (RFC 7714 8.4) */
+  u32 issued_n;              /**< entries used in issued */
+  u8  due;                   /**< rtcpeer_settle() has work */
 
   rtcptm tm;        /**< when RTCP goes out */
   u64    member_ms; /**< last RTP or RTCP of the browser */
+  u8     left;      /**< it said BYE for all it sent since then */
   u32    rr_ssrc;   /**< sends the RR and the feedback */
   u32    rtt_ms;    /**< 0 = unknown */
   u16    chan;      /**< stream of the channel messages go to */
-  u16    sctp_port; /**< the peer's */
+  u16    sctp_port; /**< the browser's for that association */
+  u16    want_port; /**< the one its last offer names, 0 = no data section */
+  u16    our_port;  /**< ours in the last answer */
   u32    max_msg;   /**< longest message the peer takes */
+  u32    ct_bps;    /**< b=CT of the session, RTCSDP_BW_NONE = no limit */
 } rtcpeer_gen;
 
 /** Packets and frames. */
@@ -150,14 +178,16 @@ struct wired_rtc;
 
 /** One slot of the table. */
 typedef struct {
+  rtcpeer_gen       g;    /**< all but what is below */
   struct wired_rtc* r;    /**< its table */
-  u32               idx;  /**< place in the table */
-  u32               age;  /**< generations that ended */
-  u8                used; /**< holds a peer */
-  u32               busy; /**< calls running for it */
-  rtcpeer_gen       g;    /**< all but the two below */
+  rtcpeer_cc_last   last; /**< outlives the peer: wired_rtc_tally_of */
+  rtcpeer_cc        cc;   /**< rate control */
   rtcdc             dc;   /**< the data channels */
   rtcpeer_store     st; /**< not wiped: nothing reads it before it is written */
+  u32               idx;  /**< place in the table */
+  u32               age;  /**< generations that ended */
+  u32               busy; /**< calls running for it */
+  u8                used; /**< holds a peer */
 } rtcpeer;
 
 #endif

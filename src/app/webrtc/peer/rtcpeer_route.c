@@ -70,8 +70,10 @@ static usz rtcpeer_by_rest(rtcpeer* p, const rtp_hdr* h) {
 
 /* ---- the stream ---- */
 
+/* Any payload type of the codec, also of an earlier offer: the browser
+ * changes over when it has the answer (RFC 3264 8.3.2). */
 static int rtcpeer_fits(rtcpeer* p, const rtcpeer_rx* x, const rtp_hdr* h) {
-  return x && p->g.line[x->line].pt == h->pt;
+  return x && p->g.pt_kind[h->pt & 127] == p->g.line[x->line].kind;
 }
 
 static rtcpeer_rx* rtcpeer_route_to(

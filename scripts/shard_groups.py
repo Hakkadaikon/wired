@@ -17,6 +17,9 @@ NO_HIT = 3  # Groups._tier index of a key the stem does not match
 
 # test stem -> production group dir (as it appears in run.c includes).
 OVERRIDES = {
+    "rtcsdp_limits": "app/webrtc/sdp",
+    "rcctl": "app/webrtc/cc",
+    "rcsim": "app/webrtc/cc",
     "gcm256": "crypto/symmetric/aead/gcm",
     "aesct": "crypto/symmetric/aead/aes",
     "srvcauth": "tls/handshake/roles/server",

@@ -112,7 +112,11 @@ static void test_rtcpeer_replayed_record_inert(void) {
   rtcpet_feed(&rtcpet_x, wired_span_of(srtp_dg, n));
   now = rtcpet_look(&rtcpet_b1);
   CHECK(rtcpet_same_but_out(&was, &now) && rtcpet_out_n == 0);
-  CHECK(rtcpet_r.counts.srtp_bad == 2);
+  CHECK(rtcpet_r.counts.replayed == 2 && rtcpet_r.counts.srtp_bad == 0);
+  /* a new number whose tag does not match (RFC 3711 3.3) */
+  srtp_dg[3]++;
+  rtcpet_feed(&rtcpet_a1, wired_span_of(srtp_dg, n));
+  CHECK(rtcpet_r.counts.replayed == 2 && rtcpet_r.counts.srtp_bad == 1);
 }
 
 static void test_rtcpeer_unnominated_source_dropped(void) {
@@ -170,7 +174,9 @@ static void test_rtcpeer_address_swap_before_finished(void) {
 static void test_rtcpeer_unconfirmed_output_capped(void) {
   usz got, sent = 0;
   rtcpet_reset();
-  rtcpet_selected(&rtcpet_b1, rtcpet_all);
+  CHECK(rtcpet_accept(&rtcpet_b1, rtcpet_all) >= 0);
+  rtcpet_choose(&rtcpet_b1); /* no answer */
+  rtcpet_wait(&rtcpet_b1, ICELITE_PROBE_LIFE_MS);
   rtcpet_bytes = 0;
   rtcpet_hello_keep(&rtcpet_b1);
   rtcpet_hello_again();
@@ -214,6 +220,29 @@ static void test_rtcpeer_unnominated_probe_in_handshake(void) {
   rtcpet_to_finished(&rtcpet_b1);
   rtcpet_finish(&rtcpet_b1);
   CHECK(rtcpet_a.ups == 1 && rtcpet_selected_is(&rtcpet_b1, &rtcpet_a2));
+}
+
+/* RFC 9147 5.8.2: the flight got lost on the old address until its timer was
+ * seconds long. The new one gets it as soon as it has answered. */
+static void test_rtcpeer_flight_follows_address(void) {
+  rtcpet_stage(2);
+  for (int i = 0; i < 64; i++) { /* 3.2 s: the next one is due at 6.3 s */
+    rtcpet_now += 50;
+    wired_rtc_tick(&rtcpet_r, rtcpet_now);
+  }
+  rtcpet_drop();
+  rtcpet_b1.at = rtcpet_a2;
+  rtcpet_check(&rtcpet_b1, &rtcpet_a2, (rtcpet_chk){0});
+  rtcpet_pump(&rtcpet_b1);
+  rtcpet_answer(&rtcpet_b1, &rtcpet_a2);
+  CHECK(rtcpet_selected_is(&rtcpet_b1, &rtcpet_a2));
+  rtcpet_drop();
+  wired_rtc_tick(&rtcpet_r, rtcpet_now);
+  CHECK(rtcpet_to(&rtcpet_a2) > 0 && rtcpet_out_n == rtcpet_to(&rtcpet_a2));
+  rtcpet_drop();
+  rtcpet_to_finished(&rtcpet_b1);
+  rtcpet_finish(&rtcpet_b1);
+  CHECK(rtcpet_a.ups == 1);
 }
 
 /* ---- a new address proves itself ---- */
@@ -597,6 +626,7 @@ static void test_rtcpeer_path_captured(void) {
   test_rtcpeer_address_swap_before_finished();
   test_rtcpeer_unconfirmed_output_capped();
   test_rtcpeer_unnominated_probe_in_handshake();
+  test_rtcpeer_flight_follows_address();
 }
 
 static void test_rtcpeer_path_proven(void) {

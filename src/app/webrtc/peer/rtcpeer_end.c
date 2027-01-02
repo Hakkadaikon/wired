@@ -4,10 +4,11 @@
 
 /* The session keys, the ICE passwords, the SCTP cookie key and every address
  * and counter of the old peer go; what stays in the packet store is
- * overwritten or never read (each ring starts empty). */
+ * overwritten or never read (each ring starts empty). last has counts only. */
 static void rtcpeer_wipe(rtcpeer* p) {
   bytes_wipe(&p->g, sizeof p->g);
   bytes_wipe(&p->dc, sizeof p->dc);
+  bytes_wipe(&p->cc, sizeof p->cc);
 }
 
 /* Most specific first: each needs the layer that carries the next. */

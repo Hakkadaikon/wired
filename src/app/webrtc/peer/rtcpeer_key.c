@@ -10,11 +10,14 @@ static void rtcpeer_key_tell(rtcpeer* p, usz m) {
   cb->on_keyreq(cb->ctx, rtcpeer_id(p), m);
 }
 
-/* Each request is one the application may have to pass on to the sender of
+/* "The sender MUST consider congestion control" (RFC 5104 4.3.1.2, also RFC
+ * 4585 6.3.1): a key frame that could not be sent now is asked for when it
+ * can. Each request is one the application may have to pass on to the sender of
  * the video, so they come at most every WIRED_RTC_KEYREQ_MS. */
 static int rtcpeer_key_now(const rtcpeer* p, usz m) {
-  return p->g.tx[m].key_due && p->r->now_ms >= p->g.tx[m].key_ms &&
-         !p->g.ending;
+  const rtcpeer_tx* t = &p->g.tx[m];
+  return (t->key_due & !p->g.ending) && p->r->now_ms >= t->key_ms &&
+         rtcpeer_cc_takes_key(p, m);
 }
 
 void rtcpeer_key_tick(rtcpeer* p) {
@@ -31,8 +34,15 @@ void rtcpeer_key_want(rtcpeer* p, usz m) {
   }
 }
 
+static void rtcpeer_key_asked(rtcpeer* p, usz m) {
+  if (m < p->g.line_n) {
+    rtcpeer_cc_tally(p, m)->pli_in++;
+    rtcpeer_key_want(p, m);
+  }
+}
+
 void rtcpeer_on_pli(rtcpeer* p, const rtcp_fb* fb) {
-  rtcpeer_key_want(p, rtcpeer_tx_of(p, fb->media));
+  rtcpeer_key_asked(p, rtcpeer_tx_of(p, fb->media));
 }
 
 /* Round trip assumed until one is measured. */
@@ -54,7 +64,7 @@ static void rtcpeer_fir(rtcpeer* p, const rtcp_fir* f) {
   usz m = rtcpeer_tx_of(p, f->ssrc);
   if (m < p->g.line_n && rtcpeer_fir_new(p, &p->g.tx[m], f->seq)) {
     p->g.tx[m].fir = (u16)(f->seq + 1);
-    rtcpeer_key_want(p, m);
+    rtcpeer_key_asked(p, m);
   }
 }
 

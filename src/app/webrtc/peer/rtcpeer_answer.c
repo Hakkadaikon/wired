@@ -6,10 +6,11 @@ static void rtcpeer_say_line(const rtcpeer* p, usz i, rtcsdp_local* l) {
   u8 dir     = p->g.line[i].dir;
   l->ssrc[i] = dir & RTCSDP_SEND ? p->g.tx[i].rtp.ssrc : 0;
   l->recv[i] = (dir & RTCSDP_RECV) != 0;
+  /* written for the sections that are received only */
+  l->recv_bps[i] = p->g.line[i].kind == RTCSDP_AUDIO ? p->r->cfg.audio_bps
+                                                     : p->r->cfg.video_bps;
 }
 
-/* Congestion control feedback (RFC 8888) is not announced: nothing here
- * would use it. */
 static void rtcpeer_say(const rtcpeer* p, rtcsdp_local* l) {
   const rtcpeer_gen* g = &p->g;
   l->sess_id           = g->sess_id;
@@ -19,8 +20,8 @@ static void rtcpeer_say(const rtcpeer* p, rtcsdp_local* l) {
   l->cname             = wired_span_of(g->names, RTCPEER_CNAME);
   l->tls_id    = wired_span_of(g->names + RTCPEER_CNAME, RTCPEER_TLS_ID);
   l->cand_n    = (u8)p->r->cfg.addr_n;
-  l->fb        = RTCSDP_FB_NACK | RTCSDP_FB_PLI | RTCSDP_FB_FIR;
-  l->sctp_port = RTCPEER_SCTP_PORT;
+  l->fb        = RTCPEER_FB;
+  l->sctp_port = g->our_port;
   l->max_msg   = SCTP_MSG_MAX;
   bytes_memcpy(l->fp, p->r->fp, sizeof l->fp);
   bytes_memcpy(l->cand, p->r->cfg.addr, sizeof l->cand);

@@ -1,6 +1,7 @@
 #ifndef WEBRTC_PEER_RTCPEER_IMPL_H
 #define WEBRTC_PEER_RTCPEER_IMPL_H
 
+#include "app/webrtc/peer/rtcpeer_cc_impl.h"
 #include "app/webrtc/peer/wired_rtc.h"
 #include "app/webrtc/rtp/rtcp.h"
 
@@ -11,8 +12,15 @@
  * over does nothing but end. The peer ends in rtcpeer_end of the outermost
  * call: no callback ever sees it taken apart. */
 
-/* Ours; browsers use the same (RFC 8831 has no default). */
+/* Ours; browsers use the same (RFC 8831 has no default). A new association
+ * on the same connection takes the next one, and the one after that this one
+ * again (RFC 8841 10.3). */
 #define RTCPEER_SCTP_PORT 5000
+
+/* Feedback we send or react to, which is what answers announce. */
+#define RTCPEER_FB                                                   \
+  (RTCSDP_FB_NACK | RTCSDP_FB_PLI | RTCSDP_FB_FIR | RTCSDP_FB_CCFB | \
+   RTCSDP_FB_REMB | RTCSDP_FB_TCC)
 
 /* ---- sections ---- */
 
@@ -47,11 +55,27 @@ rtcpeer* rtcpeer_of(wired_rtc* r, usz peer);
 /* Its handle. */
 usz rtcpeer_id(const rtcpeer* p);
 
-/* One datagram to the selected address, if the peer consents. */
-void rtcpeer_emit(rtcpeer* p, wired_span dg);
+/* One datagram of class what to the selected address, if the peer consents. */
+void rtcpeer_emit(rtcpeer* p, u8 what, wired_span dg);
 
 /* One datagram to any address ICE allows. */
-void rtcpeer_put(rtcpeer* p, const rtcaddr* to, wired_span dg);
+void rtcpeer_put(rtcpeer* p, const rtcaddr* to, u8 what, wired_span dg);
+
+/* ---- rtcpeer_qos.c ---- */
+
+/* What a datagram carries. */
+enum {
+  RTCPEER_Q_AUDIO,
+  RTCPEER_Q_VIDEO,
+  RTCPEER_Q_DATA, /* DTLS: every SCTP packet alike (RFC 8837 5) */
+  RTCPEER_Q_CTL   /* STUN and RTCP: as the first of these the peer has */
+};
+
+/* The class of the RTP of section m. */
+u8 rtcpeer_q_of(const rtcpeer* p, usz m);
+
+/* Its DSCP. */
+u8 rtcpeer_dscp(const rtcpeer* p, u8 what);
 
 /* ---- rtcpeer_keep.c ---- */
 
@@ -68,10 +92,34 @@ void rtcpeer_forget(rtcpeer* p);
 
 /* ---- rtcpeer_line.c ---- */
 
-/* The sections of o as the peer would keep them. */
-void rtcpeer_lines(const rtcsdp_offer* o, rtcpeer_line* line);
+/* The sections of o as the peer would keep them. Those it receives on now
+ * keep their buffers. */
+void rtcpeer_lines(const rtcpeer* p, const rtcsdp_offer* o, rtcpeer_line* line);
+
+/* Note what the payload types of the sections stand for. */
+void rtcpeer_pt_note(rtcpeer* p);
+
+/* ---- rtcpeer_cfg.c ---- */
+
+/* c and a table of n peers can be used. */
+int rtcpeer_cfg_ok(const wired_rtc_cfg* c, usz n);
+
+/* ---- rtcpeer_change.c ---- */
+
+/* o may follow the offers taken so far: what it changes can be changed. */
+int rtcpeer_follows(
+    const rtcpeer* p, const rtcsdp_offer* o, const rtcpeer_line* line);
+
+/* ---- rtcpeer_reoffer.c ---- */
+
+/* Bring streams and association in line with the last offer. Not from a
+ * callback: it takes apart what may be at work below one. */
+void rtcpeer_settle(rtcpeer* p);
 
 /* ---- rtcpeer_offer.c ---- */
+
+/* Take over all of o but its ICE credentials. */
+void rtcpeer_take_offer(rtcpeer* p, const rtcsdp_offer* o);
 
 /* Move the clock and end the peers whose time is over. */
 void rtcpeer_sweep(wired_rtc* r, u64 now_ms);
@@ -83,17 +131,30 @@ int rtcpeer_answer(const rtcpeer* p, const rtcsdp_offer* o, wired_obuf* out);
 
 /* ---- rtcpeer_media.c ---- */
 
-/* Set up the streams of p's sections. 0 = no random numbers. */
-int rtcpeer_media_init(rtcpeer* p);
+/* Give the sections that send an SSRC, if they have none. 0 = there is none
+ * to be had. */
+int rtcpeer_tx_all(rtcpeer* p);
 
-/* ssrc is 0, ours, in the offer, or a stream of the browser. */
+/* ssrc is 0, was ours at any time, or is one of the browser. */
 int rtcpeer_ssrc_used(const rtcpeer* p, u32 ssrc);
 
-/* A random SSRC that is not used. 0 = no random numbers. */
-int rtcpeer_draw_ssrc(const rtcpeer* p, u32* out);
+/* A random SSRC that is not used. 0 = no random numbers, or SRTP_SSRC_MAX
+ * were taken: the key is used up for new ones. */
+int rtcpeer_draw_ssrc(rtcpeer* p, u32* out);
 
-/* Section i starts to send, if it does. 0 = no random numbers. */
+/* Section i starts to send, if it does. 0 = no SSRC. */
 int rtcpeer_tx_init(rtcpeer* p, usz i);
+
+/* Share the memory for packets kept for NACKs. */
+void rtcpeer_hist_split(rtcpeer* p);
+
+/* ---- rtcpeer_rxset.c ---- */
+
+/* A buffer for each section that is received, none for the others. */
+void rtcpeer_rx_settle(rtcpeer* p);
+
+/* x still goes to the application. */
+int rtcpeer_hears(const rtcpeer* p, const rtcpeer_rx* x);
 
 /* ---- rtcpeer_clash.c ---- */
 
@@ -129,6 +190,9 @@ void rtcpeer_spoke(rtcpeer* p, const rtcaddr* from);
 
 void rtcpeer_dtls_init(rtcpeer* p);
 
+/* What ICE knows of the path, for the association. */
+void rtcpeer_dtls_path(rtcpeer* p);
+
 /* One datagram; 1 when it held a new authentic record. */
 int rtcpeer_on_dtls(rtcpeer* p, wired_mspan dg);
 
@@ -151,7 +215,12 @@ int rtcpeer_dtls_welcome(rtcpeer* p, wired_span dg);
 
 /* ---- rtcpeer_data.c ---- */
 
-int rtcpeer_data_init(rtcpeer* p);
+/* An offer names port for the browser's side, 0 = no data section. */
+void rtcpeer_data_want(rtcpeer* p, u16 port);
+/* The running association is the one the last offer names. */
+int rtcpeer_data_stays(const rtcpeer* p);
+/* Start, end or replace the association as the last offer wants it. */
+void rtcpeer_data_settle(rtcpeer* p);
 /* DTLS is up. */
 void rtcpeer_data_up(rtcpeer* p);
 void rtcpeer_data_in(rtcpeer* p, wired_span pkt);

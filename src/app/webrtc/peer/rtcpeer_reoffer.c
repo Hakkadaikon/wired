@@ -1,47 +1,45 @@
 #include "app/webrtc/peer/rtcpeer_impl.h"
-#include "crypto/symmetric/hash/hash/sha256.h"
 
-/* Another offer of a peer that exists. */
+/* Another offer of a peer that exists: it is taken whole or not at all. What
+ * the answer says is decided first and can be undone; streams and the
+ * association follow when no callback runs. */
 
-/* RFC 8842 5.4: another certificate or tls-id asks for a new DTLS
- * association, which is a new peer here. */
-static int rtcpeer_same_tls(const rtcpeer* p, const rtcsdp_offer* o) {
-  u8 id[32];
-  wired_sha256(o->tls_id.p, o->tls_id.n, id);
-  return bytes_span_eq(
-             wired_span_of(o->fp, 32), wired_span_of(p->g.peer_fp, 32)) &&
-         bytes_span_eq(wired_span_of(id, 32), wired_span_of(p->g.tls_id, 32));
+/* A section that sends under a new name, or again after a pause, tells the
+ * browser which one it is (RFC 9143 15.2). */
+static void rtcpeer_name_again(rtcpeer* p, const rtcpeer_gen* was) {
+  for (usz i = 0; i < p->g.line_n; i++) {
+    const rtcpeer_line *a = &was->line[i], *b = &p->g.line[i];
+    int on = rtcpeer_sends(a) && bytes_span_eq(
+                                     wired_span_of(a->mid, a->mid_n),
+                                     wired_span_of(b->mid, b->mid_n));
+    p->g.tx[i].named &= (u8)on;
+    p->g.tx[i].key_due &= (u8)on;
+  }
 }
 
-static int rtcpeer_same_data(const rtcpeer* p, const rtcsdp_offer* o) {
-  return o->n == p->g.line_n && o->sctp_port == p->g.sctp_port &&
-         o->max_msg == p->g.max_msg;
+/* RFC 3264 8, RFC 9429 5.3.2: a new description has a new version. */
+static int rtcpeer_turn_to(rtcpeer* p, const rtcsdp_offer* o) {
+  p->g.sess_ver += o->sess_ver != p->g.offer_ver;
+  rtcpeer_take_offer(p, o);
+  return rtcpeer_tx_all(p) && icelite_set_remote(&p->g.ice, o->ufrag, o->pwd);
 }
 
-/* All of it was set over zeros, so the octets compare. */
-static int rtcpeer_same_lines(const rtcpeer* p, const rtcsdp_offer* o) {
-  rtcpeer_line line[RTCSDP_MEDIA_MAX];
-  rtcpeer_lines(o, line);
-  return bytes_span_eq(
-      wired_span_of((const u8*)line, sizeof line),
-      wired_span_of((const u8*)p->g.line, sizeof line));
+static void rtcpeer_follow(rtcpeer* p, const rtcpeer_gen* was) {
+  rtcpeer_name_again(p, was);
+  p->g.chan_ok &= rtcpeer_data_stays(p);
+  p->g.due = 1;
 }
 
-static int rtcpeer_same(const rtcpeer* p, const rtcsdp_offer* o) {
-  return rtcpeer_same_tls(p, o) && rtcpeer_same_data(p, o) &&
-         rtcpeer_same_lines(p, o);
-}
-
-/* A restart that cannot be answered did not happen. */
-static int rtcpeer_restart(rtcpeer* p, const rtcsdp_offer* o, wired_obuf* out) {
-  icelite was = p->g.ice;
-  int     ok;
-  p->g.sess_ver++;
-  ok = icelite_set_remote(&p->g.ice, o->ufrag, o->pwd) &&
-       rtcpeer_answer(p, o, out);
-  if (!ok) {
-    p->g.ice = was;
-    p->g.sess_ver--;
+/* An offer that cannot be answered did not happen. */
+static int rtcpeer_change(rtcpeer* p, const rtcsdp_offer* o, wired_obuf* out) {
+  rtcpeer_gen was;
+  int         ok;
+  bytes_memcpy(&was, &p->g, sizeof was);
+  ok = rtcpeer_turn_to(p, o) && rtcpeer_answer(p, o, out);
+  if (ok) {
+    rtcpeer_follow(p, &was);
+  } else {
+    bytes_memcpy(&p->g, &was, sizeof was);
   }
   bytes_wipe(&was, sizeof was);
   return ok;
@@ -49,8 +47,12 @@ static int rtcpeer_restart(rtcpeer* p, const rtcsdp_offer* o, wired_obuf* out) {
 
 static int rtcpeer_renew(rtcpeer* p, wired_span offer, wired_obuf* answer) {
   rtcsdp_offer o;
-  return rtcsdp_parse_offer(offer, &o) && rtcpeer_same(p, &o) &&
-         rtcpeer_restart(p, &o, answer);
+  rtcpeer_line line[RTCSDP_MEDIA_MAX];
+  if (!rtcsdp_parse_offer(offer, &o)) {
+    return 0;
+  }
+  rtcpeer_lines(p, &o, line);
+  return rtcpeer_follows(p, &o, line) && rtcpeer_change(p, &o, answer);
 }
 
 int wired_rtc_reoffer(
@@ -65,4 +67,12 @@ int wired_rtc_reoffer(
   ok = rtcpeer_begin(p) && rtcpeer_renew(p, offer, answer);
   rtcpeer_end(p);
   return ok;
+}
+
+void rtcpeer_settle(rtcpeer* p) {
+  p->g.due = 0;
+  rtcpeer_hist_split(p);
+  rtcpeer_rx_settle(p);
+  rtcpeer_rtcp_lines(p);
+  rtcpeer_data_settle(p);
 }

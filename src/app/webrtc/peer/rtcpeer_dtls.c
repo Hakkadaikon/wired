@@ -3,14 +3,8 @@
 /* The DTLS association: its first address is the one ICE selected, and its
  * end is the peer's. */
 
-/* RTCP bandwidth in octets per second: 5% (RFC 3550 6.2) of the 4 Mbit/s a
- * browser sends and receives here. */
-#define RTCPEER_RTCP_BW 25000
-/* Least time between two full reports (T_rr_interval, RFC 4585 3.4). */
-#define RTCPEER_RR_MS 1000
-
 static void rtcpeer_dtls_out(void* ctx, wired_span dg) {
-  rtcpeer_emit(ctx, dg);
+  rtcpeer_emit(ctx, RTCPEER_Q_DATA, dg);
 }
 
 /* ---- coming up ---- */
@@ -41,8 +35,8 @@ static void rtcpeer_up(rtcpeer* p) {
   const wired_rtc_cb* cb = &p->r->cfg.cb;
   p->g.up                = 1;
   p->g.member_ms         = p->r->now_ms;
-  rtcptm_init(
-      &p->g.tm, p->r->now_ms, RTCPEER_RTCP_BW, RTCPEER_RR_MS, WIRED_RTC_MTU);
+  rtcpeer_cc_up(p);
+  rtcpeer_rtcp_up(p);
   icelite_alive(&p->g.ice, p->r->now_ms);
   rtcpeer_data_up(p);
   cb->on_up(cb->ctx, rtcpeer_id(p));
@@ -77,15 +71,22 @@ static dtls_io rtcpeer_io(rtcpeer* p) {
   return (dtls_io){p, rtcpeer_dtls_out, rtcpeer_dtls_in};
 }
 
+/* No cookie: "where ICE has been used to establish bidirectional
+ * connectivity, the server MAY be configured not to perform a cookie
+ * exchange" (RFC 9147 5.1). */
 void rtcpeer_dtls_init(rtcpeer* p) {
-  const wired_rtc_cfg* c = &p->r->cfg;
-  /* ICE has proven the address before the first ClientHello is answered */
-  const dtls_cfg cfg = {
+  const wired_rtc_cfg* c   = &p->r->cfg;
+  const dtls_cfg       cfg = {
       .priv        = c->priv,
       .cert        = c->cert,
       .peer_fp     = p->g.peer_fp,
       .skip_cookie = 1};
   dtls_init(&p->g.dtls, &cfg);
+  rtcpeer_dtls_path(p);
+}
+
+void rtcpeer_dtls_path(rtcpeer* p) {
+  dtls_set_path(&p->g.dtls, p->g.ice.rtt_ms, p->g.ice.proven);
 }
 
 /* ---- the end ---- */

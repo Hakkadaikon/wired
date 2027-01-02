@@ -43,6 +43,10 @@ static int rtcpeer_has_rtp(const rtcpeer* p) {
   return has && p->g.out.profile;
 }
 
+static int rtcpeer_any_fb(const rtcpeer* p) {
+  return rtcpeer_fb_due(p) | rtcpeer_cc_fb_due(p);
+}
+
 void rtcpeer_rtcp_tick(rtcpeer* p) {
   static const rtcpeer_rep_fn fn[3] = {
       [RTCPTM_REGULAR]  = rtcpeer_rep_regular,
@@ -52,7 +56,7 @@ void rtcpeer_rtcp_tick(rtcpeer* p) {
     return;
   }
   rtcpeer_members(p);
-  due = rtcpeer_rtcp_due(p, rtcpeer_fb_due(p));
+  due = rtcpeer_rtcp_due(p, rtcpeer_any_fb(p));
   if (fn[due]) {
     rtcpeer_rep_run(p, fn[due]);
   }

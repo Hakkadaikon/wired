@@ -29,16 +29,32 @@
  * ends. The time covers a user's slow answer path and a few lost flights;
  * an ICE restart does not extend it. */
 #define WIRED_RTC_SETUP_MS 20000
-/** Largest datagram sent: what WebRTC endpoints assume every path carries
- * (RFC 8831 5, RFC 9147 4.4). */
+/** Largest datagram of media, checks and handshake: what WebRTC endpoints
+ * assume every path carries (RFC 8831 5, RFC 9147 4.4). Messages use it too,
+ * until probes have shown that the path takes more (RFC 8261 5). */
 #define WIRED_RTC_MTU 1200
+/** Largest datagram wired_rtc_cfg.send is given: a probe or a message. With
+ * the headers of IPv4 it fills 1500 octets, and those to an IPv6 address are
+ * 20 octets smaller. */
+#define WIRED_RTC_SEND_MAX 1472
 /** Longest payload of wired_rtc_send_rtp(): an MTU less the RTP header (12),
- * a MID extension (4 + 20) and the SRTP tag (20). */
+ * the extensions for a MID and a transport-wide number (4 + 20) and the SRTP
+ * tag (20). */
 #define WIRED_RTC_PAYLOAD_MAX 1144
 /** Longest datagram taken; browsers stay near the MTU. */
 #define WIRED_RTC_DGRAM_MAX 2048
 /** Least time between two on_keyreq for one section. */
 #define WIRED_RTC_KEYREQ_MS 500
+
+/** Priorities of wired_rtc_cfg, as in RFC 8835 4.1, for the DSCP of what is
+ * sent (RFC 8837 5). 0, the default, marks nothing. */
+enum {
+  WIRED_RTC_PRIO_LOW,      /**< default forwarding */
+  WIRED_RTC_PRIO_VERY_LOW, /**< LE: after everything else */
+  WIRED_RTC_PRIO_MEDIUM,   /**< EF for audio, AF42 video, AF11 data */
+  WIRED_RTC_PRIO_HIGH,     /**< EF for audio, AF41 video, AF21 data */
+  WIRED_RTC_PRIOS          /**< number of them */
+};
 
 /** Memory for one peer. */
 typedef rtcpeer wired_rtc_slot;
@@ -67,7 +83,7 @@ typedef struct {
 } wired_rtc_cb;
 
 /** Configuration; everything viewed must outlive the wired_rtc.
- * views: priv=caller, cert=caller */
+ * views: priv=caller, cert=caller, software=caller */
 typedef struct {
   const u8*  priv;    /**< P-256 private key, 32 octets */
   wired_span cert;    /**< its certificate, DER, self-signed or not */
@@ -80,9 +96,27 @@ typedef struct {
                        * this host only, for tests (RFC 8445 5.1.1.1) */
   u64   epoch_ms;     /**< UNIX time in ms when the now_ms clock read 0 */
   void* send_ctx;     /**< passed to send */
-  /** Send one datagram. It may be lost; nothing waits for it. */
-  void (*send)(void* ctx, const rtcaddr* to, wired_span dg);
+  /** Send one datagram of at most WIRED_RTC_SEND_MAX octets. It may be
+   * lost; nothing waits for it. One that the path is too small for has to be
+   * dropped, not fragmented: that is what probes find out. dscp is the
+   * code point to mark it with, 0 to 63, where the platform can. */
+  void (*send)(void* ctx, const rtcaddr* to, u8 dscp, wired_span dg);
   wired_rtc_cb cb; /**< what peers do */
+  u8 audio_prio;   /**< WIRED_RTC_PRIO_*; networks may drop or remark EF,
+                    * and mostly honour it only where they manage it */
+  u8  video_prio;  /**< likewise */
+  u8  data_prio;   /**< likewise, for all data channels together */
+  u32 audio_bps;   /**< most RTP a browser shall send in one audio section,
+                    * in bit/s: b=TIAS and b=AS of the answer; 0 = say
+                    * nothing */
+  u32 video_bps;   /**< likewise for a video section */
+  u8  rtcp_pct;    /**< RTCP bandwidth, percent of the media bandwidth; 0 =
+                    * 5 (RFC 3550 6.2) */
+  u8         rtcp_tx_pct; /**< part of it for senders, percent; 0 = 25 */
+  wired_span software;    /**< SOFTWARE attribute of STUN messages to browsers
+                           * that hold credentials, UTF-8 of at most
+                           * ICELITE_SOFTWARE_MAX octets; empty = none, since it
+                           * tells them what runs here (RFC 8489 16.1.2) */
 } wired_rtc_cfg;
 
 /** Events without a peer to report them to, for the caller to log at its
@@ -94,8 +128,12 @@ typedef struct {
   u64 handshakes; /**< DTLS handshakes that failed */
   u64 timeouts;   /**< peers that never came up */
   u64 lapsed;     /**< peers whose ICE consent ended */
-  u64 srtp_bad;   /**< SRTP and SRTCP that did not open: forged or replayed */
-  u64 unrouted;   /**< authentic RTP of no section */
+  u64 srtp_bad;   /**< SRTP and SRTCP that did not open: forged */
+  /** SRTP and SRTCP whose number had come before or is too old: sent again
+   * twice, late or a replay. Refused before the tag is checked. */
+  u64 replayed;
+  u64 unrouted; /**< authentic RTP of no section */
+  u64 breakers; /**< RTP circuit breakers that tripped (RFC 8083) */
 } wired_rtc_counts;
 
 /** A table of peers; the slots are the caller's. */
@@ -138,11 +176,29 @@ int wired_rtc_accept(
     wired_rtc* r, u64 now_ms, wired_span offer, wired_obuf* answer);
 
 /**
- * Take another offer of a peer on the same connection: an ICE restart, or
- * the same again. Its certificate and its sections must be the same ones;
- * close the peer and accept the offer as a new one otherwise.
+ * Take another offer of a peer on the same connection (RFC 3264 8). It may
+ * restart ICE, add sections behind the others, change what a section does,
+ * stop one (port 0) or put another in the place of a stopped one, and add,
+ * end or renew the data channel's association. The peer stays up: neither
+ * on_up nor on_gone is called for it. m is the index in the newest offer.
  *
- * @return 1, or 0: nothing changed
+ * What makes the offer another session is refused: another certificate,
+ * a=tls-id or o= session, fewer sections, another a=mid, kind or MID
+ * extension ID of a live section, a payload type that meant the other codec,
+ * other ICE options without a restart, and no usable section at all. So is an
+ * offer older than the last one, a changed one with the same o= version, and
+ * one that needs an SSRC after SRTP_SSRC_MAX of them. Keep the peer or close
+ * it, and accept an offer of a new connection.
+ *
+ * From a callback about this peer, streams and association follow when the
+ * outermost callback has returned; until then a further offer is refused.
+ *
+ * @param r      the table
+ * @param now_ms clock
+ * @param peer   from wired_rtc_accept()
+ * @param offer  the SDP
+ * @param answer receives the SDP answer, for the same offer again the same
+ * @return 1, or 0: nothing changed, and answer is as before
  */
 int wired_rtc_reoffer(
     wired_rtc* r, u64 now_ms, usz peer, wired_span offer, wired_obuf* answer);
@@ -166,10 +222,32 @@ void wired_rtc_tick(wired_rtc* r, u64 now_ms);
  *                90000 Hz), from any origin
  * @param marker  the M bit: last packet of a video frame
  * @param payload 1 to WIRED_RTC_PAYLOAD_MAX octets, with the VP8 descriptor
- * @return 1 sent, 0 = not up, no such section, or too long
+ * @return 1 sent, 0 = not up, no such section, too long or, for video, over
+ *         what the path takes: the rest up to the next key frame is refused
+ *         too
  */
 int wired_rtc_send_rtp(
     wired_rtc* r, usz peer, usz m, u32 ts, int marker, wired_span payload);
+
+/** What the path to the browser takes now, over all sections, in kbit/s; the
+ * offer's b= limits are applied. 0 = not up. Poll it. */
+u32 wired_rtc_send_kbps(wired_rtc* r, usz peer);
+
+/** 1 = a key frame sent on video section m now would be taken, 0 = not: over
+ * the rate, or the section rests after it was. Ask the source for none
+ * then. */
+int wired_rtc_wants_video(wired_rtc* r, usz peer, usz m);
+
+/** What was asked for, sent again and lost since peer was accepted, for audio
+ * (kind 0) or video (kind 1). Also in on_gone and after it, until another
+ * peer takes the slot. @return 1, or 0 = out is not written */
+int wired_rtc_tally_of(
+    const wired_rtc* r, usz peer, int kind, wired_rtc_tally* out);
+
+/** Ask the browser to send at most kbps on the video section m, 0 = no limit
+ * any more. Repeated until changed. @return 1, or 0 when the browser cannot
+ * be asked (no goog-remb in its offer) or sends no video on m */
+int wired_rtc_limit(wired_rtc* r, usz peer, usz m, u32 kbps);
 
 /** Leave out one RTP sequence number: the browser then knows that something
  * is missing. At most 1000 in a row. */

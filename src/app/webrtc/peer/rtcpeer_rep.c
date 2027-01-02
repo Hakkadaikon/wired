@@ -9,7 +9,7 @@
 static void rtcpeer_rep_blocks(rtcpeer_rep* c) {
   rtcpeer* p = c->p;
   for (usz i = 0; i < RTCPEER_IN; i++) {
-    c->rb_n += p->g.rx[i].live &&
+    c->rb_n += rtcpeer_is_member(&p->g.rx[i]) &&
                rtprx_report(&p->g.rx[i].rtp, p->r->now_ms, &c->rb[c->rb_n]);
   }
 }
@@ -22,6 +22,7 @@ static void rtcpeer_rep_sr(rtcpeer_rep* c, usz i) {
   rtcp_sr  sr;
   if (rtcpeer_sends(&p->g.line[i]) &&
       rtptx_sr(&p->g.tx[i].rtp, p->r->now_ms, ntp, &sr)) {
+    rtcpeer_cc_unsent(p, i, &sr);
     (void)rtcp_put_sr(&c->o, &sr, c->rb, c->rb_n);
     c->rb_n = 0;
     c->srs |= 1u << i;
@@ -83,6 +84,7 @@ void rtcpeer_rep_regular(rtcpeer_rep* c) {
   rtcpeer_rep_rr(c);
   rtcpeer_rep_names(c);
   rtcpeer_fb_put(c->p, &c->o);
+  rtcpeer_cc_fb_put(c->p, &c->o);
 }
 
 /* RFC 4585 3.1, RFC 5506 3.4.2: feedback between two reports, alone when
@@ -93,6 +95,7 @@ void rtcpeer_rep_feedback(rtcpeer_rep* c) {
     rtcpeer_rep_names(c);
   }
   rtcpeer_fb_put(c->p, &c->o);
+  rtcpeer_cc_fb_put(c->p, &c->o);
 }
 
 /* ---- BYE ---- */

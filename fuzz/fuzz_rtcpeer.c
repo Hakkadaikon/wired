@@ -8,6 +8,8 @@
  *   8     1 s passes, else 10 ms
  *   16    octets under the browser's keys: RTP, RTCP or an SCTP packet. The
  *         first one brings the peer up
+ *   32    another offer: an octet of what it does with o= and ICE, then one
+ *         for each section. One that is refused must leave the peer as it was
  *
  * Without 16 the input proves no DTLS identity: nothing may be reported, no
  * address that was not nominated may get more than three times what it sent,
@@ -16,8 +18,10 @@
  * build only -- mirrors tests/run.c's unity-include style, but this file
  * itself may use the standard library since it lives outside src/. Seeds:
  * fuzz/corpus/fuzz_rtcpeer/, from captures of Chrome 159 and Firefox 152. */
+#include <stdarg.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -25,10 +29,20 @@
 #include "common/platform/rng/rng.h"
 
 // clang-format off
+#include "app/webrtc/cc/rcbreak.c"
+#include "app/webrtc/cc/rcbreak_cong.c"
+#include "app/webrtc/cc/rcmath.c"
+#include "app/webrtc/cc/rcnada.c"
+#include "app/webrtc/cc/rcnada_loss.c"
+#include "app/webrtc/cc/rcnada_rate.c"
+#include "app/webrtc/cc/rcrate.c"
+#include "app/webrtc/cc/rcsent.c"
+#include "app/webrtc/cc/rctfrc.c"
 #include "app/webrtc/dcep/rtcdc.c"
 #include "app/webrtc/dcep/rtcdc_chan.c"
 #include "app/webrtc/dcep/rtcdc_dcep.c"
 #include "app/webrtc/dcep/rtcdc_ev.c"
+#include "app/webrtc/dcep/rtcdc_part.c"
 #include "app/webrtc/ice/icelite.c"
 #include "app/webrtc/ice/icelite_check.c"
 #include "app/webrtc/ice/icelite_host.c"
@@ -38,6 +52,24 @@
 #include "app/webrtc/peer/rtcpeer.c"
 #include "app/webrtc/peer/rtcpeer_answer.c"
 #include "app/webrtc/peer/rtcpeer_bind.c"
+#include "app/webrtc/peer/rtcpeer_cc.c"
+#include "app/webrtc/peer/rtcpeer_cc_admit.c"
+#include "app/webrtc/peer/rtcpeer_cc_api.c"
+#include "app/webrtc/peer/rtcpeer_cc_brk.c"
+#include "app/webrtc/peer/rtcpeer_cc_budget.c"
+#include "app/webrtc/peer/rtcpeer_cc_bw.c"
+#include "app/webrtc/peer/rtcpeer_cc_cap.c"
+#include "app/webrtc/peer/rtcpeer_cc_cut.c"
+#include "app/webrtc/peer/rtcpeer_cc_est.c"
+#include "app/webrtc/peer/rtcpeer_cc_fb.c"
+#include "app/webrtc/peer/rtcpeer_cc_gen.c"
+#include "app/webrtc/peer/rtcpeer_cc_limit.c"
+#include "app/webrtc/peer/rtcpeer_cc_q.c"
+#include "app/webrtc/peer/rtcpeer_cc_rr.c"
+#include "app/webrtc/peer/rtcpeer_cc_sdes.c"
+#include "app/webrtc/peer/rtcpeer_cc_tcc.c"
+#include "app/webrtc/peer/rtcpeer_cfg.c"
+#include "app/webrtc/peer/rtcpeer_change.c"
 #include "app/webrtc/peer/rtcpeer_clash.c"
 #include "app/webrtc/peer/rtcpeer_data.c"
 #include "app/webrtc/peer/rtcpeer_dtls.c"
@@ -52,20 +84,26 @@
 #include "app/webrtc/peer/rtcpeer_media.c"
 #include "app/webrtc/peer/rtcpeer_member.c"
 #include "app/webrtc/peer/rtcpeer_offer.c"
+#include "app/webrtc/peer/rtcpeer_qos.c"
 #include "app/webrtc/peer/rtcpeer_reoffer.c"
 #include "app/webrtc/peer/rtcpeer_rep.c"
 #include "app/webrtc/peer/rtcpeer_route.c"
 #include "app/webrtc/peer/rtcpeer_rtcpin.c"
 #include "app/webrtc/peer/rtcpeer_rtcpout.c"
 #include "app/webrtc/peer/rtcpeer_rx.c"
+#include "app/webrtc/peer/rtcpeer_rxset.c"
 #include "app/webrtc/peer/rtcpeer_tx.c"
 #include "app/webrtc/rtp/opuspl.c"
 #include "app/webrtc/rtp/rtcp.c"
 #include "app/webrtc/rtp/rtcp_ccfb.c"
 #include "app/webrtc/rtp/rtcp_ccfb_get.c"
+#include "app/webrtc/rtp/rtcp_cclog.c"
 #include "app/webrtc/rtp/rtcp_fb.c"
 #include "app/webrtc/rtp/rtcp_get.c"
 #include "app/webrtc/rtp/rtcp_put.c"
+#include "app/webrtc/rtp/rtcp_remb.c"
+#include "app/webrtc/rtp/rtcp_tcc.c"
+#include "app/webrtc/rtp/rtcp_tcc_put.c"
 #include "app/webrtc/rtp/rtcptm.c"
 #include "app/webrtc/rtp/rtp.c"
 #include "app/webrtc/rtp/rtp_ext.c"
@@ -84,13 +122,17 @@
 #include "app/webrtc/sctp/sctp_down.c"
 #include "app/webrtc/sctp/sctp_drop.c"
 #include "app/webrtc/sctp/sctp_fwd.c"
+#include "app/webrtc/sctp/sctp_fwdin.c"
 #include "app/webrtc/sctp/sctp_hb.c"
 #include "app/webrtc/sctp/sctp_in.c"
 #include "app/webrtc/sctp/sctp_initack.c"
 #include "app/webrtc/sctp/sctp_lost.c"
 #include "app/webrtc/sctp/sctp_param.c"
 #include "app/webrtc/sctp/sctp_pkt.c"
+#include "app/webrtc/sctp/sctp_pmtu.c"
+#include "app/webrtc/sctp/sctp_relieve.c"
 #include "app/webrtc/sctp/sctp_rst.c"
+#include "app/webrtc/sctp/sctp_rstask.c"
 #include "app/webrtc/sctp/sctp_rstout.c"
 #include "app/webrtc/sctp/sctp_rstreq.c"
 #include "app/webrtc/sctp/sctp_rtt.c"
@@ -98,21 +140,30 @@
 #include "app/webrtc/sctp/sctp_rxblk.c"
 #include "app/webrtc/sctp/sctp_rxmap.c"
 #include "app/webrtc/sctp/sctp_rxmsg.c"
+#include "app/webrtc/sctp/sctp_rxorder.c"
+#include "app/webrtc/sctp/sctp_rxpart.c"
 #include "app/webrtc/sctp/sctp_rxpurge.c"
 #include "app/webrtc/sctp/sctp_rxq.c"
 #include "app/webrtc/sctp/sctp_sackout.c"
+#include "app/webrtc/sctp/sctp_sched.c"
 #include "app/webrtc/sctp/sctp_setup.c"
 #include "app/webrtc/sctp/sctp_stream.c"
 #include "app/webrtc/sctp/sctp_t3.c"
 #include "app/webrtc/sctp/sctp_tcb.c"
 #include "app/webrtc/sctp/sctp_tx.c"
+#include "app/webrtc/sctp/sctp_txadd.c"
 #include "app/webrtc/sctp/sctp_txq.c"
+#include "app/webrtc/sctp/sctp_txsent.c"
 #include "app/webrtc/sdp/rtcsdp_answer.c"
 #include "app/webrtc/sdp/rtcsdp_attr.c"
+#include "app/webrtc/sdp/rtcsdp_bw.c"
+#include "app/webrtc/sdp/rtcsdp_ext.c"
 #include "app/webrtc/sdp/rtcsdp_lex.c"
 #include "app/webrtc/sdp/rtcsdp_lines.c"
+#include "app/webrtc/sdp/rtcsdp_ls.c"
 #include "app/webrtc/sdp/rtcsdp_mline.c"
 #include "app/webrtc/sdp/rtcsdp_offer.c"
+#include "app/webrtc/sdp/rtcsdp_param.c"
 #include "app/webrtc/sdp/rtcsdp_put.c"
 #include "app/webrtc/sdp/rtcsdp_rtp.c"
 #include "app/webrtc/sdp/rtcsdp_section.c"
@@ -194,6 +245,8 @@
 #include "tls/dtls/dtls13.c"
 #include "tls/dtls/dtls13_flight.c"
 #include "tls/dtls/dtls13_offer.c"
+#include "tls/dtls/dtls_cookie.c"
+#include "tls/dtls/dtls_cookie13.c"
 #include "tls/dtls/dtls_frag.c"
 #include "tls/dtls/dtls_hello.c"
 #include "tls/dtls/dtls_hs.c"
@@ -203,17 +256,22 @@
 #include "tls/dtls/dtls_post.c"
 #include "tls/dtls/dtls_timer.c"
 #include "tls/dtls/dtlsack.c"
+#include "tls/dtls/dtlsck.c"
 #include "tls/dtls/dtlsfl.c"
+#include "tls/dtls/dtlsfl_timer.c"
 #include "tls/dtls/dtlskdf.c"
 #include "tls/dtls/dtlsmsg.c"
 #include "tls/dtls/dtlsmsg_store.c"
+#include "tls/dtls/dtlspair.c"
 #include "tls/dtls/dtlsrec.c"
 #include "tls/dtls/dtlsrec_hdr13.c"
 #include "tls/dtls/dtlsrec_v12.c"
 #include "tls/dtls/dtlsrec_v13.c"
+#include "tls/handshake/core/hrr/hrr_build.c"
 #include "tls/handshake/core/tls/cert.c"
 #include "tls/handshake/core/tls/chguard.c"
 #include "tls/handshake/core/tls/ext_algs.c"
+#include "tls/handshake/core/tls/ext_block.c"
 #include "tls/handshake/core/tls/ext_keyshare.c"
 #include "tls/handshake/core/tls/handshake.c"
 #include "tls/handshake/core/tls/x25519.c"
@@ -246,9 +304,10 @@ static void fz_must(int ok) {
 
 /* ---- the application ---- */
 
-static void fz_send(void* ctx, const rtcaddr* to, wired_span dg) {
+static void fz_send(void* ctx, const rtcaddr* to, u8 dscp, wired_span dg) {
   (void)ctx;
-  fz_must(dg.n > 0 && dg.n <= WIRED_RTC_MTU && to->port < 4);
+  fz_must(dscp < 64);
+  fz_must(dg.n > 0 && dg.n <= WIRED_RTC_SEND_MAX && to->port < 4);
   fz_out[to->port] += dg.n;
 }
 
@@ -403,9 +462,93 @@ static void fz_plain(const u8* b, usz n) {
   free(m);
 }
 
+/* ---- another offer ---- */
+
+static char fz_sdp[20000];
+static usz  fz_sdp_n;
+
+static void fz_put(const char* fmt, ...) {
+  va_list a;
+  va_start(a, fmt);
+  fz_sdp_n +=
+      (usz)vsnprintf(fz_sdp + fz_sdp_n, sizeof fz_sdp - fz_sdp_n, fmt, a);
+  va_end(a);
+  fz_must(fz_sdp_n < sizeof fz_sdp);
+}
+
+static void fz_put_ice(const rtcpeer* p, u8 how) {
+  const icelite_remote* r = &p->g.ice.remote;
+  fz_put("a=ice-options:%s\r\n", how & 16 ? "ice2" : "trickle");
+  fz_put("a=ice-ufrag:%.*s%s\r\n", r->ufrag_n, r->ufrag, how & 8 ? "x" : "");
+  fz_put("a=ice-pwd:%.*s\r\na=fingerprint:sha-256 ", r->pwd_n, r->pwd);
+  for (int i = 0; i < 32; i++) {
+    fz_put(i ? ":%02X" : "%02X", p->g.peer_fp[i]);
+  }
+  fz_put("\r\na=setup:actpass\r\n");
+}
+
+/* k: 0-1 kind, 2 rejected, 3-4 direction, 5 another mid, 6 another number */
+static void fz_put_section(u8 k, unsigned i) {
+  static const char* const dir[4] = {
+      "sendrecv", "sendonly", "recvonly", "inactive"};
+  int      port = k & 4 ? 0 : 9;
+  unsigned mid = i + (k & 32 ? 20 : 0), pt = k & 64 ? 112 : 111;
+  if ((k & 3) == 3) {
+    fz_put(
+        "m=application %d UDP/DTLS/SCTP webrtc-datachannel\r\n"
+        "c=IN IP4 0.0.0.0\r\na=mid:%u\r\na=sctp-port:%u\r\n",
+        port, mid, k & 64 ? 5002 : 5000);
+    return;
+  }
+  pt -= (k & 3) == 1 ? 10 : 0;
+  fz_put(
+      "m=%s %d UDP/TLS/RTP/SAVPF %u\r\nc=IN IP4 0.0.0.0\r\na=mid:%u\r\n"
+      "a=rtcp-mux\r\na=%s\r\na=rtpmap:%u %s\r\n",
+      (k & 3) == 1 ? "video" : "audio", port, pt, mid, dir[k >> 3 & 3], pt,
+      (k & 3) == 1 ? "VP8/90000" : "opus/48000/2");
+}
+
+static void fz_offer_again(const rtcpeer* p, const u8* b, usz n) {
+  u8 how   = n ? b[0] : 0;
+  fz_sdp_n = 0;
+  n        = n > 1 ? n - 1 : 0;
+  fz_put(
+      "v=0\r\no=- %llu %llu IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\n"
+      "a=group:BUNDLE",
+      (unsigned long long)p->g.offer_id,
+      (unsigned long long)p->g.offer_ver + (how & 3));
+  for (usz i = 0; i < n; i++) {
+    if (!(b[1 + i] & 4)) {
+      fz_put(" %u", (unsigned)i + (b[1 + i] & 32 ? 20 : 0));
+    }
+  }
+  fz_put("\r\n");
+  fz_put_ice(p, how);
+  for (usz i = 0; i < n; i++) {
+    fz_put_section(b[1 + i], (unsigned)i);
+  }
+}
+
+static void fz_reoffer(const u8* b, usz n) {
+  static u8          ans[RTCSDP_ANSWER_MAX];
+  static rtcpeer_gen was;
+  rtcpeer*           p = &fz_slot[0];
+  wired_obuf         o = obuf_of(ans, n && b[0] & 4 ? 700 : sizeof ans);
+  fz_offer_again(p, b, n < 20 ? n : 20);
+  memcpy(&was, &p->g, sizeof was);
+  if (!wired_rtc_reoffer(
+          &fz_r, fz_now, (usz)p->age * WIRED_RTC_PEERS_MAX,
+          wired_span_of((const u8*)fz_sdp, fz_sdp_n), &o)) {
+    fz_must(o.len == 0);
+    fz_must(!p->used || !memcmp(&was, &p->g, sizeof was));
+  }
+}
+
 static void fz_record(u8 flags, const u8* b, usz n) {
   if (!fz_slot[0].used) {
     fz_feed(flags, b, n);
+  } else if (flags & 32) {
+    fz_reoffer(b, n);
   } else if (flags & 16) {
     fz_plain(b, n);
   } else if (flags & 4) {

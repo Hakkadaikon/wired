@@ -188,6 +188,34 @@ static int rtcpet_msg_from(int text, wired_span m) {
       rtcpet_dio(&rtcpet_b1));
 }
 
+/* RFC 8261 5, RFC 8899: messages use the packets the path was found to
+ * carry. The largest ones to probe are 1352 and 1412
+ * octets, and DTLS adds 22. */
+static void test_rtcpeer_data_path_size(void) {
+  static u8 msg[20000];
+  static const struct {
+    usz path;
+    u16 pkt;
+  } t[] = {{1 << 16, 1412}, {1380, 1352}, {1200, 1132}};
+  for (usz i = 0; i < sizeof t / sizeof *t; i++) {
+    const sctp* s = &rtcpet_slots[0].dc.s;
+    rtcpet_path   = t[i].path;
+    rtcpet_up(rtcpet_all);
+    rtcpet_channel(&rtcpet_b1);
+    for (int k = 0; k < 100; k++) { /* three probes of 16 s for a size */
+      rtcpet_check(&rtcpet_b1, &rtcpet_a1, (rtcpet_chk){0});
+      rtcpet_wait(&rtcpet_b1, 2000);
+    }
+    CHECK(s->plpmtu == t[i].pkt);
+    rtcpet_b1.msg_n = 0;
+    CHECK(wired_rtc_send_msg(
+        &rtcpet_r, (usz)rtcpet_b1.peer, 0, wired_span_of(msg, sizeof msg)));
+    rtcpet_wait(&rtcpet_b1, 200);
+    CHECK(rtcpet_b1.msg_n == sizeof msg);
+  }
+  rtcpet_path = 1 << 16;
+}
+
 /* Nothing goes out before the browser has opened its channel. */
 static void test_rtcpeer_data_messages(void) {
   rtcpet_br* b = &rtcpet_b1;
@@ -238,7 +266,7 @@ static void test_rtcpeer_data_full(void) {
 
 /* The next channel the browser opens takes over when the first is closed. */
 static void test_rtcpeer_data_channel_closes(void) {
-  const rtcdc_opt opt = {0, 0, 0};
+  const rtcdc_opt opt = {0, 0, 0, 0};
   rtcpet_br*      b   = &rtcpet_b1;
   rtcpet_up("d");
   rtcpet_channel(b);
@@ -304,6 +332,7 @@ void test_rtcpeer_data(void) {
   test_rtcpeer_refused_offers();
   test_rtcpeer_too_many_senders();
   test_rtcpeer_history_shares();
+  test_rtcpeer_data_path_size();
   test_rtcpeer_data_messages();
   test_rtcpeer_data_large();
   test_rtcpeer_data_full();
