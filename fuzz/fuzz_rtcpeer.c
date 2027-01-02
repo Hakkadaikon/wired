@@ -13,7 +13,9 @@
  *
  * Without 16 the input proves no DTLS identity: nothing may be reported, no
  * address that was not nominated may get more than three times what it sent,
- * and all together neither; else abort. With or without, each peer must end
+ * and all together neither; else abort. With 16, each RTP and RTCP datagram
+ * must open at the browser, no number may be used for two packets, and an SR
+ * must count the packets that left. With or without, each peer must end
  * once and leave nothing. Random octets are the same in each run. Hosted
  * build only -- mirrors tests/run.c's unity-include style, but this file
  * itself may use the standard library since it lives outside src/. Seeds:
@@ -303,6 +305,124 @@ static void fz_must(int ok) {
   }
 }
 
+/* ---- the browser's side ---- */
+
+/* The keys both directions use here. */
+static const u8 fz_key[16] = {1}, fz_salt[14] = {2};
+static srtp     fz_cli;
+
+/* A packet that came, by SSRC and number. */
+typedef struct {
+  u32 run, ssrc, sum;
+  u16 seq;
+} fz_pkt;
+
+#define FZ_PKTS (1u << 18)
+static fz_pkt fz_got[FZ_PKTS];
+static u32    fz_run; /* entries of earlier inputs are empty */
+static usz    fz_got_n;
+
+/* What came of one stream. */
+static struct {
+  u32 ssrc, packets, octets;
+} fz_strm[SRTP_SSRC_MAX];
+static usz fz_strm_n;
+
+static void fz_cli_start(void) {
+  fz_run++;
+  fz_got_n = fz_strm_n = 0;
+  (void)srtp_init(&fz_cli, SRTP_PROFILE_CM80, fz_key, fz_salt);
+}
+
+static u32 fz_sum(wired_span s) {
+  u32 h = 2166136261u;
+  for (usz i = 0; i < s.n; i++) {
+    h = (h ^ s.p[i]) * 16777619u;
+  }
+  return h;
+}
+
+/* The entry of the packet, or the free one where it goes. */
+static fz_pkt* fz_pkt_at(u32 ssrc, u16 seq) {
+  u32 i = (ssrc * 2654435761u + seq * 40503u) % FZ_PKTS;
+  while (fz_got[i].run == fz_run &&
+         (fz_got[i].ssrc != ssrc || fz_got[i].seq != seq)) {
+    i = (i + 1) % FZ_PKTS;
+  }
+  return &fz_got[i];
+}
+
+static usz fz_strm_of(u32 ssrc) {
+  usz i = 0;
+  while (i < fz_strm_n && fz_strm[i].ssrc != ssrc) {
+    i++;
+  }
+  return i;
+}
+
+static void fz_count(const rtp_hdr* h) {
+  usz i = fz_strm_of(h->ssrc);
+  fz_must(i < SRTP_SSRC_MAX);
+  if (i == fz_strm_n) {
+    fz_strm_n++;
+    fz_strm[i].ssrc    = h->ssrc;
+    fz_strm[i].packets = fz_strm[i].octets = 0;
+  }
+  fz_strm[i].packets++;
+  fz_strm[i].octets += (u32)h->payload.n;
+}
+
+/* A packet is sent again octet for octet: another one under its number would
+ * repeat an IV (RFC 3711 9.1). */
+static void fz_open_rtp(wired_span dg, u8* b, usz n) {
+  rtp_hdr h;
+  u32     sum = fz_sum(dg);
+  fz_pkt* k;
+  fz_must(rtp_parse(dg, &h));
+  k = fz_pkt_at(h.ssrc, h.seq);
+  if (k->run == fz_run) {
+    fz_must(k->sum == sum);
+    return;
+  }
+  fz_must(++fz_got_n < FZ_PKTS / 2);
+  *k = (fz_pkt){fz_run, h.ssrc, sum, h.seq};
+  fz_must(srtp_unprotect(&fz_cli, b, &n));
+  fz_must(rtp_parse(wired_span_of(b, n), &h));
+  fz_count(&h);
+}
+
+/* RFC 3550 6.4.1 */
+static void fz_check_sr(const rtcp_pkt* k) {
+  rtcp_sr sr;
+  usz     i;
+  if (!rtcp_get_sr(k, &sr)) {
+    return;
+  }
+  i = fz_strm_of(sr.ssrc);
+  fz_must(i < fz_strm_n);
+  fz_must(sr.packets == fz_strm[i].packets);
+  fz_must(sr.octets == fz_strm[i].octets);
+}
+
+static void fz_open_rtcp(u8* b, usz n) {
+  rtcp_pkt k;
+  usz      off = 0;
+  fz_must(srtcp_unprotect(&fz_cli, b, &n));
+  while (rtcp_next(wired_span_of(b, n), &off, &k)) {
+    fz_check_sr(&k);
+  }
+}
+
+static void fz_open(wired_span dg) {
+  u8 b[WIRED_RTC_SEND_MAX];
+  memcpy(b, dg.p, dg.n);
+  if (rtp_is_rtcp(dg)) {
+    fz_open_rtcp(b, dg.n);
+  } else {
+    fz_open_rtp(dg, b, dg.n);
+  }
+}
+
 /* ---- the application ---- */
 
 static void fz_send(void* ctx, const rtcaddr* to, u8 dscp, wired_span dg) {
@@ -310,6 +430,10 @@ static void fz_send(void* ctx, const rtcaddr* to, u8 dscp, wired_span dg) {
   fz_must(dscp < 64);
   fz_must(dg.n > 0 && dg.n <= WIRED_RTC_SEND_MAX && to->port < 4);
   fz_out[to->port] += dg.n;
+  if (dg.p[0] >= 128 && dg.p[0] < 192) {
+    fz_must(fz_known);
+    fz_open(dg);
+  }
 }
 
 static void fz_on_up(void* ctx, usz peer) {
@@ -336,13 +460,31 @@ static void fz_on_rtp(void* ctx, usz peer, usz m, const rtp_hdr* h) {
   (void)wired_rtc_send_rtp(&fz_r, peer, m, h->ts, h->marker, h->payload);
 }
 
+/* A frame goes out again in packets. Its last octet tells how many, and how
+ * many numbers are left out after each: so video waits. */
+static void fz_relay(usz peer, usz m, wired_span f) {
+  u8  b[1001] = {0x10}; /* RFC 7741 4.2: the start of a partition */
+  u8  how     = f.p[f.n - 1];
+  usz n       = u64_min(f.n, 1000);
+  memcpy(b + 1, f.p, n);
+  for (int i = 0; i <= (how & 31); i++) {
+    (void)wired_rtc_send_rtp(
+        &fz_r, peer, m, 1, i == (how & 31), wired_span_of(b, n + 1));
+    b[0] = 0;
+    for (int k = 0; k < how >> 5; k++) {
+      wired_rtc_skip_seq(&fz_r, peer, m);
+    }
+  }
+}
+
 static void fz_on_frame(void* ctx, usz peer, usz m, wired_span f, int key) {
   (void)ctx;
   (void)key;
   fz_must(fz_known && !fz_gone && m < RTCSDP_MEDIA_MAX);
   fz_read(f);
-  (void)wired_rtc_send_rtp(
-      &fz_r, peer, m, 1, 1, wired_span_of(f.p, u64_min(f.n, 1000)));
+  if (f.n) {
+    fz_relay(peer, m, f);
+  }
 }
 
 static void fz_on_keyreq(void* ctx, usz peer, usz m) {
@@ -431,14 +573,14 @@ static void fz_check(u8 flags, const u8* b, usz n) {
 }
 
 static void fz_come_up(rtcpeer* p) {
-  static const u8 key[16] = {1}, salt[14] = {2};
-  rtcaddr         at;
+  rtcaddr at;
   if (p->g.up || !icelite_selected(&p->g.ice, &at)) {
     return;
   }
   fz_known = 1;
-  (void)srtp_init(&p->g.in, SRTP_PROFILE_CM80, key, salt);
-  (void)srtp_init(&p->g.out, SRTP_PROFILE_CM80, key, salt);
+  fz_cli_start();
+  (void)srtp_init(&p->g.in, SRTP_PROFILE_CM80, fz_key, fz_salt);
+  (void)srtp_init(&p->g.out, SRTP_PROFILE_CM80, fz_key, fz_salt);
   rtcpeer_up(p);
 }
 
@@ -488,7 +630,8 @@ static void fz_put_ice(const rtcpeer* p, u8 how) {
   fz_put("\r\na=setup:actpass\r\n");
 }
 
-/* k: 0-1 kind, 2 rejected, 3-4 direction, 5 another mid, 6 another number */
+/* k: 0-1 kind, 2 rejected, 3-4 direction, 5 another mid, 6 another number, 7
+ * NACK */
 static void fz_put_section(u8 k, unsigned i) {
   static const char* const dir[4] = {
       "sendrecv", "sendonly", "recvonly", "inactive"};
@@ -507,6 +650,9 @@ static void fz_put_section(u8 k, unsigned i) {
       "a=rtcp-mux\r\na=%s\r\na=rtpmap:%u %s\r\n",
       (k & 3) == 1 ? "video" : "audio", port, pt, mid, dir[k >> 3 & 3], pt,
       (k & 3) == 1 ? "VP8/90000" : "opus/48000/2");
+  if (k & 128) {
+    fz_put("a=rtcp-fb:%u nack\r\n", pt);
+  }
 }
 
 static void fz_offer_again(const rtcpeer* p, const u8* b, usz n) {
