@@ -87,6 +87,8 @@ typedef struct {
   /** RFC 10069 2.1: path IDs 0 to max_paths - 1 are permitted, advertised as
    * initial_max_path_id (0x3e) = max_paths - 1; 0 = not advertised. */
   u32 max_paths;
+  /** RFC 9287 3: 1 leaves grease_quic_bit (0x2ab2) out; 0 advertises it. */
+  int no_grease_quic_bit;
 } stp_limits;
 
 /** The max_idle_timeout (ms) lim advertises: its field, or the built-in
