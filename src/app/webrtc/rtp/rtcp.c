@@ -1,5 +1,6 @@
 #include "app/webrtc/rtp/rtcp.h"
 
+#include "app/webrtc/rtp/rtcp_tcc.h"
 #include "common/bytes/util/be.h"
 #include "common/bytes/util/bytes.h"
 
@@ -20,17 +21,23 @@ static usz rtcp_pkt_len(wired_span dg, usz off) {
   return n <= dg.n - off ? n : 0;
 }
 
-static int rtcp_pad_ok(usz pad, usz body) {
-  return pad - 1 < body && pad % 4 == 0;
+/* Transport-wide feedback ends where its last time ends; browsers set P for
+ * the one to three octets up to the next 32 bits. */
+static usz rtcp_pad_unit(const u8* p) {
+  return (p[0] & 0x1f) == RTCP_FMT_TCC && p[1] == RTCP_PT_RTPFB ? 1 : 4;
 }
 
-/* Padding octets of the n-octet packet p, a multiple of 4 that leaves the
- * header (RFC 3550 6.4.1); n when the count is anything else. */
+static int rtcp_pad_ok(usz pad, usz body, usz unit) {
+  return pad - 1 < body && pad % unit == 0;
+}
+
+/* Padding octets of the n-octet packet p, a multiple of its unit that leaves
+ * the header (RFC 3550 6.4.1); n when the count is anything else. */
 static usz rtcp_pad_len(const u8* p, usz n) {
   if (!(p[0] & 0x20)) {
     return 0;
   }
-  return rtcp_pad_ok(p[n - 1], n - 4) ? p[n - 1] : n;
+  return rtcp_pad_ok(p[n - 1], n - 4, rtcp_pad_unit(p)) ? p[n - 1] : n;
 }
 
 int rtcp_next(wired_span dg, usz* off, rtcp_pkt* p) {

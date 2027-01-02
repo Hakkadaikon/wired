@@ -69,22 +69,34 @@ void rtptx_hist_init(rtptx_hist* h, rtptx_slot* slots, usz n) {
   }
 }
 
-void rtptx_hist_put(rtptx_hist* h, u64 now_ms, u16 seq, wired_span pkt) {
+int rtptx_hist_hold(rtptx_hist* h, u16 seq, wired_span pkt, usz pay) {
   rtptx_slot* s = &h->slots[seq % h->n];
   s->len        = 0;
   if (pkt.n > sizeof s->data) {
-    return;
+    return 0;
   }
   s->seq     = seq;
-  s->sent_ms = now_ms;
+  s->pay     = (u16)pay;
+  s->held    = 1;
   s->resends = 0;
-  h->credit  = (usz)u64_min(h->credit + pkt.n, RTPTX_CREDIT_MAX);
   s->len     = (u16)pkt.n;
   bytes_memcpy(s->data, pkt.p, pkt.n);
+  return 1;
 }
 
 static int rtptx_slot_has(const rtptx_slot* s, u16 seq) {
   return s->len != 0 && s->seq == seq;
+}
+
+const rtptx_slot* rtptx_hist_first(rtptx_hist* h, u64 now_ms, u16 seq) {
+  rtptx_slot* s = &h->slots[seq % h->n];
+  if (!rtptx_slot_has(s, seq) || !s->held) {
+    return 0;
+  }
+  s->held    = 0;
+  s->sent_ms = now_ms;
+  h->credit  = (usz)u64_min(h->credit + s->len, RTPTX_CREDIT_MAX);
+  return s;
 }
 
 /* Long enough since the packet last went out for a NACK to mean that. */
@@ -93,7 +105,7 @@ static int rtptx_slot_due(const rtptx_slot* s, u64 now_ms, u32 rtt_ms) {
 }
 
 static int rtptx_slot_allowed(const rtptx_hist* h, const rtptx_slot* s) {
-  return s->resends < RTPTX_RESENDS && s->len <= h->credit;
+  return !s->held && s->resends < RTPTX_RESENDS && s->len <= h->credit;
 }
 
 static int rtptx_slot_may(

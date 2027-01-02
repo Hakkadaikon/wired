@@ -30,6 +30,7 @@
 #define STUN_XOR_MAPPED_ADDRESS 0x0020 /**< RFC 8489 14.2 */
 #define STUN_PRIORITY 0x0024           /**< RFC 8445 16.1 */
 #define STUN_USE_CANDIDATE 0x0025      /**< RFC 8445 16.1 */
+#define STUN_SOFTWARE 0x8022           /**< RFC 8489 14.14 */
 #define STUN_FINGERPRINT 0x8028        /**< RFC 8489 14.7 */
 #define STUN_ICE_CONTROLLED 0x8029     /**< RFC 8445 16.1 */
 #define STUN_ICE_CONTROLLING 0x802a    /**< RFC 8445 16.1 */

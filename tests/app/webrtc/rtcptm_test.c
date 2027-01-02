@@ -26,7 +26,34 @@ static void test_rtcptm_interval(void) {
   rtcptmt_start(11, 2, 0);
   CHECK(rtcptm_interval(&rtcptmt_t) == 1200);
   rtcptm_init(&rtcptmt_t, 0, 0, 0, 100);        /* 3550-038 */
-  CHECK(rtcptm_interval(&rtcptmt_t) == 170666); /* 128 octets on 3/4 */
+  CHECK(rtcptm_interval(&rtcptmt_t) == 128000); /* 128 octets on 1 */
+}
+
+/* RFC 3556 2: RS and RR as given, in octets per second. Senders above their
+ * share of the members use both; without RR only senders speak, without RS
+ * they count like the others, and with neither nobody does. */
+static void test_rtcptm_share(void) {
+  rtcptmt_start(8, 2, 1);
+  rtcptm_share(&rtcptmt_t, 500, 500);
+  CHECK(rtcptm_interval(&rtcptmt_t) == 400); /* 2 senders on 500 */
+  rtcptmt_t.we_sent = 0;
+  CHECK(rtcptm_interval(&rtcptmt_t) == 1200); /* 6 others on 500 */
+  rtcptm_share(&rtcptmt_t, 100, 900); /* a quarter on a tenth: all on 1000 */
+  CHECK(rtcptm_interval(&rtcptmt_t) == 800);
+  rtcptm_share(&rtcptmt_t, 1000, 0);
+  CHECK(rtcptm_interval(&rtcptmt_t) == RTCPTM_NEVER);
+  CHECK(rtcptm_timeout(&rtcptmt_t) == 25000);
+  CHECK(rtcptm_early(&rtcptmt_t, 0, 1) == RTCPTM_DROP);
+  rtcptmt_t.we_sent = 1;
+  CHECK(rtcptm_interval(&rtcptmt_t) == 200);
+  rtcptm_share(&rtcptmt_t, 0, 1000);
+  CHECK(rtcptm_interval(&rtcptmt_t) == 800);
+  rtcptm_share(&rtcptmt_t, 0, 0);
+  CHECK(rtcptm_interval(&rtcptmt_t) == RTCPTM_NEVER);
+  (void)rtcptm_tick(&rtcptmt_t, 100000, 1);
+  CHECK(rtcptm_tick(&rtcptmt_t, 100000000, 1) == RTCPTM_NONE);
+  rtcptm_share(&rtcptmt_t, 100, 900); /* and again from the next offer on */
+  CHECK(rtcptm_tick(&rtcptmt_t, 100000000, 1) != RTCPTM_NONE);
 }
 
 /* 3550-040, 041: avg = size / 16 + avg * 15 / 16, headers included. */
@@ -118,6 +145,7 @@ static void test_rtcptm_no_random(void) {
 
 void test_rtcptm(void) {
   test_rtcptm_interval();
+  test_rtcptm_share();
   test_rtcptm_average();
   test_rtcptm_spread();
   test_rtcptm_reverse();

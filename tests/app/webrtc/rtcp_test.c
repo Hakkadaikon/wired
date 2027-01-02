@@ -1,6 +1,7 @@
 #include "app/webrtc/rtp/rtcp.h"
 
 #include "app/webrtc/rtp/rtcp_ccfb.h"
+#include "app/webrtc/rtp/rtcp_tcc.h"
 #include "common/bytes/util/be.h"
 #include "common/bytes/util/bytes.h"
 #include "rtp_vectors.h"
@@ -266,6 +267,7 @@ static rtcp_cc_log rtcpt_cc[2];
 static void test_rtcp_ccfb_write(void) {
   const u64  now = 100000;
   wired_obuf out = obuf_of(rtcpt_buf, sizeof rtcpt_buf);
+  usz        at  = 0;
   bytes_memset(rtcpt_buf, 0xee, sizeof rtcpt_buf); /* GHSA-cm54-xp5w-wc34 */
   rtcp_cc_init(&rtcpt_cc[0], 0x01020304);
   rtcp_cc_init(&rtcpt_cc[1], 0x05060708);
@@ -275,8 +277,9 @@ static void test_rtcp_ccfb_write(void) {
   rtcp_cc_on_rtp(&rtcpt_cc[1], now - 9000, 9, 0);
   rtcp_cc_on_rtp(&rtcpt_cc[1], now + 1, 10, 0);
   CHECK(
-      rtcp_put_ccfb(&out, 0x99, now, 0x0000123456780000, rtcpt_cc, 2) ==
+      rtcp_put_ccfb(&out, 0x99, now, 0x0000123456780000, rtcpt_cc, 2, &at) ==
       sizeof rtcpv_ccfb);
+  CHECK(at == 2);
   CHECK(bytes_span_eq(
       wired_span_of(rtcpt_buf, out.len),
       wired_span_of(rtcpv_ccfb, sizeof rtcpv_ccfb)));
@@ -285,10 +288,10 @@ static void test_rtcp_ccfb_write(void) {
 /* One report over stream 0; the block read back. */
 static rtcp_cc_block rtcpt_report(u64 now) {
   wired_obuf    out = obuf_of(rtcpt_buf, sizeof rtcpt_buf);
-  usz           off = 0, at = 0;
+  usz           off = 0, at = 0, from = 0;
   rtcp_pkt      p;
   rtcp_cc_block b = {0, 0, {0, 0}};
-  CHECK(rtcp_put_ccfb(&out, 1, now, 0, rtcpt_cc, 1) == out.len);
+  CHECK(rtcp_put_ccfb(&out, 1, now, 0, rtcpt_cc, 1, &from) == out.len);
   CHECK(rtcp_next(wired_span_of(rtcpt_buf, out.len), &off, &p) == 1);
   CHECK(rtcp_cc_next(&p, &at, &b) == 1);
   CHECK(rtcp_cc_next(&p, &at, &b) == 0);
@@ -321,6 +324,191 @@ static void test_rtcp_ccfb_ranges(void) {
   CHECK(b.metrics.n == 2 * RTCP_CC_LOG);
   rtcp_cc_on_rtp(&rtcpt_cc[0], 61, 1000 - RTCP_CC_LOG, 0); /* too old */
   CHECK(rtcpt_report(70).metrics.n == 0);
+}
+
+/* Every live stream is reported on, in as many packets as it takes. */
+static void test_rtcp_ccfb_split(void) {
+  static rtcp_cc_log l[4];
+  wired_obuf         out;
+  usz                at = 0, n = 0, len;
+  for (u32 i = 0; i < 4; i++) {
+    rtcp_cc_init(&l[i], i);
+    for (u16 s = 0; i != 1 && s < 200; s++) { /* 408 octets each */
+      rtcp_cc_on_rtp(&l[i], 10, s, 0);
+    }
+  }
+  out = obuf_of(rtcpt_buf, 419);
+  CHECK(rtcp_put_ccfb(&out, 9, 20, 0, l, 4, &at) == 0 && at == 0);
+  out = obuf_of(rtcpt_buf, 1000);
+  while ((len = rtcp_put_ccfb(&out, 9, 20, 0, l, 4, &at)) != 0) {
+    CHECK(len == (n ? 420 : 828) && at == (n ? 4 : 3));
+    out.len = 0;
+    n++;
+  }
+  CHECK(n == 2 && out.len == 0);
+}
+
+/* ---- transport-wide feedback ---- */
+
+/* Both directions against octets worked out by hand from the draft's 3.1: 3
+ * at 1000 ms, 4 missing, 5 at 1010 ms, 6 at 1009 ms. 1000 ms are 15 times 64
+ * and 40 ms. */
+static const u8 rtcpv_tcc[] = {
+    0x8f, 205,  0,    6,    0, 0, 0,  1, 0, 0, 0, 2, /* head */
+    0,    3,    0,    4,    0, 0, 15, 7, /* 4 from 3 on, 15 * 64, no. 7 */
+    0xd1, 0x80,                    /* 2 bits each: small, none, small, large */
+    160,  40,   0xff, 0xfc, 0, 0}; /* 40 ms, 10 ms, -1 ms */
+
+static void test_rtcp_tcc_put(void) {
+  rtcp_cc_log l;
+  u8          count = 7;
+  wired_obuf  out   = obuf_of(rtcpt_buf, sizeof rtcpt_buf);
+  rtcp_cc_init(&l, 0);
+  CHECK(rtcp_put_tcc(&out, 1, 2, &l, &count) == 0);
+  rtcp_cc_on_rtp(&l, 1000, 3, 0);
+  rtcp_cc_on_rtp(&l, 1009, 6, 0);
+  rtcp_cc_on_rtp(&l, 1010, 5, 0);
+  out.cap = 30;
+  CHECK(rtcp_put_tcc(&out, 1, 2, &l, &count) == 0 && count == 7);
+  out.cap = sizeof rtcpt_buf;
+  CHECK(rtcp_put_tcc(&out, 1, 2, &l, &count) == sizeof rtcpv_tcc);
+  CHECK(bytes_span_eq(
+      wired_span_of(rtcpt_buf, out.len),
+      wired_span_of(rtcpv_tcc, sizeof rtcpv_tcc)));
+  CHECK(count == 8 && rtcp_put_tcc(&out, 1, 2, &l, &count) == 0);
+  out.len = 0;
+  rtcp_cc_on_rtp(&l, 1020, 4, 0); /* 3.1.1: what was reported is not again */
+  CHECK(rtcp_put_tcc(&out, 1, 2, &l, &count) == 24);
+  CHECK(rtcpt_buf[13] == 4 && rtcpt_buf[15] == 3);
+  CHECK(rtcpt_buf[20] == 0xd0 && rtcpt_buf[21] == 0);
+}
+
+static int rtcpt_tcc(const u8* fci, usz n, rtcp_tcc_rd* r) {
+  rtcp_pkt p = {RTCP_PT_RTPFB, RTCP_FMT_TCC, {rtcpt_buf, 8 + n}};
+  bytes_memset(rtcpt_buf, 0, 8);
+  bytes_memcpy(rtcpt_buf + 8, fci, n);
+  return rtcp_tcc_open(&p, r);
+}
+
+static void test_rtcp_tcc_get(void) {
+  rtcp_tcc_rd  r;
+  rtcp_tcc_pkt k;
+  CHECK(rtcpt_tcc(rtcpv_tcc + 12, sizeof rtcpv_tcc - 12, &r) == 1);
+  CHECK(rtcp_tcc_next(&r, &k) && k.seq == 3 && k.got && k.at == 4000);
+  CHECK(rtcp_tcc_next(&r, &k) && k.seq == 4 && !k.got && !k.when);
+  CHECK(rtcp_tcc_next(&r, &k) && k.seq == 5 && k.when && k.at == 4040);
+  CHECK(rtcp_tcc_next(&r, &k) && k.seq == 6 && k.at == 4036);
+  CHECK(rtcp_tcc_next(&r, &k) == 0);
+}
+
+/* 3.1.3, 3.1.4: runs, an empty one among them, and the draft's example of
+ * one-bit symbols; and a time before the zero of the clock. */
+static void test_rtcp_tcc_chunks(void) {
+  static const u8 b[] = {0xff, 0xff, 0, 18, 0xff, 0xff, 0xff, 0,
+                         0x60, 2,    0, 0,  0,    2,    0x9f, 0x1c,
+                         1,    2,    3, 4,  5,    6,    7,    8};
+  rtcp_tcc_rd     r;
+  rtcp_tcc_pkt    k;
+  u32             got = 0, n = 0;
+  CHECK(rtcpt_tcc(b, sizeof b, &r) == 1);
+  while (rtcp_tcc_next(&r, &k)) {
+    got |= (u32)k.got << n++;
+    CHECK(k.when == (k.got && n > 2));
+  }
+  /* 2 without a time, 2 missing, then 0 11111 000 111 00 */
+  CHECK(n == 18 && got == 0xe3e3);
+  CHECK(k.seq == 16 && r.at == -256 + 36);
+}
+
+/* A report of Firefox 152 as it came: two octets of padding. */
+static void test_rtcp_tcc_firefox(void) {
+  static const u8  b[28] = {0xaf, 0xcd, 0,    6,    0x86, 0xa7, 0x15,
+                            0xad, 0x65, 0x6d, 0x1f, 0x58, 0,    0xdc,
+                            0,    4,    0,    0x10, 0x8f, 0x37, 0x20,
+                            4,    0x58, 0x3c, 0x1f, 0x30, 0,    2};
+  const wired_span dg    = wired_span_of(b, sizeof b);
+  const i64        t0    = 0x108fll * 64 * RTCP_TCC_PER_MS;
+  rtcp_tcc_rd      r;
+  rtcp_tcc_pkt     k;
+  rtcp_pkt         p;
+  usz              off = 0;
+  CHECK(rtcp_check(dg, 1) && rtcp_next(dg, &off, &p) && off == sizeof b);
+  CHECK(rtcp_tcc_open(&p, &r) && rtcp_tcc_next(&r, &k));
+  CHECK(k.seq == 220 && k.got && k.at == t0 + 0x58);
+  CHECK(rtcp_tcc_next(&r, &k) && rtcp_tcc_next(&r, &k));
+  CHECK(rtcp_tcc_next(&r, &k) && k.seq == 223);
+  CHECK(k.at == t0 + 0x58 + 0x3c + 0x1f + 0x30 && !rtcp_tcc_next(&r, &k));
+}
+
+static void test_rtcp_tcc_refused(void) {
+  static const u8 big[]  = {0, 0, 8, 1, 0, 0, 0, 0, 0x08, 1, 0, 0};
+  static const u8 cut[]  = {0, 0, 0, 20, 0, 0, 0, 0, 0xbf, 0xff, 0, 0};
+  static const u8 none[] = {0, 0, 0, 2, 0, 0, 0, 0, 0x40, 2, 0, 1};
+  rtcp_tcc_rd     r;
+  rtcp_tcc_pkt    k;
+  rtcp_pkt        p = {RTCP_PT_PSFB, RTCP_FMT_TCC, {rtcpt_buf, 20}};
+  CHECK(rtcpt_tcc(big, sizeof big, &r) == 0); /* over RTCP_TCC_MAX */
+  CHECK(rtcpt_tcc(cut, 10, &r) == 0);         /* 14 of 20 */
+  CHECK(rtcpt_tcc(cut, 4, &r) == 0);
+  CHECK(rtcp_tcc_open(&p, &r) == 0);
+  CHECK(rtcpt_tcc(none, sizeof none, &r) == 1);
+  CHECK(rtcp_tcc_next(&r, &k) == 1);
+  CHECK(rtcp_tcc_next(&r, &k) == 0 && rtcp_tcc_next(&r, &k) == 0);
+}
+
+/* goog-remb: the packet Chrome sent for 8927168 bit/s, as pion's tests have
+ * it, and its largest value. */
+static void test_rtcp_remb(void) {
+  static const u8 want[24] = {143, 206, 0,  5,   0,  0,   0,   1,
+                              0,   0,   0,  0,   82, 69,  77,  66,
+                              1,   26,  32, 223, 72, 116, 237, 22};
+  const u32       ssrc     = 1215622422;
+  wired_obuf      out      = obuf_of(rtcpt_buf, sizeof rtcpt_buf);
+  rtcp_pkt        p        = {RTCP_PT_PSFB, RTCP_FMT_AFB, {want + 4, 20}};
+  u8              b[20];
+  u64             bps = 0;
+  CHECK(rtcp_get_remb(&p, &bps) == 1 && bps == 8927168);
+  CHECK(rtcp_put_remb(&out, 1, 8927168, &ssrc, 1) == 24);
+  CHECK(bytes_span_eq(wired_span_of(rtcpt_buf, 24), wired_span_of(want, 24)));
+  out.len = 0;
+  CHECK(rtcp_put_remb(&out, 1, 8927167, &ssrc, 1) == 24);
+  CHECK(rtcpt_buf[19] == 222); /* never more than asked for */
+  bytes_memcpy(b, want + 4, sizeof b);
+  p.body = wired_span_of(b, sizeof b);
+  b[13] = b[14] = b[15] = 0xff;
+  CHECK(rtcp_get_remb(&p, &bps) == 1 && bps == (u64)-1);
+  b[13] = 0;
+  b[14] = 0;
+  b[15] = 0;
+  CHECK(rtcp_get_remb(&p, &bps) == 1 && bps == 0);
+  b[8] = 'X';
+  CHECK(rtcp_get_remb(&p, &bps) == 0);
+  p.body = wired_span_of(want + 4, 12);
+  CHECK(rtcp_get_remb(&p, &bps) == 0);
+}
+
+/* RFC 3550 6.5: the chunks with an item, past those without it; a length
+ * that passes the end stops the walk (3550-077). */
+static void test_rtcp_sdes_walk(void) {
+  static const u8 b[] = {0, 0, 0, 1, 1,  1, 'a', 0,               /* CNAME */
+                         0, 0, 0, 2, 15, 1, '7', 1, 1, 'b', 0, 0, /* MID */
+                         0, 0, 0, 3, 15, 1, '8', 0};
+  rtcp_pkt        p   = {RTCP_PT_SDES, 3, {b, sizeof b}};
+  usz             off = 0;
+  u32             ssrc;
+  wired_span      mid;
+  CHECK(rtcp_sdes_next(&p, &off, RTCP_SDES_MID, &ssrc, &mid) == 1);
+  CHECK(ssrc == 2 && mid.n == 1 && mid.p[0] == '7');
+  CHECK(rtcp_sdes_next(&p, &off, RTCP_SDES_MID, &ssrc, &mid) == 1);
+  CHECK(ssrc == 3 && mid.p[0] == '8');
+  CHECK(rtcp_sdes_next(&p, &off, RTCP_SDES_MID, &ssrc, &mid) == 0);
+  off      = 0;
+  p.body.n = sizeof b - 2;
+  CHECK(rtcp_sdes_next(&p, &off, RTCP_SDES_MID, &ssrc, &mid) == 1);
+  CHECK(rtcp_sdes_next(&p, &off, RTCP_SDES_MID, &ssrc, &mid) == 0);
+  p.pt = RTCP_PT_BYE;
+  off  = 0;
+  CHECK(rtcp_sdes_next(&p, &off, RTCP_SDES_MID, &ssrc, &mid) == 0);
 }
 
 static void test_rtcp_ccfb_read(void) {
@@ -364,4 +552,12 @@ void test_rtcp(void) {
   test_rtcp_ccfb_write();
   test_rtcp_ccfb_ranges();
   test_rtcp_ccfb_read();
+  test_rtcp_ccfb_split();
+  test_rtcp_tcc_put();
+  test_rtcp_tcc_get();
+  test_rtcp_tcc_chunks();
+  test_rtcp_tcc_firefox();
+  test_rtcp_tcc_refused();
+  test_rtcp_remb();
+  test_rtcp_sdes_walk();
 }

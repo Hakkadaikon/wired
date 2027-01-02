@@ -83,28 +83,43 @@ static int rtcp_items_find(wired_span b, usz* off, u8 type, wired_span* text) {
   return 0;
 }
 
+/* Where the list ends whose item off is. */
+static usz rtcp_items_end(wired_span b, usz off) {
+  while (rtcp_item_ok(b, off)) {
+    off += 2 + (usz)b.p[off + 1];
+  }
+  return off;
+}
+
 /* The chunk after the item list that ends at off; an item cut off by the
  * end stops the whole walk. */
 static usz rtcp_chunk_next(wired_span b, usz off) {
   return off < b.n && b.p[off] == 0 ? (off / 4 + 1) * 4 : b.n;
 }
 
-/* The chunk at off is ssrc's: its items are worth reading. */
-static u8 rtcp_chunk_type(wired_span b, usz off, u32 ssrc, u8 type) {
-  return be_get_be32(b.p + off) == ssrc ? type : 0; /* 0 matches no item */
+static int rtcp_sdes_more(const rtcp_pkt* p, usz off) {
+  return p->pt == RTCP_PT_SDES && off + 4 <= p->body.n;
 }
 
-static int rtcp_sdes_find(wired_span b, u32 ssrc, u8 type, wired_span* text) {
-  for (usz off = 0; off + 4 <= b.n; off = rtcp_chunk_next(b, off)) {
-    u8 want = rtcp_chunk_type(b, off, ssrc, type);
-    off += 4;
-    if (rtcp_items_find(b, &off, want, text)) {
+int rtcp_sdes_next(
+    const rtcp_pkt* p, usz* off, u8 type, u32* ssrc, wired_span* text) {
+  int found = 0;
+  while (!found && rtcp_sdes_more(p, *off)) {
+    *ssrc = be_get_be32(p->body.p + *off);
+    *off += 4;
+    found = rtcp_items_find(p->body, off, type, text);
+    *off  = rtcp_chunk_next(p->body, rtcp_items_end(p->body, *off));
+  }
+  return found;
+}
+
+int rtcp_get_sdes(const rtcp_pkt* p, u32 ssrc, u8 type, wired_span* text) {
+  usz off = 0;
+  u32 of;
+  while (rtcp_sdes_next(p, &off, type, &of, text)) {
+    if (of == ssrc) {
       return 1;
     }
   }
   return 0;
-}
-
-int rtcp_get_sdes(const rtcp_pkt* p, u32 ssrc, u8 type, wired_span* text) {
-  return p->pt == RTCP_PT_SDES && rtcp_sdes_find(p->body, ssrc, type, text);
 }

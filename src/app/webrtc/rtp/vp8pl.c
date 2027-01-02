@@ -52,6 +52,24 @@ int vp8pl_is_key(wired_span frame) {
          be_get_be32(frame.p + 2) << 8 == 0x9d012a00u;
 }
 
+/* RFC 6386 9.1: 14 bits each, low octet first, above them the scale. */
+static u16 vp8pl_dim(const u8* b) { return (u16)((b[1] & 0x3f) << 8 | b[0]); }
+
+static vp8pl_info vp8pl_info_of(wired_span v) {
+  return vp8pl_is_key(v)
+             ? (vp8pl_info){1, vp8pl_dim(v.p + 6), vp8pl_dim(v.p + 8)}
+             : (vp8pl_info){0};
+}
+
+int vp8pl_look(wired_span payload, vp8pl_info* f) {
+  vp8pl_desc d;
+  if (!vp8pl_desc_read(payload, &d) || !d.start) {
+    return 0;
+  }
+  *f = vp8pl_info_of(bytes_sub(payload, d.len, payload.n));
+  return 1;
+}
+
 /* A payload header that can be: P = 1, or a real key frame. */
 static int vp8pl_frame_ok(wired_span frame) {
   return frame.n >= VP8PL_HDR && ((frame.p[0] & 1) || vp8pl_is_key(frame));

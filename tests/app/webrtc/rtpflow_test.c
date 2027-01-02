@@ -158,6 +158,29 @@ static void test_rtcp_ntp(void) {
 
 static rtptx_slot rtpft_slots[8];
 
+/* A packet that waits for its turn is not there for a NACK before it was
+ * sent, and its round trip starts then. */
+static void test_rtptx_held(void) {
+  rtptx_hist        h;
+  const rtptx_slot* s;
+  rtptx_hist_init(&h, rtpft_slots, 8);
+  CHECK(rtptx_hist_hold(&h, 3, wired_span_of((const u8*)"abc", 3), 2) == 1);
+  CHECK(rtptx_hist_get(&h, 1000, 50, 3).n == 0);
+  CHECK(rtptx_hist_first(&h, 1000, 11) == 0);
+  s = rtptx_hist_first(&h, 1000, 3);
+  CHECK(s && s->len == 3 && s->pay == 2 && s->data[0] == 'a');
+  CHECK(rtptx_hist_first(&h, 1000, 3) == 0);
+  CHECK(rtptx_hist_get(&h, 1049, 50, 3).n == 0);
+  CHECK(rtptx_hist_get(&h, 1050, 50, 3).n == 3);
+}
+
+/* Held and sent at once. */
+static void rtpft_keep(rtptx_hist* h, u64 now_ms, u16 seq, wired_span pkt) {
+  if (rtptx_hist_hold(h, seq, pkt, 0)) {
+    CHECK(rtptx_hist_first(h, now_ms, seq) != 0);
+  }
+}
+
 /* 4585-040, 8834-041 */
 static void test_rtptx_history(void) {
   rtptx_hist h;
@@ -165,20 +188,20 @@ static void test_rtptx_history(void) {
   u8         big[RTP_PKT_MAX + 1] = {0};
   rtptx_hist_init(&h, rtpft_slots, 8);
   CHECK(rtptx_hist_get(&h, 0, 0, 0).n == 0);
-  rtptx_hist_put(&h, 100, 65535, wired_span_of((const u8*)"abc", 3));
-  rtptx_hist_put(&h, 100, 0, wired_span_of((const u8*)"de", 2));
-  rtptx_hist_put(&h, 100, 1, wired_span_of((const u8*)"ghi", 3));
+  rtpft_keep(&h, 100, 65535, wired_span_of((const u8*)"abc", 3));
+  rtpft_keep(&h, 100, 0, wired_span_of((const u8*)"de", 2));
+  rtpft_keep(&h, 100, 1, wired_span_of((const u8*)"ghi", 3));
   CHECK(rtptx_hist_get(&h, 149, 50, 65535).n == 0); /* just sent */
   got = rtptx_hist_get(&h, 150, 50, 65535);
   CHECK(bytes_span_eq(got, wired_span_of((const u8*)"abc", 3)));
   CHECK(rtptx_hist_get(&h, 199, 50, 65535).n == 0); /* just sent again */
   CHECK(rtptx_hist_get(&h, 200, 50, 65535).n == 3);
   CHECK(rtptx_hist_get(&h, 200, 50, 65527).n == 0); /* same slot */
-  rtptx_hist_put(&h, 200, 8, wired_span_of((const u8*)"f", 1));
+  rtpft_keep(&h, 200, 8, wired_span_of((const u8*)"f", 1));
   CHECK(rtptx_hist_get(&h, 300, 50, 0).n == 0); /* overwritten */
-  rtptx_hist_put(&h, 200, 8, wired_span_of(big, sizeof big));
+  rtpft_keep(&h, 200, 8, wired_span_of(big, sizeof big));
   CHECK(rtptx_hist_get(&h, 300, 50, 8).n == 0);
-  rtptx_hist_put(&h, 200, 8, wired_span_of(big, RTP_PKT_MAX));
+  rtpft_keep(&h, 200, 8, wired_span_of(big, RTP_PKT_MAX));
   CHECK(rtptx_hist_get(&h, 300, 50, 8).n == RTP_PKT_MAX);
 }
 
@@ -190,7 +213,7 @@ static void test_rtptx_nack_flood(void) {
   usz        given     = 0;
   rtptx_hist_init(&h, rtpft_slots, 8);
   for (u16 seq = 0; seq < 8; seq++) { /* credit for 8 */
-    rtptx_hist_put(&h, 0, seq, wired_span_of(pkt, sizeof pkt));
+    rtpft_keep(&h, 0, seq, wired_span_of(pkt, sizeof pkt));
   }
   CHECK(rtptx_hist_get(&h, RTPTX_RESEND_MIN_MS - 1, 0, 3).n == 0);
   CHECK(rtptx_hist_get(&h, RTPTX_RESEND_MIN_MS, 0, 3).n == 1000);
@@ -200,7 +223,7 @@ static void test_rtptx_nack_flood(void) {
   }
   CHECK(given == 7000); /* never more than was sent first */
   for (usz i = 0; i < 20; i++) {
-    rtptx_hist_put(&h, 2000, 1, wired_span_of(pkt, sizeof pkt));
+    rtpft_keep(&h, 2000, 1, wired_span_of(pkt, sizeof pkt));
   }
   given = 0;
   for (u64 now = 2000; now < 9000; now++) {
@@ -208,7 +231,7 @@ static void test_rtptx_nack_flood(void) {
   }
   CHECK(given == RTPTX_RESENDS * 1000);
   for (usz i = 0; i < 1000; i++) {
-    rtptx_hist_put(&h, 9000, 1, wired_span_of(pkt, sizeof pkt));
+    rtpft_keep(&h, 9000, 1, wired_span_of(pkt, sizeof pkt));
   }
   CHECK(h.credit == RTPTX_CREDIT_MAX);
 }
@@ -360,6 +383,7 @@ static void test_rtpjb_packet_past_a_slot(void) {
 }
 
 void test_rtpflow(void) {
+  test_rtptx_held();
   test_rtprx_matches_rfc3550_code();
   test_rtprx_jumps();
   test_rtprx_duplicates();

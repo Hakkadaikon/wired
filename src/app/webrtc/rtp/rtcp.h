@@ -23,7 +23,8 @@
 #define RTCP_FMT_CCFB 11 /**< congestion control feedback (RFC 8888 3.1) */
 /** FMT values of RTCP_PT_PSFB. */
 #define RTCP_FMT_PLI 1
-#define RTCP_FMT_FIR 4 /**< full intra request: send a key frame */
+#define RTCP_FMT_FIR 4  /**< full intra request: send a key frame */
+#define RTCP_FMT_AFB 15 /**< application layer feedback, REMB among it */
 
 /** SDES item types (RFC 3550 6.5.1, RFC 9143 15.1). */
 #define RTCP_SDES_CNAME 1
@@ -99,6 +100,17 @@ int rtcp_get_rb(const rtcp_pkt* p, usz i, rtcp_rb* rb);
  * @return 1 when found */
 int rtcp_get_sdes(const rtcp_pkt* p, u32 ssrc, u8 type, wired_span* text);
 
+/** Walk the chunks of an SDES that have an item of one type.
+ *
+ * @param p    an SDES packet; any other has none
+ * @param off  start with 0
+ * @param type RTCP_SDES_*
+ * @param ssrc receives the chunk's source
+ * @param text receives a view of the text, into the datagram
+ * @return 1, or 0 at the end or where the lengths do not fit */
+int rtcp_sdes_next(
+    const rtcp_pkt* p, usz* off, u8 type, u32* ssrc, wired_span* text);
+
 /** SSRC i of a BYE (RFC 3550 6.6). @return 1, or 0 when there is none */
 int rtcp_get_bye(const rtcp_pkt* p, usz i, u32* ssrc);
 
@@ -151,6 +163,17 @@ usz rtcp_put_nack(
 
 /** Append a picture loss indication (RFC 4585 6.3.1). */
 usz rtcp_put_pli(wired_obuf* out, u32 sender, u32 media);
+
+/** Read a receiver's estimate of the bandwidth (goog-remb,
+ * draft-alvestrand-rmcat-remb-03 2.2).
+ * @param p the packet
+ * @param bps receives bit/s, at most 2^64 - 1
+ * @return 1, or 0 when p is something else */
+int rtcp_get_remb(const rtcp_pkt* p, u64* bps);
+
+/** Append one for n streams (at most 255). The value is rounded down to 18
+ * bits. */
+usz rtcp_put_remb(wired_obuf* out, u32 sender, u64 bps, const u32* ssrc, usz n);
 
 /** Append a 4-octet RTCP header and the two SSRCs of a feedback message
  * whose FCI takes fci octets (a multiple of 4), once all of it fits.

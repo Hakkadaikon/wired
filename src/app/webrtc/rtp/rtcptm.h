@@ -29,7 +29,8 @@ enum {
 
 /** Timer state. Names follow RFC 3550 6.3 and RFC 4585 3.4. */
 typedef struct {
-  u32 bw;          /**< RTCP bandwidth, octets per second, above 0 */
+  u32 tx_bw;       /**< RTCP octets per second of all senders */
+  u32 rx_bw;       /**< and of all others (RFC 3556: RS and RR) */
   u32 rr_ms;       /**< T_rr_interval: least time between regular packets */
   u32 avg16;       /**< avg_rtcp_size, times 16 */
   u32 members;     /**< SSRCs in the session, ours included */
@@ -47,11 +48,20 @@ typedef struct {
  *
  * @param t      timer state, overwritten
  * @param now_ms clock
- * @param bw     RTCP octets per second: 5% of the session bandwidth, or the
- *               b=RS and b=RR values (RFC 3550 6.2, RFC 3556)
+ * @param bw     RTCP octets per second, 5% of the session bandwidth: a
+ *               quarter for senders (RFC 3550 6.2); see rtcptm_share()
  * @param rr_ms  T_rr_interval, 0 = none
  * @param size   expected octets of the first packet, protected */
 void rtcptm_init(rtcptm* t, u64 now_ms, u32 bw, u32 rr_ms, usz size);
+
+/** Use other shares from the next interval on (RFC 3550 6.2, RFC 3556 2).
+ * With rx 0 only senders send RTCP, with tx 0 senders count like the others,
+ * and with both 0 nobody sends any.
+ *
+ * @param t  timer state
+ * @param tx octets per second of all senders
+ * @param rx octets per second of all others */
+void rtcptm_share(rtcptm* t, u32 tx, u32 rx);
 
 /** Note the session's size after a member came, left (BYE), timed out, or
  * started or stopped sending. Fewer members than before pull the next
@@ -82,6 +92,9 @@ int rtcptm_early(rtcptm* t, u64 now_ms, u32 max_delay_ms);
  * the fixed 5 s minimum, whatever interval is used to send (RFC 3550 6.3.5,
  * RFC 8834 4.1). */
 u64 rtcptm_timeout(const rtcptm* t);
+
+/** rtcptm_interval() when no RTCP may be sent: 34 years. */
+#define RTCPTM_NEVER (1ull << 40)
 
 /** The current interval T_rr. A source silent for two of them is no longer a
  * sender (RFC 3550 6.3.5, 6.3.8). */

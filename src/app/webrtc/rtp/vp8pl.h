@@ -27,6 +27,17 @@ int vp8pl_desc_read(wired_span payload, vp8pl_desc* d);
  * of RFC 6386 9.1. */
 int vp8pl_is_key(wired_span frame);
 
+/** What the first packet of a frame tells. */
+typedef struct {
+  u8  key;    /**< a key frame; the rest is 0 otherwise */
+  u16 width;  /**< in pixels */
+  u16 height; /**< in pixels */
+} vp8pl_info;
+
+/** Look at the start of a frame.
+ * @return 1, or 0 when payload does not hold one */
+int vp8pl_look(wired_span payload, vp8pl_info* f);
+
 /** Where frames go.
  * views: ctx=caller */
 typedef struct {

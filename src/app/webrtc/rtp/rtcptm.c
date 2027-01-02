@@ -7,18 +7,20 @@
 /* RFC 3550 6.3.1: the fixed minimum, for timeouts only (6.2). */
 #define RTCPTM_TMIN_MS 5000
 
-/* avg_rtcp_size * n / (bandwidth * quarters / 4), in ms. */
-static u64 rtcptm_nc(const rtcptm* t, u32 n, u32 quarters) {
-  return (u64)t->avg16 * n * 1000 * 4 / 16 / ((u64)t->bw * quarters);
+/* avg_rtcp_size * n / bw, in ms. */
+static u64 rtcptm_nc(const rtcptm* t, u32 n, u64 bw) {
+  return bw ? (u64)t->avg16 * n * 1000 / 16 / bw : RTCPTM_NEVER;
 }
 
-/* n * C of 6.3.1 step 1, for a sender or a receiver. */
+/* n * C of 6.3.1 step 1 as RFC 3556 2 has it, for a sender or a receiver:
+ * senders have a share of their own as long as they are no more than it. */
 static u64 rtcptm_calc(const rtcptm* t, int sender) {
-  if (t->senders * 4 > t->members) {
-    return rtcptm_nc(t, t->members, 4);
+  u64 both = (u64)t->tx_bw + t->rx_bw;
+  if (t->senders * both > (u64)t->members * t->tx_bw) {
+    return rtcptm_nc(t, t->members, both);
   }
-  return sender ? rtcptm_nc(t, t->senders, 1)
-                : rtcptm_nc(t, t->members - t->senders, 3);
+  return sender ? rtcptm_nc(t, t->senders, t->tx_bw)
+                : rtcptm_nc(t, t->members - t->senders, t->rx_bw);
 }
 
 /* ms times a random factor from 0.5 to 1.5. Without random octets the
@@ -34,9 +36,18 @@ static u64 rtcptm_draw(const rtcptm* t) {
   return rtcptm_dither(rtcptm_calc(t, t->we_sent)) * 100000 / 121828;
 }
 
+void rtcptm_share(rtcptm* t, u32 tx, u32 rx) {
+  if (t->tx_bw == tx && t->rx_bw == rx) {
+    return;
+  }
+  t->tx_bw = tx;
+  t->rx_bw = rx;
+  t->tn    = u64_min(t->tn, t->tp + rtcptm_draw(t));
+}
+
 void rtcptm_init(rtcptm* t, u64 now_ms, u32 bw, u32 rr_ms, usz size) {
-  *t             = (rtcptm){0};
-  t->bw          = (u32)u64_max(bw, 1);
+  *t = (rtcptm){0};
+  rtcptm_share(t, (u32)u64_max(bw / 4, 1), (u32)u64_max(bw - bw / 4, 1));
   t->rr_ms       = rr_ms;
   t->avg16       = 16 * (u32)(size + RTCPTM_IP_UDP);
   t->members     = 1;
@@ -111,12 +122,18 @@ static int rtcptm_held(const rtcptm* t, u64 now_ms, u32 max_delay_ms) {
   return t->tn - now_ms < max_delay_ms ? RTCPTM_WAIT : RTCPTM_DROP;
 }
 
+/* Early feedback borrows from the next regular packet: where there is none,
+ * there is nothing to borrow (RFC 3556 2). */
+static int rtcptm_may_early(const rtcptm* t) {
+  return t->allow_early && rtcptm_interval(t) < RTCPTM_NEVER;
+}
+
 int rtcptm_early(rtcptm* t, u64 now_ms, u32 max_delay_ms) {
   u64 tn = t->tn;
   if (now_ms >= tn) {
     return RTCPTM_WAIT; /* step 3a */
   }
-  if (!t->allow_early) {
+  if (!rtcptm_may_early(t)) {
     return rtcptm_held(t, now_ms, max_delay_ms);
   }
   t->allow_early = 0; /* step 6: the next regular packet is skipped */
@@ -125,8 +142,10 @@ int rtcptm_early(rtcptm* t, u64 now_ms, u32 max_delay_ms) {
   return RTCPTM_SEND;
 }
 
+/* A receiver that may not send RTCP is heard by its RTP, or not at all. */
 u64 rtcptm_timeout(const rtcptm* t) {
-  return 5 * u64_max(rtcptm_calc(t, 0), RTCPTM_TMIN_MS);
+  u64 td = rtcptm_calc(t, 0);
+  return 5 * u64_max(td < RTCPTM_NEVER ? td : 0, RTCPTM_TMIN_MS);
 }
 
 u64 rtcptm_interval(const rtcptm* t) { return rtcptm_calc(t, t->we_sent); }

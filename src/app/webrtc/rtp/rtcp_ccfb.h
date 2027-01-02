@@ -21,6 +21,7 @@ typedef struct {
   u16 seq;  /**< its sequence number */
   u8  ecn;  /**< ECN field: 3 (CE) once any copy had it */
   u8  used; /**< 0 = empty */
+  u8  told; /**< a transport-wide report named it (rtcp_tcc.h) */
 } rtcp_cc_ent;
 
 /** Arrivals of one SSRC and the range the next report covers. */
@@ -37,16 +38,44 @@ typedef struct {
 void rtcp_cc_init(rtcp_cc_log* l, u32 ssrc);
 
 /** Note an arrival.
+ * @param l the log of the stream
+ * @param now_ms arrival
+ * @param seq number of the packet
  * @param ecn the IP ECN field, 0 when not known */
 void rtcp_cc_on_rtp(rtcp_cc_log* l, u64 now_ms, u16 seq, u8 ecn);
 
-/** Append one report over n streams and start their next range. A stream
- * without new packets gets a block without metrics.
+/** The arrival of packet seq, 0 = not in the log. */
+const rtcp_cc_ent* rtcp_cc_find(const rtcp_cc_log* l, u16 seq);
+
+/** Numbers the next report covers: up to the newest one, at most RTCP_CC_LOG;
+ * 0 when nothing came since the last report. */
+usz rtcp_cc_count(const rtcp_cc_log* l);
+
+/** The arrival of packet seq if it was not told yet, else 0. */
+rtcp_cc_ent* rtcp_cc_untold(rtcp_cc_log* l, u16 seq);
+
+/** Append one report over the live streams among n and start their next
+ * ranges. A stream without new packets gets a block without metrics. When not
+ * all fit, the report covers the first ones; call again for the rest in
+ * another packet (RFC 8888 3.1).
  *
+ * @param out gets the packet
+ * @param sender SSRC of the report
+ * @param now_ms time
+ * @param l the logs
+ * @param n logs in l
  * @param ntp now, from rtcp_ntp
- * @return octets, or 0 (nothing changed) when it does not fit */
+ * @param at  the stream to begin with; moves past the last one reported
+ * @return octets, or 0 (nothing changed) when not even one fits or none is
+ *         left */
 usz rtcp_put_ccfb(
-    wired_obuf* out, u32 sender, u64 now_ms, u64 ntp, rtcp_cc_log* l, usz n);
+    wired_obuf*  out,
+    u32          sender,
+    u64          now_ms,
+    u64          ntp,
+    rtcp_cc_log* l,
+    usz          n,
+    usz*         at);
 
 /** One report block read from a packet.
  * views: metrics=caller (into the datagram) */
@@ -66,6 +95,8 @@ typedef struct {
 
 /** Read block after block of a feedback packet.
  *
+ * @param p the packet
+ * @param b gets the block
  * @param off start with 0
  * @return 1, or 0 at the end, or when p is no CCFB or a block passes the
  *         end */

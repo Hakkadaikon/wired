@@ -74,6 +74,8 @@ typedef struct {
   u64 sent_ms;           /**< last time it was sent */
   u16 seq;               /**< its sequence number */
   u16 len;               /**< octets in data, 0 = empty */
+  u16 pay;               /**< payload octets, for rtptx_hist_hold() */
+  u8  held;              /**< it has not been sent yet */
   u8  resends;           /**< times it was given again */
   u8  data[RTP_PKT_MAX]; /**< the protected packet */
 } rtptx_slot;
@@ -89,9 +91,20 @@ typedef struct {
 /** Use n slots (a power of two), which must outlive h. */
 void rtptx_hist_init(rtptx_hist* h, rtptx_slot* slots, usz n);
 
-/** Keep a protected packet. It is sent again octet for octet: protecting a
- * second packet under the same number would repeat its IV. */
-void rtptx_hist_put(rtptx_hist* h, u64 now_ms, u16 seq, wired_span pkt);
+/** Keep a protected packet that is sent later: rtptx_hist_first() gives it,
+ * and until then rtptx_hist_get() does not. It is sent again octet for
+ * octet: protecting a second packet under the same number would repeat its
+ * IV.
+ * @param h the memory
+ * @param seq number of the packet
+ * @param pkt the packet
+ * @param pay octets of its payload
+ * @return 1, or 0 when pkt is too long */
+int rtptx_hist_hold(rtptx_hist* h, u16 seq, wired_span pkt, usz pay);
+
+/** Packet seq goes out for the first time.
+ * @return the slot, or 0 when it is not held */
+const rtptx_slot* rtptx_hist_first(rtptx_hist* h, u64 now_ms, u16 seq);
 
 /** The packet a NACK asks for. Call once per number asked for; the packet
  * counts as sent.
