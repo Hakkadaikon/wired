@@ -549,6 +549,24 @@ static void test_srvrun_gso_errors(void) {
   g_srvrun_env.gso_off = 0;
 }
 
+/* The kernel's own refusal is kept, whichever way the run is sent: a UNIX
+ * stream socket takes no destination, unix(7): EOPNOTSUPP. */
+static void test_srvrun_gso_send_notes(void) {
+  static u8  two[1400];
+  wired_span all = wired_span_of(two, sizeof two);
+  i64        fd  = wired_arch_socket(1 /* AF_UNIX */, 1 /* SOCK_STREAM */, 0);
+  sockaddr   to;
+  CHECK(fd >= 0);
+  wired_udp_addr(&to, SRVUDPT_PORT, (const u8[4]){127, 0, 0, 1});
+  for (int tos = -1; tos < 1; tos++) {
+    g_srvrun_env.gso_off = 0;
+    CHECK(srvrun_gso_send(&g_srvrun_env, fd, &to, all, 700, tos) == -95);
+    CHECK(g_srvrun_env.gso_off == 1);
+  }
+  g_srvrun_env.gso_off = 0;
+  wired_arch_close(fd);
+}
+
 /* Once off, no run is offered to the kernel: nothing of it arrives, and what
  * both senders put out instead arrives one by one. */
 static void test_srvrun_gso_off(void) {
@@ -623,6 +641,7 @@ static void test_srvudpq_leaves_before_the_wait(void) {
 
 void test_srvrun_udp(void) {
   test_srvrun_gso_errors();
+  test_srvrun_gso_send_notes();
   test_srvrun_gso_off();
   test_srvudpq_leaves_before_the_wait();
   test_srvudpq_run();
