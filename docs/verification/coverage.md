@@ -24,7 +24,7 @@
 
 コードを書いた本人のテストは、その人の仕様の読み違いを共有することがある。各段階はそれより前の段階で埋まらない穴をふさぐ。
 
-段階は別々の種類の証拠で、すべての要件が通る関門ではない。台帳の各行はその行を裏づける段階を `- test:` 行と `- evidence:` 行で挙げる。たとえばファジングの対象は 2.3 の 9 つのパーサーだけである。
+段階は別々の種類の証拠で、すべての要件が通る関門ではない。台帳の各行はその行を裏づける段階を `- test:` 行と `- evidence:` 行で挙げる。たとえばファジングの対象は 2.3 の表にあるものだけである。
 
 ```mermaid
 flowchart TD
@@ -59,6 +59,8 @@ flowchart TD
 | Wycheproof のテストスイート | `tests/vectors/`、[Wycheproof のベクター](../security/wycheproof-vectors.md) |
 | BoringSSL のテストスイート | `tests/vectors/`、[BoringSSL のベクター](../security/boringssl-vectors.md) |
 | 証明書チェーン | OpenSSL で生成したもの |
+| WebRTC のベクター | STUN は RFC 5769、HMAC-SHA1 は RFC 2202、SRTP は RFC 3711 と RFC 7714 の付録と pion/srtp の出力 |
+| WebRTC の相手の記録 | `tests/tls/dtls_captures.h`(Chrome、Firefox、OpenSSL の DTLS のフライト)、`tests/app/` のブラウザーのオファー |
 
 エンコーダーとデコーダーが同じ誤ったバイト順を共有すると、往復テストは通り、出力は公開されたベクターと一致しない。この段階はその誤りを検出する。
 
@@ -78,7 +80,7 @@ MoQT のゴールデンベクターはリグレッションを防ぐ証拠で、
 
 ### 2.3 ファジング
 
-libFuzzer(clang に組み込まれたファザー)と ASan で、パーサーにランダムな入力と変異させた入力を与え、クラッシュを探す。ASan は範囲外の読み書きが最初に起きた時点でプログラムを止める。ハーネスは 16 個ある。15 個は信頼できない入力を扱うパーサーや検査 1 つにつき 1 つで、残りの 1 個は MoQT のハブの実行ループを対象にする。
+libFuzzer(clang に組み込まれたファザー)と ASan で、パーサーにランダムな入力と変異させた入力を与え、クラッシュを探す。ASan は範囲外の読み書きが最初に起きた時点でプログラムを止める。ハーネスは信頼できない入力を扱うパーサーや検査ごとに 1 つずつある。MoQT のハブの実行ループと WebRTC のピアには、操作の列を与えるハーネスがある。一覧は `ls fuzz/*.c` と次の表にある。
 
 | ハーネス | 解析する対象 |
 |---|---|
@@ -98,6 +100,17 @@ libFuzzer(clang に組み込まれたファザー)と ASan で、パーサーに
 | `fuzz_tlsc` | TCP 上の TLS 1.3 クライアント(`tlsc`)が受け取るサーバーのバイト列。レコード層、ハンドシェイクメッセージの組み立てと順序の検査を通り、OpenSSL の種では証明書チェーンと CertificateVerify の検証まで進む |
 | `fuzz_h1resp` | HTTP/1.1 の応答(RFC 9112)。状態行、ヘッダー、1xx、Content-Length と chunked の本文を解析する。同じ入力を一度に与えた結果と、1〜7 バイトずつに分けて与えた結果が一致することも確かめる |
 | `fuzz_nip05json` | NIP-05 の `/.well-known/nostr.json` の本文。`names` から名前を引き、見つかった値が復号用のバッファーの中にあることを確かめる |
+| `fuzz_qxrec` | QMux のレコードとフレーム種別 |
+| `fuzz_sfield` | 構造化フィールドのリスト(`WT-Available-Protocols`) |
+| `fuzz_wshead` | WebSocket の開始のリクエスト(RFC 6455) |
+| `fuzz_wsframe` | WebSocket のフレームとメッセージの組み立て |
+| `fuzz_h1post` | HTTP/1.1 の POST の先頭の行とヘッダー。全体と 1 バイトずつの結果が一致することも確かめる |
+| `fuzz_stun` | STUN のメッセージと ICE の lite エージェント。正しい MAC のない入力が状態を変えないことも確かめる |
+| `fuzz_dtls` | DTLS サーバーが認証の前に受け取るデータグラム。データを渡さないことと、送信が受信の 3 倍までであることも確かめる |
+| `fuzz_rtp` | RTP、RTCP、VP8 と Opus のペイロード、SRTP と SRTCP の解除 |
+| `fuzz_sctp` | SCTP のパケットとデータチャネル。確立したアソシエーションにも与える |
+| `fuzz_rtcsdp` | SDP のオファー。アンサーの形も確かめる |
+| `fuzz_rtcpeer` | オファーを受けた後の WebRTC のピアに届くデータグラムと時刻の操作列 |
 
 | 実行の時期 | 内容 |
 |---|---|
