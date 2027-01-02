@@ -301,6 +301,42 @@ static void test_sctptt_reneged(void) {
   CHECK(sctpb_a.s.flight == 0 && sctpb_a.s.tx_una == sctpb_a.s.tx_end);
 }
 
+/* L-webrtc-0027: a SACK walks over all that is in flight, so a packet has
+ * one that counts. The second here would take back what the first says. */
+static void test_sctptt_one_sack_a_packet(void) {
+  sctpb_up(0);
+  CHECK(sctpb_send(0, 3000));
+  sctpb_pkt(sctpb_a.my_tag);
+  for (u32 gaps = 1; gaps < 2; gaps--) {
+    sctpb_chunk(3, 0);
+    sctpb_u32(sctptt_tsn(0));
+    sctpb_u32(1 << 20);
+    sctpb_u16(gaps);
+    sctpb_u16(0);
+    if (gaps) {
+      sctpb_u32(0x00020002);
+    }
+  }
+  sctpb_feed();
+  CHECK(sctpb_a.s.flight == SCTPTT_FULL);
+  sctptt_sack_gaps(sctptt_tsn(0), 1 << 20, 0, 0); /* in the next it does */
+  CHECK(sctpb_a.s.flight > SCTPTT_FULL);
+}
+
+/* RFC 9260 8.1: a chunk acknowledged, taken back and acknowledged again is
+ * no sign of progress: the errors add up all the same. */
+static void test_sctptt_reneged_for_ever(void) {
+  u32 n = 0;
+  sctpb_up(0);
+  CHECK(sctpb_send(0, 3000));
+  for (; n < 100000 && !sctpb_a.downs; n++) {
+    sctptt_sack_gaps(sctptt_tsn(0), 1 << 20, n % 2 ? 0 : 0x00020002, 0);
+    sctpb_clear(&sctpb_a);
+    sctpb_tick(100);
+  }
+  CHECK(sctpb_a.downs == 1 && sctpb_a.why == SCTP_DOWN_TIMEOUT);
+}
+
 /* 9260-125: an older SACK. */
 static void test_sctptt_old_sack(void) {
   sctpb_up(0);
@@ -457,6 +493,8 @@ void test_sctp_tx(void) {
   test_sctptt_fast_retransmit();
   test_sctptt_repeated_sack();
   test_sctptt_reneged();
+  test_sctptt_one_sack_a_packet();
+  test_sctptt_reneged_for_ever();
   test_sctptt_old_sack();
   test_sctptt_unsent_acked();
   test_sctptt_malformed_sack();

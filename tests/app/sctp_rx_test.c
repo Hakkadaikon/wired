@@ -1,4 +1,5 @@
 #include "app/sctp_bench.h"
+#include "app/webrtc/sctp/sctp_impl.h"
 #include "common/bytes/util/be.h"
 #include "common/bytes/util/bytes.h"
 #include "test.h"
@@ -176,6 +177,46 @@ static void test_sctprt_bad_stream(void) {
 
 /* More ordered streams than we track: refused like a bad one, without
  * harm to the others (CVE-2026-99165). */
+static void sctprt_fill(void) {
+  sctprt_up();
+  sctprt_put(4598, 3, 1, SCTPRT_ONE, 1); /* SSN 0 has not come */
+  for (u32 i = 0; i < SCTP_RX_BLOCKS - 1; i++) {
+    sctprt_put(3000 + 2 * i, 3, 1, SCTPRT_ONE, 1);
+  }
+  CHECK(sctpb_a.s.rx_n == SCTP_RX_BLOCKS && sctpb_a.s.rx_nfree == 0);
+}
+
+/* L-webrtc-0027: with the store full a chunk that goes before others takes
+ * the place of the last, which takes a walk over the store. So many of them
+ * in 100 ms; the next is dropped, as 6.2 allows, and the SACK says so. */
+static void test_sctprt_evictions_bounded(void) {
+  u32 tsn = 2998;
+  sctprt_fill();
+  for (; tsn > 1000 && sctp_rx_has(&sctpb_a.s, tsn + 2); tsn -= 2) {
+    sctprt_put(tsn, 3, 1, SCTPRT_ONE, 1);
+  }
+  CHECK((2998 - tsn) / 2 == SCTP_EVICT_BURST + 1);
+  tsn += 2; /* the one that was refused */
+  CHECK(sctpb_a.s.rx_n == SCTP_RX_BLOCKS && !sctpb_a.downs);
+  sctpb_clear(&sctpb_a);
+  sctprt_put(tsn, 3, 1, SCTPRT_ONE, 1);
+  CHECK(sctpb_count(3) == 1 && sctprt_gap(0) >> 16 == tsn + 2 - 999);
+  sctpb_a.now += 100;
+  sctprt_put(tsn, 3, 1, SCTPRT_ONE, 1);
+  CHECK(sctp_rx_has(&sctpb_a.s, tsn));
+}
+
+/* Chunks past all that is held have no place to take: they cost nothing, and
+ * leave the limit to the late one that lets the rest go. */
+static void test_sctprt_eviction_left_for_late(void) {
+  sctprt_fill();
+  for (u32 i = 0; i < 2 * SCTP_EVICT_BURST; i++) {
+    sctprt_put(4700 + i % 100, 3, 1, SCTPRT_ONE, 1);
+  }
+  sctprt_put(1000, 3, 0, SCTPRT_ONE, 1);
+  CHECK(sctpb_a.s.rx_cum == 1000);
+}
+
 static void test_sctprt_stream_table_full(void) {
   sctprt_up();
   for (u32 i = 0; i <= SCTP_STREAMS; i++) {
@@ -465,6 +506,8 @@ void test_sctp_rx(void) {
   test_sctprt_duplicates();
   test_sctprt_bad_stream();
   test_sctprt_stream_table_full();
+  test_sctprt_evictions_bounded();
+  test_sctprt_eviction_left_for_late();
   test_sctprt_no_user_data();
   test_sctprt_chunk_lengths();
   test_sctprt_padding();

@@ -396,6 +396,17 @@ static void test_rtcsdp_picks_the_preferred_payload_type(void) {
   CHECK(rtcsdpt_o.m[0].pt == 112 && rtcsdpt_o.m[0].fmtp.n == 0);
 }
 
+/* RFC 8866 5.14: a payload type listed twice has the preference of its first
+ * place. */
+static void test_rtcsdp_repeated_payload_type(void) {
+  rtcsdpt_load(rtcsdpt_base);
+  rtcsdpt_edit("SAVPF 96 97", "SAVPF 96 98 96 97");
+  rtcsdpt_edit(
+      "a=rtpmap:96 VP8/90000\r\n",
+      "a=rtpmap:96 VP8/90000\r\na=rtpmap:98 VP8/90000\r\n");
+  CHECK(rtcsdpt_parse() && rtcsdpt_o.m[1].pt == 96);
+}
+
 /* RFC 5761 4: 64 to 95 look like RTCP on a shared port. The format is passed
  * over, and the section is lost only when it has no other. */
 static void test_rtcsdp_passes_over_rtcp_payload_types(void) {
@@ -593,6 +604,9 @@ static const char* const rtcsdpt_bad[][2] = {
     {"a=group:BUNDLE a v d\r\n", "a=group:BUNDLE\r\n"},
     {"a=group:BUNDLE a v d\r\n", "a=group:BUNDLE x y\r\n"},
     {"a=group:BUNDLE", "a=ice-lite\r\na=group:BUNDLE"},
+    /* a payload type of the section before, not of this one (RFC 8866 6.6) */
+    {"a=rtpmap:96 VP8/90000\r\n",
+     "a=rtpmap:96 VP8/90000\r\na=rtpmap:111 H264/90000\r\n"},
     /* credentials outside the ABNF (RFC 8839 5.4) */
     {"ufrag:abcd", "ufrag:abc"},
     {"ufrag:abcd", "ufrag:ab-d"},
@@ -927,6 +941,7 @@ void test_rtcsdp(void) {
   test_rtcsdp_mid_length();
   test_rtcsdp_second_data_section_is_rejected();
   test_rtcsdp_picks_the_preferred_payload_type();
+  test_rtcsdp_repeated_payload_type();
   test_rtcsdp_passes_over_rtcp_payload_types();
   test_rtcsdp_repeats_mux_only();
   test_rtcsdp_drops_zone_and_key_lines();

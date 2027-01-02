@@ -92,6 +92,17 @@ static void test_sctppr_forward_tsn_flood(void) {
   CHECK(sctpb_word(sctpb_sent(3), 0) == want && !sctpb_a.downs);
 }
 
+/* The same refusal with nothing held and no packet before it still to be
+ * acknowledged: the SACK does not wait for the delay of RFC 9260 6.2. */
+static void test_sctppr_forward_tsn_refused_at_once(void) {
+  sctpb_up(0);
+  sctppr_put(1000, 9, 0, 3);
+  sctpb_a.s.fwd_used = (sctp_quota){sctpb_a.now, SCTP_FWD_BURST};
+  sctpb_clear(&sctpb_a);
+  sctppr_fwd(1001, 5, 0);
+  CHECK(sctpb_count(3) == 1 && sctpb_word(sctpb_sent(3), 0) == 1000);
+}
+
 /* 3758-006/010/012/013/015/016/020/032/033: no retransmission allowed:
  * the first timeout abandons the whole message, and FORWARD TSN names its
  * stream once. Congestion control reacts as ever. */
@@ -417,4 +428,5 @@ void test_sctp_pr(void) {
   test_sctppr_abandons_from_the_start();
   test_sctppr_skip_of_no_use();
   test_sctppr_forward_tsn_flood();
+  test_sctppr_forward_tsn_refused_at_once();
 }
