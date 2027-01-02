@@ -1,0 +1,196 @@
+---
+title: WebRTC on the QUIC port
+description: Take datagrams that are not QUIC with on_udp, and serve browsers' voice, video and messages over WebRTC with wired_rtc.
+sidebar:
+  order: 1
+---
+import Example from '../../../../components/Example.astro';
+
+WebRTC is the browser API (`RTCPeerConnection`) for voice, video and
+messages over UDP. wired can answer it on the UDP port QUIC already uses, so
+one open port in the firewall is enough.
+
+This page has two parts: the hook that hands over the datagrams that are not
+QUIC, and the WebRTC peers built on it. When WebRTC is the right choice at
+all is the subject of [Choosing a transport](../../concepts/choosing-transport/).
+
+## Sharing the UDP port
+
+The server below answers HTTP/3 and, on the same port, echoes every other
+datagram.
+
+<Example id="webrtc-shared-port" />
+
+### How it works
+
+- Every QUIC packet has the bit `0x40` set in its first byte. With
+  `opt.on_udp` set, wired gives each datagram without that bit to the hook
+  and does nothing else with it. Without the hook, such a datagram is
+  ordinary bad input for QUIC and is ignored.
+- QUIC allows the two sides to agree on sending that bit as noise. With
+  `on_udp` set the server does not offer this, because the bit is now what
+  tells the protocols apart.
+- The remaining first bytes are divided among the protocols of WebRTC:
+
+  | First byte | Protocol | Purpose |
+  |---|---|---|
+  | 0 to 3 | STUN | finding and checking a network path |
+  | 20 to 63 | DTLS | the handshake (TLS for datagrams), and messages |
+  | 128 to 191 | RTP and RTCP | voice, video and reports about them |
+
+- `wired_server_udp_send` sends from the same port. It may only be called
+  from a hook of the running server.
+- The sender address of a UDP datagram can be forged. Until your protocol
+  has checked who is there, never send more bytes than you received.
+  `wired_rtc` below does this for you.
+- Use one worker. Datagrams that are not QUIC carry no connection ID that
+  would bring them to the worker that knows the peer.
+
+## WebRTC peers
+
+`wired_rtc` is the WebRTC side: it takes a browser's **offer** (a text that
+lists what the browser wants to send and receive, in a format called SDP),
+writes the **answer**, and then reports voice packets, video frames and
+messages through callbacks. It has no sockets and no clock. Datagrams and the
+time go in through the hooks of the run.
+
+This server sends back the voice and the messages it gets:
+
+```c
+#include "wired.h"
+#include "app/webrtc/peer/wired_rtc.h"
+#include "common/bytes/util/be.h"
+#include "common/platform/clock/mono.h"
+#include "crypto/asymmetric/ecc/p256/p256_ecdhe.h"
+#include "crypto/pki/cert/p256cert/p256cert.h"
+
+static wired_rtc      g_rtc;
+static wired_rtc_slot g_slots[2]; /* about 3.5 MB each */
+static u8             g_priv[32], g_cert[P256CERT_DER_MAX];
+
+/* A browser's datagram: peer address in, answer out of the same port. */
+static void on_udp(
+    void* ctx, u64 now_ms, const sockaddr* from, wired_mspan dg) {
+  rtcaddr a =
+      wired_rtc_addr_in(from->addr, be_get_be16((const u8*)&from->port_be));
+  (void)ctx;
+  wired_rtc_on_udp(&g_rtc, now_ms, &a, dg);
+}
+
+static void rtc_send(void* ctx, const rtcaddr* to, wired_span dg) {
+  sockaddr sa = {
+      .family = WIRED_AF_INET6, .port_be = be_get_be16((const u8*)&to->port)};
+  (void)ctx;
+  wired_rtc_addr_out(to, sa.addr);
+  wired_server_udp_send(&sa, dg);
+}
+
+/* POST /rtc: the body is the offer, the response body is the answer.
+ * Decide who may join before this call. */
+static u16 on_post(
+    void* ctx, const wired_post_req* rq, wired_obuf* out, const char** ctype) {
+  (void)ctx;
+  *ctype = "application/sdp";
+  return wired_rtc_accept(&g_rtc, clock_mono_ms(), rq->body, out) < 0 ? 503
+                                                                      : 200;
+}
+
+static void on_step(void* ctx, u64 now_ms) {
+  (void)ctx;
+  wired_rtc_tick(&g_rtc, now_ms);
+}
+
+/* Echo voice and messages. Every callback must be set. */
+static void on_rtp(void* ctx, usz peer, usz m, const rtp_hdr* h) {
+  (void)ctx;
+  wired_rtc_send_rtp(&g_rtc, peer, m, h->ts, h->marker, h->payload);
+}
+static void on_msg(void* ctx, usz peer, int text, wired_span msg) {
+  (void)ctx;
+  wired_rtc_send_msg(&g_rtc, peer, text, msg);
+}
+static void on_frame(void* ctx, usz peer, usz m, wired_span vp8, int key) {
+  (void)ctx, (void)peer, (void)m, (void)vp8, (void)key;
+}
+static void on_keyreq(void* ctx, usz peer, usz m) {
+  (void)ctx, (void)peer, (void)m;
+}
+static void on_change(void* ctx, usz peer) { (void)ctx, (void)peer; }
+
+/* A fresh key and certificate for each run; browsers pin its hash. */
+static int rtc_start(const u8 ipv4[4], u16 port) {
+  u8            pub[65];
+  wired_obuf    der = {g_cert, sizeof g_cert, 0};
+  wired_rtc_cfg cfg = {
+      .priv = g_priv, .addr_n = 1, .send = rtc_send,
+      .cb   = {.on_up = on_change, .on_gone = on_change, .on_rtp = on_rtp,
+               .on_frame = on_frame, .on_keyreq = on_keyreq, .on_msg = on_msg}};
+  if (!p256_keygen(g_priv) || !p256_pubkey_encode(pub, g_priv)) {
+    return 0;
+  }
+  p256cert_key key = {g_priv, pub + 1, pub + 33, 0, wired_clock_epoch_secs()};
+  if (!p256cert_build(&key, &der)) {
+    return 0;
+  }
+  cfg.cert     = wired_span_of(der.p, der.len);
+  cfg.addr[0]  = (rtcaddr){.port = port};
+  cfg.epoch_ms = wired_clock_epoch_secs() * 1000 - clock_mono_ms();
+  for (int i = 0; i < 4; i++) {
+    cfg.addr[0].addr[i] = ipv4[i];
+  }
+  return wired_rtc_init(&g_rtc, &cfg, g_slots, 2);
+}
+
+static void hook_up(wired_srvrun_opt* opt) {
+  opt->on_udp         = on_udp;
+  opt->on_step        = on_step;
+  opt->qmux_port      = 4433; /* HTTPS over TCP, next to the UDP port */
+  opt->qmux_post_path = "/rtc";
+  opt->on_post        = on_post;
+}
+```
+
+Call `rtc_start` with the public IPv4 address of the server before the run,
+and `hook_up` on its options. In the page, send the offer and use the answer:
+
+```js
+const pc = new RTCPeerConnection();
+pc.createDataChannel("chat").onmessage = (e) => console.log(e.data);
+await pc.setLocalDescription(await pc.createOffer());
+const r = await fetch("https://example.com:4433/rtc", {
+  method: "POST",
+  body: pc.localDescription.sdp,
+});
+await pc.setRemoteDescription({ type: "answer", sdp: await r.text() });
+```
+
+### How it works
+
+- `qmux_port` opens an HTTPS port on TCP beside the UDP port. A `POST` to
+  `qmux_post_path` reaches `on_post`, whose return value is the HTTP status.
+  The body may have at most 32768 bytes and needs a `Content-Length`.
+- `fetch` needs a certificate the browser trusts on that port
+  ([Certificates](../../tls/certificates/)). The certificate made in
+  `rtc_start` is a different one. It is for WebRTC only: the answer carries
+  its hash and the browser compares it, so nobody has to sign it.
+- `wt_origin_check` also runs for a `POST`. A page on another origin can read
+  the answer only when the check accepted its origin
+  ([Checking the Origin header](../../wt/origin/)).
+- `wired_rtc_accept` takes any well-formed offer. Check who is asking, for
+  example with a token in `rq->target`, before you call it.
+- A peer that does not connect within 20 seconds ends, and its slot is free
+  again. `on_gone` is called once for every accepted offer.
+- `on_step` runs the timers: lost video packets are asked for again, and a
+  browser that has gone silent for 30 seconds is ended.
+
+### What to know before you use it
+
+- The headers are not part of `wired.h`. Include
+  `app/webrtc/peer/wired_rtc.h` with `-Isrc`, as above.
+- The codecs are Opus for voice and VP8 for video. The server sends and
+  receives them as they are; it does not encode or decode.
+- wired does not slow down the media it sends when the network is full. Pick
+  the bit rate in the application, and lower it when `on_keyreq` comes often.
+- There is no relay (TURN) server: the browser has to reach the UDP port.
+- The [list of limits](https://github.com/Hakkadaikon/wired/blob/main/docs/security/limitations/webrtc.md)
+  says what else is missing (in Japanese).

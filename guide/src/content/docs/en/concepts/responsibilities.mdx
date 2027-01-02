@@ -26,7 +26,8 @@ over several machines. Those are the application's decisions.
 - **Hooks where policy goes**: the hub calls `admit` (the client's SETUP:
   its AUTHORIZATION TOKEN and, on raw QUIC, its PATH and AUTHORITY),
   `authorize_subscribe` (SUBSCRIBE,
-  TRACK_STATUS, FETCH), `authorize_publish` (PUBLISH) and
+  TRACK_STATUS, FETCH, and each track offered for a SUBSCRIBE_TRACKS),
+  `authorize_publish` (PUBLISH) and
   `authorize_namespace` (PUBLISH_NAMESPACE, SUBSCRIBE_NAMESPACE,
   SUBSCRIBE_TRACKS), each with the requesting session, and the server
   calls `wt_resource_check` and `wt_origin_check`, before granting

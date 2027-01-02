@@ -1,0 +1,7 @@
+{
+  "client": "go",
+  "steps": [
+    { "client": "go" },
+    { "client": "probe", "args": ["h3get", "/"] }
+  ]
+}

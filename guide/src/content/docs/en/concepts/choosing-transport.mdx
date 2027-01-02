@@ -1,0 +1,76 @@
+---
+title: Choosing a transport
+description: WebRTC between participants, MoQT over WebTransport, or QMux over WebSocket - when each one works and what each one costs.
+sidebar:
+  order: 7
+---
+
+Live voice and video can travel from one browser to another in three ways
+with wired. They are best seen as a list to try from top to bottom: the first
+one is the shortest path, the last one works in the most networks.
+
+| | 1. WebRTC, browser to browser | 2. MoQT over WebTransport | 3. QMux over WebSocket |
+|---|---|---|---|
+| Path | straight to the other participant | through your server | through your server |
+| Carried by | UDP | UDP (QUIC) | TCP (TLS) |
+| Works when | both browsers find a path to each other | UDP to your server is open | HTTPS to your server works |
+| After a lost packet | the rest plays on | other streams and datagrams go on | everything behind it waits |
+| Sender uploads | one copy per participant | one copy | one copy |
+| Server carries | only the setup messages | every copy | every copy |
+| Others see your IP address | yes | no, only the server does | no, only the server does |
+
+**WebTransport** is the browser API for streams and datagrams over HTTP/3.
+**QMux** carries the same streams over a TCP connection, here inside a
+WebSocket, so the server's MoQT code is the same for 2 and 3.
+
+## When to use which
+
+1. **WebRTC** for a small call. The media takes no detour and your server
+   has no media traffic. Each participant encodes and uploads once per other
+   participant, so the cost grows with the size of the room. Between some
+   networks no direct path exists, so it always needs a fallback.
+2. **MoQT over WebTransport** when there is an audience, when a late joiner
+   should get what was sent before, or when there is no direct path. The hub
+   copies one upload to all subscribers. You pay for that traffic: the
+   outgoing bit rate is the incoming one times the number of subscribers.
+3. **QMux over WebSocket** when the network blocks UDP, or the browser has no
+   WebTransport. TCP delivers in order, so one lost packet holds back voice,
+   video and chat together until it has been sent again.
+
+There is no relay server for WebRTC (a TURN server) in wired. When the direct
+path fails, MoQT through the hub does that job.
+
+## Using them together
+
+`examples/moqt_chat` uses all three:
+
+1. Chat, and the messages that set up WebRTC, always go through the hub. So
+   every participant first connects to the hub: over WebTransport, or over
+   QMux when that fails.
+2. Each pair of participants then tries a direct connection. It has 8
+   seconds; meanwhile the media already arrives through the hub.
+3. The receiver switches to the direct media once it really arrives, and back
+   to the hub when it stops. It decides this for voice, camera and screen
+   separately.
+4. Voice keeps going to the hub as well, so the switch back loses little. The
+   camera and the screen stop going there only when everybody plays them
+   directly.
+
+The price of step 4 is that voice is uploaded twice.
+[Its frontend notes](https://github.com/Hakkadaikon/wired/blob/main/examples/moqt_chat/frontend.md)
+list the exact conditions (in Japanese).
+
+## Before you turn WebRTC on
+
+- **Addresses**: participants learn each other's IP address, even when the
+  connection then fails. Say so, and offer a switch to turn it off.
+- **Who may connect**: a browser connects to whoever sent the offer or the
+  answer. Carry these messages over a channel where you know the sender.
+- **Upload**: divide the bit rate by the number of participants you send to.
+
+## WebRTC to the server
+
+WebRTC can also end at your server instead of another browser. That is for
+clients that speak WebRTC but not MoQT. The server then carries the media, as
+in 2, and needs memory for every peer.
+[WebRTC on the QUIC port](../../webrtc/server/) shows how.
