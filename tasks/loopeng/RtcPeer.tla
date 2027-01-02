@@ -17,7 +17,9 @@
    Relay = TRUE also lets it read what is sent to x. Then x has proved that it
    receives and is no victim: RtcPeer_relay.cfg must violate NoVictim.
 
-   Path rule: the first nomination selects at once. Every later one only proposes
+   Path rule: the first nomination selects at once, and its address is asked all
+   the same: until it answers it counts as unproven (RFC 9147 5.1: what is sent
+   there stays limited; the limit itself is not modelled). Every later one only proposes
    its address: the server probes it with a STUN request of its own and follows on
    the success answer to that transaction from that address. While up, a check
    without USE-CANDIDATE proposes too (Firefox nominates only once), but only after
@@ -55,6 +57,7 @@ Probes == 1..MaxProbe
 VARIABLES
   \* the slot (what the C struct holds)
   phase, gen, cred, sel, pend, cage, page, ptx, pnom, quiet, sage, hs, key, stop,
+  proven,   \* the selected address answered a question of ours
   \* the other end and the wire
   acc,      \* the owner of the current handshake has accepted our flight
   sfNet, finNet, \* address our last handshake flight / final flight travels to
@@ -71,7 +74,7 @@ VARIABLES
   \* the last step, read by the properties only (excluded by VIEW)
   ev, out
 
-slot  == <<phase, gen, cred, sel, pend, cage, page, ptx, pnom, quiet, sage, hs, key, stop>>
+slot  == <<phase, gen, cred, sel, pend, cage, page, ptx, pnom, quiet, sage, hs, key, stop, proven>>
 env   == <<acc, sfNet, finNet, prNet, cup, loc, sent>>
 ghost == <<seen, chkc, lapsed, vid, nOpen, nClose>>
 core  == <<slot, env, ghost>>
@@ -99,7 +102,7 @@ Inc(n, cap) == IF n >= cap THEN cap ELSE n + 1
 
 Init ==
   /\ phase = "free" /\ gen = 0 /\ cred = 0 /\ sel = None /\ pend = None
-  /\ cage = 0 /\ page = 0 /\ ptx = 0 /\ pnom = FALSE /\ quiet = 0 /\ sage = 0 /\ hs = NoHs /\ key = 0 /\ stop = FALSE
+  /\ cage = 0 /\ page = 0 /\ ptx = 0 /\ pnom = FALSE /\ quiet = 0 /\ sage = 0 /\ hs = NoHs /\ key = 0 /\ stop = FALSE /\ proven = FALSE
   /\ acc = FALSE /\ sfNet = None /\ finNet = None /\ cup = FALSE /\ loc = "a1"
   /\ prNet = FALSE /\ sent = [i \in Probes |-> None]
   /\ seen = [a \in Addr |-> CTO] /\ chkc = [a \in Addr |-> 0]
@@ -115,7 +118,7 @@ Bye == IF phase = "up" /\ ~ConsentOver THEN {D("cn", sel, gen)} ELSE {}
 
 Wipe ==
   /\ sel' = None /\ pend' = None /\ cage' = 0 /\ page' = 0 /\ ptx' = 0 /\ pnom' = FALSE /\ quiet' = 0 /\ sage' = 0
-  /\ hs' = NoHs /\ key' = 0
+  /\ hs' = NoHs /\ key' = 0 /\ proven' = FALSE
   /\ acc' = FALSE /\ sfNet' = None /\ finNet' = None /\ prNet' = FALSE /\ cup' = FALSE
   /\ vid' = NoHs /\ lapsed' = FALSE
   /\ seen' = [a \in Addr |-> CTO] /\ chkc' = [a \in Addr |-> 0]
@@ -142,7 +145,7 @@ Shutdown ==
   /\ ~Calm /\ ~stop
   /\ stop' = TRUE
   /\ IF phase # "free" THEN Close /\ Local("stop", gen, Bye)
-     ELSE UNCHANGED <<phase, gen, cred, sel, pend, cage, page, ptx, pnom, quiet, sage, hs, key, env, ghost>> /\ Local("stop", gen, {})
+     ELSE UNCHANGED <<phase, gen, cred, sel, pend, cage, page, ptx, pnom, quiet, sage, hs, key, proven, env, ghost>> /\ Local("stop", gen, {})
 
 -----------------------------------------------------------------------------
 (* Signalling *)
@@ -171,18 +174,28 @@ Restart ==
   /\ Live /\ cred < MaxCred
   /\ cred' = cred + 1
   /\ pend' = None /\ page' = 0 /\ ptx' = 0 /\ pnom' = FALSE
-  /\ UNCHANGED <<phase, gen, sel, cage, quiet, sage, hs, key, stop, env, ghost>>
+  /\ UNCHANGED <<phase, gen, sel, cage, quiet, sage, hs, key, stop, proven, env, ghost>>
   /\ Local("restart", gen, {})
 
 -----------------------------------------------------------------------------
 (* STUN *)
 
+Used == Cardinality({i \in Probes : sent[i] # None})
+
+\* the first address; `ask` = FALSE: no random numbers, or no transaction left here
 Select(a) ==
   /\ sel' = a /\ cage' = 0
   /\ phase' = IF phase = "ice" THEN "dtls" ELSE phase
-  /\ UNCHANGED <<pend, page, ptx, pnom, quiet, sent, prNet>>
-
-Used == Cardinality({i \in Probes : sent[i] # None})
+  /\ quiet' = quiet
+  /\ \E ask \in BOOLEAN :
+       /\ ask => Used < MaxProbe
+       /\ (~Attack /\ Used < MaxProbe) => ask
+       /\ page' = 0
+       /\ pend' = IF ask THEN a ELSE None
+       /\ ptx' = IF ask THEN Used + 1 ELSE 0
+       /\ pnom' = ask
+       /\ sent' = IF ask THEN [sent EXCEPT ![Used + 1] = a] ELSE sent
+       /\ prNet' = (ask /\ ~Attack)
 
 ProbeOn == pend # None /\ page < PTO
 
@@ -199,12 +212,13 @@ Propose(a, nom) ==
        /\ UNCHANGED <<phase, sel, cage, quiet>>
 
 \* a check without USE-CANDIDATE from another address
-MayProbe == phase = "up" /\ quiet >= QTO /\ ~ProbeOn
+\* (the question to the selected address itself gives way)
+MayProbe == phase = "up" /\ quiet >= QTO /\ (~ProbeOn \/ pend = sel)
 
 \* something fresh and authentic came from a. From the selected address it ends the
 \* silence, and with it a proposal that only the silence justified (or `all`)
 Heard(a, all) ==
-  LET off == a = sel /\ (all \/ ~pnom) IN
+  LET off == a = sel /\ pend # sel /\ (all \/ ~pnom) IN
   /\ quiet' = IF a = sel THEN 0 ELSE quiet
   /\ pend' = IF off THEN None ELSE pend
   /\ page' = IF off THEN 0 ELSE page
@@ -245,7 +259,7 @@ StunCheck(a, nom) ==
      ELSE IF nom THEN (IF sel # None THEN Propose(a, TRUE) ELSE Select(a))
      ELSE IF MayProbe THEN Propose(a, FALSE)
      ELSE UNCHANGED <<phase, sel, cage, pend, page, ptx, pnom, quiet, sent, prNet>>
-  /\ UNCHANGED <<gen, cred, sage, hs, key, stop, acc, sfNet, finNet, cup, loc, lapsed, vid, nOpen, nClose>>
+  /\ UNCHANGED <<gen, cred, sage, hs, key, stop, proven, acc, sfNet, finNet, cup, loc, lapsed, vid, nOpen, nClose>>
   /\ Step("stun", a, cred, gen, TRUE, TRUE, nom,
           {D("ok", a, gen)} \cup (IF ptx' # ptx /\ ptx' # 0 THEN {D("probe", a, gen)} ELSE {}))
 
@@ -260,16 +274,16 @@ Reprobe ==
 ProbeExpire ==
   /\ Live /\ pend # None /\ page >= PTO
   /\ pend' = None /\ page' = 0 /\ ptx' = 0 /\ pnom' = FALSE
-  /\ UNCHANGED <<phase, gen, cred, sel, cage, quiet, sage, hs, key, stop, env, ghost>>
+  /\ UNCHANGED <<phase, gen, cred, sel, cage, quiet, sage, hs, key, stop, proven, env, ghost>>
   /\ Local("probeexpire", gen, {})
 
 Follow(a) ==
-  /\ sel' = a /\ cage' = 0 /\ pend' = None /\ page' = 0 /\ ptx' = 0 /\ pnom' = FALSE /\ quiet' = 0
+  /\ sel' = a /\ cage' = 0 /\ pend' = None /\ page' = 0 /\ ptx' = 0 /\ pnom' = FALSE /\ quiet' = 0 /\ proven' = TRUE
   /\ seen' = [seen EXCEPT ![a] = 0]
 
 Drop ==
   /\ pend' = None /\ page' = 0 /\ ptx' = 0 /\ pnom' = FALSE
-  /\ UNCHANGED <<sel, cage, quiet, seen>>
+  /\ UNCHANGED <<sel, cage, quiet, seen, proven>>
 
 \* an answer to transaction i with a valid MESSAGE-INTEGRITY. Only who received the
 \* request can make it; its source is whatever the sender writes.
@@ -304,7 +318,7 @@ Hello(w, a) ==
      THEN /\ hs' = w
           /\ acc' = IF w = hs THEN acc ELSE FALSE
           /\ sfNet' = sel
-          /\ UNCHANGED <<phase, gen, cred, sel, pend, cage, page, ptx, pnom, quiet, sage, key, stop, finNet, prNet, cup, loc, sent, ghost>>
+          /\ UNCHANGED <<phase, gen, cred, sel, pend, cage, page, ptx, pnom, quiet, sage, key, stop, proven, finNet, prNet, cup, loc, sent, ghost>>
           /\ Step("hello", a, 0, w, FALSE, TRUE, FALSE, {D("sf", sel, gen)})
      ELSE /\ UNCHANGED core
           /\ Step("hello", a, 0, w, FALSE, TRUE, FALSE, {})
@@ -340,7 +354,7 @@ ClientUp ==
 \* ClientHello; only the setup timeout ends the slot
 Rearm(k, a) ==
   /\ hs' = NoHs /\ acc' = FALSE /\ sfNet' = None
-  /\ UNCHANGED <<phase, gen, cred, sel, pend, cage, page, ptx, pnom, quiet, sage, key, stop, finNet, prNet, cup, loc, sent, ghost>>
+  /\ UNCHANGED <<phase, gen, cred, sel, pend, cage, page, ptx, pnom, quiet, sage, key, stop, proven, finNet, prNet, cup, loc, sent, ghost>>
   /\ Step(k, a, 0, hs, TRUE, TRUE, FALSE, {})
 
 GoUp(a) ==
@@ -348,7 +362,7 @@ GoUp(a) ==
   /\ vid' = hs
   /\ acc' = FALSE /\ sfNet' = None /\ finNet' = sel
   /\ quiet' = 0 /\ nOpen' = [nOpen EXCEPT ![gen] = @ + 1]
-  /\ UNCHANGED <<gen, cred, sel, pend, cage, page, ptx, pnom, stop, prNet, cup, loc, sent, seen, chkc, lapsed, nClose>>
+  /\ UNCHANGED <<gen, cred, sel, pend, cage, page, ptx, pnom, stop, proven, prNet, cup, loc, sent, seen, chkc, lapsed, nClose>>
   /\ Step("fin", a, 0, hs, TRUE, TRUE, FALSE, {D("fin", sel, gen)})
 
 \* Certificate, CertificateVerify, Finished of the handshake in progress
@@ -388,7 +402,7 @@ Media(g, a, fresh) ==
   /\ HasKeys(g) /\ Source(a, fresh)
   /\ IF Takes(g, a, fresh)
      THEN /\ Heard(a, FALSE)
-          /\ UNCHANGED <<phase, gen, cred, sel, cage, sage, hs, key, stop, env, ghost>>
+          /\ UNCHANGED <<phase, gen, cred, sel, cage, sage, hs, key, stop, proven, env, ghost>>
           /\ Step("media", a, 0, g, TRUE, fresh, FALSE, {D("dlv", App, g)})
      ELSE UNCHANGED core /\ Step("media", a, 0, g, TRUE, fresh, FALSE, {})
 
@@ -398,7 +412,7 @@ FinAgain(g, a, fresh) ==
   /\ IF Takes(g, a, fresh)
      THEN /\ finNet' = sel
           /\ Heard(a, FALSE)
-          /\ UNCHANGED <<phase, gen, cred, sel, cage, sage, hs, key, stop, acc, sfNet, prNet, cup, loc, sent, ghost>>
+          /\ UNCHANGED <<phase, gen, cred, sel, cage, sage, hs, key, stop, proven, acc, sfNet, prNet, cup, loc, sent, ghost>>
           /\ Step("finagain", a, 0, g, TRUE, fresh, FALSE, {D("fin", sel, g)})
      ELSE UNCHANGED core /\ Step("finagain", a, 0, g, TRUE, fresh, FALSE, {})
 
@@ -422,14 +436,14 @@ Tick ==
   /\ phase # "free"
   /\ Prompt => /\ sel # None => cage + 1 < CTO
                /\ phase # "up" => sage + 1 < STO
-               /\ pend # None => page + 1 < PTO
+               /\ pend \notin {None, sel} => page + 1 < PTO
   /\ cage' = IF sel = None THEN 0 ELSE Inc(cage, CTO)
   /\ page' = IF pend = None THEN 0 ELSE Inc(page, PTO)
   /\ sage' = IF phase = "up" THEN 0 ELSE Inc(sage, STO)
   /\ quiet' = IF phase = "up" THEN Inc(quiet, QTO) ELSE 0
   /\ seen' = [a \in Addr |-> Inc(seen[a], CTO)]
   /\ lapsed' = (lapsed \/ (sel # None /\ seen[sel] + 1 >= CTO))
-  /\ UNCHANGED <<phase, gen, cred, sel, pend, ptx, pnom, hs, key, stop, env, chkc, vid, nOpen, nClose>>
+  /\ UNCHANGED <<phase, gen, cred, sel, pend, ptx, pnom, hs, key, stop, proven, env, chkc, vid, nOpen, nClose>>
   /\ Local("tick", gen, {})
 
 Move ==
@@ -465,6 +479,7 @@ TypeOK ==
   /\ cage \in 0..CTO /\ page \in 0..PTO /\ ptx \in 0..MaxProbe
   /\ pnom \in BOOLEAN /\ quiet \in 0..QTO /\ sage \in 0..STO
   /\ hs \in Who \cup {NoHs} /\ key \in 0..MaxGen /\ vid \in Who \cup {NoHs}
+  /\ proven \in BOOLEAN
   /\ sfNet \in Addr \cup {None} /\ finNet \in Addr \cup {None}
 
 \* keys exist exactly while up, and they are this generation's, bound to its certificate
@@ -472,10 +487,11 @@ KeysOfGeneration == (key # 0 <=> phase = "up") /\ (key # 0 => key = gen)
 Verified         == phase = "up" => vid = gen
 SelectedShape    == sel # None <=> phase \in {"dtls", "up"}
 PendingShape     == /\ pend # None <=> ptx # 0
-                    /\ pend # None => sel # None /\ pend # sel /\ sent[ptx] = pend
+                    /\ pend # None => sel # None /\ sent[ptx] = pend
+                    /\ (pend # None /\ pend = sel) => (pnom /\ ~proven)
                     /\ (pend = None => ~pnom) /\ (phase # "up" => quiet = 0)
 HandshakeShape   == hs # NoHs => phase = "dtls"
-FreeIsClean      == phase = "free" => <<sel, pend, cage, page, ptx, pnom, quiet, sage, hs, key>> = <<None, None, 0, 0, 0, FALSE, 0, 0, NoHs, 0>>
+FreeIsClean      == phase = "free" => <<sel, pend, cage, page, ptx, pnom, quiet, sage, hs, key, proven>> = <<None, None, 0, 0, 0, FALSE, 0, 0, NoHs, 0, FALSE>>
 ConsentTrue      == sel # None => cage = seen[sel]
 Callbacks ==
   \A g \in Gens :
@@ -510,7 +526,7 @@ HandleChecked ==
 \* unauthenticated or repeated datagrams may at most restart an unfinished handshake
 InjectedIsInert ==
   [][~ev'.auth \/ ~ev'.fresh =>
-       UNCHANGED <<phase, gen, cred, sel, pend, cage, page, ptx, pnom, quiet, sage, key, stop, cup, ghost>>]_vars
+       UNCHANGED <<phase, gen, cred, sel, pend, cage, page, ptx, pnom, quiet, sage, key, stop, proven, cup, ghost>>]_vars
 InjectedKeepsPhase == [][~ev'.auth \/ ~ev'.fresh => UNCHANGED <<phase, hs>> \/ (phase = "dtls" /\ phase' = "dtls" /\ ev'.a = sel)]_vars
 \* only a fresh nomination makes the first selection; after that only the answer to the
 \* running probe, from the probed address, nominated with the current credentials, moves it
@@ -519,6 +535,12 @@ PathMoves ==
        /\ ev'.a = sel' /\ ev'.auth /\ ev'.fresh /\ chkc'[sel'] = cred
        /\ IF sel = None THEN ev'.k = "stun" /\ ev'.nom /\ ev'.c = cred
           ELSE ev'.k = "answer" /\ ev'.c = ptx /\ sent[ptx] = sel' /\ page < PTO]_vars
+\* proven by the answer to our question from that address, and by nothing else; an
+\* address that was moved to is proven, and a proven one is not asked again
+ProofIsAnAnswer ==
+  [][/\ (proven' /\ ~proven) => ev'.k = "answer" /\ ev'.c = ptx /\ sent[ptx] = sel' /\ ev'.a = sel'
+     /\ (sel # None /\ sel' \notin {sel, None}) => proven'
+     /\ (gen' = gen /\ phase' # "free" /\ proven) => proven']_vars
 ProbeTarget ==
   [][\A o \in out' : o.k = "probe" =>
        o.to = pend' /\ o.to \in Addr /\ chkc'[o.to] = cred /\ sent'[ptx'] = o.to /\ ~lapsed /\ page' < PTO]_vars
@@ -535,13 +557,15 @@ HandshakeOnPath ==
 AuthFromSel == ev'.auth /\ ev'.fresh /\ ev'.a = sel /\ sel # None
                /\ \/ ev'.k = "stun" /\ ev'.c = cred
                   \/ ev'.k \in {"media", "finagain"} /\ ev'.g = gen
+\* the selected address answered its own question
+Proof == ev'.k = "answer" /\ proven' /\ ~proven
 QuietTrue ==
   [][(gen' = gen /\ phase = "up" /\ phase' = "up" /\ ~lapsed) =>
-       quiet' = IF ev'.k = "tick" THEN Inc(quiet, QTO) ELSE IF AuthFromSel \/ sel' # sel THEN 0 ELSE quiet]_vars
+       quiet' = IF ev'.k = "tick" THEN Inc(quiet, QTO) ELSE IF AuthFromSel \/ Proof \/ sel' # sel THEN 0 ELSE quiet]_vars
 \* without USE-CANDIDATE: only while up, after the silence, never over a running probe
 QuietProbe ==
   [][(ev'.k = "stun" /\ ~ev'.nom /\ ptx' # ptx /\ ptx' # 0) =>
-       phase = "up" /\ quiet = QTO /\ ~ProbeOn /\ ~pnom' /\ cage' = cage]_vars
+       phase = "up" /\ quiet = QTO /\ (~ProbeOn \/ pend = sel) /\ ~pnom' /\ cage' = cage]_vars
 \* such a proposal ends when the selected address is heard again; a nominated one stays
 SilenceEnds == [][phase = "up" /\ AuthFromSel /\ ~lapsed => (~pnom => pend' = None) /\ (pnom /\ ~(ev'.k = "stun" /\ ev'.nom) => pend' = pend)]_vars
 NominationWins ==
@@ -560,7 +584,7 @@ PhaseOrder ==
 BackOnlyByNewGen == [][(phase \in {"dtls", "up"} /\ phase' \in {"ice", "dtls"} /\ phase' # phase) => gen' = gen + 1]_vars
 NewGenClean == [][gen' # gen => phase' = "ice" /\ cred' > cred /\ ~stop]_vars
 RestartKeeps ==
-  [][ev'.k = "restart" => cred' # cred /\ UNCHANGED <<phase, gen, sel, cage, sage, hs, key>>]_vars
+  [][ev'.k = "restart" => cred' # cred /\ UNCHANGED <<phase, gen, sel, cage, sage, hs, key, proven>>]_vars
 PeerCloseCloses ==
   [][ev'.k = "cn" /\ ev'.fresh /\ ev'.g = gen /\ phase = "up" /\ ev'.a = sel /\ ~lapsed => phase' = "free"]_vars
 LapsedOnlyCloses == [][lapsed /\ gen' = gen /\ phase' # "free" => UNCHANGED <<sel, pend, key, phase, cred, hs>> /\ lapsed']_vars
@@ -568,7 +592,7 @@ LapsedOnlyCloses == [][lapsed /\ gen' = gen /\ phase' # "free" => UNCHANGED <<se
 \* the client commits to one server flight, so a repeated hello must not replace it
 RepeatedHelloKeeps == [][ev'.k = "hello" /\ ev'.g = hs => UNCHANGED <<hs, acc>>]_vars
 \* naming the address in use ends a proposal (the client moved back, or a copy made it)
-LatestNominationWins == [][ev'.k = "stun" /\ ev'.fresh /\ ev'.nom /\ ev'.c = cred /\ ev'.a = sel => pend' = None]_vars
+LatestNominationWins == [][ev'.k = "stun" /\ ev'.fresh /\ ev'.nom /\ ev'.c = cred /\ ev'.a = sel => pend' \in {None, sel}]_vars
 CloseCauses == [][phase # "free" /\ phase' = "free" => ev'.k \in {"sweep", "aclose", "stop", "cn"}]_vars
 
 -----------------------------------------------------------------------------

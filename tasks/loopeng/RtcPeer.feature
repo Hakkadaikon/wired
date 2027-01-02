@@ -1,4 +1,4 @@
-# Source: RtcPeer.tla (+ RtcPeer*.cfg), 2027-01-02.
+# Source: RtcPeer.tla (+ RtcPeer*.cfg) and RtcReoffer.tla, 2027-01-02.
 # Every scenario is an acceptance path of the checked design. "M.." tags name the guard whose
 # removal produced the counterexample trace behind the scenario (table in
 # tasks/test-design/RtcPeer.md). a1, a2 = addresses of the honest client, x = an address the
@@ -207,7 +207,8 @@ Feature: Lifecycle of one server-side WebRTC peer slot
     Then a2 is pending and probed, and a1 stays the selected address
     When a valid success answer to the probe arrives from a2
     Then a2 is the selected address
-    And before DTLS is up such checks never start a probe
+    And during the handshake the same holds, and before the first selection such checks start none
+    And the DTLS flight that waits for an answer goes to a2 at the next tick
 
   @M93 @M100
   Scenario: A check without nomination gives nothing but the probe
@@ -283,6 +284,11 @@ Feature: Lifecycle of one server-side WebRTC peer slot
     When the application sends, a handshake timer fires, or any datagram arrives
     Then nothing is sent, close_notify included, and nothing is delivered
     And the peer is closed, on_close is reported once and the slot is free
+
+  Scenario: Checks alone do not keep a peer
+    Given a peer is up and only ICE checks arrive from its address
+    When no new SRTP, SRTCP or DTLS record and no answer to a path check came for 120 s
+    Then the peer ends as on lost consent, and sends nothing
 
   @M27 @M19
   Scenario: A late check or ICE restart does not revive consent
@@ -369,6 +375,49 @@ Feature: Lifecycle of one server-side WebRTC peer slot
     Given the application still holds the handle of g1 and the slot belongs to g2
     When it sends on or closes that handle
     Then the call is refused and g2 is unchanged
+
+  # --- the first address is asked, and proven by its answer --------------------
+
+  Scenario: The first address answers the question
+    Given a1 was nominated first, is selected and was asked
+    When its success response with a valid MESSAGE-INTEGRITY arrives from a1
+    Then a1 is proven, the round trip is known if it was asked once, and the path stays
+
+  Scenario: The client moves before the first question is answered (Firefox)
+    Given a1 is selected and unproven, and nothing came from it for 2 s
+    When a check without USE-CANDIDATE arrives from a2
+    Then a2 is asked instead, and the path moves when a2 answers
+
+  # --- later offers, RtcReoffer.tla --------------------------------------------
+
+  Scenario: An offer changes the sections
+    Given the peer is up
+    When an offer with a higher version adds, holds, stops or recycles sections
+    Then it is answered, what runs follows the answer, and on_open and on_close are not reported
+    And a section that only paused goes on under its SSRC and sequence numbers
+
+  Scenario: An offer ends, adds or renews the data section
+    Given the peer is up
+    When the port of its m= line is 0, or its a=sctp-port is another one
+    Then the association ends, and another one starts on another pair of ports if there is a port
+    And the peer stays up
+
+  Scenario: An old offer comes late
+    Given offers 1 and 2 were taken
+    When offer 1 arrives again
+    Then it is refused and nothing changes
+    When offer 2 arrives again
+    Then it gets the same answer and nothing changes
+
+  Scenario: An offer cannot be answered
+    When the answer does not fit, or an SSRC is needed and none is left
+    Then the offer is refused and not one octet of the peer changes
+
+  Scenario: An offer from inside a callback
+    Given a callback of the peer runs
+    When an offer is taken there
+    Then streams and association change after the outermost call has ended
+    And a further offer before that is refused
 
   # --- known limit, RtcPeer_relay.cfg ------------------------------------------
 
