@@ -1192,6 +1192,26 @@
 #include "app/webrtc/dcep/rtcdc_ev.c"
 #include "app/webrtc/dcep/rtcdc_dcep.c"
 #include "app/webrtc/ice/icelite_path.c"
+#include "app/webrtc/peer/rtcpeer.c"
+#include "app/webrtc/peer/rtcpeer_end.c"
+#include "app/webrtc/peer/rtcpeer_line.c"
+#include "app/webrtc/peer/rtcpeer_offer.c"
+#include "app/webrtc/peer/rtcpeer_reoffer.c"
+#include "app/webrtc/peer/rtcpeer_answer.c"
+#include "app/webrtc/peer/rtcpeer_media.c"
+#include "app/webrtc/peer/rtcpeer_ice.c"
+#include "app/webrtc/peer/rtcpeer_in.c"
+#include "app/webrtc/peer/rtcpeer_hello.c"
+#include "app/webrtc/peer/rtcpeer_dtls.c"
+#include "app/webrtc/peer/rtcpeer_data.c"
+#include "app/webrtc/peer/rtcpeer_tx.c"
+#include "app/webrtc/peer/rtcpeer_bind.c"
+#include "app/webrtc/peer/rtcpeer_route.c"
+#include "app/webrtc/peer/rtcpeer_rx.c"
+#include "app/webrtc/peer/rtcpeer_rtcpin.c"
+#include "app/webrtc/peer/rtcpeer_fb.c"
+#include "app/webrtc/peer/rtcpeer_rep.c"
+#include "app/webrtc/peer/rtcpeer_rtcpout.c"
 #include "common/varint_test.c"
 #include "transport/header_test.c"
 #include "transport/dcidresolve_test.c"
@@ -1773,6 +1793,10 @@
 #include "app/webrtc/chatrtc_ctl_test.c"
 #include "app/webrtc/chatrtc_up_test.c"
 #include "app/webrtc/chatrtc_dn_test.c"
+#include "app/webrtc/rtcpeer_test.c"
+#include "app/webrtc/rtcpeer_path_test.c"
+#include "app/webrtc/rtcpeer_media_test.c"
+#include "app/webrtc/rtcpeer_data_test.c"
 // clang-format on
 
 int main(void) {
@@ -2409,5 +2433,9 @@ int main(void) {
   test_chatrtc_ctl();
   test_chatrtc_up();
   test_chatrtc_dn();
+  test_rtcpeer();
+  test_rtcpeer_path();
+  test_rtcpeer_media();
+  test_rtcpeer_data();
   return TEST_REPORT();
 }
