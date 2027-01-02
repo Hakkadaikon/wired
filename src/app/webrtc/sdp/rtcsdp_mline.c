@@ -56,8 +56,14 @@ static int rtcsdp_pts_ok(wired_span fmts) {
   return 1;
 }
 
+/* Every line about a payload type searches the list, hence the cap. It also
+ * keeps positions in the list below 256 (rtcsdp_lvl.pt_at). */
+static int rtcsdp_pt_list_ok(wired_span fmts) {
+  return fmts.n <= RTCSDP_FMTS_MAX && rtcsdp_pts_ok(fmts);
+}
+
 static int rtcsdp_fmts_ok(const rtcsdp_media* m) {
-  return rtcsdp_is_rtp(m) ? rtcsdp_pts_ok(m->fmts)
+  return rtcsdp_is_rtp(m) ? rtcsdp_pt_list_ok(m->fmts)
                           : rtcsdp_visible_words(m->fmts) != 0;
 }
 

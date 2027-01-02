@@ -27,6 +27,9 @@
 /** Longest a=mid taken: what the one-byte form of the MID header extension
  * carries (RFC 8285 4.2). */
 #define RTCSDP_MID_MAX 16
+/** Longest list of formats taken in an RTP section, in bytes: each of the 128
+ * payload types once, in three digits and a space. */
+#define RTCSDP_FMTS_MAX 511
 
 #define RTCSDP_OTHER 0 /**< kind: nothing served here */
 #define RTCSDP_AUDIO 1 /**< kind: m=audio */
