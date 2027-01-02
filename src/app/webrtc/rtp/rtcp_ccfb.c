@@ -87,6 +87,7 @@ usz rtcp_put_ccfb(
   usz blocks, len;
   usz end = rtcp_cc_fit(out, l, n, *at, &blocks);
   if (!blocks) {
+    *at = end; /* past the ones that are gone */
     return 0;
   }
   len = rtcp_put_fb_head(

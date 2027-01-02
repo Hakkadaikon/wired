@@ -346,6 +346,9 @@ static void test_rtcp_ccfb_split(void) {
     n++;
   }
   CHECK(n == 2 && out.len == 0);
+  at        = 3; /* the one that did not fit is gone */
+  l[3].live = 0;
+  CHECK(rtcp_put_ccfb(&out, 9, 20, 0, l, 4, &at) == 0 && at == 4);
 }
 
 /* ---- transport-wide feedback ---- */
