@@ -118,6 +118,7 @@
 static dtls     fz_d;
 static dtlspair fz_p;
 static u64      fz_in, fz_out;
+static int      fz_met; /* a cookie came back; an end wipes dtls.reached */
 
 static void fz_send(void* ctx, wired_span dg) {
   (void)ctx;
@@ -167,6 +168,7 @@ static void fz_start(void) {
   dtls_init(&fz_d, &cfg);
   dtlspair_init(&fz_p, &ask);
   fz_in = fz_out = 0;
+  fz_met         = 0;
 }
 
 /* An association that is up, under keys nobody has. */
@@ -205,7 +207,8 @@ static void fz_dgram(const u8* p, usz n, u64 now) {
 /* A server with the exchange holds nothing before the cookie. */
 static void fz_asked(const dtls* d) {
   int held = d->rec.mode != DTLSREC_MODE_NONE || d->out.n != 0;
-  if (!d->reached && (held || fz_out > 3 * fz_in)) {
+  fz_met |= d->reached;
+  if ((!d->reached && held) || (!fz_met && fz_out > 3 * fz_in)) {
     abort();
   }
 }

@@ -209,6 +209,7 @@ static void fz_setup(u8 mode) {
     memcpy(&keep[mode], &fz_d, sizeof fz_d);
   }
   memcpy(&fz_d, &keep[mode], sizeof fz_d);
+  memset(fz_hb, 0, sizeof fz_hb);
 }
 
 /* TSNs near the edge: a DATA chunk's first TSN byte pair 0xffff becomes
