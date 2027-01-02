@@ -186,6 +186,46 @@ static void test_sctpck_collision_new_peer_tag(void) {
   CHECK(be_get_be32(sctpb_a.out[0] + 4) == 77);
 }
 
+/* RFC 9260 5.2.4, action B: once the association stands, a cookie with
+ * another tag of the peer changes that tag and nothing else, whatever it says
+ * of the rest: I-DATA or not, TSNs, window. */
+static void test_sctpck_collision_while_up(void) {
+  sctpb_offer(0, 1);
+  sctpb_init(&sctpb_a, 0);
+  sctpb_plain();
+  sctp_connect(&sctpb_a.s, sctpb_a.now, &sctpb_ioa);
+  sctpb_a.my_tag = sctpb_word(sctpb_sent(1), 0);
+  sctpck_ask(77); /* without I-DATA */
+  sctpb_pkt(sctpb_a.my_tag);
+  sctpb_chunk(2, 0);
+  sctpb_init_body(66, 1 << 20, 9, 9, 5);
+  sctpb_exts_idata();
+  sctpb_u32(0x00070008);
+  sctpb_u32(1);
+  sctpb_feed();
+  sctpb_pkt(sctpb_a.my_tag);
+  sctpb_chunk(11, 0);
+  sctpb_feed();
+  CHECK(sctp_state(&sctpb_a.s) == SCTP_ESTABLISHED && sctpb_a.s.idata);
+  CHECK(sctpb_send(1, 3000));
+  sctpb_pkt(sctpb_a.my_tag);
+  sctpb_idata(6, 1, 0, 53, 3, 9); /* TSN 5 is missing */
+  sctpb_feed();
+  sctpb_clear(&sctpb_a);
+  sctpck_was = sctpb_a;
+  sctpck_echo();
+  CHECK(sctpb_count(11) == 1 && be_get_be32(sctpb_a.out[0] + 4) == 77);
+  CHECK(sctpb_a.ups == 1 && !sctpb_a.downs);
+  CHECK(sctpb_a.s.peer_tag == 77);
+  sctpb_a.s.peer_tag = 66;
+  sctpb_a.nout       = 0;
+  CHECK(sctpb_same(&sctpb_a, &sctpck_was));
+  sctpb_pkt(sctpb_a.my_tag);
+  sctpb_sack(sctpb_a.s.tx_tsn - 1, 1 << 20);
+  sctpb_feed();
+  CHECK(sctpb_a.s.flight == 0 && sctpb_a.s.tx_una == sctpb_a.s.tx_end);
+}
+
 /* 9260-084/085/090: an INIT to a standing association changes nothing; its
  * cookie restarts it, and both the application and the numbers start
  * over. */
@@ -324,6 +364,7 @@ void test_sctp_cookie(void) {
   test_sctpck_duplicate();
   test_sctpck_init_in_cookie_wait();
   test_sctpck_collision_new_peer_tag();
+  test_sctpck_collision_while_up();
   test_sctpck_restart();
   test_sctpck_restart_expired();
   test_sctpck_no_row();

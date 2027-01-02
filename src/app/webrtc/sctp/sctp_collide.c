@@ -61,10 +61,15 @@ static int sctp_ck_ack(sctp_call* c) {
   return 1;
 }
 
-/* Action B: the peer answered our INIT, then sent its own with another
- * tag. */
+/* Action B: the peer answered our INIT, then sent its own with another tag.
+ * While our cookie is out, the rest comes from this cookie too. Once the
+ * association stands, only the tag does: TSNs, window and extensions are in
+ * use. */
 static int sctp_ck_collide(sctp_call* c, const u32* w) {
-  sctp_ck_adopt_peer(c->s, w);
+  if (sctp_in(c->s, SCTP_IN_SETUP)) {
+    sctp_ck_adopt_peer(c->s, w);
+  }
+  c->s->peer_tag = w[SCTP_CK_PEER_TAG];
   return sctp_ck_ack(c);
 }
 
