@@ -87,8 +87,10 @@ jobs:
         run: (cd examples/moqt_chat/e2e && npm ci)
 
       - name: WebRTC over AF_XDP on a veth pair, IPv4 and IPv6
+        # As root, Firefox refuses the runner user's home and runtime folder.
         run: |
-          sudo env PATH="$PATH" CHROME_PATH="$(command -v google-chrome)" \
+          sudo env -u XDG_RUNTIME_DIR HOME=/root PATH="$PATH" \
+            CHROME_PATH="$(command -v google-chrome)" \
             FIREFOX_PATH="$(command -v firefox)" \
             sh scripts/xdp_webrtc.sh ./examples/webrtc_interop/wired_server \
             ./build/probe ./build/webrtc-runs chrome firefox
