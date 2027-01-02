@@ -72,8 +72,8 @@ typedef struct {
   u8  data[RTP_PKT_MAX]; /**< the protected packet */
 } rtptx_slot;
 
-/** The last packets of a stream, as they went out.
- * views: slots=caller */
+/** The last packets of a stream, as they went out. The slots are the
+ * caller's and must outlive it. */
 typedef struct {
   rtptx_slot* slots;  /**< n slots, packet seq in slot seq % n */
   usz         n;      /**< a power of two, at most 32768 */

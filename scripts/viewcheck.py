@@ -7,7 +7,8 @@ byte or string pointer (u8*, char*); an opaque callback context (void*) is
 the application's object, not a view of bytes. A view is *stored* when its
 struct is reachable from the SDK's long-lived state (ROOTS in
 viewcheck_structs.py: the per-worker env, the run's cfg and opt, the MoQT
-hub, a connection's server and TLS driver). Two rules:
+hub, a connection's server and TLS driver, the WebRTC peer table and its
+peers). Two rules:
 
 1. Every view member of such a struct names its storage class in the
    comment block right above the struct, as its last part:

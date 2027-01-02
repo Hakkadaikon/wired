@@ -27,8 +27,7 @@ typedef struct {
   rtpjb_out out; /**< called once per packet, in order */
 } rtpjb_sink;
 
-/** The buffer.
- * views: slots=caller */
+/** The buffer. Its slots are the caller's and must outlive it. */
 typedef struct {
   rtpjb_slot* slots;   /**< n slots, packet seq in slot seq % n */
   usz         n;       /**< a power of two, at most 16384 */
