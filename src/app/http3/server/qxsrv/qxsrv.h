@@ -83,6 +83,7 @@ typedef struct {
 typedef struct qxsrv_conn {
   i64         fd;
   qxsrv_phase phase;
+  sockaddr    peer; /**< the client, as accept(2) named it */
   u64         accepted_ms;
   /** TLS and DRAIN: the slot is closed once the clock reaches it; QMUX:
    * the next qxconn timer (a wakeup only). */

@@ -24,6 +24,7 @@ static struct {
   usz    target_n;
   u8     origin[64];
   usz    origin_n;
+  u8     addr[16];
   u16    answer; /* the status on_post returns */
   usz    fill;   /* answer bytes, 0 for "v=0" */
   int    origin_ok;
@@ -52,7 +53,8 @@ static u16 qxpst_post(
   qxpst.body_n   = qxpst_keep(qxpst.body, sizeof qxpst.body, rq->body);
   qxpst.target_n = qxpst_keep(qxpst.target, sizeof qxpst.target, rq->target);
   qxpst.origin_n = qxpst_keep(qxpst.origin, sizeof qxpst.origin, rq->origin);
-  *ctype         = "application/sdp";
+  bytes_memcpy(qxpst.addr, rq->addr, sizeof qxpst.addr);
+  *ctype = "application/sdp";
   if (qxpst.fill) {
     CHECK(out->cap == qxpst.fill);
     bytes_memset(out->p, 'x', qxpst.fill);
@@ -223,6 +225,15 @@ static void test_qxsrv_post_body_split(void) {
   qxpst_end();
 }
 
+/* The handler learns the client's address, as the socket names it. */
+static void test_qxsrv_post_peer_addr(void) {
+  static const u8 lo[16] = {[10] = 0xff, 0xff, 127, 0, 0, 1};
+  CHECK(qxpst_up(1) != 0);
+  CHECK(qxpst_ask(QXPST_RL "Content-Length: 1\r\n\r\nx"));
+  CHECK(bytes_span_eq(wired_span_of(qxpst.addr, 16), wired_span_of(lo, 16)));
+  qxpst_end();
+}
+
 /* RFC 9112 9.3: bytes behind the body are not a second request. */
 static void test_qxsrv_post_no_second_request(void) {
   CHECK(qxpst_up(1) != 0);
@@ -261,7 +272,7 @@ static void test_qxsrv_post_refusals(void) {
       "404", 0);
   /* past the Origin check: the page may read why (413) */
   qxpst_refused(
-      QXPST_RL QXPST_ORIGIN "Content-Length: 32769\r\n\r\n", "413", 1);
+      QXPST_RL QXPST_ORIGIN "Content-Length: 65537\r\n\r\n", "413", 1);
 }
 
 /* The Origin is echoed only after wt_origin_check accepted it. */
@@ -408,7 +419,7 @@ static void test_qxsrv_post_handler_answers(void) {
 static void test_qxsrv_post_413_lingers(void) {
   CHECK(qxpst_up(1) != 0);
   CHECK(qxpst_new(qxpst.q, QXPST_T0));
-  qxpst_send(QXPST_RL QXPST_ORIGIN "Content-Length: 36864\r\n\r\n");
+  qxpst_send(QXPST_RL QXPST_ORIGIN "Content-Length: 69632\r\n\r\n");
   qxsrvt_cl_seal(wired_span_of(qxpst_big, sizeof qxpst_big));
   CHECK(qxpst_until(QXPST_T0, 0, qxpst_slot_draining));
   CHECK(qxpst_wait(QXPST_T0));
@@ -481,6 +492,7 @@ static void test_qxsrv_post_off(void) {
 void test_qxsrv_post(void) {
   test_qxsrv_post_answers_and_closes();
   test_qxsrv_post_body_split();
+  test_qxsrv_post_peer_addr();
   test_qxsrv_post_no_second_request();
   test_qxsrv_post_refusals();
   test_qxsrv_post_origin();

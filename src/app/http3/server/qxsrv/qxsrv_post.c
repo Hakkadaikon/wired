@@ -75,7 +75,8 @@ static void qxsrv_post_run(qxsrv* q, qxsrv_conn* c) {
   const char* ctype = 0;
   u16         st;
   c->post.rq.body = wired_span_of(qxsrv_post_body(c), c->post.len);
-  st              = q->on_post(q->on_post_ctx, &c->post.rq, &out, &ctype);
+  bytes_memcpy(c->post.rq.addr, c->peer.addr, sizeof c->post.rq.addr);
+  st = q->on_post(q->on_post_ctx, &c->post.rq, &out, &ctype);
   if (!qxsrv_post_status_ok(st)) {
     qxsrv_post_refuse(c, 500);
     return;

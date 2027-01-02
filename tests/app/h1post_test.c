@@ -82,8 +82,8 @@ static void test_h1post_content_length_values(void) {
   } t[] = {
       {"0", H1POST_OK, 0},
       {"007", H1POST_OK, 7},
-      {"32768", H1POST_OK, H1POST_BODY_MAX},
-      {"32769", H1POST_OK, H1POST_BODY_MAX + 1},
+      {"65536", H1POST_OK, H1POST_BODY_MAX},
+      {"65537", H1POST_OK, H1POST_BODY_MAX + 1},
       {"18446744073709551621", H1POST_OK, H1POST_BODY_MAX + 1}, /* 2^64+5 */
       {"99999999999999999999999999999999", H1POST_OK, H1POST_BODY_MAX + 1},
       {"", 400, 0},

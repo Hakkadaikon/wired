@@ -10,9 +10,10 @@
  * connection closes after the answer, so the bytes behind the body are
  * never read as another request. */
 
-/** Body cap in bytes (413 above it): an SDP offer with nine media lines is
- * 4-8 KiB and a signed event under 1 KiB. */
-#define H1POST_BODY_MAX 32768
+/** Body cap in bytes (413 above it): Chrome's SDP offer with nine media
+ * lines and a data channel is 31 KiB before its ICE candidates, and a signed
+ * event under 1 KiB. */
+#define H1POST_BODY_MAX 65536
 /** Time allowed for the body once the head is complete, before a 408. */
 #define H1POST_BODY_TIMEOUT_MS 5000
 /** h1post_head: the head is not complete yet. */
@@ -30,6 +31,10 @@ typedef struct {
   wired_span origin; /**< Origin field value as sent, empty when absent */
   wired_span host;   /**< Host field value */
   wired_span body;   /**< the whole body, H1POST_BODY_MAX at most */
+  /** The client's address as the socket names it: IPv6, or IPv4 as
+   * ::ffff:a.b.c.d. All zero when unknown. Behind a proxy it is the
+   * proxy's, the same for every client. */
+  u8 addr[16];
 } wired_post_req;
 
 /** The application's answer to one POST.

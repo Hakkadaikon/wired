@@ -252,6 +252,10 @@ typedef struct {
    * under client authentication (wired_srvboot_id.client_auth), empty
    * when none was verified; first round only, valid for the call */
   wired_span peer_cert;
+  /** the client's address as the socket names it, of a multipath connection
+   * that of the path the server sends on; all zero when unknown. First round
+   * only */
+  sockaddr peer;
 } wired_http_exchange;
 
 /** Upper bound on the summed name, value and content_type bytes of one

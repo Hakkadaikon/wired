@@ -19,6 +19,7 @@ void srvrun_start_app_resp(
   r->stream_h3_framed            = 0;
   x.body                         = &body;
   wired_server_peer_cert(&c->s, &x.peer_cert);
+  x.peer = c->pth[c->l.txp].peer;
   srvrun_call_round0(ctx, c, &x);
   srvrun_arm_round0(ctx, c, slot, r, st, &x, base_shift);
 }

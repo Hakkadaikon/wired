@@ -51,6 +51,9 @@ qxtp qxsrv_moqt_tp(const wired_srvboot_id* id);
  * wipe the slot back to FREE. */
 void qxsrv_drop(qxsrv* q, qxsrv_conn* c);
 
+/* One accept: 0 when none is waiting (qxsrv_accept.c). */
+int qxsrv_accept_one(qxsrv* q, u64 now_ms);
+
 /* One step of a live slot at now_ms: read, tick, write, close. */
 void qxsrv_conn_step(qxsrv* q, qxsrv_conn* c, u64 now_ms);
 

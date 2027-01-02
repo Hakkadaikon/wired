@@ -1217,6 +1217,7 @@
 #include "app/webrtc/peer/rtcpeer_keep.c"
 #include "app/webrtc/peer/rtcpeer_key.c"
 #include "app/webrtc/peer/rtcpeer_member.c"
+#include "app/http3/server/qxsrv/qxsrv_accept.c"
 #include "common/varint_test.c"
 #include "transport/header_test.c"
 #include "transport/dcidresolve_test.c"
