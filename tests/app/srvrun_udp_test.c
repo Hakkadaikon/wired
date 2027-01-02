@@ -20,6 +20,9 @@
  *   arrives whole, in order and with its own DSCP, whatever of size, peer
  *   and DSCP changes in between, past the store's count and octets, and
  *   larger than the store. Outside of a turn each leaves at once.
+ * - nothing queued stays behind while the loop waits for input.
+ * - a kernel that cannot do UDP_SEGMENT is asked once per run, by both
+ *   senders; an error of one size or moment changes nothing.
  * - the kernel's drops at the socket are read, and logged once per interval.
  * - send refused: empty, no run serving, AF_XDP with an unknown neighbour. */
 
@@ -525,7 +528,103 @@ static void test_srvudp_rxdrop(void) {
   srvudpq_close();
 }
 
+/* ---- a kernel without UDP_SEGMENT ---- */
+
+/* udp(7), net/ipv4/udp.c: EIO is a route without checksum offload. EINVAL
+ * and EMSGSIZE also come for one size, the others pass. */
+static void test_srvrun_gso_errors(void) {
+  static const struct {
+    i64 r;
+    int off;
+  } t[] = {{100, 0}, {0, 0},   {-5, 1}, {-95, 1},  {-90, 0}, {-22, 0},
+           {-11, 0}, {-12, 0}, {-1, 0}, {-105, 0}, {-101, 0}};
+  for (usz i = 0; i < sizeof t / sizeof *t; i++) {
+    g_srvrun_env.gso_off = 0;
+    srvrun_gso_note(&g_srvrun_env, t[i].r);
+    CHECK(g_srvrun_env.gso_off == t[i].off);
+  }
+  g_srvrun_env.gso_off = 1;
+  srvrun_gso_note(&g_srvrun_env, 100);
+  CHECK(g_srvrun_env.gso_off == 1); /* for the run's whole life */
+  g_srvrun_env.gso_off = 0;
+}
+
+/* Once off, no run is offered to the kernel: nothing of it arrives, and what
+ * both senders put out instead arrives one by one. */
+static void test_srvrun_gso_off(void) {
+  srvrun_cfg cfg = {.env = &g_srvrun_env};
+  static u8  two[1400];
+  wired_span all = wired_span_of(two, sizeof two);
+  srvudpq_open();
+  cfg.fd = g_srvrun_env.udp_fd;
+  for (int tos = -1; tos < 1; tos++) {
+    i64 r =
+        srvrun_gso_send(&g_srvrun_env, cfg.fd, &g_srvudpq.at[0], all, 700, tos);
+    CHECK(r == 1400 && srvudpq_read(0) == 2);
+  }
+  g_srvrun_env.gso_off = 1;
+  CHECK(
+      srvrun_gso_send(&g_srvrun_env, cfg.fd, &g_srvudpq.at[0], all, 700, -1) <
+      0);
+  CHECK(
+      srvrun_gso_send(&g_srvrun_env, cfg.fd, &g_srvudpq.at[0], all, 700, 0) <
+      0);
+  CHECK(srvudpq_read(0) == 0);
+  srvudpq_send(0, 34, 7, 700);
+  srvudpq_send(0, 34, 8, 700);
+  srvrun_udpq_flush(&g_srvrun_env);
+  CHECK(srvudpq_read(0) == 2 && srvudpq_is(0, 7, 700) && srvudpq_is(1, 8, 700));
+  g_srvrun_env.gso_fd       = 0;
+  g_srvrun_env.gso_unmarked = 1;
+  g_srvrun_env.gso_peer     = g_srvudpq.at[0];
+  g_srvrun_env.gso_seg_size = 700;
+  g_srvrun_env.gso_len      = 1400;
+  g_srvrun_env.gso_count    = 2;
+  srvrun_stage_flush(&cfg);
+  CHECK(srvudpq_read(0) == 2);
+  g_srvrun_env.gso_unmarked = 0;
+  srvudpq_close();
+  srvudpt_reset(&cfg, 0); /* a new run tries again */
+  CHECK(g_srvrun_env.gso_off == 0);
+  srvudpt_off();
+}
+
+/* ---- before the wait ---- */
+
+/* What a timer's hook queued leaves before the loop waits for input: here it
+ * is the input. The socket's own timeout ends a wait that gets none. */
+static void test_srvudpq_leaves_before_the_wait(void) {
+  static conntable table[WIRED_CONNTABLE_CAP];
+  static u8        room[4][1500];
+  wired_srvboot_id id    = {.scid_len = 8};
+  srvrun_cfg       cfg   = {.id = &id, .env = &g_srvrun_env};
+  srvrun_state     st    = {table, sr_test_conns()};
+  i64              ms[2] = {0, 300000}; /* struct timeval */
+  mmsg_buf         b[4]  = {0};
+  for (usz i = 0; i < 4; i++) {
+    b[i].buf = wired_mspan_of(room[i], sizeof room[i]);
+  }
+  conntable_init(table, WIRED_CONNTABLE_CAP);
+  srvudpq_open();
+  wired_udp_close(g_srvrun_env.udp_fd);
+  cfg.fd = g_srvudpq.fd[0];
+  srvudpt_reset(&cfg, srvudpt_hook);
+  CHECK(
+      wired_arch_setsockopt(
+          cfg.fd, WIRED_SOL_SOCKET, 20 /* SO_RCVTIMEO */, ms, sizeof ms) == 0);
+  g_srvrun_env.step_now_on = 1;
+  srvudpq_send(0, 0, 1, 9);
+  CHECK(g_srvrun_env.udpq.n == 1 && srvrun_recv_blocks_unbounded(&cfg, &st));
+  srvrun_step(&cfg, &st, b, 4);
+  CHECK(g_srvudpt.calls == 1 && g_srvudpt.n == 9);
+  g_srvrun_env.udp_fd = wired_udp_socket();
+  srvudpq_close();
+}
+
 void test_srvrun_udp(void) {
+  test_srvrun_gso_errors();
+  test_srvrun_gso_off();
+  test_srvudpq_leaves_before_the_wait();
   test_srvudpq_run();
   test_srvudpq_run_dscp();
   test_srvudpq_changes();

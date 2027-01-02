@@ -13,6 +13,7 @@ void srvrun_udp_take(const srvrun_cfg* cfg, const wired_srvrun_opt* opt) {
   env->udp_xdp          = cfg->xdp;
   env->udpq.n = env->udpq.len = 0;
   env->rxdrop_n               = 0;
+  env->gso_off                = 0;
   if (opt->on_udp) {
     cfg->id->no_grease_quic_bit = 1; /* RFC 9443 3 */
   }

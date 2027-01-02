@@ -154,6 +154,7 @@ void srvrun_step(
   srvrun_bcast_drain_self(st); /* other workers' broadcasts */
   srvrun_step_clock(cfg);
   srvrun_polling_ptos(cfg, st);
+  srvrun_udpq_flush(cfg->env); /* a timer's hook may have sent */
   ready = srvrun_wait_input(cfg, st);
   srvrun_step_clock(cfg); /* the wait may have slept up to SRVRUN_PTO_MS */
   if (ready) {

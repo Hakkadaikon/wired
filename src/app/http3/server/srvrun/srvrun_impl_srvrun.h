@@ -1003,6 +1003,9 @@ struct wired_srvrun_env {
   usz      gso_len;
   usz      gso_count;
   sockaddr gso_peer;
+  /** 1: the kernel said it cannot do UDP_SEGMENT here, so neither this stage
+   * nor udpq asks it again in this run (srvrun_gso_send). */
+  int gso_off;
   /* The reload generation this env has already applied (srvrun_reload_
    * if_requested); a single-threaded run sees at most one pending generation
    * at a time, so "gen != seen" behaves exactly like the old boolean flag. */

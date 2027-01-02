@@ -34,12 +34,12 @@ static void srvrun_udpq_each(const wired_srvrun_env* env, u8 tos) {
 
 /* The DSCP is the upper six bits; the ECN field stays Not-ECT. The kernel
  * takes a run as a whole or not at all. */
-static void srvrun_udpq_out(const wired_srvrun_env* env) {
+static void srvrun_udpq_out(wired_srvrun_env* env) {
   const srvrun_udpq* q   = &env->udpq;
   wired_span         all = wired_span_of(q->buf, q->len);
   u8                 tos = (u8)(q->dscp << 2);
   if (q->n < 2 ||
-      wired_udp_send_gso_tos(env->udp_fd, &q->to, all, (u16)q->seg, tos) < 0) {
+      srvrun_gso_send(env, env->udp_fd, &q->to, all, (u16)q->seg, tos) < 0) {
     srvrun_udpq_each(env, tos);
   }
 }
