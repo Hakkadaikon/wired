@@ -187,8 +187,11 @@ static void test_rtcsdp_reads_firefox(void) {
   "v=0\r\no=- 123456789 1 IN IP4 0.0.0.0\r\ns=-\r\nt=0 0\r\n"    \
   "a=group:BUNDLE 0 1 2\r\na=ice-lite\r\na=ice-options:ice2\r\n" \
   "a=fingerprint:sha-256 " RTCSDPT_FP_X "\r\n"
+/* In every section: Firefox 152 takes no other answer to an ICE restart. */
+#define RTCSDPT_CRED \
+  "a=ice-ufrag:uuuuuuuu\r\na=ice-pwd:pppppppppppppppppppppppp\r\n"
 #define RTCSDPT_TRANSPORT                                            \
-  "a=ice-ufrag:uuuuuuuu\r\na=ice-pwd:pppppppppppppppppppppppp\r\n"   \
+  RTCSDPT_CRED                                                       \
   "a=fingerprint:sha-256 " RTCSDPT_FP_X                              \
   "\r\na=setup:passive\r\n"                                          \
   "a=candidate:1 1 udp 2130706431 10.1.2.3 4433 typ host\r\n"        \
@@ -209,13 +212,15 @@ static void test_rtcsdp_answer_chrome_took(void) {
       "\r\na=rtpmap:111 opus/48000/2\r\na=fmtp:111 useinbandfec=1;usedtx=0\r\n"
       "a=ptime:20\r\na=maxptime:20\r\n"
       "a=msid:room cam\r\na=ssrc:1000 cname:wired\r\n"
-      "m=video 4433 UDP/TLS/RTP/SAVPF 96\r\nc=IN IP4 10.1.2.3\r\na=mid:1\r\n"
+      "m=video 4433 UDP/TLS/RTP/SAVPF 96\r\nc=IN IP4 "
+      "10.1.2.3\r\na=mid:1\r\n" RTCSDPT_CRED
       "a=rtcp-mux\r\na=rtcp-rsize\r\na=sendrecv\r\na=extmap:4 " RTCSDPT_MID_URI
       "\r\na=rtpmap:96 VP8/90000\r\na=rtcp-fb:96 nack\r\n"
       "a=rtcp-fb:96 nack pli\r\na=rtcp-fb:96 ccm fir\r\n"
       "a=msid:-\r\na=ssrc:1001 cname:wired\r\n"
       "m=application 4433 UDP/DTLS/SCTP webrtc-datachannel\r\n"
-      "c=IN IP4 10.1.2.3\r\na=mid:2\r\na=sctp-port:5000\r\n"
+      "c=IN IP4 10.1.2.3\r\na=mid:2\r\n" RTCSDPT_CRED
+      "a=sctp-port:5000\r\n"
       "a=max-message-size:65536\r\n"));
 }
 
@@ -374,7 +379,8 @@ static void test_rtcsdp_tags_the_first_usable_section(void) {
   CHECK(wired_span_eq_cstr(rtcsdpt_o.ufrag, "VVVV") && rtcsdpt_o.fp[0] == 0xab);
   CHECK(rtcsdpt_has("a=group:BUNDLE v d\r\n"));
   CHECK(rtcsdpt_has("a=mid:v\r\na=ice-ufrag:uuuuuuuu\r\n"));
-  CHECK(rtcsdpt_count("a=ice-ufrag:") == 1);
+  CHECK(rtcsdpt_count("a=ice-ufrag:") == 2); /* not the rejected audio */
+  CHECK(rtcsdpt_count("a=setup:passive") == 1);
 }
 
 /* The group's order decides, not the sections' (RFC 9143 7.3.1); a tagged
@@ -733,6 +739,26 @@ static void test_rtcsdp_length_cap(void) {
   CHECK(!rtcsdpt_parse());
 }
 
+/* Every a=rtpmap and a=fmtp line looks its payload type up in the list of
+ * formats, so the list has a cap: 128 payload types of three digits. */
+static void test_rtcsdp_format_list_is_capped(void) {
+  static char m[RTCSDP_FMTS_MAX + 8];
+  const char  from[] = "0 111 112";
+  const usz   n      = sizeof from - 1;
+  bytes_memcpy(m, from, n);
+  for (usz i = n; i < RTCSDP_FMTS_MAX; i++) {
+    m[i] = (i - n) % 2 ? '9' : ' ';
+  }
+  m[RTCSDP_FMTS_MAX - 1] = '9';
+  CHECK(rtcsdpt_with(from, m) && rtcsdpt_o.m[0].ok);
+  CHECK(rtcsdpt_o.m[0].pt == 111);
+  m[RTCSDP_FMTS_MAX] = '9';
+  CHECK(!rtcsdpt_with(from, m));
+  bytes_memset(m, '0', sizeof m - 1); /* one long way to write 111 */
+  bytes_memcpy(m + sizeof m - 1 - 7, "111 112", 7);
+  CHECK(!rtcsdpt_with("111 112", m));
+}
+
 /* Every prefix and every single-byte change of a real offer ends in an
  * answer or a refusal (the sanitizer build watches the bounds), and an
  * accepted one can always be answered. */
@@ -871,6 +897,7 @@ void test_rtcsdp(void) {
   test_rtcsdp_refuses_nul_and_empty();
   test_rtcsdp_credential_length();
   test_rtcsdp_length_cap();
+  test_rtcsdp_format_list_is_capped();
   test_rtcsdp_survives_truncation_and_damage();
   test_rtcsdp_tls_id_only_if_offered();
   test_rtcsdp_repeats_profile_and_timing();

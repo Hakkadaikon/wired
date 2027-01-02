@@ -1,13 +1,18 @@
 #include "app/webrtc/sdp/rtcsdp_impl.h"
 
 /* One section of the answer (RFC 9429 5.3.1). ICE and DTLS attributes are in
- * the tagged one only (RFC 9143 7.1.3). a=rtcp-mux and a=rtcp-rsize belong
- * there too, but Chrome 159 and Firefox 152 both refuse an answer with an RTP
- * section that lacks a=rtcp-mux, so every RTP section has them. */
+ * the tagged one only (RFC 9143 7.1.3), with two exceptions browsers need.
+ * Chrome 159 and Firefox 152 both refuse an answer with an RTP section that
+ * lacks a=rtcp-mux, so every RTP section has it and a=rtcp-rsize. Firefox
+ * 152 refuses the answer to an ICE restart unless the credentials change in
+ * every section ("partial ICE restart"), so every accepted one has them. */
 
-static void rtcsdp_put_transport(rtcsdp_w* w) {
+static void rtcsdp_put_cred(rtcsdp_w* w) {
   rtcsdp_put_attr(w, "a=ice-ufrag:", w->l->ufrag);
   rtcsdp_put_attr(w, "a=ice-pwd:", w->l->pwd);
+}
+
+static void rtcsdp_put_transport(rtcsdp_w* w) {
   rtcsdp_put_fp(w, w->l->fp);
   rtcsdp_puts(w, "a=setup:passive\r\n");
   if (w->o->tls_id.n) { /* RFC 8842 5.3: only then */
@@ -126,6 +131,10 @@ static void rtcsdp_put_rtp(rtcsdp_w* w, usz i) {
 }
 
 static void rtcsdp_put_body(rtcsdp_w* w, usz i) {
+  rtcsdp_put_cred(w);
+  if (i == w->o->tag) {
+    rtcsdp_put_transport(w);
+  }
   if (w->o->m[i].kind == RTCSDP_DATA) {
     rtcsdp_put_data(w, i == w->o->tag);
   } else {
@@ -136,9 +145,6 @@ static void rtcsdp_put_body(rtcsdp_w* w, usz i) {
 void rtcsdp_put_section(rtcsdp_w* w, usz i) {
   const rtcsdp_media* m = &w->o->m[i];
   rtcsdp_put_m(w, m);
-  if (i == w->o->tag) {
-    rtcsdp_put_transport(w);
-  }
   if (m->ok) {
     rtcsdp_put_body(w, i);
   }
