@@ -54,8 +54,9 @@ jobs:
           MOQT_CHAT_LOBBY_PORT: ${{ vars.MOQT_CHAT_LOBBY_PORT }}
           NEXT_PUBLIC_DEFAULT_URL: https://${{ vars.MOQT_CHAT_HOST }}:${{ vars.MOQT_CHAT_PORT }}/
           NEXT_PUBLIC_LOBBY_URL: https://${{ vars.MOQT_CHAT_HOST }}:${{ vars.MOQT_CHAT_LOBBY_PORT }}/
-          # optional; empty: direct connections use no STUN server
-          NEXT_PUBLIC_STUN_URL: ${{ vars.MOQT_CHAT_STUN_URL }}
+          # the hosted server answers STUN itself (fly.toml,
+          # WIRED_WEBRTC_STUN); MOQT_CHAT_STUN_URL names another server
+          NEXT_PUBLIC_STUN_URL: ${{ vars.MOQT_CHAT_STUN_URL || format('stun:{0}:{1}', vars.MOQT_CHAT_HOST, vars.MOQT_CHAT_PORT) }}
         run: |
           : "${MOQT_CHAT_HOST:?repository variable MOQT_CHAT_HOST is not set}"
           : "${MOQT_CHAT_PORT:?repository variable MOQT_CHAT_PORT is not set}"

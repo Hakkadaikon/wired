@@ -11,13 +11,16 @@ primary_region = "nrt"
 # WIRED_BIND: Fly delivers UDP only to (and accepts replies only from) the
 # per-machine fly-global-services address; the server resolves the name
 # through /etc/hosts. WIRED_NO_DF: Fly's UDP egress silently drops
-# ~1167+ byte IPv4 DF datagrams.
+# ~1167+ byte IPv4 DF datagrams. WIRED_WEBRTC_STUN: answer STUN Binding
+# requests on the UDP port, so that two browsers behind different NATs can
+# find a direct path. It does not turn on the WebRTC bridge (WIRED_WEBRTC).
 [env]
   WIRED_BIND = "fly-global-services"
   WIRED_NO_DF = "1"
   WIRED_CERT = "/certs/fullchain.pem"
   WIRED_KEY = "/certs/key.pem"
   WIRED_ALLOWED_ORIGINS = "https://hakkadaikon.github.io"
+  WIRED_WEBRTC_STUN = "1"
 
 # The same UDP port on both sides: Fly does not translate UDP ports, and
 # its docs warn that HTTP/3 on udp 443 does not work as expected. The deploy
@@ -57,6 +60,10 @@ primary_region = "nrt"
 # handlers: the server terminates TLS itself. The server binds TCP on ::,
 # not WIRED_BIND (fly-global-services takes UDP only). The deploy workflow
 # rewrites this service's two 4433s to MOQT_CHAT_PORT as well.
+# Without a handler the server sees Fly Proxy's address instead of the
+# client's. That only matters to POST /rtc (WIRED_WEBRTC, off here): see
+# server.md 1.4 for proxy_proto and WIRED_QMUX_PROXY, which must be set
+# together.
 [[services]]
   protocol = "tcp"
   internal_port = 4433
@@ -76,7 +83,7 @@ primary_region = "nrt"
   guest_path = "/certs/key.pem"
   secret_name = "TLS_KEY_B64"
 
-# Idle RSS is ~13 MB, but the binary reserves ~400 MB of zeroed tables
+# Idle RSS is ~18 MB, but the binary reserves ~460 MB of zeroed tables
 # (20 connection slots: 16 + lobby 4) that fill under load; 512 MB leaves
 # room for that.
 [[vm]]
