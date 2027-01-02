@@ -1,4 +1,5 @@
 #include "app/sctp_bench.h"
+#include "app/webrtc/sctp/sctp_impl.h"
 #include "common/bytes/util/be.h"
 #include "common/bytes/util/bytes.h"
 #include "test.h"
@@ -320,6 +321,41 @@ static void test_sctppr_hostile_forward_tsn(void) {
   CHECK(sctpb_a.s.rx_cum == sctppr_was.s.rx_cum);
 }
 
+/* RFC 3758 3.5 A3: the message as a whole, also the chunks before the one
+ * that gave the reason; not what other streams sent in between. */
+static void test_sctppr_abandons_from_the_start(void) {
+  sctpb_up(0);
+  CHECK(sctppr_send(6, SCTP_PR_NONE, 0, 0, 10));
+  CHECK(sctppr_send(5, SCTP_PR_RTX, 3, 0, 2500)); /* three chunks */
+  CHECK(sctpb_a.s.tx_nxt - sctpb_a.s.tx_una == 4);
+  sctp_tx_abandon(&sctpb_a.s, sctpb_a.s.tx_una + 2);
+  CHECK(sctp_tx_at(&sctpb_a.s, sctpb_a.s.tx_una)->st == SCTP_TX_FLIGHT);
+  for (u32 i = 1; i < 4; i++) {
+    CHECK(
+        sctp_tx_at(&sctpb_a.s, sctpb_a.s.tx_una + i)->st == SCTP_TX_ABANDONED);
+  }
+}
+
+/* RFC 3758 3.6: an entry for a stream there is no room to track, and one
+ * for messages that were delivered long ago. */
+static void test_sctppr_skip_of_no_use(void) {
+  u32 tsn = 1000;
+  sctpb_up(0);
+  for (u16 sid = 0; sid < SCTP_STREAMS; sid++) {
+    sctppr_put(tsn++, sid, 0, 3);
+  }
+  CHECK(sctpb_a.nmsg == SCTP_STREAMS);
+  sctppr_fwd(tsn++, 999, 0);
+  CHECK(sctpb_a.s.rx_cum == tsn - 1 && !sctpb_a.downs);
+  sctppr_put(tsn++, 1, 1, 3);
+  sctppr_put(tsn++, 1, 2, 3);
+  sctpb_clear(&sctpb_a);
+  sctppr_fwd(tsn++, 1, 0);
+  CHECK(sctp_stream_find(&sctpb_a.s, 1)->in == 3);
+  sctppr_put(tsn++, 1, 3, 3);
+  CHECK(sctpb_a.nmsg == 1);
+}
+
 void test_sctp_pr(void) {
   test_sctppr_no_retransmission();
   test_sctppr_two_retransmissions();
@@ -337,4 +373,6 @@ void test_sctp_pr(void) {
   test_sctppr_forward_tsn_leap();
   test_sctppr_held_message_ages();
   test_sctppr_hostile_forward_tsn();
+  test_sctppr_abandons_from_the_start();
+  test_sctppr_skip_of_no_use();
 }

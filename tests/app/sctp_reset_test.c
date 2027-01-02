@@ -258,6 +258,18 @@ static void test_sctprs_incoming_deferred(void) {
   CHECK(sctprs_said(1000, 1));
 }
 
+/* What a reset leaves behind is dropped on that stream only. */
+static void test_sctprs_leaves_others(void) {
+  sctpb_up(0);
+  sctprs_put(1000, 1, 1); /* both wait for their SSN 0 */
+  sctprs_put(1001, 2, 1);
+  CHECK(sctpb_a.nmsg == 0 && sctpb_a.s.rx_n == 2);
+  sctprs_ask(1000, 1001, 2);
+  CHECK(sctpb_a.nreset == 1 && sctpb_a.s.rx_n == 1);
+  sctprs_put(1002, 1, 0);
+  CHECK(sctpb_a.nmsg == 2 && sctpb_a.msg[1].sid == 1);
+}
+
 /* The same with FORWARD TSN reaching the reset point. */
 static void test_sctprs_deferred_by_skip(void) {
   sctpb_up(0);
@@ -408,6 +420,7 @@ void test_sctp_reset(void) {
   test_sctprs_incoming_all();
   test_sctprs_request_flood();
   test_sctprs_incoming_deferred();
+  test_sctprs_leaves_others();
   test_sctprs_deferred_by_skip();
   test_sctprs_out_of_turn();
   test_sctprs_denied();

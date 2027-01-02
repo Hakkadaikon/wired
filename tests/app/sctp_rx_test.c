@@ -435,6 +435,26 @@ static void test_sctprt_sack_bundled(void) {
   CHECK(sctpb_a.nout == 1);
 }
 
+/* RFC 9260 6.7: more gaps than a packet holds: the lowest ones that fit. */
+static void test_sctprt_gaps_fill_packet(void) {
+  const usz  fit = (SCTP_MTU - 12 - 16) / 4;
+  wired_span b;
+  sctpb_up(0);
+  for (u32 i = 0; i < 1000; i++) { /* unordered: nothing is held */
+    sctpb_clear(&sctpb_a);
+    sctpb_pkt(sctpb_a.my_tag);
+    sctpb_data(1001 + 2 * i, 1, 0, 7, 1);
+    sctpb_feed();
+    CHECK(sctpb_a.nmsg == 1);
+  }
+  b = sctpb_sent(3);
+  CHECK(sctpb_a.nout == 1 && sctpb_a.outn[0] == 12 + 16 + 4 * fit);
+  CHECK(be_get_be16(b.p + 8) == fit && be_get_be16(b.p + 10) == 0);
+  for (u32 i = 0; i < fit; i++) {
+    CHECK(sctpb_word(b, 12 + 4 * i) == (2 * i + 2) * 0x10001);
+  }
+}
+
 void test_sctp_rx(void) {
   test_sctprt_delayed_ack();
   test_sctprt_order_and_gaps();
@@ -459,4 +479,5 @@ void test_sctp_rx(void) {
   test_sctprt_largest_message();
   test_sctprt_not_established();
   test_sctprt_sack_bundled();
+  test_sctprt_gaps_fill_packet();
 }
