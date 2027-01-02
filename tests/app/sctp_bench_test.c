@@ -1,5 +1,6 @@
 #include "app/sctp_bench.h"
 
+#include "app/webrtc/sctp/sctp_impl.h"
 #include "common/bytes/crc/crc32.h"
 #include "common/bytes/util/be.h"
 #include "common/bytes/util/bytes.h"
@@ -50,6 +51,9 @@ static void sctpb_cb_msg(void* ctx, u16 sid, u32 ppid, wired_span m) {
 static void sctpb_cb_reset(void* ctx, u16 sid) {
   sctpb_end* e               = ctx;
   e->reset[e->nreset++ % 16] = sid;
+  if (e->hook) {
+    e->hook();
+  }
 }
 
 static void sctpb_cb_up(void* ctx) { ((sctpb_end*)ctx)->ups++; }
@@ -109,6 +113,7 @@ void sctpb_init(sctpb_end* e, int zero) {
   e->downs = 0;
   e->why   = -1;
   e->hook  = 0;
+  e->hb_at = 0;
   CHECK(sctp_init(&e->s, &cfg));
 }
 
@@ -367,6 +372,7 @@ static u32 sctpb_lose, sctpb_swap, sctpb_rng;
 static u8  sctpb_held[2][SCTP_PKT_MAX];
 static usz sctpb_mtu;
 static usz sctpb_heldn[2];
+static u64 sctpb_flow;
 
 static u32 sctpb_rand(u32 below) {
   sctpb_rng = sctpb_rng * 1103515245u + 12345u;
@@ -377,6 +383,7 @@ void sctpb_link(u32 lose, u32 swap, u32 seed) {
   sctpb_lose = lose;
   sctpb_swap = swap;
   sctpb_rng  = seed;
+  sctpb_flow = 0;
 }
 
 static void sctpb_put(sctpb_end* to, const sctp_io* io, const u8* p, usz n) {
@@ -387,6 +394,7 @@ static void sctpb_put(sctpb_end* to, const sctp_io* io, const u8* p, usz n) {
 static void sctpb_carry(int dir, const u8* p, usz n) {
   sctpb_end*     to = dir ? &sctpb_b : &sctpb_a;
   const sctp_io* io = dir ? &sctpb_iob : &sctpb_ioa;
+  sctpb_flow = (sctpb_flow + n * 2 + (usz)dir + to->now) * 0x100000001b3u;
   if (sctpb_rand(1000) < sctpb_lose || n > sctpb_mtu) {
     return;
   }
@@ -421,6 +429,20 @@ static usz sctpb_deliver(int dir, sctpb_end* from) {
 
 void sctpb_path(usz max) { sctpb_mtu = max; }
 
+u64 sctpb_flow_sum(void) { return sctpb_flow; }
+
+/* RFC 9260 8.3 wants HEARTBEATs at random times. Each one takes a number
+ * from the link's sequence, so those times would decide which of the later
+ * packets are lost, another set in every run. Here they come at the middle
+ * of their range; tags, TSNs and keys stay random. */
+static void sctpb_steady(sctpb_end* e) {
+  if (e->s.tm[SCTP_THB] != e->hb_at) {
+    e->hb_at          = e->now + SCTP_HB_INTERVAL + e->s.rto;
+    e->s.tm[SCTP_THB] = e->s.tm[SCTP_THB] ? e->hb_at : 0;
+    e->hb_at          = e->s.tm[SCTP_THB];
+  }
+}
+
 /* 10 ms each way. */
 void sctpb_run(u64 ms) {
   for (u64 i = 0; i < ms; i += 10) {
@@ -430,23 +452,51 @@ void sctpb_run(u64 ms) {
     sctpb_b.now += 10;
     sctp_tick(&sctpb_a.s, sctpb_a.now, &sctpb_ioa);
     sctp_tick(&sctpb_b.s, sctpb_b.now, &sctpb_iob);
+    sctpb_steady(&sctpb_a);
+    sctpb_steady(&sctpb_b);
   }
 }
 
-/* RFC 8841 9.3: both sides send INIT. */
-void sctpb_join(int zero) {
+static void sctpb_renumber(sctpb_end* e, const sctp_io* io, u32 tag, u32 tsn) {
+  sctp_tcb_ours(&e->s, tag, tsn);
+  e->nout          = 0;
+  e->s.tm[SCTP_T1] = e->now; /* INIT again, with these */
+  sctp_tick(&e->s, e->now, io);
+}
+
+static void sctpb_empty_link(void) {
   sctpb_link(0, 0, 1);
   sctpb_path(SCTP_PKT_MAX);
   sctpb_heldn[0] = 0;
   sctpb_heldn[1] = 0;
+}
+
+static void sctpb_connect_both(int zero) {
+  sctpb_empty_link();
   sctpb_init(&sctpb_a, zero);
   sctpb_init(&sctpb_b, zero);
   sctp_connect(&sctpb_a.s, sctpb_a.now, &sctpb_ioa);
   sctp_connect(&sctpb_b.s, sctpb_b.now, &sctpb_iob);
+}
+
+static void sctpb_joined(void) {
   sctpb_run(50);
   CHECK(sctp_state(&sctpb_a.s) == SCTP_ESTABLISHED);
   CHECK(sctp_state(&sctpb_b.s) == SCTP_ESTABLISHED);
   CHECK(sctpb_a.ups == 1 && sctpb_b.ups == 1);
+}
+
+/* RFC 8841 9.3: both sides send INIT. */
+void sctpb_join(int zero) {
+  sctpb_connect_both(zero);
+  sctpb_joined();
+}
+
+void sctpb_join_at(u32 tag, u32 tsn) {
+  sctpb_connect_both(0);
+  sctpb_renumber(&sctpb_a, &sctpb_ioa, tag, tsn);
+  sctpb_renumber(&sctpb_b, &sctpb_iob, ~tag, tsn - 7);
+  sctpb_joined();
 }
 
 /* The bench reads back what it writes. */

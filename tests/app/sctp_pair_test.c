@@ -81,6 +81,25 @@ static void test_sctppa_reliable(void) {
   }
 }
 
+/* RFC 9260 1.6, 3.3.2: tags and TSNs are only numbers. The same link gives
+ * the same packets whatever they are, over the wrap as well. */
+static void test_sctppa_any_numbers(void) {
+  static const u32 c[][2] = {{0x12345678, 1000},       {1, 1},
+                             {0xfffffffe, 0xfffffff0}, {0x80000000, 0x7ffffff0},
+                             {0x7fffffff, 0x80000003}, {0xabcdef01, 0}};
+  u64              first  = 0;
+  for (u32 i = 0; i < 6; i++) {
+    sctpb_join_at(c[i][0], c[i][1]);
+    CHECK(sctpb_a.s.my_tag == c[i][0] && sctpb_a.s.my_itsn == c[i][1]);
+    sctpb_link(50, 200, 9);
+    sctppa_send_all(0, SCTP_PR_NONE, 0);
+    sctppa_settle();
+    sctppa_check(1, 1);
+    first = i ? first : sctpb_flow_sum();
+    CHECK(sctpb_flow_sum() == first);
+  }
+}
+
 static void test_sctppa_partial(void) {
   for (int un = 0; un < 2; un++) {
     for (u16 kind = SCTP_PR_RTX; kind <= SCTP_PR_TTL; kind++) {
@@ -172,6 +191,7 @@ static void test_sctppa_size(void) { CHECK(sizeof(sctp) <= 512 * 1024); }
 
 void test_sctp_pair(void) {
   test_sctppa_reliable();
+  test_sctppa_any_numbers();
   test_sctppa_partial();
   test_sctppa_setup_under_loss();
   test_sctppa_resets_under_loss();

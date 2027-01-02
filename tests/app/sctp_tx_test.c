@@ -206,6 +206,21 @@ static void test_sctptt_timer_follows_acks(void) {
   CHECK(sctpb_a.s.tm[SCTP_T3] == 0);
 }
 
+/* RFC 9260 6.3.1, 6.3.2: a deadline set while the RTO was backed off does
+ * not outlive that, when another chunk gives a new measurement. */
+static void test_sctptt_timer_follows_rto(void) {
+  sctpb_up(0);
+  CHECK(sctpb_send(0, 10));
+  sctpb_tick(1000 + 2000);
+  CHECK(sctpb_a.s.tm[SCTP_T3] == sctpb_a.now + 4000);
+  sctpb_a.s.after_to = 0;
+  CHECK(sctpb_send(0, 10));
+  sctpb_tick(100);
+  sctptt_sack_gaps(sctptt_tsn(0) - 1, 1 << 20, 0x00020002, 0);
+  CHECK(sctpb_a.s.rto == 1000);
+  CHECK(sctpb_a.s.tm[SCTP_T3] == sctpb_a.now + 1000);
+}
+
 /* 9260-169/183: ten retransmissions, then the end. */
 static void test_sctptt_gives_up(void) {
   sctpb_up(0);
@@ -219,17 +234,29 @@ static void test_sctptt_gives_up(void) {
   CHECK(sctpb_a.why == SCTP_DOWN_TIMEOUT);
 }
 
+/* The highest TSN in what A sent since sctpb_clear. */
+static u32 sctptt_highest(void) {
+  u32 top = sctptt_tsn(0);
+  u8  fl;
+  for (usz i = 0; i < sctpb_count(0); i++) {
+    u32 tsn = sctpb_word(sctptt_data_at(i, &fl), 0);
+    top     = sctp_tsn_lt(top, tsn) ? tsn : top;
+  }
+  return top;
+}
+
 /* 9260-161/163 to 167: three reports, one packet at once, one reduction
  * per window; never a second fast retransmission. */
 static void test_sctptt_fast_retransmit(void) {
   u8  fl;
-  u32 cwnd;
+  u32 cwnd, last;
   sctpb_up(0);
   sctpb_a.s.cwnd = 12000;
   CHECK(sctpb_send(0, 30000)); /* chunks 0 .. 3 */
   sctptt_sack_gaps(sctptt_tsn(0) - 1, 1 << 20, 0x00020002, 0);
   sctptt_sack_gaps(sctptt_tsn(0) - 1, 1 << 20, 0x00020003, 0);
   cwnd = sctpb_a.s.cwnd;
+  last = sctptt_highest();
   sctpb_clear(&sctpb_a);
   sctptt_sack_gaps(sctptt_tsn(0) - 1, 1 << 20, 0x00020004, 0);
   CHECK(sctpb_word(sctptt_data_at(0, &fl), 0) == sctptt_tsn(0));
@@ -243,7 +270,10 @@ static void test_sctptt_fast_retransmit(void) {
     CHECK(sctpb_word(sctptt_data_at(i, &fl), 0) != sctptt_tsn(0));
   }
   CHECK(sctpb_a.s.cwnd == cwnd / 2);
-  sctptt_ack(sctpb_a.s.recovery_exit);
+  CHECK(last != sctptt_tsn(0) && sctp_tsn_lt(last, sctpb_a.s.tx_tsn));
+  sctptt_ack(last - 1); /* what was sent before it began: all but one */
+  CHECK(sctpb_a.s.recovery == 1);
+  sctptt_ack(last);
   CHECK(sctpb_a.s.recovery == 0);
 }
 
@@ -367,6 +397,27 @@ static void test_sctptt_idle_window(void) {
   CHECK(sctpb_send(0, 10) && sctpb_a.s.cwnd == 4480);
 }
 
+/* RFC 9260 7.2.1: the same seen by a timer that runs every 10 ms: one step
+ * per RTO, and ssthresh stays what the window was before the first. */
+static void test_sctptt_idle_ticks(void) {
+  static const u32 want[] = {40000, 20000, 10000, 5000, 4480, 4480};
+  sctpb_up(0);
+  CHECK(sctpb_send(0, 10));
+  sctptt_ack(sctptt_tsn(0));
+  sctpb_a.s.cwnd = 40000;
+  sctpb_tick(990);
+  for (usz i = 0; i < 6; i++) {
+    CHECK(sctpb_a.s.cwnd == want[i]);
+    CHECK(sctpb_a.s.ssthresh == (i ? 40000 : 0x7fffffff));
+    sctpb_tick(1000);
+  }
+  CHECK(sctpb_send(0, 10)); /* another rest: its own first step */
+  sctptt_ack(sctptt_tsn(1));
+  sctpb_a.s.cwnd = 12000;
+  sctpb_tick(1000);
+  CHECK(sctpb_a.s.cwnd == 6000 && sctpb_a.s.ssthresh == 12000);
+}
+
 /* 8261-015, 8831-002. */
 static void test_sctptt_path_changed(void) {
   sctpb_up(0);
@@ -385,6 +436,7 @@ void test_sctp_tx(void) {
   test_sctptt_rto();
   test_sctptt_timeout();
   test_sctptt_timer_follows_acks();
+  test_sctptt_timer_follows_rto();
   test_sctptt_gives_up();
   test_sctptt_fast_retransmit();
   test_sctptt_repeated_sack();
@@ -394,5 +446,6 @@ void test_sctp_tx(void) {
   test_sctptt_malformed_sack();
   test_sctptt_zero_window();
   test_sctptt_idle_window();
+  test_sctptt_idle_ticks();
   test_sctptt_path_changed();
 }

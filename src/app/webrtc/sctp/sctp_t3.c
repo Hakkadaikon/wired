@@ -8,13 +8,20 @@ static int sctp_t3_needed(const sctp* s) {
   return s->tx_una != s->tx_end || sctp_tsn_lt(s->tx_cum, s->tx_adv);
 }
 
+/* The timer starts over, or its deadline is from before a measurement made
+ * the RTO shorter: nothing in flight was sent later than now. */
+static int sctp_t3_starts(const sctp_call* c) {
+  const sctp* s = c->s;
+  return s->t3_again | !s->tm[SCTP_T3] | (s->tm[SCTP_T3] > c->now + s->rto);
+}
+
 /* 6.3.2: T3 runs while anything is unacknowledged; it also times the zero
  * window probe and FORWARD TSN. */
 void sctp_t3_update(sctp_call* c) {
   sctp* s = c->s;
   if (!sctp_t3_needed(s)) {
     s->tm[SCTP_T3] = 0;
-  } else if (s->t3_again | !s->tm[SCTP_T3]) {
+  } else if (sctp_t3_starts(c)) {
     sctp_arm(c, SCTP_T3, s->rto);
   }
   s->t3_again = 0;

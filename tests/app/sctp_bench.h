@@ -48,7 +48,8 @@ typedef struct {
   int         why;
   u32         my_tag; /* as read from our INIT */
   u32         my_tsn;
-  void (*hook)(void); /* run inside on_msg, on_part and on_reset_ask */
+  u64         hb_at;  /* sctpb_steady */
+  void (*hook)(void); /* run inside on_msg, on_part and both on_reset* */
 } sctpb_end;
 
 extern sctpb_end     sctpb_a, sctpb_b;
@@ -105,8 +106,13 @@ int        sctpb_same(const sctpb_end* e, const sctpb_end* before);
 
 /* A and B over a link: lose and swap per mille. */
 void sctpb_join(int zero);
+/* The same with these tags and initial TSNs: tag and tsn for A, ~tag and
+ * tsn - 7 for B. */
+void sctpb_join_at(u32 tag, u32 tsn);
 void sctpb_link(u32 lose, u32 swap, u32 seed);
 void sctpb_path(usz max); /* larger packets are lost, until sctpb_join */
 void sctpb_run(u64 ms);
+/* When which end was sent packets of which size, since sctpb_link. */
+u64 sctpb_flow_sum(void);
 
 #endif
