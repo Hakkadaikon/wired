@@ -1187,6 +1187,10 @@
 #include "app/webrtc/sctp/sctp_rstout.c"
 #include "app/webrtc/sctp/sctp_hb.c"
 #include "app/webrtc/sctp/sctp_down.c"
+#include "app/webrtc/dcep/rtcdc.c"
+#include "app/webrtc/dcep/rtcdc_chan.c"
+#include "app/webrtc/dcep/rtcdc_ev.c"
+#include "app/webrtc/dcep/rtcdc_dcep.c"
 #include "common/varint_test.c"
 #include "transport/header_test.c"
 #include "transport/dcidresolve_test.c"
@@ -1764,6 +1768,7 @@
 #include "app/sctp_down_test.c"
 #include "app/sctp_pair_test.c"
 #include "app/sctp_capture_test.c"
+#include "app/rtcdc_test.c"
 // clang-format on
 
 int main(void) {
@@ -2396,5 +2401,6 @@ int main(void) {
   test_sctp_down();
   test_sctp_pair();
   test_sctp_capture();
+  test_rtcdc();
   return TEST_REPORT();
 }

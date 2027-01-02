@@ -62,6 +62,7 @@ OVERRIDES = {
     "rtcdemux": "app/webrtc/sdp",
     "rtcsdp": "app/webrtc/sdp",
     "sctp_bench": "app/webrtc/sctp",
+    "rtcdc": "app/webrtc/dcep",
     # the four moqt_chat test files share chat_fixture.h's statics, so they
     # must resolve to the SAME group (one shard TU)
     "chatroom": "app/nostr/nip98",
