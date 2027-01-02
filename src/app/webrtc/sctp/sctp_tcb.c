@@ -10,6 +10,7 @@ static void sctp_tcb_tx(sctp* s, u32 tsn) {
   s->flight  = 0;
   s->nrtx    = 0;
   s->last_tx = 0;
+  s->idle_at = 0;
 }
 
 static void sctp_tcb_rtt(sctp* s) {

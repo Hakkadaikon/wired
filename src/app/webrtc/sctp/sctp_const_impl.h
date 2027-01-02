@@ -128,6 +128,7 @@ enum {
 #define SCTP_ST_IN 8       /* ordered data came since the last reset */
 #define SCTP_ST_PART 16    /* a message is under partial delivery */
 #define SCTP_ST_ASKED 32   /* in the request of the peer under way */
+#define SCTP_ST_AGAIN 64   /* in use anew since RST_SENT: sctp_reset_anew */
 
 /* Checksum of the packet under construction (RFC 9653 5.2). */
 enum { SCTP_SUM_AUTO, SCTP_SUM_CRC };

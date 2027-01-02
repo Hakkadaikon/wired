@@ -66,25 +66,36 @@ void sctp_cc_timeout(sctp* s) {
   s->after_to = 1;
 }
 
-static int sctp_cc_decays(const sctp* s, u64 idle) {
-  return idle >= s->rto && s->cwnd > sctp_cwnd_floor(s);
+/* 7.2.1: one more RTO without data has passed that was not charged yet. */
+static int sctp_cc_decays(const sctp_call* c) {
+  const sctp* s = c->s;
+  return c->now - s->idle_at >= s->rto && s->cwnd > sctp_cwnd_floor(s);
+}
+
+/* Data was sent since the window was last reduced: a new rest begins, and
+ * ssthresh becomes what the window was before it. */
+static void sctp_cc_rest(sctp* s) {
+  if (s->idle_at < s->last_tx) {
+    s->idle_at  = s->last_tx;
+    s->ssthresh = s->cwnd;
+  }
+}
+
+static int sctp_cc_resting(const sctp_call* c) {
+  const sctp* s = c->s;
+  return !s->flight && s->last_tx && c->now - s->last_tx >= s->rto;
 }
 
 /* 7.2.1: half the window for every RTO without data. */
-static int sctp_cc_rested(const sctp* s, u64 idle) {
-  return !s->flight && s->last_tx && sctp_cc_decays(s, idle);
-}
-
 void sctp_cc_idle(sctp_call* c) {
-  sctp* s    = c->s;
-  u64   idle = c->now - s->last_tx;
-  if (!sctp_cc_rested(s, idle)) {
+  sctp* s = c->s;
+  if (!sctp_cc_resting(c)) {
     return;
   }
-  s->ssthresh = s->cwnd;
-  while (sctp_cc_decays(s, idle)) {
+  sctp_cc_rest(s);
+  while (sctp_cc_decays(c)) {
     s->cwnd = (u32)u64_max(s->cwnd / 2, sctp_cwnd_floor(s));
-    idle -= s->rto;
+    s->idle_at += s->rto;
   }
 }
 

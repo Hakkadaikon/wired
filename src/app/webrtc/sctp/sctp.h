@@ -295,6 +295,7 @@ typedef struct {
   int        probe;         /**< one chunk regardless of rwnd */
   int        t3_again;      /**< restart T3 */
   u64        last_tx;       /**< when DATA was last sent, 0 = never */
+  u64        idle_at;       /**< cwnd was reduced for idle time up to here */
   sctp_txent txq[SCTP_TX_CHUNKS]; /**< the chunks, in no order */
   /** Entry of sent chunk number i, at i % SCTP_TX_CHUNKS: by TSN. */
   u16 tx_ord[SCTP_TX_CHUNKS];
@@ -363,6 +364,11 @@ int sctp_send(
 /** Reset our outgoing stream sid once what is queued on it was sent
  * (RFC 6525). 0 when not established or the peer cannot. */
 int sctp_reset_out(sctp* s, u64 now_ms, u16 sid, const sctp_io* io);
+
+/** The peer uses stream sid anew, so it has the reset we sent before, even if
+ * that was not answered yet: the next sctp_reset_out is for the new use and
+ * sends another one. */
+void sctp_reset_anew(sctp* s, u16 sid);
 
 /** 1 while a reset of our outgoing stream sid is not answered yet. */
 int sctp_resetting(const sctp* s, u16 sid);
