@@ -150,7 +150,9 @@ static void hook_up(wired_srvrun_opt* opt) {
 ```
 
 Call `rtc_start` with the public IPv4 address of the server before the run,
-and `hook_up` on its options. In the page, send the offer and use the answer:
+and `hook_up` on its options. To try it on your own machine with `127.0.0.1`,
+set `cfg.loopback = 1` as well; otherwise `wired_rtc_init` refuses a loopback
+address. In the page, send the offer and use the answer:
 
 ```js
 const pc = new RTCPeerConnection();
