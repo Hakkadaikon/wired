@@ -12,6 +12,7 @@
 #include "app/http3/server/srvrun/srvrun_impl_cfg.h"
 #include "app/http3/server/srvrun/srvrun_impl_srvrun.h"
 #include "app/webtransport/session/session/session.h"
+#include "common/bytes/iptext/ipnet.h"
 #include "tls/handshake/roles/tcpserver/tlss.h"
 #include "transport/qmux/conn/qxconn.h"
 #include "transport/qmux/rec/qxrec.h"
@@ -58,6 +59,7 @@
 
 typedef enum {
   QXSRV_FREE = 0,
+  QXSRV_PROXY, /* the PROXY protocol header (qxsrv_proxy.c) */
   QXSRV_TLS,
   QXSRV_QMUX,
   QXSRV_WS_HEAD,
@@ -83,9 +85,10 @@ typedef struct {
 typedef struct qxsrv_conn {
   i64         fd;
   qxsrv_phase phase;
-  sockaddr    peer; /**< the client, as accept(2) named it */
-  u64         accepted_ms;
-  /** TLS and DRAIN: the slot is closed once the clock reaches it; QMUX:
+  /** The client, as accept(2) named it, or as the proxy's header did. */
+  sockaddr peer;
+  u64      accepted_ms;
+  /** PROXY, TLS and DRAIN: the slot is closed once the clock reaches it; QMUX:
    * the next qxconn timer (a wakeup only). */
   u64 deadline_ms;
   /** 1 while counted in qxsrv.pending (until the peer's transport
@@ -149,6 +152,8 @@ typedef struct qxsrv_conn {
 /* Native ALPNs a WebSocket subprotocol can pick (wired_moqt_qx_alpns
  * lists 4); more moqt-NNqx ids than this are not offered over it. */
 #define QXSRV_WS_ALPNS 8
+/* Prefixes opt->qmux_proxy can list. */
+#define QXSRV_PROXY_NETS 8
 /* Cap on one POST answer's body: an SDP answer is under 8 KiB. */
 #define QXSRV_POST_OUT 16384
 /* The TLS ALPN list with " http/1.1" appended: the 4 moqt-NNqx ids of
@@ -180,6 +185,9 @@ typedef struct qxsrv {
   qxtp local;
   /** opt->qmux_ws_path, 0 when WebSocket is off. */
   const char* ws_path;
+  /** The proxies of opt->qmux_proxy; proxy_n is 0 when it is off. */
+  ipnet proxies[QXSRV_PROXY_NETS];
+  usz   proxy_n;
   /** The native ALPNs of opt->qmux_alpns (moqt-NNqx minus "qx"). */
   wired_span ws_alpns[QXSRV_WS_ALPNS];
   usz        ws_n;

@@ -13,18 +13,20 @@ qxsrv* qxsrv_active(void) { return g_qxsrv.live ? &g_qxsrv : 0; }
 
 static u32 qxsrv_or(u32 v, u32 dflt) { return v ? v : dflt; }
 
-static int qxsrv_opt_ok(const wired_srvrun_opt* opt) {
-  return qxsrv_alpns_ok(opt->qmux_alpns) && qxsrv_ws_fits(opt);
+static int qxsrv_opt_ok(qxsrv* q, const wired_srvrun_opt* opt) {
+  return qxsrv_proxy_conf(q, opt) && qxsrv_alpns_ok(opt->qmux_alpns) &&
+         qxsrv_ws_fits(opt);
 }
 
 /* opt->qmux_port on the dual-stack ::, never bind_ipv4: that address
  * picks the UDP reply source (Fly.io's fly-global-services takes UDP
  * only), and TCP replies on the accepted socket. -1 when qmux_alpns lists
- * an id not served over QMux, or is too long to take http/1.1 as well. */
-static i64 qxsrv_listen(const wired_srvrun_opt* opt) {
+ * an id not served over QMux, or is too long to take http/1.1 as well, or
+ * qmux_proxy is no list of prefixes. */
+static i64 qxsrv_listen(qxsrv* q, const wired_srvrun_opt* opt) {
   static const u8 any[4] = {0};
   sockaddr        sa;
-  if (!qxsrv_opt_ok(opt)) {
+  if (!qxsrv_opt_ok(q, opt)) {
     return -1;
   }
   wired_udp_addr(&sa, opt->qmux_port, any);
@@ -53,7 +55,7 @@ qxsrv* qxsrv_start(const srvrun_cfg* cfg, const wired_srvrun_opt* opt) {
   if (qxsrv_active()) {
     return 0;
   }
-  fd = qxsrv_listen(opt);
+  fd = qxsrv_listen(&g_qxsrv, opt);
   if (fd < 0) {
     return 0;
   }

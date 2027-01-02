@@ -159,7 +159,7 @@ static int qxsrv_can_read(const qxsrv_conn* c, wired_mspan r) {
 }
 
 /* EOF, a reset or any error but EAGAIN ends the connection. */
-static int qxsrv_read_one(qxsrv* q, qxsrv_conn* c) {
+static int qxsrv_read_tls(qxsrv* q, qxsrv_conn* c) {
   wired_mspan r = tlss_room(&c->tls);
   i64         n;
   if (!qxsrv_can_read(c, r)) {
@@ -171,6 +171,10 @@ static int qxsrv_read_one(qxsrv* q, qxsrv_conn* c) {
     return 0;
   }
   return qxsrv_take(q, c, (usz)n);
+}
+
+static int qxsrv_read_one(qxsrv* q, qxsrv_conn* c) {
+  return c->phase == QXSRV_PROXY ? qxsrv_proxy_read(c) : qxsrv_read_tls(q, c);
 }
 
 /* Reads per step (a record takes two: header, body), so a fast peer

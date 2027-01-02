@@ -33,7 +33,8 @@ typedef struct {
   wired_span body;   /**< the whole body, H1POST_BODY_MAX at most */
   /** The client's address as the socket names it: IPv6, or IPv4 as
    * ::ffff:a.b.c.d. All zero when unknown. Behind a proxy it is the
-   * proxy's, the same for every client. */
+   * proxy's, the same for every client, unless wired_srvrun_opt.qmux_proxy
+   * names that proxy. */
   u8 addr[16];
 } wired_post_req;
 

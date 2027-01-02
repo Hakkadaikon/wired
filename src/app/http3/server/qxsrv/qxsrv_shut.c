@@ -9,9 +9,13 @@
  * dropped, and after min(QXSRV_DRAIN_MS, idle timeout) every slot
  * closed. */
 
+static const u8 qxsrv_handshakes[] = {
+    [QXSRV_PROXY] = 1, [QXSRV_TLS] = 1,   [QXSRV_WS_HEAD] = 1,
+    [QXSRV_POST] = 1,  [QXSRV_DRAIN] = 0,
+};
+
 static int qxsrv_handshaking(const qxsrv_conn* c) {
-  return c->phase == QXSRV_TLS || c->phase == QXSRV_WS_HEAD ||
-         c->phase == QXSRV_POST;
+  return qxsrv_handshakes[c->phase];
 }
 
 static u64 qxsrv_shut_code(const qxsrv_conn* c) {

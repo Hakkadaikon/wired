@@ -1223,6 +1223,7 @@
 #include "common/bytes/iptext/ipnet.c"
 #include "transport/io/socket/pxyhdr/pxyhdr.c"
 #include "transport/io/socket/pxyhdr/pxyhdr_v1.c"
+#include "app/http3/server/qxsrv/qxsrv_proxy.c"
 #include "common/varint_test.c"
 #include "transport/header_test.c"
 #include "transport/dcidresolve_test.c"
@@ -1811,6 +1812,7 @@
 #include "app/webrtc/chatrtc_offer_test.c"
 #include "app/webrtc/chatsrv_rtc_test.c"
 #include "transport/pxyhdr_test.c"
+#include "app/qxsrv_proxy_test.c"
 // clang-format on
 
 int main(void) {
@@ -2454,5 +2456,6 @@ int main(void) {
   test_chatrtc_offer();
   test_chatsrv_rtc();
   test_pxyhdr();
+  test_qxsrv_proxy();
   return TEST_REPORT();
 }

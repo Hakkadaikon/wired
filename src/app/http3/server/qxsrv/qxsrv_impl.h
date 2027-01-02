@@ -54,6 +54,19 @@ void qxsrv_drop(qxsrv* q, qxsrv_conn* c);
 /* One accept: 0 when none is waiting (qxsrv_accept.c). */
 int qxsrv_accept_one(qxsrv* q, u64 now_ms);
 
+/* The PROXY protocol in front of TLS (qxsrv_proxy.c). */
+
+/* opt->qmux_proxy into q; 0 when it is set but not a list of prefixes. */
+int qxsrv_proxy_conf(qxsrv* q, const wired_srvrun_opt* opt);
+
+/* 1 when a connection from peer may come in: every one while no proxy is
+ * configured, else a listed proxy's only. */
+int qxsrv_proxy_admits(const qxsrv* q, const sockaddr* peer);
+
+/* One read of header octets, never one behind the header; the end of the
+ * header names c->peer and starts TLS. Returns 1 while more can be read. */
+int qxsrv_proxy_read(qxsrv_conn* c);
+
 /* One step of a live slot at now_ms: read, tick, write, close. */
 void qxsrv_conn_step(qxsrv* q, qxsrv_conn* c, u64 now_ms);
 
