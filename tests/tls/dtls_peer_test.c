@@ -105,6 +105,26 @@ static void test_dtls_unusable_client_certificate(void) {
   }
 }
 
+/* CVE-2026-135388: a key that SubjectPublicKeyInfo puts on another curve,
+ * in a certificate the fingerprint does name */
+static void test_dtls_client_key_of_another_curve(void) {
+  static const u8 p256[8] = {0x2a, 0x86, 0x48, 0xce, 0x3d, 3, 1, 7};
+  u8              der[sizeof dtlsfx_cli_cert], fp[32];
+  usz             at = 0;
+  bytes_memcpy(der, dtlsfx_cli_cert, sizeof der);
+  while (!bytes_span_eq(wired_span_of(der + at, 8), wired_span_of(p256, 8))) {
+    at++;
+  }
+  der[at + 7] = 6;
+  wired_sha256(der, sizeof der, fp);
+  DTLSPT_BOTH(v13) {
+    dtlst_to_flight(v13);
+    dtlst_s.cfg.peer_fp = fp;
+    dtlst_cert(wired_span_of(der, sizeof der));
+    CHECK(dtlst_ended(DTLS_FAILED, 43));
+  }
+}
+
 /* Every cut of the Certificate body, and a byte too many */
 static void test_dtls_malformed_certificate(void) {
   static u8 b[2048];
@@ -734,6 +754,19 @@ static void test_dtls13_malformed_key_update(void) {
   CHECK(dtlst_ended(DTLS_FAILED, 50));
 }
 
+/* RFC 9846 5.1: a key change ends the record. What follows the Finished or
+ * a KeyUpdate under the old keys is not taken as if it came under the new. */
+static void test_dtls13_message_behind_a_key_change(void) {
+  static const u8 no = 0;
+  u8              b[2 * (12 + 1)];
+  dtlst_connect(1);
+  for (u32 i = 0; i < 2; i++) {
+    dtlst_frag(b + 13 * i, 24, dtlst_c.seq + i, wired_span_of(&no, 1), 0, 1);
+  }
+  dtlst_put_rec(22, 3, wired_span_of(b, sizeof b));
+  CHECK(dtlst_ended(DTLS_FAILED, 10));
+}
+
 /* 9147-042, -119, RFC 9846 5.5: an update after 2^24 records of our own */
 static void test_dtls13_own_key_update(void) {
   dtlst_connect(1);
@@ -811,6 +844,7 @@ void test_dtls_peer(void) {
   test_dtls13_finished_is_acked();
   test_dtls_wrong_client_certificate();
   test_dtls_unusable_client_certificate();
+  test_dtls_client_key_of_another_curve();
   test_dtls_malformed_certificate();
   test_dtls_no_certificate_verify();
   test_dtls_no_certificate();
@@ -847,6 +881,7 @@ void test_dtls_peer(void) {
   test_dtls13_client_key_update();
   test_dtls13_requested_key_update();
   test_dtls13_malformed_key_update();
+  test_dtls13_message_behind_a_key_change();
   test_dtls13_own_key_update();
   test_dtls_worn_key_ends_it();
   test_dtls12_bad_client_key();

@@ -102,9 +102,16 @@ static void dtlst_start(int v13) {
   }
 }
 
+/* Where the client's datagrams go instead of dtlst_s, 0: there. */
+static void (*dtlst_to)(const u8* p, usz n);
+
 /* One datagram into the server; the caller's bytes stay as they are. */
 static void dtlst_put_dg(const u8* p, usz n) {
   static u8 b[4096];
+  if (dtlst_to) {
+    dtlst_to(p, n);
+    return;
+  }
   CHECK(n <= sizeof b);
   bytes_memcpy(b, p, n);
   dtls_on_dgram(&dtlst_s, dtlst_now, wired_mspan_of(b, n), &dtlst_io);

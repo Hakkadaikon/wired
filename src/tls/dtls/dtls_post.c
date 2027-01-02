@@ -77,10 +77,16 @@ void dtls_start_update(dtls_run* r) {
   dtls_flight(r);
 }
 
+/* A message held while the keys changed stood behind the one that changed
+ * them in the same record, where nothing may be (RFC 9846 5.1). */
+static int dtls_is_update(const dtls* d, const dtlsmsg_whole* m) {
+  return m->type == HS_KEY_UPDATE && m->epoch == d->rx_epoch;
+}
+
 /* Any other message, NewConnectionId and RequestConnectionId included, is
  * unexpected (RFC 9147 9). */
-static int dtls_update_ok(const dtlsmsg_whole* m) {
-  if (m->type != HS_KEY_UPDATE) {
+static int dtls_update_ok(const dtls* d, const dtlsmsg_whole* m) {
+  if (!dtls_is_update(d, m)) {
     return DTLS_A_UNEXPECTED;
   }
   if (m->raw.n != DTLSMSG_HDR + 1) {
@@ -92,7 +98,7 @@ static int dtls_update_ok(const dtlsmsg_whole* m) {
 /* The keys of the epoch that carried the KeyUpdate stay in their slot, for
  * records still under way. */
 int dtls_on_update(dtls_run* r, const dtlsmsg_whole* m) {
-  int a = dtls_update_ok(m);
+  int a = dtls_update_ok(r->d, m);
   if (a) {
     return a;
   }

@@ -81,6 +81,7 @@ int dtls13_accept(dtls_run* r, const dtls_ch* ch, const dtlsmsg_whole* m) {
   int        a = dtls13_check(ch, share);
   a            = a ? a : dtls13_ecdhe(&e, share);
   if (a) {
+    bytes_wipe(&e, sizeof e);
     return a;
   }
   d->rec.mode     = DTLSREC_MODE_13;
