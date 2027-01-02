@@ -21,6 +21,13 @@ const char* chatcfg_qmux_ws_path(int argc, char** argv);
  * without a port. */
 void chatcfg_qmux(int argc, char** argv, chatcfg* cfg);
 
+/* --- cli/chatcfg_rtc.c --- */
+/* --rtc and the --rtc-* flags into cfg; dies on a bad value and on what
+ * chatcfg_rtc_error names. After chatcfg_qmux and the driver's flags. */
+void chatcfg_rtc(int argc, char** argv, chatcfg* cfg);
+/* Why cfg's --rtc / --rtc-stun cannot run as configured, or 0. */
+const char* chatcfg_rtc_error(const chatcfg* cfg);
+
 /* --- cli/chatcfg_raw.c --- */
 /* cfg->public_url (normalized) into cfg->raw_authority, logged once as
  * "raw QUIC authority: <host:port>"; dies when it has none. */
