@@ -672,6 +672,46 @@ static void test_dtls13_empty_ack(void) {
   CHECK(dtlst_w.bytes >= one);
 }
 
+/* KeyUpdate of the client (9147-118, -120, -121): acknowledged in the old
+ * sending epoch, and its data read in the new and the old epoch */
+static void dtlspt_client_update(u8 request) {
+  dtlst_msg(24, dtlst_c.tx, wired_span_of(&request, 1));
+  {
+    u8 next[32];
+    dtlskdf_label(
+        dtlst_c.c_ap, "traffic upd", wired_span_of(0, 0),
+        wired_mspan_of(next, 32));
+    bytes_memcpy(dtlst_c.c_ap, next, 32);
+  }
+  dtlsrec_key13(dtlst_c.rec.tx, dtlst_c.c_ap, ++dtlst_c.tx);
+}
+
+/* In the clear, an ACK of every record of a flight, KeyUpdate included: it
+ * proves nothing, so the flight stays due and the sending epoch the same. */
+static void dtlspt_clear_ack_of_all(void) {
+  dtlsack a = {.rn = {{0, 0}}, .n = 1};
+  u64     had;
+  for (u64 i = 0; i < 8; i++) {
+    dtlsack_add(&a, (dtlsack_rn){2, i});
+  }
+  dtlst_to_flight(1);
+  dtlst_s.credit = 100000;
+  dtlspt_ack(0, &a);
+  had = dtlst_w.bytes;
+  dtls_tick(&dtlst_s, dtlst_now + 5000, &dtlst_io);
+  CHECK(dtlst_w.bytes > had);
+  dtlst_connect(1);
+  dtlspt_client_update(1);
+  a = (dtlsack){0};
+  for (u64 i = 0; i < 8; i++) {
+    dtlsack_add(&a, (dtlsack_rn){3, i});
+  }
+  dtlspt_ack(0, &a);
+  CHECK(dtlst_s.tx_epoch == 3 && dtlst_s.update);
+  dtlspt_ack(dtlst_c.tx, &a); /* the same, protected */
+  CHECK(dtlst_s.tx_epoch == 4);
+}
+
 /* RFC 9147 7.1: a client that missed the ServerHello can only ACK in the clear;
  * that asks for the flight again, until the client has used its keys */
 static void test_dtls13_clear_ack(void) {
@@ -684,6 +724,7 @@ static void test_dtls13_clear_ack(void) {
   dtlst_w.n = 0;
   dtlspt_ack(0, &a);
   CHECK(dtlst_w.n == 0);
+  dtlspt_clear_ack_of_all();
 }
 
 /* 9147-084, -105: the client's Finished again after the handshake is
@@ -774,20 +815,6 @@ static void test_dtls13_ack_delay_from_the_first(void) {
   dtls_tick(&dtlst_s, dtlst_now, &dtlst_io);
   dtlst_read();
   CHECK(dtlst_c.acks == 1 && dtlst_c.ack_n == 2 + 4 * 16);
-}
-
-/* KeyUpdate of the client (9147-118, -120, -121): acknowledged in the old
- * sending epoch, and its data read in the new and the old epoch */
-static void dtlspt_client_update(u8 request) {
-  dtlst_msg(24, dtlst_c.tx, wired_span_of(&request, 1));
-  {
-    u8 next[32];
-    dtlskdf_label(
-        dtlst_c.c_ap, "traffic upd", wired_span_of(0, 0),
-        wired_mspan_of(next, 32));
-    bytes_memcpy(dtlst_c.c_ap, next, 32);
-  }
-  dtlsrec_key13(dtlst_c.rec.tx, dtlst_c.c_ap, ++dtlst_c.tx);
 }
 
 static void test_dtls13_client_key_update(void) {

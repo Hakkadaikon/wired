@@ -255,7 +255,9 @@ static void test_dtlsrec_length_past_the_datagram(void) {
 
 /* 9147-035, -037, 6347-020, -022: the window's two ends */
 static void test_dtlsrec_window_edges(void) {
-  dtlsrec_win w = {0, 0};
+  /* volatile: no compiler works the answers out from a shift too far */
+  int (*volatile fresh)(const dtlsrec_win*, u64) = dtlsrec_win_fresh;
+  dtlsrec_win w                                  = {0, 0};
   CHECK(dtlsrec_win_fresh(&w, 0));
   dtlsrec_win_mark(&w, 0);
   CHECK(!dtlsrec_win_fresh(&w, 0));
@@ -263,6 +265,9 @@ static void test_dtlsrec_window_edges(void) {
   CHECK(w.top == 101);
   CHECK(!dtlsrec_win_fresh(&w, 100) && dtlsrec_win_fresh(&w, 99));
   CHECK(dtlsrec_win_fresh(&w, 37) && !dtlsrec_win_fresh(&w, 36));
+  for (u64 old = 1; old < 36; old++) { /* never seen, but too old to tell */
+    CHECK(!fresh(&w, old));
+  }
   dtlsrec_win_mark(&w, 37);
   CHECK(!dtlsrec_win_fresh(&w, 37) && dtlsrec_win_fresh(&w, 38));
   dtlsrec_win_mark(&w, 101);

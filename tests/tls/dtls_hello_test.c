@@ -258,6 +258,24 @@ static void test_dtls_hello_truncated_body(void) {
   CHECK(dtlst_s.rec.mode == DTLSREC_MODE_13);
 }
 
+/* 5246-024: a byte after the extensions, which their length leaves out */
+static void test_dtls_hello_trailing_byte(void) {
+  static u8 full[2048];
+  for (int v13 = 0; v13 < 2; v13++) {
+    dtlst_hello_opt o = dtlst_opt();
+    wired_span      b;
+    dtlst_start(v13);
+    b = dtlst_hello_body(&o);
+    bytes_memcpy(full, b.p, b.n);
+    full[b.n] = 0;
+    dtlsht_raw(full, b.n);
+    CHECK(dtlst_s.rec.mode == (v13 ? DTLSREC_MODE_13 : DTLSREC_MODE_12));
+    dtlsht_raw(full, b.n + 1);
+    CHECK(dtlst_ended(DTLS_HANDSHAKE, 50));
+    CHECK(dtlst_s.rec.mode == DTLSREC_MODE_NONE);
+  }
+}
+
 /* Each byte of the body set to ff, lengths among them: no crash, and an
  * alert or an answer. */
 static void test_dtls_hello_every_length_field(void) {
@@ -561,6 +579,7 @@ void test_dtls_hello(void) {
   test_dtls_hello_unusable_key();
   test_dtls_hello_duplicate_extension();
   test_dtls_hello_truncated_body();
+  test_dtls_hello_trailing_byte();
   test_dtls_hello_every_length_field();
   test_dtls_hello_session_id_and_unknowns();
   test_dtls_hello_srtp_profiles();
