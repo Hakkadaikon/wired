@@ -24,6 +24,7 @@
 /fuzz/fuzz_qxrec
 /fuzz/fuzz_wshead
 /fuzz/fuzz_wsframe
+/fuzz/fuzz_stun
 /fuzz/crash-*
 /fuzz/leak-*
 /fuzz/oom-*
