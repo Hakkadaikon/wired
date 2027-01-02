@@ -52,7 +52,7 @@ typedef struct {
 } dtls_cfg;
 
 /** Where output goes. Both functions may call dtls_send and dtls_close on the
- * same dtls. */
+ * same dtls. When the alert that ends it is sent, it has ended already. */
 typedef struct {
   void* ctx; /**< handed to both functions */
   /** One datagram: of at most DTLS_MTU bytes, or the one record of a

@@ -13,6 +13,8 @@ static int dtls_may_send(dtls* d, usz n) {
   return u64_sub_ok(d->credit, n, &d->credit);
 }
 
+/* send may close the association, and a wiped one has no credit: what the
+ * caller still had to send then stays here. */
 static void dtls_out_dg(dtls_run* r, const u8* p, usz n) {
   if (n && dtls_may_send(r->d, n)) {
     r->io->send(r->io->ctx, wired_span_of(p, n));
@@ -35,9 +37,22 @@ void dtls_wipe(dtls* d, int state) {
   d->state = state;
 }
 
+/* The alert is made first, and sent when the association has already ended:
+ * send may call dtls_close, which finds nothing to close then. */
+void dtls_end(dtls_run* r, u8 level, u8 desc, int state) {
+  u8  b[2] = {level, desc}, dg[DTLSREC_OVERHEAD + 2];
+  u64 seq;
+  usz n = dtlsrec_write(
+      &r->d->rec, r->d->tx_epoch, DTLSREC_ALERT, wired_span_of(b, 2), dg, &seq);
+  int ok = n && dtls_may_send(r->d, n);
+  dtls_wipe(r->d, state);
+  if (ok) {
+    r->io->send(r->io->ctx, wired_span_of(dg, n));
+  }
+}
+
 void dtls_fail(dtls_run* r, u8 desc) {
-  dtls_alert(r, DTLS_A_FATAL, desc);
-  dtls_wipe(r->d, DTLS_FAILED);
+  dtls_end(r, DTLS_A_FATAL, desc, DTLS_FAILED);
 }
 
 /* After the handshake every record is acknowledged once; during it the

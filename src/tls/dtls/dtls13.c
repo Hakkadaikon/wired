@@ -75,6 +75,19 @@ static int dtls13_build(dtls* d, const dtls_ch* ch, const dtls13_eph* e) {
   return a;
 }
 
+/* The flight and the keys of epoch 2, or neither: without a ServerHello the
+ * client reads only an alert in the clear. */
+static int dtls13_answer(dtls_run* r, const dtls_ch* ch, const dtls13_eph* e) {
+  dtls* d = r->d;
+  int   a = dtls13_build(d, ch, e);
+  if (a) {
+    return a;
+  }
+  d->rx_epoch = d->tx_epoch = 2;
+  dtls_flight(r);
+  return 0;
+}
+
 static int dtls13_go(
     dtls_run* r, const dtls_ch* ch, const dtlsmsg_whole* m, const u8* share) {
   dtls*      d = r->d;
@@ -87,10 +100,8 @@ static int dtls13_go(
   d->rec.mode     = DTLSREC_MODE_13;
   d->srtp.profile = ch->profile;
   dtls_th_add(d, m->raw);
-  a = dtls13_build(d, ch, &e);
+  a = dtls13_answer(r, ch, &e);
   bytes_wipe(&e, sizeof e);
-  d->rx_epoch = d->tx_epoch = 2;
-  dtls_flight(r);
   return a;
 }
 

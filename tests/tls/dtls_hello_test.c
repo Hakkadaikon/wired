@@ -192,6 +192,36 @@ static void test_dtls_hello_bad_shares(void) {
   CHECK(dtlsht_refused(1, dtlsht_swap("\0\x0a\0\4\0\2\0\x17", 8), 47));
 }
 
+/* One group twice, in supported_groups and in key_share: RFC 9846 4.3.7,
+ * 4.3.8 */
+static void test_dtls_hello_duplicate_groups(void) {
+  u8 two[4 + 2 + 2 * 36] = {0, 51, 0, 74, 0, 72, 0, 29, 0, 32, 9};
+  two[6 + 36 + 1] = 29, two[6 + 36 + 3] = 32, two[6 + 36 + 4] = 9;
+  CHECK(dtlsht_refused(1, dtlsht_swap((const char*)two, sizeof two), 47));
+  two[6 + 36 + 1] = 23; /* the other group: nothing wrong */
+  dtlst_start(1);
+  dtlst_hello_with(dtlsht_swap((const char*)two, sizeof two));
+  CHECK(dtlst_s.rec.mode == DTLSREC_MODE_13);
+  CHECK(dtlsht_refused(
+      1, dtlsht_swap("\0\x0a\0\x08\0\6\0\x1d\0\x17\0\x1d", 12), 47));
+}
+
+/* A private key that signs nothing: an alert that the client can read, since
+ * it has no keys yet, and no part of a flight (RFC 9147 5.10) */
+static void test_dtls_hello_unusable_key(void) {
+  static const u8 zero[32] = {0};
+  for (int v13 = 0; v13 < 2; v13++) {
+    dtls_cfg c = dtlst_cfg;
+    c.priv     = zero;
+    dtlst_start(v13);
+    dtls_init(&dtlst_s, &c);
+    dtlst_hello();
+    CHECK(dtlst_w.n == 1 && dtlst_w.len[0] == DTLSREC_HDR + 2);
+    dtlst_read();
+    CHECK(dtlst_c.alert == 80 && dtlst_c.types_n == 0);
+  }
+}
+
 /* A second extension of one type: RFC 9846 4.3 (CVE-2014-9424) */
 static void test_dtls_hello_duplicate_extension(void) {
   dtlst_hello_opt o = dtlst_opt();
@@ -379,21 +409,26 @@ static void test_dtls_hello_no_point_formats(void) {
   CHECK(!dtlst_find(dtlst_c.sh + 40, dtlst_c.sh_n - 40, 11, &e));
 }
 
-/* 9147-050: at most three times the bytes that came */
+/* 9147-050: at most three times the bytes that came, by the client's count,
+ * and all of that: no datagram that still fits is held back. A ClientHello of
+ * each length, so that the limit falls everywhere in the flight. */
 static void test_dtls_hello_amplification_limit(void) {
-  for (int v13 = 0; v13 < 2; v13++) {
-    dtlst_hello_opt o = dtlst_opt();
-    u64             in;
-    o.add = wired_span_of((const u8*)"\xfa\xfa\0\0", 4);
+  static u8 pad[600] = {0xfa, 0xfa};
+  for (usz k = 0; k < 2 * 592; k += 2) {
+    int             v13 = k >= 592;
+    dtlst_hello_opt o   = dtlst_opt();
+    usz             one;
+    be_put_be16(pad + 2, (u16)(k % 592));
+    o.add = wired_span_of(pad, 4 + k % 592);
     dtlst_start(v13);
     dtlst_hello_with(o);
-    in = dtlst_s.credit + dtlst_w.bytes; /* three times the datagram */
-    CHECK(in > 300 && in < 900);
-    for (int i = 0; i < 20000; i++) {
-      dtlst_now += 20;
-      dtls_tick(&dtlst_s, dtlst_now, &dtlst_io);
+    for (int i = 0; i < 10; i++) {
+      dtls_tick(&dtlst_s, dtlst_now += 60000, &dtlst_io);
     }
-    CHECK(dtlst_w.bytes <= in && dtls_state(&dtlst_s) == DTLS_FAILED);
+    CHECK(dtlst_w.bytes <= 3 * dtlst_c.sent);
+    CHECK(dtls_state(&dtlst_s) == DTLS_FAILED);
+    one = dtlst_w.n ? dtlst_w.len[0] : 3 * dtlst_c.sent;
+    CHECK(dtlst_w.n == 9 || dtlst_w.bytes + one > 3 * dtlst_c.sent);
   }
 }
 
@@ -522,6 +557,8 @@ void test_dtls_hello(void) {
   test_dtls_hello_bad_values();
   test_dtls_hello_vector_limits();
   test_dtls_hello_bad_shares();
+  test_dtls_hello_duplicate_groups();
+  test_dtls_hello_unusable_key();
   test_dtls_hello_duplicate_extension();
   test_dtls_hello_truncated_body();
   test_dtls_hello_every_length_field();

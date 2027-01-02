@@ -760,6 +760,22 @@ static void test_dtls13_acks_a_gap(void) {
   CHECK(dtlst_c.acks == 2 && dtlst_c.ack_n == 34);
 }
 
+/* 9147-109: a quarter RTO after the first record that waits for its ACK,
+ * however many follow it */
+static void test_dtls13_ack_delay_from_the_first(void) {
+  static u8  m[1024];
+  wired_span c = {dtlsfx_cli_cert, sizeof dtlsfx_cli_cert};
+  dtlst_to_flight(1);
+  for (u32 i = 0; i < 4; i++) {
+    dtlst_put_rec(22, 2, wired_span_of(m, dtlst_frag(m, 11, 1, c, i * 50, 50)));
+    dtlst_now += 25;
+    CHECK(dtlst_w.n == 0);
+  }
+  dtls_tick(&dtlst_s, dtlst_now, &dtlst_io);
+  dtlst_read();
+  CHECK(dtlst_c.acks == 1 && dtlst_c.ack_n == 2 + 4 * 16);
+}
+
 /* KeyUpdate of the client (9147-118, -120, -121): acknowledged in the old
  * sending epoch, and its data read in the new and the old epoch */
 static void dtlspt_client_update(u8 request) {
@@ -911,8 +927,149 @@ static void test_dtls_repeats_are_cheap(void) {
   }
 }
 
+/* ---- callbacks that close ---- */
+
+static struct {
+  int from;  /* datagrams before the first after which it closes */
+  int n;     /* datagrams so far */
+  int depth; /* calls of send within each other */
+} dtlspt_cl;
+
+/* A send that closes from then on, always. */
+static void          dtlspt_send_closes(void* ctx, wired_span dg);
+static const dtls_io dtlspt_cl_io = {
+    &dtlst_w, dtlspt_send_closes, dtlst_on_data};
+
+static void dtlspt_send_closes(void* ctx, wired_span dg) {
+  dtlst_on_send(ctx, dg);
+  CHECK(++dtlspt_cl.depth <= 2);
+  if (dtlspt_cl.n++ >= dtlspt_cl.from && dtlspt_cl.depth < 9) {
+    dtls_close(&dtlst_s, &dtlspt_cl_io);
+  }
+  dtlspt_cl.depth--;
+}
+
+static void dtlspt_cl_feed(const u8* p, usz n) {
+  static u8 b[4096];
+  bytes_memcpy(b, p, n);
+  dtls_on_dgram(&dtlst_s, dtlst_now, wired_mspan_of(b, n), &dtlspt_cl_io);
+}
+
+static void dtlspt_cl_start(int v13, int from) {
+  dtls_cfg        c = dtlst_cfg;
+  static dtlsck   ck;
+  static const u8 addr[1] = {7};
+  dtlst_start(v13);
+  c.skip_cookie = 0;
+  c.cookies     = &ck;
+  c.addr        = wired_span_of(addr, 1);
+  dtls_init(&dtlst_s, &c);
+  dtlspt_cl.from  = from;
+  dtlspt_cl.n     = 0;
+  dtlspt_cl.depth = 0;
+}
+
+static void dtlspt_cl_cookie(void) {
+  dtlst_hello_opt o = dtlst_opt();
+  o.cookie          = wired_span_of(dtlst_c.cookie, dtlst_c.cookie_n);
+  dtlst_hello_with(o);
+}
+
+/* The ClientHello again: its flight again. */
+static void dtlspt_cl_repeat(void) {
+  sha256_ctx th   = dtlst_c.th;
+  u32        next = dtlst_c.seq--;
+  dtlspt_cl_cookie();
+  dtlst_c.th  = th;
+  dtlst_c.seq = next;
+}
+
+static void dtlspt_cl_answer(void) {
+  dtlst_cert_cli();
+  if (!dtlst_c.v13) {
+    dtlst_kex();
+  }
+  dtlst_verify(dtlsfx_cli_priv, 0x0403);
+  dtlst_ccs();
+  dtlst_fin(0);
+}
+
+static void dtlspt_cl_data(void) {
+  dtls_send(&dtlst_s, dtlspt_str("data"), &dtlspt_cl_io);
+}
+
+/* 1.3: update_requested, so an ACK and a KeyUpdate; 1.2: renegotiation. */
+static void dtlspt_cl_update(void) {
+  if (dtlst_c.v13) {
+    dtlspt_client_update(1);
+  } else {
+    dtlst_msg(1, 1, dtlspt_str("abc"));
+  }
+}
+
+static void dtlspt_cl_timer(void) {
+  dtls_tick(&dtlst_s, dtlst_now += 60000, &dtlspt_cl_io);
+}
+
+static void dtlspt_cl_unexpected(void) {
+  dtlst_msg(11, dtlst_c.tx, dtlspt_str("abc"));
+}
+
+/* One of each kind of output. Returns the datagrams when it came to its end
+ * without a close, else 0. */
+static int dtlspt_cl_run(int v13, int from) {
+  static void (*const step[])(void) = {
+      dtlst_hello,    dtlspt_cl_cookie, dtlspt_cl_repeat, dtlspt_cl_answer,
+      dtlspt_cl_data, dtlspt_cl_update, dtlspt_cl_timer,  dtlspt_cl_unexpected};
+  dtlspt_cl_start(v13, from);
+  for (usz i = 0; i < 8; i++) {
+    step[i]();
+    if (dtlspt_cl.n > from) {
+      return 0;
+    }
+    dtlst_read();
+  }
+  return dtlspt_cl.n;
+}
+
+/* dtls.h: send may call dtls_close, even each time it is called. The
+ * association ends there once: with the close_notify, or with the fatal alert
+ * that was on its way, and nothing after it. */
+static void test_dtls_send_that_always_closes(void) {
+  dtlst_to = dtlspt_cl_feed;
+  DTLSPT_BOTH(v13) {
+    int all = dtlspt_cl_run(v13, 1000);
+    CHECK(all == (v13 ? 9 : 7) && dtlst_ended(DTLS_FAILED, 10));
+    for (int k = 0; k < all; k++) {
+      CHECK(dtlspt_cl_run(v13, k) == 0);
+      CHECK(dtlspt_cl.n == (k < all - 1 ? k + 2 : all));
+      CHECK(dtls_state(&dtlst_s) == (k < all - 1 ? DTLS_CLOSED : DTLS_FAILED));
+    }
+  }
+  dtlst_to = 0;
+}
+
+/* Neither alert of an end finds the association still alive. */
+static void test_dtls_close_within_an_end(void) {
+  DTLSPT_BOTH(v13) {
+    dtlst_connect(v13);
+    dtlspt_cl.n = dtlspt_cl.from = dtlspt_cl.depth = 0;
+    dtls_close(&dtlst_s, &dtlspt_cl_io);
+    CHECK(dtlst_ended(DTLS_CLOSED, 0) && dtlspt_cl.n == 1);
+    dtlst_connect(v13);
+    dtlspt_cl.n = dtlspt_cl.depth = 0;
+    dtlst_to                      = dtlspt_cl_feed;
+    dtlst_msg(11, dtlst_c.tx, dtlspt_str("abc"));
+    dtlst_to = 0;
+    CHECK(dtlst_ended(DTLS_FAILED, 10) && dtlspt_cl.n == 1);
+  }
+}
+
 void test_dtls_peer(void) {
   dtlst_to = 0;
+  test_dtls_send_that_always_closes();
+  test_dtls_close_within_an_end();
+  test_dtls13_ack_delay_from_the_first();
   test_dtls_handshake_completes();
   test_dtls_srtp_cm80_keys();
   test_dtls_server_flight();

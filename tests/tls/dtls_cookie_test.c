@@ -342,7 +342,7 @@ static void test_dtls_cookie_request_is_small(void) {
     o.add             = wired_span_of((const u8*)"\xfa\xfa\0\0", 4);
     dtlsckt_start(v13);
     dtlst_hello_with(o);
-    CHECK(dtlst_w.n == 1 && dtlst_s.credit >= 2 * dtlst_w.bytes);
+    CHECK(dtlst_w.n == 1 && dtlst_w.bytes <= dtlst_c.sent);
   }
 }
 

@@ -72,15 +72,13 @@ static void test_dtls_path_rtt_late(void) {
 static void test_dtls_path_valid(void) {
   DTLSPH_BOTH(v13) {
     for (int valid = 0; valid < 2; valid++) {
-      u64 in;
       dtlst_start(v13);
       dtlst_hello();
-      in = dtlst_s.credit + dtlst_w.bytes;
       dtls_set_path(&dtlst_s, 50, valid);
       for (int i = 0; i < 8; i++) {
         dtls_tick(&dtlst_s, dtlst_now += 20000, &dtlst_io);
       }
-      CHECK((dtlst_w.bytes > in) == valid);
+      CHECK((dtlst_w.bytes > 3 * dtlst_c.sent) == valid);
       CHECK(!dtlst_s.validated);
     }
   }

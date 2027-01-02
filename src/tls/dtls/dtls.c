@@ -188,7 +188,6 @@ int dtls_srtp_keys(const dtls* d, dtls_srtp* out) {
 void dtls_close(dtls* d, const dtls_io* io) {
   dtls_run r = {d, 0, io, 0};
   if (dtls_alive(d)) {
-    dtls_alert(&r, DTLS_A_WARNING, DTLS_A_CLOSE);
-    dtls_wipe(d, DTLS_CLOSED);
+    dtls_end(&r, DTLS_A_WARNING, DTLS_A_CLOSE, DTLS_CLOSED);
   }
 }

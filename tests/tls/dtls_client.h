@@ -61,6 +61,7 @@ typedef struct {
   u8  cookie[255]; /* of the last request for one, and how many came */
   usz cookie_n;
   int asked;
+  u64 sent; /* bytes of all its datagrams */
 } dtlst_cli;
 
 static dtlst_wire dtlst_w;
@@ -120,6 +121,7 @@ static void (*dtlst_to)(const u8* p, usz n);
 /* One datagram into the server; the caller's bytes stay as they are. */
 static void dtlst_put_dg(const u8* p, usz n) {
   static u8 b[4096];
+  dtlst_c.sent += n;
   if (dtlst_to) {
     dtlst_to(p, n);
     return;

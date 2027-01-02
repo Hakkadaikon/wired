@@ -119,6 +119,8 @@ void dtls_flight(dtls_run* r);
 void dtls_send_ack(dtls_run* r);
 /* Forget everything but the state, which becomes state. */
 void dtls_wipe(dtls* d, int state);
+/* End in state, with an alert as the last thing sent. */
+void dtls_end(dtls_run* r, u8 level, u8 desc, int state);
 /* Fatal alert, then DTLS_FAILED. */
 void dtls_fail(dtls_run* r, u8 desc);
 
