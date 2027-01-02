@@ -29,6 +29,14 @@
  * ends. The time covers a user's slow answer path and a few lost flights;
  * an ICE restart does not extend it. */
 #define WIRED_RTC_SETUP_MS 20000
+/** A peer that is up ends, as on lost consent, when this long nothing came
+ * that proves the browser is there now: a new SRTP, SRTCP or DTLS record, or
+ * the answer to our own path check. ICE checks alone do not prove it, for an
+ * ICE-lite agent cannot tell an old one from a new one (RFC 7675 5.1). Quiet
+ * browsers were seen to send SRTCP at least every 6 s with any media section,
+ * and with a data channel alone to answer the HEARTBEAT of every 30 s (RFC
+ * 9260 8.3), of which two in a row may get lost. */
+#define WIRED_RTC_SILENT_MS 120000
 /** Largest datagram of media, checks and handshake: what WebRTC endpoints
  * assume every path carries (RFC 8831 5, RFC 9147 4.4). Messages use it too,
  * until probes have shown that the path takes more (RFC 8261 5). */
@@ -127,7 +135,7 @@ typedef struct {
   u64 stun_muted; /**< STUN errors over the rate */
   u64 handshakes; /**< DTLS handshakes that failed */
   u64 timeouts;   /**< peers that never came up */
-  u64 lapsed;     /**< peers whose ICE consent ended */
+  u64 lapsed;     /**< peers whose consent ended, or silent */
   u64 srtp_bad;   /**< SRTP and SRTCP that did not open: forged */
   /** SRTP and SRTCP whose number had come before or is too old: sent again
    * twice, late or a replay. Refused before the tag is checked. */

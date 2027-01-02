@@ -58,9 +58,13 @@ static int rtcpeer_late(rtcpeer* p) {
   return late;
 }
 
+static int rtcpeer_silent(const rtcpeer* p) {
+  return p->r->now_ms >= p->g.there_ms + WIRED_RTC_SILENT_MS;
+}
+
 /* RFC 7675 5.1: nothing may be sent any more, not even a goodbye. */
 static int rtcpeer_lapsed(rtcpeer* p) {
-  int lapsed = !icelite_consent(&p->g.ice, p->r->now_ms);
+  int lapsed = !icelite_consent(&p->g.ice, p->r->now_ms) | rtcpeer_silent(p);
   p->r->counts.lapsed += (u64)lapsed;
   return lapsed;
 }

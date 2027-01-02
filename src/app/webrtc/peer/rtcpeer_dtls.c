@@ -37,6 +37,7 @@ static void rtcpeer_up(rtcpeer* p) {
   p->g.member_ms         = p->r->now_ms;
   rtcpeer_cc_up(p);
   rtcpeer_rtcp_up(p);
+  p->g.there_ms = p->r->now_ms;
   icelite_alive(&p->g.ice, p->r->now_ms);
   rtcpeer_data_up(p);
   cb->on_up(cb->ctx, rtcpeer_id(p));

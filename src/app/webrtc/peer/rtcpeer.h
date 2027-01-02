@@ -124,6 +124,8 @@ typedef struct {
   icelite   ice;     /**< STUN and the address */
   tokbucket errs;    /**< STUN error replies */
   u64       sent_ms; /**< last datagram to the selected address */
+  /** The browser was there: WIRED_RTC_SILENT_MS counts from here. */
+  u64 there_ms;
 
   dtls      dtls;        /**< the one association */
   u8        peer_fp[32]; /**< SHA-256 fingerprint of the offer */

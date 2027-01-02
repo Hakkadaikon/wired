@@ -421,6 +421,66 @@ static void test_rtcpeer_consent_expiry_closes_silently(void) {
   CHECK(rtcpet_out_n == 0 && rtcpet_a.gones == 1 && rtcpet_used() == 0);
 }
 
+/* A check every 2.5 s, as Chrome sends them, until ms have passed or the
+ * peer is gone. repeat = the same 40 again and again, which is more than the
+ * agent remembers. @return how long the peer stayed */
+static u64 rtcpet_checks_for(u64 ms, int repeat) {
+  static u32 i;
+  u64        from = rtcpet_now;
+  for (; rtcpet_now < from + ms && !rtcpet_a.gones; i++) {
+    rtcpet_now += 2500;
+    wired_rtc_tick(&rtcpet_r, rtcpet_now);
+    rtcpet_check(
+        &rtcpet_b1, &rtcpet_a1, (rtcpet_chk){.tx = repeat ? 1 + i % 40 : 0});
+    rtcpet_drop();
+  }
+  return rtcpet_now - from;
+}
+
+/* RFC 7675 5.1: a check says that the browser is there only together with
+ * something that cannot be repeated. */
+static void test_rtcpeer_checks_alone_do_not_last(void) {
+  for (int repeat = 0; repeat < 2; repeat++) {
+    static u8 was[1400];
+    usz       n;
+    u64       up;
+    rtcpet_up("AV");
+    up = rtcpet_now;
+    CHECK(rtcpet_checks_for(50000, repeat) == 50000);
+    rtcpet_say(&rtcpet_b1, &rtcpet_a1, "here");
+    n = rtcpet_pkt_n;
+    bytes_memcpy(was, rtcpet_pkt, n);
+    CHECK(rtcpet_checks_for(50000, repeat) == 50000);
+    rtcpet_feed(&rtcpet_a1, wired_span_of(was, n)); /* the same once more */
+    CHECK(rtcpet_checks_for(900000, repeat) == WIRED_RTC_SILENT_MS - 50000);
+    CHECK(rtcpet_now == up + 50000 + WIRED_RTC_SILENT_MS);
+    CHECK(rtcpet_a.gones == 1 && rtcpet_r.counts.lapsed == 1);
+    CHECK(rtcpet_out_n == 0 && rtcpet_used() == 0);
+  }
+}
+
+/* A quiet browser with media sends RTCP; one with a channel alone answers
+ * the HEARTBEATs of the server (RFC 9260 8.3). */
+static void test_rtcpeer_quiet_browser_stays(void) {
+  u8         b[64];
+  wired_obuf o;
+  rtcpet_up("AV");
+  for (int i = 0; i < 4; i++) {
+    CHECK(rtcpet_checks_for(WIRED_RTC_SILENT_MS - 2500, 0) > 0);
+    o = obuf_of(b, sizeof b);
+    CHECK(rtcp_put_rr(&o, 1000, 0, 0));
+    rtcpet_rtcp(&rtcpet_b1, &o);
+  }
+  CHECK(rtcpet_a.gones == 0);
+  rtcpet_up("d");
+  rtcpet_channel(&rtcpet_b1);
+  for (u64 t = 0; t < 4 * WIRED_RTC_SILENT_MS; t += 2500) {
+    rtcpet_check(&rtcpet_b1, &rtcpet_a1, (rtcpet_chk){0});
+    rtcpet_wait(&rtcpet_b1, 2500);
+  }
+  CHECK(rtcpet_a.gones == 0 && rtcpet_a.ups == 1);
+}
+
 /* T-30, M19, M27 */
 static void test_rtcpeer_late_check_does_not_revive(void) {
   wired_obuf o = obuf_of(rtcpet_ans, RTCSDP_ANSWER_MAX);
@@ -845,6 +905,8 @@ static void test_rtcpeer_consent(void) {
   test_rtcpeer_send_at_consent_boundary();
   test_rtcpeer_expired_slot_processes_nothing();
   test_rtcpeer_consent_expiry_closes_silently();
+  test_rtcpeer_checks_alone_do_not_last();
+  test_rtcpeer_quiet_browser_stays();
   test_rtcpeer_late_check_does_not_revive();
   test_rtcpeer_restart_keeps_transport();
   test_rtcpeer_retired_credentials();

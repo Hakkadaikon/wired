@@ -39,7 +39,8 @@ static void rtcpeer_proven(rtcpeer* p, const rtcaddr* was) {
   if (!rtcpeer_selects(p, was)) {
     rtcpeer_moved(p);
   }
-  p->g.rtt_ms = p->g.ice.rtt_ms ? p->g.ice.rtt_ms : p->g.rtt_ms;
+  p->g.rtt_ms   = p->g.ice.rtt_ms ? p->g.ice.rtt_ms : p->g.rtt_ms;
+  p->g.there_ms = p->r->now_ms;
   rtcpeer_dtls_path(p);
 }
 
@@ -137,6 +138,7 @@ int rtcpeer_at(const rtcpeer* p, const rtcaddr* from) {
 }
 
 void rtcpeer_spoke(rtcpeer* p, const rtcaddr* from) {
+  p->g.there_ms = p->r->now_ms;
   if (rtcpeer_selects(p, from)) {
     icelite_alive(&p->g.ice, p->r->now_ms);
   }
