@@ -1094,6 +1094,8 @@
 #include "app/webrtc/ice/icelite_pair.c"
 #include "app/webrtc/ice/icelite_reply.c"
 #include "app/webrtc/ice/icelite_check.c"
+#include "app/webrtc/rtp/rtp.c"
+#include "app/webrtc/rtp/rtp_ext.c"
 #include "common/varint_test.c"
 #include "transport/header_test.c"
 #include "transport/dcidresolve_test.c"
@@ -1642,6 +1644,7 @@
 #include "crypto/hmac_sha1_test.c"
 #include "app/webrtc/stun_test.c"
 #include "app/webrtc/icelite_test.c"
+#include "app/webrtc/rtp_test.c"
 // clang-format on
 
 int main(void) {
@@ -2245,5 +2248,6 @@ int main(void) {
   test_hmac_sha1();
   test_stun();
   test_icelite();
+  test_rtp();
   return TEST_REPORT();
 }
