@@ -106,9 +106,6 @@ int rtcpeer_cfg_ok(const wired_rtc_cfg* c, usz n);
 
 /* ---- rtcpeer_change.c ---- */
 
-/* Both are the same section: a=mid is the same. */
-int rtcpeer_same_mid(const rtcpeer_line* a, const rtcpeer_line* b);
-
 /* o may follow the offers taken so far: what it changes can be changed. */
 int rtcpeer_follows(
     const rtcpeer* p, const rtcsdp_offer* o, const rtcpeer_line* line);
@@ -278,7 +275,7 @@ usz rtcpeer_tx_of(const rtcpeer* p, u32 ssrc);
 
 /* ---- rtcpeer_key.c ---- */
 
-/* Section m needs to send a key frame, if it is video. */
+/* Section m, which sends, needs to send a key frame, if it is video. */
 void rtcpeer_key_want(rtcpeer* p, usz m);
 
 /* Key frame requests that waited for their turn. */

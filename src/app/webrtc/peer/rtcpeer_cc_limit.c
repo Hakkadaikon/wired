@@ -4,6 +4,8 @@
 
 /* Time between two REMBs with the same value; one may be lost. */
 #define RTCPEER_CC_REMB_MS 1000
+/* Times the end of all limits is said. */
+#define RTCPEER_CC_REMB_ENDS 3
 /* A section without a limit, where another one has one, and no limit at
  * all. */
 #define RTCPEER_CC_FREE_KBPS 2500
@@ -74,17 +76,24 @@ int rtcpeer_cc_limit_due(const rtcpeer* p) {
          rtcpeer_cc_limit_any(p);
 }
 
+/* Said again while there is a limit. The end of it is said a few times: the
+ * browser would keep the limit if that were lost. */
+static void rtcpeer_cc_limit_said(rtcpeer* p) {
+  int more = rtcpeer_cc_limits(p);
+  p->cc.remb_end += !more;
+  more |= p->cc.remb_end < RTCPEER_CC_REMB_ENDS;
+  p->cc.remb_ms = more ? p->r->now_ms + RTCPEER_CC_REMB_MS : 0;
+}
+
 static void rtcpeer_cc_limit_say(rtcpeer* p, wired_obuf* out) {
   u32 ssrc[RTCPEER_VIDEO_IN];
-  u64 bps  = rtcpeer_cc_limit_all(p) * 1000;
-  u64 next = p->r->now_ms + RTCPEER_CC_REMB_MS;
-  usz n    = rtcpeer_cc_limit_ssrc(p, ssrc);
+  u64 bps = rtcpeer_cc_limit_all(p) * 1000;
+  usz n   = rtcpeer_cc_limit_ssrc(p, ssrc);
   if (rtcp_put_remb(out, p->g.rr_ssrc, bps, ssrc, n)) {
-    p->cc.remb_ms = rtcpeer_cc_limits(p) ? next : 0;
+    rtcpeer_cc_limit_said(p);
   }
 }
 
-/* Said again while there is a limit; the end of it is said once. */
 void rtcpeer_cc_limit_put(rtcpeer* p, wired_obuf* out) {
   if (rtcpeer_cc_limit_due(p)) {
     rtcpeer_cc_limit_say(p, out);
@@ -95,6 +104,7 @@ static void rtcpeer_cc_limit_set(rtcpeer* p, usz m, u32 kbps) {
   if (p->cc.limit_kbps[m] != kbps) {
     p->cc.limit_kbps[m] = kbps;
     p->cc.remb_ms       = p->r->now_ms;
+    p->cc.remb_end      = 0;
   }
 }
 
@@ -112,14 +122,11 @@ int wired_rtc_limit(wired_rtc* r, usz peer, usz m, u32 kbps) {
   return p ? rtcpeer_cc_limit(p, m, kbps) : 0;
 }
 
-static int rtcpeer_cc_limit_stays(
-    const rtcpeer_line* was, const rtcpeer_line* l) {
-  return rtcpeer_cc_askable(l) && rtcpeer_same_mid(was, l);
-}
-
-void rtcpeer_cc_limit_follow(rtcpeer* p, const rtcpeer_line* was) {
+/* A section keeps its MID, or was rejected and had no limit: see
+ * rtcpeer_follows. */
+void rtcpeer_cc_limit_follow(rtcpeer* p) {
   for (usz i = 0; i < p->g.line_n; i++) {
-    if (!rtcpeer_cc_limit_stays(&was[i], &p->g.line[i])) {
+    if (!rtcpeer_cc_askable(&p->g.line[i])) {
       rtcpeer_cc_limit_set(p, i, 0);
     }
   }

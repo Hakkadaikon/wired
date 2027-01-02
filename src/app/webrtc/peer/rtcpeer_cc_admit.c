@@ -30,10 +30,13 @@ static int rtcpeer_cc_broke(const rtcpeer* p, usz m) {
 }
 
 /* No room for another packet: a quarter of the memory stays for what was
- * sent and may be asked for again. */
+ * sent and may be asked for again. A number that was left out takes a place,
+ * too. */
 static int rtcpeer_cc_full(const rtcpeer* p, usz m) {
-  usz n = p->g.tx[m].hist.n;
-  return n && p->cc.tx[m].q_n >= n - n / 4;
+  const rtcpeer_cc_tx* t    = &p->cc.tx[m];
+  usz                  n    = p->g.tx[m].hist.n;
+  u16                  span = (u16)(p->g.tx[m].rtp.seq - t->next);
+  return t->q_n && span >= n - n / 4;
 }
 
 /* ---- packets ---- */

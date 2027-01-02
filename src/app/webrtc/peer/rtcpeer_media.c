@@ -117,10 +117,24 @@ static usz rtcpeer_keepers(const rtcpeer* p) {
   return n;
 }
 
+/* The queue is that of the stream that sends now. */
+static int rtcpeer_hist_own(const rtcpeer* p, usz i) {
+  return p->cc.tx[i].ssrc == p->g.tx[i].rtp.ssrc;
+}
+
+/* What waits there goes with the memory. */
+static void rtcpeer_hist_renew(rtcpeer* p, usz i, rtptx_slot* slots, usz n) {
+  if (rtcpeer_hist_own(p, i)) {
+    rtcpeer_cc_shed_one(p, i);
+  }
+  rtptx_hist_init(&p->g.tx[i].hist, slots, n);
+}
+
 /* Where nothing changes the packets stay. */
-static void rtcpeer_hist_place(rtptx_hist* h, rtptx_slot* slots, usz n) {
-  if (h->slots != slots || h->n != n) {
-    rtptx_hist_init(h, slots, n);
+static void rtcpeer_hist_place(rtcpeer* p, usz i, rtptx_slot* slots, usz n) {
+  const rtptx_hist* h = &p->g.tx[i].hist;
+  if ((h->slots != slots || h->n != n) | !rtcpeer_hist_own(p, i)) {
+    rtcpeer_hist_renew(p, i, slots, n);
   }
 }
 
@@ -128,7 +142,7 @@ void rtcpeer_hist_split(rtcpeer* p) {
   usz share = rtcpeer_hist_share(rtcpeer_keepers(p)), at = 0;
   for (usz i = 0; i < p->g.line_n; i++) {
     usz n = rtcpeer_keeps(&p->g.line[i]) ? share : 0;
-    rtcpeer_hist_place(&p->g.tx[i].hist, &p->st.hist[at], n);
+    rtcpeer_hist_place(p, i, &p->st.hist[at], n);
     at += n;
   }
 }

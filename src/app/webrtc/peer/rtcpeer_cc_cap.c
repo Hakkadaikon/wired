@@ -43,7 +43,7 @@ static u32 rtcpeer_cc_around(const rtcpeer_line* l) {
 int rtcpeer_cc_charge(rtcpeer* p, usz m, wired_span payload) {
   rtcpeer_cc_cap* c      = &p->cc.tx[m].cap;
   u32             around = rtcpeer_cc_around(&p->g.line[m]);
-  c->left -= c->rate ? (i64)(payload.n + around) * 8000 : 0;
+  c->left -= (i64)(payload.n + around) * 8000;
   return 1;
 }
 

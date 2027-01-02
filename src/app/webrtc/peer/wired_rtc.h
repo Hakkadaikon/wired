@@ -183,7 +183,7 @@ int wired_rtc_init(
  * @param now_ms monotonic time
  * @param offer  the SDP; nothing keeps a view of it
  * @param answer receives the SDP answer, appended; RTCSDP_ANSWER_MAX octets
- *               are enough
+ *               are enough (see there for the exception)
  * @return the peer, or -1 (nothing is reported, answer is unchanged): not an
  *         offer this server can take, no free slot, or after wired_rtc_stop()
  */

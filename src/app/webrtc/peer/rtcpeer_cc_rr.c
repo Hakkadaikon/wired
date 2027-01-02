@@ -42,9 +42,9 @@ static void rtcpeer_cc_note(rtcpeer* p, usz m, const rtcp_rb* rb) {
   t->max_seq  = rb->max_seq;
 }
 
-void rtcpeer_cc_on_rb(rtcpeer* p, usz m, const rtcp_rb* rb) {
+void rtcpeer_cc_on_rb(rtcpeer* p, usz m, const rtcp_rb* rb, int timed) {
   rtcpeer_cc_tx* t = &p->cc.tx[m];
-  if (rb->lsr && p->g.tx[m].rtp.rtt_ms) {
+  if (timed) {
     rcrate_rtt(&p->cc.rate, p->g.tx[m].rtp.rtt_ms);
   }
   rtcpeer_cc_note(p, m, rb);

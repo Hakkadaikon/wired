@@ -64,6 +64,7 @@ static int rtcpeer_send(rtcpeer* p, usz m, u32 ts, rtp_hdr* h) {
   rtptx_next(&p->g.tx[m].rtp, p->r->now_ms, ts, h);
   p->g.tx[m].skips = 0;
   if (!rtp_write(h, &o)) {
+    rtcpeer_cc_void(p, m, h->payload.n);
     return 0;
   }
   rtcpeer_note_key(p, m, h->payload);

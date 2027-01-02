@@ -28,11 +28,9 @@ void rtcpeer_key_tick(rtcpeer* p) {
   }
 }
 
+/* Every caller found that section m sends. */
 void rtcpeer_key_want(rtcpeer* p, usz m) {
-  const rtcpeer_line* l = &p->g.line[m];
-  if (m < p->g.line_n) {
-    p->g.tx[m].key_due = (l->kind == RTCSDP_VIDEO) & rtcpeer_sends(l);
-  }
+  p->g.tx[m].key_due = p->g.line[m].kind == RTCSDP_VIDEO;
 }
 
 static void rtcpeer_key_asked(rtcpeer* p, usz m) {

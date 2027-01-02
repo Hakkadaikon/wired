@@ -78,7 +78,7 @@ static void rtcpeer_cc_forget(rtcpeer* p, usz m) {
   rtcpeer_tx*    x = &p->g.tx[m];
   u16            n = (u16)(x->rtp.seq - t->next);
   for (u16 i = 0; x->hist.n && i < n; i++) {
-    x->hist.slots[(u16)(t->next + i) % x->hist.n].len = 0;
+    (void)rtptx_hist_take(&x->hist, (u16)(t->next + i));
   }
   x->rtp.seq = t->next;
   x->rtp.packets -= t->q_n;
@@ -88,7 +88,7 @@ static void rtcpeer_cc_forget(rtcpeer* p, usz m) {
   t->q_oct = t->q_pay = 0;
 }
 
-static void rtcpeer_cc_shed_one(rtcpeer* p, usz m) {
+void rtcpeer_cc_shed_one(rtcpeer* p, usz m) {
   if (p->cc.tx[m].q_n) {
     rtcpeer_cc_forget(p, m);
     (void)rtcpeer_cc_do_cut(p, m);

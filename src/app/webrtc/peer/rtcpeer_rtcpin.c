@@ -23,14 +23,16 @@ static u64 rtcpeer_ntp(const rtcpeer* p) {
 
 static void rtcpeer_on_rb(rtcpeer* p, const rtcp_rb* rb) {
   usz i = rtcpeer_tx_of(p, rb->ssrc);
+  int timed;
   if (i == p->g.line_n) {
     return;
   }
-  if (rtptx_on_rb(&p->g.tx[i].rtp, rtcpeer_ntp(p), rb)) {
+  timed = rtptx_on_rb(&p->g.tx[i].rtp, rtcpeer_ntp(p), rb);
+  if (timed) {
     p->g.rtt_ms = p->g.tx[i].rtp.rtt_ms;
   }
   p->g.tx[i].named = 1;
-  rtcpeer_cc_on_rb(p, i, rb);
+  rtcpeer_cc_on_rb(p, i, rb, timed);
 }
 
 static void rtcpeer_on_rr(rtcpeer* p, const rtcp_pkt* k) {

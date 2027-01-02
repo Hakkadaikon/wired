@@ -11,6 +11,14 @@ static void rtcpeer_say_line(const rtcpeer* p, usz i, rtcsdp_local* l) {
                                                      : p->r->cfg.video_bps;
 }
 
+/* Ours of the pair in use: we have one address of each family. */
+static u8 rtcpeer_default(const rtcpeer* p) {
+  const wired_rtc_cfg* c = &p->r->cfg;
+  rtcaddr              sel;
+  return icelite_selected(&p->g.ice, &sel) && c->addr_n > 1 &&
+         c->addr[0].v6 != sel.v6;
+}
+
 static void rtcpeer_say(const rtcpeer* p, rtcsdp_local* l) {
   const rtcpeer_gen* g = &p->g;
   l->sess_id           = g->sess_id;
@@ -20,6 +28,7 @@ static void rtcpeer_say(const rtcpeer* p, rtcsdp_local* l) {
   l->cname             = wired_span_of(g->names, RTCPEER_CNAME);
   l->tls_id    = wired_span_of(g->names + RTCPEER_CNAME, RTCPEER_TLS_ID);
   l->cand_n    = (u8)p->r->cfg.addr_n;
+  l->cand_def  = rtcpeer_default(p);
   l->fb        = RTCPEER_FB;
   l->sctp_port = g->our_port;
   l->max_msg   = SCTP_MSG_MAX;

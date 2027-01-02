@@ -67,38 +67,43 @@ void rtptx_hist_init(rtptx_hist* h, rtptx_slot* slots, usz n) {
   h->n      = n;
   h->credit = 0;
   for (usz i = 0; i < n; i++) {
-    slots[i].len = 0;
+    slots[i].state = RTPTX_FREE;
   }
 }
 
 int rtptx_hist_hold(rtptx_hist* h, u16 seq, wired_span pkt, usz pay) {
   rtptx_slot* s = &h->slots[seq % h->n];
-  s->len        = 0;
+  s->state      = RTPTX_FREE;
   if (pkt.n > sizeof s->data) {
     return 0;
   }
   s->seq     = seq;
   s->pay     = (u16)pay;
-  s->held    = 1;
+  s->state   = RTPTX_WAITS;
   s->resends = 0;
   s->len     = (u16)pkt.n;
   bytes_memcpy(s->data, pkt.p, pkt.n);
   return 1;
 }
 
-static int rtptx_slot_has(const rtptx_slot* s, u16 seq) {
-  return s->len != 0 && s->seq == seq;
+static int rtptx_slot_has(const rtptx_slot* s, u16 seq, u8 state) {
+  return s->state == state && s->seq == seq;
 }
 
-rtptx_slot* rtptx_hist_first(rtptx_hist* h, u64 now_ms, u16 seq) {
+rtptx_slot* rtptx_hist_take(rtptx_hist* h, u16 seq) {
   rtptx_slot* s = &h->slots[seq % h->n];
-  if (!rtptx_slot_has(s, seq) || !s->held) {
+  if (!rtptx_slot_has(s, seq, RTPTX_WAITS)) {
     return 0;
   }
-  s->held    = 0;
-  s->sent_ms = now_ms;
-  h->credit  = (usz)u64_min(h->credit + s->len, RTPTX_CREDIT_MAX);
+  s->state = RTPTX_FREE;
   return s;
+}
+
+void rtptx_hist_sealed(rtptx_hist* h, rtptx_slot* s, u64 now_ms, usz len) {
+  s->state   = RTPTX_SEALED;
+  s->sent_ms = now_ms;
+  s->len     = (u16)len;
+  h->credit  = (usz)u64_min(h->credit + len, RTPTX_CREDIT_MAX);
 }
 
 /* Long enough since the packet last went out for a NACK to mean that. */
@@ -107,7 +112,7 @@ static int rtptx_slot_due(const rtptx_slot* s, u64 now_ms, u32 rtt_ms) {
 }
 
 static int rtptx_slot_allowed(const rtptx_hist* h, const rtptx_slot* s) {
-  return !s->held && s->resends < RTPTX_RESENDS && s->len <= h->credit;
+  return s->resends < RTPTX_RESENDS && s->len <= h->credit;
 }
 
 static int rtptx_slot_may(
@@ -117,7 +122,8 @@ static int rtptx_slot_may(
 
 wired_span rtptx_hist_get(rtptx_hist* h, u64 now_ms, u32 rtt_ms, u16 seq) {
   rtptx_slot* s = &h->slots[seq % h->n];
-  if (!rtptx_slot_has(s, seq) || !rtptx_slot_may(h, s, now_ms, rtt_ms)) {
+  if (!rtptx_slot_has(s, seq, RTPTX_SEALED) ||
+      !rtptx_slot_may(h, s, now_ms, rtt_ms)) {
     return wired_span_of(0, 0);
   }
   s->sent_ms = now_ms;

@@ -26,11 +26,12 @@ static rtptx_slot* rtcpeer_cc_find(rtcpeer* p, usz m) {
   rtptx_hist*    h = &p->g.tx[m].hist;
   rtptx_slot*    s = 0;
   while (!s && t->next != p->g.tx[m].rtp.seq) {
-    s = rtptx_hist_first(h, p->r->now_ms, t->next++);
+    s = rtptx_hist_take(h, t->next++);
   }
   return s;
 }
 
+/* Protected in its slot; it is kept only if that worked. */
 static void rtcpeer_cc_pop(rtcpeer* p, usz m, rtptx_slot* s) {
   rtcpeer_cc_tx* t = &p->cc.tx[m];
   wired_obuf     o = obuf_of(s->data, sizeof s->data);
@@ -38,9 +39,9 @@ static void rtcpeer_cc_pop(rtcpeer* p, usz m, rtptx_slot* s) {
   t->q_n--;
   t->q_oct -= s->len;
   t->q_pay -= s->pay;
-  (void)rtcpeer_cc_seal(p, m, s->seq, &o);
-  p->g.tx[m].hist.credit += o.len - s->len; /* it grew by the tag */
-  s->len = (u16)o.len;
+  if (rtcpeer_cc_seal(p, m, s->seq, &o, s->pay)) {
+    rtptx_hist_sealed(&p->g.tx[m].hist, s, p->r->now_ms, o.len);
+  }
 }
 
 static void rtcpeer_cc_first(rtcpeer* p, usz m) {
@@ -98,7 +99,7 @@ u32 rtcpeer_cc_wait(const rtcpeer* p) {
 int rtcpeer_cc_out(rtcpeer* p, usz m, u16 seq, wired_obuf* o, usz pay) {
   rtcpeer_cc_fill(p);
   if (!p->g.tx[m].hist.n) {
-    return rtcpeer_cc_seal(p, m, seq, o);
+    return rtcpeer_cc_seal(p, m, seq, o, pay);
   }
   rtcpeer_cc_hold(p, m, seq, wired_span_of(o->p, o->len), pay);
   p->cc.due_ms = p->r->now_ms + rtcpeer_cc_wait(p);

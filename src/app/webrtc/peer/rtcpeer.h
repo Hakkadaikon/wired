@@ -47,9 +47,9 @@
 /** Most of them for one section. */
 #define RTCPEER_HIST_MAX 512
 
-/** Our RTCP CNAME: 16 random hex digits (RFC 7022 4.2 wants a name that
- * cannot be told from another session's). */
-#define RTCPEER_CNAME 16
+/** Our RTCP CNAME, new for each peer: 24 random hex digits, the 96 bits of
+ * RFC 7022 5. */
+#define RTCPEER_CNAME 24
 /** Our a=tls-id: 32 hex digits (RFC 8842 4: 120 random bits). */
 #define RTCPEER_TLS_ID 32
 

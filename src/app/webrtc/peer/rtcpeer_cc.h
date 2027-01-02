@@ -121,7 +121,7 @@ typedef struct {
   u64         rx_ms;             /**< when it was begun */
 
   u32 limit_kbps[RTCSDP_MEDIA_MAX]; /**< wired_rtc_limit, 0 = none */
-  u8  limited;                      /**< the browser was told one */
+  u8  remb_end;                     /**< times the end of all limits was said */
   u64 remb_ms;                      /**< tell it again then, 0 = no need */
 } rtcpeer_cc;
 

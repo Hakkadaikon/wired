@@ -65,9 +65,10 @@ rtcp_cc_ent* rtcp_cc_untold(rtcp_cc_log* l, u16 seq);
  * @param l the logs
  * @param n logs in l
  * @param ntp now, from rtcp_ntp
- * @param at  the stream to begin with; moves past the last one reported
- * @return octets, or 0 (nothing changed) when not even one fits or none is
- *         left */
+ * @param at  the stream to begin with; moves past the last one reported, and
+ *            past those that are not live
+ * @return octets, or 0 when not even one fits or none is left; out is then as
+ *         it was */
 usz rtcp_put_ccfb(
     wired_obuf*  out,
     u32          sender,
