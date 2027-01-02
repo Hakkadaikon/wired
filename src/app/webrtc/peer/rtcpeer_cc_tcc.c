@@ -69,9 +69,13 @@ static void rtcpeer_cc_tcc_all(rtcpeer* p, rtcp_tcc_rd* r) {
   rtcpeer_cc_reported(p);
 }
 
+static int rtcpeer_cc_tcc_open(rtcpeer* p, const rtcp_pkt* k, rtcp_tcc_rd* r) {
+  return rtcp_tcc_open(k, r) && rtcpeer_cc_may_report(p, r->left);
+}
+
 void rtcpeer_cc_on_tcc(rtcpeer* p, const rtcp_pkt* k) {
   rtcp_tcc_rd r;
-  if (rtcpeer_cc_agreed(p, RTCSDP_FB_TCC) && rtcp_tcc_open(k, &r)) {
+  if (rtcpeer_cc_agreed(p, RTCSDP_FB_TCC) && rtcpeer_cc_tcc_open(p, k, &r)) {
     rtcpeer_cc_tcc_all(p, &r);
   }
 }

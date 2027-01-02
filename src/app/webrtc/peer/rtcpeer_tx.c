@@ -9,6 +9,10 @@
 /* Octets of the elements of a header extension: the MID and a transport-wide
  * number. */
 #define RTCPEER_EXT_MAX (1 + RTCSDP_MID_MAX + 3)
+_Static_assert(
+    RTP_FIXED_HDR + 4 + RTCPEER_EXT_MAX + WIRED_RTC_PAYLOAD_MAX <=
+        WIRED_RTC_MTU,
+    "every payload that is taken fits");
 
 /* The element of RFC 9143 15.2 in the one-byte form of RFC 8285 4.2, until
  * the browser shows that it knows the SSRC. */
@@ -56,17 +60,14 @@ static void rtcpeer_note_key(rtcpeer* p, usz m, wired_span payload) {
 }
 
 /* The packet is protected where it leaves: the number of one that waits can
- * still go to another. A packet that could not be written keeps its own. */
+ * still go to another. */
 static int rtcpeer_send(rtcpeer* p, usz m, u32 ts, rtp_hdr* h) {
   u8         b[WIRED_RTC_MTU], ext[RTCPEER_EXT_MAX];
   wired_obuf o = obuf_of(b, sizeof b);
   rtcpeer_put_ext(p, m, h, ext);
   rtptx_next(&p->g.tx[m].rtp, p->r->now_ms, ts, h);
   p->g.tx[m].skips = 0;
-  if (!rtp_write(h, &o)) {
-    rtcpeer_cc_void(p, m, h->payload.n);
-    return 0;
-  }
+  (void)rtp_write(h, &o);
   rtcpeer_note_key(p, m, h->payload);
   return rtcpeer_cc_out(p, m, h->seq, &o, h->payload.n);
 }

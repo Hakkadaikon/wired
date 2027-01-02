@@ -82,6 +82,10 @@ void rtcpeer_cc_fill(rtcpeer* p);
 /* Octets went out. */
 void rtcpeer_cc_pay(rtcpeer* p, usz octets);
 
+/* Feedback that names n more packets may be read: 0 when that which was read
+ * in this RTCPEER_CC_READ_MS named most or more. */
+int rtcpeer_cc_may_read(const rtcpeer* p, rtcpeer_cc_read* r, u32 n, u32 most);
+
 /* ---- rtcpeer_cc_q.c ---- */
 
 /* Packet seq with pay octets of payload goes out on m, when its turn comes;
@@ -96,10 +100,6 @@ int rtcpeer_seal(rtcpeer* p, wired_obuf* o);
 /* Packet seq with pay octets of payload leaves for the first time, protected
  * now; o has room for SRTP. Returns 0 when it could not be, and it stays. */
 int rtcpeer_cc_seal(rtcpeer* p, usz m, u16 seq, wired_obuf* o, usz pay);
-
-/* The last number of m goes to no packet: an SR does not count it, and a loss
- * there is none of the path. */
-void rtcpeer_cc_void(rtcpeer* p, usz m, usz pay);
 
 /* It goes out again, at once. */
 void rtcpeer_cc_again(rtcpeer* p, usz m, u16 seq, wired_span pkt);
@@ -133,6 +133,12 @@ void rtcpeer_cc_on_report(rtcpeer* p);
 void rtcpeer_cc_heard(rtcpeer* p);
 
 /* ---- rtcpeer_cc_fb.c ---- */
+
+/* A report on n packets may be read. At RCRATE_MAX some 200 leave in the time
+ * that RTCP_TCC_MAX are read in, and a browser reports each once or twice. */
+static inline int rtcpeer_cc_may_report(rtcpeer* p, usz n) {
+  return rtcpeer_cc_may_read(p, &p->cc.fb_read, (u32)n, RTCP_TCC_MAX);
+}
 
 /* When a packet came. */
 typedef struct {

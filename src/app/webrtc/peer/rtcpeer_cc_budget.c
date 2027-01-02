@@ -1,7 +1,7 @@
 #include "app/webrtc/peer/rtcpeer_impl.h"
 #include "common/bytes/util/num.h"
 
-/* What may go out now, in 1/1000 bit. */
+/* What may go out now, in 1/1000 bit, and how much feedback is read. */
 
 /* What may go out at once after a pause is a round trip's worth (RFC 5348
  * 4.6), 40 ms at most, but never less than what is due between two ticks: "the
@@ -46,4 +46,15 @@ void rtcpeer_cc_pay(rtcpeer* p, usz octets) {
   i64 low = -(i64)rtcpeer_cc_bps(p) * RTCPEER_CC_DEBT_MS;
   p->cc.tokens -= (i64)octets * 8000;
   p->cc.tokens = p->cc.tokens < low ? low : p->cc.tokens;
+}
+
+int rtcpeer_cc_may_read(const rtcpeer* p, rtcpeer_cc_read* r, u32 n, u32 most) {
+  if (p->r->now_ms - r->from >= RTCPEER_CC_READ_MS) {
+    *r = (rtcpeer_cc_read){p->r->now_ms, 0};
+  }
+  if (r->n >= most) {
+    return 0;
+  }
+  r->n += n;
+  return 1;
 }

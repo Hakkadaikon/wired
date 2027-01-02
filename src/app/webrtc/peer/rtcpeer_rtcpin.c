@@ -54,11 +54,18 @@ static void rtcpeer_on_sr(rtcpeer* p, const rtcp_pkt* k) {
 
 /* ---- NACK ---- */
 
+/* No more in RTCPEER_CC_READ_MS than are kept for all sections. */
+static int rtcpeer_nack_next(
+    rtcpeer* p, const rtcp_fb* fb, u32* pos, u16* seq) {
+  return rtcp_nack_next(fb, pos, seq) &&
+         rtcpeer_cc_may_read(p, &p->cc.nack_read, 1, RTCPEER_HIST);
+}
+
 static void rtcpeer_on_nack(rtcpeer* p, const rtcp_fb* fb) {
   usz m   = rtcpeer_tx_of(p, fb->media);
   u32 pos = 0;
   u16 seq;
-  while (m < p->g.line_n && rtcp_nack_next(fb, &pos, &seq)) {
+  while (m < p->g.line_n && rtcpeer_nack_next(p, fb, &pos, &seq)) {
     rtcpeer_cc_tally(p, m)->nack_in++;
     rtcpeer_again(p, m, seq);
   }

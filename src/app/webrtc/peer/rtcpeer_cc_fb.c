@@ -69,10 +69,15 @@ static void rtcpeer_cc_block(rtcpeer_cc_rep* c, const rtcp_cc_block* b) {
   }
 }
 
+static int rtcpeer_cc_block_next(
+    rtcpeer* p, const rtcp_pkt* k, usz* off, rtcp_cc_block* b) {
+  return rtcp_cc_next(k, off, b) && rtcpeer_cc_may_report(p, b->metrics.n / 2);
+}
+
 static void rtcpeer_cc_blocks(rtcpeer_cc_rep* c, const rtcp_pkt* k) {
   rtcp_cc_block b;
   usz           off = 0;
-  while (rtcp_cc_next(k, &off, &b)) {
+  while (rtcpeer_cc_block_next(c->p, k, &off, &b)) {
     usz m = rtcpeer_tx_of(c->p, b.ssrc);
     if (m < c->p->g.line_n) {
       c->log = &c->p->cc.tx[m].log;

@@ -27,6 +27,15 @@ static void rtcpeer_cc_leave(rtcpeer* p, usz m, u16 seq, wired_span pkt) {
   rtcpeer_emit(p, rtcpeer_q_of(p, m), pkt);
 }
 
+/* The last number of m goes to no packet: an SR does not count it, and a loss
+ * there is none of the path. */
+static void rtcpeer_cc_void(rtcpeer* p, usz m, usz pay) {
+  rtptx* x = &p->g.tx[m].rtp;
+  x->packets--;
+  x->octets -= (u32)pay;
+  rtcpeer_cc_skipped(p, m);
+}
+
 /* It is protected here, and not before: see rtcpeer_cc_forget. */
 int rtcpeer_cc_seal(rtcpeer* p, usz m, u16 seq, wired_obuf* o, usz pay) {
   int ok = rtcpeer_seal(p, o);
@@ -36,13 +45,6 @@ int rtcpeer_cc_seal(rtcpeer* p, usz m, u16 seq, wired_obuf* o, usz pay) {
     rtcpeer_cc_void(p, m, pay);
   }
   return ok;
-}
-
-void rtcpeer_cc_void(rtcpeer* p, usz m, usz pay) {
-  rtptx* x = &p->g.tx[m].rtp;
-  x->packets--;
-  x->octets -= (u32)pay;
-  rtcpeer_cc_skipped(p, m);
 }
 
 void rtcpeer_cc_again(rtcpeer* p, usz m, u16 seq, wired_span pkt) {

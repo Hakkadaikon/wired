@@ -54,6 +54,15 @@ typedef struct {
   u32 lost;     /**< of them, before any resend */
 } rtcpeer_cc_sum;
 
+/** Feedback is read up to a number of packets it names per this time. */
+#define RTCPEER_CC_READ_MS 100
+
+/** What was read since from. */
+typedef struct {
+  u64 from; /**< start of the present RTCPEER_CC_READ_MS */
+  u32 n;    /**< packets named so far */
+} rtcpeer_cc_read;
+
 /** A limit of the offer, as a bucket of a second. */
 typedef struct {
   u64 rate; /**< 1/1000 bit per ms, or what is counted; 0 = no limit */
@@ -104,6 +113,9 @@ typedef struct {
   u8             tight;                 /**< a frame was left out in it */
   u32            arrived_bps;           /**< got there in the last one */
   rtcpeer_cc_tx  tx[RTCSDP_MEDIA_MAX];  /**< by section */
+
+  rtcpeer_cc_read fb_read;   /**< of reports on arrivals */
+  rtcpeer_cc_read nack_read; /**< of NACKs */
 
   u8  rts_known; /**< rts is set */
   u32 rts;       /**< time of the last feedback, 1/65536 s */
