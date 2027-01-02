@@ -156,6 +156,12 @@ typedef struct {
  * the value set, and reads back what it stored. */
 #define WIRED_SO_RCVBUF 8
 
+/* SO_MEMINFO getsockopt name (Linux, kernel >= 4.12): SK_MEMINFO_VARS u32
+ * values (uapi sock_diag.h), of which SK_MEMINFO_DROPS is the last. */
+#define WIRED_SO_MEMINFO 55
+#define WIRED_SK_MEMINFO_DROPS 8
+#define WIRED_SK_MEMINFO_VARS 9
+
 /* SO_BUSY_POLL_BUDGET setsockopt name (Linux): caps packets processed per
  * busy-poll spin. */
 #define WIRED_SO_BUSY_POLL_BUDGET 70

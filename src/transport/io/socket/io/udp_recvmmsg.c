@@ -169,6 +169,16 @@ i64 wired_udp_rcvbuf_raise(i64 fd, int bytes) {
       fd, WIRED_SOL_SOCKET, WIRED_SO_RCVBUF, &bytes, sizeof(bytes));
 }
 
+/* A kernel with fewer values than that writes fewer: no count. */
+i64 wired_udp_drops(i64 fd, u32* n) {
+  u32 v[WIRED_SK_MEMINFO_VARS] = {0};
+  i32 len                      = sizeof v;
+  i64 r =
+      wired_arch_getsockopt(fd, WIRED_SOL_SOCKET, WIRED_SO_MEMINFO, v, &len);
+  *n = v[WIRED_SK_MEMINFO_DROPS];
+  return r;
+}
+
 i64 wired_udp_incoming_cpu_set(i64 fd, int cpu) {
   return wired_arch_setsockopt(
       fd, WIRED_SOL_SOCKET, WIRED_SO_INCOMING_CPU, &cpu, sizeof(cpu));
