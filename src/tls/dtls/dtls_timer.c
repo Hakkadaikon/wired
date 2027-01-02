@@ -36,7 +36,7 @@ static int dtls_key_old(const dtls* d) {
 }
 
 void dtls_tick(dtls* d, u64 now_ms, const dtls_io* io) {
-  dtls_run r = {d, now_ms, io};
+  dtls_run r = {d, now_ms, io, 0};
   if (dtls_due(d->ack.at, now_ms)) {
     dtls_send_ack(&r);
   }

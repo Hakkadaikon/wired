@@ -105,6 +105,41 @@ static void test_dtls_hello_missing_parts(void) {
   CHECK(dtlsht_without(0, 23, 40));
 }
 
+static u8  dtlsht_dg[4096];
+static usz dtlsht_dg_n;
+
+static void dtlsht_gather(const u8* p, usz n) {
+  bytes_memcpy(dtlsht_dg + dtlsht_dg_n, p, n);
+  dtlsht_dg_n += n;
+}
+
+/* A refused ClientHello ends its datagram: nine of them in one would cost
+ * nine key exchanges (the share is of low order), and a good one behind it
+ * is not read either. */
+static void test_dtls_hello_refused_ends_datagram(void) {
+  u8              share[42] = {0, 51, 0, 38, 0, 36, 0, 29, 0, 32};
+  dtlst_hello_opt o         = dtlsht_swap((const char*)share, sizeof share);
+  for (int good = 0; good < 2; good++) {
+    dtlst_start(1);
+    dtlsht_dg_n = 0;
+    dtlst_to    = dtlsht_gather;
+    for (int i = 0; i < 9; i++) {
+      dtlst_c.seq = 0;
+      dtlst_hello_with(o);
+    }
+    dtlst_c.seq = 0;
+    if (good) {
+      dtlst_hello();
+    }
+    dtlst_to = 0;
+    dtlst_put_dg(dtlsht_dg, dtlsht_dg_n);
+    CHECK(dtlst_w.n == 1 && dtlst_s.rec.mode == DTLSREC_MODE_NONE);
+  }
+  dtlst_c.seq = 0;
+  dtlst_hello();
+  CHECK(dtlst_s.rec.mode == DTLSREC_MODE_13);
+}
+
 /* Values that are whole but not acceptable */
 static void test_dtls_hello_bad_values(void) {
   dtlst_hello_opt o = dtlst_opt();
@@ -482,6 +517,7 @@ void test_dtls_hello(void) {
   test_dtls_hello_firefox();
   test_dtls_hello_truncated_datagrams();
   test_dtls_hello_missing_parts();
+  test_dtls_hello_refused_ends_datagram();
   test_dtls_hello_bad_values();
   test_dtls_hello_vector_limits();
   test_dtls_hello_bad_shares();

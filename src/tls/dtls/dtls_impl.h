@@ -51,6 +51,7 @@ typedef struct {
   dtls*          d;
   u64            now;
   const dtls_io* io;
+  int            refused; /* a ClientHello was: the datagram ends there */
 } dtls_run;
 
 /* A parsed ClientHello; the spans view the message. */

@@ -90,6 +90,10 @@ static void dtls_on_rec(dtls_run* r, const dtlsrec_rec* rec) {
   dtls_rec_by_type(rec->type)(r, rec);
 }
 
+static int dtls_reads_on(const dtls_run* r) {
+  return dtls_alive(r->d) && !r->refused;
+}
+
 /* One record; 0 when the datagram is done. */
 static int dtls_next_rec(dtls_run* r, wired_mspan dg, usz* at) {
   dtlsrec_rec rec;
@@ -97,7 +101,7 @@ static int dtls_next_rec(dtls_run* r, wired_mspan dg, usz* at) {
   if (rc == DTLSREC_GOT) {
     dtls_on_rec(r, &rec);
   }
-  return rc != DTLSREC_STOP && dtls_alive(r->d);
+  return rc != DTLSREC_STOP && dtls_reads_on(r);
 }
 
 /* What the datagram as a whole called for. */
@@ -131,7 +135,7 @@ static void dtls_earn(dtls* d, usz n) {
 }
 
 void dtls_on_dgram(dtls* d, u64 now_ms, wired_mspan dg, const dtls_io* io) {
-  dtls_run r = {d, now_ms, io};
+  dtls_run r = {d, now_ms, io, 0};
   if (!dtls_alive(d)) {
     return;
   }
@@ -145,7 +149,7 @@ void dtls_on_dgram(dtls* d, u64 now_ms, wired_mspan dg, const dtls_io* io) {
 static int dtls_app_size_ok(usz n) { return n > 0 && n <= DTLS_APP_MAX; }
 
 int dtls_send(dtls* d, wired_span app, const dtls_io* io) {
-  dtls_run r = {d, 0, io};
+  dtls_run r = {d, 0, io, 0};
   if (d->state != DTLS_UP || !dtls_app_size_ok(app.n)) {
     return 0;
   }
@@ -162,7 +166,7 @@ int dtls_srtp_keys(const dtls* d, dtls_srtp* out) {
 }
 
 void dtls_close(dtls* d, const dtls_io* io) {
-  dtls_run r = {d, 0, io};
+  dtls_run r = {d, 0, io, 0};
   if (dtls_alive(d)) {
     dtls_alert(&r, DTLS_A_WARNING, DTLS_A_CLOSE);
     dtls_wipe(d, DTLS_CLOSED);

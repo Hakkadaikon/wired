@@ -124,9 +124,11 @@ static int dtls_epoch_ok(const dtls* d, const dtlsmsg_whole* m) {
 }
 
 /* A ClientHello that cannot be accepted gets its alert, but anyone may have
- * sent it: the wait for the real client goes on. */
+ * sent it: the wait for the real client goes on. What else is in the
+ * datagram is dropped, or one could ask for a key exchange per record. */
 static void dtls_refuse(dtls_run* r, int a) {
   if (r->d->rec.mode == DTLSREC_MODE_NONE) {
+    r->refused = 1;
     dtls_alert(r, DTLS_A_FATAL, (u8)a);
     dtlsmsg_init(&r->d->in);
   } else {
