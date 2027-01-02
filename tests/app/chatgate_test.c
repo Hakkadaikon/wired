@@ -358,6 +358,58 @@ static void test_chatroom_ns_confinement(void) {
   CHECK(!chr_pub(CHR_S(1), CHR_RB, "user1"));
 }
 
+/* Track "<from>/signal/<to>" is addressed: of the room's sessions only the
+ * one holding id <to> may read it. <from> alone publishes it. */
+static void test_chatroom_signal_track_addressed(void) {
+  static const char* const bad[] = {
+      "user1/signal",        "user1/signal/",        "user1/signal/user",
+      "user1/signal/user22", "user1/signal/user2/x", "user1/signal//user2",
+      "user1/signal/user2/", "user1/signal/user9",   "user1/signal/user0",
+      "user1/signal/User2",  "user1/signal/user3",   "user1/signal/user1",
+      "/signal/user3",       "user1/signal/\xff",    "user1/signal/status"};
+  chr_live_mode(0);
+  chr_enter(CHR_S(2), chr_join(CHR_RA, chrfx_pk1, chrfx_pk2));
+  chr_enter(CHR_S(3), chr_join(CHR_RA, chrfx_pk1, chrfx_pk3));
+  CHECK(!chr_sub(CHR_S(2), CHR_RA, "user1/signal/user2")); /* no id yet */
+  CHECK(chr_pub(CHR_S(1), CHR_RA, "user1"));
+  CHECK(chr_pub(CHR_S(2), CHR_RA, "user2"));
+  CHECK(!chr_sub(CHR_S(3), CHR_RA, "user1/signal/user2")); /* no id */
+  CHECK(!chr_sub(CHR_S(3), CHR_RA, "user1/signal/user3"));
+  CHECK(chr_pub(CHR_S(3), CHR_RA, "user3"));
+  CHECK(chr_sub(CHR_S(2), CHR_RA, "user1/signal/user2"));
+  CHECK(chr_sub(CHR_S(2), CHR_RA, "user3/signal/user2"));
+  CHECK(chr_sub(CHR_S(3), CHR_RA, "user1/signal/user3"));
+  CHECK(!chr_sub(CHR_S(3), CHR_RA, "user1/signal/user2"));
+  CHECK(!chr_sub(CHR_S(1), CHR_RA, "user1/signal/user2"));
+  CHECK(!chr_sub(CHR_S(2), CHR_RB, "user1/signal/user2"));
+  CHECK(!chr_sub(CHR_S(9), CHR_RA, "user1/signal/user2"));
+  for (usz i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+    CHECK(!chr_sub(CHR_S(2), CHR_RA, bad[i]));
+  }
+  CHECK(chr_sub(CHR_S(3), CHR_RA, "user1/signals/user2")); /* another kind */
+  CHECK(chr_sub(CHR_S(3), CHR_RA, "user1/audio"));
+  CHECK(chr_sub(CHR_S(3), CHR_RA, "signal"));
+  CHECK(chr_pub(CHR_S(1), CHR_RA, "user1/signal/user2"));
+  CHECK(!chr_pub(CHR_S(2), CHR_RA, "user1/signal/user2"));
+  CHECK(chatroom_member_of(&chr_t.rooms, CHR_S(2), 0)->claim == 2);
+  chr_t.rooms.ports.event = 0;
+}
+
+/* On a transport switch the signals follow the id: the session that took
+ * it over reads them, the retired one no longer may. */
+static void test_chatroom_signal_follows_id(void) {
+  chr_live_mode(0);
+  chr_enter(CHR_S(2), chr_join(CHR_RA, chrfx_pk1, chrfx_pk2));
+  CHECK(chr_pub(CHR_S(2), CHR_RA, "user2"));
+  chr_enter(CHR_S(3), chr_join(CHR_RA, chrfx_pk1, chrfx_pk2));
+  CHECK(!chr_sub(CHR_S(3), CHR_RA, "user1/signal/user2"));
+  CHECK(chr_pub(CHR_S(3), CHR_RA, "user2"));
+  CHECK(chr_sub(CHR_S(3), CHR_RA, "user1/signal/user2"));
+  CHECK(!chr_sub(CHR_S(2), CHR_RA, "user1/signal/user2"));
+  CHECK(chr_sub(CHR_S(2), CHR_RA, "user1/audio")); /* still a member */
+  chr_t.rooms.ports.event = 0;
+}
+
 static void test_chatroom_closed_session_stays_out(void) {
   chr_init();
   CHECK(chr_admit(CHR_S(1), chrfx_path_a1, chrfx_j3a) == CHATROOM_UNAUTHORIZED);
@@ -1201,6 +1253,8 @@ void test_chatgate(void) {
   test_chatroom_id_handover();
   test_chatroom_full_handover();
   test_chatroom_ns_confinement();
+  test_chatroom_signal_track_addressed();
+  test_chatroom_signal_follows_id();
   test_chatroom_closed_session_stays_out();
   test_chatroom_setup_timeout();
   test_chatroom_verify_cap();
