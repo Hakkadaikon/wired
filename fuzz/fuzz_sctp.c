@@ -6,8 +6,8 @@
  * behind them. Bit 1 adds I-DATA and path MTU discovery. Each step is a
  * length byte pair and that many bytes. Checked: every packet out is 16 ..
  * SCTP_MTU bytes (FZ_MAX_PKT with bit 1) with chunk lengths that walk to its
- * end, messages are at most SCTP_MSG_MAX, and both stores account for every
- * block; else abort.
+ * end, messages are at most SCTP_MSG_MAX, and after each step both stores
+ * account for every block and the flight size for every chunk; else abort.
  * Hosted build only -- mirrors tests/run.c's unity-include style, but this
  * file itself may use the standard library since it lives outside src/.
  * Seeds: fuzz/corpus/fuzz_sctp/. */
@@ -303,26 +303,56 @@ static void fz_order(void) {
   }
 }
 
-/* What is not free is held by a chunk. */
-static void fz_account(void) {
-  const sctp* s = &fz_d.s;
-  usz         n = s->rx_nfree, bytes = 0;
-  for (usz i = 0; i < s->rx_n; i++) {
-    n += sctp_blocks(s->rxq[i].len);
+typedef struct {
+  usz n; /* chunks seen: a list that loops ends the run */
+  usz blocks, bytes, flight, nrtx;
+} fz_held;
+
+static void fz_hold(fz_held* h, const sctp_txent* e) {
+  const sctp*      s = &fz_d.s;
+  const sctp_chain k = sctp_tx_chain(&fz_d.s);
+  if (++h->n > SCTP_TX_CHUNKS) {
+    abort();
   }
+  h->blocks += sctp_chain_blocks(&k, e->len);
+  h->bytes += e->len;
+  h->flight += e->st == SCTP_TX_FLIGHT ? sctp_wire(s, e) : 0;
+  h->nrtx += e->st == SCTP_TX_RTX;
+}
+
+/* What is not free is held by a chunk, and the counters say what the chunks
+ * are. */
+static void fz_account_tx(void) {
+  const sctp* s = &fz_d.s;
+  fz_held     h = {0};
   for (u32 i = s->tx_una; i != s->tx_nxt; i++) {
-    bytes += sctp_tx_at(&fz_d.s, i)->len;
+    fz_hold(&h, sctp_tx_at(&fz_d.s, i));
   }
   for (usz i = 0; i < s->nstrm; i++) {
     u16 at = s->strm[i].head;
     for (u16 k = 0; k < s->strm[i].pend; k++) {
-      bytes += s->txq[at].len;
+      fz_hold(&h, &s->txq[at]);
       at = s->txq[at].next;
     }
   }
-  if (sctp_state(s) != SCTP_CLOSED &&
-      (n != SCTP_RX_BLOCKS || bytes != s->tx_held)) {
+  if (h.bytes != s->tx_held || h.blocks + s->tx_nfree != SCTP_TX_BLOCKS ||
+      h.flight != s->flight || h.nrtx != s->nrtx ||
+      h.n != s->tx_end - s->tx_una) {
     abort();
+  }
+}
+
+static void fz_account(void) {
+  const sctp* s = &fz_d.s;
+  usz         n = s->rx_nfree;
+  for (usz i = 0; i < s->rx_n; i++) {
+    n += sctp_blocks(s->rxq[i].len);
+  }
+  if (sctp_state(s) != SCTP_CLOSED) {
+    fz_account_tx();
+    if (n != SCTP_RX_BLOCKS) {
+      abort();
+    }
   }
 }
 
@@ -340,12 +370,14 @@ int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     at += 2;
     if (op) {
       fz_call(op, data[at - 1]);
+      fz_account();
       continue;
     }
     n = n < size - at ? n : size - at;
     fz_step(raw, data + at, n < 1400 ? n : 1400);
     at += n;
     fz_order();
+    fz_account();
   }
   rtcdc_tick(&fz_d, fz_now + 100000, &fz_io);
   fz_account();

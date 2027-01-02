@@ -82,13 +82,14 @@ static rtcsdp_local fz_local(void) {
       .tls_id    = wired_span_cstr("abcdefghijklmnopqrstuvwx"),
       .cand_n    = 2,
       .cand      = {{{255, 255, 255, 255}, 65535, 0}, {{0}, 65535, 1}},
-      .fb        = 15,
+      .fb        = 63, /* as rtcpeer_answer.c: every kind */
       .sctp_port = 5000,
       .max_msg   = 65536};
   memset(l.cand[1].addr, 0xff, 16);
   for (usz i = 0; i < RTCSDP_MEDIA_MAX; i++) {
-    l.ssrc[i] = 0xffffffffu - (u32)i;
-    l.recv[i] = 1;
+    l.ssrc[i]     = 0xffffffffu - (u32)i;
+    l.recv[i]     = 1;
+    l.recv_bps[i] = 0xffffffffu - (u32)i;
   }
   return l;
 }
