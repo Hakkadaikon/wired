@@ -1139,6 +1139,21 @@
 #include "tls/dtls/dtlsmsg.c"
 #include "tls/dtls/dtlsack.c"
 #include "tls/dtls/dtlsfl.c"
+#include "tls/dtls/dtls_hello.c"
+#include "tls/dtls/dtls_offer.c"
+#include "tls/dtls/dtls_peer.c"
+#include "tls/dtls/dtls_out.c"
+#include "tls/dtls/dtls_hs.c"
+#include "tls/dtls/dtls_frag.c"
+#include "tls/dtls/dtls_post.c"
+#include "tls/dtls/dtls_timer.c"
+#include "tls/dtls/dtls13_offer.c"
+#include "tls/dtls/dtls13_flight.c"
+#include "tls/dtls/dtls13.c"
+#include "tls/dtls/dtls12_offer.c"
+#include "tls/dtls/dtls12_hello.c"
+#include "tls/dtls/dtls12.c"
+#include "tls/dtls/dtls.c"
 #include "common/varint_test.c"
 #include "transport/header_test.c"
 #include "transport/dcidresolve_test.c"
@@ -1703,6 +1718,9 @@
 #include "tls/dtlsrec_test.c"
 #include "tls/dtlsmsg_test.c"
 #include "tls/dtlsfl_test.c"
+#include "tls/dtls_hello_test.c"
+#include "tls/dtls_capture_test.c"
+#include "tls/dtls_peer_test.c"
 // clang-format on
 
 int main(void) {
@@ -2322,5 +2340,8 @@ int main(void) {
   test_dtlsrec();
   test_dtlsmsg();
   test_dtlsfl();
+  test_dtls_hello();
+  test_dtls_capture();
+  test_dtls_peer();
   return TEST_REPORT();
 }
