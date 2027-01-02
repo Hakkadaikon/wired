@@ -4,7 +4,7 @@
 
 | 項目 | 内容 |
 |---|---|
-| 目的 | moqt_chat のフロントエンドの使い方、開発、デプロイ、カメラと動画の送信、Nostr のログイン、添付の送信の進捗、通知を示す |
+| 目的 | moqt_chat のフロントエンドの使い方、開発、デプロイ、カメラと動画の送信、直接の接続、Nostr のログイン、添付の送信の進捗、通知を示す |
 | 読む人 | フロントエンドを動かす・変更するコントリビューター |
 | 前提文書 | [moqt_chat](README.md)、[サーバー](server.md) |
 | 関連文書 | [MoQT の使い方](wire.md)、[e2e テスト](e2e.md) |
@@ -204,7 +204,7 @@ QMux over WebSocket では、"Server URL" と同じ host、port、パス(ふつ�
 
 `http://localhost` はスキームによらず secure context なので、開発サーバーからも WebTransport で接続できる。
 
-GitHub Pages のサイトはルートに Doxygen の API リファレンス、`/guide/` にガイド、`/moqt_chat/` にこのフロントエンドを置く。ビルドでは `NEXT_PUBLIC_BASE_PATH=/wired/moqt_chat` を渡す。GitHub Pages は静的ファイルだけを配信するので、`wired_server` は別のホストで動かす。参加画面のサーバー URL の初期値は `NEXT_PUBLIC_DEFAULT_URL` で決まり、未指定なら `https://localhost:4433/` になる。使用状況を読むロビーの URL(2 章)は `NEXT_PUBLIC_LOBBY_URL` で決まり、未指定なら `https://localhost:4434/` になる。`docs.yml` はどちらもリポジトリの変数から作る([サーバー 1.4](server.md#14-flyio))。値はビルド時に埋め込まれる。前回の訪問で保存した URL があれば、そちらが優先される。サーバーが CA 署名の証明書を使うなら、証明書ハッシュは空のままで参加できる。自己署名の証明書のフィンガープリントは UTC の日が変わると変わるので、その場合は公開ページからも毎回入れる。
+GitHub Pages のサイトはルートに Doxygen の API リファレンス、`/guide/` にガイド、`/moqt_chat/` にこのフロントエンドを置く。ビルドでは `NEXT_PUBLIC_BASE_PATH=/wired/moqt_chat` を渡す。GitHub Pages は静的ファイルだけを配信するので、`wired_server` は別のホストで動かす。参加画面のサーバー URL の初期値は `NEXT_PUBLIC_DEFAULT_URL` で決まり、未指定なら `https://localhost:4433/` になる。使用状況を読むロビーの URL(2 章)は `NEXT_PUBLIC_LOBBY_URL` で決まり、未指定なら `https://localhost:4434/` になる。直接の接続(6 章)で使う STUN サーバーは `NEXT_PUBLIC_STUN_URL`(`stun:<ホスト>:<ポート>`)で決まり、未指定か空なら STUN を使わない。`docs.yml` はこれをリポジトリの変数 `MOQT_CHAT_STUN_URL` から作る。この変数は任意である。`docs.yml` はサーバーとロビーの URL もリポジトリの変数から作る([サーバー 1.4](server.md#14-flyio))。値はビルド時に埋め込まれる。前回の訪問で保存した URL があれば、そちらが優先される。サーバーが CA 署名の証明書を使うなら、証明書ハッシュは空のままで参加できる。自己署名の証明書のフィンガープリントは UTC の日が変わると変わるので、その場合は公開ページからも毎回入れる。
 
 ## 4. フォーマット、リント、単体テスト
 
@@ -245,3 +245,102 @@ Biome の設定は `frontend/biome.json` にある。recommended のルールに
 | `public/worklets/rnnoise-sync.js` | `predev` と `prebuild` が `@jitsi/rnnoise-wasm` から写す。コミットしない |
 | `public/videos/sample.mp4` | `ffmpeg -f lavfi -i mandelbrot=size=480x270:rate=15 -t 8 -c:v libx264 -profile:v baseline -pix_fmt yuv420p` で作る |
 | `public/backgrounds/default.jpg` | `ffmpeg -f lavfi -i gradients=size=1280x720:c0=0x1d4e89:c1=0x3fa7d6:x0=0:y0=0:x1=1280:y1=720:nb_colors=2 -frames:v 1 default.jpg` で作る |
+
+## 6. 直接の接続
+
+音声、カメラ、画面共有は、参加者どうしの WebRTC の接続で直接送る。接続できない相手とは、ハブの中継を使う。接続は相手ごとに 1 つである。
+
+チャット、添付、Nostr のイベントは、いつも MoQT でハブを通す。WebRTC の接続を作るためのメッセージもハブの Track で運ぶ([MoQT の使い方 5.5](wire.md#55-webrtc-のシグナリング))。
+
+### 6.1 経路の順
+
+| 順 | 経路 | 使う場合 |
+|---|---|---|
+| 1 | 直接(WebRTC) | 2 人の間の接続が `connected` で、中身が届いている |
+| 2 | ハブ(WebTransport) | 1 が使えない |
+| 3 | ハブ(QMux over WebSocket) | 1 が使えず、ハブに WebTransport でつながらない |
+
+1 を使うかどうかは、相手ごと、中身の種類(音声、カメラ、画面共有)ごとに受け取る側が決める。切り替えの条件は `mediaPath.ts` にある。
+
+| 中身 | ハブから直接へ | 直接からハブへ |
+|---|---|---|
+| 音声 | 300 ms の間にパケットが 10 個以上届いた | 直接のパケットが 150 ms 届かず、その間にハブから 5 フレーム以上届いた |
+| カメラ | フレームをデコードした | フレームが 1.5 秒届かない |
+| 画面共有 | フレームをデコードした | フレームが 2 秒届かない |
+
+- `connected` でなくなると、どの中身もすぐにハブへ戻す。
+- ハブへ戻したあと 3 秒(`PATH_HOLD_MS`)は、直接に切り替えない。
+- 映像をハブへ戻すときは、ハブの Track に新しい Group を頼む([MoQT の使い方 4](wire.md#4-履歴と途中参加3435))。
+- 止まった画面はフレームを出さない。送る側は最後のフレームを 500 ms ごとに送り直す。
+
+参加者の一覧に、いまの経路を出す。ツールチップは "Direct connection: voice, camera" か "Through the server (WebTransport)" の形である。
+
+### 6.2 ハブに送るもの
+
+| 中身 | 直接の接続を使っている間 |
+|---|---|
+| 音声 | ハブにも送り続ける。受け取る側は、直接で再生している間はハブの音声を捨てる |
+| カメラ、画面共有 | 全員が直接で再生していると知らせてきた種類だけ、ハブへの送信を止める。1 人でもハブから再生すれば再開する |
+
+ハブへの送信が止まっている間、ハブからだけ受け取るクライアントには映像が届かない。送る側が数える相手は、名前空間を告知した参加者だけである。
+
+直接の映像は相手ごとにエンコードする。ビットレートの上限は、カメラ 1.5 Mbit/s、画面共有 2.5 Mbit/s を、接続している相手の数で割った値である(`directRoom.ts` の `UPLINK_BPS`)。
+
+### 6.3 接続の作り方
+
+| 項目 | 動作 |
+|---|---|
+| オファーを送る側 | 2 人のうち、参加者 ID が文字列の順で小さい方。もう一方はアンサーを返す |
+| m= セクション | 音声、カメラ、画面共有の 3 つを最初から両方向で作る。送る中身は `replaceTrack` で差し替え、ネゴシエーションをやり直さない |
+| コーデック | Opus と VP8 |
+| 候補 | 最大 1 秒(`GATHER_CAP_MS`)集めて SDP に入れる。あとから追加で送ることはない |
+| 接続を待つ時間 | 8 秒(`CONNECT_TIMEOUT_MS`)。つながっていた接続が切れたときも、回復を 8 秒待つ |
+| やり直し | 新しい接続を作る。つながらなかったときは 30 秒後で、失敗するたびに間隔を 2 倍にし、5 分を上限とする。つながっていた接続を失ったときは 1 秒後である |
+| STUN | `NEXT_PUBLIC_STUN_URL`(3 章)。空なら、候補は端末自身のアドレスだけになり、NAT をまたぐ 2 人はハブを使う |
+| TURN | 使わない。中継はハブが受け持つ |
+
+### 6.4 設定と IP アドレス
+
+直接につなぐ参加者は、互いの IP アドレスを知る。IP アドレスは SDP の候補に入るので、接続できなかった相手にも伝わる。
+
+| 知る人 | 知るもの |
+|---|---|
+| ルームのほかの参加者(直接の接続がオンの人) | 候補のアドレス。端末自身のアドレスと、STUN を使うときは NAT の外側のアドレス |
+| ハブ | 中継する SDP の中の同じアドレス |
+| STUN サーバー | 問い合わせ元のアドレス |
+
+ハブは、SDP を宛先の参加者にだけ読ませる。
+
+知らせたくないときは、"Direct connections" のチェックを外す。参加の画面の "Advanced" とルームの "Settings" にある。外すと、SDP を送らず、音声と映像をすべてハブに通す。通話中に外したときは直接の接続を閉じる。それまでに送った SDP は取り消せない。
+
+設定は参加の設定と一緒に localStorage に保存する。既定はオンである。ページの URL に `?direct=0` を付けると、保存した設定によらずオフで始まる。
+
+### 6.5 Firefox の制限
+
+| 項目 | 動作 |
+|---|---|
+| 音声の送信 | 直接の接続だけで送る。`MediaStreamTrackProcessor` がなく、ハブに送る音声のフレームを取り出せないためである。"This browser can send voice over direct connections only" の通知を出す。ハブを通す相手には音声が届かない |
+| カメラと画面共有の送信 | `<video>` 要素からフレームを読む。タブが隠れている間はフレームが取れず、映像が止まる |
+
+### 6.6 モジュール
+
+| ファイル(`frontend/src/`) | 役割 |
+|---|---|
+| `hooks/directSession.ts` | ページから見た入り口。マイク、カメラ、画面のフレームを渡し、届いた中身を既存のタイルと音量の操作につなぐ |
+| `lib/directRoom.ts` | 全員分の接続。受け取る経路と、ハブに送る種類を決める |
+| `lib/directLink.ts` | 相手 1 人との `RTCPeerConnection` |
+| `lib/mediaPath.ts` | 経路の判定(6.1 節) |
+| `lib/directPlayback.ts` | 届いた音声を Web Audio に、映像を `VideoFrame` にする |
+| `lib/videoTrackOut.ts` | 送る映像のフレームから `MediaStreamTrack` を作る。カメラは背景の処理(5 章)を終えたフレームだけを受け取る |
+| `lib/moqtSignalClient.ts`、`lib/rtcSignal.ts` | シグナリングの送受信と、メッセージの形 |
+
+```mermaid
+flowchart LR
+    S[directSession] --> R[directRoom]
+    R --> L[directLink]
+    R --> M[mediaPath]
+    S --> P[directPlayback]
+    S --> V[videoTrackOut]
+    S --> C[moqtSignalClient]
+    C --> G[rtcSignal]
+```

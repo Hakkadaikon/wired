@@ -96,7 +96,7 @@ raw QUIC のセッションの参加を断るときのコードと理由は 2.5 
 | PUBLISH_NAMESPACE | 4 つ以上のフィールドで `wired/moqt_chat/<room>/<id>[/...]`。`<id>` はそのセッションの参加者 ID か、まだだれも使っていない ID(使うと決まる) |
 | SUBSCRIBE_NAMESPACE | 3 つ以上のフィールドで、3 つ目がそのセッションのルーム |
 | PUBLISH | 名前空間がちょうど `wired/moqt_chat/<room>`(3 フィールド)で、Track の名前が `<id>` か `<id>/<種類>`。`<id>` は PUBLISH_NAMESPACE と同じ |
-| SUBSCRIBE、FETCH、TRACK_STATUS | 名前空間が `wired/moqt_chat/<room>/` の下で、Track の名前が `status` でない |
+| SUBSCRIBE、FETCH、TRACK_STATUS | 名前空間が `wired/moqt_chat/<room>/` の下で、Track の名前が `status` でない。`<from>/signal/<to>` は、参加者 ID が `<to>` のメンバーにだけ許す(5.5 節) |
 
 メンバーは `status` という名前の Track を購読できない。ハブが自分で配信するロビーの Track(2.4 節)は名前だけで照らすので、ルームの名前空間の `status` でもロビーのイベントが返るからである。
 
@@ -117,7 +117,7 @@ raw QUIC のセッションの参加を断るときのコードと理由は 2.5 
 | 名前空間と Track | 名前空間 `wired/moqt_chat/lobby` の Track `status`。ルーム ID は 22 文字なので、5 文字の `lobby` と重ならない |
 | 許すリクエスト | `status` を指す SUBSCRIBE と TRACK_STATUS。ほかの名前と、PUBLISH、PUBLISH_NAMESPACE、SUBSCRIBE_NAMESPACE は UNAUTHORIZED で拒む。`status` の FETCH は許可の判定を通るが、ハブは自分の Track(`status` もその 1 つ)を FETCH で返さないので、REQUEST_ERROR の DOES_NOT_EXIST で断る(`src/app/moqt/run/moqtrun_upf_nt.c` の `moqtrun_upf_nt_refusal`) |
 | TRACK_STATUS | ハブは Track を探す前に許可を判定する。許さない名前には、Track があってもなくても UNAUTHORIZED を返す |
-| Track Alias | 1000(`CHATLOBBY_ALIAS`)。参加者の Track Alias(0〜37)と重ならない |
+| Track Alias | 1000(`CHATLOBBY_ALIAS`)。参加者の Track Alias(0〜53)と重ならない |
 | Object | 1 本の Subgroup のストリームに Object 1 つ。ペイロードは下のイベントの JSON |
 | 配信し直し | ルームの数か人数が変わると、ハブは次のステップで新しいイベントを配信する。すでに受け取ったセッションには送り直さず、同じセッションが SUBSCRIBE し直しても 2 度目は届かない |
 | 時間 | ハブはセッションを開いてから 10 秒(`CHATLOBBY_MS`)で閉じる。コードは NO_ERROR 0x0 で、理由は空 |
@@ -233,6 +233,7 @@ Group ごとにストリームが違うので、前の Group の残りが新し�
 | 添付ファイル | 1 つの Group に、15 KiB(`MAX_ATTACHMENT_CHUNK_BYTES`)ずつの Object | 確実に中継する |
 | 音声 | Opus の 1 フレームを 1 つの OBJECT_DATAGRAM。直前のフレームの写しを Object Property 0x79 に付ける。データグラムに入らないフレームはストリーム | 送れないときは捨てる |
 | 画面共有、カメラ | VP8 のフレーム。キーフレームで新しい Group | 送れないときは捨てる |
+| WebRTC のシグナリング | 1 つの Group に 1 つの Object(5.5 節) | 送れないときは捨てる |
 
 ハブは SUBGROUP のバイト列をそのまま購読者全員に送る(`moqtrun.c` の `moqtrun_relay_object`)。ハブが 1 つの Object に持つのは 16384 バイト(`WIRED_MOQTRUN_RELAY_FRAG_MAX`)までである。
 
@@ -334,7 +335,7 @@ presence と kind 1311 には、署名した人の参加者 ID を `["wired-part
 
 | 中身 | 番号(下り) | 上りの順 |
 |---|---|---|
-| チャットの本文、Nostr のイベント | 16 | 1 |
+| チャットの本文、Nostr のイベント、WebRTC のシグナリング | 16 | 1 |
 | 音声のストリーム | 32 | 2 |
 | カメラ | 128 | 3 |
 | 画面共有(hi、lo) | 128 | 4 |
@@ -357,6 +358,53 @@ presence と kind 1311 には、署名した人の参加者 ID を `["wired-part
 - カメラと画面共有の前の Group の残りは、新しい Group に送るものがある間。Group を閉じてから 5 秒(`SCREEN_TAIL_TIMEOUT_MS`、`moqtScreenClient.ts`)で送り終わらなければ、そのストリームをリセットする。
 
 カメラと画面共有のビットレートは、映像ごと(画面共有は hi と lo も別)に下げる。閉じた Group が 1 秒(`SCREEN_WRITE_TIMEOUT_MS`)で送信と到達確認が終わらないときか、送信が失敗したときである。新しい Group を先に送るので、上りが足りなくても書き込みは失敗しないことがあり、送り残しは前の Group にたまる。
+
+### 5.5 WebRTC のシグナリング
+
+直接の接続([フロントエンド 6](frontend.md#6-直接の接続))を作るための SDP と、経路の通知を運ぶ。参加者は、ほかの参加者 1 人につき 1 つの Track を PUBLISH する(`moqtSignalClient.ts`)。
+
+| 項目 | 値 |
+|---|---|
+| Track 名 | `<送り手の ID>/signal/<宛先の ID>`。名前空間は `wired/moqt_chat/<room>` |
+| Track Alias | 38 + 4 × 送り手の添字 + 宛先の添字(`signalAlias`)。自分宛てを除く 12 個を使う |
+| PUBLISH する時点 | 名前空間の告知の前。直接の接続がオフなら PUBLISH しない |
+| 購読 | 告知した参加者の、自分宛ての Track。FILL_PARAMETERS は付けない |
+| 読める人 | 宛先の ID を持つ参加者だけ。ハブはほかのメンバーの購読を拒む(2.3 節) |
+| MAX_CACHE_DURATION(Track Property 0x04) | 10 秒(`SIGNAL_CACHE_MS`)。空いた参加者 ID を次に使う人に、前の人宛ての SDP を渡さないためである |
+| Object | 1 つのメッセージを、1 つの Group の 1 つの Object にする。Group ごとに単方向ストリームを開く |
+| Group ID | 1970 年からのミリ秒。前の値以下なら、前の値 + 1 |
+
+ペイロードは UTF-8 の JSON で、16 KiB(`MAX_SIGNAL_BYTES`)までである。
+
+```json
+{"v":1,"sid":"0123456789abcdef","to":"fedcba9876543210","n":3,"ack":2,"t":"offer","gen":1,"sdp":"v=0\r\n..."}
+```
+
+| フィールド | 値 |
+|---|---|
+| `v` | 1 |
+| `sid` | 送り手のページのセッション。参加のたび、または直接の接続をオンにするたびに乱数から作る 16 桁の小文字の hex |
+| `to` | 宛先の `sid`。まだ知らなければ空 |
+| `n` | 送り手が送ったメッセージの番号。`ack` では 0 |
+| `ack` | 宛先から受け取った `n` の最大値 |
+| `t` | メッセージの種類(下の表) |
+
+| `t` | ほかのフィールド | 意味 |
+|---|---|---|
+| `hello` | — | `sid` を知らせる |
+| `offer`、`answer` | `gen`(1 以上の整数)、`sdp`(`v=0` で始まる文字列) | SDP。`gen` は接続の世代で、接続を作り直すと大きくなる |
+| `path` | `audio`、`camera`、`screen`。値は `direct` か `hub` | 送り手が、宛先の中身をどちらの経路から再生しているか |
+| `bye` | — | 接続を閉じる。1 回だけ送り、`ack` を待たない |
+| `ack` | — | `ack` の値だけを知らせる |
+
+受け取る側は、次の規則で読む。
+
+- 表の形でないメッセージは捨てる。
+- `to` が自分の `sid` でないメッセージと、知らない `sid` からのメッセージは、`hello` のほかは捨てる。前のセッションに宛てた SDP は使わない。
+- 新しい `sid` の `hello` を受けると、その相手との接続を最初からやり直す。知っている `sid` でも、`n` が新しく、`to` が自分の `sid` でない `hello` なら同じである。
+- 受け取り済みの `n` は無視し、`ack` だけを送り直す。
+
+ハブはこの Track の Object を捨てることがあるので、送る側は再送する。送信中のメッセージは相手ごとに 1 つで、`ack` が届くまで 1 秒ごとに送り直す。合わせて 5 回送っても `ack` がなければ、30 秒待ってから `hello` で始め直す。相手の Track の購読が拒まれたときも 30 秒待つ。
 
 ## 6. Track 切り替え(実験的)
 
