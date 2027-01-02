@@ -1135,6 +1135,8 @@
 #include "tls/dtls/dtlsrec_v12.c"
 #include "tls/dtls/dtlsrec_hdr13.c"
 #include "tls/dtls/dtlsrec_v13.c"
+#include "tls/dtls/dtlsmsg_store.c"
+#include "tls/dtls/dtlsmsg.c"
 #include "common/varint_test.c"
 #include "transport/header_test.c"
 #include "transport/dcidresolve_test.c"
@@ -1697,6 +1699,7 @@
 #include "app/rtcdemux_test.c"
 #include "tls/dtlskdf_test.c"
 #include "tls/dtlsrec_test.c"
+#include "tls/dtlsmsg_test.c"
 // clang-format on
 
 int main(void) {
@@ -2314,5 +2317,6 @@ int main(void) {
   test_rtcdemux();
   test_dtlskdf();
   test_dtlsrec();
+  test_dtlsmsg();
   return TEST_REPORT();
 }
