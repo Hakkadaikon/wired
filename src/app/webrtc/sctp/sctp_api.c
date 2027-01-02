@@ -2,6 +2,8 @@
 
 /* What the application calls on a live association. */
 
+void sctp_set_max_msg(sctp* s, u32 max_msg) { s->cfg.max_msg = max_msg; }
+
 static int sctp_start(sctp* s) {
   u32 tag, tsn;
   if (!sctp_rand32(&tag) || !sctp_rand32(&tsn)) {
@@ -26,9 +28,15 @@ static int sctp_size_ok(const sctp* s, usz n) {
   return n > 0 && n <= u64_min(max, SCTP_MSG_MAX);
 }
 
+/* Not while every stream waits to be reset: a stream used for the first time
+ * would miss it. */
+static int sctp_takes(const sctp* s, u16 sid) {
+  return s->state == SCTP_ESTABLISHED && sid < s->out_streams &&
+         s->ask != SCTP_ASK_ALL;
+}
+
 static int sctp_may_send(const sctp* s, const sctp_sendopt* o, usz n) {
-  return s->state == SCTP_ESTABLISHED && o->sid < s->out_streams &&
-         sctp_size_ok(s, n);
+  return sctp_takes(s, o->sid) && sctp_size_ok(s, n);
 }
 
 int sctp_send(

@@ -1,6 +1,7 @@
 #include "app/webrtc/sctp/sctp_impl.h"
 
-/* Held chunks that will never complete: RFC 3758 3.6, RFC 6525 5.2.2. */
+/* Held chunks that will never complete: RFC 3758 3.6, RFC 6525 5.2.2,
+ * RFC 8260 2.3.1. */
 
 /* The run [a, b) can still become whole: it starts at B and already goes
  * past tsn, the last abandoned TSN. */
@@ -23,6 +24,7 @@ static usz sctp_purge_run(sctp* s, usz i, u32 tsn) {
   return a;
 }
 
+/* DATA only: the queue is in the order of TSNs. */
 void sctp_rxq_purge(sctp* s, u32 tsn) {
   usz i = 0;
   while (sctp_rxq_upto(s, i, tsn)) {
@@ -30,11 +32,40 @@ void sctp_rxq_purge(sctp* s, u32 tsn) {
   }
 }
 
+static int sctp_lane_upto(
+    const sctp* s, const sctp_rxent* e, const sctp_rxent* k) {
+  return e->sid == k->sid && ((e->fl ^ k->fl) & SCTP_F_UNORD) == 0 &&
+         sctp_mid_cmp(s, e->mid, k->mid) <= 0;
+}
+
+/* Entries from i on that go. */
+static usz sctp_lane_span(const sctp* s, usz i, const sctp_rxent* k) {
+  while (i < s->rx_n && sctp_lane_upto(s, &s->rxq[i], k)) {
+    i++;
+  }
+  return i;
+}
+
+void sctp_rxq_purge_mid(sctp* s, u16 sid, u8 un, u32 mid) {
+  const sctp_rxent k = {.sid = sid, .fl = un, .mid = mid};
+  for (usz a = 0; a < s->rx_n; a++) { /* two spans at most: MIDs wrap */
+    usz b = sctp_lane_span(s, a, &k);
+    if (b > a) {
+      sctp_rxq_cut(s, a, b);
+    }
+  }
+}
+
 /* A whole message whose turn never came, held since half the TSN space the
- * comparisons can tell apart (1.6). Past that the queue would no longer be
- * in order, and the order is what bounds a message. */
+ * comparisons can tell apart (1.6). Past that TSNs could no longer be
+ * compared: the order of the queue, which bounds a message, and what gives
+ * way when it is full depend on that. */
 static int sctp_rxq_stale(const sctp* s) {
-  return s->rx_n && sctp_tsn_le(s->rxq[0].tsn, s->rx_cum - SCTP_RX_AGE);
+  usz i = 0;
+  while (i < s->rx_n && sctp_tsn_lt(s->rx_cum - SCTP_RX_AGE, s->rxq[i].tsn)) {
+    i++;
+  }
+  return i < s->rx_n;
 }
 
 void sctp_rxq_check_age(sctp_call* c) {
@@ -43,11 +74,15 @@ void sctp_rxq_check_age(sctp_call* c) {
   }
 }
 
-/* Leftovers of a stream being reset: SSNs the peer skipped. */
+/* Leftovers of a stream being reset: messages the peer skipped. */
+static int sctp_left_over(const sctp* s, usz i, u16 sid, u32 tsn) {
+  return s->rxq[i].sid == sid && sctp_rxq_upto(s, i, tsn);
+}
+
 void sctp_rxq_purge_stream(sctp* s, u16 sid, u32 tsn) {
   usz i = 0;
-  while (sctp_rxq_upto(s, i, tsn)) {
-    if (s->rxq[i].sid == sid) {
+  while (i < s->rx_n) {
+    if (sctp_left_over(s, i, sid, tsn)) {
       sctp_rxq_cut(s, i, i + 1);
     } else {
       i++;

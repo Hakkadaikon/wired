@@ -11,6 +11,8 @@
 sctpb_end sctpb_a, sctpb_b;
 
 static u8  sctpb_in[2 * SCTP_MTU];
+static u16 sctpb_max_pkt;
+static int sctpb_interleave;
 static usz sctpb_n;
 static usz sctpb_at_chunk;
 
@@ -24,7 +26,8 @@ u32 sctpb_sum(wired_span d) {
 
 static void sctpb_cb_send(void* ctx, wired_span pkt) {
   sctpb_end* e = ctx;
-  CHECK(pkt.n <= SCTP_MTU && pkt.n % 4 == 0);
+  CHECK(pkt.n <= (sctpb_max_pkt > SCTP_MTU ? sctpb_max_pkt : SCTP_MTU));
+  CHECK(pkt.n % 4 == 0);
   if (e->nout < SCTPB_OUT) {
     bytes_memcpy(e->out[e->nout], pkt.p, pkt.n);
     e->outn[e->nout++] = pkt.n;
@@ -56,31 +59,66 @@ static void sctpb_cb_down(void* ctx, int why) {
   ((sctpb_end*)ctx)->why = why;
 }
 
+static void sctpb_cb_part(
+    void* ctx, u16 sid, u32 ppid, u32 off, wired_span m, int state) {
+  sctpb_end* e              = ctx;
+  e->part[e->nparts++ % 64] = (sctpb_piece){sid, ppid, off, m.n, state};
+  for (usz i = 0; i < m.n; i++) {
+    e->part_sum = e->part_sum * 31 + m.p[i];
+  }
+  if (e->hook) {
+    e->hook();
+  }
+}
+
+static void sctpb_cb_ask(void* ctx, u16 sid) {
+  sctpb_end* e           = ctx;
+  e->ask[e->nask++ % 16] = sid;
+  if (e->hook) {
+    e->hook();
+  }
+}
+
 const sctp_io sctpb_ioa = {&sctpb_a,       sctpb_cb_send, sctpb_cb_msg,
-                           sctpb_cb_reset, sctpb_cb_up,   sctpb_cb_down};
+                           sctpb_cb_reset, sctpb_cb_up,   sctpb_cb_down,
+                           sctpb_cb_part,  sctpb_cb_ask};
 const sctp_io sctpb_iob = {&sctpb_b,       sctpb_cb_send, sctpb_cb_msg,
-                           sctpb_cb_reset, sctpb_cb_up,   sctpb_cb_down};
+                           sctpb_cb_reset, sctpb_cb_up,   sctpb_cb_down,
+                           sctpb_cb_part,  sctpb_cb_ask};
+
+void sctpb_offer(u16 max_pkt, int interleave) {
+  sctpb_max_pkt    = max_pkt;
+  sctpb_interleave = interleave;
+}
+
+void sctpb_plain(void) { sctpb_offer(0, 0); }
 
 void sctpb_init(sctpb_end* e, int zero) {
   const sctp_cfg cfg = {
-      .local_port = 5000, .remote_port = 5000, .max_msg = 0, .zero_csum = zero};
+      .local_port  = 5000,
+      .remote_port = 5000,
+      .max_msg     = 0,
+      .zero_csum   = zero,
+      .max_pkt     = sctpb_max_pkt,
+      .interleave  = sctpb_interleave};
   /* Nothing may depend on what the memory held. */
   bytes_memset(e, 0xa5, sizeof *e);
-  e->now    = 1000000;
-  e->nout   = 0;
-  e->nmsg   = 0;
-  e->nreset = 0;
-  e->ups    = 0;
-  e->downs  = 0;
-  e->why    = -1;
-  e->hook   = 0;
+  e->now = 1000000;
+  sctpb_clear(e);
+  e->ups   = 0;
+  e->downs = 0;
+  e->why   = -1;
+  e->hook  = 0;
   CHECK(sctp_init(&e->s, &cfg));
 }
 
 void sctpb_clear(sctpb_end* e) {
-  e->nout   = 0;
-  e->nmsg   = 0;
-  e->nreset = 0;
+  e->nout     = 0;
+  e->nmsg     = 0;
+  e->nreset   = 0;
+  e->nparts   = 0;
+  e->part_sum = 0;
+  e->nask     = 0;
 }
 
 /* CRC32c of the packet as if its checksum field were 0. */
@@ -179,6 +217,18 @@ void sctpb_data(u32 tsn, u16 sid, u16 ssn, u8 fl, usz n) {
   }
 }
 
+void sctpb_idata(u32 tsn, u16 sid, u32 mid, u32 word, u8 fl, usz n) {
+  sctpb_chunk(64, fl);
+  sctpb_u32(tsn);
+  sctpb_u16(sid);
+  sctpb_u16(0);
+  sctpb_u32(mid);
+  sctpb_u32(word);
+  for (usz i = 0; i < n; i++) {
+    sctpb_u8((u32)(tsn + i));
+  }
+}
+
 void sctpb_sack(u32 cum, u32 rwnd) {
   sctpb_chunk(3, 0);
   sctpb_u32(cum);
@@ -199,6 +249,12 @@ void sctpb_exts(void) {
   sctpb_u32(0xc0000004);
   sctpb_u32(0x80080006);
   sctpb_u32(0x82c00000);
+}
+
+void sctpb_exts_idata(void) {
+  sctpb_u32(0xc0000004);
+  sctpb_u32(0x80080008);
+  sctpb_u32(0x82c040c2);
 }
 
 void sctpb_tick(u64 ms) {
@@ -231,8 +287,10 @@ void sctpb_up_ext(int zero, int exts, u32 rwnd, u32 tsn) {
   sctpb_pkt(sctpb_a.my_tag);
   sctpb_chunk(2, 0);
   sctpb_init_body(SCTPB_PEER_TAG, rwnd, 65535, 65535, tsn);
-  if (exts) {
+  if (exts == 1) {
     sctpb_exts();
+  } else if (exts) {
+    sctpb_exts_idata();
   }
   if (zero) {
     sctpb_u32(0x80010008);
@@ -306,7 +364,8 @@ int sctpb_same(const sctpb_end* e, const sctpb_end* before) {
 }
 
 static u32 sctpb_lose, sctpb_swap, sctpb_rng;
-static u8  sctpb_held[2][SCTP_MTU];
+static u8  sctpb_held[2][SCTP_PKT_MAX];
+static usz sctpb_mtu;
 static usz sctpb_heldn[2];
 
 static u32 sctpb_rand(u32 below) {
@@ -328,7 +387,7 @@ static void sctpb_put(sctpb_end* to, const sctp_io* io, const u8* p, usz n) {
 static void sctpb_carry(int dir, const u8* p, usz n) {
   sctpb_end*     to = dir ? &sctpb_b : &sctpb_a;
   const sctp_io* io = dir ? &sctpb_iob : &sctpb_ioa;
-  if (sctpb_rand(1000) < sctpb_lose) {
+  if (sctpb_rand(1000) < sctpb_lose || n > sctpb_mtu) {
     return;
   }
   if (!sctpb_heldn[dir] && sctpb_rand(1000) < sctpb_swap) {
@@ -345,7 +404,7 @@ static void sctpb_carry(int dir, const u8* p, usz n) {
 }
 
 static usz sctpb_deliver(int dir, sctpb_end* from) {
-  static u8  pkt[SCTPB_OUT][SCTP_MTU];
+  static u8  pkt[SCTPB_OUT][SCTP_PKT_MAX];
   static usz len[SCTPB_OUT];
   usz        n = from->nout;
   CHECK(n < SCTPB_OUT);
@@ -359,6 +418,8 @@ static usz sctpb_deliver(int dir, sctpb_end* from) {
   }
   return n;
 }
+
+void sctpb_path(usz max) { sctpb_mtu = max; }
 
 /* 10 ms each way. */
 void sctpb_run(u64 ms) {
@@ -375,6 +436,7 @@ void sctpb_run(u64 ms) {
 /* RFC 8841 9.3: both sides send INIT. */
 void sctpb_join(int zero) {
   sctpb_link(0, 0, 1);
+  sctpb_path(SCTP_PKT_MAX);
   sctpb_heldn[0] = 0;
   sctpb_heldn[1] = 0;
   sctpb_init(&sctpb_a, zero);

@@ -1,11 +1,7 @@
 #include "app/webrtc/sctp/sctp_impl.h"
 
 static void sctp_tcb_tx(sctp* s, u32 tsn) {
-  s->tx_una  = 0;
-  s->tx_nxt  = 0;
-  s->tx_end  = 0;
-  s->tx_head = 0;
-  s->tx_tail = 0;
+  sctp_tx_reset(s);
   s->tx_tsn  = tsn;
   s->tx_cum  = tsn - 1;
   s->tx_adv  = tsn - 1;
@@ -30,6 +26,7 @@ static void sctp_tcb_rst(sctp* s, u32 tsn) {
   s->rst_sent    = 0;
   s->rst_waiting = 0;
   s->rst_due     = 0;
+  s->ask         = SCTP_ASK_NONE;
 }
 
 void sctp_tcb_ours(sctp* s, u32 tag, u32 tsn) {
@@ -43,6 +40,7 @@ void sctp_tcb_ours(sctp* s, u32 tag, u32 tsn) {
   sctp_tcb_tx(s, tsn);
   sctp_tcb_rtt(s);
   sctp_tcb_rst(s, tsn);
+  sctp_pm_reset(s);
   sctp_cc_init(s);
 }
 
@@ -58,19 +56,25 @@ static void sctp_tcb_rx(sctp* s, u32 tsn) {
   sctp_rxq_reset(s);
 }
 
+/* RFC 8260 2.3.1: each kind of data has its own FORWARD TSN. */
+static void sctp_tcb_exts(sctp* s, u32 ext) {
+  s->idata    = (ext & SCTP_X_IDATA) != 0;
+  s->peer_fwd = (ext & (s->idata ? SCTP_X_IFWD : SCTP_X_FWD)) != 0;
+  s->peer_rst = (ext & SCTP_X_RST) != 0;
+  s->peer0    = s->cfg.zero_csum && (ext & SCTP_X_ZERO);
+}
+
 void sctp_tcb_peer(sctp* s, const sctp_peer* p) {
   s->peer_tag    = p->tag;
   s->rwnd        = p->rwnd;
   s->out_streams = p->out;
   s->in_streams  = p->in;
-  s->peer_fwd    = (p->ext & SCTP_X_FWD) != 0;
-  s->peer_rst    = (p->ext & SCTP_X_RST) != 0;
-  s->peer0       = s->cfg.zero_csum && (p->ext & SCTP_X_ZERO);
-  s->rst_peer    = p->tsn;
-  s->rst_res[0]  = SCTP_R_BAD_SEQ;
-  s->rst_res[1]  = SCTP_R_BAD_SEQ;
-  s->rst_from    = 0;
-  s->rst_n       = 0;
-  s->defer       = 0;
+  sctp_tcb_exts(s, p->ext);
+  s->rst_peer   = p->tsn;
+  s->rst_res[0] = SCTP_R_BAD_SEQ;
+  s->rst_res[1] = SCTP_R_BAD_SEQ;
+  s->rst_from   = 0;
+  s->rst_n      = 0;
+  s->defer      = 0;
   sctp_tcb_rx(s, p->tsn);
 }

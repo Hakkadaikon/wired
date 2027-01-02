@@ -1246,6 +1246,16 @@
 #include "app/webrtc/sdp/rtcsdp_ext.c"
 #include "app/webrtc/sdp/rtcsdp_ls.c"
 #include "app/webrtc/sdp/rtcsdp_param.c"
+#include "app/webrtc/dcep/rtcdc_part.c"
+#include "app/webrtc/sctp/sctp_fwdin.c"
+#include "app/webrtc/sctp/sctp_pmtu.c"
+#include "app/webrtc/sctp/sctp_relieve.c"
+#include "app/webrtc/sctp/sctp_rstask.c"
+#include "app/webrtc/sctp/sctp_rxorder.c"
+#include "app/webrtc/sctp/sctp_rxpart.c"
+#include "app/webrtc/sctp/sctp_sched.c"
+#include "app/webrtc/sctp/sctp_txadd.c"
+#include "app/webrtc/sctp/sctp_txsent.c"
 #include "common/varint_test.c"
 #include "transport/header_test.c"
 #include "transport/dcidresolve_test.c"
@@ -1841,6 +1851,12 @@
 #include "app/webrtc/rcctl_test.c"
 #include "app/webrtc/rcsim_test.c"
 #include "app/rtcsdp_limits_test.c"
+#include "app/sctp_pmtu_test.c"
+#include "app/sctp_idata_test.c"
+#include "app/sctp_sched_test.c"
+#include "app/sctp_part_test.c"
+#include "app/sctp_ask_test.c"
+#include "app/sctp_usr_test.c"
 // clang-format on
 
 int main(void) {
@@ -2491,5 +2507,11 @@ int main(void) {
   test_rcctl();
   test_rcsim();
   test_rtcsdp_limits();
+  test_sctp_pmtu();
+  test_sctp_idata();
+  test_sctp_sched();
+  test_sctp_part();
+  test_sctp_ask();
+  test_sctp_usr();
   return TEST_REPORT();
 }

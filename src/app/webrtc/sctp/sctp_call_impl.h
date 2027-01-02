@@ -20,7 +20,8 @@ typedef struct {
   int            sum;   /* SCTP_SUM_* */
   u32            tag;   /* its Verification Tag, 0 = the peer's */
   usz            n;
-  u8             buf[SCTP_MTU];
+  usz            cap; /* most the packet may grow to */
+  u8             buf[SCTP_PKT_MAX];
 } sctp_call;
 
 /* One received chunk. raw is the chunk without padding. */
@@ -34,19 +35,31 @@ typedef struct {
 /* Serial number arithmetic (1.6): a before b. */
 static inline int sctp_tsn_lt(u32 a, u32 b) { return (i32)(a - b) < 0; }
 static inline int sctp_tsn_le(u32 a, u32 b) { return (i32)(a - b) <= 0; }
-static inline int sctp_ssn_le(u16 a, u16 b) {
-  return (u16)((u16)(b - a) & 0x8000) == 0;
+
+/* Message a against message b of a stream: negative when before, 0 when the
+ * same. 16 bits count with DATA, 32 with I-DATA (RFC 8260 2.1). */
+static inline i32 sctp_mid_cmp(const sctp* s, u32 a, u32 b) {
+  return (i32)(s->idata ? a - b : (a - b) << 16);
 }
 
 static inline usz sctp_pad4(usz n) { return (n + 3) & ~(usz)3; }
 
-/* A DATA chunk on the wire: what cwnd, pba and flight count (7.2). */
-static inline u32 sctp_wire(const sctp_txent* e) {
-  return (u32)(SCTP_DATA_HDR + sctp_pad4(e->len));
+/* The header of a DATA or I-DATA chunk. */
+static inline u32 sctp_dhdr(const sctp* s) {
+  return s->idata ? SCTP_IDATA_HDR : SCTP_DATA_HDR;
 }
 
+/* A DATA chunk on the wire: what cwnd, pba and flight count (7.2). */
+static inline u32 sctp_wire(const sctp* s, const sctp_txent* e) {
+  return (u32)(sctp_dhdr(s) + sctp_pad4(e->len));
+}
+
+/* The path's PMDCS: a packet less its header. */
+static inline u32 sctp_pmdcs(const sctp* s) { return s->plpmtu - SCTP_HDR; }
+
+/* Chunk i of those sent, tx_una .. tx_nxt. */
 static inline sctp_txent* sctp_tx_at(sctp* s, u32 i) {
-  return &s->txq[i % SCTP_TX_CHUNKS];
+  return &s->txq[s->tx_ord[i % SCTP_TX_CHUNKS]];
 }
 
 static inline int sctp_in(const sctp* s, u32 states) {

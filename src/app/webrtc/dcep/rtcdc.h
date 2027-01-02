@@ -13,13 +13,19 @@
 /** Channels at once; the peer's further ones are closed again. */
 #define RTCDC_MAX 32
 
+/** Messages put together at once out of the pieces that SCTP hands over when
+ * its receive store runs full, which takes more than three of the largest
+ * messages under way at once, on channels of their own and with I-DATA.
+ * A channel whose message is one too many is closed. */
+#define RTCDC_PARTS 2
+
 /** Longest label and longest protocol, in bytes. */
 #define RTCDC_NAME_MAX 256
 
 /** The caller's side; every member must be set. */
 typedef struct {
   void* ctx; /**< passed to every callback */
-  /** One SCTP packet for one DTLS record. */
+  /** One SCTP packet for one DTLS record; for its size see sctp_io.send. */
   void (*send)(void* ctx, wired_span pkt);
   void (*on_up)(void* ctx);            /**< channels may be opened */
   void (*on_down)(void* ctx, int why); /**< SCTP_DOWN_*, after on_close */
@@ -36,6 +42,8 @@ typedef struct {
   int unordered; /**< 1: messages may overtake each other */
   u16 pr_kind;   /**< SCTP_PR_* */
   u32 pr_value;  /**< retransmissions, or milliseconds */
+  u16 priority;  /**< weight among channels that have data waiting (RFC 8831
+                  * 6.4): 128, 256, 512 or 1024 are the usual ones; 0 = 256 */
 } rtcdc_opt;
 
 /** Internal: one channel. */
@@ -48,11 +56,20 @@ typedef struct {
   rtcdc_opt opt;     /**< ordering and reliability */
 } rtcdc_chan;
 
+/** Internal: a message in pieces. */
+typedef struct {
+  u16 sid;             /**< its channel */
+  u8  used;            /**< 0 = free */
+  u32 n;               /**< bytes so far */
+  u8  b[SCTP_MSG_MAX]; /**< those bytes */
+} rtcdc_part;
+
 /** All channels of one peer. */
 typedef struct {
-  sctp       s;             /**< the association */
-  int        odd;           /**< we open odd streams: the DTLS server */
-  rtcdc_chan ch[RTCDC_MAX]; /**< free ones have st 0 */
+  sctp       s;                 /**< the association */
+  int        odd;               /**< we open odd streams: the DTLS server */
+  rtcdc_chan ch[RTCDC_MAX];     /**< free ones have st 0 */
+  rtcdc_part part[RTCDC_PARTS]; /**< messages in pieces */
 } rtcdc;
 
 /** Prepare; dtls_client tells our DTLS role (RFC 8832 6). 0 = no random

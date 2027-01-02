@@ -1,5 +1,7 @@
 #include "app/webrtc/dcep/rtcdc.h"
 
+#include "app/webrtc/sctp/sctp_impl.h"
+#include "common/bytes/crc/crc32.h"
 #include "common/bytes/util/be.h"
 #include "common/bytes/util/bytes.h"
 #include "test.h"
@@ -25,6 +27,8 @@ static rtcdct_msg rtcdct_dm[64], rtcdct_pm[64]; /* what came to D, to P */
 static usz        rtcdct_dn, rtcdct_pn;
 static u16        rtcdct_preset[64]; /* resets seen by P */
 static usz        rtcdct_presets;
+static u16        rtcdct_pasked[64]; /* resets P was asked for */
+static usz        rtcdct_pasks;
 static u16        rtcdct_opened[64], rtcdct_closed[64];
 static usz        rtcdct_opens, rtcdct_closes, rtcdct_ups, rtcdct_downs;
 static u8         rtcdct_names[2][RTCDC_NAME_MAX];
@@ -126,12 +130,28 @@ static void rtcdct_pdown(void* ctx, int why) {
   (void)ctx;
   (void)why;
 }
+static void rtcdct_ppart(
+    void* ctx, u16 sid, u32 ppid, u32 off, wired_span m, int state) {
+  (void)ctx;
+  (void)sid;
+  (void)ppid;
+  (void)off;
+  (void)m;
+  (void)state;
+  CHECK(0); /* nothing here fills its store */
+}
+static void rtcdct_pask(void* ctx, u16 sid) {
+  (void)ctx;
+  rtcdct_pasked[rtcdct_pasks++ % 64] = sid;
+}
 static const sctp_io rtcdct_pio = {
-    .send     = rtcdct_psend,
-    .on_msg   = rtcdct_pmsg,
-    .on_reset = rtcdct_preset_in,
-    .on_up    = rtcdct_pup,
-    .on_down  = rtcdct_pdown};
+    .send         = rtcdct_psend,
+    .on_msg       = rtcdct_pmsg,
+    .on_reset     = rtcdct_preset_in,
+    .on_up        = rtcdct_pup,
+    .on_down      = rtcdct_pdown,
+    .on_part      = rtcdct_ppart,
+    .on_reset_ask = rtcdct_pask};
 
 static void rtcdct_deliver(int to) {
   static u8 b[64][SCTP_MTU];
@@ -162,7 +182,7 @@ static void rtcdct_run(u64 ms) {
 }
 
 static void rtcdct_clear(void) {
-  rtcdct_dn = rtcdct_pn = rtcdct_presets = 0;
+  rtcdct_dn = rtcdct_pn = rtcdct_presets = rtcdct_pasks = 0;
   rtcdct_opens = rtcdct_closes = 0;
 }
 
@@ -260,7 +280,7 @@ static void test_rtcdct_channel_types(void) {
     rtcdct_popen((u16)(2 * i), c[i].type, 77);
     CHECK(rtcdct_dsend((u16)(2 * i), "x"));
     CHECK(((rtcdct_last_fl & 4) != 0) == c[i].unordered);
-    e = &rtcdct_d.s.txq[(rtcdct_d.s.tx_end - 1) % SCTP_TX_CHUNKS];
+    e = sctp_tx_at(&rtcdct_d.s, rtcdct_d.s.tx_nxt - 1);
     CHECK(e->pr == c[i].kind);
     CHECK(c[i].kind != SCTP_PR_RTX || e->limit == 77);
     CHECK(c[i].kind != SCTP_PR_TTL || e->expire == rtcdct_now + 77);
@@ -369,8 +389,8 @@ static void test_rtcdct_unused_stream(void) {
 static void test_rtcdct_we_open(void) {
   static const u8 want[] = {3, 0x81, 1, 0,   0,   0,   0,   9,  0,
                             3, 0,    2, 'l', 'a', 'b', 'p', 'r'};
-  const rtcdc_opt un     = {1, SCTP_PR_RTX, 9};
-  const rtcdc_opt rel    = {0, SCTP_PR_NONE, 9};
+  const rtcdc_opt un     = {1, SCTP_PR_RTX, 9, 0};
+  const rtcdc_opt rel    = {0, SCTP_PR_NONE, 9, 0};
   rtcdct_join();
   CHECK(rtcdct_dopen(&un) == 1);
   CHECK((rtcdct_last_fl & 4) == 0);
@@ -442,6 +462,53 @@ static void test_rtcdct_too_many(void) {
   CHECK(rtcdct_closes == 1);
   rtcdct_popen(0, 0, 0);
   CHECK(rtcdct_opens == 1);
+}
+
+/* 8831-014, RFC 8832 5.1: the priority goes out in our OPEN, and that of the
+ * peer's holds for what we send on its channel. 0 counts as the least. */
+static void test_rtcdct_priority(void) {
+  static const u16 pri[][2] = {{0, 1}, {128, 128}, {1024, 1024}};
+  const rtcdc_opt  high     = {.priority = 512};
+  u8               b[64];
+  rtcdct_join();
+  CHECK(rtcdct_dopen(&high) == 1);
+  rtcdct_run(20);
+  CHECK(be_get_be16(rtcdct_pm[0].b + 2) == 512);
+  CHECK(sctp_stream_find(&rtcdct_d.s, 1)->weight == 512);
+  for (u16 i = 0; i < 3; i++) {
+    usz n = rtcdct_ask(b, 0, 0, "", "");
+    be_put_be16(b + 2, pri[i][0]);
+    rtcdct_psay((u16)(2 * i), 50, b, n);
+    rtcdct_run(30);
+    CHECK(rtcdct_dsend((u16)(2 * i), "x"));
+    CHECK(sctp_stream_find(&rtcdct_d.s, (u16)(2 * i))->weight == pri[i][1]);
+  }
+}
+
+/* RFC 6525 5.2.3, RFC 8831 6.7: the peer asks for our side to be reset: that
+ * closes the channel, once its own side is reset too. */
+static void test_rtcdct_asked_to_close(void) {
+  static const u8 ask[] = {0x13, 0x88, 0x13, 0x88, 0, 0,  0, 0,  0, 0,
+                           0,    0,    130,  0,    0, 14, 0, 14, 0, 10};
+  u8              b[28] = {0};
+  rtcdct_join();
+  rtcdct_popen(4, 0, 0);
+  CHECK(rtcdct_dsend(4, "x"));
+  rtcdct_run(30);
+  bytes_memcpy(b, ask, sizeof ask);
+  be_put_be32(b + 4, rtcdct_d.s.my_tag);
+  be_put_be32(b + 20, rtcdct_d.s.rst_peer);
+  be_put_be16(b + 24, 4);
+  be_put_be32(b + 8, __builtin_bswap32(crc32c_sum(0, wired_span_of(b, 28))));
+  rtcdc_on_packet(
+      &rtcdct_d, rtcdct_now, wired_span_of(b, sizeof b), &rtcdct_io);
+  rtcdct_p.rst_seq++; /* as if P had asked itself */
+  CHECK(!rtcdct_dsend(4, "x") && rtcdct_closes == 0);
+  rtcdct_run(30);
+  CHECK(rtcdct_presets == 1 && rtcdct_preset[0] == 4);
+  CHECK(sctp_reset_out(&rtcdct_p, rtcdct_now, 4, &rtcdct_pio));
+  rtcdct_run(30);
+  CHECK(rtcdct_closes == 1 && rtcdct_closed[0] == 4);
 }
 
 /* 8831-027/028/029: our close: reset, and closed once both sides are. */
@@ -572,6 +639,8 @@ void test_rtcdc(void) {
   test_rtcdct_we_open();
   test_rtcdct_messages();
   test_rtcdct_too_many();
+  test_rtcdct_priority();
+  test_rtcdct_asked_to_close();
   test_rtcdct_we_close();
   test_rtcdct_peer_closes();
   test_rtcdct_close_in_callback();

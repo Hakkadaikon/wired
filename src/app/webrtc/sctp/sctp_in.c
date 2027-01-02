@@ -32,6 +32,8 @@ static const struct {
     {SCTP_C_SHUT_DONE, 0, SCTP_IN(SCTP_SHUT_ACK_SENT), sctp_on_shut_done},
     {SCTP_C_RECONFIG, 4, SCTP_IN_SENDS, sctp_on_reconfig},
     {SCTP_C_FWD_TSN, 4, SCTP_IN_TAKES, sctp_on_fwd},
+    {SCTP_C_IDATA, 16, SCTP_IN_TAKES, sctp_on_idata},
+    {SCTP_C_IFWD_TSN, 4, SCTP_IN_TAKES, sctp_on_ifwd},
 };
 
 #define SCTP_NKINDS (sizeof sctp_kinds / sizeof sctp_kinds[0])

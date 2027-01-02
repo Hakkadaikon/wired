@@ -1,10 +1,9 @@
 #include "app/webrtc/sctp/sctp_impl.h"
 
-/* Partial reliability: RFC 3758 3.5 (sender), 3.6 (receiver). */
+/* Partial reliability, the sender: RFC 3758 3.5, RFC 8260 2.3.1. */
 
 static int sctp_adv_stops(const sctp* s, const sctp_txent* e) {
-  return e->st != SCTP_TX_DEAD && e->st != SCTP_TX_ABANDONED &&
-         sctp_tsn_lt(s->tx_adv, e->tsn);
+  return e->st != SCTP_TX_ABANDONED && sctp_tsn_lt(s->tx_adv, e->tsn);
 }
 
 static void sctp_adv_over(sctp* s, const sctp_txent* e) {
@@ -31,40 +30,64 @@ void sctp_fwd_advance(sctp_call* c) {
   sctp_adv_walk(s);
 }
 
-/* The stream list under construction: 4 bytes each, sid and SSN. */
+/* The stream list under construction. An entry of w bytes names a stream
+ * and its highest skipped message: 2 and 2 bytes, or with I-DATA (RFC 8260
+ * 2.3.1) 2, the U bit in 2 more, and 4. */
 typedef struct {
   u8* p;
   usz n;
   usz max;
+  usz w;
 } sctp_skips;
 
-static usz sctp_skip_row(const sctp_skips* k, u16 sid) {
+static u32 sctp_skip_key(const sctp* s, const sctp_txent* e) {
+  return s->idata ? (u32)e->sid << 16 | (e->fl & SCTP_F_UNORD) / SCTP_F_UNORD
+                  : e->sid;
+}
+
+static u32 sctp_skip_at(const sctp_skips* k, usz i) {
+  const u8* p = k->p + k->w * i;
+  return k->w == 4 ? be_get_be16(p) : be_get_be32(p);
+}
+
+static usz sctp_skip_row(const sctp_skips* k, u32 key) {
   usz i = 0;
-  while (i < k->n && be_get_be16(k->p + 4 * i) != sid) {
+  while (i < k->n && sctp_skip_at(k, i) != key) {
     i++;
   }
   return i;
 }
 
-/* C4: the highest skipped SSN, once per stream. */
-static int sctp_skip_add(sctp_skips* k, const sctp_txent* e) {
-  usz i = sctp_skip_row(k, e->sid);
+static void sctp_skip_put(const sctp_skips* k, usz i, u32 key, u32 mid) {
+  u8* p = k->p + k->w * i;
+  if (k->w == 4) {
+    be_put_be16(p, (u16)key);
+    be_put_be16(p + 2, (u16)mid);
+  } else {
+    be_put_be32(p, key);
+    be_put_be32(p + 4, mid);
+  }
+}
+
+/* C4: the highest skipped number, once per stream. */
+static int sctp_skip_add(const sctp* s, sctp_skips* k, const sctp_txent* e) {
+  u32 key = sctp_skip_key(s, e);
+  usz i   = sctp_skip_row(k, key);
   if (i == k->max) {
     return 0;
   }
-  be_put_be16(k->p + 4 * i, e->sid);
-  be_put_be16(k->p + 4 * i + 2, e->ssn);
+  sctp_skip_put(k, i, key, e->mid);
   k->n = u64_max(k->n, i + 1);
   return 1;
 }
 
-static int sctp_skip_listed(const sctp_txent* e) {
-  return e->st == SCTP_TX_ABANDONED && !(e->fl & SCTP_F_UNORD);
+static int sctp_skip_listed(const sctp* s, const sctp_txent* e) {
+  return e->st == SCTP_TX_ABANDONED && (s->idata || !(e->fl & SCTP_F_UNORD));
 }
 
 /* List the streams up to tx_adv, lowering it when they do not fit. */
 static int sctp_skip_one(sctp* s, sctp_skips* k, const sctp_txent* e) {
-  if (!sctp_skip_listed(e) || sctp_skip_add(k, e)) {
+  if (!sctp_skip_listed(s, e) || sctp_skip_add(s, k, e)) {
     return 1;
   }
   s->tx_adv = e->tsn - 1;
@@ -79,67 +102,26 @@ static void sctp_skip_all(sctp* s, sctp_skips* k) {
   }
 }
 
-void sctp_add_fwd(sctp_call* c) {
+static usz sctp_skip_width(const sctp* s) { return s->idata ? 8 : 4; }
+
+static void sctp_fwd_write(sctp_call* c, usz max) {
   sctp*      s = c->s;
-  u8         b[SCTP_MTU];
-  sctp_skips k    = {b + 4, 0, 0};
-  usz        used = c->n + SCTP_SACK_ROOM + 8;
-  u8*        p;
-  if (used + 4 > SCTP_MTU) {
-    return; /* still due */
-  }
-  k.max = (SCTP_MTU - used) / 4;
+  u8         b[SCTP_PKT_MAX];
+  sctp_skips k = {b + 4, 0, max, sctp_skip_width(s)};
+  usz        n;
   sctp_skip_all(s, &k);
   be_put_be32(b, s->tx_adv);
-  p = sctp_add(c, SCTP_C_FWD_TSN, 0, 4 + 4 * k.n);
-  bytes_memcpy(p, b, 4 + 4 * k.n);
+  n = 4 + k.w * k.n;
+  bytes_memcpy(
+      sctp_add(c, s->idata ? SCTP_C_IFWD_TSN : SCTP_C_FWD_TSN, 0, n), b, n);
   s->fwd_due = 0;
   s->fwd_at  = c->now;
 }
 
-/* One skipped stream: what waited for SSNs up to ssn goes up now. */
-static void sctp_skip_in(sctp_call* c, u16 sid, u16 ssn) {
-  sctp_stream* t = sctp_stream_get(c->s, sid);
-  if (!t || !sctp_ssn_le(t->in, ssn)) {
-    return;
+void sctp_add_fwd(sctp_call* c) {
+  usz w    = sctp_skip_width(c->s);
+  usz used = c->n + SCTP_SACK_ROOM + 8;
+  if (used + w <= c->cap) { /* else still due */
+    sctp_fwd_write(c, (c->cap - used) / w);
   }
-  t->fl |= SCTP_ST_IN;
-  sctp_rxq_drain_to(c, sid, ssn);
-  sctp_stream_find(c->s, sid)->in = (u16)(ssn + 1);
-  sctp_rxq_drain(c, sid);
-}
-
-static void sctp_take_fwd(sctp_call* c, const sctp_chunk* k, u32 tsn) {
-  sctp_rx_skip_to(c->s, tsn);
-  sctp_rxq_purge(c->s, tsn);
-  for (usz i = 4; i + 4 <= k->body.n; i += 4) {
-    u16 sid = be_get_be16(k->body.p + i);
-    if (sid < c->s->in_streams) {
-      sctp_skip_in(c, sid, be_get_be16(k->body.p + i + 2));
-    }
-  }
-}
-
-/* A TSN past the cumulative one. */
-static int sctp_new_fwd(sctp_call* c, const sctp_chunk* k, u32 tsn) {
-  if (tsn - c->s->rx_cum > SCTP_FWD_MAX) {
-    sctp_fail(c, SCTP_E_PROTOCOL, wired_span_of(0, 0), SCTP_DOWN_ERROR);
-    return 0;
-  }
-  sctp_take_fwd(c, k, tsn);
-  return 1;
-}
-
-int sctp_on_fwd(sctp_call* c, const sctp_chunk* k) {
-  u32 tsn = be_get_be32(k->body.p);
-  if (!c->s->peer_fwd) {
-    sctp_add_error(c, SCTP_E_CHUNK_TYPE, k->raw);
-    return 1;
-  }
-  c->data = 1;
-  if (sctp_tsn_le(tsn, c->s->rx_cum)) {
-    c->s->sack = SCTP_SACK_NOW;
-    return 1;
-  }
-  return sctp_new_fwd(c, k, tsn);
 }

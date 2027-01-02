@@ -1,6 +1,6 @@
 #include "app/webrtc/sctp/sctp_impl.h"
 
-/* The peer's requests: RFC 6525 5.2.1 to 5.2.6. */
+/* The peer's requests: RFC 6525 5.2.1, 5.2.2, 5.2.4 to 5.2.6. */
 
 #define SCTP_RST_AHEAD 16
 
@@ -29,16 +29,12 @@ static int sctp_sids_ok(const sctp* s, wired_span sids) {
 
 /* No list means every stream with state; the others are at 0 anyway. */
 static void sctp_defer_all(sctp* s) {
-  for (usz i = 0; i < s->nstrm; i++) {
-    s->strm[i].fl |= SCTP_ST_DEFER;
-  }
+  sctp_streams_flag(s, 0, 0, SCTP_ST_DEFER);
 }
 
 /* No room to track every stream of the list: none of it is done. */
 static u32 sctp_defer_deny(sctp* s) {
-  for (usz i = 0; i < s->nstrm; i++) {
-    s->strm[i].fl &= (u8)~SCTP_ST_DEFER;
-  }
+  sctp_streams_flag(s, 0, SCTP_ST_DEFER, 0);
   return SCTP_R_DENIED;
 }
 
@@ -85,28 +81,6 @@ u32 sctp_req_out(sctp_call* c, wired_span p) {
     sctp_rst_done(c, SCTP_R_DONE);
   }
   return sctp_req_out_run(c, bytes_sub(p, 16, p.n), be_get_be32(p.p + 12));
-}
-
-/* Our side of sid is at 0 already, or about to be. */
-static int sctp_out_resets(const sctp* s, u16 sid) {
-  const sctp_stream* t = sctp_stream_find(s, sid);
-  return !t || t->out == 0 || (t->fl & SCTP_ST_RST_SENT);
-}
-
-/* 5.2.3: resets of our streams are ours to start, so a request is refused
- * unless there is nothing left to do. */
-static int sctp_out_all_reset(const sctp* s, wired_span sids) {
-  for (usz i = 0; i < sids.n; i += 2) {
-    if (!sctp_out_resets(s, be_get_be16(sids.p + i))) {
-      return 0;
-    }
-  }
-  return sids.n > 0;
-}
-
-u32 sctp_req_in(sctp_call* c, wired_span p) {
-  return sctp_out_all_reset(c->s, bytes_sub(p, 8, p.n)) ? SCTP_R_NOTHING
-                                                        : SCTP_R_DENIED;
 }
 
 u32 sctp_req_denied(sctp_call* c, wired_span p) {

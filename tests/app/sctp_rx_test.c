@@ -373,8 +373,8 @@ static void test_sctprt_renege(void) {
   CHECK(sctpb_word(sctpb_sent(3), 0) == 1159 && sctpb_a.s.rx_hi == 1159);
 }
 
-/* Messages that begin and never end fill the store; the peer then meets a
- * closed window (9260-151, partial delivery, is not done). */
+/* Chunks that each begin the same message, and none that goes on with it or
+ * ends it, fill the store; the peer then meets a closed window. */
 static void test_sctprt_store_stuck(void) {
   sctprt_up();
   for (u32 i = 0; i < 900; i++) {

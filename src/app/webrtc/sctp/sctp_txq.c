@@ -1,104 +1,75 @@
 #include "app/webrtc/sctp/sctp_impl.h"
 
-/* The send queue: chunks in the order they were queued, tx_una .. tx_end.
- * A chunk gets its TSN (and its message an SSN) when first sent, so a
- * message that expires before that leaves no trace (RFC 3758 4.1 TR3). */
+/* The send store. A chunk waits in the queue of its stream until it is
+ * sent. Only then it gets its TSN (and its message a number), so a message
+ * that expires before leaves no trace (RFC 3758 4.1 TR3), and it joins
+ * those sent, tx_una .. tx_nxt, which are in the order of their TSNs. */
 
-static usz sctp_frags(usz n) { return (n + SCTP_FRAG - 1) / SCTP_FRAG; }
-
-static int sctp_tx_room(const sctp* s, usz n) {
-  return SCTP_TX_BYTES - (s->tx_head - s->tx_tail) >= n &&
-         SCTP_TX_CHUNKS - (s->tx_end - s->tx_una) >= sctp_frags(n);
+sctp_chain sctp_tx_chain(sctp* s) {
+  return (sctp_chain){
+      s->tx_blk[0], s->tx_next, &s->tx_free, &s->tx_nfree, SCTP_TX_BLOCK};
 }
 
-static u32 sctp_tx_store(sctp* s, wired_span d) {
-  u32 at    = s->tx_head;
-  usz off   = at % SCTP_TX_BYTES;
-  usz first = u64_min(d.n, SCTP_TX_BYTES - off);
-  bytes_memcpy(s->tx_data + off, d.p, first);
-  bytes_memcpy(s->tx_data, d.p + first, d.n - first);
-  s->tx_head += (u32)d.n;
+void sctp_tx_reset(sctp* s) {
+  const sctp_chain h = sctp_tx_chain(s);
+  sctp_chain_init(&h, SCTP_TX_BLOCKS);
+  for (usz i = 0; i < SCTP_TX_CHUNKS; i++) {
+    s->txq[i].next = (u16)(i + 1);
+  }
+  s->tx_una  = 0;
+  s->tx_nxt  = 0;
+  s->tx_end  = 0;
+  s->tx_held = 0;
+  s->tx_slot = 0;
+  s->tx_on   = 0;
+  s->tx_vt   = 0;
+}
+
+void sctp_tx_get(const sctp* s, const sctp_txent* e, u8* out) {
+  const sctp_chain h = sctp_tx_chain((sctp*)s);
+  sctp_chain_get(&h, e->blk, e->len, out);
+}
+
+/* SSN or MID. Ordered and unordered messages count apart, and DATA has no
+ * number for the latter (RFC 9260 3.3.1, RFC 8260 2.1). */
+static int sctp_unnumbered(const sctp* s, u8 fl) {
+  return (fl & SCTP_F_UNORD) && !s->idata;
+}
+
+static u32 sctp_take_mid(const sctp* s, sctp_stream* t, u8 fl) {
+  u32* next = fl & SCTP_F_UNORD ? &t->uout : &t->out;
+  if (sctp_unnumbered(s, fl)) {
+    return 0;
+  }
+  *next += (fl & SCTP_F_BEGIN) / SCTP_F_BEGIN;
+  return *next - 1;
+}
+
+static u16 sctp_tx_unlink(sctp* s, sctp_stream* t) {
+  u16 at  = t->head;
+  t->head = s->txq[at].next;
+  t->pend--;
   return at;
 }
 
-static u8 sctp_frag_flags(usz off, usz left, int unordered) {
-  return (u8)((off == 0) * SCTP_F_BEGIN | (left <= SCTP_FRAG) * SCTP_F_END |
-              (unordered != 0) * SCTP_F_UNORD);
+sctp_txent* sctp_tx_number(sctp* s, sctp_stream* t) {
+  u16         at                          = sctp_tx_unlink(s, t);
+  sctp_txent* e                           = &s->txq[at];
+  e->mid                                  = sctp_take_mid(s, t, e->fl);
+  e->tsn                                  = s->tx_tsn++;
+  s->tx_ord[s->tx_nxt++ % SCTP_TX_CHUNKS] = at;
+  return e;
 }
 
-static void sctp_tx_split(sctp_call* c, const sctp_sendopt* o, wired_span msg) {
-  sctp*      s = c->s;
-  sctp_txent e = {
-      .expire = c->now + o->pr_value,
-      .limit  = o->pr_value,
-      .ppid   = o->ppid,
-      .sid    = o->sid,
-      .st     = SCTP_TX_QUEUED,
-      .pr     = s->peer_fwd ? (u8)o->pr_kind : SCTP_PR_NONE,
-  };
-  for (usz off = 0; off < msg.n; off += SCTP_FRAG) {
-    usz n = u64_min(msg.n - off, SCTP_FRAG);
-    e.fl  = sctp_frag_flags(off, msg.n - off, o->unordered);
-    e.len = (u16)n;
-    e.off = sctp_tx_store(s, bytes_sub(msg, off, off + n));
-    *sctp_tx_at(s, s->tx_end++) = e;
-  }
+void sctp_tx_release(sctp* s, u16 at) {
+  const sctp_chain h = sctp_tx_chain(s);
+  sctp_chain_free(&h, s->txq[at].blk, s->txq[at].len);
+  s->tx_held -= s->txq[at].len;
+  s->txq[at].next = s->tx_slot;
+  s->tx_slot      = at;
 }
 
-static sctp_stream* sctp_tx_stream(sctp* s, u16 sid) {
-  sctp_stream* t = sctp_stream_get(s, sid);
-  return t && !(t->fl & (SCTP_ST_RST_WANT | SCTP_ST_RST_SENT)) ? t : 0;
-}
-
-int sctp_tx_push(sctp_call* c, const sctp_sendopt* o, wired_span msg) {
-  sctp_stream* t = 0;
-  if (sctp_tx_room(c->s, msg.n)) {
-    t = sctp_tx_stream(c->s, o->sid);
-  }
-  if (!t) {
-    return 0;
-  }
-  t->pend++;
-  sctp_tx_split(c, o, msg);
-  return 1;
-}
-
-/* Change a chunk's state; flight and nrtx follow. */
-void sctp_tx_state(sctp* s, sctp_txent* e, u8 st) {
-  if (e->st == SCTP_TX_FLIGHT) {
-    s->flight -= sctp_wire(e);
-  }
-  s->nrtx -= e->st == SCTP_TX_RTX;
-  s->nrtx += st == SCTP_TX_RTX;
-  e->st = st;
-  if (st == SCTP_TX_FLIGHT) {
-    s->flight += sctp_wire(e);
-  }
-}
-
-static int sctp_tx_done(const sctp* s, const sctp_txent* e, u32 cum) {
-  return e->st == SCTP_TX_DEAD ||
-         (s->tx_una != s->tx_nxt && sctp_tsn_le(e->tsn, cum));
-}
-
-/* Free chunks up to TSN cum, and dead ones between. */
-static void sctp_tx_pop(sctp* s) {
-  sctp_txent* e = sctp_tx_at(s, s->tx_una);
-  sctp_tx_state(s, e, SCTP_TX_ACKED);
-  s->tx_tail += e->len;
-  s->tx_nxt += s->tx_nxt == s->tx_una;
-  s->tx_una++;
-}
-
-void sctp_tx_free_to(sctp* s, u32 cum) {
-  while (s->tx_una != s->tx_end &&
-         sctp_tx_done(s, sctp_tx_at(s, s->tx_una), cum)) {
-    sctp_tx_pop(s);
-  }
-}
-
-/* 6.3.3, 7.2.4. */
-void sctp_tx_mark_rtx(sctp* s, sctp_txent* e) {
-  sctp_tx_state(s, e, SCTP_TX_RTX);
-  e->miss = 0;
+void sctp_tx_forget(sctp* s, sctp_stream* t) {
+  sctp_tx_release(s, sctp_tx_unlink(s, t));
+  s->tx_end--;
 }

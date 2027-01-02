@@ -96,24 +96,35 @@ static int sctp_req_budget(sctp_call* c) {
   return s->rst_n++ < SCTP_RST_BURST;
 }
 
-/* The next request, and no earlier one still waits for its TSN. */
+/* An earlier request still waits: for its TSN, or for our data to go. */
+static int sctp_req_busy(const sctp* s) { return s->defer | s->ask; }
+
+/* The next request, and its turn has come. */
 static int sctp_req_next(sctp_call* c, u32 seq) {
-  return seq == c->s->rst_peer && !c->s->defer && sctp_req_budget(c);
+  return seq == c->s->rst_peer && !sctp_req_busy(c->s) && sctp_req_budget(c);
+}
+
+/* The next request: run it, and answer unless our own does that. */
+static void sctp_run_request(sctp_call* c, sctp_rcfg* r, wired_span p) {
+  sctp* s   = c->s;
+  u32   seq = s->rst_peer++;
+  u32   res = sctp_reqs[sctp_rtype(p) - SCTP_RP_OUT].fn(c, p);
+  if (res == SCTP_R_SILENT) {
+    s->rst_res[seq % 2] = SCTP_R_DONE;
+  } else {
+    s->rst_res[seq % 2] = res;
+    sctp_respond(r, seq, res);
+  }
 }
 
 static void sctp_take_request(sctp_call* c, sctp_rcfg* r, wired_span p) {
-  sctp* s   = c->s;
-  u32   seq = be_get_be32(p.p + 4);
-  u32   res;
+  u32 seq    = be_get_be32(p.p + 4);
   c->s->sack = SCTP_SACK_NOW;
-  if (!sctp_req_next(c, seq)) {
-    sctp_respond(r, seq, sctp_req_other(s, seq));
-    return;
+  if (sctp_req_next(c, seq)) {
+    sctp_run_request(c, r, p);
+  } else {
+    sctp_respond(r, seq, sctp_req_other(c->s, seq));
   }
-  s->rst_peer++;
-  res                 = sctp_reqs[sctp_rtype(p) - SCTP_RP_OUT].fn(c, p);
-  s->rst_res[seq % 2] = res;
-  sctp_respond(r, seq, res);
 }
 
 /* 5.2.7. */

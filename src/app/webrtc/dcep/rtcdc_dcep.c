@@ -1,6 +1,7 @@
 #include "app/webrtc/dcep/rtcdc_impl.h"
 #include "common/bytes/util/be.h"
 #include "common/bytes/util/bytes.h"
+#include "common/bytes/util/num.h"
 
 /* DCEP messages: RFC 8832 5, 6. */
 
@@ -10,9 +11,14 @@
 #define RTCDC_UNORDERED 0x80
 #define RTCDC_PRIORITY 256 /* "normal", RFC 8831 6.4 */
 
-int rtcdc_send_dcep(rtcdc_call* c, u16 sid, wired_span msg) {
-  const sctp_sendopt o = {.sid = sid, .ppid = RTCDC_PPID_DCEP};
+int rtcdc_send_dcep(rtcdc_call* c, u16 sid, u16 weight, wired_span msg) {
+  const sctp_sendopt o = {
+      .sid = sid, .ppid = RTCDC_PPID_DCEP, .weight = weight};
   return sctp_send(&c->d->s, c->now, &o, msg, &c->sio);
+}
+
+static u16 rtcdc_priority(const rtcdc_opt* opt) {
+  return opt->priority ? opt->priority : RTCDC_PRIORITY;
 }
 
 int rtcdc_send_open(
@@ -25,18 +31,20 @@ int rtcdc_send_open(
   usz n = RTCDC_OPEN_HDR + label.n;
   b[0]  = RTCDC_T_OPEN;
   b[1]  = (u8)((opt->unordered ? RTCDC_UNORDERED : 0) | opt->pr_kind);
-  be_put_be16(b + 2, RTCDC_PRIORITY);
+  be_put_be16(b + 2, rtcdc_priority(opt));
   be_put_be32(b + 4, opt->pr_kind ? opt->pr_value : 0);
   be_put_be16(b + 8, (u16)label.n);
   be_put_be16(b + 10, (u16)protocol.n);
   bytes_memcpy(b + RTCDC_OPEN_HDR, label.p, label.n);
   bytes_memcpy(b + n, protocol.p, protocol.n);
-  return rtcdc_send_dcep(c, sid, wired_span_of(b, n + protocol.n));
+  return rtcdc_send_dcep(
+      c, sid, rtcdc_priority(opt), wired_span_of(b, n + protocol.n));
 }
 
 void rtcdc_send_ack(rtcdc_call* c, rtcdc_chan* ch) {
   static const u8 ack[1] = {RTCDC_T_ACK};
-  ch->ack_due            = !rtcdc_send_dcep(c, ch->sid, wired_span_of(ack, 1));
+  ch->ack_due =
+      !rtcdc_send_dcep(c, ch->sid, ch->opt.priority, wired_span_of(ack, 1));
 }
 
 /* A DATA_CHANNEL_OPEN taken apart. */
@@ -63,6 +71,7 @@ static void rtcdc_read_open(wired_span m, rtcdc_ask* a) {
   usz at           = RTCDC_OPEN_HDR + be_get_be16(m.p + 8);
   a->opt.unordered = m.p[1] >> 7;
   a->opt.pr_kind   = m.p[1] & 0x7f;
+  a->opt.priority  = (u16)u64_max(be_get_be16(m.p + 2), 1); /* never 0 */
   a->opt.pr_value  = be_get_be32(m.p + 4);
   a->label         = bytes_sub(m, RTCDC_OPEN_HDR, at);
   a->protocol      = bytes_sub(m, at, m.n);

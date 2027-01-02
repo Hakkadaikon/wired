@@ -16,38 +16,24 @@ static sctp_txent* sctp_rtx_first(sctp* s) {
   return sctp_tx_at(s, i);
 }
 
-/* First chunk never sent; dead and expired ones are passed. */
-static int sctp_new_passed(sctp_call* c) {
-  sctp* s = c->s;
-  if (sctp_tx_at(s, s->tx_nxt)->st == SCTP_TX_DEAD) {
-    s->tx_nxt++;
-    return 1;
+/* The stream whose first chunk goes next; expired messages are passed. */
+static sctp_stream* sctp_new_first(sctp_call* c) {
+  sctp_stream* t = sctp_sched_pick(c->s);
+  while (t && sctp_tx_expired(c, &c->s->txq[t->head])) {
+    sctp_tx_abandon_new(c->s, t);
+    t = sctp_sched_pick(c->s);
   }
-  if (sctp_tx_expired(c, sctp_tx_at(s, s->tx_nxt))) {
-    sctp_tx_abandon(s, s->tx_nxt);
-    return 1;
-  }
-  return 0;
-}
-
-static sctp_txent* sctp_new_first(sctp_call* c) {
-  sctp* s = c->s;
-  while (s->tx_nxt != s->tx_end) {
-    if (!sctp_new_passed(c)) {
-      return sctp_tx_at(s, s->tx_nxt);
-    }
-  }
-  return 0;
+  return t;
 }
 
 /* 6.1 rule A: whole chunks or nothing, which also avoids silly windows. */
-static int sctp_rwnd_open(const sctp* s, const sctp_txent* e) {
-  return s->rwnd >= e->len || s->probe;
+static sctp_txent* sctp_if_open(const sctp* s, sctp_txent* e) {
+  return s->rwnd >= e->len || s->probe ? e : 0;
 }
 
 static sctp_txent* sctp_pick_new(sctp_call* c) {
-  sctp_txent* e = sctp_new_first(c);
-  return e && sctp_rwnd_open(c->s, e) ? e : 0;
+  sctp_stream* t = sctp_new_first(c);
+  return t ? sctp_if_open(c->s, &c->s->txq[t->head]) : 0;
 }
 
 /* 6.1 rule C: retransmissions first, which also keeps TSNs ascending. */
@@ -61,27 +47,12 @@ static sctp_txent* sctp_pick(sctp_call* c) {
   return s->nrtx ? sctp_rtx_first(s) : sctp_pick_new(c);
 }
 
-static u16 sctp_take_ssn(sctp_stream* t, u8 fl) {
-  if (fl & SCTP_F_UNORD) {
-    return 0;
-  }
-  t->out = (u16)(t->out + (fl & SCTP_F_BEGIN) / SCTP_F_BEGIN);
-  return (u16)(t->out - 1);
-}
-
-/* TSN and SSN for the chunk at tx_nxt, which moves on. */
-void sctp_tx_number(sctp* s, sctp_txent* e) {
-  sctp_stream* t = sctp_stream_find(s, e->sid);
-  e->ssn         = sctp_take_ssn(t, e->fl);
-  e->tsn         = s->tx_tsn++;
-  t->pend        = t->pend - (e->fl & SCTP_F_END);
-  s->tx_nxt++;
-}
-
 /* The first transmission, and one RTT measurement at a time. */
 static void sctp_first_tx(sctp_call* c, sctp_txent* e) {
-  sctp* s = c->s;
-  sctp_tx_number(s, e);
+  sctp*        s = c->s;
+  sctp_stream* t = sctp_stream_find(s, e->sid);
+  (void)sctp_tx_number(s, t);
+  sctp_sched_sent(s, t, e->fl, sctp_wire(s, e));
   if (!s->rtt_at) {
     s->rtt_at  = c->now;
     s->rtt_tsn = e->tsn;
@@ -99,22 +70,34 @@ static void sctp_again_tx(sctp* s, const sctp_txent* e) {
   }
 }
 
-static void sctp_write_data(sctp_call* c, const sctp_txent* e) {
-  const sctp* s     = c->s;
-  usz         off   = e->off % SCTP_TX_BYTES;
-  usz         first = u64_min(e->len, SCTP_TX_BYTES - off);
-  u8*         p     = sctp_add(c, SCTP_C_DATA, e->fl, 12u + e->len);
+/* RFC 9260 3.3.1. */
+static u8* sctp_write_dhdr(sctp_call* c, const sctp_txent* e) {
+  u8* p = sctp_add(c, SCTP_C_DATA, e->fl, 12u + e->len);
   be_put_be32(p, e->tsn);
   be_put_be16(p + 4, e->sid);
-  be_put_be16(p + 6, e->ssn);
+  be_put_be16(p + 6, (u16)e->mid);
   be_put_be32(p + 8, e->ppid);
-  bytes_memcpy(p + 12, s->tx_data + off, first);
-  bytes_memcpy(p + 12 + first, s->tx_data, e->len - first);
+  return p + 12;
+}
+
+/* RFC 8260 2.1. */
+static u8* sctp_write_ihdr(sctp_call* c, const sctp_txent* e) {
+  u8* p = sctp_add(c, SCTP_C_IDATA, e->fl, 16u + e->len);
+  be_put_be32(p, e->tsn);
+  be_put_be16(p + 4, e->sid);
+  be_put_be32(p + 8, e->mid);
+  be_put_be32(p + 12, e->fl & SCTP_F_BEGIN ? e->ppid : e->fsn);
+  return p + 16;
+}
+
+static void sctp_write_data(sctp_call* c, const sctp_txent* e) {
+  u8* p = c->s->idata ? sctp_write_ihdr(c, e) : sctp_write_dhdr(c, e);
+  sctp_tx_get(c->s, e, p);
 }
 
 static int sctp_emit(sctp_call* c, sctp_txent* e) {
   sctp* s = c->s;
-  if (sctp_wire(e) > SCTP_MTU - c->n) {
+  if (c->n + sctp_wire(s, e) > c->cap) {
     return 0;
   }
   if (e->st == SCTP_TX_QUEUED) {
@@ -153,17 +136,34 @@ static int sctp_burst(const sctp* s) {
   return s->after_to ? s->flight == 0 : SCTP_MAX_BURST;
 }
 
+/* What was sent for the first time in a large packet tells whether the path
+ * still carries those (RFC 8899 4.3). */
+static void sctp_note_big(sctp_call* c, u32 from) {
+  for (u32 i = from; c->n > SCTP_MTU && i != c->s->tx_nxt; i++) {
+    sctp_tx_at(c->s, i)->big = 1;
+  }
+}
+
+/* One packet: with retransmissions, not larger than any path takes. */
+static void sctp_send_packet(sctp_call* c) {
+  u32 from = c->s->tx_nxt;
+  c->cap   = c->s->nrtx ? SCTP_MTU : c->s->plpmtu;
+  sctp_bundle(c);
+  sctp_fill(c);
+  sctp_note_big(c, from);
+  c->s->fast_now = 0;
+  sctp_flush(c);
+}
+
 static void sctp_send_data(sctp_call* c) {
   int left = sctp_burst(c->s);
   while (left-- > 0 && sctp_pick(c)) {
-    sctp_bundle(c);
-    sctp_fill(c);
-    c->s->fast_now = 0;
-    sctp_flush(c);
+    sctp_send_packet(c);
   }
 }
 
 static void sctp_output_data(sctp_call* c) {
+  sctp_pm_look(c->s);
   sctp_cc_idle(c);
   sctp_tx_sweep(c);
   sctp_fwd_advance(c);

@@ -74,8 +74,8 @@ static usz sctp_write_dups(const sctp* s, u8* out, usz max) {
 
 void sctp_add_sack(sctp_call* c) {
   sctp* s = c->s;
-  u8    b[SCTP_MTU];
-  usz   max = (SCTP_MTU - c->n - 16) / 4; /* SCTP_SACK_ROOM was kept */
+  u8    b[SCTP_PKT_MAX];
+  usz   max = (c->cap - c->n - SCTP_SACK_LEN) / 4; /* SCTP_SACK_ROOM was kept */
   usz   gaps, dups;
   gaps = sctp_write_gaps(s, b + 12, max);
   dups = sctp_write_dups(s, b + 12 + 4 * gaps, max - gaps);

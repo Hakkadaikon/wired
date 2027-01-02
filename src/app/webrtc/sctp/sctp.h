@@ -7,22 +7,25 @@
  * @file
  * SCTP (RFC 9260) for WebRTC data channels: one single-homed association
  * over one DTLS connection (RFC 8261), with partial reliability (RFC 3758,
- * RFC 7496), stream reset (RFC 6525) and zero checksums (RFC 9653).
+ * RFC 7496), stream reset (RFC 6525), zero checksums (RFC 9653), message
+ * interleaving and weighted fair queueing (RFC 8260), and path MTU
+ * discovery (RFC 8899).
  *
  * Sans-I/O: the caller hands in packets and the clock, packets go out
  * through sctp_io.send. Everything lives in the sctp struct. Callbacks may
  * call sctp_send, sctp_reset_out, sctp_shutdown and sctp_abort on the same
  * association (the packets leave once the outer call is done); they must
  * not free or re-initialize it.
- *
- * Not done: message interleaving (RFC 8260) and path MTU discovery (the
- * safe fixed size of RFC 8261 5 instead).
  */
 
-/** Largest packet sent. RFC 8831 5 caps the IPv4 path at 1200 bytes: less
- * 28 of IP and UDP and 37 of a DTLS 1.2 GCM record (1.3 needs fewer). A
- * multiple of 4, as chunks are. */
+/** Largest packet sent before a larger one was confirmed (BASE_PLPMTU).
+ * RFC 8831 5 caps the IPv4 path at 1200 bytes: less 28 of IP and UDP and 37
+ * of a DTLS 1.2 GCM record (1.3 needs fewer). A multiple of 4, as chunks
+ * are. */
 #define SCTP_MTU 1132
+
+/** Largest packet ever sent: 1500 bytes less the same 28 and 37. */
+#define SCTP_PKT_MAX 1432
 
 /** Largest message taken or sent: the max-message-size to announce
  * (RFC 8841 6.1), which is also what a peer assumes without one. */
@@ -42,11 +45,15 @@
 /** TSNs past the cumulative one that are tracked (a power of two). */
 #define SCTP_RX_TSNS 4096
 
-/** Send store: bytes not yet cumulatively acknowledged, and their chunks
- * (powers of two). Two of the largest messages; 16 peers then cost
- * about 7.5 MB of associations in all. */
+/** Send store: bytes not yet cumulatively acknowledged, and their chunks.
+ * Two of the largest messages; 16 peers then cost about 8 MB of
+ * associations in all. */
 #define SCTP_TX_BYTES 131072
 #define SCTP_TX_CHUNKS 1024 /**< chunks the send store holds */
+/** Blocks those bytes are kept in: enough for two of the largest messages
+ * in fragments of any size a path MTU gives. */
+#define SCTP_TX_BLOCKS 1232
+#define SCTP_TX_BLOCK 128 /**< bytes of one block */
 
 /** Streams with state (a next SSN other than 0, queued data, a reset). All
  * 65535 may be used, this many at once. */
@@ -74,10 +81,18 @@ enum {
   SCTP_DOWN_RESTART,  /**< the peer restarted: on_up follows */
 };
 
+/** A piece of a message (sctp_io.on_part). */
+enum {
+  SCTP_PART_MORE, /**< others follow */
+  SCTP_PART_END,  /**< the message is complete */
+  SCTP_PART_GONE, /**< the rest will not come: forget it */
+};
+
 /** The caller's side; every member must be set. */
 typedef struct {
   void* ctx; /**< handed to each callback */
-  /** One packet of at most SCTP_MTU bytes, for one DTLS record. */
+  /** One packet, for one DTLS record that is not fragmented. At most
+   * SCTP_MTU bytes, or sctp_cfg.max_pkt when that is more. */
   void (*send)(void* ctx, wired_span pkt);
   /** One message; the bytes are gone when the callback returns. */
   void (*on_msg)(void* ctx, u16 sid, u32 ppid, wired_span msg);
@@ -85,6 +100,18 @@ typedef struct {
   void (*on_reset)(void* ctx, u16 sid);
   void (*on_up)(void* ctx);            /**< data may be sent */
   void (*on_down)(void* ctx, int why); /**< SCTP_DOWN_* */
+  /** Partial delivery (RFC 9260 6.9): the receive store ran full before the
+   * message was complete. It comes in pieces then, in order, off being the
+   * bytes before this one, and at most one such message per stream at a
+   * time. SCTP_PART_* in state; a piece with SCTP_PART_GONE is empty. After
+   * on_down nothing follows either. Every other message comes whole through
+   * on_msg. */
+  void (*on_part)(
+      void* ctx, u16 sid, u32 ppid, u32 off, wired_span piece, int state);
+  /** The peer asked us to reset our outgoing stream sid (RFC 6525 5.2.3):
+   * that happens once what is queued on it was sent, and until it is done
+   * nothing more can be. */
+  void (*on_reset_ask)(void* ctx, u16 sid);
 } sctp_io;
 
 /** Ports and limits, from the two session descriptions. */
@@ -93,6 +120,10 @@ typedef struct {
   u16 remote_port; /**< the peer's sctp-port */
   u32 max_msg;     /**< the peer's max-message-size; 0 = no limit */
   int zero_csum;   /**< RFC 9653: the lower layer is DTLS */
+  u16 max_pkt;     /**< the largest packet sctp_io.send can carry, at most
+                    * SCTP_PKT_MAX. Above SCTP_MTU the path is probed for it
+                    * (RFC 8899); 0 = never more than SCTP_MTU */
+  int interleave;  /**< offer I-DATA (RFC 8260) */
 } sctp_cfg;
 
 /** Partial reliability of a message. */
@@ -109,14 +140,18 @@ typedef struct {
   int unordered; /**< 1: may be delivered out of order */
   u16 pr_kind;   /**< SCTP_PR_* */
   u32 pr_value;  /**< retransmissions or ms, as pr_kind says */
+  u16 weight;    /**< share of the stream while several have data waiting
+                  * (RFC 8260 3.6): twice the weight, twice the bytes.
+                  * 0 = 256; the latest message sets it */
 } sctp_sendopt;
 
 /** Internal: a chunk held for reassembly or ordering. */
 typedef struct {
   u32 tsn;  /**< its place in the receive queue */
-  u32 ppid; /**< of the message, for on_msg */
+  u32 ppid; /**< of the message, for on_msg; I-DATA: in its first chunk */
+  u32 mid;  /**< the message's number in its stream: SSN, or I-DATA's MID */
+  u32 fsn;  /**< I-DATA: the chunk's number in its message */
   u16 sid;  /**< stream it came on */
-  u16 ssn;  /**< the message's number in its stream */
   u16 len;  /**< bytes of data */
   u16 blk;  /**< first block */
   u8  fl;   /**< DATA flags */
@@ -127,26 +162,39 @@ typedef struct {
   u64 expire; /**< when it is given up, for SCTP_PR_TTL */
   u32 limit;  /**< most retransmissions, for SCTP_PR_RTX */
   u32 tsn;    /**< valid once sent */
-  u32 off;    /**< into tx_data, free running */
   u32 ppid;   /**< of its message */
+  u32 mid;    /**< the message's number in its stream, once sent */
+  u32 fsn;    /**< the chunk's number in its message */
   u16 sid;    /**< stream it goes out on */
-  u16 ssn;    /**< the message's number in its stream, once sent */
   u16 len;    /**< bytes of data */
+  u16 blk;    /**< first block */
+  u16 next;   /**< the entry after it, in its stream's queue or free */
   u16 nsent;  /**< transmissions so far */
   u8  fl;     /**< DATA flags */
   u8  st;     /**< SCTP_TX_* */
   u8  pr;     /**< SCTP_PR_* */
   u8  miss;   /**< miss indications, 7.2.4 */
   u8  fast;   /**< was fast retransmitted once */
+  u8  big;    /**< last went out in a packet above SCTP_MTU */
 } sctp_txent;
 
 /** Internal: a stream with state. */
 typedef struct {
-  u16 sid;  /**< stream identifier, of both directions */
-  u16 in;   /**< next SSN to deliver */
-  u16 out;  /**< next SSN to assign */
-  u16 pend; /**< messages queued whose last chunk was never sent */
-  u8  fl;   /**< SCTP_ST_* */
+  u16 sid;       /**< stream identifier, of both directions */
+  u32 in;        /**< next SSN or MID to deliver */
+  u32 out;       /**< next SSN or MID to assign */
+  u32 uout;      /**< I-DATA: next MID for an unordered message */
+  u16 pend;      /**< chunks queued that were never sent */
+  u16 head;      /**< first of them, while pend > 0 */
+  u16 tail;      /**< last of them */
+  u16 weight;    /**< RFC 8260 3.6 */
+  u64 pass;      /**< virtual time at which its next chunk is due */
+  u32 part_mid;  /**< the message under partial delivery */
+  u32 part_next; /**< its next chunk: TSN, or FSN with I-DATA */
+  u32 part_ppid; /**< its PPID */
+  u32 part_n;    /**< bytes of it handed over */
+  u8  part_un;   /**< SCTP_F_UNORD when it is unordered, else 0 */
+  u8  fl;        /**< SCTP_ST_* */
 } sctp_stream;
 
 /** Internal: the timers, one deadline each. */
@@ -158,10 +206,11 @@ enum {
   SCTP_TSACK,  /* delayed acknowledgment */
   SCTP_THB,    /* send a HEARTBEAT */
   SCTP_THBACK, /* its answer is late */
+  SCTP_TPMTU,  /* path MTU probe: the next, or its answer is late */
   SCTP_TIMERS,
 };
 
-/** One association. Opaque; about 470 KB. */
+/** One association. Opaque; about 500 KB. */
 typedef struct {
   sctp_cfg cfg;             /**< as given to sctp_init */
   u8       key[32];         /**< State Cookie MAC */
@@ -173,6 +222,7 @@ typedef struct {
   int      peer0;           /**< the peer did, and we may send them */
   int      peer_fwd;        /**< the peer takes FORWARD TSN */
   int      peer_rst;        /**< the peer takes RE-CONFIG */
+  int      idata;           /**< messages go in I-DATA, both ways */
   u32      my_tag;          /**< Verification Tag of packets to us */
   u32      peer_tag;        /**< the one we send with, 0 = not known yet */
   u32      tie[2];          /**< random Tie-Tags (5.2.2), put in our cookies */
@@ -190,6 +240,14 @@ typedef struct {
   u64 rtt_at;  /**< when rtt_tsn was sent, 0 = no measurement running */
   u32 rtt_tsn; /**< chunk whose acknowledgment is timed */
   u8  hb[16];  /**< nonce and time of the HEARTBEAT in flight */
+  /* path MTU discovery, RFC 8899 */
+  u16 plpmtu;    /**< largest packet that is not a probe */
+  u16 pm_size;   /**< size of the probe in flight, 0 = none */
+  u8  pm_st;     /**< SCTP_PM_* */
+  u8  pm_count;  /**< probes of one size lost in a row (PROBE_COUNT) */
+  u8  pm_big;    /**< losses of large packets since one was acknowledged */
+  u8  pm_hit;    /**< a chunk of a large packet was just found lost */
+  u8  pm_tag[8]; /**< nonce of the probe */
   /* receive */
   u32 rx_cum;                    /**< highest TSN received in sequence */
   u32 rx_hi;                     /**< highest received */
@@ -208,43 +266,56 @@ typedef struct {
   sctp_rxent rxq[SCTP_RX_BLOCKS];                   /**< by TSN */
   u8         rx_blk[SCTP_RX_BLOCKS][SCTP_RX_BLOCK]; /**< the blocks */
   u8         rx_msg[SCTP_MSG_MAX]; /**< the message being delivered */
-  /* send; una, nxt and end count chunks since the start */
-  u32 tx_una;        /**< oldest chunk not cumulatively acknowledged */
-  u32 tx_nxt;        /**< first never sent */
-  u32 tx_end;        /**< one past the last queued */
-  u32 tx_head;       /**< bytes ever queued: where the next go */
-  u32 tx_tail;       /**< bytes ever freed */
-  u32 tx_tsn;        /**< next to assign */
-  u32 tx_cum;        /**< Cumulative TSN Ack Point */
-  u32 tx_adv;        /**< Advanced.Peer.Ack.Point */
-  u64 fwd_at;        /**< last FORWARD TSN */
-  int fwd_due;       /**< send a FORWARD TSN */
-  u32 flight;        /**< chunk bytes outstanding */
-  u32 nrtx;          /**< chunks marked for retransmission */
-  u32 rwnd;          /**< what the peer's window still takes */
-  u32 cwnd;          /**< congestion window in bytes */
-  u32 ssthresh;      /**< slow start up to this cwnd */
-  u32 pba;           /**< partial_bytes_acked */
-  int recovery;      /**< in Fast Recovery, 7.2.4 */
-  u32 recovery_exit; /**< it ends when this TSN is acknowledged */
-  int fast_now;      /**< one packet regardless of cwnd */
-  int after_to;      /**< one packet until an ack: 7.2.3 */
-  int probe;         /**< one chunk regardless of rwnd */
-  int t3_again;      /**< restart T3 */
-  u64 last_tx;       /**< when DATA was last sent, 0 = never */
-  /** The chunks, number i at i % SCTP_TX_CHUNKS. */
-  sctp_txent txq[SCTP_TX_CHUNKS];
-  u8         tx_data[SCTP_TX_BYTES]; /**< their bytes, a ring */
+  /* send; una and nxt count sent chunks since the start */
+  u32 tx_una;               /**< oldest chunk not cumulatively acknowledged */
+  u32 tx_nxt;               /**< one past the last sent */
+  u32 tx_end;               /**< tx_nxt and the chunks never sent */
+  u32 tx_held;              /**< bytes in the store */
+  u16 tx_slot;              /**< first free entry of txq, while there is one */
+  u16 tx_free;              /**< first free block */
+  u16 tx_nfree;             /**< free blocks */
+  u16 tx_on;                /**< 1 + index of the stream whose message must be
+                             * finished first (DATA only), 0 = none */
+  u32        tx_tsn;        /**< next to assign */
+  u32        tx_cum;        /**< Cumulative TSN Ack Point */
+  u32        tx_adv;        /**< Advanced.Peer.Ack.Point */
+  int        fwd_due;       /**< send a FORWARD TSN */
+  u64        tx_vt;         /**< virtual time of the scheduler */
+  u64        fwd_at;        /**< last FORWARD TSN */
+  u32        flight;        /**< chunk bytes outstanding */
+  u32        nrtx;          /**< chunks marked for retransmission */
+  u32        rwnd;          /**< what the peer's window still takes */
+  u32        cwnd;          /**< congestion window in bytes */
+  u32        ssthresh;      /**< slow start up to this cwnd */
+  u32        pba;           /**< partial_bytes_acked */
+  int        recovery;      /**< in Fast Recovery, 7.2.4 */
+  u32        recovery_exit; /**< it ends when this TSN is acknowledged */
+  int        fast_now;      /**< one packet regardless of cwnd */
+  int        after_to;      /**< one packet until an ack: 7.2.3 */
+  int        probe;         /**< one chunk regardless of rwnd */
+  int        t3_again;      /**< restart T3 */
+  u64        last_tx;       /**< when DATA was last sent, 0 = never */
+  sctp_txent txq[SCTP_TX_CHUNKS]; /**< the chunks, in no order */
+  /** Entry of sent chunk number i, at i % SCTP_TX_CHUNKS: by TSN. */
+  u16 tx_ord[SCTP_TX_CHUNKS];
+  u16 tx_next[SCTP_TX_BLOCKS]; /**< block after this one, as rx_next */
+  u8  tx_blk[SCTP_TX_BLOCKS][SCTP_TX_BLOCK]; /**< the chunks' bytes */
   /* streams */
-  sctp_stream strm[SCTP_STREAMS]; /**< entries, idle ones are reused */
-  u16         nstrm;              /**< entries of strm ever used */
-  u32         rst_seq;            /**< our next request */
-  int         rst_sent;           /**< request rst_seq - 1 is in flight */
-  int         rst_waiting;        /**< answered "in progress" */
-  int         rst_due;            /**< (re)send it */
-  u32         rst_last;           /**< its Last Assigned TSN */
-  u32         rst_ack;            /**< its Response Sequence Number */
-  u32         rst_peer;           /**< the peer's next request */
+  sctp_stream strm[SCTP_STREAMS];    /**< entries, idle ones are reused */
+  u16         nstrm;                 /**< entries of strm ever used */
+  u16         rst_nsid;              /**< entries of rst_sid, 0 = all */
+  u16         ask_nsid;              /**< entries of ask_sid */
+  u16         rst_sid[SCTP_STREAMS]; /**< the streams our request lists */
+  u16         ask_sid[SCTP_STREAMS]; /**< those the peer listed */
+  u32         rst_seq;               /**< our next request */
+  int         rst_sent;              /**< request rst_seq - 1 is in flight */
+  int         rst_waiting;           /**< answered "in progress" */
+  int         rst_due;               /**< (re)send it */
+  u32         rst_last;              /**< its Last Assigned TSN */
+  u32         rst_ack;               /**< its Response Sequence Number */
+  int         ask;                   /**< SCTP_ASK_*: reset asked for */
+  u32         ask_seq;               /**< that request's number */
+  u32         rst_peer;              /**< the peer's next request */
   u32         rst_res[2]; /**< our answers to its last two, by seq % 2 */
   u64         rst_from;   /**< start of the span rst_n counts in */
   u32         rst_n;      /**< requests of the peer in it */
@@ -299,14 +370,17 @@ int sctp_resetting(const sctp* s, u16 sid);
 /** SCTP_CLOSED .. SCTP_SHUT_ACK_SENT. */
 int sctp_state(const sctp* s);
 
+/** The peer's max-message-size changed (sctp_cfg.max_msg). */
+void sctp_set_max_msg(sctp* s, u32 max_msg);
+
 /** Close once all data is delivered; nothing more can be sent. */
 void sctp_shutdown(sctp* s, u64 now_ms, const sctp_io* io);
 
 /** Send ABORT and close. */
 void sctp_abort(sctp* s, u64 now_ms, const sctp_io* io);
 
-/** The network path changed: congestion control starts over
- * (RFC 8261 6.1). */
+/** The network path changed: congestion control and path MTU discovery
+ * start over (RFC 8261 6.1). */
 void sctp_path_changed(sctp* s);
 
 #endif

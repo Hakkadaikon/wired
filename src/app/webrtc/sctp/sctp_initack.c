@@ -16,7 +16,7 @@ static void sctp_echo(sctp_call* c, const sctp_peerinit* p) {
       .rwnd = p->rwnd,
       .out  = p->mis,
       .in   = p->os,
-      .ext  = sctp_ext_bits(p),
+      .ext  = sctp_ext_bits(s, p),
   };
   sctp_tcb_peer(s, &peer);
   bytes_memcpy(s->cookie, p->cookie.p, p->cookie.n);

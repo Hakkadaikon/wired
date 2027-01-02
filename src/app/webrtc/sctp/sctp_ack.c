@@ -45,8 +45,9 @@ static void sctp_ack_one(sctp_call* c, sctp_ack* a, sctp_txent* e) {
   if (!sctp_unacked(e)) {
     return;
   }
-  a->bytes += sctp_wire(e);
-  a->htna = e->tsn;
+  a->bytes += sctp_wire(c->s, e);
+  a->htna      = e->tsn;
+  c->s->pm_big = e->big ? 0 : c->s->pm_big; /* RFC 8899 4.3 */
   sctp_rtt_ack(c, e);
   sctp_tx_state(c->s, e, SCTP_TX_ACKED);
 }
@@ -79,10 +80,7 @@ static void sctp_ack_gap(sctp_call* c, sctp_ack* a, sctp_txent* e) {
 static void sctp_ack_gaps(sctp_call* c, sctp_ack* a) {
   sctp* s = c->s;
   for (u32 i = s->tx_una; i != s->tx_nxt; i++) {
-    sctp_txent* e = sctp_tx_at(s, i);
-    if (e->st != SCTP_TX_DEAD) {
-      sctp_ack_gap(c, a, e);
-    }
+    sctp_ack_gap(c, a, sctp_tx_at(s, i));
   }
 }
 

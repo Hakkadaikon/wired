@@ -19,27 +19,45 @@ typedef struct {
   u8  head[16];
 } sctpb_msg;
 
+/* A piece of a message. */
 typedef struct {
-  sctp      s;
-  u64       now;
-  u8        out[SCTPB_OUT][SCTP_MTU];
-  usz       outn[SCTPB_OUT];
-  usz       nout; /* packets sent since sctpb_clear */
-  sctpb_msg msg[SCTPB_MSGS];
-  usz       nmsg;
-  u16       reset[16];
-  usz       nreset;
-  int       ups;
-  int       downs;
-  int       why;
-  u32       my_tag; /* as read from our INIT */
-  u32       my_tsn;
-  void (*hook)(void); /* run inside on_msg */
+  u16 sid;
+  u32 ppid;
+  u32 off;
+  usz n;
+  int state;
+} sctpb_piece;
+
+typedef struct {
+  sctp        s;
+  u64         now;
+  u8          out[SCTPB_OUT][SCTP_PKT_MAX];
+  usz         outn[SCTPB_OUT];
+  usz         nout; /* packets sent since sctpb_clear */
+  sctpb_msg   msg[SCTPB_MSGS];
+  usz         nmsg;
+  u16         reset[16];
+  usz         nreset;
+  sctpb_piece part[64];
+  usz         nparts;
+  u32         part_sum; /* of the bytes of all pieces since sctpb_clear */
+  u16         ask[16];  /* resets the peer asked for */
+  usz         nask;
+  int         ups;
+  int         downs;
+  int         why;
+  u32         my_tag; /* as read from our INIT */
+  u32         my_tsn;
+  void (*hook)(void); /* run inside on_msg, on_part and on_reset_ask */
 } sctpb_end;
 
 extern sctpb_end     sctpb_a, sctpb_b;
 extern const sctp_io sctpb_ioa, sctpb_iob;
 
+/* sctp_cfg.max_pkt and interleave of the ends initialized from now on;
+ * sctpb_plain at the end of the test. */
+void sctpb_offer(u16 max_pkt, int interleave);
+void sctpb_plain(void);
 void sctpb_init(sctpb_end* e, int zero);
 void sctpb_clear(sctpb_end* e);
 u32  sctpb_sum(wired_span d);
@@ -60,9 +78,12 @@ void sctpb_len(u16 len);
 wired_span sctpb_done(void);
 void       sctpb_feed(void); /* sctpb_done to A */
 void       sctpb_data(u32 tsn, u16 sid, u16 ssn, u8 fl, usz n);
-void       sctpb_sack(u32 cum, u32 rwnd);
-void       sctpb_init_body(u32 tag, u32 rwnd, u16 os, u16 mis, u32 tsn);
-void       sctpb_exts(void); /* FORWARD TSN and RE-CONFIG supported */
+/* I-DATA; word is the PPID or the FSN. */
+void sctpb_idata(u32 tsn, u16 sid, u32 mid, u32 word, u8 fl, usz n);
+void sctpb_sack(u32 cum, u32 rwnd);
+void sctpb_init_body(u32 tag, u32 rwnd, u16 os, u16 mis, u32 tsn);
+void sctpb_exts(void);       /* FORWARD TSN and RE-CONFIG supported */
+void sctpb_exts_idata(void); /* and I-DATA and I-FORWARD-TSN */
 
 /* Drive A. */
 void sctpb_tick(u64 ms); /* clock forward by ms, in steps of 10 */
@@ -70,6 +91,7 @@ int  sctpb_send(u16 sid, usz n);
 int  sctpb_send_opt(const sctp_sendopt* o, usz n);
 /* A established against the scripted peer. */
 void sctpb_up(int zero);
+/* exts: 1 = sctpb_exts, 2 = sctpb_exts_idata. */
 void sctpb_up_ext(int zero, int exts, u32 rwnd, u32 tsn);
 
 /* The body of the first chunk of this type A sent since sctpb_clear, or an
@@ -84,6 +106,7 @@ int        sctpb_same(const sctpb_end* e, const sctpb_end* before);
 /* A and B over a link: lose and swap per mille. */
 void sctpb_join(int zero);
 void sctpb_link(u32 lose, u32 swap, u32 seed);
+void sctpb_path(usz max); /* larger packets are lost, until sctpb_join */
 void sctpb_run(u64 ms);
 
 #endif

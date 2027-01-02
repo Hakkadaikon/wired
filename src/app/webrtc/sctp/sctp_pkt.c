@@ -66,7 +66,7 @@ void sctp_put_tlv(u8* p, u16 type, usz len) {
 u8* sctp_add(sctp_call* c, u8 type, u8 flags, usz len) {
   usz size = sctp_pad4(4 + len);
   u8* p    = c->buf + c->n;
-  if (size > SCTP_MTU - c->n) {
+  if (c->n + size > c->cap) {
     return 0;
   }
   bytes_memset(p, 0, size);
@@ -76,7 +76,7 @@ u8* sctp_add(sctp_call* c, u8 type, u8 flags, usz len) {
 }
 
 u8* sctp_add_ctl(sctp_call* c, u8 type, u8 flags, usz len) {
-  if (len + SCTP_SACK_ROOM > SCTP_MTU - c->n) {
+  if (c->n + len + SCTP_SACK_ROOM > c->cap) {
     return 0;
   }
   return sctp_add(c, type, flags, len);
@@ -93,6 +93,7 @@ void sctp_add_error(sctp_call* c, u32 cause, wired_span info) {
 
 void sctp_drop(sctp_call* c) {
   c->n   = SCTP_HDR;
+  c->cap = SCTP_MTU;
   c->tag = 0;
   c->sum = SCTP_SUM_AUTO;
 }

@@ -70,7 +70,7 @@ static int sctp_hb_ours(const sctp* s, wired_span body) {
 /* A late or forged answer changes nothing. */
 int sctp_on_hb_ack(sctp_call* c, const sctp_chunk* k) {
   sctp* s = c->s;
-  if (!sctp_hb_ours(s, k->body)) {
+  if (sctp_pm_ack(c, k->body) || !sctp_hb_ours(s, k->body)) {
     return 1;
   }
   sctp_rtt_sample(s, c->now - be_get_be64(s->hb + 8));

@@ -5,6 +5,7 @@
 
 static void sctp_reset_in(sctp_call* c, sctp_stream* t) {
   u16 sid = t->sid;
+  sctp_part_gone(c, t);
   sctp_rxq_purge_stream(c->s, sid, c->s->defer_tsn);
   t->in = 0;
   t->fl &= (u8) ~(SCTP_ST_DEFER | SCTP_ST_IN);
@@ -27,7 +28,10 @@ static void sctp_rst_end_one(sctp_stream* t, u32 result) {
     return;
   }
   t->fl &= (u8)~SCTP_ST_RST_SENT;
-  t->out = result <= SCTP_R_DONE ? 0 : t->out;
+  if (result <= SCTP_R_DONE) { /* both counters, RFC 8260 2.3.2 */
+    t->out  = 0;
+    t->uout = 0;
+  }
 }
 
 void sctp_rst_done(sctp_call* c, u32 result) {
@@ -73,42 +77,47 @@ static void sctp_rst_late(sctp_call* c) {
 /* Streams wanted and drained go into the next request; returns how
  * many. */
 static int sctp_rst_take(sctp_stream* t) {
-  if (!(t->fl & SCTP_ST_RST_WANT) || t->pend) {
+  if ((t->fl & (SCTP_ST_RST_WANT | SCTP_ST_ASKED)) != SCTP_ST_RST_WANT ||
+      t->pend) {
     return 0;
   }
   t->fl = (u8)((t->fl & ~SCTP_ST_RST_WANT) | SCTP_ST_RST_SENT);
   return 1;
 }
 
-static usz sctp_rst_collect(sctp* s) {
-  usz n = 0;
+static int sctp_rst_collect(sctp* s) {
+  u16 n = 0;
   for (usz i = 0; i < s->nstrm; i++) {
-    n += (usz)sctp_rst_take(&s->strm[i]);
+    if (sctp_rst_take(&s->strm[i])) {
+      s->rst_sid[n++] = s->strm[i].sid;
+    }
   }
-  return n;
+  s->rst_nsid = n;
+  return n > 0;
+}
+
+/* 5.1.2 A4: what the peer asked for goes alone, and names its request. */
+static int sctp_rst_pick(sctp* s) {
+  s->rst_ack = s->rst_peer - 1;
+  return sctp_ask_begin(s) || sctp_rst_collect(s);
 }
 
 /* 5.1.2, one request in flight (5.1.1). */
 static void sctp_rst_begin(sctp* s) {
-  if (s->rst_sent || !sctp_rst_collect(s)) {
+  if (s->rst_sent || !sctp_rst_pick(s)) {
     return;
   }
   s->rst_last = s->tx_tsn - 1;
-  s->rst_ack  = s->rst_peer - 1;
   s->rst_seq++;
   s->rst_sent = 1;
   s->rst_due  = 1;
 }
 
 static usz sctp_rst_sids(const sctp* s, u8* out) {
-  usz n = 0;
-  for (usz i = 0; i < s->nstrm; i++) {
-    if (s->strm[i].fl & SCTP_ST_RST_SENT) {
-      be_put_be16(out + 2 * n, s->strm[i].sid);
-      n++;
-    }
+  for (usz i = 0; i < s->rst_nsid; i++) {
+    be_put_be16(out + 2 * i, s->rst_sid[i]);
   }
-  return n;
+  return s->rst_nsid;
 }
 
 static void sctp_rst_write(sctp_call* c) {

@@ -4,6 +4,7 @@
 /* Internal to sctp: what the pieces call across files. */
 
 #include "app/webrtc/sctp/sctp_call_impl.h"
+#include "app/webrtc/sctp/sctp_rx_impl.h"
 #include "app/webrtc/sctp/sctp_tx_impl.h"
 
 /* sctp_in.c: a received packet. */
@@ -36,7 +37,7 @@ void sctp_die(sctp_call* c, int why);
 typedef struct {
   u32        tag, rwnd, tsn;
   u16        os, mis;
-  int        fwd, rst, zero, host;
+  int        fwd, rst, zero, host, idata, ifwd;
   wired_span cookie;
   u16        nunk;
   u8         unk[128]; /* unrecognized parameters to report */
@@ -60,7 +61,7 @@ u32 sctp_init_bad(const sctp_peerinit* p);
 /* ABORT to tag; the association, if any, is not touched. */
 void sctp_refuse(sctp_call* c, u32 tag, u32 cause);
 void sctp_send_cookie(sctp_call* c);
-u32  sctp_ext_bits(const sctp_peerinit* p);
+u32  sctp_ext_bits(const sctp* s, const sctp_peerinit* p);
 int  sctp_on_init_ack(sctp_call* c, const sctp_chunk* k);
 int  sctp_on_cookie(sctp_call* c, const sctp_chunk* k, u32 tag);
 int  sctp_on_cookie_ack(sctp_call* c, const sctp_chunk* k);
@@ -83,39 +84,8 @@ void sctp_tcb_peer(sctp* s, const sctp_peer* p);
 /* The entry of sid, made when new; 0 = table full. */
 sctp_stream* sctp_stream_get(sctp* s, u16 sid);
 sctp_stream* sctp_stream_find(const sctp* s, u16 sid);
-
-/* sctp_rx.c: DATA in, SACK out. */
-int  sctp_on_data(sctp_call* c, const sctp_chunk* k);
-void sctp_sack_due(sctp_call* c); /* 6.2: once per packet */
-void sctp_add_sack(sctp_call* c);
-int  sctp_rx_gap(const sctp* s);
-u32  sctp_rx_window(const sctp* s);
-/* sctp_rxmap.c: which TSNs were received. */
-int  sctp_rx_has(const sctp* s, u32 tsn);
-void sctp_rx_mark(sctp* s, u32 tsn);
-void sctp_rx_revoke(sctp* s, u32 tsn);
-void sctp_rx_skip_to(sctp* s, u32 tsn);
-/* sctp_rxblk.c: the blocks of a chunk. */
-u16  sctp_blocks(usz len);
-u16  sctp_blk_put(sctp* s, wired_span data);
-void sctp_blk_free(sctp* s, const sctp_rxent* e);
-void sctp_blk_get(const sctp* s, const sctp_rxent* e, u8* out);
-/* sctp_rxq.c: what is held, by TSN; sctp_rxmsg.c: messages out of it. */
-/* Index of the first entry at or after tsn. */
-usz sctp_rxq_at(const sctp* s, u32 tsn);
-/* Remove entries [a, b). */
-void sctp_rxq_cut(sctp* s, usz a, usz b);
-/* The run [*a, *b) around entry i; 1 = it is a whole message. */
-int  sctp_rxq_run(const sctp* s, usz i, usz* a, usz* b);
-int  sctp_rxq_put(sctp* s, const sctp_rxent* e, wired_span data);
-void sctp_rxq_deliver(sctp_call* c, u32 tsn);
-void sctp_rxq_drain(sctp_call* c, u16 sid);
-void sctp_rxq_drain_to(sctp_call* c, u16 sid, u16 ssn);
-void sctp_rxq_purge(sctp* s, u32 tsn);
-void sctp_rxq_purge_stream(sctp* s, u16 sid, u32 tsn);
-void sctp_rxq_reset(sctp* s);
-/* After each packet: end an association that holds a message too long. */
-void sctp_rxq_check_age(sctp_call* c);
+/* Flags off and on, of every stream that has all of with. */
+void sctp_streams_flag(sctp* s, u8 with, u8 off, u8 on);
 
 /* sctp_rst.c (requests and answers in) and sctp_rstout.c: RFC 6525. */
 void sctp_rst_done(sctp_call* c, u32 result);
@@ -124,7 +94,10 @@ void sctp_rst_perform(sctp_call* c);
 /* seq is the request we have in flight. */
 int sctp_rst_named(const sctp* s, u32 seq);
 u32 sctp_req_out(sctp_call* c, wired_span p);
-u32 sctp_req_in(sctp_call* c, wired_span p);
+u32 sctp_req_in(sctp_call* c, wired_span p); /* sctp_rstask.c */
+/* Our request in answer to the peer's, once its streams are drained; 1 =
+ * it is the one to send now. */
+int sctp_ask_begin(sctp* s);
 /* The answer to a request that is not the next one. */
 u32  sctp_req_other(const sctp* s, u32 seq);
 u32  sctp_req_denied(sctp_call* c, wired_span p);

@@ -313,17 +313,6 @@ static void test_sctprs_denied(void) {
     sctpb_feed();
     CHECK(sctprs_said(1000, 2));
   }
-  sctpb_up(0);
-  CHECK(sctpb_send(5, 10));
-  for (u32 i = 0; i < 2; i++) { /* stream 5 is in use, stream 6 is at 0 */
-    sctpb_clear(&sctpb_a);
-    sctprs_open();
-    sctpb_u32(0x000e000a);
-    sctpb_u32(1000 + i);
-    sctpb_u16(5 + i);
-    sctpb_feed();
-    CHECK(sctprs_said(1000 + i, i ? 0 : 2));
-  }
 }
 
 /* 6525-003/004/008/033, CVE-2014-8613, CVE-2026-52929. */

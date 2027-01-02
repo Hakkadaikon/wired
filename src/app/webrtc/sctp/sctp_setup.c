@@ -83,9 +83,12 @@ static int sctp_ck_ours(const sctp* s, u32* w) {
   return sctp_rand32(&w[SCTP_CK_MY_TAG]) && sctp_rand32(&w[SCTP_CK_MY_TSN]);
 }
 
-u32 sctp_ext_bits(const sctp_peerinit* p) {
+/* I-DATA is of use when both offer it (RFC 8260 2.2.1). */
+u32 sctp_ext_bits(const sctp* s, const sctp_peerinit* p) {
+  u32 il = (u32)(p->idata * SCTP_X_IDATA | p->ifwd * SCTP_X_IFWD);
   return (u32)(p->fwd * SCTP_X_FWD | p->rst * SCTP_X_RST |
-               p->zero * SCTP_X_ZERO);
+               p->zero * SCTP_X_ZERO) |
+         (s->cfg.interleave ? il : 0);
 }
 
 static void sctp_ck_peer(const sctp* s, const sctp_peerinit* p, u32* w) {
@@ -96,7 +99,7 @@ static void sctp_ck_peer(const sctp* s, const sctp_peerinit* p, u32* w) {
   w[SCTP_CK_TIE_MY]   = tie ? s->tie[0] : 0;
   w[SCTP_CK_TIE_PEER] = tie ? s->tie[1] : 0;
   w[SCTP_CK_STREAMS]  = (u32)p->mis << 16 | p->os;
-  w[SCTP_CK_EXT]      = sctp_ext_bits(p);
+  w[SCTP_CK_EXT]      = sctp_ext_bits(s, p);
 }
 
 /* Each reported parameter inside an Unrecognized Parameter (3.3.3.1). */

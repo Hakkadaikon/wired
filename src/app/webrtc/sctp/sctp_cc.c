@@ -2,7 +2,7 @@
 
 /* Congestion control, RFC 9260 7.2, for the one path there is. */
 
-#define SCTP_CWND_FLOOR ((usz)4 * SCTP_PMDCS)
+static u32 sctp_cwnd_floor(const sctp* s) { return 4 * sctp_pmdcs(s); }
 
 /* 7.2.1: min(4 * PMDCS, max(2 * PMDCS, 4344)). DTLS hides whether the
  * path is IPv4 (4404) or IPv6, so the smaller of the two. */
@@ -21,7 +21,7 @@ void sctp_cc_init(sctp* s) {
 
 static void sctp_slow_start(sctp* s, u32 bytes, int full) {
   if (full && !s->recovery) {
-    s->cwnd += (u32)u64_min(bytes, SCTP_PMDCS);
+    s->cwnd += (u32)u64_min(bytes, sctp_pmdcs(s));
   }
 }
 
@@ -35,7 +35,7 @@ static void sctp_avoidance(sctp* s, u32 bytes, int full) {
     return;
   }
   s->pba -= s->cwnd;
-  s->cwnd += SCTP_PMDCS;
+  s->cwnd += sctp_pmdcs(s);
 }
 
 /* A SACK newly acknowledged bytes; flight_before is the flight size it
@@ -54,20 +54,20 @@ void sctp_cc_acked(sctp* s, u32 bytes, u32 flight_before) {
 
 /* 7.2.3. */
 void sctp_cc_loss(sctp* s) {
-  s->ssthresh = (u32)u64_max(s->cwnd / 2, SCTP_CWND_FLOOR);
+  s->ssthresh = (u32)u64_max(s->cwnd / 2, sctp_cwnd_floor(s));
   s->cwnd     = s->ssthresh;
   s->pba      = 0;
 }
 
 void sctp_cc_timeout(sctp* s) {
   sctp_cc_loss(s);
-  s->cwnd     = SCTP_PMDCS;
+  s->cwnd     = sctp_pmdcs(s);
   s->recovery = 0;
   s->after_to = 1;
 }
 
 static int sctp_cc_decays(const sctp* s, u64 idle) {
-  return idle >= s->rto && s->cwnd > SCTP_CWND_FLOOR;
+  return idle >= s->rto && s->cwnd > sctp_cwnd_floor(s);
 }
 
 /* 7.2.1: half the window for every RTO without data. */
@@ -83,12 +83,12 @@ void sctp_cc_idle(sctp_call* c) {
   }
   s->ssthresh = s->cwnd;
   while (sctp_cc_decays(s, idle)) {
-    s->cwnd = (u32)u64_max(s->cwnd / 2, SCTP_CWND_FLOOR);
+    s->cwnd = (u32)u64_max(s->cwnd / 2, sctp_cwnd_floor(s));
     idle -= s->rto;
   }
 }
 
-void sctp_path_changed(sctp* s) {
+void sctp_cc_path(sctp* s) {
   s->cwnd     = SCTP_CWND_INITIAL;
   s->ssthresh = 0x7fffffff;
   s->pba      = 0;

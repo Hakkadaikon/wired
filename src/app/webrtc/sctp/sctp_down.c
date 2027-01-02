@@ -24,6 +24,7 @@ static void sctp_enter(sctp_call* c, int state) {
   c->s->tm[SCTP_THB]    = 0;
   c->s->tm[SCTP_THBACK] = 0;
   c->s->tm[SCTP_TRST]   = 0;
+  c->s->tm[SCTP_TPMTU]  = 0;
 }
 
 /* SHUTDOWN-SENT: every packet with DATA gets a SHUTDOWN at once. */

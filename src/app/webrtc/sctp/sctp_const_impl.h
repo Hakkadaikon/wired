@@ -3,7 +3,8 @@
 
 /* Internal to sctp: numbers of the RFCs and of our limits. */
 
-/* Chunk types (RFC 9260 3.2, RFC 3758 3.2, RFC 6525 3.1). */
+/* Chunk types (RFC 9260 3.2, RFC 3758 3.2, RFC 4820 3, RFC 6525 3.1,
+ * RFC 8260 5). */
 enum {
   SCTP_C_DATA       = 0,
   SCTP_C_INIT       = 1,
@@ -18,8 +19,11 @@ enum {
   SCTP_C_COOKIE     = 10,
   SCTP_C_COOKIE_ACK = 11,
   SCTP_C_SHUT_DONE  = 14,
+  SCTP_C_IDATA      = 64,
   SCTP_C_RECONFIG   = 130,
+  SCTP_C_PAD        = 132,
   SCTP_C_FWD_TSN    = 192,
+  SCTP_C_IFWD_TSN   = 194,
 };
 
 /* Error causes, 3.3.10. */
@@ -49,11 +53,8 @@ enum {
 
 #define SCTP_HDR 12 /* common header */
 #define SCTP_DATA_HDR 16
-
-/* PMDCS (the packet less its header) and the data put in one chunk: a
- * SACK without gaps (16) still fits beside it (6.9). */
-#define SCTP_PMDCS (SCTP_MTU - SCTP_HDR)
-#define SCTP_FRAG (SCTP_PMDCS - SCTP_DATA_HDR - 16)
+#define SCTP_IDATA_HDR 20
+#define SCTP_SACK_LEN 16 /* without gaps */
 
 /* Room other control chunks leave for the SACK: one packet carries every
  * control chunk sent in answer to a packet (12.4). */
@@ -87,6 +88,30 @@ enum {
 
 #define SCTP_STREAM_MAX 65535 /* OS and MIS: RFC 8831 6.2 */
 
+/* RFC 8899 5.1, in ms: PROBE_TIMER longer than 15 seconds, and the
+ * PMTU_RAISE_TIMER. */
+#define SCTP_PM_PROBE_MS 16000
+#define SCTP_PM_RAISE_MS 600000
+#define SCTP_PM_PROBES 3 /* MAX_PROBES */
+
+/* RFC 8899 5.2. */
+enum {
+  SCTP_PM_OFF, /* DISABLED */
+  SCTP_PM_BASE,
+  SCTP_PM_SEARCH,
+  SCTP_PM_DONE,
+  SCTP_PM_ERROR,
+};
+
+/* Weight of a stream without one: "normal" (RFC 8831 6.4). */
+#define SCTP_WEIGHT 256
+/* Virtual time of a byte at weight 1. */
+#define SCTP_VT_SCALE 65536
+
+/* An Incoming SSN Reset Request not yet answered with our own request: for
+ * the streams it lists, or for all. */
+enum { SCTP_ASK_NONE, SCTP_ASK_SOME, SCTP_ASK_ALL };
+
 enum { SCTP_SACK_NONE, SCTP_SACK_LATER, SCTP_SACK_NOW };
 
 enum {
@@ -95,13 +120,14 @@ enum {
   SCTP_TX_RTX,       /* marked for retransmission */
   SCTP_TX_ACKED,     /* by a Gap Ack Block */
   SCTP_TX_ABANDONED, /* has a TSN: FORWARD TSN skips it */
-  SCTP_TX_DEAD,      /* abandoned before it got a TSN */
 };
 
 #define SCTP_ST_RST_WANT 1 /* reset our side once it is drained */
 #define SCTP_ST_RST_SENT 2 /* in the request in flight */
 #define SCTP_ST_DEFER 4    /* the peer's reset waits for its TSN */
 #define SCTP_ST_IN 8       /* ordered data came since the last reset */
+#define SCTP_ST_PART 16    /* a message is under partial delivery */
+#define SCTP_ST_ASKED 32   /* in the request of the peer under way */
 
 /* Checksum of the packet under construction (RFC 9653 5.2). */
 enum { SCTP_SUM_AUTO, SCTP_SUM_CRC };
@@ -139,6 +165,8 @@ enum {
 #define SCTP_X_FWD 1
 #define SCTP_X_RST 2
 #define SCTP_X_ZERO 4
+#define SCTP_X_IDATA 8
+#define SCTP_X_IFWD 16
 #define SCTP_CK_BODY ((usz)4 * SCTP_CK_WORDS)
 #define SCTP_COOKIE_LEN (SCTP_CK_BODY + 32)
 
@@ -151,6 +179,7 @@ enum {
   SCTP_R_BUSY,
   SCTP_R_BAD_SEQ,
   SCTP_R_PROGRESS,
+  SCTP_R_SILENT, /* ours: our request in the same packet is the answer */
 };
 
 #endif

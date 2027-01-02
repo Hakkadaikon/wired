@@ -9,6 +9,7 @@ static void sctp_established(sctp_call* c) {
   s->errors      = 0;
   s->rto         = SCTP_RTO_INITIAL;
   sctp_hb_arm(c);
+  sctp_pm_start(c);
   c->io->on_up(c->io->ctx);
 }
 

@@ -1,11 +1,13 @@
 /* libFuzzer harness for SCTP over DTLS and the data channels on it
- * (RFC 9260, 8832, 3758, 6525). The input is a script of packets and calls.
- * Byte 0 picks the mode: bit 0 feeds raw packets to a fresh association,
- * otherwise an established one gets chunks in well-formed packets (tag and
- * TSN filled in), so that the fuzzer reaches the state behind them. Each
- * step is a length byte pair and that many bytes. Checked: every packet out
- * is 16 .. SCTP_MTU bytes with chunk lengths that walk to its end and
- * messages are at most SCTP_MSG_MAX; else abort.
+ * (RFC 9260, 8832, 3758, 6525, 8260, 8899). The input is a script of packets
+ * and calls. Byte 0 picks the mode: bit 0 feeds raw packets to a fresh
+ * association, otherwise an established one gets chunks in well-formed
+ * packets (tag and TSN filled in), so that the fuzzer reaches the state
+ * behind them. Bit 1 adds I-DATA and path MTU discovery. Each step is a
+ * length byte pair and that many bytes. Checked: every packet out is 16 ..
+ * SCTP_MTU bytes (FZ_MAX_PKT with bit 1) with chunk lengths that walk to its
+ * end, messages are at most SCTP_MSG_MAX, and both stores account for every
+ * block; else abort.
  * Hosted build only -- mirrors tests/run.c's unity-include style, but this
  * file itself may use the standard library since it lives outside src/.
  * Seeds: fuzz/corpus/fuzz_sctp/. */
@@ -18,6 +20,7 @@
 #include "app/webrtc/dcep/rtcdc_chan.c"
 #include "app/webrtc/dcep/rtcdc_dcep.c"
 #include "app/webrtc/dcep/rtcdc_ev.c"
+#include "app/webrtc/dcep/rtcdc_part.c"
 #include "app/webrtc/sctp/sctp.c"
 #include "app/webrtc/sctp/sctp_ack.c"
 #include "app/webrtc/sctp/sctp_acked.c"
@@ -28,13 +31,17 @@
 #include "app/webrtc/sctp/sctp_down.c"
 #include "app/webrtc/sctp/sctp_drop.c"
 #include "app/webrtc/sctp/sctp_fwd.c"
+#include "app/webrtc/sctp/sctp_fwdin.c"
 #include "app/webrtc/sctp/sctp_hb.c"
 #include "app/webrtc/sctp/sctp_in.c"
 #include "app/webrtc/sctp/sctp_initack.c"
 #include "app/webrtc/sctp/sctp_lost.c"
 #include "app/webrtc/sctp/sctp_param.c"
 #include "app/webrtc/sctp/sctp_pkt.c"
+#include "app/webrtc/sctp/sctp_pmtu.c"
+#include "app/webrtc/sctp/sctp_relieve.c"
 #include "app/webrtc/sctp/sctp_rst.c"
+#include "app/webrtc/sctp/sctp_rstask.c"
 #include "app/webrtc/sctp/sctp_rstout.c"
 #include "app/webrtc/sctp/sctp_rstreq.c"
 #include "app/webrtc/sctp/sctp_rtt.c"
@@ -42,15 +49,20 @@
 #include "app/webrtc/sctp/sctp_rxblk.c"
 #include "app/webrtc/sctp/sctp_rxmap.c"
 #include "app/webrtc/sctp/sctp_rxmsg.c"
+#include "app/webrtc/sctp/sctp_rxorder.c"
+#include "app/webrtc/sctp/sctp_rxpart.c"
 #include "app/webrtc/sctp/sctp_rxpurge.c"
 #include "app/webrtc/sctp/sctp_rxq.c"
 #include "app/webrtc/sctp/sctp_sackout.c"
+#include "app/webrtc/sctp/sctp_sched.c"
 #include "app/webrtc/sctp/sctp_setup.c"
 #include "app/webrtc/sctp/sctp_stream.c"
 #include "app/webrtc/sctp/sctp_t3.c"
 #include "app/webrtc/sctp/sctp_tcb.c"
 #include "app/webrtc/sctp/sctp_tx.c"
+#include "app/webrtc/sctp/sctp_txadd.c"
 #include "app/webrtc/sctp/sctp_txq.c"
+#include "app/webrtc/sctp/sctp_txsent.c"
 #include "common/bytes/crc/crc32.c"
 #include "common/platform/rng/rng.c"
 #include "crypto/symmetric/hash/hash/hmac.c"
@@ -61,11 +73,15 @@
 
 static rtcdc fz_d;
 static u64   fz_now;
+static int   fz_ext;    /* bit 1 of the mode */
+static u8    fz_hb[12]; /* info of the last path MTU probe */
+
+#define FZ_MAX_PKT 1412
 
 /* 12 bytes of header, then chunks up to the end. */
 static void fz_walk(wired_span p) {
   usz at = 12;
-  if (p.n < 16 || p.n > SCTP_MTU) {
+  if (p.n < 16 || p.n > (fz_ext ? FZ_MAX_PKT : SCTP_MTU)) {
     abort();
   }
   while (at < p.n) {
@@ -80,6 +96,9 @@ static void fz_walk(wired_span p) {
 static void fz_send(void* ctx, wired_span p) {
   (void)ctx;
   fz_walk(p);
+  if (p.n >= SCTP_MTU && p.p[12] == 4) {
+    memcpy(fz_hb, p.p + 16, sizeof fz_hb);
+  }
 }
 
 static void fz_none(void* ctx) { (void)ctx; }
@@ -102,7 +121,7 @@ static void fz_open(void* ctx, u16 sid, wired_span l, wired_span p) {
 /* Echo; the first byte may ask for more. */
 static void fz_msg(void* ctx, u16 sid, int text, wired_span m) {
   (void)ctx;
-  if (m.n > SCTP_MSG_MAX) {
+  if (m.n > SCTP_MSG_MAX || sctp_state(&fz_d.s) == SCTP_CLOSED) {
     abort();
   }
   (void)rtcdc_send(&fz_d, fz_now, sid, text, m, &fz_io);
@@ -145,6 +164,8 @@ static void fz_packet(u32 tag, const u8* p, usz n) {
 static void fz_establish(void) {
   static const u8 exts[] = {0xc0, 0, 0, 4, 0x80, 8, 0, 6, 130, 192,
                             0,    0, 0, 7, 0,    8, 1, 2, 3,   4};
+  static const u8 il[]   = {0xc0, 0,   0, 4, 0x80, 8, 0, 8, 130, 192,
+                            64,   194, 0, 7, 0,    8, 1, 2, 3,   4};
   static const u8 ack[4] = {11, 0, 0, 4};
   u8              b[20 + sizeof exts];
   memset(b, 0, sizeof b);
@@ -155,30 +176,39 @@ static void fz_establish(void) {
   be_put_be16(b + 12, 65535);
   be_put_be16(b + 14, 65535);
   be_put_be32(b + 16, 1000);
-  memcpy(b + 20, exts, sizeof exts);
+  memcpy(b + 20, fz_ext ? il : exts, sizeof exts);
   fz_packet(fz_d.s.my_tag, b, sizeof b);
   fz_packet(fz_d.s.my_tag, ack, 4);
 }
 
-static void fz_setup(int raw) {
-  static int     done[2];
-  static rtcdc   keep[2];
+static void fz_first(int raw) {
   const sctp_cfg cfg = {
-      .local_port = 5000, .remote_port = 5000, .zero_csum = 1};
-  fz_now = 1000000;
-  if (!done[raw]) {
-    done[raw] = 1;
-    if (!rtcdc_init(&fz_d, &cfg, 0)) {
-      abort();
-    }
-    memset(fz_d.s.key, 1, sizeof fz_d.s.key);
-    if (!raw) {
-      rtcdc_connect(&fz_d, fz_now, &fz_io);
-      fz_establish();
-    }
-    memcpy(&keep[raw], &fz_d, sizeof fz_d);
+      .local_port  = 5000,
+      .remote_port = 5000,
+      .zero_csum   = 1,
+      .max_pkt     = fz_ext ? FZ_MAX_PKT : 0,
+      .interleave  = fz_ext};
+  if (!rtcdc_init(&fz_d, &cfg, 0)) {
+    abort();
   }
-  memcpy(&fz_d, &keep[raw], sizeof fz_d);
+  memset(fz_d.s.key, 1, sizeof fz_d.s.key);
+  if (!raw) {
+    rtcdc_connect(&fz_d, fz_now, &fz_io);
+    fz_establish();
+  }
+}
+
+static void fz_setup(u8 mode) {
+  static int   done[4];
+  static rtcdc keep[4];
+  fz_now = 1000000;
+  fz_ext = mode >> 1;
+  if (!done[mode]) {
+    done[mode] = 1;
+    fz_first(mode & 1);
+    memcpy(&keep[mode], &fz_d, sizeof fz_d);
+  }
+  memcpy(&fz_d, &keep[mode], sizeof fz_d);
 }
 
 /* TSNs near the edge: a DATA chunk's first TSN byte pair 0xffff becomes
@@ -209,8 +239,29 @@ static void fz_step(int raw, const u8* p, usz n) {
   }
 }
 
+/* The peer's answer to the last probe. */
+static void fz_probed(void) {
+  u8 b[4 + sizeof fz_hb] = {5, 0, 0, sizeof b};
+  memcpy(b + 4, fz_hb, sizeof fz_hb);
+  fz_packet(fz_d.s.my_tag, b, sizeof b);
+}
+
+/* Thirty pieces of a large message on a stream, to fill the store with few
+ * input bytes; the first has the B bit, none the E bit. */
+static void fz_burst(u8 arg) {
+  static u8 b[1020] = {64, 0, 1020 >> 8, 1020 & 0xff};
+  for (u32 i = 0; i < 30; i++) {
+    b[1] = (u8)((i + (arg >> 5) == 0) << 1);
+    be_put_be32(b + 4, fz_d.s.rx_cum + 1);
+    be_put_be16(b + 8, arg & 31);
+    be_put_be32(b + 12, 1);
+    be_put_be32(b + 16, b[1] ? 53 : (arg >> 5) * 30 + i);
+    fz_packet(fz_d.s.my_tag, b, sizeof b);
+  }
+}
+
 static void fz_call(u8 op, u8 arg) {
-  const rtcdc_opt o = {arg & 1, (u16)(arg >> 1) % 3, arg};
+  const rtcdc_opt o = {arg & 1, (u16)(arg >> 1) % 3, arg, arg};
   static u8       big[SCTP_MSG_MAX];
   fz_now += 8u * arg;
   if (op == 1) {
@@ -222,8 +273,56 @@ static void fz_call(u8 op, u8 arg) {
   } else if (op == 3) {
     (void)rtcdc_send(
         &fz_d, fz_now, arg & 7, 0, wired_span_of(big, 255u * arg), &fz_io);
+  } else if (op == 5) {
+    fz_probed();
+  } else if (op == 6) {
+    sctp_path_changed(&fz_d.s);
+  } else if (op == 7) {
+    fz_burst(arg);
   } else {
     rtcdc_close(&fz_d, fz_now, arg & 7, &fz_io);
+  }
+}
+
+/* What is held is sorted, entry by entry, and no run is too long. */
+static void fz_order(void) {
+  const sctp* s = &fz_d.s;
+  usz         a, b;
+  for (usz i = 1; i < s->rx_n; i++) {
+    for (usz k = 0; k < i; k++) {
+      if (!sctp_rx_before(s, &s->rxq[k], &s->rxq[i])) {
+        abort();
+      }
+    }
+  }
+  for (usz i = 0; i < s->rx_n; i = b) {
+    (void)sctp_rxq_run(s, i, &a, &b);
+    if (a != i || sctp_rxq_size(s, a, b) > SCTP_MSG_MAX) {
+      abort();
+    }
+  }
+}
+
+/* What is not free is held by a chunk. */
+static void fz_account(void) {
+  const sctp* s = &fz_d.s;
+  usz         n = s->rx_nfree, bytes = 0;
+  for (usz i = 0; i < s->rx_n; i++) {
+    n += sctp_blocks(s->rxq[i].len);
+  }
+  for (u32 i = s->tx_una; i != s->tx_nxt; i++) {
+    bytes += sctp_tx_at(&fz_d.s, i)->len;
+  }
+  for (usz i = 0; i < s->nstrm; i++) {
+    u16 at = s->strm[i].head;
+    for (u16 k = 0; k < s->strm[i].pend; k++) {
+      bytes += s->txq[at].len;
+      at = s->txq[at].next;
+    }
+  }
+  if (sctp_state(s) != SCTP_CLOSED &&
+      (n != SCTP_RX_BLOCKS || bytes != s->tx_held)) {
+    abort();
   }
 }
 
@@ -234,7 +333,7 @@ int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     return 0;
   }
   raw = data[0] & 1;
-  fz_setup(raw);
+  fz_setup(data[0] & 3);
   while (at + 2 <= size) {
     size_t n  = (size_t)(data[at] & 7) << 8 | data[at + 1];
     u8     op = data[at] >> 5;
@@ -246,7 +345,9 @@ int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     n = n < size - at ? n : size - at;
     fz_step(raw, data + at, n < 1400 ? n : 1400);
     at += n;
+    fz_order();
   }
   rtcdc_tick(&fz_d, fz_now + 100000, &fz_io);
+  fz_account();
   return 0;
 }

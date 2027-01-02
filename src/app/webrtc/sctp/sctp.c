@@ -26,6 +26,7 @@ void sctp_die(sctp_call* c, int why) {
   c->s->state = SCTP_CLOSED;
   c->data     = 0;
   sctp_tcb_ours(c->s, 0, 0);
+  sctp_rxq_reset(c->s); /* nothing is delivered after on_down */
   c->s->sack = SCTP_SACK_NONE;
   c->io->on_down(c->io->ctx, why);
 }
@@ -92,6 +93,7 @@ void sctp_on_packet(sctp* s, u64 now_ms, wired_span pkt, const sctp_io* io) {
   sctp_call c;
   sctp_begin(&c, s, now_ms, io);
   sctp_receive(&c, pkt);
+  sctp_part_relieve(&c);
   sctp_rxq_check_age(&c);
   sctp_end(&c);
 }
@@ -103,7 +105,7 @@ static void sctp_expire(sctp_call* c, usz i) {
       [SCTP_T1] = sctp_t1,         [SCTP_T2] = sctp_t2,
       [SCTP_T3] = sctp_t3,         [SCTP_TRST] = sctp_trst,
       [SCTP_TSACK] = sctp_tsack,   [SCTP_THB] = sctp_thb,
-      [SCTP_THBACK] = sctp_thback,
+      [SCTP_THBACK] = sctp_thback, [SCTP_TPMTU] = sctp_tpmtu,
   };
   u64 at = c->s->tm[i];
   if (at && at <= c->now) {

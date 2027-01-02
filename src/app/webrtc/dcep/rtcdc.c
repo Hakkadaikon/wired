@@ -7,6 +7,7 @@ int rtcdc_init(rtcdc* d, const sctp_cfg* cfg, int dtls_client) {
   for (usz i = 0; i < RTCDC_MAX; i++) {
     d->ch[i].st = RTCDC_FREE;
   }
+  rtcdc_part_reset(d);
   return sctp_init(&d->s, cfg);
 }
 
@@ -110,6 +111,7 @@ int rtcdc_send(
   o.unordered = ch->opt.unordered & ch->heard; /* RFC 8832 6 */
   o.pr_kind   = ch->opt.pr_kind;
   o.pr_value  = ch->opt.pr_value;
+  o.weight    = ch->opt.priority;
   rtcdc_begin(&c, d, now_ms, io);
   return sctp_send(&d->s, now_ms, &o, rtcdc_body(msg), &c.sio);
 }

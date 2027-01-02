@@ -1,7 +1,7 @@
 #include "app/webrtc/sctp/sctp_impl.h"
 
 /* INIT and INIT ACK bodies: RFC 9260 3.3.2, 3.3.3, RFC 3758 3.1, RFC 5061
- * 4.2.7 (Supported Extensions), RFC 9653 4. */
+ * 4.2.7 (Supported Extensions), RFC 8260 2.2.1, RFC 9653 4. */
 
 #define SCTP_P_COOKIE 7
 #define SCTP_P_HOST 11
@@ -35,10 +35,16 @@ static void sctp_p_zero(sctp_peerinit* p, wired_span v) {
   p->zero = sctp_is_edmid(v);
 }
 
+static int sctp_ext_has(wired_span v, u8 type) {
+  return bytes_find(v, 0, type) < v.n;
+}
+
 /* pion declares FORWARD TSN only here, not with its own parameter. */
 static void sctp_p_ext(sctp_peerinit* p, wired_span v) {
-  p->rst = bytes_find(v, 0, SCTP_C_RECONFIG) < v.n;
-  p->fwd |= bytes_find(v, 0, SCTP_C_FWD_TSN) < v.n;
+  p->rst = sctp_ext_has(v, SCTP_C_RECONFIG);
+  p->fwd |= sctp_ext_has(v, SCTP_C_FWD_TSN);
+  p->idata = sctp_ext_has(v, SCTP_C_IDATA);
+  p->ifwd  = sctp_ext_has(v, SCTP_C_IFWD_TSN);
 }
 
 static const struct {
@@ -112,6 +118,17 @@ int sctp_parse_init(wired_span body, sctp_peerinit* p) {
   return 1;
 }
 
+/* Supported Extensions, 8 bytes in all: RFC 8260 2.2.1 when we offer
+ * it. */
+static void sctp_write_exts(const sctp* s, u8* p) {
+  static const u8 ext[4] = {
+      SCTP_C_RECONFIG, SCTP_C_FWD_TSN, SCTP_C_IDATA, SCTP_C_IFWD_TSN};
+  usz n = s->cfg.interleave ? 4 : 2;
+  sctp_put_tlv(p, SCTP_P_EXT, 4 + n);
+  bytes_memset(p + 4, 0, 4);
+  bytes_memcpy(p + 4, ext, n);
+}
+
 usz sctp_write_init(const sctp* s, u8* p, u32 tag, u32 tsn, u16 os) {
   be_put_be32(p, tag);
   be_put_be32(p + 4, SCTP_RWND);
@@ -119,11 +136,7 @@ usz sctp_write_init(const sctp* s, u8* p, u32 tag, u32 tsn, u16 os) {
   be_put_be16(p + 10, SCTP_STREAM_MAX);
   be_put_be32(p + 12, tsn);
   sctp_put_tlv(p + 16, SCTP_P_FWD, 4);
-  sctp_put_tlv(p + 20, SCTP_P_EXT, 6);
-  p[24] = SCTP_C_RECONFIG;
-  p[25] = SCTP_C_FWD_TSN;
-  p[26] = 0;
-  p[27] = 0;
+  sctp_write_exts(s, p + 20);
   if (!s->cfg.zero_csum) {
     return 28;
   }
