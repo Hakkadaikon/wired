@@ -191,12 +191,14 @@ static wired_srvrun_opt csr_run;
 static u8               csr_b[RTCSDP_ANSWER_MAX];
 static wired_obuf       csr_out = {csr_b, sizeof csr_b, 0};
 
-/* A server with room A, the clock of the run being the real one. */
+/* A server with room A, the clock of the run being the real one: the room,
+ * created near 0, must not end on a host that has been up for hours. */
 static void csr_start(int rtc, int stun) {
   rtx_init(0);
-  rtx_v.goaway_uri = "";
-  csr_run          = (wired_srvrun_opt){0};
-  csr_cfg          = (chatcfg){
+  rtx_v.gate.rooms.lifetime_ms = (u64)-1;
+  rtx_v.goaway_uri             = "";
+  csr_run                      = (wired_srvrun_opt){0};
+  csr_cfg                      = (chatcfg){
       .rtc = rtc, .rtc_stun = stun, .rtc_ip = {192, 0, 2, 9}, .opt.port = 4433};
   csr_run.on_step = chatsrv_on_step;
   chatsrv_rtc_setup(&rtx_v, &csr_run, &csr_cfg);
