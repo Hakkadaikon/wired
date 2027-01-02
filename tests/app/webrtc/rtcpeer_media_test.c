@@ -381,16 +381,14 @@ static int rtcpet_frame_is(usz n) {
       wired_span_of(rtcpet_f, n));
 }
 
-/* What the last RTCP packet to the browser has: NACKed numbers and PLIs. */
+/* What the browser was told since rtcpet_listen: NACKed numbers and PLIs. */
 static int rtcpet_fb(const rtcpet_br* b, u16* seq, int* pli) {
-  wired_span dg  = wired_span_of(b->rtcp_b, b->rtcp_len);
-  usz        off = 0;
-  rtcp_pkt   k;
-  rtcp_fb    fb;
-  int        n = 0;
-  *pli         = 0;
-  CHECK(rtcp_check(dg, 1));
-  while (rtcp_next(dg, &off, &k)) {
+  usz      off = 0;
+  rtcp_pkt k;
+  rtcp_fb  fb;
+  int      n = 0;
+  *pli       = 0;
+  while (rtcp_next(rtcpet_heard(b), &off, &k)) {
     u32 pos = 0;
     if (rtcp_get_fb(&k, RTCP_PT_RTPFB, RTCP_FMT_NACK, &fb)) {
       CHECK(fb.media == 1001);
@@ -420,9 +418,9 @@ static void test_rtcpeer_video_repairs(void) {
   rtcpet_videos(b, 3, 5);
   CHECK(rtcpet_a.frames == 1);
   for (int i = 0; i < 20 && !asked; i++) {
-    b->rtcp_len = 0;
+    rtcpet_listen(b);
     rtcpet_wait(b, 10);
-    asked = b->rtcp_len ? rtcpet_fb(b, seq, &pli) : 0;
+    asked = rtcpet_fb(b, seq, &pli);
   }
   CHECK(asked == 1 && seq[0] == b->seq[1] - 3 && pli == 0);
   rtcpet_video(b, 2);
@@ -444,12 +442,10 @@ static void test_rtcpeer_video_asks_for_key(void) {
   for (int i = 0; i < 100; i++) {
     rtcpet_frame(b, 500, 0, 96000 + 3000 * (u32)i);
     rtcpet_videos(b, 0, 1);
-    b->rtcp_len = 0;
+    rtcpet_listen(b);
     rtcpet_wait(b, 20);
-    if (b->rtcp_len) {
-      (void)rtcpet_fb(b, seq, &pli);
-      plis += pli;
-    }
+    (void)rtcpet_fb(b, seq, &pli);
+    plis += pli;
   }
   CHECK(rtcpet_a.frames == 1 && plis >= 2 && plis <= 4);
   rtcpet_frame(b, 3000, 1, 900000);
@@ -471,12 +467,10 @@ static void test_rtcpeer_ask_key(void) {
   wired_rtc_ask_key(&rtcpet_r, 0, 4); /* the browser does not send there */
   wired_rtc_ask_key(&rtcpet_r, 0, 99);
   for (int i = 0; i < 30; i++) {
-    b->rtcp_len = 0;
+    rtcpet_listen(b);
     rtcpet_wait(b, 10);
-    if (b->rtcp_len) {
-      (void)rtcpet_fb(b, seq, &pli);
-      plis += pli;
-    }
+    (void)rtcpet_fb(b, seq, &pli);
+    plis += pli;
   }
   CHECK(plis == 1);
 }
@@ -498,13 +492,14 @@ static void test_rtcpeer_rsize_for_video_only(void) {
     rtcpet_videos(b, 0, 3);
     rtcpet_wait(b, 400);
     wired_rtc_ask_key(&rtcpet_r, 0, 1);
-    b->rtcp_n = 0;
-    for (int i = 0; i < 100 && !b->rtcp_n; i++) {
+    pli = 0;
+    for (int i = 0; i < 100 && !pli; i++) {
+      rtcpet_listen(b);
       rtcpet_wait(b, 10);
+      (void)rtcpet_fb(b, seq, &pli);
     }
-    (void)rtcpet_fb(b, seq, &pli);
-    CHECK(pli == 1 && (b->rtcp_b[1] == RTCP_PT_PSFB) == all);
-    CHECK(all || rtcp_check(wired_span_of(b->rtcp_b, b->rtcp_len), 0));
+    CHECK(pli == 1 && (b->heard_b[1] == RTCP_PT_PSFB) == all);
+    CHECK(all || rtcp_check(rtcpet_heard(b), 0));
   }
 }
 
@@ -574,9 +569,9 @@ static void test_rtcpeer_reports_take_turns(void) {
     for (usz m = 0; m < 16; m++) {
       CHECK(wired_rtc_send_rtp(&rtcpet_r, 0, m, 0, 0, rtcpet_cs("x")));
     }
-    b->rtcp_len = 0;
+    rtcpet_listen(b);
     rtcpet_wait(b, 20);
-    while (rtcp_next(wired_span_of(b->rtcp_b, b->rtcp_len), &off, &k)) {
+    while (rtcp_next(rtcpet_heard(b), &off, &k)) {
       for (u32 m = 0; rtcp_get_sr(&k, &sr) && m < 16; m++) {
         seen |= (u32)(sr.ssrc == b->ssrc[m]) << m;
       }

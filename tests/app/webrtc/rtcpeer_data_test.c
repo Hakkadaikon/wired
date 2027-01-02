@@ -108,9 +108,21 @@ static void test_rtcpeer_browser_offers(void) {
     CHECK(rtcpet_count("2C:19:4A:C1:75:C4:DF:50:") >= 1);
     CHECK(rtcpet_count("192.0.2.1 4433 typ host") == 1);
     CHECK(rtcpet_count("a=tls-id:") == 0); /* neither offers one */
-    CHECK(rtcpet_count("ccfb") == 0);
+    CHECK(rtcpet_count(" ack ccfb\r") == 0);
     CHECK(rtcpet_out_n == 0);
   }
+}
+
+/* RFC 7022 5: 96 random bits in the CNAME, other ones for each peer. */
+static void test_rtcpeer_cname(void) {
+  char a[2][64];
+  for (int i = 0; i < 2; i++) {
+    rtcpet_reset();
+    CHECK(rtcpet_accept(&rtcpet_b1, "AV") >= 0);
+    rtcpet_word(a[i], sizeof a[i], rtcpet_attr(" cname:", 0));
+    CHECK(wired_cstr_len(a[i]) == 96 / 4);
+  }
+  CHECK(!wired_span_eq(rtcpet_cs(a[0]), rtcpet_cs(a[1])));
 }
 
 /* Refused offers leave nothing, at every length of a good one too. */
@@ -355,6 +367,7 @@ void test_rtcpeer_data(void) {
   test_rtcpeer_config_addresses();
   test_rtcpeer_addresses();
   test_rtcpeer_browser_offers();
+  test_rtcpeer_cname();
   test_rtcpeer_refused_offers();
   test_rtcpeer_too_many_senders();
   test_rtcpeer_history_shares();

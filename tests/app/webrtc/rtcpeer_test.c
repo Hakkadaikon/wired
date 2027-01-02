@@ -431,7 +431,7 @@ static u64 rtcpet_checks_for(u64 ms, int repeat) {
     rtcpet_now += 2500;
     wired_rtc_tick(&rtcpet_r, rtcpet_now);
     rtcpet_check(
-        &rtcpet_b1, &rtcpet_a1, (rtcpet_chk){.tx = repeat ? 1 + i % 40 : 0});
+        &rtcpet_b1, &rtcpet_b1.at, (rtcpet_chk){.tx = repeat ? 1 + i % 40 : 0});
     rtcpet_drop();
   }
   return rtcpet_now - from;
@@ -457,6 +457,33 @@ static void test_rtcpeer_checks_alone_do_not_last(void) {
     CHECK(rtcpet_a.gones == 1 && rtcpet_r.counts.lapsed == 1);
     CHECK(rtcpet_out_n == 0 && rtcpet_used() == 0);
   }
+}
+
+/* The answer to a question of ours cannot be repeated either: it counts like
+ * media. */
+static void test_rtcpeer_path_answer_lasts(void) {
+  u64 at;
+  rtcpet_up("AV");
+  CHECK(rtcpet_checks_for(50000, 0) == 50000);
+  rtcpet_move(&rtcpet_b1, &rtcpet_a2);
+  CHECK(rtcpet_selected_is(&rtcpet_b1, &rtcpet_a2));
+  at = rtcpet_now;
+  CHECK(rtcpet_checks_for(900000, 0) == WIRED_RTC_SILENT_MS);
+  CHECK(rtcpet_now == at + WIRED_RTC_SILENT_MS && rtcpet_a.gones == 1);
+}
+
+/* The 120 s begin when the peer comes up, on a host that runs for long and
+ * without an answer to a question of ours too. */
+static void test_rtcpeer_silence_starts_at_up(void) {
+  rtcpet_reset();
+  rtcpet_now = 10000000;
+  CHECK(rtcpet_accept(&rtcpet_b1, "AV") >= 0);
+  rtcpet_choose(&rtcpet_b1);
+  rtcpet_dtls(&rtcpet_b1, 1);
+  CHECK(rtcpet_a.ups == 1 && !rtcpet_slot(&rtcpet_b1)->g.ice.rtt_ms);
+  rtcpet_drop();
+  CHECK(rtcpet_checks_for(900000, 0) == WIRED_RTC_SILENT_MS);
+  CHECK(rtcpet_a.gones == 1 && rtcpet_r.counts.lapsed == 1);
 }
 
 /* A quiet browser with media sends RTCP; one with a channel alone answers
@@ -906,6 +933,8 @@ static void test_rtcpeer_consent(void) {
   test_rtcpeer_expired_slot_processes_nothing();
   test_rtcpeer_consent_expiry_closes_silently();
   test_rtcpeer_checks_alone_do_not_last();
+  test_rtcpeer_path_answer_lasts();
+  test_rtcpeer_silence_starts_at_up();
   test_rtcpeer_quiet_browser_stays();
   test_rtcpeer_late_check_does_not_revive();
   test_rtcpeer_restart_keeps_transport();

@@ -57,6 +57,21 @@ static void test_rtcpeer_reoffer_adds_media(void) {
   CHECK(rtcpert_same_connection() && rtcpet_b1.bad == 0);
 }
 
+/* RFC 8839 4.2.1.2: later answers name our address of the pair in use. */
+static void test_rtcpeer_reoffer_default_address(void) {
+  const rtcaddr v6 = {{0x20, 1, 0xd, 0xb8, [15] = 9}, 50000, 1};
+  rtcpet_up("AVd");
+  rtcpet_turn(&rtcpet_b1, "AVd");
+  CHECK(rtcpet_attr("\r\nc=IN IP4 192.0.2.1\r", 2) != 0);
+  rtcpet_move(&rtcpet_b1, &v6);
+  rtcpet_turn(&rtcpet_b1, "AVd");
+  CHECK(rtcpet_attr("\r\nc=IN IP6 2001:DB8:0:0:0:0:0:0\r", 2) != 0);
+  CHECK(!rtcpet_attr("\r\nc=IN IP4 ", 0));
+  rtcpet_move(&rtcpet_b1, &rtcpet_a1);
+  rtcpet_turn(&rtcpet_b1, "AVd");
+  CHECK(rtcpet_attr("\r\nc=IN IP4 192.0.2.1\r", 2) != 0);
+}
+
 /* A peer that began with a data channel alone has SRTP keys all the same:
  * browsers offer use_srtp always. */
 static void test_rtcpeer_reoffer_media_after_data(void) {
@@ -431,27 +446,18 @@ static void rtcpert_films(usz m) {
   rtcpet_feed(&rtcpet_b1.at, rtcpet_rtp_dg(&rtcpet_b1, m, h, 1));
 }
 
-static u64 rtcpert_remb_of(const rtcpet_br* b) {
-  usz      off = 0;
-  u64      bps = 0;
-  rtcp_pkt k;
-  while (rtcp_next(wired_span_of(b->rtcp_b, b->rtcp_len), &off, &k)) {
-    (void)rtcp_get_remb(&k, &bps);
-  }
-  return bps;
-}
-
 /* What a REMB makes of 50 Mbit/s, which is no limit: 18 bits of it. */
 #define RTCPERT_OPEN 49999
 
 /* The last REMB of the next 2 s in kbit/s, 0 = none. */
 static u64 rtcpert_told(void) {
-  u64 bps = 0, now;
-  for (int i = 0; i < 20; i++) {
-    rtcpet_b1.rtcp_len = 0;
-    rtcpet_wait(&rtcpet_b1, 100);
-    now = rtcpert_remb_of(&rtcpet_b1);
-    bps = now ? now : bps;
+  u64      bps = 0;
+  usz      off = 0;
+  rtcp_pkt k;
+  rtcpet_listen(&rtcpet_b1);
+  rtcpet_wait(&rtcpet_b1, 2000);
+  while (rtcp_next(rtcpet_heard(&rtcpet_b1), &off, &k)) {
+    (void)rtcp_get_remb(&k, &bps);
   }
   return bps / 1000;
 }
@@ -527,6 +533,30 @@ static void test_rtcpeer_reoffer_held_asks_no_key(void) {
   }
 }
 
+static void rtcpert_pli(u32 media) {
+  u8         buf[100];
+  wired_obuf o = obuf_of(buf, sizeof buf);
+  CHECK(rtcp_put_pli(&o, 1000, media));
+  rtcpet_rtcp(&rtcpet_b1, &o);
+  rtcpet_wait(&rtcpet_b1, 2 * WIRED_RTC_KEYREQ_MS);
+}
+
+/* A browser that asked just before the hold reached us: nobody is told to
+ * send a key frame that goes nowhere. Afterwards it may ask again. */
+static void test_rtcpeer_reoffer_held_key(void) {
+  rtcpet_br* b = &rtcpet_b1;
+  u32        ssrc;
+  rtcpet_up("AVd");
+  ssrc = b->ssrc[1];
+  rtcpet_turn(b, "Ajd");
+  rtcpert_pli(ssrc);
+  CHECK(rtcpet_a.keyreqs == 0);
+  rtcpet_turn(b, "AVd");
+  CHECK(b->ssrc[1] == ssrc);
+  rtcpert_pli(ssrc);
+  CHECK(rtcpet_a.keyreqs == 1 && rtcpet_a.m == 1);
+}
+
 /* Nobody was in a slot yet, whatever its memory held. */
 static void test_rtcpeer_tally_before_first(void) {
   wired_rtc_cfg   cfg;
@@ -543,8 +573,10 @@ void test_rtcpeer_reoffer(void) {
   test_rtcpeer_reoffer_ends_limit();
   test_rtcpeer_limit_zero();
   test_rtcpeer_reoffer_held_asks_no_key();
+  test_rtcpeer_reoffer_held_key();
   test_rtcpeer_tally_before_first();
   test_rtcpeer_reoffer_adds_media();
+  test_rtcpeer_reoffer_default_address();
   test_rtcpeer_reoffer_media_after_data();
   test_rtcpeer_reoffer_media_without_keys();
   test_rtcpeer_reoffer_stops_media();

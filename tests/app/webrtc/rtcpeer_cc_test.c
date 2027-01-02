@@ -516,7 +516,6 @@ static void test_rtcpeer_cc_limit(void) {
   ccpt_tick(1000);
   CHECK(ccpt_told(RTCP_PT_PSFB, RTCP_FMT_AFB, &k) && rtcp_get_remb(&k, &bps));
   CHECK(bps > 49000000);
-  CHECK(ccpt_p()->cc.remb_ms == 0);
 }
 
 /* RFC 8888 3.1: every stream that is received, at the time it came. */
@@ -933,6 +932,369 @@ static void test_rtcpeer_cc_ccfb_no_resend(void) {
   CHECK((usz)rtcpet_b1.rtp_n == at + 1 && rtcpet_b1.rtp.seq == seq);
 }
 
+/* ---- what waits, over a change ---- */
+
+/* What came of section 4: the browser's count of packets and octets. */
+typedef struct {
+  u32 n, octets;
+  u8  has[65536];
+  u16 len[65536];
+  u32 tag[65536]; /* the end of each datagram: part of the SRTP tag */
+} ccpt_got;
+
+static ccpt_got ccpt_g;
+
+/* The same packet again, octet for octet: SRTP drops it as a replay. */
+static int ccpt_again(const rtcpet_dg* d) {
+  u16 seq = be_get_be16(d->b + 2);
+  return be_get_be32(d->b + 8) == ccpt_p()->g.tx[4].rtp.ssrc &&
+         ccpt_g.has[seq] && ccpt_g.len[seq] == d->n &&
+         ccpt_g.tag[seq] == be_get_be32(d->b + d->n - 4);
+}
+
+static void ccpt_note(const rtcpet_dg* d, const rtp_hdr* h) {
+  CHECK(!ccpt_g.has[h->seq]);
+  ccpt_g.has[h->seq] = 1;
+  ccpt_g.len[h->seq] = (u16)d->n;
+  ccpt_g.tag[h->seq] = be_get_be32(d->b + d->n - 4);
+  ccpt_g.n++;
+  ccpt_g.octets += (u32)h->payload.n;
+}
+
+static void ccpt_read_one(const rtcpet_dg* d) {
+  rtcpet_br* b = &rtcpet_b1;
+  int        n = b->rtp_n;
+  rtcpet_read(b, wired_span_of(d->b, d->n));
+  if (b->rtp_n != n && b->rtp.ssrc == ccpt_p()->g.tx[4].rtp.ssrc) {
+    ccpt_note(d, &b->rtp);
+  }
+}
+
+/* The browser reads all there is; every packet opens (RFC 3711 3.3). */
+static void ccpt_read(void) {
+  int was = rtcpet_b1.bad;
+  for (usz i = 0; i < rtcpet_out_n; i++) {
+    if (!ccpt_again(&rtcpet_out[i])) {
+      ccpt_read_one(&rtcpet_out[i]);
+    }
+  }
+  CHECK(rtcpet_b1.bad == was);
+  rtcpet_drop();
+}
+
+static void ccpt_reads(int n) {
+  for (int i = 0; i < n; i++) {
+    ccpt_tick(20);
+    ccpt_read();
+  }
+}
+
+/* An SR of section 4 now is about what came (RFC 3550 6.4.1). */
+static void ccpt_sr_true(void) {
+  rtcp_sr sr = {0};
+  ccpt_read();
+  ccpt_p()->g.tx[4].rtp.reports = 0;
+  CHECK(rtptx_sr(&ccpt_p()->g.tx[4].rtp, rtcpet_now, 0, &sr));
+  rtcpeer_cc_unsent(ccpt_p(), 4, &sr);
+  CHECK(sr.packets == ccpt_g.n && sr.octets == ccpt_g.octets);
+}
+
+/* Numbers from the first to the last one that came which did not. */
+static u32 ccpt_missing(u16 first, u16 last) {
+  u32 n = 0;
+  for (u16 q = first; q != (u16)(last + 1); q++) {
+    n += !ccpt_g.has[q];
+  }
+  return n;
+}
+
+static void ccpt_nack(u16 from, int n) {
+  for (int i = 0; i < n; i++) {
+    u8         buf[60];
+    wired_obuf o   = obuf_of(buf, sizeof buf);
+    u16        seq = (u16)(from + i);
+    CHECK(rtcp_put_nack(&o, 1000, ccpt_p()->g.tx[4].rtp.ssrc, &seq, 1));
+    ccpt_rtcp(&o);
+    ccpt_read();
+  }
+}
+
+/* A key frame of n packets for section 4; how many were taken. */
+static int ccpt_key(int n) {
+  int ok = ccpt_start(4, 1, 1144);
+  while (--n > 0) {
+    ok += ccpt_more(4);
+  }
+  ccpt_read();
+  return ok;
+}
+
+static u16 ccpt_begin(void) {
+  ccpt_up();
+  bytes_memset(&ccpt_g, 0, sizeof ccpt_g);
+  return (u16)(ccpt_last(4) + 1);
+}
+
+/* kinds, with NACK or without, and b= lines. */
+static void ccpt_turn(const char* kinds, int nack, const char* b) {
+  rtcpet_o.ver++;
+  (void)rtcpet_offer(&rtcpet_b1, kinds, dtlsfx_cli_fp);
+  for (char* p = rtcpet_sdp; !nack && (p = strstr(p, "96 nack\r\n")) != 0;
+       p += 7) {
+    p[6] = 'x';
+  }
+  ccpt_splice("c=IN IP4 0.0.0.0\r\n", b);
+  ccpt_offer_send();
+}
+
+/* RFC 3711 3.3.1, 9.1: over an offer without NACK, a lower b=TIAS, and NACK
+ * again, all that leaves is protected, under a number of its own. */
+static void test_rtcpeer_cc_nack_comes_and_goes(void) {
+  u16 first = ccpt_begin();
+  CHECK(ccpt_key(40) == 40 && ccpt_p()->cc.tx[4].q_n >= 25);
+  ccpt_turn(rtcpet_all, 0, "b=TIAS:12000\r\n");
+  CHECK(ccpt_p()->cc.tx[4].q_n == 0);
+  ccpt_sr_true();
+  for (int i = 0; i < 3; i++) { /* the frame goes on */
+    (void)ccpt_more(4);
+  }
+  for (int i = 0; i < 3; i++) {
+    u16 last = ccpt_last(4);
+    ccpt_reads(1);
+    CHECK((u16)(ccpt_last(4) - last) < 0x8000); /* never back */
+  }
+  ccpt_turn(rtcpet_all, 1, "");
+  (void)ccpt_key(20);
+  ccpt_reads(5);
+  ccpt_nack(first, 60);
+  ccpt_reads(55);
+  CHECK(ccpt_key(20) == 20);
+  ccpt_reads(10);
+  ccpt_nack(first, 60);
+  ccpt_sr_true();
+  CHECK(ccpt_missing(first, ccpt_last(4)) == 0);
+}
+
+/* RFC 3711 3.3.1: a number that SRTP does not take, as one that was used.
+ * The packet does not leave, neither at first nor for a NACK, and no SR
+ * counts it: with the memory and without. */
+static void test_rtcpeer_cc_not_protected(void) {
+  for (int nack = 0; nack < 2; nack++) {
+    u16 first = ccpt_begin();
+    ccpt_turn(rtcpet_all, nack, "");
+    CHECK(ccpt_key(3) == 3);
+    ccpt_reads(10);
+    CHECK(ccpt_g.n == 3);
+    ccpt_p()->g.tx[4].rtp.seq = first;
+    CHECK(ccpt_start(4, 0, 500) == nack); /* taken, or refused at once */
+    ccpt_reads(10);
+    ccpt_nack(first, 1);
+    CHECK(ccpt_g.n == 3 && ccpt_p()->cc.tx[4].sent == 3);
+    CHECK(ccpt_p()->cc.tx[4].skipped == 1);
+    ccpt_sr_true();
+  }
+}
+
+/* RFC 3711 3.3.1: however many numbers are left out between packets that
+ * wait, a receiver follows; what has no room in the memory is cut. */
+static void test_rtcpeer_cc_waits_over_skips(void) {
+  u16 first = ccpt_begin();
+  CHECK(ccpt_key(30) == 30);
+  for (int i = 0; i < 70; i++) {
+    for (int k = 0; k < 511; k++) {
+      wired_rtc_skip_seq(&rtcpet_r, 0, 4);
+    }
+    (void)ccpt_more(4);
+  }
+  ccpt_reads(60);
+  ccpt_nack(first, 30);
+  for (int i = 1; i <= 70; i++) {
+    ccpt_nack((u16)(first + 29 + 512 * i), 1);
+  }
+  ccpt_sr_true();
+  CHECK(ccpt_p()->cc.tx[4].cut);
+}
+
+/* Numbers that were left out take places in the memory, too: a packet does
+ * not take that of one which waits. */
+static void test_rtcpeer_cc_full_of_skips(void) {
+  u16 first = ccpt_begin();
+  int taken = ccpt_key(100);
+  usz n     = ccpt_p()->g.tx[4].hist.n;
+  CHECK(taken == 100 && n == 256);
+  for (int i = 0; i < 180; i++) {
+    wired_rtc_skip_seq(&rtcpet_r, 0, 4);
+  }
+  for (int i = 0; i < 60; i++) {
+    taken += ccpt_more(4);
+  }
+  ccpt_reads(100);
+  CHECK(taken < 160 && ccpt_p()->cc.tx[4].cut);
+  CHECK(ccpt_g.n == (u32)taken && ccpt_missing(first, (u16)(first + 99)) == 0);
+  ccpt_sr_true();
+}
+
+/* An offer that moves or resizes the memory drops what waits there, and the
+ * video goes on with a key frame under the next number (RFC 3550 5.1). */
+static void test_rtcpeer_cc_memory_moves(void) {
+  /* fewer and more sections that send; the same share at another place; the
+   * section stops and comes back */
+  static const char* const t[] = {"AVjavd", "AjjavdVVV", "AVVajd"};
+  for (usz i = 0; i < sizeof t / sizeof *t; i++) {
+    u16 first = ccpt_begin();
+    int taken;
+    ccpt_turn("AVVavd", 1, "");
+    taken = ccpt_key(40);
+    CHECK(taken == 40 && ccpt_p()->cc.tx[4].q_n >= 25);
+    ccpt_turn(t[i], 1, "");
+    CHECK(ccpt_p()->cc.tx[4].q_n == 0 && ccpt_p()->cc.tx[4].cut);
+    ccpt_sr_true();
+    CHECK(ccpt_last(4) == (u16)(first + ccpt_g.n - 1));
+    ccpt_reads(55);
+    ccpt_turn(i == 2 ? "AVVavd" : t[i], 1, "");
+    CHECK(ccpt_key(5) == 5);
+    ccpt_reads(5);
+    ccpt_sr_true();
+    CHECK(ccpt_missing(first, ccpt_last(4)) == 0);
+  }
+}
+
+/* Where nothing of it changes, all that waits arrives. */
+static void test_rtcpeer_cc_memory_stays(void) {
+  u16 first = ccpt_begin();
+  CHECK(ccpt_key(40) == 40);
+  ccpt_turn(rtcpet_all, 1, "");
+  ccpt_reads(50);
+  CHECK(ccpt_g.n == 40 && ccpt_missing(first, ccpt_last(4)) == 0);
+  ccpt_sr_true();
+}
+
+/* ---- the rest of it ---- */
+
+/* RFC 7741 6.1: a source with twice max-fr gets all of max-fr. */
+static void test_rtcpeer_cc_max_fr_whole(void) {
+  int n = 0;
+  ccpt_up();
+  ccpt_p()->g.line[4].max_fr = 25;
+  for (int i = 0; i < 500; i++) { /* 10 s */
+    /* each frame refers to none: what is left out is not missed */
+    ccpt_p()->cc.tx[4].cut = 0;
+    n += ccpt_start(4, i == 0, 100);
+    ccpt_tick(20);
+    rtcpet_drop();
+  }
+  CHECK(n >= 250 && n <= 305); /* a second of it at once, and a tenth */
+}
+
+/* Under another limit the bucket is full: a burst of a second passes. */
+static void test_rtcpeer_cc_limit_changes(void) {
+  static const u8 b[100];
+  int             n[2] = {0, 0};
+  ccpt_up();
+  for (int k = 0; k < 2; k++) {
+    ccpt_p()->g.line[3].max_bps = k ? 52000 : 26000;
+    for (int i = 0; i < 100; i++) { /* 130 octets each */
+      n[k] +=
+          wired_rtc_send_rtp(&rtcpet_r, 0, 3, 0, 0, wired_span_of(b, sizeof b));
+      rtcpet_drop();
+    }
+  }
+  CHECK(n[0] == 25 && n[1] == 50);
+}
+
+/* What is dropped gives its time back: what waits in another section is not
+ * late because of it. */
+static void test_rtcpeer_cc_shed_due(void) {
+  ccpt_up();
+  ccpt_fill_up();
+  CHECK(ccpt_start(1, 1, 1144));
+  for (int i = 0; i < 20; i++) {
+    CHECK(ccpt_more(1));
+  }
+  ccpt_p()->cc.tx[4].stop_ms = rtcpet_now + 400;
+  ccpt_tick(20);
+  CHECK(!ccpt_p()->cc.tx[4].q_n && ccpt_p()->cc.tx[1].q_n);
+  CHECK(
+      ccpt_p()->cc.due_ms <=
+      rtcpet_now + rtcpeer_cc_wait(ccpt_p()) + RTCPEER_CC_LATE_MS / 4);
+}
+
+/* The numbers that waited are free: a NACK for one that no packet took brings
+ * nothing, and none is left in the memory. */
+static void test_rtcpeer_cc_dropped_is_gone(void) {
+  u16 left;
+  ccpt_up();
+  ccpt_fill_up();
+  left                       = (u16)ccpt_p()->cc.tx[4].next;
+  ccpt_p()->cc.tx[4].stop_ms = rtcpet_now + 10;
+  rtcpeer_cc_shed(ccpt_p());
+  CHECK(ccpt_last(4) == (u16)(left - 1));
+  for (u16 i = 0; i < 100; i++) {
+    CHECK(!rtptx_hist_take(&ccpt_p()->g.tx[4].hist, (u16)(left + i)));
+  }
+}
+
+/* A queue that ran empty starts at the packet that waits next, not at the
+ * numbers between. */
+static void test_rtcpeer_cc_queue_starts_over(void) {
+  ccpt_up();
+  CHECK(ccpt_start(4, 1, 100));
+  ccpt_ticks(3);
+  CHECK(!ccpt_p()->cc.tx[4].q_n);
+  for (int i = 0; i < 900; i++) {
+    wired_rtc_skip_seq(&rtcpet_r, 0, 4);
+  }
+  for (int i = 0; i < 30; i++) {
+    CHECK(ccpt_more(4));
+  }
+  CHECK(ccpt_p()->cc.tx[4].q_n && ccpt_p()->cc.tx[4].skipped == 900);
+  ccpt_p()->cc.tx[4].stop_ms = rtcpet_now + 400;
+  ccpt_tick(20);
+  CHECK(ccpt_p()->cc.tx[4].skipped == 900);
+}
+
+static int ccpt_rembs(void) {
+  rtcp_pkt k         = {0};
+  u64      bps       = 0;
+  rtcpet_b1.rtcp_len = 0;
+  ccpt_hear();
+  ccpt_tick(1000);
+  return ccpt_told(RTCP_PT_PSFB, RTCP_FMT_AFB, &k) && rtcp_get_remb(&k, &bps) &&
+         bps > 49000000;
+}
+
+/* The end of a limit is said three times, a second apart: one may be lost. */
+static void test_rtcpeer_cc_limit_end(void) {
+  int n = 0;
+  ccpt_up();
+  ccpt_p()->g.line[1].fb |= RTCSDP_FB_REMB;
+  CHECK(wired_rtc_limit(&rtcpet_r, 0, 1, 500));
+  CHECK(!ccpt_rembs() && !ccpt_rembs());
+  CHECK(wired_rtc_limit(&rtcpet_r, 0, 1, 0));
+  for (int i = 0; i < 6; i++) {
+    n += ccpt_rembs();
+    CHECK(n == (i < 3 ? i + 1 : 3));
+  }
+  CHECK(ccpt_p()->cc.remb_ms == 0);
+}
+
+/* A browser that held an SR for longer than it can have had it tells no round
+ * trip: the rate keeps what it knows of the path now. */
+static void test_rtcpeer_cc_rtt_of_this_path(void) {
+  rtcp_sr sr = {0};
+  ccpt_up();
+  CHECK(ccpt_start(4, 1, 100));
+  sr.ssrc = ccpt_p()->g.tx[4].rtp.ssrc;
+  sr.ntp  = rtcp_ntp(rtcpet_r.cfg.epoch_ms + rtcpet_now);
+  rtcpet_now += 400;
+  ccpt_rr_sr(&sr, 0);
+  CHECK(ccpt_p()->cc.rate.rtt_ms >= 399);
+  rcrate_init(&ccpt_p()->cc.rate);
+  rcrate_rtt(&ccpt_p()->cc.rate, 20);
+  ccpt_rr_sr(&sr, 65536);
+  CHECK(ccpt_p()->cc.rate.rtt_ms == 20);
+}
+
 void test_rtcpeer_cc(void) {
   test_rtcpeer_cc_paces();
   test_rtcpeer_cc_burst();
@@ -952,6 +1314,19 @@ void test_rtcpeer_cc(void) {
   test_rtcpeer_cc_report_rest_gone();
   test_rtcpeer_cc_rtt();
   test_rtcpeer_cc_congested();
+  test_rtcpeer_cc_nack_comes_and_goes();
+  test_rtcpeer_cc_waits_over_skips();
+  test_rtcpeer_cc_not_protected();
+  test_rtcpeer_cc_full_of_skips();
+  test_rtcpeer_cc_memory_moves();
+  test_rtcpeer_cc_memory_stays();
+  test_rtcpeer_cc_max_fr_whole();
+  test_rtcpeer_cc_limit_changes();
+  test_rtcpeer_cc_shed_due();
+  test_rtcpeer_cc_dropped_is_gone();
+  test_rtcpeer_cc_queue_starts_over();
+  test_rtcpeer_cc_limit_end();
+  test_rtcpeer_cc_rtt_of_this_path();
   test_rtcpeer_cc_rtcp_timeout();
   test_rtcpeer_cc_media_timeout();
   test_rtcpeer_cc_media_timeout_span();

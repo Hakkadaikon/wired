@@ -159,25 +159,30 @@ static void test_rtcp_ntp(void) {
 static rtptx_slot rtpft_slots[8];
 
 /* A packet that waits for its turn is not there for a NACK before it was
- * sent, and its round trip starts then. */
+ * protected and sent, and its round trip starts then. */
 static void test_rtptx_held(void) {
-  rtptx_hist        h;
-  const rtptx_slot* s;
+  rtptx_hist  h;
+  rtptx_slot* s;
   rtptx_hist_init(&h, rtpft_slots, 8);
   CHECK(rtptx_hist_hold(&h, 3, wired_span_of((const u8*)"abc", 3), 2) == 1);
   CHECK(rtptx_hist_get(&h, 1000, 50, 3).n == 0);
-  CHECK(rtptx_hist_first(&h, 1000, 11) == 0);
-  s = rtptx_hist_first(&h, 1000, 3);
+  CHECK(rtptx_hist_take(&h, 11) == 0);
+  s = rtptx_hist_take(&h, 3);
   CHECK(s && s->len == 3 && s->pay == 2 && s->data[0] == 'a');
-  CHECK(rtptx_hist_first(&h, 1000, 3) == 0);
+  CHECK(rtptx_hist_take(&h, 3) == 0);
+  CHECK(rtptx_hist_get(&h, 1050, 50, 3).n == 0); /* it was not protected */
+  rtptx_hist_sealed(&h, s, 1000, 5);
+  CHECK(h.credit == 5 && rtptx_hist_take(&h, 3) == 0);
   CHECK(rtptx_hist_get(&h, 1049, 50, 3).n == 0);
-  CHECK(rtptx_hist_get(&h, 1050, 50, 3).n == 3);
+  CHECK(rtptx_hist_get(&h, 1050, 50, 3).n == 5);
 }
 
-/* Held and sent at once. */
+/* Held, and sent at once. */
 static void rtpft_keep(rtptx_hist* h, u64 now_ms, u16 seq, wired_span pkt) {
   if (rtptx_hist_hold(h, seq, pkt, 0)) {
-    CHECK(rtptx_hist_first(h, now_ms, seq) != 0);
+    rtptx_slot* s = rtptx_hist_take(h, seq);
+    CHECK(s != 0);
+    rtptx_hist_sealed(h, s, now_ms, pkt.n);
   }
 }
 

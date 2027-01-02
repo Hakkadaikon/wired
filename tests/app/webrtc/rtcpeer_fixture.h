@@ -45,6 +45,8 @@ typedef struct {
   rtp_hdr rtp; /* the last RTP packet, into rtp_b */
   u8      rtp_b[1300], rtcp_b[1300];
   usz     rtcp_len;
+  u8      heard_b[1 << 16]; /* all RTCP packets since rtcpet_listen */
+  usz     heard_n;
   int     msgs, text;
   u8      msg[SCTP_MSG_MAX];
   usz     msg_n;
@@ -482,6 +484,22 @@ static void rtcpet_read_dtls(rtcpet_br* b, wired_span dg) {
   }
 }
 
+/* The last RTCP datagram may have come after the one a test waits for, so it
+ * looks through them all. */
+static void rtcpet_hear(rtcpet_br* b, usz n) {
+  if (b->heard_n + n > sizeof b->heard_b) {
+    b->heard_n = 0;
+  }
+  bytes_memcpy(b->heard_b + b->heard_n, b->rtcp_b, n);
+  b->heard_n += n;
+}
+
+static void rtcpet_listen(rtcpet_br* b) { b->heard_n = 0; }
+
+static wired_span rtcpet_heard(const rtcpet_br* b) {
+  return wired_span_of(b->heard_b, b->heard_n);
+}
+
 static void rtcpet_read_srtp(rtcpet_br* b, wired_span dg) {
   usz n = dg.n;
   if (rtp_is_rtcp(dg)) {
@@ -489,6 +507,7 @@ static void rtcpet_read_srtp(rtcpet_br* b, wired_span dg) {
     if (srtcp_unprotect(&b->rx, b->rtcp_b, &n)) {
       b->rtcp_n++;
       b->rtcp_len = n;
+      rtcpet_hear(b, n);
       return;
     }
   } else {
