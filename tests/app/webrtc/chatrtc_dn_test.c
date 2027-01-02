@@ -338,9 +338,15 @@ static void test_chatrtc_dn_video_malformed(void) {
   o.payload = RTX_SPAN(whole);
   chatrtc_vdn_obj(&rtx_c, s, 0, CHATRTC_CAMERA, &o);
   CHECK(rtx_count(&rtx_br, 'r', 5, 3) == 1);
-  o.payload = wired_span_of(big, 11 + 1101); /* too long for a packet */
+  big[1]    = 2; /* the next frame: the most a packet takes */
+  o.payload = wired_span_of(big, 11 + 1100);
   chatrtc_vdn_obj(&rtx_c, s, 0, CHATRTC_CAMERA, &o);
-  CHECK(rtx_count(&rtx_br, 'r', 5, 3) == 1);
+  CHECK(rtx_count(&rtx_br, 'r', 5, 3) == 2);
+  CHECK(rtx_rtp_at(3, 1)->n == 4 + 1100);
+  big[1]    = 3; /* and the one after it: too long */
+  o.payload = wired_span_of(big, 11 + 1101);
+  chatrtc_vdn_obj(&rtx_c, s, 0, CHATRTC_CAMERA, &o);
+  CHECK(rtx_count(&rtx_br, 'r', 5, 3) == 2);
 }
 
 /* --- chat --- */

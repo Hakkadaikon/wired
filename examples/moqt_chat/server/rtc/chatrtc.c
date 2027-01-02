@@ -67,6 +67,9 @@ int chatrtc_join_ok(const chatrtc_join* j) {
 static void chatrtc_enter(chatrtc* c, chatrtc_sess* s, const chatrtc_join* j) {
   c->hub.open(c->hub.ctx, chatrtc_wt(s), j->path);
   chatrtc_ctl_setup(c, s, j->token);
+}
+
+void chatrtc_publish(chatrtc* c, chatrtc_sess* s) {
   for (usz k = 0; k < CHATRTC_KINDS; k++) {
     chatrtc_ctl_publish(c, s, k);
   }

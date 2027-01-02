@@ -423,13 +423,21 @@ static void rtx_init(int auth) {
 
 /* --- sessions --- */
 
+static chatrtc_sess* rtx_open_pub(const chatrtc_join* j) {
+  chatrtc_sess* s = chatrtc_open(&rtx_c, rtx_now, j);
+  if (s) {
+    chatrtc_publish(&rtx_c, s);
+  }
+  return s;
+}
+
 static chatrtc_sess* rtx_try(u8 id, const char* path, const char* token) {
   chatrtc_join j = {
       .path  = wired_span_cstr(path),
       .room  = wired_span_cstr(CHR_RA),
       .token = wired_span_cstr(token),
       .id    = id};
-  return chatrtc_open(&rtx_c, rtx_now, &j);
+  return rtx_open_pub(&j);
 }
 
 /* An offer whose first n of a0 a1 a2 c0 c1 c2 s0 s1 s2 are there, all of them

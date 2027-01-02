@@ -163,8 +163,13 @@ static void test_chatrtc_offer_leaves_nothing(void) {
   CHECK(rtj_used() == 0);
   rtx_peer = 1;
   CHECK(rtj_join(1, "") == 200);
+  rtx_peer = 2;
   CHECK(rtj_join(1, "") == 403 && rtj_said("id-taken"));
-  CHECK(rtj_join(2, "") == 200 && rtj_join(3, "") == 200);
+  CHECK(rtx_count(&rtx_br, 'c', 2, -1) == 1); /* nor its peer */
+  CHECK(rtj_join(2, "") == 200);
+  rtx_peer = 3;
+  CHECK(rtj_join(3, "") == 200);
+  rtx_peer = 4;
   CHECK(rtj_join(4, "") == 403 && rtj_said("room-full"));
   CHECK(rtj_used() == 3 && rtx_reentered == 0);
 }
@@ -191,6 +196,12 @@ static const chatrtc_sess* rtj_of(u8 id) {
     }
   }
   return s;
+}
+
+/* The peer made for a refused offer went, and no other. */
+static int rtj_closed_only(usz peer) {
+  return rtx_count(&rtx_br, 'c', peer, -1) == 1 &&
+         rtx_br.n == rtx_count(&rtx_br, 'a', peer, -1) + 1;
 }
 
 /* user1 connected, and every other slot waiting for a browser of nobody's
@@ -240,10 +251,12 @@ static void test_chatrtc_offer_refused_evicts_nobody(void) {
   CHECK(
       rtj_from(2, 5000, rtx_target(2), rtx_offer_body("{", 3, 6, 1)) == 403 &&
       rtj_said("malformed-auth"));
+  CHECK(rtx_br.n == 0); /* nor is a peer made for it */
+  rtx_peer = 8;
   CHECK(
       rtj_from(3, 5000, rtx_target(1), rtx_offer_body("", 3, 6, 1)) == 403 &&
       rtj_said("id-taken"));
-  CHECK(rtj_used() == CHATRTC_PEERS && rtx_br.n == 0);
+  CHECK(rtj_used() == CHATRTC_PEERS && rtj_closed_only(8));
   for (u8 i = 0; i < CHATRTC_PEERS; i++) {
     CHECK(rtx_c.s[i].used && !rtx_c.s[i].shut);
   }
@@ -348,15 +361,35 @@ static void test_chatrtc_offer_id_of_another(void) {
   rtx_step(1000);
   since    = r->since_ms;
   rtx_br.n = 0;
+  rtx_peer = 8;
   CHECK(rtj_from(1, 2000, rtx_target(3), b) == 403 && rtj_said("id-taken"));
   CHECK(rtj_of(1) && rtj_of(2) && rtj_of(3) && rtj_used() == 3);
-  CHECK(rtx_br.n == 0 && r->n == 4 && r->dup == 0 && r->since_ms == since);
+  CHECK(rtj_closed_only(8) && r->n == 4 && r->dup == 0 && r->since_ms == since);
   /* user1's claim came back with its seat */
   CHECK(rtj_from(3, 2000, rtx_target(1), b) == 403 && rtj_said("room-full"));
   CHECK(
       chatroom_member_of(
           &rtx_v.gate.rooms, chatrtc_wt((chatrtc_sess*)rtj_of(1)), 0)
           ->claim == 1);
+}
+
+/* Nor the tracks: whoever stays is heard as before. */
+static void test_chatrtc_offer_unanswered_keeps_tracks(void) {
+  rtx_init(0);
+  rtj_seat(3, 9);
+  rtx_peer = 7;
+  CHECK(rtj_join(1, "") == 200);
+  for (u8 i = 2; i < 4; i++) {
+    rtx_c.s[i] =
+        (chatrtc_sess){.used = 1, .peer = -1, .opened_ms = rtx_now + 9};
+  }
+  rtx_peer = -1;
+  CHECK(rtj_from(99, 2000, rtx_target(1), rtx_offer_body("", 3, 6, 1)) == 503);
+  chatrtc_on_up(&rtx_c, 7);
+  rtx_steps(3, 1000);
+  rtx_br.n = 0;
+  rtx_voice(7, 77, 1, 0, RTX_SPAN(rtx_opus));
+  CHECK(rtx_count(&rtx_br, 'r', 9, -1) == 1);
 }
 
 /* An offer the peers take nothing of costs nobody the place either. */
@@ -553,6 +586,7 @@ void test_chatrtc_offer(void) {
   test_chatrtc_offer_taken_id_is_heard();
   test_chatrtc_offer_id_of_another();
   test_chatrtc_offer_unanswered_evicts_nobody();
+  test_chatrtc_offer_unanswered_keeps_tracks();
   test_chatrtc_offer_rate();
   test_chatrtc_offer_rate_per_address();
   test_chatrtc_from_key();

@@ -13,7 +13,7 @@ static chatrtc_sess* rtx_up_join(void) {
       .id   = 2};
   chatrtc_sess* s;
   rtx_init_with(rtx_stub);
-  s = chatrtc_open(&rtx_c, rtx_now, &j);
+  s = rtx_open_pub(&j);
   chatrtc_bind(s, 7, rtx_lines(9));
   chatrtc_on_up(&rtx_c, 7);
   chatrtc_step(&rtx_c, rtx_now);

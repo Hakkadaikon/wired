@@ -318,12 +318,15 @@ int chatrtc_owns(const chatrtc* c, const wired_wt_session* s);
  * (rtc/chatrtc_offer.c) */
 u16 chatrtc_offer(
     chatrtc* c, u64 now_ms, const wired_post_req* rq, wired_obuf* out);
-/* A session that went through SETUP, admission and its PUBLISHes (which
- * claim the id); 0 without a free slot. chatrtc_joined tells whether the
- * hub took it; a refused one has the gate's code and reason. Ended by
+/* A session that went through SETUP and admission; 0 without a free slot. A
+ * refused one is shut and has the gate's code and reason. Ended by
  * chatrtc_end, or by a later step. */
 chatrtc_sess* chatrtc_open(chatrtc* c, u64 now_ms, const chatrtc_join* j);
-int           chatrtc_joined(const chatrtc_sess* s);
+/* Its PUBLISHes, which claim the id. The hub gives the tracks of an older
+ * session of that name up for good: only for one that will stay. */
+void chatrtc_publish(chatrtc* c, chatrtc_sess* s);
+/* Whether the hub took it all. */
+int chatrtc_joined(const chatrtc_sess* s);
 /* The peer chatrtc_media knows s's browser by, and its offer's sections:
  * what no section receives is not subscribed to. */
 void chatrtc_bind(chatrtc_sess* s, usz peer, const chatrtc_lines* l);
