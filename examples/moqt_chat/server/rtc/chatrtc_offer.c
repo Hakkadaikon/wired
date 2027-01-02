@@ -6,9 +6,6 @@
 #include "common/bytes/text/text.h"
 #include "moqt_chat/server/rtc/chatrtc_impl.h"
 
-/* Offers over all clients: each costs an admission and a DTLS peer. */
-#define CHATRTC_OFFER_PER_S 4
-#define CHATRTC_OFFER_BURST 8
 #define CHATRTC_HOST_LEN 64
 /* "/?room=" room "&host=" host NUL */
 #define CHATRTC_PATH_MAX (7 + CHATRTC_ROOM_LEN + 6 + CHATRTC_HOST_LEN + 1)
@@ -30,12 +27,11 @@ static u16 chatrtc_say(wired_obuf* out, u16 status, wired_span why) {
 }
 
 static int chatrtc_ask_rate(chatrtc* c, chatrtc_ask* a) {
-  return tokbucket_take(
-      &c->offers, a->now_ms, CHATRTC_OFFER_PER_S, CHATRTC_OFFER_BURST);
+  return chatrtc_rate_take(c, a->now_ms, a->join.from);
 }
 
 static int chatrtc_ask_slot(chatrtc* c, chatrtc_ask* a) {
-  return chatrtc_make_slot(c, a->now_ms);
+  return chatrtc_make_slot(c, a->now_ms, a->join.from);
 }
 
 /* Whether "key=" starts at from, in the pair that ends at to. */
@@ -153,12 +149,12 @@ static u16 chatrtc_admit(chatrtc* c, const chatrtc_ask* a, wired_obuf* out) {
 }
 
 u16 chatrtc_offer(
-    chatrtc*    c,
-    u64         now_ms,
-    wired_span  target,
-    wired_span  body,
-    wired_obuf* out) {
-  chatrtc_ask a = {.now_ms = now_ms, .target = target, .body = body};
+    chatrtc* c, u64 now_ms, const wired_post_req* rq, wired_obuf* out) {
+  chatrtc_ask a = {
+      .now_ms    = now_ms,
+      .target    = rq->target,
+      .body      = rq->body,
+      .join.from = chatrtc_from_key(rq->addr)};
   for (usz i = 0; i < sizeof chatrtc_asks / sizeof chatrtc_asks[0]; i++) {
     if (!chatrtc_asks[i].ok(c, &a)) {
       return chatrtc_say(

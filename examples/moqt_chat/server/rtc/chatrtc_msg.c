@@ -25,8 +25,30 @@ int chatrtc_msg_presence(chatrtc* c, chatrtc_sess* s, usz j, int on) {
       wired_span_of(c->msg, 0));
 }
 
+/* The text is one of the product's own messages, which it marks with a NUL
+ * (moqtClient.ts NICKNAME_MARKER). Its decoder drops a byte order mark, so
+ * one in front hides nothing. */
+static int chatrtc_text_marked(wired_span t) {
+  static const u8 bom[] = {0xEF, 0xBB, 0xBF};
+  wired_span      head  = bytes_sub(t, 0, u64_min(t.n, sizeof bom));
+  usz at = bytes_span_eq(head, wired_span_of(bom, sizeof bom)) ? sizeof bom : 0;
+  return at < t.n && t.p[at] == 0;
+}
+
+/* The text of a chat Object that is not empty, framed or bare. */
+static wired_span chatrtc_msg_text(wired_span p) {
+  usz at = p.p[0] == CHATRTC_MARK_TEXT ? CHATRTC_TEXT_HDR : 0;
+  return bytes_sub(p, u64_min(at, p.n), p.n);
+}
+
+/* p is neither an attachment's chunk nor one of the product's own. */
+static int chatrtc_msg_shown(wired_span p) {
+  return p.p[0] != CHATRTC_MARK_CHUNK &&
+         !chatrtc_text_marked(chatrtc_msg_text(p));
+}
+
 static int chatrtc_msg_fits(wired_span p) {
-  return p.n != 0 && p.n <= CHATRTC_OBJ_MAX && p.p[0] != CHATRTC_MARK_CHUNK;
+  return p.n != 0 && p.n <= CHATRTC_OBJ_MAX && chatrtc_msg_shown(p);
 }
 
 void chatrtc_msg_obj(
@@ -62,7 +84,7 @@ static void chatrtc_text_send(chatrtc* c, chatrtc_sess* s, wired_span text) {
 }
 
 static int chatrtc_text_ok(int text, wired_span msg) {
-  return text && (msg.n - 1 < CHATRTC_TEXT_MAX);
+  return text && msg.n - 1 < CHATRTC_TEXT_MAX && !chatrtc_text_marked(msg);
 }
 
 void chatrtc_on_msg(void* ctx, usz peer, int text, wired_span msg) {

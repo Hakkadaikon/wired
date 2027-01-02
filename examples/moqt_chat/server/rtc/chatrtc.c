@@ -50,6 +50,7 @@ static void chatrtc_fresh(chatrtc* c, chatrtc_sess* s, const chatrtc_join* j) {
   s->peer       = -1;
   s->me         = (u8)(j->id - 1);
   s->opened_ms  = c->now_ms;
+  s->from       = j->from;
   s->uni        = 2;
   s->hub_uni    = 3;
   s->chat_group = epoch;

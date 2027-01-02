@@ -100,10 +100,18 @@ void chatrtc_note_close(chatrtc_sess* s, u32 code, wired_span why);
 int chatrtc_join_ok(const chatrtc_join* j);
 /* An unused slot, or 0. */
 chatrtc_sess* chatrtc_free_slot(chatrtc* c);
-/* 1 with a free slot. When all are taken, the session that waited for its
- * browser the longest ends, if that is 2 s: POSTs nobody stands behind do not
- * keep others out. */
-int chatrtc_make_slot(chatrtc* c, u64 now_ms);
+/* 1 with a free slot for an offer of from. When all are taken, the session
+ * that waited for its browser the longest ends, if that is 2 s: POSTs nobody
+ * stands behind do not keep others out. Half the slots at most wait for
+ * browsers of one address: an offer beyond that only replaces its own. */
+int chatrtc_make_slot(chatrtc* c, u64 now_ms, u64 from);
+
+/* --- rtc/chatrtc_rate.c --- */
+/* Names the client of addr (wired_post_req.addr): its IPv4 address, or the
+ * /64 its IPv6 address is in, which one client can have all of. */
+u64 chatrtc_from_key(const u8* addr);
+/* Takes an offer of from, or 0: over the rate of its address or of all. */
+int chatrtc_rate_take(chatrtc* c, u64 now_ms, u64 from);
 /* The open, not shut session the browser peer belongs to, or 0. */
 chatrtc_sess* chatrtc_by_peer(chatrtc* c, usz peer);
 void          chatrtc_fail(chatrtc_sess* s, const char* why);

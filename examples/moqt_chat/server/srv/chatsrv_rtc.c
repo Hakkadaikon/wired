@@ -103,8 +103,7 @@ u16 chatsrv_rtc_post(
     void* ctx, const wired_post_req* rq, wired_obuf* out, const char** ctype) {
   u16 st;
   (void)ctx;
-  st = chatrtc_offer(
-      &chatsrv_rtc_one.bridge, clock_mono_ms(), rq->target, rq->body, out);
+  st     = chatrtc_offer(&chatsrv_rtc_one.bridge, clock_mono_ms(), rq, out);
   *ctype = st == 200 ? "application/sdp" : "text/plain";
   return st;
 }

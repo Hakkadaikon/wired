@@ -433,6 +433,31 @@ static void test_chatrtc_dn_chat_payloads(void) {
   CHECK(rtx_br.e[rtx_br.n - 1].n == CHATRTC_OBJ_MAX + 2);
 }
 
+/* The product's own messages (the nickname's announcement) are not chat, bare
+ * or framed as a text; one without text is. */
+static void test_chatrtc_dn_chat_marker(void) {
+  static const struct {
+    u8  b[14];
+    usz n, out;
+  } t[] = {
+      {{0, 'n', 'i', 'c', 'k', ':', 'e'}, 7, 0},
+      {{0xef, 0xbb, 0xbf, 0, 'n'}, 5, 0},
+      {{0xfe, 0, 0, 0, 1, 0, 0, 2, 0, 'n'}, 10, 0},
+      {{0xfe, 0, 0, 0, 1, 0, 0, 5, 0xef, 0xbb, 0xbf, 0, 'n'}, 13, 0},
+      {{0xfe, 0, 0, 0, 1, 1, 0, 0}, 8, 1},
+      {{0xfe, 0, 0, 0, 1, 0, 0, 1, 'n'}, 9, 1},
+      {{'n', 0}, 2, 1},
+  };
+  chatrtc_sess* s = rtx_dn_join();
+  for (usz i = 0; i < sizeof t / sizeof t[0]; i++) {
+    chatrtc_obj o = {.payload = wired_span_of(t[i].b, t[i].n)};
+    usz         n = rtx_count(&rtx_br, 'm', 5, 0);
+    chatrtc_msg_obj(&rtx_c, s, 0, CHATRTC_CHAT, &o);
+    CHECK(rtx_count(&rtx_br, 'm', 5, 0) == n + t[i].out);
+  }
+  CHECK(rtx_c.drop_msg == 0);
+}
+
 /* A history with an attachment of 20000 bytes in the middle: it is skipped by
  * its length, whatever the pieces it comes in. */
 static void rtx_dn_fetch(usz piece) {
@@ -632,6 +657,7 @@ void test_chatrtc_dn(void) {
   test_chatrtc_dn_history_then_live();
   test_chatrtc_dn_channel_opens_late();
   test_chatrtc_dn_chat_payloads();
+  test_chatrtc_dn_chat_marker();
   test_chatrtc_dn_history_skips_long();
   test_chatrtc_dn_bad_streams();
   test_chatrtc_dn_endless_object();

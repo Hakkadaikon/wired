@@ -51,6 +51,7 @@ static void chatsrv_http_rtc(const chatsrv* v, wired_http_exchange* x) {
       .target = wired_h3req_path(x->req),
       .origin = wired_span_of(x->req->origin, x->req->origin_len),
       .body   = wired_span_of(x->req->body, x->req->body_len)};
+  bytes_memcpy(rq.addr, x->peer.addr, sizeof rq.addr);
   if (!chatsrv_origin_ok(v, rq.origin)) {
     x->status = 403;
     return;

@@ -9,6 +9,8 @@
  *
  * rtc/chatrtc.c        the session table, the step
  * rtc/chatrtc_offer.c  POST /rtc: checks, admission, answer
+ * rtc/chatrtc_slot.c   room in the table, offers waiting for their browser
+ * rtc/chatrtc_rate.c   how often offers are taken
  * rtc/chatrtc_ctl.c    the way to the hub: bytes, SETUP
  * rtc/chatrtc_req.c    PUBLISH, SUBSCRIBE, NAMESPACE requests, updates
  * rtc/chatrtc_rep.c    the hub's control messages, read into flags
@@ -194,6 +196,14 @@ typedef struct {
   u8             buf[CHATRTC_RX_BUF];
 } chatrtc_rx;
 
+/* Addresses whose offers are counted at once; the one not seen for the
+ * longest makes room, and the rate over all clients still holds. */
+#define CHATRTC_FROMS 32
+typedef struct {
+  u64       key; /* chatrtc_from_key */
+  tokbucket rate;
+} chatrtc_from;
+
 /* A virtual session; its address is the wired_wt_session* the hub sees. */
 typedef struct {
   u8           used;
@@ -208,6 +218,7 @@ typedef struct {
   u8           reason_n;
   u8           reason[CHATRTC_REASON_MAX];
   u64          opened_ms;
+  u64          from;                    /* chatrtc_join.from */
   u64          sent;                    /* bytes the hub handed over */
   u64          bidi, uni, hub_uni, rid; /* the next ids */
   u64          ctl_sid;                 /* the hub's control stream, 0: none */
@@ -228,21 +239,24 @@ typedef struct {
   chatrtc_hub   hub;
   chatrtc_media media;
   u64           now_ms;
-  tokbucket     offers;    /* chatrtc_offer's rate */
-  u64           drop_opus; /* packets that are not one 20 ms frame */
-  u64           drop_msg;  /* data channel messages not taken */
+  tokbucket     offers;               /* chatrtc_offer's rate, all clients */
+  chatrtc_from  froms[CHATRTC_FROMS]; /* and of one address */
+  u64           drop_opus;            /* packets that are not one 20 ms frame */
+  u64           drop_msg;             /* data channel messages not taken */
   chatrtc_sess  s[CHATRTC_PEERS];
   u8            tx[CHATRTC_TX_BUF];
   u8            msg[CHATRTC_OBJ_MAX + 2];
 } chatrtc;
 
-/* What a join needs. Views are read during chatrtc_open only.
- * views: path=caller, room=caller, token=caller */
+/* What a join needs. from names the client for the limits per address
+ * (chatrtc_from_key), 0 when not known. Views are read during chatrtc_open
+ * only. views: path=caller, room=caller, token=caller */
 typedef struct {
   wired_span path;  /* "/?room=..&host=..", the token's "u" ends with it */
   wired_span room;  /* CHATRTC_ROOM_LEN bytes */
   wired_span token; /* the NIP-98 event's JSON, empty for a guest */
   u8         id;    /* 1..CHATRTC_IDS for user<id> */
+  u64        from;
 } chatrtc_join;
 
 /* --- rtc/chatrtc.c --- */
@@ -251,16 +265,12 @@ void chatrtc_init(
     chatrtc* c, const chatrtc_cfg* cfg, chatrtc_hub hub, chatrtc_media media);
 /* 1 when s is a session of this bridge: io ops on it go to chatrtc_io.c. */
 int chatrtc_owns(const chatrtc* c, const wired_wt_session* s);
-/* One browser's offer, a POST's request-target and body. The HTTP status;
+/* One browser's offer, a POST: its target, body and addr count. The status;
  * out = with 200 the SDP answer, else why not: 400 bad-query, bad-offer; 403
  * the gate's reason token; 429 rate-limited; 503 no-slot. A refused one
  * leaves no session behind. (rtc/chatrtc_offer.c) */
 u16 chatrtc_offer(
-    chatrtc*    c,
-    u64         now_ms,
-    wired_span  target,
-    wired_span  body,
-    wired_obuf* out);
+    chatrtc* c, u64 now_ms, const wired_post_req* rq, wired_obuf* out);
 /* A session that went through SETUP, admission and its PUBLISHes (which
  * claim the id); 0 without a free slot. chatrtc_joined tells whether the
  * hub took it; a refused one has the gate's code and reason. Ended by

@@ -305,6 +305,22 @@ static void test_chatrtc_text_bounds(void) {
   CHECK(rtx_up.e[1].sid == 10 && rtx_up.e[0].b[7] + 1 == rtx_up.e[1].b[7]);
 }
 
+/* A NUL in front marks the product's own messages (wire.md 5), which no
+ * browser may forge; a decoder drops a byte order mark before it. */
+static void test_chatrtc_text_marker(void) {
+  static const u8 nick[] = "\0nick:eve";
+  static const u8 bom[]  = "\xef\xbb\xbf\0nick:eve";
+  static const u8 in[]   = {'a', 0, 'b'};
+  rtx_up_join();
+  chatrtc_on_msg(&rtx_c, 7, 1, wired_span_of(nick, sizeof nick - 1));
+  chatrtc_on_msg(&rtx_c, 7, 1, wired_span_of(nick, 1));
+  chatrtc_on_msg(&rtx_c, 7, 1, wired_span_of(bom, sizeof bom - 1));
+  CHECK(rtx_up.n == 0 && rtx_c.drop_msg == 3);
+  chatrtc_on_msg(&rtx_c, 7, 1, wired_span_of(bom, 3));
+  chatrtc_on_msg(&rtx_c, 7, 1, RTX_SPAN(in));
+  CHECK(rtx_up.n == 2);
+}
+
 /* --- through the real hub --- */
 
 static int rtx_nat_dg(wired_span want) {
@@ -427,6 +443,7 @@ void test_chatrtc_up(void) {
   test_chatrtc_video_stops();
   test_chatrtc_text_bytes();
   test_chatrtc_text_bounds();
+  test_chatrtc_text_marker();
   test_chatrtc_up_through_hub();
   test_chatrtc_camera_off_and_on();
   test_chatrtc_up_noise();

@@ -5,10 +5,21 @@
 static u8         rtj_b[RTCSDP_ANSWER_MAX];
 static wired_obuf rtj_out = {rtj_b, sizeof rtj_b, 0};
 
-/* Each offer 1 s after the one before: the rate stays out of it. */
+/* An offer ms from now, of a client in 192.0.2.0/24. */
+static u16 rtj_from(u8 ip, u64 ms, wired_span target, wired_span body) {
+  wired_post_req rq = {
+      .target = target,
+      .body   = body,
+      .addr   = {[10] = 0xff, 0xff, 192, 0, 2, ip}};
+  return chatrtc_offer(&rtx_c, rtx_now + ms, &rq, &rtj_out);
+}
+
+/* Each offer 1 s after the one before and of another client: the limits stay
+ * out of it. */
 static u16 rtj_post(wired_span target, wired_span body) {
+  static u8 ip;
   rtx_step(1000);
-  return chatrtc_offer(&rtx_c, rtx_now, target, body, &rtj_out);
+  return rtj_from(++ip, 0, target, body);
 }
 
 static u16 rtj_join(int id, const char* token) {
@@ -134,10 +145,7 @@ static void test_chatrtc_offer_slots(void) {
   for (u8 i = 0; i < CHATRTC_PEERS; i++) {
     CHECK(rtx_try(1, chrfx_path_a1, "") != 0);
   }
-  CHECK(
-      chatrtc_offer(
-          &rtx_c, rtx_now, rtx_target(2), rtx_offer_body("", 3, 6, 1),
-          &rtj_out) == 503);
+  CHECK(rtj_from(1, 0, rtx_target(2), rtx_offer_body("", 3, 6, 1)) == 503);
   CHECK(rtj_said("no-slot"));
   rtx_step(1); /* the refused ones end */
   CHECK(rtj_join(2, "") == 200);
@@ -159,8 +167,7 @@ static void test_chatrtc_offer_evicts_silent(void) {
         (chatrtc_sess){.used = 1, .peer = -1, .opened_ms = rtx_now + i};
   }
   good = rtx_offer_body("", 3, 6, 1);
-#define RTJ_AT(ms, body) \
-  chatrtc_offer(&rtx_c, rtx_now + (ms), rtx_target(2), body, &rtj_out)
+#define RTJ_AT(ms, body) rtj_from(1, ms, rtx_target(2), body)
   CHECK(RTJ_AT(2000, good) == 503 && rtj_said("no-slot"));
   CHECK(RTJ_AT(2001, wired_span_cstr("x")) == 400 && rtx_c.s[1].me == 0);
   CHECK(rtx_c.s[1].room[0] == 0);
@@ -174,19 +181,83 @@ static void test_chatrtc_offer_evicts_silent(void) {
 #undef RTJ_AT
 }
 
+/* One address has half the slots at most for browsers that are not there: an
+ * offer beyond that replaces its own oldest, never another's. */
+static void test_chatrtc_offer_waiting_per_address(void) {
+  wired_span b;
+  rtx_init(0);
+  rtx_step(10000);
+  b = rtx_offer_body("", 3, 6, 1);
+  CHECK(rtj_from(1, 0, rtx_target(1), b) == 200);
+  CHECK(rtj_from(1, 1, rtx_target(2), b) == 200);
+  CHECK(rtj_from(1, 2, rtx_target(3), b) == 503 && rtj_said("no-slot"));
+  CHECK(rtj_from(2, 2, rtx_target(3), b) == 200 && rtj_used() == 3);
+  CHECK(rtj_from(1, 1999, rtx_target(4), b) == 503);
+  CHECK(rtj_from(1, 2000, rtx_target(4), b) == 200 && rtj_used() == 3);
+  CHECK(rtx_c.s[0].me == 3 && rtx_c.s[1].me == 1 && rtx_c.s[2].me == 2);
+}
+
 /* 8 at once, 4 per second. */
 static void test_chatrtc_offer_rate(void) {
   wired_span none = wired_span_of(0, 0);
   rtx_init(0);
   rtx_step(10000);
-  for (int i = 0; i < 8; i++) {
-    CHECK(chatrtc_offer(&rtx_c, rtx_now, none, none, &rtj_out) == 400);
+  for (u8 i = 0; i < 8; i++) {
+    CHECK(rtj_from(i, 0, none, none) == 400);
   }
-  CHECK(chatrtc_offer(&rtx_c, rtx_now, none, none, &rtj_out) == 429);
-  CHECK(rtj_said("rate-limited"));
-  CHECK(chatrtc_offer(&rtx_c, rtx_now + 249, none, none, &rtj_out) == 429);
-  CHECK(chatrtc_offer(&rtx_c, rtx_now + 250, none, none, &rtj_out) == 400);
-  CHECK(chatrtc_offer(&rtx_c, rtx_now + 251, none, none, &rtj_out) == 429);
+  CHECK(rtj_from(8, 0, none, none) == 429 && rtj_said("rate-limited"));
+  CHECK(rtj_from(9, 249, none, none) == 429);
+  CHECK(rtj_from(10, 250, none, none) == 400);
+  CHECK(rtj_from(11, 251, none, none) == 429);
+}
+
+/* One address: 4 at once, 2 per second. What it is refused costs the others
+ * nothing. */
+static void test_chatrtc_offer_rate_per_address(void) {
+  wired_span none = wired_span_of(0, 0);
+  rtx_init(0);
+  rtx_step(10000);
+  for (int i = 0; i < 4; i++) {
+    CHECK(rtj_from(1, 0, none, none) == 400);
+  }
+  for (int i = 0; i < 20; i++) {
+    CHECK(rtj_from(1, 0, none, none) == 429);
+  }
+  for (int i = 0; i < 4; i++) {
+    CHECK(rtj_from(2, 0, none, none) == 400);
+  }
+  CHECK(rtj_from(1, 499, none, none) == 429);
+  CHECK(rtj_from(1, 500, none, none) == 400);
+  CHECK(rtj_from(1, 501, none, none) == 429);
+}
+
+static void test_chatrtc_from_key(void) {
+  static const u8 a[16] = {0x20, 1, 0xd, 0xb8, 0, 0, 0, 1, [15] = 1};
+  static const u8 b[16] = {0x20, 1, 0xd, 0xb8, 0, 0, 0, 1, 9, [15] = 2};
+  static const u8 c[16] = {0x20, 1, 0xd, 0xb8, 0, 0, 0, 2, [15] = 1};
+  static const u8 d[16] = {[10] = 0xff, 0xff, 192, 0, 2, 1};
+  static const u8 e[16] = {[10] = 0xff, 0xff, 192, 0, 2, 2};
+  CHECK(chatrtc_from_key(a) == chatrtc_from_key(b)); /* one /64 */
+  CHECK(chatrtc_from_key(a) != chatrtc_from_key(c));
+  CHECK(chatrtc_from_key(d) != chatrtc_from_key(e));
+}
+
+/* More addresses than are counted: the one not seen for the longest is
+ * forgotten, the others are not. */
+static void test_chatrtc_offer_many_addresses(void) {
+  rtx_init(0);
+  rtx_step(10000);
+  for (u32 i = 0; i < CHATRTC_FROMS; i++) {
+    rtx_c.offers.milli = 8000; /* not the limit here */
+    for (int k = 0; k < 4; k++) {
+      CHECK(chatrtc_rate_take(&rtx_c, rtx_now + i, 100 + i));
+    }
+  }
+  rtx_c.offers.milli = 8000;
+  CHECK(!chatrtc_rate_take(&rtx_c, rtx_now + CHATRTC_FROMS, 101));
+  CHECK(chatrtc_rate_take(&rtx_c, rtx_now + CHATRTC_FROMS, 1));   /* for 100 */
+  CHECK(chatrtc_rate_take(&rtx_c, rtx_now + CHATRTC_FROMS, 100)); /* for 102 */
+  CHECK(!chatrtc_rate_take(&rtx_c, rtx_now + CHATRTC_FROMS, 101));
 }
 
 /* The run's step has the time its loop round began, the POST its own, a bit
@@ -209,5 +280,9 @@ void test_chatrtc_offer(void) {
   test_chatrtc_offer_leaves_nothing();
   test_chatrtc_offer_slots();
   test_chatrtc_offer_evicts_silent();
+  test_chatrtc_offer_waiting_per_address();
   test_chatrtc_offer_rate();
+  test_chatrtc_offer_rate_per_address();
+  test_chatrtc_from_key();
+  test_chatrtc_offer_many_addresses();
 }

@@ -18,6 +18,7 @@
 #include "../../../examples/moqt_chat/server/rtc/chatrtc_rx.c"
 #include "../../../examples/moqt_chat/server/rtc/chatrtc_rxobj.c"
 #include "../../../examples/moqt_chat/server/rtc/chatrtc_slot.c"
+#include "../../../examples/moqt_chat/server/rtc/chatrtc_rate.c"
 #include "../../../examples/moqt_chat/server/rtc/chatrtc_chunk.c"
 #include "../../../examples/moqt_chat/server/rtc/chatrtc_up.c"
 #include "../../../examples/moqt_chat/server/rtc/chatrtc_vup.c"
