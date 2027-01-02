@@ -72,6 +72,8 @@ OVERRIDES = {
     "chatrtc_ctl": "app/nostr/nip98",
     "chatrtc_up": "app/nostr/nip98",
     "chatrtc_dn": "app/nostr/nip98",
+    "chatrtc_offer": "app/nostr/nip98",
+    "chatsrv_rtc": "app/nostr/nip98",
 }
 
 # Tests that share static helpers (or a production-static counter) across

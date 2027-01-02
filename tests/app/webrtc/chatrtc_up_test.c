@@ -336,6 +336,26 @@ static void test_chatrtc_up_through_hub(void) {
   CHECK(!s->shut && rtx_reentered == 0);
 }
 
+/* A camera turned off for 3 s is withdrawn, which the hub answers on that
+ * request's stream: the seat stays, and the camera can come back. */
+static void test_chatrtc_camera_off_and_on(void) {
+  rtx_init(0);
+  chatrtc_sess* a = rtx_join(2, 7);
+  chatrtc_sess* s = rtx_join(3, 8);
+  rtx_steps(3, 1);
+  for (int i = 0; i < 2; i++) {
+    rtx_frame(7, 3, RTX_SPAN(chatrtcv_vp8_key));
+    rtx_steps(3, 1);
+    rtx_logs_clear();
+    rtx_frame(7, 3, RTX_SPAN(chatrtcv_vp8_key));
+    rtx_steps(3, 1);
+    CHECK(rtx_count(&rtx_br, 'r', 8, 4) >= 1);
+    rtx_steps(5, 1000);
+    CHECK(a->used && !a->shut && s->used && !s->shut);
+    CHECK(a->vup[0].ns_sid == 0);
+  }
+}
+
 /* Random bytes as every kind of input: no session ends, the other one still
  * hears (run under ASan and UBSan). */
 static void test_chatrtc_up_noise(void) {
@@ -408,6 +428,7 @@ void test_chatrtc_up(void) {
   test_chatrtc_text_bytes();
   test_chatrtc_text_bounds();
   test_chatrtc_up_through_hub();
+  test_chatrtc_camera_off_and_on();
   test_chatrtc_up_noise();
   test_chatrtc_up_to_native();
 }

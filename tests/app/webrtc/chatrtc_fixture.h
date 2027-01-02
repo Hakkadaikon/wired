@@ -17,12 +17,19 @@
 #include "../../../examples/moqt_chat/server/rtc/chatrtc_io.c"
 #include "../../../examples/moqt_chat/server/rtc/chatrtc_rx.c"
 #include "../../../examples/moqt_chat/server/rtc/chatrtc_rxobj.c"
+#include "../../../examples/moqt_chat/server/rtc/chatrtc_slot.c"
 #include "../../../examples/moqt_chat/server/rtc/chatrtc_chunk.c"
 #include "../../../examples/moqt_chat/server/rtc/chatrtc_up.c"
 #include "../../../examples/moqt_chat/server/rtc/chatrtc_vup.c"
 #include "../../../examples/moqt_chat/server/rtc/chatrtc_dn.c"
 #include "../../../examples/moqt_chat/server/rtc/chatrtc_vdn.c"
 #include "../../../examples/moqt_chat/server/rtc/chatrtc_msg.c"
+#include "../../../examples/moqt_chat/server/rtc/chatrtc_offer.c"
+#include "../../../examples/moqt_chat/server/cli/chatcfg_rtc.c"
+#include "../../../examples/moqt_chat/server/srv/chatsrv_rtcio.c"
+#include "../../../examples/moqt_chat/server/srv/chatsrv_rtcport.c"
+#include "../../../examples/moqt_chat/server/srv/chatsrv_rtc.c"
+#include "../../../examples/moqt_chat/server/srv/chatsrv_http.c"
 // clang-format on
 #include "app/moqt/dgram/moqdg.h"
 #include "app/moqt/kvp/moqkvp.h"
@@ -122,8 +129,17 @@ static void rtx_bye(void* ctx, usz peer) {
   rtx_add(&rtx_br, 'c', peer, wired_span_of(0, 0));
   chatrtc_on_gone(&rtx_c, peer);
 }
-static const chatrtc_media rtx_media = {0,       rtx_rtp, rtx_skip,
-                                        rtx_ask, rtx_msg, rtx_bye};
+static int rtx_peer; /* what the next accept returns */
+static int rtx_accept(
+    void* ctx, u64 now_ms, wired_span offer, wired_obuf* answer) {
+  (void)ctx;
+  (void)now_ms;
+  rtx_add(&rtx_br, 'a', (usz)rtx_peer, offer);
+  wired_obuf_put(answer, wired_span_cstr(rtx_peer < 0 ? "junk" : "answer"));
+  return rtx_peer;
+}
+static const chatrtc_media rtx_media = {0,       rtx_rtp, rtx_skip,  rtx_ask,
+                                        rtx_msg, rtx_bye, rtx_accept};
 
 /* --- the bridge's way into the real hub --- */
 static void rtx_enter(void) { rtx_reentered += rtx_in_io != 0; }
@@ -402,6 +418,52 @@ static void rtx_voice(usz peer, u32 ssrc, u16 seq, u32 ts, wired_span opus) {
 
 static void rtx_frame(usz peer, usz m, wired_span vp8) {
   chatrtc_on_frame(&rtx_c, peer, m, vp8, 0);
+}
+
+/* A browser's offer of na audio and nv video sections and, with data, a data
+ * channel; the line before it is the token's. */
+static wired_span rtx_offer_body(const char* token, int na, int nv, int data) {
+  static char b[8192];
+  usz         n = wired_snprintf(
+      b, sizeof b,
+      "%s\nv=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\n"
+      "a=group:BUNDLE",
+      token);
+  for (int i = 0; i < na + nv + data; i++) {
+    n += wired_snprintf(b + n, sizeof b - n, " %d", i);
+  }
+  n += wired_snprintf(
+      b + n, sizeof b - n,
+      "\r\na=ice-ufrag:abcd\r\na=ice-pwd:0123456789012345678901\r\n"
+      "a=setup:actpass\r\na=fingerprint:sha-256 ");
+  for (int i = 0; i < 32; i++) {
+    n += wired_snprintf(b + n, sizeof b - n, i ? ":%02X" : "%02X", i);
+  }
+  for (int i = 0; i < na + nv; i++) {
+    n += wired_snprintf(
+        b + n, sizeof b - n,
+        "\r\nm=%s 9 UDP/TLS/RTP/SAVPF %d\r\nc=IN IP4 0.0.0.0\r\na=mid:%d\r\n"
+        "a=%s\r\na=rtcp-mux\r\na=rtpmap:%s%s",
+        i < na ? "audio" : "video", i < na ? 111 : 96, i,
+        i % 3 ? "recvonly" : "sendrecv",
+        i < na ? "111 opus/48000/2" : "96 VP8/90000",
+        i < na ? "" : "\r\na=rtcp-fb:96 nack\r\na=rtcp-fb:96 nack pli");
+  }
+  n += wired_snprintf(
+      b + n, sizeof b - n,
+      data ? "\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n"
+             "c=IN IP4 0.0.0.0\r\na=mid:%d\r\na=sctp-port:5000\r\n"
+           : "\r\n",
+      na + nv);
+  return wired_span_of((const u8*)b, n);
+}
+
+/* POST target for user<id> in room A. */
+static wired_span rtx_target(int id) {
+  static char b[256];
+  return wired_span_of(
+      (const u8*)b,
+      wired_snprintf(b, sizeof b, "/rtc%s&id=user%d", chrfx_path_a1 + 1, id));
 }
 
 static const u8 rtx_opus[]  = {0xf8, 1, 2, 3}; /* the vectors' first frame */

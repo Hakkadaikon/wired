@@ -1802,6 +1802,8 @@
 #include "app/webrtc/rtcpeer_path_test.c"
 #include "app/webrtc/rtcpeer_media_test.c"
 #include "app/webrtc/rtcpeer_data_test.c"
+#include "app/webrtc/chatrtc_offer_test.c"
+#include "app/webrtc/chatsrv_rtc_test.c"
 // clang-format on
 
 int main(void) {
@@ -2442,5 +2444,7 @@ int main(void) {
   test_rtcpeer_path();
   test_rtcpeer_media();
   test_rtcpeer_data();
+  test_chatrtc_offer();
+  test_chatsrv_rtc();
   return TEST_REPORT();
 }
