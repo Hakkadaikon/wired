@@ -414,6 +414,23 @@ static void test_qxsrv_post_handler_answers(void) {
   qxpst_end();
 }
 
+/* RFC 9110 15: the handler answers with 200, or an error of 400 to 599. */
+static void test_qxsrv_post_handler_status_limits(void) {
+  static const struct {
+    u16         st;
+    const char* want;
+  } t[] = {{199, "500"}, {200, "200"}, {201, "500"}, {399, "500"},
+           {400, "400"}, {599, "599"}, {600, "500"}};
+  for (usz i = 0; i < sizeof t / sizeof *t; i++) {
+    CHECK(qxpst_up(1) != 0);
+    qxpst.answer = t[i].st;
+    CHECK(qxpst_ask(QXPST_RL "Content-Length: 0\r\n\r\n"));
+    CHECK(qxpst.calls == 1 && qxpst_is(t[i].want));
+    CHECK(qxpst_has("v=0") == !wired_cstr_eq(t[i].want, "500"));
+    qxpst_end();
+  }
+}
+
 /* A refused client still sending a body: the slot reads and drops it, so
  * no reset discards the answer (RFC 9112 9.6); the drain is bounded. */
 static void test_qxsrv_post_413_lingers(void) {
@@ -500,6 +517,7 @@ void test_qxsrv_post(void) {
   test_qxsrv_post_two_at_once();
   test_qxsrv_post_expect_continue();
   test_qxsrv_post_handler_answers();
+  test_qxsrv_post_handler_status_limits();
   test_qxsrv_post_413_lingers();
   test_qxsrv_post_shutdown();
   test_qxsrv_post_without_ws();

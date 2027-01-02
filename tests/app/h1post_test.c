@@ -73,7 +73,7 @@ static void test_h1post_byte_by_byte(void) {
   CHECK(h.len == 5 && h.head_n == sizeof s - 1);
 }
 
-/* RFC 9110 8.6: Content-Length = 1*DIGIT, and the 32 KiB cap. */
+/* RFC 9110 8.6: Content-Length = 1*DIGIT, and the 64 KiB cap. */
 static void test_h1post_content_length_values(void) {
   static const struct {
     const char* v;
