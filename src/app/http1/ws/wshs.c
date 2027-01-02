@@ -1,7 +1,6 @@
 #include "app/http1/ws/wshs_impl.h"
 #include "common/bytes/text/text.h"
 #include "common/bytes/util/bytes.h"
-#include "common/bytes/util/lines.h"
 #include "common/bytes/util/num.h"
 #include "crypto/pki/encoding/pem/pem.h"
 
@@ -16,18 +15,6 @@ usz wshs_find_str(wired_span s, usz from, usz lim, const char* lit) {
     }
   }
   return lim;
-}
-
-/* No CR (RFC 9112 2.2: a bare CR is invalid) and no NUL (RFC 9110 5.5). */
-static int wshs_clean(wired_span l) {
-  return bytes_find(l, 0, '\r') == l.n && bytes_find(l, 0, 0) == l.n;
-}
-
-/* The next CRLF-terminated line, CRLF stripped; 0 for a bare LF. */
-static int wshs_line(wired_span hd, usz* off, wired_span* l) {
-  wired_span s = bytes_next_line(hd, off);
-  *l           = bytes_sub(s, 0, s.n - (usz)(s.n > 0));
-  return s.n > 0 && s.p[s.n - 1] == '\r' && wshs_clean(*l);
 }
 
 static int wshs_vchar(u8 c) { return (u8)(c - 0x21) < 0x5e; }
@@ -71,13 +58,13 @@ static int wshs_target_ok(wired_span raw, wired_span* target) {
   return raw.n > 0 && wshs_vchar_run(raw) == raw.n && wshs_slash(*target);
 }
 
-/* RFC 6455 4.2.1 item 1: "GET" SP request-target SP HTTP-version. */
-static int wshs_reqline(wshs_req* r, wired_span l) {
+/* RFC 9112 3: method SP request-target SP HTTP-version. */
+int wshs_reqline(wired_span l, const char* method, wired_span* target) {
   usz s1 = bytes_find(l, 0, ' ');
   usz t  = s1 + (usz)(s1 < l.n);
   usz s2 = bytes_find(l, t, ' ');
-  return bytes_span_eq(bytes_sub(l, 0, s1), wired_span_cstr("GET")) &&
-         wshs_target_ok(bytes_sub(l, t, s2), &r->target) &&
+  return bytes_span_eq(bytes_sub(l, 0, s1), wired_span_cstr(method)) &&
+         wshs_target_ok(bytes_sub(l, t, s2), target) &&
          wshs_version_ok(bytes_sub(l, s2 + (usz)(s2 < l.n), l.n));
 }
 
@@ -113,7 +100,7 @@ static wshs_verdict wshs_final(const wshs_st* st) {
 
 static int wshs_first(wired_span hd, usz* off, wshs_req* r) {
   wired_span l;
-  return wshs_line(hd, off, &l) && wshs_reqline(r, l);
+  return wshs_line(hd, off, &l) && wshs_reqline(l, "GET", &r->target);
 }
 
 static wshs_verdict wshs_field_line(wshs_st* st, wired_span hd, usz* off) {
@@ -146,12 +133,18 @@ static wshs_verdict wshs_head(wired_span hd, wshs_req* r) {
 
 /* Searched bytes are not searched again: a CRLFCRLF that ends in a later
  * call starts at most 3 bytes before the current end. */
-wshs_verdict wshs_parse(wired_span head, usz* scan, wshs_req* r) {
+wshs_verdict wshs_head_end(wired_span head, usz* scan, usz* end) {
   usz lim = (usz)u64_min(head.n, WSHS_HEAD_MAX);
-  usz end = wshs_find_str(head, (usz)u64_min(*scan, lim), lim, "\r\n\r\n");
-  if (end < lim) {
-    return wshs_head(bytes_sub(head, 0, end + 2), r);
+  *end    = wshs_find_str(head, (usz)u64_min(*scan, lim), lim, "\r\n\r\n");
+  if (*end < lim) {
+    return WSHS_OK;
   }
   *scan = lim - (usz)u64_min(lim, 3);
   return head.n >= WSHS_HEAD_MAX ? WSHS_431 : WSHS_NEED_MORE;
+}
+
+wshs_verdict wshs_parse(wired_span head, usz* scan, wshs_req* r) {
+  usz          end;
+  wshs_verdict v = wshs_head_end(head, scan, &end);
+  return v == WSHS_OK ? wshs_head(bytes_sub(head, 0, end + 2), r) : v;
 }

@@ -1,8 +1,21 @@
 #include "app/http1/ws/wshs_impl.h"
 #include "common/bytes/text/text.h"
 #include "common/bytes/util/bytes.h"
+#include "common/bytes/util/lines.h"
 
 /* RFC 9112 5.1 field lines and the RFC 6455 4.2.1 / 11.3 fields. */
+
+/* No CR (RFC 9112 2.2: a bare CR is invalid) and no NUL (RFC 9110 5.5). */
+static int wshs_clean(wired_span l) {
+  return bytes_find(l, 0, '\r') == l.n && bytes_find(l, 0, 0) == l.n;
+}
+
+/* The next CRLF-terminated line, CRLF stripped; 0 for a bare LF. */
+int wshs_line(wired_span hd, usz* off, wired_span* l) {
+  wired_span s = bytes_next_line(hd, off);
+  *l           = bytes_sub(s, 0, s.n - (usz)(s.n > 0));
+  return s.n > 0 && s.p[s.n - 1] == '\r' && wshs_clean(*l);
+}
 
 typedef wshs_verdict (*wshs_fn)(wshs_st* st, wired_span v);
 
@@ -85,14 +98,23 @@ static int wshs_name_ok(wired_span line, usz c) {
   return c < line.n && wshs_token_ok(bytes_sub(line, 0, c));
 }
 
-wshs_verdict wshs_field(wshs_st* st, wired_span line) {
+int wshs_split(wired_span line, wired_span* name, wired_span* v) {
   usz c = bytes_find(line, 0, ':');
   if (!wshs_name_ok(line, c)) {
+    return 0;
+  }
+  *name = bytes_sub(line, 0, c);
+  *v    = wshs_trim(bytes_sub(line, c + 1, line.n));
+  return 1;
+}
+
+wshs_verdict wshs_field(wshs_st* st, wired_span line) {
+  wired_span name, v;
+  if (!wshs_split(line, &name, &v)) {
     return WSHS_400;
   }
   if (++st->nfields > WSHS_FIELDS_MAX) {
     return WSHS_431;
   }
-  return wshs_dispatch(
-      st, bytes_sub(line, 0, c), wshs_trim(bytes_sub(line, c + 1, line.n)));
+  return wshs_dispatch(st, name, v);
 }
