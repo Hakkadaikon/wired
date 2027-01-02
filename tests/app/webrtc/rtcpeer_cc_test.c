@@ -1193,6 +1193,27 @@ static void test_rtcpeer_cc_memory_stays(void) {
   ccpt_sr_true();
 }
 
+/* The browser takes our SSRC for a stream of its own: the video gets another
+ * one (RFC 3550 8.2). What waits belongs to the stream that ended: none of it
+ * is left, and the new one has sent nothing. */
+static void test_rtcpeer_cc_memory_of_another(void) {
+  const rtcpeer_gen* g = &ccpt_p()->g;
+  char               line[60];
+  u32                was;
+  (void)ccpt_begin();
+  CHECK(ccpt_key(40) == 40 && ccpt_p()->cc.tx[4].q_n >= 25);
+  was = g->tx[4].rtp.ssrc;
+  ccpt_offer_new();
+  (void)snprintf(line, sizeof line, "a=ssrc:%u cname:br\r\n", was);
+  ccpt_splice("a=ssrc:1001 cname:br\r\n", line);
+  ccpt_offer_send();
+  CHECK(g->tx[4].rtp.ssrc != was);
+  CHECK(!g->tx[4].rtp.packets && !g->tx[4].rtp.octets);
+  for (usz i = 0; i < g->tx[4].hist.n; i++) {
+    CHECK(g->tx[4].hist.slots[i].state == RTPTX_FREE);
+  }
+}
+
 /* ---- the rest of it ---- */
 
 /* RFC 7741 6.1: a source with twice max-fr gets all of max-fr. */
@@ -1224,6 +1245,24 @@ static void test_rtcpeer_cc_limit_changes(void) {
     }
   }
   CHECK(n[0] == 25 && n[1] == 50);
+}
+
+/* What was sent while there was no limit does not count against the same
+ * limit, when it is back. */
+static void test_rtcpeer_cc_limit_back(void) {
+  static const u8 b[100];
+  int             n = 0;
+  ccpt_up();
+  for (int k = 0; k < 3; k++) {
+    ccpt_p()->g.line[3].max_bps = k == 1 ? RTCSDP_BW_NONE : 26000;
+    n                           = 0;
+    for (int i = 0; i < 100; i++) { /* 130 octets each */
+      n +=
+          wired_rtc_send_rtp(&rtcpet_r, 0, 3, 0, 0, wired_span_of(b, sizeof b));
+      rtcpet_drop();
+    }
+    CHECK(n == (k == 1 ? 100 : 25));
+  }
 }
 
 /* What is dropped gives its time back: what waits in another section is not
@@ -1287,19 +1326,153 @@ static int ccpt_rembs(void) {
          bps > 49000000;
 }
 
-/* The end of a limit is said three times, a second apart: one may be lost. */
+/* The end of a limit is said three times, a second apart: one may be lost.
+ * So is that of the next limit. */
 static void test_rtcpeer_cc_limit_end(void) {
-  int n = 0;
   ccpt_up();
   ccpt_p()->g.line[1].fb |= RTCSDP_FB_REMB;
-  CHECK(wired_rtc_limit(&rtcpet_r, 0, 1, 500));
-  CHECK(!ccpt_rembs() && !ccpt_rembs());
-  CHECK(wired_rtc_limit(&rtcpet_r, 0, 1, 0));
-  for (int i = 0; i < 6; i++) {
-    n += ccpt_rembs();
-    CHECK(n == (i < 3 ? i + 1 : 3));
+  for (int k = 0; k < 2; k++) {
+    int n = 0;
+    CHECK(wired_rtc_limit(&rtcpet_r, 0, 1, 500));
+    CHECK(!ccpt_rembs() && !ccpt_rembs());
+    CHECK(wired_rtc_limit(&rtcpet_r, 0, 1, 0));
+    for (int i = 0; i < 6; i++) {
+      n += ccpt_rembs();
+      CHECK(n == (i < 3 ? i + 1 : 3));
+    }
+    CHECK(ccpt_p()->cc.remb_ms == 0);
   }
-  CHECK(ccpt_p()->cc.remb_ms == 0);
+}
+
+/* ---- how much of the feedback is read ---- */
+
+/* A transport-wide report of n numbers from seq on that all came, at a time
+ * that is not told. */
+static void ccpt_put_tcc(wired_obuf* o, u16 seq, u16 n) {
+  u8 b[24] = {0x80 | RTCP_FMT_TCC, RTCP_PT_RTPFB, 0, 5};
+  be_put_be32(b + 4, 1000);
+  be_put_be16(b + 12, seq);
+  be_put_be16(b + 14, n);
+  be_put_be16(b + 20, (u16)(0x6000 | n));
+  wired_obuf_put(o, wired_span_of(b, sizeof b));
+}
+
+/* The same in the form of RFC 8888 3.1, n even; metrics that all came. */
+static void ccpt_put_ccfb(wired_obuf* o, u32 ssrc, u16 seq, u16 n) {
+  u8 b[16 + 2 * 600 + 4] = {0x80 | RTCP_FMT_CCFB, RTCP_PT_RTPFB};
+  be_put_be16(b + 2, (u16)(4 + n / 2));
+  be_put_be32(b + 4, 1000);
+  be_put_be32(b + 8, ssrc);
+  be_put_be16(b + 12, seq);
+  be_put_be16(b + 14, n);
+  for (usz i = 0; i < n; i++) {
+    be_put_be16(b + 16 + 2 * i, 0x8001);
+  }
+  wired_obuf_put(o, wired_span_of(b, 20 + 2 * (usz)n));
+}
+
+/* Feedback is agreed on, and the packet with the transport-wide number *wide
+ * is on its way. */
+static void ccpt_one_away(u16* wide) {
+  ccpt_up();
+  for (usz i = 0; i < 5; i++) {
+    ccpt_p()->g.line[i].fb |= RTCSDP_FB_TCC | RTCSDP_FB_CCFB;
+    ccpt_p()->g.line[i].tcc_ext = 5;
+  }
+  *wide = ccpt_p()->cc.tcc_seq;
+  CHECK(ccpt_start(4, 1, 1000));
+  rtcpet_drop();
+}
+
+static int ccpt_got_wide(u16 wide) {
+  return rcsent_get(&ccpt_p()->cc.tcc[0], wide)->state == RCSENT_GOT;
+}
+
+/* However many reports come at once, in one datagram or in several, no more
+ * than RTCP_TCC_MAX numbers are looked up in 100 ms, and the rest of the
+ * report that passes that. The next ones count again. */
+static void test_rtcpeer_cc_tcc_flood(void) {
+  u8  buf[1300];
+  u16 wide;
+  ccpt_one_away(&wide);
+  for (int k = 0; k < 3; k++) {
+    wired_obuf o = obuf_of(buf, sizeof buf);
+    for (int i = 0; i < 40; i++) {
+      ccpt_put_tcc(&o, (u16)(wide + 1000), RTCP_TCC_MAX - 1);
+    }
+    ccpt_put_tcc(&o, wide, 1);
+    ccpt_rtcp(&o);
+    CHECK(ccpt_p()->cc.fb_read.n == 2 * (RTCP_TCC_MAX - 1));
+    CHECK(!ccpt_got_wide(wide));
+    rtcpet_now += k == 1 ? RTCPEER_CC_READ_MS - 1 : 0;
+  }
+  for (int k = 0; k < 2; k++) {
+    wired_obuf o = obuf_of(buf, sizeof buf);
+    ccpt_put_tcc(&o, wide, 1);
+    ccpt_rtcp(&o);
+    CHECK(ccpt_got_wide(wide) == k);
+    rtcpet_now++;
+  }
+}
+
+/* What a browser that gets RCRATE_MAX sends in that time is all read: 200
+ * packets, in ten reports that name each of them twice. */
+static void test_rtcpeer_cc_tcc_busy(void) {
+  u8         buf[1300];
+  wired_obuf o = obuf_of(buf, sizeof buf);
+  u16        wide;
+  ccpt_one_away(&wide);
+  for (int i = 0; i < 9; i++) {
+    ccpt_put_tcc(&o, (u16)(wide + 1000 + 20 * i), 40);
+  }
+  ccpt_put_tcc(&o, wide, 1);
+  ccpt_rtcp(&o);
+  CHECK(ccpt_got_wide(wide) && ccpt_p()->cc.fb_read.n == 361);
+}
+
+/* RFC 8888 reports share that. */
+static void test_rtcpeer_cc_ccfb_flood(void) {
+  u32 ssrc;
+  u16 wide;
+  ccpt_one_away(&wide);
+  ssrc = ccpt_p()->g.tx[4].rtp.ssrc;
+  for (int i = 0; i < 10; i++) {
+    u8         buf[1300];
+    wired_obuf o = obuf_of(buf, sizeof buf);
+    ccpt_put_ccfb(&o, ssrc, (u16)(ccpt_last(4) + 1000), 560);
+    ccpt_rtcp(&o);
+  }
+  CHECK(ccpt_p()->cc.fb_read.n == 4 * 560);
+  for (int k = 0; k < 2; k++) {
+    u8         buf[100];
+    wired_obuf o = obuf_of(buf, sizeof buf);
+    ccpt_put_ccfb(&o, ssrc, ccpt_last(4), 2);
+    ccpt_rtcp(&o);
+    CHECK(ccpt_got_wide(wide) == 0);
+    CHECK(
+        (rcsent_get(&ccpt_p()->cc.tx[4].log, ccpt_last(4))->state ==
+         RCSENT_GOT) == k);
+    rtcpet_now += RTCPEER_CC_READ_MS;
+  }
+}
+
+/* A NACK asks for no more in 100 ms than can be kept (RFC 4585 6.2.1). */
+static void test_rtcpeer_cc_nack_flood(void) {
+  const wired_rtc_tally* t;
+  ccpt_up();
+  t = rtcpeer_cc_tally(ccpt_p(), 4);
+  for (int k = 0; k < 4; k++) {
+    u8         buf[1300];
+    u16        seq[1100];
+    wired_obuf o = obuf_of(buf, sizeof buf);
+    for (usz i = 0; i < 1100; i++) {
+      seq[i] = (u16)i;
+    }
+    CHECK(rtcp_put_nack(&o, 1000, ccpt_p()->g.tx[4].rtp.ssrc, seq, 1100));
+    ccpt_rtcp(&o);
+    CHECK(t->nack_in == (k < 3 ? RTCPEER_HIST : 2 * RTCPEER_HIST));
+    rtcpet_now += k == 2 ? RTCPEER_CC_READ_MS : 0;
+  }
 }
 
 /* A browser that held an SR for longer than it can have had it tells no round
@@ -1345,12 +1518,18 @@ void test_rtcpeer_cc(void) {
   test_rtcpeer_cc_full_of_skips();
   test_rtcpeer_cc_memory_moves();
   test_rtcpeer_cc_memory_stays();
+  test_rtcpeer_cc_memory_of_another();
   test_rtcpeer_cc_max_fr_whole();
   test_rtcpeer_cc_limit_changes();
+  test_rtcpeer_cc_limit_back();
   test_rtcpeer_cc_shed_due();
   test_rtcpeer_cc_dropped_is_gone();
   test_rtcpeer_cc_queue_starts_over();
   test_rtcpeer_cc_limit_end();
+  test_rtcpeer_cc_tcc_flood();
+  test_rtcpeer_cc_tcc_busy();
+  test_rtcpeer_cc_ccfb_flood();
+  test_rtcpeer_cc_nack_flood();
   test_rtcpeer_cc_rtt_of_this_path();
   test_rtcpeer_cc_rtcp_timeout();
   test_rtcpeer_cc_media_timeout();
