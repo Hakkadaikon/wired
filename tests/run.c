@@ -1242,6 +1242,10 @@
 #include "app/webrtc/cc/rcrate.c"
 #include "app/webrtc/cc/rcsent.c"
 #include "app/webrtc/cc/rctfrc.c"
+#include "app/webrtc/sdp/rtcsdp_bw.c"
+#include "app/webrtc/sdp/rtcsdp_ext.c"
+#include "app/webrtc/sdp/rtcsdp_ls.c"
+#include "app/webrtc/sdp/rtcsdp_param.c"
 #include "common/varint_test.c"
 #include "transport/header_test.c"
 #include "transport/dcidresolve_test.c"
@@ -1836,6 +1840,7 @@
 #include "tls/dtlspair_test.c"
 #include "app/webrtc/rcctl_test.c"
 #include "app/webrtc/rcsim_test.c"
+#include "app/rtcsdp_limits_test.c"
 // clang-format on
 
 int main(void) {
@@ -2485,5 +2490,6 @@ int main(void) {
   test_dtlspair();
   test_rcctl();
   test_rcsim();
+  test_rtcsdp_limits();
   return TEST_REPORT();
 }

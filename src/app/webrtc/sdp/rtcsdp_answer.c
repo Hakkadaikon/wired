@@ -29,7 +29,9 @@ static void rtcsdp_put_group(rtcsdp_w* w) {
   for (usz i = 0; i < w->o->n; i++) {
     rtcsdp_put_member(w, i);
   }
-  rtcsdp_puts(w, "\r\na=ice-lite\r\na=ice-options:ice2\r\n");
+  rtcsdp_puts(w, "\r\n");
+  rtcsdp_put_ls(w);
+  rtcsdp_puts(w, "a=ice-lite\r\na=ice-options:ice2\r\n");
   rtcsdp_put_fp(w, w->l->fp);
 }
 

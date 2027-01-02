@@ -32,10 +32,10 @@ static int rtcsdp_mids_unique(const rtcsdp_offer* o) {
   return i == o->n;
 }
 
-static int rtcsdp_grouped(const rtcsdp_parse* p, wired_span mid) {
+int rtcsdp_in_group(wired_span group, wired_span mid) {
   usz off = 0;
-  while (off < p->group.n) {
-    if (wired_span_eq(rtcsdp_word(p->group, &off), mid)) {
+  while (off < group.n) {
+    if (wired_span_eq(rtcsdp_word(group, &off), mid)) {
       return 1;
     }
   }
@@ -59,7 +59,8 @@ static int rtcsdp_codec_ok(const rtcsdp_lvl* l, const rtcsdp_media* m) {
 }
 
 static int rtcsdp_mid_ok(const rtcsdp_parse* p, const rtcsdp_media* m) {
-  return m->mid.n && m->mid.n <= RTCSDP_MID_MAX && rtcsdp_grouped(p, m->mid);
+  return m->mid.n && m->mid.n <= RTCSDP_MID_MAX &&
+         rtcsdp_in_group(p->group, m->mid);
 }
 
 static int rtcsdp_usable(const rtcsdp_parse* p, usz i) {
@@ -104,6 +105,7 @@ static int rtcsdp_tag(rtcsdp_parse* p) {
       p->o->tag = (u8)i;
       return rtcsdp_transport(p, (usz)i);
     }
+    p->o->tag_moved = 1;
   }
   return 0;
 }
@@ -118,7 +120,7 @@ static int rtcsdp_read(rtcsdp_parse* p) {
 
 int rtcsdp_parse_offer(wired_span sdp, rtcsdp_offer* o) {
   rtcsdp_parse p = {.o = o, .sdp = sdp, .def = {.dir = RTCSDP_SENDRECV}};
-  *o             = (rtcsdp_offer){0};
+  *o             = (rtcsdp_offer){.ice_pacing = 50};
   if (!rtcsdp_read(&p)) {
     return 0;
   }

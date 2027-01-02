@@ -136,11 +136,12 @@ int rtcsdp_transport(rtcsdp_parse* p, usz i) {
   rtcsdp_lvl* l = &p->lvl[i + 1];
   rtcsdp_inherit_ice(l, &p->lvl[0]);
   rtcsdp_inherit_dtls(l, &p->lvl[0]);
-  p->o->ufrag    = l->ufrag;
-  p->o->pwd      = l->pwd;
-  p->o->tls_id   = l->tls_id;
-  p->o->mux      = l->mux;
-  p->o->mux_only = l->mux_only;
+  p->o->ice_options = rtcsdp_or(l->ice_options, p->lvl[0].ice_options);
+  p->o->ufrag       = l->ufrag;
+  p->o->pwd         = l->pwd;
+  p->o->tls_id      = l->tls_id;
+  p->o->mux         = l->mux;
+  p->o->mux_only    = l->mux_only;
   bytes_memcpy(p->o->fp, l->fp, sizeof l->fp);
   return rtcsdp_transport_ok(l);
 }

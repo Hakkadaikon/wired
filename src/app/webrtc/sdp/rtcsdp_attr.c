@@ -3,20 +3,6 @@
 /* a= (RFC 8866 5.13): a table of the attributes that are read. Any other is
  * ignored, once its name is a token. */
 
-static int rtcsdp_first_bundle(const rtcsdp_parse* p, wired_span semantics) {
-  return !p->has_group && wired_span_eq_cstr(semantics, "BUNDLE");
-}
-
-static int rtcsdp_take_group(rtcsdp_parse* p, wired_span v) {
-  wired_span semantics = rtcsdp_before(v, ' ');
-  wired_span mids      = rtcsdp_after(v, ' ');
-  if (rtcsdp_first_bundle(p, semantics)) {
-    p->has_group = 1;
-    p->group     = mids;
-  }
-  return rtcsdp_token(semantics) && rtcsdp_words(mids) + !mids.n;
-}
-
 /* Both sides lite: nobody would send a check (RFC 8839 4.3.2). */
 static int rtcsdp_take_ice_lite(rtcsdp_parse* p, wired_span v) {
   (void)p;
@@ -25,8 +11,16 @@ static int rtcsdp_take_ice_lite(rtcsdp_parse* p, wired_span v) {
 }
 
 static int rtcsdp_take_ice_options(rtcsdp_parse* p, wired_span v) {
-  (void)p;
+  rtcsdp_cur_lvl(p)->ice_options = v;
   return rtcsdp_words(v) != 0;
+}
+
+/* 1*10DIGIT (RFC 8839 5.5). */
+static int rtcsdp_take_ice_pacing(rtcsdp_parse* p, wired_span v) {
+  u64 ms           = 0;
+  int ok           = v.n <= 10 && rtcsdp_num(v, 0xffffffffffu, &ms);
+  p->o->ice_pacing = (u32)u64_min(ms, 0xffffffffu);
+  return ok;
 }
 
 static int rtcsdp_take_mid(rtcsdp_parse* p, wired_span v) {
@@ -140,6 +134,7 @@ static const struct {
     {"group", rtcsdp_take_group, RTCSDP_AT_S},
     {"ice-lite", rtcsdp_take_ice_lite, RTCSDP_AT_S},
     {"ice-options", rtcsdp_take_ice_options, RTCSDP_AT_ALL},
+    {"ice-pacing", rtcsdp_take_ice_pacing, RTCSDP_AT_S},
     {"ice-ufrag", rtcsdp_take_ufrag, RTCSDP_AT_ALL},
     {"ice-pwd", rtcsdp_take_pwd, RTCSDP_AT_ALL},
     {"fingerprint", rtcsdp_take_fp, RTCSDP_AT_ALL},
@@ -155,6 +150,7 @@ static const struct {
     {"rtpmap", rtcsdp_take_rtpmap, RTCSDP_AT_M},
     {"fmtp", rtcsdp_take_fmtp, RTCSDP_AT_M},
     {"rtcp-fb", rtcsdp_take_fb, RTCSDP_AT_M},
+    {"ptime", rtcsdp_take_ptime, RTCSDP_AT_M},
     {"ssrc", rtcsdp_take_ssrc, RTCSDP_AT_M},
     {"rtcp", rtcsdp_take_rtcp, RTCSDP_AT_M},
     {"rtcp-mux", rtcsdp_take_mux, RTCSDP_AT_M},

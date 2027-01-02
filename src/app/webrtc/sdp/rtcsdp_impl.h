@@ -10,17 +10,37 @@
 
 #define RTCSDP_MID_URI "urn:ietf:params:rtp-hdrext:sdes:mid"
 
-#define RTCSDP_FB_ALL 15u /* every RTCSDP_FB_* */
+/* Its ID only matters on the way out and for the section it is in, so one
+ * that is not in 1 to 14 is not remapped: the offer does without. */
+#define RTCSDP_TCC_URI                         \
+  "http://www.ietf.org/id/draft-holmer-rmcat-" \
+  "transport-wide-cc-extensions-01"
+#define RTCSDP_FB_ALL 63u /* every RTCSDP_FB_* */
 
 #define RTCSDP_SETUP_NONE 0
 #define RTCSDP_SETUP_OK 1  /* actpass or active: we can be passive */
 #define RTCSDP_SETUP_BAD 2 /* passive or holdconn */
 
+/* The bandwidth types that are read (RFC 8866 5.8, RFC 3890 6, RFC 3556 2),
+ * by place in rtcsdp_lvl.bw. */
+enum {
+  RTCSDP_BW_CT,
+  RTCSDP_BW_AS,
+  RTCSDP_BW_TIAS,
+  RTCSDP_BW_RS,
+  RTCSDP_BW_RR,
+  RTCSDP_BW_TYPES
+};
+
+/* mid_ext while the extension waits for a free ID (RFC 8285 7). */
+#define RTCSDP_EXT_REMAP 255
+
 /* Attributes of one level: the session's, or one section's (the transport
  * ones are the BUNDLE address's, RFC 9143 7.1.3).
- * views: ufrag=caller, pwd=caller, tls_id=caller, body=caller */
+ * views: ufrag=caller, pwd=caller, tls_id=caller, ice_options=caller,
+ * body=caller */
 typedef struct {
-  wired_span ufrag, pwd, tls_id;
+  wired_span ufrag, pwd, tls_id, ice_options;
   wired_span body; /* the section's lines, from the value of m= on */
   u8         fp[32];
   u8         has_fp, setup, mux, mux_only, rsize, bundle_only;
@@ -29,6 +49,8 @@ typedef struct {
   u16        port;
   u16        sctp_port;
   u32        max_msg;
+  u8         bw_has;              /* bit per entry of bw that is set */
+  u32        bw[RTCSDP_BW_TYPES]; /* as written, at most 2^32 - 2 */
 } rtcsdp_lvl;
 
 /* The parser. Index 0 of lvl is the session, i + 1 is o->m[i]; cur is the
@@ -41,6 +63,7 @@ typedef struct {
   u8            has_group;
   u8            cur, rank; /* rank: place of the last line in its level */
   u32           seen;      /* bit per session line type */
+  u16           ext_used;  /* bit per extension ID 1 to 14 of the offer */
   rtcsdp_media  def;
   rtcsdp_lvl    lvl[RTCSDP_MEDIA_MAX + 1];
 } rtcsdp_parse;
@@ -98,11 +121,27 @@ int rtcsdp_lines(rtcsdp_parse* p);
 int rtcsdp_take_m(rtcsdp_parse* p, wired_span v);
 /* rtcsdp_attr.c: the value of a=. */
 int rtcsdp_take_a(rtcsdp_parse* p, wired_span v);
+/* rtcsdp_bw.c: b=, and the limits of section i and of the session. */
+int  rtcsdp_take_b(rtcsdp_parse* p, wired_span v);
+void rtcsdp_limits(rtcsdp_parse* p, usz i);
+void rtcsdp_total(rtcsdp_parse* p);
+/* b=AS for a b=TIAS of bps: what RFC 9429 5.10 turns into it again. */
+u64 rtcsdp_as_of(u32 bps);
+/* rtcsdp_param.c: the numbers among the parameters of m's format. */
+void rtcsdp_params(rtcsdp_media* m);
+int  rtcsdp_take_ptime(rtcsdp_parse* p, wired_span v);
+/* The next of params, which ";" separates, without the spaces before it. */
+wired_span rtcsdp_next_param(wired_span* params);
+/* rtcsdp_ext.c: a=extmap, and an ID for the MID extension that came with one
+ * of the extended range. */
+int  rtcsdp_take_extmap(rtcsdp_parse* p, wired_span v);
+void rtcsdp_ext_settle(rtcsdp_parse* p);
+/* The extension and a=rtcp-fb only count together. */
+void rtcsdp_ext_pair(rtcsdp_media* m);
 /* rtcsdp_rtp.c: the attributes of RTP sections. */
 int rtcsdp_take_rtpmap(rtcsdp_parse* p, wired_span v);
 int rtcsdp_take_fmtp(rtcsdp_parse* p, wired_span v);
 int rtcsdp_take_fb(rtcsdp_parse* p, wired_span v);
-int rtcsdp_take_extmap(rtcsdp_parse* p, wired_span v);
 int rtcsdp_take_ssrc(rtcsdp_parse* p, wired_span v);
 /* m's fmtp and fb, known only once its payload type is. */
 void rtcsdp_rescan(rtcsdp_media* m, wired_span body);
@@ -134,6 +173,11 @@ void rtcsdp_put_num(rtcsdp_w* w, const char* head, u64 v);
 void rtcsdp_put_fp(rtcsdp_w* w, const u8 fp[32]);
 void rtcsdp_put_ip(rtcsdp_w* w, const rtcaddr* a);
 void rtcsdp_put_cands(rtcsdp_w* w);
+/* mid is one of the words of group. */
+int rtcsdp_in_group(wired_span group, wired_span mid);
+/* rtcsdp_ls.c: a=group, and the lip sync groups of the answer. */
+int  rtcsdp_take_group(rtcsdp_parse* p, wired_span v);
+void rtcsdp_put_ls(rtcsdp_w* w);
 /* rtcsdp_section.c: all of section i. */
 void rtcsdp_put_section(rtcsdp_w* w, usz i);
 /* rtcsdp_answer.c: taken, and an RTP section. */

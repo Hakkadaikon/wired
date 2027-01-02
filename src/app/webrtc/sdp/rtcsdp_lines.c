@@ -23,13 +23,6 @@ static int rtcsdp_take_c(rtcsdp_parse* p, wired_span v) {
   return rtcsdp_words(v) == 3;
 }
 
-static int rtcsdp_take_b(rtcsdp_parse* p, wired_span v) {
-  u64 n;
-  (void)p;
-  return rtcsdp_token(rtcsdp_before(v, ':')) &&
-         rtcsdp_num(rtcsdp_after(v, ':'), (u64)-1, &n);
-}
-
 /* Kept for the answer, which repeats it (RFC 3264 6). */
 static int rtcsdp_take_t(rtcsdp_parse* p, wired_span v) {
   u64        a, b;

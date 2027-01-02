@@ -50,6 +50,9 @@ static void rtcsdp_settle(rtcsdp_parse* p, usz i) {
   rtcsdp_media*     m = &p->o->m[i];
   if (rtcsdp_is_rtp(m)) {
     rtcsdp_rescan(m, l->body);
+    rtcsdp_ext_pair(m);
+    rtcsdp_params(m);
+    rtcsdp_limits(p, i);
     p->o->mux |= l->mux;
     m->rsize = l->rsize;
   } else {
@@ -59,6 +62,8 @@ static void rtcsdp_settle(rtcsdp_parse* p, usz i) {
 }
 
 void rtcsdp_settle_all(rtcsdp_parse* p) {
+  rtcsdp_total(p);
+  rtcsdp_ext_settle(p);
   for (usz i = 0; i < p->o->n; i++) {
     rtcsdp_media* m = &p->o->m[i];
     m->ok &= (u8)rtcsdp_fits(p, i);

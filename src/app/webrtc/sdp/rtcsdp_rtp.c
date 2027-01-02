@@ -59,16 +59,6 @@ static int rtcsdp_lists(wired_span fmts, wired_span num) {
   return rtcsdp_num(num, 127, &pt) && rtcsdp_fmt_at(fmts, pt) >= 0;
 }
 
-/* The next of params, which ";" separates, without the spaces before it. */
-static wired_span rtcsdp_next_param(wired_span* params) {
-  wired_span one = rtcsdp_before(*params, ';');
-  *params        = rtcsdp_after(*params, ';');
-  while (one.n && one.p[0] == ' ') {
-    one = bytes_sub(one, 1, one.n);
-  }
-  return one;
-}
-
 /* RTX: the format it repairs must be one of the section's (RFC 4588 8.1). */
 static int rtcsdp_param_ok(wired_span fmts, wired_span one) {
   return !wired_span_eq_cstr(rtcsdp_before(one, '='), "apt") ||
@@ -105,28 +95,6 @@ int rtcsdp_take_fb(rtcsdp_parse* p, wired_span v) {
          (rtcsdp_any_pt(w) || rtcsdp_num(w, 127, &pt));
 }
 
-/* The MID extension, in the one direction-less form and with an ID the
- * one-byte header can carry (RFC 8285 4.2, 7). */
-static int rtcsdp_ext_usable(wired_span id, u64 n, wired_span uri) {
-  return bytes_find(id, 0, '/') == id.n && n <= 14 &&
-         wired_span_eq_cstr(rtcsdp_before(uri, ' '), RTCSDP_MID_URI);
-}
-
-static int rtcsdp_ext_id(wired_span id, u64* n) {
-  return rtcsdp_num(rtcsdp_before(id, '/'), 65535, n) && *n;
-}
-
-int rtcsdp_take_extmap(rtcsdp_parse* p, wired_span v) {
-  wired_span id  = rtcsdp_before(v, ' ');
-  wired_span uri = rtcsdp_after(v, ' ');
-  u64        n   = 0;
-  int        ok  = rtcsdp_ext_id(id, &n);
-  if (rtcsdp_ext_usable(id, n, uri)) {
-    rtcsdp_cur_media(p)->mid_ext = (u8)n;
-  }
-  return ok && uri.n;
-}
-
 static int rtcsdp_ssrc_new(const rtcsdp_media* m, u32 ssrc) {
   return m->ssrc_n < RTCSDP_SSRC_MAX && !u32_in(ssrc, m->ssrc, m->ssrc_n);
 }
@@ -145,8 +113,9 @@ int rtcsdp_take_ssrc(rtcsdp_parse* p, wired_span v) {
 }
 
 const char* rtcsdp_fb_text(usz i) {
-  static const char* const text[] = {
-      "nack", "nack pli", "ccm fir", "ack ccfb", 0};
+  static const char* const text[] = {"nack",     "nack pli",  "ccm fir",
+                                     "ack ccfb", "goog-remb", "transport-cc",
+                                     0};
   return text[i];
 }
 
@@ -165,6 +134,15 @@ static int rtcsdp_for_pt(const rtcsdp_media* m, wired_span w) {
   return rtcsdp_any_pt(w) || (rtcsdp_num(w, 127, &pt) && pt == m->pt);
 }
 
+/* "trr-int" milliseconds (RFC 4585 4.2). */
+static void rtcsdp_trr_int(rtcsdp_media* m, wired_span type) {
+  u64 ms = 0;
+  if (wired_span_eq_cstr(rtcsdp_before(type, ' '), "trr-int") &&
+      rtcsdp_num(rtcsdp_after(type, ' '), 0xffffffffu, &ms)) {
+    m->trr_ms = (u32)ms;
+  }
+}
+
 static void rtcsdp_rescan_line(rtcsdp_media* m, wired_span l) {
   wired_span v    = rtcsdp_after(l, ':');
   wired_span rest = rtcsdp_after(v, ' ');
@@ -172,6 +150,7 @@ static void rtcsdp_rescan_line(rtcsdp_media* m, wired_span l) {
   int        ours = rtcsdp_for_pt(m, rtcsdp_before(v, ' '));
   if (ours & wired_span_eq_cstr(name, "a=rtcp-fb")) {
     m->fb |= rtcsdp_fb_bit(rest);
+    rtcsdp_trr_int(m, rest);
   }
   if (ours & wired_span_eq_cstr(name, "a=fmtp")) {
     m->fmtp = rest;
