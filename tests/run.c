@@ -1086,6 +1086,7 @@
 #include "app/moqt/ssts/moqssts_bp.c"
 #include "app/moqt/ssts/moqssts_spent.c"
 #include "common/bytes/crc/crc32.c"
+#include "crypto/symmetric/hash/hash/hmac_sha1.c"
 #include "common/varint_test.c"
 #include "transport/header_test.c"
 #include "transport/dcidresolve_test.c"
@@ -1631,6 +1632,7 @@
 #include "app/chatnip05_test.c"
 #include "app/chatsrv_test.c"
 #include "common/crc32_test.c"
+#include "crypto/hmac_sha1_test.c"
 // clang-format on
 
 int main(void) {
@@ -2231,5 +2233,6 @@ int main(void) {
   test_chatnip05();
   test_chatsrv();
   test_crc32();
+  test_hmac_sha1();
   return TEST_REPORT();
 }

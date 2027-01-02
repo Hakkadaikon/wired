@@ -2,6 +2,7 @@
 
 #include "common/bytes/util/be.h"
 #include "common/bytes/util/bytes.h"
+#include "common/bytes/util/num.h"
 
 /* FIPS 180-4 6.1. Every name carries sha1_: the unity build already
  * holds sha256.c's K/H0/ROR/CH/MAJ. */
@@ -57,25 +58,65 @@ static void sha1_block(u32 h[5], const u8* p) {
 
 /* FIPS 180-4 5.1.1: the last rem (< 64) bytes, 0x80, zeros and the
  * 64-bit bit length, in one block or two. */
-static void sha1_tail(u32 h[5], const u8* p, usz rem, usz n) {
-  u8  buf[128] = {0};
-  usz len      = 64 + 64 * (usz)(rem >= 56);
+static void sha1_tail(u32 h[5], const u8* p, usz rem, u64 n) {
+  u8  buf[2 * SHA1_BLOCK] = {0};
+  usz len = SHA1_BLOCK + SHA1_BLOCK * (usz)(rem >= SHA1_BLOCK - 8);
   bytes_memcpy(buf, p, rem);
   buf[rem] = 0x80;
-  be_put_be64(buf + len - 8, (u64)n * 8);
-  for (usz off = 0; off < len; off += 64) {
+  be_put_be64(buf + len - 8, n * 8);
+  for (usz off = 0; off < len; off += SHA1_BLOCK) {
     sha1_block(h, buf + off);
   }
 }
 
-void sha1_digest(const u8* data, usz n, u8 out[SHA1_DIGEST]) {
-  u32 h[5] = {0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0};
-  usz off  = 0;
-  for (; n - off >= 64; off += 64) {
-    sha1_block(h, data + off);
+/* FIPS 180-4 5.3.1 */
+void sha1_init(sha1_ctx* s) {
+  static const sha1_ctx start = {
+      .h = {0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0}};
+  *s = start;
+}
+
+/* Stage up to the rest of one block; returns the bytes taken. */
+static usz sha1_stage(sha1_ctx* s, const u8* data, usz n) {
+  usz take = (usz)u64_min(n, SHA1_BLOCK - s->buf_len);
+  bytes_memcpy(s->buf + s->buf_len, data, take);
+  s->buf_len += take;
+  return take;
+}
+
+/* Top up a pending partial block and hash it once full; returns the bytes
+ * taken, 0 with nothing pending. */
+static usz sha1_resume(sha1_ctx* s, const u8* data, usz n) {
+  usz take = s->buf_len ? sha1_stage(s, data, n) : 0;
+  if (s->buf_len == SHA1_BLOCK) {
+    sha1_block(s->h, s->buf);
+    s->buf_len = 0;
   }
-  sha1_tail(h, data + off, n - off, n);
+  return take;
+}
+
+void sha1_update(sha1_ctx* s, const u8* data, usz n) {
+  if (n == 0) {
+    return; /* data may be NULL: no pointer arithmetic on it (C11 6.5.6) */
+  }
+  usz off = sha1_resume(s, data, n);
+  for (; n - off >= SHA1_BLOCK; off += SHA1_BLOCK) {
+    sha1_block(s->h, data + off);
+  }
+  sha1_stage(s, data + off, n - off);
+  s->total += n;
+}
+
+void sha1_final(sha1_ctx* s, u8 out[SHA1_DIGEST]) {
+  sha1_tail(s->h, s->buf, s->buf_len, s->total);
   for (usz i = 0; i < 5; i++) {
-    be_put_be32(out + 4 * i, h[i]);
+    be_put_be32(out + 4 * i, s->h[i]);
   }
+}
+
+void sha1_digest(const u8* data, usz n, u8 out[SHA1_DIGEST]) {
+  sha1_ctx s;
+  sha1_init(&s);
+  sha1_update(&s, data, n);
+  sha1_final(&s, out);
 }
