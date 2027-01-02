@@ -7,7 +7,7 @@ export const SDP = "v=0\r\nm=audio 9 X 1\r\nm=video 9 X 1\r\nm=video 9 X 1\r\n";
 
 type Source = { rtpTimestamp: number };
 
-function fakeTransceiver(kind: string, direction = "sendrecv") {
+function fakeTransceiver(kind: string, mid: string, direction = "sendrecv") {
 	const sender = {
 		track: null as unknown,
 		parameters: {
@@ -15,6 +15,7 @@ function fakeTransceiver(kind: string, direction = "sendrecv") {
 				active?: boolean;
 				maxBitrate?: number;
 			}[],
+			degradationPreference: undefined as string | undefined,
 		},
 		replaceTrack: vi.fn(async (t: unknown) => {
 			sender.track = t;
@@ -26,6 +27,7 @@ function fakeTransceiver(kind: string, direction = "sendrecv") {
 	};
 	return {
 		kind,
+		mid,
 		direction,
 		sender,
 		receiver: {
@@ -51,11 +53,16 @@ export class FakePc extends EventTarget {
 	localSdp = SDP;
 	/** Set: setRemoteDescription rejects. */
 	refuses = false;
+	/** What getStats() reports. */
+	stats: object[] = [];
 
 	addTransceiver(kind: string) {
-		const t = fakeTransceiver(kind);
+		const t = fakeTransceiver(kind, String(this.transceivers.length));
 		this.transceivers.push(t);
 		return t;
+	}
+	async getStats() {
+		return new Map(this.stats.entries());
 	}
 	getTransceivers() {
 		return this.transceivers;
@@ -77,8 +84,8 @@ export class FakePc extends EventTarget {
 			return;
 		}
 		this.signalingState = "have-remote-offer";
-		for (const k of ["audio", "video", "video"])
-			this.transceivers.push(fakeTransceiver(k, "recvonly"));
+		for (const [i, k] of ["audio", "video", "video"].entries())
+			this.transceivers.push(fakeTransceiver(k, String(i), "recvonly"));
 	}
 	close() {
 		this.closed = true;

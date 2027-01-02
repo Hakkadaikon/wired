@@ -14,6 +14,8 @@ import {
 	type DirectLinkDeps,
 } from "./directLink";
 import type { DirectPlayback, VideoKind } from "./directPlayback";
+import type { LinkRow } from "./linkStats";
+import { newRelief, type Relief, relieve, relievedBps } from "./lossRelief";
 import {
 	hubNeeded,
 	newPathState,
@@ -22,6 +24,8 @@ import {
 	pathStep,
 } from "./mediaPath";
 import { KINDS, type Kind, type Path, type SignalBody } from "./rtcSignal";
+import { linkTap } from "./screenTap";
+import { newTrial, resumeTrial, type Trial, tryOn } from "./videoTrial";
 
 /** The uplink for each kind of video, shared by the links that carry it:
  * each link encodes on its own. */
@@ -36,6 +40,9 @@ const UPLINK_BPS: Record<VideoKind, number> = {
  * this page open connections, and send to those addresses, endlessly. */
 export const LINK_BURST = 10;
 export const LINK_EVERY_MS = 5000;
+
+/** How often a link's counts are read. */
+const COUNT_EVERY_MS = 2000;
 
 export type DirectRoomDeps = Pick<DirectLinkDeps, "createPc" | "codecs"> & {
 	localId: string;
@@ -81,6 +88,14 @@ type Link = {
 	state: Record3<PathState>;
 	/** What the peer says it plays from us. */
 	reported: Record3<Path>;
+	/** Its latest connection, numbered over the room, and when the counts
+	 * were last read. */
+	serial: number;
+	countedAt: number;
+	/** What the camera may use of its share. */
+	relief: Relief;
+	/** Whether our video goes out on this link, or has stopped for a while. */
+	trial: Record<VideoKind, Trial>;
 };
 
 const newLink = (link: DirectLink): Link => ({
@@ -89,9 +104,39 @@ const newLink = (link: DirectLink): Link => ({
 	input: each(() => ({ directN: 0, hubN: 0 })),
 	state: each(newPathState),
 	reported: onHub(),
+	serial: 0,
+	countedAt: Number.NEGATIVE_INFINITY,
+	relief: newRelief(),
+	trial: { camera: newTrial(), screen: newTrial() },
 });
 
+const VIDEO = ["camera", "screen"] as const;
+
 const onHub = () => each<Path>(() => "hub");
+
+type Tracks = Record3<MediaStreamTrack | null>;
+
+// Stops a video that gets nowhere on this link: the peer has the hub's.
+function judge(l: Link, tracks: Tracks, rows: LinkRow[]): void {
+	for (const kind of VIDEO) {
+		const row = rows.find((r) => r.kind === kind && r.dir === "out");
+		const { pausedUntil } = l.trial[kind];
+		if (!row || !tracks[kind] || pausedUntil !== undefined) continue;
+		const { bytes = 0, resentBytes = 0 } = row;
+		const shown = l.reported[kind] === "direct";
+		const reading = { link: l.serial, bytes, resentBytes, shown };
+		l.trial[kind] = tryOn(l.trial[kind], reading, performance.now());
+		if (l.trial[kind].pausedUntil !== undefined) l.link.setTrack(kind, null);
+	}
+}
+
+function resumeDue(l: Link, tracks: Tracks, now: number): void {
+	for (const kind of VIDEO) {
+		if (now < (l.trial[kind].pausedUntil ?? Number.POSITIVE_INFINITY)) continue;
+		l.trial[kind] = resumeTrial(l.trial[kind]);
+		l.link.setTrack(kind, tracks[kind]);
+	}
+}
 
 // Keyed by member and never cleared: leaving and joining again gives no new
 // burst.
@@ -113,12 +158,42 @@ export function createDirectRoom(deps: DirectRoomDeps): DirectRoom {
 	const peers = new Map<string, Link | undefined>();
 	const tracks = each<MediaStreamTrack | null>(() => null);
 	const mayConnect = createLinkBudget();
+	let opened = 0;
 
 	const shareUplink = () => {
-		const up = [...peers.values()].filter((l) => l?.connected);
-		for (const l of up)
-			for (const kind of ["camera", "screen"] as const)
-				l?.link.setMaxBitrate(kind, Math.floor(UPLINK_BPS[kind] / up.length));
+		const up = [...peers.values()].filter(
+			(l): l is Link => l?.connected === true,
+		);
+		for (const { link, relief } of up) {
+			const camera = relievedBps(relief, UPLINK_BPS.camera / up.length);
+			link.setMaxBitrate("camera", camera);
+			link.setMaxBitrate("screen", Math.floor(UPLINK_BPS.screen / up.length));
+		}
+	};
+
+	// Lowers the camera's rate while packets get lost on a long path. Not the
+	// screen's: its text has to stay sharp.
+	const heedLoss = (l: Link, rows: LinkRow[]) => {
+		const row = rows.find((r) => r.kind === "camera" && r.dir === "out");
+		if (!row) return;
+		const was = l.relief;
+		l.relief = relieve(was, row, performance.now());
+		if (l.relief.target !== was.target) shareUplink();
+	};
+
+	const readCounts = (peer: string, l: Link, now: number) => {
+		if (!l.connected || now - l.countedAt < COUNT_EVERY_MS) return;
+		l.countedAt = now;
+		const { serial } = l;
+		l.link
+			.stats()
+			.then((rows) => {
+				linkTap({ peer, link: serial, t: Date.now(), rows });
+				if (!l.connected || l.serial !== serial) return;
+				heedLoss(l, rows);
+				judge(l, tracks, rows);
+			})
+			.catch(() => {}); // the connection closed meanwhile
 	};
 
 	const announcePath = (peer: string, l: Link, kind: Kind) => {
@@ -139,6 +214,7 @@ export function createDirectRoom(deps: DirectRoomDeps): DirectRoom {
 			send: (m) => deps.send(peer, m),
 			onOpen: (remote) => {
 				l.reported = onHub();
+				l.serial = ++opened;
 				playback.attach(peer, remote);
 			},
 			onState: (connected) => {
@@ -207,7 +283,10 @@ export function createDirectRoom(deps: DirectRoomDeps): DirectRoom {
 		},
 		setTrack: (kind, track) => {
 			tracks[kind] = track;
-			for (const l of peers.values()) l?.link.setTrack(kind, track);
+			for (const l of peers.values()) {
+				if (l && kind !== "audio") l.trial[kind] = newTrial();
+				l?.link.setTrack(kind, track);
+			}
 		},
 		takeHubVoice: (peer) => {
 			const l = peers.get(peer);
@@ -227,10 +306,19 @@ export function createDirectRoom(deps: DirectRoomDeps): DirectRoom {
 		hubActive: (kind) =>
 			hubNeeded([...peers.keys()], (peer) => {
 				const l = peers.get(peer);
-				return l?.connected === true && l.reported[kind] === "direct";
+				return (
+					l?.connected === true &&
+					l.reported[kind] === "direct" &&
+					l.trial[kind].pausedUntil === undefined
+				);
 			}),
 		tick: (now) => {
-			for (const [peer, l] of peers) if (l) tickPeer(peer, l, now);
+			for (const [peer, l] of peers) {
+				if (!l) continue;
+				tickPeer(peer, l, now);
+				resumeDue(l, tracks, now);
+				readCounts(peer, l, now);
+			}
 		},
 		close: () => {
 			for (const [peer, l] of [...peers]) {

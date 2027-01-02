@@ -9,6 +9,7 @@
 // await is followed by a look whether the connection is still the current
 // one.
 
+import { type LinkRow, linkRows } from "./linkStats";
 import { KINDS, type Kind, type SignalBody } from "./rtcSignal";
 
 /** Chrome may never end its gathering (with a proxy configured it did not
@@ -55,6 +56,8 @@ export type DirectLink = {
 	/** How many audio packets were played since the last call. They only
 	 * count while something plays the audio track. */
 	audioPackets(now: number): number;
+	/** What the current connection counted so far. */
+	stats(): Promise<LinkRow[]>;
 	close(): void;
 };
 
@@ -95,16 +98,26 @@ function gathered(pc: RTCPeerConnection): Promise<void> {
 const byKind = <T>(of: (kind: Kind, i: number) => T) =>
 	Object.fromEntries(KINDS.map((k, i) => [k, of(k, i)])) as Record<Kind, T>;
 
+/** What a sender short of bandwidth or CPU keeps: a face has to move. The
+ * screen's size is not fixed here, though its text needs it: Firefox (152)
+ * then sends far more than a slow link carries, where it otherwise shrinks
+ * the picture and gets through. */
+const KEEPS: Partial<Record<Kind, RTCDegradationPreference>> = {
+	camera: "maintain-framerate",
+};
+
 // A sender without a track is switched off too: Firefox (152) goes on
 // sending pictures after replaceTrack(null).
 function tuneSender(
 	sender: RTCRtpSender,
+	kind: Kind,
 	active: boolean,
 	maxBitrate?: number,
 ): void {
 	const p = sender.getParameters();
 	const [encoding] = p.encodings;
 	if (!encoding) return;
+	if (KEEPS[kind]) p.degradationPreference = KEEPS[kind];
 	encoding.active = active;
 	if (maxBitrate) encoding.maxBitrate = maxBitrate;
 	// Superseded by a later call, or the connection closed.
@@ -154,7 +167,7 @@ export function createDirectLink(deps: DirectLinkDeps): DirectLink {
 	const tune = (kind: Kind) => {
 		if (!conn?.up || !conn.transceivers) return;
 		const { sender } = conn.transceivers[kind];
-		tuneSender(sender, tracks[kind] !== null, bitrates[kind]);
+		tuneSender(sender, kind, tracks[kind] !== null, bitrates[kind]);
 	};
 
 	const drop = () => {
@@ -291,6 +304,15 @@ export function createDirectLink(deps: DirectLinkDeps): DirectLink {
 				conn?.transceivers?.audio.receiver.getSynchronizationSources();
 			return conn?.countPackets(sources?.[0]?.rtpTimestamp, now) ?? 0;
 		},
+		stats: async () => {
+			const transceivers = conn?.transceivers;
+			if (!conn?.up || !transceivers) return [];
+			const report = await conn.pc.getStats();
+			return linkRows(
+				report.values(),
+				byKind((k) => transceivers[k].mid),
+			);
+		},
 		close: () => {
 			closed = true;
 			drop();
@@ -301,14 +323,22 @@ export function createDirectLink(deps: DirectLinkDeps): DirectLink {
 const mediaKind = (kind: Kind): MediaKind =>
 	kind === "audio" ? "audio" : "video";
 
+// In the order of preference. RED carries each Opus frame again in the next
+// packet (RFC 2198), so one lost packet costs nothing, for another 33 kbit/s.
+// Opus' own FEC stays on; it stands in where there is no RED (Firefox 152).
+const WANTED: Record<MediaKind, string[]> = {
+	audio: ["audio/red", "audio/opus"],
+	video: ["video/VP8", "video/rtx"],
+};
+
 /** Opus, and VP8 with its retransmissions: what every browser has, and an
  * offer a third of the size of the one with every codec. */
 export function directCodecs(kind: MediaKind): RTCRtpCodec[] | undefined {
-	const wanted = kind === "audio" ? ["audio/opus"] : ["video/VP8", "video/rtx"];
-	const codecs = RTCRtpReceiver.getCapabilities(kind)?.codecs.filter((c) =>
-		wanted.includes(c.mimeType),
+	const all = RTCRtpReceiver.getCapabilities(kind)?.codecs ?? [];
+	const codecs = WANTED[kind].flatMap((mime) =>
+		all.filter((c) => c.mimeType === mime),
 	);
-	return codecs?.length ? codecs : undefined;
+	return codecs.length ? codecs : undefined;
 }
 
 /** A browser's connection for createDirectLink; `stunUrl` empty: host

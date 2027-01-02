@@ -3,6 +3,7 @@ import {
 	CONNECT_TIMEOUT_MS,
 	createDirectLink,
 	type DirectLinkDeps,
+	directCodecs,
 	GATHER_CAP_MS,
 	RETRY_LOST_MS,
 	RETRY_MAX_MS,
@@ -346,6 +347,14 @@ describe("directLink media", () => {
 		expect(active()).toEqual([false, false, false]);
 	});
 
+	it("short of bandwidth the camera keeps its frame rate, the screen gives way", async () => {
+		const s = await connected();
+		await settle();
+		expect(
+			s.pc.transceivers.map((t) => t.sender.parameters.degradationPreference),
+		).toEqual([undefined, "maintain-framerate", undefined]);
+	});
+
 	it("prefers the given codecs, per m-line kind", async () => {
 		const codecs = vi.fn((kind: string) => [{ mimeType: `${kind}/x` }]);
 		const s = setup(true, { codecs: codecs as never });
@@ -378,7 +387,53 @@ describe("directLink media", () => {
 		expect(s.link.audioPackets(1140)).toBe(1);
 	});
 
+	it("reads the counts of the connection that is up, by m-line", async () => {
+		const s = await connected();
+		const stats = [
+			{ type: "inbound-rtp", mid: "2", packetsReceived: 7 },
+			{ type: "inbound-rtp", mid: "0", packetsReceived: 9 },
+		];
+		s.pc.stats = stats;
+		const read = async () =>
+			(await s.link.stats()).map((r) => [r.kind, r.dir, r.packets]);
+		expect(await read()).toEqual([
+			["audio", "in", 9],
+			["screen", "in", 7],
+		]);
+		s.pc.become("disconnected");
+		expect(await read()).toEqual([]);
+	});
+
 	it("counts nothing without a peer connection", () => {
 		expect(setup(false).link.audioPackets(1)).toBe(0);
+	});
+});
+
+describe("directCodecs", () => {
+	const browserHas = (...mimeTypes: string[]) =>
+		vi.stubGlobal("RTCRtpReceiver", {
+			getCapabilities: () => ({
+				codecs: mimeTypes.map((mimeType) => ({ mimeType })),
+			}),
+		});
+	const chosen = (kind: "audio" | "video") =>
+		directCodecs(kind)?.map((c) => c.mimeType);
+	afterEach(() => void vi.unstubAllGlobals());
+
+	it("prefers RED to plain Opus, and takes Opus alone", () => {
+		browserHas("audio/opus", "audio/red", "audio/G722");
+		expect(chosen("audio")).toEqual(["audio/red", "audio/opus"]);
+		browserHas("audio/opus", "audio/G722");
+		expect(chosen("audio")).toEqual(["audio/opus"]);
+	});
+
+	it("video: VP8 and its retransmissions", () => {
+		browserHas("video/rtx", "video/H264", "video/VP8");
+		expect(chosen("video")).toEqual(["video/VP8", "video/rtx"]);
+	});
+
+	it("leaves the choice to a browser that has none of them", () => {
+		browserHas("audio/PCMU");
+		expect(chosen("audio")).toBeUndefined();
 	});
 });

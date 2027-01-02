@@ -204,7 +204,7 @@ QMux over WebSocket では、"Server URL" と同じ host、port、パス(ふつ�
 
 `http://localhost` はスキームによらず secure context なので、開発サーバーからも WebTransport で接続できる。
 
-GitHub Pages のサイトはルートに Doxygen の API リファレンス、`/guide/` にガイド、`/moqt_chat/` にこのフロントエンドを置く。ビルドでは `NEXT_PUBLIC_BASE_PATH=/wired/moqt_chat` を渡す。GitHub Pages は静的ファイルだけを配信するので、`wired_server` は別のホストで動かす。参加画面のサーバー URL の初期値は `NEXT_PUBLIC_DEFAULT_URL` で決まり、未指定なら `https://localhost:4433/` になる。使用状況を読むロビーの URL(2 章)は `NEXT_PUBLIC_LOBBY_URL` で決まり、未指定なら `https://localhost:4434/` になる。直接の接続(6 章)で使う STUN サーバーは `NEXT_PUBLIC_STUN_URL`(`stun:<ホスト>:<ポート>`)で決まり、未指定か空なら STUN を使わない。`docs.yml` はこれをリポジトリの変数 `MOQT_CHAT_STUN_URL` から作る。この変数は任意である。`docs.yml` はサーバーとロビーの URL もリポジトリの変数から作る([サーバー 1.4](server.md#14-flyio))。値はビルド時に埋め込まれる。前回の訪問で保存した URL があれば、そちらが優先される。サーバーが CA 署名の証明書を使うなら、証明書ハッシュは空のままで参加できる。自己署名の証明書のフィンガープリントは UTC の日が変わると変わるので、その場合は公開ページからも毎回入れる。
+GitHub Pages のサイトはルートに Doxygen の API リファレンス、`/guide/` にガイド、`/moqt_chat/` にこのフロントエンドを置く。ビルドでは `NEXT_PUBLIC_BASE_PATH=/wired/moqt_chat` を渡す。GitHub Pages は静的ファイルだけを配信するので、`wired_server` は別のホストで動かす。参加画面のサーバー URL の初期値は `NEXT_PUBLIC_DEFAULT_URL` で決まり、未指定なら `https://localhost:4433/` になる。使用状況を読むロビーの URL(2 章)は `NEXT_PUBLIC_LOBBY_URL` で決まり、未指定なら `https://localhost:4434/` になる。直接の接続(6 章)で使う STUN サーバーは `NEXT_PUBLIC_STUN_URL`(`stun:<ホスト>:<ポート>`)で決まり、未指定か空なら STUN を使わない。`docs.yml` は、公開しているサーバー自身(`stun:<MOQT_CHAT_HOST>:<MOQT_CHAT_PORT>`)を指定する。別の STUN サーバーを使うときだけ、リポジトリの変数 `MOQT_CHAT_STUN_URL` を設定する。`docs.yml` はサーバーとロビーの URL もリポジトリの変数から作る([サーバー 1.4](server.md#14-flyio))。値はビルド時に埋め込まれる。前回の訪問で保存した URL があれば、そちらが優先される。サーバーが CA 署名の証明書を使うなら、証明書ハッシュは空のままで参加できる。自己署名の証明書のフィンガープリントは UTC の日が変わると変わるので、その場合は公開ページからも毎回入れる。
 
 ## 4. フォーマット、リント、単体テスト
 
@@ -286,13 +286,22 @@ Biome の設定は `frontend/biome.json` にある。recommended のルールに
 
 直接の映像は相手ごとにエンコードする。ビットレートの上限は、カメラ 1.5 Mbit/s、画面共有 2.5 Mbit/s を、接続している相手の数で割った値である(`directRoom.ts` の `UPLINK_BPS`)。
 
+回線の状態が悪いときの動作は、次のとおりである。
+
+| 状態 | 動作 |
+|---|---|
+| 帯域か CPU が足りない | ブラウザーがまずビットレートを下げる。それでも足りないとき、カメラは解像度を下げてフレームレートを保つ(`degradationPreference`)。画面共有は指定しない。解像度を固定すると、Firefox が回線の帯域を大きく超えて送るためである |
+| 直接の映像が相手に表示されない | その相手への、その種類の映像だけを休む(`videoTrial.ts`)。相手はハブの映像を見ている。休むのは、相手が 8 秒間「ハブで再生中」のままのとき、またはその間に送信量の半分以上が再送のとき(1 Mbit/s を超えれば 1 回、200 kbit/s を超えれば 2 回続けて。2 秒ごとに見る)である。30 秒後に再び送り、だめなら間隔を 2 倍ずつ、5 分まで延ばす。30 秒続けて表示されれば 30 秒に戻す。音声は止めない |
+| 遠い相手(往復 150 ms 以上)へのパケットが 5 % 以上失われている | その相手へのカメラの上限を 2 秒ごとに 0.7 倍にする。下限は半分である。損失が止んで 4 秒たつと、2 秒ごとに 5 % ずつ戻す(`lossRelief.ts`)。近い相手では下げない。再送が間に合い、画質だけが落ちるためである。画面共有も、文字を読めるように下げない |
+| 音声のパケットが失われた | 再送しない。RED(RFC 2198)で次のパケットに入れた前のフレームから補う。音声は 1 人あたり約 65 kbit/s になる。RED のないブラウザー(Firefox)では、Opus の FEC で補う |
+
 ### 6.3 接続の作り方
 
 | 項目 | 動作 |
 |---|---|
 | オファーを送る側 | 2 人のうち、参加者 ID が文字列の順で小さい方。もう一方はアンサーを返す |
 | m= セクション | 音声、カメラ、画面共有の 3 つを最初から両方向で作る。送る中身は `replaceTrack` で差し替え、ネゴシエーションをやり直さない |
-| コーデック | Opus と VP8 |
+| コーデック | Opus(両方のブラウザーにあれば RED で送る)と VP8 |
 | 候補 | 最大 1 秒(`GATHER_CAP_MS`)集めて SDP に入れる。あとから追加で送ることはない |
 | 接続を待つ時間 | 8 秒(`CONNECT_TIMEOUT_MS`)。つながっていた接続が切れたときも、回復を 8 秒待つ |
 | やり直し | 新しい接続を作る。つながらなかったときは 30 秒後で、失敗するたびに間隔を 2 倍にし、5 分を上限とする。つながっていた接続を失ったときは 1 秒後である |
@@ -331,6 +340,9 @@ Biome の設定は `frontend/biome.json` にある。recommended のルールに
 | `lib/directRoom.ts` | 全員分の接続。受け取る経路と、ハブに送る種類を決める |
 | `lib/directLink.ts` | 相手 1 人との `RTCPeerConnection` |
 | `lib/mediaPath.ts` | 経路の判定(6.1 節) |
+| `lib/linkStats.ts` | 接続ごと、種類と向きごとの統計(損失、NACK、PLI、再送、映像の停止、ジッターバッファーの待ち時間)を `getStats()` から読む |
+| `lib/lossRelief.ts` | 損失に応じたカメラの上限(6.2 節) |
+| `lib/videoTrial.ts` | 表示されない直接の映像を休む時期と、再び送る時期(6.2 節) |
 | `lib/directPlayback.ts` | 届いた音声を Web Audio に、映像を `VideoFrame` にする |
 | `lib/videoTrackOut.ts` | 送る映像のフレームから `MediaStreamTrack` を作る。カメラは背景の処理(5 章)を終えたフレームだけを受け取る |
 | `lib/moqtSignalClient.ts`、`lib/rtcSignal.ts` | シグナリングの送受信と、メッセージの形 |
@@ -340,6 +352,9 @@ flowchart LR
     S[directSession] --> R[directRoom]
     R --> L[directLink]
     R --> M[mediaPath]
+    R --> F[lossRelief]
+    R --> Q[videoTrial]
+    L --> T[linkStats]
     S --> P[directPlayback]
     S --> V[videoTrackOut]
     S --> C[moqtSignalClient]

@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { GATHER_CAP_MS } from "../directLink";
+import { GATHER_CAP_MS, RETRY_MS } from "../directLink";
 import { createDirectRoom, LINK_BURST, LINK_EVERY_MS } from "../directRoom";
 import type { SignalBody } from "../rtcSignal";
+import type { LinkTapEvent } from "../screenTap";
 import { FakePc, SDP, settle } from "./fakePeerConnection";
 
 const HELLO: SignalBody = { t: "hello" };
@@ -343,5 +344,140 @@ describe("directRoom receiving", () => {
 			camera: pc.transceivers[1].receiver.track,
 			screen: pc.transceivers[2].receiver.track,
 		});
+	});
+
+	describe("with the link tap on", () => {
+		const taps = globalThis as { __wiredLinkTap?: LinkTapEvent[] };
+		beforeEach(() => {
+			taps.__wiredLinkTap = [];
+		});
+		afterEach(() => {
+			delete taps.__wiredLinkTap;
+		});
+		const stats = (packetsReceived: number) => [
+			{ type: "inbound-rtp", mid: "0", packetsReceived },
+		];
+		const tapped = () =>
+			taps.__wiredLinkTap?.map((e) => [e.peer, e.link, e.rows[0]?.packets]);
+
+		it("reads a link's counts every 2 s while it is up", async () => {
+			const s = setup();
+			const pc = await link(s, "user2");
+			pc.stats = stats(5);
+			await s.ticks(3900);
+			expect(tapped()).toEqual([
+				["user2", 1, 5],
+				["user2", 1, 5],
+			]);
+			pc.become("disconnected");
+			await s.ticks(4000);
+			expect(tapped()).toHaveLength(2);
+		});
+
+		it("tells a rejoined peer's link from the one before", async () => {
+			const s = setup();
+			(await link(s, "user2")).stats = stats(5);
+			await s.ticks(40);
+			s.room.removePeer("user2");
+			(await link(s, "user2")).stats = stats(1);
+			await s.ticks(40);
+			expect(tapped()).toEqual([
+				["user2", 1, 5],
+				["user2", 2, 1],
+			]);
+		});
+
+		it("a failing getStats is no error", async () => {
+			const s = setup();
+			const pc = await link(s, "user2");
+			pc.getStats = async () => Promise.reject(new Error("closed"));
+			await s.ticks(40);
+			expect(tapped()).toEqual([]);
+		});
+	});
+
+	describe("a screen that gets nowhere", () => {
+		const screen = { id: "scr" } as unknown as MediaStreamTrack;
+		const mic = { id: "mic" } as unknown as MediaStreamTrack;
+		// kbit/s since the start, most of it sent again.
+		const stormy = (t: number) => [
+			{
+				type: "outbound-rtp",
+				id: "S",
+				mid: "2",
+				packetsSent: 9,
+				bytesSent: 600 * t,
+				retransmittedBytesSent: 590 * t,
+			},
+		];
+		const on = (pc: FakePc) => pc.transceivers.map((t) => t.sender.track);
+		async function storming() {
+			const s = setup();
+			const pc = await link(s, "user2");
+			s.room.setTrack("audio", mic);
+			s.room.setTrack("screen", screen);
+			const storm = () => {
+				pc.stats = stormy(performance.now());
+			};
+			return { s, pc, storm };
+		}
+
+		it("stops there, never the voice, and the hub keeps its copy", async () => {
+			const { s, pc, storm } = await storming();
+			await s.ticks(7000, storm);
+			expect(on(pc)).toEqual([mic, null, null]);
+			// A last picture's word, on its way while the video stopped.
+			s.room.onSignal("user2", reports("direct"), false);
+			expect(s.room.hubActive("screen")).toBe(true);
+			// The stopped stream's old counts change nothing.
+			await s.ticks(10_000);
+			expect(on(pc)).toEqual([mic, null, null]);
+		});
+
+		it("is tried again after a while", async () => {
+			const { s, pc, storm } = await storming();
+			await s.ticks(7000, storm);
+			pc.stats = [];
+			await s.ticks(RETRY_MS);
+			expect(on(pc)).toEqual([mic, null, screen]);
+		});
+
+		it("a new share is tried at once; one that ended stays off", async () => {
+			const { s, pc, storm } = await storming();
+			await s.ticks(7000, storm);
+			s.room.setTrack("screen", screen);
+			expect(on(pc)).toEqual([mic, null, screen]);
+			await s.ticks(7000, storm);
+			s.room.setTrack("screen", null);
+			await s.ticks(RETRY_MS);
+			expect(on(pc)).toEqual([mic, null, null]);
+		});
+	});
+
+	it("lowers the camera of the link that loses packets, on a long path", async () => {
+		const s = setup();
+		const bad = await link(s, "user2");
+		const good = await link(s, "user3");
+		const caps = (pc: FakePc) =>
+			pc.transceivers.map((t) => t.sender.parameters.encodings[0].maxBitrate);
+		const losing = (fractionLost: number) => [
+			...["1", "2"].flatMap((mid) => [
+				{ type: "outbound-rtp", id: mid, mid, packetsSent: 9 },
+				{
+					type: "remote-inbound-rtp",
+					localId: mid,
+					fractionLost,
+					roundTripTime: 0.2,
+				},
+			]),
+		];
+		bad.stats = losing(0.1);
+		good.stats = losing(0);
+		await s.ticks(4100);
+		expect(caps(bad)).toEqual([undefined, 375_000, 1_250_000]);
+		expect(caps(good)).toEqual([undefined, 750_000, 1_250_000]);
+		s.room.removePeer("user3");
+		await settle();
+		expect(caps(bad)).toEqual([undefined, 750_000, 2_500_000]);
 	});
 });
