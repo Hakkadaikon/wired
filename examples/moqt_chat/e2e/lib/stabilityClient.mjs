@@ -195,6 +195,8 @@ export const WT_INSTRUMENTATION_SCRIPT = `
  * @param {string[]} [opts.chromeArgs]  extra Chrome switches (e.g.
  *   --ignore-certificate-errors-spki-list=<spki> for a wss:// QMux dial,
  *   which cannot pin the certificate by hash)
+ * @param {object} [opts.launch] more options of puppeteer.launch(), e.g.
+ *   natLab.mjs's for a browser in another network namespace
  * @param {string} [opts.transport]    join-form transport mode seeded into
  *   the saved prefs: "auto" (the default), "quic" or "qmux"
  * @param {boolean} [opts.direct] direct (WebRTC) links between the browsers:
@@ -291,6 +293,7 @@ async function joinOnce({
 	newRoom,
 	initScripts,
 	chromeArgs,
+	launch,
 	transport,
 	direct,
 	beforeConnect,
@@ -312,6 +315,7 @@ async function joinOnce({
 			"--use-fake-ui-for-media-stream",
 			...(chromeArgs ?? []),
 		],
+		...launch,
 	});
 	const client = {
 		tag: participantId,

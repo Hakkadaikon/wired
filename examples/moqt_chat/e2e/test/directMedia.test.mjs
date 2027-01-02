@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
 	directVoiceFailures,
+	linkSummary,
 	longestGap,
 	relayCandidates,
 	rtcVoiceBetween,
@@ -78,4 +79,35 @@ test("rtcVoiceBetween: a link that came or went in between is not judged; DTX si
 		rows.map((r) => [r.pc, r.concealedRate]),
 		[[2, 0]],
 	);
+});
+
+test("linkSummary: the last reading of each link, summed over links", () => {
+	const at = (t, link, rows) => ({ peer: "user2", link, t, rows });
+	const voice = (packets, lost, bufferMs) => ({
+		...{ kind: "audio", dir: "in", packets, lost, nack: 0, pli: 0 },
+		...{ bufferMs, freezes: 0, freezeMs: 0, concealed: 0 },
+	});
+	const out = { kind: "audio", dir: "out", packets: 5, lost: 0, nack: 0 };
+	const sum = linkSummary([
+		at(1, 1, [voice(50, 1, 10)]),
+		at(2, 1, [voice(100, 2, 40)]),
+		at(3, 2, [voice(300, 4, 80), { ...out, lossNow: 0.1, rttMs: 7 }]),
+	]);
+	const inward = sum["user2 audio in"];
+	assert.equal(inward.packets, 400);
+	assert.equal(inward.lost, 6);
+	assert.equal(inward.bufferMs, 70);
+	assert.equal(inward.links, 2);
+	assert.equal("rttMs" in inward, false);
+	assert.equal(sum["user2 audio out"].rttMs, 7);
+	assert.deepEqual(linkSummary([]), {});
+});
+
+test("linkSummary: peers and links of the same number stay apart", () => {
+	const rows = [{ kind: "camera", dir: "out", packets: 3, lost: 0 }];
+	const sum = linkSummary([
+		{ peer: "user2", link: 1, t: 1, rows },
+		{ peer: "user3", link: 1, t: 1, rows },
+	]);
+	assert.deepEqual(Object.keys(sum), ["user2 camera out", "user3 camera out"]);
 });

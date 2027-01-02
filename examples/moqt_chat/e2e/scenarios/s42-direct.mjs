@@ -19,6 +19,7 @@ import {
 	directOptions,
 	directVoiceFailures,
 	hubEncodes,
+	linkReport,
 	peerPath,
 	rtcStats,
 	rtcVoiceBetween,
@@ -134,6 +135,7 @@ export async function run({ pageUrl, serverUrl, server, arg, log }) {
 		report.hubFrames4 = await hubIdle(user1, failures, "with 4 in the room");
 
 		await sendChat(user4, "s42:user4");
+		report.links = await linkReport(clients);
 		for (const c of clients) {
 			if (!(await sawChat(c, "s42:user4", 10000)))
 				failures.push(`gate C: ${c.tag} never got user4's message`);

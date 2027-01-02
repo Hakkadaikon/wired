@@ -86,6 +86,7 @@ const script = (relayIp) => `(() => {
     encode(...args) { window.__wiredHubEncodes++; return super.encode(...args); }
   };
   window.__wiredCameraTap = [];
+  window.__wiredLinkTap = [];
 })();`;
 
 /** joinStabilityClient options for a page with direct links on; `relay`
@@ -270,4 +271,50 @@ export async function hubEncodes(client, ms) {
 	const before = await read();
 	await new Promise((r) => setTimeout(r, ms));
 	return (await read()) - before;
+}
+
+/** The page's readings of its direct links, one per link and 2 s
+ * (screenTap.ts LinkTapEvent). */
+export const linkReadings = (client) =>
+	client.page.evaluate(() => window.__wiredLinkTap ?? []);
+
+// What adds up over a peer's links, and the means, weighted by packets.
+const LINK_SUMS = [
+	...["packets", "lost", "nack", "pli", "resentBytes"],
+	...["freezes", "freezeMs"],
+];
+const LINK_MEANS = ["bufferMs", "concealed"];
+
+function addRow(sum, row) {
+	for (const k of LINK_SUMS) if (k in row) sum[k] = (sum[k] ?? 0) + row[k];
+	for (const k of LINK_MEANS)
+		if (k in row)
+			sum[k] =
+				((sum[k] ?? 0) * (sum.packets - row.packets) + row[k] * row.packets) /
+				sum.packets;
+	for (const k of ["lossNow", "rttMs"]) if (k in row) sum[k] = row[k];
+	sum.links = (sum.links ?? 0) + 1;
+	return sum;
+}
+
+/** linkReadings() summed up as {"<peer> <kind> <dir>": counts}: the counts
+ * of a link run from its start, so its last reading stands for it. lossNow
+ * and rttMs are the newest link's, `links` is how many carried the kind. */
+export function linkSummary(readings) {
+	const last = new Map(readings.map((r) => [`${r.peer} ${r.link}`, r]));
+	const out = {};
+	for (const { peer, rows } of [...last.values()].sort((a, b) => a.t - b.t))
+		for (const row of rows) {
+			const key = `${peer} ${row.kind} ${row.dir}`;
+			out[key] = addRow(out[key] ?? {}, row);
+		}
+	return out;
+}
+
+/** linkSummary() of every client by its tag. */
+export async function linkReport(clients) {
+	const readings = await Promise.all(clients.map(linkReadings));
+	return Object.fromEntries(
+		clients.map((c, i) => [c.tag, linkSummary(readings[i])]),
+	);
 }

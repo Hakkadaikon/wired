@@ -8,6 +8,13 @@
 //        and screen and receives its voice, user1 plays user2's voice and
 //        draws its camera;
 //   C -- a chat text arrives each way;
+//   I -- user2 restarts ICE with a second offer: voice and chat go on, the
+//        session stays the same and nobody sees user2 leave or join;
+//   S -- user3 joins with voice and a data channel only, then adds a camera
+//        and the receive sections, which stand behind the data channel; it
+//        gets everyone's pictures and the others get its camera;
+//   D -- user2 stops receiving user1's screen (inactive) and takes it again;
+//   6 -- on a host with IPv6, user4 is connected over IPv6;
 //   R -- a room that requires a login answers 403 "unauthorized" without a
 //        token and 200 with one; the open room with four members answers a
 //        fifth 403 "room-full".
@@ -27,6 +34,8 @@ import {
 	joinRtcOnly,
 	joinToken,
 	launchRtcOnly,
+	rtcOnlyChange,
+	rtcOnlyFamily,
 	rtcOnlyMessages,
 	rtcOnlyReceived,
 	rtcOnlySend,
@@ -38,12 +47,15 @@ import {
 	createRoomClient,
 	joinStabilityClient,
 } from "../lib/stabilityClient.mjs";
-import { ownIpv4 } from "../lib/udpProxy.mjs";
+import { ownIpv4, ownIpv6 } from "../lib/udpProxy.mjs";
 
 const leaf = makeQmuxLeaf("s45");
+const ip6 = ownIpv6();
 export const serverArgs = [
 	...["--qmux-port", String(E2E_PORT)],
-	...["--rtc", "--rtc-ip", ownIpv4()],
+	...["--webrtc", "--webrtc-ip", ownIpv4()],
+	...(ip6 ? ["--webrtc-ip6", ip6.address] : []),
+	...(ip6?.internal ? ["--webrtc-loopback"] : []),
 	...leaf.serverArgs,
 ];
 
@@ -67,10 +79,7 @@ async function mediaBothWays(user1, user2, t) {
 	if (!(await waitFor(from1, enough)))
 		t.failures.push("gate M: user2 misses some of user1's media");
 	t.report.user2Received = await rtcOnlyReceived(user2);
-	const played = async () =>
-		((await clientMetrics(user1))?.voiceTapEvents ?? []).filter(
-			(e) => e.dir === "recv" && e.src === "user2",
-		).length;
+	const played = voiceOfUser2(user1);
 	if (!(await waitFor(played, (n) => n > 100)))
 		t.failures.push("gate M: user1 got no voice of user2");
 	t.report.user1VoiceFrames = await played();
@@ -88,6 +97,90 @@ async function chatBothWays(user1, user2, t) {
 	if (!(await sawChat(user1, "s45:user2", 15000)))
 		t.failures.push("gate C: user1 never got user2's message");
 	t.report.user2Messages = await rtcOnlyMessages(user2);
+}
+
+// A later offer has to be taken, and to stay in the session.
+async function changed(client, t, what, change, more) {
+	const r = await rtcOnlyChange(client, change, more);
+	t.report[what] = r;
+	if (r.status !== 200)
+		t.failures.push(`${what}: ${r.status} ${r.reason}, not 200`);
+	else if (!r.sameSession) t.failures.push(`${what}: another session value`);
+	return r.status === 200;
+}
+
+// Whether `read` still grows by `by` within 15 s.
+async function grows(read, by = 50) {
+	const from = await read();
+	return waitFor(read, (n) => n >= from + by);
+}
+
+const voiceOfUser2 = (user1) => async () =>
+	((await clientMetrics(user1))?.voiceTapEvents ?? []).filter(
+		(e) => e.dir === "recv" && e.src === "user2",
+	).length;
+
+// Gate I; watcher is another RTC-only page, told of every join and leave.
+async function restartIce(user1, user2, watcher, t) {
+	const seen = async () =>
+		(await rtcOnlyMessages(watcher)).filter(
+			(m) => m.from === "user2" && m.kind !== "chat",
+		).length;
+	const before = await seen();
+	await changed(user2, t, "gate I", "restart");
+	const heard = () => rtcOnlyReceived(user2).then((r) => r.user1.audio);
+	if (!(await grows(heard)))
+		t.failures.push("gate I: user2 lost user1's voice");
+	if (!(await grows(voiceOfUser2(user1))))
+		t.failures.push("gate I: user1 lost user2's voice");
+	await rtcOnlySend(user2, "s45:restarted");
+	if (!(await sawChat(user1, "s45:restarted", 15000)))
+		t.failures.push("gate I: no chat after the restart");
+	if ((await seen()) !== before)
+		t.failures.push("gate I: user2 was seen leaving or joining");
+}
+
+// Gate S.
+async function addSections(user1, user3, t) {
+	if (!(await changed(user3, t, "gate S", "add"))) return;
+	const all = () => rtcOnlyReceived(user3);
+	const enough = (r) =>
+		r.user1.audio > 50 &&
+		r.user1.camera > 5 &&
+		r.user1.screen > 5 &&
+		r.user2.audio > 50 &&
+		r.user2.camera > 5;
+	if (!(await waitFor(all, enough)))
+		t.failures.push("gate S: user3 misses media on the added sections");
+	t.report.user3Received = await all();
+	if ((await waitDrawn(user1, "user3", "camera", 0, 15000)) === null)
+		t.failures.push("gate S: user1 never drew user3's camera");
+}
+
+// Gate D. user1 is user2's first mate: its screen is video section 3.
+async function stopAndTake(user2, t) {
+	const screen = () => rtcOnlyReceived(user2).then((r) => r.user1.screen);
+	const turn = (direction) =>
+		changed(user2, t, `gate D, ${direction}`, "direction", {
+			index: 3,
+			direction,
+		});
+	if (!(await turn("inactive"))) return;
+	const from = await waitStill(screen);
+	if (from === null) t.failures.push("gate D: the screen kept coming");
+	if (!(await turn("sendrecv"))) return;
+	if (!(await waitFor(screen, (n) => n > 5 + (from ?? 0))))
+		t.failures.push("gate D: the screen never came back");
+}
+
+// The value once it did not change for 2 s, or null after 10 s.
+async function waitStill(read) {
+	for (let i = 0; i < 5; i++) {
+		const a = await read();
+		await new Promise((r) => setTimeout(r, 2000));
+		if ((await read()) === a) return a;
+	}
+	return null;
 }
 
 const joiner = (pageUrl, browser) => (room, id, extra) =>
@@ -122,7 +215,7 @@ export async function run({ pageUrl, serverUrl, server, log }) {
 		clients.push(user1);
 		await startCamera(user1);
 		await startScreen(user1);
-		browser = await launchRtcOnly(leaf.spkiFlag);
+		browser = await launchRtcOnly(leaf.spkiFlag, ip6?.internal);
 		const open = roomOf(user1);
 
 		log("user2 joins by POST");
@@ -133,9 +226,23 @@ export async function run({ pageUrl, serverUrl, server, log }) {
 		await mediaBothWays(user1, user2, t);
 		await chatBothWays(user1, user2, t);
 
+		log("user3 joins with voice only; user2 restarts ICE");
+		const user3 = expect(
+			"join user3",
+			await join(open, "user3", { sections: "audio" }),
+			200,
+		);
+		await restartIce(user1, user2, user3, t);
+		log("sections are added, stopped and taken again");
+		await addSections(user1, user3, t);
+		await stopAndTake(user2, t);
+
 		log("the room fills up");
-		for (const id of ["user3", "user4"])
-			expect(`join ${id}`, await join(open, id, { camera: false }), 200);
+		const last = { camera: false, family: ip6 ? 6 : 0 };
+		const user4 = expect("join user4", await join(open, "user4", last), 200);
+		t.report.user4Family = await rtcOnlyFamily(user4);
+		if (ip6 && t.report.user4Family !== 6)
+			t.failures.push("gate 6: user4 is not connected over IPv6");
 		expect("gate R, full", await join(open, "user4"), 403, "room-full");
 
 		log("a room that requires a login");
@@ -146,7 +253,7 @@ export async function run({ pageUrl, serverUrl, server, log }) {
 		const token = joinToken(HUB, auth, keyOf(2));
 		expect("gate R, token", await join(auth, "user2", { token }), 200);
 
-		for (const c of [user1, user2, host])
+		for (const c of [user1, user2, user3, user4, host])
 			for (const e of c.errors) t.failures.push(`${c.id ?? c.tag}: ${e}`);
 	} finally {
 		await browser?.close().catch(() => {});

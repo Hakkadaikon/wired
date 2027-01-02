@@ -250,6 +250,15 @@ export const ownIpv4 = () =>
 		.flat()
 		.find((a) => a.family === "IPv4" && !a.internal)?.address ?? "127.0.0.1";
 
+/** An IPv6 address of this host for the same use: {address, internal}, one
+ * outside loopback if there is any, null without IPv6. */
+export function ownIpv6() {
+	const all = Object.values(os.networkInterfaces())
+		.flat()
+		.filter((a) => a.family === "IPv6" && a.scopeid === 0);
+	return all.find((a) => !a.internal) ?? all[0] ?? null;
+}
+
 /**
  * A stand-in port on `ip` for each peer address: a datagram sent to B's
  * stand-in reaches B from the stand-in of whoever sent it, so each end sees

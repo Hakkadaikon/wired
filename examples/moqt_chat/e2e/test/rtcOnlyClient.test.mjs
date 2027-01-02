@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { verifyEvent } from "nostr-tools/pure";
 import { keyOf } from "../lib/nostrE2e.mjs";
-import { decodeDown, joinToken } from "../lib/rtcOnlyClient.mjs";
+import { bySlot, decodeDown, joinToken } from "../lib/rtcOnlyClient.mjs";
 
 const bytes = (...parts) =>
 	Uint8Array.from(
@@ -40,5 +40,22 @@ test("joinToken: one line, signed, for the room's URL", () => {
 	assert.deepEqual(e.tags, [
 		["u", "https://h:1/?room=r&host=k"],
 		["method", "CONNECT"],
+	]);
+});
+
+test("bySlot: sections count by kind, wherever they stand", () => {
+	const a = (count) => ({ kind: "audio", count });
+	const v = (count) => ({ kind: "video", count });
+	// an audio-only join that added the rest behind its data channel
+	const all = [a(1), a(2), a(3), v(4), v(5), v(6), v(7), v(8), v(9)];
+	assert.deepEqual(bySlot(all), [
+		{ audio: 1, camera: 4, screen: 7 },
+		{ audio: 2, camera: 5, screen: 8 },
+		{ audio: 3, camera: 6, screen: 9 },
+	]);
+	assert.deepEqual(bySlot([v(4), a(1)]), [
+		{ audio: 1, camera: 4, screen: 0 },
+		{ audio: 0, camera: 0, screen: 0 },
+		{ audio: 0, camera: 0, screen: 0 },
 	]);
 });

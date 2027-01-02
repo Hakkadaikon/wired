@@ -22,6 +22,7 @@
 import {
 	directOptions,
 	drawnAt,
+	linkReport,
 	longestGap,
 	peerPath,
 	startCamera,
@@ -158,6 +159,7 @@ export async function run({ pageUrl, serverUrl, server, arg, log }) {
 			failures,
 		);
 		report.relay = relay.stats;
+		report.links = await linkReport(clients);
 		for (const c of clients)
 			for (const e of c.errors) failures.push(`${c.tag} page error: ${e}`);
 	} finally {
