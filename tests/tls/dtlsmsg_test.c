@@ -159,6 +159,24 @@ static void test_dtlsmsg_memory_is_bounded(void) {
   CHECK(dtlsmsgt_whole(0, max));
 }
 
+/* Refused, and the messages queued behind stay: a length that never fits
+ * makes no room. In either epoch. */
+static void test_dtlsmsg_too_long_clears_nothing(void) {
+  const u32 max = DTLSMSG_ARENA - DTLSMSG_HDR;
+  for (u32 len = max + 1; len < 0x1000000; len = len * 2 + 1) {
+    dtlsmsg_frag f = dtlsmsgt_frag(0, len, 0, 1);
+    dtlsmsg_init(&dtlsmsgt_m);
+    dtlsmsgt_add(1, 20, 0, 20);
+    CHECK(dtlsmsgt_add(0, len, 0, 1) == DTLSMSG_REFUSED);
+    f       = dtlsmsgt_frag(0, len, 0, 1);
+    f.epoch = 1;
+    CHECK(dtlsmsg_add(&dtlsmsgt_m, &f) == DTLSMSG_REFUSED);
+    dtlsmsgt_add(0, 5, 0, 5);
+    dtlsmsg_pop(&dtlsmsgt_m, 1);
+    CHECK(dtlsmsgt_whole(1, 20));
+  }
+}
+
 /* 5246-070: what came in an older epoch gives way, never mixes */
 static void test_dtlsmsg_newer_epoch_wins(void) {
   dtlsmsg_frag  f;
@@ -210,6 +228,7 @@ void test_dtlsmsg(void) {
   test_dtlsmsg_replace_starts_over();
   test_dtlsmsg_new_message_holds_nothing();
   test_dtlsmsg_memory_is_bounded();
+  test_dtlsmsg_too_long_clears_nothing();
   test_dtlsmsg_newer_epoch_wins();
   test_dtlsmsg_take_checks_every_length();
 }

@@ -20,10 +20,15 @@ static int dtlsmsg_fits(const dtlsmsg* m, u32 len) {
   return DTLSMSG_HDR + len <= DTLSMSG_ARENA - m->used;
 }
 
+/* It is waited for, and would fit if nothing else was held. */
+static int dtlsmsg_may_clear(const dtlsmsg* m, const dtlsmsg_frag* f) {
+  return f->seq == m->next && f->len <= DTLSMSG_ARENA - DTLSMSG_HDR;
+}
+
 /* Room for f's message. Only the message that is waited for may take the
  * place of the ones queued behind it; they are then sent again. */
 static int dtlsmsg_room(dtlsmsg* m, const dtlsmsg_frag* f) {
-  if (!dtlsmsg_fits(m, f->len) && f->seq == m->next) {
+  if (dtlsmsg_may_clear(m, f) && !dtlsmsg_fits(m, f->len)) {
     dtlsmsg_clear(m);
   }
   return dtlsmsg_fits(m, f->len);
