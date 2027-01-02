@@ -1116,6 +1116,7 @@
 #include "app/webrtc/rtp/vp8pl.c"
 #include "app/webrtc/rtp/opuspl.c"
 #include "app/webrtc/stun/stun_srv.c"
+#include "app/http1/h1/h1post.c"
 #include "common/varint_test.c"
 #include "transport/header_test.c"
 #include "transport/dcidresolve_test.c"
@@ -1671,6 +1672,7 @@
 #include "app/webrtc/rtpflow_test.c"
 #include "app/webrtc/rtppl_test.c"
 #include "app/webrtc/stun_srv_test.c"
+#include "app/h1post_test.c"
 // clang-format on
 
 int main(void) {
@@ -2281,5 +2283,6 @@ int main(void) {
   test_rtpflow();
   test_rtppl();
   test_stun_srv();
+  test_h1post();
   return TEST_REPORT();
 }
