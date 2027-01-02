@@ -2,9 +2,7 @@
 
 #include "app/webrtc/ice/icelite_impl.h"
 #include "common/bytes/util/bytes.h"
-#include "common/bytes/util/ct.h"
 #include "common/platform/rng/rng.h"
-#include "crypto/symmetric/hash/hash/sha256.h"
 
 /* RFC 8839 5.1 ice-char; 64 of them, so 6 random bits each. */
 static const u8 icelite_char[64 + 1] =
@@ -30,7 +28,7 @@ static int icelite_draw(icelite_cred* c, u32 gen) {
 
 int icelite_init(icelite* a) {
   bytes_memset(a, 0, sizeof *a);
-  return icelite_draw(&a->cur, 1);
+  return rng_bytes(a->tie, sizeof a->tie) && icelite_draw(&a->cur, 1);
 }
 
 static int icelite_is_char(u8 c) {
@@ -46,16 +44,6 @@ static int icelite_text_ok(wired_span s, usz min) {
   return (i == s.n) & (s.n >= min) & (s.n <= 256);
 }
 
-/* ':' is no ice-char, so no two pairs of values hash the same text. */
-static void icelite_digest(wired_span ufrag, wired_span pwd, u8 out[32]) {
-  sha256_ctx s;
-  sha256_init(&s);
-  sha256_update(&s, ufrag.p, ufrag.n);
-  sha256_update(&s, (const u8*)":", 1);
-  sha256_update(&s, pwd.p, pwd.n);
-  sha256_final(&s, out);
-}
-
 /* RFC 8445 9: new ufrag and password; the pairs stay until the peer has
  * nominated under them. */
 static int icelite_restart(icelite* a) {
@@ -63,33 +51,44 @@ static int icelite_restart(icelite* a) {
   if (!icelite_draw(&c, a->cur.gen + 1)) {
     return 0;
   }
-  a->old = a->cur;
-  a->cur = c;
+  a->old      = a->cur;
+  a->cur      = c;
+  a->pend.gen = 0;
   bytes_wipe(&c, sizeof c);
   return ICELITE_RESTARTED;
 }
 
-static int icelite_remote_new(const icelite* a, const u8 d[32]) {
-  return a->have_remote && ct_diff32(a->remote, d);
+static int icelite_remote_is(
+    const icelite_remote* r, wired_span ufrag, wired_span pwd) {
+  return bytes_span_eq(ufrag, wired_span_of(r->ufrag, r->ufrag_n)) &&
+         bytes_span_eq(pwd, wired_span_of(r->pwd, r->pwd_n));
 }
 
-/* Take the digest of sound credentials: 1, or ICELITE_RESTARTED, or 0. */
-static int icelite_adopt(icelite* a, const u8 d[32]) {
-  int r = icelite_remote_new(a, d) ? icelite_restart(a) : 1;
-  if (r) {
-    bytes_memcpy(a->remote, d, sizeof a->remote);
-    a->have_remote = 1;
+static void icelite_keep(icelite_remote* r, wired_span ufrag, wired_span pwd) {
+  bytes_memcpy(r->ufrag, ufrag.p, ufrag.n);
+  bytes_memcpy(r->pwd, pwd.p, pwd.n);
+  r->ufrag_n = (u16)ufrag.n;
+  r->pwd_n   = (u16)pwd.n;
+}
+
+static int icelite_remote_ok(wired_span ufrag, wired_span pwd) {
+  return icelite_text_ok(ufrag, 4) && icelite_text_ok(pwd, 22);
+}
+
+/* 1 for the first credentials and for the same again, else a restart. */
+static int icelite_renew(icelite* a, wired_span ufrag, wired_span pwd) {
+  if (!a->remote.ufrag_n || icelite_remote_is(&a->remote, ufrag, pwd)) {
+    return 1;
   }
-  return r;
+  return icelite_restart(a);
 }
 
 int icelite_set_remote(icelite* a, wired_span ufrag, wired_span pwd) {
-  u8 d[32];
-  if (!icelite_text_ok(ufrag, 4) || !icelite_text_ok(pwd, 22)) {
-    return 0;
+  int r = icelite_remote_ok(ufrag, pwd) ? icelite_renew(a, ufrag, pwd) : 0;
+  if (r) {
+    icelite_keep(&a->remote, ufrag, pwd);
   }
-  icelite_digest(ufrag, pwd, d);
-  return icelite_adopt(a, d);
+  return r;
 }
 
 wired_span icelite_ufrag(const icelite* a) {

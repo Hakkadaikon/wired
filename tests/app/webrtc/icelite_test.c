@@ -24,6 +24,7 @@ typedef struct {
   const u8* pwd;      /* 0 = the agent's */
   u32       tx;       /* transaction; 0 = a fresh one */
   u32       prio;     /* 0 = 1000 */
+  usz       prio_n;   /* octets of it, 0 = 4 */
   int       nominate; /* USE-CANDIDATE */
   int       controlled;
   int       no_user;
@@ -44,7 +45,7 @@ static void icet_user(stun_w* w, const u8* ufrag) {
 static void icet_attrs(stun_w* w, const icet_req* r) {
   u8 be[8] = {0};
   be_put_be32(be, r->prio ? r->prio : 1000);
-  stun_w_attr(w, STUN_PRIORITY, wired_span_of(be, 4));
+  stun_w_attr(w, STUN_PRIORITY, wired_span_of(be, r->prio_n ? r->prio_n : 4));
   stun_w_attr(
       w, r->controlled ? STUN_ICE_CONTROLLED : STUN_ICE_CONTROLLING,
       wired_span_of(be, 8));
@@ -145,6 +146,66 @@ static void icet_start_selected(void) {
 
 static wired_span icet_cs(const char* s) {
   return wired_span_of((const u8*)s, wired_cstr_len(s));
+}
+
+/* ---- the path check of a new address ---- */
+
+static const char icet_pw1[] = "remotepasswordremote01";
+static const char icet_pw2[] = "remotepasswordremote02";
+
+static void icet_start_with_remote(void) {
+  icet_start_selected();
+  CHECK(icelite_set_remote(&icet_ag, icet_cs("rem1"), icet_cs(icet_pw1)) == 1);
+}
+
+static u8         icet_pr[ICELITE_OUT_MAX];
+static wired_obuf icet_pro;
+static rtcaddr    icet_to;
+
+static int icet_probe(u64 now) {
+  icet_pro = obuf_of(icet_pr, sizeof icet_pr);
+  return icelite_probe(&icet_ag, now, &icet_to, &icet_pro);
+}
+
+static wired_span icet_probed(void) {
+  return wired_span_of(icet_pr, icet_pro.len);
+}
+
+/* The peer's answer to the last request we sent, with these defects. */
+typedef struct {
+  u16         type; /* 0 = success */
+  const char* pwd;  /* 0 = the peer's */
+  int         flip; /* another transaction */
+  int         no_mac;
+  u16         unknown;
+} icet_ans;
+
+static wired_span icet_answer(icet_ans r) {
+  wired_obuf o = obuf_of(icet_msg, sizeof icet_msg);
+  u8         tx[12];
+  stun_w     w;
+  bytes_memcpy(tx, icet_pr + 8, 12);
+  tx[11] ^= (u8)r.flip;
+  stun_w_open(&w, &o, r.type ? r.type : STUN_BINDING_SUCCESS, tx);
+  stun_w_xaddr(&w, &icet_a);
+  if (r.unknown) {
+    stun_w_attr(&w, r.unknown, wired_span_of(0, 0));
+  }
+  if (!r.no_mac) {
+    stun_w_mac(&w, STUN_MESSAGE_INTEGRITY, icet_cs(r.pwd ? r.pwd : icet_pw1));
+  }
+  CHECK(stun_w_close(&w));
+  return wired_span_of(o.p, o.len);
+}
+
+static int icet_answered(u64 now, const rtcaddr* from, icet_ans r) {
+  return icelite_on_answer(&icet_ag, now, from, icet_answer(r));
+}
+
+/* Our request goes to `to`, and its answer selects it. */
+static int icet_prove(u64 now, const rtcaddr* to) {
+  return icet_probe(now) && rtcaddr_eq(&icet_to, to) &&
+         icet_answered(now, to, (icet_ans){0}) && icet_selected_is(to);
 }
 
 /* ---- credentials ---- */
@@ -409,21 +470,18 @@ static void test_icelite_selects_on_nomination_only(void) {
   CHECK(icet_send(2, &icet_a, (icet_req){.nominate = 1}) == ICELITE_REPLY);
 }
 
-/* 8445-029: a new peer-reflexive address waits, reported once, until data
- * from it confirms it; checks from every address are answered. */
-static void test_icelite_moves_on_confirmation(void) {
-  icet_start_selected();
+/* 8445-029: a new peer-reflexive address waits, reported once, until it
+ * answers us; checks from every address are answered. */
+static void test_icelite_moves_on_answer(void) {
+  icet_start_with_remote();
   CHECK(icet_send(1, &icet_b, (icet_req){0}) == ICELITE_REPLY);
   CHECK(icet_no_pending());
   CHECK(icet_send(2, &icet_b, (icet_req){.nominate = 1}) == 3);
   CHECK(icet_code() == 0);
   CHECK(icet_selected_is(&icet_a) && icet_pending_is(&icet_b));
   CHECK(icet_send(3, &icet_b, (icet_req){.nominate = 1}) == ICELITE_REPLY);
-  CHECK(!icelite_confirm(&icet_ag, &icet_a));
   CHECK(icet_selected_is(&icet_a) && icet_pending_is(&icet_b));
-  CHECK(icelite_confirm(&icet_ag, &icet_b));
-  CHECK(icet_selected_is(&icet_b) && icet_no_pending());
-  CHECK(!icelite_confirm(&icet_ag, &icet_b));
+  CHECK(icet_prove(4, &icet_b) && icet_no_pending());
 }
 
 /* Port and family are part of the address. */
@@ -447,17 +505,42 @@ static void test_icelite_nomination_returns(void) {
   CHECK(icet_selected_is(&icet_a) && icet_no_pending());
 }
 
-/* 8445-028: aggressive nomination. A pair below the selected priority is
- * not announced, one above is. Data from the lower one still confirms it:
- * then the peer itself uses it. */
+/* 8445-028: of several nominated pairs the one with the highest priority is
+ * used. A lower one waits until the selected address has been silent for
+ * 2 s, plain checks aside: then the peer itself uses the other. */
 static void test_icelite_priority_of_nominations(void) {
-  icet_start_selected(); /* priority 1000 */
-  CHECK(
-      icet_send(1, &icet_b, (icet_req){.nominate = 1, .prio = 999}) ==
-      ICELITE_REPLY);
-  CHECK(icet_selected_is(&icet_a) && icet_pending_is(&icet_b));
-  CHECK(icelite_confirm(&icet_ag, &icet_b));
-  CHECK(icet_send(2, &icet_a, (icet_req){.nominate = 1, .prio = 1001}) == 3);
+  const icet_req low = {.nominate = 1, .prio = 999};
+  icet_start_with_remote(); /* priority 1000 */
+  CHECK(icet_send(1, &icet_b, low) == ICELITE_REPLY);
+  CHECK(icet_code() == 0 && icet_no_pending());
+  icelite_alive(&icet_ag, 500);
+  icet_send(2400, &icet_a, (icet_req){0});
+  CHECK(icet_send(2499, &icet_b, low) == ICELITE_REPLY && icet_no_pending());
+  CHECK(icet_send(2500, &icet_b, low) == 3 && icet_prove(2500, &icet_b));
+  CHECK(icet_send(2501, &icet_a, (icet_req){.nominate = 1, .prio = 1001}) == 3);
+  CHECK(icet_prove(2501, &icet_a));
+  /* it takes the place of no other proposal either */
+  icet_send(2502, &icet_b, (icet_req){.nominate = 1, .prio = 1001});
+  {
+    rtcaddr c = icet_b;
+    c.port++;
+    icet_send(2503, &c, low);
+  }
+  CHECK(icet_pending_is(&icet_b));
+}
+
+/* RFC 8445 16.1: PRIORITY has four octets. Any other length ranks lowest,
+ * whatever the octets there say. */
+static void test_icelite_priority_length(void) {
+  for (usz n = 1; n <= 8; n++) {
+    icet_start_selected(); /* priority 1000 */
+    CHECK(
+        icet_send(
+            1, &icet_b,
+            (icet_req){.nominate = 1, .prio = 0x7fffffff, .prio_n = n}) ==
+        (n == 4 ? 3 : ICELITE_REPLY));
+    CHECK(icet_code() == 0);
+  }
 }
 
 /* ---- replay ---- */
@@ -495,7 +578,7 @@ static void test_icelite_replay_from_elsewhere(void) {
 }
 
 /* ICELITE_SEEN requests are remembered; past that a replay can only become
- * pending, which data has to confirm. */
+ * pending, and a copy gets no answer to our request. */
 static void test_icelite_replay_window(void) {
   icet_start();
   icet_send(0, &icet_a, (icet_req){.nominate = 1, .tx = 7});
@@ -529,14 +612,13 @@ static void test_icelite_consent_expires(void) {
   CHECK(!icelite_consent(&icet_ag, 40001));
 }
 
-/* A new 5-tuple has its own consent, counted from its own checks, and the
- * old one does not extend it. */
+/* a new 5-tuple has its own consent, counted from its answer,
+ * and the old one does not extend it. */
 static void test_icelite_consent_moves_with_pair(void) {
-  icet_start_selected();
+  icet_start_with_remote();
   icet_send(31000, &icet_b, (icet_req){.nominate = 1});
   CHECK(!icelite_consent(&icet_ag, 31000));
-  icet_send(32000, &icet_b, (icet_req){0});
-  CHECK(icelite_confirm(&icet_ag, &icet_b));
+  CHECK(icet_prove(32000, &icet_b));
   CHECK(icelite_consent(&icet_ag, 61999));
   icet_send(40000, &icet_a, (icet_req){0});
   CHECK(!icelite_consent(&icet_ag, 62000));
@@ -544,20 +626,12 @@ static void test_icelite_consent_moves_with_pair(void) {
 
 /* ---- restart ---- */
 
-static const char icet_pw1[] = "remotepasswordremote01";
-static const char icet_pw2[] = "remotepasswordremote02";
-
 static icelite_cred icet_restart(void) {
   icelite_cred was = icet_ag.cur;
   CHECK(
       icelite_set_remote(&icet_ag, icet_cs("rem2"), icet_cs(icet_pw2)) ==
       ICELITE_RESTARTED);
   return was;
-}
-
-static void icet_start_with_remote(void) {
-  icet_start_selected();
-  CHECK(icelite_set_remote(&icet_ag, icet_cs("rem1"), icet_cs(icet_pw1)) == 1);
 }
 
 /* 8839-014, 015, 8445-030: the same credentials again are no restart; new
@@ -638,21 +712,321 @@ static void test_icelite_restart_regains_consent(void) {
   CHECK(icelite_consent(&icet_ag, 31002));
 }
 
-/* A restart onto another address waits for confirmation as ever, and is
+/* A restart drops the proposal of the old session, whose credentials make
+ * no new one; the new session's has to answer as ever, and is
  * announced though the old session had nominated it below the selected
  * pair: old priorities do not count (8445-030). */
 static void test_icelite_restart_to_new_address(void) {
+  icelite_cred was;
   icet_start_with_remote();
   icet_send(1, &icet_b, (icet_req){.nominate = 1, .prio = 1});
-  icet_restart();
+  was = icet_restart();
+  CHECK(icet_no_pending() && !icet_probe(1));
+  icet_send(
+      1, &icet_b,
+      (icet_req){.nominate = 1, .ufrag = was.ufrag, .pwd = was.pwd});
+  CHECK(icet_no_pending());
   CHECK(icet_send(1, &icet_b, (icet_req){.nominate = 1, .prio = 1}) == 3);
   CHECK(icet_selected_is(&icet_a) && icet_pending_is(&icet_b));
-  CHECK(icelite_confirm(&icet_ag, &icet_b));
+  CHECK(icet_probe(1));
+  CHECK(icet_answered(1, &icet_b, (icet_ans){.pwd = icet_pw2}));
   CHECK(icet_selected_is(&icet_b));
   CHECK(icet_ag.old.gen == 0);
 }
 
+/* ---- the path check of a new address ---- */
+
+/* icet_a selected, icet_b nominated at 1000, its check sent. */
+static void icet_start_probed(void) {
+  icet_start_with_remote();
+  icet_send(1000, &icet_b, (icet_req){.nominate = 1});
+  CHECK(icet_probe(1000) && rtcaddr_eq(&icet_to, &icet_b));
+}
+
+/* The request has what RFC 8445 7.1 and 7.2.2 ask of a controlled agent. */
+static void test_icelite_probe_request(void) {
+  stun_attr a;
+  u8        user[14];
+  icet_start_probed();
+  CHECK(stun_ok(icet_probed()));
+  CHECK(stun_type(icet_probed()) == STUN_BINDING_REQUEST);
+  CHECK(stun_mac_ok(icet_probed(), icet_cs(icet_pw1)));
+  CHECK(stun_find(icet_probed(), STUN_USERNAME, &a));
+  bytes_memcpy(user, "rem1:", 5);
+  bytes_memcpy(user + 5, icet_ag.cur.ufrag, 8);
+  CHECK(bytes_span_eq(a.v, wired_span_of(user, 13)));
+  CHECK(stun_find(icet_probed(), STUN_PRIORITY, &a) && a.v.n == 4);
+  CHECK(stun_find(icet_probed(), STUN_ICE_CONTROLLED, &a) && a.v.n == 8);
+  CHECK(!stun_find(icet_probed(), STUN_USE_CANDIDATE, &a));
+}
+
+/* T-68: the octets Python's hmac and zlib give for this transaction. */
+static void test_icelite_probe_python_vector(void) {
+  u8 b[STUNV_MAX];
+  icet_start_with_remote();
+  icet_send(1000, &icet_b, (icet_req){.nominate = 1});
+  for (u8 i = 0; i < 12; i++) {
+    icet_ag.path.txid[i] = (u8)(i + 1);
+    icet_ag.tie[i % 8]   = (u8)(0xa0 + i % 8);
+  }
+  CHECK(icet_probe(1000));
+  CHECK(bytes_span_eq(
+      icet_probed(),
+      stunv_hex(
+          b,
+          "000100482112a4420102030405060708090a0b0c0006000d72656d313a616263"
+          "6445464748000000002400046effffff80290008a0a1a2a3a4a5a6a700080014"
+          "4f03913794596202c1bf6c606109bb4cd1f1563080280004ac0caff7")));
+}
+
+/* The answer selects, and it is consent (RFC 7675 5.1). */
+static void test_icelite_probe_selects(void) {
+  icet_start_probed();
+  CHECK(icet_selected_is(&icet_a));
+  CHECK(icet_answered(3999, &icet_b, (icet_ans){0}));
+  CHECK(icet_selected_is(&icet_b) && icet_no_pending());
+  CHECK(icelite_consent(&icet_ag, 33998) && !icelite_consent(&icet_ag, 33999));
+  CHECK(!icet_answered(3999, &icet_b, (icet_ans){0})); /* once */
+  CHECK(!icet_probe(4000));
+}
+
+static void test_icelite_probe_bad_answers(void) {
+  rtcaddr port = icet_b;
+  port.port++;
+  icet_start_probed();
+  CHECK(!icet_answered(1001, &icet_a, (icet_ans){0}));
+  CHECK(!icet_answered(1001, &port, (icet_ans){0}));
+  CHECK(!icet_answered(1001, &icet_b, (icet_ans){.flip = 1}));
+  CHECK(!icet_answered(1001, &icet_b, (icet_ans){.pwd = icet_pw2}));
+  CHECK(!icet_answered(1001, &icet_b, (icet_ans){.no_mac = 1}));
+  CHECK(!icet_answered(1001, &icet_b, (icet_ans){.unknown = 0x7001}));
+  CHECK(!icet_answered(
+      1001, &icet_b, (icet_ans){.type = STUN_BINDING_ERROR, .no_mac = 1}));
+  CHECK(!icet_answered(
+      1001, &icet_b, (icet_ans){.type = STUN_BINDING_ERROR, .flip = 1}));
+  CHECK(!icelite_on_answer(&icet_ag, 1001, &icet_b, icet_cs("")));
+  CHECK(icet_selected_is(&icet_a) && icet_pending_is(&icet_b));
+  CHECK(icet_answered(3999, &icet_b, (icet_ans){0}));
+}
+
+/* An error under the right password, and the time, end the proposal. */
+static void test_icelite_probe_ends(void) {
+  icet_start_probed();
+  CHECK(!icet_answered(1001, &icet_b, (icet_ans){.type = STUN_BINDING_ERROR}));
+  CHECK(icet_selected_is(&icet_a) && icet_no_pending());
+  CHECK(!icet_answered(1002, &icet_b, (icet_ans){0}));
+  icet_start_probed();
+  CHECK(!icet_answered(1000 + ICELITE_PROBE_LIFE_MS, &icet_b, (icet_ans){0}));
+  CHECK(icet_selected_is(&icet_a) && icet_no_pending());
+}
+
+/* No answer counts before a request was sent. */
+static void test_icelite_probe_unasked(void) {
+  icet_start_with_remote();
+  icet_send(1000, &icet_b, (icet_req){.nominate = 1});
+  bytes_memcpy(icet_pr + 8, icet_ag.path.txid, 12);
+  CHECK(!icet_answered(1000, &icet_b, (icet_ans){0}));
+}
+
+/* 50, 100, 200, 400 ms apart, the same transaction, then silence; a
+ * nomination after the proposal ended starts a new one. */
+static void test_icelite_probe_pace(void) {
+  static const u64 at[4] = {1050, 1150, 1350, 1750};
+  u8               first[12];
+  icet_start_probed();
+  bytes_memcpy(first, icet_pr + 8, 12);
+  for (usz i = 0; i < 4; i++) {
+    icet_send(at[i] - 1, &icet_b, (icet_req){0}); /* credit */
+    CHECK(!icet_probe(at[i] - 1));
+    CHECK(icet_probe(at[i]));
+    CHECK(bytes_span_eq(
+        wired_span_of(first, 12), wired_span_of(icet_pr + 8, 12)));
+  }
+  icet_send(2000, &icet_b, (icet_req){.nominate = 1});
+  CHECK(!icet_probe(2549)); /* the check still runs */
+  CHECK(!icet_probe(3999) && icet_pending_is(&icet_b));
+  CHECK(!icet_probe(4000) && icet_no_pending());
+  icet_send(5000, &icet_b, (icet_req){.nominate = 1});
+  CHECK(icet_probe(5000));
+  CHECK(
+      !bytes_span_eq(wired_span_of(first, 12), wired_span_of(icet_pr + 8, 12)));
+}
+
+/* One nomination buys at most three times its octets, replies included,
+ * and a repeated one nothing. */
+static void test_icelite_probe_amplification(void) {
+  icet_req r    = {.nominate = 1, .tx = 77};
+  usz      got  = icet_build(&r).n;
+  usz      sent = 0;
+  icet_start_with_remote();
+  icet_send(1000, &icet_b, r);
+  sent = icet_rp.len;
+  for (u64 t = 1000; t < 9000; t += 10) {
+    sent += icet_probe(t) ? icet_pro.len : 0;
+  }
+  CHECK(sent > got && sent <= 3 * got);
+  icet_send(9000, &icet_b, r);
+  CHECK(!icet_probe(9000));
+}
+
+/* Nothing is sent without a proposal, without the peer's password, or when
+ * the proposal lapsed. */
+static void test_icelite_probe_needs(void) {
+  icet_start_selected();
+  CHECK(!icet_probe(0));
+  icet_send(0, &icet_b, (icet_req){.nominate = 1});
+  CHECK(!icet_probe(0));
+  CHECK(icelite_set_remote(&icet_ag, icet_cs("rem1"), icet_cs(icet_pw1)) == 1);
+  CHECK(icet_probe(2999));
+  icet_start_with_remote();
+  icet_send(0, &icet_b, (icet_req){.nominate = 1});
+  CHECK(!icet_probe(3000));
+}
+
+/* No random octets: no guessable transaction. */
+static void test_icelite_probe_needs_randomness(void) {
+  icet_start_with_remote();
+  rng_test_fail_after(0);
+  icet_send(1, &icet_b, (icet_req){.nominate = 1});
+  rng_test_fail_after(-1);
+  CHECK(icet_no_pending() && !icet_probe(1));
+}
+
+/* The longest credentials of an offer fit a request. */
+static void test_icelite_probe_longest(void) {
+  u8 name[256];
+  bytes_memset(name, 'x', sizeof name);
+  icet_start_selected();
+  CHECK(
+      icelite_set_remote(
+          &icet_ag, wired_span_of(name, 256), wired_span_of(name, 256)) == 1);
+  for (u64 t = 0; t < 6; t++) {
+    icet_send(t, &icet_b, (icet_req){.nominate = 1});
+  }
+  CHECK(icet_probe(6));
+  CHECK(stun_mac_ok(icet_probed(), wired_span_of(name, 256)));
+}
+
+/* ---- a new address without a nomination ---- */
+
+/* icet_a selected and last heard, by the caller, at 10000. */
+static void icet_start_roaming(void) {
+  icet_start_with_remote();
+  icelite_alive(&icet_ag, 10000);
+}
+
+/* Only when the selected address is silent for 2 s, whether it was media or
+ * a check that came from there last; never before one was selected. */
+static void test_icelite_roam_needs_silence(void) {
+  icet_start();
+  icet_send(20000, &icet_b, (icet_req){0});
+  CHECK(icet_none_selected());
+  icet_start_roaming();
+  icet_send(11999, &icet_b, (icet_req){0});
+  CHECK(icet_no_pending() && !icet_probe(11999));
+  icet_send(12000, &icet_b, (icet_req){0});
+  CHECK(icet_pending_is(&icet_b) && icet_selected_is(&icet_a));
+  icet_start_roaming();
+  icet_send(11000, &icet_a, (icet_req){0});
+  icet_send(12999, &icet_b, (icet_req){0});
+  CHECK(icet_no_pending());
+  icet_send(13000, &icet_b, (icet_req){0});
+  CHECK(icet_pending_is(&icet_b));
+}
+
+/* The switch is that of a nominated address: our request, the answer with
+ * the peer's password, and the consent of the new address alone. */
+static void test_icelite_roam_proven(void) {
+  icet_start_roaming();
+  icet_send(13000, &icet_b, (icet_req){0});
+  CHECK(icet_probe(13000) && rtcaddr_eq(&icet_to, &icet_b));
+  CHECK(!icet_answered(13001, &icet_b, (icet_ans){.pwd = icet_pw2}));
+  CHECK(!icelite_consent(&icet_ag, 30000)); /* icet_a's, from 0 */
+  CHECK(icet_answered(13001, &icet_b, (icet_ans){0}));
+  CHECK(icet_selected_is(&icet_b) && icet_no_pending());
+  CHECK(icelite_consent(&icet_ag, 43000) && !icelite_consent(&icet_ag, 43001));
+  icet_send(15000, &icet_a, (icet_req){0}); /* and now icet_b is heard */
+  CHECK(icet_no_pending());
+  icet_send(15001, &icet_a, (icet_req){0});
+  CHECK(icet_pending_is(&icet_a));
+}
+
+/* Without an answer: as many requests as for a nomination, and nothing. */
+static void test_icelite_roam_unanswered(void) {
+  int n = 0;
+  icet_start_roaming();
+  icet_send(13000, &icet_b, (icet_req){0});
+  for (u64 t = 13000; t < 16000; t += 10) {
+    n += icet_probe(t);
+  }
+  CHECK(n > 0 && n <= ICELITE_PROBES);
+  CHECK(icet_selected_is(&icet_a) && icelite_consent(&icet_ag, 29999));
+  CHECK(!icelite_consent(&icet_ag, 30000));
+}
+
+/* Not a copy of a check, and not one with a wrong password. */
+static void test_icelite_roam_needs_fresh_check(void) {
+  icet_start_roaming();
+  icet_send(10001, &icet_a, (icet_req){.tx = 7});
+  icet_send(15000, &icet_b, (icet_req){.tx = 7});
+  CHECK(icet_no_pending());
+  icet_send(
+      15000, &icet_b, (icet_req){.pwd = (const u8*)"wrongwrongwrongwrongwron"});
+  CHECK(icet_no_pending());
+}
+
+/* A nomination takes its place, and it takes that of none. */
+static void test_icelite_roam_yields_to_nomination(void) {
+  rtcaddr c = icet_b;
+  c.port++;
+  icet_start_roaming();
+  icet_send(13000, &icet_b, (icet_req){0});
+  icet_send(13001, &c, (icet_req){.nominate = 1});
+  CHECK(icet_pending_is(&c));
+  icet_send(13002, &icet_b, (icet_req){0});
+  CHECK(icet_pending_is(&c));
+  CHECK(icet_probe(13002) && rtcaddr_eq(&icet_to, &c));
+  CHECK(icet_answered(13003, &c, (icet_ans){0}) && icet_selected_is(&c));
+}
+
+/* The old path speaks again: it stays, unless a nomination is pending. */
+static void test_icelite_roam_ends_when_old_path_speaks(void) {
+  icet_start_roaming();
+  icet_send(13000, &icet_b, (icet_req){0});
+  CHECK(icet_probe(13000));
+  icelite_alive(&icet_ag, 13001);
+  CHECK(icet_no_pending() && !icet_answered(13002, &icet_b, (icet_ans){0}));
+  icet_send(13003, &icet_b, (icet_req){.nominate = 1});
+  icelite_alive(&icet_ag, 13004);
+  CHECK(icet_pending_is(&icet_b));
+}
+
+static void test_icelite_roaming(void) {
+  test_icelite_roam_needs_silence();
+  test_icelite_roam_proven();
+  test_icelite_roam_unanswered();
+  test_icelite_roam_needs_fresh_check();
+  test_icelite_roam_yields_to_nomination();
+  test_icelite_roam_ends_when_old_path_speaks();
+}
+
+static void test_icelite_path(void) {
+  test_icelite_roaming();
+  test_icelite_probe_request();
+  test_icelite_probe_python_vector();
+  test_icelite_probe_selects();
+  test_icelite_probe_bad_answers();
+  test_icelite_probe_ends();
+  test_icelite_probe_unasked();
+  test_icelite_probe_pace();
+  test_icelite_probe_amplification();
+  test_icelite_probe_needs();
+  test_icelite_probe_needs_randomness();
+  test_icelite_probe_longest();
+}
+
 void test_icelite(void) {
+  test_icelite_path();
   test_icelite_random_credentials();
   test_icelite_needs_randomness();
   test_icelite_remote_grammar();
@@ -667,10 +1041,11 @@ void test_icelite(void) {
   test_icelite_ignores_appended_nomination();
   test_icelite_reply_size();
   test_icelite_selects_on_nomination_only();
-  test_icelite_moves_on_confirmation();
+  test_icelite_moves_on_answer();
   test_icelite_address_identity();
   test_icelite_nomination_returns();
   test_icelite_priority_of_nominations();
+  test_icelite_priority_length();
   test_icelite_retransmission();
   test_icelite_replay_from_elsewhere();
   test_icelite_replay_window();

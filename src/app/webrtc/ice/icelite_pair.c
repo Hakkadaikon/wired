@@ -37,37 +37,82 @@ int icelite_consent(const icelite* a, u64 now_ms) {
   return icelite_pair_live(&a->sel, now_ms);
 }
 
-/* Select p. Under the current credentials that completes a restart. */
-static void icelite_select(icelite* a, const icelite_pair* p) {
+/* Under the current credentials that completes a restart. */
+void icelite_select(icelite* a, const icelite_pair* p) {
   a->sel      = *p;
+  a->alive_ms = p->heard_ms;
+  a->used_ms  = p->heard_ms;
   a->pend.gen = 0;
   if (a->sel.gen == a->cur.gen) {
     bytes_wipe(&a->old, sizeof a->old);
   }
 }
 
-int icelite_confirm(icelite* a, const rtcaddr* from) {
-  if (!icelite_pair_is(&a->pend, from)) {
+/* p ranks below the selected pair of the same session, which is in use. */
+static int icelite_outranked(const icelite* a, const icelite_pair* p) {
+  int lower = (a->sel.gen == p->gen) & (p->prio < a->sel.prio);
+  return lower && p->heard_ms < a->used_ms + ICELITE_QUIET_MS;
+}
+
+static unsigned icelite_propose(icelite* a, const icelite_pair* p) {
+  int again = icelite_pair_is(&a->pend, &p->addr);
+  if (!icelite_path_want(a, p)) {
+    a->pend.gen = 0;
     return 0;
   }
-  icelite_select(a, &a->pend);
-  return 1;
+  a->pend = *p;
+  return !again * ICELITE_SELECTED;
 }
 
-/* p was announced before, or ranks below the selected pair of the same
- * session (RFC 8445 8.1.1: the highest priority is used). */
-static int icelite_no_news(const icelite* a, const icelite_pair* p) {
-  int again = icelite_pair_is(&a->pend, &p->addr) && a->pend.gen == p->gen;
-  return again | ((a->sel.gen == p->gen) & (p->prio < a->sel.prio));
+/* One that is pending already may have been so without a nomination. */
+static int icelite_waits(const icelite* a, const icelite_pair* p) {
+  return !icelite_pair_is(&a->pend, &p->addr) && icelite_outranked(a, p);
 }
 
-unsigned icelite_nominate(icelite* a, const icelite_pair* p) {
+/* The first nomination, and one of the selected address, need no proof. */
+static unsigned icelite_named(icelite* a, const icelite_pair* p) {
   int first = !a->sel.gen;
-  int quiet = icelite_no_news(a, p);
   if (first || icelite_pair_is(&a->sel, &p->addr)) {
     icelite_select(a, p);
     return first * ICELITE_SELECTED;
   }
-  a->pend = *p;
-  return !quiet * ICELITE_SELECTED;
+  return icelite_propose(a, p);
+}
+
+/* RFC 8445 9: the old credentials only keep the old pair going. */
+static int icelite_barred(const icelite* a, const icelite_pair* p) {
+  return !icelite_pair_is(&a->sel, &p->addr) &&
+         (p->gen != a->cur.gen || icelite_waits(a, p));
+}
+
+unsigned icelite_nominate(icelite* a, const icelite_pair* p) {
+  return icelite_barred(a, p) ? 0 : icelite_named(a, p);
+}
+
+/* ---- without a nomination ---- */
+
+void icelite_spoke(icelite* a, u64 now_ms, const rtcaddr* from) {
+  if (!icelite_pair_is(&a->sel, from)) {
+    return;
+  }
+  a->alive_ms = now_ms;
+  if (a->pend.plain) {
+    a->pend.gen = 0;
+  }
+}
+
+void icelite_alive(icelite* a, u64 now_ms) {
+  a->used_ms = now_ms;
+  icelite_spoke(a, now_ms, &a->sel.addr);
+}
+
+static int icelite_quiet(const icelite* a, u64 now_ms) {
+  return a->sel.gen && now_ms >= a->alive_ms + ICELITE_QUIET_MS;
+}
+
+unsigned icelite_roam(icelite* a, const icelite_pair* p) {
+  if (a->pend.gen || !icelite_quiet(a, p->heard_ms)) {
+    return 0;
+  }
+  return icelite_nominate(a, p);
 }

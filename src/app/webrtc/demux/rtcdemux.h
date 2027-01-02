@@ -1,6 +1,7 @@
 #ifndef WEBRTC_RTCDEMUX_H
 #define WEBRTC_RTCDEMUX_H
 
+#include "common/bytes/span/span.h"
 #include "common/bytes/util/be.h"
 #include "common/bytes/util/num.h"
 

@@ -16,6 +16,7 @@
 #include "app/webrtc/ice/icelite.c"
 #include "app/webrtc/ice/icelite_check.c"
 #include "app/webrtc/ice/icelite_pair.c"
+#include "app/webrtc/ice/icelite_path.c"
 #include "app/webrtc/ice/icelite_reply.c"
 #include "app/webrtc/stun/stun.c"
 #include "app/webrtc/stun/stun_mac.c"
@@ -91,6 +92,7 @@ static void fz_datagram(const rtcaddr* from, wired_span dg) {
   wired_obuf     o     = obuf_of(out, sizeof out);
   int            allow = fz_signed(dg);
   unsigned       flags;
+  icelite_path_expire(&fz_agent, fz_now); /* time does that, not dg */
   memcpy(&before, &fz_agent, sizeof before);
   flags = icelite_on_stun(&fz_agent, fz_now, from, dg, &o);
   fz_must(allow || !memcmp(&before, &fz_agent, sizeof before));
@@ -124,6 +126,26 @@ static void fz_sealed(const rtcaddr* from, wired_span body, u8 op) {
   fz_datagram(from, wired_span_of(o.p, o.len));
 }
 
+/* Our path check, and an answer: the peer's, or the body as it is. */
+static void fz_path(const rtcaddr* from, wired_span body, u8 op) {
+  const icelite_remote* r = &fz_agent.remote;
+  u8                    b[ICELITE_OUT_MAX];
+  wired_obuf            o = obuf_of(b, sizeof b);
+  rtcaddr               to;
+  stun_w                w;
+  (void)icelite_probe(&fz_agent, fz_now, &to, &o);
+  if (!(op & 4)) {
+    (void)icelite_on_answer(&fz_agent, fz_now, from, body);
+    return;
+  }
+  stun_w_open(
+      &w, &o, op & 8 ? STUN_BINDING_ERROR : STUN_BINDING_SUCCESS,
+      fz_agent.path.txid);
+  stun_w_mac(&w, STUN_MESSAGE_INTEGRITY, wired_span_of(r->pwd, r->pwd_n));
+  fz_must(stun_w_close(&w));
+  (void)icelite_on_answer(&fz_agent, fz_now, from, wired_span_of(o.p, o.len));
+}
+
 static void fz_step(const u8 h[4], wired_span body) {
   rtcaddr from = {{h[1]}, 1000, h[1] & 1};
   fz_now += 200 * (u64)h[2];
@@ -132,7 +154,7 @@ static void fz_step(const u8 h[4], wired_span body) {
       fz_datagram(&from, body);
       break;
     case 1:
-      (void)icelite_confirm(&fz_agent, &from);
+      fz_path(&from, body, h[0]);
       break;
     case 2:
       if (icelite_set_remote(

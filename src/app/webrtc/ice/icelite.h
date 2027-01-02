@@ -11,10 +11,30 @@
  * address the peer nominates.
  *
  * MESSAGE-INTEGRITY does not cover the source address, so a captured
- * nomination can be replayed from another one. Only the very first
- * nomination selects directly. A later one is *pending*: the caller moves
- * to it with icelite_confirm() once an authenticated DTLS or SRTP datagram
- * came from there.
+ * nomination can be replayed from another one, and a peer with valid
+ * credentials can write any source address. Only the very first nomination
+ * selects directly. Any later address, also during the DTLS handshake, is
+ * *pending* until it has shown that it receives: icelite_probe() gives a
+ * Binding request to send there, and only the matching answer moves the
+ * selected address (icelite_on_answer()). RFC 8445 asks no such check of a
+ * lite agent; it is here so that neither the handshake nor media can be
+ * turned on a third party.
+ *
+ * A proposal ends when another address or the selected one is nominated,
+ * with an ICE restart, with an authentic error answer, and after
+ * ICELITE_PROBE_LIFE_MS.
+ *
+ * Firefox 152 nominates once. When a NAT gives it a new port its checks go
+ * on from there without USE-CANDIDATE, so such a check makes its address
+ * pending too, when nothing came from the selected one for ICELITE_QUIET_MS
+ * (see icelite_alive()) and no other is pending.
+ *
+ * Firefox nominates every pair that works, say one over IPv4 and one over
+ * IPv6, and uses the one with the highest priority (RFC 8445 8.1.1). A
+ * nomination with a lower PRIORITY than the selected pair's is therefore
+ * answered and passed over while that pair is in use, which means: media,
+ * a DTLS record or a nomination came from it within ICELITE_QUIET_MS.
+ * Chrome, which may change to a lower pair, repeats its nomination.
  */
 
 #define ICELITE_UFRAG 8           /**< characters of our ufrag, 48 bits */
@@ -22,6 +42,19 @@
 #define ICELITE_CONSENT_MS 30000u /**< RFC 7675 5.1 */
 #define ICELITE_SEEN 32           /**< transaction IDs remembered */
 #define ICELITE_OUT_MAX 1200      /**< out capacity that fits every reply */
+
+/** Path checks sent for one proposal: the same transaction after 50, 100,
+ * 200 and 400 ms more. */
+#define ICELITE_PROBES 5
+/** A proposal without an answer ends: the 750 ms of the requests and a slow
+ * round trip. A browser's next check, 2.5 to 5 s later, begins anew. */
+#define ICELITE_PROBE_LIFE_MS 3000
+#define ICELITE_PROBE_MS 50 /**< wait after the first; doubles */
+
+/** Silence of the selected address before a check without nomination counts.
+ * A browser that still uses it sends media, RTCP or a check more often, and
+ * one with two working paths does not make us change between them. */
+#define ICELITE_QUIET_MS 2000
 
 #define ICELITE_REPLY 1u    /**< out holds a datagram for `from` */
 #define ICELITE_SELECTED 2u /**< a new address is selected, or is pending */
@@ -38,9 +71,10 @@ typedef struct {
 /** A nominated candidate pair; its local half is the one host candidate. */
 typedef struct {
   rtcaddr addr;     /**< the peer's address */
-  u64     heard_ms; /**< last fresh authenticated check from there */
+  u64     heard_ms; /**< last fresh authenticated check or answer */
   u32     prio;     /**< PRIORITY of the nominating check */
   u32     gen;      /**< credentials it was nominated under; 0 = no pair */
+  u8      plain;    /**< proposed by a check without USE-CANDIDATE */
 } icelite_pair;
 
 /** An accepted request, to tell a replay from a new one. */
@@ -50,16 +84,37 @@ typedef struct {
   rtcaddr from;     /**< where it came from first */
 } icelite_seen;
 
+/** The peer's credentials (RFC 8839 5.4: at most 256 characters each). */
+typedef struct {
+  u8  ufrag[256]; /**< ice-chars */
+  u8  pwd[256];   /**< ice-chars, secret */
+  u16 ufrag_n;    /**< 0 = not known yet */
+  u16 pwd_n;      /**< characters of pwd */
+} icelite_remote;
+
+/** The check of the pending address. */
+typedef struct {
+  u8  txid[12]; /**< unguessable: the answer must carry it */
+  u8  tries;    /**< requests sent */
+  u64 next_ms;  /**< when the next one may go */
+  u64 end_ms;   /**< the proposal ends */
+  u64 credit;   /**< octets that may still be sent there: three times those
+                 * received, less the replies (as RFC 9147 5.1 does) */
+} icelite_path;
+
 /** The agent. Holds secrets: bytes_wipe() it when the peer goes. */
 typedef struct {
-  icelite_cred cur;                /**< the credentials we signalled last */
-  icelite_cred old;                /**< before a restart, until it is done */
-  u8           remote[32];         /**< SHA-256 of the peer's credentials */
-  u8           have_remote;        /**< remote is set */
-  icelite_pair sel;                /**< the selected pair */
-  icelite_pair pend;               /**< nominated, not confirmed */
-  icelite_seen seen[ICELITE_SEEN]; /**< ring of accepted requests */
-  u32          seen_at;            /**< next slot of seen to use */
+  icelite_cred   cur;      /**< the credentials we signalled last */
+  icelite_cred   old;      /**< before a restart, until it is done */
+  icelite_remote remote;   /**< what the offer named */
+  u8             tie[8];   /**< ICE-CONTROLLED value (RFC 8445 16.1) */
+  icelite_pair   sel;      /**< the selected pair */
+  icelite_pair   pend;     /**< proposed, not proven */
+  icelite_path   path;     /**< the check of pend */
+  u64            alive_ms; /**< last authentic datagram from sel */
+  u64            used_ms;  /**< the same without plain checks */
+  icelite_seen   seen[ICELITE_SEEN]; /**< ring of accepted requests */
+  u32            seen_at;            /**< next slot of seen to use */
 } icelite;
 
 /**
@@ -74,7 +129,8 @@ int icelite_init(icelite* a);
  * Take the ice-ufrag and ice-pwd of an offer. Credentials that differ from
  * the last ones are an ICE restart (RFC 8839 4.4.1.1.1): our own change too
  * and go into the answer. The selected pair, and checks under the old
- * credentials, go on until the peer has nominated under the new ones.
+ * credentials, go on until the peer has nominated under the new ones. A
+ * pending address is dropped, and the old credentials propose no new one.
  *
  * @return 0 = outside the grammar of RFC 8839 5.4 (4-256 and 22-256
  *         ice-chars) or no randomness, nothing changed; 1 = taken;
@@ -113,17 +169,40 @@ unsigned icelite_on_stun(
 /** The address to send to. @return 1 set, 0 = none yet: send nothing */
 int icelite_selected(const icelite* a, rtcaddr* out);
 
-/** A nominated address that waits for icelite_confirm(). @return 1 set,
- * 0 = none */
+/** An address that is not proven yet; its proposal may have ended since the
+ * last call of icelite_probe(). @return 1 set, 0 = none */
 int icelite_pending(const icelite* a, rtcaddr* out);
 
 /**
- * Datagrams that a secret of the session authenticates arrived from `from`:
- * make it the selected address if it is the pending one.
+ * The path check to send now, if one is due: a Binding request to the
+ * pending address, at most three times the octets that came from there.
+ * Call after icelite_on_stun() and with every tick.
  *
- * @return 1 = the selected address changed, 0 = nothing changed
+ * @param a      the agent
+ * @param now_ms monotonic time
+ * @param to     receives the address
+ * @param out    receives the request; ICELITE_OUT_MAX octets fit it
+ * @return 1 = send out to *to, 0 = nothing due
  */
-int icelite_confirm(icelite* a, const rtcaddr* from);
+int icelite_probe(icelite* a, u64 now_ms, rtcaddr* to, wired_obuf* out);
+
+/**
+ * Handle a STUN datagram that is not a request. Only an answer to the
+ * running path check counts: from the pending address, and with the MAC of
+ * the peer's password. Success selects that address and is consent for it
+ * (RFC 7675 5.1); an error ends the proposal.
+ *
+ * @return 1 = the selected address changed
+ */
+int icelite_on_answer(
+    icelite* a, u64 now_ms, const rtcaddr* from, wired_span dg);
+
+/**
+ * Something authentic came from the selected address besides a check: media,
+ * or a DTLS record. A pending address that no nomination named is dropped:
+ * the old path works.
+ */
+void icelite_alive(icelite* a, u64 now_ms);
 
 /**
  * Whether the peer still consents to receive on the selected address: a

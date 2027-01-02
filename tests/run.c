@@ -1191,6 +1191,7 @@
 #include "app/webrtc/dcep/rtcdc_chan.c"
 #include "app/webrtc/dcep/rtcdc_ev.c"
 #include "app/webrtc/dcep/rtcdc_dcep.c"
+#include "app/webrtc/ice/icelite_path.c"
 #include "common/varint_test.c"
 #include "transport/header_test.c"
 #include "transport/dcidresolve_test.c"
