@@ -20,6 +20,14 @@ static void moqtrun_subtracks_offer(
     wired_moqtrun_peer*  st_peer,
     wired_moqtrun_req*   st,
     wired_moqtrun_track* t);
+static int moqtrun_subtracks_readable(
+    const wired_moqt_hub*      hub,
+    const wired_moqtrun_peer*  st_peer,
+    const wired_moqtrun_track* t);
+static int moqtrun_subtracks_withheld(
+    const wired_moqt_hub*     hub,
+    const wired_moqtrun_peer* st_peer,
+    wired_moqtrun_track*      t);
 static void moqtrun_subtracks_attempt(
     wired_moqt_hub*      hub,
     wired_moqtrun_peer*  st_peer,
@@ -104,17 +112,46 @@ static void moqtrun_subtracks_offer(
   moqtrun_subtracks_fill(hub, st_peer, q, t, st);
 }
 
+/* st_peer's session may read t (moqtrun_read_allowed): the request's own
+ * grant covers its prefix only. Its token, judged with that grant, is not
+ * kept, so none is shown here. */
+static int moqtrun_subtracks_readable(
+    const wired_moqt_hub*      hub,
+    const wired_moqtrun_peer*  st_peer,
+    const wired_moqtrun_track* t) {
+  moqctl_ftn f   = {0};
+  usz        off = 0;
+  moqctl_ns_take(wired_span_of(t->ns, t->ns_len), &off, &f.ns);
+  f.name = wired_span_of(t->name, t->name_len);
+  return moqtrun_read_allowed(hub, st_peer->wt, &f, 0);
+}
+
+/* t draws nothing at all for st_peer: its session is closing (an
+ * authorizer may have closed it on an earlier track), it holds t already,
+ * or it may not read t -- a PUBLISH_SKIPPED would name the track. */
+static int moqtrun_subtracks_withheld(
+    const wired_moqt_hub*     hub,
+    const wired_moqtrun_peer* st_peer,
+    wired_moqtrun_track*      t) {
+  if (st_peer->closing) {
+    return 1;
+  }
+  return moqtrun_subtracks_blocked(st_peer, t, (usz)(st_peer - hub->peers)) ||
+         !moqtrun_subtracks_readable(hub, st_peer, t);
+}
+
 /* A session already subscribed to t (a held SUBSCRIBE that t's PUBLISH
  * resolved, moqtrun_rdv_resolve) is marked tried with nothing sent:
  * 18/19 9.5, 22 7.6 / 23 7.7 "MUST NOT also forward the PUBLISH to that
- * subscriber" (moqtrun_subtracks_blocked). */
+ * subscriber" (moqtrun_subtracks_blocked). So is a track it may not read
+ * (moqtrun_subtracks_withheld). */
 static void moqtrun_subtracks_attempt(
     wired_moqt_hub*      hub,
     wired_moqtrun_peer*  st_peer,
     wired_moqtrun_req*   st,
     wired_moqtrun_track* t,
     usz                  slot) {
-  if (!moqtrun_subtracks_blocked(st_peer, t, (usz)(st_peer - hub->peers))) {
+  if (!moqtrun_subtracks_withheld(hub, st_peer, t)) {
     moqtrun_subtracks_offer(hub, st_peer, st, t);
   }
   moqtrun_subtracks_mark_tried(st, t, slot);

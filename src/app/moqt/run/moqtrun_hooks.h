@@ -9,14 +9,20 @@
  * for, so a policy can be per session (e.g. room membership). */
 
 /** draft-ietf-moq-transport-19 SS13.3 authorization hook: as
- * authorize_subscribe the hub calls it once per SUBSCRIBE and per
- * TRACK_STATUS naming a known track, as authorize_publish once per
- * PUBLISH, each with the Full Track Name and the presented AUTHORIZATION
- * TOKEN (Alias Type USE_VALUE; 0 when the message carried none), and s,
- * the requesting session (the one wired_moqt_admit_fn admitted). Return
- * non-zero to grant, 0 to answer REQUEST_ERROR UNAUTHORIZED. The token scheme
- * (CAT / Privacy Pass) is the deployment's to verify -- this SDK carries the
- * bytes, not the policy. */
+ * authorize_subscribe the hub calls it once per SUBSCRIBE, TRACK_STATUS
+ * and FETCH naming its track (a Joining FETCH rides a SUBSCRIBE already
+ * granted), before looking the track up, and once per track it is about
+ * to offer a SUBSCRIBE_TRACKS; as authorize_publish once per PUBLISH.
+ * Each call gets the Full Track Name, the presented AUTHORIZATION TOKEN
+ * (Alias Type USE_VALUE; 0 when the message carried none), and s, the
+ * requesting session (the one wired_moqt_admit_fn admitted). Return
+ * non-zero to grant, 0 to answer REQUEST_ERROR UNAUTHORIZED. A track
+ * offer has no message of its own: token is 0 (authorize_namespace was
+ * shown the SUBSCRIBE_TRACKS's token, with the same s), and a refusal
+ * sends nothing, neither PUBLISH nor PUBLISH_SKIPPED; that track is not
+ * tried again until it is published anew. The token scheme (CAT / Privacy
+ * Pass) is the deployment's to verify -- this SDK carries the bytes, not
+ * the policy. */
 typedef int (*wired_moqt_authorize_fn)(
     void*               ctx,
     wired_wt_session*   s,

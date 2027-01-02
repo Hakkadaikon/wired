@@ -1,7 +1,5 @@
 #include "app/moqt/run/moqtrun_impl.h"
 
-static int moqtrun_fetch_auth_refused(
-    const wired_moqt_hub* hub, wired_wt_session* s, const moqfetch_req* m);
 static u64 moqtrun_fetch_ftn_verdict(
     const wired_moqt_hub* hub, wired_wt_session* s, const moqfetch_req* m);
 static u64 moqtrun_fetch_name_verdict(
@@ -23,18 +21,6 @@ static void moqtrun_tstat_ok(
     wired_moqtrun_track* t,
     wired_span           body);
 
-/* draft-22 7.4: a relay authorizes every request; the hub's SUBSCRIBE
- * authorizer judges a FETCH's Full Track Name too. */
-static int moqtrun_fetch_auth_refused(
-    const wired_moqt_hub* hub, wired_wt_session* s, const moqfetch_req* m) {
-  return hub->authorize_subscribe &&
-         !moqtrun_auth_grant(
-             hub, s,
-             hub->authorize_subscribe(
-                 hub->authorize_ctx, s, &m->track,
-                 moqtrun_auth_token_of(&m->params)));
-}
-
 /* A Standalone Fetch's name: a reserved namespace is DOES_NOT_EXIST
  * (2.4.2/2.4.3), then authorization. */
 static u64 moqtrun_fetch_ftn_verdict(
@@ -42,8 +28,10 @@ static u64 moqtrun_fetch_ftn_verdict(
   if (moqtrun_ns_reserved(&m->track.ns)) {
     return MOQCTL_ERR_DOES_NOT_EXIST;
   }
-  return moqtrun_fetch_auth_refused(hub, s, m) ? MOQCTL_ERR_UNAUTHORIZED
-                                               : MOQTRUN_REQ_ACCEPT;
+  return moqtrun_read_allowed(
+             hub, s, &m->track, moqtrun_auth_token_of(&m->params))
+             ? MOQTRUN_REQ_ACCEPT
+             : MOQCTL_ERR_UNAUTHORIZED;
 }
 
 /* A Joining Fetch names its subscription, authorized already. */
