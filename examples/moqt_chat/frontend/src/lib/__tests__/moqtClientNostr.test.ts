@@ -4,9 +4,6 @@ import {
 	buildChatObjectMessage,
 	type MoqtChatCallbacks,
 	MoqtChatClient,
-	nostrTrackAlias,
-	nostrTrackOfAlias,
-	ownTrackAlias,
 } from "../moqtClient";
 import {
 	bytesToUtf8,
@@ -18,11 +15,17 @@ import {
 	encodeRequestError,
 } from "../moqtWire";
 import {
+	nostrTrackAlias,
+	nostrTrackOfAlias,
+	ownTrackAlias,
+} from "../trackAlias";
+import {
 	FakeWebTransport,
 	MSG_PUBLISH,
 	MSG_SUBSCRIBE,
 	stubWebTransport,
 	subscribeParamsHex,
+	subscribeTo,
 } from "./fakeWebTransport";
 
 const flush = () => vi.advanceTimersByTimeAsync(0);
@@ -127,10 +130,11 @@ describe("MoqtChatClient Nostr tracks", () => {
 	it("hands a Nostr track's Object to onNostrEvent with its participant and track", async () => {
 		const got: unknown[] = [];
 		const messages = vi.fn();
-		const { fake } = await connected({
+		const { fake, client } = await connected({
 			onMessage: messages,
 			onNostrEvent: (...args) => got.push(args),
 		});
+		await subscribeTo(client, fake, "user2/nostr-presence");
 		const json = '{"kind":10312}';
 		fake.incomingUnidirectionalStreams.push(
 			buildChatObjectMessage({
@@ -148,7 +152,8 @@ describe("MoqtChatClient Nostr tracks", () => {
 	// shows, with no dedup key.
 	it("a bare chat text Object reaches onMessage with no key", async () => {
 		const messages = vi.fn();
-		const { fake } = await connected({ onMessage: messages });
+		const { fake, client } = await connected({ onMessage: messages });
+		await subscribeTo(client, fake, "user2");
 		fake.incomingUnidirectionalStreams.push(
 			buildChatObjectMessage({
 				trackAlias: ownTrackAlias("user2"),

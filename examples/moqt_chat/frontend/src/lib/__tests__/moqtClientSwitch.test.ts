@@ -23,6 +23,7 @@ import {
 	hubSetupBody,
 	MSG_SUBSCRIBE,
 	must,
+	OWN_ALIAS,
 	stubWebTransport,
 } from "./fakeWebTransport";
 
@@ -51,7 +52,11 @@ async function connect(opts: {
 const subscribeOk = () =>
 	encodeControlFrame(
 		0x4n,
-		encodeSubscribeOk({ trackAlias: 9n, parameters: [], trackProperties: [] }),
+		encodeSubscribeOk({
+			trackAlias: OWN_ALIAS,
+			parameters: [],
+			trackProperties: [],
+		}),
 	);
 
 // The SUBSCRIBE's parameters as raw bytes: everything after the track name.

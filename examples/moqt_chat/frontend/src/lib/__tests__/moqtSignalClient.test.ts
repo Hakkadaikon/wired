@@ -20,8 +20,8 @@ import {
 	MAX_SIGNAL_BYTES,
 	type Signal,
 	type SignalBody,
-	signalAlias,
 } from "../rtcSignal";
+import { signalAlias } from "../trackAlias";
 
 const SDP = "v=0\r\n";
 const offer = (gen: number): SignalBody => ({ t: "offer", gen, sdp: SDP });

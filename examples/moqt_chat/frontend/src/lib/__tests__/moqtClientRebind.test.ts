@@ -20,6 +20,7 @@ import {
 	FakeWebTransport,
 	MSG_PUBLISH,
 	MSG_SUBSCRIBE,
+	OWN_ALIAS,
 	requestOk,
 	stubWebTransport,
 } from "./fakeWebTransport";
@@ -46,7 +47,7 @@ const subscribeOk = (dynamicGroups?: bigint) =>
 	encodeControlFrame(
 		0x4n,
 		encodeSubscribeOk({
-			trackAlias: 9n,
+			trackAlias: OWN_ALIAS,
 			parameters: [],
 			trackProperties:
 				dynamicGroups === undefined
@@ -157,7 +158,7 @@ describe("a publisher with dynamic Groups", () => {
 describe("requestNewGroup", () => {
 	async function subscribed(dynamicGroups?: bigint) {
 		const { fake, client } = await connect(false);
-		const done = client.subscribeTrack(utf8ToBytes("user2/x"), "x");
+		const done = client.subscribeTrack(utf8ToBytes("user2/camera"), "x");
 		await flush();
 		const req = fake.requestsOf(MSG_SUBSCRIBE)[0];
 		req.replies.push(subscribeOk(dynamicGroups));

@@ -12,7 +12,6 @@ import {
 import {
 	buildChatObjectMessage,
 	buildNicknameObjectMessage,
-	candidateParticipantIds,
 	certHashesToWebTransportOptions,
 	classifyChatPayload,
 	type MoqtChatCallbacks,
@@ -41,6 +40,7 @@ import {
 	hexToBytes,
 	utf8ToBytes,
 } from "../moqtWire";
+import { candidateParticipantIds } from "../trackAlias";
 import {
 	FakeControlReplies,
 	FakeWebTransport,
@@ -49,7 +49,9 @@ import {
 	MSG_PUBLISH_NAMESPACE,
 	MSG_SUBSCRIBE,
 	MSG_SUBSCRIBE_NAMESPACE,
+	OWN_ALIAS,
 	stubWebTransport,
+	subscribeTo,
 } from "./fakeWebTransport";
 
 // A NAMESPACE (0x8: suffix + no Parameters, 9.15) or NAMESPACE_DONE (0xE:
@@ -382,7 +384,7 @@ describe("MoqtChatClient request streams", () => {
 		encodeControlFrame(
 			0x4n,
 			encodeSubscribeOk({
-				trackAlias: 9n,
+				trackAlias: OWN_ALIAS,
 				parameters: largest ? [{ type: 0x09n, value: largest }] : [],
 				trackProperties: [],
 			}),
@@ -617,6 +619,7 @@ describe("MoqtChatClient namespace discovery", () => {
 });
 
 describe("MoqtChatClient incoming datagrams", () => {
+	const VOICES = ["user2/audio", "user3/audio", "user4/audio"]; // 5 to 7
 	afterEach(() => {
 		vi.unstubAllGlobals();
 		vi.useRealTimers();
@@ -635,6 +638,7 @@ describe("MoqtChatClient incoming datagrams", () => {
 		const connected = client.connect("https://hub.example/", []);
 		fake.resolveReady();
 		await connected;
+		await subscribeTo(client, fake, ...VOICES);
 		return { fake, aliases };
 	}
 
@@ -649,11 +653,11 @@ describe("MoqtChatClient incoming datagrams", () => {
 	it("routes a non-chat alias to onUnknownDatagram, decoded", async () => {
 		const { fake, aliases } = await connectedWithDatagrams();
 
-		fake.datagrams.push(dgram(4n));
 		fake.datagrams.push(dgram(5n));
+		fake.datagrams.push(dgram(6n));
 		await vi.advanceTimersByTimeAsync(0);
 
-		expect(aliases).toEqual([4n, 5n]);
+		expect(aliases).toEqual([5n, 6n]);
 	});
 
 	// s40 (2026-12-15): after a hub hiccup, a peer's audio arrives as a burst
@@ -662,10 +666,11 @@ describe("MoqtChatClient incoming datagrams", () => {
 	it("takes a burst of datagrams without dropping any", async () => {
 		const { fake, aliases } = await connectedWithDatagrams();
 
-		for (const a of [4n, 5n, 6n, 7n, 8n, 9n]) fake.datagrams.push(dgram(a));
+		const burst = [5n, 6n, 7n, 5n, 6n, 7n];
+		for (const a of burst) fake.datagrams.push(dgram(a));
 		await vi.advanceTimersByTimeAsync(0);
 
-		expect(aliases).toEqual([4n, 5n, 6n, 7n, 8n, 9n]);
+		expect(aliases).toEqual(burst);
 	});
 
 	it("drops a malformed datagram and keeps reading, and ignores a chat alias", async () => {
@@ -904,6 +909,7 @@ describe("MoqtChatClient message aggregation", () => {
 		const connected = client.connect("https://hub.example/", []);
 		fake.resolveReady();
 		await connected;
+		await subscribeTo(client, fake, "user2");
 		return { fake, client, messages, keys, nostr };
 	}
 
@@ -1365,7 +1371,7 @@ describe("MoqtChatClient draft-23 session (moqt-23 negotiated)", () => {
 		encodeControlFrame(
 			0x4n,
 			encodeSubscribeOk({
-				trackAlias: 9n,
+				trackAlias: OWN_ALIAS,
 				parameters: largest ? [{ type: 0x09n, value: largest }] : [],
 				trackProperties: [],
 			}),
@@ -1721,7 +1727,7 @@ describe("MoqtChatClient draft-23 session (moqt-23 negotiated)", () => {
 			encodeControlFrame(
 				0x4n,
 				encodeSubscribeOk({
-					trackAlias: 9n,
+					trackAlias: OWN_ALIAS,
 					parameters: [{ type: 0x09n, value: { group: 3n, object: 0n } }],
 					trackProperties: [{ type: 0x4000n, num: 1n }],
 				}),

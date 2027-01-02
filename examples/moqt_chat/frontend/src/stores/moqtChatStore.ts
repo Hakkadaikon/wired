@@ -3,7 +3,7 @@
 // session itself lives in useMoqtChat/moqtClient, not here.
 //
 // This hub has no presence Object (moqt-plan.md decision 2) and the
-// participant id (moqtClient.ts's CANDIDATE_PARTICIPANT_IDS) never changes --
+// participant id (trackAlias.ts's CANDIDATE_PARTICIPANT_IDS) never changes --
 // it decides track alias, so it can't double as a free-text display name.
 // `nicknames` is a purely client-side id -> nickname map, populated by a
 // self-announce message riding the chat Object channel (moqtClient.ts's

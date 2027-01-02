@@ -8,7 +8,6 @@ import {
 	shortHash,
 	urlError,
 } from "@/lib/joinForm";
-import { CANDIDATE_PARTICIPANT_IDS } from "@/lib/moqtClient";
 import { TRANSPORT_NAME, type TransportMode } from "@/lib/moqtTransport";
 import {
 	nicknameHint,
@@ -17,6 +16,7 @@ import {
 } from "@/lib/nickname";
 import { DEFAULT_NOSTR_RELAYS, nostrLogin, parseRelayList } from "@/lib/nostr";
 import type { RoomLink } from "@/lib/roomLink";
+import { CANDIDATE_PARTICIPANT_IDS } from "@/lib/trackAlias";
 import { lookupNostrName, useMoqtChatStore } from "@/stores/moqtChatStore";
 import { CopyButton } from "./copyButton";
 import { Icon } from "./icons";

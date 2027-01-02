@@ -18,11 +18,7 @@
 // connections switched off, or a hub without them) is left alone for
 // SIGNAL_QUIET_MS; its media stays on the hub meanwhile.
 
-import {
-	candidateParticipantIds,
-	type MoqtChatClient,
-	SUBGROUP_HEADER_TYPE,
-} from "./moqtClient";
+import { type MoqtChatClient, SUBGROUP_HEADER_TYPE } from "./moqtClient";
 import { sendOrderOf, TRACK_PRIORITY } from "./moqtTransport";
 import {
 	concatBytes,
@@ -38,9 +34,12 @@ import {
 	MAX_SIGNAL_BYTES,
 	type Signal,
 	type SignalBody,
+} from "./rtcSignal";
+import {
+	candidateParticipantIds,
 	signalAlias,
 	signalOfAlias,
-} from "./rtcSignal";
+} from "./trackAlias";
 
 export const SIGNAL_RESEND_MS = 1000;
 export const SIGNAL_TRIES = 5;

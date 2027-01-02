@@ -9,13 +9,11 @@ import {
 	it,
 	vi,
 } from "vitest";
-import {
-	CANDIDATE_PARTICIPANT_IDS,
-	type MoqtChatClient,
-} from "@/lib/moqtClient";
+import type { MoqtChatClient } from "@/lib/moqtClient";
 import { CAMERA_TRACK } from "@/lib/moqtScreenClient";
 import { startScreenSharePipeline } from "@/lib/screenSharePipeline";
 import { drawFrameInto } from "@/lib/screenTileSize";
+import { CANDIDATE_PARTICIPANT_IDS } from "@/lib/trackAlias";
 import { CAMERA_LOST_TEXT } from "@/lib/videoHandover";
 import { playLoopedVideo } from "@/lib/videoSourceController";
 import { useMoqtChatStore } from "@/stores/moqtChatStore";

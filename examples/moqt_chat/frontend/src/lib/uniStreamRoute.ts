@@ -5,7 +5,7 @@
 
 import { isCameraTrackAlias, isScreenTrackAlias } from "./moqtScreenClient";
 import type { SubgroupHeader } from "./moqtWire";
-import { signalOfAlias } from "./rtcSignal";
+import { signalOfAlias } from "./trackAlias";
 
 type Sink = {
 	handleIncomingStream(

@@ -18,7 +18,7 @@ import {
 } from "@/lib/moqtVoiceWire";
 import type { ObjectDatagram, SubgroupHeader } from "@/lib/moqtWire";
 import { couldNotConnectText } from "@/lib/noticeEdges";
-import { signalAlias } from "@/lib/rtcSignal";
+import { signalAlias } from "@/lib/trackAlias";
 import { useMoqtChatStore } from "@/stores/moqtChatStore";
 import { useNotificationsStore } from "@/stores/notificationsStore";
 import { direct } from "../directSession";

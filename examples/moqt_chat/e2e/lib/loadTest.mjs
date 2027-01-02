@@ -6,7 +6,7 @@
 // for loss-rate/latency numbers.
 //
 // Participant ids are drawn from the frontend's fixed candidate list
-// (frontend/src/lib/moqtClient.ts CANDIDATE_PARTICIPANT_IDS = user1..user4,
+// (frontend/src/lib/trackAlias.ts CANDIDATE_PARTICIPANT_IDS = user1..user4,
 // ponytail: SUBSCRIBE-by-guessing since MOQT namespace discovery is out of
 // scope for this subset) -- so clientCount must be <= 4. A 5th client would
 // PUBLISH successfully but no other client's guess list would ever include

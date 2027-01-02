@@ -4,13 +4,6 @@
 // person's browser, so decodeSignal checks every field and rebuilds the
 // message from the checked ones.
 
-import { NOSTR_TRACKS } from "./moqNostr";
-import {
-	CANDIDATE_PARTICIPANT_IDS,
-	nostrTrackAlias,
-	ownTrackAlias,
-	participantForTrackAlias,
-} from "./moqtClient";
 import { utf8ToBytes } from "./moqtWire";
 
 /** Which way one kind of media takes between two participants. */
@@ -100,25 +93,4 @@ export function decodeSignal(bytes: Uint8Array): Signal | undefined {
 	if (!isCount(n) || !isCount(ack)) return undefined;
 	const body = BODY.get(f.t)?.(f);
 	return body && { sid, to, n, ack, body };
-}
-
-// Track Aliases: one per ordered pair, above the Nostr tracks' range.
-const POOL = BigInt(CANDIDATE_PARTICIPANT_IDS.length);
-const SIGNAL_ALIAS_OFFSET =
-	nostrTrackAlias(CANDIDATE_PARTICIPANT_IDS[0], NOSTR_TRACKS[0].track) +
-	POOL * BigInt(NOSTR_TRACKS.length);
-
-export function signalAlias(from: string, to: string): bigint {
-	return SIGNAL_ALIAS_OFFSET + POOL * ownTrackAlias(from) + ownTrackAlias(to);
-}
-
-/** The pair a Track Alias names, if it is a signal track's. */
-export function signalOfAlias(
-	alias: bigint,
-): { from: string; to: string } | undefined {
-	const n = alias - SIGNAL_ALIAS_OFFSET;
-	if (n < 0n) return undefined;
-	const from = participantForTrackAlias(n / POOL);
-	const to = participantForTrackAlias(n % POOL);
-	return from && to && from !== to ? { from, to } : undefined;
 }

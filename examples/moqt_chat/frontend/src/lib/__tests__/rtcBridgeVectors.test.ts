@@ -10,7 +10,7 @@ import {
 	encodeTextPartMessage,
 } from "../moqtAttachmentWire";
 import { authTokenOption } from "../moqtAuthWire";
-import { encodeRequestUpdate, ownTrackAlias } from "../moqtClient";
+import { encodeRequestUpdate } from "../moqtClient";
 import { ownCameraTrackAlias, ownScreenTrackAlias } from "../moqtScreenClient";
 import {
 	buildScreenSubgroupHeader,
@@ -38,6 +38,7 @@ import {
 	PARAM_NEW_GROUP_REQUEST,
 	utf8ToBytes,
 } from "../moqtWire";
+import { ownTrackAlias } from "../trackAlias";
 
 const ME = "user2";
 const ROOM = ["wired", "moqt_chat", "A".repeat(22)];

@@ -1,11 +1,6 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { NOSTR_TRACKS } from "../moqNostr";
-import {
-	CANDIDATE_PARTICIPANT_IDS,
-	nostrTrackAlias,
-	ownTrackAlias,
-} from "../moqtClient";
 import { utf8ToBytes } from "../moqtWire";
 import {
 	decodeSignal,
@@ -13,9 +8,14 @@ import {
 	MAX_SIGNAL_BYTES,
 	type Signal,
 	type SignalBody,
+} from "../rtcSignal";
+import {
+	CANDIDATE_PARTICIPANT_IDS,
+	nostrTrackAlias,
+	ownTrackAlias,
 	signalAlias,
 	signalOfAlias,
-} from "../rtcSignal";
+} from "../trackAlias";
 
 const SID = "0123456789abcdef";
 const TO = "fedcba9876543210";

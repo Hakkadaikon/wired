@@ -23,10 +23,7 @@ import {
 	loadJoinPrefs,
 	saveJoinPrefs,
 } from "@/lib/joinPrefs";
-import {
-	CANDIDATE_PARTICIPANT_IDS,
-	type ChatAttachment as WireChatAttachment,
-} from "@/lib/moqtClient";
+import type { ChatAttachment as WireChatAttachment } from "@/lib/moqtClient";
 import type { ScreenQuality } from "@/lib/moqtScreenClient";
 import { nostrRelays, parseRelayList } from "@/lib/nostr";
 import {
@@ -56,6 +53,7 @@ import {
 	splitKey,
 	stageMode,
 } from "@/lib/stageLayout";
+import { CANDIDATE_PARTICIPANT_IDS } from "@/lib/trackAlias";
 import {
 	type ChatMessage,
 	type ConnectionState,

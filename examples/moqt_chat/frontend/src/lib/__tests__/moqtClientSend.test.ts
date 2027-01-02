@@ -32,6 +32,7 @@ import {
 	MSG_PUBLISH_NAMESPACE,
 	MSG_SUBSCRIBE_NAMESPACE,
 	stubWebTransport,
+	subscribeTo,
 } from "./fakeWebTransport";
 
 afterEach(() => {
@@ -406,7 +407,8 @@ describe("MoqtChatClient messages arriving on a slow link", () => {
 	// onMessage got, with another message arriving 1 s before the end.
 	async function receiveSlowly(gapMs: number) {
 		const onMessage = vi.fn();
-		const { fake } = await connectedFake(onMessage);
+		const { fake, client } = await connectedFake(onMessage);
+		await subscribeTo(client, fake, "user2");
 		const text = (messageId: number, attachments: number, s: string) => {
 			const body = encodeTextPartMessage(messageId, attachments, s);
 			return concatBytes([
@@ -453,6 +455,7 @@ describe("MoqtChatClient messages arriving on a slow link", () => {
 	async function receiving() {
 		const onMessage = vi.fn();
 		const { fake, client } = await connectedFake(onMessage);
+		await subscribeTo(client, fake, "user2");
 		const streams = fake.incomingUnidirectionalStreams;
 		const object = (body: Uint8Array) =>
 			concatBytes([encodeVarint(0n), encodeVarint(BigInt(body.length)), body]);

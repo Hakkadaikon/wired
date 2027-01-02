@@ -173,6 +173,59 @@ PATH とルームによる拒否は、どれも同じコードと同じ理由に
 
 要件とテストの対応は [draft-jennings-moq-uri の台帳](../../docs/features/draft-jennings-moq-uri.md) にある。
 
+### 2.6 WebRTC の参加
+
+MoQT を話さないブラウザーは、HTTPS の POST を 1 回送って参加する。ブリッジがハブの中に MoQT のセッションを作り、音声、映像、チャットをこの文書の Object と変換する。動かし方と上限は [サーバー 5.6](server.md#56-webrtc-の参加) にある。
+
+```
+POST /rtc?room=<22 characters>&host=<64 hex digits>&id=user1
+Content-Type: text/plain
+
+<token JSON, or nothing>\n<SDP offer>
+```
+
+| 項目 | 内容 |
+|---|---|
+| クエリー | `room` と `host` は CONNECT の `:path` と同じ値。`id` は `user1`〜`user4` のどれか。キーの順序は問わず、余分なキーは無視する |
+| body の 1 行目 | 2.1 節のイベントの JSON(改行を含まない)。身元を示さないときは空の行にする。`u` は `<--public-url>/?room=<room>&host=<host>`、`method` は `CONNECT` で、`/rtc` は入れない |
+| body の残り | オファーの SDP。候補を足す手段はない。ブラウザーの候補は入れなくてもよく、ブリッジは ICE のチェックから相手のアドレスを知る(RFC 8445 7.3.1.3) |
+| m= セクション | 順に `a0 a1 a2`(音声)、`c0 c1 c2`(カメラ)、`s0 s1 s2`(画面共有)、データチャネル。後ろのものは省ける |
+| 向き | `a0`、`c0`、`s0` は sendrecv、ほかは recvonly。自分の音声と映像は 0 番で送る |
+| 受け取る相手 | j 番のセクションは、自分を除いた `user1`〜`user4` の j 番目(0 から数える)の参加者 |
+| コーデック | Opus(20 ms のフレーム)と VP8 |
+
+答えは次のとおりである。200 以外の body は下の語 1 つで、SDK が返すもの(404、408、411、413、431)は空である。どれも返したあとに接続を閉じる。
+
+| 状態 | body | 場合 |
+|---|---|---|
+| 200 | アンサーの SDP(`application/sdp`) | 参加を認めた |
+| 400 | `bad-query` / `bad-offer` | クエリーの長さや形が違う / SDP を読めない、m= の順序が違う、1 行目がない |
+| 403 | 2.2 節の理由(`no-such-room`、`room-full`、`id-taken`、`unauthorized` など) | ルームの確認が断った。Origin が許可した一覧にないときは空 |
+| 404 | 空 | パスが `/rtc` でない |
+| 408 | 空 | body が時間内に届かない |
+| 411、413、431 | 空 | Content-Length がない、body が大きい、ヘッダーが大きい |
+| 429 | `rate-limited` | オファーが多すぎる |
+| 503 | `no-slot` | WebRTC の枠が空いていない |
+
+データチャネルのメッセージは次のとおりである。ラベルとチャネルの数はブラウザーが決める。
+
+| 向き | 形 | 中身 |
+|---|---|---|
+| ブラウザーから | テキスト、1〜4096 バイト | チャットのメッセージ。ブリッジが 5 節の本文の部分の Object にする。バイナリと、長さの外れたものは捨てる |
+| ブラウザーへ | バイナリ。`kind`(1 バイト)、`from`(1 バイト、1〜4)、ペイロード | `kind` 0 はチャットの Object のペイロードそのまま(5 節)、1 は `from` の入室、2 は退室(どちらもペイロードなし) |
+
+チャットの Object のうち、添付ファイルのチャンクと 8192 バイトを超えるものはブラウザーに渡さない。
+
+ブリッジが PUBLISH する Track と変換は次のとおりである。Nostr の Track、`screen-lo`、`signal/<to>` は PUBLISH しない。
+
+| Track | ブラウザーから | ブラウザーへ |
+|---|---|---|
+| `<id>` | データチャネルのテキスト | 途中参加の履歴(fill)も渡す |
+| `<id>/audio` | RTP のパケット 1 つが 1 つの OBJECT_DATAGRAM。0x79 の写しも付ける | 欠けたフレームは、届いた写しから戻す |
+| `<id>/camera`、`<id>/screen` | VP8 のキーフレームで新しい Group。2 秒ごとと NEW_GROUP_REQUEST を受けたときに、PLI(RFC 4585)でキーフレームを頼む | チャンク 1 つが RTP のパケット 1 つ。欠けたら次のキーフレームまで送らず、NEW_GROUP_REQUEST で頼む |
+
+`<id>/camera` と `<id>/screen` は、最初のキーフレームで告知し、3 秒フレームが来なければ告知を取り消す。
+
 ## 3. 名前空間の発見(4.1〜4.2)
 
 ルームの ID はページの URL の `?room=` で決まる(`roomLink.ts`)。ルームの Track と告知は、すべて `wired/moqt_chat/<room>` の下に置く(`MoqtChatClient` の `roomNamespace`)。
@@ -405,6 +458,32 @@ presence と kind 1311 には、署名した人の参加者 ID を `["wired-part
 - 受け取り済みの `n` は無視し、`ack` だけを送り直す。
 
 ハブはこの Track の Object を捨てることがあるので、送る側は再送する。送信中のメッセージは相手ごとに 1 つで、`ack` が届くまで 1 秒ごとに送り直す。合わせて 5 回送っても `ack` がなければ、30 秒待ってから `hello` で始め直す。相手の Track の購読が拒まれたときも 30 秒待つ。
+
+### 5.6 Track Alias と送り手
+
+ルームの Track には、Track 名ごとに決まった Track Alias がある(`trackAlias.ts`)。添字は `user1`〜`user4` の順に 0〜3 である。
+
+| Track 名 | Track Alias |
+|---|---|
+| `<id>`(チャット) | 添字 |
+| `<id>/audio` | 4 + 添字 |
+| `<id>/screen` | 10 + 添字 |
+| `<id>/screen-lo` | 14 + 添字 |
+| `<id>/camera` | 18 + 添字 |
+| `<id>/nostr-*` | 22〜37(5.2 節) |
+| `<from>/signal/<to>` | 38〜53(5.5 節) |
+
+Track Alias を選ぶのは、Track を PUBLISH する側である(3.1.3)。ハブは、その番号が購読者のセッションで空いていればそのまま伝え、使用中なら別の番号に替える。そのため、受け取る側は番号だけで送り手を決めてはならない。
+
+受け取る側の規則は次のとおりである(`trackGate.ts`)。
+
+- Track Alias は、そのセッションで Track を指す番号にすぎない。SUBSCRIBE_OK が示した番号を、どの番号であっても、その SUBSCRIBE で求めた Track に結び付ける。Object の送り手は、結び付けた Track の Track 名で決める。
+- ほかの有効な購読が持っている番号を SUBSCRIBE_OK が示したら、後から答えが来たほうの購読を取り消す。先の購読は変えない。
+- SUBSCRIBE_OK を待つ購読がある間は、どの Track にも結び付いていない番号のストリームとデータグラムを待たせる。1 つの番号に合わせて 32 個(`HELD_MAX`)、番号は 64 個(`HELD_ALIASES_MAX`)までで、超えた分は捨てる。番号が Track に結び付けばその Track の Object として扱い、待つ購読がなくなれば捨てる。以前に別の Track が持っていた番号で待つものは、渡さずに捨てる。
+- どの購読の番号でもないストリームは取り消し、データグラムは捨てる。
+- fill のストリームは、番号ではなく SUBSCRIBE の Request ID で結び付ける(4 節)。
+
+Track を PUBLISH するクライアントは、表の番号を使う。違う番号の Track も再生できるが、チャットの Track は 0〜3 でないとハブが確実に中継しない。
 
 ## 6. Track 切り替え(実験的)
 

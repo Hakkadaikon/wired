@@ -5,7 +5,7 @@ import {
 	screenVariantAlias,
 } from "../moqtScreenClient";
 import type { SubgroupHeader } from "../moqtWire";
-import { signalAlias } from "../rtcSignal";
+import { signalAlias } from "../trackAlias";
 import { routeUniStream } from "../uniStreamRoute";
 
 const sink = () => ({ handleIncomingStream: vi.fn() });

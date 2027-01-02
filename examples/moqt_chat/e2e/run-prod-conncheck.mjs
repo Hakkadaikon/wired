@@ -24,7 +24,7 @@
 import { arg } from "./lib/args.mjs";
 import { closeProd, joinProd, launchProdBrowser } from "./lib/prodClient.mjs";
 
-// Mirrors frontend/src/lib/moqtClient.ts's CANDIDATE_PARTICIPANT_IDS (the
+// Mirrors frontend/src/lib/trackAlias.ts's CANDIDATE_PARTICIPANT_IDS (the
 // frontend's fixed 4-slot room; a 5th id has no UI button to click).
 const PARTICIPANT_IDS = ["user1", "user2", "user3", "user4"];
 

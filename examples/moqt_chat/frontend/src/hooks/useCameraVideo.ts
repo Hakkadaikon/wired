@@ -12,14 +12,12 @@
 
 import { useCallback, useRef } from "react";
 import { createCameraReceiver } from "@/lib/cameraReceiver";
-import {
-	CANDIDATE_PARTICIPANT_IDS,
-	type MoqtChatClient,
-} from "@/lib/moqtClient";
+import type { MoqtChatClient } from "@/lib/moqtClient";
 import { CAMERA_TRACK, MoqtScreenClient } from "@/lib/moqtScreenClient";
 import type { SubgroupHeader } from "@/lib/moqtWire";
 import { startScreenSharePipeline } from "@/lib/screenSharePipeline";
 import { type DrawableFrame, drawFrameInto } from "@/lib/screenTileSize";
+import { CANDIDATE_PARTICIPANT_IDS } from "@/lib/trackAlias";
 import {
 	CAMERA_LOST_TEXT,
 	dropCapture,
