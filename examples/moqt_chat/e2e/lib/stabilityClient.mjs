@@ -11,7 +11,12 @@
 // measured here, not from the UI badge).
 
 import puppeteer from "puppeteer-core";
-import { defaultRoom, E2E_SERVER_URL, withDefaultRoom } from "./args.mjs";
+import {
+	defaultRoom,
+	E2E_SERVER_URL,
+	hubOnly,
+	withDefaultRoom,
+} from "./args.mjs";
 import { resolveChromeLaunch } from "./chromeLaunch.mjs";
 import { keyOf, nostrLogin } from "./nostrE2e.mjs";
 import {
@@ -192,6 +197,8 @@ export const WT_INSTRUMENTATION_SCRIPT = `
  *   which cannot pin the certificate by hash)
  * @param {string} [opts.transport]    join-form transport mode seeded into
  *   the saved prefs: "auto" (the default), "quic" or "qmux"
+ * @param {boolean} [opts.direct] direct (WebRTC) links between the browsers:
+ *   off by default, the gates of the hub scenarios measure the hub's path
  * @param {(page) => Promise<void>} [opts.beforeConnect] runs on the loaded join screen, before Join
  * @param {boolean} [opts.expectClosed] a final screen instead of connected
  *   is the expected outcome (client.closedReason)
@@ -283,6 +290,7 @@ async function joinOnce({
 	initScripts,
 	chromeArgs,
 	transport,
+	direct,
 	beforeConnect,
 	expectClosed,
 }) {
@@ -318,6 +326,7 @@ async function joinOnce({
 		participantId,
 		initScripts,
 		transport,
+		direct,
 		beforeConnect,
 		expectClosed,
 	}).catch(async (err) => {
@@ -349,6 +358,7 @@ export async function connectClient(
 		participantId,
 		initScripts = [],
 		transport,
+		direct,
 		beforeConnect,
 		expectClosed,
 	},
@@ -373,9 +383,10 @@ export async function connectClient(
 	// and the transport gates (loss/jitter/plc) must measure the network
 	// path, not worklet CPU (see noiseSuppressionDefault in joinPrefs.ts).
 	// E2E_RNNOISE=1 keeps the production default (RNNoise on) instead.
-	const nsOffUrl = new URL(withDefaultRoom(pageUrl));
-	if (process.env.E2E_RNNOISE !== "1") nsOffUrl.searchParams.set("ns", "0");
-	await page.goto(nsOffUrl.href);
+	const roomUrl = withDefaultRoom(pageUrl);
+	const url = new URL(direct ? roomUrl : hubOnly(roomUrl));
+	if (process.env.E2E_RNNOISE !== "1") url.searchParams.set("ns", "0");
+	await page.goto(url.href);
 	await page.waitForFunction(
 		(h) => document.querySelector('input[data-testid="certHash"]')?.value === h,
 		{ timeout: JOIN_TIMEOUT_MS },

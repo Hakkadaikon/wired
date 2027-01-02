@@ -37,7 +37,7 @@ import { spawn } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import puppeteer from "puppeteer-core";
-import { arg, E2E_PORT, setServerUrl } from "./lib/args.mjs";
+import { arg, E2E_PORT, hubOnly, setServerUrl } from "./lib/args.mjs";
 import { resolveChromeLaunch } from "./lib/chromeLaunch.mjs";
 import { defaultRoomJoin, hubLog, startRoomServices } from "./lib/roomsE2e.mjs";
 import { screenGapStats } from "./lib/screenMetrics.mjs";
@@ -71,7 +71,7 @@ async function join(id) {
 	page.on("pageerror", (e) => c.consoleErrors.push(String(e)));
 	await page.evaluateOnNewDocument(fakeScript);
 	const room = await defaultRoomJoin(page, `http://localhost:${frontendPort}/`);
-	await page.goto(room.url);
+	await page.goto(hubOnly(room.url));
 	await setServerUrl(page);
 	await page.type('input[data-testid="certHash"]', server.certHash);
 	await page.click(`[data-testid="participant-${id}"]`);

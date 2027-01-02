@@ -19,6 +19,14 @@ export function withDefaultRoom(url) {
 	return u.href;
 }
 
+/** url with the direct (WebRTC) links of the page off: what a harness
+ * measures is then the hub's path. */
+export function hubOnly(url) {
+	const u = new URL(url);
+	u.searchParams.set("direct", "0");
+	return u.href;
+}
+
 /** Points the join form's server URL at E2E_SERVER_URL (the page defaults
  * to 4433), opening the Advanced disclosure so the url and certHash inputs
  * can be typed into. */

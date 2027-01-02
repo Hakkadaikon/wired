@@ -93,6 +93,11 @@ WIRED_E2E_MOQGO=<interop-client> WIRED_E2E_MOQGO_UPSTREAM=<上流の interop-cli
 ```
 
 ブラウザーとクライアントは `WIRED_E2E_PORT` に接続する。証明書の名前が合わないハブは `WIRED_E2E_PORT` + 1 で待ち受ける。
+
+### 2.7 直接の接続
+
+e2e のページは既定で直接の接続(WebRTC)を切って(`?direct=0`)参加する。ほかのシナリオが測るのはハブの経路だからである。使うシナリオ(s42 から s45、`s40-transport-switch --direct=1`)は `lib/directMedia.mjs` の `directOptions()` で有効にする。コンテナーの中では mDNS の名前を引けないので、候補を IP アドレスのまま出す Chrome のフラグも付く。
+
 ## 3. 安定性のシナリオ
 
 `just e2e-stability <id>` で実行する。
@@ -139,6 +144,10 @@ WIRED_E2E_MOQGO=<interop-client> WIRED_E2E_MOQGO_UPSTREAM=<上流の interop-cli
 | `s36-moqt-relay-link` | moqt:// の `relay` を持つ招待のリンクで参加できるかを確かめる。user1 がハーネスの https の URL でルームを作り、共有のリンクを読む。user2 はそのリンクだけを開く(保存した URL は https のまま)。リンクに `relay=moqt%3A%2F%2F` があり、user2 の "Server URL" が `moqt://localhost:<ポート>`、"Relay:" の表示が `localhost:<ポート>` で、参加したあと 2 人が互いを参加者の一覧に見たときに合格にする |
 | `s37-raw-quic-join` | ブラウザーでない MoQT のクライアント(moq-go の `interop-client`)が、WebTransport を使わずに `moqt://` の URI で raw QUIC の参加者として入る。ハブは実行ごとに作る CA が署名した証明書と `--public-url moqt://localhost:<ポート>` で起動し、クライアントは証明書を検証する。Open のルームへの参加(host を大文字にした URI を含む)、ホストのチャットと音声の購読、拒否の各場合(Login required のルーム、ないルーム、満員のルーム、PATH のない SETUP、空の PATH、AUTHORITY のない SETUP、別の host の URI)、証明書の名前が合わないハブへの接続を順に確かめる。場合ごとに、クライアントの出力と、ハブの `moqt rooms` の行の数の動きを照らす。クライアントのバイナリを 2 つ渡す(2.6) |
 | `s41-join-transport` | 「Auto」での参加にかかる時間と、どちらの伝送でつながったかの測定。user1 が直接つないでルームを作り、user2 が `--joins` 回(既定 5)、毎回新しい Chrome で参加する。user2 の WebTransport は UDP のプロキシを、QMux は同じ番号のポートの TCP の遅延プロキシを通る。`--loss-rate=1` で UDP を黙って捨て、`--delay-ms=N` で片道の遅延を両方に、`--loss-rate=0.05` で損失を UDP だけに与える(実際の経路より QMux に有利になる)。参加ごとの時間、伝送、試行の回数を `report.json` に、伝送ごとの割合、2 回以上試した参加の数、p50/p95/最大を `table.md` に書く(`--evidence-dir` を渡したとき)。つながらない参加があれば失敗にする |
+| `s42-direct` | 3 人が直接の接続(WebRTC)で話す。全員がマイクを、user1 がカメラと画面も送る。参加者の一覧の経路の表示が、全員の間で `--direct-max-ms`(既定 20 秒)以内に "Direct connection" になること、`--soak-ms`(既定 20 秒)の間、直接の音声の損失・補間・バッファーが基準(`lib/directMedia.mjs` の `DIRECT_VOICE_GATES`)に収まること、その間 user1 がハブ向けの映像を 1 フレームも符号化しないこと、あとから入る user4 のページに、つながってから `--first-video-ms`(既定 2 秒)以内に user1 のカメラと画面が出ることを確かめる |
+| `s43-direct-loss` | 通話の途中で直接の経路だけを切る。両方のブラウザーの候補を `lib/udpProxy.mjs` の `startPeerRelay` のポートに書き換え、そこで `--outage-ms`(既定 12 秒)の間すべてを捨てる。ページを操作しなくても、音声の途切れが `--audio-gap-ms`(既定 300 ms)以内、映像が `--video-back-ms`(既定 3 秒)以内にハブ経由で戻り、切断が終わると `--return-ms`(既定 60 秒)以内に直接の経路へ戻る。時間の基準なので、CPU が空いているマシンで実行する。空きがなければ `--video=0` で音声だけを確かめる。`hubOnlyAudioGapMs` は、そのマシンでハブの音声だけのときの途切れ(判定には使わない) |
+| `s44-direct-blocked` | 使える候補の組がなく、直接の接続ができない場合。user1 は WebTransport、UDP が届かない user2 は QMux over WebSocket でハブにつながり、`--hold-ms`(既定 25 秒)の間、経路の表示は 2 人とも "Through the server" のままになる。音声の基準(`voiceGates.mjs`)、user2 に出る user1 のカメラと画面が 3 秒以上止まらないこと、両方向のチャットを確かめる。`--video=0` は映像を送らない |
+| `s45-rtc-only` | MoQT を話さないブラウザー(`lib/rtcOnlyClient.mjs`。製品の画面は使わない)が、ハブの WebRTC の橋渡しに `POST /rtc` で参加する。音声、カメラ、チャットが両方向に届くこと、Login required のルームがトークンなしを 403 `unauthorized` で断り、トークンありを通すこと、満員のルームが 403 `room-full` で断ることを確かめる |
 
 ハブが SETUP の時点でセッションを閉じたとき(`room-full`、`no-such-room`、`no-room-slots`)に Chrome 146 のレンダラーが SEGV で落ちる問題は、ハブが入室を決めるまで自分の SETUP を送らず、クライアントがハブの SETUP を待ってからリクエストを開くことで直した。いま残る失敗は Chrome のブラウザープロセスの起動の失敗で、ハーネスは 1 回だけ起動をやり直す(`stabilityClient.mjs` の `launchChrome`)。
 
