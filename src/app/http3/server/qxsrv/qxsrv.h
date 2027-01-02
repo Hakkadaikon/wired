@@ -154,7 +154,7 @@ typedef struct qxsrv_conn {
 #define QXSRV_WS_ALPNS 8
 /* Prefixes opt->qmux_proxy can list. */
 #define QXSRV_PROXY_NETS 8
-/* Cap on one POST answer's body: an SDP answer is under 8 KiB. */
+/* Cap on one POST answer's body: see RTCSDP_ANSWER_MAX. */
 #define QXSRV_POST_OUT 16384
 /* The TLS ALPN list with " http/1.1" appended: the 4 moqt-NNqx ids of
  * wired_moqt_qx_alpns take 39 bytes. A longer qmux_alpns fails the start

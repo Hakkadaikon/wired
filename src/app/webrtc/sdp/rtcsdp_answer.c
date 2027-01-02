@@ -53,7 +53,9 @@ u8 rtcsdp_dir(const rtcsdp_offer* o, const rtcsdp_local* l, usz i) {
   return rtcsdp_has_media(m) ? rtcsdp_mirror(m->dir) & rtcsdp_want(l, i) : 0;
 }
 
-static int rtcsdp_cands_ok(const rtcsdp_local* l) { return l->cand_n - 1u < 2; }
+static int rtcsdp_cands_ok(const rtcsdp_local* l) {
+  return (l->cand_n - 1u < 2) & (l->cand_def < l->cand_n);
+}
 
 /* Ours may only be missing when the offer had none. */
 static int rtcsdp_tls_id_ok(const rtcsdp_offer* o, const rtcsdp_local* l) {

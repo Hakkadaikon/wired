@@ -45,7 +45,7 @@ typedef struct {
   u8         fp[32];
   u8         has_fp, setup, mux, mux_only, rsize, bundle_only;
   u8         has_sctp; /* a=sctp-port seen */
-  u8         pt_at;    /* position of media.pt in the format list; 255 none */
+  u8         pt_at;    /* rtcsdp_fmt_at of media.pt; 255 = none */
   u16        port;
   u16        sctp_port;
   u32        max_msg;
@@ -64,6 +64,7 @@ typedef struct {
   u8            cur, rank; /* rank: place of the last line in its level */
   u32           seen;      /* bit per session line type */
   u16           ext_used;  /* bit per extension ID 1 to 14 of the offer */
+  u8            fmt_at[128], fmt_n; /* see rtcsdp_fmt_at */
   rtcsdp_media  def;
   rtcsdp_lvl    lvl[RTCSDP_MEDIA_MAX + 1];
 } rtcsdp_parse;
@@ -106,8 +107,6 @@ wired_span rtcsdp_before(wired_span s, u8 c);
 wired_span rtcsdp_after(wired_span s, u8 c);
 /* The next line of s without its CRLF or LF. */
 wired_span rtcsdp_line(wired_span s, usz* off);
-/* Place of payload type pt in a format list, or -1. */
-int rtcsdp_fmt_at(wired_span fmts, u64 pt);
 /* The number before a space ("111 minptime=10"), *rest what follows it. */
 int rtcsdp_lead_num(wired_span v, u64 max, u64* out, wired_span* rest);
 
@@ -117,6 +116,9 @@ rtcsdp_media* rtcsdp_cur_media(rtcsdp_parse* p);
 
 /* rtcsdp_lines.c: every line, in order, into p. */
 int rtcsdp_lines(rtcsdp_parse* p);
+/* Place of payload type pt among the formats of the section being read, 1 the
+ * first; 0 = not one of them. In rtcsdp_mline.c. */
+int rtcsdp_fmt_at(const rtcsdp_parse* p, u64 pt);
 /* rtcsdp_mline.c: m=, which opens the next section. */
 int rtcsdp_take_m(rtcsdp_parse* p, wired_span v);
 /* rtcsdp_attr.c: the value of a=. */
@@ -173,8 +175,9 @@ void rtcsdp_put_num(rtcsdp_w* w, const char* head, u64 v);
 void rtcsdp_put_fp(rtcsdp_w* w, const u8 fp[32]);
 void rtcsdp_put_ip(rtcsdp_w* w, const rtcaddr* a);
 void rtcsdp_put_cands(rtcsdp_w* w);
-/* mid is one of the words of group. */
-int rtcsdp_in_group(wired_span group, wired_span mid);
+/* The sections whose mid is one of the words of group, a bit each. In
+ * rtcsdp_offer.c. */
+u32 rtcsdp_members(const rtcsdp_offer* o, wired_span group);
 /* rtcsdp_ls.c: a=group, and the lip sync groups of the answer. */
 int  rtcsdp_take_group(rtcsdp_parse* p, wired_span v);
 void rtcsdp_put_ls(rtcsdp_w* w);

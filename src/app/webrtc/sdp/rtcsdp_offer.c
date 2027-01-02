@@ -32,14 +32,15 @@ static int rtcsdp_mids_unique(const rtcsdp_offer* o) {
   return i == o->n;
 }
 
-int rtcsdp_in_group(wired_span group, wired_span mid) {
+/* One pass: a group may be as long as an offer. */
+u32 rtcsdp_members(const rtcsdp_offer* o, wired_span group) {
   usz off = 0;
+  u32 set = 0;
   while (off < group.n) {
-    if (wired_span_eq(rtcsdp_word(group, &off), mid)) {
-      return 1;
-    }
+    int i = rtcsdp_by_mid(o, rtcsdp_word(group, &off));
+    set |= (u32)(i >= 0) << (i & 31);
   }
-  return 0;
+  return set;
 }
 
 /* Port 0 disables a section, unless it is a=bundle-only (RFC 9143 6). */
@@ -58,15 +59,14 @@ static int rtcsdp_codec_ok(const rtcsdp_lvl* l, const rtcsdp_media* m) {
   return rtcsdp_is_rtp(m) && l->pt_at != 255;
 }
 
-static int rtcsdp_mid_ok(const rtcsdp_parse* p, const rtcsdp_media* m) {
-  return m->mid.n && m->mid.n <= RTCSDP_MID_MAX &&
-         rtcsdp_in_group(p->group, m->mid);
+static int rtcsdp_mid_ok(const rtcsdp_media* m) {
+  return m->mid.n - 1 < RTCSDP_MID_MAX;
 }
 
 static int rtcsdp_usable(const rtcsdp_parse* p, usz i) {
   const rtcsdp_lvl*   l = &p->lvl[i + 1];
   const rtcsdp_media* m = &p->o->m[i];
-  return rtcsdp_enabled(l) && rtcsdp_mid_ok(p, m) &&
+  return rtcsdp_enabled(l) && rtcsdp_mid_ok(m) &&
          (rtcsdp_data_ok(l, m) | rtcsdp_codec_ok(l, m));
 }
 
@@ -77,11 +77,12 @@ static int rtcsdp_contradicts(const rtcsdp_lvl* l, const rtcsdp_media* m) {
 }
 
 static int rtcsdp_sections(rtcsdp_parse* p) {
+  u32 in = rtcsdp_members(p->o, p->group);
   for (usz i = 0; i < p->o->n; i++) {
     if (rtcsdp_contradicts(&p->lvl[i + 1], &p->o->m[i])) {
       return 0;
     }
-    p->o->m[i].ok = (u8)rtcsdp_usable(p, i);
+    p->o->m[i].ok = (u8)(in >> i & (u32)rtcsdp_usable(p, i));
   }
   return 1;
 }

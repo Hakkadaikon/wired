@@ -44,31 +44,27 @@ static wired_span rtcsdp_ls_stream(const rtcsdp_w* w, usz i) {
   return named ? s : wired_span_of(s.p, 0);
 }
 
-static int rtcsdp_ls_offered(const rtcsdp_w* w, wired_span group, usz i) {
-  const rtcsdp_media* m = &w->o->m[i];
-  return rtcsdp_has_media(m) && rtcsdp_in_group(group, m->mid);
-}
-
 static int rtcsdp_ls_with(const rtcsdp_w* w, usz i, wired_span stream) {
   wired_span has = rtcsdp_ls_stream(w, i);
   return !has.n || wired_span_eq(has, stream);
 }
 
-/* The sections of group that go with the stream of section k, a bit each. */
-static u32 rtcsdp_ls_set(const rtcsdp_w* w, wired_span group, usz k) {
+/* Those of the sections in that go with the stream of section k. */
+static u32 rtcsdp_ls_set(const rtcsdp_w* w, u32 in, usz k) {
   wired_span stream = rtcsdp_ls_stream(w, k);
   u32        set    = 0;
   for (usz i = 0; i < w->o->n; i++) {
-    int in = rtcsdp_ls_with(w, i, stream) && rtcsdp_ls_offered(w, group, i);
-    set |= (u32)in << i;
+    int with = rtcsdp_ls_with(w, i, stream) && rtcsdp_has_media(&w->o->m[i]);
+    set |= (u32)with << i;
   }
-  return set;
+  return set & in;
 }
 
 /* The first stream that two sections agree on, 0 = none. */
 static u32 rtcsdp_ls_pick(const rtcsdp_w* w, wired_span group) {
+  u32 in = rtcsdp_members(w->o, group);
   for (usz k = 0; k < w->o->n; k++) {
-    u32 set = rtcsdp_ls_set(w, group, k);
+    u32 set = rtcsdp_ls_set(w, in, k);
     if (set & (set - 1)) {
       return set;
     }

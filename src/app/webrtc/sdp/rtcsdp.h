@@ -22,8 +22,24 @@
 #define RTCSDP_SSRC_MAX 8
 /** Longest offer parsed, in bytes (Chrome's is about 7000). */
 #define RTCSDP_OFFER_MAX 65536
-/** Room for every answer whose cname, tls_id and msid sum up to 1000 bytes. */
-#define RTCSDP_ANSWER_MAX 10240
+/** Longest texts of the caller's in an answer that always fits, in bytes:
+ * tls_id once, and ufrag, pwd, cname and msid (1 when empty) each time a
+ * section has them. */
+#define RTCSDP_ANSWER_TEXTS 1024
+/** An answer without any section, in bytes, with IPv6 addresses and the
+ * largest numbers: 116 for v=, o=, s= and t=; 215 for the lines of a=group
+ * without their mids, a=ice-lite, a=ice-options and a=fingerprint; 359 for
+ * what the tagged section has more than others. */
+#define RTCSDP_ANSWER_HEAD 690
+/** One section more: its lines (590) for Opus with every feedback message but
+ * RFC 8888, both header extensions and both limits, and its mid in the BUNDLE
+ * group and in each lip sync group (5 x 17). */
+#define RTCSDP_ANSWER_SECTION 675
+/** Room for every answer, unless the offer fills sections that are rejected,
+ * or t=, with overlong words, which the answer repeats. 12514. */
+#define RTCSDP_ANSWER_MAX                                          \
+  (RTCSDP_ANSWER_HEAD + RTCSDP_MEDIA_MAX * RTCSDP_ANSWER_SECTION + \
+   RTCSDP_ANSWER_TEXTS)
 /** Longest a=mid taken: what the one-byte form of the MID header extension
  * carries (RFC 8285 4.2). */
 #define RTCSDP_MID_MAX 16
@@ -133,7 +149,9 @@ typedef struct {
   u8      fp[32];      /**< SHA-256 of our certificate */
   u8      cand_n;      /**< 1 or 2 */
   rtcaddr cand[2];     /**< host candidates, preferred first */
-  u8      fb;          /**< RTCSDP_FB_* this side handles; an answer names
+  u8      cand_def;    /**< which one m= and c= name (RFC 8839 4.2.1.2): the
+                        * nominated one, 0 before that */
+  u8 fb;               /**< RTCSDP_FB_* this side handles; an answer names
                         * those the offer has too */
   u16 sctp_port;       /**< our SCTP port */
   u32 max_msg;         /**< longest SCTP message we take; 0 = any size */

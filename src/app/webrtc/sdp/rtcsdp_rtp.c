@@ -47,42 +47,41 @@ int rtcsdp_take_rtpmap(rtcsdp_parse* p, wired_span v) {
   if (!rtcsdp_read_rtpmap(v, &pt, &e)) {
     return 0;
   }
-  at = rtcsdp_fmt_at(m->fmts, pt);
+  at = rtcsdp_fmt_at(p, pt);
   if (rtcsdp_is_codec(m, e)) {
-    rtcsdp_pick_pt(p, pt, at & 0xff);
+    rtcsdp_pick_pt(p, pt, at);
   }
-  return at >= 0;
+  return at != 0;
 }
 
-static int rtcsdp_lists(wired_span fmts, wired_span num) {
+static int rtcsdp_lists(const rtcsdp_parse* p, wired_span num) {
   u64 pt;
-  return rtcsdp_num(num, 127, &pt) && rtcsdp_fmt_at(fmts, pt) >= 0;
+  return rtcsdp_num(num, 127, &pt) && rtcsdp_fmt_at(p, pt);
 }
 
 /* RTX: the format it repairs must be one of the section's (RFC 4588 8.1). */
-static int rtcsdp_param_ok(wired_span fmts, wired_span one) {
+static int rtcsdp_param_ok(const rtcsdp_parse* p, wired_span one) {
   return !wired_span_eq_cstr(rtcsdp_before(one, '='), "apt") ||
-         rtcsdp_lists(fmts, rtcsdp_after(one, '='));
+         rtcsdp_lists(p, rtcsdp_after(one, '='));
 }
 
-static int rtcsdp_apt_ok(wired_span fmts, wired_span params) {
+static int rtcsdp_apt_ok(const rtcsdp_parse* p, wired_span params) {
   int ok = 1;
   while (params.n) {
-    ok &= rtcsdp_param_ok(fmts, rtcsdp_next_param(&params));
+    ok &= rtcsdp_param_ok(p, rtcsdp_next_param(&params));
   }
   return ok;
 }
 
-static int rtcsdp_fmtp_ok(wired_span fmts, wired_span v) {
+static int rtcsdp_fmtp_ok(const rtcsdp_parse* p, wired_span v) {
   wired_span params;
   u64        pt;
-  return rtcsdp_lead_num(v, 127, &pt, &params) &&
-         rtcsdp_fmt_at(fmts, pt) >= 0 && rtcsdp_apt_ok(fmts, params);
+  return rtcsdp_lead_num(v, 127, &pt, &params) && rtcsdp_fmt_at(p, pt) &&
+         rtcsdp_apt_ok(p, params);
 }
 
 int rtcsdp_take_fmtp(rtcsdp_parse* p, wired_span v) {
-  const rtcsdp_media* m = rtcsdp_cur_media(p);
-  return rtcsdp_is_rtp(m) ? rtcsdp_fmtp_ok(m->fmts, v) : v.n != 0;
+  return rtcsdp_is_rtp(rtcsdp_cur_media(p)) ? rtcsdp_fmtp_ok(p, v) : v.n != 0;
 }
 
 static int rtcsdp_any_pt(wired_span w) { return wired_span_eq_cstr(w, "*"); }

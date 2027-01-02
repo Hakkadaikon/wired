@@ -35,7 +35,7 @@ static void rtcsdp_put_fmt(rtcsdp_w* w, const rtcsdp_media* m) {
 }
 
 static void rtcsdp_put_c(rtcsdp_w* w) {
-  const rtcaddr* cand = &w->l->cand[0];
+  const rtcaddr* cand = &w->l->cand[w->l->cand_def];
   rtcsdp_puts(w, cand->v6 ? "\r\nc=IN IP6 " : "\r\nc=IN IP4 ");
   rtcsdp_put_ip(w, cand);
   rtcsdp_puts(w, "\r\n");
@@ -58,7 +58,7 @@ static void rtcsdp_put_m(rtcsdp_w* w, usz i) {
   rtcsdp_puts(w, "m=");
   rtcsdp_put(w, m->media);
   rtcsdp_puts(w, " ");
-  rtcsdp_putn(w, m->ok ? w->l->cand[0].port : 0);
+  rtcsdp_putn(w, m->ok ? w->l->cand[w->l->cand_def].port : 0);
   rtcsdp_puts(w, " ");
   rtcsdp_put(w, m->proto);
   rtcsdp_puts(w, " ");

@@ -44,26 +44,38 @@ static u8 rtcsdp_kind_of(const rtcsdp_media* m) {
                                                               : RTCSDP_OTHER;
 }
 
-/* Every format of an RTP section is a payload type 0-127. */
-static int rtcsdp_pts_ok(wired_span fmts) {
-  usz off = 0;
+int rtcsdp_fmt_at(const rtcsdp_parse* p, u64 pt) {
+  return pt < sizeof p->fmt_at ? p->fmt_at[pt] : 0;
+}
+
+/* Repeats keep the first place. 0 = not a payload type. */
+static int rtcsdp_fmt_add(rtcsdp_parse* p, wired_span word) {
   u64 pt;
-  while (off < fmts.n) {
-    if (!rtcsdp_num(rtcsdp_word(fmts, &off), 127, &pt)) {
-      return 0;
-    }
+  if (!rtcsdp_num(word, 127, &pt)) {
+    return 0;
+  }
+  if (!p->fmt_at[pt]) {
+    p->fmt_at[pt] = ++p->fmt_n;
   }
   return 1;
 }
 
-/* Every line about a payload type searches the list, hence the cap. It also
- * keeps positions in the list below 256 (rtcsdp_lvl.pt_at). */
-static int rtcsdp_pt_list_ok(wired_span fmts) {
-  return fmts.n <= RTCSDP_FMTS_MAX && rtcsdp_pts_ok(fmts);
+/* Once for the section, since each of its lines may ask for one. Every
+ * format of an RTP section is a payload type 0-127. */
+static int rtcsdp_fmts_read(rtcsdp_parse* p, wired_span fmts) {
+  usz off  = 0;
+  int ok   = 1;
+  p->fmt_n = 0;
+  bytes_memset(p->fmt_at, 0, sizeof p->fmt_at);
+  while (off < fmts.n) {
+    ok &= rtcsdp_fmt_add(p, rtcsdp_word(fmts, &off));
+  }
+  return ok;
 }
 
-static int rtcsdp_fmts_ok(const rtcsdp_media* m) {
-  return rtcsdp_is_rtp(m) ? rtcsdp_pt_list_ok(m->fmts)
+static int rtcsdp_fmts_ok(rtcsdp_parse* p, const rtcsdp_media* m) {
+  int pts = rtcsdp_fmts_read(p, m->fmts);
+  return rtcsdp_is_rtp(m) ? pts & (m->fmts.n <= RTCSDP_FMTS_MAX)
                           : rtcsdp_visible_words(m->fmts) != 0;
 }
 
@@ -106,5 +118,5 @@ int rtcsdp_take_m(rtcsdp_parse* p, wired_span v) {
     return 0;
   }
   m->kind = rtcsdp_kind_of(m);
-  return rtcsdp_fmts_ok(m);
+  return rtcsdp_fmts_ok(p, m);
 }

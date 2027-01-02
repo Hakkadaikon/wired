@@ -1,3 +1,4 @@
+#include "app/webrtc/sdp/rtcsdp_impl.h"
 #include "rtcsdp_fixture.h"
 #include "rtcsdp_offers.h"
 
@@ -158,6 +159,78 @@ static void rtcsdpt_many(u32 n) {
   }
 }
 
+/* A group with the n mids of rtcsdpt_longest(). */
+static void rtcsdpt_mids(const char* head, u32 n) {
+  char mid[] = " 0123456789abcdeA";
+  rtcsdpt_add(head);
+  for (u32 i = 0; i < n; i++) {
+    mid[16] = (char)('A' + i);
+    rtcsdpt_add(mid);
+  }
+  rtcsdpt_add("\r\n");
+}
+
+/* n sections of which the answer has the most to say. */
+static void rtcsdpt_longest(u32 n) {
+  rtcsdpt_load(
+      "v=0\r\no=- 42 7 IN IP4 127.0.0.1\r\ns=-\r\n"
+      "t=18446744073709551615 18446744073709551615\r\n");
+  rtcsdpt_mids("a=group:BUNDLE", n);
+  for (int i = 0; i < RTCSDP_LS_MAX; i++) {
+    rtcsdpt_mids("a=group:LS", n);
+  }
+  rtcsdpt_add("a=ice-ufrag:abcd\r\na=ice-pwd:0123456789012345678901\r\n");
+  rtcsdpt_add("a=fingerprint:sha-256 " RTCSDPT_FP_A "\r\na=setup:actpass\r\n");
+  rtcsdpt_add("a=tls-id:abcdefghijklmnopqrstuvwx\r\n");
+  for (u32 i = 0; i < n; i++) {
+    char mid[] = "a=mid:0123456789abcdeA\r\n";
+    mid[21]    = (char)('A' + i);
+    rtcsdpt_add("m=audio 9 TCP/DTLS/RTP/SAVPF 127\r\nc=IN IP4 0.0.0.0\r\n");
+    rtcsdpt_add(mid);
+    rtcsdpt_add("a=rtcp-mux\r\na=rtcp-mux-only\r\na=rtcp-rsize\r\n");
+    rtcsdpt_add("a=extmap:14 " RTCSDPT_MID_URI "\r\na=extmap:13 ");
+    rtcsdpt_add(RTCSDP_TCC_URI "\r\na=rtpmap:127 opus/48000/2\r\n");
+    rtcsdpt_add("a=rtcp-fb:127 nack\r\na=rtcp-fb:127 nack pli\r\n");
+    rtcsdpt_add("a=rtcp-fb:127 ccm fir\r\na=rtcp-fb:127 goog-remb\r\n");
+    rtcsdpt_add("a=rtcp-fb:127 transport-cc\r\n");
+  }
+}
+
+/* The answer to it, without the texts of the caller's in it. */
+static usz rtcsdpt_longest_n(u32 n, usz texts) {
+  rtcsdp_local l = rtcsdpt_local();
+  char         cname[80];
+  usz          cname_n = (texts - 24 - n * (8 + 24 + 1)) / n;
+  bytes_memset(cname, 'c', sizeof cname);
+  l.cname    = wired_span_of((const u8*)cname, cname_n);
+  l.sess_id  = (u64)-1;
+  l.sess_ver = (u64)-1;
+  l.fb       = RTCSDP_FB_ALL;
+  for (usz i = 0; i < 2; i++) {
+    l.cand[i] = (rtcaddr){.port = 65535, .v6 = 1};
+    bytes_memset(l.cand[i].addr, 0xff - (int)i, 16);
+  }
+  for (u32 i = 0; i < RTCSDP_MEDIA_MAX; i++) {
+    l.ssrc[i]     = (u32)-1 - i;
+    l.recv_bps[i] = (u32)-1;
+  }
+  rtcsdpt_longest(n);
+  CHECK(rtcsdpt_parse() && rtcsdpt_answer(&l));
+  CHECK(rtcsdpt_count("\r\nm=audio 65535 ") == n);
+  CHECK(rtcsdpt_count("a=group:LS ") == RTCSDP_LS_MAX);
+  CHECK(rtcsdpt_has("a=rtcp-mux-only\r\n") && rtcsdpt_has("a=tls-id:"));
+  return rtcsdpt_ans.len - 24 - n * (8 + 24 + 1 + cname_n);
+}
+
+/* What RTCSDP_ANSWER_MAX is made of is what the longest answer has. */
+static void test_rtcsdp_longest_answer_fits(void) {
+  usz n = rtcsdpt_longest_n(RTCSDP_MEDIA_MAX, RTCSDP_ANSWER_TEXTS);
+  CHECK(n == RTCSDP_ANSWER_HEAD + RTCSDP_MEDIA_MAX * RTCSDP_ANSWER_SECTION);
+  CHECK(
+      n - rtcsdpt_longest_n(RTCSDP_MEDIA_MAX - 1, RTCSDP_ANSWER_TEXTS) ==
+      RTCSDP_ANSWER_SECTION);
+}
+
 /* RTCSDP_MEDIA_MAX sections, each with its own SSRC, fit one answer; one
  * more refuses the offer (RFC 8866 9). a=bundle-only sections have port 0 and
  * are taken all the same (RFC 9143 6), without the line in the answer. */
@@ -171,7 +244,6 @@ static void test_rtcsdp_takes_as_many_sections_as_it_says(void) {
   CHECK(!rtcsdpt_has(" 0 UDP") && !rtcsdpt_has("bundle-only"));
   CHECK(rtcsdpt_has("a=rtcp-fb:* ack ccfb\r\n")); /* RFC 8888 6 */
   CHECK(rtcsdpt_count("a=candidate:") == 2);
-  CHECK(rtcsdpt_ans.len < RTCSDP_ANSWER_MAX - 1000);
   rtcsdpt_many(RTCSDP_MEDIA_MAX - 2);
   CHECK(!rtcsdpt_parse());
 }
@@ -784,6 +856,21 @@ static void test_rtcsdp_writes_ipv6_candidate(void) {
       "host\r\na=end"));
 }
 
+/* RFC 8839 4.2.1.2: m= and c= name the candidate in use; the list stays. */
+static void test_rtcsdp_default_candidate(void) {
+  rtcsdp_local l = rtcsdpt_local();
+  l.cand_n       = 2;
+  l.cand[1]      = (rtcaddr){{0x20, 1, 0xd, 0xb8, [15] = 7}, 4434, 1};
+  l.cand_def     = 1;
+  rtcsdpt_load(rtcsdpt_base);
+  CHECK(rtcsdpt_parse() && rtcsdpt_answer(&l));
+  CHECK(rtcsdpt_has("m=audio 4434 ") && !rtcsdpt_has("c=IN IP4 "));
+  CHECK(rtcsdpt_has("c=IN IP6 2001:DB8:0:0:0:0:0:7\r\n"));
+  CHECK(rtcsdpt_has("a=candidate:1 1 udp 2130706431 10.1.2.3 4433 typ host"));
+  l.cand_def = 2;
+  CHECK(!rtcsdpt_answer(&l));
+}
+
 /* No room: nothing is left behind, at any size (CVE-2022-39244). */
 static void test_rtcsdp_answer_fits_or_is_undone(void) {
   rtcsdp_local l = rtcsdpt_local();
@@ -831,6 +918,7 @@ void test_rtcsdp(void) {
   test_rtcsdp_answer_chrome_took();
   test_rtcsdp_direction_is_the_mirror_cut_to_our_wish();
   test_rtcsdp_takes_as_many_sections_as_it_says();
+  test_rtcsdp_longest_answer_fits();
   test_rtcsdp_rejects_one_section();
   test_rtcsdp_rejected_section_is_written_bare();
   test_rtcsdp_tags_the_first_usable_section();
@@ -858,6 +946,7 @@ void test_rtcsdp(void) {
   test_rtcsdp_tls_id_only_if_offered();
   test_rtcsdp_repeats_profile_and_timing();
   test_rtcsdp_writes_ipv6_candidate();
+  test_rtcsdp_default_candidate();
   test_rtcsdp_answer_fits_or_is_undone();
   test_rtcsdp_refuses_an_unusable_local_side();
 }

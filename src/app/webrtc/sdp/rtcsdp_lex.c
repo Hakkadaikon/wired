@@ -92,18 +92,6 @@ wired_span rtcsdp_line(wired_span s, usz* off) {
   return rtcsdp_cr_ended(l) ? bytes_sub(l, 0, l.n - 1) : l;
 }
 
-int rtcsdp_fmt_at(wired_span fmts, u64 pt) {
-  usz off = 0;
-  for (int i = 0; off < fmts.n; i++) {
-    u64 v = 128;
-    (void)rtcsdp_num(rtcsdp_word(fmts, &off), 127, &v);
-    if (v == pt) {
-      return i;
-    }
-  }
-  return -1;
-}
-
 int rtcsdp_lead_num(wired_span v, u64 max, u64* out, wired_span* rest) {
   *rest = rtcsdp_after(v, ' ');
   return rest->n && rtcsdp_num(rtcsdp_before(v, ' '), max, out);
