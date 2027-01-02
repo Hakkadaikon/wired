@@ -56,7 +56,13 @@ static void sctpb_cb_reset(void* ctx, u16 sid) {
   }
 }
 
-static void sctpb_cb_up(void* ctx) { ((sctpb_end*)ctx)->ups++; }
+static void sctpb_cb_up(void* ctx) {
+  sctpb_end* e = ctx;
+  e->ups++;
+  if (e->hook) {
+    e->hook();
+  }
+}
 
 static void sctpb_cb_down(void* ctx, int why) {
   ((sctpb_end*)ctx)->downs++;

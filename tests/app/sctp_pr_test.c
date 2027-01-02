@@ -51,6 +51,47 @@ static void sctppr_put(u32 tsn, u16 sid, u16 ssn, u8 fl) {
   sctpb_feed();
 }
 
+/* FORWARD TSN to A with n entries, all for stream 5. */
+static void sctppr_fwd_list(u32 tsn, u32 n) {
+  sctpb_pkt(sctpb_a.my_tag);
+  sctpb_chunk(192, 0);
+  sctpb_u32(tsn);
+  for (u32 i = 0; i < n; i++) {
+    sctpb_u32(0x00050000 + i);
+  }
+  sctpb_feed();
+}
+
+/* L-webrtc-0013: each entry of a FORWARD TSN is a walk over the streams and
+ * what is held. Past so many steps in 100 ms it is as if the packet was
+ * lost: the SACK shows the old point, and RFC 3758 3.5 C3 has the peer send
+ * it again. One with a short list always gets through. */
+static void test_sctppr_forward_tsn_flood(void) {
+  u32 tsn = 1000, want;
+  sctpb_up(0);
+  for (u32 i = 0; i < 500; i++) { /* held: SSN 0 has not come */
+    sctppr_put(2000 + 2 * i, 9, 1, 3);
+  }
+  sctpb_a.now += 100;
+  for (u32 i = 0; i < 900; i++) {
+    sctppr_fwd(tsn++, 5, (u16)i);
+  }
+  CHECK(sctpb_a.s.rx_cum == tsn - 1 && sctpb_a.s.rx_n == 500);
+  sctpb_a.now += 100;
+  for (u32 i = 0; i < 100 && sctpb_a.s.rx_cum == tsn - 1; i++) {
+    sctppr_fwd_list(tsn++, 250);
+  }
+  want = tsn - 1; /* this one was refused */
+  CHECK(sctpb_a.s.rx_cum == want - 1 && want - 1900 < 30);
+  sctpb_clear(&sctpb_a);
+  sctppr_fwd_list(want, 250);
+  CHECK(sctpb_word(sctpb_sent(3), 0) == want - 1);
+  sctpb_clear(&sctpb_a);
+  sctpb_a.now += 100;
+  sctppr_fwd_list(want, 250);
+  CHECK(sctpb_word(sctpb_sent(3), 0) == want && !sctpb_a.downs);
+}
+
 /* 3758-006/010/012/013/015/016/020/032/033: no retransmission allowed:
  * the first timeout abandons the whole message, and FORWARD TSN names its
  * stream once. Congestion control reacts as ever. */
@@ -375,4 +416,5 @@ void test_sctp_pr(void) {
   test_sctppr_hostile_forward_tsn();
   test_sctppr_abandons_from_the_start();
   test_sctppr_skip_of_no_use();
+  test_sctppr_forward_tsn_flood();
 }

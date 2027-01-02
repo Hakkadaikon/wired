@@ -418,6 +418,22 @@ static void test_sctptt_idle_ticks(void) {
   CHECK(sctpb_a.s.cwnd == 6000 && sctpb_a.s.ssthresh == 12000);
 }
 
+/* RFC 9260 7.2.1: a window that is not above 4 PMDCS is not reduced, so
+ * slow start goes on after a rest. */
+static void test_sctptt_idle_small(void) {
+  sctpb_up(0);
+  CHECK(sctpb_send(0, 12));
+  sctptt_ack(sctptt_tsn(0));
+  CHECK(sctpb_a.s.cwnd <= 4480);
+  sctpb_tick(3000);
+  CHECK(sctpb_send(0, 12));
+  CHECK(sctpb_a.s.cwnd >= 4344 && sctpb_a.s.ssthresh == 0x7fffffff);
+  sctptt_ack(sctptt_tsn(1));
+  sctpb_a.s.cwnd = 4480; /* nor one that is just there */
+  sctpb_tick(3000);
+  CHECK(sctpb_a.s.cwnd == 4480 && sctpb_a.s.ssthresh == 0x7fffffff);
+}
+
 /* 8261-015, 8831-002. */
 static void test_sctptt_path_changed(void) {
   sctpb_up(0);
@@ -447,5 +463,6 @@ void test_sctp_tx(void) {
   test_sctptt_zero_window();
   test_sctptt_idle_window();
   test_sctptt_idle_ticks();
+  test_sctptt_idle_small();
   test_sctptt_path_changed();
 }

@@ -127,10 +127,18 @@ static void test_sctpst_fifo(void) {
   CHECK(sctpb_a.s.tx_held == 0 && sctpb_a.s.tx_nfree == SCTP_TX_BLOCKS);
 }
 
-static int sctpst_send_ttl(u16 sid, usz n) {
+static int sctpst_send_life(u16 sid, u16 weight, usz n) {
   const sctp_sendopt o = {
-      .sid = sid, .ppid = 51, .pr_kind = SCTP_PR_TTL, .pr_value = 1000};
+      .sid      = sid,
+      .ppid     = 51,
+      .weight   = weight,
+      .pr_kind  = SCTP_PR_TTL,
+      .pr_value = 1000};
   return sctpb_send_opt(&o, n);
+}
+
+static int sctpst_send_ttl(u16 sid, usz n) {
+  return sctpst_send_life(sid, 0, n);
 }
 
 /* RFC 3758 4.1 with RFC 8260 3: large messages with a lifetime are finished
@@ -155,6 +163,26 @@ static void test_sctpst_lifetime(void) {
   CHECK(sctpb_a.s.tx_una == sctpb_a.s.tx_end && sctpst_bytes[2] > 17000);
 }
 
+/* RFC 3758 4.1: a message half sent holds up the other large ones with a
+ * lifetime only as long as its own lasts, however seldom its stream has its
+ * turn. */
+static void test_sctpst_lifetime_over(void) {
+  sctpst_up(1);
+  CHECK(sctpst_send_life(1, 1, 20000));
+  CHECK(sctpst_send(2, 1024, 60000));
+  sctpst_pump(3);
+  CHECK(sctpst_bytes[1] > 0 && sctpst_bytes[1] < 3000);
+  CHECK(sctpst_send_life(3, 1024, 5000));
+  sctpst_pump(10);
+  CHECK(sctpst_bytes[3] == 0 && sctpst_send(2, 1024, 60000));
+  sctpb_a.now += 999;
+  CHECK(sctpst_send_life(3, 1024, 5000));
+  sctpst_pump(6); /* the first of stream 1 and the first of 3 are over */
+  sctpb_a.now += 1;
+  sctpst_pump(14);
+  CHECK(sctpst_bytes[3] == 5000 && sctpst_bytes[2] < 110000);
+}
+
 void test_sctp_sched(void) {
   test_sctpst_shares();
   test_sctpst_sizes();
@@ -162,4 +190,5 @@ void test_sctp_sched(void) {
   test_sctpst_late_comer();
   test_sctpst_fifo();
   test_sctpst_lifetime();
+  test_sctpst_lifetime_over();
 }

@@ -167,23 +167,50 @@ static void test_sctpck_init_in_cookie_wait(void) {
 }
 
 /* 9260-092: the peer answered our INIT, then started over with a new tag
- * while our cookie is out. */
+ * while our cookie is out. Of its second INIT all counts, not the tag alone:
+ * the first had I-DATA and another TSN. */
 static void test_sctpck_collision_new_peer_tag(void) {
+  sctpb_offer(0, 1);
   sctpb_init(&sctpb_a, 0);
+  sctpb_plain();
   sctp_connect(&sctpb_a.s, sctpb_a.now, &sctpb_ioa);
   sctpb_a.my_tag = sctpb_word(sctpb_sent(1), 0);
   sctpb_pkt(sctpb_a.my_tag);
   sctpb_chunk(2, 0);
   sctpb_init_body(66, 1500, 1, 1, 5);
+  sctpb_exts_idata();
   sctpb_u32(0x00070008);
   sctpb_u32(1);
   sctpb_feed();
   CHECK(sctp_state(&sctpb_a.s) == SCTP_COOKIE_ECHOED);
-  sctpck_ask(77);
+  CHECK(sctpb_a.s.idata && sctpb_a.s.rx_cum == 4);
+  sctpck_ask(77);                          /* TSN 1000, without I-DATA */
   CHECK(be_get_be32(sctpck_ck + 32) != 0); /* tie-tags: 9260-082 */
   sctpck_echo();
   CHECK(sctp_state(&sctpb_a.s) == SCTP_ESTABLISHED);
   CHECK(be_get_be32(sctpb_a.out[0] + 4) == 77);
+  CHECK(!sctpb_a.s.idata && sctpb_a.s.rx_cum == 999);
+  CHECK(sctpb_a.s.peer_fwd && sctpb_a.s.peer_rst);
+  sctpb_pkt(sctpb_a.my_tag);
+  sctpb_data(1000, 4, 0, 3, 9);
+  sctpb_feed();
+  CHECK(sctpb_a.nmsg == 1 && sctpb_a.msg[0].n == 9 && !sctpb_a.downs);
+}
+
+static void sctpck_hook_abort(void) {
+  sctp_abort(&sctpb_a.s, sctpb_a.now, &sctpb_ioa);
+}
+
+/* RFC 9260 9.1: ended in on_up: nothing bundled behind the cookie is read. */
+static void test_sctpck_abort_in_up(void) {
+  sctpb_init(&sctpb_a, 0);
+  sctpck_ask(77);
+  sctpb_a.hook = sctpck_hook_abort;
+  sctpck_echo_to(sctpck_tag, sctpck_n);
+  sctpb_data(1000, 4, 0, 3, 9);
+  sctpb_feed();
+  CHECK(sctpb_a.ups == 1 && sctpb_a.nmsg == 0);
+  CHECK(sctp_state(&sctpb_a.s) == SCTP_CLOSED && sctpb_count(6) == 1);
 }
 
 /* RFC 9260 5.2.4, action B: once the association stands, a cookie with
@@ -364,6 +391,7 @@ void test_sctp_cookie(void) {
   test_sctpck_duplicate();
   test_sctpck_init_in_cookie_wait();
   test_sctpck_collision_new_peer_tag();
+  test_sctpck_abort_in_up();
   test_sctpck_collision_while_up();
   test_sctpck_restart();
   test_sctpck_restart_expired();

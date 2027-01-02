@@ -359,6 +359,54 @@ static void test_sctppt_second_best(void) {
   CHECK(sctpb_a.s.rx_cum == sctppt_tsn - 1); /* none was refused */
 }
 
+static void sctppt_begin(u16 sid, u32 mid, u32 n, u8 un) {
+  for (u32 i = 0; i < n; i++) {
+    sctppt_put(sid, mid, i, 99, un);
+  }
+}
+
+/* RFC 8260 2.1: an unordered message has no turn to wait for, whatever its
+ * MID. Here nothing else can be given in pieces. */
+static void test_sctppt_unordered_mid(void) {
+  sctppt_up(1);
+  for (u32 mid = 1; mid < 4; mid++) {
+    sctppt_begin(1, mid, 50, 0); /* MID 0 is not there */
+  }
+  sctppt_begin(3, 7, 60, SCTP_F_UNORD);
+  CHECK(sctpb_a.nparts > 0 && sctpb_a.part[0].sid == 3 && !sctpb_a.downs);
+}
+
+/* RFC 6525 5.2.2 E2: the peer's reset of stream sid waits for TSN last. */
+static void sctppt_ask_reset(u32 last, u16 sid) {
+  sctpb_pkt(sctpb_a.my_tag);
+  sctpb_chunk(130, 0);
+  sctpb_u32(0x000d0012);
+  sctpb_u32(SCTPB_PEER_TSN);
+  sctpb_u32(sctpb_a.my_tsn - 1);
+  sctpb_u32(last);
+  sctpb_u16(sid);
+  sctpb_u16(0);
+  sctpb_feed();
+}
+
+/* RFC 6525 5.2.2 E2: what comes past the point of a reset is of the
+ * stream's next life. The chunk that fills the store also lets the reset
+ * happen: the longest message waits for it, the second longest is given. */
+static void test_sctppt_past_reset(void) {
+  sctppt_up(1);
+  sctppt_ask_reset(SCTPB_PEER_TSN, 1);
+  sctppt_tsn++; /* the last before the reset is late */
+  sctppt_begin(1, 0, 60, 0);
+  sctppt_begin(3, 0, 50, 0);
+  sctppt_begin(4, 0, 45, 0);
+  sctppt_begin(5, 0, 43, 0);
+  CHECK(sctpb_a.nparts == 0 && sctpb_a.nreset == 0);
+  sctppt_tsn = SCTPB_PEER_TSN;
+  sctppt_begin(2, 0, 1, 0);
+  CHECK(sctpb_a.nreset == 1 && sctpb_a.reset[0] == 1);
+  CHECK(sctpb_a.nparts == 1 && sctpb_a.part[0].sid == 3);
+}
+
 static void sctppt_first_piece(void) {
   sctppt_up(1);
   for (u32 i = 0; i < 400 && !sctpb_a.nparts; i++) {
@@ -389,4 +437,6 @@ void test_sctp_part(void) {
   test_sctppt_channel_too_many();
   test_sctppt_channel_gone();
   test_sctppt_second_best();
+  test_sctppt_unordered_mid();
+  test_sctppt_past_reset();
 }

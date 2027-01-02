@@ -49,7 +49,7 @@ typedef struct {
   u32         my_tag; /* as read from our INIT */
   u32         my_tsn;
   u64         hb_at;  /* sctpb_steady */
-  void (*hook)(void); /* run inside on_msg, on_part and both on_reset* */
+  void (*hook)(void); /* run inside all but on_send and on_down */
 } sctpb_end;
 
 extern sctpb_end     sctpb_a, sctpb_b;
