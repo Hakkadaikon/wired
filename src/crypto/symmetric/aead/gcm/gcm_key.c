@@ -10,13 +10,10 @@ void gcm_key_init(gcm_key* k, const u8 key[16]) {
   k->hw = gcmx86_supported();
   if (k->hw) {
     gcmx86_init_rk(&k->x, k->aes.rk, AES_ROUNDS);
-    gcmx86_powers8(&k->x);
   }
 }
 
-/* The x86 context when it was built and the CPU path is still on (tests
- * force the software path through gcmx86_cached). */
-static int gcm_key_hw(const gcm_key* k) { return k->hw && gcmx86_supported(); }
+int gcm_key_hw(const gcm_key* k) { return k->hw && gcmx86_supported(); }
 
 usz gcm_key_seal(
     const gcm_key* k,

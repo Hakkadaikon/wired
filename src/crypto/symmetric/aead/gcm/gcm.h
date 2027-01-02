@@ -42,6 +42,10 @@ typedef struct {
 /* Expand key into k, overwriting all of what k held. */
 void gcm_key_init(gcm_key* k, const u8 key[16]);
 
+/* 1 = k->x may be used: it was built, and the CPU path is still on (tests
+ * force the software path through gcmx86_cached). */
+int gcm_key_hw(const gcm_key* k);
+
 /* gcm_seal under k: out receives pt.n + 16 bytes (ciphertext || tag). */
 usz gcm_key_seal(
     const gcm_key* k,

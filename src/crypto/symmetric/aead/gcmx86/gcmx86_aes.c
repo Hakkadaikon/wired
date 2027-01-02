@@ -1,7 +1,6 @@
 #include "crypto/symmetric/aead/gcmx86/gcmx86_impl.h"
 
 static gcmx86_v gcmx86_rk_word(const u32* rk);
-static void     gcmx86_init_powers(gcmx86* x, usz from, usz to);
 
 /* SubWord (FIPS 197 5.2) by the S-box inside aesenclast: with w in all four
  * columns ShiftRows (5.1.2) moves nothing, so column 0 is SubBytes(w) and
@@ -32,17 +31,36 @@ void gcmx86_aes_words(const u32* rk, usz nr, const u8 in[16], u8 out[16]) {
   gcmx86_store(out, wired_arch_aesenclast(s, gcmx86_rk_word(rk + 4 * nr)));
 }
 
-/* hp[from..to) = H^(from+1)..H^to as GHASH operands, for the 4- and
- * 8-block folds (gcmx86_gh_foldn); hp[from - 1] is already set. */
-static void gcmx86_init_powers(gcmx86* x, usz from, usz to) {
-  gcmx86_v h = gcmx86_load_rev(x->h, 16);
-  for (usz i = from; i < to; i++) {
-    gcmx86_store(x->hp[i], gcmx86_gfmul(gcmx86_load(x->hp[i - 1]), h));
-  }
-  x->np = to;
+/* H times x: the products of bit-reflected operands come out one bit too
+ * low, so one operand is kept one bit higher (SP 800-38D 6.3). No branch
+ * and no index depends on H. */
+static gcmx86_v gcmx86_h_shifted(gcmx86_v h) {
+  wired_arch_v128q q    = (wired_arch_v128q)h;
+  u64              over = 0 - (q[1] >> 63);
+  wired_arch_v128q r    = {
+      q[0] << 1 ^ (over & 1),
+      (q[1] << 1 | q[0] >> 63) ^ (over & 0xc200000000000000ull)};
+  return (gcmx86_v)r;
 }
 
-void gcmx86_powers8(gcmx86* x) { gcmx86_init_powers(x, 4, 8); }
+/* Power i: itself and the sum of its halves. */
+static void gcmx86_set_power(gcmx86* x, usz i, gcmx86_v h) {
+  wired_arch_v128q q = (wired_arch_v128q)h;
+  gcmx86_store(x->hp[i], h);
+  x->hk[i] = q[0] ^ q[1];
+}
+
+/* H^1 to H^8 from H = E(K, 0^128) (SP 800-38D 7.1 step 1). */
+static void gcmx86_init_powers(gcmx86* x, gcmx86_v h) {
+  gcmx86_v p = gcmx86_h_shifted(gcmx86_rev(h));
+  gcmx86_set_power(x, 0, p);
+  for (usz i = 1; i < 8; i++) {
+    gcmx86_acc acc = {{0}, {0}, {0}};
+    gcmx86_acc_mul(&acc, p, x, 0);
+    p = gcmx86_acc_reduce(&acc);
+    gcmx86_set_power(x, i, p);
+  }
+}
 
 void gcmx86_init_rk(gcmx86* x, const u32* rk, usz nr) {
   gcmx86_v zero = {0};
@@ -50,9 +68,7 @@ void gcmx86_init_rk(gcmx86* x, const u32* rk, usz nr) {
   for (usz i = 0; i < 4 * (nr + 1); i++) {
     be_put_be32((u8*)x->rk + 4 * i, rk[i]); /* be words = FIPS bytes */
   }
-  gcmx86_store(x->h, gcmx86_aes(x, zero)); /* H = E(K, 0^128), 6.4 */
-  gcmx86_store(x->hp[0], gcmx86_load_rev(x->h, 16));
-  gcmx86_init_powers(x, 1, 4);
+  gcmx86_init_powers(x, gcmx86_aes(x, zero));
 }
 
 void gcmx86_init(gcmx86* x, const u8 key[16]) {

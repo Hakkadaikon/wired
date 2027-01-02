@@ -6,29 +6,31 @@
 /* AES-CM (RFC 3711 4.1.1), the key derivation (4.3) and the profile table.
  * The transforms are in srtp_cm.c and srtp_gcm.c. */
 
-/* E(k, ctr), through AES instructions when the key was set up for them. */
-static void srtp_cm_block(const gcm_key* k, const u8 ctr[16], u8 ks[16]) {
-  if (k->hw) {
-    gcmx86_ecb(&k->x, ctr, ks);
-  } else {
-    aes128_encrypt(&k->aes, ctr, ks);
-  }
-}
-
 static void srtp_xor(u8* p, const u8* ks, usz n) {
   for (usz i = 0; i < n; i++) {
     p[i] ^= ks[i];
   }
 }
 
-void srtp_cm_xor(const gcm_key* k, const u8 iv[16], u8* p, usz n) {
+/* One block after the other, without AES instructions. */
+static void srtp_cm_soft(const gcm_key* k, const u8 iv[16], u8* p, usz n) {
   u8  ctr[16], ks[16];
   u16 c = be_get_be16(iv + 14);
   bytes_memcpy(ctr, iv, 16);
   for (usz off = 0; off < n; off += 16) {
     be_put_be16(ctr + 14, c++);
-    srtp_cm_block(k, ctr, ks);
+    aes128_encrypt(&k->aes, ctr, ks);
     srtp_xor(p + off, ks, (usz)u64_min(16, n - off));
+  }
+}
+
+/* The IV's counter starts at 0 and a packet has at most 2^12 blocks, so
+ * gcmx86_ctr's 32-bit count gives the same as AES-CM's 16-bit one. */
+void srtp_cm_xor(const gcm_key* k, const u8 iv[16], u8* p, usz n) {
+  if (gcm_key_hw(k)) {
+    gcmx86_ctr(&k->x, iv, wired_span_of(p, n), p);
+  } else {
+    srtp_cm_soft(k, iv, p, n);
   }
 }
 

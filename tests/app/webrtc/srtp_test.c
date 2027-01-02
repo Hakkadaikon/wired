@@ -217,6 +217,37 @@ static void test_srtp_matches_pion_scalar(void) {
   gcmx86_cached = was;
 }
 
+/* One packet of n octets, sealed with the CPU's AES instructions (soft = 0)
+ * or without. */
+static usz srtpt_path_seal(u16 profile, int soft, usz n, u8* p) {
+  static srtp     s;
+  static const u8 key[16] = {7, 1}, salt[14] = {3, 2};
+  int             was = gcmx86_cached;
+  for (usz i = 0; i < n; i++) {
+    p[i] = (u8)(i * 7);
+  }
+  p[0]          = 0x80;
+  gcmx86_cached = soft;
+  CHECK(srtp_init(&s, profile, key, salt));
+  CHECK(srtp_protect(&s, p, &n, 1500));
+  gcmx86_cached = was;
+  return n;
+}
+
+/* Both paths give the same packet, at each way a length can end (RFC 3711
+ * 4.1.1, RFC 7714 8). */
+static void test_srtp_paths_agree(void) {
+  static const u16 profiles[2] = {SRTP_PROFILE_CM80, SRTP_PROFILE_GCM128};
+  u8               hw[1500], soft[1500];
+  for (usz n = RTP_FIXED_HDR; n <= 1200; n += n < 300 ? 1 : 97) {
+    for (usz i = 0; i < 2; i++) {
+      usz a = srtpt_path_seal(profiles[i], 0, n, hw);
+      usz b = srtpt_path_seal(profiles[i], 1, n, soft);
+      CHECK(bytes_span_eq(wired_span_of(hw, a), wired_span_of(soft, b)));
+    }
+  }
+}
+
 /* RFC 7714 16, 17 start from session keys: put them in place. */
 static void srtpt_7714_keys(srtp* s) {
   static const u8 salt[14] = {0x51, 0x75, 0x69, 0x64, 0x20, 0x70, 0x72,
@@ -568,6 +599,7 @@ void test_srtp(void) {
   test_srtp_key_derivation();
   test_srtp_matches_pion();
   test_srtp_matches_pion_scalar();
+  test_srtp_paths_agree();
   test_srtp_gcm_rfc7714_rtp();
   test_srtp_gcm_rfc7714_rtcp();
   test_srtcp_unencrypted();

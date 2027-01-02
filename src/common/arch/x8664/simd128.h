@@ -22,6 +22,9 @@ typedef u8 wired_arch_v128 __attribute__((vector_size(16)));
 /** One SSE register, u32 lanes (per-lane shift arithmetic). */
 typedef u32 wired_arch_v128w __attribute__((vector_size(16)));
 
+/** One SSE register, u64 lanes (its two halves). */
+typedef u64 wired_arch_v128q __attribute__((vector_size(16)));
+
 /** Carry-less multiply of one 64-bit half of each operand (pclmulqdq); imm
  * bit 0 selects a's half, bit 4 selects b's half. */
 #define WIRED_ARCH_CLMUL(a, b, imm)                 \

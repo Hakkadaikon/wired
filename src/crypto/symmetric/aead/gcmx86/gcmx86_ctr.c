@@ -1,130 +1,121 @@
 #include "crypto/symmetric/aead/gcmx86/gcmx86_impl.h"
 
-/** A CTR position: J0 and the low 32 bits of the next counter block. */
-typedef struct {
-  gcmx86_v j0; /**< the pre-counter block J0 */
-  u32      c;  /**< counter of the next block, modulo 2^32 */
-} gcmx86_cnt;
+#define GCMX86_INLINE static inline __attribute__((always_inline))
 
-static void gcmx86_aes4_init(const gcmx86* x, gcmx86_v s[4]);
-static void gcmx86_aes4_round(const gcmx86* x, gcmx86_v s[4], usz r);
-static void gcmx86_aes4_last(const gcmx86* x, gcmx86_v s[4]);
-static void gcmx86_aes4(const gcmx86* x, gcmx86_v s[4]);
-static void gcmx86_ctr_x4_load(gcmx86_v j0, u32 c, gcmx86_v s[4]);
-static void gcmx86_ctr_x4_store(gcmx86_v s[4], const u8* in, u8* out);
-static void gcmx86_ctr_x4(
-    const gcmx86* x, const gcmx86_cnt* k, const u8* in, u8* out);
-static usz gcmx86_ctr_x4_all(
-    const gcmx86* x, gcmx86_cnt* k, wired_span in, u8* out);
-static usz gcmx86_ctr_x1_all(
-    const gcmx86* x, gcmx86_cnt* k, wired_span in, u8* out, usz off);
+/* Counter mode (SP 800-38D 6.5), eight blocks per AES pass: a round takes 3
+ * to 8 cycles and up to two start per cycle, so fewer independent blocks
+ * leave the AES units idle. */
 
-/* AddRoundKey with rk[0] across 4 independent lanes. */
-static void gcmx86_aes4_init(const gcmx86* x, gcmx86_v s[4]) {
-  gcmx86_v rk0 = gcmx86_load(x->rk[0]);
-  for (usz i = 0; i < 4; i++) {
-    s[i] ^= rk0;
+/* One round for all eight blocks before the next round of any. */
+GCMX86_INLINE void gcmx86_aes8_round(const u8* rk, gcmx86_v s[8]) {
+  gcmx86_v k = gcmx86_load(rk);
+  for (usz i = 0; i < 8; i++) {
+    s[i] = wired_arch_aesenc(s[i], k);
   }
 }
 
-/* One aesenc round across 4 independent lanes: all 4 aesenc issue before any
- * lane's result is consumed again, so the 4 dependency chains interleave. */
-static void gcmx86_aes4_round(const gcmx86* x, gcmx86_v s[4], usz r) {
-  gcmx86_v rk = gcmx86_load(x->rk[r]);
-  for (usz i = 0; i < 4; i++) {
-    s[i] = wired_arch_aesenc(s[i], rk);
+/* AddRoundKey with rk[0]. */
+GCMX86_INLINE void gcmx86_aes8_first(const gcmx86* x, gcmx86_v s[8]) {
+  gcmx86_v k = gcmx86_load(x->rk[0]);
+  for (usz i = 0; i < 8; i++) {
+    s[i] ^= k;
   }
 }
 
-/* Final aesenclast round across 4 independent lanes. */
-static void gcmx86_aes4_last(const gcmx86* x, gcmx86_v s[4]) {
-  gcmx86_v rk = gcmx86_load(x->rk[x->nr]);
-  for (usz i = 0; i < 4; i++) {
-    s[i] = wired_arch_aesenclast(s[i], rk);
+/* From round 9 on; the last one has no MixColumns. */
+GCMX86_INLINE void gcmx86_aes8_end(const gcmx86* x, gcmx86_v s[8]) {
+  gcmx86_v k = gcmx86_load(x->rk[x->nr]);
+  for (usz r = 9; r < x->nr; r++) {
+    gcmx86_aes8_round(x->rk[r], s);
+  }
+  for (usz i = 0; i < 8; i++) {
+    s[i] = wired_arch_aesenclast(s[i], k);
   }
 }
 
-/* AES encrypt 4 independent blocks, interleaving their aesenc chains
- * (round r for all 4 lanes before round r+1 for any) to hide the aesenc
- * latency behind the other lanes' independent chains. */
-static void gcmx86_aes4(const gcmx86* x, gcmx86_v s[4]) {
-  gcmx86_aes4_init(x, s);
-  for (usz r = 1; r < AES_ROUNDS; r++) {
-    gcmx86_aes4_round(x, s, r);
+GCMX86_INLINE void gcmx86_aes8(const gcmx86* x, gcmx86_v s[8]) {
+  gcmx86_aes8_first(x, s);
+#pragma clang loop unroll(full)
+  for (usz r = 1; r < 9; r++) {
+    gcmx86_aes8_round(x->rk[r], s);
   }
-  for (usz r = AES_ROUNDS; r < x->nr; r++) {
-    gcmx86_aes4_round(x, s, r); /* AES-256 only: rounds 10..13 */
-  }
-  gcmx86_aes4_last(x, s);
+  gcmx86_aes8_end(x, s);
 }
 
-/* The 4 counter blocks c .. c+3 of J0, one per lane. */
-static void gcmx86_ctr_x4_load(gcmx86_v j0, u32 c, gcmx86_v s[4]) {
-  for (u32 i = 0; i < 4; i++) {
-    s[i] = gcmx86_ctr_at(j0, c + i);
+/* The next eight counter blocks. */
+GCMX86_INLINE void gcmx86_count8(gcmx86_w* c, gcmx86_v s[8]) {
+  for (u32 i = 0; i < 8; i++) {
+    s[i] = gcmx86_rev((gcmx86_v)(*c + (gcmx86_w){i, 0, 0, 0}));
   }
+  *c += (gcmx86_w){8, 0, 0, 0};
 }
 
-/* XOR 4 keystream lanes into 4 consecutive input blocks, storing to out. */
-static void gcmx86_ctr_x4_store(gcmx86_v s[4], const u8* in, u8* out) {
-  for (usz i = 0; i < 4; i++) {
+GCMX86_INLINE void gcmx86_xor8(const gcmx86_v s[8], const u8* in, u8* out) {
+  for (usz i = 0; i < 8; i++) {
     gcmx86_store(out + 16 * i, gcmx86_load(in + 16 * i) ^ s[i]);
   }
 }
 
-/* XOR the 4 keystream blocks of counters c .. c+3 into out. */
-static void gcmx86_ctr_x4(
-    const gcmx86* x, const gcmx86_cnt* k, const u8* in, u8* out) {
-  gcmx86_v s[4];
-  gcmx86_ctr_x4_load(k->j0, k->c, s);
-  gcmx86_aes4(x, s);
-  gcmx86_ctr_x4_store(s, in, out);
+void gcmx86_ctr8(const gcmx86* x, gcmx86_w* c, const u8* in, u8* out) {
+  gcmx86_v s[8];
+  gcmx86_count8(c, s);
+  gcmx86_aes8(x, s);
+  gcmx86_xor8(s, in, out);
 }
 
-/* Encrypt every full 4-block (64-byte) group of in, interleaving 4
- * independent aesenc chains (measured 20-31% faster than one block at a
- * time). Returns the byte offset of the first byte not yet processed. */
-static usz gcmx86_ctr_x4_all(
-    const gcmx86* x, gcmx86_cnt* k, wired_span in, u8* out) {
+/* One multiplication after each of the rounds 1 to 8: a CPU does not look
+ * far enough ahead to overlap a whole AES pass with the hash after it. */
+void gcmx86_ctr8_gh(
+    const gcmx86* x, gcmx86_w* c, const u8* in, u8* out, gcmx86_v* y) {
+  gcmx86_acc acc = {{0}, {0}, {0}};
+  gcmx86_v   s[8], first = *y;
+  const u8*  ct = out - 128;
+  gcmx86_count8(c, s);
+  gcmx86_aes8_first(x, s);
+#pragma clang loop unroll(full)
+  for (usz i = 0; i < 8; i++) {
+    gcmx86_aes8_round(x->rk[i + 1], s);
+    gcmx86_acc_mul(
+        &acc, first ^ gcmx86_rev(gcmx86_load(ct + 16 * i)), x, 7 - i);
+    first = (gcmx86_v){0};
+  }
+  *y = gcmx86_acc_reduce(&acc);
+  gcmx86_aes8_end(x, s);
+  gcmx86_xor8(s, in, out);
+}
+
+/* J0 takes the lane of the eighth block when that one is not needed. */
+gcmx86_v gcmx86_ks_tail(
+    const gcmx86* x, gcmx86_w j0, gcmx86_w c, usz n, gcmx86_v ks[8]) {
+  gcmx86_v j = gcmx86_rev((gcmx86_v)j0);
+  gcmx86_count8(&c, ks);
+  if (n > (usz)7 * 16) {
+    gcmx86_aes8(x, ks);
+    return gcmx86_aes(x, j);
+  }
+  ks[7] = j;
+  gcmx86_aes8(x, ks);
+  return ks[7];
+}
+
+void gcmx86_xor_tail(const gcmx86_v ks[8], wired_span in, u8* out) {
   usz off = 0;
-  for (; off + 64 <= in.n; off += 64, k->c += 4) {
-    gcmx86_ctr_x4(x, k, in.p + off, out + off);
+  for (; off + 16 <= in.n; off += 16) {
+    gcmx86_store(out + off, gcmx86_load(in.p + off) ^ *ks++);
   }
-  return off;
-}
-
-/* Every full block left after the 4-block groups, one at a time. */
-static usz gcmx86_ctr_x1_all(
-    const gcmx86* x, gcmx86_cnt* k, wired_span in, u8* out, usz off) {
-  for (; off + 16 <= in.n; off += 16, k->c++) {
-    gcmx86_v ks = gcmx86_aes(x, gcmx86_ctr_at(k->j0, k->c));
-    gcmx86_store(out + off, gcmx86_load(in.p + off) ^ ks);
-  }
-  return off;
-}
-
-/* CTR-encrypt in into out; j is J0 (data blocks use J0+1, J0+2, ..., the
- * low 32 bits wrapping, SP 800-38D 6.5). The remainder after the last
- * full 4-block group (<4 blocks, then <16 bytes) takes the single-block
- * path. */
-void gcmx86_ctr(const gcmx86* x, const u8 j[16], wired_span in, u8* out) {
-  gcmx86_cnt k   = {gcmx86_load(j), be_get_be32(j + 12) + 1u};
-  usz        off = gcmx86_ctr_x4_all(x, &k, in, out);
-  off            = gcmx86_ctr_x1_all(x, &k, in, out, off);
-  if (off < in.n) {
-    gcmx86_ctr_tail(
-        x, gcmx86_ctr_at(k.j0, k.c), wired_span_of(in.p + off, in.n - off),
-        out + off);
+  for (usz i = 0; off + i < in.n; i++) {
+    out[off + i] = in.p[off + i] ^ (*ks)[i];
   }
 }
 
-/* J0 = nonce || 0x00000001 (SP 800-38D 7.1, 96-bit IV). */
-void gcmx86_j0(u8 j[16], const u8 nonce[GCMX86_NONCE]) {
-  for (usz i = 0; i < 12; i++) {
-    j[i] = nonce[i];
+void gcmx86_ctr(const gcmx86* x, const u8 first[16], wired_span in, u8* out) {
+  gcmx86_w c   = (gcmx86_w)gcmx86_rev(gcmx86_load(first));
+  usz      off = 0;
+  gcmx86_v ks[8];
+  for (; off + 128 <= in.n; off += 128) {
+    gcmx86_ctr8(x, &c, in.p + off, out + off);
   }
-  j[12] = 0;
-  j[13] = 0;
-  j[14] = 0;
-  j[15] = 1;
+  gcmx86_count8(&c, ks);
+  gcmx86_aes8(x, ks);
+  gcmx86_xor_tail(ks, wired_span_of(in.p + off, in.n - off), out + off);
 }
