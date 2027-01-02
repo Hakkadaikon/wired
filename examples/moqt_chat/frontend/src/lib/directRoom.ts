@@ -30,6 +30,13 @@ const UPLINK_BPS: Record<VideoKind, number> = {
 	screen: 2_500_000,
 };
 
+/** Connections made for one member: this many at once, then one per
+ * LINK_EVERY_MS. Each hello or offer of a member asks for one, which checks
+ * the addresses in the member's SDP; without a limit, a member could make
+ * this page open connections, and send to those addresses, endlessly. */
+export const LINK_BURST = 10;
+export const LINK_EVERY_MS = 5000;
+
 export type DirectRoomDeps = Pick<DirectLinkDeps, "createPc" | "codecs"> & {
 	localId: string;
 	/** To one member (MoqtSignalClient.send). */
@@ -86,11 +93,26 @@ const newLink = (link: DirectLink): Link => ({
 
 const onHub = () => each<Path>(() => "hub");
 
+// Keyed by member and never cleared: leaving and joining again gives no new
+// burst.
+function createLinkBudget() {
+	const spent = new Map<string, { n: number; at: number }>();
+	return (peer: string): boolean => {
+		const now = performance.now();
+		const was = spent.get(peer) ?? { n: 0, at: now };
+		const n = Math.max(0, was.n - (now - was.at) / LINK_EVERY_MS);
+		const ok = n + 1 <= LINK_BURST;
+		spent.set(peer, { n: ok ? n + 1 : n, at: now });
+		return ok;
+	};
+}
+
 export function createDirectRoom(deps: DirectRoomDeps): DirectRoom {
 	const { localId, playback } = deps;
 	// Every member; undefined: no link (yet).
 	const peers = new Map<string, Link | undefined>();
 	const tracks = each<MediaStreamTrack | null>(() => null);
+	const mayConnect = createLinkBudget();
 
 	const shareUplink = () => {
 		const up = [...peers.values()].filter((l) => l?.connected);
@@ -108,7 +130,11 @@ export function createDirectRoom(deps: DirectRoomDeps): DirectRoom {
 	const open = (peer: string) => {
 		const link = createDirectLink({
 			offerer: peer > localId, // ids compare as text, alike at both ends
-			createPc: deps.createPc,
+			createPc: () => {
+				// The attempt fails like any other: the member stays on the hub.
+				if (!mayConnect(peer)) throw new Error("too many connections");
+				return deps.createPc();
+			},
 			codecs: deps.codecs,
 			send: (m) => deps.send(peer, m),
 			onOpen: (remote) => {

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GATHER_CAP_MS } from "../directLink";
-import { createDirectRoom } from "../directRoom";
+import { createDirectRoom, LINK_BURST, LINK_EVERY_MS } from "../directRoom";
 import type { SignalBody } from "../rtcSignal";
 import { FakePc, SDP, settle } from "./fakePeerConnection";
 
@@ -102,6 +102,37 @@ describe("directRoom links", () => {
 		s.room.onSignal("user1", reports("direct"), false);
 		await vi.advanceTimersByTimeAsync(GATHER_CAP_MS);
 		expect(s.pcs).toHaveLength(0);
+	});
+
+	it("a member's hellos make no more connections than the burst", async () => {
+		const s = setup();
+		const flood = () => {
+			for (let i = 0; i < 3 * LINK_BURST; i++) {
+				s.room.addPeer("user2");
+				s.room.onSignal("user2", HELLO, true);
+				s.room.removePeer("user2"); // leaving gives no new burst
+			}
+		};
+		flood();
+		expect(s.pcs).toHaveLength(LINK_BURST);
+		await vi.advanceTimersByTimeAsync(LINK_EVERY_MS);
+		flood();
+		expect(s.pcs).toHaveLength(LINK_BURST + 1);
+		// another member is not held up
+		s.room.addPeer("user3");
+		s.room.onSignal("user3", HELLO, true);
+		expect(s.pcs).toHaveLength(LINK_BURST + 2);
+	});
+
+	it("a member's offers make no more connections than the burst", async () => {
+		const s = setup("user2");
+		s.room.addPeer("user1");
+		s.room.onSignal("user1", HELLO, true);
+		for (let gen = 1; gen <= 3 * LINK_BURST; gen++)
+			s.room.onSignal("user1", { t: "offer", gen, sdp: SDP }, false);
+		await settle();
+		expect(s.pcs).toHaveLength(LINK_BURST);
+		expect(s.pcs.every((pc) => pc.closed)).toBe(true);
 	});
 
 	it("an offer before the member's hello makes no connection", async () => {
