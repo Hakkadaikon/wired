@@ -1221,6 +1221,8 @@
 #include "app/http3/server/srvrun/srvrun_udp_stage.c"
 #include "app/http3/server/srvrun/srvrun_rxdrop.c"
 #include "common/bytes/iptext/ipnet.c"
+#include "transport/io/socket/pxyhdr/pxyhdr.c"
+#include "transport/io/socket/pxyhdr/pxyhdr_v1.c"
 #include "common/varint_test.c"
 #include "transport/header_test.c"
 #include "transport/dcidresolve_test.c"
@@ -1808,6 +1810,7 @@
 #include "app/webrtc/rtcpeer_data_test.c"
 #include "app/webrtc/chatrtc_offer_test.c"
 #include "app/webrtc/chatsrv_rtc_test.c"
+#include "transport/pxyhdr_test.c"
 // clang-format on
 
 int main(void) {
@@ -2450,5 +2453,6 @@ int main(void) {
   test_rtcpeer_data();
   test_chatrtc_offer();
   test_chatsrv_rtc();
+  test_pxyhdr();
   return TEST_REPORT();
 }
