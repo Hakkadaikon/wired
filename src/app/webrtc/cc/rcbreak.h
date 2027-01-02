@@ -36,6 +36,7 @@ typedef struct {
   u8         n;                   /**< entries used */
   u64        quiet_ms;            /**< stopped until then, 0 = running */
   u32        stop_ms;             /**< length of the last stop, 0 = none yet */
+  u32        most_bps;  /**< half of the rate that trips, 0 = no loss known */
   u64        silent_ms; /**< sending without a report since, 0 = not */
 } rcbreak;
 

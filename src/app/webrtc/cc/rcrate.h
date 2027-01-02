@@ -40,6 +40,12 @@ void rcrate_init(rcrate* c);
 /** The rate allowed now, bit/s. */
 u32 rcrate_bps(const rcrate* c);
 
+/** Not above this from now on, as the circuit breaker would trip at twice
+ * that (RFC 8083 4.3). RCRATE_MIN is always left.
+ * @param c the controllers
+ * @param bps rcbreak.most_bps, 0 = no limit */
+void rcrate_most(rcrate* c, u32 bps);
+
 /** A round trip was measured. */
 void rcrate_rtt(rcrate* c, u32 ms);
 

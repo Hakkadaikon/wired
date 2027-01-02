@@ -85,6 +85,8 @@ static void rtcpeer_cc_close(rtcpeer* p, u32 ms) {
   rtcpeer_cc_use(p, ms);
   rtcpeer_cc_congested(p, RTCPEER_CC_AUDIO, ms);
   rtcpeer_cc_congested(p, RTCPEER_CC_VIDEO, ms);
+  /* Of the two only video follows the rate. */
+  rcrate_most(&p->cc.rate, p->cc.brk[RTCPEER_CC_VIDEO].most_bps);
   bytes_memset(p->cc.sum, 0, sizeof p->cc.sum);
   p->cc.tight = 0;
   p->cc.iv_ms = p->r->now_ms;

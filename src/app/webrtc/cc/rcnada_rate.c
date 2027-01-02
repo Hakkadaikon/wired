@@ -14,6 +14,7 @@
 #define RCNADA_QTH 50
 #define RCNADA_DLOSS 10
 #define RCNADA_MULTILOSS 7
+#define RCNADA_PLRREF (65536 / 100)
 /* RMAX in the offset term: the 3 Mbit/s the RFC names for an unknown media
  * rate. The hard limit is max_bps. */
 #define RCNADA_RMAX 3000000
@@ -109,9 +110,12 @@ static u64 rcnada_drift(const rcnada* c, u64 now_ms, i64 x) {
 /* A queue drains when a bit less than what gets through is sent: no step goes
  * below 0.85 of it (draft-ietf-rmcat-gcc-02 5.5 has the same factor). RFC
  * 8698 has no such limit; without it a delay that is not a queue, as on a
- * busy host, takes the rate far below what the path just carried. */
+ * busy host, takes the rate far below what the path just carried. Loss above
+ * PLRREF is no such delay: with the limit the rate would rise by more, when
+ * the loss fades from x, than it fell before, and the queue never drain. */
 static u64 rcnada_floor(const rcnada* c, u64 now_ms, u64 want) {
-  u64 got = rcnada_rate(c, now_ms) * 85 / 100;
+  u64 share = c->p_loss > RCNADA_PLRREF ? 0 : 85;
+  u64 got   = rcnada_rate(c, now_ms) * share / 100;
   return u64_max(want, u64_min(got, c->bps));
 }
 

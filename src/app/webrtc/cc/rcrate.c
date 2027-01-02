@@ -32,6 +32,12 @@ u32 rcrate_bps(const rcrate* c) {
   return c->fed ? (u32)u64_max(c->nada.bps, rcrate_fair(c)) : c->tfrc.bps;
 }
 
+void rcrate_most(rcrate* c, u32 bps) {
+  u32 most    = bps ? (u32)u64_max(bps, RCRATE_MIN) : (u32)-1;
+  c->nada.bps = (u32)u64_min(c->nada.bps, most);
+  c->tfrc.bps = (u32)u64_min(c->tfrc.bps, most);
+}
+
 /* ---- round trip ---- */
 
 /* The first one raises the start rate, if nothing was lost so far. It does not
